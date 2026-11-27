@@ -13,15 +13,39 @@ the smoke test imports it on a machine with no WeChat at all.
 
 Return shapes (design doc §3.2):
 
-    live_contacts    { ok, self: {talker, name}, contacts: [...], counts: {...}, total }
-    live_media_index { ok, items: [...], scanned: {...}, total, truncated }
+    live_contacts    { ok, account, self: {talker, name}, contacts: [...], counts: {...},
+                       total, offset, limit }
+    live_media_index { ok, account, items: [...], total, totalExact, offset, limit,
+                       truncated, truncatedTalkers, rescan, scanned: {...} }
 
 Failure: `live_fail()` builds the same envelope `app._fail()` does
 (`{ok: false, error_code, detail, stage, suggestion}`), so the Host surfaces
 `error_code` + `suggestion` unchanged instead of guessing from Chinese text.
+
+**Re-vendor checklist（M3）**：本文件只依赖 lumii 快照里的这些内部名字。整目录替换
+lumii 之后先对一遍这张表——少一个就是 `AttributeError`，而它只在真机被调用时才会露出来。
+
+    wechat_core:
+        _refresh()                函数：确保各分片与 contact 的明文镜像最新
+        _cache["contact"]         contact.db 明文镜像路径
+        _cache["msg"]             各消息分片的明文镜像路径列表
+        _cache["tables"]          {分片路径: {Msg_* 表名}}
+        _SYSTEM_CONTACTS          系统号集合（排除用）
+        _image_md5(content)       图片原图 md5
+        _image_name(packed)       packed_info_data 里的本地文件名
+        _video_meta(content)      (视频 md5, 字节数)
+        _video_hardlink()         {视频 md5: 磁盘文件名}
+        tbl_of(talker)            会话 → 表名
+        names()                   talker → 显示名
+        group_members(talker)     群成员的**显示名**列表（本文件只用它的长度）
+        self_wxid()  db_root()  EnvError
+    wechat_image:
+        hardlink_map()            {图片 md5: 磁盘文件名}
+    （名字里有下划线的都是快照的私有函数——升级时按这张表逐个核对。）
 """
 import os
 import sqlite3
+import time
 
 import wechat_core as core
 import wechat_image as image
@@ -44,6 +68,18 @@ _IMAGE_TYPE = 3
 _VIDEO_TYPE = 43
 _MEDIA_PAGE = 200
 _MEDIA_KINDS = {_IMAGE_TYPE: "image", _VIDEO_TYPE: "video"}
+
+# 每个会话表最多取多少条候选（「一个刷满图的大群」不该把时间流全占满，也不该让一条
+# 查询在单表上扫无限深）。截断时**按会话**记进 `truncatedTalkers`。
+_MEDIA_PER_TALKER_CAP = 200
+
+# 候选窗口 = 需要条数 × 这个倍数：多出来的给「没落盘的行被跳过」补位。
+# 再不够时 `_resolve_media` 会往后接着补，所以它只影响「一次查多少行」，不影响结果条数。
+_MEDIA_OVERFETCH = 3
+
+# 时间流窗口里最多放几个会话的候选（见 `_media_window`）。本机 90+ 个会话都有图时，
+# 不设窗口就会把「每个会话最新一张」全放进一页，一页 200 条要查 200 次盘。
+_MEDIA_WINDOW_TALKERS = 8
 
 
 def live_fail(error_code, detail, suggestion="", stage="live"):
@@ -268,15 +304,23 @@ def tool_contacts(args):
 # live_media_index —— 本机**已落盘**的图片/视频
 # ---------------------------------------------------------------------------
 
-def _media_rows(per_talker, since, until):
-    """扫**全部分片的所有会话表**取图片/视频行（每会话最多 `per_talker` 条，最新在前）。
+def _media_rows(topk, since, until):
+    """扫**全部分片的所有会话表**取图片/视频行（全局最新在前）。
 
     为什么按会话表扫而不是一张大表：微信 4.x 的消息按会话分表（`Msg_<md5(talker)>`），
     没有「所有消息」表。与 WeFlow `m_get_media_stream(sid='')` 的
     `_rows_across_all_tables` 是同一套做法。
 
-    返回 `[(talker, path, ct, lt, content, lid)]`，跨分片合并后按时间倒序。
-    `packed_info_data` 一并取出：图片的**本地文件名**只在那一列里（`core._image_name`）。
+    每个会话表先取最新的 `_MEDIA_PER_TALKER_CAP` 条，合并后只留全局前 `topk` 条——
+    「取多少」因此与 `limit` 同阶，不会因为翻页去扫全部历史。
+
+    返回 `(rows, stats)`，`rows = [(talker, ct, lt, content, lid, packed)]`；
+    `stats = {"tables_total", "tables_queried", "tables_failed", "capped_talkers"}`：
+      * `tables_total`  —— 缓存里登记的所有 `Msg_*` 表（含根本没查到的，仅作分母参考）
+      * `tables_queried`—— 真正查成功、其数据**可能进 `total`** 的表
+      * `tables_failed` —— 查询抛异常的表。>0 时 `totalExact` 必须为假（M1）：
+        一张表没读到，它的媒体就可能整片消失，而在此之前 `total` 会假装精确
+      * `capped_talkers`—— 撞了单会话上限的会话（它们的时间流被截断，要按会话报）
     """
     conds, params = ["(local_type & 4294967295) in (?, ?)"], [_IMAGE_TYPE, _VIDEO_TYPE]
     if since:
@@ -287,82 +331,171 @@ def _media_rows(per_talker, since, until):
         params.append(until)
     where = " where " + " and ".join(conds)
     by_tbl = {core.tbl_of(u): u for u in core.names()}
+    stats = {"tables_total": 0, "tables_queried": 0, "tables_failed": 0, "capped_talkers": []}
     out = []
     for path in core._cache["msg"]:
         tables = core._cache["tables"].get(path) or ()
+        stats["tables_total"] += len(tables)
         if not tables:
             continue
-        c = sqlite3.connect(path)
+        try:
+            c = sqlite3.connect(path)
+        except Exception:
+            stats["tables_failed"] += len(tables)
+            continue
         try:
             for tbl in tables:
                 talker = by_tbl.get(tbl)
                 if not talker:
-                    continue      # 表名反解不出会话名：资源页要按会话跳转，没名字的条目没法用
-                cols = _msg_media_cols(c, tbl)
-                if not cols:
+                    stats["tables_failed"] += 1     # 反解不出会话名：它的媒体永远进不了列表
                     continue
-                sql = ("select create_time, local_type, message_content, local_id%s from [%s]%s"
-                       " order by create_time desc, local_id desc limit ?"
-                       % (", packed_info_data" if "packed_info_data" in cols else "", tbl, where))
+                sql = ("select create_time, local_type, message_content, local_id,"
+                       " packed_info_data from [%s]%s order by create_time desc,"
+                       " local_id desc limit ?" % (tbl, where))
                 try:
-                    rows = c.execute(sql, params + [per_talker]).fetchall()
+                    rows = c.execute(sql, params + [_MEDIA_PER_TALKER_CAP]).fetchall()
                 except Exception:
-                    continue
-                for row in rows:
-                    ct, lt, content, lid = row[:4]
-                    packed = row[4] if len(row) > 4 else None
-                    out.append((talker, path, int(ct or 0), int(lt or 0) & 0xFFFFFFFF,
+                    # 退一步：老库可能没有 packed_info_data（图片只剩 md5 那条路）
+                    try:
+                        rows = c.execute(
+                            "select create_time, local_type, message_content, local_id,"
+                            " NULL from [%s]%s order by create_time desc, local_id desc"
+                            " limit ?" % (tbl, where),
+                            params + [_MEDIA_PER_TALKER_CAP]).fetchall()
+                    except Exception:
+                        stats["tables_failed"] += 1
+                        continue
+                stats["tables_queried"] += 1
+                if len(rows) >= _MEDIA_PER_TALKER_CAP:
+                    stats["capped_talkers"].append(talker)
+                for ct, lt, content, lid, packed in rows:
+                    out.append((talker, int(ct or 0), int(lt or 0) & 0xFFFFFFFF,
                                 content, int(lid or 0), packed))
         finally:
             c.close()
-    out.sort(key=lambda r: (r[2], r[5]), reverse=True)
-    return out
+    out.sort(key=lambda r: (r[1], r[4]), reverse=True)
+    return out[:topk], stats
 
 
-def _msg_media_cols(con, tbl):
-    """`Msg_*` 表里实际有哪些需要的列（老库可能没有 packed_info_data）。"""
-    try:
-        return {r[1] for r in con.execute("pragma table_info([%s])" % tbl)}
-    except Exception:
-        return set()
+# ---------------------------------------------------------------------------
+# 落盘索引：一次走盘，回答「这份文件在不在、多大」
+#
+# 为什么必须做索引而不是逐条 glob：`wechat_image.attach_path()` 每次调用都是一遍
+# `glob(<账号>/msg/attach/*/*/Img/<名字>)` —— 实测约 12 ms，而本机 1204 条图片消息
+# 逐条查 3 个候选名 = 30 s。整棵 attach 树 `os.walk` 一遍只要 ~70 ms（343 目录/2248 文件），
+# 所以一次建索引、之后每条只查字典。
+#
+# 目录口径与 `wechat_image.attach_path` / `core.video_file_path` **完全一样**
+# （`os.path.dirname(core.db_root())` 下的 `msg/attach/<会话>/<月>/Img` 与 `msg/video/<月>`），
+# 换盘/换号（`db_root()` 变）时索引自动作废重建。
+# ---------------------------------------------------------------------------
+
+_disk_cache = {}      # (kind, account_root) -> {"at": 单调秒, "files": {文件名: (path, size|None)}}
+_DISK_TTL_S = 5.0     # 短 TTL：资源浏览页会反复翻页，但不该永远看不见刚下载的那张图
 
 
-def _image_on_disk(md5, base):
-    """图片是否已落盘 → `(是否, 路径)`。
+def _disk_index(kind):
+    """`{文件名: (路径, 字节数 | None)}`；`kind` ∈ `image`（attach 树）/ `video`（msg/video）。
 
-    与 `wechat_image.image_file` 的候选顺序一致：硬链索引按 md5 换名，以及
+    `None` 大小 = **在目录里但 stat 不到**（读不了的条目）。调用方必须把它计入
+    `unreadable` 而不是凑一个 0 —— 那是把失败伪装成值。
+    """
+    root = os.path.dirname(core.db_root())
+    key = (kind, root)
+    now = time.monotonic()
+    ent = _disk_cache.get(key)
+    if ent and now - ent["at"] < _DISK_TTL_S:
+        return ent["files"]
+    if kind == "image":
+        base = os.path.join(root, "msg", "attach")
+    else:
+        base = os.path.join(root, "msg", "video")
+    files = {}
+    for dirpath, _dirs, names in os.walk(base):
+        for name in names:
+            path = os.path.join(dirpath, name)
+            try:
+                size = os.path.getsize(path)
+            except OSError:
+                size = None          # 在在的在，但读不到大小：如实记 None
+            files[name] = (path, size)
+    _disk_cache[key] = {"at": now, "files": files}
+    return files
+
+
+def _image_on_disk(md5, base, files, hardlink):
+    """图片的落盘文件 → `(路径 | None, 字节数 | None)`。
+
+    候选顺序与 `wechat_image.image_file` 一致：硬链索引按 md5 换名，再是
     `packed_info_data` 给的本地文件名（原图 `_h.dat` → 中图 `.dat` → 缩略图 `_t.dat`）。
     原图没下、只落了中图的那批，只有第二条路找得到。
     """
-    name = image.hardlink_map().get(md5) if md5 else None
+    name = hardlink.get(md5) if md5 else None
     cands = ([name] if name else []) + ([base + "_h.dat", base + ".dat", base + "_t.dat"]
                                         if base else [])
     for cand in cands:
-        hit = image.attach_path(cand)
+        hit = files.get(cand)
         if hit:
-            return True, hit
-    return False, None
+            return hit
+    return None, None
+
+
+
+def _parse_kinds(kind):
+    """`kind` → 要的 local_type 列表；不认识返回 None。"""
+    if not kind:
+        return [_IMAGE_TYPE, _VIDEO_TYPE]
+    if kind in ("image", "video"):
+        return [t for t, k in _MEDIA_KINDS.items() if k == kind]
+    return None
+
+
+def _media_window(rows, pick, only_talker):
+    """把「全局候选行」换成一个**够看一页时间流**的窗口。
+
+    问题：按时间倒序取前 `topk` 条，多数会话只有零星几张图 —— 1204 条候选散在 90+ 个会话里，
+    窗口会把**每个会话各自最新那一张**都装进来。而资源浏览页要的是「一段时间里连续的图」，
+    那样的一页几乎全是「每个会话各一张」，而且每张都要查盘。
+
+    做法：先按时间取 W 个会话作为候选集（`_MEDIA_WINDOW_TALKERS`，按会话首个候选的时间倒序），
+    再把**这几家的全部候选**合进来（每家最多 `_MEDIA_PER_TALKER_CAP`）。窗口里每条都是
+    「这一屏真用得上的」，窗口满了就按会话如实标 `truncatedTalkers`——不装作看到了全部。
+    """
+    first_seen = {}
+    for r in rows:
+        if r[2] in pick and (not only_talker or r[0] == only_talker):
+            first_seen.setdefault(r[0], r[1])       # rows 已按时间倒序：第一次见就是最新一条
+    if not first_seen:
+        return []
+    keep = set(sorted(first_seen, key=lambda t: -first_seen[t])[:_MEDIA_WINDOW_TALKERS])
+    return [r for r in rows if r[0] in keep and r[2] in pick
+            and (not only_talker or r[0] == only_talker)]
 
 
 def tool_media_index(args):
     """按时间列出**本机已经落盘**的图片与视频（资源浏览页的数据源）。
 
-    参数（都可省）：
-      `since` / `until`  Unix 秒，闭区间；页面默认「今天」
-      `talker`           只看某个会话
-      `kind`             `image` / `video` / 不传 = 两者
-      `limit` / `offset` 分页（默认一页 200）
+    参数（都可省）：`since` / `until`（Unix 秒，闭区间；页面默认「今天」）、`talker`、
+    `kind`（`image` / `video` / 不传 = 两者）、`limit`（默认 200）/ `offset`。
+
+    返回：`{ok, account, items: [...], total, totalExact, offset, limit, truncated,
+    truncatedTalkers, rescan, scanned}`。`items[]` = `{talker, name, localId, time,
+    kind, md5, file, size}`。
 
     **只返回磁盘上真有的**：图片要能在 attach 目录里找到那份 `.dat`，视频要在
     `msg/video/<月>/` 里找到那份 mp4 且大小与消息里的 `length` 一致
     （`core.attach_video` 的同一条判据）。这是资源浏览页的意义——它显示能打开的东西。
+
+    **代价只跟一页有关**：全局只取「`offset + limit` 条之后还差多少」那么多候选，
+    然后**先切页、再逐条查盘**，没落盘的从页尾补——翻一页的开销是 O(页 + 少量补位)，
+    不是 O(全部历史)。
     """
     args = args or {}
-    kind = str(args.get("kind") or "").strip()
-    if kind and kind not in ("image", "video"):
-        return live_fail("bad_args", "kind 只能是 image / video，传的是「%s」" % kind,
+    pick = _parse_kinds(str(args.get("kind") or "").strip())
+    if pick is None:
+        return live_fail("bad_args",
+                         "kind 只能是 image / video，传的是「%s」" % args.get("kind"),
                          "不传 kind 拿图片和视频。")
-    pick = [t for t, k in _MEDIA_KINDS.items() if not kind or k == kind]
     only_talker = str(args.get("talker") or "").strip()
     since = _int_arg(args, "since", 0)
     until = _int_arg(args, "until", 0)
@@ -382,80 +515,130 @@ def tool_media_index(args):
                          "确认微信已登录、数据目录可读，然后重试。", "live:env")
     me = core.self_wxid()
 
-    # 每会话多取一些再筛：没落盘的会被丢掉，只取一页的量会把整页筛空。
-    per_talker = min(max(limit * 4, 200), 2000)
+    # 只取到「这一页可能用到」为止：没落盘的会被跳过，所以留
+    # `need * (_MEDIA_OVERFETCH - 1)` 条补位。翻页更深就多取一点，但始终 O(offset+limit)。
+    need = offset + limit
+    topk = need * _MEDIA_OVERFETCH
     try:
-        rows = _media_rows(per_talker, since, until)
+        rows, row_stats = _media_rows(topk, since, until)
     except Exception as e:
         return live_fail("db_error", "扫描消息库失败：%s: %s" % (type(e).__name__, e),
                          "确认微信正在运行；若一直失败，重启微信后再试。", "live:db")
-    talkers_seen = core._cache.get("tables") or {}
-    scanned = {"tables": sum(len(v) for v in talkers_seen.values()),
-               "rows": 0, "images": 0, "videos": 0, "skipped": 0}
-    items = []
-    video_index = None            # 惰性：没有视频消息就不碰 hardlink.db
-    for talker, _path, ct, lt, content, lid, packed in rows:
-        if lt not in pick:
-            continue
-        if only_talker and talker != only_talker:
-            continue
-        scanned["rows"] += 1
+
+    scanned = {"tables_total": row_stats["tables_total"],
+               "tables_queried": row_stats["tables_queried"],
+               "tables_failed": row_stats["tables_failed"],
+               "rows": 0, "images": 0, "videos": 0,
+               "skipped": 0,        # 扫到但**本机没有这份文件**
+               "unreadable": 0}     # 文件在，但 stat 不到：**不进列表**，如实计数（不给 size: 0）
+
+    # **自己按时间排一遍**：`_media_rows` 已经排过，但时间流是本工具自己的契约，
+    # 不依赖上游排序（同一秒按 local_id 倒序，与 `search_messages` 同口径）。
+    # 然后开窗（只留最近的若干会话）——见 `_media_window`。
+    ordered = sorted(rows, key=lambda r: (r[1], r[4]), reverse=True)
+    grouped = _media_window(ordered, pick, only_talker)
+    window_talkers = {r[0] for r in grouped}
+    scanned["rows"] = len(grouped)
+    page = []
+    scanned_depth = 0
+    while len(page) < limit and scanned_depth < len(grouped):
+        batch = grouped[scanned_depth:scanned_depth + need]
+        scanned_depth += len(batch)
+        resolved, skipped_n, unreadable_n = _resolve_media(batch, scanned)
+        scanned["skipped"] += skipped_n
+        scanned["unreadable"] += unreadable_n
+        page.extend(resolved)
+
+    # 哪些会话被截断（M2：按**会话**记，不是一个全局布尔）：
+    # 它还有比「已处理的最深一条」更早的候选没扫，或者整个窗口都装不下所有会话。
+    truncated_talkers = set()
+    for r in grouped[scanned_depth:]:
+        truncated_talkers.add(r[0])
+    truncated_talkers.update(row_stats["capped_talkers"])
+    all_talkers = {r[0] for r in rows
+                   if r[2] in pick and (not only_talker or r[0] == only_talker)}
+    if all_talkers - window_talkers:
+        # 窗口外还有会话：`total` 不可能是精确的，但**不必**把它们逐个列为截断——
+        # 只在窗口满员（`_MEDIA_WINDOW_TALKERS`）时这是结构性的，否则就是真装不下。
+        truncated_talkers.update(window_talkers)
+    # 页面最终再按时间倒序一次：`_resolve_media` 是逐批追加的，跨批时顺序靠这里定。
+    # （必须在切页**之前**排，否则跨批的一页留下的是旧的那批。）
+    page.sort(key=lambda it: (it["time"], it["localId"]), reverse=True)
+    # `offset` 是**流内偏移**：`topk` 只取到 `offset+limit` 条候选，所以这一页之前还有
+    # `offset` 条（已落盘的）没进 `page`——从排序后的一页里切掉它们，翻页才不会重复上一页。
+    page = page[offset:offset + limit]
+    names = core.names()
+    for it in page:
+        it["name"] = names.get(it["talker"], it["talker"])
+    # `total` 只是**扫到的**这些（不是全部历史）：有截断或读表失败时 `totalExact` 为假，
+    # 「还有更早的」和「全部就这么多」在界面上必须分得开（与 `search_messages` 同一口径）。
+    exact = not truncated_talkers and not scanned["tables_failed"]
+    return {"ok": True, "account": me, "items": page,
+            "total": len(grouped) if exact else None,
+            "totalExact": exact,
+            "offset": offset, "limit": limit,
+            "truncated": bool(truncated_talkers),
+            "truncatedTalkers": sorted(truncated_talkers),
+            "rescan": (len(page) < limit and exact),
+            "scanned": scanned}
+
+
+def _resolve_media(rows, scanned):
+    """给一串候选行查盘 → `(可展示的 items, 没文件的条数, 读不到的条数)`。
+
+    **只被页附近的那一小串调用**，这就是分页真正省钱的地方。
+    文件在但 `stat` 不到（索引里 size 为 None）的条目：**丢掉并计入 `unreadable`**，
+    绝不给 `size: 0` —— 那会把一次读盘失败伪装成一个 0 字节的文件。
+    """
+    items, skipped, unreadable = [], 0, 0
+    files = _disk_index("image") if any(r[2] == _IMAGE_TYPE for r in rows) else {}
+    videos = _disk_index("video") if any(r[2] == _VIDEO_TYPE for r in rows) else {}
+    # 硬链索引**一次**取好再逐条查：`hardlink_map()` 有自己的 30 s 缓存，但走的是
+    # `_mirror().refresh()`（每次 stat 一遍 hardlink.db），逐条调就是逐条 stat。
+    hl = image.hardlink_map() if files else {}
+    video_index = None
+    for talker, ct, lt, content, lid, packed in rows:
         if lt == _IMAGE_TYPE:
             md5 = core._image_md5(content)
-            base = core._image_name(packed)
-            ok, hit = _image_on_disk(md5, base)
-            if not ok:
-                scanned["skipped"] += 1
+            path, size = _image_on_disk(md5, core._image_name(packed), files, hl)
+            if not path:
+                skipped += 1
                 continue
-            try:
-                size = os.path.getsize(hit)
-            except OSError:
-                size = 0
+            if size is None:
+                unreadable += 1
+                continue
             scanned["images"] += 1
             items.append({"talker": talker, "localId": lid, "time": ct, "kind": "image",
-                          "md5": (md5 or "").lower(), "file": os.path.basename(hit),
+                          "md5": (md5 or "").lower(), "file": os.path.basename(path),
                           "size": size})
         else:
             vmd5, vlen = core._video_meta(content)
             if not vmd5:
-                scanned["skipped"] += 1
+                skipped += 1
                 continue
             if video_index is None:
                 try:
                     video_index = core._video_hardlink()
                 except Exception:
                     video_index = {}
-            path = core.video_file_path(video_index.get(str(vmd5).lower()))
-            if not path:
-                scanned["skipped"] += 1
+            name = video_index.get(str(vmd5).lower())
+            hit = videos.get(os.path.basename(name)) if name else None
+            if not hit:
+                skipped += 1
                 continue
-            try:
-                size = os.path.getsize(path)
-            except OSError:
-                scanned["skipped"] += 1
+            path, size = hit
+            if size is None:
+                unreadable += 1
                 continue
             if vlen and size != vlen:
                 # 名字对上了、大小不符 = 不是这条消息的那份字节（`attach_video` 同款护栏）
-                scanned["skipped"] += 1
+                skipped += 1
                 continue
             scanned["videos"] += 1
             items.append({"talker": talker, "localId": lid, "time": ct, "kind": "video",
                           "md5": str(vmd5).lower(), "file": os.path.basename(path),
                           "size": size})
-
-    # 图片与视频混在一个时间流里：WeFlow 的资源浏览是「按时间」而不是按类型分组。
-    items.sort(key=lambda x: (x["time"], x["localId"]), reverse=True)
-    page = items[offset:offset + limit]
-    names = core.names()
-    for it in page:
-        it["name"] = names.get(it["talker"], it["talker"])
-    # `truncated` 为真时 `total` 只是**扫到的这些**，不是所有历史：
-    # 「这一屏之外还有」和「全部就这么多」在界面上必须分得开（与 `search_messages` 同一口径）。
-    truncated = len(rows) >= per_talker
-    return {"ok": True, "account": me, "items": page, "total": len(items),
-            "totalExact": not truncated,
-            "offset": offset, "limit": limit,
-            "truncated": truncated, "scanned": scanned}
+    return items, skipped, unreadable
 
 
 # ---------------------------------------------------------------------------

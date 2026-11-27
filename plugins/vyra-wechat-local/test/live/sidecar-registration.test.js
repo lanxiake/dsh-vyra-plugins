@@ -88,19 +88,10 @@ function pythonCandidates() {
   return out
 }
 
-test('vyra_live 在真 Python 里能导入，5 个桩回 not_ready', (t) => {
-  const script = join(vendor, 'vyra_live_smoke.py')
-  assert.ok(existsSync(script), '缺少 vendor/wechat/vyra_live_smoke.py')
-
-  const candidates = pythonCandidates()
-  if (candidates.length === 0) {
-    t.skip('本机没有 uv 也没有 python，跳过 Python 冒烟（源码门禁仍然有效）')
-    return
-  }
-
-  // 逐个试：`uv` 在也不保证能拉到 3.12（离线机器），那时退回 PATH 上的 python。
+/** 跑一个 Python 脚本；返回 `{ok, label, log}`（`ok:true` 表示退出码 0）。 */
+function runPython(script) {
   const failures = []
-  for (const { command, args, label } of candidates) {
+  for (const { command, args, label } of pythonCandidates()) {
     const res = spawnSync(command, [...args, script], {
       cwd: vendor,
       encoding: 'utf8',
@@ -111,14 +102,38 @@ test('vyra_live 在真 Python 里能导入，5 个桩回 not_ready', (t) => {
       failures.push(`${label}: ${res.error.message}`)
       continue
     }
-    if (res.status === 0) {
-      // 冒烟脚本成功时打印一行 OK：名字，便于在日志里核对跑了什么。
-      assert.match(String(res.stdout ?? ''), /^OK:/m, `${label} 没有打印 OK 行`)
-      return
-    }
+    if (res.status === 0) return { ok: true, label, log: String(res.stdout ?? '') }
     failures.push(`${label}: exit=${res.status}\n${String(res.stderr ?? '').trim().slice(0, 2000)}`)
-    // 码值 3 = 冒烟脚本自己判「依赖缺失」，换下一个解释器再试；其余码是真失败，直接抛。
+    // 码值 3 = 脚本自己判「依赖缺失」，换下一个解释器再试；其余码是真失败，不用再试。
     if (res.status !== 3) break
   }
-  assert.fail(`Python 冒烟失败：\n${failures.join('\n---\n')}`)
+  return { ok: false, log: failures.join('\n---\n') }
+}
+
+test('vyra_live 在真 Python 里能导入，5 个桩回 not_ready', (t) => {
+  const script = join(vendor, 'vyra_live_smoke.py')
+  assert.ok(existsSync(script), '缺少 vendor/wechat/vyra_live_smoke.py')
+  if (pythonCandidates().length === 0) {
+    t.skip('本机没有 uv 也没有 python，跳过 Python 冒烟（源码门禁仍然有效）')
+    return
+  }
+  const res = runPython(script)
+  if (!res.ok) assert.fail(`Python 冒烟失败：\n${res.log}`)
+  // 冒烟脚本成功时打印一行 OK：名字，便于在日志里核对跑了什么。
+  assert.match(res.log, /^OK:/m, `${res.label} 没有打印 OK 行`)
+})
+
+test('live_media_index：翻页代价随 limit 收敛、读不到的文件不计成 size 0', (t) => {
+  // 真数据上的分页行为（`_resolve_media` 解析了多少行）用假依赖钉住：
+  // 旧实现每条都 glob 一遍 attach 树，1204 条要 30 s；现在一页只解析一页附近的候选。
+  const script = join(vendor, 'vyra_live_media_test.py')
+  assert.ok(existsSync(script), '缺少 vendor/wechat/vyra_live_media_test.py')
+  if (pythonCandidates().length === 0) {
+    t.skip('本机没有 uv 也没有 python，跳过媒体分页单测')
+    return
+  }
+  const res = runPython(script)
+  if (!res.ok) assert.fail(`媒体分页单测失败：\n${res.log}`)
+  assert.match(res.log, /^ok: test_page_cost_is_bounded_by_page$/m)
+  assert.match(res.log, /^ok: test_unreadable_file_is_counted_not_size_zero$/m)
 })
