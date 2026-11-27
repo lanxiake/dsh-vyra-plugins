@@ -74,10 +74,19 @@ function toSeconds(ts) {
   return ts
 }
 
-/** 报错里用：把任意值描成一句短的，`null` / `undefined` 不被 String() 抹成 'null'。 */
+/**
+ * 报错里用：把任意值描成一句短的。
+ *
+ * **不能用 `JSON.stringify(value) ?? String(value)`**：`JSON.stringify(NaN)` 与
+ * `JSON.stringify(Infinity)` 都返回**字符串 `"null"`**（不是 undefined），于是调用方
+ * 传 `NaN` 会收到「收到 null」——正好毁掉这个 guard 存在的唯一理由（说清传错了什么）。
+ * 所以 `NaN` / `±Infinity` / `BigInt` 先单独认出来。
+ */
 function describe(value) {
   if (value === null) return 'null'
   if (value === undefined) return 'undefined'
+  if (typeof value === 'number') return Number.isNaN(value) ? 'NaN' : String(value) // 含 ±Infinity
+  if (typeof value === 'bigint') return `${value}n`
   try {
     return JSON.stringify(value) ?? String(value)
   } catch {

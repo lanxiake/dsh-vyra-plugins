@@ -192,6 +192,21 @@ test('sessions 只数去重后的 talker：全是重复消息也只是一个会�
   assert.equal(stats.sessions, 1, '重复消息不得多算出一个会话')
 })
 
+// 这个 fixture 是评审给的：它**不能**杀死「去重前记 talker」的变异（那是等价变异，见报告 I3），
+// 但它是「sessions 与 total 去重口径一致」这一契约的直接钉子——会话数不得回落到原始数组长度。
+test('sessions 与去重后的 total 同口径：[A/1, A/1, B/1] 是两个会话', () => {
+  const stats = aggregate([
+    dm({ talker: 'wxid_a', localId: 1 }),
+    dm({ talker: 'wxid_a', localId: 1 }), // 重复
+    dm({ talker: 'wxid_b', localId: 1 }),
+  ])
+  assert.equal(stats.total, 2)
+  assert.equal(stats.sessions, 2)
+  // 照着原始数组（3 条）数就会得到 3；照着未去重的 talker 序列数也还是 2，
+  // 所以这条专门钉「不按原始条数算会话」。
+  assert.notEqual(stats.sessions, 3)
+})
+
 test('上海的本地 00:00:00 与 23:59:59 同属一天', () => {
   const midnight = Date.UTC(2026, 2, 1, 16, 0, 0) / 1000 // 2026-03-02 00:00 沪
   const lastSecond = Date.UTC(2026, 2, 2, 15, 59, 59) / 1000 // 2026-03-02 23:59:59 沪
@@ -340,8 +355,7 @@ test('fromMe 只认 === true：1 / "true" / 真值对象都不算我发的', () 
   assert.equal(stats.mine + stats.theirs, stats.total)
 })
 
-test('time 为 null / undefined / 字符串数字 / 毫秒时间戳都拒绝，不悄悄落到 1970', () => {
-  // null 会被 Number(null) 变成 0 → 1970-01-01；这是最隐蔽的一种。
+test('time 为 null / undefined / 字符串数字 / 毫秒时间戳都拒绝，不悄悄落到 1970', () => {  // null 会被 Number(null) 变成 0 → 1970-01-01；这是最隐蔽的一种。
   for (const time of [null, undefined]) {
     assert.throws(() => aggregate([dm({ time })]), TypeError, `time=${String(time)} 必须抛错`)
     assert.throws(() => dayKey(time), TypeError)
@@ -365,6 +379,47 @@ test('time 为 null / undefined / 字符串数字 / 毫秒时间戳都拒绝，�
   // 边界：恰好 1e12 秒以内的正常时间戳照样能用（1e12 秒 ≈ 33658 年）。
   assert.equal(yearOf(1e12 - 1), 33658)
   assert.throws(() => dayKey(1e12), /毫秒/)
+})
+
+test('time 为负数一律拒绝（不把 1969 年算进统计）', () => {
+  // 负时间戳没有业务含义，多半是解析错误（例如把带符号的偏移量当成了时间）。
+  for (const time of [-1, -0.5, -1768449600]) {
+    assert.throws(() => dayKey(time), TypeError, `dayKey(${time})`)
+    assert.throws(() => yearOf(time), TypeError, `yearOf(${time})`)
+    assert.throws(() => hourOf(time), TypeError, `hourOf(${time})`)
+    assert.throws(() => weekdayOf(time), TypeError, `weekdayOf(${time})`)
+    assert.throws(() => aggregate([dm({ time })]), TypeError, `aggregate 的 time=${time}`)
+  }
+  // 0 是合法边界（1970-01-01 00:00:00Z = 上海 08:00），不能被负数规则误伤。
+  assert.equal(dayKey(0), '1970-01-01')
+  assert.equal(hourOf(0), 8)
+})
+
+test('报错要说出调用方真正传了什么：NaN / ±Infinity / null 不会被说成同一个东西', () => {
+  // `JSON.stringify(NaN)` 返回的是字符串 "null"，照搬会把「传了 NaN」报成「收到 null」，
+  // 而这条 guard 存在的唯一理由就是把传错的值说准。
+  const messageFor = (value) => {
+    try {
+      dayKey(value)
+    } catch (err) {
+      return err.message
+    }
+    throw new Error(`dayKey(${String(value)}) 本应抛错`)
+  }
+
+  assert.match(messageFor(NaN), /NaN/, 'NaN 的报错里必须出现 NaN')
+  assert.doesNotMatch(messageFor(NaN), /收到 null/, 'NaN 不得被说成 null')
+  assert.match(messageFor(Infinity), /Infinity/)
+  assert.match(messageFor(-Infinity), /-Infinity/)
+  assert.match(messageFor(null), /收到 null/)
+  assert.match(messageFor(undefined), /收到 undefined/)
+
+  // 三个值必须互相可区分：不能出现「不同的错值、同一条报错」。
+  const messages = [NaN, Infinity, -Infinity, null, undefined].map(messageFor)
+  assert.equal(new Set(messages).size, messages.length, `报错信息必须两两不同：${JSON.stringify(messages)}`)
+
+  // aggregate 走的是同一条 guard。
+  assert.throws(() => aggregate([dm({ time: NaN })]), /NaN/)
 })
 
 test('空输入不炸：各计数为 0，桶是定长数组', () => {
