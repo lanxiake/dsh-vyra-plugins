@@ -2,7 +2,7 @@
 //
 // 选中项实心（`aria-current="page"`），其余透明、悬停变浅——样式都在 `styles.css`，
 // 这里只管结构与可访问性（`role="tablist"` + 方向键左右移动）。
-import { h, useCallback } from '../react.js'
+import { h } from '../react.js'
 import { PAGES } from './pages.js'
 
 /** 某一栏的页面，已按 `order` 排好。 */
@@ -20,15 +20,15 @@ export function Nav({ zone, active, onSelect }) {
   const pages = pagesOf(zone)
 
   // 左右方向键在胶囊之间移动（与宿主 tablist 的键盘习惯一致）。
-  const onKeyDown = useCallback((event) => {
+  // 不做 useCallback：`pages` 每次渲染都会新建数组，包起来也换不来稳定的引用。
+  const onKeyDown = (event) => {
     const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0
     if (step === 0) return
     const index = pages.findIndex((page) => page.id === active)
     if (index < 0) return
     event.preventDefault()
-    const next = pages[(index + step + pages.length) % pages.length]
-    onSelect(next.id)
-  }, [active, onSelect, pages])
+    onSelect(pages[(index + step + pages.length) % pages.length].id)
+  }
 
   return h('div', {
     className: 'wl-nav',

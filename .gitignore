@@ -32,6 +32,11 @@ web/public/site/
 # in the repository.
 .agent-teams/
 
+# Superpowers SDD working files: task briefs, per-task reports and review packages
+# written while a feature is being implemented. Like `.agent-teams/`, they are
+# machine- and run-specific scratch state, not part of the shipped repository.
+.superpowers/
+
 # Scratch file written by the tool-usage dashboard while it rebuilds its stats;
 # the real artefact is whatever that job publishes, not this temp name.
 .am-stats.new.js

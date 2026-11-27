@@ -55,6 +55,26 @@ var import_react = __toESM(require("react"), 1);
 var { Fragment, useCallback, useEffect, useMemo, useRef, useState } = import_react.default;
 var h = import_react.default.createElement;
 
+// lib/live/pages.js
+var PAGES = [
+  { id: "profile", zone: "top", order: 10, label: "\u7528\u6237\u753B\u50CF" },
+  { id: "chat", zone: "top", order: 20, label: "\u804A\u5929" },
+  { id: "ai", zone: "top", order: 30, label: "AI Agent" },
+  { id: "sns", zone: "top", order: 40, label: "\u670B\u53CB\u5708" },
+  { id: "contacts", zone: "top", order: 50, label: "\u901A\u8BAF\u5F55" },
+  { id: "resources", zone: "top", order: 60, label: "\u8D44\u6E90\u6D4F\u89C8" },
+  { id: "analytics", zone: "bottom", order: 10, label: "\u804A\u5929\u5206\u6790" },
+  { id: "annual-report", zone: "bottom", order: 20, label: "\u5E74\u5EA6\u62A5\u544A" },
+  { id: "footprint", zone: "bottom", order: 30, label: "\u6211\u7684\u8DB3\u8FF9" },
+  { id: "export", zone: "bottom", order: 40, label: "\u5BFC\u51FA" },
+  { id: "backup", zone: "bottom", order: 50, label: "\u6570\u636E\u5E93\u5907\u4EFD" }
+];
+var DEFAULT_PAGE = [...PAGES].filter((page) => page.zone === "top").sort((a, b) => a.order - b.order)[0].id;
+var PAGE_IDS = PAGES.map((page) => page.id);
+function isPageId(value) {
+  return typeof value === "string" && PAGE_IDS.includes(value);
+}
+
 // src/live/rpc.js
 var LIVE_RPC_PATH = "/api/wechat-live/rpc";
 var LiveError = class extends Error {
@@ -96,22 +116,20 @@ async function liveRpc(op, args, { signal } = {}) {
   return payload.data;
 }
 
-// lib/live/pages.js
-var PAGES = [
-  { id: "profile", zone: "top", order: 10, label: "\u7528\u6237\u753B\u50CF" },
-  { id: "chat", zone: "top", order: 20, label: "\u804A\u5929" },
-  { id: "ai", zone: "top", order: 30, label: "AI Agent" },
-  { id: "sns", zone: "top", order: 40, label: "\u670B\u53CB\u5708" },
-  { id: "contacts", zone: "top", order: 50, label: "\u901A\u8BAF\u5F55" },
-  { id: "resources", zone: "top", order: 60, label: "\u8D44\u6E90\u6D4F\u89C8" },
-  { id: "analytics", zone: "bottom", order: 10, label: "\u804A\u5929\u5206\u6790" },
-  { id: "annual-report", zone: "bottom", order: 20, label: "\u5E74\u5EA6\u62A5\u544A" },
-  { id: "footprint", zone: "bottom", order: 30, label: "\u6211\u7684\u8DB3\u8FF9" },
-  { id: "export", zone: "bottom", order: 40, label: "\u5BFC\u51FA" },
-  { id: "backup", zone: "bottom", order: 50, label: "\u6570\u636E\u5E93\u5907\u4EFD" }
-];
-var DEFAULT_PAGE = [...PAGES].filter((page) => page.zone === "top").sort((a, b) => a.order - b.order)[0].id;
-var PAGE_IDS = PAGES.map((page) => page.id);
+// page-registry:wechat-live:page-components
+var components = {};
+
+// src/live/shell/registry.js
+var registry = components ?? {};
+function toComponent(entry) {
+  if (typeof entry === "function") return entry;
+  if (entry && typeof entry.Component === "function") return entry.Component;
+  if (entry && typeof entry.default === "function") return entry.default;
+  return void 0;
+}
+function pageComponent(id) {
+  return toComponent(Object.hasOwn(registry, id) ? registry[id] : void 0);
+}
 
 // src/live/shell/pages.js
 function pageDefs(zone) {
@@ -131,10 +149,11 @@ function placeholder(label) {
 var PAGES2 = [
   ...pageDefs("top"),
   ...pageDefs("bottom")
-].map((page) => ({ ...page, Component: placeholder(page.label) }));
+].map((page) => ({ ...page, Component: pageComponent(page.id) ?? placeholder(page.label) }));
 var BY_ID = new Map(PAGES2.map((page) => [page.id, page]));
 function pageById(id) {
-  return BY_ID.get(id) ?? BY_ID.get(DEFAULT_PAGE);
+  if (!isPageId(id)) return void 0;
+  return BY_ID.get(id);
 }
 
 // src/live/shell/nav.js
@@ -143,15 +162,14 @@ function pagesOf(zone) {
 }
 function Nav({ zone, active, onSelect }) {
   const pages = pagesOf(zone);
-  const onKeyDown2 = useCallback((event) => {
+  const onKeyDown2 = (event) => {
     const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
     if (step === 0) return;
     const index = pages.findIndex((page) => page.id === active);
     if (index < 0) return;
     event.preventDefault();
-    const next = pages[(index + step + pages.length) % pages.length];
-    onSelect(next.id);
-  }, [active, onSelect, pages]);
+    onSelect(pages[(index + step + pages.length) % pages.length].id);
+  };
   return h("div", {
     className: "wl-nav",
     role: "tablist",
@@ -208,8 +226,8 @@ function MissingPage({ id }) {
     h("p", { className: "wl-placeholder-text" }, `\u9875\u9762\u300C${id}\u300D\u4E0D\u5728\u8FD9\u4E2A\u7248\u672C\u91CC`)
   );
 }
-function LiveApp(props = {}) {
-  const [active, setActive] = useState(() => pageById(props.initialPage ?? DEFAULT_PAGE).id);
+function LiveApp() {
+  const [active, setActive] = useState(DEFAULT_PAGE);
   const restored = useRef(false);
   const [status, setStatus] = useState({ tone: "warn", label: "\u68C0\u67E5\u4E2D", detail: "\u6B63\u5728\u8FDE\u63A5\u5FAE\u4FE1 Live \u670D\u52A1\u2026" });
   useEffect(() => {
@@ -218,7 +236,7 @@ function LiveApp(props = {}) {
       try {
         const data = await liveRpc("ui.get", void 0, { signal: controller.signal });
         if (controller.signal.aborted) return;
-        setActive(pageById(data?.page ?? DEFAULT_PAGE).id);
+        if (isPageId(data?.page)) setActive(data.page);
         setStatus({ tone: "ok", label: "\u53EF\u7528", detail: "\u5FAE\u4FE1 Live \u670D\u52A1\u5DF2\u8FDE\u63A5\uFF1B\u5FAE\u4FE1\u4E0E\u4FA7\u8F66\u72B6\u6001\u5728\u300C\u72B6\u6001\u4FE1\u606F\u300D\u91CC\u3002" });
       } catch (err) {
         if (err?.name === "AbortError") return;
@@ -233,14 +251,15 @@ function LiveApp(props = {}) {
     })();
     return () => controller.abort();
   }, []);
-  const select = useCallback((id) => {
-    const page = pageById(id).id;
-    setActive(page);
+  const select = (id) => {
+    if (!isPageId(id)) return;
+    setActive(id);
     if (!restored.current) return;
-    void liveRpc("ui.set", { page }).catch(() => {
+    void liveRpc("ui.set", { page: id }).catch(() => {
     });
-  }, []);
-  const Current = pageById(active).Component ?? MissingPage;
+  };
+  const current2 = pageById(active) ?? pageById(DEFAULT_PAGE);
+  const Current = current2.Component ?? MissingPage;
   return h(
     "div",
     { className: "wl-root", "data-wechat-live-ui": "" },
@@ -258,7 +277,7 @@ function LiveApp(props = {}) {
     ),
     h(
       "div",
-      { className: "wl-content", role: "tabpanel", "aria-label": pageById(active).label },
+      { className: "wl-content", role: "tabpanel", "aria-label": current2.label },
       h(Current)
     ),
     h(
@@ -301,7 +320,9 @@ function openTheater(node) {
 }
 function subscribeTheater(listener) {
   listeners.add(listener);
-  return () => listeners.delete(listener);
+  return () => {
+    listeners.delete(listener);
+  };
 }
 function onKeyDown(event) {
   if (event.key === "Escape") openTheater(null);

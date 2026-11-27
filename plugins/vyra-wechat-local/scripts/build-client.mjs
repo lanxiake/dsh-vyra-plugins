@@ -7,18 +7,78 @@
  *
  * 用法（在本插件目录下）：
  *   npm install --no-save esbuild@^0.28.2   # 只在需要构建时
- *   npm run build:client
+ *   npm run build:client                    # 生成并覆盖 client.js
+ *   npm run check:client                    # --check：只核对，不写盘；不一致就退出码 1
  *
- * 产物 `client.js` 要提交：使用者装插件时不会自己跑构建。
+ * 产物 `client.js` 要提交：使用者装插件时不会自己跑构建。正因如此，`--check` 是必需的：
+ * 没有它，改了 `src/` 却忘了重新构建，过期的产物会一路被提交出去。
  */
 import { build } from 'esbuild'
-import { readFile, writeFile } from 'node:fs/promises'
+import { readFile, readdir, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const packageJson = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
 const pluginId = packageJson.name
+const outFile = join(root, 'client.js')
+
+/** `--check`：构建到内存、与已提交的 client.js 逐字节比对，不写盘。 */
+const checkOnly = process.argv.includes('--check')
+
+/** 页面目录：`src/live/pages/<id>/index.js` —— 见 `src/live/shell/registry.js` 的说明。 */
+const pagesDir = join(root, 'src/live/pages')
+
+/**
+ * 与 `src/live/shell/registry.js` 的 `PAGE_COMPONENTS_ID` 保持一致：
+ * 这个字符串是一个虚拟模块 id，不是文件路径。
+ */
+const PAGE_COMPONENTS_ID = 'wechat-live:page-components'
+
+/**
+ * 扫 `src/live/pages/`，产出「页面 id -> 组件模块」的注册表模块。
+ *
+ * 为什么在构建期扫：esbuild 的静态分析不能扫目录，而手写一张 import 表意味着每加一页都要
+ * 回来改外壳文件（两个任务同时加页必然冲突）。扫出来的结果仍然是**静态 import**，
+ * 浏览器端没有任何动态加载。
+ */
+async function pageComponentsModule() {
+  let entries = []
+  try {
+    entries = await readdir(pagesDir, { withFileTypes: true })
+  } catch {
+    return { contents: 'export const components = {}', resolveDir: root }
+  }
+  const lines = []
+  for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+    if (!entry.isDirectory() || entry.name.startsWith('.')) continue
+    // 目录名就是页面 id；没有 index.js 视为这页还没实现（跳过，走占位）。
+    try {
+      await readFile(join(pagesDir, entry.name, 'index.js'), 'utf8')
+    } catch {
+      continue
+    }
+    const specifier = JSON.stringify(`../pages/${entry.name}/index.js`)
+    lines.push(`  ${JSON.stringify(entry.name)}: () => import(${specifier}),`)
+  }
+  const contents = lines.length === 0
+    ? 'export const components = {}'
+    : `export const components = {\n${lines.join('\n')}\n}`
+  // 虚拟模块里的相对 import 以 src/live/shell/ 为基准解析，与 registry.js 同级。
+  return { contents, resolveDir: join(root, 'src/live/shell') }
+}
+
+/** 提供上面的虚拟模块。 */
+const pageRegistryPlugin = {
+  name: 'page-registry',
+  setup(buildApi) {
+    buildApi.onResolve({ filter: new RegExp(`^${PAGE_COMPONENTS_ID}$`) }, async () => ({
+      path: PAGE_COMPONENTS_ID,
+      namespace: 'page-registry',
+    }))
+    buildApi.onLoad({ filter: /.*/, namespace: 'page-registry' }, async () => pageComponentsModule())
+  },
+}
 
 /**
  * 把 CSS 的行尾统一成 LF 再交给 esbuild。
@@ -39,14 +99,14 @@ const cssLfPlugin = {
 
 const result = await build({
   entryPoints: [join(root, 'src/live/entry.js')],
-  outfile: join(root, 'client.js'),
+  outfile: outFile,
   bundle: true,
   format: 'cjs',
   platform: 'browser',
   target: ['chrome100', 'safari15', 'firefox100'],
   external: ['react', 'react-dom', 'react-dom/client'],
   loader: { '.css': 'text' },
-  plugins: [cssLfPlugin],
+  plugins: [cssLfPlugin, pageRegistryPlugin],
   define: { 'process.env.NODE_ENV': '"production"' },
   legalComments: 'inline',
   treeShaking: true,
@@ -76,5 +136,38 @@ ${bundle}
 })
 `
 
-await writeFile(join(root, 'client.js'), wrapped, 'utf8')
-console.log(`client.js written (${(Buffer.byteLength(wrapped, 'utf8') / 1024).toFixed(1)} KiB)`)
+const next = Buffer.from(wrapped, 'utf8')
+
+if (!checkOnly) {
+  await writeFile(outFile, next)
+  console.log(`client.js written (${(next.length / 1024).toFixed(1)} KiB)`)
+  process.exit(0)
+}
+
+// ---- --check：只核对，不写盘 ----------------------------------------------
+//
+// 换行按内容比：仓库开了 `core.autocrlf`，同一个提交在 Windows 检出是 CRLF，
+// 在别处是 LF；那只是 git 的表示差异，不是「产物过期」。
+let committed
+try {
+  committed = await readFile(outFile, 'utf8')
+} catch {
+  console.error('client.js 不存在：请运行 npm run build:client')
+  process.exit(1)
+}
+const normalize = (text) => text.replace(/\r\n/g, '\n')
+if (normalize(committed) === normalize(wrapped)) {
+  console.log(`client.js 与 src/ 一致（${(next.length / 1024).toFixed(1)} KiB）`)
+  process.exit(0)
+}
+console.error('client.js 与 src/ 不一致，请运行 npm run build:client')
+// 给出定位线索：第一处不同的偏移量与两侧上下文，免得去比整个 95 KiB 的文件。
+const a = normalize(committed)
+const b = normalize(wrapped)
+let at = 0
+while (at < a.length && at < b.length && a[at] === b[at]) at += 1
+const around = (text) => JSON.stringify(text.slice(Math.max(0, at - 60), at + 60))
+console.error(`  第一处差异在第 ${at} 个字符：`)
+console.error(`    已提交：${around(a)}`)
+console.error(`    重新生成：${around(b)}`)
+process.exit(1)

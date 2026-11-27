@@ -5,7 +5,7 @@
 // 同一目录下，避免同一份用户数据散落在两个地方。
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { safeSegment } from './cache.js'
+import { safeSegment } from './segment.js'
 
 /** DSH 的 profile 目录；`DSH_PROFILE_DIR` 覆盖时以它为准。 */
 export function profileDir() {
@@ -40,12 +40,6 @@ export function liveExportRoot() {
   return join(profileDir(), 'wechat-local', 'live-export')
 }
 
-/**
- * 把用户可控的片段（账号、wxid、文件名）中和成单个安全的路径分量：
- * 只留 `A-Za-z0-9_.@-`，其余一律换成 `_`。
- *
- * 注意：**不是单射**——`wxid_a` 与 `wxid/a` 都会变成同一段（真实 wxid 不含 `/`，故实践上安全）。
- */
-export function sanitizeSegment(value) {
-  return String(value ?? '').replace(/[^A-Za-z0-9_.@-]/g, '_')
-}
+// 中和规则本身在叶子模块 `segment.js`（`cache.js` 也用它）。这里转发一份，
+// 老的 `import { sanitizeSegment } from './paths.js'` 不必改。
+export { sanitizeSegment, safeSegment } from './segment.js'

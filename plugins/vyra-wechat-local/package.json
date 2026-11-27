@@ -6,7 +6,8 @@
   "main": "index.js",
   "scripts": {
     "build:client": "node scripts/build-client.mjs",
-    "test": "node --test test/sidecar.test.js test/tools.test.js"
+    "check:client": "node scripts/build-client.mjs --check",
+    "test": "node --test test/sidecar.test.js test/tools.test.js test/live/*.test.js && node scripts/build-client.mjs --check"
   },
   "exports": {
     ".": "./index.js",

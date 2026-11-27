@@ -1,9 +1,13 @@
-// 微信 Live 的 11 个页面：**id 的唯一来源**。
+// 微信 Live 的 11 个页面：**id 与判定的唯一来源**。
 //
 // 客户端（`src/live/shell/pages.js`）要 `id + label + zone + order + Component`；
 // Host 侧（`rpc.js` 的 `ui.set`）只需要判断「这个 id 是不是一个真的页面」。
 // 两边共用这一个文件，别在任一侧另抄一份字符串——`ui.set` 与顶/底导航一旦各写各的，
 // 存进去的页就会变成「刷新后跳回首页」这一类难查的 bug。
+//
+// **判定只有一条规则：`isPageId()`**。`pageById()` 也走它，认不出就返回 `undefined`，
+// **不替调用方决定回哪一页**——「不认识时回缺省页」只写在需要兜底的那一处调用点里
+// （`ui.get` 读坏文件、面板恢复失效页），Host 与页面因此不可能给出互相矛盾的答案。
 //
 // 这里**只有数据**，没有 React：Host 侧 import 它时不该把界面代码拖进来。
 
@@ -33,9 +37,20 @@ export const DEFAULT_PAGE = [...PAGES]
 /** 全部页面 id。 */
 export const PAGE_IDS = PAGES.map((page) => page.id)
 
-/** 是不是一个真的页面 id。 */
+/** 是不是一个真的页面 id —— **全插件唯一的判定**。 */
 export function isPageId(value) {
   return typeof value === 'string' && PAGE_IDS.includes(value)
+}
+
+/**
+ * 按 id 取页面定义；认不出返回 `undefined`。
+ *
+ * 这里**不做**「回缺省页」的兜底：那是调用方的策略（外来的输入可以兜底，用户自己点的 id
+ * 不该悄悄换成别的页）。底下同样只走 `isPageId`，不另写一套比较。
+ */
+export function pageById(value) {
+  if (!isPageId(value)) return undefined
+  return PAGES.find((page) => page.id === value)
 }
 
 /** 归一：认识的 id 原样返回，其余一律回到缺省页（坏文件、旧版本存下的已下线页）。 */

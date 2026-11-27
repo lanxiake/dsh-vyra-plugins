@@ -38,3 +38,29 @@ test('liveUiFile 与 live-cache 同级，不放进任何账号目录', () => {
   assert.equal(file, join(dirname(liveRoot()), 'live-ui.json'))
   assert.ok(!file.startsWith(liveRoot()), '界面状态不属于某个账号')
 })
+
+// ---------------------------------------------------------------------------
+// 页面 id：Host（ui.set）与页面（导航/渲染）必须用**同一条**规则。
+//
+// 以前两半各写一份：Host 侧 `isPageId` 不认识就抛 `bad_args`，客户端 `pageById` 不认识就
+// 静默回缺省页。两边只在「当前这份 id 表」上碰巧一致——改个名字，一半会选中另一半点不到的页。
+// ---------------------------------------------------------------------------
+
+test('页面 id 只有一个判定入口：isPageId', async () => {
+  const pages = await import('../../lib/live/pages.js')
+  assert.equal(typeof pages.isPageId, 'function')
+  assert.equal(pages.isPageId('chat'), true)
+  assert.equal(pages.isPageId('no-such-page'), false)
+  assert.equal(pages.isPageId(''), false)
+  assert.equal(pages.isPageId(undefined), false)
+  // 每个真页面都认。
+  for (const page of pages.PAGES) assert.equal(pages.isPageId(page.id), true, `${page.id} 应当被认`)
+})
+
+test('映射不认识的值时不自己造规则，而是走同一个判定', async () => {
+  const pages = await import('../../lib/live/pages.js')
+  // `pageById` 只在认识时返回值；不认识一律 undefined，由调用方决定回哪一页。
+  assert.equal(pages.pageById('footprint').id, 'footprint')
+  assert.equal(pages.pageById('no-such-page'), undefined)
+  assert.equal(pages.pageById(''), undefined)
+})

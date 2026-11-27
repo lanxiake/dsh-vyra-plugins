@@ -21,10 +21,14 @@ export function openTheater(node) {
   for (const listener of listeners) listener(current)
 }
 
-/** 订阅变化，返回退订函数（给 `useEffect` 直接返回）。 */
+/** 订阅变化，返回退订函数（直接给 `useEffect` 用）。 */
 export function subscribeTheater(listener) {
   listeners.add(listener)
-  return () => listeners.delete(listener)
+  // 必须返回 void：返回 `Set.delete` 的布尔值会让 effect 的清理函数「有返回值」，
+  // React 会把非函数返回值当成写错的清理函数。
+  return () => {
+    listeners.delete(listener)
+  }
 }
 
 /** `Esc` 关闭。 */
