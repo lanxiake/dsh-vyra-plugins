@@ -1,16 +1,19 @@
 // 把 `lib/sidecar.js` 抛出的 `SidecarError` 还原成侧车的错误信封。
 //
-// 为什么要在 Node 侧再还原一次：`app.py` 的所有失败出口都是
+// 为什么要在 Node 侧再还原一次：`app.py` 的失败出口都是
 // `{ok:false, error_code, detail, stage, suggestion}`，但侧车协议把工具结果包成文本块，
 // 走到 `sidecar.js` 时只剩一条 `SidecarError(message = 那段文本)`。不还原就等于把
 // 页面唯一能用来决策的 `error_code` / `suggestion` / `stage` 全扔掉。
 //
+// **文本有两条来路，两条都得认**（这是第一版漏掉的那条）：
+//   1. 工具**返回** `_fail(...)` 的 dict → `sidecar.py` 用 `json.dumps` 包成一段 JSON 文本，
+//      所以 message 是纯 JSON 信封；
+//   2. 工具**抛异常** → `sidecar.py:144,147` 走 `app.format_tool_error(e)`，产出
+//      `ERROR: {类型名}: {detail}`（另见 `sidecar.py:111,114,168,196` 的 `ERROR: …` 字面量）。
+//      这条才是大多数失败的真实形态，而且**不带** error_code。
+//
 // 这是**纯函数**：只读 `err.message`，不依赖侧车实例，所以 Task 5 的 `data.js`
 // 可以直接 import 它，不必再写一遍。
-//
-// 注意：vendor 里还有两代已经没人用的说法——`app.py` 的注释里提过旧的 `{"ok":false,"error":...}`
-// 形状，以及 `format_tool_error` 的 `"ERROR: Kind: …"` 前缀。两者都不在这里猜：
-// 只认**真**能解析成 `ok === false` 的 JSON 对象，其余原样留给调用方的兜底。
 
 /** 侧车错误信封的字段；只搬这几个，别的键不往外漏。 */
 export const ENVELOPE_KEYS = ['ok', 'error_code', 'detail', 'suggestion', 'stage']
@@ -29,7 +32,76 @@ export function pickEnvelope(value) {
   return out
 }
 
-/** 把一段文本解析成失败信封；不是 JSON、或不是 `ok:false` 对象，一律 `null`。 */
+// ---------------------------------------------------------------------------
+// `ERROR: <TypeName>: <detail>` 的还原
+//
+// 码表**移植自 vendor**（不发明），三处来源同一口径：
+//   - `vendor/wechat/mcp_stdio.py:30` 的 `STAGE_BY_CODE`（规格要求的五个码，就是这张表）；
+//   - `vendor/wechat/mcp_stdio.py:40` 的 `FIX_SUGGESTIONS`（同样的五条建议）；
+//   - `vendor/wechat/app.py:204` 的 `_code_of()` 里可判定的中文片段。
+// 类型名只认 `wechat_core.EnvError` / `UnknownTalker`——它们是 `mcp_stdio.py` 里
+// 唯一被**按类型**分类的两个（其余类型一律 `internal_error`）。
+// ---------------------------------------------------------------------------
+
+/** 错误码 → 卡在哪一道（`mcp_stdio.py` 的 `STAGE_BY_CODE`）。 */
+export const STAGE_BY_CODE = {
+  env_not_ready: 'env',
+  target_not_found: 'target',
+  bad_args: 'args',
+  not_archived: 'data',
+  internal_error: 'internal',
+}
+
+/** 错误码 → 给用户看的可操作建议（`mcp_stdio.py` 的 `FIX_SUGGESTIONS`）。 */
+export const FIX_SUGGESTIONS = {
+  env_not_ready: '微信没就绪。请先打开微信并登录、点开一个会话，然后重试。',
+  target_not_found: '请先用本服务的会话列表工具拿到确切名字，或直接传 wxid / 群号。',
+  bad_args: '请检查参数名与取值；枚举类参数只接受 schema 里列出的那几个值。',
+  not_archived: '这条消息不在归档里。撤回防护要先启动守护（`--daemon`）才会留存历史。',
+  internal_error: '工具内部出错（多半是 bug）。请把 detail 原文反馈给开发者。',
+}
+
+/** 异常类型名 → 错误码（只认 mcp_stdio.py 按类型分类的那两个）。 */
+const CODE_BY_TYPE = {
+  EnvError: 'env_not_ready',
+  UnknownTalker: 'target_not_found',
+}
+
+/**
+ * 从 detail 文本里认错误码 —— 移植 `app.py:_code_of()` 的顺序。
+ * 只挑对页面有意义的几条（发送路径专用的 user_busy / input_not_landed 等不在规格的五个码里，
+ * 落到下面前缀规则或 `internal_error`，原文照旧留在 detail 里）。
+ */
+function codeOfDetail(detail) {
+  const d = String(detail ?? '')
+  if (/环境前置检查|窗口前置检查|找不到微信主窗口/.test(d)) return 'env_not_ready'
+  if (/未找到|没有找到/i.test(d)) return 'target_not_found'
+  if (/为空/.test(d)) return 'bad_args'
+  return null
+}
+
+/** 按 `ERROR: …` 的内部文本判码，并把码/阶段/建议补齐。 */
+function envelopeForErrorText(inner) {
+  // 形如 `EnvError: 详情…`。类型名允许以 Error 结尾（`EnvError` 本身就以 Error 结尾，
+  // 别再要求「Error 之后紧跟冒号」，那条正则会把 `EnvError:` 读成类型 `Env`）。
+  const match = /^([A-Za-z_][\w.]*):\s*([\s\S]*)$/.exec(inner)
+  const typeName = match ? match[1] : ''
+  const text = match ? match[2].trim() : inner.trim()
+  const byType = Object.hasOwn(CODE_BY_TYPE, typeName) ? CODE_BY_TYPE[typeName] : null
+  const code = byType ?? codeOfDetail(text) ?? 'internal_error'
+  return {
+    ok: false,
+    error_code: code,
+    detail: text || inner.trim(),
+    stage: STAGE_BY_CODE[code],
+    suggestion: FIX_SUGGESTIONS[code],
+  }
+}
+
+/**
+ * 把侧车的一段失败文本解析成信封；认不出就 `null`（由 `envelopeFromError` 兜底）。
+ * 认的是纯 JSON 信封，以及 `ERROR: <TypeName>: <detail>` 两种形态。
+ */
 export function parseErrorText(text) {
   if (typeof text !== 'string') return null
   const trimmed = text.trim()
@@ -38,16 +110,23 @@ export function parseErrorText(text) {
       const parsed = JSON.parse(trimmed)
       if (isErrorEnvelope(parsed)) return parsed
     } catch {
-      // 不是 JSON，落到下面按普通文本返回
+      // 不是 JSON，继续看下面的 ERROR: 形态
     }
+  }
+  if (trimmed.startsWith('ERROR: ')) {
+    // 只认 `ERROR: `（带空格）：源码里那几处字面量都是这个形态。
+    return envelopeForErrorText(trimmed.slice('ERROR: '.length))
   }
   return null
 }
 
 /**
- * 兜底：不是信封的失败文本（侧车真挂了、超时、spawn 失败）。
- * 侧车自己的失败信封符不符合约定、这里都要能读出错误码：
- * 优先用错误对象自带的 `code`（`SidecarError.code`），没有就退 `internal_error`。
+ * catch 路径的统一入口。
+ *
+ * 1. 抛出来的本身就是信封 → `pickEnvelope`；
+ * 2. `err.message` 能解析（JSON 信封 / `ERROR:` 文本）→ 带上还原出的码与建议；
+ * 3. 其它 `SidecarError`（`not_running` / `exited` / `timeout` / `spawn_failed`）→ 用它自带的 `code`；
+ * 4. 兜底 `internal_error` / `stage: 'internal'` —— **原文一律留在 detail 里，绝不丢**。
  */
 export function envelopeFromError(err) {
   if (err && typeof err === 'object') {
@@ -57,10 +136,13 @@ export function envelopeFromError(err) {
     }
     const text = typeof err.message === 'string' ? err.message : ''
     const parsed = parseErrorText(text)
+    // 解析出来的信封已带好码/阶段/建议（纯 JSON 信封自带这几项，`ERROR:` 形态由码表补齐）。
     if (parsed) return pickEnvelope(parsed)
     if (text.trim()) {
-      return { ok: false, error_code: String(err.code || 'internal_error'), detail: text.trim() }
+      const code = typeof err.code === 'string' && err.code ? err.code : 'internal_error'
+      return { ok: false, error_code: code, detail: text.trim() }
     }
   }
-  return { ok: false, error_code: String(err?.code || 'internal_error'), detail: String(err ?? '未知错误') }
+  const code = err?.code && typeof err.code === 'string' ? err.code : 'internal_error'
+  return { ok: false, error_code: code, detail: String(err?.message ?? err ?? '未知错误') }
 }

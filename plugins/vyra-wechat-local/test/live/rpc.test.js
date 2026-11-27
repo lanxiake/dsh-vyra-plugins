@@ -103,6 +103,34 @@ test('真实的 SidecarError 里的侧车信封被还原成 error_code + suggest
   assert.equal(payload.stage, 'env')
 })
 
+test('抛异常路径（ERROR: 形态）也还原出 error_code 和非空 stage', async () => {
+  // 这才是大多数失败的真实形态：工具抛异常 → sidecar.py 走 app.format_tool_error(e)
+  // → "ERROR: {类型名}: {detail}"。第一版只认纯 JSON，这条路径全丢码。
+  const rpc = createLiveRpc({ log: () => {} })
+  rpc.handlers.raises = async () => {
+    throw new SidecarError('ERROR: EnvError: 环境前置检查未通过：微信未运行', { code: 'tool_error' })
+  }
+  const payload = await callWith(rpc, request({ op: 'raises' }))
+  assert.equal(payload.ok, false)
+  assert.equal(payload.error_code, 'env_not_ready')
+  assert.ok(payload.stage && payload.stage.length > 0, 'stage 必须非空')
+  assert.equal(payload.stage, 'env')
+  assert.equal(payload.detail, '环境前置检查未通过：微信未运行')
+})
+
+test('认不出的 ERROR: 形态：internal_error 且原文保留在 detail', async () => {
+  const rpc = createLiveRpc({ log: () => {} })
+  const text = 'ERROR: KeyError: 某个完全没见过的内部结构'
+  rpc.handlers.unknownShape = async () => {
+    throw new SidecarError(text, { code: 'tool_error' })
+  }
+  const payload = await callWith(rpc, request({ op: 'unknownShape' }))
+  assert.equal(payload.ok, false)
+  assert.equal(payload.error_code, 'internal_error')
+  assert.equal(payload.stage, 'internal')
+  assert.equal(payload.detail, '某个完全没见过的内部结构')
+})
+
 test('带其他前缀文本的侧车信封不被当成 JSON，退回规定的错误码', async () => {
   // 侧车真挂了的路径：message 是「开始前原本就有的文本」，不是信封。
   const rpc = createLiveRpc({ log: () => {} })
@@ -165,6 +193,34 @@ test('声明了超额 content-length 的请求直接拒绝，不读流', async (
   const payload = await callWith(rpc, req)
   assert.equal(payload.error_code, 'bad_args')
   assert.equal(destroyed, true)
+})
+
+test('handler 返回信封形状时会被再包一层——失败必须 throw', async () => {
+  // 「只有一种 handler 形状」的运行时代价，钉死在这里：
+  // 返回值永远是 data，哪怕它长得像信封。想透传错误就 throw（见上面的 SidecarError 用例）。
+  const rpc = createLiveRpc({ log: () => {} })
+  rpc.handlers.wrapped = async () => ({ ok: true, data: { x: 1 } })
+  const payload = await callWith(rpc, request({ op: 'wrapped' }))
+  assert.deepEqual(payload, { ok: true, data: { ok: true, data: { x: 1 } } })
+})
+
+test('请求体读到一半中断：报「读取中断」，不能说成版本不匹配', async () => {
+  const rpc = createLiveRpc({ log: () => {} })
+  const req = Readable.from([Buffer.from('{"op":"ping"}', 'utf8')])
+  req.method = 'POST'
+  req.headers = { 'content-type': 'application/json' }
+  // 读完第一块后抛：模拟传输中断。
+  req[Symbol.asyncIterator] = async function* () {
+    yield Buffer.from('{"op":', 'utf8')
+    throw new Error('ECONNRESET')
+  }
+  const payload = await callWith(rpc, req)
+  assert.equal(payload.ok, false)
+  assert.equal(payload.error_code, 'bad_args')
+  assert.match(payload.detail, /请求体读取中断/)
+  // 诊断误导的回归点：这句该是「未知的 op」，且带着「插件版本不匹配」的重试建议。
+  assert.doesNotMatch(payload.detail, /未知的 op/)
+  assert.doesNotMatch(String(payload.suggestion ?? ''), /版本/)
 })
 
 test('非 POST 请求回 405，非 JSON 类型回 bad_args', async () => {

@@ -5,7 +5,8 @@
 // 之类的条目，不再改这个文件的分发骨架。
 //
 // **只有一种 handler 形状**：`async (args, ctx) => data`。返回值就是 `data`，
-// 由本文件包成 `{ ok: true, data }`。handler 不要自己造成功信封——那会被当成 data 再包一层。
+// 由本文件包成 `{ ok: true, data }`。**失败必须 `throw`；handler 自己返回信封是 bug——
+// 那会被当成 data 再包一层**（`{ok:true,data:{ok:true,data:…}}`），页面就得两处找 `ok`。
 //
 // 错误契约（设计文档 §8）：侧车返回的错误信封原样透传，绝不吞成空结果。
 // 失败一律**抛出**，由 `lib/live/envelope.js` 还原成顶层信封 `{ ok:false, error_code, detail,
@@ -48,7 +49,10 @@ function tooLarge(res) {
 
 /**
  * 读请求体，超过 `maxBytes` 就停下并标记超限（不抛，交给调用方回错误）。
- * 返回 `{ text }` 或 `{ tooLarge: true }`。
+ * 返回 `{ text }`、`{ tooLarge: true }` 或 `{ interrupted: true, error }`。
+ *
+ * 流读失败**必须**与「JSON 写坏了」分开报：吞成空请求体会被当成「未知的 op」，
+ * 页面会拿「插件版本不匹配」这种建议去重试，而真正的原因是传输断了。
  */
 async function readBody(req, maxBytes) {
   const declared = Number(req?.headers?.['content-length'])
@@ -68,9 +72,9 @@ async function readBody(req, maxBytes) {
       }
       chunks.push(buf)
     }
-  } catch {
-    // destroy 之后迭代器会抛；超限的情况上面已经返回，这里只剩真正的读失败。
-    return { text: '' }
+  } catch (err) {
+    // destroy 之后迭代器会抛；那已经在超限分支返回过了，走到这里就是真的读中断。
+    return { interrupted: true, error: err }
   }
   return { text: Buffer.concat(chunks).toString('utf8') }
 }
@@ -136,6 +140,16 @@ export function createLiveRpc({ sidecar, callJson, log, cache } = {}) {
     const body = await readBody(req, MAX_BODY_BYTES)
     if (body.tooLarge === true) {
       tooLarge(res)
+      return
+    }
+    if (body.interrupted === true) {
+      say(`请求体读取中断：${String(body.error?.message ?? body.error)}`)
+      sendJson(res, {
+        ok: false,
+        error_code: 'bad_args',
+        detail: '请求体读取中断（传输未完成）',
+        suggestion: '重新提交一次；若反复出现，请检查网络或代理。',
+      })
       return
     }
     let parsed
