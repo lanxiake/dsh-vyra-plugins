@@ -123,17 +123,23 @@ test('vyra_live 在真 Python 里能导入，5 个桩回 not_ready', (t) => {
   assert.match(res.log, /^OK:/m, `${res.label} 没有打印 OK 行`)
 })
 
-test('live_media_index：翻页代价随 limit 收敛、读不到的文件不计成 size 0', (t) => {
-  // 真数据上的分页行为（`_resolve_media` 解析了多少行）用假依赖钉住：
-  // 旧实现每条都 glob 一遍 attach 树，1204 条要 30 s；现在一页只解析一页附近的候选。
+test('live_media_index：截断按会话点名、读不到的文件不计成 size 0、翻页不重复', (t) => {
+  // 这些语义在真数据上验不全面（本机没有「窗口装不下」的语料），用假依赖钉住：
+  // C1 的「点名被略去的会话」、I2 的「读盘失败不伪装成 size 0」、翻页不重复。
   const script = join(vendor, 'vyra_live_media_test.py')
   assert.ok(existsSync(script), '缺少 vendor/wechat/vyra_live_media_test.py')
   if (pythonCandidates().length === 0) {
-    t.skip('本机没有 uv 也没有 python，跳过媒体分页单测')
+    t.skip('本机没有 uv 也没有 python，跳过媒体窗口单测')
     return
   }
   const res = runPython(script)
-  if (!res.ok) assert.fail(`媒体分页单测失败：\n${res.log}`)
-  assert.match(res.log, /^ok: test_page_cost_is_bounded_by_page$/m)
-  assert.match(res.log, /^ok: test_unreadable_file_is_counted_not_size_zero$/m)
+  if (!res.ok) assert.fail(`媒体窗口单测失败：\n${res.log}`)
+  for (const name of [
+    'test_c1_truncated_names_omitted_sessions',
+    'test_unreadable_file_is_counted_not_size_zero',
+    'test_pages_do_not_repeat',
+    'test_shipped_window_covers_this_machine',
+  ]) {
+    assert.ok(res.log.includes(`ok: ${name}`), `没有通过：${name}`)
+  }
 })

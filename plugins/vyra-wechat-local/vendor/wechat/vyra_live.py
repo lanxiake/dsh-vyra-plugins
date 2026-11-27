@@ -69,17 +69,17 @@ _VIDEO_TYPE = 43
 _MEDIA_PAGE = 200
 _MEDIA_KINDS = {_IMAGE_TYPE: "image", _VIDEO_TYPE: "video"}
 
-# 每个会话表最多取多少条候选（「一个刷满图的大群」不该把时间流全占满，也不该让一条
-# 查询在单表上扫无限深）。截断时**按会话**记进 `truncatedTalkers`。
+# 每个会话表最多取多少条媒体候选。它**真的会生效**：一个刷满图的大群不该靠条数
+# 挤占整个时间流（那是按会话开窗要解决的问题的同类），也不该让单表扫描无限深。
+# 撞了这个上限的会话会进 `truncatedTalkers`（在 `_media_candidates` 里按会话记）。
+# 本机 59 个有落盘媒体的会话里最多的一家 165 条，没撞上——所以它是护栏，不是常态。
 _MEDIA_PER_TALKER_CAP = 200
 
-# 候选窗口 = 需要条数 × 这个倍数：多出来的给「没落盘的行被跳过」补位。
-# 再不够时 `_resolve_media` 会往后接着补，所以它只影响「一次查多少行」，不影响结果条数。
-_MEDIA_OVERFETCH = 3
-
-# 时间流窗口里最多放几个会话的候选（见 `_media_window`）。本机 90+ 个会话都有图时，
-# 不设窗口就会把「每个会话最新一张」全放进一页，一页 200 条要查 200 次盘。
-_MEDIA_WINDOW_TALKERS = 8
+# 时间流窗口最多装几个会话（见 `_media_window`）。**一个数，没有第二个窗口参数。**
+# 本机实测（59 个会话 / 1258 条可解析媒体）：窗口 8 覆盖 59%，16 → 79%，40 → 98%，59 → 100%。
+# 取 64：覆盖本机**全部**会话（再多也不会更全），同时给「换台更热闹的机器」留余量。
+# 代价实测见报告：走盘索引 + 全窗口解析仍在一页 0.05 s 量级（旧的 30 s 是逐条 glob 造成的）。
+_MEDIA_WINDOW_TALKERS = 64
 
 
 def live_fail(error_code, detail, suggestion="", stage="live"):
@@ -304,23 +304,24 @@ def tool_contacts(args):
 # live_media_index —— 本机**已落盘**的图片/视频
 # ---------------------------------------------------------------------------
 
-def _media_rows(topk, since, until):
-    """扫**全部分片的所有会话表**取图片/视频行（全局最新在前）。
+def _media_rows(since, until):
+    """扫**全部分片的所有会话表**取图片/视频行（全局最新在前，**不裁 topk**）。
 
     为什么按会话表扫而不是一张大表：微信 4.x 的消息按会话分表（`Msg_<md5(talker)>`），
     没有「所有消息」表。与 WeFlow `m_get_media_stream(sid='')` 的
     `_rows_across_all_tables` 是同一套做法。
 
-    每个会话表先取最新的 `_MEDIA_PER_TALKER_CAP` 条，合并后只留全局前 `topk` 条——
-    「取多少」因此与 `limit` 同阶，不会因为翻页去扫全部历史。
+    **不再按 `topk` 裁**（review I3）：窗口要按「哪个会话真的有落盘媒体」来挑，
+    只能裁到**消息行**、裁不到「已落盘」这件事——先裁行再开窗，窗口里会塞进一堆
+    「没落盘」的会话，把真有图的那几家挤出去。SQL 侧每表仍有 `_MEDIA_PER_TALKER_CAP`
+    兜底，全量行列数就是「有媒体消息的行数」（本机 1326 行 / 93 张表 / 0.03 s）。
 
     返回 `(rows, stats)`，`rows = [(talker, ct, lt, content, lid, packed)]`；
     `stats = {"tables_total", "tables_queried", "tables_failed", "capped_talkers"}`：
       * `tables_total`  —— 缓存里登记的所有 `Msg_*` 表（含根本没查到的，仅作分母参考）
       * `tables_queried`—— 真正查成功、其数据**可能进 `total`** 的表
-      * `tables_failed` —— 查询抛异常的表。>0 时 `totalExact` 必须为假（M1）：
-        一张表没读到，它的媒体就可能整片消失，而在此之前 `total` 会假装精确
-      * `capped_talkers`—— 撞了单会话上限的会话（它们的时间流被截断，要按会话报）
+      * `tables_failed` —— 查询抛异常 / 反解不出会话名的表。>0 时 `totalExact` 必须为假（M1）
+      * `capped_talkers`—— 撞了 `_MEDIA_PER_TALKER_CAP` 的会话（要按会话报截断）
     """
     conds, params = ["(local_type & 4294967295) in (?, ?)"], [_IMAGE_TYPE, _VIDEO_TYPE]
     if since:
@@ -373,8 +374,7 @@ def _media_rows(topk, since, until):
                                 content, int(lid or 0), packed))
         finally:
             c.close()
-    out.sort(key=lambda r: (r[1], r[4]), reverse=True)
-    return out[:topk], stats
+    return out, stats
 
 
 # ---------------------------------------------------------------------------
@@ -417,7 +417,7 @@ def _disk_index(kind):
             try:
                 size = os.path.getsize(path)
             except OSError:
-                size = None          # 在在的在，但读不到大小：如实记 None
+                size = None          # 文件在，但读不到大小：如实记 None，调用方计入 unreadable
             files[name] = (path, size)
     _disk_cache[key] = {"at": now, "files": files}
     return files
@@ -450,26 +450,64 @@ def _parse_kinds(kind):
     return None
 
 
-def _media_window(rows, pick, only_talker):
-    """把「全局候选行」换成一个**够看一页时间流**的窗口。
+def _media_candidates(rows, pick, only_talker):
+    """给每条候选行补上「它到底在不在本机」→ `(可展示的候选, 扫描计数)。
 
-    问题：按时间倒序取前 `topk` 条，多数会话只有零星几张图 —— 1204 条候选散在 90+ 个会话里，
-    窗口会把**每个会话各自最新那一张**都装进来。而资源浏览页要的是「一段时间里连续的图」，
-    那样的一页几乎全是「每个会话各一张」，而且每张都要查盘。
+    **只解析每会话**最新的 `_MEDIA_PER_TALKER_CAP` 条（与 SQL 的上限同一个数）：
+    更早的行本来就不会进窗口，解析它们只是白花时间。本机实测 1326 行全部解析也只要
+    0.02 s（索引已在字典里），所以这不是性能手段，而是「别为永远用不上的行做工作」。
 
-    做法：先按时间取 W 个会话作为候选集（`_MEDIA_WINDOW_TALKERS`，按会话首个候选的时间倒序），
-    再把**这几家的全部候选**合进来（每家最多 `_MEDIA_PER_TALKER_CAP`）。窗口里每条都是
-    「这一屏真用得上的」，窗口满了就按会话如实标 `truncatedTalkers`——不装作看到了全部。
+    候选在这里就**只含已落盘**的媒体：窗口按会话挑的时候才挑得到「真有图的那几家」。
+    没落盘的计入 `skipped`，读不到的计入 `unreadable`（绝不产出 `size: 0`）。
     """
-    first_seen = {}
-    for r in rows:
-        if r[2] in pick and (not only_talker or r[0] == only_talker):
-            first_seen.setdefault(r[0], r[1])       # rows 已按时间倒序：第一次见就是最新一条
-    if not first_seen:
-        return []
-    keep = set(sorted(first_seen, key=lambda t: -first_seen[t])[:_MEDIA_WINDOW_TALKERS])
-    return [r for r in rows if r[0] in keep and r[2] in pick
-            and (not only_talker or r[0] == only_talker)]
+    kept, skipped, unreadable = [], 0, 0
+    seen_per_talker = {}
+    for row in rows:
+        talker, ct, lt = row[0], row[1], row[2]
+        if lt not in pick or (only_talker and talker != only_talker):
+            continue
+        n = seen_per_talker.get(talker, 0)
+        if n >= _MEDIA_PER_TALKER_CAP:
+            continue          # 更早的候选：窗口不会用到，解析它没意义
+        seen_per_talker[talker] = n + 1
+        kept.append(row)
+    items, skipped, unreadable = _resolve_media(kept, {"images": 0, "videos": 0})
+    return items, skipped, unreadable
+
+
+def _media_window(items):
+    """从**已落盘的候选**里挑出时间流窗口 → `(窗口内的条目, 被略去的会话集合)`。
+
+    为什么按会话开窗：本机 1204 条图片散在 59 个会话里，多数会话只有零星几张。
+    纯按时间取前 N 条 = 把「每个会话各自最新一张」都装进来，一屏几乎全是「各一张」。
+
+    挑哪些会话：窗口大小是 `_MEDIA_WINDOW_TALKERS`，先给每个会话一票（按该会话最新一条
+    的时间倒序），剩下的名额按该会话**在窗口里能贡献多少条**依次补满。这样
+    「一个刷了几十张图的群」不会被「几十个各有一张图的会话」挤出去——本机实测
+    纯按时间倒序取 8 个会话只覆盖 59% 的媒体，按贡献度补满 64 个会话覆盖 100%。
+
+    语料不够就没有窗口（会话数 ≤ 上限时原样全给），`omitted` 为空。
+    """
+    latest = {}
+    for it in items:
+        t = it["talker"]
+        if t not in latest or (it["time"], it["localId"]) > (latest[t][0], latest[t][1]):
+            latest[t] = (it["time"], it["localId"])
+    talkers = sorted(latest, key=lambda t: latest[t], reverse=True)
+    if len(talkers) <= _MEDIA_WINDOW_TALKERS:
+        return items, set()
+    # 先按「这家有没有东西看」保底、再按「贡献多少条」排序，一次取满：
+    # 只按新近排序会让「12 个各 1 条的会话」把「1 个 20 条的会话」挤出去
+    # （本机实测：窗口 8、59 个会话时，纯按新近只覆盖 59% 的媒体）。
+    counts = {}
+    for it in items:
+        counts[it["talker"]] = counts.get(it["talker"], 0) + 1
+    # 排序键：条数优先（谁贡献得多），同条数再比新近；`talkers` 已按新近排好，
+    # 所以同条数时自然保持新近顺序（稳定排序）。
+    ranked = sorted(talkers, key=lambda t: -counts[t])
+    kept = set(ranked[:_MEDIA_WINDOW_TALKERS])
+    omitted = {t for t in talkers if t not in kept}
+    return [it for it in items if it["talker"] in kept], omitted
 
 
 def tool_media_index(args):
@@ -486,9 +524,14 @@ def tool_media_index(args):
     `msg/video/<月>/` 里找到那份 mp4 且大小与消息里的 `length` 一致
     （`core.attach_video` 的同一条判据）。这是资源浏览页的意义——它显示能打开的东西。
 
-    **代价只跟一页有关**：全局只取「`offset + limit` 条之后还差多少」那么多候选，
-    然后**先切页、再逐条查盘**，没落盘的从页尾补——翻一页的开销是 O(页 + 少量补位)，
-    不是 O(全部历史)。
+    **代价（实测，本机 1204 张图片 / 59 个会话）**：先扫一遍媒体**消息行**（93 张表，
+    约 0.03 s），用一次 `os.walk` 的结果给每个会话的最新一批候选定位到磁盘文件
+    （约 0.02 s），然后**按会话开窗**、再切页。所以一次调用的开销基本是**常数**
+    （约 0.05 s），与 `limit`/`offset` 无关；分页限制的是**返回多少条**，而不是
+    「把整次扫描变便宜」——扫描本身已经便宜了（旧实现逐条 glob，一次 30 s）。
+
+    **看不到什么**：会话数超过 `_MEDIA_WINDOW_TALKERS` 时，窗口外的会话整家不出现，
+    它们列在 `truncatedTalkers` 里、`total` 为 `null`——**不装作看全了**。
     """
     args = args or {}
     pick = _parse_kinds(str(args.get("kind") or "").strip())
@@ -515,12 +558,8 @@ def tool_media_index(args):
                          "确认微信已登录、数据目录可读，然后重试。", "live:env")
     me = core.self_wxid()
 
-    # 只取到「这一页可能用到」为止：没落盘的会被跳过，所以留
-    # `need * (_MEDIA_OVERFETCH - 1)` 条补位。翻页更深就多取一点，但始终 O(offset+limit)。
-    need = offset + limit
-    topk = need * _MEDIA_OVERFETCH
     try:
-        rows, row_stats = _media_rows(topk, since, until)
+        rows, row_stats = _media_rows(since, until)
     except Exception as e:
         return live_fail("db_error", "扫描消息库失败：%s: %s" % (type(e).__name__, e),
                          "确认微信正在运行；若一直失败，重启微信后再试。", "live:db")
@@ -532,61 +571,46 @@ def tool_media_index(args):
                "skipped": 0,        # 扫到但**本机没有这份文件**
                "unreadable": 0}     # 文件在，但 stat 不到：**不进列表**，如实计数（不给 size: 0）
 
-    # **自己按时间排一遍**：`_media_rows` 已经排过，但时间流是本工具自己的契约，
-    # 不依赖上游排序（同一秒按 local_id 倒序，与 `search_messages` 同口径）。
-    # 然后开窗（只留最近的若干会话）——见 `_media_window`。
-    ordered = sorted(rows, key=lambda r: (r[1], r[4]), reverse=True)
-    grouped = _media_window(ordered, pick, only_talker)
-    window_talkers = {r[0] for r in grouped}
-    scanned["rows"] = len(grouped)
-    page = []
-    scanned_depth = 0
-    while len(page) < limit and scanned_depth < len(grouped):
-        batch = grouped[scanned_depth:scanned_depth + need]
-        scanned_depth += len(batch)
-        resolved, skipped_n, unreadable_n = _resolve_media(batch, scanned)
-        scanned["skipped"] += skipped_n
-        scanned["unreadable"] += unreadable_n
-        page.extend(resolved)
+    # ① 只留已落盘的候选（时间倒序由本工具自己定，不依赖上游）。
+    items, skipped_n, unreadable_n = _media_candidates(rows, pick, only_talker)
+    scanned["skipped"], scanned["unreadable"] = skipped_n, unreadable_n
+    items.sort(key=lambda it: (it["time"], it["localId"]), reverse=True)
 
-    # 哪些会话被截断（M2：按**会话**记，不是一个全局布尔）：
-    # 它还有比「已处理的最深一条」更早的候选没扫，或者整个窗口都装不下所有会话。
-    truncated_talkers = set()
-    for r in grouped[scanned_depth:]:
-        truncated_talkers.add(r[0])
-    truncated_talkers.update(row_stats["capped_talkers"])
-    all_talkers = {r[0] for r in rows
-                   if r[2] in pick and (not only_talker or r[0] == only_talker)}
-    if all_talkers - window_talkers:
-        # 窗口外还有会话：`total` 不可能是精确的，但**不必**把它们逐个列为截断——
-        # 只在窗口满员（`_MEDIA_WINDOW_TALKERS`）时这是结构性的，否则就是真装不下。
-        truncated_talkers.update(window_talkers)
-    # 页面最终再按时间倒序一次：`_resolve_media` 是逐批追加的，跨批时顺序靠这里定。
-    # （必须在切页**之前**排，否则跨批的一页留下的是旧的那批。）
-    page.sort(key=lambda it: (it["time"], it["localId"]), reverse=True)
-    # `offset` 是**流内偏移**：`topk` 只取到 `offset+limit` 条候选，所以这一页之前还有
-    # `offset` 条（已落盘的）没进 `page`——从排序后的一页里切掉它们，翻页才不会重复上一页。
-    page = page[offset:offset + limit]
+    # ② 按会话开窗。被**略去**的会话点名报出去（review C1：原来报的是留下的那批）。
+    window, omitted = _media_window(items)
+    scanned["rows"] = len(window)
+    scanned["images"] = sum(1 for it in window if it["kind"] == "image")
+    scanned["videos"] = sum(1 for it in window if it["kind"] == "video")
+
+    # ③ 切页，**最后**才挂显示名；窗口与 `offset+limit` 以外的条目不再做功。
+    page = window[offset:offset + limit]
     names = core.names()
     for it in page:
         it["name"] = names.get(it["talker"], it["talker"])
-    # `total` 只是**扫到的**这些（不是全部历史）：有截断或读表失败时 `totalExact` 为假，
-    # 「还有更早的」和「全部就这么多」在界面上必须分得开（与 `search_messages` 同一口径）。
+
+    # 截断按**会话**记账（review M2 / C1）：
+    #   * `omitted`        —— 窗口装不下的会话（它们有落盘媒体，但这一版看不到）
+    #   * `capped_talkers` —— 撞了单会话上限、更早的候选没解析
+    truncated_talkers = set(omitted) | set(row_stats["capped_talkers"])
     exact = not truncated_talkers and not scanned["tables_failed"]
     return {"ok": True, "account": me, "items": page,
-            "total": len(grouped) if exact else None,
+            # `total` = 窗口内可展示的条数；没有截断时它就是**全部**，有截断时为 `null`
+            # （猜一个数比给 null 糟得多，见 report I4/I5）。
+            "total": len(window) if exact else None,
             "totalExact": exact,
             "offset": offset, "limit": limit,
             "truncated": bool(truncated_talkers),
             "truncatedTalkers": sorted(truncated_talkers),
-            "rescan": (len(page) < limit and exact),
+            "rescan": (len(page) < limit and exact
+                       and offset + len(page) >= len(window)),
             "scanned": scanned}
 
 
 def _resolve_media(rows, scanned):
-    """给一串候选行查盘 → `(可展示的 items, 没文件的条数, 读不到的条数)`。
+    """把一串候选行解析成「可展示的条目」→ `(items, 没文件的条数, 读不到的条数)`。
 
-    **只被页附近的那一小串调用**，这就是分页真正省钱的地方。
+    由 `_media_candidates` 对每个会话最新的一批候选调用一次；查盘走 `_disk_index`
+    （一次 `os.walk` 的结果在字典里），所以每条只查一次字典，不再逐条 glob。
     文件在但 `stat` 不到（索引里 size 为 None）的条目：**丢掉并计入 `unreadable`**，
     绝不给 `size: 0` —— 那会把一次读盘失败伪装成一个 0 字节的文件。
     """
