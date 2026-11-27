@@ -1,0 +1,215 @@
+/* 微信 Live 面板的样式。
+ *
+ * 规则：**只用 DSH 主题令牌**（--dsw-alias-* / --dsw-elevation-* / --dsw-radius-* /
+ * --dsw-font-family），不写字面色值——亮/暗主题跟着宿主走，也不复刻 WeFlow 的玻璃拟态。
+ *
+ * 每个类名都以 `wl-` 开头：插件样式注入到宿主同一个 document 里，短类名会撞车。
+ *
+ * 关于「选中态实心」用的令牌：设计稿写的是 --dsw-alias-fill-accent / -fill-on-accent /
+ * -fill-hover，但当前 DSH 构建里没有这三个（`--dsw-alias-fill-*` 只有 l1 / l2 /
+ * tsp-secondary）。所以改用宿主「主按钮」自己那套：--dsw-alias-button-primary-fill +
+ * --dsw-alias-label-primary-foreground（宿主按钮就是这两个成对使用），悬停用
+ * --dsw-alias-interactive-bg-hover。三处都是真实存在的令牌，见任务报告。
+ */
+
+.wl-root {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  box-sizing: border-box;
+  background: var(--dsw-alias-bg-base);
+  color: var(--dsw-alias-label-primary);
+  font-family: var(--dsw-font-family);
+}
+
+/* ── 顶栏 / 底栏 ───────────────────────────────────────────────────────── */
+
+.wl-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: none;
+  padding: 8px 12px;
+  min-width: 0;
+}
+
+.wl-bar-top {
+  border-bottom: 1px solid var(--dsw-alias-border-l1);
+}
+
+.wl-bar-bottom {
+  border-top: 1px solid var(--dsw-alias-border-l1);
+}
+
+.wl-spacer {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* 横向胶囊导航：底是胶囊，选中项实心。 */
+.wl-nav {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 2px;
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-layer-2);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.wl-nav::-webkit-scrollbar {
+  display: none;
+}
+
+.wl-nav-item {
+  flex: none;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: var(--dsw-radius-md);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color .12s ease, color .12s ease;
+}
+
+.wl-nav-item:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+.wl-nav-item:focus-visible {
+  outline: 2px solid var(--dsw-alias-border-selected);
+  outline-offset: 1px;
+}
+
+/* 选中：实心。宿主主按钮就是「这个底 + 这个前景」成对使用。 */
+.wl-nav-item[aria-current='page'] {
+  background: var(--dsw-alias-button-primary-fill);
+  color: var(--dsw-alias-label-primary-foreground);
+  font-weight: 500;
+}
+
+.wl-nav-item[aria-current='page']:hover {
+  background: var(--dsw-alias-button-primary-fill);
+  color: var(--dsw-alias-label-primary-foreground);
+}
+
+/* ── 右上角的「账号▾」「⚙」占位 ─────────────────────────────────────────── */
+
+.wl-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.wl-iconbutton {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--dsw-radius-md);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.wl-iconbutton:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+.wl-iconbutton:focus-visible {
+  outline: 2px solid var(--dsw-alias-border-selected);
+  outline-offset: 1px;
+}
+
+/* ── 中间页面容器 ─────────────────────────────────────────────────────── */
+
+.wl-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  padding: 16px;
+}
+
+.wl-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100%;
+  min-width: 0;
+}
+
+.wl-placeholder-text {
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+/* ── 整屏覆盖层（shell.overlay 座位；平时不渲染） ─────────────────────── */
+
+.wl-theater {
+  background: var(--dsw-alias-bg-overlay);
+}
+
+/* ── 右下角状态灯 ─────────────────────────────────────────────────────── */
+
+.wl-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.wl-status:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.wl-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--wl-status-color);
+}
+
+/* 三档颜色都取宿主的状态令牌：绿=已连接 / 黄=降级 / 红=未连接。 */
+.wl-status[data-tone='ok'] {
+  --wl-status-color: var(--dsw-alias-state-success-primary);
+}
+
+.wl-status[data-tone='warn'] {
+  --wl-status-color: var(--dsw-alias-state-warn-primary);
+}
+
+.wl-status[data-tone='off'] {
+  --wl-status-color: var(--dsw-alias-state-error-primary);
+}

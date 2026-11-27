@@ -13,8 +13,10 @@ export const CACHE_SCHEMA_VERSION = 1
 /**
  * 把一个标识符（账号 / 缓存名）中和成安全的路径分量，并且拒绝「等于根」的那几个值。
  * 空串、`.`、`..` 若放过，`join(root, …)` 会指回缓存根本身——`clear('')` 就会删掉整棵树。
+ *
+ * 导出给 `paths.js` 的 `liveCacheDir()` 共用：那条路上拼错一次同样会落回根目录。
  */
-function safeSegment(kind, raw) {
+export function safeSegment(kind, raw) {
   const clean = sanitizeSegment(raw)
   if (clean === '' || clean === '.' || clean === '..') {
     throw new Error(`${kind}不合法：${JSON.stringify(String(raw ?? ''))}`)

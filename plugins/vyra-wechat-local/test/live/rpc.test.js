@@ -2,8 +2,17 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Readable } from 'node:stream'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { tmpdir } from 'node:os'
 import { createLiveRpc, MAX_BODY_BYTES } from '../../lib/live/rpc.js'
 import { SidecarError } from '../../lib/sidecar.js'
+import { PAGES } from '../../lib/live/pages.js'
+
+/** `PAGES` 里第一个顶页面：缺省打开的那一页。 */
+function firstTopPage() {
+  return [...PAGES].filter((page) => page.zone === 'top').sort((a, b) => a.order - b.order)[0].id
+}
 
 /** 真的侧车信封：`app.py` 的 `_fail()` 就是这个形状，被打包成文本块后进了 SidecarError.message。 */
 const SIDECAR_ENV_ENVELOPE = JSON.stringify({
@@ -238,3 +247,108 @@ test('请求体不是 JSON 时回 bad_args', async () => {
   req.headers = { 'content-type': 'application/json' }
   assert.equal((await callWith(rpc, req)).error_code, 'bad_args')
 })
+
+// ---------------------------------------------------------------------------
+// ui.get / ui.set —— 「上次打开的是哪一页」。
+//
+// 页面状态（筛选、滚动位置）只留在内存，落盘的只有这一项（设计文档 §2.3）。
+// 读写的是 `paths.js` 的 `liveUiFile()`；`DSH_PROFILE_DIR` 让测试落进临时目录。
+// ---------------------------------------------------------------------------
+
+/** 在临时 profile 目录里跑 `fn`，跑完删掉。 */
+async function withProfile(fn) {
+  const dir = mkdtempSync(join(tmpdir(), 'live-ui-'))
+  const previous = process.env.DSH_PROFILE_DIR
+  process.env.DSH_PROFILE_DIR = dir
+  try {
+    return await fn({ dir, uiFile: join(dir, 'wechat-local', 'live-ui.json') })
+  } finally {
+    if (previous === undefined) delete process.env.DSH_PROFILE_DIR
+    else process.env.DSH_PROFILE_DIR = previous
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+test('ui.get 没写过时回到第一个顶页面', async () => {
+  await withProfile(async () => {
+    const rpc = createLiveRpc({ log: () => {} })
+    const payload = await callWith(rpc, request({ op: 'ui.get' }))
+    assert.deepEqual(payload, { ok: true, data: { page: 'profile' } })
+    assert.equal(firstTopPage(), 'profile', '缺省页必须就是 PAGES 里的第一个顶页面')
+  })
+})
+
+test('ui.set 落盘，ui.get 读回同一页', async () => {
+  await withProfile(async ({ uiFile }) => {
+    const rpc = createLiveRpc({ log: () => {} })
+    const saved = await callWith(rpc, request({ op: 'ui.set', args: { page: 'annual-report' } }))
+    assert.deepEqual(saved, { ok: true, data: { page: 'annual-report' } })
+    assert.ok(existsSync(uiFile), '必须真的写进 live-ui.json')
+    assert.equal(JSON.parse(readFileSync(uiFile, 'utf8')).page, 'annual-report')
+    // 新建一个实例再读：模拟「刷新页面」，证明不是内存里的状态。
+    const again = createLiveRpc({ log: () => {} })
+    assert.deepEqual(await callWith(again, request({ op: 'ui.get' })), {
+      ok: true,
+      data: { page: 'annual-report' },
+    })
+  })
+})
+
+test('ui.set 拒绝未知页面，且不覆盖已保存的页', async () => {
+  await withProfile(async ({ uiFile }) => {
+    const rpc = createLiveRpc({ log: () => {} })
+    await callWith(rpc, request({ op: 'ui.set', args: { page: 'contacts' } }))
+    const payload = await callWith(rpc, request({ op: 'ui.set', args: { page: '<script>' } }))
+    assert.equal(payload.ok, false)
+    assert.equal(payload.error_code, 'bad_args')
+    assert.match(payload.detail, /<script>/)
+    assert.equal(JSON.parse(readFileSync(uiFile, 'utf8')).page, 'contacts', '被拒绝的写入不得改动磁盘')
+  })
+})
+
+test('ui.set 缺 page 参数回 bad_args（抛错，不是静默成功）', async () => {
+  await withProfile(async () => {
+    const rpc = createLiveRpc({ log: () => {} })
+    for (const args of [undefined, {}, { page: '' }, { page: 42 }]) {
+      const payload = await callWith(rpc, request({ op: 'ui.set', args }))
+      assert.equal(payload.ok, false, `args=${JSON.stringify(args)} 应当失败`)
+      assert.equal(payload.error_code, 'bad_args')
+    }
+  })
+})
+
+test('live-ui.json 写坏了：ui.get 回到缺省页，不抛错', async () => {
+  await withProfile(async ({ uiFile }) => {
+    mkdirSync(dirname(uiFile), { recursive: true })
+    writeFileSync(uiFile, '{半截 json', 'utf8')
+    const rpc = createLiveRpc({ log: () => {} })
+    assert.deepEqual(await callWith(rpc, request({ op: 'ui.get' })), {
+      ok: true,
+      data: { page: 'profile' },
+    })
+  })
+})
+
+test('live-ui.json 里存的是已下线的页面：ui.get 回到缺省页', async () => {
+  await withProfile(async ({ uiFile }) => {
+    mkdirSync(dirname(uiFile), { recursive: true })
+    writeFileSync(uiFile, JSON.stringify({ page: 'removed-page' }), 'utf8')
+    const rpc = createLiveRpc({ log: () => {} })
+    assert.deepEqual(await callWith(rpc, request({ op: 'ui.get' })), {
+      ok: true,
+      data: { page: 'profile' },
+    })
+  })
+})
+
+test('ui.set 的磁盘写失败要抛出去，不能假装存好了', async () => {
+  await withProfile(async ({ dir }) => {
+    // 用同名文件占住 `wechat-local` 这层目录：mkdir 会 ENOTDIR，写盘必然失败。
+    writeFileSync(join(dir, 'wechat-local'), 'not a directory', 'utf8')
+    const rpc = createLiveRpc({ log: () => {} })
+    const payload = await callWith(rpc, request({ op: 'ui.set', args: { page: 'chat' } }))
+    assert.equal(payload.ok, false)
+    assert.ok(payload.detail, '失败原因要留在 detail 里，不能吞成空结果')
+  })
+})
+

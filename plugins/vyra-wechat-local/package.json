@@ -5,6 +5,7 @@
   "description": "PC微信：读取用户本人 PC 微信的会话与聊天记录，按名单策略合并消息并交给 Agent，必要时以本人身份发送。仅 Windows。",
   "main": "index.js",
   "scripts": {
+    "build:client": "node scripts/build-client.mjs",
     "test": "node --test test/sidecar.test.js test/tools.test.js"
   },
   "exports": {
@@ -36,6 +37,9 @@
   "engines": {
     "node": ">=22",
     "dsh": ">=0.2.2-rc.1 <0.3.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
   },
   "dsh": {
     "bundle": {

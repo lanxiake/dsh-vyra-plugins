@@ -13,9 +13,12 @@
 // suggestion, stage }`：`sidecar.js` 把侧车信封塞进了 `SidecarError.message`，还原后
 // `error_code` / `suggestion` / `stage` 都还在。其余异常兜底成 `{ ok: false, error_code, detail }`，
 // `error_code` 取 `err.code`。
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname } from 'node:path'
 import { createCache } from './cache.js'
 import { envelopeFromError } from './envelope.js'
-import { liveRoot } from './paths.js'
+import { isPageId, normalizePage } from './pages.js'
+import { liveRoot, liveUiFile } from './paths.js'
 
 export const RPC_PATH = '/api/wechat-live/rpc'
 
@@ -23,6 +26,17 @@ export const RPC_PATH = '/api/wechat-live/rpc'
 export const MAX_BODY_BYTES = 1 << 20
 
 const JSON_TYPE = 'application/json; charset=utf-8'
+
+/**
+ * 请求方的问题（参数缺失、取值不认识）：抛这个，`envelopeFromError` 会取 `err.code`
+ * 得到 `bad_args`，页面就能按「改了参数再试」处理，而不是当成插件内部错误。
+ */
+function badArgs(detail, suggestion) {
+  const err = new Error(detail)
+  err.code = 'bad_args'
+  if (suggestion) err.suggestion = suggestion
+  return err
+}
 
 /** `Content-Type` 里的媒体类型，去掉参数并转小写。 */
 function mediaTypeOf(req) {
@@ -79,6 +93,41 @@ async function readBody(req, maxBytes) {
   return { text: Buffer.concat(chunks).toString('utf8') }
 }
 
+// ---------------------------------------------------------------------------
+// 界面状态 `~/.dsh/wechat-local/live-ui.json` —— 全插件只落盘「上次看的是哪一页」。
+// 其它页面状态（筛选、滚动位置）留在内存，退出面板即丢弃（设计文档 §2.3）。
+// 路径一律取自 `paths.js` 的 `liveUiFile()`，这里不自己拼目录。
+// ---------------------------------------------------------------------------
+
+/**
+ * 读上次打开的页。**任何读不出来的情况都回到缺省页**：文件不存在、JSON 写坏了、
+ * 或存着一个本版本已经没有的页面 id。刷新页面不该因为一个状态文件而白屏。
+ */
+function readUiPage() {
+  let parsed
+  try {
+    parsed = JSON.parse(readFileSync(liveUiFile(), 'utf8'))
+  } catch {
+    return normalizePage(null)
+  }
+  return normalizePage(parsed?.page)
+}
+
+/** 写上次打开的页。**写盘失败要抛**：装作存好了，下次刷新就跳回首页，比报错更难查。 */
+function writeUiPage(page) {
+  const file = liveUiFile()
+  mkdirSync(dirname(file), { recursive: true })
+  // 先写临时文件再改名：中途失败不会留下半截 JSON（与 `cache.js` 同一套做法）。
+  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`
+  writeFileSync(tmp, JSON.stringify({ page }, null, 2), 'utf8')
+  try {
+    renameSync(tmp, file)
+  } catch (err) {
+    rmSync(tmp, { force: true })
+    throw err
+  }
+}
+
 /**
  * @param {object} options
  * @param {object} [options.sidecar] `createSidecar()` 的实例（后续任务直接用 `rawCall`）。
@@ -93,10 +142,29 @@ export function createLiveRpc({ sidecar, callJson, log, cache } = {}) {
   /**
    * op 表：`op 名 -> async (args, ctx) => data`。
    * `ctx` 是 `{ sidecar, callJson, cache, log }`，所以 handler 不必闭包捕获这些依赖。
-   * 目前只有 `ping`，后续任务在此追加。
+   * 目前有 `ping` 与界面状态 `ui.get` / `ui.set`，后续任务在此追加。
    */
   const handlers = {
     ping: async () => ({ pong: true }),
+
+    /**
+     * 上次打开的是哪一页。文件不存在、写坏了、或存着一个已经下线的页面 id，
+     * 都回到 `PAGES` 里的第一个顶页面——**不抛错**：刷新页面不该因为一个状态文件读不出来而白屏。
+     */
+    'ui.get': async () => ({ page: readUiPage() }),
+
+    /** 记住这一页。未知 id 是调用方的问题，抛 `bad_args`，且不碰磁盘。 */
+    'ui.set': async (args) => {
+      const page = args?.page
+      if (!isPageId(page)) {
+        throw badArgs(
+          `不是已知的页面：「${typeof page === 'string' ? page : String(page ?? '（空）')}」`,
+          '从顶/底导航里选一页；页面 id 可能随插件版本变化。',
+        )
+      }
+      writeUiPage(page)
+      return { page }
+    },
   }
 
   /**

@@ -5,6 +5,7 @@
 // 同一目录下，避免同一份用户数据散落在两个地方。
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { safeSegment } from './cache.js'
 
 /** DSH 的 profile 目录；`DSH_PROFILE_DIR` 覆盖时以它为准。 */
 export function profileDir() {
@@ -16,9 +17,15 @@ export function liveRoot() {
   return join(profileDir(), 'wechat-local', 'live-cache')
 }
 
-/** 某个账号的缓存目录；账号名由 `cache.js` 的 `dirFor` 消毒后再拼进来。 */
+/**
+ * 某个账号的缓存目录：`<缓存根>/<中和后的账号>`。
+ *
+ * 走 `cache.js` 的 `safeSegment`，与 `createCache` 的 `dirFor` 同一套规则：
+ * 空串、`.`、`..` 会 join 回缓存根本身（`liveCacheDir('')` 曾直接返回缓存根），
+ * 那等于把「删掉整棵缓存」做成合法操作，所以这里一律拒绝。
+ */
 export function liveCacheDir(account) {
-  return join(liveRoot(), sanitizeSegment(account))
+  return join(liveRoot(), safeSegment('账号', account))
 }
 
 /** 界面状态（上次打开的页等），与 `liveRoot()` 同级。 */
