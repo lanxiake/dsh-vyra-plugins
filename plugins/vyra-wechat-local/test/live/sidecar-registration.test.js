@@ -1,0 +1,124 @@
+// `vyra_live.py` 的注册面：7 个页面工具必须在侧车的 `DISPATCH` 里，且**不得**进 `TOOLS`
+// 白名单（它们是给页面用的，不是给模型的第 19 个工具）。
+//
+// 分两层：
+//   1. 源码文本门禁 —— 只要文件在、没写 `TOOLS.append`、`vyra_sidecar.py` 引了它，就过。
+//      这一层不需要 Python，任何机器上都跑。
+//   2. 真跑一遍 Python 冒烟（`vyra_live_smoke.py`）—— 证明模块**真能导入**（没有语法错、
+//      没有依赖 `wechat_core` 的可导入副作用），且 5 个桩真的回 `not_ready`。
+//      找不到解释器时**跳过并说明**，而不是假装通过。
+import { spawnSync } from 'node:child_process'
+import { existsSync, readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { whichSync } from '../../lib/runtime.js'
+
+const here = dirname(fileURLToPath(import.meta.url))
+const vendor = join(here, '..', '..', 'vendor', 'wechat')
+const plugin = join(here, '..', '..')
+
+/** 7 个页面工具：与设计文档 §3.2 的工具表一一对应。 */
+const LIVE_TOOLS = [
+  'live_contacts',
+  'live_media_index',
+  'live_stats',
+  'live_reports',
+  'live_footprint',
+  'live_sns_timeline',
+  'live_sns_annual',
+]
+
+test('vyra_live 注册了页面工具且不写进 TOOLS', () => {
+  const src = readFileSync(new URL('../../vendor/wechat/vyra_live.py', import.meta.url), 'utf8')
+  for (const name of LIVE_TOOLS) {
+    assert.ok(src.includes(`"${name}"`), `缺少 ${name}`)
+  }
+  assert.ok(!src.includes('TOOLS.append'), '页面工具不得污染 TOOLS 白名单')
+})
+
+test('包装不修改 lumii 文件', () => {
+  const sidecar = readFileSync(new URL('../../vendor/wechat/vyra_sidecar.py', import.meta.url), 'utf8')
+  // 按行匹配，别用裸子串：`    # ...vyra_live...` 这种注释行也会让 includes 通过。
+  assert.match(sidecar, /^import vyra_live$/m, 'vyra_sidecar 必须 import vyra_live')
+  assert.match(sidecar, /^sidecar\.DISPATCH\.update\(vyra_live\.DISPATCH\)$/m,
+    'vyra_sidecar 必须把 vyra_live.DISPATCH 合进侧车')
+  assert.match(sidecar, /^_ACCOUNT_SCOPED = \{/m)
+  for (const name of LIVE_TOOLS) {
+    // 只认 `_ACCOUNT_SCOPED = {…}` 那一段里的名字：注释里提一句不该算数。
+    const block = sidecar.slice(sidecar.indexOf('_ACCOUNT_SCOPED = {'))
+    const body = block.slice(0, block.indexOf('}'))
+    assert.ok(body.includes(`"${name}"`), `${name} 必须进 _ACCOUNT_SCOPED（多账号要能钉在某个号上）`)
+  }
+})
+
+test('Agent 白名单里没有页面工具', () => {
+  // `lib/tools.js` 是给模型的工具面；页面工具混进去等于给 Agent 多开 7 个只看 UI 的工具。
+  const tools = readFileSync(join(plugin, 'lib', 'tools.js'), 'utf8')
+  for (const name of LIVE_TOOLS) {
+    assert.ok(!tools.includes(name), `${name} 不得出现在 lib/tools.js`)
+  }
+})
+
+// ---------------------------------------------------------------------------
+// Python 冒烟：<解释器> vendor/wechat/vyra_live_smoke.py
+//
+// 解释器按 `lib/runtime.js` 的同一口径找：配置里的 python 优先（这里没有配置），
+// 其次 `uv run --python 3.12`（插件正式运行时用的就是它），最后是 PATH 上的 `python`。
+// ---------------------------------------------------------------------------
+
+/** 冒烟脚本要的依赖：与 `runtime.js` 一致（`wechat_core` 导入 `wxkey4`/`wxread4`，`wechat_image` 要 Crypto）。 */
+const UV_ARGS = [
+  'run', '--quiet', '--python', '3.12',
+  '--with', 'pycryptodome', '--with', 'zstandard',
+]
+
+/** 组装候选命令（顺序即优先级）；找不到的返回 null。 */
+function pythonCandidates() {
+  const out = []
+  const uv = whichSync('uv')
+  if (uv) {
+    out.push({ command: uv, args: UV_ARGS, label: 'uv run --python 3.12' })
+  }
+  const py = whichSync('python') ?? whichSync('python3')
+  if (py) {
+    out.push({ command: py, args: [], label: py })
+  }
+  return out
+}
+
+test('vyra_live 在真 Python 里能导入，5 个桩回 not_ready', (t) => {
+  const script = join(vendor, 'vyra_live_smoke.py')
+  assert.ok(existsSync(script), '缺少 vendor/wechat/vyra_live_smoke.py')
+
+  const candidates = pythonCandidates()
+  if (candidates.length === 0) {
+    t.skip('本机没有 uv 也没有 python，跳过 Python 冒烟（源码门禁仍然有效）')
+    return
+  }
+
+  // 逐个试：`uv` 在也不保证能拉到 3.12（离线机器），那时退回 PATH 上的 python。
+  const failures = []
+  for (const { command, args, label } of candidates) {
+    const res = spawnSync(command, [...args, script], {
+      cwd: vendor,
+      encoding: 'utf8',
+      timeout: 180_000,
+      windowsHide: true,
+    })
+    if (res.error) {
+      failures.push(`${label}: ${res.error.message}`)
+      continue
+    }
+    if (res.status === 0) {
+      // 冒烟脚本成功时打印一行 OK：名字，便于在日志里核对跑了什么。
+      assert.match(String(res.stdout ?? ''), /^OK:/m, `${label} 没有打印 OK 行`)
+      return
+    }
+    failures.push(`${label}: exit=${res.status}\n${String(res.stderr ?? '').trim().slice(0, 2000)}`)
+    // 码值 3 = 冒烟脚本自己判「依赖缺失」，换下一个解释器再试；其余码是真失败，直接抛。
+    if (res.status !== 3) break
+  }
+  assert.fail(`Python 冒烟失败：\n${failures.join('\n---\n')}`)
+})
