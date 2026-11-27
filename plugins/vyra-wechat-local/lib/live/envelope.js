@@ -68,15 +68,21 @@ const CODE_BY_TYPE = {
 }
 
 /**
- * 从 detail 文本里认错误码 —— 移植 `app.py:_code_of()` 的顺序。
- * 只挑对页面有意义的几条（发送路径专用的 user_busy / input_not_landed 等不在规格的五个码里，
- * 落到下面前缀规则或 `internal_error`，原文照旧留在 detail 里）。
+ * 从 detail 文本里**只**认「环境未就绪」这一条 —— 移植 `app.py:_code_of()` 的第一条分支。
+ *
+ * 为什么只留这一条、**不**移植 `未找到` / `为空` 那几条通用分支：
+ * 上游 `_code_of()` 是先查一堆**更具体**的分支（`菜单里未找到` → `menu_not_found`、
+ * `未找到要引用的消息` → `quote_not_found`、`未找到微信 4.x 数据目录` → `env_not_ready`），
+ * 才轮到通用分支。只搬通用那条会把「菜单里未找到」判成 `target_not_found`，页面于是照着
+ * 「请先用会话列表工具拿到确切名字」去让用户核对会话名——而会话根本没问题。
+ *
+ * Live 页面走的路径上侧车只会抛 `EnvError` / `UnknownTalker`，两者按**类型名**已能判准；
+ * 其余一切落到 `internal_error` 与通用建议，原文照旧留在 detail 里。
  */
 function codeOfDetail(detail) {
   const d = String(detail ?? '')
   if (/环境前置检查|窗口前置检查|找不到微信主窗口/.test(d)) return 'env_not_ready'
-  if (/未找到|没有找到/i.test(d)) return 'target_not_found'
-  if (/为空/.test(d)) return 'bad_args'
+  if (/数据目录/.test(d)) return 'env_not_ready' // app.py 的 ini/注册表/默认路径落空那几条，都指这条
   return null
 }
 
