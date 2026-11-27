@@ -1,8 +1,8 @@
 // Live 的按账号磁盘缓存。
 //
 // 每个文件是 `<缓存根>/<账号>/<名字>.json`，内容 `{ schemaVersion, savedAt, value }`。
-// `schemaVersion` 对不上就当作没有——而且顺手删掉，免得旧结构一直被读成脏数据。
-// 账号名要过 `sanitizeSegment`：它是从侧车来的，不能直接拼进路径。
+// `read()` 遇到**两种**坏文件都删掉并读回 `null`：`schemaVersion` 对不上、以及 JSON 本身坏了。
+// 账号名要过 `safeSegment`：它是从侧车来的，不能直接拼进路径。
 import { existsSync, mkdirSync, readFileSync, rmSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { sanitizeSegment } from './paths.js'
@@ -10,12 +10,14 @@ import { sanitizeSegment } from './paths.js'
 /** 缓存结构版本；改了 `value` 的形状就加一，旧文件自动失效。 */
 export const CACHE_SCHEMA_VERSION = 1
 
-/** 缓存文件名的白名单：名字里不许有路径分隔符，也不许是 `..`。 */
-function safeName(name) {
-  const raw = String(name ?? '')
+/**
+ * 把一个标识符（账号 / 缓存名）中和成安全的路径分量，并且拒绝「等于根」的那几个值。
+ * 空串、`.`、`..` 若放过，`join(root, …)` 会指回缓存根本身——`clear('')` 就会删掉整棵树。
+ */
+function safeSegment(kind, raw) {
   const clean = sanitizeSegment(raw)
   if (clean === '' || clean === '.' || clean === '..') {
-    throw new Error(`缓存名不合法：${JSON.stringify(raw)}`)
+    throw new Error(`${kind}不合法：${JSON.stringify(String(raw ?? ''))}`)
   }
   return clean
 }
@@ -24,8 +26,17 @@ function safeName(name) {
  * @param {string} root 缓存根目录（`paths.js` 的 `liveRoot()`）。
  */
 export function createCache(root) {
-  const dirFor = (account) => join(root, sanitizeSegment(account))
-  const fileFor = (account, name) => join(dirFor(account), `${safeName(name)}.json`)
+  const dirFor = (account) => join(root, safeSegment('账号', account))
+  const fileFor = (account, name) => join(dirFor(account), `${safeSegment('缓存名', name)}.json`)
+
+  /** 删一个缓存文件；删不掉不影响「读回 null」。 */
+  function discard(file) {
+    try {
+      rmSync(file, { force: true })
+    } catch {
+      // 只读磁盘、被占用等：下次读仍会返回 null
+    }
+  }
 
   function read(account, name, schemaVersion = CACHE_SCHEMA_VERSION) {
     const file = fileFor(account, name)
@@ -33,15 +44,12 @@ export function createCache(root) {
     try {
       parsed = JSON.parse(readFileSync(file, 'utf8'))
     } catch {
+      // 文件不存在、或写坏了（半截 JSON）：不存在就没什么可删，坏了就删掉。
+      if (existsSync(file)) discard(file)
       return null
     }
     if (!parsed || typeof parsed !== 'object' || parsed.schemaVersion !== schemaVersion) {
-      // 版本不符（或文件坏了）：删掉，下次读写按新结构重建。
-      try {
-        rmSync(file, { force: true })
-      } catch {
-        // 删不掉也不影响读回 null
-      }
+      discard(file)
       return null
     }
     return parsed.value ?? null

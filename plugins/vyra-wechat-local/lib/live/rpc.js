@@ -4,41 +4,24 @@
 // op 表一开始就是可扩展的 `handlers` 对象——后续任务往里面加 `ui.get`、`chat.*`
 // 之类的条目，不再改这个文件的分发骨架。
 //
+// **只有一种 handler 形状**：`async (args, ctx) => data`。返回值就是 `data`，
+// 由本文件包成 `{ ok: true, data }`。handler 不要自己造成功信封——那会被当成 data 再包一层。
+//
 // 错误契约（设计文档 §8）：侧车返回的错误信封原样透传，绝不吞成空结果。
-// 所以 `handlers` 的返回值只要带 `ok === false` 就照搬给页面；
-// 抛异常里的 `{ ok:false, error_code, detail, suggestion, stage }` 也照搬。
+// 失败一律**抛出**，由 `lib/live/envelope.js` 还原成顶层信封 `{ ok:false, error_code, detail,
+// suggestion, stage }`：`sidecar.js` 把侧车信封塞进了 `SidecarError.message`，还原后
+// `error_code` / `suggestion` / `stage` 都还在。其余异常兜底成 `{ ok: false, error_code, detail }`，
+// `error_code` 取 `err.code`。
 import { createCache } from './cache.js'
+import { envelopeFromError } from './envelope.js'
 import { liveRoot } from './paths.js'
 
 export const RPC_PATH = '/api/wechat-live/rpc'
 
+/** 请求体上限。页面只发 `{op, args}`，1 MiB 已经比任何真实请求大两个数量级。 */
+export const MAX_BODY_BYTES = 1 << 20
+
 const JSON_TYPE = 'application/json; charset=utf-8'
-
-/** 侧车错误信封里的字段；只搬这几个，别的键不往外漏。 */
-const ENVELOPE_KEYS = ['ok', 'error_code', 'detail', 'suggestion', 'stage']
-
-function isEnvelope(value) {
-  return !!value && typeof value === 'object' && value.ok === false
-}
-
-/**
- * handler 可以只回 `data`，也可以自己回一个完整的 `{ ok, data }` 信封；
- * 两种都接受，页面看到的永远是 `{ ok, data }`。
- */
-function toPayload(result) {
-  if (result && typeof result === 'object' && !Array.isArray(result) && result.ok === true && 'data' in result) {
-    return { ok: true, data: result.data ?? null }
-  }
-  return { ok: true, data: result ?? null }
-}
-
-function pickEnvelope(value) {
-  const out = {}
-  for (const key of ENVELOPE_KEYS) {
-    if (value[key] !== undefined) out[key] = value[key]
-  }
-  return out
-}
 
 /** `Content-Type` 里的媒体类型，去掉参数并转小写。 */
 function mediaTypeOf(req) {
@@ -48,16 +31,48 @@ function mediaTypeOf(req) {
     .toLowerCase()
 }
 
-async function readBody(req) {
-  const chunks = []
-  for await (const chunk of req) chunks.push(chunk)
-  const text = Buffer.concat(chunks.map((chunk) => (Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)))).toString('utf8')
-  return text
-}
-
 function sendJson(res, payload) {
   res.writeHead(200, { 'content-type': JSON_TYPE, 'cache-control': 'no-store' })
   res.end(JSON.stringify(payload))
+}
+
+/** 超上限：不再读残余字节，直接断开，免得对端继续灌数据。 */
+function tooLarge(res) {
+  sendJson(res, {
+    ok: false,
+    error_code: 'bad_args',
+    detail: `请求体超过 ${MAX_BODY_BYTES} 字节上限`,
+    suggestion: '减少一次请求的数据量后重试。',
+  })
+}
+
+/**
+ * 读请求体，超过 `maxBytes` 就停下并标记超限（不抛，交给调用方回错误）。
+ * 返回 `{ text }` 或 `{ tooLarge: true }`。
+ */
+async function readBody(req, maxBytes) {
+  const declared = Number(req?.headers?.['content-length'])
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    if (typeof req.destroy === 'function') req.destroy()
+    return { tooLarge: true }
+  }
+  const chunks = []
+  let size = 0
+  try {
+    for await (const chunk of req) {
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+      size += buf.length
+      if (size > maxBytes) {
+        if (typeof req.destroy === 'function') req.destroy()
+        return { tooLarge: true }
+      }
+      chunks.push(buf)
+    }
+  } catch {
+    // destroy 之后迭代器会抛；超限的情况上面已经返回，这里只剩真正的读失败。
+    return { text: '' }
+  }
+  return { text: Buffer.concat(chunks).toString('utf8') }
 }
 
 /**
@@ -72,11 +87,12 @@ export function createLiveRpc({ sidecar, callJson, log, cache } = {}) {
   const store = cache ?? createCache(liveRoot())
 
   /**
-   * op 表。值可以是 `(args) => result`，也可以是 `{ run(args), cacheable }`；
+   * op 表：`op 名 -> async (args, ctx) => data`。
+   * `ctx` 是 `{ sidecar, callJson, cache, log }`，所以 handler 不必闭包捕获这些依赖。
    * 目前只有 `ping`，后续任务在此追加。
    */
   const handlers = {
-    ping: async () => ({ ok: true, data: { pong: true } }),
+    ping: async () => ({ pong: true }),
   }
 
   /**
@@ -85,7 +101,7 @@ export function createLiveRpc({ sidecar, callJson, log, cache } = {}) {
    */
   async function invoke(op, args) {
     const handler = Object.hasOwn(handlers, op) ? handlers[op] : undefined
-    if (handler === undefined) {
+    if (typeof handler !== 'function') {
       return {
         ok: false,
         error_code: 'bad_args',
@@ -93,18 +109,16 @@ export function createLiveRpc({ sidecar, callJson, log, cache } = {}) {
         suggestion: '刷新页面后重试；若仍不行，说明插件版本与页面不匹配。',
       }
     }
-    const run = typeof handler === 'function' ? handler : handler.run
     try {
-      const result = await run(args ?? {}, { sidecar, callJson, cache: store, log: say })
-      if (isEnvelope(result)) return pickEnvelope(result)
-      return toPayload(result)
+      const result = await handler(args ?? {}, { sidecar, callJson, cache: store, log: say })
+      // 唯一形状：返回值就是 data。失败必须**抛**，别回 `{ok:false}` 当数据——
+      // 抛出来的会被还原成顶层信封，页面不必去 data 里再找一次。
+      return { ok: true, data: result ?? null }
     } catch (err) {
-      // 侧车抛出的信封（`vyra_sidecar` 的错误对象）原样外传，别加壳。
-      if (isEnvelope(err)) return pickEnvelope(err)
-      const errorCode = typeof err?.code === 'string' && err.code ? err.code : 'internal_error'
-      const detail = String(err?.message ?? err)
-      say(`op ${op} 失败（${errorCode}）：${detail}`)
-      return { ok: false, error_code: errorCode, detail }
+      // 侧车失败（SidecarError 里包着信封）在这里还原成顶层信封，别加壳、别吞成空结果。
+      const failure = envelopeFromError(err)
+      say(`op ${op} 失败（${failure.error_code}）：${failure.detail ?? ''}`)
+      return failure
     }
   }
 
@@ -119,19 +133,23 @@ export function createLiveRpc({ sidecar, callJson, log, cache } = {}) {
       sendJson(res, { ok: false, error_code: 'bad_args', detail: '请求体必须是 application/json' })
       return
     }
-    let body
+    const body = await readBody(req, MAX_BODY_BYTES)
+    if (body.tooLarge === true) {
+      tooLarge(res)
+      return
+    }
+    let parsed
     try {
-      const text = await readBody(req)
-      body = text ? JSON.parse(text) : {}
+      parsed = body.text ? JSON.parse(body.text) : {}
     } catch {
       sendJson(res, { ok: false, error_code: 'bad_args', detail: '请求体不是合法的 JSON' })
       return
     }
-    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
       sendJson(res, { ok: false, error_code: 'bad_args', detail: '请求体必须是 JSON 对象' })
       return
     }
-    sendJson(res, await invoke(String(body.op ?? ''), body.args))
+    sendJson(res, await invoke(String(parsed.op ?? ''), parsed.args))
   }
 
   return { handle, handlers, cache: store }
