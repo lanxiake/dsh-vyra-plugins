@@ -13,6 +13,7 @@ import { createSidecar } from './lib/sidecar.js'
 import { resolveRuntime } from './lib/runtime.js'
 import { createToolRegistrar, TOOL_WHITELIST } from './lib/tools.js'
 import { createWatcher, isTrustedChannel } from './lib/watch.js'
+import { createLiveRpc, RPC_PATH as LIVE_RPC_PATH } from './lib/live/rpc.js'
 
 export const name = 'dsh-vyra-wechat-local'
 // `agents` must be declared: reading `ctx.agents` without it throws cordis's
@@ -996,6 +997,8 @@ const DISTILL_PROMPT = `你是「PC微信画像蒸馏」助手，用本机微信
     }
   }
 
+  const liveRpc = createLiveRpc({ sidecar, callJson, log })
+
   ctx.inject(['webServer'], (owner) => {
     owner.effect(() => {
       const disposeRpc = owner.webServer.register({
@@ -1035,9 +1038,17 @@ const DISTILL_PROMPT = `你是「PC微信画像蒸馏」助手，用本机微信
           res.end(entry.data)
         },
       })
+      // 「微信 Live」面板的唯一数据入口：POST { op, args } → { ok, data } / { ok:false, ... }。
+      // 分发在 lib/live/rpc.js，后续任务的 op 往它的 `handlers` 里加。
+      const disposeLive = owner.webServer.register({
+        kind: 'exact',
+        path: LIVE_RPC_PATH,
+        handler: (req, res) => liveRpc.handle(req, res),
+      })
       return () => {
         disposeRpc()
         disposeAvatar()
+        disposeLive()
       }
     }, 'wechat-local.routes')
   })
