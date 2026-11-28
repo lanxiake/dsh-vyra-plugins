@@ -104,7 +104,7 @@ function dailyRows(list) {
   return rows
 }
 
-/** 词表：坏行跳过（没有 `word`），次数兜成 0。 */
+/** 短语表：坏行跳过（没有 `word`），次数兜成 0。`word` 就是那一整句原话（侧车从不切词）。 */
 function wordList(list) {
   return (Array.isArray(list) ? list : [])
     .filter((row) => row && typeof row === 'object' && typeof row.word === 'string' && row.word.trim())
@@ -301,7 +301,8 @@ export function createReports({ sidecar, cache, log } = {}) {
   /**
    * 双人报告：我和某个人（或某个群）这一年。`talker` **必须**给——不猜「和谁比」。
    *
-   * 返回里的 `aCount` / `bCount` 是**原始的两个数**；`commonWords` 是两边都说过一次的词。
+   * 返回里的 `aCount` / `bCount` 是**原始的两个数**；`commonWords` 是两边都**原样说过**的整句
+   * （字段名沿用 `commonWords`，内容不是词频）。
    * 中间的判定（谁多、共同话题怎么算）在 `lib/live/reports.js` 的 `dualSummary()`，
    * 这里只把侧车的那份翻译成同一套字段名。
    */

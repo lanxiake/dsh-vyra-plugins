@@ -3192,6 +3192,7 @@ function Heatmap({ byDay, year, label }) {
 }
 
 // src/live/components/wordcloud.js
+var PHRASE_UNIT_NOTE = "\u6570\u7684\u662F\u300C\u539F\u6837\u8BF4\u8FC7\u7684\u90A3\u4E00\u6574\u53E5\u300D\u91CD\u590D\u4E86\u51E0\u6B21\uFF0C\u4E0D\u662F\u8BCD\u9891\u3002";
 function WordCloud({ words, leftLabel = "\u6211", rightLabel = "\u5BF9\u65B9", limit, partial }) {
   const rows = wordRows(words, limit ? { limit } : void 0);
   if (rows.length === 0) return null;
@@ -3200,7 +3201,7 @@ function WordCloud({ words, leftLabel = "\u6211", rightLabel = "\u5BF9\u65B9", l
     { className: "wl-wordcloud", "data-words": String(rows.length) },
     h(
       "div",
-      { className: "wl-wordcloud-words", role: "list", "aria-label": "\u8FD9\u4E00\u5E74\u804A\u5230\u7684\u8BDD\u9898\u8BCD" },
+      { className: "wl-wordcloud-words", role: "list", "aria-label": "\u8FD9\u4E00\u5E74\u53CD\u590D\u8BF4\u8FC7\u7684\u6574\u53E5" },
       rows.map((row) => {
         const tone = wordTone(row);
         const scale = wordScale(row, rows);
@@ -3224,8 +3225,9 @@ function WordCloud({ words, leftLabel = "\u6211", rightLabel = "\u5BF9\u65B9", l
     h(
       "p",
       { className: "wl-chart-caption" },
-      partial ? "\u8FD9\u91CC\u53EA\u5217\u4E86\u6700\u591A\u7684\u90A3\u4E9B\u8BCD\uFF0C\u540E\u9762\u8FD8\u6709\u3002" : "",
-      "\u5B57\u53F7\u8D8A\u5927\u8BF4\u5F97\u8D8A\u591A\uFF1B\u989C\u8272\u504F\u5DE6\u591A\u534A\u662F ",
+      partial ? "\u8FD9\u91CC\u53EA\u5217\u4E86\u53CD\u590D\u6B21\u6570\u6700\u591A\u7684\u90A3\u4E9B\uFF0C\u540E\u9762\u8FD8\u6709\u3002" : "",
+      PHRASE_UNIT_NOTE,
+      "\u5C0F\u6570\u5B57\u662F\u8FD9\u53E5\u539F\u6837\u8BF4\u8FC7\u51E0\u6B21\uFF1B\u5B57\u53F7\u8D8A\u5927\u8BF4\u5F97\u8D8A\u591A\uFF1B\u989C\u8272\u504F\u5DE6\u591A\u534A\u662F ",
       leftLabel,
       " \u8BF4\u7684\uFF0C\u504F\u53F3\u591A\u534A\u662F ",
       rightLabel,
@@ -3275,13 +3277,14 @@ function WordBlock({ view, leftLabel, rightLabel, words, emptyText, dual }) {
   if (rows.length === 0) {
     return h(
       Block,
-      { title: dual ? "\u4F60\u4EEC\u90FD\u8BF4\u8FC7\u7684\u8BCD" : "\u8FD9\u4E00\u5E74\u804A\u5230\u7684\u8BDD\u9898", className: "wl-annual-words" },
-      h("p", { className: "wl-chart-caption" }, emptyText || "\u8FD9\u4E00\u5E74\u6CA1\u8BFB\u5230\u80FD\u5F53\u8BDD\u9898\u7684\u8BCD\u3002")
+      { title: dual ? "\u4F60\u4EEC\u90FD\u8BF4\u8FC7\u7684\u6574\u53E5" : "\u8FD9\u4E00\u5E74\u53CD\u590D\u8BF4\u8FC7\u7684\u6574\u53E5", className: "wl-annual-words" },
+      h("p", { className: "wl-chart-caption" }, emptyText || "\u8FD9\u4E00\u5E74\u6CA1\u6709\u53CD\u590D\u8BF4\u8FC7\u7684\u77ED\u8BED\u3002"),
+      h("p", { className: "wl-chart-caption" }, PHRASE_UNIT_NOTE)
     );
   }
   return h(Block, {
-    title: "\u8FD9\u4E00\u5E74\u804A\u5230\u7684\u8BDD\u9898",
-    caption: view?.wordsPartial ? `\u53EA\u5217\u4E86\u6700\u591A\u7684 ${Math.min(rows.length, WORD_ROWS)} \u4E2A\uFF0C\u8FD8\u6709\u66F4\u591A\u3002` : "",
+    title: dual ? "\u4F60\u4EEC\u90FD\u8BF4\u8FC7\u7684\u6574\u53E5" : "\u8FD9\u4E00\u5E74\u53CD\u590D\u8BF4\u8FC7\u7684\u6574\u53E5",
+    caption: view?.wordsPartial ? `\u53EA\u5217\u4E86\u53CD\u590D\u6B21\u6570\u6700\u591A\u7684 ${Math.min(rows.length, WORD_ROWS)} \u53E5\uFF0C\u8FD8\u6709\u66F4\u591A\u3002` : "",
     className: "wl-annual-words"
   }, h(WordCloud, { words: rows, leftLabel, rightLabel }));
 }
@@ -3414,7 +3417,7 @@ function DualBody({ view, summary, onExport, busy, chart }) {
       // 「共同话题」**只**取 summary 的那一份：`summary.commonWords` 为空就是「没有共同话题」，
       // 不能回落到 view 里的别的词（那是单人报告的热词，「共同」两个字就不成立了）。
       words: Array.isArray(summary?.commonWords) ? summary.commonWords : view.commonWords,
-      emptyText: "\u8FD9\u4E00\u5E74\u4F60\u4EEC\u6CA1\u6709\u90FD\u8BF4\u8FC7\u7684\u8BDD\u3002"
+      emptyText: "\u8FD9\u4E00\u5E74\u4F60\u4EEC\u6CA1\u6709\u90FD\u539F\u6837\u8BF4\u8FC7\u7684\u6574\u53E5\u3002"
     }),
     h(StreakBlock, { view }),
     h(HonestyBlock, { view }),
@@ -3628,7 +3631,15 @@ function paintReport(view, { ctx, width = EXPORT_WIDTH, colors, summary }) {
   }
   const words = wordRows(dual ? summary?.commonWords ?? view?.commonWords : view?.topWords);
   if (words.length > 0) {
-    board.block(dual ? "\u4F60\u4EEC\u90FD\u8BF4\u8FC7\u7684\u8BCD" : "\u8FD9\u4E00\u5E74\u804A\u5230\u7684\u8BDD\u9898");
+    board.block(dual ? "\u4F60\u4EEC\u90FD\u8BF4\u8FC7\u7684\u6574\u53E5" : "\u8FD9\u4E00\u5E74\u53CD\u590D\u8BF4\u8FC7\u7684\u6574\u53E5");
+    board.paragraph(
+      "\u6570\u7684\u662F\u300C\u539F\u6837\u8BF4\u8FC7\u7684\u90A3\u4E00\u6574\u53E5\u300D\u91CD\u590D\u4E86\u51E0\u6B21\uFF0C\u4E0D\u662F\u8BCD\u9891\u3002",
+      PAD,
+      TYPE.caption,
+      colors.faint,
+      width - PAD * 2
+    );
+    board.advance(Math.round(TYPE.caption * 1.4));
     board.paragraph(
       wordRows(words).slice(0, WORD_ROWS).map((row) => row.word).join("  "),
       PAD,
@@ -3639,7 +3650,7 @@ function paintReport(view, { ctx, width = EXPORT_WIDTH, colors, summary }) {
     for (const row of words.slice(0, 12)) {
       const tone = wordTone(row);
       const color = tone.tone === "mine" ? colors.brand : tone.tone === "theirs" ? colors.success : colors.muted;
-      board.text(`${row.word} \xB7 ${row.total}`, PAD, TYPE.caption, color);
+      board.text(`${row.word} \xB7 ${row.total} \u6B21`, PAD, TYPE.caption, color);
       board.advance(Math.round(TYPE.caption * 1.4));
       if (wordScale(row, words) >= 4) board.advance(2);
     }
@@ -3665,7 +3676,7 @@ function paintReport(view, { ctx, width = EXPORT_WIDTH, colors, summary }) {
   const notes = [];
   if (view?.total === null || view?.total === void 0) notes.push("\u8FD9\u6B21\u626B\u63CF\u4E0D\u5B8C\u6574\uFF0C\u6570\u5B57\u53EA\u662F\u300C\u80FD\u8BFB\u5230\u7684\u90A3\u90E8\u5206\u300D\u3002");
   const skipped = Number(view?.textSkipped) || 0;
-  if (skipped > 0) notes.push(`\u53E6\u6709 ${skipped} \u6761\u6587\u5B57\u6CA1\u8BFB\u61C2\uFF0C\u6CA1\u6709\u7B97\u8FDB\u8BDD\u9898\u3002`);
+  if (skipped > 0) notes.push(`\u53E6\u6709 ${skipped} \u6761\u6587\u5B57\u6CA1\u8BFB\u61C2\uFF0C\u6CA1\u6709\u7B97\u8FDB\u300C\u53CD\u590D\u8BF4\u8FC7\u7684\u6574\u53E5\u300D\u3002`);
   if (notes.length > 0) {
     board.block("\u9700\u8981\u8BF4\u660E\u7684");
     for (const note of notes) board.paragraph(note, PAD, TYPE.body, colors.muted, width - PAD * 2);

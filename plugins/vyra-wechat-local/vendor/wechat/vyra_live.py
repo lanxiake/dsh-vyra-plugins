@@ -1063,17 +1063,19 @@ def tool_stats(args):
 # 会话头上——那是对的，但它回答不了「我和 TA 各说了多少」。所以这里单独数一份：
 #   * `aCount` = 这个会话里**我发的**（`real_sender_id` 解出来的就是本人 wxid）；
 #   * `bCount` = 这个会话里**对方发的**（系统消息两边都不算，与 `stats.js` 规则 4 同一条）；
-#   * `commonWords` = 这一年里「我发的」与「对方发的」**都至少说过一次**的词，按两边合计
-#     次数降序。只在我一个人的话里出现的词不算「共同」——那是「我说过」。
+#   * `commonWords` = 这一年里「我发的」与「对方发的」**都至少原样说过一次**的整句，按两边合计
+#     次数降序。只在我一个人的话里出现的整句不是「共同」——那是「我说过」。
+#     （字段名留着 `commonWords`，内容已不是词，见下面「反复出现的整句」。）
 #
-# 话题词只取**纯文字**消息的正文（`local_type == 1`）：图片 / 语音 / 系统提示里的
-# 中文不是人说的话（`[图片]`、`撤回了一条消息`），数进去就成了噪音。
+# 「反复出现的整句」只取**纯文字**消息的正文（`local_type == 1`）：图片 / 语音 / 系统提示里的
+# 中文不是人说的话（`[图片]`、`撤回了一条消息`），数进去就成了噪音。它数的是**整句**，
+# 不是词频：判据与理由见下面「反复出现的整句」那一节（这是两次分词尝试失败之后用户定的做法）。
 #
 # ## 诚实性（与 `live_stats` 同一条）
 #
 # 某张会话表读不了、或这一家的行数撞了上限：`total` 是 `None`、`totalExact` 为假、
 # 被截断的会话点名。**不猜一个数**，也不把「这一批」说成「这一年」。
-# 消息正文解不开的那些条数单独记在 `textSkipped` 里——词云缺了哪几条要说得出来。
+# 消息正文解不开的那些条数单独记在 `textSkipped` 里——云里缺了哪几条要说得出来。
 # ---------------------------------------------------------------------------
 
 # 「一年」的护栏：一个会话表最多为年度报告读多少行。撞上了就进 `truncatedTalkers`。
@@ -1084,155 +1086,262 @@ _REPORT_PER_TALKER_CAP = 200000
 # 排行只给前几名。页面一屏放得下 5 个「聊得最多的人」；`topContactsPartial` 说明还有。
 _REPORT_TOP_CONTACTS = 10
 
-# 话题词最多给几个（词云画不下更多；`wordsPartial` 说明还有）。
-_REPORT_WORDS = 80
+# ---------------------------------------------------------------------------
+# 反复出现的整句（年度报告 / 双人报告里的「短语云」）
+#
+# ## 为什么不分词
+#
+# 这里曾经想「自己学一个词表」再切词（按频次 + 左右邻字熵）。连试两轮都倒了，原因一句话：
+# **要知道词边界，就必须有分词知识，而这台机器上只有聊天记录**。同一个证据（相邻的字、
+# 有没有贴着虚词）既支持 `天气` 是一个词，也支持 `天天气` 是一个词——`好的好的` 与 `好的`
+# 在字面上根本分不开。换几轮启发式只会换一种噪声。
+#
+# ## 所以现在的判据（用户定的那一条）
+#
+# **只数整句**：一条消息按 `_phrase_text()` 归一成一串之后，**整串一模一样**才算同一个短语。
+# 不做子串挖掘、不做字 n-gram、不切词——所以**不可能**产出语料里没人说过的话：云里的
+# 每一条都是真有人原样发过的那一整条消息。
+#
+# 一句话的准入规则：
+#
+# > 一条纯文字消息先归一（解 HTML 实体、去零宽字符、剥发送人前缀、去掉开头一个 `@某人`、
+# > 去掉两端的标点与空白、中间空白压成一个空格），归一之后**一字不差**地出现了 ≥2 次，
+# > 它就算一个短语；同一个短语里每个人的次数按「谁发的」分开记。
+#
+# 归一里每一条都有理由，都写在 `_phrase_text()` / `_phrase_repeats()` 的注释里。
+# 没有反复的年份 → 空云，页面就说「这一年没有反复说过的短语」——**不下调门槛凑数**。
+#
+# 全是口头禅（「好的」「嗯」）的语料是**合法结论**：那确实是他反复说的话。页面照实画，
+# 并把「这是在数整句、不是在数词频」写进小字。
+# ---------------------------------------------------------------------------
 
-# 一个「词」最多几个字。中文没有空格，靠的是下面 `_segment()` 的切分；最长的词给到 6 字
-# （「双十一」3 字、「生日快乐呀」5 字这类口语整块出现时才有话题性）。
-_REPORT_MIN_WORD = 2
-_REPORT_MAX_WORD = 6
+# 短语云最多给几个（`phrasesPartial` 说明还有）。整句本来就比词少得多，60 条足够铺满一屏。
+_REPORT_PHRASES = 60
 
-# 参与词频的字符：汉字 + 字母 + 数字。标点、表情、空白都是分隔符。
-_WORD_SPLIT = None      # 惰性编译（模块顶层保持零副作用，见文件头）
+# 一条短于这个长度的「短语」仍然算反复，但**不画**：`好` / `嗯` / `。` 这种长度上更像
+# 一次按键，不是一句话。2 = 至少两个字符（`好的`、`行吧`、`在吗` 都在）。
+_REPORT_MIN_PHRASE = 2
 
-# 中文停用词：单独成词时没有话题性。表刻意短——只收**高频虚词与代词**，
-# 多收会把真正的话题（「今天」「真的」这种日常高频词）也一起删掉。
-_STOP_WORDS = frozenset("""
-的 了 是 在 我 你 他 她 它 我们 你们 他们 这 那 这个 那个 这些 那些
-和 与 及 或 就 都 也 还 又 再 才 但 但是 而且 所以 因为 如果 虽然
-啊 吧 呢 吗 呀 哦 嗯 啦 哈 哈哈 呵呵 么 嘛 呗 咯 哎 唉
-不 没 没有 不是 不用 不要 不能 不会 可以 可能 应该 需要 觉得 知道
-什么 怎么 为什么 这样 那样 多少 几点 是不是 有没有 对吧 好吧 行吧
-一个 一下 一点 一些 一样 一直 已经 还是 就是 真的 其实 然后 现在 时候
-今天 明天 昨天 早上 晚上 中午 下午 上午
-""".split())
+# 放进云里的整句最多显示几个字：再长就不是「短语」了，而且会把版式撑破。
+# 超出的**在入选之后**才截断（先按整句判反复，再截断显示），`{前 20 字}…` 后缀明示截断。
+_REPORT_MAX_PHRASE = 40
 
-# 侧车正文里的占位（`[图片]` / `[语音]` / `[动画表情]` …）与系统提示：不是人说的话。
-_WORD_NOISE = frozenset(("图片", "语音", "视频", "动画表情", "表情", "文件",
-                         "链接", "位置", "名片", "撤回", "消息", "通话", "红包", "转账",
-                         "小程序", "系统消息"))
+# 归一用到的字符类（惰性编译，模块顶层保持零副作用，见文件头）：
+#   * `_PHRASE_EDGE`   —— 两端要去掉的「标点与空白」（`str.strip()` 认得的那一套 Unicode）
+#   * `_PHRASE_SPACE`  —— 中间要压成一个空格的空白
+#   * `_PHRASE_ZERO_W` —— 零宽字符：微信正文里常带（复制粘贴 / 某些客户端），它们看着不存在，
+#                         却会让两条本该相同的消息差一个字符
+#   * `_PHRASE_ENTITY` —— 一层 HTML 实体（与 Host 侧 `lib/live/footprint.js` 同一张短表）
+#   * `_PHRASE_MENTION`——开头那个 `@某人`
+_PHRASE_EDGE = None
+_PHRASE_SPACE = None
+_PHRASE_ZERO_W = None
+_PHRASE_ENTITY = None
+_PHRASE_MENTION = None
+
+# 「字」与「空白」的字符类，用 `chr()` 拼好（Python 3 的 `\w` 已经认汉字，但正则里
+# 写 `\w` 得数反斜杠，而这个文件被好几轮工具改过，转义一多就会悄悄变成「字面的 w」；
+# 拼出来的串没有转义，谁看都是同一件事）：
+#   `_WORD`  —— 字母数字 + `_` + 汉字（`str.isalnum()` 认可的 ASCII 那一半 + 汉字区）
+#   `_SPACE` —— Python 正则里 `\s` 认的那几个：空格、`\t\n\r\f\v`、全角空格、换行 / 分段
+_WORD = "0-9A-Za-z_" + chr(0x4E00) + "-" + chr(0x9FFF)
+_SPACE = " " + chr(9) + chr(10) + chr(11) + chr(12) + chr(13) + chr(0x3000) + chr(0x85) + chr(0xA0)
+
+# 具名实体只认这些（认不出的原样留着——猜一个字符等于改写用户的话）。与 Host 侧
+# `NAMED_ENTITIES` 是同一张表；多出来的 `middot` / `times` / `divide` 是复制粘贴常见的。
+_PHRASE_NAMED = {
+    "amp": "&", "lt": "<", "gt": ">", "quot": '"', "apos": "'",
+    "nbsp": " ", "ensp": " ", "emsp": " ", "thinsp": " ",
+    "mdash": "—", "ndash": "–", "middot": "·", "hellip": "…",
+    "ldquo": "“", "rdquo": "”", "lsquo": "‘", "rsquo": "’",
+    "copy": "©", "reg": "®", "trade": "™", "times": "×", "divide": "÷",
+}
 
 
-def _word_pattern():
-    global _WORD_SPLIT
-    if _WORD_SPLIT is None:
+def _phrase_patterns():
+    """四个正则一起编译（见上面的字符类说明）。"""
+    global _PHRASE_EDGE, _PHRASE_SPACE, _PHRASE_ZERO_W, _PHRASE_ENTITY, _PHRASE_MENTION
+    if _PHRASE_EDGE is None:
         import re
-        _WORD_SPLIT = re.compile(r"[\u4e00-\u9fffA-Za-z0-9]+")
-    return _WORD_SPLIT
+        # 标点与空白：Unicode 类别 P* / S*（符号）+ 空白。`\w` 在 Python 3 里认汉字，
+        # 所以「字母数字汉字以外的一切」正是我们要去的那一头（`chr()` 拼出来，避开转义）。
+        # ⚠️ `@` **不在**要去的那些里：开头的 `@某人` 由 `_PHRASE_MENTION` 专门处理，
+        # 这条先把 `@` 剪掉，那句「去开头一个 @」就永远不会命中（真的踩过）。
+        _PHRASE_EDGE = re.compile("^[^" + _WORD + "@]+|[^" + _WORD + "]+$")
+        _PHRASE_SPACE = re.compile("[" + _SPACE + "]+")
+        _PHRASE_ZERO_W = re.compile("[" + chr(0x200B) + "-" + chr(0x200F)
+                                    + chr(0x2060) + chr(0xFEFF) + "]")
+        _PHRASE_ENTITY = re.compile("&(#[0-9]+|#[xX][0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]*);")
+        # `@` 后面跟一段名字（字母 / 汉字 / 数字 / `_` / `-`），与 Host 侧 `mentionRun` 同一条。
+        # ⚠️ 名字只吃字、**不吃标点**：`@小李！周末…` 里那个 `！` 是句子的标点，
+        # 吃掉它就会把「周末去爬山」和「@小李！周末去爬山」当成两句不同的话。
+        _PHRASE_MENTION = re.compile(
+            "^@[" + _WORD + "]+[" + _SPACE + "]*")
+    return _PHRASE_EDGE, _PHRASE_SPACE, _PHRASE_ZERO_W, _PHRASE_ENTITY, _PHRASE_MENTION
 
 
-def _runs(text):
-    """一段正文 → 若干「连着写的字块」（标点、表情、空白切开）。"""
-    if not text:
-        return []
-    return _word_pattern().findall(text)
+def _phrase_decode(text):
+    """解**一层** HTML 实体（`&amp;lt;` → `&lt;`，二次解码会把用户打的 `&lt;` 变成 `<`）。"""
+    if "&" not in text:
+        return text
+    _edge, _space, _zero, entity, _mention = _phrase_patterns()
+
+    def one(match):
+        body = match.group(1)
+        if body[0] == "#":
+            hexa = body[1] in ("x", "X")
+            try:
+                code = int(body[2:] if hexa else body[1:], 16 if hexa else 10)
+            except ValueError:
+                return match.group(0)
+            # 越界 / 代理区 / 控制字符都不解：它们是坏数据，解出来是一个看不见的字符，
+            # 反而会让两条本该相同的消息差一位。
+            if code <= 0 or code > 0x10FFFF or 0xD800 <= code <= 0xDFFF:
+                return match.group(0)
+            if code < 0x20 and code not in (0x09, 0x0A, 0x0D):
+                return match.group(0)
+            return chr(code)
+        hit = _PHRASE_NAMED.get(body.lower())
+        return match.group(0) if hit is None else hit
+
+    return entity.sub(one, text)
 
 
-def _word_entropy(bag):
-    """一堆字符串的**左右邻字多样性**（香农熵）。用于判断一个子串是不是「一个词」。
+def _phrase_text(text):
+    """一条正文 → 参与「整句」比较的那一串；不值得算的返回 `""`。
 
-    只看次数会选出「周末去爬山吧」这种整句：它在语料里出现 2 次就赢了。一个真正的词
-    出现在**不同**的左右邻字之间（「周末去爬山」/「周末看电影」/「周末好吗」），
-    所以左右邻字越杂，越像一个词；整句的左右邻是换行 / 句末，几乎不变。
+    归一（顺序是刻意的，每一步都有一个真实的形态在背后）：
+      1. 去零宽字符——它们看着不存在，却让两条一样的消息差一个字符；
+      2. 解一层 HTML 实体——微信正文是 XML 片段，`&amp;` `&apos;` 是常态；
+      3. 剥发送人前缀——群里是 `wxid_abc:\\n你好` / `张三:\\n你好` / `张三：你好`，不剥它们
+         就永远「不重复」（判据与理由见 `_strip_sender`：先认 id 形态与**汉字开头**的
+         显示名，拉丁字母开头的 `note: buy milk` 不剥）；
+      4. 去掉开头**一个** `@某人`：群里回话时「`@我` + 正文」与同一句不带 @ 的写法是同一句话
+         （只去开头那一个；`@张三 @李四 开会` 只去 `@张三`，剩下的仍是原样，不会把不同的话并到一起）；
+      5. 去掉两端的标点与空白（`吃饭。` 与 `吃饭` 是同一句）；
+      6. 中间的空白（换行、全角空格、空格本身）**全去掉**：中文没有词间空格，
+         `周末 去爬山` 与 `周末去爬山` 是同一句话，而把它压在中间反而会让两条一样的消息分开。
+         （这一步只在**参与比较的那一串**上做；画出来的 `word` 仍是第 1 步之后的样子。）
     """
-    if not bag:
-        return 0.0
-    import math
-    total = float(len(bag))
-    out = 0.0
-    for n in bag.values():
-        p = n / total
-        out -= p * math.log(p)
-    return out
+    if not isinstance(text, str) or not text:
+        return ""
+    _edge, _space, _zero, _entity, _mention = _phrase_patterns()
+    body = _zero.sub("", text)
+    body = _phrase_decode(body)
+    # 两端的空白先去掉：`" wxid_abc: 你好"` 带着前导空格时，下面「发送人里不含空白」
+    # 那条判据会把它当成显示名而整串不剥。
+    body = _edge.sub("", body).strip()
+    body = _strip_sender(body)
+    # 剥完前缀可能还剩一层换行（`张三:\n\n你好`）：先在**中间**压成一个空格再找开头的 `@`
+    # （`@名字` 与正文之间的那个空格要留着，正则靠它分开名字与句子）。
+    body = _space.sub(" ", body).strip()
+    body = _mention.sub("", body, count=1)
+    # 最后：两端的标点去掉，中间的空格全去掉（中文没有词间空格）。
+    body = _edge.sub("", _space.sub("", body))
+    return body
 
 
-def _candidates(runs):
-    """从这一年的正文里**自己学**候选词 → `{子串: 分数}`（只留像词的）。
+def _strip_sender(text):
+    """群里那条发送人前缀之后的部分；认不出返回原串（宁可多一条不同的话，也不吃掉正文）。
 
-    判据两条，缺一不可（中文分词里最朴素、也最有效的两条）：
-      1. **够频繁**：至少出现 2 次——说一次的十二字不叫话题；
-      2. **边界足够自由**：左右邻字（**含句首 / 句尾**）加起来至少 3 种。
-         只看次数会选出「周末去爬山吧」这种整句：它在语料里出现 2 次就赢了，可它的右邻
-         几乎总是句末——真正的词会出现在**不同**的邻居之间（「周末去爬山」/「周末看电影」，
-         句首的「周末」与句中的「周末」）。
-    另外长词**吃掉**它中间的那些短子串：选了「生日快乐」，就不再留「生日」「日快」。
+    形态（`wechat_core._PREFIX_RE` 与实测样本）：
+      `wxid_abc:\\n你好` / `wxid_abc:\\r\\n你好` / `wxid_abc: 你好`      id + 冒号 + 空白
+      `张三:\\n你好` / `张三： 你好` / `张三: 你好`                       显示名 + 冒号 + 空白
+    冒号后面**必须**跟空白（换行 / 空格 / 全角空格）——`note:buy` 与 `10:30` 不是前缀。
+    `张三：你好`（全角冒号后**没有**空白）也**不剥**：没有分隔符就分不清哪几个字是名字，
+    这一条是有意的保守——宁可少并一条，也不把「甲：乙」这种正文吃掉。
+
+    发送人本身认两样：`wxid_…` / `…@chatroom`（id 形态），或**以汉字开头**的显示名
+    （`张三`、`小李`、`老王2`、`张 三`）。拉丁字母开头的 `note: buy milk` **不剥**：
+    侧车这一侧没有发送人清单，判不出来就原样留着——多一条「不一样的话」是丑，
+    吃掉用户的正文是错。
+
+    冒号取**第一个出现的**那一个（全角也算）；认不出那个名字就原样返回，不往后再找：
+    `note: 你好` 里第一个冒号后面是中文，再找第二个冒号就是贪心剥了。
+    """
+    if not text:
+        return text
+    at = -1
+    for mark in (chr(0x3A), chr(0xFF1A)):
+        hit = text.find(mark)
+        if hit != -1 and (at == -1 or hit < at):
+            at = hit
+    if at <= 0 or at > 40:
+        return text
+    if not _is_sender_name(text[:at]):
+        return text
+    rest = text[at + 1:]
+    if not rest[:1].isspace() and rest[:1] != chr(0x3000):
+        return text
+    return rest.lstrip()
+
+
+def _is_sender_name(sender):
+    """`sender` 像不像一个发送人：id 形态，或**以汉字开头**的一段字（空格 / 中间点也认）。
+
+    汉字用 `chr()` 写区间端点（这个文件里不出现 `\\u` 转义，见上面 `_WORD` 的说明）。
+    """
+    if not sender:
+        return False
+    if sender.startswith("wxid_") or sender.endswith("@chatroom"):
+        return all(ch.isalnum() or ch in "_-" for ch in sender)
+    if not (chr(0x4E00) <= sender[0] <= chr(0x9FFF)):
+        return False
+    for ch in sender:
+        if chr(0x4E00) <= ch <= chr(0x9FFF) or ch.isalnum():
+            continue
+        if ch in "_-." or ch.isspace() or ch == chr(0xB7):
+            continue
+        return False
+    return True
+
+
+def _phrase_repeats(pairs):
+    """`[(是不是我发的, 正文)]` → **重复出现**的整句 `{短语: (我, 对方)}`。
+
+    这是这套东西的全部学问：没有分词、没有子串、没有候选表——就是数整串。
+      * 先按 `_phrase_text()` 归一，空的跳过；
+      * 短于 `_REPORT_MIN_PHRASE` 的**不算**（`嗯` / `行` / `。`：长度上更像一次按键，
+        进云只会把版面塞满，却不回答「反复说过什么」）；
+      * 同一个短语 ≥2 次才留（说一次不叫「反复」）；句末那个 `@某人` 单独发的
+        （归一后只剩空串）自然出局。
+    返回的键是**原样的整句**（不截断），截断只发生在 `_top_phrases()` 出榜时。
     """
     counts = {}
-    left = {}
-    right = {}
-    for run in runs:
-        n = len(run)
-        for size in range(_REPORT_MIN_WORD, min(_REPORT_MAX_WORD, n) + 1):
-            for start in range(0, n - size + 1):
-                piece = run[start:start + size]
-                if piece in _STOP_WORDS or piece in _WORD_NOISE:
-                    continue
-                counts[piece] = counts.get(piece, 0) + 1
-                # 句首 / 句尾各记一个哨兵：它本身也是一种「邻字」。
-                left.setdefault(piece, {})[run[start - 1] if start else "\n"] = 1
-                right.setdefault(piece, {})[run[start + size] if start + size < n else "\n"] = 1
-    scored = {}
-    for piece, n in counts.items():
-        if n < 2:
+    for is_mine, text in pairs:
+        phrase = _phrase_text(text)
+        if not phrase or len(phrase) < _REPORT_MIN_PHRASE:
             continue
-        lbag = left.get(piece) or {}
-        rbag = right.get(piece) or {}
-        if len(lbag) + len(rbag) < 3:
-            continue
-        scored[piece] = (n, _word_entropy(lbag) + _word_entropy(rbag))
-    # 长词优先：长的留下就剔掉被它整段包住的短子串。
-    kept = {}
-    for piece in sorted(scored, key=lambda p: (-len(p), p)):
-        if any(piece in longer and piece != longer for longer in kept):
-            continue
-        kept[piece] = scored[piece]
-    return kept
-
-
-def _segment(run, lexicon):
-    """一个字块 → 若干词：**正向最长匹配**，认不出的字直接跳过。
-
-    `lexicon` 是 `_candidates()` 里出现**不止一次**的那些子串。没进词表的字不成词——
-    它们要么是只出现一次的杂字，要么是拼接的噪声。
-    """
-    out = []
-    i = 0
-    n = len(run)
-    while i < n:
-        hit = ""
-        for size in range(min(_REPORT_MAX_WORD, n - i), _REPORT_MIN_WORD - 1, -1):
-            piece = run[i:i + size]
-            if piece in lexicon:
-                hit = piece
-                break
-        if hit:
-            out.append(hit)
-            i += len(hit)
+        key = phrase.casefold()
+        ent = counts.get(key)
+        if ent is None:
+            ent = counts[key] = [phrase, 0, 0]
+        if is_mine:
+            ent[1] += 1
         else:
-            i += 1
-    return out
+            ent[2] += 1
+    return {ent[0]: (ent[1], ent[2]) for ent in counts.values() if ent[1] + ent[2] >= 2}
 
 
-def _tokens(text, lexicon=None):
-    """一段正文 → 参与话题统计的词（去标点、去停用词、去占位）。
+def _phrase_row(phrase, mine, theirs):
+    """一条入榜的短语 → `{word, mine, theirs, total}`（字面保持 `word`，见文件头「只数整句」）。
 
-    `lexicon` 为 `None`（单条消息单独看）时退化成「整块字都算」——只有整条消息就是一个
-    两字以上的块时才给得出词。真正的用法是先把**一年的正文**过一遍 `_candidates()`
-    得到词表，再逐条 `_tokens(text, lexicon)`。
+    `word` 这个字段名是页面那一侧（`lib/live/reports.js` 的 `wordRows`、`wordcloud.js`、
+    `export-image.js`）一直在用的，**没改**：改成 `phrase` 只会让两边各写一套归一。
+    长的整句截断到 `_REPORT_MAX_PHRASE` 个字并加 `…`——截断发生在**判完反复之后**，
+    所以「是不是反复说过」永远按整句算，截断只影响画出来的样子。
     """
-    out = []
-    for run in _runs(text):
-        if lexicon is None:
-            pieces = [run] if len(run) >= _REPORT_MIN_WORD else []
-        else:
-            pieces = _segment(run, lexicon)
-        for piece in pieces:
-            if piece in _STOP_WORDS or piece in _WORD_NOISE:
-                continue
-            if len(piece) < _REPORT_MIN_WORD:
-                continue
-            out.append(piece.lower())
-    return out
+    shown = phrase
+    if len(shown) > _REPORT_MAX_PHRASE:
+        shown = shown[:_REPORT_MAX_PHRASE] + "…"
+    return {"word": shown, "mine": mine, "theirs": theirs, "total": mine + theirs}
+
+
+def _ranked_phrases(table):
+    """`{短语: (我, 对方)}` → 按合计降序、同数按码位升序（同一批数据每次画出来顺序一样）。"""
+    rows = [_phrase_row(phrase, mine, theirs) for phrase, (mine, theirs) in table.items()]
+    rows.sort(key=lambda row: (-row["total"], row["word"]))
+    return rows
 
 
 def _year_range(year):
@@ -1274,15 +1383,15 @@ def _report_scan(since, until, cap, only_talker=""):
 
     返回 `(agg, scanned)`：
       `agg`     = `{total, mine, theirs, system, sessions, group, by_day, by_hour,
-                    by_weekday, by_type, contacts, word_a, word_b, text_skipped, a, b}`
+                    by_weekday, by_type, contacts, phrase, text_skipped, a, b}`
       `scanned` = `{tables_total, tables_queried, tables_failed, capped_talkers, rows}`
 
     `only_talker` 给了就**只扫那一张表**（双人报告）：别的会话与这个问题无关，
     扫它们只是白花时间，还会让 `total` 变成「整年的总数」而不是「我和 TA 的总数」。
 
-    **两遍**：第一遍只把纯文字正文收进内存、学出这一年的词表（`_candidates`）；
-    第二遍才数词。写进 SQL 的词表得先有语料，所以这里没法只扫一遍——而正文只在第一遍
-    读，第二遍用的是手上那批字符串（不重读库）。
+    **两遍**：第一遍只把纯文字正文收进内存；第二遍在内存里数整句（`_phrase_repeats`）。
+    数整句本身不需要两遍，留着这两步是因为正文只在第一遍从库里读——第二遍用的是手上
+    那批字符串，**不重读库**（与旧的学习型分词同一处收尾，扫表这一段一字未动）。
     """
     me = core.self_wxid()
     nm = core.names()
@@ -1367,7 +1476,7 @@ def _report_scan(since, until, cap, only_talker=""):
                             a_count += 1
                         else:
                             b_count += 1
-                    # 话题词只取纯文字的正文，系统消息不算「谁说的」。
+                    # 「反复的整句」只取纯文字的正文，系统消息不算「谁说的」。
                     if ty == 1:
                         text = _report_text(content)
                         if text is None:
@@ -1377,14 +1486,9 @@ def _report_scan(since, until, cap, only_talker=""):
         finally:
             conn.close()
 
-    # 第二遍：学词表（在这一年的语料里「够频繁、边界够杂」的 2–6 字块），再逐条切词、
-    # 按谁说的分开数。
-    lexicon = _candidates([run for _mine, text in texts for run in _runs(text)])
-    word_a, word_b = {}, {}
-    for is_mine, text in texts:
-        bucket = word_a if is_mine else word_b
-        for word in _tokens(text, lexicon):
-            bucket[word] = bucket.get(word, 0) + 1
+    # 第二遍：数**整句**。不做词表、不切词——只把归一之后相同的整条消息并到一起，
+    # 出现 ≥2 次才算（见「反复出现的整句」那一节）。按谁说的分开数。
+    phrases = _phrase_repeats(texts)
 
     return {
         "total": total, "mine": mine, "theirs": theirs, "system": system,
@@ -1393,40 +1497,38 @@ def _report_scan(since, until, cap, only_talker=""):
         "by_day": dict(sorted(by_day.items())),
         "by_hour": by_hour, "by_weekday": by_weekday,
         "contacts": sorted(contacts.items(), key=lambda kv: (-kv[1], kv[0])),
-        "word_a": word_a, "word_b": word_b,
+        "phrase": phrases,
         "text_skipped": text_skipped,
         "a": a_count, "b": b_count,
     }, scanned
 
 
 def _report_query(tbl, where):
-    """一个会话表的取数 SQL：年度报告要读正文（词频），所以比 `_stats_query` 多一列。"""
+    """一个会话表的取数 SQL：年度报告要读正文（数整句），所以比 `_stats_query` 多一列。"""
     return ("select create_time, local_type, real_sender_id, local_id, message_content"
             " from [%s]%s order by create_time desc, local_id desc limit ?" % (tbl, where))
 
 
-def _words_of(pairs):
-    """`(词, (我, 对方))` 已排好序 → `[{word, mine, theirs, total}]`。"""
-    return [{"word": w, "mine": m, "theirs": t, "total": m + t} for w, (m, t) in pairs]
+def _top_phrases(agg, limit=_REPORT_PHRASES):
+    """整年的「反复出现的整句」：两个人的次数合计。"""
+    rows = _ranked_phrases(agg["phrase"])
+    return rows[:limit], len(rows) > limit
 
 
-def _top_words(agg, limit=_REPORT_WORDS):
-    """整年的「热门话题」：两个人的词合计。"""
-    merged = dict(agg["word_b"])
-    for word, count in agg["word_a"].items():
-        merged[word] = merged.get(word, 0) + count
-    ranked = sorted(merged.items(), key=lambda kv: (-kv[1], kv[0]))
-    out = [{"word": w, "mine": agg["word_a"].get(w, 0),
-            "theirs": agg["word_b"].get(w, 0), "total": c} for w, c in ranked[:limit]]
-    return out, len(ranked) > limit
+def _common_phrases(agg, limit=_REPORT_PHRASES):
+    """双人报告的「你们都说过的那几句」：两边**都至少一次**的整句，按合计降序。
 
-
-def _common_words(agg, limit=_REPORT_WORDS):
-    """双人报告的「你们都说过的话」：两边**都至少一次**的词，按合计降序。"""
-    both = [(w, (agg["word_a"][w], agg["word_b"][w]))
-            for w in agg["word_a"] if w in agg["word_b"]]
-    ranked = sorted(both, key=lambda kv: (-(kv[1][0] + kv[1][1]), kv[0]))
-    return _words_of(ranked[:limit]), len(ranked) > limit
+    语义与原来那一版一模一样（共同 = 两边都说过），只是单位从「词」换成了「整句」：
+    只在我这边出现的整句不是「共同」，那是「我说过的」。反过来，「两个人都说过同一整句」
+    这个判据反而是**最可靠**的共同话题——它不依赖任何分词，两边的原话就是证据。
+    """
+    both = [(phrase, (mine, theirs)) for phrase, (mine, theirs) in agg["phrase"].items()
+            if mine > 0 and theirs > 0]
+    rows = []
+    for phrase, (mine, theirs) in both:
+        rows.append(_phrase_row(phrase, mine, theirs))
+    rows.sort(key=lambda row: (-row["total"], row["word"]))
+    return rows[:limit], len(rows) > limit
 
 
 def _streak(days):
@@ -1516,6 +1618,10 @@ def tool_reports(args):
                   bCount, total, totalExact, truncated, truncatedTalkers, byDay,
                   byHour, commonWords, wordsPartial, longestStreak, textSkipped, scanned}`
 
+    `topWords` / `commonWords` 里每一条的 `word` **就是原样发过的那一整句**（长过
+    `_REPORT_MAX_PHRASE` 才截断并加 `…`），`mine` / `theirs` 是「我 / 对方发过几次这条」。
+    字段名是为了不拆断页面那一侧而继续沿用的，**它不是词频**。
+
     「总和为 0 的一年」照样返回 `ok: True`：那不是失败，页面要说「这一年没有消息」。
     失败只给真正的失败（环境 / 库 / 参数），并且**绝不**用一份空结果顶上。
     """
@@ -1592,7 +1698,7 @@ def tool_reports(args):
     }
 
     if action == "annual":
-        words, words_partial = _top_words(agg)
+        phrases, phrases_partial = _top_phrases(agg)
         people = agg["contacts"]
         return dict(base,
                     mine=agg["mine"], theirs=agg["theirs"], system=agg["system"],
@@ -1603,17 +1709,19 @@ def tool_reports(args):
                     topContacts=[{"talker": t, "name": t, "count": c}
                                  for t, c in people[:_REPORT_TOP_CONTACTS]],
                     topContactsPartial=len(people) > _REPORT_TOP_CONTACTS,
-                    topWords=words, wordsPartial=words_partial,
+                    # 字段名沿用 `topWords` / `wordsPartial`（页面与长图一直在用它们，
+                    # 见 `_phrase_row` 的说明）：**内容**是反复出现的整句，不是词频。
+                    topWords=phrases, wordsPartial=phrases_partial,
                     longestStreak={"days": streak_days, "from": streak_from, "to": streak_to},
                     textSkipped=agg["text_skipped"])
 
-    common, words_partial = _common_words(agg)
+    common, phrases_partial = _common_phrases(agg)
     names = core.names()
     return dict(base,
                 talker=only, name=names.get(only, only), isGroup=agg["group"],
                 aCount=agg["a"], bCount=agg["b"],
                 byDay=agg["by_day"], byHour=agg["by_hour"],
-                commonWords=common, wordsPartial=words_partial,
+                commonWords=common, wordsPartial=phrases_partial,
                 longestStreak={"days": streak_days, "from": streak_from, "to": streak_to},
                 textSkipped=agg["text_skipped"])
 

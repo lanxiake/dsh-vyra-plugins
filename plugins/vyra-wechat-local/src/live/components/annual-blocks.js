@@ -12,13 +12,14 @@
 // ## 一屏的排法（自上而下）
 //
 //   年份大字 → 「这一年一共多少条」→ 内嵌全屏（单人报告在整屏里，所以要有一个入口回到面板）
-//   → 我 / 对方 / 系统 → 热力图（哪段时间最热闹）→ 每月几条 → 话题词云 → 跟谁聊得最多
+//   → 我 / 对方 / 系统 → 热力图（哪段时间最热闹）→ 每月几条 → 反复说过的整句 → 跟谁聊得最多
 //   → 连续记录 → 完整性 → 导出长图
 //
 // ## 几处**必须**照实的
 //
 //   1. **`total: null` 不许写成「一共 0 条」**：那句话由 `yearNote()` 给，它不报数字。
-//   2. **词云缺了哪几条要说**：`textSkipped` 是「正文读不懂」的条数，单独一行小字。
+//   2. **短语云缺了哪几条要说**：`textSkipped` 是「正文读不懂」的条数，单独一行小字。
+//      云数的是**整句**的重复（不是词频），`PHRASE_UNIT_NOTE` 那一句必须跟着它出现。
 //   3. **双人报告的「对方」在群里是所有人**：群会话的 `isGroup` 为真时，标题写
 //      「群里除我以外的所有人」，而不是编一个名字。
 import { h } from '../react.js'
@@ -38,7 +39,7 @@ import {
 import { Avatar, displayName } from './conversation-rows.js'
 import { BarChart } from './charts.js'
 import { Heatmap } from './heatmap.js'
-import { WordCloud } from './wordcloud.js'
+import { WordCloud, PHRASE_UNIT_NOTE } from './wordcloud.js'
 
 /** 一块：标题 + 一句小字 + 内容。与 `analytics-blocks.js` 的 `ChartBlock` 同一个样子。 */
 export function Block({ title, caption, children, className }) {
@@ -75,16 +76,17 @@ export function MonthBlock({ view, chart }) {
   }, chart ? chart({ bars }) : h(BarChart, { bars, label: '每月消息条数' }))
 }
 
-/** 话题词云。没有词时**不画空框**，说一句为什么（词是从正文里学的，正文读不懂就没有）。 */
+/** 反复说过的整句（「短语云」）。一条都没有时**不画空框**，说一句为什么（不是没算，是真没人反复说过）。 */
 export function WordBlock({ view, leftLabel, rightLabel, words, emptyText, dual }) {
   const rows = wordRows(words ?? view?.topWords ?? [])
   if (rows.length === 0) {
-    return h(Block, { title: dual ? '你们都说过的词' : '这一年聊到的话题', className: 'wl-annual-words' },
-      h('p', { className: 'wl-chart-caption' }, emptyText || '这一年没读到能当话题的词。'))
+    return h(Block, { title: dual ? '你们都说过的整句' : '这一年反复说过的整句', className: 'wl-annual-words' },
+      h('p', { className: 'wl-chart-caption' }, emptyText || '这一年没有反复说过的短语。'),
+      h('p', { className: 'wl-chart-caption' }, PHRASE_UNIT_NOTE))
   }
   return h(Block, {
-    title: '这一年聊到的话题',
-    caption: view?.wordsPartial ? `只列了最多的 ${Math.min(rows.length, WORD_ROWS)} 个，还有更多。` : '',
+    title: dual ? '你们都说过的整句' : '这一年反复说过的整句',
+    caption: view?.wordsPartial ? `只列了反复次数最多的 ${Math.min(rows.length, WORD_ROWS)} 句，还有更多。` : '',
     className: 'wl-annual-words',
   }, h(WordCloud, { words: rows, leftLabel, rightLabel }))
 }
@@ -214,7 +216,7 @@ export function DualBody({ view, summary, onExport, busy, chart }) {
       // 「共同话题」**只**取 summary 的那一份：`summary.commonWords` 为空就是「没有共同话题」，
       // 不能回落到 view 里的别的词（那是单人报告的热词，「共同」两个字就不成立了）。
       words: Array.isArray(summary?.commonWords) ? summary.commonWords : view.commonWords,
-      emptyText: '这一年你们没有都说过的话。',
+      emptyText: '这一年你们没有都原样说过的整句。',
     }),
     h(StreakBlock, { view }),
     h(HonestyBlock, { view }),

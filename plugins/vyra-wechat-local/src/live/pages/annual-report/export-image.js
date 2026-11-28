@@ -68,7 +68,7 @@ export const EXPORT_TOKENS = Object.freeze({
 /** 字号的几档（`report-block` 的标题 / 正文 / 小字 / 大标题）。 */
 const TYPE = { title: 64, block: 34, body: 26, caption: 22 }
 
-/** 词云的五档字号（与 CSS 的 `[data-scale]` 对齐）。 */
+/** 短语云的五档字号（与 CSS 的 `[data-scale]` 对齐）。 */
 const WORD_SIZES = [0, 24, 32, 44, 60, 80]
 
 /** 热力图的四档浓度（与 CSS 的 `[data-level]` 对齐）。 */
@@ -227,16 +227,19 @@ export function paintReport(view, { ctx, width = EXPORT_WIDTH, colors, summary }
     board.advance(8)
   }
 
-  // 话题词：按档位分行，一行放不下就换行。
+  // 反复说过的整句：按档位分行，一行放不下就换行。（长图里也要说清「这不是词频」。）
   const words = wordRows(dual ? (summary?.commonWords ?? view?.commonWords) : view?.topWords)
   if (words.length > 0) {
-    board.block(dual ? '你们都说过的词' : '这一年聊到的话题')
+    board.block(dual ? '你们都说过的整句' : '这一年反复说过的整句')
+    board.paragraph('数的是「原样说过的那一整句」重复了几次，不是词频。',
+      PAD, TYPE.caption, colors.faint, width - PAD * 2)
+    board.advance(Math.round(TYPE.caption * 1.4))
     board.paragraph(wordRows(words).slice(0, WORD_ROWS).map((row) => row.word).join('  '),
       PAD, TYPE.body, colors.fg, width - PAD * 2)
     for (const row of words.slice(0, 12)) {
       const tone = wordTone(row)
       const color = tone.tone === 'mine' ? colors.brand : tone.tone === 'theirs' ? colors.success : colors.muted
-      board.text(`${row.word} · ${row.total}`, PAD, TYPE.caption, color)
+      board.text(`${row.word} · ${row.total} 次`, PAD, TYPE.caption, color)
       board.advance(Math.round(TYPE.caption * 1.4))
       if (wordScale(row, words) >= 4) board.advance(2)
     }
@@ -268,7 +271,7 @@ export function paintReport(view, { ctx, width = EXPORT_WIDTH, colors, summary }
   const notes = []
   if (view?.total === null || view?.total === undefined) notes.push('这次扫描不完整，数字只是「能读到的那部分」。')
   const skipped = Number(view?.textSkipped) || 0
-  if (skipped > 0) notes.push(`另有 ${skipped} 条文字没读懂，没有算进话题。`)
+  if (skipped > 0) notes.push(`另有 ${skipped} 条文字没读懂，没有算进「反复说过的整句」。`)
   if (notes.length > 0) {
     board.block('需要说明的')
     for (const note of notes) board.paragraph(note, PAD, TYPE.body, colors.muted, width - PAD * 2)

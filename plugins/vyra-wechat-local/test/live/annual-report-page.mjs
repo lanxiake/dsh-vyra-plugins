@@ -389,13 +389,17 @@ function hooks() {
   assert.ok(cells.length > 300, `热力图要按真实日历铺满一年（空格也画）：${cells.length}`)
   assert.equal(byData(body, 'data-day', '2025-03-08')[0].props['data-count'], '21', '热力图上那天 21 条')
   assert.equal(byClass(body, 'wl-chart-bar').length, 1, '每月几条（复用 charts.js 的柱）')
-  assert.equal(byClass(body, 'wl-wordcloud').length, 1, '词云')
+  assert.equal(byClass(body, 'wl-wordcloud').length, 1, '短语云')
   const words = byData(body, 'data-word', undefined)
   void words
   const cloudWords = elements(body, (node) => node.props?.['data-word'] !== undefined)
   assert.deepEqual(cloudWords.map((node) => node.props['data-word']), ['天气', '加班', '晚安'], '按次数降序')
   assert.equal(cloudWords[0].props['data-tone'], 'shared', '两边都说过 → 中间那档颜色')
   assert.equal(cloudWords[1].props['data-tone'], 'mine', '只有我说 → 偏我')
+  // 这一块数的是**整句**，不是词频：标题与小字都必须这么说（否则读起来就是一个假词云）。
+  assert.match(textOf(body), /这一年反复说过的整句/u, '标题说清是整句')
+  assert.match(textOf(body), /不是词频/u, '小字必须说明它不是词频')
+  assert.doesNotMatch(textOf(body), /这一年聊到的话题/u, '旧标题（读起来像词频）不许留')
   assert.equal(byClass(body, 'wl-annual-people-row').length, 2, '跟谁聊得最多：两家')
   assert.match(textOf(body), /最长连续 3 天有消息/u)
 }
@@ -439,8 +443,8 @@ function hooks() {
   assert.equal(textOf(sides[0]), '20\n我')
   assert.equal(textOf(sides[1]), '0\n小王', '对方那一个数就是 0（不是「—」）')
   assert.match(textOf(body), /对方一条都没回/u)
-  assert.equal(byClass(body, 'wl-wordcloud').length, 0, '没有共同话题就不画词云')
-  assert.match(textOf(body), /这一年你们没有都说过的话/u, '也不画成一个没有内容的空块')
+  assert.equal(byClass(body, 'wl-wordcloud').length, 0, '没有共同短语就不画云')
+  assert.match(textOf(body), /这一年你们没有都原样说过的整句/u, '也不画成一个没有内容的空块')
 }
 
 // 6b) 双人报告：两侧都有话说时，共同话题只留两边都说过一次以上的词。
@@ -475,7 +479,7 @@ function hooks() {
     '0 侧的页面不许从 view 把词捡回来：那是上游自相矛盾的数据',
   )
   assert.equal(byClass(body, 'wl-wordcloud').length, 0, 'bCount 为 0 时页面不画词云')
-  assert.match(textOf(body), /这一年你们没有都说过的话/u)
+  assert.match(textOf(body), /这一年你们没有都原样说过的整句/u)
   assert.match(textOf(body), /对方一条都没回/u)
   // 对照：同一份**非空**的词，两侧都有话时必须画出来——否则上面几条可以靠「永远不画」蒙过去。
   const ok = dualSummary({ count: 20 }, { count: 13 }, { words: upstream, byDay: view.byDay })
@@ -683,7 +687,7 @@ function hooks() {
   }
   const bundle = readFileSync(new URL('../../client.js', import.meta.url), 'utf8')
     .replace(/\\u([0-9a-fA-F]{4})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
-  for (const needle of ['年度报告', '双人报告', '导出长图', '全屏看', '连续记录', '这一年聊到的话题']) {
+  for (const needle of ['年度报告', '双人报告', '导出长图', '全屏看', '连续记录', '这一年反复说过的整句']) {
     assert.ok(bundle.includes(needle), `client.js 里缺少「${needle}」`)
   }
 }

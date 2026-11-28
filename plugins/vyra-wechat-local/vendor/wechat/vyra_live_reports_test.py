@@ -13,8 +13,11 @@
   2. **连续天数跨年不拆**：12-30 / 12-31 / 01-01 是连着的 3 天。
   3. **`years` 只按年份分**：同一条消息在 UTC 是 2024、在上海是 2025，它要算 2025。
   4. **双人报告的两个数**：我发的 / 对方发的（系统消息两边都不算）；共同话题只收
-     两边都说过至少一次的词；`dual` 只扫那一张会话表。
+     两边都**原样说过**的整句；`dual` 只扫那一张会话表。
   5. **不完整就不给数**：撞上限时 `total` 是 `None`、点名被截断的会话。
+  6. **「反复出现的整句」的准入**（用户定的那条规则，见 `vyra_live.py` 那一节）：
+     只有**整条消息**归一之后一字不差地重复 ≥2 次才进云；`天天气` / `了吗` / 把整句当词
+     这类噪声不可能再出现（因为不切词），没有反复的一年是**空云**而不是噪声。
 
 由 `test/live/sidecar-registration.test.js` spawn；也可单独跑：
     cd plugins/vyra-wechat-local/vendor/wechat && python vyra_live_reports_test.py
@@ -231,22 +234,27 @@ def test_streak_spans_year_boundary(tmp):
 def test_annual_numbers_are_consistent(tmp):
     dm = "wxid_a"
     group = "123@chatroom"
-    # 「天气」「不错」在语料里反复出现、左右邻字也换着来（句首 / 句中的「天气」），
-    # 所以它们会被学成词；「你好呀今天」只在一条里出现，学不出来、也不该进话题。
+    # 「周末去爬山」原样说了 3 次（两种说法各 3 次——**整句**不同就算不同的短语），
+    # 「晚安」3 次；「你好呀今天的天气不错」只出现一次，不该进云（说一次不叫反复）。
     rows_dm = [
         (_shanghai(2025, 3, 1, 9), 1, 2, 1, "你好呀今天的天气不错"),
-        (_shanghai(2025, 3, 1, 10), 1, 1, 2, "是啊今天天气真的不错呀"),
+        (_shanghai(2025, 3, 1, 10), 1, 1, 2, "周末去爬山"),
         (_shanghai(2025, 3, 2, 9), 3, 2, 3, b"\x00\x01binary"),
         (_shanghai(2025, 3, 3, 9), 10000, None, 4, "撤回了一条消息"),
+        (_shanghai(2025, 3, 4, 9), 1, 2, 5, "周末去爬山"),
+        (_shanghai(2025, 3, 4, 10), 1, 1, 6, "周末去爬山。"),
+        (_shanghai(2025, 3, 5, 9), 1, 2, 7, "晚安"),
+        (_shanghai(2025, 3, 5, 10), 1, 2, 8, "晚安！"),
+        (_shanghai(2025, 3, 6, 9), 1, 2, 9, "晚安"),
     ]
-    rows_group = [(_shanghai(2025, 3, 4, 9), 1, 3, 1, "群里说的话")]
+    rows_group = [(_shanghai(2025, 3, 7, 9), 1, 3, 1, "群里说的话")]
     _install(tmp, [{_tbl(dm): rows_dm, _tbl(group): rows_group}],
              names={dm: "小李", group: "老王群"}, senders={1: ME, 2: "wxid_a", 3: "wxid_wang"})
     out = _run(action="annual", year=2025)
-    if out["total"] != 5 or out["totalExact"] is not True:
-        _fail("2025 年应当是 5 条且精确：%r / %r" % (out["total"], out["totalExact"]))
-    if out["mine"] != 1 or out["theirs"] != 3 or out["system"] != 1:
-        _fail("我/对方/系统应当是 1/3/1：%r / %r / %r" % (out["mine"], out["theirs"], out["system"]))
+    if out["total"] != 10 or out["totalExact"] is not True:
+        _fail("2025 年应当是 10 条且精确：%r / %r" % (out["total"], out["totalExact"]))
+    if out["mine"] != 2 or out["theirs"] != 7 or out["system"] != 1:
+        _fail("我/对方/系统应当是 2/7/1：%r / %r / %r" % (out["mine"], out["theirs"], out["system"]))
     if out["mine"] + out["theirs"] + out["system"] != out["total"]:
         _fail("三类相加不等于总数")
     if sum(out["byDay"].values()) != out["total"]:
@@ -255,15 +263,23 @@ def test_annual_numbers_are_consistent(tmp):
         _fail("小时 / 星期直方图的合计不等于总数")
     if sum(out["byType"].values()) != out["total"]:
         _fail("类型合计不等于总数：%r" % (out["byType"],))
+    # 「反复出现的整句」：标点不影响（`晚安` 与 `晚安！` 是同一句），结果按次数降序。
     words = [row["word"] for row in out["topWords"]]
-    if "天气" not in words or "不错" not in words:
-        _fail("反复出现的「天气」「不错」应当进话题：%r" % (words,))
+    if words != ["周末去爬山", "晚安"]:
+        _fail("入榜的整句应当只有「周末去爬山」「晚安」（按次数降序）：%r" % (words,))
+    if any("天气" in w for w in words):
+        _fail("只说了一次的句子不是「反复」：%r" % (words,))
     if any("撤回" in w for w in words):
-        _fail("系统消息的词不该进话题：%r" % (words,))
+        _fail("系统消息不该进云：%r" % (words,))
+    for row in out["topWords"]:
+        # 云里的每一条都必须是**原样发过的那一整条消息**（不是切出来的片段）。
+        if row["word"] not in ("周末去爬山", "晚安"):
+            _fail("云里出现了一句没人原样说过的话：%r" % (row,))
     mine_words = {row["word"] for row in out["topWords"] if row["mine"] > 0}
     theirs_words = {row["word"] for row in out["topWords"] if row["theirs"] > 0}
-    if "天气" not in mine_words or "天气" not in theirs_words:
-        _fail("「天气」两边都说过，两个桶里都要有：我 %r / 对方 %r" % (mine_words, theirs_words))
+    # `晚安` 三条都是对方说的；`周末去爬山` 两边都有（我 2 / 对方 1）——「谁说的」按发送人分桶。
+    if mine_words != {"周末去爬山"} or theirs_words != {"周末去爬山", "晚安"}:
+        _fail("「谁说的」按发送人分桶：我 %r / 对方 %r" % (mine_words, theirs_words))
     if out["sessions"] != 2:
         _fail("会话数应当是 2：%r" % (out["sessions"],))
     _ok("test_annual_numbers_are_consistent")
@@ -289,14 +305,13 @@ def test_annual_is_incomplete_when_capped(tmp):
 def test_dual_counts_both_sides_and_only_that_talker(tmp):
     a = "wxid_a"
     b = "wxid_b"
-    # 「周末」「爬山」两边都反复说（左右邻字也换着来），所以会被学成共同话题；
-    # 「只说我」只在我这边出现，不能算「共同」。
+    # 「周末去爬山」两边都原样说过（我两次、TA 一次）→ 共同的那一句；
+    # 「只说我自己的事」只在我这边出现，不能算「共同」。
     rows_a = [
-        (_shanghai(2025, 5, 1, 9), 1, 1, 1, "周末去爬山吗"),
-        (_shanghai(2025, 5, 2, 9), 1, 2, 2, "好呀周末爬山"),
-        (_shanghai(2025, 5, 3, 9), 1, 1, 3, "下周周末还爬山吗"),
+        (_shanghai(2025, 5, 1, 9), 1, 1, 1, "周末去爬山"),
+        (_shanghai(2025, 5, 2, 9), 1, 2, 2, "周末去爬山"),
+        (_shanghai(2025, 5, 3, 9), 1, 1, 3, "只说我自己的事"),
         (_shanghai(2025, 5, 3, 10), 1, 1, 4, "只说我自己的事"),
-        (_shanghai(2025, 5, 3, 11), 1, 1, 5, "只说我自己的事呀"),
         (_shanghai(2025, 5, 4, 9), 10000, None, 6, "撤回了一条消息"),
     ]
     rows_b = [(_shanghai(2025, 5, 5, 9), 1, 1, 1, "别人说的话不该进双人报告")]
@@ -305,18 +320,18 @@ def test_dual_counts_both_sides_and_only_that_talker(tmp):
     out = _run(action="dual", year=2025, talker=a)
     if out.get("ok") is not True:
         _fail("dual 没有成功：%r" % (out,))
-    if out["aCount"] != 4 or out["bCount"] != 1:
-        _fail("我 4 条 / 对方 1 条（系统消息不算）：%r / %r" % (out["aCount"], out["bCount"]))
-    if out["total"] != 5:
+    if out["aCount"] != 3 or out["bCount"] != 1:
+        _fail("我 3 条 / 对方 1 条（系统消息不算）：%r / %r" % (out["aCount"], out["bCount"]))
+    if out["total"] != 4:
         _fail("双人报告的总数只含我和 TA、不含系统消息：%r" % (out["total"],))
-    words = {row["word"] for row in out["commonWords"]}
-    if "周末" not in words and "爬山" not in words:
-        _fail("两边都说过「周末」「爬山」，应当进共同话题：%r" % (out["commonWords"],))
-    if any("只说我" in w for w in words) or "自己" in words:
-        _fail("只在我这边出现的词不是「共同话题」：%r" % (words,))
+    rows = out["commonWords"]
+    if [(row["word"], row["mine"], row["theirs"]) for row in rows] != [("周末去爬山", 1, 1)]:
+        _fail("共同的那一句应当只有「周末去爬山」（我 1 / 对方 1）：%r" % (rows,))
+    if any("只说我" in row["word"] for row in rows):
+        _fail("只在我这边出现的整句不是「共同」：%r" % (rows,))
     if out["name"] != "小李":
         _fail("名字应当取会话的显示名：%r" % (out["name"],))
-    if out["byDay"] and sum(out["byDay"].values()) != 6:
+    if out["byDay"] and sum(out["byDay"].values()) != 5:
         _fail("双人报告的每日合计应当只含这个会话（系统消息也占一天）：%r" % (out["byDay"],))
     missing = _run(action="dual", year=2025)
     if missing.get("error_code") != "bad_args":
@@ -357,6 +372,154 @@ def test_bad_args_and_env_are_reported_not_swallowed(tmp):
     _ok("test_bad_args_and_env_are_reported_not_swallowed")
 
 
+# ---------------------------------------------------------------------------
+# 「反复出现的整句」：准入规则本身（用户定的那一条）
+#
+# 这一节钉的是**用户拍板的判据**，不是某个启发式：
+#
+#   一条纯文字消息归一之后（`_phrase_text`：解实体、去零宽、剥发送人前缀、去开头一个
+#   `@某人`、去两端标点空白、空白压一个）**一字不差**地出现 ≥2 次，它才进云。
+#
+# 所以这里不可能出现「语料里没人说过的话」——这正是前两轮分词尝试倒下的地方
+# （`天天气` / `了吗` / 整句当词）。四份语料对应复审的四个现场，改前/改后都记在
+# `task-12-fix-report.md` 的「C1 final」一节。
+# ---------------------------------------------------------------------------
+
+def _phrases_of(messages, limit=60):
+    """一串「消息正文」（偶数下标当我发的）→ 云里那一份 `[(word, total)]`。
+
+    走的是**真的** `_phrase_repeats` + `_top_phrases`（不是测试里另写一套计数）：
+    另写一套就只是在证明「测试自己算得对」。
+    """
+    pairs = [(index % 2 == 1, text) for index, text in enumerate(messages)]
+    agg = {"phrase": L._phrase_repeats(pairs)}
+    rows, _partial = L._top_phrases(agg, limit)
+    return [(row["word"], row["total"]) for row in rows]
+
+
+def test_four_sentences_never_produce_fused_fragments(tmp):
+    """复审现场 (a)：4 条天气语料曾产出 `天天气`（不是汉语里的任何词）。"""
+    corpus = ["你好呀今天的天气不错", "是啊今天天气真的不错呀",
+              "明天天气应该不错吧", "天气不错就出去走走"]
+    out = _phrases_of(corpus)
+    if out:
+        _fail("4 条各说一次，没有哪一句反复过——云必须是空的：%r" % (out,))
+    if any("天天气" in word for word, _total in out):
+        _fail("`天天气` 这种拼出来的「词」不可能再出现（这里根本不切词）：%r" % (out,))
+
+    # 同一批话真的反复说时，进云的**是整条消息**，而且一字不差。
+    repeated = corpus + corpus
+    out = _phrases_of(repeated)
+    words = [word for word, _total in out]
+    if sorted(words) != sorted(set(corpus)):
+        _fail("每句话原样说了两次：云里应当就是这 4 条整句：%r" % (out,))
+    for word, total in out:
+        if word not in corpus:
+            _fail("云里出现了一句没人原样说过的话：%r" % (word,))
+        if total != 2:
+            _fail("每句话说了 2 次：%r" % (out,))
+    _ok("test_four_sentences_never_produce_fused_fragments")
+
+
+def test_thirty_sentences_never_produce_fragments_or_sentences_as_words(tmp):
+    """复审现场 (b)：30+ 条自然语料曾产出 `了吗`（纯虚词）与「整句当词」。"""
+    corpus = []
+    for _ in range(3):
+        corpus += ["周末去爬山吗", "明天开会", "晚安", "生日快乐", "好的",
+                   "今天天气不错", "吃火锅", "小李在吗", "吃了吗", "你吃了吗",
+                   "吃了吗你", "哈哈哈哈哈"]
+    corpus += ["%d 月 %d 日" % (month, day) for month in range(1, 13) for day in (1, 15)]
+    if len(corpus) < 30:
+        _fail("夹具自己不够 30 条：%d" % len(corpus))
+    out = _phrases_of(corpus)
+    words = [word for word, _total in out]
+    if "了吗" in words:
+        _fail("`了吗` 不可能进云：整句里根本没有「了吗」这两个字连着的一条消息")
+    for word in words:
+        if word not in corpus:
+            _fail("云里出现了一句没人原样说过的话：%r（整份：%r）" % (word, out))
+    # 每句原样说了 3 次 → 全部上榜，按次数相同再按码位；`%d 月 %d 日` 那 24 条各说一次，不上榜。
+    if len(words) != 12:
+        _fail("应当正好是那 12 句反复说过的话：%r" % (out,))
+    if any("%d 月" in word for word in words):
+        _fail("只说一次的句子不该上榜：%r" % (out,))
+    _ok("test_thirty_sentences_never_produce_fragments_or_sentences_as_words")
+
+
+def test_filler_only_corpus_shows_the_fillers_or_nothing_never_a_fabricated_word(tmp):
+    """复审现场 (c)：纯填充语料。**填词本身进云是合法的**——那确实是他反复说的。
+
+    不许发生的只有一件事：冒出一个语料里没人原样发过的「词」。
+    """
+    corpus = (["好的"] * 6 + ["嗯"] * 5 + ["行"] * 4 + ["哈哈哈哈"] * 4
+              + ["在吗"] * 3 + [""] * 2 + ["，"] * 2)
+    out = _phrases_of(corpus)
+    words = [word for word, _total in out]
+    if "好的" not in words or "哈哈哈哈哈" in words:
+        _fail("填词本身要照实进云（「好的」6 次；「哈哈哈哈哈」没人说过）：%r" % (out,))
+    if "嗯" in words or "行" in words:
+        _fail("单字不进云（`_REPORT_MIN_PHRASE`）——一次按键不是一句话：%r" % (out,))
+    for word, _total in out:
+        if word not in corpus:
+            _fail("云里出现了一句没人原样说过的话：%r（整份：%r）" % (word, out))
+    # 全是填词也可能一条都不入榜（比如每条都不一样）：那时云是空的，不是噪声。
+    empty = _phrases_of(["好的", "好", "好呀", "行", "行吧", "嗯", "嗯嗯", "对", "对的", "是的"])
+    if any(word not in ("好的", "好呀", "行吧", "嗯嗯", "对的", "是的") for word, _total in empty):
+        _fail("没有反复的填词语料只该是空云或少数字面出现过的短语：%r" % (empty,))
+    _ok("test_filler_only_corpus_shows_the_fillers_or_nothing_never_a_fabricated_word")
+
+
+def test_a_phrase_that_genuinely_recurs_ranks_first(tmp):
+    """复审现场 (d)：反复说同一句时它必须排第一（旧实现给的是空云）。"""
+    corpus = ["周末去爬山"] * 9 + ["明天开会", "晚安", "吃火锅", "生日快乐", "收到", "早点睡"]
+    out = _phrases_of(corpus)
+    if not out or out[0] != ("周末去爬山", 9):
+        _fail("反复说了 9 次的那一句必须排第一：%r" % (out,))
+    if [word for word, _total in out[1:]]:
+        _fail("只说一次的句子不该上榜：%r" % (out,))
+
+    # 标点、@ 某人、发送人前缀、群里的换行：**同一句话**（这么写才不会被拆成两朵云）。
+    same = ["wxid_abc:\n周末去爬山", "张三:\n周末去爬山。", "@小李 周末去爬山！",
+            "周末去爬山", "周末\n去爬山", " wxid_abc: 周末去爬山 "]
+    out = dict(_phrases_of(same))
+    if out != {"周末去爬山": len(same)}:
+        _fail("这 6 种写法是同一句话，应当并成一条 %d 次的「周末去爬山」：%r"
+              % (len(same), out))
+
+    # 反过来：不同的两句话不能被并到一起（只剥开头一个 `@某人`：`@小李 @小王 开会`
+    # 只剩开头那一个 `@`，第二个留在原地，于是它与 `@小王 开会` 是两句不同的话）。
+    apart = dict(_phrases_of(["@小李 @小王 开会", "@小李 @小王 开会"] + ["@小王 开会"] * 2))
+    if set(apart) != {"@小王开会", "开会"}:
+        _fail("只剥开头一个 `@某人`：两句话要分着数：%r" % (apart,))
+    _ok("test_a_phrase_that_genuinely_recurs_ranks_first")
+
+
+def test_admission_rule_edges(tmp):
+    """准入规则的两头：太长的截断显示但按整句判；`note: buy milk` 不被吃掉。"""
+    long_text = "今天" * 30
+    out = dict(_phrases_of([long_text, long_text]))
+    if len(out) != 1:
+        _fail("同一句长话说了两次：应当上榜一条：%r" % (out,))
+    shown = next(iter(out))
+    if not shown.endswith("…") or len(shown) != L._REPORT_MAX_PHRASE + 1:
+        _fail("长句在**判完反复之后**才截断显示（%d 字 + …）：%r"
+              % (L._REPORT_MAX_PHRASE, shown))
+    # 拉丁字母开头的 `note: buy milk` 不是发送人前缀：`note:` 原样留着（空格压掉不算改写，
+    # 但「它不是前缀」这一条必须成立——判不出来就整串保留）。
+    note = L._phrase_text("note: buy milk")
+    if note != "note:buymilk" or not note.startswith("note:"):
+        _fail("`note: buy milk` 的 `note:` 被当成发送人前缀剥掉了：%r" % (note,))
+    # 零宽字符 / 实体 / 中文冒号前缀（冒号后带空白）都归到同一句。
+    variants = ["周末去爬山", "周末去爬\u200b山", "周末去爬山&amp;", "张三: 周末去爬山",
+                "张三:" + chr(10) + "周末去爬山"]
+    if len({L._phrase_text(text) for text in variants}) != 1:
+        _fail("这些写法应当归成同一句：%r" % ([L._phrase_text(t) for t in variants],))
+    # 全角冒号后面**没有**空白：分不清名字与正文，一律不剥（宁可少并一条，也不吃掉正文）。
+    if L._phrase_text("张三" + chr(0xFF1A) + "周末去爬山") == "周末去爬山":
+        _fail("全角冒号后没有分隔符时不该剥前缀")
+    _ok("test_admission_rule_edges")
+
+
 def main():
     tmp = tempfile.mkdtemp(prefix="vyra-live-reports-")
     try:
@@ -368,6 +531,11 @@ def main():
             test_annual_is_incomplete_when_capped,
             test_dual_counts_both_sides_and_only_that_talker,
             test_bad_args_and_env_are_reported_not_swallowed,
+            test_four_sentences_never_produce_fused_fragments,
+            test_thirty_sentences_never_produce_fragments_or_sentences_as_words,
+            test_filler_only_corpus_shows_the_fillers_or_nothing_never_a_fabricated_word,
+            test_a_phrase_that_genuinely_recurs_ranks_first,
+            test_admission_rule_edges,
         ]
         for one in tests:
             one(tmp)
