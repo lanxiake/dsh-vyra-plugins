@@ -122,6 +122,7 @@ var NAVIGATION_TEST_HOOKS = Object.freeze({
 
 // src/live/open-live.js
 var LIVE_PANEL_KEY = "wechat-live";
+var opener = null;
 function registerOpenLive(fn) {
   opener = typeof fn === "function" ? fn : null;
   return () => {
@@ -1464,6 +1465,7 @@ function incompletenessDetail(state) {
   return parts.join("\uFF1B");
 }
 function emptyReason(state) {
+  if (state?.accountStatus === "error") return "account-error";
   if (!state?.account) return "no-account";
   if (state.status === "error") {
     const failure = describeFailure(state.error);
@@ -1478,6 +1480,15 @@ function emptyReason(state) {
 function emptyView(state) {
   const reason = emptyReason(state);
   if (reason === "ready") return null;
+  if (reason === "account-error") {
+    const failure = describeFailure(state?.accountError);
+    return {
+      reason,
+      title: failure.title || "\u8BFB\u4E0D\u5230\u672C\u673A\u5FAE\u4FE1\u8D26\u53F7",
+      hint: failure.hint || "\u786E\u8BA4\u5FAE\u4FE1\u6B63\u5728\u8FD0\u884C\uFF1B\u5230\u300CPC\u5FAE\u4FE1 \u2192 \u72B6\u6001\u4FE1\u606F\u300D\u770B\u4E00\u773C\u4FA7\u8F66\u3002",
+      detail: failure.detail || ""
+    };
+  }
   if (reason === "no-account") {
     return { reason, title: "\u8FD8\u6CA1\u6709\u53EF\u4EE5\u770B\u7684\u5FAE\u4FE1\u8D26\u53F7", hint: "\u5148\u6253\u5F00\u5FAE\u4FE1\u5E76\u767B\u5F55\u3002", detail: "" };
   }
@@ -1741,11 +1752,14 @@ function MediaGrid({ items, account, selectedKey, onOpen, onJump, onDelete, dele
     }))
   );
 }
-function MediaBody({ account, stream, items, count, tab, selectedKey, onOpen, onJump, onDelete, deletingKey, onRetry }) {
+function MediaBody({ account, accountStatus, accountError, stream, items, count, tab, selectedKey, onOpen, onJump, onDelete, deletingKey, onRetry }) {
   const view = emptyView({
     status: stream.status,
     error: stream.error,
     account,
+    // 账号清单的失败要一路传到 `emptyReason`（终审 C3）：它排 `!account` 前面。
+    accountStatus,
+    accountError,
     total: stream.view?.total ?? null,
     count,
     tab,
@@ -1764,9 +1778,9 @@ function MediaBody({ account, stream, items, count, tab, selectedKey, onOpen, on
       deletingKey
     });
   }
-  if (view.reason === "error") {
+  if (view.reason === "error" || view.reason === "account-error") {
     return h(FailureReport, {
-      error: stream.error ?? { code: "internal_error", message: EMPTY_COPY.error.title },
+      error: (view.reason === "account-error" ? accountError : stream.error) ?? { code: "internal_error", message: EMPTY_COPY.error.title },
       onRetry,
       className: "wl-report-inline",
       title: view.title
@@ -2331,6 +2345,7 @@ function pageStage(state) {
     const failure = describeFailure(state.error);
     return failure.env ? "env" : "error";
   }
+  if (state?.accountStatus === "error") return "account-error";
   if (!state?.account) return "no-account";
   if (state.status === "ready") return "ready";
   if (state.status === "loading") return "loading";
@@ -2852,8 +2867,9 @@ function StageBody({ stage, state, range, custom, customMode, busy, actions }) {
       h(EmptyState, { text: "\u8FD8\u6CA1\u6709\u53EF\u4EE5\u770B\u7684\u5FAE\u4FE1\u8D26\u53F7", hint: "\u5148\u6253\u5F00\u5FAE\u4FE1\u5E76\u767B\u5F55\u3002" })
     );
   }
-  if (stage === "error" || stage === "env") {
-    return h(FailureReport, { error: state.error, onRetry: actions.fresh, retryLabel: "\u91CD\u8BD5" });
+  if (stage === "error" || stage === "env" || stage === "account-error") {
+    const error = stage === "account-error" ? state.accountError : state.error;
+    return h(FailureReport, { error, onRetry: actions.fresh, retryLabel: "\u91CD\u8BD5" });
   }
   if (stage === "loading") {
     return h(
@@ -2996,7 +3012,7 @@ function Component2() {
       });
     }
   }, [now, state.view, run]);
-  const stage = pageStage({ ...state, account: active });
+  const stage = pageStage({ ...state, account: active, accountStatus: account.status, accountError: account.error });
   const busy = state.busy === true;
   return h(
     "div",
@@ -4168,7 +4184,7 @@ function Component3() {
     }));
     return () => openTheater(null);
   }, [full, state.kind, state.view?.year, state.view?.talker, exportState.busy]);
-  const stage = pageStage2({ ...state, account: active });
+  const stage = pageStage2({ ...state, account: active, accountStatus: account.status, accountError: account.error });
   const body = state.kind === "dual" ? h(DualBody, { view: state.view, summary, onExport: () => void doExport(), busy: exportState.busy }) : h(AnnualBody, { view: state.view, onExport: () => void doExport(), busy: exportState.busy });
   return h(
     "div",
@@ -4217,7 +4233,7 @@ function Component3() {
         "div",
         { className: "wl-res-empty", "data-reason": "no-account" },
         h(EmptyState, { text: "\u8FD8\u6CA1\u6709\u53EF\u4EE5\u770B\u7684\u5FAE\u4FE1\u8D26\u53F7", hint: "\u5148\u6253\u5F00\u5FAE\u4FE1\u5E76\u767B\u5F55\u3002" })
-      ) : stage === "env" || stage === "error" ? h(FailureReport, { error: state.error, onRetry: retry, retryLabel: "\u91CD\u8BD5" }) : stage === "loading" ? h(
+      ) : stage === "env" || stage === "error" || stage === "account-error" ? h(FailureReport, { error: stage === "account-error" ? account.error : state.error, onRetry: retry, retryLabel: "\u91CD\u8BD5" }) : stage === "loading" ? h(
         "div",
         { className: "wl-res-empty", "data-reason": "loading" },
         h(EmptyState, { text: "\u6B63\u5728\u7B97\u8FD9\u4E00\u5E74\u2026", hint: "\u7B2C\u4E00\u6B21\u4F1A\u6162\u4E00\u70B9\uFF1A\u8981\u628A\u8FD9\u4E00\u5E74\u7684\u804A\u5929\u8BB0\u5F55\u626B\u4E00\u904D\u3002" })
@@ -8373,18 +8389,22 @@ function Component9() {
   }, []);
   useEffect(() => {
     const controller = new AbortController();
+    let live = true;
     void (async () => {
       try {
         const answer = await distillList({ signal: controller.signal });
-        if (controller.signal.aborted) return;
+        if (!live || controller.signal.aborted) return;
         const { profiles, dir } = profilesOf(answer);
         setList({ status: "ready", profiles, dir, error: null });
       } catch (err) {
-        if (err?.name === "AbortError") return;
+        if (!live || err?.name === "AbortError") return;
         setList({ status: "error", profiles: [], dir: "", error: err });
       }
     })();
-    return () => controller.abort();
+    return () => {
+      live = false;
+      controller.abort();
+    };
   }, []);
   const accountError = account.status === "error" ? account.error?.message ?? String(account.error) : null;
   return h(
@@ -8816,6 +8836,10 @@ function Component10() {
       { className: "wl-res-body", "data-status": stream.status },
       h(MediaBody, {
         account: account.active,
+        // 账号清单**读不到**是一个独立的失败（终审 C3）：`active` 也是 `null`，但这里要说
+        // 「读不到本机微信账号」，不能说成「还没有可以看的微信账号」。
+        accountStatus: account.status,
+        accountError: account.error,
         stream,
         items,
         tab,

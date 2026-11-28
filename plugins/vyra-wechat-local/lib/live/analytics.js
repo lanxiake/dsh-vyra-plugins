@@ -631,6 +631,9 @@ export function pageStage(state) {
     const failure = describeFailure(state.error)
     return failure.env ? 'env' : 'error'
   }
+  // **账号清单本身读不到**要先于「没有账号」判（终审 C3）：`useAccount` 读失败时 `account` 是
+  // `null`，先判 `!account` 就会把「读不到本机微信账号」说成「还没有可以看的微信账号」。
+  if (state?.accountStatus === 'error') return 'account-error'
   if (!state?.account) return 'no-account'
   // 欢迎页**先看缓存再看查询**：进来时状态是 `welcome`，点「新的分析」才进 `loading`。
   if (state.status === 'ready') return 'ready'

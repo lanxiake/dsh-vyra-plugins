@@ -39,8 +39,13 @@ export const LIVE_PANEL_KEY = 'wechat-live'
 
 // 面板的缺省页就是「用户画像」，所以这一份「请停在那一页」跟着页面表走（`lib/live/pages.js`
 // 的 `DEFAULT_PAGE`）。**不存进面板**——它只记 id，不落盘；take 即清。
-/** 注意：目标不存进 `open-live.js`，而是 `lib/live/pages.js` 的 `requestPage`。理由见那里的说明：
- * 设置页与面板是两个模块实例，只有 `lib/live/pages.js` 是两边共用的一份。 */
+//
+// 注意：目标**不**存在这个文件里，而是记在 `lib/live/pages.js` 的 `requestPage`。理由见那里的
+// 说明：设置页与面板是两个模块实例，只有 `lib/live/pages.js` 是两边共用的一份。
+// 本文件只留「宿主那一侧的打开方式」一个变量。
+
+/** 当前登记的打开方式（`null` = 宿主还没给）。 */
+let opener = null
 
 /**
  * 登记「打开 Live 并停在哪一页」。

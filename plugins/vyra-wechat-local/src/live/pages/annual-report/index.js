@@ -1,4 +1,4 @@
-// 年度报告页（`annual-report`）：选一年 → 一屏数字；或选一个人 → 我和 TA 的一年。
+﻿// 年度报告页（`annual-report`）：选一年 → 一屏数字；或选一个人 → 我和 TA 的一年。
 //
 // ## 结构
 //
@@ -310,7 +310,8 @@ export function Component() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [full, state.kind, state.view?.year, state.view?.talker, exportState.busy])
 
-  const stage = pageStage({ ...state, account: active })
+  // 账号清单的失败也进 pageStage（终审 C3）：它排在『没有账号』前面。
+  const stage = pageStage({ ...state, account: active, accountStatus: account.status, accountError: account.error })
   const body = state.kind === 'dual'
     ? h(DualBody, { view: state.view, summary, onExport: () => void doExport(), busy: exportState.busy })
     : h(AnnualBody, { view: state.view, onExport: () => void doExport(), busy: exportState.busy })
@@ -364,8 +365,8 @@ export function Component() {
       stage === 'no-account'
         ? h('div', { className: 'wl-res-empty', 'data-reason': 'no-account' },
           h(EmptyState, { text: '还没有可以看的微信账号', hint: '先打开微信并登录。' }))
-        : stage === 'env' || stage === 'error'
-          ? h(FailureReport, { error: state.error, onRetry: retry, retryLabel: '重试' })
+        : stage === 'env' || stage === 'error' || stage === 'account-error'
+          ? h(FailureReport, { error: stage === 'account-error' ? account.error : state.error, onRetry: retry, retryLabel: '重试' })
           : stage === 'loading'
             ? h('div', { className: 'wl-res-empty', 'data-reason': 'loading' },
               h(EmptyState, { text: '正在算这一年…', hint: '第一次会慢一点：要把这一年的聊天记录扫一遍。' }))

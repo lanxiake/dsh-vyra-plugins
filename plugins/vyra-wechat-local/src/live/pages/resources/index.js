@@ -293,6 +293,10 @@ export function Component() {
     h('div', { className: 'wl-res-body', 'data-status': stream.status },
       h(MediaBody, {
         account: account.active,
+        // 账号清单**读不到**是一个独立的失败（终审 C3）：`active` 也是 `null`，但这里要说
+        // 「读不到本机微信账号」，不能说成「还没有可以看的微信账号」。
+        accountStatus: account.status,
+        accountError: account.error,
         stream,
         items,
         tab,

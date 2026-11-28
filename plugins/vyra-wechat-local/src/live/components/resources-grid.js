@@ -321,11 +321,14 @@ export function MediaGrid({ items, account, selectedKey, onOpen, onJump, onDelet
  * @param {string|null} props.deletingKey
  * @param {() => void} props.onRetry
  */
-export function MediaBody({ account, stream, items, count, tab, selectedKey, onOpen, onJump, onDelete, deletingKey, onRetry }) {
+export function MediaBody({ account, accountStatus, accountError, stream, items, count, tab, selectedKey, onOpen, onJump, onDelete, deletingKey, onRetry }) {
   const view = emptyView({
     status: stream.status,
     error: stream.error,
     account,
+    // 账号清单的失败要一路传到 `emptyReason`（终审 C3）：它排 `!account` 前面。
+    accountStatus,
+    accountError,
     total: stream.view?.total ?? null,
     count,
     tab,
@@ -345,9 +348,11 @@ export function MediaBody({ account, stream, items, count, tab, selectedKey, onO
     })
   }
   // 「真有错」走统一的失败块（原文、码、重试都在）；其余几种「空」各有各的话。
-  if (view.reason === 'error') {
+  // `account-error` 也走这里：账号清单读不到是**失败**，不是「还没有账号」（终审 C3）。
+  if (view.reason === 'error' || view.reason === 'account-error') {
     return h(FailureReport, {
-      error: stream.error ?? { code: 'internal_error', message: EMPTY_COPY.error.title },
+      error: (view.reason === 'account-error' ? accountError : stream.error)
+        ?? { code: 'internal_error', message: EMPTY_COPY.error.title },
       onRetry,
       className: 'wl-report-inline',
       title: view.title,

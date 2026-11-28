@@ -1,4 +1,4 @@
-// 聊天分析页（`analytics`）：**先欢迎、再结果**。
+﻿// 聊天分析页（`analytics`）：**先欢迎、再结果**。
 //
 // ## 结构
 //
@@ -76,8 +76,10 @@ function StageBody({ stage, state, range, custom, customMode, busy, actions }) {
     return h('div', { className: 'wl-res-empty', 'data-reason': 'no-account' },
       h(EmptyState, { text: '还没有可以看的微信账号', hint: '先打开微信并登录。' }))
   }
-  if (stage === 'error' || stage === 'env') {
-    return h(FailureReport, { error: state.error, onRetry: actions.fresh, retryLabel: '重试' })
+  // 「读不到本机微信账号」走同一个失败块（终审 C3）：账号清单的失败带着原文，码也在。
+  if (stage === 'error' || stage === 'env' || stage === 'account-error') {
+    const error = stage === 'account-error' ? state.accountError : state.error
+    return h(FailureReport, { error, onRetry: actions.fresh, retryLabel: '重试' })
   }
   if (stage === 'loading') {
     return h('div', { className: 'wl-res-empty', 'data-reason': 'loading' },
@@ -263,7 +265,8 @@ export function Component() {
     }
   }, [now, state.view, run])
 
-  const stage = pageStage({ ...state, account: active })
+  // 账号清单的失败也进 pageStage（终审 C3）：它排在『没有账号』前面。
+  const stage = pageStage({ ...state, account: active, accountStatus: account.status, accountError: account.error })
   const busy = state.busy === true
 
   return h('div', { className: 'wl-analytics', 'data-stage': stage },

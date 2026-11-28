@@ -137,18 +137,26 @@ export function Component() {
 
   useEffect(() => {
     const controller = new AbortController()
+    let live = true
     void (async () => {
       try {
         const answer = await api.distillList({ signal: controller.signal })
-        if (controller.signal.aborted) return
+        // **卸载之后到的答复一律丢掉**（`live`，不只是 `aborted`）：面板换页会把这一页卸掉，
+        // 但一次「没有 README 之外的安排」的答复仍然会落进槽位。渲染冒烟里所有页面共用同一套
+        // 槽位，一次迟到的 `distill.list` 失败就会把别的页面判成「读不到」——那是测试的放大器，
+        // 但它指向的也是真事：卸载之后不该再写状态。
+        if (!live || controller.signal.aborted) return
         const { profiles, dir } = profilesOf(answer)
         setList({ status: 'ready', profiles, dir, error: null })
       } catch (err) {
-        if (err?.name === 'AbortError') return
+        if (!live || err?.name === 'AbortError') return
         setList({ status: 'error', profiles: [], dir: '', error: err })
       }
     })()
-    return () => controller.abort()
+    return () => {
+      live = false
+      controller.abort()
+    }
   }, [])
 
   const accountError = account.status === 'error' ? (account.error?.message ?? String(account.error)) : null

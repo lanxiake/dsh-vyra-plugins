@@ -223,6 +223,10 @@ function incompletenessDetail(state) {
  * @returns {'no-account'|'loading'|'env'|'image-key'|'no-media'|'incomplete'|'error'|'ready'}
  */
 export function emptyReason(state) {
+  // **账号清单本身读不到**要排在「没有账号」前面（终审 C3）：`useAccount` 读失败时给的是
+  // `{ status: 'error', accounts: [], active: null }`，先判 `!account` 就会把「读不到本机微信账号」
+  // 说成「还没有可以看的微信账号」——那是两件完全不同的事（一个有微信没登录，一个是侧车没起来）。
+  if (state?.accountStatus === 'error') return 'account-error'
   if (!state?.account) return 'no-account'
   if (state.status === 'error') {
     const failure = describeFailure(state.error)
@@ -250,6 +254,20 @@ export function emptyReason(state) {
 export function emptyView(state) {
   const reason = emptyReason(state)
   if (reason === 'ready') return null
+  if (reason === 'account-error') {
+    // 与聊天页同一条：账号清单读不到就走失败块（`FailureReport`），原文照贴。
+    //
+    // 标题**先听 `describeFailure`**：侧车没起来时它是「微信没运行」这类环境结论，比一句笼统的
+    // 「读不到账号」具体得多——终审 C3 要的是「别再说成『还没有可以看的微信账号』」，
+    // 不是拿一句新笼统话去盖掉更具体的那句。码表没有这个失败时才退到「读不到本机微信账号」。
+    const failure = describeFailure(state?.accountError)
+    return {
+      reason,
+      title: failure.title || '读不到本机微信账号',
+      hint: failure.hint || '确认微信正在运行；到「PC微信 → 状态信息」看一眼侧车。',
+      detail: failure.detail || '',
+    }
+  }
   if (reason === 'no-account') {
     return { reason, title: '还没有可以看的微信账号', hint: '先打开微信并登录。', detail: '' }
   }

@@ -216,12 +216,25 @@ function envelopeFromCode(err) {
   const errSession = sessionOf(err)
 
   // ① 挂着的码是「有信息量的具体码」、而 `err.code` 只是工具层的笼统码：以挂着的为准。
-  //    另外：`err.code` 与挂着的码**同一个**时也走这一条——那是「桥 / 包装层把一个失败信封
-  //    还原成异常」的形状（`rpc.js` 的 `agent.open`：`{ ok:false, error_code:'session_failed',
-  //    suggestion }` → 一个带 `code` + `error_code` + `suggestion` 的异常）。不收这一条的话，
-  //    `session_failed` / `prompt_failed` 这类不在码表里的码会掉到 `return null`，**建议就丢了**
-  //    （终审 C2；`envelope.test.js` 的「同一个码挂在 err.code 与 error_code 上」钉着它）。
-  if (carried && !TOOL_ERROR_CODES.has(carried) && (!code || code === 'tool_error' || code === carried)) {
+  //    另外两个情形也走这一条（都发生在「码不在码表里」时）：
+  //
+  //    - `code === carried` 且异常**带着自己的 suggestion**：那是「桥 / 包装层把一个失败信封
+  //      还原成异常」的形状（`rpc.js` 的 `agent.open`：`{ ok:false, error_code, suggestion }`
+  //      → 一个带 `code` + `error_code` + `suggestion` 的异常）。不收这一条的话，`session_failed`
+  //      这类新码会掉到 `return null`，**建议就丢了**（终审 C2）；
+  //    - `code === carried` 且码**不在码表里**：码本身有信息（`image_missing` / `export_empty`），
+  //      与 `tool_error` 那种「码不带来任何信息」的情形不是一回事。
+  //
+  //    反例（必须**不**走这一条）：媒体失败是 `err.code = 'env_not_ready'` + `error_code` 同值 +
+  //    侧车原话的 suggestion——那要走 ③ 的「媒体场景」分支（码表的建议 + `suggestion_original`）。
+  //    收宽了会把它拽到 ①，侧车原话就丢了（`media.test.js` 的「失败的状态码」钉着它）。
+  const specific = carried && !TOOL_ERROR_CODES.has(carried)
+  // 「码表里有这个码」= 它有自己的 stage 或自己的可读 detail；那种码有自己的说法，不能被一个
+  // 同值的 `error_code` 顶掉（见上面反例）。
+  const mapped = Object.hasOwn(STAGE_BY_CODE, carried) || Object.hasOwn(CLIENT_CODE_DETAIL, carried)
+  const takesCarried = specific && (!code || code === 'tool_error'
+    || (code === carried && (suggestion !== '' || !mapped)))
+  if (takesCarried) {
     const stage = typeof err.stage === 'string' && err.stage ? err.stage : STAGE_BY_CODE[carried]
     const detail = String(err.message ?? carried).trim() || carried
     return {
