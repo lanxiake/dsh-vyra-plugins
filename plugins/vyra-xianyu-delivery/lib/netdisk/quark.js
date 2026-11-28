@@ -17,7 +17,7 @@ import { promisify } from 'node:util'
 import { mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { findQuarkCli, credentialLocations } from './locate.js'
+import { findQuarkCli, credentialLocations, searchedRoots } from './locate.js'
 
 const execFileP = promisify(execFile)
 
@@ -126,17 +126,21 @@ export function createQuark({
   // 有注入的 runner（测试）时不需要真 CLI；否则现找。
   const located = runner ? { root: root || DEFAULT_ROOT, script: null } : findQuarkCli(root ? [root] : [])
   if (!runner && !located) {
+    const searched = searchedRoots(root ? [root] : [])
+    // 面板据此给出「装在哪、怎么装」，不再只甩一个 ~/.quarkcd。
+    const notInstalled = { error: 'cli_not_installed', searched, cliRel: join('scripts', 'quark-drive.cjs') }
     return {
       id: 'quark',
       label: '夸克网盘',
-      async probe() { return { ok: false, error: `cli_not_installed:${root || DEFAULT_ROOT}` } },
+      async probe() { return { ok: false, ...notInstalled } },
       async authState() { return { state: 'unauthorized', hint: 'cli_not_installed' } },
-      async login() { throw netdiskError('cli_not_installed', root || DEFAULT_ROOT) },
+      async login() { throw netdiskError('cli_not_installed', searched.slice(0, 3).join('|')) },
       async list() { return [] },
-      async resolve() { throw netdiskError('cli_not_installed', root || DEFAULT_ROOT) },
-      async share() { throw netdiskError('cli_not_installed', root || DEFAULT_ROOT) },
+      async resolve() { throw netdiskError('cli_not_installed', searched.slice(0, 3).join('|')) },
+      async share() { throw netdiskError('cli_not_installed', searched.slice(0, 3).join('|')) },
       async verify() { return { ok: false, status: 0, error: 'cli_not_installed' } },
       credentialLocations: () => [],
+      info() { return { root: root || DEFAULT_ROOT, cwd: root || DEFAULT_ROOT, credentials: [], searched } },
       setFakeBrowse() {},
     }
   }

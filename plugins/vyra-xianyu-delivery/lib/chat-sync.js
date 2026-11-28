@@ -80,11 +80,15 @@ export function createChatSync({ store, im, cli, account = () => '', log = () =>
     const read = (data) => {
       const got = (data && data.sessions) || []
       const flagged = Boolean(data && data.flow_controlled)
+      // worker 在「只用 HTTP 兜底」时会标 partial：那几条都是系统通知会话，
+      // 不能当成完整全量，否则会把真实买家会话挡在外面。
+      const partial = Boolean(data && data.partial)
       return {
         sessions: got,
         // 空列表 + 被标记流控 = 不完整；否则按「返回数 < 请求数」判断是否到底。
-        complete: got.length < fetchNum && !flagged,
+        complete: got.length < fetchNum && !flagged && !partial,
         flowControlled: flagged,
+        partial,
         imError: String((data && data.im_error) || ''),
       }
     }

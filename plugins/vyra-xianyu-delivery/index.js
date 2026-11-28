@@ -350,12 +350,19 @@ export function apply(ctx, config = {}) {
   }
 
   async function logout() {
+    // 删除活动登录态。注意：goofish 的 Session.load() 在 cookies.json 缺失时会
+    // 「从本机浏览器自动导入」登录态——所以所有 worker 进程都必须带
+    // GOOFISH_NO_CHROME_BOOTSTRAP=1，否则刚删就被读回来，等于没退出。
     await rm(activeCookie, { force: true })
+    await rm(join(cliHome, 'cookies.json.lock'), { force: true })
     await rm(join(cliHome, 'im_token.json'), { force: true })
     authCache = { loading: false, unb: '', tracknick: '', valid: false, checkedAt: 0, error: '已退出登录' }
     selfUserId = ''
+    eventCooldown.clear()
     await dshAgent.disposeAll()
-    void restartIm()
+    // 没 cookie 时重启只会让 serve 反复报「未登录」；直接停掉，等下次扫码登录再拉起。
+    try { im.dispose() } catch { /* 已停止 */ }
+    log('已退出登录：活动 cookie 与 IM token 已清除，已归档账号保留（切换即重新登录）')
     return { ok: true }
   }
 
@@ -392,7 +399,14 @@ export function apply(ctx, config = {}) {
       child = spawn(cfg.cliCommand, [...prefix, 'login-qr', JSON.stringify({ timeout: timeoutSeconds })], {
         windowsHide: true,
         stdio: ['ignore', 'pipe', 'pipe'],
-        env: { ...process.env, NO_COLOR: '1', PYTHONIOENCODING: 'utf-8' },
+        env: {
+          ...process.env,
+          NO_COLOR: '1',
+          PYTHONIOENCODING: 'utf-8',
+          // 扫码走 Playwright 自己拿 cookie，不需要「从本机浏览器导入」这条兜底；
+          // 禁掉它，退出登录后残留的浏览器登录态就不会被偷偷写回来。
+          GOOFISH_NO_CHROME_BOOTSTRAP: '1',
+        },
       })
     } catch (err) {
       loginState = { state: 'error', message: String(err?.message || err) }
@@ -614,6 +628,25 @@ export function apply(ctx, config = {}) {
           text: String(m?.message?.text?.text || ''),
           createdAt: Number(m.created_at) || 0,
           raw: JSON.stringify(m?.message || {}),
+        })
+      }
+      // 顺手把会话元信息刷新到最新：即使会话列表因流控拉不到这条买家会话，
+      // 有真实消息就等于有会话，面板列表也应当能看到（并带正确的最后一条/时间）。
+      const last = (history || []).reduce((acc, m) => (
+        !acc || Number(m.created_at) > Number(acc.created_at) ? m : acc
+      ), null)
+      if (last) {
+        store.upsertChatMeta({
+          cid,
+          accountId: account(),
+          peerNick: String(meta.peer_nick || meta.send_user_name || last.send_user_name || ''),
+          peerUserId: String(meta.peer_user_id || last.send_user_id || ''),
+          itemId: String(meta.item_id || ''),
+          itemTitle: String(meta.item_title || ''),
+          sessionType: Number(meta.session_type) || 0,
+          unread: 0,
+          ts: Number(last.created_at) || Date.now(),
+          lastMsg: String(last?.message?.text?.text || meta.last_msg || '').slice(0, 60),
         })
       }
     } catch (err) {
@@ -912,6 +945,19 @@ export function apply(ctx, config = {}) {
         return { ok: true }
       case 'ai-status':
         return { enabled: ai.enabled, model: cfg.ai?.model || '', watch: Boolean(im.ready) && watchEnabled }
+      case 'exportConfig':
+        // 导出当前账号的可搬迁配置（卡券/客服/网盘路径/商品绑定/发货记录）。
+        return store.exportBundle({ accountId: account() })
+      case 'importConfig': {
+        const bundle = body.bundle ?? body.data
+        if (!bundle || typeof bundle !== 'object') throw new Error('导入内容为空或格式不对')
+        const result = store.importBundle(bundle, {
+          accountId: account(),
+          mode: body.mode === 'replace' ? 'replace' : 'merge',
+        })
+        log(`import config: ${JSON.stringify(result)}`)
+        return { ok: true, ...result }
+      }
       case 'auth':
         return authSnapshot()
       case 'accounts':
@@ -951,9 +997,12 @@ export function apply(ctx, config = {}) {
       case 'history': {
         const cid = String(body.cid || '')
         const limit = Number(body.limit) || 200
-        // 打开会话先用库里的；只有库为空或用户点刷新时才去 IM 拉。
+        // 实时推送只镜像了「最近几条」，所以库里有缓存不代表完整。
+        // 打开会话时：缓存足够多就直接回；缓存偏少（或用户点刷新）就拉远程补全，
+        // 否则买家会以为这个会话只有 6 条历史。
         const cached = store.messagesAscending(cid, limit)
-        if (!body.refresh && cached.length) {
+        const needsFull = body.refresh || cached.length < Math.min(limit, 20)
+        if (!needsFull) {
           return { messages: cached.map((m) => ({ ...m, fromDb: true })), source: 'db' }
         }
         let remote = []

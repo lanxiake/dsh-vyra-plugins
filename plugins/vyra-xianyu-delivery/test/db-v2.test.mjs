@@ -66,3 +66,14 @@ test('card sources upsert per item and spec', () => {
   assert.equal(s.listCardSources().length, 1)
   assert.equal(s.getCardSource('I1', '安装包').path, 'a/c.zip')
 })
+
+// 长会话打开时应该显示「最近的」n 条，而不是最旧的 n 条。
+test('messagesAscending returns the most recent n in ascending order', () => {
+  const s = createStore(file)
+  const base = Date.now()
+  for (let i = 0; i < 12; i += 1) {
+    s.upsertMessage({ cid: 'C-LONG', messageId: `L${String(i).padStart(2, '0')}`, text: `m${i}`, createdAt: base + i * 1000 })
+  }
+  const rows = s.messagesAscending('C-LONG', 5)
+  assert.deepEqual(rows.map((r) => r.message_id), ['L07', 'L08', 'L09', 'L10', 'L11'])
+})

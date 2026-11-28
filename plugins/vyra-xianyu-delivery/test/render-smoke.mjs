@@ -60,6 +60,11 @@ const linked = { item_id: '1095', title: '测试商品', service_id: 1 }
 // 23 events 24 serviceDialog 25 bindItem 26 avatars 27 selfAvatar 28 orderDetailId
 // 29 itemDetailItem 30 agentConfig 31 busy 32 error 33 notice 34 draft 35 loginOpen 36 login 37 steps
 const scenarios = {
+  // 顶栏：开始使用 / 导入导出 是右上角按钮，不再占标签栏
+  start: {
+    1: ['start', () => {}],
+    37: [{ loggedIn: true, account: 'a', serviceCount: 1, boundCount: 1, cardCount: 1, imReady: true }, () => {}],
+  },
   orders: { 1: ['orders', () => {}] },
   chat: { 1: ['chat', () => {}], 14: [[{ session_id: 'c1', peer_nick: '买家', peer_user_id: '1', last_msg: '你好', ts: Date.now() }], () => {}] },
   cards: { 1: ['cards', () => {}] },
@@ -116,6 +121,10 @@ const scenarios = {
       id: 1, created_at: '2026-11-27 03:26:15', kind: 'generate_failed', order_no: 'O1',
       buyer_nick: '买家', detail: 'generate_failed:path_not_found:weflow.zip',
     }], () => {}],
+  },
+  // 导入导出页：已选好一个配置文件，显示统计与导入按钮
+  migrate: {
+    1: ['migrate', () => {}],
   },
 }
 

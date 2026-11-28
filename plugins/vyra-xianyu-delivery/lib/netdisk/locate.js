@@ -11,6 +11,19 @@ import { join } from 'node:path'
 
 const CLI_REL = join('scripts', 'quark-drive.cjs')
 
+/** 各家的 Skill 安装根：Skill 目录本身就是 CLI 根（其下有 scripts/quark-drive.cjs）。 */
+function skillRoots() {
+  const home = homedir()
+  const dirs = [
+    join(home, '.agents', 'skills'),
+    join(home, '.dsh', 'market', 'skills'),
+    join(home, '.dsh', 'skills'),
+    join(home, '.claude', 'skills'),
+  ]
+  if (process.env.DSH_HOME) dirs.push(join(process.env.DSH_HOME, 'market', 'skills'), join(process.env.DSH_HOME, 'skills'))
+  return dirs
+}
+
 function candidateRoots(extra = []) {
   const home = homedir()
   const list = [
@@ -19,6 +32,20 @@ function candidateRoots(extra = []) {
     join(home, '.quarkclouddrive'),
     join(home, 'Documents', 'deepseek-harness', 'default-workspace', '.quark-install'),
   ]
+  // Skill 市场安装：<skillsRoot>/quarkclouddrive 或 <skillsRoot>/quark-install。
+  for (const base of skillRoots()) {
+    for (const name of ['quarkclouddrive', 'quark-install', 'quarkcd', 'quark-drive']) {
+      list.push(join(base, name))
+    }
+    // 兜底：有些包名带前缀，扫一层子目录。
+    try {
+      for (const name of readdirSync(base)) {
+        if (/quark/i.test(name)) list.push(join(base, name))
+      }
+    } catch {
+      // 目录不存在就跳过
+    }
+  }
   // 扫描一级目录里的 `.quark-install` / `quark-skill/pkg`：用户可能在任何项目下装过。
   for (const base of [join(home, 'Documents'), join(home, '.lumii', 'workspace', 'temp')]) {
     try {
@@ -32,6 +59,11 @@ function candidateRoots(extra = []) {
     }
   }
   return [...new Set(list)]
+}
+
+/** 面板报错时显示「到底找过哪些位置」，避免用户只看到 ~/.quarkcd 一个提示。 */
+export function searchedRoots(extra = []) {
+  return candidateRoots(extra)
 }
 
 /**

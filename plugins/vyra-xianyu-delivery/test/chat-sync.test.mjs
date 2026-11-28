@@ -122,6 +122,28 @@ test('a flow-controlled list is never treated as a complete sync', async () => {
   assert.equal(store.getSetting('chats.fullSyncAt'), '')
 })
 
+test('an HTTP-fallback partial list is never treated as complete', async () => {
+  // worker 在用 HTTP 兜底（只有几条系统会话）时会标 partial=true；
+  // 这种列表不能当成「已到底」，否则会把 6 条系统会话固化下来。
+  const store = createStore(join(mkdtempSync(join(tmpdir(), 'xianyu-sync-')), 'd.sqlite'))
+  const im = {
+    chats: async () => ({
+      sessions: [
+        { session_id: 's1', peer_nick: '通知消息', session_type: 3, unread: 1, ts: 1 },
+        { session_id: 's2', peer_nick: '闲鱼精选', session_type: 25, unread: 1, ts: 2 },
+      ],
+      partial: true,
+      source: 'http',
+    }),
+    history: async () => [],
+  }
+  const sync = createChatSync({ store, im, cli: {}, account: () => 'A' })
+  const stats = await sync.sync({ force: true })
+  assert.equal(stats.total, 2)
+  assert.equal(stats.complete, false, 'HTTP 兜底的系统会话不能算全量')
+  assert.equal(store.getSetting('chats.fullSyncAt'), '')
+})
+
 test('after flow control the sync cools down instead of hammering', async () => {
   const { sync, calls } = mk({ chatError: 'flow controled' })
   await sync.sync()

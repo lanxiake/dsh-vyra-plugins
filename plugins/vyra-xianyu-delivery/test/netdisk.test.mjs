@@ -1,5 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { createQuark, expiredTypeFor, parseCliJson } from '../lib/netdisk/quark.js'
 
 // runner 收到的是 argv（不含 node 与脚本路径），返回 { stdout }。
@@ -109,4 +112,29 @@ test('builtin skill tells the agent not to send links itself', async () => {
   const body = readFileSync(path, 'utf8')
   assert.match(body, /不要自己(调用|生成)/)
   assert.match(body, /SVIP/)
+})
+
+// 找不到 CLI 时面板必须能列出「查过哪些地方」，而不是只甩一个 ~/.quarkcd。
+test('missing CLI probe returns searched roots, not a single path', async () => {
+  const q = createQuark({ root: join(tmpdir(), `no-such-quark-${Date.now()}`) })
+  const probe = await q.probe()
+  assert.equal(probe.ok, false)
+  assert.equal(probe.error, 'cli_not_installed')
+  assert.ok(Array.isArray(probe.searched) && probe.searched.length > 3)
+})
+
+// Skill 市场安装位置必须被探测到：<skillsRoot>/quarkclouddrive/scripts/quark-drive.cjs
+test('locate finds a CLI installed as a skill package', async () => {
+  const base = join(tmpdir(), `quark-skill-${Date.now()}`)
+  const root = join(base, 'quarkclouddrive')
+  mkdirSync(join(root, 'scripts'), { recursive: true })
+  writeFileSync(join(root, 'scripts', 'quark-drive.cjs'), '// stub')
+  try {
+    const { findQuarkCli } = await import('../lib/netdisk/locate.js')
+    const hit = findQuarkCli([root])
+    assert.ok(hit)
+    assert.equal(hit.root, root)
+  } finally {
+    rmSync(base, { recursive: true, force: true })
+  }
 })

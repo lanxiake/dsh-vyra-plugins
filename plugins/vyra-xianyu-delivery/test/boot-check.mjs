@@ -80,6 +80,18 @@ for (const op of ['status', 'cards', 'settings', 'events', 'services', 'itemLink
 const status = await rpc({ op: 'status' })
 if (typeof status.data.watch !== 'boolean') throw new Error('status.watch 缺失')
 
+// 导入导出 RPC 往返：接线错了这里会直接炸。
+const exp = await rpc({ op: 'exportConfig' })
+if (!exp.ok) throw new Error(`exportConfig failed: ${exp.error}`)
+if (exp.data.kind !== 'xianyu-delivery-config') throw new Error('导出缺少 kind 标记')
+console.log('ok exportConfig')
+const imp = await rpc({
+  op: 'importConfig', mode: 'merge',
+  bundle: { ...exp.data, services: [], items: [], cards: [], sources: [], deliveries: [] },
+})
+if (!imp.ok) throw new Error(`importConfig failed: ${imp.error}`)
+console.log('ok importConfig')
+
 console.log('boot-check ok')
 for (const [label, dispose] of cleanups) {
   try { dispose() } catch { /* ignore */ }
