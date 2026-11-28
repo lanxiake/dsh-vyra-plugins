@@ -369,3 +369,28 @@ export function footprintGet(account, { since, until, range, signal } = {}) {
 export function accounts({ signal } = {}) {
   return liveRpc('accounts', undefined, { signal })
 }
+
+/**
+ * AI Agent 页（`agent.open`）：**开一个真的 DSH 会话**，并把「读哪一段」作为第一条消息投进去。
+ *
+ * 这一页不渲染消息——投递之后，对话在 DSH 里进行（消息流、工具调用、多轮都是 DSH 的）。
+ * `scope` 的形状与 `lib/live/agent.js` 的 `buildScopePrompt` 一致：
+ * `{ kind: 'session' | 'all', talker?, name?, start?, end?, includeSns? }`（`start`/`end` 是
+ * Unix 秒、闭区间，由 `lib/live/time-range.js` 算）。
+ *
+ * 返回 `{ sessionId, title, prompt }`。失败抛 `LiveError`，码是
+ * `not_available`（DSH 会话服务不可用）/ `bad_args` / `session_failed`（会话都没建成）/
+ * `prompt_failed`（会话建了、第一条消息没投进去）/ `timeout`——后两种**会话可能已经存在**，
+ * 页面要说出来，而不是让人以为什么都没发生。
+ *
+ * @param {string} account
+ * @param {object} scope
+ */
+export function agentOpen(account, scope, { signal } = {}) {
+  return liveRpc('agent.open', { account, scope }, { signal })
+}
+
+/** 本插件开过的会话（`agent.sessions`）→ `{ sessions: [{ sessionId, title }], available }`。 */
+export function agentSessions(account, { signal } = {}) {
+  return liveRpc('agent.sessions', { account }, { signal })
+}

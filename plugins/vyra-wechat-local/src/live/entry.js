@@ -11,6 +11,7 @@ import { NAVIGATION_TEST_HOOKS } from './navigate.js'
 import { BarChart, ChartLegend, DonutChart, LineChart } from './components/charts.js'
 import { WechatPage, ChatIcon } from '../settings/index.js'
 import { Component as FootprintPage } from './pages/footprint/index.js'
+import { Component as AiPage } from './pages/ai/index.js'
 import { openTheater, theaterContent } from './shell/theater.js'
 
 const STYLE_MARK = 'wechat-live'
@@ -49,6 +50,14 @@ const plugin = {
    * 就只能从产物里拿到组件本身（与 `navigation` / `charts` 同一条理由）。
    */
   footprint: FootprintPage,
+  /**
+   * 测试钩子：AI Agent 页的**组件本身**（它身上挂着 `AI_TEST_HOOKS` / `PAGE_TEST_HOOKS`）。
+   *
+   * 与 `footprint` 同一条理由：冒烟拿到的页面树是**已展开**的，只展开一层，所以
+   * 「点完之后那一屏」「投递失败那一块」只能按值单独渲染，组件本身只能从产物里拿。
+   * 这一页**不改任何原有座位**：`export` 那一页有别的任务在改，所以新字段只加在这里。
+   */
+  ai: AiPage,
   /**
    * 测试钩子：整屏层的模块级 store（`shell/theater.js` 的 `openTheater` / `theaterContent`）。
    *
