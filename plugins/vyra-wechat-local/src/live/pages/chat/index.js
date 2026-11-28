@@ -685,27 +685,32 @@ function useVoice(account) {
    *
    * `still()` 由调用方给：用户中途又点了别的语音时，这条轮询要能停下，而不是两个循环
    * 各写各的状态。
+   *
+   * **下一步做什么只看 `nextVoiceModelAction()`**（`lib/live/chat-ops.js`）：终审 C8 —— 那一条
+   * 有完整的用例，今天之前却**没有生产调用方**，页面在这里另写了一份「下载 / 轮询 / 阻挡」
+   * 的判断（分支还不一样）。两套判断迟早分家：`deps.ok === false` 就**不许**去点 download
+   * （缺的是 pip 包，不是权重，点下去只是让用户对着进度条空等 82 MB）。
    */
   const ensureModel = useCallback(async (patchState, still) => {
     const cached = modelRef.current
     if (cached.state === 'ready') return 'ready'
     if (cached.state === 'blocked') return 'blocked'
 
-    let state = voiceModelState(await api.voiceModel(account, { action: 'status' }))
-    if (state.deps && state.deps.ok === false) {
+    const blocked = (state) => {
       modelRef.current = { state: 'blocked', deps: missingDeps(state) }
       patchState({ status: 'blocked', deps: missingDeps(state) })
       return 'blocked'
     }
-    if (!state.ready && !state.downloading) {
+
+    let state = voiceModelState(await api.voiceModel(account, { action: 'status' }))
+    let action = nextVoiceModelAction(state)
+    if (action === 'blocked') return blocked(state)
+    if (action === 'download') {
       patchState({ status: 'downloading' })
       // 点 `download` 只是**开始**下载（侧车起一个后台线程就返回），所以下面还要轮询。
       state = voiceModelState(await api.voiceModel(account, { action: 'download' }))
-      if (state.deps && state.deps.ok === false) {
-        modelRef.current = { state: 'blocked', deps: missingDeps(state) }
-        patchState({ status: 'blocked', deps: missingDeps(state) })
-        return 'blocked'
-      }
+      action = nextVoiceModelAction(state)
+      if (action === 'blocked') return blocked(state)
     }
     // 轮询 `status`：`ready` 才算就绪。下载线程的错只在 `download.error` 里（抛不出来）。
     for (let tick = 0; tick < VOICE_POLL_MAX && !state.ready; tick += 1) {
@@ -717,6 +722,8 @@ function useVoice(account) {
       if (state.error) {
         throw Object.assign(new Error(`语音模型下载失败：${state.error}`), { code: 'asr_unavailable' })
       }
+      // 轮询的下一步由同一条判断给：就绪 → 退出循环；依赖突然缺了 → 立刻停下（不是再等一轮）。
+      if (nextVoiceModelAction(state) === 'blocked') return blocked(state)
     }
     if (!state.ready) {
       // 还没下完：如实说「还在下」，别把它当成这条语音的失败。

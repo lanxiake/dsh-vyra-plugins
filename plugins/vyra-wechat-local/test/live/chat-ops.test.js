@@ -8,6 +8,7 @@
 //   4. 转写失败分三种结局，`voice_unavailable` 与「模型没就绪」绝不能混成一句「出错了」。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import {
   HIGHLIGHT_MS,
   JUMP_MAX_PAGES,
@@ -429,4 +430,28 @@ test('模型状态：怪输入不炸', () => {
     assert.equal(state.ready, false)
     assert.equal(state.downloading, false)
   }
+})
+
+
+// ---------------------------------------------------------------------------
+// 终审 C8：`nextVoiceModelAction` 必须**真的有生产调用方**
+//
+// 它原来有一整套用例，却没有一处生产代码调它——聊天页的 `ensureModel` 在页面里另写了一份
+// 「下载 / 轮询 / 阻挡」的判断，分支还不一样（缺依赖时照样去点 download）。于是「测过的」
+// 与「跑的」是两套东西。这条守的是**调用方本身**：谁把那一处改回自己判断，这里就红。
+// ---------------------------------------------------------------------------
+
+test('聊天页的模型准备真的走 nextVoiceModelAction（不再自己写一套）', () => {
+  const source = readFileSync(new URL('../../src/live/pages/chat/index.js', import.meta.url), 'utf8')
+  const calls = source.match(/nextVoiceModelAction\(/g) ?? []
+  assert.ok(calls.length >= 2, `ensureModel 至少要调它两次（status 之后、轮询里）：${calls.length}`)
+  // 旧的私货判断必须消失：缺依赖时**不许**自己去点 download（那是「看着进度条空等 82 MB」）。
+  // 只看**代码**（注释里会引用这个条件来解释历史，那是说明，不是判断）。
+  const code = source
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .split('\n')
+    .filter((line) => !line.trim().startsWith('//'))
+    .join('\n')
+  assert.doesNotMatch(code, /deps\?\.ok === false|state\.deps && state\.deps\.ok === false/u,
+    '缺依赖那一支要交给 nextVoiceModelAction 的 blocked，不许在页面里另判一遍')
 })

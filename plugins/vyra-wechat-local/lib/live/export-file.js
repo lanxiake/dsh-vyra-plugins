@@ -113,7 +113,16 @@ function neutralize(stem) {
   return clean
 }
 
-/** `20261128-172045`：撞名时让每个文件名都不同（同一秒导出两次也会覆盖同一个名字）。 */
+/**
+ * `20261128-172045`：撞名时让每个文件名都不同（同一秒导出两次也会覆盖同一个名字）。
+ *
+ * **仅兜底，生产不可达**（终审 C8）：只有 `neutralize()` 把那一段清成空（`..`、`//`、空白、
+ * 保留设备名）时才会走到这里，而今天唯一的调用方 `annual-report` 页永远带着
+ * `exportFileName(view)` 那句「2025-年度报告」（`export-image.js`），它过完中和一定非空。
+ * `Number.isFinite(ms) ? ms : Date.now()` 里那一支「没给时间」同理，也不再可达。
+ * 留着它是因为 `exportName()` 是导出面（别处 / 以后别的页也会用），不是死代码可以随手删的；
+ * 用例写的是这条兜底的**行为**，不是「生产上会发生」。
+ */
 function stamp(ms) {
   const date = new Date(Number.isFinite(ms) ? ms : Date.now())
   const pad = (n) => String(n).padStart(2, '0')

@@ -5005,6 +5005,13 @@ function voiceModelState(answer) {
     done: download.done === true
   };
 }
+function nextVoiceModelAction(state) {
+  const model = state && typeof state === "object" ? state : {};
+  if (model.ready === true) return null;
+  if (model.deps && model.deps.ok === false) return "blocked";
+  if (model.downloading === true) return "status";
+  return "download";
+}
 function missingDeps(state) {
   const deps = state && typeof state === "object" ? state.deps : null;
   if (!deps) return [];
@@ -5871,20 +5878,19 @@ function useVoice(account) {
     const cached = modelRef.current;
     if (cached.state === "ready") return "ready";
     if (cached.state === "blocked") return "blocked";
-    let state = voiceModelState(await voiceModel(account, { action: "status" }));
-    if (state.deps && state.deps.ok === false) {
-      modelRef.current = { state: "blocked", deps: missingDeps(state) };
-      patchState({ status: "blocked", deps: missingDeps(state) });
+    const blocked = (state2) => {
+      modelRef.current = { state: "blocked", deps: missingDeps(state2) };
+      patchState({ status: "blocked", deps: missingDeps(state2) });
       return "blocked";
-    }
-    if (!state.ready && !state.downloading) {
+    };
+    let state = voiceModelState(await voiceModel(account, { action: "status" }));
+    let action = nextVoiceModelAction(state);
+    if (action === "blocked") return blocked(state);
+    if (action === "download") {
       patchState({ status: "downloading" });
       state = voiceModelState(await voiceModel(account, { action: "download" }));
-      if (state.deps && state.deps.ok === false) {
-        modelRef.current = { state: "blocked", deps: missingDeps(state) };
-        patchState({ status: "blocked", deps: missingDeps(state) });
-        return "blocked";
-      }
+      action = nextVoiceModelAction(state);
+      if (action === "blocked") return blocked(state);
     }
     for (let tick = 0; tick < VOICE_POLL_MAX && !state.ready; tick += 1) {
       if (!still()) return "downloading";
@@ -5895,6 +5901,7 @@ function useVoice(account) {
       if (state.error) {
         throw Object.assign(new Error(`\u8BED\u97F3\u6A21\u578B\u4E0B\u8F7D\u5931\u8D25\uFF1A${state.error}`), { code: "asr_unavailable" });
       }
+      if (nextVoiceModelAction(state) === "blocked") return blocked(state);
     }
     if (!state.ready) {
       patchState({ status: "downloading" });

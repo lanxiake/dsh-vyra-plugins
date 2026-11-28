@@ -39,7 +39,11 @@ test('文件名：../ 与盘符只变成文件名的一部分，中文原样留�
   assert.equal(exportName('a/b/2025-和小李.jpg'), '2025-和小李.png', '.jpg 进来也是 .png（我们交的是 PNG 字节）')
 })
 
-test('文件名：危险的东西被中和，完全不可用的退回时间戳', () => {
+// ⚠️ **仅兜底，生产不可达**（终审 C8）：今天唯一的调用方是 `annual-report` 页，它永远带
+// `exportFileName(view)` 那句「2025-年度报告」，过完中和一定非空；**没有任何生产路径**能把
+// 名字清成空。下面这几条钉的是「万一走到这里」的行为（`exportName` 是导出面），不是
+// 「生产上会发生」——别把它们当成页面证据。
+test('文件名：危险的东西被中和，完全不可用的退回时间戳（仅兜底，生产不可达）', () => {
   assert.equal(exportName('a<b>c:d|e?f*g.png'), 'a_b_c_d_e_f_g.png')
   assert.match(exportName('CON.png', 0), /^报告-\d{8}-\d{6}\.png$/u, 'CON 是 Windows 保留设备名，退回时间戳')
   assert.match(exportName('nul.png', 0), /^报告-/u, '保留设备名不分大小写')
