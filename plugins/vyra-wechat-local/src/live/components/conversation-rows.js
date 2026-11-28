@@ -1,13 +1,13 @@
-// 列表行的**共用外观**：头像、显示名、列表行、空状态。
+// 列表行的**共用外观**：头像、显示名、列表行。
 //
-// 为什么这四样单独拎出来、而「会话列表」与「通讯录列表」各留一份：
+// 为什么这几样单独拎出来、而「会话列表」与「通讯录列表」各留一份：
 //
 //   - 它们的**数据**不一样：会话行读 `sessions.list`（未读点、最后一条、时间），
 //     通讯录行读 `contacts.list`（分类、群人数、回复策略档位）。硬塞进一个组件，
 //     每一项都要 `kind === 'conv' ? … : …`，读起来比两段直白的代码还长。
 //   - 它们的**行为**也不一样：点会话是「在旁边看消息」，点联系人是「弹出明细面板」。
-//   - 但「头像长什么样、没名字时叫『未命名』、空列表怎么画」必须**一模一样**——
-//     两页各画一遍头像，就会出现两种尺寸的圆角块。所以那三样在这个文件里。
+//   - 但「头像长什么样、没名字时叫『未命名』、一行怎么排」必须**一模一样**——
+//     两页各画一遍头像，就会出现两种尺寸的圆角块。所以那几样在这个文件里。
 //
 // `displayName` / `Avatar` 的规矩直接搬自聊天页（行为未改）：
 //   1. **`name` 可能就是 wxid**：侧车拿不到名字时回落成 `talker`，把 id 当名字显示，
@@ -60,7 +60,11 @@ export function nameOfRow(row) {
  *
  * **尾随控件是独立的兄弟节点，不是整行按钮的一部分**：通讯录页的行尾是「回复策略」的档位，
  * 会话页的行尾是未读点。把可点控件嵌在按钮里是无效 HTML（浏览器会拆开，点档位变成点会话）；
- * 所以整行用 `role="option"` + `data-talker` 的 div，主区（头像与文字）才是那个按钮。
+ * 所以整行是一个 `div[data-talker]`，主区（头像与文字）才是那个按钮。
+ *
+ * `role` **由调用方给**（缺省不给）：这同一个组件既服务 `role="listbox"` 里的会话行
+ * （`option`），也服务通讯录里按字母分组的列表。写死一个 `option` 会让不认识的读者
+ * （屏幕阅读器）把没有 listbox 的容器当成坏的列表框。
  *
  * @param {object} props
  * @param {string} props.talker 会话 id（`data-talker`，冒烟测试与跳转都靠它找行）
@@ -70,9 +74,9 @@ export function nameOfRow(row) {
  * @param {Node} props.avatar 头像（`h(Avatar, …)`）
  * @param {Node} props.body 主区内容（名字、预览、人数…）
  * @param {Node} [props.trailing] 尾随控件（不与主区并进按钮）
- * @param {'option'|undefined} [props.role] 容器角色（列表用 `option` / `listitem`）
+ * @param {'option'|'listitem'|undefined} [props.role] 容器角色（由调用方按容器决定）
  */
-export function ListRow({ talker, selected, onSelect, title, avatar, body, trailing, role = 'option' }) {
+export function ListRow({ talker, selected, onSelect, title, avatar, body, trailing, role }) {
   return h('div', {
     className: 'wl-row',
     'data-talker': talker,

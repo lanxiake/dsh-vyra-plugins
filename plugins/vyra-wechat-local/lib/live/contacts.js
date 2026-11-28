@@ -32,7 +32,7 @@ export const CONTACT_TYPE_LABELS = {
 }
 
 /** `groupContacts` 里未知类型落到的那一类（见文件头第 1 条）。 */
-export const FALLBACK_TYPE = 'friend'
+const FALLBACK_TYPE = 'friend'
 
 /** 名字不以拉丁字母开头时进的那一格。 */
 export const OTHER_BUCKET = '#'
@@ -61,35 +61,78 @@ export function groupContacts(contacts) {
 }
 
 /**
- * 侧车给的 `counts` → **五个键都在**。
+ * 侧车给的 `counts` → `{ counts, complete }`。
  *
- * 侧车说 0 就是 0；侧车**没说**（键缺席、给的不是非负整数）时：
+ * `counts` **五个键都在**（侧车没说、或给的不是非负整数时）：
  *   - 没给 `contacts`（只有计数）：补 0——我们连数什么都不知道，不能把缺席说成有数；
- *   - 给了 `contacts`：就是**手上这批**的条数，并在 `estimated` 里点名——
- *     调用方据此说「按这一批估的」，而不是把一个页内计数当成全库条数说出去。
+ *   - 给了 `contacts`：就是**手上这批**的条数。
+ *
+ * `complete` 说「侧车有没有说全」：`false` 表示至少有一类是按手上这批顶的，
+ * 那种数**不能**当全库条数说出去（页面的筛选条按 `all` 这一条口径统一，见 `categoryCounts`）。
  *
  * @param {unknown} counts 侧车的 `counts`
  * @param {{ contacts?: Array<object> }} [options] 手上这批联系人（用来兜底）
- * @returns {{ counts: Record<string, number>, estimated: string[] }}
+ * @returns {{ counts: Record<string, number>, complete: boolean }}
  */
 export function normalizeCounts(counts, { contacts } = {}) {
   const raw = counts && typeof counts === 'object' && !Array.isArray(counts) ? counts : {}
   const listed = Array.isArray(contacts) ? contacts : null
   const local = listed ? groupContacts(listed) : null
   const out = {}
-  const estimated = []
+  let complete = true
   for (const type of CONTACT_TYPES) {
     const value = raw[type]
     if (typeof value === 'number' && Number.isFinite(value) && value >= 0) {
       out[type] = Math.floor(value)
     } else if (local) {
       out[type] = local[type].length
-      estimated.push(type)
+      complete = false
     } else {
       out[type] = 0
+      complete = false
     }
   }
-  return { counts: out, estimated }
+  return { counts: out, complete }
+}
+
+/**
+ * 筛选条的数：**全部来自同一批联系人**（`contacts`）。
+ *
+ * 为什么不用侧车的 `counts`（那是全库数）：它们是两个口径。手上的列表有 40 行时，
+ * 筛选条写着「好友 812」而点进去只有 40 个人——用户没法判断是列表没读完还是数错了。
+ * 与其显示两个数，不如只显示一个、并说清它是哪个口径（见 `countsMismatch`）。
+ * 侧车的 `counts` 只用来**对账**：两边不一致时页面上一行字说明。
+ *
+ * @param {Array<object>} contacts 手上这一批（已归一）
+ * @returns {Record<string, number>} 五类的条数（`#` 之外没有别的口径）
+ */
+export function categoryCounts(contacts) {
+  const groups = groupContacts(contacts)
+  const out = {}
+  for (const type of CONTACT_TYPES) out[type] = groups[type].length
+  return out
+}
+
+/**
+ * 侧车说「全库有 N 个」、手上只有 M 个时，返回要告诉用户的那句话；一致就 `null`。
+ *
+ * 只比较**总数**：分类之间的差异可能只是归类口径（侧车 `_classify` 的判据在变），
+ * 而总数不等只有一种解释——**这一页不是全部**。说这一句就够了，不必把两张表都摆出来。
+ *
+ * @param {{ total?: number, hasMore?: boolean }} view `contactsView` 的结果
+ * @param {Array<object>} contacts 手上这一批
+ * @returns {string|null}
+ */
+export function countsMismatch(view, contacts) {
+  const held = Array.isArray(contacts) ? contacts.length : 0
+  const total = Number.isFinite(view?.total) ? view.total : held
+  if (!(total > held)) return null
+  return `这个号一共有 ${total} 个联系人，这里先列出 ${held} 个；上面的分类数字按列出的这批算。`
+}
+
+/** 字母轨上的那一行：只有**真实存在**的字母，`#` 永远最后。 */
+export function letterRail(groups) {
+  return (Array.isArray(groups) ? groups : []).map((group) => group.letter)
 }
 
 /**
@@ -243,8 +286,8 @@ export function contactFields(contact) {
  * 一份**完整**的通讯录载荷（`live_contacts` 归一后）。
  *
  * 侧车分页（`limit`/`offset`）时 `counts` 是**全库**条数、`contacts` 只是这一页。
- * 页面把它们分开用：筛选条按 `counts`，列表按 `contacts`。所以这里不假设两者一致，
- * 只把形状补全（`counts` 五键、`contacts` 数组、`total` 数字或 `null`）。
+ * 页面的筛选条与列表**都按 `contacts` 算**（一个口径），`counts` 只用来对账
+ * （`countsMismatch`）。这里只把形状补全（`counts` 五键、`contacts` 数组、`total` 数字）。
  *
  * @param {unknown} payload `contacts.list` 的 `data`
  */
@@ -256,7 +299,7 @@ export function contactsView(payload) {
     throw new TypeError(`通讯录载荷里没有 contacts 数组：${describe(payload)}`)
   }
   const contacts = payload.contacts.filter((row) => row && typeof row === 'object')
-  const { counts, estimated } = normalizeCounts(payload.counts, { contacts })
+  const { counts, complete } = normalizeCounts(payload.counts, { contacts })
   const total = typeof payload.total === 'number' && Number.isFinite(payload.total) && payload.total >= 0
     ? Math.floor(payload.total)
     : contacts.length
@@ -268,13 +311,12 @@ export function contactsView(payload) {
   return {
     contacts,
     counts,
-    estimated,
+    /** 侧车的分类数是不是说全了（`false` = 至少一类是按手上这批顶的）。 */
+    countsComplete: complete,
     total,
     offset,
     hasMore,
     self: payload.self && typeof payload.self === 'object' ? payload.self : null,
-    /** 五类分组（筛选条点某一类时直接用，不必再算一遍）。 */
-    groups: groupContacts(contacts),
   }
 }
 

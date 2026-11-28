@@ -667,7 +667,7 @@ const EMPTY_ENTRIES = Object.freeze({})
  * 下一条就不用再问。下载有进度就显示进度；依赖缺就 `blocked`（不是「下载中」）。
  */
 function useVoice(account) {
-  // 与 `Composer` 的 `useState` 同理：初值走 `undefined`，读的时候自己兜底（见那里的说明）。
+  // 初值走 `undefined`，读的时候自己兜底（见 `state.js` 的 `settle`）。
   const [rawEntries, setEntries] = useState()
   const entries = rawEntries ?? EMPTY_ENTRIES
   // 同一个 `localId` 可能因为两次点击而产生两条并发的链：`attempt` 只让**最新**那条写状态。
@@ -891,19 +891,20 @@ function ChatToolbar({ conversation, searchOpen, onToggleSearch, day, onDay, onJ
 export function Component() {
   const account = useAccount()
   /**
-   * 选中的会话。初值 `null`；**从别的页跳进来**时（通讯录点「看聊天」）由下面的 effect 取一次
-   * 目标再选中。
+   * 选中的会话。`null` = 还没选。
    *
-   * 为什么是 effect 而不是"渲染期/初值函数里取一次"：`takeTarget` 必须**只跑一次**，而
-   * 渲染冒烟的桩每次渲染都会重跑渲染期的代码、也会重复调用初值函数——那样目标会被提前
-   * 消费掉，真正需要它的那一次渲染里已经没有了。effect 在真 React 与桩里都是"挂载后跑一次"
-   * （`[]` 依赖），两边行为一致。
+   * **从别的页跳进来**时（通讯录点「看聊天」）要取一次 `navigate.js` 留的目标。取法要满足
+   * 两条：只跑一次（`takeTarget` 取过就没了），且结果在**这次渲染里就用上**——渲染冒烟的桩
+   * 写不进挂载之后的状态（见 `state.js` 文件头）。所以用的是「渲染期读一次 ref」：
+   * 真 React 里 `taken` 首次渲染后一直是 `true`，等价于 `useState` 初值。
    */
   const [selected, setSelected] = useState(null)
-  useEffect(() => {
+  const taken = useRefState(false)
+  if (!taken.current) {
+    taken.current = true
     const target = targetConversation(takeTarget('chat'))
-    if (target) setSelected((current) => current ?? target)
-  }, [])
+    if (target) setSelected(target)
+  }
   // **换号才清掉选中的会话**：会话属于某个账号的库，换号后旧的 talker 不再有意义。
   // 判断放在渲染期（与本轮 `active` 比较）而不是回调里——理由见 `useResetOnAccount`。
   useResetOnAccount(account.active, selected, () => setSelected(null))
@@ -989,7 +990,7 @@ export function Component() {
         accounts: account.accounts,
         active: account.active,
         error: null,
-        // 只负责换号：**绝不**碰选中的会话（清会话看上面那个 `previousAccount` 判断）。
+        // 只负责换号：**绝不**碰选中的会话（清会话看上面 `useResetOnAccount` 那一段）。
         onPick: account.pick,
       }),
     envFailure && conversations.status !== 'error'
@@ -1025,7 +1026,11 @@ export function Component() {
         conversations,
         selected: conversation?.talker ?? null,
         onSelect: setSelected,
+        // 文案属于聊天页（共用件不带任何一页的说法）。
         ariaLabel: '会话列表',
+        emptyText: '没有会话',
+        emptyHint: '这个账号里还没有聊过天。',
+        loadingText: '正在读取会话…',
       }),
       h('div', { className: 'wl-stream-column' },
         h(MessageStream, {

@@ -451,26 +451,18 @@
   background: var(--dsw-alias-interactive-bg-hover);
 }
 
-.wl-row[data-selected='true'] {
+/* 选中的那一行：**由行自己**画选中态（`data-selected`），不靠内部按钮的 `aria-current`
+ * ——按钮里嵌按钮是无效 HTML，所以选中态挂在行上；顶栏导航那边用 `aria-current` 是另一回事。 */
+.wl-row[data-selected='true'],
+.wl-row[data-selected='true']:hover {
   background: var(--dsw-alias-interactive-bg-hover);
+  box-shadow: inset 2px 0 0 var(--dsw-alias-border-selected);
 }
 
 /* 行尾控件不吃点击穿透：档位按钮要能单独点。 */
 .wl-row > .wl-row-trailing {
   flex: none;
   padding-right: 8px;
-}
-
-/* 自定义行的行尾：额外的控件在上、未读点在下（一列靠右）。 */
-.wl-conv-tail {
-  display: inline-flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 4px;
-}
-
-.wl-row-slot {
-  display: flex;
 }
 
 .wl-rows {
@@ -1262,31 +1254,35 @@
   min-width: 0;
 }
 
-/* 左列名单：宽一点（名字 + 备注 + 人数），自己滚。 */
+/* 左列名单：宽一点（名字 + 备注 + 人数 + 档位），自己滚。
+ *
+ * 它是**这一列的滚动容器**（`overflow-y: auto`），字母头的 `position: sticky` 相对的就是它。
+ * 所以里面的 `.wl-contact-groups` 必须是**普通块流**：套一层 `display:flex` 的容器/分组，
+ * 每个 `<section>` 就成了一个 flex 项，`sticky` 相对的是那一项——滚出那一组，字母头就跟着走，
+ * 看着像根本没吸顶。这里用块流 + `margin` 做间距，字母头才真的停在列的顶端。
+ */
 .wl-contact-list {
   flex: 0 0 320px;
   overflow-y: auto;
   padding: 4px;
 }
 
-/* 一个字母分组：字母头 + 这一组的人。字母头滚动时吸顶，长名单里也能看清在哪一段。 */
 .wl-contact-groups {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  display: block;
 }
 
-.wl-contact-group {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+/* 一行与上一行/上一个字母头之间留一点缝（块流里用 `margin`，不用 `gap`）。 */
+.wl-contact-groups .wl-row + .wl-row,
+.wl-contact-groups .wl-row {
+  margin-bottom: 2px;
 }
 
+/* 字母头：滚动时吸在这**一列**的顶端（`top` 是相对 `.wl-contact-list` 的内边距）。 */
 .wl-contact-letter {
   position: sticky;
   top: 0;
   z-index: 1;
-  margin: 0;
+  margin: 4px 0 2px;
   padding: 2px 8px;
   background: var(--dsw-alias-bg-layer-1);
   color: var(--dsw-alias-label-tertiary);
@@ -1294,6 +1290,105 @@
   font-weight: 600;
   line-height: 18px;
   letter-spacing: 0.04em;
+}
+
+/* 字母轨：钉在名单右侧的一列小字，点一个滚到那一组。只列真实存在的字母（`#` 最后）。 */
+.wl-letter-rail {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  float: right;
+  width: 20px;
+  margin: -4px -4px 0 4px;
+  padding: 2px 0;
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.wl-letter-jump {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 15px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  font: inherit;
+  font-size: 10px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.wl-letter-jump:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+.wl-letter-jump:focus-visible {
+  outline: 2px solid var(--dsw-alias-border-selected);
+  outline-offset: 1px;
+}
+
+/* 行尾的「回复策略档位」胶囊：一眼看出这个人现在哪一档，点一下换下一档。 */
+.wl-policy-chip {
+  max-width: 96px;
+  overflow: hidden;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-layer-3);
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 11px;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.wl-policy-chip:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+.wl-policy-chip:focus-visible {
+  outline: 2px solid var(--dsw-alias-border-selected);
+  outline-offset: 1px;
+}
+
+/* 四档各有各的颜色倾向，一眼分得出：代回 / 起草 / 提醒 / 不回。 */
+.wl-policy-chip[data-policy-chip='auto'] {
+  border-color: transparent;
+  background: var(--dsw-alias-button-primary-fill);
+  color: var(--dsw-alias-label-primary-foreground);
+}
+
+.wl-policy-chip[data-policy-chip='draft'] {
+  border-color: var(--dsw-alias-border-selected);
+  color: var(--dsw-alias-label-primary);
+}
+
+.wl-policy-chip[data-policy-chip='notify'] {
+  border-color: var(--dsw-alias-state-warn-primary);
+  color: var(--dsw-alias-label-secondary);
+}
+
+.wl-policy-chip[data-policy-chip='ignore'],
+.wl-policy-chip[data-policy-chip='unlisted'] {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.wl-policy-chip:disabled {
+  cursor: default;
+  opacity: 0.6;
 }
 
 /* 群人数：名字后面一个小徽标（未知时整块不画）。 */
@@ -1376,7 +1471,7 @@
 }
 
 /* 档位按钮：一排胶囊；`aria-pressed` 就是「现在这一档」。 */
-.wl-contact-modes {
+.wl-policy-choices {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;

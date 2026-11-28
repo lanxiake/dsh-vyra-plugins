@@ -57,8 +57,9 @@ export function unread(account, { signal } = {}) {
 /**
  * 通讯录（`contacts.list`，一次全量）。
  *
- * 返回 `{ contacts, counts, total, offset, hasMore, self, groups, estimated, savedAt }`：
+ * 返回 `{ contacts, counts, countsComplete, total, offset, hasMore, self, savedAt }`：
  * `counts` 永远是五键（好友 / 群聊 / 公众号 / 曾经的好友 / 黑名单），`contacts` 是这一批行。
+ * **筛选条与列表都按 `contacts` 算**（`lib/live/contacts.js` 的 `categoryCounts`），`counts` 只对账。
  * 行形状 `{ talker, name, remark, alias, type, isFriend, deleted, basis, memberCount,
  * memberCountKnown }`——`type` 只可能是五类之一，`memberCount` 对非群是 `null`。
  *

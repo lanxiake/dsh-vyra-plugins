@@ -499,7 +499,7 @@ test('contacts.list 带 account 打 live_contacts，把归一后的载荷交出�
   assert.equal(seen[0].args.account, 'wxid_me')
   assert.equal(payload.data.contacts.length, 2)
   assert.deepEqual(payload.data.counts, { friend: 1, group: 1, official: 0, former_friend: 0, blocked: 0 })
-  assert.equal(payload.data.groups.group.length, 1, '分组也一起算好，页面不用再算一遍')
+  assert.equal(payload.data.countsComplete, true, '侧车把五类都说全了')
 })
 
 test('contacts.list 的侧车失败还原成顶层信封，页面不会显示成「没有联系人」', async () => {

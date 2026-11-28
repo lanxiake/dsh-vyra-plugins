@@ -41,11 +41,6 @@ let navigate = null
 /** 还没被目标页消费的跳转目标。 */
 let pending = null
 
-/** 主面板是不是已经登记好了切页入口（页面据此决定「看聊天」能不能点）。 */
-export function canNavigate() {
-  return typeof navigate === 'function'
-}
-
 /**
  * 登记主面板的切页入口。由 `shell/app.js` 在渲染期调用（每次渲染都一样，幂等）。
  * @param {(pageId: string) => void} fn

@@ -207,16 +207,13 @@ const texts = (node, out = []) => {
 }
 
 /**
- * 按类名找节点。用 `walk` 而**不是** `elements`：会话行现在由共用件
- * （`src/live/components/conversation-list.js` 的 `ConversationRow` / `ListRow`）画出来，
- * 而行尾的未读点又比它们深一层。`elements` 只在"宿主元素的直接子节点就是那个函数组件"时
- * 才展开，隔一层（`ConversationRow` → `ListRow` → `RowTrailing`）就停在元素对象上不进去，
- * 于是 `.wl-conv-badge` 整块看不见——真 React 渲染得好好的，是遍历器的限制。
+ * 按类名找节点，对**渲染出来的树**断言（`elements`：与页面实际画出来的展开顺序一致）。
  *
- * `walk` 会真的求值一层再往下走，对"组件放在哪一层"不敏感——页面拆出共用件不该让
- * 一条与它无关的断言变红。
+ * 为什么不换成 `walk`：`walk` 会把函数组件**再求值一遍**，得到的是一棵用户看不到的树——
+ * 拿它断言，页面结构变了（比如选中态从按钮挪到行上）而断言照样过，就等于没测。
+ * `elements` 只展开「宿主元素的直接子节点是那个函数组件」这一层，结果与真实渲染同形。
  */
-const byClass = (tree, name) => walk(tree, (node) => String(node.props?.className ?? '').split(/\s+/).includes(name))
+const byClass = (tree, name) => elements(tree, (node) => String(node.props?.className ?? '').split(/\s+/).includes(name))
 
 /**
  * 与 `elements` 一样按类名/属性找节点，但**会真的把函数组件求值一层再往下走**。
@@ -693,6 +690,20 @@ async function openConversation(shown, talker, expectText) {
 
   // 切到另一个会话：换成另一段正文。
   await openConversation({ page: second }, 'wxid_a', '单聊的消息')
+
+  // **选中态画在行上**（不是按钮的 `aria-current`）：点是按钮、选中是行。
+  // 以前把 `aria-current` 换成 `data-selected` 时没有任何断言发现，所以这里钉死两件事：
+  // 选中的那一行有 `data-selected='true'`，其余行没有；且行里那个按钮**不**再带 `aria-current`。
+  {
+    const tree = renderOnce().page
+    const rows = elements(tree, (node) => node.props?.['data-talker'] !== undefined)
+    const selectedRows = rows.filter((row) => row.props['data-selected'] === 'true')
+    assert.equal(selectedRows.length, 1, `恰好一行是选中的：${rows.map((r) => r.props['data-talker'] + '=' + r.props['data-selected']).join(', ')}`)
+    assert.equal(selectedRows[0].props['data-talker'], 'wxid_a', '选中的是刚点开的那个会话')
+    const hit = selectedRows[0].children.find((child) => child && child.type === 'button')
+    assert.ok(hit, '行里要有可点的按钮')
+    assert.equal(hit.props['aria-current'], undefined, '选中态不在按钮上（那会让屏幕阅读器把同一件事说两遍）')
+  }
 
   // 账号那一侧**只负责换号**：把当前账号原样回传一次，不能把选中的会话清掉。
   // （这正是原来的 Critical：`onPick` 里无条件 `setSelected(null)`，会话被点开就被清。）

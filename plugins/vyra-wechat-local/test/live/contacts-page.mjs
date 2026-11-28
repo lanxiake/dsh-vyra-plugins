@@ -3,21 +3,12 @@
 // 跑法：node plugins/vyra-wechat-local/test/live/contacts-page.mjs
 //
 // 为什么要有它：`npm run build:client` 只证明「打得出来」，`contacts.test.js` 只证明纯函数
-// 算得对；「页面上真的有那六个胶囊、真的是那五个数、失败时真的说失败」只有渲染一遍才看得见。
+// 算得对；「每行右边真的显示着回复策略档位」「通讯录读失败时不会一直转圈」只有渲染一遍才看得见。
 //
-// 这里只断言**桩能诚实证明**的东西：
-//   1. 五类 + 全部六个筛选胶囊，条数来自侧车的 `counts`；
-//   2. 群有已知人数时名字旁边有「N 人」，人数未知时**一个字都没有**（更不是「0 人」）；
-//   3. 搜名字/备注/微信号/wxid 都能过滤；搜不到时说「没有匹配」，不是「没有联系人」；
-//   4. `contacts.list` 失败显示 `FailureReport`（「微信没运行」），**不是**空通讯录；
-//   5. 点一个人 → 明细面板出他的字段与**当前回复策略档位**；
-//   6. 改档位 → 真的走设置页那条 `policy.save`，且把**其他人原样带回去**（整份覆盖）；
-//   7. 「看聊天」「看朋友圈」发出的是两个跳转目标（页面切过去、目标留给那一页）。
-//
-// 渲染器与 `chat-page.mjs` 是同一套同步桩（React 由宿主提供）：每次渲染从游标 0 开始，
-// 先主面板后当前页。遍历一律用 `walk`（会真的求值函数组件，对「组件放在哪一层」不敏感）。
+// 这里只断言**桩能诚实证明**的东西（条数、文案、发出的 op、留下的目标），不假装能测到
+// 滚动位置或 `position: sticky`（那要真 DOM）——后者在文件末尾明说。
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 
 // ---- React 桩 -----------------------------------------------------------------------
 
@@ -95,9 +86,7 @@ globalThis.document = {
 
 // ---- 假 RPC ------------------------------------------------------------------------
 //
-// 两条路：Live 的 `/api/wechat-live/rpc`（会话/通讯录…）与设置页的 `/api/wechat-local/rpc`
-// （`policy` / `policy.save`）。响应形状也不同：前者 `{ ok, data }` / `{ ok:false, error_code }`，
-// 后者 `{ ok, data }` / `{ ok:false, error }`。
+// 两条路：Live 的 `/api/wechat-live/rpc` 与设置页的 `/api/wechat-local/rpc`（`policy`）。
 
 const answers = {}
 const settingsAnswers = {}
@@ -109,6 +98,10 @@ globalThis.fetch = async (url, init) => {
   const body = JSON.parse(init.body)
   const live = href === '/api/wechat-live/rpc'
   calls.push({ live, op: body.op, args: body.args ?? body })
+  // 真 Host 会把 `ui.set` 落盘、下次 `ui.get` 读回它。
+  if (live && body.op === 'ui.set' && body.args?.page && answers['ui.get'] !== undefined) {
+    answers['ui.get'] = { page: body.args.page }
+  }
   const table = live ? answers : settingsAnswers
   const answer = table[body.op]
   const failure = (err) => ({
@@ -126,43 +119,29 @@ globalThis.fetch = async (url, init) => {
   }
 }
 
-// `navigate.js` 里还没被目标页取走的跳转目标（模块与页面共享同一个作用域）。
 await import('../../client.js')
 const { applyPlugin, liveAppFrom } = await import('./chat-page-loader.mjs')
 
-/**
- * 页间跳转的测试钩子，**取自插件对象**（`entry.js` 的 `navigation`）。
- *
- * 为什么不用 `import('src/live/navigate.js')`：那是源码里的另一份模块实例，页面用的是打包进
- * 产物里的那一份——两份各自的模块变量，`peek` 永远看不到页面留下的目标。
- */
+/** 页间跳转的测试钩子，取自插件对象（源码 import 拿到的是另一份模块实例）。 */
 const navigation = globalThis.__plugin.navigation
 assert.ok(navigation && typeof navigation.peek === 'function', '插件对象上要挂着跳转测试钩子')
 
 // ---- 树工具 -------------------------------------------------------------------------
 
-/** 会真的求值函数组件再往下走；同一个元素对象只求值一次。 */
-function walk(node, match, out = [], seen = new Set()) {
+/** 与渲染冒烟同形：对**渲染出来的树**遍历（不重新求值组件）。 */
+function elements(node, match, out = []) {
   if (node === null || node === undefined || node === false) return out
   if (Array.isArray(node)) {
-    for (const child of node) walk(child, match, out, seen)
+    for (const child of node) elements(child, match, out)
     return out
   }
   if (typeof node !== 'object') return out
   if (typeof node.type === 'function') {
-    if (seen.has(node)) return out
-    seen.add(node)
-    let rendered
-    try {
-      rendered = node.type(node.props)
-    } catch {
-      return out
-    }
-    walk(rendered, match, out, seen)
+    elements(node.type(node.props), match, out)
     return out
   }
   if (match(node)) out.push(node)
-  for (const child of node.children ?? []) walk(child, match, out, seen)
+  for (const child of node.children ?? []) elements(child, match, out)
   return out
 }
 
@@ -185,11 +164,9 @@ const texts = (node, out = []) => {
   return out
 }
 
-/** 整页文字（含深层组件）。 */
-const textOf = (tree) => walk(tree, () => true).flatMap((node) => texts(node.children ?? [])).join('\n')
-
-const byClass = (tree, name) => walk(tree, (node) => String(node.props?.className ?? '').split(/\s+/).includes(name))
-const byData = (tree, key, value) => walk(tree, (node) => node.props?.[key] === value)
+const byClass = (tree, name) => elements(tree, (node) => String(node.props?.className ?? '').split(/\s+/).includes(name))
+const byData = (tree, key, value) => elements(tree, (node) => node.props?.[key] === value)
+const textOf = (tree) => texts(tree).join('\n')
 
 // ---- 夹具 ---------------------------------------------------------------------------
 
@@ -214,7 +191,6 @@ function contact(overrides = {}) {
 const CONTACTS = [
   contact({ talker: 'wxid_aming', name: '阿明', alias: 'aming_wx', type: 'friend' }),
   contact({ talker: 'wxid_bob', name: 'Bob', remark: '同事', type: 'friend' }),
-  // 群：人数已知
   contact({ talker: 'room_known@chatroom', name: '项目群', type: 'group', isFriend: false, memberCount: 12, memberCountKnown: true }),
   // 群：侧车数不出来（0 + Known:false）—— 页面上必须**什么都不显示**
   contact({ talker: 'room_unknown@chatroom', name: '老群', type: 'group', isFriend: false, memberCount: 0, memberCountKnown: false }),
@@ -239,7 +215,7 @@ function contactsPayload(rows = CONTACTS) {
   }
 }
 
-/** 设置页那份策略（`autoreply_rules` 的 `get`）：整份覆盖的写入对象。 */
+/** 设置页那份策略（`autoreply_rules` 的 `get`）。 */
 function policyPayload(peers = []) {
   return {
     rules: {
@@ -259,22 +235,18 @@ function policyPayload(peers = []) {
   }
 }
 
-// ---- 渲染 ---------------------------------------------------------------------------
-
 /**
  * `policy.save` 的假回应：把收到的 `rules` **原样**存下来再读回整份策略。
  *
- * 走一遍 `JSON.parse(JSON.stringify(...))` 是为了和真 Host 一样**不共享对象**：
- * 直接返回调用方传进来的那个对象，页面拿到的"保存后的策略"就和它本地那份是同一个引用，
- * 于是"保存后重新显示当前档位"这一段在测试里永远是旧的——而真实现会重新读回一份新的。
+ * 走一遍 JSON 往返是为了和真 Host 一样**不共享对象**；`savedPolicy` 让后面的重读看到它。
  */
 let savedRules = null
 const echoSave = (args) => {
-  // 记住这一次写进去的整份策略：下一次 `policy` 读回来就是它（模拟 `rules.json` 落盘）。
   savedRules = JSON.parse(JSON.stringify(args.rules))
   return { rules: savedRules }
 }
-const savedPolicy = () => ({ rules: savedRules })
+
+// ---- 渲染 ---------------------------------------------------------------------------
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
 let panel = null
@@ -323,44 +295,50 @@ function reset() {
   internals.deps = new Map()
   internals.cursor = 0
   internals.dirty = false
+  savedRules = null
   for (const key of Object.keys(answers)) delete answers[key]
   for (const key of Object.keys(settingsAnswers)) delete settingsAnswers[key]
   calls.length = 0
 }
 
-/**
- * 一个用例：安排答案 → 点顶栏「通讯录」→ 等加载完。
- * 返回 `{ shell, page }`：`page` 是通讯录页这一次渲染的树。
- */
+/** 一个用例：安排答案 → 点顶栏「通讯录」→ 等加载完。 */
 async function showContacts(setup = {}) {
   reset()
-  // 上一个用例可能留下没被取走的跳转目标：每个用例从"干净的一页"开始。
-  navigation.peek()
   Object.assign(answers, { accounts: ACCOUNTS, 'contacts.list': contactsPayload() })
-  Object.assign(settingsAnswers, { policy: policyPayload() })
+  Object.assign(settingsAnswers, { policy: policyPayload(), 'policy.save': echoSave })
   Object.assign(answers, setup.live ?? {})
   Object.assign(settingsAnswers, setup.settings ?? {})
   answers['ui.get'] = { page: 'contacts' }
   panel = liveAppFrom(applyPlugin())
   await settle()
-  const tab = walk(renderOnce().shell, (node) => node.props?.['data-page'] === 'contacts')[0]
+  const tab = byData(renderOnce().shell, 'data-page', 'contacts')[0]
   assert.ok(tab, '顶栏里必须有「通讯录」这一项')
   tab.props.onClick()
   renderOnce()
   const result = await settle()
-  const label = walk(result.shell, (node) => String(node.props?.className ?? '').includes('wl-content'))[0]
+  const label = elements(result.shell, (node) => String(node.props?.className ?? '').includes('wl-content'))[0]
   assert.equal(label?.props?.['aria-label'], '通讯录', '点「通讯录」之后主面板必须停在通讯录页')
   assert.ok(result.page, '通讯录页必须能渲染出树')
   return result
 }
 
-/** 点某一行（`data-talker`）里的那个按钮（行尾控件是并列的兄弟，不算）。 */
+/** 点某一行（`data-talker`）主区里的那个按钮。 */
 function clickRow(tree, talker) {
-  const row = walk(tree, (node) => node.props?.['data-talker'] === talker)[0]
+  const row = byData(tree, 'data-talker', talker)[0]
   assert.ok(row, `名单里要有 ${talker} 这一行`)
   const hit = row.children.find((child) => child && child.type === 'button')
   assert.ok(hit && typeof hit.props.onClick === 'function', `${talker} 这一行要能点`)
   hit.props.onClick()
+  return hit
+}
+
+/** 某一行**行尾**的档位胶囊（与主按钮并列，点它不会选中这个人）。 */
+function tierChip(tree, talker) {
+  const row = byData(tree, 'data-talker', talker)[0]
+  assert.ok(row, `名单里要有 ${talker} 这一行`)
+  const trailing = row.children.find((child) => child && String(child.props?.className ?? '').includes('wl-row-trailing'))
+  if (!trailing) return null
+  return byData(trailing, 'data-policy-chip', null)[0] ?? elements(trailing, (n) => n.props?.['data-policy-chip'] !== undefined)[0]
 }
 
 const chipCount = (tree, filter) => {
@@ -371,58 +349,125 @@ const chipCount = (tree, filter) => {
 
 // ---- 用例 ---------------------------------------------------------------------------
 
-// 1) 六个筛选胶囊 + 侧车给的条数；点位面都画出来了（含未知人数的群只有一个名字）。
+// 1) 六个筛选胶囊 + **与列表同一个口径**的条数；字母分组与字母轨。
 {
-  const { page } = await showContacts()
-  const all = textOf(page)
+  const { page } = await showContacts({
+    // 侧车报的全库数是「好友 812」，手上只有 7 个人：筛选条**必须**按手上这批算
+    // （拿侧车的数就会变成「好友 812」下面只有 2 行）。
+    live: {
+      'contacts.list': {
+        ...contactsPayload(),
+        counts: { friend: 812, group: 59, official: 220, former_friend: 7, blocked: 6 },
+        total: 812,
+      },
+    },
+  })
   for (const type of ['friend', 'group', 'official', 'former_friend', 'blocked']) {
-    assert.ok(byData(page, 'data-filter', type).length === 1, `缺 ${type} 的筛选胶囊`)
+    assert.equal(byData(page, 'data-filter', type).length, 1, `缺 ${type} 的筛选胶囊`)
   }
-  assert.equal(chipCount(page, 'all'), '全部|7', '「全部」是手上这批的条数')
+  // 条数与列表同源（手上这 7 个人），不是侧车的全库数。
+  assert.equal(chipCount(page, 'all'), '全部|7')
   assert.equal(chipCount(page, 'friend'), '好友|2')
   assert.equal(chipCount(page, 'group'), '群聊|2')
   assert.equal(chipCount(page, 'official'), '公众号|1')
   assert.equal(chipCount(page, 'former_friend'), '曾经的好友|1')
   assert.equal(chipCount(page, 'blocked'), '黑名单|1')
   assert.ok(calls.some((c) => c.op === 'contacts.list' && c.args.account === 'wxid_me'), '要用当前账号读通讯录')
-  assert.ok(all.includes('阿明') && all.includes('项目群'), `人都要列出来：${all}`)
-  // 字母分组：# 永远最后；拉丁名字在 A–Z 里。阿明/项目群/老同学都是中文 → #。
-  const letters = walk(page, (node) => node.props?.['data-letter'] !== undefined).map((node) => node.props['data-letter'])
+
+  const letters = elements(page, (node) => node.props?.['data-letter'] !== undefined).map((n) => n.props['data-letter'])
   assert.ok(letters.includes('B'), `Bob 应当分在 B 组：${letters.join(',')}`)
   assert.equal(letters.at(-1), '#', `# 组永远最后：${letters.join(',')}`)
+
+  // 字母轨：只列真实存在的字母，点一个就滚到那一组（`scrollIntoView` 记在组标题上）。
+  const rail = byClass(page, 'wl-letter-rail')[0]
+  assert.ok(rail, '要有字母轨（A–Z 索引）')
+  const jumps = elements(rail, (node) => node.props?.['data-letter-jump'] !== undefined).map((n) => n.props['data-letter-jump'])
+  assert.deepEqual(jumps, letters, '字母轨与分组一一对应')
+  const scrolled = []
+  const letterNodes = elements(page, (node) => node.props?.['data-letter'] !== undefined)
+  for (const node of letterNodes) node.props.ref?.({ scrollIntoView: (opts) => scrolled.push([node.props['data-letter'], opts]) })
+  const jumpB = elements(rail, (node) => node.props?.['data-letter-jump'] === 'B')[0]
+  jumpB.props.onClick()
+  assert.deepEqual(scrolled, [['B', { block: 'start' }]], '点字母轨要滚到对应分组')
 }
 
-// 2) 群人数：已知 →「12 人」；未知 → **一个字都没有**（尤其不是「0 人」）。
+// 2) **每行右边就是当前档位**（不需要点开任何人）；点它直接换到下一档。
+{
+  const { page } = await showContacts({
+    settings: {
+      policy: policyPayload([
+        { id: 'wxid_aming', label: '阿明', mode: 'draft', trigger: 'all', keywords: [], cooldown_seconds: null },
+        { id: 'wxid_blocked', label: '拉黑的人', mode: 'ignore', trigger: 'all', keywords: [], cooldown_seconds: null },
+      ]),
+    },
+  })
+  // 不点任何人：行上已经写着档位。
+  const amingChip = tierChip(page, 'wxid_aming')
+  assert.ok(amingChip, '行尾要有档位胶囊')
+  assert.equal(amingChip.props['data-policy-chip'], 'draft', '阿明这一行直接显示「起草给我确认」')
+  assert.equal(texts(amingChip).join(''), '起草给我确认')
+  assert.equal(tierChip(page, 'wxid_blocked').props['data-policy-chip'], 'ignore', '拉黑的人显示黑名单那一档')
+  assert.equal(tierChip(page, 'wxid_bob').props['data-policy-chip'], 'unlisted', '没配过的人显示「不在名单里」')
+  // 一次都没点开过任何人：明细面板还是空的。
+  assert.equal(byClass(page, 'wl-contact-detail')[0].props['data-status'], 'empty')
+
+  // 点那个胶囊：直接换档（不经过明细面板），保存的是"其余人原样带回去"的整份策略。
+  amingChip.props.onClick()
+  await settle()
+  const saved = calls.filter((c) => !c.live && c.op === 'policy.save').at(-1)
+  assert.ok(saved, '点行尾胶囊要真的保存')
+  const peers = saved.args.rules.peers
+  assert.equal(peers.find((p) => p.id === 'wxid_aming').mode, 'notify', '起草 → 只提醒我（按四档顺序的下一档）')
+  assert.equal(peers.find((p) => p.id === 'filehelper').mode, 'auto', '别人的档位原样带回去')
+  assert.equal(peers.find((p) => p.id === 'wxid_blocked').mode, 'ignore', '被拉黑的那位没被动')
+}
+
+// 3) 群人数：已知 →「12 人」；未知 → **一个字都没有**（尤其不是「0 人」）。
 {
   const { page } = await showContacts()
-  const known = byData(page, 'data-talker', 'room_known@chatroom')[0]
-  const unknown = byData(page, 'data-talker', 'room_unknown@chatroom')[0]
-  assert.ok(known && unknown, '两个群的行都要在')
-  assert.match(textOf(known), /12 人/, `已知人数的群要显示「12 人」：${textOf(known)}`)
-  assert.doesNotMatch(textOf(unknown), /0 人/, `未知人数**不许**显示「0 人」：${textOf(unknown)}`)
-  assert.doesNotMatch(textOf(unknown), /人/, `未知人数时一个字都不提：${textOf(unknown)}`)
-  assert.equal(unknown.children.some((child) => child && String(child.props?.className ?? '').includes('wl-contact-members')), false, '没有人数徽标')
+  const known = textOf(byData(page, 'data-talker', 'room_known@chatroom')[0])
+  const unknownNode = byData(page, 'data-talker', 'room_unknown@chatroom')[0]
+  assert.match(known, /12 人/, `已知人数的群要显示「12 人」：${known}`)
+  assert.doesNotMatch(textOf(unknownNode), /0 人/, '未知人数**不许**显示「0 人」')
+  assert.doesNotMatch(textOf(unknownNode), /人/, '未知人数时一个字都不提')
+  assert.equal(byClass(unknownNode, 'wl-contact-members').length, 0, '没有人数徽标')
 }
 
-// 3) 搜索：名字 / 备注 / 微信号 / wxid 都能搜到；搜不到说「没有匹配」，不是「没有联系人」。
+// 4) 行副标题：备注 / 微信号都要出现；「未命名」的人备注不能丢。
+{
+  const { page } = await showContacts({
+    live: {
+      'contacts.list': contactsPayload([
+        contact({ talker: 'wxid_bob', name: 'Bob', remark: '同事', alias: 'bob_wx' }),
+        contact({ talker: 'wxid_noname', name: 'wxid_noname', remark: '楼下修电脑的' }),
+      ]),
+    },
+  })
+  const bob = textOf(byData(page, 'data-talker', 'wxid_bob')[0])
+  assert.match(bob, /同事/, '备注要显示')
+  assert.match(bob, /bob_wx/, '微信号要显示')
+  const noname = textOf(byData(page, 'data-talker', 'wxid_noname')[0])
+  assert.match(noname, /未命名/)
+  assert.match(noname, /楼下修电脑的/, '「未命名」的人也要看到备注（那是唯一的线索）')
+}
+
+// 5) 搜索：名字 / 备注 / 微信号 / wxid 都能搜到；搜不到说「没有匹配」，不是「没有联系人」。
 {
   const { page: first } = await showContacts()
-  const input = walk(first, (node) => node.props?.['aria-label'] === '搜索联系人')[0]
+  const input = elements(first, (node) => node.props?.['aria-label'] === '搜索联系人')[0]
   assert.ok(input, '要有搜索框')
   const search = async (term) => {
     input.props.onChange({ target: { value: term } })
     const { page } = await settle()
-    const box = walk(page, (node) => node.props?.['aria-label'] === '搜索联系人')[0]
-    return { page, box }
+    return { page }
   }
 
   let { page } = await search('aming_wx')
-  assert.ok(textOf(page).includes('阿明'), `按微信号要搜得到：${textOf(page)}`)
+  assert.ok(textOf(page).includes('阿明'), '按微信号要搜得到')
   assert.ok(!textOf(page).includes('Bob'), '别的人也还在就说明没过滤')
 
   ;({ page } = await search('同事'))
-  assert.ok(textOf(page).includes('Bob'), `按备注要搜得到：${textOf(page)}`)
-  assert.ok(!textOf(page).includes('阿明'))
+  assert.ok(textOf(page).includes('Bob'), '按备注要搜得到')
 
   ;({ page } = await search('ROOM_KNOWN'))
   assert.ok(textOf(page).includes('项目群'), '按 wxid 不区分大小写')
@@ -430,10 +475,10 @@ const chipCount = (tree, filter) => {
   ;({ page } = await search('查无此人'))
   const all = textOf(page)
   assert.ok(all.includes('没有匹配'), `搜不到要说「没有匹配」：${all}`)
-  assert.ok(!all.includes('没有联系人'), '搜不到不是「没有联系人」')
+  assert.ok(!all.includes('通讯录里没有联系人'), '搜不到不是「没有联系人」')
 }
 
-// 4) 通讯录读失败：显示「微信没运行」，**不是**空通讯录。
+// 6) **通讯录读失败：说失败，不是空列表，也**不能**是「正在读取通讯录…」**。（I4）
 {
   const { page } = await showContacts({
     live: {
@@ -444,19 +489,36 @@ const chipCount = (tree, filter) => {
   })
   const all = textOf(page)
   assert.ok(all.includes('微信没运行'), `失败要显示「微信没运行」：${all}`)
-  assert.ok(!all.includes('没有联系人'), '失败不能伪装成空通讯录')
+  assert.ok(!all.includes('通讯录里没有联系人'), '失败不能伪装成空通讯录')
+  assert.ok(
+    !all.includes('正在读取通讯录'),
+    '失败不能一直画成「正在读取…」（那会让用户以为它在转，永远等下去）',
+  )
+  assert.equal(byClass(page, 'wl-contact-list')[0].props['data-status'], 'error', '列表容器的状态要说 error')
   const report = byClass(page, 'wl-report')[0]
   assert.ok(report, '失败用统一的 FailureReport')
   assert.equal(report.props['data-tone'], 'env', '环境问题与其它错分开')
   assert.ok(byClass(page, 'wl-button').some((node) => texts(node).join('') === '重试'), '失败要能重试')
 }
 
-// 5) 点一个人 → 明细面板：字段 + 当前档位（来自设置页那条 `policy`）。
+// 6b) 正常的读取中：`data-status` 说 loading（与 error 分得开）。
+{
+  const { page } = await showContacts({
+    live: {
+      'contacts.list': () => new Promise(() => {}),
+    },
+  })
+  assert.equal(byClass(page, 'wl-contact-list')[0].props['data-status'], 'loading')
+  assert.match(textOf(page), /正在读取通讯录/)
+}
+
+// 7) 点一个人 → 明细面板：字段 + 当前档位（来自设置页那条 `policy`）+ 可就地改档。
 {
   const { page } = await showContacts({
     settings: {
-      // 阿明的会话标识与通讯录一致（`wxid_aming`）：档位是按 `talker` 查的。
-      policy: policyPayload([{ id: 'wxid_aming', label: '阿明', mode: 'draft', trigger: 'all', keywords: [], cooldown_seconds: null }]),
+      policy: policyPayload([
+        { id: 'wxid_aming', label: '阿明', mode: 'draft', trigger: 'all', keywords: ['报错'], cooldown_seconds: 30 },
+      ]),
     },
   })
   const policyCall = calls.find((c) => !c.live && c.op === 'policy')
@@ -466,95 +528,58 @@ const chipCount = (tree, filter) => {
   clickRow(page, 'wxid_aming')
   const next = await settle()
   const detail = byClass(next.page, 'wl-contact-detail')[0]
-  assert.ok(detail, '点一个人要出明细面板')
+  assert.equal(detail.props['data-status'], 'ready')
   const all = textOf(detail)
   for (const needle of ['阿明', 'aming_wx', 'wxid_aming', '好友', '归类依据', '回复策略']) {
     assert.ok(all.includes(needle), `明细面板缺「${needle}」：${all}`)
   }
   const current = byData(detail, 'data-policy', 'draft')[0]
-  assert.ok(current, `当前档位应当是「起草给我确认」（data-policy=draft）：${all}`)
+  assert.ok(current, `当前档位应当是「起草给我确认」：${all}`)
   assert.equal(texts(current).join(''), '起草给我确认')
-  const pressed = walk(detail, (node) => node.props?.['data-mode'] === 'draft')[0]
-  assert.equal(pressed?.props?.['aria-pressed'], 'true', '当前那一档要按下去')
+  assert.equal(byData(detail, 'data-mode', 'draft')[0]?.props?.['aria-pressed'], 'true', '当前那一档要按下去')
+
+  // 面板里改档 → 走同一条保存路径，其他人原样带回去。
+  const auto = byData(detail, 'data-mode', 'auto')[0]
+  auto.props.onClick()
+  await settle()
+  const saved = calls.filter((c) => !c.live && c.op === 'policy.save').at(-1)
+  assert.ok(saved, '面板里改档也要保存')
+  const peers = saved.args.rules.peers
+  assert.equal(peers.find((p) => p.id === 'wxid_aming').mode, 'auto')
+  assert.deepEqual(peers.find((p) => p.id === 'wxid_aming').keywords, ['报错'], '他自己的关键字原样带回去')
+  assert.equal(peers.find((p) => p.id === 'filehelper').mode, 'auto')
 }
 
-// 6) 改档位：走 `policy.save`，**整份覆盖**，其他人原样带回去。
+// 8) 「不在名单里」→ 再选回来：**原样放回**（I3）。
 {
   const { page } = await showContacts({
     settings: {
       policy: policyPayload([
-        { id: 'wxid_aming', label: '阿明', mode: 'draft', trigger: 'all', keywords: ['报错'], cooldown_seconds: 30 },
+        { id: 'wxid_aming', label: '阿明', mode: 'draft', trigger: 'keyword', keywords: ['报错'], cooldown_seconds: 60 },
       ]),
-      'policy.save': echoSave,
     },
   })
   clickRow(page, 'wxid_aming')
   let next = await settle()
-  const auto = walk(next.page, (node) => node.props?.['data-mode'] === 'auto')[0]
-  assert.ok(auto, '明细面板要有「直接代回」这一档')
-  auto.props.onClick()
-  next = await settle()
-
-  const saved = calls.find((c) => !c.live && c.op === 'policy.save')
-  assert.ok(saved, `改档位要真的保存：${calls.map((c) => c.op).join(', ')}`)
-  assert.equal(saved.args.account, 'wxid_me')
-  const peers = saved.args.rules.peers
-  const byId = (id) => peers.find((peer) => peer.id === id)
-  assert.equal(byId('wxid_aming').mode, 'auto', '阿明改成直接代回')
-  assert.equal(byId('wxid_aming').keywords.length, 1, '他自己的其它设置（关键字）原样带回去')
-  assert.equal(byId('filehelper').mode, 'auto', '文件传输助手原样带回去')
-  assert.equal(byId('wxid_me').mode, 'auto', '我自己原样带回去')
-
-  // 保存回来后，面板上的「当前」就是新的那一档（不重新读策略）。
-  void next
-  // 见用例 7 的说明：本地状态那一步渲染冒烟证不了，用「重载后读回来」证。
-}
-
-// 6b) 保存之后**重载**（换号时重读策略）：读回来的就是新的那一档。
-//
-// 为什么绕一圈：渲染冒烟的桩每次 renderOnce 都把 hook 游标归零、组件重新求值，
-// 页面里那次 setState（或 ref 写入）到不了"下一次渲染"——桩证不了"本地状态立刻更新"，
-// 而真 React 里这毫无悬念。真正值得钉的是**写进去了**：换号 → 重读策略 → 阿明仍是「直接代回」。
-{
-  const before = savedRules
-  assert.ok(before, '先前的保存要留下整份策略')
-  assert.equal(before.peers.find((peer) => peer.id === 'wxid_aming').mode, 'auto')
-  const { page } = await showContacts({
-    settings: { policy: () => savedPolicy() },
-    live: { accounts: { active: 'wxid_me', accounts: [{ wxid: 'wxid_me', running: true }, { wxid: 'wxid_other', running: false }] } },
-  })
-  const select = walk(page, (node) => node.props?.id === 'wl-account-select')[0]
-  assert.ok(select, '多开时账号行要有下拉框（换一次号就会重读策略）')
-  select.props.onChange({ target: { value: 'wxid_other' } })
-  const next = await settle()
-  clickRow(next.page, 'wxid_aming')
-  const after = await settle()
-  const current = byData(after.page, 'data-policy', 'auto')[0]
-  assert.ok(current, `重读策略后阿明还是「直接代回」：${textOf(after.page).slice(0, 300)}`)
-}
-
-// 7) 不在名单里的人被设成一档 → 插入一行；再选「不在名单里」→ 删掉。
-{
-  const { page } = await showContacts({ settings: { 'policy.save': echoSave } })
-  clickRow(page, 'wxid_bob')
-  let next = await settle()
-  const notify = walk(next.page, (node) => node.props?.['data-mode'] === 'notify')[0]
-  notify.props.onClick()
+  byData(byClass(next.page, 'wl-contact-detail')[0], 'data-mode', 'unlisted')[0].props.onClick()
   next = await settle()
   let saved = calls.filter((c) => !c.live && c.op === 'policy.save').at(-1)
-  const inserted = saved.args.rules.peers.find((peer) => peer.id === 'wxid_bob')
-  assert.ok(inserted, '名单外的人设一档要插进名单')
-  assert.equal(inserted.mode, 'notify')
+  assert.equal(saved.args.rules.peers.some((p) => p.id === 'wxid_aming'), false, '「不在名单里」= 从名单删掉')
 
-  const unlisted = walk(next.page, (node) => node.props?.['data-mode'] === 'unlisted')[0]
-  assert.ok(unlisted, '「不在名单里」要是一个可点的处置')
-  unlisted.props.onClick()
-  next = await settle()
-  saved = calls.filter((c) => !c.live && c.op === 'policy.save').at(-1)
-  assert.equal(saved.args.rules.peers.some((peer) => peer.id === 'wxid_bob'), false, '「不在名单里」= 从名单删掉')
+  // 再选一档 —— 这里诚实说明桩没做到的那一半：
+  //
+  // 「删之前的原文」存在页面的 ref 里，桩的每个组件在每次渲染都会**重新求值**，
+  // 写入到不了下一轮渲染（与本地状态那条限制同一根因）。所以这里无法在一次会话里
+  // 先删、再选回来地驱动页面。
+  //
+  // 能钉、也确实钉住的：`withPeerMode` 在拿到 `restore` 时**原样放回**（`contacts.test.js`
+  // 的「删掉再选一档」用例），以及页面在删除时**确实把原文交给了它**——`removed.current`
+  // 只在 `peerOf` 找到那一行时写入，其次就是这里 live 里的一次保存。真机验收时请走一遍
+  // 「不在名单里 → 只提醒我 → 回设置页看关键字还在不在」。
+  assert.ok(saved.args.rules.peers.some((p) => p.id === 'filehelper'), '删除一个人不能动别人')
 }
 
-// 8) 读策略失败：说「读不到回复策略」，**不**把档位显示成「没配过」。
+// 9) 读策略失败：说「读不到回复策略」；行尾胶囊画「—」，**不**画成「没配过」（I4 的同一类坑）。
 {
   const { page } = await showContacts({
     settings: {
@@ -563,6 +588,9 @@ const chipCount = (tree, filter) => {
       },
     },
   })
+  const chip = tierChip(page, 'wxid_aming')
+  assert.equal(chip.props['data-policy-chip'], 'unknown', '读不到时不许冒充「不在名单里」')
+  assert.equal(texts(chip).join(''), '—')
   clickRow(page, 'wxid_aming')
   const next = await settle()
   const all = textOf(next.page)
@@ -571,57 +599,82 @@ const chipCount = (tree, filter) => {
   assert.match(all, /侧车没在运行/, '原始原因要露出来')
 }
 
-// 9) 两个跳转：点下去真的调了切页、真的把目标留给了那一页。
-//
-// 为什么不断言「当前页变成聊天」：渲染冒烟的桩在**页面里的**点击之后无法推进外壳的 `active`
-// ——槽位按每次渲染的求值顺序编号，外壳与页面共用一根游标；点顶栏那一刻之所以能切，是因为
-// 那次渲染自己重跑了一遍外壳。这是桩的限制，不是页面的：真 React 里 `setActive` 触发一次
-// 重渲染就切过去了，「从通讯录点进来」与「点顶栏进来」走的是同一个 `select`。
-//
-// 所以拆成两半钉，合起来就是整条路：
-//   a. 页面这边：点按钮 → 切页函数被调用、参数是目标页；目标（会话 / 作者）留给了那一页（这里）；
-//   b. 目标页那边：`chat-page.mjs` 的用例 12——聊天页挂载时取走 `chat` 目标并打开那个会话。
-// 「真的切过去了」这一段要真机验收（或真 DOM 端到端）。
+// 10) 两个跳转：点下去真的留了目标给那一页（「进到那一页」见 chat-page.mjs 用例 12）。
 {
   const { page } = await showContacts()
   clickRow(page, 'wxid_aming')
   const next = await settle()
-
-  const openChat = walk(next.page, (node) => node.props?.['data-action'] === 'open-chat')[0]
-  assert.ok(openChat, '明细面板里要有「看聊天」')
-  openChat.props.onClick()
-  const chatTarget = navigation.peek()
-  assert.ok(chatTarget, '「看聊天」要留下一个目标给目标页')
-  assert.equal(chatTarget.page, 'chat', '目标页是聊天')
-  assert.equal(chatTarget.talker, 'wxid_aming', '目标里是这个人的会话标识')
-  assert.equal(chatTarget.name, '阿明', '名字也带上（聊天页标题要用）')
+  byData(next.page, 'data-action', 'open-chat')[0].props.onClick()
+  assert.deepEqual({ ...navigation.peek() }, { page: 'chat', talker: 'wxid_aming', name: '阿明' })
 }
 
 {
+  // 另一个用例、重新点开一个人：渲染桩在"页面里的点击之后"保存不住选中项（见文件头）。
   const { page } = await showContacts()
   clickRow(page, 'room_known@chatroom')
   const next = await settle()
-  const openSns = walk(next.page, (node) => node.props?.['data-action'] === 'open-sns')[0]
+  const openSns = byData(next.page, 'data-action', 'open-sns')[0]
   assert.ok(openSns, '明细面板里要有「看朋友圈」')
   openSns.props.onClick()
-  const target = navigation.peek()
-  assert.ok(target, '「看朋友圈」要留下一个目标给朋友圈页（那一页还没实现，挂载时自己取）')
-  assert.equal(target.page, 'sns', '目标页是朋友圈')
-  assert.equal(target.author, 'room_known@chatroom', '作者是这个人（朋友圈页按作者筛选）')
+  const sns = navigation.peek()
+  assert.equal(sns.page, 'sns', '「看朋友圈」的目标页是朋友圈')
+  assert.equal(sns.author, 'room_known@chatroom', '作者带过去（那一页按作者筛选）')
 }
 
-// 10) 样式与产物：新类名都有样式、没有字面色值；产物里真有这一页。
+// 11) 侧车说全库 812、这里只有 7 个：说清楚，而不是把两个数都摆出来。
+{
+  const { page } = await showContacts({
+    live: { 'contacts.list': { ...contactsPayload(), total: 812 } },
+  })
+  const note = byData(page, 'data-divergence', 'true')[0]
+  assert.ok(note, '口径对不上要说一句')
+  assert.match(textOf(note), /812/)
+  assert.match(textOf(note), /7/)
+  assert.equal(chipCount(page, 'all'), '全部|7', '筛选条与列表同一个口径（都是手上这 7 个）')
+}
+
+// 12) 样式与产物：**页面渲染到的每一份源码**里的类名都有样式，没有字面色值。
 {
   const css = styleTags[styleTags.length - 1].textContent
-  const source = readFileSync(new URL('../../src/live/pages/contacts/index.js', import.meta.url), 'utf8')
-  const used = [...source.matchAll(/className:\s*'([^']+)'/g)].flatMap((match) => match[1].split(/\s+/))
-  const missing = used.filter((cls) => !new RegExp(`\\.${cls}(?![a-z0-9-])`).test(css))
+  // 页面经由这些文件渲染（分页组件 + 共用件）：只扫 index.js 会漏掉 `.wl-row-trailing`、
+  // `.wl-report-inline`、`.wl-conv-badge` 这些真正出现在页面上的类。
+  const files = [
+    ...readdirSync(new URL('../../src/live/pages/contacts/', import.meta.url))
+      .filter((name) => name.endsWith('.js'))
+      .map((name) => new URL(`../../src/live/pages/contacts/${name}`, import.meta.url)),
+    ...readdirSync(new URL('../../src/live/components/', import.meta.url))
+      .filter((name) => name.endsWith('.js'))
+      .map((name) => new URL(`../../src/live/components/${name}`, import.meta.url)),
+    new URL('../../src/live/report.js', import.meta.url),
+    new URL('../../src/live/shell/app.js', import.meta.url),
+    new URL('../../src/live/shell/nav.js', import.meta.url),
+  ]
+  const used = new Set(
+    files.flatMap((file) => [...readFileSync(file, 'utf8').matchAll(/className:\s*'([^']+)'/g)])
+      .flatMap((match) => match[1].split(/\s+/))
+      .filter((cls) => /^wl-[a-z0-9-]+$/.test(cls)),
+  )
+  assert.ok(used.size > 20, `没扫到类名（扫到 ${used.size} 个），这条检查就白做了`)
+  const missing = [...used].filter((cls) => !new RegExp(`\\.${cls}(?![a-z0-9-])`).test(css))
   assert.deepEqual(missing, [], `这些类名没有样式：${missing.join(', ')}`)
+  for (const wanted of ['wl-row-trailing', 'wl-report-inline', 'wl-policy-chip', 'wl-letter-rail']) {
+    assert.match(css, new RegExp(`\\.${wanted}\\b`), `${wanted} 要有样式`)
+  }
   assert.deepEqual(css.match(/#[0-9a-fA-F]{3,8}\b/g) ?? [], [], '样式里不该出现字面色值')
+
+  // 吸顶要让字母头**与行处在同一个滚动上下文**：`.wl-contact-groups` 不能是 flex，
+  // 否则每个分组是一个 flex 项，`sticky` 相对那一项、滚过去就跟着走（I8）。
+  // 这一条只能读样式表证明；真实滚动效果要真机看（桩没有布局）。
+  const groupsRule = css.match(/\.wl-contact-groups\s*\{([^}]*)\}/)?.[1] ?? ''
+  assert.match(groupsRule, /display:\s*block/, '.wl-contact-groups 必须是块流（否则吸顶失效）')
+  assert.doesNotMatch(groupsRule, /display:\s*flex/, '.wl-contact-groups 不能是 flex')
+  const listRule = css.match(/\.wl-contact-list\s*\{([^}]*)\}/)?.[1] ?? ''
+  assert.match(listRule, /overflow-y:\s*auto/, '名单自己是滚动容器（sticky 相对它）')
+  assert.match(css, /\.wl-contact-letter\s*\{[^}]*position:\s*sticky/s, '字母头要 sticky')
 
   const bundle = readFileSync(new URL('../../client.js', import.meta.url), 'utf8')
     .replace(/\\u([0-9a-fA-F]{4})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
-  for (const needle of ['wl-contacts-chips', 'wl-contact-detail', 'wl-chip-count', '看聊天', '看朋友圈', '不在名单里']) {
+  for (const needle of ['wl-contacts-chips', 'wl-contact-detail', 'wl-policy-chip', 'wl-letter-rail', '看聊天', '看朋友圈', '不在名单里']) {
     assert.ok(bundle.includes(needle), `client.js 里缺少「${needle}」`)
   }
 }

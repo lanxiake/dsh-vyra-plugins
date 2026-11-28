@@ -1,4 +1,4 @@
-// 通讯录页：**五类筛选条**（带全库条数）+ **字母索引** + **搜索** | 右边是**明细面板**。
+// 通讯录页：**五类筛选条**（带条数）+ **字母轨** + **搜索** | 右边是**明细面板**。
 //
 // ## 结构
 //
@@ -7,65 +7,66 @@
 //   ├── 筛选条            全部 / 好友 / 群聊 / 公众号 / 曾经的好友 / 黑名单，各带条数
 //   ├── 搜索框            按 名字 / 备注 / 微信号 / wxid 过滤（大小写不敏感）
 //   └── 两栏
-//       ├── 左：按字母分组的人（A–Z，其余归 #；群的群名旁边是人数）
-//       └── 右：ContactDetail
-//           ├── 字段表（名字、备注、微信号、会话标识、分类、群成员、归类依据…）
-//           ├── 回复策略：当前档位 + 四档 + 「不在名单里」
-//           └── 「看聊天」/「看朋友圈」两个跳转
+//       ├── 左：字母轨 | 按字母分组的人（每行尾是**当前回复策略档位**，点一下换档）
+//       └── 右：ContactDetail（字段表 / 回复策略四档 / 看聊天 / 看朋友圈）
 //
 // ## 几条不能踩的线
 //
-// 1. **失败不能画成空结果**：`contacts.list` 的失败走 `FailureReport`（「微信没运行」或侧车
-//    原文），只有真的 0 条才说「没有联系人」。读不到策略也是失败，不是「这个人没配过」。
-// 2. **群人数未知时一个字都不显示**：侧车数不出来时给 `memberCount: 0` + `Known:false`，
-//    真给 0 也当未知（微信群至少有一个群主）——这条在 `lib/live/contacts.js` 里定，
-//    本页只按 `memberCountLabel` 的结果画。**绝不显示「0 人」**。
-// 3. **档位只有一份数据**：明细面板的档位来自设置页那条 `policy` RPC（`src/live/policy.js`），
-//    改档位走 `policy.save`（整份覆盖，`withPeerMode` 负责把别人原样带回去）。不在这里
-//    另存一份「本地档位」——那会让两个页面各说各的。
-// 4. **跳转不进全局事件**：`navigate.js` 的 `goTo('chat', { talker })` 在模块里留一次性目标，
-//    聊天页挂载时取走；朋友圈页还没实现，同样留 `goTo('sns', { author })`，那一页挂载时
-//    自己决定怎么用（没有目标时正常显示）。
-// 5. **搜索与筛选是两条独立的线**：搜索在**当前筛选之内**过滤；清空搜索回到这个筛选的全量。
-import { h, useCallback, useEffect, useState } from '../../react.js'
+// 1. **档位就在行上**（设计 §5.5）：每行右侧一个胶囊显示这个人现在哪一档，**点一下直接换
+//    （不打开他）**。「要一个个点开才知道谁被拉黑了」的通讯录，不配叫把名单搬进了使用现场。
+//    胶囊与明细面板里的那一排是同一个件（`components/policy-chip.js`），不会两处说法不同。
+// 2. **一个口径**：筛选条的数与列表**都从手上这一批 `contacts` 算**。侧车的 `counts` 是全库数，
+//    只拿来对账——两边不一致时在一行字里说清「一共有 N、这里列出 M」，
+//    而不是筛选条写「好友 812」、点进去只有 40 个人。
+// 3. **失败不能画成空结果，也不能画成"还在读"**：`contacts.list` 失败走 `FailureReport`；
+//    「正在读取通讯录…」只在真的还在读时出现。列表容器带 `data-status`，测试据此钉住两者之别。
+// 4. **群人数未知时一个字都不显示**（`lib/live/contacts.js` 定的规矩），绝不显示「0 人」。
+// 5. **档位只有一份数据**：走设置页那条 `policy` / `policy.save`（`src/live/policy.js`）。
+//    把某人从名单里删掉之后再选一档，按**原来那一行原文**放回去（`withPeerMode` 的 `restore`）。
+// 6. **跳转不进全局事件**：`navigate.js` 留一次性目标，聊天页挂载时取走；朋友圈页还没实现。
+import { h, useCallback, useEffect, useRef, useState } from '../../react.js'
 import * as api from '../../api.js'
 import {
   CONTACT_TYPES,
   CONTACT_TYPE_LABELS,
+  categoryCounts,
   contactDisplayName,
   contactFields,
   contactsView,
+  countsMismatch,
   filterContacts,
   groupByLetter,
+  letterRail,
   memberCountLabel,
-  normalizeCounts,
 } from '../../../../lib/live/contacts.js'
 import { AccountBar, useAccount } from '../../components/account-bar.js'
 import { Avatar, ListRow } from '../../components/conversation-rows.js'
 import { useResetOnAccount } from '../../components/conversation-list.js'
+import { PolicyChip, PolicyChoices } from '../../components/policy-chip.js'
 import { goTo, takeTarget } from '../../navigate.js'
-import { EmptyState, FailureReport } from '../../report.js'
-import { settle, useRefState } from '../../state.js'
 import {
   MODE_OPTIONS,
   UNLISTED_LABEL,
   modeLabel,
   peerModeOf,
+  peerOf,
   readPolicy,
   savePolicy,
   withPeerMode,
 } from '../../policy.js'
+import { EmptyState, FailureReport } from '../../report.js'
+import { settle, useRefState } from '../../state.js'
 
 /** 筛选条的「全部」那一格（不是一个真实分类，所以不进 `CONTACT_TYPES`）。 */
 const ALL = 'all'
 
 /** 通讯录的数据状态：`{ status: 'idle'|'loading'|'ready'|'error', view, error }`。 */
-const INITIAL_CONTACTS = { status: 'loading', view: null, error: null }
+const INITIAL_CONTACTS = { status: 'idle', view: null, error: null }
 
 /**
  * 通讯录数据（`contacts.list`，一次全量）。换号或重试会重新读。
  *
- * 读回来后用 `contactsView` 归一：它把 `counts` 补成五键、把坏行剔掉、把五类分好；
+ * 读回来后用 `contactsView` 归一：它把 `counts` 补成五键、把坏行剔掉；
  * 形状不对就抛（`data.js` 那边已经验过一次，这里再验是因为缓存也可能被手改坏）。
  */
 function useContacts(account) {
@@ -101,26 +102,26 @@ function useContacts(account) {
   return { ...state, reload }
 }
 
-/** 回复策略的数据状态：`{ status, rules, account, error }`。 */
-const INITIAL_POLICY = { status: 'loading', rules: null, account: '', error: null }
+/** 回复策略的状态：`{ status, rules, account, error }`。 */
+const INITIAL_POLICY = { status: 'idle', rules: null, account: '', error: null }
 
 /**
- * 一个账号的回复策略（设置页那条 `policy` RPC）。
- *
- * **失败照实说**：`status: 'error'` 时明细面板显示「读不到回复策略」，而不是把所有人
- * 显示成「没配过」——后者会让用户以为自己的配置丢了。
+ * 一个账号的回复策略（设置页那条 `policy` RPC），外加**改一个人的档位**。
  *
  * **当前那一份存在 `ref` 里、每次渲染从它读**（`state` 只负责"该重渲染了"）：
- *   - 保存策略是"整份覆盖"，保住"最新那份"很重要——闭包里抓到旧的那份，下一次保存就会
- *     把别人的改动写回去；
- *   - 同时它也避开了渲染冒烟的状态桩在组件分层很深时槽位串掉的问题（`state.js` 文件头）。
- *     真 React 里两者的时序完全一样：写入 → `setState` → 重渲染 → 从 ref 读到新那份。
+ * 保存策略是"整份覆盖"——闭包里抓到旧的那份，下一次保存就会把别人的改动写回去。
+ * 这也避开了渲染冒烟的状态桩在组件分层很深时槽位串掉的问题（`state.js` 文件头）。
+ *
+ * 删人之前留一份原文（`restore`）：`policy.save` 落盘后用保存结果里的那一行覆盖它，
+ * 这样"不在名单里 → 再选一档"能把这个人**原样**放回去（触发词/关键字/冷却都不丢）。
  */
 function usePolicy(account) {
   const [rawState, setState] = useState()
   const state = settle(rawState, INITIAL_POLICY)
   const latest = useRefState(INITIAL_POLICY)
   const [reloadAt, setReloadAt] = useState(0)
+  /** 被删掉的那一行原文：`{ [小写 id]: peer }`。 */
+  const removed = useRefState({})
 
   const apply = useCallback((next) => {
     latest.current = next
@@ -148,22 +149,65 @@ function usePolicy(account) {
   }, [account, reloadAt, apply])
 
   const reload = useCallback(() => setReloadAt((at) => at + 1), [])
-  /** 保存成功后直接用返回值替换本地那一份（不重新读：刚写的这一份就是最新的）。 */
-  const replace = useCallback((next) => {
-    apply({ status: 'ready', rules: next.rules, account: next.account, error: null })
+
+  /**
+   * 改一个人的档位。成功返回 `null`，失败返回那个错误（调用方决定怎么显示）。
+   * @param {{ talker: string, name?: string }} who
+   * @param {string|null} mode `null` = 不在名单里
+   */
+  const setMode = useCallback(async (who, mode) => {
+    const current = latest.current
+    if (current.status !== 'ready') return new Error('回复策略还没读到，先等一下')
+    const rules = current.rules
+    const lower = String(who.talker ?? '').toLowerCase()
+    // ① 要删的人先留一份原文（再选回来时原样放回）。
+    const existing = peerOf(rules, who.talker)
+    if (mode === null && existing) removed.current = { ...removed.current, [lower]: existing }
+    try {
+      const next = await savePolicy(current.account, withPeerMode(rules, {
+        talker: who.talker,
+        name: who.name,
+        mode,
+        restore: removed.current[lower] ?? null,
+      }))
+      apply({ status: 'ready', rules: next.rules, account: next.account, error: null })
+      // ② 保存结果里这个人又有了：把"删之前的原文"更新成新的那一行（或者清掉）。
+      const kept = peerOf(next.rules, who.talker)
+      if (kept) removed.current = { ...removed.current, [lower]: { ...kept } }
+      return null
+    } catch (err) {
+      return err
+    }
   }, [apply])
-  // `state` 只是"该重渲染了"的信号；真正被读的是 `latest.current`（见上面的说明）。
-  void state
-  return { ...latest.current, reload, replace }
+
+  return { ...latest.current, reload, setMode }
 }
 
-/** 一行联系人：头像 + 名字 + 备注/微信号，群的后面跟人数。 */
-function ContactRow({ row, selected, onSelect }) {
+/**
+ * 一个人的副标题：备注 / 微信号（设计 §5.5「备注/昵称/别名」）。
+ *
+ * - 有名字的人：`备注 · 微信号 xxx`（两样都显示，缺哪样就只显示另一样）；
+ * - 「未命名」（侧车拿不到名字、`name` 回落成 wxid）的人：备注**顶上来当副标题**——
+ *   以前这种情况整行只剩「未命名」，备注就被丢掉了，而那正是唯一的线索。
+ */
+export function contactSubtitle(row) {
+  const unlisted = contactDisplayName(row) === '未命名'
+  const parts = []
+  if (!unlisted && row.remark && row.remark !== row.name) parts.push(row.remark)
+  if (unlisted && row.remark) parts.push(row.remark)
+  if (row.alias) parts.push(`微信号 ${row.alias}`)
+  return parts.join(' · ')
+}
+
+/** 一行联系人：头像 | 名字（+ 群人数）/ 备注·别名 | 当前回复策略档位（点一下换档）。 */
+function ContactRow({ row, selected, onSelect, tier, tierKnown, tierError, tierBusy, onCycleTier }) {
   const name = contactDisplayName(row)
-  const detail = row.remark && row.name !== row.remark ? row.remark : ''
   const members = memberCountLabel(row)
+  const subtitle = contactSubtitle(row)
   return h(ListRow, {
     talker: row.talker,
+    // 通讯录的列表不是 listbox（分组标题夹在中间），行就是普通列表项。
+    role: 'listitem',
     selected,
     title: name === '未命名' ? `${name}（${row.talker}）` : name,
     onSelect: () => onSelect(row),
@@ -173,12 +217,20 @@ function ContactRow({ row, selected, onSelect }) {
         h('span', { className: 'wl-conv-name' }, name),
         // 未知人数时这里是 `''`（`memberCountLabel` 定的），**不画**「0 人」。
         members ? h('span', { className: 'wl-contact-members' }, members) : null),
-      detail ? h('span', { className: 'wl-conv-last' }, detail) : null),
+      subtitle ? h('span', { className: 'wl-conv-last' }, subtitle) : null),
+    trailing: h(PolicyChip, {
+      mode: tier,
+      known: tierKnown,
+      error: tierError,
+      busy: tierBusy,
+      onClick: () => onCycleTier(row),
+    }),
   })
 }
 
 /** 筛选条：六个胶囊，各自带条数（好友 / 群聊 / 公众号 / 曾经的好友 / 黑名单 + 全部）。 */
-function FilterChips({ active, counts, total, onPick }) {
+function FilterChips({ active, counts, onPick }) {
+  const total = CONTACT_TYPES.reduce((sum, type) => sum + counts[type], 0)
   const items = [
     { key: ALL, label: '全部', count: total },
     ...CONTACT_TYPES.map((type) => ({ key: type, label: CONTACT_TYPE_LABELS[type], count: counts[type] })),
@@ -197,47 +249,47 @@ function FilterChips({ active, counts, total, onPick }) {
 }
 
 /**
- * 明细面板：字段表 + 回复策略 + 两个跳转。选中的人可以是左列里点的，也可以是
- * 「看聊天」跳进来时带的（`talker` + 名字）。
+ * 字母轨：只列**真实存在**的字母（`#` 永远最后），点一个就滚到那一组。
+ *
+ * @param {object} props
+ * @param {string[]} props.letters
+ * @param {(letter: string) => void} props.onJump
  */
-function ContactDetail({ contact, policy, onPolicySaved }) {
-  const [saving, setSaving] = useState(false)
-  const [rawSaveState, setSaveState] = useState()
-  const saveState = settle(rawSaveState, { status: 'idle', error: null })
-  const [notice, setNotice] = useState('')
+function LetterRail({ letters, onJump }) {
+  if (letters.length === 0) return null
+  return h('nav', { className: 'wl-letter-rail', 'aria-label': '按字母跳转' },
+    letters.map((letter) => h('button', {
+      key: letter,
+      type: 'button',
+      className: 'wl-letter-jump',
+      'data-letter-jump': letter,
+      title: `跳到 ${letter}`,
+      onClick: () => onJump(letter),
+    }, letter)))
+}
 
+/**
+ * 明细面板：字段表 + 回复策略 + 两个跳转。
+ *
+ * @param {object} props
+ * @param {object} props.contact 选中的那个人
+ * @param {object} props.policy `usePolicy()` 的返回值
+ * @param {string|null} props.current 这个人的当前档位
+ * @param {(mode: string|null) => void} props.onChoose
+ * @param {boolean} props.saving
+ * @param {Error|null} props.saveError
+ * @param {string} props.notice
+ * @param {(page: 'chat'|'sns') => void} props.onJumpPage
+ */
+function ContactDetail({ contact, policy, current, onChoose, saving, saveError, notice, onJumpPage }) {
   if (!contact) {
-    return h('div', { className: 'wl-pane wl-contact-detail' },
+    return h('div', { className: 'wl-pane wl-contact-detail', 'data-status': 'empty' },
       h(EmptyState, { text: '选一个联系人', hint: '左边点一个人，这里是他知道的全部，以及你怎么回他。' }))
   }
-
   const name = contactDisplayName(contact)
   const fields = contactFields(contact).filter((field) => field.value !== '')
-  const currentMode = policy.status === 'ready' ? peerModeOf(policy.rules, contact.talker) : null
 
-  const choose = async (mode) => {
-    if (policy.status !== 'ready' || saving) return
-    setSaving(true)
-    setSaveState({ status: 'saving', error: null, mode })
-    try {
-      const next = await savePolicy(policy.account, withPeerMode(policy.rules, {
-        talker: contact.talker,
-        name: contact.name,
-        mode,
-      }))
-      onPolicySaved(next)
-      setSaveState({ status: 'idle', error: null })
-      setNotice(`已改成「${mode === null ? UNLISTED_LABEL : modeLabel(mode)}」`)
-    } catch (err) {
-      // 失败不许悄悄吞掉：档位没改成功，用户必须知道（否则他会以为已经生效了）。
-      setSaveState({ status: 'error', error: err, mode })
-      setNotice('')
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  return h('div', { className: 'wl-pane wl-contact-detail' },
+  return h('div', { className: 'wl-pane wl-contact-detail', 'data-status': 'ready' },
     h('div', { className: 'wl-stream-title' }, name),
 
     h('dl', { className: 'wl-contact-fields' },
@@ -252,37 +304,18 @@ function ContactDetail({ contact, policy, onPolicySaved }) {
           error: policy.error,
           onRetry: policy.reload,
           title: '读不到回复策略',
+          retryLabel: '再读一次',
           className: 'wl-report-inline',
         })
         : h('p', { className: 'wl-contact-current' },
           '当前：',
-          h('strong', { className: 'wl-contact-current-value', 'data-policy': currentMode ?? 'unlisted' },
-            policy.status === 'ready' ? modeLabel(currentMode) : '读取中…')),
-      h('div', { className: 'wl-contact-modes', role: 'group', 'aria-label': '改成哪一档' },
-        MODE_OPTIONS.map((option) => h('button', {
-          key: option.value,
-          type: 'button',
-          className: 'wl-chip',
-          'data-mode': option.value,
-          'aria-pressed': currentMode === option.value ? 'true' : 'false',
-          disabled: saving || policy.status !== 'ready',
-          onClick: () => void choose(option.value),
-        }, option.label)),
-        // 「不在名单里」= 把这个人从名单删掉。它是一档**处置**，不是一档策略。
-        h('button', {
-          type: 'button',
-          className: 'wl-chip',
-          'data-mode': 'unlisted',
-          'aria-pressed': currentMode === null && policy.status === 'ready' ? 'true' : 'false',
-          disabled: saving || policy.status !== 'ready',
-          title: '把这个人从名单里去掉（名单外的人只会被「只提醒」或「不处理」）',
-          onClick: () => void choose(null),
-        }, '不在名单里')),
-      saveState.status === 'error'
+          h('strong', { className: 'wl-contact-current-value', 'data-policy': current ?? 'unlisted' },
+            policy.status === 'ready' ? modeLabel(current) : '读取中…')),
+      h(PolicyChoices, { status: policy.status, current, saving, onChoose }),
+      saveError
         ? h(FailureReport, {
-          error: saveState.error,
-          // 重试的是**刚才那一档**（不是当前档位：用户点的还没成功）。
-          onRetry: () => void choose(saveState.mode ?? currentMode),
+          error: saveError,
+          onRetry: () => onChoose(current),
           retryLabel: '再试一次',
           title: '回复策略没保存成功',
           className: 'wl-report-inline',
@@ -295,79 +328,160 @@ function ContactDetail({ contact, policy, onPolicySaved }) {
         type: 'button',
         className: 'wl-button',
         'data-action': 'open-chat',
-        onClick: () => {
-          const moved = goTo('chat', { talker: contact.talker, name: contact.name })
-          if (!moved) setNotice('主面板还没准备好，切不过去；稍等一下再点。')
-        },
+        onClick: () => onJumpPage('chat'),
       }, '看聊天'),
       h('button', {
         type: 'button',
         className: 'wl-button',
         'data-action': 'open-sns',
         title: '朋友圈页还没做好：现在只会切过去，并把这个人带过去',
-        onClick: () => {
-          const moved = goTo('sns', { author: contact.talker, name: contact.name })
-          if (!moved) setNotice('主面板还没准备好，切不过去；稍等一下再点。')
-        },
+        onClick: () => onJumpPage('sns'),
       }, '看朋友圈')))
 }
 
 export function Component() {
   const account = useAccount()
   /**
-   * 选中的人。初值是**从别的页跳进来时指定的那个**（目前没有别的页往通讯录跳，留好形状：
-   * `takeTarget('contacts')` 只取一次，之后的重渲染不会再被拽回来）。
+   * 选中的人。初值是**从别的页跳进来时指定的那个**（`takeTarget('contacts')` 只取一次；
+   * 目前没有别的页往通讯录跳，留好形状）。
    */
-  const [selected, setSelected] = useState(() => takeTarget('contacts'))
+  const [selected, setSelected] = useState(null)
+  // 目标只在**首次渲染**取一次。`ref` 在真 React 里只写一次；渲染冒烟的桩读不到槽位时
+  // 由 `useRefState` 兜一个本地的 —— 那里"首次渲染"与"每次渲染"本来就没有区别
+  // （桩不保存跨渲染状态），`takeTarget` 取过一次就没了，值在当次渲染里就用上了。
+  const takenTarget = useRefState(false)
+  if (!takenTarget.current) {
+    takenTarget.current = true
+    const target = takeTarget('contacts')
+    if (target?.talker) setSelected({ talker: target.talker, name: target.name })
+  }
   useResetOnAccount(account.active, selected, () => setSelected(null))
 
   const contacts = useContacts(account.active)
   const policy = usePolicy(account.active)
   const [filter, setFilter] = useState(ALL)
   const [query, setQuery] = useState('')
+  const [rawTierState, setTierState] = useState()
+  const tierState = settle(rawTierState, { saving: null, error: null, notice: '' })
+  const groupRefs = useRefState({})
 
   const view = contacts.view
-  // 筛选条要五类都在、且是**全库**条数；`view` 没到时用空表占位（计数显示 0 而不是「—」，
-  // 因为筛选条本身就是「还没读」的状态——列表那边会说「正在读取通讯录…」）。
-  const { counts } = normalizeCounts(view?.counts ?? null)
   const all = view?.contacts ?? []
+  // **一个口径**：筛选条与列表都按手上这一批算（见文件头第 2 条）。
+  const counts = categoryCounts(all)
+  const divergence = view ? countsMismatch(view, all) : null
   const inFilter = filter === ALL ? all : all.filter((row) => row.type === filter)
   const rows = filterContacts(inFilter, query)
   const groups = groupByLetter(rows)
-  // 选中的那个人可能已经不在这一批里（换号、重试后数据变了）：名字照样显示，
-  // 因为 `selected` 自带 `name`；要不要继续显示由用户决定（点别的人就换了）。
+  const rail = letterRail(groups)
   const current = selected && typeof selected === 'object' && selected.talker ? selected : null
 
+  const policyReady = policy.status === 'ready'
+  const tierOf = (talker) => (policyReady ? peerModeOf(policy.rules, talker) : null)
+
+  /** 改档位：明细面板与行尾胶囊走**同一条路**。 */
+  const choose = useCallback(async (contact, mode) => {
+    if (!contact?.talker) return
+    setTierState({ saving: contact.talker, error: null, notice: '' })
+    const err = await policy.setMode(contact, mode)
+    if (err) {
+      // 失败不许悄悄吞掉：档位没改成功，用户必须知道（否则他会以为已经生效了）。
+      setTierState({ saving: null, error: err, notice: '' })
+      return
+    }
+    setTierState({
+      saving: null,
+      error: null,
+      notice: `已改成「${mode === null ? UNLISTED_LABEL : modeLabel(mode)}」`,
+    })
+  }, [policy])
+
+  /**
+   * 行尾胶囊：按设计里四档的顺序换到**下一档**，最后一档之后是「不在名单里」
+   * （`MODE_OPTIONS` 就是那个顺序，见 `settings/vocabulary.js`）。
+   */
+  const cycleTier = useCallback((contact) => {
+    if (!policyReady || tierState.saving) return
+    const modes = [...MODE_OPTIONS.map((option) => option.value), null]
+    const index = modes.indexOf(tierOf(contact.talker))
+    void choose(contact, modes[(index + 1) % modes.length])
+  }, [choose, policyReady, tierState.saving, policy.rules]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const jumpPage = (page) => {
+    if (!current) return
+    const target = page === 'chat'
+      ? { talker: current.talker, name: current.name }
+      : { author: current.talker, name: current.name }
+    if (!goTo(page, target)) setTierState({ saving: null, error: null, notice: '主面板还没准备好，切不过去；稍等一下再点。' })
+  }
+
+  const jumpToLetter = (letter) => {
+    const node = groupRefs.current[letter]
+    if (node && typeof node.scrollIntoView === 'function') node.scrollIntoView({ block: 'start' })
+  }
+
+  const listStatus = !account.active
+    ? 'no-account'
+    : contacts.status === 'error'
+      ? 'error'
+      : contacts.status !== 'ready'
+        ? 'loading'
+        : 'ready'
+
   const body = () => {
-    if (!account.active) {
+    if (listStatus === 'no-account') {
       return h(EmptyState, { text: '还没有可以看的微信账号', hint: '先打开微信并登录。' })
     }
-    if (contacts.status === 'error') {
-      return h(FailureReport, { error: contacts.error, onRetry: contacts.reload })
+    if (listStatus === 'error') {
+      return h(FailureReport, {
+        error: contacts.error,
+        onRetry: contacts.reload,
+        className: 'wl-report-inline',
+      })
     }
-    if (contacts.status !== 'ready') {
+    if (listStatus === 'loading') {
       return h(EmptyState, { text: '正在读取通讯录…' })
     }
     if (all.length === 0) {
-      return h(EmptyState, { text: '没有联系人', hint: '这个账号的通讯录里一个人都没有。' })
+      return h(EmptyState, { text: '这个账号的通讯录里没有联系人', hint: '微信里还没加过好友或群。' })
     }
     if (rows.length === 0) {
       // 失败不会走到这里（上面已经拦下了）；这里是「真没有匹配」。
-      return h(EmptyState, {
-        text: query.trim() ? `没有匹配「${query.trim()}」的联系人` : `这个分类下没有联系人`,
-        hint: query.trim() ? '换个名字、备注或微信号再试；也可以先切回「全部」。' : '换一个分类看看。',
-      })
+      return query.trim()
+        ? h(EmptyState, {
+          text: `没有匹配「${query.trim()}」的联系人`,
+          hint: '换个名字、备注或微信号再试；也可以清空搜索。',
+        })
+        : h(EmptyState, {
+          text: `「${CONTACT_TYPE_LABELS[filter] ?? filter}」里没有联系人`,
+          hint: '换一个分类看看。',
+        })
     }
+    // **扁平的一列**（不是每组一个 flex 容器）：字母头要能在滚动容器里吸顶，
+    // 就必须与行处在同一个滚动上下文里——套一层 `display:flex` 的 `section`，
+    // `position: sticky` 相对的是那一格，滚出那一格它就跟着走了（见 styles.css 的说明）。
     return h('div', { className: 'wl-contact-groups' },
-      groups.map((group) => h('section', { className: 'wl-contact-group', key: group.letter },
-        h('h3', { className: 'wl-contact-letter', 'data-letter': group.letter }, group.letter),
-        h('div', { className: 'wl-rows', role: 'listbox', 'aria-label': `${group.letter} 开头的联系人` },
-          group.rows.map((row) => h(ContactRow, {
-            key: row.talker,
-            row,
-            selected: row.talker === current?.talker,
-            onSelect: setSelected,
-          }))))))
+      groups.flatMap((group) => [
+        h('h3', {
+          key: `letter-${group.letter}`,
+          className: 'wl-contact-letter',
+          'data-letter': group.letter,
+          ref: (node) => {
+            if (node) groupRefs.current[group.letter] = node
+          },
+        }, group.letter),
+        ...group.rows.map((row) => h(ContactRow, {
+          key: row.talker,
+          row,
+          selected: row.talker === current?.talker,
+          onSelect: setSelected,
+          tier: tierOf(row.talker),
+          tierKnown: policyReady,
+          tierError: policy.status === 'error' ? (policy.error?.message ?? String(policy.error)) : null,
+          tierBusy: tierState.saving === row.talker,
+          onCycleTier: cycleTier,
+        })),
+      ]))
   }
 
   return h('div', { className: 'wl-contacts' },
@@ -378,12 +492,7 @@ export function Component() {
       error: account.status === 'error' ? (account.error?.message ?? String(account.error)) : null,
       onPick: account.pick,
     }),
-    h(FilterChips, {
-      active: filter,
-      counts,
-      total: all.length,
-      onPick: (key) => setFilter(key),
-    }),
+    h(FilterChips, { active: filter, counts, onPick: setFilter }),
     h('label', { className: 'wl-contact-search' },
       h('input', {
         className: 'wl-search-input',
@@ -393,16 +502,19 @@ export function Component() {
         value: query,
         onChange: (event) => setQuery(event.target.value),
       })),
+    divergence ? h('p', { className: 'wl-contact-note', 'data-divergence': 'true' }, divergence) : null,
     h('div', { className: 'wl-contacts-body' },
-      h('div', { className: 'wl-pane wl-contact-list' },
-        // 这一行说明「看的是全库多少、手上几行」——侧车分页时两者不相等，别让人误会。
-        view && view.hasMore
-          ? h('p', { className: 'wl-contact-note' }, `这个号有 ${view.total} 个联系人，这里先列出 ${view.contacts.length} 个。`)
-          : null,
+      h('div', { className: 'wl-pane wl-contact-list', 'data-status': listStatus },
+        h(LetterRail, { letters: rail, onJump: jumpToLetter }),
         body()),
       h(ContactDetail, {
         contact: current,
         policy,
-        onPolicySaved: (next) => policy.replace(next),
+        current: current ? tierOf(current.talker) : null,
+        onChoose: (mode) => void choose(current, mode),
+        saving: Boolean(current && tierState.saving === current.talker),
+        saveError: tierState.error,
+        notice: tierState.notice,
+        onJumpPage: jumpPage,
       })))
 }
