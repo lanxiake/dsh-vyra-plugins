@@ -29,16 +29,25 @@
 // 在本仓库里直接 `node` 跑（不经过构建）时这个虚拟模块不存在，注册表为空、全部页面走占位——
 // 这正是单元测试期望的形态（它们只验注册结构，不验页面内容）。
 
-// 虚拟模块 id：由 `scripts/build-client.mjs` 提供，内容形如
-//   export const components = { chat: () => import('../pages/chat/index.js'), … }
+// 虚拟模块 id：由 `scripts/build-client.mjs` 提供。内容是**静态 import 的命名空间**，
+// 每个页面一条，形如：
+//
+//   import * as page_chat from "../pages/chat/index.js"
+//   export const components = { "chat": page_chat, … }
+//
 // 它不是一个文件路径；用这个看着不像路径的字符串，才不会与真实文件撞名。
 //
-// 用**静态** import：esbuild 在构建期把它解析成静态的 `import()`（懒加载，但仍是静态分析，
-// 浏览器端没有运行时拼路径）。不经过构建（直接 `node` 跑测试）时解析不到这个虚拟模块，
-// 注册表就是空的，所有页面走占位——这正是单元测试期望的形态。
+// **为什么必须是静态 `import * as`、而不是 `() => import(...)` 懒加载包装**：
+// 页面组件要在**同步渲染**里取到（`shell/pages.js` 的薄壳在渲染时调 `pageComponent(id)`），
+// 而 `() => import(...)` 返回的是 Promise（thenable）。同步渲染拿不到「已经加载完」的组件，
+// 只能把一个 thenable 当组件交给 React——React 会把它当**函数组件**渲染，画出来一片空。
+// 这个坑真的发生过（当时 11 页全部空白）。构建期一次性 `import * as` 就不存在这个窗口：
+// 模块在加载时就已经求值完，注册表里永远是**模块命名空间对象**，不是 Promise。
+//
+// 不经过构建（直接 `node` 跑测试）时解析不到这个虚拟模块，注册表就是空的，所有页面走占位。
 import { components } from 'wechat-live:page-components'
 
-/** 页面 id -> 组件模块。 */
+/** 页面 id -> 组件模块（命名空间对象）。 */
 const registry = components ?? {}
 
 /**

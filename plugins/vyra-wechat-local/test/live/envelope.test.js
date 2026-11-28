@@ -156,10 +156,12 @@ test('完全不认识的文本：internal_error + 原文保留', () => {
 
 test('不是 ERROR: 也不是 JSON 的 SidecarError 用自己的 code', () => {
   const err = new SidecarError('侧车进程退出（code=1, signal=null）', { code: 'exited' })
+  // 码优先：`exited` 是客户端侧的码，原文 `code=1, signal=null` 对用户没有意义，
+  // 换一句人话；码本身（页面据此决策）一字不改。
   assert.deepEqual(envelopeFromError(err), {
     ok: false,
     error_code: 'exited',
-    detail: '侧车进程退出（code=1, signal=null）',
+    detail: '微信侧车已退出',
   })
 })
 
@@ -183,4 +185,51 @@ test('没有 message 的对象也给出可读的 detail', () => {
     detail: '[object Object]',
   })
   assert.deepEqual(envelopeFromError({}), { ok: false, error_code: 'internal_error', detail: '[object Object]' })
+})
+
+// ---------------------------------------------------------------------------
+// `err.code` 是权威：message 被改写过也不能把明确的码吞成 internal_error
+//
+// `data.js` 的 `once()` 会给侧车错误的 message 前面补一句上下文（「读取会话列表失败」），
+// 补完就不再以 `ERROR: ` 开头。只按 message 判码的话，侧车没运行 / 超时这类**没有信封**的
+// 失败会掉进 internal_error 兜底，页面于是显示「工具内部出错（多半是 bug）」——把一个
+// 「去设置页点启动」的提示变成让用户去反馈 bug。
+// ---------------------------------------------------------------------------
+
+test('message 被补过上下文时，not_running 仍还原成 not_running', () => {
+  const err = new SidecarError('侧车未运行（读取会话列表）', { code: 'not_running' })
+  const out = envelopeFromError(err)
+  assert.equal(out.error_code, 'not_running')
+  assert.equal(out.detail, '微信侧车没在运行', '给用户一句人话，而不是内部原文')
+})
+
+test('timeout 不会因为 message 被改写而变成 internal_error', () => {
+  const err = new SidecarError('侧车在 30000ms 内没有回应（读取「wxid_a」的历史）', { code: 'timeout' })
+  const out = envelopeFromError(err)
+  assert.equal(out.error_code, 'timeout')
+  assert.match(out.detail, /侧车在 30000ms 内没有回应/, '认不出的客户端码仍保留原文')
+})
+
+test('侧车的码（bad_args 之外那三个）按码表补齐 stage 与建议', () => {
+  const notFound = envelopeFromError(new SidecarError('找不到这个会话（读取历史）', { code: 'target_not_found' }))
+  assert.equal(notFound.error_code, 'target_not_found')
+  assert.equal(notFound.stage, 'target')
+  assert.ok(notFound.suggestion)
+  const env = envelopeFromError(new SidecarError('环境没就绪（读取会话列表）', { code: 'env_not_ready' }))
+  assert.equal(env.error_code, 'env_not_ready')
+  assert.equal(env.stage, 'env')
+  assert.ok(env.suggestion)
+})
+
+test('tool_error 仍然交给 message 解析（码本身没有信息量）', () => {
+  // `data.js` 上一层补了上下文时，message 以补语结尾，`ERROR: ` 前缀仍在开头——
+  // 这种「前缀在、后缀多」的文本依旧要解析出侧车的码。
+  const err = new SidecarError('ERROR: EnvError: 环境前置检查未通过：微信未运行（读取会话列表）', { code: 'tool_error' })
+  assert.equal(envelopeFromError(err).error_code, 'env_not_ready')
+})
+
+test('信封对象优先于 err.code（信封自带最权威的码）', () => {
+  const err = new SidecarError('ignored', { code: 'not_running' })
+  Object.assign(err, ENVELOPE)
+  assert.deepEqual(envelopeFromError(err), ENVELOPE)
 })

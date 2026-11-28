@@ -1,22 +1,27 @@
-// 渲染冒烟：`chat-page.mjs` 是独立脚本（它自己组织断言、末尾打印 `chat-page ok`），
-// 这里包一层让它进 `node --test` 的发现范围，`npm test` 才会真的跑它。
+// 聊天页渲染冒烟测试的 `node:test` 包装。
 //
-// 为什么值得进套件：这是唯一一处**真的把主面板渲染出来**的检查——注册表没接上、
-// 页面组件掉成占位、样式漏注入，都只有这里能发现。
-import { spawnSync } from 'node:child_process'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+// 真正的断言在 `chat-page.mjs`（可以单独 `node test/live/chat-page.mjs` 跑，通过时打印一行）。
+// 这里只是让它进入标准测试门禁：`npm test` 会跑到这一条。
+//
+// 为什么必须进门禁：它是**唯一**验证「点会话能真的看到消息」的地方。曾经这个页面在点开会话后
+// 一直停在「正在读取聊天记录…」，而构建、类型、单元测试全都是绿的——因为没有任何一条测试
+// 真的把页面渲染一遍。脚本单独放着不跑，等于没有。
+//
+// 子进程跑而不是 `import './chat-page.mjs'`：那个脚本会重写 `globalThis.window / document /
+// fetch`（假宿主），在同一个进程里 import 会污染其它测试文件。
 import { test } from 'node:test'
-import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 
-const here = dirname(fileURLToPath(import.meta.url))
+const script = fileURLToPath(new URL('./chat-page.mjs', import.meta.url))
 
-test('聊天页能在桩渲染器里画出来（真组件、不是占位）', () => {
-  const result = spawnSync(process.execPath, [join(here, 'chat-page.mjs')], {
-    encoding: 'utf8',
-    cwd: join(here, '..', '..'),
-  })
+test('聊天页渲染冒烟（点会话看到消息、失败/空/缺字三种文案、样式类名齐全）', () => {
+  const result = spawnSync(process.execPath, [script], { encoding: 'utf8' })
   const output = `${result.stdout ?? ''}${result.stderr ?? ''}`
-  assert.equal(result.status, 0, `chat-page.mjs 退出码非 0：\n${output}`)
-  assert.match(result.stdout ?? '', /chat-page ok/, '脚本没有跑到结尾')
+  if (result.status !== 0) {
+    throw new Error(`chat-page.mjs 失败（exit ${result.status}）：\n${output}`)
+  }
+  if (!output.includes('chat-page ok')) {
+    throw new Error(`chat-page.mjs 没有跑到最后一行：\n${output}`)
+  }
 })

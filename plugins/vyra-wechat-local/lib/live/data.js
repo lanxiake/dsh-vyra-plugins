@@ -228,9 +228,9 @@ export function normalizeMessage(raw, fallbackTalker) {
   }
   const { fromMe } = senderOf(raw)
 
-  // 截断：侧车把长消息的 `text` 截到 400 字，`text_len` 是全文长度（判据），
-  // `text_more` 是后面那截（最多再 3600 字）。拿前 400 字当全文，正是「看不到就编」的同一个坑，
-  // 所以这里**留痕**（`truncated` / `textLen`），并把能给的后半截接上去。
+  // 长消息：侧车把 `text` 截到 400 字、`text_len` 声称全文多长、`text_more` 后面最多再 3600 字。
+  // 拿前 400 字当全文，正是「看不到就编」的同一个坑，所以这里把能给的后半截接上，
+  // 并把「手上这段有多长」与「侧车声称全文多长」分开交出去，让页面自己决定怎么提示。
   const text = typeof raw.text === 'string' ? raw.text : ''
   const fullLength = Number.isSafeInteger(raw.text_len) && raw.text_len > text.length ? raw.text_len : 0
   const more = fullLength && typeof raw.text_more === 'string' ? raw.text_more : ''
@@ -244,10 +244,18 @@ export function normalizeMessage(raw, fallbackTalker) {
     sender: senderName(talker, raw.sender, fromMe),
     name: typeof raw.name === 'string' ? raw.name.trim() : '',
     // —— 以下只给页面用，统计不读 ——
+    // `text` 是**手上能拿到的全部正文**：前段 + `text_more`（如果侧车给了）。
     text: text + more,
-    // 接了 `text_more` 仍是残缺的（侧车最多再给 3600 字），`truncated` 表示「这不是全文」
-    truncated: fullLength > 0,
-    textLen: fullLength || text.length,
+    // `truncated` = 侧车确实截了**且**补了后段（`text_len` 比前段长 + 有 `text_more`）。
+    // 只截不给后段的情况这边没法验证（见 `fullLength`），所以不声称残缺：
+    // 页面宁可不说，也不能对用户的消息说错话。
+    truncated: fullLength > 0 && more.length > 0,
+    // `textLen` = 这段正文的**实际长度**（不是侧车原话里的 `text_len`：那个对 u32 超长消息会
+    // 回绕，可能比前段还小）。
+    textLen: (text + more).length,
+    // 侧车声称的**全文**长度（只在比前段大时才可信，否则 `null`）。
+    // 页面用 `fullLength - textLen` 说「还有多少字没读到」；没有它就不提——不猜。
+    fullLength: fullLength || null,
     imageMd5: optionalText(raw.image_md5),
     imageName: optionalText(raw.image_name),
     videoMd5: optionalText(raw.video_md5),
@@ -257,7 +265,13 @@ export function normalizeMessage(raw, fallbackTalker) {
   }
 }
 
-/** 会话列表的一行（`list_sessions` 的数组元素）。未读数一律是数字，页面不会算出 NaN。 */
+/**
+ * 会话列表的一行（`list_sessions` 的数组元素）。未读数一律是数字，页面不会算出 NaN。
+ *
+ * `name` **可能就是一个 wxid**：侧车拿不到备注/昵称时给空串，这里回落成 `talker`。
+ * 回落成 talker 而不是「未命名」，是因为 talker 至少是唯一且真实存在的标识；
+ * 页面若想区分「真有名字」与「只有 id」，比对 `name === talker` 即可（`chat` 页就是这么做的）。
+ */
 function normalizeSession(entry) {
   const talker = typeof entry?.talker === 'string' ? entry.talker : ''
   if (!talker) throw new TypeError(`会话缺少 talker：${describe(entry)}`)
@@ -311,7 +325,14 @@ export function createData({ sidecar, cache, log } = {}) {
   /** 在途请求：`op + account + 参数` → Promise。失败不进表（见 `once`）。 */
   const inflight = new Map()
 
-  /** 完全相同的在途请求共用一个 Promise；结束（含失败）即清键，下一次重新打侧车。 */
+  /**
+   * 完全相同的在途请求共用一个 Promise；结束（含失败）即清键，下一次重新打侧车。
+   *
+   * 用 `then(settle, settle)` 而**不是** `finally`：`finally` 会把 rejection 再穿一遍，
+   * 这里只关心清键，成功与失败都清。也**不要**再补一个 `.catch(() => {})`——
+   * 每个调用方都在 `await` 这个 Promise，它会自己接住失败；再兜一层反而把
+   * 「谁接住了失败」藏起来。
+   */
   function once(op, account, args, run) {
     const key = `${op}\u0000${account}\u0000${JSON.stringify(args)}`
     const running = inflight.get(key)
@@ -322,18 +343,15 @@ export function createData({ sidecar, cache, log } = {}) {
       if (inflight.get(key) === pending) inflight.delete(key)
     }
     pending.then(settle, settle)
-    // 每个调用方自己接住失败；这里再兜一次，免得留下 unhandled rejection。
-    pending.catch(() => {})
     return { pending, owner: true }
   }
 
   /**
    * 调一次侧车并解包：带账号、丢弃 `version_warning`、失败抛出。
    *
-   * 返回值里 `owner` 标明这次是不是**自己**打的侧车：`owner: false` 表示结果与另一个在途请求
-   * 共用。调用方据此决定要不要做「按会话归一」这类**与调用方参数有关**的加工。那正是
-   * `JSON.stringify` 把它变成 `{}` 的那种值（`undefined` / 函数 / 符号），而共用只该发生在
-   * 参数完全相同的时候——所以「返回归一后的数组」一定要由 `owner: true` 那一方做。
+   * 返回值里的 `owner` 标明这次是不是**自己**打的侧车（`false` = 与另一个在途请求共用结果）。
+   * 目前所有 op 的**归一都与调用方参数无关**（会话行的 `talker` 由侧车自己带回来），所以没有
+   * 调用方用到它；留着是为了将来要按调用方参数加工时有话可依。
    */
   async function call(op, account, tool, args, context) {
     const { pending, owner } = once(op, account, args, async () => {
@@ -344,8 +362,9 @@ export function createData({ sidecar, cache, log } = {}) {
         if (warning) say(`${op}: 侧车告警：${String(warning)}`)
         return data
       } catch (err) {
-        // 侧车错误原样上抛（`envelopeFromError` 认它），只补一句「是哪一步」——
-        // 否则页面只看到一句 `ERROR: EnvError: …`，不知道是哪次调用。
+        // 侧车错误原样上抛，只补一句「是哪一步」——否则页面只看到一句 `ERROR: EnvError: …`，
+        // 不知道是哪次调用。**码不动**：`envelopeFromError` 现在按 `err.code` 优先还原，
+        // 改 message 不会把 `not_running` / `timeout` 这类码弄丢。
         if (err instanceof SidecarError) {
           err.message = `${err.message}（${context}）`
           throw err
@@ -472,5 +491,5 @@ export function createData({ sidecar, cache, log } = {}) {
     return sessionList(raw, '未读会话')
   }
 
-  return { inflight, sessions, history, search, unread, cache: cache ?? null }
+  return { sessions, history, search, unread, cache: cache ?? null }
 }

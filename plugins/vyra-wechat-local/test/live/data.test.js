@@ -289,8 +289,9 @@ test('归一后的消息就是 stats.js 的形状：talker/localId/time/fromMe/t
     name: '小王',
     text: '[图片 17KB]',
     truncated: false,
-    // 侧车没给 `text_len`（没截断）时，全文长度就是手上这段文本的长度。
+    // 侧车没给 `text_len`（没截断）：手上这段就是全部。
     textLen: 9,
+    fullLength: null,
     imageMd5: null,
     imageName: null,
     videoMd5: null,
@@ -310,9 +311,26 @@ test('长消息被侧车截断时要留痕：truncated + textLen，并把 text_m
   const page = await data.history('wxid_a', 'wxid_a', {})
   const [message] = page.messages
   assert.equal(message.truncated, true, '被截断必须能看出来，不能把前 400 字当全文')
-  assert.equal(message.textLen, 1200)
   assert.equal(message.text.length, 900, '侧车给的 text + text_more 应当都交出去')
   assert.equal(message.text.slice(0, 400), 'x'.repeat(400))
+  // `textLen` 是**这段正文的长度**（页面用 `textLen - text.length` 算「还差多少字」）。
+  // 侧车的 `text_len` 是全文长度，但它对 u32 超长消息（`text_len` 是原值 & 0xFFFFFFFF）
+  // 可能比前段还小——所以不能直接当成「全文多长」用，也不能拿它当 `textLen`。
+  assert.equal(message.textLen, 900)
+  // 侧车声称全文 1200，这一侧只有 900：页面据此说「还有 300 字未读到」。
+  assert.equal(message.fullLength, 1200)
+})
+
+test('侧车的 text_len 不可信（u32 回绕成比前段还小）时也不丢那 400 字', async () => {
+  // 真实形态：全文 2^32 + 100 字，`& 0xFFFFFFFF` 之后 `text_len === 100`。
+  const raw = rawMessage({ text: 'x'.repeat(400), text_len: 100 })
+  const { data } = dataWith({ read_history: () => textBlock(historyPage([raw])) })
+  const page = await data.history('wxid_a', 'wxid_a', {})
+  const [message] = page.messages
+  assert.equal(message.text.length, 400, '已经拿到的正文一个字都不能少')
+  assert.equal(message.textLen, 400)
+  assert.equal(message.fullLength, null, '侧车声称的全文比自己给的还短：这个数不可信，不给页面')
+  assert.equal(message.truncated, false, '侧车没给更多正文就不声称残缺（拿不准时宁可不说）')
 })
 
 test('text_len 不大于 text 时不算截断（不把正常消息标成截断）', async () => {

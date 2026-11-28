@@ -28,12 +28,9 @@ function placeholder(label) {
 /**
  * 11 个页面，按顶/底两栏排好顺序（顶在前）。
  *
- * **`Component` 必须是「渲染时才解析」的薄壳，不能在模块加载时把真正的组件固化下来。**
- * 注册表里的每一项是懒加载包装（`() => import('../pages/<id>/index.js')`），模块初始化
- * 那一刻它只返回一个 Promise；在这里同步调 `toComponent` 会把它判成「没有实现」，
- * 于是 11 页全部退回占位，页面看起来永远「建设中」。
- *
- * 薄壳在**渲染**时调用一次 `pageComponent(id)`，那时产物里那次 `import()` 早已完成。
+ * `Component` 是一个**薄壳**：渲染时才向注册表要真正的组件。注册表本身是静态导入的
+ * （见 `registry.js` 顶部），薄壳在这里的作用是把「没有实现」的兜底也留在渲染期，
+ * 让占位与真页面走同一条路径。
  */
 function lazyPage(id, label) {
   function Page() {

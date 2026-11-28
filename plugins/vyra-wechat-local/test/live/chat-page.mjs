@@ -185,8 +185,6 @@ const byClass = (tree, name) => elements(tree, (node) => String(node.props?.clas
 
 // ---- 夹具 ---------------------------------------------------------------------------
 
-// ccounts 这个 RPC 直接返回**数组**（不是 { active, accounts } 对象）。list_accounts 工具的
-// 形状才是后者；页面读的是数组。
 // `accounts` RPC 返回 `{ active, accounts }`：页面从 `active` 取当前账号、从 `accounts` 取清单。
 const ACCOUNTS = { active: 'wxid_me', accounts: [{ wxid: 'wxid_me', running: true }] }
 const SESSION_A = { talker: 'wxid_a', name: '小王', last: '在吗', unread: 2, ts: 1_768_459_200 }
@@ -318,26 +316,51 @@ async function showChat(setup) {
   const label = elements(result.shell, (node) => String(node.props?.className ?? '').includes('wl-content'))[0]
   assert.equal(label?.props?.['aria-label'], '聊天', '点「聊天」之后主面板必须停在聊天页')
   assert.ok(result.page, '当前页必须能渲染出树')
-  process.stdout.write('SHOW types ' + JSON.stringify(Object.keys(result.page ?? {})) + ' props ' + JSON.stringify(Object.keys(result.page?.props ?? {})) + String.fromCharCode(10))
-  const kids = (result.page?.children ?? []).map((c) => c?.props?.className ?? typeof c)
-  process.stdout.write('SHOW pageKids ' + JSON.stringify(kids) + String.fromCharCode(10))
-  process.stdout.write('SHOW text ' + texts(result.page).join('|').slice(0, 300) + String.fromCharCode(10))
   return result
 }
 
 /** 重渲染 + 等请求（点会话 / 翻页之后）。 */
 const rerender = () => settle()
 
+/**
+ * 点开一个会话，并断言**用户看到的是那个会话的消息**。
+ *
+ * 这是聊天页的主路径，以前出过一个很隐蔽的 bug：点会话之后 `history.read` 确实发了、
+ * 也回来了，但右侧仍停在「正在读取聊天记录…」——会话在账号那条线里被清掉了，
+ * 消息流拿到的 `conversation` 已经不是刚点的那一个。所以这里不从侧面断言「请求发过」，
+ * 而是从**渲染结果**断言：
+ *   - 右侧标题是该会话的显示名；
+ *   - 消息流里出现这个会话的消息正文；
+ *   - 页面上**没有**「正在读取聊天记录…」。
+ *
+ * @param {object} shown `showChat()` 的返回值
+ * @param {string} talker 要点开的会话
+ * @param {string} expectText 消息流里必须出现的正文
+ */
+async function openConversation(shown, talker, expectText) {
+  const row = elements(shown.page, (node) => node.props?.['data-talker'] === talker)[0]
+  assert.ok(row, `会话列表里要有 ${talker} 这一行`)
+  row.props.onClick()
+  const { page: tree } = await rerender()
+  const all = texts(tree).join('\n')
+  assert.ok(!all.includes('正在读取聊天记录…'), `点开 ${talker} 之后不能停在「正在读取聊天记录…」：${all}`)
+  assert.ok(all.includes(expectText), `点开 ${talker} 之后要看到它的消息「${expectText}」：${all}`)
+  return tree
+}
+
 // ---- 用例 ---------------------------------------------------------------------------
 
 // 1) 会话列表：名字、预览、未读点；没选会话时右侧提示。
 {
-  const { page: tree } = await showChat({
+  // 只带已知的 op：`accounts` 不在桩的默认答案里时，页面会走「读不到账号」那条分支，
+  // 账号行整块换成失败块——那样下面的会话断言看起来过了，实际测的是另一条路径。
+  const shown = await showChat({
     accounts: ACCOUNTS,
     'sessions.list': [SESSION_A, SESSION_G],
     'unread.list': [{ talker: 'wxid_a', name: '小王', last: '在吗', unread: 2, ts: 0 }],
     'history.read': page([]),
   })
+  const tree = shown.page
   const all = texts(tree).join('\n')
   assert.ok(all.includes('小王') && all.includes('项目群'), `会话都要列出来：${all}`)
   assert.ok(all.includes('在吗'), '最后一条预览要出现')
@@ -349,9 +372,10 @@ const rerender = () => settle()
   assert.ok(calls.some((c) => c.op === 'sessions.list' && c.args.account === 'wxid_me'))
 }
 
-// 2) 点会话 → 读历史；群消息标说话人、日期线、系统消息、图片/视频占位、语音、截断。
+// 2) **点会话 → 右侧就是它的消息**（不是「正在读取聊天记录…」）；群消息标说话人、日期线、
+//    系统消息、图片/视频占位、语音、长消息缺字提示。
 {
-  let { page: tree } = await showChat({
+  const shown = await showChat({
     accounts: ACCOUNTS,
     'sessions.list': [SESSION_G],
     'unread.list': [],
@@ -366,19 +390,24 @@ const rerender = () => settle()
         message({ talker: 'room@chatroom', localId: 4, time: 1_768_459_230, type: 'video', sender: '张三', videoMd5: 'c'.repeat(32), videoLen: 2048, text: '[视频 3 秒]' }),
         message({ talker: 'room@chatroom', localId: 5, time: 1_768_459_240, type: 'voice', sender: '张三', text: '[语音 3.2 秒]' }),
         message({ talker: 'room@chatroom', localId: 6, time: 1_768_459_250, type: 'system', text: '张三 撤回了一条消息' }),
-        message({ talker: 'room@chatroom', localId: 7, time: 1_768_459_260, sender: '李四', text: 'x'.repeat(400), truncated: true, textLen: 1200 }),
+        // 真缺字：侧车只带回 400 字（`text_more` 没填），归一后 `textLen` 就是 400 字，
+        // 所以提示「还有 800 字未读到」——这正是用户该被告诉的事。
+        message({ talker: 'room@chatroom', localId: 7, time: 1_768_459_260, sender: '李四', text: 'x'.repeat(400), truncated: true, textLen: 400 }),
         message({ talker: 'room@chatroom', localId: 8, time: 1_768_459_270, fromMe: true, sender: '我', text: '我说一句' }),
+        // `text_more` 已经把全文补齐（`data.js` 接好后 text 长度 === textLen）：不该有缺字提示。
+        message({ talker: 'room@chatroom', localId: 9, time: 1_768_459_280, sender: '王五', text: `${'y'.repeat(400)}${'z'.repeat(300)}`, truncated: true, textLen: 700 }),
+        // 全文 1200 字、侧车只带回 400 字、**没给 text_more**：页面手上只有 400 字，所以要
+        // 如实说「还有 800 字未读到」。`data.js` 对这种情况给的 `textLen` 就是手上这段的长度，
+        // 补全时 `chat/index.js` 按「侧车原话的 text_len − 已拿到」算出缺多少。
+        message({ talker: 'room@chatroom', localId: 10, time: 1_768_459_290, sender: '赵六', text: 'q'.repeat(400), truncated: true, textLen: 400, fullLength: 1200 }),
       ])
     },
   })
-  const row = byClass(tree, 'wl-conv')[0]
-  assert.ok(row, '会话行要渲染出来')
-  row.props.onClick()
-  tree = (await rerender()).page
+  const tree = await openConversation(shown, 'room@chatroom', '早上好')
   const all = texts(tree).join('\n')
   assert.ok(calls.some((c) => c.op === 'history.read' && c.args.talker === 'room@chatroom'), '点会话要真的去读历史')
-  assert.ok(all.includes('早上好') && all.includes('我说一句'), `消息正文要出现：${all}`)
-  assert.equal(byClass(tree, 'wl-msg-sender').length, 2, '连续同一个人说话只标一次名字')
+  assert.ok(all.includes('我说一句'), '我发的消息也要在')
+  assert.equal(byClass(tree, 'wl-msg-sender').length, 4, '连续同一个人说话只标一次名字（张三、李四、王五、赵六）')
   assert.ok(byClass(tree, 'wl-day').length >= 1, '要有日期线')
   assert.ok(all.includes('[语音]'), '语音显示 [语音]')
   assert.ok(all.includes('张三 撤回了一条消息'), '系统消息正文要出现')
@@ -388,16 +417,22 @@ const rerender = () => settle()
   assert.ok(media.some((node) => node.props['data-kind'] === 'image' && texts(node).join('').includes('图片')))
   assert.ok(media.some((node) => node.props['data-kind'] === 'video' && texts(node).join('').includes('视频')))
   assert.ok(texts(media[0]).join('').includes('a'.repeat(32)), '图片占位要带 md5')
-  const truncated = byClass(tree, 'wl-msg-truncated')
-  assert.equal(truncated.length, 1, '被截断的那条要标出来')
-  assert.ok(texts(truncated[0]).join('').includes('1200'), '要说明全文多长')
+  // 缺字提示：说**还差多少**，而不是谎称「只给了前 400 字」（`text_more` 已经补过一部分了）。
+  const shortened = byClass(tree, 'wl-msg-truncated')
+  assert.equal(shortened.length, 1, `只有真缺字的那一条要提示，实际 ${shortened.length} 条：${shortened.map((n) => texts(n).join('')).join(' / ')}`)
+  assert.ok(
+    texts(shortened[0]).join('').includes('还有 800 字未读到'),
+    `要说出还差多少字：${texts(shortened[0]).join('')}`,
+  )
+  // `text_more` 已经把全文补齐的那一条不能跟着喊「不全」。
+  assert.ok(!texts(tree).join('').includes('全文 700 字'), '全文补齐的消息不该提示缺字')
   assert.ok(all.includes('没有更早的消息了'), 'hasMore=false 时要说明到底了')
   assert.ok(byClass(tree, 'wl-msg-row').some((node) => node.props['data-mine'] === 'true'), '我发的消息有标记')
 }
 
 // 3) 翻页：滚到顶部（column-reverse 下 scrollTop === 0）会用 cursor 取更早一页。
 {
-  let { page: tree } = await showChat({
+  const shown = await showChat({
     accounts: ACCOUNTS,
     'sessions.list': [SESSION_A],
     'unread.list': [],
@@ -409,16 +444,13 @@ const rerender = () => settle()
       return page([message({ localId: 9, time: 1_768_459_200, text: '更早的一条' })], { cursor: 1_768_459_200, hasMore: false })
     },
   })
-  byClass(tree, 'wl-conv')[0].props.onClick()
-  tree = (await rerender()).page
-  assert.ok(texts(tree).join('').includes('最新一条'))
+  const tree = await openConversation(shown, 'wxid_a', '最新一条')
   assert.ok(texts(tree).join('').includes('滚到顶部加载更早的消息'), '还有更早的要提示')
   const stream = byClass(tree, 'wl-stream')[0]
   assert.ok(stream && typeof stream.props.onScroll === 'function', '消息流的滚动要接上')
   // 翻页本身由页面里的 `onScroll` 读到 `scrollTop === 0` 才触发；桩没有真实 DOM，
   // `ref.current` 也拿不到滚动态，所以这里只断言「滚动已接线 + 更早那一行的提示正确」。
   // 真正的滚动翻页由 data 层（`cursor`/`hasMore`）单测 + 真机验收覆盖。
-  assert.ok(texts(tree).join('').includes('滚到顶部加载更早的消息'), '滚到顶部会提示加载更早')
 }
 
 // 4) 失败（微信没运行）：显示「微信没运行」+ 下一步，**不是**空列表。
@@ -457,18 +489,21 @@ const rerender = () => settle()
   assert.ok(!all.includes('没有会话'))
 }
 
-// 6) 真·空会话：显示「这个会话没有消息」，与失败不同。
+// 6) 真·空会话：点开后显示「这个会话没有消息」，与失败不同。
 {
-  let { page: tree } = await showChat({
+  const shown = await showChat({
     accounts: ACCOUNTS,
     'sessions.list': [SESSION_A],
     'unread.list': [],
     'history.read': page([]),
   })
-  byClass(tree, 'wl-conv')[0].props.onClick()
-  tree = (await rerender()).page
+  const row = elements(shown.page, (node) => node.props?.['data-talker'] === 'wxid_a')[0]
+  assert.ok(row, '会话列表里要有 wxid_a 这一行')
+  row.props.onClick()
+  const { page: tree } = await rerender()
   const all = texts(tree).join('\n')
   assert.ok(all.includes('这个会话没有消息'), `空会话要有这句：${all}`)
+  assert.ok(!all.includes('正在读取聊天记录…'), '空会话不是「还在读」')
   assert.ok(!all.includes('微信没运行'))
   assert.equal(byClass(tree, 'wl-report').length, 0, '空不是错：不该出现失败块')
 }
@@ -486,25 +521,103 @@ const rerender = () => settle()
   assert.ok(!all.includes('微信没运行'))
 }
 
-// 8) 样式：只用 DSH 令牌，没有字面色值。
+// 8) **点会话的主路径必须扛得住反复点 / 来回切**（Critical 回归）。
+//
+// 曾经的 bug：点会话 → `history.read` 发出去也回来了 → 右侧仍停在「正在读取聊天记录…」，
+// 因为会话在账号那条线里被顺手清掉了（`onPick` 里无条件 `setSelected(null)`）。
+// 上面每个用例都已从渲染结果断言「看到的是这个会话的消息」，这一条再把它放大：
+// 连点两次同一个会话、切到另一个、再把当前账号原样回传一次，每次都要看到对的正文。
+{
+  const shown = await showChat({
+    accounts: ACCOUNTS,
+    'sessions.list': [SESSION_A, SESSION_G],
+    'unread.list': [],
+    'history.read': (args) => {
+      if (args.talker === 'room@chatroom') {
+        return page([message({ talker: 'room@chatroom', localId: 20, time: 1_768_459_400, text: '群里的消息' })])
+      }
+      return page([message({ talker: 'wxid_a', localId: 30, time: 1_768_459_400, text: '单聊的消息' })])
+    },
+  })
+
+  // 连点两次同一个会话：第二次不该把已经读到的内容打回「加载中」。
+  await openConversation(shown, 'room@chatroom', '群里的消息')
+  const again = elements(renderOnce().page, (node) => node.props?.['data-talker'] === 'room@chatroom')[0]
+  assert.ok(again, '点开之后会话行还在（列表不能因为选中的会话而消失）')
+  again.props.onClick()
+  const second = (await rerender()).page
+  const secondText = texts(second).join('\n')
+  assert.ok(!secondText.includes('正在读取聊天记录…'), `再点一次同一会话不能回到「正在读取」：${secondText}`)
+  assert.ok(secondText.includes('群里的消息'), '再点一次仍是这个群的消息')
+
+  // 切到另一个会话：换成另一段正文。
+  await openConversation({ page: second }, 'wxid_a', '单聊的消息')
+
+  // 账号那一侧**只负责换号**：把当前账号原样回传一次，不能把选中的会话清掉。
+  // （这正是原来的 Critical：`onPick` 里无条件 `setSelected(null)`，会话被点开就被清。）
+  // 注意 `AccountBar` 在只有一个账号时**只显示、不给下拉框**（多开才出现 `select`），
+  // 所以用例给两个账号：否则这段断言会因为找不到控件而静默跳过，等于没测。
+  {
+    const multi = await showChat({
+      accounts: { active: 'wxid_me', accounts: [{ wxid: 'wxid_me', running: true }, { wxid: 'wxid_other', running: true }] },
+      'sessions.list': [SESSION_A],
+      'unread.list': [],
+      'history.read': () => page([message({ localId: 30, time: 1_768_459_400, text: '单聊的消息' })]),
+    })
+    await openConversation(multi, 'wxid_a', '单聊的消息')
+    const accountSelect = elements(renderOnce().page, (node) => node.props?.id === 'wl-account-select')[0]
+    assert.ok(accountSelect, '多开时账号行要有下拉框')
+    // 回传**当前**账号（原值）：不该被当成换号。
+    accountSelect.props.onChange({ target: { value: 'wxid_me' } })
+    const afterSamePick = texts((await rerender()).page).join('\n')
+    assert.ok(!afterSamePick.includes('正在读取聊天记录…'), `回传同一个账号不能把会话清掉：${afterSamePick}`)
+    assert.ok(afterSamePick.includes('单聊的消息'), '回传同一个账号之后，正在看的会话还在')
+    // 真的换号：选中的会话必须清掉（它会属于另一个号的库）。
+    accountSelect.props.onChange({ target: { value: 'wxid_other' } })
+    const afterSwitch = texts((await rerender()).page).join('\n')
+    assert.ok(afterSwitch.includes('选一个会话'), `换号之后要回到「选一个会话」：${afterSwitch}`)
+  }
+}
+// 9) 样式：只用 DSH 令牌，没有字面色值。
 {
   // 每个用例都会 `applyPlugin()`，宿主的 `ctx.effect` 每 apply 一次就重新注入一次样式——
   // 那是插件的正常行为（卸载时由 effect 的清理函数摘掉），不是「注入了多份」。这条断言只
   // 关心**注入后**的那一份内容，所以取最后一份。
   assert.ok(styleTags.length >= 1, '样式要注入')
   const css = styleTags[styleTags.length - 1].textContent
-  for (const cls of ['wl-conv', 'wl-msg-bubble', 'wl-report', 'wl-stream', 'wl-media', 'wl-system']) {
-    assert.match(css, new RegExp(`\\.${cls}\\b`), `缺少样式 .${cls}`)
+  // 页面里出现的每一个 `wl-*` **类名**都要有样式：写死一份列表容易漏（`.wl-msg-list` 就漏过），
+  // 所以类名从**源码**里扫出来，而不是手写。只认真正的类名：`className` 里的实际名字
+  // （`wl-account-select` 是 `htmlFor`/`id`，不是类名，别算进来）。
+  const source = readFileSync(new URL('../../src/live/pages/chat/index.js', import.meta.url), 'utf8')
+  const used = new Set(
+    [...source.matchAll(/className:\s*'([^']+)'/g), ...source.matchAll(/className:\s*[`"]([^`"]+)[`"]/g)]
+      .flatMap((match) => match[1].split(/\s+/))
+      .filter((cls) => /^wl-[a-z0-9-]+$/.test(cls)),
+  )
+  assert.ok(used.size > 10, `没扫到类名（扫到 ${used.size} 个），这条检查就白做了`)
+  const missing = [...used].filter((cls) => !new RegExp(`\\.${cls}(?![a-z0-9-])`).test(css))
+  assert.deepEqual(missing, [], `这些类名没有样式：${missing.join(', ')}`)
+  for (const shared of ['wl-report', 'wl-empty']) {
+    assert.match(css, new RegExp(`\\.${shared}\\b`), `共用件 ${shared} 要有样式`)
   }
   const hexes = css.match(/#[0-9a-fA-F]{3,8}\b/g) ?? []
   assert.deepEqual(hexes, [], `样式里不该出现字面色值：${hexes.join(', ')}`)
 }
 
-// 9) 产物里真的打进了聊天页。
+// 9) 产物里真的打进了聊天页（文案与类名都在，说明这一页不是占位、也没被摇掉）。
 {
   const bundle = readFileSync(new URL('../../client.js', import.meta.url), 'utf8')
   const text = bundle.replace(/\\u([0-9a-fA-F]{4})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
-  for (const needle of ['这个会话没有消息', '内容不完整', '微信没运行', 'wl-msg-bubble', 'wl-conv-badge', '滚到顶部加载更早的消息']) {
+  for (const needle of [
+    '这个会话没有消息',
+    '还有 ',
+    '字未读到',
+    '微信没运行',
+    'wl-msg-bubble',
+    'wl-conv-badge',
+    'wl-msg-list',
+    '滚到顶部加载更早的消息',
+  ]) {
     assert.ok(text.includes(needle), `client.js 里缺少「${needle}」`)
   }
 }

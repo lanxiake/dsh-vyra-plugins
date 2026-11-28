@@ -557,6 +557,16 @@
   line-height: 16px;
 }
 
+/*
+ * 消息列表容器。它**不能**省：`column-reverse` 会把直接子项（就是它）先按 DOM 顺序排、
+ * 再把整块贴到底——没有这一层，每条消息是 `.wl-stream` 的直接子项，顺序就是「最新在最上面」。
+ * 所以这一层是给消息们一个**正常方向**的容器，滚动方向由 `.wl-stream` 负责。
+ */
+.wl-msg-list {
+  display: flex;
+  flex-direction: column;
+}
+
 /* 一条消息：左（对方）/ 右（我）。 */
 .wl-msg-row {
   display: flex;
@@ -624,7 +634,7 @@
   white-space: pre-wrap;
 }
 
-/* 被截断的长消息：正文后面跟一句「内容不完整」，不把前 400 字当全文。 */
+/* 长消息接不全时：正文后面跟一句「还有 N 字未读到」（全文时这一句不出现）。 */
 .wl-msg-truncated {
   display: block;
   margin-top: 2px;

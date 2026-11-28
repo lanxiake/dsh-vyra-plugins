@@ -127,12 +127,59 @@ export function parseErrorText(text) {
 }
 
 /**
+ * 工具层的码：这些是 `sidecar.py` / 工具**自己**的音讯，message 里不带任何信封。
+ *
+ * 子进程层的码（`not_running` / `exited` / `timeout` / `stopped` / `spawn_failed` /
+ * `aborted` / `bad_initialize` / `start_failed` / `bad_response`）**不在这里**：它们要么原文
+ * 就是一句人能读的话（进 `detail`，不该被当成码），要么是客户端自己的状态。
+ */
+export const TOOL_ERROR_CODES = new Set(['tool_error', 'internal_error', 'bad_args'])
+
+/** 认得出、但原文不该进 `detail` 的客户端侧码（原文另给一句可读的说明）。 */
+const CLIENT_CODE_DETAIL = {
+  not_running: '微信侧车没在运行',
+  stopped: '微信侧车已停止',
+  exited: '微信侧车已退出',
+  spawn_failed: '微信侧车启动失败',
+  start_failed: '微信侧车启动失败',
+  bad_initialize: '微信侧车没有返回工具清单',
+  aborted: '这次请求被取消了',
+}
+
+/**
+ * 从 `err.code` 直接还原信封：**码优先，message 次之**。
+ *
+ * 为什么要有这一步：`data.js` 的 `once()` 会在 message 前面补一句中文（「读取会话列表失败」
+ * 这类上下文），补完的文本就不再以 `ERROR: ` 开头——只按 message 判的话，
+ * `not_running` / `timeout` 这类**没有信封**的 `SidecarError` 会掉进 `internal_error` 兜底，
+ * 页面于是把「侧车没在运行」显示成「工具内部出错（多半是 bug）」，用户被指去反馈一个
+ * 根本不存在的 bug。**码本来就在 err 上**，没有理由再从文本里猜。
+ *
+ * - `tool_error` / `internal_error` / `bad_args` 是工具层的码：码本身没有信息量，交给 message 解析；
+ * - `env_not_ready` / `target_not_found` / `not_archived` 这三个侧车码按码表补齐 stage 与建议；
+ * - 其余可读的客户端码给一句固定的 detail，原文仍留在 `err.cause` / 调用方的日志里。
+ */
+function envelopeFromCode(err) {
+  const code = typeof err?.code === 'string' ? err.code : ''
+  if (!code || TOOL_ERROR_CODES.has(code)) return null
+  const stage = STAGE_BY_CODE[code]
+  if (stage) {
+    return { ok: false, error_code: code, detail: String(err.message ?? code).trim() || code, stage, suggestion: FIX_SUGGESTIONS[code] }
+  }
+  if (Object.hasOwn(CLIENT_CODE_DETAIL, code)) {
+    return { ok: false, error_code: code, detail: CLIENT_CODE_DETAIL[code] }
+  }
+  return null
+}
+
+/**
  * catch 路径的统一入口。
  *
  * 1. 抛出来的本身就是信封 → `pickEnvelope`；
- * 2. `err.message` 能解析（JSON 信封 / `ERROR:` 文本）→ 带上还原出的码与建议；
- * 3. 其它 `SidecarError`（`not_running` / `exited` / `timeout` / `spawn_failed`）→ 用它自带的 `code`；
- * 4. 兜底 `internal_error` / `stage: 'internal'` —— **原文一律留在 detail 里，绝不丢**。
+ * 2. `err.code` 是**明确的**码（见 `envelopeFromCode`）→ 按码还原，不再看 message；
+ * 3. `err.message` 能解析（JSON 信封 / `ERROR:` 文本）→ 带上还原出的码与建议；
+ * 4. 其它 `SidecarError`（`timeout` 等）→ 用它自带的 `code`；
+ * 5. 兜底 `internal_error` / `stage: 'internal'` —— **原文一律留在 detail 里，绝不丢**。
  */
 export function envelopeFromError(err) {
   if (err && typeof err === 'object') {
@@ -140,6 +187,8 @@ export function envelopeFromError(err) {
       const picked = pickEnvelope(err)
       if (picked.error_code) return picked
     }
+    const fromCode = envelopeFromCode(err)
+    if (fromCode) return fromCode
     const text = typeof err.message === 'string' ? err.message : ''
     const parsed = parseErrorText(text)
     // 解析出来的信封已带好码/阶段/建议（纯 JSON 信封自带这几项，`ERROR:` 形态由码表补齐）。

@@ -15,12 +15,14 @@
 // 2. **滚动到底部加载更早**：消息流的滚动条方向是「往上 = 更早」，容器用
 //    `column-reverse` 呈现，顶端（视觉上的最旧一条）滚到顶时按 `cursor` 取下一页，
 //    并在取回来后**保住视口**（不再跳回最新）。
-// 3. **长消息是截断的**：侧车把正文截到 400 字、`text_len` 是全文长度。归一后的
-//    `truncated` 为真时必须显示「内容不完整」，不能把前 400 字当成全文。
+// 3. **长消息可能真的缺字**：侧车把正文分两段给（`text` 前 400 字 + `text_more` 后段），
+//    `data.js` 已经接好；只有接完仍短于 `text_len` 时才提示「还有 N 字未读到」。
+//    只要提示了，就**不能**让用户以为看到的是全文——但也不能反过来，在已经全文时冤枉一条消息。
 // 4. **图片/视频本任务只做占位**（Task 6 接入 `/api/wechat-live/media`），
 //    语音显示 `[语音]`，系统消息是一条居中的灰行，其余显示「其他消息」。
 // 5. 页面状态（选中的会话、已翻到哪一页）**不落盘**：设计文档 §2.3 只落「上次看的是哪一页」。
-import { h, useCallback, useEffect, useMemo, useRef, useState } from '../../react.js'
+// 6. **点会话不能被「账号」这条线打断**：选中的会话只由会话行设置、由换号清掉（见 `Component`）。
+import { h, useCallback, useEffect, useRef, useState } from '../../react.js'
 import * as api from '../../api.js'
 import { dayKey } from '../../../../lib/live/stats.js'
 import { bytesLabel, clockOf, dayLabel, previewOf, sessionTimeLabel } from '../../format.js'
@@ -96,19 +98,29 @@ function Avatar({ name, talker }) {
   }, label)
 }
 
+/**
+ * 会话的显示名。
+ *
+ * `data.js` 在侧车没给名字时把 `name` 回落成 `talker`（wxid）。把 id 当名字显示，
+ * 用户看到的是「wxid_abc123」——那是**标识**不是人名。这里换成「未命名」，
+ * 并把 id 留在 `title` 里（悬停可见），真需要时还找得回来。
+ */
+const displayName = (row) => (row.name && row.name !== row.talker ? row.name : '未命名')
+
 function ConversationRow({ row, selected, onSelect }) {
+  const name = displayName(row)
   return h('button', {
     type: 'button',
     className: 'wl-conv',
     'data-talker': row.talker,
     'aria-current': selected ? 'true' : undefined,
-    title: row.name,
+    title: name === '未命名' ? `${name}（${row.talker}）` : row.name,
     onClick: () => onSelect(row),
   },
-    h(Avatar, { name: row.name, talker: row.talker }),
+    h(Avatar, { name: name === '未命名' ? row.talker : name, talker: row.talker }),
     h('span', { className: 'wl-conv-main' },
       h('span', { className: 'wl-conv-head' },
-        h('span', { className: 'wl-conv-name' }, row.name),
+        h('span', { className: 'wl-conv-name' }, name),
         h('span', { className: 'wl-conv-time' }, sessionTimeLabel(row.ts))),
       h('span', { className: 'wl-conv-last' }, previewOf(row.last) || '（没有预览）')),
     row.unread > 0
@@ -263,16 +275,36 @@ function useStream(account, talker) {
   return { ...state, loadOlder, reload }
 }
 
-/** 正文 + 「内容不完整」标记（侧车截断时必须有）。 */
+/**
+ * 消息的长度与完整性。
+ *
+ * 侧车把长消息分两段给：`text` 前 400 字、`text_more` 后面最多再 3600 字，`text_len` 是
+ * **侧车声称的全文字数**。`data.js` 已经把两段接好，并给出两个长度：
+ *   - `textLen`：我们手上这段正文的实际长度；
+ *   - `fullLength`：侧车声称的全文长度（只在比前段大时才给，否则 `null`）。
+ *
+ * 所以提示只在**确实知道还差多少**时说：
+ *   - 拿全了（`textLen >= fullLength`）或没有可信的全文长度 → **一个字都不提**；
+ *   - 知道还差多少 →「还有 N 字未读到」。
+ *
+ * 以前这里写死成「侧车只给了前 400 字」并永远提示——在 `text_more` 已经补齐、或刚好
+ * 只拿到 400 字全文的情况下，那都是在说假话。拿不准时宁可不提，也不猜。
+ */
+function textLengthNote(message) {
+  const shown = typeof message.textLen === 'number' && message.textLen > 0
+    ? message.textLen
+    : (message.text ?? '').length
+  const full = typeof message.fullLength === 'number' && message.fullLength > shown ? message.fullLength : 0
+  if (full > shown) return `还有 ${full - shown} 字未读到（全文 ${full} 字）`
+  return ''
+}
+
+/** 正文 + 「还有 N 字未读到」（真缺字时才出现）。 */
 function MessageText({ message }) {
+  const note = textLengthNote(message)
   return h('div', { className: 'wl-msg-text' },
     message.text ? h('span', null, message.text) : null,
-    message.truncated
-      ? h('span', {
-        className: 'wl-msg-truncated',
-        title: `侧车只给了前 ${message.text.length} 字，全文 ${message.textLen} 字`,
-      }, `（内容不完整：全文 ${message.textLen} 字）`)
-      : null)
+    note ? h('span', { className: 'wl-msg-truncated', title: '侧车一次只能带出全文的一部分' }, `（${note}）`) : null)
 }
 
 /** 图片 / 视频的占位：Task 6 接真实媒体后这里换成 `<img>` / `<video>`。 */
@@ -395,6 +427,7 @@ function StreamHeader({ stream, conversation }) {
 function MessageStream({ account, conversation, stream, now }) {
   const scroller = useRef(null)
   const nearTop = useRef(false)
+  const title = conversation ? displayName(conversation) : ''
 
   // 滚到视觉上的顶端（= 数组开头，`scrollTop === 0` 在 column-reverse 下就是最旧的）
   // 附近时自动翻上一页。用 scroll 事件而不是 IntersectionObserver：容器本身就是滚动体，
@@ -424,16 +457,16 @@ function MessageStream({ account, conversation, stream, now }) {
   }
   if (stream.status === 'loading' || stream.status === 'idle') {
     return h('div', { className: 'wl-pane wl-stream-pane' },
-      h('div', { className: 'wl-stream-title' }, conversation.name),
+      h('div', { className: 'wl-stream-title' }, title),
       h(EmptyState, { text: '正在读取聊天记录…' }))
   }
   if (stream.status === 'error') {
     return h('div', { className: 'wl-pane wl-stream-pane' },
-      h('div', { className: 'wl-stream-title' }, conversation.name),
+      h('div', { className: 'wl-stream-title' }, title),
       h(FailureReport, { error: stream.error, onRetry: stream.reload }))
   }
   return h('div', { className: 'wl-pane wl-stream-pane' },
-    h('div', { className: 'wl-stream-title' }, conversation.name),
+    h('div', { className: 'wl-stream-title' }, title),
     stream.messages.length === 0
       ? h(EmptyState, { text: '这个会话没有消息' })
       : h('div', {
@@ -441,7 +474,7 @@ function MessageStream({ account, conversation, stream, now }) {
         ref: scroller,
         onScroll,
         role: 'log',
-        'aria-label': `${conversation.name} 的聊天记录`,
+        'aria-label': `${title} 的聊天记录`,
       },
         h(StreamHeader, { stream, conversation }),
         h(MessageList, { messages: stream.messages, group: isGroup(conversation.talker), now })))
@@ -454,6 +487,11 @@ function MessageStream({ account, conversation, stream, now }) {
 /**
  * 账号：默认侧车里「当前选中的」那个（`active`），切号后页面自己记。
  * 账号清单读不到时 `active` 仍可能来自侧车——一并如实显示。
+ *
+ * `pick` **只在换号时真的动状态**：传进来的就是当前账号（比如某个回调把当前值原样回传）
+ * 就直接忽略。`useConversations` / `useStream` 的 effect 依赖 `account`，一次「设成同一个值」
+ * 的 setState 被 React 弹掉不会重跑 effect，但会让页面在「以为换号了」与「其实没换」之间
+ * 出现两次来源不同的状态——会话被点开时右侧停在「正在读取聊天记录…」就是这么来的。
  */
 function useAccount() {
   const [state, setState] = useState({ status: 'loading', accounts: [], active: null, error: null })
@@ -477,16 +515,31 @@ function useAccount() {
   }, [])
 
   const active = picked ?? state.active
-  return { ...state, active, pick: setPicked }
+  /** 换号；和当前一样就什么都不做（见上面的注释）。 */
+  const pick = useCallback((wxid) => {
+    if (typeof wxid !== 'string' || !wxid) return
+    setPicked((previous) => (previous === wxid ? previous : wxid))
+  }, [])
+  return { ...state, active, pick }
 }
 
 export function Component() {
   const account = useAccount()
-  const conversations = useConversations(account.active)
   const [selected, setSelected] = useState(null)
+  // **换号才清掉选中的会话**：会话属于某个账号的库，换号后旧的 talker 不再有意义。
+  // 判断放在渲染期（与本轮 `active` 比较）而不是回调里：回调只知道自己的入参，不知道
+  // 会话行点击也会走到它——那正是「点开会话又被清掉、右侧一直转圈」的来源。
+  const previousAccount = useRef(account.active)
+  if (previousAccount.current !== account.active) {
+    previousAccount.current = account.active
+    if (selected !== null) setSelected(null)
+  }
+  const conversations = useConversations(account.active)
   const stream = useStream(account.active, selected?.talker ?? null)
-  // 日期线要一个「现在」：一次渲染内一致，免得同一屏里两条「今天」差了半天。
-  const now = useMemo(() => Date.now() / 1000, [stream.messages])
+  // 日期线（「今天 / 昨天」）与 `sessionTimeLabel` 都要一个「现在」。**每次渲染重新读**：
+  // 页面本来就活不了几十秒，冻结一次反而会让「今天」在跨零点后继续显示错的那天。
+  // 不抽成 state / 定时器：那是 Task 2 的「活跃时段」之类才需要的精度。
+  const now = Date.now() / 1000
   // 「环境没就绪」时页面顶上说明一次：列表与消息流各自的失败也各有提示，不互相顶替。
   const conversation = selected
   const envFailure = [conversations.error, stream.error].find((err) => isEnvFailure(err)) ?? null
@@ -499,11 +552,8 @@ export function Component() {
         accounts: account.accounts,
         active: account.active,
         error: null,
-        onPick: (wxid) => {
-          account.pick(wxid)
-          // 换号 = 换库：旧的会话与消息都不属于这个号了，清掉。
-          setSelected(null)
-        },
+        // 只负责换号：**绝不**碰选中的会话（清会话看上面那个 `previousAccount` 判断）。
+        onPick: account.pick,
       }),
     envFailure && conversations.status !== 'error'
       ? h('div', { className: 'wl-chat-banner' },
