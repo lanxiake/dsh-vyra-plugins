@@ -102,6 +102,48 @@ const cssLfPlugin = {
   },
 }
 
+/**
+ * 浏览器产物里不能有 Node 内建模块（`node:crypto` 之类）。
+ *
+ * 为什么需要它：`lib/live/agent.js` 是**两半共用**的——页面要 `import` 它的 `buildScopePrompt`
+ * （预览的那段话必须与 Host 真的投递出去的那段**逐字相同**），而它同时要 `randomUUID` 去建
+ * 会话 / 投递。把整份文件做成一个「浏览器版」是错的（两份构造迟早跑偏），所以这里按
+ * **说明符**把那几个只在 Host 用的 import 去掉：`from 'node:…'` 那一行与 `'node:…'` 那个
+ * 说明符本身。被去掉的绑定只出现在 Host 专用的函数里（`openScope` / `withTimeout` /
+ * `createAgentBridge`），既然那些函数在浏览器里不可达，esbuild 的 tree-shaking 会把它们
+ * 连同对已删绑定的引用一起删掉——真有谁在浏览器可达的路径上用到它，构建会当场报
+ * 「符号未定义」而不是安静地打出一个坏包。
+ *
+ * ⚠️ 只认**字面量**说明符。别把 `import` 改成 `await import(...)` 之类：那一层是运行期，
+ * 会给 `lib/live/rpc.js` 引入一个顶层 `await`，把整条链悄悄变成 async 模块。
+ */
+const NODE_BUILTIN_SOURCE = /^node:[a-z_/]+$/
+const nodeBuiltinPlugin = {
+  name: 'drop-node-builtin-for-browser',
+  setup(buildApi) {
+    // 带命名导入的写法（`import { x } from 'node:…'`）：把**整行**删掉，只留一个换行
+    // （行数不变，报错里的行号还对得上）。别把它换成一个空模块——esbuild 会先核对
+    // 命名导出，`No matching export` 一样会红。
+    buildApi.onLoad({ filter: /\.(?:m?js|jsx)$/ }, async (args) => {
+      const source = await readFile(args.path, 'utf8')
+      if (!/from\s+['"]node:/u.test(source)) return undefined
+      return {
+        contents: source.replace(/^[ \t]*import\s*\{[^}]*\}\s*from\s*['"]node:[^'"]+['"]\s*;?[ \t]*\r?\n/gmu, '\n'),
+        loader: 'js',
+      }
+    })
+    // 兜底：任何漏网的 `node:` 说明符变成一个空模块（别让它一路报「找不到」）。
+    buildApi.onResolve({ filter: NODE_BUILTIN_SOURCE }, (args) => ({
+      path: args.path,
+      namespace: 'node-builtin',
+    }))
+    buildApi.onLoad({ filter: /.*/, namespace: 'node-builtin' }, () => ({
+      contents: 'export default {}',
+      loader: 'js',
+    }))
+  },
+}
+
 const result = await build({
   entryPoints: [join(root, 'src/live/entry.js')],
   outfile: outFile,
@@ -111,7 +153,7 @@ const result = await build({
   target: ['chrome100', 'safari15', 'firefox100'],
   external: ['react', 'react-dom', 'react-dom/client'],
   loader: { '.css': 'text' },
-  plugins: [cssLfPlugin, pageRegistryPlugin],
+  plugins: [cssLfPlugin, pageRegistryPlugin, nodeBuiltinPlugin],
   define: { 'process.env.NODE_ENV': '"production"' },
   legalComments: 'inline',
   treeShaking: true,
