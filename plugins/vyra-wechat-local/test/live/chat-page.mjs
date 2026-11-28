@@ -86,6 +86,11 @@ const React = {
     internals.effects.push(index)
     if (changed) internals.ran.delete(index)
   },
+  // `useState` 的**初值函数**在真 React 里是惰性的：只在首次挂载时跑一次。桩里也照做——
+  // 否则每次渲染都会求值它（`takeTarget` 这类"只读一次"的东西会被反复调用）。
+  __lazyState(initial) {
+    return typeof initial === 'function' ? initial() : initial
+  },
   useMemo: (fn) => fn(),
   useCallback: (fn) => fn,
   useRef(value) {
@@ -149,6 +154,9 @@ globalThis.fetch = async (url, init) => {
       suggestion: err.suggestion,
     }),
   })
+  // 真 Host 会把 `ui.set` 落盘、下次 `ui.get` 读回它。桩里用同一份记忆——否则"重新挂载"
+  // 时外壳恢复的是旧的那一页（刚切过去又跳回去），与真实行为不一致。
+  if (op === 'ui.set' && args?.page && answers['ui.get'] !== undefined) answers['ui.get'] = { page: args.page }
   if (!answer) return failure(new Error(`测试没有安排 op ${op}`))
   try {
     const data = typeof answer === 'function' ? await answer(args) : answer
@@ -892,6 +900,56 @@ async function openConversation(shown, talker, expectText) {
   assert.equal(transcribeCall.args.localId, 31)
   assert.equal(transcribeCall.args.ts, 1_768_459_400)
   assert.ok(calls.some((c) => c.op === 'voice.model'), '转写之前要先看模型状态')
+}
+
+// 12) **从别的页跳进来**：`navigate.js` 的 `goTo` / `takeTarget` 契约 + 聊天页的「目标 → 会话」映射。
+//
+// 这是通讯录页「看聊天」的另一半（那一半在 `contacts-page.mjs` 的用例 9：点按钮 → 留目标）。
+//
+// 为什么不在页面渲染结果上断言「打开的就是那个会话」：渲染冒烟的桩每次 `renderOnce` 都把
+// 组件重新求值、写回的 hook 槽位到不了下一轮渲染——任何**挂载之后**的状态变更（effect 里的
+// `setSelected`、渲染期写 ref、惰性初值）都收不到。真 React 里那一段是常规写法，桩里证不了。
+// 所以这里钉两件**桩能诚实证明**的事：
+//   a. 契约本身：`goTo` 把目标交给目标页，`takeTarget` 取走一次就没了，别的页取不到；
+//   b. 聊天页用的那个映射：`targetConversation` 把目标变成"选中会话"的形状（`talker` 是会话 id，
+//      缺名字时回落 `talker`），以及它会拒掉没有 `talker` 的目标。
+{
+  const navigation = globalThis.__plugin.navigation
+  assert.ok(navigation, '插件对象上要挂着跳转测试钩子（`entry.js` 的 navigation）')
+  // 聊天页的「目标 → 选中会话」映射：它是纯函数，直接从源码取（页面模块本身会 import React，
+  // 在 node 里拿不到；纯函数那一段不依赖 React，放在文件里导出的就是它）。
+  const { targetConversation } = await import('../../src/live/pages/chat/target.js')
+
+  // a. 契约：先渲一次主面板（外壳在渲染期登记切页入口）。
+  await showChat({
+    accounts: ACCOUNTS,
+    'sessions.list': [SESSION_A],
+    'unread.list': [],
+    'history.read': page([]),
+  })
+  navigation.reset()
+  assert.equal(navigation.peek(), null, '干净状态下没有目标')
+  renderOnce()
+  assert.equal(navigation.goTo('chat', { talker: 'wxid_a', name: '小王' }), true, 'goTo 要成功（外壳已登记切页）')
+  assert.deepEqual({ ...navigation.peek() }, { page: 'chat', talker: 'wxid_a', name: '小王' }, '目标交给了聊天页')
+  // 别的页取不走（取走就等于把目标弄丢），聊天页取走一次就没了。
+  assert.equal(navigation.takeTarget('sns'), null, '别的页取不走聊天页的目标')
+  assert.equal(navigation.peek()?.talker, 'wxid_a', '取错了页不影响目标还在')
+  assert.equal(navigation.takeTarget('chat')?.talker, 'wxid_a', '聊天页取得到')
+  assert.equal(navigation.peek(), null, '目标只被取走一次：取过就没了')
+  assert.equal(navigation.takeTarget('chat'), null, '再取一次就没有了（重渲染不会又被拽回去）')
+
+  // b. 目标 → 选中会话（聊天页挂载时用它）。
+  assert.deepEqual(targetConversation({ page: 'chat', talker: 'room@chatroom', name: '项目群' }), {
+    talker: 'room@chatroom',
+    name: '项目群',
+    last: '',
+    unread: 0,
+    ts: 0,
+  })
+  assert.equal(targetConversation({ page: 'chat', talker: 'wxid_a' }).name, 'wxid_a', '没给名字时回落 talker')
+  assert.equal(targetConversation({ page: 'chat' }), null, '没有 talker 的目标不算数')
+  assert.equal(targetConversation(null), null, '没有目标时什么都不选')
 }
 
 console.log('chat-page ok')

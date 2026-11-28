@@ -7,6 +7,7 @@
 // 插件样式进的是宿主同一个 document，所以每个类名都带 `wl-` 前缀。
 import liveCss from './styles.css'
 import { registerLive } from './index.js'
+import { NAVIGATION_TEST_HOOKS } from './navigate.js'
 import { WechatPage, ChatIcon } from '../settings/index.js'
 
 const STYLE_MARK = 'wechat-live'
@@ -22,6 +23,14 @@ function installStyles() {
 
 const plugin = {
   inject: ['slots'],
+  /**
+   * 测试钩子：页间跳转模块里"还没被目标页取走的目标"（`navigate.js` 的说明）。
+   *
+   * 为什么放在插件对象上：`test/live/*.mjs` 只能从宿主拿到的这个对象入手，而页面用的是
+   * 打包在产物里的那一份 `navigate.js`——测试 import 源码拿到的是**另一份**模块实例。
+   * 这个字段只是转发两个纯函数，不影响运行时行为（宿主不认识它，也不会用它）。
+   */
+  navigation: NAVIGATION_TEST_HOOKS,
   apply(ctx) {
     const disposers = []
     const track = (fn) => {

@@ -1170,3 +1170,231 @@
   color: var(--dsw-alias-label-primary-foreground);
 }
 
+/* ── 通讯录页（Task 8）──────────────────────────────────────────────────
+ *
+ * 结构：账号行 + 筛选条 + 搜索 | 两栏（按字母分组的名单 | 明细面板）。
+ * 名单自己滚、明细自己滚：换一个人时不该把整页滚到顶。
+ */
+
+.wl-contacts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+}
+
+/* 筛选条：一排胶囊，每格「名字 + 条数」。选中态实心（与顶栏导航同一套令牌）。 */
+.wl-contacts-chips {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+}
+
+.wl-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.wl-chip:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+.wl-chip:focus-visible {
+  outline: 2px solid var(--dsw-alias-border-selected);
+  outline-offset: 1px;
+}
+
+.wl-chip[aria-pressed='true'] {
+  border-color: transparent;
+  background: var(--dsw-alias-button-primary-fill);
+  color: var(--dsw-alias-label-primary-foreground);
+}
+
+.wl-chip:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.wl-chip-label {
+  font-weight: 500;
+}
+
+.wl-chip-count {
+  color: inherit;
+  opacity: 0.75;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 搜索框：与聊天页的搜索框同一套外观（`.wl-search-input`），这里只给它一个自己的行。 */
+.wl-contact-search {
+  display: flex;
+  flex: none;
+  min-width: 0;
+}
+
+.wl-contact-search .wl-search-input {
+  flex: 1 1 auto;
+}
+
+.wl-contacts-body {
+  display: flex;
+  flex: 1 1 auto;
+  gap: 8px;
+  min-height: 0;
+  min-width: 0;
+}
+
+/* 左列名单：宽一点（名字 + 备注 + 人数），自己滚。 */
+.wl-contact-list {
+  flex: 0 0 320px;
+  overflow-y: auto;
+  padding: 4px;
+}
+
+/* 一个字母分组：字母头 + 这一组的人。字母头滚动时吸顶，长名单里也能看清在哪一段。 */
+.wl-contact-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wl-contact-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wl-contact-letter {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 0;
+  padding: 2px 8px;
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  letter-spacing: 0.04em;
+}
+
+/* 群人数：名字后面一个小徽标（未知时整块不画）。 */
+.wl-contact-members {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-layer-3);
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 右列明细：自己滚。 */
+.wl-contact-detail {
+  flex: 1 1 auto;
+  gap: 8px;
+  overflow-y: auto;
+}
+
+/* 字段表：左边一列小字标签，右边是值（值可能是 wxid，要能折行）。 */
+.wl-contact-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 8px 12px 0;
+}
+
+.wl-contact-field {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+
+.wl-contact-field-label {
+  flex: none;
+  width: 68px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.wl-contact-field-value {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  color: var(--dsw-alias-label-primary);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.wl-contact-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 12px 0;
+}
+
+.wl-contact-section-title {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.wl-contact-current {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.wl-contact-current-value {
+  color: var(--dsw-alias-label-primary);
+  font-weight: 600;
+}
+
+/* 档位按钮：一排胶囊；`aria-pressed` 就是「现在这一档」。 */
+.wl-contact-modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.wl-contact-actions {
+  display: flex;
+  gap: 6px;
+  padding: 8px 12px 12px;
+}
+
+/* 「已改成…」「还没准备好…」这类一句结论：不是错误，所以不用失败块。 */
+.wl-contact-note {
+  margin: 0;
+  padding: 0 12px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+

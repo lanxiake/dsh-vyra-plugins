@@ -93,10 +93,26 @@ export function peekTarget() {
 /**
  * 清掉遗留的目标并忘记切页入口。
  *
- * 只给测试用（每个用例从一个干净的状态开始）。为什么放在模块里而不是让测试直接改
- * 模块变量：插件的产物是一个闭包，测试只能从外面调函数。
+ * **测试用**（每个用例从一个干净的状态开始）。为什么这个钩子要出现在产物里：插件的产物是
+ * 一个闭包，测试只能从外面调函数；而 `test/live/*.mjs` 直接 `import('src/live/navigate.js')`
+ * 拿到的是**另一个模块实例**（产物是打包进来的一份），改不到页面真正用的那个。
  */
 export function resetNavigation() {
   pending = null
   navigate = null
 }
+
+/**
+ * 挂到插件对象上的**测试钩子**（`entry.js` 的 `apply` 已经把它挂好了）。
+ *
+ * 为什么需要它而在产物里而不是只在源码里：页面用的是打包进产物的那一份模块，测试
+ * `import('src/live/navigate.js')` 拿到的是**另一份**实例——改不到、也看不到页面用的那份。
+ * 要"看页面到底留下了什么目标 / 替页面发起一次跳转"，唯一的办法是经由产物对象问。
+ * 三个函数都不改变运行时行为（宿主不认识这个字段，也不会用它）。
+ */
+export const NAVIGATION_TEST_HOOKS = Object.freeze({
+  peek: peekTarget,
+  reset: resetNavigation,
+  goTo,
+  takeTarget,
+})

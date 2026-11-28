@@ -3,6 +3,7 @@
 // Host 侧 `lib/live/rpc.js` 的 op 表决定能力，这里只是给它一套有名字的包装：
 //   `sessions(account)` / `history(account, talker, { beforeTs, limit })` /
 //   `search(account, query, opts)` / `unread(account)` / `accounts()` /
+//   `contacts(account, { refresh })` /
 //   `transcribe(account, { talker, localId, ts })` / `voiceModel(account, { action })` /
 //   `sendPreview(account, { talker, text })` / `sendConfirm(account, { talker, text })`。
 //
@@ -51,6 +52,26 @@ export function search(account, query, opts = {}, { signal } = {}) {
  */
 export function unread(account, { signal } = {}) {
   return liveRpc('unread.list', { account }, { signal })
+}
+
+/**
+ * 通讯录（`contacts.list`，一次全量）。
+ *
+ * 返回 `{ contacts, counts, total, offset, hasMore, self, groups, estimated, savedAt }`：
+ * `counts` 永远是五键（好友 / 群聊 / 公众号 / 曾经的好友 / 黑名单），`contacts` 是这一批行。
+ * 行形状 `{ talker, name, remark, alias, type, isFriend, deleted, basis, memberCount,
+ * memberCountKnown }`——`type` 只可能是五类之一，`memberCount` 对非群是 `null`。
+ *
+ * **失败抛 `LiveError`**（`env_not_ready` / `db_error` …）：页面必须显示「微信没运行」，
+ * 而不是画一张空通讯录。
+ *
+ * @param {string} account
+ * @param {{ refresh?: boolean, signal?: AbortSignal }} [options] `refresh: false` = 只读缓存
+ */
+export function contacts(account, { refresh, signal } = {}) {
+  const args = { account }
+  if (refresh === false) args.refresh = false
+  return liveRpc('contacts.list', args, { signal })
 }
 
 /**

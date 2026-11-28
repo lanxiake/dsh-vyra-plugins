@@ -64,6 +64,7 @@ import { readRef, settle, useRefState } from '../../state.js'
 import { Composer } from './composer.js'
 import { describeJump, jumpToDay } from './jump-date.js'
 import { describeSearch, isSearchable, resultRow, runSearch, searchScope } from './search.js'
+import { targetConversation } from './target.js'
 
 /** 每页条数。侧车会把页补到边界那一秒，所以实际可能略多——这是故意的。 */
 const PAGE_SIZE = 40
@@ -887,35 +888,22 @@ function ChatToolbar({ conversation, searchOpen, onToggleSearch, day, onDay, onJ
     notice ? h('span', { className: 'wl-toolbar-note', role: 'status' }, notice) : null)
 }
 
-/**
- * 通讯录页点「看聊天」时带来的目标 → 本页的「选中会话」形状。
- *
- * 本页认的会话是一个对象（`{ talker, name, last, unread, ts }`），而跳转目标只有
- * `{ talker, name }` 两个真的有的字段。其余键给空值：标题与 `Composer` 只用 `talker` 与
- * `name`，消息流只认 `talker`。**不等会话列表读完再补**：列表可能读失败，那个会话也可能
- * 早沉到列表下面——用户点的是「看聊天」，不是「先等列表」。
- */
-function targetConversation(target) {
-  if (!target || typeof target.talker !== 'string' || !target.talker) return null
-  return {
-    talker: target.talker,
-    name: typeof target.name === 'string' && target.name ? target.name : target.talker,
-    last: '',
-    unread: 0,
-    ts: 0,
-  }
-}
-
 export function Component() {
   const account = useAccount()
   /**
-   * 选中的会话。初值是**从别的页跳进来时指定的那个**（通讯录点「看聊天」）。
+   * 选中的会话。初值 `null`；**从别的页跳进来**时（通讯录点「看聊天」）由下面的 effect 取一次
+   * 目标再选中。
    *
-   * 为什么放在 `useState` 的初值里、而不是 effect 里补一次：目标页是**因为这次跳转才被
-   * 挂载**的（`navigate.js` 文件头第 3 条），挂载时的初值就是它；而 `takeTarget` 只取一次，
-   * 之后的重渲染（换号、重试、点别的行）不会再读到它。
+   * 为什么是 effect 而不是"渲染期/初值函数里取一次"：`takeTarget` 必须**只跑一次**，而
+   * 渲染冒烟的桩每次渲染都会重跑渲染期的代码、也会重复调用初值函数——那样目标会被提前
+   * 消费掉，真正需要它的那一次渲染里已经没有了。effect 在真 React 与桩里都是"挂载后跑一次"
+   * （`[]` 依赖），两边行为一致。
    */
-  const [selected, setSelected] = useState(() => targetConversation(takeTarget('chat')))
+  const [selected, setSelected] = useState(null)
+  useEffect(() => {
+    const target = targetConversation(takeTarget('chat'))
+    if (target) setSelected((current) => current ?? target)
+  }, [])
   // **换号才清掉选中的会话**：会话属于某个账号的库，换号后旧的 talker 不再有意义。
   // 判断放在渲染期（与本轮 `active` 比较）而不是回调里——理由见 `useResetOnAccount`。
   useResetOnAccount(account.active, selected, () => setSelected(null))
