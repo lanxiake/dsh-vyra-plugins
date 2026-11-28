@@ -87,14 +87,38 @@ async function startAndCatchRunning(engine, account, { dir, includeMedia = false
 // C2：交出去的那一刻它**真的还在跑**（页面那颗「取消」才按得到）
 // ---------------------------------------------------------------------------
 
-test('C2：startCreate 交出去之后任务**还在跑**——「取消」不是一颗永远按不到的按钮', async () => {
+test('C2：startCreate 交出去之后任务**还在跑**，而且**当场就取消得上**——取消按钮不是一颗摆设', async () => {
+  await withRoot(async (root) => {
+    const src = seedBigCache(join(root, 'live-cache', 'wxid_a'))
+    const outDir = join(root, 'out')
+    const engine = backupTask({ outDir, log: () => {} })
+    const taskId = engine.startCreate('wxid_a', { dir: src, includeMedia: false })
+    // ① 页面每 1.2 s 轮询一次；交出去、还没让出过事件循环时，它必须是 `running`
+    //    （只在 `running` 时画「取消」，`done` 就画不出来了）。
+    assert.equal(engine.status(taskId).state, 'running', '交出去、还没让出过事件循环时，任务必须是 running（不是已经 done）')
+
+    // ② 真正证明「取消按得到」：就在这一刻取消，它必须**停得下来**。
+    //    旧实现里 `createBackup` 一口气同步跑完（全是 `readFileSync` / `gzipSync`），
+    //    交出去的那一瞬间活已经干完——这颗「取消」在真实时序里**永远按不到**。
+    //    这条断言钉的就是那个：不是「状态显示 runnig」，是「这一刻取消它真的会停」。
+    const cancelled = engine.cancel(taskId)
+    assert.equal(cancelled.state, 'cancelled', '交出去之后当场取消，必须真的取消掉')
+
+    // ③ 让后台把剩下的空档跑完：它必须自己停手，不产出任何归档。
+    for (let i = 0; i < 500; i += 1) await tick()
+    const later = engine.status(taskId)
+    assert.equal(later.state, 'cancelled', `取消之后不许又变成 ${later.state}`)
+    const leftovers = existsSync(outDir) ? (await import('node:fs')).readdirSync(outDir) : []
+    assert.deepEqual(leftovers, [], `取消 = 什么都没产出，实际 ${leftovers.join(', ')}`)
+  })
+})
+
+test('C2：不取消的那一路自己跑完，归档确实落在磁盘上', async () => {
   await withRoot(async (root) => {
     const src = seedBigCache(join(root, 'live-cache', 'wxid_a'))
     const engine = backupTask({ outDir: join(root, 'out'), log: () => {} })
     const taskId = engine.startCreate('wxid_a', { dir: src, includeMedia: false })
-    // 页面每 1.2 s 轮询一次；这里在**同一个 tick** 里问它，模拟「交出去之后马上看」。
-    const straight = engine.status(taskId)
-    assert.equal(straight.state, 'running', '交出去、还没让出过事件循环时，任务必须是 running（不是已经 done）')
+    assert.equal(engine.status(taskId).state, 'running')
     const done = await settled(engine, taskId)
     assert.equal(done.state, 'done', `让出事件循环之后它自己跑完：${JSON.stringify(done.error)}`)
     assert.ok(existsSync(done.archivePath), '跑完之后归档真的在磁盘上')
@@ -109,28 +133,28 @@ test('C2：取消之后**过一会儿**状态仍是 cancelled，归档不在；�
     const engine = backupTask({ outDir, log: () => {} })
     const { taskId, task } = await startAndCatchRunning(engine, 'wxid_a', { dir: src })
     assert.equal(task.state, 'running', '要先真的抓到它跑着，这条用例才证明得了取消')
+    // 它确实**还会往下走**（进度在涨）：这样「取消之后它停下来了」才是个有内容的断言，
+    // 而不是「一个本来就不会再动的任务恰好在 cancelled」。
+    const atCancel = Number(task.progress.done) || 0
 
     const cancelled = engine.cancel(taskId)
     assert.equal(cancelled.state, 'cancelled', '取消那一刻就是 cancelled')
     assert.equal(cancelled.finishedAt !== null, true, '取消要记下结束时间')
 
-    // 让后台把没跑完的都跑完（它必须**自己停手**，而不是接着写）。
+    // 让后台把没跑完的都跑完（它必须**自己停手**，而不是接着干）。
     for (let i = 0; i < 500; i += 1) await tick()
     const later = engine.status(taskId)
     assert.equal(later.state, 'cancelled', `取消之后不许又变成 ${later.state}`)
     assert.equal(later.error, null, '取消不是失败')
     assert.equal(later.archiveBytes, null, '取消的任务不用报归档大小')
     assert.equal(later.archivePath, null, '取消的任务不该留下一个「看起来完整」的归档路径')
+    // **没有接着往下读**：`shouldStop()` 说停就停（拆掉它，进度会继续涨到装完全部）。
+    assert.equal(later.progress.done, atCancel, `取消之后不许再往下读（取消时 ${atCancel}，后来 ${later.progress.done}）`)
     assert.equal(later.progress.phase, 'cancelled', `取消之后进度停在 cancelled，实际 ${later.progress.phase}`)
 
     // 归档目录里**一个归档都不许有**：没写完的那份由后台自己删掉。
-    const archives = existsSync(outDir)
-      ? (await import('node:fs')).readdirSync(outDir).filter((name) => name.endsWith('.tar.gz'))
-      : []
-    assert.deepEqual(archives, [], '取消之后不许在归档目录里留下一份「看着完整」的归档')
-    // 也不许留下半截临时文件。
-    const leftovers = existsSync(outDir) ? (await import('node:fs')).readdirSync(outDir) : []
-    assert.deepEqual(leftovers, [], `归档目录里应当空着（取消 = 什么都没产出），实际 ${leftovers.join(', ')}`)
+    const leftovers = existsSync(outDir) ? readdirSync(outDir) : []
+    assert.deepEqual(leftovers, [], `取消 = 什么都没产出，实际 ${leftovers.join(', ')}`)
 
     // 取消之后再取消：结论不变（不是「又取消了一次」）。
     assert.equal(engine.cancel(taskId).state, 'cancelled')
@@ -161,16 +185,48 @@ test('C3：取消之后后台**一次都不许再写 progress**（state 与 prog
     const { taskId } = await startAndCatchRunning(engine, 'wxid_a', { dir: src })
     const before = engine.status(taskId).progress
     const cancelled = engine.cancel(taskId)
-    // 取消那一刻 progress 冻结成 cancelled：处置页只照抄，不再显示「正在打包 / 正在核对」。
+    // 取消那一刻 progress 冻结成 cancelled：任务行只照抄，不再显示「正在打包 / 正在核对」。
     assert.equal(cancelled.progress.phase, 'cancelled')
     assert.equal(cancelled.progress.done, before.done, '取消不该把已经读到的进度抹掉')
-    // 等后台把剩下的都跑完：`verify` / `done` / `write` 一个都不许记上来。
+    // 等后台把剩下的都跑完：`verify` / `done` / `write` / `pack` 一个都不许记上来。
     const seen = new Set()
     for (let i = 0; i < 500; i += 1) {
       await tick()
       seen.add(engine.status(taskId).progress.phase)
     }
     assert.deepEqual([...seen], ['cancelled'], `取消之后只许停在 cancelled，实际出现过：${[...seen].join(' / ')}`)
+  })
+})
+
+test('C3：取消之后 `createBackup` **不再发任何进度**（它自己的回调也不许再叫）', async () => {
+  // 这一条直接钉 `createBackup` 那一层：它是**唯一**会发进度的东西。
+  // 在写盘之前那一次回调里把 `stopped` 置 true（等价于 `cancel()` 改掉了任务状态），
+  // 之后它**一次回调都不许再发**——旧实现在这里还会发 `verify`，然后 `done`，
+  // 于是任务上会出现「state 说已取消、progress 说正在核对」这种自相矛盾（评审 C3 实测到过）。
+  await withRoot(async (root) => {
+    const src = seedBigCache(join(root, 'live-cache', 'wxid_a'), { files: 4 })
+    let stopped = false
+    const phases = []
+    await assert.rejects(
+      () => createBackup({
+        dir: src,
+        account: 'wxid_a',
+        includeMedia: false,
+        outDir: join(root, 'out'),
+        onProgress: (step) => {
+          phases.push(step.phase)
+          if (step.phase === 'write') stopped = true
+        },
+        shouldStop: () => stopped,
+      }),
+      (err) => {
+        assert.equal(err.code, 'backup_cancelled')
+        return true
+      },
+    )
+    // 停在这一步：`write` 之后一个都不许有 `verify` / `done`。
+    assert.equal(phases.at(-1), 'write', `取消之后还在发进度：${phases.join(' → ')}`)
+    assert.doesNotMatch(phases.join(','), /verify|done/u, `停止之后发出的进度：${phases.join(' → ')}`)
   })
 })
 

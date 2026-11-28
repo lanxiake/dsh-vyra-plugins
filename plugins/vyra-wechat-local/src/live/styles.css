@@ -3840,7 +3840,7 @@ button.wl-grid-tile:focus-visible {
   padding: 10px 12px;
   border: 1px solid var(--dsw-alias-state-warn-primary);
   border-radius: 8px;
-  background: var(--dsw-alias-bg-secondary);
+  background: var(--dsw-alias-bg-layer-2);
 }
 
 .wl-bk-confirm-title {
