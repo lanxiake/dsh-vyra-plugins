@@ -67,8 +67,16 @@ export const INCOMPLETE_COPY = {
  * `note` 是空串（页面什么都不画）。
  *
  * 判定只看**证据**：`totalExact === true` 且 `total` 是数字、没有 `truncated`、
- * `tables_failed === 0`。任何一个不满足都算不完整——「不知道」与「完整」必须分开，
- * 侧车老版本没给 `totalExact` 时（`undefined`）也要按不完整处理。
+ * `tables_failed === 0`。任何一个不满足都算不完整——「不知道」与「完整」必须分开。
+ *
+ * 三个原因各对应一条**真的会走到**的输入（`analytics.test.js` 各有一条用例）：
+ *
+ *   * `tables`      —— 有会话表读不了（`scanned.tables_failed > 0`）；
+ *   * `talkers`     —— 有会话撞了逐会话上限（`truncatedTalkers` 点名的那几家）；
+ *   * `unknown-total` —— 上面两条都不成立，但总数**就是不精确**（侧车给了个数字却说
+ *     `totalExact: false`，或老版本根本没给这个字段）。`normalizeStats` 已经把那种
+ *     `total` 置成 `null`，所以它不会再被画出来；但判定不能因此松口——
+ *     「侧车说不知道」本身就是不完整的证据。
  *
  * @param {object|null|undefined} stats 侧车 `live_stats` 的返回（已是 `normalizeStats` 之后）
  */
@@ -83,8 +91,9 @@ export function completeness(stats) {
     && Number.isSafeInteger(stats.total)
     && stats.total >= 0
   if (!exact && reasons.length === 0) reasons.push({ kind: 'unknown-total', count: 0 })
-  // `exact` 为假时至少得有一个原因；只有原因而 `total` 仍是数字（侧车将来可能这么给）
-  // 也算不完整——宁可多说一句，也不把一份缺了会话的数字说成全部。
+  // `complete` 要求 `exact` **且**没有任何原因：即使 `total` 是个数字，只要
+  // 「这批数字缺了会话」（`tables` / `talkers`）就不完整——宁可多说一句，
+  // 也不把一份缺了会话的数字说成全部。
   const complete = exact && reasons.length === 0
   const note = complete
     ? ''
@@ -227,9 +236,12 @@ export function exclusionSet(excluded) {
  * 用侧车给的 `exclusions`（`[{talker, count, mine, theirs, system, byType, byDay}]`）
  * 把数字扣掉，扣不动的地方如实标出来。
  *
- * `counts` 可以缺席（老的缓存没有这一份）：那时只有 `topContacts` 与总数能扣，
- * 直方图与曲线原样保留——**并且**在返回值的 `degraded` 里标出来，页面据此说
- * 「按会话的拆分没存下来，曲线没有扣」。静默保留一份没扣的曲线，比缺一句说明糟得多。
+ * `counts` 可以缺席（老的缓存没有这一份），或者缺了某一家：那时只有 `topContacts`、
+ * 总数与「我/对方/系统」能扣，**曲线与两张直方图原样保留**——并且在返回值的 `degraded`
+ * 里标出来，`exclusionNote()` 据此多说一句「按会话的拆分没存下来，曲线没有扣」，
+ * 画在「已排除」那一块的说明里（`analytics-blocks.js` 的 `ExcludedBlock`）。
+ * 静默保留一份没扣的曲线，比缺一句说明糟得多；反过来说，拆分齐全时 `degraded` 必须是
+ * 假，否则那句警告变成天天可见的噪音。
  *
  * @param {object} stats `normalizeStats()` 的结果
  * @param {Iterable<string>|Array<string>|object} excluded 要排除的 talker
@@ -255,8 +267,14 @@ export function applyExclusions(stats, excluded, options = {}) {
   // 排行：被排除的**必须离开列表**（它的条数已经进了下面的减法）。
   const topContacts = (Array.isArray(base.topContacts) ? base.topContacts : [])
     .filter((row) => !set.has(row?.talker))
-  // 每个被排除的会话：扣多少条？以 `counts` 为准（它按会话记了真实条数），
-  // 没给 `counts` 时退回到排行里那一行——那至少是它在这个范围内说过的条数。
+  // 每个被排除的会话：扣多少条？以 `counts` 为准（侧车按会话记的真实条数）。
+  //
+  // 拿不到 `counts` 里这一家时**只用排行那一行补总数**，直方图与每日曲线都不动：
+  // 那一行只知道「它在这个范围内一共多少条」，不知道分在哪天、哪个小时、哪一类。
+  // 之前这里把 `{ count }` 当成「完整的一份」塞进 `perTalker`，于是 `degraded` 不置真、
+  // 页面不说「曲线没有扣」，而曲线里那些条数明明还在——**一张没人解释的图**，
+  // 比少一行更糟。这一条是复审 C3 逼出来的：`degraded` 之所以「只写不读」还能被
+  // 门禁放过，是因为真机上它压根没被置真过。
   const perTalker = new Map()
   let degraded = false
   for (const talker of set) {
@@ -267,8 +285,9 @@ export function applyExclusions(stats, excluded, options = {}) {
     }
     const row = (Array.isArray(base.topContacts) ? base.topContacts : [])
       .find((entry) => entry?.talker === talker)
-    if (row) perTalker.set(talker, { count: countOf(row.count) })
-    else degraded = true
+    // 有排行那一行：只够扣总数与排行的位置；没有：连条数都不知道。
+    perTalker.set(talker, row ? { count: countOf(row.count) } : { count: 0 })
+    degraded = true
   }
 
   const limit = typeof base.total === 'number' ? base.total : null
@@ -304,7 +323,8 @@ export function applyExclusions(stats, excluded, options = {}) {
     }
   }
 
-  // **不越界**：`null` 保持 `null`（见文件头第 3 条）；知道总数时扣到 0 为止。
+  // **不越界**：`null` 保持 `null`（见文件头第 3 条）；缺席（`undefined`）也归一成 `null`
+  // ——「不知道」只有一种写法，页面不必同时认两种（`normalizeStats` 给的就是 `null`）。
   let clamped = false
   const clamp = (value) => {
     if (value < 0) {
@@ -313,8 +333,7 @@ export function applyExclusions(stats, excluded, options = {}) {
     }
     return value
   }
-  let total = base.total === null || base.total === undefined ? base.total : limit - removed
-  if (typeof total === 'number') total = clamp(total)
+  let total = typeof base.total === 'number' ? clamp(limit - removed) : null
   mine = clamp(mine)
   theirs = clamp(theirs)
   system = clamp(system)
@@ -329,10 +348,12 @@ export function applyExclusions(stats, excluded, options = {}) {
     .sort((a, b) => compareText(a.day, b.day))
   // 扣成 0 的天不画（与「那天没有消息」同形——它确实没有剩下的消息了）。
   const keptDays = days.filter((row) => row.count > 0)
+  // 「这一行扣掉的」比总数还多：说明这份拆分与总数不是同一次扫出来的（`counts` 是旧账）。
+  // 总数 settle 到 0、没有负数；`clamped` 记下这件事（曲线照扣，因为账本身就是它给的）。
+  if (typeof limit === 'number' && removed > limit) clamped = true
   // `removed` 与「总数真的少了多少」对不上时（缺 `counts`、或总数本来就不全），
   // 说明这份拆分不可信，页面要说「按会话的拆分没存下来」。
   if (!counts) degraded = true
-  if (typeof limit === 'number' && removed > limit) clamped = true
 
   return {
     ...base,
@@ -354,7 +375,13 @@ export function applyExclusions(stats, excluded, options = {}) {
   }
 }
 
-/** 一句话说清「排除了哪几家、少了多少条」；没有排除时返回空串（页面不画）。 */
+/**
+ * 一句话说清「排除了哪几家、少了多少条」；没有排除时返回空串（页面不画）。
+ *
+ * `degraded` 为真时**一定**再补一句「按会话的拆分没存下来，曲线没有扣」：那种情况下
+ * 每日曲线与两张直方图还留着被排除那几家的条数，只说「少了 N 条」会让图上多出来的
+ * 一截没人解释（见 `applyExclusions` 的说明）。
+ */
 export function exclusionNote(stats) {
   const excluded = Array.isArray(stats?.excluded) ? stats.excluded : []
   if (excluded.length === 0) return ''
@@ -363,8 +390,15 @@ export function exclusionNote(stats) {
   const tail = stats?.total === null || stats?.total === undefined
     ? '（这次扫描不完整，总数不给）'
     : `少了 ${removed} 条`
-  return `${head}，${tail}`
+  const degraded = stats?.degraded === true ? DEGRADED_COPY : ''
+  return `${head}，${tail}。${degraded}`
 }
+
+/**
+ * `degraded` 的那句话，单独给冒烟与页面测。已经拼在 `exclusionNote()` 后面；
+ * 导出来是为了让用例能精确地断言「这句话在 / 不在」，不必正则整句。
+ */
+export const DEGRADED_COPY = '这一家的按会话拆分没存下来，所以曲线没有扣。'
 
 /**
  * 缓存里那一份 → 页面能直接用的一份。**读不出来就返回 `null`**（页面回到欢迎页），

@@ -8,6 +8,7 @@
 import liveCss from './styles.css'
 import { registerLive } from './index.js'
 import { NAVIGATION_TEST_HOOKS } from './navigate.js'
+import { BarChart, ChartLegend, DonutChart, LineChart } from './components/charts.js'
 import { WechatPage, ChatIcon } from '../settings/index.js'
 
 const STYLE_MARK = 'wechat-live'
@@ -31,6 +32,13 @@ const plugin = {
    * 这个字段只是转发两个纯函数，不影响运行时行为（宿主不认识它，也不会用它）。
    */
   navigation: NAVIGATION_TEST_HOOKS,
+  /**
+   * 测试钩子：三张图（`components/charts.js`）。与 `navigation` 同一条理由——`charts.js`
+   * 顶层 `import '../react.js'`，node 里直接 import 就是 `ERR_MODULE_NOT_FOUND`（`react`
+   * 只由宿主提供），所以「没有数据就返回 `null`」这件事只能从**打包产物**里真的调一次。
+   * 只是把四个组件按值交出去，宿主不认识这个字段，也不会用它。
+   */
+  charts: Object.freeze({ BarChart, LineChart, DonutChart, ChartLegend }),
   apply(ctx) {
     const disposers = []
     const track = (fn) => {

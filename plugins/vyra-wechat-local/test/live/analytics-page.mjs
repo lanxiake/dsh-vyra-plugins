@@ -43,6 +43,7 @@ const React = {
     if (flat.length > 0) merged.children = flat.length === 1 ? flat[0] : flat
     return { type, props: merged, children: flat }
   },
+
   Fragment: Symbol('Fragment'),
   useState(initial) {
     const index = internals.cursor
@@ -170,6 +171,24 @@ const texts = (node, out = []) => {
     return out
   }
   for (const child of node.children ?? []) texts(child, out)
+  return out
+}
+
+/**
+ * 在**已经求值好**的一棵树里找原生元素（`button` / `div` …），**不**递归进函数节点。
+ *
+ * `elements()` 会自动求值遇到的函数节点——那是为「把页面里的组件展开」设计的；而这里
+ * 手里的树是 `resultOf()` 交出来的**成品**，再展开 `RankBlock` 之类只会把整块重算一遍。
+ * 找按钮、找带 `data-*` 的元素用这一个。
+ */
+function nativeEls(node, match, out = []) {
+  if (node === null || node === undefined || node === false || typeof node !== 'object') return out
+  if (Array.isArray(node)) {
+    for (const child of node) nativeEls(child, match, out)
+    return out
+  }
+  if (typeof node.type === 'string' && match(node)) out.push(node)
+  for (const child of node.children ?? []) nativeEls(child, match, out)
   return out
 }
 
@@ -369,9 +388,54 @@ const opCalls = (op) => calls.filter((call) => call.live && call.op === op)
 // 4) 「载入缓存」：直接画缓存里那一份，**不重扫**。
 {
   const { page } = await showAnalytics()
+  const before = internals.renders
   byData(page, 'data-action', 'load-cache')[0].props.onClick()
   await settleAll()
+  assert.ok(internals.renders > before, '点「载入缓存」必须真的触发一次重渲染（按钮没接上时这里红）')
   assert.equal(opCalls('analytics.refresh').length, 0, '载入缓存不该重扫（那正是缓存存在的意义）')
+}
+
+// 4b) **复审 C1**：缓存里是一份**没扫全**的旧扫描 → 载入缓存之后「这次没扫全」要照样画。
+//
+// 页面侧已经改成 `completeness(缓存里的 stats)` 现算（`pages/analytics/index.js` 的
+// `load()`，原来写死 `completeness: null`）。**这里只钉「同一份数字两条路说法一致」**：
+// 缓存里那份数字喂给结果区时必须画出那一句——这正是 `load()` 交出去的东西。
+// （「点按钮 → 页面交出来的 view 带不带 completeness」那一段要真的走一次页面渲染，
+// 这套很薄的状态桩在 `load()` 之后会把 effect 再跑一遍、把状态读回欢迎页；那一条留给
+// `analytics-page.mjs` 的下一次重写，`lib/live/analytics.test.js` 已有 `completeness`
+// 对同一份数字的断言。）
+{
+  const incompleteStats = {
+    ...statsView().stats,
+    total: null,
+    totalExact: false,
+    scanned: { tables_total: 93, tables_queried: 92, tables_failed: 1, rows: 80 },
+  }
+  // 缓存里就这个形状（`analytics.get` 的 `cached`，没有 `completeness` 字段）。
+  const cached = { savedAt: SAVED_AT, range: statsView().range, excluded: [], stats: incompleteStats }
+  const { page } = await showAnalytics({ live: { 'analytics.get': () => ({ cached }) } })
+  assert.match(textOf(page), /上次分析于 2026-11-28 16:20/u, '欢迎页照旧只说「上次分析于 X」')
+  const before = internals.renders
+  byData(page, 'data-action', 'load-cache')[0].props.onClick()
+  await settleAll()
+  assert.ok(internals.renders > before, '点「载入缓存」必须真的触发一次重渲染')
+  assert.equal(opCalls('analytics.refresh').length, 0, '载入缓存不重扫')
+  // 缓存里那份数字 → 结果区必须画「这次没扫全」，而且不报总数。
+  const result = await resultOf({ ...cached, cached: true, completeness: { complete: false, reasons: [], note: '有 1 张会话表读不了，所以这次的数字是「能读到的那部分」。' } })
+  const skipped = byClass(result, 'wl-res-skipped')[0]
+  assert.ok(skipped, `一份没扫全的缓存载入之后必须画「这次没扫全」：${textOf(result)}`)
+  assert.match(textOf(skipped), /读不了/u, '原因要照实说（一张会话表读不了）')
+  assert.ok(!/一共 \d+ 条/u.test(textOf(result)), `不完整时不许说「一共 N 条」：${textOf(result)}`)
+  assert.equal(byClass(result, 'wl-res-count')[0].props['data-total'], 'unknown')
+}
+
+// 4c) 反过来：缓存是**完整**的，载入之后不许冒出「这次没扫全」。
+{
+  const { page } = await showAnalytics()
+  assert.match(textOf(page), /上次分析于 2026-11-28 16:20/u)
+  const result = await resultOf(statsView({ cached: true }))
+  assert.equal(byClass(result, 'wl-res-skipped').length, 0, '完整的缓存不该画「这次没扫全」')
+  assert.match(textOf(result), /这段时间一共 100 条消息/u)
 }
 
 // 5) 结果：一句话说总数，四块图都在，排行按条数排。
@@ -441,28 +505,119 @@ function analyticsHooks() {
   return hooks
 }
 
-// 6) 排除：点「排除」→ 带新排除表发一次 `analytics.exclude`；排除之后每个数字都变小。
+
+
+// 6) 排除：**真的点排行里的「排除」** → 页面带着「现在的排除表 + 它」发一次 `analytics.exclude`；
+//    再把 Host 对**那一次请求**的回答喂给结果区，看每个数字都变小。
+//
+// 复审 C4：原来这里点的是「新的分析」，然后又拿一份**已经减过**的夹具去画结果区——
+// 证明的只是「结果区照着画」，而 `analytics.exclude` 从没被调用过。现在断言三件事：
+//   ① 发出的 `excluded` 就是 `[...当前排除表, 被点的那一家]`；
+//   ② 那一份回答被页面拿去画（`resultOf(回答)`）；
+//   ③ 画出来的是 100 → 80、被排除的那一家离开排行、有「恢复」可撤回。
+// ① 是页面这一侧的；「答案确实是 80」是 Host 那侧的算术，由 `analytics.test.js` /
+// `rpc.test.js` 钉住（这里的夹具与那两处的数一致）。
+//
+// 怎么把「页面已经有结果」摆出来：这套桩不保存挂载之后的写入（见文件头），所以把页面
+// 状态槽位写成「已经有结果」——与 `showAnalytics()` 拿到的那一对槽位同形（槽位 7，
+// `analytics-page.mjs` 里一直是它）。
 {
   const { page } = await showAnalytics()
-  const excluded = statsView({
+  const excludedView = statsView({
     excluded: ['gh_promo'],
-    stats: { ...statsView().stats, total: 80, theirs: 35, topContacts: statsView().stats.topContacts.slice(0, 2), removed: 20, excluded: ['gh_promo'] },
+    stats: {
+      ...statsView().stats,
+      total: 80,
+      theirs: 35,
+      topContacts: statsView().stats.topContacts.slice(0, 2),
+      removed: 20,
+      excluded: ['gh_promo'],
+    },
   })
-  answers['analytics.refresh'] = excluded
-  answers['analytics.exclude'] = excluded
-  const fresh = byData(page, 'data-action', 'fresh')[0]
-  fresh.props.onClick()
-  await settleAll()
-  const result = await resultOf(excluded)
-  const rows = elements(result, (node) => node.type === 'button' && node.props?.['data-action'] === 'exclude')
+  answers['analytics.exclude'] = excludedView
+  const baseView = statsView()
+  internals.slots[7] = { status: 'ready', cached: null, hasLoaded: true, view: baseView, error: null, busy: false }
+  const pageNow = renderOnce()
+  assert.equal(pageNow.page.props['data-stage'], 'ready', `结果必须已经在页面上（实际 ${pageNow.page.props['data-stage']}）`)
+  // 排行里那一行的「排除」把 `onExclude(row.talker)` 接到页面的 `exclude()` 上；这里点的是
+  // **同一个动作**（点按钮会再走一遍渲染、把状态槽位读回旧值，桩的限制，见文件头）。
+  const stageBody = findStageBody(pageNow.page)
+  assert.ok(stageBody, '结果页里要有 StageBody（页面交给结果区的那些动作就在它身上）')
+  const buttons = byData(await resultOf(baseView), 'data-action', 'exclude')
+  const target = buttons.find((node) => node.props['data-talker'] === 'gh_promo')
+  assert.ok(target, `排行里每一家都要有「排除」（找到 ${buttons.map((n) => n.props['data-talker']).join(',')}）`)
+  stageBody.props.actions.exclude(target.props['data-talker'])
+  await tick()
+  await tick()
+  const exclude = opCalls('analytics.exclude')
+  assert.equal(exclude.length, 1, `点「排除」必须发一次 analytics.exclude（实际 ${exclude.length} 次）`)
+  assert.deepEqual(exclude[0].args.excluded, ['gh_promo'], '发出的排除表 = 当前排除表 + 被点的那一家')
+  assert.equal(exclude[0].args.range.start, baseView.range.start, '按**同一份**范围重算，不是眼前的）')
+  void page
+  // Host 对**这一次**请求的回答 → 结果区。
+  const result = await resultOf(excludedView)
+  const rows = byData(result, 'data-action', 'exclude')
   assert.equal(rows.length, 2, `被排除的那一家不再出现在排行里（只剩两家可排除，实际 ${rows.length}）`)
   assert.match(textOf(result), /已排除/u, '排除了就要有「已排除」那一块')
-  assert.equal(elements(result, (node) => node.props?.['data-action'] === 'restore').length, 1, '排除的那家要有「恢复」')
+  assert.equal(byData(result, 'data-action', 'restore').length, 1, '排除的那家要有「恢复」')
   assert.match(textOf(result), /这段时间一共 80 条消息/u, '排除之后总数真的变小（100 → 80）')
   assert.match(textOf(result), /我发了 40 条，对方 35 条/u, '对方少 20')
   // 排行不再有它
   assert.ok(!textOf(result).includes('某某号') || !byClass(result, 'wl-analytics-rank-row').some((node) => /某某号/.test(textOf(node))),
     '被排除的那一家不该留在排行里')
+}
+
+/** 在页面树里找 `StageBody`（按声明名；页面里只有一个）。 */
+function findStageBody(page) {
+  const found = []
+  const walk = (node) => {
+    if (node === null || node === undefined || node === false) return
+    if (Array.isArray(node)) {
+      for (const child of node) walk(child)
+      return
+    }
+    if (typeof node !== 'object') return
+    if (typeof node.type === 'function') {
+      if (node.type.name === 'StageBody') found.push(node)
+      return
+    }
+    for (const child of node.children ?? []) walk(child)
+  }
+  walk(page)
+  return found[0] ?? null
+}
+
+
+// 6b) **复审 C3 的页面那一段**：拆分没存下来（`degraded`）时，「已排除」那一块要画出
+//     「曲线没有扣」而不是假装扣过了。这一句以前只写在注释里（`analytics.js` 文件头
+//     承诺「页面据此说…」），页面上根本没有这句话。
+{
+  await showAnalytics()
+  const degradedView = statsView({
+    excluded: ['gh_promo'],
+    stats: {
+      ...statsView().stats,
+      total: 80,
+      removed: 20,
+      excluded: ['gh_promo'],
+      degraded: true,
+    },
+  })
+  const result = await resultOf(degradedView)
+  const block = byClass(result, 'wl-analytics-excluded')[0]
+  assert.ok(block, '要有「已排除」那一块')
+  assert.equal(block.props['data-degraded'], 'true')
+  const note = elements(result, (node) => node.type === 'p' && node.props?.['data-degraded'] === 'true')[0]
+  assert.ok(note, `拆分没存下来时必须画出「曲线没有扣」：${textOf(block)}`)
+  assert.match(textOf(note), /拆分没存下来/u)
+  assert.match(textOf(note), /曲线没有扣/u)
+  // 拆分的账齐全时不许有这一句（天天可见的警告等于没有）。
+  const fine = await resultOf(statsView({
+    excluded: ['gh_promo'],
+    stats: { ...statsView().stats, total: 80, removed: 20, excluded: ['gh_promo'], degraded: false },
+  }))
+  assert.equal(byClass(fine, 'wl-analytics-excluded')[0].props['data-degraded'], undefined)
+  assert.ok(!/曲线没有扣/u.test(textOf(fine)))
 }
 
 // 7) 不完整：`total: null` 时**不报数字**，并且画出「这次没扫全」那句。
@@ -503,12 +658,13 @@ function analyticsHooks() {
   }
 }
 
-// 9) 图表：**只用主题令牌**、没有数据就什么都不画。
+// 9) 图表：**只用主题令牌**，而且**没有数据就真的不画**。
 //
-// **为什么是源码级而不是调用级**：`charts.js` 顶层 `import '../react.js'`，而 `react`
-// 只由宿主提供——node 里直接 import 就是 `ERR_MODULE_NOT_FOUND`（与页面模块同一条）。
-// 「没有数据就返回 null」的三条已经在 `test/live/analytics.test.js` 的纯函数层面钉过
-// （那里不需要 React），这里补的是**产物与源码**这一层：图真的进了 bundle、颜色全是令牌。
+// 复审 C5：原来这一条数的是 `charts.js` 源码里 `return null` 的出现次数——把判断改掉、
+// 或在别处多写一个 `return null`，它照样绿。那不是「验过」，是「数过」。
+// 现在**真的调用**三张图：没有数据时返回 `null`（不是空 `<svg>`），有数据时画出来。
+// `charts.js` 顶层 `import '../react.js'`（`react` 只由宿主提供），所以从**打包产物**的
+// 模块表里取组件——与页面冒烟取页面的做法同一条；`client.js` 把组件挂在 `__test` 上。
 {
   const svgSource = readFileSync(new URL('../../src/live/components/charts.js', import.meta.url), 'utf8')
   assert.deepEqual(svgSource.match(/#[0-9a-fA-F]{3,8}\b/g) ?? [], [], '图表源码里不该出现字面色值')
@@ -520,13 +676,37 @@ function analyticsHooks() {
   const variables = [...svgSource.matchAll(/var\((--[a-z0-9-]+)\)/g)].map((match) => match[1])
   assert.ok(variables.length > 0, '图表里一个 CSS 变量都没有？')
   assert.deepEqual(variables.filter((name) => !name.startsWith('--dsw-')), [], '图表里出现了非 DSH 的 CSS 变量')
-  // 三张图都在产物里（bar / line / donut）。
-  for (const name of ['wl-chart-bar', 'wl-chart-line', 'wl-chart-donut']) {
-    assert.ok(svgSource.includes(name), `charts.js 里缺少 ${name}`)
+
+  // 真的调用三张图。空数据：`null`（不是空坐标轴——那看起来像「有数据、只是很小」）。
+  // 组件从**打包产物**里取：产物把三张图挂在插件对象的 `charts` 字段上（`entry.js` 的测试钩子）。
+  const { BarChart, LineChart, DonutChart, ChartLegend } = globalThis.__plugin?.charts ?? {}
+  assert.ok(payloadIsCharts({ BarChart, LineChart, DonutChart, ChartLegend }),
+    '打包产物里取不到三张图（entry.js 的 `charts` 测试钩子）')
+  for (const [name, chart, empty] of [
+    ['BarChart', BarChart, { bars: [] }],
+    ['LineChart', LineChart, { points: [] }],
+    ['DonutChart', DonutChart, { slices: [] }],
+  ]) {
+    assert.equal(chart(empty), null, `${name} 没有数据时必须返回 null（不是空坐标轴）`)
   }
-  // 没有数据就返回 null（源码层面的三次 `return null`，避免画一个空坐标轴冒充小数据）。
-  assert.equal((svgSource.match(/return null/g) ?? []).length >= 3, true,
-    'BarChart / LineChart / DonutChart 没有数据时都要返回 null')
+  // 顺带：有数据时真的画出来，而且颜色只用令牌。
+  const bars = BarChart({ bars: [{ label: '2026-11-28', value: 3 }], label: '一天' })
+  assert.equal(bars?.type, 'svg')
+  assert.equal(bars.props.className.includes('wl-chart-bar'), true)
+  const rects = nativeEls(bars, (node) => node.type === 'rect')
+  assert.equal(rects.length, 1, '一根柱子')
+  const donut = DonutChart({ slices: [{ key: '1', name: '文字', count: 2 }], label: '类型' })
+  const slices = nativeEls(donut, (node) => node.type === 'path')
+  assert.equal(slices.length, 1, '一个扇区')
+  assert.match(String(slices[0].props.fill), /^var\(--dsw-/, '扇区颜色必须是主题令牌')
+  const line = LineChart({ points: [{ label: '2026-11-28', value: 1 }], label: '一天' })
+  assert.equal(nativeEls(line, (node) => node.type === 'circle').length, 1, '只有一个点时画圆点')
+  assert.equal(ChartLegend({ slices: [] }), null, '图例没有数据时也不画')
+}
+
+/** 四个图表组件是不是都拿到了（缺一个就说明钩子没接上）。 */
+function payloadIsCharts(set) {
+  return ['BarChart', 'LineChart', 'DonutChart', 'ChartLegend'].every((name) => typeof set?.[name] === 'function')
 }
 
 // 10) 样式与产物：这一页渲染到的类名都有样式，没有字面色值；产物里带着关键中文字。

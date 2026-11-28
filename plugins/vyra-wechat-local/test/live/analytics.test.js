@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   ANALYTICS_CACHE,
+  DEGRADED_COPY,
   TOP_ROWS,
   analyticsFromCache,
   applyExclusions,
@@ -133,6 +134,41 @@ test('排除的话术要点名数量与少掉的条数', () => {
   assert.equal(exclusionNote(applyExclusions(normalizeStats(stats()), [])), '', '没有排除就不画那一句')
 })
 
+// 复审 C3：`degraded` 是「按会话的拆分没存下来」的诚实信号。它不能只是一个**只写不读**
+// 的字段——复审把它删掉整套门禁全绿，正说明没有东西依赖它。下面的用例把它两段都钉住：
+// Host 什么时候置真，以及页面怎么把那句话画出来（冒烟的第 12 组画那一句）。
+test('拿不到某家的拆分时标 degraded，并说「曲线没有扣」（不假装扣过）', () => {
+  // ① 根本没给 `counts`（调用方连这一本账都没传）。
+  const noCounts = applyExclusions(normalizeStats(stats()), ['gh_promo'])
+  assert.equal(noCounts.degraded, true, '一条拆分都没有：曲线没扣，必须说出来')
+  assert.ok(exclusionNote(noCounts).includes(DEGRADED_COPY), `要画出「曲线没有扣」那一句：${exclusionNote(noCounts)}`)
+  assert.match(DEGRADED_COPY, /曲线没有扣/u)
+  // ② **真机上最常见的那一种**：侧车只给「扫到了的那几家」的细账，被排除的一家如果
+  //    `unknown` 或这段时间一条都没有，`exclusions` 里就缺它——而 `analytics-data.js`
+  //    的 `exclusionDetails()` 永远返回一个**对象**（缺人时就是 `{}`，不是 `null`），
+  //    所以 `if (!counts)` 那一条兜不住，必须由「这一家没拿到拆分」那一条置真。
+  const missingOne = applyExclusions(normalizeStats(stats()), ['gh_promo'], { counts: { wxid_a: COUNTS.gh_promo } })
+  assert.equal(missingOne.degraded, true, '被排除的那一家不在 counts 里：它的曲线没有扣')
+  assert.ok(exclusionNote(missingOne).includes(DEGRADED_COPY))
+  // ③ 拆分的账齐全时**不许**说这句话（一句天天可见的警告，等于没有）。
+  const full = applyExclusions(normalizeStats(stats()), ['gh_promo'], { counts: COUNTS })
+  assert.equal(full.degraded, false)
+  assert.ok(!exclusionNote(full).includes(DEGRADED_COPY))
+
+  // 复审变异（两种都试过）：删掉 `if (!counts) degraded = true` → ① 红；
+  // 删掉循环里 `else degraded = true` → ② 红。
+})
+
+test('拆分的账比总数还大：标记 clamped（总数扣到 0，不出现负数）', () => {
+  // `counts` 与总数不是同一次扫出来的（库被清理过 / 缓存是上一版侧车写的）。
+  const stale = applyExclusions(normalizeStats(stats({ total: 10, totalExact: true })), ['gh_promo'], { counts: COUNTS })
+  assert.equal(stale.total, 0, '总数扣到 0 为止，不出现负数')
+  assert.equal(stale.clamped, true)
+  // 拆分的账是**齐全**的（侧车给了这一家），所以这里不该多说一句「曲线没有扣」——
+  // 曲线确实扣了。`degraded` 只在「拿不到拆分」时说，否则那句话天天可见、等于没有。
+  assert.equal(stale.degraded, false, '这一家拿到了拆分，曲线确实扣了')
+})
+
 test('每日曲线认侧车的两种形状（对象 map 与 {day,count} 数组），且都排好序', () => {
   // 侧车 `live_stats` 给的是对象（`stats.js` 的 perDay 口径）；只认数组会让曲线悄悄全 0。
   const fromMap = normalizeStats(stats({ byDay: { '2026-11-28': 3, '2026-11-26': 1 } }))
@@ -164,6 +200,18 @@ test('侧车说 totalExact:false 却给了数字：normalizeStats 一律置 null
   assert.equal(normalizeStats(stats({ totalExact: true, total: -3 })).total, null)
 })
 
+// 复审 C7：`total` 缺席（`undefined`，不是 `normalizeStats` 的产物，但 `applyExclusions`
+// 是导出函数）时归一成 `null`——与 `normalizeStats` 的输出形状一致，页面不必同时认两种「不知道」。
+test('total 缺席归一成 null（不是原样透传一个 undefined）', () => {
+  const halfCached = normalizeStats(stats())
+  delete halfCached.total
+  const after = applyExclusions(halfCached, ['gh_promo'], { counts: COUNTS })
+  assert.equal(after.total, null, '「不知道」只有一种写法')
+  assert.ok(!Object.hasOwn(after, 'total') || after.total === null)
+  assert.match(totalNote(after), /没扫全/u)
+  assert.equal(exclusionNote(after).includes('总数不给'), true)
+})
+
 test('不完整时页面一定有话说，而且说法里不出现任何总数', () => {
   const failed = completeness(normalizeStats(stats({ total: null, totalExact: false, scanned: { tables_total: 5, tables_queried: 4, tables_failed: 1, rows: 80 } })))
   assert.equal(failed.complete, false)
@@ -178,6 +226,28 @@ test('完整的扫描不画那一句', () => {
   assert.equal(ok.complete, true)
   assert.equal(ok.note, '')
   assert.match(totalNote(normalizeStats(stats())), /一共 100 条/u)
+})
+
+// 复审 C3：「不知道总数」这个原因**真的会走到**。
+//
+// 走上来的条件是「侧车给了个像样的 `total`，但自己说 `totalExact: false`」：
+// `normalizeStats` 把 `total` 置成 `null`、`scanned.tables_failed` 是 0、
+// `truncatedTalkers` 是空的——另外两个原因都不成立，只剩这一个能说。
+//
+// 为什么以前没人钉：现行侧车在 `exact` 为假时**本来就不给** `total`，于是同一份输入
+// 会同时命中「tables」或「talkers」。可侧车终究是另一份代码（老版本、将来的一版、
+// 或者以后改成给一个估计值），这里钉的是**我们这一侧**在那种输入下的判定，
+// 而不是「今天的侧车恰好不会这么给」。
+test('侧车给了数字却说「不确定」：这个原因能走到，且说法里不出现任何总数', () => {
+  const unsure = normalizeStats(stats({ totalExact: false }))
+  assert.equal(unsure.total, null, 'normalizeStats 先把那个数字拿掉（这是它该做的）')
+  const verdict = completeness(unsure)
+  assert.equal(verdict.complete, false)
+  assert.deepEqual(verdict.reasons, [{ kind: 'unknown-total', count: 0 }],
+    '这张输入下另外两个原因都不成立，唯一说得出的就是「不知道总数」')
+  assert.match(verdict.note, /不完整/u)
+  assert.ok(!/一共 \d+/u.test(verdict.note), `不许含一个数字冒充总数：${verdict.note}`)
+  // 复审变异：删掉 `reasons.push({ kind: 'unknown-total' })` 这一行就红（reasons 会变空）。
 })
 
 test('「一共多少条」在没扫全时不给数字', () => {
@@ -233,6 +303,33 @@ test('近 30 天：以范围为准铺满 30 个点，超过护栏只留最近的
   const long = fillDaily([], { startDay: '2025-01-01', endDay: '2026-11-28', max: 62 })
   assert.equal(long.length, 62)
   assert.equal(long[long.length - 1].day, '2026-11-28', '截断要留最近的那一段')
+})
+
+// `fillDaily` 的两种入参形状。**这两条是专门为了「改回只认数组」不会再静默通删的**：
+// 报里说修好并加了回归用例，但复审把 `Object.entries` 那一段改回 `: []` 之后整套门禁
+// 仍然全绿——因为原来的两条用例喂的都是数组。真机上「每日曲线整条贴在 0 上」那个 bug
+// 就藏在这个缝里：侧车给的 `byDay` 是**对象**，数组只在缓存里。
+test('fillDaily 认对象 map（侧车的形状），与数组形式铺出来的结果一模一样', () => {
+  const fromMap = fillDaily({ '2026-11-28': 3, '2026-11-26': 1 })
+  const fromList = fillDaily([{ day: '2026-11-26', count: 1 }, { day: '2026-11-28', count: 3 }])
+  assert.deepEqual(fromMap, fromList, '对象与数组两种形状必须铺出同一份')
+  assert.deepEqual(fromMap, [
+    { day: '2026-11-26', count: 1 },
+    { day: '2026-11-27', count: 0 },
+    { day: '2026-11-28', count: 3 },
+  ], '中间那天补 0，两端的数**不许**变成 0（只认数组时这里会整条全 0）')
+})
+
+test('fillDaily 同时给 map 与 startDay/endDay（页面就是这么调的）', () => {
+  // `analytics-blocks.js` 的 `DailyBlock` 传的是 `stats.byDay`（对象）**加** range 的两端。
+  const filled = fillDaily({ '2026-11-26': 5, '2026-11-28': 3 }, { startDay: '2026-11-25', endDay: '2026-11-29' })
+  assert.deepEqual(filled, [
+    { day: '2026-11-25', count: 0 },
+    { day: '2026-11-26', count: 5 },
+    { day: '2026-11-27', count: 0 },
+    { day: '2026-11-28', count: 3 },
+    { day: '2026-11-29', count: 0 },
+  ], '范围的两端要在、中间的空档补 0、有消息的两天保留原数')
 })
 
 // ---------------------------------------------------------------------------

@@ -14,6 +14,7 @@
 import { h } from '../react.js'
 import { PRESET_LABELS, rangeLabel } from '../../../lib/live/time-range.js'
 import {
+  DEGRADED_COPY,
   TOP_ROWS,
   cacheMismatch,
   contactLabel,
@@ -188,13 +189,28 @@ export function RankBlock({ stats, busy, onExclude }) {
       })))
 }
 
-/** 已经排除的那几家：一行一家 + 「恢复」。排除了就**必须**能在页面上撤回。 */
+/**
+ * 已经排除的那几家：一行一家 + 「恢复」。排除了就**必须**能在页面上撤回。
+ *
+ * `stats.degraded` 为真时（按会话的拆分没拿到，曲线没扣）那一句**单独画一行**并带
+ * `data-degraded="true"`——它拼在 `exclusionNote()` 里就已经在后一个句号之后了，
+ * 这里只是让它不被「已排除 1 个会话，少了 20 条」这半句盖过去。
+ */
 export function ExcludedBlock({ stats, busy, onRestore }) {
   const list = Array.isArray(stats.excluded) ? stats.excluded : []
   if (list.length === 0) return null
-  return h('section', { className: 'wl-analytics-block wl-analytics-excluded', 'data-excluded': String(list.length) },
+  const note = exclusionNote(stats)
+  return h('section', {
+    className: 'wl-analytics-block wl-analytics-excluded',
+    'data-excluded': String(list.length),
+    'data-degraded': stats.degraded === true ? 'true' : undefined,
+  },
     h('h3', { className: 'wl-analytics-block-title' }, '已排除'),
-    h('p', { className: 'wl-analytics-block-caption' }, exclusionNote(stats)),
+    h('p', { className: 'wl-analytics-block-caption' }, note),
+    stats.degraded === true
+      ? h('p', { className: 'wl-toolbar-note', role: 'status', 'data-degraded': 'true' },
+        `${DEGRADED_COPY}每日曲线与两张直方图里还留着它的条数。`)
+      : null,
     h('ul', { className: 'wl-analytics-excluded-list' },
       list.map((talker) => h('li', { key: talker, className: 'wl-analytics-excluded-row', 'data-talker': talker },
         h('span', { className: 'wl-analytics-excluded-name', title: talker }, talker),

@@ -35,7 +35,7 @@
 //    要重新扫，否则用户看到的是「近 30 天」的标签配「今天」的数字。
 import { h, useCallback, useEffect, useState } from '../../react.js'
 import { PRESET_LABELS, resolveRange } from '../../../../lib/live/time-range.js'
-import { pageStage } from '../../../../lib/live/analytics.js'
+import { completeness, pageStage } from '../../../../lib/live/analytics.js'
 import * as api from '../../api.js'
 import { FailureReport, EmptyState } from '../../report.js'
 import { settle, useRefState } from '../../state.js'
@@ -148,17 +148,27 @@ export function Component() {
     // 换号：缓存是按账号存的，必须重读（与聊天页/资源页同一条）。
   }, [active])
 
-  /** 一次分析（新的 / 带排除表重算）。两个按钮与「排除」走的都是这一条。 */
-  const run = useCallback(async (excluded, nextRange = range) => {
+  /**
+   * 一次分析。「新的分析」走 `analytics.refresh`，「排除 / 恢复」走 `analytics.exclude`。
+   *
+   * 两个 op 在 Host 侧是**同一段** `run()`（同样的重扫 + 扣减 + 落盘），分开只为一件事：
+   * 让「改了排除表」在信封上有一个说得清的名字（`analytics.exclude` 缺 `excluded`
+   * 是 `bad_args`，不是「悄悄当成清空」——`rpc.test.js` 钉住这一点）。页面以前全走
+   * `analytics.refresh`，`api.analyticsExclude` 从没被调用过（复审 C4 顺带发现的）。
+   */
+  const run = useCallback(async (excluded, nextRange = range, kind = 'refresh') => {
     if (!active) return
     setState((previous) => ({ ...settle(previous, INITIAL_STATE), status: 'loading', busy: true, error: null }))
     try {
-      const view = await api.analyticsRefresh(active, {
+      const options = {
         since: nextRange.start,
         until: nextRange.end,
         excluded,
         range: nextRange,
-      })
+      }
+      const view = kind === 'exclude'
+        ? await api.analyticsExclude(active, options)
+        : await api.analyticsRefresh(active, options)
       setState((previous) => {
         const base = settle(previous, INITIAL_STATE)
         return { ...base, status: 'ready', view, busy: false, error: null, cached: base.cached }
@@ -173,12 +183,32 @@ export function Component() {
     void run([])
   }, [run])
 
-  /** 「载入缓存」：把缓存里那一份直接画出来，**不重扫**（那是它存在的意义）。 */
+  /**
+   * 「载入缓存」：把缓存里那一份直接画出来，**不重扫**（那是它存在的意义）。
+   *
+   * `completeness` 用 `completeness(缓存里的 stats)` **现算**，不是从缓存里读出来的：
+   * `analytics.json` 只存 `{savedAt, range, excluded, stats}`（那份统计已经是排除之后、
+   * 侧车怎么说就是什么样），完整性是 `stats` 的函数。以前这里写死 `completeness: null`，
+   * 于是一份**没扫全**的旧扫描从缓存载入后，结果区不画「这次没扫全」，而同一份数字
+   * 走「新的分析」时是画的——同一份数字，两条路两种说法（复审 C1）。
+   * **现算**还有一个好处：判定规则改了之后，旧缓存也按新规则说真话，不必等用户重扫一次。
+   */
   const load = useCallback(() => {
     setState((previous) => {
       const base = settle(previous, INITIAL_STATE)
       if (!base.cached) return base
-      return { ...base, status: 'ready', view: { ...base.cached, cached: true, completeness: null }, busy: false }
+      return {
+        ...base,
+        status: 'ready',
+        view: {
+          ...base.cached,
+          cached: true,
+          completeness: completeness(base.cached.stats),
+          // 缓存里没有这两项：载入缓存**没有**刚写盘，也没有刚发生的写盘失败。
+          cacheError: null,
+        },
+        busy: false,
+      }
     })
   }, [])
 
@@ -186,13 +216,13 @@ export function Component() {
   const exclude = useCallback((talker) => {
     const current = Array.isArray(state.view?.stats?.excluded) ? state.view.stats.excluded : []
     if (!talker || current.includes(talker)) return
-    void run([...current, talker], state.view?.range ?? range)
+    void run([...current, talker], state.view?.range ?? range, 'exclude')
   }, [state.view, range, run])
 
-  /** 恢复一家：从排除表里去掉它。 */
+  /** 恢复一家：从排除表里去掉它（同样是 `analytics.exclude`——改的是那张表）。 */
   const restore = useCallback((talker) => {
     const current = Array.isArray(state.view?.stats?.excluded) ? state.view.stats.excluded : []
-    void run(current.filter((one) => one !== talker), state.view?.range ?? range)
+    void run(current.filter((one) => one !== talker), state.view?.range ?? range, 'exclude')
   }, [state.view, range, run])
 
   /** 换范围：这是一次**新分析**（在旧结果上换个标签会给出两套互相矛盾的数字）。 */
