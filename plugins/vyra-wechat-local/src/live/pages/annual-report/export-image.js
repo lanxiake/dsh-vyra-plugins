@@ -141,8 +141,6 @@ const createBoard = (ctx, { width, colors }) => {
 
 /**
  * 把一屏报告画到「画板」上（不碰 DOM，只调 ctx 的标准方法）。
-/**
- * 把一屏报告画到「画板」上（不碰 DOM，只调 ctx 的标准方法）。
  *
  * @param {object} view `reports.annual` / `reports.dual` 归一后的那一份
  * @param {object} options

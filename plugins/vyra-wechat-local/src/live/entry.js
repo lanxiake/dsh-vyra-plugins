@@ -11,6 +11,7 @@ import { NAVIGATION_TEST_HOOKS } from './navigate.js'
 import { BarChart, ChartLegend, DonutChart, LineChart } from './components/charts.js'
 import { WechatPage, ChatIcon } from '../settings/index.js'
 import { Component as FootprintPage } from './pages/footprint/index.js'
+import { openTheater, theaterContent } from './shell/theater.js'
 
 const STYLE_MARK = 'wechat-live'
 const STYLE_ID = `${STYLE_MARK}: styles`
@@ -48,6 +49,15 @@ const plugin = {
    * 就只能从产物里拿到组件本身（与 `navigation` / `charts` 同一条理由）。
    */
   footprint: FootprintPage,
+  /**
+   * 测试钩子：整屏层的模块级 store（`shell/theater.js` 的 `openTheater` / `theaterContent`）。
+   *
+   * 只转发两个函数，调度语义不变（`openTheater` 本来就是模块级可变的）。为什么要从这里拿
+   * 而不是 `import` 源码：页面用的是**打包在产物里**的那一份 `theater.js`，测试 import 源码
+   * 拿到的是另一个模块实例——替换它的 `openTheater` 只会替换一个没人用的副本。
+   * 「点全屏真的摆上台、离开这一页真的收台」因此只能从产物里证。
+   */
+  theater: { openTheater, theaterContent },
   apply(ctx) {
     const disposers = []
     const track = (fn) => {

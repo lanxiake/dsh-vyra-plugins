@@ -456,6 +456,69 @@ function hooks() {
   assert.match(textOf(body), /我和 小王 的 2025 年/u)
 }
 
+// 6c) 双人 0 侧的**页面闸门**：上游自相矛盾（`bCount: 0` 却带着词）时，页面不许画词云。
+//
+// 为什么第 6 条不够：那一条自己给的夹具是 `commonWords: []`，页面就算漏了 `summary`
+// 回落到 `view.commonWords`，看到的也是一个空数组——闸门根本没被走过。这一条给**非空**
+// 的词，证的就是 `annual-blocks.js` 里 `words:` 那一行的 0 侧护栏本身。
+{
+  const upstream = [{ word: '天气', mine: 9, theirs: 7, total: 16 }, { word: '晚安', mine: 3, theirs: 2, total: 5 }]
+  const view = dualView({ aCount: 20, bCount: 0, commonWords: upstream })
+  const { dualSummary } = await import('../../lib/live/reports.js')
+  const summary = dualSummary({ count: 20 }, { count: 0 }, { words: upstream, byDay: view.byDay })
+  assert.deepEqual(summary.commonWords, [], '上游说 bCount 是 0、又给了两边都有的词：以条数为准')
+  internals.cursor = 0
+  const body = hooks().DualBody({ view, summary })
+  assert.deepEqual(
+    elements(body, (node) => node.props?.['data-word'] !== undefined).map((node) => node.props['data-word']),
+    [],
+    '0 侧的页面不许从 view 把词捡回来：那是上游自相矛盾的数据',
+  )
+  assert.equal(byClass(body, 'wl-wordcloud').length, 0, 'bCount 为 0 时页面不画词云')
+  assert.match(textOf(body), /这一年你们没有都说过的话/u)
+  assert.match(textOf(body), /对方一条都没回/u)
+  // 对照：同一份**非空**的词，两侧都有话时必须画出来——否则上面几条可以靠「永远不画」蒙过去。
+  const ok = dualSummary({ count: 20 }, { count: 13 }, { words: upstream, byDay: view.byDay })
+  internals.cursor = 0
+  const live1 = hooks().DualBody({ view: dualView({ aCount: 20, bCount: 13, commonWords: upstream }), summary: ok })
+  assert.equal(byClass(live1, 'wl-wordcloud').length, 1, '两侧都有话时共同话题照常画')
+}
+
+// 6d) 全屏层：**离开这一页必须收台**。
+//
+// `openTheater` 是模块级 store（`src/live/shell/theater.js`）：页面在 effect 里摆上去，
+// 清理函数里 `openTheater(null)` 收回来。没收台的后果很实——整屏层留在宿主上，一块旧报告
+// 盖住整个界面，再没有东西把它摘下来。
+//
+// 这条扣在两处：
+//   (a) 页面源码里那个清理真的存在，且**就是** `openTheater(null)`（删掉/改成摆别的都红）；
+//   (b) store 本身收得回来：`openTheater(node)` 之后有内容、`openTheater(null)` 之后为空。
+// 从**产物**里拿 store（`__plugin.theater`）：页面用的是打包那一份 `theater.js`，
+// 测试 `import` 源码拿到的是另一个模块实例，替换它证明不了任何事。
+{
+  const theater = globalThis.__plugin?.theater
+  assert.ok(theater && typeof theater.openTheater === 'function',
+    '产物要转发整屏层的 store（entry.js 的 `theater`）')
+  assert.equal(theater.theaterContent(), null, '一进来台上是空的')
+
+  // (b) store 本身：摆上去、收回来。
+  const marker = { type: 'div', props: { 'data-probe': 'theater' }, children: [] }
+  theater.openTheater(marker)
+  assert.equal(theater.theaterContent(), marker, '摆上去之后台上有东西')
+  theater.openTheater(null)
+  assert.equal(theater.theaterContent(), null, '`openTheater(null)` 把台收干净')
+
+  // (a) 页面的清理：在 effect 的 return 里，且必须是 `openTheater(null)`。
+  // 用源码门禁（与第 12 条同一手法）：这条逻辑只有两个可能的位置，写错就没有别的兜底。
+  const source = readFileSync(new URL('../../src/live/pages/annual-report/index.js', import.meta.url), 'utf8')
+  const effect = source.match(/useEffect\(\(\) => \{\s*if \(!full\) return undefined[\s\S]*?\}, \[full[^\]]*\]\)/u)
+  assert.ok(effect, '页面要有一个「是不是要全屏」的 effect（`full` 在依赖里）')
+  assert.match(effect[0], /openTheater\(h\(FullReport/u, '这个 effect 负责把报告摆上台')
+  assert.match(effect[0], /return \(\) => openTheater\(null\)/u,
+    '同一个 effect 的清理必须把台收掉（`return () => openTheater(null)`）——'
+    + '删掉这一行，离开页面之后整屏层会一直挂在宿主上')
+}
+
 // 7) 双人报告：一侧**不知道**时画「—」而不是 0。
 {
   const { dualSummary } = await import('../../lib/live/reports.js')

@@ -293,8 +293,61 @@ test('dualSummary：一侧**缺席**（total: null / 没有数据）是「不知
   assert.equal(dualSummary([1, 2, 3], { total: 5 }).aCount, null)
 })
 
-test('dualSummary：连续天数取两侧的并集（任何一方说话就算那天聊过）', () => {
-  const summary = dualSummary({ total: 3 }, { total: 3 }, {
+// C4：`countOrNull` 的 null 分支。坏值 / 负数一律「不知道」，**不许**悄悄变成「真的是 0」。
+// 复审的 M5a 把 `null` 分支改成 `0`，门禁全绿——因为此前没有一条喂过坏值。
+test('dualSummary：坏值 / 负数是「不知道」（null），不是 0', () => {
+  // 负数：侧车算错时可能给出来；当成 0 会把「算错了」说成「一条没说」。
+  for (const bad of [-5, -1]) {
+    assert.equal(dualSummary({ total: bad }, { total: 10 }).aCount, null, `total: ${bad} 必须当不知道`)
+    assert.equal(dualSummary({ total: 10 }, { total: bad }).bCount, null, `对方 total: ${bad} 同样`)
+    assert.equal(dualSummary({ count: bad }, { count: 3 }).aCount, null, `count: ${bad} 同样`)
+  }
+  // 非整数 / 非有限 / 非数字：全是「不知道」。
+  for (const bad of [1.5, NaN, Infinity, -Infinity, '12', {}, []]) {
+    assert.equal(dualSummary({ total: bad }, { total: 5 }).aCount, null, `${JSON.stringify(bad)} 认不出就当不知道`)
+  }
+  // 坏值不许被当成 0 用：「对方一条都没回」是**结论**，出处必须是已知的 0。
+  const bad = dualSummary({ total: 3 }, { total: -5 })
+  assert.equal(bad.bCount, null)
+  assert.equal(bad.total, null, '一侧不知道，合计也就不知道')
+  assert.equal(bad.noReply, false, '算不出来的对方 `bCount` 不是「没回」')
+  assert.equal(dualLine(bad).tone, 'unknown', '画出来是「不比」，不是「对方一条都没回」')
+})
+
+// C5a：`oneSided` —— 一侧**已知为 0** 时共同话题必空（上游自相矛盾也不许画）。
+// 复审的 M7 把 `oneSided` 恒设为 `false`，门禁全绿：此前只有 `bCount: 0` 且夹具词为空的那一条。
+test('dualSummary：任一侧是已知的 0，共同话题一律为空（哪怕上游给了两边都有的词）', () => {
+  const words = [{ word: '天气', mine: 9, theirs: 7 }]
+  // 对方 0：词里却说对方说过 7 次——以上游的条数为准。
+  const bZero = dualSummary({ count: 20 }, { count: 0 }, { words })
+  assert.equal(bZero.bCount, 0)
+  assert.deepEqual(bZero.commonWords, [], '对方一句话没说，就不可能有「共同话题」')
+  // 我 0：同样成立（这一侧此前完全没有钉子）。
+  const aZero = dualSummary({ count: 0 }, { count: 20 }, { words })
+  assert.equal(aZero.aCount, 0)
+  assert.deepEqual(aZero.commonWords, [], '一侧 0 条时「共同」也不成立')
+  // 对照：两侧都不是 0 时，同一个词要留下来——否则上面两条可以靠「永远返回空」蒙过去。
+  const both = dualSummary({ count: 20 }, { count: 20 }, { words })
+  assert.deepEqual(both.commonWords.map((row) => row.word), ['天气'], '两侧都有话时共同话题照常给')
+})
+
+// C5b：`noReply` 需要 `aCount > 0`（复审 M6 删掉这条，门禁全绿）。
+test('dualSummary：noReply 只在「我确实说过、对方确实是 0」时为 true', () => {
+  assert.equal(dualSummary({ count: 40 }, { count: 0 }).noReply, true, '我说了 40 条、对方 0 条：他一条都没回')
+  // 我自己也是 0：不是「他没回我」，是两个人这一年没聊——`dualLine` 另有「没有互发消息」那一句。
+  const bothZero = dualSummary({ count: 0 }, { count: 0 })
+  assert.equal(bothZero.noReply, false, '两个人都没说，谈不上「对方没回」')
+  assert.match(dualLine(bothZero).text, /没有互发消息/u)
+  // 我这一侧**不知道**：不许说「他没回」——那要拿我的条数当证据。
+  const unknownMine = dualSummary(null, { count: 0 })
+  assert.equal(unknownMine.aCount, null)
+  assert.equal(unknownMine.noReply, false, '不知道我说了多少条，就不能断言「他没回」')
+  assert.equal(dualLine(unknownMine).tone, 'unknown')
+  // 对方不是 0：当然不是「没回」。
+  assert.equal(dualSummary({ count: 40 }, { count: 3 }).noReply, false)
+})
+
+test('dualSummary：连续天数取两侧的并集（任何一方说话就算那天聊过）', () => {  const summary = dualSummary({ total: 3 }, { total: 3 }, {
     byDay: [{ '2025-01-01': 1 }, { '2025-01-02': 2, '2025-01-03': 1 }],
   })
   assert.equal(summary.longestStreak, 3, '我 01-01、对方 01-02 与 01-03：合起来连着 3 天')
@@ -373,6 +426,13 @@ test('heatmapCells 只列有消息的天，按日期升序；heatLevel 用对数
   assert.equal(heatLevel(120, 120), 4)
   assert.equal(heatLevel(0, 120), 0)
   assert.equal(heatLevel(1, 0), 1, '没有参照时给最浅的一档，不是 0')
+  // C7：中段——对数与线性在这里给出**不同的**档位（复审 M13 把对数换线性，门禁全绿）。
+  // 对数：ceil(log(61)/log(121) * 4) = ceil(3.44) = 4；线性：ceil(0.5 * 4) = 2。
+  // 这一档的意义就是「一天 120 条、另一天 60 条：差的是一半，不该掉到第 2 档」。
+  assert.equal(heatLevel(60, 120), 4, '一半的量应当是中上档（对数），不是被线性压到第 2 档')
+  // 再钉两个中段点，避免「恰好这一个数对上」：log1p 下 12/120 → 3、1/120 → 1（最浅）。
+  assert.equal(heatLevel(12, 120), 3, '十分之一也是中档（对数把低位抬起来）')
+  assert.equal(heatLevel(1, 120), 1, '最少的一天仍是最浅一档')
 })
 
 test('busiestDay 与 monthCounts：一年 12 个月，缺的月份是 0（完整时才是已知的 0）', () => {

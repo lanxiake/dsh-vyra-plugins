@@ -2959,6 +2959,9 @@ var ANNUAL_TEST_HOOKS = Object.freeze({
 // src/live/shell/theater.js
 var listeners = /* @__PURE__ */ new Set();
 var current = null;
+function theaterContent() {
+  return current;
+}
 function openTheater(node) {
   current = node ?? null;
   for (const listener of listeners) listener(current);
@@ -5666,6 +5669,7 @@ var EMPTY_TEXT = "[\u7A7A\u6D88\u606F]";
 var SENDER_PREFIX_MAX = 40;
 var MENTION_ALL = ["\u5168\u4F53\u6210\u5458", "\u6240\u6709\u4EBA"];
 var MENTION_RUN = /[\p{L}\p{N}_-]+/u;
+var EMAIL_LOCAL = /[A-Za-z0-9]/u;
 var ID_PREFIX = /^(?:wxid_[A-Za-z0-9_-]+|[A-Za-z0-9_-]+@chatroom)$/iu;
 var RAW_SPACE_ENTITIES = /&(?:nbsp|#160|#x0*a0);/giu;
 var NAMED_ENTITIES = {
@@ -5725,7 +5729,7 @@ function stripSenderPrefix(text, options = {}) {
   const known = nameSet(options?.names);
   if (!ID_PREFIX.test(sender) && !known.has(sender)) return null;
   if (!rest) return { sender, body: "" };
-  const sep = /^(?:[ \t]*\n|[ \t]+)/u.exec(rest);
+  const sep = /^(?:[ \t]*\r?\n|[ \t]+)/u.exec(rest);
   if (sep) return { sender, body: rest.slice(sep[0].length) };
   return /^[ \t]+$/u.test(rest) ? { sender, body: "" } : null;
 }
@@ -5742,15 +5746,23 @@ function nameSet(names) {
   if (Array.isArray(names)) return new Set(names);
   return names ? /* @__PURE__ */ new Set([...names]) : /* @__PURE__ */ new Set();
 }
+function mentionRun(text, at) {
+  if (typeof text !== "string" || text[at] !== "@") return "";
+  const run = MENTION_RUN.exec(text.slice(at + 1));
+  return run ? run[0] : "";
+}
+function isMentionAllName(name) {
+  if (typeof name !== "string" || !name) return false;
+  return MENTION_ALL.some((word) => name.startsWith(word));
+}
 function mentionLength(text, at) {
   if (text[at] !== "@") return 0;
-  const run = MENTION_RUN.exec(text.slice(at + 1));
-  if (!run) return 0;
-  const name = run[0];
+  const name = mentionRun(text, at);
+  if (!name) return 0;
   if (!/^[\p{L}]/u.test(name)) return 0;
   const before = at > 0 ? text[at - 1] : "";
-  if (before && /[A-Za-z0-9]/u.test(before)) return 0;
-  if (MENTION_ALL.includes(name)) return 0;
+  if (before && EMAIL_LOCAL.test(before)) return 0;
+  if (isMentionAllName(name)) return 0;
   return name.length;
 }
 function splitMentions(text, options = {}) {
@@ -5929,11 +5941,17 @@ function TalkersBlock({ view, onJump }) {
     )
   );
 }
+function dayCount(row) {
+  return Number.isSafeInteger(row?.count) && row.count >= 0 ? row.count : 0;
+}
+function sumCounts(rows) {
+  return (Array.isArray(rows) ? rows : []).reduce((sum, row) => sum + dayCount(row), 0);
+}
 function MentionsBlock({ view }) {
   const days = Array.isArray(view?.mentions) ? view.mentions : [];
   const atAllDays = Array.isArray(view?.atAll) ? view.atAll : [];
-  const total = days.reduce((sum, row) => sum + row.count, 0);
-  const allTotal = atAllDays.reduce((sum, row) => sum + row.count, 0);
+  const total = sumCounts(days);
+  const allTotal = sumCounts(atAllDays);
   if (days.length === 0 && atAllDays.length === 0) {
     return h(
       "section",
@@ -5963,7 +5981,7 @@ function MentionsBlock({ view }) {
           "data-count": String(row.count)
         },
         h("span", { className: "wl-foot-mention-date" }, row.day),
-        h("span", { className: "wl-foot-mention-count" }, `${row.count} \u6B21`)
+        h("span", { className: "wl-foot-mention-count" }, `${dayCount(row)} \u6B21`)
       ))
     ) : null,
     allTotal > 0 ? h(
@@ -9160,6 +9178,15 @@ var plugin = {
    * 就只能从产物里拿到组件本身（与 `navigation` / `charts` 同一条理由）。
    */
   footprint: Component5,
+  /**
+   * 测试钩子：整屏层的模块级 store（`shell/theater.js` 的 `openTheater` / `theaterContent`）。
+   *
+   * 只转发两个函数，调度语义不变（`openTheater` 本来就是模块级可变的）。为什么要从这里拿
+   * 而不是 `import` 源码：页面用的是**打包在产物里**的那一份 `theater.js`，测试 import 源码
+   * 拿到的是另一个模块实例——替换它的 `openTheater` 只会替换一个没人用的副本。
+   * 「点全屏真的摆上台、离开这一页真的收台」因此只能从产物里证。
+   */
+  theater: { openTheater, theaterContent },
   apply(ctx) {
     const disposers = [];
     const track = (fn) => {
