@@ -802,6 +802,46 @@ test('analytics.get 只读缓存、不打侧车（没有缓存就是 null）', a
   })
 })
 
+test('超长的自定义范围在 Host 这边也被拒：绕过页面也扫不了十一年（终审 C6）', async () => {
+  await withProfile(async () => {
+    const { rpc, calls } = analyticsRpc({ live_stats: statsPayload() })
+    // 页面上 `resolveRange('custom')` 已经拦过一次；这里模拟**绕过页面**的调用（脚本、以后的新
+    // 页面）：直接把 2015 → 2025 的 range 塞进 `analytics.refresh`。
+    const payload = await callWith(rpc, request({
+      op: 'analytics.refresh',
+      args: {
+        account: 'wxid_me',
+        since: 1_420_070_400,
+        until: 1_766_284_799,
+        range: { start: 1_420_070_400, end: 1_766_284_799, preset: 'custom', startDay: '2015-01-01', endDay: '2025-12-31', days: 4018 },
+      },
+    }))
+    assert.equal(payload.ok, false, `十一年必须被拒：${JSON.stringify(payload).slice(0, 200)}`)
+    assert.equal(payload.error_code, 'bad_args')
+    assert.match(payload.detail, /4018 天/u)
+    assert.match(payload.detail, /400 天的上限/u)
+    assert.match(String(payload.suggestion), /会话表/u, '要说出为什么（会去扫每一张会话表）')
+    assert.deepEqual(calls, [], '被拒的请求**一次侧车都不打**（不然还是那个十分钟）')
+  })
+})
+
+test('边界的 400 天在 Host 这边照样放行（别把护栏设成「什么都拒」）', async () => {
+  await withProfile(async () => {
+    const { rpc, calls } = analyticsRpc({ live_stats: statsPayload() })
+    const payload = await callWith(rpc, request({
+      op: 'analytics.refresh',
+      args: {
+        account: 'wxid_me',
+        since: 1_735_689_600,
+        until: 1_770_000_000,
+        range: { start: 1_735_689_600, end: 1_770_000_000, preset: 'custom', startDay: '2025-01-01', endDay: '2026-02-04', days: 400 },
+      },
+    }))
+    assert.equal(payload.ok, true, JSON.stringify(payload).slice(0, 300))
+    assert.equal(calls.length, 1, '400 天内照常扫一次')
+  })
+})
+
 test('analytics.refresh 把时间窗交给 live_stats，并把结果落成 analytics.json', async () => {
   await withProfile(async ({ dir: profile }) => {
     const { rpc, calls } = analyticsRpc({ live_stats: statsPayload() })

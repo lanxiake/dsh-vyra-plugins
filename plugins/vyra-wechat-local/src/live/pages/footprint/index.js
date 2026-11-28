@@ -25,7 +25,7 @@
 // 5. **时间这一侧只认 Host 算好的秒**：范围由 `time-range.js` 给，按天分组由
 //    `footprint-data.js` 补好；页面**不**做 `new Date(y, m, d)` 那种日算术。
 import { h, useCallback, useEffect, useState } from '../../react.js'
-import { PRESET_LABELS, resolveRange } from '../../../../lib/live/time-range.js'
+import { MAX_RANGE_DAYS, PRESET_LABELS, resolveRange } from '../../../../lib/live/time-range.js'
 import {
   dayNote,
   emptyNote,
@@ -49,8 +49,14 @@ const INITIAL_CUSTOM = { start: '', end: '', error: null }
 /** 一页的四档：`idle`（还没选范围）/ `loading` / `ready` / `error`。 */
 const INITIAL_STATE = { status: 'idle', view: null, error: null, busy: false }
 
-/** 「每天几条」最多画多少天（与 `footprint-data.js` 的 `FOOTPRINT_MAX_DAYS` 同一档护栏）。 */
-const DAILY_MAX = 62
+/**
+ * 「每天几条」最多画多少天。
+ *
+ * 与 `footprint-data.js` 的 `FOOTPRINT_MAX_DAYS`、以及 `time-range.js` 的 `MAX_RANGE_DAYS`
+ * **是同一档**（终审 C6：原来这一页写死 400、别的页不设上限，同一个自定义范围在三页上
+ * 三种说法）。从这里取，别处再写一个数就又分家了。
+ */
+const DAILY_MAX = MAX_RANGE_DAYS
 
 /**
  * 一页的档位：**失败先判**（`no-account` → `error` → `env`），再是 loading / ready / idle。

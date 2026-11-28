@@ -263,15 +263,19 @@ export function Component() {
 
   const applyCustom = useCallback((next) => {
     try {
+      // 超长范围在 `resolveRange('custom', …)` 里就抛了（`MAX_RANGE_DAYS`，终审 C6）：这里
+      // 把原因（「2015 → 2025 有 4000 天，超过 400 天的上限」）与它说的怎么办一起给出来，
+      // 用户**不用先点下去等十分钟**才看到。
       const resolved = resolveRange('custom', { now, customStart: next?.start, customEnd: next?.end })
       setCustom({ start: next?.start ?? '', end: next?.end ?? '', error: null })
       setApplied({ preset: 'custom', range: resolved })
       if (state.view) void run([], resolved)
     } catch (err) {
+      const hint = err?.suggestion ? `（${err.suggestion}）` : ''
       setCustom({
         start: next?.start ?? '',
         end: next?.end ?? '',
-        error: `这两个日期用不了：${String(err?.message ?? err)}`,
+        error: `这两个日期用不了：${String(err?.message ?? err)}${hint}`,
       })
     }
   }, [now, state.view, run])

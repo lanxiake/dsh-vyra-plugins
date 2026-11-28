@@ -553,6 +553,19 @@ function parseDay(value, name = "date") {
   }
   return { year, month, day };
 }
+var MAX_RANGE_DAYS = 400;
+function checkRangeLength(days) {
+  const between = Math.round(
+    (Date.UTC(days.endDay.year, days.endDay.month - 1, days.endDay.day) - Date.UTC(days.startDay.year, days.startDay.month - 1, days.startDay.day)) / 864e5
+  ) + 1;
+  if (between > MAX_RANGE_DAYS) {
+    throw badArgs(
+      `\u8FD9\u6BB5\u65F6\u95F4\u6709 ${between} \u5929\uFF0C\u8D85\u8FC7\u4E86 ${MAX_RANGE_DAYS} \u5929\u7684\u4E0A\u9650`,
+      `\u81EA\u5B9A\u4E49\u8303\u56F4\u6700\u591A ${MAX_RANGE_DAYS} \u5929\uFF1A\u5B83\u4F1A\u53BB\u626B\u8FD9\u671F\u95F4**\u6BCF\u4E00\u5F20**\u4F1A\u8BDD\u8868\uFF0C\u518D\u957F\u5C31\u7B49\u4E0D\u5B8C\u4E86\u3002\u5206\u6210\u51E0\u6BB5\u770B\uFF0C\u6216\u8005\u7528\u300C\u8FD1 7 \u5929 / \u8FD1 30 \u5929\u300D\u770B\u6700\u8FD1\u8FD9\u6BB5\u3002`
+    );
+  }
+  return between;
+}
 function resolveRange(preset, { now, customStart, customEnd } = {}) {
   const chosen = preset === void 0 || preset === null || preset === "" ? DEFAULT_PRESET : preset;
   if (!RANGE_PRESETS.includes(chosen)) {
@@ -581,6 +594,7 @@ function resolveRange(preset, { now, customStart, customEnd } = {}) {
         "\u628A\u4E24\u4E2A\u65E5\u671F\u5BF9\u8C03\uFF0C\u6216\u8005\u628A\u5F00\u59CB\u6539\u5230\u7ED3\u675F\u4E4B\u524D\u3002"
       );
     }
+    if (hasStart && hasEnd) checkRangeLength({ startDay: first2, endDay: last });
     return {
       start,
       end,
@@ -3040,10 +3054,11 @@ function Component2() {
       setApplied({ preset: "custom", range: resolved });
       if (state.view) void run([], resolved);
     } catch (err) {
+      const hint = err?.suggestion ? `\uFF08${err.suggestion}\uFF09` : "";
       setCustom({
         start: next?.start ?? "",
         end: next?.end ?? "",
-        error: `\u8FD9\u4E24\u4E2A\u65E5\u671F\u7528\u4E0D\u4E86\uFF1A${String(err?.message ?? err)}`
+        error: `\u8FD9\u4E24\u4E2A\u65E5\u671F\u7528\u4E0D\u4E86\uFF1A${String(err?.message ?? err)}${hint}`
       });
     }
   }, [now, state.view, run]);
@@ -7937,7 +7952,7 @@ __export(footprint_exports, {
 });
 var INITIAL_CUSTOM4 = { start: "", end: "", error: null };
 var INITIAL_STATE3 = { status: "idle", view: null, error: null, busy: false };
-var DAILY_MAX2 = 62;
+var DAILY_MAX2 = MAX_RANGE_DAYS;
 function footprintStage({ account, status, error } = {}) {
   if (!account) return "no-account";
   if (status === "error") {

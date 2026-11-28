@@ -269,6 +269,20 @@ function envelopeFromCode(err) {
         suggestion,
       }
     }
+    // `bad_args` 是**本仓库自己**抛的「请求方给的东西不对」（`rpc.js` / `time-range.js` 的
+    // `badArgs`）：那一句 suggestion 是**能照做的下一步**（「自定义范围最多 400 天：…分成几段看」），
+    // 比任何码表句都具体。以前这里一律丢掉，页面上只剩「这两个日期用不了：…」却不说怎么办
+    // （终审 C6 一带就是这样发现它的：超长范围的理由说得清，办法却被吞了）。
+    // 侧车的 `bad_args`（码表里的工具层码）不借此开口——那句话不是给用户看的。
+    if (code === 'bad_args' && suggestion) {
+      return {
+        ok: false,
+        error_code: 'bad_args',
+        detail: String(err.message ?? 'bad_args').trim() || 'bad_args',
+        ...errSession,
+        suggestion,
+      }
+    }
     return null
   }
   const stage = STAGE_BY_CODE[code]

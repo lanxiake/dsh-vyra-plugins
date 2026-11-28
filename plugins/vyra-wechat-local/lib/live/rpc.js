@@ -26,6 +26,7 @@ import { createFootprint } from './footprint-data.js'
 import { isPageId, normalizePage } from './pages.js'
 import { liveRoot, liveUiFile } from './paths.js'
 import { createReports } from './reports-data.js'
+import { MAX_RANGE_DAYS, checkRangeLength } from './time-range.js'
 import { readLiveUi } from './ui-state.js'
 
 export const RPC_PATH = '/api/wechat-live/rpc'
@@ -44,6 +45,36 @@ function badArgs(detail, suggestion) {
   err.code = 'bad_args'
   if (suggestion) err.suggestion = suggestion
   return err
+}
+
+/**
+ * 分析类 op 的时间范围 → `{ since, until, range }`，并**在 Host 这边也**挡住超长范围（终审 C6）。
+ *
+ * 页面那边 `resolveRange('custom', …)` 已经拦了一次；这里是给**绕过页面**的调用留的第二道
+ * （脚本、以后的新页面、以及 `range` 与 `since/until` 手填的组合）。判据与页面同一条：
+ * `range.startDay` / `range.endDay` 都在就按它算天数，不超 `MAX_RANGE_DAYS`。
+ *
+ * 只认 `range` 里的两个日期（那是页面上真的选出来的东西）；没带 `range`（老调用方只给秒数）
+ * 就放过——那种调用没有「选了多少天」这个说法，猜一个反而会误伤。
+ */
+function boundedRange(args) {
+  const range = args?.range && typeof args.range === 'object' ? args.range : null
+  if (range?.startDay && range?.endDay) {
+    const parse = (value) => {
+      const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value))
+      return match ? { year: Number(match[1]), month: Number(match[2]), day: Number(match[3]) } : null
+    }
+    const startDay = parse(range.startDay)
+    const endDay = parse(range.endDay)
+    if (startDay && endDay) {
+      try {
+        checkRangeLength({ startDay, endDay })
+      } catch (err) {
+        throw badArgs(err.message, err.suggestion ?? `自定义范围最多 ${MAX_RANGE_DAYS} 天。`)
+      }
+    }
+  }
+  return { since: args?.since, until: args?.until, range: args?.range }
 }
 
 /** `Content-Type` 里的媒体类型，去掉参数并转小写。 */
@@ -434,10 +465,8 @@ export function createLiveRpc({ sidecar, callJson, log, cache, agentBridge } = {
 
     /** 新的分析。`args: { account, since?, until?, excluded?, range? }` → 与 `get` 的 `cached` 同形。 */
     'analytics.refresh': async (args, ctx) => analytics(ctx).refresh(args?.account, {
-      since: args?.since,
-      until: args?.until,
+      ...boundedRange(args),
       excluded: args?.excluded,
-      range: args?.range,
     }),
 
     /**
@@ -445,10 +474,8 @@ export function createLiveRpc({ sidecar, callJson, log, cache, agentBridge } = {
      * `excluded` **必须给**（空数组 = 什么都不排除）；不给是 `bad_args`，不猜成「清空」。
      */
     'analytics.exclude': async (args, ctx) => analytics(ctx).exclude(args?.account, {
-      since: args?.since,
-      until: args?.until,
+      ...boundedRange(args),
       excluded: args?.excluded,
-      range: args?.range,
     }),
 
     // —— 年度报告页（Task 12）：可用年份 / 某一年的一屏数字 / 双人对比。 ——

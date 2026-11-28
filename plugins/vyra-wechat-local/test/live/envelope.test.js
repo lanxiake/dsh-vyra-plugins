@@ -293,3 +293,17 @@ test('媒体场景：码表那句更像「下一步」，侧车原话另存不�
   assert.doesNotMatch(out.suggestion, /wechat-mcp\.exe/u, `媒体场景该用码表那句：${out.suggestion}`)
   assert.equal(out.suggestion_original, '运行 wechat-mcp.exe --image-key', '侧车原话不能丢')
 })
+
+test('bad_args 的那句「怎么办」不许被吞：本仓库自己抛的（终审 C6）', () => {
+  // `rpc.js` / `time-range.js` 的 `badArgs(detail, suggestion)` 抛的是普通 Error + `code`。
+  // 以前 envelopeFromError 对 `bad_args` 一律 `return null`，于是页面上只剩「这两个日期用不了：
+  // …」，办法那一句没了（超长范围的「最多 400 天，分成几段看」就是这样丢的）。
+  const err = new Error('这段时间有 4018 天，超过了 400 天的上限')
+  err.code = 'bad_args'
+  err.suggestion = '自定义范围最多 400 天：它会去扫这期间每一张会话表，再长就等不完了。'
+  const out = envelopeFromError(err)
+  assert.equal(out.error_code, 'bad_args')
+  assert.match(out.detail, /4018 天/u)
+  assert.match(String(out.suggestion), /400 天/u, `bad_args 的 suggestion 被吞了：${JSON.stringify(out)}`)
+  assert.match(String(out.suggestion), /会话表/u)
+})

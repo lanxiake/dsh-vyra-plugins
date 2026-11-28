@@ -12,6 +12,7 @@ import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import {
   DEFAULT_PRESET,
+  MAX_RANGE_DAYS,
   PRESET_DAYS,
   PRESET_LABELS,
   RANGE_PRESETS,
@@ -295,4 +296,59 @@ test('同一道题在 TZ=UTC / TZ=America/New_York 下答案完全一样', () =>
   assert.equal(base.tz, 'Asia/Shanghai', '探针应当在同一个东八区里再算一遍作基准')
   assert.equal(base.today.start, at('2026-11-27T00:00:00+08:00'))
   assert.equal(base.today.end, at('2026-11-27T23:59:59+08:00'))
+})
+
+
+// ---------------------------------------------------------------------------
+// 上限：自定义范围最多 `MAX_RANGE_DAYS` 天（终审 C6）
+//
+// 为什么要有这一条：自定义范围一路算到 Host 的 `analytics.refresh` / `reports.*`，那几条 op
+// 会去扫这期间**每一张** `live_reports` 会话表。2015 → 2025 是十一年、几十万行，页面上只有
+// 一句「正在分析…」，没有进度、不能取消。三页（分析 / 朋友圈 / 足迹）原来各说各的：足迹页
+// 自己写死 400，另两页不设限。现在只有一个数。
+// ---------------------------------------------------------------------------
+
+test('MAX_RANGE_DAYS 是全项目唯一的那个数，且够一整年', () => {
+  assert.equal(MAX_RANGE_DAYS, 400)
+  assert.ok(MAX_RANGE_DAYS >= 366, '至少要让「一整年」选得出来')
+})
+
+test('刚好 MAX_RANGE_DAYS 天可以选（边界包含在内）', () => {
+  // 2025-01-01 往后数 MAX_RANGE_DAYS - 1 天 = 400 天。
+  const range = resolveRange('custom', { customStart: '2025-01-01', customEnd: '2026-02-04' })
+  assert.equal(range.days, 400)
+})
+
+test('超过一天就不行：bad_args，并且说清「为什么」与「怎么办」', () => {
+  let caught = null
+  try {
+    resolveRange('custom', { customStart: '2025-01-01', customEnd: '2026-02-05' })
+  } catch (err) {
+    caught = err
+  }
+  assert.ok(caught, '401 天必须抛')
+  assert.equal(caught.code, 'bad_args')
+  assert.match(caught.message, /401 天/u)
+  assert.match(caught.message, /400 天的上限/u)
+  // 「为什么」：它会去扫每一张会话表（不是随便设的一个数）。
+  assert.match(String(caught.suggestion), /会话表/u)
+  assert.match(String(caught.suggestion), /分成几段|近 7 天/u, '要给出能照做的替代')
+})
+
+test('十一年（2015 → 2025）在解析这一步就被挡住，不会走到侧车', () => {
+  assert.throws(
+    () => resolveRange('custom', { customStart: '2015-01-01', customEnd: '2025-12-31' }),
+    (err) => err.code === 'bad_args' && /4018 天/u.test(err.message),
+  )
+})
+
+test('只给一端（到终点 / 从那天到今天）不判长度：那不是「选了一段跨度」', () => {
+  const toEnd = resolveRange('custom', { customEnd: '2025-06-01' })
+  assert.equal(toEnd.startDay, '2025-06-01')
+  assert.equal(toEnd.endDay, '2025-06-01')
+  // 只给起点：`time-range.js` 的规矩是「只给 `customStart` = **就是那一天**」（见 `resolveRange`
+  // 的注释：不把开始挪到后面去、也不猜用户想要多长）。所以它同样不带跨度，不判长度。
+  const fromStart = resolveRange('custom', { now: new Date('2025-06-01T04:00:00Z'), customStart: '2015-01-01' })
+  assert.equal(fromStart.startDay, '2015-01-01')
+  assert.equal(fromStart.endDay, '2015-01-01')
 })

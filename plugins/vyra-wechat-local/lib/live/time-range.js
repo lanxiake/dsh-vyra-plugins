@@ -183,6 +183,47 @@ export function parseDay(value, name = 'date') {
 }
 
 /**
+ * 自定义范围的**上限**（自然日，含两端）。全项目只有这一个数（终审 C6）。
+ *
+ * 为什么要有：自定义范围一路算到 Host 的 `analytics.refresh` / `reports.*`，那几条 op 会真的
+ * 去扫一遍 `live_reports` 的**全部**会话表（侧车那边是一张一张 `SELECT`，不是抽样）。2015 → 2025
+ * 就是十一年、几十万行，同步跑完之前页面只有一句「正在分析…」，没有进度、也没法取消。
+ * 没有任何真实需求要在一屏里看十一年；超过这个数就**当场说清为什么不行**，比让用户等十分钟好。
+ *
+ * 400 天够「一整年 + 跨年初」这种最长的人工范围；足迹页原来自己写死过 `400`，现在从这一条取。
+ */
+export const MAX_RANGE_DAYS = 400
+
+/**
+ * 自定义范围的耗时提醒：超过这个天数，页面在**按下「查看」之前**就告诉用户这次会扫很久。
+ */
+export const SLOW_RANGE_DAYS = 92
+
+/**
+ * 自定义的两端 → 弯成范围的**下界**（`customStart` 省略时用）与终点的检查。
+ *
+ * 只给终点时不存在「跨多长」的问题；这里要判的只有「起点不晚于终点」与「不超 `MAX_RANGE_DAYS`」，
+ * 两条都抛 `bad_args`（带一句能照做的话）。`end` 为空串时等于「到终点为止」，不判长度——
+ * 起点缺省是今天，那种情况本来就晚于任何终点。
+ *
+ * @param {{ startDay: { year: number, month: number, day: number }, endDay: { year: number, month: number, day: number } }} days
+ */
+export function checkRangeLength(days) {
+  const between = Math.round(
+    (Date.UTC(days.endDay.year, days.endDay.month - 1, days.endDay.day)
+      - Date.UTC(days.startDay.year, days.startDay.month - 1, days.startDay.day)) / 86_400_000,
+  ) + 1
+  if (between > MAX_RANGE_DAYS) {
+    throw badArgs(
+      `这段时间有 ${between} 天，超过了 ${MAX_RANGE_DAYS} 天的上限`,
+      `自定义范围最多 ${MAX_RANGE_DAYS} 天：它会去扫这期间**每一张**会话表，再长就等不完了。`
+        + '分成几段看，或者用「近 7 天 / 近 30 天」看最近这段。',
+    )
+  }
+  return between
+}
+
+/**
  * preset + 现在 → `{ start, end, preset, days, startDay, endDay }`（**闭区间**，unix 秒）。
  *
  * - `today`：今天 00:00:00 – 今天 23:59:59；
@@ -228,6 +269,9 @@ export function resolveRange(preset, { now, customStart, customEnd } = {}) {
         '把两个日期对调，或者把开始改到结束之前。',
       )
     }
+    // 上限（终审 C6）：只在**两端都给了**时判——只给起点就是「从那天到今天」，给的就是
+    // 「到终点」，那两种都只扫到一段的末尾；而两端都给才可能出现「2015 → 2025」。
+    if (hasStart && hasEnd) checkRangeLength({ startDay: first, endDay: last })
     return {
       start,
       end,
