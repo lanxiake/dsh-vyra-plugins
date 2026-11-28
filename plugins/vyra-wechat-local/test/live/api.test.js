@@ -5,7 +5,8 @@
 // 看真正发出去的 JSON。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { exportStart, exportPreview } from '../../src/live/api.js'
+import { agentOpen, exportStart, exportPreview } from '../../src/live/api.js'
+import { LiveError } from '../../src/live/rpc.js'
 
 /** 截下 `liveRpc` 真正发出去的请求体。 */
 async function capture(fn) {
@@ -60,4 +61,43 @@ test('exportPreview 与 exportStart 的时间范围口径一致', async () => {
   }))
   assert.equal(sent[0].body.args.since, 1_700_000_000)
   assert.equal(sent[0].body.args.until, 1_700_863_999)
+})
+
+// ---------------------------------------------------------------------------
+// `LiveError` 是页面唯一能看到失败的地方：信封里有什么，它就必须带上什么（复审 C5）
+// ---------------------------------------------------------------------------
+
+/** 截下 `fetch`，回一个失败信封（与 Host 真的那个形状一致）。 */
+async function captureFailure(envelope, fn) {
+  const saved = globalThis.fetch
+  globalThis.fetch = async () => ({ ok: true, json: async () => envelope })
+  try {
+    return await fn().then(() => null, (err) => err)
+  } finally {
+    globalThis.fetch = saved
+  }
+}
+
+test('agent.open 的失败信封带着 sessionId → LiveError 也带着（页面才说得出「会话可能已经建好」）', async () => {
+  const err = await captureFailure(
+    { ok: false, error_code: 'prompt_failed', detail: '第一条消息没投进去', sessionId: 's-9' },
+    () => agentOpen('wxid_me', { kind: 'all' }),
+  )
+  assert.ok(err instanceof LiveError)
+  assert.equal(err.code, 'prompt_failed')
+  assert.equal(err.sessionId, 's-9', '信封里的 sessionId 不许在页面这一层丢掉')
+})
+
+test('信封里没有 sessionId 时，LiveError 上也不该出现一个空串', async () => {
+  // 空串会让 `OpenReport` 的 `typeof === 'string'` 判成「有会话」，于是对着一个**没建成**的
+  // 失败说「会话可能已经建好了」——那正是这句提示最不该冒出来的地方。
+  for (const envelope of [
+    { ok: false, error_code: 'not_available', detail: 'DSH 会话服务不可用' },
+    { ok: false, error_code: 'prompt_failed', detail: 'x', sessionId: '' },
+    { ok: false, error_code: 'prompt_failed', detail: 'x', sessionId: 42 },
+  ]) {
+    const err = await captureFailure(envelope, () => agentOpen('wxid_me', { kind: 'all' }))
+    assert.ok(err instanceof LiveError)
+    assert.equal(err.sessionId, undefined, `不该有 sessionId：${JSON.stringify(envelope)}`)
+  }
 })

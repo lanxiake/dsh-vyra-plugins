@@ -69,6 +69,40 @@ test('agent.open：桥抛什么就还原成什么信封（会话 id 也跟着回
   assert.equal(payload.ok, false, '失败必须是信封，不是 data')
   assert.equal(payload.error_code, 'prompt_failed')
   assert.match(payload.detail, /没投递出去/u)
+  // 复审 C5：`sessionId` 必须真的走到响应里——页面靠它说「会话可能已经建好了」。
+  assert.equal(payload.sessionId, 's-9', `信封要带会话 id：${JSON.stringify(payload)}`)
+})
+
+test('agent.open：没有会话的失败**不带** sessionId（不冒充「已经建好了」）', async () => {
+  // 桥在建会话之前抛（`bad_args`），或者服务根本不在（`not_available`）：这两种都没有会话说
+  // 可以「已经建好」。信封里出现一个空串 `sessionId` 会让页面判成「有会话」。
+  const before = fakeBridge({ open: () => {
+    const err = new Error('范围只能是 session / all：收到 null')
+    err.code = 'bad_args'
+    return Promise.reject(err)
+  } })
+  const rpc = createLiveRpc({ log: () => {}, agentBridge: () => before })
+  const badArgs = await callOp(rpc, 'agent.open', { account: 'wxid_me', scope: { kind: 'nope' } })
+  assert.equal(badArgs.error_code, 'bad_args')
+  assert.equal('sessionId' in badArgs, false, `没有会话时不许带 sessionId：${JSON.stringify(badArgs)}`)
+
+  const missing = createLiveRpc({ log: () => {} })
+  const notAvailable = await callOp(missing, 'agent.open', { account: 'wxid_me', scope: { kind: 'all' } })
+  assert.equal(notAvailable.error_code, 'not_available')
+  assert.equal('sessionId' in notAvailable, false)
+})
+
+test('agent.open：会话建好、改名超时（session_failed）时会话 id 也要到页面', async () => {
+  const bridge = fakeBridge({ open: () => {
+    const err = new Error('会话已经建好，但改名没等到答复：DSH 会话服务 30 秒没有答复')
+    err.code = 'session_failed'
+    err.sessionId = 's-7'
+    return Promise.reject(err)
+  } })
+  const rpc = createLiveRpc({ log: () => {}, agentBridge: () => bridge })
+  const payload = await callOp(rpc, 'agent.open', { account: 'wxid_me', scope: { kind: 'all' } })
+  assert.equal(payload.error_code, 'session_failed')
+  assert.equal(payload.sessionId, 's-7')
 })
 
 test('agent.open：DSH 会话服务不在时说 not_available（不假装开好了）', async () => {

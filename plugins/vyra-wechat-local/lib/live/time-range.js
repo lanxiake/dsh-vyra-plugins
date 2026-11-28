@@ -255,16 +255,21 @@ export function resolveRange(preset, { now, customStart, customEnd } = {}) {
  *
  * 同一天：`今天 · 11月28日 0:00 – 23:59`；跨天：`近 7 天 · 11月22日 – 11月28日`。
  * 跨年时两端都带年，免得「12月30日 – 1月2日」看起来像过去的一年。
+ *
+ * **没有 preset 名字时，连那个 ` · ` 一起省掉**：`lib/live/scope-prompt.js` 的 `rangeOf()`
+ * 故意不传 `preset`（那句话是给模型读的，时间控件上的档位名对它没有信息量），于是这里给出
+ * `11月28日 0:00 – 23:59`，而不是一个孤零零的 ` · 11月28日…`。时间控件那边照旧带名字。
  */
 export function rangeLabel(range) {
   if (!range || typeof range !== 'object') return ''
   const name = PRESET_LABELS[range.preset] ?? ''
+  const prefix = name ? `${name} · ` : ''
   const sameDay = range.startDay === range.endDay
   const format = (day) => {
     const [year, month, date] = String(day).split('-')
     const crossYear = String(range.startDay).slice(0, 4) !== String(range.endDay).slice(0, 4)
     return crossYear ? `${year}年${Number(month)}月${Number(date)}日` : `${Number(month)}月${Number(date)}日`
   }
-  if (sameDay) return `${name} · ${format(range.startDay)} 0:00 – 23:59`
-  return `${name} · ${format(range.startDay)} – ${format(range.endDay)}`
+  if (sameDay) return `${prefix}${format(range.startDay)} 0:00 – 23:59`
+  return `${prefix}${format(range.startDay)} – ${format(range.endDay)}`
 }

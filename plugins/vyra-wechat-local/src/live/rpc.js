@@ -9,7 +9,13 @@
 
 export const LIVE_RPC_PATH = '/api/wechat-live/rpc'
 
-/** 侧车/RPC 的失败信封。`code` 是信封里的 `error_code`，不是浏览器异常的码。 */
+/**
+ * 侧车/RPC 的失败信封。`code` 是信封里的 `error_code`，不是浏览器异常的码。
+ *
+ * `sessionId` 只在 **DSH 会话已经建好、但第一条消息没投进去**（`prompt_failed` /
+ * `session_failed` / `timeout`）时才有：页面靠它说「会话可能已经建好了」，并**不再另起一个**
+ * （复审 C5）。以前它没有上这一层，那句话在真页面上永远不出现。
+ */
 export class LiveError extends Error {
   constructor(envelope) {
     super(envelope?.detail || envelope?.error_code || '请求失败')
@@ -17,6 +23,8 @@ export class LiveError extends Error {
     this.code = envelope?.error_code || 'internal_error'
     this.suggestion = envelope?.suggestion ?? ''
     this.stage = envelope?.stage ?? ''
+    // 只在真有值时才挂上：空串会让 `OpenReport` 的 `typeof === 'string'` 判成「有会话」。
+    if (typeof envelope?.sessionId === 'string' && envelope.sessionId) this.sessionId = envelope.sessionId
   }
 }
 

@@ -45,6 +45,12 @@ const INITIAL_CUSTOM = { start: '', end: '', error: null }
 /** 投递状态：`idle`（还没点）/ `sending` / `done`（会话开好了）/ `error`。 */
 const INITIAL_OPEN = { status: 'idle', result: null, error: null }
 
+/**
+ * `buildScopePrompt` 认那个形式的范围：`session` 必须带 `talker`，其余一律 `bad_args`。
+ * 页面的「缺省」是 `all`——**同一个函数给预览与投递**，不允许两处各猜一次（复审 C4）。
+ */
+const promptKind = (kind) => (kind === SESSION || kind === ALL ? kind : ALL)
+
 /** 一行会话的显示名：名字就是 wxid 时回落成「未命名」（与头像件同一条，不另写一份）。 */
 const labelOf = (row) => (row?.name && row.name !== row.talker ? row.name : row?.name ? '未命名' : row?.talker ?? '')
 
@@ -112,19 +118,25 @@ export function previewBlocks(text) {
  * `range` 是 `resolveRange()` 的结果（`start` / `end` 是 Unix 秒、闭区间）；没有范围就
  * 不传时间——`buildScopePrompt` 会写成「不限时间」，而不是猜一个。
  *
+ * **缺省 `kind` 在这里就定成 `all`**（复审 C4）：以前把 `null` 直接交给 `buildScopePrompt`，
+ * 它抛 `bad_args` 被吞成空串，于是默认状态下预览是空的、而「全部会话」那一格是亮的、
+ * 按钮也能点——点下去投出一段用户从没看见的话。这个函数的输出**同时**是屏幕上的预览与
+ * 请求里的那段话，两边因此不可能不一致。
+ *
  * @returns {{ scope: object, text: string }}
  */
 export function currentScope({ kind, row, range, includeSns }) {
+  const effective = promptKind(kind)
   const scope = {
-    kind,
-    ...(kind === SESSION ? { talker: row?.talker, name: row?.name || undefined } : {}),
+    kind: effective,
+    ...(effective === SESSION ? { talker: row?.talker, name: row?.name || undefined } : {}),
     ...(range ? { start: range.start, end: range.end } : {}),
     includeSns: includeSns === true,
   }
   let text = ''
   try {
     text = buildScopePrompt({
-      scope: kind,
+      scope: effective,
       talker: scope.talker,
       start: scope.start,
       end: scope.end,
@@ -137,7 +149,64 @@ export function currentScope({ kind, row, range, includeSns }) {
   return { scope, text }
 }
 
-/** 投递失败时那一块：码的原话 + **会话建没建**（`prompt_failed` / `timeout` 可能已经建了）。 */
+/**
+ * 那一颗按钮现在是什么状态（复审 C5）：
+ *
+ *   - `'ready'`：可以开；
+ *   - `'busy'`：请求在途（`sending`）——灰掉，不能再点；
+ *   - `'opened'`：**这次已经开好了**（`done`）——按钮变成「再开一个新会话」，要用户**再点一次**
+ *     才真的开。以前 `done` 之后按钮还是「在 DSH 会话里打开」，于是双击 / 手滑就多一个空会话，
+ *     而页面上没有任何「你已经有一个了」的提示；
+ *   - `'retry'`：上一次**会话可能已经建好了**（`sessionId` 回来了但消息没投进去）——按钮叫
+ *     「重新投一次」，点了也**不会**再建一个会话（见 `runOpen`）；
+ *   - `'blocked'`：没有账号 / 选了会话却没选人。
+ */
+export function opening({ account, effectiveKind, row, open }) {
+  const status = open?.status
+  if (!account) return 'blocked'
+  if (effectiveKind === SESSION && !row?.talker) return 'blocked'
+  if (status === 'sending') return 'busy'
+  if (status === 'done') return 'opened'
+  if (status === 'error' && typeof open?.error?.sessionId === 'string' && open.error.sessionId) return 'retry'
+  return 'ready'
+}
+
+/** 按钮能不能点（见 `opening`）：只有 `ready` / `retry` 两个状态可点。 */
+export function canOpenFor(input) {
+  const state = opening(input)
+  return state === 'ready' || state === 'retry'
+}
+
+/** 那一颗按钮上的字。`opened` 是「再开一个」——不复用，但要**明说**自己会再建一个。 */
+export const OPEN_LABELS = Object.freeze({
+  ready: '在 DSH 会话里打开',
+  busy: '正在打开…',
+  opened: '再开一个新会话',
+  retry: '重新投一次（不再新建会话）',
+  blocked: '在 DSH 会话里打开',
+})
+
+/**
+ * 按钮下面那句说明，跟着状态走。
+ *
+ * `opened` 那句是整个 C5 的要点：按钮还叫「打开」时，用户看到「开好了」再点一下是很自然的
+ * 动作，而那一下就是**第二个空会话**。现在要用户读一句「会再建一个新的」，并且再点一次。
+ */
+export const OPEN_HINTS = Object.freeze({
+  ready: '点下去会在「PC微信」工作区里新建一个 DSH 会话，把上面那段话作为第一条消息发进去。',
+  busy: '正在建会话，请稍候——这一段可能要等十几秒。',
+  opened: '已经有一个了。要再开一个的话，请再点一次上面那颗按钮——每点一次都会新建一个会话。',
+  retry: '上一次的会话可能已经建好了，只是第一条消息没投进去；这一次只补投那一条，不会再新建会话。',
+  blocked: '先在左边选一个会话，或者点「全部会话」。',
+})
+
+/**
+ * 投递失败时那一块：码的原话 + **会话建没建**（`prompt_failed` / `timeout` 可能已经建了）。
+ *
+ * `sessionId` 以前到不了页面（信封只放 `ok/error_code/detail/suggestion/stage`），于是
+ * 「会话可能已经建好了」这一句**在真页面上永远不出现**（复审 C5）。现在信封带它
+ * （`lib/live/envelope.js` 的 `ENVELOPE_KEYS`）→ `LiveError.sessionId` → 这里。
+ */
 export function OpenReport({ error, onRetry, retryLabel = '再试一次' }) {
   const sessionMaybe = typeof error?.sessionId === 'string' && error.sessionId
   return h(FailureReport, {
@@ -261,15 +330,18 @@ export function Component() {
     setOpen(INITIAL_OPEN)
   }, [])
 
+  const active = account.active
+  const busy = open.status === 'sending'
   const { scope, text } = currentScope({ kind, row, range, includeSns })
   // 没选会话就点「全部会话」也行；选了会话才允许「只读这一个」。
-  // `kind` 一进来就是落在某一格上的（缺省「全部会话」），所以按钮可不可点与它就一致。
-  const effectiveKind = kind ?? ALL
-  const canOpen = Boolean(account.active) && (effectiveKind === ALL || Boolean(row?.talker))
+  // `kind` 一进来就落在某一格上（缺省「全部会话」，见 `promptKind`），所以预览与按钮一致。
+  const effectiveKind = promptKind(kind)
   const scopeForOpen = { ...scope, kind: effectiveKind }
+  // 那一段话拼得出来（`text` 非空）才是开得成的；`blocked` / `busy` / `opened` 见 `opening()`。
+  const openState = text ? opening({ account: active, effectiveKind, row, open }) : 'blocked'
 
   const runOpen = useCallback(async () => {
-    if (!account.active || !canOpen) return
+    if (!account.active || !canOpenFor({ account: account.active, effectiveKind, row, open })) return
     setOpen({ status: 'sending', result: null, error: null })
     try {
       const result = await api.agentOpen(account.active, scopeForOpen)
@@ -277,12 +349,10 @@ export function Component() {
     } catch (err) {
       setOpen({ status: 'error', result: null, error: err })
     }
-  }, [account.active, canOpen, scopeForOpen])
+  }, [account.active, effectiveKind, row, open, scopeForOpen])
 
   const openNow = useCallback(() => { void runOpen() }, [runOpen])
 
-  const active = account.active
-  const busy = open.status === 'sending'
   // 页面交给按钮的那一份 `actions`（测试与冒烟用的是**同一个对象**，见 `ActionsSeat` 的说明）。
   const actions = {
     pickRow,
@@ -317,7 +387,8 @@ export function Component() {
       custom,
       includeSns,
       blocks: previewBlocks(text),
-      canOpen,
+      canOpen: canOpenFor({ account: active, effectiveKind, row, open }),
+      openState,
       busy,
       open,
     }))
@@ -331,7 +402,7 @@ export function Component() {
  * 冒烟就看不到它内部的一切（按钮、范围档、预览）。这也是页面把 `actions` 原样交下来的地方：
  * 冒烟拿到的 `actions` 与页面上那几个按钮的 `onClick` 是**同一个函数**。
  */
-export function ActionsSeat({ actions, account, conversations, row, effectiveKind, range, customMode, custom, includeSns, blocks, canOpen, busy, open }) {
+export function ActionsSeat({ actions, account, conversations, row, effectiveKind, range, customMode, custom, includeSns, blocks, canOpen, openState, busy, open }) {
   return h('div', { className: 'wl-agent-body' },
     // —— 左：会话列表（PC 微信的会话） ——
     h('div', { className: 'wl-pane wl-conv-pane wl-agent-conv' },
@@ -385,14 +456,21 @@ export function ActionsSeat({ actions, account, conversations, row, effectiveKin
           type: 'button',
           className: 'wl-button-primary',
           'data-action': 'open-session',
-          disabled: !canOpen || busy,
+          // `openState` 由页面算好（`opening()`）：`done` 之后要用户**再点一次**才再建一个。
+          'data-open-state': openState,
+          disabled: !canOpen,
           onClick: actions.open,
-        }, busy ? '正在打开…' : '在 DSH 会话里打开'),
-        h('span', { className: 'wl-foot-block-caption' },
-          '点下去会在「PC微信」工作区里新建一个 DSH 会话，把上面那段话作为第一条消息发进去。')),
+        }, OPEN_LABELS[openState] ?? OPEN_LABELS.ready),
+        // `done` 之后这句话必须变：再说「点下去会新建一个」就成了「点一下就好」的邀请。
+        h('span', { className: 'wl-foot-block-caption' }, OPEN_HINTS[openState] ?? OPEN_HINTS.ready)),
       open.status === 'done' ? h(OpenedNote, { result: open.result }) : null,
       open.status === 'error'
-        ? h(OpenReport, { error: open.error, onRetry: actions.open })
+        ? h(OpenReport, {
+          error: open.error,
+          onRetry: actions.open,
+          // 会话可能还在时，「再试一次」会让人以为要另起一个——说的就是它不会。
+          retryLabel: openState === 'retry' ? '重新投一次（不再新建会话）' : '再试一次',
+        })
         : null))
 }
 
@@ -433,6 +511,13 @@ export const AI_TEST_HOOKS = Object.freeze({
   OpenedNote,
   OpenReport,
   previewBlocks,
+  // 屏幕上的两件事由页面自己算（复审 C4/C7）：冒烟按值渲染时若自己再拼一份，
+  // 「预览是空的、按钮却能点」那个真实缺陷就永远走不到。这里交出去的是**页面用的函数本身**。
+  currentScope,
+  canOpenFor,
+  opening,
+  OPEN_LABELS,
+  OPEN_HINTS,
 })
 
 // 冒烟从 `Component` 上就能拿到（外壳只取 `Component`，不必去翻打包产物的模块表）。

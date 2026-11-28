@@ -69,6 +69,27 @@ test('只给了一头的时间：不猜另一头——退回「不限时间」�
   }
 })
 
+test('时间范围那句话是给模型读的：不带「自定义」这类预设名，也不留空的前缀', () => {
+  // 复审 C8：以前 `rangeOf()` 传 `preset: 'custom'` 走 `rangeLabel()`，同一天的范围在 prompt 里
+  // 写成「自定义 · 11月28日 0:00 – 23:59」——用户只是拖了一段时间，Prompt 里却出现一个
+  // 时间选择器上的档位名。修法是**不要 preset 前缀**；但 `rangeLabel` 必须受得住「没给 preset」：
+  // 现在它给的是 `"${name} · …"`，没有名字时会留下一个孤零零的 ` · `。
+  const text = buildScopePrompt({ scope: 'session', talker: 'wxid_a', start: DAY_START, end: DAY_END })
+  const timeLine = lines(text).find((line) => line.startsWith('- 时间：'))
+  assert.ok(timeLine, `要有一行「- 时间：」：${text}`)
+  assert.ok(!/自定义/u.test(text), `预设名不该出现在给模型读的那句话里：${timeLine}`)
+  // 那一行以时间本身开头：不许出现「： · 」「： （」这种空前缀。
+  const shown = timeLine.slice('- 时间：'.length)
+  assert.match(shown, /^[0-9]/u, `时间说明应当直接以日期开头，而不是空出来的前缀：${JSON.stringify(shown)}`)
+  assert.ok(!shown.includes(' · '), `没有预设名时不该留下分隔符：${JSON.stringify(shown)}`)
+  assert.match(shown, /^11月28日 0:00 – 23:59（/u, `同一天写成一头时刻：${shown}`)
+  // 朋友圈那一节引用的也是同一句（`同一段时间（…）`），同样不带预设名。
+  const withSns = buildScopePrompt({ scope: 'all', start: DAY_START, end: DAY_END, includeSns: true })
+  const snsLine = lines(withSns).find((line) => line.includes('用户本人发过的朋友圈'))
+  assert.match(snsLine, /同一段时间（11月28日 0:00 – 23:59）/u, `朋友圈那句也是同一句：${snsLine}`)
+  assert.ok(!/自定义/u.test(snsLine))
+})
+
 test('includeSns 打开时才多出「朋友圈」那一节，并且带着同一段时间', () => {
   const withSns = buildScopePrompt({ scope: 'session', talker: 'wxid_a', start: DAY_START, end: DAY_END, includeSns: true })
   const without = buildScopePrompt({ scope: 'session', talker: 'wxid_a', start: DAY_START, end: DAY_END, includeSns: false })

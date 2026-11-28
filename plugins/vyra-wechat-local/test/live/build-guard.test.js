@@ -15,19 +15,24 @@
 //   2. 往浏览器可达的路径里塞一个裸 `randomUUID`，构建**必须**失败并点出这个名字；
 //   3. 还原后又能通过（证明第 2 条失败的原因是注入，不是别的东西）。
 //
-// 用临时副本跑，**绝不改工作树里的源码**：注入写进 `scope-prompt.js.tmp-probe` 再让构建
-// 读它是不行的（构建走真实入口），所以做法是：备份 → 注入 → 构建 → **无论如何**还原。
+// ## 它会**真的**改工作树里的东西（所以有锁）
+//
+// 注入只能写进真的源码（构建走真实入口），而真的构建会重写 `client.js`。两样都在注入 +
+// 构建 + 还原这三步里，**期间必须独占**：并发的渲染冒烟会 import 到注入版的
+// `scope-prompt.js`（`ReferenceError: randomUUID is not defined`，实测见过），或者读到写到一半的
+// `client.js`（那条红看起来像「别人改了 src/」）。锁在 `shared-artifact-lock.mjs`，读源码 /
+// 读产物的冒烟也拿同一把。`AWAIT_LOCK` 让同一把锁**不嵌套**（见下面的说明）。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { copyFileSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
+import { acquireSharedArtifactLock, PLUGIN_ROOT } from './shared-artifact-lock.mjs'
 
-const here = dirname(fileURLToPath(import.meta.url))
-const root = join(here, '..', '..')
+const root = PLUGIN_ROOT
 const buildScript = join(root, 'scripts', 'build-client.mjs')
 const target = join(root, 'lib', 'live', 'scope-prompt.js')
+const bundle = join(root, 'client.js')
 
 /** 跑一次构建，返回 `{ ok, output }`。失败不抛——那正是被测的行为。 */
 function runBuild() {
@@ -36,6 +41,12 @@ function runBuild() {
       cwd: root,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
+      env: {
+        ...process.env,
+        // 这个子进程**没有**也**不需要**这把锁：它只是构建，不 import 源码。
+        // 不设这一位的话，`--check` 里若将来加了「读源码的用例」就会自己等自己。
+        WECHAT_LIVE_BUILD_LOCK_HELD: '1',
+      },
     })
     return { ok: true, output }
   } catch (err) {
@@ -43,17 +54,26 @@ function runBuild() {
   }
 }
 
-test('构建通过时产物里没有 Node 内建引用', () => {
-  const client = readFileSync(join(root, 'client.js'), 'utf8')
-  assert.doesNotMatch(client, /\bnode:[a-z_/]+/u, '产物里不该出现 node: 说明符')
-  // `randomUUID` 是本项目真实用过的那个：它只在 Host 侧的 agent.js 里，不该进浏览器产物。
-  assert.doesNotMatch(client, /(?<![\w$.:'"-])randomUUID(?![\w$])/u, '产物里不该出现 randomUUID')
+/** 用例之间也要串行：第二条用例改完源码才轮到第一条跑，会读到注入版。 */
+const SEQUENTIAL = { concurrency: 1 }
+
+test('构建通过时产物里没有 Node 内建引用', SEQUENTIAL, () => {
+  const release = acquireSharedArtifactLock('build-guard:clean')
+  try {
+    const client = readFileSync(bundle, 'utf8')
+    assert.doesNotMatch(client, /\bnode:[a-z_/]+\b/u, '产物里不该出现 node: 说明符')
+    // `randomUUID` 是本项目真实用过的那个：它只在 Host 侧的 agent.js 里，不该进浏览器产物。
+    assert.doesNotMatch(client, /(?<![\w$.:'"-])randomUUID(?![\w$])/u, '产物里不该出现 randomUUID')
+  } finally {
+    release()
+  }
 })
 
-test('浏览器可达路径里出现裸 Node 绑定时，构建必须失败', () => {
+test('浏览器可达路径里出现裸 Node 绑定时，构建必须失败', SEQUENTIAL, () => {
+  const release = acquireSharedArtifactLock('build-guard:inject')
   const original = readFileSync(target, 'utf8')
-  const backup = `${target}.guard-backup`
-  copyFileSync(target, backup)
+  const sourceBackup = `${target}.guard-backup`
+  const bundleBackup = `${bundle}.guard-backup`
   try {
     // 插在 `buildScopePrompt` 的第一行：这是页面**真的会执行到**的函数。
     const patched = original.replace(
@@ -61,17 +81,27 @@ test('浏览器可达路径里出现裸 Node 绑定时，构建必须失败', ()
       '$1\n  void randomUUID',
     )
     assert.notEqual(patched, original, '注入必须真的改变源码，否则这条测试什么也没测到')
-    writeFileSync(target, patched)
+    copyFileSync(target, sourceBackup)
+    copyFileSync(bundle, bundleBackup)
+    try {
+      writeFileSync(target, patched)
 
-    const result = runBuild()
-    assert.equal(result.ok, false, '注入之后构建必须失败；它通过了就说明守卫又失效了')
-    assert.match(result.output, /randomUUID/u, '失败信息里要点出是哪个名字')
+      const result = runBuild()
+      assert.equal(result.ok, false, '注入之后构建必须失败；它通过了就说明守卫又失效了')
+      assert.match(result.output, /randomUUID/u, '失败信息里要点出是哪个名字')
+    } finally {
+      // 无论如何都要还原（源码**与产物**）：中断时留下一个坏源码 / 一个注入版产物，
+      // 比这条测试失败严重得多——后一条会让整个套件的 `--check` 都红在错的地方。
+      writeFileSync(target, original)
+      copyFileSync(bundleBackup, bundle)
+    }
+    // 还原之后应当又能构建——证明上一条失败的原因是注入。
+    const restored = runBuild()
+    assert.equal(restored.ok, true, `还原后构建仍然失败：${restored.output}`)
+    assert.equal(readFileSync(target, 'utf8'), original, '源码必须逐字节还原')
   } finally {
-    // 无论如何都要还原：中断时留下一个坏源码，比这条测试失败严重得多。
-    copyFileSync(backup, target)
-    rmSync(backup, { force: true })
+    rmSync(sourceBackup, { force: true })
+    rmSync(bundleBackup, { force: true })
+    release()
   }
-  // 还原之后应当又能构建——证明上一条失败的原因是注入。
-  const restored = runBuild()
-  assert.equal(restored.ok, true, `还原后构建仍然失败：${restored.output}`)
 })

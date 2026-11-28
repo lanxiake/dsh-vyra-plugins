@@ -254,6 +254,22 @@ test('rangeLabel：同一天带时分，跨天只给两端日期，跨年两端�
   )
 })
 
+test('rangeLabel：没有 preset 时不留一个空名字的前缀（AI Agent 的 prompt 就是这么调的）', () => {
+  // `lib/live/scope-prompt.js` 的 `rangeOf()` **故意不传** `preset`：那段话是给模型读的，
+  // 「自定义」这个时间控件上的档位名对它没有信息量（复审 C8）。所以 `rangeLabel` 必须
+  // 受得住「没有名字」——以前它给 `"${name} · …"`，于是 prompt 里出现「： · 11月28日」。
+  const justDates = (startDay, endDay) => ({ start: 0, end: 0, startDay, endDay })
+  assert.equal(rangeLabel(justDates('2026-11-28', '2026-11-28')), '11月28日 0:00 – 23:59')
+  assert.equal(rangeLabel(justDates('2026-11-22', '2026-11-28')), '11月22日 – 11月28日')
+  assert.equal(rangeLabel(justDates('2025-12-30', '2026-01-02')), '2025年12月30日 – 2026年1月2日')
+  // 认不出的 preset 与没给 preset 是同一档：都不加前缀，而不是加一个空名字。
+  assert.equal(rangeLabel({ ...justDates('2026-11-28', '2026-11-28'), preset: 'nope' }), '11月28日 0:00 – 23:59')
+  // 不是对象的一律空串（`[]` 这种空数组不在这一条的口径里：它本来就不是「范围」的形状）。
+  for (const bad of [null, undefined, '', 42]) {
+    assert.equal(rangeLabel(bad), '', `不是范围的说法一律给空串：${JSON.stringify(bad)}`)
+  }
+})
+
 // ---------------------------------------------------------------------------
 // 与进程时区无关
 // ---------------------------------------------------------------------------

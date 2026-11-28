@@ -22,6 +22,11 @@
  * `suggestion_original` / `suggestion_generic` 是**附属说明**，不是新契约：写到路由响应里时
  * 由 `pickEnvelope` 顺手带上（`suggestion` 只有一个，两句原文都留着，免得「按场景挑一句」
  * 时把另一句丢掉——复审 I4）。`isErrorEnvelope` 仍只认前五个键，判断不受影响。
+ *
+ * `sessionId` 是 **DSH 会话 id**，不是侧车的字段：`agent.open` 在「会话建好了、第一条消息没
+ * 投进去」时把它挂在异常上，页面靠它说「会话可能已经建好了」（复审 C5）。以前它在这里被
+ * 丢掉，于是 `OpenReport` 那句提示**在真页面上永远不出现**，用户点「再试一次」又多一个空会话。
+ * 只在有值时才带出去（`ISSUED_OPTIONAL_KEYS`）。
  */
 export const ENVELOPE_KEYS = [
   'ok',
@@ -31,7 +36,11 @@ export const ENVELOPE_KEYS = [
   'stage',
   'suggestion_original',
   'suggestion_generic',
+  'sessionId',
 ]
+
+/** 可以「有才带」的字段：不是每个失败都有（没有会话的失败不该冒充「已经建好了」）。 */
+const OPTIONAL_KEYS = new Set(['sessionId'])
 
 /** 判断一个值是不是侧车的失败信封。 */
 export function isErrorEnvelope(value) {
@@ -40,9 +49,16 @@ export function isErrorEnvelope(value) {
 
 /** 只取信封里的标准字段（`ok` 固定为 false）。 */
 export function pickEnvelope(value) {
+  const envelope = value && typeof value === 'object' ? value : {}
   const out = { ok: false }
   for (const key of ENVELOPE_KEYS) {
-    if (key !== 'ok' && value[key] !== undefined) out[key] = value[key]
+    if (key === 'ok') continue
+    if (OPTIONAL_KEYS.has(key)) {
+      // 空串 / 非字符串一律当成「没有」：页面判的就是 `typeof === 'string' && 非空`。
+      if (typeof envelope[key] === 'string' && envelope[key]) out[key] = envelope[key]
+      continue
+    }
+    if (envelope[key] !== undefined) out[key] = envelope[key]
   }
   return out
 }
@@ -161,6 +177,11 @@ const CLIENT_CODE_DETAIL = {
   aborted: '这次请求被取消了',
 }
 
+/** `{ sessionId }` 或 `{}`：异常上挂着的会话 id，只认非空字符串（`.worktrees` 的 C5）。 */
+function sessionOf(err) {
+  return typeof err?.sessionId === 'string' && err.sessionId ? { sessionId: err.sessionId } : {}
+}
+
 /**
  * 从 `err.code` 直接还原信封：**码优先，message 次之**。
  *
@@ -189,6 +210,10 @@ function envelopeFromCode(err) {
   const code = typeof err?.code === 'string' ? err.code : ''
   const carried = typeof err?.error_code === 'string' && err.error_code ? err.error_code : ''
   const suggestion = typeof err?.suggestion === 'string' && err.suggestion.trim() ? err.suggestion.trim() : ''
+  // `sessionId` 走**同一条**归属规则：这个异常一路还原下去都带着它（复审 C5）。
+  // 只在真有值时才加——下面几个分支各拼一份新对象，逐处补容易漏（`prompt_failed` / `timeout`
+  // 都走过这一路，两处都漏过一次）。
+  const errSession = sessionOf(err)
 
   // ① 挂着的码是「有信息量的具体码」、而 `err.code` 只是工具层的笼统码：以挂着的为准。
   if (carried && !TOOL_ERROR_CODES.has(carried) && (!code || code === 'tool_error')) {
@@ -196,9 +221,11 @@ function envelopeFromCode(err) {
     const detail = String(err.message ?? carried).trim() || carried
     return {
       ok: false,
+      ...errSession,
       error_code: carried,
       detail,
       ...(stage ? { stage } : {}),
+      ...errSession,
       // 建议文案在这里**不挑**：把异常自带的那句塞进 `suggestion`，由 `envelopeFromError`
       // 按场景决定最终对外的 `suggestion`（媒体场景换成码表那句，原话挪到 `suggestion_original`）。
       ...(suggestion ? { suggestion } : FIX_SUGGESTIONS[carried] ? { suggestion: FIX_SUGGESTIONS[carried] } : {}),
@@ -212,6 +239,7 @@ function envelopeFromCode(err) {
         ok: false,
         error_code: code && code !== 'bad_args' ? code : carried,
         detail: String(err.message ?? carried).trim() || carried,
+        ...errSession,
         suggestion,
       }
     }
@@ -223,6 +251,7 @@ function envelopeFromCode(err) {
       ok: false,
       error_code: code,
       detail: String(err.message ?? code).trim() || code,
+      ...errSession,
       stage,
       suggestion: suggestion || FIX_SUGGESTIONS[code],
     }
@@ -249,6 +278,8 @@ function envelopeFromCode(err) {
  * 5. 兜底 `internal_error` / `stage: 'internal'` —— **原文一律留在 detail 里，绝不丢**。
  */
 export function envelopeFromError(err) {
+  // `sessionId` 只在真有值时才带出去：空串会让页面把「没建成的失败」判成「会话可能已经建好」。
+  const errSession = sessionOf(err)
   if (err && typeof err === 'object') {
     if (isErrorEnvelope(err)) {
       const picked = pickEnvelope(err)
@@ -285,12 +316,20 @@ export function envelopeFromError(err) {
     const text = typeof err.message === 'string' ? err.message : ''
     const parsed = parseErrorText(text)
     // 解析出来的信封已带好码/阶段/建议（纯 JSON 信封自带这几项，`ERROR:` 形态由码表补齐）。
-    if (parsed) return pickEnvelope(parsed)
+    // 异常上挂着的 `sessionId` 仍然要带出去：那是**这次调用**的会话，与文本里写了什么无关。
+    if (parsed) return { ...pickEnvelope(parsed), ...errSession }
     if (text.trim()) {
       const code = typeof err.code === 'string' && err.code ? err.code : 'internal_error'
-      return { ok: false, error_code: code, detail: text.trim() }
+      return { ok: false, error_code: code, detail: text.trim(), ...errSession }
     }
   }
   const code = err?.code && typeof err.code === 'string' ? err.code : 'internal_error'
-  return { ok: false, error_code: code, detail: String(err?.message ?? err ?? '未知错误') }
+  // `prompt_failed` / `session_failed` 这两个码没有进码表，走到这里；它们的 `sessionId`
+  // 恰恰是最要紧的（会话建好了、消息没投进去）——复审 C5。
+  return {
+    ok: false,
+    error_code: code,
+    detail: String(err?.message ?? err ?? '未知错误'),
+    ...(typeof err?.sessionId === 'string' && err.sessionId ? { sessionId: err.sessionId } : {}),
+  }
 }
