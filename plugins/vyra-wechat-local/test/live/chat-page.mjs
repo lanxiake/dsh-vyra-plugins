@@ -198,7 +198,17 @@ const texts = (node, out = []) => {
   return out
 }
 
-const byClass = (tree, name) => elements(tree, (node) => String(node.props?.className ?? '').split(/\s+/).includes(name))
+/**
+ * 按类名找节点。用 `walk` 而**不是** `elements`：会话行现在由共用件
+ * （`src/live/components/conversation-list.js` 的 `ConversationRow` / `ListRow`）画出来，
+ * 而行尾的未读点又比它们深一层。`elements` 只在"宿主元素的直接子节点就是那个函数组件"时
+ * 才展开，隔一层（`ConversationRow` → `ListRow` → `RowTrailing`）就停在元素对象上不进去，
+ * 于是 `.wl-conv-badge` 整块看不见——真 React 渲染得好好的，是遍历器的限制。
+ *
+ * `walk` 会真的求值一层再往下走，对"组件放在哪一层"不敏感——页面拆出共用件不该让
+ * 一条与它无关的断言变红。
+ */
+const byClass = (tree, name) => walk(tree, (node) => String(node.props?.className ?? '').split(/\s+/).includes(name))
 
 /**
  * 与 `elements` 一样按类名/属性找节点，但**会真的把函数组件求值一层再往下走**。
@@ -381,6 +391,23 @@ async function showChat(setup) {
 const rerender = () => settle()
 
 /**
+ * 找到某一会话行并点它。
+ *
+ * 行本身是 `div[data-talker]`（`components/conversation-rows.js` 的 `ListRow`），**可点的是
+ * 它里面的那个按钮**（行尾的未读点是并列的兄弟，不能一起算成"点了会话"）。
+ *
+ * @returns {object} 被点的按钮元素
+ */
+function clickRow(tree, talker) {
+  const row = walk(tree, (node) => node.props?.['data-talker'] === talker)[0]
+  assert.ok(row, `会话列表里要有 ${talker} 这一行`)
+  const hit = row.children.find((child) => child && child.type === 'button')
+  assert.ok(hit && typeof hit.props.onClick === 'function', `${talker} 这一行要能点`)
+  hit.props.onClick()
+  return hit
+}
+
+/**
  * 点开一个会话，并断言**用户看到的是那个会话的消息**。
  *
  * 这是聊天页的主路径，以前出过一个很隐蔽的 bug：点会话之后 `history.read` 确实发了、
@@ -396,9 +423,7 @@ const rerender = () => settle()
  * @param {string} expectText 消息流里必须出现的正文
  */
 async function openConversation(shown, talker, expectText) {
-  const row = elements(shown.page, (node) => node.props?.['data-talker'] === talker)[0]
-  assert.ok(row, `会话列表里要有 ${talker} 这一行`)
-  row.props.onClick()
+  clickRow(shown.page, talker)
   const { page: tree } = await rerender()
   const all = texts(tree).join('\n')
   assert.ok(!all.includes('正在读取聊天记录…'), `点开 ${talker} 之后不能停在「正在读取聊天记录…」：${all}`)
@@ -605,9 +630,9 @@ async function openConversation(shown, talker, expectText) {
     'unread.list': [],
     'history.read': page([]),
   })
-  const row = elements(shown.page, (node) => node.props?.['data-talker'] === 'wxid_a')[0]
+  const row = walk(shown.page, (node) => node.props?.['data-talker'] === 'wxid_a')[0]
   assert.ok(row, '会话列表里要有 wxid_a 这一行')
-  row.props.onClick()
+  clickRow(shown.page, 'wxid_a')
   const { page: tree } = await rerender()
   const all = texts(tree).join('\n')
   assert.ok(all.includes('这个会话没有消息'), `空会话要有这句：${all}`)
@@ -650,9 +675,9 @@ async function openConversation(shown, talker, expectText) {
 
   // 连点两次同一个会话：第二次不该把已经读到的内容打回「加载中」。
   await openConversation(shown, 'room@chatroom', '群里的消息')
-  const again = elements(renderOnce().page, (node) => node.props?.['data-talker'] === 'room@chatroom')[0]
+  const again = walk(renderOnce().page, (node) => node.props?.['data-talker'] === 'room@chatroom')[0]
   assert.ok(again, '点开之后会话行还在（列表不能因为选中的会话而消失）')
-  again.props.onClick()
+  clickRow(renderOnce().page, 'room@chatroom')
   const second = (await rerender()).page
   const secondText = texts(second).join('\n')
   assert.ok(!secondText.includes('正在读取聊天记录…'), `再点一次同一会话不能回到「正在读取」：${secondText}`)

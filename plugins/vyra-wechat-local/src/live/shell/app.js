@@ -5,6 +5,7 @@
 // （设计稿 §2.3）。`ui.set` 失败不回滚、不弹窗——导航已经切过去了，下次打开顶多回到上一页。
 import { h, useEffect, useRef, useState } from '../react.js'
 import { DEFAULT_PAGE, isPageId } from '../../../lib/live/pages.js'
+import { setPageNavigator } from '../navigate.js'
 import { liveRpc } from '../rpc.js'
 import { Nav } from './nav.js'
 import { pageById } from './pages.js'
@@ -95,6 +96,11 @@ export function LiveApp() {
     if (!restored.current) return
     void liveRpc('ui.set', { page: id }).catch(() => {})
   }
+
+  // 页面之间的跳转（`navigate.js`）只能经过这里切页。**每次渲染登记一次**：`select` 每次
+  // 渲染都是新函数，但它做的事一样——登记最新那个，页面拿到的永远是与本轮 `active`、
+  // `restored` 一致的那个闭包。登记本身不触发渲染，所以不会自激。
+  setPageNavigator(select)
 
   const current = pageById(active) ?? pageById(DEFAULT_PAGE)
   const Current = current.Component ?? MissingPage

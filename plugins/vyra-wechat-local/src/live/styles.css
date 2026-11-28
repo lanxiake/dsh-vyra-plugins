@@ -433,8 +433,51 @@
   outline-offset: -2px;
 }
 
-.wl-conv[aria-current='true'] {
+/* 列表的一行：主区（`.wl-conv`，可点）+ 尾随控件（未读点 / 回复策略档位）。
+ * 尾随控件是**并列的兄弟**，不在按钮里——按钮里嵌按钮是无效 HTML。 */
+.wl-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: var(--dsw-radius-md);
+}
+
+.wl-row .wl-conv {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.wl-row:hover {
   background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.wl-row[data-selected='true'] {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+/* 行尾控件不吃点击穿透：档位按钮要能单独点。 */
+.wl-row > .wl-row-trailing {
+  flex: none;
+  padding-right: 8px;
+}
+
+/* 自定义行的行尾：额外的控件在上、未读点在下（一列靠右）。 */
+.wl-conv-tail {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.wl-row-slot {
+  display: flex;
+}
+
+.wl-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
 }
 
 .wl-avatar {

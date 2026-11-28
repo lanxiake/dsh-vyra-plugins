@@ -3,13 +3,16 @@
 // ## 结构
 //
 //   ChatPage
-//   ├── AccountBar        多开 / 侧车没就绪时才有的一行（选哪个号在聊）
+//   ├── AccountBar        多开 / 侧车没就绪时才有的一行（选哪个号在聊）——**共用件**
 //   ├── ChatToolbar       搜当前会话 / 搜所有会话、跳到某一天（Task 7）
-//   ├── ConversationList  会话列表：读 `sessions.list`（未读点用 `unread.list` 补强）
+//   ├── ConversationListPane  会话列表：读 `sessions.list`（未读点用 `unread.list` 补强）——**共用件**
 //   └── StreamPane        一页一页往上翻：读 `history.read`（`beforeTs = 上一页的 cursor`）
 //       ├── SearchPanel   命中的消息列表，点一条跳到消息流里那一条
 //       ├── MessageStream 消息流（语音可「转文字」，跳到的那条会亮一下）
 //       └── Composer      发送：**先预览、再单独确认**（`composer.js`）
+//
+// 账号行与左列会话列表已经搬到 `src/live/components/`（通讯录等页要用同一份外观与同一套
+// 读法）。**这个文件只管聊天自己的事**：消息流、输入框、搜索、跳日期、跳转目标。
 //
 // ## 几条不能踩的线
 //
@@ -34,6 +37,9 @@
 //    替换消息流 → 滚到那一条并亮一下。**只有一种跳法**，两种入口不会各自出错。
 // 7. 页面状态（选中的会话、已翻到哪一页、搜索词）**不落盘**：设计文档 §2.3 只落「上次是哪页」。
 // 8. **点会话不能被「账号」这条线打断**：选中的会话只由会话行设置、由换号清掉（见 `Component`）。
+// 9. **从别的页跳进来**：通讯录点「看聊天」走 `navigate.js` 的 `goTo('chat', { talker, name })`，
+//    本页挂载时 `takeTarget('chat')` 取一次并选中那个会话——**不进任何全局事件**，
+//    也不会因为「再渲染一次」又被拽回来。
 import { h, useCallback, useEffect, useMemo, useRef, useState } from '../../react.js'
 import * as api from '../../api.js'
 import { mediaFailure, mediaUrl } from '../../media-url.js'
@@ -48,8 +54,13 @@ import {
   nextVoiceModelAction,
   voiceModelState,
 } from '../../../../lib/live/chat-ops.js'
-import { bytesLabel, clockOf, dayLabel, previewOf, sessionTimeLabel } from '../../format.js'
+import { AccountBar, useAccount } from '../../components/account-bar.js'
+import { ConversationListPane, useConversations, useResetOnAccount } from '../../components/conversation-list.js'
+import { displayName, isGroupTalker } from '../../components/conversation-rows.js'
+import { bytesLabel, clockOf, dayLabel } from '../../format.js'
+import { takeTarget } from '../../navigate.js'
 import { describeFailure, EmptyState, FailureReport } from '../../report.js'
+import { readRef, settle, useRefState } from '../../state.js'
 import { Composer } from './composer.js'
 import { describeJump, jumpToDay } from './jump-date.js'
 import { describeSearch, isSearchable, resultRow, runSearch, searchScope } from './search.js'
@@ -57,19 +68,17 @@ import { describeSearch, isSearchable, resultRow, runSearch, searchScope } from 
 /** 每页条数。侧车会把页补到边界那一秒，所以实际可能略多——这是故意的。 */
 const PAGE_SIZE = 40
 
-/** 未读数封顶显示「99+」。 */
-const UNREAD_CAP = 99
-
-/** 群会话 id 的后缀（与 `lib/live/data.js`、`stats.js` 一致）。 */
-const GROUP_SUFFIX = '@chatroom'
-
 /** 语音模型下载的轮询间隔。模型约 82 MB，3 秒一次既看得见进度，又不会把侧车问烦。 */
 const VOICE_POLL_MS = 3_000
 
 /** 轮询上限（3 秒 × 120 = 6 分钟）：网慢也够；真卡住就如实说「还在下，稍后再点一次」。 */
 const VOICE_POLL_MAX = 120
 
-const isGroup = (talker) => String(talker ?? '').endsWith(GROUP_SUFFIX)
+/**
+ * 「这是不是群」与 `components/conversation-rows.js` 是同一个判定（按会话 id 后缀认）。
+ * 本文件里它用在十几处，留一个短名。
+ */
+const isGroup = isGroupTalker
 
 /**
  * 侧车的提示语里常有要用户去点的按钮名（「点『重试』」）。没侧车时这句就是误导，
@@ -77,161 +86,6 @@ const isGroup = (talker) => String(talker ?? '').endsWith(GROUP_SUFFIX)
  */
 const isEnvFailure = (err) => err?.code === 'env_not_ready'
 
-// ---------------------------------------------------------------------------
-// 账号
-// ---------------------------------------------------------------------------
-
-/**
- * 多开 / 侧车没就绪时的一行：现在在聊哪个号。
- *
- * 没有账号清单时**如实说读不到**（`error`），不要假装「只有一个号」；
- * 只有一个号时也照常显示——用户一眼能确认「看的是哪个微信」。
- */
-function AccountBar({ accounts, active, error, onPick }) {
-  if (error) {
-    return h('div', { className: 'wl-account-bar', 'data-tone': 'error' },
-      h('span', { className: 'wl-account-label' }, '读不到本机微信账号：'),
-      h('span', { className: 'wl-account-error' }, error))
-  }
-  if (accounts.length === 0) {
-    return h('div', { className: 'wl-account-bar' },
-      h('span', { className: 'wl-account-label' }, '没有找到本机微信账号数据目录'))
-  }
-  if (accounts.length === 1 && active) {
-    return h('div', { className: 'wl-account-bar' },
-      h('span', { className: 'wl-account-label' }, '账号：'),
-      h('span', { className: 'wl-account-name' }, accounts[0].wxid),
-      accounts[0].running ? null : h('span', { className: 'wl-account-muted' }, '（未运行）'))
-  }
-  return h('div', { className: 'wl-account-bar' },
-    h('label', { className: 'wl-account-label', htmlFor: 'wl-account-select' }, '账号：'),
-    h('select', {
-      id: 'wl-account-select',
-      className: 'wl-select',
-      value: active ?? '',
-      onChange: (event) => onPick(event.target.value),
-    }, accounts.map((account) => h('option', {
-      key: account.wxid,
-      value: account.wxid,
-    }, `${account.wxid}${account.running ? '' : '（未运行）'}`))))
-}
-
-// ---------------------------------------------------------------------------
-// 会话列表
-// ---------------------------------------------------------------------------
-
-/** 头像：一张圆形块里放名字首字。真头像（`wechat_avatar`）留给 Task 6 一起接。 */
-function Avatar({ name, talker }) {
-  const label = String(name || talker || '?').trim().slice(0, 1) || '?'
-  return h('span', {
-    className: 'wl-avatar',
-    'data-group': isGroup(talker) ? 'true' : undefined,
-    'aria-hidden': true,
-  }, label)
-}
-
-/**
- * 会话的显示名。
- *
- * `data.js` 在侧车没给名字时把 `name` 回落成 `talker`（wxid）。把 id 当名字显示，
- * 用户看到的是「wxid_abc123」——那是**标识**不是人名。这里换成「未命名」，
- * 并把 id 留在 `title` 里（悬停可见），真需要时还找得回来。
- */
-const displayName = (row) => (row.name && row.name !== row.talker ? row.name : '未命名')
-
-function ConversationRow({ row, selected, onSelect }) {
-  const name = displayName(row)
-  return h('button', {
-    type: 'button',
-    className: 'wl-conv',
-    'data-talker': row.talker,
-    'aria-current': selected ? 'true' : undefined,
-    title: name === '未命名' ? `${name}（${row.talker}）` : row.name,
-    onClick: () => onSelect(row),
-  },
-    h(Avatar, { name: name === '未命名' ? row.talker : name, talker: row.talker }),
-    h('span', { className: 'wl-conv-main' },
-      h('span', { className: 'wl-conv-head' },
-        h('span', { className: 'wl-conv-name' }, name),
-        h('span', { className: 'wl-conv-time' }, sessionTimeLabel(row.ts))),
-      h('span', { className: 'wl-conv-last' }, previewOf(row.last) || '（没有预览）')),
-    row.unread > 0
-      ? h('span', { className: 'wl-conv-badge', 'aria-label': `${row.unread} 条未读` },
-        row.unread > UNREAD_CAP ? `${UNREAD_CAP}+` : String(row.unread))
-      : null)
-}
-
-/** 会话列表的数据：列表本体 + 未读补强（未读读失败不影响列表，只是没有未读点）。 */
-const INITIAL_CONVERSATIONS = { status: 'loading', rows: [], error: null }
-
-function useConversations(account) {
-  const [rawState, setState] = useState()
-  // 见 `chat-state.js`：读到的可能是「还没设过」的槽位，兜成初始状态。
-  const state = settle(rawState, INITIAL_CONVERSATIONS)
-  const [reloadAt, setReloadAt] = useState(0)
-
-  useEffect(() => {
-    if (!account) {
-      setState({ status: 'idle', rows: [], error: null })
-      return undefined
-    }
-    const controller = new AbortController()
-    setState({ status: 'loading', rows: [], error: null })
-    void (async () => {
-      try {
-        const [rows, unreadRows] = await Promise.all([
-          api.sessions(account, { signal: controller.signal }),
-          // 未读只是「补强」：它失败了不能说列表也失败。用 allSettled 的语义靠这里 catch。
-          api.unread(account, { signal: controller.signal }).catch(() => null),
-        ])
-        if (controller.signal.aborted) return
-        const unreadOf = new Map((unreadRows ?? []).map((row) => [row.talker, row.unread]))
-        const merged = rows.map((row) => ({ ...row, unread: Math.max(row.unread, unreadOf.get(row.talker) ?? 0) }))
-        setState({ status: 'ready', rows: merged, error: null })
-      } catch (err) {
-        if (err?.name === 'AbortError') return
-        setState({ status: 'error', rows: [], error: err })
-      }
-    })()
-    return () => controller.abort()
-  }, [account, reloadAt])
-
-  const reload = useCallback(() => setReloadAt((at) => at + 1), [])
-  return { ...state, reload }
-}
-
-function ConversationList({ account, conversations, selected, onSelect }) {
-  if (!account) {
-    return h('div', { className: 'wl-pane wl-conv-pane' },
-      h(EmptyState, { text: '还没有可以看的微信账号', hint: '先打开微信并登录。' }))
-  }
-  if (conversations.status === 'error') {
-    return h('div', { className: 'wl-pane wl-conv-pane' },
-      h(FailureReport, { error: conversations.error, onRetry: conversations.reload }))
-  }
-  if (conversations.status !== 'ready') {
-    return h('div', { className: 'wl-pane wl-conv-pane' },
-      h(EmptyState, { text: '正在读取会话…' }))
-  }
-  if (conversations.rows.length === 0) {
-    return h('div', { className: 'wl-pane wl-conv-pane' },
-      h(EmptyState, { text: '没有会话', hint: '这个账号里还没有聊过天。' }))
-  }
-  return h('div', {
-    className: 'wl-pane wl-conv-pane',
-    role: 'listbox',
-    'aria-label': '会话列表',
-  }, conversations.rows.map((row) => h(ConversationRow, {
-    key: row.talker,
-    row,
-    selected: row.talker === selected,
-    onSelect,
-  })))
-}
-
-// ---------------------------------------------------------------------------
-// 消息
-// ---------------------------------------------------------------------------
 
 /** 消息流的状态机：`{ status, messages, cursor, hasMore, error, loadingOlder }`。 */
 const INITIAL_STREAM = { status: 'idle', messages: [], cursor: null, hasMore: false, error: null, loadingOlder: false }
@@ -1033,97 +887,38 @@ function ChatToolbar({ conversation, searchOpen, onToggleSearch, day, onDay, onJ
     notice ? h('span', { className: 'wl-toolbar-note', role: 'status' }, notice) : null)
 }
 
-/** 账号行：`{ status, accounts, active, error }`。 */
-const INITIAL_ACCOUNT = { status: 'loading', accounts: [], active: null, error: null }
-
 /**
- * `useState` 的槽位里读到了一个**不是对象**的值（`null` / `undefined`）时，当成「还没设过」。
+ * 通讯录页点「看聊天」时带来的目标 → 本页的「选中会话」形状。
  *
- * 真 React 里这永远不会发生：初值就在槽位里。可本仓库**没有测试 DOM**，聊天页的渲染冒烟
- * 用的是一套很薄的状态桩（`test/live/chat-page.mjs`），组件分层越深，槽位就会串——
- * 读到 `null` 之后 `state.rows` 直接抛 `TypeError`，整个页面白屏。
- *
- * 这不只是为测试让路：它同时表达了「状态对象永远是完整的」这条不变量——读不出就别猜一半，
- * 退回这个组件自己的初始状态。放在这里而不是散在各处写 `?.`，是因为页面里有四处状态对象。
+ * 本页认的会话是一个对象（`{ talker, name, last, unread, ts }`），而跳转目标只有
+ * `{ talker, name }` 两个真的有的字段。其余键给空值：标题与 `Composer` 只用 `talker` 与
+ * `name`，消息流只认 `talker`。**不等会话列表读完再补**：列表可能读失败，那个会话也可能
+ * 早沉到列表下面——用户点的是「看聊天」，不是「先等列表」。
  */
-function settle(value, initial) {
-  return value && typeof value === 'object' ? value : initial
-}
-
-/**
- * 读一个 `useRef` 的返回值；**读不到**（不是 `{ current }`）就给 `null`，由调用方决定怎么办。
- *
- * 与 `settle` 同一条理由：真 React 里 `useRef` 一定返回 `{ current }`，而渲染冒烟的状态桩
- * 在组件分层很深时可能对不上槽位。这里的组件**没有**一次依赖「ref 一定能写」才能正确运行，
- * 所以读不到就按「没有这个 ref」处理，而不是让整个页面白屏。
- */
-function readRef(ref) {
-  return ref && typeof ref === 'object' && 'current' in ref ? ref : null
-}
-
-/**
- * `useRef` 的**兜底版**：读不到 `{ current }` 时就地造一个。
- *
- * 用在「这个 ref 必须能写」的地方（代际号、在途计数、模型缓存）。真 React 里它等价于
- * `useRef(initial)`；渲染冒烟的状态桩里，它保证页面不会因为「ref 是 undefined」白屏。
- * 注意它**不**跨那一次渲染保存：桩里读不到槽位意味着本来就没有可用的持久化。
- */
-function useRefState(initial) {
-  const ref = useRef(initial)
-  return readRef(ref) ?? { current: initial }
-}
-
-/**
- * 账号：默认侧车里「当前选中的」那个（`active`），切号后页面自己记。
- * 账号清单读不到时 `active` 仍可能来自侧车——一并如实显示。
- *
- * `pick` **只在换号时真的动状态**：传进来的就是当前账号（比如某个回调把当前值原样回传）
- * 就直接忽略。`useConversations` / `useStream` 的 effect 依赖 `account`，一次「设成同一个值」
- * 的 setState 被 React 弹掉不会重跑 effect，但会让页面在「以为换号了」与「其实没换」之间
- * 出现两次来源不同的状态——会话被点开时右侧停在「正在读取聊天记录…」就是这么来的。
- */
-function useAccount() {
-  const [rawState, setState] = useState()
-  const state = settle(rawState, INITIAL_ACCOUNT)
-  const [picked, setPicked] = useState(null)
-
-  useEffect(() => {
-    const controller = new AbortController()
-    void (async () => {
-      try {
-        const answer = await api.accounts({ signal: controller.signal })
-        if (controller.signal.aborted) return
-        const accounts = Array.isArray(answer?.accounts) ? answer.accounts : []
-        const active = typeof answer?.active === 'string' && answer.active ? answer.active : accounts[0]?.wxid ?? null
-        setState({ status: 'ready', accounts, active, error: null })
-      } catch (err) {
-        if (err?.name === 'AbortError') return
-        setState({ status: 'error', accounts: [], active: null, error: err })
-      }
-    })()
-    return () => controller.abort()
-  }, [])
-
-  const active = picked ?? state.active
-  /** 换号；和当前一样就什么都不做（见上面的注释）。 */
-  const pick = useCallback((wxid) => {
-    if (typeof wxid !== 'string' || !wxid) return
-    setPicked((previous) => (previous === wxid ? previous : wxid))
-  }, [])
-  return { ...state, active, pick }
+function targetConversation(target) {
+  if (!target || typeof target.talker !== 'string' || !target.talker) return null
+  return {
+    talker: target.talker,
+    name: typeof target.name === 'string' && target.name ? target.name : target.talker,
+    last: '',
+    unread: 0,
+    ts: 0,
+  }
 }
 
 export function Component() {
   const account = useAccount()
-  const [selected, setSelected] = useState(null)
+  /**
+   * 选中的会话。初值是**从别的页跳进来时指定的那个**（通讯录点「看聊天」）。
+   *
+   * 为什么放在 `useState` 的初值里、而不是 effect 里补一次：目标页是**因为这次跳转才被
+   * 挂载**的（`navigate.js` 文件头第 3 条），挂载时的初值就是它；而 `takeTarget` 只取一次，
+   * 之后的重渲染（换号、重试、点别的行）不会再读到它。
+   */
+  const [selected, setSelected] = useState(() => targetConversation(takeTarget('chat')))
   // **换号才清掉选中的会话**：会话属于某个账号的库，换号后旧的 talker 不再有意义。
-  // 判断放在渲染期（与本轮 `active` 比较）而不是回调里：回调只知道自己的入参，不知道
-  // 会话行点击也会走到它——那正是「点开会话又被清掉、右侧一直转圈」的来源。
-  const previousAccount = useRefState(account.active)
-  if (previousAccount.current !== account.active) {
-    previousAccount.current = account.active
-    if (selected !== null) setSelected(null)
-  }
+  // 判断放在渲染期（与本轮 `active` 比较）而不是回调里——理由见 `useResetOnAccount`。
+  useResetOnAccount(account.active, selected, () => setSelected(null))
   const conversations = useConversations(account.active)
   const conversation = selected
   const stream = useStream(account.active, conversation?.talker ?? null)
@@ -1237,11 +1032,12 @@ export function Component() {
       })
       : null,
     h('div', { className: 'wl-chat-body' },
-      h(ConversationList, {
+      h(ConversationListPane, {
         account: account.active,
         conversations,
         selected: conversation?.talker ?? null,
         onSelect: setSelected,
+        ariaLabel: '会话列表',
       }),
       h('div', { className: 'wl-stream-column' },
         h(MessageStream, {

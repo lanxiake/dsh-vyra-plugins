@@ -48,7 +48,7 @@ __export(entry_exports, {
 module.exports = __toCommonJS(entry_exports);
 
 // src/live/styles.css
-var styles_default = "/* \u5FAE\u4FE1 Live \u9762\u677F\u7684\u6837\u5F0F\u3002\n *\n * \u89C4\u5219\uFF1A**\u53EA\u7528 DSH \u4E3B\u9898\u4EE4\u724C**\uFF08--dsw-alias-* / --dsw-elevation-* / --dsw-radius-* /\n * --dsw-font-family\uFF09\uFF0C\u4E0D\u5199\u5B57\u9762\u8272\u503C\u2014\u2014\u4EAE/\u6697\u4E3B\u9898\u8DDF\u7740\u5BBF\u4E3B\u8D70\uFF0C\u4E5F\u4E0D\u590D\u523B WeFlow \u7684\u73BB\u7483\u62DF\u6001\u3002\n *\n * \u6BCF\u4E2A\u7C7B\u540D\u90FD\u4EE5 `wl-` \u5F00\u5934\uFF1A\u63D2\u4EF6\u6837\u5F0F\u6CE8\u5165\u5230\u5BBF\u4E3B\u540C\u4E00\u4E2A document \u91CC\uFF0C\u77ED\u7C7B\u540D\u4F1A\u649E\u8F66\u3002\n *\n * \u5173\u4E8E\u300C\u9009\u4E2D\u6001\u5B9E\u5FC3\u300D\u7528\u7684\u4EE4\u724C\uFF1A\u8BBE\u8BA1\u7A3F\u5199\u7684\u662F --dsw-alias-fill-accent / -fill-on-accent /\n * -fill-hover\uFF0C\u4F46\u5F53\u524D DSH \u6784\u5EFA\u91CC\u6CA1\u6709\u8FD9\u4E09\u4E2A\uFF08`--dsw-alias-fill-*` \u53EA\u6709 l1 / l2 /\n * tsp-secondary\uFF09\u3002\u6240\u4EE5\u6539\u7528\u5BBF\u4E3B\u300C\u4E3B\u6309\u94AE\u300D\u81EA\u5DF1\u90A3\u5957\uFF1A--dsw-alias-button-primary-fill +\n * --dsw-alias-label-primary-foreground\uFF08\u5BBF\u4E3B\u6309\u94AE\u5C31\u662F\u8FD9\u4E24\u4E2A\u6210\u5BF9\u4F7F\u7528\uFF09\uFF0C\u60AC\u505C\u7528\n * --dsw-alias-interactive-bg-hover\u3002\u4E09\u5904\u90FD\u662F\u771F\u5B9E\u5B58\u5728\u7684\u4EE4\u724C\uFF0C\u89C1\u4EFB\u52A1\u62A5\u544A\u3002\n */\n\n.wl-root {\n  display: flex;\n  flex-direction: column;\n  height: 100%;\n  min-height: 0;\n  min-width: 0;\n  box-sizing: border-box;\n  background: var(--dsw-alias-bg-base);\n  color: var(--dsw-alias-label-primary);\n  font-family: var(--dsw-font-family);\n}\n\n/* \u2500\u2500 \u9876\u680F / \u5E95\u680F \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-bar {\n  display: flex;\n  align-items: center;\n  gap: 12px;\n  flex: none;\n  padding: 8px 12px;\n  min-width: 0;\n}\n\n.wl-bar-top {\n  border-bottom: 1px solid var(--dsw-alias-border-l1);\n}\n\n.wl-bar-bottom {\n  border-top: 1px solid var(--dsw-alias-border-l1);\n}\n\n.wl-spacer {\n  flex: 1 1 auto;\n  min-width: 0;\n}\n\n/* \u6A2A\u5411\u80F6\u56CA\u5BFC\u822A\uFF1A\u5E95\u662F\u80F6\u56CA\uFF0C\u9009\u4E2D\u9879\u5B9E\u5FC3\u3002 */\n.wl-nav {\n  display: flex;\n  align-items: center;\n  gap: 2px;\n  min-width: 0;\n  padding: 2px;\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-2);\n  overflow-x: auto;\n  scrollbar-width: none;\n}\n\n.wl-nav::-webkit-scrollbar {\n  display: none;\n}\n\n.wl-nav-item {\n  flex: none;\n  padding: 4px 10px;\n  border: 0;\n  border-radius: var(--dsw-radius-md);\n  background: transparent;\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 13px;\n  line-height: 20px;\n  white-space: nowrap;\n  cursor: pointer;\n  transition: background-color .12s ease, color .12s ease;\n}\n\n.wl-nav-item:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-nav-item:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n/* \u9009\u4E2D\uFF1A\u5B9E\u5FC3\u3002\u5BBF\u4E3B\u4E3B\u6309\u94AE\u5C31\u662F\u300C\u8FD9\u4E2A\u5E95 + \u8FD9\u4E2A\u524D\u666F\u300D\u6210\u5BF9\u4F7F\u7528\u3002 */\n.wl-nav-item[aria-current='page'] {\n  background: var(--dsw-alias-button-primary-fill);\n  color: var(--dsw-alias-label-primary-foreground);\n  font-weight: 500;\n}\n\n.wl-nav-item[aria-current='page']:hover {\n  background: var(--dsw-alias-button-primary-fill);\n  color: var(--dsw-alias-label-primary-foreground);\n}\n\n/* \u2500\u2500 \u53F3\u4E0A\u89D2\u7684\u300C\u8D26\u53F7\u25BE\u300D\u300C\u2699\u300D\u5360\u4F4D \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-actions {\n  display: flex;\n  align-items: center;\n  gap: 4px;\n  flex: none;\n}\n\n.wl-iconbutton {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  height: 28px;\n  padding: 0 8px;\n  border: 0;\n  border-radius: var(--dsw-radius-md);\n  background: transparent;\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 13px;\n  line-height: 20px;\n  white-space: nowrap;\n  cursor: pointer;\n}\n\n.wl-iconbutton:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-iconbutton:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n/* \u2500\u2500 \u4E2D\u95F4\u9875\u9762\u5BB9\u5668 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-content {\n  flex: 1 1 auto;\n  min-height: 0;\n  min-width: 0;\n  overflow: auto;\n  padding: 16px;\n}\n\n.wl-placeholder {\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  min-height: 100%;\n  min-width: 0;\n}\n\n.wl-placeholder-text {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 13px;\n  line-height: 20px;\n}\n\n/* \u2500\u2500 \u6574\u5C4F\u8986\u76D6\u5C42\uFF08shell.overlay \u5EA7\u4F4D\uFF1B\u5E73\u65F6\u4E0D\u6E32\u67D3\uFF09 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-theater {\n  background: var(--dsw-alias-bg-overlay);\n}\n\n/* \u2500\u2500 \u53F3\u4E0B\u89D2\u72B6\u6001\u706F \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-status {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  flex: none;\n  height: 24px;\n  padding: 0 8px;\n  border: 0;\n  border-radius: 999px;\n  background: transparent;\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 12px;\n  line-height: 18px;\n  white-space: nowrap;\n  cursor: pointer;\n}\n\n.wl-status:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.wl-status-dot {\n  width: 8px;\n  height: 8px;\n  border-radius: 50%;\n  flex: none;\n  background: var(--wl-status-color);\n}\n\n/* \u4E09\u6863\u989C\u8272\u90FD\u53D6\u5BBF\u4E3B\u7684\u72B6\u6001\u4EE4\u724C\uFF1A\u7EFF=\u5DF2\u8FDE\u63A5 / \u9EC4=\u964D\u7EA7 / \u7EA2=\u672A\u8FDE\u63A5\u3002 */\n.wl-status[data-tone='ok'] {\n  --wl-status-color: var(--dsw-alias-state-success-primary);\n}\n\n.wl-status[data-tone='warn'] {\n  --wl-status-color: var(--dsw-alias-state-warn-primary);\n}\n\n.wl-status[data-tone='off'] {\n  --wl-status-color: var(--dsw-alias-state-error-primary);\n}\n\n/* \u2500\u2500 \u901A\u7528\u5C0F\u4EF6\uFF1A\u6309\u94AE\u3001\u9009\u62E9\u6846\u3001\u5931\u8D25\u63D0\u793A\u3001\u7A7A\u72B6\u6001 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u9875\u9762\u7EA7\u7684\u5931\u8D25\u4E0E\u7A7A\u7ED3\u679C\u5404\u5199\u4E00\u5957\u662F\u6700\u5BB9\u6613\u51FA\u300C\u6709\u7684\u9875\u9762\u628A\u73AF\u5883\u95EE\u9898\u5199\u6210\u7A7A\u5217\u8868\u300D\u7684\u5730\u65B9\uFF0C\n * \u6240\u4EE5 `wl-report` / `wl-empty` \u662F**\u5168\u63D2\u4EF6\u5171\u7528**\u7684\uFF1A\u5931\u8D25\uFF08\u771F\u9519\u3001\u8981\u5904\u7406\uFF09\u8D70\u524D\u8005\uFF0C\n * \u7A7A\u7ED3\u679C\uFF08\u771F\u6CA1\u6709\uFF09\u8D70\u540E\u8005\uFF0C\u4E24\u8005\u6837\u5F0F\u660E\u663E\u4E0D\u540C\u3002\n */\n\n.wl-button {\n  align-self: flex-start;\n  height: 28px;\n  padding: 0 12px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  font-size: 13px;\n  line-height: 20px;\n  cursor: pointer;\n}\n\n.wl-button:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.wl-button:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n.wl-select {\n  height: 28px;\n  padding: 0 6px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  font-size: 13px;\n}\n\n/* \u5931\u8D25\uFF1A\u6807\u9898\uFF08\u7ED3\u8BBA\uFF09+ \u63D0\u793A\uFF08\u4E0B\u4E00\u6B65\uFF09+ \u539F\u59CB\u62A5\u9519\uFF08\u5C0F\u5B57\uFF09\u3002\u73AF\u5883\u7C7B\u4E0E\u5176\u5B83\u9519\u540C\u6837\u5F0F\uFF0C\u53EA\u5728\n * `data-tone` \u4E0A\u7559\u4E2A\u94A9\u5B50\uFF08\u4E24\u8005\u5BF9\u7528\u6237\u7684\u542B\u4E49\u4E0D\u540C\uFF0C\u4F46\u73B0\u5728\u90FD\u8BE5\u88AB\u770B\u89C1\uFF09\u3002 */\n.wl-report {\n  display: flex;\n  flex-direction: column;\n  align-items: flex-start;\n  gap: 6px;\n  max-width: 640px;\n  margin: 8px auto;\n  padding: 12px 14px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-left: 3px solid var(--dsw-alias-state-error-primary);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-1);\n}\n\n.wl-report[data-tone='env'] {\n  border-left-color: var(--dsw-alias-state-warn-primary);\n}\n\n.wl-report-inline {\n  margin: 4px 0;\n}\n\n.wl-report-title {\n  margin: 0;\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  font-weight: 600;\n  line-height: 20px;\n}\n\n.wl-report-hint {\n  margin: 0;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n/* \u539F\u59CB\u62A5\u9519\uFF1A\u4E0D\u6362\u884C\u7684\u957F\u4E32\uFF08`ERROR: EnvError: \u2026`\u3001\u8DEF\u5F84\uFF09\u5FC5\u987B\u80FD\u6298\u884C\u3002 */\n.wl-report-detail {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n  overflow-wrap: anywhere;\n  white-space: pre-wrap;\n}\n\n.wl-empty {\n  display: flex;\n  flex: 1 1 auto;\n  flex-direction: column;\n  align-items: center;\n  justify-content: center;\n  gap: 4px;\n  min-height: 120px;\n  padding: 24px 16px;\n  text-align: center;\n}\n\n.wl-empty-text {\n  margin: 0;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 13px;\n  line-height: 20px;\n}\n\n.wl-empty-hint {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n/* \u2500\u2500 \u804A\u5929\u9875 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u7ED3\u6784\uFF1A\u8D26\u53F7\u884C\uFF08\u53EF\u9009\uFF09+ \u4E24\u680F\uFF08\u4F1A\u8BDD\u5217\u8868 | \u6D88\u606F\u6D41\uFF09\u3002\u4E24\u680F\u90FD\u81EA\u5DF1\u6EDA\uFF0C\u5916\u5C42\u4E0D\u6EDA\u2014\u2014\n * \u6D88\u606F\u6D41\u8981\u80FD\u72EC\u7ACB\u76D1\u542C\u81EA\u5DF1\u7684\u6EDA\u52A8\u53BB\u7FFB\u66F4\u65E9\u7684\u9875\u3002\n */\n\n.wl-chat {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  height: 100%;\n  min-height: 0;\n  min-width: 0;\n}\n\n.wl-chat-banner {\n  flex: none;\n}\n\n.wl-account-bar {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  flex: none;\n  min-height: 28px;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-account-label {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.wl-account-name {\n  color: var(--dsw-alias-label-primary);\n  font-weight: 500;\n}\n\n.wl-account-muted {\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.wl-account-error {\n  color: var(--dsw-alias-state-error-primary);\n  overflow-wrap: anywhere;\n}\n\n.wl-chat-body {\n  display: flex;\n  flex: 1 1 auto;\n  gap: 8px;\n  min-height: 0;\n  min-width: 0;\n}\n\n.wl-pane {\n  display: flex;\n  flex-direction: column;\n  min-height: 0;\n  min-width: 0;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-1);\n}\n\n.wl-conv-pane {\n  flex: 0 0 280px;\n  overflow-y: auto;\n  padding: 4px;\n}\n\n.wl-stream-pane {\n  flex: 1 1 auto;\n  overflow: hidden;\n}\n\n/* \u4F1A\u8BDD\u4E00\u884C\uFF1A\u5934\u50CF + \u540D\u5B57/\u9884\u89C8 + \u672A\u8BFB\u70B9\u3002 */\n.wl-conv {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  width: 100%;\n  padding: 8px;\n  border: 0;\n  border-radius: var(--dsw-radius-md);\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  text-align: left;\n  cursor: pointer;\n}\n\n.wl-conv:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.wl-conv:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: -2px;\n}\n\n.wl-conv[aria-current='true'] {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.wl-avatar {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  flex: none;\n  width: 32px;\n  height: 32px;\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-3);\n  color: var(--dsw-alias-label-secondary);\n  font-size: 14px;\n  font-weight: 500;\n}\n\n/* \u7FA4\u7684\u89D2\u6807\u8FA8\u8BC6\uFF1A\u65B9\u89D2\u3002\u771F\u5934\u50CF\u63A5\u5165\u540E\u8FD9\u5C42\u4ECD\u5728\uFF08\u4F5C\u4E3A\u5360\u4F4D\u5E95\u8272\uFF09\u3002 */\n.wl-avatar[data-group='true'] {\n  border-radius: var(--dsw-radius-sm);\n}\n\n.wl-conv-main {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  flex: 1 1 auto;\n  min-width: 0;\n}\n\n.wl-conv-head {\n  display: flex;\n  align-items: baseline;\n  gap: 6px;\n  min-width: 0;\n}\n\n.wl-conv-name {\n  flex: 1 1 auto;\n  min-width: 0;\n  overflow: hidden;\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  font-weight: 500;\n  line-height: 18px;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.wl-conv-time {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-conv-last {\n  overflow: hidden;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.wl-conv-badge {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  flex: none;\n  min-width: 18px;\n  height: 18px;\n  padding: 0 5px;\n  border-radius: 999px;\n  background: var(--dsw-alias-state-error-primary);\n  color: var(--dsw-alias-label-primary-foreground);\n  font-size: 11px;\n  line-height: 1;\n}\n\n/* \u6D88\u606F\u6D41\uFF1A\u6807\u9898\u56FA\u5B9A\u5728\u9876\u4E0A\uFF0C\u6B63\u6587\u81EA\u5DF1\u6EDA\u3002 */\n.wl-stream-title {\n  flex: none;\n  padding: 8px 12px;\n  border-bottom: 1px solid var(--dsw-alias-border-l1);\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  font-weight: 600;\n  line-height: 20px;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n/* `column-reverse` \u8BA9\u6EDA\u52A8\u6761 0 \u4F4D\u7F6E = \u6700\u65E7\uFF08\u89C6\u89C9\u9876\u7AEF\uFF09\uFF0CDOM \u91CC\u7B2C\u4E00\u9879\u4E5F\u8D34\u7740\u9876\u7AEF\u3002 */\n.wl-stream {\n  display: flex;\n  flex: 1 1 auto;\n  flex-direction: column-reverse;\n  gap: 2px;\n  min-height: 0;\n  padding: 8px 12px 12px;\n  overflow-y: auto;\n}\n\n.wl-stream-head {\n  padding: 8px 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n  text-align: center;\n}\n\n/* \u65E5\u671F\u7EBF\uFF1A\u4E00\u6574\u6761\u5C45\u4E2D\u7684\u5C0F\u7070\u5B57\uFF0C\u4E0A\u4E0B\u7559\u767D\u3002 */\n.wl-day {\n  display: flex;\n  justify-content: center;\n  padding: 8px 0 4px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n/*\n * \u6D88\u606F\u5217\u8868\u5BB9\u5668\u3002\u5B83**\u4E0D\u80FD**\u7701\uFF1A`column-reverse` \u4F1A\u628A\u76F4\u63A5\u5B50\u9879\uFF08\u5C31\u662F\u5B83\uFF09\u5148\u6309 DOM \u987A\u5E8F\u6392\u3001\n * \u518D\u628A\u6574\u5757\u8D34\u5230\u5E95\u2014\u2014\u6CA1\u6709\u8FD9\u4E00\u5C42\uFF0C\u6BCF\u6761\u6D88\u606F\u662F `.wl-stream` \u7684\u76F4\u63A5\u5B50\u9879\uFF0C\u987A\u5E8F\u5C31\u662F\u300C\u6700\u65B0\u5728\u6700\u4E0A\u9762\u300D\u3002\n * \u6240\u4EE5\u8FD9\u4E00\u5C42\u662F\u7ED9\u6D88\u606F\u4EEC\u4E00\u4E2A**\u6B63\u5E38\u65B9\u5411**\u7684\u5BB9\u5668\uFF0C\u6EDA\u52A8\u65B9\u5411\u7531 `.wl-stream` \u8D1F\u8D23\u3002\n */\n.wl-msg-list {\n  display: flex;\n  flex-direction: column;\n}\n\n/* \u4E00\u6761\u6D88\u606F\uFF1A\u5DE6\uFF08\u5BF9\u65B9\uFF09/ \u53F3\uFF08\u6211\uFF09\u3002 */\n.wl-msg-row {\n  display: flex;\n  flex-direction: column;\n  align-items: stretch;\n}\n\n.wl-msg {\n  display: flex;\n  align-items: flex-start;\n  gap: 8px;\n  padding: 2px 0;\n}\n\n.wl-msg-row[data-mine='true'] .wl-msg {\n  flex-direction: row-reverse;\n}\n\n.wl-msg-clock {\n  flex: none;\n  width: 38px;\n  padding-top: 6px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 14px;\n  text-align: center;\n  font-variant-numeric: tabular-nums;\n}\n\n.wl-msg-bubble {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  max-width: min(560px, 78%);\n  padding: 6px 10px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n}\n\n/* \u6211\u53D1\u7684\uFF1A\u5B9E\u5FC3\u5E95\u3002\u5BBF\u4E3B\u4E3B\u6309\u94AE\u5C31\u662F\u300C\u8FD9\u4E2A\u5E95 + \u8FD9\u4E2A\u524D\u666F\u300D\u6210\u5BF9\u4F7F\u7528\uFF08\u540C\u9876\u680F\u9009\u4E2D\u6001\uFF09\u3002 */\n.wl-msg-row[data-mine='true'] .wl-msg-bubble {\n  background: var(--dsw-alias-button-primary-fill);\n  border-color: transparent;\n  color: var(--dsw-alias-label-primary-foreground);\n}\n\n.wl-msg-row[data-mine='true'] .wl-msg-sender,\n.wl-msg-row[data-mine='true'] .wl-msg-truncated {\n  color: var(--dsw-alias-label-primary-foreground);\n  opacity: 0.8;\n}\n\n.wl-msg-sender {\n  color: var(--dsw-alias-label-secondary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-msg-text {\n  font-size: 13px;\n  line-height: 20px;\n  overflow-wrap: anywhere;\n  white-space: pre-wrap;\n}\n\n/* \u957F\u6D88\u606F\u63A5\u4E0D\u5168\u65F6\uFF1A\u6B63\u6587\u540E\u9762\u8DDF\u4E00\u53E5\u300C\u8FD8\u6709 N \u5B57\u672A\u8BFB\u5230\u300D\uFF08\u5168\u6587\u65F6\u8FD9\u4E00\u53E5\u4E0D\u51FA\u73B0\uFF09\u3002 */\n.wl-msg-truncated {\n  display: block;\n  margin-top: 2px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-msg-voice,\n.wl-msg-other {\n  color: var(--dsw-alias-label-secondary);\n}\n\n/* \u5A92\u4F53\uFF1A\u56FE\u7247\u662F <img>\u3001\u89C6\u9891\u662F\u5E26\u63A7\u4EF6\u7684 <video>\uFF08\u5B57\u8282\u8D70 /api/wechat-live/media\uFF0C\u652F\u6301 Range\uFF09\u3002\n *\n * \u4E24\u6761\u786C\u89C4\u77E9\uFF1A\n *   1. **\u5931\u8D25\u5FC5\u987B\u6709\u53EF\u89C1\u7684\u6846**\u2014\u2014\u4E00\u5F20 0\xD70 \u7684\u9519\u8BEF\u5BF9\u7528\u6237\u7B49\u4E8E\u300C\u4EC0\u4E48\u90FD\u6CA1\u53D1\u751F\u300D\uFF0C\u6BD4\u62A5\u9519\u66F4\u7CDF\uFF1B\n *   2. \u52A0\u8F7D\u4E2D\u7684\u56FE\u7247\u5148\u5360\u4E00\u4E2A\u4F4D\u7F6E\uFF08`min-height`\uFF09\uFF0C\u907F\u514D\u5386\u53F2\u7FFB\u5F00\u65F6\u6574\u9875\u8DF3\u52A8\u3002\n */\n.wl-media {\n  display: flex;\n  flex-direction: column;\n  align-items: flex-start;\n  gap: 4px;\n  min-width: 160px;\n  max-width: 320px;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n/* \u89C6\u9891\u8981\u81EA\u5DF1\u7684\u5C3A\u5BF8\uFF1A`.wl-media` \u7684 `min-width: 160px` \u653E\u8FDB 78% \u5BBD\u7684\u6C14\u6CE1\u91CC\u53EA\u5269 ~154px\uFF0C\n * \u518D\u88AB `max-height: 320px` \u4E00\u538B\uFF0C\u753B\u9762\u5C31\u88AB\u4FE1\u7BB1\u5316\u6210\u4E00\u6761\u7AD6\u6761\u3002\u7ED9\u5B83\u4E00\u6761**\u66F4\u5BBD\u7684\u57FA\u51C6**\u4E0E\n * 16:9 \u7684 `aspect-ratio`\uFF0C\u5148\u5360\u597D\u4F4D\u7F6E\uFF0C\u52A0\u8F7D\u5B8C\u4E5F\u4E0D\u4F1A\u8DF3\u3002 */\n.wl-media[data-kind='video'] {\n  width: min(420px, 100%);\n  max-width: 100%;\n}\n\n.wl-media-video {\n  display: block;\n  width: 100%;\n  aspect-ratio: 16 / 9;\n  max-height: 320px;\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  object-fit: contain;\n}\n\n.wl-media-image {\n  display: block;\n  max-width: 100%;\n  max-height: 320px;\n  min-height: 48px;\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  object-fit: contain;\n}\n\n/* \u5931\u8D25\u5757\uFF1A\u4E0E `wl-report` \u540C\u4E00\u5957\u6837\u5F0F\uFF0C\u8FD9\u91CC\u53EA\u628A\u5B83\u585E\u8FDB\u6C14\u6CE1\u5BBD\u5EA6\u91CC\uFF0C\u5E76\u7ED9\u4E00\u4E2A\u6700\u5C0F\u9AD8\u5EA6\u2014\u2014\n * \u65E0\u8BBA\u6B63\u6587\u591A\u77ED\uFF0C\u5931\u8D25\u90FD\u5360\u4E00\u5757\u770B\u5F97\u89C1\u7684\u533A\u57DF\uFF08`wl-report` \u672C\u8EAB\u662F auto \u9AD8\u5EA6\uFF09\u3002 */\n.wl-media-failed {\n  width: 100%;\n  min-height: 72px;\n  margin: 0;\n  padding: 10px 12px;\n  box-sizing: border-box;\n}\n\n.wl-media-meta {\n  color: var(--dsw-alias-label-tertiary);\n  font-family: monospace;\n  font-size: 11px;\n  overflow-wrap: anywhere;\n}\n\n/* \u7CFB\u7EDF\u6D88\u606F\uFF1A\u5C45\u4E2D\u7684\u4E00\u6761\u7070\u884C\uFF08\u64A4\u9500\u3001\u5165\u7FA4\u3001\u62CD\u4E00\u62CD\uFF09\u3002 */\n.wl-msg-row[data-kind='system'] {\n  align-items: center;\n  padding: 4px 0;\n}\n\n.wl-system {\n  display: inline-flex;\n  align-items: baseline;\n  gap: 6px;\n  max-width: 86%;\n  padding: 2px 10px;\n  border-radius: 999px;\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n  text-align: center;\n}\n\n.wl-system-clock {\n  flex: none;\n  font-size: 11px;\n  font-variant-numeric: tabular-nums;\n}\n\n.wl-system-text {\n  overflow-wrap: anywhere;\n}\n\n/* \u2500\u2500 \u5DE5\u5177\u6761\uFF1A\u641C\u7D22 / \u8DF3\u5230\u67D0\u4E00\u5929\uFF08Task 7\uFF09\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u653E\u5728\u4E24\u680F\u4E0A\u9762\u4E00\u884C\uFF1A\u8FD9\u4E24\u4E2A\u529F\u80FD\u90FD\u4F5C\u7528\u4E8E\u300C\u5F53\u524D\u4F1A\u8BDD\u300D\uFF0C\u4E0E\u5DE6\u5217\u9009\u4E2D\u7684\u662F\u54EA\u4E2A\u4F1A\u8BDD\u5F3A\u76F8\u5173\uFF0C\n * \u6DF7\u8FDB\u6D88\u606F\u6D41\u91CC\u53CD\u800C\u4F1A\u628A\u300C\u54EA\u6761\u6D88\u606F\u5C5E\u4E8E\u8C01\u300D\u641E\u4E71\u3002\n */\n\n.wl-chat-toolbar {\n  display: flex;\n  align-items: center;\n  flex: none;\n  flex-wrap: wrap;\n  gap: 6px;\n  min-height: 32px;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-toolbar-field {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.wl-toolbar-note {\n  color: var(--dsw-alias-label-tertiary);\n  overflow-wrap: anywhere;\n}\n\n/* \u2500\u2500 \u641C\u7D22\u9762\u677F \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u7ED3\u679C\u5217\u8868\u81EA\u5DF1\u6EDA\uFF08\u6700\u591A 240px\uFF09\uFF1A\u641C\u300C\u5728\u5417\u300D\u547D\u4E2D\u51E0\u5341\u6761\u65F6\uFF0C\u4E0D\u8BE5\u628A\u6D88\u606F\u6D41\u6574\u5757\u63A8\u51FA\u5C4F\u5E55\u3002\n */\n\n.wl-search {\n  display: flex;\n  flex: none;\n  flex-direction: column;\n  gap: 6px;\n  padding: 8px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-1);\n}\n\n.wl-search-bar {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n}\n\n.wl-search-input {\n  flex: 1 1 auto;\n  min-width: 0;\n  height: 28px;\n  padding: 0 8px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  font-size: 13px;\n}\n\n.wl-search-input:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n.wl-search-scope {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  flex: none;\n  color: var(--dsw-alias-label-secondary);\n  white-space: nowrap;\n}\n\n.wl-search-results {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  max-height: 240px;\n  overflow-y: auto;\n}\n\n.wl-search-summary {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n/* \u4E00\u6761\u547D\u4E2D\uFF1A\u540D\u5B57 + \u65F6\u95F4\u4E00\u884C\uFF0C\u6B63\u6587\u4E00\u884C\u3002\u6574\u884C\u53EF\u70B9\uFF08\u8DF3\u5230\u90A3\u6761\u6D88\u606F\uFF09\u3002 */\n.wl-search-hit {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  width: 100%;\n  padding: 6px 8px;\n  border: 0;\n  border-radius: var(--dsw-radius-md);\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  text-align: left;\n  cursor: pointer;\n}\n\n.wl-search-hit:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.wl-search-hit:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: -2px;\n}\n\n.wl-search-hit-head {\n  display: flex;\n  align-items: baseline;\n  gap: 8px;\n  min-width: 0;\n}\n\n.wl-search-hit-name {\n  overflow: hidden;\n  color: var(--dsw-alias-label-primary);\n  font-size: 12px;\n  font-weight: 500;\n  line-height: 18px;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.wl-search-hit-time {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-search-hit-text {\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n  overflow-wrap: anywhere;\n}\n\n/* \u2500\u2500 \u53F3\u680F\uFF1A\u6D88\u606F\u6D41 + \u8F93\u5165\u6846 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u53F3\u680F\u81EA\u5DF1\u662F\u4E00\u5217\uFF1A\u6D88\u606F\u6D41\u5403\u6389\u5269\u4E0B\u7684\u9AD8\u5EA6\uFF0C\u8F93\u5165\u6846\u56FA\u5B9A\u5728\u4E0B\u8FB9\u3002`.wl-pane` \u7684\u8FB9\u6846\u7559\u5728\n * \u6D88\u606F\u6D41\u90A3\u4E00\u5757\uFF0C\u8F93\u5165\u6846\u662F\u5B83\u4E0B\u9762\u7684\u72EC\u7ACB\u4E00\u5757\uFF08\u53D1\u9001\u662F\u53E6\u4E00\u4EF6\u4E8B\uFF0C\u4E0D\u8BE5\u548C\u6D88\u606F\u6DF7\u5728\u4E00\u4E2A\u6846\u91CC\uFF09\u3002\n */\n\n.wl-stream-column {\n  display: flex;\n  flex: 1 1 auto;\n  flex-direction: column;\n  gap: 8px;\n  min-width: 0;\n  min-height: 0;\n}\n\n/* \u8DF3\u8F6C\u7ED3\u679C\u7684\u4E00\u53E5\u8BF4\u660E\uFF08\u300C\u90A3\u5929\u4E4B\u524D\u6CA1\u6709\u6D88\u606F\u4E86\u300D\uFF09\u3002\u662F\u7ED3\u8BBA\uFF0C\u4E0D\u662F\u9519\u8BEF\uFF0C\u6240\u4EE5\u4E0D\u7528\u5931\u8D25\u5757\u3002 */\n.wl-stream-note {\n  flex: none;\n  padding: 4px 12px;\n  border-bottom: 1px solid var(--dsw-alias-border-l1);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n/* \u8DF3\u5230\u7684\u90A3\u4E00\u6761\uFF1A\u5916\u5708\u4EAE\u4E00\u4E0B\uFF08`HIGHLIGHT_MS` \u4E4B\u540E\u7531\u9875\u9762\u6458\u6389 `data-focus`\uFF09\u3002 */\n.wl-msg-row[data-focus='true'] .wl-msg-bubble,\n.wl-msg-row[data-focus='true'] .wl-system {\n  outline: 2px solid var(--dsw-alias-state-warn-primary);\n  outline-offset: 2px;\n}\n\n/* \u8BED\u97F3\uFF1A`[\u8BED\u97F3]` + \u300C\u8F6C\u6587\u5B57\u300D\u6309\u94AE + \u8F6C\u51FA\u6765\u7684\u5B57\u3002 */\n.wl-voice {\n  display: flex;\n  flex-direction: column;\n  align-items: flex-start;\n  gap: 4px;\n  max-width: 100%;\n}\n\n.wl-voice-line {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n}\n\n.wl-voice-button {\n  flex: none;\n  height: 22px;\n  padding: 0 8px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: 999px;\n  background: var(--dsw-alias-bg-layer-3);\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 11px;\n  line-height: 16px;\n  white-space: nowrap;\n  cursor: pointer;\n}\n\n.wl-voice-button:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-voice-button:disabled {\n  cursor: default;\n  opacity: 0.7;\n}\n\n.wl-voice-button:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n/* \u8F6C\u51FA\u6765\u7684\u6587\u5B57\uFF1A\u4E0E\u6B63\u6587\u540C\u4E00\u5B57\u53F7\uFF0C\u4F46\u524D\u9762\u6709\u4E00\u9053\u7AD6\u7EBF\uFF0C\u4E00\u773C\u770B\u51FA\u300C\u8FD9\u662F\u8F6C\u5199\uFF0C\u4E0D\u662F\u539F\u6587\u300D\u3002 */\n.wl-voice-text {\n  margin: 0;\n  padding-left: 8px;\n  border-left: 2px solid var(--dsw-alias-border-l4);\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  line-height: 20px;\n  overflow-wrap: anywhere;\n  white-space: pre-wrap;\n}\n\n/* \u300C\u6CA1\u542C\u51FA\u5B57\u300D\u300C\u97F3\u9891\u4E0D\u5728\u672C\u673A\u4E86\u300D\u300C\u7F3A\u4F9D\u8D56\u300D\uFF1A\u90FD\u662F\u8BF4\u660E\uFF0C\u4E0D\u662F\u9519\u8BEF\u5757\u3002 */\n.wl-voice-note {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n  overflow-wrap: anywhere;\n}\n\n/* \u2500\u2500 \u8F93\u5165\u6846\uFF08\u9884\u89C8 + \u786E\u8BA4\uFF0C\u4E24\u6B65\uFF09\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-composer {\n  display: flex;\n  flex: none;\n  flex-direction: column;\n  gap: 6px;\n  padding: 8px 10px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-1);\n}\n\n/* \u300C\u771F\u53D1\u4F1A\u62A2\u524D\u53F0\u300D\u90A3\u53E5\u8BDD\uFF1A\u5728\u70B9\u4E4B\u524D\u5C31\u8BF4\uFF08\u89C1 `composer.js` \u6587\u4EF6\u5934\u7B2C 4 \u6761\uFF09\u3002 */\n.wl-composer-notice {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-composer-hint {\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-composer-row {\n  display: flex;\n  align-items: flex-end;\n  gap: 8px;\n  min-width: 0;\n}\n\n.wl-composer-input {\n  flex: 1 1 auto;\n  min-width: 0;\n  min-height: 44px;\n  max-height: 160px;\n  padding: 6px 8px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  font-size: 13px;\n  line-height: 20px;\n  resize: vertical;\n}\n\n.wl-composer-input:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n.wl-composer-actions {\n  display: flex;\n  flex: none;\n  flex-direction: column;\n  gap: 6px;\n}\n\n/* \u9884\u89C8\u5757\uFF1A\u4E00\u773C\u770B\u51FA\u300C\u8FD8\u6CA1\u53D1\u51FA\u53BB\u300D\uFF0C\u4EE5\u53CA\u53D1\u7ED9\u8C01\u3001\u5185\u5BB9\u662F\u4EC0\u4E48\u3002\n * `data-state='stale'`\uFF08\u6B63\u6587\u6539\u8FC7\uFF09\u8D70\u544A\u8B66\u8272\uFF1A\u8FD9\u4EFD\u9884\u89C8\u5DF2\u7ECF\u4F5C\u5E9F\u3002 */\n.wl-composer-preview {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  padding: 6px 8px;\n  border: 1px dashed var(--dsw-alias-border-l4);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n}\n\n.wl-composer-preview[data-state='stale'] {\n  border-color: var(--dsw-alias-state-warn-primary);\n}\n\n.wl-composer-preview-title {\n  margin: 0;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 11px;\n  font-weight: 600;\n  line-height: 16px;\n}\n\n.wl-composer-preview-line {\n  display: flex;\n  gap: 4px;\n  margin: 0;\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-composer-preview-label {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.wl-composer-preview-value {\n  color: var(--dsw-alias-label-primary);\n  overflow-wrap: anywhere;\n  white-space: pre-wrap;\n}\n\n/* \u300C\u786E\u8BA4\u53D1\u9001\u300D\u662F**\u552F\u4E00\u7684\u771F\u53D1\u5165\u53E3**\uFF1A\u7528\u5BBF\u4E3B\u4E3B\u6309\u94AE\u90A3\u5BF9\u989C\u8272\uFF0C\u4E0E\u9876\u680F\u9009\u4E2D\u6001\u540C\u4E00\u5957\u3002 */\n.wl-button-primary {\n  border-color: transparent;\n  background: var(--dsw-alias-button-primary-fill);\n  color: var(--dsw-alias-label-primary-foreground);\n  font-weight: 500;\n}\n\n.wl-button-primary:hover {\n  background: var(--dsw-alias-button-primary-hover);\n  color: var(--dsw-alias-label-primary-foreground);\n}\n\n/* \u4E0D\u80FD\u70B9\u7684\u65F6\u5019\u8981\u770B\u5F97\u51FA\u6765\uFF08\u6CA1\u6709\u9884\u89C8\u65F6\u300C\u786E\u8BA4\u53D1\u9001\u300D\u662F\u7070\u7684\u2014\u2014\u90A3\u662F\u5B83\u7684\u6B63\u5E38\u72B6\u6001\uFF09\u3002 */\n.wl-button:disabled,\n.wl-button-primary:disabled {\n  cursor: default;\n  opacity: 0.5;\n}\n\n.wl-button:disabled:hover,\n.wl-button-primary:disabled:hover {\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-button-primary:disabled:hover {\n  background: var(--dsw-alias-button-primary-fill);\n  color: var(--dsw-alias-label-primary-foreground);\n}\n\n";
+var styles_default = "/* \u5FAE\u4FE1 Live \u9762\u677F\u7684\u6837\u5F0F\u3002\n *\n * \u89C4\u5219\uFF1A**\u53EA\u7528 DSH \u4E3B\u9898\u4EE4\u724C**\uFF08--dsw-alias-* / --dsw-elevation-* / --dsw-radius-* /\n * --dsw-font-family\uFF09\uFF0C\u4E0D\u5199\u5B57\u9762\u8272\u503C\u2014\u2014\u4EAE/\u6697\u4E3B\u9898\u8DDF\u7740\u5BBF\u4E3B\u8D70\uFF0C\u4E5F\u4E0D\u590D\u523B WeFlow \u7684\u73BB\u7483\u62DF\u6001\u3002\n *\n * \u6BCF\u4E2A\u7C7B\u540D\u90FD\u4EE5 `wl-` \u5F00\u5934\uFF1A\u63D2\u4EF6\u6837\u5F0F\u6CE8\u5165\u5230\u5BBF\u4E3B\u540C\u4E00\u4E2A document \u91CC\uFF0C\u77ED\u7C7B\u540D\u4F1A\u649E\u8F66\u3002\n *\n * \u5173\u4E8E\u300C\u9009\u4E2D\u6001\u5B9E\u5FC3\u300D\u7528\u7684\u4EE4\u724C\uFF1A\u8BBE\u8BA1\u7A3F\u5199\u7684\u662F --dsw-alias-fill-accent / -fill-on-accent /\n * -fill-hover\uFF0C\u4F46\u5F53\u524D DSH \u6784\u5EFA\u91CC\u6CA1\u6709\u8FD9\u4E09\u4E2A\uFF08`--dsw-alias-fill-*` \u53EA\u6709 l1 / l2 /\n * tsp-secondary\uFF09\u3002\u6240\u4EE5\u6539\u7528\u5BBF\u4E3B\u300C\u4E3B\u6309\u94AE\u300D\u81EA\u5DF1\u90A3\u5957\uFF1A--dsw-alias-button-primary-fill +\n * --dsw-alias-label-primary-foreground\uFF08\u5BBF\u4E3B\u6309\u94AE\u5C31\u662F\u8FD9\u4E24\u4E2A\u6210\u5BF9\u4F7F\u7528\uFF09\uFF0C\u60AC\u505C\u7528\n * --dsw-alias-interactive-bg-hover\u3002\u4E09\u5904\u90FD\u662F\u771F\u5B9E\u5B58\u5728\u7684\u4EE4\u724C\uFF0C\u89C1\u4EFB\u52A1\u62A5\u544A\u3002\n */\n\n.wl-root {\n  display: flex;\n  flex-direction: column;\n  height: 100%;\n  min-height: 0;\n  min-width: 0;\n  box-sizing: border-box;\n  background: var(--dsw-alias-bg-base);\n  color: var(--dsw-alias-label-primary);\n  font-family: var(--dsw-font-family);\n}\n\n/* \u2500\u2500 \u9876\u680F / \u5E95\u680F \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-bar {\n  display: flex;\n  align-items: center;\n  gap: 12px;\n  flex: none;\n  padding: 8px 12px;\n  min-width: 0;\n}\n\n.wl-bar-top {\n  border-bottom: 1px solid var(--dsw-alias-border-l1);\n}\n\n.wl-bar-bottom {\n  border-top: 1px solid var(--dsw-alias-border-l1);\n}\n\n.wl-spacer {\n  flex: 1 1 auto;\n  min-width: 0;\n}\n\n/* \u6A2A\u5411\u80F6\u56CA\u5BFC\u822A\uFF1A\u5E95\u662F\u80F6\u56CA\uFF0C\u9009\u4E2D\u9879\u5B9E\u5FC3\u3002 */\n.wl-nav {\n  display: flex;\n  align-items: center;\n  gap: 2px;\n  min-width: 0;\n  padding: 2px;\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-2);\n  overflow-x: auto;\n  scrollbar-width: none;\n}\n\n.wl-nav::-webkit-scrollbar {\n  display: none;\n}\n\n.wl-nav-item {\n  flex: none;\n  padding: 4px 10px;\n  border: 0;\n  border-radius: var(--dsw-radius-md);\n  background: transparent;\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 13px;\n  line-height: 20px;\n  white-space: nowrap;\n  cursor: pointer;\n  transition: background-color .12s ease, color .12s ease;\n}\n\n.wl-nav-item:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-nav-item:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n/* \u9009\u4E2D\uFF1A\u5B9E\u5FC3\u3002\u5BBF\u4E3B\u4E3B\u6309\u94AE\u5C31\u662F\u300C\u8FD9\u4E2A\u5E95 + \u8FD9\u4E2A\u524D\u666F\u300D\u6210\u5BF9\u4F7F\u7528\u3002 */\n.wl-nav-item[aria-current='page'] {\n  background: var(--dsw-alias-button-primary-fill);\n  color: var(--dsw-alias-label-primary-foreground);\n  font-weight: 500;\n}\n\n.wl-nav-item[aria-current='page']:hover {\n  background: var(--dsw-alias-button-primary-fill);\n  color: var(--dsw-alias-label-primary-foreground);\n}\n\n/* \u2500\u2500 \u53F3\u4E0A\u89D2\u7684\u300C\u8D26\u53F7\u25BE\u300D\u300C\u2699\u300D\u5360\u4F4D \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-actions {\n  display: flex;\n  align-items: center;\n  gap: 4px;\n  flex: none;\n}\n\n.wl-iconbutton {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  height: 28px;\n  padding: 0 8px;\n  border: 0;\n  border-radius: var(--dsw-radius-md);\n  background: transparent;\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 13px;\n  line-height: 20px;\n  white-space: nowrap;\n  cursor: pointer;\n}\n\n.wl-iconbutton:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-iconbutton:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n/* \u2500\u2500 \u4E2D\u95F4\u9875\u9762\u5BB9\u5668 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-content {\n  flex: 1 1 auto;\n  min-height: 0;\n  min-width: 0;\n  overflow: auto;\n  padding: 16px;\n}\n\n.wl-placeholder {\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  min-height: 100%;\n  min-width: 0;\n}\n\n.wl-placeholder-text {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 13px;\n  line-height: 20px;\n}\n\n/* \u2500\u2500 \u6574\u5C4F\u8986\u76D6\u5C42\uFF08shell.overlay \u5EA7\u4F4D\uFF1B\u5E73\u65F6\u4E0D\u6E32\u67D3\uFF09 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-theater {\n  background: var(--dsw-alias-bg-overlay);\n}\n\n/* \u2500\u2500 \u53F3\u4E0B\u89D2\u72B6\u6001\u706F \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-status {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  flex: none;\n  height: 24px;\n  padding: 0 8px;\n  border: 0;\n  border-radius: 999px;\n  background: transparent;\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 12px;\n  line-height: 18px;\n  white-space: nowrap;\n  cursor: pointer;\n}\n\n.wl-status:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.wl-status-dot {\n  width: 8px;\n  height: 8px;\n  border-radius: 50%;\n  flex: none;\n  background: var(--wl-status-color);\n}\n\n/* \u4E09\u6863\u989C\u8272\u90FD\u53D6\u5BBF\u4E3B\u7684\u72B6\u6001\u4EE4\u724C\uFF1A\u7EFF=\u5DF2\u8FDE\u63A5 / \u9EC4=\u964D\u7EA7 / \u7EA2=\u672A\u8FDE\u63A5\u3002 */\n.wl-status[data-tone='ok'] {\n  --wl-status-color: var(--dsw-alias-state-success-primary);\n}\n\n.wl-status[data-tone='warn'] {\n  --wl-status-color: var(--dsw-alias-state-warn-primary);\n}\n\n.wl-status[data-tone='off'] {\n  --wl-status-color: var(--dsw-alias-state-error-primary);\n}\n\n/* \u2500\u2500 \u901A\u7528\u5C0F\u4EF6\uFF1A\u6309\u94AE\u3001\u9009\u62E9\u6846\u3001\u5931\u8D25\u63D0\u793A\u3001\u7A7A\u72B6\u6001 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u9875\u9762\u7EA7\u7684\u5931\u8D25\u4E0E\u7A7A\u7ED3\u679C\u5404\u5199\u4E00\u5957\u662F\u6700\u5BB9\u6613\u51FA\u300C\u6709\u7684\u9875\u9762\u628A\u73AF\u5883\u95EE\u9898\u5199\u6210\u7A7A\u5217\u8868\u300D\u7684\u5730\u65B9\uFF0C\n * \u6240\u4EE5 `wl-report` / `wl-empty` \u662F**\u5168\u63D2\u4EF6\u5171\u7528**\u7684\uFF1A\u5931\u8D25\uFF08\u771F\u9519\u3001\u8981\u5904\u7406\uFF09\u8D70\u524D\u8005\uFF0C\n * \u7A7A\u7ED3\u679C\uFF08\u771F\u6CA1\u6709\uFF09\u8D70\u540E\u8005\uFF0C\u4E24\u8005\u6837\u5F0F\u660E\u663E\u4E0D\u540C\u3002\n */\n\n.wl-button {\n  align-self: flex-start;\n  height: 28px;\n  padding: 0 12px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  font-size: 13px;\n  line-height: 20px;\n  cursor: pointer;\n}\n\n.wl-button:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.wl-button:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n.wl-select {\n  height: 28px;\n  padding: 0 6px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  font-size: 13px;\n}\n\n/* \u5931\u8D25\uFF1A\u6807\u9898\uFF08\u7ED3\u8BBA\uFF09+ \u63D0\u793A\uFF08\u4E0B\u4E00\u6B65\uFF09+ \u539F\u59CB\u62A5\u9519\uFF08\u5C0F\u5B57\uFF09\u3002\u73AF\u5883\u7C7B\u4E0E\u5176\u5B83\u9519\u540C\u6837\u5F0F\uFF0C\u53EA\u5728\n * `data-tone` \u4E0A\u7559\u4E2A\u94A9\u5B50\uFF08\u4E24\u8005\u5BF9\u7528\u6237\u7684\u542B\u4E49\u4E0D\u540C\uFF0C\u4F46\u73B0\u5728\u90FD\u8BE5\u88AB\u770B\u89C1\uFF09\u3002 */\n.wl-report {\n  display: flex;\n  flex-direction: column;\n  align-items: flex-start;\n  gap: 6px;\n  max-width: 640px;\n  margin: 8px auto;\n  padding: 12px 14px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-left: 3px solid var(--dsw-alias-state-error-primary);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-1);\n}\n\n.wl-report[data-tone='env'] {\n  border-left-color: var(--dsw-alias-state-warn-primary);\n}\n\n.wl-report-inline {\n  margin: 4px 0;\n}\n\n.wl-report-title {\n  margin: 0;\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  font-weight: 600;\n  line-height: 20px;\n}\n\n.wl-report-hint {\n  margin: 0;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n/* \u539F\u59CB\u62A5\u9519\uFF1A\u4E0D\u6362\u884C\u7684\u957F\u4E32\uFF08`ERROR: EnvError: \u2026`\u3001\u8DEF\u5F84\uFF09\u5FC5\u987B\u80FD\u6298\u884C\u3002 */\n.wl-report-detail {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n  overflow-wrap: anywhere;\n  white-space: pre-wrap;\n}\n\n.wl-empty {\n  display: flex;\n  flex: 1 1 auto;\n  flex-direction: column;\n  align-items: center;\n  justify-content: center;\n  gap: 4px;\n  min-height: 120px;\n  padding: 24px 16px;\n  text-align: center;\n}\n\n.wl-empty-text {\n  margin: 0;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 13px;\n  line-height: 20px;\n}\n\n.wl-empty-hint {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n/* \u2500\u2500 \u804A\u5929\u9875 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u7ED3\u6784\uFF1A\u8D26\u53F7\u884C\uFF08\u53EF\u9009\uFF09+ \u4E24\u680F\uFF08\u4F1A\u8BDD\u5217\u8868 | \u6D88\u606F\u6D41\uFF09\u3002\u4E24\u680F\u90FD\u81EA\u5DF1\u6EDA\uFF0C\u5916\u5C42\u4E0D\u6EDA\u2014\u2014\n * \u6D88\u606F\u6D41\u8981\u80FD\u72EC\u7ACB\u76D1\u542C\u81EA\u5DF1\u7684\u6EDA\u52A8\u53BB\u7FFB\u66F4\u65E9\u7684\u9875\u3002\n */\n\n.wl-chat {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  height: 100%;\n  min-height: 0;\n  min-width: 0;\n}\n\n.wl-chat-banner {\n  flex: none;\n}\n\n.wl-account-bar {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  flex: none;\n  min-height: 28px;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-account-label {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.wl-account-name {\n  color: var(--dsw-alias-label-primary);\n  font-weight: 500;\n}\n\n.wl-account-muted {\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.wl-account-error {\n  color: var(--dsw-alias-state-error-primary);\n  overflow-wrap: anywhere;\n}\n\n.wl-chat-body {\n  display: flex;\n  flex: 1 1 auto;\n  gap: 8px;\n  min-height: 0;\n  min-width: 0;\n}\n\n.wl-pane {\n  display: flex;\n  flex-direction: column;\n  min-height: 0;\n  min-width: 0;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-1);\n}\n\n.wl-conv-pane {\n  flex: 0 0 280px;\n  overflow-y: auto;\n  padding: 4px;\n}\n\n.wl-stream-pane {\n  flex: 1 1 auto;\n  overflow: hidden;\n}\n\n/* \u4F1A\u8BDD\u4E00\u884C\uFF1A\u5934\u50CF + \u540D\u5B57/\u9884\u89C8 + \u672A\u8BFB\u70B9\u3002 */\n.wl-conv {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  width: 100%;\n  padding: 8px;\n  border: 0;\n  border-radius: var(--dsw-radius-md);\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  text-align: left;\n  cursor: pointer;\n}\n\n.wl-conv:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.wl-conv:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: -2px;\n}\n\n/* \u5217\u8868\u7684\u4E00\u884C\uFF1A\u4E3B\u533A\uFF08`.wl-conv`\uFF0C\u53EF\u70B9\uFF09+ \u5C3E\u968F\u63A7\u4EF6\uFF08\u672A\u8BFB\u70B9 / \u56DE\u590D\u7B56\u7565\u6863\u4F4D\uFF09\u3002\n * \u5C3E\u968F\u63A7\u4EF6\u662F**\u5E76\u5217\u7684\u5144\u5F1F**\uFF0C\u4E0D\u5728\u6309\u94AE\u91CC\u2014\u2014\u6309\u94AE\u91CC\u5D4C\u6309\u94AE\u662F\u65E0\u6548 HTML\u3002 */\n.wl-row {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  border-radius: var(--dsw-radius-md);\n}\n\n.wl-row .wl-conv {\n  flex: 1 1 auto;\n  min-width: 0;\n}\n\n.wl-row:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.wl-row[data-selected='true'] {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n/* \u884C\u5C3E\u63A7\u4EF6\u4E0D\u5403\u70B9\u51FB\u7A7F\u900F\uFF1A\u6863\u4F4D\u6309\u94AE\u8981\u80FD\u5355\u72EC\u70B9\u3002 */\n.wl-row > .wl-row-trailing {\n  flex: none;\n  padding-right: 8px;\n}\n\n/* \u81EA\u5B9A\u4E49\u884C\u7684\u884C\u5C3E\uFF1A\u989D\u5916\u7684\u63A7\u4EF6\u5728\u4E0A\u3001\u672A\u8BFB\u70B9\u5728\u4E0B\uFF08\u4E00\u5217\u9760\u53F3\uFF09\u3002 */\n.wl-conv-tail {\n  display: inline-flex;\n  flex-direction: column;\n  align-items: flex-end;\n  gap: 4px;\n}\n\n.wl-row-slot {\n  display: flex;\n}\n\n.wl-rows {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  min-height: 0;\n}\n\n.wl-avatar {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  flex: none;\n  width: 32px;\n  height: 32px;\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-3);\n  color: var(--dsw-alias-label-secondary);\n  font-size: 14px;\n  font-weight: 500;\n}\n\n/* \u7FA4\u7684\u89D2\u6807\u8FA8\u8BC6\uFF1A\u65B9\u89D2\u3002\u771F\u5934\u50CF\u63A5\u5165\u540E\u8FD9\u5C42\u4ECD\u5728\uFF08\u4F5C\u4E3A\u5360\u4F4D\u5E95\u8272\uFF09\u3002 */\n.wl-avatar[data-group='true'] {\n  border-radius: var(--dsw-radius-sm);\n}\n\n.wl-conv-main {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  flex: 1 1 auto;\n  min-width: 0;\n}\n\n.wl-conv-head {\n  display: flex;\n  align-items: baseline;\n  gap: 6px;\n  min-width: 0;\n}\n\n.wl-conv-name {\n  flex: 1 1 auto;\n  min-width: 0;\n  overflow: hidden;\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  font-weight: 500;\n  line-height: 18px;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.wl-conv-time {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-conv-last {\n  overflow: hidden;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.wl-conv-badge {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  flex: none;\n  min-width: 18px;\n  height: 18px;\n  padding: 0 5px;\n  border-radius: 999px;\n  background: var(--dsw-alias-state-error-primary);\n  color: var(--dsw-alias-label-primary-foreground);\n  font-size: 11px;\n  line-height: 1;\n}\n\n/* \u6D88\u606F\u6D41\uFF1A\u6807\u9898\u56FA\u5B9A\u5728\u9876\u4E0A\uFF0C\u6B63\u6587\u81EA\u5DF1\u6EDA\u3002 */\n.wl-stream-title {\n  flex: none;\n  padding: 8px 12px;\n  border-bottom: 1px solid var(--dsw-alias-border-l1);\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  font-weight: 600;\n  line-height: 20px;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n/* `column-reverse` \u8BA9\u6EDA\u52A8\u6761 0 \u4F4D\u7F6E = \u6700\u65E7\uFF08\u89C6\u89C9\u9876\u7AEF\uFF09\uFF0CDOM \u91CC\u7B2C\u4E00\u9879\u4E5F\u8D34\u7740\u9876\u7AEF\u3002 */\n.wl-stream {\n  display: flex;\n  flex: 1 1 auto;\n  flex-direction: column-reverse;\n  gap: 2px;\n  min-height: 0;\n  padding: 8px 12px 12px;\n  overflow-y: auto;\n}\n\n.wl-stream-head {\n  padding: 8px 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n  text-align: center;\n}\n\n/* \u65E5\u671F\u7EBF\uFF1A\u4E00\u6574\u6761\u5C45\u4E2D\u7684\u5C0F\u7070\u5B57\uFF0C\u4E0A\u4E0B\u7559\u767D\u3002 */\n.wl-day {\n  display: flex;\n  justify-content: center;\n  padding: 8px 0 4px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n/*\n * \u6D88\u606F\u5217\u8868\u5BB9\u5668\u3002\u5B83**\u4E0D\u80FD**\u7701\uFF1A`column-reverse` \u4F1A\u628A\u76F4\u63A5\u5B50\u9879\uFF08\u5C31\u662F\u5B83\uFF09\u5148\u6309 DOM \u987A\u5E8F\u6392\u3001\n * \u518D\u628A\u6574\u5757\u8D34\u5230\u5E95\u2014\u2014\u6CA1\u6709\u8FD9\u4E00\u5C42\uFF0C\u6BCF\u6761\u6D88\u606F\u662F `.wl-stream` \u7684\u76F4\u63A5\u5B50\u9879\uFF0C\u987A\u5E8F\u5C31\u662F\u300C\u6700\u65B0\u5728\u6700\u4E0A\u9762\u300D\u3002\n * \u6240\u4EE5\u8FD9\u4E00\u5C42\u662F\u7ED9\u6D88\u606F\u4EEC\u4E00\u4E2A**\u6B63\u5E38\u65B9\u5411**\u7684\u5BB9\u5668\uFF0C\u6EDA\u52A8\u65B9\u5411\u7531 `.wl-stream` \u8D1F\u8D23\u3002\n */\n.wl-msg-list {\n  display: flex;\n  flex-direction: column;\n}\n\n/* \u4E00\u6761\u6D88\u606F\uFF1A\u5DE6\uFF08\u5BF9\u65B9\uFF09/ \u53F3\uFF08\u6211\uFF09\u3002 */\n.wl-msg-row {\n  display: flex;\n  flex-direction: column;\n  align-items: stretch;\n}\n\n.wl-msg {\n  display: flex;\n  align-items: flex-start;\n  gap: 8px;\n  padding: 2px 0;\n}\n\n.wl-msg-row[data-mine='true'] .wl-msg {\n  flex-direction: row-reverse;\n}\n\n.wl-msg-clock {\n  flex: none;\n  width: 38px;\n  padding-top: 6px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 14px;\n  text-align: center;\n  font-variant-numeric: tabular-nums;\n}\n\n.wl-msg-bubble {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  max-width: min(560px, 78%);\n  padding: 6px 10px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n}\n\n/* \u6211\u53D1\u7684\uFF1A\u5B9E\u5FC3\u5E95\u3002\u5BBF\u4E3B\u4E3B\u6309\u94AE\u5C31\u662F\u300C\u8FD9\u4E2A\u5E95 + \u8FD9\u4E2A\u524D\u666F\u300D\u6210\u5BF9\u4F7F\u7528\uFF08\u540C\u9876\u680F\u9009\u4E2D\u6001\uFF09\u3002 */\n.wl-msg-row[data-mine='true'] .wl-msg-bubble {\n  background: var(--dsw-alias-button-primary-fill);\n  border-color: transparent;\n  color: var(--dsw-alias-label-primary-foreground);\n}\n\n.wl-msg-row[data-mine='true'] .wl-msg-sender,\n.wl-msg-row[data-mine='true'] .wl-msg-truncated {\n  color: var(--dsw-alias-label-primary-foreground);\n  opacity: 0.8;\n}\n\n.wl-msg-sender {\n  color: var(--dsw-alias-label-secondary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-msg-text {\n  font-size: 13px;\n  line-height: 20px;\n  overflow-wrap: anywhere;\n  white-space: pre-wrap;\n}\n\n/* \u957F\u6D88\u606F\u63A5\u4E0D\u5168\u65F6\uFF1A\u6B63\u6587\u540E\u9762\u8DDF\u4E00\u53E5\u300C\u8FD8\u6709 N \u5B57\u672A\u8BFB\u5230\u300D\uFF08\u5168\u6587\u65F6\u8FD9\u4E00\u53E5\u4E0D\u51FA\u73B0\uFF09\u3002 */\n.wl-msg-truncated {\n  display: block;\n  margin-top: 2px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-msg-voice,\n.wl-msg-other {\n  color: var(--dsw-alias-label-secondary);\n}\n\n/* \u5A92\u4F53\uFF1A\u56FE\u7247\u662F <img>\u3001\u89C6\u9891\u662F\u5E26\u63A7\u4EF6\u7684 <video>\uFF08\u5B57\u8282\u8D70 /api/wechat-live/media\uFF0C\u652F\u6301 Range\uFF09\u3002\n *\n * \u4E24\u6761\u786C\u89C4\u77E9\uFF1A\n *   1. **\u5931\u8D25\u5FC5\u987B\u6709\u53EF\u89C1\u7684\u6846**\u2014\u2014\u4E00\u5F20 0\xD70 \u7684\u9519\u8BEF\u5BF9\u7528\u6237\u7B49\u4E8E\u300C\u4EC0\u4E48\u90FD\u6CA1\u53D1\u751F\u300D\uFF0C\u6BD4\u62A5\u9519\u66F4\u7CDF\uFF1B\n *   2. \u52A0\u8F7D\u4E2D\u7684\u56FE\u7247\u5148\u5360\u4E00\u4E2A\u4F4D\u7F6E\uFF08`min-height`\uFF09\uFF0C\u907F\u514D\u5386\u53F2\u7FFB\u5F00\u65F6\u6574\u9875\u8DF3\u52A8\u3002\n */\n.wl-media {\n  display: flex;\n  flex-direction: column;\n  align-items: flex-start;\n  gap: 4px;\n  min-width: 160px;\n  max-width: 320px;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n/* \u89C6\u9891\u8981\u81EA\u5DF1\u7684\u5C3A\u5BF8\uFF1A`.wl-media` \u7684 `min-width: 160px` \u653E\u8FDB 78% \u5BBD\u7684\u6C14\u6CE1\u91CC\u53EA\u5269 ~154px\uFF0C\n * \u518D\u88AB `max-height: 320px` \u4E00\u538B\uFF0C\u753B\u9762\u5C31\u88AB\u4FE1\u7BB1\u5316\u6210\u4E00\u6761\u7AD6\u6761\u3002\u7ED9\u5B83\u4E00\u6761**\u66F4\u5BBD\u7684\u57FA\u51C6**\u4E0E\n * 16:9 \u7684 `aspect-ratio`\uFF0C\u5148\u5360\u597D\u4F4D\u7F6E\uFF0C\u52A0\u8F7D\u5B8C\u4E5F\u4E0D\u4F1A\u8DF3\u3002 */\n.wl-media[data-kind='video'] {\n  width: min(420px, 100%);\n  max-width: 100%;\n}\n\n.wl-media-video {\n  display: block;\n  width: 100%;\n  aspect-ratio: 16 / 9;\n  max-height: 320px;\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  object-fit: contain;\n}\n\n.wl-media-image {\n  display: block;\n  max-width: 100%;\n  max-height: 320px;\n  min-height: 48px;\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  object-fit: contain;\n}\n\n/* \u5931\u8D25\u5757\uFF1A\u4E0E `wl-report` \u540C\u4E00\u5957\u6837\u5F0F\uFF0C\u8FD9\u91CC\u53EA\u628A\u5B83\u585E\u8FDB\u6C14\u6CE1\u5BBD\u5EA6\u91CC\uFF0C\u5E76\u7ED9\u4E00\u4E2A\u6700\u5C0F\u9AD8\u5EA6\u2014\u2014\n * \u65E0\u8BBA\u6B63\u6587\u591A\u77ED\uFF0C\u5931\u8D25\u90FD\u5360\u4E00\u5757\u770B\u5F97\u89C1\u7684\u533A\u57DF\uFF08`wl-report` \u672C\u8EAB\u662F auto \u9AD8\u5EA6\uFF09\u3002 */\n.wl-media-failed {\n  width: 100%;\n  min-height: 72px;\n  margin: 0;\n  padding: 10px 12px;\n  box-sizing: border-box;\n}\n\n.wl-media-meta {\n  color: var(--dsw-alias-label-tertiary);\n  font-family: monospace;\n  font-size: 11px;\n  overflow-wrap: anywhere;\n}\n\n/* \u7CFB\u7EDF\u6D88\u606F\uFF1A\u5C45\u4E2D\u7684\u4E00\u6761\u7070\u884C\uFF08\u64A4\u9500\u3001\u5165\u7FA4\u3001\u62CD\u4E00\u62CD\uFF09\u3002 */\n.wl-msg-row[data-kind='system'] {\n  align-items: center;\n  padding: 4px 0;\n}\n\n.wl-system {\n  display: inline-flex;\n  align-items: baseline;\n  gap: 6px;\n  max-width: 86%;\n  padding: 2px 10px;\n  border-radius: 999px;\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n  text-align: center;\n}\n\n.wl-system-clock {\n  flex: none;\n  font-size: 11px;\n  font-variant-numeric: tabular-nums;\n}\n\n.wl-system-text {\n  overflow-wrap: anywhere;\n}\n\n/* \u2500\u2500 \u5DE5\u5177\u6761\uFF1A\u641C\u7D22 / \u8DF3\u5230\u67D0\u4E00\u5929\uFF08Task 7\uFF09\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u653E\u5728\u4E24\u680F\u4E0A\u9762\u4E00\u884C\uFF1A\u8FD9\u4E24\u4E2A\u529F\u80FD\u90FD\u4F5C\u7528\u4E8E\u300C\u5F53\u524D\u4F1A\u8BDD\u300D\uFF0C\u4E0E\u5DE6\u5217\u9009\u4E2D\u7684\u662F\u54EA\u4E2A\u4F1A\u8BDD\u5F3A\u76F8\u5173\uFF0C\n * \u6DF7\u8FDB\u6D88\u606F\u6D41\u91CC\u53CD\u800C\u4F1A\u628A\u300C\u54EA\u6761\u6D88\u606F\u5C5E\u4E8E\u8C01\u300D\u641E\u4E71\u3002\n */\n\n.wl-chat-toolbar {\n  display: flex;\n  align-items: center;\n  flex: none;\n  flex-wrap: wrap;\n  gap: 6px;\n  min-height: 32px;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-toolbar-field {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.wl-toolbar-note {\n  color: var(--dsw-alias-label-tertiary);\n  overflow-wrap: anywhere;\n}\n\n/* \u2500\u2500 \u641C\u7D22\u9762\u677F \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u7ED3\u679C\u5217\u8868\u81EA\u5DF1\u6EDA\uFF08\u6700\u591A 240px\uFF09\uFF1A\u641C\u300C\u5728\u5417\u300D\u547D\u4E2D\u51E0\u5341\u6761\u65F6\uFF0C\u4E0D\u8BE5\u628A\u6D88\u606F\u6D41\u6574\u5757\u63A8\u51FA\u5C4F\u5E55\u3002\n */\n\n.wl-search {\n  display: flex;\n  flex: none;\n  flex-direction: column;\n  gap: 6px;\n  padding: 8px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-1);\n}\n\n.wl-search-bar {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n}\n\n.wl-search-input {\n  flex: 1 1 auto;\n  min-width: 0;\n  height: 28px;\n  padding: 0 8px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  font-size: 13px;\n}\n\n.wl-search-input:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n.wl-search-scope {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  flex: none;\n  color: var(--dsw-alias-label-secondary);\n  white-space: nowrap;\n}\n\n.wl-search-results {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  max-height: 240px;\n  overflow-y: auto;\n}\n\n.wl-search-summary {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n/* \u4E00\u6761\u547D\u4E2D\uFF1A\u540D\u5B57 + \u65F6\u95F4\u4E00\u884C\uFF0C\u6B63\u6587\u4E00\u884C\u3002\u6574\u884C\u53EF\u70B9\uFF08\u8DF3\u5230\u90A3\u6761\u6D88\u606F\uFF09\u3002 */\n.wl-search-hit {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  width: 100%;\n  padding: 6px 8px;\n  border: 0;\n  border-radius: var(--dsw-radius-md);\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  text-align: left;\n  cursor: pointer;\n}\n\n.wl-search-hit:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.wl-search-hit:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: -2px;\n}\n\n.wl-search-hit-head {\n  display: flex;\n  align-items: baseline;\n  gap: 8px;\n  min-width: 0;\n}\n\n.wl-search-hit-name {\n  overflow: hidden;\n  color: var(--dsw-alias-label-primary);\n  font-size: 12px;\n  font-weight: 500;\n  line-height: 18px;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.wl-search-hit-time {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-search-hit-text {\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n  overflow-wrap: anywhere;\n}\n\n/* \u2500\u2500 \u53F3\u680F\uFF1A\u6D88\u606F\u6D41 + \u8F93\u5165\u6846 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u53F3\u680F\u81EA\u5DF1\u662F\u4E00\u5217\uFF1A\u6D88\u606F\u6D41\u5403\u6389\u5269\u4E0B\u7684\u9AD8\u5EA6\uFF0C\u8F93\u5165\u6846\u56FA\u5B9A\u5728\u4E0B\u8FB9\u3002`.wl-pane` \u7684\u8FB9\u6846\u7559\u5728\n * \u6D88\u606F\u6D41\u90A3\u4E00\u5757\uFF0C\u8F93\u5165\u6846\u662F\u5B83\u4E0B\u9762\u7684\u72EC\u7ACB\u4E00\u5757\uFF08\u53D1\u9001\u662F\u53E6\u4E00\u4EF6\u4E8B\uFF0C\u4E0D\u8BE5\u548C\u6D88\u606F\u6DF7\u5728\u4E00\u4E2A\u6846\u91CC\uFF09\u3002\n */\n\n.wl-stream-column {\n  display: flex;\n  flex: 1 1 auto;\n  flex-direction: column;\n  gap: 8px;\n  min-width: 0;\n  min-height: 0;\n}\n\n/* \u8DF3\u8F6C\u7ED3\u679C\u7684\u4E00\u53E5\u8BF4\u660E\uFF08\u300C\u90A3\u5929\u4E4B\u524D\u6CA1\u6709\u6D88\u606F\u4E86\u300D\uFF09\u3002\u662F\u7ED3\u8BBA\uFF0C\u4E0D\u662F\u9519\u8BEF\uFF0C\u6240\u4EE5\u4E0D\u7528\u5931\u8D25\u5757\u3002 */\n.wl-stream-note {\n  flex: none;\n  padding: 4px 12px;\n  border-bottom: 1px solid var(--dsw-alias-border-l1);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n/* \u8DF3\u5230\u7684\u90A3\u4E00\u6761\uFF1A\u5916\u5708\u4EAE\u4E00\u4E0B\uFF08`HIGHLIGHT_MS` \u4E4B\u540E\u7531\u9875\u9762\u6458\u6389 `data-focus`\uFF09\u3002 */\n.wl-msg-row[data-focus='true'] .wl-msg-bubble,\n.wl-msg-row[data-focus='true'] .wl-system {\n  outline: 2px solid var(--dsw-alias-state-warn-primary);\n  outline-offset: 2px;\n}\n\n/* \u8BED\u97F3\uFF1A`[\u8BED\u97F3]` + \u300C\u8F6C\u6587\u5B57\u300D\u6309\u94AE + \u8F6C\u51FA\u6765\u7684\u5B57\u3002 */\n.wl-voice {\n  display: flex;\n  flex-direction: column;\n  align-items: flex-start;\n  gap: 4px;\n  max-width: 100%;\n}\n\n.wl-voice-line {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n}\n\n.wl-voice-button {\n  flex: none;\n  height: 22px;\n  padding: 0 8px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: 999px;\n  background: var(--dsw-alias-bg-layer-3);\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 11px;\n  line-height: 16px;\n  white-space: nowrap;\n  cursor: pointer;\n}\n\n.wl-voice-button:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-voice-button:disabled {\n  cursor: default;\n  opacity: 0.7;\n}\n\n.wl-voice-button:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n/* \u8F6C\u51FA\u6765\u7684\u6587\u5B57\uFF1A\u4E0E\u6B63\u6587\u540C\u4E00\u5B57\u53F7\uFF0C\u4F46\u524D\u9762\u6709\u4E00\u9053\u7AD6\u7EBF\uFF0C\u4E00\u773C\u770B\u51FA\u300C\u8FD9\u662F\u8F6C\u5199\uFF0C\u4E0D\u662F\u539F\u6587\u300D\u3002 */\n.wl-voice-text {\n  margin: 0;\n  padding-left: 8px;\n  border-left: 2px solid var(--dsw-alias-border-l4);\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  line-height: 20px;\n  overflow-wrap: anywhere;\n  white-space: pre-wrap;\n}\n\n/* \u300C\u6CA1\u542C\u51FA\u5B57\u300D\u300C\u97F3\u9891\u4E0D\u5728\u672C\u673A\u4E86\u300D\u300C\u7F3A\u4F9D\u8D56\u300D\uFF1A\u90FD\u662F\u8BF4\u660E\uFF0C\u4E0D\u662F\u9519\u8BEF\u5757\u3002 */\n.wl-voice-note {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n  overflow-wrap: anywhere;\n}\n\n/* \u2500\u2500 \u8F93\u5165\u6846\uFF08\u9884\u89C8 + \u786E\u8BA4\uFF0C\u4E24\u6B65\uFF09\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-composer {\n  display: flex;\n  flex: none;\n  flex-direction: column;\n  gap: 6px;\n  padding: 8px 10px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-1);\n}\n\n/* \u300C\u771F\u53D1\u4F1A\u62A2\u524D\u53F0\u300D\u90A3\u53E5\u8BDD\uFF1A\u5728\u70B9\u4E4B\u524D\u5C31\u8BF4\uFF08\u89C1 `composer.js` \u6587\u4EF6\u5934\u7B2C 4 \u6761\uFF09\u3002 */\n.wl-composer-notice {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-composer-hint {\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-composer-row {\n  display: flex;\n  align-items: flex-end;\n  gap: 8px;\n  min-width: 0;\n}\n\n.wl-composer-input {\n  flex: 1 1 auto;\n  min-width: 0;\n  min-height: 44px;\n  max-height: 160px;\n  padding: 6px 8px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  font-size: 13px;\n  line-height: 20px;\n  resize: vertical;\n}\n\n.wl-composer-input:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n.wl-composer-actions {\n  display: flex;\n  flex: none;\n  flex-direction: column;\n  gap: 6px;\n}\n\n/* \u9884\u89C8\u5757\uFF1A\u4E00\u773C\u770B\u51FA\u300C\u8FD8\u6CA1\u53D1\u51FA\u53BB\u300D\uFF0C\u4EE5\u53CA\u53D1\u7ED9\u8C01\u3001\u5185\u5BB9\u662F\u4EC0\u4E48\u3002\n * `data-state='stale'`\uFF08\u6B63\u6587\u6539\u8FC7\uFF09\u8D70\u544A\u8B66\u8272\uFF1A\u8FD9\u4EFD\u9884\u89C8\u5DF2\u7ECF\u4F5C\u5E9F\u3002 */\n.wl-composer-preview {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  padding: 6px 8px;\n  border: 1px dashed var(--dsw-alias-border-l4);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n}\n\n.wl-composer-preview[data-state='stale'] {\n  border-color: var(--dsw-alias-state-warn-primary);\n}\n\n.wl-composer-preview-title {\n  margin: 0;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 11px;\n  font-weight: 600;\n  line-height: 16px;\n}\n\n.wl-composer-preview-line {\n  display: flex;\n  gap: 4px;\n  margin: 0;\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-composer-preview-label {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.wl-composer-preview-value {\n  color: var(--dsw-alias-label-primary);\n  overflow-wrap: anywhere;\n  white-space: pre-wrap;\n}\n\n/* \u300C\u786E\u8BA4\u53D1\u9001\u300D\u662F**\u552F\u4E00\u7684\u771F\u53D1\u5165\u53E3**\uFF1A\u7528\u5BBF\u4E3B\u4E3B\u6309\u94AE\u90A3\u5BF9\u989C\u8272\uFF0C\u4E0E\u9876\u680F\u9009\u4E2D\u6001\u540C\u4E00\u5957\u3002 */\n.wl-button-primary {\n  border-color: transparent;\n  background: var(--dsw-alias-button-primary-fill);\n  color: var(--dsw-alias-label-primary-foreground);\n  font-weight: 500;\n}\n\n.wl-button-primary:hover {\n  background: var(--dsw-alias-button-primary-hover);\n  color: var(--dsw-alias-label-primary-foreground);\n}\n\n/* \u4E0D\u80FD\u70B9\u7684\u65F6\u5019\u8981\u770B\u5F97\u51FA\u6765\uFF08\u6CA1\u6709\u9884\u89C8\u65F6\u300C\u786E\u8BA4\u53D1\u9001\u300D\u662F\u7070\u7684\u2014\u2014\u90A3\u662F\u5B83\u7684\u6B63\u5E38\u72B6\u6001\uFF09\u3002 */\n.wl-button:disabled,\n.wl-button-primary:disabled {\n  cursor: default;\n  opacity: 0.5;\n}\n\n.wl-button:disabled:hover,\n.wl-button-primary:disabled:hover {\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-button-primary:disabled:hover {\n  background: var(--dsw-alias-button-primary-fill);\n  color: var(--dsw-alias-label-primary-foreground);\n}\n\n";
 
 // src/live/react.js
 var import_react = __toESM(require("react"), 1);
@@ -73,6 +73,19 @@ var DEFAULT_PAGE = [...PAGES].filter((page) => page.zone === "top").sort((a, b) 
 var PAGE_IDS = PAGES.map((page) => page.id);
 function isPageId(value) {
   return typeof value === "string" && PAGE_IDS.includes(value);
+}
+
+// src/live/navigate.js
+var navigate = null;
+var pending = null;
+function setPageNavigator(fn) {
+  navigate = typeof fn === "function" ? fn : null;
+}
+function takeTarget(pageId) {
+  if (!pending || pending.page !== pageId) return null;
+  const target = pending;
+  pending = null;
+  return target;
 }
 
 // src/live/rpc.js
@@ -424,6 +437,88 @@ function messageKeyOf(message) {
 }
 var HIGHLIGHT_MS = 2400;
 
+// src/live/state.js
+function settle(value, initial) {
+  return value && typeof value === "object" ? value : initial;
+}
+function readRef(ref) {
+  return ref && typeof ref === "object" && "current" in ref ? ref : null;
+}
+function useRefState(initial) {
+  const ref = useRef(initial);
+  return readRef(ref) ?? { current: initial };
+}
+
+// src/live/components/account-bar.js
+function AccountBar({ accounts: accounts2, active, error, onPick }) {
+  if (error) {
+    return h(
+      "div",
+      { className: "wl-account-bar", "data-tone": "error" },
+      h("span", { className: "wl-account-label" }, "\u8BFB\u4E0D\u5230\u672C\u673A\u5FAE\u4FE1\u8D26\u53F7\uFF1A"),
+      h("span", { className: "wl-account-error" }, error)
+    );
+  }
+  if (accounts2.length === 0) {
+    return h(
+      "div",
+      { className: "wl-account-bar" },
+      h("span", { className: "wl-account-label" }, "\u6CA1\u6709\u627E\u5230\u672C\u673A\u5FAE\u4FE1\u8D26\u53F7\u6570\u636E\u76EE\u5F55")
+    );
+  }
+  if (accounts2.length === 1 && active) {
+    return h(
+      "div",
+      { className: "wl-account-bar" },
+      h("span", { className: "wl-account-label" }, "\u8D26\u53F7\uFF1A"),
+      h("span", { className: "wl-account-name" }, accounts2[0].wxid),
+      accounts2[0].running ? null : h("span", { className: "wl-account-muted" }, "\uFF08\u672A\u8FD0\u884C\uFF09")
+    );
+  }
+  return h(
+    "div",
+    { className: "wl-account-bar" },
+    h("label", { className: "wl-account-label", htmlFor: "wl-account-select" }, "\u8D26\u53F7\uFF1A"),
+    h("select", {
+      id: "wl-account-select",
+      className: "wl-select",
+      value: active ?? "",
+      onChange: (event) => onPick(event.target.value)
+    }, accounts2.map((account) => h("option", {
+      key: account.wxid,
+      value: account.wxid
+    }, `${account.wxid}${account.running ? "" : "\uFF08\u672A\u8FD0\u884C\uFF09"}`)))
+  );
+}
+var INITIAL_ACCOUNT = { status: "loading", accounts: [], active: null, error: null };
+function useAccount() {
+  const [rawState, setState] = useState();
+  const state = settle(rawState, INITIAL_ACCOUNT);
+  const [picked, setPicked] = useState(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        const answer = await accounts({ signal: controller.signal });
+        if (controller.signal.aborted) return;
+        const accounts2 = Array.isArray(answer?.accounts) ? answer.accounts : [];
+        const active2 = typeof answer?.active === "string" && answer.active ? answer.active : accounts2[0]?.wxid ?? null;
+        setState({ status: "ready", accounts: accounts2, active: active2, error: null });
+      } catch (err) {
+        if (err?.name === "AbortError") return;
+        setState({ status: "error", accounts: [], active: null, error: err });
+      }
+    })();
+    return () => controller.abort();
+  }, []);
+  const active = picked ?? state.active;
+  const pick = useCallback((wxid) => {
+    if (typeof wxid !== "string" || !wxid) return;
+    setPicked((previous) => previous === wxid ? previous : wxid);
+  }, []);
+  return { ...state, active, pick };
+}
+
 // src/live/format.js
 function shanghaiParts(seconds) {
   const map = /* @__PURE__ */ Object.create(null);
@@ -647,6 +742,202 @@ function EmptyState({ text, hint }) {
     h("p", { className: "wl-empty-text" }, text),
     hint ? h("p", { className: "wl-empty-hint" }, hint) : null
   );
+}
+
+// src/live/components/conversation-rows.js
+var GROUP_SUFFIX = "@chatroom";
+var isGroupTalker = (talker) => String(talker ?? "").endsWith(GROUP_SUFFIX);
+var displayName = (row) => row?.name && row.name !== row.talker ? row.name : "\u672A\u547D\u540D";
+function Avatar({ name, talker }) {
+  const label = String(name || talker || "?").trim().slice(0, 1) || "?";
+  return h("span", {
+    className: "wl-avatar",
+    "data-group": isGroupTalker(talker) ? "true" : void 0,
+    "aria-hidden": true
+  }, label);
+}
+function nameOfRow(row) {
+  const name = displayName(row);
+  const title = name === "\u672A\u547D\u540D" ? `${name}\uFF08${row?.talker ?? ""}\uFF09` : String(row?.name ?? "");
+  return { text: name, title };
+}
+function ListRow({ talker, selected, onSelect, title, avatar, body, trailing, role = "option" }) {
+  return h(
+    "div",
+    {
+      className: "wl-row",
+      "data-talker": talker,
+      "data-selected": selected ? "true" : void 0,
+      role,
+      "aria-selected": role === "option" ? Boolean(selected) : void 0
+    },
+    h("button", {
+      type: "button",
+      className: "wl-conv",
+      title,
+      onClick: () => onSelect()
+    }, avatar, body),
+    // 尾随控件放在它**自己的一格**里：`<button>` 里嵌 `<button>` 是无效 HTML（浏览器会拆开，
+    // 点档位会变成点会话），所以它是与主按钮并列的兄弟节点。
+    trailing ? h("span", { className: "wl-row-trailing" }, trailing) : null
+  );
+}
+
+// src/live/components/conversation-list.js
+var UNREAD_CAP = 99;
+var INITIAL_CONVERSATIONS = { status: "loading", rows: [], error: null };
+function useConversations(account) {
+  const [rawState, setState] = useState();
+  const state = settle(rawState, INITIAL_CONVERSATIONS);
+  const [reloadAt, setReloadAt] = useState(0);
+  useEffect(() => {
+    if (!account) {
+      setState({ status: "idle", rows: [], error: null });
+      return void 0;
+    }
+    const controller = new AbortController();
+    setState({ status: "loading", rows: [], error: null });
+    void (async () => {
+      try {
+        const [rows, unreadRows] = await Promise.all([
+          sessions(account, { signal: controller.signal }),
+          // 未读只是「补强」：它失败了不能说列表也失败。用 allSettled 的语义靠这里 catch。
+          unread(account, { signal: controller.signal }).catch(() => null)
+        ]);
+        if (controller.signal.aborted) return;
+        const unreadOf = new Map((unreadRows ?? []).map((row) => [row.talker, row.unread]));
+        const merged = rows.map((row) => ({ ...row, unread: Math.max(row.unread, unreadOf.get(row.talker) ?? 0) }));
+        setState({ status: "ready", rows: merged, error: null });
+      } catch (err) {
+        if (err?.name === "AbortError") return;
+        setState({ status: "error", rows: [], error: err });
+      }
+    })();
+    return () => controller.abort();
+  }, [account, reloadAt]);
+  const reload = useCallback(() => setReloadAt((at) => at + 1), []);
+  return { ...state, reload };
+}
+function ConversationRow({ row, selected, onSelect }) {
+  const { text: name, title } = nameOfRow(row);
+  return h(ListRow, {
+    talker: row.talker,
+    selected,
+    title,
+    onSelect: () => onSelect(row),
+    avatar: h(Avatar, { name: name === "\u672A\u547D\u540D" ? row.talker : name, talker: row.talker }),
+    body: h(
+      "span",
+      { className: "wl-conv-main" },
+      h(
+        "span",
+        { className: "wl-conv-head" },
+        h("span", { className: "wl-conv-name" }, name),
+        h("span", { className: "wl-conv-time" }, sessionTimeLabel(row.ts))
+      ),
+      h("span", { className: "wl-conv-last" }, previewOf(row.last) || "\uFF08\u6CA1\u6709\u9884\u89C8\uFF09")
+    ),
+    trailing: row.unread > 0 ? h(
+      "span",
+      { className: "wl-conv-badge", "aria-label": `${row.unread} \u6761\u672A\u8BFB` },
+      row.unread > UNREAD_CAP ? `${UNREAD_CAP}+` : String(row.unread)
+    ) : null
+  });
+}
+function ConversationList({
+  account,
+  conversations,
+  selected,
+  onSelect,
+  renderRow,
+  emptyText = "\u6CA1\u6709\u4F1A\u8BDD",
+  emptyHint = "\u8FD9\u4E2A\u8D26\u53F7\u91CC\u8FD8\u6CA1\u6709\u804A\u8FC7\u5929\u3002",
+  ariaLabel = "\u4F1A\u8BDD\u5217\u8868"
+}) {
+  if (!account) {
+    return h(EmptyState, { text: "\u8FD8\u6CA1\u6709\u53EF\u4EE5\u770B\u7684\u5FAE\u4FE1\u8D26\u53F7", hint: "\u5148\u6253\u5F00\u5FAE\u4FE1\u5E76\u767B\u5F55\u3002" });
+  }
+  if (conversations.status === "error") {
+    return h(FailureReport, { error: conversations.error, onRetry: conversations.reload });
+  }
+  if (conversations.status !== "ready") {
+    return h(EmptyState, { text: "\u6B63\u5728\u8BFB\u53D6\u4F1A\u8BDD\u2026" });
+  }
+  if (conversations.rows.length === 0) {
+    return h(EmptyState, { text: emptyText, hint: emptyHint });
+  }
+  return h(
+    "div",
+    { className: "wl-rows", role: "listbox", "aria-label": ariaLabel },
+    conversations.rows.map((row) => h(ConcreteRow, {
+      key: row.talker,
+      row,
+      selected: row.talker === selected,
+      onSelect,
+      renderRow
+    }))
+  );
+}
+function ConcreteRow({ row, selected, onSelect, renderRow }) {
+  if (typeof renderRow === "function") return renderRow(row, selected);
+  return h(ConversationRow, { row, selected, onSelect });
+}
+function ConversationListPane({
+  account,
+  conversations,
+  selected,
+  onSelect,
+  trailing,
+  ariaLabel,
+  className = ""
+}) {
+  const drawRow = typeof trailing === "function" ? (row, isSelected) => h(ListRow, {
+    talker: row.talker,
+    selected: isSelected,
+    title: nameOfRow(row).title,
+    onSelect: () => onSelect(row),
+    avatar: h(Avatar, {
+      name: nameOfRow(row).text === "\u672A\u547D\u540D" ? row.talker : nameOfRow(row).text,
+      talker: row.talker
+    }),
+    body: h(ConversationRowBody, { row }),
+    trailing: h(
+      "span",
+      { className: "wl-conv-tail" },
+      trailing(row),
+      row.unread > 0 ? h(
+        "span",
+        { className: "wl-conv-badge", "aria-label": `${row.unread} \u6761\u672A\u8BFB` },
+        row.unread > UNREAD_CAP ? `${UNREAD_CAP}+` : String(row.unread)
+      ) : null
+    )
+  }) : (row, isSelected) => h(ConversationRow, { row, selected: isSelected, onSelect });
+  return h(
+    "div",
+    { className: `wl-pane wl-conv-pane ${className}`.trim() },
+    h(ConversationList, { account, conversations, selected, onSelect, ariaLabel, renderRow: drawRow })
+  );
+}
+function ConversationRowBody({ row }) {
+  const { text: name } = nameOfRow(row);
+  return h(
+    "span",
+    { className: "wl-conv-main" },
+    h(
+      "span",
+      { className: "wl-conv-head" },
+      h("span", { className: "wl-conv-name" }, name),
+      h("span", { className: "wl-conv-time" }, sessionTimeLabel(row.ts))
+    ),
+    h("span", { className: "wl-conv-last" }, previewOf(row.last) || "\uFF08\u6CA1\u6709\u9884\u89C8\uFF09")
+  );
+}
+function useResetOnAccount(account, selected, onReset) {
+  const previous = useRefState(account);
+  if (previous.current !== account) {
+    previous.current = account;
+    if (selected !== null) onReset();
+  }
 }
 
 // src/live/pages/chat/composer-logic.js
@@ -1017,165 +1308,10 @@ function describeSearch(answer) {
 
 // src/live/pages/chat/index.js
 var PAGE_SIZE = 40;
-var UNREAD_CAP = 99;
-var GROUP_SUFFIX = "@chatroom";
 var VOICE_POLL_MS = 3e3;
 var VOICE_POLL_MAX = 120;
-var isGroup = (talker) => String(talker ?? "").endsWith(GROUP_SUFFIX);
+var isGroup = isGroupTalker;
 var isEnvFailure = (err) => err?.code === "env_not_ready";
-function AccountBar({ accounts: accounts2, active, error, onPick }) {
-  if (error) {
-    return h(
-      "div",
-      { className: "wl-account-bar", "data-tone": "error" },
-      h("span", { className: "wl-account-label" }, "\u8BFB\u4E0D\u5230\u672C\u673A\u5FAE\u4FE1\u8D26\u53F7\uFF1A"),
-      h("span", { className: "wl-account-error" }, error)
-    );
-  }
-  if (accounts2.length === 0) {
-    return h(
-      "div",
-      { className: "wl-account-bar" },
-      h("span", { className: "wl-account-label" }, "\u6CA1\u6709\u627E\u5230\u672C\u673A\u5FAE\u4FE1\u8D26\u53F7\u6570\u636E\u76EE\u5F55")
-    );
-  }
-  if (accounts2.length === 1 && active) {
-    return h(
-      "div",
-      { className: "wl-account-bar" },
-      h("span", { className: "wl-account-label" }, "\u8D26\u53F7\uFF1A"),
-      h("span", { className: "wl-account-name" }, accounts2[0].wxid),
-      accounts2[0].running ? null : h("span", { className: "wl-account-muted" }, "\uFF08\u672A\u8FD0\u884C\uFF09")
-    );
-  }
-  return h(
-    "div",
-    { className: "wl-account-bar" },
-    h("label", { className: "wl-account-label", htmlFor: "wl-account-select" }, "\u8D26\u53F7\uFF1A"),
-    h("select", {
-      id: "wl-account-select",
-      className: "wl-select",
-      value: active ?? "",
-      onChange: (event) => onPick(event.target.value)
-    }, accounts2.map((account) => h("option", {
-      key: account.wxid,
-      value: account.wxid
-    }, `${account.wxid}${account.running ? "" : "\uFF08\u672A\u8FD0\u884C\uFF09"}`)))
-  );
-}
-function Avatar({ name, talker }) {
-  const label = String(name || talker || "?").trim().slice(0, 1) || "?";
-  return h("span", {
-    className: "wl-avatar",
-    "data-group": isGroup(talker) ? "true" : void 0,
-    "aria-hidden": true
-  }, label);
-}
-var displayName = (row) => row.name && row.name !== row.talker ? row.name : "\u672A\u547D\u540D";
-function ConversationRow({ row, selected, onSelect }) {
-  const name = displayName(row);
-  return h(
-    "button",
-    {
-      type: "button",
-      className: "wl-conv",
-      "data-talker": row.talker,
-      "aria-current": selected ? "true" : void 0,
-      title: name === "\u672A\u547D\u540D" ? `${name}\uFF08${row.talker}\uFF09` : row.name,
-      onClick: () => onSelect(row)
-    },
-    h(Avatar, { name: name === "\u672A\u547D\u540D" ? row.talker : name, talker: row.talker }),
-    h(
-      "span",
-      { className: "wl-conv-main" },
-      h(
-        "span",
-        { className: "wl-conv-head" },
-        h("span", { className: "wl-conv-name" }, name),
-        h("span", { className: "wl-conv-time" }, sessionTimeLabel(row.ts))
-      ),
-      h("span", { className: "wl-conv-last" }, previewOf(row.last) || "\uFF08\u6CA1\u6709\u9884\u89C8\uFF09")
-    ),
-    row.unread > 0 ? h(
-      "span",
-      { className: "wl-conv-badge", "aria-label": `${row.unread} \u6761\u672A\u8BFB` },
-      row.unread > UNREAD_CAP ? `${UNREAD_CAP}+` : String(row.unread)
-    ) : null
-  );
-}
-var INITIAL_CONVERSATIONS = { status: "loading", rows: [], error: null };
-function useConversations(account) {
-  const [rawState, setState] = useState();
-  const state = settle(rawState, INITIAL_CONVERSATIONS);
-  const [reloadAt, setReloadAt] = useState(0);
-  useEffect(() => {
-    if (!account) {
-      setState({ status: "idle", rows: [], error: null });
-      return void 0;
-    }
-    const controller = new AbortController();
-    setState({ status: "loading", rows: [], error: null });
-    void (async () => {
-      try {
-        const [rows, unreadRows] = await Promise.all([
-          sessions(account, { signal: controller.signal }),
-          // 未读只是「补强」：它失败了不能说列表也失败。用 allSettled 的语义靠这里 catch。
-          unread(account, { signal: controller.signal }).catch(() => null)
-        ]);
-        if (controller.signal.aborted) return;
-        const unreadOf = new Map((unreadRows ?? []).map((row) => [row.talker, row.unread]));
-        const merged = rows.map((row) => ({ ...row, unread: Math.max(row.unread, unreadOf.get(row.talker) ?? 0) }));
-        setState({ status: "ready", rows: merged, error: null });
-      } catch (err) {
-        if (err?.name === "AbortError") return;
-        setState({ status: "error", rows: [], error: err });
-      }
-    })();
-    return () => controller.abort();
-  }, [account, reloadAt]);
-  const reload = useCallback(() => setReloadAt((at) => at + 1), []);
-  return { ...state, reload };
-}
-function ConversationList({ account, conversations, selected, onSelect }) {
-  if (!account) {
-    return h(
-      "div",
-      { className: "wl-pane wl-conv-pane" },
-      h(EmptyState, { text: "\u8FD8\u6CA1\u6709\u53EF\u4EE5\u770B\u7684\u5FAE\u4FE1\u8D26\u53F7", hint: "\u5148\u6253\u5F00\u5FAE\u4FE1\u5E76\u767B\u5F55\u3002" })
-    );
-  }
-  if (conversations.status === "error") {
-    return h(
-      "div",
-      { className: "wl-pane wl-conv-pane" },
-      h(FailureReport, { error: conversations.error, onRetry: conversations.reload })
-    );
-  }
-  if (conversations.status !== "ready") {
-    return h(
-      "div",
-      { className: "wl-pane wl-conv-pane" },
-      h(EmptyState, { text: "\u6B63\u5728\u8BFB\u53D6\u4F1A\u8BDD\u2026" })
-    );
-  }
-  if (conversations.rows.length === 0) {
-    return h(
-      "div",
-      { className: "wl-pane wl-conv-pane" },
-      h(EmptyState, { text: "\u6CA1\u6709\u4F1A\u8BDD", hint: "\u8FD9\u4E2A\u8D26\u53F7\u91CC\u8FD8\u6CA1\u6709\u804A\u8FC7\u5929\u3002" })
-    );
-  }
-  return h("div", {
-    className: "wl-pane wl-conv-pane",
-    role: "listbox",
-    "aria-label": "\u4F1A\u8BDD\u5217\u8868"
-  }, conversations.rows.map((row) => h(ConversationRow, {
-    key: row.talker,
-    row,
-    selected: row.talker === selected,
-    onSelect
-  })));
-}
 var INITIAL_STREAM = { status: "idle", messages: [], cursor: null, hasMore: false, error: null, loadingOlder: false };
 function useStream(account, talker) {
   const [rawState, setState] = useState();
@@ -1799,52 +1935,20 @@ function ChatToolbar({ conversation, searchOpen, onToggleSearch, day, onDay, onJ
     notice ? h("span", { className: "wl-toolbar-note", role: "status" }, notice) : null
   );
 }
-var INITIAL_ACCOUNT = { status: "loading", accounts: [], active: null, error: null };
-function settle(value, initial) {
-  return value && typeof value === "object" ? value : initial;
-}
-function readRef(ref) {
-  return ref && typeof ref === "object" && "current" in ref ? ref : null;
-}
-function useRefState(initial) {
-  const ref = useRef(initial);
-  return readRef(ref) ?? { current: initial };
-}
-function useAccount() {
-  const [rawState, setState] = useState();
-  const state = settle(rawState, INITIAL_ACCOUNT);
-  const [picked, setPicked] = useState(null);
-  useEffect(() => {
-    const controller = new AbortController();
-    void (async () => {
-      try {
-        const answer = await accounts({ signal: controller.signal });
-        if (controller.signal.aborted) return;
-        const accounts2 = Array.isArray(answer?.accounts) ? answer.accounts : [];
-        const active2 = typeof answer?.active === "string" && answer.active ? answer.active : accounts2[0]?.wxid ?? null;
-        setState({ status: "ready", accounts: accounts2, active: active2, error: null });
-      } catch (err) {
-        if (err?.name === "AbortError") return;
-        setState({ status: "error", accounts: [], active: null, error: err });
-      }
-    })();
-    return () => controller.abort();
-  }, []);
-  const active = picked ?? state.active;
-  const pick = useCallback((wxid) => {
-    if (typeof wxid !== "string" || !wxid) return;
-    setPicked((previous) => previous === wxid ? previous : wxid);
-  }, []);
-  return { ...state, active, pick };
+function targetConversation(target) {
+  if (!target || typeof target.talker !== "string" || !target.talker) return null;
+  return {
+    talker: target.talker,
+    name: typeof target.name === "string" && target.name ? target.name : target.talker,
+    last: "",
+    unread: 0,
+    ts: 0
+  };
 }
 function Component() {
   const account = useAccount();
-  const [selected, setSelected] = useState(null);
-  const previousAccount = useRefState(account.active);
-  if (previousAccount.current !== account.active) {
-    previousAccount.current = account.active;
-    if (selected !== null) setSelected(null);
-  }
+  const [selected, setSelected] = useState(() => targetConversation(takeTarget("chat")));
+  useResetOnAccount(account.active, selected, () => setSelected(null));
   const conversations = useConversations(account.active);
   const conversation = selected;
   const stream = useStream(account.active, conversation?.talker ?? null);
@@ -1939,11 +2043,12 @@ function Component() {
     h(
       "div",
       { className: "wl-chat-body" },
-      h(ConversationList, {
+      h(ConversationListPane, {
         account: account.active,
         conversations,
         selected: conversation?.talker ?? null,
-        onSelect: setSelected
+        onSelect: setSelected,
+        ariaLabel: "\u4F1A\u8BDD\u5217\u8868"
       }),
       h(
         "div",
@@ -2125,6 +2230,7 @@ function LiveApp() {
     void liveRpc("ui.set", { page: id }).catch(() => {
     });
   };
+  setPageNavigator(select);
   const current2 = pageById(active) ?? pageById(DEFAULT_PAGE);
   const Current = current2.Component ?? MissingPage;
   return h(
@@ -2231,12 +2337,12 @@ function registerLive(ctx, track) {
 }
 
 // src/settings/index.js
-var import_react18 = __toESM(require("react"), 1);
-var import_react19 = require("react");
+var import_react22 = __toESM(require("react"), 1);
+var import_react23 = require("react");
 
 // src/settings/distill.js
-var import_react12 = __toESM(require("react"), 1);
-var import_react13 = require("react");
+var import_react16 = __toESM(require("react"), 1);
+var import_react17 = require("react");
 
 // src/settings/rpc.js
 var SETTINGS_RPC_PATH = "/api/wechat-local/rpc";
@@ -2337,9 +2443,9 @@ var findDraftKey = (drafts, key) => {
 };
 
 // src/settings/ui.js
-var import_react10 = __toESM(require("react"), 1);
-var import_react11 = require("react");
-var h2 = import_react10.default.createElement;
+var import_react14 = __toESM(require("react"), 1);
+var import_react15 = require("react");
+var h2 = import_react14.default.createElement;
 var LIGHT_DIALOG = {
   colorScheme: "light",
   "--dsw-alias-bg-layer-1": "#ffffff",
@@ -2561,7 +2667,7 @@ function WechatMark() {
   );
 }
 function Avatar2({ account, talker, name, size = 28 }) {
-  const [failed, setFailed] = (0, import_react11.useState)(false);
+  const [failed, setFailed] = (0, import_react15.useState)(false);
   const letter = String(name || talker || "?").trim().slice(0, 1).toUpperCase();
   const src = `/api/wechat-local/avatar?account=${encodeURIComponent(account || "")}&talker=${encodeURIComponent(talker || "")}`;
   return h2(
@@ -2652,22 +2758,22 @@ function Modal({ open, title, onClose, footer, children }) {
 }
 
 // src/settings/distill.js
-var h3 = import_react12.default.createElement;
+var h3 = import_react16.default.createElement;
 function DistillView() {
-  const [accounts2, setAccounts] = (0, import_react13.useState)([]);
-  const [account, setAccount] = (0, import_react13.useState)("");
-  const [contactsByAccount, setContactsByAccount] = (0, import_react13.useState)({});
-  const [search2, setSearch] = (0, import_react13.useState)("");
-  const [picked, setPicked] = (0, import_react13.useState)(/* @__PURE__ */ new Set());
-  const [auto, setAuto] = (0, import_react13.useState)(false);
-  const [list, setList] = (0, import_react13.useState)(null);
-  const [scope, setScope] = (0, import_react13.useState)("self");
-  const [content, setContent] = (0, import_react13.useState)("");
-  const [meta, setMeta] = (0, import_react13.useState)(null);
-  const [busy, setBusy] = (0, import_react13.useState)("");
-  const [error, setError] = (0, import_react13.useState)("");
-  const [notice, setNotice] = (0, import_react13.useState)("");
-  const loadContacts = (0, import_react13.useCallback)(async (wxid) => {
+  const [accounts2, setAccounts] = (0, import_react17.useState)([]);
+  const [account, setAccount] = (0, import_react17.useState)("");
+  const [contactsByAccount, setContactsByAccount] = (0, import_react17.useState)({});
+  const [search2, setSearch] = (0, import_react17.useState)("");
+  const [picked, setPicked] = (0, import_react17.useState)(/* @__PURE__ */ new Set());
+  const [auto, setAuto] = (0, import_react17.useState)(false);
+  const [list, setList] = (0, import_react17.useState)(null);
+  const [scope, setScope] = (0, import_react17.useState)("self");
+  const [content, setContent] = (0, import_react17.useState)("");
+  const [meta, setMeta] = (0, import_react17.useState)(null);
+  const [busy, setBusy] = (0, import_react17.useState)("");
+  const [error, setError] = (0, import_react17.useState)("");
+  const [notice, setNotice] = (0, import_react17.useState)("");
+  const loadContacts = (0, import_react17.useCallback)(async (wxid) => {
     if (!wxid) return;
     try {
       const res = await call("contacts", { account: wxid });
@@ -2675,14 +2781,14 @@ function DistillView() {
     } catch {
     }
   }, []);
-  const loadList = (0, import_react13.useCallback)(async () => {
+  const loadList = (0, import_react17.useCallback)(async () => {
     try {
       setList(await call("distill.list"));
     } catch (err) {
       setError(String(err?.message ?? err));
     }
   }, []);
-  const loadContent = (0, import_react13.useCallback)(async (target) => {
+  const loadContent = (0, import_react17.useCallback)(async (target) => {
     setBusy("load");
     setError("");
     try {
@@ -2695,7 +2801,7 @@ function DistillView() {
       setBusy("");
     }
   }, []);
-  (0, import_react13.useEffect)(() => {
+  (0, import_react17.useEffect)(() => {
     let cancelled = false;
     void (async () => {
       try {
@@ -2855,8 +2961,8 @@ function DistillView() {
   };
   const profiles = list?.profiles ?? [];
   const currentLabel = scope === "self" ? `\u7528\u6237\u672C\u4EBA\uFF08${accountLabel(account)}\uFF09` : scope;
-  return import_react12.default.createElement(
-    import_react12.default.Fragment,
+  return import_react16.default.createElement(
+    import_react16.default.Fragment,
     null,
     h3(
       "section",
@@ -3035,28 +3141,28 @@ function DistillView() {
 }
 
 // src/settings/policy.js
-var import_react14 = __toESM(require("react"), 1);
-var import_react15 = require("react");
-var h4 = import_react14.default.createElement;
+var import_react18 = __toESM(require("react"), 1);
+var import_react19 = require("react");
+var h4 = import_react18.default.createElement;
 function PolicyModal({ open, onClose, onSaved }) {
-  const [accounts2, setAccounts] = (0, import_react15.useState)([]);
-  const [contactsByAccount, setContactsByAccount] = (0, import_react15.useState)({});
-  const [active, setActive] = (0, import_react15.useState)("");
-  const [drafts, setDrafts] = (0, import_react15.useState)({});
-  const [touched, setTouched] = (0, import_react15.useState)(/* @__PURE__ */ new Set());
-  const [checked, setChecked] = (0, import_react15.useState)(/* @__PURE__ */ new Set());
-  const [batchMode, setBatchMode] = (0, import_react15.useState)("draft");
-  const [pickerOpen, setPickerOpen] = (0, import_react15.useState)(false);
-  const [search2, setSearch] = (0, import_react15.useState)("");
-  const [pickerChecked, setPickerChecked] = (0, import_react15.useState)(/* @__PURE__ */ new Set());
-  const [loading, setLoading] = (0, import_react15.useState)(false);
-  const [saving, setSaving] = (0, import_react15.useState)(false);
-  const [error, setError] = (0, import_react15.useState)("");
+  const [accounts2, setAccounts] = (0, import_react19.useState)([]);
+  const [contactsByAccount, setContactsByAccount] = (0, import_react19.useState)({});
+  const [active, setActive] = (0, import_react19.useState)("");
+  const [drafts, setDrafts] = (0, import_react19.useState)({});
+  const [touched, setTouched] = (0, import_react19.useState)(/* @__PURE__ */ new Set());
+  const [checked, setChecked] = (0, import_react19.useState)(/* @__PURE__ */ new Set());
+  const [batchMode, setBatchMode] = (0, import_react19.useState)("draft");
+  const [pickerOpen, setPickerOpen] = (0, import_react19.useState)(false);
+  const [search2, setSearch] = (0, import_react19.useState)("");
+  const [pickerChecked, setPickerChecked] = (0, import_react19.useState)(/* @__PURE__ */ new Set());
+  const [loading, setLoading] = (0, import_react19.useState)(false);
+  const [saving, setSaving] = (0, import_react19.useState)(false);
+  const [error, setError] = (0, import_react19.useState)("");
   const draftOf = (key) => {
     const found = findDraftKey(drafts, key);
     return (found !== void 0 ? drafts[found] : void 0) ?? emptyDraft();
   };
-  const loadContacts = (0, import_react15.useCallback)(async (wxid) => {
+  const loadContacts = (0, import_react19.useCallback)(async (wxid) => {
     try {
       const res = await call("contacts", wxid ? { account: wxid } : {});
       if (res) setContactsByAccount((prev) => ({ ...prev, [wxid]: res }));
@@ -3065,7 +3171,7 @@ function PolicyModal({ open, onClose, onSaved }) {
       return void 0;
     }
   }, []);
-  const applyPolicy = (0, import_react15.useCallback)((wxid, policy) => {
+  const applyPolicy = (0, import_react19.useCallback)((wxid, policy) => {
     const rules = policy?.rules;
     const base = {
       defaultMode: rules?.default_mode === "ignore" ? "ignore" : "notify",
@@ -3073,7 +3179,7 @@ function PolicyModal({ open, onClose, onSaved }) {
     };
     return withTrustedRows(wxid, base);
   }, []);
-  (0, import_react15.useEffect)(() => {
+  (0, import_react19.useEffect)(() => {
     if (!open) return void 0;
     let cancelled = false;
     setLoading(true);
@@ -3114,7 +3220,7 @@ function PolicyModal({ open, onClose, onSaved }) {
     };
   }, [open, applyPolicy, loadContacts]);
   const current2 = draftOf(active);
-  const mutateCurrent = (0, import_react15.useCallback)((mutator) => {
+  const mutateCurrent = (0, import_react19.useCallback)((mutator) => {
     const key = active;
     setDrafts((prev) => {
       const found = findDraftKey(prev, key);
@@ -3131,7 +3237,7 @@ function PolicyModal({ open, onClose, onSaved }) {
       return prev.has(keyName) ? prev : new Set(prev).add(keyName);
     });
   }, [active]);
-  const setRows = (0, import_react15.useCallback)((updater) => {
+  const setRows = (0, import_react19.useCallback)((updater) => {
     mutateCurrent((draft) => ({ ...draft, rows: updater(draft.rows) }));
   }, [mutateCurrent]);
   const switchAccount = (wxid) => {
@@ -3151,7 +3257,7 @@ function PolicyModal({ open, onClose, onSaved }) {
     const self = contactsByAccount[wxid]?.self;
     return self?.name && self.name.toLowerCase() !== wxid.toLowerCase() ? self.name : "";
   };
-  const accountTabs = (0, import_react15.useMemo)(() => {
+  const accountTabs = (0, import_react19.useMemo)(() => {
     const out = [...accounts2];
     const seen = new Set(accounts2.map((account) => account.wxid.toLowerCase()));
     for (const key of Object.keys(drafts)) {
@@ -3461,13 +3567,13 @@ function policySummary(policy, wxid) {
   };
 }
 function PolicyView() {
-  const [status, setStatus] = (0, import_react15.useState)(null);
-  const [env, setEnv] = (0, import_react15.useState)(null);
-  const [accounts2, setAccounts] = (0, import_react15.useState)(null);
-  const [policy, setPolicy] = (0, import_react15.useState)(null);
-  const [open, setOpen] = (0, import_react15.useState)(false);
-  const [error, setError] = (0, import_react15.useState)("");
-  const load = (0, import_react15.useCallback)(async () => {
+  const [status, setStatus] = (0, import_react19.useState)(null);
+  const [env, setEnv] = (0, import_react19.useState)(null);
+  const [accounts2, setAccounts] = (0, import_react19.useState)(null);
+  const [policy, setPolicy] = (0, import_react19.useState)(null);
+  const [open, setOpen] = (0, import_react19.useState)(false);
+  const [error, setError] = (0, import_react19.useState)("");
+  const load = (0, import_react19.useCallback)(async () => {
     setError("");
     try {
       const nextStatus = await call("status");
@@ -3485,7 +3591,7 @@ function PolicyView() {
       setError(String(err?.message ?? err));
     }
   }, []);
-  (0, import_react15.useEffect)(() => {
+  (0, import_react19.useEffect)(() => {
     void load();
     const timer = setInterval(() => void call("status").then(setStatus).catch(() => void 0), 5e3);
     return () => clearInterval(timer);
@@ -3510,7 +3616,7 @@ function PolicyView() {
   const activeWxid = env?.active_account || accounts2?.active || accounts2?.accounts?.[0]?.wxid || "";
   const detail = policySummary(policy, activeWxid);
   return h4(
-    import_react14.default.Fragment,
+    import_react18.default.Fragment,
     null,
     h4(
       "section",
@@ -3677,9 +3783,9 @@ function PolicyView() {
 }
 
 // src/settings/status.js
-var import_react16 = __toESM(require("react"), 1);
-var import_react17 = require("react");
-var h5 = import_react16.default.createElement;
+var import_react20 = __toESM(require("react"), 1);
+var import_react21 = require("react");
+var h5 = import_react20.default.createElement;
 var DB_SOURCE_LABELS = {
   env: "\u73AF\u5883\u53D8\u91CF",
   ini: "\u5FAE\u4FE1\u8BBE\u7F6E",
@@ -3708,11 +3814,11 @@ function environmentLines(env, state) {
   };
 }
 function StatusView() {
-  const [status, setStatus] = (0, import_react17.useState)(null);
-  const [env, setEnv] = (0, import_react17.useState)(null);
-  const [error, setError] = (0, import_react17.useState)("");
-  const [busy, setBusy] = (0, import_react17.useState)("");
-  const refreshStatus = (0, import_react17.useCallback)(async () => {
+  const [status, setStatus] = (0, import_react21.useState)(null);
+  const [env, setEnv] = (0, import_react21.useState)(null);
+  const [error, setError] = (0, import_react21.useState)("");
+  const [busy, setBusy] = (0, import_react21.useState)("");
+  const refreshStatus = (0, import_react21.useCallback)(async () => {
     try {
       setStatus(await call("status"));
       setError("");
@@ -3720,7 +3826,7 @@ function StatusView() {
       setError(String(err?.message ?? err));
     }
   }, []);
-  const diagnose = (0, import_react17.useCallback)(async () => {
+  const diagnose = (0, import_react21.useCallback)(async () => {
     setBusy("check");
     setError("");
     try {
@@ -3733,7 +3839,7 @@ function StatusView() {
       setBusy("");
     }
   }, []);
-  (0, import_react17.useEffect)(() => {
+  (0, import_react21.useEffect)(() => {
     void diagnose();
     const timer = setInterval(refreshStatus, 5e3);
     return () => clearInterval(timer);
@@ -3909,9 +4015,9 @@ function StatusView() {
 }
 
 // src/settings/index.js
-var h6 = import_react18.default.createElement;
+var h6 = import_react22.default.createElement;
 function WechatPage() {
-  const [tab, setTab] = (0, import_react19.useState)("policy");
+  const [tab, setTab] = (0, import_react23.useState)("policy");
   return h6(
     "div",
     { "data-wechat-local-ui": "", style: S.page },
