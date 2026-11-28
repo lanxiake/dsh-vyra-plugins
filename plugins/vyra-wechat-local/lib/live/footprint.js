@@ -11,15 +11,23 @@
 //
 // ## 两条刻意保守的规则（各有它的死亡案例）
 //
-// 1. **前缀只剥认得出来的**（`stripSenderPrefix`）。群里正文是 `wxid_abc:\n你好` 或
+// 1. **前缀只剥 id 形态**（`stripSenderPrefix`）。群里正文是 `wxid_abc:\n你好` 或
 //    `张三:\n你好`（`wechat_core._PREFIX_RE` 那两种形态）；可是「`note: buy milk`」里的
 //    `note:` 也在同一个位置、同一个形状。**贪心剥**会把用户自己打的字吃掉，而且无声无息。
-//    所以：有发送人清单（侧车给的 `senders`）时只剥清单里的名字 + id 形态；没有清单时只剥
-//    id 形态（`wxid_…` / `…@chatroom`）。判不出来的**原样留着**——多显示一个前缀是丑，
-//    少显示一句正文是错。
+//    所以：**没有发送人清单时只剥 id 形态**（`wxid_…` / `…@chatroom`，与大小写无关）；
+//    判不出来的**原样留着**——多显示一个前缀是丑，少显示一句正文是错。
+//    清单（`options.names`）是给**将来**的调用方留的口子，当前页面路径上没人传它：
+//    侧车 `live_footprint` 的 `byTalker` 里没有发送人清单（`core.names()` 管的是会话名）。
+//    所以页面上的实际规则就是**只剥 id 形态，显示名一律留**；侧车的 `_sender_prefix_re`
+//    是同一份判据（它拿不到清单，也只能照 id 形态剥）。两侧由同一组样本钉住
+//    （`test/live/footprint.test.js` 的「两侧同一份样本」）。
 // 2. **不是 @ 的 `@` 不高亮**（`splitMentions`）。邮箱 `a@b.com` 里的 `@` 前面紧贴字母，
 //    `@全体成员` / `@所有人` 是「叫全员」不是「叫我」，`价格 @ 100` 后面是空白或标点。
 //    高亮这些会让整页的黄块失去意义——用户会去翻那些根本没叫他的消息。
+//
+// 两条规则的边界都是**一次判定**：`@` 后面那一段名字（`mentionRun`）先判「是不是叫全员」
+// （`isMentionAllName`：以 `全体成员` / `所有人` **开头**），再判高亮。`splitMentions` 与
+// `isMentionAll` 共用它，`mentionLength` 也用它——三处对同一个名字必须给同一个答案。
 //
 // ## 切片契约
 //
@@ -57,7 +65,11 @@ const MENTION_RUN = /[\p{L}\p{N}_-]+/u
 const EMAIL_LOCAL = /[A-Za-z0-9]/u
 
 /**
- * 见文件头第 1 条。没有清单时可认的前缀：`wxid_…` 与 `<数字>@chatroom`。
+ * 见文件头第 1 条。可认的前缀：`wxid_…` 与 `<数字>@chatroom`。
+ *
+ * **与侧车 `vyra_live._sender_prefix_re` 同一份判据**（那边是 `ID_PREFIX_SOURCE` 的同一个
+ * 串）：只认这两种 id 形态，显示名一律不剥——两侧口径一旦不一致，同一句话在「按天列表」
+ * 与「正文高亮」里就会长得不一样。
  *
  * **小写比较**：iPhone 上打过字的 wxid 会变成 `Wxid_AbC…`，而前缀判定不该怕大小写。
  */
@@ -128,6 +140,16 @@ function describe(value) {
 // ---------------------------------------------------------------------------
 
 /**
+ * 「id 形态的前缀」这一条判据的**唯一出处**——侧车 `vyra_live.py` 的 `_sender_prefix_re`
+// 里是**同一个串**（`test/live/footprint.test.js` 有一段读侧车源码比对，两侧改歪一处就红）。
+ *
+ * 写成串而不是只留一个正则：侧车是 Python（没有 `\p{L}` 那一套旗标，也没有 `u`），
+ * 两边能逐字相同的那部分只有这个 ASCII 形。`^…$` 在 Python 里对 `\n` 是多行语义，
+ * 侧车那边会用 `match` 配 `\Z`；串本身只描述「什么算 id」。
+ */
+export const ID_PREFIX_SOURCE = '^(?:wxid_[A-Za-z0-9_-]+|[A-Za-z0-9_-]+@chatroom)$'
+
+/**
  * 解码一层 HTML 实体。
  *
  * 为什么不去 `node:util` 里找：这个文件要能在**浏览器**里跑（页面也要用它，构建不分宿主 /
@@ -160,12 +182,15 @@ export function decodeEntities(text) {
  * 形态（`wechat_core._PREFIX_RE` 与实测样本）：
  *
  *   `wxid_abc:\n你好`        发送人 + 冒号 + **换行**
+ *   `wxid_abc:\r\n你好`      同上，但换行是 CRLF（`wechat_core` 的 `\s` 也认 `\r`）
  *   `wxid_abc: 你好`         发送人 + 冒号 + 空格 + 正文（老库的纯文本形态）
- *   `张三:\n你好`            同上，但发送人是显示名
+ *   `张三:\n你好`            同上，但发送人是显示名——**没有清单就不剥**（见文件头第 1 条）
  *   `wxid_abc:`              只有前缀，后面什么都没有（空正文——也是前缀）
  *
  * 后面**直接接正文**（`note:buy`）不剥：微信写的从来不是那个形状，而人打的就是。
- * 判据见文件头第 1 条——`names` 是侧车 `senders` 解出来的发送人清单。
+ *
+ * **只剥 id 形态**（`ID_PREFIX`），显示名一律留着；`options.names` 是给将来留的清单口子，
+ * 当前页面路径上没人传它（侧车 `live_footprint` 不返回发送人清单）。
  *
  * **冒号后面那段空白要到行尾**才算「只有前缀」（`wxid_abc:   ` → 空正文）；跟了空格再接
  * 正文的（`wxid_abc: 你好`）只把那个空格当分隔符。否则「一条只有前缀的消息」会变成一行
@@ -181,18 +206,24 @@ export function stripSenderPrefix(text, options = {}) {
   // 冒号必须在第一行，且不能长过一条前缀。
   if (colon <= 0 || colon > SENDER_PREFIX_MAX) return null
   const sender = text.slice(0, colon)
-  // 发送人里不会有冒号、换行、空白（wxid 与显示名都不会——显示名可以有空格，但微信写前缀时
-  // 用的是 id 形态；宁可漏剥一次，也不把一句带空格的话当成前缀）。
+  // 发送人里不会有冒号、换行、空白（`wechat_core._PREFIX_RE` 的 `[^\s:]{1,40}` 同一条）。
+  // 显示名可以有空格，但那种形态本来就不剥（见文件头第 1 条：只剥 id 形态）——宁可漏剥一次，
+  // 也不把一句带空格的话当成前缀。
   if (/[\s:]/.test(sender)) return null
   const rest = text.slice(colon + 1)
   const known = nameSet(options?.names)
   if (!ID_PREFIX.test(sender) && !known.has(sender)) return null
   // 三种分隔：`冒号 + 什么都没有`（空正文）/ `冒号 + 空白直到行尾`（空正文）/
   // `冒号 + 换行或空格 + 正文`。
+  //
+  // ⚠️ 分隔里的换行必须认**两种**：`\n` 与 `\r\n`。`wechat_core._PREFIX_RE` 的 `\n` 前面
+  // 允许 `\s`（含 `\r`），老库 / 导出 / 转发的正文里 `wxid_abc:\r\n你好` 真实存在——只认
+  // `\n` 时它既不剥前缀、又把 `\r\n` 压成一个空格，用户会在正文里读到「wxid_abc: 你好」。
+  //
   // ⚠️ 空正文那个是**空串**，不是零长匹配：正则 exec 在空串上返回 null，硬取 `sep[0]` 会当场
   // TypeError（这个坑真的踩到了，渲染冒烟也抓不到）。所以先单独判空串。
   if (!rest) return { sender, body: '' }
-  const sep = /^(?:[ \t]*\n|[ \t]+)/u.exec(rest)
+  const sep = /^(?:[ \t]*\r?\n|[ \t]+)/u.exec(rest)
   if (sep) return { sender, body: rest.slice(sep[0].length) }
   // 冒号后面只剩空白（`wxid_abc:   `）＝空正文；冒号后面直接接字（`note:buy`）不是前缀。
   return /^[ \t]+$/u.test(rest) ? { sender, body: '' } : null
@@ -202,11 +233,12 @@ export function stripSenderPrefix(text, options = {}) {
  * 原始正文 → 页面上那一行字。
  *
  * 顺序是**刻意**的：先解 `&nbsp;` 这类空白实体 → 剥前缀（`trim()` 不认 U+00A0，先 trim 会让
- * 「`张三:` + `&nbsp;` + 正文」看起来像「只有前缀」）→ 解剩下的实体 → 压换行 → 去两端空白 →
+ * 「`wxid_abc:` + `&nbsp;` + 正文」看起来像「只有前缀」）→ 解剩下的实体 → 压换行 → 去两端空白 →
  * 空则占位。
  *
  * @param {unknown} raw 侧车 `text`（或任何可疑的串）
- * @param {{ names?: Iterable<string> }} [options] 已知发送人（侧车 `senders` 解出来的）
+ * @param {{ names?: Iterable<string> }} [options] 已知发送人清单（当前页面路径**不传**：
+ *   只剥 id 形态，显示名一律留——见文件头第 1 条）
  * @returns {string} 永远是**非空**的一句：这个函数的契约就是「页面上不会出现一个空气泡」
  */
 export function normalizeContent(raw, options = {}) {
@@ -234,6 +266,39 @@ function nameSet(names) {
 }
 
 /**
+ * `@` 后面那一段「名字」（不含 `@`）；没有名字返回 `''`。
+ *
+ * 这是**唯一**一处解析「@ 后面跟了什么」的地方：`mentionLength`（高亮）、`isMentionAll`
+ * （@ 全员）、`footprintFromMessage` 都走它。谁单独去 `text.indexOf('@' + word)` 或
+ * `MENTION_ALL.includes(run)`，两处规则就会对同一个名字给出不同答案（复审抓到的
+ * 「`@全体成员们` 既算点人又算全员」正是这么来的）。
+ *
+ * @param {string} text
+ * @param {number} at `@` 的下标
+ * @returns {string}
+ */
+function mentionRun(text, at) {
+  if (typeof text !== 'string' || text[at] !== '@') return ''
+  const run = MENTION_RUN.exec(text.slice(at + 1))
+  return run ? run[0] : ''
+}
+
+/**
+ * 「@ 后面这个名字是不是在叫全员」（`@全体成员` / `@所有人`）。
+ *
+ * **前缀**判定，不是整串相等：真实群里写的是「`@全体成员们 开会`」「`@所有人吗`」——
+ * 名字那一段会多长出几个字，整串相等的写法会把它们同时算成「点人」与「叫全员」，
+ * 页面于是同时说「你 @ 了 N 次人」和「另有 N 条 @ 了全员」，两句话互相否决。
+ *
+ * @param {string} name `@` 后面那段名字（`mentionRun` 的输出）
+ * @returns {boolean}
+ */
+function isMentionAllName(name) {
+  if (typeof name !== 'string' || !name) return false
+  return MENTION_ALL.some((word) => name.startsWith(word))
+}
+
+/**
  * 这一段 `@` 是不是在叫人：后面跟着一段名字，且这串「名字」不是 `@全体成员` / `@所有人`。
  *
  * 判据（每条都来自一个真实的误高亮）：
@@ -241,7 +306,8 @@ function nameSet(names) {
  *      「你好@我」是微信里最常见的「群里回一句就带上 @」，`@` 前面就是个汉字；
  *   2. `@` 后面**必须紧跟**名字字符：`价格 @ 100`、`用力@`、`见 @ ` 都不是；
  *   3. 名字那一段以**汉字或字母**开头：`@100 元` 是价签不是人（数字开头的一律不算）；
- *   4. `@全体成员` / `@所有人` 是叫全员，不是叫我。
+ *   4. `@全体成员` / `@所有人`（连同它们的变体 `@全体成员们` / `@所有人吗`）是叫全员，
+ *      不是叫我——判据见 `isMentionAllName`。
  *
  * @param {string} text 整段正文
  * @param {number} at `@` 的下标
@@ -250,16 +316,15 @@ function nameSet(names) {
 function mentionLength(text, at) {
   if (text[at] !== '@') return 0
   // ② 紧贴 @ 之后的位置就是名字：中间隔一个空格就不是「@某人」。
-  const run = MENTION_RUN.exec(text.slice(at + 1))
-  if (!run) return 0
-  const name = run[0]
+  const name = mentionRun(text, at)
+  if (!name) return 0
   // ③ 名字要以汉字或字母开头（`100`、`_abc` 都不是群里叫人的写法）。
   if (!/^[\p{L}]/u.test(name)) return 0
   // ① 邮箱：`@` 紧贴在**字母数字**后面（`abc@x.com`）。汉字不算——「你好@我」是真 @。
   const before = at > 0 ? text[at - 1] : ''
-  if (before && /[A-Za-z0-9]/u.test(before)) return 0
+  if (before && EMAIL_LOCAL.test(before)) return 0
   // ④ 叫全员。
-  if (MENTION_ALL.includes(name)) return 0
+  if (isMentionAllName(name)) return 0
   return name.length
 }
 
@@ -304,19 +369,30 @@ export function mentionCount(parts) {
   return (Array.isArray(parts) ? parts : []).filter((part) => part && part.isMention === true).length
 }
 
-/** 这条消息是不是 @ 了全员（`@全体成员` / `@所有人`）：不是「叫我」，但页面上要说一句。 */
+/**
+ * 这条消息是不是 @ 了全员（`@全体成员` / `@所有人`）：不是「叫我」，但页面上要说一句。
+ *
+ * 与 `splitMentions` 走**同一条**「`@` + 名字 run」的规则（`mentionRun` + `isMentionAllName`）：
+ * 只看 `@` 后面那一段名字**以什么开头**，不看整段正文里有没有这四个字。所以
+ * 「`@全体成员们 开会`」「`@所有人吗`」算（它们就是在叫全员），而邮箱形态
+ * （`a@全体成员`）不算——与高亮那一侧同一条判据。
+ *
+ * @param {string} text
+ * @returns {boolean}
+ */
 export function isMentionAll(text) {
   if (typeof text !== 'string' || !text.includes('@')) return false
-  return MENTION_ALL.some((word) => {
-    let at = text.indexOf(`@${word}`)
-    while (at !== -1) {
+  let at = text.indexOf('@')
+  while (at !== -1) {
+    const name = mentionRun(text, at)
+    if (name) {
       const before = at > 0 ? text[at - 1] : ''
       // 邮箱形态（`a@全体成员` 不会出现，但规则同一条，别留一个特例）。
-      if (!before || !EMAIL_LOCAL.test(before)) return true
-      at = text.indexOf(`@${word}`, at + 1)
+      if ((!before || !EMAIL_LOCAL.test(before)) && isMentionAllName(name)) return true
     }
-    return false
-  })
+    at = text.indexOf('@', at + 1)
+  }
+  return false
 }
 
 // ---------------------------------------------------------------------------
@@ -380,8 +456,8 @@ function offsetSeconds() {
 /**
  * 一条（我自己发的）消息 → 页面的一行。
  *
- * 输入是 `data.js` 归一口径的消息（`{ talker, name, time, type, text, fromMe }`），
- * 外加侧车 `senders` 解出来的发送人清单（用来认群前缀）。
+ * 输入是 `data.js` 归一口径的消息（`{ talker, name, time, type, text, fromMe }`）；
+ * `options.names` 是将来可能从侧车带下来的发送人清单（当前没人传，见文件头第 1 条）。
  *
  * @param {object} message
  * @param {{ names?: Iterable<string> }} [options]
@@ -390,6 +466,7 @@ function offsetSeconds() {
  */
 export function footprintFromMessage(message, options = {}) {
   const raw = typeof message?.text === 'string' ? message.text : ''
+  // 高亮与两处判定用**同一个清洗结果**：清洗两次会让「列表说 @ 了人、正文里没有黄块」。
   const text = normalizeContent(raw, options)
   const parts = splitMentions(text)
   const talker = typeof message?.talker === 'string' ? message.talker : ''

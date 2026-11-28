@@ -228,6 +228,11 @@ const ACCOUNTS = { active: 'wxid_me', accounts: [{ wxid: 'wxid_me', running: tru
  * 一份足迹（`footprint.get` 的返回，数字自洽：每日合计 = 总数 7）。
  *
  * 11-27 那天**没有**我的消息——`byDay` 里仍然要有那一天（补成连续自然日，真 0）。
+ *
+ * ⚠️ `mentions` / `atAll` 必须是**门面给的形状**（`footprint-data.js` 的 `dayRows()` 产出
+ * `[{ day, count }]` 数组）。复审 C1：夹具曾经把 `atAll` 写成对象（`{'2026-11-28': 1}`），
+ * 而页面按对象再读一遍时拿到的是 `undefined`——于是 `allTotal` 恒为 `NaN`，
+ * 「另有 N 条 @ 了全体成员」那一句**一次都没画过**，冒烟却全绿。夹具必须与门面逐字同形。
  */
 function footprintView(overrides = {}) {
   return {
@@ -357,6 +362,96 @@ function bodyOf(view, extra = {}) {
 
 // ---- 用例 ---------------------------------------------------------------------------
 
+/**
+ * DSH 自己声明的令牌（白名单）：这一页用到的、以及同一个共用件里出现的那些。
+ *
+ * 来源两处，逐条对过：
+ *   * 宿主 `resources/app.asar` 里的令牌表（`--dsw-alias-*` / `--dsw-radius-*` / `--dsw-font-*`）；
+ *   * `vyra-free-theme` 的 `theme.json` 能声明的令牌（`colors` / `shape`）。
+ *
+ * 白名单只收**真的有的名字**：复审 C7 的变异（`var(--dsw-alias-not-a-real-token)`）就在这里红。
+ */
+const DSH_TOKENS = new Set([
+  // 底色 / 层级
+  '--dsw-alias-bg-base',
+  '--dsw-alias-bg-layer-1',
+  '--dsw-alias-bg-layer-2',
+  '--dsw-alias-bg-layer-3',
+  '--dsw-alias-bg-mask-3',
+  '--dsw-alias-bg-module-platform',
+  '--dsw-alias-bg-overlay',
+  // 边框
+  '--dsw-alias-border-l1',
+  '--dsw-alias-border-l4',
+  '--dsw-alias-border-selected',
+  // 品牌 / 按钮
+  '--dsw-alias-brand-primary',
+  '--dsw-alias-button-primary-fill',
+  '--dsw-alias-button-primary-hover',
+  // 文字
+  '--dsw-alias-label-primary',
+  '--dsw-alias-label-primary-foreground',
+  '--dsw-alias-label-secondary',
+  '--dsw-alias-label-tertiary',
+  // 状态
+  '--dsw-alias-state-error-primary',
+  '--dsw-alias-state-success-primary',
+  '--dsw-alias-state-warn-primary',
+  // 交互
+  '--dsw-alias-interactive-bg-hover',
+  // 尺寸 / 字体
+  '--dsw-radius-sm',
+  '--dsw-radius-md',
+  '--dsw-radius-lg',
+  '--dsw-font-family',
+  // `vyra-free-theme` 的 theme.json 里可声明的那些（scope 同名）
+  '--dsw-specific-sidebar-fill',
+])
+
+/**
+ * 样式表里**真的定义过**的自定义属性（`--name:`）。
+ *
+ * 用一个小状态机而不是一条正则：`url(data:image/svg+xml,…)` 与 `content: '--x:'` 里的冒号会让
+ * 「任何 `--name:`」的匹配误判——复审要的就是「证得了」，不是「看着像」。
+ */
+function customPropertiesDefinedIn(text) {
+  const out = new Set()
+  let i = 0
+  let expectProperty = true
+  while (i < text.length) {
+    const ch = text[i]
+    if (ch === '"' || ch === "'") {
+      const quote = ch
+      i += 1
+      while (i < text.length && text[i] !== quote) i += text[i] === '\\' ? 2 : 1
+      i += 1
+      continue
+    }
+    if (ch === '/' && text[i + 1] === '*') {
+      const end = text.indexOf('*/', i + 2)
+      i = end === -1 ? text.length : end + 2
+      continue
+    }
+    if (ch === '{' || ch === ';') {
+      expectProperty = true
+      i += 1
+      continue
+    }
+    if (ch === '}') {
+      expectProperty = false
+      i += 1
+      continue
+    }
+    if (expectProperty && ch === '-' && text[i + 1] === '-') {
+      const match = /^--[a-zA-Z0-9-]+\s*:/.exec(text.slice(i, i + 80))
+      if (match) out.add(match[0].slice(0, match[0].lastIndexOf(':')).trim())
+    }
+    if (ch !== ' ' && ch !== '\n' && ch !== '\t' && ch !== '\r') expectProperty = false
+    i += 1
+  }
+  return out
+}
+
 // 1) 进来：还在「选个范围」，范围条在这里，**没选之前不扫**。
 {
   const { page } = await showFootprint()
@@ -422,8 +517,44 @@ function bodyOf(view, extra = {}) {
   assert.deepEqual(byClass(body, 'wl-foot-mention-day').map((node) => node.props['data-day']),
     ['2026-11-26', '2026-11-28'], '@ 按天列')
   assert.match(textOf(body), /另有 1 条 @ 了全体成员/u, '@全员单独说，不并进「点人」')
+  // 那一句要真的挂 `data-at-all`（门面给的是 `[{day, count}]`：这一条钉的就是「读的是 count、
+  // 不是把行当对象再读一次」——复审 C1，读法错时 allTotal 是 NaN，这一句永远不出现）。
+  const atAllLine = elements(body, (node) => node.props?.['data-at-all'] !== undefined)
+  assert.equal(atAllLine.length, 1, `「另有 N 条 @ 了全体成员」必须画出来，并带 data-at-all：${copyOf(body)}`)
+  assert.equal(atAllLine[0].props['data-at-all'], '1')
+  assert.match(textOf(atAllLine[0]), /另有 1 条 @ 了全体成员/u)
   // 完整的这一份**不许**画「这次没扫全」
   assert.equal(byClass(body, 'wl-res-skipped').length, 0, '完整的足迹不该画「这次没扫全」')
+}
+
+// 4b) 「@ 全员」那一句：门面给**数组**（`[{day, count}]`），坏行算 0（不是 NaN）。
+//
+// 复审 C1 的实证：读取端按对象写时 `allTotal` 恒为 `NaN`，`NaN > 0` 为假 → 那一句永远不画；
+// 页面上看起来只是「这段时间没 @ 全员」，而用户**其实点了两次全体成员**。三种输入各钉一次：
+//   ① 两天都有 → 那句的数是两天之和；② 只有 `count: 0` 的行 → 不画（那是没有，不是坏数据）；
+//   ③ 坏行（`count` 不是整数）→ 算 0，不把整块算成 `NaN`。
+{
+  const { MentionsBlock } = hooks()
+  const render = (overrides) => {
+    internals.cursor = 0
+    return MentionsBlock({ view: footprintView(overrides) })
+  }
+  const twoDays = elements(render({
+    atAll: [{ day: '2026-11-26', count: 1 }, { day: '2026-11-28', count: 2 }],
+  }), (node) => node.props?.['data-at-all'] !== undefined)
+  assert.equal(twoDays.length, 1, '两天都有 @全员 时要画那一句')
+  assert.equal(twoDays[0].props['data-at-all'], '3')
+  assert.match(textOf(twoDays[0]), /另有 3 条 @ 了全体成员/u)
+
+  const zeroOnly = elements(render({ atAll: [{ day: '2026-11-28', count: 0 }] }),
+    (node) => node.props?.['data-at-all'] !== undefined)
+  assert.equal(zeroOnly.length, 0, 'count 全是 0 时不画（那时是真的没有，不是读不出来）')
+
+  const broken = elements(render({
+    atAll: [{ day: '2026-11-28', count: undefined }, { day: '2026-11-26', count: 2 }, null, { day: '2026-11-25' }],
+  }), (node) => node.props?.['data-at-all'] !== undefined)
+  assert.equal(broken.length, 1, `坏行不该把整块算成 NaN：${JSON.stringify(broken)}`)
+  assert.equal(broken[0].props['data-at-all'], '2', '坏行算 0，好行照加')
 }
 
 // 5) `total: null`：**不报数字**，画「这次没扫全」，并且绝不说「你一个字都没发」。
@@ -698,11 +829,28 @@ function bodyOf(view, extra = {}) {
     assert.match(css, new RegExp(`\\.${wanted}(?![a-z0-9-])`), `${wanted} 要有样式`)
   }
   assert.deepEqual(css.match(/#[0-9a-fA-F]{3,8}\b/g) ?? [], [], '样式里不该出现字面色值')
-  // 这一页用到的令牌必须是真的 `--dsw-alias-*`。
+  // 这一页用到的令牌必须是**真的** DSH 令牌：`--dsw-` 前缀不够（复审 C7——往 `.wl-foot-block`
+  // 塞一个不存在的 `var(--dsw-alias-not-a-real-token)` 时，只看前缀的断言照样绿）。
+  //
+  // 判据：这个令牌必须在这份样式表里真的被**定义**过（`--name:`；`var(--name)` 不算定义），
+  // 或者在本文件的白名单里——白名单只收 DSH 自己声明的令牌，两个来源逐条对过：
+  //   * 宿主 `app.asar` 里那份 DSH 令牌表（`--dsw-alias-*` / `--dsw-radius-*` / `--dsw-font-*`）；
+  //   * `vyra-free-theme` 的 `theme.json` 能声明的令牌（`colors` / `shape` 里的那些名字）。
+  // 新增令牌时**两处都要过一遍**：既要在 `styles.css` 里像别人那样被定义（局部变量），
+  // 要么确认它是 DSH 真有的那个名字，再补进白名单。
   const pageCss = css.slice(css.indexOf('.wl-foot'))
   const variables = [...pageCss.matchAll(/var\((--[a-z0-9-]+)\)/g)].map((match) => match[1])
   assert.ok(variables.length > 0, '足迹那一段一个 CSS 变量都没有？')
-  assert.deepEqual(variables.filter((name) => !name.startsWith('--dsw-')), [], '只用 DSH 令牌')
+  const defined = customPropertiesDefinedIn(css)
+  const unknown = [...new Set(variables)].filter((name) => !DSH_TOKENS.has(name) && !defined.has(name))
+  assert.deepEqual(unknown, [],
+    `这些令牌既不是 DSH 真有的令牌、样式表里也没有定义过（拼错一个字母也是这个报错）：${unknown.join(', ')}`)
+  // 反过来：页面用到的每一个 `--dsw-*` 都必须在这张白名单里（白名单是「DSH 真有的名字」
+  // 的上限；页面上冒出第四十一个没人核对过的别名，就该在这里红一次，由人补名单）。
+  const usedDsh = [...new Set(variables)].filter((name) => name.startsWith('--dsw-'))
+  const notPinned = usedDsh.filter((name) => !DSH_TOKENS.has(name))
+  assert.deepEqual(notPinned, [],
+    `这些 DSH 令牌还没进白名单（新加令牌时要对着宿主 / 主题的令牌表核对一遍再补进来）：${notPinned.join(', ')}`)
 
   const bundle = readFileSync(new URL('../../client.js', import.meta.url), 'utf8')
     .replace(/\\u([0-9a-fA-F]{4})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)))

@@ -175,12 +175,31 @@ export function TalkersBlock({ view, onJump }) {
  *
  * **@ 全员不是点人**（`footprint.js` 的 `MENTION_ALL` 与文件头第 2 条）：它单独一行说
  * 「有 N 天 @ 了全体成员」，不并进「你 @ 了谁 37 次」——那是两件事。
+ *
+ * ⚠️ `view.mentions` / `view.atAll` 的形状由 `footprint-data.js` 的 `dayRows()` 给：
+ * **数组** `[{ day, count }]`（侧车原来是 `{'2026-11-28': 1}` 这种对象）。这里只认数组；
+ * 万一哪天门面换了形状，`dayCount()` 会把读不出的行算成 0 而不是 `NaN`——`NaN > 0` 恒假，
+ * 「另有 N 条 @ 了全体成员」那一句就会**永远不出现**（复审抓到过一次：读取端按对象写、
+ * 门面给的是数组，`allTotal` 恒为 `NaN`，那句话一次都没画过）。
  */
+
+// 一行 `{ day, count }` 的条数：**只认非负整数**，读不出来就是 0（不是 `NaN`）。
+// 用行注释而不是 /** */：块注释紧贴一个非导出的 `function` 会把它静默求值成一整个调用
+// （本仓库踩过两次，冒烟的源码门禁会抓——这里就被抓了一次）。
+function dayCount(row) {
+  return Number.isSafeInteger(row?.count) && row.count >= 0 ? row.count : 0
+}
+
+// 按天求和（坏行算 0）。
+function sumCounts(rows) {
+  return (Array.isArray(rows) ? rows : []).reduce((sum, row) => sum + dayCount(row), 0)
+}
+
 export function MentionsBlock({ view }) {
   const days = Array.isArray(view?.mentions) ? view.mentions : []
   const atAllDays = Array.isArray(view?.atAll) ? view.atAll : []
-  const total = days.reduce((sum, row) => sum + row.count, 0)
-  const allTotal = atAllDays.reduce((sum, row) => sum + row.count, 0)
+  const total = sumCounts(days)
+  const allTotal = sumCounts(atAllDays)
   if (days.length === 0 && atAllDays.length === 0) {
     return h('section', { className: 'wl-foot-block wl-foot-mentions' },
       h('h3', { className: 'wl-foot-block-title' }, '在群里 @ 了谁'),
@@ -199,7 +218,7 @@ export function MentionsBlock({ view }) {
           'data-count': String(row.count),
         },
           h('span', { className: 'wl-foot-mention-date' }, row.day),
-          h('span', { className: 'wl-foot-mention-count' }, `${row.count} 次`))))
+          h('span', { className: 'wl-foot-mention-count' }, `${dayCount(row)} 次`))))
       : null,
     allTotal > 0
       ? h('p', { className: 'wl-foot-block-caption', 'data-at-all': String(allTotal) },

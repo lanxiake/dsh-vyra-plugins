@@ -55,9 +55,14 @@ test('前缀只剥**已知发送人**的那一行：未知的 `note:` 是原文�
 
 test('没有发送人清单时只剥**id 形态**的前缀（`wxid_…` / `@chatroom`），名字形态一律不剥', () => {
   // 单聊/群都可能带 `wxid_xxx:`；而「张三:」没有清单就分不清是全名还是正文，宁可不剥。
+  // 页面**整条路径**上都没有清单（侧车 `live_footprint` 的 `byTalker` 里没有发送人），
+  // 所以这里的实际规则就是「只剥 id 形态，显示名一律留」——复审 C4 的结论。
   assert.equal(normalizeContent('wxid_abc123:\n在吗'), '在吗')
   assert.equal(normalizeContent('123456@chatroom:\n开会了'), '开会了')
   assert.equal(normalizeContent('张三:\n在吗'), '张三: 在吗', '没有清单时不猜「张三」是发送人')
+  // 报告曾经声称「有清单时剥显示名」——页面路径上没有人传清单，这条只是把口子留着；
+  // 传了清单仍然剥（将来真把发送人带下来时不必改实现）。
+  assert.equal(normalizeContent('张三:\n在吗', { names: ['张三'] }), '在吗')
   // 超长的「前缀」不是前缀（`SENDER_PREFIX_MAX` 是护栏）：真实 wxid 最长 32 位左右。
   // ⚠️ 这条用 `stripSenderPrefix` 判（它保留原文），不用 `normalizeContent` 判：后者会把换行
   // 压成空格，`'…:\n正文'`（没剥）与 `'…: 正文'`（剥了但正文为空）看起来一样，断言就空了。
@@ -67,6 +72,22 @@ test('没有发送人清单时只剥**id 形态**的前缀（`wxid_…` / `@chat
   const edge = `${'a'.repeat(SENDER_PREFIX_MAX)}:\n正文`
   assert.deepEqual(stripSenderPrefix(edge, { names: ['a'.repeat(SENDER_PREFIX_MAX)] }),
     { sender: 'a'.repeat(SENDER_PREFIX_MAX), body: '正文' })
+})
+
+test('`\\r\\n` 分隔的前缀照剥：老的群正文里是 CRLF（复审 C5）', () => {
+  // `wechat_core._PREFIX_RE` 的 `\\n` 前面允许 `\\s`（含 `\\r`），所以 `wxid_abc:\\r\\n你好`
+  // 是真实存在的形态。只认 `\\n` 时它既不剥前缀、又把 CRLF 压成一个空格——用户会在正文里
+  // 读到「wxid_abc: 你好」，@ 那一侧也会把前缀里的 id 画成一个片段。
+  assert.equal(normalizeContent('wxid_abc:\r\n你好'), '你好')
+  assert.deepEqual(stripSenderPrefix('wxid_abc:\r\n你好'), { sender: 'wxid_abc', body: '你好' })
+  assert.equal(normalizeContent('123456@chatroom:\r\n@小王 看下'), '@小王 看下')
+  // 实体先解再剥：`&nbsp;` 不影响带 `\\r\\n` 的前缀。
+  assert.equal(normalizeContent('wxid_abc:\r\n&nbsp;&amp;你好'), '&你好')
+  // 页面高亮：前缀剥掉之后，前缀里的 id 不会出现在片段里。
+  assert.deepEqual(splitMentions(normalizeContent('wxid_abc:\r\n@小王 看下')).map((part) => part.text),
+    ['@小王', ' 看下'])
+  // 只有前缀（`wxid_abc:\r\n`）也算空正文，不是一行带 `\r` 的空气泡。
+  assert.equal(normalizeContent('wxid_abc:\r\n'), '[空消息]')
 })
 
 test('实体解码：`&amp;` / `&#39;` / `&lt;` / `&gt;` / `&quot;` / `&nbsp;`', () => {
@@ -155,6 +176,44 @@ test('`@全体成员` / `@所有人` 不是「在叫我」：不高亮，但页�
   assert.equal(isMentionAll('@张三'), false)
   assert.equal(isMentionAll(''), false)
   assert.ok(MENTION_ALL.includes('全体成员') && MENTION_ALL.includes('所有人'))
+})
+
+test('「叫全员」是**前缀**判定：`@全体成员们` / `@所有人吗` 只算全员，不算点人（复审 C2/C6）', () => {
+  // 真实群里最常见的两个变体：名字那一段会多长出几个字。整串相等的写法会把它们**同时**
+  // 算成「点人」与「叫全员」，页面于是同时说「你 @ 了 N 次人」和「另有 N 条 @ 了全员」。
+  for (const text of [
+    '@全体成员们 开会',
+    '@所有人吗',
+    '@所有人@全体成员',
+    '@全体成员们',
+    '@所有人呢？',
+  ]) {
+    assert.deepEqual(splitMentions(text, { names: ['全体成员'] }), [{ text, isMention: false }],
+      `${text} 应当只算「叫全员」，一个黄块都不该有`)
+    assert.equal(isMentionAll(text), true, `${text} 应当算「叫全员」`)
+  }
+  // 同一条消息里「叫全员」与「点人」同时出现：各归各的（@小王 是高亮，@全体成员 不是）。
+  const mixed = splitMentions('收到@全体成员，@小王')
+  assert.deepEqual(mixed.filter((part) => part.isMention).map((part) => part.text), ['@小王'])
+  assert.equal(isMentionAll('收到@全体成员，@小王'), true)
+  // **名字里含**这四个字、但不是以它开头：那不是叫全员（「@我们全体成员都到齐了」是在点
+  // 一个叫「我们全体成员…」的人，子串匹配会把它误判成叫全员，整条消息就不高亮了）。
+  for (const text of ['@我们全体成员都到齐了', '@我们所有人吗']) {
+    assert.equal(isMentionAll(text), false, `${text} 不是在叫全员（名字不是以「全体成员」开头）`)
+    assert.equal(mentionCount(splitMentions(text)), 1, `${text} 是点具体的人`)
+  }
+  // 反过来：只跟了这几个字的一部分，就不算全员（`@全体` / `@所有` 都不是那两种写法）。
+  for (const text of ['@全体 开会', '@所有 看下', '@全体同胞']) {
+    assert.equal(isMentionAll(text), false, `${text} 不是在叫全员`)
+    assert.equal(mentionCount(splitMentions(text)), 1, `${text} 是点具体的人`)
+  }
+  // 两侧同一条判据：「高亮里一个都没有」与「isMentionAll 为真」必须同时成立。
+  const row = footprintFromMessage({
+    talker: 'room@chatroom', name: '项目群', time: Date.UTC(2026, 10, 28, 12) / 1000, type: 'text',
+    text: '@全体成员们 开会', fromMe: true,
+  })
+  assert.equal(row.mentions, 0)
+  assert.equal(row.atAll, true)
 })
 
 test('没有 @ 时只有一段；空文本不画片段', () => {
