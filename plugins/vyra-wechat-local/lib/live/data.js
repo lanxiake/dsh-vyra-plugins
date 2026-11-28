@@ -22,6 +22,7 @@ import {
   voiceModelState,
 } from './chat-ops.js'
 import { isErrorEnvelope } from './envelope.js'
+import { contactsFromCache, contactsView } from './contacts.js'
 
 /** 归档里消息的类型名（`stats.js` 的 `byType` 键）。 */
 export const MESSAGE_TYPES = ['text', 'image', 'video', 'voice', 'file', 'link', 'system', 'other']
@@ -67,6 +68,15 @@ export function messageTypeOf(raw) {
       return 'other'
   }
 }
+
+/**
+ * 通讯录缓存的文件名（`<缓存根>/<账号>/contacts.json`）。
+ *
+ * 通讯录是**读起来最贵的一次**：侧车要开 contact.db、逐行分类、再给这一页的每个群数人头。
+ * 所以按账号落一份，页面打开先给缓存、后台再刷新。结构版本走 `cache.js` 的
+ * `CACHE_SCHEMA_VERSION`：`contactsView` 的输出形状变了，就加那里的版本号。
+ */
+const CONTACTS_CACHE_NAME = 'contacts'
 
 /** 群里拿不到说话人时侧车给的占位（`msg_dict` 的 `sender`）。 */
 const UNKNOWN_SENDER = '(未知)'
@@ -735,5 +745,74 @@ export function createData({ sidecar, cache, log } = {}) {
     return sessionList(raw, '未读会话')
   }
 
-  return { sessions, history, search, unread, transcribe, voiceModel, sendPreview, sendConfirm, cache: cache ?? null }
+  /**
+   * 通讯录（`live_contacts`）→ `{ contacts, counts, total, offset, limit, self, savedAt? }`。
+   *
+   * 形状就是 `contacts.js` 的 `contactsView` 认的那一份（`lib/live/contacts.js` 文件头写了
+   * 六条规矩：五类之外归 `friend`、`counts` 五键补齐、群人数未知不当 0…）。这里只负责：
+   *
+   *   1. **一次全量**：不带 `type`/`query`/`limit`，筛选、搜索、字母索引都在页面这一侧做。
+   *      为什么不分页取：筛选条要的是**全库**条数，而侧车分页时 `counts` 是全库、`contacts`
+   *      是这一页，两个数对不上会让「好友 812」下面的列表只有 40 行——比慢更让人不信。
+   *      通讯录的体量（本机 3349 行 contact 表，五类里约两千条）一次取回是 KB 级 JSON。
+   *   2. **落一份缓存**（`cache.js`，按账号）：下次打开先给缓存，`refresh` 再打侧车。
+   *      侧车没起来时 `refresh: false` 仍然能浏览上次的通讯录——`savedAt` 让页面能说
+   *      「这是 X 分钟前的」，而不是把缓存当实时。
+   *
+   * 失败**一律抛**（`env_not_ready` / `db_error` / `tool_error` …码原样带上来），
+   * 页面走 `FailureReport`，绝不显示成「没有联系人」。
+   *
+   * @param {string} account
+   * @param {{ refresh?: boolean }} [options] `refresh: false` = 只读缓存（没有缓存就照常打侧车）
+   * @returns {Promise<{contacts: Array<object>, counts: Record<string, number>, total: number,
+   *   offset: number, limit: number, self: object|null, savedAt: number}>}
+   */
+  async function contacts(account, { refresh = true } = {}) {
+    const who = requireAccount(account)
+    if (refresh === false && cache) {
+      const stored = cache.read(who, CONTACTS_CACHE_NAME)
+      const cached = contactsFromCache(stored)
+      if (cached) {
+        // `savedAt` 刻意不在 `contactsView` 的输出里（那是「当前这一次」的载荷），
+        // 从缓存文件的 `value` 上单独取回来：页面要据此说「这是 X 分钟前的」。
+        const savedAt = Number.isFinite(stored?.savedAt) ? stored.savedAt : null
+        return { ...cached, savedAt }
+      }
+    }
+    const { data: raw } = await call('contacts.list', who, 'live_contacts', {}, '读取通讯录')
+    // 侧车回了 `ok:true` 却没有 `contacts` 数组：这是我们认不出的形状，不是「0 个联系人」。
+    if (!raw || typeof raw !== 'object' || !Array.isArray(raw.contacts)) {
+      throw new TypeError(`通讯录不是 { contacts: [] }：${describe(raw)}`)
+    }
+    let view
+    try {
+      view = contactsView(raw)
+    } catch (err) {
+      // 形状问题也要说清是哪一步（与 `call()` 里那条同一理由）。
+      throw new Error(`读取通讯录失败：${String(err?.message ?? err)}`, { cause: err })
+    }
+    const savedAt = Date.now()
+    if (cache) {
+      try {
+        cache.write(who, CONTACTS_CACHE_NAME, { ...view, savedAt })
+      } catch (err) {
+        // 缓存写不进去不影响这次读取：数据已经在手上，下一次重新打侧车就是了。
+        say(`contacts.list: 缓存写入失败：${String(err?.message ?? err)}`)
+      }
+    }
+    return { ...view, savedAt }
+  }
+
+  return {
+    sessions,
+    history,
+    search,
+    unread,
+    contacts,
+    transcribe,
+    voiceModel,
+    sendPreview,
+    sendConfirm,
+    cache: cache ?? null,
+  }
 }

@@ -675,3 +675,161 @@ test('发送：空正文在 data 层就被拦下（不打侧车）', async () =>
   })
   assert.equal(sidecar.calls.length, 0)
 })
+
+// ---------------------------------------------------------------------------
+// 通讯录（`live_contacts` → 页面的载荷）
+//
+// 形状由 `contacts.js` 的 `contactsView` 定（那六条规矩在 `contacts.test.js` 里逐条钉住）。
+// 这里钉的是门面这一层：**一次全量**、**按账号缓存**、**失败即抛**、**形状不对不冒充空**。
+// ---------------------------------------------------------------------------
+
+/** 侧车 `live_contacts` 的真实返回（`tool_contacts`，见 `vendor/wechat/vyra_live.py`）。 */
+function contactsPayload(contacts = []) {
+  const counts = { friend: 0, group: 0, official: 0, former_friend: 0, blocked: 0 }
+  for (const row of contacts) counts[row.type] += 1
+  return {
+    ok: true,
+    account: 'wxid_me',
+    self: { talker: 'wxid_me', name: '我' },
+    contacts,
+    counts,
+    total: contacts.length,
+    offset: 0,
+    limit: 0,
+  }
+}
+
+function contactRow(overrides = {}) {
+  return {
+    talker: 'wxid_a',
+    name: '小王',
+    remark: '',
+    alias: '',
+    type: 'friend',
+    isFriend: true,
+    deleted: false,
+    basis: 'local_type=1',
+    memberCount: null,
+    memberCountKnown: null,
+    ...overrides,
+  }
+}
+
+/** 内存版缓存，形状与 `cache.js` 一致：`read` / `write`。 */
+function memoryCache() {
+  const saved = new Map()
+  return {
+    saved,
+    read: (account, name) => saved.get(`${account}/${name}`)?.value ?? null,
+    write(account, name, value) {
+      saved.set(`${account}/${name}`, { value: JSON.parse(JSON.stringify(value)) })
+    },
+  }
+}
+
+test('contacts：一次全量，不带 type / query / limit，account 照传', async () => {
+  const sidecar = fakeSidecar({ live_contacts: () => textBlock(contactsPayload([contactRow()])) })
+  const data = createData({ sidecar, cache: CACHE, log: () => {} })
+  const view = await data.contacts('wxid_me')
+  const call = sidecar.calls.find((entry) => entry.tool === 'live_contacts')
+  assert.ok(call, '要打 live_contacts')
+  assert.equal(call.args.account, 'wxid_me')
+  for (const key of ['type', 'query', 'limit', 'offset']) {
+    assert.equal(key in call.args, false, `不该带 ${key}（筛选/搜索在页面这一侧做）`)
+  }
+  assert.equal(view.contacts.length, 1)
+  assert.deepEqual(view.counts, { friend: 1, group: 0, official: 0, former_friend: 0, blocked: 0 })
+  assert.equal(view.total, 1)
+  assert.equal(view.hasMore, false)
+  assert.deepEqual(view.self, { talker: 'wxid_me', name: '我' })
+})
+
+test('contacts：读成功后落一份按账号的缓存，带 savedAt', async () => {
+  const cache = memoryCache()
+  const sidecar = fakeSidecar({ live_contacts: () => textBlock(contactsPayload([contactRow()])) })
+  const data = createData({ sidecar, cache, log: () => {} })
+  await data.contacts('wxid_me')
+  const saved = cache.saved.get('wxid_me/contacts')
+  assert.ok(saved, '要写进 <账号>/contacts')
+  assert.equal(saved.value.contacts.length, 1)
+  assert.ok(Number.isFinite(saved.value.savedAt))
+})
+
+test('contacts：refresh:false 只给缓存，不打侧车（侧车没起来也能翻上次的通讯录）', async () => {
+  const cache = memoryCache()
+  const first = createData({
+    sidecar: fakeSidecar({ live_contacts: () => textBlock(contactsPayload([contactRow()])) }),
+    cache,
+    log: () => {},
+  })
+  await first.contacts('wxid_me')
+  // 第二次：侧车每次调用都抛（模拟没起来），但只是读缓存，不该走到它。
+  const sidecar = fakeSidecar({ live_contacts: () => { throw new SidecarError('ERROR: EnvError: 微信未运行', { code: 'tool_error' }) } })
+  const second = createData({ sidecar, cache, log: () => {} })
+  const view = await second.contacts('wxid_me', { refresh: false })
+  assert.equal(sidecar.calls.length, 0, 'refresh:false 不该打侧车')
+  assert.equal(view.contacts.length, 1)
+  assert.ok(Number.isFinite(view.savedAt), '要能说「这是 X 分钟前的」')
+})
+
+test('contacts：refresh:false 但没有缓存 → 照常打侧车（不是空通讯录）', async () => {
+  const sidecar = fakeSidecar({ live_contacts: () => textBlock(contactsPayload([contactRow()])) })
+  const data = createData({ sidecar, cache: memoryCache(), log: () => {} })
+  const view = await data.contacts('wxid_me', { refresh: false })
+  assert.equal(sidecar.calls.length, 1)
+  assert.equal(view.contacts.length, 1)
+})
+
+test('contacts：缓存写失败不影响这次读取（数据已经在手上）', async () => {
+  const logs = []
+  const sidecar = fakeSidecar({ live_contacts: () => textBlock(contactsPayload([contactRow()])) })
+  const data = createData({
+    sidecar,
+    cache: { read: () => null, write: () => { throw new Error('磁盘满了') } },
+    log: (line) => logs.push(line),
+  })
+  const view = await data.contacts('wxid_me')
+  assert.equal(view.contacts.length, 1)
+  assert.ok(logs.some((line) => line.includes('缓存写入失败')), `要留一行日志：${logs.join(' / ')}`)
+})
+
+test('contacts：侧车失败抛出去，码原样保留（页面按码说「微信没运行」）', async () => {
+  const data = createData({
+    sidecar: fakeSidecar({
+      live_contacts: () => textBlock({
+        ok: false,
+        error_code: 'env_not_ready',
+        detail: '环境前置检查未通过',
+        suggestion: '打开微信',
+        stage: 'live:env',
+      }),
+    }),
+    cache: CACHE,
+    log: () => {},
+  })
+  await assert.rejects(() => data.contacts('wxid_me'), (err) => {
+    assert.equal(err.error_code, 'env_not_ready')
+    assert.match(err.message, /环境前置检查未通过/)
+    assert.match(err.message, /读取通讯录/, '要说清是哪一步')
+    return true
+  })
+})
+
+test('contacts：侧车回 ok 但没有 contacts 数组 → 抛，不是「0 个联系人」', async () => {
+  const data = createData({
+    sidecar: fakeSidecar({ live_contacts: () => textBlock({ ok: true, account: 'wxid_me', counts: { friend: 0 } }) }),
+    cache: memoryCache(),
+    log: () => {},
+  })
+  await assert.rejects(() => data.contacts('wxid_me'), /contacts/)
+})
+
+test('contacts：缺 account 是 bad_args，不悄悄读当前选中的号', async () => {
+  const sidecar = fakeSidecar({})
+  const data = createData({ sidecar, cache: CACHE, log: () => {} })
+  await assert.rejects(() => data.contacts(''), (err) => {
+    assert.equal(err.code, 'bad_args')
+    return true
+  })
+  assert.equal(sidecar.calls.length, 0)
+})

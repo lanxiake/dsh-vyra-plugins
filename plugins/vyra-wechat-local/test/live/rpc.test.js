@@ -452,3 +452,78 @@ test('缺 account 的读 op 是 bad_args（不悄悄读当前选中的号）', a
   assert.match(payload.detail, /账号/)
 })
 
+// ---------------------------------------------------------------------------
+// 通讯录：`contacts.list` 只是 `data.contacts()` 的转接。
+//
+// 钉三件事：每次读都带 `account` 打侧车（多开时不能读当前选中的号）、返回值就是 data、
+// **侧车失败还原成顶层信封**（页面要显示「微信没运行」，不是「没有联系人」）。
+// ---------------------------------------------------------------------------
+
+const CONTACT_ROW = {
+  talker: 'wxid_a',
+  name: '小王',
+  remark: '',
+  alias: 'wang',
+  type: 'friend',
+  isFriend: true,
+  deleted: false,
+  basis: 'local_type=1',
+  memberCount: null,
+  memberCountKnown: null,
+}
+
+test('contacts.list 带 account 打 live_contacts，把归一后的载荷交出去', async () => {
+  const sidecar = liveSidecar({
+    live_contacts: {
+      ok: true,
+      account: 'wxid_me',
+      self: { talker: 'wxid_me', name: '我' },
+      contacts: [CONTACT_ROW, { ...CONTACT_ROW, talker: 'room@chatroom', name: '项目群', type: 'group', memberCount: 12, memberCountKnown: true }],
+      counts: { friend: 1, group: 1, official: 0, former_friend: 0, blocked: 0 },
+      total: 2,
+      offset: 0,
+      limit: 0,
+    },
+  })
+  const seen = []
+  const wrapped = {
+    async rawCall(tool, args) {
+      seen.push({ tool, args })
+      return sidecar.rawCall(tool, args)
+    },
+  }
+  const rpc = createLiveRpc({ sidecar: wrapped, log: () => {} })
+  const payload = await callWith(rpc, request({ op: 'contacts.list', args: { account: 'wxid_me' } }))
+  assert.equal(payload.ok, true)
+  assert.equal(seen[0].tool, 'live_contacts')
+  assert.equal(seen[0].args.account, 'wxid_me')
+  assert.equal(payload.data.contacts.length, 2)
+  assert.deepEqual(payload.data.counts, { friend: 1, group: 1, official: 0, former_friend: 0, blocked: 0 })
+  assert.equal(payload.data.groups.group.length, 1, '分组也一起算好，页面不用再算一遍')
+})
+
+test('contacts.list 的侧车失败还原成顶层信封，页面不会显示成「没有联系人」', async () => {
+  const rpc = createLiveRpc({
+    sidecar: liveSidecar({ live_contacts: new SidecarError('ERROR: EnvError: 环境前置检查未通过：微信未运行', { code: 'tool_error' }) }),
+    log: () => {},
+  })
+  const payload = await callWith(rpc, request({ op: 'contacts.list', args: { account: 'wxid_me' } }))
+  assert.equal(payload.ok, false)
+  assert.equal(payload.error_code, 'env_not_ready')
+  assert.match(payload.detail, /微信未运行/)
+  assert.equal('contacts' in payload, false, '失败信封里没有 contacts：页面不可能把它当空列表')
+})
+
+test('contacts.list 缺 account 是 bad_args，且不打侧车', async () => {
+  const calls = []
+  const rpc = createLiveRpc({
+    sidecar: { async rawCall(tool) { calls.push(tool); return [{ type: 'text', text: '{}' }] } },
+    log: () => {},
+  })
+  const payload = await callWith(rpc, request({ op: 'contacts.list', args: {} }))
+  assert.equal(payload.ok, false)
+  assert.equal(payload.error_code, 'bad_args')
+  assert.match(payload.detail, /账号/)
+  assert.deepEqual(calls, [], '参数不对就不该惊动侧车')
+})
+

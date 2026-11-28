@@ -162,7 +162,7 @@ export function createLiveRpc({ sidecar, callJson, log, cache } = {}) {
    * `ctx` 是 `{ sidecar, callJson, cache, log, data }`，所以 handler 不必闭包捕获这些依赖。
    * `ping` / 界面状态 `ui.get`、`ui.set`，以及聊天页的读 op（`sessions.list` / `history.read` /
    * `search` / `unread.list`）与聊天页的四件事（`transcribe.voice` / `voice.model` /
-   * `send.preview` / `send.confirm`）。
+   * `send.preview` / `send.confirm`）；通讯录页的 `contacts.list`。
    */
   const handlers = {
     ping: async () => ({ pong: true }),
@@ -213,6 +213,16 @@ export function createLiveRpc({ sidecar, callJson, log, cache } = {}) {
 
     /** 未读会话。`args: { account }`。 */
     'unread.list': async (args) => data().unread(args?.account),
+
+    /**
+     * 通讯录（五类 + 全库条数）。`args: { account, refresh? }`。
+     *
+     * `refresh: false` = 先只给缓存（侧车没起来时也能翻阅上次读到的通讯录）；
+     * 缺省（不带 / `true`）就照常打侧车并刷新缓存。返回值见 `data.js` 的 `contacts()`。
+     * 失败**抛**（`env_not_ready` / `db_error` …），页面走 `FailureReport`，
+     * 绝不显示成「没有联系人」——那是设计文档 §8 禁止的「失败伪装成空结果」。
+     */
+    'contacts.list': async (args) => data().contacts(args?.account, { refresh: args?.refresh !== false }),
 
     // —— 聊天页的四件事：转写、语音模型、发送（预览 / 真发）。 ——
 
