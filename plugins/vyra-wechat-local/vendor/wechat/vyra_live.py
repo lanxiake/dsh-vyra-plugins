@@ -1619,6 +1619,335 @@ def tool_reports(args):
 
 
 # ---------------------------------------------------------------------------
+# live_footprint —— 我的足迹页（Task 13）
+#
+# 一句话：**这段时间里「我」发了什么、发在哪、在群里被谁 @ 了**。
+#
+# 它只回答一件事，但这件事必须从**一遍扫描**里数出来：
+#   * `total`       我发的条数（页面那句「这段时间你一共发了 N 条」）；
+#   * `byDay`       每天我发了多少（页面画一条小柱：哪天最活跃）；
+#   * `byTalker`    我在哪些会话里发过、各多少（「都在哪说」）；
+#   * `mentions`    我发的群消息里带 `@某人` 的条数（页面按天列出来，让人一眼看到「这一周我点了几次人」）；
+#   * `atAll`       其中 @ 全员的有几条（那不是「点人」，单独说）。
+#
+# ## 为什么「我发的」只能在侧车判定
+#
+# `real_sender_id` 指向那张分片的 `Name2Id.rowid`（`_sender_map`）。解出来的 user_name 等于
+# `self_wxid()` 才算我发的——这与 `live_stats` 的 `mine` 是**同一个判据**，两页的数字才可能对得上。
+# 系统消息（10000）不进：它们没有 sender，任何时候都不是「我发的」。
+#
+# ## 正文只读**我自己的**那几条
+#
+# 要判「@ 了谁」「是不是 @ 全员」就得读正文，而读正文要解压（`core._render`）比只数条数贵。
+# 所以正文**只在我发的那几行上读**：整库扫一遍、但只为「我发的」这一段掏正文——足迹页要的
+# 正好就是它，别人的正文一句都不需要。读不懂的（`_render` 抛）单独记在 `textSkipped` 里，
+# 不猜、也不让它把一条消息从计数里抹掉（计数不看正文）。
+#
+# ## @ 的判据与 Host 侧逐条对齐
+#
+# `lib/live/footprint.js` 的 `splitMentions()` 决定页面上怎么高亮；这里决定「这一条算不算 @」。
+# 两边必须给同一个答案，否则会出现「按天列表说这条 @ 了人、正文里却一个黄块都没有」。
+# 口径（都来自真实的误判）：
+#   * `@` 后面紧跟名字（汉字 / 字母 / 数字 / `_` / `-`），且以**汉字或字母**开头；
+#   * `@` **紧贴**在字母数字后面的是邮箱（`a@b.com`），不是 @ 人（汉字不算：`你好@我` 是真 @）；
+#   * `@全体成员` / `@所有人` 是叫全员，归 `atAll`，不算「点人」。
+#
+# ## 诚实性（与其它页面同一条）
+#
+# 某张表读不了 / 某会话撞了上限：`total` 是 `None`、`totalExact` 为假、被截断的会话点名。
+# **不猜一个数**，也不把「这一批」说成「这段时间」。
+# ---------------------------------------------------------------------------
+
+# 每个会话表最多读多少行（护栏）。与 `_STATS_PER_TALKER_CAP` 同一个量级：足迹页的语料是
+# 「一个人在一段时间里说的话」，撞到它说明这台机器的库形态异常，那时如实报「没扫全」。
+_FOOTPRINT_PER_TALKER_CAP = 200000
+
+# 「都在哪说」最多给几家（页面一屏；`talkersPartial` 说明还有）。
+_FOOTPRINT_TOP_TALKERS = 30
+
+
+def _footprint_patterns():
+    """`(@名字)` 与 `(@全员)` 两个正则。惰性编译（模块顶层保持零副作用，见文件头）。
+
+    `\\p{Han}` 要 `re` 的 Unicode 模式（Python 3 默认就是），它只认汉字：`@张三` 命中、
+    `@100` 不命中，与 Host 侧 `lib/live/footprint.js` 的 `MENTION_RUN` 同一个口径。
+    """
+    global _FOOTPRINT_MENTION, _FOOTPRINT_ALL
+    if _FOOTPRINT_MENTION is None:
+        import re
+        # 名字以汉字或字母开头：`@100 元` 是价签不是人。
+        _FOOTPRINT_MENTION = re.compile(r"@[A-Za-z\u4e00-\u9fff][A-Za-z0-9_\-\u4e00-\u9fff]*")
+        _FOOTPRINT_ALL = re.compile(r"@(?:全体成员|所有人)")
+    return _FOOTPRINT_MENTION, _FOOTPRINT_ALL
+
+
+_FOOTPRINT_MENTION = None
+_FOOTPRINT_ALL = None
+
+# `@` 紧贴在这个字符后面就是邮箱（`a@b.com`、`wxid_abc@chatroom`）。汉字**不在**里面：
+# 「你好@我」是微信里最常见的群内回话写法，把它判成邮箱，整页的 @ 就一个都不亮了。
+_FOOTPRINT_EMAIL_BEFORE = None
+
+# 群里正文的发送人前缀：`wxid_xxx:\n` / `wxid_xxx: ` / `显示名:\n`。与页面 `stripSenderPrefix`
+# 同一版判据（只剥第一行的「前缀 + 分隔」，剥不掉就原样留着）。
+_SENDER_PREFIX = None
+
+
+def _sender_prefix_re():
+    global _SENDER_PREFIX
+    if _SENDER_PREFIX is None:
+        import re
+        _SENDER_PREFIX = re.compile(r"\A[^\s:]{1,40}:(?:[ \t]*\n|[ \t]+)")
+    return _SENDER_PREFIX
+
+
+def _footprint_email_before():
+    global _FOOTPRINT_EMAIL_BEFORE
+    if _FOOTPRINT_EMAIL_BEFORE is None:
+        import re
+        _FOOTPRINT_EMAIL_BEFORE = re.compile(r"[A-Za-z0-9]")
+    return _FOOTPRINT_EMAIL_BEFORE
+
+
+def _footprint_match(text):
+    """一条正文 → `(page 上高亮的 @ 个数, 是否 @ 全员)`（与 `splitMentions` 同口径）。
+
+    `@全员` 的命中**不**计入个数：页面上它是单独一句「这条 @ 了全体成员」，不是黄块。
+
+    ⚠️ 群里正文是 `wxid_b:\\n@我 一下`（发送人前缀 + 换行）。`@` 紧贴的前一个字符是
+    `\\n`，而邮箱判据（字母数字）对 `\\n` **不成立**，于是「前缀 + 换行 + @」会被当成真 @。
+    前缀那一行必须先剥掉（与页面 `normalizeContent` 的 `stripSenderPrefix` 同一条）。
+    """
+    if not text or "@" not in text:
+        return 0, False
+    body = _sender_prefix_re().sub("", text, count=1) if text[:1] else text
+    mention_re, all_re = _footprint_patterns()
+    email = _footprint_email_before()
+    at_all = False
+    for m in all_re.finditer(body):
+        before = body[m.start() - 1] if m.start() > 0 else ""
+        if not before or not email.match(before):
+            at_all = True
+            break
+    count = 0
+    for m in mention_re.finditer(body):
+        before = body[m.start() - 1] if m.start() > 0 else ""
+        if before and email.match(before):
+            continue                       # 邮箱：`a@b.com` 的 `@b`
+        if m.group(0)[1:] in ("全体成员", "所有人"):
+            continue                       # 叫全员：归 atAll
+        count += 1
+    return count, at_all
+
+
+def _footprint_query(tbl, where):
+    """一个会话表的取数 SQL：要判「我发的」+ 判 @，所以带发送人与正文两列。
+
+    ⚠️ 列序与 `_report_query` 一致（`ct, lt, sid, lid, content`），必须与下面循环的解包逐位对上。
+    第一版把 `message_content` 写在 `local_id` 前面，于是每一条的 `local_id` 都拿到了正文，
+    `int(lid)` 当场 `ValueError`——整个工具回 `db_error`，足迹页一条也画不出来
+    （`vyra_live_footprint_test.py` 用真 sqlite 钉住了这一条，它在那之前是绿的假象）。
+    """
+    return ("select create_time, local_type, real_sender_id, local_id, message_content"
+            " from [%s]%s order by create_time desc, local_id desc limit ?" % (tbl, where))
+
+
+def _footprint_scan(since, until, cap):
+    """扫**全部分片的所有会话表**，只记「我发的」那几条 → `(agg, scanned)`。
+
+    `agg` = `{total, by_day: {日: 条数}, by_talker: {talker: 条数}, by_talker_name: {talker: 名},
+              by_hour: [24], mentions: {日: 个数}, at_all: {日: 条数}, text_skipped: 条数}`
+    `scanned` = `{tables_total, tables_queried, tables_failed, capped_talkers, rows, error}`
+
+    截断按**会话**记账（与 `live_stats` 同一条）：某张表恰好读到 `cap` 行，就分不清「正好这么多」
+    与「还有更早的」，一律算撞上限——宁可多报一次「不全」。
+
+    **读不了**（分片打不开 / 整张表查询失败）不是「那一批」，是「不知道」：把原因放进
+    `scanned["error"]` 交给调用方，让它回 `db_error`。这一条是被真实数据打出来的——
+    第一版把四列的取数结果按五列解包，每条都 `ValueError`，而外面 `except Exception: continue`
+    把它压成了「这次只数了每个会话最近的一段」：用户看到的是**空足迹**加一句错话。
+    """
+    me = core.self_wxid()
+    nm = core.names()
+    by_tbl = {core.tbl_of(u): u for u in nm}
+    scanned = {"tables_total": 0, "tables_queried": 0, "tables_failed": 0,
+               "capped_talkers": [], "rows": 0, "error": ""}
+    by_day, by_talker, by_talker_name = {}, {}, {}
+    mentions_day, atall_day = {}, {}
+    by_hour = [0] * 24
+    seen = set()
+    total = 0
+    text_skipped = 0
+
+    conds, params = [], []
+    if since:
+        conds.append("create_time >= ?")
+        params.append(since)
+    if until:
+        conds.append("create_time <= ?")
+        params.append(until)
+    where = (" where " + " and ".join(conds)) if conds else ""
+
+    for path in core._cache["msg"]:
+        tables = core._cache["tables"].get(path) or ()
+        scanned["tables_total"] += len(tables)
+        if not tables:
+            continue
+        try:
+            conn = _stats_connect(path)
+        except Exception as e:
+            scanned["tables_failed"] += len(tables)
+            scanned["error"] = "打开分片失败：%s: %s" % (type(e).__name__, e)
+            continue
+        senders = (core._cache.get("senders") or {}).get(path) or {}
+        try:
+            for tbl in tables:
+                talker = by_tbl.get(tbl)
+                if not talker:
+                    # 反解不出会话名（不在通讯录里的历史会话）：它的消息不进来，但要说「没扫全」。
+                    scanned["tables_failed"] += 1
+                    continue
+                try:
+                    rows = conn.execute(_footprint_query(tbl, where),
+                                        params + [cap]).fetchall()
+                except Exception as e:
+                    scanned["tables_failed"] += 1
+                    scanned["error"] = "读 %s 失败：%s: %s" % (tbl, type(e).__name__, e)
+                    continue
+                scanned["tables_queried"] += 1
+                if len(rows) >= cap:
+                    scanned["capped_talkers"].append(talker)
+                scanned["rows"] += len(rows)
+                for ct, lt, sid, lid, content in rows:
+                    ct = int(ct or 0)
+                    lid = int(lid or 0)
+                    # 唯一键是（会话 talker, localId）：每个会话各自从 1 编 `local_id`，
+                    # 两个会话撞号是常态（与 `stats.js` 规则 1 同一条）。
+                    sender = senders.get(sid, "") if sid is not None else ""
+                    ty = int(lt or 0) & 0xFFFFFFFF
+                    if ty == _SYSTEM_TYPE or not sender or sender != me:
+                        continue          # 只看我发的；系统消息任何时候都不是「我发的」
+                    # 「都在哪说」按**会话**归账（真库里一张表就是一个会话）。不能拿 `sender` 当键：
+                    # 走到这一行时 `sender` 恒等于 `me`（上面刚过滤过），所有私聊会并成「我」。
+                    where_key = talker  # 一张表就是一个会话：私聊的表名已经是对收信人取的 md5
+                    where_name = nm.get(where_key, where_key)
+                    key = "%s\u0000%s\u0000%d" % (where_key, path, lid)
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    total += 1
+                    y, m, d, hour, _weekday = _shanghai_parts(ct)
+                    day = "%04d-%02d-%02d" % (y, m, d)
+                    days0 = day
+                    by_day[day] = by_day.get(day, 0) + 1
+                    by_hour[hour] += 1
+                    by_talker[where_key] = by_talker.get(where_key, 0) + 1
+                    by_talker_name.setdefault(where_key, where_name)
+                    try:
+                        # 正文列在**旧库**里是 TEXT、新库是 BLOB：`core._render` 的 `decode()`
+                        # 对非 bytes 走 `str(b).encode()`，于是 `wxid_me` 会被当成编码名——
+                        # 一条 TEXT 正文就让整条消息从 @ 统计里消失。先规整成 bytes。
+                        text = core._render(ty, content.encode("utf-8")
+                                            if isinstance(content, str) else content)
+                    except Exception:
+                        # 解不开就**只**少一次 @ 判定：计数已经算上了，这条不会凭空消失。
+                        text_skipped += 1
+                        continue
+                    count, at_all = _footprint_match(text)
+                    if count:
+                        mentions_day[days0] = mentions_day.get(days0, 0) + count
+                    if at_all:
+                        atall_day[days0] = atall_day.get(days0, 0) + 1
+        finally:
+            conn.close()
+
+    return {
+        "total": total,
+        "by_day": dict(sorted(by_day.items())),
+        "by_talker": sorted(by_talker.items(), key=lambda kv: (-kv[1], kv[0])),
+        "by_talker_name": by_talker_name,
+        "by_hour": by_hour,
+        "mentions": dict(sorted(mentions_day.items())),
+        "at_all": dict(sorted(atall_day.items())),
+        "text_skipped": text_skipped,
+    }, scanned
+
+
+def tool_footprint(args):
+    """我的足迹：**一次扫描**给出我在这段时间里发了多少、发在哪、被谁 @ 了。
+
+    参数（都可省）：`since` / `until`（Unix 秒，**闭区间**；页面用 `lib/live/time-range.js`
+    算）、`cap`（每个会话最多读多少行，缺省 `_FOOTPRINT_PER_TALKER_CAP`——测试用它把
+    「撞上限」这条路走通）。
+
+    返回：`{ok, account, since, until, total, totalExact, truncated, truncatedTalkers,
+    scanned, generatedAt}`，外加：`byDay`（我只在哪几天说了话）、`byHour`（24 桶）、
+    `byTalker`（`[{talker, name, count}]`，条数降序）、`talkersPartial`、`mentions`
+    （每天我被 @ 的个数）、`atAll`（每天 @ 全员几条）、`textSkipped`（正文读不懂的条数）。
+
+    **不完整时 `total` 是 `None`**：页面据此说「这一批」，绝不把手上这份说成「这段时间」。
+    「一条都没发」照样返回 `ok: True`：那不是失败。
+    """
+    args = args or {}
+    since = _int_arg(args, "since", 0)
+    until = _int_arg(args, "until", 0)
+    cap = _int_arg(args, "cap", _FOOTPRINT_PER_TALKER_CAP)
+    # 逐个判而不是 `None in (...)`：`since=0` 是**合法输入**（不限），这一行要一眼就能看出
+    # 「只挡 None、不挡 0」——被误判成参数错误时，页面进来就报 bad_args。
+    if since is None or until is None or cap is None:
+        return live_fail("bad_args", "since / until / cap 必须是整数",
+                         "since 与 until 是 Unix 秒（闭区间）；cap 是每个会话最多读多少行。")
+    if since < 0 or until < 0:
+        return live_fail("bad_args", "since / until 不能是负数", "这两项是 Unix 秒；不传就是不限。")
+    if cap <= 0:
+        cap = _FOOTPRINT_PER_TALKER_CAP
+    if since and until and since > until:
+        return live_fail("bad_args", "since（%d）晚于 until（%d）" % (since, until),
+                         "开始时间要早于或等于结束时间；页面用的是闭区间。")
+
+    try:
+        core._refresh()
+    except core.EnvError as e:
+        return live_fail("env_not_ready", str(e),
+                         "确认微信已登录、数据目录可读，然后重试。", "live:env")
+    except Exception as e:      # 找库本身出错（权限 / 盘不见了）也是环境问题
+        return live_fail("env_not_ready", "%s: %s" % (type(e).__name__, e),
+                         "确认微信已登录、数据目录可读，然后重试。", "live:env")
+    me = core.self_wxid()
+
+    try:
+        agg, scanned = _footprint_scan(since, until, cap)
+    except Exception as e:
+        return live_fail("db_error", "扫描消息库失败：%s: %s" % (type(e).__name__, e),
+                         "确认微信正在运行；若一直失败，重启微信后再试。", "live:db")
+
+    capped = sorted(t for t in scanned["capped_talkers"] if t)
+    exact = not capped and not scanned["tables_failed"]
+    names = core.names()
+    talkers = agg["by_talker"]
+    return {
+        "ok": True, "account": me,
+        "since": since, "until": until,
+        # 不完整时**猜一个数比给 None 糟得多**：页面据此把「一共 N 条」说成「这一批」。
+        "total": agg["total"] if exact else None,
+        "totalExact": exact,
+        "truncated": bool(capped),
+        "truncatedTalkers": capped,
+        "byDay": agg["by_day"],
+        "byHour": agg["by_hour"],
+        "byTalker": [{"talker": t, "name": names.get(t, t), "count": c}
+                     for t, c in talkers[:_FOOTPRINT_TOP_TALKERS]],
+        "talkersPartial": len(talkers) > _FOOTPRINT_TOP_TALKERS,
+        "mentions": agg["mentions"],
+        "atAll": agg["at_all"],
+        "textSkipped": agg["text_skipped"],
+        "scanned": {key: scanned[key] for key in
+                    ("tables_total", "tables_queried", "tables_failed", "rows")},
+        "generatedAt": int(time.time()),
+    }
+
+
+# ---------------------------------------------------------------------------
 # DISPATCH
 # ---------------------------------------------------------------------------
 
@@ -1632,7 +1961,8 @@ DISPATCH = {
     "live_stats": tool_stats,
     # 年度报告（Task 12）：可用年份 / 某一年的一屏数字 / 双人对比。
     "live_reports": tool_reports,
+    # 我的足迹（Task 13）：一次扫描给出我发的那些消息 + 被 @ 的个数。
+    "live_footprint": tool_footprint,
     # 以下由后续任务填充；在那之前如实返回 not_ready，而不是空成功。
-    "live_footprint": _not_ready("live_footprint"),
     "live_sns_annual": _not_ready("live_sns_annual"),
 }

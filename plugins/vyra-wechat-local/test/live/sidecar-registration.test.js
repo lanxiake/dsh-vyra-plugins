@@ -179,3 +179,30 @@ test('live_media_index：截断按会话点名、读不到的文件不计成 siz
     assert.ok(res.log.includes(`ok: ${name}`), `没有通过：${name}`)
   }
 })
+
+test('live_footprint：只数我发的、取数列序与解包对齐、TEXT 正文能解、@ 口径与页面一致（真 SQL）', (t) => {
+  // 这一页的错法全是**静默**的：列序错位时整个工具回 db_error、正文是 TEXT 时那条的 @ 直接
+  // 消失、`since=0`（不限）被当成参数错误——三种都在页面上长得像「这段时间就是这样」。
+  // 用临时 sqlite 分片（真 SQL、真循环、表名照 `tbl_of` 取 md5）钉住。
+  const script = join(vendor, 'vyra_live_footprint_test.py')
+  assert.ok(existsSync(script), '缺少 vendor/wechat/vyra_live_footprint_test.py')
+  if (pythonCandidates().length === 0) {
+    t.skip('本机没有 uv 也没有 python，跳过我的足迹单测')
+    return
+  }
+  const res = runPython(script)
+  if (!res.ok) assert.fail(`我的足迹单测失败：\n${res.log}`)
+  assert.match(res.log, /^OK: \d+/m, `${res.label} 没有打印 OK 行`)
+  for (const name of [
+    'test_counts_only_my_messages',
+    'test_private_chats_are_filed_under_the_other_person',
+    'test_mentions_follow_the_page_rules',
+    'test_text_column_is_decoded',
+    'test_query_columns_match_the_loop',
+    'test_incomplete_is_null_not_zero',
+    'test_time_window_is_closed_and_zero_means_unlimited',
+    'test_duplicate_local_ids_across_chats_do_not_collide',
+  ]) {
+    assert.ok(res.log.includes(`ok: ${name}`), `没有通过：${name}`)
+  }
+})
