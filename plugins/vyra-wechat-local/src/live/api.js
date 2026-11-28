@@ -8,6 +8,8 @@
 //   `deleteMedia(account, { talker, localId, ts })` /
 //   `snsTimeline(account, { usernames, keyword, since, until, limit, offset })` /
 //   `snsUsernames(account)` /
+//   `analytics(account)` / `analyticsRefresh(account, { since, until, excluded, range })` /
+//   `analyticsExclude(account, { since, until, excluded, range })` /
 //   `transcribe(account, { talker, localId, ts })` / `voiceModel(account, { action })` /
 //   `sendPreview(account, { talker, text })` / `sendConfirm(account, { talker, text })`。
 //
@@ -205,8 +207,70 @@ export async function snsUsernames(account, { signal } = {}) {
 }
 
 /**
- * 本机微信账号清单（设置页的 `accounts` op，来自侧车 `list_accounts`）。
+ * 聊天分析的**范围参数**：`since` / `until` 是 Unix 秒、闭区间（由 `time-range.js` 算），
+ * `range` 原样存进缓存（「上次分析于」那一句要显示范围）。空 / 坏值一律不放进请求。
+ */
+function analyticsArgs({ since, until, excluded, range } = {}) {
+  const args = {}
+  if (Number.isSafeInteger(since) && since > 0) args.since = since
+  if (Number.isSafeInteger(until) && until > 0) args.until = until
+  if (Array.isArray(excluded)) args.excluded = excluded.filter((talker) => typeof talker === 'string' && talker)
+  if (range && typeof range === 'object') {
+    args.range = {
+      start: range.start,
+      end: range.end,
+      preset: range.preset,
+      startDay: range.startDay,
+      endDay: range.endDay,
+      days: range.days,
+    }
+  }
+  return args
+}
+
+/**
+ * 上次的分析（`analytics.get`）→ `{ cached }`。
  *
+ * **只读缓存**：这就是欢迎页那句「上次分析于 X」的来源。它不打侧车——否则一进页面
+ * 缓存就被刷新，「上次分析于」永远等于「刚才」，那句话也就没有意义了。
+ * `cached` 是 `null | { savedAt, range, excluded, stats }`；`stats` 已经过一次排除，
+ * 拿到的就是最终数字（页面不再算第二遍）。
+ *
+ * @param {string} account
+ */
+export function analytics(account, { signal } = {}) {
+  return liveRpc('analytics.get', { account }, { signal })
+}
+
+/**
+ * 新的分析（`analytics.refresh`）：扫一遍、按 `excluded` 真的扣掉、**落盘**。
+ *
+ * 返回 `{ savedAt, range, excluded, stats, completeness, cached: false, cacheError }`：
+ *   - `stats.total` **可能是 `null`**（这次没扫全）——页面据此说「这一批」，绝不补成 0；
+ *   - `completeness.note` 是「这次没扫全」那一句（完整时是空串）；
+ *   - `cacheError` 非空表示「统计出来了、但没存下来」：数据照常显示，只是下次进来
+ *     没有「上次分析于」。
+ *
+ * 失败抛 `LiveError`（`env_not_ready` / `db_error` …）：页面必须说「微信没运行」，
+ * 而不是画一张「这段时间没有消息」的空图。
+ *
+ * @param {string} account
+ * @param {{ since?: number, until?: number, excluded?: string[], range?: object, signal?: AbortSignal }} [options]
+ */
+export function analyticsRefresh(account, options = {}, { signal } = {}) {
+  return liveRpc('analytics.refresh', { account, ...analyticsArgs(options) }, { signal })
+}
+
+/**
+ * 改排除表并按**同一个范围**重算（`analytics.exclude`）。
+ * `excluded` 必须给（空数组 = 什么都不排除）；不给 Host 会回 `bad_args`，不会猜成「清空」。
+ */
+export function analyticsExclude(account, options = {}, { signal } = {}) {
+  return liveRpc('analytics.exclude', { account, ...analyticsArgs(options) }, { signal })
+}
+
+/**
+ * 本机微信账号清单（设置页的 `accounts` op，来自侧车 `list_accounts`）。
  * 返回 `{ active, accounts: [{ wxid, dir, root, running, pid, hwnd, source }], instances }`。
  * 侧车不可用时它也会失败——但**选账号**这一件事不该被侧车的状态拖死：
  * 没有账号清单时页面显示「读不到账号」，而不是假装只有一个号。

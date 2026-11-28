@@ -15,6 +15,7 @@
 // `error_code` 取 `err.code`。
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
+import { createAnalytics } from './analytics-data.js'
 import { createCache } from './cache.js'
 import { createData } from './data.js'
 import { envelopeFromError } from './envelope.js'
@@ -158,6 +159,24 @@ export function createLiveRpc({ sidecar, callJson, log, cache } = {}) {
   }
 
   /**
+   * 分析页的数据门面（`analytics-data.js`）：**惰性建**，与 `data()` 同一个理由——
+   * 分发层与界面状态的测试不给侧车，只有真用到 `analytics.*` 时才需要它。
+   *
+   * 注意它**不经过 `data()`**：分析页有自己的缓存策略（缓存是「上次分析」而不是「最新」），
+   * 混进门面会让两种策略长在一起。
+   */
+  let analysis = null
+  function analytics(ctx) {
+    if (analysis === null) {
+      if (!sidecar || typeof sidecar.rawCall !== 'function') {
+        throw new Error('微信侧车还没就绪：聊天分析需要侧车')
+      }
+      analysis = createAnalytics({ sidecar, cache: ctx?.cache ?? store, log: say })
+    }
+    return analysis
+  }
+
+  /**
    * op 表：`op 名 -> async (args, ctx) => data`。
    * `ctx` 是 `{ sidecar, callJson, cache, log, data }`，所以 handler 不必闭包捕获这些依赖。
    * `ping` / 界面状态 `ui.get`、`ui.set`，以及聊天页的读 op（`sessions.list` / `history.read` /
@@ -280,6 +299,38 @@ export function createLiveRpc({ sidecar, callJson, log, cache } = {}) {
     /** 发过朋友圈的人（好友筛选条的候选）。`args: { account }` → `{ usernames: [...] }`。 */
     'sns.usernames': async (args) => data().snsUsernames(args?.account),
 
+    // —— 聊天分析页（Task 11）：一次扫表 + 缓存 + 排除。 ——
+    //
+    // 三条 op 的分工是**刻意的**（见 `lib/live/analytics-data.js` 文件头）：
+    //   get     只读缓存（「上次分析于 X」），不打侧车——否则那句话永远等于「刚才」；
+    //   refresh 真扫一遍并落盘；
+    //   exclude 换一份排除表、**按同一个范围重扫**（一个会话贡献多少条，只有扫的那遍知道）。
+    //
+    // 失败**抛**（`env_not_ready` / `db_error` …），页面走 `FailureReport`——绝不显示成
+    // 「这段时间没有消息」。
+
+    /** 上次的分析（缓存）。`args: { account }` → `{ cached: null | {savedAt, range, excluded, stats} }`。 */
+    'analytics.get': async (args, ctx) => analytics(ctx).get(args?.account),
+
+    /** 新的分析。`args: { account, since?, until?, excluded?, range? }` → 与 `get` 的 `cached` 同形。 */
+    'analytics.refresh': async (args, ctx) => analytics(ctx).refresh(args?.account, {
+      since: args?.since,
+      until: args?.until,
+      excluded: args?.excluded,
+      range: args?.range,
+    }),
+
+    /**
+     * 改排除表并按同一范围重算。`args: { account, since?, until?, excluded: string[], range? }`。
+     * `excluded` **必须给**（空数组 = 什么都不排除）；不给是 `bad_args`，不猜成「清空」。
+     */
+    'analytics.exclude': async (args, ctx) => analytics(ctx).exclude(args?.account, {
+      since: args?.since,
+      until: args?.until,
+      excluded: args?.excluded,
+      range: args?.range,
+    }),
+
     // —— 聊天页的四件事：转写、语音模型、发送（预览 / 真发）。 ——
 
     /**
@@ -391,6 +442,9 @@ export function createLiveRpc({ sidecar, callJson, log, cache } = {}) {
     cache: store,
     get data() {
       return facade
+    },
+    get analytics() {
+      return analysis
     },
   }
 }

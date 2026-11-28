@@ -724,4 +724,194 @@ test('media.delete 缺 talker / localId 是 bad_args（不是「删掉了」）'
   }
 })
 
+// ---------------------------------------------------------------------------
+// 聊天分析：`analytics.get` / `analytics.refresh` / `analytics.exclude`
+//
+// 分发这一层要钉的是三件页面与评审都盯着的事：
+//   1. `get` **不打侧车**（缓存就是「上次分析于 X」，它不会因为进页面而变成「刚才」）；
+//   2. `refresh` / `exclude` 真的把时间窗与**排除表**交给 `live_stats`，并把侧车给的
+//      按会话拆分（`exclusions`）真的扣到数字里——排除之后总数变小；
+//   3. 缓存落在 `<profile>/wechat-local/live-cache/<账号>/analytics.json`，
+//      再 `get` 回来是同一份；侧车失败仍是顶层信封，不会变成「这段时间没有消息」。
+// ---------------------------------------------------------------------------
+
+/** 侧车 `live_stats` 的一份返回（`exclude: ['gh_promo']` 时带按会话的拆分）。 */
+function statsPayload(overrides = {}) {
+  return {
+    ok: true,
+    account: 'wxid_me',
+    total: 100,
+    totalExact: true,
+    truncated: false,
+    truncatedTalkers: [],
+    mine: 40,
+    theirs: 55,
+    system: 5,
+    sessions: 3,
+    byType: { 1: 60, 49: 20, 3: 20 },
+    byDay: { '2026-11-27': 40, '2026-11-28': 60 },
+    byHour: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 60, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 40, 0, 0],
+    byWeekday: [100, 0, 0, 0, 0, 0, 0],
+    topContacts: [
+      { talker: 'wxid_a', name: '小王', count: 60 },
+      { talker: 'gh_promo', name: '某某号', count: 40 },
+    ],
+    exclusions: {},
+    scanned: { tables_total: 3, tables_queried: 3, tables_failed: 0, rows: 100 },
+    ...overrides,
+  }
+}
+
+/** 那一家的真实贡献（`live_stats` 的 `exclusions[<talker>]`）。 */
+const PROMO_DETAIL = {
+  count: 40,
+  mine: 0,
+  theirs: 40,
+  system: 0,
+  byType: { 49: 20, 1: 20 },
+  byDay: { '2026-11-28': 30, '2026-11-27': 10 },
+  byHour: Object.assign(Array(24).fill(0), { 10: 20, 21: 20 }),
+  byWeekday: [40, 0, 0, 0, 0, 0, 0],
+}
+
+/** 一个用临时 profile 起的分发器（缓存落在临时目录里，不碰用户真正的 `~/.dsh`）。 */
+function analyticsRpc(tools, profile) {
+  const calls = []
+  const rpc = createLiveRpc({
+    sidecar: {
+      async rawCall(tool, args) {
+        calls.push({ tool, args })
+        const answer = tools[tool]
+        if (answer instanceof Error) throw answer
+        return [{ type: 'text', text: JSON.stringify(answer) }]
+      },
+    },
+    log: () => {},
+  })
+  return { rpc, calls, profile }
+}
+
+test('analytics.get 只读缓存、不打侧车（没有缓存就是 null）', async () => {
+  await withProfile(async () => {
+    const { rpc, calls } = analyticsRpc({ live_stats: statsPayload() })
+    const payload = await callWith(rpc, request({ op: 'analytics.get', args: { account: 'wxid_me' } }))
+    assert.equal(payload.ok, true)
+    assert.equal(payload.data.cached, null, '第一次进来没有「上次分析」')
+    assert.deepEqual(calls, [], '读缓存不该惊动侧车：否则「上次分析于 X」永远等于「刚才」')
+  })
+})
+
+test('analytics.refresh 把时间窗交给 live_stats，并把结果落成 analytics.json', async () => {
+  await withProfile(async ({ dir: profile }) => {
+    const { rpc, calls } = analyticsRpc({ live_stats: statsPayload() })
+    const range = { start: 1_764_201_600, end: 1_764_806_399, preset: '7d', startDay: '2026-11-22', endDay: '2026-11-28', days: 7 }
+    const payload = await callWith(rpc, request({
+      op: 'analytics.refresh',
+      args: { account: 'wxid_me', since: range.start, until: range.end, range },
+    }))
+    assert.equal(payload.ok, true, JSON.stringify(payload))
+    assert.equal(calls[0].tool, 'live_stats')
+    assert.equal(calls[0].args.account, 'wxid_me')
+    assert.equal(calls[0].args.since, range.start, '闭区间的两端原样交给侧车')
+    assert.equal(calls[0].args.until, range.end)
+    assert.equal('exclude' in calls[0].args, false, '没有排除时不该带这个键')
+    assert.equal(payload.data.stats.total, 100)
+    assert.equal(payload.data.completeness.complete, true)
+    assert.equal(payload.data.range.preset, '7d')
+
+    // 落盘：`<profile>/wechat-local/live-cache/<账号>/analytics.json`
+    const file = join(profile, 'wechat-local', 'live-cache', 'wxid_me', 'analytics.json')
+    assert.equal(existsSync(file), true, `缓存没落盘：${file}`)
+    const stored = JSON.parse(readFileSync(file, 'utf8'))
+    assert.equal(stored.value.stats.total, 100)
+    assert.equal(stored.value.range.preset, '7d')
+
+    // 再进页面：`get` 读回来的就是刚才那一份（同样不打侧车）。
+    const before = calls.length
+    const again = await callWith(rpc, request({ op: 'analytics.get', args: { account: 'wxid_me' } }))
+    assert.equal(again.ok, true)
+    assert.equal(again.data.cached.stats.total, 100)
+    assert.equal(again.data.cached.range.preset, '7d')
+    assert.equal(calls.length, before, 'get 仍然不惊动侧车')
+  })
+})
+
+test('analytics.exclude：排除表交给侧车，总账真的变小（不是只把那一行藏起来）', async () => {
+  await withProfile(async () => {
+    const { rpc, calls } = analyticsRpc({
+      live_stats: statsPayload({ exclusions: { 'gh_promo': PROMO_DETAIL } }),
+    })
+    const payload = await callWith(rpc, request({
+      op: 'analytics.exclude',
+      args: {
+        account: 'wxid_me',
+        since: 1_764_201_600,
+        until: 1_764_806_399,
+        excluded: ['gh_promo'],
+        range: { start: 1_764_201_600, end: 1_764_806_399, preset: '7d', startDay: '2026-11-22', endDay: '2026-11-28', days: 7 },
+      },
+    }))
+    assert.equal(payload.ok, true, JSON.stringify(payload))
+    assert.deepEqual(calls[0].args.exclude, ['gh_promo'], '排除表要一起交给侧车（它才拆得出那一家贡献多少）')
+    const data = payload.data
+    assert.deepEqual(data.excluded, ['gh_promo'])
+    assert.equal(data.stats.total, 60, '100 - 40：总数必须变小')
+    assert.equal(data.stats.theirs, 15, '55 - 40')
+    assert.equal(data.stats.mine, 40, '那一家没有我发的消息')
+    assert.equal(data.stats.topContacts.find((row) => row.talker === 'gh_promo'), undefined)
+    assert.deepEqual(data.stats.byDay, [{ day: '2026-11-27', count: 30 }, { day: '2026-11-28', count: 30 }], '两天各扣掉它在那天说的条数（11-28 剩 60-30）')
+    assert.equal(data.completeness.complete, true)
+  })
+})
+
+test('analytics.exclude 不给 excluded 是 bad_args（不悄悄当成「清空」）', async () => {
+  await withProfile(async () => {
+    const { rpc, calls } = analyticsRpc({ live_stats: statsPayload() })
+    const payload = await callWith(rpc, request({ op: 'analytics.exclude', args: { account: 'wxid_me' } }))
+    assert.equal(payload.ok, false)
+    assert.equal(payload.error_code, 'bad_args')
+    assert.match(payload.detail, /excluded/)
+    assert.deepEqual(calls, [], '参数不对就不该惊动侧车')
+  })
+})
+
+test('analytics 的侧车失败还原成顶层信封（不是「这段时间没有消息」）', async () => {
+  await withProfile(async () => {
+    const { rpc } = analyticsRpc({
+      live_stats: new SidecarError('ERROR: EnvError: 环境前置检查未通过：微信未运行', { code: 'tool_error' }),
+    })
+    const payload = await callWith(rpc, request({
+      op: 'analytics.refresh',
+      args: { account: 'wxid_me' },
+    }))
+    assert.equal(payload.ok, false)
+    assert.equal(payload.error_code, 'env_not_ready')
+    assert.equal('stats' in payload, false, '失败信封里没有 stats：页面不可能把它当空结果')
+  })
+})
+
+test('analytics.refresh 的不完整扫描穿过信封仍然是 total: null', async () => {
+  await withProfile(async () => {
+    const { rpc } = analyticsRpc({
+      live_stats: statsPayload({ total: null, totalExact: false, truncated: true, truncatedTalkers: ['room@chatroom'] }),
+    })
+    const payload = await callWith(rpc, request({ op: 'analytics.refresh', args: { account: 'wxid_me' } }))
+    assert.equal(payload.ok, true)
+    assert.equal(payload.data.stats.total, null, '不完整就是 null，不能是 0')
+    assert.equal(payload.data.completeness.complete, false)
+    assert.match(payload.data.completeness.note, /没有算全|没扫全|读不了/u)
+  })
+})
+
+test('analytics.* 缺 account 是 bad_args', async () => {
+  const { rpc, calls } = analyticsRpc({ live_stats: statsPayload() })
+  for (const op of ['analytics.get', 'analytics.refresh', 'analytics.exclude']) {
+    const payload = await callWith(rpc, request({ op, args: { excluded: [] } }))
+    assert.equal(payload.ok, false, `${op} 没有账号应当失败`)
+    assert.equal(payload.error_code, 'bad_args')
+  }
+  assert.deepEqual(calls, [])
+})
+
+
 

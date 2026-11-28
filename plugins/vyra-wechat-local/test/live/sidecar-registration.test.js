@@ -123,6 +123,21 @@ test('vyra_live 在真 Python 里能导入，5 个桩回 not_ready', (t) => {
   assert.match(res.log, /^OK:/m, `${res.label} 没有打印 OK 行`)
 })
 
+test('live_stats：一次扫描四样数字自洽、不完整不给总数、排除按会话拆真账（真 SQL）', (t) => {
+  // 分析页的一个数要是「同一遍扫描」算出来的：分成四次扫就会给出四种「一共多少条」，
+  // 而页面把它们并排画在一屏上。这层用**临时 sqlite 分片**（真 SQL、真循环）钉住：
+  // 四样数字互相对得上、撞上限/读不了时 `total` 是 None、`exclude` 只给点名的那几家拆账。
+  const script = join(vendor, 'vyra_live_stats_test.py')
+  assert.ok(existsSync(script), '缺少 vendor/wechat/vyra_live_stats_test.py')
+  if (pythonCandidates().length === 0) {
+    t.skip('本机没有 uv 也没有 python，跳过扫描语义单测')
+    return
+  }
+  const res = runPython(script)
+  if (!res.ok) assert.fail(`live_stats 单测失败：\n${res.log}`)
+  assert.match(res.log, /^OK: \d+/m, `${res.label} 没有打印 OK 行`)
+})
+
 test('live_media_index：截断按会话点名、读不到的文件不计成 size 0、翻页不重复', (t) => {
   // 这些语义在真数据上验不全面（本机没有「窗口装不下」的语料），用假依赖钉住：
   // C1 的「点名被略去的会话」、I2 的「读盘失败不伪装成 size 0」、翻页不重复。
