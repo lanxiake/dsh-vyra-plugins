@@ -2186,3 +2186,330 @@ button.wl-grid-tile:focus-visible {
   display: block;
   text-align: left;
 }
+
+/* ── 聊天分析页（Task 11） ───────────────────────────────────────────────
+ *
+ * 只用一个工具类：`wl-button` / `wl-button-primary` / `wl-chip` 都是开关页与资源页
+ * 已有的那一套，这里不另造按钮。
+ *
+ * 图（`components/charts.js`）的颜色全部走 SVG 的 `fill` / `stroke: var(--dsw-alias-*)`，
+ * 所以亮暗主题下由宿主决定；这一节只负责尺寸、间距与那几块文字的层级。
+ * 条形 / 环形都是 `vector-effect` 之外的纯几何，缩放不糊。
+ */
+
+.wl-analytics,
+.wl-analytics-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+  gap: 12px;
+  padding: 16px;
+  overflow: auto;
+  box-sizing: border-box;
+}
+
+.wl-analytics-welcome {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 24px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 12px;
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+.wl-analytics-welcome-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+}
+
+.wl-analytics-welcome-sub {
+  margin: 0;
+  font-size: 13px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.wl-analytics-welcome-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.wl-analytics-toolbar {
+  margin-top: 4px;
+}
+
+.wl-analytics-result {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.wl-analytics-split {
+  margin: 0;
+  font-size: 13px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+/* 每一块图：标题一行、说明一行、图一块。 */
+.wl-analytics-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 12px;
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+.wl-analytics-block-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+}
+
+.wl-analytics-block-caption {
+  margin: 0;
+  font-size: 12px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.wl-analytics-empty-note {
+  margin: 0;
+  font-size: 13px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+/* 四块图各自的局部调整。类名是 `ChartBlock` 的 `className`（拼在 `wl-analytics-block`
+ * 后面），所以这里都写成复合选择器：单独出现时不该匹配到别的东西。 */
+.wl-analytics-block.wl-analytics-daily,
+.wl-analytics-block.wl-analytics-types,
+.wl-analytics-block.wl-analytics-rank {
+  gap: 10px;
+}
+
+.wl-analytics-excluded {
+  border-left: 3px solid var(--dsw-alias-state-warn-primary);
+}
+
+/* 图本体：宽度撑满、高度按 viewBox 的比例。`display: block` 去掉 inline 元素
+ * 自带的那条基线缝隙（否则图下面会多出 4px，让卡片看起来没对齐）。 */
+.wl-chart {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.wl-chart-bar {
+  height: 120px;
+}
+
+.wl-chart-line {
+  height: 160px;
+}
+
+.wl-chart-donut {
+  width: 160px;
+  height: 160px;
+  flex: none;
+}
+
+.wl-chart-axis {
+  stroke: var(--dsw-alias-border-l1);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.wl-chart-bar-rect {
+  fill: var(--dsw-alias-label-tertiary);
+}
+
+.wl-chart-bar-rect[data-latest='true'] {
+  fill: var(--dsw-alias-brand-primary);
+}
+
+.wl-chart-bar-rect:hover {
+  fill: var(--dsw-alias-brand-primary);
+}
+
+.wl-chart-area {
+  fill: var(--dsw-alias-bg-layer-3);
+  opacity: 0.6;
+}
+
+.wl-chart-line-path {
+  fill: none;
+  stroke: var(--dsw-alias-brand-primary);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.wl-chart-dot {
+  fill: var(--dsw-alias-brand-primary);
+}
+
+.wl-chart-slice {
+  stroke: var(--dsw-alias-bg-layer-2);
+  stroke-width: 1;
+}
+
+.wl-chart-donut-value {
+  font-size: 22px;
+  font-weight: 600;
+  fill: var(--dsw-alias-label-primary);
+}
+
+.wl-chart-donut-caption {
+  font-size: 11px;
+  fill: var(--dsw-alias-label-tertiary);
+}
+
+.wl-analytics-donut-wrap {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+
+.wl-chart-legend {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 180px;
+  flex: 1;
+}
+
+.wl-chart-legend-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.wl-chart-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  flex: none;
+}
+
+.wl-chart-legend-name {
+  color: var(--dsw-alias-label-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wl-chart-legend-value {
+  margin-left: auto;
+  color: var(--dsw-alias-label-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 排行：名字 / 一条相对长度的条 / 条数 / 「排除」。 */
+.wl-analytics-rank-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wl-analytics-rank-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  min-width: 0;
+}
+
+.wl-analytics-rank-name {
+  color: var(--dsw-alias-label-primary);
+  min-width: 0;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wl-analytics-rank-bar {
+  flex: 1;
+  height: 8px;
+  min-width: 40px;
+  border-radius: 4px;
+  background: var(--dsw-alias-bg-layer-3);
+  overflow: hidden;
+}
+
+.wl-analytics-rank-fill {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--dsw-alias-brand-primary);
+}
+
+.wl-analytics-rank-count {
+  min-width: 42px;
+  text-align: right;
+  color: var(--dsw-alias-label-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.wl-analytics-exclude {
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 6px;
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  padding: 2px 8px;
+  cursor: pointer;
+}
+
+.wl-analytics-exclude:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+.wl-analytics-exclude:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.wl-analytics-excluded-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wl-analytics-excluded-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.wl-analytics-excluded-name {
+  color: var(--dsw-alias-label-primary);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wl-analytics-excluded-row .wl-analytics-exclude {
+  margin-left: auto;
+}
