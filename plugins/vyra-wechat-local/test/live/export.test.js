@@ -834,6 +834,85 @@ test('settle() 收尾复核：会话导完到收尾之间文件被删，任务�
 })
 
 // ---------------------------------------------------------------------------
+// 终审 C1：**同一个会话连点两次「开始导出」**——两个任务都在飞，各自量 done，第二个把第一个
+// 的 `chat.md` 覆盖掉，第一个仍然 done、`path` 指向别人的文件。
+//
+// 根子在 `start()` 的判重：`holdsExport()` 量的是**现在**磁盘上有没有东西，而刚交出去的任务
+// 还什么都没写；`taken` 又只是本任务的局部变量。所以占位必须由任务中心在模块这一层记着。
+// ---------------------------------------------------------------------------
+
+test('同一个会话背靠背交两个任务：目录不同，第一个任务的 path 不被覆盖（终审 C1）', async () => {
+  await withRoot(async (root) => {
+    // 两个任务同时在飞：让侧车慢一点，第一条导出还没落盘时第二条就交上去。
+    let release = null
+    const gate = new Promise((done) => { release = done })
+    const sidecar = fakeSidecar()
+    const rawCall = sidecar.rawCall
+    let count = 0
+    sidecar.rawCall = async (tool, args) => {
+      count += 1
+      if (count === 1) await gate
+      return rawCall(tool, args)
+    }
+    const engine = exportTask({ sidecar, root })
+    const a = engine.start('wxid_me', { talkers: ['wxid_a'], format: 'md' })
+    const b = engine.start('wxid_me', { talkers: ['wxid_a'], format: 'md' })
+    assert.notEqual(a, b)
+    release()
+    const [first, second] = await Promise.all([waitFor(engine, a), waitFor(engine, b)])
+
+    assert.notEqual(
+      resolve(second.dirs[0]).toLowerCase(),
+      resolve(first.dirs[0]).toLowerCase(),
+      '同一个会话的两个任务不许共用一个目录（否则后一个会 os.replace 掉前一个）',
+    )
+    assert.equal(resolve(first.dirs[0]), join(resolve(root), 'wxid_a'))
+    assert.equal(resolve(second.dirs[0]), join(resolve(root), 'wxid_a-2'), '第二个让到 -2')
+    assert.equal(first.state, 'done', JSON.stringify(first.error))
+    assert.equal(second.state, 'done', JSON.stringify(second.error))
+    // 两个任务的 path 指向各自的文件，而且都还在（第一个的没有被第二个覆盖）
+    assert.notEqual(first.results[0].path, second.results[0].path, '两个任务的 path 必须不同')
+    assert.ok(existsSync(first.results[0].path), '第一个任务的产物必须还在')
+    assert.ok(existsSync(second.results[0].path), '第二个任务的产物也必须在')
+    assert.match(first.results[0].path, /wxid_a[\/\\]wxid_a[\/\\]chat\.md$/u)
+    assert.match(second.results[0].path, /wxid_a-2[\/\\]wxid_a[\/\\]chat\.md$/u)
+    // 再查一遍第一个：还是 done，而且它指向的文件仍然在（不会被降级、也不会变成别人的）
+    const again = engine.status(a)
+    assert.equal(again.state, 'done')
+    assert.equal(again.results[0].path, first.results[0].path)
+    assert.ok(existsSync(again.results[0].path))
+  })
+})
+
+test('占位会还回去：前一个任务做完之后再导同一个会话，仍然让到 -2（不重复占位，也不回退）', async () => {
+  await withRoot(async (root) => {
+    const engine = exportTask({ sidecar: fakeSidecar(), root })
+    const first = await waitFor(engine, engine.start('wxid_me', { talkers: ['wxid_a'], format: 'md' }))
+    assert.equal(first.state, 'done')
+    // 已经落盘的目录由 `holdsExport` 让到 -2；如果占位没还，会一路让成 -2 也没关系——
+    // 但「还回去」的意义在下一条：取消之后立刻重导，不该白让一格。
+    const second = await waitFor(engine, engine.start('wxid_me', { talkers: ['wxid_a'], format: 'md' }))
+    assert.equal(resolve(second.dirs[0]), join(resolve(root), 'wxid_a-2'))
+    assert.ok(existsSync(first.results[0].path), '第一份还在')
+  })
+})
+
+test('取消之后立刻重导：占位还了，不因为一个已经不写的任务白让一格', async () => {
+  await withRoot(async (root) => {
+    // 侧车**根本不写**（`nothing`）：取消掉的那个任务没有迟到产物要删，所以这条只测「占位还了」。
+    // 写真的文件的那种会被 `discardLate` 按任务连接的（`discardLate` 删目录里侧车写下的东西，
+    // 共用目录时会把后来者的文件一起删掉——这是取消与复用目录之间的另一个已知边界，见报告）。
+    const engine = exportTask({ sidecar: fakeSidecar({ behaviour: () => 'nothing' }), root })
+    const a = engine.start('wxid_me', { talkers: ['wxid_a'], format: 'md' })
+    assert.equal(engine.cancel(a).state, 'cancelled')
+    // 取消之后马上再交一个：目录应当还是 `wxid_a`（那个任务什么都没写下去），不是 `wxid_a-2`。
+    const b = engine.start('wxid_me', { talkers: ['wxid_a'], format: 'md' })
+    const task = await waitFor(engine, b)
+    assert.equal(resolve(task.dirs[0]), join(resolve(root), 'wxid_a'), '取消掉的任务不该把目录占着')
+  })
+})
+
+// ---------------------------------------------------------------------------
 // 最后一道门：`outputDirFor()` 的 `inside()`（C5a）
 //
 // 以前没有任何测试**直接**走 `inside()`：「只留最后一段」那一层被中和规则钉住了，

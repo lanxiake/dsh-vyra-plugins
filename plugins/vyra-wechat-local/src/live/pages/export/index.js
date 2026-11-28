@@ -293,8 +293,10 @@ export function TaskList({ tasks, onCancel, onReveal, busy }) {
 }
 
 /** 预览那一行 + 「开始导出」。 */
-export function ExportBar({ picked, format, preview, busy, onStart, onClear, rejected }) {
-  const ready = picked.length > 0 && Boolean(format) && !busy
+export function ExportBar({ picked, format, preview, busy, running = false, onStart, onClear, rejected }) {
+  const ready = picked.length > 0 && Boolean(format) && !busy && !running
+  // 按钮上那句话要说清「为什么点不了」：在提交、或者已经有一个在跑（终审 C1）。
+  const label = busy ? '正在提交…' : running ? '导出中…' : '开始导出'
   return h('div', { className: 'wl-xp-bar' },
     h('span', { className: 'wl-xp-count', 'data-count': String(picked.length) },
       picked.length > 0 ? `已勾 ${picked.length} 个会话` : '还没勾会话'),
@@ -306,6 +308,9 @@ export function ExportBar({ picked, format, preview, busy, onStart, onClear, rej
           : preview.status === 'error'
             ? '这一次的大小算不出来（见下面）'
             : '勾上会话后估算大小'),
+    running && !busy
+      ? h('span', { className: 'wl-xp-note', 'data-running': 'true' }, '已经有一个导出在跑：等它做完，或在右边的任务中心里取消。')
+      : null,
     picked.length > 0
       ? h('button', { type: 'button', className: 'wl-button', 'data-action': 'clear', onClick: onClear }, '清空勾选')
       : null,
@@ -316,9 +321,10 @@ export function ExportBar({ picked, format, preview, busy, onStart, onClear, rej
       type: 'button',
       className: 'wl-button wl-button-primary',
       'data-action': 'start',
+      'data-running': running ? 'true' : undefined,
       disabled: !ready,
       onClick: () => onStart(),
-    }, busy ? '正在提交…' : '开始导出'))
+    }, label))
 }
 
 /** 页面主体：选会话 / 设置 / 开始 / 任务中心 / 底部目录。 */
@@ -421,6 +427,13 @@ export function ExportBody({ stage, state, actions, picked, format, media, custo
         format,
         preview,
         busy: state.submitting === true,
+        /**
+         * **有一个导出在跑就不再交第二个**（终审 C1）：任务中心那边已经按目录占位挡住了
+         * 「同一个会话落到同一个目录」，但界面也不该让用户点出一个注定要让到 `-2` 的任务——
+         * 他要的通常是「这一个导完了没有」，不是悄悄多一份。跑完（或取消掉）按钮自己回来。
+         * `busy` 是「正在取消/打开目录」，`running` 是「任务表里还有 running 的那一个」。
+         */
+        running: Array.isArray(state.tasks?.tasks) && state.tasks.tasks.some((task) => task?.state === 'running'),
         onStart: actions.start,
         onClear: actions.clear,
         rejected: state.rejected ?? null,

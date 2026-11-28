@@ -580,6 +580,20 @@ function holdsExport(dir) {
 }
 
 /**
+ * **整个任务中心**已经占下的目录（小写路径）。
+ *
+ * 为什么必须在模块这一层、而不是每个任务自己一份（终审 C1）：`holdsExport` 量的是**现在**
+ * 磁盘上有没有东西，而一个刚交出去的任务还什么都没写——同一个会话连点两次「开始导出」，
+ * 两个任务都会算出同一个目录，两个都量 `done`，后一个的 `sidecar` 把前一个的 `chat.md`
+ * `os.replace` 掉。前一个任务仍然 `done`，它的 `path` 却已经是别人的文件——正是
+ * `holdsExport` 那段注释要防的事，只是防不住「两个都在飞」。
+ *
+ * 这是一个进程级的表（同一个 Host 里只有一个导出任务中心）：多开两个 Worker 走两个进程时
+ * 它挡不住，但那种情况下两个进程本来就各写各的，不属于同一份任务表。
+ */
+const claimedDirs = new Set()
+
+/**
  * 建一个任务中心。
  *
  * @param {object} options
@@ -725,10 +739,21 @@ export function exportTask({ sidecar, cache, log, root, now } = {}) {
     })
   }
 
+  /**
+   * 把任务占下的目录还回去：它已经决定不再写了（`settle` 或 `cancel`）。
+   *
+   * 还回去之后目录里已经有导出好的文件，同一个会话下一次导出会由 `holdsExport` 让到 `-2`——
+   * 占位只在「两个任务同时在飞」那段时间有意义。
+   */
+  function release(task) {
+    for (const dir of task.dirs ?? []) claimedDirs.delete(String(dir).toLowerCase())
+  }
+
   /** 任务收尾：全部成功 → done；有人失败 → failed（失败的那几条带着原因）。 */
   function settle(task) {
     task.current = null
     task.finishedAt = clock()
+    release(task)
     if (task.state === 'cancelled') return
     const bad = task.results.filter((row) => row.state === 'failed')
     if (bad.length > 0) {
@@ -853,6 +878,7 @@ export function exportTask({ sidecar, cache, log, root, now } = {}) {
     // 目录**在这里**一次算好：同名的会话（或者两家的显示名撞在一起）要各自落到自己的目录里。
     const dirsByTalker = new Map()
     const dirs = []
+    /** 本任务里已经分出去的目录（两个 talker 的显示名撞在一起时用；跨任务的那份见 `claimedDirs`）。 */
     const taken = new Set()
     const names = options?.names && typeof options.names === 'object' ? options.names : {}
     for (const talker of talkers) {
@@ -862,10 +888,16 @@ export function exportTask({ sidecar, cache, log, root, now } = {}) {
       // 唯一性要在**导出根这一层**保证，不能只看本任务：`微信团队` 与 `微信团队.` 中和成同一个
       // 目录名，分两次导出（或分别从「最近会话」「按联系人批量」勾）时，侧车会在同一个目录里
       // `os.replace` 掉上一次的 `chat.md`——前一个任务还是 `done`，它的 `path` 却已经是别人的文件。
-      while (taken.has(dir.toLowerCase()) || holdsExport(dir)) {
+      //
+      // 三条都要查（终审 C1）：
+      //   - `claimedDirs`：**别的任务此刻正占着**（刚交出去、还什么都没写，`holdsExport` 看不见）；
+      //   - `taken`：本任务里已经分出去的（两个 talker 的显示名撞在一起）；
+      //   - `holdsExport`：盘上已经有的（以前导出的东西）。
+      while (claimedDirs.has(dir.toLowerCase()) || taken.has(dir.toLowerCase()) || holdsExport(dir)) {
         dir = inside(base, `${sessionDirName(label)}-${n}`)
         n += 1
       }
+      claimedDirs.add(dir.toLowerCase())
       taken.add(dir.toLowerCase())
       dirsByTalker.set(talker, dir)
       dirs.push(dir)
@@ -920,6 +952,9 @@ export function exportTask({ sidecar, cache, log, root, now } = {}) {
       task.state = 'cancelled'
       task.finishedAt = clock()
       task.current = null
+      // 取消之后 `drain` 还会走一遍 `settle`（那里也会还），这里先还一次：用户取消之后
+      // 立刻再点一次「开始导出」不该因为一个已经不写的任务而让到 `-2`。
+      release(task)
       say(`导出任务 ${task.id} 已取消（已完成的 ${task.finished}/${task.talkers.length} 个会话留着）`)
     }
     return view(task)

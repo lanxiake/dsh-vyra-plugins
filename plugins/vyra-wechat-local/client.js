@@ -7255,8 +7255,9 @@ function TaskList({ tasks, onCancel, onReveal, busy }) {
     tasks.map((task) => h(TaskRow, { key: task.id, task, onCancel, onReveal, busy }))
   );
 }
-function ExportBar({ picked, format, preview, busy, onStart, onClear, rejected }) {
-  const ready = picked.length > 0 && Boolean(format) && !busy;
+function ExportBar({ picked, format, preview, busy, running = false, onStart, onClear, rejected }) {
+  const ready = picked.length > 0 && Boolean(format) && !busy && !running;
+  const label = busy ? "\u6B63\u5728\u63D0\u4EA4\u2026" : running ? "\u5BFC\u51FA\u4E2D\u2026" : "\u5F00\u59CB\u5BFC\u51FA";
   return h(
     "div",
     { className: "wl-xp-bar" },
@@ -7270,15 +7271,17 @@ function ExportBar({ picked, format, preview, busy, onStart, onClear, rejected }
       { className: "wl-xp-preview", "data-state": preview.status },
       preview.status === "loading" ? "\u6B63\u5728\u4F30\u7B97\u8FD9\u4E00\u6B21\u7684\u5927\u5C0F\u2026" : preview.status === "ready" ? previewLine(preview.view) : preview.status === "error" ? "\u8FD9\u4E00\u6B21\u7684\u5927\u5C0F\u7B97\u4E0D\u51FA\u6765\uFF08\u89C1\u4E0B\u9762\uFF09" : "\u52FE\u4E0A\u4F1A\u8BDD\u540E\u4F30\u7B97\u5927\u5C0F"
     ),
+    running && !busy ? h("span", { className: "wl-xp-note", "data-running": "true" }, "\u5DF2\u7ECF\u6709\u4E00\u4E2A\u5BFC\u51FA\u5728\u8DD1\uFF1A\u7B49\u5B83\u505A\u5B8C\uFF0C\u6216\u5728\u53F3\u8FB9\u7684\u4EFB\u52A1\u4E2D\u5FC3\u91CC\u53D6\u6D88\u3002") : null,
     picked.length > 0 ? h("button", { type: "button", className: "wl-button", "data-action": "clear", onClick: onClear }, "\u6E05\u7A7A\u52FE\u9009") : null,
     rejected ? h("span", { className: "wl-xp-note", "data-rejected": "true" }, rejected) : null,
     h("button", {
       type: "button",
       className: "wl-button wl-button-primary",
       "data-action": "start",
+      "data-running": running ? "true" : void 0,
       disabled: !ready,
       onClick: () => onStart()
-    }, busy ? "\u6B63\u5728\u63D0\u4EA4\u2026" : "\u5F00\u59CB\u5BFC\u51FA")
+    }, label)
   );
 }
 function ExportBody({ stage, state, actions, picked, format, media, custom, customMode, range, preview }) {
@@ -7418,6 +7421,13 @@ function ExportBody({ stage, state, actions, picked, format, media, custom, cust
         format,
         preview,
         busy: state.submitting === true,
+        /**
+         * **有一个导出在跑就不再交第二个**（终审 C1）：任务中心那边已经按目录占位挡住了
+         * 「同一个会话落到同一个目录」，但界面也不该让用户点出一个注定要让到 `-2` 的任务——
+         * 他要的通常是「这一个导完了没有」，不是悄悄多一份。跑完（或取消掉）按钮自己回来。
+         * `busy` 是「正在取消/打开目录」，`running` 是「任务表里还有 running 的那一个」。
+         */
+        running: Array.isArray(state.tasks?.tasks) && state.tasks.tasks.some((task) => task?.state === "running"),
         onStart: actions.start,
         onClear: actions.clear,
         rejected: state.rejected ?? null

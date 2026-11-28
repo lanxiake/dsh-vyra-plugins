@@ -520,6 +520,26 @@ function loadHostChoices() {
   assert.equal(sent[0].args.until, preview[0].args.until)
 }
 
+// 3c) **已经有一个导出在跑时，「开始导出」点不了**（终审 C1）。
+//     任务中心那边已经按目录占位挡住「同一个会话落进同一个目录」，但界面也不该让用户点出
+//     第二个任务：他要的通常是「这一个导完了没有」。
+{
+  const idle = bodyWith({ picked: ['123@chatroom'], state: { tasks: { status: 'ready', tasks: [task({ state: 'done', finished: 2 })], error: null } } })
+  const idleButton = byData(idle.tree, 'data-action', 'start')[0]
+  assert.equal(idleButton.props.disabled, false, '没有任务在跑时可以点（做完的那些不算）')
+  assert.match(textOf(idleButton), /开始导出/u)
+
+  const running = bodyWith({ picked: ['123@chatroom'], state: { tasks: { status: 'ready', tasks: [task({ current: '123@chatroom' })], error: null } } })
+  const button = byData(running.tree, 'data-action', 'start')[0]
+  assert.equal(button.props.disabled, true, '有一个在跑时不许再点「开始导出」')
+  assert.equal(button.props['data-running'], 'true', '按钮要标出「正在跑」')
+  assert.match(textOf(button), /导出中/u, `按钮上要说清为什么点不了：${textOf(button)}`)
+  assert.match(textOf(running.tree), /已经有一个导出在跑/u, '旁边要写明怎么办（等它做完，或去任务中心取消）')
+  // 点了也不会发请求（回调拦掉了）
+  button.props.onClick()
+  assert.equal(running.log.filter((item) => item.name === 'start').length, 0, '灰掉的按钮不该还能触发开始')
+}
+
 // 4) 预览那一行：数字照抄 Host，**不自己编**。
 {
   const { tree } = bodyWith()
