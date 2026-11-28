@@ -1,0 +1,4006 @@
+/* 微信 Live 面板的样式。
+ *
+ * 规则：**只用 DSH 主题令牌**（--dsw-alias-* / --dsw-elevation-* / --dsw-radius-* /
+ * --dsw-font-family），不写字面色值——亮/暗主题跟着宿主走，也不复刻 WeFlow 的玻璃拟态。
+ *
+ * 每个类名都以 `wl-` 开头：插件样式注入到宿主同一个 document 里，短类名会撞车。
+ *
+ * 关于「选中态实心」用的令牌：设计稿写的是 --dsw-alias-fill-accent / -fill-on-accent /
+ * -fill-hover，但当前 DSH 构建里没有这三个（`--dsw-alias-fill-*` 只有 l1 / l2 /
+ * tsp-secondary）。所以改用宿主「主按钮」自己那套：--dsw-alias-button-primary-fill +
+ * --dsw-alias-label-primary-foreground（宿主按钮就是这两个成对使用），悬停用
+ * --dsw-alias-interactive-bg-hover。三处都是真实存在的令牌，见任务报告。
+ */
+
+.wl-root {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  box-sizing: border-box;
+  background: var(--dsw-alias-bg-base);
+  color: var(--dsw-alias-label-primary);
+  font-family: var(--dsw-font-family);
+}
+
+/* ── 顶栏 / 底栏 ───────────────────────────────────────────────────────── */
+
+.wl-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: none;
+  padding: 8px 12px;
+  min-width: 0;
+}
+
+.wl-bar-top {
+  border-bottom: 1px solid var(--dsw-alias-border-l1);
+}
+
+.wl-bar-bottom {
+  border-top: 1px solid var(--dsw-alias-border-l1);
+}
+
+.wl-spacer {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* 横向胶囊导航：底是胶囊，选中项实心。 */
+.wl-nav {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 2px;
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-layer-2);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.wl-nav::-webkit-scrollbar {
+  display: none;
+}
+
+.wl-nav-item {
+  flex: none;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: var(--dsw-radius-md);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color .12s ease, color .12s ease;
+}
+
+.wl-nav-item:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+.wl-nav-item:focus-visible {
+  outline: 2px solid var(--dsw-alias-border-selected);
+  outline-offset: 1px;
+}
+
+/* 选中：实心。宿主主按钮就是「这个底 + 这个前景」成对使用。 */
+.wl-nav-item[aria-current='page'] {
+  background: var(--dsw-alias-button-primary-fill);
+  color: var(--dsw-alias-label-primary-foreground);
+  font-weight: 500;
+}
+
+.wl-nav-item[aria-current='page']:hover {
+  background: var(--dsw-alias-button-primary-fill);
+  color: var(--dsw-alias-label-primary-foreground);
+}
+
+/* ── 右上角的「账号▾」「⚙」占位 ─────────────────────────────────────────── */
+
+.wl-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.wl-iconbutton {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--dsw-radius-md);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.wl-iconbutton:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+.wl-iconbutton:focus-visible {
+  outline: 2px solid var(--dsw-alias-border-selected);
+  outline-offset: 1px;
+}
+
+/* ── 中间页面容器 ─────────────────────────────────────────────────────── */
+
+.wl-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  padding: 16px;
+}
+
+.wl-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100%;
+  min-width: 0;
+}
+
+.wl-placeholder-text {
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+/* ── 整屏覆盖层（shell.overlay 座位；平时不渲染） ─────────────────────── */
+
+.wl-theater {
+  background: var(--dsw-alias-bg-overlay);
+}
+
+/* ── 右下角状态灯 ─────────────────────────────────────────────────────── */
+
+.wl-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.wl-status:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.wl-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--wl-status-color);
+}
+
+/* 三档颜色都取宿主的状态令牌：绿=已连接 / 黄=降级 / 红=未连接。 */
+.wl-status[data-tone='ok'] {
+  --wl-status-color: var(--dsw-alias-state-success-primary);
+}
+
+.wl-status[data-tone='warn'] {
+  --wl-status-color: var(--dsw-alias-state-warn-primary);
+}
+
+.wl-status[data-tone='off'] {
+  --wl-status-color: var(--dsw-alias-state-error-primary);
+}
+
+/* ── 通用小件：按钮、选择框、失败提示、空状态 ─────────────────────────────
+ *
+ * 页面级的失败与空结果各写一套是最容易出「有的页面把环境问题写成空列表」的地方，
+ * 所以 `wl-report` / `wl-empty` 是**全插件共用**的：失败（真错、要处理）走前者，
+ * 空结果（真没有）走后者，两者样式明显不同。
+ */
+
+.wl-button {
+  align-self: flex-start;
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  cursor: pointer;
+}
+
+.wl-button:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.wl-button:focus-visible {
+  outline: 2px solid var(--dsw-alias-border-selected);
+  outline-offset: 1px;
+}
+
+.wl-select {
+  height: 28px;
+  padding: 0 6px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 13px;
+}
+
+/* 失败：标题（结论）+ 提示（下一步）+ 原始报错（小字）。环境类与其它错同样式，只在
+ * `data-tone` 上留个钩子（两者对用户的含义不同，但现在都该被看见）。 */
+.wl-report {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  max-width: 640px;
+  margin: 8px auto;
+  padding: 12px 14px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-left: 3px solid var(--dsw-alias-state-error-primary);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.wl-report[data-tone='env'] {
+  border-left-color: var(--dsw-alias-state-warn-primary);
+}
+
+.wl-report-inline {
+  margin: 4px 0;
+}
+
+.wl-report-title {
+  margin: 0;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.wl-report-hint {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+/* 原始报错：不换行的长串（`ERROR: EnvError: …`、路径）必须能折行。 */
+.wl-report-detail {
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.wl-empty {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 120px;
+  padding: 24px 16px;
+  text-align: center;
+}
+
+.wl-empty-text {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.wl-empty-hint {
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+/* ── 聊天页 ─────────────────────────────────────────────────────────────
+ *
+ * 结构：账号行（可选）+ 两栏（会话列表 | 消息流）。两栏都自己滚，外层不滚——
+ * 消息流要能独立监听自己的滚动去翻更早的页。
+ */
+
+.wl-chat {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+}
+
+.wl-chat-banner {
+  flex: none;
+}
+
+.wl-account-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  min-height: 28px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.wl-account-label {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.wl-account-name {
+  color: var(--dsw-alias-label-primary);
+  font-weight: 500;
+}
+
+.wl-account-muted {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.wl-account-error {
+  color: var(--dsw-alias-state-error-primary);
+  overflow-wrap: anywhere;
+}
+
+.wl-chat-body {
+  display: flex;
+  flex: 1 1 auto;
+  gap: 8px;
+  min-height: 0;
+  min-width: 0;
+}
+
+.wl-pane {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.wl-conv-pane {
+  flex: 0 0 280px;
+  overflow-y: auto;
+  padding: 4px;
+}
+
+.wl-stream-pane {
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+
+/* 会话一行：头像 + 名字/预览 + 未读点。 */
+.wl-conv {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px;
+  border: 0;
+  border-radius: var(--dsw-radius-md);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.wl-conv:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.wl-conv:focus-visible {
+  outline: 2px solid var(--dsw-alias-border-selected);
+  outline-offset: -2px;
+}
+
+/* 列表的一行：主区（`.wl-conv`，可点）+ 尾随控件（未读点 / 回复策略档位）。
+ * 尾随控件是**并列的兄弟**，不在按钮里——按钮里嵌按钮是无效 HTML。 */
+.wl-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: var(--dsw-radius-md);
+}
+
+.wl-row .wl-conv {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.wl-row:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+/* 选中的那一行：**由行自己**画选中态（`data-selected`），不靠内部按钮的 `aria-current`
+ * ——按钮里嵌按钮是无效 HTML，所以选中态挂在行上；顶栏导航那边用 `aria-current` 是另一回事。 */
+.wl-row[data-selected='true'],
+.wl-row[data-selected='true']:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  box-shadow: inset 2px 0 0 var(--dsw-alias-border-selected);
+}
+
+/* 行尾控件不吃点击穿透：档位按钮要能单独点。 */
+.wl-row > .wl-row-trailing {
+  flex: none;
+  padding-right: 8px;
+}
+
+.wl-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+}
+
+.wl-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-3);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+/* 群的角标辨识：方角。真头像接入后这层仍在（作为占位底色）。 */
+.wl-avatar[data-group='true'] {
+  border-radius: var(--dsw-radius-sm);
+}
+
+.wl-conv-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.wl-conv-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.wl-conv-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wl-conv-time {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.wl-conv-last {
+  overflow: hidden;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wl-conv-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--dsw-alias-state-error-primary);
+  color: var(--dsw-alias-label-primary-foreground);
+  font-size: 11px;
+  line-height: 1;
+}
+
+/* 消息流：标题固定在顶上，正文自己滚。 */
+.wl-stream-title {
+  flex: none;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--dsw-alias-border-l1);
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* `column-reverse` 让滚动条 0 位置 = 最旧（视觉顶端），DOM 里第一项也贴着顶端。 */
+.wl-stream {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column-reverse;
+  gap: 2px;
+  min-height: 0;
+  padding: 8px 12px 12px;
+  overflow-y: auto;
+}
+
+.wl-stream-head {
+  padding: 8px 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+  text-align: center;
+}
+
+/* 日期线：一整条居中的小灰字，上下留白。 */
+.wl-day {
+  display: flex;
+  justify-content: center;
+  padding: 8px 0 4px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+/*
+ * 消息列表容器。它**不能**省：`column-reverse` 会把直接子项（就是它）先按 DOM 顺序排、
+ * 再把整块贴到底——没有这一层，每条消息是 `.wl-stream` 的直接子项，顺序就是「最新在最上面」。
+ * 所以这一层是给消息们一个**正常方向**的容器，滚动方向由 `.wl-stream` 负责。
+ */
+.wl-msg-list {
+  display: flex;
+  flex-direction: column;
+}
+
+/* 一条消息：左（对方）/ 右（我）。 */
+.wl-msg-row {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.wl-msg {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 2px 0;
+}
+
+.wl-msg-row[data-mine='true'] .wl-msg {
+  flex-direction: row-reverse;
+}
+
+.wl-msg-clock {
+  flex: none;
+  width: 38px;
+  padding-top: 6px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 14px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.wl-msg-bubble {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: min(560px, 78%);
+  padding: 6px 10px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-primary);
+}
+
+/* 我发的：实心底。宿主主按钮就是「这个底 + 这个前景」成对使用（同顶栏选中态）。 */
+.wl-msg-row[data-mine='true'] .wl-msg-bubble {
+  background: var(--dsw-alias-button-primary-fill);
+  border-color: transparent;
+  color: var(--dsw-alias-label-primary-foreground);
+}
+
+.wl-msg-row[data-mine='true'] .wl-msg-sender,
+.wl-msg-row[data-mine='true'] .wl-msg-truncated {
+  color: var(--dsw-alias-label-primary-foreground);
+  opacity: 0.8;
+}
+
+.wl-msg-sender {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.wl-msg-text {
+  font-size: 13px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* 长消息接不全时：正文后面跟一句「还有 N 字未读到」（全文时这一句不出现）。 */
+.wl-msg-truncated {
+  display: block;
+  margin-top: 2px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.wl-msg-voice,
+.wl-msg-other {
+  color: var(--dsw-alias-label-secondary);
+}
+
+/* 媒体：图片是 <img>、视频是带控件的 <video>（字节走 /api/wechat-live/media，支持 Range）。
+ *
+ * 两条硬规矩：
+ *   1. **失败必须有可见的框**——一张 0×0 的错误对用户等于「什么都没发生」，比报错更糟；
+ *   2. 加载中的图片先占一个位置（`min-height`），避免历史翻开时整页跳动。
+ */
+.wl-media {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 160px;
+  max-width: 320px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+/* 视频要自己的尺寸：`.wl-media` 的 `min-width: 160px` 放进 78% 宽的气泡里只剩 ~154px，
+ * 再被 `max-height: 320px` 一压，画面就被信箱化成一条竖条。给它一条**更宽的基准**与
+ * 16:9 的 `aspect-ratio`，先占好位置，加载完也不会跳。 */
+.wl-media[data-kind='video'] {
+  width: min(420px, 100%);
+  max-width: 100%;
+}
+
+.wl-media-video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-height: 320px;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-2);
+  object-fit: contain;
+}
+
+.wl-media-image {
+  display: block;
+  max-width: 100%;
+  max-height: 320px;
+  min-height: 48px;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-2);
+  object-fit: contain;
+}
+
+/* 失败块：与 `wl-report` 同一套样式，这里只把它塞进气泡宽度里，并给一个最小高度——
+ * 无论正文多短，失败都占一块看得见的区域（`wl-report` 本身是 auto 高度）。 */
+.wl-media-failed {
+  width: 100%;
+  min-height: 72px;
+  margin: 0;
+  padding: 10px 12px;
+  box-sizing: border-box;
+}
+
+.wl-media-meta {
+  color: var(--dsw-alias-label-tertiary);
+  font-family: monospace;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+/* 系统消息：居中的一条灰行（撤销、入群、拍一拍）。 */
+.wl-msg-row[data-kind='system'] {
+  align-items: center;
+  padding: 4px 0;
+}
+
+.wl-system {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  max-width: 86%;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+  text-align: center;
+}
+
+.wl-system-clock {
+  flex: none;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.wl-system-text {
+  overflow-wrap: anywhere;
+}
+
+/* ── 工具条：搜索 / 跳到某一天（Task 7）─────────────────────────────────
+ *
+ * 放在两栏上面一行：这两个功能都作用于「当前会话」，与左列选中的是哪个会话强相关，
+ * 混进消息流里反而会把「哪条消息属于谁」搞乱。
+ */
+
+.wl-chat-toolbar {
+  display: flex;
+  align-items: center;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-height: 32px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.wl-toolbar-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.wl-toolbar-note {
+  color: var(--dsw-alias-label-tertiary);
+  overflow-wrap: anywhere;
+}
+
+/* ── 搜索面板 ───────────────────────────────────────────────────────────
+ *
+ * 结果列表自己滚（最多 240px）：搜「在吗」命中几十条时，不该把消息流整块推出屏幕。
+ */
+
+.wl-search {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.wl-search-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.wl-search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 13px;
+}
+
+.wl-search-input:focus-visible {
+  outline: 2px solid var(--dsw-alias-border-selected);
+  outline-offset: 1px;
+}
+
+.wl-search-scope {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  color: var(--dsw-alias-label-secondary);
+  white-space: nowrap;
+}
+
+.wl-search-results {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.wl-search-summary {
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+/* 一条命中：名字 + 时间一行，正文一行。整行可点（跳到那条消息）。 */
+.wl-search-hit {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--dsw-radius-md);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.wl-search-hit:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.wl-search-hit:focus-visible {
+  outline: 2px solid var(--dsw-alias-border-selected);
+  outline-offset: -2px;
+}
+
+.wl-search-hit-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.wl-search-hit-name {
+  overflow: hidden;
+  color: var(--dsw-alias-label-primary);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wl-search-hit-time {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.wl-search-hit-text {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+/* ── 右栏：消息流 + 输入框 ──────────────────────────────────────────────
+ *
+ * 右栏自己是一列：消息流吃掉剩下的高度，输入框固定在下边。`.wl-pane` 的边框留在
+ * 消息流那一块，输入框是它下面的独立一块（发送是另一件事，不该和消息混在一个框里）。
+ */
+
+.wl-stream-column {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* 跳转结果的一句说明（「那天之前没有消息了」）。是结论，不是错误，所以不用失败块。 */
+.wl-stream-note {
+  flex: none;
+  padding: 4px 12px;
+  border-bottom: 1px solid var(--dsw-alias-border-l1);
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+/* 跳到的那一条：外圈亮一下（`HIGHLIGHT_MS` 之后由页面摘掉 `data-focus`）。 */
+.wl-msg-row[data-focus='true'] .wl-msg-bubble,
+.wl-msg-row[data-focus='true'] .wl-system {
+  outline: 2px solid var(--dsw-alias-state-warn-primary);
+  outline-offset: 2px;
+}
+
+/* 语音：`[语音]` + 「转文字」按钮 + 转出来的字。 */
+.wl-voice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  max-width: 100%;
+}
+
+.wl-voice-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.wl-voice-button {
+  flex: none;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-layer-3);
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.wl-voice-button:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+.wl-voice-button:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.wl-voice-button:focus-visible {
+  outline: 2px solid var(--dsw-alias-border-selected);
+  outline-offset: 1px;
+}
+
+/* 转出来的文字：与正文同一字号，但前面有一道竖线，一眼看出「这是转写，不是原文」。 */
+.wl-voice-text {
+  margin: 0;
+  padding-left: 8px;
+  border-left: 2px solid var(--dsw-alias-border-l4);
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* 「没听出字」「音频不在本机了」「缺依赖」：都是说明，不是错误块。 */
+.wl-voice-note {
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 16px;
+  overflow-wrap: anywhere;
+}
+
+/* ── 输入框（预览 + 确认，两步）───────────────────────────────────────── */
+
+.wl-composer {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+/* 「真发会抢前台」那句话：在点之前就说（见 `composer.js` 文件头第 4 条）。 */
+.wl-composer-notice {
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.wl-composer-hint {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.wl-composer-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+
+.wl-composer-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 44px;
+  max-height: 160px;
+  padding: 6px 8px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  resize: vertical;
+}
+
+.wl-composer-input:focus-visible {
+  outline: 2px solid var(--dsw-alias-border-selected);
+  outline-offset: 1px;
+}
+
+.wl-composer-actions {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* 预览块：一眼看出「还没发出去」，以及发给谁、内容是什么。
+ * `data-state='stale'`（正文改过）走告警色：这份预览已经作废。 */
+.wl-composer-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px;
+  border: 1px dashed var(--dsw-alias-border-l4);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+.wl-composer-preview[data-state='stale'] {
+  border-color: var(--dsw-alias-state-warn-primary);
+}
+
+.wl-composer-preview-title {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+}
+
+.wl-composer-preview-line {
+  display: flex;
+  gap: 4px;
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.wl-composer-preview-label {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.wl-composer-preview-value {
+  color: var(--dsw-alias-label-primary);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* 「确认发送」是**唯一的真发入口**：用宿主主按钮那对颜色，与顶栏选中态同一套。 */
+.wl-button-primary {
+  border-color: transparent;
+  background: var(--dsw-alias-button-primary-fill);
+  color: var(--dsw-alias-label-primary-foreground);
+  font-weight: 500;
+}
+
+.wl-button-primary:hover {
+  background: var(--dsw-alias-button-primary-hover);
+  color: var(--dsw-alias-label-primary-foreground);
+}
+
+/* 不能点的时候要看得出来（没有预览时「确认发送」是灰的——那是它的正常状态）。 */
+.wl-button:disabled,
+.wl-button-primary:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.wl-button:disabled:hover,
+.wl-button-primary:disabled:hover {
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-primary);
+}
+
+.wl-button-primary:disabled:hover {
+  background: var(--dsw-alias-button-primary-fill);
+  color: var(--dsw-alias-label-primary-foreground);
+}
+
+/* ── 通讯录页（Task 8）──────────────────────────────────────────────────
+ *
+ * 结构：账号行 + 筛选条 + 搜索 | 两栏（按字母分组的名单 | 明细面板）。
+ * 名单自己滚、明细自己滚：换一个人时不该把整页滚到顶。
+ */
+
+.wl-contacts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+}
+
+/* 筛选条：一排胶囊，每格「名字 + 条数」。选中态实心（与顶栏导航同一套令牌）。 */
+.wl-contacts-chips {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+}
+
+.wl-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.wl-chip:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+.wl-chip:focus-visible {
+  outline: 2px solid var(--dsw-alias-border-selected);
+  outline-offset: 1px;
+}
+
+.wl-chip[aria-pressed='true'] {
+  border-color: transparent;
+  background: var(--dsw-alias-button-primary-fill);
+  color: var(--dsw-alias-label-primary-foreground);
+}
+
+.wl-chip:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.wl-chip-label {
+  font-weight: 500;
+}
+
+.wl-chip-count {
+  color: inherit;
+  opacity: 0.75;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 搜索框：与聊天页的搜索框同一套外观（`.wl-search-input`），这里只给它一个自己的行。 */
+.wl-contact-search {
+  display: flex;
+  flex: none;
+  min-width: 0;
+}
+
+.wl-contact-search .wl-search-input {
+  flex: 1 1 auto;
+}
+
+.wl-contacts-body {
+  display: flex;
+  flex: 1 1 auto;
+  gap: 8px;
+  min-height: 0;
+  min-width: 0;
+}
+
+/* 左列名单：宽一点（名字 + 备注 + 人数 + 档位），自己滚。
+ *
+ * 它是**这一列的滚动容器**（`overflow-y: auto`），字母头的 `position: sticky` 相对的就是它。
+ * 所以里面的 `.wl-contact-groups` 必须是**普通块流**：套一层 `display:flex` 的容器/分组，
+ * 每个 `<section>` 就成了一个 flex 项，`sticky` 相对的是那一项——滚出那一组，字母头就跟着走，
+ * 看着像根本没吸顶。这里用块流 + `margin` 做间距，字母头才真的停在列的顶端。
+ */
+.wl-contact-list {
+  flex: 0 0 320px;
+  overflow-y: auto;
+  padding: 4px;
+}
+
+.wl-contact-groups {
+  display: block;
+}
+
+/* 一行与上一行/上一个字母头之间留一点缝（块流里用 `margin`，不用 `gap`）。 */
+.wl-contact-groups .wl-row + .wl-row,
+.wl-contact-groups .wl-row {
+  margin-bottom: 2px;
+}
+
+/* 字母头：滚动时吸在这**一列**的顶端（`top` 是相对 `.wl-contact-list` 的内边距）。 */
+.wl-contact-letter {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 4px 0 2px;
+  padding: 2px 8px;
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  letter-spacing: 0.04em;
+}
+
+/* 字母轨：钉在名单右侧的一列小字，点一个滚到那一组。只列真实存在的字母（`#` 最后）。 */
+.wl-letter-rail {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  float: right;
+  width: 20px;
+  margin: -4px -4px 0 4px;
+  padding: 2px 0;
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.wl-letter-jump {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 15px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  font: inherit;
+  font-size: 10px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.wl-letter-jump:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+.wl-letter-jump:focus-visible {
+  outline: 2px solid var(--dsw-alias-border-selected);
+  outline-offset: 1px;
+}
+
+/* 行尾的「回复策略档位」胶囊：一眼看出这个人现在哪一档，点一下换下一档。 */
+.wl-policy-chip {
+  max-width: 96px;
+  overflow: hidden;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-layer-3);
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 11px;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.wl-policy-chip:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+.wl-policy-chip:focus-visible {
+  outline: 2px solid var(--dsw-alias-border-selected);
+  outline-offset: 1px;
+}
+
+/* 四档各有各的颜色倾向，一眼分得出：代回 / 起草 / 提醒 / 不回。 */
+.wl-policy-chip[data-policy-chip='auto'] {
+  border-color: transparent;
+  background: var(--dsw-alias-button-primary-fill);
+  color: var(--dsw-alias-label-primary-foreground);
+}
+
+.wl-policy-chip[data-policy-chip='draft'] {
+  border-color: var(--dsw-alias-border-selected);
+  color: var(--dsw-alias-label-primary);
+}
+
+.wl-policy-chip[data-policy-chip='notify'] {
+  border-color: var(--dsw-alias-state-warn-primary);
+  color: var(--dsw-alias-label-secondary);
+}
+
+.wl-policy-chip[data-policy-chip='ignore'],
+.wl-policy-chip[data-policy-chip='unlisted'] {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.wl-policy-chip:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+/* 群人数：名字后面一个小徽标（未知时整块不画）。 */
+.wl-contact-members {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-layer-3);
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 右列明细：自己滚。 */
+.wl-contact-detail {
+  flex: 1 1 auto;
+  gap: 8px;
+  overflow-y: auto;
+}
+
+/* 字段表：左边一列小字标签，右边是值（值可能是 wxid，要能折行）。 */
+.wl-contact-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 8px 12px 0;
+}
+
+.wl-contact-field {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+
+.wl-contact-field-label {
+  flex: none;
+  width: 68px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.wl-contact-field-value {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  color: var(--dsw-alias-label-primary);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.wl-contact-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 12px 0;
+}
+
+.wl-contact-section-title {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.wl-contact-current {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.wl-contact-current-value {
+  color: var(--dsw-alias-label-primary);
+  font-weight: 600;
+}
+
+/* 档位按钮：一排胶囊；`aria-pressed` 就是「现在这一档」。 */
+.wl-policy-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.wl-contact-actions {
+  display: flex;
+  gap: 6px;
+  padding: 8px 12px 12px;
+}
+
+/* 「已改成…」「还没准备好…」这类一句结论：不是错误，所以不用失败块。 */
+.wl-contact-note {
+  margin: 0;
+  padding: 0 12px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+/* ── 资源浏览页（Task 9）────────────────────────────────────────────────
+ *
+ * 结构：账号行 + 工具条（时间范围 / 分档）+ 一句说明 + 网格。
+ * 网格自己滚（`overflow-y: auto`），工具条固定在上面——换范围时网格回到顶部，工具条不动。
+ *
+ * 「视频瓦片一眼看出是视频」只有两样东西办得到：一块**不加载视频字节**的底色，和一个播放符。
+ * 用 `<video preload="metadata">` 取一帧也可以，但一屏几十个瓦片就是几十次 Range 请求，
+ * 而用户此刻只想知道「这里有视频」——所以这里不预载，点开才去拿字节。
+ */
+
+.wl-resources {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+}
+
+.wl-res-toolbar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  min-height: 28px;
+}
+
+.wl-res-range {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.wl-res-presets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.wl-res-custom {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.wl-res-kinds {
+  flex: none;
+}
+
+/* 一句说明：共几条 / 完整性 / 「N 张还没下载」。都是小字，**都不是错误**。 */
+.wl-res-count {
+  flex: none;
+  margin: 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.wl-res-muted {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+/* 「N 张还没下载到本机」：先说清楚，再用一行小字说为什么——不是错误块。 */
+.wl-res-skipped {
+  flex: none;
+  margin: 0;
+  padding: 4px 10px;
+  border-left: 2px solid var(--dsw-alias-border-selected);
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.wl-res-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
+}
+
+/* 网格：120px 起的自适应列。瓦片是「按钮 + 一行动作」的竖排——动作是并列兄弟，
+ * 不在按钮里（按钮里嵌按钮是无效 HTML）。 */
+.wl-res-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 8px;
+  padding: 2px;
+}
+
+.wl-res-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 4px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+/* 选中的那一条（查看器里正看着的）：外圈亮一下，与聊天页「跳到的那条」同一套令牌。 */
+.wl-res-tile[data-selected='true'] {
+  border-color: var(--dsw-alias-border-selected);
+  box-shadow: 0 0 0 1px var(--dsw-alias-border-selected);
+}
+
+.wl-res-open {
+  display: block;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.wl-res-open:focus-visible {
+  outline: 2px solid var(--dsw-alias-border-selected);
+  outline-offset: 1px;
+}
+
+.wl-res-image {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-2);
+  object-fit: cover;
+}
+
+/* 视频瓦片：一块底色 + 播放符 + 角标「视频」。**不预载字节**（见本节文件头）。 */
+.wl-res-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-3);
+  color: var(--dsw-alias-label-secondary);
+}
+
+.wl-res-play {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--dsw-alias-button-primary-fill);
+  color: var(--dsw-alias-label-primary-foreground);
+  font-size: 14px;
+  line-height: 1;
+}
+
+.wl-res-tile[data-media-kind='video'] .wl-res-open {
+  position: relative;
+}
+
+.wl-res-kind {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-overlay);
+  color: var(--dsw-alias-label-primary-foreground);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.wl-res-actions {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+}
+
+.wl-res-action {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.wl-res-action:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+.wl-res-action:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.wl-res-action:focus-visible {
+  outline: 2px solid var(--dsw-alias-border-selected);
+  outline-offset: 1px;
+}
+
+/* 四种空态：共用 `wl-empty` 的样子，这里只给一块自己的框与一行原始原因。 */
+.wl-res-empty {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 180px;
+  padding: 24px 16px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-layer-1);
+  text-align: center;
+}
+
+.wl-res-empty .wl-empty {
+  flex: none;
+  min-height: 0;
+  padding: 0;
+}
+
+.wl-res-detail {
+  margin: 0;
+  max-width: 640px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* ── 整屏查看器（`pages/resources/viewer.js`，挂在 `wl-theater` 里）──────────
+ *
+ * 台上是：一条顶栏（标题 + 上一张/下一张/关闭）+ 中间那一份字节 + 底下信息与动作。
+ * 中间那块给一个**黑色的舞台**：图片最怕被主题底色染边。`--dsw-alias-bg-mask-3` 是
+ * 宿主自己的遮罩色，明暗主题下都成立。
+ */
+.wl-res-viewer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding: 12px 16px 16px;
+  box-sizing: border-box;
+  color: var(--dsw-alias-label-primary);
+}
+
+.wl-res-viewer-bar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.wl-res-viewer-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wl-res-viewer-nav {
+  display: flex;
+  flex: none;
+  gap: 6px;
+}
+
+.wl-res-viewer-nav .wl-button {
+  align-self: center;
+}
+
+.wl-res-viewer-stage {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  min-width: 0;
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-mask-3);
+  overflow: hidden;
+}
+
+.wl-res-viewer-media {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.wl-res-viewer-info {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px 24px;
+}
+
+.wl-res-viewer-info .wl-contact-fields {
+  flex: 1 1 320px;
+  padding: 0;
+}
+
+.wl-res-viewer-info .wl-contact-actions {
+  padding: 0;
+}
+
+
+/* ── 朋友圈页（Task 10）──────────────────────────────────────────────────
+ *
+ * 结构：账号行 + 工具条（时间范围 / 关键词）+ 好友筛选 + 一句说明 + 时间线 + 加载更多。
+ * 时间线自己滚（`.wl-sns-body`），工具条固定在上面。
+ *
+ * 九宫格的版式由 `data-layout`（1 / 2 / 3 / 4 / many）与 `data-columns` 决定，**列数只由
+ * `components/media-grid.js` 的 `gridColumns()` 算**——样式不自己数一遍条数，否则两处
+ * 说法会对不上（4 张在一边是 2×2、另一边是 3 列）。
+ */
+
+.wl-sns {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+}
+
+.wl-sns-toolbar {
+  gap: 8px 12px;
+}
+
+.wl-sns-keyword {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-width: 200px;
+}
+
+.wl-sns-keyword .wl-search-input {
+  min-width: 140px;
+}
+
+/* 好友筛选：一排可换行的胶囊（与通讯录页的筛选条同一套外观）。 */
+.wl-sns-people {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  max-height: 96px;
+  overflow-y: auto;
+}
+
+.wl-sns-people[data-status='error'],
+.wl-sns-people[data-status='loading'] {
+  gap: 8px;
+}
+
+/* 时间线自己滚；底部那行「加载更多」跟着一起滚，不钉死。 */
+.wl-sns-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
+}
+
+.wl-sns-feed {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 2px;
+}
+
+/* 一条帖子：一块卡片。与资源页的瓦片同一个底色，一眼看出这是同一页系统里的东西。 */
+.wl-sns-post {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.wl-sns-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.wl-sns-who {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.wl-sns-name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wl-sns-time {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 「分享 / 视频 / 其它动态」：只在不是纯文字时出现。 */
+.wl-sns-kind {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-layer-3);
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+/* 正文：保留换行（朋友圈的正文就是用户自己断的行）。 */
+.wl-sns-text {
+  margin: 0;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.wl-sns-location {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  margin: 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.wl-sns-location-pin {
+  color: var(--dsw-alias-brand-primary);
+}
+
+.wl-sns-location-title {
+  color: var(--dsw-alias-label-primary);
+  font-weight: 500;
+}
+
+.wl-sns-location-detail,
+.wl-sns-location-coords {
+  color: var(--dsw-alias-label-tertiary);
+  overflow-wrap: anywhere;
+}
+
+.wl-sns-likes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px;
+  margin: 0;
+  padding: 4px 8px;
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.wl-sns-likes-heart {
+  color: var(--dsw-alias-brand-primary);
+  font-size: 11px;
+}
+
+.wl-sns-likes-names {
+  color: var(--dsw-alias-label-secondary);
+}
+
+/* 评论：一段浅底，一行一条（昵称加粗在前，正文跟在后面）。 */
+.wl-sns-comments {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 4px 8px;
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-2);
+  list-style: none;
+}
+
+.wl-sns-comment {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.wl-sns-comment-name {
+  color: var(--dsw-alias-label-primary);
+  font-weight: 500;
+}
+
+.wl-sns-comment-text {
+  white-space: pre-wrap;
+}
+
+/* 「公众号的那些图不在本机」：一句解释，不是错误块（同一条帖子只画一次）。 */
+.wl-sns-media-note {
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+/* ── 九宫格（`components/media-grid.js`）────────────────────────────────
+ *
+ * 列数从 `data-columns` 读（由 `gridColumns()` 算），单一列时给一个宽一点的格子。
+ * 空态与占位都用宿主令牌，不写字面色值。
+ */
+.wl-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--wl-grid-columns, 3), minmax(0, 1fr));
+  gap: 3px;
+  width: min(420px, 100%);
+}
+
+.wl-grid[data-columns='1'] {
+  --wl-grid-columns: 1;
+  width: min(300px, 100%);
+}
+
+.wl-grid[data-columns='2'] {
+  --wl-grid-columns: 2;
+  width: min(260px, 100%);
+}
+
+.wl-grid[data-columns='3'] {
+  --wl-grid-columns: 3;
+}
+
+.wl-grid-tile {
+  display: block;
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-2);
+  color: inherit;
+  font: inherit;
+  overflow: hidden;
+}
+
+.wl-grid[data-layout='1'] .wl-grid-tile {
+  aspect-ratio: 4 / 3;
+}
+
+button.wl-grid-tile {
+  cursor: pointer;
+}
+
+button.wl-grid-tile:focus-visible {
+  outline: 2px solid var(--dsw-alias-border-selected);
+  outline-offset: 1px;
+}
+
+.wl-grid-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* 「未缓存」：一块写着字的砖。**不是错误**，所以用中性底色与三级字色。 */
+.wl-grid-placeholder {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  padding: 4px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 14px;
+  text-align: center;
+}
+
+.wl-grid-placeholder-label {
+  overflow-wrap: anywhere;
+}
+
+.wl-grid-play {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--dsw-alias-button-primary-fill);
+  color: var(--dsw-alias-label-primary-foreground);
+  font-size: 9px;
+  line-height: 1;
+}
+
+/* 视频角标：与资源页的「视频」角标同一套（底是遮罩色、字是反色）。 */
+.wl-grid-kind {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-overlay);
+  color: var(--dsw-alias-label-primary-foreground);
+  font-size: 10px;
+  line-height: 15px;
+}
+
+/* 列表底部：正在取 / 还有更多 / 到底了 / 取失败。四种说法各有各的样子。 */
+.wl-sns-footer {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 0 16px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+  text-align: center;
+}
+
+.wl-sns-footer[data-state='error'] {
+  display: block;
+  text-align: left;
+}
+
+/* ── 聊天分析页（Task 11） ───────────────────────────────────────────────
+ *
+ * 只用一个工具类：`wl-button` / `wl-button-primary` / `wl-chip` 都是开关页与资源页
+ * 已有的那一套，这里不另造按钮。
+ *
+ * 图（`components/charts.js`）的颜色全部走 SVG 的 `fill` / `stroke: var(--dsw-alias-*)`，
+ * 所以亮暗主题下由宿主决定；这一节只负责尺寸、间距与那几块文字的层级。
+ * 条形 / 环形都是 `vector-effect` 之外的纯几何，缩放不糊。
+ */
+
+.wl-analytics,
+.wl-analytics-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+  gap: 12px;
+  padding: 16px;
+  overflow: auto;
+  box-sizing: border-box;
+}
+
+.wl-analytics-welcome {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 24px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 12px;
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+.wl-analytics-welcome-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+}
+
+.wl-analytics-welcome-sub {
+  margin: 0;
+  font-size: 13px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.wl-analytics-welcome-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.wl-analytics-toolbar {
+  margin-top: 4px;
+}
+
+.wl-analytics-result {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* 重扫 / 重查失败的那一句横幅：看到的内容留着，原因单独一行（终审 C4）。 */
+.wl-analytics-requery,
+.wl-sns-requery {
+  padding: 8px 12px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+.wl-analytics-split {
+  margin: 0;
+  font-size: 13px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+/* 每一块图：标题一行、说明一行、图一块。 */
+.wl-analytics-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 12px;
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+.wl-analytics-block-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+}
+
+.wl-analytics-block-caption {
+  margin: 0;
+  font-size: 12px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.wl-analytics-empty-note {
+  margin: 0;
+  font-size: 13px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+/* 四块图各自的局部调整。类名是 `ChartBlock` 的 `className`（拼在 `wl-analytics-block`
+ * 后面），所以这里都写成复合选择器：单独出现时不该匹配到别的东西。 */
+.wl-analytics-block.wl-analytics-daily,
+.wl-analytics-block.wl-analytics-types,
+.wl-analytics-block.wl-analytics-rank {
+  gap: 10px;
+}
+
+.wl-analytics-excluded {
+  border-left: 3px solid var(--dsw-alias-state-warn-primary);
+}
+
+/* 图本体：宽度撑满、高度按 viewBox 的比例。`display: block` 去掉 inline 元素
+ * 自带的那条基线缝隙（否则图下面会多出 4px，让卡片看起来没对齐）。 */
+.wl-chart {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.wl-chart-bar {
+  height: 120px;
+}
+
+.wl-chart-line {
+  height: 160px;
+}
+
+.wl-chart-donut {
+  width: 160px;
+  height: 160px;
+  flex: none;
+}
+
+.wl-chart-axis {
+  stroke: var(--dsw-alias-border-l1);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.wl-chart-bar-rect {
+  fill: var(--dsw-alias-label-tertiary);
+}
+
+.wl-chart-bar-rect[data-latest='true'] {
+  fill: var(--dsw-alias-brand-primary);
+}
+
+.wl-chart-bar-rect:hover {
+  fill: var(--dsw-alias-brand-primary);
+}
+
+.wl-chart-area {
+  fill: var(--dsw-alias-bg-layer-3);
+  opacity: 0.6;
+}
+
+.wl-chart-line-path {
+  fill: none;
+  stroke: var(--dsw-alias-brand-primary);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.wl-chart-dot {
+  fill: var(--dsw-alias-brand-primary);
+}
+
+.wl-chart-slice {
+  stroke: var(--dsw-alias-bg-layer-2);
+  stroke-width: 1;
+}
+
+.wl-chart-donut-value {
+  font-size: 22px;
+  font-weight: 600;
+  fill: var(--dsw-alias-label-primary);
+}
+
+.wl-chart-donut-caption {
+  font-size: 11px;
+  fill: var(--dsw-alias-label-tertiary);
+}
+
+.wl-analytics-donut-wrap {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+
+.wl-chart-legend {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 180px;
+  flex: 1;
+}
+
+.wl-chart-legend-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.wl-chart-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  flex: none;
+}
+
+.wl-chart-legend-name {
+  color: var(--dsw-alias-label-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wl-chart-legend-value {
+  margin-left: auto;
+  color: var(--dsw-alias-label-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 排行：名字 / 一条相对长度的条 / 条数 / 「排除」。 */
+.wl-analytics-rank-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wl-analytics-rank-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  min-width: 0;
+}
+
+.wl-analytics-rank-name {
+  color: var(--dsw-alias-label-primary);
+  min-width: 0;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wl-analytics-rank-bar {
+  flex: 1;
+  height: 8px;
+  min-width: 40px;
+  border-radius: 4px;
+  background: var(--dsw-alias-bg-layer-3);
+  overflow: hidden;
+}
+
+.wl-analytics-rank-fill {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--dsw-alias-brand-primary);
+}
+
+.wl-analytics-rank-count {
+  min-width: 42px;
+  text-align: right;
+  color: var(--dsw-alias-label-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.wl-analytics-exclude {
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 6px;
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  padding: 2px 8px;
+  cursor: pointer;
+}
+
+.wl-analytics-exclude:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+.wl-analytics-exclude:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.wl-analytics-excluded-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wl-analytics-excluded-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.wl-analytics-excluded-name {
+  color: var(--dsw-alias-label-primary);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wl-analytics-excluded-row .wl-analytics-exclude {
+  margin-left: auto;
+}
+
+/* ── 年度报告页（Task 12）──────────────────────────────────────────────
+ *
+ * 结构：账号行 + 工具条（年份胶囊 /「双人报告」）+ 一屏数字。
+ *
+ * 报告有两种落点：面板里（嵌在 `.wl-annual-main` 里自己滚）与整屏层里
+ * （`.wl-annual-full`，挂在 `shell.overlay` 的 `LiveTheater`，`Esc` 关）。两者用的是
+ * **同一份** `components/annual-blocks.js`，所以数字与排法一字不差——区别只有外壳。
+ */
+
+.wl-annual {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+}
+
+.wl-annual-toolbar {
+  gap: 8px 12px;
+}
+
+/* 年份胶囊：**每一格都能点**，还没数过条数的那一年只显示年份（没有那个小数字）。 */
+.wl-annual-years {
+  flex: 1 1 auto;
+}
+
+.wl-annual-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
+}
+
+.wl-annual-result {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.wl-annual-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+/* 一屏的最上面：一句「一共多少条」+ 我/对方/系统。大字，报告的门面。 */
+.wl-annual-headline {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.wl-annual-headline .wl-res-count {
+  color: var(--dsw-alias-label-primary);
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 30px;
+}
+
+.wl-annual-split {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 一块：标题 + 小字 + 内容。与 `.wl-analytics-block` 同一个样子（同一页系统里的东西）。 */
+.wl-report-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-layer-1);
+  min-width: 0;
+}
+
+.wl-report-block-title {
+  margin: 0;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+/* 图之下的一行小字（图例、完整性、来源说明）。 */
+.wl-chart-caption {
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+/* 「需要说明的」那几句：不是错误（没有重试），但必须看得见。 */
+.wl-annual-honesty {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* ── 热力图 ────────────────────────────────────────────────────────────
+ *
+ * 12 个月各一行，每天一小格。**没有消息的天画成空格**（`bg-layer-3`），有消息的四档
+ * 深浅都是品牌色 + 透明度——亮暗主题都跟着宿主走，这里没有一处字面色值。
+ * `data-level` 的档位由 `lib/live/reports.js` 的 `heatLevel()` 算（对数分档）。
+ */
+
+.wl-heatmap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.wl-heatmap-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.wl-heatmap-month {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.wl-heatmap-month-label {
+  flex: none;
+  width: 30px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 12px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.wl-heatmap-days {
+  display: flex;
+  gap: 2px;
+  min-width: 0;
+}
+
+.wl-heatmap-cell {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--dsw-alias-brand-primary);
+  opacity: 0.9;
+}
+
+/* 空的那一格：**换底色**而不是「最浅的品牌色」——两件事在视觉上必须分得开。 */
+.wl-heatmap-cell[data-empty='true'] {
+  background: var(--dsw-alias-bg-layer-3);
+  opacity: 1;
+}
+
+.wl-heatmap-cell[data-level='1'] {
+  opacity: 0.22;
+}
+
+.wl-heatmap-cell[data-level='2'] {
+  opacity: 0.45;
+}
+
+.wl-heatmap-cell[data-level='3'] {
+  opacity: 0.72;
+}
+
+.wl-heatmap-cell[data-level='4'] {
+  opacity: 1;
+}
+
+/* ── 词云 ──────────────────────────────────────────────────────────────
+ *
+ * 不是挤成一朵的云：大字在前、小字在后、按行排满（见 `components/wordcloud.js` 文件头）。
+ * 字号五档、色调三档——色调说的是「这个词谁说得更多」。
+ */
+
+/* 「说得最多的话」：一张按次数排序的表，整句原样一行一行地读（终审 C5）。
+ *
+ * 以前这里是词云（字号五档 + 三种色调），但上面的条目是**整句**——十五个字的句子缩到 12px 根本
+ * 读不出来，而且字号暗示「这是词」。现在字号一律 13px，顺序由行号给，次数写在右边。
+ * 颜色仍只用主题令牌。 */
+.wl-wordcloud {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.wl-wordcloud-words {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.wl-wordcloud-word {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 8px;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  line-height: 1.5;
+  min-width: 0;
+}
+
+.wl-wordcloud-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.wl-wordcloud-count {
+  flex: none;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.wl-wordcloud-split {
+  margin-left: 8px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+}
+
+/* ── 跟谁聊得最多（与 `.wl-analytics-rank-*` 同一套排法，名字前缀换成报告的） ── */
+
+.wl-annual-people-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wl-annual-people-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  min-width: 0;
+}
+
+.wl-annual-people-name {
+  color: var(--dsw-alias-label-primary);
+  min-width: 0;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wl-annual-people-bar {
+  flex: 1;
+  height: 8px;
+  min-width: 40px;
+  border-radius: 4px;
+  background: var(--dsw-alias-bg-layer-3);
+  overflow: hidden;
+}
+
+.wl-annual-people-fill {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--dsw-alias-brand-primary);
+}
+
+.wl-annual-people-count {
+  min-width: 42px;
+  text-align: right;
+  color: var(--dsw-alias-label-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── 连续记录 ───────────────────────────────────────────────────────── */
+
+.wl-annual-streak-text {
+  margin: 0;
+  color: var(--dsw-alias-label-primary);
+  font-size: 14px;
+  line-height: 22px;
+}
+
+/* ── 双人报告 ──────────────────────────────────────────────────────────
+ *
+ * 两个大数并排（我 | TA），下面一句「谁说得更多」。`—` 表示「不知道」，
+ * **不**画成 0（0 是「一句话没说」，那是另一件事）。
+ */
+
+.wl-annual-dual-title {
+  margin: 0;
+  color: var(--dsw-alias-label-primary);
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 26px;
+}
+
+.wl-annual-dual-counts {
+  display: flex;
+  gap: 12px;
+  min-width: 0;
+}
+
+.wl-annual-dual-side {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-layer-1);
+  min-width: 0;
+}
+
+.wl-annual-dual-side[data-side='mine'] {
+  border-color: var(--dsw-alias-brand-primary);
+}
+
+.wl-annual-dual-value {
+  color: var(--dsw-alias-label-primary);
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 36px;
+  font-variant-numeric: tabular-nums;
+}
+
+.wl-annual-dual-label {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wl-annual-dual-line {
+  margin: 0;
+  color: var(--dsw-alias-label-primary);
+  font-size: 14px;
+  line-height: 22px;
+}
+
+.wl-annual-dual-line[data-tone='one-sided'],
+.wl-annual-dual-line[data-tone='empty'],
+.wl-annual-dual-line[data-tone='unknown'] {
+  color: var(--dsw-alias-label-secondary);
+}
+
+/* ── 选人（「双人报告」） ─────────────────────────────────────────────── */
+
+.wl-annual-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-layer-1);
+  min-width: 0;
+}
+
+.wl-annual-picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.wl-annual-picker-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--dsw-radius-md);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.wl-annual-picker-row:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.wl-annual-picker-row:focus-visible {
+  outline: 2px solid var(--dsw-alias-border-selected);
+  outline-offset: -2px;
+}
+
+.wl-annual-picker-name {
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  line-height: 20px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── 整屏（`LiveTheater` 里） ─────────────────────────────────────────
+ *
+ * 顶上一条：标题 + 关闭。下面那一块自己滚（长图导出是按内容长，屏幕上这一块跟着滚）。
+ */
+
+.wl-annual-full {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding: 12px 16px 16px;
+  box-sizing: border-box;
+  color: var(--dsw-alias-label-primary);
+  overflow-y: auto;
+}
+
+.wl-annual-full-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.wl-annual-full-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--dsw-alias-label-primary);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 四块各自的修饰类：眼下与基础块一样，留着是因为页面按它们打点（`data-*` 之外，
+ * 测试与将来的排法要一个稳定的钩子）。**别删**——`annual-report-page.mjs` 会验
+ * 「页面上用到的类名都有样式」。 */
+.wl-annual-months,
+.wl-annual-words,
+.wl-annual-people,
+.wl-annual-streak {
+  min-width: 0;
+}
+/* ── 我的足迹（Task 13） ────────────────────────────────────────────────
+ *
+ * 一屏：一句话（一共几条）→ 每天几条（柱）→ 都在哪说（会话条 + 看聊天）→
+ * 在群里 @ 了谁（按天列）→ 完整性（只在不全时说）。
+ *
+ * 只用 `--dsw-alias-*` 令牌，不写字面色值（`footprint-page.mjs` 会验）。
+ */
+
+.wl-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+}
+
+.wl-foot-toolbar {
+  flex: none;
+}
+
+.wl-foot-main {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.wl-foot-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.wl-foot-blocks {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.wl-foot-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-layer-1);
+  min-width: 0;
+}
+
+.wl-foot-block-title {
+  margin: 0;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.wl-foot-block-caption {
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+/* ── 都在哪说 ───────────────────────────────────────────────────────── */
+
+.wl-foot-talker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+}
+
+.wl-foot-talker-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.wl-foot-talker-name {
+  flex: 0 1 auto;
+  max-width: 32%;
+  overflow: hidden;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wl-foot-talker-bar {
+  flex: 1 1 auto;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--dsw-alias-bg-layer-2);
+  overflow: hidden;
+}
+
+.wl-foot-talker-fill {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--dsw-alias-brand-primary);
+}
+
+.wl-foot-talker-count {
+  min-width: 42px;
+  text-align: right;
+  color: var(--dsw-alias-label-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.wl-foot-jump {
+  flex: none;
+  padding: 2px 8px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-md);
+  background: transparent;
+  color: var(--dsw-alias-brand-primary);
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  cursor: pointer;
+}
+
+.wl-foot-jump:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.wl-foot-jump:focus-visible {
+  outline: 2px solid var(--dsw-alias-border-selected);
+  outline-offset: -2px;
+}
+
+/* ── 在群里 @ 了谁 ──────────────────────────────────────────────────── */
+
+.wl-foot-mention-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wl-foot-mention-day {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-2);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.wl-foot-mention-date {
+  color: var(--dsw-alias-label-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.wl-foot-mention-count {
+  color: var(--dsw-alias-label-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── 正文里的 @ 高亮 ─────────────────────────────────────────────────── */
+
+.wl-foot-text {
+  overflow-wrap: anywhere;
+}
+
+.wl-foot-mention {
+  color: var(--dsw-alias-brand-primary);
+  font-weight: 600;
+}
+
+/* ── 完整性 ─────────────────────────────────────────────────────────── */
+
+.wl-foot-honesty {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.wl-foot-daily,
+.wl-foot-talkers,
+.wl-foot-mentions {
+  min-width: 0;
+}
+/* ── AI Agent 页（`pages/ai/index.js`）───────────────────────────────
+ *
+ * 这一页是**真 DSH 会话的前端**：左列选一个会话，右边定范围、看「第一条消息会这样写」、
+ * 点一下把那段话投进一个新会话。所以这里**没有**消息气泡与输入框的样式——它们不该出现在这一页。
+ *
+ * 底色与边框照其它页：字号跟宿主（`font: inherit`），颜色只用 DSH 的令牌。 */
+
+.wl-agent {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+}
+
+.wl-agent-body {
+  display: flex;
+  flex: 1 1 auto;
+  gap: 10px;
+  min-height: 0;
+  min-width: 0;
+}
+
+/* 左列：会话列表（共用件 `ConversationList` 负责行本身，这里只管它的宽度）。 */
+.wl-agent-conv {
+  flex: 0 0 260px;
+  min-width: 0;
+}
+
+/* 右列：范围 + 预览 + 按钮，自己滚。 */
+.wl-agent-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.wl-agent-scope-block {
+  flex: none;
+}
+
+/* 范围档（一个会话 / 全部会话）：一排胶囊，与时间范围的胶囊同一种手感但另带 data-scope。 */
+.wl-agent-scope {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* 「时间」那一行：标签 + 共用件的范围条 + 「不限时间」。 */
+.wl-agent-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.wl-agent-label {
+  flex: none;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+/* 「也看同一段时间的朋友圈」。 */
+.wl-agent-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  cursor: pointer;
+}
+
+.wl-agent-check input {
+  margin: 0;
+  accent-color: var(--dsw-alias-brand-primary);
+}
+
+/* 「第一条消息会这样写」：一个只读的框——**字一个都不改**，投递出去的就是这一段。
+ * 用等宽字体与保留换行，让用户看得出那是「会原样发进去的一段话」。 */
+.wl-agent-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-layer-2);
+  min-width: 0;
+}
+
+.wl-agent-preview[data-empty='true'] {
+  border-style: dashed;
+  background: transparent;
+}
+
+.wl-agent-preview-title {
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.wl-agent-preview-heading {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.wl-agent-preview-line {
+  margin: 0;
+  color: var(--dsw-alias-label-primary);
+  font-family: var(--dsw-font-family);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* 按钮那一行。 */
+.wl-agent-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+/* 「会话开好了」：一句结论 + 会话 id + 下一步。 */
+.wl-agent-opened {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-layer-1);
+  min-width: 0;
+}
+
+.wl-agent-opened-title {
+  margin: 0;
+  color: var(--dsw-alias-state-success-primary);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+}
+/* ==========================================================================
+   导出页（`src/live/pages/export/index.js`）
+   选会话 → 选格式 → 交任务 → 任务中心。所有颜色走 DSH 令牌，不写死色值。
+   ========================================================================== */
+
+.wl-xp {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  padding: 10px 12px 14px;
+  overflow: auto;
+}
+
+.wl-xp-main {
+  display: grid;
+  grid-template-columns: minmax(240px, 1fr) minmax(260px, 1.1fr);
+  grid-template-areas:
+    'pick config'
+    'pick tasks'
+    'footer footer';
+  gap: 12px;
+  min-height: 0;
+}
+
+/* 失败 / 空 / 加载：只占一列，别让一个失败块被拉成两栏 */
+.wl-xp-main[data-stage='error'],
+.wl-xp-main[data-stage='env'],
+.wl-xp-main[data-stage='no-account'],
+.wl-xp-main[data-stage='loading'],
+.wl-xp-main[data-stage='idle'] {
+  display: flex;
+  flex-direction: column;
+}
+
+.wl-xp-pick-pane,
+.wl-xp-config,
+.wl-xp-tasks-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.wl-xp-pick-pane { grid-area: pick; }
+.wl-xp-config { grid-area: config; }
+.wl-xp-tasks-pane { grid-area: tasks; }
+
+.wl-xp-sources,
+.wl-xp-types,
+.wl-xp-formats,
+.wl-xp-task-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+/* 「暂不支持」：不是一个能点的按钮，是一张灰标签 */
+.wl-xp-unsupported {
+  color: var(--dsw-alias-label-tertiary);
+  background: var(--dsw-alias-bg-layer-1);
+  border-style: dashed;
+  cursor: not-allowed;
+}
+
+.wl-xp-search {
+  display: flex;
+  min-width: 0;
+}
+
+.wl-xp-search .wl-select {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.wl-xp-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  max-height: 320px;
+  overflow: auto;
+}
+
+.wl-xp-list-empty {
+  max-height: none;
+}
+
+.wl-xp-pick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px 6px;
+  border-radius: var(--dsw-radius-sm);
+  cursor: pointer;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.wl-xp-pick:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.wl-xp-pick[data-checked='true'] {
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+.wl-xp-pick-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wl-xp-pick-tag {
+  flex: 0 0 auto;
+  padding: 0 6px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 999px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.wl-xp-pick-last {
+  flex: 0 1 40%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+}
+
+.wl-xp-config-title {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.wl-xp-config-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.wl-xp-config-label {
+  flex: 0 0 auto;
+  min-width: 56px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+}
+
+.wl-xp-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.wl-xp-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--dsw-alias-border-l1);
+}
+
+.wl-xp-count {
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.wl-xp-preview {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+}
+
+.wl-xp-note {
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.wl-xp-tasks {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  max-height: 360px;
+  overflow: auto;
+}
+
+.wl-xp-task {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-2);
+  min-width: 0;
+}
+
+.wl-xp-task-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wl-xp-task-title {
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.wl-xp-task-state {
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.wl-xp-task-state[data-tone='good'] { color: var(--dsw-alias-state-success-primary); }
+.wl-xp-task-state[data-tone='bad'] { color: var(--dsw-alias-state-error-primary); }
+.wl-xp-task-state[data-tone='busy'] { color: var(--dsw-alias-state-warn-primary); }
+
+.wl-xp-task-bar {
+  position: relative;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-layer-1);
+  overflow: hidden;
+}
+
+.wl-xp-task-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--dsw-alias-brand-primary);
+  transition: width 0.2s ease;
+}
+
+.wl-xp-task-bar[data-tone='good'] .wl-xp-task-fill { background: var(--dsw-alias-state-success-primary); }
+.wl-xp-task-bar[data-tone='bad'] .wl-xp-task-fill { background: var(--dsw-alias-state-error-primary); }
+.wl-xp-task-bar[data-tone='muted'] .wl-xp-task-fill { background: var(--dsw-alias-label-tertiary); }
+
+.wl-xp-task-current,
+.wl-xp-task-error,
+.wl-xp-task-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+  word-break: break-all;
+}
+
+.wl-xp-task-current { color: var(--dsw-alias-label-tertiary); }
+.wl-xp-task-error { color: var(--dsw-alias-state-error-primary); }
+.wl-xp-task-hint { color: var(--dsw-alias-label-secondary); }
+
+.wl-xp-task-results {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0 0 0 14px;
+  list-style: none;
+}
+
+.wl-xp-task-result {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  word-break: break-all;
+}
+
+.wl-xp-task-result[data-state='failed'] { color: var(--dsw-alias-state-error-primary); }
+.wl-xp-task-result[data-state='skipped'] { color: var(--dsw-alias-label-tertiary); }
+
+.wl-xp-footer {
+  grid-area: footer;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding-top: 6px;
+}
+
+.wl-xp-root {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  word-break: break-all;
+}
+.wl-xp-check {
+  flex: 0 0 auto;
+  margin: 0;
+  accent-color: var(--dsw-alias-brand-primary);
+}
+
+.wl-xp-tasks-empty {
+  max-height: none;
+}
+
+/* ─────────────────────────────────────────────────────────────
+   数据库备份页（backup，Task 15）
+   只用真令牌；页面顶上那句话那块用 state-warn 描边，不当装饰用。
+   ───────────────────────────────────────────────────────────── */
+.wl-bk-page {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  padding: 10px 12px 14px;
+  overflow: auto;
+}
+
+.wl-bk {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+}
+
+.wl-bk-notice {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--dsw-alias-state-warn-primary);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+.wl-bk-notice-title {
+  margin: 0;
+  color: var(--dsw-alias-label-primary);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.wl-bk-notice-detail {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.wl-bk-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.wl-bk-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+.wl-bk-panel-tasks {
+  min-height: 120px;
+}
+
+.wl-bk-title {
+  margin: 0;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.wl-bk-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+}
+
+.wl-bk-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.wl-bk-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.wl-bk-field-label {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+}
+
+.wl-bk-note {
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.wl-bk-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-3);
+}
+
+.wl-bk-summary-account {
+  margin: 0;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+}
+
+.wl-bk-summary-line {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+}
+
+.wl-bk-summary-path {
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  word-break: break-all;
+}
+
+/* 「这份比你手上的旧」——警告，不是提示：用状态的警示色，别混进正文。 */
+.wl-bk-summary-warn {
+  margin: 0;
+  color: var(--dsw-alias-state-warn-primary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* 二次确认（仍然载入 / 先不载入）。 */
+.wl-bk-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--dsw-alias-state-warn-primary);
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+.wl-bk-confirm-title {
+  margin: 0;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.wl-bk-tasks {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wl-bk-tasks-empty {
+  max-height: none;
+}
+
+.wl-bk-task {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.wl-bk-task-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.wl-bk-task-title {
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+}
+
+.wl-bk-task-state {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+}
+.wl-bk-task-state[data-tone='good'] { color: var(--dsw-alias-state-success-primary); }
+.wl-bk-task-state[data-tone='bad'] { color: var(--dsw-alias-state-error-primary); }
+.wl-bk-task-state[data-tone='busy'] { color: var(--dsw-alias-state-warn-primary); }
+.wl-bk-task-state[data-tone='muted'] { color: var(--dsw-alias-label-tertiary); }
+
+.wl-bk-task-bar {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-layer-3);
+  overflow: hidden;
+}
+
+.wl-bk-task-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--dsw-alias-brand-primary);
+  transition: width 0.2s ease;
+}
+
+.wl-bk-task-line {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  word-break: break-all;
+}
+
+.wl-bk-task-error {
+  margin: 0;
+  color: var(--dsw-alias-state-error-primary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.wl-bk-task-hint {
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.wl-bk-task-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* ── 用户画像页（profile，缺省页）──────────────────────────────────────
+ *
+ * 左边是已蒸馏的画像清单，右边是选中那一份的 Markdown 原文。
+ * 这一页只读：蒸馏/编辑/删除在「PC微信」设置页的「画像蒸馏」里（见页面文件头）。
+ * 只认宿主主题令牌（--dsw-alias-* / --dsw-radius-*），不写字面色值。
+ */
+
+.wl-profile {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+}
+
+.wl-profile-body {
+  display: flex;
+  flex: 1 1 auto;
+  gap: 10px;
+  min-height: 0;
+  min-width: 0;
+}
+
+/* 左列：画像清单。与 AI Agent 页的左列同宽，读起来是同一套手感。 */
+.wl-profile-list {
+  flex: 0 0 260px;
+  gap: 6px;
+  padding: 10px 12px;
+  overflow-y: auto;
+}
+
+.wl-profile-row {
+  align-items: flex-start;
+  cursor: pointer;
+}
+
+.wl-profile-row-on {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+/* 「该更新了」：超过 30 天没更新的画像（wechat_core.profile_list 的 stale）。 */
+.wl-profile-stale {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: var(--dsw-radius-sm);
+  color: var(--dsw-alias-state-warn-primary);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.wl-profile-report {
+  margin: 0;
+}
+
+/* 右列：一份画像的原文。pre 保留 Markdown 的换行与缩进——这一页不渲染 Markdown，
+ * 要给人看的就是**白盒原文**（改这份文件的就是用户自己）。 */
+.wl-profile-view {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 12px;
+}
+
+.wl-profile-content {
+  gap: 8px;
+}
+
+.wl-profile-text {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary);
+  font-family: var(--dsw-font-family);
+  font-size: 12px;
+  line-height: 19px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

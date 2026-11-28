@@ -84,6 +84,9 @@
 ```
 
 - 顶部与底部各是一个横向胶囊导航（结构参照 `vyra-media-desk` 的顶栏：胶囊底、选中态实心）。
+- 选中态用 `--dsw-alias-button-primary-fill` + `--dsw-alias-label-primary-foreground`，
+  悬停用 `--dsw-alias-interactive-bg-hover`。
+  （本版本 DSH **没有** `--dsw-alias-fill-accent` / `-fill-on-accent`，已核实为 0 命中，勿用。）
 - 右上角 `账号▾`：多账号切换（等价 WeFlow 的「账号管理」），`⚙`：打开「PC微信」设置。
 - 右下角 `状态 ●`：侧车连接状态灯（绿=已连接 / 黄=降级 / 红=未连接），悬停显示原因，
   点击打开「状态信息」。

@@ -1,13 +1,40 @@
-# 生成产物必须逐字节可复现，所以统一用 LF，且**不做换行转换**。
+# 生成产物必须逐字节可复现，所以统一用 LF。
 #
 # 背景：Windows 上 core.autocrlf=true 会把检出内容转成 CRLF。像 client.js 这种
 # 由 esbuild 生成的单文件产物，一旦检出时被转成 CRLF，再构建一次就会和仓库里
 # 的内容对不上——git status 永远挂着"已修改"，diff 里全是没有意义的行尾差异，
 # 很容易被误判成"推送失败/代码不一致"。
 #
+# ## 为什么是 `text eol=lf` 而不是 `-text`
+#
+# `client.js` 必须逐字节等于 `src/` 打出来的那一次构建（`build-client.mjs --check` 会逐字节比，
+# 但它是**按换行归一之后**比的）。仓库装在 `core.autocrlf=true` 的机器上时：
+#
+#   - 检出一份带 CRLF 的工作区文件；
+#   - 谁不小心 `git add` 了它（或某个脚本 `git add` 了整棵树），索引里存进去的就是带 CRLF 的
+#     那一份；`--check` 说「一致」，下一次 `git checkout` / `git diff` 却是一整份假差异——
+#     好几个实现者把它当成「别人改了 `src/`」查过。
+#
+# `text eol=lf` 一道属性解决两件事：工作区永远是 LF，入库也永远是 LF。
+# **不能写成 `-text`**（当成二进制）：那样 git 不再归一，CRLF 那份会原样入库——正好是上面那个 bug。
+# 实测：`-text` 之下，一份 CRLF 的 `client.js` 被 `git add` 后索引里 CR 计数是 11073（整份文件的行数）；
+# `text eol=lf` 之下是 0。
+#
+# 注意：下面这两行**必须先于**通用的 `plugins/*/client.js` 通配，才能覆盖它——git 以最后一条匹配
+# 的属性为准，所以具体规则写在通配之后。（`.gitattributes` 里的规则按文件顺序生效。）
+#
 # 打包产物
 plugins/vyra-ssh-terminal/client.js -text
 plugins/*/client.js -text
+
+# 微信 Live 的产物走 `text eol=lf`：它是要提交的发布产物，见上面那一段。
+plugins/vyra-wechat-local/client.js text eol=lf
+
+# `src/live/styles.css` 的行尾是**混合**的（历史提交里 CRLF 与 LF 都在）。构建器在打进产物之前会把
+# 它统一成 LF（`build-client.mjs` 的 `cssLfPlugin`），所以**产物**不受它影响；但 `text` 属性会把它入库
+# 归一成 LF，于是那份混合行尾会在第一次 `git add` 时显示成一整份假差异。这里保持 `-text`：不动它的
+# 历史，也不让一次无关的提交把整份样式文件重写一遍。**新写的源文件请用 LF。**
+plugins/vyra-wechat-local/src/live/styles.css -text
 
 # 其它代码统一 LF 入库（检出时的转换交给 core.autocrlf，但仓库里始终是 LF）
 *.js   text eol=lf

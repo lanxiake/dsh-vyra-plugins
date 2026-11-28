@@ -1,0 +1,153 @@
+// 客户端注册冒烟测试：不启动 DSH，只用桩替身收注册，断言座位。
+//
+// 跑法：node plugins/vyra-wechat-local/test/live/client-check.mjs
+//
+// 这里钉的是**分发产物** `client.js` 本身（不是 src/），因为它才是插件实际加载的文件：
+// 构建脚本漏了哪个座位、把设置页弄丢了，都必须在提交前被这条测试拦住。
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+
+const registrations = []
+function slots() {
+  return {
+    inject: (key, fn) => fn(),
+    register: (options, Component) => {
+      // 返回一个真的可调用的清理函数：三个座位必须能独立销毁。
+      registrations.push({ options, Component })
+      return () => {}
+    },
+  }
+}
+
+// `ctx.effect(fn, label)` 立即执行；它的清理函数与 `apply` 返回的清理函数一起，
+// 在插件卸载时按注册的逆序调用（cordis 的 effect 语义）。
+const effects = []
+const effectDisposers = []
+function context() {
+  return {
+    slots: slots(),
+    effect: (fn) => {
+      effects.push(fn)
+      const dispose = fn()
+      if (typeof dispose === 'function') effectDisposers.push(dispose)
+      return typeof dispose === 'function' ? dispose : () => {}
+    },
+  }
+}
+
+// 最小 `document` 替身：样式的注入与移除都走它，免得为了这条测试引 jsdom。
+const styleTags = []
+globalThis.document = {
+  head: {
+    appendChild(node) {
+      styleTags.push(node)
+      return node
+    },
+  },
+  createElement(tag) {
+    return { tagName: String(tag).toUpperCase(), dataset: {}, textContent: '', remove() { styleTags.splice(styleTags.indexOf(this), 1) } }
+  },
+  addEventListener() {},
+  removeEventListener() {},
+}
+
+// Host 的模块表提供 React；这里只给一个够用的替身：本测试只收注册，不渲染。
+const React = {
+  createElement: () => null,
+  Fragment: 'Fragment',
+  useState: (initial) => [typeof initial === 'function' ? initial() : initial, () => {}],
+  useEffect: () => {},
+  useMemo: (fn) => fn(),
+  useCallback: (fn) => fn,
+  useRef: (value) => ({ current: value }),
+}
+
+globalThis.window = {
+  __ModuleLoader__: {
+    load: ({ factory }) => {
+      globalThis.__plugin = factory((name) => {
+        if (name === 'react' || name === 'react/jsx-runtime') return React
+        throw new Error(`unexpected require: ${name}`)
+      })
+    },
+  },
+}
+
+await import('../../client.js')
+const plugin = globalThis.__plugin
+assert.ok(plugin && typeof plugin.apply === 'function', 'client.js 必须导出一个可 apply 的插件对象')
+assert.ok(plugin.inject.includes('slots'), '插件必须声明 slots 服务')
+
+const ctx = context()
+const teardown = plugin.apply(ctx)
+
+const byName = (name) => registrations.filter((r) => r.options.name === name)
+
+// ---- 微信 Live 的三个座位 -------------------------------------------------
+
+assert.equal(byName('sidebar.panellist').length, 1, '侧栏入口应当只登记一次')
+assert.equal(byName('sidebar.panellist')[0].options.id, 'wechat-live')
+assert.equal(byName('sidebar.panellist')[0].options.order, 70)
+assert.equal(byName('sidebar.panellist')[0].options.label(), '微信 Live')
+
+assert.equal(byName('main').length, 1, '主面板应当只登记一次')
+assert.equal(byName('main')[0].options.key, 'wechat-live')
+
+assert.equal(byName('shell.overlay').length, 1, '全屏覆盖层应当只登记一次')
+assert.equal(byName('shell.overlay')[0].options.id, 'wechat-live-theater')
+
+// 三个座位都必须是 React 组件（函数），否则宿主渲染时会炸。
+for (const name of ['sidebar.panellist', 'main', 'shell.overlay']) {
+  assert.equal(typeof byName(name)[0].Component, 'function', `${name} 的组件必须是函数`)
+}
+
+// ---- 既有的设置页必须还在（构建改成打包之后最容易丢的就是它） ------------
+
+const settings = registrations.find((r) => r.options.name === 'settings.section' && r.options.id === 'wechat-local')
+assert.ok(settings, '「PC微信」设置入口仍在')
+assert.equal(typeof settings.Component, 'function', '设置页组件必须是函数')
+const settingsIcon = registrations.find(
+  (r) => r.options.name === 'settings.section.icon' && r.options.id === 'wechat-local',
+)
+assert.ok(settingsIcon, '「PC微信」设置页图标仍在')
+
+// 座位 id 与 main 的 key 一致，否则点侧栏会选中另一块面板。
+const panellist = byName('sidebar.panellist')[0]
+const main = byName('main')[0]
+assert.equal(panellist.options.id, main.options.key, 'sidebar.panellist 的 id 与 main 的 key 必须一致')
+
+// ---- 样式：注入一次，销毁时移除 -----------------------------------------
+
+assert.equal(styleTags.length, 1, 'Live 的样式应当注入且只注入一次')
+const styleTag = styleTags[0]
+assert.equal(styleTag.tagName, 'STYLE')
+assert.equal(styleTag.dataset.wechatLive, 'wechat-live')
+assert.match(styleTag.textContent, /\.wl-nav-item/, '胶囊导航的样式必须在')
+assert.match(styleTag.textContent, /--dsw-alias-/, '样式必须用 DSH 主题令牌')
+// 约束：Live 面板不许写死颜色。
+const hexes = styleTag.textContent.match(/#[0-9a-fA-F]{3,8}\b/g) ?? []
+assert.deepEqual(hexes, [], `样式里不该出现字面色值：${hexes.join(', ')}`)
+
+// apply 返回的清理函数 + effect 的清理函数，一起把样式摘掉
+// （插件卸载/热重载不该留下孤儿 <style>）。
+assert.equal(typeof teardown, 'function', 'apply 必须返回清理函数')
+teardown()
+for (const dispose of effectDisposers) dispose()
+assert.equal(styleTags.length, 0, '销毁后样式应当被移除')
+
+// ---- 构建产物的两半都在，且文件头标明是生成的 ---------------------------
+//
+// 上面的断言都建立在「构建真的把设置页打进 client.js」之上；这里直接核对原文，
+// 免得将来入口改坏后，注册还在、页面其实已经是空的。
+const bundle = readFileSync(new URL('../../client.js', import.meta.url), 'utf8')
+// esbuild 把非 ASCII 转成 \uXXXX（大写十六进制），还原后再找中文文案。
+const bundleText = bundle.replace(/\\u([0-9a-fA-F]{4})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
+for (const text of ['generated by scripts/build-client.mjs', 'settings.section', 'sidebar.panellist', 'shell.overlay']) {
+  assert.ok(bundleText.includes(text), `client.js 缺少「${text}」`)
+}
+// 设置页三个页签与 Live 的顶/底 11 项：各抽一个当哨兵。
+for (const text of ['回复策略', '画像蒸馏', '状态信息', '微信 Live', '用户画像', '数据库备份']) {
+  assert.ok(bundleText.includes(text), `client.js 里没有「${text}」，构建可能漏掉了一半`)
+}
+
+console.log('client-check ok')

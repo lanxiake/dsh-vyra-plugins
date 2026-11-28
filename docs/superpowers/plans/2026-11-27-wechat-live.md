@@ -194,7 +194,7 @@ Expected: FAIL —— `assert.equal(byName('sidebar.panellist').length, 1)` 得�
 **Step 3: 实现**
 
 - `pages.js` 里 `PAGES` 顺序固定：top = 用户画像 / 聊天 / AI Agent / 朋友圈 / 通讯录 / 资源浏览；bottom = 聊天分析 / 年度报告 / 我的足迹 / 导出 / 数据库备份。每个 `Component` 先放占位（居中一行「<页面名> 建设中」），后续任务逐个替换。
-- `nav.js`：横向胶囊，选中项实心（背景 `var(--dsw-alias-fill-accent)`，前景 `var(--dsw-alias-fill-on-accent)`），其余透明悬停 `var(--dsw-alias-fill-hover)`。
+- `nav.js`：横向胶囊，选中项实心（背景 `var(--dsw-alias-button-primary-fill)`，前景 `var(--dsw-alias-label-primary-foreground)`），其余透明悬停 `var(--dsw-alias-interactive-bg-hover)`。（本版本 DSH 没有 `fill-accent` / `fill-on-accent`，实测 0 命中。）
 - `app.js`：顶栏（左上导航胶囊 + 右上「账号▾」「⚙」占位）+ 中间页面容器 + 底栏（导航胶囊 + 右下状态灯）。`active` 初始从 RPC `{ op: 'ui.get' }` 取，切换后 `{ op: 'ui.set', args: { page } }`。
 - `client.js` 追加三个座位：
 

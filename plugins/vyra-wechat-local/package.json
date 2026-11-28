@@ -1,11 +1,13 @@
 {
   "name": "dsh-vyra-wechat-local",
-  "version": "0.8.2",
+  "version": "0.9.0",
   "type": "module",
   "description": "PC微信：读取用户本人 PC 微信的会话与聊天记录，按名单策略合并消息并交给 Agent，必要时以本人身份发送。仅 Windows。",
   "main": "index.js",
   "scripts": {
-    "test": "node --test test/sidecar.test.js test/tools.test.js"
+    "build:client": "node scripts/build-client.mjs",
+    "check:client": "node scripts/build-client.mjs --check",
+    "test": "node --test test/sidecar.test.js test/tools.test.js test/live/*.test.js && node scripts/build-client.mjs --check"
   },
   "exports": {
     ".": "./index.js",
@@ -36,6 +38,9 @@
   "engines": {
     "node": ">=22",
     "dsh": ">=0.2.2-rc.1 <0.3.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
   },
   "dsh": {
     "bundle": {
