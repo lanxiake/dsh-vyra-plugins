@@ -81,8 +81,19 @@ export const MEDIA_PLACEHOLDER_HINT = '朋友圈的图片不保存在本机，�
 const isText = (value) => typeof value === 'string' && value.trim() !== ''
 
 /**
+ * 通讯录里没有名字的人，页面上怎么称呼。**只在这里写一次**（`snsUsernames` 的胶囊与
+ * `sns-feed.js` 的昵称都用它）：另写一份字面量，改文案时就只改到一半。
+ */
+export const UNNAMED = '未命名'
+
+/**
  * 一条帖子 → 页面要的形状。**认不出就不画**（`null`）——与 `mediaItem` / 联系人坏行同一条
- * 口径：没有 `tid` 的条目不能当 key，`time` 不是合法的 unix 秒就不能排进时间流。
+ * 口径：没有 `tid` 的条目不能当 key，`time` 不是合法的 unix 秒就不能排进时间流（排到几千年后）。
+ *
+ * **没有 `username` 不算认不出**：侧车的 `username` 照理一定非空（XML 或行内 `user_name`
+ * 兜底），真坏了也不必整条丢掉——丢掉就等于「这条朋友圈不存在」，与文件头第 1 条冲突。
+ * 这里保留它，`name` 回落成 `UNNAMED`，`hasName: false` 让页面知道「这是没名字的人」
+ * （而不是拿一句文案去反猜）。
  *
  * @param {unknown} post 侧车 `live_sns_timeline.posts[]` 的一条
  * @param {{ now?: number }} [options] `now` 只用来判「哪天」（秒）
@@ -91,18 +102,22 @@ const isText = (value) => typeof value === 'string' && value.trim() !== ''
 export function snsPost(post, options = {}) {
   if (!post || typeof post !== 'object') return null
   const tid = typeof post.tid === 'string' ? post.tid.trim() : String(post.tid ?? '').trim()
+  if (!tid) return null
   const username = typeof post.username === 'string' ? post.username.trim() : ''
-  if (!tid || !username) return null
   const time = Number(post.time)
   if (!Number.isFinite(time) || time <= 0 || time >= 1e12) return null
   const seconds = Math.floor(time)
   const now = Number.isFinite(options.now) ? options.now : Date.now() / 1000
   const type = Number.isSafeInteger(post.type) ? post.type : POST_TYPES.text
+  const name = isText(post.name) && post.name.trim() !== username ? post.name.trim() : ''
   return {
     key: tid,
     tid,
     username,
-    name: isText(post.name) ? post.name.trim() : username,
+    // `hasName: false`：侧车没给出与 username 不同的显示名（通讯录里没有他 / 数据缺了）。
+    // 页面据此画 `UNNAMED`，要放头像时再把 `username` 交给共用件——不靠比对 `name` 的字面量。
+    hasName: name !== '',
+    name: name || UNNAMED,
     time: seconds,
     text: typeof post.text === 'string' ? post.text : '',
     type,
@@ -128,18 +143,41 @@ export function snsPost(post, options = {}) {
 }
 
 /**
- * 一整页帖子归一。**一次请求里只认一个非空的键**（见 `mergePosts`）。
+ * 一整页帖子归一 → `{ posts, dropped }`。
+ *
+ * `dropped` 是**页面这一层**认不出、因而没画的条数（没有 `tid` / 时间不是合法的 unix 秒）。
+ * 它不能停在函数里：侧车说 `total: 3`、页面拿到 3 条、画出来 0 条、`skipped: 0`——那就是
+ * 一条被**丢掉**的朋友圈被说成了「没有朋友圈」（文件头第 1 条）。所以调用方必须把它并进
+ * `skipped`，让「N 条无法解析」把这一份也算上。`posts` 仍是数组（调用方 `map` 得出来）。
+ *
+ * @param {unknown[]} posts
+ * @returns {{ posts: Array<object>, dropped: number }}
+ */
+export function snsPage(posts, options = {}) {
+  const list = Array.isArray(posts) ? posts : []
+  const out = []
+  for (const raw of list) {
+    const post = snsPost(raw, options)
+    if (post) out.push(post)
+  }
+  return { posts: out, dropped: list.length - out.length }
+}
+
+/**
+ * 只要那份数组的旧名字（`snsPage(...).posts`）。
+ * **页面不要用它**：它把 `dropped` 丢在原地，正是 C3 那个故障的形状。
  * @param {unknown[]} posts
  */
 export function snsPosts(posts, options = {}) {
-  const list = Array.isArray(posts) ? posts : []
-  return list.map((post) => snsPost(post, options)).filter(Boolean)
+  return snsPage(posts, options).posts
 }
 
 /**
  * 媒体项归一：**`cached` 只认显式的 `true`**。
  *
- * 侧车这一版一条都不是 `true`；将来 `judge_media` 升级之后，页面这一句就自动开始显示图。
+ * 字段名只有一个：`src`。侧车 `vyra_sns.judge_media()` 升级之后（它的文档写的也是 `src`）
+ * 返回 `{"cached": True, "src": "/api/wechat-live/sns-media?…"}`，页面这一句就自动开始显示图，
+ * `components/media-grid.js` 的 `MediaTile` 读的也是 `item.src`——三处同一个名字。
  * 认不出来（缺席 / 坏值）一律当「没缓存」——把「不知道」画成一张图，比画一个占位块糟得多。
  */
 export function normalizeMedia(media) {
@@ -238,18 +276,23 @@ export function countNote({ shown, total, hasMore }) {
 /**
  * 页面此刻该显示哪一种「空」。**一个判定函数**，不是散落在 JSX 里的 `if`。
  *
+ * ⚠️ 顺序有讲究：**失败先判，再判有没有账号**。账号取不到（`account === null`）时同样可能
+ * 已经拿到了一个真实的失败（侧车超时、库打不开）：先把 `no-account` 判掉，用户看到的永远是
+ * 「还没有可以看的微信账号」，`env_not_ready` / `db_error` 就再也到不了人眼前——那正是
+ * 「失败伪装成别的状态」。
+ *
  * @param {object} state
  * @param {string} state.status `'idle' | 'loading' | 'ready' | 'error'`
  * @param {unknown} [state.error] 失败原因（`LiveError`：有 `code` / `stage` / `suggestion`）
  * @param {number} [state.count] 手上这一页的条数
- * @param {number} [state.skipped] 这个账号**整库**解析不了的条数
+ * @param {number} [state.skipped] 解析不了的条数（侧车 + 页面自己丢掉的，调用方先加好）
+ * @param {number} [state.total] 侧车说这一份筛选**一共**有多少条（过滤之后）
  * @param {boolean} [state.filtered] 有没有在用筛选（好友 / 关键词 / 时间范围）
  * @param {string|null} [state.account] 当前账号
  * @returns {'no-account'|'loading'|'env'|'db'|'no-posts'|'no-match'|'error'|'ready'}
  */
 export function emptyReason(state) {
-  if (!state?.account) return 'no-account'
-  if (state.status === 'error') {
+  if (state?.status === 'error') {
     const err = state.error
     const code = typeof err?.code === 'string' ? err.code : ''
     const carried = typeof err?.error_code === 'string' ? err.error_code : ''
@@ -260,12 +303,15 @@ export function emptyReason(state) {
     if (effective === 'db_error' || effective === 'not_ready') return 'db'
     return 'error'
   }
+  if (!state?.account) return 'no-account'
   if (state.status !== 'ready') return 'loading'
   if (state.count > 0) return 'ready'
   // 0 条有两种真相：筛出来的是 0（真心没有这一类），还是整库真没有。
   if (state.filtered) return 'no-match'
-  // 整库一条都解析不出来（全是坏 XML）：**不许**说「没有朋友圈」——真相是「都读不懂」。
+  // 侧车说「这一份筛选里一共有 N 条」，而页面一条都没画出来：**不许**说「没有朋友圈」
+  // ——真相是「有 N 条，但一条都没能读成能显示的样子」（都是坏 XML，或者页面自己认不出）。
   if ((Number(state.skipped) || 0) > 0) return 'error'
+  if ((Number(state.total) || 0) > 0) return 'error'
   return 'no-posts'
 }
 
@@ -304,6 +350,17 @@ export function emptyView(state) {
       detail: `共 ${skipped} 条记录解析失败。`,
     }
   }
+  if (reason === 'error' && state?.status === 'ready') {
+    // 侧车说这一份筛选里有 N 条，页面一条都没画出来，而且这些条目本身没有记数
+    // （多半是少了 `skipped`）：同样是「读不懂」，不许说「没有朋友圈」。
+    const total = Number(state?.total) || 0
+    return {
+      reason: 'error',
+      title: '这一页的朋友圈都读不出来',
+      hint: '本地库里的记录格式认不出来（可能是还没适配的微信版本）。把下面的数字反馈给开发者。',
+      detail: `侧车说有 ${total} 条，能显示的 0 条。`,
+    }
+  }
   const copy = EMPTY_COPY[reason] ?? EMPTY_COPY.error
   const detail = reason === 'env' || reason === 'db' || reason === 'error'
     ? String(state?.error?.message ?? state?.error ?? '').trim()
@@ -311,14 +368,14 @@ export function emptyView(state) {
   return { reason, title: copy.title, hint: copy.hint, detail }
 }
 
-/** 好友筛选条上的一行 `{username, name, posts}`；认不出的行丢掉（不画一个没有 id 的胶囊）。 */
+/** 好友胶囊上的一行 `{username, name, posts}`；`name` 为空时回落到 `UNNAMED`（页面照画）。 */
 export function snsUsernames(rows) {
   const list = Array.isArray(rows) ? rows : []
   return list
     .filter((row) => row && typeof row === 'object' && isText(row.username))
     .map((row) => ({
       username: row.username.trim(),
-      name: isText(row.name) && row.name.trim() !== row.username.trim() ? row.name.trim() : '未命名',
+      name: isText(row.name) && row.name.trim() !== row.username.trim() ? row.name.trim() : UNNAMED,
       posts: Number.isFinite(row.posts) && row.posts > 0 ? Math.floor(row.posts) : 0,
     }))
 }

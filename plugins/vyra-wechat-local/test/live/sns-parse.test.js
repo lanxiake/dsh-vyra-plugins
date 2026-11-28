@@ -81,6 +81,105 @@ test('朋友圈这几个源码文件不带「块注释紧贴非导出 function�
   }
 })
 
+/** 页面源码里**自己声明**的函数名（用来和 import 进来的名字对撞）。 */
+function declaredNames(text) {
+  const names = new Set()
+  for (const match of text.matchAll(/^\s*(?:export\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)/gmu)) {
+    names.add(match[1])
+  }
+  for (const match of text.matchAll(/^\s*const\s+([A-Za-z_$][\w$]*)\s*=/gmu)) names.add(match[1])
+  return names
+}
+
+/** 页面源码 import 进来的名字（`import { a, b as c } from …`）。 */
+function importedNames(text) {
+  const names = new Set()
+  for (const match of text.matchAll(/import\s*\{([^}]*)\}\s*from/gu)) {
+    for (const part of match[1].split(',')) {
+      const name = part.trim().split(/\s+as\s+/).pop()?.trim()
+      if (name) names.add(name)
+    }
+  }
+  return names
+}
+
+/** 块注释紧贴函数声明（写进注释里会变成一次静默调用）。 */
+const gluedToBlockComment = (text) => /\*\/\s*\n\s*function [A-Z]\w*/u.test(text)
+
+test('页面里不许有「与 import 进来的纯函数同名」的自有函数/组件（那会让 import 被静默遮住）', () => {
+  // 真实的坑：页面里曾有一个组件也叫 `snsUsernames`，于是 `const people = snsUsernames(rows)`
+  // 调到的是**组件**——拿到一个元素，名单永远是空，而且不报任何错（渲染冒烟也抓不到它：
+  // 桩把函数型 `type` 直接当组件展开去了）。所以在这里做源码级门禁：页面自己声明的任何
+  // 名字都不许与它 import 进来的名字相同。
+  const files = ['../../src/live/pages/sns/index.js', '../../src/live/components/sns-feed.js']
+  for (const file of files) {
+    const text = readFileSync(new URL(file, import.meta.url), 'utf8')
+    const imported = importedNames(text)
+    const declared = declaredNames(text)
+    const clash = [...declared].filter((name) => imported.has(name)).sort()
+    assert.deepEqual(clash, [], `${file} 里这些名字与 import 撞了：${clash.join(', ')}`)
+  }
+  // 证明这条门禁真的会红：把那个坑原样放回去，两段函数都要判它不合格。
+  const bug = 'function snsUsernames(rows) {\n  return h(\'div\', null)\n}\n'
+  const imported = importedNames(readFileSync(new URL('../../src/live/pages/sns/index.js', import.meta.url), 'utf8'))
+  assert.ok(imported.has('snsUsernames'), '前置：页面确实 import 了 lib/live/sns.js 的 snsUsernames')
+  assert.ok(declaredNames(bug).has('snsUsernames'), '门禁的提取部分认不出 `function snsUsernames(` 就等于没写')
+  assert.ok(!gluedToBlockComment(bug), '这个坑与块注释无关（两条门禁各管一件事）')
+})
+
+// ---------------------------------------------------------------------------
+// 页面级的几处「一说错就是用户看不懂的话」的行为，在渲染冒烟里证不了（桩不按 `dirty`
+// 重渲染、钩子槽位会移位，见 `src/live/state.js` 文件头），所以在这里对**源码**钉住形状。
+// 每一条都写明了它挡的是哪个具体改法——那都是本任务里真实发生过的改法。
+// ---------------------------------------------------------------------------
+
+const pageSource = readFileSync(new URL('../../src/live/pages/sns/index.js', import.meta.url), 'utf8')
+const feedSource = readFileSync(new URL('../../src/live/components/sns-feed.js', import.meta.url), 'utf8')
+
+test('页面拿帖子的唯一入口是 `snsPage()`（`snsPosts()` 会把「页面自己丢了几条」丢掉）', () => {
+  // 复审 C1：页面说「服务器 total 3、画 0 条、skipped 0」→「没有朋友圈」。
+  // 形状契约：首屏与翻页都必须是 `const fresh = snsPage(...)`，并且 `dropped` 一路进 state。
+  const uses = [...pageSource.matchAll(/const fresh = (\w+)\(page\?\.posts\)/gu)].map((match) => match[1])
+  assert.deepEqual(uses, ['snsPage', 'snsPage'], `首屏与翻页都该走 snsPage()：${uses.join(', ')}`)
+  assert.ok(!/\bsnsPosts\s*\(/u.test(pageSource), '页面不许再调 snsPosts()（它的 dropped 会被丢掉）')
+  for (const needle of [
+    'dropped: fresh.dropped,',                 // 首屏接住
+    'dropped: now.dropped + fresh.dropped,',   // 翻页累加
+    // 两份并进「无法解析」：侧车的 `skipped` **加** 页面自己丢的 `dropped`。
+    // 少任何一半，那几条就会静静地消失，而页面还说「没有朋友圈」。
+    'const unreadable = (feed.status === \'ready\' ? feed.skipped : 0) + (feed.status === \'ready\' ? feed.dropped : 0)',
+    'skippedNote(unreadable',
+    "'data-skipped': String(unreadable)",
+  ]) {
+    assert.ok(pageSource.includes(needle), `页面里缺少「${needle}」——丢掉的条目就不会被说出来了`)
+  }
+  // 侧车的 `skipped` 必须原样接住（接成常量 0 就等于又把它吞了）。
+  assert.match(pageSource, /skipped: skippedOf\(page\),/u, '首屏要把侧车的 skipped 接住')
+})
+
+test('首屏的帖子是**替换**，不是往旧列表里追加', () => {
+  // 复审 C2-(c)：换好友 / 关键词 / 时间范围时若用 `mergePosts(旧, 新)`，会得到
+  // 「既是 A 的关键词、又不是 B 的好友」的混合列表。翻页才允许合并。
+  const merged = [...pageSource.matchAll(/mergePosts\(([^)]*)\)/gu)].map((match) => match[1].trim())
+  assert.deepEqual(merged, ['now.posts, fresh.posts'], `只有翻页那一处该合并：${merged.join(' | ')}`)
+  assert.match(pageSource, /posts: fresh\.posts,/u, '首屏直接替换成这一页')
+})
+
+test('昵称用显式的 `hasName`，不许拿「未命名」这句文案反猜', () => {
+  // 复审 C7：两个文件靠一句展示文案耦合，改文案就失效（而且用户的语言可能变）。
+  const literal = "未命名"
+  for (const [file, text] of [['sns-feed.js', feedSource], ['pages/sns/index.js', pageSource]]) {
+    assert.ok(!text.includes(`'${literal}'`), `${file} 里不该出现字面量「${literal}」——用 lib/live/sns.js 的 UNNAMED`)
+    assert.ok(!text.includes(`"${literal}"`), `${file} 里不该出现字面量「${literal}」——用 lib/live/sns.js 的 UNNAMED`)
+  }
+  assert.ok(!/post\.name\s*===\s*[A-Za-z_$"']/u.test(feedSource), 'PostCard 不许拿 `post.name` 去比一句文案')
+  assert.match(feedSource, /post\.hasName === false/u, 'PostCard 按显式字段决定怎么称呼')
+  assert.match(feedSource, /import \{[^}]*\bUNNAMED\b[^}]*\} from '\.\.\/\.\.\/\.\.\/lib\/live\/sns\.js'/u,
+    '那句文案只在 lib/live/sns.js 里写一次')
+  assert.match(feedSource, /Avatar\(\{ name: post\.hasName === false \? undefined : post\.name/u,
+    '没有显示名时把 undefined 交给共用件 Avatar，让它自己画占位（不重复一遍判断）')
+})
+
 test('注册面：两个工具在 DISPATCH 里，且不再是桩', () => {
   assert.match(liveSource, /"live_sns_timeline": _sns_lazy\("tool_sns_timeline"\)/u)
   assert.match(liveSource, /"live_sns_usernames": _sns_lazy\("tool_sns_usernames"\)/u)

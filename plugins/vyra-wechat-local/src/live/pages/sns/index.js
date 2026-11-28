@@ -38,7 +38,7 @@ import {
   countNote,
   mergePosts,
   skippedNote,
-  snsPosts,
+  snsPage,
   snsUsernames,
 } from '../../../../lib/live/sns.js'
 import * as api from '../../api.js'
@@ -51,18 +51,24 @@ import { FeedBody } from '../../components/sns-feed.js'
 /** 自定义日期那一行的本地状态（与资源页同一套：点「查看」才生效）。 */
 const INITIAL_CUSTOM = { start: '', end: '', error: null }
 
-/** 时间线的状态：`{ status, posts, total, cursor, hasMore, skipped, error, loadingMore, moreError }`。 */
+/** 时间线的状态：`{ status, posts, total, cursor, hasMore, dropped, skipped, error, loadingMore, moreError }`。 */
 const INITIAL_FEED = {
   status: 'idle',
   posts: [],
   total: null,
   cursor: 0,
   hasMore: false,
+  // **页面这一层**认不出、因而没画的条数（`snsPage().dropped`）。它必须并进 `skipped` 一起说，
+  // 否则「服务器说有 3 条、页面画 0 条、skipped 0」就会长成「没有朋友圈」。
+  dropped: 0,
   skipped: 0,
   error: null,
   loadingMore: false,
   moreError: null,
 }
+
+/** 侧车说解析不了的条数（坏值兜成 0）。 */
+const skippedOf = (page) => (Number.isFinite(page?.skipped) ? page.skipped : 0)
 
 /**
  * 一页朋友圈的查询。`query` 变了就重查；`loadMore()` 往后再取一页。
@@ -106,13 +112,15 @@ function useFeed(account, query) {
           signal: controller.signal,
         })
         if (controller.signal.aborted || mine !== generation.current) return
+        const fresh = snsPage(page?.posts)
         setState({
           status: 'ready',
-          posts: snsPosts(page?.posts),
+          posts: fresh.posts,
           total: Number.isSafeInteger(page?.total) ? page.total : null,
           cursor: page?.posts?.length ?? 0,
           hasMore: page?.hasMore === true,
-          skipped: Number.isFinite(page?.skipped) ? page.skipped : 0,
+          dropped: fresh.dropped,
+          skipped: skippedOf(page),
           error: null,
           loadingMore: false,
           moreError: null,
@@ -148,17 +156,19 @@ function useFeed(account, query) {
         offset: current.cursor,
       })
       if (mine !== generation.current) return
-      const fresh = snsPosts(page?.posts)
+      const fresh = snsPage(page?.posts)
       setState((previous) => {
         const now = settle(previous, INITIAL_FEED)
         if (now.status !== 'ready') return now
+        // 侧车说解析不了的数**不跟着翻页变**（它是同一个账号的同一个数）；页面自己丢掉的
+        // 条数也是各页各自的，所以两份都往下加。
         return {
           ...now,
-          posts: mergePosts(now.posts, fresh),
+          posts: mergePosts(now.posts, fresh.posts),
           // 游标按**取回来几条**往前走（不是按 `posts.length`）：被去重掉的那几条不能让它原地踏步。
-          cursor: now.cursor + fresh.length,
-          hasMore: page?.hasMore === true && fresh.length > 0,
-          // 整库的解析失败数**不跟着翻页变**（它是同一个账号的同一个数）；这里只把它接住，
+          cursor: now.cursor + fresh.posts.length,
+          hasMore: page?.hasMore === true && fresh.posts.length > 0,
+          dropped: now.dropped + fresh.dropped,
           // 免得第二次请求万一没带 `skipped`，页面上的「N 条无法解析」被抹掉。
           skipped: Number.isFinite(page?.skipped) ? page.skipped : now.skipped,
           total: Number.isSafeInteger(page?.total) ? page.total : now.total,
@@ -192,7 +202,12 @@ function FriendFilter({ people, picked, onToggle, status, error, onRetry }) {
       h('span', { className: 'wl-toolbar-note' }, '正在读取好友名单…'))
   }
   const chosen = new Set(picked)
-  return h('div', { className: 'wl-contacts-chips wl-sns-people', role: 'group', 'aria-label': '按好友筛选' },
+  return h('div', {
+    className: 'wl-contacts-chips wl-sns-people',
+    role: 'group',
+    'data-status': 'ready',
+    'aria-label': '按好友筛选',
+  },
     h('button', {
       key: '__all__',
       type: 'button',
@@ -369,10 +384,13 @@ export function Component() {
 
   const filtered = picked.length > 0 || keyword !== ''
   const shown = feed.posts.length
+  // 「无法解析」= 侧车解析不了的 + **页面自己认不出的**（`snsPage().dropped`：没有 tid、
+  // 时间不是合法的 Unix 秒）。两份一起说，否则那几条会静静地消失，而页面说「没有朋友圈」。
+  const unreadable = (feed.status === 'ready' ? feed.skipped : 0) + (feed.status === 'ready' ? feed.dropped : 0)
   const note = feed.status === 'ready'
     ? countNote({ shown, total: feed.total ?? null, hasMore: feed.hasMore })
     : ''
-  const skipped = feed.status === 'ready' ? skippedNote(feed.skipped) : ''
+  const skipped = feed.status === 'ready' ? skippedNote(unreadable, filtered ? 'filtered' : 'all') : ''
 
   // 滚到接近底部自动取下一页。用 scroll 事件而不是 IntersectionObserver：容器的滚动体
   // 就是 `.wl-content`（页面的父级），阈值也好调；`nearBottom` 让一次滚动只触发一次。
@@ -420,13 +438,17 @@ export function Component() {
       ? h('p', { className: 'wl-res-count', 'data-shown': String(shown) }, note)
       : null,
     skipped
-      ? h('p', { className: 'wl-res-skipped', 'data-skipped': String(feed.skipped) }, skipped)
+      ? h('p', { className: 'wl-res-skipped', 'data-skipped': String(unreadable) }, skipped)
       : null,
     h('div', { className: 'wl-sns-body', 'data-status': feed.status, onScroll },
       h(FeedBody, {
         account: account.active,
         feed,
         filtered,
+        // 侧车说这一份筛选里一共几条。`emptyReason` 用它挡住「total 有、画出来 0 条」的
+        // 「没有朋友圈」（那一份的 `skipped` 可能没数到——页面自己丢的、或侧车没带）。
+        total: feed.total,
+        unreadable,
         onRetry: feed.reload,
       }),
       h(Footer, { feed, onLoadMore: feed.loadMore })))

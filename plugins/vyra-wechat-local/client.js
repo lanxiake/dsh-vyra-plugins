@@ -3924,21 +3924,26 @@ var EMPTY_COPY2 = {
 var MEDIA_PLACEHOLDER_LABEL = "\u672A\u7F13\u5B58";
 var MEDIA_PLACEHOLDER_HINT = "\u670B\u53CB\u5708\u7684\u56FE\u7247\u4E0D\u4FDD\u5B58\u5728\u672C\u673A\uFF0C\u8FD9\u4E2A\u63D2\u4EF6\u4E5F\u4E0D\u4F1A\u8FDE\u7F51\u53BB\u53D6\u3002";
 var isText = (value) => typeof value === "string" && value.trim() !== "";
+var UNNAMED = "\u672A\u547D\u540D";
 function snsPost(post, options = {}) {
   if (!post || typeof post !== "object") return null;
   const tid = typeof post.tid === "string" ? post.tid.trim() : String(post.tid ?? "").trim();
+  if (!tid) return null;
   const username = typeof post.username === "string" ? post.username.trim() : "";
-  if (!tid || !username) return null;
   const time = Number(post.time);
   if (!Number.isFinite(time) || time <= 0 || time >= 1e12) return null;
   const seconds = Math.floor(time);
   const now = Number.isFinite(options.now) ? options.now : Date.now() / 1e3;
   const type = Number.isSafeInteger(post.type) ? post.type : POST_TYPES.text;
+  const name = isText(post.name) && post.name.trim() !== username ? post.name.trim() : "";
   return {
     key: tid,
     tid,
     username,
-    name: isText(post.name) ? post.name.trim() : username,
+    // `hasName: false`：侧车没给出与 username 不同的显示名（通讯录里没有他 / 数据缺了）。
+    // 页面据此画 `UNNAMED`，要放头像时再把 `username` 交给共用件——不靠比对 `name` 的字面量。
+    hasName: name !== "",
+    name: name || UNNAMED,
     time: seconds,
     text: typeof post.text === "string" ? post.text : "",
     type,
@@ -3946,7 +3951,7 @@ function snsPost(post, options = {}) {
     media: normalizeMedia(post.media),
     location: normalizeLocation(post.location),
     // 赞是一串名字：认不出的（空串、非字符串）丢掉，但**保留各自的顺序**（点赞顺序）。
-    likes: (Array.isArray(post.likes) ? post.likes : []).filter((name) => isText(name)).map((name) => String(name).trim()),
+    likes: (Array.isArray(post.likes) ? post.likes : []).filter((name2) => isText(name2)).map((name2) => String(name2).trim()),
     comments: (Array.isArray(post.comments) ? post.comments : []).filter((entry) => entry && typeof entry === "object" && isText(entry.content)).map((entry) => ({
       id: String(entry.id ?? ""),
       // 昵称三级回落已在侧车做完（通讯录显示名 → 行内昵称 → username）；这里只保证不是空串。
@@ -3958,9 +3963,14 @@ function snsPost(post, options = {}) {
     newness: postAge(seconds, now)
   };
 }
-function snsPosts(posts, options = {}) {
+function snsPage(posts, options = {}) {
   const list = Array.isArray(posts) ? posts : [];
-  return list.map((post) => snsPost(post, options)).filter(Boolean);
+  const out = [];
+  for (const raw of list) {
+    const post = snsPost(raw, options);
+    if (post) out.push(post);
+  }
+  return { posts: out, dropped: list.length - out.length };
 }
 function normalizeMedia(media) {
   const list = Array.isArray(media) ? media : [];
@@ -4022,8 +4032,7 @@ function countNote({ shown, total, hasMore }) {
   return known ? `\u5DF2\u663E\u793A ${count} \u6761 \xB7 \u5230\u5E95\u4E86\uFF08\u8FD9\u6B21\u7B5B\u51FA\u6765\u5171 ${total} \u6761\uFF09` : `\u5DF2\u663E\u793A ${count} \u6761 \xB7 \u5230\u5E95\u4E86`;
 }
 function emptyReason2(state) {
-  if (!state?.account) return "no-account";
-  if (state.status === "error") {
+  if (state?.status === "error") {
     const err = state.error;
     const code = typeof err?.code === "string" ? err.code : "";
     const carried = typeof err?.error_code === "string" ? err.error_code : "";
@@ -4032,10 +4041,12 @@ function emptyReason2(state) {
     if (effective === "db_error" || effective === "not_ready") return "db";
     return "error";
   }
+  if (!state?.account) return "no-account";
   if (state.status !== "ready") return "loading";
   if (state.count > 0) return "ready";
   if (state.filtered) return "no-match";
   if ((Number(state.skipped) || 0) > 0) return "error";
+  if ((Number(state.total) || 0) > 0) return "error";
   return "no-posts";
 }
 function emptyView2(state) {
@@ -4064,6 +4075,15 @@ function emptyView2(state) {
       detail: `\u5171 ${skipped} \u6761\u8BB0\u5F55\u89E3\u6790\u5931\u8D25\u3002`
     };
   }
+  if (reason === "error" && state?.status === "ready") {
+    const total = Number(state?.total) || 0;
+    return {
+      reason: "error",
+      title: "\u8FD9\u4E00\u9875\u7684\u670B\u53CB\u5708\u90FD\u8BFB\u4E0D\u51FA\u6765",
+      hint: "\u672C\u5730\u5E93\u91CC\u7684\u8BB0\u5F55\u683C\u5F0F\u8BA4\u4E0D\u51FA\u6765\uFF08\u53EF\u80FD\u662F\u8FD8\u6CA1\u9002\u914D\u7684\u5FAE\u4FE1\u7248\u672C\uFF09\u3002\u628A\u4E0B\u9762\u7684\u6570\u5B57\u53CD\u9988\u7ED9\u5F00\u53D1\u8005\u3002",
+      detail: `\u4FA7\u8F66\u8BF4\u6709 ${total} \u6761\uFF0C\u80FD\u663E\u793A\u7684 0 \u6761\u3002`
+    };
+  }
   const copy = EMPTY_COPY2[reason] ?? EMPTY_COPY2.error;
   const detail = reason === "env" || reason === "db" || reason === "error" ? String(state?.error?.message ?? state?.error ?? "").trim() : "";
   return { reason, title: copy.title, hint: copy.hint, detail };
@@ -4072,7 +4092,7 @@ function snsUsernames2(rows) {
   const list = Array.isArray(rows) ? rows : [];
   return list.filter((row) => row && typeof row === "object" && isText(row.username)).map((row) => ({
     username: row.username.trim(),
-    name: isText(row.name) && row.name.trim() !== row.username.trim() ? row.name.trim() : "\u672A\u547D\u540D",
+    name: isText(row.name) && row.name.trim() !== row.username.trim() ? row.name.trim() : UNNAMED,
     posts: Number.isFinite(row.posts) && row.posts > 0 ? Math.floor(row.posts) : 0
   }));
 }
@@ -4193,25 +4213,27 @@ function CommentsList({ comments }) {
 }
 function PostCard({ post, onOpenMedia }) {
   const video = post.type === 15;
+  const name = post.hasName === false ? UNNAMED : post.name;
   return h(
     "div",
     {
       className: "wl-sns-post",
       "data-tid": post.tid,
       "data-username": post.username,
-      "data-type": String(post.type)
+      "data-type": String(post.type),
+      "data-named": post.hasName === false ? "false" : "true"
     },
     h(
       "header",
       { className: "wl-sns-head" },
-      Avatar({ name: post.name === "\u672A\u547D\u540D" ? post.username : post.name, talker: post.username }),
+      Avatar({ name: post.hasName === false ? void 0 : post.name, talker: post.username }),
       h(
         "div",
         { className: "wl-sns-who" },
         h(
           "span",
-          { className: "wl-sns-name", title: post.username === post.name ? post.name : `${post.name}\uFF08${post.username}\uFF09` },
-          post.name
+          { className: "wl-sns-name", title: post.hasName === false ? post.username || name : post.username === name ? name : `${name}\uFF08${post.username}\uFF09` },
+          name
         ),
         h(TimeLine, { post }),
         post.typeLabel ? h("span", { className: "wl-sns-kind" }, post.typeLabel) : null
@@ -4228,13 +4250,16 @@ function PostCard({ post, onOpenMedia }) {
 function PostSlot({ post, onOpenMedia }) {
   return PostCard({ post, onOpenMedia });
 }
-function FeedBody({ account, feed, filtered, onRetry }) {
+function FeedBody({ account, feed, filtered, total, unreadable, onRetry }) {
   const view = emptyView2({
     status: feed.status,
     error: feed.error,
     account,
     count: feed.posts.length,
-    skipped: feed.skipped,
+    // 两份都传：`unreadable` 是页面说的那个数（并过侧车与页面自己丢的），`total` 用来挡住
+    // 「侧车说有 N 条、能画的 0 条」被说成「没有朋友圈」。
+    skipped: Number.isFinite(unreadable) ? unreadable : feed.skipped,
+    total: Number.isSafeInteger(total) ? total : void 0,
     filtered
   });
   if (view === null) {
@@ -4269,11 +4294,15 @@ var INITIAL_FEED = {
   total: null,
   cursor: 0,
   hasMore: false,
+  // **页面这一层**认不出、因而没画的条数（`snsPage().dropped`）。它必须并进 `skipped` 一起说，
+  // 否则「服务器说有 3 条、页面画 0 条、skipped 0」就会长成「没有朋友圈」。
+  dropped: 0,
   skipped: 0,
   error: null,
   loadingMore: false,
   moreError: null
 };
+var skippedOf = (page) => Number.isFinite(page?.skipped) ? page.skipped : 0;
 function useFeed(account, query) {
   const [rawState, setState] = useState();
   const state = settle(rawState, INITIAL_FEED);
@@ -4305,13 +4334,15 @@ function useFeed(account, query) {
           signal: controller.signal
         });
         if (controller.signal.aborted || mine !== generation.current) return;
+        const fresh = snsPage(page?.posts);
         setState({
           status: "ready",
-          posts: snsPosts(page?.posts),
+          posts: fresh.posts,
           total: Number.isSafeInteger(page?.total) ? page.total : null,
           cursor: page?.posts?.length ?? 0,
           hasMore: page?.hasMore === true,
-          skipped: Number.isFinite(page?.skipped) ? page.skipped : 0,
+          dropped: fresh.dropped,
+          skipped: skippedOf(page),
           error: null,
           loadingMore: false,
           moreError: null
@@ -4343,17 +4374,17 @@ function useFeed(account, query) {
         offset: current2.cursor
       });
       if (mine !== generation.current) return;
-      const fresh = snsPosts(page?.posts);
+      const fresh = snsPage(page?.posts);
       setState((previous) => {
         const now = settle(previous, INITIAL_FEED);
         if (now.status !== "ready") return now;
         return {
           ...now,
-          posts: mergePosts(now.posts, fresh),
+          posts: mergePosts(now.posts, fresh.posts),
           // 游标按**取回来几条**往前走（不是按 `posts.length`）：被去重掉的那几条不能让它原地踏步。
-          cursor: now.cursor + fresh.length,
-          hasMore: page?.hasMore === true && fresh.length > 0,
-          // 整库的解析失败数**不跟着翻页变**（它是同一个账号的同一个数）；这里只把它接住，
+          cursor: now.cursor + fresh.posts.length,
+          hasMore: page?.hasMore === true && fresh.posts.length > 0,
+          dropped: now.dropped + fresh.dropped,
           // 免得第二次请求万一没带 `skipped`，页面上的「N 条无法解析」被抹掉。
           skipped: Number.isFinite(page?.skipped) ? page.skipped : now.skipped,
           total: Number.isSafeInteger(page?.total) ? page.total : now.total,
@@ -4390,7 +4421,12 @@ function FriendFilter({ people, picked, onToggle, status, error, onRetry }) {
   const chosen = new Set(picked);
   return h(
     "div",
-    { className: "wl-contacts-chips wl-sns-people", role: "group", "aria-label": "\u6309\u597D\u53CB\u7B5B\u9009" },
+    {
+      className: "wl-contacts-chips wl-sns-people",
+      role: "group",
+      "data-status": "ready",
+      "aria-label": "\u6309\u597D\u53CB\u7B5B\u9009"
+    },
     h("button", {
       key: "__all__",
       type: "button",
@@ -4553,8 +4589,9 @@ function Component4() {
   const searchKeyword = useCallback((next) => setKeyword(String(next ?? "").trim()), []);
   const filtered = picked.length > 0 || keyword !== "";
   const shown = feed.posts.length;
+  const unreadable = (feed.status === "ready" ? feed.skipped : 0) + (feed.status === "ready" ? feed.dropped : 0);
   const note = feed.status === "ready" ? countNote({ shown, total: feed.total ?? null, hasMore: feed.hasMore }) : "";
-  const skipped = feed.status === "ready" ? skippedNote2(feed.skipped) : "";
+  const skipped = feed.status === "ready" ? skippedNote2(unreadable, filtered ? "filtered" : "all") : "";
   const nearBottom = useRefState(false);
   const onScroll = useCallback((event) => {
     const node = event?.currentTarget ?? event?.target;
@@ -4600,7 +4637,7 @@ function Component4() {
       onRetry: () => setPeopleReload((at) => at + 1)
     }),
     note ? h("p", { className: "wl-res-count", "data-shown": String(shown) }, note) : null,
-    skipped ? h("p", { className: "wl-res-skipped", "data-skipped": String(feed.skipped) }, skipped) : null,
+    skipped ? h("p", { className: "wl-res-skipped", "data-skipped": String(unreadable) }, skipped) : null,
     h(
       "div",
       { className: "wl-sns-body", "data-status": feed.status, onScroll },
@@ -4608,6 +4645,10 @@ function Component4() {
         account: account.active,
         feed,
         filtered,
+        // 侧车说这一份筛选里一共几条。`emptyReason` 用它挡住「total 有、画出来 0 条」的
+        // 「没有朋友圈」（那一份的 `skipped` 可能没数到——页面自己丢的、或侧车没带）。
+        total: feed.total,
+        unreadable,
         onRetry: feed.reload
       }),
       h(Footer, { feed, onLoadMore: feed.loadMore })

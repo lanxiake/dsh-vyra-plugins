@@ -17,7 +17,7 @@
 // 真头像（`wechat_avatar` → `/api/wechat-local/avatar`）还没接进 Live 面板，这一页不先接
 // ——别处都在用首字块，只有这里不同就成了「两种头像」。接入时改的是那个共用件。
 import { h } from '../react.js'
-import { MEDIA_PLACEHOLDER_HINT, emptyView } from '../../../lib/live/sns.js'
+import { MEDIA_PLACEHOLDER_HINT, UNNAMED, emptyView } from '../../../lib/live/sns.js'
 import { Avatar } from './conversation-rows.js'
 import { MediaGrid } from './media-grid.js'
 import { EmptyState, FailureReport } from '../report.js'
@@ -77,17 +77,22 @@ function CommentsList({ comments }) {
  */
 export function PostCard({ post, onOpenMedia }) {
   const video = post.type === 15
+  // 「这个人没有显示名」是**一个字段**（`hasName: false`，见 `lib/live/sns.js` 的 `snsPost`），
+  // 不是一个可以拿来反猜的文案。拿不到显示名时：标题画页面那一句「未命名」，头像把
+  // `undefined` 交给共用件 `Avatar`，让它自己按约定画占位——本文件不重复一遍那个判断。
+  const name = post.hasName === false ? UNNAMED : post.name
   return h('div', {
     className: 'wl-sns-post',
     'data-tid': post.tid,
     'data-username': post.username,
     'data-type': String(post.type),
+    'data-named': post.hasName === false ? 'false' : 'true',
   },
     h('header', { className: 'wl-sns-head' },
-      Avatar({ name: post.name === '未命名' ? post.username : post.name, talker: post.username }),
+      Avatar({ name: post.hasName === false ? undefined : post.name, talker: post.username }),
       h('div', { className: 'wl-sns-who' },
-        h('span', { className: 'wl-sns-name', title: post.username === post.name ? post.name : `${post.name}（${post.username}）` },
-          post.name),
+        h('span', { className: 'wl-sns-name', title: post.hasName === false ? post.username || name : (post.username === name ? name : `${name}（${post.username}）`) },
+          name),
         h(TimeLine, { post }),
         post.typeLabel ? h('span', { className: 'wl-sns-kind' }, post.typeLabel) : null)),
     post.text ? h('p', { className: 'wl-sns-text' }, post.text) : null,
@@ -115,15 +120,20 @@ export function PostSlot({ post, onOpenMedia }) {
  * @param {string|null} props.account
  * @param {object} props.feed `useFeed()` 的返回值
  * @param {boolean} props.filtered 有没有在用筛选（决定 0 条时说「没发过」还是「这些条件下没有」）
+ * @param {number|null} [props.total] 侧车说这一份筛选一共几条（`feed.total`）
+ * @param {number} [props.unreadable] 解析不了的条数（侧车 `skipped` + 页面自己丢掉的）
  * @param {() => void} props.onRetry
  */
-export function FeedBody({ account, feed, filtered, onRetry }) {
+export function FeedBody({ account, feed, filtered, total, unreadable, onRetry }) {
   const view = emptyView({
     status: feed.status,
     error: feed.error,
     account,
     count: feed.posts.length,
-    skipped: feed.skipped,
+    // 两份都传：`unreadable` 是页面说的那个数（并过侧车与页面自己丢的），`total` 用来挡住
+    // 「侧车说有 N 条、能画的 0 条」被说成「没有朋友圈」。
+    skipped: Number.isFinite(unreadable) ? unreadable : feed.skipped,
+    total: Number.isSafeInteger(total) ? total : undefined,
     filtered,
   })
   if (view === null) {

@@ -15,7 +15,7 @@
 3. **媒体不编造本地路径。** 朋友圈的图片是**远端** `url`/`thumb`（带 `md5`/`token`/`key`/
    `enc_idx`），本机没有「这是哪个文件」的映射；`judge_media()` 是**唯一**的判定点，
    这一版一律 `cached: false`（页面画「未缓存」）。将来若有了「远端 key → 本机文件」的
-   对照表，只改那一个函数，形状不变。
+   对照表，只改那一个函数（它回 `{"cached": True, "src": …}`），形状不变。
 
 ## 数据从哪来
 
@@ -120,12 +120,20 @@ def judge_media(item, ctx=None):
     插件**从不**连腾讯的服务器，所以这里既不能下载也不能猜文件名——照实说没有。
 
     将来若某条路能解析出本机文件（例如某个导出工具落地了按 `key` 命名的缓存），
-    **只改这个函数**：返回 `{"cached": True, "file": <相对路径>, ...}`，页面与数据结构都不用动。
+    **只改这个函数**，形状不变：
+
+        {"cached": True, "src": "/api/wechat-live/sns-media?<本机文件名>"}
+
+    字段名是 **`src`**，三处同一个词：这里的文档、`lib/live/sns.js` 的 `normalizeMedia()`
+    （只在 `cached === True` 时才取 `src`）、`src/live/components/media-grid.js` 的
+    `MediaTile`（只认 `item.src`，有它才画 `<img>`）。写别的名字（曾经写成 `file`）不会报错，
+    但页面会拿到 `cached: true` 却没有地址，于是**每一块砖照样画「未缓存」**——「一处升级」
+    就静默失效了。
     `ctx` 是留给那时候的上下文（账号根目录、落盘索引），这一版不用。
 
     @param dict item `parse_post` 产出的一个媒体项
     @param dict | None ctx 预留：解析本地文件时要用的上下文
-    @returns dict `{"cached": bool}`（可附带 `file`）
+    @returns dict `{"cached": bool}`（`cached` 为 True 时另带 `src`）
     """
     return {"cached": False}
 
@@ -254,6 +262,10 @@ def resolve_interactions(post, interactions, names=None):
 
     昵称三级回落（WeFlow `_name`）：通讯录里的显示名 → 赞/评论行自带的昵称 → username。
     本人（`names` 里映射成「我」的那个）同样按显示名走，页面不必特判。
+
+    **赞按 `username` 去重**（WeFlow 只按 username 追加，一行一个人）：同一个人重复点赞
+    （库里偶有重复行）只算一次；反过来，两个**不同**的人恰好同名（「小明」到处都是）各算
+    一个赞——按昵称去重会把第二个人的赞吞掉。
     """
     names = names or {}
     hit = (interactions or {}).get(to_int(post.get("tid")), {"likes": [], "comments": []})
@@ -265,10 +277,14 @@ def resolve_interactions(post, interactions, names=None):
     seen = set()
     for entry in hit["likes"]:
         username = entry.get("username") or ""
+        # 没有 username 的行退而在昵称上去重（否则每一行都会算成一个不同的赞）。
+        key = username or ("\x00nick:" + (entry.get("nickname") or ""))
+        if key in seen:
+            continue           # 同一个人重复点赞：只算一次
         nick = name_of(username, entry.get("nickname") or "")
-        if not nick or nick in seen:
-            continue           # 同一个人重复点赞（库里偶有重复行）：只算一次
-        seen.add(nick)
+        if not nick:
+            continue
+        seen.add(key)
         likes.append(nick)
     comments = [{
         "id": c.get("id") or "",
@@ -462,7 +478,7 @@ def tool_sns_timeline(args):
       `{ok, account, posts: [...], total, offset, limit, hasMore, skipped}`
       `posts[]` = `{id, tid, username, name, time, text, type, media: [{url, thumb, md5, kind,
                    cached}], likes: [名字], comments: [{id, username, nickname, content}],
-                   location}`
+                   location}`（`cached` 为 True 的媒体项另带 `src`——见 `judge_media` 的文档）
       `skipped` = 这一次解析不了的行数（页面照实说「N 条无法解析」）。
     """
     args = args or {}

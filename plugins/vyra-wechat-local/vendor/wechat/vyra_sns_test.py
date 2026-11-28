@@ -304,9 +304,23 @@ def test_resolve_interactions():
     # 昵称拿不到时回落到 wxid，但**不编一个人名**
     bare = S.interactions_for([posts[1]], inter, {})
     check(bare[0]["likes"] == ["wxid_friend_e"], "没有通讯录名字时回落到 username")
-    # 重复点赞只算一次
+    # 重复点赞只算一次（按 username）
     dup = S.parse_interactions([(101, 1, "wxid_x", "甲", "", 0), (101, 1, "wxid_x", "甲", "", 0)])
     check(S.resolve_interactions(posts[0], dup)["likes"] == ["甲"], "同一个人重复点赞只算一次")
+    # 两个**不同的人**同名：一个人的赞不能被另一个人的名字吞掉（去重键是 username，不是昵称）。
+    same_nick = S.parse_interactions([
+        (101, 1, "wxid_m1", "小明", "", 0),
+        (101, 1, "wxid_m2", "小明", "", 0),
+    ])
+    check(S.resolve_interactions(posts[0], same_nick)["likes"] == ["小明", "小明"],
+          "同名不同人各算一个赞（实际 %r）" % S.resolve_interactions(posts[0], same_nick)["likes"])
+    # 同一个人的两行（昵称与通讯录名都可能变），仍然只算一次
+    one_person = S.parse_interactions([
+        (101, 1, "wxid_m1", "小明", "", 0),
+        (101, 1, "wxid_m1", "小明（新）", "", 0),
+    ])
+    check(S.resolve_interactions(posts[0], one_person)["likes"] == ["小明"],
+          "同一个 username 的两行只算一次（按 username 去重）")
     print("ok: test_resolve_interactions")
 
 
@@ -339,11 +353,18 @@ def test_usernames():
 
 
 def test_judge_media_is_the_upgrade_point():
-    """`judge_media` 是本文件里**唯一**的「媒体能不能显示」判定：这一版一律 False。"""
+    """`judge_media` 是本文件里**唯一**的「媒体能不能显示」判定：这一版一律 False。
+
+    升级后的字段名是 `src`（见 `judge_media` 文档与 `lib/live/sns.js` 的 `normalizeMedia`）：
+    文档里写 `file` 不会报错，但页面会拿到 `cached: true` 却没有地址，每一块砖照样「未缓存」。
+    """
     check(S.judge_media({"url": "x", "thumb": "y", "md5": "a" * 32}) == {"cached": False},
           "这一版不编造本地文件")
     src = open(os.path.join(HERE, "vyra_sns.py"), encoding="utf-8").read()
     check("def judge_media(" in src, "升级点必须在（后续任务只改这一个函数）")
+    doc = src[src.index("def judge_media("):src.index("def _media_items")]
+    check('"src"' in doc, "judge_media 的文档必须写升级后的字段名 src")
+    check('"file"' not in doc, "文档里不该再出现 file（页面只认 src，写 file 等于悄悄不生效）")
     print("ok: test_judge_media_is_the_upgrade_point")
 
 

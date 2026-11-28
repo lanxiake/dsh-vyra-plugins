@@ -33,6 +33,8 @@ const internals = {
   ran: new Set(),
   deps: new Map(),
   unmounts: [],
+  // 一共渲染了几次（只增不减）：点一个按钮之后「有没有真的重渲染」靠它判断。
+  renders: 0,
 }
 
 const React = {
@@ -186,6 +188,28 @@ const byClass = (tree, name) => elements(tree, (node) => String(node.props?.clas
 const byData = (tree, key, value) => elements(tree, (node) => node.props?.[key] === value)
 const textOf = (tree) => texts(tree).join('\n')
 
+/** 特点名：关键词框那个组件（`pages/sns/index.js` 里的 `KeywordBox`）。 */
+const KEYWORD_BOX = 'KeywordBox'
+
+/** 找一个组件元素（`elements()` 不给组件本身，这里按名字找）。 */
+function componentNamed(tree, name) {
+  if (tree === null || tree === undefined || tree === false) return null
+  if (Array.isArray(tree)) {
+    for (const child of tree) {
+      const hit = componentNamed(child, name)
+      if (hit) return hit
+    }
+    return null
+  }
+  if (typeof tree !== 'object') return null
+  if (typeof tree.type === 'function' && tree.type.name === name) return tree
+  for (const child of tree.children ?? []) {
+    const hit = componentNamed(child, name)
+    if (hit) return hit
+  }
+  return null
+}
+
 /** 类名里含某一段的元素（九宫格的类在 `MediaGrid` 里，要展开嵌套件）。 */
 const withClass = (tree, name) => elements(tree, (node) => String(node.props?.className ?? '').split(/\s+/).includes(name))
 // ---- 夹具 ---------------------------------------------------------------------------
@@ -250,6 +274,7 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
 let panel = null
 
 function renderOnce() {
+  internals.renders += 1
   internals.cursor = 0
   internals.effects = []
   const shell = panel({}, {})
@@ -477,7 +502,15 @@ const chipsOf = (page, username) => elements(page, (node) => node.props?.['data-
   assert.ok(!('offset' in added[0]), '换好友必须从第一页重新查（在旧结果上追加会得到混合列表）')
 }
 
-// 7) 关键词：页面上真的能输入、能触发（输入 → 重查这条路在真机验收，见文件头）。
+// 7) 关键词：真的**输入并点「找」**，并且那次查询带着 keyword。
+//
+// ⚠️ 桩证不了的那一半，如实说：`onChange` → `setState` 只写进槽位、把 `dirty` 置真，而
+//    `renderOnce()` **不按 `dirty` 重渲染**（文件头），且页面里的组件按调用顺序编号钩子槽位，
+//    点下去之后重渲染的那一轮 `KeywordBox` 拿到的槽位已经移位（`src/live/state.js` 文件头）。
+//    所以这里分两段证：
+//      (a) 页面里**真的点一遍**「找」——它必须触发一次重渲染（「找」按钮接错 / 没接 → 当场红）；
+//      (b) `KeywordBox` 自己单独渲染一遍：改值 → 点「找」交出的就是那个词，回车走同一个
+//          `submit()`。它与页面里那一下是同一个 `submit()` → `onSearch` → `setKeyword` → 重查。
 {
   const { page } = await showSns()
   const box = withClass(page, 'wl-sns-keyword')[0]
@@ -485,11 +518,61 @@ const chipsOf = (page, username) => elements(page, (node) => node.props?.['data-
   const input = elements(box, (node) => node.props?.type === 'search')[0]
   assert.ok(input, '有关键词输入框')
   assert.equal(typeof input.props.onChange, 'function', '输入要能改')
-  const button = byData(page, 'data-action', 'search')[0]
-  assert.ok(button, '有一个「找」按钮')
   assert.equal(input.props.value, '', '一开始没有关键词')
-  // 首屏查询不带 keyword / offset（关键词一变就是一次新的第一页查询）。
-  assert.ok(timelineCalls().every((call) => !('keyword' in call.args) && !('offset' in call.args)))
+  // 首屏那一次不带 keyword / offset。
+  assert.ok(timelineCalls().length >= 1, '进页面就查了一次')
+  assert.ok(timelineCalls().every((call) => !('keyword' in call.args) && !('offset' in call.args)),
+    `首屏查询不该带 keyword / offset：${JSON.stringify(timelineCalls().map((c) => c.args))}`)
+
+  // (a) 页面里真的点「找」：必须触发重渲染。
+  input.props.onChange({ target: { value: '西湖' } })
+  const rendersBefore = internals.renders
+  const button = byData(box, 'data-action', 'search')[0]
+  assert.ok(button, '有一个「找」按钮')
+  button.props.onClick()
+  await settle()
+  assert.ok(internals.renders > rendersBefore, '点「找」必须真的触发一次重渲染（按钮没接上时这里红）')
+
+  // (b) `KeywordBox` 自己：改值 → 点「找」交出的就是那一个词；回车走同一个 `submit()`。
+  //     桩的 `useState` 按调用顺序编号，而 `KeywordBox` 不是一进页面就渲染的（页面里没有它时
+  //     槽位会错位），所以渲染之前把游标归零：这一遍只求值它自己，槽位就是它自己的两个。
+  //     草稿用 ASCII 的 `wuhan`（桩的槽位里可能留着页面别的 state，中文字太长会刷屏）。
+  const boxCtor = componentNamed(page, KEYWORD_BOX)
+  assert.ok(boxCtor, `页面上要有 ${KEYWORD_BOX}（关键词框）`)
+  const typed = (word) => {
+    const handed = []
+    internals.cursor = 0
+    const render = () => {
+      internals.cursor = 0
+      return boxCtor.type({ ...boxCtor.props, onSearch: (value) => handed.push(value) })
+    }
+    const only = render()
+    const onlyInput = elements(only, (node) => node.props?.type === 'search')[0]
+    assert.ok(onlyInput, '关键词框里要有输入框')
+    onlyInput.props.onChange({ target: { value: word } })
+    const rerendered = render()
+    return {
+      handed,
+      input: elements(rerendered, (node) => node.props?.type === 'search')[0],
+      button: byData(rerendered, 'data-action', 'search')[0],
+    }
+  }
+  {
+    const { handed, input: filled, button: find } = typed('  wuhan  ')
+    assert.ok(filled, '重渲染之后输入框还在')
+    assert.ok(find, '有关键词「找」按钮')
+    find.props.onClick()
+    assert.deepEqual(handed, ['wuhan'], '点「找」交出去的应当是去掉首尾空白的那一个词')
+  }
+  {
+    const { handed, input: filled } = typed('cat')
+    filled.props.onKeyDown({ key: 'Enter' })
+    assert.deepEqual(handed, ['cat'], '回车与「找」调的是同一个 submit()')
+    const { handed: quiet, input: other } = typed('cat')
+    other.props.onKeyDown({ key: 'a' })
+    assert.deepEqual(quiet, [], '普通按键不提交')
+  }
+  internals.cursor = 0
 }
 
 // 8) 时间范围：点「近 7 天」按新的 since/until 重查（共用件 `TimeRangePicker`）。
@@ -574,20 +657,87 @@ const chipsOf = (page, username) => elements(page, (node) => node.props?.['data-
 }
 
 // 12) 好友名单读不到：照实说，不画一排空胶囊；时间线照常。
+//     这条以前**带着坑也是绿的**：桩把函数型 `type` 当组件展开，于是「页面组件与纯函数同名、
+//     `snsUsernames(rows)` 调到组件上」这件事在渲染层看不出来；而当时断言的是「没有任何东西
+//     带 `data-username`」——筛选条在**错误态**下本来就不该出现胶囊，所以「名单永远是空」
+//     这个故障恰好也满足它。现在从三个方向把它钉死：
+//       a. 名单**真的取到了**的那一页，胶囊必须真的画出来（一个不多一个不少）；
+//       b. 错误态与成功态的 `data-status` 必须真的不同；
+//       c. 错误态下页面上不出现任何**按钮型**胶囊（`span` 的展示名不算）。
 {
-  const { page } = await showSns({
+  const { page } = await showSns()
+  const ok = withClass(page, 'wl-sns-people')[0]
+  assert.equal(ok.props['data-status'], 'ready', '名单取到了就要是 ready（不是永远停在 loading / 空）')
+  assert.equal(chipsOf(page, '').length, 1, '「全部」那一格')
+  const friend = chipsOf(page, 'wxid_friend_a')
+  assert.equal(friend.length, 1, `名单里的发布者要真的画成一格（同名组件故障下这里是 0）：${textOf(page)}`)
+  assert.match(textOf(friend[0]), /小王/u)
+  // 胶囊的数量 = 1（全部）+ 名单行数；多了说明把别的元素也当成了胶囊。
+  assert.equal(chipsOf(page, '').length + friend.length, 2)
+
+  const { page: broken } = await showSns({
     live: {
       'sns.usernames': () => {
         throw Object.assign(new Error('读取朋友圈发布者失败'), { code: 'db_error' })
       },
     },
   })
-  const people = withClass(page, 'wl-sns-people')[0]
+  const people = withClass(broken, 'wl-sns-people')[0]
   assert.equal(people.props['data-status'], 'error')
+  assert.notEqual(people.props['data-status'], ok.props['data-status'], '「读不到」与「读到了」不能长得一样')
   assert.match(textOf(people), /读不到好友名单/u)
-  // 不画空胶囊：一个「全部」都没有（错误态只给一句原因 + 重试）。
-  assert.equal(elements(people, (node) => node.props?.['data-username'] !== undefined).length, 0, '不画空胶囊')
-  assert.equal(elements(page, (node) => node.props?.['data-tid'] !== undefined).length, 1, '好友名单坏了不影响时间线')
+  // 不画胶囊：连「全部」都没有（错误态只给一句原因 + 重试）。
+  assert.equal(chipsOf(broken, '').length, 0, '错误态不画「全部」')
+  assert.equal(chipsOf(broken, 'wxid_friend_a').length, 0, '错误态不画发布者')
+  assert.equal(elements(broken, (node) => node.props?.['data-tid'] !== undefined).length, 1, '好友名单坏了不影响时间线')
+}
+
+// 12b) 「页面自己把帖子丢了」不许长成「没有朋友圈」（C3）。
+//      侧车说 total 3，三条都拿到了，但其中两条认不出（没有 tid / 时间写到毫秒）：
+//      以前这三条被静默丢掉、`skipped` 仍是 0 → 页面说「没有朋友圈」。
+{
+  const { page } = await showSns({
+    live: {
+      'sns.timeline': payload({
+        posts: [post({ tid: '' }), post({ tid: '42', time: 1_768_478_400_000 }), post({ tid: '43', time: 0 })],
+        total: 3,
+        skipped: 0,
+      }),
+    },
+  })
+  assert.ok(!textOf(page).includes('没有朋友圈'), `丢掉的条目不等于「没有朋友圈」：${textOf(page)}`)
+  assert.ok(byClass(page, 'wl-report')[0], '应当是失败块（读不懂），不是空结果')
+  const note = byClass(page, 'wl-res-skipped')[0]
+  assert.ok(note, '要说明有几条读不出来')
+  assert.equal(note.props['data-skipped'], '3', '页面丢的 3 条要计数')
+  assert.match(textOf(note), /3 条/u)
+}
+
+// 12c) 侧车 `skipped` 与页面丢掉的**加在一起**说，不吞掉任何一边。
+{
+  const { page } = await showSns({
+    live: {
+      'sns.timeline': payload({
+        posts: [post(), post({ tid: '' })],
+        total: 6,
+        skipped: 4,
+      }),
+    },
+  })
+  const note = byClass(page, 'wl-res-skipped')[0]
+  assert.equal(note.props['data-skipped'], '5', '4 条侧车解析不了 + 1 条页面认不出')
+  assert.match(textOf(note), /5 条/u)
+  assert.equal(elements(page, (node) => node.props?.['data-tid'] !== undefined).length, 1, '能画的那一条照画')
+}
+
+// 12d) 侧车没说解析失败、但「total 有、一条都画不出来」：照样不许说「没有朋友圈」。
+{
+  const { page } = await showSns({
+    live: { 'sns.timeline': payload({ posts: [], total: 3, skipped: 0 }) },
+  })
+  assert.ok(!textOf(page).includes('没有朋友圈'), `侧车说有 3 条时不许说「没有朋友圈」：${textOf(page)}`)
+  assert.ok(byClass(page, 'wl-report')[0], '应当是失败块')
+  assert.match(textOf(page), /3 条/u)
 }
 
 // 13) 样式与产物：这一页渲染到的**每一份源码**里的类名都有样式，没有字面色值。
@@ -632,3 +782,8 @@ const chipsOf = (page, username) => elements(page, (node) => node.props?.['data-
 }
 
 console.log('sns-page ok')
+
+
+
+
+
