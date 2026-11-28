@@ -2249,6 +2249,15 @@ button.wl-grid-tile:focus-visible {
   gap: 12px;
 }
 
+/* 重扫 / 重查失败的那一句横幅：看到的内容留着，原因单独一行（终审 C4）。 */
+.wl-analytics-requery,
+.wl-sns-requery {
+  padding: 8px 12px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-2);
+}
+
 .wl-analytics-split {
   margin: 0;
   font-size: 13px;

@@ -15,6 +15,8 @@
 //     数完之后那一屏单独按值渲染（`FOOTPRINT_TEST_HOOKS`），与 `annual-report-page.mjs` 同一个做法；
 //   - hook 次序错误与「挂载后 setState」在这套桩里**不可表示**：只有真机（React）能证。
 import assert from 'node:assert/strict'
+
+import { acquireSharedArtifactLock } from './shared-artifact-lock.mjs'
 import { readFileSync } from 'node:fs'
 
 // ---- React 桩（与 `analytics-page.mjs` / `annual-report-page.mjs` 同一套）----------------
@@ -128,8 +130,17 @@ globalThis.fetch = async (url, init) => {
   }
 }
 
-await import('../../client.js')
-const { applyPlugin, liveAppFrom } = await import('./chat-page-loader.mjs')
+// 读产物要拿**共享产物锁**：`build-guard.test.js` 会真的重写 `client.js`（注入 / 还原），
+// 同一时刻读到写了一半的文件，这里就会报一堆与页面无关的错（`shared-artifact-lock.mjs` 文件头）。
+const releaseLoad = acquireSharedArtifactLock('load-client')
+let applyPlugin
+let liveAppFrom
+try {
+  await import('../../client.js')
+  ;({ applyPlugin, liveAppFrom } = await import('./chat-page-loader.mjs'))
+} finally {
+  releaseLoad()
+}
 
 // ---- 树工具（与 `analytics-page.mjs` / `annual-report-page.mjs` 同一套）-------------------
 

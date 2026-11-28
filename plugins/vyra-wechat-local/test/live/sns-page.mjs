@@ -587,6 +587,41 @@ const chipsOf = (page, username) => elements(page, (node) => node.props?.['data-
   assert.equal(hit[0].args.until, week.end)
 }
 
+// 8b) **终审 C4**：换筛选条件之后**这次没查成** —— 已经看到的朋友圈**留着**，原因是一句横幅。
+//
+// 原来 `useFeed` 的 catch 写 `setState({ ...INITIAL_FEED, status: 'error' })`：换一次范围、
+// 侧车超时，屏幕上刚读到的几十条就没了。而同一页的 `loadMore` 失败**明确**留着列表
+// （见上面第 9 条与 `useFeed` 里那句注释）——同一页两套规矩。
+{
+  const { page } = await showSns()
+  assert.ok(byClass(page, 'wl-sns-post').length > 0, `先要有朋友圈：${textOf(page).slice(0, 200)}`)
+  // 换到「近 7 天」，这一次侧车说超时。
+  answers['sns.timeline'] = () => {
+    throw Object.assign(new Error('侧车 15 秒没有回应'), { code: 'timeout' })
+  }
+  byData(page, 'data-preset', '7d')[0].props.onClick()
+  const after = (await settle()).page
+  assert.equal(byClass(after, 'wl-sns-post').length, byClass(page, 'wl-sns-post').length,
+    `换范围失败不许把已经看到的朋友圈清空：${textOf(after).slice(0, 200)}`)
+  assert.match(textOf(after), /这次没查成/u, '要有那句「这次没查成」')
+  assert.match(textOf(after), /侧车 15 秒没有回应/u, '失败原因要带原文')
+  assert.equal(byData(after, 'data-requery', 'error').length, 1)
+}
+
+// 8c) 反过来：**还没有任何结果**时失败 —— 那才是失败块（不许把「什么都没画」说成成功）。
+{
+  const { page } = await showSns({
+    live: {
+      'sns.timeline': () => {
+        throw Object.assign(new Error('朋友圈数据库打不开'), { code: 'db_error' })
+      },
+    },
+  })
+  assert.equal(byClass(page, 'wl-sns-post').length, 0)
+  assert.match(textOf(page), /朋友圈数据库打不开/u)
+  assert.equal(byData(page, 'data-requery', 'error').length, 0, '没有旧结果可留时不该出现「下面是上一次的结果」')
+}
+
 // 9) 「加载更多」：`hasMore` 时画按钮，点它按 `offset = 已取条数` 再取一页；到底了不画按钮。
 {
   const { page } = await showSns({

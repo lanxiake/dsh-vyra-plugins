@@ -647,7 +647,7 @@ export function pageStage(state) {
  *
  * 返回 `{ stale, note }`：`stale` 为真时 `note` 会点名两边的区别。
  */
-export function cacheMismatch(cached, range, excluded) {
+export function cacheMismatch(cached, range, excluded, { where = 'welcome' } = {}) {
   if (!cached) return { stale: false, note: '' }
   const parts = []
   if (range && cached.range && (cached.range.start !== range.start || cached.range.end !== range.end)) {
@@ -658,7 +658,12 @@ export function cacheMismatch(cached, range, excluded) {
   const same = was.size === now.size && [...was].every((talker) => now.has(talker))
   if (!same) parts.push('排除的会话与上次不一样')
   if (parts.length === 0) return { stale: false, note: '' }
-  return { stale: true, note: `${parts.join('；')}。点「新的分析」按现在的条件重算一次。` }
+  // 两句的**去向不一样**：欢迎页上是「还没画」，让用户点「新的分析」；结果区里是「已经画了
+  // 旧的那一份」，点「新的分析」会换掉它——那里说的是「等这次的数字回来」（终审 C4）。
+  const hint = where === 'result'
+    ? '上面的数字是这一段的；这次的结果回来之后会自动换成新的。'
+    : '点「新的分析」按现在的条件重算一次。'
+  return { stale: true, note: `${parts.join('；')}。${hint}` }
 }
 
 /** 按名字给联系人一句话（排行与排除控件共用）。`name === talker` 时说「未命名」并带上 id。 */

@@ -1,4 +1,4 @@
-﻿// 聊天分析页（`analytics`）：**先欢迎、再结果**。
+// 聊天分析页（`analytics`）：**先欢迎、再结果**。
 //
 // ## 结构
 //
@@ -57,6 +57,8 @@ const INITIAL_STATE = {
   view: null,
   error: null,
   busy: false,
+  // 换范围 / 排除之后**重扫失败**：原因放这里，`view` 留在屏幕上（终审 C4）。
+  requeryError: null,
 }
 
 /** 自定义日期的本地状态（与资源页同一个形状：点「查看」才生效）。 */
@@ -92,6 +94,9 @@ function StageBody({ stage, state, range, custom, customMode, busy, actions }) {
       busy,
       onExclude: actions.exclude,
       onRestore: actions.restore,
+      // 重扫失败时结果区留着上一次的数字，原因是一句横幅（终审 C4）。
+      requeryError: state.requeryError ?? null,
+      onRetry: actions.fresh,
     })
   }
   return h(WelcomeBody, {
@@ -173,10 +178,16 @@ export function Component() {
         : await api.analyticsRefresh(active, options)
       setState((previous) => {
         const base = settle(previous, INITIAL_STATE)
-        return { ...base, status: 'ready', view, busy: false, error: null, cached: base.cached }
+        return { ...base, status: 'ready', view, busy: false, error: null, requeryError: null, cached: base.cached }
       })
     } catch (err) {
-      setState((previous) => ({ ...settle(previous, INITIAL_STATE), status: 'error', error: err, busy: false }))
+      setState((previous) => {
+        const base = settle(previous, INITIAL_STATE)
+        // **已经画在屏幕上的那一份不因为一次失败被换掉**（终审 C4）：留在 `ready`，
+        // 原因挂到 `requeryError` 上（结果区里是一句横幅 + 重试）；原来什么都没有才画失败块。
+        if (base.view) return { ...base, status: 'ready', busy: false, requeryError: err, error: null }
+        return { ...base, status: 'error', error: err, busy: false, requeryError: null }
+      })
     }
   }, [active, range])
 

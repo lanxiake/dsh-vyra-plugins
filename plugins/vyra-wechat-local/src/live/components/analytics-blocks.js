@@ -25,7 +25,7 @@ import {
   stampText,
   totalNote,
 } from '../../../lib/live/analytics.js'
-import { EmptyState } from '../report.js'
+import { EmptyState, FailureReport } from '../report.js'
 import { Avatar, displayName } from './conversation-rows.js'
 import { TimeRangePicker } from './resources-grid.js'
 import { ChartLegend, DonutChart, LineChart } from './charts.js'
@@ -225,8 +225,25 @@ export function ExcludedBlock({ stats, busy, onRestore }) {
 }
 
 
-export function ResultBody({ view, range, busy, onExclude, onRestore }) {
+export function ResultBody({ view, range, busy, onExclude, onRestore, requeryError, onRetry }) {
   const stats = view.stats
+  // 结果区画的是 `view.range`（这份数字属于哪一段）；`range` 是**现在选着的**那一段。
+  // 两者不一样时（刚换了范围、新结果还没回来），把这件事说在结果区**里面**——只画在欢迎页
+  // 就等于让旧数字戴着新范围的标签（终审 C4）。
+  //
+  // 判「是不是同一段」用**下界**比：`end` 对「今天」这种范围会跟着秒走（见 `time-range.js`），
+  // 拿 `start`/`end` 一起比会把「同一段」说成「换了一段」。排除表同理不存在，不参与对账。
+  const sameRange = Boolean(range) && Boolean(view.range) && range.start === view.range.start
+  // `cacheMismatch` 收的是「缓存那一份」的形状（`{ range, excluded }`）：这里给它一个只有范围的
+  // 壳，排除表不参与（结果区里那几行已经自己说过「已排除」）。`end` 减 1 抵消「今天」的闭区间。
+  const stale = !sameRange && view.range && range
+    ? cacheMismatch(
+      { range: view.range, excluded: [] },
+      { start: range.start, end: range.end - 1, startDay: range.startDay, endDay: range.endDay },
+      [],
+      { where: 'result' },
+    )
+    : { stale: false, note: '' }
   return h('div', { className: 'wl-analytics-result', 'data-status': 'ready' },
     h('p', { className: 'wl-res-count', 'data-total': stats.total === null ? 'unknown' : String(stats.total) },
       totalNote(stats)),
@@ -238,7 +255,23 @@ export function ResultBody({ view, range, busy, onExclude, onRestore }) {
       ? h('p', { className: 'wl-toolbar-note', role: 'status' },
         `这次统计出来了，但没存下来（${view.cacheError}），所以下次进来看不到「上次分析于」。`)
       : null,
-    h('p', { className: 'wl-toolbar-note', 'data-range-label': rangeLabel(range) }, rangeLabel(range)),
+    // 换了范围、还没重扫完：旧结果留在屏幕上，但**要说清它是旧范围的**。
+    stale.stale && range
+      ? h('p', { className: 'wl-toolbar-note', role: 'status', 'data-stale-range': rangeLabel(view.range) },
+        stale.note)
+      : null,
+    // 重扫失败：上面的数字是**上一次**的，原因单独一句（不把已经看到的换成一个失败块）。
+    requeryError
+      ? h('div', { className: 'wl-analytics-requery', 'data-requery': 'error' },
+        h(FailureReport, {
+          error: requeryError,
+          onRetry,
+          retryLabel: '重试',
+          className: 'wl-report-inline',
+          title: '这次没扫成，上面是上一次的结果',
+        }))
+      : null,
+    h('p', { className: 'wl-toolbar-note', 'data-range-label': rangeLabel(view.range) }, rangeLabel(view.range)),
     h(SplitLine, { stats }),
     h(DailyBlock, { stats, range }),
     h(TypeBlock, { stats }),

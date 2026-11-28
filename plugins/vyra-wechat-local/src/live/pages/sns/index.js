@@ -63,6 +63,9 @@ const INITIAL_FEED = {
   dropped: 0,
   skipped: 0,
   error: null,
+  // 换筛选条件之后**重查**失败：原因放这里，已经看到的那些帖子**留在屏幕上**
+  // （终审 C4：`loadMore` 失败本来就留着，重查失败却把列表清空了——同一页两套规矩）。
+  requeryError: null,
   loadingMore: false,
   moreError: null,
 }
@@ -100,7 +103,22 @@ function useFeed(account, query) {
       return undefined
     }
     const controller = new AbortController()
-    setState({ ...INITIAL_FEED, status: 'loading' })
+    // 「这一次重查之前屏幕上已经有东西吗」：有就是**换筛选条件**（或者点重试），失败时
+    // 那些帖子要留着；没有才是头一次进来，失败就是失败块。`state` 在这里是**这一次**渲染
+    // 读到的值，effect 又在下面把它排除出依赖，所以它读到的正是「点之前」那一屏。
+    const hadPosts = state.status === 'ready' && state.posts.length > 0
+    const previousPosts = hadPosts ? state : null
+    setState((previous) => {
+      const now = settle(previous, INITIAL_FEED)
+      return {
+        ...INITIAL_FEED,
+        // 已经有帖子时不清屏（见 `requeryError` 那一行）；`status: 'loading'` 让列表上面
+        // 那一条「正在读…」照常出现。
+        ...(hadPosts ? { posts: now.posts, total: now.total, cursor: now.cursor, dropped: now.dropped, skipped: now.skipped } : {}),
+        status: 'loading',
+        requeryError: null,
+      }
+    })
     void (async () => {
       try {
         const page = await api.snsTimeline(account, {
@@ -122,16 +140,27 @@ function useFeed(account, query) {
           dropped: fresh.dropped,
           skipped: skippedOf(page),
           error: null,
+          requeryError: null,
           loadingMore: false,
           moreError: null,
         })
       } catch (err) {
         if (err?.name === 'AbortError' || mine !== generation.current) return
-        setState({ ...INITIAL_FEED, status: 'error', error: err })
+        setState((previous) => {
+          const now = settle(previous, INITIAL_FEED)
+          // **看到的东西不被一次失败收走**（与 `loadMore` 失败同一条）：屏幕上原来有帖子，
+          // 就留在 `ready`，只把原因挂到 `requeryError` 上（页面上是一句横幅 + 重试）；
+          // 原来什么都没有，才画失败块。
+          const keep = previousPosts ?? (now.status === 'ready' && now.posts.length > 0 ? now : null)
+          if (keep) return { ...now, status: 'ready', posts: keep.posts, requeryError: err, error: null }
+          return { ...INITIAL_FEED, status: 'error', error: err }
+        })
       }
     })()
     return () => controller.abort()
     // `account` / 筛选条件 / 重试，任何一样变了都是「一份新的查询」。
+    // `state` **不进依赖**：它一变就会重查（那正是要避免的那一环）；这里只读上一次渲染的值。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [account, namesKey, keyword, start, end, reloadAt])
 
   const reload = useCallback(() => setReloadAt((at) => at + 1), [])
@@ -439,6 +468,17 @@ export function Component() {
       : null,
     skipped
       ? h('p', { className: 'wl-res-skipped', 'data-skipped': String(unreadable) }, skipped)
+      : null,
+    // 换筛选条件之后没查成：**帖子留着**，原因单独一句（终审 C4，与聊天页账号失败那一条同一种位置）。
+    feed.requeryError
+      ? h('div', { className: 'wl-sns-requery', 'data-requery': 'error' },
+        h(FailureReport, {
+          error: feed.requeryError,
+          onRetry: feed.reload,
+          retryLabel: '重试',
+          className: 'wl-report-inline',
+          title: '这次没查成，下面是上一次的结果',
+        }))
       : null,
     h('div', { className: 'wl-sns-body', 'data-status': feed.status, onScroll },
       h(FeedBody, {

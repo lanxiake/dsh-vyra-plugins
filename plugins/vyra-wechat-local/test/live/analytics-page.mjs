@@ -260,6 +260,79 @@ async function showAnalytics(setup = {}) {
   assert.equal(rank.length, 3, '排行的三家')
   assert.deepEqual(rank.map((node) => node.props['data-count']), ['50', '30', '20'], '按条数降序')
   assert.match(textOf(rank[0]), /小王/u)
+  // 结果在屏幕上、范围没变：**不许**冒出「这份是别的范围」那一句（否则天天可见 = 没有意义）。
+  // 页面这一次真的在这份范围上跑的（`analytics.refresh` 发出去的就是它），按它再画一遍。
+  const sent = opCalls('analytics.refresh')[0].args
+  // 夹具也必须说「就是这一段」（`statsView().range` 是「近 7 天」，而这个用例点的是「今天」）。
+  const todayView = statsView({ range: { ...sent.range, start: sent.since, end: sent.until } })
+  const sameRangeView = resultOf(todayView, { range: { start: sent.since, end: sent.until - 1, startDay: sent.range.startDay, endDay: sent.range.endDay } })
+  assert.equal(elements(sameRangeView, (node) => node.props?.['data-stale-range'] !== undefined).length, 0)
+  assert.ok(!textOf(sameRangeView).includes('你现在选的是'), `范围一致时不许说「你现在选的是」：${JSON.stringify(sent)} / ${textOf(sameRangeView).slice(0, 200)}`)
+}
+
+// 5b) **终审 C4**：结果已经画在屏幕上时换范围 —— 新数字回来之前，旧结果必须**戴着自己的
+//     范围标签**，而且要说「你现在选的是别的范围」；新结果到了之后那一句消失。
+{
+  const { page } = await showAnalytics({ live: { 'analytics.get': async () => noCacheAnswer() } })
+  const before = statsView()
+  byData(page, 'data-action', 'fresh')[0].props.onClick()
+  await harness.settle()
+  assert.equal(harness.render().page.props['data-stage'], 'ready', '先要有结果')
+
+  // 换到「近 30 天」：重扫要等，屏幕上还是上一次那份（11-22 至 11-28）。
+  const other = { ...before.range, start: before.range.start - 86_400 * 23, startDay: '2026-10-30', endDay: '2026-11-28', preset: '30d', days: 30 }
+  const stale = resultOf(before, { range: other })
+  const label = byClass(stale, 'wl-res-count')[0] && elements(stale, (node) => node.props?.['data-range-label'] !== undefined)[0]
+  assert.ok(label, `结果区要有范围标签：${textOf(stale).slice(0, 200)}`)
+  assert.match(label.props['data-range-label'], /11月22日 – 11月28日/u, '标签说的是**这份数字**的范围，不是刚选的那个（它不许变成 10月30日）')
+  assert.ok(!label.props['data-range-label'].includes('10月30日'), '标签不许跟着新选的范围走')
+  const warn = elements(stale, (node) => node.props?.['data-stale-range'] !== undefined)[0]
+  assert.ok(warn, `旧数字戴着新范围的标签时要说清楚：${textOf(stale).slice(0, 300)}`)
+  assert.match(textOf(warn), /这份是「2026-11-22 至 2026-11-28」，你现在选的是「2026-10-30 至 2026-11-28」/u, '两边都要点名')
+  // 范围一致时不画那一句。
+  assert.equal(elements(resultOf(before), (node) => node.props?.['data-stale-range'] !== undefined).length, 0)
+}
+
+// 5c) **终审 C4**：换范围之后**重扫失败** —— 屏幕上的那一份**留着**，原因是一句横幅，
+//     不是把已经看到的换成一个失败块。
+{
+  const { page } = await showAnalytics({ live: { 'analytics.get': async () => noCacheAnswer() } })
+  byData(page, 'data-action', 'fresh')[0].props.onClick()
+  await harness.settle()
+  assert.equal(harness.render().page.props['data-stage'], 'ready', '先要有结果')
+  // 再换一个范围，并且这一次重扫失败。
+  answers['analytics.refresh'] = () => {
+    throw Object.assign(new Error('侧车 15 秒没有回应'), { code: 'timeout' })
+  }
+  // 换范围走页面的 `pickPreset`（结果区自己的组件树里没有选择器，选择器在页面那一层）。
+  const shown = harness.render().page
+  const stageBody = findStageBody(shown)
+  assert.ok(stageBody, `结果页里要有 StageBody（换范围的动作在它身上）：${textOf(shown).slice(0, 200)}`)
+  stageBody.props.actions.range.onPreset('30d')
+  await harness.settle()
+  const after = harness.render().page
+  assert.equal(after.props['data-stage'], 'ready', `重扫失败不许把已经看到的结果换成失败块（实际 ${after.props['data-stage']}）`)
+  assert.match(textOf(after), /这段时间一共 100 条消息/u, '上一次的数字还在屏幕上')
+  const banner = byData(after, 'data-requery', 'error')[0]
+  assert.ok(banner, `原因要单独一句画出来：${textOf(after).slice(0, 300)}`)
+  assert.match(textOf(banner), /这次没扫成/u)
+  assert.match(textOf(banner), /侧车 15 秒没有回应/u, '失败原因带原文')
+}
+
+// 5d) **终审 C4**：还**没有**结果时重扫失败 —— 那才是失败块（不许把「什么都没画」说成成功）。
+{
+  const { page } = await showAnalytics({
+    live: {
+      'analytics.get': async () => noCacheAnswer(),
+      'analytics.refresh': () => {
+        throw Object.assign(new Error('环境前置检查未通过：微信未运行'), { code: 'env_not_ready' })
+      },
+    },
+  })
+  byData(page, 'data-action', 'fresh')[0].props.onClick()
+  const after = await harness.settle()
+  assert.equal(after.page.props['data-stage'], 'env', '没有旧结果可留时，失败就是失败块')
+  assert.match(textOf(after.page), /微信没运行/u)
 }
 
 /**
@@ -292,6 +365,26 @@ function analyticsHooks() {
   assert.ok(hooks && typeof hooks.ResultBody === 'function',
     '页面没导出 ANALYTICS_TEST_HOOKS（analytics-blocks.js 末尾有说明）')
   return hooks
+}
+
+/** 在页面树里找 `StageBody`（按声明名；页面里只有一个）。 */
+function findStageBody(page) {
+  const found = []
+  const walk = (node) => {
+    if (node === null || node === undefined || node === false) return
+    if (Array.isArray(node)) {
+      for (const child of node) walk(child)
+      return
+    }
+    if (typeof node !== 'object') return
+    if (typeof node.type === 'function') {
+      if (node.type.name === 'StageBody') found.push(node)
+      return
+    }
+    for (const child of node.children ?? []) walk(child)
+  }
+  walk(page)
+  return found[0] ?? null
 }
 
 // 6) 排除：**真的点排行里的「排除」** → 页面带着「现在的排除表 + 它」发一次 `analytics.exclude`；

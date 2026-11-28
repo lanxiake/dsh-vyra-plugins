@@ -8,6 +8,8 @@
 // 这里只断言**桩能诚实证明**的东西（条数、文案、发出的 op、留下的目标），不假装能测到
 // 滚动位置或 `position: sticky`（那要真 DOM）——后者在文件末尾明说。
 import assert from 'node:assert/strict'
+
+import { acquireSharedArtifactLock } from './shared-artifact-lock.mjs'
 import { readFileSync, readdirSync } from 'node:fs'
 
 // ---- React 桩 -----------------------------------------------------------------------
@@ -119,8 +121,17 @@ globalThis.fetch = async (url, init) => {
   }
 }
 
-await import('../../client.js')
-const { applyPlugin, liveAppFrom } = await import('./chat-page-loader.mjs')
+// 读产物要拿**共享产物锁**：`build-guard.test.js` 会真的重写 `client.js`（注入 / 还原），
+// 同一时刻读到写了一半的文件，这里就会报一堆与页面无关的错（`shared-artifact-lock.mjs` 文件头）。
+const releaseLoad = acquireSharedArtifactLock('load-client')
+let applyPlugin
+let liveAppFrom
+try {
+  await import('../../client.js')
+  ;({ applyPlugin, liveAppFrom } = await import('./chat-page-loader.mjs'))
+} finally {
+  releaseLoad()
+}
 
 /** 页间跳转的测试钩子，取自插件对象（源码 import 拿到的是另一份模块实例）。 */
 const navigation = globalThis.__plugin.navigation
