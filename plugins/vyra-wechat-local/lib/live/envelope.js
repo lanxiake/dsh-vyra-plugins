@@ -160,6 +160,28 @@ const CLIENT_CODE_DETAIL = {
  * - 其余可读的客户端码给一句固定的 detail，原文仍留在 `err.cause` / 调用方的日志里。
  */
 function envelopeFromCode(err) {
+  // 侧车失败信封**被原样挂在异常上**（`media.js` 的 `failureOf`、`data.js` 的 `failureError`）：
+  // 那个 `error_code` 比 `err.code`（工具层的 `tool_error`）具体得多，先认它。
+  // 顺序不能反：`tool_error` 会走「交给 message 解析」那一支；而失败信封一旦带了 `suggestion`，
+  // 它就是合法信封，`envelopeFromError` 的第 1 步会直接收下——于是 `error_code` 丢掉，
+  // 路由只能把 `env_not_ready` 当成 500（本任务踩到的就是这个）。
+  const carried = typeof err?.error_code === 'string' && err.error_code ? err.error_code : ''
+  if (carried && !TOOL_ERROR_CODES.has(carried)) {
+    const stage = STAGE_BY_CODE[carried]
+    const detail = String(err.message ?? carried).trim() || carried
+    // 异常**自带**的 `suggestion`（侧车原文，例如「先在微信里点开一张图」）优先；
+    // 没有才用码表的通用那一句——通用句说的是「打开微信并登录」，对「图片密钥没抓到」并不贴切。
+    const suggestion = typeof err.suggestion === 'string' && err.suggestion.trim()
+      ? err.suggestion.trim()
+      : FIX_SUGGESTIONS[carried]
+    return {
+      ok: false,
+      error_code: carried,
+      detail,
+      ...(typeof err.stage === 'string' && err.stage ? { stage: err.stage } : stage ? { stage } : {}),
+      ...(suggestion ? { suggestion } : {}),
+    }
+  }
   const code = typeof err?.code === 'string' ? err.code : ''
   if (!code || TOOL_ERROR_CODES.has(code)) return null
   const stage = STAGE_BY_CODE[code]

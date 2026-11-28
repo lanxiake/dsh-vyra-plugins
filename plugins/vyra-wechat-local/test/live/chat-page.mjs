@@ -8,7 +8,9 @@
 //   1. 失败要显示「微信没运行」/ 真实报错原文，**不能**显示成空列表；
 //   2. 真空的会话才显示「这个会话没有消息」；
 //   3. 被侧车截断的长消息要标「内容不完整」，不能把前 400 字当全文；
-//   4. 图片/视频是占位、语音是 `[语音]`、系统消息单独一行、群里标说话人；
+//   4. 图片/视频是**真实媒体**（`<img>` / `<video controls>` 指向 `/api/wechat-live/media`），
+//      加载失败要显示原因（`FailureReport`），不能留破图；语音是 `[语音]`、系统消息单独一行、
+//      群里标说话人；
 //   5. 滚到顶部（`column-reverse` 下的 `scrollTop === 0`）会用 `cursor` 取更早一页；
 //   6. 页面真的注册进了主面板：点顶栏「聊天」切得过去，画的是它而不是「建设中」。
 //
@@ -118,8 +120,23 @@ globalThis.document = {
 /** op -> (args) => data，或抛一个带 `code` 的 Error（模拟侧车失败信封）。 */
 const answers = {}
 const calls = []
+/** 媒体路由的假回应：`mediaAnswer(url)` → `{ status, body }`（默认 404「本机没有」）。 */
+let mediaAnswer = () => ({ status: 404, body: { ok: false, error_code: 'image_missing', detail: '图没落到本地' } })
+/** 每个 `fetch` 的 URL，媒体请求也在里面（按 `/api/wechat-live/media` 区分）。 */
+const fetched = []
 
-globalThis.fetch = async (_url, init) => {
+globalThis.fetch = async (url, init) => {
+  const href = String(url)
+  fetched.push(href)
+  // 媒体路由是 GET（没有请求体）：`<img>` 的 error 之后，页面自己再问一次拿失败信封。
+  if (href.startsWith('/api/wechat-live/media')) {
+    const answer = mediaAnswer(href)
+    return {
+      ok: answer.status >= 200 && answer.status < 300,
+      status: answer.status,
+      json: async () => answer.body,
+    }
+  }
   const { op, args } = JSON.parse(init.body)
   calls.push({ op, args })
   const answer = answers[op]
@@ -288,11 +305,16 @@ function reset() {
   internals.dirty = false
   for (const key of Object.keys(answers)) delete answers[key]
   calls.length = 0
+  fetched.length = 0
+  mediaAnswer = () => ({ status: 404, body: { ok: false, error_code: 'image_missing', detail: '图没落到本地' } })
 }
 
 /**
  * 一个用例 = 安排答案 → 渲染主面板 → 点顶栏「聊天」→ 等加载完。
  * 返回 `{ shell, page }`：`page` 是聊天页这一次渲染的树。
+ *
+ * 媒体路由的假回应也在这里安排：`setup` 里给 `mediaAnswer` 一项（**不是**在外面先赋值——
+ * `showChat` 开头的 `reset()` 会把上一次用例的桩清回默认值）。
  */
 async function showChat(setup) {
   reset()
@@ -300,6 +322,7 @@ async function showChat(setup) {
   // 于是每个用例都以为页面没渲染——所以给一个默认账号，用例可以覆盖。
   Object.assign(answers, { accounts: ACCOUNTS, 'sessions.list': [SESSION_A, SESSION_G], 'unread.list': [] })
   Object.assign(answers, setup)
+  if (typeof setup.mediaAnswer === 'function') mediaAnswer = setup.mediaAnswer
   // `ui.get` 必须在 apply 之前就说「停在聊天页」：主面板的恢复 effect 会把它的结果写进
   // `active`；否则它会和用户点的「聊天」落进同一批更新，谁赢取决于时序。
   answers['ui.get'] = { page: 'chat' }
@@ -373,7 +396,7 @@ async function openConversation(shown, talker, expectText) {
 }
 
 // 2) **点会话 → 右侧就是它的消息**（不是「正在读取聊天记录…」）；群消息标说话人、日期线、
-//    系统消息、图片/视频占位、语音、长消息缺字提示。
+//    系统消息、图片/视频的真实媒体标签、语音、长消息缺字提示。
 {
   const shown = await showChat({
     accounts: ACCOUNTS,
@@ -412,11 +435,25 @@ async function openConversation(shown, talker, expectText) {
   assert.ok(all.includes('[语音]'), '语音显示 [语音]')
   assert.ok(all.includes('张三 撤回了一条消息'), '系统消息正文要出现')
   assert.equal(byClass(tree, 'wl-system').length, 1, '系统消息单独一行')
+  // 图片/视频是**真实媒体标签**，不是占位：`/api/wechat-live/media` 路由 + 正确参数。
   const media = byClass(tree, 'wl-media')
-  assert.equal(media.length, 2, '图片与视频各一个占位')
-  assert.ok(media.some((node) => node.props['data-kind'] === 'image' && texts(node).join('').includes('图片')))
-  assert.ok(media.some((node) => node.props['data-kind'] === 'video' && texts(node).join('').includes('视频')))
-  assert.ok(texts(media[0]).join('').includes('a'.repeat(32)), '图片占位要带 md5')
+  assert.equal(media.length, 2, '图片与视频各一个媒体块')
+  assert.ok(media.some((node) => node.props['data-kind'] === 'image'), '图片块的 data-kind 还在')
+  assert.ok(media.some((node) => node.props['data-kind'] === 'video'), '视频块的 data-kind 还在')
+  const images = elements(tree, (node) => node.type === 'img')
+  const videos = elements(tree, (node) => node.type === 'video')
+  assert.equal(images.length, 1, '图片要用 <img>')
+  assert.equal(videos.length, 1, '视频要用 <video>')
+  const imageSrc = String(images[0].props.src ?? '')
+  assert.ok(imageSrc.startsWith('/api/wechat-live/media?'), `图片 src 要指向媒体路由：${imageSrc}`)
+  for (const needle of ['account=wxid_me', 'talker=room%40chatroom', 'localId=3', 'ts=1768459220', 'kind=image']) {
+    assert.ok(imageSrc.includes(needle), `图片 src 缺少 ${needle}：${imageSrc}`)
+  }
+  assert.equal(videos[0].props.controls, true, '视频要有播放控件（能拖进度条）')
+  assert.equal(videos[0].props.preload, 'metadata', '视频只预取元数据，不整段下载')
+  const videoSrc = String(videos[0].props.src ?? '')
+  assert.ok(videoSrc.includes('kind=video') && videoSrc.includes('localId=4'), `视频 src 不对：${videoSrc}`)
+  assert.ok(String(media[0].props.title ?? '').includes('a'.repeat(32)), 'md5 放在 title 里，出问题好对号')
   // 缺字提示：说**还差多少**，而不是谎称「只给了前 400 字」（`text_more` 已经补过一部分了）。
   const shortened = byClass(tree, 'wl-msg-truncated')
   assert.equal(shortened.length, 1, `只有真缺字的那一条要提示，实际 ${shortened.length} 条：${shortened.map((n) => texts(n).join('')).join(' / ')}`)
@@ -428,6 +465,42 @@ async function openConversation(shown, talker, expectText) {
   assert.ok(!texts(tree).join('').includes('全文 700 字'), '全文补齐的消息不该提示缺字')
   assert.ok(all.includes('没有更早的消息了'), 'hasMore=false 时要说明到底了')
   assert.ok(byClass(tree, 'wl-msg-row').some((node) => node.props['data-mine'] === 'true'), '我发的消息有标记')
+}
+
+// 2b) 媒体**失败**：`<img>` 加载失败时页面自己去问一次媒体路由，并把信封交给 `FailureReport`。
+//
+// 这里只断言**确定能看到**的那一半：页面确实发了那一次探测请求、没有把失败当成成功。
+// 「失败块渲染出来长什么样」依赖 `MediaBox` 的内部 state，而这套渲染桩每次从游标 0 重算整棵树、
+// 组件状态落不进稳定的槽位——那条契约放在 `test/live/media.test.js` 里直接测模型与路由，
+// 页面这一侧只钉「发出了探测」与「产物里有失败块与重试文案」（见下面的产物断言）。
+{
+  const shown = await showChat({
+    mediaAnswer: () => ({
+      status: 409,
+      body: {
+        ok: false,
+        error_code: 'env_not_ready',
+        detail: '图片 AES 密钥还没抓过：先在微信里点开一张图',
+        suggestion: '先在微信里点开一张图',
+      },
+    }),
+    accounts: ACCOUNTS,
+    'sessions.list': [SESSION_A],
+    'unread.list': [],
+    'history.read': () => page([
+      message({ localId: 41, time: 1_768_459_400, type: 'image', imageMd5: 'f'.repeat(32), text: '[图片 17KB]' }),
+    ]),
+  })
+  const tree = await openConversation(shown, 'wxid_a', '')
+  const img = elements(tree, (node) => node.type === 'img')[0]
+  assert.ok(img, '拿得到 URL 时先渲染 <img>（浏览器自己的加载路径）')
+  img.props.onError()
+  await tick()
+  await tick()
+  assert.ok(
+    fetched.includes('/api/wechat-live/media?account=wxid_me&talker=wxid_a&localId=41&kind=image&ts=1768459400'),
+    `加载失败后要自己去问一次媒体路由、把信封拿回来：${fetched.join(' ')}`,
+  )
 }
 
 // 3) 翻页：滚到顶部（column-reverse 下 scrollTop === 0）会用 cursor 取更早一页。
@@ -617,6 +690,11 @@ async function openConversation(shown, talker, expectText) {
     'wl-conv-badge',
     'wl-msg-list',
     '滚到顶部加载更早的消息',
+    // 媒体：真实标签 + 路由 + 失败提示都在产物里（Task 6）。
+    'api/wechat-live/media',
+    '重新加载',
+    'wl-media-image',
+    'wl-media-video',
   ]) {
     assert.ok(text.includes(needle), `client.js 里缺少「${needle}」`)
   }

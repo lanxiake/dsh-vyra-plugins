@@ -18,12 +18,17 @@
 // 3. **长消息可能真的缺字**：侧车把正文分两段给（`text` 前 400 字 + `text_more` 后段），
 //    `data.js` 已经接好；只有接完仍短于 `text_len` 时才提示「还有 N 字未读到」。
 //    只要提示了，就**不能**让用户以为看到的是全文——但也不能反过来，在已经全文时冤枉一条消息。
-// 4. **图片/视频本任务只做占位**（Task 6 接入 `/api/wechat-live/media`），
+// 4. **图片/视频走真实媒体路由**（`GET /api/wechat-live/media`，支持 Range）：`<img>` 与
+//    `<video controls>` 只拿 URL，字节不经过 RPC。媒体**失败时不许留一张破图**：
+//    `<img>` 的 error 不经过 fetch，拿不到服务端的信封，所以 `MediaBox` 会自己再问一次同一
+//    个 URL，把 `error_code` 读回来交给 `FailureReport`（「微信没运行」/「图片密钥没就绪」/
+//    「本机没有这段视频」各有各的话）。**失败块必须有可见的框**：0×0 的错误等于没有错误。
 //    语音显示 `[语音]`，系统消息是一条居中的灰行，其余显示「其他消息」。
 // 5. 页面状态（选中的会话、已翻到哪一页）**不落盘**：设计文档 §2.3 只落「上次看的是哪一页」。
 // 6. **点会话不能被「账号」这条线打断**：选中的会话只由会话行设置、由换号清掉（见 `Component`）。
-import { h, useCallback, useEffect, useRef, useState } from '../../react.js'
+import { h, useCallback, useEffect, useMemo, useRef, useState } from '../../react.js'
 import * as api from '../../api.js'
+import { mediaFailure, mediaUrl } from '../../media-url.js'
 import { dayKey } from '../../../../lib/live/stats.js'
 import { bytesLabel, clockOf, dayLabel, previewOf, sessionTimeLabel } from '../../format.js'
 import { EmptyState, FailureReport } from '../../report.js'
@@ -307,28 +312,112 @@ function MessageText({ message }) {
     note ? h('span', { className: 'wl-msg-truncated', title: '侧车一次只能带出全文的一部分' }, `（${note}）`) : null)
 }
 
-/** 图片 / 视频的占位：Task 6 接真实媒体后这里换成 `<img>` / `<video>`。 */
-function MediaPlaceholder({ kind, md5, length }) {
-  return h('div', { className: 'wl-media', 'data-kind': kind },
-    h('span', { className: 'wl-media-kind' }, kind === 'image' ? '图片' : '视频'),
-    md5 ? h('span', { className: 'wl-media-meta' }, `md5 ${md5}`) : null,
-    kind === 'video' && length > 0
-      ? h('span', { className: 'wl-media-meta' }, bytesLabel(length))
-      : null,
-    h('span', { className: 'wl-media-note' }, '媒体显示将在后续版本接入'))
+/**
+ * 一条图片/视频。**URL 由 `mediaUrl` 统一拼**（见 `src/live/media-url.js`），字节走媒体路由。
+ *
+ * 为什么失败要**自己再问一次**：`<img>` / `<video>` 加载失败只会给一个 `error` 事件，
+ * 页面拿不到服务端的 `{ ok:false, error_code, suggestion }`——不追这一次请求，
+ * 用户看到的就只有一张破图，而真正的原因（图片密钥没抓 / 视频没下载到本机）无从说起，
+ * 那正是设计文档 §6.1 明确禁止的形态。成功时 `src` 与这一次探测共用 HTTP 缓存
+ * （路由带 `ETag` 与 `private, max-age=86400`），代价可以忽略。
+ *
+ * `md5` 放在 `title` 里：出问题时用户截图，开发者一眼能对上号。
+ */
+function MediaBox({ message, account, kind, md5, length }) {
+  // 媒体地址只要几个不变字段——依赖按**值**给，不按 `message` 这个对象：真实 React 里
+  // 消息对象常常每次渲染都是新的（流式 / 原地更新），按对象做依赖会让组件反复重建、失败提示一闪就没。
+  const talker = message?.talker
+  const localId = message?.localId
+  const time = message?.time
+  const url = useMemo(
+    () => mediaUrl({ account, talker, localId, time }, kind),
+    [account, kind, talker, localId, time],
+  )
+  const [failure, setFailure] = useState(null)
+  const attempt = useRef(0)
+
+  const retry = useCallback(() => {
+    attempt.current += 1
+    setFailure(null)
+  }, [])
+
+  const investigate = useCallback(() => {
+    if (!url) {
+      setFailure({
+        message: '这条消息缺少账号或 local_id，拼不出媒体地址',
+        code: 'bad_args',
+        suggestion: '刷新会话列表后重新点开这个会话。',
+      })
+      return
+    }
+    const mine = attempt.current
+    void (async () => {
+      const report = await mediaFailure(url)
+      // 成功（媒体其实拿得到）就不改状态：多半只是一次渲染抖动。
+      if (report && attempt.current === mine) setFailure(report)
+    })()
+  }, [url])
+
+  const title = md5 ? `md5 ${md5}` : kind === 'video' ? '视频' : '图片'
+  const meta = kind === 'video' && length > 0 ? bytesLabel(length) : ''
+
+  // 还没有 URL（缺账号 / local_id）：当作失败说清楚，不渲染一个必定破掉的标签。
+  useEffect(() => {
+    if (!url && failure === null) investigate()
+  }, [url, failure, investigate])
+
+  const body = failure
+    ? h(FailureReport, {
+      error: failure,
+      onRetry: retry,
+      retryLabel: '重新加载',
+      className: 'wl-media-failed',
+    })
+    : url === ''
+      ? null
+      : kind === 'video'
+        ? h('video', {
+          className: 'wl-media-video',
+          src: url,
+          controls: true,
+          // 只取元数据：视频可能有几十兆，不该在翻开历史时就把它们都拉下来。
+          preload: 'metadata',
+          title,
+          onError: investigate,
+        })
+        : h('img', {
+          className: 'wl-media-image',
+          src: url,
+          alt: '图片',
+          title,
+          loading: 'lazy',
+          onError: investigate,
+        })
+
+  return h('div', {
+    className: 'wl-media',
+    'data-kind': kind,
+    'data-state': failure ? 'failed' : 'ready',
+    title,
+  },
+    body,
+    meta ? h('span', { className: 'wl-media-meta' }, meta) : null)
 }
 
 /**
  * 一条消息的正文渲染。**按归一后的 `type` 分发**（不是按侧车给的中文摘要猜）：
- * `text` 正文 / `image`、`video` 占位 / `voice` `[语音]` / `link` 正文（侧车已渲染成
+ * `text` 正文 / `image`、`video` 媒体 / `voice` `[语音]` / `link` 正文（侧车已渲染成
  * `[链接] 标题` 这样的一行）/ `other` 其他消息。`system` 由调用方单独成行。
+ *
+ * `account` 由页面一路传下来：媒体路由**必须**知道是哪个号的库（多开时同一 talker 也在两个号里有）。
+ * 归一后的消息里没有账号（`data.js` 不往外带），页面自己知道当前看的是哪个账号。
  */
-function MessageBody({ message }) {
+function MessageBody({ message, account }) {
   switch (message.type) {
     case 'image':
-      return h(MediaPlaceholder, { kind: 'image', md5: message.imageMd5 })
+      return h(MediaBox, { message, account, kind: 'image', md5: message.imageMd5 })
     case 'video':
-      return h(MediaPlaceholder, { kind: 'video', md5: message.videoMd5, length: message.videoLen })
+      return h(MediaBox, { message, account, kind: 'video', md5: message.videoMd5, length: message.videoLen })
     case 'voice':
       return h('div', { className: 'wl-msg-text wl-msg-voice' }, '[语音]')
     case 'text':
@@ -340,7 +429,7 @@ function MessageBody({ message }) {
 }
 
 /** 一条普通消息：左边的气泡（对方）或右边的气泡（我）。 */
-function MessageRow({ message, showSender, showDay, now }) {
+function MessageRow({ message, account, showSender, showDay, now }) {
   const mine = message.fromMe === true
   return h('div', { className: 'wl-msg-row', 'data-mine': mine ? 'true' : 'false' },
     showDay
@@ -352,7 +441,7 @@ function MessageRow({ message, showSender, showDay, now }) {
         showSender && !mine
           ? h('span', { className: 'wl-msg-sender' }, message.sender || '未知成员')
           : null,
-        h(MessageBody, { message }))))
+        h(MessageBody, { message, account }))))
 }
 
 /** 系统消息（撤回 / 入群 / 拍一拍）：居中的一行灰字。 */
@@ -371,7 +460,7 @@ function SystemRow({ message, showDay, now }) {
  *
  * `showSender` 只在群里有意义：单聊的对方就是会话本身，每条都标名字是噪音。
  */
-function MessageList({ messages, group, now }) {
+function MessageList({ messages, account, group, now }) {
   const rows = []
   let lastDay = ''
   let lastSender = ''
@@ -390,6 +479,7 @@ function MessageList({ messages, group, now }) {
     rows.push(h(MessageRow, {
       key: `m${message.localId}-${message.time}`,
       message,
+      account,
       showSender,
       showDay,
       now,
@@ -477,7 +567,7 @@ function MessageStream({ account, conversation, stream, now }) {
         'aria-label': `${title} 的聊天记录`,
       },
         h(StreamHeader, { stream, conversation }),
-        h(MessageList, { messages: stream.messages, group: isGroup(conversation.talker), now })))
+        h(MessageList, { messages: stream.messages, account, group: isGroup(conversation.talker), now })))
 }
 
 // ---------------------------------------------------------------------------

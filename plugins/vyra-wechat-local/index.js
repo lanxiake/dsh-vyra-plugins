@@ -14,6 +14,8 @@ import { resolveRuntime } from './lib/runtime.js'
 import { createToolRegistrar, TOOL_WHITELIST } from './lib/tools.js'
 import { createWatcher, isTrustedChannel } from './lib/watch.js'
 import { createLiveRpc, RPC_PATH as LIVE_RPC_PATH } from './lib/live/rpc.js'
+import { createMedia } from './lib/live/media.js'
+import { createMediaRoute, MEDIA_PATH as LIVE_MEDIA_PATH } from './lib/live/media-route.js'
 
 export const name = 'dsh-vyra-wechat-local'
 // `agents` must be declared: reading `ctx.agents` without it throws cordis's
@@ -998,6 +1000,9 @@ const DISTILL_PROMPT = `你是「PC微信画像蒸馏」助手，用本机微信
   }
 
   const liveRpc = createLiveRpc({ sidecar, callJson, log })
+  // 媒体字节服务（图片解密落盘缓存 / 视频按 Range 流式读盘），见 lib/live/media.js 文件头。
+  const liveMedia = createMedia({ sidecar, log })
+  const liveMediaHandler = createMediaRoute({ media: liveMedia, log })
 
   ctx.inject(['webServer'], (owner) => {
     owner.effect(() => {
@@ -1045,10 +1050,17 @@ const DISTILL_PROMPT = `你是「PC微信画像蒸馏」助手，用本机微信
         path: LIVE_RPC_PATH,
         handler: (req, res) => liveRpc.handle(req, res),
       })
+      // 媒体字节：GET ?account=&talker=&localId=&ts=&kind=，支持 Range（拖动视频进度条）。
+      const disposeMedia = owner.webServer.register({
+        kind: 'exact',
+        path: LIVE_MEDIA_PATH,
+        handler: (req, res) => liveMediaHandler(req, res),
+      })
       return () => {
         disposeRpc()
         disposeAvatar()
         disposeLive()
+        disposeMedia()
       }
     }, 'wechat-local.routes')
   })

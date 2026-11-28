@@ -233,3 +233,30 @@ test('信封对象优先于 err.code（信封自带最权威的码）', () => {
   Object.assign(err, ENVELOPE)
   assert.deepEqual(envelopeFromError(err), ENVELOPE)
 })
+
+// ---------------------------------------------------------------------------
+// 侧车的失败信封**挂在异常上**（`media.js` 的 `failureOf` / `data.js` 的 `failureError`）
+//
+// 回归：以前只要信封里带了 `suggestion`，`envelopeFromError` 的第 1 步就当它是「抛出来的信封」
+// 直接收下——`error_code` 是拿回来了，可 `stage` 丢了、`err.error_code` 这条更具体的码被
+// `err.code`（`tool_error`）盖过。媒体路由因此把 `env_not_ready` 回成了 500。
+// ---------------------------------------------------------------------------
+
+test('异常上挂着的信封：error_code 优先于 err.code 的 tool_error', () => {
+  const err = new SidecarError('图片 AES 密钥还没抓过', { code: 'tool_error' })
+  err.error_code = 'env_not_ready'
+  err.suggestion = '先在微信里点开一张图'
+  err.stage = 'media'
+  const out = envelopeFromError(err)
+  assert.equal(out.error_code, 'env_not_ready', '工具层的 tool_error 不能盖过侧车的具体码')
+  assert.equal(out.stage, 'media')
+  assert.equal(out.suggestion, '先在微信里点开一张图', '异常自带的建议优先，不被码表的通用句替换')
+})
+
+test('异常上挂着信封、但没有自带 suggestion 时，按码表补一句', () => {
+  const err = new SidecarError('图没落到本地', { code: 'tool_error' })
+  err.error_code = 'image_missing'
+  const out = envelopeFromError(err)
+  assert.equal(out.error_code, 'image_missing')
+  assert.equal(out.detail, '图没落到本地')
+})

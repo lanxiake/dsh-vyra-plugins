@@ -648,24 +648,54 @@
   color: var(--dsw-alias-label-secondary);
 }
 
-/* 媒体占位（Task 6 接真实图片/视频后换成 <img>/<video>）。 */
+/* 媒体：图片是 <img>、视频是带控件的 <video>（字节走 /api/wechat-live/media，支持 Range）。
+ *
+ * 两条硬规矩：
+ *   1. **失败必须有可见的框**——一张 0×0 的错误对用户等于「什么都没发生」，比报错更糟；
+ *   2. 加载中的图片先占一个位置（`min-height`），避免历史翻开时整页跳动。
+ */
 .wl-media {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  align-items: flex-start;
+  gap: 4px;
   min-width: 160px;
-  padding: 8px 10px;
-  border: 1px dashed var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-md);
+  max-width: 320px;
   color: var(--dsw-alias-label-secondary);
   font-size: 12px;
   line-height: 18px;
 }
 
-.wl-media-kind {
-  color: var(--dsw-alias-label-primary);
-  font-size: 13px;
-  font-weight: 500;
+.wl-media[data-kind='video'] {
+  max-width: 440px;
+}
+
+.wl-media-image {
+  display: block;
+  max-width: 100%;
+  max-height: 320px;
+  min-height: 48px;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-2);
+  object-fit: contain;
+}
+
+.wl-media-video {
+  display: block;
+  width: 100%;
+  max-height: 320px;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+/* 失败块：与 `wl-report` 同一套样式，这里只把它塞进气泡宽度里，并给一个最小高度——
+ * 无论正文多短，失败都占一块看得见的区域（`wl-report` 本身是 auto 高度）。 */
+.wl-media-failed {
+  width: 100%;
+  min-height: 72px;
+  margin: 0;
+  padding: 10px 12px;
+  box-sizing: border-box;
 }
 
 .wl-media-meta {
@@ -673,11 +703,6 @@
   font-family: monospace;
   font-size: 11px;
   overflow-wrap: anywhere;
-}
-
-.wl-media-note {
-  color: var(--dsw-alias-label-tertiary);
-  font-size: 11px;
 }
 
 /* 系统消息：居中的一条灰行（撤销、入群、拍一拍）。 */
