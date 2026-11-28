@@ -3,8 +3,9 @@
 
 1. 模块能真导入（没有语法错、没有 import 期副作用 —— 微信没登录时 `core._refresh()`
    会抛 `EnvError`，所以模块顶层绝不能碰它）；
-2. `DISPATCH` 里有那 8 个名字：3 个桩每个都回 `{ok: False, error_code: "not_ready"}`；
-   朋友圈那两个（`live_sns_*`）已经实现（`vyra_sns.py`），这里只证明它们**能导入**
+2. `DISPATCH` 里有那 8 个名字：**2 个桩**每个都回 `{ok: False, error_code: "not_ready"}`；
+   `live_sns_*`（`vyra_sns.py`）、`live_stats`（Task 11）、`live_reports`（Task 12）都已实现，
+   这里只证明它们**能导入**、并且参数不对时**如实报 `bad_args` 而不是空成功**
    ——本脚本不读任何微信数据。
 
 由 `test/live/sidecar-registration.test.js` spawn 调用；也可单独跑：
@@ -23,7 +24,7 @@ if HERE not in sys.path:
 
 EXPECTED = ("live_contacts", "live_media_index", "live_stats", "live_reports",
             "live_footprint", "live_sns_timeline", "live_sns_usernames", "live_sns_annual")
-STUBS = ("live_reports", "live_footprint", "live_sns_annual")
+STUBS = ("live_footprint", "live_sns_annual")
 
 
 def _fail(message):
@@ -60,6 +61,17 @@ def main():
             _fail("%s 的桩应当回 ok=False / not_ready，实际是 %r" % (name, out))
         if not str(out.get("detail") or "").strip():
             _fail("%s 的失败信封缺 detail（界面要靠它显示原因）" % name)
+
+    # 已经实现的页面工具：参数不对时必须是 bad_args（不是 not_ready，也不是空成功）。
+    # 这一条**不碰微信库**：参数校验在 `core._refresh()` 之前。
+    bad = dispatch["live_reports"]({"action": "monthly"})
+    if not isinstance(bad, dict) or bad.get("ok") is not False or bad.get("error_code") != "bad_args":
+        _fail("live_reports 认不出 action 时应当回 bad_args（不是空成功）：%r" % (bad,))
+    if not str(bad.get("suggestion") or "").strip():
+        _fail("live_reports 的 bad_args 缺一句话怎么办")
+    bad = dispatch["live_stats"]({"since": 200, "until": 100})
+    if not isinstance(bad, dict) or bad.get("error_code") != "bad_args":
+        _fail("live_stats 的 since > until 应当回 bad_args：%r" % (bad,))
 
     # 页面工具不得混进 Agent 白名单：侧车的 TOOLS 来自 app.py，这里只确认本模块没去追加。
     if "TOOLS.append" in open(os.path.join(HERE, "vyra_live.py"), encoding="utf-8").read():

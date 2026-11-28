@@ -1039,6 +1039,586 @@ def tool_stats(args):
     }
 
 # ---------------------------------------------------------------------------
+# live_reports —— 年度报告页（Task 12）
+#
+# 一个工具、三种活（`action`）：
+#
+#   years   —— 「这台机器上有哪几年」+ 每一年的条数。**只扫时间列**（`create_time` 与
+#              `local_type` 的个位），比 `live_stats` 便宜得多；页面进来先拿它画年份选择器。
+#   annual  —— 某一年的一屏数字。年界是 `[ 那一年 01-01 00:00:00, 12-31 23:59:59 ]`
+#              （上海），**闭区间**，由 `_year_range` 算——页面不自己拼秒数。
+#   dual    —— 「我和某个人」这一年里的一屏对比。
+#
+# ## 年界为什么在这里算、而且必须按上海算
+#
+# 微信的 `create_time` 是 unix 秒，而「哪一年」是**墙上时间**的概念：`2024-12-31
+# 23:59:59`（上海）那一条属于 2024，尽管它在 UTC 里已经是 2025-01-01 了。年界只要
+# 按 UTC 或按进程时区算，跨年那天晚上的消息就会落错一年——这正是「差一天」的来源。
+# 所以这里用 `_calendar_seconds`（与 `_shanghai_parts` 同一套 +8 / 历史夏令时规则）
+# 算两端，页面拿到的 `since` / `until` 是**已经算好**的两个整数秒。
+#
+# ## 双人报告的「两个数字」
+#
+# `live_stats` 的归属是**会话**（「跟谁聊得最多」），单聊里我发的、对方发的都算在那个
+# 会话头上——那是对的，但它回答不了「我和 TA 各说了多少」。所以这里单独数一份：
+#   * `aCount` = 这个会话里**我发的**（`real_sender_id` 解出来的就是本人 wxid）；
+#   * `bCount` = 这个会话里**对方发的**（系统消息两边都不算，与 `stats.js` 规则 4 同一条）；
+#   * `commonWords` = 这一年里「我发的」与「对方发的」**都至少说过一次**的词，按两边合计
+#     次数降序。只在我一个人的话里出现的词不算「共同」——那是「我说过」。
+#
+# 话题词只取**纯文字**消息的正文（`local_type == 1`）：图片 / 语音 / 系统提示里的
+# 中文不是人说的话（`[图片]`、`撤回了一条消息`），数进去就成了噪音。
+#
+# ## 诚实性（与 `live_stats` 同一条）
+#
+# 某张会话表读不了、或这一家的行数撞了上限：`total` 是 `None`、`totalExact` 为假、
+# 被截断的会话点名。**不猜一个数**，也不把「这一批」说成「这一年」。
+# 消息正文解不开的那些条数单独记在 `textSkipped` 里——词云缺了哪几条要说得出来。
+# ---------------------------------------------------------------------------
+
+# 「一年」的护栏：一个会话表最多为年度报告读多少行。撞上了就进 `truncatedTalkers`。
+# 与 `_STATS_PER_TALKER_CAP` 同一个量级（一个会话一整年的消息不会比整库还多），
+# 但这里要读正文、还要做词频，所以单独一个数、可以单独调（`cap` 参数，测试用）。
+_REPORT_PER_TALKER_CAP = 200000
+
+# 排行只给前几名。页面一屏放得下 5 个「聊得最多的人」；`topContactsPartial` 说明还有。
+_REPORT_TOP_CONTACTS = 10
+
+# 话题词最多给几个（词云画不下更多；`wordsPartial` 说明还有）。
+_REPORT_WORDS = 80
+
+# 一个「词」最多几个字。中文没有空格，靠的是下面 `_segment()` 的切分；最长的词给到 6 字
+# （「双十一」3 字、「生日快乐呀」5 字这类口语整块出现时才有话题性）。
+_REPORT_MIN_WORD = 2
+_REPORT_MAX_WORD = 6
+
+# 参与词频的字符：汉字 + 字母 + 数字。标点、表情、空白都是分隔符。
+_WORD_SPLIT = None      # 惰性编译（模块顶层保持零副作用，见文件头）
+
+# 中文停用词：单独成词时没有话题性。表刻意短——只收**高频虚词与代词**，
+# 多收会把真正的话题（「今天」「真的」这种日常高频词）也一起删掉。
+_STOP_WORDS = frozenset("""
+的 了 是 在 我 你 他 她 它 我们 你们 他们 这 那 这个 那个 这些 那些
+和 与 及 或 就 都 也 还 又 再 才 但 但是 而且 所以 因为 如果 虽然
+啊 吧 呢 吗 呀 哦 嗯 啦 哈 哈哈 呵呵 么 嘛 呗 咯 哎 唉
+不 没 没有 不是 不用 不要 不能 不会 可以 可能 应该 需要 觉得 知道
+什么 怎么 为什么 这样 那样 多少 几点 是不是 有没有 对吧 好吧 行吧
+一个 一下 一点 一些 一样 一直 已经 还是 就是 真的 其实 然后 现在 时候
+今天 明天 昨天 早上 晚上 中午 下午 上午
+""".split())
+
+# 侧车正文里的占位（`[图片]` / `[语音]` / `[动画表情]` …）与系统提示：不是人说的话。
+_WORD_NOISE = frozenset(("图片", "语音", "视频", "动画表情", "表情", "文件",
+                         "链接", "位置", "名片", "撤回", "消息", "通话", "红包", "转账",
+                         "小程序", "系统消息"))
+
+
+def _word_pattern():
+    global _WORD_SPLIT
+    if _WORD_SPLIT is None:
+        import re
+        _WORD_SPLIT = re.compile(r"[\u4e00-\u9fffA-Za-z0-9]+")
+    return _WORD_SPLIT
+
+
+def _runs(text):
+    """一段正文 → 若干「连着写的字块」（标点、表情、空白切开）。"""
+    if not text:
+        return []
+    return _word_pattern().findall(text)
+
+
+def _word_entropy(bag):
+    """一堆字符串的**左右邻字多样性**（香农熵）。用于判断一个子串是不是「一个词」。
+
+    只看次数会选出「周末去爬山吧」这种整句：它在语料里出现 2 次就赢了。一个真正的词
+    出现在**不同**的左右邻字之间（「周末去爬山」/「周末看电影」/「周末好吗」），
+    所以左右邻字越杂，越像一个词；整句的左右邻是换行 / 句末，几乎不变。
+    """
+    if not bag:
+        return 0.0
+    import math
+    total = float(len(bag))
+    out = 0.0
+    for n in bag.values():
+        p = n / total
+        out -= p * math.log(p)
+    return out
+
+
+def _candidates(runs):
+    """从这一年的正文里**自己学**候选词 → `{子串: 分数}`（只留像词的）。
+
+    判据两条，缺一不可（中文分词里最朴素、也最有效的两条）：
+      1. **够频繁**：至少出现 2 次——说一次的十二字不叫话题；
+      2. **边界足够自由**：左右邻字（**含句首 / 句尾**）加起来至少 3 种。
+         只看次数会选出「周末去爬山吧」这种整句：它在语料里出现 2 次就赢了，可它的右邻
+         几乎总是句末——真正的词会出现在**不同**的邻居之间（「周末去爬山」/「周末看电影」，
+         句首的「周末」与句中的「周末」）。
+    另外长词**吃掉**它中间的那些短子串：选了「生日快乐」，就不再留「生日」「日快」。
+    """
+    counts = {}
+    left = {}
+    right = {}
+    for run in runs:
+        n = len(run)
+        for size in range(_REPORT_MIN_WORD, min(_REPORT_MAX_WORD, n) + 1):
+            for start in range(0, n - size + 1):
+                piece = run[start:start + size]
+                if piece in _STOP_WORDS or piece in _WORD_NOISE:
+                    continue
+                counts[piece] = counts.get(piece, 0) + 1
+                # 句首 / 句尾各记一个哨兵：它本身也是一种「邻字」。
+                left.setdefault(piece, {})[run[start - 1] if start else "\n"] = 1
+                right.setdefault(piece, {})[run[start + size] if start + size < n else "\n"] = 1
+    scored = {}
+    for piece, n in counts.items():
+        if n < 2:
+            continue
+        lbag = left.get(piece) or {}
+        rbag = right.get(piece) or {}
+        if len(lbag) + len(rbag) < 3:
+            continue
+        scored[piece] = (n, _word_entropy(lbag) + _word_entropy(rbag))
+    # 长词优先：长的留下就剔掉被它整段包住的短子串。
+    kept = {}
+    for piece in sorted(scored, key=lambda p: (-len(p), p)):
+        if any(piece in longer and piece != longer for longer in kept):
+            continue
+        kept[piece] = scored[piece]
+    return kept
+
+
+def _segment(run, lexicon):
+    """一个字块 → 若干词：**正向最长匹配**，认不出的字直接跳过。
+
+    `lexicon` 是 `_candidates()` 里出现**不止一次**的那些子串。没进词表的字不成词——
+    它们要么是只出现一次的杂字，要么是拼接的噪声。
+    """
+    out = []
+    i = 0
+    n = len(run)
+    while i < n:
+        hit = ""
+        for size in range(min(_REPORT_MAX_WORD, n - i), _REPORT_MIN_WORD - 1, -1):
+            piece = run[i:i + size]
+            if piece in lexicon:
+                hit = piece
+                break
+        if hit:
+            out.append(hit)
+            i += len(hit)
+        else:
+            i += 1
+    return out
+
+
+def _tokens(text, lexicon=None):
+    """一段正文 → 参与话题统计的词（去标点、去停用词、去占位）。
+
+    `lexicon` 为 `None`（单条消息单独看）时退化成「整块字都算」——只有整条消息就是一个
+    两字以上的块时才给得出词。真正的用法是先把**一年的正文**过一遍 `_candidates()`
+    得到词表，再逐条 `_tokens(text, lexicon)`。
+    """
+    out = []
+    for run in _runs(text):
+        if lexicon is None:
+            pieces = [run] if len(run) >= _REPORT_MIN_WORD else []
+        else:
+            pieces = _segment(run, lexicon)
+        for piece in pieces:
+            if piece in _STOP_WORDS or piece in _WORD_NOISE:
+                continue
+            if len(piece) < _REPORT_MIN_WORD:
+                continue
+            out.append(piece.lower())
+    return out
+
+
+def _year_range(year):
+    """某一年在**上海**的闭区间 `(since, until)`：01-01 00:00:00 → 12-31 23:59:59。"""
+    return _calendar_seconds(year, 1, 1), _calendar_seconds(year, 12, 31) + _DAY_SECONDS - 1
+
+
+def _year_arg(args):
+    """`year` 参数：不传 = 今年（上海）。认不出 / 越界一律 `None`（由调用方回 bad_args）。"""
+    raw = (args or {}).get("year")
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
+        return _shanghai_parts(int(time.time()))[0]
+    try:
+        year = int(raw)
+    except (TypeError, ValueError):
+        return None
+    # 微信 2011 年才开始有本机库；往上限留到 2100（谁也不会把 3000 年当报告看）。
+    if year < 1970 or year > 2100:
+        return None
+    return year
+
+
+def _report_text(content):
+    """一条纯文字消息的正文 → 字符串；解不开（压缩 / 加密 / 缺列）就返回 `None`。
+
+    侧车的正文是 `message_content`：老库是裸文本，新库可能是 zstd 压缩，群里还带
+    `发送者:` 前缀。`wechat_core._render()` 就是这三件事的**唯一入口**，这里复用它
+    ——解压规则在两处各写一遍，解错了会静默变成空串，词频就整块没了。
+    `None` = 这一条读不懂（由调用方计入 `textSkipped`），`""` = 这一条确实没有正文。
+    """
+    try:
+        return core._render(1, content)
+    except Exception:
+        return None
+
+
+def _report_scan(since, until, cap, only_talker=""):
+    """扫这一年（或这一个会话），一次算齐年度报告要的东西。
+
+    返回 `(agg, scanned)`：
+      `agg`     = `{total, mine, theirs, system, sessions, group, by_day, by_hour,
+                    by_weekday, by_type, contacts, word_a, word_b, text_skipped, a, b}`
+      `scanned` = `{tables_total, tables_queried, tables_failed, capped_talkers, rows}`
+
+    `only_talker` 给了就**只扫那一张表**（双人报告）：别的会话与这个问题无关，
+    扫它们只是白花时间，还会让 `total` 变成「整年的总数」而不是「我和 TA 的总数」。
+
+    **两遍**：第一遍只把纯文字正文收进内存、学出这一年的词表（`_candidates`）；
+    第二遍才数词。写进 SQL 的词表得先有语料，所以这里没法只扫一遍——而正文只在第一遍
+    读，第二遍用的是手上那批字符串（不重读库）。
+    """
+    me = core.self_wxid()
+    nm = core.names()
+    by_tbl = {core.tbl_of(u): u for u in nm}
+    scanned = {"tables_total": 0, "tables_queried": 0, "tables_failed": 0,
+               "capped_talkers": [], "rows": 0}
+    by_type, by_day = {}, {}
+    by_hour, by_weekday = [0] * 24, [0] * 7
+    contacts = {}
+    talkers = set()
+    seen = set()
+    total = mine = theirs = system = 0
+    text_skipped = 0
+    a_count = b_count = 0
+    group = False
+    # 本批的纯文字正文：`[(是不是我发的, 正文)]`。第二遍拿它数词。
+    texts = []
+
+    conds, params = ["create_time >= ?", "create_time <= ?"], [since, until]
+    where = " where " + " and ".join(conds)
+
+    for path in core._cache["msg"]:
+        tables = core._cache["tables"].get(path) or ()
+        if only_talker:
+            # 双人报告：只要那一张表。`tables_total` 也只算它，这样「完整」说的是这件事。
+            tables = [t for t in tables if by_tbl.get(t) == only_talker]
+        scanned["tables_total"] += len(tables)
+        if not tables:
+            continue
+        try:
+            conn = _stats_connect(path)
+        except Exception:
+            scanned["tables_failed"] += len(tables)
+            continue
+        senders = (core._cache.get("senders") or {}).get(path) or {}
+        try:
+            for tbl in tables:
+                talker = by_tbl.get(tbl)
+                try:
+                    rows = conn.execute(_report_query(tbl, where), params + [cap]).fetchall()
+                except Exception:
+                    scanned["tables_failed"] += 1
+                    continue
+                scanned["tables_queried"] += 1
+                if len(rows) >= cap:
+                    scanned["capped_talkers"].append(talker)
+                scanned["rows"] += len(rows)
+                if talker:
+                    talkers.add(talker)
+                    if talker.endswith("@chatroom"):
+                        group = True
+                for ct, lt, sid, lid, content in rows:
+                    ct = int(ct or 0)
+                    lid = int(lid or 0)
+                    key = "%s\u0000%d" % (talker, lid)
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    total += 1
+                    ty = int(lt or 0) & 0xFFFFFFFF
+                    by_type[ty] = by_type.get(ty, 0) + 1
+                    sender = senders.get(sid, "") if sid is not None else ""
+                    is_system = ty == _SYSTEM_TYPE
+                    is_mine = bool(sender) and sender == me and not is_system
+                    if is_system:
+                        system += 1
+                    elif is_mine:
+                        mine += 1
+                    else:
+                        theirs += 1
+                    if talker:
+                        y, m, d, hour, weekday = _shanghai_parts(ct)
+                        day = "%04d-%02d-%02d" % (y, m, d)
+                        by_day[day] = by_day.get(day, 0) + 1
+                        by_hour[hour] += 1
+                        by_weekday[weekday] += 1
+                        who = _contact_of(talker, sender, nm)
+                        contacts[who] = contacts.get(who, 0) + 1
+                    # 双人报告的两个数：我发的 / 对方发的（系统消息两边都不算）。
+                    if not is_system:
+                        if is_mine:
+                            a_count += 1
+                        else:
+                            b_count += 1
+                    # 话题词只取纯文字的正文，系统消息不算「谁说的」。
+                    if ty == 1:
+                        text = _report_text(content)
+                        if text is None:
+                            text_skipped += 1
+                        elif text and not is_system:
+                            texts.append((is_mine, text))
+        finally:
+            conn.close()
+
+    # 第二遍：学词表（在这一年的语料里「够频繁、边界够杂」的 2–6 字块），再逐条切词、
+    # 按谁说的分开数。
+    lexicon = _candidates([run for _mine, text in texts for run in _runs(text)])
+    word_a, word_b = {}, {}
+    for is_mine, text in texts:
+        bucket = word_a if is_mine else word_b
+        for word in _tokens(text, lexicon):
+            bucket[word] = bucket.get(word, 0) + 1
+
+    return {
+        "total": total, "mine": mine, "theirs": theirs, "system": system,
+        "sessions": len(talkers), "group": group,
+        "by_type": dict(sorted(by_type.items())),
+        "by_day": dict(sorted(by_day.items())),
+        "by_hour": by_hour, "by_weekday": by_weekday,
+        "contacts": sorted(contacts.items(), key=lambda kv: (-kv[1], kv[0])),
+        "word_a": word_a, "word_b": word_b,
+        "text_skipped": text_skipped,
+        "a": a_count, "b": b_count,
+    }, scanned
+
+
+def _report_query(tbl, where):
+    """一个会话表的取数 SQL：年度报告要读正文（词频），所以比 `_stats_query` 多一列。"""
+    return ("select create_time, local_type, real_sender_id, local_id, message_content"
+            " from [%s]%s order by create_time desc, local_id desc limit ?" % (tbl, where))
+
+
+def _words_of(pairs):
+    """`(词, (我, 对方))` 已排好序 → `[{word, mine, theirs, total}]`。"""
+    return [{"word": w, "mine": m, "theirs": t, "total": m + t} for w, (m, t) in pairs]
+
+
+def _top_words(agg, limit=_REPORT_WORDS):
+    """整年的「热门话题」：两个人的词合计。"""
+    merged = dict(agg["word_b"])
+    for word, count in agg["word_a"].items():
+        merged[word] = merged.get(word, 0) + count
+    ranked = sorted(merged.items(), key=lambda kv: (-kv[1], kv[0]))
+    out = [{"word": w, "mine": agg["word_a"].get(w, 0),
+            "theirs": agg["word_b"].get(w, 0), "total": c} for w, c in ranked[:limit]]
+    return out, len(ranked) > limit
+
+
+def _common_words(agg, limit=_REPORT_WORDS):
+    """双人报告的「你们都说过的话」：两边**都至少一次**的词，按合计降序。"""
+    both = [(w, (agg["word_a"][w], agg["word_b"][w]))
+            for w in agg["word_a"] if w in agg["word_b"]]
+    ranked = sorted(both, key=lambda kv: (-(kv[1][0] + kv[1][1]), kv[0]))
+    return _words_of(ranked[:limit]), len(ranked) > limit
+
+
+def _streak(days):
+    """`["2024-12-30", "2024-12-31", "2025-01-01"]` → 最长连续天数与它的首尾。
+
+    与 Host 侧 `lib/live/reports.js` 的 `longestStreak()` **同一个口径**：按日历日相邻算，
+    跨月、跨年都算连续（12-31 的第二天就是 01-01）。由它单独给出来，是因为不是每个
+    调用方都能在页面上跑 JS（侧车自己的测试也要能验）。
+    """
+    from datetime import date
+    best, best_from, best_to = 0, "", ""
+    run, run_from = 0, None
+    previous = None
+    for day in sorted(set(days)):
+        try:
+            y, m, d = (int(p) for p in day.split("-"))
+            current = date(y, m, d)
+        except (ValueError, TypeError):
+            continue
+        if previous is not None and (current - previous).days == 1:
+            run += 1
+        else:
+            run, run_from = 1, day
+        if run > best:
+            best, best_from, best_to = run, run_from, day
+        previous = current
+    return best, best_from, best_to
+
+
+def _report_years():
+    """库里每一年有多少条 → `[{"year", "count"}, …]`（升序）。
+
+    只读 `create_time`：`select min/max` 再 `group by` 年份都在 SQL 里，但年份要按
+    **上海**算，SQLite 的 `strftime(..., 'unixepoch', '+8 hours')` 又不认历史夏令时。
+    所以这里只取 `create_time` 一列，用同一个 `_shanghai_parts` 分年——与 `live_stats`
+    分天是同一条路径，两处不会给出不同的「这一年」。
+    """
+    counts = {}
+    scanned = {"tables_total": 0, "tables_queried": 0, "tables_failed": 0}
+    by_tbl = {core.tbl_of(u): u for u in core.names()}
+    for path in core._cache["msg"]:
+        tables = core._cache["tables"].get(path) or ()
+        scanned["tables_total"] += len(tables)
+        if not tables:
+            continue
+        try:
+            conn = _stats_connect(path)
+        except Exception:
+            scanned["tables_failed"] += len(tables)
+            continue
+        try:
+            for tbl in tables:
+                if by_tbl.get(tbl) is None:
+                    scanned["tables_failed"] += 1
+                    continue
+                try:
+                    rows = conn.execute(
+                        "select create_time from [%s]" % tbl).fetchall()
+                except Exception:
+                    scanned["tables_failed"] += 1
+                    continue
+                scanned["tables_queried"] += 1
+                for (ct,) in rows:
+                    year = _shanghai_parts(int(ct or 0))[0]
+                    counts[year] = counts.get(year, 0) + 1
+        finally:
+            conn.close()
+    return [{"year": y, "count": counts[y]} for y in sorted(counts)], scanned
+
+
+def tool_reports(args):
+    """年度报告页的三种活。
+
+    参数：
+      `action`  `years`（缺省）/ `annual` / `dual`
+      `year`    哪一年（缺省 = 今年，上海）；`annual` / `dual` 用它算闭区间的年界
+      `talker`  只给 `dual`：和谁比（会话 id）。群也行——那时「对方」是群里除我以外的所有人
+      `cap`     每个会话最多读多少行（护栏，缺省 `_REPORT_PER_TALKER_CAP`）
+
+    返回：
+      `years`  → `{ok, account, years: [{year, count}], scanned, generatedAt}`
+      `annual` → `{ok, account, year, since, until, total, totalExact, truncated,
+                  truncatedTalkers, mine, theirs, system, sessions, byType, byDay,
+                  byHour, byWeekday, topContacts, topContactsPartial, topWords,
+                  wordsPartial, longestStreak: {days, from, to}, textSkipped, scanned}`
+      `dual`   → `{ok, account, year, since, until, talker, name, isGroup, aCount,
+                  bCount, total, totalExact, truncated, truncatedTalkers, byDay,
+                  byHour, commonWords, wordsPartial, longestStreak, textSkipped, scanned}`
+
+    「总和为 0 的一年」照样返回 `ok: True`：那不是失败，页面要说「这一年没有消息」。
+    失败只给真正的失败（环境 / 库 / 参数），并且**绝不**用一份空结果顶上。
+    """
+    args = args or {}
+    action = str(args.get("action") or "years").strip().lower()
+    if action not in ("years", "annual", "dual"):
+        return live_fail("bad_args",
+                         "action 只能是 years / annual / dual，传的是「%s」" % (args.get("action"),),
+                         "页面按这三种用法调用它；别传别的。")
+    cap = _int_arg(args, "cap", _REPORT_PER_TALKER_CAP)
+    if cap is None:
+        return live_fail("bad_args", "cap 必须是整数", "cap 是每个会话最多读多少行；不传用缺省。")
+    if cap <= 0:
+        cap = _REPORT_PER_TALKER_CAP
+
+    try:
+        core._refresh()
+    except core.EnvError as e:
+        return live_fail("env_not_ready", str(e),
+                         "确认微信已登录、数据目录可读，然后重试。", "live:env")
+    except Exception as e:      # 找库本身出错（权限 / 盘不见了）也是环境问题
+        return live_fail("env_not_ready", "%s: %s" % (type(e).__name__, e),
+                         "确认微信已登录、数据目录可读，然后重试。", "live:env")
+    me = core.self_wxid()
+
+    if action == "years":
+        try:
+            years, scanned = _report_years()
+        except Exception as e:
+            return live_fail("db_error", "扫描消息库失败：%s: %s" % (type(e).__name__, e),
+                             "确认微信正在运行；若一直失败，重启微信后再试。", "live:db")
+        return {"ok": True, "account": me, "years": years,
+                "scanned": scanned, "generatedAt": int(time.time())}
+
+    year = _year_arg(args)
+    if year is None:
+        return live_fail("bad_args", "year 认不出：%r" % (args.get("year"),),
+                         "year 传四位年份（如 2025）；不传 = 今年。")
+    since, until = _year_range(year)
+
+    only = ""
+    if action == "dual":
+        only = str(args.get("talker") or "").strip()
+        if not only:
+            return live_fail("bad_args", "dual 需要 talker（和谁比）",
+                             "从会话列表里选一个人，把它的 talker 传过来。")
+
+    try:
+        agg, scanned = _report_scan(since, until, cap, only)
+    except Exception as e:
+        return live_fail("db_error", "扫描消息库失败：%s: %s" % (type(e).__name__, e),
+                         "确认微信正在运行；若一直失败，重启微信后再试。", "live:db")
+
+    capped = sorted(t for t in scanned["capped_talkers"] if t)
+    exact = not capped and not scanned["tables_failed"]
+    days = list(agg["by_day"])
+    streak_days, streak_from, streak_to = _streak(days)
+    # 双人报告的总数是**我和 TA 两个人的**，系统消息不算（与 `aCount + bCount` 同口径）。
+    # 年度报告的 `total` 是这一年所有会话的总数，系统消息也算在里面（那是「这一年聊了多少」）。
+    total = (agg["a"] + agg["b"]) if action == "dual" else agg["total"]
+    base = {
+        "ok": True, "account": me, "year": year,
+        # 页面把这两个整数原样拿去显示 / 复算，不再自己拼秒数（见文件头的「年界」）。
+        "since": since, "until": until,
+        "total": total if exact else None,
+        "totalExact": exact,
+        "truncated": bool(capped),
+        "truncatedTalkers": capped,
+        "scanned": {"tables_total": scanned["tables_total"],
+                    "tables_queried": scanned["tables_queried"],
+                    "tables_failed": scanned["tables_failed"],
+                    "rows": scanned["rows"]},
+        "generatedAt": int(time.time()),
+    }
+
+    if action == "annual":
+        words, words_partial = _top_words(agg)
+        people = agg["contacts"]
+        return dict(base,
+                    mine=agg["mine"], theirs=agg["theirs"], system=agg["system"],
+                    sessions=agg["sessions"],
+                    byType={str(k): v for k, v in agg["by_type"].items()},
+                    byDay=agg["by_day"],
+                    byHour=agg["by_hour"], byWeekday=agg["by_weekday"],
+                    topContacts=[{"talker": t, "name": t, "count": c}
+                                 for t, c in people[:_REPORT_TOP_CONTACTS]],
+                    topContactsPartial=len(people) > _REPORT_TOP_CONTACTS,
+                    topWords=words, wordsPartial=words_partial,
+                    longestStreak={"days": streak_days, "from": streak_from, "to": streak_to},
+                    textSkipped=agg["text_skipped"])
+
+    common, words_partial = _common_words(agg)
+    names = core.names()
+    return dict(base,
+                talker=only, name=names.get(only, only), isGroup=agg["group"],
+                aCount=agg["a"], bCount=agg["b"],
+                byDay=agg["by_day"], byHour=agg["by_hour"],
+                commonWords=common, wordsPartial=words_partial,
+                longestStreak={"days": streak_days, "from": streak_from, "to": streak_to},
+                textSkipped=agg["text_skipped"])
+
+
+# ---------------------------------------------------------------------------
 # DISPATCH
 # ---------------------------------------------------------------------------
 
@@ -1050,8 +1630,9 @@ DISPATCH = {
     "live_sns_usernames": _sns_lazy("tool_sns_usernames"),
     # 聊天分析（Task 11）：**一次扫表**给出总数 / 每日曲线 / 类型占比 / 联系人排行。
     "live_stats": tool_stats,
-    # 以下两个由后续任务填充；在那之前如实返回 not_ready，而不是空成功。
-    "live_reports": _not_ready("live_reports"),
+    # 年度报告（Task 12）：可用年份 / 某一年的一屏数字 / 双人对比。
+    "live_reports": tool_reports,
+    # 以下由后续任务填充；在那之前如实返回 not_ready，而不是空成功。
     "live_footprint": _not_ready("live_footprint"),
     "live_sns_annual": _not_ready("live_sns_annual"),
 }
