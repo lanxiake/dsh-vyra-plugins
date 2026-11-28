@@ -10,6 +10,7 @@ import { registerLive } from './index.js'
 import { NAVIGATION_TEST_HOOKS } from './navigate.js'
 import { BarChart, ChartLegend, DonutChart, LineChart } from './components/charts.js'
 import { WechatPage, ChatIcon } from '../settings/index.js'
+import { Component as FootprintPage } from './pages/footprint/index.js'
 
 const STYLE_MARK = 'wechat-live'
 const STYLE_ID = `${STYLE_MARK}: styles`
@@ -39,6 +40,14 @@ const plugin = {
    * 只是把四个组件按值交出去，宿主不认识这个字段，也不会用它。
    */
   charts: Object.freeze({ BarChart, LineChart, DonutChart, ChartLegend }),
+  /**
+   * 测试钩子：我的足迹页的**组件本身**（它身上挂着 `FOOTPRINT_TEST_HOOKS`）。
+   *
+   * 为什么从这里转出来：冒烟拿到的页面树是**已展开**的（`showFootprint()` 把函数组件都求值了），
+   * 所以 `page.type` 已经是「外壳的第一块」而不是页面；要按值单独渲染「数完那一屏」，
+   * 就只能从产物里拿到组件本身（与 `navigation` / `charts` 同一条理由）。
+   */
+  footprint: FootprintPage,
   apply(ctx) {
     const disposers = []
     const track = (fn) => {
