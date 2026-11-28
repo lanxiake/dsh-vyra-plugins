@@ -10,6 +10,8 @@
 //   `snsUsernames(account)` /
 //   `analytics(account)` / `analyticsRefresh(account, { since, until, excluded, range })` /
 //   `analyticsExclude(account, { since, until, excluded, range })` /
+//   `reportYears(account, { refresh })` / `annualReport(account, { year })` /
+//   `dualReport(account, { year, talker })` / `saveExport(account, { name, data })` /
 //   `transcribe(account, { talker, localId, ts })` / `voiceModel(account, { action })` /
 //   `sendPreview(account, { talker, text })` / `sendConfirm(account, { talker, text })`。
 //
@@ -267,6 +269,67 @@ export function analyticsRefresh(account, options = {}, { signal } = {}) {
  */
 export function analyticsExclude(account, options = {}, { signal } = {}) {
   return liveRpc('analytics.exclude', { account, ...analyticsArgs(options) }, { signal })
+}
+
+/**
+ * 年度报告的年份表（`reports.years`）→ `{ rows, account, degraded, cached, savedAt, cacheError }`。
+ *
+ * `refresh: false` = **只给缓存**（没有缓存就是空表，不打侧车）：侧车没起来时年份选择器
+ * 照样能用。缺省照常扫一遍并刷新缓存。
+ *
+ * 渐进怎么用见 `lib/live/reports.js` 的 `yearList()`：这一条 op 是它的 `fetch`。
+ *
+ * @param {string} account
+ * @param {{ refresh?: boolean, signal?: AbortSignal }} [options]
+ */
+export function reportYears(account, { refresh, signal } = {}) {
+  const args = { account }
+  if (refresh === false) args.refresh = false
+  return liveRpc('reports.years', args, { signal })
+}
+
+/**
+ * 某一年的报告（`reports.annual`）。
+ *
+ * `year` **必须**是四位年份：年界（上海、闭区间）由 Host 用 `reports.js` 的
+ * `yearRange()` 算——页面传秒数就会出现两处年界，跨年那条消息迟早落错一年。
+ *
+ * 返回里 `total` **可能是 `null`**（这次没扫全），页面据此说「这一批」，
+ * 绝不补成 0。失败抛 `LiveError`（`env_not_ready` / `db_error` …）。
+ *
+ * @param {string} account
+ * @param {{ year: number, signal?: AbortSignal }} input
+ */
+export function annualReport(account, { year, signal } = {}) {
+  return liveRpc('reports.annual', { account, year }, { signal })
+}
+
+/**
+ * 双人报告（`reports.dual`）：我和某个人（或某个群）这一年。
+ *
+ * `talker` 不给是调用方的问题（Host 回 `bad_args`，不猜「和谁比」）。
+ * 返回里 `aCount` / `bCount` 是我 / 对方的条数（系统消息两边都不算），
+ * `commonWords` 是两边都至少说过一次的词——页面的 `dualSummary()` 再据此下结论。
+ *
+ * @param {string} account
+ * @param {{ year: number, talker: string, signal?: AbortSignal }} input
+ */
+export function dualReport(account, { year, talker, signal } = {}) {
+  return liveRpc('reports.dual', { account, year, talker }, { signal })
+}
+
+/**
+ * 长图导出落盘（`export.save`）→ `{ path, bytes, fileName }`。
+ *
+ * 页面那一半（`pages/annual-report/export-image.js`）只负责画；**落哪、叫什么由 Host 定**：
+ * 目录来自 `lib/live/paths.js` 的 `liveExportRoot()`，名字由 `lib/live/export-file.js` 中和。
+ * 失败抛 `LiveError`（`export_write_failed` = 盘满 / 没权限），页面按码说「没导出成 + 怎么办」。
+ *
+ * @param {string} account
+ * @param {{ name: string, data: string, signal?: AbortSignal }} input `data` 是 PNG 字节的 base64
+ */
+export function saveExport(account, { name, data, signal } = {}) {
+  return liveRpc('export.save', { account, name, data }, { signal })
 }
 
 /**
