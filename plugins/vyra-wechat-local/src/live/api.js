@@ -12,6 +12,7 @@
 //   `analyticsExclude(account, { since, until, excluded, range })` /
 //   `reportYears(account, { refresh })` / `annualReport(account, { year })` /
 //   `dualReport(account, { year, talker })` / `saveExport(account, { name, data })` /
+//   `footprintGet(account, { since, until, range })` /
 //   `transcribe(account, { talker, localId, ts })` / `voiceModel(account, { action })` /
 //   `sendPreview(account, { talker, text })` / `sendConfirm(account, { talker, text })`。
 //
@@ -333,8 +334,35 @@ export function saveExport(account, { name, data, signal } = {}) {
 }
 
 /**
- * 本机微信账号清单（设置页的 `accounts` op，来自侧车 `list_accounts`）。
- * 返回 `{ active, accounts: [{ wxid, dir, root, running, pid, hwnd, source }], instances }`。
+ * 我的足迹（`footprint.get`）：这段时间「我」发了什么、发在哪、被 @ 了几次。
+ *
+ * `since` / `until` 是 Unix 秒、**闭区间**，由 `lib/live/time-range.js` 算——页面不自己拼日界
+ * （两处拼就会出现两个「今天」）。`range` 只用来回显范围，不进侧车参数。
+ *
+ * 返回 `{ account, since, until, total, totalExact, counted, byDay, byTalker, talkersPartial,
+ * mentions, atAll, textSkipped, scanned, completeness, truncatedTalkers, generatedAt }`：
+ *   - `total` **可能是 `null`**（这次没扫全）——页面据此说「这一批」，绝不补成 0；
+ *   - `counted` 是这次实际数到的条数，`total` 为 `null` 时页面用来说「这次扫到了 N 条」；
+ *   - `byDay` 已经补成连续自然日（缺的那天是真的 0）、按上海算的日界；
+ *   - `completeness.note` 是「这次没扫全」那一句（完整时是空串），`textNote` 单独说
+ *     「另有 N 条正文读不懂，只数了条数」。
+ *
+ * 失败抛 `LiveError`（`env_not_ready` / `db_error` / `bad_args` …）：页面必须说「微信没运行」，
+ * 而不是画一张「这段时间你一条也没发」。
+ *
+ * @param {string} account
+ * @param {{ since?: number, until?: number, range?: object, signal?: AbortSignal }} [options]
+ */
+export function footprintGet(account, { since, until, range, signal } = {}) {
+  const args = { account }
+  if (Number.isSafeInteger(since) && since > 0) args.since = since
+  if (Number.isSafeInteger(until) && until > 0) args.until = until
+  if (range && typeof range === 'object') args.range = range
+  return liveRpc('footprint.get', args, { signal })
+}
+
+/**
+ * 本机微信账号清单（设置页的 `accounts` op，来自侧车 `list_accounts`）。 * 返回 `{ active, accounts: [{ wxid, dir, root, running, pid, hwnd, source }], instances }`。
  * 侧车不可用时它也会失败——但**选账号**这一件事不该被侧车的状态拖死：
  * 没有账号清单时页面显示「读不到账号」，而不是假装只有一个号。
  */

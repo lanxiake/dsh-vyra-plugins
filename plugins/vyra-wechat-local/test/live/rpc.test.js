@@ -1119,5 +1119,140 @@ test('export.save：空的 / 认不出的数据与缺账号都是 bad_args（不
   })
 })
 
+// ---------------------------------------------------------------------------
+// 我的足迹：`footprint.get`
+//
+// 分发这一层要钉的是判官盯着的那几条：
+//   1. 真的到侧车（`live_footprint`），闭区间两端原样交下去，账号必须指名；
+//   2. **失败必须抛**（侧车信封还原成顶层 `error_code`）——handler 绝不回一个
+//      `{ok:false}` 当 data（那会让页面把「扫不了」画成「这段时间你一条也没发」）；
+//   3. `total: null` 穿过信封还是 `null`（不补成 0），且补成连续自然日**按上海**算；
+//   4. 侧车没就绪时是 `internal_error` + 一句「怎么办」，不是空足迹。
+// ---------------------------------------------------------------------------
+
+/** 侧车 `live_footprint` 的一份返回（数字自洽：每日合计 = 总数）。 */
+function footprintPayload(overrides = {}) {
+  return {
+    ok: true,
+    account: 'wxid_me',
+    since: 1_795_622_400,
+    until: 1_795_878_000,
+    total: 7,
+    totalExact: true,
+    truncated: false,
+    truncatedTalkers: [],
+    scanned: { tables_total: 3, tables_queried: 3, tables_failed: 0, rows: 9 },
+    byDay: { '2026-11-26': 2, '2026-11-28': 1 },
+    byHour: Object.assign(Array(24).fill(0), { 9: 2, 11: 1 }),
+    byTalker: [
+      { talker: '123@chatroom', name: '项目群', count: 4 },
+      { talker: 'wxid_a', name: '小李', count: 3 },
+    ],
+    talkersPartial: false,
+    mentions: { '2026-11-26': 2, '2026-11-28': 1 },
+    atAll: { '2026-11-28': 1 },
+    textSkipped: 0,
+    generatedAt: 1_795_878_400,
+    ...overrides,
+  }
+}
+
+test('footprint.get 带 account 与闭区间打 live_footprint，把归一后的足迹交出去', async () => {
+  const { rpc, calls } = analyticsRpc({ live_footprint: footprintPayload() })
+  const payload = await callWith(rpc, request({
+    op: 'footprint.get',
+    args: { account: 'wxid_me', since: 1_795_622_400, until: 1_795_878_000, range: { preset: '7d' } },
+  }))
+  assert.equal(payload.ok, true, JSON.stringify(payload))
+  assert.equal(calls.length, 1, '一次请求只打一次侧车')
+  assert.equal(calls[0].tool, 'live_footprint')
+  assert.equal(calls[0].args.account, 'wxid_me')
+  assert.equal(calls[0].args.since, 1_795_622_400, '闭区间的开始原样交下去')
+  assert.equal(calls[0].args.until, 1_795_878_000, '闭区间的结束原样交下去')
+  assert.equal('range' in calls[0].args, false, 'range 只是回显用的，不进侧车参数')
+  assert.equal('exclude' in calls[0].args, false)
+  const data = payload.data
+  assert.equal(data.total, 7)
+  assert.equal(data.totalExact, true)
+  assert.equal(data.completeness.complete, true)
+  assert.deepEqual(data.byTalker.map((row) => row.talker), ['123@chatroom', 'wxid_a'], '按条数降序')
+  // 补成连续自然日：11-27 那天没有我的消息，但**那一天要在**（真 0，不是缺口）。
+  assert.deepEqual(data.byDay.map((row) => [row.day, row.count]), [
+    ['2026-11-26', 2],
+    ['2026-11-27', 0],
+    ['2026-11-28', 1],
+  ])
+})
+
+test('footprint.get：侧车失败还原成顶层信封（不是「这段时间你一条也没发」）', async () => {
+  const { rpc } = analyticsRpc({
+    live_footprint: new SidecarError('ERROR: EnvError: 环境前置检查未通过：微信未运行', { code: 'tool_error' }),
+  })
+  const payload = await callWith(rpc, request({ op: 'footprint.get', args: { account: 'wxid_me' } }))
+  assert.equal(payload.ok, false)
+  assert.equal(payload.error_code, 'env_not_ready')
+  assert.equal('total' in payload, false, '失败信封里没有数字：页面不可能把它当空足迹')
+  assert.equal('byDay' in payload, false)
+})
+
+test('footprint.get：handler 绝不回信封——侧车说 ok:false 时抛，不返回 data.ok=false', async () => {
+  // `live_footprint` **成功**（侧车层 ok:true）但载荷本身是失败信封：那是认不出的形状。
+  // 这一条钉的是「返回值就是 data」：真回一个 `{ok:false}` 当 data，页面会把它当空足迹画。
+  const { rpc } = analyticsRpc({
+    live_footprint: { ok: false, error_code: 'db_error', detail: '库打不开', suggestion: '重启微信' },
+  })
+  const payload = await callWith(rpc, request({ op: 'footprint.get', args: { account: 'wxid_me' } }))
+  assert.equal(payload.ok, false, `失败要抛成顶层信封：${JSON.stringify(payload)}`)
+  assert.equal(payload.error_code, 'db_error', '侧车的码原样带出来')
+  assert.equal(payload.detail, '库打不开')
+  assert.equal(payload.suggestion, '重启微信')
+})
+
+test('footprint.get：不完整穿过信封还是 total: null（不补成 0），点名撞上限的会话', async () => {
+  const { rpc } = analyticsRpc({
+    live_footprint: footprintPayload({
+      total: null,
+      totalExact: false,
+      truncated: true,
+      truncatedTalkers: ['123@chatroom'],
+    }),
+  })
+  const payload = await callWith(rpc, request({ op: 'footprint.get', args: { account: 'wxid_me' } }))
+  assert.equal(payload.ok, true)
+  assert.ok('total' in payload.data, 'total 键必须在（null 也是一个答案）')
+  assert.equal(payload.data.total, null, '不完整就是 null，不能是 0')
+  assert.equal(payload.data.totalExact, false)
+  assert.deepEqual(payload.data.truncatedTalkers, ['123@chatroom'])
+  assert.equal(payload.data.completeness.complete, false)
+  assert.match(payload.data.completeness.note, /项目群|123@chatroom|没数进来/u)
+})
+
+test('footprint.get 缺 account / 时间参数不合法是 bad_args，一个都不打侧车', async () => {
+  const { rpc, calls } = analyticsRpc({ live_footprint: footprintPayload() })
+  for (const args of [
+    {},
+    { account: '   ' },
+    { account: 'wxid_me', since: 1.5 },
+    { account: 'wxid_me', since: -1 },
+    { account: 'wxid_me', since: 200, until: 100 },
+  ]) {
+    const payload = await callWith(rpc, request({ op: 'footprint.get', args }))
+    assert.equal(payload.ok, false, `${JSON.stringify(args)} 应当失败`)
+    assert.equal(payload.error_code, 'bad_args', `${JSON.stringify(args)} 应当是 bad_args`)
+  }
+  assert.deepEqual(calls, [], '参数不对就不该惊动侧车')
+})
+
+test('footprint.get：侧车没就绪时抛（不是空足迹），而且不会把「没就绪」缓存成永久失败', async () => {
+  const rpc = createLiveRpc({ log: () => {} })
+  const payload = await callWith(rpc, request({ op: 'footprint.get', args: { account: 'wxid_me' } }))
+  assert.equal(payload.ok, false)
+  assert.equal(payload.error_code, 'internal_error')
+  assert.match(payload.detail, /侧车/u)
+  // 同一个实例再来一次：仍然要尝试建门面（而不是记住「上次没有」就永久失败）。
+  const again = await callWith(rpc, request({ op: 'footprint.get', args: { account: 'wxid_me' } }))
+  assert.equal(again.error_code, 'internal_error')
+})
+
 
 

@@ -20,6 +20,7 @@ import { createCache } from './cache.js'
 import { createData } from './data.js'
 import { envelopeFromError } from './envelope.js'
 import { saveExport } from './export-file.js'
+import { createFootprint } from './footprint-data.js'
 import { isPageId, normalizePage } from './pages.js'
 import { liveRoot, liveUiFile } from './paths.js'
 import { createReports } from './reports-data.js'
@@ -194,6 +195,24 @@ export function createLiveRpc({ sidecar, callJson, log, cache } = {}) {
       reporting = createReports({ sidecar, cache: ctx?.cache ?? store, log: say })
     }
     return reporting
+  }
+
+  /**
+   * 我的足迹页的数据门面（`footprint-data.js`）：**惰性建**，与 `data()` / `analytics()` /
+   * `reports()` 同一个理由——分发层的测试不给侧车，只有真用到 `footprint.*` 时才需要它。
+   *
+   * 它**不缓存**：足迹是一次按范围的扫描，扫出来的是一屏数字（几十 KB），而「上次足迹」在这里
+   * 没有意义——用户进这一页就是要看**现在选的那段时间**。缓存与「上次分析于」那套属于分析页。
+   */
+  let foot = null
+  function footprint(ctx) {
+    if (foot === null) {
+      if (!sidecar || typeof sidecar.rawCall !== 'function') {
+        throw new Error('微信侧车还没就绪：我的足迹需要侧车')
+      }
+      foot = createFootprint({ sidecar })
+    }
+    return foot
   }
 
   /**
@@ -384,9 +403,26 @@ export function createLiveRpc({ sidecar, callJson, log, cache } = {}) {
       talker: args?.talker,
     }),
 
+    // —— 我的足迹页（Task 13）：一段时间里「我」发了什么、发在哪、被 @ 了几次。 ——
+    //
+    // 一条 op。**不落盘、不缓存**（见 `footprint()` 上那段说明：这一页要看的就是现在选的那段）。
+    //
+    // 失败**抛**（`env_not_ready` / `db_error` / `bad_args` …），页面走 `FailureReport`——绝不
+    // 显示成「这段时间你一条也没发」。
+
+    /**
+     * 我的足迹。`args: { account, since?, until?, range? }`（闭区间；`range` 只回显）。
+     * → `footprint-data.js` 的 `get()`：`{ total, totalExact, counted, byDay, byTalker,
+     * mentions, atAll, completeness, … }`。`total` 在不完整时是 `null`，**不补成 0**。
+     */
+    'footprint.get': async (args, ctx) => footprint(ctx).get(args?.account, {
+      since: args?.since,
+      until: args?.until,
+      range: args?.range,
+    }),
+
     /**
      * 长图导出**落盘**那一半。`args: { account, name, data }`，`data` 是 PNG 字节的 base64。
-     *
      * 页面那一半只负责画；**落哪、叫什么由这里定**：目录永远来自 `paths.js` 的
      * `liveExportRoot()`（暂定值，Task 14 改成 `~/Documents/微信 Live/`），名字按
      * `export-file.js` 的规则中和。→ `{ path, bytes, fileName }`。
