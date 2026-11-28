@@ -15,6 +15,8 @@
 //     那一段（读任务表、轮询）由 `render-harness.mjs` 的 `settle()` 负责，计时器由它收尾。
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import {
@@ -180,6 +182,27 @@ function bodyWith(overrides = {}) {
     assert.ok(block, `${stage} 时那句话也不能消失`)
     assert.ok(textOf(block).includes(WARNING))
   }
+}
+
+// 1b) **终审 C9**：归档落在哪，页面说的与代码做的是同一个地方。
+//
+// 原来那句话是「归档会出现在『PC微信』设置里填的归档目录」——设置页从来没有这一项（`src/settings/`
+// 里没有任何归档目录的设置），`backup.js` 也一直用 `paths.js` 的 `liveExportRoot()`。用户照那句话
+// 去设置里找，永远找不到。这里钉两件事：①页面上说的是真的那个目录；②那句「去设置里填」不再出现。
+{
+  const { page } = await showBackup()
+  const { liveExportRoot } = await import('../../lib/live/paths.js')
+  const root = liveExportRoot()
+  assert.equal(root, join(homedir(), 'Documents', '微信 Live'), '归档目录就是 liveExportRoot()')
+  const copy = textOf(page)
+  assert.match(copy, /微信 Live/u, '要说清落在「微信 Live」文件夹')
+  assert.match(copy, /Documents|文档/u, `要说出真实路径的大致样子：${copy.slice(0, 400)}`)
+  assert.doesNotMatch(copy, /「PC微信」设置里填的归档目录/u,
+    '设置页没有「归档目录」这一项：不许让用户去那里找')
+  assert.doesNotMatch(copy, /也可指定目录/u, '代码里没有「指定目录」这条路，文案不许答应')
+  // 代码那一侧也是同一个地方：`createBackup` 不给 `outDir` 时落 `liveExportRoot()`。
+  const source = readFileSync(new URL('../../lib/live/backup.js', import.meta.url), 'utf8')
+  assert.match(source, /liveExportRoot\(\)/u, 'backup.js 得真的用 liveExportRoot()')
 }
 
 // 2) 挂在页面上（不是只躺在常量里）：进来就读任务表，一次只读一次。

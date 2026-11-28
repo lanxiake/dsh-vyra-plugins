@@ -188,8 +188,13 @@ export function CreatePanel({ includeMedia, busy, onToggleMedia, onCreate }) {
         disabled: busy === true,
         onClick: () => onCreate(),
       }, busy === true ? '提交中…' : '创建备份')),
+    // 归档落在哪：**说真的那个地方**（终审 C9）。原来写的是「『PC微信』设置里填的归档目录」，
+    // 但设置页从来没有这一项，`backup.js` 也一直用 `paths.js` 的 `liveExportRoot()`：
+    // `~/Documents/微信 Live/`，与导出长图同一处。文案与代码只能有一个说法，改的是文案。
     h('p', { className: 'wl-bk-note' },
-      '备份的是当前账号的缓存；归档会出现在「PC微信」设置里填的归档目录（默认是「微信 Live」的导出目录）。'))
+      '备份的是当前账号的缓存；归档落在「文档」里的「微信 Live」文件夹（'
+      + '~/Documents/微信 Live/，与导出的长图同一处；创建完成之后，在下面那份任务的'
+      + '「打开所在文件夹」里能直接看到它）。'))
 }
 
 /** 「选择一份备份」：手填路径 → 校验 → 清单摘要 → 载入。 */
