@@ -62,8 +62,7 @@ test('Agent 白名单里没有页面工具', () => {
 })
 
 // ---------------------------------------------------------------------------
-// Python 冒烟：<解释器> vendor/wechat/vyra_live_smoke.py
-//
+// Python 冒烟：<解释器> vendor/wechat/vyra_live_smoke.py//
 // 解释器按 `lib/runtime.js` 的同一口径找：配置里的 python 优先（这里没有配置），
 // 其次 `uv run --python 3.12`（插件正式运行时用的就是它），最后是 PATH 上的 `python`。
 // ---------------------------------------------------------------------------
@@ -136,6 +135,28 @@ test('live_stats：一次扫描四样数字自洽、不完整不给总数、排�
   const res = runPython(script)
   if (!res.ok) assert.fail(`live_stats 单测失败：\n${res.log}`)
   assert.match(res.log, /^OK: \d+/m, `${res.label} 没有打印 OK 行`)
+})
+
+test('live_reports：年界按上海闭区间、连续天数跨年不断、双人报告只算两个人（真 SQL）', (t) => {
+  // 年界是「差一天」最容易发生的地方：2024-12-31 23:59:59（上海）必须属于 2024，
+  // 而它在 UTC 里已经是 2025 年了。这层用临时 sqlite 分片（真 SQL、真循环）钉住。
+  const script = join(vendor, 'vyra_live_reports_test.py')
+  assert.ok(existsSync(script), '缺少 vendor/wechat/vyra_live_reports_test.py')
+  if (pythonCandidates().length === 0) {
+    t.skip('本机没有 uv 也没有 python，跳过年度报告单测')
+    return
+  }
+  const res = runPython(script)
+  if (!res.ok) assert.fail(`live_reports 单测失败：\n${res.log}`)
+  assert.match(res.log, /^OK: \d+/m, `${res.label} 没有打印 OK 行`)
+  for (const name of [
+    'test_year_boundary_is_shanghai_and_closed',
+    'test_years_uses_shanghai_calendar',
+    'test_streak_spans_year_boundary',
+    'test_dual_counts_both_sides_and_only_that_talker',
+  ]) {
+    assert.ok(res.log.includes(`ok: ${name}`), `没有通过：${name}`)
+  }
 })
 
 test('live_media_index：截断按会话点名、读不到的文件不计成 size 0、翻页不重复', (t) => {

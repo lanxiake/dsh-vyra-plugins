@@ -19,8 +19,10 @@ import { createAnalytics } from './analytics-data.js'
 import { createCache } from './cache.js'
 import { createData } from './data.js'
 import { envelopeFromError } from './envelope.js'
+import { saveExport } from './export-file.js'
 import { isPageId, normalizePage } from './pages.js'
 import { liveRoot, liveUiFile } from './paths.js'
+import { createReports } from './reports-data.js'
 
 export const RPC_PATH = '/api/wechat-live/rpc'
 
@@ -174,6 +176,24 @@ export function createLiveRpc({ sidecar, callJson, log, cache } = {}) {
       analysis = createAnalytics({ sidecar, cache: ctx?.cache ?? store, log: say })
     }
     return analysis
+  }
+
+  /**
+   * 年度报告页的数据门面（`reports-data.js`）：**惰性建**，与 `data()` / `analytics()`
+   * 同一个理由——分发层与界面状态的测试不给侧车，只有真用到 `reports.*` 时才需要它。
+   *
+   * 它有自己的缓存（<账号>/reports-years.json，只存年份表）：报告本身随时能重算，
+   * 而「有哪些年份」每次进页面都扫一遍全库不值得（见 `lib/live/reports.js` 的 `yearList`）。
+   */
+  let reporting = null
+  function reports(ctx) {
+    if (reporting === null) {
+      if (!sidecar || typeof sidecar.rawCall !== 'function') {
+        throw new Error('微信侧车还没就绪：年度报告需要侧车')
+      }
+      reporting = createReports({ sidecar, cache: ctx?.cache ?? store, log: say })
+    }
+    return reporting
   }
 
   /**
@@ -331,6 +351,61 @@ export function createLiveRpc({ sidecar, callJson, log, cache } = {}) {
       range: args?.range,
     }),
 
+    // —— 年度报告页（Task 12）：可用年份 / 某一年的一屏数字 / 双人对比。 ——
+    //
+    // 三条 op 的分工是**刻意的**：
+    //   years  只给年份表（缓存里有就**直接给**，`refresh: false` 时连侧车都不打）——
+    //          年份选择器不该为一次全库扫描让页面卡住（渐进见 `reports.js` 的 `yearList`）；
+    //   annual 某一年的一屏数字，年界由 `reports.js` 的 `yearRange()` 算（页面只传年份）；
+    //   dual   我和某个人这一年的一屏对比。
+    //
+    // 失败**抛**（`env_not_ready` / `db_error` / `bad_args` …），页面走 `FailureReport`——
+    // 绝不显示成「这一年没有消息」。
+
+    /**
+     * 年份表。`args: { account, refresh? }` → `{ rows: [{year, count}], account, degraded,
+     * cached, savedAt, cacheError }`。`refresh: false` = 只给缓存。
+     */
+    'reports.years': async (args, ctx) => reports(ctx).years(args?.account, {
+      refresh: args?.refresh !== false,
+    }),
+
+    /** 某一年的报告。`args: { account, year }` → 见 `reports-data.js` 的 `annual()`。 */
+    'reports.annual': async (args, ctx) => reports(ctx).annual(args?.account, {
+      year: args?.year,
+    }),
+
+    /**
+     * 双人报告。`args: { account, year, talker }`。`talker` **必须给**
+     * （空串 / 不传都是 `bad_args`）——不猜「和谁比」。
+     */
+    'reports.dual': async (args, ctx) => reports(ctx).dual(args?.account, {
+      year: args?.year,
+      talker: args?.talker,
+    }),
+
+    /**
+     * 长图导出**落盘**那一半。`args: { account, name, data }`，`data` 是 PNG 字节的 base64。
+     *
+     * 页面那一半只负责画；**落哪、叫什么由这里定**：目录永远来自 `paths.js` 的
+     * `liveExportRoot()`（暂定值，Task 14 改成 `~/Documents/微信 Live/`），名字按
+     * `export-file.js` 的规则中和。→ `{ path, bytes, fileName }`。
+     * 写不进去抛 `export_write_failed`（盘满 / 没权限），页面按码说「没导出成 + 怎么办」。
+     *
+     * 账号是**必填**的（与其它 op 同一条），虽然落盘路径现在与账号无关：导出的是「某个
+     * 微信的报告」，少一个账号就意味着页面与 Host 对「导出的是谁的」不一致。
+     */
+    'export.save': async (args) => {
+      const account = args?.account
+      if (typeof account !== 'string' || !account.trim()) {
+        throw badArgs(
+          `缺少账号：收到 ${typeof account === 'string' ? (account || '（空）') : String(account)}`,
+          '先选一个微信账号，再导出。',
+        )
+      }
+      return saveExport(args?.data, args?.name)
+    },
+
     // —— 聊天页的四件事：转写、语音模型、发送（预览 / 真发）。 ——
 
     /**
@@ -445,6 +520,9 @@ export function createLiveRpc({ sidecar, callJson, log, cache } = {}) {
     },
     get analytics() {
       return analysis
+    },
+    get reports() {
+      return reporting
     },
   }
 }

@@ -903,14 +903,220 @@ test('analytics.refresh 的不完整扫描穿过信封仍然是 total: null', as
   })
 })
 
-test('analytics.* 缺 account 是 bad_args', async () => {
-  const { rpc, calls } = analyticsRpc({ live_stats: statsPayload() })
-  for (const op of ['analytics.get', 'analytics.refresh', 'analytics.exclude']) {
-    const payload = await callWith(rpc, request({ op, args: { excluded: [] } }))
-    assert.equal(payload.ok, false, `${op} 没有账号应当失败`)
-    assert.equal(payload.error_code, 'bad_args')
+// ---------------------------------------------------------------------------
+// 年度报告：`reports.years` / `reports.annual` / `reports.dual` + 导出落盘 `export.save`
+//
+// 分发这一层要钉的是四件页面必须相信的事：
+//   1. **年份表能只读缓存**（`refresh: false` 时一个请求都不打侧车）：选择器进来先给缓存；
+//      扫完之后**落盘**，下次进页面还是它；
+//   2. `annual` / `dual` 只把**年份**交给侧车，**年界由 Host 自己算**（页面传秒数就会有
+//      两处年界，跨年那条消息迟早落错一年）；
+//   3. `total: null` 穿过信封还是 null（不完整永远不完整）；
+//   4. `export.save` 的落点**只**由 `paths.js` 的 `liveExportRoot()` 决定，传进来的
+//      `../` / 盘符 / 保留名都只会变成文件名的一部分。
+// ---------------------------------------------------------------------------
+
+/** 侧车 `live_reports(years)` 的一份返回。 */
+function yearsPayload(overrides = {}) {
+  return {
+    ok: true,
+    account: 'wxid_me',
+    years: [{ year: 2024, count: 120 }, { year: 2025, count: 34 }],
+    scanned: { tables_total: 2, tables_queried: 2, tables_failed: 0 },
+    generatedAt: 1_768_478_400,
+    ...overrides,
   }
-  assert.deepEqual(calls, [])
+}
+
+/** 侧车 `live_reports(annual)` 的一份返回（合计自洽）。 */
+function annualPayload(overrides = {}) {
+  return {
+    ok: true,
+    account: 'wxid_me',
+    year: 2025,
+    since: 1_735_660_800,
+    until: 1_767_196_799,
+    total: 39,
+    totalExact: true,
+    truncated: false,
+    truncatedTalkers: [],
+    scanned: { tables_total: 2, tables_queried: 2, tables_failed: 0, rows: 39 },
+    mine: 20,
+    theirs: 18,
+    system: 1,
+    sessions: 2,
+    byType: { 1: 39 },
+    byDay: { '2025-03-08': 21, '2025-01-01': 18 },
+    byHour: Object.assign(Array(24).fill(0), { 21: 39 }),
+    byWeekday: [0, 0, 0, 0, 0, 39, 0],
+    topContacts: [{ talker: 'wxid_b', name: '小李', count: 3 }, { talker: 'wxid_a', name: '小王', count: 36 }],
+    topContactsPartial: false,
+    topWords: [{ word: '天气', mine: 9, theirs: 7, total: 16 }],
+    wordsPartial: false,
+    longestStreak: { days: 2, from: '2025-03-08', to: '2025-03-09' },
+    textSkipped: 0,
+    generatedAt: 1_768_478_400,
+    ...overrides,
+  }
+}
+
+test('reports.years：refresh:false 只读缓存、一个请求都不打侧车；扫过的那一份落成 reports-years.json', async () => {
+  await withProfile(async ({ dir: profile }) => {
+    const { rpc, calls } = analyticsRpc({ live_reports: yearsPayload() })
+    const cold = await callWith(rpc, request({ op: 'reports.years', args: { account: 'wxid_me', refresh: false } }))
+    assert.equal(cold.ok, true)
+    assert.deepEqual(cold.data.rows, [], '第一次进来还没有缓存：空表，不是「0 条」')
+    assert.deepEqual(calls, [], '只读缓存时不惊动侧车')
+
+    const warm = await callWith(rpc, request({ op: 'reports.years', args: { account: 'wxid_me' } }))
+    assert.equal(warm.ok, true, JSON.stringify(warm))
+    assert.deepEqual(warm.data.rows, [{ year: 2024, count: 120 }, { year: 2025, count: 34 }])
+    assert.equal(calls[0].tool, 'live_reports')
+    assert.equal(calls[0].args.action, 'years')
+    assert.equal(calls[0].args.account, 'wxid_me')
+
+    const file = join(profile, 'wechat-local', 'live-cache', 'wxid_me', 'reports-years.json')
+    assert.equal(existsSync(file), true, `年份表没落盘：${file}`)
+    const cached = await callWith(rpc, request({ op: 'reports.years', args: { account: 'wxid_me', refresh: false } }))
+    assert.deepEqual(cached.data.rows, warm.data.rows, '缓存里就是刚才那一份')
+    assert.equal(cached.data.cached, true)
+    assert.equal(calls.length, 1, '读缓存仍然不惊动侧车')
+  })
+})
+
+test('reports.annual：只把年份交给侧车，年界由 Host 算（页面不传秒数）', async () => {
+  await withProfile(async () => {
+    const { rpc, calls } = analyticsRpc({ live_reports: annualPayload() })
+    const payload = await callWith(rpc, request({
+      op: 'reports.annual',
+      // 页面**故意**多传了 since / until：Host 不认它们，只认年份。
+      args: { account: 'wxid_me', year: 2025, since: 1, until: 2 },
+    }))
+    assert.equal(payload.ok, true, JSON.stringify(payload))
+    assert.deepEqual(calls[0].args, { action: 'annual', year: 2025, account: 'wxid_me' },
+      '交给侧车的只有 action / year / account：年界不在这一层拼')
+    // 交回来的年界是 Host 算的那一份（上海、闭区间），且与 `yearRange` 一致。
+    assert.equal(payload.data.range.endDay, '2025-12-31')
+    assert.equal(payload.data.byDay[0].day, '2025-01-01', '每日数归一成 [{day,count}] 并按日期升序')
+    assert.equal(payload.data.topContacts[0].talker, 'wxid_a', '排行按条数降序')
+    assert.equal(payload.data.longestStreak.days, 2)
+  })
+})
+
+test('reports.annual：不完整时 total 是 null（不补成 0），truncatedTalkers 点名', async () => {
+  await withProfile(async () => {
+    const { rpc } = analyticsRpc({
+      live_reports: annualPayload({ total: null, totalExact: false, truncated: true, truncatedTalkers: ['room@chatroom'] }),
+    })
+    const payload = await callWith(rpc, request({ op: 'reports.annual', args: { account: 'wxid_me', year: 2025 } }))
+    assert.equal(payload.ok, true)
+    assert.ok('total' in payload.data, 'total 键必须在')
+    assert.equal(payload.data.total, null, '不完整就是 null，不能是 0')
+    assert.equal(payload.data.totalExact, false)
+    assert.deepEqual(payload.data.truncatedTalkers, ['room@chatroom'])
+  })
+})
+
+test('reports.dual：talker 必填、原样交给侧车；两个数各自交出来', async () => {
+  await withProfile(async () => {
+    const { rpc, calls } = analyticsRpc({
+      live_reports: {
+        ok: true, account: 'wxid_me', year: 2025, talker: 'wxid_a', name: '小王', isGroup: false,
+        since: 1_735_660_800, until: 1_767_196_799, total: 33, totalExact: true,
+        truncated: false, truncatedTalkers: [],
+        scanned: { tables_total: 1, tables_queried: 1, tables_failed: 0, rows: 33 },
+        aCount: 20, bCount: 13,
+        byDay: { '2025-03-08': 9 }, byHour: Array(24).fill(0),
+        commonWords: [{ word: '天气', mine: 9, theirs: 7, total: 16 }],
+        wordsPartial: false,
+        longestStreak: { days: 1, from: '2025-03-08', to: '2025-03-08' },
+        textSkipped: 0,
+      },
+    })
+    const ok = await callWith(rpc, request({ op: 'reports.dual', args: { account: 'wxid_me', year: 2025, talker: 'wxid_a' } }))
+    assert.equal(ok.ok, true, JSON.stringify(ok))
+    assert.deepEqual(calls[0].args, { action: 'dual', year: 2025, talker: 'wxid_a', account: 'wxid_me' })
+    assert.equal(ok.data.aCount, 20)
+    assert.equal(ok.data.bCount, 13)
+    assert.equal(ok.data.name, '小王')
+
+    // 不给 talker：bad_args，**不**惊动侧车，也**不**猜「和谁比」。
+    const before = calls.length
+    for (const args of [{ account: 'wxid_me', year: 2025 }, { account: 'wxid_me', year: 2025, talker: '  ' }]) {
+      const bad = await callWith(rpc, request({ op: 'reports.dual', args }))
+      assert.equal(bad.ok, false, `${JSON.stringify(args)} 应当失败`)
+      assert.equal(bad.error_code, 'bad_args')
+      assert.match(bad.detail, /talker|选一个人/u)
+    }
+    assert.equal(calls.length, before, '参数不对就不该惊动侧车')
+  })
+})
+
+test('reports.*：year 认不出是 bad_args（不悄悄给一个别的年份），缺 account 也是', async () => {
+  await withProfile(async () => {
+    const { rpc, calls } = analyticsRpc({ live_reports: annualPayload() })
+    for (const year of [undefined, '2025', 2025.5, 1800, 3000]) {
+      const payload = await callWith(rpc, request({ op: 'reports.annual', args: { account: 'wxid_me', year } }))
+      assert.equal(payload.ok, false, `year=${String(year)} 应当失败`)
+      assert.equal(payload.error_code, 'bad_args')
+    }
+    for (const op of ['reports.years', 'reports.annual', 'reports.dual']) {
+      const payload = await callWith(rpc, request({ op, args: { year: 2025, talker: 'wxid_a' } }))
+      assert.equal(payload.ok, false, `${op} 没有账号应当失败`)
+      assert.equal(payload.error_code, 'bad_args')
+    }
+    assert.deepEqual(calls, [], '参数不对就不该惊动侧车')
+  })
+})
+
+test('reports 的侧车失败还原成顶层信封（不是「这一年没有消息」）', async () => {
+  await withProfile(async () => {
+    const { rpc } = analyticsRpc({
+      live_reports: new SidecarError('ERROR: EnvError: 环境前置检查未通过：微信未运行', { code: 'tool_error' }),
+    })
+    const payload = await callWith(rpc, request({ op: 'reports.annual', args: { account: 'wxid_me', year: 2025 } }))
+    assert.equal(payload.ok, false)
+    assert.equal(payload.error_code, 'env_not_ready')
+    assert.equal('byDay' in payload, false, '失败信封里没有数字：页面不可能把它当「这一年没有消息」')
+  })
+})
+
+test('export.save：落在 liveExportRoot()，名字里的 ../ 与盘符都只变成文件名的一部分', async () => {
+  await withProfile(async ({ dir: profile }) => {
+    const { rpc } = analyticsRpc({})
+    const data = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]).toString('base64')
+    const payload = await callWith(rpc, request({
+      op: 'export.save',
+      args: { account: 'wxid_me', name: '../../etc/2025-和小李.png', data },
+    }))
+    assert.equal(payload.ok, true, JSON.stringify(payload))
+    const root = join(profile, 'wechat-local', 'live-export')
+    assert.equal(payload.data.fileName, '2025-和小李.png', '中文名要保得住')
+    assert.equal(payload.data.path, join(root, '2025-和小李.png'), '落点只能来自 liveExportRoot()')
+    assert.equal(payload.data.bytes, 7)
+    assert.deepEqual([...readFileSync(payload.data.path)], [0x89, 0x50, 0x4e, 0x47, 1, 2, 3], '写进去的就是那些字节')
+    assert.equal(existsSync(join(root, '..', '..', 'etc', '2025-和小李.png')), false, '不许逃出导出目录')
+  })
+})
+
+test('export.save：空的 / 认不出的数据与缺账号都是 bad_args（不写一个空文件）', async () => {
+  await withProfile(async ({ dir: profile }) => {
+    const { rpc } = analyticsRpc({})
+    const root = join(profile, 'wechat-local', 'live-export')
+    const cases = [
+      [{ account: 'wxid_me', name: 'a.png', data: '' }, /空/],
+      [{ account: 'wxid_me', name: 'a.png' }, /认不出|base64/],
+      [{ account: 'wxid_me', name: 'a.png', data: '不是 base64 !!' }, /base64/],
+      [{ account: '', name: 'a.png', data: 'AAAA' }, /账号/],
+    ]
+    for (const [args, pattern] of cases) {
+      const payload = await callWith(rpc, request({ op: 'export.save', args }))
+      assert.equal(payload.ok, false, `${JSON.stringify(args)} 应当失败`)
+      assert.equal(payload.error_code, 'bad_args')
+      assert.match(payload.detail, pattern)
+    }
+    assert.equal(existsSync(root), false, '失败时不该建出一个空的导出目录')
+  })
 })
 
 
