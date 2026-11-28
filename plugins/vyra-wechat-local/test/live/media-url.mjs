@@ -67,6 +67,9 @@ import { mediaUrl, mediaFailure, MEDIA_PATH } from '../../src/live/media-url.js'
     message: '图片 AES 密钥还没抓过',
     code: 'env_not_ready',
     suggestion: '先在微信里点开一张图',
+    // 媒体侧的失败一律标 `stage: 'media'`：`report.js` 靠它把「图片密钥没拿到」与
+    // 「微信没运行」分开（两者共用 `env_not_ready` 这个码）。
+    stage: 'media',
   })
 
   // 连不上（DSH 正在重启）：网络错误，不是「没有媒体」。
@@ -90,18 +93,48 @@ import { mediaUrl, mediaFailure, MEDIA_PATH } from '../../src/live/media-url.js'
 // ---------------------------------------------------------------------------
 
 {
-  const { describeFailure } = await import('../../src/live/report.js').catch(() => ({ describeFailure: null }))
-  if (typeof describeFailure === 'function') {
-    const env = describeFailure({ code: 'env_not_ready', message: '图片 AES 密钥还没抓过' })
-    assert.match(env.title, /微信没运行/u, `未就绪要有明确结论：${env.title}`)
-    assert.ok(env.env === true, '未就绪走「环境」色调')
+  // `report.js` 顶层 `import 'react'`（只有宿主提供得了），node 里直接 import 会
+  // `ERR_MODULE_NOT_FOUND`。`describeFailure` 是纯函数，但它和 `h` 在同一个文件里——
+  // 所以这里不 import，而是**把源码里那一个纯函数摘出来**求值（只依赖数学与字符串操作），
+  // 断言的就是页面真正会用的那张码表。摘不出来就报错，绝不静默跳过。
+  const source = readFileSync(new URL('../../src/live/report.js', import.meta.url), 'utf8')
+  const start = source.indexOf('export function describeFailure(')
+  const end = source.indexOf('\n}\n', start)
+  if (start < 0 || end < 0) throw new Error('report.js 里找不到 describeFailure')
+  const body = source.slice(start, end + 2).replace('export function', 'function')
+  // 这个纯函数还用到文件顶部的 `ERROR_PREFIX` 与 `CLIENT_CODE_DETAIL`：一并把它们的声明摘出来。
+  const constOf = (name) => {
+    const at = source.indexOf(`const ${name} = `)
+    if (at < 0) throw new Error(`report.js 里找不到 ${name}`)
+    const stop = source.indexOf('\n\n', at)
+    return source.slice(at, stop < 0 ? undefined : stop)
+  }
+  const prelude = constOf('ERROR_PREFIX')
+  const describeFailure = new Function(`${prelude}\n${body}; return describeFailure`)() // eslint-disable-line no-new-func
+  {
+    // 媒体失败**各有各的话**——一句「出错了」等于什么都没说（复审 I5）。
+    const expected = {
+      image_missing: '本机没有这张图片',
+      video_missing: '本机没有这段视频',
+      target_not_found: '对不上这条消息',
+      cache_write_failed: '图片解密成功，但写不进本地缓存',
+    }
+    for (const [code, title] of Object.entries(expected)) {
+      const report = describeFailure({ code, message: `${code} origin`, stage: 'media' })
+      assert.equal(report.title, title, `${code} 要有自己的标题，不能落到通用那句：${report.title}`)
+      assert.notEqual(report.title, '出错了', `${code} 不该说「出错了」`)
+      assert.ok(typeof report.hint === 'string' && report.hint.length > 8, `${code} 要有可操作的建议：${report.hint}`)
+    }
 
-    const video = describeFailure({ code: 'video_missing', message: '本机没有这段视频' })
-    assert.match(video.title, /出错了/u, '我们自己的码没有专门文案时走通用结论')
-    assert.equal(video.hint, '点「重试」；若反复失败，把下面的原文反馈给开发者。', '通用建议仍在')
+    // 同一个 `env_not_ready`：媒体场景说「图片密钥没拿到」（§6.1），其它场景仍是「微信没运行」。
+    const mediaEnv = describeFailure({ code: 'env_not_ready', message: 'x', stage: 'media' })
+    assert.equal(mediaEnv.title, '图片解密密钥还没拿到')
+    assert.equal(mediaEnv.env, true, '仍然是「环境」色调')
+    assert.match(mediaEnv.hint, /点开一张图/u, `要告诉用户具体做什么：${mediaEnv.hint}`)
+    assert.equal(describeFailure({ code: 'env_not_ready', message: 'x' }).title, '微信没运行', '非媒体场景不变')
 
-    const stopped = describeFailure({ code: 'not_running', message: '侧车未运行' })
-    assert.match(stopped.title, /侧车没在运行/u)
+    // `not_archived` 也有专门文案。
+    assert.equal(describeFailure({ code: 'not_archived', message: 'x' }).title, '这条消息不在归档里')
   }
 }
 

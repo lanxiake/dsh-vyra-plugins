@@ -250,7 +250,8 @@ test('异常上挂着的信封：error_code 优先于 err.code 的 tool_error', 
   const out = envelopeFromError(err)
   assert.equal(out.error_code, 'env_not_ready', '工具层的 tool_error 不能盖过侧车的具体码')
   assert.equal(out.stage, 'media')
-  assert.equal(out.suggestion, '先在微信里点开一张图', '异常自带的建议优先，不被码表的通用句替换')
+  // 媒体场景的 suggestion 走码表那句（更像「下一步做什么」）；侧车原话另存，不丢。
+  assert.equal(out.suggestion_original, '先在微信里点开一张图', '异常自带的建议不能丢')
 })
 
 test('异常上挂着信封、但没有自带 suggestion 时，按码表补一句', () => {
@@ -259,4 +260,36 @@ test('异常上挂着信封、但没有自带 suggestion 时，按码表补一�
   const out = envelopeFromError(err)
   assert.equal(out.error_code, 'image_missing')
   assert.equal(out.detail, '图没落到本地')
+})
+
+// 挂着的 `error_code` **只盖过 `tool_error`**（复审 I4）：它不许顶掉已经认得出的客户端码，
+// 也不许把异常自带的 suggestion 丢掉。
+test('挂着的码不顶掉认得出的客户端码（not_running 仍给可读 detail）', () => {
+  const err = new SidecarError('侧车进程不在了', { code: 'not_running' })
+  err.error_code = 'env_not_ready'
+  const out = envelopeFromError(err)
+  assert.equal(out.error_code, 'not_running', `认出得的客户端码优先：${out.error_code}`)
+  assert.equal(out.detail, '微信侧车没在运行', `可读的 detail 不能被顶掉：${out.detail}`)
+})
+
+test('挂着的 tool_error / internal_error 不丢 suggestion', () => {
+  for (const carried of ['tool_error', 'internal_error']) {
+    const err = new SidecarError('工具内部出错', { code: carried === 'tool_error' ? 'tool_error' : 'internal_error' })
+    err.error_code = carried
+    err.suggestion = '重启微信后重试'
+    const out = envelopeFromError(err)
+    assert.equal(out.suggestion, '重启微信后重试', `${carried} 的 suggestion 被丢了：${JSON.stringify(out)}`)
+  }
+})
+
+test('媒体场景：码表那句更像「下一步」，侧车原话另存不丢', () => {
+  const err = new SidecarError('图片 AES 密钥还没抓过', { code: 'tool_error' })
+  err.error_code = 'env_not_ready'
+  err.stage = 'media'
+  err.suggestion = '运行 wechat-mcp.exe --image-key'
+  const out = envelopeFromError(err)
+  assert.equal(out.error_code, 'env_not_ready')
+  assert.equal(out.stage, 'media')
+  assert.doesNotMatch(out.suggestion, /wechat-mcp\.exe/u, `媒体场景该用码表那句：${out.suggestion}`)
+  assert.equal(out.suggestion_original, '运行 wechat-mcp.exe --image-key', '侧车原话不能丢')
 })

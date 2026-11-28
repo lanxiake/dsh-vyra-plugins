@@ -16,7 +16,22 @@
 // 可以直接 import 它，不必再写一遍。
 
 /** 侧车错误信封的字段；只搬这几个，别的键不往外漏。 */
-export const ENVELOPE_KEYS = ['ok', 'error_code', 'detail', 'suggestion', 'stage']
+/**
+ * 对外的信封字段。
+ *
+ * `suggestion_original` / `suggestion_generic` 是**附属说明**，不是新契约：写到路由响应里时
+ * 由 `pickEnvelope` 顺手带上（`suggestion` 只有一个，两句原文都留着，免得「按场景挑一句」
+ * 时把另一句丢掉——复审 I4）。`isErrorEnvelope` 仍只认前五个键，判断不受影响。
+ */
+export const ENVELOPE_KEYS = [
+  'ok',
+  'error_code',
+  'detail',
+  'suggestion',
+  'stage',
+  'suggestion_original',
+  'suggestion_generic',
+]
 
 /** 判断一个值是不是侧车的失败信封。 */
 export function isErrorEnvelope(value) {
@@ -158,38 +173,68 @@ const CLIENT_CODE_DETAIL = {
  * - `tool_error` / `internal_error` / `bad_args` 是工具层的码：码本身没有信息量，交给 message 解析；
  * - `env_not_ready` / `target_not_found` / `not_archived` 这三个侧车码按码表补齐 stage 与建议；
  * - 其余可读的客户端码给一句固定的 detail，原文仍留在 `err.cause` / 调用方的日志里。
+ *
+ * ## 异常上**挂着**的 `error_code`（`media.js` 的 `failureOf`、`data.js` 的 `failureError`）
+ *
+ * 那种形态是「工具信封的码 + 异常自己的 `err.code`（通常是 `tool_error`）」。要是只按 `err.code`
+ * 判，`env_not_ready` 会被 `tool_error` 盖掉、路由只能回 500。
+ *
+ * 但它**只该盖过 `tool_error`**——收窄的理由：
+ *   - 已经认得出的客户端码（`not_running` 等）有自己的可读 detail，比一个顺带挂上来的
+ *     `error_code` 更可信，不能被它顶掉；
+ *   - 挂上来的码本身没有桥到你的人话（`tool_error` / `internal_error`）时，码不带来任何信息，
+ *     这时候**丢掉它自带的 `suggestion`** 纯属损失。
  */
 function envelopeFromCode(err) {
-  // 侧车失败信封**被原样挂在异常上**（`media.js` 的 `failureOf`、`data.js` 的 `failureError`）：
-  // 那个 `error_code` 比 `err.code`（工具层的 `tool_error`）具体得多，先认它。
-  // 顺序不能反：`tool_error` 会走「交给 message 解析」那一支；而失败信封一旦带了 `suggestion`，
-  // 它就是合法信封，`envelopeFromError` 的第 1 步会直接收下——于是 `error_code` 丢掉，
-  // 路由只能把 `env_not_ready` 当成 500（本任务踩到的就是这个）。
+  const code = typeof err?.code === 'string' ? err.code : ''
   const carried = typeof err?.error_code === 'string' && err.error_code ? err.error_code : ''
-  if (carried && !TOOL_ERROR_CODES.has(carried)) {
-    const stage = STAGE_BY_CODE[carried]
+  const suggestion = typeof err?.suggestion === 'string' && err.suggestion.trim() ? err.suggestion.trim() : ''
+
+  // ① 挂着的码是「有信息量的具体码」、而 `err.code` 只是工具层的笼统码：以挂着的为准。
+  if (carried && !TOOL_ERROR_CODES.has(carried) && (!code || code === 'tool_error')) {
+    const stage = typeof err.stage === 'string' && err.stage ? err.stage : STAGE_BY_CODE[carried]
     const detail = String(err.message ?? carried).trim() || carried
-    // 异常**自带**的 `suggestion`（侧车原文，例如「先在微信里点开一张图」）优先；
-    // 没有才用码表的通用那一句——通用句说的是「打开微信并登录」，对「图片密钥没抓到」并不贴切。
-    const suggestion = typeof err.suggestion === 'string' && err.suggestion.trim()
-      ? err.suggestion.trim()
-      : FIX_SUGGESTIONS[carried]
     return {
       ok: false,
       error_code: carried,
       detail,
-      ...(typeof err.stage === 'string' && err.stage ? { stage: err.stage } : stage ? { stage } : {}),
-      ...(suggestion ? { suggestion } : {}),
+      ...(stage ? { stage } : {}),
+      // 建议文案在这里**不挑**：把异常自带的那句塞进 `suggestion`，由 `envelopeFromError`
+      // 按场景决定最终对外的 `suggestion`（媒体场景换成码表那句，原话挪到 `suggestion_original`）。
+      ...(suggestion ? { suggestion } : FIX_SUGGESTIONS[carried] ? { suggestion: FIX_SUGGESTIONS[carried] } : {}),
     }
   }
-  const code = typeof err?.code === 'string' ? err.code : ''
-  if (!code || TOOL_ERROR_CODES.has(code)) return null
+
+  if (!code || TOOL_ERROR_CODES.has(code)) {
+    // ② 挂着的码自己也没桥到人话：码不带来信息，**但它的 suggestion 不能丢**。
+    if (carried && TOOL_ERROR_CODES.has(carried) && suggestion) {
+      return {
+        ok: false,
+        error_code: code && code !== 'bad_args' ? code : carried,
+        detail: String(err.message ?? carried).trim() || carried,
+        suggestion,
+      }
+    }
+    return null
+  }
   const stage = STAGE_BY_CODE[code]
   if (stage) {
-    return { ok: false, error_code: code, detail: String(err.message ?? code).trim() || code, stage, suggestion: FIX_SUGGESTIONS[code] }
+    return {
+      ok: false,
+      error_code: code,
+      detail: String(err.message ?? code).trim() || code,
+      stage,
+      suggestion: suggestion || FIX_SUGGESTIONS[code],
+    }
   }
   if (Object.hasOwn(CLIENT_CODE_DETAIL, code)) {
-    return { ok: false, error_code: code, detail: CLIENT_CODE_DETAIL[code] }
+    // ③ 认得出的客户端码：用它的可读 detail，**不让挂着的码顶掉**。
+    return {
+      ok: false,
+      error_code: code,
+      detail: CLIENT_CODE_DETAIL[code],
+      ...(suggestion ? { suggestion } : {}),
+    }
   }
   return null
 }
@@ -210,7 +255,33 @@ export function envelopeFromError(err) {
       if (picked.error_code) return picked
     }
     const fromCode = envelopeFromCode(err)
-    if (fromCode) return fromCode
+    if (fromCode) {
+      /**
+       * 建议文案的取舍：**媒体场景用码表那句**，其余场景侧车原话优先。
+       *
+       * 为什么分场景：侧车对媒体给的原话是「运行 wechat-mcp.exe --image-key」——一句让用户去
+       * 敲命令的话，比码表的「打开微信并登录、点开一个会话」更窄，也更不像「下一步该做什么」；
+       * 而页面对 `env_not_ready + stage:media` 另有 §6.1 文案（「先在微信里点开一张图」），
+       * 码表句只作兜底。反过来，非媒体场景侧车原话通常比通用句具体，两条都留着。
+       * 唯一不变的是：**两者都不丢**——没被选中的那句存进 `suggestion_original` /
+       * `suggestion_generic`，再经 `pickEnvelope` 收成对外契约允许的键。
+       */
+      const original = typeof err.suggestion === 'string' && err.suggestion.trim() ? err.suggestion.trim() : ''
+      const out = pickEnvelope(fromCode)
+      if (fromCode.stage === 'media') {
+        // 媒体：对外的 `suggestion` 用码表那句（更像「下一步做什么」），侧车原话挪到 `_original`。
+        const generic = FIX_SUGGESTIONS[fromCode.error_code]
+        if (generic) out.suggestion = generic
+        if (original && original !== out.suggestion) out.suggestion_original = original
+      } else if (original && fromCode.suggestion && original !== fromCode.suggestion) {
+        // 非媒体：侧车原话通常比通用句具体，优先它；码表句留作备选。
+        out.suggestion = original
+        out.suggestion_generic = fromCode.suggestion
+      } else if (original && !fromCode.suggestion) {
+        out.suggestion = original
+      }
+      return out
+    }
     const text = typeof err.message === 'string' ? err.message : ''
     const parsed = parseErrorText(text)
     // 解析出来的信封已带好码/阶段/建议（纯 JSON 信封自带这几项，`ERROR:` 形态由码表补齐）。

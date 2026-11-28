@@ -23,21 +23,18 @@
 //
 // ## 视频
 //
-// **侧车没有「取视频」的工具**。磁盘上的文件名既不是消息里的 md5 也不是 newmd5，只能经
-// `hardlink.db` 的 `video_hardlink_info_v4` 换名（`wechat_core._video_hardlink()`），再按
-// 「磁盘字节数 == 消息里的 length」确认是这一条的那份（`attach_video` 的同一条判据）。
-// 那条链只在 Python 里，`video_file_path` 也没有登记进侧车的 `DISPATCH`（只登记了
-// `wechat_avatar` / `wechat_image_fetch` / `live_*`），本任务**不改 `vendor/`**。所以这里唯一的
-// 来路是：请侧车跑一次 `read_history`，从返回的那一页里认出**这一条**，用它带来的 `video_path`
-// （`attach_video` 已经换名并比过大小）。
+// 磁盘上的文件名既不是消息里的 md5 也不是 newmd5，只能经 `hardlink.db` 的
+// `video_hardlink_info_v4` 换名，再按「磁盘字节数 == 消息里的 `video_len`」确认。
+// 两条都在 Python 里（`wechat_core.attach_video`，`wechat_core.py:2025`），所以这里请侧车
+// 跑一次 `read_history` 取回这条消息，**只认它附带的 `video_path`**——那是上面两条判据
+// 都过了才会有的字段。没有它就没有证据，回 `video_missing`（404）。
 //
-// **已知缺口**：`attach_video` 只在「消息带 video_len **且** 等于磁盘字节数」时才给路径，而本机
-// 大量真实视频没有 length——那些视频**有文件也放不出来**，这里如实回 `video_missing`
-// （404），建议用户「在微信里点开一次」（点开之后微信会写下 length 并把文件留住）。
-// **不放行任何「猜出来的路径」**：磁盘文件名既不是 md5 也不是 newmd5，按名字硬凑就是
-// 把别人的视频放到这一条下面。
+// 为什么不自己按 md5 去磁盘上认领：`<md5>_<数字>.mp4` 这种名字里只是把消息自己的 md5
+// 复述一遍，说明不了字节数；拿它当证据等于绕过 `attach_video` 的大小校验，可能把别人的
+// 视频挂到这一条下面。（这一版曾有这么一支兜底，复审时删掉了。）
 import { createHash } from 'node:crypto'
-import { mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { mkdir, rename, rm, stat as statFile, writeFile } from 'node:fs/promises'
+import { statSync } from 'node:fs'
 import { basename, dirname, extname, isAbsolute, join, relative } from 'node:path'
 import { SidecarError } from '../sidecar.js'
 import { isErrorEnvelope } from './envelope.js'
@@ -155,11 +152,17 @@ function badArgs(detail, suggestion) {
 // 请求校验
 // ---------------------------------------------------------------------------
 
+/** 一个路径分量最多多长（字节）。真实 wxid / 群号远短于此；超了必然是伪造或损坏。 */
+const MAX_SEGMENT_LENGTH = 256
+
 /**
  * 把 URL 查询参数（或 RPC 参数）解析成一条**具体**的媒体请求。
  *
  * 与 `data.js` 的口径一致：缺什么就报什么，**不猜**。`ts` 用来消歧（`local_id` 只在单个
  * 时间分片内唯一，跨分片撞号是常态），必须是有限的非负整数秒。
+ *
+ * 长度上限不是洁癖：5000 字的 talker 拼出来的目录名在 Windows 上必然 `ENOENT`/`ENAMETOOLONG`，
+ * 而且那个报错里带着缓存根的绝对路径。在**参数**这一层就拒掉，页面拿到的是 `bad_args`。
  *
  * @param {{ account?: unknown, talker?: unknown, localId?: unknown, ts?: unknown, kind?: unknown }} query
  * @returns {{ account: string, talker: string, localId: number, ts: number, kind: 'image'|'video' }}
@@ -170,9 +173,15 @@ export function parseMediaQuery(query) {
   if (!account) {
     throw badArgs('缺少账号参数：media 路由每个请求都必须带 account', '先在面板右上角选一个微信账号。')
   }
+  if (account.length > MAX_SEGMENT_LENGTH) {
+    throw badArgs(`account 过长（${account.length} 字符，上限 ${MAX_SEGMENT_LENGTH}）`, '账号直接用设置页里列出的 wxid。')
+  }
   const talker = typeof source.talker === 'string' ? source.talker.trim() : ''
   if (!talker) {
     throw badArgs('缺少会话参数 talker', '刷新会话列表后重新点开这条消息。')
+  }
+  if (talker.length > MAX_SEGMENT_LENGTH) {
+    throw badArgs(`talker 过长（${talker.length} 字符，上限 ${MAX_SEGMENT_LENGTH}）`, '会话 id 直接用会话列表返回的那个。')
   }
   const kind = String(source.kind ?? '').trim()
   if (!MEDIA_KINDS.includes(kind)) {
@@ -279,20 +288,22 @@ function videoHit(path, size, name) {
 }
 
 /**
- * 解析一条视频消息的磁盘文件。两条来路：
+ * 解析一条视频消息的磁盘文件。
  *
- *   1. 侧车 `read_history` 给的 `video_path`——`wechat_core.attach_video` 已经走过
- *      hardlink 换名 + 「磁盘字节数 == 消息里的 length」这条判据，最可信；
- *   2. 侧车没给（消息没有 `video_len` 时它一定不给，而本机大量视频就是这样）：
- *      从**同一页**里找这条消息，按它的 `video_md5` 认文件名。只承认
- *      `<md5>_<数字>.mp4` 这个形状——那是微信自己落的转码正片的名字；
- *      形状不对就是「没有」，**绝不**把别人的视频放出来。
+ * **唯一的证据链**：向侧车要这条消息，用它带来的 `video_path`。`video_path` 由
+ * `wechat_core.attach_video`（`wechat_core.py:2025`）给出，它在给之前做了两件事：
+ *   1. 用 `_video_hardlink()` 把消息的 `video_md5` 换成**微信自己落的那个文件名**；
+ *   2. 只在「磁盘字节数 == 消息里的 `video_len`」时才附上路径。
+ * 第 2 条是消息 ↔ 文件之间**唯一**的证据。没有它，md5 只能说「这条消息引用过这段内容」，
+ * 说不了「磁盘上这个文件就是它」——所以这里**不做任何按文件名的推测**：`video_path`
+ * 没有就回「没有」。
  *
- * 第 2 条要额外一次 `read_history` 吗？不要：`read_history` 返回的每条消息都带着
- * `video_md5`，而磁盘文件的名字就在 `video_path` 里（有 length 时）——没有 length 时
- * 侧车不给 `video_path`，我们也没有别的来源能拿到那个文件名（`video_file_path` 没登记进
- * 侧车的 DISPATCH，且本任务不许改 `vendor/`）。所以**如实报 `video_missing`**，
- * 并在 suggestion 里告诉用户「在微信里点开一次」——这正是拿到 length 的那条路。
+ * 实测（本机 122 条视频消息 / 磁盘上 55 个文件）：55 条带 `video_len`，`attach_video`
+ * 对这 55 条全部给出了 `video_path`；剩下 67 条的消息根本没有引用任何本地文件。
+ * 也就是说这条证据链在本机足以覆盖所有「磁盘上真有文件」的情况。
+ *
+ * 以前这里还有一支「侧车没给 `video_path` 时按 `<md5>_<数字>.mp4` 的文件名形状认领」的兜底，
+ * 已删除：那个形状只是把消息自己的 md5 再说一遍，说明不了字节数，等于绕过上面第 2 条证据。
  */
 export async function probeVideoFile({ rawCall, talker, localId, ts }) {
   const decode = (path) => (typeof path === 'string' && path && extname(path).toLowerCase() === '.mp4' ? path : '')
@@ -304,6 +315,8 @@ export async function probeVideoFile({ rawCall, talker, localId, ts }) {
     }
   }
 
+  if (typeof rawCall !== 'function') return null
+
   /** 在侧车给的那一页里找**这一条**（local_id + ts 都要对上；ts 为 0 时不比 ts）。 */
   const pick = (page) => {
     const messages = Array.isArray(page?.messages) ? page.messages : []
@@ -313,32 +326,26 @@ export async function probeVideoFile({ rawCall, talker, localId, ts }) {
     )) ?? null
   }
 
-  let page = null
-  if (typeof rawCall === 'function') {
-    try {
-      // `before_ts` 是**严格小于**，所以 +2 把这条自己也取回来（同秒的消息一并带上）。
-      const blocks = await rawCall('read_history', {
-        talker,
-        limit: 12,
-        ...(ts > 0 ? { before_ts: ts + 2 } : {}),
-      })
-      page = jsonOfBlocks(blocks)
-    } catch {
-      page = null
+  let blocks
+  try {
+    // `before_ts` 是**严格小于**，所以 +2 把这条自己也取回来（同秒的消息一并带上）。
+    blocks = await rawCall('read_history', {
+      talker,
+      limit: 12,
+      ...(ts > 0 ? { before_ts: ts + 2 } : {}),
+    })
+  } catch (err) {
+    // 侧车报的错（环境没就绪等比「没有视频」更要紧）**照抛**，别被下面当成「没有」吞掉。
+    if (err instanceof SidecarError && err.code && err.code !== 'tool_error' && err.code !== 'internal_error') {
+      throw err
     }
+    return null
   }
-  const message = pick(page)
+
+  const message = pick(jsonOfBlocks(blocks))
   if (message?.type !== 43) return null
-  const known = decode(message?.video_path)
-  if (known) {
-    const size = sizeOf(known)
-    if (size > 0) return videoHit(known, size, basename(known))
-  }
-  // 侧车没给路径：只有当它给的**文件名形状**能证明这是这条消息的文件时才算。
-  const md5 = String(message?.video_md5 ?? '').toLowerCase()
-  const path = decode(message?.video_file)
-  if (!/^[0-9a-f]{32}$/.test(md5) || !path) return null
-  if (!new RegExp(`^${md5}_\\d+\\.mp4$`).test(basename(path).toLowerCase())) return null
+  const path = decode(message?.video_path)
+  if (!path) return null
   const size = sizeOf(path)
   return size > 0 ? videoHit(path, size, basename(path)) : null
 }
@@ -350,13 +357,10 @@ export async function probeVideoFile({ rawCall, talker, localId, ts }) {
 /**
  * @param {object} options
  * @param {{ rawCall?: (tool: string, args?: object) => Promise<unknown> }} [options.sidecar]
- * @param {object} [options.data] `data.js` 的门面。当前**不用**：视频要拿到未归一的消息
- *   （`data.js` 的 `normalizeMessage` 会丢掉 `video_path`），所以视频直接走 `rawCall`。
- *   留着这个参数是为了调用方不必因本模块的内部取舍改签名。
  * @param {{ root?: string }} [options.cache] 只在测试里给一个临时目录；正常走 `liveCacheDir(account)`。
  * @param {(line: string) => void} [options.log]
  */
-export function createMedia({ sidecar, data, cache, log } = {}) {
+export function createMedia({ sidecar, cache, log } = {}) {
   const say = typeof log === 'function' ? log : () => {}
   // 测试给的根目录；生产里每取一次都从 `liveCacheDir(account)` 现拼，账号不可能穿越出缓存根。
   const fixedRoot = typeof cache?.root === 'string' && cache.root ? cache.root : null
@@ -376,48 +380,51 @@ export function createMedia({ sidecar, data, cache, log } = {}) {
     return sidecar.rawCall(tool, args)
   }
 
-  /** 在会话目录里找已有的缓存文件（后缀按白名单试，**不看**请求里的任何东西）。 */
-  function findCachedImage(root, request) {
+  /**
+   * 在会话目录里找已有的缓存文件。
+   *
+   * **不 `readdir` 整目录**：一个聊了几年的会话目录里可能有几千张图，每来一张新图都同步列一遍
+   * 会把事件循环卡住。改成按白名单后缀直接 `stat`（最多 5 次，命中就停），异步、可并发。
+   * 后缀只来自 `CACHE_EXTS`，**不看**请求里的任何东西。
+   */
+  async function findCachedImage(root, request) {
     const dir = talkerDir(root, request.talker)
     const key = cacheKeyOf(request)
-    let names
-    try {
-      names = readdirSync(dir)
-    } catch {
-      return null
+    for (const ext of CACHE_EXTS) {
+      const file = join(dir, `${key}.${ext}`)
+      if (!inside(root, file)) continue
+      let size
+      try {
+        // `statFile` 而不是 `stat`：工厂自己的 `stat(request)` 会把这个名字盖住
+        //（ESM 里同名函数声明在闭包内遮蔽 import，第一次就踩了）。
+        size = (await statFile(file)).size
+      } catch {
+        continue
+      }
+      if (size <= 0) {
+        // 0 字节的缓存是坏文件（写到一半 / 磁盘满）：删掉，当下当没有，让下面重新解密一次。
+        await rm(file, { force: true }).catch(() => {})
+        continue
+      }
+      return { file, mime: MIME_BY_EXT[ext] ?? 'application/octet-stream', size, etag: etagOf(request, size) }
     }
-    const want = new Set(CACHE_EXTS.map((ext) => `${key}.${ext}`))
-    const hit = names.find((name) => want.has(name))
-    if (!hit) return null
-    const file = join(dir, hit)
-    if (!inside(root, file)) return null
-    let size
-    try {
-      size = statSync(file).size
-    } catch {
-      return null
-    }
-    if (size <= 0) {
-      // 0 字节的缓存是坏文件（写到一半 / 磁盘满）：删掉，当下当没有，让下面重新解密一次。
-      rmSync(file, { force: true })
-      return null
-    }
-    const ext = extname(hit).slice(1).toLowerCase()
-    return { file, mime: MIME_BY_EXT[ext] ?? 'application/octet-stream', size, etag: etagOf(request, size) }
+    return null
   }
 
   /** 图片：缓存 → 侧车解密 → 落盘。返回 `{ file, mime, size, etag }`。 */
   async function resolveImage(request) {
     const root = rootOf(request.account)
-    const cached = findCachedImage(root, request)
-    if (cached) {
-      say(`media: 命中缓存 ${cached.file}`)
-      return cached
-    }
+    // 在途优先：同一个请求已经在处理，共用一个 Promise。
+    // **必须在第一个 `await` 之前登记**，否则两个并发调用会都走过检查、各解一次。
     const key = `${request.account}\u0000${cacheKeyOf(request)}`
     const running = inflight.get(key)
     if (running) return running
     const pending = (async () => {
+      const cached = await findCachedImage(root, request)
+      if (cached) {
+        say(`media: 命中缓存 ${cached.file}`)
+        return cached
+      }
       const blocks = await rawCall('wechat_image_fetch', {
         account: request.account,
         talker: request.talker,
@@ -441,15 +448,22 @@ export function createMedia({ sidecar, data, cache, log } = {}) {
         throw failureOf({ error_code: 'image_missing', detail: '侧车返回的图片数据解码后是 0 字节' }, '取图片')
       }
       const file = imageFileFor(root, request, EXT_BY_MIME[mime] ?? 'bin')
-      mkdirSync(dirname(file), { recursive: true })
       // 先写临时文件再改名：中途失败不会留下半截图（与 `cache.js` 同一套做法）。
       const tmp = `${file}.${process.pid}.${Date.now()}.tmp`
-      writeFileSync(tmp, bytes)
       try {
-        renameSync(tmp, file)
+        await mkdir(dirname(file), { recursive: true })
+        await writeFile(tmp, bytes)
+        await rename(tmp, file)
       } catch (err) {
-        rmSync(tmp, { force: true })
-        throw err
+        await rm(tmp, { force: true }).catch(() => {})
+        // 磁盘错误（名字太长 / 没权限 / 满了）**不能**原样吐给页面：Node 的报错里带着
+        // 缓存根的绝对路径（`ENOENT … mkdir 'C:\\Users\\…'`），那是用户机器的隐私。
+        // 换成一句说得清的话，原文只进日志。
+        say(`media: 写入缓存失败 ${file}：${String(err?.message ?? err)}`)
+        throw failureOf(
+          { error_code: 'cache_write_failed', detail: `图片解密成功，但写不进本地缓存（${err?.code ?? '未知原因'}）` },
+          '写缓存',
+        )
       }
       return { file, mime, size: bytes.length, etag: etagOf(request, bytes.length) }
     })()
@@ -469,37 +483,46 @@ export function createMedia({ sidecar, data, cache, log } = {}) {
     }
   }
 
-  /** 视频：只找磁盘上那份 mp4，**不复制**。返回 `{ file, mime, size, etag }`。 */
+  /**
+   * 视频：只找磁盘上那份 mp4，**不复制**。返回 `{ file, mime, size, etag }`。
+   *
+   * 与图片一样按请求键**去重**：一次翻开历史可能同时冒出十几条视频，逐条发 `read_history`
+   * 会把侧车（单进程、一次一条）顶住；同一条请求并发两次则共用一个 Promise。
+   */
   async function resolveVideo(request) {
-    let hit = null
-    try {
-      hit = await probeVideoFile({
+    const key = `video\u0000${request.account}\u0000${cacheKeyOf(request)}`
+    const running = inflight.get(key)
+    if (running) return running
+    const pending = (async () => {
+      const hit = await probeVideoFile({
         rawCall,
         talker: request.talker,
         localId: request.localId,
         ts: request.ts,
       })
-    } catch (err) {
-      // 侧车的失败（环境没就绪之类）**照抛**——那不是「视频不在本地」。
-      if (err instanceof SidecarError && err.error_code && err.error_code !== 'internal_error') throw err
-      hit = null
+      if (!hit) {
+        const err = new SidecarError(
+          `本机没有这段视频（${request.talker} local_id=${request.localId}）：微信只在你看过/存过之后才把它留在磁盘上`,
+          { code: 'tool_error' },
+        )
+        err.error_code = VIDEO_MISSING
+        err.suggestion = '在微信里点开一次这段视频（它下载到本机后就能播放），或让对方重发。'
+        err.stage = 'media'
+        throw err
+      }
+      return {
+        file: hit.path,
+        mime: 'video/mp4',
+        size: hit.size,
+        etag: etagOf({ ...request, name: hit.name ?? basename(hit.path) }, hit.size),
+      }
+    })()
+    inflight.set(key, pending)
+    const settle = () => {
+      if (inflight.get(key) === pending) inflight.delete(key)
     }
-    if (!hit) {
-      const err = new SidecarError(
-        `本机没有这段视频（${request.talker} local_id=${request.localId}）：微信只在你看过/存过之后才把它留在磁盘上`,
-        { code: 'tool_error' },
-      )
-      err.error_code = VIDEO_MISSING
-      err.suggestion = '在微信里点开一次这段视频（它下载到本机后就能播放），或让对方重发。'
-      err.stage = 'media'
-      throw err
-    }
-    return {
-      file: hit.path,
-      mime: 'video/mp4',
-      size: hit.size,
-      etag: etagOf({ ...request, name: hit.name ?? basename(hit.path) }, hit.size),
-    }
+    pending.then(settle, settle)
+    return pending
   }
 
   /**

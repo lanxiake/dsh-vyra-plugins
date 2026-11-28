@@ -72,7 +72,38 @@ export function describeFailure(err) {
       title: '这条消息不在归档里',
       hint: suggestion || '撤回防护要先启动守护才会留存历史。',
     },
+    // ── 媒体（Task 6）───────────────────────────────────────────────────
+    // 这三种是「环境是好的，但这份字节不在本机」：说清楚是哪一种，用户才知道该去微信里
+    // 点一下、还是根本没下载过——一句「出错了」等于什么都没说。
+    image_missing: {
+      title: '本机没有这张图片',
+      hint: suggestion || '微信通常只缓存看过的图：在微信里点开这张图，或让对方重发。',
+    },
+    video_missing: {
+      title: '本机没有这段视频',
+      hint: suggestion || '微信只在你看过或存过之后才把视频留在磁盘上：在微信里点开一次，或让对方重发。',
+    },
+    cache_write_failed: {
+      title: '图片解密成功，但写不进本地缓存',
+      hint: '检查磁盘剩余空间，或清理 `wechat-local/live-cache` 后重试。',
+    },
   }[code]
+  // `env_not_ready` 对**媒体**说的不是「微信没运行」，而是「图片密钥没抓到」（设计文档 §6.1）；
+  // `target_not_found` 对**媒体**说的也不是「找不到这个会话」，而是「消息对不上」。
+  // 两者共用同一个码，靠 `stage` 区分：媒体路由把 `stage` 标成 `'media'`。
+  if (err?.stage === 'media') {
+    const byMedia = {
+      env_not_ready: {
+        title: '图片解密密钥还没拿到',
+        hint: suggestion || '微信只在刚查看过图片时才把密钥放进内存：先在微信里点开一张图，再回来重试。',
+      },
+      target_not_found: {
+        title: '对不上这条消息',
+        hint: suggestion || '消息可能已被撤回，或本地库已更新；重新翻开这个会话再点一次。',
+      },
+    }[code]
+    if (byMedia) return { title: byMedia.title, hint: byMedia.hint, detail, env: env || code === 'env_not_ready', code }
+  }
   return {
     title: mapped?.title ?? '出错了',
     hint: mapped?.hint ?? (suggestion || '点「重试」；若反复失败，把下面的原文反馈给开发者。'),

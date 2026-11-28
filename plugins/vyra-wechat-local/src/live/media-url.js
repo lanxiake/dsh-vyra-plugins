@@ -60,5 +60,8 @@ export async function mediaFailure(url) {
     message: String(payload.detail ?? payload.error_code ?? `微信 Live 服务返回 ${response.status}`),
     code: String(payload.error_code ?? 'http_error'),
     suggestion: typeof payload.suggestion === 'string' ? payload.suggestion : '',
+    // `report.js` 靠 `stage` 区分「环境没就绪 = 微信没运行」与「图片密钥没抓到」——
+    // 两者共用 `env_not_ready` 这个码。媒体这里永远是后者。
+    stage: 'media',
   }
 }

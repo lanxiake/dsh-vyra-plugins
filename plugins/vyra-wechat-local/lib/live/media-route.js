@@ -54,6 +54,7 @@ export const STATUS_BY_CODE = {
   bad_response: 502,
   timeout: 504,
   aborted: 499,
+  cache_write_failed: 500,
   tool_error: 500,
   internal_error: 500,
 }
@@ -168,9 +169,6 @@ export function createMediaRoute({ media, log } = {}) {
       // 约定是「失败就抛」；真拿到一个有问题的结果也不能当成功——那会回一个空的 200。
       fail(res, new Error('媒体服务没有给出可读取的文件'), '取媒体')
       return
-    }
-    if (method === 'HEAD') {
-      // 先取一遍元信息（图片缓存命中时零侧车调用），再只回头。
     }
 
     const headers = {

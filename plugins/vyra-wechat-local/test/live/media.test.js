@@ -77,8 +77,7 @@ function imageAnswer(extra = {}) {
   })
 }
 
-function setup(answers, { root = tempRoot() } = {}) {
-  const sidecar = fakeSidecar(answers)
+function setup(answers, { root = tempRoot(), sidecar = fakeSidecar(answers) } = {}) {
   const media = createMedia({ sidecar, cache: { root }, log: () => {} })
   return { sidecar, media, root }
 }
@@ -161,6 +160,77 @@ test('请求缺参数 / kind 不认识 / localId 不是正整数 → bad_args（
   const ok = parseMediaQuery({ ...IMAGE_REQUEST, localId: '7', ts: '1768459200' })
   assert.deepEqual(ok, IMAGE_REQUEST)
   assert.equal(statusOf('bad_args'), 400)
+})
+
+test('超长 talker / account 在参数层就拒掉（bad_args），不会变成带缓存路径的 500', async () => {
+  const long = 'x'.repeat(5000)
+  // 1) 纯粹的参数校验
+  assert.throws(() => parseMediaQuery({ ...IMAGE_REQUEST, talker: long }), { code: 'bad_args' })
+  assert.throws(() => parseMediaQuery({ ...IMAGE_REQUEST, account: long }), { code: 'bad_args' })
+
+  // 2) 走完整个 resolve，确认：报 bad_args、**不碰侧车**、**不抛 ENOENT**、报错里没有缓存根。
+  const { media, root } = setup({ wechat_image_fetch: imageAnswer() })
+  try {
+    await assert.rejects(media.resolve({ ...IMAGE_REQUEST, talker: long }), (err) => {
+      assert.equal(err.code, 'bad_args')
+      assert.doesNotMatch(String(err.message), /ENOENT|mkdir|live-cache|[A-Z]:\\\\/u, `别把缓存根吐出来：${err.message}`)
+      return true
+    })
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('并发解析同一视频只读一次历史（按请求键在途去重）', async () => {
+  const disk = fakeWechatDisk({ md5: 'f'.repeat(32), bytes: Buffer.alloc(256, 4) })
+  let released
+  const gate = new Promise((resolve) => { released = resolve })
+  const { media, root, sidecar } = setup({
+    read_history: async () => {
+      await gate
+      return textBlock({
+        messages: [{
+          ts: IMAGE_REQUEST.ts,
+          local_id: 7,
+          type: 43,
+          video_md5: 'f'.repeat(32),
+          video_len: 256,
+          video_path: disk.file,
+        }],
+      })
+    },
+  })
+  try {
+    const both = Promise.all([
+      media.resolve({ ...IMAGE_REQUEST, kind: 'video' }),
+      media.resolve({ ...IMAGE_REQUEST, kind: 'video' }),
+    ])
+    released()
+    const [a, b] = await both
+    assert.equal(sidecar.calls.length, 1, `侧车被调了 ${sidecar.calls.length} 次`)
+    assert.equal(a.file, b.file)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+    rmSync(disk.root, { recursive: true, force: true })
+  }
+})
+
+test('写缓存失败时报 cache_write_failed，且不带出缓存根的绝对路径', async () => {
+  // 让写入目标变成一个不可能写成的名字：用一个文件顶替目录位（`media/<talker>` 是文件）。
+  const { media, root } = setup({ wechat_image_fetch: imageAnswer() })
+  try {
+    // 造一个「账号缓存目录下的 media 是个普通文件」的局面：mkdir 必然失败。
+    const { mkdirSync, writeFileSync } = await import('node:fs')
+    mkdirSync(root, { recursive: true })
+    writeFileSync(join(root, 'media'), 'not a directory')
+    await assert.rejects(media.resolve(IMAGE_REQUEST), (err) => {
+      assert.equal(err.error_code, 'cache_write_failed')
+      assert.doesNotMatch(String(err.message), new RegExp(root.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'), 'u'), `报错里不该有缓存根：${err.message}`)
+      return true
+    })
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 })
 
 // ---------------------------------------------------------------------------
@@ -386,80 +456,53 @@ test('视频：侧车给了 video_path 就直接用磁盘那份（不复制、�
   }
 })
 
-test('视频：消息里没有 length（侧车不给 video_path）→ 如实报 video_missing，不猜路径', async () => {
-  // **已知缺口**（见 `lib/live/media.js` 文件头）：磁盘文件名既不是 md5 也不是 newmd5，
-  // 没有 `video_path` 就没有可信的来路；`video_file_path` 又没登记进侧车 DISPATCH。
-  // 所以这里必须**诚实报缺**——放出别人的视频比放不出来糟得多。
+test('视频：消息里没有 length（侧车不给 video_path）→ video_missing，不按文件名猜', async () => {
+  // 证据链只有一条：`attach_video` 用 hardlink 换名 **且** 大小相等才给 `video_path`。
+  // 没有它就回「没有」——一个 `<md5>_<数字>.mp4` 形状的文件名只是把消息自己的 md5 复述一遍，
+  // 证明不了「磁盘上这个文件就是它」（复审 C1：这一支的旧实现是把别人的视频放出来）。
   const disk = fakeWechatDisk({ md5: 'b'.repeat(32), bytes: Buffer.alloc(2048, 2) })
-  const { media, root, sidecar } = setup({
+  const sidecar = fakeSidecar({
     read_history: () => textBlock({
       talker: 'wxid_a',
       messages: [{ ts: IMAGE_REQUEST.ts, local_id: 7, type: 43, video_md5: 'b'.repeat(32) }],
     }),
-    // 万一有人又去问 `video_file_path`：它没登记，侧车会拒绝——这里也照拒绝。
-    'wechat_core.video_file_path': () => textBlock({
-      ok: false,
-      error_code: 'bad_args',
-      detail: '没有这个工具',
-    }),
   })
+  // 就算有人把那个形状的文件路径塞进消息（正常不会），也**不许**采用：
+  // `video_file` 不是侧车的字段，不能被当成证据。
+  const { media, root } = setup({}, { sidecar })
   try {
     await assert.rejects(media.resolve({ ...IMAGE_REQUEST, kind: 'video' }), (err) => {
       assert.equal(err.error_code, VIDEO_MISSING)
       assert.match(err.suggestion, /微信里点开/u, '要告诉用户怎么才能让它可播')
       return true
     })
-    // 只碰了 read_history：没有去调不存在/没登记的侧车工具。
     const tools = sidecar.calls.map((call) => call.tool)
-    assert.deepEqual(tools, ['read_history'], `只该读历史：${tools.join(', ')}`)
-    void disk
+    assert.deepEqual(tools, ['read_history'], `只该读历史，不许去猜：${tools.join(', ')}`)
   } finally {
     rmSync(root, { recursive: true, force: true })
     rmSync(disk.root, { recursive: true, force: true })
   }
 })
 
-test('视频：文件名的 md5 与这条消息对不上 → 拒绝（video_missing，不放别人的视频）', async () => {
-  // 侧车给了一个 `video_file`（不是 `video_path`），但名字里的 md5 是别人的：
-  // 形状校验必须拦住它，不能因为「文件名里有个 md5_数字.mp4」就放行。
-  const disk = fakeWechatDisk({ md5: 'c'.repeat(32), name: 'someone_else_1680000000.mp4', bytes: Buffer.alloc(64) })
-  const { media, root } = setup({
-    read_history: () => textBlock({
-      messages: [{
-        ts: IMAGE_REQUEST.ts,
-        local_id: 7,
-        type: 43,
-        video_md5: 'c'.repeat(32),
-        video_file: disk.file,
-      }],
-    }),
-  })
-  try {
-    await assert.rejects(media.resolve({ ...IMAGE_REQUEST, kind: 'video' }), { error_code: VIDEO_MISSING })
-  } finally {
-    rmSync(root, { recursive: true, force: true })
-    rmSync(disk.root, { recursive: true, force: true })
-  }
-})
-
-test('视频：侧车给了 video_file 且形状对得上（md5_数字.mp4）才采用', async () => {
-  const md5 = 'd'.repeat(32)
-  const disk = fakeWechatDisk({ md5, bytes: Buffer.alloc(512, 3) })
-  const { media, root } = setup({
+test('视频：消息里挂着 video_file（侧车没有这个字段）也一律不采用', async () => {
+  // C1 的核心：`video_file` 在 `vendor/` 里没有任何生产者。就算将来有谁顺手塞了一个
+  // 「名字形状对得上」的路径，也不能凭那个形状认领字节——那正是「把别人的视频放到这一条下面」。
+  const md5 = 'c'.repeat(32)
+  const disk = fakeWechatDisk({ md5, bytes: Buffer.alloc(64) })
+  const { media, root, sidecar } = setup({
     read_history: () => textBlock({
       messages: [{
         ts: IMAGE_REQUEST.ts,
         local_id: 7,
         type: 43,
         video_md5: md5,
-        video_file: disk.file,
+        video_file: disk.file, // 形状完全对得上：<md5>_<数字>.mp4
       }],
     }),
   })
   try {
-    const resolved = await media.resolve({ ...IMAGE_REQUEST, kind: 'video' })
-    assert.equal(resolved.file, disk.file)
-    assert.equal(resolved.size, 512)
+    await assert.rejects(media.resolve({ ...IMAGE_REQUEST, kind: 'video' }), { error_code: VIDEO_MISSING })
+    assert.deepEqual(sidecar.calls.map((call) => call.tool), ['read_history'])
   } finally {
     rmSync(root, { recursive: true, force: true })
     rmSync(disk.root, { recursive: true, force: true })

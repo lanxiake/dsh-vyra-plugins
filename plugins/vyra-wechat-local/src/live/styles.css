@@ -666,8 +666,22 @@
   line-height: 18px;
 }
 
+/* 视频要自己的尺寸：`.wl-media` 的 `min-width: 160px` 放进 78% 宽的气泡里只剩 ~154px，
+ * 再被 `max-height: 320px` 一压，画面就被信箱化成一条竖条。给它一条**更宽的基准**与
+ * 16:9 的 `aspect-ratio`，先占好位置，加载完也不会跳。 */
 .wl-media[data-kind='video'] {
-  max-width: 440px;
+  width: min(420px, 100%);
+  max-width: 100%;
+}
+
+.wl-media-video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-height: 320px;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-2);
+  object-fit: contain;
 }
 
 .wl-media-image {
@@ -678,14 +692,6 @@
   border-radius: var(--dsw-radius-md);
   background: var(--dsw-alias-bg-layer-2);
   object-fit: contain;
-}
-
-.wl-media-video {
-  display: block;
-  width: 100%;
-  max-height: 320px;
-  border-radius: var(--dsw-radius-md);
-  background: var(--dsw-alias-bg-layer-2);
 }
 
 /* 失败块：与 `wl-report` 同一套样式，这里只把它塞进气泡宽度里，并给一个最小高度——
