@@ -17,7 +17,8 @@
 //   `exportList({ signal })` / `exportCancel(taskId)` / `exportReveal({ path })` /
 //   `footprintGet(account, { since, until, range })` /
 //   `transcribe(account, { talker, localId, ts })` / `voiceModel(account, { action })` /
-//   `sendPreview(account, { talker, text })` / `sendConfirm(account, { talker, text })`。
+//   `sendPreview(account, { talker, text })` / `sendConfirm(account, { talker, text })` /
+//   `distillList()` / `distillGet(scope)`（用户画像页，只读）。
 //
 // 为什么值得多这一层：op 名与参数形状只写一遍。页面里 `liveRpc('history.read', …)` 之间
 // 一旦哪页把 `beforeTs` 写成 `before_ts`，Host 会把它当「没给」——又是一个无声的空页。
@@ -472,6 +473,31 @@ export function agentOpen(account, scope, { signal } = {}) {
 /** 本插件开过的会话（`agent.sessions`）→ `{ sessions: [{ sessionId, title }], available }`。 */
 export function agentSessions(account, { signal } = {}) {
   return liveRpc('agent.sessions', { account }, { signal })
+}
+
+// ---------------------------------------------------------------------------
+// 用户画像页（Task 16 的只读那一半）
+//
+// 这一页**只读**已蒸馏的画像；蒸馏/编辑/删除在设置页的「画像蒸馏」（`distill.*`，走另一条
+// 通道）。两条 op 与 `lib/live/rpc.js` 一一对应，失败也走同一个信封（`FailureReport`）：
+//   profileList → `wechat_core.profile_list`（带 scope / 更新时间 / 过期提示）；
+//   profileGet  → `wechat_profile_get(scope)`（正文 + `updated` / `stale`）。
+//
+// ⚠️ 与设置页那条通道的分别：那边读不到时 `callJson` 会回 `{ raw: … }`，页面只好说「没有」；
+// 这里走 Live 的信封，侧车没起来时页面画的是「读不到画像清单」。
+// ---------------------------------------------------------------------------
+
+/**
+ * 画像清单（`distill.list`）→ `{ dir, count, profiles: [{ scope, rel, updated, age_days, stale, bytes }] }`。
+ * 失败**抛**（`not_running` / `env_not_ready` / `db_error` …），页面走 `FailureReport`。
+ */
+export function distillList({ signal } = {}) {
+  return liveRpc('distill.list', undefined, { signal })
+}
+
+/** 一份画像（`distill.get`）→ `{ scope, path, exists, content, updated, age_days, stale }`。 */
+export function distillGet(scope, { signal } = {}) {
+  return liveRpc('distill.get', { scope }, { signal })
 }
 
 // ---------------------------------------------------------------------------

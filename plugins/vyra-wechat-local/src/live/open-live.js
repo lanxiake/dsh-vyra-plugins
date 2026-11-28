@@ -21,7 +21,7 @@
 //
 // 没登记（宿主没给 `layout`，例如浏览器里的旧版本）时，`openLive` 回 `false`——调用方据此
 // 说出「还没接上」，**不假装打开了**。产物里留一个假按钮，比不给按钮更糟。
-import { isPageId } from '../../lib/live/pages.js'
+import { isPageId, requestPage, takeRequestedPage } from '../../lib/live/pages.js'
 
 /**
  * Live 的 `main` key —— 宿主按它选面板，必须与 `index.js` 的 `LIVE_ID` **同一个值**。
@@ -37,11 +37,10 @@ import { isPageId } from '../../lib/live/pages.js'
  */
 export const LIVE_PANEL_KEY = 'wechat-live'
 
-/** 当前登记的打开方式（`null` = 宿主还没给）。 */
-let opener = null
-
-/** 还没被面板消费的「请停在那一页」（模块级、只取一次，与 `navigate.js` 同一个做法）。 */
-let pendingPage = null
+// 面板的缺省页就是「用户画像」，所以这一份「请停在那一页」跟着页面表走（`lib/live/pages.js`
+// 的 `DEFAULT_PAGE`）。**不存进面板**——它只记 id，不落盘；take 即清。
+/** 注意：目标不存进 `open-live.js`，而是 `lib/live/pages.js` 的 `requestPage`。理由见那里的说明：
+ * 设置页与面板是两个模块实例，只有 `lib/live/pages.js` 是两边共用的一份。 */
 
 /**
  * 登记「打开 Live 并停在哪一页」。
@@ -68,11 +67,13 @@ export function registerOpenLive(fn) {
 export async function openLive(pageId) {
   if (pageId !== undefined && !isPageId(pageId)) return false
   if (typeof opener !== 'function') return false
-  pendingPage = pageId === undefined ? null : pageId
+  // 目标记在**设置页与面板共用的那一份** `lib/live/pages.js` 里（`requestPage`）：设置页与
+  // 面板是两个模块实例，记在本文件只会被面板那边的另一份 `takeLivePage` 读到。
+  requestPage(pageId === undefined ? null : pageId)
   try {
     await opener(LIVE_PANEL_KEY)
   } catch (err) {
-    pendingPage = null
+    requestPage(null)
     throw err
   }
   return true
@@ -84,9 +85,7 @@ export async function openLive(pageId) {
  * 只取一次：用户自己再点导航离开，不该又被拽回去（与 `navigate.js` 的 `takeTarget` 同一条）。
  */
 export function takeLivePage() {
-  const page = pendingPage
-  pendingPage = null
-  return page
+  return takeRequestedPage()
 }
 
 /** Live 的 `main` key（与座位 id 同一个值）——宿主按它选面板。 */
@@ -103,6 +102,6 @@ export const OPEN_LIVE_TEST_HOOKS = Object.freeze({
   take: takeLivePage,
   reset: () => {
     opener = null
-    pendingPage = null
+    takeRequestedPage()
   },
 })

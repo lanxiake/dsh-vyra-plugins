@@ -42,6 +42,47 @@ export const DEFAULT_PAGE = [...PAGES]
 /** 全部页面 id。 */
 export const PAGE_IDS = PAGES.map((page) => page.id)
 
+// ---------------------------------------------------------------------------
+// 「新开了哪些页面」——给没配过 `/profile` 的宿主用的那一栏
+//
+// 面板的缺省页是 `DEFAULT_PAGE`（用户画像）。用户从设置页点「去用户画像」时，宿主要能把
+// 面板**停在那一页**；但宿主的句柄 `/profile` 是给旧的「用户画像」插件留的，**新装的人
+// 没有它**（点了会落到「找不到这一页」）。所以下面这一小段会话内存里记下「本次要停在
+// 哪一页」：面板挂载时取走一次（`shell/app.js` 的 `takeRequestedPage`），取走即清。
+//
+// **为什么这一段住在这里**：设置页（`src/settings/distill-link.js`）与面板（`shell/app.js`）
+// 是两个模块实例，而 `lib/live/pages.js` 两边**共用同一份**（判定 `isPageId` 就是这么来的）。
+// 别在任一侧另造一份——那正是「设置页说要停在 A、面板停在 B」的来源。
+//
+// 它只存一个页面 id、不落盘、不碰 DOM：`lib` 侧 import 它时也不会拖进任何界面代码。
+let requestedPage = null
+
+function rememberRequested(page) {
+  // 认不出的 id **不记**：记下去只会在面板里变出一个「页面不在这个版本里」。
+  requestedPage = isPageId(page) ? page : null
+  return requestedPage
+}
+
+/** 记下「下次打开面板停在那一页」（认不出的 id 不记）。返回真正记下的那个 id（或 `null`）。 */
+export function requestPage(page) {
+  return rememberRequested(page)
+}
+
+/**
+ * 取走「要停在哪一页」：**取走即清**（只该被用一次，否则用户下次自己切页会被它拽回去）。
+ * 没有请求时回 `null`，调用方走自己的兜底（`ui.get` 读回来的那一页）。
+ */
+export function takeRequestedPage() {
+  const page = requestedPage
+  requestedPage = null
+  return page
+}
+
+/** 只读一眼（测试与调试用）：不会清掉它。 */
+export function peekRequestedPage() {
+  return requestedPage
+}
+
 /** 是不是一个真的页面 id —— **全插件唯一的判定**。 */
 export function isPageId(value) {
   return typeof value === 'string' && PAGE_IDS.includes(value)

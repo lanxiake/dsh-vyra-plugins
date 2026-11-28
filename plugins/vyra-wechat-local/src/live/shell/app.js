@@ -4,7 +4,7 @@
 // 「上次看的是哪一页」是唯一落盘的状态；页面内的筛选、滚动位置留在内存，退出即丢弃
 // （设计稿 §2.3）。`ui.set` 失败不回滚、不弹窗——导航已经切过去了，下次打开顶多回到上一页。
 import { h, useEffect, useRef, useState } from '../react.js'
-import { DEFAULT_PAGE, isPageId } from '../../../lib/live/pages.js'
+import { DEFAULT_PAGE, isPageId, takeRequestedPage } from '../../../lib/live/pages.js'
 import { setPageNavigator } from '../navigate.js'
 import { takeLivePage } from '../open-live.js'
 import { liveRpc } from '../rpc.js'
@@ -67,9 +67,10 @@ export function LiveApp() {
 
   useEffect(() => {
     const controller = new AbortController()
-    // 「设置页说要停在某一页」在**挂载时**取一次（`open-live.js` 只留一次）。它优先于
-    // `ui.get` 读回来的那一页：用户点「去用户画像」就是想看那一页，不该回到上次的页面。
-    const requested = takeLivePage()
+    // 「设置页说要停在某一页」在**挂载时**取一次（`lib/live/pages.js` 的 `takeRequestedPage`，
+    // 设置页那一侧写的是同一份模块）。它优先于 `ui.get` 读回来的那一页：用户点「去用户画像」
+    // 就是想看那一页，不该回到上次的页面。
+    const requested = typeof takeLivePage === 'function' ? takeLivePage() : null
     void (async () => {
       try {
         const data = await liveRpc('ui.get', undefined, { signal: controller.signal })

@@ -725,6 +725,62 @@ export function createLiveRpc({ sidecar, callJson, log, cache, agentBridge } = {
       if (!bridge || typeof bridge.listSessions !== 'function') return { sessions: [], available: false }
       return bridge.listSessions()
     },
+
+    // —— 用户画像页（`profile`，缺省页）：**只读**地看已蒸馏的画像。 ——
+    //
+    // 蒸馏/编辑/删除仍在设置页的「画像蒸馏」（`index.js` 的 `distill.*`，走另一条通道）。
+    // 这一页只需要两条读 op，走同一个信封：侧车没起来时页面画「读不到画像清单」，
+    // 而不是把一次失败说成「还没有画像」（终审 C7 的诚实范围；`not_running` 之类的码
+    // 由 `failure.js` 的 `BY_CODE` 翻成人话）。
+    //
+    // 不经过 `data()`：画像不读微信库，走 `index.js` 交进来的 `callJson`（与设置页同一份实现）。
+
+    /** 画像清单 → `{ dir, count, profiles: [{ scope, rel, updated, age_days, stale, bytes }] }`。 */
+    'distill.list': async () => profileStore().list(),
+
+    /** 一份画像。`args: { scope }`（`self` = 本人）→ `profile_get` 原样（含正文与 `stale`）。 */
+    'distill.get': async (args) => profileStore().get(args?.scope),
+  }
+
+  /**
+   * 画像的读取口：`index.js` 交进来的 `callJson`（侧车工具的 JSON 包装）走两条只读工具。
+   *
+   * **侧车没就绪时如实抛**（与 `data()` 同一句话）：读不到画像与「还没有画像」是两件事。
+   */
+  function profileStore() {
+    if (typeof callJson !== 'function') {
+      const err = new Error('微信侧车还没就绪：读画像需要侧车')
+      err.code = 'not_running'
+      throw err
+    }
+    return {
+      async list() {
+        const answer = await callJson('wechat_profile_list')
+        // 读回来不是 `{ profiles: [...] }` 就是「读不到」，不是「0 份」。
+        if (!answer || typeof answer !== 'object' || !Array.isArray(answer.profiles)) {
+          const err = new Error('画像清单的答复认不出来（不是 { profiles: [...] }）')
+          err.code = 'bad_response'
+          throw err
+        }
+        return answer
+      },
+      async get(scope) {
+        const wanted = typeof scope === 'string' ? scope.trim() : ''
+        if (!wanted) {
+          throw badArgs(
+            `缺少画像 scope：收到 ${typeof scope === 'string' ? (scope || '（空）') : String(scope)}`,
+            '从画像清单里点一份（本人那一份的 scope 是 self）。',
+          )
+        }
+        const answer = await callJson('wechat_profile_get', { scope: wanted })
+        if (!answer || typeof answer !== 'object' || typeof answer.content !== 'string') {
+          const err = new Error(`读画像「${wanted}」的答复认不出来（没有 content）`)
+          err.code = 'bad_response'
+          throw err
+        }
+        return answer
+      },
+    }
   }
 
   /**
