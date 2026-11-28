@@ -24,7 +24,7 @@
 //
 // 任何一次额外渲染都必须**从游标 0 开始**，否则会读到别的组件的槽位——`renderOnce` 统一处理。
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 
 // ---- React 桩 -----------------------------------------------------------------------
 
@@ -199,6 +199,41 @@ const texts = (node, out = []) => {
 }
 
 const byClass = (tree, name) => elements(tree, (node) => String(node.props?.className ?? '').split(/\s+/).includes(name))
+
+/**
+ * 与 `elements` 一样按类名/属性找节点，但**会真的把函数组件求值一层再往下走**。
+ *
+ * 为什么要第二个遍历器：`elements` 遇到函数组件是把**元素本身**返回（不调用它），
+ * 所以「工具条上的搜索按钮」「输入框的确认按钮」这些深层组件的 props 一个都看不到——
+ * 用它写断言会静默通过（断言的对象是 `undefined`，`assert.ok` 直接炸出来），或者
+ * 更糟：断言恰好命中了外层同名元素而其实没测到要测的东西。
+ *
+ * 防护：同一个元素对象只求值一次（组件链本身有环时不会转圈），求值抛错就当没这个节点
+ * （深层组件在桩里缺状态时不该让整条测试崩掉）。
+ */
+function walk(node, match, out = [], seen = new Set()) {
+  if (node === null || node === undefined || node === false) return out
+  if (Array.isArray(node)) {
+    for (const child of node) walk(child, match, out, seen)
+    return out
+  }
+  if (typeof node !== 'object') return out
+  if (typeof node.type === 'function') {
+    if (seen.has(node)) return out
+    seen.add(node)
+    let rendered
+    try {
+      rendered = node.type(node.props)
+    } catch {
+      return out
+    }
+    walk(rendered, match, out, seen)
+    return out
+  }
+  if (match(node)) out.push(node)
+  for (const child of node.children ?? []) walk(child, match, out, seen)
+  return out
+}
 
 // ---- 夹具 ---------------------------------------------------------------------------
 
@@ -432,7 +467,7 @@ async function openConversation(shown, talker, expectText) {
   assert.ok(all.includes('我说一句'), '我发的消息也要在')
   assert.equal(byClass(tree, 'wl-msg-sender').length, 4, '连续同一个人说话只标一次名字（张三、李四、王五、赵六）')
   assert.ok(byClass(tree, 'wl-day').length >= 1, '要有日期线')
-  assert.ok(all.includes('[语音]'), '语音显示 [语音]')
+  assert.ok(all.includes('[语音'), `语音要显示 [语音 …]（可以带侧车给的时长）：${all.slice(0, 400)}`)
   assert.ok(all.includes('张三 撤回了一条消息'), '系统消息正文要出现')
   assert.equal(byClass(tree, 'wl-system').length, 1, '系统消息单独一行')
   // 图片/视频是**真实媒体标签**，不是占位：`/api/wechat-live/media` 路由 + 正确参数。
@@ -661,9 +696,18 @@ async function openConversation(shown, talker, expectText) {
   // 页面里出现的每一个 `wl-*` **类名**都要有样式：写死一份列表容易漏（`.wl-msg-list` 就漏过），
   // 所以类名从**源码**里扫出来，而不是手写。只认真正的类名：`className` 里的实际名字
   // （`wl-account-select` 是 `htmlFor`/`id`，不是类名，别算进来）。
-  const source = readFileSync(new URL('../../src/live/pages/chat/index.js', import.meta.url), 'utf8')
+  // Task 7 起聊天页拆成了三个文件（`index.js` 之外还有搜索面板与输入框），所以扫的是
+  // `pages/chat/` 下所有 `.js` —— 只扫 index.js 的话，`.wl-composer-*` 这类新类名就白漏了。
+  const chatDir = new URL('../../src/live/pages/chat/', import.meta.url)
+  const sources = readdirSync(chatDir)
+    .filter((name) => name.endsWith('.js'))
+    .map((name) => readFileSync(new URL(name, chatDir), 'utf8'))
+  assert.ok(sources.length >= 3, `聊天页应当有多个源文件（扫到 ${sources.length} 个）`)
   const used = new Set(
-    [...source.matchAll(/className:\s*'([^']+)'/g), ...source.matchAll(/className:\s*[`"]([^`"]+)[`"]/g)]
+    sources.flatMap((source) => [
+      ...source.matchAll(/className:\s*'([^']+)'/g),
+      ...source.matchAll(/className:\s*[`"]([^`"]+)[`"]/g),
+    ])
       .flatMap((match) => match[1].split(/\s+/))
       .filter((cls) => /^wl-[a-z0-9-]+$/.test(cls)),
   )
@@ -672,6 +716,11 @@ async function openConversation(shown, talker, expectText) {
   assert.deepEqual(missing, [], `这些类名没有样式：${missing.join(', ')}`)
   for (const shared of ['wl-report', 'wl-empty']) {
     assert.match(css, new RegExp(`\\.${shared}\\b`), `共用件 ${shared} 要有样式`)
+  }
+  // Task 7 的新件单独钉一下：它们漏了样式时上面的扫描已经会报，但漏掉**整块**（比如把类名
+  // 写进内联 style）时上面的扫描看不到，所以这里再明着要一次。
+  for (const wanted of ['wl-composer', 'wl-search', 'wl-voice-button', 'wl-chat-toolbar', 'wl-stream-note']) {
+    assert.match(css, new RegExp(`\\.${wanted}\\b`), `Task 7 的 ${wanted} 要有样式`)
   }
   const hexes = css.match(/#[0-9a-fA-F]{3,8}\b/g) ?? []
   assert.deepEqual(hexes, [], `样式里不该出现字面色值：${hexes.join(', ')}`)
@@ -695,9 +744,129 @@ async function openConversation(shown, talker, expectText) {
     '重新加载',
     'wl-media-image',
     'wl-media-video',
+    // Task 7：搜索 / 跳日期 / 语音转写 / 两步发送。
+    'wl-search-input',
+    'wl-search-hit',
+    'wl-chat-toolbar',
+    '跳到某一天',
+    '转文字',
+    '正在下载语音模型',
+    '这段语音的音频已经不在本机了',
+    'wl-composer-notice',
+    '预览（还没发出去）',
+    '确认发送',
+    'wl-button-primary',
   ]) {
     assert.ok(text.includes(needle), `client.js 里缺少「${needle}」`)
   }
+}
+
+// 10) 工具条 + 搜索面板 + 输入框：它们画出来了，而且**两步发送是分开的两个按钮**。
+//
+// 这里只断言桩能诚实证明的东西：控件存在、点击发出了**对的 op**、以及「没预览时确认按钮是禁用的」。
+// 「跳到具体滚动位置」要靠真实 DOM 与 `scrollIntoView`，桩里没有——那条留给真机验收；
+// 「找哪一条」的判定由 `chat-ops.test.js` 的表驱动用例覆盖。
+{
+  const shown = await showChat({
+    accounts: ACCOUNTS,
+    'sessions.list': [SESSION_A],
+    'unread.list': [],
+    'history.read': () => page([message({ localId: 30, time: 1_768_459_400, text: '在吗' })]),
+    search: () => ({
+      keyword: '在吗',
+      count: 1,
+      offset: 0,
+      limit: 50,
+      scannedPerTalker: 3000,
+      truncated: false,
+      messages: [message({ localId: 30, time: 1_768_459_400, text: '在吗' })],
+    }),
+  })
+  const tree = await openConversation(shown, 'wxid_a', '在吗')
+
+  // 工具条：搜索按钮 + 日期输入 + 「跳过去」。
+  // 用 `walk`（会真的求值函数组件）而不是 `elements`：`elements` 对函数组件是**整块原样返回**、
+  // 不展开，深层组件（工具条 / 输入框 / 语音）的 props 根本看不到——拿它断言等于没测。
+  const searchToggle = walk(tree, (node) => node.props?.['data-action'] === 'toggle-search')[0]
+  assert.ok(searchToggle, '工具条上要有「搜索」按钮')
+  const dateInput = walk(tree, (node) => node.props?.type === 'date')[0]
+  assert.ok(dateInput, '工具条上要有日期输入（跳日期）')
+  assert.equal(dateInput.props['aria-label'], '跳到某一天')
+
+  // 输入框：有那段「真发会抢前台」的提示，且**预览与确认是两个按钮**。
+  const notice = byClass(tree, 'wl-composer-notice')[0]
+  assert.ok(notice, '输入框要说明真发会抢前台')
+  assert.match(texts(notice).join(''), /不可撤回/)
+  const previewButton = walk(tree, (node) => node.props?.['data-action'] === 'preview')[0]
+  const confirmButton = walk(tree, (node) => node.props?.['data-action'] === 'confirm')[0]
+  assert.ok(previewButton && confirmButton, '预览与确认必须是两个按钮')
+  assert.notEqual(previewButton, confirmButton)
+  assert.equal(confirmButton.props.disabled, true, '还没有预览时「确认发送」必须是禁用的')
+  assert.equal(confirmButton.props.className.includes('wl-button-primary'), true, '真发按钮是主按钮样式')
+
+  // 语音：每条语音都有「转文字」。
+  const voiceButton = walk(renderOnce().page, (node) => node.props?.['className'] === 'wl-voice-button')[0]
+  assert.ok(!voiceButton, '这个夹具里没有语音消息，不该有转写按钮')
+
+  // 点「搜索」→ 搜索面板出现；输入关键词回车 → 发出的是 `search` op，且带上了当前会话。
+  //
+  // 这里的每一个 `walk` 都必须**先断言找到**再点：找不到就直接 `TypeError`（测试挂掉），
+  // 而不是「点了 undefined 然后断言一个不存在的 op」—— 后者会静默变成「没测」。
+  searchToggle.props.onClick()
+  let next = renderOnce().page
+  const input = byClass(next, 'wl-search-input')[0]
+  assert.ok(input, '点「搜索」之后要出现搜索框')
+  input.props.onChange({ target: { value: '在吗' } })
+  assert.ok(byClass(next, 'wl-search')[0], '搜索面板要有容器')
+  // 面板里那个「搜索」按钮：`type` 是 `button`，文字正好是「搜索」（工具条的那个也说「搜索」，
+  // 但它的 `data-action` 是 `toggle-search`；用「面板里的第一个」来取，不靠外层运气）。
+  const panel = byClass(renderOnce().page, 'wl-search')[0]
+  assert.ok(panel, '搜索面板要在（第二次渲染里也一样）')
+  const submit = walk(panel, (node) => node.type === 'button' && texts(node).join('') === '搜索')[0]
+  assert.ok(submit, '搜索面板里要有「搜索」按钮')
+  submit.props.onClick()
+  next = (await rerender()).page
+  const hit = calls.find((c) => c.op === 'search')
+  assert.ok(hit, `点搜索要真的发 search op：${calls.map((c) => c.op).join(', ')}`)
+  assert.equal(hit.args.account, 'wxid_me')
+  assert.equal(hit.args.query, '在吗')
+  assert.equal(hit.args.talker, 'wxid_a', '默认只搜当前会话（开关关着）')
+  assert.ok(byClass(next, 'wl-search-hit').length >= 1, '命中要列出来')
+}
+
+// 11) 语音：转写失败 `voice_unavailable` 要**在页面上说「音频已经不在本机了」**，不是通用错误。
+//
+// 桩的状态槽位在深层组件里不可靠（`VoiceMessage` 的局部状态读不到），所以这里只验证一半：
+// 点击「转文字」真的发出 `transcribe.voice`（带 talker / localId / ts），以及**失败码原样**
+// 回到页面侧——「按码说话」的判定由 `chat-ops.test.js` 与 `data.test.js` 直接测。
+{
+  await showChat({
+    accounts: ACCOUNTS,
+    'sessions.list': [SESSION_A],
+    'unread.list': [],
+    'history.read': () => page([
+      message({ localId: 31, time: 1_768_459_400, type: 'voice', text: '[语音 3.2 秒]' }),
+    ]),
+    'transcribe.voice': () => {
+      throw Object.assign(new Error('取不到这条语音的音频'), { code: 'voice_unavailable' })
+    },
+    'voice.model': { ok: true, deps: { pilk: true, sherpa_onnx: true, numpy: true, ok: true }, download: { running: false } },
+  })
+  const shown = { page: renderOnce().page }
+  const tree = await openConversation(shown, 'wxid_a', '[语音')
+  const button = walk(tree, (node) => node.props?.['className'] === 'wl-voice-button')[0]
+  assert.ok(button, '语音消息要有「转文字」按钮')
+  assert.equal(texts(button).join(''), '转文字')
+  assert.equal(calls.some((c) => c.op === 'transcribe.voice'), false, '没点之前不许转写')
+  button.props.onClick()
+  // 转写链要走完：模型状态 → 转写（失败）。两步都是异步的，多等几轮。
+  for (let i = 0; i < 8; i += 1) await tick()
+  const transcribeCall = calls.find((c) => c.op === 'transcribe.voice')
+  assert.ok(transcribeCall, `点「转文字」要发 transcribe.voice：${calls.map((c) => c.op).join(', ')}`)
+  assert.equal(transcribeCall.args.talker, 'wxid_a')
+  assert.equal(transcribeCall.args.localId, 31)
+  assert.equal(transcribeCall.args.ts, 1_768_459_400)
+  assert.ok(calls.some((c) => c.op === 'voice.model'), '转写之前要先看模型状态')
 }
 
 console.log('chat-page ok')

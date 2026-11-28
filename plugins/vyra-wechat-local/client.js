@@ -48,7 +48,7 @@ __export(entry_exports, {
 module.exports = __toCommonJS(entry_exports);
 
 // src/live/styles.css
-var styles_default = "/* \u5FAE\u4FE1 Live \u9762\u677F\u7684\u6837\u5F0F\u3002\n *\n * \u89C4\u5219\uFF1A**\u53EA\u7528 DSH \u4E3B\u9898\u4EE4\u724C**\uFF08--dsw-alias-* / --dsw-elevation-* / --dsw-radius-* /\n * --dsw-font-family\uFF09\uFF0C\u4E0D\u5199\u5B57\u9762\u8272\u503C\u2014\u2014\u4EAE/\u6697\u4E3B\u9898\u8DDF\u7740\u5BBF\u4E3B\u8D70\uFF0C\u4E5F\u4E0D\u590D\u523B WeFlow \u7684\u73BB\u7483\u62DF\u6001\u3002\n *\n * \u6BCF\u4E2A\u7C7B\u540D\u90FD\u4EE5 `wl-` \u5F00\u5934\uFF1A\u63D2\u4EF6\u6837\u5F0F\u6CE8\u5165\u5230\u5BBF\u4E3B\u540C\u4E00\u4E2A document \u91CC\uFF0C\u77ED\u7C7B\u540D\u4F1A\u649E\u8F66\u3002\n *\n * \u5173\u4E8E\u300C\u9009\u4E2D\u6001\u5B9E\u5FC3\u300D\u7528\u7684\u4EE4\u724C\uFF1A\u8BBE\u8BA1\u7A3F\u5199\u7684\u662F --dsw-alias-fill-accent / -fill-on-accent /\n * -fill-hover\uFF0C\u4F46\u5F53\u524D DSH \u6784\u5EFA\u91CC\u6CA1\u6709\u8FD9\u4E09\u4E2A\uFF08`--dsw-alias-fill-*` \u53EA\u6709 l1 / l2 /\n * tsp-secondary\uFF09\u3002\u6240\u4EE5\u6539\u7528\u5BBF\u4E3B\u300C\u4E3B\u6309\u94AE\u300D\u81EA\u5DF1\u90A3\u5957\uFF1A--dsw-alias-button-primary-fill +\n * --dsw-alias-label-primary-foreground\uFF08\u5BBF\u4E3B\u6309\u94AE\u5C31\u662F\u8FD9\u4E24\u4E2A\u6210\u5BF9\u4F7F\u7528\uFF09\uFF0C\u60AC\u505C\u7528\n * --dsw-alias-interactive-bg-hover\u3002\u4E09\u5904\u90FD\u662F\u771F\u5B9E\u5B58\u5728\u7684\u4EE4\u724C\uFF0C\u89C1\u4EFB\u52A1\u62A5\u544A\u3002\n */\n\n.wl-root {\n  display: flex;\n  flex-direction: column;\n  height: 100%;\n  min-height: 0;\n  min-width: 0;\n  box-sizing: border-box;\n  background: var(--dsw-alias-bg-base);\n  color: var(--dsw-alias-label-primary);\n  font-family: var(--dsw-font-family);\n}\n\n/* \u2500\u2500 \u9876\u680F / \u5E95\u680F \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-bar {\n  display: flex;\n  align-items: center;\n  gap: 12px;\n  flex: none;\n  padding: 8px 12px;\n  min-width: 0;\n}\n\n.wl-bar-top {\n  border-bottom: 1px solid var(--dsw-alias-border-l1);\n}\n\n.wl-bar-bottom {\n  border-top: 1px solid var(--dsw-alias-border-l1);\n}\n\n.wl-spacer {\n  flex: 1 1 auto;\n  min-width: 0;\n}\n\n/* \u6A2A\u5411\u80F6\u56CA\u5BFC\u822A\uFF1A\u5E95\u662F\u80F6\u56CA\uFF0C\u9009\u4E2D\u9879\u5B9E\u5FC3\u3002 */\n.wl-nav {\n  display: flex;\n  align-items: center;\n  gap: 2px;\n  min-width: 0;\n  padding: 2px;\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-2);\n  overflow-x: auto;\n  scrollbar-width: none;\n}\n\n.wl-nav::-webkit-scrollbar {\n  display: none;\n}\n\n.wl-nav-item {\n  flex: none;\n  padding: 4px 10px;\n  border: 0;\n  border-radius: var(--dsw-radius-md);\n  background: transparent;\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 13px;\n  line-height: 20px;\n  white-space: nowrap;\n  cursor: pointer;\n  transition: background-color .12s ease, color .12s ease;\n}\n\n.wl-nav-item:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-nav-item:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n/* \u9009\u4E2D\uFF1A\u5B9E\u5FC3\u3002\u5BBF\u4E3B\u4E3B\u6309\u94AE\u5C31\u662F\u300C\u8FD9\u4E2A\u5E95 + \u8FD9\u4E2A\u524D\u666F\u300D\u6210\u5BF9\u4F7F\u7528\u3002 */\n.wl-nav-item[aria-current='page'] {\n  background: var(--dsw-alias-button-primary-fill);\n  color: var(--dsw-alias-label-primary-foreground);\n  font-weight: 500;\n}\n\n.wl-nav-item[aria-current='page']:hover {\n  background: var(--dsw-alias-button-primary-fill);\n  color: var(--dsw-alias-label-primary-foreground);\n}\n\n/* \u2500\u2500 \u53F3\u4E0A\u89D2\u7684\u300C\u8D26\u53F7\u25BE\u300D\u300C\u2699\u300D\u5360\u4F4D \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-actions {\n  display: flex;\n  align-items: center;\n  gap: 4px;\n  flex: none;\n}\n\n.wl-iconbutton {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  height: 28px;\n  padding: 0 8px;\n  border: 0;\n  border-radius: var(--dsw-radius-md);\n  background: transparent;\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 13px;\n  line-height: 20px;\n  white-space: nowrap;\n  cursor: pointer;\n}\n\n.wl-iconbutton:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-iconbutton:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n/* \u2500\u2500 \u4E2D\u95F4\u9875\u9762\u5BB9\u5668 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-content {\n  flex: 1 1 auto;\n  min-height: 0;\n  min-width: 0;\n  overflow: auto;\n  padding: 16px;\n}\n\n.wl-placeholder {\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  min-height: 100%;\n  min-width: 0;\n}\n\n.wl-placeholder-text {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 13px;\n  line-height: 20px;\n}\n\n/* \u2500\u2500 \u6574\u5C4F\u8986\u76D6\u5C42\uFF08shell.overlay \u5EA7\u4F4D\uFF1B\u5E73\u65F6\u4E0D\u6E32\u67D3\uFF09 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-theater {\n  background: var(--dsw-alias-bg-overlay);\n}\n\n/* \u2500\u2500 \u53F3\u4E0B\u89D2\u72B6\u6001\u706F \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-status {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  flex: none;\n  height: 24px;\n  padding: 0 8px;\n  border: 0;\n  border-radius: 999px;\n  background: transparent;\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 12px;\n  line-height: 18px;\n  white-space: nowrap;\n  cursor: pointer;\n}\n\n.wl-status:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.wl-status-dot {\n  width: 8px;\n  height: 8px;\n  border-radius: 50%;\n  flex: none;\n  background: var(--wl-status-color);\n}\n\n/* \u4E09\u6863\u989C\u8272\u90FD\u53D6\u5BBF\u4E3B\u7684\u72B6\u6001\u4EE4\u724C\uFF1A\u7EFF=\u5DF2\u8FDE\u63A5 / \u9EC4=\u964D\u7EA7 / \u7EA2=\u672A\u8FDE\u63A5\u3002 */\n.wl-status[data-tone='ok'] {\n  --wl-status-color: var(--dsw-alias-state-success-primary);\n}\n\n.wl-status[data-tone='warn'] {\n  --wl-status-color: var(--dsw-alias-state-warn-primary);\n}\n\n.wl-status[data-tone='off'] {\n  --wl-status-color: var(--dsw-alias-state-error-primary);\n}\n\n/* \u2500\u2500 \u901A\u7528\u5C0F\u4EF6\uFF1A\u6309\u94AE\u3001\u9009\u62E9\u6846\u3001\u5931\u8D25\u63D0\u793A\u3001\u7A7A\u72B6\u6001 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u9875\u9762\u7EA7\u7684\u5931\u8D25\u4E0E\u7A7A\u7ED3\u679C\u5404\u5199\u4E00\u5957\u662F\u6700\u5BB9\u6613\u51FA\u300C\u6709\u7684\u9875\u9762\u628A\u73AF\u5883\u95EE\u9898\u5199\u6210\u7A7A\u5217\u8868\u300D\u7684\u5730\u65B9\uFF0C\n * \u6240\u4EE5 `wl-report` / `wl-empty` \u662F**\u5168\u63D2\u4EF6\u5171\u7528**\u7684\uFF1A\u5931\u8D25\uFF08\u771F\u9519\u3001\u8981\u5904\u7406\uFF09\u8D70\u524D\u8005\uFF0C\n * \u7A7A\u7ED3\u679C\uFF08\u771F\u6CA1\u6709\uFF09\u8D70\u540E\u8005\uFF0C\u4E24\u8005\u6837\u5F0F\u660E\u663E\u4E0D\u540C\u3002\n */\n\n.wl-button {\n  align-self: flex-start;\n  height: 28px;\n  padding: 0 12px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  font-size: 13px;\n  line-height: 20px;\n  cursor: pointer;\n}\n\n.wl-button:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.wl-button:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n.wl-select {\n  height: 28px;\n  padding: 0 6px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  font-size: 13px;\n}\n\n/* \u5931\u8D25\uFF1A\u6807\u9898\uFF08\u7ED3\u8BBA\uFF09+ \u63D0\u793A\uFF08\u4E0B\u4E00\u6B65\uFF09+ \u539F\u59CB\u62A5\u9519\uFF08\u5C0F\u5B57\uFF09\u3002\u73AF\u5883\u7C7B\u4E0E\u5176\u5B83\u9519\u540C\u6837\u5F0F\uFF0C\u53EA\u5728\n * `data-tone` \u4E0A\u7559\u4E2A\u94A9\u5B50\uFF08\u4E24\u8005\u5BF9\u7528\u6237\u7684\u542B\u4E49\u4E0D\u540C\uFF0C\u4F46\u73B0\u5728\u90FD\u8BE5\u88AB\u770B\u89C1\uFF09\u3002 */\n.wl-report {\n  display: flex;\n  flex-direction: column;\n  align-items: flex-start;\n  gap: 6px;\n  max-width: 640px;\n  margin: 8px auto;\n  padding: 12px 14px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-left: 3px solid var(--dsw-alias-state-error-primary);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-1);\n}\n\n.wl-report[data-tone='env'] {\n  border-left-color: var(--dsw-alias-state-warn-primary);\n}\n\n.wl-report-inline {\n  margin: 4px 0;\n}\n\n.wl-report-title {\n  margin: 0;\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  font-weight: 600;\n  line-height: 20px;\n}\n\n.wl-report-hint {\n  margin: 0;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n/* \u539F\u59CB\u62A5\u9519\uFF1A\u4E0D\u6362\u884C\u7684\u957F\u4E32\uFF08`ERROR: EnvError: \u2026`\u3001\u8DEF\u5F84\uFF09\u5FC5\u987B\u80FD\u6298\u884C\u3002 */\n.wl-report-detail {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n  overflow-wrap: anywhere;\n  white-space: pre-wrap;\n}\n\n.wl-empty {\n  display: flex;\n  flex: 1 1 auto;\n  flex-direction: column;\n  align-items: center;\n  justify-content: center;\n  gap: 4px;\n  min-height: 120px;\n  padding: 24px 16px;\n  text-align: center;\n}\n\n.wl-empty-text {\n  margin: 0;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 13px;\n  line-height: 20px;\n}\n\n.wl-empty-hint {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n/* \u2500\u2500 \u804A\u5929\u9875 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u7ED3\u6784\uFF1A\u8D26\u53F7\u884C\uFF08\u53EF\u9009\uFF09+ \u4E24\u680F\uFF08\u4F1A\u8BDD\u5217\u8868 | \u6D88\u606F\u6D41\uFF09\u3002\u4E24\u680F\u90FD\u81EA\u5DF1\u6EDA\uFF0C\u5916\u5C42\u4E0D\u6EDA\u2014\u2014\n * \u6D88\u606F\u6D41\u8981\u80FD\u72EC\u7ACB\u76D1\u542C\u81EA\u5DF1\u7684\u6EDA\u52A8\u53BB\u7FFB\u66F4\u65E9\u7684\u9875\u3002\n */\n\n.wl-chat {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  height: 100%;\n  min-height: 0;\n  min-width: 0;\n}\n\n.wl-chat-banner {\n  flex: none;\n}\n\n.wl-account-bar {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  flex: none;\n  min-height: 28px;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-account-label {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.wl-account-name {\n  color: var(--dsw-alias-label-primary);\n  font-weight: 500;\n}\n\n.wl-account-muted {\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.wl-account-error {\n  color: var(--dsw-alias-state-error-primary);\n  overflow-wrap: anywhere;\n}\n\n.wl-chat-body {\n  display: flex;\n  flex: 1 1 auto;\n  gap: 8px;\n  min-height: 0;\n  min-width: 0;\n}\n\n.wl-pane {\n  display: flex;\n  flex-direction: column;\n  min-height: 0;\n  min-width: 0;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-1);\n}\n\n.wl-conv-pane {\n  flex: 0 0 280px;\n  overflow-y: auto;\n  padding: 4px;\n}\n\n.wl-stream-pane {\n  flex: 1 1 auto;\n  overflow: hidden;\n}\n\n/* \u4F1A\u8BDD\u4E00\u884C\uFF1A\u5934\u50CF + \u540D\u5B57/\u9884\u89C8 + \u672A\u8BFB\u70B9\u3002 */\n.wl-conv {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  width: 100%;\n  padding: 8px;\n  border: 0;\n  border-radius: var(--dsw-radius-md);\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  text-align: left;\n  cursor: pointer;\n}\n\n.wl-conv:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.wl-conv:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: -2px;\n}\n\n.wl-conv[aria-current='true'] {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.wl-avatar {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  flex: none;\n  width: 32px;\n  height: 32px;\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-3);\n  color: var(--dsw-alias-label-secondary);\n  font-size: 14px;\n  font-weight: 500;\n}\n\n/* \u7FA4\u7684\u89D2\u6807\u8FA8\u8BC6\uFF1A\u65B9\u89D2\u3002\u771F\u5934\u50CF\u63A5\u5165\u540E\u8FD9\u5C42\u4ECD\u5728\uFF08\u4F5C\u4E3A\u5360\u4F4D\u5E95\u8272\uFF09\u3002 */\n.wl-avatar[data-group='true'] {\n  border-radius: var(--dsw-radius-sm);\n}\n\n.wl-conv-main {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  flex: 1 1 auto;\n  min-width: 0;\n}\n\n.wl-conv-head {\n  display: flex;\n  align-items: baseline;\n  gap: 6px;\n  min-width: 0;\n}\n\n.wl-conv-name {\n  flex: 1 1 auto;\n  min-width: 0;\n  overflow: hidden;\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  font-weight: 500;\n  line-height: 18px;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.wl-conv-time {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-conv-last {\n  overflow: hidden;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.wl-conv-badge {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  flex: none;\n  min-width: 18px;\n  height: 18px;\n  padding: 0 5px;\n  border-radius: 999px;\n  background: var(--dsw-alias-state-error-primary);\n  color: var(--dsw-alias-label-primary-foreground);\n  font-size: 11px;\n  line-height: 1;\n}\n\n/* \u6D88\u606F\u6D41\uFF1A\u6807\u9898\u56FA\u5B9A\u5728\u9876\u4E0A\uFF0C\u6B63\u6587\u81EA\u5DF1\u6EDA\u3002 */\n.wl-stream-title {\n  flex: none;\n  padding: 8px 12px;\n  border-bottom: 1px solid var(--dsw-alias-border-l1);\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  font-weight: 600;\n  line-height: 20px;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n/* `column-reverse` \u8BA9\u6EDA\u52A8\u6761 0 \u4F4D\u7F6E = \u6700\u65E7\uFF08\u89C6\u89C9\u9876\u7AEF\uFF09\uFF0CDOM \u91CC\u7B2C\u4E00\u9879\u4E5F\u8D34\u7740\u9876\u7AEF\u3002 */\n.wl-stream {\n  display: flex;\n  flex: 1 1 auto;\n  flex-direction: column-reverse;\n  gap: 2px;\n  min-height: 0;\n  padding: 8px 12px 12px;\n  overflow-y: auto;\n}\n\n.wl-stream-head {\n  padding: 8px 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n  text-align: center;\n}\n\n/* \u65E5\u671F\u7EBF\uFF1A\u4E00\u6574\u6761\u5C45\u4E2D\u7684\u5C0F\u7070\u5B57\uFF0C\u4E0A\u4E0B\u7559\u767D\u3002 */\n.wl-day {\n  display: flex;\n  justify-content: center;\n  padding: 8px 0 4px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n/*\n * \u6D88\u606F\u5217\u8868\u5BB9\u5668\u3002\u5B83**\u4E0D\u80FD**\u7701\uFF1A`column-reverse` \u4F1A\u628A\u76F4\u63A5\u5B50\u9879\uFF08\u5C31\u662F\u5B83\uFF09\u5148\u6309 DOM \u987A\u5E8F\u6392\u3001\n * \u518D\u628A\u6574\u5757\u8D34\u5230\u5E95\u2014\u2014\u6CA1\u6709\u8FD9\u4E00\u5C42\uFF0C\u6BCF\u6761\u6D88\u606F\u662F `.wl-stream` \u7684\u76F4\u63A5\u5B50\u9879\uFF0C\u987A\u5E8F\u5C31\u662F\u300C\u6700\u65B0\u5728\u6700\u4E0A\u9762\u300D\u3002\n * \u6240\u4EE5\u8FD9\u4E00\u5C42\u662F\u7ED9\u6D88\u606F\u4EEC\u4E00\u4E2A**\u6B63\u5E38\u65B9\u5411**\u7684\u5BB9\u5668\uFF0C\u6EDA\u52A8\u65B9\u5411\u7531 `.wl-stream` \u8D1F\u8D23\u3002\n */\n.wl-msg-list {\n  display: flex;\n  flex-direction: column;\n}\n\n/* \u4E00\u6761\u6D88\u606F\uFF1A\u5DE6\uFF08\u5BF9\u65B9\uFF09/ \u53F3\uFF08\u6211\uFF09\u3002 */\n.wl-msg-row {\n  display: flex;\n  flex-direction: column;\n  align-items: stretch;\n}\n\n.wl-msg {\n  display: flex;\n  align-items: flex-start;\n  gap: 8px;\n  padding: 2px 0;\n}\n\n.wl-msg-row[data-mine='true'] .wl-msg {\n  flex-direction: row-reverse;\n}\n\n.wl-msg-clock {\n  flex: none;\n  width: 38px;\n  padding-top: 6px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 14px;\n  text-align: center;\n  font-variant-numeric: tabular-nums;\n}\n\n.wl-msg-bubble {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  max-width: min(560px, 78%);\n  padding: 6px 10px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n}\n\n/* \u6211\u53D1\u7684\uFF1A\u5B9E\u5FC3\u5E95\u3002\u5BBF\u4E3B\u4E3B\u6309\u94AE\u5C31\u662F\u300C\u8FD9\u4E2A\u5E95 + \u8FD9\u4E2A\u524D\u666F\u300D\u6210\u5BF9\u4F7F\u7528\uFF08\u540C\u9876\u680F\u9009\u4E2D\u6001\uFF09\u3002 */\n.wl-msg-row[data-mine='true'] .wl-msg-bubble {\n  background: var(--dsw-alias-button-primary-fill);\n  border-color: transparent;\n  color: var(--dsw-alias-label-primary-foreground);\n}\n\n.wl-msg-row[data-mine='true'] .wl-msg-sender,\n.wl-msg-row[data-mine='true'] .wl-msg-truncated {\n  color: var(--dsw-alias-label-primary-foreground);\n  opacity: 0.8;\n}\n\n.wl-msg-sender {\n  color: var(--dsw-alias-label-secondary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-msg-text {\n  font-size: 13px;\n  line-height: 20px;\n  overflow-wrap: anywhere;\n  white-space: pre-wrap;\n}\n\n/* \u957F\u6D88\u606F\u63A5\u4E0D\u5168\u65F6\uFF1A\u6B63\u6587\u540E\u9762\u8DDF\u4E00\u53E5\u300C\u8FD8\u6709 N \u5B57\u672A\u8BFB\u5230\u300D\uFF08\u5168\u6587\u65F6\u8FD9\u4E00\u53E5\u4E0D\u51FA\u73B0\uFF09\u3002 */\n.wl-msg-truncated {\n  display: block;\n  margin-top: 2px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-msg-voice,\n.wl-msg-other {\n  color: var(--dsw-alias-label-secondary);\n}\n\n/* \u5A92\u4F53\uFF1A\u56FE\u7247\u662F <img>\u3001\u89C6\u9891\u662F\u5E26\u63A7\u4EF6\u7684 <video>\uFF08\u5B57\u8282\u8D70 /api/wechat-live/media\uFF0C\u652F\u6301 Range\uFF09\u3002\n *\n * \u4E24\u6761\u786C\u89C4\u77E9\uFF1A\n *   1. **\u5931\u8D25\u5FC5\u987B\u6709\u53EF\u89C1\u7684\u6846**\u2014\u2014\u4E00\u5F20 0\xD70 \u7684\u9519\u8BEF\u5BF9\u7528\u6237\u7B49\u4E8E\u300C\u4EC0\u4E48\u90FD\u6CA1\u53D1\u751F\u300D\uFF0C\u6BD4\u62A5\u9519\u66F4\u7CDF\uFF1B\n *   2. \u52A0\u8F7D\u4E2D\u7684\u56FE\u7247\u5148\u5360\u4E00\u4E2A\u4F4D\u7F6E\uFF08`min-height`\uFF09\uFF0C\u907F\u514D\u5386\u53F2\u7FFB\u5F00\u65F6\u6574\u9875\u8DF3\u52A8\u3002\n */\n.wl-media {\n  display: flex;\n  flex-direction: column;\n  align-items: flex-start;\n  gap: 4px;\n  min-width: 160px;\n  max-width: 320px;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n/* \u89C6\u9891\u8981\u81EA\u5DF1\u7684\u5C3A\u5BF8\uFF1A`.wl-media` \u7684 `min-width: 160px` \u653E\u8FDB 78% \u5BBD\u7684\u6C14\u6CE1\u91CC\u53EA\u5269 ~154px\uFF0C\n * \u518D\u88AB `max-height: 320px` \u4E00\u538B\uFF0C\u753B\u9762\u5C31\u88AB\u4FE1\u7BB1\u5316\u6210\u4E00\u6761\u7AD6\u6761\u3002\u7ED9\u5B83\u4E00\u6761**\u66F4\u5BBD\u7684\u57FA\u51C6**\u4E0E\n * 16:9 \u7684 `aspect-ratio`\uFF0C\u5148\u5360\u597D\u4F4D\u7F6E\uFF0C\u52A0\u8F7D\u5B8C\u4E5F\u4E0D\u4F1A\u8DF3\u3002 */\n.wl-media[data-kind='video'] {\n  width: min(420px, 100%);\n  max-width: 100%;\n}\n\n.wl-media-video {\n  display: block;\n  width: 100%;\n  aspect-ratio: 16 / 9;\n  max-height: 320px;\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  object-fit: contain;\n}\n\n.wl-media-image {\n  display: block;\n  max-width: 100%;\n  max-height: 320px;\n  min-height: 48px;\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  object-fit: contain;\n}\n\n/* \u5931\u8D25\u5757\uFF1A\u4E0E `wl-report` \u540C\u4E00\u5957\u6837\u5F0F\uFF0C\u8FD9\u91CC\u53EA\u628A\u5B83\u585E\u8FDB\u6C14\u6CE1\u5BBD\u5EA6\u91CC\uFF0C\u5E76\u7ED9\u4E00\u4E2A\u6700\u5C0F\u9AD8\u5EA6\u2014\u2014\n * \u65E0\u8BBA\u6B63\u6587\u591A\u77ED\uFF0C\u5931\u8D25\u90FD\u5360\u4E00\u5757\u770B\u5F97\u89C1\u7684\u533A\u57DF\uFF08`wl-report` \u672C\u8EAB\u662F auto \u9AD8\u5EA6\uFF09\u3002 */\n.wl-media-failed {\n  width: 100%;\n  min-height: 72px;\n  margin: 0;\n  padding: 10px 12px;\n  box-sizing: border-box;\n}\n\n.wl-media-meta {\n  color: var(--dsw-alias-label-tertiary);\n  font-family: monospace;\n  font-size: 11px;\n  overflow-wrap: anywhere;\n}\n\n/* \u7CFB\u7EDF\u6D88\u606F\uFF1A\u5C45\u4E2D\u7684\u4E00\u6761\u7070\u884C\uFF08\u64A4\u9500\u3001\u5165\u7FA4\u3001\u62CD\u4E00\u62CD\uFF09\u3002 */\n.wl-msg-row[data-kind='system'] {\n  align-items: center;\n  padding: 4px 0;\n}\n\n.wl-system {\n  display: inline-flex;\n  align-items: baseline;\n  gap: 6px;\n  max-width: 86%;\n  padding: 2px 10px;\n  border-radius: 999px;\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n  text-align: center;\n}\n\n.wl-system-clock {\n  flex: none;\n  font-size: 11px;\n  font-variant-numeric: tabular-nums;\n}\n\n.wl-system-text {\n  overflow-wrap: anywhere;\n}\n\n";
+var styles_default = "/* \u5FAE\u4FE1 Live \u9762\u677F\u7684\u6837\u5F0F\u3002\n *\n * \u89C4\u5219\uFF1A**\u53EA\u7528 DSH \u4E3B\u9898\u4EE4\u724C**\uFF08--dsw-alias-* / --dsw-elevation-* / --dsw-radius-* /\n * --dsw-font-family\uFF09\uFF0C\u4E0D\u5199\u5B57\u9762\u8272\u503C\u2014\u2014\u4EAE/\u6697\u4E3B\u9898\u8DDF\u7740\u5BBF\u4E3B\u8D70\uFF0C\u4E5F\u4E0D\u590D\u523B WeFlow \u7684\u73BB\u7483\u62DF\u6001\u3002\n *\n * \u6BCF\u4E2A\u7C7B\u540D\u90FD\u4EE5 `wl-` \u5F00\u5934\uFF1A\u63D2\u4EF6\u6837\u5F0F\u6CE8\u5165\u5230\u5BBF\u4E3B\u540C\u4E00\u4E2A document \u91CC\uFF0C\u77ED\u7C7B\u540D\u4F1A\u649E\u8F66\u3002\n *\n * \u5173\u4E8E\u300C\u9009\u4E2D\u6001\u5B9E\u5FC3\u300D\u7528\u7684\u4EE4\u724C\uFF1A\u8BBE\u8BA1\u7A3F\u5199\u7684\u662F --dsw-alias-fill-accent / -fill-on-accent /\n * -fill-hover\uFF0C\u4F46\u5F53\u524D DSH \u6784\u5EFA\u91CC\u6CA1\u6709\u8FD9\u4E09\u4E2A\uFF08`--dsw-alias-fill-*` \u53EA\u6709 l1 / l2 /\n * tsp-secondary\uFF09\u3002\u6240\u4EE5\u6539\u7528\u5BBF\u4E3B\u300C\u4E3B\u6309\u94AE\u300D\u81EA\u5DF1\u90A3\u5957\uFF1A--dsw-alias-button-primary-fill +\n * --dsw-alias-label-primary-foreground\uFF08\u5BBF\u4E3B\u6309\u94AE\u5C31\u662F\u8FD9\u4E24\u4E2A\u6210\u5BF9\u4F7F\u7528\uFF09\uFF0C\u60AC\u505C\u7528\n * --dsw-alias-interactive-bg-hover\u3002\u4E09\u5904\u90FD\u662F\u771F\u5B9E\u5B58\u5728\u7684\u4EE4\u724C\uFF0C\u89C1\u4EFB\u52A1\u62A5\u544A\u3002\n */\n\n.wl-root {\n  display: flex;\n  flex-direction: column;\n  height: 100%;\n  min-height: 0;\n  min-width: 0;\n  box-sizing: border-box;\n  background: var(--dsw-alias-bg-base);\n  color: var(--dsw-alias-label-primary);\n  font-family: var(--dsw-font-family);\n}\n\n/* \u2500\u2500 \u9876\u680F / \u5E95\u680F \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-bar {\n  display: flex;\n  align-items: center;\n  gap: 12px;\n  flex: none;\n  padding: 8px 12px;\n  min-width: 0;\n}\n\n.wl-bar-top {\n  border-bottom: 1px solid var(--dsw-alias-border-l1);\n}\n\n.wl-bar-bottom {\n  border-top: 1px solid var(--dsw-alias-border-l1);\n}\n\n.wl-spacer {\n  flex: 1 1 auto;\n  min-width: 0;\n}\n\n/* \u6A2A\u5411\u80F6\u56CA\u5BFC\u822A\uFF1A\u5E95\u662F\u80F6\u56CA\uFF0C\u9009\u4E2D\u9879\u5B9E\u5FC3\u3002 */\n.wl-nav {\n  display: flex;\n  align-items: center;\n  gap: 2px;\n  min-width: 0;\n  padding: 2px;\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-2);\n  overflow-x: auto;\n  scrollbar-width: none;\n}\n\n.wl-nav::-webkit-scrollbar {\n  display: none;\n}\n\n.wl-nav-item {\n  flex: none;\n  padding: 4px 10px;\n  border: 0;\n  border-radius: var(--dsw-radius-md);\n  background: transparent;\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 13px;\n  line-height: 20px;\n  white-space: nowrap;\n  cursor: pointer;\n  transition: background-color .12s ease, color .12s ease;\n}\n\n.wl-nav-item:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-nav-item:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n/* \u9009\u4E2D\uFF1A\u5B9E\u5FC3\u3002\u5BBF\u4E3B\u4E3B\u6309\u94AE\u5C31\u662F\u300C\u8FD9\u4E2A\u5E95 + \u8FD9\u4E2A\u524D\u666F\u300D\u6210\u5BF9\u4F7F\u7528\u3002 */\n.wl-nav-item[aria-current='page'] {\n  background: var(--dsw-alias-button-primary-fill);\n  color: var(--dsw-alias-label-primary-foreground);\n  font-weight: 500;\n}\n\n.wl-nav-item[aria-current='page']:hover {\n  background: var(--dsw-alias-button-primary-fill);\n  color: var(--dsw-alias-label-primary-foreground);\n}\n\n/* \u2500\u2500 \u53F3\u4E0A\u89D2\u7684\u300C\u8D26\u53F7\u25BE\u300D\u300C\u2699\u300D\u5360\u4F4D \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-actions {\n  display: flex;\n  align-items: center;\n  gap: 4px;\n  flex: none;\n}\n\n.wl-iconbutton {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  height: 28px;\n  padding: 0 8px;\n  border: 0;\n  border-radius: var(--dsw-radius-md);\n  background: transparent;\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 13px;\n  line-height: 20px;\n  white-space: nowrap;\n  cursor: pointer;\n}\n\n.wl-iconbutton:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-iconbutton:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n/* \u2500\u2500 \u4E2D\u95F4\u9875\u9762\u5BB9\u5668 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-content {\n  flex: 1 1 auto;\n  min-height: 0;\n  min-width: 0;\n  overflow: auto;\n  padding: 16px;\n}\n\n.wl-placeholder {\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  min-height: 100%;\n  min-width: 0;\n}\n\n.wl-placeholder-text {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 13px;\n  line-height: 20px;\n}\n\n/* \u2500\u2500 \u6574\u5C4F\u8986\u76D6\u5C42\uFF08shell.overlay \u5EA7\u4F4D\uFF1B\u5E73\u65F6\u4E0D\u6E32\u67D3\uFF09 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-theater {\n  background: var(--dsw-alias-bg-overlay);\n}\n\n/* \u2500\u2500 \u53F3\u4E0B\u89D2\u72B6\u6001\u706F \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-status {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  flex: none;\n  height: 24px;\n  padding: 0 8px;\n  border: 0;\n  border-radius: 999px;\n  background: transparent;\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 12px;\n  line-height: 18px;\n  white-space: nowrap;\n  cursor: pointer;\n}\n\n.wl-status:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.wl-status-dot {\n  width: 8px;\n  height: 8px;\n  border-radius: 50%;\n  flex: none;\n  background: var(--wl-status-color);\n}\n\n/* \u4E09\u6863\u989C\u8272\u90FD\u53D6\u5BBF\u4E3B\u7684\u72B6\u6001\u4EE4\u724C\uFF1A\u7EFF=\u5DF2\u8FDE\u63A5 / \u9EC4=\u964D\u7EA7 / \u7EA2=\u672A\u8FDE\u63A5\u3002 */\n.wl-status[data-tone='ok'] {\n  --wl-status-color: var(--dsw-alias-state-success-primary);\n}\n\n.wl-status[data-tone='warn'] {\n  --wl-status-color: var(--dsw-alias-state-warn-primary);\n}\n\n.wl-status[data-tone='off'] {\n  --wl-status-color: var(--dsw-alias-state-error-primary);\n}\n\n/* \u2500\u2500 \u901A\u7528\u5C0F\u4EF6\uFF1A\u6309\u94AE\u3001\u9009\u62E9\u6846\u3001\u5931\u8D25\u63D0\u793A\u3001\u7A7A\u72B6\u6001 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u9875\u9762\u7EA7\u7684\u5931\u8D25\u4E0E\u7A7A\u7ED3\u679C\u5404\u5199\u4E00\u5957\u662F\u6700\u5BB9\u6613\u51FA\u300C\u6709\u7684\u9875\u9762\u628A\u73AF\u5883\u95EE\u9898\u5199\u6210\u7A7A\u5217\u8868\u300D\u7684\u5730\u65B9\uFF0C\n * \u6240\u4EE5 `wl-report` / `wl-empty` \u662F**\u5168\u63D2\u4EF6\u5171\u7528**\u7684\uFF1A\u5931\u8D25\uFF08\u771F\u9519\u3001\u8981\u5904\u7406\uFF09\u8D70\u524D\u8005\uFF0C\n * \u7A7A\u7ED3\u679C\uFF08\u771F\u6CA1\u6709\uFF09\u8D70\u540E\u8005\uFF0C\u4E24\u8005\u6837\u5F0F\u660E\u663E\u4E0D\u540C\u3002\n */\n\n.wl-button {\n  align-self: flex-start;\n  height: 28px;\n  padding: 0 12px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  font-size: 13px;\n  line-height: 20px;\n  cursor: pointer;\n}\n\n.wl-button:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.wl-button:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n.wl-select {\n  height: 28px;\n  padding: 0 6px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  font-size: 13px;\n}\n\n/* \u5931\u8D25\uFF1A\u6807\u9898\uFF08\u7ED3\u8BBA\uFF09+ \u63D0\u793A\uFF08\u4E0B\u4E00\u6B65\uFF09+ \u539F\u59CB\u62A5\u9519\uFF08\u5C0F\u5B57\uFF09\u3002\u73AF\u5883\u7C7B\u4E0E\u5176\u5B83\u9519\u540C\u6837\u5F0F\uFF0C\u53EA\u5728\n * `data-tone` \u4E0A\u7559\u4E2A\u94A9\u5B50\uFF08\u4E24\u8005\u5BF9\u7528\u6237\u7684\u542B\u4E49\u4E0D\u540C\uFF0C\u4F46\u73B0\u5728\u90FD\u8BE5\u88AB\u770B\u89C1\uFF09\u3002 */\n.wl-report {\n  display: flex;\n  flex-direction: column;\n  align-items: flex-start;\n  gap: 6px;\n  max-width: 640px;\n  margin: 8px auto;\n  padding: 12px 14px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-left: 3px solid var(--dsw-alias-state-error-primary);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-1);\n}\n\n.wl-report[data-tone='env'] {\n  border-left-color: var(--dsw-alias-state-warn-primary);\n}\n\n.wl-report-inline {\n  margin: 4px 0;\n}\n\n.wl-report-title {\n  margin: 0;\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  font-weight: 600;\n  line-height: 20px;\n}\n\n.wl-report-hint {\n  margin: 0;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n/* \u539F\u59CB\u62A5\u9519\uFF1A\u4E0D\u6362\u884C\u7684\u957F\u4E32\uFF08`ERROR: EnvError: \u2026`\u3001\u8DEF\u5F84\uFF09\u5FC5\u987B\u80FD\u6298\u884C\u3002 */\n.wl-report-detail {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n  overflow-wrap: anywhere;\n  white-space: pre-wrap;\n}\n\n.wl-empty {\n  display: flex;\n  flex: 1 1 auto;\n  flex-direction: column;\n  align-items: center;\n  justify-content: center;\n  gap: 4px;\n  min-height: 120px;\n  padding: 24px 16px;\n  text-align: center;\n}\n\n.wl-empty-text {\n  margin: 0;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 13px;\n  line-height: 20px;\n}\n\n.wl-empty-hint {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n/* \u2500\u2500 \u804A\u5929\u9875 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u7ED3\u6784\uFF1A\u8D26\u53F7\u884C\uFF08\u53EF\u9009\uFF09+ \u4E24\u680F\uFF08\u4F1A\u8BDD\u5217\u8868 | \u6D88\u606F\u6D41\uFF09\u3002\u4E24\u680F\u90FD\u81EA\u5DF1\u6EDA\uFF0C\u5916\u5C42\u4E0D\u6EDA\u2014\u2014\n * \u6D88\u606F\u6D41\u8981\u80FD\u72EC\u7ACB\u76D1\u542C\u81EA\u5DF1\u7684\u6EDA\u52A8\u53BB\u7FFB\u66F4\u65E9\u7684\u9875\u3002\n */\n\n.wl-chat {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  height: 100%;\n  min-height: 0;\n  min-width: 0;\n}\n\n.wl-chat-banner {\n  flex: none;\n}\n\n.wl-account-bar {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  flex: none;\n  min-height: 28px;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-account-label {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.wl-account-name {\n  color: var(--dsw-alias-label-primary);\n  font-weight: 500;\n}\n\n.wl-account-muted {\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.wl-account-error {\n  color: var(--dsw-alias-state-error-primary);\n  overflow-wrap: anywhere;\n}\n\n.wl-chat-body {\n  display: flex;\n  flex: 1 1 auto;\n  gap: 8px;\n  min-height: 0;\n  min-width: 0;\n}\n\n.wl-pane {\n  display: flex;\n  flex-direction: column;\n  min-height: 0;\n  min-width: 0;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-1);\n}\n\n.wl-conv-pane {\n  flex: 0 0 280px;\n  overflow-y: auto;\n  padding: 4px;\n}\n\n.wl-stream-pane {\n  flex: 1 1 auto;\n  overflow: hidden;\n}\n\n/* \u4F1A\u8BDD\u4E00\u884C\uFF1A\u5934\u50CF + \u540D\u5B57/\u9884\u89C8 + \u672A\u8BFB\u70B9\u3002 */\n.wl-conv {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  width: 100%;\n  padding: 8px;\n  border: 0;\n  border-radius: var(--dsw-radius-md);\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  text-align: left;\n  cursor: pointer;\n}\n\n.wl-conv:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.wl-conv:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: -2px;\n}\n\n.wl-conv[aria-current='true'] {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.wl-avatar {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  flex: none;\n  width: 32px;\n  height: 32px;\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-3);\n  color: var(--dsw-alias-label-secondary);\n  font-size: 14px;\n  font-weight: 500;\n}\n\n/* \u7FA4\u7684\u89D2\u6807\u8FA8\u8BC6\uFF1A\u65B9\u89D2\u3002\u771F\u5934\u50CF\u63A5\u5165\u540E\u8FD9\u5C42\u4ECD\u5728\uFF08\u4F5C\u4E3A\u5360\u4F4D\u5E95\u8272\uFF09\u3002 */\n.wl-avatar[data-group='true'] {\n  border-radius: var(--dsw-radius-sm);\n}\n\n.wl-conv-main {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  flex: 1 1 auto;\n  min-width: 0;\n}\n\n.wl-conv-head {\n  display: flex;\n  align-items: baseline;\n  gap: 6px;\n  min-width: 0;\n}\n\n.wl-conv-name {\n  flex: 1 1 auto;\n  min-width: 0;\n  overflow: hidden;\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  font-weight: 500;\n  line-height: 18px;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.wl-conv-time {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-conv-last {\n  overflow: hidden;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.wl-conv-badge {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  flex: none;\n  min-width: 18px;\n  height: 18px;\n  padding: 0 5px;\n  border-radius: 999px;\n  background: var(--dsw-alias-state-error-primary);\n  color: var(--dsw-alias-label-primary-foreground);\n  font-size: 11px;\n  line-height: 1;\n}\n\n/* \u6D88\u606F\u6D41\uFF1A\u6807\u9898\u56FA\u5B9A\u5728\u9876\u4E0A\uFF0C\u6B63\u6587\u81EA\u5DF1\u6EDA\u3002 */\n.wl-stream-title {\n  flex: none;\n  padding: 8px 12px;\n  border-bottom: 1px solid var(--dsw-alias-border-l1);\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  font-weight: 600;\n  line-height: 20px;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n/* `column-reverse` \u8BA9\u6EDA\u52A8\u6761 0 \u4F4D\u7F6E = \u6700\u65E7\uFF08\u89C6\u89C9\u9876\u7AEF\uFF09\uFF0CDOM \u91CC\u7B2C\u4E00\u9879\u4E5F\u8D34\u7740\u9876\u7AEF\u3002 */\n.wl-stream {\n  display: flex;\n  flex: 1 1 auto;\n  flex-direction: column-reverse;\n  gap: 2px;\n  min-height: 0;\n  padding: 8px 12px 12px;\n  overflow-y: auto;\n}\n\n.wl-stream-head {\n  padding: 8px 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n  text-align: center;\n}\n\n/* \u65E5\u671F\u7EBF\uFF1A\u4E00\u6574\u6761\u5C45\u4E2D\u7684\u5C0F\u7070\u5B57\uFF0C\u4E0A\u4E0B\u7559\u767D\u3002 */\n.wl-day {\n  display: flex;\n  justify-content: center;\n  padding: 8px 0 4px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n/*\n * \u6D88\u606F\u5217\u8868\u5BB9\u5668\u3002\u5B83**\u4E0D\u80FD**\u7701\uFF1A`column-reverse` \u4F1A\u628A\u76F4\u63A5\u5B50\u9879\uFF08\u5C31\u662F\u5B83\uFF09\u5148\u6309 DOM \u987A\u5E8F\u6392\u3001\n * \u518D\u628A\u6574\u5757\u8D34\u5230\u5E95\u2014\u2014\u6CA1\u6709\u8FD9\u4E00\u5C42\uFF0C\u6BCF\u6761\u6D88\u606F\u662F `.wl-stream` \u7684\u76F4\u63A5\u5B50\u9879\uFF0C\u987A\u5E8F\u5C31\u662F\u300C\u6700\u65B0\u5728\u6700\u4E0A\u9762\u300D\u3002\n * \u6240\u4EE5\u8FD9\u4E00\u5C42\u662F\u7ED9\u6D88\u606F\u4EEC\u4E00\u4E2A**\u6B63\u5E38\u65B9\u5411**\u7684\u5BB9\u5668\uFF0C\u6EDA\u52A8\u65B9\u5411\u7531 `.wl-stream` \u8D1F\u8D23\u3002\n */\n.wl-msg-list {\n  display: flex;\n  flex-direction: column;\n}\n\n/* \u4E00\u6761\u6D88\u606F\uFF1A\u5DE6\uFF08\u5BF9\u65B9\uFF09/ \u53F3\uFF08\u6211\uFF09\u3002 */\n.wl-msg-row {\n  display: flex;\n  flex-direction: column;\n  align-items: stretch;\n}\n\n.wl-msg {\n  display: flex;\n  align-items: flex-start;\n  gap: 8px;\n  padding: 2px 0;\n}\n\n.wl-msg-row[data-mine='true'] .wl-msg {\n  flex-direction: row-reverse;\n}\n\n.wl-msg-clock {\n  flex: none;\n  width: 38px;\n  padding-top: 6px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 14px;\n  text-align: center;\n  font-variant-numeric: tabular-nums;\n}\n\n.wl-msg-bubble {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  max-width: min(560px, 78%);\n  padding: 6px 10px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n}\n\n/* \u6211\u53D1\u7684\uFF1A\u5B9E\u5FC3\u5E95\u3002\u5BBF\u4E3B\u4E3B\u6309\u94AE\u5C31\u662F\u300C\u8FD9\u4E2A\u5E95 + \u8FD9\u4E2A\u524D\u666F\u300D\u6210\u5BF9\u4F7F\u7528\uFF08\u540C\u9876\u680F\u9009\u4E2D\u6001\uFF09\u3002 */\n.wl-msg-row[data-mine='true'] .wl-msg-bubble {\n  background: var(--dsw-alias-button-primary-fill);\n  border-color: transparent;\n  color: var(--dsw-alias-label-primary-foreground);\n}\n\n.wl-msg-row[data-mine='true'] .wl-msg-sender,\n.wl-msg-row[data-mine='true'] .wl-msg-truncated {\n  color: var(--dsw-alias-label-primary-foreground);\n  opacity: 0.8;\n}\n\n.wl-msg-sender {\n  color: var(--dsw-alias-label-secondary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-msg-text {\n  font-size: 13px;\n  line-height: 20px;\n  overflow-wrap: anywhere;\n  white-space: pre-wrap;\n}\n\n/* \u957F\u6D88\u606F\u63A5\u4E0D\u5168\u65F6\uFF1A\u6B63\u6587\u540E\u9762\u8DDF\u4E00\u53E5\u300C\u8FD8\u6709 N \u5B57\u672A\u8BFB\u5230\u300D\uFF08\u5168\u6587\u65F6\u8FD9\u4E00\u53E5\u4E0D\u51FA\u73B0\uFF09\u3002 */\n.wl-msg-truncated {\n  display: block;\n  margin-top: 2px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-msg-voice,\n.wl-msg-other {\n  color: var(--dsw-alias-label-secondary);\n}\n\n/* \u5A92\u4F53\uFF1A\u56FE\u7247\u662F <img>\u3001\u89C6\u9891\u662F\u5E26\u63A7\u4EF6\u7684 <video>\uFF08\u5B57\u8282\u8D70 /api/wechat-live/media\uFF0C\u652F\u6301 Range\uFF09\u3002\n *\n * \u4E24\u6761\u786C\u89C4\u77E9\uFF1A\n *   1. **\u5931\u8D25\u5FC5\u987B\u6709\u53EF\u89C1\u7684\u6846**\u2014\u2014\u4E00\u5F20 0\xD70 \u7684\u9519\u8BEF\u5BF9\u7528\u6237\u7B49\u4E8E\u300C\u4EC0\u4E48\u90FD\u6CA1\u53D1\u751F\u300D\uFF0C\u6BD4\u62A5\u9519\u66F4\u7CDF\uFF1B\n *   2. \u52A0\u8F7D\u4E2D\u7684\u56FE\u7247\u5148\u5360\u4E00\u4E2A\u4F4D\u7F6E\uFF08`min-height`\uFF09\uFF0C\u907F\u514D\u5386\u53F2\u7FFB\u5F00\u65F6\u6574\u9875\u8DF3\u52A8\u3002\n */\n.wl-media {\n  display: flex;\n  flex-direction: column;\n  align-items: flex-start;\n  gap: 4px;\n  min-width: 160px;\n  max-width: 320px;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n/* \u89C6\u9891\u8981\u81EA\u5DF1\u7684\u5C3A\u5BF8\uFF1A`.wl-media` \u7684 `min-width: 160px` \u653E\u8FDB 78% \u5BBD\u7684\u6C14\u6CE1\u91CC\u53EA\u5269 ~154px\uFF0C\n * \u518D\u88AB `max-height: 320px` \u4E00\u538B\uFF0C\u753B\u9762\u5C31\u88AB\u4FE1\u7BB1\u5316\u6210\u4E00\u6761\u7AD6\u6761\u3002\u7ED9\u5B83\u4E00\u6761**\u66F4\u5BBD\u7684\u57FA\u51C6**\u4E0E\n * 16:9 \u7684 `aspect-ratio`\uFF0C\u5148\u5360\u597D\u4F4D\u7F6E\uFF0C\u52A0\u8F7D\u5B8C\u4E5F\u4E0D\u4F1A\u8DF3\u3002 */\n.wl-media[data-kind='video'] {\n  width: min(420px, 100%);\n  max-width: 100%;\n}\n\n.wl-media-video {\n  display: block;\n  width: 100%;\n  aspect-ratio: 16 / 9;\n  max-height: 320px;\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  object-fit: contain;\n}\n\n.wl-media-image {\n  display: block;\n  max-width: 100%;\n  max-height: 320px;\n  min-height: 48px;\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  object-fit: contain;\n}\n\n/* \u5931\u8D25\u5757\uFF1A\u4E0E `wl-report` \u540C\u4E00\u5957\u6837\u5F0F\uFF0C\u8FD9\u91CC\u53EA\u628A\u5B83\u585E\u8FDB\u6C14\u6CE1\u5BBD\u5EA6\u91CC\uFF0C\u5E76\u7ED9\u4E00\u4E2A\u6700\u5C0F\u9AD8\u5EA6\u2014\u2014\n * \u65E0\u8BBA\u6B63\u6587\u591A\u77ED\uFF0C\u5931\u8D25\u90FD\u5360\u4E00\u5757\u770B\u5F97\u89C1\u7684\u533A\u57DF\uFF08`wl-report` \u672C\u8EAB\u662F auto \u9AD8\u5EA6\uFF09\u3002 */\n.wl-media-failed {\n  width: 100%;\n  min-height: 72px;\n  margin: 0;\n  padding: 10px 12px;\n  box-sizing: border-box;\n}\n\n.wl-media-meta {\n  color: var(--dsw-alias-label-tertiary);\n  font-family: monospace;\n  font-size: 11px;\n  overflow-wrap: anywhere;\n}\n\n/* \u7CFB\u7EDF\u6D88\u606F\uFF1A\u5C45\u4E2D\u7684\u4E00\u6761\u7070\u884C\uFF08\u64A4\u9500\u3001\u5165\u7FA4\u3001\u62CD\u4E00\u62CD\uFF09\u3002 */\n.wl-msg-row[data-kind='system'] {\n  align-items: center;\n  padding: 4px 0;\n}\n\n.wl-system {\n  display: inline-flex;\n  align-items: baseline;\n  gap: 6px;\n  max-width: 86%;\n  padding: 2px 10px;\n  border-radius: 999px;\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n  text-align: center;\n}\n\n.wl-system-clock {\n  flex: none;\n  font-size: 11px;\n  font-variant-numeric: tabular-nums;\n}\n\n.wl-system-text {\n  overflow-wrap: anywhere;\n}\n\n/* \u2500\u2500 \u5DE5\u5177\u6761\uFF1A\u641C\u7D22 / \u8DF3\u5230\u67D0\u4E00\u5929\uFF08Task 7\uFF09\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u653E\u5728\u4E24\u680F\u4E0A\u9762\u4E00\u884C\uFF1A\u8FD9\u4E24\u4E2A\u529F\u80FD\u90FD\u4F5C\u7528\u4E8E\u300C\u5F53\u524D\u4F1A\u8BDD\u300D\uFF0C\u4E0E\u5DE6\u5217\u9009\u4E2D\u7684\u662F\u54EA\u4E2A\u4F1A\u8BDD\u5F3A\u76F8\u5173\uFF0C\n * \u6DF7\u8FDB\u6D88\u606F\u6D41\u91CC\u53CD\u800C\u4F1A\u628A\u300C\u54EA\u6761\u6D88\u606F\u5C5E\u4E8E\u8C01\u300D\u641E\u4E71\u3002\n */\n\n.wl-chat-toolbar {\n  display: flex;\n  align-items: center;\n  flex: none;\n  flex-wrap: wrap;\n  gap: 6px;\n  min-height: 32px;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-toolbar-field {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.wl-toolbar-note {\n  color: var(--dsw-alias-label-tertiary);\n  overflow-wrap: anywhere;\n}\n\n/* \u2500\u2500 \u641C\u7D22\u9762\u677F \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u7ED3\u679C\u5217\u8868\u81EA\u5DF1\u6EDA\uFF08\u6700\u591A 240px\uFF09\uFF1A\u641C\u300C\u5728\u5417\u300D\u547D\u4E2D\u51E0\u5341\u6761\u65F6\uFF0C\u4E0D\u8BE5\u628A\u6D88\u606F\u6D41\u6574\u5757\u63A8\u51FA\u5C4F\u5E55\u3002\n */\n\n.wl-search {\n  display: flex;\n  flex: none;\n  flex-direction: column;\n  gap: 6px;\n  padding: 8px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-1);\n}\n\n.wl-search-bar {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n}\n\n.wl-search-input {\n  flex: 1 1 auto;\n  min-width: 0;\n  height: 28px;\n  padding: 0 8px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  font-size: 13px;\n}\n\n.wl-search-input:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n.wl-search-scope {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  flex: none;\n  color: var(--dsw-alias-label-secondary);\n  white-space: nowrap;\n}\n\n.wl-search-results {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  max-height: 240px;\n  overflow-y: auto;\n}\n\n.wl-search-summary {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n/* \u4E00\u6761\u547D\u4E2D\uFF1A\u540D\u5B57 + \u65F6\u95F4\u4E00\u884C\uFF0C\u6B63\u6587\u4E00\u884C\u3002\u6574\u884C\u53EF\u70B9\uFF08\u8DF3\u5230\u90A3\u6761\u6D88\u606F\uFF09\u3002 */\n.wl-search-hit {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  width: 100%;\n  padding: 6px 8px;\n  border: 0;\n  border-radius: var(--dsw-radius-md);\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  text-align: left;\n  cursor: pointer;\n}\n\n.wl-search-hit:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.wl-search-hit:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: -2px;\n}\n\n.wl-search-hit-head {\n  display: flex;\n  align-items: baseline;\n  gap: 8px;\n  min-width: 0;\n}\n\n.wl-search-hit-name {\n  overflow: hidden;\n  color: var(--dsw-alias-label-primary);\n  font-size: 12px;\n  font-weight: 500;\n  line-height: 18px;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.wl-search-hit-time {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-search-hit-text {\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n  overflow-wrap: anywhere;\n}\n\n/* \u2500\u2500 \u53F3\u680F\uFF1A\u6D88\u606F\u6D41 + \u8F93\u5165\u6846 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u53F3\u680F\u81EA\u5DF1\u662F\u4E00\u5217\uFF1A\u6D88\u606F\u6D41\u5403\u6389\u5269\u4E0B\u7684\u9AD8\u5EA6\uFF0C\u8F93\u5165\u6846\u56FA\u5B9A\u5728\u4E0B\u8FB9\u3002`.wl-pane` \u7684\u8FB9\u6846\u7559\u5728\n * \u6D88\u606F\u6D41\u90A3\u4E00\u5757\uFF0C\u8F93\u5165\u6846\u662F\u5B83\u4E0B\u9762\u7684\u72EC\u7ACB\u4E00\u5757\uFF08\u53D1\u9001\u662F\u53E6\u4E00\u4EF6\u4E8B\uFF0C\u4E0D\u8BE5\u548C\u6D88\u606F\u6DF7\u5728\u4E00\u4E2A\u6846\u91CC\uFF09\u3002\n */\n\n.wl-stream-column {\n  display: flex;\n  flex: 1 1 auto;\n  flex-direction: column;\n  gap: 8px;\n  min-width: 0;\n  min-height: 0;\n}\n\n/* \u8DF3\u8F6C\u7ED3\u679C\u7684\u4E00\u53E5\u8BF4\u660E\uFF08\u300C\u90A3\u5929\u4E4B\u524D\u6CA1\u6709\u6D88\u606F\u4E86\u300D\uFF09\u3002\u662F\u7ED3\u8BBA\uFF0C\u4E0D\u662F\u9519\u8BEF\uFF0C\u6240\u4EE5\u4E0D\u7528\u5931\u8D25\u5757\u3002 */\n.wl-stream-note {\n  flex: none;\n  padding: 4px 12px;\n  border-bottom: 1px solid var(--dsw-alias-border-l1);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n/* \u8DF3\u5230\u7684\u90A3\u4E00\u6761\uFF1A\u5916\u5708\u4EAE\u4E00\u4E0B\uFF08`HIGHLIGHT_MS` \u4E4B\u540E\u7531\u9875\u9762\u6458\u6389 `data-focus`\uFF09\u3002 */\n.wl-msg-row[data-focus='true'] .wl-msg-bubble,\n.wl-msg-row[data-focus='true'] .wl-system {\n  outline: 2px solid var(--dsw-alias-state-warn-primary);\n  outline-offset: 2px;\n}\n\n/* \u8BED\u97F3\uFF1A`[\u8BED\u97F3]` + \u300C\u8F6C\u6587\u5B57\u300D\u6309\u94AE + \u8F6C\u51FA\u6765\u7684\u5B57\u3002 */\n.wl-voice {\n  display: flex;\n  flex-direction: column;\n  align-items: flex-start;\n  gap: 4px;\n  max-width: 100%;\n}\n\n.wl-voice-line {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n}\n\n.wl-voice-button {\n  flex: none;\n  height: 22px;\n  padding: 0 8px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: 999px;\n  background: var(--dsw-alias-bg-layer-3);\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 11px;\n  line-height: 16px;\n  white-space: nowrap;\n  cursor: pointer;\n}\n\n.wl-voice-button:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-voice-button:disabled {\n  cursor: default;\n  opacity: 0.7;\n}\n\n.wl-voice-button:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n/* \u8F6C\u51FA\u6765\u7684\u6587\u5B57\uFF1A\u4E0E\u6B63\u6587\u540C\u4E00\u5B57\u53F7\uFF0C\u4F46\u524D\u9762\u6709\u4E00\u9053\u7AD6\u7EBF\uFF0C\u4E00\u773C\u770B\u51FA\u300C\u8FD9\u662F\u8F6C\u5199\uFF0C\u4E0D\u662F\u539F\u6587\u300D\u3002 */\n.wl-voice-text {\n  margin: 0;\n  padding-left: 8px;\n  border-left: 2px solid var(--dsw-alias-border-l4);\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  line-height: 20px;\n  overflow-wrap: anywhere;\n  white-space: pre-wrap;\n}\n\n/* \u300C\u6CA1\u542C\u51FA\u5B57\u300D\u300C\u97F3\u9891\u4E0D\u5728\u672C\u673A\u4E86\u300D\u300C\u7F3A\u4F9D\u8D56\u300D\uFF1A\u90FD\u662F\u8BF4\u660E\uFF0C\u4E0D\u662F\u9519\u8BEF\u5757\u3002 */\n.wl-voice-note {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n  overflow-wrap: anywhere;\n}\n\n/* \u2500\u2500 \u8F93\u5165\u6846\uFF08\u9884\u89C8 + \u786E\u8BA4\uFF0C\u4E24\u6B65\uFF09\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-composer {\n  display: flex;\n  flex: none;\n  flex-direction: column;\n  gap: 6px;\n  padding: 8px 10px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-1);\n}\n\n/* \u300C\u771F\u53D1\u4F1A\u62A2\u524D\u53F0\u300D\u90A3\u53E5\u8BDD\uFF1A\u5728\u70B9\u4E4B\u524D\u5C31\u8BF4\uFF08\u89C1 `composer.js` \u6587\u4EF6\u5934\u7B2C 4 \u6761\uFF09\u3002 */\n.wl-composer-notice {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-composer-hint {\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-composer-row {\n  display: flex;\n  align-items: flex-end;\n  gap: 8px;\n  min-width: 0;\n}\n\n.wl-composer-input {\n  flex: 1 1 auto;\n  min-width: 0;\n  min-height: 44px;\n  max-height: 160px;\n  padding: 6px 8px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  font-size: 13px;\n  line-height: 20px;\n  resize: vertical;\n}\n\n.wl-composer-input:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n.wl-composer-actions {\n  display: flex;\n  flex: none;\n  flex-direction: column;\n  gap: 6px;\n}\n\n/* \u9884\u89C8\u5757\uFF1A\u4E00\u773C\u770B\u51FA\u300C\u8FD8\u6CA1\u53D1\u51FA\u53BB\u300D\uFF0C\u4EE5\u53CA\u53D1\u7ED9\u8C01\u3001\u5185\u5BB9\u662F\u4EC0\u4E48\u3002\n * `data-state='stale'`\uFF08\u6B63\u6587\u6539\u8FC7\uFF09\u8D70\u544A\u8B66\u8272\uFF1A\u8FD9\u4EFD\u9884\u89C8\u5DF2\u7ECF\u4F5C\u5E9F\u3002 */\n.wl-composer-preview {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  padding: 6px 8px;\n  border: 1px dashed var(--dsw-alias-border-l4);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n}\n\n.wl-composer-preview[data-state='stale'] {\n  border-color: var(--dsw-alias-state-warn-primary);\n}\n\n.wl-composer-preview-title {\n  margin: 0;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 11px;\n  font-weight: 600;\n  line-height: 16px;\n}\n\n.wl-composer-preview-line {\n  display: flex;\n  gap: 4px;\n  margin: 0;\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-composer-preview-label {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.wl-composer-preview-value {\n  color: var(--dsw-alias-label-primary);\n  overflow-wrap: anywhere;\n  white-space: pre-wrap;\n}\n\n/* \u300C\u786E\u8BA4\u53D1\u9001\u300D\u662F**\u552F\u4E00\u7684\u771F\u53D1\u5165\u53E3**\uFF1A\u7528\u5BBF\u4E3B\u4E3B\u6309\u94AE\u90A3\u5BF9\u989C\u8272\uFF0C\u4E0E\u9876\u680F\u9009\u4E2D\u6001\u540C\u4E00\u5957\u3002 */\n.wl-button-primary {\n  border-color: transparent;\n  background: var(--dsw-alias-button-primary-fill);\n  color: var(--dsw-alias-label-primary-foreground);\n  font-weight: 500;\n}\n\n.wl-button-primary:hover {\n  background: var(--dsw-alias-button-primary-hover);\n  color: var(--dsw-alias-label-primary-foreground);\n}\n\n/* \u4E0D\u80FD\u70B9\u7684\u65F6\u5019\u8981\u770B\u5F97\u51FA\u6765\uFF08\u6CA1\u6709\u9884\u89C8\u65F6\u300C\u786E\u8BA4\u53D1\u9001\u300D\u662F\u7070\u7684\u2014\u2014\u90A3\u662F\u5B83\u7684\u6B63\u5E38\u72B6\u6001\uFF09\u3002 */\n.wl-button:disabled,\n.wl-button-primary:disabled {\n  cursor: default;\n  opacity: 0.5;\n}\n\n.wl-button:disabled:hover,\n.wl-button-primary:disabled:hover {\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-button-primary:disabled:hover {\n  background: var(--dsw-alias-button-primary-fill);\n  color: var(--dsw-alias-label-primary-foreground);\n}\n\n";
 
 // src/live/react.js
 var import_react = __toESM(require("react"), 1);
@@ -132,8 +132,25 @@ function history(account, talker, { beforeTs, limit } = {}, { signal } = {}) {
   if (limit !== void 0 && limit !== null) args.limit = limit;
   return liveRpc("history.read", args, { signal });
 }
+function search(account, query, opts = {}, { signal } = {}) {
+  const args = { account, query, ...opts };
+  if (args.talker === void 0 || args.talker === null || args.talker === "") delete args.talker;
+  return liveRpc("search", args, { signal });
+}
 function unread(account, { signal } = {}) {
   return liveRpc("unread.list", { account }, { signal });
+}
+function transcribe(account, { talker, localId, ts }, { signal } = {}) {
+  return liveRpc("transcribe.voice", { account, talker, localId, ts }, { signal });
+}
+function voiceModel(account, { action = "status" } = {}, { signal } = {}) {
+  return liveRpc("voice.model", { account, action }, { signal });
+}
+function sendPreview(account, { talker, text }, { signal } = {}) {
+  return liveRpc("send.preview", { account, talker, text }, { signal });
+}
+function sendConfirm(account, { talker, text }, { signal } = {}) {
+  return liveRpc("send.confirm", { account, talker, text }, { signal });
 }
 function accounts({ signal } = {}) {
   return liveRpc("accounts", void 0, { signal });
@@ -235,6 +252,170 @@ function ymd({ year, month, day }) {
 function dayKey(ts) {
   return ymd(partsOf(ts));
 }
+
+// lib/live/chat-ops.js
+var TRANSCRIBE_FAILURE = {
+  /** 音频已被微信清掉：**永久缺失**，转不出来，也不该建议「重试」。 */
+  voice_unavailable: "gone",
+  /** 模型或依赖没就绪：可以先下载模型再试，**不是**这条消息的问题。 */
+  asr_unavailable: "not_ready",
+  /** 模型在、音频在，但解码/推理真出错了。 */
+  asr_failed: "failed"
+};
+var SHANGHAI_OFFSET_SECONDS = 8 * 3600;
+var DAY_SECONDS = 86400;
+var JUMP_PAGE_SIZE = 40;
+var JUMP_MAX_PAGES = 10;
+function describe2(value) {
+  if (value === null) return "null";
+  if (value === void 0) return "undefined";
+  if (typeof value === "number") return Number.isNaN(value) ? "NaN" : String(value);
+  try {
+    return JSON.stringify(value) ?? String(value);
+  } catch {
+    return String(value);
+  }
+}
+function badArgs(detail, suggestion) {
+  const err = new Error(detail);
+  err.code = "bad_args";
+  if (suggestion) err.suggestion = suggestion;
+  return err;
+}
+function requireTalker(talker) {
+  if (typeof talker !== "string" || !talker.trim()) {
+    throw badArgs(`\u7F3A\u5C11\u4F1A\u8BDD\uFF1A\u6536\u5230 ${describe2(talker)}`, "\u5148\u4ECE\u5DE6\u8FB9\u7684\u4F1A\u8BDD\u5217\u8868\u91CC\u9009\u4E00\u4E2A\u4F1A\u8BDD\u3002");
+  }
+  return talker;
+}
+function buildSendArgs(input, confirmed) {
+  const talker = requireTalker(input?.talker);
+  const raw = input?.text;
+  if (typeof raw !== "string") {
+    throw badArgs(`\u6D88\u606F\u5185\u5BB9\u5FC5\u987B\u662F\u5B57\u7B26\u4E32\uFF1A\u6536\u5230 ${describe2(raw)}`, "\u5728\u8F93\u5165\u6846\u91CC\u5199\u5B57\u518D\u53D1\u3002");
+  }
+  if (!raw.trim()) {
+    throw badArgs("\u6D88\u606F\u5185\u5BB9\u662F\u7A7A\u7684", "\u5728\u8F93\u5165\u6846\u91CC\u5199\u5B57\u518D\u9884\u89C8\u3002");
+  }
+  return { talker, text: raw, dry_run: confirmed !== true };
+}
+var SEARCH_DEFAULT_LIMIT = 50;
+var SEARCH_MAX_LIMIT = 200;
+function normalizeKeyword(query) {
+  return typeof query === "string" ? query.trim() : "";
+}
+function buildSearchArgs(query, options = {}) {
+  const opts = options ?? {};
+  const out = { keyword: normalizeKeyword(query), offset: 0, limit: SEARCH_DEFAULT_LIMIT };
+  if (opts.talker !== void 0 && opts.talker !== null && opts.talker !== "") {
+    out.talker = requireTalker(opts.talker);
+  }
+  for (const key of ["since", "until"]) {
+    const value = opts[key];
+    if (value === void 0 || value === null) continue;
+    if (!Number.isInteger(value) || value < 0) {
+      throw badArgs(`${key} \u5FC5\u987B\u662F\u975E\u8D1F\u6574\u6570\uFF1A${describe2(value)}`, "\u65F6\u95F4\u7A97\u7528 unix \u79D2\uFF1B\u4E0D\u4F20\u5C31\u662F\u4E0D\u9650\u3002");
+    }
+    if (value > 0) out[key] = value;
+  }
+  const limit = opts.limit;
+  if (limit !== void 0 && limit !== null) {
+    if (!Number.isInteger(limit) || limit <= 0 || limit > SEARCH_MAX_LIMIT) {
+      throw badArgs(
+        `limit \u5FC5\u987B\u662F 1 \u5230 ${SEARCH_MAX_LIMIT} \u4E4B\u95F4\u7684\u6574\u6570\uFF1A${describe2(limit)}`,
+        `\u4E0D\u4F20\u5C31\u662F ${SEARCH_DEFAULT_LIMIT} \u6761\u3002`
+      );
+    }
+    out.limit = limit;
+  }
+  const offset = opts.offset;
+  if (offset !== void 0 && offset !== null) {
+    if (!Number.isInteger(offset) || offset < 0) {
+      throw badArgs(`offset \u5FC5\u987B\u662F\u975E\u8D1F\u6574\u6570\uFF1A${describe2(offset)}`, "\u7FFB\u4E0B\u4E00\u9875\u65F6\u4F20\u4E0A\u4E00\u9875\u7684\u6761\u6570\u3002");
+    }
+    out.offset = offset;
+  }
+  return out;
+}
+var VOICE_GONE_TEXT = "\u8FD9\u6BB5\u8BED\u97F3\u7684\u97F3\u9891\u5DF2\u7ECF\u4E0D\u5728\u672C\u673A\u4E86\uFF08\u5FAE\u4FE1\u6E05\u7406\u8FC7\uFF0C\u627E\u56DE\u4E0D\u6765\uFF09";
+function classifyTranscribe(answer, context = {}) {
+  const value = answer && typeof answer === "object" && !Array.isArray(answer) ? answer : {};
+  if (value.ok === true) {
+    const text = typeof value.text === "string" ? value.text.trim() : "";
+    return text ? { kind: "text", text } : { kind: "empty" };
+  }
+  const code = typeof value.error_code === "string" && value.error_code ? value.error_code : "tool_error";
+  const detail = typeof value.detail === "string" ? value.detail.trim() : "";
+  const suggestion = typeof value.suggestion === "string" ? value.suggestion.trim() : "";
+  const kind = Object.hasOwn(TRANSCRIBE_FAILURE, code) ? TRANSCRIBE_FAILURE[code] : "failed";
+  if (kind === "gone") return { kind, detail: detail || VOICE_GONE_TEXT };
+  if (kind === "not_ready") {
+    return {
+      kind,
+      detail: detail || "\u672C\u5730\u8BED\u97F3\u8F6C\u5199\u6A21\u578B\u8FD8\u6CA1\u5C31\u7EEA",
+      suggestion,
+      // 「已经在下载」与「还没开始」在页面上是两种状态：前者要轮询，后者要按钮。
+      downloading: context.downloading === true
+    };
+  }
+  return { kind: "failed", code, detail: detail || "\u8BED\u97F3\u8F6C\u5199\u5931\u8D25", suggestion };
+}
+function voiceModelState(answer) {
+  const value = answer && typeof answer === "object" && !Array.isArray(answer) ? answer : {};
+  const download = value.download && typeof value.download === "object" ? value.download : {};
+  const error = typeof download.error === "string" ? download.error.trim() : "";
+  const ready = value.ok === true;
+  return {
+    ready,
+    // 后台线程正在跑（`running` 是权威；`done` 只说明这个线程跑完了，模型可能仍然不齐）。
+    downloading: !ready && (download.running === true || value.status === "downloading"),
+    error,
+    hint: typeof value.hint === "string" ? value.hint.trim() : "",
+    modelDir: typeof value.model_dir === "string" ? value.model_dir : "",
+    deps: value.deps && typeof value.deps === "object" && !Array.isArray(value.deps) ? value.deps : null,
+    done: download.done === true
+  };
+}
+function missingDeps(state) {
+  const deps = state && typeof state === "object" ? state.deps : null;
+  if (!deps) return [];
+  return Object.keys(deps).filter((name) => name !== "ok" && deps[name] !== true).sort();
+}
+function dayStartSeconds(day) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(day ?? "").trim());
+  if (!match) {
+    throw badArgs(`\u65E5\u671F\u5FC5\u987B\u662F YYYY-MM-DD\uFF1A\u6536\u5230 ${describe2(day)}`, "\u4ECE\u65E5\u671F\u9009\u62E9\u5668\u91CC\u6311\u4E00\u5929\u3002");
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const date = Number(match[3]);
+  const ms = Date.UTC(year, month - 1, date);
+  const check = new Date(ms);
+  if (check.getUTCFullYear() !== year || check.getUTCMonth() !== month - 1 || check.getUTCDate() !== date) {
+    throw badArgs(`\u8FD9\u4E00\u5929\u4E0D\u5B58\u5728\uFF1A${day}`, "\u4ECE\u65E5\u671F\u9009\u62E9\u5668\u91CC\u6311\u4E00\u5929\u3002");
+  }
+  return Math.floor(ms / 1e3) - SHANGHAI_OFFSET_SECONDS;
+}
+function jumpWindow(day) {
+  const start = dayStartSeconds(day);
+  const before = start + DAY_SECONDS;
+  return { day, start, before };
+}
+function firstAtOrAfter(messages, at) {
+  if (!Array.isArray(messages)) return null;
+  let best = null;
+  for (const message of messages) {
+    if (!message || typeof message.time !== "number" || message.time < at) continue;
+    if (!best || message.time < best.time || message.time === best.time && message.localId < best.localId) {
+      best = message;
+    }
+  }
+  return best;
+}
+function messageKeyOf(message) {
+  return `m${message?.localId}-${message?.time}`;
+}
+var HIGHLIGHT_MS = 2400;
 
 // src/live/format.js
 function shanghaiParts(seconds) {
@@ -365,6 +546,48 @@ function describeFailure(err) {
     cache_write_failed: {
       title: "\u56FE\u7247\u89E3\u5BC6\u6210\u529F\uFF0C\u4F46\u5199\u4E0D\u8FDB\u672C\u5730\u7F13\u5B58",
       hint: "\u68C0\u67E5\u78C1\u76D8\u5269\u4F59\u7A7A\u95F4\uFF0C\u6216\u6E05\u7406 `wechat-local/live-cache` \u540E\u91CD\u8BD5\u3002"
+    },
+    // ── 语音转写（Task 7）───────────────────────────────────────────────
+    // 「音频不在本机」与「模型没就绪」必须分开说：前者**永久缺失**、重试无用；
+    // 后者是环境问题、去下载一次就好。混成一句「出错了」，用户两边都会白试。
+    voice_unavailable: {
+      title: "\u8FD9\u6BB5\u8BED\u97F3\u7684\u97F3\u9891\u5DF2\u7ECF\u4E0D\u5728\u672C\u673A\u4E86",
+      hint: "\u5FAE\u4FE1\u4F1A\u6E05\u7406\u8F83\u65E9\u7684\u8BED\u97F3\u6570\u636E\uFF0C\u8FD9\u4EFD\u97F3\u9891\u627E\u4E0D\u56DE\u6765\u4E86\u3002\u53EA\u77E5\u9053\u662F\u300C\u8BED\u97F3\u300D\u2014\u2014\u542C\u4E0D\u5230\u5C31\u662F\u542C\u4E0D\u5230\uFF0C\u4E0D\u731C\u5185\u5BB9\u3002"
+    },
+    asr_unavailable: {
+      title: "\u672C\u5730\u8BED\u97F3\u8F6C\u5199\u6A21\u578B\u8FD8\u6CA1\u5C31\u7EEA",
+      hint: "\u70B9\u300C\u4E0B\u8F7D\u8BED\u97F3\u6A21\u578B\u300D\u5373\u53EF\uFF08\u7EA6 82 MB\uFF0C\u53EA\u4E0B\u4E00\u6B21\uFF09\u3002\u7F3A\u4F9D\u8D56\u65F6\u5148\u88C5 `pilk` / `sherpa-onnx` / `numpy`\u3002"
+    },
+    asr_failed: {
+      title: "\u8FD9\u6BB5\u8BED\u97F3\u8F6C\u4E0D\u51FA\u6587\u5B57",
+      hint: "\u97F3\u9891\u5728\u3001\u6A21\u578B\u4E5F\u5728\uFF0C\u4F46\u89E3\u7801\u6216\u8BC6\u522B\u5931\u8D25\uFF08\u591A\u534A\u662F\u8FD9\u6BB5\u97F3\u9891\u672C\u8EAB\u574F\u4E86\uFF09\u3002\u6362\u4E00\u6761\u8BD5\u8BD5\u3002"
+    },
+    // ── 发送（Task 7）──────────────────────────────────────────────────
+    // 发送的失败码与聊天页的「读」失败码是同一套（都来自 `app._get_fix_suggestion`），
+    // 这里只补读操作里没出现过的几个。**`send_not_confirmed` 最要紧**：它可能已经发出去了。
+    send_not_confirmed: {
+      title: "\u53D1\u9001\u7ED3\u679C\u4E0D\u786E\u5B9A\uFF1A\u53EF\u80FD\u5DF2\u7ECF\u53D1\u51FA\u53BB\u4E86",
+      hint: "\u56DE\u8F66\u5DF2\u7ECF\u6309\u4E86\uFF0C\u4F46\u5FAE\u4FE1\u5E93\u91CC\u6CA1\u770B\u5230\u8FD9\u6761\u3002\u5148\u522B\u91CD\u53D1\u2014\u2014\u53BB\u5FAE\u4FE1\u91CC\u770B\u4E00\u773C\u5BF9\u65B9\u6709\u6CA1\u6709\u6536\u5230\u3002"
+    },
+    target_unconfirmed: {
+      title: "\u6CA1\u80FD\u786E\u8BA4\u53D1\u7ED9\u4E86\u8C01",
+      hint: suggestion || "\u4FA7\u8F66\u4E00\u4E2A\u5B57\u90FD\u6CA1\u8F93\u5165\uFF0C\u4E0D\u4F1A\u53D1\u9519\u4EBA\u3002\u7B49\u5FAE\u4FE1\u7A97\u53E3\u7A33\u5B9A\u540E\u9694\u4E00\u9635\u518D\u53D1\u3002"
+    },
+    user_busy: {
+      title: "\u4F60\u6B63\u5728\u7528\u952E\u9F20\uFF0C\u8FD9\u6B21\u6CA1\u53D1",
+      hint: suggestion || "\u4FA7\u8F66\u4F1A\u7B49\u4F60\u7A7A\u95F2\u518D\u53D1\uFF0C\u7B49\u4E0D\u5230\u5C31\u653E\u5F03\uFF08\u4E00\u4E2A\u5B57\u90FD\u6CA1\u53D1\uFF09\u3002\u505C\u4E0B\u624B\u518D\u70B9\u4E00\u6B21\u300C\u786E\u8BA4\u53D1\u9001\u300D\u3002"
+    },
+    input_not_landed: {
+      title: "\u6587\u5B57\u6CA1\u80FD\u8F93\u8FDB\u5FAE\u4FE1\u7684\u8F93\u5165\u6846",
+      hint: suggestion || "\u4FA7\u8F66\u5DF2\u7ECF\u81EA\u52A8\u91CD\u8BD5\u8FC7\uFF1B\u4ECD\u5931\u8D25\u5C31\u53BB\u5FAE\u4FE1\u91CC\u70B9\u5F00\u8FD9\u4E2A\u4F1A\u8BDD\uFF0C\u518D\u56DE\u6765\u53D1\u4E00\u6B21\u3002"
+    },
+    clipboard_failed: {
+      title: "\u526A\u8D34\u677F\u88AB\u5360\u7528\uFF0C\u6587\u5B57\u6CA1\u8D34\u8FDB\u53BB",
+      hint: suggestion || "\u5173\u6389\u62A2\u526A\u8D34\u677F\u7684\u7A0B\u5E8F\uFF08\u5BC6\u7801\u7BA1\u7406\u5668\u3001\u8FDC\u7A0B\u684C\u9762\uFF09\uFF0C\u518D\u91CD\u8BD5\u3002"
+    },
+    need_foreground: {
+      title: "\u8FD9\u4E00\u6B65\u9700\u8981\u5FAE\u4FE1\u7A97\u53E3\u5728\u524D\u53F0",
+      hint: suggestion || "\u628A\u5FAE\u4FE1\u7A97\u53E3\u5207\u5230\u524D\u53F0\uFF08\u4E0D\u8981\u6700\u5C0F\u5316\uFF09\u540E\u518D\u8BD5\u3002"
     }
   }[code];
   if (err?.stage === "media") {
@@ -388,7 +611,7 @@ function describeFailure(err) {
     code
   };
 }
-function FailureReport({ error, onRetry, retryLabel = "\u91CD\u8BD5", className = "" }) {
+function FailureReport({ error, onRetry, retryLabel = "\u91CD\u8BD5", className = "", title }) {
   const report = describeFailure(error);
   return h(
     "div",
@@ -398,7 +621,7 @@ function FailureReport({ error, onRetry, retryLabel = "\u91CD\u8BD5", className 
       "data-error-code": report.code || void 0,
       "data-tone": report.env ? "env" : "error"
     },
-    h("p", { className: "wl-report-title" }, report.title),
+    h("p", { className: "wl-report-title" }, title || report.title),
     h("p", { className: "wl-report-hint" }, report.hint),
     report.detail ? h("p", { className: "wl-report-detail" }, report.detail) : null,
     typeof onRetry === "function" ? h("button", { type: "button", className: "wl-button", onClick: onRetry }, retryLabel) : null
@@ -413,10 +636,338 @@ function EmptyState({ text, hint }) {
   );
 }
 
+// src/live/pages/chat/composer-logic.js
+var SEND_NOTICE = "\u771F\u53D1\u4F1A\u4EE5\u4F60\u7684\u8EAB\u4EFD\u53D1\u51FA\u53BB\uFF08\u4E0D\u53EF\u64A4\u56DE\uFF09\uFF0C\u800C\u4E14\u90A3\u51E0\u79D2\u4F1A\u628A\u5FAE\u4FE1\u7A97\u53E3\u5E26\u5230\u524D\u53F0\u3001\u53D1\u5B8C\u518D\u8FD8\u56DE\u6765\uFF1B\u4F60\u6B63\u5728\u7528\u952E\u9F20\u65F6\u5B83\u4F1A\u5148\u7B49\u4F60\u7A7A\u95F2\u3002";
+var INITIAL_COMPOSER = {
+  status: "idle",
+  preview: null,
+  error: null,
+  sending: false
+};
+function canSend({ talker, text } = {}) {
+  if (typeof talker !== "string" || !talker) return { ok: false, reason: "\u5148\u9009\u4E00\u4E2A\u4F1A\u8BDD" };
+  if (typeof text !== "string" || !text.trim()) return { ok: false, reason: "\u5148\u5199\u70B9\u4EC0\u4E48" };
+  return { ok: true, reason: "" };
+}
+function previewMatches(preview, { talker, text } = {}) {
+  if (!preview) return false;
+  return preview.talker === talker && preview.text === text;
+}
+function composerState(state, action = {}) {
+  const base = state && typeof state === "object" ? state : INITIAL_COMPOSER;
+  switch (action.type) {
+    case "preview.start":
+      return { ...base, status: "previewing", error: null, sending: false };
+    case "preview.ok":
+      return { ...base, status: "previewed", preview: action.preview ?? null, error: null, sending: false };
+    case "preview.fail":
+      return { ...INITIAL_COMPOSER, status: "failed", error: action.error ?? null };
+    case "send.start":
+      return { ...base, sending: true, error: null };
+    case "send.ok":
+      return { ...INITIAL_COMPOSER, status: "sent" };
+    case "send.fail":
+      return { ...base, status: "failed", sending: false, error: action.error ?? null };
+    case "edit":
+      return { ...base, status: base.preview ? "stale" : "idle", sending: base.sending };
+    case "reset":
+      return INITIAL_COMPOSER;
+    default:
+      return base;
+  }
+}
+function previewLines(preview, nameOf2) {
+  if (!preview) return [];
+  const name = typeof preview.name === "string" ? preview.name.trim() : "";
+  const who = name || (typeof nameOf2 === "function" ? String(nameOf2(preview.talker) ?? "").trim() : "");
+  return [
+    { key: "to", label: "\u53D1\u7ED9", value: who || preview.talker },
+    { key: "text", label: "\u5185\u5BB9", value: preview.text }
+  ];
+}
+function sendFailure(error, confirmed) {
+  const code = typeof error?.code === "string" && error.code ? error.code : "internal_error";
+  const suggestion = typeof error?.suggestion === "string" && error.suggestion.trim() ? error.suggestion.trim() : "";
+  const uncertain = confirmed === true && code === "send_not_confirmed";
+  if (uncertain) {
+    return {
+      title: "\u53D1\u9001\u7ED3\u679C\u4E0D\u786E\u5B9A\uFF1A\u53EF\u80FD\u5DF2\u7ECF\u53D1\u51FA\u53BB\u4E86",
+      hint: "\u5148\u522B\u91CD\u53D1\u2014\u2014\u53BB\u5FAE\u4FE1\u91CC\u770B\u4E00\u773C\u5BF9\u65B9\u6709\u6CA1\u6709\u6536\u5230\u3002\u56DE\u8F66\u5DF2\u7ECF\u6309\u4E86\uFF0C\u53EA\u662F\u5E93\u91CC\u6CA1\u770B\u5230\u8FD9\u6761\u3002",
+      retryable: false
+    };
+  }
+  const table = {
+    voice_unavailable: { title: "\u8FD9\u6BB5\u8BED\u97F3\u7684\u97F3\u9891\u5DF2\u7ECF\u4E0D\u5728\u672C\u673A\u4E86", hint: "\u5FAE\u4FE1\u6E05\u7406\u8FC7\uFF0C\u8FD9\u4EFD\u97F3\u9891\u627E\u4E0D\u56DE\u6765\u4E86\u3002" },
+    user_busy: { title: "\u4F60\u6B63\u5728\u7528\u952E\u9F20\uFF0C\u8FD9\u6B21\u6CA1\u53D1", hint: "\u4FA7\u8F66\u4F1A\u7B49\u4F60\u7A7A\u95F2\u518D\u53D1\uFF0C\u7B49\u4E0D\u5230\u5C31\u653E\u5F03\uFF08\u4E00\u4E2A\u5B57\u90FD\u6CA1\u53D1\uFF09\u3002\u505C\u4E0B\u624B\u518D\u70B9\u4E00\u6B21\u300C\u786E\u8BA4\u53D1\u9001\u300D\u3002" },
+    env_not_ready: { title: "\u5FAE\u4FE1\u6CA1\u8FD0\u884C", hint: "\u6253\u5F00\u5FAE\u4FE1\u3001\u767B\u5F55\u5E76\u70B9\u5F00\u8FD9\u4E2A\u4F1A\u8BDD\uFF0C\u7136\u540E\u91CD\u8BD5\u3002" },
+    target_not_found: { title: "\u627E\u4E0D\u5230\u8FD9\u4E2A\u4F1A\u8BDD", hint: "\u5B83\u53EF\u80FD\u88AB\u5220\u9664\u4E86\uFF0C\u6216\u8005\u6362\u4E86\u540D\u5B57\uFF1B\u5237\u65B0\u4F1A\u8BDD\u5217\u8868\u518D\u9009\u4E00\u6B21\u3002" },
+    target_unconfirmed: { title: "\u6CA1\u80FD\u786E\u8BA4\u53D1\u7ED9\u4E86\u8C01", hint: "\u4FA7\u8F66\u4E00\u4E2A\u5B57\u90FD\u6CA1\u8F93\u5165\uFF0C\u4E0D\u4F1A\u53D1\u9519\u4EBA\u3002\u7B49\u5FAE\u4FE1\u7A97\u53E3\u7A33\u5B9A\u540E\u9694\u4E00\u9635\u518D\u53D1\u3002" },
+    bad_args: { title: "\u8BF7\u6C42\u53C2\u6570\u4E0D\u5BF9", hint: "\u68C0\u67E5\u4F1A\u8BDD\u4E0E\u6B63\u6587\u540E\u518D\u8BD5\u3002" }
+  };
+  const mapped = table[code];
+  return {
+    title: mapped?.title ?? "\u6CA1\u6709\u53D1\u51FA\u53BB",
+    hint: mapped?.hint ?? (suggestion || "\u70B9\u300C\u91CD\u65B0\u9884\u89C8\u300D\u518D\u786E\u8BA4\u4E00\u6B21\uFF1B\u82E5\u53CD\u590D\u5931\u8D25\uFF0C\u628A\u62A5\u9519\u539F\u6587\u53CD\u9988\u7ED9\u5F00\u53D1\u8005\u3002"),
+    // 环境问题与参数问题重试也是白试；`send_not_confirmed` 在上面已经排除了。
+    retryable: code !== "env_not_ready" && code !== "bad_args"
+  };
+}
+function confirmArgs({ talker, text }) {
+  return buildSendArgs({ talker, text }, true);
+}
+
+// src/live/pages/chat/composer.js
+function Composer({ account, conversation, onSent }) {
+  const [text, setText] = useState("");
+  const [rawState, setState] = useState();
+  const state = composerState(rawState ?? null, { type: "noop" });
+  const talker = conversation?.talker ?? null;
+  const editable = canSend({ talker, text });
+  const stale = state.status === "previewed" && !previewMatches(state.preview, { talker, text });
+  const edit = useCallback((next) => {
+    setText(next);
+    setState((previous) => composerState(previous ?? null, { type: "edit" }));
+  }, []);
+  const preview = useCallback(async () => {
+    if (!account || !talker) return;
+    const check = canSend({ talker, text });
+    if (!check.ok) {
+      setState((previous) => composerState(previous ?? null, {
+        type: "preview.fail",
+        error: Object.assign(new Error(check.reason), { code: "bad_args" })
+      }));
+      return;
+    }
+    setState((previous) => composerState(previous ?? null, { type: "preview.start" }));
+    try {
+      const answer = await sendPreview(account, { talker, text });
+      setState((previous) => composerState(previous ?? null, {
+        type: "preview.ok",
+        // 存的是**我们发出去的**原样入参与会话名；确认时逐字比对。
+        preview: {
+          talker,
+          text,
+          name: conversation?.name ?? talker,
+          outcome: answer?.outcome ?? null
+        }
+      }));
+    } catch (err) {
+      setState((previous) => composerState(previous ?? null, { type: "preview.fail", error: err }));
+    }
+  }, [account, talker, text, conversation]);
+  const confirm = useCallback(async () => {
+    if (!account || !talker) return;
+    if (!previewMatches(state.preview, { talker, text })) return;
+    setState((previous) => composerState(previous ?? null, { type: "send.start" }));
+    try {
+      await sendConfirm(account, confirmArgs({ talker, text }));
+      setState((previous) => composerState(previous ?? null, { type: "send.ok" }));
+      setText("");
+      if (typeof onSent === "function") onSent();
+    } catch (err) {
+      setState((previous) => composerState(previous ?? null, { type: "send.fail", error: err }));
+    }
+  }, [account, talker, text, state.preview, onSent]);
+  if (!conversation || !talker) {
+    return h(
+      "div",
+      { className: "wl-composer" },
+      h("div", { className: "wl-composer-hint" }, "\u9009\u4E00\u4E2A\u4F1A\u8BDD\u5C31\u80FD\u5728\u8FD9\u91CC\u56DE\u6D88\u606F")
+    );
+  }
+  const failure = state.error ? sendFailure(state.error, state.status === "failed" && state.preview !== null) : null;
+  const confirmable = previewMatches(state.preview, { talker, text }) && !state.sending;
+  return h(
+    "div",
+    { className: "wl-composer" },
+    // 抢前台这件事在**点之前**说一次（见文件头第 4 条）。
+    h("p", { className: "wl-composer-notice" }, SEND_NOTICE),
+    h(
+      "div",
+      { className: "wl-composer-row" },
+      h("textarea", {
+        className: "wl-composer-input",
+        "aria-label": `\u53D1\u7ED9 ${conversation.name ?? talker} \u7684\u6D88\u606F`,
+        rows: 2,
+        value: text,
+        placeholder: "\u5199\u70B9\u4EC0\u4E48\u2026\u5148\u9884\u89C8\uFF0C\u518D\u786E\u8BA4\u53D1\u9001",
+        onChange: (event) => edit(event.target.value)
+      }),
+      h(
+        "div",
+        { className: "wl-composer-actions" },
+        h("button", {
+          type: "button",
+          className: "wl-button",
+          "data-action": "preview",
+          disabled: !editable.ok || state.status === "previewing" || state.sending,
+          onClick: preview
+        }, state.status === "previewing" ? "\u6B63\u5728\u9884\u89C8\u2026" : "\u9884\u89C8"),
+        h("button", {
+          type: "button",
+          className: "wl-button wl-button-primary",
+          "data-action": "confirm",
+          // 没有有效预览就**不能**真发：这是「两次点击」的机械保证。
+          disabled: !confirmable,
+          onClick: confirm
+        }, state.sending ? "\u6B63\u5728\u53D1\u9001\u2026" : "\u786E\u8BA4\u53D1\u9001")
+      )
+    ),
+    state.preview ? h(
+      "div",
+      {
+        className: "wl-composer-preview",
+        "data-state": stale ? "stale" : "current",
+        role: "group",
+        "aria-label": "\u5C06\u8981\u53D1\u9001\u7684\u5185\u5BB9"
+      },
+      h(
+        "p",
+        { className: "wl-composer-preview-title" },
+        stale ? "\u6B63\u6587\u6539\u8FC7\u4E86\uFF0C\u8FD9\u6B21\u9884\u89C8\u5DF2\u7ECF\u4F5C\u5E9F\u2014\u2014\u8BF7\u91CD\u65B0\u9884\u89C8" : "\u9884\u89C8\uFF08\u8FD8\u6CA1\u53D1\u51FA\u53BB\uFF09\uFF1A"
+      ),
+      previewLines(state.preview, () => state.preview.name).map((line) => h(
+        "p",
+        {
+          key: line.key,
+          className: "wl-composer-preview-line"
+        },
+        h("span", { className: "wl-composer-preview-label" }, `${line.label}\uFF1A`),
+        h("span", { className: "wl-composer-preview-value" }, line.value)
+      ))
+    ) : null,
+    failure ? h(FailureReport, {
+      // 结论与下一步都由 `sendFailure`（纯逻辑）给；这里只把两句塞成统一的失败块形状。
+      error: Object.assign(new Error(failure.hint), {
+        code: state.error?.code ?? "internal_error",
+        suggestion: failure.hint
+      }),
+      // `send_not_confirmed` 不给重试按钮（见 `sendFailure`）；其余失败重试就是**再预览一次**。
+      onRetry: failure.retryable ? preview : void 0,
+      retryLabel: "\u91CD\u65B0\u9884\u89C8",
+      className: "wl-report-inline",
+      title: failure.title
+    }) : null
+  );
+}
+
+// src/live/pages/chat/jump-date.js
+async function jumpToDay(account, talker, day, { signal } = {}) {
+  const { start, before } = jumpWindow(day);
+  let cursor = before;
+  let pages = 0;
+  let last = null;
+  while (pages < JUMP_MAX_PAGES) {
+    pages += 1;
+    const page = await history(account, talker, { beforeTs: cursor, limit: JUMP_PAGE_SIZE }, { signal });
+    last = page;
+    const found = firstAtOrAfter(page.messages, start);
+    if (found) {
+      return {
+        day,
+        start,
+        before,
+        found,
+        pages,
+        exhausted: false,
+        messages: page.messages,
+        cursor: page.cursor,
+        hasMore: page.hasMore
+      };
+    }
+    if (!page.hasMore || page.cursor === null) {
+      return {
+        day,
+        start,
+        before,
+        found: null,
+        pages,
+        exhausted: false,
+        messages: page.messages,
+        cursor: page.cursor,
+        hasMore: page.hasMore
+      };
+    }
+    cursor = page.cursor;
+  }
+  return {
+    day,
+    start,
+    before,
+    found: null,
+    pages,
+    exhausted: true,
+    messages: last?.messages ?? [],
+    cursor: last?.cursor ?? null,
+    hasMore: last?.hasMore ?? false
+  };
+}
+function describeJump(result, dayLabelOf) {
+  if (!result) return "";
+  if (result.found) return "";
+  const label = typeof dayLabelOf === "function" ? dayLabelOf(result.start) : result.day;
+  if (result.exhausted) {
+    return `\u5F80\u524D\u7FFB\u4E86 ${result.pages} \u9875\uFF0C\u8FD8\u6CA1\u627E\u5230 ${label} \u7684\u6D88\u606F\uFF08\u66F4\u65E9\u7684\u8BB0\u5F55\u53EF\u80FD\u8FD8\u5728\uFF0C\u518D\u9009\u4E00\u5929\u8BD5\u8BD5\uFF09`;
+  }
+  return `\u8FD9\u4EFD\u804A\u5929\u8BB0\u5F55\u91CC\uFF0C${label} \u4E4B\u524D\u6CA1\u6709\u6D88\u606F\u4E86`;
+}
+
+// src/live/pages/chat/search.js
+var PREVIEW_MAX = 80;
+function isSearchable(query) {
+  return normalizeKeyword(query).length > 0;
+}
+function searchScope({ allConversations = false, talker = null } = {}) {
+  if (allConversations || !talker) return { scope: "all" };
+  return { scope: "conversation", talker };
+}
+async function runSearch(account, query, options = {}, { signal } = {}) {
+  const keyword = normalizeKeyword(query);
+  if (!keyword) {
+    const err = new Error("\u5148\u8F93\u5165\u8981\u641C\u7684\u5B57");
+    err.code = "bad_args";
+    throw err;
+  }
+  const scope = searchScope(options);
+  const args = buildSearchArgs(keyword, {
+    ...scope.talker ? { talker: scope.talker } : {},
+    limit: options.limit ?? SEARCH_DEFAULT_LIMIT,
+    offset: options.offset ?? 0
+  });
+  const answer = await search(account, args.keyword, {
+    ...args.talker ? { talker: args.talker } : {},
+    limit: args.limit,
+    offset: args.offset
+  }, { signal });
+  return { ...answer, scope: scope.scope };
+}
+function resultRow(message, when) {
+  const flat = String(message?.text ?? "").replace(/\s+/g, " ").trim();
+  return {
+    talker: message?.talker ?? "",
+    name: message?.name || message?.talker || "",
+    localId: message?.localId ?? null,
+    time: message?.time ?? 0,
+    // 空正文（纯图片消息在 `text` 里其实是 `[图片 17KB]`，但归一失败时可能是空串）要有个占位。
+    text: flat.length > PREVIEW_MAX ? `${flat.slice(0, PREVIEW_MAX)}\u2026` : flat || "\uFF08\u6CA1\u6709\u6587\u5B57\uFF09",
+    when: typeof when === "function" ? when(message?.time) : ""
+  };
+}
+function describeSearch(answer) {
+  if (!answer) return "";
+  if (answer.count > 0) return "";
+  if (answer.truncated) {
+    return "\u8FD9\u4E2A\u8303\u56F4\u91CC\u6700\u8FD1\u7684\u6D88\u606F\u6CA1\u641C\u5230\uFF1B\u66F4\u65E9\u7684\u90E8\u5206\u8D85\u8FC7\u4E86\u626B\u63CF\u4E0A\u9650\uFF0C\u6CA1\u80FD\u5168\u626B\u2014\u2014\u6362\u4E2A\u66F4\u5177\u4F53\u7684\u8BCD\u8BD5\u8BD5";
+  }
+  return "\u6CA1\u6709\u627E\u5230\u5305\u542B\u8FD9\u4E2A\u8BCD\u7684\u6D88\u606F";
+}
+
 // src/live/pages/chat/index.js
 var PAGE_SIZE = 40;
 var UNREAD_CAP = 99;
 var GROUP_SUFFIX = "@chatroom";
+var VOICE_POLL_MS = 3e3;
+var VOICE_POLL_MAX = 120;
 var isGroup = (talker) => String(talker ?? "").endsWith(GROUP_SUFFIX);
 var isEnvFailure = (err) => err?.code === "env_not_ready";
 function AccountBar({ accounts: accounts2, active, error, onPick }) {
@@ -499,8 +1050,10 @@ function ConversationRow({ row, selected, onSelect }) {
     ) : null
   );
 }
+var INITIAL_CONVERSATIONS = { status: "loading", rows: [], error: null };
 function useConversations(account) {
-  const [state, setState] = useState({ status: "loading", rows: [], error: null });
+  const [rawState, setState] = useState();
+  const state = settle(rawState, INITIAL_CONVERSATIONS);
   const [reloadAt, setReloadAt] = useState(0);
   useEffect(() => {
     if (!account) {
@@ -572,9 +1125,10 @@ function ConversationList({ account, conversations, selected, onSelect }) {
 }
 var INITIAL_STREAM = { status: "idle", messages: [], cursor: null, hasMore: false, error: null, loadingOlder: false };
 function useStream(account, talker) {
-  const [state, setState] = useState(INITIAL_STREAM);
+  const [rawState, setState] = useState();
+  const state = settle(rawState, INITIAL_STREAM);
   const [reloadAt, setReloadAt] = useState(0);
-  const generation = useRef(0);
+  const generation = useRefState(0);
   useEffect(() => {
     generation.current += 1;
     const mine = generation.current;
@@ -628,8 +1182,22 @@ function useStream(account, talker) {
       setState((prev) => prev.status === "ready" ? { ...prev, loadingOlder: false, error: err } : prev);
     }
   }, [account, talker, state]);
+  const jumpTo = useCallback((page, target) => {
+    if (!page || !target) return;
+    generation.current += 1;
+    setState({
+      status: "ready",
+      messages: page.messages,
+      cursor: page.cursor,
+      hasMore: page.hasMore,
+      error: null,
+      loadingOlder: false
+    });
+    setFocus({ key: messageKeyOf(target), at: Date.now() });
+  }, []);
+  const [focus, setFocus] = useState(null);
   const reload = useCallback(() => setReloadAt((at) => at + 1), []);
-  return { ...state, loadOlder, reload };
+  return { ...state, loadOlder, reload, jumpTo, focus };
 }
 function textLengthNote(message) {
   const shown = typeof message.textLen === "number" && message.textLen > 0 ? message.textLen : (message.text ?? "").length;
@@ -654,25 +1222,35 @@ function MediaBox({ message, account, kind, md5, length }) {
     () => mediaUrl({ account, talker, localId, time }, kind),
     [account, kind, talker, localId, time]
   );
-  const [failure, setFailure] = useState(null);
+  const failureRef = useRef(null);
   const attempt = useRef(0);
+  const [attemptTick, setAttemptTick] = useState(0);
+  void attemptTick;
+  const failure = readRef(failureRef)?.current ?? null;
   const retry = useCallback(() => {
-    attempt.current += 1;
-    setFailure(null);
+    const counter = readRef(attempt);
+    if (counter) counter.current += 1;
+    const slot = readRef(failureRef);
+    if (slot) slot.current = null;
+    setAttemptTick((tick) => typeof tick === "number" ? tick + 1 : 1);
   }, []);
   const investigate = useCallback(() => {
+    const slot = readRef(failureRef);
+    const counter = readRef(attempt);
     if (!url) {
-      setFailure({
-        message: "\u8FD9\u6761\u6D88\u606F\u7F3A\u5C11\u8D26\u53F7\u6216 local_id\uFF0C\u62FC\u4E0D\u51FA\u5A92\u4F53\u5730\u5740",
-        code: "bad_args",
-        suggestion: "\u5237\u65B0\u4F1A\u8BDD\u5217\u8868\u540E\u91CD\u65B0\u70B9\u5F00\u8FD9\u4E2A\u4F1A\u8BDD\u3002"
-      });
+      if (slot) {
+        slot.current = {
+          message: "\u8FD9\u6761\u6D88\u606F\u7F3A\u5C11\u8D26\u53F7\u6216 local_id\uFF0C\u62FC\u4E0D\u51FA\u5A92\u4F53\u5730\u5740",
+          code: "bad_args",
+          suggestion: "\u5237\u65B0\u4F1A\u8BDD\u5217\u8868\u540E\u91CD\u65B0\u70B9\u5F00\u8FD9\u4E2A\u4F1A\u8BDD\u3002"
+        };
+      }
       return;
     }
-    const mine = attempt.current;
+    const mine = counter?.current ?? 0;
     void (async () => {
       const report = await mediaFailure(url);
-      if (report && attempt.current === mine) setFailure(report);
+      if (report && (counter?.current ?? 0) === mine && slot) slot.current = report;
     })();
   }, [url]);
   const title = md5 ? `md5 ${md5}` : kind === "video" ? "\u89C6\u9891" : "\u56FE\u7247";
@@ -713,14 +1291,19 @@ function MediaBox({ message, account, kind, md5, length }) {
     meta ? h("span", { className: "wl-media-meta" }, meta) : null
   );
 }
-function MessageBody({ message, account }) {
+function MessageBody({ message, account, voice, voiceModel: voiceModel2 }) {
   switch (message.type) {
     case "image":
       return h(MediaBox, { message, account, kind: "image", md5: message.imageMd5 });
     case "video":
       return h(MediaBox, { message, account, kind: "video", md5: message.videoMd5, length: message.videoLen });
     case "voice":
-      return h("div", { className: "wl-msg-text wl-msg-voice" }, "[\u8BED\u97F3]");
+      return h(VoiceMessage, {
+        message,
+        account,
+        state: voiceStateOf(voice, messageKeyOf(message)),
+        model: voiceModel2
+      });
     case "text":
     case "link":
       return h(MessageText, { message });
@@ -728,11 +1311,68 @@ function MessageBody({ message, account }) {
       return h("div", { className: "wl-msg-text wl-msg-other" }, message.text || "\u5176\u4ED6\u6D88\u606F");
   }
 }
-function MessageRow({ message, account, showSender, showDay, now }) {
+function voiceStateOf(voice, key) {
+  const entries = voice?.entries;
+  return entries && typeof entries === "object" ? entries[key] ?? null : null;
+}
+function voiceLabel(message) {
+  const text = typeof message?.text === "string" ? message.text.trim() : "";
+  if (!text) return "[\u8BED\u97F3]";
+  if (text.startsWith("[\u8BED\u97F3")) return text;
+  return `[\u8BED\u97F3] ${text}`;
+}
+function VoiceMessage({ message, account, state, model }) {
+  const status = state?.status ?? "idle";
+  const downloading = status === "downloading";
+  const transcribing = status === "transcribing";
+  const busy = downloading || transcribing;
+  const gone = status === "gone";
+  const blocked = status === "blocked";
+  const label = downloading ? "\u6B63\u5728\u4E0B\u8F7D\u8BED\u97F3\u6A21\u578B\u2026" : transcribing ? "\u6B63\u5728\u8F6C\u5199\u2026" : gone ? "\u8FD9\u6BB5\u8BED\u97F3\u7684\u97F3\u9891\u5DF2\u7ECF\u4E0D\u5728\u672C\u673A\u4E86" : "\u8F6C\u6587\u5B57";
+  return h(
+    "div",
+    { className: "wl-msg-text wl-voice" },
+    h(
+      "div",
+      { className: "wl-voice-line" },
+      h("span", { className: "wl-msg-voice" }, voiceLabel(message)),
+      // 音频没了就没有再试的意义：不给按钮，只给那句话（见文件头第 5 条）。
+      gone ? null : h("button", {
+        type: "button",
+        className: "wl-voice-button",
+        // 模型下载中 / 转写中都不许再点：侧车会回 `downloading`，白跑一趟。
+        disabled: busy,
+        onClick: () => model.transcribe(account, message)
+      }, label)
+    ),
+    state?.text ? h("p", { className: "wl-voice-text" }, state.text) : null,
+    status === "empty" ? h("p", { className: "wl-voice-note" }, "\u6CA1\u542C\u51FA\u5B57\uFF08\u8FD9\u6761\u8BED\u97F3\u91CC\u6CA1\u6709\u53EF\u8BC6\u522B\u7684\u8BF4\u8BDD\u58F0\uFF09") : null,
+    gone ? h("p", { className: "wl-voice-note" }, VOICE_GONE_TEXT) : null,
+    blocked ? h(
+      "p",
+      { className: "wl-voice-note" },
+      `\u8FD9\u53F0\u673A\u5668\u7F3A\u8F6C\u5199\u4F9D\u8D56\uFF08${(state.deps ?? []).join("\u3001") || "\u672A\u77E5"}\uFF09\uFF0C\u88C5\u597D\u4E4B\u540E\u624D\u80FD\u8F6C\u3002\u4E0B\u8F7D\u8BED\u97F3\u6A21\u578B\u6CA1\u6709\u7528\u3002`
+    ) : null,
+    status === "error" && state?.error ? h(FailureReport, {
+      error: state.error,
+      onRetry: () => model.transcribe(account, message),
+      retryLabel: "\u91CD\u65B0\u8F6C\u5199",
+      className: "wl-report-inline"
+    }) : null
+  );
+}
+function MessageRow({ message, account, showSender, showDay, now, voice, voiceModel: voiceModel2, focused, rowKey }) {
   const mine = message.fromMe === true;
   return h(
     "div",
-    { className: "wl-msg-row", "data-mine": mine ? "true" : "false" },
+    {
+      className: "wl-msg-row",
+      "data-mine": mine ? "true" : "false",
+      // 跳转靠这个属性找到「那一条」（`MessageStream` 的 effect 用 `querySelector` 找它）。
+      "data-message-key": rowKey,
+      // 跳到的那一条：`data-focus` 让样式给它一圈高亮（见 `styles.css`）。
+      "data-focus": focused ? "true" : void 0
+    },
     showDay ? h("div", { className: "wl-day" }, h("span", null, dayLabel(message.time, now))) : null,
     h(
       "div",
@@ -742,15 +1382,20 @@ function MessageRow({ message, account, showSender, showDay, now }) {
         "div",
         { className: "wl-msg-bubble" },
         showSender && !mine ? h("span", { className: "wl-msg-sender" }, message.sender || "\u672A\u77E5\u6210\u5458") : null,
-        h(MessageBody, { message, account })
+        h(MessageBody, { message, account, voice, voiceModel: voiceModel2 })
       )
     )
   );
 }
-function SystemRow({ message, showDay, now }) {
+function SystemRow({ message, showDay, now, focused, rowKey }) {
   return h(
     "div",
-    { className: "wl-msg-row", "data-kind": "system" },
+    {
+      className: "wl-msg-row",
+      "data-kind": "system",
+      "data-message-key": rowKey,
+      "data-focus": focused ? "true" : void 0
+    },
     showDay ? h("div", { className: "wl-day" }, h("span", null, dayLabel(message.time, now))) : null,
     h(
       "div",
@@ -760,7 +1405,7 @@ function SystemRow({ message, showDay, now }) {
     )
   );
 }
-function MessageList({ messages, account, group, now }) {
+function MessageList({ messages, account, group, now, voice, voiceModel: voiceModel2, focusKey }) {
   const rows = [];
   let lastDay = "";
   let lastSender = "";
@@ -768,20 +1413,25 @@ function MessageList({ messages, account, group, now }) {
     const day = dayKey(message.time);
     const showDay = day !== lastDay;
     lastDay = day;
+    const key = messageKeyOf(message);
     if (message.type === "system") {
-      rows.push(h(SystemRow, { key: `s${message.localId}-${message.time}`, message, showDay, now }));
+      rows.push(h(SystemRow, { key, message, showDay, now, focused: key === focusKey, rowKey: key }));
       lastSender = "";
       return;
     }
     const showSender = group && !message.fromMe && message.sender !== lastSender;
     lastSender = message.fromMe ? "" : message.sender;
     rows.push(h(MessageRow, {
-      key: `m${message.localId}-${message.time}`,
+      key,
+      rowKey: key,
       message,
       account,
       showSender,
       showDay,
-      now
+      now,
+      voice,
+      voiceModel: voiceModel2,
+      focused: key === focusKey
     }));
   });
   return h("div", { className: "wl-msg-list" }, rows);
@@ -807,10 +1457,25 @@ function StreamHeader({ stream, conversation }) {
   if (conversation) return h("div", { className: "wl-stream-head" }, "\u6EDA\u5230\u9876\u90E8\u52A0\u8F7D\u66F4\u65E9\u7684\u6D88\u606F");
   return null;
 }
-function MessageStream({ account, conversation, stream, now }) {
-  const scroller = useRef(null);
-  const nearTop = useRef(false);
+function MessageStream({ account, conversation, stream, now, voice, voiceModel: voiceModel2, notice }) {
+  const scroller = useRefState(null);
+  const nearTop = useRefState(false);
+  const lastFocus = useRefState(0);
   const title = conversation ? displayName(conversation) : "";
+  const focusKey = stream.focus?.key ?? null;
+  const focusAt = stream.focus?.at ?? 0;
+  const [highlight, setHighlight] = useState(null);
+  useEffect(() => {
+    if (!focusKey || focusAt === lastFocus.current) return void 0;
+    lastFocus.current = focusAt;
+    const node = scroller.current && typeof scroller.current.querySelector === "function" ? scroller.current.querySelector(`[data-message-key="${focusKey.replace(/["\\]/g, "\\$&")}"]`) : null;
+    if (node && typeof node.scrollIntoView === "function") {
+      node.scrollIntoView({ block: "center" });
+    }
+    setHighlight(focusKey);
+    const timer = setTimeout(() => setHighlight(null), HIGHLIGHT_MS);
+    return () => clearTimeout(timer);
+  }, [focusKey, focusAt]);
   const onScroll = useCallback(() => {
     const node = scroller.current;
     if (!node) return;
@@ -824,7 +1489,7 @@ function MessageStream({ account, conversation, stream, now }) {
   }, [stream]);
   useEffect(() => {
     const node = scroller.current;
-    if (node) node.scrollTop = 0;
+    if (node && !stream.focus) node.scrollTop = 0;
   }, [conversation?.talker]);
   if (!conversation) {
     return h(
@@ -853,6 +1518,8 @@ function MessageStream({ account, conversation, stream, now }) {
     "div",
     { className: "wl-pane wl-stream-pane" },
     h("div", { className: "wl-stream-title" }, title),
+    // 跳转的结果（「那天之前没有消息了」这类）落在标题下面一行，不打断消息流本身。
+    notice ? h("div", { className: "wl-stream-note", role: "status" }, notice) : null,
     stream.messages.length === 0 ? h(EmptyState, { text: "\u8FD9\u4E2A\u4F1A\u8BDD\u6CA1\u6709\u6D88\u606F" }) : h(
       "div",
       {
@@ -863,12 +1530,236 @@ function MessageStream({ account, conversation, stream, now }) {
         "aria-label": `${title} \u7684\u804A\u5929\u8BB0\u5F55`
       },
       h(StreamHeader, { stream, conversation }),
-      h(MessageList, { messages: stream.messages, account, group: isGroup(conversation.talker), now })
+      h(MessageList, {
+        messages: stream.messages,
+        account,
+        group: isGroup(conversation.talker),
+        now,
+        voice,
+        voiceModel: voiceModel2,
+        focusKey: highlight
+      })
     )
   );
 }
+var EMPTY_ENTRIES = Object.freeze({});
+function useVoice(account) {
+  const [rawEntries, setEntries] = useState();
+  const entries = rawEntries ?? EMPTY_ENTRIES;
+  const attempts = useRefState(/* @__PURE__ */ new Map());
+  const modelRef = useRefState({ state: "unknown" });
+  const patch = useCallback((key, next) => {
+    setEntries((previous) => ({ ...previous ?? EMPTY_ENTRIES, [key]: { ...previous?.[key] ?? {}, ...next } }));
+  }, []);
+  const ensureModel = useCallback(async (patchState, still) => {
+    const cached = modelRef.current;
+    if (cached.state === "ready") return "ready";
+    if (cached.state === "blocked") return "blocked";
+    let state = voiceModelState(await voiceModel(account, { action: "status" }));
+    if (state.deps && state.deps.ok === false) {
+      modelRef.current = { state: "blocked", deps: missingDeps(state) };
+      patchState({ status: "blocked", deps: missingDeps(state) });
+      return "blocked";
+    }
+    if (!state.ready && !state.downloading) {
+      patchState({ status: "downloading" });
+      state = voiceModelState(await voiceModel(account, { action: "download" }));
+      if (state.deps && state.deps.ok === false) {
+        modelRef.current = { state: "blocked", deps: missingDeps(state) };
+        patchState({ status: "blocked", deps: missingDeps(state) });
+        return "blocked";
+      }
+    }
+    for (let tick = 0; tick < VOICE_POLL_MAX && !state.ready; tick += 1) {
+      if (!still()) return "downloading";
+      patchState({ status: "downloading" });
+      await new Promise((resolve) => setTimeout(resolve, VOICE_POLL_MS));
+      if (!still()) return "downloading";
+      state = voiceModelState(await voiceModel(account, { action: "status" }));
+      if (state.error) {
+        throw Object.assign(new Error(`\u8BED\u97F3\u6A21\u578B\u4E0B\u8F7D\u5931\u8D25\uFF1A${state.error}`), { code: "asr_unavailable" });
+      }
+    }
+    if (!state.ready) {
+      patchState({ status: "downloading" });
+      return "downloading";
+    }
+    modelRef.current = { state: "ready" };
+    return "ready";
+  }, [account]);
+  const transcribe2 = useCallback(async (who, message) => {
+    const key = messageKeyOf(message);
+    const seq = (attempts.current.get(key) ?? 0) + 1;
+    attempts.current.set(key, seq);
+    const still = () => attempts.current.get(key) === seq;
+    patch(key, { status: "transcribing", error: null, text: "", deps: null });
+    try {
+      const ready = await ensureModel((next) => patch(key, next), still);
+      if (!still() || ready !== "ready") return;
+      const answer = await transcribe(who ?? account, {
+        talker: message.talker,
+        localId: message.localId,
+        ts: message.time
+      });
+      if (!still()) return;
+      if (answer?.text) patch(key, { status: "text", text: answer.text });
+      else patch(key, { status: "empty" });
+    } catch (err) {
+      if (!still()) return;
+      const outcome = classifyTranscribe({
+        ok: false,
+        error_code: err?.code,
+        detail: String(err?.message ?? err),
+        suggestion: err?.suggestion
+      });
+      if (outcome.kind === "gone") {
+        patch(key, { status: "gone", error: null });
+        return;
+      }
+      if (outcome.kind === "not_ready") {
+        modelRef.current = { state: "unknown" };
+      }
+      patch(key, { status: "error", error: err });
+    }
+  }, [account, ensureModel, patch]);
+  return { entries, transcribe: transcribe2 };
+}
+function SearchPanel({ account, conversation, allConversations, onToggleAll, onPick }) {
+  const [query, setQuery] = useState("");
+  const [rawState, setState] = useState();
+  const state = settle(rawState, { status: "idle", answer: null, error: null, query: "" });
+  const seq = useRefState(0);
+  const submit = useCallback(async () => {
+    if (!account || !isSearchable(query)) return;
+    const mine = seq.current + 1;
+    seq.current = mine;
+    setState((previous) => ({ ...previous, status: "running", error: null }));
+    try {
+      const answer = await runSearch(account, query, { talker: conversation?.talker, allConversations });
+      if (seq.current !== mine) return;
+      setState({ status: "ready", answer, error: null, query });
+    } catch (err) {
+      if (seq.current !== mine) return;
+      setState({ status: "error", answer: null, error: err, query });
+    }
+  }, [account, query, conversation?.talker, allConversations]);
+  const scope = searchScope({ allConversations, talker: conversation?.talker });
+  const rows = state.answer ? state.answer.messages.map((message) => ({
+    message,
+    row: resultRow(message, (ts) => `${dayLabel(ts)} ${clockOf(ts)}`)
+  })) : [];
+  return h(
+    "div",
+    { className: "wl-search" },
+    h(
+      "div",
+      { className: "wl-search-bar" },
+      h("input", {
+        className: "wl-search-input",
+        type: "search",
+        "aria-label": "\u641C\u7D22\u804A\u5929\u8BB0\u5F55",
+        placeholder: scope.scope === "all" ? "\u641C\u6240\u6709\u4F1A\u8BDD\u2026" : "\u641C\u8FD9\u4E2A\u4F1A\u8BDD\u2026",
+        value: query,
+        onChange: (event) => setQuery(event.target.value),
+        onKeyDown: (event) => {
+          if (event.key === "Enter") void submit();
+        }
+      }),
+      h("button", {
+        type: "button",
+        className: "wl-button",
+        disabled: !isSearchable(query) || state.status === "running",
+        onClick: submit
+      }, state.status === "running" ? "\u641C\u7D22\u4E2D\u2026" : "\u641C\u7D22"),
+      h(
+        "label",
+        { className: "wl-search-scope" },
+        h("input", {
+          type: "checkbox",
+          checked: allConversations === true,
+          onChange: (event) => onToggleAll(event.target.checked)
+        }),
+        "\u6240\u6709\u4F1A\u8BDD"
+      )
+    ),
+    state.status === "error" ? h(FailureReport, { error: state.error, onRetry: submit, className: "wl-report-inline" }) : null,
+    state.status === "ready" && state.answer ? h(
+      "div",
+      { className: "wl-search-results" },
+      h(
+        "p",
+        { className: "wl-search-summary" },
+        state.answer.count > 0 ? `\u627E\u5230 ${state.answer.count} \u6761\uFF08\u663E\u793A\u524D ${state.answer.messages.length} \u6761\uFF09` : describeSearch(state.answer)
+      ),
+      rows.map(({ message, row }) => h(
+        "button",
+        {
+          key: messageKeyOf(message),
+          type: "button",
+          className: "wl-search-hit",
+          "data-talker": row.talker,
+          onClick: () => onPick(row)
+        },
+        h(
+          "span",
+          { className: "wl-search-hit-head" },
+          h("span", { className: "wl-search-hit-name" }, row.name),
+          h("span", { className: "wl-search-hit-time" }, row.when)
+        ),
+        h("span", { className: "wl-search-hit-text" }, row.text)
+      ))
+    ) : null
+  );
+}
+function ChatToolbar({ conversation, searchOpen, onToggleSearch, day, onDay, onJump, jumping, notice }) {
+  return h(
+    "div",
+    { className: "wl-chat-toolbar" },
+    h("button", {
+      type: "button",
+      className: "wl-button",
+      "data-action": "toggle-search",
+      "aria-expanded": searchOpen ? "true" : "false",
+      disabled: !conversation,
+      onClick: onToggleSearch
+    }, searchOpen ? "\u6536\u8D77\u641C\u7D22" : "\u641C\u7D22"),
+    h(
+      "label",
+      { className: "wl-toolbar-field" },
+      "\u8DF3\u5230",
+      h("input", {
+        className: "wl-select",
+        type: "date",
+        "aria-label": "\u8DF3\u5230\u67D0\u4E00\u5929",
+        value: day,
+        disabled: !conversation,
+        onChange: (event) => onDay(event.target.value)
+      })
+    ),
+    h("button", {
+      type: "button",
+      className: "wl-button",
+      "data-action": "jump",
+      disabled: !conversation || !day || jumping,
+      onClick: onJump
+    }, jumping ? "\u6B63\u5728\u627E\u2026" : "\u8DF3\u8FC7\u53BB"),
+    notice ? h("span", { className: "wl-toolbar-note", role: "status" }, notice) : null
+  );
+}
+var INITIAL_ACCOUNT = { status: "loading", accounts: [], active: null, error: null };
+function settle(value, initial) {
+  return value && typeof value === "object" ? value : initial;
+}
+function readRef(ref) {
+  return ref && typeof ref === "object" && "current" in ref ? ref : null;
+}
+function useRefState(initial) {
+  const ref = useRef(initial);
+  return readRef(ref) ?? { current: initial };
+}
 function useAccount() {
-  const [state, setState] = useState({ status: "loading", accounts: [], active: null, error: null });
+  const [rawState, setState] = useState();
+  const state = settle(rawState, INITIAL_ACCOUNT);
   const [picked, setPicked] = useState(null);
   useEffect(() => {
     const controller = new AbortController();
@@ -896,16 +1787,62 @@ function useAccount() {
 function Component() {
   const account = useAccount();
   const [selected, setSelected] = useState(null);
-  const previousAccount = useRef(account.active);
+  const previousAccount = useRefState(account.active);
   if (previousAccount.current !== account.active) {
     previousAccount.current = account.active;
     if (selected !== null) setSelected(null);
   }
   const conversations = useConversations(account.active);
-  const stream = useStream(account.active, selected?.talker ?? null);
-  const now = Date.now() / 1e3;
   const conversation = selected;
+  const stream = useStream(account.active, conversation?.talker ?? null);
+  const voice = useVoice(account.active);
+  const now = Date.now() / 1e3;
   const envFailure = [conversations.error, stream.error].find((err) => isEnvFailure(err)) ?? null;
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [allConversations, setAllConversations] = useState(false);
+  const [day, setDay] = useState("");
+  const [jumping, setJumping] = useState(false);
+  const [notice, setNotice] = useState("");
+  const jumpToMessage = useCallback(async (row) => {
+    if (!account.active || !row?.talker) return;
+    const known = conversations.rows.find((entry) => entry.talker === row.talker);
+    setSelected(known ?? { talker: row.talker, name: row.name, last: "", unread: 0, ts: row.time });
+    setJumping(true);
+    setNotice("");
+    try {
+      const page = await history(account.active, row.talker, {
+        beforeTs: row.time + 1,
+        limit: PAGE_SIZE
+      });
+      const target = page.messages.find((message) => message.localId === row.localId);
+      stream.jumpTo(page, target ?? { localId: row.localId, time: row.time });
+    } catch (err) {
+      setNotice(`\u6CA1\u80FD\u8DF3\u5230\u90A3\u6761\u6D88\u606F\uFF1A${describeFailure(err).title}`);
+    } finally {
+      setJumping(false);
+    }
+  }, [account.active, conversations.rows, stream]);
+  const jumpToDate = useCallback(async () => {
+    if (!account.active || !conversation || !day) return;
+    setJumping(true);
+    setNotice("");
+    try {
+      const result = await jumpToDay(account.active, conversation.talker, day);
+      if (result.found) {
+        stream.jumpTo({
+          messages: result.messages,
+          cursor: result.cursor,
+          hasMore: result.hasMore
+        }, result.found);
+      } else {
+        setNotice(describeJump(result, (seconds) => dayLabel(seconds, now)));
+      }
+    } catch (err) {
+      setNotice(`\u6CA1\u80FD\u8DF3\u5230\u90A3\u4E00\u5929\uFF1A${describeFailure(err).title}`);
+    } finally {
+      setJumping(false);
+    }
+  }, [account.active, conversation, day, stream, now]);
   return h(
     "div",
     { className: "wl-chat" },
@@ -929,6 +1866,23 @@ function Component() {
         className: "wl-report-inline"
       })
     ) : null,
+    h(ChatToolbar, {
+      conversation,
+      searchOpen,
+      onToggleSearch: () => setSearchOpen((open) => !open),
+      day,
+      onDay: setDay,
+      onJump: jumpToDate,
+      jumping,
+      notice
+    }),
+    searchOpen ? h(SearchPanel, {
+      account: account.active,
+      conversation,
+      allConversations,
+      onToggleAll: setAllConversations,
+      onPick: jumpToMessage
+    }) : null,
     h(
       "div",
       { className: "wl-chat-body" },
@@ -938,7 +1892,25 @@ function Component() {
         selected: conversation?.talker ?? null,
         onSelect: setSelected
       }),
-      h(MessageStream, { account: account.active, conversation, stream, now })
+      h(
+        "div",
+        { className: "wl-stream-column" },
+        h(MessageStream, {
+          account: account.active,
+          conversation,
+          stream,
+          now,
+          voice,
+          voiceModel: voice,
+          notice: jumping ? "\u6B63\u5728\u5B9A\u4F4D\u2026" : notice
+        }),
+        h(Composer, {
+          account: account.active,
+          conversation,
+          // 真发成功后刷新消息流：用户要立刻看到自己发出去的那条（不是等下次点开）。
+          onSent: stream.reload
+        })
+      )
     )
   );
 }
@@ -1206,12 +2178,12 @@ function registerLive(ctx, track) {
 }
 
 // src/settings/index.js
-var import_react17 = __toESM(require("react"), 1);
-var import_react18 = require("react");
+var import_react18 = __toESM(require("react"), 1);
+var import_react19 = require("react");
 
 // src/settings/distill.js
-var import_react11 = __toESM(require("react"), 1);
-var import_react12 = require("react");
+var import_react12 = __toESM(require("react"), 1);
+var import_react13 = require("react");
 
 // src/settings/rpc.js
 var SETTINGS_RPC_PATH = "/api/wechat-local/rpc";
@@ -1312,9 +2284,9 @@ var findDraftKey = (drafts, key) => {
 };
 
 // src/settings/ui.js
-var import_react9 = __toESM(require("react"), 1);
-var import_react10 = require("react");
-var h2 = import_react9.default.createElement;
+var import_react10 = __toESM(require("react"), 1);
+var import_react11 = require("react");
+var h2 = import_react10.default.createElement;
 var LIGHT_DIALOG = {
   colorScheme: "light",
   "--dsw-alias-bg-layer-1": "#ffffff",
@@ -1536,7 +2508,7 @@ function WechatMark() {
   );
 }
 function Avatar2({ account, talker, name, size = 28 }) {
-  const [failed, setFailed] = (0, import_react10.useState)(false);
+  const [failed, setFailed] = (0, import_react11.useState)(false);
   const letter = String(name || talker || "?").trim().slice(0, 1).toUpperCase();
   const src = `/api/wechat-local/avatar?account=${encodeURIComponent(account || "")}&talker=${encodeURIComponent(talker || "")}`;
   return h2(
@@ -1627,22 +2599,22 @@ function Modal({ open, title, onClose, footer, children }) {
 }
 
 // src/settings/distill.js
-var h3 = import_react11.default.createElement;
+var h3 = import_react12.default.createElement;
 function DistillView() {
-  const [accounts2, setAccounts] = (0, import_react12.useState)([]);
-  const [account, setAccount] = (0, import_react12.useState)("");
-  const [contactsByAccount, setContactsByAccount] = (0, import_react12.useState)({});
-  const [search, setSearch] = (0, import_react12.useState)("");
-  const [picked, setPicked] = (0, import_react12.useState)(/* @__PURE__ */ new Set());
-  const [auto, setAuto] = (0, import_react12.useState)(false);
-  const [list, setList] = (0, import_react12.useState)(null);
-  const [scope, setScope] = (0, import_react12.useState)("self");
-  const [content, setContent] = (0, import_react12.useState)("");
-  const [meta, setMeta] = (0, import_react12.useState)(null);
-  const [busy, setBusy] = (0, import_react12.useState)("");
-  const [error, setError] = (0, import_react12.useState)("");
-  const [notice, setNotice] = (0, import_react12.useState)("");
-  const loadContacts = (0, import_react12.useCallback)(async (wxid) => {
+  const [accounts2, setAccounts] = (0, import_react13.useState)([]);
+  const [account, setAccount] = (0, import_react13.useState)("");
+  const [contactsByAccount, setContactsByAccount] = (0, import_react13.useState)({});
+  const [search2, setSearch] = (0, import_react13.useState)("");
+  const [picked, setPicked] = (0, import_react13.useState)(/* @__PURE__ */ new Set());
+  const [auto, setAuto] = (0, import_react13.useState)(false);
+  const [list, setList] = (0, import_react13.useState)(null);
+  const [scope, setScope] = (0, import_react13.useState)("self");
+  const [content, setContent] = (0, import_react13.useState)("");
+  const [meta, setMeta] = (0, import_react13.useState)(null);
+  const [busy, setBusy] = (0, import_react13.useState)("");
+  const [error, setError] = (0, import_react13.useState)("");
+  const [notice, setNotice] = (0, import_react13.useState)("");
+  const loadContacts = (0, import_react13.useCallback)(async (wxid) => {
     if (!wxid) return;
     try {
       const res = await call("contacts", { account: wxid });
@@ -1650,14 +2622,14 @@ function DistillView() {
     } catch {
     }
   }, []);
-  const loadList = (0, import_react12.useCallback)(async () => {
+  const loadList = (0, import_react13.useCallback)(async () => {
     try {
       setList(await call("distill.list"));
     } catch (err) {
       setError(String(err?.message ?? err));
     }
   }, []);
-  const loadContent = (0, import_react12.useCallback)(async (target) => {
+  const loadContent = (0, import_react13.useCallback)(async (target) => {
     setBusy("load");
     setError("");
     try {
@@ -1670,7 +2642,7 @@ function DistillView() {
       setBusy("");
     }
   }, []);
-  (0, import_react12.useEffect)(() => {
+  (0, import_react13.useEffect)(() => {
     let cancelled = false;
     void (async () => {
       try {
@@ -1724,7 +2696,7 @@ function DistillView() {
       kind: item.kind
     }))
   ];
-  const query = search.trim().toLowerCase();
+  const query = search2.trim().toLowerCase();
   const matched = people.filter((person) => {
     if (query === "") return true;
     return person.label.toLowerCase().includes(query) || String(person.scope).toLowerCase().includes(query);
@@ -1830,8 +2802,8 @@ function DistillView() {
   };
   const profiles = list?.profiles ?? [];
   const currentLabel = scope === "self" ? `\u7528\u6237\u672C\u4EBA\uFF08${accountLabel(account)}\uFF09` : scope;
-  return import_react11.default.createElement(
-    import_react11.default.Fragment,
+  return import_react12.default.createElement(
+    import_react12.default.Fragment,
     null,
     h3(
       "section",
@@ -1885,7 +2857,7 @@ function DistillView() {
             "div",
             { style: { flex: "1 1 240px", minWidth: 180 } },
             h3(TextInput, {
-              value: search,
+              value: search2,
               onChange: (event) => setSearch(event.target.value),
               placeholder: "\u641C\u597D\u53CB\u540D\u5B57\u6216 wxid"
             })
@@ -2010,28 +2982,28 @@ function DistillView() {
 }
 
 // src/settings/policy.js
-var import_react13 = __toESM(require("react"), 1);
-var import_react14 = require("react");
-var h4 = import_react13.default.createElement;
+var import_react14 = __toESM(require("react"), 1);
+var import_react15 = require("react");
+var h4 = import_react14.default.createElement;
 function PolicyModal({ open, onClose, onSaved }) {
-  const [accounts2, setAccounts] = (0, import_react14.useState)([]);
-  const [contactsByAccount, setContactsByAccount] = (0, import_react14.useState)({});
-  const [active, setActive] = (0, import_react14.useState)("");
-  const [drafts, setDrafts] = (0, import_react14.useState)({});
-  const [touched, setTouched] = (0, import_react14.useState)(/* @__PURE__ */ new Set());
-  const [checked, setChecked] = (0, import_react14.useState)(/* @__PURE__ */ new Set());
-  const [batchMode, setBatchMode] = (0, import_react14.useState)("draft");
-  const [pickerOpen, setPickerOpen] = (0, import_react14.useState)(false);
-  const [search, setSearch] = (0, import_react14.useState)("");
-  const [pickerChecked, setPickerChecked] = (0, import_react14.useState)(/* @__PURE__ */ new Set());
-  const [loading, setLoading] = (0, import_react14.useState)(false);
-  const [saving, setSaving] = (0, import_react14.useState)(false);
-  const [error, setError] = (0, import_react14.useState)("");
+  const [accounts2, setAccounts] = (0, import_react15.useState)([]);
+  const [contactsByAccount, setContactsByAccount] = (0, import_react15.useState)({});
+  const [active, setActive] = (0, import_react15.useState)("");
+  const [drafts, setDrafts] = (0, import_react15.useState)({});
+  const [touched, setTouched] = (0, import_react15.useState)(/* @__PURE__ */ new Set());
+  const [checked, setChecked] = (0, import_react15.useState)(/* @__PURE__ */ new Set());
+  const [batchMode, setBatchMode] = (0, import_react15.useState)("draft");
+  const [pickerOpen, setPickerOpen] = (0, import_react15.useState)(false);
+  const [search2, setSearch] = (0, import_react15.useState)("");
+  const [pickerChecked, setPickerChecked] = (0, import_react15.useState)(/* @__PURE__ */ new Set());
+  const [loading, setLoading] = (0, import_react15.useState)(false);
+  const [saving, setSaving] = (0, import_react15.useState)(false);
+  const [error, setError] = (0, import_react15.useState)("");
   const draftOf = (key) => {
     const found = findDraftKey(drafts, key);
     return (found !== void 0 ? drafts[found] : void 0) ?? emptyDraft();
   };
-  const loadContacts = (0, import_react14.useCallback)(async (wxid) => {
+  const loadContacts = (0, import_react15.useCallback)(async (wxid) => {
     try {
       const res = await call("contacts", wxid ? { account: wxid } : {});
       if (res) setContactsByAccount((prev) => ({ ...prev, [wxid]: res }));
@@ -2040,7 +3012,7 @@ function PolicyModal({ open, onClose, onSaved }) {
       return void 0;
     }
   }, []);
-  const applyPolicy = (0, import_react14.useCallback)((wxid, policy) => {
+  const applyPolicy = (0, import_react15.useCallback)((wxid, policy) => {
     const rules = policy?.rules;
     const base = {
       defaultMode: rules?.default_mode === "ignore" ? "ignore" : "notify",
@@ -2048,7 +3020,7 @@ function PolicyModal({ open, onClose, onSaved }) {
     };
     return withTrustedRows(wxid, base);
   }, []);
-  (0, import_react14.useEffect)(() => {
+  (0, import_react15.useEffect)(() => {
     if (!open) return void 0;
     let cancelled = false;
     setLoading(true);
@@ -2089,7 +3061,7 @@ function PolicyModal({ open, onClose, onSaved }) {
     };
   }, [open, applyPolicy, loadContacts]);
   const current2 = draftOf(active);
-  const mutateCurrent = (0, import_react14.useCallback)((mutator) => {
+  const mutateCurrent = (0, import_react15.useCallback)((mutator) => {
     const key = active;
     setDrafts((prev) => {
       const found = findDraftKey(prev, key);
@@ -2106,7 +3078,7 @@ function PolicyModal({ open, onClose, onSaved }) {
       return prev.has(keyName) ? prev : new Set(prev).add(keyName);
     });
   }, [active]);
-  const setRows = (0, import_react14.useCallback)((updater) => {
+  const setRows = (0, import_react15.useCallback)((updater) => {
     mutateCurrent((draft) => ({ ...draft, rows: updater(draft.rows) }));
   }, [mutateCurrent]);
   const switchAccount = (wxid) => {
@@ -2126,7 +3098,7 @@ function PolicyModal({ open, onClose, onSaved }) {
     const self = contactsByAccount[wxid]?.self;
     return self?.name && self.name.toLowerCase() !== wxid.toLowerCase() ? self.name : "";
   };
-  const accountTabs = (0, import_react14.useMemo)(() => {
+  const accountTabs = (0, import_react15.useMemo)(() => {
     const out = [...accounts2];
     const seen = new Set(accounts2.map((account) => account.wxid.toLowerCase()));
     for (const key of Object.keys(drafts)) {
@@ -2143,7 +3115,7 @@ function PolicyModal({ open, onClose, onSaved }) {
   }));
   const inList = new Set(current2.rows.map((row) => row.id.toLowerCase()));
   const selectable = candidates.filter((candidate) => !inList.has(candidate.id.toLowerCase())).filter((candidate) => {
-    const query = search.trim().toLowerCase();
+    const query = search2.trim().toLowerCase();
     return query === "" || candidate.label.toLowerCase().includes(query) || candidate.id.toLowerCase().includes(query);
   });
   const visible = selectable.slice(0, VISIBLE_LIMIT);
@@ -2293,7 +3265,7 @@ function PolicyModal({ open, onClose, onSaved }) {
             "div",
             { style: { flex: "1 1 220px", minWidth: 180 } },
             h4(TextInput, {
-              value: search,
+              value: search2,
               onChange: (event) => setSearch(event.target.value),
               placeholder: "\u641C\u540D\u5B57\u6216 wxid"
             })
@@ -2310,7 +3282,7 @@ function PolicyModal({ open, onClose, onSaved }) {
           "div",
           { style: { maxHeight: "240px", overflowY: "auto", marginTop: "8px" } },
           loading ? h4("div", { style: S.hint }, "\u6B63\u5728\u8BFB\u5FAE\u4FE1\u901A\u8BAF\u5F55\u2026") : null,
-          !loading && selectable.length === 0 ? h4("div", { style: S.hint }, search.trim() ? "\u6CA1\u6709\u5339\u914D\u7684\u4EBA" : "\u6CA1\u6709\u53EF\u9009\u7684\u4EBA\uFF08\u53EF\u80FD\u90FD\u5DF2\u7ECF\u5728\u540D\u5355\u91CC\u4E86\uFF09") : null,
+          !loading && selectable.length === 0 ? h4("div", { style: S.hint }, search2.trim() ? "\u6CA1\u6709\u5339\u914D\u7684\u4EBA" : "\u6CA1\u6709\u53EF\u9009\u7684\u4EBA\uFF08\u53EF\u80FD\u90FD\u5DF2\u7ECF\u5728\u540D\u5355\u91CC\u4E86\uFF09") : null,
           visible.map((candidate) => h4(
             "div",
             { key: candidate.id, style: { display: "flex", alignItems: "center", gap: "8px", padding: "4px 0" } },
@@ -2436,13 +3408,13 @@ function policySummary(policy, wxid) {
   };
 }
 function PolicyView() {
-  const [status, setStatus] = (0, import_react14.useState)(null);
-  const [env, setEnv] = (0, import_react14.useState)(null);
-  const [accounts2, setAccounts] = (0, import_react14.useState)(null);
-  const [policy, setPolicy] = (0, import_react14.useState)(null);
-  const [open, setOpen] = (0, import_react14.useState)(false);
-  const [error, setError] = (0, import_react14.useState)("");
-  const load = (0, import_react14.useCallback)(async () => {
+  const [status, setStatus] = (0, import_react15.useState)(null);
+  const [env, setEnv] = (0, import_react15.useState)(null);
+  const [accounts2, setAccounts] = (0, import_react15.useState)(null);
+  const [policy, setPolicy] = (0, import_react15.useState)(null);
+  const [open, setOpen] = (0, import_react15.useState)(false);
+  const [error, setError] = (0, import_react15.useState)("");
+  const load = (0, import_react15.useCallback)(async () => {
     setError("");
     try {
       const nextStatus = await call("status");
@@ -2460,7 +3432,7 @@ function PolicyView() {
       setError(String(err?.message ?? err));
     }
   }, []);
-  (0, import_react14.useEffect)(() => {
+  (0, import_react15.useEffect)(() => {
     void load();
     const timer = setInterval(() => void call("status").then(setStatus).catch(() => void 0), 5e3);
     return () => clearInterval(timer);
@@ -2485,7 +3457,7 @@ function PolicyView() {
   const activeWxid = env?.active_account || accounts2?.active || accounts2?.accounts?.[0]?.wxid || "";
   const detail = policySummary(policy, activeWxid);
   return h4(
-    import_react13.default.Fragment,
+    import_react14.default.Fragment,
     null,
     h4(
       "section",
@@ -2652,9 +3624,9 @@ function PolicyView() {
 }
 
 // src/settings/status.js
-var import_react15 = __toESM(require("react"), 1);
-var import_react16 = require("react");
-var h5 = import_react15.default.createElement;
+var import_react16 = __toESM(require("react"), 1);
+var import_react17 = require("react");
+var h5 = import_react16.default.createElement;
 var DB_SOURCE_LABELS = {
   env: "\u73AF\u5883\u53D8\u91CF",
   ini: "\u5FAE\u4FE1\u8BBE\u7F6E",
@@ -2683,11 +3655,11 @@ function environmentLines(env, state) {
   };
 }
 function StatusView() {
-  const [status, setStatus] = (0, import_react16.useState)(null);
-  const [env, setEnv] = (0, import_react16.useState)(null);
-  const [error, setError] = (0, import_react16.useState)("");
-  const [busy, setBusy] = (0, import_react16.useState)("");
-  const refreshStatus = (0, import_react16.useCallback)(async () => {
+  const [status, setStatus] = (0, import_react17.useState)(null);
+  const [env, setEnv] = (0, import_react17.useState)(null);
+  const [error, setError] = (0, import_react17.useState)("");
+  const [busy, setBusy] = (0, import_react17.useState)("");
+  const refreshStatus = (0, import_react17.useCallback)(async () => {
     try {
       setStatus(await call("status"));
       setError("");
@@ -2695,7 +3667,7 @@ function StatusView() {
       setError(String(err?.message ?? err));
     }
   }, []);
-  const diagnose = (0, import_react16.useCallback)(async () => {
+  const diagnose = (0, import_react17.useCallback)(async () => {
     setBusy("check");
     setError("");
     try {
@@ -2708,7 +3680,7 @@ function StatusView() {
       setBusy("");
     }
   }, []);
-  (0, import_react16.useEffect)(() => {
+  (0, import_react17.useEffect)(() => {
     void diagnose();
     const timer = setInterval(refreshStatus, 5e3);
     return () => clearInterval(timer);
@@ -2884,9 +3856,9 @@ function StatusView() {
 }
 
 // src/settings/index.js
-var h6 = import_react17.default.createElement;
+var h6 = import_react18.default.createElement;
 function WechatPage() {
-  const [tab, setTab] = (0, import_react18.useState)("policy");
+  const [tab, setTab] = (0, import_react19.useState)("policy");
   return h6(
     "div",
     { "data-wechat-local-ui": "", style: S.page },

@@ -741,3 +741,389 @@
   overflow-wrap: anywhere;
 }
 
+/* ── 工具条：搜索 / 跳到某一天（Task 7）─────────────────────────────────
+ *
+ * 放在两栏上面一行：这两个功能都作用于「当前会话」，与左列选中的是哪个会话强相关，
+ * 混进消息流里反而会把「哪条消息属于谁」搞乱。
+ */
+
+.wl-chat-toolbar {
+  display: flex;
+  align-items: center;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-height: 32px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.wl-toolbar-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.wl-toolbar-note {
+  color: var(--dsw-alias-label-tertiary);
+  overflow-wrap: anywhere;
+}
+
+/* ── 搜索面板 ───────────────────────────────────────────────────────────
+ *
+ * 结果列表自己滚（最多 240px）：搜「在吗」命中几十条时，不该把消息流整块推出屏幕。
+ */
+
+.wl-search {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.wl-search-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.wl-search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 13px;
+}
+
+.wl-search-input:focus-visible {
+  outline: 2px solid var(--dsw-alias-border-selected);
+  outline-offset: 1px;
+}
+
+.wl-search-scope {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  color: var(--dsw-alias-label-secondary);
+  white-space: nowrap;
+}
+
+.wl-search-results {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.wl-search-summary {
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+/* 一条命中：名字 + 时间一行，正文一行。整行可点（跳到那条消息）。 */
+.wl-search-hit {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--dsw-radius-md);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.wl-search-hit:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.wl-search-hit:focus-visible {
+  outline: 2px solid var(--dsw-alias-border-selected);
+  outline-offset: -2px;
+}
+
+.wl-search-hit-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.wl-search-hit-name {
+  overflow: hidden;
+  color: var(--dsw-alias-label-primary);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wl-search-hit-time {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.wl-search-hit-text {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+/* ── 右栏：消息流 + 输入框 ──────────────────────────────────────────────
+ *
+ * 右栏自己是一列：消息流吃掉剩下的高度，输入框固定在下边。`.wl-pane` 的边框留在
+ * 消息流那一块，输入框是它下面的独立一块（发送是另一件事，不该和消息混在一个框里）。
+ */
+
+.wl-stream-column {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* 跳转结果的一句说明（「那天之前没有消息了」）。是结论，不是错误，所以不用失败块。 */
+.wl-stream-note {
+  flex: none;
+  padding: 4px 12px;
+  border-bottom: 1px solid var(--dsw-alias-border-l1);
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+/* 跳到的那一条：外圈亮一下（`HIGHLIGHT_MS` 之后由页面摘掉 `data-focus`）。 */
+.wl-msg-row[data-focus='true'] .wl-msg-bubble,
+.wl-msg-row[data-focus='true'] .wl-system {
+  outline: 2px solid var(--dsw-alias-state-warn-primary);
+  outline-offset: 2px;
+}
+
+/* 语音：`[语音]` + 「转文字」按钮 + 转出来的字。 */
+.wl-voice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  max-width: 100%;
+}
+
+.wl-voice-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.wl-voice-button {
+  flex: none;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-layer-3);
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.wl-voice-button:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+.wl-voice-button:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.wl-voice-button:focus-visible {
+  outline: 2px solid var(--dsw-alias-border-selected);
+  outline-offset: 1px;
+}
+
+/* 转出来的文字：与正文同一字号，但前面有一道竖线，一眼看出「这是转写，不是原文」。 */
+.wl-voice-text {
+  margin: 0;
+  padding-left: 8px;
+  border-left: 2px solid var(--dsw-alias-border-l4);
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* 「没听出字」「音频不在本机了」「缺依赖」：都是说明，不是错误块。 */
+.wl-voice-note {
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 16px;
+  overflow-wrap: anywhere;
+}
+
+/* ── 输入框（预览 + 确认，两步）───────────────────────────────────────── */
+
+.wl-composer {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+/* 「真发会抢前台」那句话：在点之前就说（见 `composer.js` 文件头第 4 条）。 */
+.wl-composer-notice {
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.wl-composer-hint {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.wl-composer-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+
+.wl-composer-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 44px;
+  max-height: 160px;
+  padding: 6px 8px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  resize: vertical;
+}
+
+.wl-composer-input:focus-visible {
+  outline: 2px solid var(--dsw-alias-border-selected);
+  outline-offset: 1px;
+}
+
+.wl-composer-actions {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* 预览块：一眼看出「还没发出去」，以及发给谁、内容是什么。
+ * `data-state='stale'`（正文改过）走告警色：这份预览已经作废。 */
+.wl-composer-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px;
+  border: 1px dashed var(--dsw-alias-border-l4);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+.wl-composer-preview[data-state='stale'] {
+  border-color: var(--dsw-alias-state-warn-primary);
+}
+
+.wl-composer-preview-title {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+}
+
+.wl-composer-preview-line {
+  display: flex;
+  gap: 4px;
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.wl-composer-preview-label {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.wl-composer-preview-value {
+  color: var(--dsw-alias-label-primary);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* 「确认发送」是**唯一的真发入口**：用宿主主按钮那对颜色，与顶栏选中态同一套。 */
+.wl-button-primary {
+  border-color: transparent;
+  background: var(--dsw-alias-button-primary-fill);
+  color: var(--dsw-alias-label-primary-foreground);
+  font-weight: 500;
+}
+
+.wl-button-primary:hover {
+  background: var(--dsw-alias-button-primary-hover);
+  color: var(--dsw-alias-label-primary-foreground);
+}
+
+/* 不能点的时候要看得出来（没有预览时「确认发送」是灰的——那是它的正常状态）。 */
+.wl-button:disabled,
+.wl-button-primary:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.wl-button:disabled:hover,
+.wl-button-primary:disabled:hover {
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-primary);
+}
+
+.wl-button-primary:disabled:hover {
+  background: var(--dsw-alias-button-primary-fill);
+  color: var(--dsw-alias-label-primary-foreground);
+}
+

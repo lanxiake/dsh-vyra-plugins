@@ -160,8 +160,9 @@ export function createLiveRpc({ sidecar, callJson, log, cache } = {}) {
   /**
    * op 表：`op 名 -> async (args, ctx) => data`。
    * `ctx` 是 `{ sidecar, callJson, cache, log, data }`，所以 handler 不必闭包捕获这些依赖。
-   * `ping` / 界面状态 `ui.get`、`ui.set`，以及聊天页用的四个读 op：
-   * `sessions.list` / `history.read` / `search` / `unread.list`。
+   * `ping` / 界面状态 `ui.get`、`ui.set`，以及聊天页的读 op（`sessions.list` / `history.read` /
+   * `search` / `unread.list`）与聊天页的四件事（`transcribe.voice` / `voice.model` /
+   * `send.preview` / `send.confirm`）。
    */
   const handlers = {
     ping: async () => ({ pong: true }),
@@ -185,7 +186,7 @@ export function createLiveRpc({ sidecar, callJson, log, cache } = {}) {
       return { page }
     },
 
-    // —— 聊天页的四个读 op。返回值就是 `data.js` 的结果（已是页面要的形状），错误原样抛。 ——
+    // —— 聊天页的读 op。返回值就是 `data.js` 的结果（已是页面要的形状），错误原样抛。 ——
 
     /** 会话列表。`args: { account }`。 */
     'sessions.list': async (args) => data().sessions(args?.account),
@@ -196,7 +197,12 @@ export function createLiveRpc({ sidecar, callJson, log, cache } = {}) {
       limit: args?.limit,
     }),
 
-    /** 检索。`args: { account, query, talker?, since?, until?, limit?, offset? }`。 */
+    /**
+     * 检索。`args: { account, query, talker?, since?, until?, limit?, offset? }`。
+     *
+     * `talker` 给了就是「只在这个会话里搜」，不给就是「所有会话」——两种都走这一条 op：
+     * 侧车 `search_messages` 本来就认这两档，多开一条 op 只会让两处规则慢慢跑偏。
+     */
     search: async (args) => data().search(args?.account, args?.query, {
       talker: args?.talker,
       since: args?.since,
@@ -207,6 +213,42 @@ export function createLiveRpc({ sidecar, callJson, log, cache } = {}) {
 
     /** 未读会话。`args: { account }`。 */
     'unread.list': async (args) => data().unread(args?.account),
+
+    // —— 聊天页的四件事：转写、语音模型、发送（预览 / 真发）。 ——
+
+    /**
+     * 转写一条语音。`args: { account, talker, localId, ts }` → `{ text, empty }`。
+     * 失败**抛**，码是侧车原话（`voice_unavailable` / `asr_unavailable` / `asr_failed`）。
+     */
+    'transcribe.voice': async (args) => data().transcribe(args?.account, {
+      talker: args?.talker,
+      localId: args?.localId,
+      ts: args?.ts,
+    }),
+
+    /**
+     * 语音模型状态 / 下载。`args: { account, action: 'status' | 'download' }`。
+     * `download` 是后台线程，立刻返回；页面轮询 `status` 看 `display.downloading` / `error`。
+     */
+    'voice.model': async (args) => data().voiceModel(args?.account, { action: args?.action }),
+
+    /**
+     * 发送**第一步**：预览（`dry_run: true`，一个字都不发）→ `{ ok, confirmed:false, result, outcome }`。
+     * 侧车说这次预览不过时**抛**（码保留），页面把它显示在确认按钮旁边。
+     */
+    'send.preview': async (args) => data().sendPreview(args?.account, {
+      talker: args?.talker,
+      text: args?.text,
+    }),
+
+    /**
+     * 发送**第二步**：真发（`dry_run: false`，**不可撤回**，那几秒会抢前台）。
+     * 只有用户**单独**点了确认才会走到这里——`send.preview` 与它是两条 op、两次点击。
+     */
+    'send.confirm': async (args) => data().sendConfirm(args?.account, {
+      talker: args?.talker,
+      text: args?.text,
+    }),
   }
 
   /**

@@ -87,6 +87,48 @@ export function describeFailure(err) {
       title: '图片解密成功，但写不进本地缓存',
       hint: '检查磁盘剩余空间，或清理 `wechat-local/live-cache` 后重试。',
     },
+    // ── 语音转写（Task 7）───────────────────────────────────────────────
+    // 「音频不在本机」与「模型没就绪」必须分开说：前者**永久缺失**、重试无用；
+    // 后者是环境问题、去下载一次就好。混成一句「出错了」，用户两边都会白试。
+    voice_unavailable: {
+      title: '这段语音的音频已经不在本机了',
+      hint: '微信会清理较早的语音数据，这份音频找不回来了。只知道是「语音」——听不到就是听不到，不猜内容。',
+    },
+    asr_unavailable: {
+      title: '本地语音转写模型还没就绪',
+      hint: '点「下载语音模型」即可（约 82 MB，只下一次）。缺依赖时先装 `pilk` / `sherpa-onnx` / `numpy`。',
+    },
+    asr_failed: {
+      title: '这段语音转不出文字',
+      hint: '音频在、模型也在，但解码或识别失败（多半是这段音频本身坏了）。换一条试试。',
+    },
+    // ── 发送（Task 7）──────────────────────────────────────────────────
+    // 发送的失败码与聊天页的「读」失败码是同一套（都来自 `app._get_fix_suggestion`），
+    // 这里只补读操作里没出现过的几个。**`send_not_confirmed` 最要紧**：它可能已经发出去了。
+    send_not_confirmed: {
+      title: '发送结果不确定：可能已经发出去了',
+      hint: '回车已经按了，但微信库里没看到这条。先别重发——去微信里看一眼对方有没有收到。',
+    },
+    target_unconfirmed: {
+      title: '没能确认发给了谁',
+      hint: suggestion || '侧车一个字都没输入，不会发错人。等微信窗口稳定后隔一阵再发。',
+    },
+    user_busy: {
+      title: '你正在用键鼠，这次没发',
+      hint: suggestion || '侧车会等你空闲再发，等不到就放弃（一个字都没发）。停下手再点一次「确认发送」。',
+    },
+    input_not_landed: {
+      title: '文字没能输进微信的输入框',
+      hint: suggestion || '侧车已经自动重试过；仍失败就去微信里点开这个会话，再回来发一次。',
+    },
+    clipboard_failed: {
+      title: '剪贴板被占用，文字没贴进去',
+      hint: suggestion || '关掉抢剪贴板的程序（密码管理器、远程桌面），再重试。',
+    },
+    need_foreground: {
+      title: '这一步需要微信窗口在前台',
+      hint: suggestion || '把微信窗口切到前台（不要最小化）后再试。',
+    },
   }[code]
   // `env_not_ready` 对**媒体**说的不是「微信没运行」，而是「图片密钥没抓到」（设计文档 §6.1）；
   // `target_not_found` 对**媒体**说的也不是「找不到这个会话」，而是「消息对不上」。
@@ -118,8 +160,11 @@ export function describeFailure(err) {
  *
  * 全插件的失败都走这一个组件：不同页面各写一套「哎呀出错了」最容易出现
  * 「有的页面把环境问题写成空列表」。`className` 追加在 `wl-report` 后面做局部调整。
+ *
+ * `title` 可选：**结局比错误码更具体**的地方（发送的 `send_not_confirmed`「可能已经发出去了」）
+ * 用它覆盖码表那句结论，其余仍走 `describeFailure`。别拿它当第二套文案系统。
  */
-export function FailureReport({ error, onRetry, retryLabel = '重试', className = '' }) {
+export function FailureReport({ error, onRetry, retryLabel = '重试', className = '', title }) {
   const report = describeFailure(error)
   return h('div', {
     className: `wl-report ${className}`.trim(),
@@ -127,7 +172,7 @@ export function FailureReport({ error, onRetry, retryLabel = '重试', className
     'data-error-code': report.code || undefined,
     'data-tone': report.env ? 'env' : 'error',
   },
-    h('p', { className: 'wl-report-title' }, report.title),
+    h('p', { className: 'wl-report-title' }, title || report.title),
     h('p', { className: 'wl-report-hint' }, report.hint),
     report.detail
       ? h('p', { className: 'wl-report-detail' }, report.detail)

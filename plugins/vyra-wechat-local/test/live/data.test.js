@@ -461,3 +461,193 @@ test('unread 侧车读了 session.db 失败时返回的 error 字段要变成异
   })
   await assert.rejects(() => data.unread('wxid_a'), /session\.db 读取失败/)
 })
+
+// ---------------------------------------------------------------------------
+// 聊天页的后四个 op：转写 / 语音模型 / 发送预览 / 发送确认。
+//
+// 它们的分工在 `data.js` 的文件头之外还有一条：**`ok:false` 一律抛，码原样保留**。
+// 唯一的例外是两处「结论本身就是数据」的地方（语音模型没就绪、发送预览失败），
+// 理由各写各的，测试也各钉一条。
+// ---------------------------------------------------------------------------
+
+/** 侧车返回一个失败信封（`_fail(...)` 被 `json.dumps` 包成文本块）。 */
+function failBlock(error_code, detail = '出错了', suggestion = '') {
+  return textBlock({ ok: false, error_code, detail, suggestion, stage: 'media' })
+}
+
+test('search：参数经 chat-ops 拼装——talker 不给就不出现，offset/limit 有缺省', async () => {
+  const { sidecar, data } = dataWith({
+    search_messages: () => textBlock({ keyword: '', count: 0, offset: 0, limit: 50, messages: [] }),
+  })
+  await data.search('wxid_a', '  在吗  ')
+  assert.deepEqual(sidecar.calls.at(-1).args, { keyword: '在吗', offset: 0, limit: 50, account: 'wxid_a' })
+  await data.search('wxid_a', '在吗', { talker: 'wxid_b', offset: 50, limit: 20 })
+  assert.deepEqual(sidecar.calls.at(-1).args, {
+    keyword: '在吗', offset: 50, limit: 20, talker: 'wxid_b', account: 'wxid_a',
+  })
+})
+
+test('search：侧车回失败信封时抛，码保留（不是一张空列表）', async () => {
+  const { data } = dataWith({ search_messages: () => failBlock('env_not_ready', '环境前置检查未通过') })
+  await assert.rejects(() => data.search('wxid_a', '在吗'), (err) => {
+    assert.equal(err.error_code, 'env_not_ready')
+    assert.equal(err.stage, 'media')
+    return true
+  })
+})
+
+test('transcribe：成功回 { text, empty:false }，参数带 talker/local_id/ts/account', async () => {
+  const { sidecar, data } = dataWith({
+    transcribe_voice: () => textBlock({ ok: true, text: ' 你好呀 ', local_id: 7 }),
+  })
+  assert.deepEqual(await data.transcribe('wxid_a', { talker: 'wxid_b', localId: 7, ts: 1768459200 }), {
+    text: '你好呀',
+    empty: false,
+  })
+  assert.deepEqual(sidecar.calls.at(-1), {
+    tool: 'transcribe_voice',
+    args: { talker: 'wxid_b', local_id: 7, ts: 1768459200, account: 'wxid_a' },
+  })
+})
+
+test('transcribe：模型没听出字时回空文本 + empty:true，既不是错误也不是有内容', async () => {
+  const { data } = dataWith({ transcribe_voice: () => textBlock({ ok: true, text: '   ' }) })
+  assert.deepEqual(await data.transcribe('wxid_a', { talker: 'wxid_b', localId: 7, ts: 100 }), {
+    text: '',
+    empty: true,
+  })
+})
+
+test('transcribe：voice_unavailable 原样抛出（码是它，不是泛指的内部错）', async () => {
+  const { data } = dataWith({
+    transcribe_voice: () => failBlock('voice_unavailable', '取不到这条语音的音频：VoiceInfo 里没有音频'),
+  })
+  await assert.rejects(() => data.transcribe('wxid_a', { talker: 'wxid_b', localId: 7, ts: 100 }), (err) => {
+    assert.equal(err.error_code, 'voice_unavailable')
+    assert.match(err.message, /VoiceInfo/)
+    return true
+  })
+})
+
+test('transcribe：asr_unavailable 也抛（页面拿码去下载模型）', async () => {
+  const { data } = dataWith({
+    transcribe_voice: () => failBlock('asr_unavailable', '语音模型未下载', '跑 --download-asr-model'),
+  })
+  await assert.rejects(() => data.transcribe('wxid_a', { talker: 'wxid_b', localId: 7, ts: 100 }), (err) => {
+    assert.equal(err.error_code, 'asr_unavailable')
+    assert.equal(err.suggestion, '跑 --download-asr-model')
+    return true
+  })
+})
+
+test('transcribe：缺 ts / localId / talker 是 bad_args，且一个都不打侧车', async () => {
+  const { sidecar, data } = dataWith({})
+  const cases = [
+    [{ talker: '', localId: 1, ts: 100 }, /缺少会话/],
+    [{ talker: 'wxid_b', ts: 100 }, /localId/],
+    [{ talker: 'wxid_b', localId: 1 }, /时间戳/],
+    [{ talker: 'wxid_b', localId: 1, ts: -1 }, /时间戳/],
+  ]
+  for (const [input, pattern] of cases) {
+    await assert.rejects(() => data.transcribe('wxid_a', input), (err) => {
+      assert.equal(err.code, 'bad_args')
+      assert.match(err.message, pattern)
+      return true
+    })
+  }
+  assert.equal(sidecar.calls.length, 0, '参数就不对的请求不该打到侧车')
+})
+
+test('voiceModel：status / download 原样转给侧车，回执里带上归一后的 display', async () => {
+  const { sidecar, data } = dataWith({
+    wechat_voice_model: (args) => textBlock(args.action === 'download'
+      ? { ok: false, status: 'downloading', download: { running: true, done: false, error: '' } }
+      : {
+        ok: false,
+        deps: { pilk: true, sherpa_onnx: true, numpy: true, ok: true },
+        hint: '模型未下载',
+        download: { running: false, done: false, error: '' },
+      }),
+  })
+  const status = await data.voiceModel('wxid_a')
+  assert.deepEqual(sidecar.calls.at(-1), { tool: 'wechat_voice_model', args: { action: 'status', account: 'wxid_a' } })
+  assert.equal(status.ok, false, '没就绪是状态，不是错误——原始载荷照给')
+  assert.equal(status.display.ready, false)
+  assert.equal(status.display.hint, '模型未下载')
+
+  const download = await data.voiceModel('wxid_a', { action: 'download' })
+  // 下载回执里没有 `deps` / `model_dir`：那份清单只说明「在下载」，
+  // 模型到底就绪没有要看接下来轮询 `status` 的那一份。
+  assert.equal(download.display.downloading, true)
+  assert.equal(download.display.ready, false)
+  assert.deepEqual(download.display.deps, null, '回执没有 deps 时不编一份出来')
+})
+
+test('voiceModel：不认识的 action 是 bad_args', async () => {
+  const { data } = dataWith({})
+  await assert.rejects(() => data.voiceModel('wxid_a', { action: 'remove' }), (err) => {
+    assert.equal(err.code, 'bad_args')
+    return true
+  })
+})
+
+test('sendPreview：一律 dry_run:true，回 { ok, confirmed:false }', async () => {
+  const { sidecar, data } = dataWith({
+    send_text: () => textBlock({ ok: true, detail: '预览通过', dry_run: true, via: 'uia', text: 'hi' }),
+  })
+  const preview = await data.sendPreview('wxid_a', { talker: 'wxid_b', text: 'hi' })
+  assert.equal(preview.ok, true)
+  assert.equal(preview.confirmed, false, '预览不是发送：真发这件事只能由 sendConfirm 说')
+  assert.equal(preview.result.dry_run, true)
+  assert.deepEqual(sidecar.calls.at(-1).args, {
+    talker: 'wxid_b', text: 'hi', dry_run: true, account: 'wxid_a',
+  })
+})
+
+test('sendPreview：侧车说这次预览不过就抛（失败不许伪装成「可以发」）', async () => {
+  const { data } = dataWith({
+    send_text: () => textBlock({ ok: false, error_code: 'target_not_found', detail: '目标对不上', dry_run: true }),
+  })
+  await assert.rejects(() => data.sendPreview('wxid_a', { talker: 'wxid_b', text: 'hi' }), (err) => {
+    assert.equal(err.error_code, 'target_not_found')
+    assert.match(err.message, /目标对不上/)
+    return true
+  })
+})
+
+test('sendConfirm：dry_run:false，回 { ok, confirmed:true }', async () => {
+  const { sidecar, data } = dataWith({
+    send_text: () => textBlock({ ok: true, detail: '已发送', dry_run: false, via: 'uia' }),
+  })
+  const sent = await data.sendConfirm('wxid_a', { talker: 'wxid_b', text: 'hi' })
+  assert.equal(sent.ok, true)
+  assert.equal(sent.confirmed, true)
+  assert.equal(sidecar.calls.at(-1).args.dry_run, false, '真发必须显式传 dry_run:false')
+})
+
+test('sendConfirm：侧车说没发出去就抛，码与「可能已发出」的原话都要带上', async () => {
+  const { data } = dataWith({
+    send_text: () => textBlock({
+      ok: false,
+      error_code: 'send_not_confirmed',
+      detail: '回车已按，库里没看到这条',
+      dry_run: false,
+    }),
+  })
+  await assert.rejects(() => data.sendConfirm('wxid_a', { talker: 'wxid_b', text: 'hi' }), (err) => {
+    assert.equal(err.error_code, 'send_not_confirmed')
+    assert.match(err.message, /库里没看到/)
+    assert.equal(err.outcome.confirmed, true, '页面要能看出这是一次真发')
+    assert.equal(err.result.error_code, 'send_not_confirmed', '侧车原话也要挂上，便于用户复制')
+    return true
+  })
+})
+
+test('发送：空正文在 data 层就被拦下（不打侧车）', async () => {
+  const { sidecar, data } = dataWith({})
+  await assert.rejects(() => data.sendConfirm('wxid_a', { talker: 'wxid_b', text: '   ' }), (err) => {
+    assert.equal(err.code, 'bad_args')
+    return true
+  })
+  assert.equal(sidecar.calls.length, 0)
+})

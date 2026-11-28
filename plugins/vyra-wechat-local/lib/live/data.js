@@ -11,6 +11,15 @@
 //     （`index.js` 的 `callJson` 就是这么接的）。两种在这里都翻成异常——返回 `[]` 就是
 //     「失败伪装成空结果」。
 import { SidecarError } from '../sidecar.js'
+import {
+  VOICE_GONE_TEXT,
+  VOICE_MODEL_ACTIONS,
+  buildSearchArgs,
+  buildSendArgs,
+  classifyTranscribe,
+  sendOutcome,
+  voiceModelState,
+} from './chat-ops.js'
 import { isErrorEnvelope } from './envelope.js'
 
 /** 归档里消息的类型名（`stats.js` 的 `byType` 键）。 */
@@ -118,8 +127,13 @@ function failureError(envelope, what) {
  * 与 `index.js` 的 `callJson` 同构，区别只有一处：那里认不出 JSON 就回 `{ raw }`，
  * 而「不是 JSON」在这里一定是错误——侧车所有工具都回 `json.dumps(...)`，认不出说明
  * 拿到的是 `ERROR: …` 或半截输出。
+ *
+ * `allowEnvelope`：**唯一**的例外，只给 `wechat_voice_model` 用。那个工具把「模型没就绪」
+ * 与「正在下载」都写成 `ok:false`（见 `vendor/wechat/vyra_voice.py`）——它是**状态**不是失败。
+ * 其余所有工具**必须**保持「失败信封即抛」，否则页面会拿到 `{ok:false}` 当数据。
+ * 例外开在参数上、不是开在全局，就是为了让「谁开了例外」在调用点一眼可见。
  */
-async function callJson(sidecar, tool, args) {
+async function callJson(sidecar, tool, args, { allowEnvelope = false } = {}) {
   const blocks = await sidecar.rawCall(tool, args)
   const text = (Array.isArray(blocks) ? blocks : [])
     .filter((block) => block && block.type === 'text')
@@ -134,9 +148,9 @@ async function callJson(sidecar, tool, args) {
   } catch {
     throw new SidecarError(`侧车对 ${tool} 返回的不是 JSON：${text.slice(0, 200)}`, { code: 'bad_response' })
   }
-  // 工具**返回**失败信封（`_fail(...)`）时不抛，`callJson` 只把它 JSON.parse 回来。
-  // 不在这里翻成异常的话，调用方会拿到 `{ok:false}` 当数据，再往下一步就变成空列表。
-  if (isErrorEnvelope(parsed)) throw failureError(parsed, `${tool} `)
+  // 工具**返回**失败信封（`_fail(...)`）时必须在翻转成异常，调用方否则会拿到 `{ok:false}`
+  // 当数据，再往下一步就变成空列表。例外见 `allowEnvelope`。
+  if (!allowEnvelope && isErrorEnvelope(parsed)) throw failureError(parsed, `${tool} `)
   return parsed
 }
 
@@ -312,6 +326,52 @@ function optionalCount(name, value) {
 }
 
 /**
+ * 转写 / 发送这两条路上**已经判定过的**失败 → 异常，码原样挂上去。
+ *
+ * 为什么不用 `failureError`：那个是给侧车**原封不动**的失败信封用的（`data` 里 `ok:false`），
+ * 而这里是我们已经把结局分好类了（「音频不在本机」/「模型没就绪」/「发送没确认」），
+ * 码与建议都已知。`envelopeFromError` 优先认挂上来的 `error_code`（见 `envelope.js` 的
+ * `envelopeFromCode`），所以页面拿到的仍是侧车那个真实的码。
+ */
+function sidecarFailure(detail, { code, suggestion, stage } = {}) {
+  const err = new SidecarError(detail, { code: code || 'tool_error' })
+  err.error_code = code || 'internal_error'
+  if (suggestion) err.suggestion = suggestion
+  if (stage) err.stage = stage
+  return err
+}
+
+/**
+ * `transcribe_voice` 的参数。`local_id` 必须是非负整数、`ts` 必须是合法的 unix 秒：
+ * 一条语音的 `local_id` **跨时间分片会撞号**，少了 `ts` 就可能转写到另一条上去。
+ */
+function voiceArgs(input) {
+  const talker = requireTalkerArg(input?.talker)
+  const localId = input?.localId
+  if (!Number.isInteger(localId) || localId < 0) {
+    throw badArgs(`缺少消息 localId：收到 ${describe(localId)}`, '从消息流里点那条语音的「转文字」。')
+  }
+  let ts
+  try {
+    ts = seconds(input?.ts, localId)
+  } catch (err) {
+    // `seconds()` 抛的是裸 `TypeError`（没有 `code`），门面会把它兜成 `internal_error`——
+    // 那是「插件坏了」的说法，而这里明明是**调用方传错了**。改判 `bad_args`，用户才看到
+    // 「参数不对」和一句怎么改，而不是被指去反馈一个不存在的 bug。
+    throw badArgs(err.message, '从消息流里点那条语音的「转文字」；消息自带 ts，别自己拼。')
+  }
+  return { talker, local_id: localId, ts }
+}
+
+/** 与 `history` 的那句同义：`data.js` 的 `requireAccount` 管账号，这个管会话。 */
+function requireTalkerArg(talker) {
+  if (typeof talker !== 'string' || !talker) {
+    throw badArgs(`缺少会话：收到 ${describe(talker)}`, '先从左边的会话列表里选一个会话。')
+  }
+  return talker
+}
+
+/**
  * @param {object} options
  * @param {{ rawCall: (tool: string, args?: object) => Promise<unknown> }} options.sidecar
  * @param {object} [options.cache] 按账号的磁盘缓存（本任务不缓存消息体，留给 Task 6）
@@ -353,11 +413,11 @@ export function createData({ sidecar, cache, log } = {}) {
    * 目前所有 op 的**归一都与调用方参数无关**（会话行的 `talker` 由侧车自己带回来），所以没有
    * 调用方用到它；留着是为了将来要按调用方参数加工时有话可依。
    */
-  async function call(op, account, tool, args, context) {
+  async function call(op, account, tool, args, context, { allowEnvelope = false } = {}) {
     const { pending, owner } = once(op, account, args, async () => {
       try {
         const { data, warning } = withoutWarning(
-          await callJson(sidecar, tool, { ...args, account }),
+          await callJson(sidecar, tool, { ...args, account }, { allowEnvelope }),
         )
         if (warning) say(`${op}: 侧车告警：${String(warning)}`)
         return data
@@ -435,6 +495,9 @@ export function createData({ sidecar, cache, log } = {}) {
    * `truncated` 是**如实上报**的：「被扫描上限截断」与「这段真没有」在 0 命中时长得一样，
    * 页面必须能把两者分开说。
    *
+   * 参数拼装交给 `chat-ops.js` 的 `buildSearchArgs`（纯函数、可测）：`talker` 没给就不出现、
+   * `offset` / `limit` 有缺省。这样聊天页的「会话内 / 全部会话」两种检索走的是同一份规则。
+   *
    * @param {string} account
    * @param {string} query
    * @param {{ talker?: string, since?: number, until?: number, limit?: number, offset?: number }} [opts]
@@ -446,23 +509,17 @@ export function createData({ sidecar, cache, log } = {}) {
     if (typeof query !== 'string') {
       throw badArgs(`关键词必须是字符串：${describe(query)}`, '留空表示匹配范围内全部消息。')
     }
-    const { talker, since, until, limit, offset } = opts ?? {}
-    if (talker !== undefined && talker !== '' && typeof talker !== 'string') {
-      throw badArgs(`talker 必须是会话 id：${describe(talker)}`, '不限定会话就别传 talker。')
-    }
-    const args = { keyword: query, limit: optionalPositive('limit', limit) ?? 50, offset: optionalCount('offset', offset) }
+    const shaped = buildSearchArgs(query, opts ?? {})
+    // `talker` 单独取出来还原：`call()` 已经统一补 `account`，这里只把会话放回去。
+    const { talker, ...args } = shaped
     if (talker) args.talker = talker
-    const from = optionalCount('since', since)
-    const to = optionalCount('until', until)
-    if (from > 0) args.since = from
-    if (to > 0) args.until = to
 
     const { data: raw } = await call('search', who, 'search_messages', args, '检索消息')
     if (!raw || typeof raw !== 'object' || !Array.isArray(raw.messages)) {
       throw new TypeError(`检索结果不是 { messages: [] }：${describe(raw)}`)
     }
     return {
-      keyword: typeof raw.keyword === 'string' ? raw.keyword : query,
+      keyword: typeof raw.keyword === 'string' ? raw.keyword : args.keyword,
       count: Number.isFinite(raw.count) ? raw.count : raw.messages.length,
       offset: Number.isFinite(raw.offset) ? raw.offset : args.offset,
       limit: Number.isFinite(raw.limit) ? raw.limit : args.limit,
@@ -471,6 +528,166 @@ export function createData({ sidecar, cache, log } = {}) {
       // 不限会话时 `talker` 由每条消息自己带；`read_history` 那种外层 `talker` 这里没有。
       messages: raw.messages.map((message) => normalizeMessage(message, talker || message?.talker)),
     }
+  }
+
+  /**
+   * 转写一条语音（`transcribe_voice`）→ `{ text, empty }`。
+   *
+   * 失败的码**原样上抛、一个不吞**（`voice_unavailable` / `asr_unavailable` / `asr_failed`）：
+   *   - `voice_unavailable`：音频已经被微信清掉，**永久缺失**。页面按码显示
+   *     「这段语音的音频已经不在本机了」，不是一句「出错了」；
+   *   - `asr_unavailable`：模型/依赖没就绪。也抛（码保留），页面拿码去走「下载模型」；
+   *   - `asr_failed` 等：照实抛。
+   *
+   * 为什么「模型没听出字」回 `{ text: '', empty: true }` 而不是抛：那不是失败，是这条语音
+   * 里确实没听出可用的字（静音、纯噪声）。但它也**不是**一条内容——`empty` 让页面能说
+   * 「没听出字」，而不是显示一个空气泡。
+   *
+   * @param {string} account
+   * @param {{ talker: string, localId: number, ts?: number }} input
+   * @returns {Promise<{text: string, empty: boolean}>}
+   */
+  async function transcribe(account, input) {
+    const who = requireAccount(account)
+    const args = voiceArgs(input)
+    let raw
+    try {
+      ({ data: raw } = await call('transcribe.voice', who, 'transcribe_voice', args, '转写语音'))
+    } catch (err) {
+      // `callJson` 已经把失败信封翻成了带真实 `error_code` 的异常——**原样上抛**。
+      // 不要再包一层：码要留给页面（`voice_unavailable` 与 `asr_unavailable` 的处置完全不同）。
+      throw err
+    }
+    const outcome = classifyTranscribe(raw)
+    if (outcome.kind === 'text') return { text: outcome.text, empty: false }
+    if (outcome.kind === 'empty') return { text: '', empty: true }
+    // 侧车回了 `ok:true` 但被判成失败（理论上不会发生）：从这里补一个真异常，
+    // 别让一条「没有文字」的回复悄悄变成页面上的一行空白。
+    if (outcome.kind === 'gone') throw sidecarFailure(VOICE_GONE_TEXT, { code: 'voice_unavailable' })
+    if (outcome.kind === 'not_ready') {
+      throw sidecarFailure(outcome.detail, { code: 'asr_unavailable', suggestion: outcome.suggestion })
+    }
+    throw sidecarFailure(outcome.detail, { code: outcome.code, suggestion: outcome.suggestion })
+  }
+
+  /**
+   * 语音模型状态 / 下载（`wechat_voice_model`）→ 侧车原样载荷（丢掉 `version_warning`），
+   * 外加一份页面直接可用的 `display`（`chat-ops.js` 的 `voiceModelState` 口径）。
+   *
+   * `download` 在侧车是**后台线程**，立刻返回；页面轮询 `status` 看 `download.running` /
+   * `done` / `error`（下载线程的错误只出现在 `download.error` 里，抛不出来）。
+   *
+   * **为什么不抛**：`wechat_voice_model` 回 `{ok:false}` 的两种情况
+   * （`status: 'downloading'`、以及「模型没就绪」本身）都是**状态**，不是失败——
+   * 把它们抛成异常，页面就只能显示「出错了」，而真相是「正在下载 / 还没下载」。
+   * 真正的失败（侧车起不来、回了 `bad_args`）仍然由 `callJson` / `call` 抛出来。
+   *
+   * @param {string} account
+   * @param {{ action?: 'status' | 'download' }} [input]
+   */
+  async function voiceModel(account, input = {}) {
+    const who = requireAccount(account)
+    const action = input?.action ?? 'status'
+    if (!VOICE_MODEL_ACTIONS.includes(action)) {
+      throw badArgs(
+        `action 只能是 ${VOICE_MODEL_ACTIONS.join(' / ')}：${describe(action)}`,
+        '查状态用 status，开始下载用 download。',
+      )
+    }
+    const { data } = await call(
+      `voice.model.${action}`,
+      who,
+      'wechat_voice_model',
+      { action },
+      '查询语音模型',
+      { allowEnvelope: true },
+    )
+    if (!data || typeof data !== 'object' || Array.isArray(data)) {
+      throw new TypeError(`语音模型状态不是对象：${describe(data)}`)
+    }
+    return { ...data, display: voiceModelState(data) }
+  }
+
+  /**
+   * 发送的**第一步**：预览。`dry_run: true` —— 侧车会摆好窗口、校验目标会话，
+   * 但**一个字都不发**。
+   *
+   * **失败照样抛**（与整个门面同一条规矩）：`ok:false` 的预览会由 `callJson` 变成带码的异常，
+   * 页面把它显示在确认按钮旁边——「这次发不出去，原因是这样」。刻意**不**把失败包成
+   * `{ ok: false }` 数据：那正是设计文档 §8 禁止的「失败伪装成结果」，而且会让页面多写一条
+   * 「有的失败抛、有的失败回数据」的分支。
+   *
+   * @param {string} account
+   * @param {{ talker: string, text: string }} input
+   * @returns {Promise<{ok: true, confirmed: false, result: object, outcome: object}>}
+   */
+  async function sendPreview(account, input) {
+    const who = requireAccount(account)
+    const args = buildSendArgs(input, false)
+    // **不要再 spread account**：`call()` 已经统一补上，重复一次键值相同，但请求参数里出现
+    // 两个来源的 account 是将来出错的伏笔。
+    const { data } = await call('send.preview', who, 'send_text', args, '预览发送')
+    if (!data || typeof data !== 'object' || Array.isArray(data)) {
+      throw new TypeError(`发送预览不是对象：${describe(data)}`)
+    }
+    const outcome = sendOutcome(data, false)
+    // 预览拿不到明确的 `ok:true`：侧车没给 `ok`，或给了个怪值。这不是「预览通过」。
+    if (!outcome.ok) {
+      throw sidecarFailure(outcome.error.detail, {
+        code: outcome.error.code,
+        suggestion: outcome.error.suggestion,
+        stage: outcome.error.stage,
+      })
+    }
+    return { ok: true, confirmed: false, result: data, outcome }
+  }
+
+  /**
+   * 发送的**第二步**：真发。`dry_run: false` —— **以本人身份发出去，不可撤回**，
+   * 而且那几秒会抢前台（侧车自带「用户空闲才发」的闸；等不到回 `user_busy`，一个字都没发）。
+   *
+   * 侧车说没发出去（`user_busy` / `target_unconfirmed` / `send_not_confirmed` …）时**抛**，
+   * 码与建议原样带上来。`send_not_confirmed`（回车按了、库里没看到）**可能已经发出去了**：
+   * 侧车的原话与结构化结果一并挂在异常上（`err.result` / `err.outcome`），页面据此说
+   * 「先别重发」——只给一句报错不够。
+   *
+   * @param {string} account
+   * @param {{ talker: string, text: string }} input
+   * @returns {Promise<{ok: true, confirmed: true, result: object, outcome: object}>}
+   */
+  async function sendConfirm(account, input) {
+    const who = requireAccount(account)
+    const args = buildSendArgs(input, true)
+    let data
+    try {
+      ({ data } = await call('send.confirm', who, 'send_text', args, '发送消息'))
+    } catch (err) {
+      // 侧车**返回**了 `ok:false` 时，`callJson` 已经把它翻成带真实 `error_code` 的异常——
+      // 那条路比走后文的 `sendOutcome` 更早，所以结论要在这里补上去。
+      //
+      // `send_not_confirmed`（回车按了、库里没看到）**可能已经发出去了**：把它与侧车原话
+      // 一并挂到异常上，页面才能说「先别重发」。只给一句报错不够。
+      if (err && typeof err === 'object') {
+        err.result = { ok: false, error_code: err.error_code, detail: err.message, dry_run: false }
+        if (err.error_code === 'send_not_confirmed') {
+          err.outcome = { ok: false, confirmed: true, error: { code: err.error_code, detail: err.message } }
+        }
+      }
+      throw err
+    }
+    const outcome = sendOutcome(data, true)
+    if (!outcome.ok) {
+      // 走到这里说明侧车「没有明确的 ok:true」（缺字段或怪值）——同样不能说「已发送」。
+      const err = sidecarFailure(outcome.error.detail, {
+        code: outcome.error.code,
+        suggestion: outcome.error.suggestion,
+        stage: outcome.error.stage,
+      })
+      err.outcome = outcome
+      err.result = data
+      throw err
+    }
+    return { ok: true, confirmed: true, result: data, outcome }
   }
 
   /**
@@ -491,5 +708,5 @@ export function createData({ sidecar, cache, log } = {}) {
     return sessionList(raw, '未读会话')
   }
 
-  return { sessions, history, search, unread, cache: cache ?? null }
+  return { sessions, history, search, unread, transcribe, voiceModel, sendPreview, sendConfirm, cache: cache ?? null }
 }

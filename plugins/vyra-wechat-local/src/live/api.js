@@ -2,7 +2,9 @@
 //
 // Host 侧 `lib/live/rpc.js` 的 op 表决定能力，这里只是给它一套有名字的包装：
 //   `sessions(account)` / `history(account, talker, { beforeTs, limit })` /
-//   `search(account, query, opts)` / `unread(account)` / `accounts()`。
+//   `search(account, query, opts)` / `unread(account)` / `accounts()` /
+//   `transcribe(account, { talker, localId, ts })` / `voiceModel(account, { action })` /
+//   `sendPreview(account, { talker, text })` / `sendConfirm(account, { talker, text })`。
 //
 // 为什么值得多这一层：op 名与参数形状只写一遍。页面里 `liveRpc('history.read', …)` 之间
 // 一旦哪页把 `beforeTs` 写成 `before_ts`，Host 会把它当「没给」——又是一个无声的空页。
@@ -31,12 +33,16 @@ export function history(account, talker, { beforeTs, limit } = {}, { signal } = 
 }
 
 /**
- * 检索（`search`）。
+ * 检索（`search`）。`talker` 给了就只在该会话里搜（不带就是所有会话）。
  * @returns {Promise<{keyword: string, count: number, offset: number, limit: number,
  *   scannedPerTalker: number|null, truncated: boolean, messages: Array<object>}>}
  */
 export function search(account, query, opts = {}, { signal } = {}) {
-  return liveRpc('search', { account, query, ...opts }, { signal })
+  // `talker` 为空串 / null / undefined 时**不放进请求**：空串与「不限会话」在侧车是同一档，
+  // 但请求里少一个键，日志里就少一次「到底限定没限定」的追问（与 `buildSearchArgs` 同口径）。
+  const args = { account, query, ...opts }
+  if (args.talker === undefined || args.talker === null || args.talker === '') delete args.talker
+  return liveRpc('search', args, { signal })
 }
 
 /**
@@ -45,6 +51,44 @@ export function search(account, query, opts = {}, { signal } = {}) {
  */
 export function unread(account, { signal } = {}) {
   return liveRpc('unread.list', { account }, { signal })
+}
+
+/**
+ * 转写一条语音（`transcribe.voice`）→ `{ text, empty }`。
+ *
+ * 失败抛 `LiveError`，`code` 是侧车原话：`voice_unavailable`（这条语音的音频不在本机了）、
+ * `asr_unavailable`（模型/依赖没就绪）——两者的处置完全不同，**不要**把 `code` 丢掉再显示
+ * 一句通用错误，页面按码说话。
+ *
+ * @param {string} account
+ * @param {{ talker: string, localId: number, ts: number }} input
+ */
+export function transcribe(account, { talker, localId, ts }, { signal } = {}) {
+  return liveRpc('transcribe.voice', { account, talker, localId, ts }, { signal })
+}
+
+/**
+ * 语音模型状态 / 下载（`voice.model`）。`action` 不传 = `status`。
+ * 返回值里 `display` 是 `lib/live/chat-ops.js` 归一过的那一份（`ready` / `downloading` / `error`）。
+ */
+export function voiceModel(account, { action = 'status' } = {}, { signal } = {}) {
+  return liveRpc('voice.model', { account, action }, { signal })
+}
+
+/**
+ * 发送**第一步**：预览（`dry_run`）。→ `{ ok: true, confirmed: false, result, outcome }`。
+ * 侧车说这次预览不过时抛 `LiveError`（码是侧车的：`target_not_found` / `env_not_ready` …）。
+ */
+export function sendPreview(account, { talker, text }, { signal } = {}) {
+  return liveRpc('send.preview', { account, talker, text }, { signal })
+}
+
+/**
+ * 发送**第二步**：真发（`dry_run: false`，**不可撤回**，那几秒会抢前台）。
+ * 只有用户单独点了确认才该调用它；成功回 `{ ok: true, confirmed: true, result, outcome }`。
+ */
+export function sendConfirm(account, { talker, text }, { signal } = {}) {
+  return liveRpc('send.confirm', { account, talker, text }, { signal })
 }
 
 /**
