@@ -202,16 +202,23 @@ function hooks() {
   assert.ok(cells.length > 300, `热力图要按真实日历铺满一年（空格也画）：${cells.length}`)
   assert.equal(byData(body, 'data-day', '2025-03-08')[0].props['data-count'], '21', '热力图上那天 21 条')
   assert.equal(byClass(body, 'wl-chart-bar').length, 1, '每月几条（复用 charts.js 的柱）')
-  assert.equal(byClass(body, 'wl-wordcloud').length, 1, '短语云')
-  const words = byData(body, 'data-word', undefined)
-  void words
+  assert.equal(byClass(body, 'wl-wordcloud').length, 1, '「说得最多的话」那一块')
   const cloudWords = elements(body, (node) => node.props?.['data-word'] !== undefined)
   assert.deepEqual(cloudWords.map((node) => node.props['data-word']), ['天气', '加班', '晚安'], '按次数降序')
-  assert.equal(cloudWords[0].props['data-tone'], 'shared', '两边都说过 → 中间那档颜色')
-  assert.equal(cloudWords[1].props['data-tone'], 'mine', '只有我说 → 偏我')
-  // 这一块数的是**整句**，不是词频：标题与小字都必须这么说（否则读起来就是一个假词云）。
-  assert.match(textOf(body), /这一年反复说过的整句/u, '标题说清是整句')
+  // **终审 C5**：这一块是「原样重复的整句」，按次数排成一张表——不再按次数分字号、不再按
+  // 「谁说的」上色（那两样把它读成了词云 / 词频）。
+  assert.deepEqual(cloudWords.map((node) => node.props['data-rank']), ['1', '2', '3'], '每一行标出名次')
+  for (const node of cloudWords) {
+    assert.equal(node.props['data-scale'], undefined, '整句不按次数分档字号（十几字的句子会读不出来）')
+    assert.equal(node.props['data-tone'], undefined, '整句不按「谁说的」上色')
+  }
+  // 次数写在行里，读得到；「谁说的」也在（那是文字，不是颜色）。
+  assert.match(textOf(cloudWords[0]), /\d+ 次/u, `每一行要说清几次：${textOf(cloudWords[0])}`)
+  assert.match(textOf(cloudWords[0]), /我 \d+ · 对方 \d+/u, '小字说明这句各是谁说的')
+  // 这一块数的是**整句**，不是词频：标题与小字都必须这么说（否则读起来就是一个假词频榜）。
+  assert.match(textOf(body), /这一年说得最多的话/u, '标题说清是「话」（整句）')
   assert.match(textOf(body), /不是词频/u, '小字必须说明它不是词频')
+  assert.doesNotMatch(textOf(body), /高频词/u, '「高频词」这个说法不许留（它说的不是词）')
   assert.doesNotMatch(textOf(body), /这一年聊到的话题/u, '旧标题（读起来像词频）不许留')
   assert.equal(byClass(body, 'wl-annual-people-row').length, 2, '跟谁聊得最多：两家')
   assert.match(textOf(body), /最长连续 3 天有消息/u)
@@ -500,7 +507,7 @@ function hooks() {
   }
   const bundle = readFileSync(new URL('../../client.js', import.meta.url), 'utf8')
     .replace(/\\u([0-9a-fA-F]{4})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
-  for (const needle of ['年度报告', '双人报告', '导出长图', '全屏看', '连续记录', '这一年反复说过的整句']) {
+  for (const needle of ['年度报告', '双人报告', '导出长图', '全屏看', '连续记录', '这一年说得最多的话']) {
     assert.ok(bundle.includes(needle), `client.js 里缺少「${needle}」`)
   }
 }

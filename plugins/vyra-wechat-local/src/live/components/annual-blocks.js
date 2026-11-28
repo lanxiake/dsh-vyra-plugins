@@ -12,7 +12,7 @@
 // ## 一屏的排法（自上而下）
 //
 //   年份大字 → 「这一年一共多少条」→ 内嵌全屏（单人报告在整屏里，所以要有一个入口回到面板）
-//   → 我 / 对方 / 系统 → 热力图（哪段时间最热闹）→ 每月几条 → 反复说过的整句 → 跟谁聊得最多
+//   → 我 / 对方 / 系统 → 热力图（哪段时间最热闹）→ 每月几条 → 说得最多的话 → 跟谁聊得最多
 //   → 连续记录 → 完整性 → 导出长图
 //
 // ## 几处**必须**照实的
@@ -76,16 +76,16 @@ export function MonthBlock({ view, chart }) {
   }, chart ? chart({ bars }) : h(BarChart, { bars, label: '每月消息条数' }))
 }
 
-/** 反复说过的整句（「短语云」）。一条都没有时**不画空框**，说一句为什么（不是没算，是真没人反复说过）。 */
+/** 说得最多的话（原样重复的**整句**，按次数排；终审 C5：不再画成词云）。一条都没有时**不画空表**，说一句为什么（不是没算，是真没人反复说过）。 */
 export function WordBlock({ view, leftLabel, rightLabel, words, emptyText, dual }) {
   const rows = wordRows(words ?? view?.topWords ?? [])
   if (rows.length === 0) {
-    return h(Block, { title: dual ? '你们都说过的整句' : '这一年反复说过的整句', className: 'wl-annual-words' },
-      h('p', { className: 'wl-chart-caption' }, emptyText || '这一年没有反复说过的短语。'),
+    return h(Block, { title: dual ? '你们说得最多的整句' : '这一年说得最多的话', className: 'wl-annual-words' },
+      h('p', { className: 'wl-chart-caption' }, emptyText || '这一年没有反复说过的整句。'),
       h('p', { className: 'wl-chart-caption' }, PHRASE_UNIT_NOTE))
   }
   return h(Block, {
-    title: dual ? '你们都说过的整句' : '这一年反复说过的整句',
+    title: dual ? '你们说得最多的整句' : '这一年说得最多的话',
     caption: view?.wordsPartial ? `只列了反复次数最多的 ${Math.min(rows.length, WORD_ROWS)} 句，还有更多。` : '',
     className: 'wl-annual-words',
   }, h(WordCloud, { words: rows, leftLabel, rightLabel }))

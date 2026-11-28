@@ -27,7 +27,6 @@
 // 屏幕上永远不出现——屏幕上全是 CSS 变量）。
 import {
   CONTACT_ROWS,
-  WORD_ROWS,
   busiestDay,
   dualLine,
   heatLevel,
@@ -36,8 +35,6 @@ import {
   splitLine,
   streakText,
   wordRows,
-  wordScale,
-  wordTone,
   yearNote,
 } from '../../../../lib/live/reports.js'
 
@@ -227,21 +224,18 @@ export function paintReport(view, { ctx, width = EXPORT_WIDTH, colors, summary }
     board.advance(8)
   }
 
-  // 反复说过的整句：按档位分行，一行放不下就换行。（长图里也要说清「这不是词频」。）
+  // 「说得最多的话」：按次数从多到少，一句一行（终审 C5：整句不再当词云画——十几字的句子缩到
+  // 8px 根本读不出来；这里与页面上的那一块同一个说法、同一个顺序，长图里也要说清「这不是词频」）。
   const words = wordRows(dual ? (summary?.commonWords ?? view?.commonWords) : view?.topWords)
   if (words.length > 0) {
-    board.block(dual ? '你们都说过的整句' : '这一年反复说过的整句')
+    board.block(dual ? '你们说得最多的整句' : '这一年说得最多的话')
     board.paragraph('数的是「原样说过的那一整句」重复了几次，不是词频。',
       PAD, TYPE.caption, colors.faint, width - PAD * 2)
     board.advance(Math.round(TYPE.caption * 1.4))
-    board.paragraph(wordRows(words).slice(0, WORD_ROWS).map((row) => row.word).join('  '),
-      PAD, TYPE.body, colors.fg, width - PAD * 2)
     for (const row of words.slice(0, 12)) {
-      const tone = wordTone(row)
-      const color = tone.tone === 'mine' ? colors.brand : tone.tone === 'theirs' ? colors.success : colors.muted
-      board.text(`${row.word} · ${row.total} 次`, PAD, TYPE.caption, color)
-      board.advance(Math.round(TYPE.caption * 1.4))
-      if (wordScale(row, words) >= 4) board.advance(2)
+      board.text(`${row.word}`, PAD, TYPE.caption, colors.fg)
+      board.text(`${row.total} 次`, width - PAD, TYPE.caption, colors.muted, { align: 'right' })
+      board.advance(Math.round(TYPE.caption * 1.8))
     }
     board.advance(6)
   }
@@ -271,7 +265,7 @@ export function paintReport(view, { ctx, width = EXPORT_WIDTH, colors, summary }
   const notes = []
   if (view?.total === null || view?.total === undefined) notes.push('这次扫描不完整，数字只是「能读到的那部分」。')
   const skipped = Number(view?.textSkipped) || 0
-  if (skipped > 0) notes.push(`另有 ${skipped} 条文字没读懂，没有算进「反复说过的整句」。`)
+  if (skipped > 0) notes.push(`另有 ${skipped} 条文字没读懂，没有算进「说得最多的话」。`)
   if (notes.length > 0) {
     board.block('需要说明的')
     for (const note of notes) board.paragraph(note, PAD, TYPE.body, colors.muted, width - PAD * 2)
