@@ -12,6 +12,7 @@ import {
   HIGHLIGHT_MS,
   JUMP_MAX_PAGES,
   JUMP_PAGE_SIZE,
+  JUMP_STEP_DAYS,
   SEARCH_DEFAULT_LIMIT,
   VOICE_GONE_TEXT,
   buildSearchArgs,
@@ -23,9 +24,11 @@ import {
   jumpWindow,
   messageKeyOf,
   missingDeps,
+  nextJumpWindow,
   nextVoiceModelAction,
   normalizeKeyword,
   sendOutcome,
+  sidecarConfirmedPreview,
   voiceModelState,
 } from '../../lib/live/chat-ops.js'
 
@@ -95,6 +98,19 @@ test('发送结果：拿不到明确的 ok:true 一律当失败（不许把没�
     const outcome = sendOutcome(answer, true)
     assert.equal(outcome.ok, false, `${JSON.stringify(answer)} 不能被当成发送成功`)
     assert.ok(outcome.error.detail, '失败必须有话说')
+  }
+})
+
+test('预览回执只认明确的 dry_run === true：缺失 / false / \'true\' 都不算「这次没发」', () => {
+  // 侧车 `tool_send` 无论预览还是真发都回 `ok:true`，唯一的区别是 `dry_run`——
+  // 所以「是不是预览」只能靠这一个字段判，且只认布尔 true。
+  assert.equal(sidecarConfirmedPreview({ ok: true, dry_run: true }), true)
+  assert.equal(sidecarConfirmedPreview({ dry_run: false }), false, '真发的回执不能当预览')
+  assert.equal(sidecarConfirmedPreview({ ok: true }), false, '没给字段 = 没确认 = 按「可能发了」处理')
+  assert.equal(sidecarConfirmedPreview({ dry_run: 'true' }), false, '字符串不是布尔')
+  assert.equal(sidecarConfirmedPreview({ dry_run: 1 }), false)
+  for (const answer of [null, undefined, 'x', [], {}]) {
+    assert.equal(sidecarConfirmedPreview(answer), false)
   }
 })
 
@@ -257,14 +273,46 @@ test('乱序的一页也找得对（不假设调用方排序）', () => {
   assert.deepEqual(firstAtOrAfter(page, 150), { time: 200, localId: 2 })
 })
 
-test('空页 / 非数组 / 坏条目都不炸', () => {
-  assert.equal(firstAtOrAfter([], 100), null)
-  assert.equal(firstAtOrAfter(null, 100), null)
-  assert.equal(firstAtOrAfter([null, { time: 'x' }, {}], 100), null)
+test('`firstAtOrAfter`：`NaN` 时间戳永不命中（NaN 与任何数比都是 false，会混过「早于目标」）', () => {
+  // 探针（审阅时实测会返回 NaN 那条——那是个真实的契约错误）。
+  assert.deepEqual(
+    firstAtOrAfter([{ time: NaN, localId: 1 }, { time: 300, localId: 2 }], 0),
+    { time: 300, localId: 2 },
+  )
+  // ±Infinity 也别当成「很大/很小的合法时间」。
+  assert.deepEqual(
+    firstAtOrAfter([{ time: Infinity, localId: 3 }, { time: 500, localId: 4 }], 0),
+    { time: 500, localId: 4 },
+  )
+  assert.equal(firstAtOrAfter([{ time: NaN, localId: 1 }], 0), null)
+  assert.equal(firstAtOrAfter([{ time: -Infinity, localId: 1 }], 0), null)
 })
 
-test('翻页上限与页大小是正数（页面据此止损，不会无限翻）', () => {
+test('nextJumpWindow：按天翻倍往回拉，但绝不越过目标那天 0 点（严格小于的下界是 start+1）', () => {
+  const { start, before } = jumpWindow('2026-01-15')
+  // 第一次：从「次日 0 点」往回 1 天正好是 `start`，但那是**非法**窗口（0 点整那条取不回来），
+  // 所以被夹到 `start + 1`。这一轮仍能命中「那天 0 点整」的消息。
+  assert.equal(nextJumpWindow({ before, start, stepDays: 1 }), start + 1)
+  // 再往回一档（2 天）同样被 floor 夹住：窗口不许早于 start。
+  assert.equal(nextJumpWindow({ before: start, start, stepDays: 2 }), start + 1)
+  // 离得很远时是真的翻倍：1 天 → 2 天 → 4 天，请求数是对数级的。
+  const far = start + 300 * 86400
+  const w1 = nextJumpWindow({ before: far, start, stepDays: 1 })
+  const w2 = nextJumpWindow({ before: w1, start, stepDays: 2 })
+  const w3 = nextJumpWindow({ before: w2, start, stepDays: 4 })
+  assert.equal(w1, far - 86400)
+  assert.equal(w2, far - 3 * 86400)
+  assert.equal(w3, far - 7 * 86400)
+  // 怪输入：步长 0 / 负数 / NaN 都当默认 1 天，不返回 NaN。
+  for (const stepDays of [0, -5, NaN, undefined]) {
+    assert.ok(Number.isFinite(nextJumpWindow({ before: far, start, stepDays })))
+  }
+})
+
+test('跳日期的轮数上限与步长是正数，且上限小到「一个跳转不会发几十次请求」', () => {
   assert.ok(Number.isInteger(JUMP_MAX_PAGES) && JUMP_MAX_PAGES >= 1)
+  assert.ok(JUMP_MAX_PAGES <= 20, '轮数上限别大到一个跳转要几十次请求')
+  assert.ok(Number.isInteger(JUMP_STEP_DAYS) && JUMP_STEP_DAYS >= 1)
   assert.ok(Number.isInteger(JUMP_PAGE_SIZE) && JUMP_PAGE_SIZE >= 1)
   assert.ok(HIGHLIGHT_MS > 0)
 })

@@ -18,6 +18,7 @@ import {
   buildSendArgs,
   classifyTranscribe,
   sendOutcome,
+  sidecarConfirmedPreview,
   voiceModelState,
 } from './chat-ops.js'
 import { isErrorEnvelope } from './envelope.js'
@@ -617,6 +618,12 @@ export function createData({ sidecar, cache, log } = {}) {
    * `{ ok: false }` 数据：那正是设计文档 §8 禁止的「失败伪装成结果」，而且会让页面多写一条
    * 「有的失败抛、有的失败回数据」的分支。
    *
+   * **回执必须真的是一次预览**（见 `assertPreviewed`）：光有 `ok:true` 不够。侧车 `tool_send`
+   * 无论预览还是真发都会回 `ok:true`，唯一的区别是回执里的 `dry_run`。要是某次调用
+   * 实际发出去、回执却是 `dry_run:false`，页面会照着「预览（还没发出去）」把它画出来——
+   * 那正是两步设计要防的那种骗人。所以这里要求回执里**明确写着** `dry_run: true`，
+   * 拿不到就当失败抛（`bad_response`），页面绝不显示一个没被确认过的「预览」。
+   *
    * @param {string} account
    * @param {{ talker: string, text: string }} input
    * @returns {Promise<{ok: true, confirmed: false, result: object, outcome: object}>}
@@ -639,7 +646,27 @@ export function createData({ sidecar, cache, log } = {}) {
         stage: outcome.error.stage,
       })
     }
+    assertPreviewed(data)
     return { ok: true, confirmed: false, result: data, outcome }
+  }
+
+  /**
+   * 回执里的 `dry_run` 必须是 `true`——**只有**它能把「这次没发」与「这次发了」分开。
+   *
+   * 侧车 `tool_send` 的回包里有这个字段（`vendor/wechat/app.py`：`out["dry_run"] = dry`），
+   * 所以我们按「没给就是没确认」处理：缺失、`false`、`'true'` 这种字符串，一律拒绝。
+   * 这不是苛刻，是方向——**把一次真发当成预览报给用户，比报错糟得多**。
+   */
+  function assertPreviewed(data) {
+    if (sidecarConfirmedPreview(data)) return
+    const got = describe(data.dry_run)
+    const err = sidecarFailure(
+      `侧车没有确认这次是预览（回执里的 dry_run 是 ${got}，不是 true）：` +
+        '这条消息可能已经发出去了——请先去微信里确认，再决定要不要重发。',
+      { code: 'bad_response', suggestion: '别重发：先去微信里看一眼对方有没有收到，再点「预览」重新来一次。' },
+    )
+    err.result = data
+    throw err
   }
 
   /**

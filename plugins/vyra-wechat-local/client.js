@@ -265,7 +265,8 @@ var TRANSCRIBE_FAILURE = {
 var SHANGHAI_OFFSET_SECONDS = 8 * 3600;
 var DAY_SECONDS = 86400;
 var JUMP_PAGE_SIZE = 40;
-var JUMP_MAX_PAGES = 10;
+var JUMP_MAX_PAGES = 12;
+var JUMP_STEP_DAYS = 1;
 function describe2(value) {
   if (value === null) return "null";
   if (value === void 0) return "undefined";
@@ -401,11 +402,17 @@ function jumpWindow(day) {
   const before = start + DAY_SECONDS;
   return { day, start, before };
 }
+function nextJumpWindow({ before, start, stepDays }) {
+  const step = Number.isFinite(stepDays) && stepDays >= 1 ? Math.floor(stepDays) : JUMP_STEP_DAYS;
+  const pulled = before - step * DAY_SECONDS;
+  const floor = start + 1;
+  return Math.max(pulled, floor, 1);
+}
 function firstAtOrAfter(messages, at) {
   if (!Array.isArray(messages)) return null;
   let best = null;
   for (const message of messages) {
-    if (!message || typeof message.time !== "number" || message.time < at) continue;
+    if (!Number.isFinite(message?.time) || message.time < at) continue;
     if (!best || message.time < best.time || message.time === best.time && message.localId < best.localId) {
       best = message;
     }
@@ -852,17 +859,34 @@ function Composer({ account, conversation, onSent }) {
 }
 
 // src/live/pages/chat/jump-date.js
-async function jumpToDay(account, talker, day, { signal } = {}) {
+var DAY_SECONDS2 = 86400;
+function miss({ day, start, before, pages, exhausted, messages, cursor, hasMore, searchedFrom }) {
+  return {
+    day,
+    start,
+    before,
+    found: null,
+    pages,
+    exhausted,
+    // 最后一页整页都晚于目标：这一页**先前**没有任何一条能帮上忙，页面索性不换它。
+    messages,
+    cursor,
+    hasMore,
+    searchedFrom
+  };
+}
+async function jumpToDay(account, talker, day, { signal, fetchPage } = {}) {
   const { start, before } = jumpWindow(day);
-  let cursor = before;
-  let pages = 0;
-  let last = null;
-  while (pages < JUMP_MAX_PAGES) {
-    pages += 1;
-    const page = await history(account, talker, { beforeTs: cursor, limit: JUMP_PAGE_SIZE }, { signal });
-    last = page;
-    const found = firstAtOrAfter(page.messages, start);
-    if (found) {
+  const page = fetchPage && typeof fetchPage === "function" ? (beforeTs, limit) => fetchPage(beforeTs, limit) : (beforeTs, limit) => history(account, talker, { beforeTs, limit }, { signal });
+  let window2 = before;
+  let stepDays = JUMP_STEP_DAYS;
+  let searchedFrom = before;
+  const dayEnd = start + DAY_SECONDS2;
+  for (let pages = 1; pages <= JUMP_MAX_PAGES; pages += 1) {
+    const result = await page(window2, JUMP_PAGE_SIZE);
+    const messages = Array.isArray(result?.messages) ? result.messages : [];
+    const found = firstAtOrAfter(messages, start);
+    if (found && found.time < dayEnd) {
       return {
         day,
         start,
@@ -870,44 +894,66 @@ async function jumpToDay(account, talker, day, { signal } = {}) {
         found,
         pages,
         exhausted: false,
-        messages: page.messages,
-        cursor: page.cursor,
-        hasMore: page.hasMore
+        searchedFrom,
+        messages,
+        cursor: result.cursor ?? null,
+        hasMore: result.hasMore === true
       };
     }
-    if (!page.hasMore || page.cursor === null) {
-      return {
+    const oldest = messages.length > 0 && Number.isFinite(messages[0].time) ? messages[0].time : null;
+    if (messages.length === 0 || result.hasMore === false || result.cursor === null) {
+      return miss({
         day,
         start,
         before,
-        found: null,
         pages,
         exhausted: false,
-        messages: page.messages,
-        cursor: page.cursor,
-        hasMore: page.hasMore
-      };
+        messages,
+        cursor: result.cursor ?? null,
+        hasMore: false,
+        searchedFrom: oldest ?? window2
+      });
     }
-    cursor = page.cursor;
+    searchedFrom = Math.min(searchedFrom, oldest ?? window2);
+    if (pages >= JUMP_MAX_PAGES) break;
+    const anchor = oldest ?? result.cursor;
+    window2 = nextJumpWindow({ before: anchor, start, stepDays });
+    stepDays *= 2;
+    if (window2 >= anchor || anchor <= start + 1) {
+      return miss({
+        day,
+        start,
+        before,
+        pages,
+        exhausted: false,
+        messages,
+        cursor: result.cursor ?? null,
+        hasMore: false,
+        searchedFrom: oldest ?? window2
+      });
+    }
   }
-  return {
+  return miss({
     day,
     start,
     before,
-    found: null,
-    pages,
+    pages: JUMP_MAX_PAGES,
     exhausted: true,
-    messages: last?.messages ?? [],
-    cursor: last?.cursor ?? null,
-    hasMore: last?.hasMore ?? false
-  };
+    // 第一页一定是「目标次日」之后的一段；整页晚于目标时不该把它当成定位结果交给页面。
+    // 交给页面的是**空列表**：页面显示「没找到」这句话就够了，不用再画一页与目标无关的记录。
+    messages: [],
+    cursor: null,
+    hasMore: true,
+    searchedFrom
+  });
 }
 function describeJump(result, dayLabelOf) {
   if (!result) return "";
   if (result.found) return "";
   const label = typeof dayLabelOf === "function" ? dayLabelOf(result.start) : result.day;
   if (result.exhausted) {
-    return `\u5F80\u524D\u7FFB\u4E86 ${result.pages} \u9875\uFF0C\u8FD8\u6CA1\u627E\u5230 ${label} \u7684\u6D88\u606F\uFF08\u66F4\u65E9\u7684\u8BB0\u5F55\u53EF\u80FD\u8FD8\u5728\uFF0C\u518D\u9009\u4E00\u5929\u8BD5\u8BD5\uFF09`;
+    const from = Number.isFinite(result.searchedFrom) ? typeof dayLabelOf === "function" ? dayLabelOf(result.searchedFrom) : "" : "";
+    return from ? `\u4ECE ${from} \u5F80\u524D\u7FFB\u4E86 ${result.pages} \u6B21\u90FD\u6CA1\u627E\u5230 ${label} \u7684\u6D88\u606F\uFF08\u66F4\u65E9\u7684\u8BB0\u5F55\u53EF\u80FD\u8FD8\u5728\uFF0C\u518D\u9009\u4E00\u5929\u8BD5\u8BD5\uFF09` : `\u5F80\u524D\u7FFB\u4E86 ${result.pages} \u6B21\u90FD\u6CA1\u627E\u5230 ${label} \u7684\u6D88\u606F\uFF08\u66F4\u65E9\u7684\u8BB0\u5F55\u53EF\u80FD\u8FD8\u5728\uFF0C\u518D\u9009\u4E00\u5929\u8BD5\u8BD5\uFF09`;
   }
   return `\u8FD9\u4EFD\u804A\u5929\u8BB0\u5F55\u91CC\uFF0C${label} \u4E4B\u524D\u6CA1\u6709\u6D88\u606F\u4E86`;
 }

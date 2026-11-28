@@ -615,6 +615,30 @@ test('sendPreview：侧车说这次预览不过就抛（失败不许伪装成「
   })
 })
 
+test('sendPreview：回执说这次**不是**预览（dry_run:false）就抛，绝不把它画成「还没发出去」', async () => {
+  // 侧车 `tool_send` 预览与真发都回 `ok:true`，唯一区别是 `dry_run`。若回执里的 `dry_run`
+  // 是 false，说明这条消息**可能已经发出去了**——页面照旧显示「预览（还没发出去）」就是骗人。
+  const { data } = dataWith({
+    send_text: () => textBlock({ ok: true, detail: '已发送', dry_run: false, via: 'uia' }),
+  })
+  await assert.rejects(() => data.sendPreview('wxid_a', { talker: 'wxid_b', text: 'hi' }), (err) => {
+    assert.equal(err.error_code, 'bad_response', '这是「侧车没按预览回话」，不是参数问题')
+    assert.match(err.message, /dry_run/)
+    assert.match(err.message, /可能已经发出去了/, '要提醒用户先去看一眼，别重发')
+    return true
+  })
+})
+
+test('sendPreview：回执里压根没有 dry_run 也抛（没确认 ≠ 确认过）', async () => {
+  const { data } = dataWith({
+    send_text: () => textBlock({ ok: true, detail: '预览通过' }),
+  })
+  await assert.rejects(() => data.sendPreview('wxid_a', { talker: 'wxid_b', text: 'hi' }), (err) => {
+    assert.equal(err.error_code, 'bad_response')
+    return true
+  })
+})
+
 test('sendConfirm：dry_run:false，回 { ok, confirmed:true }', async () => {
   const { sidecar, data } = dataWith({
     send_text: () => textBlock({ ok: true, detail: '已发送', dry_run: false, via: 'uia' }),

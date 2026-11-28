@@ -35,10 +35,15 @@ const DAY_SECONDS = 86_400
 export const JUMP_PAGE_SIZE = 40
 
 /**
- * 跳日期最多翻多少页。一天 40 条、10 页 = 400 条，已经比「一天里」的绝大多数会话多；
- * 再多的对话说明那天消息极密，与其无限翻下去，不如如实说「往前没有找到」。
+ * 跳日期最多走多少**轮**。每轮是一个窗口（不是一页），窗口天数翻倍：
+ * 1 + 2 + 4 + … + 2^10 ≈ 2047 天 ≈ 5 年半，共 12 轮。再多就不值得让用户等了。
  */
-export const JUMP_MAX_PAGES = 10
+export const JUMP_MAX_PAGES = 12
+
+/**
+ * 往回跳的第一档步长（天）。从 1 天开始：多数「跳到某一天」都是最近的日子，一步就中。
+ */
+export const JUMP_STEP_DAYS = 1
 
 /** 报错里把任意值描成一句短的（`JSON.stringify(NaN)` 是字符串 `"null"`，不能直接用）。 */
 function describe(value) {
@@ -145,13 +150,21 @@ export function sendOutcome(answer, confirmed) {
     // `via`：`hook` = 走后台发送端点，`uia` = 窗口投递（会抢前台）。只是给用户看一眼来源。
     via: typeof data.via === 'string' && data.via ? data.via : '',
     attempts,
-    // 侧车自己回填的 `dry_run`——与我们要的那次不一致时，页面上那句话要说对。
+    // 侧车自己回填的 `dry_run`，**只有明确的 `true` 才算「这次没发」**。
+    // 预览的调用方（`data.js` 的 `sendPreview`）用 `sidecarConfirmedPreview` 判定；
+    // 真发的调用方用它给用户看一句准确的话。缺失/怪值一律是 `false`（按「可能发了」处理）。
     dryRun: data.dry_run === true,
     visibleInClient: data.visible_in_client === true,
     detail: typeof data.detail === 'string' ? data.detail : '',
     name: typeof data.name === 'string' && data.name ? data.name : '',
     targetAccount: typeof data.target_account === 'string' ? data.target_account : '',
   }
+}
+
+/** 预览的回执里，侧车**明确**说过「这次是 dry_run」。缺字段 / `false` / `'true'` 都不算。 */
+export function sidecarConfirmedPreview(answer) {
+  const data = answer && typeof answer === 'object' && !Array.isArray(answer) ? answer : {}
+  return data.dry_run === true
 }
 
 // ---------------------------------------------------------------------------
@@ -369,6 +382,29 @@ export function jumpWindow(day) {
 }
 
 /**
+ * 下一次要取的窗口：从 `before` 往回拉 `stepDays` 天，但**不早于目标那天 0 点**。
+ *
+ * 为什么是「按天往回跳」而不是「拿 `cursor` 一页一页爬」：`cursor` 只退回「这一页最老的
+ * 那条消息」，一个消息很密的会话跳三年前要爬几百页，用户只看到转圈。按天往回拉窗口，
+ * 请求数是对数级的（1、2、4、8… 天）：距离 1 天 1 次、1 个月约 5 次、3 年约 11 次。
+ * 「窗口第一次把目标那天圈进来」的那一轮就能命中——页首一定落在窗口内，
+ * `firstAtOrAfter` 要找的是那天 0 点之后的第一条。
+ *
+ * 下限夹到 `start + 1` 是必须的：窗口一旦越过那天 0 点，取回来的页首会比目标还早，
+ * `firstAtOrAfter` 就只会返回 `null`，循环永远命不中。`+ 1` 是因为 `before_ts` 是
+ * **严格小于**：`before = start + 1` 时，正好落在那天 0 点整的那条也能取回来。
+ *
+ * @param {{ before: number, start: number, stepDays: number }} input
+ * @returns {number} 新的 `before_ts`
+ */
+export function nextJumpWindow({ before, start, stepDays }) {
+  const step = Number.isFinite(stepDays) && stepDays >= 1 ? Math.floor(stepDays) : JUMP_STEP_DAYS
+  const pulled = before - step * DAY_SECONDS
+  const floor = start + 1
+  return Math.max(pulled, floor, 1)
+}
+
+/**
  * 在**时间正序**的一页里找第一条 `time >= at` 的消息。
  *
  * 页首那条早于目标时，说明这一页整个落在目标之前——`null`（页面该用 `cursor` 再往前翻）。
@@ -383,7 +419,11 @@ export function firstAtOrAfter(messages, at) {
   if (!Array.isArray(messages)) return null
   let best = null
   for (const message of messages) {
-    if (!message || typeof message.time !== 'number' || message.time < at) continue
+    // `Number.isFinite` 而不是 `typeof === 'number'`：`NaN` 是 number，但**它与任何数比较都是
+    // `false`**——`NaN < at` 为假会让它混过「早于目标」这一关，`time === time` 也永远不成立，
+    // 于是它会被当成「第一条」返回，页面拿着一条没有时间的消息去滚。这里直接把它当「永不命中」。
+    // （`data.js` 已经拦掉非有限时间戳，所以这条今天走不到；但辅助函数的契约必须自己站得住。）
+    if (!Number.isFinite(message?.time) || message.time < at) continue
     if (!best
       || message.time < best.time
       || (message.time === best.time && message.localId < best.localId)) {
