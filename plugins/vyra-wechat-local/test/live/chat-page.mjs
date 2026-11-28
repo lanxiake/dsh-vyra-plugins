@@ -633,7 +633,10 @@ async function openConversation(shown, talker, expectText) {
     'history.read': page([]),
   })
   const all = texts(tree).join('\n')
-  assert.ok(all.includes('出错了'), '未知错误给「出错了」')
+  // 终审 C10 之后 `internal_error` 有了自己的那一句（不再落兜底的「出错了」）：结论更具体，
+  // 而「原始报错必须露出来」与「失败不许说成空会话」这两条照旧。
+  assert.ok(all.includes('插件这边出了个内部错误'), `内部错误要说清是哪一类：${all.slice(0, 200)}`)
+  assert.ok(all.includes('反馈给开发者'), '下一步仍然是反馈（那是定位用的线索）')
   assert.ok(all.includes('某个完全没见过的内部结构'), '原始报错必须露出来')
   assert.ok(!all.includes('没有会话'))
 }

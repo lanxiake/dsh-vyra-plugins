@@ -880,6 +880,13 @@ var BY_CODE = {
     suggestionFirst: true,
     fallbackHint: "\u5237\u65B0\u9875\u9762\u540E\u91CD\u8BD5\uFF1B\u82E5\u4ECD\u4E0D\u884C\uFF0C\u8BF4\u660E\u63D2\u4EF6\u7248\u672C\u4E0E\u9875\u9762\u4E0D\u5339\u914D\u3002"
   },
+  // 内部错：页面**确实会抛**这个码（`resources-grid.js` 读不出来时按它收场），而用户看到
+  // 兜底的「出错了 / 把原文反馈给开发者」只会以为是插件坏了（终审 C10）。说清「这是插件这边
+  // 的内错、原文留在下面」，下一步仍然是重试或反馈，但语气不再是「未知」。
+  internal_error: {
+    title: "\u63D2\u4EF6\u8FD9\u8FB9\u51FA\u4E86\u4E2A\u5185\u90E8\u9519\u8BEF",
+    hint: "\u70B9\u300C\u91CD\u8BD5\u300D\uFF1B\u82E5\u53CD\u590D\u51FA\u73B0\uFF0C\u628A\u4E0B\u9762\u7684\u539F\u6587\u53CD\u9988\u7ED9\u5F00\u53D1\u8005\uFF08\u90A3\u662F\u5B9A\u4F4D\u7528\u7684\u552F\u4E00\u7EBF\u7D22\uFF09\u3002"
+  },
   tool_error: {
     title: "\u4FA7\u8F66\u62D2\u7EDD\u4E86\u8FD9\u6B21\u8BF7\u6C42",
     suggestionFirst: true,
@@ -1032,6 +1039,14 @@ var BY_CODE = {
   backup_corrupt: {
     title: "\u8FD9\u4EFD\u5907\u4EFD\u662F\u574F\u7684",
     hint: "\u5F52\u6863\u91CC\u7684\u6E05\u5355\u6216\u6570\u636E\u6821\u9A8C\u6CA1\u8FC7\uFF08\u4E0B\u5230\u4E00\u534A\u3001\u88AB\u6539\u8FC7\uFF09\u3002\u6362\u4E00\u4EFD\u5907\u4EFD\uFF0C\u6216\u91CD\u65B0\u505A\u4E00\u4EFD\u3002"
+  },
+  // `backup.js` 的写盘失败（建不出来目录 / 归档写不下来 / 目标里被同名目录占着 / 收尾时
+  // 归档不见了）。终审 C10 之前它没有这一条，页面上只剩「出错了」+ 一句「反馈给开发者」——
+  // 而用户能做的事其实很具体（看磁盘、看目录权限）。
+  backup_write_failed: {
+    title: "\u5907\u4EFD\u6CA1\u5199\u8FDB\u78C1\u76D8",
+    suggestionFirst: true,
+    fallbackHint: "\u68C0\u67E5\u78C1\u76D8\u5269\u4F59\u7A7A\u95F4\u4E0E\u6587\u4EF6\u5939\u6743\u9650\uFF1B\u8981\u662F\u5907\u4EFD\u76EE\u5F55\u88AB\u540C\u6B65\u76D8\u632A\u8D70\u4E86\uFF0C\u91CD\u65B0\u505A\u4E00\u4EFD\u3002"
   },
   backup_account_mismatch: {
     title: "\u8FD9\u4EFD\u5907\u4EFD\u4E0D\u662F\u8FD9\u4E2A\u8D26\u53F7\u7684",

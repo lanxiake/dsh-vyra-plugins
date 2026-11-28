@@ -50,6 +50,13 @@ const BY_CODE = {
     suggestionFirst: true,
     fallbackHint: '刷新页面后重试；若仍不行，说明插件版本与页面不匹配。',
   },
+  // 内部错：页面**确实会抛**这个码（`resources-grid.js` 读不出来时按它收场），而用户看到
+  // 兜底的「出错了 / 把原文反馈给开发者」只会以为是插件坏了（终审 C10）。说清「这是插件这边
+  // 的内错、原文留在下面」，下一步仍然是重试或反馈，但语气不再是「未知」。
+  internal_error: {
+    title: '插件这边出了个内部错误',
+    hint: '点「重试」；若反复出现，把下面的原文反馈给开发者（那是定位用的唯一线索）。',
+  },
   tool_error: {
     title: '侧车拒绝了这次请求',
     suggestionFirst: true,
@@ -202,6 +209,14 @@ const BY_CODE = {
   backup_corrupt: {
     title: '这份备份是坏的',
     hint: '归档里的清单或数据校验没过（下到一半、被改过）。换一份备份，或重新做一份。',
+  },
+  // `backup.js` 的写盘失败（建不出来目录 / 归档写不下来 / 目标里被同名目录占着 / 收尾时
+  // 归档不见了）。终审 C10 之前它没有这一条，页面上只剩「出错了」+ 一句「反馈给开发者」——
+  // 而用户能做的事其实很具体（看磁盘、看目录权限）。
+  backup_write_failed: {
+    title: '备份没写进磁盘',
+    suggestionFirst: true,
+    fallbackHint: '检查磁盘剩余空间与文件夹权限；要是备份目录被同步盘挪走了，重新做一份。',
   },
   backup_account_mismatch: {
     title: '这份备份不是这个账号的',
