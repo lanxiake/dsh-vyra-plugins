@@ -103,45 +103,95 @@ const cssLfPlugin = {
 }
 
 /**
- * 浏览器产物里不能有 Node 内建模块（`node:crypto` 之类）。
+ * 浏览器产物里**不许出现** Node 内建绑定（`randomUUID`、`readFileSync` 之类）。
  *
- * 为什么需要它：`lib/live/agent.js` 是**两半共用**的——页面要 `import` 它的 `buildScopePrompt`
- * （预览的那段话必须与 Host 真的投递出去的那段**逐字相同**），而它同时要 `randomUUID` 去建
- * 会话 / 投递。把整份文件做成一个「浏览器版」是错的（两份构造迟早跑偏），所以这里按
- * **说明符**把那几个只在 Host 用的 import 去掉：`from 'node:…'` 那一行与 `'node:…'` 那个
- * 说明符本身。被去掉的绑定只出现在 Host 专用的函数里（`openScope` / `withTimeout` /
- * `createAgentBridge`），既然那些函数在浏览器里不可达，esbuild 的 tree-shaking 会把它们
- * 连同对已删绑定的引用一起删掉——真有谁在浏览器可达的路径上用到它，构建会当场报
- * 「符号未定义」而不是安静地打出一个坏包。
+ * ## 这里以前是一条「按行删 import」的变换，那是错的
  *
- * ⚠️ 只认**字面量**说明符。别把 `import` 改成 `await import(...)` 之类：那一层是运行期，
- * 会给 `lib/live/rpc.js` 引入一个顶层 `await`，把整条链悄悄变成 async 模块。
+ * 它的安全论证是「被删的绑定只出现在浏览器不可达的函数里，tree-shaking 会连引用一起删掉，
+ * 真有人用会当场报符号未定义」。**这个论证不成立**，实测：让浏览器可达的路径引用
+ * `randomUUID` 之后，`node scripts/build-client.mjs` 照样 **exit 0**，产物里留一个裸
+ * `randomUUID`、零声明——浏览器跑到那一行才 `ReferenceError`。原因是那条 import 被删掉以后，
+ * esbuild 从头到尾没见过这个绑定，也就没有任何东西可校验。默认导入更糟：它会被改名成
+ * `node_fs_default` 并替换成一个 `{}`，于是「用一下就会炸」也指望不上。
+ * 顺带它还会误伤：模板字符串里的 `from 'node:fs'` 会被删掉，而
+ * `import fs from 'node:fs'` / `import 'node:fs'` 又漏网。
+ *
+ * ## 现在的做法：不删任何东西，只在产物上**查**
+ *
+ * 边界挪到源码里——`lib/live/scope-prompt.js` 是纯的，页面只 import 它；Host 侧的
+ * `lib/live/agent.js` 才碰 `node:crypto`，而它不进浏览器产物。于是这里不需要变换，
+ * 只需要一个**如实报错**的守卫。
+ *
+ * ## 判据：认「Node 的调用形态」，不认裸名字
+ *
+ * 第一版按裸名字数出现次数，结果把 CSS 的 `position: relative`、wrapper 自己的
+ * `factory(require)` 全算成了违规。名字会撞车，**用法不会**：真正需要拦的是
+ * `node:<模块>` 说明符，以及 `readFileSync(...)` / `randomUUID(...)` 这种「从 Node 模块里拿来的
+ * 函数被调用」。所以判据是两条：
+ *
+ *   1. 产物里出现 `node:` 说明符 —— 说明有 import 漏进了浏览器图；
+ *   2. 产物里调用了一个**已知只在 Node 里存在的**函数名（下方 `NODE_FUNCTIONS`），
+ *      而它前面不是声明、也不是 `fn.call` 那类方法名位置。
+ *
+ * 白名单式：**所有** Node 内建模块的导出名都得列进来。漏一个新的，就是它没被守卫到——
+ * 但漏掉的只会是「这个构建变绿」，不会像旧做法那样悄悄产出一个坏包。加名字比加正则安全。
  */
-const NODE_BUILTIN_SOURCE = /^node:[a-z_/]+$/
-const nodeBuiltinPlugin = {
-  name: 'drop-node-builtin-for-browser',
-  setup(buildApi) {
-    // 带命名导入的写法（`import { x } from 'node:…'`）：把**整行**删掉，只留一个换行
-    // （行数不变，报错里的行号还对得上）。别把它换成一个空模块——esbuild 会先核对
-    // 命名导出，`No matching export` 一样会红。
-    buildApi.onLoad({ filter: /\.(?:m?js|jsx)$/ }, async (args) => {
-      const source = await readFile(args.path, 'utf8')
-      if (!/from\s+['"]node:/u.test(source)) return undefined
-      return {
-        contents: source.replace(/^[ \t]*import\s*\{[^}]*\}\s*from\s*['"]node:[^'"]+['"]\s*;?[ \t]*\r?\n/gmu, '\n'),
-        loader: 'js',
-      }
-    })
-    // 兜底：任何漏网的 `node:` 说明符变成一个空模块（别让它一路报「找不到」）。
-    buildApi.onResolve({ filter: NODE_BUILTIN_SOURCE }, (args) => ({
-      path: args.path,
-      namespace: 'node-builtin',
-    }))
-    buildApi.onLoad({ filter: /.*/, namespace: 'node-builtin' }, () => ({
-      contents: 'export default {}',
-      loader: 'js',
-    }))
-  },
+const NODE_FUNCTIONS = [
+  // node:crypto
+  'randomUUID', 'randomBytes', 'randomFillSync', 'createHash', 'createHmac', 'createCipheriv',
+  'createDecipheriv', 'pbkdf2Sync', 'scryptSync', 'timingSafeEqual', 'generateKeyPairSync',
+  // node:fs / node:fs/promises
+  'readFileSync', 'writeFileSync', 'appendFileSync', 'mkdirSync', 'readdirSync', 'statSync',
+  'lstatSync', 'rmSync', 'unlinkSync', 'renameSync', 'copyFileSync', 'openSync', 'closeSync',
+  'readSync', 'writeSync', 'existsSync', 'realpathSync', 'accessSync', 'mkdtempSync',
+  'createReadStream', 'createWriteStream', 'readFile', 'writeFile', 'mkdir', 'readdir', 'stat',
+  'lstat', 'realpath', 'mkdtemp', 'copyFile', 'unlink', 'rename', 'mkdtemp',
+  // node:path（只认**方法调用**形态：`path.join(` 的 `join` 太普通，单列出来会误伤）
+  'fileURLToPath', 'pathToFileURL', 'toNamespacedPath',
+  // node:os
+  'homedir', 'tmpdir', 'networkInterfaces', 'userInfo', 'freemem', 'totalmem',
+  // node:child_process
+  'execFileSync', 'execSync', 'spawnSync', 'execFile',
+  // node:zlib / node:util / node:stream
+  'gzipSync', 'gunzipSync', 'brotliCompressSync', 'promisify', 'inherits',
+]
+
+/**
+ * 在产物里找「Node 才有的东西」被引用。
+ *
+ * 两条判据：
+ *
+ * ① **`node:` 说明符**：正常情况下一个都不该出现。
+ * ② **已知只在 Node 里存在的绑定被引用**——名字本身出现、且没有任何一处声明它。
+ *
+ * 第 ② 条为什么认「引用」而不只认「调用(`」：第一版只匹配 `名字(`，于是
+ * `void randomUUID`（不带括号，等处）从我自己的注入里溜了过去——守卫只盯着函数调用，
+ * 一个裸引用就绕开了它。真正要拦的是「这个名字在这个产物里无家可归」，与它后面跟不跟
+ * 括号无关。所以判据是：出现了，且没被 `const/let/var/function/class`、
+ * `import { … as 名字 }`、`名字 =`、或形参位置绑定过。
+ *
+ * 为了不误报，名字表**只收不会撞车的**：CSS 属性值（`relative` / `absolute` / `flex`）、
+ * 常见变量名（`join` / `resolve` / `parse` / `format` / `separator`）一律不收，
+ * 宁可漏，不要让人因为误报把这条守卫关掉。
+ */
+function findUndeclaredNodeCalls(bundle) {
+  const found = []
+  // ① `node:` 说明符：正常情况下一个都不该出现。
+  if (/\bnode:[a-z_/]+/u.test(bundle)) found.push('产物里出现了 node: 说明符')
+  // ② 已知只在 Node 里存在的绑定被引用，且没被声明。
+  for (const name of NODE_FUNCTIONS) {
+    const uses = bundle.match(new RegExp(`(?<![\\w$.:'"-])${name}(?![\\w$])`, 'g'))
+    if (!uses) continue
+    const declared = bundle.match(new RegExp(
+      `(?:\\b(?:const|let|var|function|class)\\s+${name}\\b)`
+      + `|(?:\\bas\\s+${name}\\b)`
+      + `|(?:\\b${name}\\s*=[^=])`
+      + `|(?:[(,]\\s*${name}\\s*[,)]\\s*=>)`,
+      'g',
+    ))
+    if (!declared) found.push(`${name}（引用了 ${uses.length} 次，没有声明）`)
+  }
+  return found
 }
 
 const result = await build({
@@ -153,7 +203,7 @@ const result = await build({
   target: ['chrome100', 'safari15', 'firefox100'],
   external: ['react', 'react-dom', 'react-dom/client'],
   loader: { '.css': 'text' },
-  plugins: [cssLfPlugin, pageRegistryPlugin, nodeBuiltinPlugin],
+  plugins: [cssLfPlugin, pageRegistryPlugin],
   define: { 'process.env.NODE_ENV': '"production"' },
   legalComments: 'inline',
   treeShaking: true,
@@ -161,6 +211,15 @@ const result = await build({
 })
 
 const bundle = result.outputFiles[0].text
+
+// 守卫：产物里不许有裸的 Node 内建引用。**构建失败**，不是打一个坏包。
+const leaked = findUndeclaredNodeCalls(bundle)
+if (leaked.length > 0) {
+  console.error('构建失败：浏览器产物里有未声明的 Node 内建绑定')
+  for (const line of leaked) console.error(`  - ${line}`)
+  console.error('  这几样只能在 Host 侧用（`lib/live/agent.js` 之类）；页面要从没有 node: 依赖的模块拿。')
+  process.exit(1)
+}
 
 // 插件客户端产物会被拼进宿主的经典脚本作用域，所以一切都收在 factory 里。
 const wrapped = `/*

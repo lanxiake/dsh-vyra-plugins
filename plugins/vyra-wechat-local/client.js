@@ -287,10 +287,14 @@ function exportPreview(account, { talker, keyword, since, until, limit, signal }
   if (Number.isSafeInteger(limit) && limit > 0) args.limit = limit;
   return liveRpc("export.preview", args, { signal });
 }
-function exportStart(account, { talkers, format, includeMedia, includeFiles, names, signal } = {}) {
+function exportStart(account, { talkers, format, includeMedia, includeFiles, since, until, names, signal } = {}) {
   const args = { account, talkers, format };
   if (includeMedia === true) args.includeMedia = true;
   if (includeFiles === true) args.includeFiles = true;
+  if (Number.isSafeInteger(since) && since > 0 && Number.isSafeInteger(until) && until > 0) {
+    args.since = since;
+    args.until = until;
+  }
   if (names && typeof names === "object") args.names = names;
   return liveRpc("export.start", args, { signal });
 }
@@ -529,7 +533,7 @@ function rangeLabel(range) {
   return `${name} \xB7 ${format(range.startDay)} \u2013 ${format(range.endDay)}`;
 }
 
-// lib/live/agent.js
+// lib/live/scope-prompt.js
 var MAX_NAME_CHARS = 80;
 var SCOPE_KINDS = ["session", "all"];
 function positiveSeconds(value) {
@@ -541,18 +545,6 @@ function quoteData(value, maxChars = MAX_NAME_CHARS) {
   const quoted = JSON.stringify(safe);
   return text.length > safe.length ? `${quoted}\uFF08\u539F\u957F\u5EA6 ${text.length} \u5B57\uFF0C\u53EA\u663E\u793A\u524D ${safe.length} \u5B57\uFF09` : quoted;
 }
-function rangeOf({ start, end }) {
-  const first = positiveSeconds(start);
-  const last = positiveSeconds(end);
-  if (first > 0 && last > 0 && last >= first) {
-    return {
-      text: rangeLabel({ preset: "custom", start: first, end: last, startDay: dayOf(first), endDay: dayOf(last) }),
-      start: first,
-      end: last
-    };
-  }
-  return { text: "", start: first, end: last };
-}
 function dayOf(seconds) {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Shanghai",
@@ -562,6 +554,18 @@ function dayOf(seconds) {
   }).formatToParts(new Date(seconds * 1e3));
   const map = Object.fromEntries(parts.map((part) => [part.type, part.value]));
   return `${map.year}-${map.month}-${map.day}`;
+}
+function rangeOf({ start, end }) {
+  const first = positiveSeconds(start);
+  const last = positiveSeconds(end);
+  if (first > 0 && last > 0 && last >= first) {
+    return {
+      text: rangeLabel({ start: first, end: last, startDay: dayOf(first), endDay: dayOf(last) }),
+      start: first,
+      end: last
+    };
+  }
+  return { text: "", start: first, end: last };
 }
 function buildScopePrompt({ scope, talker, start, end, includeSns } = {}) {
   const kind = typeof scope === "string" && SCOPE_KINDS.includes(scope) ? scope : "";
@@ -6913,6 +6917,10 @@ function Component6() {
           format,
           includeMedia: media.includeMedia === true,
           includeFiles: media.includeFiles === true,
+          // 时间范围**必须跟着任务走**：只喂给预览的话，选「今天」导出的会是全部历史，
+          // 而任务照样量磁盘通过、报 `done`——文件是真的，只是不是要的那一份。
+          since: range.start,
+          until: range.end,
           names: namesOf()
         });
         setPage((previous) => ({ ...settle(previous, INITIAL_PAGE), submitting: false, rejected: null }));
@@ -6926,7 +6934,7 @@ function Component6() {
         }));
       }
     })();
-  }, [active, picked, format, media, namesOf]);
+  }, [active, picked, format, media, namesOf, range.start, range.end]);
   const cancel = useCallback((taskId) => {
     setPage((previous) => ({ ...settle(previous, INITIAL_PAGE), busy: true }));
     void (async () => {

@@ -13,11 +13,11 @@
 //
 // ## 几条不能踩的线
 //
-// 1. **用户看到的就是投递出去的那段话**。预览用的是 `lib/live/agent.js` 的 `buildScopePrompt`，
-//    而 Host 的 `agent.open` 投递的也是它——一处拼、一处用，页面上显示的与 DSH 里收到的
-//    不可能不一样。预览里出现的会话名来自用户点的那一行（`name` / `talker`）。
+// 1. **用户看到的就是投递出去的那段话**。预览用的是 `lib/live/scope-prompt.js` 的
+//    `buildScopePrompt`，而 Host 的 `agent.open` 投递的也是它——一处拼、一处用，页面上显示的
+//    与 DSH 里收到的不可能不一样。预览里出现的会话名来自用户点的那一行（`name` / `talker`）。
 // 2. **`talker` 与名字是数据**：它们只在 `buildScopePrompt` 里进入那段话，并且被 JSON 字符串化
-//    （见 `lib/live/agent.js` 文件头第 2 条）。页面**不**自己往话里拼名字。
+//    （见 `lib/live/scope-prompt.js` 的 `quoteData`）。页面**不**自己往话里拼名字。
 // 3. **失败不说成成功**：`agent.open` 失败走 `FailureReport`（码的原话）；
 //    `prompt_failed` / `timeout` 会话其实**已经建了**，所以那句话会说「会话可能已经建好，
 //    先去 DSH 里看一眼」，而不是让人以为什么都没发生、再点一次又一个空会话。
@@ -27,7 +27,7 @@
 import { h, useCallback, useState } from '../../react.js'
 import * as api from '../../api.js'
 import { PRESET_LABELS, resolveRange } from '../../../../lib/live/time-range.js'
-import { buildScopePrompt } from '../../../../lib/live/agent.js'
+import { buildScopePrompt } from '../../../../lib/live/scope-prompt.js'
 import { AccountBar, useAccount } from '../../components/account-bar.js'
 import { ConversationList, useConversations } from '../../components/conversation-list.js'
 import { Avatar } from '../../components/conversation-rows.js'
