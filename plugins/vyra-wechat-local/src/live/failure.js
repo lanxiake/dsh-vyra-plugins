@@ -157,6 +157,91 @@ const BY_CODE = {
     suggestionFirst: true,
     fallbackHint: '把微信窗口切到前台（不要最小化）后再试。',
   },
+  // ── 开 DSH 会话（AI Agent 页；终审 C2 / C10）─────────────────────────────
+  // 这三个码以前没有进码表，用户只看到「出错了」+「反馈给开发者」，而信封里本来就带着
+  // 正确答案（「会话可能已经建好了」）。**会话建没建**是这里的全部区别：
+  //   session_failed  = 会话都没建成（或改名卡住，会话在但不确定）——`sessionId` 有值才算后一种；
+  //   prompt_failed   = 会话建好了，第一条消息没投进去（`sessionId` 一定有）；
+  //   not_available   = DSH 的会话服务没接上，**一个会话都没建**。
+  session_failed: {
+    title: '没开成会话',
+    suggestionFirst: true,
+    fallbackHint: 'DSH 的会话服务这会儿没接上。稍等几秒再点「再试一次」；反复失败就去「PC微信 → 状态信息」看一眼。',
+  },
+  prompt_failed: {
+    title: '会话建好了，但第一条消息没投进去',
+    suggestionFirst: true,
+    fallbackHint: '那个会话还在 DSH 里（页面下方有它的 id）。去会话列表里打开它，或点「重新投一次」补投这一条。',
+  },
+  not_available: {
+    title: 'DSH 会话服务不可用',
+    hint: '这个版本的 DSH 没给出会话服务，AI Agent 页开不了会话。升级 DSH 后再试；其它页面不受影响。',
+  },
+  // ── 导出（终审 C10）──────────────────────────────────────────────────────
+  // 以前这四个码掉进「出错了」，而它们的下一步各不相同：目录可写、格式不支持、
+  // 侧车什么都没写、收尾时文件没了。
+  export_write_failed: {
+    title: '导出目录写不进去',
+    hint: '检查磁盘剩余空间与「Documents/微信 Live」的权限，再点「重试」。',
+  },
+  export_format: {
+    title: '这个格式没导出来',
+    hint: 'PDF 需要本机的 Edge 或 Chrome。装一个（或换 md / html）再重试。',
+  },
+  export_empty: {
+    title: '导出来的文件是空的或不见了',
+    hint: '侧车说写好了，磁盘上却没有这份文件。点「重试」再导一次；反复失败把原文反馈给开发者。',
+  },
+  export_failed: {
+    title: '这一段没导出成',
+    suggestionFirst: true,
+    fallbackHint: '点「重试」再导一次；若反复失败，把下面的原文反馈给开发者。',
+  },
+  // ── 数据库备份（终审 C10）────────────────────────────────────────────────
+  // 备份的是**我们自己的缓存**，不是微信库；这几个码说的都是「这份归档本身有问题」。
+  backup_corrupt: {
+    title: '这份备份是坏的',
+    hint: '归档里的清单或数据校验没过（下到一半、被改过）。换一份备份，或重新做一份。',
+  },
+  backup_account_mismatch: {
+    title: '这份备份不是这个账号的',
+    suggestionFirst: true,
+    fallbackHint: '备份是按账号分的：只能载入到它自己的那个账号。先切到那个号，再载入。',
+  },
+  backup_version: {
+    title: '这份备份来自更新的版本',
+    hint: '归档的格式版本比当前插件新，载进来可能读不对。升级插件后再载入。',
+  },
+  backup_path_escape: {
+    title: '这份备份里有不安全的路',
+    suggestionFirst: true,
+    fallbackHint: '归档里有一条路径会写到备份目录外面（被改过？）。这份不要载入，重新做一份。',
+  },
+  backup_task_missing: {
+    title: '找不到这个备份任务',
+    hint: '插件重启过，任务表在内存里会清空。刷新页面；备份目录里那份归档还在不在是另一回事。',
+  },
+  // ── 侧车子进程（终审 C10）────────────────────────────────────────────────
+  spawn_failed: {
+    title: '微信侧车起不来',
+    hint: '到「PC微信 → 状态信息」里看它为什么没起来（多半缺 uv 或 Python 依赖），修好再回来。',
+  },
+  start_failed: {
+    title: '微信侧车启动失败',
+    hint: '到「PC微信 → 状态信息」里点「重启」，或看那里的自检结果。',
+  },
+  bad_initialize: {
+    title: '微信侧车没报出工具清单',
+    hint: '侧车起来了但握手没完成。点「重启」；反复失败就把「状态信息」的原文反馈给开发者。',
+  },
+  aborted: {
+    title: '这次请求被取消了',
+    hint: '你切走了页面或又点了一次别的操作。什么都没写下去，需要的话重新来一遍。',
+  },
+  stopped: {
+    title: '微信侧车已停止',
+    hint: '到「PC微信 → 状态信息」里点「启动」。',
+  },
 }
 
 /**

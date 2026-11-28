@@ -889,6 +889,37 @@ function definedIn(text) {
   assert.ok(!copyOf(plain).includes('会话可能已经建好了'), '会话没建成时不许说「可能已经建好了」')
 }
 
+// 6b) 桥把失败信封当数据回（终审 C2）：Host 会把它还原成顶层失败，页面画的是「没开成会话」，
+//     屏幕上**不许出现 `[object Object]`**。
+{
+  const { page } = await showAgent({
+    live: {
+      'agent.open': () => {
+        const err = new Error('建立 DSH 会话失败：boom')
+        err.code = 'session_failed'
+        return Promise.reject(err)
+      },
+    },
+  })
+  answers['agent.open'] = () => {
+    const err = new Error('建立 DSH 会话失败：boom')
+    err.code = 'session_failed'
+    return Promise.reject(err)
+  }
+  byData(page, 'data-action', 'open-session')[0].props.onClick()
+  await settleAll()
+  assert.equal(opCalls('agent.open').length, 1, '失败也要真的发过请求')
+  // 按值渲染那一块（页面用的就是它），断言标题是码表里那句，而不是「出错了」。
+  const { OpenReport } = hooks()
+  internals.cursor = 0
+  const block = OpenReport({ error: Object.assign(new Error('建立 DSH 会话失败：boom'), { code: 'session_failed' }) })
+  const copy = copyOf(block)
+  assert.match(copy, /没开成会话/u, `session_failed 要有自己的标题（终审 C10）：${copy}`)
+  assert.ok(!copy.includes('[object Object]'), `不许把信封当字符串画出来：${copy}`)
+  assert.ok(!copy.includes('出错了'), `不许掉进兜底那句：${copy}`)
+  assert.match(copy, /boom/u, '原话要带着')
+}
+
 // 7) 开好了：那一块说标题、会话 id 与「去 DSH 里看」；空预览说为什么。
 {
   const { OpenedNote, PromptPreview, ScopeChoices } = hooks()

@@ -105,6 +105,31 @@ test('agent.open：会话建好、改名超时（session_failed）时会话 id �
   assert.equal(payload.sessionId, 's-7')
 })
 
+test('agent.open：桥回了失败信封当数据 —— 也要还原成顶层失败（不是 data 里的一个对象，终审 C2）', async () => {
+  // 本文件头的规矩：handler 返回值就是 `data`，**失败必须抛**。桥万一回了 `{ ok: false, … }`，
+  // 以前这里原样当数据交出去：`liveRpc` 只查最外层 `ok`（是 `true`），页面拿到一个对象，
+  // `OpenReport` 把它画成 `[object Object]`——「会话建了、第一条消息没投进去」永远看不见。
+  const cases = [
+    { code: 'session_failed', detail: '建立 DSH 会话失败：boom', suggestion: '再试一次', sessionId: 's-3' },
+    { code: 'prompt_failed', detail: '会话已建立，但第一条消息没投递出去', sessionId: 's-4' },
+    { code: 'not_available', detail: 'DSH 会话服务不可用' },
+  ]
+  for (const one of cases) {
+    const bridge = fakeBridge({ open: () => Promise.resolve({ ok: false, error_code: one.code, ...one }) })
+    const rpc = createLiveRpc({ log: () => {}, agentBridge: () => bridge })
+    const payload = await callOp(rpc, 'agent.open', { account: 'wxid_me', scope: { kind: 'all' } })
+    assert.equal(payload.ok, false, `${one.code}：必须是一个失败信封，不是 data`)
+    assert.equal(payload.error_code, one.code, `${one.code}：码要原样带上来`)
+    assert.match(String(payload.detail), new RegExp(one.detail.slice(0, 6), 'u'), `${one.code}：原话要带着`)
+    if (one.sessionId) {
+      assert.equal(payload.sessionId, one.sessionId, `${one.code}：会话 id 要带到页面（会话可能已经建了）`)
+    } else {
+      assert.equal('sessionId' in payload, false, `${one.code}：没有会话就不许冒充「已经建好」`)
+    }
+    if (one.suggestion) assert.equal(payload.suggestion, one.suggestion, `${one.code}：建议原样带上来`)
+  }
+})
+
 test('agent.open：DSH 会话服务不在时说 not_available（不假装开好了）', async () => {
   for (const agentBridge of [undefined, () => null, () => ({ listSessions() {} })]) {
     const rpc = createLiveRpc({ log: () => {}, ...(agentBridge ? { agentBridge } : {}) })

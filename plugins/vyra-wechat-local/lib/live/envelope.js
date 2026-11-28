@@ -216,7 +216,12 @@ function envelopeFromCode(err) {
   const errSession = sessionOf(err)
 
   // ① 挂着的码是「有信息量的具体码」、而 `err.code` 只是工具层的笼统码：以挂着的为准。
-  if (carried && !TOOL_ERROR_CODES.has(carried) && (!code || code === 'tool_error')) {
+  //    另外：`err.code` 与挂着的码**同一个**时也走这一条——那是「桥 / 包装层把一个失败信封
+  //    还原成异常」的形状（`rpc.js` 的 `agent.open`：`{ ok:false, error_code:'session_failed',
+  //    suggestion }` → 一个带 `code` + `error_code` + `suggestion` 的异常）。不收这一条的话，
+  //    `session_failed` / `prompt_failed` 这类不在码表里的码会掉到 `return null`，**建议就丢了**
+  //    （终审 C2；`envelope.test.js` 的「同一个码挂在 err.code 与 error_code 上」钉着它）。
+  if (carried && !TOOL_ERROR_CODES.has(carried) && (!code || code === 'tool_error' || code === carried)) {
     const stage = typeof err.stage === 'string' && err.stage ? err.stage : STAGE_BY_CODE[carried]
     const detail = String(err.message ?? carried).trim() || carried
     return {

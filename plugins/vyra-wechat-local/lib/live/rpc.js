@@ -19,7 +19,7 @@ import { createAnalytics } from './analytics-data.js'
 import { backupDirFor, backupTask, inspectBackup } from './backup.js'
 import { createCache } from './cache.js'
 import { createData } from './data.js'
-import { envelopeFromError } from './envelope.js'
+import { envelopeFromError, isErrorEnvelope } from './envelope.js'
 import { createExport, EXPORT_FORMATS, FORMAT_CHOICES } from './export.js'
 import { saveExport } from './export-file.js'
 import { createFootprint } from './footprint-data.js'
@@ -708,6 +708,12 @@ export function createLiveRpc({ sidecar, callJson, log, cache, agentBridge } = {
      * 开一个会话、并把「读哪一段」作为第一条消息投递进去。
      * `args: { account, scope: { kind: 'session'|'all', talker?, name?, start?, end?, includeSns? } }`
      * → `{ sessionId, title, prompt }`。
+     *
+     * **失败必须抛**（终审 C2）：`bridge.openScope` 那边已经是「建会话成功、投递失败也照样抛」
+     * （错误带 `sessionId`），但万一桥回了一个 `{ ok: false, … }` 的**信封**，这里不能把它当
+     * 数据交出去——`liveRpc` 只查信封最外层的 `ok`（那是 `true`），页面会拿到一个对象，
+     * `OpenReport` 把它当字符串画出来就是 `[object Object]`，用户永远看不到
+     * 「会话建了，但第一条消息没投进去」。还原成异常，走 `envelopeFromError` 的同一条路。
      */
     'agent.open': async (args) => {
       const bridge = typeof agentBridge === 'function' ? agentBridge() : null
@@ -716,7 +722,24 @@ export function createLiveRpc({ sidecar, callJson, log, cache, agentBridge } = {
         err.code = 'not_available'
         throw err
       }
-      return bridge.openScope(args?.account, args?.scope)
+      const result = await bridge.openScope(args?.account, args?.scope)
+      if (isErrorEnvelope(result)) {
+        // 码 / 建议 / 会话 id 原样挂在异常上：`envelopeFromError` 按 `err.code` 还原，
+        // `pickEnvelope` 带走 `sessionId`（页面靠它说「会话可能已经建好了」）。
+        //
+        // 为什么要 `error_code` 这个**别名**：`envelope.js` 的 `envelopeFromCode` 只在
+        // 「`err.code` 是码表里的码 / 客户端可读码」时才认 `err.suggestion`，`prompt_failed`
+        // 这类新码会掉到最后一档（只带码与 detail）——建议就丢了。把码也挂到 `error_code`
+        // 上，走 `envelopeFromCode` 的第 ① 条分支，`suggestion` 才原样出来。
+        const code = typeof result.error_code === 'string' && result.error_code ? result.error_code : 'session_failed'
+        const err = new Error(String(result.detail ?? code))
+        err.code = code
+        err.error_code = code
+        if (typeof result.suggestion === 'string' && result.suggestion) err.suggestion = result.suggestion
+        if (typeof result.sessionId === 'string' && result.sessionId) err.sessionId = result.sessionId
+        throw err
+      }
+      return result
     },
 
     /** 本插件开过的会话（`agents.list` 没有时 `available: false`——「读不到」不等于「一个都没有」）。 */
