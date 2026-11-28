@@ -14,6 +14,7 @@ import { resolveRuntime } from './lib/runtime.js'
 import { createToolRegistrar, TOOL_WHITELIST } from './lib/tools.js'
 import { createWatcher, isTrustedChannel } from './lib/watch.js'
 import { createLiveRpc, RPC_PATH as LIVE_RPC_PATH } from './lib/live/rpc.js'
+import { createAgentBridge } from './lib/live/agent.js'
 import { createMedia } from './lib/live/media.js'
 import { createMediaRoute, MEDIA_PATH as LIVE_MEDIA_PATH } from './lib/live/media-route.js'
 
@@ -999,7 +1000,50 @@ const DISTILL_PROMPT = `你是「PC微信画像蒸馏」助手，用本机微信
     }
   }
 
-  const liveRpc = createLiveRpc({ sidecar, callJson, log })
+  const liveRpc = createLiveRpc({
+    sidecar,
+    callJson,
+    log,
+    // AI Agent 页的桥：**每次用到时现取** `ctx.agents` / `sessionController`（它们是生命周期
+    // 服务，建 rpc 的那一刻可能还没注入），建过的会话交给 `watchHandles` 统一关。
+    agentBridge: () => createAgentBridge({
+      agents: ctx.agents,
+      sessionController,
+      workspace: ensureWorkspace,
+      agentOptions: defaultAgentOptions(),
+      onHandle: (handle, sessionId) => watchHandles.set(sessionId, handle),
+    }),
+  })
+  /**
+   * 「打开所在文件夹」（导出页的 `export.reveal`）：在 `rpc.js` 那一条**外面**再包一层。
+   *
+   * `rpc.js` 只回「那儿有什么」（还在导出根里面吗、存在吗）；真的去开资源管理器是**这一层**的事：
+   *   - 目录不存在就**不建、也不开**：一个空文件夹会让人以为导出成功过；
+   *   - `path` 是文件时打开它所在的文件夹（用户要的是「看看我导出的东西」，不是打开这个文件）；
+   *   - 打开失败（`explorer.exe` 起不来）**如实回落**成「你自己去这个路径看」，不假装打开了。
+   *
+   * 包在 `handlers` 上而不是改 `rpc.js`：那里只该有纯数据，起进程不是纯数据。
+   */
+  const revealOnly = liveRpc.handlers['export.reveal']
+  liveRpc.handlers['export.reveal'] = async (args, ctx) => {
+    const view = await revealOnly(args, ctx)
+    if (!view.exists) {
+      return { ...view, opened: false, note: '这个目录还不存在：还没导出过（或导出目录被删掉了）' }
+    }
+    const target = view.isFile ? dirname(view.path) : view.path
+    const opened = await new Promise((resolve) => {
+      try {
+        execFile('explorer.exe', [target], (err) => resolve(!err))
+      } catch {
+        resolve(false)
+      }
+    })
+    return {
+      ...view,
+      opened,
+      note: opened ? '' : `没能自动打开，请手动到「${target}」查看`,
+    }
+  }
   // 媒体字节服务（图片解密落盘缓存 / 视频按 Range 流式读盘），见 lib/live/media.js 文件头。
   const liveMedia = createMedia({ sidecar, log })
   const liveMediaHandler = createMediaRoute({ media: liveMedia, log })

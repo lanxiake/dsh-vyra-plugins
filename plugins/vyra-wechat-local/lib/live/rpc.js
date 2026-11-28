@@ -19,6 +19,7 @@ import { createAnalytics } from './analytics-data.js'
 import { createCache } from './cache.js'
 import { createData } from './data.js'
 import { envelopeFromError } from './envelope.js'
+import { createExport, EXPORT_FORMATS, FORMAT_CHOICES } from './export.js'
 import { saveExport } from './export-file.js'
 import { createFootprint } from './footprint-data.js'
 import { isPageId, normalizePage } from './pages.js'
@@ -139,8 +140,11 @@ function writeUiPage(page) {
  * @param {(tool: string, args?: object) => Promise<any>} [options.callJson] 侧车调用的 JSON 包装。
  * @param {(line: string) => void} [options.log]
  * @param {object} [options.cache] 缺省用 `liveRoot()` 建一个。
+ * @param {() => object|null} [options.agentBridge] AI Agent 页的桥（`lib/live/agent.js`）：
+ *   **惰性取**——`agents` / `sessionController` 是插件生命周期里的服务，建 rpc 时可能还没注入。
+ *   没给就让 `agent.open` 如实抛「DSH 会话服务不可用」，而不是假装开好了。
  */
-export function createLiveRpc({ sidecar, callJson, log, cache } = {}) {
+export function createLiveRpc({ sidecar, callJson, log, cache, agentBridge } = {}) {
   const say = typeof log === 'function' ? log : () => {}
   const store = cache ?? createCache(liveRoot())
 
@@ -213,6 +217,21 @@ export function createLiveRpc({ sidecar, callJson, log, cache } = {}) {
       foot = createFootprint({ sidecar })
     }
     return foot
+  }
+
+  /**
+   * 导出页的任务中心（`lib/live/export.js`）：**惰性建**，与 `data()` 同一个理由——
+   * 分发层与界面状态的测试不给侧车，只有真用到 `export.*` 时才需要它。
+   */
+  let exporting = null
+  function exporter() {
+    if (exporting === null) {
+      if (!sidecar || typeof sidecar.rawCall !== 'function') {
+        throw new Error('微信侧车还没就绪：导出需要侧车')
+      }
+      exporting = createExport({ sidecar, cache: store, log: say })
+    }
+    return exporting
   }
 
   /**
@@ -442,6 +461,70 @@ export function createLiveRpc({ sidecar, callJson, log, cache } = {}) {
       return saveExport(args?.data, args?.name)
     },
 
+    // —— 导出页（Task 14）：预览 → 交任务 → 任务中心 → 取消 → 打开目录。 ——
+    //
+    // 五个 op 的分工是**刻意的**：
+    //   preview  幂等、一个字不写：`preview_export` 量一下这次要导多少条 / 多少字节；
+    //   start    交任务，**立刻**返回 `{ taskId }`，真写盘在后台（任务中心去看进度）；
+    //   list     任务表（内存，重启即空——见 `export.js` 文件头）；
+    //   cancel   让一个正在跑的任务停在 `cancelled`，迟到的那份产物量完就删；
+    //   reveal   打开导出目录（`<导出根>` 或某个任务的目录）。
+    //
+    // 失败**抛**（`bad_args` / 侧车的码），页面走 `FailureReport`——绝不显示成「导出了 0 条」。
+
+    /**
+     * 规模预览。`args: { account, talker, keyword?, since?, until?, limit? }`
+     * → `preview_export` 原样（`messages` / `bytes` / `truncated` …）。
+     */
+    'export.preview': async (args) => data().exportPreview(args?.account, {
+      talker: args?.talker,
+      keyword: args?.keyword,
+      since: args?.since,
+      until: args?.until,
+      limit: args?.limit,
+    }),
+
+    /**
+     * 交一个导出任务。`args: { account, talkers, format, media? / includeMedia? / includeFiles?,
+     * names? }` → `{ taskId, formats, formatsUnsupported }`。
+     *
+     * `formats` / `formatsUnsupported` 是**界面要列的那两份清单**：不认的格式标「暂不支持」，
+     * 而不是给一个点了会失败的按钮（设计文档 §5.10）。
+     */
+    'export.start': async (args, ctx) => {
+      const taskId = (ctx?.export ?? exporter()).start(args?.account, {
+        talkers: args?.talkers,
+        format: args?.format,
+        media: args?.media,
+        includeMedia: args?.includeMedia,
+        includeFiles: args?.includeFiles,
+        names: args?.names,
+      })
+      return {
+        taskId,
+        formats: FORMAT_CHOICES.filter((row) => EXPORT_FORMATS.includes(row.id)),
+        formatsUnsupported: FORMAT_CHOICES.filter((row) => row.supported === false).map((row) => row.id),
+      }
+    },
+
+    /** 任务表（最新的在最前面）。`args: {}` → `{ tasks }`。 */
+    'export.list': async (_args, ctx) => ({ tasks: (ctx?.export ?? exporter()).list() }),
+
+    /**
+     * 取消。`args: { taskId }` → 那一份任务（已经做完的结论不变）。
+     * 不认识的 id 是 `bad_args`——别让「取消」看起来成功了。
+     */
+    'export.cancel': async (args, ctx) => ({
+      task: (ctx?.export ?? exporter()).cancel(args?.taskId),
+    }),
+
+    /**
+     * 打开导出目录。`args: { path? }` → `{ path, root, exists, isFile }`。
+     * `path` 只能是导出根里面（`~/Documents/微信 Live/`）的位置。
+     * **只列不打开**：真的 `explorer.exe` 那一步在 `index.js`，这里回的是「那儿有什么」。
+     */
+    'export.reveal': async (args, ctx) => (ctx?.export ?? exporter()).reveal(args?.path),
+
     // —— 聊天页的四件事：转写、语音模型、发送（预览 / 真发）。 ——
 
     /**
@@ -477,6 +560,34 @@ export function createLiveRpc({ sidecar, callJson, log, cache } = {}) {
       talker: args?.talker,
       text: args?.text,
     }),
+
+    // —— AI Agent 页（Task 16）：把一段范围投递给一个**真的** DSH 会话。 ——
+    //
+    // 这一页不渲染消息：它只决定「让哪条会话去读哪一段」，之后的对话在 DSH 里进行。
+    // 失败**抛**（`not_available` / `bad_args` / `session_failed` / `prompt_failed` / `timeout`），
+    // 每条错误都带着「会话建了没有」——页面据此说「没开成」还是「开了但没投进去」。
+
+    /**
+     * 开一个会话、并把「读哪一段」作为第一条消息投递进去。
+     * `args: { account, scope: { kind: 'session'|'all', talker?, name?, start?, end?, includeSns? } }`
+     * → `{ sessionId, title, prompt }`。
+     */
+    'agent.open': async (args) => {
+      const bridge = typeof agentBridge === 'function' ? agentBridge() : null
+      if (!bridge || typeof bridge.openScope !== 'function') {
+        const err = new Error('DSH 会话服务不可用')
+        err.code = 'not_available'
+        throw err
+      }
+      return bridge.openScope(args?.account, args?.scope)
+    },
+
+    /** 本插件开过的会话（`agents.list` 没有时 `available: false`——「读不到」不等于「一个都没有」）。 */
+    'agent.sessions': async () => {
+      const bridge = typeof agentBridge === 'function' ? agentBridge() : null
+      if (!bridge || typeof bridge.listSessions !== 'function') return { sessions: [], available: false }
+      return bridge.listSessions()
+    },
   }
 
   /**
@@ -559,6 +670,17 @@ export function createLiveRpc({ sidecar, callJson, log, cache } = {}) {
     },
     get reports() {
       return reporting
+    },
+    /**
+     * 导出任务中心：惰性建，所以这里给取值器。**测试要预先塞一个**（`setExport`），
+     * 否则它一路走 `paths.js` 的 `liveExportRoot()`（`~/Documents/微信 Live/`），
+     * 单测会把东西写进用户的文档目录。
+     */
+    get export() {
+      return exporting
+    },
+    setExport(engine) {
+      exporting = engine
     },
   }
 }

@@ -1094,6 +1094,33 @@ export function createData({ sidecar, cache, mediaDir, log } = {}) {
     return raw.usernames.filter((row) => row && typeof row === 'object')
   }
 
+  /**
+   * 导出规模预览（`preview_export`）—— 导出页在真正开始之前量的那一遍。
+   *
+   * `talker` 不给、只给 `keyword` 时，侧车是按**全库**预览的（`preview_many`），
+   * 那可能很慢；所以导出页只走「一个会话」这条路，全库那条留在这儿、不猜。
+   * 返回侧车的原话（`messages` / `bytes` / `truncated` …），失败**抛**。
+   *
+   * @param {string} account
+   * @param {{ talker: string, keyword?: string, since?: number, until?: number, limit?: number }} input
+   */
+  async function exportPreview(account, { talker, keyword, since, until, limit } = {}) {
+    const who = requireAccount(account)
+    if (typeof talker !== 'string' || !talker.trim()) {
+      throw badArgs('预览哪一次导出必须指明会话（talker）', '在导出页勾选一个会话再看规模。')
+    }
+    const args = { account: who, talker }
+    if (typeof keyword === 'string' && keyword.trim()) args.keyword = keyword.trim()
+    if (Number.isSafeInteger(since) && since > 0) args.since = since
+    if (Number.isSafeInteger(until) && until > 0) args.until = until
+    if (Number.isSafeInteger(limit) && limit > 0) args.limit = limit
+    const { data: raw } = await call('export.preview', who, 'preview_export', args, '预览导出规模')
+    if (!raw || typeof raw !== 'object') {
+      throw new TypeError(`导出预览不是对象：${describe(raw)}`)
+    }
+    return raw
+  }
+
   return {
     sessions,
     history,
@@ -1104,6 +1131,7 @@ export function createData({ sidecar, cache, mediaDir, log } = {}) {
     deleteMedia,
     snsTimeline,
     snsUsernames,
+    exportPreview,
     transcribe,
     voiceModel,
     sendPreview,

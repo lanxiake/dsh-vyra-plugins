@@ -11,6 +11,7 @@ import { NAVIGATION_TEST_HOOKS } from './navigate.js'
 import { BarChart, ChartLegend, DonutChart, LineChart } from './components/charts.js'
 import { WechatPage, ChatIcon } from '../settings/index.js'
 import { Component as FootprintPage } from './pages/footprint/index.js'
+import { Component as ExportPage } from './pages/export/index.js'
 import { Component as AiPage } from './pages/ai/index.js'
 import { openTheater, theaterContent } from './shell/theater.js'
 
@@ -50,6 +51,12 @@ const plugin = {
    * 就只能从产物里拿到组件本身（与 `navigation` / `charts` 同一条理由）。
    */
   footprint: FootprintPage,
+  /**
+   * 测试钩子：导出页的**组件本身**（身上挂着 `EXPORT_TEST_HOOKS`）。
+   * 与 `footprint` 同一条理由：冒烟拿到的页面树是**已展开**的，按值渲染「任务中心长什么样」
+   * 只能从产物里拿组件本身。宿主不认识这个字段，也不会用它。
+   */
+  exportPage: ExportPage,
   /**
    * 测试钩子：AI Agent 页的**组件本身**（它身上挂着 `AI_TEST_HOOKS` / `PAGE_TEST_HOOKS`）。
    *

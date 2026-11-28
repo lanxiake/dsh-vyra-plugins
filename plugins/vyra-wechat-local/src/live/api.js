@@ -12,6 +12,9 @@
 //   `analyticsExclude(account, { since, until, excluded, range })` /
 //   `reportYears(account, { refresh })` / `annualReport(account, { year })` /
 //   `dualReport(account, { year, talker })` / `saveExport(account, { name, data })` /
+//   `exportPreview(account, { talker, keyword, since, until, limit })` /
+//   `exportStart(account, { talkers, format, includeMedia, includeFiles, names })` /
+//   `exportList({ signal })` / `exportCancel(taskId)` / `exportReveal({ path })` /
 //   `footprintGet(account, { since, until, range })` /
 //   `transcribe(account, { talker, localId, ts })` / `voiceModel(account, { action })` /
 //   `sendPreview(account, { talker, text })` / `sendConfirm(account, { talker, text })`。
@@ -359,6 +362,74 @@ export function footprintGet(account, { since, until, range, signal } = {}) {
   if (Number.isSafeInteger(until) && until > 0) args.until = until
   if (range && typeof range === 'object') args.range = range
   return liveRpc('footprint.get', args, { signal })
+}
+
+/**
+ * 导出规模预览（`export.preview`）→ 侧车 `preview_export` 的原话
+ * （`messages` / `bytes` / `truncated` …）。
+ *
+ * 导出页用它先说「这一次大概多少条、多大」，再问用户要不要真的开始。
+ * 它**一个字都不写**；失败抛 `LiveError`（`env_not_ready` / `target_not_found` …），
+ * 页面按码说「微信没运行」还是「这个会话找不到」，不显示成「0 条」。
+ *
+ * @param {string} account
+ * @param {{ talker: string, keyword?: string, since?: number, until?: number, limit?: number,
+ *   signal?: AbortSignal }} input
+ */
+export function exportPreview(account, { talker, keyword, since, until, limit, signal } = {}) {
+  const args = { account, talker }
+  if (typeof keyword === 'string' && keyword.trim()) args.keyword = keyword.trim()
+  if (Number.isSafeInteger(since) && since > 0) args.since = since
+  if (Number.isSafeInteger(until) && until > 0) args.until = until
+  if (Number.isSafeInteger(limit) && limit > 0) args.limit = limit
+  return liveRpc('export.preview', args, { signal })
+}
+
+/**
+ * 交一个导出任务（`export.start`）→ `{ taskId, formats, formatsUnsupported }`。
+ *
+ * **立刻返回**：真正的写盘在 Host 那边后台做，进度去 `exportList()` 看。
+ * `formats` 是能点的格式；`formatsUnsupported` 是界面上标「暂不支持」的那些——
+ * 别拿它去调 `exportStart`，那一定 `bad_args`。
+ *
+ * @param {string} account
+ * @param {{ talkers: string[], format: string, includeMedia?: boolean, includeFiles?: boolean,
+ *   names?: Record<string, string>, signal?: AbortSignal }} input
+ */
+export function exportStart(account, { talkers, format, includeMedia, includeFiles, names, signal } = {}) {
+  const args = { account, talkers, format }
+  if (includeMedia === true) args.includeMedia = true
+  if (includeFiles === true) args.includeFiles = true
+  if (names && typeof names === 'object') args.names = names
+  return liveRpc('export.start', args, { signal })
+}
+
+/** 任务表（`export.list`）→ `Array<task>`，最新的在最前面。 */
+export async function exportList({ signal } = {}) {
+  const view = await liveRpc('export.list', undefined, { signal })
+  if (!view || typeof view !== 'object' || !Array.isArray(view.tasks)) {
+    // `ok:true` 却没有任务数组：认不出的形状，**不是**「一个任务都没有」。
+    throw new Error(`导出任务表不是 { tasks: [] }：${JSON.stringify(view)?.slice(0, 200)}`)
+  }
+  return view.tasks
+}
+
+/** 取消一个任务（`export.cancel`）→ `{ task }`（已经做完的结论不变）。 */
+export async function exportCancel(taskId, { signal } = {}) {
+  const view = await liveRpc('export.cancel', { taskId }, { signal })
+  return view?.task ?? null
+}
+
+/**
+ * 打开导出目录（`export.reveal`）→ `{ path, root, exists, isFile, opened, note }`。
+ *
+ * `path` 不传就是导出根（`~/Documents/微信 Live/`）。**只接受导出根里面的位置**，
+ * 别处一律 `bad_args`。`opened: false` + `note` 表示「没开成，你自己去这个路径」——
+ * 页面要照实显示，不能说「已打开」。
+ */
+export function exportReveal({ path, signal } = {}) {
+  const args = path ? { path } : undefined
+  return liveRpc('export.reveal', args, { signal })
 }
 
 /**

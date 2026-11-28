@@ -9,6 +9,7 @@ import { createLiveRpc, MAX_BODY_BYTES } from '../../lib/live/rpc.js'
 import { cacheKeyOf, mediaRoot, talkerDir } from '../../lib/live/media.js'
 import { SidecarError } from '../../lib/sidecar.js'
 import { PAGES } from '../../lib/live/pages.js'
+import { liveExportRoot } from '../../lib/live/paths.js'
 
 /** `PAGES` 里第一个顶页面：缺省打开的那一页。 */
 function firstTopPage() {
@@ -1082,7 +1083,13 @@ test('reports 的侧车失败还原成顶层信封（不是「这一年没有消
 })
 
 test('export.save：落在 liveExportRoot()，名字里的 ../ 与盘符都只变成文件名的一部分', async () => {
-  await withProfile(async ({ dir: profile }) => {
+  // 落点由 `paths.js` 定（Task 14 定稿为 `~/Documents/微信 Live/`），这里**只调那个函数**：
+  // 目录跟着它走，不再跟着 `DSH_PROFILE_DIR` 走（那是 profile 里的中间状态）。
+  const root = liveExportRoot()
+  const before = existsSync(root)
+  // 只清掉**这一次**会写的那几个文件：根目录里可能已经有用户真导出的东西，不整个删。
+  const files = ['2025-和小李.png']
+  try {
     const { rpc } = analyticsRpc({})
     const data = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]).toString('base64')
     const payload = await callWith(rpc, request({
@@ -1090,19 +1097,22 @@ test('export.save：落在 liveExportRoot()，名字里的 ../ 与盘符都只�
       args: { account: 'wxid_me', name: '../../etc/2025-和小李.png', data },
     }))
     assert.equal(payload.ok, true, JSON.stringify(payload))
-    const root = join(profile, 'wechat-local', 'live-export')
     assert.equal(payload.data.fileName, '2025-和小李.png', '中文名要保得住')
     assert.equal(payload.data.path, join(root, '2025-和小李.png'), '落点只能来自 liveExportRoot()')
+    assert.equal(dirname(payload.data.path), root, '就是导出根那一层')
     assert.equal(payload.data.bytes, 7)
     assert.deepEqual([...readFileSync(payload.data.path)], [0x89, 0x50, 0x4e, 0x47, 1, 2, 3], '写进去的就是那些字节')
     assert.equal(existsSync(join(root, '..', '..', 'etc', '2025-和小李.png')), false, '不许逃出导出目录')
-  })
+  } finally {
+    for (const file of files) rmSync(join(root, file), { force: true })
+    if (!before) rmSync(root, { recursive: true, force: true })
+  }
 })
 
 test('export.save：空的 / 认不出的数据与缺账号都是 bad_args（不写一个空文件）', async () => {
-  await withProfile(async ({ dir: profile }) => {
+  {
     const { rpc } = analyticsRpc({})
-    const root = join(profile, 'wechat-local', 'live-export')
+    const root = liveExportRoot()
     const cases = [
       [{ account: 'wxid_me', name: 'a.png', data: '' }, /空/],
       [{ account: 'wxid_me', name: 'a.png' }, /认不出|base64/],
@@ -1115,8 +1125,8 @@ test('export.save：空的 / 认不出的数据与缺账号都是 bad_args（不
       assert.equal(payload.error_code, 'bad_args')
       assert.match(payload.detail, pattern)
     }
-    assert.equal(existsSync(root), false, '失败时不该建出一个空的导出目录')
-  })
+    assert.equal(existsSync(join(root, 'a.png')), false, '失败时连一个文件都不该留下')
+  }
 })
 
 // ---------------------------------------------------------------------------

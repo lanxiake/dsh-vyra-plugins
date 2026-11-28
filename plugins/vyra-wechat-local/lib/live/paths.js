@@ -33,11 +33,19 @@ export function liveUiFile() {
   return join(profileDir(), 'wechat-local', 'live-ui.json')
 }
 
-// 暂定值：设计文档 §5.8 要求导出与报告落到 `~/Documents/微信 Live/`，
-// 由 Task 14 改成那个位置——只改这一处，调用方别自己拼路径。
-/** 导出与报告落盘的默认根目录（暂定，见上方注释）。 */
+/**
+ * 导出与报告落盘的根目录：`~/Documents/微信 Live/`（设计文档 §5.8 定稿）。
+ *
+ * 为什么**不在** profile 里：这里的东西是**用户要拿走的**——导出的聊天记录、年度报告长图，
+ * 都要能在资源管理器里翻到、发给别人。放进 `~/.dsh/` 那种隐藏目录里，用户就得先知道
+ * 它藏在哪。profile 里的（`live-cache` / `live-ui.json`）是插件自己用的中间状态，不在此列。
+ *
+ * 全插件**只此一处**定这个位置：`export-file.js`（长图落盘）与 `lib/live/export.js`
+ * （导出页）都调它，谁都不自己拼。只给测试用 `DSH_PROFILE_DIR` 之类覆盖是覆盖不了的——
+ * 它们各自接受一个 `root` 参数（只给测试），生产路径永远走这里。
+ */
 export function liveExportRoot() {
-  return join(profileDir(), 'wechat-local', 'live-export')
+  return join(homedir(), 'Documents', '微信 Live')
 }
 
 // 中和规则本身在叶子模块 `segment.js`（`cache.js` 也用它）。这里转发一份，
