@@ -116,7 +116,10 @@ export function createMediaRoute({ media, log } = {}) {
       ok: false,
       error_code: envelope.error_code,
       detail: envelope.detail ?? String(err?.message ?? err),
+      // 对外那一条建议（媒体场景是码表那句）。侧车原话**不能丢**：它不是新契约，
+      // 只是把被替下去的那一句随信封带上（与 rpc 那一侧同一个做法）。
       suggestion: envelope.suggestion ?? '',
+      ...(envelope.suggestion_original ? { suggestion_original: envelope.suggestion_original } : {}),
     })
   }
 

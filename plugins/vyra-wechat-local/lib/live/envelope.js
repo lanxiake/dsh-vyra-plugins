@@ -247,6 +247,14 @@ function envelopeFromCode(err) {
       // 建议文案在这里**不挑**：把异常自带的那句塞进 `suggestion`，由 `envelopeFromError`
       // 按场景决定最终对外的 `suggestion`（媒体场景换成码表那句，原话挪到 `suggestion_original`）。
       ...(suggestion ? { suggestion } : FIX_SUGGESTIONS[carried] ? { suggestion: FIX_SUGGESTIONS[carried] } : {}),
+      // 「原话」= 异常自带的那一句，与上面的 `suggestion` **分别**记下来：媒体那一半要拿它判
+      // 「侧车原话 vs 侧车的码表句」——`failureOf` 给 `SidecarError` 的 `code` 就是信封的码，
+      // 于是 `suggestion` 与它同值，只看 `suggestion` 分不出来源。
+      ...(suggestion ? { suggestion_original: suggestion } : {}),
+      // 码表句另存一份、并记下「本出口已挑好结论」（`picked`）；`envelopeFromError` 据此
+      // 不再按 `stage` 重挑一遍。
+      ...(FIX_SUGGESTIONS[carried] ? { suggestion_generic: FIX_SUGGESTIONS[carried] } : {}),
+      picked: true,
     }
   }
 
@@ -314,19 +322,31 @@ export function envelopeFromError(err) {
        * 码表句只作兜底。反过来，非媒体场景侧车原话通常比通用句具体，两条都留着。
        * 唯一不变的是：**两者都不丢**——没被选中的那句存进 `suggestion_original` /
        * `suggestion_generic`，再经 `pickEnvelope` 收成对外契约允许的键。
+       *
+       * 注意 `envelopeFromCode` 三个出口的 `suggestion` **已经是挑好的结论**：工具的
+       * `tool_error` 出口用的是码表句，`SidecarError` 出口用的是异常自己那句。这里再按
+       * `stage` 挑一遍，等于拿码表句盖掉它自己的结论——「失败的状态码」那条
+       * （409 + `stage:'media'` + 侧车原话）以前就是这么红的。所以判据是**两句是否不同**：
+       * 相同时什么都不用挪。
        */
       const original = typeof err.suggestion === 'string' && err.suggestion.trim() ? err.suggestion.trim() : ''
+      const codeTable = FIX_SUGGESTIONS[fromCode.error_code] ?? ''
       const out = pickEnvelope(fromCode)
-      if (fromCode.stage === 'media') {
-        // 媒体：对外的 `suggestion` 用码表那句（更像「下一步做什么」），侧车原话挪到 `_original`。
-        const generic = FIX_SUGGESTIONS[fromCode.error_code]
-        if (generic) out.suggestion = generic
-        if (original && original !== out.suggestion) out.suggestion_original = original
-      } else if (original && fromCode.suggestion && original !== fromCode.suggestion) {
-        // 非媒体：侧车原话通常比通用句具体，优先它；码表句留作备选。
-        out.suggestion = original
-        out.suggestion_generic = fromCode.suggestion
-      } else if (original && !fromCode.suggestion) {
+      if (original && codeTable && original !== codeTable) {
+        // 媒体场景：**先看 `err.stage`**（`media.js` 的 `failureOf` 设的是侧车的 stage）；
+        // `envelopeFromCode` 的 `stage` 只在异常没带 stage 时才从码表补，顶替不了它。
+        if (fromCode.stage === 'media' || err.stage === 'media') {
+          // 媒体：对外的 `suggestion` 用码表那句（更像「下一步做什么」），侧车原话挪到 `_original`。
+          out.suggestion = codeTable
+          if (original !== out.suggestion) out.suggestion_original = original
+        } else {
+          // 非媒体：侧车原话通常比通用句具体，优先它；码表句留作备选。
+          out.suggestion = original
+          out.suggestion_generic = codeTable
+        }
+      } else if (original && !codeTable) {
+        // 码表里没有这一条：异常那几句都没被挑过（`envelopeFromCode` 原样交出来），对用户
+        // 就说它；码表句不存在，也就没有第二句可留。
         out.suggestion = original
       }
       return out

@@ -26,6 +26,7 @@ import {
   VIDEO_MISSING,
 } from '../../lib/live/media.js'
 import { createMediaRoute, statusOf } from '../../lib/live/media-route.js'
+import { FIX_SUGGESTIONS } from '../../lib/live/envelope.js'
 import { SidecarError } from '../../lib/sidecar.js'
 
 // ---------------------------------------------------------------------------
@@ -719,7 +720,12 @@ test('路由：失败的状态码 —— 400 / 404 / 409 / 503 各有其位', as
       assert.equal(response.status, 409, '未就绪不是 500')
       const body = await response.json()
       assert.equal(body.error_code, 'env_not_ready')
-      assert.equal(body.suggestion, '先在微信里点开一张图')
+      // 对外那一条建议是**码表那句**（「打开微信并登录、点开一个会话」），不是侧车原话：
+      // 侧车对媒体给的原话是「运行 wechat-mcp.exe --image-key」这类让用户去敲命令的话，
+      // 比码表句窄，也更不像「下一步该做什么」（`envelope.js` 的「媒体场景」一条，
+      // `envelope.test.js` 钉着同一条）。**侧车原话不丢**：它随信封放在 `suggestion_original`。
+      assert.equal(body.suggestion, FIX_SUGGESTIONS.env_not_ready)
+      assert.equal(body.suggestion_original, '先在微信里点开一张图', '侧车原话不能在途中丢掉')
       assert.equal(response.headers.get('cache-control'), 'no-store')
     } finally {
       await server.close()
