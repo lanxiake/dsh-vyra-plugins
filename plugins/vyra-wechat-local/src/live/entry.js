@@ -8,6 +8,8 @@
 import liveCss from './styles.css'
 import { registerLive } from './index.js'
 import { NAVIGATION_TEST_HOOKS } from './navigate.js'
+import { LIVE_PANEL_KEY, OPEN_LIVE_TEST_HOOKS, registerOpenLive } from './open-live.js'
+import { SETTINGS_WIRING_TEST_HOOKS } from './settings-wiring.js'
 import { BarChart, ChartLegend, DonutChart, LineChart } from './components/charts.js'
 import { WechatPage, ChatIcon } from '../settings/index.js'
 import { Component as FootprintPage } from './pages/footprint/index.js'
@@ -20,6 +22,10 @@ const STYLE_MARK = 'wechat-live'
 const STYLE_ID = `${STYLE_MARK}: styles`
 
 function installStyles() {
+  // 没有 `document` 就什么都不挂（`node` 里直接跑产物时就是这种）：返回值仍然是清理函数，
+  // 调用方不必分两种形状。**不能抛**——它在 `apply()` 里是同步调用的，一抛就会让下面
+  // 所有座位（设置页 + Live 的三个）一个都登记不上，而且失败是静默的。
+  if (typeof document === 'undefined' || !document?.head) return () => {}
   const style = document.createElement('style')
   style.dataset.wechatLive = STYLE_MARK
   style.textContent = liveCss
@@ -81,6 +87,17 @@ const plugin = {
    * 「点全屏真的摆上台、离开这一页真的收台」因此只能从产物里证。
    */
   theater: { openTheater, theaterContent },
+  /**
+   * 测试钩子：侧栏开关那一条链路（`settings-wiring.js` + `open-live.js`）。
+   *
+   * 「关掉侧栏那一行，`main` 还在」这件事**只有在产物里**才证得了：`index.js` 登记座位用的是
+   * 打包进来的那一份 `settings-wiring.js`，测试 import 源码拿到的是另一份实例。宿主不认识
+   * 这几个字段，也不会用它们。
+   */
+  liveSettings: Object.freeze({
+    wiring: SETTINGS_WIRING_TEST_HOOKS,
+    openLive: OPEN_LIVE_TEST_HOOKS,
+  }),
   apply(ctx) {
     const disposers = []
     const track = (fn) => {
@@ -101,6 +118,19 @@ const plugin = {
       { name: 'settings.section.icon', id: 'wechat-local' },
       ChatIcon,
     )))
+
+    // ---- 「打开微信 Live」：设置页的跳转只能走宿主 ----
+    //
+    // `main` 面板由客户端服务 `ctx.layout.selectPanel(id)` 打开（未注册的 id 会抛错、当前
+    // 选中不变）。`ctx` 上没有 `layout`（浏览器里的旧版本 / 单测）时**不登记**：设置页那一颗
+    // 按钮就会如实说「还没接上」，而不是假装打开了。
+    //
+    // `disposers.push` 而不是 `track(...)`：`track(fn)` 会把返回值当清理函数收下，而这里要收的
+    // 就是 `registerOpenLive` 自己返回的那个；两者都对，但写成 `track(() => registerOpenLive(...))`
+    // 会让「收下清理函数」与「调用注册」混成一句，读的人得绕一圈。直接 push 更直白。
+    if (ctx.layout && typeof ctx.layout.selectPanel === 'function') {
+      disposers.push(registerOpenLive((panel) => ctx.layout.selectPanel(panel)))
+    }
 
     // ---- 微信 Live 的三个座位 ----
     registerLive(ctx, track)

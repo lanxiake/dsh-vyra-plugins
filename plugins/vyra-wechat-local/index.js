@@ -17,6 +17,8 @@ import { createLiveRpc, RPC_PATH as LIVE_RPC_PATH } from './lib/live/rpc.js'
 import { createAgentBridge } from './lib/live/agent.js'
 import { createMedia } from './lib/live/media.js'
 import { createMediaRoute, MEDIA_PATH as LIVE_MEDIA_PATH } from './lib/live/media-route.js'
+import { liveUiFile } from './lib/live/paths.js'
+import { LIVE_SWITCHES, readLiveUi, writeLiveUi } from './lib/live/ui-state.js'
 
 export const name = 'dsh-vyra-wechat-local'
 // `agents` must be declared: reading `ctx.agents` without it throws cordis's
@@ -959,6 +961,22 @@ const DISTILL_PROMPT = `你是「PC微信画像蒸馏」助手，用本机微信
       case 'watch.tick':
         await watcher.tickNow()
         return watcher.status()
+      // —— Live 设置（Task 17）：两个开关，与 Live 面板写**同一份** `live-ui.json`。 ——
+      //
+      // 设置页走这条老通道（`/api/wechat-local/rpc`，回 `{ ok, error }`），Live 面板走
+      // `/api/wechat-live/rpc`。两条路写同一个文件，所以合并写的规则只在 `ui-state.js` 一份：
+      // 这里只调它，**不**自己拼 JSON——否则「改开关把 page 冲掉」这类事故会从第二条路回来。
+      case 'live.settings':
+        return { ...readLiveUi(), file: liveUiFile() }
+      case 'live.settings.save': {
+        // 只收 `sidebar` / `notify`，且只认真布尔；别的键不进 `patch`（多余参数不报错，只忽略），
+        // 类型不对由 `writeLiveUi` 抛，页面拿到的是「没保存上」而不是一个假装成功的答复。
+        const patch = {}
+        for (const key of LIVE_SWITCHES) {
+          if (key in body) patch[key] = body[key]
+        }
+        return { ...writeLiveUi(patch), file: liveUiFile() }
+      }
       case 'distill.list':
         return callJson('wechat_profile_list')
       case 'distill.get':

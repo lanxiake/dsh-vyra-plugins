@@ -5,7 +5,12 @@
 // 校验、刷新后恢复的那一页一旦各写各的，就会以「切不过去 / 刷新跳回首页」的形式出错。
 //
 // 页面组件怎么加，见 `registry.js` 顶部的说明：**建一个 `src/live/pages/<id>/index.js`
-// 就够了，不用回来改这个文件**。还没建目录的页面显示占位「<页面名> 建设中」。
+// 就够了，不用回来改这个文件**。扫目录那一步在 `scripts/build-client.mjs`（构建期），
+// 所以建完要跑一次 `npm run build:client`。还没建目录的页面显示占位「<页面名> 建设中」。
+//
+// ⚠️ 两个坑（都真的发生过，见 `test/live/*-page.mjs` 的源码门禁）：
+//   - 块注释紧贴一个非导出的 `function`，会让**整个组件**变成一句静默的表达式调用；
+//   - 页面组件与 import 进来的助手同名，会在闭包里把 import **遮住**。
 import { PAGES as PAGE_DEFS, isPageId } from '../../../lib/live/pages.js'
 import { h } from '../react.js'
 import { pageComponent } from './registry.js'

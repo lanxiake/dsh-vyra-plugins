@@ -20,9 +20,16 @@ export function liveRoot() {
 /**
  * 某个账号的缓存目录：`<缓存根>/<中和后的账号>`。
  *
- * 走 `cache.js` 的 `safeSegment`，与 `createCache` 的 `dirFor` 同一套规则：
- * 空串、`.`、`..` 会 join 回缓存根本身（`liveCacheDir('')` 曾直接返回缓存根），
- * 那等于把「删掉整棵缓存」做成合法操作，所以这里一律拒绝。
+ * 走 `segment.js` 的 `safeSegment`，与 `createCache` 的 `dirFor`、`backup.js` 的归档文件名
+ * **同一套规则**：空串、`.`、`..` 会 join 回缓存根本身（`liveCacheDir('')` 曾直接返回缓存根，
+ * `liveCacheDir('..')` 会指到缓存根的**上一层**），那等于把「删掉整棵缓存」做成合法操作，所以
+ * 这里一律拒绝。
+ *
+ * 和 `sanitizeSegment` 的区别值得写在这儿：`sanitizeSegment` 只管「中和」，**放行** `.` 与 `..`
+ * ——它对这两个值是原样返回的（`.` / `..` 里没有需要替换的字符），而 `join(root, '..')` 就是
+ * 父目录。`safeSegment` = `sanitizeSegment` + 把「等于根」的那几个值拒掉。所以凡是拼路径分量
+ * 的地方都用 `safeSegment`，只有「本来就不该出现这些值、空串另有含义」的地方才直接用
+ * `sanitizeSegment`（例如 `media.js` 的 `safeName`，它把空串落成 `_` 而不是抛）。
  */
 export function liveCacheDir(account) {
   return join(liveRoot(), safeSegment('账号', account))
@@ -48,6 +55,7 @@ export function liveExportRoot() {
   return join(homedir(), 'Documents', '微信 Live')
 }
 
-// 中和规则本身在叶子模块 `segment.js`（`cache.js` 也用它）。这里转发一份，
-// 老的 `import { sanitizeSegment } from './paths.js'` 不必改。
+// 中和规则本身在叶子模块 `segment.js`（`cache.js`、`backup.js` 也都用它）。这里转发一份，
+// 老调用点上的 `import { sanitizeSegment } from './paths.js'` 不必改。**新代码请直接从
+// `segment.js` 取**：转发的目的只是不打断既有 import，不是在 `paths.js` 另开一个入口。
 export { sanitizeSegment, safeSegment } from './segment.js'

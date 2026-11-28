@@ -2,29 +2,34 @@
 //
 // ## 下一个实现者怎么加一页（只建文件，不改这个目录里的任何外壳）
 //
-//   1. 在 `src/live/pages/<id>/index.js` 里导出 `Component`（React 组件）：
+//   1. 建目录 `src/live/pages/<id>/`，在里面放 `index.js`，导出 `Component`（React 组件）：
 //
 //        // src/live/pages/chat/index.js
 //        import { h } from '../../react.js'
 //        export function Component() { return h('div', null, '聊天') }
 //
-//      `<id>` 必须与 `lib/live/pages.js` 里已经存在的页面 id 完全一致
+//      `<id>` 必须与 `lib/live/pages.js` 的 `PAGES` 里已经存在的 id 完全一致
 //      （`profile` / `chat` / `ai` / `sns` / `contacts` / `resources` /
 //       `analytics` / `annual-report` / `footprint` / `export` / `backup`）。
 //
-//   2. 就这么多。`pages.js` 构建时会扫这个目录，按目录名把组件挂到对应页面；
-//      还没建目录的页面继续显示占位「<页面名> 建设中」。
+//   2. 目录建好之后，`npm run build:client` 重新生成 `client.js`。扫描器在
+//      `scripts/build-client.mjs`（`pageComponentsModule()`）里——**不是**这个文件，
+//      也**不是** `lib/live/pages.js`（那里只有 id 表）。还没建目录的页面显示占位
+//      「<页面名> 建设中」。
 //
 // 想加一页**新**页面（不在上面 11 个里），要改的是 `lib/live/pages.js` 的 `PAGES`
 // ——那是 id/标签/顺序的唯一来源，Host 的 `ui.set` 也认它。本目录只负责「id -> 组件」。
 //
+// 判定的唯一规则同样是 `lib/live/pages.js` 的 `isPageId`：`pageComponent(id)` 认不出的
+// id **当场返回 `undefined`**，不悄悄落到某个缺省页——`pages.js` 的薄壳据此画占位，
+// 调用要不要兜底由调用方决定（与 Host 的 `ui.set` 对同一个 id 给出同一个答案）。
+//
 // ## 为什么用构建期扫描而不是一张手写的 import 表
 //
-// 手写表意味着每加一页都要回来编辑 `pages.js`，两个任务同时加页必然冲突；
+// 手写表意味着每加一页都要回来编辑这个文件，两个任务同时加页必然冲突；
 // 而 esbuild 的静态分析不能扫目录，所以这一步放在 `scripts/build-client.mjs` 里：
-// 先把这个目录扫成一张「id -> 相对路径」的表，注入成 `__PAGE_COMPONENTS__`，
-// 再用 esbuild 的虚拟模块 `PAGE_COMPONENTS_ID` 提供它。**构建产物里仍然是静态 import**，
-// 浏览器端没有任何动态加载。
+// 先把这个目录扫成一张「id -> 相对路径」的表，注入成 `wechat-live:page-components`
+// 这个虚拟模块。**构建产物里仍然是静态 import**，浏览器端没有任何动态加载。
 //
 // 在本仓库里直接 `node` 跑（不经过构建）时这个虚拟模块不存在，注册表为空、全部页面走占位——
 // 这正是单元测试期望的形态（它们只验注册结构，不验页面内容）。
@@ -46,6 +51,7 @@
 //
 // 不经过构建（直接 `node` 跑测试）时解析不到这个虚拟模块，注册表就是空的，所有页面走占位。
 import { components } from 'wechat-live:page-components'
+import { isPageId } from '../../../lib/live/pages.js'
 
 /** 页面 id -> 组件模块（命名空间对象）。 */
 const registry = components ?? {}
@@ -66,13 +72,24 @@ function toComponent(entry) {
 
 /**
  * 按页面 id 取组件；没有注册就返回 `undefined`（调用方决定要不要用占位）。
+ *
+ * ⚠️ 先过 `isPageId`：目录名写错（例如 `annul-report`）在构建期照样能打进注册表，
+ * 但那个 id 永远不会被导航点到——以前它**静默**变成一张没人访问的页面，谁也不知道。
+ * 现在这类 id 在这里就被拒：`implementedPages()` 里看不到它，测试拿它一照就知道。
+ *
  * @param {string} id
  */
 export function pageComponent(id) {
+  if (!isPageId(id)) return undefined
   return toComponent(Object.hasOwn(registry, id) ? registry[id] : undefined)
 }
 
 /** 已经实现了的页面 id（给测试与调试用）。 */
 export function implementedPages() {
   return Object.keys(registry).filter((id) => pageComponent(id) !== undefined)
+}
+
+/** 注册表里**有目录、但 id 不在 `PAGES` 里**的条目（构建脚本写错时的信号，测试据此报警）。 */
+export function unknownPages() {
+  return Object.keys(registry).filter((id) => !isPageId(id)).sort()
 }

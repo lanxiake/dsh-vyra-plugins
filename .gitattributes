@@ -1,0 +1,32 @@
+# `client.js` 是本插件**唯一的发布产物**：使用者装插件时不会自己跑构建，所以它要提交。
+#
+# ## 为什么要把它钉成 `text eol=lf`
+#
+# `client.js` 必须逐字节等于 `sources/` 打出来的那一次构建（`npm run check:client` 会逐字节
+# 比）。而仓库装在 `core.autocrlf=true` 的机器上时：
+#
+#   - 检出一份带 CRLF 的工作区文件；
+#   - 谁不小心 `git add` 了它（或某个脚本 `git add` 了整棵树），**索引里存进去的就是带 CRLF 的
+#     那一份**。实测：一枚 CRLF 工作区文件在 `i/crlf` 下被原样入库；
+#   - 于是 `HEAD` 里的产物带 CRLF，而构建器写出来的永远是 LF。`npm run check:client` 是**按换行
+#     归一之后**比对的（见 `scripts/build-client.mjs` 的 `normalize`），所以它会说「一致」；
+#     但下一次有人 `git checkout` / `git diff` 时，看到的是一整份「每一行都变了」的假差异——
+#     几个实现者都把它当成「别人改了 `src/`」去查过。
+#
+# 一道属性解决两件事：工作区永远是 LF（不再有 CRLF 检出），入库永远是 LF（`text` 自动归一）。
+# 实测：`text eol=lf` 之下，一份 CRLF 的 `client.js` 被 `git add` 之后，索引里仍是 LF、CR 计数为 0。
+#
+# ⚠️ 不能写成 `-text`（当成二进制）：那样 git **不再归一**，CRLF 那份会**原样**入库——正好是上面
+# 那个 bug，而且还少了一道「工作区也被换成 LF」的保护。实测 `-text` 之下索引里 CR 计数回到了
+# 11073（整份文件的行数）。
+#
+# ## `src/live/styles.css` 为什么单独说
+#
+# 它的行尾是**混合**的（历史提交里 CRLF 与 LF 都在）。构建器在打进产物之前会把它的换行统一成
+# LF（`scripts/build-client.mjs` 的 `cssLfPlugin`），所以**产物**不受它影响；但 `text` 属性会把它
+# 入库归一成 LF，于是「那一份混合行尾」会在第一次 `git add` 时显示成一整份假差异。这里保持
+# `-text`：不动它的历史，也不让一次无关的提交把整份样式文件重写一遍。**新写的源文件请用 LF。**
+plugins/vyra-wechat-local/client.js text eol=lf
+plugins/vyra-wechat-local/src/live/styles.css -text
+
+# 其余文本文件：保持工作区原样，只让 git 自己按 `core.autocrlf` 决定——本仓库没有统一行尾的约定。

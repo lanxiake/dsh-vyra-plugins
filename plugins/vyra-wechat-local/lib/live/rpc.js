@@ -26,6 +26,7 @@ import { createFootprint } from './footprint-data.js'
 import { isPageId, normalizePage } from './pages.js'
 import { liveRoot, liveUiFile } from './paths.js'
 import { createReports } from './reports-data.js'
+import { readLiveUi } from './ui-state.js'
 
 export const RPC_PATH = '/api/wechat-live/rpc'
 
@@ -101,32 +102,42 @@ async function readBody(req, maxBytes) {
 }
 
 // ---------------------------------------------------------------------------
-// 界面状态 `~/.dsh/wechat-local/live-ui.json` —— 全插件只落盘「上次看的是哪一页」。
+// 界面状态 `~/.dsh/wechat-local/live-ui.json` —— 这一半只落盘「上次看的是哪一页」。
 // 其它页面状态（筛选、滚动位置）留在内存，退出面板即丢弃（设计文档 §2.3）。
 // 路径一律取自 `paths.js` 的 `liveUiFile()`，这里不自己拼目录。
+//
+// ⚠️ **同一份文件还有别人的键**：`sidebar` / `notify` 两个开关属于「PC微信」设置页
+// （`lib/live/ui-state.js`）。所以写的时候**只覆盖 `page`，其余键原样带回去**——以前这里整份
+// 写成 `{ page }`，切一页就会把设置页刚存下的开关冲掉（而设置页下一次读到的是缺省值，
+// 看起来像「开关自己弹回去了」）。
 // ---------------------------------------------------------------------------
 
 /**
  * 读上次打开的页。**任何读不出来的情况都回到缺省页**：文件不存在、JSON 写坏了、
  * 或存着一个本版本已经没有的页面 id。刷新页面不该因为一个状态文件而白屏。
+ *
+ * 实现只有一份：`ui-state.js` 的 `readLiveUi`（它连两个开关一起读）。这里不再自己
+ * `JSON.parse` 一遍——两份读法迟早会在「坏文件怎么兜底」上分叉。
  */
 function readUiPage() {
-  let parsed
-  try {
-    parsed = JSON.parse(readFileSync(liveUiFile(), 'utf8'))
-  } catch {
-    return normalizePage(null)
-  }
-  return normalizePage(parsed?.page)
+  return normalizePage(readLiveUi().page)
 }
 
 /** 写上次打开的页。**写盘失败要抛**：装作存好了，下次刷新就跳回首页，比报错更难查。 */
 function writeUiPage(page) {
   const file = liveUiFile()
   mkdirSync(dirname(file), { recursive: true })
+  // 先读、再合并：`page` 以外的键（`sidebar` / `notify`）是设置页的，这里不许抹掉。
+  let parsed
+  try {
+    parsed = JSON.parse(readFileSync(file, 'utf8'))
+  } catch {
+    parsed = null
+  }
+  const kept = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}
   // 先写临时文件再改名：中途失败不会留下半截 JSON（与 `cache.js` 同一套做法）。
   const tmp = `${file}.${process.pid}.${Date.now()}.tmp`
-  writeFileSync(tmp, JSON.stringify({ page }, null, 2), 'utf8')
+  writeFileSync(tmp, JSON.stringify({ ...kept, page }, null, 2), 'utf8')
   try {
     renameSync(tmp, file)
   } catch (err) {
@@ -277,10 +288,32 @@ export function createLiveRpc({ sidecar, callJson, log, cache, agentBridge } = {
     /**
      * 上次打开的是哪一页。文件不存在、写坏了、或存着一个已经下线的页面 id，
      * 都回到 `PAGES` 里的第一个顶页面——**不抛错**：刷新页面不该因为一个状态文件读不出来而白屏。
+     *
+     * 只回 `page` 一个键：同一份文件里的两个开关有自己的一条 op（`ui.settings`），
+     * 把两件事混进一条答复里，读的人迟早会以为开关也是「上次那一页」的一部分。
      */
     'ui.get': async () => ({ page: readUiPage() }),
 
-    /** 记住这一页。未知 id 是调用方的问题，抛 `bad_args`，且不碰磁盘。 */
+    /**
+     * 两个开关（侧栏 / 系统通知）：读，**不写**。
+     *
+     * 写它们的是「PC微信」设置页（`index.js` 的 `live.settings.save`，走另一条通道）——两侧写
+     * 同一份文件，规则的唯一一份在 `lib/live/ui-state.js`。
+     *
+     * 面板这一侧只**读**：侧栏那一行装不装（`src/live/settings-wiring.js`）必须在座位登记
+     * 那一刻就知道，而它唯一能问的 RPC 就是这条。
+     */
+    'ui.settings': async () => {
+      const state = readLiveUi()
+      return { sidebar: state.sidebar, notify: state.notify }
+    },
+
+    /**
+     * 记住这一页。未知 id 是调用方的问题，抛 `bad_args`，且不碰磁盘。
+     *
+     * 写的时候只覆盖 `page`（`writeUiPage` 合并写）：`sidebar` / `notify` 是设置页的键，
+     * 切一页不许把用户刚存的开关冲掉。
+     */
     'ui.set': async (args) => {
       const page = args?.page
       if (!isPageId(page)) {

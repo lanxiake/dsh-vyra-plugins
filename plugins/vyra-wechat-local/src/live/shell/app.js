@@ -6,6 +6,7 @@
 import { h, useEffect, useRef, useState } from '../react.js'
 import { DEFAULT_PAGE, isPageId } from '../../../lib/live/pages.js'
 import { setPageNavigator } from '../navigate.js'
+import { takeLivePage } from '../open-live.js'
 import { liveRpc } from '../rpc.js'
 import { Nav } from './nav.js'
 import { pageById } from './pages.js'
@@ -66,12 +67,16 @@ export function LiveApp() {
 
   useEffect(() => {
     const controller = new AbortController()
+    // 「设置页说要停在某一页」在**挂载时**取一次（`open-live.js` 只留一次）。它优先于
+    // `ui.get` 读回来的那一页：用户点「去用户画像」就是想看那一页，不该回到上次的页面。
+    const requested = takeLivePage()
     void (async () => {
       try {
         const data = await liveRpc('ui.get', undefined, { signal: controller.signal })
         if (controller.signal.aborted) return
         // 外来 id（文件内容）：不认识就留在缺省页，与 `ui.get` 自己的归一结果一致。
-        if (isPageId(data?.page)) setActive(data.page)
+        const page = isPageId(requested) ? requested : data?.page
+        if (isPageId(page)) setActive(page)
         setStatus({ tone: 'ok', label: '可用', detail: '微信 Live 服务已连接；微信与侧车状态在「状态信息」里。' })
       } catch (err) {
         if (err?.name === 'AbortError') return
