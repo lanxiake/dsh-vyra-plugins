@@ -4,6 +4,8 @@
 //   `sessions(account)` / `history(account, talker, { beforeTs, limit })` /
 //   `search(account, query, opts)` / `unread(account)` / `accounts()` /
 //   `contacts(account, { refresh })` /
+//   `mediaIndex(account, { kind, since, until, limit, offset, talker })` /
+//   `deleteMedia(account, { talker, localId, ts })` /
 //   `transcribe(account, { talker, localId, ts })` / `voiceModel(account, { action })` /
 //   `sendPreview(account, { talker, text })` / `sendConfirm(account, { talker, text })`。
 //
@@ -111,6 +113,43 @@ export function sendPreview(account, { talker, text }, { signal } = {}) {
  */
 export function sendConfirm(account, { talker, text }, { signal } = {}) {
   return liveRpc('send.confirm', { account, talker, text }, { signal })
+}
+
+/**
+ * 媒体索引（`media.index`）：**本机真的有的**图片与视频，时间倒序。
+ *
+ * 返回 `{ items, total, totalExact, offset, limit, truncated, truncatedTalkers, rescan, scanned }`：
+ *   - `total` **可能是 `null`**——本次结果不完整（窗口外的会话没算进来，或有表读失败）。
+ *     页面据此说「还有更多」，**绝不**把它显示成 0；
+ *   - `scanned.skipped` 是「扫到了消息、但本机没有这份文件」的条数——「我明明发过」的答案；
+ *   - `since` / `until` 是 Unix 秒、**闭区间**，由 `lib/live/time-range.js` 算，别在这里自己拼。
+ *
+ * @param {string} account
+ * @param {{ kind?: 'image'|'video', since?: number, until?: number,
+ *   limit?: number, offset?: number, talker?: string, signal?: AbortSignal }} [options]
+ */
+export function mediaIndex(account, { kind, since, until, limit, offset, talker, signal } = {}) {
+  const args = { account }
+  // 空串 / null 一律不放进请求：侧车把「没给 kind」当作「两种都要」，与页面上的「全部」同义。
+  if (kind) args.kind = kind
+  if (Number.isSafeInteger(since)) args.since = since
+  if (Number.isSafeInteger(until)) args.until = until
+  if (Number.isSafeInteger(limit)) args.limit = limit
+  if (Number.isSafeInteger(offset) && offset > 0) args.offset = offset
+  if (talker) args.talker = talker
+  return liveRpc('media.index', args, { signal })
+}
+
+/**
+ * 删掉一条媒体的本机缓存（`media.delete`）→ `{ removed, bytes, file }`。
+ *
+ * 参数只有定位用的 `talker` / `localId` / `ts`：删的一定是 `lib/live/media.js` 自己拼出来的
+ * 那个缓存文件，微信的原图不动。`removed: false` 表示本来就没有（不是失败）。
+ */
+export function deleteMedia(account, { talker, localId, ts }, { signal } = {}) {
+  const args = { account, talker, localId }
+  if (Number.isFinite(ts) && ts > 0) args.ts = Math.floor(ts)
+  return liveRpc('media.delete', args, { signal })
 }
 
 /**

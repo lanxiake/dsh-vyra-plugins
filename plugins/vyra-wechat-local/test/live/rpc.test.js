@@ -372,7 +372,7 @@ function liveSidecar(tools) {
 
 const ONE_MESSAGE = {
   time: '2026-01-15 20:00:00',
-  ts: 1768459200,
+  ts: 1768478400,
   type: 1,
   text: '在吗',
   local_id: 1,
@@ -384,13 +384,13 @@ const ONE_MESSAGE = {
 
 test('sessions.list / history.read / search / unread.list 把 data 原样交出去', async () => {
   const sidecar = liveSidecar({
-    list_sessions: [{ talker: 'wxid_a', name: '小王', last: '在吗', unread: 1, ts: 1768459200 }],
+    list_sessions: [{ talker: 'wxid_a', name: '小王', last: '在吗', unread: 1, ts: 1768478400 }],
     read_history: {
       talker: 'wxid_a',
       name: '小王',
       count: 1,
       messages: [ONE_MESSAGE],
-      cursor: 1768459200,
+      cursor: 1768478400,
       has_more: true,
     },
     search_messages: {
@@ -409,7 +409,7 @@ test('sessions.list / history.read / search / unread.list 把 data 原样交出�
   const sessions = await callWith(rpc, request({ op: 'sessions.list', args: { account: 'wxid_a' } }))
   assert.deepEqual(sessions, {
     ok: true,
-    data: [{ talker: 'wxid_a', name: '小王', last: '在吗', unread: 1, ts: 1768459200 }],
+    data: [{ talker: 'wxid_a', name: '小王', last: '在吗', unread: 1, ts: 1768478400 }],
   })
 
   const page = await callWith(rpc, request({
@@ -420,7 +420,7 @@ test('sessions.list / history.read / search / unread.list 把 data 原样交出�
   assert.equal(page.data.messages.length, 1)
   assert.equal(page.data.messages[0].type, 'text')
   assert.equal(page.data.messages[0].fromMe, false)
-  assert.equal(page.data.cursor, 1768459200)
+  assert.equal(page.data.cursor, 1768478400)
   assert.equal(page.data.hasMore, true)
 
   const hits = await callWith(rpc, request({ op: 'search', args: { account: 'wxid_a', query: '在吗' } }))
@@ -526,4 +526,156 @@ test('contacts.list 缺 account 是 bad_args，且不打侧车', async () => {
   assert.match(payload.detail, /账号/)
   assert.deepEqual(calls, [], '参数不对就不该惊动侧车')
 })
+
+// ---------------------------------------------------------------------------
+// 资源浏览：`media.index` / `media.delete`
+//
+// 分发这一层只做转接，钉的是三件页面必须相信的事：
+//   1. `since` / `until` 原样交给侧车（闭区间由 `time-range.js` 算，这里不加工）；
+//   2. `total: null` **穿过信封时还是 null**（不能在外面被兜成 0）；
+//   3. `media.delete` 只接受定位参数，请求里的 `file` / `path` 到不了侧车与磁盘。
+// ---------------------------------------------------------------------------
+
+const MEDIA_ITEM = {
+  talker: 'wxid_a',
+  localId: 7,
+  time: 1_768_478_400,
+  kind: 'image',
+  md5: 'a'.repeat(32),
+  file: 'deadbeef.dat',
+  size: 2048,
+  name: '小王',
+}
+
+test('media.index 把时间窗与 kind 原样交给 live_media_index', async () => {
+  const seen = []
+  const rpc = createLiveRpc({
+    sidecar: {
+      async rawCall(tool, args) {
+        seen.push({ tool, args })
+        return [{
+          type: 'text',
+          text: JSON.stringify({
+            ok: true,
+            items: [MEDIA_ITEM],
+            total: 1,
+            totalExact: true,
+            offset: 0,
+            limit: 200,
+            truncated: false,
+            truncatedTalkers: [],
+            rescan: true,
+            scanned: { tables_total: 1, tables_queried: 1, tables_failed: 0, rows: 1, images: 1, videos: 0, skipped: 0, unreadable: 0 },
+          }),
+        }]
+      },
+    },
+    log: () => {},
+  })
+  const payload = await callWith(rpc, request({
+    op: 'media.index',
+    args: { account: 'wxid_me', kind: 'video', since: 1_768_454_400, until: 1_768_540_799, limit: 60, offset: 120 },
+  }))
+  assert.equal(payload.ok, true)
+  assert.deepEqual(seen[0], {
+    tool: 'live_media_index',
+    args: { account: 'wxid_me', kind: 'video', since: 1_768_454_400, until: 1_768_540_799, limit: 60, offset: 120 },
+  })
+  assert.equal(payload.data.total, 1)
+  assert.equal(payload.data.items[0].md5, 'a'.repeat(32))
+})
+
+test('media.index：total: null 穿过信封还是 null（不补成 0）', async () => {
+  const rpc = createLiveRpc({
+    sidecar: liveSidecar({
+      live_media_index: {
+        ok: true,
+        items: [],
+        total: null,
+        totalExact: false,
+        offset: 0,
+        limit: 200,
+        truncated: true,
+        truncatedTalkers: ['room@chatroom'],
+        rescan: false,
+        scanned: { tables_total: 2, tables_queried: 1, tables_failed: 1, rows: 0, images: 0, videos: 0, skipped: 9, unreadable: 0 },
+      },
+    }),
+    log: () => {},
+  })
+  const payload = await callWith(rpc, request({ op: 'media.index', args: { account: 'wxid_me' } }))
+  assert.equal(payload.ok, true)
+  assert.ok('total' in payload.data, 'total 键必须在')
+  assert.equal(payload.data.total, null, '不完整就是 null，不能是 0')
+  assert.deepEqual(payload.data.truncatedTalkers, ['room@chatroom'])
+  assert.equal(payload.data.scanned.skipped, 9)
+})
+
+test('media.index 的侧车失败还原成顶层信封（不是「没有媒体」）', async () => {
+  const rpc = createLiveRpc({
+    sidecar: liveSidecar({ live_media_index: new SidecarError('ERROR: EnvError: 环境前置检查未通过：微信未运行', { code: 'tool_error' }) }),
+    log: () => {},
+  })
+  const payload = await callWith(rpc, request({ op: 'media.index', args: { account: 'wxid_me' } }))
+  assert.equal(payload.ok, false)
+  assert.equal(payload.error_code, 'env_not_ready')
+  assert.equal('items' in payload, false, '失败信封里没有 items：页面不可能把它当空结果')
+})
+
+test('media.index 参数不对是 bad_args，一个都不打侧车', async () => {
+  const calls = []
+  const rpc = createLiveRpc({
+    sidecar: { async rawCall(tool) { calls.push(tool); return [{ type: 'text', text: '{}' }] } },
+    log: () => {},
+  })
+  for (const args of [
+    {},
+    { account: 'wxid_me', kind: 'audio' },
+    { account: 'wxid_me', since: 1.5 },
+  ]) {
+    const payload = await callWith(rpc, request({ op: 'media.index', args }))
+    assert.equal(payload.ok, false)
+    assert.equal(payload.error_code, 'bad_args', `${JSON.stringify(args)} 应当是 bad_args`)
+  }
+  assert.deepEqual(calls, [])
+})
+
+test('media.delete 只转定位参数：请求里的 file / path 到不了侧车与磁盘', async () => {
+  const seen = []
+  // 临时 profile：`liveCacheDir(account)` 落在它下面，删缓存不会碰用户真正的 `~/.dsh`。
+  const profile = mkdtempSync(join(tmpdir(), 'wechat-live-rpc-delete-'))
+  const previous = process.env.DSH_PROFILE_DIR
+  process.env.DSH_PROFILE_DIR = profile
+  try {
+    const rpc = createLiveRpc({
+      sidecar: { async rawCall() { seen.push('sidecar'); return [] } },
+      log: () => {},
+    })
+    const payload = await callWith(rpc, request({
+      op: 'media.delete',
+      args: { account: 'wxid_me', talker: 'wxid_a', localId: 7, ts: 100, file: 'C:\\Windows\\win.ini', path: 'C:\\Windows\\win.ini' },
+    }))
+    assert.equal(payload.ok, true)
+    assert.deepEqual(payload.data, { removed: false, bytes: 0, file: null }, '缓存里没有它：removed:false，不是失败')
+    assert.deepEqual(seen, [], '删缓存不调侧车')
+  } finally {
+    if (previous === undefined) delete process.env.DSH_PROFILE_DIR
+    else process.env.DSH_PROFILE_DIR = previous
+    rmSync(profile, { recursive: true, force: true })
+  }
+})
+
+test('media.delete 缺 talker / localId 是 bad_args（不是「删掉了」）', async () => {
+  const rpc = createLiveRpc({ sidecar: liveSidecar({}), log: () => {} })
+  for (const args of [
+    { account: 'wxid_me', localId: 7 },
+    { account: 'wxid_me', talker: 'wxid_a' },
+    { account: 'wxid_me', talker: 'wxid_a', localId: 0 },
+  ]) {
+    const payload = await callWith(rpc, request({ op: 'media.delete', args }))
+    assert.equal(payload.ok, false, `${JSON.stringify(args)} 应当失败`)
+    assert.equal(payload.error_code, 'bad_args')
+  }
+})
+
 

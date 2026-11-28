@@ -11,6 +11,8 @@
 //     （`index.js` 的 `callJson` 就是这么接的）。两种在这里都翻成异常——返回 `[]` 就是
 //     「失败伪装成空结果」。
 import { SidecarError } from '../sidecar.js'
+import { rm, stat as statFile } from 'node:fs/promises'
+import { basename, join } from 'node:path'
 import {
   VOICE_GONE_TEXT,
   VOICE_MODEL_ACTIONS,
@@ -23,6 +25,7 @@ import {
 } from './chat-ops.js'
 import { isErrorEnvelope } from './envelope.js'
 import { contactsFromCache, contactsView } from './contacts.js'
+import { CACHE_EXTS, cacheKeyOf, insideMediaRoot, mediaRoot, safeName } from './media.js'
 
 /** 归档里消息的类型名（`stats.js` 的 `byType` 键）。 */
 export const MESSAGE_TYPES = ['text', 'image', 'video', 'voice', 'file', 'link', 'system', 'other']
@@ -337,6 +340,33 @@ function optionalCount(name, value) {
 }
 
 /**
+ * 媒体索引能认的两种 `kind`（不传 = 两种都要）。**这是页面能看到的唯一一份**，
+ * `data.js` 与侧车 `vyra_live._parse_kinds` 同一口径。刻意不搬 `media.js` 的
+ * `MEDIA_KINDS`：那个是媒体**路由**的白名单，两处一起改才是对的，但它们的含义不同
+ * （那边是「请求哪一种字节」，这边是「列出哪一类」）。
+ */
+const MEDIA_INDEX_KINDS = ['image', 'video']
+
+/** 删缓存时要试的后缀：与 `media.js` 的 `CACHE_EXTS` **是同一个数组**（那里导出）。 */
+const MEDIA_CACHE_EXTS = CACHE_EXTS
+
+/**
+ * 一个会话的媒体缓存目录：`<媒体根>/<中和后的 talker>`。
+ *
+ * 与 `media.js` 内部的 `talkerDir` 完全相同（那边已导出）；这里再包一层只是为了让
+ * 「删缓存」这一处**不依赖**未导出的内部函数。走 `safeName` 而不是原样拼：`../` 只会变成
+ * 文件名的一部分，再经 `insideMediaRoot` 核对。
+ */
+function mediaCacheDir(root, talker) {
+  return join(root, safeName(talker))
+}
+
+/** 侧车 `scanned` 里的计数：只认非负整数，其余（缺席 / 坏值）一律 0。 */
+function countOf(value) {
+  return Number.isSafeInteger(value) && value >= 0 ? value : 0
+}
+
+/**
  * 转写 / 发送这两条路上**已经判定过的**失败 → 异常，码原样挂上去。
  *
  * 为什么不用 `failureError`：那个是给侧车**原封不动**的失败信封用的（`data` 里 `ok:false`），
@@ -386,13 +416,17 @@ function requireTalkerArg(talker) {
  * @param {object} options
  * @param {{ rawCall: (tool: string, args?: object) => Promise<unknown> }} options.sidecar
  * @param {object} [options.cache] 按账号的磁盘缓存（本任务不缓存消息体，留给 Task 6）
+ * @param {string} [options.mediaDir] 媒体缓存根（**只给测试**）：缺省每次现拼
+ *   `<live-cache>/<账号>/media`；给一个固定根之后所有账号共用它（测试里是一个临时目录）。
  * @param {(line: string) => void} [options.log]
  */
-export function createData({ sidecar, cache, log } = {}) {
+export function createData({ sidecar, cache, mediaDir, log } = {}) {
   if (!sidecar || typeof sidecar.rawCall !== 'function') {
     throw new TypeError('createData 需要 sidecar（含 rawCall）')
   }
   const say = typeof log === 'function' ? log : () => {}
+  /** 测试给的媒体缓存根（见 `mediaDir`）；生产里是 `null`，每删一次现拼。 */
+  const fixedMediaDir = typeof mediaDir === 'string' && mediaDir ? mediaDir : null
   /** 在途请求：`op + account + 参数` → Promise。失败不进表（见 `once`）。 */
   const inflight = new Map()
 
@@ -746,6 +780,169 @@ export function createData({ sidecar, cache, log } = {}) {
   }
 
   /**
+   * 媒体索引（`live_media_index`）——资源浏览页的数据源：**本机真的有的**图片与视频，
+   * 时间倒序。
+   *
+   * 参数照侧车的口径传：`kind`（`image` / `video` / 不给 = 两种）、`since` / `until`
+   * （Unix 秒，**闭区间**，页面用 `time-range.js` 算）、`limit` / `offset`、`talker`。
+   *
+   * 这里**不归一**每一条的形状（那条链子 `{talker, localId, time, kind, md5, file, size, name}`
+   * 直接来自 `vendor/wechat/vyra_live.py` 的 `_resolve_media`，是页面要的那一份），
+   * 只做三件页面必须相信的事：
+   *
+   *   1. **`total` 可能是 `null`**（窗口外的会话没算进来 / 有表读失败）。这里既**不补成 0**、
+   *      也**不补成一个估算值**——页面按 `total === null || truncated` 说「还有更多」，
+   *      一个假的数字会让那句提示永远不出现；
+   *   2. `scanned.skipped` 是「扫到了消息、但本机没有这份文件」——它就是用户最常见的误会
+   *      （「我明明发过这张图」）的答案，原样带出去；
+   *   3. 形状不认识（没有 `items` 数组）→ 抛。`ok:true` 却没有列表不是「0 张媒体」。
+   *
+   * @param {string} account
+   * @param {{ kind?: 'image'|'video', since?: number, until?: number,
+   *   limit?: number, offset?: number, talker?: string }} [input]
+   * @returns {Promise<{items: Array<object>, total: number|null, totalExact: boolean,
+   *   offset: number, limit: number, truncated: boolean, truncatedTalkers: string[],
+   *   rescan: boolean, scanned: object}>}
+   */
+  async function mediaIndex(account, input = {}) {
+    const who = requireAccount(account)
+    const source = input && typeof input === 'object' ? input : {}
+    const args = {}
+    if (source.kind !== undefined && source.kind !== null && source.kind !== '') {
+      if (!MEDIA_INDEX_KINDS.includes(source.kind)) {
+        throw badArgs(
+          `kind 只能是 ${MEDIA_INDEX_KINDS.join(' / ')}（或不传 = 两种都要）：${describe(source.kind)}`,
+          '页面上的「图片 / 视频 / 全部」三档里选一个。',
+        )
+      }
+      args.kind = source.kind
+    }
+    // 时间窗是 Unix 秒、**闭区间**；0 与缺省同义（侧车那边 `_int_arg` 也是这么认的）。
+    for (const [name, value] of [['since', source.since], ['until', source.until]]) {
+      if (value === undefined || value === null) continue
+      if (!Number.isSafeInteger(value) || value < 0) {
+        throw badArgs(`${name} 必须是整数 Unix 秒：${describe(value)}`, '用 lib/live/time-range.js 算出来的 start / end。')
+      }
+      if (value > 0) args[name] = value
+    }
+    const limit = optionalPositive('limit', source.limit)
+    if (limit !== undefined) args.limit = limit
+    const offset = optionalCount('offset', source.offset)
+    if (offset > 0) args.offset = offset
+    if (typeof source.talker === 'string' && source.talker) args.talker = source.talker
+
+    // 在途去重带上全部参数：两个不同的时间范围**不能**共用一次扫描的结果。
+    const { data: raw } = await call('media.index', who, 'live_media_index', args, '读取媒体索引')
+    if (!raw || typeof raw !== 'object' || !Array.isArray(raw.items)) {
+      throw new TypeError(`媒体索引不是 { items: [] }：${describe(raw)}`)
+    }
+    const truncatedTalkers = Array.isArray(raw.truncatedTalkers)
+      ? raw.truncatedTalkers.filter((talker) => typeof talker === 'string' && talker)
+      : []
+    // `total` 只有**确实完整**时才是数字。侧车已经按这个口径给，这里再按 `totalExact` /
+    // `truncated` 复核一次：任何一个「不全」的信号在，就不许漏出一个数字。
+    const exact = raw.totalExact === true && raw.truncated !== true && truncatedTalkers.length === 0
+    const total = exact && Number.isSafeInteger(raw.total) && raw.total >= 0 ? raw.total : null
+    const scanned = raw.scanned && typeof raw.scanned === 'object' ? raw.scanned : {}
+    return {
+      items: raw.items.filter((item) => item && typeof item === 'object'),
+      total,
+      totalExact: exact,
+      offset: Number.isSafeInteger(raw.offset) ? raw.offset : offset,
+      limit: Number.isSafeInteger(raw.limit) ? raw.limit : (limit ?? 0),
+      truncated: raw.truncated === true || truncatedTalkers.length > 0,
+      truncatedTalkers,
+      rescan: raw.rescan === true,
+      scanned: {
+        tables_total: countOf(scanned.tables_total),
+        tables_queried: countOf(scanned.tables_queried),
+        tables_failed: countOf(scanned.tables_failed),
+        rows: countOf(scanned.rows),
+        images: countOf(scanned.images),
+        videos: countOf(scanned.videos),
+        skipped: countOf(scanned.skipped),
+        unreadable: countOf(scanned.unreadable),
+      },
+    }
+  }
+
+  /**
+   * 删掉一条媒体的**本机缓存**（资源浏览页的「删除缓存」）。
+   *
+   * **这个 op 永远不接受一条路径。** 参数只有 `talker` + `localId`（+ `ts`），文件位置由
+   * `media.js` 的 `mediaRoot()` / `cacheKeyOf()` **自己拼**——与取图时拼的是同一套规则
+   * （`<live-cache>/<账号>/media/<中和后的 talker>/<key>.<ext>`），拼完再逐段核对仍在
+   * 媒体缓存根里面。请求里塞 `../`、盘符、绝对路径都只会被中和成文件名的一部分。
+   *
+   * 为什么要删的是「我们自己的缓存」而不是微信的原图：`media.js` 里那份是从微信的 `.dat`
+   * 解密出来的副产物，删了下次看会重新解密；微信的原图**一个字节都不动**。
+   *
+   * **没删到不算成功也不算出错**：文件本来就不在（从没看过、或已经被清掉）时回
+   * `{ removed: false }`，页面据实说「本来就没缓存」。磁盘真的删不掉（占用 / 没权限）
+   * 才抛 `cache_delete_failed`。
+   *
+   * @param {string} account
+   * @param {{ talker: string, localId: number|string, ts?: number|string }} input
+   * @returns {Promise<{removed: boolean, bytes: number, file: string|null}>}
+   *   `file` 是**文件名**（不带目录）：出问题时用户能拿它去缓存目录里对，且不暴露绝对路径。
+   */
+  async function deleteMedia(account, input) {
+    const who = requireAccount(account)
+    const talker = requireTalkerArg(input?.talker)
+    const localId = Number(input?.localId)
+    if (!Number.isSafeInteger(localId) || localId <= 0) {
+      throw badArgs(
+        `localId 必须是正整数：${describe(input?.localId)}`,
+        '从资源浏览页的条目上点「删除缓存」；localId 来自媒体索引，别自己拼。',
+      )
+    }
+    const rawTs = input?.ts === undefined || input?.ts === null || input?.ts === '' ? 0 : Number(input.ts)
+    if (!Number.isFinite(rawTs) || rawTs < 0 || rawTs >= 1e12) {
+      throw badArgs(`ts 必须是有限的 Unix 秒：${describe(input?.ts)}`, '把媒体索引那条的 time 原样传来。')
+    }
+    // 与取图同一个缓存键：`safeName(talker)-safeName(localId)-safeName(ts)-safeName(kind)`。
+    // `localId` 已经确认是正整数、`ts` 是取整的秒，所以 safeName 对它们不改变任何字符。
+    const request = { talker, localId, ts: Math.floor(rawTs), kind: 'image' }
+    const root = fixedMediaDir ?? mediaRoot(who)
+    const key = cacheKeyOf(request)
+    const dir = mediaCacheDir(root, talker)
+    if (!insideMediaRoot(root, dir)) {
+      throw badArgs(
+        `会话名拼出来的目录不在媒体缓存里，拒绝操作：${describe(talker)}`,
+        '刷新会话列表后重新点开这条消息。',
+      )
+    }
+    for (const ext of MEDIA_CACHE_EXTS) {
+      const file = join(dir, `${key}.${ext}`)
+      // 第二道：拼完再核对一次（与 `media.js` 的 `imageFileFor` 同一条纪律）。
+      if (!insideMediaRoot(root, file)) continue
+      let stat
+      try {
+        stat = await statFile(file)
+      } catch {
+        continue
+      }
+      if (!stat.isFile()) continue
+      try {
+        await rm(file, { force: false })
+      } catch (err) {
+        // 删不掉**不能**装作删掉了：页面上那条会立刻回来，而且用户会以为已经清过。
+        say(`media.delete: 删除失败 ${file}：${String(err?.message ?? err)}`)
+        throw sidecarFailure(
+          `缓存文件删不掉（${err?.code ?? '未知原因'}）`,
+          {
+            code: 'cache_delete_failed',
+            suggestion: '文件可能正被播放器占用：关掉预览后重试；或稍后再试一次。',
+            stage: 'media',
+          },
+        )
+      }
+      return { removed: true, bytes: Number.isFinite(stat.size) ? stat.size : 0, file: basename(file) }
+    }
+    return { removed: false, bytes: 0, file: null }
+  }
+
+  /**
    * 通讯录（`live_contacts`）→ `{ contacts, counts, total, offset, limit, self, savedAt? }`。
    *
    * 形状就是 `contacts.js` 的 `contactsView` 认的那一份（`lib/live/contacts.js` 文件头写了
@@ -809,6 +1006,8 @@ export function createData({ sidecar, cache, log } = {}) {
     search,
     unread,
     contacts,
+    mediaIndex,
+    deleteMedia,
     transcribe,
     voiceModel,
     sendPreview,

@@ -96,7 +96,7 @@ export function mediaRoot(account) {
 }
 
 /** 账号 + 会话子目录：`<媒体根>/<talker>`——按会话分桶，免得一个目录里几十万个文件。 */
-function talkerDir(root, talker) {
+export function talkerDir(root, talker) {
   return join(root, safeName(talker))
 }
 
@@ -138,8 +138,8 @@ const MIME_BY_EXT = {
   gif: 'image/gif',
 }
 
-/** 缓存里可能存在的后缀（找缓存文件时按这个顺序试）。 */
-const CACHE_EXTS = ['png', 'jpg', 'webp', 'gif', 'bin']
+/** 缓存里可能存在的后缀（找缓存文件时按这个顺序试；`data.js` 的「删缓存」也读它）。 */
+export const CACHE_EXTS = ['png', 'jpg', 'webp', 'gif', 'bin']
 
 function badArgs(detail, suggestion) {
   const err = new Error(detail)

@@ -1493,3 +1493,347 @@
   overflow-wrap: anywhere;
 }
 
+/* ── 资源浏览页（Task 9）────────────────────────────────────────────────
+ *
+ * 结构：账号行 + 工具条（时间范围 / 分档）+ 一句说明 + 网格。
+ * 网格自己滚（`overflow-y: auto`），工具条固定在上面——换范围时网格回到顶部，工具条不动。
+ *
+ * 「视频瓦片一眼看出是视频」只有两样东西办得到：一块**不加载视频字节**的底色，和一个播放符。
+ * 用 `<video preload="metadata">` 取一帧也可以，但一屏几十个瓦片就是几十次 Range 请求，
+ * 而用户此刻只想知道「这里有视频」——所以这里不预载，点开才去拿字节。
+ */
+
+.wl-resources {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+}
+
+.wl-res-toolbar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  min-height: 28px;
+}
+
+.wl-res-range {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.wl-res-presets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.wl-res-custom {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.wl-res-kinds {
+  flex: none;
+}
+
+/* 一句说明：共几条 / 完整性 / 「N 张还没下载」。都是小字，**都不是错误**。 */
+.wl-res-count {
+  flex: none;
+  margin: 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.wl-res-muted {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+/* 「N 张还没下载到本机」：先说清楚，再用一行小字说为什么——不是错误块。 */
+.wl-res-skipped {
+  flex: none;
+  margin: 0;
+  padding: 4px 10px;
+  border-left: 2px solid var(--dsw-alias-border-selected);
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.wl-res-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
+}
+
+/* 网格：120px 起的自适应列。瓦片是「按钮 + 一行动作」的竖排——动作是并列兄弟，
+ * 不在按钮里（按钮里嵌按钮是无效 HTML）。 */
+.wl-res-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 8px;
+  padding: 2px;
+}
+
+.wl-res-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 4px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+/* 选中的那一条（查看器里正看着的）：外圈亮一下，与聊天页「跳到的那条」同一套令牌。 */
+.wl-res-tile[data-selected='true'] {
+  border-color: var(--dsw-alias-border-selected);
+  box-shadow: 0 0 0 1px var(--dsw-alias-border-selected);
+}
+
+.wl-res-open {
+  display: block;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.wl-res-open:focus-visible {
+  outline: 2px solid var(--dsw-alias-border-selected);
+  outline-offset: 1px;
+}
+
+.wl-res-image {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-2);
+  object-fit: cover;
+}
+
+/* 视频瓦片：一块底色 + 播放符 + 角标「视频」。**不预载字节**（见本节文件头）。 */
+.wl-res-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-3);
+  color: var(--dsw-alias-label-secondary);
+}
+
+.wl-res-play {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--dsw-alias-button-primary-fill);
+  color: var(--dsw-alias-label-primary-foreground);
+  font-size: 14px;
+  line-height: 1;
+}
+
+.wl-res-tile[data-media-kind='video'] .wl-res-open {
+  position: relative;
+}
+
+.wl-res-kind {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-overlay);
+  color: var(--dsw-alias-label-primary-foreground);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.wl-res-actions {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+}
+
+.wl-res-action {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.wl-res-action:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+.wl-res-action:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.wl-res-action:focus-visible {
+  outline: 2px solid var(--dsw-alias-border-selected);
+  outline-offset: 1px;
+}
+
+/* 四种空态：共用 `wl-empty` 的样子，这里只给一块自己的框与一行原始原因。 */
+.wl-res-empty {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 180px;
+  padding: 24px 16px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-layer-1);
+  text-align: center;
+}
+
+.wl-res-empty .wl-empty {
+  flex: none;
+  min-height: 0;
+  padding: 0;
+}
+
+.wl-res-detail {
+  margin: 0;
+  max-width: 640px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* ── 整屏查看器（`pages/resources/viewer.js`，挂在 `wl-theater` 里）──────────
+ *
+ * 台上是：一条顶栏（标题 + 上一张/下一张/关闭）+ 中间那一份字节 + 底下信息与动作。
+ * 中间那块给一个**黑色的舞台**：图片最怕被主题底色染边。`--dsw-alias-bg-mask-3` 是
+ * 宿主自己的遮罩色，明暗主题下都成立。
+ */
+.wl-res-viewer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding: 12px 16px 16px;
+  box-sizing: border-box;
+  color: var(--dsw-alias-label-primary);
+}
+
+.wl-res-viewer-bar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.wl-res-viewer-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wl-res-viewer-nav {
+  display: flex;
+  flex: none;
+  gap: 6px;
+}
+
+.wl-res-viewer-nav .wl-button {
+  align-self: center;
+}
+
+.wl-res-viewer-stage {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  min-width: 0;
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-mask-3);
+  overflow: hidden;
+}
+
+.wl-res-viewer-media {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.wl-res-viewer-info {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px 24px;
+}
+
+.wl-res-viewer-info .wl-contact-fields {
+  flex: 1 1 320px;
+  padding: 0;
+}
+
+.wl-res-viewer-info .wl-contact-actions {
+  padding: 0;
+}
+

@@ -11,7 +11,11 @@
 //     这里必须把它翻成异常——返回 `[]` 就是「失败伪装成空结果」。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { basename, join } from 'node:path'
 import { createData, messageTypeOf, MESSAGE_TYPES } from '../../lib/live/data.js'
+import { cacheKeyOf, safeName } from '../../lib/live/media.js'
 import { SidecarError } from '../../lib/sidecar.js'
 
 /** 侧车 `handle_call` 成功时的形状：`_ok(mid, _text(json.dumps(data)))`。 */
@@ -46,7 +50,7 @@ function dataWith(answers) {
 function rawMessage(overrides = {}) {
   return {
     time: '2026-01-15 12:00:00', // 渲染好的本地时间串——**不得**被当成时间用
-    ts: 1768459200, // 2026-01-15 20:00 Asia/Shanghai
+    ts: 1768478400, // 2026-01-15 20:00 Asia/Shanghai
     type: 1,
     text: '你好',
     local_id: 7,
@@ -236,7 +240,7 @@ test('单聊不带 sender（对方就是会话本身）；我发的仍带「我�
 
 test('time 取 ts（秒），不用渲染好的 time 串', async () => {
   const raw = rawMessage({
-    ts: 1768459200,
+    ts: 1768478400,
     time: '1999-01-01 00:00:00', // 侧车在**另一个时区**渲染的字符串：一旦被采信就错了
     type: 34,
     text: '[语音 3.2 秒]',
@@ -244,7 +248,7 @@ test('time 取 ts（秒），不用渲染好的 time 串', async () => {
   const { data } = dataWith({ read_history: () => textBlock(historyPage([raw])) })
   const page = await data.history('wxid_a', 'wxid_a', {})
   const [message] = page.messages
-  assert.equal(message.time, 1768459200, 'time 必须是 ts 原值（秒），不能除以 1000')
+  assert.equal(message.time, 1768478400, 'time 必须是 ts 原值（秒），不能除以 1000')
   assert.equal(typeof message.time, 'number')
 })
 
@@ -282,7 +286,7 @@ test('归一后的消息就是 stats.js 的形状：talker/localId/time/fromMe/t
   assert.deepEqual(page.messages[0], {
     talker: 'wxid_a',
     localId: 42,
-    time: 1768459200,
+    time: 1768478400,
     fromMe: false,
     type: 'image',
     sender: '',
@@ -356,7 +360,7 @@ test('图片/视频的 md5 传播到归一结果（聊天页占位要用）', as
 })
 
 test('时间戳不是有限的非负秒就抛错（不悄悄落到 1970）', async () => {
-  for (const ts of [undefined, null, NaN, -5, 1.7e12, String(1768459200)]) {
+  for (const ts of [undefined, null, NaN, -5, 1.7e12, String(1768478400)]) {
     const raw = rawMessage({ ts })
     const { data } = dataWith({ read_history: () => textBlock(historyPage([raw])) })
     await assert.rejects(() => data.history('wxid_a', 'wxid_a', {}), /时间戳/, `ts=${String(ts)} 应当拒绝`)
@@ -405,11 +409,11 @@ test('空会话：0 条、没有 cursor、hasMore 为 false——这是「真没
 test('会话列表归一：unread 一定是数字、名字回落 talker', async () => {
   // `tool_sessions()` 的返回值原样进 `json.dumps`——是**数组**。
   const rows = []
-  rows.push({ talker: 'wxid_a', name: '小王', last: '在吗', unread: 2, ts: 1768459200 })
+  rows.push({ talker: 'wxid_a', name: '小王', last: '在吗', unread: 2, ts: 1768478400 })
   rows.push({ talker: 'room@chatroom', name: '', last: '', unread: null, ts: 0 })
   const { data } = dataWith({ list_sessions: () => textBlock(rows) })
   const sessions = await data.sessions('wxid_a')
-  assert.deepEqual(sessions[0], { talker: 'wxid_a', name: '小王', last: '在吗', unread: 2, ts: 1768459200 })
+  assert.deepEqual(sessions[0], { talker: 'wxid_a', name: '小王', last: '在吗', unread: 2, ts: 1768478400 })
   assert.equal(sessions[1].name, 'room@chatroom', '没有名字时回落 talker')
   assert.equal(sessions[1].unread, 0, 'unread 为 null 时必须是 0，不能是 null 让页面算 NaN')
   assert.equal(sessions[1].ts, 0, 'ts 为 0 时保持 0，页面不会因为 undefined 算出 NaN')
@@ -500,13 +504,13 @@ test('transcribe：成功回 { text, empty:false }，参数带 talker/local_id/t
   const { sidecar, data } = dataWith({
     transcribe_voice: () => textBlock({ ok: true, text: ' 你好呀 ', local_id: 7 }),
   })
-  assert.deepEqual(await data.transcribe('wxid_a', { talker: 'wxid_b', localId: 7, ts: 1768459200 }), {
+  assert.deepEqual(await data.transcribe('wxid_a', { talker: 'wxid_b', localId: 7, ts: 1768478400 }), {
     text: '你好呀',
     empty: false,
   })
   assert.deepEqual(sidecar.calls.at(-1), {
     tool: 'transcribe_voice',
-    args: { talker: 'wxid_b', local_id: 7, ts: 1768459200, account: 'wxid_a' },
+    args: { talker: 'wxid_b', local_id: 7, ts: 1768478400, account: 'wxid_a' },
   })
 })
 
@@ -833,3 +837,286 @@ test('contacts：缺 account 是 bad_args，不悄悄读当前选中的号', asy
   })
   assert.equal(sidecar.calls.length, 0)
 })
+
+// ---------------------------------------------------------------------------
+// 资源浏览：媒体索引 + 删缓存
+//
+// 两条规矩在这里钉：**`total` 不完整时必须是 `null`**（页面据此说「还有更多」，
+// 一个假的数字会让那句提示永远不出现）；**删缓存只认定位参数、不认路径**。
+// ---------------------------------------------------------------------------
+
+/** 侧车 `live_media_index` 的真实返回（`tool_media_index`，见 `vendor/wechat/vyra_live.py`）。 */
+function mediaPayload(overrides = {}) {
+  return {
+    ok: true,
+    account: 'wxid_me',
+    items: [{
+      talker: 'wxid_a',
+      localId: 7,
+      time: 1_768_478_400,
+      kind: 'image',
+      md5: 'a'.repeat(32),
+      file: 'abc.dat',
+      size: 1234,
+      name: '小王',
+    }],
+    total: 1,
+    totalExact: true,
+    offset: 0,
+    limit: 200,
+    truncated: false,
+    truncatedTalkers: [],
+    rescan: true,
+    scanned: {
+      tables_total: 93,
+      tables_queried: 93,
+      tables_failed: 0,
+      rows: 1,
+      images: 1,
+      videos: 0,
+      skipped: 4,
+      unreadable: 0,
+    },
+    ...overrides,
+  }
+}
+
+test('mediaIndex：参数只带给了的那几个，account 照传（kind/since/until/limit/offset/talker）', async () => {
+  const { sidecar, data } = dataWith({ live_media_index: () => textBlock(mediaPayload()) })
+  await data.mediaIndex('wxid_me')
+  assert.deepEqual(sidecar.calls.at(-1), { tool: 'live_media_index', args: { account: 'wxid_me' } },
+    '什么都不给 = 两种都要、全时间窗（侧车的缺省）')
+
+  const range = { since: 1_768_454_400, until: 1_768_540_799 }
+  await data.mediaIndex('wxid_me', { kind: 'video', ...range, limit: 120, offset: 200, talker: 'wxid_a' })
+  assert.deepEqual(sidecar.calls.at(-1).args, {
+    account: 'wxid_me',
+    kind: 'video',
+    since: range.since,
+    until: range.until,
+    limit: 120,
+    offset: 200,
+    talker: 'wxid_a',
+  })
+})
+
+test('mediaIndex：不传 kind / since / until 时请求里**没有**这些键（侧车按缺省处理）', async () => {
+  const { sidecar, data } = dataWith({ live_media_index: () => textBlock(mediaPayload()) })
+  await data.mediaIndex('wxid_me', { kind: '', since: undefined, until: null, offset: 0 })
+  assert.deepEqual(Object.keys(sidecar.calls.at(-1).args).sort(), ['account'])
+})
+
+test('mediaIndex：关键的三个数原样带出去（items / truncatedTalkers / scanned.skipped）', async () => {
+  const { data } = dataWith({
+    live_media_index: () => textBlock(mediaPayload({
+      total: null,
+      totalExact: false,
+      truncated: true,
+      truncatedTalkers: ['room_a@chatroom', 'wxid_c'],
+      scanned: { tables_total: 93, tables_queried: 90, tables_failed: 3, rows: 12, images: 9, videos: 3, skipped: 47, unreadable: 2 },
+    })),
+  })
+  const page = await data.mediaIndex('wxid_me')
+  assert.equal(page.total, null, '不完整时不许漏出一个数字')
+  assert.equal(page.totalExact, false)
+  assert.equal(page.truncated, true)
+  assert.deepEqual(page.truncatedTalkers, ['room_a@chatroom', 'wxid_c'])
+  assert.equal(page.scanned.skipped, 47, '「没下载到本机」的条数要带出去')
+  assert.equal(page.scanned.tables_failed, 3)
+  assert.equal(page.items.length, 1)
+})
+
+test('mediaIndex：侧车说 totalExact:true 但 truncated / 有被略去的会话 → total 仍是 null', async () => {
+  // 侧车那两处信号理论上是一致的；这里钉的是门面**自己的**判定：任何一个「不全」的信号在，
+  // 就不许把 total 当成完整总数交给页面。
+  const { data } = dataWith({
+    live_media_index: () => textBlock(mediaPayload({ total: 1204, totalExact: true, truncated: true })),
+  })
+  assert.equal((await data.mediaIndex('wxid_me')).total, null)
+
+  const { data: second } = dataWith({
+    live_media_index: () => textBlock(mediaPayload({ total: 1204, totalExact: true, truncatedTalkers: ['x'] })),
+  })
+  assert.equal((await second.mediaIndex('wxid_me')).total, null)
+
+  const { data: third } = dataWith({
+    live_media_index: () => textBlock(mediaPayload({ total: 1204, totalExact: true, truncatedTalkers: [''] })),
+  })
+  assert.equal((await third.mediaIndex('wxid_me')).total, 1204, '空的会话名不是一条截断信号')
+})
+
+test('mediaIndex：total 是坏值 / 缺席时不猜，给 null', async () => {
+  for (const total of [undefined, null, '1204', -1, 1.5]) {
+    const { data } = dataWith({ live_media_index: () => textBlock(mediaPayload({ total })) })
+    assert.equal((await data.mediaIndex('wxid_me')).total, null, `total=${String(total)}`)
+  }
+})
+
+test('mediaIndex：scanned 缺字段时补 0（页面不必处理 undefined，但也不会凭空多一个数）', async () => {
+  const { data } = dataWith({
+    live_media_index: () => textBlock(mediaPayload({ scanned: { skipped: 'many' } })),
+  })
+  const page = await data.mediaIndex('wxid_me')
+  assert.deepEqual(page.scanned, {
+    tables_total: 0, tables_queried: 0, tables_failed: 0, rows: 0,
+    images: 0, videos: 0, skipped: 0, unreadable: 0,
+  })
+})
+
+test('mediaIndex：侧车失败抛出去，码原样保留（不是 0 张媒体）', async () => {
+  const { data } = dataWith({
+    live_media_index: () => failBlock('env_not_ready', '环境前置检查未通过：微信未运行'),
+  })
+  await assert.rejects(() => data.mediaIndex('wxid_me'), (err) => {
+    assert.equal(err.error_code, 'env_not_ready')
+    assert.match(err.message, /读取媒体索引/, '要说清是哪一步')
+    return true
+  })
+})
+
+test('mediaIndex：侧车回 ok 但没有 items 数组 → 抛，不是空页', async () => {
+  const { data } = dataWith({ live_media_index: () => textBlock({ ok: true, total: 0 }) })
+  await assert.rejects(() => data.mediaIndex('wxid_me'), /items/)
+})
+
+test('mediaIndex：参数不对是 bad_args，一个都不打侧车', async () => {
+  const { sidecar, data } = dataWith({ live_media_index: () => textBlock(mediaPayload()) })
+  for (const [input, pattern] of [
+    [{ kind: 'audio' }, /kind/],
+    [{ since: 1.5 }, /since/],
+    [{ until: -1 }, /until/],
+    [{ limit: 0 }, /limit/],
+    [{ offset: -3 }, /offset/],
+  ]) {
+    await assert.rejects(() => data.mediaIndex('wxid_me', input), (err) => {
+      assert.equal(err.code, 'bad_args', `${JSON.stringify(input)} 应当是 bad_args`)
+      assert.match(err.message, pattern)
+      return true
+    })
+  }
+  await assert.rejects(() => data.mediaIndex(''), { code: 'bad_args' }, '缺账号不猜当前账号')
+  assert.equal(sidecar.calls.length, 0)
+})
+
+test('mediaIndex：两个不同的时间范围不会共用一次扫描（在途去重带上参数）', async () => {
+  let release
+  const gate = new Promise((resolve) => { release = resolve })
+  const { sidecar, data } = dataWith({
+    live_media_index: async () => {
+      await gate
+      return textBlock(mediaPayload())
+    },
+  })
+  const first = data.mediaIndex('wxid_me', { since: 100, until: 200 })
+  const second = data.mediaIndex('wxid_me', { since: 300, until: 400 })
+  release()
+  await Promise.all([first, second])
+  assert.equal(sidecar.calls.length, 2, '不同的 since/until 必须是两次扫描')
+})
+
+/** 临时媒体缓存根（删缓存的测试不碰用户真正的 `~/.dsh`）。 */
+function tempMediaDir() {
+  return mkdtempSync(join(tmpdir(), 'wechat-live-delete-'))
+}
+
+/** 在某会话的缓存目录里放一份「已经解密过的图」。 */
+function plantCache(root, { talker = 'wxid_a', localId = 7, ts = 1_768_478_400, ext = 'jpg', bytes = Buffer.alloc(64, 1) } = {}) {
+  const dir = join(root, safeName(talker))
+  mkdirSync(dir, { recursive: true })
+  const file = join(dir, `${cacheKeyOf({ talker, localId, ts, kind: 'image' })}.${ext}`)
+  writeFileSync(file, bytes)
+  return file
+}
+
+test('deleteMedia：删掉的是自己那份缓存文件，回 removed:true + 字节数 + 文件名（不给绝对路径）', async () => {
+  const root = tempMediaDir()
+  try {
+    const file = plantCache(root, { bytes: Buffer.alloc(128, 7) })
+    // 生产里根来自 `liveCacheDir(account)`；测试经 `createData({ mediaDir })` 注入一个临时根。
+    const scoped = createData({ sidecar: fakeSidecar({}), cache: CACHE, mediaDir: root, log: () => {} })
+    assert.equal(existsSync(file), true)
+    const result = await scoped.deleteMedia('wxid_me', { talker: 'wxid_a', localId: 7, ts: 1_768_478_400 })
+    assert.deepEqual(result, { removed: true, bytes: 128, file: basename(file) })
+    assert.equal(existsSync(file), false, '文件要真的没了')
+    assert.doesNotMatch(result.file, /[\\/]/, '回给页面的只是文件名，不带目录')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('deleteMedia：本来就没有 → removed:false（不是错误，也不是「删掉了」）', async () => {
+  const root = tempMediaDir()
+  try {
+    const scoped = createData({ sidecar: fakeSidecar({}), cache: CACHE, mediaDir: root, log: () => {} })
+    assert.deepEqual(
+      await scoped.deleteMedia('wxid_me', { talker: 'wxid_a', localId: 7, ts: 1 }),
+      { removed: false, bytes: 0, file: null },
+    )
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('deleteMedia：只认定位参数 —— 请求里塞路径 / ../ 也删不到缓存根外面', async () => {
+  const root = tempMediaDir()
+  const outside = mkdtempSync(join(tmpdir(), 'wechat-live-outside-'))
+  try {
+    const victim = join(outside, 'important.txt')
+    writeFileSync(victim, 'do not delete')
+    const scoped = createData({ sidecar: fakeSidecar({}), cache: CACHE, mediaDir: root, log: () => {} })
+    // 各种想让它删别处的写法：全是 talker / ts，最终只会被中和成缓存文件名的片段。
+    for (const talker of ['../../..', '..\\..\\..\\', outside, 'C:\\Windows\\System32']) {
+      const result = await scoped.deleteMedia('wxid_me', { talker, localId: 7, ts: 1_768_478_400 })
+      assert.equal(result.removed, false, `${talker} 不该删到任何东西`)
+    }
+    assert.equal(existsSync(victim), true, '缓存根外面的文件必须原封不动')
+    // 请求里带 `file` / `path` 这类字段完全无效：它们根本不进这条 op 的参数。
+    const ignored = await scoped.deleteMedia('wxid_me', {
+      talker: 'wxid_a', localId: 7, ts: 1_768_478_400, file: victim, path: victim,
+    })
+    assert.equal(ignored.removed, false)
+    assert.equal(existsSync(victim), true)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+    rmSync(outside, { recursive: true, force: true })
+  }
+})
+
+test('deleteMedia：参数不对是 bad_args，且不碰磁盘', async () => {
+  const root = tempMediaDir()
+  try {
+    const scoped = createData({ sidecar: fakeSidecar({}), cache: CACHE, mediaDir: root, log: () => {} })
+    for (const input of [
+      { talker: '', localId: 7 },
+      { talker: 'wxid_a' },
+      { talker: 'wxid_a', localId: 0 },
+      { talker: 'wxid_a', localId: -2 },
+      { talker: 'wxid_a', localId: 'seven' },
+      { talker: 'wxid_a', localId: 7, ts: 1.9e12 },
+    ]) {
+      await assert.rejects(() => scoped.deleteMedia('wxid_me', input), (err) => {
+        assert.equal(err.code, 'bad_args', `${JSON.stringify(input)} 应当是 bad_args`)
+        return true
+      })
+    }
+    await assert.rejects(() => scoped.deleteMedia('', { talker: 'wxid_a', localId: 7 }), { code: 'bad_args' })
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('deleteMedia：图片缓存按后缀找（png / jpg / webp / gif / bin 都认），删掉命中的那份', async () => {
+  for (const ext of ['png', 'jpg', 'webp', 'gif', 'bin']) {
+    const root = tempMediaDir()
+    try {
+      const file = plantCache(root, { ext })
+      const scoped = createData({ sidecar: fakeSidecar({}), cache: CACHE, mediaDir: root, log: () => {} })
+      const result = await scoped.deleteMedia('wxid_me', { talker: 'wxid_a', localId: 7, ts: 1_768_478_400 })
+      assert.equal(result.removed, true, `${ext} 后缀没认出来`)
+      assert.equal(existsSync(file), false)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  }
+})
+

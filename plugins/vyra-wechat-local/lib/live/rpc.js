@@ -162,7 +162,8 @@ export function createLiveRpc({ sidecar, callJson, log, cache } = {}) {
    * `ctx` 是 `{ sidecar, callJson, cache, log, data }`，所以 handler 不必闭包捕获这些依赖。
    * `ping` / 界面状态 `ui.get`、`ui.set`，以及聊天页的读 op（`sessions.list` / `history.read` /
    * `search` / `unread.list`）与聊天页的四件事（`transcribe.voice` / `voice.model` /
-   * `send.preview` / `send.confirm`）；通讯录页的 `contacts.list`。
+   * `send.preview` / `send.confirm`）；通讯录页的 `contacts.list`；资源浏览页的
+   * `media.index` / `media.delete`。
    */
   const handlers = {
     ping: async () => ({ pong: true }),
@@ -223,6 +224,37 @@ export function createLiveRpc({ sidecar, callJson, log, cache } = {}) {
      * 绝不显示成「没有联系人」——那是设计文档 §8 禁止的「失败伪装成空结果」。
      */
     'contacts.list': async (args) => data().contacts(args?.account, { refresh: args?.refresh !== false }),
+
+    // —— 资源浏览页（Task 9）：本机真的有的媒体 + 删掉我们自己的那份缓存。 ——
+
+    /**
+     * 媒体索引。`args: { account, kind?, since?, until?, limit?, offset?, talker? }`。
+     *
+     * `since` / `until` 是 Unix 秒、**闭区间**（页面用 `lib/live/time-range.js` 算）。
+     * 返回值见 `data.js` 的 `mediaIndex()`：`total` 可能是 `null`（本次结果不完整），
+     * 页面据此说「还有更多」，**不补成 0**。失败**抛**（`env_not_ready` / `db_error` …）。
+     */
+    'media.index': async (args) => data().mediaIndex(args?.account, {
+      kind: args?.kind,
+      since: args?.since,
+      until: args?.until,
+      limit: args?.limit,
+      offset: args?.offset,
+      talker: args?.talker,
+    }),
+
+    /**
+     * 删掉一条媒体的**本机缓存**。`args: { account, talker, localId, ts? }`。
+     *
+     * **只接受定位参数、不接受路径**：文件位置由 `data.js` → `media.js` 自己拼，
+     * 删的一定在媒体缓存根里面。微信的原图不动。
+     * → `{ removed, bytes, file }`；没删到是 `removed: false`（不是错误）。
+     */
+    'media.delete': async (args) => data().deleteMedia(args?.account, {
+      talker: args?.talker,
+      localId: args?.localId,
+      ts: args?.ts,
+    }),
 
     // —— 聊天页的四件事：转写、语音模型、发送（预览 / 真发）。 ——
 
