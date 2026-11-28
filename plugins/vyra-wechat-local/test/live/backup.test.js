@@ -30,6 +30,7 @@ import {
   assertEntryInside,
   createBackup,
   inspectBackup,
+  isBackupArchiveName,
   loadBackup,
   packEntry,
   packTar,
@@ -689,4 +690,53 @@ test('packEntry 的头部：名字、大小、校验和都在规范位置上（�
   let sum = 0
   for (const byte of clone) sum += byte
   assert.equal(stored, sum, '头部校验和必须算得对（不然正规 tar 也读不了它）')
+})
+
+// ---------------------------------------------------------------------------
+// 归档文件名里的账号段：与 `liveCacheDir` / 缓存文件名同一条中和规则
+// ---------------------------------------------------------------------------
+
+/**
+ * 以前这里有自己的一套 `fileSafe()`，只滤 `<>:"|?*\`——账号里的**空格、引号、全角字符**
+ * 原样进了 `~/Documents/微信 Live/`。中文账号在那台机器上每个备份都写成
+ * `live-backup-小李_王 五_引_-….tar.gz`。
+ *
+ * 归档名是出现在**用户目录**里的东西，所以它必须守 `segment.js` 那一条（只留
+ * `A-Za-z0-9_.@-`），与缓存目录名同一套。这条用例按**字节**看文件名，不看正则是否匹配得上。
+ */
+test('归档文件名的账号段：空格、引号、中文都不许进用户目录', async () => {
+  await withRoot(async (root) => {
+    const dir = join(root, 'cache')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'contacts.json'), '{"a":1}')
+    const outDir = join(root, 'out')
+    const { archivePath } = await createBackup({ dir, account: '小李/王 五"引"', includeMedia: false, outDir })
+    const leaf = archivePath.slice(outDir.length).replace(/\\/g, '/').replace(/^\//, '')
+    // 形状：`live-backup-<账号段>-<yyyyMMdd-HHmmss>.tar.gz`，账号段里只许有安全字符。
+    const match = /^live-backup-([A-Za-z0-9_.@-]+)-\d{8}-\d{6}\.tar\.gz$/u.exec(leaf)
+    assert.ok(match, `归档名不符合安全形状：${leaf}`)
+    assert.doesNotMatch(match[1], /[ "'\u4e00-\u9fff]/u, `账号段里不该有空格 / 引号 / 中文：${match[1]}`)
+    // 账号段不能是空的：`isBackupArchiveName` 靠「后面还有东西」认自己的文件。
+    assert.ok(match[1].length > 0, '账号段不能为空')
+    assert.ok(existsSync(archivePath), '归档真的写在那个名字上')
+  })
+})
+
+/** 反过来：**不像**我们写的归档，就必须一直不像（否则它会被静默跳过、不进任何一份备份）。 */
+test('归档文件名的辨识：只认安全字符，长得像的不算', () => {
+  const shapes = [
+    ['live-backup-wxid_abc-20261128-214404.tar.gz', true],
+    ['live-backup-x@openim-20261128-214404.tar.gz', true],
+    // 账号段里出现空格 / 引号 / 尖括号：**不是**我们写的（`sanitizeSegment` 不会产出这些）。
+    ['live-backup-a b-20261128-214404.tar.gz', false],
+    ['live-backup-a"b-20261128-214404.tar.gz', false],
+    ['live-backup-a>b-20261128-214404.tar.gz', false],
+    // 别人自己的压缩包：名字里没有我们的前缀。
+    ['我的备份.tar.gz', false],
+    // 时间戳形状不对。
+    ['live-backup-wxid-2026-11-28.tar.gz', false],
+  ]
+  for (const [name, expected] of shapes) {
+    assert.equal(isBackupArchiveName(name), expected, `${name} 应当${expected ? '' : '不'}被认成我们的归档`)
+  }
 })

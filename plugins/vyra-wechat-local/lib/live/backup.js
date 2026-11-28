@@ -1,4 +1,4 @@
-// `lib/live/backup.js` —— 数据库备份页（`/backup`）那一半：打包 → 校验 → 载入。
+﻿// `lib/live/backup.js` —— 数据库备份页（`/backup`）那一半：打包 → 校验 → 载入。
 //
 // ## 备份的**是**什么、**不是**什么
 //
@@ -58,6 +58,7 @@ import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { gunzipSync, gzipSync } from 'node:zlib'
 import { TASK_STATES as EXPORT_TASK_STATES } from './export.js'
 import { liveCacheDir, liveExportRoot } from './paths.js'
+import { sanitizeSegment } from './segment.js'
 
 /** 本插件认的归档格式标识。 */
 export const BACKUP_FORMAT = 'wechat-live-backup'
@@ -444,9 +445,22 @@ function stamp(ms) {
   + `-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`
 }
 
-/** 文件名里不许出现的字符 → `_`（账号也是外部来的）。 */
+/**
+ * 归档文件名里那一段账号：**用全项目同一条中和规则**（`segment.js` 的 `sanitizeSegment`）。
+ *
+ * 以前这里有自己的一套 `fileSafe()`，只滤 `<>:"|?*\` 与控制字符——于是账号里的空格、引号、
+ * 全角字符**原样**进了 `~/Documents/微信 Live/`：`小李/王 五"引"` 会写成
+ * `live-backup-小李_王 五_引_-….tar.gz`。中文账号在那台机器上每个备份都长这样。
+ *
+ * 而 `segment.js` 的规则是「只留 `A-Za-z0-9_.@-`」——与 `liveCacheDir`、缓存文件名同一套。
+ * 归档名是**出现在用户目录里**的东西，更该守这一条：不好看不要紧，混进引号、空格、
+ * 前后缀的点都可能在别的系统上出问题。
+ *
+ * 空串 / `.` / `..` 的兜底仍留在这里：`isBackupArchiveName` 靠「`live-backup-` 后面还有东西」
+ * 认自己的文件，账号段为空会让那个判据失效。
+ */
 function fileSafe(text) {
-  return String(text ?? '').replace(/[<>:"|?*\\/\u0000-\u001f]/g, '_').replace(/^[.\s]+|[.\s]+$/g, '') || 'account'
+  return sanitizeSegment(String(text ?? '').trim().replace(/^\.+|\.+$/g, '')) || 'account'
 }
 
 /**
@@ -466,9 +480,12 @@ function backupArchiveName(account, ms) {
  * 认的是本插件自己的命名（`backupArchiveName` 同一套形状），不是「凡是 .tar.gz 都不算」——
  * 用户自己放在缓存目录里的压缩包是用户的东西，不许替他认定成「我们的」。
  */
-function isBackupArchiveName(name) {
+export function isBackupArchiveName(name) {
   const leaf = String(name).split('/').pop() ?? ''
-  return /^live-backup-.+-\d{8}-\d{6}\.tar\.gz$/u.test(leaf)
+  // 账号段**只能**是 `sanitizeSegment` 会产出的那套字符（`A-Za-z0-9_.@-`）：`fileSafe` 换了规则
+  // 之后，这里跟着收紧，两边才是同一个形状。以前写 `.+-`，一个叫 `a>b.tar.gz` 的文件也能认成
+  // 「我们的归档」，于是它会被静默跳过、不进任何一份备份。
+  return /^live-backup-[A-Za-z0-9_.@-]+-\d{8}-\d{6}\.tar\.gz$/u.test(leaf)
 }
 
 // ---------------------------------------------------------------------------
