@@ -1236,6 +1236,19 @@ export const manifest: MarketManifest = {
       },
       icon: XIANYU_DELIVERY_ICON,
       versions: {
+        // 0.11.0 makes logout actually log out (no browser auto-bootstrap), keeps
+        // the chat list from collapsing to system conversations under flow
+        // control, adds import/export for cards+services+netdisk paths+delivery
+        // logs, and finds the Quark CLI in skill-market install roots.
+        '0.11.0': {
+          publishTimestamp: 1795880171,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '810f1469c36e3074546e5930a2cc3003f4964862',
+            path: 'plugins/vyra-xianyu-delivery',
+          },
+        },
         '0.10.0': {
           publishTimestamp: 1795789655,
           source: {

@@ -1080,6 +1080,16 @@
       },
       "versions": [
         {
+          "version": "0.11.0",
+          "publishTimestamp": 1795880171,
+          "source": {
+            "type": "git",
+            "url": "https://gitcode.com/qq_42997950111111111111111sfq/dsh-vyra-plugins.git",
+            "commit": "810f1469c36e3074546e5930a2cc3003f4964862",
+            "path": "plugins/vyra-xianyu-delivery"
+          }
+        },
+        {
           "version": "0.10.0",
           "publishTimestamp": 1795789655,
           "source": {
