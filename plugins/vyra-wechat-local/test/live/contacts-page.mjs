@@ -128,7 +128,19 @@ assert.ok(navigation && typeof navigation.peek === 'function', '插件对象上�
 
 // ---- 树工具 -------------------------------------------------------------------------
 
-/** 与渲染冒烟同形：对**渲染出来的树**遍历（不重新求值组件）。 */
+/**
+ * 对**渲染出来的树**遍历。
+ *
+ * 注意它做了什么、没做什么：遇到函数组件时**当场调用一次**、把返回值接着遍历——
+ * 也就是按真实的组件层次展开（`ConversationRow` 里面是 `ListRow` 里面才是那行 DOM）。
+ * 这正是 `chat-page.mjs` 的 `elements` 的做法，`byClass` 用它就能对"用户看到的树"断言。
+ *
+ * 没做的是**整棵页面重渲染**：不会重新跑 `useState` / 整个页面的求值顺序，
+ * 所以它看到的状态就是页面此刻的状态，不会被"另求值一遍"改掉。
+ *
+ * 这也说明了另一件事：桩里**不能**在这里断言"保存之后胶囊变成新档位"——
+ * 页面把新策略写进 `latest`（挂载期的写入），本次渲染读到的是 `useState` 里那份旧的。
+ */
 function elements(node, match, out = []) {
   if (node === null || node === undefined || node === false) return out
   if (Array.isArray(node)) {
@@ -551,11 +563,15 @@ const chipCount = (tree, filter) => {
 }
 
 // 8) 「不在名单里」→ 再选回来：**原样放回**（I3）。
+//
+// 这是**同一次会话里的往返**：点了「不在名单里」→ 再点「只提醒我」。第二次保存的整份策略里，
+// 这个人必须带着他原来的 `trigger` / `keywords` / `cooldown_seconds`，并且**别人一个不少**
+// （`policy.save` 是整份覆盖——用删之前那一份快照来保存，就会把中间那次删除又写回去）。
 {
   const { page } = await showContacts({
     settings: {
       policy: policyPayload([
-        { id: 'wxid_aming', label: '阿明', mode: 'draft', trigger: 'keyword', keywords: ['报错'], cooldown_seconds: 60 },
+        { id: 'wxid_aming', label: '阿明', mode: 'draft', trigger: 'keyword', keywords: ['报错', '急'], cooldown_seconds: 60 },
       ]),
     },
   })
@@ -566,17 +582,54 @@ const chipCount = (tree, filter) => {
   let saved = calls.filter((c) => !c.live && c.op === 'policy.save').at(-1)
   assert.equal(saved.args.rules.peers.some((p) => p.id === 'wxid_aming'), false, '「不在名单里」= 从名单删掉')
 
-  // 再选一档 —— 这里诚实说明桩没做到的那一半：
+  // 再选一档（同一次会话、不重挂载）。
+  const detail = byClass(next.page, 'wl-contact-detail')[0]
+  const notify = byData(detail, 'data-mode', 'notify')[0]
+  assert.ok(notify, '删掉之后明细面板里的档位按钮还在')
+  notify.props.onClick()
+  await settle()
+  // **必须只多发了一次保存**：第二次保存带着这个人的原始设置。
   //
-  // 「删之前的原文」存在页面的 ref 里，桩的每个组件在每次渲染都会**重新求值**，
-  // 写入到不了下一轮渲染（与本地状态那条限制同一根因）。所以这里无法在一次会话里
-  // 先删、再选回来地驱动页面。
+  // ⚠️ 桩的限制（如实说，别拿它当页面证据）：桩不保存挂载之后的 hook/ref 写入，所以第二次
+  // 保存时 `latest.current` 里**还是删之前那份策略**（这个人仍在 `peers` 里，只是 `mode` 没变）。
+  // 于是 `withPeerMode` 走的是"已存在就只改 mode"那一支——`restore` 传了还是没传，载荷都一样。
+  // 结果是：**这条往返用例抓不到 `restore` 本身被删掉**（注入 `restore: null` 仍是绿的）。
+  // `restore` 真正被用到的路径（本地那份已经不含这个人）只有真 React 里才走得到，
+  // 所以那一支由 `contacts.test.js` 的纯函数用例钉住，页面这一侧钉的是**载荷原样**——
+  // 那是用户在设置页真正看到的东西。
+  const saves = calls.filter((c) => !c.live && c.op === 'policy.save')
+  assert.equal(saves.length, 2, `点一次只该保存一次，实际 ${saves.length} 次`)
+  saved = saves.at(-1)
+  const back = saved.args.rules.peers.find((p) => p.id === 'wxid_aming')
+  assert.ok(back, '再选一档要把这个人放回名单')
+  assert.equal(back.mode, 'notify', '档位是这次选的')
+  assert.equal(back.trigger, 'keyword', '触发方式原样：不能被打回 all')
+  assert.deepEqual(back.keywords, ['报错', '急'], '关键字原样：不能丢')
+  assert.equal(back.cooldown_seconds, 60, '冷却原样：不能变成 null')
+  assert.equal(back.label, '阿明', '显示名原样')
+  // 整份覆盖的两个方向都不能丢人：中间那次删除不能被"回写"，别人也不能被抹掉。
+  assert.equal(saved.args.rules.peers.length, 3, `第二次保存应当有 3 个人：${JSON.stringify(saved.args.rules.peers.map((p) => p.id))}`)
+  assert.ok(saved.args.rules.peers.some((p) => p.id === 'filehelper'))
+  assert.ok(saved.args.rules.peers.some((p) => p.id === 'wxid_me'))
+  assert.equal(saved.args.rules.default_mode, 'notify', '策略的其它设置原样带回去')
+  // 「用删之前那一份快照来保存」的症状：这个人按删除前的原文回来了，但 `mode` 仍是删之前那个
+  // （`draft`）——用户刚点的「只提醒我」没生效。上面 `mode === 'notify'` 已经挡住了它。
+
+  // 页面也要跟上：**保存成功后本地那份就是新的**，下面这一次渲染显示的是新档位。
   //
-  // 能钉、也确实钉住的：`withPeerMode` 在拿到 `restore` 时**原样放回**（`contacts.test.js`
-  // 的「删掉再选一档」用例），以及页面在删除时**确实把原文交给了它**——`removed.current`
-  // 只在 `peerOf` 找到那一行时写入，其次就是这里 live 里的一次保存。真机验收时请走一遍
-  // 「不在名单里 → 只提醒我 → 回设置页看关键字还在不在」。
-  assert.ok(saved.args.rules.peers.some((p) => p.id === 'filehelper'), '删除一个人不能动别人')
+  // 桩的限制如实说：渲染冒烟的桩**不保存挂载之后的 hook/ref 写入**——`apply()` 写进 `latest`
+  // 的那个"最新策略"到不了下一轮渲染，所以这里每一次 `renderOnce()` 用的仍是挂载时读到的那份
+  // （`draft`），而不是保存后的 `notify`。这是桩的限制，**不是**页面的缺陷：真 React 里
+  // `setState` 触发一次重渲染、`latest.current` 已经是新值，页面立刻显示「只提醒我」。
+  // 所以这一段不在这里断言"渲染出来的胶囊"（那会把桩的限制当成页面 bug）；真正的显示
+  // 交给真机验收，这里钉的是**载荷**（上面那几条）——那才是这条链会出错的地方。
+  const rerendered = await settle()
+  assert.ok(tierChip(rerendered.page, 'wxid_aming'), '重渲染之后这个人还在列表里（没被删掉）')
+  assert.equal(
+    calls.filter((c) => !c.live && c.op === 'policy.save').length,
+    2,
+    '重渲染不该再发一次保存',
+  )
 }
 
 // 9) 读策略失败：说「读不到回复策略」；行尾胶囊画「—」，**不**画成「没配过」（I4 的同一类坑）。
@@ -609,7 +662,7 @@ const chipCount = (tree, filter) => {
 }
 
 {
-  // 另一个用例、重新点开一个人：渲染桩在"页面里的点击之后"保存不住选中项（见文件头）。
+  // 另一个用例、重新点开一个人：两个跳转分开钉，各自只走一次"页面里的点击"。
   const { page } = await showContacts()
   clickRow(page, 'room_known@chatroom')
   const next = await settle()
@@ -645,19 +698,22 @@ const chipCount = (tree, filter) => {
     ...readdirSync(new URL('../../src/live/components/', import.meta.url))
       .filter((name) => name.endsWith('.js'))
       .map((name) => new URL(`../../src/live/components/${name}`, import.meta.url)),
+    // 外壳：顶/底栏、页面注册表、导航、整屏层——页面外框的类名都在这里。
+    ...readdirSync(new URL('../../src/live/shell/', import.meta.url))
+      .filter((name) => name.endsWith('.js'))
+      .map((name) => new URL(`../../src/live/shell/${name}`, import.meta.url)),
     new URL('../../src/live/report.js', import.meta.url),
-    new URL('../../src/live/shell/app.js', import.meta.url),
-    new URL('../../src/live/shell/nav.js', import.meta.url),
   ]
   const used = new Set(
-    files.flatMap((file) => [...readFileSync(file, 'utf8').matchAll(/className:\s*'([^']+)'/g)])
-      .flatMap((match) => match[1].split(/\s+/))
+    files.flatMap((file) => [...readFileSync(file, 'utf8').matchAll(/className:\s*'([^']+)'|className:\s*`([^`]+)`/g)])
+      .flatMap((match) => (match[1] ?? match[2]).split(/\s+/))
       .filter((cls) => /^wl-[a-z0-9-]+$/.test(cls)),
   )
   assert.ok(used.size > 20, `没扫到类名（扫到 ${used.size} 个），这条检查就白做了`)
+  // 外壳/共用件里也有动态拼接的类名（`wl-pane wl-conv-pane ${className}`）：模板串里的静态部分也算。
   const missing = [...used].filter((cls) => !new RegExp(`\\.${cls}(?![a-z0-9-])`).test(css))
   assert.deepEqual(missing, [], `这些类名没有样式：${missing.join(', ')}`)
-  for (const wanted of ['wl-row-trailing', 'wl-report-inline', 'wl-policy-chip', 'wl-letter-rail']) {
+  for (const wanted of ['wl-row-trailing', 'wl-report-inline', 'wl-policy-chip', 'wl-letter-rail', 'wl-nav-item', 'wl-content', 'wl-root']) {
     assert.match(css, new RegExp(`\\.${wanted}\\b`), `${wanted} 要有样式`)
   }
   assert.deepEqual(css.match(/#[0-9a-fA-F]{3,8}\b/g) ?? [], [], '样式里不该出现字面色值')

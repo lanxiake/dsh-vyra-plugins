@@ -77,13 +77,13 @@ export function useConversations(account) {
 /** 把 `sessions.list` 的一行画成「头像 | 名字 / 最后一条 | 时间 / 未读点」。 */
 export function ConversationRow({ row, selected, onSelect }) {
   const { text: name, title } = nameOfRow(row)
-  return h(ListRow, {
+  return ListRow({
     talker: row.talker,
     role: 'option',
     selected,
     title,
     onSelect: () => onSelect(row),
-    avatar: h(Avatar, { name: name === '未命名' ? row.talker : name, talker: row.talker }),
+    avatar: Avatar({ name: name === '未命名' ? row.talker : name, talker: row.talker }),
     body: h('span', { className: 'wl-conv-main' },
       h('span', { className: 'wl-conv-head' },
         h('span', { className: 'wl-conv-name' }, name),
@@ -141,7 +141,7 @@ export function ConversationList({
     return h(EmptyState, { text: emptyText, hint: emptyHint })
   }
   return h('div', { className: 'wl-rows', role: 'listbox', 'aria-label': ariaLabel },
-    conversations.rows.map((row) => h(RowSlot, {
+    conversations.rows.map((row) => RowSlot({
       key: row.talker,
       row,
       isSelected: row.talker === selected,

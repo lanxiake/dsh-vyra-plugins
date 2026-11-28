@@ -851,13 +851,13 @@ function useConversations(account) {
 }
 function ConversationRow({ row, selected, onSelect }) {
   const { text: name, title } = nameOfRow(row);
-  return h(ListRow, {
+  return ListRow({
     talker: row.talker,
     role: "option",
     selected,
     title,
     onSelect: () => onSelect(row),
-    avatar: h(Avatar, { name: name === "\u672A\u547D\u540D" ? row.talker : name, talker: row.talker }),
+    avatar: Avatar({ name: name === "\u672A\u547D\u540D" ? row.talker : name, talker: row.talker }),
     body: h(
       "span",
       { className: "wl-conv-main" },
@@ -908,7 +908,7 @@ function ConversationList({
   return h(
     "div",
     { className: "wl-rows", role: "listbox", "aria-label": ariaLabel },
-    conversations.rows.map((row) => h(RowSlot, {
+    conversations.rows.map((row) => RowSlot({
       key: row.talker,
       row,
       isSelected: row.talker === selected,
@@ -2519,8 +2519,8 @@ var INITIAL_POLICY = { status: "idle", rules: null, account: "", error: null };
 function usePolicy(account) {
   const [rawState, setState] = useState();
   const state = settle(rawState, INITIAL_POLICY);
-  const latest = useRefState(INITIAL_POLICY);
   const [reloadAt, setReloadAt] = useState(0);
+  const latest = useRefState(INITIAL_POLICY);
   const removed = useRefState({});
   const apply = useCallback((next) => {
     latest.current = next;
@@ -2568,7 +2568,7 @@ function usePolicy(account) {
       return err;
     }
   }, [apply]);
-  return { ...latest.current, reload, setMode };
+  return { ...state, reload, setMode };
 }
 function contactSubtitle(row) {
   const unlisted = contactDisplayName(row) === "\u672A\u547D\u540D";
@@ -2582,14 +2582,14 @@ function ContactRow({ row, selected, onSelect, tier, tierKnown, tierError, tierB
   const name = contactDisplayName(row);
   const members = memberCountLabel(row);
   const subtitle = contactSubtitle(row);
-  return h(ListRow, {
+  return ListRow({
     talker: row.talker,
     // 通讯录的列表不是 listbox（分组标题夹在中间），行就是普通列表项。
     role: "listitem",
     selected,
     title: name === "\u672A\u547D\u540D" ? `${name}\uFF08${row.talker}\uFF09` : name,
     onSelect: () => onSelect(row),
-    avatar: h(Avatar, { name: name === "\u672A\u547D\u540D" ? row.talker : name, talker: row.talker }),
+    avatar: Avatar({ name: name === "\u672A\u547D\u540D" ? row.talker : name, talker: row.talker }),
     body: h(
       "span",
       { className: "wl-conv-main" },
@@ -2602,7 +2602,7 @@ function ContactRow({ row, selected, onSelect, tier, tierKnown, tierError, tierB
       ),
       subtitle ? h("span", { className: "wl-conv-last" }, subtitle) : null
     ),
-    trailing: h(PolicyChip, {
+    trailing: PolicyChip({
       mode: tier,
       known: tierKnown,
       error: tierError,
@@ -2694,7 +2694,7 @@ function ContactDetail({ contact, policy, current: current2, onChoose, saving, s
           policy.status === "ready" ? modeLabel(current2) : "\u8BFB\u53D6\u4E2D\u2026"
         )
       ),
-      h(PolicyChoices, { status: policy.status, current: current2, saving, onChoose }),
+      PolicyChoices({ status: policy.status, current: current2, saving, onChoose }),
       saveError ? h(FailureReport, {
         error: saveError,
         onRetry: () => onChoose(current2),
@@ -2765,12 +2765,17 @@ function Component2() {
       notice: `\u5DF2\u6539\u6210\u300C${mode === null ? UNLISTED_LABEL : modeLabel(mode)}\u300D`
     });
   }, [policy]);
+  const policyRef = useRefState(policy);
+  policyRef.current = policy;
   const cycleTier = useCallback((contact) => {
-    if (!policyReady || tierState.saving) return;
+    const snapshot = policyRef.current;
+    if (snapshot.status !== "ready" || tierStateRef.current.saving) return;
     const modes = [...MODE_OPTIONS.map((option) => option.value), null];
-    const index = modes.indexOf(tierOf(contact.talker));
-    void choose(contact, modes[(index + 1) % modes.length]);
-  }, [choose, policyReady, tierState.saving, policy.rules]);
+    const currentTier = peerModeOf(snapshot.rules, contact.talker);
+    void choose(contact, modes[(modes.indexOf(currentTier) + 1) % modes.length]);
+  }, [choose]);
+  const tierStateRef = useRefState(tierState);
+  tierStateRef.current = tierState;
   const jumpPage = (page) => {
     if (!current2) return;
     const target = page === "chat" ? { talker: current2.talker, name: current2.name } : { author: current2.talker, name: current2.name };
@@ -2819,7 +2824,7 @@ function Component2() {
             if (node) groupRefs.current[group.letter] = node;
           }
         }, group.letter),
-        ...group.rows.map((row) => h(ContactRow, {
+        ...group.rows.map((row) => ContactRow({
           key: row.talker,
           row,
           selected: row.talker === current2?.talker,
@@ -2843,7 +2848,7 @@ function Component2() {
       error: account.status === "error" ? account.error?.message ?? String(account.error) : null,
       onPick: account.pick
     }),
-    h(FilterChips, { active: filter, counts, onPick: setFilter }),
+    FilterChips({ active: filter, counts, onPick: setFilter }),
     h(
       "label",
       { className: "wl-contact-search" },
@@ -2863,10 +2868,10 @@ function Component2() {
       h(
         "div",
         { className: "wl-pane wl-contact-list", "data-status": listStatus },
-        h(LetterRail, { letters: rail, onJump: jumpToLetter }),
+        LetterRail({ letters: rail, onJump: jumpToLetter }),
         body()
       ),
-      h(ContactDetail, {
+      ContactDetail({
         contact: current2,
         policy,
         current: current2 ? tierOf(current2.talker) : null,

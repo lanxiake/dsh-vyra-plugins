@@ -118,11 +118,19 @@ const INITIAL_POLICY = { status: 'idle', rules: null, account: '', error: null }
 function usePolicy(account) {
   const [rawState, setState] = useState()
   const state = settle(rawState, INITIAL_POLICY)
-  const latest = useRefState(INITIAL_POLICY)
   const [reloadAt, setReloadAt] = useState(0)
+  /**
+   * "现在这一份"的 ref：**只给异步回调读**（`setMode` 里那个闭包可能是几次渲染之前的）。
+   *
+   * 为什么渲染读 `state` 而不读它：渲染只该依赖状态。把"写入发生在两次渲染之间"当成可见——
+   * 渲染期读 ref——在真 React 里看起来也没问题（stale closure 会重跑），但它让"页面为什么不刷新"
+   * 变得说不清；本轮就查到过一次：`apply` 只写 ref、渲染读 ref 时，保存成功后胶囊纹丝不动。
+   */
+  const latest = useRefState(INITIAL_POLICY)
   /** 被删掉的那一行原文：`{ [小写 id]: peer }`。 */
   const removed = useRefState({})
 
+  /** 记下一份新策略：写状态（渲染从它读），并同步到 ref（异步回调用）。 */
   const apply = useCallback((next) => {
     latest.current = next
     setState(next)
@@ -152,6 +160,10 @@ function usePolicy(account) {
 
   /**
    * 改一个人的档位。成功返回 `null`，失败返回那个错误（调用方决定怎么显示）。
+   *
+   * **从 ref 读现在这一份**：`setMode` 是异步回调，闭包里的 `state` 可能停在删人之前——
+   * 拿它整份覆盖，会把人又写回去（本轮实测到过：第二次保存带着删之前那份名单）。
+   *
    * @param {{ talker: string, name?: string }} who
    * @param {string|null} mode `null` = 不在名单里
    */
@@ -171,7 +183,7 @@ function usePolicy(account) {
         restore: removed.current[lower] ?? null,
       }))
       apply({ status: 'ready', rules: next.rules, account: next.account, error: null })
-      // ② 保存结果里这个人又有了：把"删之前的原文"更新成新的那一行（或者清掉）。
+      // ② 保存结果里这个人又有了：把"删之前的原文"更新成新的那一行。
       const kept = peerOf(next.rules, who.talker)
       if (kept) removed.current = { ...removed.current, [lower]: { ...kept } }
       return null
@@ -180,7 +192,8 @@ function usePolicy(account) {
     }
   }, [apply])
 
-  return { ...latest.current, reload, setMode }
+  // 渲染读 `state`（见上面 `latest` 的说明）。
+  return { ...state, reload, setMode }
 }
 
 /**
@@ -204,21 +217,21 @@ function ContactRow({ row, selected, onSelect, tier, tierKnown, tierError, tierB
   const name = contactDisplayName(row)
   const members = memberCountLabel(row)
   const subtitle = contactSubtitle(row)
-  return h(ListRow, {
+  return ListRow({
     talker: row.talker,
     // 通讯录的列表不是 listbox（分组标题夹在中间），行就是普通列表项。
     role: 'listitem',
     selected,
     title: name === '未命名' ? `${name}（${row.talker}）` : name,
     onSelect: () => onSelect(row),
-    avatar: h(Avatar, { name: name === '未命名' ? row.talker : name, talker: row.talker }),
+    avatar: Avatar({ name: name === '未命名' ? row.talker : name, talker: row.talker }),
     body: h('span', { className: 'wl-conv-main' },
       h('span', { className: 'wl-conv-head' },
         h('span', { className: 'wl-conv-name' }, name),
         // 未知人数时这里是 `''`（`memberCountLabel` 定的），**不画**「0 人」。
         members ? h('span', { className: 'wl-contact-members' }, members) : null),
       subtitle ? h('span', { className: 'wl-conv-last' }, subtitle) : null),
-    trailing: h(PolicyChip, {
+    trailing: PolicyChip({
       mode: tier,
       known: tierKnown,
       error: tierError,
@@ -311,7 +324,7 @@ function ContactDetail({ contact, policy, current, onChoose, saving, saveError, 
           '当前：',
           h('strong', { className: 'wl-contact-current-value', 'data-policy': current ?? 'unlisted' },
             policy.status === 'ready' ? modeLabel(current) : '读取中…')),
-      h(PolicyChoices, { status: policy.status, current, saving, onChoose }),
+      PolicyChoices({ status: policy.status, current, saving, onChoose }),
       saveError
         ? h(FailureReport, {
           error: saveError,
@@ -396,16 +409,30 @@ export function Component() {
     })
   }, [policy])
 
+  /** 最新的策略快照（给**回调**读；回调可能是指几次渲染之前创建的那个）。 */
+  const policyRef = useRefState(policy)
+  policyRef.current = policy
+
   /**
    * 行尾胶囊：按设计里四档的顺序换到**下一档**，最后一档之后是「不在名单里」
    * （`MODE_OPTIONS` 就是那个顺序，见 `settings/vocabulary.js`）。
+   *
+   * **所有可变输入都从 ref 读**，所以 `[]` 依赖下它永远是最新的一份。这不是洁癖：
+   * `usePolicy()` 每次渲染都返回一个新对象，把 `policy` 放进依赖列表，`cycleTier` 就每次都是
+   * 新函数——而没有 hooks 的 `PolicyChip` 拿到的 `onClick` 因此看起来"一直没变"，
+   * 点下去执行的还是旧闭包（真 React 里表现为"点了没反应"）。回调读 ref，闭包旧也不怕。
    */
   const cycleTier = useCallback((contact) => {
-    if (!policyReady || tierState.saving) return
+    const snapshot = policyRef.current
+    if (snapshot.status !== 'ready' || tierStateRef.current.saving) return
     const modes = [...MODE_OPTIONS.map((option) => option.value), null]
-    const index = modes.indexOf(tierOf(contact.talker))
-    void choose(contact, modes[(index + 1) % modes.length])
-  }, [choose, policyReady, tierState.saving, policy.rules]) // eslint-disable-line react-hooks/exhaustive-deps
+    const currentTier = peerModeOf(snapshot.rules, contact.talker)
+    void choose(contact, modes[(modes.indexOf(currentTier) + 1) % modes.length])
+  }, [choose])
+
+  /** 同一个理由：`choose` 里要读"现在是不是在保存"，也从 ref 读。 */
+  const tierStateRef = useRefState(tierState)
+  tierStateRef.current = tierState
 
   const jumpPage = (page) => {
     if (!current) return
@@ -470,7 +497,7 @@ export function Component() {
             if (node) groupRefs.current[group.letter] = node
           },
         }, group.letter),
-        ...group.rows.map((row) => h(ContactRow, {
+        ...group.rows.map((row) => ContactRow({
           key: row.talker,
           row,
           selected: row.talker === current?.talker,
@@ -492,7 +519,7 @@ export function Component() {
       error: account.status === 'error' ? (account.error?.message ?? String(account.error)) : null,
       onPick: account.pick,
     }),
-    h(FilterChips, { active: filter, counts, onPick: setFilter }),
+    FilterChips({ active: filter, counts, onPick: setFilter }),
     h('label', { className: 'wl-contact-search' },
       h('input', {
         className: 'wl-search-input',
@@ -505,9 +532,9 @@ export function Component() {
     divergence ? h('p', { className: 'wl-contact-note', 'data-divergence': 'true' }, divergence) : null,
     h('div', { className: 'wl-contacts-body' },
       h('div', { className: 'wl-pane wl-contact-list', 'data-status': listStatus },
-        h(LetterRail, { letters: rail, onJump: jumpToLetter }),
+        LetterRail({ letters: rail, onJump: jumpToLetter }),
         body()),
-      h(ContactDetail, {
+      ContactDetail({
         contact: current,
         policy,
         current: current ? tierOf(current.talker) : null,
