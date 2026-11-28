@@ -40,7 +40,8 @@ _ACCOUNT_SCOPED = {
     "wechat_distill_state", "wechat_distill_clear",
     "wechat_avatar", "wechat_image_fetch",
     "live_contacts", "live_media_index",
-    "live_stats", "live_reports", "live_footprint", "live_sns_timeline", "live_sns_annual",
+    "live_stats", "live_reports", "live_footprint", "live_sns_timeline", "live_sns_usernames",
+    "live_sns_annual",
 }
 
 

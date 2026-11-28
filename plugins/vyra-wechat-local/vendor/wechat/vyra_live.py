@@ -17,6 +17,10 @@ Return shapes (design doc §3.2):
                        total, offset, limit }
     live_media_index { ok, account, items: [...], total, totalExact, offset, limit,
                        truncated, truncatedTalkers, rescan, scanned: {...} }
+    live_sns_timeline  { ok, account, posts: [...], total, offset, limit, hasMore, skipped }
+    live_sns_usernames { ok, account, usernames: [{username, name, posts}] }
+
+`live_sns_*` 的实现在 `vyra_sns.py`（本文件只挂惰性入口，见 `_sns_lazy`）。
 
 Failure: `live_fail()` builds the same envelope `app._fail()` does
 (`{ok: false, error_code, detail, stage, suggestion}`), so the Host surfaces
@@ -95,6 +99,20 @@ def _not_ready(name):
                          "这个页面依赖的工具还在开发中；请先用其它页，或等插件版本更新。",
                          "live:%s" % name)
     tool.__name__ = "tool_%s" % name
+    return tool
+
+
+def _sns_lazy(name):
+    """朋友圈那两个工具（`vyra_sns.py`）的**惰性**入口。
+
+    为什么不在模块顶层 `import vyra_sns`：`vyra_sns` 反过来要 `from vyra_live import
+    live_fail / _int_arg`（统一失败信封、统一的取参口径），顶层互导会让「先导入谁」变成
+    一个隐形的约束。改成调用时才导：模块顶层仍然零副作用，第一次真调用时两边都已就绪。
+    """
+    def tool(args=None):
+        import vyra_sns
+        return getattr(vyra_sns, name)(args)
+    tool.__name__ = "tool_%s" % name.removeprefix("tool_")
     return tool
 
 
@@ -672,10 +690,12 @@ def _resolve_media(rows, scanned):
 DISPATCH = {
     "live_contacts": tool_contacts,
     "live_media_index": tool_media_index,
-    # 以下五个由后续任务填充；在那之前如实返回 not_ready，而不是空成功。
+    # 朋友圈（Task 10）：实现在 `vyra_sns.py`（移植自 WeFlow `engine/sns.py`），这里只挂入口。
+    "live_sns_timeline": _sns_lazy("tool_sns_timeline"),
+    "live_sns_usernames": _sns_lazy("tool_sns_usernames"),
+    # 以下三个由后续任务填充；在那之前如实返回 not_ready，而不是空成功。
     "live_stats": _not_ready("live_stats"),
     "live_reports": _not_ready("live_reports"),
     "live_footprint": _not_ready("live_footprint"),
-    "live_sns_timeline": _not_ready("live_sns_timeline"),
     "live_sns_annual": _not_ready("live_sns_annual"),
 }

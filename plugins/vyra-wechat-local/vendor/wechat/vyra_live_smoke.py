@@ -3,14 +3,16 @@
 
 1. 模块能真导入（没有语法错、没有 import 期副作用 —— 微信没登录时 `core._refresh()`
    会抛 `EnvError`，所以模块顶层绝不能碰它）；
-2. `DISPATCH` 里有那 7 个名字，5 个桩每个都回 `{ok: False, error_code: "not_ready"}`。
+2. `DISPATCH` 里有那 8 个名字：3 个桩每个都回 `{ok: False, error_code: "not_ready"}`；
+   朋友圈那两个（`live_sns_*`）已经实现（`vyra_sns.py`），这里只证明它们**能导入**
+   ——本脚本不读任何微信数据。
 
 由 `test/live/sidecar-registration.test.js` spawn 调用；也可单独跑：
 
     cd plugins/vyra-wechat-local/vendor/wechat && python vyra_live_smoke.py
 
 退出码：0 = 通过；1 = 断言失败；3 = 依赖缺失（Node 侧会换一个解释器再试）。
-成功时 stdout 打一行 `OK: <7 个名字>`。
+成功时 stdout 打一行 `OK: <8 个名字>`。
 """
 import os
 import sys
@@ -20,8 +22,8 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
 EXPECTED = ("live_contacts", "live_media_index", "live_stats", "live_reports",
-            "live_footprint", "live_sns_timeline", "live_sns_annual")
-STUBS = ("live_stats", "live_reports", "live_footprint", "live_sns_timeline", "live_sns_annual")
+            "live_footprint", "live_sns_timeline", "live_sns_usernames", "live_sns_annual")
+STUBS = ("live_stats", "live_reports", "live_footprint", "live_sns_annual")
 
 
 def _fail(message):
