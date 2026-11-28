@@ -473,3 +473,61 @@ export function agentOpen(account, scope, { signal } = {}) {
 export function agentSessions(account, { signal } = {}) {
   return liveRpc('agent.sessions', { account }, { signal })
 }
+
+// ---------------------------------------------------------------------------
+// 数据库备份页（Task 15）
+//
+// 三条 op 的分工与 `lib/live/rpc.js` 一一对应：
+//   backupCreate  → 交一个后台任务（含媒体可能是几百 MB），回 `{ taskId, task }`；
+//   backupInspect → 只读校验一份归档（选一份看看里面有什么）；
+//   backupLoad    → 交一个后台任务，报告「新增 / 已存在 / 跳过」。
+//
+// **路径不从这里走**：备份哪个目录、载入到哪都由 Host 算（`backupDirFor(account)`）——
+// 页面能给的只有「哪一份归档」（`archivePath`，来自归档目录）。进度从任务上看（`backupTask`）。
+// ---------------------------------------------------------------------------
+
+/**
+ * 创建一份备份（`backup.create`）。`includeMedia` **有值才发**：不发 = 不含媒体，
+ * 而 `'yes'` 这种形状要原样交给 Host 判 `bad_args`（这一层不替它猜）。
+ * @returns {Promise<{ taskId: string, task: object }>}
+ */
+export function backupCreate(account, { includeMedia, signal } = {}) {
+  const args = { account }
+  if (includeMedia !== undefined) args.includeMedia = includeMedia
+  return liveRpc('backup.create', args, { signal })
+}
+
+/**
+ * 校验一份归档（`backup.inspect`）→ `{ manifest, archive: { path, bytes }, counts }`。
+ * 坏归档**抛 `LiveError`**（`backup_corrupt` / `backup_path_escape` / `backup_version`），
+ * 页面走 `FailureReport`——不是画一份空的清单。
+ */
+export function backupInspect(archivePath, { signal } = {}) {
+  return liveRpc('backup.inspect', { archivePath }, { signal })
+}
+
+/** 载入一份备份（`backup.load`）→ `{ taskId, task }`。 */
+export function backupLoad(account, archivePath, { signal } = {}) {
+  return liveRpc('backup.load', { account, archivePath }, { signal })
+}
+
+/** 一个备份任务（`backup.task`）→ `{ task }`；任务不在了会抛（`backup_task_missing`）。 */
+export function backupTask(taskId, { signal } = {}) {
+  return liveRpc('backup.task', { taskId }, { signal })
+}
+
+/** 备份任务表（`backup.list`）→ `Array<task>`，最新的在最前面。 */
+export async function backupList({ signal } = {}) {
+  const view = await liveRpc('backup.list', undefined, { signal })
+  if (!view || typeof view !== 'object' || !Array.isArray(view.tasks)) {
+    // 「认不出的形状」不是「一个任务都没有」——与 `exportList` 同一条。
+    throw new Error(`备份任务表不是 { tasks: [] }：${JSON.stringify(view)?.slice(0, 200)}`)
+  }
+  return view.tasks
+}
+
+/** 取消一个备份任务（`backup.cancel`）→ 那一份任务。 */
+export async function backupCancel(taskId, { signal } = {}) {
+  const view = await liveRpc('backup.cancel', { taskId }, { signal })
+  return view?.task ?? null
+}

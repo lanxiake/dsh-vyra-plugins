@@ -16,6 +16,7 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { createAnalytics } from './analytics-data.js'
+import { backupDirFor, backupTask, inspectBackup } from './backup.js'
 import { createCache } from './cache.js'
 import { createData } from './data.js'
 import { envelopeFromError } from './envelope.js'
@@ -235,8 +236,36 @@ export function createLiveRpc({ sidecar, callJson, log, cache, agentBridge } = {
   }
 
   /**
+   * 数据库备份页的**任务中心**（`lib/live/backup.js` 的 `backupTask`）：**惰性建**。
+   *
+   * 它**不需要侧车**——备份的是 `live-cache/` 里我们自己的数据，不读微信库。所以与上面几个
+   * 门面不同，这里没有「侧车没就绪」那一道。
+   */
+  let backing = null
+  function backups() {
+    if (backing === null) backing = backupTask({ log: say })
+    return backing
+  }
+
+  /**
+   * 备份任务的当前样子，取不到就**抛**（`backup_task_missing`）。
+   *
+   * 为什么不回 `{ task: null }`：页面拿 `null` 只会画成「还没有任务」，而真正的原因是
+   * 「插件重启过，任务表没了」（任务表在内存里）——两件事对用户下一步完全不同。
+   */
+  function backupView(taskId, ctx) {
+    const task = (ctx?.backup ?? backups()).status(taskId)
+    if (task === null) {
+      const err = new Error(`找不到这个备份任务：「${typeof taskId === 'string' ? taskId : String(taskId ?? '')}」`)
+      err.code = 'backup_task_missing'
+      err.suggestion = '插件可能重启过，任务表在内存里会清空。刷新页面，看看备份目录里那份归档还在不在。'
+      throw err
+    }
+    return { task }
+  }
+
+  /**
    * op 表：`op 名 -> async (args, ctx) => data`。
-   * `ctx` 是 `{ sidecar, callJson, cache, log, data }`，所以 handler 不必闭包捕获这些依赖。
    * `ping` / 界面状态 `ui.get`、`ui.set`，以及聊天页的读 op（`sessions.list` / `history.read` /
    * `search` / `unread.list`）与聊天页的四件事（`transcribe.voice` / `voice.model` /
    * `send.preview` / `send.confirm`）；通讯录页的 `contacts.list`；资源浏览页的
@@ -566,6 +595,76 @@ export function createLiveRpc({ sidecar, callJson, log, cache, agentBridge } = {
       text: args?.text,
     }),
 
+    // —— 数据库备份页（Task 15）：创建 / 校验 / 载入。 ——
+    //
+    // 对象是**微信 Live 自己的数据**（`live-cache/<账号>/` 里的索引与媒体），**不是**微信数据库：
+    // 这一页的文案与页面都必须把这句话说清（设计文档 §5.11），否则用户会以为它能「把微信聊回来」。
+    //
+    // 三条 op 的分工：
+    //   create  交一个后台任务（含媒体时可能是几百 MB），**立刻**返回 `{ taskId, task }`；
+    //   inspect 只读、幂等地校验一份归档（页面「选一份备份看看里面有什么」走它）；
+    //   load    交一个后台任务，报告 `added` / `existed` / `skipped`。
+    //
+    // 进度与结论都从任务上看（`backup.task` / `backup.list`）——页面轮询，不自己估。
+    // 失败**抛**（`bad_args` / `backup_*`），页面走 `FailureReport`。
+
+    /**
+     * 创建一份备份。`args: { account, includeMedia }` → `{ taskId, task }`。
+     * 备份哪个目录由**这里**决定（`backupDirFor(account)`），页面不能指定路径。
+     */
+    'backup.create': async (args, ctx) => {
+      const engine = ctx?.backup ?? backups()
+      const account = args?.account
+      if (typeof account !== 'string' || !account.trim()) {
+        throw badArgs(
+          `缺少账号：收到 ${typeof account === 'string' ? (account || '（空）') : String(account)}`,
+          '先在页面上选一个微信账号，再做备份。',
+        )
+      }
+      // `includeMedia` **原样**交下去：它是不是布尔由 `backup.js` 判（那边才有权威规则与文案）。
+      const taskId = engine.startCreate(account, { dir: backupDirFor(account), includeMedia: args?.includeMedia })
+      return { taskId, task: engine.status(taskId) }
+    },
+
+    /**
+     * 校验一份归档（只读）。`args: { archivePath }` → `{ manifest, archive, counts }`。
+     * **不在这里抛成别的码**：`backup.js` 的 `backup_corrupt` / `backup_path_escape` /
+     * `backup_version` / `bad_args` 原样还原到信封上，页面按码说原因。
+     */
+    'backup.inspect': async (args) => inspectBackup(args?.archivePath),
+
+    /**
+     * 载入一份归档。`args: { account, archivePath }` → `{ taskId, task }`。
+     * 载入到哪由**这里**决定（`backupDirFor(account)`）；账号与清单对不上时任务记 `failed`
+     * （`backup_account_mismatch`，目标目录一个字都不写）。
+     */
+    'backup.load': async (args, ctx) => {
+      const engine = ctx?.backup ?? backups()
+      const account = args?.account
+      if (typeof account !== 'string' || !account.trim()) {
+        throw badArgs(
+          `缺少账号：收到 ${typeof account === 'string' ? (account || '（空）') : String(account)}`,
+          '先在页面上选一个微信账号，再载入。',
+        )
+      }
+      const taskId = engine.startLoad(account, {
+        archivePath: args?.archivePath,
+        dir: backupDirFor(account),
+      })
+      return { taskId, task: engine.status(taskId) }
+    },
+
+    /** 一个备份任务。`args: { taskId }` → `{ task }`；不认识就是 `backup_task_missing`（抛）。 */
+    'backup.task': async (args, ctx) => backupView(args?.taskId, ctx),
+
+    /** 备份任务表（最新在前）。`args: {}` → `{ tasks }`。 */
+    'backup.list': async (_args, ctx) => ({ tasks: (ctx?.backup ?? backups()).list() }),
+
+    /**
+     * 取消。`args: { taskId }` → `{ task }`；已经做完的结论不变。
+     * 取消之后才写完的那份归档由 `backupTask` 删掉（不留一份「看着完整」的）。 */
+    'backup.cancel': async (args, ctx) => ({ task: (ctx?.backup ?? backups()).cancel(args?.taskId) }),
+
     // —— AI Agent 页（Task 16）：把一段范围投递给一个**真的** DSH 会话。 ——
     //
     // 这一页不渲染消息：它只决定「让哪条会话去读哪一段」，之后的对话在 DSH 里进行。
@@ -686,6 +785,16 @@ export function createLiveRpc({ sidecar, callJson, log, cache, agentBridge } = {
     },
     setExport(engine) {
       exporting = engine
+    },
+    /**
+     * 备份任务中心：惰性建，所以这里给取值器。**测试要预先塞一个**（`setBackup`）——
+     * 否则创建备份会一路写进真实的 `live-cache` 与 `~/Documents/微信 Live/`。
+     */
+    get backup() {
+      return backing
+    },
+    setBackup(engine) {
+      backing = engine
     },
   }
 }

@@ -13,6 +13,7 @@ import { WechatPage, ChatIcon } from '../settings/index.js'
 import { Component as FootprintPage } from './pages/footprint/index.js'
 import { Component as ExportPage } from './pages/export/index.js'
 import { Component as AiPage } from './pages/ai/index.js'
+import { Component as BackupPage } from './pages/backup/index.js'
 import { openTheater, theaterContent } from './shell/theater.js'
 
 const STYLE_MARK = 'wechat-live'
@@ -65,6 +66,12 @@ const plugin = {
    * 这一页**不改任何原有座位**：`export` 那一页有别的任务在改，所以新字段只加在这里。
    */
   ai: AiPage,
+  /**
+   * 测试钩子：数据库备份页的**组件本身**（身上挂着 `BACKUP_TEST_HOOKS`）。
+   * 与 `footprint` / `exportPage` / `ai` 同一条理由：冒烟拿到的页面树是**已展开**的，
+   * 「任务长什么样」「清单摘要长什么样」只能按值单独渲染，组件本身只能从产物里拿。
+   */
+  backupPage: BackupPage,
   /**
    * 测试钩子：整屏层的模块级 store（`shell/theater.js` 的 `openTheater` / `theaterContent`）。
    *
