@@ -507,14 +507,118 @@ function bodyWith(overrides = {}) {
       id: 'backup-2',
       kind: 'load',
       state: 'done',
-      result: { added: 5, existed: 2, skipped: 3, skippedFiles: ['media/a', 'media/b', 'media/c'], skippedReasons: { 没含媒体: 3 } },
+      result: {
+        outcome: 'restored',
+        message: '载入了 5 个文件；另外 2 个已经在里面、原样没动。这份备份不含媒体：目标里现有的 3 个媒体文件这次没动，也还在。',
+        added: 5,
+        existed: 2,
+        newer: 0,
+        leftAlone: 3,
+        skipped: 0,
+        leftAloneFiles: ['media/a', 'media/b', 'media/c'],
+        leftAloneReasons: { '这份备份不含媒体': 3 },
+        skippedFiles: [],
+        skippedReasons: {},
+      },
     }),
     busy: false,
     onCancel: () => {},
     onReveal: () => {},
   })
-  assert.match(textOf(loadDone), /已载入：新增 5、已存在 2、跳过 3/u)
-  assert.match(textOf(loadDone), /跳过 3 个：这份备份不含媒体/u)
+  assert.match(textOf(loadDone), /已载入：新增 5、已存在 2/u)
+  // C1：结论那句话**原样照抄 Host**（页面不自己拼），不再把 `skipped`（归档里跳过的条目数）
+  // 混进「已载入」那一行。
+  assert.match(textOf(loadDone), /载入了 5 个文件/u)
+  assert.match(textOf(loadDone), /另外 2 个已经在里面/u)
+  // C6：没碰的那些是「目标里已有的媒体」，说它们是**留着**的，不说是「本来就没在里面」。
+  assert.match(textOf(loadDone), /这次没动 3 个目标里已有的文件/u)
+  assert.doesNotMatch(textOf(loadDone), /本来就没在里面/u)
+
+  // C1：`added: 0` 不许画成「已载入：新增 0」——那句话必须说「什么都没变」。
+  const unchanged = renderHook('BackupTaskRow', {
+    task: task({
+      id: 'backup-3',
+      kind: 'load',
+      state: 'done',
+      result: {
+        outcome: 'unchanged',
+        message: '什么都没变：这份备份里的 3 个文件已经在里面了（载入不覆盖本地文件，本地可能比备份新）。',
+        added: 0,
+        existed: 3,
+        newer: 0,
+        leftAlone: 0,
+        skipped: 0,
+        leftAloneFiles: [],
+        leftAloneReasons: {},
+        skippedFiles: [],
+        skippedReasons: {},
+      },
+    }),
+    busy: false,
+    onCancel: () => {},
+    onReveal: () => {},
+  })
+  assert.match(textOf(unchanged), /已载入：什么都没变/u, 'added: 0 必须单独说「什么都没变」')
+  assert.match(textOf(unchanged), /什么都没变：这份备份里的 3 个文件已经在里面了/u, '那一句原样画出来')
+  assert.doesNotMatch(textOf(unchanged), /新增 0/u, '「新增 0」看起来像成功，其实什么也没做')
+
+  // C1：载入的**确认**（「这份比你手上的旧」）：确认框里两个按钮都在。
+  const confirm = renderHook('InspectPanel', {
+    path: 'C:\\x\\live-backup.tar.gz',
+    inspect: {
+      status: 'ready',
+      manifest: {
+        account: 'wxid_me',
+        createdAt: '2026-11-01T08:00:00.000Z',
+        includesMedia: false,
+        counts: { files: 3, media: 0, bytes: 120 },
+      },
+      archive: { path: 'C:\\x\\live-backup.tar.gz' },
+      error: null,
+      path: 'C:\\x\\live-backup.tar.gz',
+    },
+    loading: false,
+    onEdit: () => {},
+    onInspect: () => {},
+    onLoad: () => {},
+    loadBusy: false,
+    newestAt: null,
+    confirmLoad: null,
+  })
+  // 没有「更新」的信息时不吓人：不许冒出那条警告。
+  assert.equal(byData(confirm, 'data-warn', 'older').length, 0, '没有对比信息就别瞎说「比你手上的旧」')
+
+  // 有了对比信息：警告与两个按钮都要在。
+  let confirmed = 0
+  const stale = renderHook('InspectPanel', {
+    path: 'C:\\x\\live-backup.tar.gz',
+    inspect: {
+      status: 'ready',
+      manifest: {
+        account: 'wxid_me',
+        createdAt: '2026-11-01T08:00:00.000Z',
+        includesMedia: false,
+        counts: { files: 3, media: 0, bytes: 120 },
+      },
+      archive: { path: 'C:\\x\\live-backup.tar.gz' },
+      error: null,
+      path: 'C:\\x\\live-backup.tar.gz',
+    },
+    loading: false,
+    onEdit: () => {},
+    onInspect: () => {},
+    onLoad: () => {},
+    loadBusy: false,
+    newestAt: '2026-11-20T09:00:00.000Z',
+    confirmLoad: { asked: true, text: '这份备份比当前缓存旧，仍然载入？', onConfirm: () => { confirmed += 1 }, onCancel: () => {} },
+  })
+  assert.match(textOf(stale), /比这份备份新/u, '清单比手上旧时必须当场说')
+  assert.equal(byData(stale, 'data-confirm', 'load').length, 1, '要有二次确认')
+  const yes = byData(stale, 'data-action', 'load-confirm')[0]
+  assert.ok(yes, '确认框里要有「仍然载入」')
+  assert.ok(byData(stale, 'data-action', 'load-cancel')[0], '确认框里要有「先不载入」')
+  yes.props.onClick()
+  assert.equal(confirmed, 1, '点「仍然载入」才真的往下走')
 }
 
 // 5) 点「创建备份」：真的发 `backup.create`，`includeMedia` 跟着开关走。

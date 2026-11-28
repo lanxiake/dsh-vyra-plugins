@@ -65,7 +65,10 @@ export function taskNote(task) {
   if (state === 'done') {
     if (task?.kind === 'load') {
       const result = task.result ?? {}
-      return `已载入：新增 ${Number(result.added) || 0}、已存在 ${Number(result.existed) || 0}、跳过 ${Number(result.skipped) || 0}`
+      // **平局（一个都没新增）单独说**：以前这里画成「已载入：新增 0、已存在 3、跳过 0」，
+      // 看着像「成功了」，其实什么都没发生（评审 C1）。话由 Host 给，这里照抄。
+      if (result.outcome === 'unchanged') return '已载入：什么都没变'
+      return `已载入：新增 ${Number(result.added) || 0}、已存在 ${Number(result.existed) || 0}`
     }
     return '备份完成'
   }
@@ -88,14 +91,42 @@ export function sizeLabel(bytes) {
 }
 
 /** ISO 时间 → 本地可读；读不出来就原样给（不编一个「刚刚」）。 */
-export function timeLabel(value) {
-  if (typeof value !== 'string' || !value) return '时间未知'
+export function timeLabel(value) {  if (typeof value !== 'string' || !value) return '时间未知'
   const at = Date.parse(value)
   if (Number.isNaN(at)) return value
   const date = new Date(at)
   const pad = (n) => String(n).padStart(2, '0')
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} `
     + `${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+/** 两份时间谁新：返回 `'older' | 'newer' | null`（读不出来就是 `null`，不猜）。 */
+export function compareAge(archiveAt, newestAt) {
+  const a = Date.parse(String(archiveAt ?? ''))
+  const b = Date.parse(String(newestAt ?? ''))
+  if (Number.isNaN(a) || Number.isNaN(b)) return null
+  return a < b ? 'older' : 'newer'
+}
+
+/**
+ * 当前缓存「最近一次写入」是什么时候——**从任务表里推**，不额外读盘。
+ *
+ * 任务表里只有一份已经做好的备份时，它自己的清单时间就说明「这份缓存最后一次被打包」的时刻；
+ * 没有这份信息时返回 `null`（页面就不说「比你手上的旧」——不猜）。
+ *
+ * 为什么这么绕：载入的目标是 `backupDirFor(account)`（当前账号的缓存），而缓存里文件的 mtime
+ * 页面拿不到（Host 没把它交出来）。取「已知最近一次打包时间」是**保守**的：它只会让这句提醒
+ * 少说几次，不会让一句**错**的提醒多出来。
+ */
+export function newestWriteAt(tasks) {
+  let newest = null
+  for (const task of Array.isArray(tasks) ? tasks : []) {
+    if (task?.kind !== 'create' || task.state !== 'done') continue
+    const at = String(task.manifest?.createdAt ?? '')
+    if (Number.isNaN(Date.parse(at))) continue
+    if (newest === null || Date.parse(at) > Date.parse(newest)) newest = at
+  }
+  return newest
 }
 
 /** 清单摘要那一行：这是谁的备份、什么时候做的、里面有什么。 */
@@ -162,9 +193,12 @@ export function CreatePanel({ includeMedia, busy, onToggleMedia, onCreate }) {
 }
 
 /** 「选择一份备份」：手填路径 → 校验 → 清单摘要 → 载入。 */
-export function InspectPanel({ path, inspect, loading, onEdit, onInspect, onLoad, loadBusy }) {
+export function InspectPanel({ path, inspect, loading, onEdit, onInspect, onLoad, loadBusy, newestAt, confirmLoad }) {
   const view = settle(inspect, { status: 'idle', manifest: null, error: null, archive: null })
   const summary = view.status === 'ready' ? manifestSummary(view.manifest) : null
+  // 「这份比你现在手上的旧吗」：清单时间与**当前缓存**最近的一次写入比。
+  // 生产路径上载入的目标就是当前账号的缓存，所以这句话说的正是「你将要拿到的会不会比现在更旧」。
+  const stale = summary && newestAt ? compareAge(summary.createdAt, newestAt) : null
   return h('section', { className: 'wl-bk-panel', 'data-panel': 'inspect' },
     h('h3', { className: 'wl-bk-title' }, '载入一份备份'),
     h('label', { className: 'wl-bk-field' },
@@ -204,8 +238,36 @@ export function InspectPanel({ path, inspect, loading, onEdit, onInspect, onLoad
         view.archive?.path
           ? h('p', { className: 'wl-bk-summary-path', 'data-archive': view.archive.path }, String(view.archive.path))
           : null,
+        // **「比你手上的旧」必须当场说**（评审 C1）：本地缓存最近一次写入比这份备份晚，
+        // 载入之后那些更新的文件**不会被覆盖**——用户会以为回到了备份那一刻，其实停在后来。
+        stale === 'older'
+          ? h('p', { className: 'wl-bk-summary-warn', 'data-warn': 'older' },
+            `注意：当前缓存里最近一次写入是 ${timeLabel(newestAt)}，比这份备份新——`
+            + '载入只补缺，那些更新过的文件不会被覆盖，你会停在它们现在的版本上。')
+          : null,
         h('p', { className: 'wl-bk-note' },
           '载入**只补缺**：目标里已经有的文件算「已存在」，原样不动——本地缓存可能比备份更新。'))
+      : null,
+    // 二次确认：**只有真的可能弄丢东西时才要**。
+    //   - 「比手上的旧」：confirmLoad 会真问一次（用户点了「确定」才交出任务）；
+    //   - 「一个都不会新增」在点下去**之前**是算不出来的（要读目标目录），所以不在这一层拦：
+    //     载入完成之后由任务行把那句话原样画出来（`taskNote` 的「什么都没变」）。
+    confirmLoad && confirmLoad.asked === true
+      ? h('div', { className: 'wl-bk-confirm', 'data-confirm': 'load' },
+        h('p', { className: 'wl-bk-confirm-title' }, confirmLoad.text ?? '这份备份比你现在手上的旧，仍然载入？'),
+        h('div', { className: 'wl-bk-actions' },
+          h('button', {
+            type: 'button',
+            className: 'wl-button wl-button-primary',
+            'data-action': 'load-confirm',
+            onClick: () => confirmLoad.onConfirm(),
+          }, '仍然载入'),
+          h('button', {
+            type: 'button',
+            className: 'wl-button',
+            'data-action': 'load-cancel',
+            onClick: () => confirmLoad.onCancel(),
+          }, '先不载入')))
       : null)
 }
 
@@ -215,7 +277,7 @@ export function BackupTaskRow({ task, busy, onCancel, onReveal }) {
   const tone = TASK_TONE[state] ?? 'muted'
   const kind = task?.kind === 'load' ? '载入' : '备份'
   const summary = task?.kind === 'create' && state === 'done' ? manifestSummary(task.manifest) : null
-  const skipped = Array.isArray(task?.result?.skippedFiles) ? task.result.skippedFiles : []
+  const leftAlone = Array.isArray(task?.result?.leftAloneFiles) ? task.result.leftAloneFiles : []
   return h('div', { className: 'wl-bk-task', 'data-task': task?.id, 'data-state': state, 'data-kind': task?.kind ?? '' },
     h('div', { className: 'wl-bk-task-head' },
       h('span', { className: 'wl-bk-task-title' }, `${kind} · ${task?.account ?? ''}`),
@@ -236,8 +298,16 @@ export function BackupTaskRow({ task, busy, onCancel, onReveal }) {
       ? h('p', { className: 'wl-bk-task-line', 'data-archive': task.archivePath ?? '' },
         `${task.archivePath}（${sizeLabel(task.archiveBytes)}）· ${summary.line}`)
       : null,
-    task?.kind === 'load' && state === 'done' && skipped.length > 0
-      ? h('p', { className: 'wl-bk-task-line' }, `跳过 ${skipped.length} 个：这份备份不含媒体，它们本来就没在里面`)
+    // 载入的结论**原样照抄 Host 那句话**（评审 C1）：`added: 0` 时说「什么都没变」，
+    // 目标里有比备份新的文件时说「没有覆盖」。页面不自己拼——两处各说一种，迟早对不上。
+    task?.kind === 'load' && state === 'done' && task?.result?.message
+      ? h('p', { className: 'wl-bk-task-line', 'data-result': 'message' }, String(task.result.message))
+      : null,
+    // **没碰的**东西单独说：以前这里借 `skippedFiles` 说「它们本来就没在里面」，
+    // 而它数的是**目标里已有的媒体**——那些文件明明就在，只是这份备份不含它们（评审 C6）。
+    task?.kind === 'load' && state === 'done' && leftAlone.length > 0
+      ? h('p', { className: 'wl-bk-task-line', 'data-result': 'left-alone' },
+        `这次没动 ${leftAlone.length} 个目标里已有的文件（这份备份不含媒体，它们还在）`)
       : null,
     h('div', { className: 'wl-bk-task-actions' },
       state === 'running'
@@ -274,7 +344,7 @@ export function BackupTaskList({ tasks, busy, onCancel, onReveal }) {
 }
 
 /** 页面主体：那句话 + 创建 + 载入 + 任务。 */
-export function BackupBody({ stage, state, actions, includeMedia, path, inspect, tasks }) {
+export function BackupBody({ stage, state, actions, includeMedia, path, inspect, tasks, newestAt, confirmLoad }) {
   return h('div', { className: 'wl-bk', 'data-stage': stage },
     h(SnapshotNotice),
     stage === 'no-account'
@@ -302,6 +372,8 @@ export function BackupBody({ stage, state, actions, includeMedia, path, inspect,
           onInspect: actions.inspect,
           onLoad: actions.load,
           loadBusy: state.loadBusy === true,
+          newestAt: newestAt ?? null,
+          confirmLoad: confirmLoad ?? null,
         }),
         h('section', { className: 'wl-bk-panel wl-bk-panel-tasks', 'data-panel': 'tasks' },
           h('h3', { className: 'wl-bk-title' }, '任务'),
@@ -348,17 +420,22 @@ export function Component() {
   const [rawPath, setPath] = useState()
   const [includeMedia, setIncludeMedia] = useState(false)
   const [reloadAt, setReloadAt] = useState(0)
+  // 「这份比手上的旧，仍然载入？」——点了「仍然载入」才置 true，交完任务就清回去。
+  const [confirmedLoad, setConfirmedLoad] = useState()
+  const [confirmLoad, setConfirmLoad] = useState()
 
-  // 换号：任务表里的东西是**上一个号**的，清单也是——全部清掉（别让人以为能载到新号里）。
-  const taskAccount = tasks.account
-  useEffect(() => {
-    if (!active) return
-    if (taskAccount && taskAccount !== active) {
-      setTasks(INITIAL_TASKS)
-      setInspect(INITIAL_INSPECT)
-      setPath('')
-    }
-  }, [active, taskAccount])
+    // 换号：任务表里的东西是**上一个号**的，清单也是——全部清掉（别让人以为能载到新号里）。
+    const taskAccount = tasks.account
+    useEffect(() => {
+      if (!active) return
+      if (taskAccount && taskAccount !== active) {
+        setTasks(INITIAL_TASKS)
+        setInspect(INITIAL_INSPECT)
+        setPath('')
+        setConfirmLoad(null)
+        setConfirmedLoad(false)
+      }
+    }, [active, taskAccount])
 
   // —— 任务表：进来读一次，然后一直轮询（Host 在后台打包） ——
   useEffect(() => {
@@ -445,6 +522,18 @@ export function Component() {
     // 用输入框里当下的值会在「校验完又改了一次路径」时载错文件。
     const archivePath = inspect.path || inspect.archive?.path
     if (!archivePath) return
+    // **比手上的旧 → 先问一句**（评审 C1）：载入只补缺，那些更新过的文件不会被覆盖，
+    // 用户却以为回到了备份那一刻。这句话不弹就问下去，就是「静默降级」。
+    const newest = newestWriteAt(tasks.tasks)
+    if (compareAge(inspect.manifest?.createdAt, newest) === 'older' && !confirmedLoad) {
+      setConfirmLoad({
+        asked: true,
+        text: `这份备份是 ${timeLabel(inspect.manifest.createdAt)} 做的，比当前缓存最近一次写入`
+          + `（${timeLabel(newest)}）旧。载入之后，更新过的那些文件不会被覆盖——仍然载入？`,
+      })
+      return
+    }
+    setConfirmLoad(null)
     setPage((previous) => ({ ...settle(previous, INITIAL_PAGE), loadBusy: true, note: '' }))
     void (async () => {
       try {
@@ -463,7 +552,7 @@ export function Component() {
         }))
       }
     })()
-  }, [active, inspect, refreshTasks])
+  }, [active, inspect, refreshTasks, tasks.tasks, confirmedLoad])
 
   const cancel = useCallback((taskId) => {
     setPage((previous) => ({ ...settle(previous, INITIAL_PAGE), busy: true }))
@@ -513,10 +602,25 @@ export function Component() {
       setPath(String(value ?? ''))
       // 路径一改，上一份的清单就作废——载入按钮跟着锁回去。
       setInspect(INITIAL_INSPECT)
+      setConfirmLoad(null)
+      setConfirmedLoad(false)
     },
     create,
     inspect: inspectNow,
     load,
+    // 二次确认上的两个按钮：确认之后**再走一次** load（这一回 `confirmedLoad` 已置 true）。
+    confirmLoad: confirmedLoad ? {
+      asked: true,
+      text: confirmLoad?.text,
+      onConfirm: () => {
+        setConfirmedLoad(true)
+        setConfirmLoad(null)
+      },
+      onCancel: () => {
+        setConfirmLoad(null)
+        setPage((previous) => ({ ...settle(previous, INITIAL_PAGE), note: '没有载入。' }))
+      },
+    } : (confirmLoad ?? null),
     cancel,
     reveal,
   }
@@ -538,6 +642,8 @@ export function Component() {
       path: String(rawPath ?? ''),
       inspect,
       tasks,
+      newestAt: newestWriteAt(tasks.tasks),
+      confirmLoad: actions.confirmLoad,
     }))
 }
 

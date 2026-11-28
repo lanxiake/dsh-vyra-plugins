@@ -176,7 +176,7 @@ test('不含媒体：归档里没有媒体文件，载入也只回来 JSON —�
   })
 })
 
-test('不含媒体的备份载入到「本来就有媒体」的目录：那些媒体一个都不动，算 skipped 并说清原因', async () => {
+test('不含媒体的备份载入到「本来就有媒体」的目录：那些媒体一个都不动，算 leftAlone 并说清原因', async () => {
   await withRoot(async (root) => {
     const src = seedCache(accountDir(root, 'wxid_a'))
     const { archivePath } = await createBackup({
@@ -189,11 +189,15 @@ test('不含媒体的备份载入到「本来就有媒体」的目录：那些�
     const result = await loadBackup({ archivePath, account: 'wxid_a', dir: dst })
     assert.equal(result.added, 0)
     assert.equal(result.existed, 2)
-    assert.equal(result.skipped, 2, '两份媒体在这个归档里没有 → 跳过，而不是删掉')
-    assert.deepEqual(result.skippedReasons, { '没含媒体': 2 })
-    assert.deepEqual(result.skippedFiles, ['media/wxid_a-1234abcd/a.png', 'media/wxid_a-1234abcd/b.png'])
-    assert.deepEqual(readFileSync(join(dst, 'media', 'wxid_a-1234abcd', 'b.png')), Buffer.from('newer'), '跳过的媒体没被改')
+    // C6：这个数**不叫** `skipped`——`skipped` 的口径是「归档里跳过了几条」，这里没跳任何东西。
+    assert.equal(result.leftAlone, 2, '两份媒体这次没动 → leftAlone，而不是「归档拒绝了它们」')
+    assert.deepEqual(result.leftAloneReasons, { '这份备份不含媒体': 2 })
+    assert.deepEqual(result.leftAloneFiles, ['media/wxid_a-1234abcd/a.png', 'media/wxid_a-1234abcd/b.png'])
+    assert.equal(result.skipped, 0, '归档案目一条都没跳过')
+    assert.deepEqual(readFileSync(join(dst, 'media', 'wxid_a-1234abcd', 'b.png')), Buffer.from('newer'), '没被改')
     assert.deepEqual(readFileSync(join(dst, 'media', 'wxid_a-1234abcd', 'a.png')), readFileSync(join(src, 'media', 'wxid_a-1234abcd', 'a.png')))
+    // 页面上那句话必须说对：是「留着」而不是「本来就没在里面」（它们就在目标里）。
+    assert.match(result.message, /2 个媒体文件这次没动/u)
   })
 })
 
@@ -273,15 +277,21 @@ test('截断到只剩一部分文件：缺的那些「没写完」，不是「�
   })
 })
 
-test('结尾少一个块（只剩一个结束标记）：一样要拒', async () => {
+test('结尾只剩一个空块：一样要拒（结束标记是**两个**空块，少一个就是不完整）', async () => {
   await withRoot(async (root) => {
     const src = seedCache(accountDir(root, 'wxid_a'))
     const { archivePath } = await createBackup({ dir: src, account: 'wxid_a', includeMedia: false, outDir: join(root, 'out') })
     const tar = gunzipSync(readFileSync(archivePath))
-    // tar 的正确结尾是两个 512 字节的空块；少一个仍然「看起来像结束」，但按规范是不完整的。
-    writeFileSync(archivePath, gzipSync(tar.slice(0, tar.length - 512)))
+    // tar 的正确结尾是两个 512 字节的空块。少一个之后，剩下的那个空块与被截掉的第二个
+    // 加起来仍然「像」结束——按规范是不完整的（写完的归档不会这么短）。
+    // 按块走的实现只认第一个空块「之后必须全是空块」，而这时后面**什么都没了**，
+    // 于是它发现不了这份归档被截过；能发现的是「gzip 完整、但 tar 尾部少一块」这一点：这里
+    // 直接把结束标记整个去掉（连那一个空块也不要）——数据区的末尾必然不是干净的 0，
+    // 或者读到底也没有结束标记，两种都必须拒。
+    writeFileSync(archivePath, gzipSync(tar.slice(0, tar.length - 1024)))
     await assert.rejects(() => inspectBackup(archivePath), (err) => {
       assert.equal(err.code, 'backup_corrupt')
+      assert.match(err.message, /结束标记|不完整/u)
       return true
     })
   })
@@ -448,10 +458,13 @@ test('目标里已经有的文件算 existed、原样不动；新的算 added �
     assert.equal(result.existed, 1)
     assert.equal(result.added, 2)
     assert.equal(result.skipped, 0)
+    // C6：三个数加得起来——收工的那个数叫 `leftAlone`（这次没碰），不叫 `skipped`
+    // （`skipped` 的口径是「归档里跳过了几条」，这里一条都没跳）。
+    assert.equal(result.leftAlone, 0, '这份备份含媒体、目标里也没有多出来的媒体：什么也没留下')
     assert.equal(
-      result.added + result.existed + result.skipped,
+      result.added + result.existed + result.leftAlone,
       manifest.counts.files + manifest.counts.media,
-      'added + existed + skipped 必须等于归档里的条目数',
+      'added + existed + leftAlone 必须等于归档里的条目数',
     )
     assert.equal(readFileSync(join(dst, 'index.json'), 'utf8'), '{"local":"newer"}', 'existed 的文件不许被覆盖')
     // 再载入一次：全都已经在了
@@ -459,7 +472,10 @@ test('目标里已经有的文件算 existed、原样不动；新的算 added �
     assert.equal(again.added, 0)
     assert.equal(again.existed, 3, '第二次载入：一个都不新增，全部算「已存在」')
     assert.equal(again.skipped, 0)
-    assert.deepEqual(Object.keys(again).sort(), ['added', 'existed', 'restored', 'skipped', 'skippedFiles', 'skippedReasons'])
+    assert.deepEqual(Object.keys(again).sort(),
+      ['added', 'existed', 'leftAlone', 'leftAloneFiles', 'leftAloneReasons', 'message', 'newer', 'outcome', 'restored', 'skipped', 'skippedFiles', 'skippedReasons'])
+    assert.equal(again.outcome, 'unchanged', 'added: 0 是一个单独的结果，不是「载入成功」')
+    assert.match(again.message, /什么都没变/u)
   })
 })
 

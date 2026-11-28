@@ -3824,6 +3824,32 @@ button.wl-grid-tile:focus-visible {
   word-break: break-all;
 }
 
+/* 「这份比你手上的旧」——警告，不是提示：用状态的警示色，别混进正文。 */
+.wl-bk-summary-warn {
+  margin: 0;
+  color: var(--dsw-alias-state-warn-primary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* 二次确认（仍然载入 / 先不载入）。 */
+.wl-bk-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--dsw-alias-state-warn-primary);
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-secondary);
+}
+
+.wl-bk-confirm-title {
+  margin: 0;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
 .wl-bk-tasks {
   display: flex;
   flex-direction: column;

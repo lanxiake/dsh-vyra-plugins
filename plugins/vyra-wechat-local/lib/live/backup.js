@@ -56,6 +56,7 @@ import {
 } from 'node:fs'
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { gunzipSync, gzipSync } from 'node:zlib'
+import { TASK_STATES as EXPORT_TASK_STATES } from './export.js'
 import { liveCacheDir, liveExportRoot } from './paths.js'
 
 /** 本插件认的归档格式标识。 */
@@ -79,6 +80,14 @@ export const CHUNK_BYTES = 64 * 1024
 /** tar 的块大小。 */
 const BLOCK = 512
 
+/**
+ * 任务状态：跑起来了 / 真的做完了 / 被取消 / 失败。**没有第五种**。
+ *
+ * 这里**转发** `export.js` 那一份，而不是另写一套：备份页与导出页的任务中心本来就是一个形状，
+ * 两处各写一份数组，迟早会多出一种只有一边认的状态（评审 C3 点名的「四种状态只写在注释里」）。
+ */
+export const TASK_STATES = EXPORT_TASK_STATES
+
 // ---------------------------------------------------------------------------
 // 错误
 // ---------------------------------------------------------------------------
@@ -101,6 +110,13 @@ function failure(code, detail, suggestion) {
 
 const CORRUPT_HINT = '这个文件可能没写完（磁盘满 / 中途关掉了 DSH）。重新做一份备份，或换一份试试。'
 const ESCAPE_HINT = '这份归档里有一条路径指向了包装外面——它不该出现。别载入它，把它反馈给开发者。'
+
+/** 「被叫停了」不是失败：`runCreate` 看到这个码就当取消处理（不记 `error`）。 */
+function cancelled() {
+  const err = new Error('备份已取消')
+  err.code = 'backup_cancelled'
+  return err
+}
 
 // ---------------------------------------------------------------------------
 // tar：读、写。只做我们自己的归档会用到的形状（普通文件 / 目录 / 符号链接头）。
@@ -194,6 +210,23 @@ export function packTar(files) {
  *
  * 认的 typeflag：`'0'` / `'\0'`（普通文件）、`'5'`（目录）、`'2'`（符号链接，只允许指向
  * 归档内的相对路径——载入时仍然拒，见 `safeEntryPath`）。
+ *
+ * ## 为什么按「块」走，而不是「头 + 声明的大小」
+ *
+ * 旧实现下一个条目的位置是 `at + 512 + ceil(size/512)*512`，而这个 `size` 来自**头里那一串
+ * ASCII**——它没有校验和，数据块里一个字节被改坏，解析器就会在**错的位置**接着读「头」：
+ *
+ * - 大多数情况会撞上一块校验和不对的字节 → 拒（拒得对，但理由是「头部校验和」，不是「数据坏了」）；
+ * - 运气不好（被改的位置恰好让下一个「头」的残余字节凑成了合法校验和）→ 解析器**重新对上**
+ *   后面真的头，条目数与清单仍然相等，于是 `inspectBackup` 报**健康**。
+ *   实测：一份三文件的归档，在 manifest 数据块的 `N - 1536` 处翻一位，旧实现 `ACCEPTED`。
+ *
+ * 所以这里不信任 `size`：**按 512 逐块走**，遇到空块就到归档末尾（第一个空块之后必须全是空块），
+ * 数据区里有非零字节 → 这个条目「整块」不可能是合法头（代码写得再巧也改不出合法校验和）→ 拒。
+ * 同样地，条目之间、结束标记之前的非零块也不再被静默跳过——**任何不属于头的非零块都是坏归档**。
+ *
+ * 代价：本实现不认 ustar 的「数据区里的填充块」（GNU tar 用 `-b` 才会写），
+ * 而这种填充块里的字节与我们的数据混在一起本来就无法区分；本插件的归档（`packTar`）从不写它。
  */
 export function unpackTar(buffer) {
   if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
@@ -209,17 +242,44 @@ export function unpackTar(buffer) {
   const files = new Map()
   let at = 0
   let sawEnd = false
+  /**
+   * 一个条目占的块：头 + 数据补齐到 512（返回下一个头的位置）。
+   *
+   * 数据区里**除这一条的数据之外**的字节必须全是 0（`packTar` 就是这么写的）。有非零字节就说明
+   * 这个条目的「大小」与字节流对不上——它是坏归档，不是可解释的东西（也正是上面那段说明里的
+   * 「数据块翻一位 → 解析重同步」）。
+   */
+  const skipDataBlocks = (headerStart, dataEnd) => {
+    // 数据区里**只有** [headerStart+512, dataEnd) 是这一条的数据，其余一直到 512 对齐的位置都必须
+    // 是 0。注意 `data` 可能本来就占满整块（那就没有「其余」）：所以这里从头对到尾，
+    // 而不是「从第二个块开始」——一块里前后两段各自判断。
+    let next = headerStart + BLOCK
+    while (next < dataEnd) {
+      const from = Math.max(next, dataEnd)
+      const to = next + BLOCK
+      if (!buffer.subarray(from, to).every((byte) => byte === 0)) {
+        throw failure(
+          'backup_corrupt',
+          '归档对不上：有条目的数据区里出现了不属于这一条的数据（多半是被截断过或内容被改坏了）',
+          CORRUPT_HINT,
+        )
+      }
+      next += BLOCK
+    }
+    return next
+  }
   while (at + BLOCK <= buffer.length) {
     const header = buffer.subarray(at, at + BLOCK)
     if (header.every((byte) => byte === 0)) {
-      // 第一个空块之后还必须有第二个空块：这是 tar 的结束标记（少了它就是没写完）。
-      const next = buffer.subarray(at + BLOCK, at + 2 * BLOCK)
-      if (next.length < BLOCK || !next.every((byte) => byte === 0)) {
-        throw failure(
-          'backup_corrupt',
-          '归档不完整：结尾少了 tar 的结束标记（第二个空块）',
-          CORRUPT_HINT,
-        )
+      // 第一个空块就是结束标记：它之后必须**全是**空块（tar 的规矩），否则说明写到一半就停了。
+      for (let next = at + BLOCK; next + BLOCK <= buffer.length; next += BLOCK) {
+        if (!buffer.subarray(next, next + BLOCK).every((byte) => byte === 0)) {
+          throw failure(
+            'backup_corrupt',
+            '归档不完整：结束标记之后还有别的数据（多半是复制 / 下载时被拼坏了）',
+            CORRUPT_HINT,
+          )
+        }
       }
       sawEnd = true
       break
@@ -229,16 +289,18 @@ export function unpackTar(buffer) {
     const name = headerName(header)
     const typeflag = String.fromCharCode(header[156] || 0x30)
     const mode = parseOctal(header.subarray(100, 108), '权限', 0o644)
-    const dataStart = at + BLOCK
-    const dataEnd = dataStart + size
-    if (dataEnd > buffer.length) {
+    const dataEnd = at + BLOCK + size
+    const next = at + BLOCK + Math.ceil(size / BLOCK) * BLOCK
+    if (dataEnd > buffer.length || next > buffer.length) {
       throw failure(
         'backup_corrupt',
-        `归档不完整：条目「${name}」声明 ${size} 字节，但归档里只剩 ${Math.max(0, buffer.length - dataStart)} 字节`,
+        `归档不完整：条目「${name}」声明 ${size} 字节，但归档里只剩 ${Math.max(0, buffer.length - at - BLOCK)} 字节`,
         CORRUPT_HINT,
       )
     }
-    const data = buffer.subarray(dataStart, dataEnd)
+    // 0 字节的文件只占一个头：没有数据区可核。
+    if (size > 0) skipDataBlocks(at, dataEnd)
+    const data = buffer.subarray(at + BLOCK, dataEnd)
     if (typeflag === '1' || typeflag === '2' || typeflag === '3' || typeflag === '4' || typeflag === '6') {
       files.set(name, { type: 'link', mode, data: Buffer.alloc(0) })
     } else if (typeflag === '5') {
@@ -246,7 +308,7 @@ export function unpackTar(buffer) {
     } else {
       files.set(name, { type: 'file', mode, data })
     }
-    at = dataStart + Math.ceil(size / BLOCK) * BLOCK
+    at = next
   }
   if (!sawEnd) {
     throw failure(
@@ -387,6 +449,28 @@ function fileSafe(text) {
   return String(text ?? '').replace(/[<>:"|?*\\/\u0000-\u001f]/g, '_').replace(/^[.\s]+|[.\s]+$/g, '') || 'account'
 }
 
+/**
+ * 归档文件名：`live-backup-<账号段>-<yyyyMMdd-HHmmss>.tar.gz`。
+ *
+ * **只有这一处拼这个形状**：`createBackup` 用它写盘，`isBackupArchiveName` 认它（「缓存目录里
+ * 那几份是我们自己写的归档，不算内容」）。两处各写一套正则，迟早会有一部分归档被当成用户文件。
+ */
+function backupArchiveName(account, ms) {
+  return `live-backup-${fileSafe(account)}-${stamp(ms ?? Date.now())}.tar.gz`
+}
+
+/**
+ * 一条**缓存目录里**的相对路径看起来是不是我们自己写出来的归档（`live-backup-…-<时间>.tar.gz`）。
+ *
+ * 只用来「不算内容」：归档落在缓存目录里时，它（以及**上一份**归档）都不该被打进下一份里。
+ * 认的是本插件自己的命名（`backupArchiveName` 同一套形状），不是「凡是 .tar.gz 都不算」——
+ * 用户自己放在缓存目录里的压缩包是用户的东西，不许替他认定成「我们的」。
+ */
+function isBackupArchiveName(name) {
+  const leaf = String(name).split('/').pop() ?? ''
+  return /^live-backup-.+-\d{8}-\d{6}\.tar\.gz$/u.test(leaf)
+}
+
 // ---------------------------------------------------------------------------
 // 创建
 // ---------------------------------------------------------------------------
@@ -416,7 +500,11 @@ function writeArchive(archivePath, files) {
 
 /**
  * 列一个账号缓存目录里的东西：`{ files: [...], media: [...] }`（相对路径，`/` 分隔）。
- * 归档文件自己若落在里面，跳过（不然它会被打进自己）。符号链接一律跳过并计数。
+ *
+ * 归档文件自己若落在里面，**跳过并计数**（`skippedSelf`）：不然它会被打进自己。
+ * 为什么「跳过」这件事要数出来：它跳过了却又不在清单里，`counts.files` 与「目录里真的有几个
+ * 文件」就对不上——而 `added + existed + leftAlone` 是页面要加得起来的三个数（评审 C6）。
+ * 符号链接同样跳过并计数（`symlinks`）。
  */
 function scanAccountDir(dir, { skip }) {
   const files = []
@@ -424,6 +512,7 @@ function scanAccountDir(dir, { skip }) {
   let mediaBytes = 0
   let bytes = 0
   let symlinks = 0
+  let skippedSelf = 0
   const walk = (current, prefix) => {
     let entries
     try {
@@ -447,7 +536,11 @@ function scanAccountDir(dir, { skip }) {
         continue
       }
       if (!entry.isFile()) continue
-      if (skip && resolve(full) === skip) continue
+      // `skip` 是**这次要写出来的那份归档**的绝对路径：它落在缓存目录里时不许被自己打进去。
+      if (skip && resolve(full) === skip) {
+        skippedSelf += 1
+        continue
+      }
       const size = Number(statSync(full).size) || 0
       bytes += size
       if (rel.startsWith(`${MEDIA_DIR}/`)) {
@@ -461,7 +554,7 @@ function scanAccountDir(dir, { skip }) {
   walk(dir, '')
   files.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
   media.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
-  return { files, media, bytes, mediaBytes, symlinks }
+  return { files, media, bytes, mediaBytes, symlinks, skippedSelf }
 }
 
 /**
@@ -474,9 +567,10 @@ function scanAccountDir(dir, { skip }) {
  * @param {string} [options.outDir] 归档落哪；缺省是 `paths.js` 的 `liveExportRoot()`
  * @param {number} [options.now] 只给测试：固定时间
  * @param {(progress: object) => void} [options.onProgress] 进度：`{ phase, done, total, bytes }`
+ * @param {() => boolean} [options.shouldStop] 取消信号：每次让出之前问一次，`true` 就**立刻停手**
  * @returns {Promise<{ archivePath: string, manifest: object }>}
  */
-export async function createBackup({ dir, account, includeMedia, outDir, now, onProgress } = {}) {
+export async function createBackup({ dir, account, includeMedia, outDir, now, onProgress, shouldStop } = {}) {
   assertAccount(account)
   if (includeMedia !== undefined && typeof includeMedia !== 'boolean') {
     throw badArgs(
@@ -487,6 +581,25 @@ export async function createBackup({ dir, account, includeMedia, outDir, now, on
   if (typeof dir !== 'string' || !dir) throw badArgs('要备份哪个目录没给（dir）', '从这一页点「创建备份」。')
   const withMedia = includeMedia === true
   const progress = typeof onProgress === 'function' ? onProgress : () => {}
+  const stopRequested = () => {
+    try {
+      return typeof shouldStop === 'function' && shouldStop() === true
+    } catch {
+      return false
+    }
+  }
+  /**
+   * 让出一次事件循环，顺便看一眼「要不要停」。
+   *
+   * 为什么要有它：以前整个 `createBackup` 是**一口气同步跑完**的（全是 `readFileSync` /
+   * `gzipSync`），`startCreate` 返回时任务已经 `done`——页面那颗「取消」（只在 `running` 时画）
+   * 在真实时序里**永远按不到**（评审 C2）。现在**读第一个文件之前**先让出一次：HTTP 轮询、
+   * `cancel()` 于是在打包刚开始时就有机会发生；打包中途每读完一块再让一次。
+   */
+  const breathe = async () => {
+    await new Promise((done) => setImmediate(done))
+    if (stopRequested()) throw cancelled()
+  }
   const at = typeof now === 'function' ? now() : Date.now()
 
   let info
@@ -504,9 +617,21 @@ export async function createBackup({ dir, account, includeMedia, outDir, now, on
   }
 
   const target = typeof outDir === 'string' && outDir ? resolve(outDir) : liveExportRoot()
-  const archivePath = join(target, `live-backup-${fileSafe(account)}-${stamp(at)}.tar.gz`)
+  const archivePath = join(target, backupArchiveName(account, at))
   progress({ phase: 'scan', done: 0, total: 0, bytes: 0 })
+  // 读扫时就把「这份归档自己」跳掉：它写在缓存目录里时不许被当成缓存文件（也不许被打进去，
+  // 否则下一次备份会把上一份归档打进去——一份归档里套着另一份归档）。
   const scan = scanAccountDir(dir, { skip: resolve(archivePath) })
+  // 「跳过自己」按**文件名**再数一次：第一次备份时这份归档还不存在（`skip` 什么也没拦住），
+  // 但缓存里已经躺着**上一份**归档了——它同样不算内容。按名字认，比「恰好等于本次路径」宽一档，
+  // 而宽的这一档正是「上一次的归档」（评审 M13 说的那条没人走到的分支，就在这里被真的走到）。
+  const priorSelf = scan.files.filter((item) => isBackupArchiveName(item.name))
+  if (priorSelf.length > 0) {
+    const drop = new Set(priorSelf.map((item) => item.name))
+    scan.files = scan.files.filter((item) => !drop.has(item.name))
+    scan.bytes -= priorSelf.reduce((sum, item) => sum + item.bytes, 0)
+    scan.skippedSelf += priorSelf.length
+  }
   const picked = withMedia ? [...scan.files, ...scan.media] : [...scan.files]
   if (scan.files.length === 0 && scan.media.length === 0) {
     throw failure(
@@ -539,11 +664,19 @@ export async function createBackup({ dir, account, includeMedia, outDir, now, on
     counts,
   }
   if (scan.symlinks > 0) manifest.skippedLinks = scan.symlinks
+  // 跳过了什么也要写清：`includesMedia` 里没有它们，清单自己就得能解释这个缺口
+  // （否则「清单里的数」与「目录里的数」对不上，谁也说不清少的是什么）。
+  if (scan.skippedSelf > 0) manifest.skippedSelf = scan.skippedSelf
   const files = new Map()
   files.set(MANIFEST_ENTRY, { type: 'file', mode: 0o644, data: Buffer.from(JSON.stringify(manifest, null, 2), 'utf8') })
+  /** 每个条目读出来的**大小**：收尾核对时按目录里**现在**的大小重算一遍清单，用得上。 */
+  const sizes = new Map()
 
   const total = picked.reduce((sum, item) => sum + item.bytes, 0)
   let done = 0
+  // 一上来先让一次：调用方刚交出去的那一瞬间，别人（HTTP 轮询、`cancel()`）得有机会看到
+  // 这个任务「还在跑」——否则它会在同一个 tick 里一路跑到底，取消永远来不及（评审 C2）。
+  await breathe()
   for (const item of picked) {
     const full = join(dir, ...item.name.split('/'))
     // 名字进归档前先过同一道门：`..` 之类的怪名字宁可在这里拒，也不写进一份「载入时会被拒」的归档。
@@ -559,8 +692,11 @@ export async function createBackup({ dir, account, includeMedia, outDir, now, on
       )
     }
     files.set(item.name, { type: 'file', mode: 0o644, data })
+    sizes.set(item.name, data.length)
     done += data.length
     if (done >= total || data.length === 0) progress({ phase: 'pack', done: files.size, total: picked.length + 1, bytes: done })
+    // 每读完一个文件让出一次（让「打包中」这一屏真的能被画出来）。
+    await breathe()
   }
 
   try {
@@ -573,14 +709,61 @@ export async function createBackup({ dir, account, includeMedia, outDir, now, on
     )
   }
   progress({ phase: 'write', done: 0, total: picked.length + 1, bytes: total })
+  // 写盘之前最后问一次：取消之后**不许**在归档目录里留下任何东西。
+  if (stopRequested()) throw cancelled()
   writeArchive(archivePath, files)
 
   // 写完**再量一遍**：文件在、非空、gzip 能完整解开、清单与条目数逐项对得上。
   // 「写完了」不是自己说的，是看出来的（与 `export.js` 同一条规矩）。
   progress({ phase: 'verify', done: picked.length + 1, total: picked.length + 1, bytes: total })
   await inspectBackup(archivePath, { expectAccount: account })
+  assertCacheUnchanged(dir, scan, picked, sizes, archivePath)
   progress({ phase: 'done', done: picked.length + 1, total: picked.length + 1, bytes: total })
   return { archivePath, manifest }
+}
+
+/**
+ * 收尾的第二问：**缓存目录在打包期间没变吗**？
+ *
+ * `inspectBackup` 只能证明「归档与它自己的清单一致」——而清单是**打包开始时**数的。
+ * 如果缓存目录在读到最后一个文件之后、写盘之前又变了（别的页面正往同一条缓存里写，
+ * 这是**没有锁**的现实），归档本身完全自洽，却已经**不是**用户以为的那一份：清单说 3 个、
+ * 内容只有 2 个，`loadBackup` 会照单全收——用户以为自己备份了全部，其实少了一页。
+ *
+ * 所以这里按**现在**的目录重算一遍，与「清单 + 这次实际读到的字节」逐项比：
+ * 数量、字节数、每个条目的大小。任何一项不同就是 `backup_changed`（不是 `backup_corrupt`：
+ * 归档没坏，是**那一刻不该被打包**），页面按码说「重做一份」，而不是给一份看着完整的旧快照。
+ */
+function assertCacheUnchanged(dir, scan, picked, sizes, archivePath) {
+  // 重扫时同样把**这份归档自己**跳掉：它可能就写在缓存目录里（`outDir === dir`），
+  // 否则刚写出来的那一份会让「目录变了」永远成立。
+  const now = scanAccountDir(dir, { skip: resolve(archivePath) })
+  const prior = now.files.filter((item) => isBackupArchiveName(item.name))
+  const nowFiles = new Map(now.files.map((item) => [item.name, item.bytes]))
+  for (const item of now.media) nowFiles.set(item.name, item.bytes)
+
+  // 打包开始时目录里有什么（`scan`**加上**当时跳掉的那几份归档），与现在逐条比名字 + 大小。
+  const before = new Map()
+  for (const item of [...scan.files, ...scan.media]) before.set(item.name, item.bytes)
+  for (const item of prior) before.set(item.name, item.bytes)
+  for (const item of picked) before.set(item.name, sizes.get(item.name) ?? item.bytes)
+
+  const missing = []
+  for (const [name, bytes] of before) {
+    if (!nowFiles.has(name)) missing.push(name)
+    else if (nowFiles.get(name) !== bytes) missing.push(name)
+  }
+  const added = [...nowFiles.keys()].filter((name) => !before.has(name))
+  if (missing.length === 0 && added.length === 0) return
+  const detail = [
+    missing.length > 0 ? `变了或没了：${missing.slice(0, 5).join('、')}` : '',
+    added.length > 0 ? `新出现：${added.slice(0, 5).join('、')}` : '',
+  ].filter(Boolean).join('；')
+  throw failure(
+    'backup_changed',
+    `打包期间缓存变过了（${detail}），这份归档已经不是刚才那一份`,
+    '这一页正好有别的操作在写缓存。等几秒再做一次备份。',
+  )
 }
 
 // ---------------------------------------------------------------------------
@@ -787,17 +970,28 @@ function writeInto(root, name, data) {
 }
 
 /**
- * 把一份归档载入到 `<dir>`（一个账号的缓存目录）。
+ * 载入一份归档，**结论自己说得清**（评审 C1）。
  *
- * 顺序是刻意的：**先校验、再比账号、最后才碰磁盘**。那份校验与账号判定都在 `verify` 里，
- * 所以在拿到确定可信的内容之前，目标目录一个字节都不会变。
+ * 生产路径上「载入」的目标目录（`backupDirFor(account)`）与「创建」的来源目录是**同一个**，
+ * 于是「今天做的备份 → 现在载回当前账号」每个文件都是 `existed`，`added: 0`——什么都没发生。
+ * 更糟的是「清掉缓存、再载一份旧备份」：新写进去几个，没被删的那些**留在旧版本上**，也没人说。
+ * 所以这里不只回三个数，还回：
+ *
+ * - `outcome`：`restored`（真写进去东西）/ `unchanged`（一个都没新增——这句话必须说出来）/
+ *   `noop`（归档里什么也没有）；
+ * - `message`：一句中文，页面**原样**画上去，不自己拼；
+ * - `newer`：目标里比这份备份**新**的文件数（按 mtime 与 `manifest.createdAt` 比）——
+ *   那些文件不会被覆盖（语义仍然是「不覆盖」），但「你手里这份比本地旧」这件事要数出来；
+ * - `leftAlone`：这次**没碰**的东西（这份备份不含媒体时，目标里现有的媒体）。
  *
  * @param {object} options
  * @param {string} options.archivePath
  * @param {string} options.account 现在选的是哪个号（与清单逐字比对）
  * @param {string} options.dir 载入到哪个目录（生产路径是 `liveCacheDir(account)`）
- * @returns {Promise<{ added: number, existed: number, skipped: number,
+ * @returns {Promise<{ outcome: string, message: string, added: number, existed: number,
+ *   newer: number, leftAlone: number, skipped: number,
  *   restored: Array<{ name: string, state: 'added'|'existed', bytes: number }>,
+ *   leftAloneFiles: string[], leftAloneReasons: Record<string, number>,
  *   skippedFiles: string[], skippedReasons: Record<string, number> }>}
  */
 export async function loadBackup({ archivePath, account, dir } = {}) {
@@ -820,10 +1014,22 @@ export async function loadBackup({ archivePath, account, dir } = {}) {
     throw failure('bad_args', `目标不是目录：${root}`, '这个位置被一个同名的文件占着；换一个目录。')
   }
 
+  /**
+   * 这份备份是什么时候做的（毫秒）；清单里没有可用时间就是 `null`（不假装知道）。
+   *
+   * 目标里那份文件的 mtime **严格晚于**这个时刻，才算「比备份新」。为什么不用「留一点余量」：
+   * 「创建 → 立刻载回自己」这个最常见的路径里，文件的 mtime 比 `createdAt` 晚几毫秒，
+   * 而那**根本不是**「后来改过的更新版本」——它就是我们刚刚打进所以一份一模一样的文件。
+   * 要求「严格更晚」正好也把这一种排除掉。
+   */
+  const madeAt = Date.parse(String(checked.manifest.createdAt ?? ''))
+  const madeMs = Number.isFinite(madeAt) ? madeAt : null
+
   const restored = []
   const written = []
   let added = 0
   let existed = 0
+  let newer = 0
   try {
     for (const [name, entry] of checked.entries) {
       const full = inside(root, join(root, ...name.split('/')), name)
@@ -831,6 +1037,8 @@ export async function loadBackup({ archivePath, account, dir } = {}) {
       if (kind === 'file') {
         // 已经有同名文件：算「已存在」，**原样不动**（本地缓存可能比备份更新）。
         existed += 1
+        // 「比这份备份新」要数出来：用户以为自己回到了备份那一刻，其实这几个文件还停在后来。
+        if (madeMs !== null && mtimeOf(full) > madeMs) newer += 1
         restored.push({ name, state: 'existed', bytes: entry.data.length })
         continue
       }
@@ -865,25 +1073,71 @@ export async function loadBackup({ archivePath, account, dir } = {}) {
     throw err
   }
 
-  // `skipped`：这份归档**本来就没有**、所以没动的东西。不含媒体时，是目标里已有的媒体文件数。
-  const skippedFiles = []
+  // `leftAlone`：这次**没碰**的东西——这份备份不含媒体时，目标里现有的那些媒体。
+  // （以前这里叫 `skipped`，但 `skipped` 的口径是「归档里跳过了几条」，两件事被一个数借去
+  // 用，`added + existed + skipped` 就加不出条目数了——评审 C6。）
+  const leftAloneFiles = []
   if (checked.manifest.includesMedia === false) {
-    for (const name of existingMedia(root)) skippedFiles.push(name)
+    for (const name of existingMedia(root)) leftAloneFiles.push(name)
   }
-  const skipped = skippedFiles.length
-  const skippedReasons = skipped > 0 ? { '没含媒体': skipped } : {}
+  const leftAlone = leftAloneFiles.length
+  const leftAloneReasons = leftAlone > 0 ? { '这份备份不含媒体': leftAlone } : {}
 
+  // 这份归档**本来就没有**、所以什么也没动的东西：我们的归档不跳条目，所以这里恒为 0；
+  // 字段留着（页面照抄，口径与 `leftAlone` 分开）。
+  const skippedFiles = []
+  const skipped = skippedFiles.length
+  const skippedReasons = {}
+
+  const outcome = added > 0 ? 'restored' : (restored.length > 0 ? 'unchanged' : 'noop')
   return {
+    outcome,
+    message: loadMessage({ outcome, added, existed, newer, leftAlone, madeAt: checked.manifest.createdAt }),
     added,
     existed,
+    newer,
+    leftAlone,
     skipped,
     restored,
+    leftAloneFiles,
+    leftAloneReasons,
     skippedFiles,
     skippedReasons,
   }
 }
 
-/** 目标目录里现有的媒体文件（相对路径），给 `skipped` 用。 */
+/** 一个文件的 mtime（毫秒）；读不到就算 0（不把「读不出」当成「更新」）。 */
+function mtimeOf(file) {
+  try {
+    return Number(statSync(file).mtimeMs) || 0
+  } catch {
+    return 0
+  }
+}
+
+/** 载入结论的那一句话（页面原样画，不自己拼）。 */
+function loadMessage({ outcome, added, existed, newer, leftAlone, madeAt }) {
+  const when = typeof madeAt === 'string' && !Number.isNaN(Date.parse(madeAt)) ? madeAt : ''
+  const parts = []
+  if (outcome === 'noop') {
+    parts.push('这份备份里没有可载入的文件。')
+  } else if (outcome === 'unchanged') {
+    // **added: 0 必须说出来**：以前这里静默「成功」，载入什么也没做。
+    parts.push(`什么都没变：这份备份里的 ${existed} 个文件已经在里面了（载入不覆盖本地文件，`
+      + '本地可能比备份新）。')
+  } else {
+    parts.push(`载入了 ${added} 个文件${existed > 0 ? `；另外 ${existed} 个已经在里面、原样没动` : ''}。`)
+  }
+  if (newer > 0) {
+    parts.push(`有 ${newer} 个文件比这份备份新，按规矩没有覆盖——它们还是后来的版本${when ? `（这份备份是 ${when} 做的）` : ''}。`)
+  }
+  if (leftAlone > 0) {
+    parts.push(`这份备份不含媒体：目标里现有的 ${leftAlone} 个媒体文件这次没动，也还在。`)
+  }
+  return parts.join('')
+}
+
+/** 目标目录里现有的媒体文件（相对路径），给 `leftAlone` 用。 */
 function existingMedia(root) {
   const dir = join(root, MEDIA_DIR)
   if (!existsSync(dir)) return []
@@ -962,9 +1216,16 @@ export function backupTask({ outDir, now, log } = {}) {
     }
   }
 
-  /** 进度回调 → 任务上的 `progress`（页面只照抄这四个数，不自己估算）。 */
+  /**
+   * 进度回调 → 任务上的 `progress`（页面只照抄这四个数，不自己估算）。
+   *
+   * **取消之后一次都不许再写**：`state` 说「已取消」、`progress.phase` 却还在 `verify` / `done`，
+   * 就是界面自己跟自己打架（评审 C3 实测到过）。取消那一刻由 `cancel()` 把 `phase` 钉成
+   * `cancelled`，之后后台迟到的回调全部丢掉。
+   */
   function track(task, step) {
     if (!step || typeof step !== 'object') return
+    if (task.state !== 'running') return
     task.progress = {
       phase: String(step.phase ?? task.progress.phase),
       done: Number(step.done) || 0,
@@ -993,6 +1254,8 @@ export function backupTask({ outDir, now, log } = {}) {
         includeMedia: task.includeMedia,
         outDir: typeof outDir === 'string' && outDir ? outDir : undefined,
         onProgress: (step) => track(task, step),
+        // 取消信号：`createBackup` 每块让出之前问一次，`true` 就当场停手（不写盘、不留归档）。
+        shouldStop: () => task.state === 'cancelled',
       })
       if (task.state === 'cancelled') {
         // 取消之后才写完的那一份：删掉。不留一份「看着完整」的归档在目录里。
@@ -1012,7 +1275,8 @@ export function backupTask({ outDir, now, log } = {}) {
       doneTasks.add(task.id)
       say(`备份完成：${archivePath}（${described.bytes} 字节）`)
     } catch (err) {
-      if (task.state === 'cancelled') return
+      // 取消是「用户让停」，不是失败：结论留在 `cancelled`，不写 `error`。
+      if (task.state === 'cancelled' || err?.code === 'backup_cancelled') return
       fail(task, err)
     }
   }
@@ -1021,10 +1285,13 @@ export function backupTask({ outDir, now, log } = {}) {
     try {
       const result = await loadBackup({ archivePath, account: task.account, dir })
       task.result = result
-      task.progress = { phase: 'done', done: result.added + result.existed, total: result.added + result.existed + result.skipped, bytes: 0 }
+      const handled = result.added + result.existed
+      const phase = result.outcome === 'unchanged' ? 'unchanged' : 'done'
+      task.progress = { phase, done: handled, total: handled, bytes: 0 }
       task.state = 'done'
       task.finishedAt = clock()
-      say(`载入完成：新增 ${result.added} / 已存在 ${result.existed} / 跳过 ${result.skipped}`)
+      say(`载入完成：新增 ${result.added} / 已存在 ${result.existed} / 留下没动 ${result.leftAlone}`
+        + `${result.outcome === 'unchanged' ? '（什么都没变）' : ''}`)
     } catch (err) {
       fail(task, err)
     }
@@ -1067,6 +1334,8 @@ export function backupTask({ outDir, now, log } = {}) {
     if (typeof dir !== 'string' || !dir) throw badArgs('要备份哪个目录没给（dir）', '从这一页点「创建备份」。')
     // 目录在这里就核一次「在不在它该在的地方」的**形状**：真正读不到由任务自己判（`backup_empty`）。
     const task = make(account, 'create', { includeMedia })
+    // `runCreate` 的第一件事就是 `await createBackup(...)`：它在读第一个文件之前先让出一次
+    // （见 `createBackup` 的 `breathe`），所以这里返回时任务**一定**还是 `running`。
     void runCreate(task, { dir })
     return task.id
   }
@@ -1106,6 +1375,13 @@ export function backupTask({ outDir, now, log } = {}) {
     return view(task)
   }
 
+  /**
+   * 取消。**已经做完的不改结论**（返回那一份）；没做完的停在 `cancelled`——
+   * `cancel()` 之后这里是 `cancelled`，**不会**过一会儿悄悄变成 `done`（与 `export.js` 同一条）。
+   *
+   * 取消那一刻把 `progress.phase` 钉成 `cancelled`：后台哪怕还有一两个回调在飞，`track()` 也会
+   * 直接丢掉（见那里），于是 `state` 与 `progress` 不再互相打架。
+   */
   function cancel(taskId) {
     if (typeof taskId !== 'string' || !tasks.has(taskId)) {
       throw badArgs(`没有这个备份任务：${String(taskId)}`, '刷新页面后再试。')
@@ -1114,6 +1390,8 @@ export function backupTask({ outDir, now, log } = {}) {
     if (task.state === 'running') {
       task.state = 'cancelled'
       task.finishedAt = clock()
+      // 已经读到的进度留着（不是抹掉），只把「正在做什么」那一格换成取消。
+      task.progress = { ...task.progress, phase: 'cancelled' }
       say(`备份任务 ${task.id} 已取消`)
     }
     return view(task)
