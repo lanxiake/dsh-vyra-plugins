@@ -443,7 +443,7 @@ export function createLiveRpc({ sidecar, callJson, log, cache, agentBridge } = {
     /**
      * 长图导出**落盘**那一半。`args: { account, name, data }`，`data` 是 PNG 字节的 base64。
      * 页面那一半只负责画；**落哪、叫什么由这里定**：目录永远来自 `paths.js` 的
-     * `liveExportRoot()`（暂定值，Task 14 改成 `~/Documents/微信 Live/`），名字按
+     * `liveExportRoot()`（定稿为 `~/Documents/微信 Live/`），名字按
      * `export-file.js` 的规则中和。→ `{ path, bytes, fileName }`。
      * 写不进去抛 `export_write_failed`（盘满 / 没权限），页面按码说「没导出成 + 怎么办」。
      *
@@ -486,7 +486,10 @@ export function createLiveRpc({ sidecar, callJson, log, cache, agentBridge } = {
 
     /**
      * 交一个导出任务。`args: { account, talkers, format, media? / includeMedia? / includeFiles?,
-     * names? }` → `{ taskId, formats, formatsUnsupported }`。
+     * since?, until?, names? }` → `{ taskId, formats, formatsUnsupported }`。
+     *
+     * `since` / `until` 是 Unix 秒（闭区间），与 `export.preview` 同一套——**必须原样交下去**：
+     * 页面上选「今天」但这里丢掉了，导出的就是全部历史，而任务照样量磁盘通过、报 `done`。
      *
      * `formats` / `formatsUnsupported` 是**界面要列的那两份清单**：不认的格式标「暂不支持」，
      * 而不是给一个点了会失败的按钮（设计文档 §5.10）。
@@ -498,6 +501,8 @@ export function createLiveRpc({ sidecar, callJson, log, cache, agentBridge } = {
         media: args?.media,
         includeMedia: args?.includeMedia,
         includeFiles: args?.includeFiles,
+        since: args?.since,
+        until: args?.until,
         names: args?.names,
       })
       return {

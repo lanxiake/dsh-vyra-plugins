@@ -1109,6 +1109,37 @@ test('export.save：落在 liveExportRoot()，名字里的 ../ 与盘符都只�
   }
 })
 
+test('export.start：时间范围原样交到任务中心（页面选了「今天」就必须真的只导今天）', async () => {
+  // 交接层最容易丢东西：页面发了 `since/until`，`rpc.js` 不往 `start()` 里传，Host 就按
+  // 「全部历史」导——文件是真的、量磁盘全过、任务报 done，只是不是用户要的那一份。
+  const seen = []
+  const { rpc } = analyticsRpc({})
+  rpc.setExport({
+    start: (account, options) => {
+      seen.push({ account, options })
+      return 'export-1'
+    },
+  })
+  const payload = await callWith(rpc, request({
+    op: 'export.start',
+    args: {
+      account: 'wxid_me',
+      talkers: ['wxid_a'],
+      format: 'md',
+      since: 1_700_000_000,
+      until: 1_700_863_999,
+    },
+  }))
+  assert.equal(payload.ok, true, JSON.stringify(payload))
+  assert.equal(seen.length, 1)
+  assert.equal(seen[0].options.since, 1_700_000_000, 'since 不许在路上丢掉')
+  assert.equal(seen[0].options.until, 1_700_863_999, 'until 不许在路上丢掉')
+  // 没给范围时也原样是 undefined（不自己编一个「全部历史」的哨兵值）
+  await callWith(rpc, request({ op: 'export.start', args: { account: 'wxid_me', talkers: ['wxid_a'], format: 'md' } }))
+  assert.equal(seen[1].options.since, undefined)
+  assert.equal(seen[1].options.until, undefined)
+})
+
 test('export.save：空的 / 认不出的数据与缺账号都是 bad_args（不写一个空文件）', async () => {
   {
     const { rpc } = analyticsRpc({})

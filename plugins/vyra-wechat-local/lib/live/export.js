@@ -151,6 +151,43 @@ export function assertTalkers(talkers) {
 }
 
 /**
+ * 时间范围：`{ since, until }`（Unix 秒，两边都给才算一个范围）→ 归一化后的同一形状。
+ *
+ * **必须原样交给侧车**：`export_chat` 收 `since` / `until`（`create_time >= since`、
+ * `create_time <= until`，闭区间）。以前这一层收下了却不往下传，于是页面上选「今天」
+ * 导出的却是全部历史，而量磁盘全过、任务照报 `done`——**文件是真的，只是不是要的那一份**。
+ * 所以这里宁可 `bad_args` 也不「当作没给」。
+ *
+ * 一个都没给 = 导出全部历史（`{ since: null, until: null }`）。只给一半也是 `bad_args`：
+ * 半截范围多半是页面算错了，静默当成「全部」正是要被杜绝的那一种。
+ */
+export function assertRange({ since, until } = {}) {
+  const empty = (value) => value === undefined || value === null
+  if (empty(since) && empty(until)) return { since: null, until: null }
+  if (empty(since) || empty(until)) {
+    throw badArgs(
+      `时间范围要两端一起给：since=${describe(since)}，until=${describe(until)}`,
+      '在导出页选一个时间范围（或选「全部」），再点导出。',
+    )
+  }
+  for (const [name, value] of [['since', since], ['until', until]]) {
+    if (!Number.isSafeInteger(value) || value <= 0) {
+      throw badArgs(
+        `${name} 必须是正的 Unix 秒（整数）：收到 ${describe(value)}`,
+        '重新选一次时间范围；若反复出现，把这一步反馈给开发者。',
+      )
+    }
+  }
+  if (since >= until) {
+    throw badArgs(
+      `时间范围的起点不能晚于终点：since=${since}，until=${until}`,
+      '重新选一次时间范围。',
+    )
+  }
+  return { since, until }
+}
+
+/**
  * 媒体档位：认 `media` 字符串（`none` / `images` / `files` / `all`），
  * 也认页面那两个开关（`includeMedia` / `includeFiles`）。认不出就 `bad_args`，
  * **不悄悄降成 `none`**——那会导出一份「图都没了」的文件却没人知道。
@@ -210,7 +247,8 @@ export function sessionDirName(name) {
   clean = clean.replace(/^([A-Za-z])_$/, '$1')
   if (!clean) clean = '未命名'
   if (RESERVED.test(clean)) clean = `_${clean}`
-  // `inside()` 是最后一道：中和之后还给不出「根里的一段」，就当场炸，别等写盘。
+  // 这里**只做中和**，不判路径：把这一段变成了根里的哪一段，由 `outputDirFor()` 调
+  // `inside()` 去核（中和规则与那一道门是两道门，不互相担保）。
   return clean
 }
 
@@ -225,7 +263,18 @@ export function outputDirFor(name, { root } = {}) {
   return inside(base, sessionDirName(name))
 }
 
-/** `/a/b` 与 `/a/b/c`：`c` 在 `b` 里面。解析过的绝对路径，`..` 拦不住就炸。 */
+/**
+ * `/a/b` 与 `/a/b/c`：`c` 在 `b` 里面。解析过的绝对路径，`..` 拦不住就炸。
+ *
+ * 导出成 `assertInside` 是**故意的**：`outputDirFor()` 是它唯一的调用方，而 `sessionDirName()`
+ * 已经把 `..`、分隔符、绝对路径全中和掉了——所以从 `outputDirFor()` 那一侧**永远**喂不到
+ * 「逃出根」的形状，这一道门也就永远走不到。没有直接测试的话，整条判定删掉都没人发现
+ * （评审的 M4 就是这么活下来的）。这里把它露出来，让测试**直接**拿一段已经解析过的路径来打。
+ */
+export function assertInside(root, segment) {
+  return inside(root, segment)
+}
+
 function inside(root, segment) {
   const base = resolve(root)
   const full = resolve(join(base, segment))
@@ -313,17 +362,25 @@ function taskFailure(code, detail, suggestion) {
  * `catch` 必须在**这一层**：侧车「有一次什么都没写却回了成功」，所以这里的回包要经过
  * `inspectExport` 重新量一遍磁盘，量不过就抛——失败绝不能变成一句 `ok: true`。
  *
+ * `since` / `until`（Unix 秒）**只在有值时才发**：不给 = 侧车导出全部历史，而发了 `0`
+ * 会被侧车当成「没给」。页面选的时间范围就是靠这两个键走到 `export_chat` 的。
+ *
  * @returns {Promise<object>} 量过的那一份结果（`body` 是正文文件的绝对路径）
  */
-function exportOne({ sidecar, account, talker, dir, format, media }) {
+function exportOne({ sidecar, account, talker, dir, format, media, since, until }) {
+  const args = {
+    account,
+    talker,
+    out_dir: dir,
+    format,
+    media,
+  }
+  if (Number.isSafeInteger(since) && since > 0 && Number.isSafeInteger(until) && until > 0) {
+    args.since = since
+    args.until = until
+  }
   return Promise.resolve()
-    .then(() => sidecar.rawCall('export_chat', {
-      account,
-      talker,
-      out_dir: dir,
-      format,
-      media,
-    }))
+    .then(() => sidecar.rawCall('export_chat', args))
     .then(payloadOf)
     .then((payload) => {
       if (payload && payload.ok === false) throw failureError(payload, '导出')
@@ -349,6 +406,34 @@ function candidatePaths(dir, item) {
   const out = [resolve(base, ...parts)]
   if (parts.length > 1 && parts[0] === basename(base)) out.push(resolve(base, '..', ...parts))
   return [...new Set(out)]
+}
+
+/**
+ * 侧车把媒体放在哪一层：**真实布局**是 `<out_dir>/<会话名>/assets/`（`exportcore._write_session`
+ * 先 `session_subdir()` 再在它下面建 `assets` / `files`），而回包里报的是一个相对路径
+ * （`会话/assets`、`assets`，或者 `<out_dir>/会话/assets` 这种绝对路径）。两种都认：
+ * 一条在报出的位置上量，一条在 `<out_dir>/<会话名>/` 下量（与 `candidatePaths` 同一套做法）。
+ */
+function mediaSizes(dir, result) {
+  const parts = []
+  const listed = Array.isArray(result?.files_written) ? result.files_written.slice() : []
+  for (const item of listed) {
+    if (typeof item === 'string' && item) parts.push(...String(item).replace(/\\/g, '/').split('/').filter(Boolean))
+  }
+  const near = parts.find((part) => part === ASSET_DIR || part === FILE_DIR) ?? ''
+  const session = typeof result?.session === 'string' && result.session ? result.session : ''
+  const sessionName = session ? sessionDirName(session) : ''
+  const sizes = {}
+  for (const sub of [ASSET_DIR, FILE_DIR]) {
+    const relative = near === sub ? sub : (sessionName ? `${sessionName}/${sub}` : '')
+    const atRoot = resolve(dir, sub)
+    const inSession = relative ? resolve(dir, ...relative.split('/')) : atRoot
+    const rootSize = sizeOf(atRoot)
+    const sessionSize = sizeOf(inSession)
+    const bytes = Math.max(rootSize?.bytes ?? 0, sessionSize?.bytes ?? 0)
+    sizes[sub] = bytes > 0 ? { bytes } : null
+  }
+  return sizes
 }
 
 /**
@@ -437,12 +522,15 @@ export function inspectExport(result, { dir, format }) {
       '装好 Edge 或 Chrome 后再导一次；或者改导「网页」再自己打印成 PDF。',
     )
   }
+  // 媒体体积**最后才量**：上面每一条不过都会 `throw`，在失败路径上去走目录树既慢又没意义
+  // （`<会话名>/assets` 这类候选目录还可能很大）。到这儿了，这一份已经确认是好产物。
+  const media = mediaSizes(dir, result)
   return {
     ...result,
     body: path,
     bytes: size.bytes,
-    assets: sizeOf(resolve(dir, ASSET_DIR)),
-    files: sizeOf(resolve(dir, FILE_DIR)),
+    assets: media[ASSET_DIR],
+    files: media[FILE_DIR],
   }
 }
 
@@ -473,6 +561,25 @@ function sizeOf(target) {
 }
 
 /**
+ * 这个目录里已经有谁导出的东西了吗？——判重用的，所以**宁可多算**：
+ * 只要目录里除了点文件之外还有**任何一样东西**（上一次的 `chat.md`、导成别的格式留下的
+ * `chat.json`、或者 `assets/`），就算占了位置——侧车会往里 `os.replace`，那不是我们的东西。
+ *
+ * 读不动（不存在 / 没权限）一律当作「没占」，让真正的写入去报原因。
+ * 注意**不要**按 `chat.<格式>` 白名单去查：白名单会漏掉用户自己放的、或者将来别的格式留下的
+ * 文件；「目录非空」这一条更宽，也正是我们要的（宁可多让一次 `-2`，也不覆盖别人的东西）。
+ */
+function holdsExport(dir) {
+  let entries
+  try {
+    entries = readdirSync(dir, { withFileTypes: true })
+  } catch {
+    return false
+  }
+  return entries.some((entry) => !entry.name.startsWith('.'))
+}
+
+/**
  * 建一个任务中心。
  *
  * @param {object} options
@@ -498,6 +605,12 @@ export function exportTask({ sidecar, cache, log, root, now } = {}) {
   /** 任务表：插入顺序即「先来后到」，`list()` 给它倒过来（最新的在最上面）。 */
   const tasks = new Map()
   let nextId = 1
+  /**
+   * 已经报过 `done` 的任务 id：`status()` / `list()` 每次查它们都把盘上那一份重量一遍。
+   * （用集合而不是逐个 `task.state === 'done'` 判断，是为了不在查询路径上把 `done` 的快照
+   * 当成「已复核」——降级一次之后这个 id 会被移出集合，任务就按普通失败记录走。）
+   */
+  const doneTasks = new Set()
 
   /** 一份任务对外的那一版（**按值**，别把内部对象交出去让页面改）。 */
   function view(task) {
@@ -506,6 +619,8 @@ export function exportTask({ sidecar, cache, log, root, now } = {}) {
       account: task.account,
       format: task.format,
       media: task.media,
+      since: task.since,
+      until: task.until,
       state: task.state,
       createdAt: task.createdAt,
       finishedAt: task.finishedAt,
@@ -570,6 +685,8 @@ export function exportTask({ sidecar, cache, log, root, now } = {}) {
       dir,
       format: task.format,
       media: task.media,
+      since: task.since,
+      until: task.until,
     }).then((result) => {
       if (task.state === 'cancelled') {
         // 取消之后侧车才回来的那一份：量完删掉，任务停在 cancelled。
@@ -657,6 +774,34 @@ export function exportTask({ sidecar, cache, log, root, now } = {}) {
       }
     }
     task.state = 'done'
+    doneTasks.add(task.id)
+  }
+
+  /**
+   * `done` 不是「当时量过就算数」。文件事后被删 / 被截成 0 字节，`status()` 不能再报 `done`——
+   * 那就是「对着一份已经不存在的导出说完成」。
+   *
+   * 判定与 `settle()` 收尾时**同一套**（在、是真文件、`bytes > 0`），对不上就把任务降为 `failed`
+   * （`export_empty`），`detail` 说明是事后变的。
+   *
+   * **每次查都重量一遍**，不是查一次就收工：页面每 1.2 s 轮询一次 `list()`，判完的那一刻文件
+   * 当然还在；要紧的是「之后再被删」也要被发现。降级之后任务不再是 `done`，自带收尾。
+   */
+  function confirmDone(task) {
+    if (!doneTasks.has(task.id) || task.state !== 'done') return
+    for (const row of task.results) {
+      const size = measure(row.path)
+      if (size.exists && size.isFile === true && size.bytes > 0) continue
+      doneTasks.delete(task.id)
+      task.state = 'failed'
+      task.finishedAt = clock()
+      task.error = taskFailure(
+        'export_empty',
+        `导出后这份文件不见了或空了：${row.path}`,
+        '导出目录可能被清理或被同步盘挪走了。点「重试」再导一次。',
+      )
+      return
+    }
   }
 
   /** 后台跑一个任务：一个会话接一个会话（侧车是一个进程，串行才看得懂进度）。 */
@@ -692,8 +837,9 @@ export function exportTask({ sidecar, cache, log, root, now } = {}) {
    *
    * @param {string} account
    * @param {{ talkers: string[], format: string, media?: string, includeMedia?: boolean,
-   *   includeFiles?: boolean, names?: Record<string, string> }} options
+   *   includeFiles?: boolean, since?: number, until?: number, names?: Record<string, string> }} options
    *   `names` 是 `talker → 显示名`：目录名用**显示名**，调用方不给就退回 talker。
+   *   `since` / `until` 是 Unix 秒（闭区间），**原样**交给侧车的 `export_chat`；见 `assertRange`。
    */
   function start(account, options = {}) {
     if (typeof account !== 'string' || !account.trim()) {
@@ -702,6 +848,7 @@ export function exportTask({ sidecar, cache, log, root, now } = {}) {
     const talkers = assertTalkers(options?.talkers)
     const format = assertFormat(options?.format)
     const media = mediaMode(options ?? {})
+    const { since, until } = assertRange(options ?? {})
     const base = typeof root === 'string' && root ? root : liveExportRoot()
     // 目录**在这里**一次算好：同名的会话（或者两家的显示名撞在一起）要各自落到自己的目录里。
     const dirsByTalker = new Map()
@@ -712,7 +859,10 @@ export function exportTask({ sidecar, cache, log, root, now } = {}) {
       const label = typeof names[talker] === 'string' && names[talker] ? names[talker] : talker
       let dir = inside(base, sessionDirName(label))
       let n = 2
-      while (taken.has(dir.toLowerCase())) {
+      // 唯一性要在**导出根这一层**保证，不能只看本任务：`微信团队` 与 `微信团队.` 中和成同一个
+      // 目录名，分两次导出（或分别从「最近会话」「按联系人批量」勾）时，侧车会在同一个目录里
+      // `os.replace` 掉上一次的 `chat.md`——前一个任务还是 `done`，它的 `path` 却已经是别人的文件。
+      while (taken.has(dir.toLowerCase()) || holdsExport(dir)) {
         dir = inside(base, `${sessionDirName(label)}-${n}`)
         n += 1
       }
@@ -726,6 +876,8 @@ export function exportTask({ sidecar, cache, log, root, now } = {}) {
       talkers,
       format,
       media,
+      since,
+      until,
       state: 'running',
       createdAt: clock(),
       finishedAt: null,
@@ -748,7 +900,10 @@ export function exportTask({ sidecar, cache, log, root, now } = {}) {
   /** 一次任务的当前样子；不认识的 id 返回 `null`（页面据此说「任务不在了」）。 */
   function status(taskId) {
     if (typeof taskId !== 'string' || !tasks.has(taskId)) return null
-    return view(tasks.get(taskId))
+    const task = tasks.get(taskId)
+    // `done` 是**现在**还在，不是「收尾那一刻在过」。见 `confirmDone`。
+    confirmDone(task)
+    return view(task)
   }
 
   /**
@@ -772,6 +927,7 @@ export function exportTask({ sidecar, cache, log, root, now } = {}) {
 
   /** 所有任务，**最新的在最前面**。重启后是空的（见文件头）。 */
   function list() {
+    for (const task of tasks.values()) confirmDone(task)
     return [...tasks.values()].reverse().map(view)
   }
 

@@ -13,7 +13,7 @@
 //   `reportYears(account, { refresh })` / `annualReport(account, { year })` /
 //   `dualReport(account, { year, talker })` / `saveExport(account, { name, data })` /
 //   `exportPreview(account, { talker, keyword, since, until, limit })` /
-//   `exportStart(account, { talkers, format, includeMedia, includeFiles, names })` /
+//   `exportStart(account, { talkers, format, includeMedia, includeFiles, since, until, names })` /
 //   `exportList({ signal })` / `exportCancel(taskId)` / `exportReveal({ path })` /
 //   `footprintGet(account, { since, until, range })` /
 //   `transcribe(account, { talker, localId, ts })` / `voiceModel(account, { action })` /
@@ -392,14 +392,22 @@ export function exportPreview(account, { talker, keyword, since, until, limit, s
  * `formats` 是能点的格式；`formatsUnsupported` 是界面上标「暂不支持」的那些——
  * 别拿它去调 `exportStart`，那一定 `bad_args`。
  *
+ * `since` / `until`（Unix 秒，闭区间）与 `exportPreview` 同一口径：**页面上选的时间范围
+ * 就是靠它们生效的**，不给就是全部历史。这一层只做「有值才发」，合法性由 Host 判。
+ *
  * @param {string} account
  * @param {{ talkers: string[], format: string, includeMedia?: boolean, includeFiles?: boolean,
- *   names?: Record<string, string>, signal?: AbortSignal }} input
+ *   since?: number, until?: number, names?: Record<string, string>, signal?: AbortSignal }} input
  */
-export function exportStart(account, { talkers, format, includeMedia, includeFiles, names, signal } = {}) {
+export function exportStart(account, { talkers, format, includeMedia, includeFiles, since, until, names, signal } = {}) {
   const args = { account, talkers, format }
   if (includeMedia === true) args.includeMedia = true
   if (includeFiles === true) args.includeFiles = true
+  // 两个一起发：只发一半会被 Host 判 `bad_args`（见 `assertRange`），不如这里就不发。
+  if (Number.isSafeInteger(since) && since > 0 && Number.isSafeInteger(until) && until > 0) {
+    args.since = since
+    args.until = until
+  }
   if (names && typeof names === 'object') args.names = names
   return liveRpc('export.start', args, { signal })
 }

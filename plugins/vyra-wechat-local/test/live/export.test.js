@@ -9,13 +9,15 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { homedir, tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { tmpdir } from 'node:os'
+import { dirname, join, relative, resolve, sep } from 'node:path'
 import {
   EXPORT_FORMATS,
   FORMAT_CHOICES,
   MAX_TALKERS,
   assertFormat,
+  assertInside,
+  assertRange,
   assertTalkers,
   exportTask,
   inspectExport,
@@ -57,9 +59,16 @@ const asBlocks = (value) => [{ type: 'text', text: JSON.stringify(value) }]
  * 一个**会真写文件**的假侧车。`exportcore.export_chat` 的返回形状照抄：
  * `{ dir, session, format, messages, files_written, bytes, media, ... }`。
  *
+ * **落点也照抄**：`exportcore._write_session` 先 `session_subdir(out_dir, name)`，再在那个
+ * `<out_dir>/<会话名>/` 里写 `chat.<格式>` + `assets/` + `files/`，`files_written` 是
+ * `os.path.relpath(path, out_dir)`（所以是 `会话名/chat.md`）。以前这里写在 `out_dir` 根上，
+ * 于是「连图片一起导出」在真机布局下量不到媒体体积——假侧车比真侧车宽松，测试就看不见。
+ *
+ * `layout: 'flat'` 留一个「老形状」（全写在 `out_dir` 根上）：`inspectExport` 两种都得认。
+ *
  * `behaviour` 让用例改它的脾性（不写、只写一半、报错……）。
  */
-function fakeSidecar({ behaviour } = {}) {
+function fakeSidecar({ behaviour, layout = 'session' } = {}) {
   const calls = []
   const sidecar = {
     calls,
@@ -92,16 +101,18 @@ function fakeSidecar({ behaviour } = {}) {
           media: 'none',
         })
       }
-      mkdirSync(dir, { recursive: true })
+      // `session` 形状：`<out_dir>/<会话名>/`（真侧车）；`flat` 形状：直接写在 `<out_dir>` 根上。
+      const where = layout === 'flat' ? dir : join(dir, name)
+      mkdirSync(where, { recursive: true })
       const body = mode === 'empty' ? '' : `# ${name}\n\n你好（${format}）\n`
-      const file = join(dir, `chat.${format}`)
+      const file = join(where, `chat.${format}`)
       writeFileSync(file, body, 'utf8')
-      const assets = join(dir, 'assets')
+      const assets = join(where, 'assets')
       mkdirSync(assets, { recursive: true })
       if (args.media === 'images' || args.media === 'all') {
         writeFileSync(join(assets, 'img-1.jpg'), Buffer.from([0xff, 0xd8, 0xff, 0xd9]))
       }
-      const files = join(dir, 'files')
+      const files = join(where, 'files')
       mkdirSync(files, { recursive: true })
       if (args.media === 'files' || args.media === 'all') {
         writeFileSync(join(files, 'a.pdf'), 'pdf')
@@ -111,7 +122,7 @@ function fakeSidecar({ behaviour } = {}) {
         session: name,
         format,
         messages: 3,
-        files_written: [`chat.${format}`],
+        files_written: [layout === 'flat' ? `chat.${format}` : `${name}/chat.${format}`],
         bytes: Buffer.byteLength(body),
         media: args.media,
         inline: false,
@@ -208,19 +219,9 @@ test('导出目录：解析后的路径一定在导出根里，且只多一段',
   assert.equal(outputDirFor('../../evil', { root }), join(resolve(root), 'evil'))
 })
 
-test('导出根定稿为 ~/Documents/微信 Live/', () => {
-  // 设计文档 §5.8 的位置。**只调那个函数**，别按字面拼。
-  assert.equal(liveExportRoot(), join(homedir(), 'Documents', '微信 Live'))
-  // 不再落在 profile 里（那是插件自己的中间状态，用户翻不到）
-  const previous = process.env.DSH_PROFILE_DIR
-  process.env.DSH_PROFILE_DIR = join(tmpdir(), 'some-profile')
-  try {
-    assert.equal(liveExportRoot(), join(homedir(), 'Documents', '微信 Live'), '导出根不跟 profile 走')
-  } finally {
-    if (previous === undefined) delete process.env.DSH_PROFILE_DIR
-    else process.env.DSH_PROFILE_DIR = previous
-  }
-})
+// 「导出根定稿为 ~/Documents/微信 Live/」这条搬去了 `paths.test.js`：那是 `paths.js` 的事，
+// 而且以前只有 THIS 文件里的那一条会为它变红——改 `paths.js` 的人不看这里。
+// （`export.test.js` 不再自己写那个字面量，只调 `liveExportRoot()`。）
 
 // ---------------------------------------------------------------------------
 // 任务生命周期
@@ -238,7 +239,8 @@ test('start -> status -> done：说 done 之前，文件必须真的在、真的
     assert.equal(task.finished, 1)
     assert.equal(task.results.length, 1)
     const row = task.results[0]
-    assert.equal(row.path, join(task.dirs[0], 'chat.md'))
+    // 真侧车的布局：`<out_dir>/<会话名>/chat.md`（`exportcore.session_subdir`）
+    assert.equal(row.path, join(task.dirs[0], 'wxid_a', 'chat.md'))
     assert.ok(existsSync(row.path), 'done 的任务必须有文件')
     assert.ok(readFileSync(row.path, 'utf8').length > 0, '而且不许是空的')
     assert.equal(row.bytes, readFileSync(row.path).length, '字节数是量出来的，不是侧车说的')
@@ -326,8 +328,9 @@ test('取消：停在 cancelled，不会过一会儿悄悄变成 done；迟到�
     assert.equal(after.state, 'cancelled', '取消之后不许被晚到的回包改回 done')
     assert.equal(after.results.length, 0, '取消之后不该记下这一份')
     const dir = cancelled.dirs[0]
-    assert.equal(existsSync(join(dir, 'chat.md')), false, '迟到的正文要删掉')
-    assert.equal(existsSync(join(dir, 'assets')), false, '迟到的媒体目录也要删掉')
+    assert.equal(existsSync(join(dir, 'wxid_a', 'chat.md')), false, '迟到的正文要删掉（真侧车的会话子目录）')
+    assert.equal(existsSync(join(dir, 'wxid_a', 'assets')), false, '迟到的媒体目录也要删掉')
+    assert.equal(existsSync(join(dir, 'wxid_a')), false, '那个会话的子目录整个都不该留下')
   })
 })
 
@@ -356,8 +359,8 @@ test('取消：已经导完的那几个留着（取消不改已经做完的事�
     assert.equal(after.state, 'cancelled')
     assert.equal(after.results.length, 1, '取消之前导完的那一份留着（它是真的写下去了）')
     assert.ok(existsSync(after.results[0].path), '而它还在磁盘上')
-    assert.equal(existsSync(join(after.dirs[1], 'chat.md')), false, '取消时正在写的那一个不留下正文')
-    assert.equal(existsSync(join(after.dirs[2], 'chat.md')), false, '没轮到的那一个什么都不该留')
+    assert.equal(existsSync(join(after.dirs[1], 'wxid_b', 'chat.md')), false, '取消时正在写的那一个不留下正文')
+    assert.equal(existsSync(join(after.dirs[2], 'wxid_c', 'chat.md')), false, '没轮到的那一个什么都不该留')
   })
 })
 
@@ -387,8 +390,8 @@ test('两个任务同时跑：各写各的、都能查、list 里两个都在', 
     assert.equal(taskB.state, 'done')
     assert.equal(taskA.format, 'md')
     assert.equal(taskB.format, 'json')
-    assert.ok(existsSync(join(taskA.dirs[0], 'chat.md')))
-    assert.ok(existsSync(join(taskB.dirs[0], 'chat.json')))
+    assert.ok(existsSync(join(taskA.dirs[0], 'wxid_a', 'chat.md')))
+    assert.ok(existsSync(join(taskB.dirs[0], 'wxid_b', 'chat.json')))
     assert.deepEqual(engine.list().map((item) => item.id), [b, a], 'list 最新的在最前面')
   })
 })
@@ -441,8 +444,19 @@ test('媒体档位：两个开关折成侧车的 media，导出的 assets/ 与 f
     assert.equal(task.state, 'done')
     assert.equal(task.media, 'all')
     assert.equal(sidecar.calls[0].args.media, 'all')
+    // 真布局（`<out_dir>/<会话名>/assets`）下也要量得到——否则任务中心里「连图片」看起来没生效。
     assert.deepEqual(task.results[0].assets, { bytes: 4 })
     assert.deepEqual(task.results[0].files, { bytes: 3 })
+    // 而老形状（全写在 out_dir 根上）同样要认
+    const flat = exportTask({ sidecar: fakeSidecar({ layout: 'flat' }), root })
+    const flatTask = await waitFor(flat, flat.start('wxid_me', {
+      talkers: ['wxid_a'],
+      format: 'md',
+      media: 'all',
+    }))
+    assert.equal(flatTask.state, 'done', JSON.stringify(flatTask.error))
+    assert.deepEqual(flatTask.results[0].assets, { bytes: 4 }, 'out_dir 根上的 assets/ 也要量')
+    assert.deepEqual(flatTask.results[0].files, { bytes: 3 }, 'out_dir 根上的 files/ 也要量')
   })
 })
 
@@ -457,6 +471,14 @@ test('start 的参数不对：一律 bad_args，且一个任务都不建', async
       ['wxid_me', { talkers: [], format: 'md' }],
       ['wxid_me', { format: 'md' }],
       ['wxid_me', { talkers: ['a'], format: 'md', media: 'image' }],
+      // 时间范围：只给一半 / 起点晚于终点 / 不是正的整数秒 —— 一律 bad_args，不「当作没给」
+      ['wxid_me', { talkers: ['a'], format: 'md', since: 1_700_000_000 }],
+      ['wxid_me', { talkers: ['a'], format: 'md', until: 1_700_009_999 }],
+      ['wxid_me', { talkers: ['a'], format: 'md', since: 1_700_009_999, until: 1_700_000_000 }],
+      ['wxid_me', { talkers: ['a'], format: 'md', since: 1_700_000_000, until: 1_700_000_000 }],
+      ['wxid_me', { talkers: ['a'], format: 'md', since: '1700000000', until: 1_700_009_999 }],
+      ['wxid_me', { talkers: ['a'], format: 'md', since: 0, until: 1_700_009_999 }],
+      ['wxid_me', { talkers: ['a'], format: 'md', since: 1.5, until: 1_700_009_999 }],
     ]) {
       assert.throws(() => engine.start(account, options), (err) => err.code === 'bad_args', JSON.stringify(options))
     }
@@ -530,8 +552,9 @@ test('inspectExport：回包说得再好听，也要磁盘上真有那一份', a
 })
 
 test('五格式各导一次：每一份都真的落成 chat.<格式>，目录结构符合 §5.10', async () => {
-  await withRoot(async (root) => {
-    for (const format of EXPORT_FORMATS) {
+  for (const format of EXPORT_FORMATS) {
+    // 每个格式一个**干净**的根：同一个会话连导五次，目录会按 C2 的规矩排成 项目群 / 项目群-2…
+    await withRoot(async (root) => {
       const sidecar = fakeSidecar()
       const engine = exportTask({ sidecar, root })
       const task = await waitFor(engine, engine.start('wxid_me', {
@@ -542,11 +565,13 @@ test('五格式各导一次：每一份都真的落成 chat.<格式>，目录结
       assert.equal(task.state, 'done', `${format}：${JSON.stringify(task.error)}`)
       const dir = join(resolve(root), '项目群')
       assert.deepEqual(task.dirs.map((item) => resolve(item)), [dir])
-      assert.ok(existsSync(join(dir, `chat.${format}`)), `${format} 要落成 chat.${format}`)
-      assert.ok(existsSync(join(dir, 'assets')), 'assets/ 要在')
-      assert.ok(existsSync(join(dir, 'files')), 'files/ 要在')
-    }
-  })
+      assert.ok(existsSync(join(dir, 'wxid_a', `chat.${format}`)), `${format} 要落成 <会话名>/chat.${format}`)
+      assert.ok(existsSync(join(dir, 'wxid_a', 'assets')), 'assets/ 要在（真侧车放在会话子目录里）')
+      assert.ok(existsSync(join(dir, 'wxid_a', 'files')), 'files/ 要在')
+      // 任务报的落点就是盘上那一份（不是一句自报的路径）
+      assert.equal(task.results[0].path, join(dir, 'wxid_a', `chat.${format}`))
+    })
+  }
 })
 
 test('reveal：导出根与它下面的目录都如实说有没有；根外面一律拒', async () => {
@@ -585,3 +610,255 @@ test('任务表不落盘：换一个任务中心（=重启）就看不见旧任�
     assert.ok(existsSync(first.status(id).results[0].path))
   })
 })
+
+
+// ---------------------------------------------------------------------------
+// 时间范围：必须是**真的**交给了侧车（C1）
+//
+// 以前 `start()` 收下页面给的范围就扔了（`exportOne` 不带 `since`/`until`）。于是页面上选
+// 「今天」导出的仍是全部历史：文件真的写了、量磁盘全过、任务报 `done`——**不是空文件，是
+// 错的文件**。所以这里直接断假侧车收到的参数。
+// ---------------------------------------------------------------------------
+
+test('时间范围一路传到 export_chat：假侧车收到的 since/until 就是页面给的那两个', async () => {
+  const SINCE = 1_700_000_000
+  const UNTIL = 1_700_863_999
+  // 先单独钉一下 `assertRange` 的三种回答（它也是 start 的第一道门）
+  assert.deepEqual(assertRange({}), { since: null, until: null }, '一个都没给 = 全部历史')
+  assert.deepEqual(assertRange({ since: SINCE, until: UNTIL }), { since: SINCE, until: UNTIL })
+  assert.throws(() => assertRange({ since: SINCE }), (err) => err.code === 'bad_args')
+  assert.throws(() => assertRange({ until: UNTIL }), (err) => err.code === 'bad_args')
+  assert.throws(() => assertRange({ since: UNTIL, until: SINCE }), /起点|晚于/u)
+
+  await withRoot(async (root) => {
+    const sidecar = fakeSidecar()
+    const engine = exportTask({ sidecar, root })
+    const task = await waitFor(engine, engine.start('wxid_me', {
+      talkers: ['wxid_a', 'wxid_b'],
+      format: 'md',
+      since: SINCE,
+      until: UNTIL,
+    }))
+    assert.equal(task.state, 'done', JSON.stringify(task.error))
+    assert.equal(sidecar.calls.length, 2)
+    for (const call of sidecar.calls) {
+      assert.equal(call.args.since, SINCE, `侧车必须收到 since：${JSON.stringify(call.args)}`)
+      assert.equal(call.args.until, UNTIL, `侧车必须收到 until：${JSON.stringify(call.args)}`)
+    }
+    // 任务自己也要记得这次导的是哪一段（任务中心那一行据此说明）
+    assert.equal(task.since, SINCE)
+    assert.equal(task.until, UNTIL)
+    // 列表里同样带着
+    assert.equal(engine.list()[0].since, SINCE)
+
+    // 没选时间范围 = 全部历史：**不要**发 `since: 0`（侧车会把它当成「没给」，但别让回包里
+    // 出现一个看起来像范围的东西）。键根本不出现。
+    const open = fakeSidecar()
+    const loose = exportTask({ sidecar: open, root })
+    await waitFor(loose, loose.start('wxid_me', { talkers: ['wxid_a'], format: 'md' }))
+    assert.equal('since' in open.calls[0].args, false, '没选范围就不要发 since')
+    assert.equal('until' in open.calls[0].args, false, '没选范围就不要发 until')
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 撞目录：**导出根这一层**的唯一性（C2）
+//
+// `taken` 以前只是 `start()` 的局部变量：两个任务各导一个中和后同名的会话（`微信团队` /
+// `微信团队.`，或者分两次从「最近会话」「按联系人批量」勾）会落到**同一个目录**，侧车在
+// `<out_dir>/<会话名>/chat.md` 上 `os.replace`，前一份**静默消失**，而前一个任务还是 `done`、
+// 它的 `path` 指着别人的文件。这是简报点名的数据丢失形状。
+// ---------------------------------------------------------------------------
+
+test('两个任务各导一个中和后同名的会话：目录不同，两份 chat.md 都在且内容各自正确', async () => {
+  await withRoot(async (root) => {
+    const engine = exportTask({ sidecar: fakeSidecar(), root })
+    const first = await waitFor(engine, engine.start('wxid_me', {
+      talkers: ['wxid_a'],
+      names: { wxid_a: '微信团队' },
+      format: 'md',
+    }))
+    assert.equal(first.state, 'done', JSON.stringify(first.error))
+    const firstPath = first.results[0].path
+    const firstBody = readFileSync(firstPath, 'utf8')
+
+    // 第二个会话的显示名后面多一个点：`sessionDirName('微信团队.')` 也是「微信团队」
+    const second = await waitFor(engine, engine.start('wxid_me', {
+      talkers: ['wxid_b'],
+      names: { wxid_b: '微信团队.' },
+      format: 'md',
+    }))
+    assert.equal(second.state, 'done', JSON.stringify(second.error))
+
+    assert.notEqual(
+      resolve(second.dirs[0]).toLowerCase(),
+      resolve(first.dirs[0]).toLowerCase(),
+      '两个任务的目录必须不同（否则后一个会覆盖前一个）',
+    )
+    assert.equal(resolve(second.dirs[0]), join(resolve(root), '微信团队-2'), '撞了就往后排一个')
+    // 两份都还在，而且各自是各自的会话
+    assert.ok(existsSync(firstPath), '前一份不许被后一个任务覆盖掉')
+    assert.equal(readFileSync(firstPath, 'utf8'), firstBody, '前一份的内容不许变')
+    assert.ok(existsSync(second.results[0].path))
+    assert.equal(readFileSync(second.results[0].path, 'utf8'), '# wxid_b\n\n你好（md）\n', '后一份是后一个会话的')
+    // 前一个任务此刻再查：还是 done，而且它指向的那个文件还在（不是别人的）
+    const again = engine.status(first.id)
+    assert.equal(again.state, 'done')
+    assert.equal(again.results[0].path, firstPath)
+    assert.ok(existsSync(again.results[0].path), 'done 的任务指向的文件必须还在')
+  })
+})
+
+test('同一个名字导两次（不换会话）：第二份落在 -2，第一份一个字节都不动', async () => {
+  await withRoot(async (root) => {
+    const engine = exportTask({ sidecar: fakeSidecar(), root })
+    const a = await waitFor(engine, engine.start('wxid_me', { talkers: ['wxid_a'], format: 'md' }))
+    const b = await waitFor(engine, engine.start('wxid_me', { talkers: ['wxid_a'], format: 'md' }))
+    assert.equal(a.state, 'done')
+    assert.equal(b.state, 'done')
+    assert.deepEqual(
+      [resolve(a.dirs[0]), resolve(b.dirs[0])],
+      [join(resolve(root), 'wxid_a'), join(resolve(root), 'wxid_a-2')],
+    )
+    assert.ok(existsSync(a.results[0].path), '第一份还在')
+    assert.ok(existsSync(b.results[0].path), '第二份也在')
+  })
+})
+
+test('上一次导成别的格式（目录里只有 chat.json）：也算占了位置，不覆盖', async () => {
+  await withRoot(async (root) => {
+    const first = exportTask({ sidecar: fakeSidecar(), root })
+    const md = await waitFor(first, first.start('wxid_me', { talkers: ['wxid_a'], format: 'md' }))
+    assert.equal(md.state, 'done')
+    // 换一个任务中心（= 重启），这次导 json：同一个会话，目录里已经有 chat.md
+    const second = exportTask({ sidecar: fakeSidecar(), root })
+    const json = await waitFor(second, second.start('wxid_me', { talkers: ['wxid_a'], format: 'json' }))
+    assert.equal(json.state, 'done')
+    assert.equal(resolve(json.dirs[0]), join(resolve(root), 'wxid_a-2'), '已有的 chat.md 也算占了位置')
+    assert.ok(existsSync(md.results[0].path), '上一次的 chat.md 还在')
+    assert.ok(existsSync(json.results[0].path), '这一次的 chat.json 在 -2 里')
+  })
+})
+
+test('目录里已经有别的东西（不是 chat.<格式>）：也当作占了位置，不往里写', async () => {
+  await withRoot(async (root) => {
+    // 用户自己在导出根里建了一个同名目录、放了他的东西
+    const mine = join(root, '项目群')
+    mkdirSync(mine, { recursive: true })
+    writeFileSync(join(mine, '我的笔记.txt'), '别动我', 'utf8')
+    const engine = exportTask({ sidecar: fakeSidecar(), root })
+    const task = await waitFor(engine, engine.start('wxid_me', {
+      talkers: ['wxid_a'],
+      names: { wxid_a: '项目群' },
+      format: 'md',
+    }))
+    assert.equal(task.state, 'done')
+    assert.equal(resolve(task.dirs[0]), join(resolve(root), '项目群-2'), '别人占着的目录不往里写')
+    assert.equal(readFileSync(join(mine, '我的笔记.txt'), 'utf8'), '别动我', '用户的东西一个字节都不许动')
+  })
+})
+
+// ---------------------------------------------------------------------------
+// `done` 是**现在**还在，不是「收尾那一刻在过」（C3）
+// ---------------------------------------------------------------------------
+
+test('done 之后文件被删 / 被截成 0 字节：status() 与 list() 都要降成 failed', async () => {
+  await withRoot(async (root) => {
+    const engine = exportTask({ sidecar: fakeSidecar(), root })
+    const gone = await waitFor(engine, engine.start('wxid_me', { talkers: ['wxid_a'], format: 'md' }))
+    const emptied = await waitFor(engine, engine.start('wxid_me', { talkers: ['wxid_b'], format: 'md' }))
+    assert.equal(gone.state, 'done')
+    assert.equal(emptied.state, 'done')
+
+    // 事后：一个被删，一个被截成 0 字节
+    rmSync(gone.results[0].path, { force: true })
+    writeFileSync(emptied.results[0].path, '', 'utf8')
+
+    // 两条路径都要降级：页面轮询的是 `list()`，而单查是 `status()`。别只测一条。
+    const afterGone = engine.status(gone.id)
+    assert.equal(afterGone.state, 'failed', '文件没了就不能再报 done')
+    assert.equal(afterGone.error.code, 'export_empty')
+    assert.match(afterGone.error.detail, /不见了|空了/u)
+    assert.ok(afterGone.error.suggestion, '还要有一句「怎么办」')
+
+    const listed = engine.list()
+    const byId = Object.fromEntries(listed.map((task) => [task.id, task]))
+    assert.equal(byId[emptied.id].state, 'failed', '0 字节也不能再报 done（list 这条路）')
+    assert.equal(byId[emptied.id].error.code, 'export_empty')
+    assert.equal(byId[gone.id].state, 'failed')
+    // 降级之后的结论要稳（再查不会变回 done，也不会变回别的）
+    assert.equal(engine.status(emptied.id).state, 'failed')
+    assert.equal(engine.list().find((task) => task.id === emptied.id).state, 'failed')
+  })
+})
+
+test('文件好端端地在：status() 反复查都还是 done（复核不许把正常任务弄成失败）', async () => {
+  await withRoot(async (root) => {
+    const engine = exportTask({ sidecar: fakeSidecar(), root })
+    const id = engine.start('wxid_me', { talkers: ['wxid_a'], format: 'md' })
+    const task = await waitFor(engine, id)
+    assert.equal(task.state, 'done')
+    for (let i = 0; i < 3; i += 1) {
+      assert.equal(engine.status(id).state, 'done')
+      assert.equal(engine.list()[0].state, 'done')
+    }
+  })
+})
+
+test('settle() 收尾复核：会话导完到收尾之间文件被删，任务判 failed 而不是 done', async () => {
+  await withRoot(async (root) => {
+    // `flat` 布局：正文就是 `<out_dir>/chat.<格式>`（没有会话子目录）。
+    const sidecar = fakeSidecar({ layout: 'flat' })
+    // `collect()` 量完磁盘、把这一行记下之后才 `say('导出完成…')`，而 `settle()` 要等 `drain()`
+    // 再让出一轮。借这个同步点把文件删掉——这就是「会话导完、任务收尾之前被同步盘/清理工具
+    // 动过」的那一刻。早于 `inspectExport` 会在 `collect` 里就判「磁盘上没有这个文件」，
+    // 测到的就是另一条路了。
+    let burn = null
+    const engine = exportTask({
+      sidecar,
+      root,
+      log: (line) => {
+        if (burn === null && String(line).startsWith('导出完成：')) {
+          burn = join(root, 'wxid_a', 'chat.md')
+          rmSync(burn, { force: true })
+        }
+      },
+    })
+    const task = await waitFor(engine, engine.start('wxid_me', { talkers: ['wxid_a'], format: 'md' }))
+    assert.ok(burn, '导出完成那一步应当已经发生（否则这条测试什么都没测到）')
+    assert.equal(task.state, 'failed', '收尾时文件已经不在了，不许报 done')
+    assert.equal(task.error.code, 'export_empty')
+    assert.match(task.error.detail, /收尾时/u)
+    assert.equal(existsSync(task.results[0].path), false)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 最后一道门：`outputDirFor()` 的 `inside()`（C5a）
+//
+// 以前没有任何测试**直接**走 `inside()`：「只留最后一段」那一层被中和规则钉住了，
+// 但把 `inside()` 整条判定删掉（返回 `resolve(join(base, segment))`），26 条全绿。
+// ---------------------------------------------------------------------------
+
+test('inside()：解析后不在根里 / 就是根本身 / 多段回落，一律 bad_args（直接单元测）', () => {
+  const root = join(tmpdir(), 'export-inside-probe')
+  // 正路：根里的一段
+  assert.equal(assertInside(root, '项目群'), join(resolve(root), '项目群'))
+  assert.equal(assertInside(root, 'wxid_a'), join(resolve(root), 'wxid_a'))
+  // **这一道门本身**要拦的形状。`sessionDirName()` 会把它们全中和掉，所以只能直接喂进来——
+  // 这也是唯一能把 `inside()` 钉住的方式（删掉整条判定，下面四条全红）。
+  for (const segment of ['..', '../evil', 'a/../..', '.', '']) {
+    assert.throws(
+      () => assertInside(root, segment),
+      (err) => err.code === 'bad_args' && /安全的位置/u.test(err.message),
+      `「${segment}」必须被 inside() 拒绝`,
+    )
+  }
+  // 绝对路径落在根外面：`join(base, '/etc/passwd')` 在 win32 上仍会拼进 base，
+  // 所以这里用 `resolve` 之后的绝对路径打——与真实攻击面一致（段里带 `..`）。
+  assert.throws(() => assertInside(root, resolve(root, '..', 'evil')), (err) => err.code === 'bad_args')
+  // 返回的永远是「根 + 恰好一段」
+  const good = assertInside(root, 'x')
+  assert.equal(dirname(good), resolve(root))
+})
+

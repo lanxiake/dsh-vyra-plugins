@@ -411,6 +411,22 @@ function bodyWith(overrides = {}) {
   return { tree, log }
 }
 
+
+/** Host 的格式清单：从**源码**里读（这一页的冒烟不许 import Host 那一半）。 */
+function loadHostChoices() {
+  const source = readFileSync(new URL('../../lib/live/export.js', import.meta.url), 'utf8')
+  const clean = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gmu, '')
+  const formats = clean.match(/export const EXPORT_FORMATS = \[([^\]]+)\]/u)
+  assert.ok(formats, 'Host 要有 EXPORT_FORMATS')
+  const choices = [...clean.matchAll(/\{\s*id:\s*'([a-z0-9]+)',\s*label:\s*'([^']*)',\s*supported:\s*(true|false)\s*\}/gu)]
+    .map((match) => ({ id: match[1], supported: match[3] === 'true' }))
+  assert.ok(choices.length > 0, 'Host 要有 FORMAT_CHOICES')
+  return {
+    formats: [...formats[1].matchAll(/'([a-z0-9]+)'/g)].map((one) => one[1]),
+    choices,
+  }
+}
+
 // ---- 用例 --------------------------------------------------------------------------
 
 // 1) 一进来：主面板停在「导出」，会话已经列出来，勾选框在，任务中心说「还没有」。
@@ -429,21 +445,33 @@ function bodyWith(overrides = {}) {
 }
 
 // 2) 格式：五支能点，其余「暂不支持」——**而且是字，不是按钮**。
+//    **逐项**按 id 断言形状。以前这里是「反向筛」：先按 `node.type !== 'button'` 挑出
+//    「不像按钮的」，再比集合——于是「所有格式都渲染成可点按钮」这种坏形状根本不在判据里。
 {
   const { page } = await showExport()
-  const formats = elements(page, (node) => node.props?.['data-format'] !== undefined)
-  const supported = formats.filter((node) => node.type === 'button' && node.props.disabled !== true)
-  const unsupported = formats.filter((node) => node.type !== 'button')
-  assert.deepEqual(supported.map((node) => node.props['data-format']).sort(), ['csv', 'html', 'json', 'md', 'pdf'])
-  assert.deepEqual(unsupported.map((node) => node.props['data-format']).sort(),
-    ['chatlab', 'pgsql', 'txt', 'weclone', 'xlsx'])
-  for (const node of unsupported) {
-    assert.equal(node.props['data-supported'], 'false')
-    assert.match(textOf(node), /暂不支持/u, `${node.props['data-format']} 要写「暂不支持」`)
+  const byFormat = new Map()
+  for (const node of elements(page, (item) => item.props?.['data-format'] !== undefined)) {
+    byFormat.set(node.props['data-format'], node)
   }
-  // 「暂不支持」的格式**不能**是可点的按钮：不然就是「给一个点了会失败的按钮」
-  for (const id of ['xlsx', 'txt', 'pgsql', 'chatlab', 'weclone']) {
-    assert.equal(supported.some((node) => node.props['data-format'] === id), false, `${id} 不该是按钮`)
+  const SUPPORTED = ['md', 'html', 'json', 'csv', 'pdf']
+  const UNSUPPORTED = ['xlsx', 'txt', 'pgsql', 'chatlab', 'weclone']
+  assert.deepEqual([...byFormat.keys()].sort(), [...SUPPORTED, ...UNSUPPORTED].sort(),
+    '这一期要列的十条一个不多一个不少')
+  for (const id of SUPPORTED) {
+    const node = byFormat.get(id)
+    assert.equal(node.type, 'button', `${id} 要能点（是 <button>）`)
+    assert.notEqual(node.props.disabled, true, `${id} 不该是灰的`)
+    assert.doesNotMatch(textOf(node), /暂不支持/u, `${id} 不写「暂不支持」`)
+  }
+  for (const id of UNSUPPORTED) {
+    const node = byFormat.get(id)
+    // **三种坏形状一起钉死**：换成 button / 去掉 aria-disabled / 去掉「暂不支持」都红。
+    assert.equal(node.type, 'span', `${id} 必须是 <span>，不是可点的 <button>`)
+    assert.equal(node.props.disabled, undefined, `${id} 不该带 disabled（那是按钮的属性）`)
+    assert.equal(node.props['aria-disabled'], 'true', `${id} 要用 aria-disabled 说清楚`)
+    assert.equal(node.props['data-supported'], 'false', `${id} 要标不认`)
+    assert.match(textOf(node), /暂不支持/u, `${id} 要写「暂不支持」`)
+    assert.equal(node.props.onClick, undefined, `${id} 不该有点击处理器`)
   }
 }
 
@@ -464,6 +492,32 @@ function bodyWith(overrides = {}) {
   // 勾上之后会去预览一次（页面真的发了请求）
   assert.ok(opCalls('export.preview').length >= 1, '勾上之后要估一次大小')
   assert.equal(opCalls('export.preview')[0].args.talker, '123@chatroom')
+}
+
+// 3b) 「开始导出」必须把**时间范围**一起交上去。
+//     以前 `start()` 只发 talkers/format/media/names，范围只喂给了预览：页面上选「今天」，
+//     预览说「今天 1234 条」，导出的却是全部历史——文件是真的、量磁盘全过、任务报 done。
+{
+  const { page } = await showExport()
+  const first = byClass(page, 'wl-xp-pick')[0]
+  elements(first, (node) => node.type === 'input')[0].props.onChange()
+  await settleAll()
+  const startButton = elements(renderOnce().page, (node) => node.props?.['data-action'] === 'start')[0]
+  assert.ok(startButton, '勾上会话之后要有「开始导出」')
+  assert.equal(startButton.props.disabled, false)
+  startButton.props.onClick()
+  await settleAll()
+  const sent = opCalls('export.start')
+  assert.equal(sent.length, 1, `点一次只发一次（实际 ${sent.length}）`)
+  // 页面默认「今天」：`resolveRange('today')` 的 start/end 是那一整天的秒数
+  assert.equal(typeof sent[0].args.since, 'number', '开始导出必须带上 since（否则导的是全部历史）')
+  assert.equal(typeof sent[0].args.until, 'number', '开始导出必须带上 until')
+  assert.ok(sent[0].args.until > sent[0].args.since)
+  // 与预览用的是同一个范围：两次请求的 since/until 必须一致
+  const preview = opCalls('export.preview')
+  assert.ok(preview.length >= 1)
+  assert.equal(sent[0].args.since, preview[0].args.since, '开始导出与预览必须用同一个范围')
+  assert.equal(sent[0].args.until, preview[0].args.until)
 }
 
 // 4) 预览那一行：数字照抄 Host，**不自己编**。
@@ -568,26 +622,78 @@ function bodyWith(overrides = {}) {
 //     esbuild 当场报 `Could not resolve "node:fs"` —— 那一半要写盘、要拼路径，进不了浏览器。
 //     这里用 esbuild 单独打一遍这一页（不经过 `scripts/build-client.mjs`），没插件也得过。
 {
+  // `bundleOurPage()` 会**直接把构建失败抛出来**。以前这里写的是
+  // `.catch((err) => ({ errors: err.errors ?? [] }))`：esbuild 抛的错被兜成一个普通对象，
+  // `outputFiles` 于是是 `undefined`，下一行的 `text` 必然 TypeError——看上去也「红」，但红的
+  // 是另一条断言；而且只要有人把这个 `catch` 改成真正吞掉错误，坏 import 就**完全静默通过**
+  // （`build:client --check` 只比产物字节，也不拦）。所以：失败就抛，并把自检也钉住。
   const { build } = await import('esbuild')
-  const result = await build({
-    entryPoints: [fileURLToPath(new URL('../../src/live/pages/export/index.js', import.meta.url))],
-    bundle: true,
-    write: false,
-    format: 'cjs',
-    platform: 'browser',
-    external: ['react'],
-    logLevel: 'silent',
-  }).catch((err) => ({ errors: err.errors ?? [] }))
-  if (result.errors?.length) {
-    throw new Error(`导出页的依赖树浏览器打不出来：${result.errors.map((e) => `${e.text} @ ${e.location?.file}:${e.location?.line}`).join('；')}`)
+  const bundleOurPage = async (entry) => {
+    let result
+    try {
+      result = await build({
+        entryPoints: [entry],
+        bundle: true,
+        write: false,
+        format: 'cjs',
+        platform: 'browser',
+        external: ['react'],
+        logLevel: 'silent',
+      })
+    } catch (err) {
+      // 手写的 `catch` 不会变成 `{errors: []}`：构建失败**必须**冒出来。
+      const why = Array.isArray(err?.errors) && err.errors.length > 0
+        ? err.errors.map((e) => `${e.text} @ ${e.location?.file}:${e.location?.line}`).join('；')
+        : String(err?.message ?? err)
+      throw new Error(`导出页的依赖树浏览器打不出来：${why}`)
+    }
+    // 打出来了但没产物，同样不是「过」。
+    if (!result?.outputFiles?.[0]?.text) {
+      throw new Error('导出页的依赖树打出来了，却没有产物（outputFiles 是空的）')
+    }
+    return result.outputFiles[0].text
   }
-  const text = result.outputFiles[0].text
+  const text = await bundleOurPage(fileURLToPath(new URL('../../src/live/pages/export/index.js', import.meta.url)))
   assert.ok(!/require\("node:/.test(text), '产物里不许有 node 内建模块')
-  // 格式这份词汇与 Host 的白名单**逐项相同**（两边各写一份，靠这两条测试对齐）
+
+  // 自检：护栏自己会抛。喂一个**必定打不出来**的入口（它 import 了 `node:fs`，而
+  // platform 是 browser、只有 react 在 external 里），断言抛的是一句人话，不是 TypeError。
+  const brokenEntry = fileURLToPath(new URL('../../lib/live/export.js', import.meta.url))
+  await assert.rejects(
+    () => bundleOurPage(brokenEntry),
+    (err) => {
+      assert.match(String(err?.message), /导出页的依赖树浏览器打不出来/u,
+        `构建失败必须被说成人话（实际：${String(err?.message)}）`)
+      assert.match(String(err?.message), /node:/u, '错误里要带上「哪个 node 内建模块没解析出来」')
+      return true
+    },
+    '把 Host 那半边（要 node:fs）当入口打给浏览器，护栏必须自己抛错',
+  )
+  // 格式这份词汇与 Host 的白名单**逐项相同**（两边各写一份，靠这条测试对齐）。
+  // 以前只 `includes('md') && includes('pdf')`——等于什么都没比：页面多加一项、Host 不动，
+  // 页面会画出一个点了必然 bad_args 的按钮，而所有闸门全绿。
   const pageSource = readFileSync(new URL('../../src/live/pages/export/index.js', import.meta.url), 'utf8')
-  const declared = pageSource.match(/export const EXPORT_FORMATS = ([^\n]+)/u)
-  assert.ok(declared, '页面要自己声明 EXPORT_FORMATS')
-  assert.ok(declared[1].includes('md') && declared[1].includes('pdf'))
+  const stripComments = (text) => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gmu, '')
+  const pageFormats = stripComments(pageSource).match(/export const EXPORT_FORMATS = [^\n]+/u)
+  assert.ok(pageFormats, '页面要自己声明 EXPORT_FORMATS')
+  const pageList = [...pageFormats[0].match(/'([a-z0-9]+)'/g)].map((one) => one.slice(1, -1))
+  const host = loadHostChoices()
+  assert.deepEqual(pageList, host.formats, '页面能点的格式必须与 Host 的白名单逐项相同')
+  const pageChoices = [...stripComments(pageSource).matchAll(
+    /\{\s*id:\s*'([a-z0-9]+)',\s*label:\s*'([^']*)',\s*supported:\s*(true|false)\s*\}/gu,
+  )].map((match) => ({ id: match[1], supported: match[3] === 'true' }))
+  assert.ok(pageChoices.length > 0, '页面要列出格式清单（FORMAT_CHOICES）')
+  // 逐项比 id + supported（order 也一致：界面上就是按这个顺序排的）
+  assert.deepEqual(
+    pageChoices,
+    host.choices.map((row) => ({ id: row.id, supported: row.supported })),
+    '页面的格式清单与 Host 的 FORMAT_CHOICES 漂移了（标「暂不支持」的也要对得上）',
+  )
+  // label 只比「有没有写」，不比措辞（那是给人看的，两边可以不一样）
+  for (const row of pageChoices) {
+    const literal = stripComments(pageSource).match(new RegExp(`id: '${row.id}', label: '([^']*)'`))
+    assert.ok(literal && literal[1].trim(), `${row.id} 要有中文标签`)
+  }
 }
 // 8) 四种「没东西」各说各的：没有账号 / 微信没运行 / 会话读不出来 / 真的没有会话。
 {

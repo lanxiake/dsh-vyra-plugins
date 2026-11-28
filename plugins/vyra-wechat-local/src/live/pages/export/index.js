@@ -654,6 +654,10 @@ export function Component() {
           format,
           includeMedia: media.includeMedia === true,
           includeFiles: media.includeFiles === true,
+          // 时间范围**必须跟着任务走**：只喂给预览的话，选「今天」导出的会是全部历史，
+          // 而任务照样量磁盘通过、报 `done`——文件是真的，只是不是要的那一份。
+          since: range.start,
+          until: range.end,
           names: namesOf(),
         })
         setPage((previous) => ({ ...settle(previous, INITIAL_PAGE), submitting: false, rejected: null }))
@@ -668,7 +672,7 @@ export function Component() {
         }))
       }
     })()
-  }, [active, picked, format, media, namesOf])
+  }, [active, picked, format, media, namesOf, range.start, range.end])
 
   const cancel = useCallback((taskId) => {
     setPage((previous) => ({ ...settle(previous, INITIAL_PAGE), busy: true }))

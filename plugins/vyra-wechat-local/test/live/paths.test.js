@@ -6,7 +6,26 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { dirname, join, resolve } from 'node:path'
-import { liveCacheDir, liveRoot, liveUiFile, sanitizeSegment } from '../../lib/live/paths.js'
+import { homedir } from 'node:os'
+import { liveCacheDir, liveExportRoot, liveRoot, liveUiFile, sanitizeSegment } from '../../lib/live/paths.js'
+
+// ---------------------------------------------------------------------------
+// 导出根：设计文档 §5.8 定稿的位置。**这条断言就住在这里**——它是 `paths.js` 的事。
+// （`export.test.js` 的 M8 变异「把导出根改回 profile 里」以前只有那一条测试会红；搬到这里，
+//   改 `paths.js` 的人第一眼看到的就是它。）
+// ---------------------------------------------------------------------------
+test('liveExportRoot 定稿为 ~/Documents/微信 Live/', () => {
+  assert.equal(liveExportRoot(), join(homedir(), 'Documents', '微信 Live'))
+  // 不再落在 profile 里（那是插件自己的中间状态，用户翻不到）
+  const previous = process.env.DSH_PROFILE_DIR
+  process.env.DSH_PROFILE_DIR = join(resolve(homedir(), 'Documents'), 'some-profile')
+  try {
+    assert.equal(liveExportRoot(), join(homedir(), 'Documents', '微信 Live'), '导出根不跟 profile 走')
+  } finally {
+    if (previous === undefined) delete process.env.DSH_PROFILE_DIR
+    else process.env.DSH_PROFILE_DIR = previous
+  }
+})
 
 test('liveCacheDir 对空账号、. 与 .. 一律拒绝', () => {
   // 这三个是唯一会 join 回缓存根本身的值；放过它们就等于把「删掉整个缓存」做成合法操作。
