@@ -572,6 +572,12 @@ function describeFailure(err) {
     // ── 发送（Task 7）──────────────────────────────────────────────────
     // 发送的失败码与聊天页的「读」失败码是同一套（都来自 `app._get_fix_suggestion`），
     // 这里只补读操作里没出现过的几个。**`send_not_confirmed` 最要紧**：它可能已经发出去了。
+    // 预览回执没证明「这次没发」时（`data.js` 的 `assertPreviewed`）：这句话是**结论**，
+    // 不是细节——用户此刻最需要的是「先去看一眼，别重发」，所以给它一个醒目的标题。
+    bad_response: {
+      title: "\u6CA1\u80FD\u786E\u8BA4\u8FD9\u6761\u6D88\u606F\u5230\u5E95\u53D1\u6CA1\u53D1\u51FA\u53BB",
+      hint: "\u4FA7\u8F66\u7684\u56DE\u6267\u4E0D\u5B8C\u6574\u3002\u5148\u522B\u91CD\u53D1\uFF1A\u53BB\u5FAE\u4FE1\u91CC\u770B\u4E00\u773C\u8FD9\u4E2A\u4F1A\u8BDD\u6709\u6CA1\u6709\u8FD9\u6761\u6D88\u606F\uFF0C\u518D\u51B3\u5B9A\u3002"
+    },
     send_not_confirmed: {
       title: "\u53D1\u9001\u7ED3\u679C\u4E0D\u786E\u5B9A\uFF1A\u53EF\u80FD\u5DF2\u7ECF\u53D1\u51FA\u53BB\u4E86",
       hint: "\u56DE\u8F66\u5DF2\u7ECF\u6309\u4E86\uFF0C\u4F46\u5FAE\u4FE1\u5E93\u91CC\u6CA1\u770B\u5230\u8FD9\u6761\u3002\u5148\u522B\u91CD\u53D1\u2014\u2014\u53BB\u5FAE\u4FE1\u91CC\u770B\u4E00\u773C\u5BF9\u65B9\u6709\u6CA1\u6709\u6536\u5230\u3002"
@@ -877,7 +883,7 @@ function miss({ day, start, before, pages, exhausted, messages, cursor, hasMore,
 }
 async function jumpToDay(account, talker, day, { signal, fetchPage } = {}) {
   const { start, before } = jumpWindow(day);
-  const page = fetchPage && typeof fetchPage === "function" ? (beforeTs, limit) => fetchPage(beforeTs, limit) : (beforeTs, limit) => history(account, talker, { beforeTs, limit }, { signal });
+  const page = typeof fetchPage === "function" ? (beforeTs, limit) => fetchPage(beforeTs, limit) : (beforeTs, limit) => history(account, talker, { beforeTs, limit }, { signal });
   let window2 = before;
   let stepDays = JUMP_STEP_DAYS;
   let searchedFrom = before;
@@ -901,25 +907,9 @@ async function jumpToDay(account, talker, day, { signal, fetchPage } = {}) {
       };
     }
     const oldest = messages.length > 0 && Number.isFinite(messages[0].time) ? messages[0].time : null;
-    if (messages.length === 0 || result.hasMore === false || result.cursor === null) {
-      return miss({
-        day,
-        start,
-        before,
-        pages,
-        exhausted: false,
-        messages,
-        cursor: result.cursor ?? null,
-        hasMore: false,
-        searchedFrom: oldest ?? window2
-      });
-    }
     searchedFrom = Math.min(searchedFrom, oldest ?? window2);
-    if (pages >= JUMP_MAX_PAGES) break;
-    const anchor = oldest ?? result.cursor;
-    window2 = nextJumpWindow({ before: anchor, start, stepDays });
-    stepDays *= 2;
-    if (window2 >= anchor || anchor <= start + 1) {
+    const drained = messages.length === 0 || result.hasMore === false || result.cursor === null;
+    if (drained) {
       return miss({
         day,
         start,
@@ -929,15 +919,33 @@ async function jumpToDay(account, talker, day, { signal, fetchPage } = {}) {
         messages,
         cursor: result.cursor ?? null,
         hasMore: false,
-        searchedFrom: oldest ?? window2
+        searchedFrom
       });
     }
+    const anchor = oldest ?? result.cursor;
+    const next = nextJumpWindow({ before: anchor, start, stepDays });
+    stepDays *= 2;
+    if (next >= window2 || anchor <= start + 1) {
+      return miss({
+        day,
+        start,
+        before,
+        pages,
+        exhausted: false,
+        messages,
+        cursor: result.cursor ?? null,
+        hasMore: false,
+        searchedFrom
+      });
+    }
+    window2 = next;
   }
   return miss({
     day,
     start,
     before,
     pages: JUMP_MAX_PAGES,
+    // 撞上限：还有更早的没看（上一轮 `drained` 已经排除了「取不到更早的」）。
     exhausted: true,
     // 第一页一定是「目标次日」之后的一段；整页晚于目标时不该把它当成定位结果交给页面。
     // 交给页面的是**空列表**：页面显示「没找到」这句话就够了，不用再画一页与目标无关的记录。
@@ -951,11 +959,10 @@ function describeJump(result, dayLabelOf) {
   if (!result) return "";
   if (result.found) return "";
   const label = typeof dayLabelOf === "function" ? dayLabelOf(result.start) : result.day;
-  if (result.exhausted) {
-    const from = Number.isFinite(result.searchedFrom) ? typeof dayLabelOf === "function" ? dayLabelOf(result.searchedFrom) : "" : "";
-    return from ? `\u4ECE ${from} \u5F80\u524D\u7FFB\u4E86 ${result.pages} \u6B21\u90FD\u6CA1\u627E\u5230 ${label} \u7684\u6D88\u606F\uFF08\u66F4\u65E9\u7684\u8BB0\u5F55\u53EF\u80FD\u8FD8\u5728\uFF0C\u518D\u9009\u4E00\u5929\u8BD5\u8BD5\uFF09` : `\u5F80\u524D\u7FFB\u4E86 ${result.pages} \u6B21\u90FD\u6CA1\u627E\u5230 ${label} \u7684\u6D88\u606F\uFF08\u66F4\u65E9\u7684\u8BB0\u5F55\u53EF\u80FD\u8FD8\u5728\uFF0C\u518D\u9009\u4E00\u5929\u8BD5\u8BD5\uFF09`;
-  }
-  return `\u8FD9\u4EFD\u804A\u5929\u8BB0\u5F55\u91CC\uFF0C${label} \u4E4B\u524D\u6CA1\u6709\u6D88\u606F\u4E86`;
+  const from = Number.isFinite(result.searchedFrom) && typeof dayLabelOf === "function" ? dayLabelOf(result.searchedFrom) : "";
+  const how = `\u5F80\u56DE\u7FFB\u4E86 ${result.pages} \u6B21`;
+  if (from) return `\u4ECE ${from} \u8D77${how}\uFF0C\u6CA1\u627E\u5230 ${label} \u7684\u6D88\u606F`;
+  return `${how}\uFF0C\u6CA1\u627E\u5230 ${label} \u7684\u6D88\u606F`;
 }
 
 // src/live/pages/chat/search.js

@@ -20,12 +20,13 @@
 // 而每次取的仍然是「那一整段窗口里最新的 `JUMP_PAGE_SIZE` 条」——页首一定落在窗口内，
 // 于是「窗口首次把目标那天圈进来」的那一轮就能命中（`firstAtOrAfter` 返回那天的第一条）。
 //
-// **上限**：`JUMP_MAX_PAGES` 轮之后停手，回 `exhausted: true` 并交回**搜到的最早时刻**
-// （`searchedFrom`），页面据此说「从 X 往前找的、没找到」——不能含糊成「那天没有消息」。
-// 另一种「没找到」是**真的到头了**：某一页 `hasMore: false` 或窗口已经越过了会话最早的
-// 那条消息，那时说「这份聊天记录里，那天之前没有消息了」。两种话必须分开。
+// **上限**：`JUMP_MAX_PAGES` 轮之后停手；翻不动了（窗口被夹到目标那天 0 点、再往回也没有
+// 更早的 page）也停手。两种都**只说**「从 `searchedFrom` 起往回翻了 N 次、没找到」——
+// 不说「那天之前没有消息」：`hasMore:false` 只说明「这一页是最老的」，证明不了那一天
+// 早于会话的开头（会话完全可能在那天才开始）。
 //
 // 失败一律抛（`LiveError` / `bad_args`）：跳日期失败**不能**表现成「那天没有消息」。
+import * as api from '../../api.js'
 import {
   JUMP_MAX_PAGES,
   JUMP_PAGE_SIZE,
@@ -37,7 +38,6 @@ import {
 
 /** 一天的秒数（东八区没有夏令时，固定 86400）。 */
 const DAY_SECONDS = 86_400
-import { history } from '../../api.js'
 
 /** 没找到时，一句「搜过这么远」的收尾（`describeJump` 用它）。 */
 function miss({ day, start, before, pages, exhausted, messages, cursor, hasMore, searchedFrom }) {
@@ -66,23 +66,23 @@ function miss({ day, start, before, pages, exhausted, messages, cursor, hasMore,
  *   signal?: AbortSignal,
  *   fetchPage?: (beforeTs: number, limit: number) => Promise<{messages: Array<object>, cursor: number|null, hasMore: boolean}>,
  * }} [options]
- *   `fetchPage` 只为测试而存在（给一个假的分页器就能把「窗口怎么走」钉死）；不传就走真实 RPC。
+ *   `fetchPage` **只为测试而存在**：给一个假的分页器就能把「窗口怎么走、几次之内停」钉死，
+ *   不必有侧车。生产路径（页面）**不传**它，走下面默认的 `api.history(...)`。
  * @returns {Promise<{
  *   day: string, start: number, before: number,
  *   found: { time: number, localId: number } | null,
  *   pages: number, exhausted: boolean, searchedFrom: number | null,
  *   messages: Array<object>, cursor: number | null, hasMore: boolean,
  * }>}
- *   `found` 为空时：
- *   - `exhausted: true` = 「翻到上限都没找到」，`searchedFrom` 是搜到的最早时刻；
- *   - `exhausted: false` = 真的到头了（会话里没有更早的消息）。
- *   两者在页面上是两句话。
+ *   `found` 为空时一律是「没找到」，只说「从 `searchedFrom` 起往回翻了几次」；
+ *   `exhausted` 只区分「翻了 `JUMP_MAX_PAGES` 次（还剩更早的没看）」与「翻不动了」，
+ *   两种都**不**声称「那天之前没有消息」（见 `describeJump`）。
  */
 export async function jumpToDay(account, talker, day, { signal, fetchPage } = {}) {
   const { start, before } = jumpWindow(day)
-  const page = fetchPage && typeof fetchPage === 'function'
+  const page = typeof fetchPage === 'function'
     ? (beforeTs, limit) => fetchPage(beforeTs, limit)
-    : (beforeTs, limit) => history(account, talker, { beforeTs, limit }, { signal })
+    : (beforeTs, limit) => api.history(account, talker, { beforeTs, limit }, { signal })
 
   let window = before
   let stepDays = JUMP_STEP_DAYS
@@ -114,31 +114,12 @@ export async function jumpToDay(account, talker, day, { signal, fetchPage } = {}
     // 这一页整页都晚于目标那天。第一轮（`window === before`）时页里什么都没有帮上忙；
     // 再往后，页里至少有一条「比窗口更老」的记录，可以作为下一轮的上界。
     const oldest = messages.length > 0 && Number.isFinite(messages[0].time) ? messages[0].time : null
-    // 到头了：没有更早的消息（`hasMore:false` / 没有 cursor / 空页）⇒ 会话里没有那天及以前的记录。
-    if (messages.length === 0 || result.hasMore === false || result.cursor === null) {
-      return miss({
-        day,
-        start,
-        before,
-        pages,
-        exhausted: false,
-        messages,
-        cursor: result.cursor ?? null,
-        hasMore: false,
-        searchedFrom: oldest ?? window,
-      })
-    }
     searchedFrom = Math.min(searchedFrom, oldest ?? window)
-    if (pages >= JUMP_MAX_PAGES) break
-    // 下一轮：从「这一页最老的那条」再往回拉一个**翻倍的窗口**（1、2、4、8… 天）。
-    // 窗口越过目标那天 0 点时被夹在它上面（`nextJumpWindow` 的 floor）——那一轮一定能命中。
-    const anchor = oldest ?? result.cursor
-    window = nextJumpWindow({ before: anchor, start, stepDays })
-    stepDays *= 2
-    // 夹到 floor 之后**没有比 anchor 更早**了（`anchor` 已经贴着甚至早于目标那天）：
-    // 再取一次同样的页、或者一个越过目标那天的窗口，都只会得到「命中的是目标之后的消息」
-    // 这种假结果。如实说「没找到」。
-    if (window >= anchor || anchor <= start + 1) {
+    // 取不到更早的了（空页 / `hasMore:false` / 没有 cursor）：**不再往回走**。
+    // 但这**不等于**「那天之前没有消息」——见 `describeJump`：我们只能说「从 X 起往回翻了几次
+    // 没找到」。`hasMore:false` 只说明「这一页是最老的」，不说明那一天早于会话的开头。
+    const drained = messages.length === 0 || result.hasMore === false || result.cursor === null
+    if (drained) {
       return miss({
         day,
         start,
@@ -148,15 +129,44 @@ export async function jumpToDay(account, talker, day, { signal, fetchPage } = {}
         messages,
         cursor: result.cursor ?? null,
         hasMore: false,
-        searchedFrom: oldest ?? window,
+        searchedFrom,
       })
     }
+    // 下一轮：从「这一页最老的那条」再往回拉一个**翻倍的窗口**（1、2、4、8… 天）。
+    const anchor = oldest ?? result.cursor
+    const next = nextJumpWindow({ before: anchor, start, stepDays })
+    stepDays *= 2
+    // **必须比刚刚问过的那个窗口更早**，否则这一轮就是在**拿同一个问题问第二遍**。
+    //
+    // 注意要跟 `window`（这一轮实际请求的 `before_ts`）比，不是跟 `anchor` 比：窗口被夹在
+    // `start + 1` 之后，`anchor`（页里最老那条）可能比 `window` 晚很多，于是
+    // `next < anchor` 成立、却 `next >= window`——再请求一次拿到的还是同一页。实测过：
+    // 一次跳转里 9 次请求的窗口一模一样，那不是「有界地搜」，是空转。
+    //
+    // 窗口翻不动了也说明「直到那天 0 点」都看过了：那天 0 点之后的第一条如果存在，
+    // 早就该在已取回的页里被 `firstAtOrAfter` 选中。
+    if (next >= window || anchor <= start + 1) {
+      // 搜到头不是「撞上限」：不再有更早的窗口可问，所以 `exhausted: false`。
+      return miss({
+        day,
+        start,
+        before,
+        pages,
+        exhausted: false,
+        messages,
+        cursor: result.cursor ?? null,
+        hasMore: false,
+        searchedFrom,
+      })
+    }
+    window = next
   }
   return miss({
     day,
     start,
     before,
     pages: JUMP_MAX_PAGES,
+    // 撞上限：还有更早的没看（上一轮 `drained` 已经排除了「取不到更早的」）。
     exhausted: true,
     // 第一页一定是「目标次日」之后的一段；整页晚于目标时不该把它当成定位结果交给页面。
     // 交给页面的是**空列表**：页面显示「没找到」这句话就够了，不用再画一页与目标无关的记录。
@@ -170,11 +180,12 @@ export async function jumpToDay(account, talker, day, { signal, fetchPage } = {}
 /**
  * 定位结果 → 一句给用户的话。
  *
- * 三种结局分开说：
- *   - 找到：`found`，页面直接滚过去（不额外弹话）；
- *   - 真的到头了：`这份聊天记录里，{day} 之前没有消息了`；
- *   - 翻到上限还没找到：如实说「从 {searchedFrom} 往前都没找到」——**不能**说
- *     「那天没有消息」，因为我们只搜了一段，没搜完。
+ * **「没找到」只有一种说法**：`从 {searchedFrom} 起往回翻了 N 次，没找到 {day} 的消息`。
+ *
+ * 为什么不再区分「撞上限」与「取不到更早的」：这两件事都**证明不了**「那天之前没有消息」。
+ * `hasMore:false` 只说明「这一页是最老的」，而「最老的那条」可能出现在所请求那天**之后**
+ * （会话是那天之后才开始的、或者中间断了一大段）——此时说「那天之前没有消息了」是错的：
+ * 那天根本不在会话里。`found` 为空时，页面只该说「我搜到了哪里、没搜到」。
  *
  * @param {Awaited<ReturnType<typeof jumpToDay>>} result
  * @param {(seconds: number) => string} dayLabelOf 把 unix 秒渲染成日期（页面传 `dayLabel`）
@@ -183,13 +194,10 @@ export function describeJump(result, dayLabelOf) {
   if (!result) return ''
   if (result.found) return ''
   const label = typeof dayLabelOf === 'function' ? dayLabelOf(result.start) : result.day
-  if (result.exhausted) {
-    const from = Number.isFinite(result.searchedFrom)
-      ? (typeof dayLabelOf === 'function' ? dayLabelOf(result.searchedFrom) : '')
-      : ''
-    return from
-      ? `从 ${from} 往前翻了 ${result.pages} 次都没找到 ${label} 的消息（更早的记录可能还在，再选一天试试）`
-      : `往前翻了 ${result.pages} 次都没找到 ${label} 的消息（更早的记录可能还在，再选一天试试）`
-  }
-  return `这份聊天记录里，${label} 之前没有消息了`
+  const from = Number.isFinite(result.searchedFrom) && typeof dayLabelOf === 'function'
+    ? dayLabelOf(result.searchedFrom)
+    : ''
+  const how = `往回翻了 ${result.pages} 次`
+  if (from) return `从 ${from} 起${how}，没找到 ${label} 的消息`
+  return `${how}，没找到 ${label} 的消息`
 }

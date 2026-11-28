@@ -18,7 +18,22 @@ import assert from 'node:assert/strict'
 import { dayStartSeconds, JUMP_MAX_PAGES, JUMP_PAGE_SIZE } from '../../lib/live/chat-ops.js'
 
 /**
- * 一个「假会话」：给一个按时间正序的完整消息列表，`fetchPage(beforeTs, limit)` 模拟侧车
+ * 窗口必须**严格递减**：每一轮的 `before_ts` 都要比上一轮小。
+ *
+ * 为什么用 `<` 而不是 `<=`：审阅时实测过，`<=` 放过了一个真实的空转——窗口被夹到
+ * 「那天 0 点 + 1 秒」之后，`nextJumpWindow` 每一轮都返回同一个值，12 次请求里有 9 次
+ * 问的是一模一样的问题。那不是「有界地搜」，是拿同一个问题问很多遍，每一次都是真的侧车查询。
+ */
+function assertStrictlyDecreasing(calls, label) {
+  for (let i = 1; i < calls.length; i += 1) {
+    assert.ok(
+      calls[i].beforeTs < calls[i - 1].beforeTs,
+      `${label}：第 ${i + 1} 次窗口 (${calls[i].beforeTs}) 没有比上一次 (${calls[i - 1].beforeTs}) 更早——这是在问同一个问题`,
+    )
+  }
+}
+
+/** 一个「假会话」：给一个按时间正序的完整消息列表，`fetchPage(beforeTs, limit)` 模拟侧车
  * 的 `read_history`——取 `time < beforeTs` 里最新的 `limit` 条，按正序返回，`cursor` 是本页
  * 最老一条的时间，`hasMore` 表示更早的还有。
  */
@@ -75,10 +90,10 @@ test('会话最新的消息**全都晚于**目标那天：请求数有界，且�
     `请求数必须在 ${JUMP_MAX_PAGES} 次以内，实际 ${chat.calls.length} 次`,
   )
   assert.ok(chat.calls.length <= 15, `跳 200 天前不该发 ${chat.calls.length} 次请求`)
-  // 每一轮窗口都是往回走的，且都在目标之后（不许越过目标那天 0 点）。
-  for (let i = 1; i < chat.calls.length; i += 1) {
-    assert.ok(chat.calls[i].beforeTs <= chat.calls[i - 1].beforeTs, '窗口只能往回')
-    assert.ok(chat.calls[i].beforeTs > TARGET, '窗口不许越过目标那天 0 点')
+  // 每一轮窗口都**严格**往回走（不是「同样的窗口再问一遍」），且都不越过目标那天 0 点。
+  assertStrictlyDecreasing(chat.calls, '跳 200 天前')
+  for (const call of chat.calls) {
+    assert.ok(call.beforeTs > TARGET, '窗口不许越过目标那天 0 点')
   }
 })
 
@@ -99,7 +114,57 @@ test('目标那天在会话开始之前（表驱动）：每种「隔多远」�
     assert.ok(chat.calls.length <= JUMP_MAX_PAGES, `${label}：请求数 ${chat.calls.length} 超出上限`)
     // 对数级：1 个月 5 次、3 年 ~11 次，绝不该是「gapDays 的页数」。
     assert.ok(chat.calls.length <= 13, `${label}：${chat.calls.length} 次请求太多了`)
+    assertStrictlyDecreasing(chat.calls, label)
   }
+})
+
+test('实战：一页只有一条消息、全都晚于目标那天——最多两次请求就停（审阅 I4 的对抗用例）', async () => {
+  const { jumpToDay } = await import('../../src/live/pages/chat/jump-date.js')
+  // 每次只给一条、且都晚于那一天、`hasMore` 永远是 true：窗口翻倍也追不进那天。
+  // 旧实现会在这里空转 12 次（其中 9 次窗口完全相同）。正确行为：第一轮发现「下一轮的窗口
+  // 不比这一轮更早」就停手——一共 1 次请求；最宽松也只允许 2 次。
+  const calls = []
+  const fetchPage = async (beforeTs) => {
+    calls.push(beforeTs)
+    const time = Math.max(beforeTs - 1, TARGET + 2 * DAY)
+    return { messages: [{ time, localId: calls.length }], cursor: time, hasMore: true }
+  }
+  const result = await jumpToDay('wxid_me', 'wxid_a', '2026-01-15', { fetchPage })
+  assert.ok(calls.length <= 2, `最多 2 次请求，实际 ${calls.length} 次（窗口：${calls.join(',')}）`)
+  assert.equal(new Set(calls).size, calls.length, '不许拿同一个窗口问第二遍')
+  assert.equal(result.found, null, '没翻到那天就不许编一个「命中」出来')
+  assert.equal(result.exhausted, false, '翻不动了 ≠ 撞上限')
+  assert.ok(Number.isFinite(result.searchedFrom), '要能说出「从哪天往前找的」')
+})
+
+test('会话比请求的那一天晚开始（晚 3.5 天）：只说「没找到」，不说「那天之前没有消息」', async () => {
+  const { jumpToDay, describeJump } = await import('../../src/live/pages/chat/jump-date.js')
+  const starts = TARGET + 3.5 * DAY
+  const chat = fakeChat([starts, starts + 60, starts + 120])
+  const result = await jumpToDay('wxid_me', 'wxid_a', '2026-01-15', { fetchPage: chat.fetchPage })
+  assert.equal(result.found, null, '会话里根本没有那天的消息')
+  // `hasMore:false` 只说明「这一页是最老的」，**证明不了**那天早于会话开头——所以不能那样说。
+  const copy = describeJump(result, (seconds) => `${Math.round((seconds - TARGET) / 3600)}h`)
+  assert.doesNotMatch(copy, /之前没有消息/, `这句话说得比知道的还多：${copy}`)
+  assert.match(copy, /没找到/, `要说「没找到」：${copy}`)
+  assert.match(copy, /从 .* 起/, '要说出从哪一刻起往回找的')
+})
+
+test('describeJump：「没找到」的两种成因只说同一句「从 X 起往回翻了 N 次，没找到」', async () => {
+  const { describeJump } = await import('../../src/live/pages/chat/jump-date.js')
+  const label = () => '1月15日'
+  // 撞上限 / 翻不动 —— 两种都只能证明「搜过这一段没有」，都不能说「那天之前没有消息」。
+  for (const exhausted of [true, false]) {
+    const copy = describeJump(
+      { start: TARGET, day: '2026-01-15', pages: 3, exhausted, searchedFrom: TARGET + 5 * DAY, found: null },
+      label,
+    )
+    assert.match(copy, /从 1月15日 起往回翻了 3 次，没找到 1月15日 的消息/, `${exhausted}: ${copy}`)
+    assert.doesNotMatch(copy, /之前没有消息/)
+  }
+  // 找到了就不要再说话（页面直接滚过去）。
+  assert.equal(describeJump({ found: { time: ON_TARGET, localId: 1 }, start: TARGET }, label), '')
+  assert.equal(describeJump(null, label), '')
 })
 
 test('目标那天之前还有更早的消息（会话中间）：翻几轮就能落到那天', async () => {
@@ -120,26 +185,45 @@ test('目标那天之前还有更早的消息（会话中间）：翻几轮就�
   )
 })
 
-test('历史永远还有更早 + 窗口追不到目标那天：撞上限就停，如实说「没翻完」', async () => {
+test('任何「每页都拿得到更早的」分页器都在 ≤ 3 次内停手，不会撞到 12 轮上限（表驱动）', async () => {
   const { jumpToDay } = await import('../../src/live/pages/chat/jump-date.js')
-  // 分页器永远回「还有更早的」，且**每一条都晚于目标那天**（第一次就给 `start + DAY`，
-  // 之后每条只往回挪一点点）：窗口翻倍也追不进那天，于是只能撞上限。这条要证明的是
-  // **有界**——不发第 13 次请求，并如实标「没翻完」，而不是编一个「命中」出来。
+  // 上限（`JUMP_MAX_PAGES`）是给「真的在往回走、但目标太远」的历史留的保险。
+  // 这条表驱动盯的是：**每一轮都拿到了更早的记录**时，窗口翻倍 + 夹到那天 0 点之后，
+  // 循环必然会在一两次之内收敛——不会因为「窗口翻不动」而空转，也不该撞到上限。
+  const shapes = [
+    ['每页最老的那条就在窗口前 1 秒', (bt) => bt - 1],
+    ['每页最老的那条在窗口前 1 小时', (bt) => bt - 3600],
+    ['每页最老的那条在窗口前 3 天', (bt) => bt - 3 * DAY],
+    ['每页最老的那条在窗口前 400 天', (bt) => bt - 400 * DAY],
+  ]
+  for (const [label, oldestOf] of shapes) {
+    const calls = []
+    const fetchPage = async (beforeTs) => {
+      calls.push(beforeTs)
+      const time = Math.max(oldestOf(beforeTs), TARGET + 2 * DAY)
+      return { messages: [{ time, localId: calls.length }], cursor: time, hasMore: true }
+    }
+    const result = await jumpToDay('wxid_me', 'wxid_a', '2026-01-15', { fetchPage })
+    assert.equal(result.found, null, label)
+    assert.ok(calls.length <= 3, `${label}：用了 ${calls.length} 次请求，太多了`)
+    assert.ok(calls.length < JUMP_MAX_PAGES, `${label}：撞到了上限，说明窗口没收敛`)
+    assertStrictlyDecreasing(calls.map((beforeTs) => ({ beforeTs })), label)
+  }
+})
+
+test('坏数据（「更老的那条」反而更晚）第一轮就停，不许无限翻', async () => {
+  const { jumpToDay } = await import('../../src/live/pages/chat/jump-date.js')
   let calls = 0
   const fetchPage = async (beforeTs) => {
     calls += 1
-    // `TARGET + DAY` 是**那天结束**（次日 0 点），`>= start` 仍会被判为「命中那天」；
-    // 要「全部晚于那天」就得从再下一天算起。
-    const time = Math.max(beforeTs - 1, TARGET + 2 * DAY)
+    // 页里声称「最老的那条」比窗口还晚——侧车不该这样回，但真回了也不能让循环转圈。
+    const time = beforeTs + 1
     return { messages: [{ time, localId: calls }], cursor: time, hasMore: true }
   }
   const result = await jumpToDay('wxid_me', 'wxid_a', '2026-01-15', { fetchPage })
-  assert.ok(calls <= JUMP_MAX_PAGES, `请求数 ${calls} 超过上限 ${JUMP_MAX_PAGES}`)
-  assert.equal(result.exhausted, true, '撞上限要如实说「没翻完」')
-  assert.equal(result.pages, JUMP_MAX_PAGES)
-  assert.equal(result.found, null, '没翻到目标那天就不许编一个「命中」出来')
-  assert.ok(Number.isFinite(result.searchedFrom), '要能说出「从哪天往前找的」')
-  assert.ok(result.searchedFrom >= TARGET, '搜过的范围不该越过目标那天')
+  assert.ok(calls <= 2, `坏数据也只能问一两次，实际 ${calls} 次`)
+  assert.ok(result.found === null || result.found.time >= TARGET, '结果不许比目标那天还早')
+  assert.ok(Number.isFinite(result.searchedFrom))
 })
 
 test('命中的那一页里消息全是 NaN 时间也不炸（firstAtOrAfter 的契约已收紧）', async () => {
