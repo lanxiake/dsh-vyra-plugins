@@ -273,6 +273,41 @@ def test_historical_dst_matches_intl_when_available(tmp):
     _ok("test_historical_dst_matches_intl_when_available")
 
 
+def test_exclusion_detail_is_per_talker_and_real(tmp):
+    """`exclude=[…]` 只给点名的那几家拆细账，且拆出来的数与汇总**对得上**。"""
+    a, b = "wxid_a", "wxid_b"
+    names = {a: "小李", b: "小张"}
+    base = _shanghai(2026, 1, 15, 12)
+    rows_a = [(base, 1, 2, 1), (base + 60, 3, 1, 2), (base + 120, 10000, None, 3)]
+    rows_b = [(base + 30, 1, 2, 1), (base + 90, 49, 1, 2)]   # 第二行是我发的（sid 1）
+    _install(tmp, [{_tbl(a): rows_a, _tbl(b): rows_b}], names=names,
+             senders={1: ME, 2: "wxid_b"})
+
+    out = _run(exclude=[b])
+    if list(out["exclusions"]) != [b]:
+        _fail("只该给点名的那一家：%r" % (list(out["exclusions"]),))
+    one = out["exclusions"][b]
+    if one["count"] != 2:
+        _fail("那一家的条数应当是 2：%r" % (one["count"],))
+    if one["mine"] != 1 or one["theirs"] != 1 or one["system"] != 0:
+        _fail("按会话的我/对方不对：%r" % (one,))
+    if one["byType"] != {"1": 1, "49": 1}:
+        _fail("按会话的类型不对：%r" % (one["byType"],))
+    if sum(one["byDay"].values()) != one["count"] or sum(one["byHour"]) != one["count"]:
+        _fail("按会话的分天/分时要合得上：%r" % (one,))
+    # 汇总仍然是**全部**（页面自己扣，侧车不替它扣——两处各扣一遍就会扣两次）。
+    if out["total"] != 5:
+        _fail("汇总不该因为 exclude 变小：%r" % (out["total"],))
+
+    # 不传 exclude 时一个细账都不给（也就不会有谁误以为拿得到）。
+    if _run()["exclusions"] != {}:
+        _fail("没点名就没有细账")
+    bad = _run(exclude="filehelper")
+    if bad.get("error_code") != "bad_args":
+        _fail("exclude 传字符串必须是 bad_args：%r" % (bad,))
+    _ok("test_exclusion_detail_is_per_talker_and_real")
+
+
 def test_bad_args_and_env_are_reported_not_swallowed(tmp):
     bad = _run(since=200, until=100)
     if bad.get("error_code") != "bad_args":
@@ -306,6 +341,7 @@ def main():
             test_window_is_closed_and_timezone_is_shanghai,
             test_duplicate_local_id_counts_once,
             test_historical_dst_matches_intl_when_available,
+            test_exclusion_detail_is_per_talker_and_real,
             test_bad_args_and_env_are_reported_not_swallowed,
         ]
         for one in tests:

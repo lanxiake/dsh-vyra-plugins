@@ -720,6 +720,9 @@ _STATS_PER_TALKER_CAP = 200000
 _STATS_TOP_CONTACTS = 20
 _STATS_TOP_TYPES = 20
 
+# 一次最多为几家拆细账（页面一次最多排除这么多家）。护栏，不是常态。
+_STATS_MAX_EXCLUDE = 64
+
 # Asia/Shanghai 的**历史**夏令时（1986–1991 年每年夏季 +1 小时）。`zoneinfo` 在 Windows
 # 上没有系统 tzdata，所以这里自己带一张表：不做它，那些夏天的消息会落到前一个小时 /
 # 前一天里。`((开始日), (结束日))`，两端都含；1992 年起东八区无夏令时。
@@ -812,17 +815,20 @@ def _stats_connect(path):
     return sqlite3.connect(path)
 
 
-def _stats_scan(since, until, per_talker_cap):
+def _stats_scan(since, until, per_talker_cap, per_talker_detail=()):
     """扫**全部分片的所有会话表**，一次算齐四样东西。
 
     返回 `(agg, scanned)`：
       `agg`    = `{total, mine, theirs, system, by_type, by_day, by_hour, by_weekday,
-                   contacts, sessions}`
+                   contacts, sessions, detail}`
       `scanned`= `{tables_total, tables_queried, tables_failed, capped_talkers, rows}`
 
     截断按**会话**记账（与媒体索引同一条纪律）：某张表恰好读到 `per_talker_cap` 条时，
     分不清「正好这么多」与「还有更早的」，一律算撞上限——宁可多报一次「不全」，
     也不把截断过的结果当成全部。
+
+    `per_talker_detail`：要给**按会话拆分**的那几家（页面排除了它们，要按会话扣）。
+    不在这个集合里的会话只进汇总，不多花内存——一个几百个会话的库全拆开会是十几 MB。
     """
     me = core.self_wxid()
     nm = core.names()
@@ -832,6 +838,8 @@ def _stats_scan(since, until, per_talker_cap):
     by_type, by_day = {}, {}
     by_hour, by_weekday = [0] * 24, [0] * 7
     contacts = {}
+    detail = {}
+    wanted = set(per_talker_detail or ())
     talkers = set()
     seen = set()
     total = mine = theirs = system = 0
@@ -873,6 +881,14 @@ def _stats_scan(since, until, per_talker_cap):
                     scanned["capped_talkers"].append(talker)
                 scanned["rows"] += len(rows)
                 talkers.add(talker)
+                # 要按会话拆的那一家：单独一本账，扫完原样交出去（页面据此扣）。
+                mine_detail = None
+                if talker in wanted:
+                    mine_detail = detail.setdefault(talker, {
+                        "count": 0, "mine": 0, "theirs": 0, "system": 0,
+                        "byType": {}, "byDay": {}, "byHour": [0] * 24,
+                        "byWeekday": [0] * 7,
+                    })
                 for ct, lt, sid, lid in rows:
                     ct = int(ct or 0)
                     lid = int(lid or 0)
@@ -886,9 +902,11 @@ def _stats_scan(since, until, per_talker_cap):
                     # 规则 4：系统消息进总数与 byType，不进 mine / theirs。
                     by_type[ty] = by_type.get(ty, 0) + 1
                     sender = senders.get(sid, "") if sid is not None else ""
-                    if ty == _SYSTEM_TYPE:
+                    is_system = ty == _SYSTEM_TYPE
+                    is_mine = bool(sender) and sender == me and not is_system
+                    if is_system:
                         system += 1
-                    elif sender and sender == me:
+                    elif is_mine:
                         mine += 1
                     else:
                         theirs += 1
@@ -899,6 +917,19 @@ def _stats_scan(since, until, per_talker_cap):
                     by_weekday[weekday] += 1
                     who = _contact_of(talker, sender, nm)
                     contacts[who] = contacts.get(who, 0) + 1
+                    if mine_detail is not None:
+                        mine_detail["count"] += 1
+                        if is_system:
+                            mine_detail["system"] += 1
+                        elif is_mine:
+                            mine_detail["mine"] += 1
+                        else:
+                            mine_detail["theirs"] += 1
+                        key_ty = str(ty)
+                        mine_detail["byType"][key_ty] = mine_detail["byType"].get(key_ty, 0) + 1
+                        mine_detail["byDay"][day] = mine_detail["byDay"].get(day, 0) + 1
+                        mine_detail["byHour"][hour] += 1
+                        mine_detail["byWeekday"][weekday] += 1
         finally:
             conn.close()
 
@@ -909,6 +940,8 @@ def _stats_scan(since, until, per_talker_cap):
         "by_hour": by_hour, "by_weekday": by_weekday,
         "contacts": sorted(contacts.items(), key=lambda kv: (-kv[1], kv[0])),
         "sessions": len(talkers),
+        # 只有被点名要拆分的那几家（见 `per_talker_detail`）；没要就是一个空字典。
+        "detail": detail,
     }
     return agg, scanned
 
@@ -954,8 +987,23 @@ def tool_stats(args):
                          "确认微信已登录、数据目录可读，然后重试。", "live:env")
     me = core.self_wxid()
 
+    # `exclude`：页面要**按会话扣**的那几家（用户点了「不看他」）。只给这几家拆细账，
+    # 别的不多花内存；`exclusions` 里没扫到的会话不回（页面据此说「这一家没算出来」）。
+    want = args.get("exclude")
+    if want is None:
+        wanted = ()
+    elif isinstance(want, (list, tuple)):
+        wanted = tuple(t for t in want if isinstance(t, str) and t)
+    else:
+        return live_fail("bad_args", "exclude 必须是会话 id 的数组",
+                         "页面把勾选的会话 id 交过来；别传别的东西。")
+    if len(wanted) > _STATS_MAX_EXCLUDE:
+        return live_fail("bad_args",
+                         "一次最多排除 %d 个会话，收到 %d 个" % (_STATS_MAX_EXCLUDE, len(wanted)),
+                         "先把大的那几家排除掉，分几次来。")
+
     try:
-        agg, scanned = _stats_scan(since, until, cap)
+        agg, scanned = _stats_scan(since, until, cap, wanted)
     except Exception as e:
         return live_fail("db_error", "扫描消息库失败：%s: %s" % (type(e).__name__, e),
                          "确认微信正在运行；若一直失败，重启微信后再试。", "live:db")
@@ -981,6 +1029,10 @@ def tool_stats(args):
         "topContacts": [{"talker": t, "name": t, "count": c}
                         for t, c in people[:_STATS_TOP_CONTACTS]],
         "topContactsPartial": len(people) > _STATS_TOP_CONTACTS,
+        # 被点名要拆分的那几家 → 它们各自的条数 / 分天 / 分时 / 分类型。
+        # 页面用它在**不发第二次请求**的前提下把排除真的扣掉（见 `lib/live/analytics.js`）。
+        "exclusions": {talker: agg["detail"][talker] for talker in wanted
+                       if talker in agg["detail"]},
         "scanned": {key: scanned[key] for key in
                     ("tables_total", "tables_queried", "tables_failed", "rows")},
         "generatedAt": int(time.time()),
