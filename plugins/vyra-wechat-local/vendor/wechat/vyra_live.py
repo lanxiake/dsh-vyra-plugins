@@ -1665,19 +1665,26 @@ _FOOTPRINT_PER_TALKER_CAP = 200000
 # 「都在哪说」最多给几家（页面一屏；`talkersPartial` 说明还有）。
 _FOOTPRINT_TOP_TALKERS = 30
 
+# 「叫全员」的那两种写法。与 Host 侧 `lib/live/footprint.js` 的 `MENTION_ALL` 同一个表：
+# 判据是「`@` 后那段名字以它**开头**」，不是整串相等（`@全体成员们` / `@所有人吗` 也叫全员）。
+_MENTION_ALL_WORDS = ("全体成员", "所有人")
+# 同一个表的正则形态（名字 run 见 `_FOOTPRINT_MENTION`）。**贪心吃到名字结束**是有意的：
+# `@所有人@全体成员` 的第一段名字是「所有人」，切在四个字上会把 `@全体成员` 再数一遍。
+_MENTION_ALL_ALT = "|".join(_MENTION_ALL_WORDS) + r"[A-Za-z0-9_\-\u4e00-\u9fff]*"
+
 
 def _footprint_patterns():
     """`(@名字)` 与 `(@全员)` 两个正则。惰性编译（模块顶层保持零副作用，见文件头）。
 
-    `\\p{Han}` 要 `re` 的 Unicode 模式（Python 3 默认就是），它只认汉字：`@张三` 命中、
-    `@100` 不命中，与 Host 侧 `lib/live/footprint.js` 的 `MENTION_RUN` 同一个口径。
+    ⚠️ 两个正则必须**一起用**（`_footprint_match` 里先看 `@全员`，再看 `@名字`）：
+    `@全体成员` 的「名字」本身也是一段名字，只看 `@名字` 就会把它算成「点人」。
     """
     global _FOOTPRINT_MENTION, _FOOTPRINT_ALL
     if _FOOTPRINT_MENTION is None:
         import re
         # 名字以汉字或字母开头：`@100 元` 是价签不是人。
         _FOOTPRINT_MENTION = re.compile(r"@[A-Za-z\u4e00-\u9fff][A-Za-z0-9_\-\u4e00-\u9fff]*")
-        _FOOTPRINT_ALL = re.compile(r"@(?:全体成员|所有人)")
+        _FOOTPRINT_ALL = re.compile(r"@(?:" + _MENTION_ALL_ALT + r")")
     return _FOOTPRINT_MENTION, _FOOTPRINT_ALL
 
 
@@ -1688,16 +1695,24 @@ _FOOTPRINT_ALL = None
 # 「你好@我」是微信里最常见的群内回话写法，把它判成邮箱，整页的 @ 就一个都不亮了。
 _FOOTPRINT_EMAIL_BEFORE = None
 
-# 群里正文的发送人前缀：`wxid_xxx:\n` / `wxid_xxx: ` / `显示名:\n`。与页面 `stripSenderPrefix`
-# 同一版判据（只剥第一行的「前缀 + 分隔」，剥不掉就原样留着）。
+# 群里正文的发送人前缀。**只剥 id 形态**——与 Host 侧 `stripSenderPrefix` 同一份判据
+# （`lib/live/footprint.js` 的 `ID_PREFIX_SOURCE`，那边有一组用例逐字比对这一个串）：
+#   `wxid_abc:\n你好` / `wxid_abc:\r\n你好` / `wxid_abc: 你好`
+# 显示名（`张三:\n你好`）**不剥**：侧车这一侧没有「谁是谁」的清单（`core.names()` 管的是
+# 会话名，不是发言人），贪心剥会把「`note: buy milk`」这种原文吃掉。判不出来就原样留着。
+# 分隔认 `\n`、`\r\n` 与「冒号后接空白」三种（与 Host 侧 `[ \t]*\r?\n` / `[ \t]+` 同一条）。
 _SENDER_PREFIX = None
+
+# 侧车这一侧能认的前缀：id 形态（与 `ID_PREFIX_SOURCE` 逐字相同）。
+_SENDER_ID_RE = r"wxid_[A-Za-z0-9_-]+|[A-Za-z0-9_-]+@chatroom"
 
 
 def _sender_prefix_re():
     global _SENDER_PREFIX
     if _SENDER_PREFIX is None:
         import re
-        _SENDER_PREFIX = re.compile(r"\A[^\s:]{1,40}:(?:[ \t]*\n|[ \t]+)")
+        _SENDER_PREFIX = re.compile(
+            r"\A(?P<sender>(?:" + _SENDER_ID_RE + r"))(?P<body>:(?:[ \t]*\r?\n|[ \t]+))")
     return _SENDER_PREFIX
 
 
@@ -1723,19 +1738,40 @@ def _footprint_match(text):
     body = _sender_prefix_re().sub("", text, count=1) if text[:1] else text
     mention_re, all_re = _footprint_patterns()
     email = _footprint_email_before()
+
+    def _is_own_prefix(m):
+        """`m` 是不是落在本次正文**自己的发送人前缀**的「发送人」那一段里。
+
+        前缀在 `message_content` 里是「`<发送人 id>:` + 分隔」，`sender` 组只占冒号前那几位。
+
+        为什么**不能**先把 `前缀 + 分隔` 整段切掉再数：群里最常见的一种前缀本身就是个 @
+        （`@我很快:\\n@小王 看下`——网名以 @ 开头），而显示名不在 id 形态里、本来就不该剥。
+        整段切掉之后第二个 @ 顶到了第 0 位，「@ 前面紧贴字母数字就是邮箱」那条判据无从判断，
+        那个真 @ 反而丢了；所以前缀留在原地，由这一条只认「冒号之前」那几位。
+        """
+        m_prefix = _sender_prefix_re().match(m.string)
+        if not m_prefix:
+            return False
+        return m.start() < m_prefix.end("sender")
+
     at_all = False
     for m in all_re.finditer(body):
+        if _is_own_prefix(m):
+            continue                       # 发送人前缀里带的 @全员：不是正文
+        # `match.group(0)` 已经是「`@` + 整段名字」：前缀判定与 Host 侧 `isMentionAllName` 同一条。
         before = body[m.start() - 1] if m.start() > 0 else ""
         if not before or not email.match(before):
             at_all = True
             break
     count = 0
     for m in mention_re.finditer(body):
+        if _is_own_prefix(m):
+            continue                       # 发送人前缀里带的 @：不剥它会多数一次
         before = body[m.start() - 1] if m.start() > 0 else ""
         if before and email.match(before):
             continue                       # 邮箱：`a@b.com` 的 `@b`
-        if m.group(0)[1:] in ("全体成员", "所有人"):
-            continue                       # 叫全员：归 atAll
+        if any(m.group(0).startswith("@" + word) for word in _MENTION_ALL_WORDS):
+            continue                       # 叫全员：归 atAll（前缀判定，与 `isMentionAll` 同一条）
         count += 1
     return count, at_all
 

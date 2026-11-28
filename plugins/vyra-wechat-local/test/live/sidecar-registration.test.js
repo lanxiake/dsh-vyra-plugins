@@ -87,7 +87,7 @@ function pythonCandidates() {
   return out
 }
 
-/** 跑一个 Python 脚本；返回 `{ok, label, log}`（`ok:true` 表示退出码 0）。 */
+/** 跑一个 Python 脚本；返回 `{ok, label, log}`（`ok:true` 表示退出码 0 **且**没有打印 `FAIL:`）。 */
 function runPython(script) {
   const failures = []
   for (const { command, args, label } of pythonCandidates()) {
@@ -101,8 +101,18 @@ function runPython(script) {
       failures.push(`${label}: ${res.error.message}`)
       continue
     }
-    if (res.status === 0) return { ok: true, label, log: String(res.stdout ?? '') }
-    failures.push(`${label}: exit=${res.status}\n${String(res.stderr ?? '').trim().slice(0, 2000)}`)
+    const log = `${String(res.stdout ?? '')}${String(res.stderr ?? '')}`
+    if (res.status === 0) {
+      // ⚠️ 退出码 0 不等于通过：复审 C3 实测过——侧车 fixture 当时 `_fail` 抛的是普通异常，
+      // `main()` 只打印一句 `FAIL:` 就走到底、照样 `exit(0)`。所以 stdout **和 stderr 一起看**，
+      // 见到 `FAIL:` 就当失败（这是一层兜底；fixture 那边已经改成 `raise SystemExit(1)`）。
+      if (/^FAIL:/m.test(log)) {
+        failures.push(`${label}: exit=0 但打印了 FAIL\n${log.trim().slice(0, 2000)}`)
+        break
+      }
+      return { ok: true, label, log: String(res.stdout ?? '') }
+    }
+    failures.push(`${label}: exit=${res.status}\n${log.trim().slice(0, 2000)}`)
     // 码值 3 = 脚本自己判「依赖缺失」，换下一个解释器再试；其余码是真失败，不用再试。
     if (res.status !== 3) break
   }
@@ -202,6 +212,7 @@ test('live_footprint：只数我发的、取数列序与解包对齐、TEXT 正�
     'test_incomplete_is_null_not_zero',
     'test_time_window_is_closed_and_zero_means_unlimited',
     'test_duplicate_local_ids_across_chats_do_not_collide',
+    'test_sidecar_shares_the_page_rules',
   ]) {
     assert.ok(res.log.includes(`ok: ${name}`), `没有通过：${name}`)
   }

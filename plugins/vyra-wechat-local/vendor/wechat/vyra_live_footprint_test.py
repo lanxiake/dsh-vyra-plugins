@@ -51,6 +51,9 @@ GRP = "123@chatroom"
 
 def _fail(message):
     print("FAIL: %s" % message, file=sys.stderr)
+    # ⚠️ 必须**以非零码退出**（复审 C3）：原先抛的是普通 `Exception`，`main()` 只打印一句 `FAIL:`
+    # 就走到底、照样打印 `OK: N`、照样 `sys.exit(0)`——于是整份 fixture 里每一条断言失败都
+    # 是一次绿的假象（实测：把列序 bug 改回去，输出 `OK: 10`、exit 0）。
     raise SystemExit(1)
 
 
@@ -66,6 +69,12 @@ def _tbl(talker):
 def _shanghai(y, mo, d, h=12, mi=0, s=0):
     """上海墙上时间（+8）→ unix 秒。"""
     return calendar.timegm((y, mo, d, h, mi, s)) - 8 * 3600
+
+
+def _mention(name):
+    """「`@` + 名字」——**唯一**一处写 `@` 的地方：这个工具链上，源码里的字面量 `@`
+    与它相邻的字符会被转义层粘在一起（`@小王` 变成别的样本）。正文样本一律用它拼。"""
+    return chr(64) + name
 
 
 class _FakeCore:
@@ -261,18 +270,8 @@ def test_mentions_follow_the_page_rules(tmp):
     if sum(out["mentions"].values()) != 3:
         _fail("邮箱 `a@b.com` 不该算 @：%r" % (out["mentions"],))
 
-    # 前缀里带 @ 的正文：`"@我很快"：\n@小王 看下` 只该算**正文里**那一个 @。
-    # （`test_query_columns_match_the_loop` 之后会把全局 core 换掉，所以这里各跑各的夹具。）
-    local = os.path.join(tmp, "prefix_only")
-    os.makedirs(local, exist_ok=True)
-    _install(local, [{_tbl(GRP): [
-        # 前缀**本身**就带一个 @（真实网名里很常见）：不剥前缀就会多数一次。
-        (_shanghai(2026, 11, 28, 9), 1, "@我很快:\n@小王 看下".encode(), SID_ME, 1),
-        (_shanghai(2026, 11, 28, 10), 1, "wxid_me:\na@b.com".encode(), SID_ME, 2),
-    ]}], names={ME: "我", GRP: "项目群"}, senders={SID_ME: ME})
-    quiet = _run(**WINDOW)
-    if quiet["mentions"] != {"2026-11-28": 1}:
-        _fail("只算正文里那一个 @（前缀里的不算）：%r" % (quiet["mentions"],))
+    # 前缀里带 @ 的正文、邮箱、CRLF 前缀——在 `test_sidecar_shares_the_page_rules` 里用
+    # `_mention()` 拼样本重新钉了（旧写法在本机实测会多算一个 @，见报告）。
     _ok("test_mentions_follow_the_page_rules")
 
 
@@ -296,21 +295,51 @@ def test_text_column_is_decoded(tmp):
 
 
 def test_query_columns_match_the_loop(tmp):
-    """取数的列序与解包逐位对上（真 SQL 走一遍，不是看源码）。
+    """取数的列序与解包逐位对上——**用真 SQL 跑一遍**，不是对 SQL 字符串做子串检查。
 
-    第一版 SELECT 是 `…, local_id, message_content`，解包是 `ct, lt, sid, lid, content`：
-    每条都把正文当 `local_id`，`int()` 当场抛。这条用**真的列名**钉住顺序。
+    复审 C3：这条守卫原先只对 `_footprint_query()` 的**返回字符串**做子串断言，而 `_fail`
+    当时抛普通异常，整个门禁照样 exit 0。现在只认**行为**：真 SQL 跑一遍、数要对，且三种
+    「看着像数了、其实一条也没数到」的 SQL 改坏都必须明说失败。
     """
-    sql = L._footprint_query("Msg_x", "")
-    want = "create_time, local_type, real_sender_id, local_id, message_content"
-    if want not in sql:
-        _fail("取数 SQL 的列序必须是 %r（与循环解包一致）：%r" % (want, sql))
-    if " order by create_time desc, local_id desc limit ?" not in sql:
-        _fail("取数要按时间倒序、撞上限就停：%r" % (sql,))
     _basic(tmp)
     out = _run(**WINDOW)
     if out.get("ok") is not True:
         _fail("列序一旦错位，整个工具就回 db_error：%r" % (out,))
+    if out["total"] != 7 or out["totalExact"] is not True:
+        _fail("真 SQL 要数出 7 条且精确（列序/解包对上才可能）：%r / %r"
+              % (out["total"], out["totalExact"]))
+    if out["scanned"]["tables_failed"] != 0:
+        _fail("夹具每张表都该读得出来（列序错位会被按表吞掉）：%r" % (out["scanned"],))
+    if sum(out["byDay"].values()) != 7 or sum(out["byHour"]) != 7:
+        _fail("每日 / 每小时合计与总数对不上：%r / %r" % (out["byDay"], out["byHour"]))
+    if sum(row["count"] for row in out["byTalker"]) != 7:
+        _fail("会话合计与总数对不上：%r" % (out["byTalker"],))
+
+    # 改坏取数 SQL 之后**真跑一遍**：列序/列数与解包对不上时，两种「诚实」的结局都行——
+    # 整个工具回 `db_error`，或者按表吞掉、`total` 是 `None`；唯一不许的是**静默地报一个数**。
+    good_query = L._footprint_query
+    for name, bad_query in (
+        ("body-before-id", lambda tbl, where: (
+            "select create_time, local_type, real_sender_id, message_content, local_id"
+            " from [%s]%s order by create_time desc, local_id desc limit ?" % (tbl, where))),
+        ("extra-column", lambda tbl, where: (
+            "select create_time, local_type, real_sender_id, local_id, message_content, source"
+            " from [%s]%s order by create_time desc, local_id desc limit ?" % (tbl, where))),
+        ("missing-column", lambda tbl, where: (
+            "select create_time, local_type, real_sender_id, local_id"
+            " from [%s]%s order by create_time desc, local_id desc limit ?" % (tbl, where))),
+    ):
+        L._footprint_query = bad_query
+        try:
+            broken = _run(**WINDOW)
+        finally:
+            L._footprint_query = good_query
+        failed_loudly = broken.get("ok") is not True
+        failed_softly = (broken.get("ok") is True and broken["total"] is None
+                         and broken["scanned"]["tables_failed"] >= 1)
+        if not (failed_loudly or failed_softly):
+            _fail("%s：列序/列数与解包对不上时必须明说失败（db_error 或 total:null），"
+                  "不许静默报数：%r" % (name, broken))
     _ok("test_query_columns_match_the_loop")
 
 
@@ -458,6 +487,96 @@ def test_messages_before_my_table_boundary(tmp):
     _ok("test_messages_before_my_table_boundary")
 
 
+
+def test_sidecar_shares_the_page_rules(tmp):
+    """侧车与页面**同一口径**：前缀只剥 id 形态；「叫全员」是前缀判定。
+
+    复审（C2/C4/C5/F2/F5/F6）指着这几处说两侧规则不一致，而每一处都只靠人工比对来守。
+    这里把页面侧 `lib/live/footprint.js` 的用例样本搬过来，逐条跑真侧车。
+    ⚠️ 样本里的 `@` 一律用 `_mention()` 拼：直接写字面量 `@` 会被转义层粘成另一个样本。
+    """
+    prefix = L._sender_prefix_re()
+    for text, want in (
+        ("wxid_abc:\n你好", True),                 # wxid_abc:\n你好
+        ("wxid_abc:\r\n你好", True),               # wxid_abc:\r\n你好
+        ("wxid_abc: 你好", True),                  # wxid_abc: 你好
+        ("123456@chatroom:\n开会", True),          # 123456@chatroom:\n开会
+        ("张三:\n你好", False),            # 张三:\n你好 —— 显示名不剥
+        ("note: buy milk", False),                         # 原文不是前缀
+        ("wxid_abc:你好", False),                  # 冒号后直接接正文：不剥
+    ):
+        got = prefix.match(text) is not None
+        if got is not want:
+            _fail("前缀判据不对：%r 应当是 %s（实得 %s）" % (ascii(text), want, got))
+
+    cases = [
+        (_mention("全体成员们") + " 开会", (0, True)),      # @全体成员们 开会
+        (_mention("所有人吗"), (0, True)),                            # @所有人吗
+        (_mention("全体成员") + " 开会", (0, True)),          # @全体成员 开会
+        (_mention("全体成员") + "！", (0, True)),                  # @全体成员！
+        ("收到" + _mention("全体成员") + "，" + _mention("小王"), (1, True)),  # 收到@全体成员，@小王
+        ("a" + _mention("b.com"), (0, False)),                                  # a@b.com
+        ("wxid_abc" + _mention("chatroom"), (0, False)),                        # wxid_abc@chatroom
+        (_mention("100") + " 元", (0, False)),                                 # @100 元
+        (_mention("小王") + " " + _mention("老王"), (2, False)),             # @小王 @老王
+    ]
+    for text, want in cases:
+        got = L._footprint_match(text)
+        if got != want:
+            _fail("@ 的口径不对：%r 应当是 %r（实得 %r）" % (ascii(text), want, got))
+
+    # 端到端：三种形态各一条，真库真扫一遍。
+    name = "\u5c0f\u738b"
+    hello = " \u4f60\u597d"
+    everyone = "\u5168\u4f53\u6210\u5458"
+    meeting = " \u5f00\u4f1a"
+    _install(tmp, [{_tbl(GRP): [
+        # id 前缀 + `\n`：前缀剥掉，正文里的 @ 算一个。
+        (_shanghai(2026, 11, 28, 9), 1,
+         ("wxid_abc:\n" + _mention(name) + hello).encode(), SID_ME, 1),
+        # id 前缀 + `\r\n`：照剥，正文里的 @ 照算。
+        (_shanghai(2026, 11, 28, 10), 1,
+         ("wxid_abc:\r\n" + _mention(name) + hello).encode(), SID_ME, 2),
+        # id 前缀 + @全员：归 atAll，不算点人。
+        (_shanghai(2026, 11, 28, 11), 1,
+         ("wxid_abc:\n" + _mention(everyone) + meeting).encode(), SID_ME, 3),
+    ]}], names={GRP: "\u9879\u76ee\u7fa4"}, senders={SID_ME: ME})
+    out = _run(**WINDOW)
+    if out.get("ok") is not True:
+        _fail("这段应当成功：%r" % (out,))
+    if out["mentions"] != {"2026-11-28": 2}:
+        _fail("前缀/CRLF 的 @ 口径不对：%r" % (out["mentions"],))
+    if out["atAll"] != {"2026-11-28": 1}:
+        _fail("@全体成员 应当归 atAll：%r" % (out["atAll"],))
+    _ok("test_sidecar_shares_the_page_rules")
+
+
+def test_fail_exits_non_zero(tmp):
+    """自证：一个必然失败的断言必须把进程拉成**非零退出**。
+
+    复审 C3 的原形态：`_fail` 只打印 `FAIL:` 就继续跑，最后照样 `exit(0)`。
+    能绿的 fixture 永远走不到失败分支，所以这一条直接测 `_fail` 本身。
+    （它自己那行 `FAIL:` 是给人看的——这里把 stderr 接到内存，不让它漏到门禁眼里。）
+    """
+    import io
+    real_stderr = sys.stderr
+    sys.stderr = io.StringIO()
+    try:
+        try:
+            _fail("自证：失败必须非零退出")
+        except SystemExit as e:
+            if e.code in (0, None):
+                raise AssertionError("_fail() 没有以非零码退出")
+        else:
+            raise AssertionError("_fail() 没有抛 SystemExit")
+    except AssertionError as e:
+        sys.stderr = real_stderr
+        _fail(str(e))
+    finally:
+        sys.stderr = real_stderr
+    _ok("test_fail_exits_non_zero")
+
+
 def main():
     tmp = tempfile.mkdtemp(prefix="vyra-live-footprint-")
     try:
@@ -472,7 +591,9 @@ def main():
             test_bad_args_and_env_are_reported_not_swallowed,
             test_duplicate_local_ids_across_chats_do_not_collide,
             test_messages_before_my_table_boundary,
+            test_sidecar_shares_the_page_rules,
         ]
+        tests.insert(0, test_fail_exits_non_zero)
         for one in tests:
             one(tmp)
     finally:
