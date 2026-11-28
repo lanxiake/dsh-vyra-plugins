@@ -15,15 +15,18 @@ import {
   clockText,
   completenessNote,
   dayText,
+  deleteOutcome,
   emptyReason,
   emptyView,
   filterByTab,
+  itemsForAccount,
   mediaItem,
   mediaKeyOf,
   scannedSummary,
   sizeText,
   skippedNote,
 } from '../../lib/live/resources.js'
+import { describeFailure } from '../../src/live/failure.js'
 
 const ITEM = {
   talker: 'wxid_a',
@@ -187,7 +190,39 @@ test('emptyReason：真 0 条且扫描完整 → no-media', () => {
   assert.equal(emptyReason({ account: 'wxid_me', status: 'ready', count: 0, total: 0 }), 'no-media')
 })
 
-test('emptyReason：0 条但扫描不完整 → error（真相是「这一批里没有」）', () => {
+test('emptyReason：判定走 `describeFailure` —— 侧车**默认的** stage（live）下「图片密钥没就绪」不说成「微信没运行」', () => {
+  // 侧车 `vyra_live.live_fail(...)` 的默认 `stage='live'`（`tool_media_index` 这一版**没有任何一处**
+  // 给 `stage:'media'`）。所以真机上「图片密钥没就绪」到页面时是这个形状：
+  //   { code: 'env_not_ready', detail: '图片 AES 密钥还没抓过', stage: 'live' }
+  // 以前页面自己写的那套判定只认 `stage === 'media'`，漏了「侧车默认 stage」这件事——但那条
+  // 判据的另一种形态（工具层笼统码 + 挂在 `error_code` 上的 `env_not_ready`）以前就漏过：
+  // 它被判成 `error`（「出错了」）。现在判定走 `describeFailure`，两种挂法都认（复审 C8）。
+  const fromSidecar = { code: 'env_not_ready', message: '图片 AES 密钥还没抓过', stage: 'live' }
+  const view = emptyView({ account: 'wxid_me', status: 'error', error: fromSidecar })
+  // **同一个判定**：页面画的那句话必须与 `describeFailure` 说的一字不差，不能再有第二套说法。
+  const failure = describeFailure(fromSidecar)
+  assert.equal(view.reason, 'env')
+  assert.equal(view.title, failure.title)
+  assert.equal(view.hint, failure.hint)
+  assert.match(view.detail, /图片 AES 密钥/u, '原始原因要露出来')
+
+  // 工具层笼统码 + 挂着的 `env_not_ready`：`describeFailure` 说的是「微信没运行」（不是「出错了」）。
+  const carried = { code: 'tool_error', error_code: 'env_not_ready', message: '图片 AES 密钥还没抓过', stage: 'live' }
+  assert.equal(emptyReason({ account: 'wxid_me', status: 'error', error: carried }), 'env')
+  assert.equal(describeFailure(carried).title, '微信没运行', '同一条判据要认出挂着的码')
+
+  // 真正的「微信没运行」（侧车同样只给 stage:'live'）说的仍是「微信没运行」。
+  const offline = { code: 'env_not_ready', message: '环境前置检查未通过：微信未运行', stage: 'live' }
+  assert.equal(emptyView({ account: 'wxid_me', status: 'error', error: offline }).title, '微信没运行')
+})
+
+test('emptyReason：没有码的异常不冒充「微信没运行」，走「出错了」', () => {
+  // `env` 是**结论**：侧车回来的 `env_not_ready` 才算。我们自己的裸异常（没有码）落到 error。
+  assert.equal(emptyReason({ account: 'wxid_me', status: 'error', error: new Error('boom') }), 'error')
+  assert.equal(describeFailure(new Error('boom')).env, false)
+})
+
+test('emptyReason：0 条但扫描不完整 → incomplete（真相是「这一批里没有」，既不是「没有」也不是「读不到」）', () => {
   for (const state of [
     { total: null },
     { total: 5, truncated: true },
@@ -195,25 +230,62 @@ test('emptyReason：0 条但扫描不完整 → error（真相是「这一批里
   ]) {
     assert.equal(
       emptyReason({ account: 'wxid_me', status: 'ready', count: 0, ...state }),
-      'error',
+      'incomplete',
       JSON.stringify(state),
     )
   }
 })
 
-test('EMPTY_COPY：四种各有各的话，而且「没有媒体」只属于 no-media', () => {
-  assert.deepEqual(EMPTY_REASONS, ['env', 'image-key', 'no-media', 'error'])
+test('emptyView：incomplete 有自己的一句话 —— 说「没扫全」、建议放宽范围，**不说**「读不到」，也不请人贴原文', () => {
+  const view = emptyView({
+    account: 'wxid_me',
+    status: 'ready',
+    count: 0,
+    total: null,
+    truncated: true,
+    truncatedTalkers: 3,
+    scanned: { tables_failed: 2, skipped: 9 },
+  })
+  assert.equal(view.reason, 'incomplete')
+  assert.doesNotMatch(view.title, /读不到/u, `不能长成「读不到」：${view.title}`)
+  assert.doesNotMatch(view.hint, /反馈给开发者/u, '没有原文可贴时不许请人贴原文（复审 C2）')
+  const saysIncomplete = (text) => text.includes('没有扫全') || text.includes('不完整')
+  assert.ok(saysIncomplete(view.title) || saysIncomplete(view.hint), `要说清这次不完整：${view.title} / ${view.hint}`)
+  assert.ok(view.hint.includes('近 7 天') && view.hint.includes('近 30 天'), `要建议放宽时间范围：${view.hint}`)
+  assert.match(view.detail, /3 个会话/u, '要把「有几个会话没扫进来」说出来')
+  assert.match(view.detail, /2 张会话表读不了/u)
+  assert.match(view.detail, /9 张媒体还没下载/u)
+  // 三种「空」的标题互不相同，且「没有媒体」「读不到」都不属于这一档。
+  assert.notEqual(view.title, EMPTY_COPY['no-media'].title)
+  assert.notEqual(view.title, EMPTY_COPY.error.title)
+  assert.notEqual(view.title, EMPTY_COPY.env.title)
+})
+
+test('emptyView：incomplete 但没有具体证据（只有 total:null）时给一句通用说法，不编原因', () => {
+  const view = emptyView({ account: 'wxid_me', status: 'ready', count: 0, total: null })
+  assert.equal(view.reason, 'incomplete')
+  assert.match(view.detail, /不完整/u)
+})
+
+test('EMPTY_COPY：每种空各有各的话，而且「没有媒体」只属于 no-media', () => {
+  assert.deepEqual(EMPTY_REASONS, ['env', 'image-key', 'no-media', 'incomplete', 'error'])
   assert.match(EMPTY_COPY.env.title, /微信没运行/)
   assert.match(EMPTY_COPY['image-key'].title, /图片解密密钥/)
   assert.match(EMPTY_COPY['image-key'].hint, /点开一张图/)
   assert.match(EMPTY_COPY['no-media'].title, /这个时间范围里没有媒体/)
   assert.match(EMPTY_COPY['no-media'].hint, /近 7 天/)
+  assert.ok(EMPTY_COPY.incomplete.title.includes('扫全'), `要说清这次没扫全：${EMPTY_COPY.incomplete.title}`)
+  assert.doesNotMatch(EMPTY_COPY.incomplete.hint, /反馈给开发者/u)
   assert.match(EMPTY_COPY.error.title, /读不到媒体/)
-  for (const reason of ['env', 'image-key', 'error']) {
-    assert.doesNotMatch(EMPTY_COPY[reason].title, /没有媒体/, `${reason} 不许长成「没有媒体」`)
+  for (const reason of ['env', 'image-key', 'incomplete', 'error']) {
+    // 「没有扫全」不算「没有媒体」：比的是 no-media 那一句**原话**，不是「含有『没有』」。
+    assert.ok(
+      !EMPTY_COPY[reason].title.includes('这个时间范围里没有媒体'),
+      `${reason} 不许长成「没有媒体」：${EMPTY_COPY[reason].title}`,
+    )
   }
   const titles = new Set(EMPTY_REASONS.map((reason) => EMPTY_COPY[reason].title))
-  assert.equal(titles.size, 4, '四种空态的标题必须互不相同')
+  assert.equal(titles.size, EMPTY_REASONS.length, '每种空态的标题必须互不相同')
 })
 
 test('emptyView：ready 时是 null（页面据此画网格）；其余每种都带标题+怎么做', () => {
@@ -252,4 +324,39 @@ test('sizeText：与 format.js 的 bytesLabel 同一套进制', () => {
   assert.equal(sizeText(512), '512 B')
   assert.equal(sizeText(2048), '2.0 KB')
   assert.equal(sizeText(5 * 1024 * 1024), '5.0 MB')
+})
+// ---------------------------------------------------------------------------
+// 删缓存的结局（复审 C3：`removed:false` 不许说成「已删掉」）
+// ---------------------------------------------------------------------------
+
+test('deleteOutcome：真删掉了才说「已删掉」', () => {
+  const out = deleteOutcome({ removed: true, bytes: 2048, file: 'x.png' }, { name: '小王' })
+  assert.equal(out.removed, true)
+  assert.match(out.notice, /已删掉「小王」/u)
+  assert.match(out.notice, /原文件没动/u, '谁都要知道微信里的那份不会被删')
+})
+
+test('deleteOutcome：removed:false 说「本来就没有本地缓存」，**绝不**说「已删掉」', () => {
+  for (const result of [{ removed: false, bytes: 0, file: null }, undefined, {}]) {
+    const out = deleteOutcome(result, { name: '小王' })
+    assert.equal(out.removed, false, JSON.stringify(result))
+    assert.doesNotMatch(out.notice, /已删掉/u, `没删到不许说「已删掉」：${out.notice}`)
+    assert.match(out.notice, /本来就没有/u)
+    assert.match(out.notice, /原文件没动/u)
+  }
+  // 没有名字时也不编一个。
+  assert.match(deleteOutcome({ removed: false }, null).notice, /这条/u)
+})
+
+// ---------------------------------------------------------------------------
+// 换号：上一号的条目一条都不能画（复审 C6）
+// ---------------------------------------------------------------------------
+
+test('itemsForAccount：只画当前账号的那一批；账号对不上或不知道是谁的，一条都不给', () => {
+  const items = [{ key: 'a' }, { key: 'b' }]
+  assert.deepEqual(itemsForAccount(items, 'wxid_me', 'wxid_me'), items)
+  assert.deepEqual(itemsForAccount(items, 'wxid_other', 'wxid_me'), [], '上一号的条目不许画')
+  assert.deepEqual(itemsForAccount(items, null, 'wxid_me'), [], '不知道是谁查的，就不画')
+  assert.deepEqual(itemsForAccount(items, 'wxid_me', null), [], '还没有账号')
+  assert.deepEqual(itemsForAccount(null, 'wxid_me', 'wxid_me'), [])
 })

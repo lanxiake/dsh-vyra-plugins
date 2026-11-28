@@ -11,16 +11,18 @@
 // 外加路由层的状态码契约（400 / 404 / 409 / 416 / 206 / 304 / 503），用真实的 http 服务器跑一遍。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, isAbsolute, join, relative } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative } from 'node:path'
 import { createServer } from 'node:http'
 import {
   createMedia,
   insideMediaRoot,
+  insideMediaRootReal,
   parseMediaQuery,
   parseRange,
   safeName,
+  talkerDir,
   VIDEO_MISSING,
 } from '../../lib/live/media.js'
 import { createMediaRoute, statusOf } from '../../lib/live/media-route.js'
@@ -216,13 +218,15 @@ test('并发解析同一视频只读一次历史（按请求键在途去重）',
 })
 
 test('写缓存失败时报 cache_write_failed，且不带出缓存根的绝对路径', async () => {
-  // 让写入目标变成一个不可能写成的名字：用一个文件顶替目录位（`media/<talker>` 是文件）。
+  // 让写入目标变成一个不可能写成的名字：用一个文件顶替目录位（`<媒体根>/<talker>-<哈希>` 是文件）。
+  //
+  // 注意根的含义（复审 C1）：`cache: { root }` 是**媒体根**本身，不再往里拼 `media/`——
+  // 与 `createData({ mediaDir })` 同一个意思。所以这里占住的是会话目录那一位。
   const { media, root } = setup({ wechat_image_fetch: imageAnswer() })
   try {
-    // 造一个「账号缓存目录下的 media 是个普通文件」的局面：mkdir 必然失败。
     const { mkdirSync, writeFileSync } = await import('node:fs')
     mkdirSync(root, { recursive: true })
-    writeFileSync(join(root, 'media'), 'not a directory')
+    writeFileSync(talkerDir(root, IMAGE_REQUEST.talker), 'not a directory')
     await assert.rejects(media.resolve(IMAGE_REQUEST), (err) => {
       assert.equal(err.error_code, 'cache_write_failed')
       assert.doesNotMatch(String(err.message), new RegExp(root.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'), 'u'), `报错里不该有缓存根：${err.message}`)
@@ -230,6 +234,62 @@ test('写缓存失败时报 cache_write_failed，且不带出缓存根的绝对�
     })
   } finally {
     rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('注入的缓存根就是**媒体根**：文件落在 `<root>/<talker>-<哈希>/…`，与 data.js 的 mediaDir 同义（C1）', async () => {
+  // 复审 C1：以前 `createMedia({ cache: { root } })` 会往里拼 `media/`，而 `createData({ mediaDir })`
+  // 不拼——两个注入点差的正是那一层，于是「用 A 落盘、用 B 删」的测试永远删不到生产上那份文件。
+  // 现在两边都指**媒体根**：落盘路径必须是 `<root>/<talker>-<hash>/<key>.<ext>`。
+  const { media, root } = setup({ wechat_image_fetch: imageAnswer() })
+  try {
+    const resolved = await media.resolve(IMAGE_REQUEST)
+    assert.equal(dirname(resolved.file), talkerDir(root, IMAGE_REQUEST.talker))
+    assert.equal(dirname(dirname(resolved.file)), root, '媒体根那一层就是注入的 root（不再多一层 media）')
+    assert.equal(basename(dirname(resolved.file)).startsWith(`${safeName(IMAGE_REQUEST.talker)}-`), true)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('session 目录互相不重叠：safeName 不单射，靠目录上的短哈希分开（C5）', async () => {
+  const { media, root } = setup({ wechat_image_fetch: imageAnswer() })
+  try {
+    const a = await media.resolve({ ...IMAGE_REQUEST, talker: 'wxid/a' })
+    const b = await media.resolve({ ...IMAGE_REQUEST, talker: 'wxid_a' })
+    assert.notEqual(dirname(a.file), dirname(b.file), '两个不同的会话不能共用一个目录')
+    assert.equal(safeName('wxid/a'), safeName('wxid_a'), '前提：中和之后确实是同一个名字')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('insideMediaRootReal：按真路径判 —— 目录联接 / 符号链接指到根外面时不算「在里面」（C4）', async (t) => {
+  const root = tempRoot()
+  const outside = tempRoot()
+  try {
+    const inner = join(root, 'ok')
+    mkdirSync(inner, { recursive: true })
+    const insideFile = join(inner, 'a.png')
+    writeFileSync(insideFile, 'x')
+    assert.equal(await insideMediaRootReal(root, insideFile), true, '真的在根里')
+
+    const link = join(root, 'escape')
+    try {
+      symlinkSync(outside, link, process.platform === 'win32' ? 'junction' : 'dir')
+    } catch (err) {
+      t.diagnostic(`这台机器建不了目录联接，跳过：${err?.code ?? err}`)
+      return
+    }
+    const escaped = join(link, 'b.png')
+    writeFileSync(join(outside, 'b.png'), 'x')
+    assert.equal(insideMediaRoot(escaped, escaped), false, '（字符串层的判定与它无关）')
+    assert.equal(await insideMediaRootReal(root, escaped), false, '真路径跑出去了：不算在里面')
+    // 解析不了的路径（目录不存在）也判「不在」——删缓存那边就是「找不到就不删」。
+    assert.equal(await insideMediaRootReal(root, join(root, 'nope', 'c.png')), false)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+    rmSync(outside, { recursive: true, force: true })
   }
 })
 

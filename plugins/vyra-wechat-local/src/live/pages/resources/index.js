@@ -36,6 +36,7 @@ import {
   MEDIA_TAB_LABELS,
   completenessNote,
   filterByTab,
+  itemsForAccount,
   scannedSummary,
   skippedNote,
 } from '../../../../lib/live/resources.js'
@@ -43,6 +44,7 @@ import { goTo } from '../../navigate.js'
 import { FailureReport } from '../../report.js'
 import { settle, useRefState } from '../../state.js'
 import { AccountBar, useAccount } from '../../components/account-bar.js'
+import { useResetOnAccount } from '../../components/conversation-list.js'
 import {
   MediaBody,
   TimeRangePicker,
@@ -58,6 +60,9 @@ import { MediaViewer } from './viewer.js'
  * （每敲一位就全库扫一遍）。点「查看」才生效。
  */
 const INITIAL_CUSTOM = { start: '', end: '', error: null }
+
+/** 「删缓存」那一个动作的状态。`notice` 是**结局的那句话**（成功了 / 本来就没有，由 `deleteOutcome` 说）。 */
+const INITIAL_DELETE = { key: null, error: null, notice: '' }
 
 /** 页面顶上的分档条：全部 / 图片 / 视频。 */
 function KindTabs({ active, onPick }) {
@@ -135,11 +140,20 @@ export function Component() {
   const [rawViewer, setViewer] = useState()
   const viewer = settle(rawViewer, { key: null })
   const [rawDelete, setDelete] = useState()
-  const deleteState = settle(rawDelete, { key: null, error: null, notice: '' })
+  const deleteState = settle(rawDelete, INITIAL_DELETE)
 
   const stream = useMediaStream(account.active, { range, kind: tab === 'all' ? '' : tab })
-  const items = filterByTab(stream.items, tab)
+  // 只画**属于当前账号**的那一批（换号时上一号的结果一条都不留，见 `useMediaStream`）。
+  const items = filterByTab(itemsForAccount(stream.items, stream.account, account.active), tab)
   const viewerKey = viewer.key
+
+  // 换号：查看器里那条是上一号的，关掉它。删除提示同样属于上一个动作，一并清掉
+  // （两个动作各有各的说法，别让「上一号删掉了 X」留在新号的页面顶上）。
+  // 判断放在渲染期（与本轮 `account.active` 比较），理由见 `useResetOnAccount`。
+  useResetOnAccount(account.active, viewerKey, () => setViewer({ key: null }))
+  useResetOnAccount(account.active, deleteState.key || deleteState.notice || deleteState.error, () => {
+    setDelete(INITIAL_DELETE)
+  })
 
   const pickPreset = useCallback((next) => {
     if (!PRESET_LABELS[next]) return
@@ -195,18 +209,24 @@ export function Component() {
     openTheater(null)
     setViewer({ key: null })
     if (!goTo('chat', { talker: item.talker, name: item.name })) {
+      // 跳转失败借用的是 `deleteState` 这个槽（页面顶上那一行提示），但**不能**写成一块
+      // 「没能删掉这条缓存 / 再试一次」的失败块——那会让用户点「再试一次」去重跑一次删除，
+      // 而这次动作明明只是「跳不过去」。所以这里只给一句提示，不带任何重试动作。
       setDelete({ key: null, error: null, notice: '主面板还没准备好，切不过去；稍等一下再点。' })
+      return
     }
+    setDelete(INITIAL_DELETE)
   }, [])
 
   const removeItem = useCallback(async (item) => {
     setDelete({ key: item.key, error: null, notice: '' })
-    const err = await stream.remove(item)
-    if (err) {
-      setDelete({ key: null, error: { item, error: err }, notice: '' })
+    const outcome = await stream.remove(item)
+    if (outcome.error) {
+      setDelete({ key: null, error: { item, error: outcome.error }, notice: '' })
       return
     }
-    setDelete({ key: null, error: null, notice: `已删掉「${item.name}」的一份本地缓存（微信里的原图没动）` })
+    // 「删掉了」与「本来就没有」是两件事：`deleteOutcome` 已经分好，这里只管显示它。
+    setDelete({ key: null, error: null, notice: outcome.notice })
   }, [stream])
 
   const index = viewerKey === null ? -1 : items.findIndex((item) => item.key === viewerKey)
@@ -222,7 +242,7 @@ export function Component() {
       count: items.length,
       account: account.active,
       deleting: deleteState.key === viewerKey,
-      deleted: deleteState.notice !== '' && currentItem === null,
+      deleted: deleteState.notice !== '' && deleteState.error === null && currentItem === null,
       onPrev: () => {
         if (index > 0) setViewer({ key: items[index - 1].key })
       },
@@ -274,6 +294,7 @@ export function Component() {
       h(MediaBody, {
         account: account.active,
         stream,
+        items,
         tab,
         count,
         selectedKey: viewerKey,

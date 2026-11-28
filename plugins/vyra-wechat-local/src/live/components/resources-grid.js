@@ -22,15 +22,22 @@ import {
   PRESET_LABELS,
   RANGE_PRESETS,
 } from '../../../lib/live/time-range.js'
-import { EMPTY_COPY, emptyView, mediaItem } from '../../../lib/live/resources.js'
+import {
+  EMPTY_COPY,
+  deleteOutcome,
+  emptyView,
+  itemsForAccount,
+  mediaItem,
+} from '../../../lib/live/resources.js'
 import { EmptyState, FailureReport } from '../report.js'
 import { settle, useRefState } from '../state.js'
+import { useResetOnAccount } from './conversation-list.js'
 
 /** 一页取多少条。侧车一次扫描是常数开销，所以这个数只决定「一屏多少瓦片」。 */
 export const PAGE_SIZE = 120
 
-/** 网格的状态：`{ status, items, view, error }`。`view` 是侧车那份（含 total / scanned）。 */
-const INITIAL_STREAM = { status: 'idle', items: [], view: null, error: null }
+/** 网格的状态：`{ status, items, view, error, account }`。`view` 是侧车那份（含 total / scanned）。 */
+const INITIAL_STREAM = { status: 'idle', items: [], view: null, error: null, account: null }
 
 /**
  * 一次「媒体流」的查询：范围（秒，闭区间）+ 分档（`all` / `image` / `video`）。
@@ -44,6 +51,15 @@ const INITIAL_STREAM = { status: 'idle', items: [], view: null, error: null }
  * **在途请求换代**（与通讯录页同一套）：切得快时，晚到的旧结果不能覆盖新的——
  * 否则用户点了「近 7 天」，屏幕上是「今天」的数据。
  *
+ * **换号必须从零开始**（复审 C6）：上一号的结果一条都不能留着。这里做两件事：
+ *   1. 渲染期与 `account` 比对（`useResetOnAccount`，与聊天页/通讯录页同一份写法），
+ *      换号就当场把状态清回 `INITIAL_STREAM`——effect 要到提交之后才跑，中间那一帧里
+ *      「上一号的条目」还挂在状态上，而 `MediaTile` 会**按当前账号**为它们拼媒体地址；
+ *   2. 每条状态都记着「这是哪个号查出来的」（`account`），页面据此只画属于当前号的条目
+ *      （`itemsForAccount`）——即使有谁漏了清，也画不出别人的图。
+ * 两条都在，是因为它们防的不是同一件事：① 让状态回到干净，② 让「干净」这件事在渲染时
+ * 就能验证。
+ *
  * @param {string|null} account
  * @param {{ range: RangeQuery|null, kind: '' | 'image' | 'video' }} query
  *   `kind: ''` = 两种都要（侧车按缺省处理，请求里不带这个键）
@@ -53,6 +69,9 @@ export function useMediaStream(account, query) {
   const state = settle(rawState, INITIAL_STREAM)
   const [reloadAt, setReloadAt] = useState(0)
   const generation = useRefState(0)
+
+  // 换号：**在渲染期**把状态清回初始（理由见上面第 1 条）。
+  useResetOnAccount(account, state.account, () => setState(INITIAL_STREAM))
 
   const range = query?.range ?? null
   const kind = query?.kind ?? ''
@@ -67,7 +86,7 @@ export function useMediaStream(account, query) {
       return undefined
     }
     const controller = new AbortController()
-    setState({ ...INITIAL_STREAM, status: 'loading' })
+    setState({ ...INITIAL_STREAM, status: 'loading', account })
     void (async () => {
       try {
         const view = await api.mediaIndex(account, {
@@ -80,10 +99,10 @@ export function useMediaStream(account, query) {
         if (controller.signal.aborted || mine !== generation.current) return
         // **坏条目跳过**（拼不出媒体地址的那几种），不猜也不画破图。
         const items = view.items.map((item) => mediaItem(item)).filter(Boolean)
-        setState({ status: 'ready', items, view, error: null })
+        setState({ status: 'ready', items, view, error: null, account })
       } catch (err) {
         if (err?.name === 'AbortError' || mine !== generation.current) return
-        setState({ ...INITIAL_STREAM, status: 'error', error: err })
+        setState({ ...INITIAL_STREAM, status: 'error', error: err, account })
       }
     })()
     return () => controller.abort()
@@ -92,28 +111,38 @@ export function useMediaStream(account, query) {
   const reload = useCallback(() => setReloadAt((at) => at + 1), [])
 
   /**
-   * 删掉一条缓存并从手上这份里摘掉。成功（含「本来就没有」）返回 `null`，失败返回错误。
+   * 删掉一条缓存并从手上这份里摘掉。成功（含「本来就没有」）返回 `deleteOutcome()` 的
+   * 结论，失败返回 `{ error }`。
    *
    * **不从磁盘重查**：见文件头第 2 条。页面上那条立刻消失，`total` 由调用方按「少了一条」
    * 处理（它是侧车当时说的数，此刻正好少 1，页面据此显示，而不是假装没删过）。
+   *
+   * 把 `item.kind` 一路带下去（复审 C3）：缓存键里有它，少了它视频那条永远删不到，
+   * 而页面会把 `removed: false` 说成「已删掉」。回执怎么说不在这里（`deleteOutcome`）。
    */
   const remove = useCallback(async (item) => {
-    if (!account || !item) return new Error('还没有账号，删不了')
+    if (!account || !item) return { error: new Error('还没有账号，删不了') }
+    let result
     try {
-      await api.deleteMedia(account, { talker: item.talker, localId: item.localId, ts: item.time })
+      result = await api.deleteMedia(account, {
+        talker: item.talker,
+        localId: item.localId,
+        ts: item.time,
+        kind: item.kind,
+      })
     } catch (err) {
-      return err
+      return { error: err }
     }
     setState((previous) => {
       const current = settle(previous, INITIAL_STREAM)
-      if (current.status !== 'ready') return current
+      if (current.status !== 'ready' || current.account !== account) return current
       const items = current.items.filter((entry) => entry.key !== item.key)
       const view = current.view && Number.isSafeInteger(current.view.total)
         ? { ...current.view, total: Math.max(0, current.view.total - 1) }
         : current.view
       return { ...current, items, view }
     })
-    return null
+    return deleteOutcome(result, item)
   }, [account])
 
   return { ...state, reload, remove }
@@ -276,11 +305,15 @@ export function MediaGrid({ items, account, selectedKey, onOpen, onJump, onDelet
 /**
  * 页面主体：按状态挑一种画法。**这里是「失败不伪装成空」的唯一落点**（见文件头第 1 条）。
  *
+ * 画网格时用的条目是 `items`（页面按分档过滤过的那一份），**不是** `stream.items`：
+ * 后者是侧车给的全部；用它画，切到「视频」档之后网格里还会留着图片。
+ *
  * @param {object} props
  * @param {string|null} props.account
  * @param {object} props.stream `useMediaStream()` 的返回值
- * @param {string} props.tab 当前分档
- * @param {number} props.count 当前分档下的条数（由页面按 `filterByTab` 算）
+ * @param {Array<object>} props.items 当前分档下要画的条目（时间倒序）
+ * @param {number} props.count 当前分档下的条数（= `items.length`）
+ * @param {string} props.tab 当前分档（只用于「不完整」那一档的措辞）
  * @param {string|null} props.selectedKey
  * @param {(item: object) => void} props.onOpen
  * @param {(item: object) => void} props.onJump
@@ -288,19 +321,21 @@ export function MediaGrid({ items, account, selectedKey, onOpen, onJump, onDelet
  * @param {string|null} props.deletingKey
  * @param {() => void} props.onRetry
  */
-export function MediaBody({ account, stream, tab, count, selectedKey, onOpen, onJump, onDelete, deletingKey, onRetry }) {
+export function MediaBody({ account, stream, items, count, tab, selectedKey, onOpen, onJump, onDelete, deletingKey, onRetry }) {
   const view = emptyView({
     status: stream.status,
     error: stream.error,
     account,
     total: stream.view?.total ?? null,
     count,
+    tab,
     truncated: stream.view?.truncated === true,
     truncatedTalkers: Array.isArray(stream.view?.truncatedTalkers) ? stream.view.truncatedTalkers.length : 0,
+    scanned: stream.view?.scanned,
   })
   if (view === null) {
     return h(MediaGrid, {
-      items: stream.items,
+      items,
       account,
       selectedKey,
       onOpen,
@@ -309,7 +344,7 @@ export function MediaBody({ account, stream, tab, count, selectedKey, onOpen, on
       deletingKey,
     })
   }
-  // 「真有错」走统一的失败块（原文、码、重试都在）；其余三种「空」各有各的话。
+  // 「真有错」走统一的失败块（原文、码、重试都在）；其余几种「空」各有各的话。
   if (view.reason === 'error') {
     return h(FailureReport, {
       error: stream.error ?? { code: 'internal_error', message: EMPTY_COPY.error.title },
@@ -318,10 +353,17 @@ export function MediaBody({ account, stream, tab, count, selectedKey, onOpen, on
       title: view.title,
     })
   }
+  // 「不完整」不是错：没有原文可贴，也**不该**请用户「把下面的原文反馈给开发者」——
+  // 它要说的是「这次没扫全」与「放宽范围」。它和另外两种（环境 / 密钥）一样，给一个重试。
   return h('div', { className: 'wl-res-empty', 'data-reason': view.reason },
     h(EmptyState, { text: view.title, hint: view.hint }),
     view.detail ? h('p', { className: 'wl-res-detail' }, view.detail) : null,
-    view.reason === 'env' || view.reason === 'image-key'
-      ? h('button', { type: 'button', className: 'wl-button', onClick: onRetry }, '重试')
+    view.reason === 'env' || view.reason === 'image-key' || view.reason === 'incomplete'
+      ? h('button', {
+        type: 'button',
+        className: 'wl-button',
+        'data-action': 'retry',
+        onClick: onRetry,
+      }, '重试')
       : null)
 }

@@ -176,6 +176,35 @@ const byClass = (tree, name) => elements(tree, (node) => String(node.props?.clas
 const byData = (tree, key, value) => elements(tree, (node) => node.props?.[key] === value)
 const textOf = (tree) => texts(tree).join('\n')
 
+/**
+ * 找「特征在那个组件内部某处」的那个**函数组件类型**，连它收到的 props 一起返回。
+ *
+ * `elements()` 只把叶子元素交出来；而「哪个组件画了 `data-action="apply-custom"`」要往上找一层，
+ * 找到之后就能拿**另一组状态**再渲染一次同一个组件（不必自己编 props）。
+ * 返回 `{ type, props }`，找不到返回 `null`。
+ */
+function findByChild(tree, key, value) {
+  if (tree === null || tree === undefined || typeof tree !== 'object') return null
+  if (Array.isArray(tree)) {
+    for (const child of tree) {
+      const hit = findByChild(child, key, value)
+      if (hit) return hit
+    }
+    return null
+  }
+  if (typeof tree.type === 'function') {
+    if (elements(tree.type(tree.props), (node) => node.props?.[key] === value).length > 0) {
+      return { type: tree.type, props: tree.props }
+    }
+    return null
+  }
+  for (const child of tree.children ?? []) {
+    const hit = findByChild(child, key, value)
+    if (hit) return hit
+  }
+  return null
+}
+
 // ---- 夹具 ---------------------------------------------------------------------------
 
 const ACCOUNTS = { active: 'wxid_me', accounts: [{ wxid: 'wxid_me', running: true }] }
@@ -297,6 +326,16 @@ async function showResources(setup = {}) {
 }
 
 const mediaCalls = () => calls.filter((call) => call.live && call.op === 'media.index')
+
+/**  从第 since 次调用之后**新冒出来的 media.index 查询（按内容去重）。桩里数不了总次数，
+ *  
+ * 能数的是「点下去之后有没有**新的**范围出现」。 */
+function newQueries(since) {
+  const seen = new Set(mediaCalls().slice(0, since).map((call) => JSON.stringify(call.args)))
+  return mediaCalls().slice(since)
+    .map((call) => JSON.stringify(call.args))
+    .filter((key) => !seen.has(key))
+}
 const deleteCalls = () => calls.filter((call) => call.live && call.op === 'media.delete')
 
 // ---- 用例 ---------------------------------------------------------------------------
@@ -366,30 +405,73 @@ const deleteCalls = () => calls.filter((call) => call.live && call.op === 'media
   assert.ok(!('kind' in mediaCalls()[0].args), '「全部」那一档不带 kind（侧车按缺省 = 两种都要）')
 }
 
-// 4) 自定义：两个日期填好点「查看」，按那两个日期的日界查；开始晚于结束**当场报错**、不查。
+// 4) 自定义：
+//
+//   (a) 点「自定义」只亮出两个日期框、**不**改已生效的范围，也不发新的查询；
+//   (b) 两个日期**填反了**时，点「查看」必须当场判「用不了」，并且**一次** `media.index` 都不发；
+//   (c) 那条「用不了 + 晚于」的话要真的画在控件旁边（`role="status"` 那一格），不是只存在于
+//       某个变量里。
+//
+// ⚠️ 桩的哪一半证不了（如实说）：它每轮从头求值组件、不保存挂载之后的状态写入，所以
+//   **「填完之后按新日期去查」这一段在这里走不通**（日期框每轮回到预填值）。下面的做法是：
+//   - (a) 在桩里真点一遍「自定义」；
+//   - (b)(c) 用**页面自己的**输入去调**页面真会调的那个** `resolveRange('custom', …)`（与
+//     `Component.applyCustom` 同一个调用形状），断言它拒绝；再把这句结论**照页面那一行**
+//     交给 `TimeRangePicker` 渲染一遍——断言用户真的看得到它。（真的点「查看」走的是同一个
+//     `resolveRange`、同一行 `setCustom({ error })`、同一个组件，所以这一句文案不是另编的。）
+//   以前这条只写了一句 `assert.ok(… .length >= 4, 'settle 之后还是资源页')`——与「自定义」无关。
 {
-  const { page } = await showResources()
-  byData(page, 'data-preset', 'custom')[0].props.onClick()
-  const afterPick = await settle()
-  assert.ok(elements(afterPick.page, (n) => n.props?.['data-preset'] !== undefined).length >= 4, 'settle 之后还是资源页')
-  assert.ok(!mediaCalls().some((call) => call.args.since === Math.floor(new Date('2026-01-01T00:00:00+08:00').getTime() / 1000)),
-    '切到「自定义」本身不该按新日期发请求（先让用户填日期）')
-  const inputs = elements(afterPick.page, (node) => node.props?.type === 'date')
-  assert.equal(inputs.length, 2, `自定义要有两个日期框（当前 ${inputs.length} 个）`)
-  // ⚠️ 桩的限制：每轮从头求值，state 写入到不了下一轮，所以页面重渲染时日期框又回到预填值、
-  // 点「查看」交出去的也还是预填那一份。**「填完之后按新日期查」只有真 React 才走得到**。
-  // 这里能证的是这一页对自定义日期的**判定**：反着的两个日期会被 `time-range.js` 拒绝，
-  // 页面据此当场说「用不了」而不是偷偷交换（那一句下面的断言也检查得到）。
   const { resolveRange } = await import('../../lib/live/time-range.js')
-  assert.throws(
-    () => resolveRange('custom', { customStart: '2026-02-01', customEnd: '2026-01-01' }),
-    /晚于/u,
-    '反着的日期必须当场拒绝',
+  const { page } = await showResources()
+  const before = mediaCalls().length
+  byData(page, 'data-preset', 'custom')[0].props.onClick()
+  const picked = await settle()
+  assert.deepEqual(newQueries(before), [], '(a) 点「自定义」本身不发新查询（先让用户填日期）')
+  const inputs = elements(picked.page, (node) => node.props?.type === 'date')
+  assert.equal(inputs.length, 2, `(a) 自定义要有两个日期框（当前 ${inputs.length} 个）`)
+  const [startInput, endInput] = inputs
+  assert.match(String(startInput.props.value ?? ''), /^\d{4}-\d{2}-\d{2}$/u, '(a) 开始日期框要预填一个真的日期')
+  assert.match(String(endInput.props.value ?? ''), /^\d{4}-\d{2}-\d{2}$/u, '(a) 结束日期框要预填一个真的日期')
+  assert.equal(
+    byData(picked.page, 'data-preset', 'today')[0].props['aria-pressed'],
+    'true',
+    '(a) 点「自定义」不改已生效的范围',
+  )
+  assert.equal(
+    byData(picked.page, 'data-action', 'apply-custom')[0].props.disabled,
+    false,
+    '(a) 两个日期都填了，「查看」可以点',
   )
 
-  // 断言「日期反了当场说清楚」在**这一页**里做不到（桩每轮重算，`showing.page` 是点击之前
-  // 那一份）；那一句的判定与文案由上一条 `resolveRange` 的断言 + 用例「四种空态」的同类
-  // 检查一起覆盖，真机验收看报告。
+  // (b) 开始晚于结束：页面拿到的两个日期原样交给 `resolveRange`，它必须拒绝。
+  const reversed = { start: '2026-02-01', end: '2026-01-01' }
+  let failure = null
+  try {
+    resolveRange('custom', { customStart: reversed.start, customEnd: reversed.end })
+  } catch (err) {
+    failure = err
+  }
+  assert.ok(failure, '(b) 反着的日期必须当场拒绝，不能偷偷交换')
+  assert.match(failure.message, /晚于/u, '(b) 要说清是「开始晚于结束」')
+  assert.deepEqual(newQueries(before), [], '(b) 被拒绝的范围一次查询都不该发')
+  assert.ok(mediaCalls().every((call) => !(call.args.since > call.args.until)), '(b) 不许按反着的范围查')
+
+  // (c) 页面把这句话写成 `这两个日期用不了：${err.message}` 放进 `custom.error`，
+  //     `TimeRangePicker` 用 `role="status"` 那一格画出来。这里按**页面那一行**的写法渲染一遍：
+  //     控件在树上、那一格是 `role="status"`、把 error 交给它之后用户真的看得到这句话。
+  const notice = `这两个日期用不了：${failure.message}`
+  const pickerNode = elements(picked.page, (node) => node.props?.['data-action'] === 'apply-custom')[0]
+  assert.ok(pickerNode, '(c) 「查看」按钮要真的在树上')
+  const picker = findByChild(picked.page, 'data-action', 'apply-custom')
+  assert.ok(picker && typeof picker.type === 'function', '(c) 要能找到画这个控件的组件')
+  const rejected = picker.type({
+    ...picker.props,
+    custom: { start: reversed.start, end: reversed.end, error: notice },
+  })
+  const status = elements(rejected, (node) => node.props?.role === 'status')[0]
+  assert.ok(status, `(c) 填反了之后「用不了」要画在控件旁边：${textOf(rejected)}`)
+  assert.match(textOf(status), /这两个日期用不了/u)
+  assert.match(textOf(status), /晚于/u)
 }
 
 // 5) `total: null`（本次结果不完整）**绝不画成 0 张**，并且要说清「还有会话没扫进来」。
@@ -469,15 +551,39 @@ const deleteCalls = () => calls.filter((call) => call.live && call.op === 'media
   }
 }
 
-// 8) 不完整 + 0 条：不能冒充「这个范围里没有媒体」（真相是「这一批里没有」）。
+// 8) 不完整 + 0 条：**既不是「没有媒体」，也不是「读不到」**——它有自己的说法：
+//    说清「这次没扫全」、把「有几个会话没扫进来」露出来、建议放宽时间范围，并且**不**请用户
+//    「把下面的原文反馈给开发者」（这里根本没有原文）。
+//
+// 这一条以前只断言「不含『这个时间范围里没有媒体』」，于是页面画成「读不到媒体 + 点重试」时
+// 它照样绿——C2 就藏在这条用例下面。所以现在逐句钉：标题是谁、有没有原文、有没有重试、
+// 三个证据（会话数 / 表数 / 没下载的条数）在不在。
 {
   const { page } = await showResources({
-    live: { 'media.index': payload({ items: [], total: null, totalExact: false, truncated: true, truncatedTalkers: ['x'] }) },
+    live: {
+      'media.index': payload({
+        items: [],
+        total: null,
+        totalExact: false,
+        truncated: true,
+        truncatedTalkers: ['x', 'y'],
+        scanned: { ...payload().scanned, tables_failed: 1, skipped: 12, rows: 0 },
+      }),
+    },
   })
-  const reason = byClass(page, 'wl-res-empty')[0]?.props?.['data-reason']
-    ?? byClass(page, 'wl-report')[0]?.props?.['data-error-code']
-  assert.ok(reason, '要画出某一种空态')
-  assert.ok(!textOf(page).includes('这个时间范围里没有媒体'), '不完整的扫描不能说成「没有」')
+  const empty = byClass(page, 'wl-res-empty')[0]
+  assert.ok(empty, `不完整 + 0 条要画空态那一块：${textOf(page)}`)
+  assert.equal(empty.props['data-reason'], 'incomplete', '要有自己的一档，不能借 error 的壳')
+  assert.equal(byClass(page, 'wl-report').length, 0, '这里没有失败，不该画失败块（更没有「原文」可贴）')
+  const text = textOf(empty)
+  assert.doesNotMatch(text, /这个时间范围里没有媒体/u, '不完整的扫描不能说成「没有」')
+  assert.doesNotMatch(text, /读不到媒体/u, '也不能说成「读不到」（复审 C2）')
+  assert.doesNotMatch(text, /反馈给开发者/u, '没有原文时不许请人贴原文')
+  assert.match(text, /2 个会话没扫进来/u, '要说清有多少会话没扫进来')
+  assert.match(text, /1 张会话表读不了/u)
+  assert.match(text, /12 张媒体还没下载/u)
+  assert.match(text, /近 7 天|近 30 天|放宽/u, '要建议放宽时间范围')
+  assert.ok(byData(empty, 'data-action', 'retry')[0], '给一个「重试」——这次没扫全，值得再试一次')
 }
 
 // 9) 删一条：只发一次 `media.delete`，参数是定位用的三样（不带任何路径），那条从网格里消失。
@@ -500,7 +606,8 @@ const deleteCalls = () => calls.filter((call) => call.live && call.op === 'media
     talker: 'wxid_a',
     localId: 7,
     ts: 1_768_478_400,
-  }, '删缓存只带定位参数——**绝不带路径**')
+    kind: 'image',
+  }, '删缓存只带定位参数（含条目自己的 kind）——**绝不带路径**')
   // 桩里数不了「整页重查没有」（它每轮都重查一次「今天」）；能钉的是：删除之后**多出来的**
   // 那种查询里没有一条带着被删那条的参数——删一条不会顺手把别的范围也重扫一遍。
   assert.ok(mediaCalls().every((call) => !JSON.stringify(call.args).includes('"talker"')),
@@ -557,24 +664,82 @@ const deleteCalls = () => calls.filter((call) => call.live && call.op === 'media
   assert.equal(elements(tile, (node) => node.type === 'img').length, 0, '视频瓦片不画一张破图')
 }
 
-// 13) 查看器：信息表里有会话/时间/大小/md5；上一张/下一张到头就禁用；删掉之后说清「已经删掉了」。
+// 13) 查看器：点瓦片上的**开放区**要能打开（不是顺手点了一次别的按钮）。
 //
 // 查看器的源码**不能**在 node 里直接 import：它经过 `src/live/react.js` → `import 'react'`，
-// 而那个包只有宿主提供（构建时是 external）。所以要验证它，只能经由产物——页面把它交给
-// `shell/theater`，而 theater 是一个模块级 store。这里**替换**页面的 `openTheater`
-// 做不到（产物是闭包），所以改为钉「页面确实把查看器交给了整屏层」：点一块瓦片之后
-// `theater` 的内容不是 `null`。查看器本身的信息表/边界由真机验收（报告里明说）。
+// 而那个包只有宿主提供（构建时是 external）。页面把它交给 `shell/theater`（模块级 store），
+// 这里替换不了页面的 `openTheater`，所以能钉的是「点开放区这个动作**接得上**」。
+//
+// 以前这条写成 `byData(tile,'data-action','open')[0] ?? byClass(...).props.onClick()`：
+// 前半句找不到时求值为 `undefined`，然后**当场再点一次**，后面断言的却是「跳到原会话」——
+// 跟查看器毫无关系。现在分开写：开放区必须存在，点它不跳转，「跳到原会话」才跳。
 {
   const { page } = await showResources()
   const tile = elements(page, (node) => node.props?.['data-media-key'] !== undefined)[0]
-  byData(tile, 'data-action', 'open')[0] ?? byClass(tile, 'wl-res-open')[0].props.onClick()
-  await settle()
-  // 「跳到原会话」也走查看器里的同一个动作；这里直接钉它在瓦片上的那一份。
+  const open = byClass(tile, 'wl-res-open')[0]
+  assert.ok(open, '瓦片上要有「点开」的开放区')
+  assert.equal(typeof open.props.onClick, 'function')
+  assert.equal(navigation.peek(), null, '进页面时还没有待消费的跳转目标')
+  open.props.onClick()
+  assert.equal(navigation.peek(), null, '点开一条（进查看器）不该顺手发出跳转')
   byData(tile, 'data-action', 'jump')[0].props.onClick()
-  assert.equal(navigation.peek()?.talker, 'wxid_a')
+  assert.equal(navigation.peek()?.talker, 'wxid_a', '「跳到原会话」留一次性目标')
   assert.ok(textOf(page).includes('跳到原会话'), '瓦片上有「跳到原会话」')
 }
 
+// 13b) 视频条目的「删除缓存」（复审 C3）：`kind: 'video'` 必须一路带到 `media.delete`。
+{
+  const { page } = await showResources({
+    live: { 'media.index': payload({ items: [item({ kind: 'video' })], total: 1 }) },
+  })
+  const tile = elements(page, (node) => node.props?.['data-media-key'] !== undefined)[0]
+  assert.equal(tile.props['data-media-kind'], 'video')
+  byData(tile, 'data-action', 'delete')[0].props.onClick()
+  const after = await settle()
+  const deletes = deleteCalls()
+  assert.equal(deletes.length, 1, `点一次只该删一次，实际 ${deletes.length} 次`)
+  assert.deepEqual(deletes[0].args, {
+    account: 'wxid_me',
+    talker: 'wxid_a',
+    localId: 7,
+    ts: 1_768_478_400,
+    kind: 'video',
+  }, '删视频缓存必须带上 kind:video（缓存键里有它），否则永远删不到')
+  assert.match(textOf(after.page), /已删掉/u, '真删掉了才说「已删掉」')
+}
+
+// 13c) `removed: false`（本来就没有那份缓存）：**不许**说「已删掉」（复审 C3 / §8）。
+{
+  const { page } = await showResources({
+    live: { 'media.delete': { removed: false, bytes: 0, file: null } },
+  })
+  const tile = elements(page, (node) => node.props?.['data-media-key'] !== undefined)[0]
+  byData(tile, 'data-action', 'delete')[0].props.onClick()
+  const after = await settle()
+  const text = textOf(after.page)
+  assert.doesNotMatch(text, /已删掉/u, `没删掉却说「已删掉」：${text}`)
+  assert.match(text, /本来就没有本地缓存/u)
+  assert.match(text, /原文件没动/u)
+  assert.equal(byClass(after.page, 'wl-report').length, 0, '「本来就没有」不是错误')
+}
+
+// 13d) 跳转失败**不能**伪装成「没能删掉这条缓存」（两个动作不许共用同一个失败块）。
+//
+// 怎么让它失败：`goTo` 只在主面板登记过切页入口时才成功（`navigate.js`），
+// `navigation.reset()` 会把那个入口也忘掉——于是下一次「跳到原会话」必然返回 `false`。
+{
+  const { page } = await showResources()
+  const tile = elements(page, (node) => node.props?.['data-media-key'] !== undefined)[0]
+  navigation.reset() // 主面板「没准备好」：goTo 会返回 false
+  byData(tile, 'data-action', 'jump')[0].props.onClick()
+  const after = await settle()
+  const text = textOf(after.page)
+  assert.match(text, /切不过去/u, `跳转失败要说出来：${text}`)
+  assert.doesNotMatch(text, /没能删掉这条缓存/u, '跳转失败不许长成「删除失败」')
+  assert.equal(byClass(after.page, 'wl-report').length, 0, '不能出现一个「再试一次」（那会重跑删除）')
+  assert.equal(deleteCalls().length, 0, '跳转失败不涉及删除')
+  assert.equal(navigation.peek(), null, '失败时没有留下误导性的目标')
+}
 
 // 14) 样式与产物：页面渲染到的**每一份源码**里的类名都有样式，没有字面色值。
 {
@@ -642,4 +807,36 @@ const deleteCalls = () => calls.filter((call) => call.live && call.op === 'media
   assert.equal(sent.until - sent.since, 86_400 - 1, '闭区间：一整天恰好 86399 秒的跨度')
 }
 
+// 16) 换号（复审 C6）：上一号的条目**一条都不许**留在屏幕上。
+//
+// ⚠️ 桩证不了这一半：状态写入**到不了下一轮**（见文件头），而「上一号的结果」正是在
+// effect 里写进去的——桩里点一下下拉框，屏幕上那条不是「上一号留下的」，而是「这一轮刚用
+// 老账号重算出来的」，两者在桩里长得一样。所以这里**不假装证了它**，只证桩证得了的那一件：
+// 两个号时下拉框在、点它会把新账号交给页面（后面的行为归真机验收）。
+//
+// 判定的那一段（纯函数）在 `resources.test.js` 的 `itemsForAccount` 用例里逐条钉死：
+// 账号对不上、或不知道是哪个号查的，一条都不画。
+{
+  const { page } = await showResources({
+    live: {
+      accounts: {
+        active: 'wxid_me',
+        accounts: [{ wxid: 'wxid_me', running: true }, { wxid: 'wxid_other', running: true }],
+      },
+    },
+  })
+  const select = elements(page, (node) => node.props?.id === 'wl-account-select')[0]
+  assert.ok(select, '两个号时顶上要有账号下拉框')
+  assert.equal(select.props.value, 'wxid_me')
+  const before = mediaCalls().length
+  select.props.onChange({ target: { value: 'wxid_other' } })
+  const after = await settle()
+  const next = elements(after.page, (node) => node.props?.id === 'wl-account-select')[0]
+  assert.ok(next, '换号之后账号行还在')
+  assert.equal(
+    mediaCalls().slice(before).every((call) => call.args.account === 'wxid_other'),
+    true,
+    `换号之后新发出的查询必须带新账号：${JSON.stringify(mediaCalls().slice(before).map((c) => c.args.account))}`,
+  )
+}
 console.log('resources-page ok')

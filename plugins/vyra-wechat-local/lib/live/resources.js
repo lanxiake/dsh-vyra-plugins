@@ -20,8 +20,13 @@
 //      所以页面**不画这个按钮**——一个点了没反应（或点了骗人）的按钮比没有糟得多。
 //
 // 本文件**不 import React**，也不读文件：node 与浏览器都直接跑，测试逐条钉。
-// 唯一的外部依赖是 `stats.js` 的时区常量——「哪天 / 几点」必须与聊天页、统计页同一套口径。
+// 唯一的外部依赖是 `stats.js` 的时区常量——「哪天 / 几点」必须与聊天页、统计页同一套口径；
+// 失败的分类复用 `src/live/failure.js` 的 `describeFailure`（**没有 React**，`report.js` 也从
+// 那里 import 再导出）——「微信没运行 / 图片密钥没就绪」这一句只能有**一份**说法。
+// 注意**不能**从 `report.js` 拿：那个文件里有 JSX、`import 'react'`，而 Host 侧（本文件）在
+// node 里跑，宿主并不提供 `react` 包。
 import { TIME_ZONE } from './stats.js'
+import { describeFailure } from '../../src/live/failure.js'
 
 /** 条目分档：图片 / 视频。与侧车 `_MEDIA_KINDS` 同一套取值。 */
 export const MEDIA_TABS = ['all', 'image', 'video']
@@ -30,14 +35,18 @@ export const MEDIA_TABS = ['all', 'image', 'video']
 export const MEDIA_TAB_LABELS = { all: '全部', image: '图片', video: '视频' }
 
 /**
- * 空态的四种原因。页面按它选文案，**每一种都不一样**：
+ * 空态的几种原因。页面按它选文案，**每一种都不一样**：
  *
- *   - `env`       微信没运行（`env_not_ready` 且不是图片密钥那一档）
- *   - `image-key` 图片密钥没就绪（`env_not_ready` + `stage: 'media'`）
- *   - `no-media`  这个时间范围里真的没有（真 0 条，且这次扫描是完整的）
- *   - `error`     其它真错误（侧车超时、库读不了…）——**照原文说，并给重试**
+ *   - `env`        微信没运行（`describeFailure().env`，且不是图片密钥那一档）
+ *   - `image-key`  图片密钥没就绪（`env_not_ready` + `stage: 'media'`）
+ *   - `no-media`   这个时间范围里真的没有（真 0 条，且这次扫描是完整的）
+ *   - `incomplete` 这次扫描**本来就不完整**（窗口外的会话没进来 / 有表读不了），恰好 0 条。
+ *                  真相是「这一批里没有」，**不是**「没有」，也不是「读不到」——所以它有自己的话
+ *                  （复审 C2：以前这里借 `error` 的壳，页面上画成「读不到媒体 + 把原文反馈给开发者」，
+ *                  既没有原文、也不提「有会话没扫进来」）
+ *   - `error`      其它真错误（侧车超时、库读不了…）——**照原文说，并给重试**
  */
-export const EMPTY_REASONS = ['env', 'image-key', 'no-media', 'error']
+export const EMPTY_REASONS = ['env', 'image-key', 'no-media', 'incomplete', 'error']
 
 /** 空态文案。一句话说「发生了什么」+ 一句话说「怎么办」（与 `report.js` 的规矩一致）。 */
 export const EMPTY_COPY = {
@@ -52,6 +61,10 @@ export const EMPTY_COPY = {
   'no-media': {
     title: '这个时间范围里没有媒体',
     hint: '本机在这个范围内没有已落盘的图片或视频。试试点「近 7 天」或「近 30 天」，或者换一个时间范围。',
+  },
+  incomplete: {
+    title: '这一批里没有媒体，但这次没有扫全',
+    hint: '有会话没扫进来（或有些会话表读不了），所以这里为空不代表这段时间没有媒体。往前放宽到「近 7 天」或「近 30 天」再看。',
   },
   error: {
     title: '读不到媒体',
@@ -170,10 +183,33 @@ export function scannedSummary(scanned) {
 }
 
 /**
+ * 这次的扫描到底缺了什么（给「不完整」那一档的空态用一句话说清）。
+ *
+ * 返回 `''` 表示调用方没给出任何「不全」的证据（只有 `total === null` 挡在前面）——这时
+ * 用一句通用的「这次扫描的结果不完整」顶上，别编一个具体原因。
+ */
+function incompletenessDetail(state) {
+  const parts = []
+  const talkers = Number(state?.truncatedTalkers) || 0
+  if (talkers > 0) parts.push(`有 ${talkers} 个会话没扫进来（媒体太多，一次装不下）`)
+  const failed = Number(state?.scanned?.tables_failed) || 0
+  if (failed > 0) parts.push(`${failed} 张会话表读不了`)
+  const skipped = Number(state?.scanned?.skipped) || 0
+  if (skipped > 0) parts.push(`另有 ${skipped} 张媒体还没下载到本机`)
+  return parts.join('；')
+}
+
+/**
  * 页面此刻该显示哪一种「空」。
  *
- * 这是**一个判定函数**，不是一串散落在 JSX 里的 `if`：四种状态的分界线就是这一页的诚实性，
+ * 这是**一个判定函数**，不是一串散落在 JSX 里的 `if`：这几种状态的分界线就是这一页的诚实性，
  * 每一条都必须能被测试点名验证。
+ *
+ * 失败那一路的「是哪一种」**交给 `report.js` 的 `describeFailure`**（复审 C8）：它已经按
+ * `code` + `stage` 判好了（并补上 `envelope.js` 那种「码挂在 `error_code` 上」的形态）。
+ * 这一页自己再写一套 `code`/`stage` 的判断，就是**第二套说法**——以前那套漏了「侧车默认
+ * `stage='live'`」这件事，于是图片密钥没就绪（侧车回 `env_not_ready` 且没标 `stage:'media'`）
+ * 在真机上被说成「微信没运行」，建议用户「打开微信」。
  *
  * @param {object} state
  * @param {string} state.status `'idle' | 'loading' | 'ready' | 'error'`
@@ -182,39 +218,32 @@ export function scannedSummary(scanned) {
  * @param {number} [state.count] 当前分档下**手上**的条数
  * @param {boolean} [state.truncated] 侧车说「有会话没进来」
  * @param {number} [state.truncatedTalkers] 没进来的会话数
+ * @param {object} [state.scanned] 侧车的 `scanned`（`tables_failed` / `skipped`）
  * @param {string|null} [state.account] 当前账号（没有账号时不谈媒体）
- * @returns {'no-account'|'loading'|'env'|'image-key'|'no-media'|'error'|'ready'}
+ * @returns {'no-account'|'loading'|'env'|'image-key'|'no-media'|'incomplete'|'error'|'ready'}
  */
 export function emptyReason(state) {
   if (!state?.account) return 'no-account'
   if (state.status === 'error') {
-    const err = state.error
-    const code = typeof err?.code === 'string' ? err.code : typeof err?.error_code === 'string' ? err.error_code : ''
-    const carried = typeof err?.error_code === 'string' ? err.error_code : ''
-    const stage = typeof err?.stage === 'string' ? err.stage : ''
-    // `env_not_ready` 在媒体这条路上有两种含义，靠 `stage` 分（与 `report.js` 同一条判据）：
-    // 媒体路由与服务端把图片密钥那一档标成 `stage: 'media'`；其余是「微信没运行」。
-    // `err.code` 是工具层的笼统码、真正的码挂在 `error_code` 上时（`envelope.js` 的同一形态），
-    // 以挂着的那个为准——否则「图片密钥没就绪」会被 `tool_error` 盖成「出错了」。
-    const effective = code === 'env_not_ready' || carried === 'env_not_ready' ? 'env_not_ready' : code
-    if (effective === 'env_not_ready') return stage === 'media' ? 'image-key' : 'env'
+    const failure = describeFailure(state.error)
+    if (failure.env) return failure.title === EMPTY_COPY['image-key'].title ? 'image-key' : 'env'
     return 'error'
   }
   if (state.status !== 'ready') return 'loading'
   if (state.count > 0) return 'ready'
   // 真 0 条：只有「这次扫描是完整的」才敢说「这个范围里没有媒体」。
-  // 不完整时（窗口外还有会话 / 有表读不了）真相是「这一批里没有」，不能说成「没有」。
+  // 不完整时（窗口外还有会话 / 有表读不了）真相是「这一批里没有」，不能说成「没有」——
+  // 但也**不是**「读不到」：它有自己的那一档（`incomplete`）。
   const incomplete = state.total === null || state.truncated === true || (Number(state.truncatedTalkers) || 0) > 0
-  return incomplete ? 'error' : 'no-media'
+  return incomplete ? 'incomplete' : 'no-media'
 }
 
 /**
  * `emptyReason` 的结果 → 页面要画的那一块。`ready` 时返回 `null`（画网格）。
  *
- * 刻意不用 `report.js` 的 `describeFailure` 翻译这边判出来的 `env` / `image-key`：
- * 那两种在**媒体失败**里的原文（`stage: 'media'`）已经被 `report.js` 说清楚了，
- * 而这一页是在「读索引」的时候遇到 `env_not_ready`——同一句提示，语境不同。
- * 所以页面拿这里的 `copy` 自己画，并**把原始错误原文一并带上**（用户截图能对得上）。
+ * 失败那两档（`env` / `image-key`）的标题与建议来自 `describeFailure`——**同一个判定、同一句话**，
+ * 与聊天页 / 媒体路由的失败块一致；`error` 档由页面直接画 `FailureReport`（原文、码、重试）。
+ * 详情里**也带上不完整的证据**（`incomplete` 那一档的主语）。
  *
  * @returns {null | {reason: string, title: string, hint: string, detail: string}}
  */
@@ -227,11 +256,61 @@ export function emptyView(state) {
   if (reason === 'loading') {
     return { reason, title: '正在读取媒体…', hint: '', detail: '' }
   }
+  if (reason === 'incomplete') {
+    const copy = EMPTY_COPY.incomplete
+    const detail = incompletenessDetail(state) || '这次扫描的结果不完整'
+    return { reason, title: copy.title, hint: copy.hint, detail }
+  }
   const copy = EMPTY_COPY[reason] ?? EMPTY_COPY.error
-  const detail = reason === 'env' || reason === 'image-key' || reason === 'error'
-    ? String(state?.error?.message ?? state?.error ?? '').trim()
-    : ''
-  return { reason, title: copy.title, hint: copy.hint, detail }
+  if (reason === 'env' || reason === 'image-key') {
+    const failure = describeFailure(state?.error)
+    return { reason, title: failure.title || copy.title, hint: failure.hint || copy.hint, detail: failure.detail }
+  }
+  return { reason, title: copy.title, hint: copy.hint, detail: String(state?.error?.message ?? state?.error ?? '').trim() }
+}
+
+/**
+ * 一批条目里**属于某个账号**的那些（复审：附带一条——账号切换时必须清掉上一号的东西）。
+ *
+ * 为什么按 `name` 清而不是「相信 effect 会重查」：侧车的条目里不带账号（数据源就是这个号），
+ * 所以「这批数据是谁的」页面**只能自己记**。记不上时最保守的做法是**一条都不画**——
+ * 宁可空着等新的一次查询，也不拿上一个号的图配这个号的媒体地址。
+ *
+ * @param {Array<object>|null|undefined} items
+ * @param {string|null|undefined} account 这批数据是哪个账号查出来的（`null` = 不知道）
+ * @param {string|null|undefined} active 现在看的是哪个账号
+ */
+export function itemsForAccount(items, account, active) {
+  const list = Array.isArray(items) ? items : []
+  if (!account || !active || account !== active) return []
+  return list
+}
+
+/**
+ * 一次「删除缓存」的结局该怎么报给人看（复审 C3 的另一半）。
+ *
+ * `media.delete` 的回执只有三种结局，页面**不能**把它们混成一种：
+ *
+ *   - `removed === true`：真的删掉了一份缓存 → 「已删掉」；
+ *   - `removed === false`：本来就没有这份缓存（视频本来就不进解密缓存、或早清过了）→
+ *     「本来就没有」——**绝不是**「已删掉」；
+ *   - 抛出来的错误：走 `FailureReport`，原文露出来。
+ *
+ * 三种都附带同一句「微信里的原文件没动」：用户点的是「删除缓存」，最怕的是删了微信里那份。
+ *
+ * @param {{ removed?: unknown, bytes?: unknown }|null|undefined} result `media.delete` 的回执
+ * @param {{ name?: string }} [item] 那一条（名字用于「删掉了哪一条」）
+ * @returns {{ removed: boolean, notice: string }}
+ */
+export function deleteOutcome(result, item) {
+  const name = typeof item?.name === 'string' && item.name ? item.name : '这条'
+  if (result?.removed === true) {
+    return { removed: true, notice: `已删掉「${name}」的一份本地缓存（微信里的原文件没动）` }
+  }
+  return {
+    removed: false,
+    notice: `「${name}」这条本来就没有本地缓存（微信里的原文件没动）`,
+  }
 }
 
 // ---------------------------------------------------------------------------

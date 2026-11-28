@@ -48,7 +48,7 @@ __export(entry_exports, {
 module.exports = __toCommonJS(entry_exports);
 
 // src/live/styles.css
-var styles_default = "/* \u5FAE\u4FE1 Live \u9762\u677F\u7684\u6837\u5F0F\u3002\n *\n * \u89C4\u5219\uFF1A**\u53EA\u7528 DSH \u4E3B\u9898\u4EE4\u724C**\uFF08--dsw-alias-* / --dsw-elevation-* / --dsw-radius-* /\n * --dsw-font-family\uFF09\uFF0C\u4E0D\u5199\u5B57\u9762\u8272\u503C\u2014\u2014\u4EAE/\u6697\u4E3B\u9898\u8DDF\u7740\u5BBF\u4E3B\u8D70\uFF0C\u4E5F\u4E0D\u590D\u523B WeFlow \u7684\u73BB\u7483\u62DF\u6001\u3002\n *\n * \u6BCF\u4E2A\u7C7B\u540D\u90FD\u4EE5 `wl-` \u5F00\u5934\uFF1A\u63D2\u4EF6\u6837\u5F0F\u6CE8\u5165\u5230\u5BBF\u4E3B\u540C\u4E00\u4E2A document \u91CC\uFF0C\u77ED\u7C7B\u540D\u4F1A\u649E\u8F66\u3002\n *\n * \u5173\u4E8E\u300C\u9009\u4E2D\u6001\u5B9E\u5FC3\u300D\u7528\u7684\u4EE4\u724C\uFF1A\u8BBE\u8BA1\u7A3F\u5199\u7684\u662F --dsw-alias-fill-accent / -fill-on-accent /\n * -fill-hover\uFF0C\u4F46\u5F53\u524D DSH \u6784\u5EFA\u91CC\u6CA1\u6709\u8FD9\u4E09\u4E2A\uFF08`--dsw-alias-fill-*` \u53EA\u6709 l1 / l2 /\n * tsp-secondary\uFF09\u3002\u6240\u4EE5\u6539\u7528\u5BBF\u4E3B\u300C\u4E3B\u6309\u94AE\u300D\u81EA\u5DF1\u90A3\u5957\uFF1A--dsw-alias-button-primary-fill +\n * --dsw-alias-label-primary-foreground\uFF08\u5BBF\u4E3B\u6309\u94AE\u5C31\u662F\u8FD9\u4E24\u4E2A\u6210\u5BF9\u4F7F\u7528\uFF09\uFF0C\u60AC\u505C\u7528\n * --dsw-alias-interactive-bg-hover\u3002\u4E09\u5904\u90FD\u662F\u771F\u5B9E\u5B58\u5728\u7684\u4EE4\u724C\uFF0C\u89C1\u4EFB\u52A1\u62A5\u544A\u3002\n */\n\n.wl-root {\n  display: flex;\n  flex-direction: column;\n  height: 100%;\n  min-height: 0;\n  min-width: 0;\n  box-sizing: border-box;\n  background: var(--dsw-alias-bg-base);\n  color: var(--dsw-alias-label-primary);\n  font-family: var(--dsw-font-family);\n}\n\n/* \u2500\u2500 \u9876\u680F / \u5E95\u680F \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-bar {\n  display: flex;\n  align-items: center;\n  gap: 12px;\n  flex: none;\n  padding: 8px 12px;\n  min-width: 0;\n}\n\n.wl-bar-top {\n  border-bottom: 1px solid var(--dsw-alias-border-l1);\n}\n\n.wl-bar-bottom {\n  border-top: 1px solid var(--dsw-alias-border-l1);\n}\n\n.wl-spacer {\n  flex: 1 1 auto;\n  min-width: 0;\n}\n\n/* \u6A2A\u5411\u80F6\u56CA\u5BFC\u822A\uFF1A\u5E95\u662F\u80F6\u56CA\uFF0C\u9009\u4E2D\u9879\u5B9E\u5FC3\u3002 */\n.wl-nav {\n  display: flex;\n  align-items: center;\n  gap: 2px;\n  min-width: 0;\n  padding: 2px;\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-2);\n  overflow-x: auto;\n  scrollbar-width: none;\n}\n\n.wl-nav::-webkit-scrollbar {\n  display: none;\n}\n\n.wl-nav-item {\n  flex: none;\n  padding: 4px 10px;\n  border: 0;\n  border-radius: var(--dsw-radius-md);\n  background: transparent;\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 13px;\n  line-height: 20px;\n  white-space: nowrap;\n  cursor: pointer;\n  transition: background-color .12s ease, color .12s ease;\n}\n\n.wl-nav-item:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-nav-item:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n/* \u9009\u4E2D\uFF1A\u5B9E\u5FC3\u3002\u5BBF\u4E3B\u4E3B\u6309\u94AE\u5C31\u662F\u300C\u8FD9\u4E2A\u5E95 + \u8FD9\u4E2A\u524D\u666F\u300D\u6210\u5BF9\u4F7F\u7528\u3002 */\n.wl-nav-item[aria-current='page'] {\n  background: var(--dsw-alias-button-primary-fill);\n  color: var(--dsw-alias-label-primary-foreground);\n  font-weight: 500;\n}\n\n.wl-nav-item[aria-current='page']:hover {\n  background: var(--dsw-alias-button-primary-fill);\n  color: var(--dsw-alias-label-primary-foreground);\n}\n\n/* \u2500\u2500 \u53F3\u4E0A\u89D2\u7684\u300C\u8D26\u53F7\u25BE\u300D\u300C\u2699\u300D\u5360\u4F4D \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-actions {\n  display: flex;\n  align-items: center;\n  gap: 4px;\n  flex: none;\n}\n\n.wl-iconbutton {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  height: 28px;\n  padding: 0 8px;\n  border: 0;\n  border-radius: var(--dsw-radius-md);\n  background: transparent;\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 13px;\n  line-height: 20px;\n  white-space: nowrap;\n  cursor: pointer;\n}\n\n.wl-iconbutton:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-iconbutton:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n/* \u2500\u2500 \u4E2D\u95F4\u9875\u9762\u5BB9\u5668 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-content {\n  flex: 1 1 auto;\n  min-height: 0;\n  min-width: 0;\n  overflow: auto;\n  padding: 16px;\n}\n\n.wl-placeholder {\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  min-height: 100%;\n  min-width: 0;\n}\n\n.wl-placeholder-text {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 13px;\n  line-height: 20px;\n}\n\n/* \u2500\u2500 \u6574\u5C4F\u8986\u76D6\u5C42\uFF08shell.overlay \u5EA7\u4F4D\uFF1B\u5E73\u65F6\u4E0D\u6E32\u67D3\uFF09 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-theater {\n  background: var(--dsw-alias-bg-overlay);\n}\n\n/* \u2500\u2500 \u53F3\u4E0B\u89D2\u72B6\u6001\u706F \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-status {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  flex: none;\n  height: 24px;\n  padding: 0 8px;\n  border: 0;\n  border-radius: 999px;\n  background: transparent;\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 12px;\n  line-height: 18px;\n  white-space: nowrap;\n  cursor: pointer;\n}\n\n.wl-status:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.wl-status-dot {\n  width: 8px;\n  height: 8px;\n  border-radius: 50%;\n  flex: none;\n  background: var(--wl-status-color);\n}\n\n/* \u4E09\u6863\u989C\u8272\u90FD\u53D6\u5BBF\u4E3B\u7684\u72B6\u6001\u4EE4\u724C\uFF1A\u7EFF=\u5DF2\u8FDE\u63A5 / \u9EC4=\u964D\u7EA7 / \u7EA2=\u672A\u8FDE\u63A5\u3002 */\n.wl-status[data-tone='ok'] {\n  --wl-status-color: var(--dsw-alias-state-success-primary);\n}\n\n.wl-status[data-tone='warn'] {\n  --wl-status-color: var(--dsw-alias-state-warn-primary);\n}\n\n.wl-status[data-tone='off'] {\n  --wl-status-color: var(--dsw-alias-state-error-primary);\n}\n\n/* \u2500\u2500 \u901A\u7528\u5C0F\u4EF6\uFF1A\u6309\u94AE\u3001\u9009\u62E9\u6846\u3001\u5931\u8D25\u63D0\u793A\u3001\u7A7A\u72B6\u6001 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u9875\u9762\u7EA7\u7684\u5931\u8D25\u4E0E\u7A7A\u7ED3\u679C\u5404\u5199\u4E00\u5957\u662F\u6700\u5BB9\u6613\u51FA\u300C\u6709\u7684\u9875\u9762\u628A\u73AF\u5883\u95EE\u9898\u5199\u6210\u7A7A\u5217\u8868\u300D\u7684\u5730\u65B9\uFF0C\n * \u6240\u4EE5 `wl-report` / `wl-empty` \u662F**\u5168\u63D2\u4EF6\u5171\u7528**\u7684\uFF1A\u5931\u8D25\uFF08\u771F\u9519\u3001\u8981\u5904\u7406\uFF09\u8D70\u524D\u8005\uFF0C\n * \u7A7A\u7ED3\u679C\uFF08\u771F\u6CA1\u6709\uFF09\u8D70\u540E\u8005\uFF0C\u4E24\u8005\u6837\u5F0F\u660E\u663E\u4E0D\u540C\u3002\n */\n\n.wl-button {\n  align-self: flex-start;\n  height: 28px;\n  padding: 0 12px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  font-size: 13px;\n  line-height: 20px;\n  cursor: pointer;\n}\n\n.wl-button:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.wl-button:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n.wl-select {\n  height: 28px;\n  padding: 0 6px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  font-size: 13px;\n}\n\n/* \u5931\u8D25\uFF1A\u6807\u9898\uFF08\u7ED3\u8BBA\uFF09+ \u63D0\u793A\uFF08\u4E0B\u4E00\u6B65\uFF09+ \u539F\u59CB\u62A5\u9519\uFF08\u5C0F\u5B57\uFF09\u3002\u73AF\u5883\u7C7B\u4E0E\u5176\u5B83\u9519\u540C\u6837\u5F0F\uFF0C\u53EA\u5728\n * `data-tone` \u4E0A\u7559\u4E2A\u94A9\u5B50\uFF08\u4E24\u8005\u5BF9\u7528\u6237\u7684\u542B\u4E49\u4E0D\u540C\uFF0C\u4F46\u73B0\u5728\u90FD\u8BE5\u88AB\u770B\u89C1\uFF09\u3002 */\n.wl-report {\n  display: flex;\n  flex-direction: column;\n  align-items: flex-start;\n  gap: 6px;\n  max-width: 640px;\n  margin: 8px auto;\n  padding: 12px 14px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-left: 3px solid var(--dsw-alias-state-error-primary);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-1);\n}\n\n.wl-report[data-tone='env'] {\n  border-left-color: var(--dsw-alias-state-warn-primary);\n}\n\n.wl-report-inline {\n  margin: 4px 0;\n}\n\n.wl-report-title {\n  margin: 0;\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  font-weight: 600;\n  line-height: 20px;\n}\n\n.wl-report-hint {\n  margin: 0;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n/* \u539F\u59CB\u62A5\u9519\uFF1A\u4E0D\u6362\u884C\u7684\u957F\u4E32\uFF08`ERROR: EnvError: \u2026`\u3001\u8DEF\u5F84\uFF09\u5FC5\u987B\u80FD\u6298\u884C\u3002 */\n.wl-report-detail {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n  overflow-wrap: anywhere;\n  white-space: pre-wrap;\n}\n\n.wl-empty {\n  display: flex;\n  flex: 1 1 auto;\n  flex-direction: column;\n  align-items: center;\n  justify-content: center;\n  gap: 4px;\n  min-height: 120px;\n  padding: 24px 16px;\n  text-align: center;\n}\n\n.wl-empty-text {\n  margin: 0;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 13px;\n  line-height: 20px;\n}\n\n.wl-empty-hint {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n/* \u2500\u2500 \u804A\u5929\u9875 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u7ED3\u6784\uFF1A\u8D26\u53F7\u884C\uFF08\u53EF\u9009\uFF09+ \u4E24\u680F\uFF08\u4F1A\u8BDD\u5217\u8868 | \u6D88\u606F\u6D41\uFF09\u3002\u4E24\u680F\u90FD\u81EA\u5DF1\u6EDA\uFF0C\u5916\u5C42\u4E0D\u6EDA\u2014\u2014\n * \u6D88\u606F\u6D41\u8981\u80FD\u72EC\u7ACB\u76D1\u542C\u81EA\u5DF1\u7684\u6EDA\u52A8\u53BB\u7FFB\u66F4\u65E9\u7684\u9875\u3002\n */\n\n.wl-chat {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  height: 100%;\n  min-height: 0;\n  min-width: 0;\n}\n\n.wl-chat-banner {\n  flex: none;\n}\n\n.wl-account-bar {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  flex: none;\n  min-height: 28px;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-account-label {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.wl-account-name {\n  color: var(--dsw-alias-label-primary);\n  font-weight: 500;\n}\n\n.wl-account-muted {\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.wl-account-error {\n  color: var(--dsw-alias-state-error-primary);\n  overflow-wrap: anywhere;\n}\n\n.wl-chat-body {\n  display: flex;\n  flex: 1 1 auto;\n  gap: 8px;\n  min-height: 0;\n  min-width: 0;\n}\n\n.wl-pane {\n  display: flex;\n  flex-direction: column;\n  min-height: 0;\n  min-width: 0;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-1);\n}\n\n.wl-conv-pane {\n  flex: 0 0 280px;\n  overflow-y: auto;\n  padding: 4px;\n}\n\n.wl-stream-pane {\n  flex: 1 1 auto;\n  overflow: hidden;\n}\n\n/* \u4F1A\u8BDD\u4E00\u884C\uFF1A\u5934\u50CF + \u540D\u5B57/\u9884\u89C8 + \u672A\u8BFB\u70B9\u3002 */\n.wl-conv {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  width: 100%;\n  padding: 8px;\n  border: 0;\n  border-radius: var(--dsw-radius-md);\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  text-align: left;\n  cursor: pointer;\n}\n\n.wl-conv:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.wl-conv:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: -2px;\n}\n\n/* \u5217\u8868\u7684\u4E00\u884C\uFF1A\u4E3B\u533A\uFF08`.wl-conv`\uFF0C\u53EF\u70B9\uFF09+ \u5C3E\u968F\u63A7\u4EF6\uFF08\u672A\u8BFB\u70B9 / \u56DE\u590D\u7B56\u7565\u6863\u4F4D\uFF09\u3002\n * \u5C3E\u968F\u63A7\u4EF6\u662F**\u5E76\u5217\u7684\u5144\u5F1F**\uFF0C\u4E0D\u5728\u6309\u94AE\u91CC\u2014\u2014\u6309\u94AE\u91CC\u5D4C\u6309\u94AE\u662F\u65E0\u6548 HTML\u3002 */\n.wl-row {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  border-radius: var(--dsw-radius-md);\n}\n\n.wl-row .wl-conv {\n  flex: 1 1 auto;\n  min-width: 0;\n}\n\n.wl-row:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n/* \u9009\u4E2D\u7684\u90A3\u4E00\u884C\uFF1A**\u7531\u884C\u81EA\u5DF1**\u753B\u9009\u4E2D\u6001\uFF08`data-selected`\uFF09\uFF0C\u4E0D\u9760\u5185\u90E8\u6309\u94AE\u7684 `aria-current`\n * \u2014\u2014\u6309\u94AE\u91CC\u5D4C\u6309\u94AE\u662F\u65E0\u6548 HTML\uFF0C\u6240\u4EE5\u9009\u4E2D\u6001\u6302\u5728\u884C\u4E0A\uFF1B\u9876\u680F\u5BFC\u822A\u90A3\u8FB9\u7528 `aria-current` \u662F\u53E6\u4E00\u56DE\u4E8B\u3002 */\n.wl-row[data-selected='true'],\n.wl-row[data-selected='true']:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n  box-shadow: inset 2px 0 0 var(--dsw-alias-border-selected);\n}\n\n/* \u884C\u5C3E\u63A7\u4EF6\u4E0D\u5403\u70B9\u51FB\u7A7F\u900F\uFF1A\u6863\u4F4D\u6309\u94AE\u8981\u80FD\u5355\u72EC\u70B9\u3002 */\n.wl-row > .wl-row-trailing {\n  flex: none;\n  padding-right: 8px;\n}\n\n.wl-rows {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  min-height: 0;\n}\n\n.wl-avatar {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  flex: none;\n  width: 32px;\n  height: 32px;\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-3);\n  color: var(--dsw-alias-label-secondary);\n  font-size: 14px;\n  font-weight: 500;\n}\n\n/* \u7FA4\u7684\u89D2\u6807\u8FA8\u8BC6\uFF1A\u65B9\u89D2\u3002\u771F\u5934\u50CF\u63A5\u5165\u540E\u8FD9\u5C42\u4ECD\u5728\uFF08\u4F5C\u4E3A\u5360\u4F4D\u5E95\u8272\uFF09\u3002 */\n.wl-avatar[data-group='true'] {\n  border-radius: var(--dsw-radius-sm);\n}\n\n.wl-conv-main {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  flex: 1 1 auto;\n  min-width: 0;\n}\n\n.wl-conv-head {\n  display: flex;\n  align-items: baseline;\n  gap: 6px;\n  min-width: 0;\n}\n\n.wl-conv-name {\n  flex: 1 1 auto;\n  min-width: 0;\n  overflow: hidden;\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  font-weight: 500;\n  line-height: 18px;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.wl-conv-time {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-conv-last {\n  overflow: hidden;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.wl-conv-badge {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  flex: none;\n  min-width: 18px;\n  height: 18px;\n  padding: 0 5px;\n  border-radius: 999px;\n  background: var(--dsw-alias-state-error-primary);\n  color: var(--dsw-alias-label-primary-foreground);\n  font-size: 11px;\n  line-height: 1;\n}\n\n/* \u6D88\u606F\u6D41\uFF1A\u6807\u9898\u56FA\u5B9A\u5728\u9876\u4E0A\uFF0C\u6B63\u6587\u81EA\u5DF1\u6EDA\u3002 */\n.wl-stream-title {\n  flex: none;\n  padding: 8px 12px;\n  border-bottom: 1px solid var(--dsw-alias-border-l1);\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  font-weight: 600;\n  line-height: 20px;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n/* `column-reverse` \u8BA9\u6EDA\u52A8\u6761 0 \u4F4D\u7F6E = \u6700\u65E7\uFF08\u89C6\u89C9\u9876\u7AEF\uFF09\uFF0CDOM \u91CC\u7B2C\u4E00\u9879\u4E5F\u8D34\u7740\u9876\u7AEF\u3002 */\n.wl-stream {\n  display: flex;\n  flex: 1 1 auto;\n  flex-direction: column-reverse;\n  gap: 2px;\n  min-height: 0;\n  padding: 8px 12px 12px;\n  overflow-y: auto;\n}\n\n.wl-stream-head {\n  padding: 8px 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n  text-align: center;\n}\n\n/* \u65E5\u671F\u7EBF\uFF1A\u4E00\u6574\u6761\u5C45\u4E2D\u7684\u5C0F\u7070\u5B57\uFF0C\u4E0A\u4E0B\u7559\u767D\u3002 */\n.wl-day {\n  display: flex;\n  justify-content: center;\n  padding: 8px 0 4px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n/*\n * \u6D88\u606F\u5217\u8868\u5BB9\u5668\u3002\u5B83**\u4E0D\u80FD**\u7701\uFF1A`column-reverse` \u4F1A\u628A\u76F4\u63A5\u5B50\u9879\uFF08\u5C31\u662F\u5B83\uFF09\u5148\u6309 DOM \u987A\u5E8F\u6392\u3001\n * \u518D\u628A\u6574\u5757\u8D34\u5230\u5E95\u2014\u2014\u6CA1\u6709\u8FD9\u4E00\u5C42\uFF0C\u6BCF\u6761\u6D88\u606F\u662F `.wl-stream` \u7684\u76F4\u63A5\u5B50\u9879\uFF0C\u987A\u5E8F\u5C31\u662F\u300C\u6700\u65B0\u5728\u6700\u4E0A\u9762\u300D\u3002\n * \u6240\u4EE5\u8FD9\u4E00\u5C42\u662F\u7ED9\u6D88\u606F\u4EEC\u4E00\u4E2A**\u6B63\u5E38\u65B9\u5411**\u7684\u5BB9\u5668\uFF0C\u6EDA\u52A8\u65B9\u5411\u7531 `.wl-stream` \u8D1F\u8D23\u3002\n */\n.wl-msg-list {\n  display: flex;\n  flex-direction: column;\n}\n\n/* \u4E00\u6761\u6D88\u606F\uFF1A\u5DE6\uFF08\u5BF9\u65B9\uFF09/ \u53F3\uFF08\u6211\uFF09\u3002 */\n.wl-msg-row {\n  display: flex;\n  flex-direction: column;\n  align-items: stretch;\n}\n\n.wl-msg {\n  display: flex;\n  align-items: flex-start;\n  gap: 8px;\n  padding: 2px 0;\n}\n\n.wl-msg-row[data-mine='true'] .wl-msg {\n  flex-direction: row-reverse;\n}\n\n.wl-msg-clock {\n  flex: none;\n  width: 38px;\n  padding-top: 6px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 14px;\n  text-align: center;\n  font-variant-numeric: tabular-nums;\n}\n\n.wl-msg-bubble {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  max-width: min(560px, 78%);\n  padding: 6px 10px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n}\n\n/* \u6211\u53D1\u7684\uFF1A\u5B9E\u5FC3\u5E95\u3002\u5BBF\u4E3B\u4E3B\u6309\u94AE\u5C31\u662F\u300C\u8FD9\u4E2A\u5E95 + \u8FD9\u4E2A\u524D\u666F\u300D\u6210\u5BF9\u4F7F\u7528\uFF08\u540C\u9876\u680F\u9009\u4E2D\u6001\uFF09\u3002 */\n.wl-msg-row[data-mine='true'] .wl-msg-bubble {\n  background: var(--dsw-alias-button-primary-fill);\n  border-color: transparent;\n  color: var(--dsw-alias-label-primary-foreground);\n}\n\n.wl-msg-row[data-mine='true'] .wl-msg-sender,\n.wl-msg-row[data-mine='true'] .wl-msg-truncated {\n  color: var(--dsw-alias-label-primary-foreground);\n  opacity: 0.8;\n}\n\n.wl-msg-sender {\n  color: var(--dsw-alias-label-secondary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-msg-text {\n  font-size: 13px;\n  line-height: 20px;\n  overflow-wrap: anywhere;\n  white-space: pre-wrap;\n}\n\n/* \u957F\u6D88\u606F\u63A5\u4E0D\u5168\u65F6\uFF1A\u6B63\u6587\u540E\u9762\u8DDF\u4E00\u53E5\u300C\u8FD8\u6709 N \u5B57\u672A\u8BFB\u5230\u300D\uFF08\u5168\u6587\u65F6\u8FD9\u4E00\u53E5\u4E0D\u51FA\u73B0\uFF09\u3002 */\n.wl-msg-truncated {\n  display: block;\n  margin-top: 2px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-msg-voice,\n.wl-msg-other {\n  color: var(--dsw-alias-label-secondary);\n}\n\n/* \u5A92\u4F53\uFF1A\u56FE\u7247\u662F <img>\u3001\u89C6\u9891\u662F\u5E26\u63A7\u4EF6\u7684 <video>\uFF08\u5B57\u8282\u8D70 /api/wechat-live/media\uFF0C\u652F\u6301 Range\uFF09\u3002\n *\n * \u4E24\u6761\u786C\u89C4\u77E9\uFF1A\n *   1. **\u5931\u8D25\u5FC5\u987B\u6709\u53EF\u89C1\u7684\u6846**\u2014\u2014\u4E00\u5F20 0\xD70 \u7684\u9519\u8BEF\u5BF9\u7528\u6237\u7B49\u4E8E\u300C\u4EC0\u4E48\u90FD\u6CA1\u53D1\u751F\u300D\uFF0C\u6BD4\u62A5\u9519\u66F4\u7CDF\uFF1B\n *   2. \u52A0\u8F7D\u4E2D\u7684\u56FE\u7247\u5148\u5360\u4E00\u4E2A\u4F4D\u7F6E\uFF08`min-height`\uFF09\uFF0C\u907F\u514D\u5386\u53F2\u7FFB\u5F00\u65F6\u6574\u9875\u8DF3\u52A8\u3002\n */\n.wl-media {\n  display: flex;\n  flex-direction: column;\n  align-items: flex-start;\n  gap: 4px;\n  min-width: 160px;\n  max-width: 320px;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n/* \u89C6\u9891\u8981\u81EA\u5DF1\u7684\u5C3A\u5BF8\uFF1A`.wl-media` \u7684 `min-width: 160px` \u653E\u8FDB 78% \u5BBD\u7684\u6C14\u6CE1\u91CC\u53EA\u5269 ~154px\uFF0C\n * \u518D\u88AB `max-height: 320px` \u4E00\u538B\uFF0C\u753B\u9762\u5C31\u88AB\u4FE1\u7BB1\u5316\u6210\u4E00\u6761\u7AD6\u6761\u3002\u7ED9\u5B83\u4E00\u6761**\u66F4\u5BBD\u7684\u57FA\u51C6**\u4E0E\n * 16:9 \u7684 `aspect-ratio`\uFF0C\u5148\u5360\u597D\u4F4D\u7F6E\uFF0C\u52A0\u8F7D\u5B8C\u4E5F\u4E0D\u4F1A\u8DF3\u3002 */\n.wl-media[data-kind='video'] {\n  width: min(420px, 100%);\n  max-width: 100%;\n}\n\n.wl-media-video {\n  display: block;\n  width: 100%;\n  aspect-ratio: 16 / 9;\n  max-height: 320px;\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  object-fit: contain;\n}\n\n.wl-media-image {\n  display: block;\n  max-width: 100%;\n  max-height: 320px;\n  min-height: 48px;\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  object-fit: contain;\n}\n\n/* \u5931\u8D25\u5757\uFF1A\u4E0E `wl-report` \u540C\u4E00\u5957\u6837\u5F0F\uFF0C\u8FD9\u91CC\u53EA\u628A\u5B83\u585E\u8FDB\u6C14\u6CE1\u5BBD\u5EA6\u91CC\uFF0C\u5E76\u7ED9\u4E00\u4E2A\u6700\u5C0F\u9AD8\u5EA6\u2014\u2014\n * \u65E0\u8BBA\u6B63\u6587\u591A\u77ED\uFF0C\u5931\u8D25\u90FD\u5360\u4E00\u5757\u770B\u5F97\u89C1\u7684\u533A\u57DF\uFF08`wl-report` \u672C\u8EAB\u662F auto \u9AD8\u5EA6\uFF09\u3002 */\n.wl-media-failed {\n  width: 100%;\n  min-height: 72px;\n  margin: 0;\n  padding: 10px 12px;\n  box-sizing: border-box;\n}\n\n.wl-media-meta {\n  color: var(--dsw-alias-label-tertiary);\n  font-family: monospace;\n  font-size: 11px;\n  overflow-wrap: anywhere;\n}\n\n/* \u7CFB\u7EDF\u6D88\u606F\uFF1A\u5C45\u4E2D\u7684\u4E00\u6761\u7070\u884C\uFF08\u64A4\u9500\u3001\u5165\u7FA4\u3001\u62CD\u4E00\u62CD\uFF09\u3002 */\n.wl-msg-row[data-kind='system'] {\n  align-items: center;\n  padding: 4px 0;\n}\n\n.wl-system {\n  display: inline-flex;\n  align-items: baseline;\n  gap: 6px;\n  max-width: 86%;\n  padding: 2px 10px;\n  border-radius: 999px;\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n  text-align: center;\n}\n\n.wl-system-clock {\n  flex: none;\n  font-size: 11px;\n  font-variant-numeric: tabular-nums;\n}\n\n.wl-system-text {\n  overflow-wrap: anywhere;\n}\n\n/* \u2500\u2500 \u5DE5\u5177\u6761\uFF1A\u641C\u7D22 / \u8DF3\u5230\u67D0\u4E00\u5929\uFF08Task 7\uFF09\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u653E\u5728\u4E24\u680F\u4E0A\u9762\u4E00\u884C\uFF1A\u8FD9\u4E24\u4E2A\u529F\u80FD\u90FD\u4F5C\u7528\u4E8E\u300C\u5F53\u524D\u4F1A\u8BDD\u300D\uFF0C\u4E0E\u5DE6\u5217\u9009\u4E2D\u7684\u662F\u54EA\u4E2A\u4F1A\u8BDD\u5F3A\u76F8\u5173\uFF0C\n * \u6DF7\u8FDB\u6D88\u606F\u6D41\u91CC\u53CD\u800C\u4F1A\u628A\u300C\u54EA\u6761\u6D88\u606F\u5C5E\u4E8E\u8C01\u300D\u641E\u4E71\u3002\n */\n\n.wl-chat-toolbar {\n  display: flex;\n  align-items: center;\n  flex: none;\n  flex-wrap: wrap;\n  gap: 6px;\n  min-height: 32px;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-toolbar-field {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.wl-toolbar-note {\n  color: var(--dsw-alias-label-tertiary);\n  overflow-wrap: anywhere;\n}\n\n/* \u2500\u2500 \u641C\u7D22\u9762\u677F \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u7ED3\u679C\u5217\u8868\u81EA\u5DF1\u6EDA\uFF08\u6700\u591A 240px\uFF09\uFF1A\u641C\u300C\u5728\u5417\u300D\u547D\u4E2D\u51E0\u5341\u6761\u65F6\uFF0C\u4E0D\u8BE5\u628A\u6D88\u606F\u6D41\u6574\u5757\u63A8\u51FA\u5C4F\u5E55\u3002\n */\n\n.wl-search {\n  display: flex;\n  flex: none;\n  flex-direction: column;\n  gap: 6px;\n  padding: 8px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-1);\n}\n\n.wl-search-bar {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n}\n\n.wl-search-input {\n  flex: 1 1 auto;\n  min-width: 0;\n  height: 28px;\n  padding: 0 8px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  font-size: 13px;\n}\n\n.wl-search-input:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n.wl-search-scope {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  flex: none;\n  color: var(--dsw-alias-label-secondary);\n  white-space: nowrap;\n}\n\n.wl-search-results {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  max-height: 240px;\n  overflow-y: auto;\n}\n\n.wl-search-summary {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n/* \u4E00\u6761\u547D\u4E2D\uFF1A\u540D\u5B57 + \u65F6\u95F4\u4E00\u884C\uFF0C\u6B63\u6587\u4E00\u884C\u3002\u6574\u884C\u53EF\u70B9\uFF08\u8DF3\u5230\u90A3\u6761\u6D88\u606F\uFF09\u3002 */\n.wl-search-hit {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  width: 100%;\n  padding: 6px 8px;\n  border: 0;\n  border-radius: var(--dsw-radius-md);\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  text-align: left;\n  cursor: pointer;\n}\n\n.wl-search-hit:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.wl-search-hit:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: -2px;\n}\n\n.wl-search-hit-head {\n  display: flex;\n  align-items: baseline;\n  gap: 8px;\n  min-width: 0;\n}\n\n.wl-search-hit-name {\n  overflow: hidden;\n  color: var(--dsw-alias-label-primary);\n  font-size: 12px;\n  font-weight: 500;\n  line-height: 18px;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.wl-search-hit-time {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-search-hit-text {\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n  overflow-wrap: anywhere;\n}\n\n/* \u2500\u2500 \u53F3\u680F\uFF1A\u6D88\u606F\u6D41 + \u8F93\u5165\u6846 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u53F3\u680F\u81EA\u5DF1\u662F\u4E00\u5217\uFF1A\u6D88\u606F\u6D41\u5403\u6389\u5269\u4E0B\u7684\u9AD8\u5EA6\uFF0C\u8F93\u5165\u6846\u56FA\u5B9A\u5728\u4E0B\u8FB9\u3002`.wl-pane` \u7684\u8FB9\u6846\u7559\u5728\n * \u6D88\u606F\u6D41\u90A3\u4E00\u5757\uFF0C\u8F93\u5165\u6846\u662F\u5B83\u4E0B\u9762\u7684\u72EC\u7ACB\u4E00\u5757\uFF08\u53D1\u9001\u662F\u53E6\u4E00\u4EF6\u4E8B\uFF0C\u4E0D\u8BE5\u548C\u6D88\u606F\u6DF7\u5728\u4E00\u4E2A\u6846\u91CC\uFF09\u3002\n */\n\n.wl-stream-column {\n  display: flex;\n  flex: 1 1 auto;\n  flex-direction: column;\n  gap: 8px;\n  min-width: 0;\n  min-height: 0;\n}\n\n/* \u8DF3\u8F6C\u7ED3\u679C\u7684\u4E00\u53E5\u8BF4\u660E\uFF08\u300C\u90A3\u5929\u4E4B\u524D\u6CA1\u6709\u6D88\u606F\u4E86\u300D\uFF09\u3002\u662F\u7ED3\u8BBA\uFF0C\u4E0D\u662F\u9519\u8BEF\uFF0C\u6240\u4EE5\u4E0D\u7528\u5931\u8D25\u5757\u3002 */\n.wl-stream-note {\n  flex: none;\n  padding: 4px 12px;\n  border-bottom: 1px solid var(--dsw-alias-border-l1);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n/* \u8DF3\u5230\u7684\u90A3\u4E00\u6761\uFF1A\u5916\u5708\u4EAE\u4E00\u4E0B\uFF08`HIGHLIGHT_MS` \u4E4B\u540E\u7531\u9875\u9762\u6458\u6389 `data-focus`\uFF09\u3002 */\n.wl-msg-row[data-focus='true'] .wl-msg-bubble,\n.wl-msg-row[data-focus='true'] .wl-system {\n  outline: 2px solid var(--dsw-alias-state-warn-primary);\n  outline-offset: 2px;\n}\n\n/* \u8BED\u97F3\uFF1A`[\u8BED\u97F3]` + \u300C\u8F6C\u6587\u5B57\u300D\u6309\u94AE + \u8F6C\u51FA\u6765\u7684\u5B57\u3002 */\n.wl-voice {\n  display: flex;\n  flex-direction: column;\n  align-items: flex-start;\n  gap: 4px;\n  max-width: 100%;\n}\n\n.wl-voice-line {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n}\n\n.wl-voice-button {\n  flex: none;\n  height: 22px;\n  padding: 0 8px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: 999px;\n  background: var(--dsw-alias-bg-layer-3);\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 11px;\n  line-height: 16px;\n  white-space: nowrap;\n  cursor: pointer;\n}\n\n.wl-voice-button:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-voice-button:disabled {\n  cursor: default;\n  opacity: 0.7;\n}\n\n.wl-voice-button:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n/* \u8F6C\u51FA\u6765\u7684\u6587\u5B57\uFF1A\u4E0E\u6B63\u6587\u540C\u4E00\u5B57\u53F7\uFF0C\u4F46\u524D\u9762\u6709\u4E00\u9053\u7AD6\u7EBF\uFF0C\u4E00\u773C\u770B\u51FA\u300C\u8FD9\u662F\u8F6C\u5199\uFF0C\u4E0D\u662F\u539F\u6587\u300D\u3002 */\n.wl-voice-text {\n  margin: 0;\n  padding-left: 8px;\n  border-left: 2px solid var(--dsw-alias-border-l4);\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  line-height: 20px;\n  overflow-wrap: anywhere;\n  white-space: pre-wrap;\n}\n\n/* \u300C\u6CA1\u542C\u51FA\u5B57\u300D\u300C\u97F3\u9891\u4E0D\u5728\u672C\u673A\u4E86\u300D\u300C\u7F3A\u4F9D\u8D56\u300D\uFF1A\u90FD\u662F\u8BF4\u660E\uFF0C\u4E0D\u662F\u9519\u8BEF\u5757\u3002 */\n.wl-voice-note {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n  overflow-wrap: anywhere;\n}\n\n/* \u2500\u2500 \u8F93\u5165\u6846\uFF08\u9884\u89C8 + \u786E\u8BA4\uFF0C\u4E24\u6B65\uFF09\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-composer {\n  display: flex;\n  flex: none;\n  flex-direction: column;\n  gap: 6px;\n  padding: 8px 10px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-1);\n}\n\n/* \u300C\u771F\u53D1\u4F1A\u62A2\u524D\u53F0\u300D\u90A3\u53E5\u8BDD\uFF1A\u5728\u70B9\u4E4B\u524D\u5C31\u8BF4\uFF08\u89C1 `composer.js` \u6587\u4EF6\u5934\u7B2C 4 \u6761\uFF09\u3002 */\n.wl-composer-notice {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-composer-hint {\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-composer-row {\n  display: flex;\n  align-items: flex-end;\n  gap: 8px;\n  min-width: 0;\n}\n\n.wl-composer-input {\n  flex: 1 1 auto;\n  min-width: 0;\n  min-height: 44px;\n  max-height: 160px;\n  padding: 6px 8px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  font-size: 13px;\n  line-height: 20px;\n  resize: vertical;\n}\n\n.wl-composer-input:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n.wl-composer-actions {\n  display: flex;\n  flex: none;\n  flex-direction: column;\n  gap: 6px;\n}\n\n/* \u9884\u89C8\u5757\uFF1A\u4E00\u773C\u770B\u51FA\u300C\u8FD8\u6CA1\u53D1\u51FA\u53BB\u300D\uFF0C\u4EE5\u53CA\u53D1\u7ED9\u8C01\u3001\u5185\u5BB9\u662F\u4EC0\u4E48\u3002\n * `data-state='stale'`\uFF08\u6B63\u6587\u6539\u8FC7\uFF09\u8D70\u544A\u8B66\u8272\uFF1A\u8FD9\u4EFD\u9884\u89C8\u5DF2\u7ECF\u4F5C\u5E9F\u3002 */\n.wl-composer-preview {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  padding: 6px 8px;\n  border: 1px dashed var(--dsw-alias-border-l4);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n}\n\n.wl-composer-preview[data-state='stale'] {\n  border-color: var(--dsw-alias-state-warn-primary);\n}\n\n.wl-composer-preview-title {\n  margin: 0;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 11px;\n  font-weight: 600;\n  line-height: 16px;\n}\n\n.wl-composer-preview-line {\n  display: flex;\n  gap: 4px;\n  margin: 0;\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-composer-preview-label {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.wl-composer-preview-value {\n  color: var(--dsw-alias-label-primary);\n  overflow-wrap: anywhere;\n  white-space: pre-wrap;\n}\n\n/* \u300C\u786E\u8BA4\u53D1\u9001\u300D\u662F**\u552F\u4E00\u7684\u771F\u53D1\u5165\u53E3**\uFF1A\u7528\u5BBF\u4E3B\u4E3B\u6309\u94AE\u90A3\u5BF9\u989C\u8272\uFF0C\u4E0E\u9876\u680F\u9009\u4E2D\u6001\u540C\u4E00\u5957\u3002 */\n.wl-button-primary {\n  border-color: transparent;\n  background: var(--dsw-alias-button-primary-fill);\n  color: var(--dsw-alias-label-primary-foreground);\n  font-weight: 500;\n}\n\n.wl-button-primary:hover {\n  background: var(--dsw-alias-button-primary-hover);\n  color: var(--dsw-alias-label-primary-foreground);\n}\n\n/* \u4E0D\u80FD\u70B9\u7684\u65F6\u5019\u8981\u770B\u5F97\u51FA\u6765\uFF08\u6CA1\u6709\u9884\u89C8\u65F6\u300C\u786E\u8BA4\u53D1\u9001\u300D\u662F\u7070\u7684\u2014\u2014\u90A3\u662F\u5B83\u7684\u6B63\u5E38\u72B6\u6001\uFF09\u3002 */\n.wl-button:disabled,\n.wl-button-primary:disabled {\n  cursor: default;\n  opacity: 0.5;\n}\n\n.wl-button:disabled:hover,\n.wl-button-primary:disabled:hover {\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-button-primary:disabled:hover {\n  background: var(--dsw-alias-button-primary-fill);\n  color: var(--dsw-alias-label-primary-foreground);\n}\n\n/* \u2500\u2500 \u901A\u8BAF\u5F55\u9875\uFF08Task 8\uFF09\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u7ED3\u6784\uFF1A\u8D26\u53F7\u884C + \u7B5B\u9009\u6761 + \u641C\u7D22 | \u4E24\u680F\uFF08\u6309\u5B57\u6BCD\u5206\u7EC4\u7684\u540D\u5355 | \u660E\u7EC6\u9762\u677F\uFF09\u3002\n * \u540D\u5355\u81EA\u5DF1\u6EDA\u3001\u660E\u7EC6\u81EA\u5DF1\u6EDA\uFF1A\u6362\u4E00\u4E2A\u4EBA\u65F6\u4E0D\u8BE5\u628A\u6574\u9875\u6EDA\u5230\u9876\u3002\n */\n\n.wl-contacts {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  height: 100%;\n  min-height: 0;\n  min-width: 0;\n}\n\n/* \u7B5B\u9009\u6761\uFF1A\u4E00\u6392\u80F6\u56CA\uFF0C\u6BCF\u683C\u300C\u540D\u5B57 + \u6761\u6570\u300D\u3002\u9009\u4E2D\u6001\u5B9E\u5FC3\uFF08\u4E0E\u9876\u680F\u5BFC\u822A\u540C\u4E00\u5957\u4EE4\u724C\uFF09\u3002 */\n.wl-contacts-chips {\n  display: flex;\n  flex: none;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n  min-height: 28px;\n}\n\n.wl-chip {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  height: 26px;\n  padding: 0 10px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: 999px;\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 12px;\n  line-height: 18px;\n  white-space: nowrap;\n  cursor: pointer;\n}\n\n.wl-chip:hover:not(:disabled) {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-chip:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n.wl-chip[aria-pressed='true'] {\n  border-color: transparent;\n  background: var(--dsw-alias-button-primary-fill);\n  color: var(--dsw-alias-label-primary-foreground);\n}\n\n.wl-chip:disabled {\n  cursor: default;\n  opacity: 0.5;\n}\n\n.wl-chip-label {\n  font-weight: 500;\n}\n\n.wl-chip-count {\n  color: inherit;\n  opacity: 0.75;\n  font-variant-numeric: tabular-nums;\n}\n\n/* \u641C\u7D22\u6846\uFF1A\u4E0E\u804A\u5929\u9875\u7684\u641C\u7D22\u6846\u540C\u4E00\u5957\u5916\u89C2\uFF08`.wl-search-input`\uFF09\uFF0C\u8FD9\u91CC\u53EA\u7ED9\u5B83\u4E00\u4E2A\u81EA\u5DF1\u7684\u884C\u3002 */\n.wl-contact-search {\n  display: flex;\n  flex: none;\n  min-width: 0;\n}\n\n.wl-contact-search .wl-search-input {\n  flex: 1 1 auto;\n}\n\n.wl-contacts-body {\n  display: flex;\n  flex: 1 1 auto;\n  gap: 8px;\n  min-height: 0;\n  min-width: 0;\n}\n\n/* \u5DE6\u5217\u540D\u5355\uFF1A\u5BBD\u4E00\u70B9\uFF08\u540D\u5B57 + \u5907\u6CE8 + \u4EBA\u6570 + \u6863\u4F4D\uFF09\uFF0C\u81EA\u5DF1\u6EDA\u3002\n *\n * \u5B83\u662F**\u8FD9\u4E00\u5217\u7684\u6EDA\u52A8\u5BB9\u5668**\uFF08`overflow-y: auto`\uFF09\uFF0C\u5B57\u6BCD\u5934\u7684 `position: sticky` \u76F8\u5BF9\u7684\u5C31\u662F\u5B83\u3002\n * \u6240\u4EE5\u91CC\u9762\u7684 `.wl-contact-groups` \u5FC5\u987B\u662F**\u666E\u901A\u5757\u6D41**\uFF1A\u5957\u4E00\u5C42 `display:flex` \u7684\u5BB9\u5668/\u5206\u7EC4\uFF0C\n * \u6BCF\u4E2A `<section>` \u5C31\u6210\u4E86\u4E00\u4E2A flex \u9879\uFF0C`sticky` \u76F8\u5BF9\u7684\u662F\u90A3\u4E00\u9879\u2014\u2014\u6EDA\u51FA\u90A3\u4E00\u7EC4\uFF0C\u5B57\u6BCD\u5934\u5C31\u8DDF\u7740\u8D70\uFF0C\n * \u770B\u7740\u50CF\u6839\u672C\u6CA1\u5438\u9876\u3002\u8FD9\u91CC\u7528\u5757\u6D41 + `margin` \u505A\u95F4\u8DDD\uFF0C\u5B57\u6BCD\u5934\u624D\u771F\u7684\u505C\u5728\u5217\u7684\u9876\u7AEF\u3002\n */\n.wl-contact-list {\n  flex: 0 0 320px;\n  overflow-y: auto;\n  padding: 4px;\n}\n\n.wl-contact-groups {\n  display: block;\n}\n\n/* \u4E00\u884C\u4E0E\u4E0A\u4E00\u884C/\u4E0A\u4E00\u4E2A\u5B57\u6BCD\u5934\u4E4B\u95F4\u7559\u4E00\u70B9\u7F1D\uFF08\u5757\u6D41\u91CC\u7528 `margin`\uFF0C\u4E0D\u7528 `gap`\uFF09\u3002 */\n.wl-contact-groups .wl-row + .wl-row,\n.wl-contact-groups .wl-row {\n  margin-bottom: 2px;\n}\n\n/* \u5B57\u6BCD\u5934\uFF1A\u6EDA\u52A8\u65F6\u5438\u5728\u8FD9**\u4E00\u5217**\u7684\u9876\u7AEF\uFF08`top` \u662F\u76F8\u5BF9 `.wl-contact-list` \u7684\u5185\u8FB9\u8DDD\uFF09\u3002 */\n.wl-contact-letter {\n  position: sticky;\n  top: 0;\n  z-index: 1;\n  margin: 4px 0 2px;\n  padding: 2px 8px;\n  background: var(--dsw-alias-bg-layer-1);\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  font-weight: 600;\n  line-height: 18px;\n  letter-spacing: 0.04em;\n}\n\n/* \u5B57\u6BCD\u8F68\uFF1A\u9489\u5728\u540D\u5355\u53F3\u4FA7\u7684\u4E00\u5217\u5C0F\u5B57\uFF0C\u70B9\u4E00\u4E2A\u6EDA\u5230\u90A3\u4E00\u7EC4\u3002\u53EA\u5217\u771F\u5B9E\u5B58\u5728\u7684\u5B57\u6BCD\uFF08`#` \u6700\u540E\uFF09\u3002 */\n.wl-letter-rail {\n  position: sticky;\n  top: 0;\n  z-index: 2;\n  display: flex;\n  flex: none;\n  flex-direction: column;\n  align-items: center;\n  gap: 1px;\n  float: right;\n  width: 20px;\n  margin: -4px -4px 0 4px;\n  padding: 2px 0;\n  background: var(--dsw-alias-bg-layer-1);\n}\n\n.wl-letter-jump {\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  width: 16px;\n  height: 15px;\n  padding: 0;\n  border: 0;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: var(--dsw-alias-label-tertiary);\n  font: inherit;\n  font-size: 10px;\n  line-height: 1;\n  cursor: pointer;\n}\n\n.wl-letter-jump:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-letter-jump:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n/* \u884C\u5C3E\u7684\u300C\u56DE\u590D\u7B56\u7565\u6863\u4F4D\u300D\u80F6\u56CA\uFF1A\u4E00\u773C\u770B\u51FA\u8FD9\u4E2A\u4EBA\u73B0\u5728\u54EA\u4E00\u6863\uFF0C\u70B9\u4E00\u4E0B\u6362\u4E0B\u4E00\u6863\u3002 */\n.wl-policy-chip {\n  max-width: 96px;\n  overflow: hidden;\n  height: 20px;\n  padding: 0 7px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: 999px;\n  background: var(--dsw-alias-bg-layer-3);\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 11px;\n  line-height: 18px;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  cursor: pointer;\n}\n\n.wl-policy-chip:hover:not(:disabled) {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-policy-chip:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n/* \u56DB\u6863\u5404\u6709\u5404\u7684\u989C\u8272\u503E\u5411\uFF0C\u4E00\u773C\u5206\u5F97\u51FA\uFF1A\u4EE3\u56DE / \u8D77\u8349 / \u63D0\u9192 / \u4E0D\u56DE\u3002 */\n.wl-policy-chip[data-policy-chip='auto'] {\n  border-color: transparent;\n  background: var(--dsw-alias-button-primary-fill);\n  color: var(--dsw-alias-label-primary-foreground);\n}\n\n.wl-policy-chip[data-policy-chip='draft'] {\n  border-color: var(--dsw-alias-border-selected);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-policy-chip[data-policy-chip='notify'] {\n  border-color: var(--dsw-alias-state-warn-primary);\n  color: var(--dsw-alias-label-secondary);\n}\n\n.wl-policy-chip[data-policy-chip='ignore'],\n.wl-policy-chip[data-policy-chip='unlisted'] {\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.wl-policy-chip:disabled {\n  cursor: default;\n  opacity: 0.6;\n}\n\n/* \u7FA4\u4EBA\u6570\uFF1A\u540D\u5B57\u540E\u9762\u4E00\u4E2A\u5C0F\u5FBD\u6807\uFF08\u672A\u77E5\u65F6\u6574\u5757\u4E0D\u753B\uFF09\u3002 */\n.wl-contact-members {\n  flex: none;\n  padding: 0 6px;\n  border-radius: 999px;\n  background: var(--dsw-alias-bg-layer-3);\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n  font-variant-numeric: tabular-nums;\n}\n\n/* \u53F3\u5217\u660E\u7EC6\uFF1A\u81EA\u5DF1\u6EDA\u3002 */\n.wl-contact-detail {\n  flex: 1 1 auto;\n  gap: 8px;\n  overflow-y: auto;\n}\n\n/* \u5B57\u6BB5\u8868\uFF1A\u5DE6\u8FB9\u4E00\u5217\u5C0F\u5B57\u6807\u7B7E\uFF0C\u53F3\u8FB9\u662F\u503C\uFF08\u503C\u53EF\u80FD\u662F wxid\uFF0C\u8981\u80FD\u6298\u884C\uFF09\u3002 */\n.wl-contact-fields {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  margin: 0;\n  padding: 8px 12px 0;\n}\n\n.wl-contact-field {\n  display: flex;\n  gap: 8px;\n  min-width: 0;\n}\n\n.wl-contact-field-label {\n  flex: none;\n  width: 68px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-contact-field-value {\n  flex: 1 1 auto;\n  min-width: 0;\n  margin: 0;\n  color: var(--dsw-alias-label-primary);\n  font-size: 12px;\n  line-height: 18px;\n  overflow-wrap: anywhere;\n}\n\n.wl-contact-section {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  padding: 8px 12px 0;\n}\n\n.wl-contact-section-title {\n  margin: 0;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  font-weight: 600;\n  line-height: 18px;\n}\n\n.wl-contact-current {\n  margin: 0;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-contact-current-value {\n  color: var(--dsw-alias-label-primary);\n  font-weight: 600;\n}\n\n/* \u6863\u4F4D\u6309\u94AE\uFF1A\u4E00\u6392\u80F6\u56CA\uFF1B`aria-pressed` \u5C31\u662F\u300C\u73B0\u5728\u8FD9\u4E00\u6863\u300D\u3002 */\n.wl-policy-choices {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 6px;\n}\n\n.wl-contact-actions {\n  display: flex;\n  gap: 6px;\n  padding: 8px 12px 12px;\n}\n\n/* \u300C\u5DF2\u6539\u6210\u2026\u300D\u300C\u8FD8\u6CA1\u51C6\u5907\u597D\u2026\u300D\u8FD9\u7C7B\u4E00\u53E5\u7ED3\u8BBA\uFF1A\u4E0D\u662F\u9519\u8BEF\uFF0C\u6240\u4EE5\u4E0D\u7528\u5931\u8D25\u5757\u3002 */\n.wl-contact-note {\n  margin: 0;\n  padding: 0 12px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n  overflow-wrap: anywhere;\n}\n\n/* \u2500\u2500 \u8D44\u6E90\u6D4F\u89C8\u9875\uFF08Task 9\uFF09\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u7ED3\u6784\uFF1A\u8D26\u53F7\u884C + \u5DE5\u5177\u6761\uFF08\u65F6\u95F4\u8303\u56F4 / \u5206\u6863\uFF09+ \u4E00\u53E5\u8BF4\u660E + \u7F51\u683C\u3002\n * \u7F51\u683C\u81EA\u5DF1\u6EDA\uFF08`overflow-y: auto`\uFF09\uFF0C\u5DE5\u5177\u6761\u56FA\u5B9A\u5728\u4E0A\u9762\u2014\u2014\u6362\u8303\u56F4\u65F6\u7F51\u683C\u56DE\u5230\u9876\u90E8\uFF0C\u5DE5\u5177\u6761\u4E0D\u52A8\u3002\n *\n * \u300C\u89C6\u9891\u74E6\u7247\u4E00\u773C\u770B\u51FA\u662F\u89C6\u9891\u300D\u53EA\u6709\u4E24\u6837\u4E1C\u897F\u529E\u5F97\u5230\uFF1A\u4E00\u5757**\u4E0D\u52A0\u8F7D\u89C6\u9891\u5B57\u8282**\u7684\u5E95\u8272\uFF0C\u548C\u4E00\u4E2A\u64AD\u653E\u7B26\u3002\n * \u7528 `<video preload=\"metadata\">` \u53D6\u4E00\u5E27\u4E5F\u53EF\u4EE5\uFF0C\u4F46\u4E00\u5C4F\u51E0\u5341\u4E2A\u74E6\u7247\u5C31\u662F\u51E0\u5341\u6B21 Range \u8BF7\u6C42\uFF0C\n * \u800C\u7528\u6237\u6B64\u523B\u53EA\u60F3\u77E5\u9053\u300C\u8FD9\u91CC\u6709\u89C6\u9891\u300D\u2014\u2014\u6240\u4EE5\u8FD9\u91CC\u4E0D\u9884\u8F7D\uFF0C\u70B9\u5F00\u624D\u53BB\u62FF\u5B57\u8282\u3002\n */\n\n.wl-resources {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  height: 100%;\n  min-height: 0;\n  min-width: 0;\n}\n\n.wl-res-toolbar {\n  display: flex;\n  flex: none;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 8px 16px;\n  min-height: 28px;\n}\n\n.wl-res-range {\n  display: flex;\n  flex: 1 1 auto;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n}\n\n.wl-res-presets {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n}\n\n.wl-res-custom {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n}\n\n.wl-res-kinds {\n  flex: none;\n}\n\n/* \u4E00\u53E5\u8BF4\u660E\uFF1A\u5171\u51E0\u6761 / \u5B8C\u6574\u6027 / \u300CN \u5F20\u8FD8\u6CA1\u4E0B\u8F7D\u300D\u3002\u90FD\u662F\u5C0F\u5B57\uFF0C**\u90FD\u4E0D\u662F\u9519\u8BEF**\u3002 */\n.wl-res-count {\n  flex: none;\n  margin: 0;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n  font-variant-numeric: tabular-nums;\n  overflow-wrap: anywhere;\n}\n\n.wl-res-muted {\n  color: var(--dsw-alias-label-tertiary);\n}\n\n/* \u300CN \u5F20\u8FD8\u6CA1\u4E0B\u8F7D\u5230\u672C\u673A\u300D\uFF1A\u5148\u8BF4\u6E05\u695A\uFF0C\u518D\u7528\u4E00\u884C\u5C0F\u5B57\u8BF4\u4E3A\u4EC0\u4E48\u2014\u2014\u4E0D\u662F\u9519\u8BEF\u5757\u3002 */\n.wl-res-skipped {\n  flex: none;\n  margin: 0;\n  padding: 4px 10px;\n  border-left: 2px solid var(--dsw-alias-border-selected);\n  border-radius: var(--dsw-radius-sm);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n  overflow-wrap: anywhere;\n}\n\n.wl-res-body {\n  display: flex;\n  flex: 1 1 auto;\n  flex-direction: column;\n  gap: 8px;\n  min-height: 0;\n  min-width: 0;\n  overflow-y: auto;\n}\n\n/* \u7F51\u683C\uFF1A120px \u8D77\u7684\u81EA\u9002\u5E94\u5217\u3002\u74E6\u7247\u662F\u300C\u6309\u94AE + \u4E00\u884C\u52A8\u4F5C\u300D\u7684\u7AD6\u6392\u2014\u2014\u52A8\u4F5C\u662F\u5E76\u5217\u5144\u5F1F\uFF0C\n * \u4E0D\u5728\u6309\u94AE\u91CC\uFF08\u6309\u94AE\u91CC\u5D4C\u6309\u94AE\u662F\u65E0\u6548 HTML\uFF09\u3002 */\n.wl-res-grid {\n  display: grid;\n  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));\n  gap: 8px;\n  padding: 2px;\n}\n\n.wl-res-tile {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  min-width: 0;\n  padding: 4px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-1);\n}\n\n/* \u9009\u4E2D\u7684\u90A3\u4E00\u6761\uFF08\u67E5\u770B\u5668\u91CC\u6B63\u770B\u7740\u7684\uFF09\uFF1A\u5916\u5708\u4EAE\u4E00\u4E0B\uFF0C\u4E0E\u804A\u5929\u9875\u300C\u8DF3\u5230\u7684\u90A3\u6761\u300D\u540C\u4E00\u5957\u4EE4\u724C\u3002 */\n.wl-res-tile[data-selected='true'] {\n  border-color: var(--dsw-alias-border-selected);\n  box-shadow: 0 0 0 1px var(--dsw-alias-border-selected);\n}\n\n.wl-res-open {\n  display: block;\n  padding: 0;\n  border: 0;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  cursor: pointer;\n  overflow: hidden;\n}\n\n.wl-res-open:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n.wl-res-image {\n  display: block;\n  width: 100%;\n  aspect-ratio: 1 / 1;\n  border-radius: var(--dsw-radius-sm);\n  background: var(--dsw-alias-bg-layer-2);\n  object-fit: cover;\n}\n\n/* \u89C6\u9891\u74E6\u7247\uFF1A\u4E00\u5757\u5E95\u8272 + \u64AD\u653E\u7B26 + \u89D2\u6807\u300C\u89C6\u9891\u300D\u3002**\u4E0D\u9884\u8F7D\u5B57\u8282**\uFF08\u89C1\u672C\u8282\u6587\u4EF6\u5934\uFF09\u3002 */\n.wl-res-placeholder {\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  width: 100%;\n  aspect-ratio: 1 / 1;\n  border-radius: var(--dsw-radius-sm);\n  background: var(--dsw-alias-bg-layer-3);\n  color: var(--dsw-alias-label-secondary);\n}\n\n.wl-res-play {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 34px;\n  height: 34px;\n  border-radius: 50%;\n  background: var(--dsw-alias-button-primary-fill);\n  color: var(--dsw-alias-label-primary-foreground);\n  font-size: 14px;\n  line-height: 1;\n}\n\n.wl-res-tile[data-media-kind='video'] .wl-res-open {\n  position: relative;\n}\n\n.wl-res-kind {\n  position: absolute;\n  right: 6px;\n  bottom: 6px;\n  padding: 0 6px;\n  border-radius: 999px;\n  background: var(--dsw-alias-bg-overlay);\n  color: var(--dsw-alias-label-primary-foreground);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-res-actions {\n  display: flex;\n  gap: 4px;\n  min-width: 0;\n}\n\n.wl-res-action {\n  flex: 1 1 0;\n  min-width: 0;\n  height: 22px;\n  padding: 0 6px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: 999px;\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 11px;\n  line-height: 16px;\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  cursor: pointer;\n}\n\n.wl-res-action:hover:not(:disabled) {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-res-action:disabled {\n  cursor: default;\n  opacity: 0.6;\n}\n\n.wl-res-action:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n/* \u56DB\u79CD\u7A7A\u6001\uFF1A\u5171\u7528 `wl-empty` \u7684\u6837\u5B50\uFF0C\u8FD9\u91CC\u53EA\u7ED9\u4E00\u5757\u81EA\u5DF1\u7684\u6846\u4E0E\u4E00\u884C\u539F\u59CB\u539F\u56E0\u3002 */\n.wl-res-empty {\n  display: flex;\n  flex: 1 1 auto;\n  flex-direction: column;\n  align-items: center;\n  justify-content: center;\n  gap: 8px;\n  min-height: 180px;\n  padding: 24px 16px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-1);\n  text-align: center;\n}\n\n.wl-res-empty .wl-empty {\n  flex: none;\n  min-height: 0;\n  padding: 0;\n}\n\n.wl-res-detail {\n  margin: 0;\n  max-width: 640px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n  overflow-wrap: anywhere;\n  white-space: pre-wrap;\n}\n\n/* \u2500\u2500 \u6574\u5C4F\u67E5\u770B\u5668\uFF08`pages/resources/viewer.js`\uFF0C\u6302\u5728 `wl-theater` \u91CC\uFF09\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u53F0\u4E0A\u662F\uFF1A\u4E00\u6761\u9876\u680F\uFF08\u6807\u9898 + \u4E0A\u4E00\u5F20/\u4E0B\u4E00\u5F20/\u5173\u95ED\uFF09+ \u4E2D\u95F4\u90A3\u4E00\u4EFD\u5B57\u8282 + \u5E95\u4E0B\u4FE1\u606F\u4E0E\u52A8\u4F5C\u3002\n * \u4E2D\u95F4\u90A3\u5757\u7ED9\u4E00\u4E2A**\u9ED1\u8272\u7684\u821E\u53F0**\uFF1A\u56FE\u7247\u6700\u6015\u88AB\u4E3B\u9898\u5E95\u8272\u67D3\u8FB9\u3002`--dsw-alias-bg-mask-3` \u662F\n * \u5BBF\u4E3B\u81EA\u5DF1\u7684\u906E\u7F69\u8272\uFF0C\u660E\u6697\u4E3B\u9898\u4E0B\u90FD\u6210\u7ACB\u3002\n */\n.wl-res-viewer {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  width: 100%;\n  height: 100%;\n  min-width: 0;\n  min-height: 0;\n  padding: 12px 16px 16px;\n  box-sizing: border-box;\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-res-viewer-bar {\n  display: flex;\n  flex: none;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 8px;\n}\n\n.wl-res-viewer-title {\n  flex: 1 1 auto;\n  min-width: 0;\n  margin: 0;\n  overflow: hidden;\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  font-weight: 600;\n  line-height: 20px;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.wl-res-viewer-nav {\n  display: flex;\n  flex: none;\n  gap: 6px;\n}\n\n.wl-res-viewer-nav .wl-button {\n  align-self: center;\n}\n\n.wl-res-viewer-stage {\n  display: flex;\n  flex: 1 1 auto;\n  align-items: center;\n  justify-content: center;\n  min-height: 0;\n  min-width: 0;\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-mask-3);\n  overflow: hidden;\n}\n\n.wl-res-viewer-media {\n  display: block;\n  max-width: 100%;\n  max-height: 100%;\n  object-fit: contain;\n}\n\n.wl-res-viewer-info {\n  display: flex;\n  flex: none;\n  flex-wrap: wrap;\n  align-items: flex-start;\n  gap: 12px 24px;\n}\n\n.wl-res-viewer-info .wl-contact-fields {\n  flex: 1 1 320px;\n  padding: 0;\n}\n\n.wl-res-viewer-info .wl-contact-actions {\n  padding: 0;\n}\n\n";
+var styles_default = "/* \u5FAE\u4FE1 Live \u9762\u677F\u7684\u6837\u5F0F\u3002\n *\n * \u89C4\u5219\uFF1A**\u53EA\u7528 DSH \u4E3B\u9898\u4EE4\u724C**\uFF08--dsw-alias-* / --dsw-elevation-* / --dsw-radius-* /\n * --dsw-font-family\uFF09\uFF0C\u4E0D\u5199\u5B57\u9762\u8272\u503C\u2014\u2014\u4EAE/\u6697\u4E3B\u9898\u8DDF\u7740\u5BBF\u4E3B\u8D70\uFF0C\u4E5F\u4E0D\u590D\u523B WeFlow \u7684\u73BB\u7483\u62DF\u6001\u3002\n *\n * \u6BCF\u4E2A\u7C7B\u540D\u90FD\u4EE5 `wl-` \u5F00\u5934\uFF1A\u63D2\u4EF6\u6837\u5F0F\u6CE8\u5165\u5230\u5BBF\u4E3B\u540C\u4E00\u4E2A document \u91CC\uFF0C\u77ED\u7C7B\u540D\u4F1A\u649E\u8F66\u3002\n *\n * \u5173\u4E8E\u300C\u9009\u4E2D\u6001\u5B9E\u5FC3\u300D\u7528\u7684\u4EE4\u724C\uFF1A\u8BBE\u8BA1\u7A3F\u5199\u7684\u662F --dsw-alias-fill-accent / -fill-on-accent /\n * -fill-hover\uFF0C\u4F46\u5F53\u524D DSH \u6784\u5EFA\u91CC\u6CA1\u6709\u8FD9\u4E09\u4E2A\uFF08`--dsw-alias-fill-*` \u53EA\u6709 l1 / l2 /\n * tsp-secondary\uFF09\u3002\u6240\u4EE5\u6539\u7528\u5BBF\u4E3B\u300C\u4E3B\u6309\u94AE\u300D\u81EA\u5DF1\u90A3\u5957\uFF1A--dsw-alias-button-primary-fill +\n * --dsw-alias-label-primary-foreground\uFF08\u5BBF\u4E3B\u6309\u94AE\u5C31\u662F\u8FD9\u4E24\u4E2A\u6210\u5BF9\u4F7F\u7528\uFF09\uFF0C\u60AC\u505C\u7528\n * --dsw-alias-interactive-bg-hover\u3002\u4E09\u5904\u90FD\u662F\u771F\u5B9E\u5B58\u5728\u7684\u4EE4\u724C\uFF0C\u89C1\u4EFB\u52A1\u62A5\u544A\u3002\n */\n\n.wl-root {\n  display: flex;\n  flex-direction: column;\n  height: 100%;\n  min-height: 0;\n  min-width: 0;\n  box-sizing: border-box;\n  background: var(--dsw-alias-bg-base);\n  color: var(--dsw-alias-label-primary);\n  font-family: var(--dsw-font-family);\n}\n\n/* \u2500\u2500 \u9876\u680F / \u5E95\u680F \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-bar {\n  display: flex;\n  align-items: center;\n  gap: 12px;\n  flex: none;\n  padding: 8px 12px;\n  min-width: 0;\n}\n\n.wl-bar-top {\n  border-bottom: 1px solid var(--dsw-alias-border-l1);\n}\n\n.wl-bar-bottom {\n  border-top: 1px solid var(--dsw-alias-border-l1);\n}\n\n.wl-spacer {\n  flex: 1 1 auto;\n  min-width: 0;\n}\n\n/* \u6A2A\u5411\u80F6\u56CA\u5BFC\u822A\uFF1A\u5E95\u662F\u80F6\u56CA\uFF0C\u9009\u4E2D\u9879\u5B9E\u5FC3\u3002 */\n.wl-nav {\n  display: flex;\n  align-items: center;\n  gap: 2px;\n  min-width: 0;\n  padding: 2px;\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-2);\n  overflow-x: auto;\n  scrollbar-width: none;\n}\n\n.wl-nav::-webkit-scrollbar {\n  display: none;\n}\n\n.wl-nav-item {\n  flex: none;\n  padding: 4px 10px;\n  border: 0;\n  border-radius: var(--dsw-radius-md);\n  background: transparent;\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 13px;\n  line-height: 20px;\n  white-space: nowrap;\n  cursor: pointer;\n  transition: background-color .12s ease, color .12s ease;\n}\n\n.wl-nav-item:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-nav-item:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n/* \u9009\u4E2D\uFF1A\u5B9E\u5FC3\u3002\u5BBF\u4E3B\u4E3B\u6309\u94AE\u5C31\u662F\u300C\u8FD9\u4E2A\u5E95 + \u8FD9\u4E2A\u524D\u666F\u300D\u6210\u5BF9\u4F7F\u7528\u3002 */\n.wl-nav-item[aria-current='page'] {\n  background: var(--dsw-alias-button-primary-fill);\n  color: var(--dsw-alias-label-primary-foreground);\n  font-weight: 500;\n}\n\n.wl-nav-item[aria-current='page']:hover {\n  background: var(--dsw-alias-button-primary-fill);\n  color: var(--dsw-alias-label-primary-foreground);\n}\n\n/* \u2500\u2500 \u53F3\u4E0A\u89D2\u7684\u300C\u8D26\u53F7\u25BE\u300D\u300C\u2699\u300D\u5360\u4F4D \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-actions {\n  display: flex;\n  align-items: center;\n  gap: 4px;\n  flex: none;\n}\n\n.wl-iconbutton {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  height: 28px;\n  padding: 0 8px;\n  border: 0;\n  border-radius: var(--dsw-radius-md);\n  background: transparent;\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 13px;\n  line-height: 20px;\n  white-space: nowrap;\n  cursor: pointer;\n}\n\n.wl-iconbutton:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-iconbutton:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n/* \u2500\u2500 \u4E2D\u95F4\u9875\u9762\u5BB9\u5668 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-content {\n  flex: 1 1 auto;\n  min-height: 0;\n  min-width: 0;\n  overflow: auto;\n  padding: 16px;\n}\n\n.wl-placeholder {\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  min-height: 100%;\n  min-width: 0;\n}\n\n.wl-placeholder-text {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 13px;\n  line-height: 20px;\n}\n\n/* \u2500\u2500 \u6574\u5C4F\u8986\u76D6\u5C42\uFF08shell.overlay \u5EA7\u4F4D\uFF1B\u5E73\u65F6\u4E0D\u6E32\u67D3\uFF09 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-theater {\n  background: var(--dsw-alias-bg-overlay);\n}\n\n/* \u2500\u2500 \u53F3\u4E0B\u89D2\u72B6\u6001\u706F \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-status {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  flex: none;\n  height: 24px;\n  padding: 0 8px;\n  border: 0;\n  border-radius: 999px;\n  background: transparent;\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 12px;\n  line-height: 18px;\n  white-space: nowrap;\n  cursor: pointer;\n}\n\n.wl-status:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.wl-status-dot {\n  width: 8px;\n  height: 8px;\n  border-radius: 50%;\n  flex: none;\n  background: var(--wl-status-color);\n}\n\n/* \u4E09\u6863\u989C\u8272\u90FD\u53D6\u5BBF\u4E3B\u7684\u72B6\u6001\u4EE4\u724C\uFF1A\u7EFF=\u5DF2\u8FDE\u63A5 / \u9EC4=\u964D\u7EA7 / \u7EA2=\u672A\u8FDE\u63A5\u3002 */\n.wl-status[data-tone='ok'] {\n  --wl-status-color: var(--dsw-alias-state-success-primary);\n}\n\n.wl-status[data-tone='warn'] {\n  --wl-status-color: var(--dsw-alias-state-warn-primary);\n}\n\n.wl-status[data-tone='off'] {\n  --wl-status-color: var(--dsw-alias-state-error-primary);\n}\n\n/* \u2500\u2500 \u901A\u7528\u5C0F\u4EF6\uFF1A\u6309\u94AE\u3001\u9009\u62E9\u6846\u3001\u5931\u8D25\u63D0\u793A\u3001\u7A7A\u72B6\u6001 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u9875\u9762\u7EA7\u7684\u5931\u8D25\u4E0E\u7A7A\u7ED3\u679C\u5404\u5199\u4E00\u5957\u662F\u6700\u5BB9\u6613\u51FA\u300C\u6709\u7684\u9875\u9762\u628A\u73AF\u5883\u95EE\u9898\u5199\u6210\u7A7A\u5217\u8868\u300D\u7684\u5730\u65B9\uFF0C\n * \u6240\u4EE5 `wl-report` / `wl-empty` \u662F**\u5168\u63D2\u4EF6\u5171\u7528**\u7684\uFF1A\u5931\u8D25\uFF08\u771F\u9519\u3001\u8981\u5904\u7406\uFF09\u8D70\u524D\u8005\uFF0C\n * \u7A7A\u7ED3\u679C\uFF08\u771F\u6CA1\u6709\uFF09\u8D70\u540E\u8005\uFF0C\u4E24\u8005\u6837\u5F0F\u660E\u663E\u4E0D\u540C\u3002\n */\n\n.wl-button {\n  align-self: flex-start;\n  height: 28px;\n  padding: 0 12px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  font-size: 13px;\n  line-height: 20px;\n  cursor: pointer;\n}\n\n.wl-button:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.wl-button:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n.wl-select {\n  height: 28px;\n  padding: 0 6px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  font-size: 13px;\n}\n\n/* \u5931\u8D25\uFF1A\u6807\u9898\uFF08\u7ED3\u8BBA\uFF09+ \u63D0\u793A\uFF08\u4E0B\u4E00\u6B65\uFF09+ \u539F\u59CB\u62A5\u9519\uFF08\u5C0F\u5B57\uFF09\u3002\u73AF\u5883\u7C7B\u4E0E\u5176\u5B83\u9519\u540C\u6837\u5F0F\uFF0C\u53EA\u5728\n * `data-tone` \u4E0A\u7559\u4E2A\u94A9\u5B50\uFF08\u4E24\u8005\u5BF9\u7528\u6237\u7684\u542B\u4E49\u4E0D\u540C\uFF0C\u4F46\u73B0\u5728\u90FD\u8BE5\u88AB\u770B\u89C1\uFF09\u3002 */\n.wl-report {\n  display: flex;\n  flex-direction: column;\n  align-items: flex-start;\n  gap: 6px;\n  max-width: 640px;\n  margin: 8px auto;\n  padding: 12px 14px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-left: 3px solid var(--dsw-alias-state-error-primary);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-1);\n}\n\n.wl-report[data-tone='env'] {\n  border-left-color: var(--dsw-alias-state-warn-primary);\n}\n\n.wl-report-inline {\n  margin: 4px 0;\n}\n\n.wl-report-title {\n  margin: 0;\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  font-weight: 600;\n  line-height: 20px;\n}\n\n.wl-report-hint {\n  margin: 0;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n/* \u539F\u59CB\u62A5\u9519\uFF1A\u4E0D\u6362\u884C\u7684\u957F\u4E32\uFF08`ERROR: EnvError: \u2026`\u3001\u8DEF\u5F84\uFF09\u5FC5\u987B\u80FD\u6298\u884C\u3002 */\n.wl-report-detail {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n  overflow-wrap: anywhere;\n  white-space: pre-wrap;\n}\n\n.wl-empty {\n  display: flex;\n  flex: 1 1 auto;\n  flex-direction: column;\n  align-items: center;\n  justify-content: center;\n  gap: 4px;\n  min-height: 120px;\n  padding: 24px 16px;\n  text-align: center;\n}\n\n.wl-empty-text {\n  margin: 0;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 13px;\n  line-height: 20px;\n}\n\n.wl-empty-hint {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n/* \u2500\u2500 \u804A\u5929\u9875 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u7ED3\u6784\uFF1A\u8D26\u53F7\u884C\uFF08\u53EF\u9009\uFF09+ \u4E24\u680F\uFF08\u4F1A\u8BDD\u5217\u8868 | \u6D88\u606F\u6D41\uFF09\u3002\u4E24\u680F\u90FD\u81EA\u5DF1\u6EDA\uFF0C\u5916\u5C42\u4E0D\u6EDA\u2014\u2014\n * \u6D88\u606F\u6D41\u8981\u80FD\u72EC\u7ACB\u76D1\u542C\u81EA\u5DF1\u7684\u6EDA\u52A8\u53BB\u7FFB\u66F4\u65E9\u7684\u9875\u3002\n */\n\n.wl-chat {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  height: 100%;\n  min-height: 0;\n  min-width: 0;\n}\n\n.wl-chat-banner {\n  flex: none;\n}\n\n.wl-account-bar {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  flex: none;\n  min-height: 28px;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-account-label {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.wl-account-name {\n  color: var(--dsw-alias-label-primary);\n  font-weight: 500;\n}\n\n.wl-account-muted {\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.wl-account-error {\n  color: var(--dsw-alias-state-error-primary);\n  overflow-wrap: anywhere;\n}\n\n.wl-chat-body {\n  display: flex;\n  flex: 1 1 auto;\n  gap: 8px;\n  min-height: 0;\n  min-width: 0;\n}\n\n.wl-pane {\n  display: flex;\n  flex-direction: column;\n  min-height: 0;\n  min-width: 0;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-1);\n}\n\n.wl-conv-pane {\n  flex: 0 0 280px;\n  overflow-y: auto;\n  padding: 4px;\n}\n\n.wl-stream-pane {\n  flex: 1 1 auto;\n  overflow: hidden;\n}\n\n/* \u4F1A\u8BDD\u4E00\u884C\uFF1A\u5934\u50CF + \u540D\u5B57/\u9884\u89C8 + \u672A\u8BFB\u70B9\u3002 */\n.wl-conv {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  width: 100%;\n  padding: 8px;\n  border: 0;\n  border-radius: var(--dsw-radius-md);\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  text-align: left;\n  cursor: pointer;\n}\n\n.wl-conv:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.wl-conv:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: -2px;\n}\n\n/* \u5217\u8868\u7684\u4E00\u884C\uFF1A\u4E3B\u533A\uFF08`.wl-conv`\uFF0C\u53EF\u70B9\uFF09+ \u5C3E\u968F\u63A7\u4EF6\uFF08\u672A\u8BFB\u70B9 / \u56DE\u590D\u7B56\u7565\u6863\u4F4D\uFF09\u3002\n * \u5C3E\u968F\u63A7\u4EF6\u662F**\u5E76\u5217\u7684\u5144\u5F1F**\uFF0C\u4E0D\u5728\u6309\u94AE\u91CC\u2014\u2014\u6309\u94AE\u91CC\u5D4C\u6309\u94AE\u662F\u65E0\u6548 HTML\u3002 */\n.wl-row {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  border-radius: var(--dsw-radius-md);\n}\n\n.wl-row .wl-conv {\n  flex: 1 1 auto;\n  min-width: 0;\n}\n\n.wl-row:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n/* \u9009\u4E2D\u7684\u90A3\u4E00\u884C\uFF1A**\u7531\u884C\u81EA\u5DF1**\u753B\u9009\u4E2D\u6001\uFF08`data-selected`\uFF09\uFF0C\u4E0D\u9760\u5185\u90E8\u6309\u94AE\u7684 `aria-current`\n * \u2014\u2014\u6309\u94AE\u91CC\u5D4C\u6309\u94AE\u662F\u65E0\u6548 HTML\uFF0C\u6240\u4EE5\u9009\u4E2D\u6001\u6302\u5728\u884C\u4E0A\uFF1B\u9876\u680F\u5BFC\u822A\u90A3\u8FB9\u7528 `aria-current` \u662F\u53E6\u4E00\u56DE\u4E8B\u3002 */\n.wl-row[data-selected='true'],\n.wl-row[data-selected='true']:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n  box-shadow: inset 2px 0 0 var(--dsw-alias-border-selected);\n}\n\n/* \u884C\u5C3E\u63A7\u4EF6\u4E0D\u5403\u70B9\u51FB\u7A7F\u900F\uFF1A\u6863\u4F4D\u6309\u94AE\u8981\u80FD\u5355\u72EC\u70B9\u3002 */\n.wl-row > .wl-row-trailing {\n  flex: none;\n  padding-right: 8px;\n}\n\n.wl-rows {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  min-height: 0;\n}\n\n.wl-avatar {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  flex: none;\n  width: 32px;\n  height: 32px;\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-3);\n  color: var(--dsw-alias-label-secondary);\n  font-size: 14px;\n  font-weight: 500;\n}\n\n/* \u7FA4\u7684\u89D2\u6807\u8FA8\u8BC6\uFF1A\u65B9\u89D2\u3002\u771F\u5934\u50CF\u63A5\u5165\u540E\u8FD9\u5C42\u4ECD\u5728\uFF08\u4F5C\u4E3A\u5360\u4F4D\u5E95\u8272\uFF09\u3002 */\n.wl-avatar[data-group='true'] {\n  border-radius: var(--dsw-radius-sm);\n}\n\n.wl-conv-main {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  flex: 1 1 auto;\n  min-width: 0;\n}\n\n.wl-conv-head {\n  display: flex;\n  align-items: baseline;\n  gap: 6px;\n  min-width: 0;\n}\n\n.wl-conv-name {\n  flex: 1 1 auto;\n  min-width: 0;\n  overflow: hidden;\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  font-weight: 500;\n  line-height: 18px;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.wl-conv-time {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-conv-last {\n  overflow: hidden;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.wl-conv-badge {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  flex: none;\n  min-width: 18px;\n  height: 18px;\n  padding: 0 5px;\n  border-radius: 999px;\n  background: var(--dsw-alias-state-error-primary);\n  color: var(--dsw-alias-label-primary-foreground);\n  font-size: 11px;\n  line-height: 1;\n}\n\n/* \u6D88\u606F\u6D41\uFF1A\u6807\u9898\u56FA\u5B9A\u5728\u9876\u4E0A\uFF0C\u6B63\u6587\u81EA\u5DF1\u6EDA\u3002 */\n.wl-stream-title {\n  flex: none;\n  padding: 8px 12px;\n  border-bottom: 1px solid var(--dsw-alias-border-l1);\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  font-weight: 600;\n  line-height: 20px;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n/* `column-reverse` \u8BA9\u6EDA\u52A8\u6761 0 \u4F4D\u7F6E = \u6700\u65E7\uFF08\u89C6\u89C9\u9876\u7AEF\uFF09\uFF0CDOM \u91CC\u7B2C\u4E00\u9879\u4E5F\u8D34\u7740\u9876\u7AEF\u3002 */\n.wl-stream {\n  display: flex;\n  flex: 1 1 auto;\n  flex-direction: column-reverse;\n  gap: 2px;\n  min-height: 0;\n  padding: 8px 12px 12px;\n  overflow-y: auto;\n}\n\n.wl-stream-head {\n  padding: 8px 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n  text-align: center;\n}\n\n/* \u65E5\u671F\u7EBF\uFF1A\u4E00\u6574\u6761\u5C45\u4E2D\u7684\u5C0F\u7070\u5B57\uFF0C\u4E0A\u4E0B\u7559\u767D\u3002 */\n.wl-day {\n  display: flex;\n  justify-content: center;\n  padding: 8px 0 4px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n/*\n * \u6D88\u606F\u5217\u8868\u5BB9\u5668\u3002\u5B83**\u4E0D\u80FD**\u7701\uFF1A`column-reverse` \u4F1A\u628A\u76F4\u63A5\u5B50\u9879\uFF08\u5C31\u662F\u5B83\uFF09\u5148\u6309 DOM \u987A\u5E8F\u6392\u3001\n * \u518D\u628A\u6574\u5757\u8D34\u5230\u5E95\u2014\u2014\u6CA1\u6709\u8FD9\u4E00\u5C42\uFF0C\u6BCF\u6761\u6D88\u606F\u662F `.wl-stream` \u7684\u76F4\u63A5\u5B50\u9879\uFF0C\u987A\u5E8F\u5C31\u662F\u300C\u6700\u65B0\u5728\u6700\u4E0A\u9762\u300D\u3002\n * \u6240\u4EE5\u8FD9\u4E00\u5C42\u662F\u7ED9\u6D88\u606F\u4EEC\u4E00\u4E2A**\u6B63\u5E38\u65B9\u5411**\u7684\u5BB9\u5668\uFF0C\u6EDA\u52A8\u65B9\u5411\u7531 `.wl-stream` \u8D1F\u8D23\u3002\n */\n.wl-msg-list {\n  display: flex;\n  flex-direction: column;\n}\n\n/* \u4E00\u6761\u6D88\u606F\uFF1A\u5DE6\uFF08\u5BF9\u65B9\uFF09/ \u53F3\uFF08\u6211\uFF09\u3002 */\n.wl-msg-row {\n  display: flex;\n  flex-direction: column;\n  align-items: stretch;\n}\n\n.wl-msg {\n  display: flex;\n  align-items: flex-start;\n  gap: 8px;\n  padding: 2px 0;\n}\n\n.wl-msg-row[data-mine='true'] .wl-msg {\n  flex-direction: row-reverse;\n}\n\n.wl-msg-clock {\n  flex: none;\n  width: 38px;\n  padding-top: 6px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 14px;\n  text-align: center;\n  font-variant-numeric: tabular-nums;\n}\n\n.wl-msg-bubble {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  max-width: min(560px, 78%);\n  padding: 6px 10px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n}\n\n/* \u6211\u53D1\u7684\uFF1A\u5B9E\u5FC3\u5E95\u3002\u5BBF\u4E3B\u4E3B\u6309\u94AE\u5C31\u662F\u300C\u8FD9\u4E2A\u5E95 + \u8FD9\u4E2A\u524D\u666F\u300D\u6210\u5BF9\u4F7F\u7528\uFF08\u540C\u9876\u680F\u9009\u4E2D\u6001\uFF09\u3002 */\n.wl-msg-row[data-mine='true'] .wl-msg-bubble {\n  background: var(--dsw-alias-button-primary-fill);\n  border-color: transparent;\n  color: var(--dsw-alias-label-primary-foreground);\n}\n\n.wl-msg-row[data-mine='true'] .wl-msg-sender,\n.wl-msg-row[data-mine='true'] .wl-msg-truncated {\n  color: var(--dsw-alias-label-primary-foreground);\n  opacity: 0.8;\n}\n\n.wl-msg-sender {\n  color: var(--dsw-alias-label-secondary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-msg-text {\n  font-size: 13px;\n  line-height: 20px;\n  overflow-wrap: anywhere;\n  white-space: pre-wrap;\n}\n\n/* \u957F\u6D88\u606F\u63A5\u4E0D\u5168\u65F6\uFF1A\u6B63\u6587\u540E\u9762\u8DDF\u4E00\u53E5\u300C\u8FD8\u6709 N \u5B57\u672A\u8BFB\u5230\u300D\uFF08\u5168\u6587\u65F6\u8FD9\u4E00\u53E5\u4E0D\u51FA\u73B0\uFF09\u3002 */\n.wl-msg-truncated {\n  display: block;\n  margin-top: 2px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-msg-voice,\n.wl-msg-other {\n  color: var(--dsw-alias-label-secondary);\n}\n\n/* \u5A92\u4F53\uFF1A\u56FE\u7247\u662F <img>\u3001\u89C6\u9891\u662F\u5E26\u63A7\u4EF6\u7684 <video>\uFF08\u5B57\u8282\u8D70 /api/wechat-live/media\uFF0C\u652F\u6301 Range\uFF09\u3002\n *\n * \u4E24\u6761\u786C\u89C4\u77E9\uFF1A\n *   1. **\u5931\u8D25\u5FC5\u987B\u6709\u53EF\u89C1\u7684\u6846**\u2014\u2014\u4E00\u5F20 0\xD70 \u7684\u9519\u8BEF\u5BF9\u7528\u6237\u7B49\u4E8E\u300C\u4EC0\u4E48\u90FD\u6CA1\u53D1\u751F\u300D\uFF0C\u6BD4\u62A5\u9519\u66F4\u7CDF\uFF1B\n *   2. \u52A0\u8F7D\u4E2D\u7684\u56FE\u7247\u5148\u5360\u4E00\u4E2A\u4F4D\u7F6E\uFF08`min-height`\uFF09\uFF0C\u907F\u514D\u5386\u53F2\u7FFB\u5F00\u65F6\u6574\u9875\u8DF3\u52A8\u3002\n */\n.wl-media {\n  display: flex;\n  flex-direction: column;\n  align-items: flex-start;\n  gap: 4px;\n  min-width: 160px;\n  max-width: 320px;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n/* \u89C6\u9891\u8981\u81EA\u5DF1\u7684\u5C3A\u5BF8\uFF1A`.wl-media` \u7684 `min-width: 160px` \u653E\u8FDB 78% \u5BBD\u7684\u6C14\u6CE1\u91CC\u53EA\u5269 ~154px\uFF0C\n * \u518D\u88AB `max-height: 320px` \u4E00\u538B\uFF0C\u753B\u9762\u5C31\u88AB\u4FE1\u7BB1\u5316\u6210\u4E00\u6761\u7AD6\u6761\u3002\u7ED9\u5B83\u4E00\u6761**\u66F4\u5BBD\u7684\u57FA\u51C6**\u4E0E\n * 16:9 \u7684 `aspect-ratio`\uFF0C\u5148\u5360\u597D\u4F4D\u7F6E\uFF0C\u52A0\u8F7D\u5B8C\u4E5F\u4E0D\u4F1A\u8DF3\u3002 */\n.wl-media[data-kind='video'] {\n  width: min(420px, 100%);\n  max-width: 100%;\n}\n\n.wl-media-video {\n  display: block;\n  width: 100%;\n  aspect-ratio: 16 / 9;\n  max-height: 320px;\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  object-fit: contain;\n}\n\n.wl-media-image {\n  display: block;\n  max-width: 100%;\n  max-height: 320px;\n  min-height: 48px;\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  object-fit: contain;\n}\n\n/* \u5931\u8D25\u5757\uFF1A\u4E0E `wl-report` \u540C\u4E00\u5957\u6837\u5F0F\uFF0C\u8FD9\u91CC\u53EA\u628A\u5B83\u585E\u8FDB\u6C14\u6CE1\u5BBD\u5EA6\u91CC\uFF0C\u5E76\u7ED9\u4E00\u4E2A\u6700\u5C0F\u9AD8\u5EA6\u2014\u2014\n * \u65E0\u8BBA\u6B63\u6587\u591A\u77ED\uFF0C\u5931\u8D25\u90FD\u5360\u4E00\u5757\u770B\u5F97\u89C1\u7684\u533A\u57DF\uFF08`wl-report` \u672C\u8EAB\u662F auto \u9AD8\u5EA6\uFF09\u3002 */\n.wl-media-failed {\n  width: 100%;\n  min-height: 72px;\n  margin: 0;\n  padding: 10px 12px;\n  box-sizing: border-box;\n}\n\n.wl-media-meta {\n  color: var(--dsw-alias-label-tertiary);\n  font-family: monospace;\n  font-size: 11px;\n  overflow-wrap: anywhere;\n}\n\n/* \u7CFB\u7EDF\u6D88\u606F\uFF1A\u5C45\u4E2D\u7684\u4E00\u6761\u7070\u884C\uFF08\u64A4\u9500\u3001\u5165\u7FA4\u3001\u62CD\u4E00\u62CD\uFF09\u3002 */\n.wl-msg-row[data-kind='system'] {\n  align-items: center;\n  padding: 4px 0;\n}\n\n.wl-system {\n  display: inline-flex;\n  align-items: baseline;\n  gap: 6px;\n  max-width: 86%;\n  padding: 2px 10px;\n  border-radius: 999px;\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n  text-align: center;\n}\n\n.wl-system-clock {\n  flex: none;\n  font-size: 11px;\n  font-variant-numeric: tabular-nums;\n}\n\n.wl-system-text {\n  overflow-wrap: anywhere;\n}\n\n/* \u2500\u2500 \u5DE5\u5177\u6761\uFF1A\u641C\u7D22 / \u8DF3\u5230\u67D0\u4E00\u5929\uFF08Task 7\uFF09\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u653E\u5728\u4E24\u680F\u4E0A\u9762\u4E00\u884C\uFF1A\u8FD9\u4E24\u4E2A\u529F\u80FD\u90FD\u4F5C\u7528\u4E8E\u300C\u5F53\u524D\u4F1A\u8BDD\u300D\uFF0C\u4E0E\u5DE6\u5217\u9009\u4E2D\u7684\u662F\u54EA\u4E2A\u4F1A\u8BDD\u5F3A\u76F8\u5173\uFF0C\n * \u6DF7\u8FDB\u6D88\u606F\u6D41\u91CC\u53CD\u800C\u4F1A\u628A\u300C\u54EA\u6761\u6D88\u606F\u5C5E\u4E8E\u8C01\u300D\u641E\u4E71\u3002\n */\n\n.wl-chat-toolbar {\n  display: flex;\n  align-items: center;\n  flex: none;\n  flex-wrap: wrap;\n  gap: 6px;\n  min-height: 32px;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-toolbar-field {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.wl-toolbar-note {\n  color: var(--dsw-alias-label-tertiary);\n  overflow-wrap: anywhere;\n}\n\n/* \u2500\u2500 \u641C\u7D22\u9762\u677F \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u7ED3\u679C\u5217\u8868\u81EA\u5DF1\u6EDA\uFF08\u6700\u591A 240px\uFF09\uFF1A\u641C\u300C\u5728\u5417\u300D\u547D\u4E2D\u51E0\u5341\u6761\u65F6\uFF0C\u4E0D\u8BE5\u628A\u6D88\u606F\u6D41\u6574\u5757\u63A8\u51FA\u5C4F\u5E55\u3002\n */\n\n.wl-search {\n  display: flex;\n  flex: none;\n  flex-direction: column;\n  gap: 6px;\n  padding: 8px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-1);\n}\n\n.wl-search-bar {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n}\n\n.wl-search-input {\n  flex: 1 1 auto;\n  min-width: 0;\n  height: 28px;\n  padding: 0 8px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  font-size: 13px;\n}\n\n.wl-search-input:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n.wl-search-scope {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  flex: none;\n  color: var(--dsw-alias-label-secondary);\n  white-space: nowrap;\n}\n\n.wl-search-results {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  max-height: 240px;\n  overflow-y: auto;\n}\n\n.wl-search-summary {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n/* \u4E00\u6761\u547D\u4E2D\uFF1A\u540D\u5B57 + \u65F6\u95F4\u4E00\u884C\uFF0C\u6B63\u6587\u4E00\u884C\u3002\u6574\u884C\u53EF\u70B9\uFF08\u8DF3\u5230\u90A3\u6761\u6D88\u606F\uFF09\u3002 */\n.wl-search-hit {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  width: 100%;\n  padding: 6px 8px;\n  border: 0;\n  border-radius: var(--dsw-radius-md);\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  text-align: left;\n  cursor: pointer;\n}\n\n.wl-search-hit:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.wl-search-hit:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: -2px;\n}\n\n.wl-search-hit-head {\n  display: flex;\n  align-items: baseline;\n  gap: 8px;\n  min-width: 0;\n}\n\n.wl-search-hit-name {\n  overflow: hidden;\n  color: var(--dsw-alias-label-primary);\n  font-size: 12px;\n  font-weight: 500;\n  line-height: 18px;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.wl-search-hit-time {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-search-hit-text {\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n  overflow-wrap: anywhere;\n}\n\n/* \u2500\u2500 \u53F3\u680F\uFF1A\u6D88\u606F\u6D41 + \u8F93\u5165\u6846 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u53F3\u680F\u81EA\u5DF1\u662F\u4E00\u5217\uFF1A\u6D88\u606F\u6D41\u5403\u6389\u5269\u4E0B\u7684\u9AD8\u5EA6\uFF0C\u8F93\u5165\u6846\u56FA\u5B9A\u5728\u4E0B\u8FB9\u3002`.wl-pane` \u7684\u8FB9\u6846\u7559\u5728\n * \u6D88\u606F\u6D41\u90A3\u4E00\u5757\uFF0C\u8F93\u5165\u6846\u662F\u5B83\u4E0B\u9762\u7684\u72EC\u7ACB\u4E00\u5757\uFF08\u53D1\u9001\u662F\u53E6\u4E00\u4EF6\u4E8B\uFF0C\u4E0D\u8BE5\u548C\u6D88\u606F\u6DF7\u5728\u4E00\u4E2A\u6846\u91CC\uFF09\u3002\n */\n\n.wl-stream-column {\n  display: flex;\n  flex: 1 1 auto;\n  flex-direction: column;\n  gap: 8px;\n  min-width: 0;\n  min-height: 0;\n}\n\n/* \u8DF3\u8F6C\u7ED3\u679C\u7684\u4E00\u53E5\u8BF4\u660E\uFF08\u300C\u90A3\u5929\u4E4B\u524D\u6CA1\u6709\u6D88\u606F\u4E86\u300D\uFF09\u3002\u662F\u7ED3\u8BBA\uFF0C\u4E0D\u662F\u9519\u8BEF\uFF0C\u6240\u4EE5\u4E0D\u7528\u5931\u8D25\u5757\u3002 */\n.wl-stream-note {\n  flex: none;\n  padding: 4px 12px;\n  border-bottom: 1px solid var(--dsw-alias-border-l1);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n/* \u8DF3\u5230\u7684\u90A3\u4E00\u6761\uFF1A\u5916\u5708\u4EAE\u4E00\u4E0B\uFF08`HIGHLIGHT_MS` \u4E4B\u540E\u7531\u9875\u9762\u6458\u6389 `data-focus`\uFF09\u3002 */\n.wl-msg-row[data-focus='true'] .wl-msg-bubble,\n.wl-msg-row[data-focus='true'] .wl-system {\n  outline: 2px solid var(--dsw-alias-state-warn-primary);\n  outline-offset: 2px;\n}\n\n/* \u8BED\u97F3\uFF1A`[\u8BED\u97F3]` + \u300C\u8F6C\u6587\u5B57\u300D\u6309\u94AE + \u8F6C\u51FA\u6765\u7684\u5B57\u3002 */\n.wl-voice {\n  display: flex;\n  flex-direction: column;\n  align-items: flex-start;\n  gap: 4px;\n  max-width: 100%;\n}\n\n.wl-voice-line {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n}\n\n.wl-voice-button {\n  flex: none;\n  height: 22px;\n  padding: 0 8px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: 999px;\n  background: var(--dsw-alias-bg-layer-3);\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 11px;\n  line-height: 16px;\n  white-space: nowrap;\n  cursor: pointer;\n}\n\n.wl-voice-button:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-voice-button:disabled {\n  cursor: default;\n  opacity: 0.7;\n}\n\n.wl-voice-button:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n/* \u8F6C\u51FA\u6765\u7684\u6587\u5B57\uFF1A\u4E0E\u6B63\u6587\u540C\u4E00\u5B57\u53F7\uFF0C\u4F46\u524D\u9762\u6709\u4E00\u9053\u7AD6\u7EBF\uFF0C\u4E00\u773C\u770B\u51FA\u300C\u8FD9\u662F\u8F6C\u5199\uFF0C\u4E0D\u662F\u539F\u6587\u300D\u3002 */\n.wl-voice-text {\n  margin: 0;\n  padding-left: 8px;\n  border-left: 2px solid var(--dsw-alias-border-l4);\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  line-height: 20px;\n  overflow-wrap: anywhere;\n  white-space: pre-wrap;\n}\n\n/* \u300C\u6CA1\u542C\u51FA\u5B57\u300D\u300C\u97F3\u9891\u4E0D\u5728\u672C\u673A\u4E86\u300D\u300C\u7F3A\u4F9D\u8D56\u300D\uFF1A\u90FD\u662F\u8BF4\u660E\uFF0C\u4E0D\u662F\u9519\u8BEF\u5757\u3002 */\n.wl-voice-note {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n  overflow-wrap: anywhere;\n}\n\n/* \u2500\u2500 \u8F93\u5165\u6846\uFF08\u9884\u89C8 + \u786E\u8BA4\uFF0C\u4E24\u6B65\uFF09\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-composer {\n  display: flex;\n  flex: none;\n  flex-direction: column;\n  gap: 6px;\n  padding: 8px 10px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-1);\n}\n\n/* \u300C\u771F\u53D1\u4F1A\u62A2\u524D\u53F0\u300D\u90A3\u53E5\u8BDD\uFF1A\u5728\u70B9\u4E4B\u524D\u5C31\u8BF4\uFF08\u89C1 `composer.js` \u6587\u4EF6\u5934\u7B2C 4 \u6761\uFF09\u3002 */\n.wl-composer-notice {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-composer-hint {\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-composer-row {\n  display: flex;\n  align-items: flex-end;\n  gap: 8px;\n  min-width: 0;\n}\n\n.wl-composer-input {\n  flex: 1 1 auto;\n  min-width: 0;\n  min-height: 44px;\n  max-height: 160px;\n  padding: 6px 8px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  font-size: 13px;\n  line-height: 20px;\n  resize: vertical;\n}\n\n.wl-composer-input:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n.wl-composer-actions {\n  display: flex;\n  flex: none;\n  flex-direction: column;\n  gap: 6px;\n}\n\n/* \u9884\u89C8\u5757\uFF1A\u4E00\u773C\u770B\u51FA\u300C\u8FD8\u6CA1\u53D1\u51FA\u53BB\u300D\uFF0C\u4EE5\u53CA\u53D1\u7ED9\u8C01\u3001\u5185\u5BB9\u662F\u4EC0\u4E48\u3002\n * `data-state='stale'`\uFF08\u6B63\u6587\u6539\u8FC7\uFF09\u8D70\u544A\u8B66\u8272\uFF1A\u8FD9\u4EFD\u9884\u89C8\u5DF2\u7ECF\u4F5C\u5E9F\u3002 */\n.wl-composer-preview {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  padding: 6px 8px;\n  border: 1px dashed var(--dsw-alias-border-l4);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n}\n\n.wl-composer-preview[data-state='stale'] {\n  border-color: var(--dsw-alias-state-warn-primary);\n}\n\n.wl-composer-preview-title {\n  margin: 0;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 11px;\n  font-weight: 600;\n  line-height: 16px;\n}\n\n.wl-composer-preview-line {\n  display: flex;\n  gap: 4px;\n  margin: 0;\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-composer-preview-label {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.wl-composer-preview-value {\n  color: var(--dsw-alias-label-primary);\n  overflow-wrap: anywhere;\n  white-space: pre-wrap;\n}\n\n/* \u300C\u786E\u8BA4\u53D1\u9001\u300D\u662F**\u552F\u4E00\u7684\u771F\u53D1\u5165\u53E3**\uFF1A\u7528\u5BBF\u4E3B\u4E3B\u6309\u94AE\u90A3\u5BF9\u989C\u8272\uFF0C\u4E0E\u9876\u680F\u9009\u4E2D\u6001\u540C\u4E00\u5957\u3002 */\n.wl-button-primary {\n  border-color: transparent;\n  background: var(--dsw-alias-button-primary-fill);\n  color: var(--dsw-alias-label-primary-foreground);\n  font-weight: 500;\n}\n\n.wl-button-primary:hover {\n  background: var(--dsw-alias-button-primary-hover);\n  color: var(--dsw-alias-label-primary-foreground);\n}\n\n/* \u4E0D\u80FD\u70B9\u7684\u65F6\u5019\u8981\u770B\u5F97\u51FA\u6765\uFF08\u6CA1\u6709\u9884\u89C8\u65F6\u300C\u786E\u8BA4\u53D1\u9001\u300D\u662F\u7070\u7684\u2014\u2014\u90A3\u662F\u5B83\u7684\u6B63\u5E38\u72B6\u6001\uFF09\u3002 */\n.wl-button:disabled,\n.wl-button-primary:disabled {\n  cursor: default;\n  opacity: 0.5;\n}\n\n.wl-button:disabled:hover,\n.wl-button-primary:disabled:hover {\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-button-primary:disabled:hover {\n  background: var(--dsw-alias-button-primary-fill);\n  color: var(--dsw-alias-label-primary-foreground);\n}\n\n/* \u2500\u2500 \u901A\u8BAF\u5F55\u9875\uFF08Task 8\uFF09\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u7ED3\u6784\uFF1A\u8D26\u53F7\u884C + \u7B5B\u9009\u6761 + \u641C\u7D22 | \u4E24\u680F\uFF08\u6309\u5B57\u6BCD\u5206\u7EC4\u7684\u540D\u5355 | \u660E\u7EC6\u9762\u677F\uFF09\u3002\n * \u540D\u5355\u81EA\u5DF1\u6EDA\u3001\u660E\u7EC6\u81EA\u5DF1\u6EDA\uFF1A\u6362\u4E00\u4E2A\u4EBA\u65F6\u4E0D\u8BE5\u628A\u6574\u9875\u6EDA\u5230\u9876\u3002\n */\n\n.wl-contacts {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  height: 100%;\n  min-height: 0;\n  min-width: 0;\n}\n\n/* \u7B5B\u9009\u6761\uFF1A\u4E00\u6392\u80F6\u56CA\uFF0C\u6BCF\u683C\u300C\u540D\u5B57 + \u6761\u6570\u300D\u3002\u9009\u4E2D\u6001\u5B9E\u5FC3\uFF08\u4E0E\u9876\u680F\u5BFC\u822A\u540C\u4E00\u5957\u4EE4\u724C\uFF09\u3002 */\n.wl-contacts-chips {\n  display: flex;\n  flex: none;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n  min-height: 28px;\n}\n\n.wl-chip {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  height: 26px;\n  padding: 0 10px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: 999px;\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 12px;\n  line-height: 18px;\n  white-space: nowrap;\n  cursor: pointer;\n}\n\n.wl-chip:hover:not(:disabled) {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-chip:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n.wl-chip[aria-pressed='true'] {\n  border-color: transparent;\n  background: var(--dsw-alias-button-primary-fill);\n  color: var(--dsw-alias-label-primary-foreground);\n}\n\n.wl-chip:disabled {\n  cursor: default;\n  opacity: 0.5;\n}\n\n.wl-chip-label {\n  font-weight: 500;\n}\n\n.wl-chip-count {\n  color: inherit;\n  opacity: 0.75;\n  font-variant-numeric: tabular-nums;\n}\n\n/* \u641C\u7D22\u6846\uFF1A\u4E0E\u804A\u5929\u9875\u7684\u641C\u7D22\u6846\u540C\u4E00\u5957\u5916\u89C2\uFF08`.wl-search-input`\uFF09\uFF0C\u8FD9\u91CC\u53EA\u7ED9\u5B83\u4E00\u4E2A\u81EA\u5DF1\u7684\u884C\u3002 */\n.wl-contact-search {\n  display: flex;\n  flex: none;\n  min-width: 0;\n}\n\n.wl-contact-search .wl-search-input {\n  flex: 1 1 auto;\n}\n\n.wl-contacts-body {\n  display: flex;\n  flex: 1 1 auto;\n  gap: 8px;\n  min-height: 0;\n  min-width: 0;\n}\n\n/* \u5DE6\u5217\u540D\u5355\uFF1A\u5BBD\u4E00\u70B9\uFF08\u540D\u5B57 + \u5907\u6CE8 + \u4EBA\u6570 + \u6863\u4F4D\uFF09\uFF0C\u81EA\u5DF1\u6EDA\u3002\n *\n * \u5B83\u662F**\u8FD9\u4E00\u5217\u7684\u6EDA\u52A8\u5BB9\u5668**\uFF08`overflow-y: auto`\uFF09\uFF0C\u5B57\u6BCD\u5934\u7684 `position: sticky` \u76F8\u5BF9\u7684\u5C31\u662F\u5B83\u3002\n * \u6240\u4EE5\u91CC\u9762\u7684 `.wl-contact-groups` \u5FC5\u987B\u662F**\u666E\u901A\u5757\u6D41**\uFF1A\u5957\u4E00\u5C42 `display:flex` \u7684\u5BB9\u5668/\u5206\u7EC4\uFF0C\n * \u6BCF\u4E2A `<section>` \u5C31\u6210\u4E86\u4E00\u4E2A flex \u9879\uFF0C`sticky` \u76F8\u5BF9\u7684\u662F\u90A3\u4E00\u9879\u2014\u2014\u6EDA\u51FA\u90A3\u4E00\u7EC4\uFF0C\u5B57\u6BCD\u5934\u5C31\u8DDF\u7740\u8D70\uFF0C\n * \u770B\u7740\u50CF\u6839\u672C\u6CA1\u5438\u9876\u3002\u8FD9\u91CC\u7528\u5757\u6D41 + `margin` \u505A\u95F4\u8DDD\uFF0C\u5B57\u6BCD\u5934\u624D\u771F\u7684\u505C\u5728\u5217\u7684\u9876\u7AEF\u3002\n */\n.wl-contact-list {\n  flex: 0 0 320px;\n  overflow-y: auto;\n  padding: 4px;\n}\n\n.wl-contact-groups {\n  display: block;\n}\n\n/* \u4E00\u884C\u4E0E\u4E0A\u4E00\u884C/\u4E0A\u4E00\u4E2A\u5B57\u6BCD\u5934\u4E4B\u95F4\u7559\u4E00\u70B9\u7F1D\uFF08\u5757\u6D41\u91CC\u7528 `margin`\uFF0C\u4E0D\u7528 `gap`\uFF09\u3002 */\n.wl-contact-groups .wl-row + .wl-row,\n.wl-contact-groups .wl-row {\n  margin-bottom: 2px;\n}\n\n/* \u5B57\u6BCD\u5934\uFF1A\u6EDA\u52A8\u65F6\u5438\u5728\u8FD9**\u4E00\u5217**\u7684\u9876\u7AEF\uFF08`top` \u662F\u76F8\u5BF9 `.wl-contact-list` \u7684\u5185\u8FB9\u8DDD\uFF09\u3002 */\n.wl-contact-letter {\n  position: sticky;\n  top: 0;\n  z-index: 1;\n  margin: 4px 0 2px;\n  padding: 2px 8px;\n  background: var(--dsw-alias-bg-layer-1);\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  font-weight: 600;\n  line-height: 18px;\n  letter-spacing: 0.04em;\n}\n\n/* \u5B57\u6BCD\u8F68\uFF1A\u9489\u5728\u540D\u5355\u53F3\u4FA7\u7684\u4E00\u5217\u5C0F\u5B57\uFF0C\u70B9\u4E00\u4E2A\u6EDA\u5230\u90A3\u4E00\u7EC4\u3002\u53EA\u5217\u771F\u5B9E\u5B58\u5728\u7684\u5B57\u6BCD\uFF08`#` \u6700\u540E\uFF09\u3002 */\n.wl-letter-rail {\n  position: sticky;\n  top: 0;\n  z-index: 2;\n  display: flex;\n  flex: none;\n  flex-direction: column;\n  align-items: center;\n  gap: 1px;\n  float: right;\n  width: 20px;\n  margin: -4px -4px 0 4px;\n  padding: 2px 0;\n  background: var(--dsw-alias-bg-layer-1);\n}\n\n.wl-letter-jump {\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  width: 16px;\n  height: 15px;\n  padding: 0;\n  border: 0;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: var(--dsw-alias-label-tertiary);\n  font: inherit;\n  font-size: 10px;\n  line-height: 1;\n  cursor: pointer;\n}\n\n.wl-letter-jump:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-letter-jump:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n/* \u884C\u5C3E\u7684\u300C\u56DE\u590D\u7B56\u7565\u6863\u4F4D\u300D\u80F6\u56CA\uFF1A\u4E00\u773C\u770B\u51FA\u8FD9\u4E2A\u4EBA\u73B0\u5728\u54EA\u4E00\u6863\uFF0C\u70B9\u4E00\u4E0B\u6362\u4E0B\u4E00\u6863\u3002 */\n.wl-policy-chip {\n  max-width: 96px;\n  overflow: hidden;\n  height: 20px;\n  padding: 0 7px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: 999px;\n  background: var(--dsw-alias-bg-layer-3);\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 11px;\n  line-height: 18px;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  cursor: pointer;\n}\n\n.wl-policy-chip:hover:not(:disabled) {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-policy-chip:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n/* \u56DB\u6863\u5404\u6709\u5404\u7684\u989C\u8272\u503E\u5411\uFF0C\u4E00\u773C\u5206\u5F97\u51FA\uFF1A\u4EE3\u56DE / \u8D77\u8349 / \u63D0\u9192 / \u4E0D\u56DE\u3002 */\n.wl-policy-chip[data-policy-chip='auto'] {\n  border-color: transparent;\n  background: var(--dsw-alias-button-primary-fill);\n  color: var(--dsw-alias-label-primary-foreground);\n}\n\n.wl-policy-chip[data-policy-chip='draft'] {\n  border-color: var(--dsw-alias-border-selected);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-policy-chip[data-policy-chip='notify'] {\n  border-color: var(--dsw-alias-state-warn-primary);\n  color: var(--dsw-alias-label-secondary);\n}\n\n.wl-policy-chip[data-policy-chip='ignore'],\n.wl-policy-chip[data-policy-chip='unlisted'] {\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.wl-policy-chip:disabled {\n  cursor: default;\n  opacity: 0.6;\n}\n\n/* \u7FA4\u4EBA\u6570\uFF1A\u540D\u5B57\u540E\u9762\u4E00\u4E2A\u5C0F\u5FBD\u6807\uFF08\u672A\u77E5\u65F6\u6574\u5757\u4E0D\u753B\uFF09\u3002 */\n.wl-contact-members {\n  flex: none;\n  padding: 0 6px;\n  border-radius: 999px;\n  background: var(--dsw-alias-bg-layer-3);\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n  font-variant-numeric: tabular-nums;\n}\n\n/* \u53F3\u5217\u660E\u7EC6\uFF1A\u81EA\u5DF1\u6EDA\u3002 */\n.wl-contact-detail {\n  flex: 1 1 auto;\n  gap: 8px;\n  overflow-y: auto;\n}\n\n/* \u5B57\u6BB5\u8868\uFF1A\u5DE6\u8FB9\u4E00\u5217\u5C0F\u5B57\u6807\u7B7E\uFF0C\u53F3\u8FB9\u662F\u503C\uFF08\u503C\u53EF\u80FD\u662F wxid\uFF0C\u8981\u80FD\u6298\u884C\uFF09\u3002 */\n.wl-contact-fields {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  margin: 0;\n  padding: 8px 12px 0;\n}\n\n.wl-contact-field {\n  display: flex;\n  gap: 8px;\n  min-width: 0;\n}\n\n.wl-contact-field-label {\n  flex: none;\n  width: 68px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-contact-field-value {\n  flex: 1 1 auto;\n  min-width: 0;\n  margin: 0;\n  color: var(--dsw-alias-label-primary);\n  font-size: 12px;\n  line-height: 18px;\n  overflow-wrap: anywhere;\n}\n\n.wl-contact-section {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  padding: 8px 12px 0;\n}\n\n.wl-contact-section-title {\n  margin: 0;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  font-weight: 600;\n  line-height: 18px;\n}\n\n.wl-contact-current {\n  margin: 0;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-contact-current-value {\n  color: var(--dsw-alias-label-primary);\n  font-weight: 600;\n}\n\n/* \u6863\u4F4D\u6309\u94AE\uFF1A\u4E00\u6392\u80F6\u56CA\uFF1B`aria-pressed` \u5C31\u662F\u300C\u73B0\u5728\u8FD9\u4E00\u6863\u300D\u3002 */\n.wl-policy-choices {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 6px;\n}\n\n.wl-contact-actions {\n  display: flex;\n  gap: 6px;\n  padding: 8px 12px 12px;\n}\n\n/* \u300C\u5DF2\u6539\u6210\u2026\u300D\u300C\u8FD8\u6CA1\u51C6\u5907\u597D\u2026\u300D\u8FD9\u7C7B\u4E00\u53E5\u7ED3\u8BBA\uFF1A\u4E0D\u662F\u9519\u8BEF\uFF0C\u6240\u4EE5\u4E0D\u7528\u5931\u8D25\u5757\u3002 */\n.wl-contact-note {\n  margin: 0;\n  padding: 0 12px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n  overflow-wrap: anywhere;\n}\n\n/* \u2500\u2500 \u8D44\u6E90\u6D4F\u89C8\u9875\uFF08Task 9\uFF09\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u7ED3\u6784\uFF1A\u8D26\u53F7\u884C + \u5DE5\u5177\u6761\uFF08\u65F6\u95F4\u8303\u56F4 / \u5206\u6863\uFF09+ \u4E00\u53E5\u8BF4\u660E + \u7F51\u683C\u3002\n * \u7F51\u683C\u81EA\u5DF1\u6EDA\uFF08`overflow-y: auto`\uFF09\uFF0C\u5DE5\u5177\u6761\u56FA\u5B9A\u5728\u4E0A\u9762\u2014\u2014\u6362\u8303\u56F4\u65F6\u7F51\u683C\u56DE\u5230\u9876\u90E8\uFF0C\u5DE5\u5177\u6761\u4E0D\u52A8\u3002\n *\n * \u300C\u89C6\u9891\u74E6\u7247\u4E00\u773C\u770B\u51FA\u662F\u89C6\u9891\u300D\u53EA\u6709\u4E24\u6837\u4E1C\u897F\u529E\u5F97\u5230\uFF1A\u4E00\u5757**\u4E0D\u52A0\u8F7D\u89C6\u9891\u5B57\u8282**\u7684\u5E95\u8272\uFF0C\u548C\u4E00\u4E2A\u64AD\u653E\u7B26\u3002\n * \u7528 `<video preload=\"metadata\">` \u53D6\u4E00\u5E27\u4E5F\u53EF\u4EE5\uFF0C\u4F46\u4E00\u5C4F\u51E0\u5341\u4E2A\u74E6\u7247\u5C31\u662F\u51E0\u5341\u6B21 Range \u8BF7\u6C42\uFF0C\n * \u800C\u7528\u6237\u6B64\u523B\u53EA\u60F3\u77E5\u9053\u300C\u8FD9\u91CC\u6709\u89C6\u9891\u300D\u2014\u2014\u6240\u4EE5\u8FD9\u91CC\u4E0D\u9884\u8F7D\uFF0C\u70B9\u5F00\u624D\u53BB\u62FF\u5B57\u8282\u3002\n */\n\n.wl-resources {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  height: 100%;\n  min-height: 0;\n  min-width: 0;\n}\n\n.wl-res-toolbar {\n  display: flex;\n  flex: none;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 8px 16px;\n  min-height: 28px;\n}\n\n.wl-res-range {\n  display: flex;\n  flex: 1 1 auto;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n}\n\n.wl-res-presets {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n}\n\n.wl-res-custom {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n}\n\n.wl-res-kinds {\n  flex: none;\n}\n\n/* \u4E00\u53E5\u8BF4\u660E\uFF1A\u5171\u51E0\u6761 / \u5B8C\u6574\u6027 / \u300CN \u5F20\u8FD8\u6CA1\u4E0B\u8F7D\u300D\u3002\u90FD\u662F\u5C0F\u5B57\uFF0C**\u90FD\u4E0D\u662F\u9519\u8BEF**\u3002 */\n.wl-res-count {\n  flex: none;\n  margin: 0;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n  font-variant-numeric: tabular-nums;\n  overflow-wrap: anywhere;\n}\n\n.wl-res-muted {\n  color: var(--dsw-alias-label-tertiary);\n}\n\n/* \u300CN \u5F20\u8FD8\u6CA1\u4E0B\u8F7D\u5230\u672C\u673A\u300D\uFF1A\u5148\u8BF4\u6E05\u695A\uFF0C\u518D\u7528\u4E00\u884C\u5C0F\u5B57\u8BF4\u4E3A\u4EC0\u4E48\u2014\u2014\u4E0D\u662F\u9519\u8BEF\u5757\u3002 */\n.wl-res-skipped {\n  flex: none;\n  margin: 0;\n  padding: 4px 10px;\n  border-left: 2px solid var(--dsw-alias-border-selected);\n  border-radius: var(--dsw-radius-sm);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n  overflow-wrap: anywhere;\n}\n\n.wl-res-body {\n  display: flex;\n  flex: 1 1 auto;\n  flex-direction: column;\n  gap: 8px;\n  min-height: 0;\n  min-width: 0;\n  overflow-y: auto;\n}\n\n/* \u7F51\u683C\uFF1A120px \u8D77\u7684\u81EA\u9002\u5E94\u5217\u3002\u74E6\u7247\u662F\u300C\u6309\u94AE + \u4E00\u884C\u52A8\u4F5C\u300D\u7684\u7AD6\u6392\u2014\u2014\u52A8\u4F5C\u662F\u5E76\u5217\u5144\u5F1F\uFF0C\n * \u4E0D\u5728\u6309\u94AE\u91CC\uFF08\u6309\u94AE\u91CC\u5D4C\u6309\u94AE\u662F\u65E0\u6548 HTML\uFF09\u3002 */\n.wl-res-grid {\n  display: grid;\n  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));\n  gap: 8px;\n  padding: 2px;\n}\n\n.wl-res-tile {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  min-width: 0;\n  padding: 4px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-1);\n}\n\n/* \u9009\u4E2D\u7684\u90A3\u4E00\u6761\uFF08\u67E5\u770B\u5668\u91CC\u6B63\u770B\u7740\u7684\uFF09\uFF1A\u5916\u5708\u4EAE\u4E00\u4E0B\uFF0C\u4E0E\u804A\u5929\u9875\u300C\u8DF3\u5230\u7684\u90A3\u6761\u300D\u540C\u4E00\u5957\u4EE4\u724C\u3002 */\n.wl-res-tile[data-selected='true'] {\n  border-color: var(--dsw-alias-border-selected);\n  box-shadow: 0 0 0 1px var(--dsw-alias-border-selected);\n}\n\n.wl-res-open {\n  display: block;\n  padding: 0;\n  border: 0;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  cursor: pointer;\n  overflow: hidden;\n}\n\n.wl-res-open:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n.wl-res-image {\n  display: block;\n  width: 100%;\n  aspect-ratio: 1 / 1;\n  border-radius: var(--dsw-radius-sm);\n  background: var(--dsw-alias-bg-layer-2);\n  object-fit: cover;\n}\n\n/* \u89C6\u9891\u74E6\u7247\uFF1A\u4E00\u5757\u5E95\u8272 + \u64AD\u653E\u7B26 + \u89D2\u6807\u300C\u89C6\u9891\u300D\u3002**\u4E0D\u9884\u8F7D\u5B57\u8282**\uFF08\u89C1\u672C\u8282\u6587\u4EF6\u5934\uFF09\u3002 */\n.wl-res-placeholder {\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  width: 100%;\n  aspect-ratio: 1 / 1;\n  border-radius: var(--dsw-radius-sm);\n  background: var(--dsw-alias-bg-layer-3);\n  color: var(--dsw-alias-label-secondary);\n}\n\n.wl-res-play {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 34px;\n  height: 34px;\n  border-radius: 50%;\n  background: var(--dsw-alias-button-primary-fill);\n  color: var(--dsw-alias-label-primary-foreground);\n  font-size: 14px;\n  line-height: 1;\n}\n\n.wl-res-tile[data-media-kind='video'] .wl-res-open {\n  position: relative;\n}\n\n.wl-res-kind {\n  position: absolute;\n  right: 6px;\n  bottom: 6px;\n  padding: 0 6px;\n  border-radius: 999px;\n  background: var(--dsw-alias-bg-overlay);\n  color: var(--dsw-alias-label-primary-foreground);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-res-actions {\n  display: flex;\n  gap: 4px;\n  min-width: 0;\n}\n\n.wl-res-action {\n  flex: 1 1 0;\n  min-width: 0;\n  height: 22px;\n  padding: 0 6px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: 999px;\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 11px;\n  line-height: 16px;\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  cursor: pointer;\n}\n\n.wl-res-action:hover:not(:disabled) {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-res-action:disabled {\n  cursor: default;\n  opacity: 0.6;\n}\n\n.wl-res-action:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n/* \u56DB\u79CD\u7A7A\u6001\uFF1A\u5171\u7528 `wl-empty` \u7684\u6837\u5B50\uFF0C\u8FD9\u91CC\u53EA\u7ED9\u4E00\u5757\u81EA\u5DF1\u7684\u6846\u4E0E\u4E00\u884C\u539F\u59CB\u539F\u56E0\u3002 */\n.wl-res-empty {\n  display: flex;\n  flex: 1 1 auto;\n  flex-direction: column;\n  align-items: center;\n  justify-content: center;\n  gap: 8px;\n  min-height: 180px;\n  padding: 24px 16px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-1);\n  text-align: center;\n}\n\n.wl-res-empty .wl-empty {\n  flex: none;\n  min-height: 0;\n  padding: 0;\n}\n\n.wl-res-detail {\n  margin: 0;\n  max-width: 640px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n  overflow-wrap: anywhere;\n  white-space: pre-wrap;\n}\n\n/* \u2500\u2500 \u6574\u5C4F\u67E5\u770B\u5668\uFF08`pages/resources/viewer.js`\uFF0C\u6302\u5728 `wl-theater` \u91CC\uFF09\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u53F0\u4E0A\u662F\uFF1A\u4E00\u6761\u9876\u680F\uFF08\u6807\u9898 + \u4E0A\u4E00\u5F20/\u4E0B\u4E00\u5F20/\u5173\u95ED\uFF09+ \u4E2D\u95F4\u90A3\u4E00\u4EFD\u5B57\u8282 + \u5E95\u4E0B\u4FE1\u606F\u4E0E\u52A8\u4F5C\u3002\n * \u4E2D\u95F4\u90A3\u5757\u7ED9\u4E00\u4E2A**\u9ED1\u8272\u7684\u821E\u53F0**\uFF1A\u56FE\u7247\u6700\u6015\u88AB\u4E3B\u9898\u5E95\u8272\u67D3\u8FB9\u3002`--dsw-alias-bg-mask-3` \u662F\n * \u5BBF\u4E3B\u81EA\u5DF1\u7684\u906E\u7F69\u8272\uFF0C\u660E\u6697\u4E3B\u9898\u4E0B\u90FD\u6210\u7ACB\u3002\n */\n.wl-res-viewer {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  width: 100%;\n  height: 100%;\n  min-width: 0;\n  min-height: 0;\n  padding: 12px 16px 16px;\n  box-sizing: border-box;\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-res-viewer-bar {\n  display: flex;\n  flex: none;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 8px;\n}\n\n.wl-res-viewer-title {\n  flex: 1 1 auto;\n  min-width: 0;\n  margin: 0;\n  overflow: hidden;\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  font-weight: 600;\n  line-height: 20px;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.wl-res-viewer-nav {\n  display: flex;\n  flex: none;\n  gap: 6px;\n}\n\n.wl-res-viewer-nav .wl-button {\n  align-self: center;\n}\n\n.wl-res-viewer-stage {\n  display: flex;\n  flex: 1 1 auto;\n  align-items: center;\n  justify-content: center;\n  min-height: 0;\n  min-width: 0;\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-mask-3);\n  overflow: hidden;\n}\n\n.wl-res-viewer-media {\n  display: block;\n  max-width: 100%;\n  max-height: 100%;\n  object-fit: contain;\n}\n\n.wl-res-viewer-info {\n  display: flex;\n  flex: none;\n  flex-wrap: wrap;\n  align-items: flex-start;\n  gap: 12px 24px;\n}\n\n.wl-res-viewer-info .wl-contact-fields {\n  flex: 1 1 320px;\n  padding: 0;\n}\n\n.wl-res-viewer-info .wl-contact-actions {\n  padding: 0;\n}\n\n\n/* \u2500\u2500 \u670B\u53CB\u5708\u9875\uFF08Task 10\uFF09\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u7ED3\u6784\uFF1A\u8D26\u53F7\u884C + \u5DE5\u5177\u6761\uFF08\u65F6\u95F4\u8303\u56F4 / \u5173\u952E\u8BCD\uFF09+ \u597D\u53CB\u7B5B\u9009 + \u4E00\u53E5\u8BF4\u660E + \u65F6\u95F4\u7EBF + \u52A0\u8F7D\u66F4\u591A\u3002\n * \u65F6\u95F4\u7EBF\u81EA\u5DF1\u6EDA\uFF08`.wl-sns-body`\uFF09\uFF0C\u5DE5\u5177\u6761\u56FA\u5B9A\u5728\u4E0A\u9762\u3002\n *\n * \u4E5D\u5BAB\u683C\u7684\u7248\u5F0F\u7531 `data-layout`\uFF081 / 2 / 3 / 4 / many\uFF09\u4E0E `data-columns` \u51B3\u5B9A\uFF0C**\u5217\u6570\u53EA\u7531\n * `components/media-grid.js` \u7684 `gridColumns()` \u7B97**\u2014\u2014\u6837\u5F0F\u4E0D\u81EA\u5DF1\u6570\u4E00\u904D\u6761\u6570\uFF0C\u5426\u5219\u4E24\u5904\n * \u8BF4\u6CD5\u4F1A\u5BF9\u4E0D\u4E0A\uFF084 \u5F20\u5728\u4E00\u8FB9\u662F 2\xD72\u3001\u53E6\u4E00\u8FB9\u662F 3 \u5217\uFF09\u3002\n */\n\n.wl-sns {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  height: 100%;\n  min-height: 0;\n  min-width: 0;\n}\n\n.wl-sns-toolbar {\n  gap: 8px 12px;\n}\n\n.wl-sns-keyword {\n  display: inline-flex;\n  flex: none;\n  align-items: center;\n  gap: 6px;\n  min-width: 200px;\n}\n\n.wl-sns-keyword .wl-search-input {\n  min-width: 140px;\n}\n\n/* \u597D\u53CB\u7B5B\u9009\uFF1A\u4E00\u6392\u53EF\u6362\u884C\u7684\u80F6\u56CA\uFF08\u4E0E\u901A\u8BAF\u5F55\u9875\u7684\u7B5B\u9009\u6761\u540C\u4E00\u5957\u5916\u89C2\uFF09\u3002 */\n.wl-sns-people {\n  display: flex;\n  flex: none;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n  max-height: 96px;\n  overflow-y: auto;\n}\n\n.wl-sns-people[data-status='error'],\n.wl-sns-people[data-status='loading'] {\n  gap: 8px;\n}\n\n/* \u65F6\u95F4\u7EBF\u81EA\u5DF1\u6EDA\uFF1B\u5E95\u90E8\u90A3\u884C\u300C\u52A0\u8F7D\u66F4\u591A\u300D\u8DDF\u7740\u4E00\u8D77\u6EDA\uFF0C\u4E0D\u9489\u6B7B\u3002 */\n.wl-sns-body {\n  display: flex;\n  flex: 1 1 auto;\n  flex-direction: column;\n  gap: 8px;\n  min-height: 0;\n  min-width: 0;\n  overflow-y: auto;\n}\n\n.wl-sns-feed {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  padding: 2px;\n}\n\n/* \u4E00\u6761\u5E16\u5B50\uFF1A\u4E00\u5757\u5361\u7247\u3002\u4E0E\u8D44\u6E90\u9875\u7684\u74E6\u7247\u540C\u4E00\u4E2A\u5E95\u8272\uFF0C\u4E00\u773C\u770B\u51FA\u8FD9\u662F\u540C\u4E00\u9875\u7CFB\u7EDF\u91CC\u7684\u4E1C\u897F\u3002 */\n.wl-sns-post {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  padding: 10px 12px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-1);\n}\n\n.wl-sns-head {\n  display: flex;\n  align-items: flex-start;\n  gap: 8px;\n  min-width: 0;\n}\n\n.wl-sns-who {\n  display: flex;\n  flex: 1 1 auto;\n  flex-wrap: wrap;\n  align-items: baseline;\n  gap: 6px;\n  min-width: 0;\n}\n\n.wl-sns-name {\n  min-width: 0;\n  overflow: hidden;\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  font-weight: 600;\n  line-height: 20px;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.wl-sns-time {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n  font-variant-numeric: tabular-nums;\n}\n\n/* \u300C\u5206\u4EAB / \u89C6\u9891 / \u5176\u5B83\u52A8\u6001\u300D\uFF1A\u53EA\u5728\u4E0D\u662F\u7EAF\u6587\u5B57\u65F6\u51FA\u73B0\u3002 */\n.wl-sns-kind {\n  flex: none;\n  padding: 0 6px;\n  border-radius: 999px;\n  background: var(--dsw-alias-bg-layer-3);\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n/* \u6B63\u6587\uFF1A\u4FDD\u7559\u6362\u884C\uFF08\u670B\u53CB\u5708\u7684\u6B63\u6587\u5C31\u662F\u7528\u6237\u81EA\u5DF1\u65AD\u7684\u884C\uFF09\u3002 */\n.wl-sns-text {\n  margin: 0;\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  line-height: 20px;\n  overflow-wrap: anywhere;\n  white-space: pre-wrap;\n}\n\n.wl-sns-location {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: baseline;\n  gap: 6px;\n  margin: 0;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-sns-location-pin {\n  color: var(--dsw-alias-brand-primary);\n}\n\n.wl-sns-location-title {\n  color: var(--dsw-alias-label-primary);\n  font-weight: 500;\n}\n\n.wl-sns-location-detail,\n.wl-sns-location-coords {\n  color: var(--dsw-alias-label-tertiary);\n  overflow-wrap: anywhere;\n}\n\n.wl-sns-likes {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: baseline;\n  gap: 4px;\n  margin: 0;\n  padding: 4px 8px;\n  border-radius: var(--dsw-radius-sm);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n  overflow-wrap: anywhere;\n}\n\n.wl-sns-likes-heart {\n  color: var(--dsw-alias-brand-primary);\n  font-size: 11px;\n}\n\n.wl-sns-likes-names {\n  color: var(--dsw-alias-label-secondary);\n}\n\n/* \u8BC4\u8BBA\uFF1A\u4E00\u6BB5\u6D45\u5E95\uFF0C\u4E00\u884C\u4E00\u6761\uFF08\u6635\u79F0\u52A0\u7C97\u5728\u524D\uFF0C\u6B63\u6587\u8DDF\u5728\u540E\u9762\uFF09\u3002 */\n.wl-sns-comments {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  margin: 0;\n  padding: 4px 8px;\n  border-radius: var(--dsw-radius-sm);\n  background: var(--dsw-alias-bg-layer-2);\n  list-style: none;\n}\n\n.wl-sns-comment {\n  margin: 0;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n  overflow-wrap: anywhere;\n}\n\n.wl-sns-comment-name {\n  color: var(--dsw-alias-label-primary);\n  font-weight: 500;\n}\n\n.wl-sns-comment-text {\n  white-space: pre-wrap;\n}\n\n/* \u300C\u516C\u4F17\u53F7\u7684\u90A3\u4E9B\u56FE\u4E0D\u5728\u672C\u673A\u300D\uFF1A\u4E00\u53E5\u89E3\u91CA\uFF0C\u4E0D\u662F\u9519\u8BEF\u5757\uFF08\u540C\u4E00\u6761\u5E16\u5B50\u53EA\u753B\u4E00\u6B21\uFF09\u3002 */\n.wl-sns-media-note {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n/* \u2500\u2500 \u4E5D\u5BAB\u683C\uFF08`components/media-grid.js`\uFF09\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u5217\u6570\u4ECE `data-columns` \u8BFB\uFF08\u7531 `gridColumns()` \u7B97\uFF09\uFF0C\u5355\u4E00\u5217\u65F6\u7ED9\u4E00\u4E2A\u5BBD\u4E00\u70B9\u7684\u683C\u5B50\u3002\n * \u7A7A\u6001\u4E0E\u5360\u4F4D\u90FD\u7528\u5BBF\u4E3B\u4EE4\u724C\uFF0C\u4E0D\u5199\u5B57\u9762\u8272\u503C\u3002\n */\n.wl-grid {\n  display: grid;\n  grid-template-columns: repeat(var(--wl-grid-columns, 3), minmax(0, 1fr));\n  gap: 3px;\n  width: min(420px, 100%);\n}\n\n.wl-grid[data-columns='1'] {\n  --wl-grid-columns: 1;\n  width: min(300px, 100%);\n}\n\n.wl-grid[data-columns='2'] {\n  --wl-grid-columns: 2;\n  width: min(260px, 100%);\n}\n\n.wl-grid[data-columns='3'] {\n  --wl-grid-columns: 3;\n}\n\n.wl-grid-tile {\n  display: block;\n  position: relative;\n  width: 100%;\n  aspect-ratio: 1 / 1;\n  padding: 0;\n  border: 0;\n  border-radius: var(--dsw-radius-sm);\n  background: var(--dsw-alias-bg-layer-2);\n  color: inherit;\n  font: inherit;\n  overflow: hidden;\n}\n\n.wl-grid[data-layout='1'] .wl-grid-tile {\n  aspect-ratio: 4 / 3;\n}\n\nbutton.wl-grid-tile {\n  cursor: pointer;\n}\n\nbutton.wl-grid-tile:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n.wl-grid-image {\n  display: block;\n  width: 100%;\n  height: 100%;\n  object-fit: cover;\n}\n\n/* \u300C\u672A\u7F13\u5B58\u300D\uFF1A\u4E00\u5757\u5199\u7740\u5B57\u7684\u7816\u3002**\u4E0D\u662F\u9519\u8BEF**\uFF0C\u6240\u4EE5\u7528\u4E2D\u6027\u5E95\u8272\u4E0E\u4E09\u7EA7\u5B57\u8272\u3002 */\n.wl-grid-placeholder {\n  display: flex;\n  flex-direction: row;\n  align-items: center;\n  justify-content: center;\n  gap: 4px;\n  width: 100%;\n  height: 100%;\n  box-sizing: border-box;\n  padding: 4px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 14px;\n  text-align: center;\n}\n\n.wl-grid-placeholder-label {\n  overflow-wrap: anywhere;\n}\n\n.wl-grid-play {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  flex: none;\n  width: 18px;\n  height: 18px;\n  border-radius: 50%;\n  background: var(--dsw-alias-button-primary-fill);\n  color: var(--dsw-alias-label-primary-foreground);\n  font-size: 9px;\n  line-height: 1;\n}\n\n/* \u89C6\u9891\u89D2\u6807\uFF1A\u4E0E\u8D44\u6E90\u9875\u7684\u300C\u89C6\u9891\u300D\u89D2\u6807\u540C\u4E00\u5957\uFF08\u5E95\u662F\u906E\u7F69\u8272\u3001\u5B57\u662F\u53CD\u8272\uFF09\u3002 */\n.wl-grid-kind {\n  position: absolute;\n  right: 4px;\n  bottom: 4px;\n  padding: 0 5px;\n  border-radius: 999px;\n  background: var(--dsw-alias-bg-overlay);\n  color: var(--dsw-alias-label-primary-foreground);\n  font-size: 10px;\n  line-height: 15px;\n}\n\n/* \u5217\u8868\u5E95\u90E8\uFF1A\u6B63\u5728\u53D6 / \u8FD8\u6709\u66F4\u591A / \u5230\u5E95\u4E86 / \u53D6\u5931\u8D25\u3002\u56DB\u79CD\u8BF4\u6CD5\u5404\u6709\u5404\u7684\u6837\u5B50\u3002 */\n.wl-sns-footer {\n  display: flex;\n  flex: none;\n  align-items: center;\n  justify-content: center;\n  padding: 8px 0 16px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n  text-align: center;\n}\n\n.wl-sns-footer[data-state='error'] {\n  display: block;\n  text-align: left;\n}\n";
 
 // src/live/react.js
 var import_react = __toESM(require("react"), 1);
@@ -199,10 +199,28 @@ function mediaIndex(account, { kind, since, until, limit, offset, talker, signal
   if (talker) args.talker = talker;
   return liveRpc("media.index", args, { signal });
 }
-function deleteMedia(account, { talker, localId, ts }, { signal } = {}) {
+function deleteMedia(account, { talker, localId, ts, kind }, { signal } = {}) {
   const args = { account, talker, localId };
   if (Number.isFinite(ts) && ts > 0) args.ts = Math.floor(ts);
+  if (kind === "image" || kind === "video") args.kind = kind;
   return liveRpc("media.delete", args, { signal });
+}
+function snsTimeline(account, { usernames, keyword, since, until, limit, offset, signal } = {}) {
+  const args = { account };
+  if (Array.isArray(usernames) && usernames.length > 0) args.usernames = usernames;
+  if (typeof keyword === "string" && keyword.trim()) args.keyword = keyword.trim();
+  if (Number.isSafeInteger(since) && since > 0) args.since = since;
+  if (Number.isSafeInteger(until) && until > 0) args.until = until;
+  if (Number.isSafeInteger(limit) && limit > 0) args.limit = limit;
+  if (Number.isSafeInteger(offset) && offset > 0) args.offset = offset;
+  return liveRpc("sns.timeline", args, { signal });
+}
+async function snsUsernames(account, { signal } = {}) {
+  const view = await liveRpc("sns.usernames", { account }, { signal });
+  if (!view || typeof view !== "object" || !Array.isArray(view.usernames)) {
+    throw new Error(`\u670B\u53CB\u5708\u53D1\u5E03\u8005\u4E0D\u662F { usernames: [] }\uFF1A${JSON.stringify(view)?.slice(0, 200)}`);
+  }
+  return view.usernames.filter((row) => row && typeof row === "object");
 }
 function accounts({ signal } = {}) {
   return liveRpc("accounts", void 0, { signal });
@@ -620,151 +638,200 @@ function bytesLabel(bytes) {
   return `${unit === 0 ? value : value.toFixed(1)} ${units[unit]}`;
 }
 
-// src/live/report.js
+// src/live/failure.js
 var ERROR_PREFIX = /^ERROR:\s*([A-Za-z_][\w.]*):\s*/;
+var FALLBACK = {
+  title: "\u51FA\u9519\u4E86",
+  hint: "\u70B9\u300C\u91CD\u8BD5\u300D\uFF1B\u82E5\u53CD\u590D\u5931\u8D25\uFF0C\u628A\u4E0B\u9762\u7684\u539F\u6587\u53CD\u9988\u7ED9\u5F00\u53D1\u8005\u3002"
+};
+var BY_CODE = {
+  env_not_ready: {
+    title: "\u5FAE\u4FE1\u6CA1\u8FD0\u884C",
+    hint: "\u6253\u5F00\u5FAE\u4FE1\u3001\u767B\u5F55\u5E76\u70B9\u5F00\u4E00\u4E2A\u4F1A\u8BDD\uFF0C\u7136\u540E\u70B9\u300C\u91CD\u8BD5\u300D\u3002"
+  },
+  not_running: {
+    title: "\u5FAE\u4FE1\u4FA7\u8F66\u6CA1\u5728\u8FD0\u884C",
+    hint: "\u5230\u300CPC\u5FAE\u4FE1\u300D\u8BBE\u7F6E\u9875\u7684\u300C\u72B6\u6001\u4FE1\u606F\u300D\u91CC\u70B9\u300C\u542F\u52A8\u300D\uFF08\u6216\u300C\u91CD\u542F\u300D\uFF09\uFF0C\u518D\u56DE\u5230\u8FD9\u91CC\u3002"
+  },
+  exited: {
+    title: "\u5FAE\u4FE1\u4FA7\u8F66\u5DF2\u9000\u51FA",
+    hint: "\u5230\u300CPC\u5FAE\u4FE1\u300D\u8BBE\u7F6E\u9875\u7684\u300C\u72B6\u6001\u4FE1\u606F\u300D\u91CC\u70B9\u300C\u91CD\u542F\u300D\uFF0C\u518D\u56DE\u5230\u8FD9\u91CC\u3002"
+  },
+  timeout: {
+    title: "\u4FA7\u8F66\u8D85\u65F6\u6CA1\u6709\u56DE\u5E94",
+    hint: "\u5FAE\u4FE1\u53EF\u80FD\u6B63\u5FD9\uFF1B\u7B49\u51E0\u79D2\u540E\u70B9\u300C\u91CD\u8BD5\u300D\u3002"
+  },
+  target_not_found: {
+    title: "\u627E\u4E0D\u5230\u8FD9\u4E2A\u4F1A\u8BDD",
+    hint: "\u5B83\u53EF\u80FD\u88AB\u5220\u9664\u4E86\uFF0C\u6216\u8005\u6362\u4E86\u540D\u5B57\uFF1B\u5237\u65B0\u4F1A\u8BDD\u5217\u8868\u518D\u9009\u4E00\u6B21\u3002"
+  },
+  bad_args: {
+    title: "\u8BF7\u6C42\u53C2\u6570\u4E0D\u5BF9",
+    suggestionFirst: true,
+    fallbackHint: "\u5237\u65B0\u9875\u9762\u540E\u91CD\u8BD5\uFF1B\u82E5\u4ECD\u4E0D\u884C\uFF0C\u8BF4\u660E\u63D2\u4EF6\u7248\u672C\u4E0E\u9875\u9762\u4E0D\u5339\u914D\u3002"
+  },
+  tool_error: {
+    title: "\u4FA7\u8F66\u62D2\u7EDD\u4E86\u8FD9\u6B21\u8BF7\u6C42",
+    suggestionFirst: true,
+    fallbackHint: "\u70B9\u300C\u91CD\u8BD5\u300D\uFF1B\u82E5\u53CD\u590D\u5931\u8D25\uFF0C\u628A\u4E0B\u9762\u7684\u539F\u6587\u53CD\u9988\u7ED9\u5F00\u53D1\u8005\u3002"
+  },
+  network_error: {
+    title: "\u8FDE\u4E0D\u4E0A\u5FAE\u4FE1 Live \u670D\u52A1",
+    hint: "DSH \u53EF\u80FD\u6B63\u5728\u91CD\u542F\uFF1B\u7A0D\u7B49\u7247\u523B\u518D\u70B9\u300C\u91CD\u8BD5\u300D\u3002"
+  },
+  http_error: {
+    title: "\u5FAE\u4FE1 Live \u670D\u52A1\u62D2\u7EDD\u4E86\u8FD9\u4E2A\u8BF7\u6C42",
+    hint: "DSH \u53EF\u80FD\u6B63\u5728\u91CD\u542F\uFF0C\u6216\u63D2\u4EF6\u7248\u672C\u4E0D\u5339\u914D\uFF1B\u5237\u65B0\u9875\u9762\u540E\u91CD\u8BD5\u3002"
+  },
+  not_archived: {
+    title: "\u8FD9\u6761\u6D88\u606F\u4E0D\u5728\u5F52\u6863\u91CC",
+    suggestionFirst: true,
+    fallbackHint: "\u64A4\u56DE\u9632\u62A4\u8981\u5148\u542F\u52A8\u5B88\u62A4\u624D\u4F1A\u7559\u5B58\u5386\u53F2\u3002"
+  },
+  // ── 通讯录（Task 8）──────────────────────────────────────────────────
+  // 读通讯录失败大多是「contact.db 打不开」：与「环境」分开说，因为用户能做的不一样
+  // （前者是重启微信，后者是登录/开微信）。
+  db_error: {
+    title: "\u8BFB\u53D6\u901A\u8BAF\u5F55\u6570\u636E\u5E93\u5931\u8D25",
+    suggestionFirst: true,
+    fallbackHint: "\u786E\u8BA4\u5FAE\u4FE1\u6B63\u5728\u8FD0\u884C\uFF1B\u82E5\u4E00\u76F4\u5931\u8D25\uFF0C\u91CD\u542F\u5FAE\u4FE1\u540E\u518D\u70B9\u300C\u91CD\u8BD5\u300D\u3002"
+  },
+  not_ready: {
+    title: "\u8FD9\u9879\u529F\u80FD\u8FD9\u4E2A\u7248\u672C\u8FD8\u6CA1\u505A\u597D",
+    suggestionFirst: true,
+    fallbackHint: "\u8FD9\u4E2A\u9875\u9762\u4F9D\u8D56\u7684\u5DE5\u5177\u8FD8\u6CA1\u505A\u5B8C\uFF1B\u5148\u7528\u5176\u5B83\u9875\uFF0C\u6216\u7B49\u63D2\u4EF6\u66F4\u65B0\u3002"
+  },
+  // ── 媒体（Task 6）─────────────────────────────────────────────────────
+  // 这三种是「环境是好的，但这份字节不在本机」：说清楚是哪一种，用户才知道该去微信里
+  // 点一下、还是根本没下载过——一句「出错了」等于什么都没说。
+  image_missing: {
+    title: "\u672C\u673A\u6CA1\u6709\u8FD9\u5F20\u56FE\u7247",
+    suggestionFirst: true,
+    fallbackHint: "\u5FAE\u4FE1\u901A\u5E38\u53EA\u7F13\u5B58\u770B\u8FC7\u7684\u56FE\uFF1A\u5728\u5FAE\u4FE1\u91CC\u70B9\u5F00\u8FD9\u5F20\u56FE\uFF0C\u6216\u8BA9\u5BF9\u65B9\u91CD\u53D1\u3002"
+  },
+  video_missing: {
+    title: "\u672C\u673A\u6CA1\u6709\u8FD9\u6BB5\u89C6\u9891",
+    suggestionFirst: true,
+    fallbackHint: "\u5FAE\u4FE1\u53EA\u5728\u4F60\u770B\u8FC7\u6216\u5B58\u8FC7\u4E4B\u540E\u624D\u628A\u89C6\u9891\u7559\u5728\u78C1\u76D8\u4E0A\uFF1A\u5728\u5FAE\u4FE1\u91CC\u70B9\u5F00\u4E00\u6B21\uFF0C\u6216\u8BA9\u5BF9\u65B9\u91CD\u53D1\u3002"
+  },
+  cache_write_failed: {
+    title: "\u56FE\u7247\u89E3\u5BC6\u6210\u529F\uFF0C\u4F46\u5199\u4E0D\u8FDB\u672C\u5730\u7F13\u5B58",
+    hint: "\u68C0\u67E5\u78C1\u76D8\u5269\u4F59\u7A7A\u95F4\uFF0C\u6216\u6E05\u7406 `wechat-local/live-cache` \u540E\u91CD\u8BD5\u3002"
+  },
+  // ── 资源浏览（Task 9）─────────────────────────────────────────────────
+  cache_delete_failed: {
+    title: "\u6CA1\u80FD\u5220\u6389\u8FD9\u6761\u672C\u5730\u7F13\u5B58",
+    suggestionFirst: true,
+    fallbackHint: "\u6587\u4EF6\u53EF\u80FD\u6B63\u88AB\u64AD\u653E\u5668\u5360\u7528\uFF1A\u5173\u6389\u9884\u89C8\u540E\u91CD\u8BD5\uFF1B\u6216\u7A0D\u540E\u518D\u8BD5\u4E00\u6B21\u3002"
+  },
+  // ── 语音转写（Task 7）─────────────────────────────────────────────────
+  // 「音频不在本机」与「模型没就绪」必须分开说：前者**永久缺失**、重试无用；
+  // 后者是环境问题、去下载一次就好。混成一句「出错了」，用户两边都会白试。
+  voice_unavailable: {
+    title: "\u8FD9\u6BB5\u8BED\u97F3\u7684\u97F3\u9891\u5DF2\u7ECF\u4E0D\u5728\u672C\u673A\u4E86",
+    hint: "\u5FAE\u4FE1\u4F1A\u6E05\u7406\u8F83\u65E9\u7684\u8BED\u97F3\u6570\u636E\uFF0C\u8FD9\u4EFD\u97F3\u9891\u627E\u4E0D\u56DE\u6765\u4E86\u3002\u53EA\u77E5\u9053\u662F\u300C\u8BED\u97F3\u300D\u2014\u2014\u542C\u4E0D\u5230\u5C31\u662F\u542C\u4E0D\u5230\uFF0C\u4E0D\u731C\u5185\u5BB9\u3002"
+  },
+  asr_unavailable: {
+    title: "\u672C\u5730\u8BED\u97F3\u8F6C\u5199\u6A21\u578B\u8FD8\u6CA1\u5C31\u7EEA",
+    hint: "\u70B9\u300C\u4E0B\u8F7D\u8BED\u97F3\u6A21\u578B\u300D\u5373\u53EF\uFF08\u7EA6 82 MB\uFF0C\u53EA\u4E0B\u4E00\u6B21\uFF09\u3002\u7F3A\u4F9D\u8D56\u65F6\u5148\u88C5 `pilk` / `sherpa-onnx` / `numpy`\u3002"
+  },
+  asr_failed: {
+    title: "\u8FD9\u6BB5\u8BED\u97F3\u8F6C\u4E0D\u51FA\u6587\u5B57",
+    hint: "\u97F3\u9891\u5728\u3001\u6A21\u578B\u4E5F\u5728\uFF0C\u4F46\u89E3\u7801\u6216\u8BC6\u522B\u5931\u8D25\uFF08\u591A\u534A\u662F\u8FD9\u6BB5\u97F3\u9891\u672C\u8EAB\u574F\u4E86\uFF09\u3002\u6362\u4E00\u6761\u8BD5\u8BD5\u3002"
+  },
+  // ── 发送（Task 7）────────────────────────────────────────────────────
+  // 发送的失败码与聊天页的「读」失败码是同一套（都来自 `app._get_fix_suggestion`），
+  // 这里只补读操作里没出现过的几个。**`send_not_confirmed` 最要紧**：它可能已经发出去了。
+  // 预览回执没证明「这次没发」时（`data.js` 的 `assertPreviewed`）：这句话是**结论**，
+  // 不是细节——用户此刻最需要的是「先去看一眼，别重发」，所以给它一个醒目的标题。
+  bad_response: {
+    title: "\u6CA1\u80FD\u786E\u8BA4\u8FD9\u6761\u6D88\u606F\u5230\u5E95\u53D1\u6CA1\u53D1\u51FA\u53BB",
+    hint: "\u4FA7\u8F66\u7684\u56DE\u6267\u4E0D\u5B8C\u6574\u3002\u5148\u522B\u91CD\u53D1\uFF1A\u53BB\u5FAE\u4FE1\u91CC\u770B\u4E00\u773C\u8FD9\u4E2A\u4F1A\u8BDD\u6709\u6CA1\u6709\u8FD9\u6761\u6D88\u606F\uFF0C\u518D\u51B3\u5B9A\u3002"
+  },
+  send_not_confirmed: {
+    title: "\u53D1\u9001\u7ED3\u679C\u4E0D\u786E\u5B9A\uFF1A\u53EF\u80FD\u5DF2\u7ECF\u53D1\u51FA\u53BB\u4E86",
+    hint: "\u56DE\u8F66\u5DF2\u7ECF\u6309\u4E86\uFF0C\u4F46\u5FAE\u4FE1\u5E93\u91CC\u6CA1\u770B\u5230\u8FD9\u6761\u3002\u5148\u522B\u91CD\u53D1\u2014\u2014\u53BB\u5FAE\u4FE1\u91CC\u770B\u4E00\u773C\u5BF9\u65B9\u6709\u6CA1\u6709\u6536\u5230\u3002"
+  },
+  target_unconfirmed: {
+    title: "\u6CA1\u80FD\u786E\u8BA4\u53D1\u7ED9\u4E86\u8C01",
+    suggestionFirst: true,
+    fallbackHint: "\u4FA7\u8F66\u4E00\u4E2A\u5B57\u90FD\u6CA1\u8F93\u5165\uFF0C\u4E0D\u4F1A\u53D1\u9519\u4EBA\u3002\u7B49\u5FAE\u4FE1\u7A97\u53E3\u7A33\u5B9A\u540E\u9694\u4E00\u9635\u518D\u53D1\u3002"
+  },
+  user_busy: {
+    title: "\u4F60\u6B63\u5728\u7528\u952E\u9F20\uFF0C\u8FD9\u6B21\u6CA1\u53D1",
+    suggestionFirst: true,
+    fallbackHint: "\u4FA7\u8F66\u4F1A\u7B49\u4F60\u7A7A\u95F2\u518D\u53D1\uFF0C\u7B49\u4E0D\u5230\u5C31\u653E\u5F03\uFF08\u4E00\u4E2A\u5B57\u90FD\u6CA1\u53D1\uFF09\u3002\u505C\u4E0B\u624B\u518D\u70B9\u4E00\u6B21\u300C\u786E\u8BA4\u53D1\u9001\u300D\u3002"
+  },
+  input_not_landed: {
+    title: "\u6587\u5B57\u6CA1\u80FD\u8F93\u8FDB\u5FAE\u4FE1\u7684\u8F93\u5165\u6846",
+    suggestionFirst: true,
+    fallbackHint: "\u4FA7\u8F66\u5DF2\u7ECF\u81EA\u52A8\u91CD\u8BD5\u8FC7\uFF1B\u4ECD\u5931\u8D25\u5C31\u53BB\u5FAE\u4FE1\u91CC\u70B9\u5F00\u8FD9\u4E2A\u4F1A\u8BDD\uFF0C\u518D\u56DE\u6765\u53D1\u4E00\u6B21\u3002"
+  },
+  clipboard_failed: {
+    title: "\u526A\u8D34\u677F\u88AB\u5360\u7528\uFF0C\u6587\u5B57\u6CA1\u8D34\u8FDB\u53BB",
+    suggestionFirst: true,
+    fallbackHint: "\u5173\u6389\u62A2\u526A\u8D34\u677F\u7684\u7A0B\u5E8F\uFF08\u5BC6\u7801\u7BA1\u7406\u5668\u3001\u8FDC\u7A0B\u684C\u9762\uFF09\uFF0C\u518D\u91CD\u8BD5\u3002"
+  },
+  need_foreground: {
+    title: "\u8FD9\u4E00\u6B65\u9700\u8981\u5FAE\u4FE1\u7A97\u53E3\u5728\u524D\u53F0",
+    suggestionFirst: true,
+    fallbackHint: "\u628A\u5FAE\u4FE1\u7A97\u53E3\u5207\u5230\u524D\u53F0\uFF08\u4E0D\u8981\u6700\u5C0F\u5316\uFF09\u540E\u518D\u8BD5\u3002"
+  }
+};
+var BY_MEDIA = {
+  env_not_ready: {
+    title: "\u56FE\u7247\u89E3\u5BC6\u5BC6\u94A5\u8FD8\u6CA1\u62FF\u5230",
+    suggestionFirst: true,
+    fallbackHint: "\u5FAE\u4FE1\u53EA\u5728\u521A\u67E5\u770B\u8FC7\u56FE\u7247\u65F6\u624D\u628A\u5BC6\u94A5\u653E\u8FDB\u5185\u5B58\uFF1A\u5148\u5728\u5FAE\u4FE1\u91CC\u70B9\u5F00\u4E00\u5F20\u56FE\uFF0C\u518D\u56DE\u6765\u91CD\u8BD5\u3002"
+  },
+  target_not_found: {
+    title: "\u5BF9\u4E0D\u4E0A\u8FD9\u6761\u6D88\u606F",
+    suggestionFirst: true,
+    fallbackHint: "\u6D88\u606F\u53EF\u80FD\u5DF2\u88AB\u64A4\u56DE\uFF0C\u6216\u672C\u5730\u5E93\u5DF2\u66F4\u65B0\uFF1B\u91CD\u65B0\u7FFB\u5F00\u8FD9\u4E2A\u4F1A\u8BDD\u518D\u70B9\u4E00\u6B21\u3002"
+  }
+};
+function hintOf(entry, suggestion) {
+  if (entry.hint) return entry.hint;
+  return suggestion || entry.fallbackHint || FALLBACK.hint;
+}
+function isGenericCode(code) {
+  return code === "" || code === "tool_error" || code === "internal_error" || code === "bad_args";
+}
 function describeFailure(err) {
-  const code = typeof err?.code === "string" ? err.code : "";
   const raw = String(err?.message ?? err ?? "").trim();
   const detail = raw.replace(ERROR_PREFIX, "").trim();
   const suggestion = typeof err?.suggestion === "string" && err.suggestion.trim() ? err.suggestion.trim() : "";
-  const env = code === "env_not_ready";
-  const mapped = {
-    env_not_ready: {
-      title: "\u5FAE\u4FE1\u6CA1\u8FD0\u884C",
-      hint: "\u6253\u5F00\u5FAE\u4FE1\u3001\u767B\u5F55\u5E76\u70B9\u5F00\u4E00\u4E2A\u4F1A\u8BDD\uFF0C\u7136\u540E\u70B9\u300C\u91CD\u8BD5\u300D\u3002"
-    },
-    not_running: {
-      title: "\u5FAE\u4FE1\u4FA7\u8F66\u6CA1\u5728\u8FD0\u884C",
-      hint: "\u5230\u300CPC\u5FAE\u4FE1\u300D\u8BBE\u7F6E\u9875\u7684\u300C\u72B6\u6001\u4FE1\u606F\u300D\u91CC\u70B9\u300C\u542F\u52A8\u300D\uFF08\u6216\u300C\u91CD\u542F\u300D\uFF09\uFF0C\u518D\u56DE\u5230\u8FD9\u91CC\u3002"
-    },
-    exited: {
-      title: "\u5FAE\u4FE1\u4FA7\u8F66\u5DF2\u9000\u51FA",
-      hint: "\u5230\u300CPC\u5FAE\u4FE1\u300D\u8BBE\u7F6E\u9875\u7684\u300C\u72B6\u6001\u4FE1\u606F\u300D\u91CC\u70B9\u300C\u91CD\u542F\u300D\uFF0C\u518D\u56DE\u5230\u8FD9\u91CC\u3002"
-    },
-    timeout: {
-      title: "\u4FA7\u8F66\u8D85\u65F6\u6CA1\u6709\u56DE\u5E94",
-      hint: "\u5FAE\u4FE1\u53EF\u80FD\u6B63\u5FD9\uFF1B\u7B49\u51E0\u79D2\u540E\u70B9\u300C\u91CD\u8BD5\u300D\u3002"
-    },
-    target_not_found: {
-      title: "\u627E\u4E0D\u5230\u8FD9\u4E2A\u4F1A\u8BDD",
-      hint: "\u5B83\u53EF\u80FD\u88AB\u5220\u9664\u4E86\uFF0C\u6216\u8005\u6362\u4E86\u540D\u5B57\uFF1B\u5237\u65B0\u4F1A\u8BDD\u5217\u8868\u518D\u9009\u4E00\u6B21\u3002"
-    },
-    bad_args: {
-      title: "\u8BF7\u6C42\u53C2\u6570\u4E0D\u5BF9",
-      hint: suggestion || "\u5237\u65B0\u9875\u9762\u540E\u91CD\u8BD5\uFF1B\u82E5\u4ECD\u4E0D\u884C\uFF0C\u8BF4\u660E\u63D2\u4EF6\u7248\u672C\u4E0E\u9875\u9762\u4E0D\u5339\u914D\u3002"
-    },
-    tool_error: {
-      title: "\u4FA7\u8F66\u62D2\u7EDD\u4E86\u8FD9\u6B21\u8BF7\u6C42",
-      hint: suggestion || "\u70B9\u300C\u91CD\u8BD5\u300D\uFF1B\u82E5\u53CD\u590D\u5931\u8D25\uFF0C\u628A\u4E0B\u9762\u7684\u539F\u6587\u53CD\u9988\u7ED9\u5F00\u53D1\u8005\u3002"
-    },
-    network_error: {
-      title: "\u8FDE\u4E0D\u4E0A\u5FAE\u4FE1 Live \u670D\u52A1",
-      hint: "DSH \u53EF\u80FD\u6B63\u5728\u91CD\u542F\uFF1B\u7A0D\u7B49\u7247\u523B\u518D\u70B9\u300C\u91CD\u8BD5\u300D\u3002"
-    },
-    http_error: {
-      title: "\u5FAE\u4FE1 Live \u670D\u52A1\u62D2\u7EDD\u4E86\u8FD9\u4E2A\u8BF7\u6C42",
-      hint: "DSH \u53EF\u80FD\u6B63\u5728\u91CD\u542F\uFF0C\u6216\u63D2\u4EF6\u7248\u672C\u4E0D\u5339\u914D\uFF1B\u5237\u65B0\u9875\u9762\u540E\u91CD\u8BD5\u3002"
-    },
-    not_archived: {
-      title: "\u8FD9\u6761\u6D88\u606F\u4E0D\u5728\u5F52\u6863\u91CC",
-      hint: suggestion || "\u64A4\u56DE\u9632\u62A4\u8981\u5148\u542F\u52A8\u5B88\u62A4\u624D\u4F1A\u7559\u5B58\u5386\u53F2\u3002"
-    },
-    // ── 通讯录（Task 8）────────────────────────────────────────────────
-    // 读通讯录失败大多是「contact.db 打不开」：与「环境」分开说，因为用户能做的不一样
-    // （前者是重启微信，后者是登录/开微信）。
-    db_error: {
-      title: "\u8BFB\u53D6\u901A\u8BAF\u5F55\u6570\u636E\u5E93\u5931\u8D25",
-      hint: suggestion || "\u786E\u8BA4\u5FAE\u4FE1\u6B63\u5728\u8FD0\u884C\uFF1B\u82E5\u4E00\u76F4\u5931\u8D25\uFF0C\u91CD\u542F\u5FAE\u4FE1\u540E\u518D\u70B9\u300C\u91CD\u8BD5\u300D\u3002"
-    },
-    not_ready: {
-      title: "\u8FD9\u9879\u529F\u80FD\u8FD9\u4E2A\u7248\u672C\u8FD8\u6CA1\u505A\u597D",
-      hint: suggestion || "\u8FD9\u4E2A\u9875\u9762\u4F9D\u8D56\u7684\u5DE5\u5177\u8FD8\u6CA1\u505A\u5B8C\uFF1B\u5148\u7528\u5176\u5B83\u9875\uFF0C\u6216\u7B49\u63D2\u4EF6\u66F4\u65B0\u3002"
-    },
-    // ── 媒体（Task 6）───────────────────────────────────────────────────
-    // 这三种是「环境是好的，但这份字节不在本机」：说清楚是哪一种，用户才知道该去微信里
-    // 点一下、还是根本没下载过——一句「出错了」等于什么都没说。
-    image_missing: {
-      title: "\u672C\u673A\u6CA1\u6709\u8FD9\u5F20\u56FE\u7247",
-      hint: suggestion || "\u5FAE\u4FE1\u901A\u5E38\u53EA\u7F13\u5B58\u770B\u8FC7\u7684\u56FE\uFF1A\u5728\u5FAE\u4FE1\u91CC\u70B9\u5F00\u8FD9\u5F20\u56FE\uFF0C\u6216\u8BA9\u5BF9\u65B9\u91CD\u53D1\u3002"
-    },
-    video_missing: {
-      title: "\u672C\u673A\u6CA1\u6709\u8FD9\u6BB5\u89C6\u9891",
-      hint: suggestion || "\u5FAE\u4FE1\u53EA\u5728\u4F60\u770B\u8FC7\u6216\u5B58\u8FC7\u4E4B\u540E\u624D\u628A\u89C6\u9891\u7559\u5728\u78C1\u76D8\u4E0A\uFF1A\u5728\u5FAE\u4FE1\u91CC\u70B9\u5F00\u4E00\u6B21\uFF0C\u6216\u8BA9\u5BF9\u65B9\u91CD\u53D1\u3002"
-    },
-    cache_write_failed: {
-      title: "\u56FE\u7247\u89E3\u5BC6\u6210\u529F\uFF0C\u4F46\u5199\u4E0D\u8FDB\u672C\u5730\u7F13\u5B58",
-      hint: "\u68C0\u67E5\u78C1\u76D8\u5269\u4F59\u7A7A\u95F4\uFF0C\u6216\u6E05\u7406 `wechat-local/live-cache` \u540E\u91CD\u8BD5\u3002"
-    },
-    // ── 语音转写（Task 7）───────────────────────────────────────────────
-    // 「音频不在本机」与「模型没就绪」必须分开说：前者**永久缺失**、重试无用；
-    // 后者是环境问题、去下载一次就好。混成一句「出错了」，用户两边都会白试。
-    voice_unavailable: {
-      title: "\u8FD9\u6BB5\u8BED\u97F3\u7684\u97F3\u9891\u5DF2\u7ECF\u4E0D\u5728\u672C\u673A\u4E86",
-      hint: "\u5FAE\u4FE1\u4F1A\u6E05\u7406\u8F83\u65E9\u7684\u8BED\u97F3\u6570\u636E\uFF0C\u8FD9\u4EFD\u97F3\u9891\u627E\u4E0D\u56DE\u6765\u4E86\u3002\u53EA\u77E5\u9053\u662F\u300C\u8BED\u97F3\u300D\u2014\u2014\u542C\u4E0D\u5230\u5C31\u662F\u542C\u4E0D\u5230\uFF0C\u4E0D\u731C\u5185\u5BB9\u3002"
-    },
-    asr_unavailable: {
-      title: "\u672C\u5730\u8BED\u97F3\u8F6C\u5199\u6A21\u578B\u8FD8\u6CA1\u5C31\u7EEA",
-      hint: "\u70B9\u300C\u4E0B\u8F7D\u8BED\u97F3\u6A21\u578B\u300D\u5373\u53EF\uFF08\u7EA6 82 MB\uFF0C\u53EA\u4E0B\u4E00\u6B21\uFF09\u3002\u7F3A\u4F9D\u8D56\u65F6\u5148\u88C5 `pilk` / `sherpa-onnx` / `numpy`\u3002"
-    },
-    asr_failed: {
-      title: "\u8FD9\u6BB5\u8BED\u97F3\u8F6C\u4E0D\u51FA\u6587\u5B57",
-      hint: "\u97F3\u9891\u5728\u3001\u6A21\u578B\u4E5F\u5728\uFF0C\u4F46\u89E3\u7801\u6216\u8BC6\u522B\u5931\u8D25\uFF08\u591A\u534A\u662F\u8FD9\u6BB5\u97F3\u9891\u672C\u8EAB\u574F\u4E86\uFF09\u3002\u6362\u4E00\u6761\u8BD5\u8BD5\u3002"
-    },
-    // ── 发送（Task 7）──────────────────────────────────────────────────
-    // 发送的失败码与聊天页的「读」失败码是同一套（都来自 `app._get_fix_suggestion`），
-    // 这里只补读操作里没出现过的几个。**`send_not_confirmed` 最要紧**：它可能已经发出去了。
-    // 预览回执没证明「这次没发」时（`data.js` 的 `assertPreviewed`）：这句话是**结论**，
-    // 不是细节——用户此刻最需要的是「先去看一眼，别重发」，所以给它一个醒目的标题。
-    bad_response: {
-      title: "\u6CA1\u80FD\u786E\u8BA4\u8FD9\u6761\u6D88\u606F\u5230\u5E95\u53D1\u6CA1\u53D1\u51FA\u53BB",
-      hint: "\u4FA7\u8F66\u7684\u56DE\u6267\u4E0D\u5B8C\u6574\u3002\u5148\u522B\u91CD\u53D1\uFF1A\u53BB\u5FAE\u4FE1\u91CC\u770B\u4E00\u773C\u8FD9\u4E2A\u4F1A\u8BDD\u6709\u6CA1\u6709\u8FD9\u6761\u6D88\u606F\uFF0C\u518D\u51B3\u5B9A\u3002"
-    },
-    send_not_confirmed: {
-      title: "\u53D1\u9001\u7ED3\u679C\u4E0D\u786E\u5B9A\uFF1A\u53EF\u80FD\u5DF2\u7ECF\u53D1\u51FA\u53BB\u4E86",
-      hint: "\u56DE\u8F66\u5DF2\u7ECF\u6309\u4E86\uFF0C\u4F46\u5FAE\u4FE1\u5E93\u91CC\u6CA1\u770B\u5230\u8FD9\u6761\u3002\u5148\u522B\u91CD\u53D1\u2014\u2014\u53BB\u5FAE\u4FE1\u91CC\u770B\u4E00\u773C\u5BF9\u65B9\u6709\u6CA1\u6709\u6536\u5230\u3002"
-    },
-    target_unconfirmed: {
-      title: "\u6CA1\u80FD\u786E\u8BA4\u53D1\u7ED9\u4E86\u8C01",
-      hint: suggestion || "\u4FA7\u8F66\u4E00\u4E2A\u5B57\u90FD\u6CA1\u8F93\u5165\uFF0C\u4E0D\u4F1A\u53D1\u9519\u4EBA\u3002\u7B49\u5FAE\u4FE1\u7A97\u53E3\u7A33\u5B9A\u540E\u9694\u4E00\u9635\u518D\u53D1\u3002"
-    },
-    user_busy: {
-      title: "\u4F60\u6B63\u5728\u7528\u952E\u9F20\uFF0C\u8FD9\u6B21\u6CA1\u53D1",
-      hint: suggestion || "\u4FA7\u8F66\u4F1A\u7B49\u4F60\u7A7A\u95F2\u518D\u53D1\uFF0C\u7B49\u4E0D\u5230\u5C31\u653E\u5F03\uFF08\u4E00\u4E2A\u5B57\u90FD\u6CA1\u53D1\uFF09\u3002\u505C\u4E0B\u624B\u518D\u70B9\u4E00\u6B21\u300C\u786E\u8BA4\u53D1\u9001\u300D\u3002"
-    },
-    input_not_landed: {
-      title: "\u6587\u5B57\u6CA1\u80FD\u8F93\u8FDB\u5FAE\u4FE1\u7684\u8F93\u5165\u6846",
-      hint: suggestion || "\u4FA7\u8F66\u5DF2\u7ECF\u81EA\u52A8\u91CD\u8BD5\u8FC7\uFF1B\u4ECD\u5931\u8D25\u5C31\u53BB\u5FAE\u4FE1\u91CC\u70B9\u5F00\u8FD9\u4E2A\u4F1A\u8BDD\uFF0C\u518D\u56DE\u6765\u53D1\u4E00\u6B21\u3002"
-    },
-    clipboard_failed: {
-      title: "\u526A\u8D34\u677F\u88AB\u5360\u7528\uFF0C\u6587\u5B57\u6CA1\u8D34\u8FDB\u53BB",
-      hint: suggestion || "\u5173\u6389\u62A2\u526A\u8D34\u677F\u7684\u7A0B\u5E8F\uFF08\u5BC6\u7801\u7BA1\u7406\u5668\u3001\u8FDC\u7A0B\u684C\u9762\uFF09\uFF0C\u518D\u91CD\u8BD5\u3002"
-    },
-    need_foreground: {
-      title: "\u8FD9\u4E00\u6B65\u9700\u8981\u5FAE\u4FE1\u7A97\u53E3\u5728\u524D\u53F0",
-      hint: suggestion || "\u628A\u5FAE\u4FE1\u7A97\u53E3\u5207\u5230\u524D\u53F0\uFF08\u4E0D\u8981\u6700\u5C0F\u5316\uFF09\u540E\u518D\u8BD5\u3002"
-    }
-  }[code];
+  const own = typeof err?.code === "string" ? err.code : "";
+  const carried = typeof err?.error_code === "string" ? err.error_code : "";
+  const env = own === "env_not_ready" || carried === "env_not_ready";
+  if (!own && !carried) return { ...FALLBACK, detail, env: false, code: "" };
   if (err?.stage === "media") {
-    const byMedia = {
-      env_not_ready: {
-        title: "\u56FE\u7247\u89E3\u5BC6\u5BC6\u94A5\u8FD8\u6CA1\u62FF\u5230",
-        hint: suggestion || "\u5FAE\u4FE1\u53EA\u5728\u521A\u67E5\u770B\u8FC7\u56FE\u7247\u65F6\u624D\u628A\u5BC6\u94A5\u653E\u8FDB\u5185\u5B58\uFF1A\u5148\u5728\u5FAE\u4FE1\u91CC\u70B9\u5F00\u4E00\u5F20\u56FE\uFF0C\u518D\u56DE\u6765\u91CD\u8BD5\u3002"
-      },
-      target_not_found: {
-        title: "\u5BF9\u4E0D\u4E0A\u8FD9\u6761\u6D88\u606F",
-        hint: suggestion || "\u6D88\u606F\u53EF\u80FD\u5DF2\u88AB\u64A4\u56DE\uFF0C\u6216\u672C\u5730\u5E93\u5DF2\u66F4\u65B0\uFF1B\u91CD\u65B0\u7FFB\u5F00\u8FD9\u4E2A\u4F1A\u8BDD\u518D\u70B9\u4E00\u6B21\u3002"
-      }
-    }[code];
-    if (byMedia) return { title: byMedia.title, hint: byMedia.hint, detail, env: env || code === "env_not_ready", code };
+    const key = env ? "env_not_ready" : own;
+    const byMedia = Object.hasOwn(BY_MEDIA, key) ? BY_MEDIA[key] : null;
+    if (byMedia) {
+      return { title: byMedia.title, hint: hintOf(byMedia, suggestion), detail, env, code: own || carried };
+    }
+  }
+  const mapped = Object.hasOwn(BY_CODE, own) ? BY_CODE[own] : null;
+  if (env && isGenericCode(own)) {
+    return {
+      title: BY_CODE.env_not_ready.title,
+      hint: hintOf(BY_CODE.env_not_ready, suggestion),
+      detail,
+      env,
+      code: own || carried
+    };
   }
   return {
-    title: mapped?.title ?? "\u51FA\u9519\u4E86",
-    hint: mapped?.hint ?? (suggestion || "\u70B9\u300C\u91CD\u8BD5\u300D\uFF1B\u82E5\u53CD\u590D\u5931\u8D25\uFF0C\u628A\u4E0B\u9762\u7684\u539F\u6587\u53CD\u9988\u7ED9\u5F00\u53D1\u8005\u3002"),
+    title: mapped?.title ?? FALLBACK.title,
+    hint: mapped ? hintOf(mapped, suggestion) : suggestion || FALLBACK.hint,
     detail,
     env,
-    code
+    code: own || carried
   };
 }
+
+// src/live/report.js
 function FailureReport({ error, onRetry, retryLabel = "\u91CD\u8BD5", className = "", title }) {
   const report = describeFailure(error);
   return h(
@@ -3069,6 +3136,10 @@ var EMPTY_COPY = {
     title: "\u8FD9\u4E2A\u65F6\u95F4\u8303\u56F4\u91CC\u6CA1\u6709\u5A92\u4F53",
     hint: "\u672C\u673A\u5728\u8FD9\u4E2A\u8303\u56F4\u5185\u6CA1\u6709\u5DF2\u843D\u76D8\u7684\u56FE\u7247\u6216\u89C6\u9891\u3002\u8BD5\u8BD5\u70B9\u300C\u8FD1 7 \u5929\u300D\u6216\u300C\u8FD1 30 \u5929\u300D\uFF0C\u6216\u8005\u6362\u4E00\u4E2A\u65F6\u95F4\u8303\u56F4\u3002"
   },
+  incomplete: {
+    title: "\u8FD9\u4E00\u6279\u91CC\u6CA1\u6709\u5A92\u4F53\uFF0C\u4F46\u8FD9\u6B21\u6CA1\u6709\u626B\u5168",
+    hint: "\u6709\u4F1A\u8BDD\u6CA1\u626B\u8FDB\u6765\uFF08\u6216\u6709\u4E9B\u4F1A\u8BDD\u8868\u8BFB\u4E0D\u4E86\uFF09\uFF0C\u6240\u4EE5\u8FD9\u91CC\u4E3A\u7A7A\u4E0D\u4EE3\u8868\u8FD9\u6BB5\u65F6\u95F4\u6CA1\u6709\u5A92\u4F53\u3002\u5F80\u524D\u653E\u5BBD\u5230\u300C\u8FD1 7 \u5929\u300D\u6216\u300C\u8FD1 30 \u5929\u300D\u518D\u770B\u3002"
+  },
   error: {
     title: "\u8BFB\u4E0D\u5230\u5A92\u4F53",
     hint: "\u70B9\u300C\u91CD\u8BD5\u300D\uFF1B\u82E5\u53CD\u590D\u5931\u8D25\uFF0C\u628A\u4E0B\u9762\u7684\u539F\u6587\u53CD\u9988\u7ED9\u5F00\u53D1\u8005\u3002"
@@ -3142,21 +3213,27 @@ function scannedSummary(scanned) {
   if (unreadable > 0) parts.push(`${unreadable} \u4E2A\u6587\u4EF6\u8BFB\u4E0D\u5230\u5927\u5C0F`);
   return parts.join(" \xB7 ");
 }
+function incompletenessDetail(state) {
+  const parts = [];
+  const talkers = Number(state?.truncatedTalkers) || 0;
+  if (talkers > 0) parts.push(`\u6709 ${talkers} \u4E2A\u4F1A\u8BDD\u6CA1\u626B\u8FDB\u6765\uFF08\u5A92\u4F53\u592A\u591A\uFF0C\u4E00\u6B21\u88C5\u4E0D\u4E0B\uFF09`);
+  const failed = Number(state?.scanned?.tables_failed) || 0;
+  if (failed > 0) parts.push(`${failed} \u5F20\u4F1A\u8BDD\u8868\u8BFB\u4E0D\u4E86`);
+  const skipped = Number(state?.scanned?.skipped) || 0;
+  if (skipped > 0) parts.push(`\u53E6\u6709 ${skipped} \u5F20\u5A92\u4F53\u8FD8\u6CA1\u4E0B\u8F7D\u5230\u672C\u673A`);
+  return parts.join("\uFF1B");
+}
 function emptyReason(state) {
   if (!state?.account) return "no-account";
   if (state.status === "error") {
-    const err = state.error;
-    const code = typeof err?.code === "string" ? err.code : typeof err?.error_code === "string" ? err.error_code : "";
-    const carried = typeof err?.error_code === "string" ? err.error_code : "";
-    const stage = typeof err?.stage === "string" ? err.stage : "";
-    const effective = code === "env_not_ready" || carried === "env_not_ready" ? "env_not_ready" : code;
-    if (effective === "env_not_ready") return stage === "media" ? "image-key" : "env";
+    const failure = describeFailure(state.error);
+    if (failure.env) return failure.title === EMPTY_COPY["image-key"].title ? "image-key" : "env";
     return "error";
   }
   if (state.status !== "ready") return "loading";
   if (state.count > 0) return "ready";
   const incomplete = state.total === null || state.truncated === true || (Number(state.truncatedTalkers) || 0) > 0;
-  return incomplete ? "error" : "no-media";
+  return incomplete ? "incomplete" : "no-media";
 }
 function emptyView(state) {
   const reason = emptyReason(state);
@@ -3167,9 +3244,32 @@ function emptyView(state) {
   if (reason === "loading") {
     return { reason, title: "\u6B63\u5728\u8BFB\u53D6\u5A92\u4F53\u2026", hint: "", detail: "" };
   }
+  if (reason === "incomplete") {
+    const copy2 = EMPTY_COPY.incomplete;
+    const detail = incompletenessDetail(state) || "\u8FD9\u6B21\u626B\u63CF\u7684\u7ED3\u679C\u4E0D\u5B8C\u6574";
+    return { reason, title: copy2.title, hint: copy2.hint, detail };
+  }
   const copy = EMPTY_COPY[reason] ?? EMPTY_COPY.error;
-  const detail = reason === "env" || reason === "image-key" || reason === "error" ? String(state?.error?.message ?? state?.error ?? "").trim() : "";
-  return { reason, title: copy.title, hint: copy.hint, detail };
+  if (reason === "env" || reason === "image-key") {
+    const failure = describeFailure(state?.error);
+    return { reason, title: failure.title || copy.title, hint: failure.hint || copy.hint, detail: failure.detail };
+  }
+  return { reason, title: copy.title, hint: copy.hint, detail: String(state?.error?.message ?? state?.error ?? "").trim() };
+}
+function itemsForAccount(items, account, active) {
+  const list = Array.isArray(items) ? items : [];
+  if (!account || !active || account !== active) return [];
+  return list;
+}
+function deleteOutcome(result, item) {
+  const name = typeof item?.name === "string" && item.name ? item.name : "\u8FD9\u6761";
+  if (result?.removed === true) {
+    return { removed: true, notice: `\u5DF2\u5220\u6389\u300C${name}\u300D\u7684\u4E00\u4EFD\u672C\u5730\u7F13\u5B58\uFF08\u5FAE\u4FE1\u91CC\u7684\u539F\u6587\u4EF6\u6CA1\u52A8\uFF09` };
+  }
+  return {
+    removed: false,
+    notice: `\u300C${name}\u300D\u8FD9\u6761\u672C\u6765\u5C31\u6CA1\u6709\u672C\u5730\u7F13\u5B58\uFF08\u5FAE\u4FE1\u91CC\u7684\u539F\u6587\u4EF6\u6CA1\u52A8\uFF09`
+  };
 }
 var FORMATTER2 = new Intl.DateTimeFormat("en-CA", {
   timeZone: TIME_ZONE,
@@ -3209,12 +3309,13 @@ function sizeText(bytes) {
 
 // src/live/components/resources-grid.js
 var PAGE_SIZE2 = 120;
-var INITIAL_STREAM2 = { status: "idle", items: [], view: null, error: null };
+var INITIAL_STREAM2 = { status: "idle", items: [], view: null, error: null, account: null };
 function useMediaStream(account, query) {
   const [rawState, setState] = useState();
   const state = settle(rawState, INITIAL_STREAM2);
   const [reloadAt, setReloadAt] = useState(0);
   const generation = useRefState(0);
+  useResetOnAccount(account, state.account, () => setState(INITIAL_STREAM2));
   const range = query?.range ?? null;
   const kind = query?.kind ?? "";
   const start = range?.start ?? null;
@@ -3227,7 +3328,7 @@ function useMediaStream(account, query) {
       return void 0;
     }
     const controller = new AbortController();
-    setState({ ...INITIAL_STREAM2, status: "loading" });
+    setState({ ...INITIAL_STREAM2, status: "loading", account });
     void (async () => {
       try {
         const view = await mediaIndex(account, {
@@ -3239,30 +3340,36 @@ function useMediaStream(account, query) {
         });
         if (controller.signal.aborted || mine !== generation.current) return;
         const items = view.items.map((item) => mediaItem(item)).filter(Boolean);
-        setState({ status: "ready", items, view, error: null });
+        setState({ status: "ready", items, view, error: null, account });
       } catch (err) {
         if (err?.name === "AbortError" || mine !== generation.current) return;
-        setState({ ...INITIAL_STREAM2, status: "error", error: err });
+        setState({ ...INITIAL_STREAM2, status: "error", error: err, account });
       }
     })();
     return () => controller.abort();
   }, [account, start, end, kind, reloadAt]);
   const reload = useCallback(() => setReloadAt((at) => at + 1), []);
   const remove = useCallback(async (item) => {
-    if (!account || !item) return new Error("\u8FD8\u6CA1\u6709\u8D26\u53F7\uFF0C\u5220\u4E0D\u4E86");
+    if (!account || !item) return { error: new Error("\u8FD8\u6CA1\u6709\u8D26\u53F7\uFF0C\u5220\u4E0D\u4E86") };
+    let result;
     try {
-      await deleteMedia(account, { talker: item.talker, localId: item.localId, ts: item.time });
+      result = await deleteMedia(account, {
+        talker: item.talker,
+        localId: item.localId,
+        ts: item.time,
+        kind: item.kind
+      });
     } catch (err) {
-      return err;
+      return { error: err };
     }
     setState((previous) => {
       const current2 = settle(previous, INITIAL_STREAM2);
-      if (current2.status !== "ready") return current2;
+      if (current2.status !== "ready" || current2.account !== account) return current2;
       const items = current2.items.filter((entry) => entry.key !== item.key);
       const view = current2.view && Number.isSafeInteger(current2.view.total) ? { ...current2.view, total: Math.max(0, current2.view.total - 1) } : current2.view;
       return { ...current2, items, view };
     });
-    return null;
+    return deleteOutcome(result, item);
   }, [account]);
   return { ...state, reload, remove };
 }
@@ -3394,19 +3501,21 @@ function MediaGrid({ items, account, selectedKey, onOpen, onJump, onDelete, dele
     }))
   );
 }
-function MediaBody({ account, stream, tab, count, selectedKey, onOpen, onJump, onDelete, deletingKey, onRetry }) {
+function MediaBody({ account, stream, items, count, tab, selectedKey, onOpen, onJump, onDelete, deletingKey, onRetry }) {
   const view = emptyView({
     status: stream.status,
     error: stream.error,
     account,
     total: stream.view?.total ?? null,
     count,
+    tab,
     truncated: stream.view?.truncated === true,
-    truncatedTalkers: Array.isArray(stream.view?.truncatedTalkers) ? stream.view.truncatedTalkers.length : 0
+    truncatedTalkers: Array.isArray(stream.view?.truncatedTalkers) ? stream.view.truncatedTalkers.length : 0,
+    scanned: stream.view?.scanned
   });
   if (view === null) {
     return h(MediaGrid, {
-      items: stream.items,
+      items,
       account,
       selectedKey,
       onOpen,
@@ -3428,7 +3537,12 @@ function MediaBody({ account, stream, tab, count, selectedKey, onOpen, onJump, o
     { className: "wl-res-empty", "data-reason": view.reason },
     h(EmptyState, { text: view.title, hint: view.hint }),
     view.detail ? h("p", { className: "wl-res-detail" }, view.detail) : null,
-    view.reason === "env" || view.reason === "image-key" ? h("button", { type: "button", className: "wl-button", onClick: onRetry }, "\u91CD\u8BD5") : null
+    view.reason === "env" || view.reason === "image-key" || view.reason === "incomplete" ? h("button", {
+      type: "button",
+      className: "wl-button",
+      "data-action": "retry",
+      onClick: onRetry
+    }, "\u91CD\u8BD5") : null
   );
 }
 
@@ -3584,6 +3698,7 @@ function MediaViewer({
 
 // src/live/pages/resources/index.js
 var INITIAL_CUSTOM = { start: "", end: "", error: null };
+var INITIAL_DELETE = { key: null, error: null, notice: "" };
 function KindTabs({ active, onPick }) {
   return h(
     "div",
@@ -3641,10 +3756,14 @@ function Component3() {
   const [rawViewer, setViewer] = useState();
   const viewer = settle(rawViewer, { key: null });
   const [rawDelete, setDelete] = useState();
-  const deleteState = settle(rawDelete, { key: null, error: null, notice: "" });
+  const deleteState = settle(rawDelete, INITIAL_DELETE);
   const stream = useMediaStream(account.active, { range, kind: tab === "all" ? "" : tab });
-  const items = filterByTab(stream.items, tab);
+  const items = filterByTab(itemsForAccount(stream.items, stream.account, account.active), tab);
   const viewerKey = viewer.key;
+  useResetOnAccount(account.active, viewerKey, () => setViewer({ key: null }));
+  useResetOnAccount(account.active, deleteState.key || deleteState.notice || deleteState.error, () => {
+    setDelete(INITIAL_DELETE);
+  });
   const pickPreset = useCallback((next) => {
     if (!PRESET_LABELS[next]) return;
     if (next === "custom") {
@@ -3684,16 +3803,18 @@ function Component3() {
     setViewer({ key: null });
     if (!goTo("chat", { talker: item.talker, name: item.name })) {
       setDelete({ key: null, error: null, notice: "\u4E3B\u9762\u677F\u8FD8\u6CA1\u51C6\u5907\u597D\uFF0C\u5207\u4E0D\u8FC7\u53BB\uFF1B\u7A0D\u7B49\u4E00\u4E0B\u518D\u70B9\u3002" });
+      return;
     }
+    setDelete(INITIAL_DELETE);
   }, []);
   const removeItem = useCallback(async (item) => {
     setDelete({ key: item.key, error: null, notice: "" });
-    const err = await stream.remove(item);
-    if (err) {
-      setDelete({ key: null, error: { item, error: err }, notice: "" });
+    const outcome = await stream.remove(item);
+    if (outcome.error) {
+      setDelete({ key: null, error: { item, error: outcome.error }, notice: "" });
       return;
     }
-    setDelete({ key: null, error: null, notice: `\u5DF2\u5220\u6389\u300C${item.name}\u300D\u7684\u4E00\u4EFD\u672C\u5730\u7F13\u5B58\uFF08\u5FAE\u4FE1\u91CC\u7684\u539F\u56FE\u6CA1\u52A8\uFF09` });
+    setDelete({ key: null, error: null, notice: outcome.notice });
   }, [stream]);
   const index = viewerKey === null ? -1 : items.findIndex((item) => item.key === viewerKey);
   const currentItem = index >= 0 ? items[index] : null;
@@ -3705,7 +3826,7 @@ function Component3() {
       count: items.length,
       account: account.active,
       deleting: deleteState.key === viewerKey,
-      deleted: deleteState.notice !== "" && currentItem === null,
+      deleted: deleteState.notice !== "" && deleteState.error === null && currentItem === null,
       onPrev: () => {
         if (index > 0) setViewer({ key: items[index - 1].key });
       },
@@ -3758,6 +3879,7 @@ function Component3() {
       h(MediaBody, {
         account: account.active,
         stream,
+        items,
         tab,
         count,
         selectedKey: viewerKey,
@@ -3771,11 +3893,734 @@ function Component3() {
   );
 }
 
+// src/live/pages/sns/index.js
+var sns_exports = {};
+__export(sns_exports, {
+  Component: () => Component4
+});
+
+// lib/live/sns.js
+var POST_TYPES = { text: 1, video: 15, link: 7, media3: 3, media5: 5 };
+var POST_TYPE_LABELS = { 7: "\u5206\u4EAB", 15: "\u89C6\u9891", 3: "\u5176\u5B83\u52A8\u6001", 5: "\u5176\u5B83\u52A8\u6001" };
+var PAGE_SIZE3 = 20;
+var EMPTY_COPY2 = {
+  env: {
+    title: "\u5FAE\u4FE1\u6CA1\u8FD0\u884C",
+    hint: "\u6253\u5F00\u5FAE\u4FE1\u3001\u767B\u5F55\u5E76\u70B9\u5F00\u4E00\u6B21\u670B\u53CB\u5708\uFF0C\u7136\u540E\u70B9\u300C\u91CD\u8BD5\u300D\u3002"
+  },
+  db: {
+    title: "\u670B\u53CB\u5708\u6570\u636E\u5E93\u6253\u4E0D\u5F00",
+    hint: "\u670B\u53CB\u5708\u7684\u5E93\uFF08sns.db\uFF09\u8981\u5FAE\u4FE1\u8FD0\u884C\u65F6\u624D\u80FD\u89E3\u5BC6\uFF1A\u786E\u8BA4\u5FAE\u4FE1\u6B63\u5728\u8FD0\u884C\uFF0C\u5E76\u5728\u5FAE\u4FE1\u91CC\u6253\u5F00\u4E00\u6B21\u670B\u53CB\u5708\uFF0C\u518D\u70B9\u300C\u91CD\u8BD5\u300D\u3002"
+  },
+  "no-posts": {
+    title: "\u6CA1\u6709\u670B\u53CB\u5708",
+    hint: "\u8FD9\u4E2A\u5FAE\u4FE1\u53F7\u7684\u672C\u5730\u5E93\u91CC\u8FD8\u6CA1\u6709\u670B\u53CB\u5708\u8BB0\u5F55\u3002\u5728\u5FAE\u4FE1\u91CC\u6253\u5F00\u4E00\u6B21\u670B\u53CB\u5708\u3001\u5F80\u4E0B\u7FFB\u4E00\u7FFB\uFF0C\u518D\u56DE\u6765\u70B9\u300C\u91CD\u8BD5\u300D\u3002"
+  },
+  error: {
+    title: "\u8BFB\u4E0D\u5230\u670B\u53CB\u5708",
+    hint: "\u70B9\u300C\u91CD\u8BD5\u300D\uFF1B\u82E5\u53CD\u590D\u5931\u8D25\uFF0C\u628A\u4E0B\u9762\u7684\u539F\u6587\u53CD\u9988\u7ED9\u5F00\u53D1\u8005\u3002"
+  }
+};
+var MEDIA_PLACEHOLDER_LABEL = "\u672A\u7F13\u5B58";
+var MEDIA_PLACEHOLDER_HINT = "\u670B\u53CB\u5708\u7684\u56FE\u7247\u4E0D\u4FDD\u5B58\u5728\u672C\u673A\uFF0C\u8FD9\u4E2A\u63D2\u4EF6\u4E5F\u4E0D\u4F1A\u8FDE\u7F51\u53BB\u53D6\u3002";
+var isText = (value) => typeof value === "string" && value.trim() !== "";
+function snsPost(post, options = {}) {
+  if (!post || typeof post !== "object") return null;
+  const tid = typeof post.tid === "string" ? post.tid.trim() : String(post.tid ?? "").trim();
+  const username = typeof post.username === "string" ? post.username.trim() : "";
+  if (!tid || !username) return null;
+  const time = Number(post.time);
+  if (!Number.isFinite(time) || time <= 0 || time >= 1e12) return null;
+  const seconds = Math.floor(time);
+  const now = Number.isFinite(options.now) ? options.now : Date.now() / 1e3;
+  const type = Number.isSafeInteger(post.type) ? post.type : POST_TYPES.text;
+  return {
+    key: tid,
+    tid,
+    username,
+    name: isText(post.name) ? post.name.trim() : username,
+    time: seconds,
+    text: typeof post.text === "string" ? post.text : "",
+    type,
+    typeLabel: POST_TYPE_LABELS[type] ?? "",
+    media: normalizeMedia(post.media),
+    location: normalizeLocation(post.location),
+    // 赞是一串名字：认不出的（空串、非字符串）丢掉，但**保留各自的顺序**（点赞顺序）。
+    likes: (Array.isArray(post.likes) ? post.likes : []).filter((name) => isText(name)).map((name) => String(name).trim()),
+    comments: (Array.isArray(post.comments) ? post.comments : []).filter((entry) => entry && typeof entry === "object" && isText(entry.content)).map((entry) => ({
+      id: String(entry.id ?? ""),
+      // 昵称三级回落已在侧车做完（通讯录显示名 → 行内昵称 → username）；这里只保证不是空串。
+      nickname: isText(entry.nickname) ? entry.nickname.trim() : String(entry.username ?? ""),
+      content: String(entry.content)
+    })),
+    dayLabel: dayText(seconds),
+    timeLabel: clockText(seconds),
+    newness: postAge(seconds, now)
+  };
+}
+function snsPosts(posts, options = {}) {
+  const list = Array.isArray(posts) ? posts : [];
+  return list.map((post) => snsPost(post, options)).filter(Boolean);
+}
+function normalizeMedia(media) {
+  const list = Array.isArray(media) ? media : [];
+  return list.filter((item) => item && typeof item === "object").map((item, index) => ({
+    index,
+    // 键只在这一条帖子里唯一：媒体没有全局 id（远端 key 也可能重复）。
+    key: `${index}`,
+    kind: item.kind === "video" ? "video" : "image",
+    url: typeof item.url === "string" ? item.url : "",
+    thumb: typeof item.thumb === "string" ? item.thumb : "",
+    md5: typeof item.md5 === "string" && item.md5 ? item.md5 : "",
+    cached: item.cached === true,
+    // 只有侧车说「本机真有这份文件」时才有：URL 由侧车自己给（`/api/wechat-live/sns-media`）。
+    // 这一版恒为 `''`，页面于是画「未缓存」——升级点只有 `vyra_sns.judge_media` 一处。
+    src: item.cached === true && typeof item.src === "string" ? item.src : ""
+  }));
+}
+function normalizeLocation(location) {
+  if (!location || typeof location !== "object") return null;
+  const pick = (key) => isText(location[key]) ? location[key].trim() : "";
+  const title = pick("poiName") || pick("city") || pick("label") || pick("country");
+  const detail = pick("poiAddress");
+  const lat = Number(location.latitude);
+  const lng = Number(location.longitude);
+  const coords = Number.isFinite(lat) && Number.isFinite(lng) && (lat || lng) ? `${lat.toFixed(4)}, ${lng.toFixed(4)}` : "";
+  if (!title && !detail && !coords) return null;
+  return { title: title || detail, detail: title ? detail : "", coords };
+}
+function postAge(seconds, now = Date.now() / 1e3) {
+  if (!Number.isFinite(seconds) || seconds <= 0) return "";
+  const gap = Number(now) - seconds;
+  if (gap < 60) return "\u521A\u521A";
+  if (gap < 3600) return `${Math.floor(gap / 60)} \u5206\u949F\u524D`;
+  const day = dayText(seconds);
+  if (day === dayText(now)) return `\u4ECA\u5929 ${clockText(seconds)}`;
+  return `${day} ${clockText(seconds)}`;
+}
+function mergePosts(current2, incoming) {
+  const out = Array.isArray(current2) ? current2.slice() : [];
+  const seen = new Set(out.map((post) => post.key));
+  for (const post of Array.isArray(incoming) ? incoming : []) {
+    if (!post || seen.has(post.key)) continue;
+    seen.add(post.key);
+    out.push(post);
+  }
+  return out;
+}
+function skippedNote2(skipped, scope = "all") {
+  const count = Number(skipped) || 0;
+  if (count <= 0) return "";
+  const where = scope === "all" ? "\u8FD9\u4E2A\u5FAE\u4FE1\u53F7\u7684\u670B\u53CB\u5708" : "\u8FD9\u6B21\u7B5B\u9009\u5230\u7684\u8303\u56F4\u91CC";
+  return `\u53E6\u6709 ${count} \u6761${where}\u65E0\u6CD5\u89E3\u6790\uFF08\u672C\u5730\u5E93\u91CC\u7684\u8BB0\u5F55\u683C\u5F0F\u8BA4\u4E0D\u51FA\u6765\uFF09\uFF0C\u6240\u4EE5\u8FD9\u91CC\u6CA1\u6709\u5B83\u4EEC\u3002`;
+}
+function countNote({ shown, total, hasMore }) {
+  const count = Number(shown) || 0;
+  if (count === 0) return "";
+  const known = Number.isSafeInteger(total) && total >= count;
+  if (hasMore) return `\u5DF2\u663E\u793A ${count} \u6761 \xB7 \u8FD8\u6709\u66F4\u591A`;
+  return known ? `\u5DF2\u663E\u793A ${count} \u6761 \xB7 \u5230\u5E95\u4E86\uFF08\u8FD9\u6B21\u7B5B\u51FA\u6765\u5171 ${total} \u6761\uFF09` : `\u5DF2\u663E\u793A ${count} \u6761 \xB7 \u5230\u5E95\u4E86`;
+}
+function emptyReason2(state) {
+  if (!state?.account) return "no-account";
+  if (state.status === "error") {
+    const err = state.error;
+    const code = typeof err?.code === "string" ? err.code : "";
+    const carried = typeof err?.error_code === "string" ? err.error_code : "";
+    const effective = carried && (!code || code === "tool_error") ? carried : code;
+    if (effective === "env_not_ready") return "env";
+    if (effective === "db_error" || effective === "not_ready") return "db";
+    return "error";
+  }
+  if (state.status !== "ready") return "loading";
+  if (state.count > 0) return "ready";
+  if (state.filtered) return "no-match";
+  if ((Number(state.skipped) || 0) > 0) return "error";
+  return "no-posts";
+}
+function emptyView2(state) {
+  const reason = emptyReason2(state);
+  if (reason === "ready") return null;
+  const skipped = Number(state?.skipped) || 0;
+  if (reason === "no-account") {
+    return { reason, title: "\u8FD8\u6CA1\u6709\u53EF\u4EE5\u770B\u7684\u5FAE\u4FE1\u8D26\u53F7", hint: "\u5148\u6253\u5F00\u5FAE\u4FE1\u5E76\u767B\u5F55\u3002", detail: "" };
+  }
+  if (reason === "loading") {
+    return { reason, title: "\u6B63\u5728\u8BFB\u53D6\u670B\u53CB\u5708\u2026", hint: "", detail: "" };
+  }
+  if (reason === "no-match") {
+    return {
+      reason,
+      title: "\u8FD9\u4E9B\u6761\u4EF6\u4E0B\u6CA1\u6709\u670B\u53CB\u5708",
+      hint: "\u6362\u4E00\u4E2A\u4EBA\u3001\u6362\u4E2A\u5173\u952E\u8BCD\uFF0C\u6216\u8005\u628A\u65F6\u95F4\u8303\u56F4\u653E\u5BBD\uFF08\u6BD4\u5982\u300C\u8FD1 30 \u5929\u300D\uFF09\u3002",
+      detail: ""
+    };
+  }
+  if (reason === "error" && skipped > 0 && state?.status === "ready") {
+    return {
+      reason: "error",
+      title: "\u670B\u53CB\u5708\u8BB0\u5F55\u4E00\u6761\u90FD\u8BFB\u4E0D\u51FA\u6765",
+      hint: "\u672C\u5730\u5E93\u91CC\u7684\u8BB0\u5F55\u683C\u5F0F\u8BA4\u4E0D\u51FA\u6765\uFF08\u53EF\u80FD\u662F\u8FD8\u6CA1\u9002\u914D\u7684\u5FAE\u4FE1\u7248\u672C\uFF09\u3002\u628A\u4E0B\u9762\u7684\u6570\u5B57\u53CD\u9988\u7ED9\u5F00\u53D1\u8005\u3002",
+      detail: `\u5171 ${skipped} \u6761\u8BB0\u5F55\u89E3\u6790\u5931\u8D25\u3002`
+    };
+  }
+  const copy = EMPTY_COPY2[reason] ?? EMPTY_COPY2.error;
+  const detail = reason === "env" || reason === "db" || reason === "error" ? String(state?.error?.message ?? state?.error ?? "").trim() : "";
+  return { reason, title: copy.title, hint: copy.hint, detail };
+}
+function snsUsernames2(rows) {
+  const list = Array.isArray(rows) ? rows : [];
+  return list.filter((row) => row && typeof row === "object" && isText(row.username)).map((row) => ({
+    username: row.username.trim(),
+    name: isText(row.name) && row.name.trim() !== row.username.trim() ? row.name.trim() : "\u672A\u547D\u540D",
+    posts: Number.isFinite(row.posts) && row.posts > 0 ? Math.floor(row.posts) : 0
+  }));
+}
+
+// src/live/components/media-grid.js
+function gridColumns(count) {
+  const n = Number(count) || 0;
+  if (n <= 1) return 1;
+  if (n === 2) return 2;
+  if (n === 4) return 2;
+  return 3;
+}
+function gridLayout(count) {
+  const n = Number(count) || 0;
+  if (n <= 0) return "none";
+  if (n <= 4) return String(n);
+  return "many";
+}
+function PlaceholderTile({ label = MEDIA_PLACEHOLDER_LABEL, video = false }) {
+  return h(
+    "span",
+    {
+      className: "wl-grid-placeholder",
+      "data-media-state": "placeholder",
+      "aria-hidden": true
+    },
+    video ? h("span", { className: "wl-grid-play" }, "\u25B6") : null,
+    h("span", { className: "wl-grid-placeholder-label" }, label)
+  );
+}
+function MediaTile2({ item, video = false, onOpen }) {
+  const isVideo = video || item?.kind === "video";
+  const src = item?.src ?? "";
+  if (src) {
+    return h("button", {
+      type: "button",
+      className: "wl-grid-tile",
+      "data-media-kind": "image",
+      "data-media-state": "cached",
+      title: "\u770B\u5927\u56FE",
+      onClick: () => onOpen?.(item)
+    }, h("img", { className: "wl-grid-image", src, alt: "\u670B\u53CB\u5708\u56FE\u7247", loading: "lazy" }));
+  }
+  return h(
+    "span",
+    {
+      className: "wl-grid-tile",
+      "data-media-kind": isVideo ? "video" : "image",
+      "data-media-state": "placeholder"
+    },
+    h(PlaceholderTile, { video: isVideo }),
+    isVideo ? h("span", { className: "wl-grid-kind" }, "\u89C6\u9891") : null
+  );
+}
+function MediaGrid2({ media, video = false, onOpen }) {
+  const items = Array.isArray(media) ? media : [];
+  if (items.length === 0) return null;
+  const columns = gridColumns(items.length);
+  return h(
+    "div",
+    {
+      className: "wl-grid",
+      "data-layout": gridLayout(items.length),
+      "data-columns": String(columns),
+      role: "group",
+      "aria-label": `${items.length} \u5F20\u5A92\u4F53`
+    },
+    items.map((item) => h(MediaTile2, {
+      key: item.key ?? String(item.index),
+      item,
+      video: video && items.length === 1,
+      onOpen
+    }))
+  );
+}
+
+// src/live/components/sns-feed.js
+function TimeLine({ post }) {
+  const text = post.newness || `${post.dayLabel} ${post.timeLabel}`.trim();
+  if (!text) return null;
+  return h("span", { className: "wl-sns-time", title: `${post.dayLabel} ${post.timeLabel}`.trim() }, text);
+}
+function LocationLine({ location }) {
+  if (!location) return null;
+  return h(
+    "p",
+    { className: "wl-sns-location" },
+    h("span", { className: "wl-sns-location-pin", "aria-hidden": true }, "\u2316"),
+    h("span", { className: "wl-sns-location-title" }, location.title),
+    location.detail ? h("span", { className: "wl-sns-location-detail" }, location.detail) : null,
+    location.coords ? h("span", { className: "wl-sns-location-coords" }, location.coords) : null
+  );
+}
+function LikesLine({ likes }) {
+  if (!Array.isArray(likes) || likes.length === 0) return null;
+  return h(
+    "p",
+    { className: "wl-sns-likes" },
+    h("span", { className: "wl-sns-likes-heart", "aria-hidden": true }, "\u2665"),
+    h("span", { className: "wl-sns-likes-names" }, likes.join("\u3001"))
+  );
+}
+function CommentsList({ comments }) {
+  if (!Array.isArray(comments) || comments.length === 0) return null;
+  return h(
+    "ul",
+    { className: "wl-sns-comments", "aria-label": "\u8BC4\u8BBA" },
+    comments.map((comment) => h(
+      "li",
+      {
+        key: comment.id || `${comment.nickname}\0${comment.content}`,
+        className: "wl-sns-comment"
+      },
+      h("span", { className: "wl-sns-comment-name" }, `${comment.nickname}\uFF1A`),
+      h("span", { className: "wl-sns-comment-text" }, comment.content)
+    ))
+  );
+}
+function PostCard({ post, onOpenMedia }) {
+  const video = post.type === 15;
+  return h(
+    "div",
+    {
+      className: "wl-sns-post",
+      "data-tid": post.tid,
+      "data-username": post.username,
+      "data-type": String(post.type)
+    },
+    h(
+      "header",
+      { className: "wl-sns-head" },
+      Avatar({ name: post.name === "\u672A\u547D\u540D" ? post.username : post.name, talker: post.username }),
+      h(
+        "div",
+        { className: "wl-sns-who" },
+        h(
+          "span",
+          { className: "wl-sns-name", title: post.username === post.name ? post.name : `${post.name}\uFF08${post.username}\uFF09` },
+          post.name
+        ),
+        h(TimeLine, { post }),
+        post.typeLabel ? h("span", { className: "wl-sns-kind" }, post.typeLabel) : null
+      )
+    ),
+    post.text ? h("p", { className: "wl-sns-text" }, post.text) : null,
+    h(MediaGrid2, { media: post.media, video, onOpen: onOpenMedia }),
+    post.media.length > 0 && post.media.every((item) => !item.cached) ? h("p", { className: "wl-sns-media-note" }, MEDIA_PLACEHOLDER_HINT) : null,
+    h(LocationLine, { location: post.location }),
+    h(LikesLine, { likes: post.likes }),
+    h(CommentsList, { comments: post.comments })
+  );
+}
+function PostSlot({ post, onOpenMedia }) {
+  return PostCard({ post, onOpenMedia });
+}
+function FeedBody({ account, feed, filtered, onRetry }) {
+  const view = emptyView2({
+    status: feed.status,
+    error: feed.error,
+    account,
+    count: feed.posts.length,
+    skipped: feed.skipped,
+    filtered
+  });
+  if (view === null) {
+    return h(
+      "div",
+      { className: "wl-sns-feed", role: "feed", "aria-label": "\u670B\u53CB\u5708" },
+      feed.posts.map((post) => h(PostSlot, { key: post.key, post }))
+    );
+  }
+  if (view.reason === "error") {
+    return h(FailureReport, {
+      error: feed.error ?? { code: "internal_error", message: view.detail || view.title },
+      onRetry,
+      className: "wl-report-inline",
+      title: view.title
+    });
+  }
+  return h(
+    "div",
+    { className: "wl-res-empty", "data-reason": view.reason },
+    h(EmptyState, { text: view.title, hint: view.hint }),
+    view.detail ? h("p", { className: "wl-res-detail" }, view.detail) : null,
+    view.reason === "env" || view.reason === "db" || view.reason === "no-match" ? h("button", { type: "button", className: "wl-button", onClick: onRetry }, "\u91CD\u8BD5") : null
+  );
+}
+
+// src/live/pages/sns/index.js
+var INITIAL_CUSTOM2 = { start: "", end: "", error: null };
+var INITIAL_FEED = {
+  status: "idle",
+  posts: [],
+  total: null,
+  cursor: 0,
+  hasMore: false,
+  skipped: 0,
+  error: null,
+  loadingMore: false,
+  moreError: null
+};
+function useFeed(account, query) {
+  const [rawState, setState] = useState();
+  const state = settle(rawState, INITIAL_FEED);
+  const [reloadAt, setReloadAt] = useState(0);
+  const generation = useRefState(0);
+  const names = Array.isArray(query?.usernames) ? query.usernames : [];
+  const keyword = query?.keyword ?? "";
+  const range = query?.range ?? null;
+  const start = range?.start ?? null;
+  const end = range?.end ?? null;
+  const namesKey = names.join("\0");
+  useEffect(() => {
+    generation.current += 1;
+    const mine = generation.current;
+    if (!account || start === null || end === null) {
+      setState(INITIAL_FEED);
+      return void 0;
+    }
+    const controller = new AbortController();
+    setState({ ...INITIAL_FEED, status: "loading" });
+    void (async () => {
+      try {
+        const page = await snsTimeline(account, {
+          usernames: namesKey ? namesKey.split("\0") : [],
+          keyword,
+          since: start,
+          until: end,
+          limit: PAGE_SIZE3,
+          signal: controller.signal
+        });
+        if (controller.signal.aborted || mine !== generation.current) return;
+        setState({
+          status: "ready",
+          posts: snsPosts(page?.posts),
+          total: Number.isSafeInteger(page?.total) ? page.total : null,
+          cursor: page?.posts?.length ?? 0,
+          hasMore: page?.hasMore === true,
+          skipped: Number.isFinite(page?.skipped) ? page.skipped : 0,
+          error: null,
+          loadingMore: false,
+          moreError: null
+        });
+      } catch (err) {
+        if (err?.name === "AbortError" || mine !== generation.current) return;
+        setState({ ...INITIAL_FEED, status: "error", error: err });
+      }
+    })();
+    return () => controller.abort();
+  }, [account, namesKey, keyword, start, end, reloadAt]);
+  const reload = useCallback(() => setReloadAt((at) => at + 1), []);
+  const loadMore = useCallback(async () => {
+    if (!account || start === null || end === null) return;
+    const current2 = state;
+    if (current2.status !== "ready" || current2.loadingMore || !current2.hasMore) return;
+    const mine = generation.current;
+    setState((previous) => {
+      const now = settle(previous, INITIAL_FEED);
+      return now.status === "ready" ? { ...now, loadingMore: true, moreError: null } : now;
+    });
+    try {
+      const page = await snsTimeline(account, {
+        usernames: namesKey ? namesKey.split("\0") : [],
+        keyword,
+        since: start,
+        until: end,
+        limit: PAGE_SIZE3,
+        offset: current2.cursor
+      });
+      if (mine !== generation.current) return;
+      const fresh = snsPosts(page?.posts);
+      setState((previous) => {
+        const now = settle(previous, INITIAL_FEED);
+        if (now.status !== "ready") return now;
+        return {
+          ...now,
+          posts: mergePosts(now.posts, fresh),
+          // 游标按**取回来几条**往前走（不是按 `posts.length`）：被去重掉的那几条不能让它原地踏步。
+          cursor: now.cursor + fresh.length,
+          hasMore: page?.hasMore === true && fresh.length > 0,
+          // 整库的解析失败数**不跟着翻页变**（它是同一个账号的同一个数）；这里只把它接住，
+          // 免得第二次请求万一没带 `skipped`，页面上的「N 条无法解析」被抹掉。
+          skipped: Number.isFinite(page?.skipped) ? page.skipped : now.skipped,
+          total: Number.isSafeInteger(page?.total) ? page.total : now.total,
+          loadingMore: false,
+          moreError: null
+        };
+      });
+    } catch (err) {
+      if (mine !== generation.current) return;
+      setState((previous) => {
+        const now = settle(previous, INITIAL_FEED);
+        return now.status === "ready" ? { ...now, loadingMore: false, moreError: err } : now;
+      });
+    }
+  }, [account, namesKey, keyword, start, end, state]);
+  return { ...state, reload, loadMore };
+}
+function FriendFilter({ people, picked, onToggle, status, error, onRetry }) {
+  if (status === "error") {
+    return h(
+      "div",
+      { className: "wl-sns-people", "data-status": "error" },
+      h("span", { className: "wl-toolbar-note" }, `\u8BFB\u4E0D\u5230\u597D\u53CB\u540D\u5355\uFF1A${String(error?.message ?? error ?? "")}`),
+      h("button", { type: "button", className: "wl-button", onClick: onRetry }, "\u91CD\u8BD5")
+    );
+  }
+  if (status !== "ready") {
+    return h(
+      "div",
+      { className: "wl-sns-people", "data-status": status ?? "loading" },
+      h("span", { className: "wl-toolbar-note" }, "\u6B63\u5728\u8BFB\u53D6\u597D\u53CB\u540D\u5355\u2026")
+    );
+  }
+  const chosen = new Set(picked);
+  return h(
+    "div",
+    { className: "wl-contacts-chips wl-sns-people", role: "group", "aria-label": "\u6309\u597D\u53CB\u7B5B\u9009" },
+    h("button", {
+      key: "__all__",
+      type: "button",
+      className: "wl-chip",
+      "data-username": "",
+      "aria-pressed": chosen.size === 0 ? "true" : "false",
+      onClick: () => onToggle(null)
+    }, "\u5168\u90E8"),
+    people.map((person) => h(
+      "button",
+      {
+        key: person.username,
+        type: "button",
+        className: "wl-chip",
+        "data-username": person.username,
+        title: person.username,
+        "aria-pressed": chosen.has(person.username) ? "true" : "false",
+        onClick: () => onToggle(person.username)
+      },
+      h("span", { className: "wl-chip-label" }, person.name),
+      person.posts > 0 ? h("span", { className: "wl-chip-count" }, String(person.posts)) : null
+    ))
+  );
+}
+function KeywordBox({ value, onSearch }) {
+  const [raw, setRaw] = useState();
+  const draft = typeof raw === "string" ? raw : value;
+  const submit = () => onSearch(String(draft ?? "").trim());
+  return h(
+    "div",
+    { className: "wl-sns-keyword" },
+    h("input", {
+      className: "wl-search-input",
+      type: "search",
+      placeholder: "\u627E\u6B63\u6587\u91CC\u7684\u8BCD",
+      "aria-label": "\u670B\u53CB\u5708\u5173\u952E\u8BCD",
+      value: draft,
+      onChange: (event) => setRaw(event.target.value),
+      onKeyDown: (event) => {
+        if (event.key === "Enter") submit();
+      }
+    }),
+    h("button", { type: "button", className: "wl-button", "data-action": "search", onClick: submit }, "\u627E")
+  );
+}
+function Footer({ feed, onLoadMore }) {
+  if (feed.status !== "ready") return null;
+  if (feed.loadingMore) {
+    return h("div", { className: "wl-sns-footer", "data-state": "loading" }, "\u6B63\u5728\u8BFB\u53D6\u66F4\u591A\u670B\u53CB\u5708\u2026");
+  }
+  if (feed.moreError) {
+    return h(
+      "div",
+      { className: "wl-sns-footer", "data-state": "error" },
+      h(FailureReport, {
+        error: feed.moreError,
+        onRetry: onLoadMore,
+        retryLabel: "\u91CD\u8BD5\u8BFB\u53D6\u66F4\u591A",
+        className: "wl-report-inline",
+        title: "\u6CA1\u80FD\u8BFB\u5230\u66F4\u591A\u670B\u53CB\u5708"
+      })
+    );
+  }
+  if (feed.hasMore) {
+    return h(
+      "div",
+      { className: "wl-sns-footer", "data-state": "more" },
+      h(
+        "button",
+        { type: "button", className: "wl-button", "data-action": "load-more", onClick: onLoadMore },
+        "\u52A0\u8F7D\u66F4\u591A"
+      )
+    );
+  }
+  return feed.posts.length > 0 ? h("div", { className: "wl-sns-footer", "data-state": "end" }, "\u6CA1\u6709\u66F4\u65E9\u7684\u670B\u53CB\u5708\u4E86") : null;
+}
+function Component4() {
+  const account = useAccount();
+  const mountNow = useRefState(0);
+  if (!mountNow.current) mountNow.current = Date.now();
+  const now = mountNow.current;
+  const [applied, setApplied] = useState();
+  const current2 = settle(applied, null);
+  const preset = current2?.preset ?? "today";
+  const range = current2?.range ?? resolveRange("today", { now });
+  const [rawCustom, setCustom] = useState();
+  const custom = settle(rawCustom, INITIAL_CUSTOM2);
+  const [rawCustomMode, setCustomMode] = useState();
+  const customMode = rawCustomMode === true;
+  const [rawPicked, setPicked] = useState();
+  const picked = Array.isArray(rawPicked) ? rawPicked : [];
+  const [rawKeyword, setKeyword] = useState();
+  const keyword = typeof rawKeyword === "string" ? rawKeyword : "";
+  const [rawPeople, setPeople] = useState();
+  const peopleState = settle(rawPeople, { status: "idle", people: [], error: null });
+  const [peopleReload, setPeopleReload] = useState(0);
+  useEffect(() => {
+    if (!account.active) {
+      setPeople({ status: "idle", people: [], error: null });
+      return void 0;
+    }
+    const controller = new AbortController();
+    setPeople({ status: "loading", people: [], error: null });
+    void (async () => {
+      try {
+        const rows = await snsUsernames(account.active, { signal: controller.signal });
+        if (controller.signal.aborted) return;
+        setPeople({ status: "ready", people: snsUsernames2(rows), error: null });
+      } catch (err) {
+        if (err?.name === "AbortError") return;
+        setPeople({ status: "error", people: [], error: err });
+      }
+    })();
+    return () => controller.abort();
+  }, [account.active, peopleReload]);
+  const query = { usernames: picked, keyword, range };
+  const feed = useFeed(account.active, query);
+  const pickPreset = useCallback((next) => {
+    if (!PRESET_LABELS[next]) return;
+    if (next === "custom") {
+      setCustomMode(true);
+      setCustom((previous) => {
+        const base = settle(previous, INITIAL_CUSTOM2);
+        return base.start && base.end ? base : { start: base.start || range.startDay, end: base.end || range.endDay, error: null };
+      });
+      return;
+    }
+    setCustomMode(false);
+    setApplied({ preset: next, range: resolveRange(next, { now }) });
+  }, [now, range.startDay, range.endDay]);
+  const editCustom = useCallback((next) => {
+    setCustom({ start: next?.start ?? "", end: next?.end ?? "", error: null });
+  }, []);
+  const applyCustom = useCallback((next) => {
+    try {
+      const resolved = resolveRange("custom", { now, customStart: next?.start, customEnd: next?.end });
+      setCustom({ start: next?.start ?? "", end: next?.end ?? "", error: null });
+      setApplied({ preset: "custom", range: resolved });
+    } catch (err) {
+      setCustom({
+        start: next?.start ?? "",
+        end: next?.end ?? "",
+        error: `\u8FD9\u4E24\u4E2A\u65E5\u671F\u7528\u4E0D\u4E86\uFF1A${String(err?.message ?? err)}`
+      });
+    }
+  }, [now]);
+  const toggleFriend = useCallback((username) => {
+    if (username === null) {
+      setPicked([]);
+      return;
+    }
+    setPicked((previous) => {
+      const list = Array.isArray(previous) ? previous.slice() : [];
+      const at = list.indexOf(username);
+      if (at >= 0) list.splice(at, 1);
+      else list.push(username);
+      return list;
+    });
+  }, []);
+  const searchKeyword = useCallback((next) => setKeyword(String(next ?? "").trim()), []);
+  const filtered = picked.length > 0 || keyword !== "";
+  const shown = feed.posts.length;
+  const note = feed.status === "ready" ? countNote({ shown, total: feed.total ?? null, hasMore: feed.hasMore }) : "";
+  const skipped = feed.status === "ready" ? skippedNote2(feed.skipped) : "";
+  const nearBottom = useRefState(false);
+  const onScroll = useCallback((event) => {
+    const node = event?.currentTarget ?? event?.target;
+    if (!node || typeof node.scrollTop !== "number") return;
+    const rest = (node.scrollHeight ?? 0) - node.scrollTop - (node.clientHeight ?? 0);
+    if (rest > 320) {
+      nearBottom.current = false;
+      return;
+    }
+    if (nearBottom.current) return;
+    nearBottom.current = true;
+    void feed.loadMore();
+  }, [feed]);
+  return h(
+    "div",
+    { className: "wl-sns" },
+    h(AccountBar, {
+      accounts: account.accounts,
+      active: account.active,
+      error: account.status === "error" ? account.error?.message ?? String(account.error) : null,
+      onPick: account.pick
+    }),
+    h(
+      "div",
+      { className: "wl-res-toolbar wl-sns-toolbar" },
+      h(TimeRangePicker, {
+        preset,
+        customMode,
+        custom,
+        onPreset: pickPreset,
+        onCustom: editCustom,
+        onApply: applyCustom,
+        label: `${PRESET_LABELS[preset] ?? ""} \xB7 ${range.startDay} \u2013 ${range.endDay}`
+      }),
+      h(KeywordBox, { value: keyword, onSearch: searchKeyword })
+    ),
+    h(FriendFilter, {
+      people: peopleState.people,
+      picked,
+      onToggle: toggleFriend,
+      status: peopleState.status,
+      error: peopleState.error,
+      onRetry: () => setPeopleReload((at) => at + 1)
+    }),
+    note ? h("p", { className: "wl-res-count", "data-shown": String(shown) }, note) : null,
+    skipped ? h("p", { className: "wl-res-skipped", "data-skipped": String(feed.skipped) }, skipped) : null,
+    h(
+      "div",
+      { className: "wl-sns-body", "data-status": feed.status, onScroll },
+      h(FeedBody, {
+        account: account.active,
+        feed,
+        filtered,
+        onRetry: feed.reload
+      }),
+      h(Footer, { feed, onLoadMore: feed.loadMore })
+    )
+  );
+}
+
 // page-registry:wechat-live:page-components
 var components = {
   "chat": chat_exports,
   "contacts": contacts_exports,
-  "resources": resources_exports
+  "resources": resources_exports,
+  "sns": sns_exports
 };
 
 // src/live/shell/registry.js
@@ -3807,8 +4652,8 @@ function placeholder(label) {
 }
 function lazyPage(id, label) {
   function Page() {
-    const Component4 = pageComponent(id) ?? placeholderFor(id, label);
-    return h(Component4, null);
+    const Component5 = pageComponent(id) ?? placeholderFor(id, label);
+    return h(Component5, null);
   }
   Page.displayName = `WechatLivePage(${id})`;
   return Page;
@@ -4003,17 +4848,17 @@ function registerLive(ctx, track) {
 }
 
 // src/settings/index.js
-var import_react27 = __toESM(require("react"), 1);
-var import_react28 = require("react");
+var import_react30 = __toESM(require("react"), 1);
+var import_react31 = require("react");
 
 // src/settings/distill.js
-var import_react21 = __toESM(require("react"), 1);
-var import_react22 = require("react");
+var import_react24 = __toESM(require("react"), 1);
+var import_react25 = require("react");
 
 // src/settings/ui.js
-var import_react19 = __toESM(require("react"), 1);
-var import_react20 = require("react");
-var h2 = import_react19.default.createElement;
+var import_react22 = __toESM(require("react"), 1);
+var import_react23 = require("react");
+var h2 = import_react22.default.createElement;
 var LIGHT_DIALOG = {
   colorScheme: "light",
   "--dsw-alias-bg-layer-1": "#ffffff",
@@ -4235,7 +5080,7 @@ function WechatMark() {
   );
 }
 function Avatar2({ account, talker, name, size = 28 }) {
-  const [failed, setFailed] = (0, import_react20.useState)(false);
+  const [failed, setFailed] = (0, import_react23.useState)(false);
   const letter = String(name || talker || "?").trim().slice(0, 1).toUpperCase();
   const src = `/api/wechat-local/avatar?account=${encodeURIComponent(account || "")}&talker=${encodeURIComponent(talker || "")}`;
   return h2(
@@ -4326,22 +5171,22 @@ function Modal({ open, title, onClose, footer, children }) {
 }
 
 // src/settings/distill.js
-var h3 = import_react21.default.createElement;
+var h3 = import_react24.default.createElement;
 function DistillView() {
-  const [accounts2, setAccounts] = (0, import_react22.useState)([]);
-  const [account, setAccount] = (0, import_react22.useState)("");
-  const [contactsByAccount, setContactsByAccount] = (0, import_react22.useState)({});
-  const [search2, setSearch] = (0, import_react22.useState)("");
-  const [picked, setPicked] = (0, import_react22.useState)(/* @__PURE__ */ new Set());
-  const [auto, setAuto] = (0, import_react22.useState)(false);
-  const [list, setList] = (0, import_react22.useState)(null);
-  const [scope, setScope] = (0, import_react22.useState)("self");
-  const [content, setContent] = (0, import_react22.useState)("");
-  const [meta, setMeta] = (0, import_react22.useState)(null);
-  const [busy, setBusy] = (0, import_react22.useState)("");
-  const [error, setError] = (0, import_react22.useState)("");
-  const [notice, setNotice] = (0, import_react22.useState)("");
-  const loadContacts = (0, import_react22.useCallback)(async (wxid) => {
+  const [accounts2, setAccounts] = (0, import_react25.useState)([]);
+  const [account, setAccount] = (0, import_react25.useState)("");
+  const [contactsByAccount, setContactsByAccount] = (0, import_react25.useState)({});
+  const [search2, setSearch] = (0, import_react25.useState)("");
+  const [picked, setPicked] = (0, import_react25.useState)(/* @__PURE__ */ new Set());
+  const [auto, setAuto] = (0, import_react25.useState)(false);
+  const [list, setList] = (0, import_react25.useState)(null);
+  const [scope, setScope] = (0, import_react25.useState)("self");
+  const [content, setContent] = (0, import_react25.useState)("");
+  const [meta, setMeta] = (0, import_react25.useState)(null);
+  const [busy, setBusy] = (0, import_react25.useState)("");
+  const [error, setError] = (0, import_react25.useState)("");
+  const [notice, setNotice] = (0, import_react25.useState)("");
+  const loadContacts = (0, import_react25.useCallback)(async (wxid) => {
     if (!wxid) return;
     try {
       const res = await call("contacts", { account: wxid });
@@ -4349,14 +5194,14 @@ function DistillView() {
     } catch {
     }
   }, []);
-  const loadList = (0, import_react22.useCallback)(async () => {
+  const loadList = (0, import_react25.useCallback)(async () => {
     try {
       setList(await call("distill.list"));
     } catch (err) {
       setError(String(err?.message ?? err));
     }
   }, []);
-  const loadContent = (0, import_react22.useCallback)(async (target) => {
+  const loadContent = (0, import_react25.useCallback)(async (target) => {
     setBusy("load");
     setError("");
     try {
@@ -4369,7 +5214,7 @@ function DistillView() {
       setBusy("");
     }
   }, []);
-  (0, import_react22.useEffect)(() => {
+  (0, import_react25.useEffect)(() => {
     let cancelled = false;
     void (async () => {
       try {
@@ -4529,8 +5374,8 @@ function DistillView() {
   };
   const profiles = list?.profiles ?? [];
   const currentLabel = scope === "self" ? `\u7528\u6237\u672C\u4EBA\uFF08${accountLabel(account)}\uFF09` : scope;
-  return import_react21.default.createElement(
-    import_react21.default.Fragment,
+  return import_react24.default.createElement(
+    import_react24.default.Fragment,
     null,
     h3(
       "section",
@@ -4709,28 +5554,28 @@ function DistillView() {
 }
 
 // src/settings/policy.js
-var import_react23 = __toESM(require("react"), 1);
-var import_react24 = require("react");
-var h4 = import_react23.default.createElement;
+var import_react26 = __toESM(require("react"), 1);
+var import_react27 = require("react");
+var h4 = import_react26.default.createElement;
 function PolicyModal({ open, onClose, onSaved }) {
-  const [accounts2, setAccounts] = (0, import_react24.useState)([]);
-  const [contactsByAccount, setContactsByAccount] = (0, import_react24.useState)({});
-  const [active, setActive] = (0, import_react24.useState)("");
-  const [drafts, setDrafts] = (0, import_react24.useState)({});
-  const [touched, setTouched] = (0, import_react24.useState)(/* @__PURE__ */ new Set());
-  const [checked, setChecked] = (0, import_react24.useState)(/* @__PURE__ */ new Set());
-  const [batchMode, setBatchMode] = (0, import_react24.useState)("draft");
-  const [pickerOpen, setPickerOpen] = (0, import_react24.useState)(false);
-  const [search2, setSearch] = (0, import_react24.useState)("");
-  const [pickerChecked, setPickerChecked] = (0, import_react24.useState)(/* @__PURE__ */ new Set());
-  const [loading, setLoading] = (0, import_react24.useState)(false);
-  const [saving, setSaving] = (0, import_react24.useState)(false);
-  const [error, setError] = (0, import_react24.useState)("");
+  const [accounts2, setAccounts] = (0, import_react27.useState)([]);
+  const [contactsByAccount, setContactsByAccount] = (0, import_react27.useState)({});
+  const [active, setActive] = (0, import_react27.useState)("");
+  const [drafts, setDrafts] = (0, import_react27.useState)({});
+  const [touched, setTouched] = (0, import_react27.useState)(/* @__PURE__ */ new Set());
+  const [checked, setChecked] = (0, import_react27.useState)(/* @__PURE__ */ new Set());
+  const [batchMode, setBatchMode] = (0, import_react27.useState)("draft");
+  const [pickerOpen, setPickerOpen] = (0, import_react27.useState)(false);
+  const [search2, setSearch] = (0, import_react27.useState)("");
+  const [pickerChecked, setPickerChecked] = (0, import_react27.useState)(/* @__PURE__ */ new Set());
+  const [loading, setLoading] = (0, import_react27.useState)(false);
+  const [saving, setSaving] = (0, import_react27.useState)(false);
+  const [error, setError] = (0, import_react27.useState)("");
   const draftOf = (key) => {
     const found = findDraftKey(drafts, key);
     return (found !== void 0 ? drafts[found] : void 0) ?? emptyDraft();
   };
-  const loadContacts = (0, import_react24.useCallback)(async (wxid) => {
+  const loadContacts = (0, import_react27.useCallback)(async (wxid) => {
     try {
       const res = await call("contacts", wxid ? { account: wxid } : {});
       if (res) setContactsByAccount((prev) => ({ ...prev, [wxid]: res }));
@@ -4739,7 +5584,7 @@ function PolicyModal({ open, onClose, onSaved }) {
       return void 0;
     }
   }, []);
-  const applyPolicy = (0, import_react24.useCallback)((wxid, policy) => {
+  const applyPolicy = (0, import_react27.useCallback)((wxid, policy) => {
     const rules = policy?.rules;
     const base = {
       defaultMode: rules?.default_mode === "ignore" ? "ignore" : "notify",
@@ -4747,7 +5592,7 @@ function PolicyModal({ open, onClose, onSaved }) {
     };
     return withTrustedRows(wxid, base);
   }, []);
-  (0, import_react24.useEffect)(() => {
+  (0, import_react27.useEffect)(() => {
     if (!open) return void 0;
     let cancelled = false;
     setLoading(true);
@@ -4788,7 +5633,7 @@ function PolicyModal({ open, onClose, onSaved }) {
     };
   }, [open, applyPolicy, loadContacts]);
   const current2 = draftOf(active);
-  const mutateCurrent = (0, import_react24.useCallback)((mutator) => {
+  const mutateCurrent = (0, import_react27.useCallback)((mutator) => {
     const key = active;
     setDrafts((prev) => {
       const found = findDraftKey(prev, key);
@@ -4805,7 +5650,7 @@ function PolicyModal({ open, onClose, onSaved }) {
       return prev.has(keyName) ? prev : new Set(prev).add(keyName);
     });
   }, [active]);
-  const setRows = (0, import_react24.useCallback)((updater) => {
+  const setRows = (0, import_react27.useCallback)((updater) => {
     mutateCurrent((draft) => ({ ...draft, rows: updater(draft.rows) }));
   }, [mutateCurrent]);
   const switchAccount = (wxid) => {
@@ -4825,7 +5670,7 @@ function PolicyModal({ open, onClose, onSaved }) {
     const self = contactsByAccount[wxid]?.self;
     return self?.name && self.name.toLowerCase() !== wxid.toLowerCase() ? self.name : "";
   };
-  const accountTabs = (0, import_react24.useMemo)(() => {
+  const accountTabs = (0, import_react27.useMemo)(() => {
     const out = [...accounts2];
     const seen = new Set(accounts2.map((account) => account.wxid.toLowerCase()));
     for (const key of Object.keys(drafts)) {
@@ -5135,13 +5980,13 @@ function policySummary(policy, wxid) {
   };
 }
 function PolicyView() {
-  const [status, setStatus] = (0, import_react24.useState)(null);
-  const [env, setEnv] = (0, import_react24.useState)(null);
-  const [accounts2, setAccounts] = (0, import_react24.useState)(null);
-  const [policy, setPolicy] = (0, import_react24.useState)(null);
-  const [open, setOpen] = (0, import_react24.useState)(false);
-  const [error, setError] = (0, import_react24.useState)("");
-  const load = (0, import_react24.useCallback)(async () => {
+  const [status, setStatus] = (0, import_react27.useState)(null);
+  const [env, setEnv] = (0, import_react27.useState)(null);
+  const [accounts2, setAccounts] = (0, import_react27.useState)(null);
+  const [policy, setPolicy] = (0, import_react27.useState)(null);
+  const [open, setOpen] = (0, import_react27.useState)(false);
+  const [error, setError] = (0, import_react27.useState)("");
+  const load = (0, import_react27.useCallback)(async () => {
     setError("");
     try {
       const nextStatus = await call("status");
@@ -5159,7 +6004,7 @@ function PolicyView() {
       setError(String(err?.message ?? err));
     }
   }, []);
-  (0, import_react24.useEffect)(() => {
+  (0, import_react27.useEffect)(() => {
     void load();
     const timer = setInterval(() => void call("status").then(setStatus).catch(() => void 0), 5e3);
     return () => clearInterval(timer);
@@ -5184,7 +6029,7 @@ function PolicyView() {
   const activeWxid = env?.active_account || accounts2?.active || accounts2?.accounts?.[0]?.wxid || "";
   const detail = policySummary(policy, activeWxid);
   return h4(
-    import_react23.default.Fragment,
+    import_react26.default.Fragment,
     null,
     h4(
       "section",
@@ -5351,9 +6196,9 @@ function PolicyView() {
 }
 
 // src/settings/status.js
-var import_react25 = __toESM(require("react"), 1);
-var import_react26 = require("react");
-var h5 = import_react25.default.createElement;
+var import_react28 = __toESM(require("react"), 1);
+var import_react29 = require("react");
+var h5 = import_react28.default.createElement;
 var DB_SOURCE_LABELS = {
   env: "\u73AF\u5883\u53D8\u91CF",
   ini: "\u5FAE\u4FE1\u8BBE\u7F6E",
@@ -5382,11 +6227,11 @@ function environmentLines(env, state) {
   };
 }
 function StatusView() {
-  const [status, setStatus] = (0, import_react26.useState)(null);
-  const [env, setEnv] = (0, import_react26.useState)(null);
-  const [error, setError] = (0, import_react26.useState)("");
-  const [busy, setBusy] = (0, import_react26.useState)("");
-  const refreshStatus = (0, import_react26.useCallback)(async () => {
+  const [status, setStatus] = (0, import_react29.useState)(null);
+  const [env, setEnv] = (0, import_react29.useState)(null);
+  const [error, setError] = (0, import_react29.useState)("");
+  const [busy, setBusy] = (0, import_react29.useState)("");
+  const refreshStatus = (0, import_react29.useCallback)(async () => {
     try {
       setStatus(await call("status"));
       setError("");
@@ -5394,7 +6239,7 @@ function StatusView() {
       setError(String(err?.message ?? err));
     }
   }, []);
-  const diagnose = (0, import_react26.useCallback)(async () => {
+  const diagnose = (0, import_react29.useCallback)(async () => {
     setBusy("check");
     setError("");
     try {
@@ -5407,7 +6252,7 @@ function StatusView() {
       setBusy("");
     }
   }, []);
-  (0, import_react26.useEffect)(() => {
+  (0, import_react29.useEffect)(() => {
     void diagnose();
     const timer = setInterval(refreshStatus, 5e3);
     return () => clearInterval(timer);
@@ -5583,9 +6428,9 @@ function StatusView() {
 }
 
 // src/settings/index.js
-var h6 = import_react27.default.createElement;
+var h6 = import_react30.default.createElement;
 function WechatPage() {
-  const [tab, setTab] = (0, import_react28.useState)("policy");
+  const [tab, setTab] = (0, import_react31.useState)("policy");
   return h6(
     "div",
     { "data-wechat-local-ui": "", style: S.page },

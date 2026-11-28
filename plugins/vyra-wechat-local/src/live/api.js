@@ -6,6 +6,8 @@
 //   `contacts(account, { refresh })` /
 //   `mediaIndex(account, { kind, since, until, limit, offset, talker })` /
 //   `deleteMedia(account, { talker, localId, ts })` /
+//   `snsTimeline(account, { usernames, keyword, since, until, limit, offset })` /
+//   `snsUsernames(account)` /
 //   `transcribe(account, { talker, localId, ts })` / `voiceModel(account, { action })` /
 //   `sendPreview(account, { talker, text })` / `sendConfirm(account, { talker, text })`。
 //
@@ -143,13 +145,63 @@ export function mediaIndex(account, { kind, since, until, limit, offset, talker,
 /**
  * 删掉一条媒体的本机缓存（`media.delete`）→ `{ removed, bytes, file }`。
  *
- * 参数只有定位用的 `talker` / `localId` / `ts`：删的一定是 `lib/live/media.js` 自己拼出来的
- * 那个缓存文件，微信的原图不动。`removed: false` 表示本来就没有（不是失败）。
+ * 参数只有定位用的 `talker` / `localId` / `ts`（+ 条目自己的 `kind`）：删的一定是
+ * `lib/live/media.js` 自己拼出来的那个缓存文件，微信的原图不动。`removed: false` 表示
+ * 本来就没有（不是失败）——**页面必须据此说「本来就没有」，不能说「已删掉」**。
+ *
+ * `kind` 不是可有可无的：缓存键里带着它（`…-image.png` / `…-video.mp4`），少了它就只会
+ * 去图片那一条上找，视频条目于是永远 `removed: false`（复审 C3）。
  */
-export function deleteMedia(account, { talker, localId, ts }, { signal } = {}) {
+export function deleteMedia(account, { talker, localId, ts, kind }, { signal } = {}) {
   const args = { account, talker, localId }
   if (Number.isFinite(ts) && ts > 0) args.ts = Math.floor(ts)
+  if (kind === 'image' || kind === 'video') args.kind = kind
   return liveRpc('media.delete', args, { signal })
+}
+
+/**
+ * 朋友圈时间线（`sns.timeline`）：按时间倒序的一页帖子，已挂赞/评论。
+ *
+ * 侧车已经筛好、排好、**过滤之后**切好页；这里只负责拼参数（空串 / 空数组 / 0 不进请求，
+ * 与页面上「不限」同义）。
+ *
+ * 返回 `{ posts, total, offset, limit, hasMore, skipped }`：
+ *   - `skipped` > 0 表示库里有记录但 XML 解析不了——页面必须说「N 条无法解析」，
+ *     **不许**把它并进「没有朋友圈」；
+ *   - `total` 是**过滤后**的条数（完整可信），`hasMore` 由侧车按它算。
+ *
+ * 失败抛 `LiveError`（`env_not_ready` / `db_error` …）：页面据此分清「微信没运行」
+ * 「朋友圈库打不开」「真的没有」。
+ *
+ * @param {string} account
+ * @param {{ usernames?: string[], keyword?: string, since?: number, until?: number,
+ *   limit?: number, offset?: number, signal?: AbortSignal }} [options]
+ */
+export function snsTimeline(account, { usernames, keyword, since, until, limit, offset, signal } = {}) {
+  const args = { account }
+  if (Array.isArray(usernames) && usernames.length > 0) args.usernames = usernames
+  if (typeof keyword === 'string' && keyword.trim()) args.keyword = keyword.trim()
+  if (Number.isSafeInteger(since) && since > 0) args.since = since
+  if (Number.isSafeInteger(until) && until > 0) args.until = until
+  if (Number.isSafeInteger(limit) && limit > 0) args.limit = limit
+  if (Number.isSafeInteger(offset) && offset > 0) args.offset = offset
+  return liveRpc('sns.timeline', args, { signal })
+}
+
+/**
+ * 发过朋友圈的人（`sns.usernames`）→ `Array<{username, name, posts}>`（按条数倒序）。
+ *
+ * 好友筛选条的数据源；**返回值是行数组**（与 `sessions()` 同一种解包：侧车的
+ * `{ usernames: [...] }` 在这里拆开，页面拿到的就是能直接 `map` 的数组）。
+ * 失败抛 `LiveError`（筛选条照实说「读不到」，不画空胶囊）。
+ */
+export async function snsUsernames(account, { signal } = {}) {
+  const view = await liveRpc('sns.usernames', { account }, { signal })
+  if (!view || typeof view !== 'object' || !Array.isArray(view.usernames)) {
+    // `ok:true` 却没有数组：认不出的形状，**不是**「没有人发过朋友圈」。
+    throw new Error(`朋友圈发布者不是 { usernames: [] }：${JSON.stringify(view)?.slice(0, 200)}`)
+  }
+  return view.usernames.filter((row) => row && typeof row === 'object')
 }
 
 /**

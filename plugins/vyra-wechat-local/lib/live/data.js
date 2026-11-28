@@ -25,7 +25,7 @@ import {
 } from './chat-ops.js'
 import { isErrorEnvelope } from './envelope.js'
 import { contactsFromCache, contactsView } from './contacts.js'
-import { CACHE_EXTS, cacheKeyOf, insideMediaRoot, mediaRoot, safeName } from './media.js'
+import { CACHE_EXTS, cacheKeyOf, insideMediaRoot, insideMediaRootReal, mediaRoot, talkerDir } from './media.js'
 
 /** 归档里消息的类型名（`stats.js` 的 `byType` 键）。 */
 export const MESSAGE_TYPES = ['text', 'image', 'video', 'voice', 'file', 'link', 'system', 'other']
@@ -350,17 +350,6 @@ const MEDIA_INDEX_KINDS = ['image', 'video']
 /** 删缓存时要试的后缀：与 `media.js` 的 `CACHE_EXTS` **是同一个数组**（那里导出）。 */
 const MEDIA_CACHE_EXTS = CACHE_EXTS
 
-/**
- * 一个会话的媒体缓存目录：`<媒体根>/<中和后的 talker>`。
- *
- * 与 `media.js` 内部的 `talkerDir` 完全相同（那边已导出）；这里再包一层只是为了让
- * 「删缓存」这一处**不依赖**未导出的内部函数。走 `safeName` 而不是原样拼：`../` 只会变成
- * 文件名的一部分，再经 `insideMediaRoot` 核对。
- */
-function mediaCacheDir(root, talker) {
-  return join(root, safeName(talker))
-}
-
 /** 侧车 `scanned` 里的计数：只认非负整数，其余（缺席 / 坏值）一律 0。 */
 function countOf(value) {
   return Number.isSafeInteger(value) && value >= 0 ? value : 0
@@ -418,6 +407,8 @@ function requireTalkerArg(talker) {
  * @param {object} [options.cache] 按账号的磁盘缓存（本任务不缓存消息体，留给 Task 6）
  * @param {string} [options.mediaDir] 媒体缓存根（**只给测试**）：缺省每次现拼
  *   `<live-cache>/<账号>/media`；给一个固定根之后所有账号共用它（测试里是一个临时目录）。
+ *   与 `createMedia({ cache: { root } })` 的注入点是**同一个含义**（都是媒体根，不再往里
+ *   拼 `media` 那一层），所以「用 A 落盘、用 B 删除」的端到端用例才证得了生产路径。
  * @param {(line: string) => void} [options.log]
  */
 export function createData({ sidecar, cache, mediaDir, log } = {}) {
@@ -869,20 +860,24 @@ export function createData({ sidecar, cache, mediaDir, log } = {}) {
   /**
    * 删掉一条媒体的**本机缓存**（资源浏览页的「删除缓存」）。
    *
-   * **这个 op 永远不接受一条路径。** 参数只有 `talker` + `localId`（+ `ts`），文件位置由
-   * `media.js` 的 `mediaRoot()` / `cacheKeyOf()` **自己拼**——与取图时拼的是同一套规则
-   * （`<live-cache>/<账号>/media/<中和后的 talker>/<key>.<ext>`），拼完再逐段核对仍在
-   * 媒体缓存根里面。请求里塞 `../`、盘符、绝对路径都只会被中和成文件名的一部分。
+   * **这个 op 永远不接受一条路径。** 参数只有 `talker` + `localId` + `ts`（+ 可选的 `kind`），
+   * 文件位置由 `media.js` 的 `mediaRoot()` / `talkerDir()` / `cacheKeyOf()` **自己拼**——与
+   * 取图时拼的是同一套规则（`<live-cache>/<账号>/media/<talker>-<哈希>/<key>.<ext>`），
+   * 拼完再核对仍在媒体缓存根里面。请求里塞 `../`、盘符、绝对路径都只会被中和成文件名的一部分。
+   *
+   * **`kind` 要跟着来**（复审 C3）：缓存键里有 `kind`，视频那份叫 `…-video.*`。硬写 `image`
+   * 会让「删视频的缓存」永远找不到文件，于是页面把「没删掉」报成「已删掉」。缺省仍然是
+   * `image`（视频本来就不进解密缓存，老调用方不受影响）。
    *
    * 为什么要删的是「我们自己的缓存」而不是微信的原图：`media.js` 里那份是从微信的 `.dat`
    * 解密出来的副产物，删了下次看会重新解密；微信的原图**一个字节都不动**。
    *
    * **没删到不算成功也不算出错**：文件本来就不在（从没看过、或已经被清掉）时回
-   * `{ removed: false }`，页面据实说「本来就没缓存」。磁盘真的删不掉（占用 / 没权限）
+   * `{ removed: false }`，页面据实说「本来就没有本地缓存」。磁盘真的删不掉（占用 / 没权限）
    * 才抛 `cache_delete_failed`。
    *
    * @param {string} account
-   * @param {{ talker: string, localId: number|string, ts?: number|string }} input
+   * @param {{ talker: string, localId: number|string, ts?: number|string, kind?: 'image'|'video' }} input
    * @returns {Promise<{removed: boolean, bytes: number, file: string|null}>}
    *   `file` 是**文件名**（不带目录）：出问题时用户能拿它去缓存目录里对，且不暴露绝对路径。
    */
@@ -900,12 +895,22 @@ export function createData({ sidecar, cache, mediaDir, log } = {}) {
     if (!Number.isFinite(rawTs) || rawTs < 0 || rawTs >= 1e12) {
       throw badArgs(`ts 必须是有限的 Unix 秒：${describe(input?.ts)}`, '把媒体索引那条的 time 原样传来。')
     }
+    // `undefined` / 缺省 = `image`（老调用方与非视频条目）；给了就必须是两种之一，**不猜**。
+    const rawKind = input?.kind === undefined || input?.kind === null || input?.kind === '' ? 'image' : input.kind
+    if (!MEDIA_INDEX_KINDS.includes(rawKind)) {
+      throw badArgs(
+        `kind 只能是 ${MEDIA_INDEX_KINDS.join(' / ')}（或不传 = image）：${describe(input?.kind)}`,
+        '把媒体索引那条的 kind 原样传来。',
+      )
+    }
     // 与取图同一个缓存键：`safeName(talker)-safeName(localId)-safeName(ts)-safeName(kind)`。
     // `localId` 已经确认是正整数、`ts` 是取整的秒，所以 safeName 对它们不改变任何字符。
-    const request = { talker, localId, ts: Math.floor(rawTs), kind: 'image' }
+    const request = { talker, localId, ts: Math.floor(rawTs), kind: rawKind }
     const root = fixedMediaDir ?? mediaRoot(who)
     const key = cacheKeyOf(request)
-    const dir = mediaCacheDir(root, talker)
+    // 目录**只能**来自 `media.js` 的 `talkerDir`：两处各写一遍 join，正是「写在一处、删在另一处」
+    // 那类漂移的温床（复审 C1 / C5）。
+    const dir = talkerDir(root, talker)
     if (!insideMediaRoot(root, dir)) {
       throw badArgs(
         `会话名拼出来的目录不在媒体缓存里，拒绝操作：${describe(talker)}`,
@@ -923,6 +928,12 @@ export function createData({ sidecar, cache, mediaDir, log } = {}) {
         continue
       }
       if (!stat.isFile()) continue
+      // 第三道，**按磁盘上的真路径**（复审 C4）：字符串上它还在根里，但如果 `<talker>/` 这一层
+      // 被换成了指向别处的目录联接 / 符号链接，`rm()` 会把根外面的文件删掉。
+      if (!(await insideMediaRootReal(root, file))) {
+        say(`media.delete: ${file} 的真路径不在媒体缓存里，拒绝删除`)
+        continue
+      }
       try {
         await rm(file, { force: false })
       } catch (err) {
@@ -1000,6 +1011,89 @@ export function createData({ sidecar, cache, mediaDir, log } = {}) {
     return { ...view, savedAt }
   }
 
+  /**
+   * 朋友圈时间线（`live_sns_timeline`）——朋友圈页的数据源。
+   *
+   * 侧车（`vendor/wechat/vyra_sns.py`，移植自 WeFlow `engine/sns.py`）已经按「好友 →
+   * 时间范围 → 关键词」筛过、按时间倒序排过、**过滤之后**切过页，并且只给这一页的帖子
+   * 挂了赞/评论。这里**不重排、不再筛**（两处各筛一遍，就会出现「页面显示的条数与
+   * `total` 对不上」），只做三件页面必须相信的事：
+   *
+   *   1. **`skipped` 是数，必须原样带出去**：库里有这行但 XML 解析不了，页面要说
+   *      「N 条无法解析」。把它吞掉，等于把「读不懂」伪装成「没有」。
+   *   2. **`ok:true` 却没有 `posts` 数组 → 抛**：那不是「0 条朋友圈」。
+   *   3. `hasMore` 只认侧车给的；没有就按 `offset + 这一页条数 < total` 算——页面靠它决定
+   *      要不要画「加载更多」。
+   *
+   * 媒体项**原样透传**（`{url, thumb, md5, kind, cached}`）：`cached` 是侧车
+   * `judge_media()` 说的「本机有没有这份文件」，页面那边 `lib/live/sns.js` 的
+   * `normalizeMedia` 只认显式的 `true`（这一版一条都不会是）。
+   *
+   * @param {string} account
+   * @param {{ usernames?: string[], keyword?: string, since?: number, until?: number,
+   *   limit?: number, offset?: number }} [input]
+   * @returns {Promise<{posts: Array<object>, total: number, offset: number, limit: number,
+   *   hasMore: boolean, skipped: number}>}
+   */
+  async function snsTimeline(account, input = {}) {
+    const who = requireAccount(account)
+    const source = input && typeof input === 'object' ? input : {}
+    const args = {}
+    if (Array.isArray(source.usernames)) {
+      const picked = source.usernames
+        .filter((name) => typeof name === 'string' && name.trim())
+        .map((name) => name.trim())
+      if (picked.length) args.usernames = picked
+    }
+    if (typeof source.keyword === 'string' && source.keyword.trim()) args.keyword = source.keyword.trim()
+    for (const [name, value] of [['since', source.since], ['until', source.until]]) {
+      if (value === undefined || value === null) continue
+      if (!Number.isSafeInteger(value) || value < 0) {
+        throw badArgs(`${name} 必须是整数 Unix 秒：${describe(value)}`, '用 lib/live/time-range.js 算出来的 start / end。')
+      }
+      if (value > 0) args[name] = value
+    }
+    const limit = optionalPositive('limit', source.limit)
+    if (limit !== undefined) args.limit = limit
+    const offset = optionalCount('offset', source.offset)
+    if (offset > 0) args.offset = offset
+
+    // 在途去重带上全部参数：两套筛选**不能**共用一次查询的结果（同一条 op 名）。
+    const { data: raw } = await call('sns.timeline', who, 'live_sns_timeline', args, '读取朋友圈')
+    if (!raw || typeof raw !== 'object' || !Array.isArray(raw.posts)) {
+      throw new TypeError(`朋友圈时间线不是 { posts: [] }：${describe(raw)}`)
+    }
+    const posts = raw.posts.filter((post) => post && typeof post === 'object')
+    const total = Number.isSafeInteger(raw.total) && raw.total >= 0 ? raw.total : posts.length
+    const at = Number.isSafeInteger(raw.offset) && raw.offset >= 0 ? raw.offset : offset
+    return {
+      posts,
+      total,
+      offset: at,
+      limit: Number.isSafeInteger(raw.limit) ? raw.limit : (limit ?? 0),
+      hasMore: typeof raw.hasMore === 'boolean' ? raw.hasMore : at + posts.length < total,
+      // 解析不了的条数：**0 也是答案**（这次全都读懂了），所以用 `countOf` 把坏值兜成 0。
+      skipped: countOf(raw.skipped),
+    }
+  }
+
+  /**
+   * 发过朋友圈的人（`live_sns_usernames`）——好友筛选条的候选。
+   *
+   * 失败照常抛（与整个门面同一条规矩）：筛选条读不出来时说「读不到」，不是画一排空胶囊。
+   *
+   * @param {string} account
+   * @returns {Promise<Array<{username: string, name: string, posts: number}>>}
+   */
+  async function snsUsernames(account) {
+    const who = requireAccount(account)
+    const { data: raw } = await call('sns.usernames', who, 'live_sns_usernames', {}, '读取朋友圈发布者')
+    if (!raw || typeof raw !== 'object' || !Array.isArray(raw.usernames)) {
+      throw new TypeError(`朋友圈发布者不是 { usernames: [] }：${describe(raw)}`)
+    }
+    return raw.usernames.filter((row) => row && typeof row === 'object')
+  }
+
   return {
     sessions,
     history,
@@ -1008,6 +1102,8 @@ export function createData({ sidecar, cache, mediaDir, log } = {}) {
     contacts,
     mediaIndex,
     deleteMedia,
+    snsTimeline,
+    snsUsernames,
     transcribe,
     voiceModel,
     sendPreview,

@@ -11,11 +11,19 @@
 //     这里必须把它翻成异常——返回 `[]` 就是「失败伪装成空结果」。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { createData, messageTypeOf, MESSAGE_TYPES } from '../../lib/live/data.js'
-import { cacheKeyOf, safeName } from '../../lib/live/media.js'
+import {
+  MEDIA_DIR,
+  cacheKeyOf,
+  createMedia,
+  mediaRoot,
+  safeName,
+  talkerDir,
+} from '../../lib/live/media.js'
+import { liveCacheDir } from '../../lib/live/paths.js'
 import { SidecarError } from '../../lib/sidecar.js'
 
 /** 侧车 `handle_call` 成功时的形状：`_ok(mid, _text(json.dumps(data)))`。 */
@@ -1014,47 +1022,122 @@ test('mediaIndex：两个不同的时间范围不会共用一次扫描（在途�
   assert.equal(sidecar.calls.length, 2, '不同的 since/until 必须是两次扫描')
 })
 
-/** 临时媒体缓存根（删缓存的测试不碰用户真正的 `~/.dsh`）。 */
+// ---------------------------------------------------------------------------
+// 删缓存（`media.delete` → `deleteMedia`）
+//
+// 这一组**只走真实的两条路**（复审 C1 / C7a）：
+//   - 落盘：`createMedia().resolve()` —— 生产里唯一会往缓存里写东西的地方；
+//   - 删除：`createData().deleteMedia()`。
+// 两个注入点（`createMedia({ cache: { root } })` 与 `createData({ mediaDir })`）是**同一个含义**
+// （媒体缓存根），所以「用 A 落盘、用 B 删掉」这条用例证的正是生产上那一份文件。
+// 以前这里手搭 `<root>/<safeName(talker)>/<key>.<ext>` 再去断言同一个拼法——那是在断言夹具
+// 自己，生产路径少一层账号也照样绿。
+// ---------------------------------------------------------------------------
+
+const PNG_1PX = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  'base64',
+)
+
+/** 临时媒体缓存根。 */
 function tempMediaDir() {
   return mkdtempSync(join(tmpdir(), 'wechat-live-delete-'))
 }
 
-/** 在某会话的缓存目录里放一份「已经解密过的图」。 */
-function plantCache(root, { talker = 'wxid_a', localId = 7, ts = 1_768_478_400, ext = 'jpg', bytes = Buffer.alloc(64, 1) } = {}) {
-  const dir = join(root, safeName(talker))
-  mkdirSync(dir, { recursive: true })
-  const file = join(dir, `${cacheKeyOf({ talker, localId, ts, kind: 'image' })}.${ext}`)
-  writeFileSync(file, bytes)
-  return file
+/** 取一次图用的最小侧车：`wechat_image_fetch` 永远回这张 1×1 PNG。 */
+function imageSidecar() {
+  return fakeSidecar({
+    wechat_image_fetch: () => textBlock({ ok: true, mime: 'image/png', data: PNG_1PX.toString('base64') }),
+  })
 }
 
-test('deleteMedia：删掉的是自己那份缓存文件，回 removed:true + 字节数 + 文件名（不给绝对路径）', async () => {
+const DELETE_ASK = { account: 'wxid_me', talker: 'wxid_a', localId: 7, ts: 1_768_478_400, kind: 'image' }
+
+/**
+ * 走**真实路径**落一份缓存：`createMedia().resolve()`，返回文件名（缓存真正落在哪儿由
+ * `media.js` 说了算，测试不拼它）。
+ */
+async function cacheOneImage(root, request = DELETE_ASK) {
+  const media = createMedia({ sidecar: imageSidecar(), cache: { root }, log: () => {} })
+  const hit = await media.resolve(request)
+  assert.equal(existsSync(hit.file), true, '夹具：取图之后缓存文件必须真的在磁盘上')
+  assert.ok(hit.file.startsWith(root), `夹具：缓存必须落在这个媒体根里（${hit.file} vs ${root}）`)
+  return hit.file
+}
+
+test('deleteMedia ⇄ createMedia 端到端：取过的那张图删掉之后真的不在磁盘上了', async () => {
   const root = tempMediaDir()
   try {
-    const file = plantCache(root, { bytes: Buffer.alloc(128, 7) })
-    // 生产里根来自 `liveCacheDir(account)`；测试经 `createData({ mediaDir })` 注入一个临时根。
-    const scoped = createData({ sidecar: fakeSidecar({}), cache: CACHE, mediaDir: root, log: () => {} })
-    assert.equal(existsSync(file), true)
-    const result = await scoped.deleteMedia('wxid_me', { talker: 'wxid_a', localId: 7, ts: 1_768_478_400 })
-    assert.deepEqual(result, { removed: true, bytes: 128, file: basename(file) })
-    assert.equal(existsSync(file), false, '文件要真的没了')
+    const file = await cacheOneImage(root)
+    // 生产里两边的根都是 `mediaRoot(account)`；测试把两边都指到同一个临时**媒体根**。
+    const data = createData({ sidecar: fakeSidecar({}), cache: CACHE, mediaDir: root, log: () => {} })
+    const result = await data.deleteMedia('wxid_me', DELETE_ASK)
+    assert.deepEqual(result, { removed: true, bytes: PNG_1PX.length, file: basename(file) })
+    assert.equal(existsSync(file), false, '取图落盘的那一份必须真的被删掉（不是删旁边一个空目录）')
     assert.doesNotMatch(result.file, /[\\/]/, '回给页面的只是文件名，不带目录')
+    // 再删一次：已经没有那份缓存了 —— 不是错误，也不是「删掉了」。
+    assert.deepEqual(await data.deleteMedia('wxid_me', DELETE_ASK), { removed: false, bytes: 0, file: null })
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
 })
 
-test('deleteMedia：本来就没有 → removed:false（不是错误，也不是「删掉了」）', async () => {
+test('deleteMedia：不注入根时走生产公式 —— 真的把一份缓存写进 mediaRoot 再删掉', async () => {
+  // 上一组用例证的是「注入的根两边一致」；这一条证的是**不注入**时也一致：删缓存找的根
+  // 与取图写的根都必须是 `media.js` 的 `mediaRoot(account)`（复审 C1：两处各写一遍 join，
+  // 正是「写在一处、删在另一处」的温床）。
+  //
+  // 桌面插件测试默认就换 profile：
+  const profile = mkdtempSync(join(tmpdir(), 'wechat-live-profile-'))
+  const previous = process.env.DSH_PROFILE_DIR
+  process.env.DSH_PROFILE_DIR = profile
+  try {
+    // 不注入任何根：两边都按生产公式现拼（`createMedia` 的 `rootOf` / `createData` 的 `mediaRoot`）。
+    const file = await cacheOneImage(mediaRoot('wxid_me'), { ...DELETE_ASK, ts: 2_000_000_000 })
+    assert.ok(file.startsWith(join(profile, 'wechat-local', 'live-cache')), `缓存必须落在临时 profile 里：${file}`)
+    const data = createData({ sidecar: fakeSidecar({}), cache: CACHE, log: () => {} })
+    const result = await data.deleteMedia('wxid_me', { ...DELETE_ASK, ts: 2_000_000_000 })
+    assert.equal(result.removed, true, '不注入根时也要删得到（两边是同一个根）')
+    assert.equal(existsSync(file), false)
+  } finally {
+    if (previous === undefined) delete process.env.DSH_PROFILE_DIR
+    else process.env.DSH_PROFILE_DIR = previous
+    rmSync(profile, { recursive: true, force: true })
+  }
+})
+
+test('deleteMedia：视频条目带上 kind —— 删的是那条视频的缓存，不是永远「本来就没有」', async () => {
   const root = tempMediaDir()
   try {
-    const scoped = createData({ sidecar: fakeSidecar({}), cache: CACHE, mediaDir: root, log: () => {} })
-    assert.deepEqual(
-      await scoped.deleteMedia('wxid_me', { talker: 'wxid_a', localId: 7, ts: 1 }),
-      { removed: false, bytes: 0, file: null },
-    )
+    // 视频本来不进解密缓存；可一旦缓存里**有**那条视频的字节（换个版本、或我们自己写进去的），
+    // 删缓存就该删到它。这里直接把那一份放在 `talkerDir()` 给出的位置（目录形状仍由 media.js 定）。
+    const dir = talkerDir(root, 'wxid_a')
+    mkdirSync(dir, { recursive: true })
+    const file = join(dir, `${cacheKeyOf({ ...DELETE_ASK, kind: 'video' })}.bin`)
+    writeFileSync(file, Buffer.alloc(32, 3))
+    const data = createData({ sidecar: fakeSidecar({}), cache: CACHE, mediaDir: root, log: () => {} })
+
+    // 不带 kind = 图片（与老调用方一致）：视频那份**不**该被动到。
+    assert.deepEqual(await data.deleteMedia('wxid_me', { talker: 'wxid_a', localId: 7, ts: 1_768_478_400 }), {
+      removed: false, bytes: 0, file: null,
+    })
+    assert.equal(existsSync(file), true, '删图片缓存不许碰视频那份')
+
+    const result = await data.deleteMedia('wxid_me', { ...DELETE_ASK, kind: 'video' })
+    assert.equal(result.removed, true, '带上 kind:video 之后必须删得到')
+    assert.equal(existsSync(file), false)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
+})
+
+test('deleteMedia：kind 只能是 image / video，别的值 bad_args（不猜）', async () => {
+  const data = createData({ sidecar: fakeSidecar({}), cache: CACHE, mediaDir: tempMediaDir(), log: () => {} })
+  await assert.rejects(() => data.deleteMedia('wxid_me', { ...DELETE_ASK, kind: 'audio' }), (err) => {
+    assert.equal(err.code, 'bad_args')
+    assert.match(err.message, /kind/)
+    return true
+  })
 })
 
 test('deleteMedia：只认定位参数 —— 请求里塞路径 / ../ 也删不到缓存根外面', async () => {
@@ -1063,16 +1146,15 @@ test('deleteMedia：只认定位参数 —— 请求里塞路径 / ../ 也删不
   try {
     const victim = join(outside, 'important.txt')
     writeFileSync(victim, 'do not delete')
-    const scoped = createData({ sidecar: fakeSidecar({}), cache: CACHE, mediaDir: root, log: () => {} })
-    // 各种想让它删别处的写法：全是 talker / ts，最终只会被中和成缓存文件名的片段。
+    const data = createData({ sidecar: fakeSidecar({}), cache: CACHE, mediaDir: root, log: () => {} })
     for (const talker of ['../../..', '..\\..\\..\\', outside, 'C:\\Windows\\System32']) {
-      const result = await scoped.deleteMedia('wxid_me', { talker, localId: 7, ts: 1_768_478_400 })
+      const result = await data.deleteMedia('wxid_me', { talker, localId: 7, ts: 1_768_478_400 })
       assert.equal(result.removed, false, `${talker} 不该删到任何东西`)
     }
     assert.equal(existsSync(victim), true, '缓存根外面的文件必须原封不动')
     // 请求里带 `file` / `path` 这类字段完全无效：它们根本不进这条 op 的参数。
-    const ignored = await scoped.deleteMedia('wxid_me', {
-      talker: 'wxid_a', localId: 7, ts: 1_768_478_400, file: victim, path: victim,
+    const ignored = await data.deleteMedia('wxid_me', {
+      ...DELETE_ASK, file: victim, path: victim,
     })
     assert.equal(ignored.removed, false)
     assert.equal(existsSync(victim), true)
@@ -1085,7 +1167,7 @@ test('deleteMedia：只认定位参数 —— 请求里塞路径 / ../ 也删不
 test('deleteMedia：参数不对是 bad_args，且不碰磁盘', async () => {
   const root = tempMediaDir()
   try {
-    const scoped = createData({ sidecar: fakeSidecar({}), cache: CACHE, mediaDir: root, log: () => {} })
+    const data = createData({ sidecar: fakeSidecar({}), cache: CACHE, mediaDir: root, log: () => {} })
     for (const input of [
       { talker: '', localId: 7 },
       { talker: 'wxid_a' },
@@ -1094,24 +1176,27 @@ test('deleteMedia：参数不对是 bad_args，且不碰磁盘', async () => {
       { talker: 'wxid_a', localId: 'seven' },
       { talker: 'wxid_a', localId: 7, ts: 1.9e12 },
     ]) {
-      await assert.rejects(() => scoped.deleteMedia('wxid_me', input), (err) => {
+      await assert.rejects(() => data.deleteMedia('wxid_me', input), (err) => {
         assert.equal(err.code, 'bad_args', `${JSON.stringify(input)} 应当是 bad_args`)
         return true
       })
     }
-    await assert.rejects(() => scoped.deleteMedia('', { talker: 'wxid_a', localId: 7 }), { code: 'bad_args' })
+    await assert.rejects(() => data.deleteMedia('', { talker: 'wxid_a', localId: 7 }), { code: 'bad_args' })
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
 })
 
-test('deleteMedia：图片缓存按后缀找（png / jpg / webp / gif / bin 都认），删掉命中的那份', async () => {
+test('deleteMedia：不同后缀的缓存都认（png / jpg / webp / gif / bin），删掉命中的那份', async () => {
   for (const ext of ['png', 'jpg', 'webp', 'gif', 'bin']) {
     const root = tempMediaDir()
     try {
-      const file = plantCache(root, { ext })
-      const scoped = createData({ sidecar: fakeSidecar({}), cache: CACHE, mediaDir: root, log: () => {} })
-      const result = await scoped.deleteMedia('wxid_me', { talker: 'wxid_a', localId: 7, ts: 1_768_478_400 })
+      const dir = talkerDir(root, 'wxid_a')
+      mkdirSync(dir, { recursive: true })
+      const file = join(dir, `${cacheKeyOf(DELETE_ASK)}.${ext}`)
+      writeFileSync(file, Buffer.alloc(8, 1))
+      const data = createData({ sidecar: fakeSidecar({}), cache: CACHE, mediaDir: root, log: () => {} })
+      const result = await data.deleteMedia('wxid_me', DELETE_ASK)
       assert.equal(result.removed, true, `${ext} 后缀没认出来`)
       assert.equal(existsSync(file), false)
     } finally {
@@ -1120,3 +1205,48 @@ test('deleteMedia：图片缓存按后缀找（png / jpg / webp / gif / bin 都�
   }
 })
 
+test('deleteMedia：`<talker>/` 换成目录联接（junction）指向根外面 → 拒绝，外面的文件原封不动', async () => {
+  const root = tempMediaDir()
+  const outside = mkdtempSync(join(tmpdir(), 'wechat-live-junction-'))
+  try {
+    // 根外面的「受害者」放在**同一个相对位置**上：如果一个目录联接顶替了 talker 目录，
+    // 字符串路径完全正常，只有 `realpath` 才看得出来。
+    const victim = join(outside, `${cacheKeyOf(DELETE_ASK)}.png`)
+    writeFileSync(victim, 'do not delete')
+    mkdirSync(root, { recursive: true })
+    const link = talkerDir(root, 'wxid_a')
+    let linked = true
+    try {
+      symlinkSync(outside, link, process.platform === 'win32' ? 'junction' : 'dir')
+    } catch (err) {
+      // Windows 上建 junction 不需要管理员；真建不了（受限环境）就明说，别静默当通过。
+      linked = false
+      console.log(`（跳过：这台机器建不了目录联接：${err?.code ?? err}）`)
+    }
+    if (linked) {
+      const data = createData({ sidecar: fakeSidecar({}), cache: CACHE, mediaDir: root, log: () => {} })
+      const result = await data.deleteMedia('wxid_me', DELETE_ASK)
+      assert.equal(result.removed, false, '真路径跑到媒体根外面：不许删')
+      assert.equal(existsSync(victim), true, '媒体根外面的文件必须原封不动（C4）')
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+    rmSync(outside, { recursive: true, force: true })
+  }
+})
+
+test('deleteMedia：`wxid/a` 与 `wxid_a` 不共用一份缓存 —— 删一个不会删掉另一个的', async () => {
+  const root = tempMediaDir()
+  try {
+    const a = await cacheOneImage(root, { ...DELETE_ASK, talker: 'wxid/a' })
+    const b = await cacheOneImage(root, { ...DELETE_ASK, talker: 'wxid_a' })
+    assert.notEqual(a, b, '两个不同的会话必须是两个目录、两个文件（safeName 不单射，靠哈希分开）')
+    const data = createData({ sidecar: fakeSidecar({}), cache: CACHE, mediaDir: root, log: () => {} })
+    const result = await data.deleteMedia('wxid_me', { ...DELETE_ASK, talker: 'wxid_a' })
+    assert.equal(result.removed, true)
+    assert.equal(existsSync(b), false, '被删的正是 wxid_a 自己那份')
+    assert.equal(existsSync(a), true, 'wxid/a 那份必须还在（C5）')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})

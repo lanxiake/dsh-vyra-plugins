@@ -1837,3 +1837,352 @@
   padding: 0;
 }
 
+
+/* ── 朋友圈页（Task 10）──────────────────────────────────────────────────
+ *
+ * 结构：账号行 + 工具条（时间范围 / 关键词）+ 好友筛选 + 一句说明 + 时间线 + 加载更多。
+ * 时间线自己滚（`.wl-sns-body`），工具条固定在上面。
+ *
+ * 九宫格的版式由 `data-layout`（1 / 2 / 3 / 4 / many）与 `data-columns` 决定，**列数只由
+ * `components/media-grid.js` 的 `gridColumns()` 算**——样式不自己数一遍条数，否则两处
+ * 说法会对不上（4 张在一边是 2×2、另一边是 3 列）。
+ */
+
+.wl-sns {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+}
+
+.wl-sns-toolbar {
+  gap: 8px 12px;
+}
+
+.wl-sns-keyword {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-width: 200px;
+}
+
+.wl-sns-keyword .wl-search-input {
+  min-width: 140px;
+}
+
+/* 好友筛选：一排可换行的胶囊（与通讯录页的筛选条同一套外观）。 */
+.wl-sns-people {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  max-height: 96px;
+  overflow-y: auto;
+}
+
+.wl-sns-people[data-status='error'],
+.wl-sns-people[data-status='loading'] {
+  gap: 8px;
+}
+
+/* 时间线自己滚；底部那行「加载更多」跟着一起滚，不钉死。 */
+.wl-sns-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
+}
+
+.wl-sns-feed {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 2px;
+}
+
+/* 一条帖子：一块卡片。与资源页的瓦片同一个底色，一眼看出这是同一页系统里的东西。 */
+.wl-sns-post {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.wl-sns-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.wl-sns-who {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.wl-sns-name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wl-sns-time {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 「分享 / 视频 / 其它动态」：只在不是纯文字时出现。 */
+.wl-sns-kind {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-layer-3);
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+/* 正文：保留换行（朋友圈的正文就是用户自己断的行）。 */
+.wl-sns-text {
+  margin: 0;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.wl-sns-location {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  margin: 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.wl-sns-location-pin {
+  color: var(--dsw-alias-brand-primary);
+}
+
+.wl-sns-location-title {
+  color: var(--dsw-alias-label-primary);
+  font-weight: 500;
+}
+
+.wl-sns-location-detail,
+.wl-sns-location-coords {
+  color: var(--dsw-alias-label-tertiary);
+  overflow-wrap: anywhere;
+}
+
+.wl-sns-likes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px;
+  margin: 0;
+  padding: 4px 8px;
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.wl-sns-likes-heart {
+  color: var(--dsw-alias-brand-primary);
+  font-size: 11px;
+}
+
+.wl-sns-likes-names {
+  color: var(--dsw-alias-label-secondary);
+}
+
+/* 评论：一段浅底，一行一条（昵称加粗在前，正文跟在后面）。 */
+.wl-sns-comments {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 4px 8px;
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-2);
+  list-style: none;
+}
+
+.wl-sns-comment {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.wl-sns-comment-name {
+  color: var(--dsw-alias-label-primary);
+  font-weight: 500;
+}
+
+.wl-sns-comment-text {
+  white-space: pre-wrap;
+}
+
+/* 「公众号的那些图不在本机」：一句解释，不是错误块（同一条帖子只画一次）。 */
+.wl-sns-media-note {
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+/* ── 九宫格（`components/media-grid.js`）────────────────────────────────
+ *
+ * 列数从 `data-columns` 读（由 `gridColumns()` 算），单一列时给一个宽一点的格子。
+ * 空态与占位都用宿主令牌，不写字面色值。
+ */
+.wl-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--wl-grid-columns, 3), minmax(0, 1fr));
+  gap: 3px;
+  width: min(420px, 100%);
+}
+
+.wl-grid[data-columns='1'] {
+  --wl-grid-columns: 1;
+  width: min(300px, 100%);
+}
+
+.wl-grid[data-columns='2'] {
+  --wl-grid-columns: 2;
+  width: min(260px, 100%);
+}
+
+.wl-grid[data-columns='3'] {
+  --wl-grid-columns: 3;
+}
+
+.wl-grid-tile {
+  display: block;
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-2);
+  color: inherit;
+  font: inherit;
+  overflow: hidden;
+}
+
+.wl-grid[data-layout='1'] .wl-grid-tile {
+  aspect-ratio: 4 / 3;
+}
+
+button.wl-grid-tile {
+  cursor: pointer;
+}
+
+button.wl-grid-tile:focus-visible {
+  outline: 2px solid var(--dsw-alias-border-selected);
+  outline-offset: 1px;
+}
+
+.wl-grid-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* 「未缓存」：一块写着字的砖。**不是错误**，所以用中性底色与三级字色。 */
+.wl-grid-placeholder {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  padding: 4px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 14px;
+  text-align: center;
+}
+
+.wl-grid-placeholder-label {
+  overflow-wrap: anywhere;
+}
+
+.wl-grid-play {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--dsw-alias-button-primary-fill);
+  color: var(--dsw-alias-label-primary-foreground);
+  font-size: 9px;
+  line-height: 1;
+}
+
+/* 视频角标：与资源页的「视频」角标同一套（底是遮罩色、字是反色）。 */
+.wl-grid-kind {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-overlay);
+  color: var(--dsw-alias-label-primary-foreground);
+  font-size: 10px;
+  line-height: 15px;
+}
+
+/* 列表底部：正在取 / 还有更多 / 到底了 / 取失败。四种说法各有各的样子。 */
+.wl-sns-footer {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 0 16px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+  text-align: center;
+}
+
+.wl-sns-footer[data-state='error'] {
+  display: block;
+  text-align: left;
+}

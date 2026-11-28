@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { createLiveRpc, MAX_BODY_BYTES } from '../../lib/live/rpc.js'
+import { cacheKeyOf, mediaRoot, talkerDir } from '../../lib/live/media.js'
 import { SidecarError } from '../../lib/sidecar.js'
 import { PAGES } from '../../lib/live/pages.js'
 
@@ -665,8 +666,53 @@ test('media.delete 只转定位参数：请求里的 file / path 到不了侧车
   }
 })
 
-test('media.delete 缺 talker / localId 是 bad_args（不是「删掉了」）', async () => {
+test('media.delete 把条目自己的 kind 转下去：视频条目删的是视频那份（复审 C3）', async () => {
+  const profile = mkdtempSync(join(tmpdir(), 'wechat-live-rpc-kind-'))
+  const previous = process.env.DSH_PROFILE_DIR
+  process.env.DSH_PROFILE_DIR = profile
+  try {
+    // 真的放一份「视频缓存」在生产公式给出的位置：`mediaRoot(account)/<talker>-<哈希>/<key>.<ext>`。
+    const dir = talkerDir(mediaRoot('wxid_me'), 'wxid_a')
+    mkdirSync(dir, { recursive: true })
+    const file = join(dir, `${cacheKeyOf({ talker: 'wxid_a', localId: 7, ts: 100, kind: 'video' })}.bin`)
+    writeFileSync(file, Buffer.alloc(16, 1))
+    const rpc = createLiveRpc({ sidecar: liveSidecar({}), log: () => {} })
+
+    // 不带 kind：按图片找，找不到 —— `removed:false`（页面据此说「本来就没有」）。
+    const withoutKind = await callWith(rpc, request({
+      op: 'media.delete',
+      args: { account: 'wxid_me', talker: 'wxid_a', localId: 7, ts: 100 },
+    }))
+    assert.deepEqual(withoutKind, { ok: true, data: { removed: false, bytes: 0, file: null } })
+    assert.equal(existsSync(file), true)
+
+    // 带 kind:'video'：转到了 `deleteMedia` 的参数里，真的删到了。
+    const withKind = await callWith(rpc, request({
+      op: 'media.delete',
+      args: { account: 'wxid_me', talker: 'wxid_a', localId: 7, ts: 100, kind: 'video' },
+    }))
+    assert.equal(withKind.ok, true)
+    assert.equal(withKind.data.removed, true, `视频那份没被删掉：${JSON.stringify(withKind)}`)
+    assert.equal(existsSync(file), false)
+  } finally {
+    if (previous === undefined) delete process.env.DSH_PROFILE_DIR
+    else process.env.DSH_PROFILE_DIR = previous
+    rmSync(profile, { recursive: true, force: true })
+  }
+})
+
+test('media.delete 的 kind 不认识时是 bad_args（不悄悄当图片）', async () => {
   const rpc = createLiveRpc({ sidecar: liveSidecar({}), log: () => {} })
+  const payload = await callWith(rpc, request({
+    op: 'media.delete',
+    args: { account: 'wxid_me', talker: 'wxid_a', localId: 7, ts: 100, kind: 'audio' },
+  }))
+  assert.equal(payload.ok, false)
+  assert.equal(payload.error_code, 'bad_args')
+  assert.match(payload.detail, /kind/)
+})
+
+test('media.delete 缺 talker / localId 是 bad_args（不是「删掉了」）', async () => {  const rpc = createLiveRpc({ sidecar: liveSidecar({}), log: () => {} })
   for (const args of [
     { account: 'wxid_me', localId: 7 },
     { account: 'wxid_me', talker: 'wxid_a' },

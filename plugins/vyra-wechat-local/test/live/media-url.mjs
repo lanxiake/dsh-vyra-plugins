@@ -88,29 +88,22 @@ import { mediaUrl, mediaFailure, MEDIA_PATH } from '../../src/live/media-url.js'
 // ---------------------------------------------------------------------------
 // 文案：这些失败**各自**要显示什么
 //
-// `report.js` 的 `describeFailure` 是纯函数（不 import React），所以可以直接断言。
+// `describeFailure` 住在 `src/live/failure.js`（**不 import React**，复审 C8 拆出来的），
+// 所以这里直接 import 就好——以前它和 `h` 在同一个文件里，只能把源码摘出来求值。
 // 媒体失败最终要能说清三件事：环境没就绪（§6.1 的引导）、本机没有这份字节、服务没在跑。
 // ---------------------------------------------------------------------------
 
 {
-  // `report.js` 顶层 `import 'react'`（只有宿主提供得了），node 里直接 import 会
-  // `ERR_MODULE_NOT_FOUND`。`describeFailure` 是纯函数，但它和 `h` 在同一个文件里——
-  // 所以这里不 import，而是**把源码里那一个纯函数摘出来**求值（只依赖数学与字符串操作），
-  // 断言的就是页面真正会用的那张码表。摘不出来就报错，绝不静默跳过。
-  const source = readFileSync(new URL('../../src/live/report.js', import.meta.url), 'utf8')
-  const start = source.indexOf('export function describeFailure(')
-  const end = source.indexOf('\n}\n', start)
-  if (start < 0 || end < 0) throw new Error('report.js 里找不到 describeFailure')
-  const body = source.slice(start, end + 2).replace('export function', 'function')
-  // 这个纯函数还用到文件顶部的 `ERROR_PREFIX` 与 `CLIENT_CODE_DETAIL`：一并把它们的声明摘出来。
-  const constOf = (name) => {
-    const at = source.indexOf(`const ${name} = `)
-    if (at < 0) throw new Error(`report.js 里找不到 ${name}`)
-    const stop = source.indexOf('\n\n', at)
-    return source.slice(at, stop < 0 ? undefined : stop)
+  const { describeFailure } = await import('../../src/live/failure.js')
+  // `report.js` 仍把它再导出一次（老页面 `import { describeFailure } from './report.js'` 不用改）。
+  // 这里**不能** import `report.js` 去比对（它顶层 import react，node 里解析不到），
+  // 所以退一步查源码：它必须是 `failure.js` 的**同一个函数**，而不是自己又写一份。
+  {
+    const reportSource = readFileSync(new URL('../../src/live/report.js', import.meta.url), 'utf8')
+    assert.match(reportSource, /import \{ describeFailure \} from '\.\/failure\.js'/, 'report.js 必须从 failure.js 拿判定')
+    assert.match(reportSource, /export \{ describeFailure \}/, 'report.js 必须原样再导出（同一份说法）')
+    assert.doesNotMatch(reportSource, /function describeFailure/, 'report.js 不许自己再写一份判定')
   }
-  const prelude = constOf('ERROR_PREFIX')
-  const describeFailure = new Function(`${prelude}\n${body}; return describeFailure`)() // eslint-disable-line no-new-func
   {
     // 媒体失败**各有各的话**——一句「出错了」等于什么都没说（复审 I5）。
     const expected = {

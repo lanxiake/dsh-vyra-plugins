@@ -10,8 +10,9 @@
 //      `target_not_found` / `bad_args` …）原样上抛；绝不回一个占位文件，也绝不把
 //      「0 字节」当成成功——那正是 §8 要防的「失败伪装成结果」。
 //   3. **磁盘缓存命中就不打侧车**。图片解一次密就落盘
-//      （`<live-cache>/<account>/media/<talker>/<talker>-<localId>-<ts>-image.<ext>`），
-//      之后每翻一页历史都只读盘；缓存键 = 会话 + local_id + ts + kind（见 `cacheKeyOf`）。
+//      （`<live-cache>/<account>/media/<talker>-<哈希>/<talker>-<localId>-<ts>-image.<ext>`），
+//      之后每翻一页历史都只读盘；缓存键 = 会话 + local_id + ts + kind（见 `cacheKeyOf`），
+//      目录由 `talkerDir` 给出（中和名 + 短哈希，不同会话一定不同目录）。
 //   4. **视频不走内存**。视频只在磁盘上找那份 mp4，返回路径与大小，由路由按 `Range` 流式转发
 //      ——面板不能把整段视频读进内存。
 //
@@ -33,7 +34,7 @@
 // 复述一遍，说明不了字节数；拿它当证据等于绕过 `attach_video` 的大小校验，可能把别人的
 // 视频挂到这一条下面。（这一版曾有这么一支兜底，复审时删掉了。）
 import { createHash } from 'node:crypto'
-import { mkdir, rename, rm, stat as statFile, writeFile } from 'node:fs/promises'
+import { mkdir, realpath, rename, rm, stat as statFile, writeFile } from 'node:fs/promises'
 import { statSync } from 'node:fs'
 import { basename, dirname, extname, isAbsolute, join, relative } from 'node:path'
 import { SidecarError } from '../sidecar.js'
@@ -64,8 +65,13 @@ export const MEDIA_CACHE_CONTROL = 'private, max-age=86400'
  *
  * 与 `segment.js` 的 `sanitizeSegment` 同一条规则，区别只在空值：那里让调用方用
  * `safeSegment` 拒绝空串，这里把空串落成 `_`（请求缺参数是「请求不合法」，由 `resolve`
- * 统一回 `bad_args`，不该在拼路径这一步先抛一句内部错误）。它**不是单射**——
- * `a/b` 与 `a_b` 都会变成 `a_b`；这对缓存无影响（缓存键另算，见 `cacheKeyOf`）。
+ * 统一回 `bad_args`，不该在拼路径这一步先抛一句内部错误）。
+ *
+ * **它不单射**：`a/b` 与 `a_b` 都会变成 `a_b`。单独拿它当目录名就会让两个不同的会话
+ * 共用一份缓存（真实存在的 `wxid_x_xxx`、`xxx@openim`、`@chatroom` 这一批 id 就会撞），
+ * 于是「删掉 A 的缓存」会删到 B 的。所以**目录**那一层必须再加一个原始值的短哈希
+ * （见 `talkerDir`）；缓存**文件名**里仍然只用它——文件名的前一段是靠目录分桶的，
+ * 不同会话的文件本来就不在同一个目录里。
  *
  * @param {unknown} value
  */
@@ -95,18 +101,40 @@ export function mediaRoot(account) {
   return join(liveCacheDir(account), MEDIA_DIR)
 }
 
-/** 账号 + 会话子目录：`<媒体根>/<talker>`——按会话分桶，免得一个目录里几十万个文件。 */
-export function talkerDir(root, talker) {
-  return join(root, safeName(talker))
+/**
+ * 一个会话的短哈希（8 位十六进制）：给 `talkerDir` 补上「单射」这一半。
+ *
+ * 用 `sha256` 的前 8 位而不是别的：同一份代码（Node 的 `crypto`）在写缓存与删缓存两条路上
+ * 必须算出**同一个**值，而这两条路在不同的模块里（`media.js` / `data.js`）。
+ */
+function talkerHash(talker) {
+  return createHash('sha256').update(`talker\u0000${String(talker ?? '')}`, 'utf8').digest('hex').slice(0, 8)
 }
 
-/** 一条请求的缓存键：任何一段不同，就是另一个文件。 */
+/**
+ * 账号 + 会话子目录：`<媒体根>/<safeName(talker)>-<哈希>`——按会话分桶，免得一个目录里
+ * 几十万个文件。
+ *
+ * **为什么后面一定要挂那个哈希**（复审 C5）：`safeName` 不单射，`wxid/a` 与 `wxid_a` 会
+ * 中和成同一段，两个不同的会话于是共用一份缓存——「删掉这个会话的缓存」就成了「删掉
+ * 另一个会话的缓存」。挂上原始值的短哈希之后，不同 talker 一定是不同的目录（64 位碰撞
+ * 在这里是理论问题，不是工程问题）。
+ *
+ * ⚠️ 这一处改了目录形状，**之前写下的缓存文件就再也找不到了**（它们会在旧的
+ * `<媒体根>/<safeName(talker)>/` 下）：媒体缓存是可以随时重新生成的副产物，删了下次
+ * 取图会重新解密一次，所以**不做迁移**，也不去清理旧目录。
+ */
+export function talkerDir(root, talker) {
+  return join(root, `${safeName(talker)}-${talkerHash(talker)}`)
+}
+
+/** 缓存键（不含目录）：`<talker>-<localId>-<ts>-<kind>`。目录由 `talkerDir` 分桶。 */
 export function cacheKeyOf({ talker, localId, ts, kind }) {
   return `${safeName(talker)}-${safeName(localId)}-${safeName(ts)}-${safeName(kind)}`
 }
 
 /**
- * 图片缓存文件：`<媒体根>/<talker>/<talker>-<localId>-<ts>-image.<ext>`。
+ * 图片缓存文件：`<媒体根>/<talker>-<哈希>/<talker>-<localId>-<ts>-image.<ext>`。
  *
  * 文件名里带上被中和的参数（`safeName`），所以「哪个文件对应哪条消息」不用打开文件也看得出来。
  * `ext` 只来自 mime 白名单（`.png` / `.jpg` / `.webp` / `.gif`），认不出就 `.bin`——
@@ -357,12 +385,15 @@ export async function probeVideoFile({ rawCall, talker, localId, ts }) {
 /**
  * @param {object} options
  * @param {{ rawCall?: (tool: string, args?: object) => Promise<unknown> }} [options.sidecar]
- * @param {{ root?: string }} [options.cache] 只在测试里给一个临时目录；正常走 `liveCacheDir(account)`。
+ * @param {{ root?: string }} [options.cache] 只在测试里给一个临时**媒体缓存根**；正常走
+ *   `mediaRoot(account)`。注入的 `root` 就是媒体根本身（`<…>/media` 那一层），
+ *   **不再**往里拼 `MEDIA_DIR`——与 `createData({ mediaDir })` 是同一个含义，两处可以互相
+ *   取代（复审 C1：以前一处拼、一处不拼，测试用 A 处落盘、用 B 处断言，证不了生产路径）。
  * @param {(line: string) => void} [options.log]
  */
 export function createMedia({ sidecar, cache, log } = {}) {
   const say = typeof log === 'function' ? log : () => {}
-  // 测试给的根目录；生产里每取一次都从 `liveCacheDir(account)` 现拼，账号不可能穿越出缓存根。
+  // 测试给的媒体根；生产里每取一次都从 `mediaRoot(account)` 现拼，账号不可能穿越出缓存根。
   const fixedRoot = typeof cache?.root === 'string' && cache.root ? cache.root : null
 
   /** 在途解密：同一个请求的两次并发 `resolve` 共用一个 Promise（不让侧车解两遍）。 */
@@ -370,7 +401,7 @@ export function createMedia({ sidecar, cache, log } = {}) {
 
   /** 媒体缓存根。**路径的唯一来源**：请求里的任何字段都只作为被中和的分量参与。 */
   function rootOf(account) {
-    return join(fixedRoot ?? liveCacheDir(account), MEDIA_DIR)
+    return fixedRoot ?? mediaRoot(account)
   }
 
   async function rawCall(tool, args) {
@@ -566,4 +597,31 @@ export function etagOf(request, size) {
 /** 导出给测试：`file` 是否真的在 `root` 里面（路由不依赖它，拼路径处已经核对过）。 */
 export function insideMediaRoot(root, file) {
   return inside(root, file)
+}
+
+/**
+ * `child` 是否真的在 `root` 解析到的那棵树上——**按磁盘上的真路径**判（复审 C4）。
+ *
+ * 上面那个 `inside()` 只看字符串：`<媒体>/<talker>/` 若被换成指向别处的目录联接（junction）
+ * 或符号链接，字符串上它还在根里，`rm()` 却会把根外面的文件删掉。所以「删缓存」这一步
+ * 要按 `realpath` 再判一次：
+ *
+ *   1. `root` 先 `realpath`（缓存根本身可能是软链）；
+ *   2. `child` 的**父目录** `realpath`——文件本身可能是软链，那不影响「删掉的是不是这条
+ *      缓存」：`rm` 删的是链本身，不会顺着链去删目标。真正要拦的是**目录**那一跳；
+ *   3. 两边都要求解析成功；任何一侧解析不出来（目录不存在 / 没权限）就判「不在」——
+ *      删缓存那边本来就是「找不到就不删」，不需要区分原因。
+ *
+ * @param {string} root 媒体缓存根（字符串路径）
+ * @param {string} child 要删的那个文件
+ * @returns {Promise<boolean>}
+ */
+export async function insideMediaRootReal(root, child) {
+  try {
+    const realRoot = await realpath(root)
+    const realDir = await realpath(dirname(child))
+    return inside(realRoot, join(realDir, basename(child)))
+  } catch {
+    return false
+  }
 }

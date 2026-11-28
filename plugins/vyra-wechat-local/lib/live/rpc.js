@@ -163,7 +163,7 @@ export function createLiveRpc({ sidecar, callJson, log, cache } = {}) {
    * `ping` / 界面状态 `ui.get`、`ui.set`，以及聊天页的读 op（`sessions.list` / `history.read` /
    * `search` / `unread.list`）与聊天页的四件事（`transcribe.voice` / `voice.model` /
    * `send.preview` / `send.confirm`）；通讯录页的 `contacts.list`；资源浏览页的
-   * `media.index` / `media.delete`。
+   * `media.index` / `media.delete`；朋友圈页的 `sns.timeline` / `sns.usernames`。
    */
   const handlers = {
     ping: async () => ({ pong: true }),
@@ -244,17 +244,41 @@ export function createLiveRpc({ sidecar, callJson, log, cache } = {}) {
     }),
 
     /**
-     * 删掉一条媒体的**本机缓存**。`args: { account, talker, localId, ts? }`。
+     * 删掉一条媒体的**本机缓存**。`args: { account, talker, localId, ts?, kind? }`。
      *
      * **只接受定位参数、不接受路径**：文件位置由 `data.js` → `media.js` 自己拼，
      * 删的一定在媒体缓存根里面。微信的原图不动。
+     * `kind` 要顺着条目带上来（缓存键里有它，视频那份叫 `…-video.*`）；不传按 `image`。
      * → `{ removed, bytes, file }`；没删到是 `removed: false`（不是错误）。
      */
     'media.delete': async (args) => data().deleteMedia(args?.account, {
       talker: args?.talker,
       localId: args?.localId,
       ts: args?.ts,
+      kind: args?.kind,
     }),
+
+    // —— 朋友圈页（Task 10）：时间线 + 发布者清单。——
+
+    /**
+     * 朋友圈时间线。`args: { account, usernames?, keyword?, since?, until?, limit?, offset? }`。
+     *
+     * 侧车已经筛好、排好、切好页；返回值见 `data.js` 的 `snsTimeline()`：
+     * `{ posts, total, offset, limit, hasMore, skipped }`。`skipped > 0` 页面要说
+     * 「N 条无法解析」——**不许**把它并进「没有朋友圈」。失败**抛**（`env_not_ready` /
+     * `db_error` …）。
+     */
+    'sns.timeline': async (args) => data().snsTimeline(args?.account, {
+      usernames: args?.usernames,
+      keyword: args?.keyword,
+      since: args?.since,
+      until: args?.until,
+      limit: args?.limit,
+      offset: args?.offset,
+    }),
+
+    /** 发过朋友圈的人（好友筛选条的候选）。`args: { account }` → `{ usernames: [...] }`。 */
+    'sns.usernames': async (args) => data().snsUsernames(args?.account),
 
     // —— 聊天页的四件事：转写、语音模型、发送（预览 / 真发）。 ——
 
