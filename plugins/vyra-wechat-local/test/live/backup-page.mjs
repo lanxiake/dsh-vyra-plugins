@@ -10,167 +10,35 @@
 //
 // ⚠️ 桩的能力边界（如实说，别拿它当页面证据）：
 //   - 全局 hook 光标、**没有 DOM、没有 ref**：像素有没有真的画上去，这里证不了；
-//   - 桩**不保存挂载之后的状态写入**（见 `src/live/state.js` 文件头）：「点了载入之后那一屏」
-//     证不了——那一屏按值单独渲染（`BACKUP_TEST_HOOKS`）；
 //   - hook 次序错误与「挂载后 setState」在这套桩里**不可表示**：只有真机（React）能说。
+//   - 「点了载入之后那一屏」按值渲染（`BACKUP_TEST_HOOKS`）；`useEffect` 里真的会跑的
+//     那一段（读任务表、轮询）由 `render-harness.mjs` 的 `settle()` 负责，计时器由它收尾。
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
-// ---- React 桩（与 `export-page.mjs` 同一套）-----------------------------------------
+import {
+  byClass,
+  byData,
+  createRenderHarness,
+  elements,
+  textOf,
+} from './render-harness.mjs'
 
-const internals = {
-  slots: [],
-  setters: new Map(),
-  effectFns: new Map(),
-  cursor: 0,
-  dirty: false,
-  effects: [],
-  ran: new Set(),
-  deps: new Map(),
-  unmounts: [],
-  renders: 0,
-}
-
-const React = {
-  createElement: (type, props, ...children) => {
-    const flat = children.flat(Infinity).filter((child) => child !== null && child !== undefined && child !== false && child !== true)
-    const merged = { ...(props ?? {}) }
-    if (flat.length > 0) merged.children = flat.length === 1 ? flat[0] : flat
-    return { type, props: merged, children: flat }
-  },
-  Fragment: Symbol('Fragment'),
-  useState(initial) {
-    const index = internals.cursor
-    internals.cursor += 1
-    if (!(index in internals.slots)) {
-      internals.slots[index] = typeof initial === 'function' ? initial() : initial
-    }
-    if (!internals.setters.has(index)) {
-      internals.setters.set(index, (next) => {
-        const value = typeof next === 'function' ? next(internals.slots[index]) : next
-        if (Object.is(value, internals.slots[index])) return
-        internals.slots[index] = value
-        internals.dirty = true
-      })
-    }
-    return [internals.slots[index], internals.setters.get(index)]
-  },
-  useEffect(fn, deps) {
-    const index = internals.cursor
-    internals.cursor += 1
-    internals.effectFns.set(index, fn)
-    const previous = internals.deps.get(index)
-    const changed = !deps || !previous
-      || deps.length !== previous.length
-      || deps.some((dep, i) => !Object.is(dep, previous[i]))
-    if (changed) internals.deps.set(index, deps ? deps.slice() : null)
-    internals.effects.push(index)
-    if (changed) internals.ran.delete(index)
-  },
-  useMemo: (fn) => fn(),
-  useCallback: (fn) => fn,
-  default: null,
-  useRef(value) {
-    const index = internals.cursor
-    internals.cursor += 1
-    if (!(index in internals.slots)) internals.slots[index] = { current: value }
-    return internals.slots[index]
-  },
-}
-React.default = React
-
-globalThis.window = {
-  __ModuleLoader__: {
-    load: ({ factory }) => {
-      globalThis.__plugin = factory((name) => {
-        if (name === 'react' || name === 'jsx-runtime') return React
-        throw new Error(`unexpected require: ${name}`)
-      })
-    },
-  },
-}
-
-const styleTags = []
-globalThis.document = {
-  head: { appendChild: (node) => styleTags.push(node) },
-  createElement: (tag) => ({ tagName: String(tag).toUpperCase(), dataset: {}, textContent: '', remove() {} }),
-  addEventListener() {},
-  removeEventListener() {},
-  documentElement: {},
-}
-globalThis.getComputedStyle = () => ({ getPropertyValue: () => '' })
-
-// ---- 假 RPC ------------------------------------------------------------------------
-
-const answers = {}
-const calls = []
-
-globalThis.fetch = async (url, init) => {
-  const href = String(url)
-  const body = JSON.parse(init.body)
-  const live = href === '/api/wechat-live/rpc'
-  calls.push({ live, op: body.op, args: body.args ?? {} })
-  const table = live ? answers : {}
-  const answer = table[body.op]
-  const failure = (err) => ({
-    ok: true,
-    json: async () => (live
-      ? { ok: false, error_code: err.code ?? 'internal_error', detail: err.message, suggestion: err.suggestion, stage: err.stage }
-      : { ok: false, error: String(err?.message ?? err) }),
-  })
-  if (answer === undefined) return failure(new Error(`测试没有安排 op ${body.op}`))
-  try {
-    const data = typeof answer === 'function' ? await answer(body.args ?? {}) : answer
-    return { ok: true, json: async () => ({ ok: true, data }) }
-  } catch (err) {
-    return failure(err)
-  }
-}
-
-await import('../../client.js')
 const { applyPlugin, liveAppFrom } = await import('./chat-page-loader.mjs')
 
-// ---- 树工具 ------------------------------------------------------------------------
+const harness = createRenderHarness({
+  loader: { applyPlugin, liveAppFrom },
+  pageLabel: '数据库备份',
+  // 缺省页是「用户画像」：每个用例一进面板都会先挂一次它（见 `render-harness.mjs` 文件头）。
+  extraAnswers: {
+    'distill.list': { dir: '', count: 0, profiles: [] },
+  },
+})
+await harness.load()
 
-function elements(node, match, out = []) {
-  if (node === null || node === undefined || node === false) return out
-  if (Array.isArray(node)) {
-    for (const child of node) elements(child, match, out)
-    return out
-  }
-  if (typeof node !== 'object') return out
-  if (typeof node.type === 'function') {
-    elements(node.type(node.props), match, out)
-    return out
-  }
-  if (match(node)) out.push(node)
-  for (const child of node.children ?? []) elements(child, match, out)
-  return out
-}
-
-function texts(node, out = []) {
-  if (node === null || node === undefined || node === false) return out
-  if (Array.isArray(node)) {
-    for (const child of node) texts(child, out)
-    return out
-  }
-  if (typeof node === 'string' || typeof node === 'number') {
-    out.push(String(node))
-    return out
-  }
-  if (typeof node !== 'object') return out
-  if (typeof node.type === 'function') {
-    texts(node.type(node.props), out)
-    return out
-  }
-  for (const child of node.children ?? []) texts(child, out)
-  return out
-}
-
-const byClass = (tree, name) => elements(tree, (node) => String(node.props?.className ?? '').split(/\s+/).includes(name))
-const byData = (tree, key, value) => elements(tree, (node) => node.props?.[key] === value)
-const textOf = (tree) => texts(tree).join('\n')
+const { internals, answers, styleTags } = harness
+const opCalls = harness.opCalls
 
 // ---- 夹具 --------------------------------------------------------------------------
 
@@ -214,62 +82,10 @@ function task(overrides = {}) {
 
 // ---- 渲染 --------------------------------------------------------------------------
 
-const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
-let panel = null
-
-function renderOnce() {
-  internals.renders += 1
-  internals.cursor = 0
-  internals.effects = []
-  const shell = panel({}, {})
-  const content = (shell?.children ?? []).find(
-    (child) => String(child?.props?.className ?? '').split(/\s+/).includes('wl-content'),
-  )
-  const node = content?.children?.[0]
-  const type = typeof node === 'function' ? node : node?.type
-  const pageTree = typeof type === 'function' ? type(node?.props ?? {}) : null
-  const inner = pageTree?.type
-  const resolvedTree = typeof inner === 'function' ? inner(pageTree.props ?? {}) : pageTree
-  return { shell, page: resolvedTree, effects: internals.effects.slice() }
-}
-
-async function settleAll() {
-  internals.ran = new Set()
-  let result = renderOnce()
-  for (let round = 0; round < 30; round += 1) {
-    await tick()
-    for (const index of result.effects) {
-      if (internals.ran.has(index)) continue
-      internals.ran.add(index)
-      const cleanup = internals.effectFns.get(index)()
-      if (typeof cleanup === 'function') internals.unmounts.push(cleanup)
-    }
-    await tick()
-    const dirty = internals.dirty
-    internals.dirty = false
-    if (!dirty) break
-    result = renderOnce()
-  }
-  return result
-}
-
-function reset() {
-  for (const unmount of internals.unmounts.splice(0)) unmount()
-  internals.slots = []
-  internals.setters = new Map()
-  internals.effectFns = new Map()
-  internals.ran = new Set()
-  internals.deps = new Map()
-  internals.cursor = 0
-  internals.dirty = false
-  for (const key of Object.keys(answers)) delete answers[key]
-  calls.length = 0
-}
-
 /** 一个用例：安排答案 → 点底栏「数据库备份」→ 等加载完。 */
 async function showBackup(setup = {}) {
-  reset()
-  Object.assign(answers, {
+  harness.reset()
+  harness.setAnswers({
     accounts: ACCOUNTS,
     'backup.list': { tasks: [] },
     'backup.create': { taskId: 'backup-1', task: task() },
@@ -280,20 +96,17 @@ async function showBackup(setup = {}) {
     ...(setup.live ?? {}),
   })
   answers['ui.get'] = { page: 'backup' }
-  panel = liveAppFrom(applyPlugin())
-  await settleAll()
-  const result = await settleAll()
+  const result = await harness.settle()
   const content = elements(result.shell, (node) => String(node.props?.className ?? '').includes('wl-content'))[0]
   assert.equal(content?.props?.['aria-label'], '数据库备份', '点「数据库备份」之后主面板必须停在这一页')
   assert.ok(result.page, '备份页必须能渲染出树')
   return result
 }
 
-const opCalls = (op) => calls.filter((call) => call.live && call.op === op)
 
 /** 页面导出的测试钩子（`Component.BACKUP_TEST_HOOKS`）。 */
 function hooks() {
-  const Component = globalThis.__plugin?.backupPage
+  const Component = harness.plugin?.backupPage
   assert.ok(typeof Component === 'function', '产物里要有 `backupPage` 测试钩子（`entry.js`）')
   const found = Component.BACKUP_TEST_HOOKS
   assert.ok(found && typeof found.BackupTaskRow === 'function', '页面没导出 BACKUP_TEST_HOOKS')
@@ -408,17 +221,17 @@ function bodyWith(overrides = {}) {
   const field = byData(page, 'data-field', 'archive-path')[0]
   assert.ok(field, '要有填路径的输入框')
   field.props.onChange({ target: { value: 'C:\\x\\a.tar.gz' } })
-  await settleAll()
-  const inspectBtn = byData(renderOnce().page, 'data-action', 'inspect')[0]
+  await harness.settle()
+  const inspectBtn = byData(harness.render().page, 'data-action', 'inspect')[0]
   inspectBtn.props.onClick()
-  await settleAll()
+  await harness.settle()
   const inspected = opCalls('backup.inspect')
   assert.equal(inspected.length, 1, `点一次只校验一次（实际 ${inspected.length}）`)
   assert.equal(inspected[0].args.archivePath, 'C:\\x\\a.tar.gz')
-  const loadBtn = byData(renderOnce().page, 'data-action', 'load')[0]
+  const loadBtn = byData(harness.render().page, 'data-action', 'load')[0]
   assert.equal(loadBtn.props.disabled, false, '校验通过后按钮真的解锁了')
   loadBtn.props.onClick()
-  await settleAll()
+  await harness.settle()
   const loaded = opCalls('backup.load')
   assert.equal(loaded.length, 1, `点一次只发一次（实际 ${loaded.length}）`)
   assert.equal(loaded[0].args.account, 'wxid_me')
@@ -440,7 +253,11 @@ function bodyWith(overrides = {}) {
       path: 'C:\\x\\a.tar.gz',
     },
   })
-  assert.match(textOf(broken.tree), /不是一份完整的备份|重新做一份备份/u)
+  // 码表给的那句结论是「这份备份是坏的」，紧接着的提示就是「重新做一份」；侧车的原话
+  // （「归档不完整：…」）原样画在下面一行，不许被一句笼统话盖掉。
+  assert.match(textOf(broken.tree), /这份备份是坏的/u)
+  assert.match(textOf(broken.tree), /重新做一份/u)
+  assert.match(textOf(broken.tree), /归档不完整/u, '侧车原话要原样露出来')
   assert.equal(byData(broken.tree, 'data-action', 'load')[0].props.disabled, true, '校验失败时「载入」必须锁回去')
   assert.equal(byData(broken.tree, 'data-summary', 'ready')[0], undefined, '校验失败时不许画一份清单')
 }
@@ -628,11 +445,11 @@ function bodyWith(overrides = {}) {
   assert.ok(toggle, '要有「连图片 / 文件一起备份」开关')
   assert.equal(toggle.props.checked, false, '默认不带媒体')
   toggle.props.onChange({ target: { checked: true } })
-  await settleAll()
-  const createButton = byData(renderOnce().page, 'data-action', 'create')[0]
+  await harness.settle()
+  const createButton = byData(harness.render().page, 'data-action', 'create')[0]
   assert.equal(createButton.props.disabled, false)
   createButton.props.onClick()
-  await settleAll()
+  await harness.settle()
   const created = opCalls('backup.create')
   assert.equal(created.length, 1, `点一次只发一次（实际 ${created.length}）`)
   assert.equal(created[0].args.account, 'wxid_me')
@@ -669,8 +486,8 @@ function bodyWith(overrides = {}) {
   })
   const createButton = byData(page, 'data-action', 'create')[0]
   createButton.props.onClick()
-  await settleAll()
-  assert.match(textOf(renderOnce().page), /没交上：账号是必填的/u, '交任务失败不能静默')
+  await harness.settle()
+  assert.match(textOf(harness.render().page), /没交上：账号是必填的/u, '交任务失败不能静默')
 }
 
 // 8) 源码门禁（两个真的咬过人的坑，与导出页 / 足迹页同一套）：

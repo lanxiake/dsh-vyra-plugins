@@ -10,168 +10,36 @@
 //
 // ⚠️ 桩的能力边界（如实说，别拿它当页面证据）：
 //   - 全局 hook 游标、**没有 DOM、没有 ref**：像素有没有真的画到屏幕上这里证不了；
-//   - 桩**不保存挂载之后的状态写入**（见 `src/live/state.js` 文件头）：所以「选完年份
-//     之后面板上是什么」证不了——能证的是**点年份真的按那一年发了请求**；
 //   - 整屏层（`openTheater`）是模块级 store，页面在 effect 里摆上去；桩的 effect 会被
 //     跑，但它挂到的是**产物里的**那个模块，这里只能证「页面在挂载之后真的问过它」。
 //     所以那一屏单独按值渲染（`ANNUAL_TEST_HOOKS`），与 `analytics-page.mjs` 同一个做法。
+//
+// React 桩、假 RPC、`settle()` / `reset()` 都在 `render-harness.mjs`（四个页面冒烟共用）。
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
-// ---- React 桩（与 `analytics-page.mjs` 同一套）-------------------------------------
+import {
+  byClass,
+  byData,
+  createRenderHarness,
+  elements,
+  textOf,
+} from './render-harness.mjs'
 
-const internals = {
-  slots: [],
-  setters: new Map(),
-  effectFns: new Map(),
-  cursor: 0,
-  dirty: false,
-  effects: [],
-  ran: new Set(),
-  deps: new Map(),
-  unmounts: [],
-  renders: 0,
-}
-
-const React = {
-  createElement: (type, props, ...children) => {
-    const flat = children.flat(Infinity).filter((child) => child !== null && child !== undefined && child !== false && child !== true)
-    const merged = { ...(props ?? {}) }
-    if (flat.length > 0) merged.children = flat.length === 1 ? flat[0] : flat
-    return { type, props: merged, children: flat }
-  },
-  Fragment: Symbol('Fragment'),
-  useState(initial) {
-    const index = internals.cursor
-    internals.cursor += 1
-    if (!(index in internals.slots)) {
-      internals.slots[index] = typeof initial === 'function' ? initial() : initial
-    }
-    if (!internals.setters.has(index)) {
-      internals.setters.set(index, (next) => {
-        const value = typeof next === 'function' ? next(internals.slots[index]) : next
-        if (Object.is(value, internals.slots[index])) return
-        internals.slots[index] = value
-        internals.dirty = true
-      })
-    }
-    return [internals.slots[index], internals.setters.get(index)]
-  },
-  useEffect(fn, deps) {
-    const index = internals.cursor
-    internals.cursor += 1
-    internals.effectFns.set(index, fn)
-    const previous = internals.deps.get(index)
-    const changed = !deps || !previous
-      || deps.length !== previous.length
-      || deps.some((dep, i) => !Object.is(dep, previous[i]))
-    if (changed) internals.deps.set(index, deps ? deps.slice() : null)
-    internals.effects.push(index)
-    if (changed) internals.ran.delete(index)
-  },
-  useMemo: (fn) => fn(),
-  useCallback: (fn) => fn,
-  default: null,
-  useRef(value) {
-    const index = internals.cursor
-    internals.cursor += 1
-    if (!(index in internals.slots)) internals.slots[index] = { current: value }
-    return internals.slots[index]
-  },
-}
-React.default = React
-
-globalThis.window = {
-  __ModuleLoader__: {
-    load: ({ factory }) => {
-      globalThis.__plugin = factory((name) => {
-        if (name === 'react' || name === 'jsx-runtime') return React
-        throw new Error(`unexpected require: ${name}`)
-      })
-    },
-  },
-}
-
-const styleTags = []
-globalThis.document = {
-  head: { appendChild: (node) => styleTags.push(node) },
-  createElement: (tag) => ({ tagName: String(tag).toUpperCase(), dataset: {}, textContent: '', remove() {} }),
-  addEventListener() {},
-  removeEventListener() {},
-  documentElement: {},
-}
-globalThis.getComputedStyle = () => ({ getPropertyValue: () => '' })
-
-// ---- 假 RPC ------------------------------------------------------------------------
-
-const answers = {}
-const calls = []
-
-globalThis.fetch = async (url, init) => {
-  const href = String(url)
-  const body = JSON.parse(init.body)
-  const live = href === '/api/wechat-live/rpc'
-  calls.push({ live, op: body.op, args: body.args ?? body })
-  const table = live ? answers : {}
-  const answer = table[body.op]
-  const failure = (err) => ({
-    ok: true,
-    json: async () => (live
-      ? { ok: false, error_code: err.code ?? 'internal_error', detail: err.message, suggestion: err.suggestion, stage: err.stage }
-      : { ok: false, error: String(err?.message ?? err) }),
-  })
-  if (answer === undefined) return failure(new Error(`测试没有安排 op ${body.op}`))
-  try {
-    const data = typeof answer === 'function' ? await answer(body.args ?? body) : answer
-    return { ok: true, json: async () => ({ ok: true, data }) }
-  } catch (err) {
-    return failure(err)
-  }
-}
-
-await import('../../client.js')
 const { applyPlugin, liveAppFrom } = await import('./chat-page-loader.mjs')
 
-// ---- 树工具 ------------------------------------------------------------------------
+const harness = createRenderHarness({
+  loader: { applyPlugin, liveAppFrom },
+  pageLabel: '年度报告',
+  // 缺省页是「用户画像」：每个用例一进面板都会先挂一次它（见 `render-harness.mjs` 文件头）。
+  extraAnswers: {
+    'distill.list': { dir: '', count: 0, profiles: [] },
+  },
+})
+await harness.load()
 
-function elements(node, match, out = []) {
-  if (node === null || node === undefined || node === false) return out
-  if (Array.isArray(node)) {
-    for (const child of node) elements(child, match, out)
-    return out
-  }
-  if (typeof node !== 'object') return out
-  if (typeof node.type === 'function') {
-    elements(node.type(node.props), match, out)
-    return out
-  }
-  if (match(node)) out.push(node)
-  for (const child of node.children ?? []) elements(child, match, out)
-  return out
-}
-
-const texts = (node, out = []) => {
-  if (node === null || node === undefined || node === false) return out
-  if (Array.isArray(node)) {
-    for (const child of node) texts(child, out)
-    return out
-  }
-  if (typeof node === 'string' || typeof node === 'number') {
-    out.push(String(node))
-    return out
-  }
-  if (typeof node !== 'object') return out
-  if (typeof node.type === 'function') {
-    texts(node.type(node.props), out)
-    return out
-  }
-  for (const child of node.children ?? []) texts(child, out)
-  return out
-}
-
-const byClass = (tree, name) => elements(tree, (node) => String(node.props?.className ?? '').split(/\s+/).includes(name))
-const byData = (tree, key, value) => elements(tree, (node) => node.props?.[key] === value)
-const textOf = (tree) => texts(tree).join('\n')
+const { internals, answers, styleTags } = harness
+const opCalls = harness.opCalls
 
 // ---- 夹具 ---------------------------------------------------------------------------
 
@@ -254,64 +122,13 @@ const conversationsOf = (rows) => rows
 
 // ---- 渲染 ---------------------------------------------------------------------------
 
-const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
-let panel = null
+/** `showAnnual()` 停在这一页时抓到的**真正的页面组件**（`pages/annual-report/index.js` 的 `Component`）。 */
 let capturedPage = null
-
-function renderOnce() {
-  internals.renders += 1
-  internals.cursor = 0
-  internals.effects = []
-  const shell = panel({}, {})
-  const content = (shell?.children ?? []).find(
-    (child) => String(child?.props?.className ?? '').split(/\s+/).includes('wl-content'),
-  )
-  const node = content?.children?.[0]
-  const type = typeof node === 'function' ? node : node?.type
-  const pageTree = typeof type === 'function' ? type(node?.props ?? {}) : null
-  const inner = pageTree?.type
-  const resolvedTree = typeof inner === 'function' ? inner(pageTree.props ?? {}) : pageTree
-  const pageType = typeof inner === 'function' ? inner : (typeof type === 'function' ? type : null)
-  return { shell, page: resolvedTree, pageType, effects: internals.effects.slice() }
-}
-
-async function settleAll() {
-  internals.ran = new Set()
-  let result = renderOnce()
-  for (let round = 0; round < 30; round += 1) {
-    await tick()
-    for (const index of result.effects) {
-      if (internals.ran.has(index)) continue
-      internals.ran.add(index)
-      const cleanup = internals.effectFns.get(index)()
-      if (typeof cleanup === 'function') internals.unmounts.push(cleanup)
-    }
-    await tick()
-    const dirty = internals.dirty
-    internals.dirty = false
-    if (!dirty) break
-    result = renderOnce()
-  }
-  return result
-}
-
-function reset() {
-  for (const unmount of internals.unmounts.splice(0)) unmount()
-  internals.slots = []
-  internals.setters = new Map()
-  internals.effectFns = new Map()
-  internals.ran = new Set()
-  internals.deps = new Map()
-  internals.cursor = 0
-  internals.dirty = false
-  for (const key of Object.keys(answers)) delete answers[key]
-  calls.length = 0
-}
 
 /** 一个用例：安排答案 → 点底栏「年度报告」→ 等加载完。 */
 async function showAnnual(setup = {}) {
-  reset()
-  Object.assign(answers, {
+  harness.reset()
+  harness.setAnswers({
     accounts: ACCOUNTS,
     'reports.years': { rows: [{ year: 2025, count: 34 }, { year: 2024, count: 120 }], account: 'wxid_me', degraded: false },
     'reports.annual': annualView(),
@@ -323,17 +140,13 @@ async function showAnnual(setup = {}) {
     ...(setup.live ?? {}),
   })
   answers['ui.get'] = { page: 'annual-report' }
-  panel = liveAppFrom(applyPlugin())
-  await settleAll()
-  const result = await settleAll()
+  const result = await harness.settle()
   const content = elements(result.shell, (node) => String(node.props?.className ?? '').includes('wl-content'))[0]
   assert.equal(content?.props?.['aria-label'], '年度报告', '点「年度报告」之后主面板必须停在这一页')
   assert.ok(result.page, '年度报告页必须能渲染出树')
-  capturedPage = renderOnce().pageType ?? capturedPage
+  capturedPage = harness.render().pageType ?? capturedPage
   return result
 }
-
-const opCalls = (op) => calls.filter((call) => call.live && call.op === op)
 
 function hooks() {
   const found = capturedPage?.ANNUAL_TEST_HOOKS
@@ -369,7 +182,7 @@ function hooks() {
   const { page } = await showAnnual()
   const chip = byClass(page, 'wl-chip').find((node) => node.props?.['data-year'] === '2024')
   chip.props.onClick()
-  await settleAll()
+  await harness.settle()
   const annual = opCalls('reports.annual')
   assert.equal(annual.length, 1, '点一次只发一次请求')
   assert.equal(annual[0].args.year, 2024, '传的是点的那一年')
@@ -541,7 +354,7 @@ function hooks() {
   const button = byData(page, 'data-action', 'dual')[0]
   assert.ok(button, '工具条上要有「双人报告」')
   button.props.onClick()
-  const after = await settleAll()
+  const after = await harness.settle()
   assert.ok(opCalls('sessions.list').length >= 1, '选人用的是会话列表')
   const rows = byData(after.page, 'data-talker', 'wxid_b')
   assert.ok(rows.length >= 1, `选人列表里要能看见会话：${textOf(after.page).slice(0, 200)}`)

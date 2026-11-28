@@ -4059,15 +4059,15 @@ var TalkerPicker = ({ conversations, query, onQuery, onPick, onCancel }) => {
 };
 function Component3() {
   const account = useAccount();
+  const mountNow = useRefState(0);
+  if (!mountNow.current) mountNow.current = Date.now();
+  const now = mountNow.current;
   const [rawState, setState] = useState();
   const state = settle(rawState, INITIAL_STATE2);
   const [rawYears, setYears] = useState();
   const years = settle(rawYears, INITIAL_YEARS);
   const [rawPicker, setPicker] = useState();
   const picker = settle(rawPicker, INITIAL_PICKER);
-  const mountNow = useRefState(0);
-  if (!mountNow.current) mountNow.current = Date.now();
-  const now = mountNow.current;
   const active = account.active;
   const conversations = useConversations(picker.open ? active : null);
   const resetOnAccount = useCallback(() => {
@@ -7381,7 +7381,13 @@ function ExportBar({ picked, format, preview, busy, running = false, onStart, on
       "data-action": "start",
       "data-running": running ? "true" : void 0,
       disabled: !ready,
-      onClick: () => onStart()
+      // 灰掉的按钮**点了也不做事**：`disabled` 只让浏览器不派发 `click`，但真机上的
+      // 键盘 / 程序化点击、以及这里按值渲染的冒烟都会直接调 `onClick`。`disabled` 是给
+      // 眼睛的，这一道才是给逻辑的——没有它，「已经有一个导出在跑」时还能再交一个任务。
+      onClick: () => {
+        if (!ready) return;
+        onStart();
+      }
     }, label)
   );
 }
@@ -7565,7 +7571,8 @@ function ExportBody({ stage, state, actions, picked, format, media, custom, cust
   );
 }
 function rowsOf(state) {
-  const rows = state.source === "contacts" ? state.contacts : state.sessions;
+  const source = state.source === "contacts" ? state.contacts : state.sessions;
+  const rows = Array.isArray(source) ? source : [];
   const keyword = String(state.filter ?? "").trim().toLowerCase();
   const matched = keyword ? rows.filter((row) => {
     const name = String(row?.name ?? "");

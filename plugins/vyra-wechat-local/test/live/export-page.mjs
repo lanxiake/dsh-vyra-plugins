@@ -9,168 +9,36 @@
 //
 // ⚠️ 桩的能力边界（如实说，别拿它当页面证据）：
 //   - 全局 hook 光标、**没有 DOM、没有 ref**：像素有没有真的画上去，这里证不了；
-//   - 桩**不保存挂载之后的状态写入**（见 `src/live/state.js` 文件头）：所以「点了取消之后
-//     任务行长什么样」证不了——那一屏按值单独渲染（`EXPORT_TEST_HOOKS`），与
-//     `footprint-page.mjs` 同一个做法；
 //   - hook 次序错误与「挂载后 setState」在这套桩里**不可表示**：只有真机（React）能说。
+//   - 「点了取消之后任务行长什么样」按值渲染（`EXPORT_TEST_HOOKS`）；effect 里真的会跑的
+//     那一段（读会话列表、任务表、轮询）由 `render-harness.mjs` 的 `settle()` 负责，
+//     计时器由它收尾。
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
-// ---- React 桩（与 `footprint-page.mjs` / `analytics-page.mjs` 同一套）-------------------
+import {
+  byClass,
+  byData,
+  createRenderHarness,
+  elements,
+  textOf,
+} from './render-harness.mjs'
 
-const internals = {
-  slots: [],
-  setters: new Map(),
-  effectFns: new Map(),
-  cursor: 0,
-  dirty: false,
-  effects: [],
-  ran: new Set(),
-  deps: new Map(),
-  unmounts: [],
-  renders: 0,
-}
-
-const React = {
-  createElement: (type, props, ...children) => {
-    const flat = children.flat(Infinity).filter((child) => child !== null && child !== undefined && child !== false && child !== true)
-    const merged = { ...(props ?? {}) }
-    if (flat.length > 0) merged.children = flat.length === 1 ? flat[0] : flat
-    return { type, props: merged, children: flat }
-  },
-  Fragment: Symbol('Fragment'),
-  useState(initial) {
-    const index = internals.cursor
-    internals.cursor += 1
-    if (!(index in internals.slots)) {
-      internals.slots[index] = typeof initial === 'function' ? initial() : initial
-    }
-    if (!internals.setters.has(index)) {
-      internals.setters.set(index, (next) => {
-        const value = typeof next === 'function' ? next(internals.slots[index]) : next
-        if (Object.is(value, internals.slots[index])) return
-        internals.slots[index] = value
-        internals.dirty = true
-      })
-    }
-    return [internals.slots[index], internals.setters.get(index)]
-  },
-  useEffect(fn, deps) {
-    const index = internals.cursor
-    internals.cursor += 1
-    internals.effectFns.set(index, fn)
-    const previous = internals.deps.get(index)
-    const changed = !deps || !previous
-      || deps.length !== previous.length
-      || deps.some((dep, i) => !Object.is(dep, previous[i]))
-    if (changed) internals.deps.set(index, deps ? deps.slice() : null)
-    internals.effects.push(index)
-    if (changed) internals.ran.delete(index)
-  },
-  useMemo: (fn) => fn(),
-  useCallback: (fn) => fn,
-  default: null,
-  useRef(value) {
-    const index = internals.cursor
-    internals.cursor += 1
-    if (!(index in internals.slots)) internals.slots[index] = { current: value }
-    return internals.slots[index]
-  },
-}
-React.default = React
-
-globalThis.window = {
-  __ModuleLoader__: {
-    load: ({ factory }) => {
-      globalThis.__plugin = factory((name) => {
-        if (name === 'react' || name === 'jsx-runtime') return React
-        throw new Error(`unexpected require: ${name}`)
-      })
-    },
-  },
-}
-
-const styleTags = []
-globalThis.document = {
-  head: { appendChild: (node) => styleTags.push(node) },
-  createElement: (tag) => ({ tagName: String(tag).toUpperCase(), dataset: {}, textContent: '', remove() {} }),
-  addEventListener() {},
-  removeEventListener() {},
-  documentElement: {},
-}
-globalThis.getComputedStyle = () => ({ getPropertyValue: () => '' })
-
-// ---- 假 RPC ------------------------------------------------------------------------
-
-const answers = {}
-const calls = []
-
-globalThis.fetch = async (url, init) => {
-  const href = String(url)
-  const body = JSON.parse(init.body)
-  const live = href === '/api/wechat-live/rpc'
-  calls.push({ live, op: body.op, args: body.args ?? {} })
-  const table = live ? answers : {}
-  const answer = table[body.op]
-  const failure = (err) => ({
-    ok: true,
-    json: async () => (live
-      ? { ok: false, error_code: err.code ?? 'internal_error', detail: err.message, suggestion: err.suggestion, stage: err.stage }
-      : { ok: false, error: String(err?.message ?? err) }),
-  })
-  if (answer === undefined) return failure(new Error(`测试没有安排 op ${body.op}`))
-  try {
-    const data = typeof answer === 'function' ? await answer(body.args ?? {}) : answer
-    return { ok: true, json: async () => ({ ok: true, data }) }
-  } catch (err) {
-    return failure(err)
-  }
-}
-
-await import('../../client.js')
 const { applyPlugin, liveAppFrom } = await import('./chat-page-loader.mjs')
 
-// ---- 树工具（与 `footprint-page.mjs` 同一套）-------------------------------------------
+const harness = createRenderHarness({
+  loader: { applyPlugin, liveAppFrom },
+  pageLabel: '导出',
+  // 缺省页是「用户画像」：每个用例一进面板都会先挂一次它（见 `render-harness.mjs` 文件头）。
+  extraAnswers: {
+    'distill.list': { dir: '', count: 0, profiles: [] },
+  },
+})
+await harness.load()
 
-function elements(node, match, out = []) {
-  if (node === null || node === undefined || node === false) return out
-  if (Array.isArray(node)) {
-    for (const child of node) elements(child, match, out)
-    return out
-  }
-  if (typeof node !== 'object') return out
-  if (typeof node.type === 'function') {
-    elements(node.type(node.props), match, out)
-    return out
-  }
-  if (match(node)) out.push(node)
-  for (const child of node.children ?? []) elements(child, match, out)
-  return out
-}
-
-function texts(node, out = []) {
-  if (node === null || node === undefined || node === false) return out
-  if (Array.isArray(node)) {
-    for (const child of node) texts(child, out)
-    return out
-  }
-  if (typeof node === 'string' || typeof node === 'number') {
-    out.push(String(node))
-    return out
-  }
-  if (typeof node !== 'object') return out
-  if (typeof node.type === 'function') {
-    texts(node.type(node.props), out)
-    return out
-  }
-  for (const child of node.children ?? []) texts(child, out)
-  return out
-}
-
-const byClass = (tree, name) => elements(tree, (node) => String(node.props?.className ?? '').split(/\s+/).includes(name))
-const byData = (tree, key, value) => elements(tree, (node) => node.props?.[key] === value)
-const textOf = (tree) => texts(tree).join('\n')
+const { internals, answers, styleTags } = harness
+const opCalls = harness.opCalls
 
 // ---- 夹具 --------------------------------------------------------------------------
 
@@ -227,62 +95,10 @@ function task(overrides = {}) {
 
 // ---- 渲染 --------------------------------------------------------------------------
 
-const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
-let panel = null
-
-function renderOnce() {
-  internals.renders += 1
-  internals.cursor = 0
-  internals.effects = []
-  const shell = panel({}, {})
-  const content = (shell?.children ?? []).find(
-    (child) => String(child?.props?.className ?? '').split(/\s+/).includes('wl-content'),
-  )
-  const node = content?.children?.[0]
-  const type = typeof node === 'function' ? node : node?.type
-  const pageTree = typeof type === 'function' ? type(node?.props ?? {}) : null
-  const inner = pageTree?.type
-  const resolvedTree = typeof inner === 'function' ? inner(pageTree.props ?? {}) : pageTree
-  return { shell, page: resolvedTree, effects: internals.effects.slice() }
-}
-
-async function settleAll() {
-  internals.ran = new Set()
-  let result = renderOnce()
-  for (let round = 0; round < 30; round += 1) {
-    await tick()
-    for (const index of result.effects) {
-      if (internals.ran.has(index)) continue
-      internals.ran.add(index)
-      const cleanup = internals.effectFns.get(index)()
-      if (typeof cleanup === 'function') internals.unmounts.push(cleanup)
-    }
-    await tick()
-    const dirty = internals.dirty
-    internals.dirty = false
-    if (!dirty) break
-    result = renderOnce()
-  }
-  return result
-}
-
-function reset() {
-  for (const unmount of internals.unmounts.splice(0)) unmount()
-  internals.slots = []
-  internals.setters = new Map()
-  internals.effectFns = new Map()
-  internals.ran = new Set()
-  internals.deps = new Map()
-  internals.cursor = 0
-  internals.dirty = false
-  for (const key of Object.keys(answers)) delete answers[key]
-  calls.length = 0
-}
-
 /** 一个用例：安排答案 → 点底栏「导出」→ 等加载完。 */
 async function showExport(setup = {}) {
-  reset()
-  Object.assign(answers, {
+  harness.reset()
+  harness.setAnswers({
     accounts: ACCOUNTS,
     'sessions.list': SESSIONS,
     'contacts.list': CONTACTS,
@@ -294,20 +110,17 @@ async function showExport(setup = {}) {
     ...(setup.live ?? {}),
   })
   answers['ui.get'] = { page: 'export' }
-  panel = liveAppFrom(applyPlugin())
-  await settleAll()
-  const result = await settleAll()
+  const result = await harness.settle()
   const content = elements(result.shell, (node) => String(node.props?.className ?? '').includes('wl-content'))[0]
   assert.equal(content?.props?.['aria-label'], '导出', '点「导出」之后主面板必须停在这一页')
   assert.ok(result.page, '导出页必须能渲染出树')
   return result
 }
 
-const opCalls = (op) => calls.filter((call) => call.live && call.op === op)
 
 /** 页面导出的测试钩子（`Component.EXPORT_TEST_HOOKS`）。 */
 function hooks() {
-  const Component = globalThis.__plugin?.exportPage
+  const Component = harness.plugin?.exportPage
   assert.ok(typeof Component === 'function', '产物里要有 `exportPage` 测试钩子（`entry.js`）')
   const found = Component.EXPORT_TEST_HOOKS
   assert.ok(found && typeof found.TaskList === 'function', '页面没导出 EXPORT_TEST_HOOKS（`pages/export/index.js` 末尾有说明）')
@@ -486,8 +299,8 @@ function loadHostChoices() {
   const first = byClass(page, 'wl-xp-pick')[0]
   const checkbox = elements(first, (node) => node.type === 'input')[0]
   checkbox.props.onChange()
-  await settleAll()
-  const checked = byClass(renderOnce().page, 'wl-xp-pick')
+  await harness.settle()
+  const checked = byClass(harness.render().page, 'wl-xp-pick')
   assert.equal(checked[0].props['data-checked'], 'true', '勾上的那一行要看得见')
   // 勾上之后会去预览一次（页面真的发了请求）
   assert.ok(opCalls('export.preview').length >= 1, '勾上之后要估一次大小')
@@ -501,12 +314,12 @@ function loadHostChoices() {
   const { page } = await showExport()
   const first = byClass(page, 'wl-xp-pick')[0]
   elements(first, (node) => node.type === 'input')[0].props.onChange()
-  await settleAll()
-  const startButton = elements(renderOnce().page, (node) => node.props?.['data-action'] === 'start')[0]
+  await harness.settle()
+  const startButton = elements(harness.render().page, (node) => node.props?.['data-action'] === 'start')[0]
   assert.ok(startButton, '勾上会话之后要有「开始导出」')
   assert.equal(startButton.props.disabled, false)
   startButton.props.onClick()
-  await settleAll()
+  await harness.settle()
   const sent = opCalls('export.start')
   assert.equal(sent.length, 1, `点一次只发一次（实际 ${sent.length}）`)
   // 页面默认「今天」：`resolveRange('today')` 的 start/end 是那一整天的秒数
@@ -613,7 +426,7 @@ function loadHostChoices() {
   const cancelButton = elements(shot.page, (node) => node.props?.['data-action'] === 'cancel')[0]
   assert.ok(cancelButton, `跑着的任务要画出来：${textOf(shot.page)}`)
   cancelButton.props.onClick()
-  await settleAll()
+  await harness.settle()
   const cancelled = opCalls('export.cancel')
   assert.equal(cancelled.length, 1, `点一次只发一次（实际 ${cancelled.length}）`)
   assert.equal(cancelled[0].args.taskId, 'export-1')
@@ -626,11 +439,11 @@ function loadHostChoices() {
   const reveal = elements(page, (node) => node.props?.['data-action'] === 'reveal')[0]
   assert.ok(reveal, '做完的任务要有「打开所在文件夹」')
   reveal.props.onClick()
-  await settleAll()
-  const rootButton = elements(renderOnce().page, (node) => node.props?.['data-action'] === 'reveal-root')[0]
+  await harness.settle()
+  const rootButton = elements(harness.render().page, (node) => node.props?.['data-action'] === 'reveal-root')[0]
   assert.ok(rootButton, '底部要有「打开导出目录」')
   rootButton.props.onClick()
-  await settleAll()
+  await harness.settle()
   const called = opCalls('export.reveal')
   assert.equal(called.length, 2)
   assert.equal(called[0].args.path, 'C:\\Users\\me\\Documents\\微信 Live\\项目群', '第一下开的是这个任务的目录')

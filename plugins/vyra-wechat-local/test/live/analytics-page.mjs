@@ -11,192 +11,42 @@
 //   - 全局 hook 游标、**没有 DOM、没有 ref**：SVG 有没有真的画到屏幕上、条形宽度像素对不对，
 //     这里证不了（`charts.js` 的输出是纯函数，形状由 `viewBox` 与 `data-*` 决定，
 //     这里验的是「画出几根柱子 / 几个扇区、值是多少」）；
-//   - 桩**不保存挂载之后的状态写入**（见 `src/live/state.js` 文件头）：所以「点『新的分析』
-//     之后再画一遍结果」这里证不了——能证的是**点它真的按这个范围发出了一次请求**；
 //   - `useState` 按调用顺序编号：点一个按钮再渲染，槽位可能错位。所以按钮都验到
 //     「它真的发出了那次请求」为止，之后页面长什么样交给真机。
+//
+// React 桩、假 RPC、`settle()` / `reset()` 都在 `render-harness.mjs`（四个页面冒烟共用）：
+// 它记 claim 戳、真的调用 effect 的清理函数、等满 30 轮，迟到的答复不会落进下一个用例。
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
-// ---- React 桩（与 `sns-page.mjs` 同一套）-------------------------------------------
+import {
+  byClass,
+  byData,
+  createRenderHarness,
+  elements,
+  nativeEls,
+  textOf,
+  texts,
+} from './render-harness.mjs'
 
-const internals = {
-  slots: [],
-  setters: new Map(),
-  effectFns: new Map(),
-  cursor: 0,
-  dirty: false,
-  effects: [],
-  ran: new Set(),
-  deps: new Map(),
-  unmounts: [],
-  renders: 0,
-}
-
-const React = {
-  // 与真 React 的 `createElement` 对齐：**额外的参数要落进 `props.children`**。
-  // 只放进外层的 `children` 不够——页面里 `ChartBlock` 这类组件是**解构 props** 拿孩子的
-  // （`function ChartBlock({ title, children })`），真 React 会把它放在那里。
-  createElement: (type, props, ...children) => {
-    const flat = children.flat(Infinity).filter((child) => child !== null && child !== undefined && child !== false && child !== true)
-    const merged = { ...(props ?? {}) }
-    if (flat.length > 0) merged.children = flat.length === 1 ? flat[0] : flat
-    return { type, props: merged, children: flat }
-  },
-
-  Fragment: Symbol('Fragment'),
-  useState(initial) {
-    const index = internals.cursor
-    internals.cursor += 1
-    if (!(index in internals.slots)) {
-      internals.slots[index] = typeof initial === 'function' ? initial() : initial
-    }
-    if (!internals.setters.has(index)) {
-      internals.setters.set(index, (next) => {
-        const value = typeof next === 'function' ? next(internals.slots[index]) : next
-        if (Object.is(value, internals.slots[index])) return
-        internals.slots[index] = value
-        internals.dirty = true
-      })
-    }
-    return [internals.slots[index], internals.setters.get(index)]
-  },
-  useEffect(fn, deps) {
-    const index = internals.cursor
-    internals.cursor += 1
-    internals.effectFns.set(index, fn)
-    const previous = internals.deps.get(index)
-    const changed = !deps || !previous
-      || deps.length !== previous.length
-      || deps.some((dep, i) => !Object.is(dep, previous[i]))
-    if (changed) internals.deps.set(index, deps ? deps.slice() : null)
-    internals.effects.push(index)
-    if (changed) internals.ran.delete(index)
-  },
-  useMemo: (fn) => fn(),
-  useCallback: (fn) => fn,
-  default: null,
-  useRef(value) {
-    const index = internals.cursor
-    internals.cursor += 1
-    if (!(index in internals.slots)) internals.slots[index] = { current: value }
-    return internals.slots[index]
-  },
-}
-React.default = React
-
-globalThis.window = {
-  __ModuleLoader__: {
-    load: ({ factory }) => {
-      globalThis.__plugin = factory((name) => {
-        if (name === 'react' || name === 'jsx-runtime') return React
-        throw new Error(`unexpected require: ${name}`)
-      })
-    },
-  },
-}
-
-const styleTags = []
-globalThis.document = {
-  head: { appendChild: (node) => styleTags.push(node) },
-  createElement: (tag) => ({ tagName: String(tag).toUpperCase(), dataset: {}, textContent: '', remove() {} }),
-  addEventListener() {},
-  removeEventListener() {},
-}
-
-// ---- 假 RPC ------------------------------------------------------------------------
-
-const answers = {}
-const calls = []
-
-globalThis.fetch = async (url, init) => {
-  const href = String(url)
-  const body = JSON.parse(init.body)
-  const live = href === '/api/wechat-live/rpc'
-  calls.push({ live, op: body.op, args: body.args ?? body })
-  if (live && body.op === 'ui.set' && body.args?.page && answers['ui.get'] !== undefined) {
-    answers['ui.get'] = { page: body.args.page }
-  }
-  const table = live ? answers : {}
-  const answer = table[body.op]
-  const failure = (err) => ({
-    ok: true,
-    json: async () => (live
-      ? { ok: false, error_code: err.code ?? 'internal_error', detail: err.message, suggestion: err.suggestion, stage: err.stage }
-      : { ok: false, error: String(err?.message ?? err) }),
-  })
-  if (answer === undefined) return failure(new Error(`测试没有安排 op ${body.op}`))
-  try {
-    const data = typeof answer === 'function' ? await answer(body.args ?? body) : answer
-    return { ok: true, json: async () => ({ ok: true, data }) }
-  } catch (err) {
-    return failure(err)
-  }
-}
-
-await import('../../client.js')
 const { applyPlugin, liveAppFrom } = await import('./chat-page-loader.mjs')
 
-// ---- 树工具（与 `sns-page.mjs` 同一套）-------------------------------------------
+const harness = createRenderHarness({
+  loader: { applyPlugin, liveAppFrom },
+  pageLabel: '聊天分析',
+  // 缺省页是「用户画像」（`lib/live/pages.js` 的 `DEFAULT_PAGE`）：每个用例一进面板都会先
+  // 挂一次它。没安排这个 op 时画像页会如实画一块失败，那是**测试没给夹具**，不是页面的问题。
+  extraAnswers: {
+    'distill.list': { dir: '', count: 0, profiles: [] },
+  },
+})
+await harness.load()
 
-function elements(node, match, out = []) {
-  if (node === null || node === undefined || node === false) return out
-  if (Array.isArray(node)) {
-    for (const child of node) elements(child, match, out)
-    return out
-  }
-  if (typeof node !== 'object') return out
-  if (typeof node.type === 'function') {
-    elements(node.type(node.props), match, out)
-    return out
-  }
-  if (match(node)) out.push(node)
-  for (const child of node.children ?? []) elements(child, match, out)
-  return out
-}
+const { internals, calls, answers, styleTags } = harness
+const opCalls = harness.opCalls
 
-const texts = (node, out = []) => {
-  if (node === null || node === undefined || node === false) return out
-  if (Array.isArray(node)) {
-    for (const child of node) texts(child, out)
-    return out
-  }
-  if (typeof node === 'string' || typeof node === 'number') {
-    out.push(String(node))
-    return out
-  }
-  if (typeof node !== 'object') return out
-  if (typeof node.type === 'function') {
-    texts(node.type(node.props), out)
-    return out
-  }
-  for (const child of node.children ?? []) texts(child, out)
-  return out
-}
-
-/**
- * 在**已经求值好**的一棵树里找原生元素（`button` / `div` …），**不**递归进函数节点。
- *
- * `elements()` 会自动求值遇到的函数节点——那是为「把页面里的组件展开」设计的；而这里
- * 手里的树是 `resultOf()` 交出来的**成品**，再展开 `RankBlock` 之类只会把整块重算一遍。
- * 找按钮、找带 `data-*` 的元素用这一个。
- */
-function nativeEls(node, match, out = []) {
-  if (node === null || node === undefined || node === false || typeof node !== 'object') return out
-  if (Array.isArray(node)) {
-    for (const child of node) nativeEls(child, match, out)
-    return out
-  }
-  if (typeof node.type === 'string' && match(node)) out.push(node)
-  for (const child of node.children ?? []) nativeEls(child, match, out)
-  return out
-}
-
-const byClass = (tree, name) => elements(tree, (node) => String(node.props?.className ?? '').split(/\s+/).includes(name))
 /** 类名里**含**某一段（`wl-chart-line` / `wl-chart-line-path` 是两回事，按整词找）。 */
-const withClass = (tree, name) => elements(tree, (node) => String(node.props?.className ?? '').split(/\s+/).includes(name))
-const byData = (tree, key, value) => elements(tree, (node) => node.props?.[key] === value)
-const textOf = (tree) => texts(tree).join('\n')
+const withClass = byClass
 
 // ---- 夹具 ---------------------------------------------------------------------------
 
@@ -252,70 +102,16 @@ const noCacheAnswer = () => ({ cached: null })
 
 // ---- 渲染 ---------------------------------------------------------------------------
 
-const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
-let panel = null
-
 /**
  * `showAnalytics()` 停在这一页时抓到的**真正的页面组件**（`pages/analytics/index.js` 的
  * `Component`）。外壳里 `wl-content` 的孩子是 `shell/pages.js` 的薄壳，求值一次才拿到它。
  */
 let capturedPage = null
 
-function renderOnce() {
-  internals.renders += 1
-  internals.cursor = 0
-  internals.effects = []
-  const shell = panel({}, {})
-  const content = (shell?.children ?? []).find(
-    (child) => String(child?.props?.className ?? '').split(/\s+/).includes('wl-content'),
-  )
-  const node = content?.children?.[0]
-  const type = typeof node === 'function' ? node : node?.type
-  const pageTree = typeof type === 'function' ? type(node?.props ?? {}) : null
-  const inner = pageTree?.type
-  const resolvedTree = typeof inner === 'function' ? inner(pageTree.props ?? {}) : pageTree
-  // 真正的页面组件（`lazyPage` 薄壳里面那一层）——`resultOf()` 拿它单独求值。
-  const pageType = typeof inner === 'function' ? inner : (typeof type === 'function' ? type : null)
-  return { shell, page: resolvedTree, pageType, effects: internals.effects.slice() }
-}
-
-async function settleAll() {
-  internals.ran = new Set()
-  let result = renderOnce()
-  for (let round = 0; round < 30; round += 1) {
-    await tick()
-    for (const index of result.effects) {
-      if (internals.ran.has(index)) continue
-      internals.ran.add(index)
-      const cleanup = internals.effectFns.get(index)()
-      if (typeof cleanup === 'function') internals.unmounts.push(cleanup)
-    }
-    await tick()
-    const dirty = internals.dirty
-    internals.dirty = false
-    if (!dirty) break
-    result = renderOnce()
-  }
-  return result
-}
-
-function reset() {
-  for (const unmount of internals.unmounts.splice(0)) unmount()
-  internals.slots = []
-  internals.setters = new Map()
-  internals.effectFns = new Map()
-  internals.ran = new Set()
-  internals.deps = new Map()
-  internals.cursor = 0
-  internals.dirty = false
-  for (const key of Object.keys(answers)) delete answers[key]
-  calls.length = 0
-}
-
 /** 一个用例：安排答案 → 点底栏「聊天分析」→ 等加载完。 */
 async function showAnalytics(setup = {}) {
-  reset()
-  Object.assign(answers, {
+  harness.reset()
+  harness.setAnswers({
     accounts: ACCOUNTS,
     'analytics.get': cachedAnswer(),
     'analytics.refresh': statsView(),
@@ -323,22 +119,18 @@ async function showAnalytics(setup = {}) {
     ...(setup.live ?? {}),
   })
   answers['ui.get'] = { page: 'analytics' }
-  panel = liveAppFrom(applyPlugin())
-  await settleAll()
-  const tab = byData(renderOnce().shell, 'data-page', 'analytics')[0]
+  await harness.settle()
+  const tab = byData(harness.render().shell, 'data-page', 'analytics')[0]
   assert.ok(tab, '底栏里必须有「聊天分析」这一项')
   tab.props.onClick()
-  renderOnce()
-  const result = await settleAll()
+  const result = await harness.settle()
   const content = elements(result.shell, (node) => String(node.props?.className ?? '').includes('wl-content'))[0]
   assert.equal(content?.props?.['aria-label'], '聊天分析', '点「聊天分析」之后主面板必须停在这一页')
   assert.ok(result.page, '聊天分析页必须能渲染出树')
   // 页面内部的组件（`StageBody` 等）已经在上面渲染过了；这里只记下它的 `type`。
-  capturedPage = renderOnce().pageType ?? capturedPage
+  capturedPage = harness.render().pageType ?? capturedPage
   return result
 }
-
-const opCalls = (op) => calls.filter((call) => call.live && call.op === op)
 
 // ---- 用例 ---------------------------------------------------------------------------
 
@@ -355,7 +147,10 @@ const opCalls = (op) => calls.filter((call) => call.live && call.op === op)
   assert.match(textOf(buttons.find((node) => node.props['data-action'] === 'fresh')), /新的分析/u)
   // 欢迎页**不打侧车**：缓存只有 `get` 去读，扫一遍要等用户点。
   assert.deepEqual(opCalls('analytics.refresh'), [], '欢迎页不该自动开扫（那是「新的分析」的活）')
-  assert.ok(opCalls('analytics.get').length >= 1, '进来要读一次缓存（桩每轮重跑 effect，所以只要求至少一次）')
+  // 一个用例只读一次缓存：桩的 claim 戳保证了「同一趟不重排」，所以这里能数成 1。
+  assert.equal(opCalls('analytics.get').length, 1, `进页面只读一次缓存（实际 ${opCalls('analytics.get').length} 次）`)
+  // 缺省页的 `distill.list` 不该在**这一页**再发一次（夹具给的是空清单，画像页画「还没有画像」）。
+  assert.equal(opCalls('distill.list').length, 1, '缺省页的画像清单只在挂载时读一次（迟到的答复不许重排）')
 }
 
 // 2) 没有缓存：说「还没有分析过」，只有一个「开始分析」，没有点了只会说没缓存的按钮。
@@ -373,7 +168,7 @@ const opCalls = (op) => calls.filter((call) => call.live && call.op === op)
   const { page } = await showAnalytics()
   const before = internals.renders
   byData(page, 'data-action', 'fresh')[0].props.onClick()
-  await settleAll()
+  await harness.settle()
   assert.ok(internals.renders > before, '点「新的分析」必须真的触发一次重渲染（按钮没接上时这里红）')
   const fresh = opCalls('analytics.refresh')
   assert.equal(fresh.length, 1, '点一次只发一次请求')
@@ -390,20 +185,22 @@ const opCalls = (op) => calls.filter((call) => call.live && call.op === op)
   const { page } = await showAnalytics()
   const before = internals.renders
   byData(page, 'data-action', 'load-cache')[0].props.onClick()
-  await settleAll()
+  await harness.settle()
   assert.ok(internals.renders > before, '点「载入缓存」必须真的触发一次重渲染（按钮没接上时这里红）')
   assert.equal(opCalls('analytics.refresh').length, 0, '载入缓存不该重扫（那正是缓存存在的意义）')
+  // 载入之后**页面上真的换成结果区**（这一条以前证不了：桩把 `load()` 之后的效果又跑了一遍、
+  // 状态被读回欢迎页。现在 claim 戳 + 等满 30 轮让它落在这一次用例里）。
+  const loaded = harness.render()
+  assert.equal(loaded.page.props['data-stage'], 'ready',
+    `载入缓存之后主面板应当画结果区（实际 ${loaded.page.props['data-stage']}）：${textOf(loaded.page).slice(0, 200)}`)
+  assert.match(textOf(loaded.page), /这段时间一共 100 条消息/u)
 }
 
 // 4b) **复审 C1**：缓存里是一份**没扫全**的旧扫描 → 载入缓存之后「这次没扫全」要照样画。
 //
 // 页面侧已经改成 `completeness(缓存里的 stats)` 现算（`pages/analytics/index.js` 的
-// `load()`，原来写死 `completeness: null`）。**这里只钉「同一份数字两条路说法一致」**：
-// 缓存里那份数字喂给结果区时必须画出那一句——这正是 `load()` 交出去的东西。
-// （「点按钮 → 页面交出来的 view 带不带 completeness」那一段要真的走一次页面渲染，
-// 这套很薄的状态桩在 `load()` 之后会把 effect 再跑一遍、把状态读回欢迎页；那一条留给
-// `analytics-page.mjs` 的下一次重写，`lib/live/analytics.test.js` 已有 `completeness`
-// 对同一份数字的断言。）
+// `load()`，原来写死 `completeness: null`）。这一条**真的点「载入缓存」再读页面**：
+// 画出来的是「这次没扫全」，而且不报总数。
 {
   const incompleteStats = {
     ...statsView().stats,
@@ -417,25 +214,26 @@ const opCalls = (op) => calls.filter((call) => call.live && call.op === op)
   assert.match(textOf(page), /上次分析于 2026-11-28 16:20/u, '欢迎页照旧只说「上次分析于 X」')
   const before = internals.renders
   byData(page, 'data-action', 'load-cache')[0].props.onClick()
-  await settleAll()
+  await harness.settle()
   assert.ok(internals.renders > before, '点「载入缓存」必须真的触发一次重渲染')
   assert.equal(opCalls('analytics.refresh').length, 0, '载入缓存不重扫')
-  // 缓存里那份数字 → 结果区必须画「这次没扫全」，而且不报总数。
-  const result = await resultOf({ ...cached, cached: true, completeness: { complete: false, reasons: [], note: '有 1 张会话表读不了，所以这次的数字是「能读到的那部分」。' } })
-  const skipped = byClass(result, 'wl-res-skipped')[0]
-  assert.ok(skipped, `一份没扫全的缓存载入之后必须画「这次没扫全」：${textOf(result)}`)
+  const shown = harness.render().page
+  const skipped = byClass(shown, 'wl-res-skipped')[0]
+  assert.ok(skipped, `一份没扫全的缓存载入之后必须画「这次没扫全」：${textOf(shown).slice(0, 300)}`)
   assert.match(textOf(skipped), /读不了/u, '原因要照实说（一张会话表读不了）')
-  assert.ok(!/一共 \d+ 条/u.test(textOf(result)), `不完整时不许说「一共 N 条」：${textOf(result)}`)
-  assert.equal(byClass(result, 'wl-res-count')[0].props['data-total'], 'unknown')
+  assert.ok(!/一共 \d+ 条/u.test(textOf(shown)), `不完整时不许说「一共 N 条」：${textOf(shown)}`)
+  assert.equal(byClass(shown, 'wl-res-count')[0].props['data-total'], 'unknown')
 }
 
-// 4c) 反过来：缓存是**完整**的，载入之后不许冒出「这次没扫全」。
+// 4c) 反过来：缓存是**完整**的，载入之后不许冒出「这次没扫全」，而且真的说「一共 100 条」。
 {
   const { page } = await showAnalytics()
   assert.match(textOf(page), /上次分析于 2026-11-28 16:20/u)
-  const result = await resultOf(statsView({ cached: true }))
-  assert.equal(byClass(result, 'wl-res-skipped').length, 0, '完整的缓存不该画「这次没扫全」')
-  assert.match(textOf(result), /这段时间一共 100 条消息/u)
+  byData(page, 'data-action', 'load-cache')[0].props.onClick()
+  await harness.settle()
+  const shown = harness.render().page
+  assert.equal(byClass(shown, 'wl-res-skipped').length, 0, '完整的缓存不该画「这次没扫全」')
+  assert.match(textOf(shown), /这段时间一共 100 条消息/u)
 }
 
 // 5) 结果：一句话说总数，四块图都在，排行按条数排。
@@ -443,13 +241,15 @@ const opCalls = (op) => calls.filter((call) => call.live && call.op === op)
   const { page } = await showAnalytics({
     live: { 'analytics.get': async () => noCacheAnswer() },
   })
-  // 先把结果摆进槽位（桩不保存挂载后的写入，所以直接给 `analytics.refresh` 的答案再点一次）
+  // 点「新的分析」：`analytics.refresh` 回来后合并进同一个状态对象（`{ ...base, status:'ready' }`），
+  // 页面真的进结果区。
   const view = statsView()
   answers['analytics.refresh'] = view
   byData(page, 'data-action', 'fresh')[0].props.onClick()
-  const after = await settleAll()
-  // 点完之后桩里可能停在 loading（见文件头），所以这里单独把结果组件渲染一遍来验形状。
-  const result = await resultOf(view)
+  const after = await harness.settle()
+  assert.equal(after.page.props['data-stage'], 'ready',
+    `「新的分析」回来之后主面板应当画结果区（实际 ${after.page.props['data-stage']}）：${textOf(after.page).slice(0, 300)}`)
+  const result = after.page
   assert.match(textOf(result), /这段时间一共 100 条消息/u)
   assert.match(textOf(result), /我发了 40 条，对方 55 条，另有 5 条系统消息/u)
   assert.equal(withClass(result, 'wl-chart-line').length, 1, '每日曲线（折线）')
@@ -460,27 +260,16 @@ const opCalls = (op) => calls.filter((call) => call.live && call.op === op)
   assert.equal(rank.length, 3, '排行的三家')
   assert.deepEqual(rank.map((node) => node.props['data-count']), ['50', '30', '20'], '按条数降序')
   assert.match(textOf(rank[0]), /小王/u)
-  assert.ok(after, '点完之后仍能渲染（不白屏）')
 }
 
 /**
- * 把结果区渲染出来。
+ * 把结果区渲染出来（**按值**）。
  *
- * **为什么不 import 页面模块**：`pages/analytics/index.js` 顶层 `import 'react'`，
- * 而 `react` 只由宿主提供（见 `chat-page-loader.mjs` 文件头）——在 node 里直接 import
- * 就是 `ERR_MODULE_NOT_FOUND`。所以一律走**打包产物**里的那个组件，这也是别的页面冒烟
- * 的做法。
- *
- * **怎么让它进「有结果」那一档**：桩不保存挂载之后的 `setState`（见文件头），所以点完
- * 「新的分析」页面上不会出现结果区。这里换成**在调用组件之前**把它的状态槽位换成
- * 「已就绪」——桩的 `useState` 在那一轮里读到的就是它。这也是真机上 `setState` 之后
- * 下一轮渲染会看到的同一份值。
+ * `ResultBody` 是纯函数 `(view, …) => 元素`，上面第 4/5 条已经证明了「页面真的会把它画出来」；
+ * 这里要验的是**同一块组件喂别的数据**长什么样（不完整、排除之后、拆分没存下来）。
  */
-async function resultOf(view) {
+function resultOf(view, overrides = {}) {
   const hooks = analyticsHooks()
-  if (process.env.WL_DEBUG) {
-    console.error('DBG view', JSON.stringify({ total: view.stats.total, n: view.stats.topContacts.length, ex: view.stats.excluded }))
-  }
   internals.cursor = 0
   return hooks.ResultBody({
     view,
@@ -488,15 +277,15 @@ async function resultOf(view) {
     busy: false,
     onExclude: () => {},
     onRestore: () => {},
+    ...overrides,
   })
 }
 
 /**
  * 页面模块的测试钩子（`ANALYTICS_TEST_HOOKS`，页面把它挂在 `Component` 上）。
  *
- * **为什么不走「点按钮 → 再看树」**：桩不保存挂载之后的 `setState`（见文件头），点完
- * 「新的分析」页面永远停在欢迎页，结果区在这套桩里根本走不到——而结果区长什么样恰恰是
- * 这一页最该验的。`components/analytics-blocks.js` 末尾说明了这个钩子的来历。
+ * `pages/analytics/index.js` 顶层 `import 'react'`，在 node 里直接 import 就是
+ * `ERR_MODULE_NOT_FOUND`；所以一律走**打包产物**里的那个组件（与别的页面冒烟同一条）。
  */
 function analyticsHooks() {
   const hooks = capturedPage?.ANALYTICS_TEST_HOOKS
@@ -505,24 +294,20 @@ function analyticsHooks() {
   return hooks
 }
 
-
-
 // 6) 排除：**真的点排行里的「排除」** → 页面带着「现在的排除表 + 它」发一次 `analytics.exclude`；
 //    再把 Host 对**那一次请求**的回答喂给结果区，看每个数字都变小。
 //
 // 复审 C4：原来这里点的是「新的分析」，然后又拿一份**已经减过**的夹具去画结果区——
 // 证明的只是「结果区照着画」，而 `analytics.exclude` 从没被调用过。现在断言三件事：
 //   ① 发出的 `excluded` 就是 `[...当前排除表, 被点的那一家]`；
-//   ② 那一份回答被页面拿去画（`resultOf(回答)`）；
+//   ② 那一份回答被页面拿去画；
 //   ③ 画出来的是 100 → 80、被排除的那一家离开排行、有「恢复」可撤回。
 // ① 是页面这一侧的；「答案确实是 80」是 Host 那侧的算术，由 `analytics.test.js` /
 // `rpc.test.js` 钉住（这里的夹具与那两处的数一致）。
 //
-// 怎么把「页面已经有结果」摆出来：这套桩不保存挂载之后的写入（见文件头），所以把页面
-// 状态槽位写成「已经有结果」——与 `showAnalytics()` 拿到的那一对槽位同形（槽位 7，
-// `analytics-page.mjs` 里一直是它）。
+// 「页面已经有结果」怎么摆出来：先点「新的分析」等它进结果区（第 5 条证明了这条路通），
+// 再点**页面上那个真的「排除」按钮**。
 {
-  const { page } = await showAnalytics()
   const excludedView = statsView({
     excluded: ['gh_promo'],
     stats: {
@@ -534,59 +319,30 @@ function analyticsHooks() {
       excluded: ['gh_promo'],
     },
   })
+  const { page } = await showAnalytics({ live: { 'analytics.get': async () => noCacheAnswer() } })
   answers['analytics.exclude'] = excludedView
-  const baseView = statsView()
-  internals.slots[7] = { status: 'ready', cached: null, hasLoaded: true, view: baseView, error: null, busy: false }
-  const pageNow = renderOnce()
-  assert.equal(pageNow.page.props['data-stage'], 'ready', `结果必须已经在页面上（实际 ${pageNow.page.props['data-stage']}）`)
-  // 排行里那一行的「排除」把 `onExclude(row.talker)` 接到页面的 `exclude()` 上；这里点的是
-  // **同一个动作**（点按钮会再走一遍渲染、把状态槽位读回旧值，桩的限制，见文件头）。
-  const stageBody = findStageBody(pageNow.page)
-  assert.ok(stageBody, '结果页里要有 StageBody（页面交给结果区的那些动作就在它身上）')
-  const buttons = byData(await resultOf(baseView), 'data-action', 'exclude')
-  const target = buttons.find((node) => node.props['data-talker'] === 'gh_promo')
-  assert.ok(target, `排行里每一家都要有「排除」（找到 ${buttons.map((n) => n.props['data-talker']).join(',')}）`)
-  stageBody.props.actions.exclude(target.props['data-talker'])
-  await tick()
-  await tick()
+  byData(page, 'data-action', 'fresh')[0].props.onClick()
+  const ready = await harness.settle()
+  assert.equal(ready.page.props['data-stage'], 'ready', '先要有结果')
+  const target = byData(ready.page, 'data-action', 'exclude').find((node) => node.props['data-talker'] === 'gh_promo')
+  assert.ok(target, `排行里每一家都要有「排除」（找到 ${byData(ready.page, 'data-action', 'exclude').map((n) => n.props['data-talker']).join(',')}）`)
+  target.props.onClick()
+  await harness.settle()
   const exclude = opCalls('analytics.exclude')
   assert.equal(exclude.length, 1, `点「排除」必须发一次 analytics.exclude（实际 ${exclude.length} 次）`)
   assert.deepEqual(exclude[0].args.excluded, ['gh_promo'], '发出的排除表 = 当前排除表 + 被点的那一家')
-  assert.equal(exclude[0].args.range.start, baseView.range.start, '按**同一份**范围重算，不是眼前的）')
-  void page
-  // Host 对**这一次**请求的回答 → 结果区。
-  const result = await resultOf(excludedView)
-  const rows = byData(result, 'data-action', 'exclude')
+  assert.equal(exclude[0].args.range.start, statsView().range.start, '按**同一份**范围重算，不是眼前的）')
+  // 点完之后页面上是**排除过的那一份**（100 → 80）。
+  const after = harness.render().page
+  assert.match(textOf(after), /这段时间一共 80 条消息/u, `排除之后总数真的变小（100 → 80）：${textOf(after).slice(0, 200)}`)
+  const rows = byData(after, 'data-action', 'exclude')
   assert.equal(rows.length, 2, `被排除的那一家不再出现在排行里（只剩两家可排除，实际 ${rows.length}）`)
-  assert.match(textOf(result), /已排除/u, '排除了就要有「已排除」那一块')
-  assert.equal(byData(result, 'data-action', 'restore').length, 1, '排除的那家要有「恢复」')
-  assert.match(textOf(result), /这段时间一共 80 条消息/u, '排除之后总数真的变小（100 → 80）')
-  assert.match(textOf(result), /我发了 40 条，对方 35 条/u, '对方少 20')
-  // 排行不再有它
-  assert.ok(!textOf(result).includes('某某号') || !byClass(result, 'wl-analytics-rank-row').some((node) => /某某号/.test(textOf(node))),
+  assert.match(textOf(after), /已排除/u, '排除了就要有「已排除」那一块')
+  assert.equal(byData(after, 'data-action', 'restore').length, 1, '排除的那家要有「恢复」')
+  assert.match(textOf(after), /我发了 40 条，对方 35 条/u, '对方少 20')
+  assert.ok(!byClass(after, 'wl-analytics-rank-row').some((node) => /某某号/.test(textOf(node))),
     '被排除的那一家不该留在排行里')
 }
-
-/** 在页面树里找 `StageBody`（按声明名；页面里只有一个）。 */
-function findStageBody(page) {
-  const found = []
-  const walk = (node) => {
-    if (node === null || node === undefined || node === false) return
-    if (Array.isArray(node)) {
-      for (const child of node) walk(child)
-      return
-    }
-    if (typeof node !== 'object') return
-    if (typeof node.type === 'function') {
-      if (node.type.name === 'StageBody') found.push(node)
-      return
-    }
-    for (const child of node.children ?? []) walk(child)
-  }
-  walk(page)
-  return found[0] ?? null
-}
-
 
 // 6b) **复审 C3 的页面那一段**：拆分没存下来（`degraded`）时，「已排除」那一块要画出
 //     「曲线没有扣」而不是假装扣过了。这一句以前只写在注释里（`analytics.js` 文件头
@@ -603,7 +359,7 @@ function findStageBody(page) {
       degraded: true,
     },
   })
-  const result = await resultOf(degradedView)
+  const result = resultOf(degradedView)
   const block = byClass(result, 'wl-analytics-excluded')[0]
   assert.ok(block, '要有「已排除」那一块')
   assert.equal(block.props['data-degraded'], 'true')
@@ -612,7 +368,7 @@ function findStageBody(page) {
   assert.match(textOf(note), /拆分没存下来/u)
   assert.match(textOf(note), /曲线没有扣/u)
   // 拆分的账齐全时不许有这一句（天天可见的警告等于没有）。
-  const fine = await resultOf(statsView({
+  const fine = resultOf(statsView({
     excluded: ['gh_promo'],
     stats: { ...statsView().stats, total: 80, removed: 20, excluded: ['gh_promo'], degraded: false },
   }))
@@ -626,7 +382,7 @@ function findStageBody(page) {
     stats: { ...statsView().stats, total: null, totalExact: false },
     completeness: { complete: false, reasons: [{ kind: 'tables', count: 1 }], note: '有 1 张会话表读不了，所以这次的数字是「能读到的那部分」。' },
   })
-  const result = await resultOf(partial)
+  const result = resultOf(partial)
   const note = byClass(result, 'wl-res-skipped')[0]
   assert.ok(note, '不完整时必须画出那一句')
   assert.match(textOf(note), /读不了/u)
@@ -634,7 +390,7 @@ function findStageBody(page) {
   assert.equal(byClass(result, 'wl-res-count')[0].props['data-total'], 'unknown')
 }
 
-// 8) 四种「底子」长得不一样，失败不许伪装成「还没有分析过」。
+// 8) 五种「底子」长得不一样，失败不许伪装成「还没有分析过」。
 {
   const fail = (code, detail) => () => {
     throw Object.assign(new Error(detail), { code })
@@ -652,6 +408,15 @@ function findStageBody(page) {
   assert.equal(noAccount.page.props['data-stage'], 'no-account')
   assert.match(textOf(noAccount.page), /还没有可以看的微信账号/u)
 
+  // 终审 C3：**账号清单读不到**是另一回事——不许说成「还没有可以看的微信账号」。
+  const accountError = await showAnalytics({
+    live: { accounts: () => { throw Object.assign(new Error('微信侧车没在运行'), { code: 'not_running' }) } },
+  })
+  assert.equal(accountError.page.props['data-stage'], 'account-error')
+  assert.match(textOf(accountError.page), /读不到本机微信账号/u, '账号清单读不到要说「读不到」')
+  assert.match(textOf(accountError.page), /微信侧车没在运行/u, '失败块要带原文')
+  assert.ok(!/还没有可以看的微信账号/u.test(textOf(accountError.page)), '「读不到」不许说成「还没有」')
+
   for (const result of [env.page, error.page]) {
     assert.ok(!textOf(result).includes('还没有分析过'), '失败页面上不该出现「还没有分析过」')
     assert.ok(!textOf(result).includes('上次分析于'), '失败页面上不该出现「上次分析于」')
@@ -664,7 +429,7 @@ function findStageBody(page) {
 // 或在别处多写一个 `return null`，它照样绿。那不是「验过」，是「数过」。
 // 现在**真的调用**三张图：没有数据时返回 `null`（不是空 `<svg>`），有数据时画出来。
 // `charts.js` 顶层 `import '../react.js'`（`react` 只由宿主提供），所以从**打包产物**的
-// 模块表里取组件——与页面冒烟取页面的做法同一条；`client.js` 把组件挂在 `__test` 上。
+// 模块表里取组件——与页面冒烟取页面的做法同一条；`client.js` 把组件挂在 `charts` 上。
 {
   const svgSource = readFileSync(new URL('../../src/live/components/charts.js', import.meta.url), 'utf8')
   assert.deepEqual(svgSource.match(/#[0-9a-fA-F]{3,8}\b/g) ?? [], [], '图表源码里不该出现字面色值')
@@ -678,7 +443,6 @@ function findStageBody(page) {
   assert.deepEqual(variables.filter((name) => !name.startsWith('--dsw-')), [], '图表里出现了非 DSH 的 CSS 变量')
 
   // 真的调用三张图。空数据：`null`（不是空坐标轴——那看起来像「有数据、只是很小」）。
-  // 组件从**打包产物**里取：产物把三张图挂在插件对象的 `charts` 字段上（`entry.js` 的测试钩子）。
   const { BarChart, LineChart, DonutChart, ChartLegend } = globalThis.__plugin?.charts ?? {}
   assert.ok(payloadIsCharts({ BarChart, LineChart, DonutChart, ChartLegend }),
     '打包产物里取不到三张图（entry.js 的 `charts` 测试钩子）')
@@ -772,4 +536,5 @@ function payloadIsCharts(set) {
   }
 }
 
+harness.dispose()
 console.log('analytics-page ok')

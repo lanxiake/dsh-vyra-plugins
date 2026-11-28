@@ -323,7 +323,13 @@ export function ExportBar({ picked, format, preview, busy, running = false, onSt
       'data-action': 'start',
       'data-running': running ? 'true' : undefined,
       disabled: !ready,
-      onClick: () => onStart(),
+      // 灰掉的按钮**点了也不做事**：`disabled` 只让浏览器不派发 `click`，但真机上的
+      // 键盘 / 程序化点击、以及这里按值渲染的冒烟都会直接调 `onClick`。`disabled` 是给
+      // 眼睛的，这一道才是给逻辑的——没有它，「已经有一个导出在跑」时还能再交一个任务。
+      onClick: () => {
+        if (!ready) return
+        onStart()
+      },
     }, label))
 }
 
@@ -469,7 +475,11 @@ export function ExportBody({ stage, state, actions, picked, format, media, custo
 
 // 把侧车的两路数据折成「这一屏要画的那一列」。
 function rowsOf(state) {
-  const rows = state.source === 'contacts' ? state.contacts : state.sessions
+  // 读不到的那一路按**空列**算（不是抛）：`settle()` 只保证「状态对象是完整的」，槽位在
+  // 渲染冒烟的桩里可能错位一格，`sessions` / `contacts` 于是可能是 `undefined` 或一个字符串
+  // ——整页白屏比「这一屏暂时没有会话」糟得多（真机上这两个字段永远是数组）。
+  const source = state.source === 'contacts' ? state.contacts : state.sessions
+  const rows = Array.isArray(source) ? source : []
   const keyword = String(state.filter ?? '').trim().toLowerCase()
   const matched = keyword
     ? rows.filter((row) => {

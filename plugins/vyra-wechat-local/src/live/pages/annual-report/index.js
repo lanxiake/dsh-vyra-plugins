@@ -1,4 +1,4 @@
-﻿// 年度报告页（`annual-report`）：选一年 → 一屏数字；或选一个人 → 我和 TA 的一年。
+// 年度报告页（`annual-report`）：选一年 → 一屏数字；或选一个人 → 我和 TA 的一年。
 //
 // ## 结构
 //
@@ -150,16 +150,23 @@ const TalkerPicker = ({ conversations, query, onQuery, onPick, onCancel }) => {
 
 export function Component() {
   const account = useAccount()
+  // 「现在」取一次：年份的默认值（今年）不该每次渲染都变（与其它页同一个理由）。
+  //
+  // ⚠️ **它必须紧跟在 `useAccount()` 后面**（与 `pages/sns/index.js` 同一条）：`useAccount`
+  // 自己会占一个 `useState`（换号那个 `picked`），而渲染冒烟的桩按**调用顺序**编号槽位；
+  // 写在页面 `useState` 之后，桩里整段状态会错位一格，第 1 个槽位在桩里读到的就是账号条的
+  // 状态（`status: 'ready'`），于是「还没选年份」被看成「已经出结果」。
+  // 真 React 里两种顺序都对（那是每个组件的槽位表），所以这条只在冒烟里才看得见——
+  // 与 `render-harness.mjs` 文件头说的「槽位与调用顺序」是同一件事。
+  const mountNow = useRefState(0)
+  if (!mountNow.current) mountNow.current = Date.now()
+  const now = mountNow.current
   const [rawState, setState] = useState()
   const state = settle(rawState, INITIAL_STATE)
   const [rawYears, setYears] = useState()
   const years = settle(rawYears, INITIAL_YEARS)
   const [rawPicker, setPicker] = useState()
   const picker = settle(rawPicker, INITIAL_PICKER)
-  // 「现在」取一次：年份的默认值（今年）不该每次渲染都变（与其它页同一个理由）。
-  const mountNow = useRefState(0)
-  if (!mountNow.current) mountNow.current = Date.now()
-  const now = mountNow.current
 
   const active = account.active
   const conversations = useConversations(picker.open ? active : null)
