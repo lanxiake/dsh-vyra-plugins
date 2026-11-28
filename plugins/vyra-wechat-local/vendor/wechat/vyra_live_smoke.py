@@ -23,7 +23,7 @@ if HERE not in sys.path:
 
 EXPECTED = ("live_contacts", "live_media_index", "live_stats", "live_reports",
             "live_footprint", "live_sns_timeline", "live_sns_usernames", "live_sns_annual")
-STUBS = ("live_stats", "live_reports", "live_footprint", "live_sns_annual")
+STUBS = ("live_reports", "live_footprint", "live_sns_annual")
 
 
 def _fail(message):

@@ -19,6 +19,7 @@ Return shapes (design doc §3.2):
                        truncated, truncatedTalkers, rescan, scanned: {...} }
     live_sns_timeline  { ok, account, posts: [...], total, offset, limit, hasMore, skipped }
     live_sns_usernames { ok, account, usernames: [{username, name, posts}] }
+    live_stats       { ok, account, total, totalExact, byDay, ... }
 
 `live_sns_*` 的实现在 `vyra_sns.py`（本文件只挂惰性入口，见 `_sns_lazy`）。
 
@@ -684,6 +685,308 @@ def _resolve_media(rows, scanned):
 
 
 # ---------------------------------------------------------------------------
+# live_stats —— 聊天分析页（Task 11）的**一次扫描**
+#
+# 页面要四样东西：总数（含我 / 对方 / 系统）、每日曲线、类型占比、联系人排行。
+# 它们全部来自**同一遍**扫表：四份数字分成四次扫，就会给出四种「这段时间一共多少条」
+# （中途有人发消息、或某张表第二次恰好读不了），而页面把它们并排画在一屏上。
+#
+# 计数口径与 Host 侧 `lib/live/stats.js` 的 `aggregate()` **逐条对齐**（那边是纯函数、
+# 有单测；这边是它在侧车里的同构实现，因为它必须边扫边算，不能把整库消息搬过 RPC）：
+#   1. 唯一性按 `talker + localId`；
+#   2. 我发的只认 `real_sender_id` 解出来的本人 wxid（解不出就是「对方」）；
+#   3. 群里 `sender` 空的归 `unknown`，不并进群自己；单聊归 `talker`；
+#   4. 系统消息（10000）进总数与 `byType`，**不进** mine / theirs；
+#   5. 年 / 日 / 小时 / 星期一律按 **Asia/Shanghai**（不读进程 `TZ`）；
+#   6. `topContacts` / `byDay` / `byType` 的键序与 Host 那边一样（条数降序、同数按码位
+#      升序），否则同一批数据在两侧会排出不同的图。
+#
+# **诚实性**：某张表读不了、或某个会话撞了单会话上限时，`total` 是 `None`、
+# `totalExact` 是假、`truncatedTalkers` 点名被截断的会话——不猜一个数，也不把「这一批」
+# 说成「全部」。
+# ---------------------------------------------------------------------------
+
+# 系统消息。与 `wechat_core.describe_nontext` 的同一档。
+_SYSTEM_TYPE = 10000
+
+# 每个会话表最多扫多少条。它**真的会生效**：撞上它的会话进 `truncatedTalkers`，
+# `total` 随之变 `None`。刻意比媒体那边（200）大得多——分析页的一个数是「这段时间
+# 一共聊了多少」，少一个会话就少一大块；而一页几十万行的库在这台机器上没见过
+# （实测整库 5101 条落在 93 张表里）。它是护栏，不是常态。
+_STATS_PER_TALKER_CAP = 200000
+
+# 排行与类型各给几项。`*Partial` 说明还有别的——页面据此说「还有 N 种」，
+# 而不是把截掉的那部分当成不存在。
+_STATS_TOP_CONTACTS = 20
+_STATS_TOP_TYPES = 20
+
+# Asia/Shanghai 的**历史**夏令时（1986–1991 年每年夏季 +1 小时）。`zoneinfo` 在 Windows
+# 上没有系统 tzdata，所以这里自己带一张表：不做它，那些夏天的消息会落到前一个小时 /
+# 前一天里。`((开始日), (结束日))`，两端都含；1992 年起东八区无夏令时。
+_SHANGHAI_DST = (
+    ((1986, 5, 4), (1986, 9, 14)),
+    ((1987, 4, 12), (1987, 9, 13)),
+    ((1988, 4, 10), (1988, 9, 11)),
+    ((1989, 4, 16), (1989, 9, 17)),
+    ((1990, 4, 15), (1990, 9, 16)),
+    ((1991, 4, 14), (1991, 9, 15)),
+)
+
+_DAY_SECONDS = 86400
+
+
+def _days_from_civil(year, month, day):
+    """Proleptic Gregorian 日期 → 1970-01-01 起的天数（Howard Hinnant 的算法，不做时区换算）。"""
+    year -= month <= 2
+    era = (year if year >= 0 else year - 399) // 400
+    yoe = year - era * 400
+    doy = (153 * (month + (-3 if month > 2 else 9)) + 2) // 5 + day - 1
+    doe = yoe * 365 + yoe // 4 - yoe // 100 + doy
+    return era * 146097 + doe - 719468
+
+
+def _civil_from_days(days):
+    """>= 1970-01-01 起的天数 → `(年, 月, 日)`（上面那个算法的反函数）。"""
+    days += 719468
+    era = (days if days >= 0 else days - 146096) // 146097
+    doe = days - era * 146097
+    yoe = (doe - doe // 1460 + doe // 36524 - doe // 146096) // 365
+    y = yoe + era * 400
+    doy = doe - (365 * yoe + yoe // 4 - yoe // 100)
+    mp = (5 * doy + 2) // 153
+    d = doy - (153 * mp + 2) // 5 + 1
+    m = mp + (3 if mp < 10 else -9)
+    return y + (m <= 2), m, d
+
+
+def _calendar_seconds(year, month, day):
+    """某个**上海日历日** 00:00:00 那一刻的 unix 秒（按 +8 的墙上时间算，不含夏令时）。"""
+    return _days_from_civil(year, month, day) * _DAY_SECONDS - 8 * 3600
+
+
+def _shanghai_parts(ts):
+    """unix 秒 → 上海墙上时间 `(年, 月, 日, 小时, 星期)`（与 `stats.js` 的 `partsOf()` 同一输出）。
+
+    夏令时按 `_SHANGHAI_DST` 判，简化成「整段日期 +1 小时」：那六年里只有拨表当晚的
+    两个钟头会差一小时，而那两小时的消息仍落在**当天**——本插件统计的是「哪天 / 几点」。
+    """
+    base = ts + 8 * 3600
+    for (sy, sm, sd), (ey, em, ed) in _SHANGHAI_DST:
+        if _calendar_seconds(sy, sm, sd) <= ts < _calendar_seconds(ey, em, ed) + _DAY_SECONDS:
+            base = ts + 9 * 3600
+            break
+    days, seconds = divmod(base, _DAY_SECONDS)
+    year, month, day = _civil_from_days(int(days))
+    # 1970-01-01 是星期四（`stats.js` 同一条口径：周日 = 0）。
+    return year, month, day, int(seconds // 3600), (int(days) + 4) % 7
+
+
+def _day_key(ts):
+    """unix 秒 → `'YYYY-MM-DD'`（上海）。"""
+    y, m, d, _hour, _weekday = _shanghai_parts(ts)
+    return "%04d-%02d-%02d" % (y, m, d)
+
+
+def _contact_of(talker, sender, names):
+    """一条消息归给谁（与 `stats.js` 的 `contactOf()` 同一套规则）。
+
+    单聊里对方就是会话本身；群里 `sender` 才是说话的人，拿不到就是 `unknown`——
+    **绝不**回落到群号（否则排行里会出现「某个群说了 5000 句」）。
+    """
+    if not talker.endswith("@chatroom"):
+        return talker
+    who = (sender or "").strip()
+    if not who:
+        return "unknown"
+    return names.get(who, who)
+
+
+def _stats_query(tbl, where):
+    """一个会话表的取数 SQL：**只要计数量**，不取正文（不必解码、不必解压）。"""
+    return ("select create_time, local_type, real_sender_id, local_id from [%s]%s"
+            " order by create_time desc, local_id desc limit ?" % (tbl, where))
+
+
+def _stats_connect(path):
+    """打开一个消息分片。单独一个函数是为了**测试可替换**（真机就是 `sqlite3.connect`）。"""
+    return sqlite3.connect(path)
+
+
+def _stats_scan(since, until, per_talker_cap):
+    """扫**全部分片的所有会话表**，一次算齐四样东西。
+
+    返回 `(agg, scanned)`：
+      `agg`    = `{total, mine, theirs, system, by_type, by_day, by_hour, by_weekday,
+                   contacts, sessions}`
+      `scanned`= `{tables_total, tables_queried, tables_failed, capped_talkers, rows}`
+
+    截断按**会话**记账（与媒体索引同一条纪律）：某张表恰好读到 `per_talker_cap` 条时，
+    分不清「正好这么多」与「还有更早的」，一律算撞上限——宁可多报一次「不全」，
+    也不把截断过的结果当成全部。
+    """
+    me = core.self_wxid()
+    nm = core.names()
+    by_tbl = {core.tbl_of(u): u for u in nm}
+    scanned = {"tables_total": 0, "tables_queried": 0, "tables_failed": 0,
+               "capped_talkers": [], "rows": 0}
+    by_type, by_day = {}, {}
+    by_hour, by_weekday = [0] * 24, [0] * 7
+    contacts = {}
+    talkers = set()
+    seen = set()
+    total = mine = theirs = system = 0
+
+    conds, params = [], []
+    if since:
+        conds.append("create_time >= ?")
+        params.append(since)
+    if until:
+        conds.append("create_time <= ?")
+        params.append(until)
+    where = (" where " + " and ".join(conds)) if conds else ""
+
+    for path in core._cache["msg"]:
+        tables = core._cache["tables"].get(path) or ()
+        scanned["tables_total"] += len(tables)
+        if not tables:
+            continue
+        try:
+            conn = _stats_connect(path)
+        except Exception:
+            scanned["tables_failed"] += len(tables)
+            continue
+        senders = (core._cache.get("senders") or {}).get(path) or {}
+        try:
+            for tbl in tables:
+                talker = by_tbl.get(tbl)
+                if not talker:
+                    scanned["tables_failed"] += 1    # 反解不出会话名：它的消息永远进不了统计
+                    continue
+                try:
+                    rows = conn.execute(_stats_query(tbl, where),
+                                        params + [per_talker_cap]).fetchall()
+                except Exception:
+                    scanned["tables_failed"] += 1
+                    continue
+                scanned["tables_queried"] += 1
+                if len(rows) >= per_talker_cap:
+                    scanned["capped_talkers"].append(talker)
+                scanned["rows"] += len(rows)
+                talkers.add(talker)
+                for ct, lt, sid, lid in rows:
+                    ct = int(ct or 0)
+                    lid = int(lid or 0)
+                    # 规则 1：唯一键是 talker + localId（同一会话跨分片的重复只算一条）。
+                    key = "%s\u0000%d" % (talker, lid)
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    total += 1
+                    ty = int(lt or 0) & 0xFFFFFFFF
+                    # 规则 4：系统消息进总数与 byType，不进 mine / theirs。
+                    by_type[ty] = by_type.get(ty, 0) + 1
+                    sender = senders.get(sid, "") if sid is not None else ""
+                    if ty == _SYSTEM_TYPE:
+                        system += 1
+                    elif sender and sender == me:
+                        mine += 1
+                    else:
+                        theirs += 1
+                    y, m, d, hour, weekday = _shanghai_parts(ct)
+                    day = "%04d-%02d-%02d" % (y, m, d)
+                    by_day[day] = by_day.get(day, 0) + 1
+                    by_hour[hour] += 1
+                    by_weekday[weekday] += 1
+                    who = _contact_of(talker, sender, nm)
+                    contacts[who] = contacts.get(who, 0) + 1
+        finally:
+            conn.close()
+
+    agg = {
+        "total": total, "mine": mine, "theirs": theirs, "system": system,
+        "by_type": sorted(by_type.items(), key=lambda kv: (kv[0], )),
+        "by_day": dict(sorted(by_day.items())),
+        "by_hour": by_hour, "by_weekday": by_weekday,
+        "contacts": sorted(contacts.items(), key=lambda kv: (-kv[1], kv[0])),
+        "sessions": len(talkers),
+    }
+    return agg, scanned
+
+
+def tool_stats(args):
+    """聊天分析：**一次扫表**给出总数、每日曲线、类型占比与联系人排行。
+
+    参数（都可省）：`since` / `until`（Unix 秒，**闭区间**；页面用 `lib/live/time-range.js`
+    算）、`cap`（每个会话最多扫多少条，缺省 `_STATS_PER_TALKER_CAP`——页面与测试用它把
+    「撞上限」这条路走通）。
+
+    返回：`{ok, account, since, until, total, totalExact, truncated, truncatedTalkers,
+    mine, theirs, system, sessions, byType, byTypePartial, byDay, byHour, byWeekday,
+    topContacts, topContactsPartial, scanned, generatedAt}`。
+
+    **不完整时 `total` 是 `None`**（有表读不了 / 有会话撞上限）：页面据此说「这一批」，
+    绝不把手上这份说成「全部」。`totalExact` 是这条规矩的显式信号（与
+    `live_media_index` 同一个字段名）。
+    """
+    args = args or {}
+    since = _int_arg(args, "since", 0)
+    until = _int_arg(args, "until", 0)
+    cap = _int_arg(args, "cap", _STATS_PER_TALKER_CAP)
+    if None in (since, until, cap):
+        return live_fail("bad_args", "since / until / cap 必须是整数",
+                         "since 与 until 是 Unix 秒（闭区间）；cap 是每个会话最多扫多少条。")
+    if since < 0 or until < 0:
+        return live_fail("bad_args", "since / until 不能是负数",
+                         "这两项是 Unix 秒；不传就是不限。")
+    if cap <= 0:
+        cap = _STATS_PER_TALKER_CAP
+    if since and until and since > until:
+        return live_fail("bad_args", "since（%d）晚于 until（%d）" % (since, until),
+                         "开始时间要早于或等于结束时间；页面用的是闭区间。")
+
+    try:
+        core._refresh()
+    except core.EnvError as e:
+        return live_fail("env_not_ready", str(e),
+                         "确认微信已登录、数据目录可读，然后重试。", "live:env")
+    except Exception as e:      # 找库本身出错（权限 / 盘不见了）也是环境问题
+        return live_fail("env_not_ready", "%s: %s" % (type(e).__name__, e),
+                         "确认微信已登录、数据目录可读，然后重试。", "live:env")
+    me = core.self_wxid()
+
+    try:
+        agg, scanned = _stats_scan(since, until, cap)
+    except Exception as e:
+        return live_fail("db_error", "扫描消息库失败：%s: %s" % (type(e).__name__, e),
+                         "确认微信正在运行；若一直失败，重启微信后再试。", "live:db")
+
+    capped = sorted(scanned["capped_talkers"])
+    exact = not capped and not scanned["tables_failed"]
+    types = agg["by_type"]
+    people = agg["contacts"]
+    return {
+        "ok": True, "account": me,
+        "since": since, "until": until,
+        # 不完整时**猜一个数比给 None 糟得多**：页面据此把「一共 N 条」说成「这一批」。
+        "total": agg["total"] if exact else None,
+        "totalExact": exact,
+        "truncated": bool(capped),
+        "truncatedTalkers": capped,
+        "mine": agg["mine"], "theirs": agg["theirs"], "system": agg["system"],
+        "sessions": agg["sessions"],
+        "byType": {str(k): v for k, v in types[:_STATS_TOP_TYPES]},
+        "byTypePartial": len(types) > _STATS_TOP_TYPES,
+        "byDay": agg["by_day"],
+        "byHour": agg["by_hour"], "byWeekday": agg["by_weekday"],
+        "topContacts": [{"talker": t, "name": t, "count": c}
+                        for t, c in people[:_STATS_TOP_CONTACTS]],
+        "topContactsPartial": len(people) > _STATS_TOP_CONTACTS,
+        "scanned": {key: scanned[key] for key in
+                    ("tables_total", "tables_queried", "tables_failed", "rows")},
+        "generatedAt": int(time.time()),
+    }
+
+# ---------------------------------------------------------------------------
 # DISPATCH
 # ---------------------------------------------------------------------------
 
@@ -693,8 +996,9 @@ DISPATCH = {
     # 朋友圈（Task 10）：实现在 `vyra_sns.py`（移植自 WeFlow `engine/sns.py`），这里只挂入口。
     "live_sns_timeline": _sns_lazy("tool_sns_timeline"),
     "live_sns_usernames": _sns_lazy("tool_sns_usernames"),
-    # 以下三个由后续任务填充；在那之前如实返回 not_ready，而不是空成功。
-    "live_stats": _not_ready("live_stats"),
+    # 聊天分析（Task 11）：**一次扫表**给出总数 / 每日曲线 / 类型占比 / 联系人排行。
+    "live_stats": tool_stats,
+    # 以下两个由后续任务填充；在那之前如实返回 not_ready，而不是空成功。
     "live_reports": _not_ready("live_reports"),
     "live_footprint": _not_ready("live_footprint"),
     "live_sns_annual": _not_ready("live_sns_annual"),
