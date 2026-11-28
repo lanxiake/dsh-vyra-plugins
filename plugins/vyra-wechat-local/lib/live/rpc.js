@@ -16,6 +16,7 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { createCache } from './cache.js'
+import { createData } from './data.js'
 import { envelopeFromError } from './envelope.js'
 import { isPageId, normalizePage } from './pages.js'
 import { liveRoot, liveUiFile } from './paths.js'
@@ -140,9 +141,27 @@ export function createLiveRpc({ sidecar, callJson, log, cache } = {}) {
   const store = cache ?? createCache(liveRoot())
 
   /**
+   * 数据门面（`data.js`）：会话列表 / 历史 / 检索 / 未读都在它后面，页面只认识 op。
+   *
+   * **惰性建**：分发与 `ui.get` / `ui.set` 不依赖侧车，分发层的单元测试也不给 sidecar
+   * （它们只验信封形状）。真用到一个读 op 时才建；没侧车就在这里如实报错。
+   */
+  let facade = null
+  function data() {
+    if (facade === null) {
+      if (!sidecar || typeof sidecar.rawCall !== 'function') {
+        throw new Error('微信侧车还没就绪：读会话 / 历史需要侧车')
+      }
+      facade = createData({ sidecar, cache: store, log: say })
+    }
+    return facade
+  }
+
+  /**
    * op 表：`op 名 -> async (args, ctx) => data`。
-   * `ctx` 是 `{ sidecar, callJson, cache, log }`，所以 handler 不必闭包捕获这些依赖。
-   * 目前有 `ping` 与界面状态 `ui.get` / `ui.set`，后续任务在此追加。
+   * `ctx` 是 `{ sidecar, callJson, cache, log, data }`，所以 handler 不必闭包捕获这些依赖。
+   * `ping` / 界面状态 `ui.get`、`ui.set`，以及聊天页用的四个读 op：
+   * `sessions.list` / `history.read` / `search` / `unread.list`。
    */
   const handlers = {
     ping: async () => ({ pong: true }),
@@ -165,6 +184,29 @@ export function createLiveRpc({ sidecar, callJson, log, cache } = {}) {
       writeUiPage(page)
       return { page }
     },
+
+    // —— 聊天页的四个读 op。返回值就是 `data.js` 的结果（已是页面要的形状），错误原样抛。 ——
+
+    /** 会话列表。`args: { account }`。 */
+    'sessions.list': async (args) => data().sessions(args?.account),
+
+    /** 一页历史。`args: { account, talker, beforeTs?, limit? }`。 */
+    'history.read': async (args) => data().history(args?.account, args?.talker, {
+      beforeTs: args?.beforeTs,
+      limit: args?.limit,
+    }),
+
+    /** 检索。`args: { account, query, talker?, since?, until?, limit?, offset? }`。 */
+    search: async (args) => data().search(args?.account, args?.query, {
+      talker: args?.talker,
+      since: args?.since,
+      until: args?.until,
+      limit: args?.limit,
+      offset: args?.offset,
+    }),
+
+    /** 未读会话。`args: { account }`。 */
+    'unread.list': async (args) => data().unread(args?.account),
   }
 
   /**
@@ -182,7 +224,7 @@ export function createLiveRpc({ sidecar, callJson, log, cache } = {}) {
       }
     }
     try {
-      const result = await handler(args ?? {}, { sidecar, callJson, cache: store, log: say })
+      const result = await handler(args ?? {}, { sidecar, callJson, cache: store, log: say, data: facade })
       // 唯一形状：返回值就是 data。失败必须**抛**，别回 `{ok:false}` 当数据——
       // 抛出来的会被还原成顶层信封，页面不必去 data 里再找一次。
       return { ok: true, data: result ?? null }
@@ -234,5 +276,13 @@ export function createLiveRpc({ sidecar, callJson, log, cache } = {}) {
     sendJson(res, await invoke(String(parsed.op ?? ''), parsed.args))
   }
 
-  return { handle, handlers, cache: store }
+  // `data` 是惰性的：第一次真正用到读 op 才建，所以这里用取值器，不在这里建。
+  return {
+    handle,
+    handlers,
+    cache: store,
+    get data() {
+      return facade
+    },
+  }
 }

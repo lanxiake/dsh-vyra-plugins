@@ -352,3 +352,103 @@ test('ui.set 的磁盘写失败要抛出去，不能假装存好了', async () =
   })
 })
 
+// ---------------------------------------------------------------------------
+// 聊天页的四个读 op：`sessions.list` / `history.read` / `search` / `unread.list`。
+//
+// 它们只是 `data.js` 的转接，钉两件事：**返回值就是 data**（不套信封），以及
+// **侧车失败原样变成顶层信封**（`ok:false` + `error_code`），而不是一张空列表。
+// ---------------------------------------------------------------------------
+
+/** 一个只回文本块的假侧车；`tools[tool]` 决定返回什么。 */
+function liveSidecar(tools) {
+  return {
+    async rawCall(tool) {
+      const answer = tools[tool]
+      if (answer instanceof Error) throw answer
+      return [{ type: 'text', text: JSON.stringify(answer) }]
+    },
+  }
+}
+
+const ONE_MESSAGE = {
+  time: '2026-01-15 20:00:00',
+  ts: 1768459200,
+  type: 1,
+  text: '在吗',
+  local_id: 1,
+  talker: 'wxid_a',
+  name: '小王',
+  from_me: false,
+  sender: '小王',
+}
+
+test('sessions.list / history.read / search / unread.list 把 data 原样交出去', async () => {
+  const sidecar = liveSidecar({
+    list_sessions: [{ talker: 'wxid_a', name: '小王', last: '在吗', unread: 1, ts: 1768459200 }],
+    read_history: {
+      talker: 'wxid_a',
+      name: '小王',
+      count: 1,
+      messages: [ONE_MESSAGE],
+      cursor: 1768459200,
+      has_more: true,
+    },
+    search_messages: {
+      keyword: '在吗',
+      count: 1,
+      offset: 0,
+      limit: 50,
+      scanned_per_talker: 3000,
+      truncated: false,
+      messages: [ONE_MESSAGE],
+    },
+    list_unread: { count: 1, sessions: [{ talker: 'wxid_a', name: '小王', last: '在吗', unread: 1 }] },
+  })
+  const rpc = createLiveRpc({ sidecar, log: () => {} })
+
+  const sessions = await callWith(rpc, request({ op: 'sessions.list', args: { account: 'wxid_a' } }))
+  assert.deepEqual(sessions, {
+    ok: true,
+    data: [{ talker: 'wxid_a', name: '小王', last: '在吗', unread: 1, ts: 1768459200 }],
+  })
+
+  const page = await callWith(rpc, request({
+    op: 'history.read',
+    args: { account: 'wxid_a', talker: 'wxid_a', beforeTs: 1768459300, limit: 20 },
+  }))
+  assert.equal(page.ok, true)
+  assert.equal(page.data.messages.length, 1)
+  assert.equal(page.data.messages[0].type, 'text')
+  assert.equal(page.data.messages[0].fromMe, false)
+  assert.equal(page.data.cursor, 1768459200)
+  assert.equal(page.data.hasMore, true)
+
+  const hits = await callWith(rpc, request({ op: 'search', args: { account: 'wxid_a', query: '在吗' } }))
+  assert.equal(hits.ok, true)
+  assert.equal(hits.data.count, 1)
+  assert.equal(hits.data.messages[0].localId, 1)
+
+  const unread = await callWith(rpc, request({ op: 'unread.list', args: { account: 'wxid_a' } }))
+  assert.deepEqual(unread.data, [{ talker: 'wxid_a', name: '小王', last: '在吗', unread: 1, ts: 0 }])
+})
+
+test('读 op 的侧车失败还原成顶层信封，不是空列表', async () => {
+  const rpc = createLiveRpc({
+    sidecar: liveSidecar({ list_sessions: new SidecarError('ERROR: EnvError: 微信未运行', { code: 'tool_error' }) }),
+    log: () => {},
+  })
+  const payload = await callWith(rpc, request({ op: 'sessions.list', args: { account: 'wxid_a' } }))
+  assert.equal(payload.ok, false)
+  assert.equal(payload.error_code, 'env_not_ready')
+  assert.match(payload.detail, /微信未运行/)
+  assert.ok(payload.stage, 'stage 必须非空，页面据此区分「环境」与「参数」')
+})
+
+test('缺 account 的读 op 是 bad_args（不悄悄读当前选中的号）', async () => {
+  const rpc = createLiveRpc({ sidecar: liveSidecar({}), log: () => {} })
+  const payload = await callWith(rpc, request({ op: 'history.read', args: { talker: 'wxid_a' } }))
+  assert.equal(payload.ok, false)
+  assert.equal(payload.error_code, 'bad_args')
+  assert.match(payload.detail, /账号/)
+})
+

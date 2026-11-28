@@ -27,12 +27,34 @@ function placeholder(label) {
 
 /**
  * 11 个页面，按顶/底两栏排好顺序（顶在前）。
- * 组件来自 `src/live/pages/<id>/`；没有就退回占位。
+ *
+ * **`Component` 必须是「渲染时才解析」的薄壳，不能在模块加载时把真正的组件固化下来。**
+ * 注册表里的每一项是懒加载包装（`() => import('../pages/<id>/index.js')`），模块初始化
+ * 那一刻它只返回一个 Promise；在这里同步调 `toComponent` 会把它判成「没有实现」，
+ * 于是 11 页全部退回占位，页面看起来永远「建设中」。
+ *
+ * 薄壳在**渲染**时调用一次 `pageComponent(id)`，那时产物里那次 `import()` 早已完成。
  */
+function lazyPage(id, label) {
+  function Page() {
+    const Component = pageComponent(id) ?? placeholderFor(id, label)
+    return h(Component, null)
+  }
+  Page.displayName = `WechatLivePage(${id})`
+  return Page
+}
+
+/** 每页一个稳定的占位组件（同一个 id 每次拿到同一个函数）。 */
+const placeholders = new Map()
+function placeholderFor(id, label) {
+  if (!placeholders.has(id)) placeholders.set(id, placeholder(label))
+  return placeholders.get(id)
+}
+
 export const PAGES = [
   ...pageDefs('top'),
   ...pageDefs('bottom'),
-].map((page) => ({ ...page, Component: pageComponent(page.id) ?? placeholder(page.label) }))
+].map((page) => ({ ...page, Component: lazyPage(page.id, page.label) }))
 
 const BY_ID = new Map(PAGES.map((page) => [page.id, page]))
 

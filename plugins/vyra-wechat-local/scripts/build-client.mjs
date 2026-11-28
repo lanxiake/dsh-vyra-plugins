@@ -50,6 +50,7 @@ async function pageComponentsModule() {
     return { contents: 'export const components = {}', resolveDir: root }
   }
   const lines = []
+  const imports = []
   for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
     if (!entry.isDirectory() || entry.name.startsWith('.')) continue
     // 目录名就是页面 id；没有 index.js 视为这页还没实现（跳过，走占位）。
@@ -58,12 +59,16 @@ async function pageComponentsModule() {
     } catch {
       continue
     }
-    const specifier = JSON.stringify(`../pages/${entry.name}/index.js`)
-    lines.push(`  ${JSON.stringify(entry.name)}: () => import(${specifier}),`)
+    // **静态 import**，不是 `() => import(...)`：动态 import 会被 esbuild 编译成返回
+    // thenable 的惰性包装，而页面组件要在**同步渲染**里取——那样只能拿到 Promise 对象，
+    // 整页白屏（见 registry.js 的注释）。页面代码体积很小，全部进主包即可。
+    const binding = `page_${entry.name.replace(/[^A-Za-z0-9_]/g, '_')}`
+    imports.push(`import * as ${binding} from ${JSON.stringify(`../pages/${entry.name}/index.js`)}`)
+    lines.push(`  ${JSON.stringify(entry.name)}: ${binding},`)
   }
   const contents = lines.length === 0
     ? 'export const components = {}'
-    : `export const components = {\n${lines.join('\n')}\n}`
+    : `${imports.join('\n')}\nexport const components = {\n${lines.join('\n')}\n}`
   // 虚拟模块里的相对 import 以 src/live/shell/ 为基准解析，与 registry.js 同级。
   return { contents, resolveDir: join(root, 'src/live/shell') }
 }

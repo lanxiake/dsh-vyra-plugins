@@ -41,7 +41,13 @@ import { components } from 'wechat-live:page-components'
 /** 页面 id -> 组件模块。 */
 const registry = components ?? {}
 
-/** 把注册表里的一项收敛成组件函数；认不出就当这页还没实现。 */
+/**
+ * 把注册表里的一项收敛成组件函数；认不出就当这页还没实现。
+ *
+ * 注册表由构建脚本生成，每一项是一个**模块命名空间**（`import * as page_chat from '...'`），
+ * 所以组件在 `Component` 或 `default` 上。这里**不做任何异步**：页面组件要在同步渲染里取，
+ * 一旦拿到 Promise，React 画出来的就是空树。
+ */
 function toComponent(entry) {
   if (typeof entry === 'function') return entry
   if (entry && typeof entry.Component === 'function') return entry.Component

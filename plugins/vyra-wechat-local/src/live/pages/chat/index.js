@@ -1,0 +1,524 @@
+// 聊天页：**左列会话**（头像 + 名称 + 最后一条 + 未读点）| **右侧消息流**。
+//
+// ## 结构
+//
+//   ChatPage
+//   ├── AccountBar        多开 / 侧车没就绪时才有的一行（选哪个号在聊）
+//   ├── ConversationList  会话列表：读 `sessions.list`（未读点用 `unread.list` 补强）
+//   └── MessageStream     一页一页往上翻：读 `history.read`（`beforeTs = 上一页的 cursor`）
+//
+// ## 几条不能踩的线
+//
+// 1. **失败必须与空结果分得开**：`sessions.list` / `history.read` 的失败走 `FailureReport`
+//    （「微信没运行」或真实报错原文），只有真的 0 条才显示「这个会话没有消息」。
+//    绝不把失败渲染成一张空列表——那正是设计文档 §8 要防的形态。
+// 2. **滚动到底部加载更早**：消息流的滚动条方向是「往上 = 更早」，容器用
+//    `column-reverse` 呈现，顶端（视觉上的最旧一条）滚到顶时按 `cursor` 取下一页，
+//    并在取回来后**保住视口**（不再跳回最新）。
+// 3. **长消息是截断的**：侧车把正文截到 400 字、`text_len` 是全文长度。归一后的
+//    `truncated` 为真时必须显示「内容不完整」，不能把前 400 字当成全文。
+// 4. **图片/视频本任务只做占位**（Task 6 接入 `/api/wechat-live/media`），
+//    语音显示 `[语音]`，系统消息是一条居中的灰行，其余显示「其他消息」。
+// 5. 页面状态（选中的会话、已翻到哪一页）**不落盘**：设计文档 §2.3 只落「上次看的是哪一页」。
+import { h, useCallback, useEffect, useMemo, useRef, useState } from '../../react.js'
+import * as api from '../../api.js'
+import { dayKey } from '../../../../lib/live/stats.js'
+import { bytesLabel, clockOf, dayLabel, previewOf, sessionTimeLabel } from '../../format.js'
+import { EmptyState, FailureReport } from '../../report.js'
+
+/** 每页条数。侧车会把页补到边界那一秒，所以实际可能略多——这是故意的。 */
+const PAGE_SIZE = 40
+
+/** 未读数封顶显示「99+」。 */
+const UNREAD_CAP = 99
+
+/** 群会话 id 的后缀（与 `lib/live/data.js`、`stats.js` 一致）。 */
+const GROUP_SUFFIX = '@chatroom'
+
+const isGroup = (talker) => String(talker ?? '').endsWith(GROUP_SUFFIX)
+
+/**
+ * 侧车的提示语里常有要用户去点的按钮名（「点『重试』」）。没侧车时这句就是误导，
+ * 换成「先打开微信」——`env` 时页面已经给了正确的下一步（`describeFailure` 的 hint）。
+ */
+const isEnvFailure = (err) => err?.code === 'env_not_ready'
+
+// ---------------------------------------------------------------------------
+// 账号
+// ---------------------------------------------------------------------------
+
+/**
+ * 多开 / 侧车没就绪时的一行：现在在聊哪个号。
+ *
+ * 没有账号清单时**如实说读不到**（`error`），不要假装「只有一个号」；
+ * 只有一个号时也照常显示——用户一眼能确认「看的是哪个微信」。
+ */
+function AccountBar({ accounts, active, error, onPick }) {
+  if (error) {
+    return h('div', { className: 'wl-account-bar', 'data-tone': 'error' },
+      h('span', { className: 'wl-account-label' }, '读不到本机微信账号：'),
+      h('span', { className: 'wl-account-error' }, error))
+  }
+  if (accounts.length === 0) {
+    return h('div', { className: 'wl-account-bar' },
+      h('span', { className: 'wl-account-label' }, '没有找到本机微信账号数据目录'))
+  }
+  if (accounts.length === 1 && active) {
+    return h('div', { className: 'wl-account-bar' },
+      h('span', { className: 'wl-account-label' }, '账号：'),
+      h('span', { className: 'wl-account-name' }, accounts[0].wxid),
+      accounts[0].running ? null : h('span', { className: 'wl-account-muted' }, '（未运行）'))
+  }
+  return h('div', { className: 'wl-account-bar' },
+    h('label', { className: 'wl-account-label', htmlFor: 'wl-account-select' }, '账号：'),
+    h('select', {
+      id: 'wl-account-select',
+      className: 'wl-select',
+      value: active ?? '',
+      onChange: (event) => onPick(event.target.value),
+    }, accounts.map((account) => h('option', {
+      key: account.wxid,
+      value: account.wxid,
+    }, `${account.wxid}${account.running ? '' : '（未运行）'}`))))
+}
+
+// ---------------------------------------------------------------------------
+// 会话列表
+// ---------------------------------------------------------------------------
+
+/** 头像：一张圆形块里放名字首字。真头像（`wechat_avatar`）留给 Task 6 一起接。 */
+function Avatar({ name, talker }) {
+  const label = String(name || talker || '?').trim().slice(0, 1) || '?'
+  return h('span', {
+    className: 'wl-avatar',
+    'data-group': isGroup(talker) ? 'true' : undefined,
+    'aria-hidden': true,
+  }, label)
+}
+
+function ConversationRow({ row, selected, onSelect }) {
+  return h('button', {
+    type: 'button',
+    className: 'wl-conv',
+    'data-talker': row.talker,
+    'aria-current': selected ? 'true' : undefined,
+    title: row.name,
+    onClick: () => onSelect(row),
+  },
+    h(Avatar, { name: row.name, talker: row.talker }),
+    h('span', { className: 'wl-conv-main' },
+      h('span', { className: 'wl-conv-head' },
+        h('span', { className: 'wl-conv-name' }, row.name),
+        h('span', { className: 'wl-conv-time' }, sessionTimeLabel(row.ts))),
+      h('span', { className: 'wl-conv-last' }, previewOf(row.last) || '（没有预览）')),
+    row.unread > 0
+      ? h('span', { className: 'wl-conv-badge', 'aria-label': `${row.unread} 条未读` },
+        row.unread > UNREAD_CAP ? `${UNREAD_CAP}+` : String(row.unread))
+      : null)
+}
+
+/** 会话列表的数据：列表本体 + 未读补强（未读读失败不影响列表，只是没有未读点）。 */
+function useConversations(account) {
+  const [state, setState] = useState({ status: 'loading', rows: [], error: null })
+  const [reloadAt, setReloadAt] = useState(0)
+
+  useEffect(() => {
+    if (!account) {
+      setState({ status: 'idle', rows: [], error: null })
+      return undefined
+    }
+    const controller = new AbortController()
+    setState({ status: 'loading', rows: [], error: null })
+    void (async () => {
+      try {
+        const [rows, unreadRows] = await Promise.all([
+          api.sessions(account, { signal: controller.signal }),
+          // 未读只是「补强」：它失败了不能说列表也失败。用 allSettled 的语义靠这里 catch。
+          api.unread(account, { signal: controller.signal }).catch(() => null),
+        ])
+        if (controller.signal.aborted) return
+        const unreadOf = new Map((unreadRows ?? []).map((row) => [row.talker, row.unread]))
+        const merged = rows.map((row) => ({ ...row, unread: Math.max(row.unread, unreadOf.get(row.talker) ?? 0) }))
+        setState({ status: 'ready', rows: merged, error: null })
+      } catch (err) {
+        if (err?.name === 'AbortError') return
+        setState({ status: 'error', rows: [], error: err })
+      }
+    })()
+    return () => controller.abort()
+  }, [account, reloadAt])
+
+  const reload = useCallback(() => setReloadAt((at) => at + 1), [])
+  return { ...state, reload }
+}
+
+function ConversationList({ account, conversations, selected, onSelect }) {
+  if (!account) {
+    return h('div', { className: 'wl-pane wl-conv-pane' },
+      h(EmptyState, { text: '还没有可以看的微信账号', hint: '先打开微信并登录。' }))
+  }
+  if (conversations.status === 'error') {
+    return h('div', { className: 'wl-pane wl-conv-pane' },
+      h(FailureReport, { error: conversations.error, onRetry: conversations.reload }))
+  }
+  if (conversations.status !== 'ready') {
+    return h('div', { className: 'wl-pane wl-conv-pane' },
+      h(EmptyState, { text: '正在读取会话…' }))
+  }
+  if (conversations.rows.length === 0) {
+    return h('div', { className: 'wl-pane wl-conv-pane' },
+      h(EmptyState, { text: '没有会话', hint: '这个账号里还没有聊过天。' }))
+  }
+  return h('div', {
+    className: 'wl-pane wl-conv-pane',
+    role: 'listbox',
+    'aria-label': '会话列表',
+  }, conversations.rows.map((row) => h(ConversationRow, {
+    key: row.talker,
+    row,
+    selected: row.talker === selected,
+    onSelect,
+  })))
+}
+
+// ---------------------------------------------------------------------------
+// 消息
+// ---------------------------------------------------------------------------
+
+/** 消息流的状态机：`{ status, messages, cursor, hasMore, error, loadingOlder }`。 */
+const INITIAL_STREAM = { status: 'idle', messages: [], cursor: null, hasMore: false, error: null, loadingOlder: false }
+
+/**
+ * 一个会话的消息流。
+ *
+ * `messages` 是**从新到旧还是从旧到新**？一律按「时间正序」保存（与侧车一致），
+ * 渲染时靠 `column-reverse` 把它视觉上翻成「最新在底部」——这样「往上翻」= 往数组开头
+ * 插数据，React 的 key 不变，滚动的锚点也不会被整块重建打断。
+ */
+function useStream(account, talker) {
+  const [state, setState] = useState(INITIAL_STREAM)
+  const [reloadAt, setReloadAt] = useState(0)
+  // 每次换会话 / 重试都换一代：老请求回来时对不上代就直接丢掉（切得快时不会串会话）。
+  const generation = useRef(0)
+
+  useEffect(() => {
+    generation.current += 1
+    const mine = generation.current
+    if (!account || !talker) {
+      setState(INITIAL_STREAM)
+      return undefined
+    }
+    const controller = new AbortController()
+    setState({ ...INITIAL_STREAM, status: 'loading' })
+    void (async () => {
+      try {
+        const page = await api.history(account, talker, { limit: PAGE_SIZE }, { signal: controller.signal })
+        if (controller.signal.aborted || mine !== generation.current) return
+        setState({
+          status: 'ready',
+          messages: page.messages,
+          cursor: page.cursor,
+          hasMore: page.hasMore,
+          error: null,
+          loadingOlder: false,
+        })
+      } catch (err) {
+        if (err?.name === 'AbortError' || mine !== generation.current) return
+        setState({ ...INITIAL_STREAM, status: 'error', error: err })
+      }
+    })()
+    return () => controller.abort()
+  }, [account, talker, reloadAt])
+
+  /** 往更早翻一页。已经在翻、没有更早的、或当前是错误态时什么都不做。 */
+  const loadOlder = useCallback(async () => {
+    if (state.status !== 'ready' || state.loadingOlder || !state.hasMore || state.cursor === null) return
+    if (!account || !talker) return
+    const mine = generation.current
+    setState((prev) => (prev.status === 'ready' ? { ...prev, loadingOlder: true } : prev))
+    try {
+      const page = await api.history(account, talker, { beforeTs: state.cursor, limit: PAGE_SIZE })
+      if (mine !== generation.current) return
+      setState((prev) => {
+        if (prev.status !== 'ready') return prev
+        // 翻页不丢同秒消息（侧车把那秒补齐），但两页之间仍可能重叠：按 localId 去重。
+        const seen = new Set(prev.messages.map((m) => m.localId))
+        const older = page.messages.filter((m) => !seen.has(m.localId))
+        return {
+          ...prev,
+          messages: [...older, ...prev.messages],
+          cursor: page.cursor,
+          hasMore: page.hasMore,
+          loadingOlder: false,
+        }
+      })
+    } catch (err) {
+      if (mine !== generation.current) return
+      // 翻页失败不能把已经看到的消息抹掉：停在原地，把原因放在「更早」那一行。
+      setState((prev) => (prev.status === 'ready' ? { ...prev, loadingOlder: false, error: err } : prev))
+    }
+  }, [account, talker, state])
+
+  const reload = useCallback(() => setReloadAt((at) => at + 1), [])
+  return { ...state, loadOlder, reload }
+}
+
+/** 正文 + 「内容不完整」标记（侧车截断时必须有）。 */
+function MessageText({ message }) {
+  return h('div', { className: 'wl-msg-text' },
+    message.text ? h('span', null, message.text) : null,
+    message.truncated
+      ? h('span', {
+        className: 'wl-msg-truncated',
+        title: `侧车只给了前 ${message.text.length} 字，全文 ${message.textLen} 字`,
+      }, `（内容不完整：全文 ${message.textLen} 字）`)
+      : null)
+}
+
+/** 图片 / 视频的占位：Task 6 接真实媒体后这里换成 `<img>` / `<video>`。 */
+function MediaPlaceholder({ kind, md5, length }) {
+  return h('div', { className: 'wl-media', 'data-kind': kind },
+    h('span', { className: 'wl-media-kind' }, kind === 'image' ? '图片' : '视频'),
+    md5 ? h('span', { className: 'wl-media-meta' }, `md5 ${md5}`) : null,
+    kind === 'video' && length > 0
+      ? h('span', { className: 'wl-media-meta' }, bytesLabel(length))
+      : null,
+    h('span', { className: 'wl-media-note' }, '媒体显示将在后续版本接入'))
+}
+
+/**
+ * 一条消息的正文渲染。**按归一后的 `type` 分发**（不是按侧车给的中文摘要猜）：
+ * `text` 正文 / `image`、`video` 占位 / `voice` `[语音]` / `link` 正文（侧车已渲染成
+ * `[链接] 标题` 这样的一行）/ `other` 其他消息。`system` 由调用方单独成行。
+ */
+function MessageBody({ message }) {
+  switch (message.type) {
+    case 'image':
+      return h(MediaPlaceholder, { kind: 'image', md5: message.imageMd5 })
+    case 'video':
+      return h(MediaPlaceholder, { kind: 'video', md5: message.videoMd5, length: message.videoLen })
+    case 'voice':
+      return h('div', { className: 'wl-msg-text wl-msg-voice' }, '[语音]')
+    case 'text':
+    case 'link':
+      return h(MessageText, { message })
+    default:
+      return h('div', { className: 'wl-msg-text wl-msg-other' }, message.text || '其他消息')
+  }
+}
+
+/** 一条普通消息：左边的气泡（对方）或右边的气泡（我）。 */
+function MessageRow({ message, showSender, showDay, now }) {
+  const mine = message.fromMe === true
+  return h('div', { className: 'wl-msg-row', 'data-mine': mine ? 'true' : 'false' },
+    showDay
+      ? h('div', { className: 'wl-day' }, h('span', null, dayLabel(message.time, now)))
+      : null,
+    h('div', { className: 'wl-msg' },
+      h('span', { className: 'wl-msg-clock', title: dayLabel(message.time, now) }, clockOf(message.time)),
+      h('div', { className: 'wl-msg-bubble' },
+        showSender && !mine
+          ? h('span', { className: 'wl-msg-sender' }, message.sender || '未知成员')
+          : null,
+        h(MessageBody, { message }))))
+}
+
+/** 系统消息（撤回 / 入群 / 拍一拍）：居中的一行灰字。 */
+function SystemRow({ message, showDay, now }) {
+  return h('div', { className: 'wl-msg-row', 'data-kind': 'system' },
+    showDay
+      ? h('div', { className: 'wl-day' }, h('span', null, dayLabel(message.time, now)))
+      : null,
+    h('div', { className: 'wl-system' },
+      h('span', { className: 'wl-system-clock' }, clockOf(message.time)),
+      h('span', { className: 'wl-system-text' }, message.text || '系统消息')))
+}
+
+/**
+ * 消息流列表：按天分组——每天第一条前面插一条日期线。
+ *
+ * `showSender` 只在群里有意义：单聊的对方就是会话本身，每条都标名字是噪音。
+ */
+function MessageList({ messages, group, now }) {
+  const rows = []
+  let lastDay = ''
+  let lastSender = ''
+  messages.forEach((message) => {
+    const day = dayKey(message.time)
+    const showDay = day !== lastDay
+    lastDay = day
+    if (message.type === 'system') {
+      rows.push(h(SystemRow, { key: `s${message.localId}-${message.time}`, message, showDay, now }))
+      lastSender = ''
+      return
+    }
+    // 群里连续同一个人说话只标一次名字（与微信一致，也免得一屏都是名字）。
+    const showSender = group && !message.fromMe && message.sender !== lastSender
+    lastSender = message.fromMe ? '' : message.sender
+    rows.push(h(MessageRow, {
+      key: `m${message.localId}-${message.time}`,
+      message,
+      showSender,
+      showDay,
+      now,
+    }))
+  })
+  return h('div', { className: 'wl-msg-list' }, rows)
+}
+
+function StreamHeader({ stream, conversation }) {
+  if (stream.status === 'ready' && stream.messages.length === 0) {
+    return h(EmptyState, { text: '这个会话没有消息' })
+  }
+  if (!stream.hasMore && stream.status === 'ready' && stream.messages.length > 0) {
+    return h('div', { className: 'wl-stream-head' }, '没有更早的消息了')
+  }
+  if (stream.loadingOlder) {
+    return h('div', { className: 'wl-stream-head' }, '正在读取更早的消息…')
+  }
+  if (stream.error) {
+    return h(FailureReport, {
+      error: stream.error,
+      onRetry: stream.loadOlder,
+      retryLabel: '重试读取更早的消息',
+      className: 'wl-report-inline',
+    })
+  }
+  if (conversation) return h('div', { className: 'wl-stream-head' }, '滚到顶部加载更早的消息')
+  return null
+}
+
+/**
+ * 消息流。**视觉上「最新在底部」靠 `column-reverse`**（见文件头第 2 条），
+ * 所以 DOM 里第一项是「顶部那一块」（更早 / 加载中 / 错误），其次是消息列表。
+ */
+function MessageStream({ account, conversation, stream, now }) {
+  const scroller = useRef(null)
+  const nearTop = useRef(false)
+
+  // 滚到视觉上的顶端（= 数组开头，`scrollTop === 0` 在 column-reverse 下就是最旧的）
+  // 附近时自动翻上一页。用 scroll 事件而不是 IntersectionObserver：容器本身就是滚动体，
+  // 阈值也好调（`nearTop` 让一次滚动只触发一次，避免连续触发把页翻穿）。
+  const onScroll = useCallback(() => {
+    const node = scroller.current
+    if (!node) return
+    // column-reverse: 0 = 最旧的一端。允许 48px 的余量，滚到头就取下一页。
+    if (node.scrollTop > 48) {
+      nearTop.current = false
+      return
+    }
+    if (nearTop.current) return
+    nearTop.current = true
+    void stream.loadOlder()
+  }, [stream])
+
+  // 换会话后把视口放到底（最新一条）。`column-reverse` 下 `scrollTop = 0` 就是底部。
+  useEffect(() => {
+    const node = scroller.current
+    if (node) node.scrollTop = 0
+  }, [conversation?.talker])
+
+  if (!conversation) {
+    return h('div', { className: 'wl-pane wl-stream-pane' },
+      h(EmptyState, { text: '选一个会话', hint: '左边随便点一个人，这里是你们的聊天记录。' }))
+  }
+  if (stream.status === 'loading' || stream.status === 'idle') {
+    return h('div', { className: 'wl-pane wl-stream-pane' },
+      h('div', { className: 'wl-stream-title' }, conversation.name),
+      h(EmptyState, { text: '正在读取聊天记录…' }))
+  }
+  if (stream.status === 'error') {
+    return h('div', { className: 'wl-pane wl-stream-pane' },
+      h('div', { className: 'wl-stream-title' }, conversation.name),
+      h(FailureReport, { error: stream.error, onRetry: stream.reload }))
+  }
+  return h('div', { className: 'wl-pane wl-stream-pane' },
+    h('div', { className: 'wl-stream-title' }, conversation.name),
+    stream.messages.length === 0
+      ? h(EmptyState, { text: '这个会话没有消息' })
+      : h('div', {
+        className: 'wl-stream',
+        ref: scroller,
+        onScroll,
+        role: 'log',
+        'aria-label': `${conversation.name} 的聊天记录`,
+      },
+        h(StreamHeader, { stream, conversation }),
+        h(MessageList, { messages: stream.messages, group: isGroup(conversation.talker), now })))
+}
+
+// ---------------------------------------------------------------------------
+// 页面
+// ---------------------------------------------------------------------------
+
+/**
+ * 账号：默认侧车里「当前选中的」那个（`active`），切号后页面自己记。
+ * 账号清单读不到时 `active` 仍可能来自侧车——一并如实显示。
+ */
+function useAccount() {
+  const [state, setState] = useState({ status: 'loading', accounts: [], active: null, error: null })
+  const [picked, setPicked] = useState(null)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    void (async () => {
+      try {
+        const answer = await api.accounts({ signal: controller.signal })
+        if (controller.signal.aborted) return
+        const accounts = Array.isArray(answer?.accounts) ? answer.accounts : []
+        const active = typeof answer?.active === 'string' && answer.active ? answer.active : accounts[0]?.wxid ?? null
+        setState({ status: 'ready', accounts, active, error: null })
+      } catch (err) {
+        if (err?.name === 'AbortError') return
+        setState({ status: 'error', accounts: [], active: null, error: err })
+      }
+    })()
+    return () => controller.abort()
+  }, [])
+
+  const active = picked ?? state.active
+  return { ...state, active, pick: setPicked }
+}
+
+export function Component() {
+  const account = useAccount()
+  const conversations = useConversations(account.active)
+  const [selected, setSelected] = useState(null)
+  const stream = useStream(account.active, selected?.talker ?? null)
+  // 日期线要一个「现在」：一次渲染内一致，免得同一屏里两条「今天」差了半天。
+  const now = useMemo(() => Date.now() / 1000, [stream.messages])
+  // 「环境没就绪」时页面顶上说明一次：列表与消息流各自的失败也各有提示，不互相顶替。
+  const conversation = selected
+  const envFailure = [conversations.error, stream.error].find((err) => isEnvFailure(err)) ?? null
+
+  return h('div', { className: 'wl-chat' },
+    account.status === 'error'
+      ? h('div', { className: 'wl-chat-banner' },
+        h(FailureReport, { error: account.error, className: 'wl-report-inline' }))
+      : h(AccountBar, {
+        accounts: account.accounts,
+        active: account.active,
+        error: null,
+        onPick: (wxid) => {
+          account.pick(wxid)
+          // 换号 = 换库：旧的会话与消息都不属于这个号了，清掉。
+          setSelected(null)
+        },
+      }),
+    envFailure && conversations.status !== 'error'
+      ? h('div', { className: 'wl-chat-banner' },
+        h(FailureReport, {
+          error: envFailure,
+          onRetry: conversations.reload,
+          className: 'wl-report-inline',
+        }))
+      : null,
+    h('div', { className: 'wl-chat-body' },
+      h(ConversationList, {
+        account: account.active,
+        conversations,
+        selected: conversation?.talker ?? null,
+        onSelect: setSelected,
+      }),
+      h(MessageStream, { account: account.active, conversation, stream, now })))
+}
