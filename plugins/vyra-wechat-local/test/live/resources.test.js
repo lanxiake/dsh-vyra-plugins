@@ -1,4 +1,4 @@
-// `lib/live/resources.js` —— 资源浏览页的纯函数：条目归一、四种「空」的判定、诚实性文案。
+﻿// `lib/live/resources.js` —— 资源浏览页的纯函数：条目归一、四种「空」的判定、诚实性文案。
 //
 // 这一页最容易说错的话都在这里判定，所以逐条钉：
 //   1. `total === null` 不许被当成 0 或一个估算值；
@@ -26,7 +26,7 @@ import {
   sizeText,
   skippedNote,
 } from '../../lib/live/resources.js'
-import { describeFailure } from '../../src/live/failure.js'
+import { describeFailure } from '../../lib/live/failure.js'
 
 const ITEM = {
   talker: 'wxid_a',

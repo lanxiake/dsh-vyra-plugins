@@ -1,4 +1,4 @@
-// `lib/live/analytics.js` —— 聊天分析页的**纯函数**：排除会话的算术、缓存读写、诚实性文案。
+﻿// `lib/live/analytics.js` —— 聊天分析页的**纯函数**：排除会话的算术、缓存读写、诚实性文案。
 //
 // 与 `resources.js` / `sns.js` / `contacts.js` 同一条理由：页面里「什么时候说什么话」的判断
 // 每一条都有真实的坑，写进 JSX 就变成一串顺手写的 `if`，而渲染冒烟只能证明「这一次渲染
@@ -30,7 +30,7 @@
 // （与 `data.js` 的通讯录缓存同一个入口），失败分类复用 `src/live/failure.js` 的
 // `describeFailure`（**没有 React**，Host 侧在 node 里也 import 得动）。
 import { TIME_ZONE } from './stats.js'
-import { describeFailure } from '../../src/live/failure.js'
+import { describeFailure } from './failure.js'
 
 /** 缓存名（`cache.js` 的文件名，落成 `<账号>/analytics.json`）。 */
 export const ANALYTICS_CACHE = 'analytics'

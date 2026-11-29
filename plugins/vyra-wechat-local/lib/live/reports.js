@@ -1,4 +1,4 @@
-// `lib/live/reports.js` —— 年度报告页的**纯函数**：年界、渐进年份表、双人对比的算术、
+﻿// `lib/live/reports.js` —— 年度报告页的**纯函数**：年界、渐进年份表、双人对比的算术、
 // 话题词与诚实性文案。
 //
 // 与 `analytics.js` / `resources.js` / `sns.js` 同一条理由：页面里「什么时候说什么话」的
@@ -21,7 +21,7 @@
 //      双人报告的某一侧为 0 时，那是**真的 0**（「对方一句话都没说」），不是「不知道」。
 //      `dualSummary()` 用 `null` 表示「不知道」，用 `0` 表示「真的没有」——两者**必须**分开。
 import { TIME_ZONE, dayKey } from './stats.js'
-import { describeFailure } from '../../src/live/failure.js'
+import { describeFailure } from './failure.js'
 
 /**
  * 年份表的一次扫描最多等多久（毫秒）。

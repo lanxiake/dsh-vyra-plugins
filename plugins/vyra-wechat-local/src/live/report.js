@@ -12,7 +12,7 @@
 // 下面仍把 `describeFailure` 再导出一次：老页面 `import { describeFailure } from './report.js'`
 // 不用改，也仍然是**同一份**说法。
 import { h } from './react.js'
-import { describeFailure } from './failure.js'
+import { describeFailure } from '../../lib/live/failure.js'
 
 export { describeFailure }
 

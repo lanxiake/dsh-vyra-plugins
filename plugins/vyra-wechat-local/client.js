@@ -848,7 +848,7 @@ function bytesLabel(bytes) {
   return `${unit === 0 ? value : value.toFixed(1)} ${units[unit]}`;
 }
 
-// src/live/failure.js
+// lib/live/failure.js
 var ERROR_PREFIX = /^ERROR:\s*([A-Za-z_][\w.]*):\s*/;
 var FALLBACK = {
   title: "\u51FA\u9519\u4E86",

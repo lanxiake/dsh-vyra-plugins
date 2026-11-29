@@ -1,4 +1,4 @@
-// `src/live/media-url.js` —— 媒体 URL 与「失败信封回读」的唯一出处。
+﻿// `src/live/media-url.js` —— 媒体 URL 与「失败信封回读」的唯一出处。
 //
 // 这一层值得单独测，因为 `<img>` / `<video>` 的失败**不经过 fetch**：页面拿不到
 // `{ ok:false, error_code, suggestion }`，只能自己再问一次媒体路由把信封读回来，再交给
@@ -94,13 +94,13 @@ import { mediaUrl, mediaFailure, MEDIA_PATH } from '../../src/live/media-url.js'
 // ---------------------------------------------------------------------------
 
 {
-  const { describeFailure } = await import('../../src/live/failure.js')
+  const { describeFailure } = await import('../../lib/live/failure.js')
   // `report.js` 仍把它再导出一次（老页面 `import { describeFailure } from './report.js'` 不用改）。
   // 这里**不能** import `report.js` 去比对（它顶层 import react，node 里解析不到），
   // 所以退一步查源码：它必须是 `failure.js` 的**同一个函数**，而不是自己又写一份。
   {
     const reportSource = readFileSync(new URL('../../src/live/report.js', import.meta.url), 'utf8')
-    assert.match(reportSource, /import \{ describeFailure \} from '\.\/failure\.js'/, 'report.js 必须从 failure.js 拿判定')
+    assert.match(reportSource, /import \{ describeFailure \} from '\.\.\/\.\.\/lib\/live\/failure\.js'/, 'report.js 必须从 failure.js 拿判定')
     assert.match(reportSource, /export \{ describeFailure \}/, 'report.js 必须原样再导出（同一份说法）')
     assert.doesNotMatch(reportSource, /function describeFailure/, 'report.js 不许自己再写一份判定')
   }

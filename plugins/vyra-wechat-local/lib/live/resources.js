@@ -1,4 +1,4 @@
-// `lib/live/resources.js` —— 资源浏览页的**纯函数**：条目归一、四种状态、不完整时的说法。
+﻿// `lib/live/resources.js` —— 资源浏览页的**纯函数**：条目归一、四种状态、不完整时的说法。
 //
 // 与 `contacts.js`、`chat-ops.js` 同一条理由：页面里那些「什么时候说什么话」的判断，
 // 每一条都有真实的坑，写进 JSX 就会变成一串顺手写的 `if`，而且渲染冒烟只能证明「这一次渲染
@@ -26,7 +26,7 @@
 // 注意**不能**从 `report.js` 拿：那个文件里有 JSX、`import 'react'`，而 Host 侧（本文件）在
 // node 里跑，宿主并不提供 `react` 包。
 import { TIME_ZONE } from './stats.js'
-import { describeFailure } from '../../src/live/failure.js'
+import { describeFailure } from './failure.js'
 
 /** 条目分档：图片 / 视频。与侧车 `_MEDIA_KINDS` 同一套取值。 */
 export const MEDIA_TABS = ['all', 'image', 'video']

@@ -1,4 +1,4 @@
-// `src/live/failure.js` 的码表 —— **每一个 JS 侧会抛出来的码都要有一句人话标题**（终审 C10）。
+﻿// `src/live/failure.js` 的码表 —— **每一个 JS 侧会抛出来的码都要有一句人话标题**（终审 C10）。
 //
 // ## 为什么要有这一条
 //
@@ -24,7 +24,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { describeFailure } from '../../src/live/failure.js'
+import { describeFailure } from '../../lib/live/failure.js'
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url))
 
