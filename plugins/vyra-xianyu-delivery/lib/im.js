@@ -70,6 +70,17 @@ export function createIm({
       env: { ...process.env, NO_COLOR: '1', PYTHONIOENCODING: 'utf-8', GOOFISH_AUTO_REFRESH_TOKEN: '0' },
     })
     createInterface({ input: child.stdout }).on('line', handleLine)
+    /**
+     * `stdin` can emit `error` (EPIPE, ECONNRESET) when the child dies with
+     * data in flight. An EventEmitter `error` with no listener is THROWN, not
+     * logged — so without this handler the pipe error becomes an uncaught
+     * exception and takes the process down. The `exit` handler below does the
+     * recovery; all this has to do is stop the error being fatal.
+     */
+    child.stdin.on('error', (err) => {
+      logger(`im stdin: ${err?.code || ''} ${err?.message || err}`)
+      ready = false
+    })
     child.stderr.on('data', (chunk) => {
       const text = String(chunk || '').trim()
       if (text) logger(`im stderr: ${text.slice(0, 300)}`)
@@ -125,7 +136,29 @@ export function createIm({
       }, timeout)
       timer.unref?.()
       pending.set(id, { resolve, reject, timer })
-      child.stdin.write(`${JSON.stringify({ id, op, args })}\n`)
+      /**
+       * THE WRITE CAN THROW, AND AN UNCAUGHT EPIPE KILLS THE WHOLE HOST.
+       *
+       * `writable` is a check on the state at THIS instant. The child can exit
+       * between it and the write — the pipe closes under us — and the write
+       * then throws EPIPE synchronously. Nothing above catches it, so Node
+       * reports an uncaught exception and the DSH host process exits 1; the
+       * desktop app then reports "Desktop Host authentication failed" because
+       * the host it expected is simply gone.
+       *
+       * That is how a messaging side-channel took the entire harness down.
+       * A failed send is a failed send: reject THIS request, drop it from
+       * `pending` so the timeout does not fire on it later, and let the
+       * supervisor restart the child.
+       */
+      try {
+        child.stdin.write(`${JSON.stringify({ id, op, args })}\n`)
+      } catch (error) {
+        clearTimeout(timer)
+        pending.delete(id)
+        ready = false
+        reject(new Error(`IM 通道写入失败: ${error?.message || error}`))
+      }
     }))
   }
 
