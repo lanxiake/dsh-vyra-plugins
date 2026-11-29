@@ -989,6 +989,18 @@ export const manifest: MarketManifest = {
       icon: WECHAT_LOCAL_ICON,
       engines: { dsh: '>=0.2.2-rc.1 <0.3.0' },
       versions: {
+        // 0.9.3 aligns every page with WeFlow: top 6 / bottom 5 horizontal nav
+        // with a collapse-DSH-sidebar control, profile batch generation, chat
+        // avatars and the WeFlow search box, and a full conversational AI Agent.
+        '0.9.3': {
+          publishTimestamp: 1795968210,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '69492b59067d614177e651d3416decf0b0b0c325',
+            path: 'plugins/vyra-wechat-local',
+          },
+        },
         // 0.9.2 carries a one-line `apply` entry diagnostic so a real-device
         // "installed but no sidebar row" report can be told apart from
         // "apply never ran", and fixes the version the market page shows.
