@@ -303,6 +303,7 @@ function draw() {
   internals.cursor = 0
   internals.effects = []
   internals.inPage = false
+  internals.cursor = 0
   const shell = panel({}, {})
   const content = (shell?.children ?? []).find(
     (child) => String(child?.props?.className ?? '').split(/\s+/).includes('wl-content'),
@@ -607,9 +608,12 @@ function definedIn(text) {
   assert.equal(isPlaceholder(page), false, `全新安装的第一屏不能是占位：${textOf(page).slice(0, 300)}`)
   // 真的发出了读画像的请求（不是一个空壳页面）。
   assert.ok(calls.some((call) => call.live && call.op === 'distill.list'), '这一页要真的去读画像清单')
-  // 那个 id 在页面表里就是缺省页（两处不能各写各的）。
+  // 那个 id 在页面表里就是一个**合法的页面**（两处不能各写各的）。
+  // 第 3 条把缺省页从「用户画像」改成了「聊天」，所以这里不再钉死具体哪一页，
+  // 只钉「这一页真的在页面表里、并且是顶栏的一份子」——那才是这条用例要防的事。
   const defs = await import('../../lib/live/pages.js')
-  assert.equal(defs.DEFAULT_PAGE, 'profile', '缺省页是 profile：这条用例钉的就是它必须真存在')
+  assert.ok(defs.isPageId('profile'), '用户画像必须是页面表里认得的一页')
+  assert.equal(defs.PAGES.find((page) => page.id === 'profile')?.zone, 'top', '用户画像属于顶栏')
 }
 
 // 2) 画像清单读得到：本人排第一，其余按更新时间；行上是名字与「多久没更新」。

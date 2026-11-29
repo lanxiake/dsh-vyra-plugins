@@ -48,7 +48,7 @@ import * as api from '../../api.js'
 import { EmptyState, FailureReport } from '../../report.js'
 import { settle, useRefState } from '../../state.js'
 import { goTo } from '../../navigate.js'
-import { AccountBar, useAccount } from '../../components/account-bar.js'
+import { useAccount } from '../../components/account-bar.js'
 import { Avatar } from '../../components/conversation-rows.js'
 import { TimeRangePicker } from '../../components/resources-grid.js'
 import { BarChart } from '../../components/charts.js'
@@ -698,7 +698,8 @@ export function Component() {  const account = useAccount()
   // 「现在」取一次、整页生命周期不变：每次渲染都重取会让 `today` 的 `end` 跟着秒跑，
   // 而它进了请求参数，于是每帧都是一次新查询（与其它页同一个理由）。
   const mountNow = useRefState(0)
-  if (!mountNow.current) mountNow.current = Date.now()
+  // 只认「像样的毫秒时间戳」：见 analytics 页同一处注释（`!value` 会把 `true` 留下）。
+  if (!Number.isFinite(mountNow.current) || mountNow.current <= 0) mountNow.current = Date.now()
   const now = mountNow.current
 
   /** 已经生效的时间范围：`{ preset, range }`。缺省「今天」（`time-range.js` 的默认档）。 */
@@ -865,12 +866,7 @@ export function Component() {  const account = useAccount()
   const busy = state.busy === true
 
   return h('div', { className: 'wl-foot', 'data-stage': stage, 'data-busy': busy ? 'true' : undefined },
-    h(AccountBar, {
-      accounts: Array.isArray(account.accounts) ? account.accounts : [],
-      active,
-      error: account.status === 'error' ? (account.error?.message ?? String(account.error)) : null,
-      onPick: account.pick,
-    }),
+    // 第二轮反馈第 8 条：**不画账号行**（换号只在顶栏右上角）；账号读不到仍由 `stage` 说。
     // 工具条常驻：失败之后也要能换个范围再试（只给「重试」会把人钉死在同一个范围上）。
     active
       ? h('div', { className: 'wl-res-toolbar wl-foot-toolbar' },

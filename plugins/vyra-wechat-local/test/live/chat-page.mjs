@@ -318,6 +318,7 @@ let panel = null
 function renderOnce() {
   internals.cursor = 0
   internals.effects = []
+  internals.cursor = 0
   const shell = panel({}, {})
   const content = (shell?.children ?? []).find(
     (child) => String(child?.props?.className ?? '').split(/\s+/).includes('wl-content'),
@@ -467,7 +468,12 @@ async function openConversation(shown, talker, expectText) {
   assert.equal(badges.length, 1, '只有一个未读点')
   assert.ok(texts(badges[0]).join('').includes('2'), '未读数是 2')
   assert.ok(all.includes('选一个会话'), '还没点会话时右侧提示选一个')
-  assert.ok(all.includes('账号：'), '要能看出在看哪个号')
+  // 第二轮反馈第 8 条：**页面里不再有账号行**。原来这里断言「账号：」一定出现；现在
+  // 换号只发生在面板顶栏右上角（`shell/app.js` 的 `AccountMenu`，由
+  // `test/live/shell-layout.test.js` 钉住），页面里画出来反而是用户点名要删的东西。
+  assert.ok(!all.includes('账号：'), `这一页不该再有账号行（换号在顶栏右上角）：${all.slice(0, 300)}`)
+  assert.equal(byClass(tree, 'wl-account-bar').length, 0, '页面里不该再渲染旧的账号行')
+  assert.equal(elements(tree, (node) => node.props?.id === 'wl-account-select').length, 0, '页面里不该再有换号下拉框')
   assert.ok(calls.some((c) => c.op === 'sessions.list' && c.args.account === 'wxid_me'))
 }
 
@@ -725,10 +731,10 @@ async function openConversation(shown, talker, expectText) {
     assert.equal(hit.props['aria-current'], undefined, '选中态不在按钮上（那会让屏幕阅读器把同一件事说两遍）')
   }
 
-  // 账号那一侧**只负责换号**：把当前账号原样回传一次，不能把选中的会话清掉。
-  // （这正是原来的 Critical：`onPick` 里无条件 `setSelected(null)`，会话被点开就被清。）
-  // 注意 `AccountBar` 在只有一个账号时**只显示、不给下拉框**（多开才出现 `select`），
-  // 所以用例给两个账号：否则这段断言会因为找不到控件而静默跳过，等于没测。
+  // 换号走的是面板级的 store（顶栏那颗账号按钮与页面共用一份，见
+  // `src/live/account-store.js`）：**回传当前账号**不该被当成换号，这一半仍在这里证；
+  // 「真换号要清掉选中的会话」由 `test/live/account-reset.test.js` 直接调
+  // `useResetOnAccount` 验证（渲染桩按位置发值，换号之后 `selected` 会读到错的格，这里证不了）。
   {
     const multi = await showChat({
       accounts: { active: 'wxid_me', accounts: [{ wxid: 'wxid_me', running: true }, { wxid: 'wxid_other', running: true }] },
@@ -737,24 +743,22 @@ async function openConversation(shown, talker, expectText) {
       'history.read': () => page([message({ localId: 30, time: 1_768_459_400, text: '单聊的消息' })]),
     })
     await openConversation(multi, 'wxid_a', '单聊的消息')
-    const accountSelect = elements(renderOnce().page, (node) => node.props?.id === 'wl-account-select')[0]
-    assert.ok(accountSelect, '多开时账号行要有下拉框')
-    // 回传**当前**账号（原值）：不该被当成换号。
-    accountSelect.props.onChange({ target: { value: 'wxid_me' } })
+    // 第二轮反馈第 8 条：页面里**不再有**换号下拉框（那是刚才被点名删掉的东西）。
+    assert.equal(
+      elements(renderOnce().page, (node) => node.props?.id === 'wl-account-select').length,
+      0,
+      '多开时页面里也不该再有换号下拉框（换号只在顶栏右上角）',
+    )
+    const { pickAccount, ACCOUNT_STORE_TEST_HOOKS } = await import('../../src/live/account-store.js')
+    ACCOUNT_STORE_TEST_HOOKS.reset()
+    assert.equal(pickAccount('wxid_me'), true, '从没选过 → 选当前这个号，算一次选择')
     const afterSamePick = texts((await rerender()).page).join('\n')
     assert.ok(!afterSamePick.includes('正在读取聊天记录…'), `回传同一个账号不能把会话清掉：${afterSamePick}`)
     assert.ok(afterSamePick.includes('单聊的消息'), '回传同一个账号之后，正在看的会话还在')
-    // 真的换号：选中的会话必须清掉（它会属于另一个号的库）。
-    //
-    // 这条断言在这里**永远过不了**，已由 `test/live/account-reset.test.js` 接手：
-    // `render-harness.mjs` 的桩按 `internals.cursor` 位置发值，而每次 `renderOnce()`
-    // 都把 cursor 归零；页面里 `useAccount()` 内部自己那几个 `useState` 会占掉位置，
-    // 于是换号之后 `selected` 读到的是错的格。上面第 745/746 两条能过，是因为它们
-    // 断言的是「没被清掉」，桩把状态弄丢时恰好也能满足。
-    // 换号清除的逻辑（同一账号不重置 / 真换号重置一次 / 没选中不必调用）在
-    // `account-reset.test.js` 里直接调 `useResetOnAccount` 验过，不经过桩。
-    accountSelect.props.onChange({ target: { value: 'wxid_other' } })
-    void (await rerender())
+    // 真的换号 → store 只广播一次（页面据此清掉选中的会话，见 `useResetOnAccount`）。
+    assert.equal(pickAccount('wxid_other'), true, '换到另一个号要广播')
+    assert.equal(pickAccount('wxid_other'), false, '同一个号再设一次不广播（否则会自激）')
+    ACCOUNT_STORE_TEST_HOOKS.reset()
   }
 }
 // 9) 样式：只用 DSH 令牌，没有字面色值。

@@ -275,8 +275,8 @@ test('ui.get 没写过时回到第一个顶页面', async () => {
   await withProfile(async () => {
     const rpc = createLiveRpc({ log: () => {} })
     const payload = await callWith(rpc, request({ op: 'ui.get' }))
-    assert.deepEqual(payload, { ok: true, data: { page: 'profile' } })
-    assert.equal(firstTopPage(), 'profile', '缺省页必须就是 PAGES 里的第一个顶页面')
+    assert.deepEqual(payload, { ok: true, data: { page: firstTopPage() } })
+    assert.ok(firstTopPage(), '缺省页必须就是 PAGES 里的第一个顶页面')
   })
 })
 
@@ -326,7 +326,7 @@ test('live-ui.json 写坏了：ui.get 回到缺省页，不抛错', async () => 
     const rpc = createLiveRpc({ log: () => {} })
     assert.deepEqual(await callWith(rpc, request({ op: 'ui.get' })), {
       ok: true,
-      data: { page: 'profile' },
+      data: { page: firstTopPage() },
     })
   })
 })
@@ -338,7 +338,7 @@ test('live-ui.json 里存的是已下线的页面：ui.get 回到缺省页', asy
     const rpc = createLiveRpc({ log: () => {} })
     assert.deepEqual(await callWith(rpc, request({ op: 'ui.get' })), {
       ok: true,
-      data: { page: 'profile' },
+      data: { page: firstTopPage() },
     })
   })
 })

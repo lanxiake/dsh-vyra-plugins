@@ -2536,7 +2536,7 @@ function Component() {
   const mentionLoading = rawLoadingTargets === true;
   const [rawPolling, setPolling] = useState(void 0);
   const polling = rawPolling === true;
-  const sendingRef = useRef(false);
+  const sendingRef = useRefState(false);
   const [rawPickedAccount, setPickedAccount] = useState(void 0);
   if (rawPickedAccount !== activeAccount) {
     setPickedAccount(activeAccount);
@@ -4960,7 +4960,7 @@ function Component2() {
   const [rawState, setState] = useState();
   const state = settle(rawState, INITIAL_STATE);
   const mountNow = useRefState(0);
-  if (!mountNow.current) mountNow.current = Date.now();
+  if (!Number.isFinite(mountNow.current) || mountNow.current <= 0) mountNow.current = Date.now();
   const now = mountNow.current;
   const [rawApplied, setApplied] = useState();
   const applied = settle(rawApplied, null);
@@ -11999,7 +11999,7 @@ function Component8() {
   const [rawState, setState] = useState();
   const state = settle(rawState, INITIAL_STATE3);
   const mountNow = useRefState(0);
-  if (!mountNow.current) mountNow.current = Date.now();
+  if (!Number.isFinite(mountNow.current) || mountNow.current <= 0) mountNow.current = Date.now();
   const now = mountNow.current;
   const [rawApplied, setApplied] = useState();
   const applied = settle(rawApplied, null);

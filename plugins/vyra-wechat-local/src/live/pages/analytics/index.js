@@ -39,7 +39,7 @@ import { completeness, pageStage } from '../../../../lib/live/analytics.js'
 import * as api from '../../api.js'
 import { FailureReport, EmptyState } from '../../report.js'
 import { settle, useRefState } from '../../state.js'
-import { AccountBar, useAccount } from '../../components/account-bar.js'
+import { useAccount } from '../../components/account-bar.js'
 import { ResultBody, WelcomeBody, ANALYTICS_TEST_HOOKS } from '../../components/analytics-blocks.js'
 
 // 测试钩子（见 `components/analytics-blocks.js` 末尾的说明）：随页面模块一起导出去，
@@ -117,7 +117,10 @@ export function Component() {
   // 「现在」取一次、整页生命周期不变：每次渲染都重取会让 `today` 的 `end` 跟着秒跑，
   // 而它进了请求参数，于是每帧都是一次新查询（与朋友圈页同一个理由）。
   const mountNow = useRefState(0)
-  if (!mountNow.current) mountNow.current = Date.now()
+  // 只认「像样的毫秒时间戳」：在没有真 ref 的环境里可能拿到别的值（测试桩串味时出现过
+  // `true`），而 `!value` 这种真假判断会把 `true` 当成合法值留下，一路传到 `resolveRange`
+  // 就报 `now 认不出：true`。判**类型**，不判真假。
+  if (!Number.isFinite(mountNow.current) || mountNow.current <= 0) mountNow.current = Date.now()
   const now = mountNow.current
 
   /** 已经生效的时间范围：`{ preset, range }`。缺省「今天」。 */
@@ -284,13 +287,9 @@ export function Component() {
   const stage = pageStage({ ...state, account: active, accountStatus: account.status, accountError: account.error })
   const busy = state.busy === true
 
+  // 第二轮反馈第 8 条：**不画账号行**（换号只在顶栏右上角）。账号读不到仍然进 `stage`
+  // （上面那一行 `pageStage` 收到的 `accountError`），由失败块说。
   return h('div', { className: 'wl-analytics', 'data-stage': stage },
-    h(AccountBar, {
-      accounts: account.accounts,
-      active,
-      error: account.status === 'error' ? (account.error?.message ?? String(account.error)) : null,
-      onPick: account.pick,
-    }),
     h('div', { className: 'wl-analytics-body', 'data-status': state.status },
       h(StageBody, {
         stage,

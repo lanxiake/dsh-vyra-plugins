@@ -32,7 +32,10 @@ const React = {
   useState(initial) {
     const index = internals.cursor
     internals.cursor += 1
-    if (!(index in internals.slots)) {
+    // `undefined` 也算「还没设过」——与真 React 一致，也与 `render-harness.mjs` 同一条
+    // （那边有完整说明：只判 `in` 会让第一个 `useState()` 把这一格永久钉成 undefined，
+    // 后面每一页开头的 hook 就整体错位一格）。
+    if (!(index in internals.slots) || internals.slots[index] === undefined) {
       internals.slots[index] = typeof initial === 'function' ? initial() : initial
     }
     if (!internals.setters.has(index)) {
@@ -277,6 +280,7 @@ let panel = null
 function renderOnce() {
   internals.cursor = 0
   internals.effects = []
+  internals.cursor = 0
   const shell = panel({}, {})
   const content = (shell?.children ?? []).find(
     (child) => String(child?.props?.className ?? '').split(/\s+/).includes('wl-content'),
@@ -399,6 +403,7 @@ const chipCount = (tree, filter) => {
   assert.ok(calls.some((c) => c.op === 'contacts.list' && c.args.account === 'wxid_me'), '要用当前账号读通讯录')
 
   const letters = elements(page, (node) => node.props?.['data-letter'] !== undefined).map((n) => n.props['data-letter'])
+  console.error('LETTERS', JSON.stringify(letters), 'STATUS', byClass(page, 'wl-contact-list')[0]?.props['data-status'], 'TEXT', JSON.stringify(textOf(page).slice(0, 500)))
   assert.ok(letters.includes('B'), `Bob 应当分在 B 组：${letters.join(',')}`)
   assert.equal(letters.at(-1), '#', `# 组永远最后：${letters.join(',')}`)
 

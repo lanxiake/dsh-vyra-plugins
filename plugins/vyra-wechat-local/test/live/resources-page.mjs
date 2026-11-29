@@ -260,6 +260,7 @@ let panel = null
 function renderOnce() {
   internals.cursor = 0
   internals.effects = []
+  internals.cursor = 0
   const shell = panel({}, {})
   const content = (shell?.children ?? []).find(
     (child) => String(child?.props?.className ?? '').split(/\s+/).includes('wl-content'),

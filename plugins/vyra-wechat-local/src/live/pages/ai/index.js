@@ -38,8 +38,9 @@
 // 5. **不新增模型依赖**：整页只 import 本仓库与 React。
 import { h, useCallback, useEffect, useRef, useState } from '../../react.js'
 import * as api from '../../api.js'
-import { AccountBar, useAccount } from '../../components/account-bar.js'
-import { settle } from '../../state.js'
+// 第二轮反馈第 8 条：这一页**不画账号行**（换号只在顶栏右上角），只取当前账号。
+import { useAccount } from '../../components/account-bar.js'
+import { settle, useRefState } from '../../state.js'
 import { AgentBody, EMPTY_PROMPTS, lastAssistant } from './body.js'
 import { ActionButton, Attachments, InlineRuns, MarkdownBlock, MessageItem, Reasoning, ToolCalls, ToolRow, UsageLine } from './message.js'
 import { Composer } from './composer.js'
@@ -259,7 +260,11 @@ export function Component() {
   const polling = rawPolling === true
 
   // 在途标记用 ref：轮询回调里要看「现在在不在跑」，而它读不到这一帧的 state。
-  const sendingRef = useRef(false)
+  // 「正在发送」闸门。用 `useRefState` 而不是裸 `useRef`：后者在没有真 ref 的环境里
+  // （测试桩、`useRef` 被别的东西占位）会返回一个布尔，`sendingRef.current = true`
+  // 直接抛 `Cannot create property 'current' on boolean`，整页崩掉。
+  // `useRefState` 保证拿到 `{ current }` 形状。
+  const sendingRef = useRefState(false)
 
   // 换号：对话与记忆都是**按号**的，渲染期就清掉（与其它页同一条）。
   const [rawPickedAccount, setPickedAccount] = useState(undefined)
@@ -702,16 +707,13 @@ export function Component() {
     'data-turn': turn,
     'data-polling': polling ? 'true' : undefined,
   },
-  h(AccountBar, {
-    accounts: account.accounts,
-    active: activeAccount,
-    error: accountError,
-    onPick: account.pick,
-  }),
+  // 账号读不到的说明仍要有（`accountError` 传给下面的空态），但**不画账号行**：
+  // 第二轮反馈第 8 条——换号的唯一入口是顶栏右上角。
   !activeAccount
     ? h('div', { className: 'wl-empty wl-agent-noaccount' },
       h('p', { className: 'wl-empty-text' }, '还没有可以看的微信账号'),
-      h('p', { className: 'wl-empty-hint' }, '先打开微信并登录。对话是按账号记的，所以先有号才有对话。'))
+      h('p', { className: 'wl-empty-hint' }, '先打开微信并登录。对话是按账号记的，所以先有号才有对话。'),
+      accountError ? h('p', { className: 'wl-empty-hint' }, `另外：现在读不到本机微信账号（${accountError}）`) : null)
     : h(AgentBody, {
       table,
       conversation,
@@ -811,7 +813,8 @@ Component.AI_TEST_HOOKS = AI_TEST_HOOKS
 
 /**
  * 给渲染冒烟用的**页面组件本身**（`Component`）：冒烟拿到的页面树是**已展开**的
- * （`App` → 页面薄壳 → `Component` 都求值过了），`page.type` 已经是 `AccountBar` 那一块；
+ * （`App` → 页面薄壳 → `Component` 都求值过了），`page.type` 已经是页面里的第一块内容
+ * （曾是账号行，第二轮删掉账号行之后是下面的空态 / 正文）；
  * 要从外面拿到 `Component` 只有这一条路（冻结对象，宿主不认识这个字段，也不影响运行时）。
  */
 export const PAGE_TEST_HOOKS = Object.freeze({ component: Component })

@@ -238,4 +238,30 @@ assert.ok(avatarUrl({ account: 'a b', talker: 'c d' }).includes('account=a%20b')
   assert.equal(render({ name: '小王', className: '' }).props.className, 'wl-avatar')
 }
 
+// 8) **给 `talker` 就要出真图**。
+//
+// 回归背景：`Avatar` 过去只读 `src`，而会话列表一直按 `{ name, talker, account }` 调用
+// （`conversation-rows` 的老签名），于是 `talker` 被静默丢掉、`src` 为空，
+// 每一行都退化成名字首字——真机上「会话列表只显示第一个字」就是这个 bug。
+// 所有冒烟都没发现，因为它们只看有没有头像节点，不看到底是不是一张图。
+{
+  const node = render({ name: '小王', talker: 'wxid_abc', account: 'wxid_me' })
+  const img = byClass(node, 'wl-avatar-image')[0]
+  assert.ok(img, '给了 talker 就应该画 <img>，而不是退回首字块')
+  assert.equal(
+    img.props.src,
+    '/api/wechat-local/avatar?account=wxid_me&talker=wxid_abc',
+    'src 按 account + talker 拼成头像路由',
+  )
+
+  // 显式给了 `src` 时以 `src` 为准（调用方可能已经算好）
+  const overridden = render({ name: '小王', talker: 'wxid_abc', src: '/custom.png' })
+  assert.equal(byClass(overridden, 'wl-avatar-image')[0]?.props.src, '/custom.png')
+
+  // 什么都没给：只有首字块，不画注定 404 的 <img>
+  const bare = render({ name: '小王' })
+  assert.equal(byClass(bare, 'wl-avatar-image').length, 0, '没有 talker / src 时不该画 <img>')
+  assert.ok(byClass(bare, 'wl-avatar-letter').length > 0, '没有图时要有首字块兜底')
+}
+
 console.log('avatar ok')
