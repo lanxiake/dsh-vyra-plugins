@@ -28,6 +28,7 @@
 // 与 `lib/watch.js` 的 `deliver()` 同一套用法（`requestId`、`mode: 'queue'`、`AbortController`
 // 的 signal、30 秒上限），只是这里的话是**用户点的**，不是代聊自动投递的。
 import { randomUUID } from 'node:crypto'
+import { buildDistillPrompt, distillSessionTitle } from './distill-prompt.js'
 import { buildScopePrompt, sessionTitle } from './scope-prompt.js'
 
 // 两半都会用的那几个，从这里转出去：调用方不必知道它在哪个文件里。
@@ -51,6 +52,345 @@ function withTimeout(promise, ms, sessionId) {
     }),
   ]).finally(() => clearTimeout(timer))
 }
+
+/** 一段 `bad_args`：参数是调用方的错，不带 `sessionId`（什么都没建）。 */
+function badArgs(detail, suggestion) {
+  const err = new Error(detail)
+  err.code = 'bad_args'
+  if (suggestion) err.suggestion = suggestion
+  return err
+}
+
+// ---------------------------------------------------------------------------
+// DSH 会话事件 → 页面的消息
+//
+// 这一段是**纯函数**（没有 Node 依赖），只做翻译：`events` 进来，`messages` 出去。
+// 翻译的规矩与 DSH 自己的 Web 端同一条：
+//   - 一段「助手在这轮里说过的话」= 一次 assistant/message（或若干 assistant/chunk 拼起来）；
+//   - 工具调用是独立的一块，按 `callId` 与工具结果配对；
+//   - 推理（`reasoning` 块 / `reasoning-delta`）单独收着，页面折叠显示。
+// 认不出的事件**原样跳过**——多一个不认识的事件不该让整份对话读不出来。
+// ---------------------------------------------------------------------------
+
+/** 一条事件里的纯文本（只认 text 块）。 */
+function textFromContent(content) {
+  return (Array.isArray(content) ? content : [])
+    .filter((part) => part?.type === 'text' && typeof part.text === 'string')
+    .map((part) => part.text)
+    .join('\n')
+    .trim()
+}
+
+/** 一条事件里的推理文本（只认 reasoning 块）。 */
+function reasoningFromContent(content) {
+  return (Array.isArray(content) ? content : [])
+    .filter((part) => part?.type === 'reasoning' && typeof part.text === 'string')
+    .map((part) => part.text)
+    .join('\n')
+    .trim()
+}
+
+/** 一条事件里的图片（`image` 块：base64 / data URL 两种写法都认）。 */
+function imagesFromContent(content) {
+  return (Array.isArray(content) ? content : [])
+    .filter((part) => part?.type === 'image')
+    .map((part) => {
+      const raw = typeof part.image === 'string'
+        ? part.image
+        : typeof part.data === 'string'
+          ? part.data
+          : typeof part.source?.data === 'string' ? part.source.data : ''
+      if (!raw) return null
+      if (/^https?:/u.test(raw)) return null
+      const dataUrl = raw.startsWith('data:') ? raw : `data:${part.mimeType || part.mediaType || 'image/png'};base64,${raw}`
+      return { type: 'attachment', name: String(part.name ?? part.filename ?? '图片'), dataUrl }
+    })
+    .filter(Boolean)
+}
+
+/** 工具参数 / 结果 → 一句话（字符串原样，对象 `JSON.stringify`）。 */
+function flatArgs(value) {
+  if (value === undefined || value === null) return ''
+  if (typeof value === 'string') return value
+  try {
+    return JSON.stringify(value)
+  } catch {
+    return ''
+  }
+}
+
+/** 工具结果的可见文本（与 `dsh-im` 的 `toolResultText` 同一条：文本块拼起来，其次是 `text`，最后是错误）。 */
+function toolResultText(data) {
+  const blocks = Array.isArray(data?.message?.content) ? data.message.content : []
+  const nested = blocks.flatMap((block) => (Array.isArray(block?.content) ? block.content : [block]))
+  const text = nested
+    .filter((block) => block?.type === 'text' && typeof block.text === 'string')
+    .map((block) => block.text)
+    .join('')
+  if (text) return text
+  if (typeof data?.text === 'string' && data.text.trim()) return data.text.trim()
+  const error = data?.error
+  if (error && typeof error === 'object') {
+    const message = typeof error.message === 'string' ? error.message : ''
+    const code = typeof error.code === 'string' ? error.code : ''
+    return message || code
+  }
+  return ''
+}
+
+/** 工具结果属于哪一次调用（与 `dsh-im` 的 `toolResultCallId` 同一条，三条回落都认）。 */
+function toolResultCallId(data) {
+  const blocks = Array.isArray(data?.message?.content) ? data.message.content : []
+  return blocks
+    .map((block) => (typeof block?.toolCallId === 'string' && block.toolCallId ? block.toolCallId : ''))
+    .find(Boolean)
+    || (typeof data?.message?.source?.callId === 'string' && data.message.source.callId ? data.message.source.callId : '')
+    || (typeof data?.callId === 'string' && data.callId ? data.callId : '')
+    || (typeof data?.subCallId === 'string' && data.subCallId ? data.subCallId : '')
+}
+
+/** 一个用量对象 → 认识的四个数字（服务商不返回就留空，不补 0）。 */
+function usageOf(raw) {
+  if (!raw || typeof raw !== 'object') return null
+  const num = (value) => (Number.isFinite(value) && value >= 0 ? Math.floor(value) : null)
+  const inputTokens = num(raw.inputTokens)
+  const outputTokens = num(raw.outputTokens)
+  const totalTokens = num(raw.totalTokens)
+  if (inputTokens === null && outputTokens === null && totalTokens === null) return null
+  return {
+    ...(inputTokens === null ? {} : { inputTokens }),
+    ...(outputTokens === null ? {} : { outputTokens }),
+    ...(totalTokens === null ? {} : { totalTokens }),
+  }
+}
+
+/** 会话现在是什么状态（`running` / `waiting` / `idle`）。 */
+function statusOf(agent) {
+  const status = typeof agent?.status === 'string' ? agent.status : ''
+  if (status === 'running') return 'running'
+  if (status === 'waiting') return 'waiting'
+  return 'idle'
+}
+
+/**
+ * 事件流 → `{ messages, cursor, turnEndedAt }`。
+ *
+ * 一条消息可以有**好几块**：先说一段、调两个工具、再说一段。分块的办法是「开一个新的
+ * assistant 消息」只在**上一条结束时**（下一条 `user/message` 或 `turn/end` 之后），
+ * 这样同一轮里的叙述与工具调用按发生顺序留在同一条消息里；下一轮再起一条新的。
+ *
+ * 同一轮的助手消息在 DSH 里可能以两种形式出现：流式时是 `assistant/chunk`（增量），
+ * 定稿时是 `assistant/message`（整段）。两者**落在同一个 `step`** 上时以定稿为准
+ * （与 `dsh-im` 的 `AssistantTextAccumulator.setCanonical` 同一条规矩），否则流式那段会被
+ * 画两遍。
+ */
+export function messagesFromEvents(events, { now = Date.now() } = {}) {
+  const ordered = (Array.isArray(events) ? events : [])
+    .map((entry) => (entry?.event && typeof entry.event === 'object' ? entry.event : entry))
+    .filter((event) => event && typeof event === 'object')
+    .sort((left, right) => (Number.isFinite(left.seq) ? left.seq : -1) - (Number.isFinite(right.seq) ? right.seq : -1))
+
+  const messages = []
+  /** 当前正在长的那条助手消息（`null` = 下一次助手内容要新起一条）。 */
+  let current = null
+  let cursor = -1
+  let turnEndedAt = 0
+  /** 流式增量按 `step:index` 攒着；定稿时整段替换。 */
+  const streamed = new Map()
+  /** `callId → 工具块`（结果回来时补上去）。 */
+  const toolByCall = new Map()
+
+  const openAssistant = () => {
+    current = {
+      id: `a-${messages.length}`,
+      role: 'assistant',
+      ts: now,
+      status: 'streaming',
+      blocks: [],
+    }
+    messages.push(current)
+    streamed.clear()
+    return current
+  }
+  const appendBlock = (block) => {
+    const target = current ?? openAssistant()
+    target.blocks.push(block)
+    return target
+  }
+  /**
+   * 追加一个块，并把**那个块**交回来（`appendBlock` 交回的是消息——两者别混用：
+   * 流式推理要往块上写字，写成 `target.text` 就会变成消息上多一个 `text`）。
+   */
+  const pushBlock = (block) => {
+    const message = current ?? openAssistant()
+    message.blocks.push(block)
+    return block
+  }
+
+  for (const event of ordered) {
+    if (Number.isFinite(event.seq) && event.seq > cursor) cursor = event.seq
+    const type = event.type
+    const data = event.data && typeof event.data === 'object' ? event.data : {}
+    const at = Number.isFinite(event.time) ? event.time : undefined
+
+    if (type === 'user/message') {
+      const text = textFromContent(data.content)
+      const images = imagesFromContent(data.content)
+      if (!text && images.length === 0) continue
+      if (current) current.status = 'done'
+      current = null
+      messages.push({
+        id: `u-${Number.isFinite(event.seq) ? event.seq : messages.length}`,
+        role: 'user',
+        ts: at ?? now,
+        status: 'done',
+        blocks: [
+          ...(text ? [{ type: 'text', text }] : []),
+          ...images,
+        ],
+      })
+      continue
+    }
+
+    if (type === 'assistant/message') {
+      const text = textFromContent(data.message?.content)
+      const reasoning = reasoningFromContent(data.message?.content)
+      const usage = usageOf(data.message?.usage ?? data.usage)
+      const step = Number.isSafeInteger(data.step) ? data.step : null
+      const interrupted = data.interrupted === true
+      // 一段什么内容都没有、也没打断的「助手消息」：多半是半个事件（或者别的版本多出来的
+      // 一种）。**不要**因为它就开一条空消息——那会在页面上留下一个空空的 Agent 气泡。
+      if (!text && !reasoning && !interrupted) continue
+      // 定稿整段替换掉同一 step 的流式增量（否则会画两遍）。
+      if (step !== null) {
+        for (const block of current?.blocks ?? []) {
+          if (block.type === 'text' && block.streamStep === step) block.replaced = true
+        }
+        streamed.delete(step)
+      }
+      if (reasoning) appendBlock({ type: 'reasoning', text: reasoning, step })
+      if (text) {
+        const target = appendBlock({ type: 'text', text, step })
+        if (usage) target.usage = { ...(target.usage ?? {}), ...usage }
+      }
+      if (interrupted) {
+        const target = current ?? openAssistant()
+        target.status = 'stopped'
+      }
+      continue
+    }
+
+    if (type === 'assistant/chunk') {
+      const chunk = data.chunk && typeof data.chunk === 'object' ? data.chunk : {}
+      const step = Number.isSafeInteger(data.step) ? data.step : 0
+      const index = Number.isSafeInteger(chunk.index) ? chunk.index : 0
+      if (chunk.type === 'reasoning-delta' && typeof chunk.text === 'string' && chunk.text) {
+        // 同一步的推理增量接在**同一块**上（先找那个 step 已经有的推理块）。
+        const existing = (current?.blocks ?? []).find((block) => block.type === 'reasoning' && block.streamStep === step)
+        if (existing) {
+          existing.text += chunk.text
+        } else {
+          pushBlock({ type: 'reasoning', text: chunk.text, step, streamStep: step })
+        }
+        continue
+      }
+      if (chunk.type === 'text-delta' && typeof chunk.text === 'string' && chunk.text) {
+        const key = `${step}:${index}`
+        const existing = streamed.get(key)
+        if (existing) {
+          existing.text += chunk.text
+          continue
+        }
+        const block = { type: 'text', text: chunk.text, step, streamStep: step, streamIndex: index }
+        streamed.set(key, block)
+        appendBlock(block)
+      }
+      continue
+    }
+
+    if (type === 'tool/call') {
+      const name = typeof data.name === 'string' && data.name ? data.name : '工具'
+      const callId = typeof data.callId === 'string' ? data.callId : typeof data.subCallId === 'string' ? data.subCallId : ''
+      const block = {
+        type: 'tool',
+        name,
+        ...(callId ? { callId } : {}),
+        state: 'running',
+        arguments: flatArgs(data.arguments),
+        result: '',
+      }
+      appendBlock(block)
+      if (callId) toolByCall.set(callId, block)
+      continue
+    }
+
+    if (type === 'tool/result') {
+      const callId = toolResultCallId(data)
+      const block = callId ? toolByCall.get(callId) : null
+      const text = toolResultText(data)
+      const failed = Boolean(data?.error)
+      if (block) {
+        block.result = text
+        block.state = failed ? 'error' : 'done'
+      }
+      continue
+    }
+
+    if (type === 'turn/end') {
+      turnEndedAt = at ?? now
+      if (current) {
+        const reason = data.reason
+        const kind = typeof reason === 'string' ? reason : reason?.kind
+        current.status = kind === 'interrupted' || kind === 'cancelled' || kind === 'aborted'
+          ? 'stopped'
+          : kind === 'error'
+            ? 'error'
+            : 'done'
+        if (kind === 'error') {
+          const failure = reason?.error ?? reason?.failure
+          const message = typeof failure?.message === 'string' ? failure.message : typeof reason?.message === 'string' ? reason.message : ''
+          if (message) current.error = message
+        }
+        if (Number.isFinite(at)) current.endedAt = at
+      }
+      current = null
+      continue
+    }
+  }
+
+  // 一块「定稿替换过」的流式文本要拿掉，其余块原样留着（流式块自己的记账字段不进消息）。
+  // 结果里**没有**那一轮的「还没结束」标记：页面自己按 `status` 决定要不要显示「正在回答…」。
+  //
+  // 每种块**逐字段**挑出来（页面认得的就那几样）：`{ ...block }` 会把 `streamStep` /
+  // `step` 这类记账字段带出去，而只挑 `type` / `text` 又会把附件块的 `dataUrl` 弄丢——
+  // 上一版两种都踩过（图片在消息里整个消失）。
+  const cleanBlock = (block) => {
+    if (block.type === 'tool') {
+      return {
+        type: 'tool',
+        name: block.name,
+        ...(block.callId ? { callId: block.callId } : {}),
+        state: block.state,
+        arguments: block.arguments,
+        result: block.result,
+      }
+    }
+    if (block.type === 'attachment') return { type: 'attachment', name: block.name, dataUrl: block.dataUrl }
+    return { type: block.type, text: block.text }
+  }
+  const cleaned = messages.map((message) => ({
+    ...message,
+    blocks: message.blocks
+      .filter((block) => block.replaced !== true)
+      .map(cleanBlock)
+      .filter((block) => (block.type === 'tool' || block.type === 'attachment'
+        ? true
+        : String(block.text ?? '').trim() !== '')),
+  })).filter((message) => message.role === 'assistant' || message.blocks.length > 0)
+
+  return { messages: cleaned, cursor, turnEndedAt }
+}
+
 
 /**
  * DSH 会话的桥。`agents` 是 `ctx.agents`，`sessionController` 是 `ctx.sessionController`
@@ -83,6 +423,20 @@ export function createAgentBridge({ agents, sessionController, workspace, agentO
   async function openScope(account, scope, { now } = {}) {
     requireServices()
     const kind = scope?.kind
+    // 第二种用法（用户画像页的 `distill.generate`）：不读一段聊天，而是让会话**写一份画像**。
+    // 首条消息的统一出处在 `distill-prompt.js`——页面拿同一份做逐字预览，预览与投递才是同一段话。
+    if (kind === 'distill') {
+      const distillScope = typeof scope?.scope === 'string' ? scope.scope.trim() : ''
+      const text = buildDistillPrompt({
+        account: typeof account === 'string' ? account : '',
+        scope: distillScope,
+        name: typeof scope?.name === 'string' ? scope.name : '',
+      })
+      const title = distillSessionTitle(distillScope, scope?.name)
+      const { sessionId } = await createSessionFor(title, account)
+      await deliver(sessionId, text)
+      return { sessionId, title, prompt: text, account: typeof account === 'string' ? account : '' }
+    }
     const input = {
       scope: kind === 'all' ? 'all' : kind === 'session' ? 'session' : kind,
       talker: scope?.talker,
@@ -93,6 +447,20 @@ export function createAgentBridge({ agents, sessionController, workspace, agentO
     // prompt 构造在**建会话之前**：参数不对时要先抛，别留一个空会话。
     const text = buildScopePrompt(input)
     const title = input.scope === 'session' ? sessionTitle(scope?.name || scope?.talker) : 'PC微信 · AI Agent'
+    const { sessionId } = await createSessionFor(title, account)
+    await deliver(sessionId, text)
+    return { sessionId, title, prompt: text, account: typeof account === 'string' ? account : '' }
+  }
+
+  /**
+   * 建一个会话 → 挂进「PC微信」工作区 → 改名。返回 `sessionId`。
+   *
+   * 三条规矩（都是 AI Agent 页真机上踩过的，见文件头第 3 条）：
+   *   - 建会话失败抛 `session_failed`（带 `sessionId`：那个 id 可能已经被别处用上了）；
+   *   - **会话一建好就先交出去**（`onHandle`）：后面的改名/投递都可能超时，而会话已经真的存在了；
+   *   - 改名失败不是「没开成」（会话在、消息还投得进去），但改名**超时**要如实抛。
+   */
+  async function createSessionFor(title, account) {
     const sessionId = randomUUID()
     const ws = typeof workspace === 'function' ? await workspace() : workspace ?? null
     // 这个 `handle` 由插件统一持有（不在这里 dispose）：会话要在 DSH 里继续活着，
@@ -129,6 +497,14 @@ export function createAgentBridge({ agents, sessionController, workspace, agentO
         throw wrapped
       }
     }
+    return { sessionId, ws }
+  }
+
+  /**
+   * 把首条消息投进一个**刚建好**的会话。失败抛（带 `sessionId`）：会话已经在了，
+   * 装作没发生会让下一次再建一个空会话。
+   */
+  async function deliver(sessionId, text) {
     try {
       await withTimeout(sessionController.prompt({
         requestId: randomUUID(),
@@ -143,7 +519,6 @@ export function createAgentBridge({ agents, sessionController, workspace, agentO
       wrapped.sessionId = sessionId
       throw wrapped
     }
-    return { sessionId, title, prompt: text, account: typeof account === 'string' ? account : '' }
   }
 
   /**
@@ -179,5 +554,244 @@ export function createAgentBridge({ agents, sessionController, workspace, agentO
     return { sessions, available: true }
   }
 
-  return { openScope, listSessions }
+  // -------------------------------------------------------------------------
+  // 对话式 Agent（AI Agent 页的「多轮」那一半）
+  //
+  // 与 `openScope` 的区别：那条是「开一个新会话、投一段话、之后不管」；下面这几条是
+  // 「**同一个**会话接着聊」——页面要把每一轮的用户话与 Agent 的回复都画出来。
+  //
+  // 消息从哪来：**只有 DSH**。`agents.get(sessionId)` 拿到的活体会话有 `session.events`
+  // （或 `snapshotEvents()`），里面就是 `user/message` / `assistant/message` / `tool/call` /
+  // `tool/result` / `assistant/chunk` 这些事件。`readSession` 把它们翻译成页面的消息块，
+  // 这里**不造**任何消息。
+  // -------------------------------------------------------------------------
+
+  /** 会话在不在（`agents.get` 没有就是「没挂上」——可能是存档了、也可能是宿主重启过）。 */
+  function liveSession(sessionId) {
+    if (typeof sessionId !== 'string' || !sessionId) return { agent: null, reason: 'missing_id' }
+    if (typeof agents?.get !== 'function') return { agent: null, reason: 'no_registry' }
+    let agent
+    try {
+      agent = agents.get(sessionId)
+    } catch {
+      return { agent: null, reason: 'no_registry' }
+    }
+    return agent ? { agent, reason: '' } : { agent: null, reason: 'not_attached' }
+  }
+
+  /**
+   * 取一份对话的 DSH 会话；没有就按 `resume` 决定要不要从磁盘重新挂上。
+   *
+   * `agents.resume` 是 DSH 的「把一份存着的会话重新挂起来」——页面刷新、插件重启之后，
+   * 之前那份对话的消息还在磁盘上（DSH 自己的会话日志），续写就能接着读。
+   * 它失败时**如实抛**：`resume_failed`，并带上会话 id（那份对话还在，只是这会儿挂不上）。
+   */
+  async function ensureSession(sessionId, { resume = false, title } = {}) {
+    requireServices()
+    const live = liveSession(sessionId)
+    if (live.agent) return live.agent
+    if (live.reason === 'missing_id') {
+      const err = new Error('这份对话还没有 DSH 会话')
+      err.code = 'bad_args'
+      throw err
+    }
+    if (!resume) {
+      const err = new Error(`会话 ${sessionId} 这会儿不在（宿主可能重启过）`)
+      err.code = 'not_attached'
+      err.suggestion = '再发一句话就会重新挂上；如果一直挂不上，去 DSH 的会话列表里看一眼它还在不在。'
+      err.sessionId = sessionId
+      throw err
+    }
+    if (typeof agents?.resume !== 'function') {
+      const err = new Error('这一版 DSH 没有「重新挂上会话」的能力')
+      err.code = 'not_available'
+      err.sessionId = sessionId
+      throw err
+    }
+    const ws = typeof workspace === 'function' ? await workspace() : workspace ?? null
+    let resumed
+    try {
+      resumed = await withTimeout(
+        agents.resume({
+          sessionId,
+          meta: { cwd: ws?.path ?? process.cwd() },
+          ...(agentOptions ? { agentOptions } : {}),
+        }),
+        limit,
+        sessionId,
+      )
+    } catch (err) {
+      if (err?.code === 'timeout') throw err
+      const wrapped = new Error(`没能重新挂上会话 ${sessionId}：${String(err?.message ?? err)}`, { cause: err })
+      wrapped.code = 'resume_failed'
+      wrapped.sessionId = sessionId
+      throw wrapped
+    }
+    if (resumed && typeof onHandle === 'function') onHandle(resumed, sessionId)
+    // 标题只在这份会话「从没起过名」时才补一次（用户可能已经在 DSH 里改过）。
+    if (typeof title === 'string' && title.trim() && typeof sessionController.rename === 'function') {
+      try {
+        await withTimeout(sessionController.rename({ sessionId, title: title.trim() }), limit, sessionId)
+      } catch {
+        // 改名失败不是「没挂上」。
+      }
+    }
+    return liveSession(sessionId).agent
+  }
+
+  /**
+   * 建一个**属于某个对话**的 DSH 会话（第一句话之前）。
+   *
+   * `title` 由页面给（`fallbackTitle(第一句话)`）；不写的时候 DSH 里也会有一个默认名。
+   * 返回 `{ sessionId }`——页面把它记在对话上，之后 `send` 都用它。
+   */
+  async function createConversation({ title } = {}) {
+    requireServices()
+    const sessionId = randomUUID()
+    const ws = typeof workspace === 'function' ? await workspace() : workspace ?? null
+    const handle = await agents.create({
+      sessionId,
+      meta: { cwd: ws?.path ?? process.cwd() },
+      ...(agentOptions ? { agentOptions } : {}),
+    }).catch((err) => {
+      const wrapped = new Error(`建立 DSH 会话失败：${String(err?.message ?? err)}`, { cause: err })
+      wrapped.code = 'session_failed'
+      wrapped.sessionId = sessionId
+      throw wrapped
+    })
+    // 会话一建好就先交出去（后面改名可能卡住，而会话已经真的存在了；见 `openScope` 的说明）。
+    if (typeof onHandle === 'function') onHandle(handle, sessionId)
+    if (ws && typeof ws.attachSession === 'function') {
+      try {
+        await ws.attachSession(sessionId)
+      } catch {
+        // 工作区挂不上不影响这条会话能用。
+      }
+    }
+    const wanted = typeof title === 'string' && title.trim() ? title.trim() : ''
+    if (wanted && typeof sessionController.rename === 'function') {
+      try {
+        await withTimeout(sessionController.rename({ sessionId, title: wanted }), limit, sessionId)
+      } catch {
+        // 同上：改名只是让用户在 DSH 里认得出它。
+      }
+    }
+    return { sessionId }
+  }
+
+  /**
+   * 给一份对话发一句话（**投递**，然后立刻返回）。
+   *
+   * 为什么不等回复：Agent 这一轮可能跑几十秒、还要调很多工具。等着它跑完再回，
+   * 页面就只能一直转圈、看不到中间的工具调用。所以这里只证明「消息进了会话」，
+   * 回复由页面轮询 `readSession` 一段段取回来。
+   *
+   * `message` 是 `{ text, attachments?: [{ dataUrl, name }] }`；图片按 DSH 的 image 块交进去。
+   * 返回 `{ requestId, sessionId }`——`requestId` 让页面能认得出哪一条 `user/message`
+   * 是自己刚发的那一条（同一个 rpcId）。
+   */
+  async function sendToSession(sessionId, message, { resume = true, title } = {}) {
+    requireServices()
+    const text = typeof message?.text === 'string' ? message.text.trim() : ''
+    const attachments = (Array.isArray(message?.attachments) ? message.attachments : [])
+      .map((item) => (typeof item?.dataUrl === 'string' && item.dataUrl.startsWith('data:image/') ? item : null))
+      .filter(Boolean)
+    if (!text && attachments.length === 0) {
+      throw badArgs('没有可以发的内容：说点什么，或者挂一张图。')
+    }
+    await ensureSession(sessionId, { resume, title })
+    const content = []
+    if (text) content.push({ type: 'text', text })
+    for (const attachment of attachments) {
+      content.push({ type: 'image', image: attachment.dataUrl, ...(attachment.name ? { name: attachment.name } : {}) })
+    }
+    const requestId = randomUUID()
+    try {
+      await withTimeout(sessionController.prompt({
+        requestId,
+        sessionId,
+        mode: 'queue',
+        content,
+      }, new AbortController().signal), limit, sessionId)
+    } catch (err) {
+      const wrapped = new Error(`消息没投递出去：${String(err?.message ?? err)}`, { cause: err })
+      wrapped.code = err?.code === 'timeout' ? 'timeout' : 'prompt_failed'
+      wrapped.sessionId = sessionId
+      throw wrapped
+    }
+    return { requestId, sessionId }
+  }
+
+  /**
+   * 停掉这一轮（「停止生成」）。
+   *
+   * 走活体会话的 `agent.cancel({ kind: 'user' })`——那是 DSH 自己「用户按了停止」的那个入口；
+   * 没有的话退回 `sessionController.cancel`（别的版本/远程宿主走它）。两个都没有就**如实说**
+   * 「这一版停不了」，不假装停了。
+   *
+   * 会话没挂上（还没跑起来、或已经跑完被卸载）时返回 `{ supported: false, stopped: false }`：
+   * 没在跑的东西没什么可停的，这不算失败。
+   */
+  async function cancelSession(sessionId) {
+    const live = liveSession(sessionId)
+    if (!live.agent) return { supported: true, stopped: false, attached: false }
+    try {
+      if (typeof live.agent.cancel === 'function') {
+        live.agent.cancel({ kind: 'user' }, { keepInbox: true })
+        return { supported: true, stopped: true, attached: true }
+      }
+      if (typeof sessionController.cancel === 'function') {
+        await withTimeout(sessionController.cancel({ sessionId }), limit, sessionId)
+        return { supported: true, stopped: true, attached: true }
+      }
+    } catch (err) {
+      const wrapped = new Error(`没能停下这一轮：${String(err?.message ?? err)}`, { cause: err })
+      wrapped.code = 'cancel_failed'
+      wrapped.sessionId = sessionId
+      throw wrapped
+    }
+    return { supported: false, stopped: false, attached: true }
+  }
+
+  /**
+   * 读一份对话的消息（从 DSH 的事件流翻译过来）。
+   *
+   * 返回 `{ sessionId, status, attached, messages, cursor, turnEndedAt }`：
+   *   - `attached: false`——这份会话这会儿没挂上（宿主重启过 / 从没说过话）：`messages` 回空，
+   *     页面据此说「点上这一屏，或者接着发一句就会重新挂上」，**不**说成「没有消息」；
+   *   - `status`——`idle` / `running` / `waiting`（等用户确认之类的交互态）；
+   *   - `cursor`——当前事件的最高 `seq`，页面下次拿它判断「有没有新的」；
+   *   - `messages` 的每一块见 `lib/live/ai-agent-store.js` 的 `normalizeBlock`。
+   */
+  function readSession(sessionId) {
+    const live = liveSession(sessionId)
+    if (!live.agent) return { sessionId, status: 'idle', attached: false, messages: [], cursor: -1, turnEndedAt: 0 }
+    let events
+    try {
+      const session = live.agent.session
+      events = typeof session?.snapshotEvents === 'function' ? session.snapshotEvents() : session?.events
+    } catch {
+      events = null
+    }
+    if (!Array.isArray(events)) {
+      return { sessionId, status: 'idle', attached: true, messages: [], cursor: -1, turnEndedAt: 0 }
+    }
+    const view = messagesFromEvents(events)
+    return {
+      sessionId,
+      status: statusOf(live.agent),
+      attached: true,
+      ...view,
+    }
+  }
+
+  return {
+    openScope,
+    listSessions,
+    createConversation,
+    ensureSession,
+    sendToSession,
+    cancelSession,
+    readSession,
+  }
 }

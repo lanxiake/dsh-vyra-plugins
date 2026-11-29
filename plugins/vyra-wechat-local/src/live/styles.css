@@ -643,23 +643,111 @@
   min-height: 0;
 }
 
+/* 头像（`components/avatar.js`）：**全站唯一的那个方块**。
+ *
+ * 尺寸由组件用内联 `--wl-avatar-size` 给（`size` 参数），这里只管观感：
+ *   - 默认 `rounded`（圆角方形，与 WeFlow 的 `Avatar.scss` 同一档角）；
+ *   - 群用 `data-shape='square'`（更方一点，一眼分得出群与个人）；
+ *   - 首字块与图片**同一个盒子、同一个角**，切换时不跳动；
+ *   - 图片淡入（加载过的 URL 由组件标 `data-instant` 跳过，见组件文件头第 3 条）。
+ *
+ * 占位底色用 `--dsw-alias-bg-layer-3`（比列表底深一档），文字用二级/三级字色——
+ * 亮暗主题都跟着宿主走，不写字面色值。
+ */
 .wl-avatar {
+  --wl-avatar-size: 32px;
+
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: none;
-  width: 32px;
-  height: 32px;
+  width: var(--wl-avatar-size);
+  height: var(--wl-avatar-size);
+  box-sizing: border-box;
+  overflow: hidden;
   border-radius: var(--dsw-radius-md);
   background: var(--dsw-alias-bg-layer-3);
   color: var(--dsw-alias-label-secondary);
-  font-size: 14px;
   font-weight: 500;
+  line-height: 1;
+  user-select: none;
 }
 
-/* 群的角标辨识：方角。真头像接入后这层仍在（作为占位底色）。 */
-.wl-avatar[data-group='true'] {
+/* 角：圆角方形（默认，与 WeFlow 的 `.rounded` 一致）/ 直角 / 圆。 */
+.wl-avatar[data-shape='square'] {
   border-radius: var(--dsw-radius-sm);
+}
+
+.wl-avatar[data-shape='circle'] {
+  border-radius: 50%;
+}
+
+/* 首字：按字素撑满盒子（字号在组件里按尺寸算）。 */
+.wl-avatar-letter {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-transform: uppercase;
+}
+
+/* 真图：铺满、裁切、圆角继承。没加载好之前先透明（骨架在下面顶着）。 */
+.wl-avatar-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity 0.2s ease-in-out;
+}
+
+.wl-avatar-image[data-loaded='true'] {
+  opacity: 1;
+}
+
+/* 加载过的 URL 直接亮（翻历史时同一批头像会被反复挂载，每次淡入一遍就是整屏闪）。 */
+.wl-avatar-image[data-instant='true'] {
+  opacity: 1;
+  transition: none;
+}
+
+/* 骨架 / 「正在查头像」：一道扫光。用主题的图层色做渐变，不写字面色值。 */
+.wl-avatar-skeleton {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(
+    90deg,
+    var(--dsw-alias-bg-layer-2) 25%,
+    var(--dsw-alias-bg-layer-3) 50%,
+    var(--dsw-alias-bg-layer-2) 75%
+  );
+  background-size: 200% 100%;
+  animation: wl-avatar-shimmer 1.5s ease-in-out infinite;
+}
+
+@keyframes wl-avatar-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+/* 减少动效偏好：不扫光、不淡入（`prefers-reduced-motion` 是宿主的既有约定）。 */
+@media (prefers-reduced-motion: reduce) {
+  .wl-avatar-skeleton {
+    animation: none;
+  }
+
+  .wl-avatar-image {
+    transition: none;
+  }
 }
 
 .wl-conv-main {
@@ -773,7 +861,16 @@
   flex-direction: column;
 }
 
-/* 一条消息：左（对方）/ 右（我）。 */
+/* 一条消息：**头像 + 正文**（对方在左、我在右，见下）。
+ *
+ *   .wl-msg-row[data-mine]        整行（日期线 + 这一条）
+ *     .wl-msg                     头像与正文的横排
+ *       .wl-avatar.wl-msg-avatar  头像（36px，圆角方形）
+ *       .wl-msg-body              名字 + 气泡 + 时间，竖排
+ *         .wl-msg-sender          群里对方的昵称（气泡**上面**）
+ *         .wl-msg-bubble          正文
+ *         .wl-msg-clock           时间（气泡下面一行小字）
+ */
 .wl-msg-row {
   display: flex;
   flex-direction: column;
@@ -784,34 +881,43 @@
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  padding: 2px 0;
+  padding: 3px 0;
 }
 
+/* 我发的：头像在右、正文靠右——整条横排翻转，同时让正文那一列也靠到右边。 */
 .wl-msg-row[data-mine='true'] .wl-msg {
   flex-direction: row-reverse;
 }
 
-.wl-msg-clock {
-  flex: none;
-  width: 38px;
-  padding-top: 6px;
-  color: var(--dsw-alias-label-tertiary);
-  font-size: 11px;
-  line-height: 14px;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
+/* 头像与气泡顶部对齐（气泡第一行文字的中线落在头像的上 1/3 处，肉眼最舒服）。 */
+.wl-msg-avatar {
+  margin-top: 1px;
+}
+
+.wl-msg-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+  max-width: min(560px, 78%);
+}
+
+.wl-msg-row[data-mine='true'] .wl-msg-body {
+  align-items: flex-end;
 }
 
 .wl-msg-bubble {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  max-width: min(560px, 78%);
+  max-width: 100%;
   padding: 6px 10px;
   border: 1px solid var(--dsw-alias-border-l1);
   border-radius: var(--dsw-radius-lg);
   background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-primary);
+  overflow-wrap: anywhere;
 }
 
 /* 我发的：实心底。宿主主按钮就是「这个底 + 这个前景」成对使用（同顶栏选中态）。 */
@@ -827,10 +933,24 @@
   opacity: 0.8;
 }
 
+/* 群里对方的昵称：在气泡**上面**一行小字（气泡里只有正文）。 */
 .wl-msg-sender {
+  max-width: 100%;
+  overflow: hidden;
   color: var(--dsw-alias-label-secondary);
   font-size: 11px;
   line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 时间：气泡下面一行极小的小字（对方的靠左、我的靠右，跟着 `.wl-msg-body` 的对齐走）。 */
+.wl-msg-clock {
+  padding: 0 2px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 10px;
+  line-height: 14px;
+  font-variant-numeric: tabular-nums;
 }
 
 .wl-msg-text {
@@ -1000,20 +1120,112 @@
   min-width: 0;
 }
 
+/* 搜索框：**照抄 WeFlow 的 `.search-box`**。
+ *
+ *   - 一个圆角容器（10px）、浅底 + 1px 边；放大镜在左、输入框无边框、有字时右侧出现清除；
+ *   - 聚焦是整个**容器**变（`focus-within`）：底色加深、边框变选中色、外面一圈 3px 光晕
+ *     ——WeFlow 就是 `&:focus-within { background / border-color / box-shadow }`；
+ *   - placeholder 是「搜索」（WeFlow 那一句）。
+ *
+ * 放大镜用 CSS 画：一个圆（`border`）+ 一根斜线（伪元素），不引图标库。
+ */
+.wl-search-box {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-3);
+  transition: background-color 0.2s, border-color 0.2s, box-shadow 0.2s;
+}
+
+.wl-search-box:hover {
+  border-color: var(--dsw-alias-border-l2);
+}
+
+.wl-search-box:focus-within {
+  border-color: var(--dsw-alias-border-selected);
+  background: var(--dsw-alias-bg-layer-2);
+  box-shadow: 0 0 0 3px var(--dsw-alias-interactive-bg-hover);
+}
+
+/* 放大镜：圆 + 斜线。`currentColor` 让它在聚焦时跟着变。 */
+.wl-search-glass {
+  position: relative;
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border: 1.5px solid var(--dsw-alias-label-tertiary);
+  border-radius: 50%;
+  box-sizing: border-box;
+}
+
+.wl-search-glass::after {
+  content: '';
+  position: absolute;
+  top: 10px;
+  left: 9px;
+  width: 5px;
+  height: 1.5px;
+  border-radius: 1px;
+  background: var(--dsw-alias-label-tertiary);
+  transform: rotate(45deg);
+  transform-origin: left center;
+}
+
+.wl-search-box:focus-within .wl-search-glass {
+  border-color: var(--dsw-alias-label-secondary);
+}
+
+.wl-search-box:focus-within .wl-search-glass::after {
+  background: var(--dsw-alias-label-secondary);
+}
+
+/* 输入框本身**没有**边框/底色/outline：它的外观完全由外层 `.wl-search-box` 决定。 */
 .wl-search-input {
   flex: 1 1 auto;
   min-width: 0;
-  height: 28px;
-  padding: 0 8px;
-  border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-md);
-  background: var(--dsw-alias-bg-layer-2);
+  padding: 0;
+  border: 0;
+  background: transparent;
   color: var(--dsw-alias-label-primary);
   font: inherit;
   font-size: 13px;
+  line-height: 18px;
+  outline: none;
 }
 
-.wl-search-input:focus-visible {
+.wl-search-input::placeholder {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+/* 有字时的清除：一个小圆按钮（与 WeFlow 的 `.close-search` 同一种形状）。 */
+.wl-search-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.wl-search-clear:hover {
+  color: var(--dsw-alias-label-primary);
+}
+
+.wl-search-clear:focus-visible {
   outline: 2px solid var(--dsw-alias-border-selected);
   outline-offset: 1px;
 }
@@ -3372,12 +3584,14 @@ button.wl-grid-tile:focus-visible {
 .wl-foot-mentions {
   min-width: 0;
 }
-/* ── AI Agent 页（`pages/ai/index.js`）───────────────────────────────
+
+/* ── AI Agent 页（`pages/ai/`）─────────────────────────────────────────────
  *
- * 这一页是**真 DSH 会话的前端**：左列选一个会话，右边定范围、看「第一条消息会这样写」、
- * 点一下把那段话投进一个新会话。所以这里**没有**消息气泡与输入框的样式——它们不该出现在这一页。
+ * 一个**对话式 Agent**：左列对话列表，右列消息流（多轮）+ 输入区。
+ * 颜色只用宿主主题令牌（`--dsw-alias-*`）与现有圆角 / 字体令牌，不写字面色值；
+ * 图标全是文字符号（`＋ ▸ ▾ ⧉ ↻ ■ ★ 🗑 🖼`），不引图标库。
  *
- * 底色与边框照其它页：字号跟宿主（`font: inherit`），颜色只用 DSH 的令牌。 */
+ * 下面这一段替换了旧版「选会话 + 选时间段 + 投递」那张表单的样式：那张表单已经不存在了。 */
 
 .wl-agent {
   display: flex;
@@ -3388,7 +3602,12 @@ button.wl-grid-tile:focus-visible {
   min-width: 0;
 }
 
-.wl-agent-body {
+.wl-agent-noaccount {
+  flex: 1 1 auto;
+}
+
+/* 正文：左列对话 + 右列消息。与聊天页同一个「左列固定宽、右列吃满」的分法。 */
+.wl-ai-body {
   display: flex;
   flex: 1 1 auto;
   gap: 10px;
@@ -3396,722 +3615,1247 @@ button.wl-grid-tile:focus-visible {
   min-width: 0;
 }
 
-/* 左列：会话列表（共用件 `ConversationList` 负责行本身，这里只管它的宽度）。 */
-.wl-agent-conv {
-  flex: 0 0 260px;
-  min-width: 0;
-}
+/* ── 左列：对话列表 ─────────────────────────────────────────────────────── */
 
-/* 右列：范围 + 预览 + 按钮，自己滚。 */
-.wl-agent-main {
+.wl-ai-convs {
   display: flex;
-  flex: 1 1 auto;
+  flex: 0 0 248px;
   flex-direction: column;
-  gap: 10px;
-  min-width: 0;
+  gap: 6px;
   min-height: 0;
-  overflow-y: auto;
-  padding-right: 2px;
-}
-
-.wl-agent-scope-block {
-  flex: none;
-}
-
-/* 范围档（一个会话 / 全部会话）：一排胶囊，与时间范围的胶囊同一种手感但另带 data-scope。 */
-.wl-agent-scope {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
   min-width: 0;
-}
-
-/* 「时间」那一行：标签 + 共用件的范围条 + 「不限时间」。 */
-.wl-agent-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.wl-agent-label {
-  flex: none;
-  color: var(--dsw-alias-label-secondary);
-  font-size: 12px;
-  line-height: 18px;
-}
-
-/* 「也看同一段时间的朋友圈」。 */
-.wl-agent-check {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--dsw-alias-label-secondary);
-  font-size: 12px;
-  line-height: 18px;
-  cursor: pointer;
-}
-
-.wl-agent-check input {
-  margin: 0;
-  accent-color: var(--dsw-alias-brand-primary);
-}
-
-/* 「第一条消息会这样写」：一个只读的框——**字一个都不改**，投递出去的就是这一段。
- * 用等宽字体与保留换行，让用户看得出那是「会原样发进去的一段话」。 */
-.wl-agent-preview {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
+  padding: 8px;
   border: 1px solid var(--dsw-alias-border-l1);
   border-radius: var(--dsw-radius-lg);
-  background: var(--dsw-alias-bg-layer-2);
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.wl-ai-convs-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   min-width: 0;
 }
 
-.wl-agent-preview[data-empty='true'] {
-  border-style: dashed;
-  background: transparent;
-}
-
-.wl-agent-preview-title {
-  margin: 0;
-  color: var(--dsw-alias-label-tertiary);
-  font-size: 12px;
-  line-height: 18px;
-}
-
-.wl-agent-preview-heading {
-  margin: 0;
+.wl-ai-convs-title {
+  flex: 1 1 auto;
   color: var(--dsw-alias-label-secondary);
   font-size: 12px;
   font-weight: 600;
   line-height: 18px;
 }
 
-.wl-agent-preview-line {
-  margin: 0;
-  color: var(--dsw-alias-label-primary);
-  font-family: var(--dsw-font-family);
-  font-size: 12px;
-  line-height: 18px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-/* 按钮那一行。 */
-.wl-agent-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
-/* 「会话开好了」：一句结论 + 会话 id + 下一步。 */
-.wl-agent-opened {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 10px 12px;
+.wl-ai-new {
+  flex: none;
+  height: 26px;
+  padding: 0 8px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-lg);
-  background: var(--dsw-alias-bg-layer-1);
-  min-width: 0;
-}
-
-.wl-agent-opened-title {
-  margin: 0;
-  color: var(--dsw-alias-state-success-primary);
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 20px;
-}
-/* ==========================================================================
-   导出页（`src/live/pages/export/index.js`）
-   选会话 → 选格式 → 交任务 → 任务中心。所有颜色走 DSH 令牌，不写死色值。
-   ========================================================================== */
-
-.wl-xp {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-height: 0;
-  padding: 10px 12px 14px;
-  overflow: auto;
-}
-
-.wl-xp-main {
-  display: grid;
-  grid-template-columns: minmax(240px, 1fr) minmax(260px, 1.1fr);
-  grid-template-areas:
-    'pick config'
-    'pick tasks'
-    'footer footer';
-  gap: 12px;
-  min-height: 0;
-}
-
-/* 失败 / 空 / 加载：只占一列，别让一个失败块被拉成两栏 */
-.wl-xp-main[data-stage='error'],
-.wl-xp-main[data-stage='env'],
-.wl-xp-main[data-stage='no-account'],
-.wl-xp-main[data-stage='loading'],
-.wl-xp-main[data-stage='idle'] {
-  display: flex;
-  flex-direction: column;
-}
-
-.wl-xp-pick-pane,
-.wl-xp-config,
-.wl-xp-tasks-pane {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-  min-height: 0;
-  padding: 10px 12px;
-  border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-lg);
-  background: var(--dsw-alias-bg-layer-1);
-}
-
-.wl-xp-pick-pane { grid-area: pick; }
-.wl-xp-config { grid-area: config; }
-.wl-xp-tasks-pane { grid-area: tasks; }
-
-.wl-xp-sources,
-.wl-xp-types,
-.wl-xp-formats,
-.wl-xp-task-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-
-/* 「暂不支持」：不是一个能点的按钮，是一张灰标签 */
-.wl-xp-unsupported {
-  color: var(--dsw-alias-label-tertiary);
-  background: var(--dsw-alias-bg-layer-1);
-  border-style: dashed;
-  cursor: not-allowed;
-}
-
-.wl-xp-search {
-  display: flex;
-  min-width: 0;
-}
-
-.wl-xp-search .wl-select {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.wl-xp-list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-height: 0;
-  max-height: 320px;
-  overflow: auto;
-}
-
-.wl-xp-list-empty {
-  max-height: none;
-}
-
-.wl-xp-pick {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  padding: 4px 6px;
   border-radius: var(--dsw-radius-sm);
-  cursor: pointer;
+  background: transparent;
   color: var(--dsw-alias-label-primary);
-  font-size: 13px;
-  line-height: 20px;
+  font: inherit;
+  font-size: 12px;
+  line-height: 24px;
+  cursor: pointer;
 }
 
-.wl-xp-pick:hover {
+.wl-ai-new:hover {
   background: var(--dsw-alias-interactive-bg-hover);
 }
 
-.wl-xp-pick[data-checked='true'] {
-  background: var(--dsw-alias-bg-layer-2);
+.wl-ai-convs-search {
+  display: flex;
+  min-width: 0;
 }
 
-.wl-xp-pick-name {
+.wl-ai-convs-input {
   flex: 1 1 auto;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 12px;
+  outline: none;
 }
 
-.wl-xp-pick-tag {
-  flex: 0 0 auto;
-  padding: 0 6px;
-  border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: 999px;
+.wl-ai-convs-input:focus-visible {
+  border-color: var(--dsw-alias-border-selected);
+}
+
+.wl-ai-convs-note {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 6px 4px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.wl-ai-convs-note[data-tone='error'] {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.wl-ai-convs-note-detail {
+  color: var(--dsw-alias-label-tertiary);
+  word-break: break-word;
+}
+
+.wl-ai-convs-list {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.wl-ai-conv-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 2px 4px;
+  border-radius: var(--dsw-radius-sm);
+}
+
+.wl-ai-conv-row:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.wl-ai-conv-row[data-active='true'] {
+  background: var(--dsw-alias-bg-layer-3);
+}
+
+.wl-ai-conv-open {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  padding: 3px 2px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.wl-ai-conv-title {
+  overflow: hidden;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  line-height: 18px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.wl-ai-conv-row[data-active='true'] .wl-ai-conv-title {
+  font-weight: 600;
+}
+
+.wl-ai-conv-sub {
+  display: flex;
+  gap: 6px;
   color: var(--dsw-alias-label-tertiary);
   font-size: 11px;
   line-height: 16px;
 }
 
-.wl-xp-pick-last {
-  flex: 0 1 40%;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--dsw-alias-label-tertiary);
-  font-size: 12px;
-}
-
-.wl-xp-config-title {
-  margin: 0;
-  color: var(--dsw-alias-label-secondary);
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 18px;
-}
-
-.wl-xp-config-row {
+.wl-ai-conv-actions {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
+  flex: none;
+  gap: 1px;
+  opacity: 0;
 }
 
-.wl-xp-config-label {
-  flex: 0 0 auto;
-  min-width: 56px;
+.wl-ai-conv-row:hover .wl-ai-conv-actions,
+.wl-ai-conv-row[data-active='true'] .wl-ai-conv-actions,
+.wl-ai-conv-row:focus-within .wl-ai-conv-actions {
+  opacity: 1;
+}
+
+.wl-ai-conv-btn {
+  flex: none;
+  height: 22px;
+  min-width: 22px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
   color: var(--dsw-alias-label-tertiary);
+  font: inherit;
   font-size: 12px;
-}
-
-.wl-xp-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--dsw-alias-label-primary);
-  font-size: 13px;
+  line-height: 22px;
   cursor: pointer;
 }
 
-.wl-xp-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  padding-top: 6px;
-  border-top: 1px solid var(--dsw-alias-border-l1);
-}
-
-.wl-xp-count {
+.wl-ai-conv-btn:hover {
+  background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-primary);
-  font-size: 13px;
-  font-weight: 500;
 }
 
-.wl-xp-preview {
+.wl-ai-conv-btn[data-tone='danger']:hover {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.wl-ai-conv-rename {
   flex: 1 1 auto;
   min-width: 0;
-  color: var(--dsw-alias-label-secondary);
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--dsw-alias-border-selected);
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
   font-size: 12px;
+  outline: none;
 }
 
-.wl-xp-note {
-  margin: 0;
-  color: var(--dsw-alias-label-tertiary);
+.wl-ai-conv-confirm {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.wl-ai-conv-confirm-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--dsw-alias-state-warn-primary);
   font-size: 12px;
   line-height: 18px;
 }
 
-.wl-xp-tasks {
+/* ── 右列：消息流 + 输入区 ───────────────────────────────────────────────── */
+
+.wl-ai-main {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: 8px;
+  min-width: 0;
   min-height: 0;
-  max-height: 360px;
-  overflow: auto;
 }
 
-.wl-xp-task {
+.wl-ai-topbar {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 8px 10px;
-  border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-md);
-  background: var(--dsw-alias-bg-layer-2);
+  align-items: center;
+  gap: 8px;
+  flex: none;
   min-width: 0;
 }
 
-.wl-xp-task-head {
+.wl-ai-topbar-title {
   display: flex;
-  flex-wrap: wrap;
+  flex: 1 1 auto;
   align-items: baseline;
-  justify-content: space-between;
   gap: 8px;
-}
-
-.wl-xp-task-title {
-  color: var(--dsw-alias-label-primary);
-  font-size: 13px;
-  font-weight: 500;
-}
-
-.wl-xp-task-state {
-  font-size: 12px;
-  color: var(--dsw-alias-label-secondary);
-}
-
-.wl-xp-task-state[data-tone='good'] { color: var(--dsw-alias-state-success-primary); }
-.wl-xp-task-state[data-tone='bad'] { color: var(--dsw-alias-state-error-primary); }
-.wl-xp-task-state[data-tone='busy'] { color: var(--dsw-alias-state-warn-primary); }
-
-.wl-xp-task-bar {
-  position: relative;
-  height: 4px;
-  border-radius: 999px;
-  background: var(--dsw-alias-bg-layer-1);
-  overflow: hidden;
-}
-
-.wl-xp-task-fill {
-  display: block;
-  height: 100%;
-  border-radius: 999px;
-  background: var(--dsw-alias-brand-primary);
-  transition: width 0.2s ease;
-}
-
-.wl-xp-task-bar[data-tone='good'] .wl-xp-task-fill { background: var(--dsw-alias-state-success-primary); }
-.wl-xp-task-bar[data-tone='bad'] .wl-xp-task-fill { background: var(--dsw-alias-state-error-primary); }
-.wl-xp-task-bar[data-tone='muted'] .wl-xp-task-fill { background: var(--dsw-alias-label-tertiary); }
-
-.wl-xp-task-current,
-.wl-xp-task-error,
-.wl-xp-task-hint {
-  margin: 0;
-  font-size: 12px;
-  line-height: 18px;
-  word-break: break-all;
-}
-
-.wl-xp-task-current { color: var(--dsw-alias-label-tertiary); }
-.wl-xp-task-error { color: var(--dsw-alias-state-error-primary); }
-.wl-xp-task-hint { color: var(--dsw-alias-label-secondary); }
-
-.wl-xp-task-results {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin: 0;
-  padding: 0 0 0 14px;
-  list-style: none;
-}
-
-.wl-xp-task-result {
-  color: var(--dsw-alias-label-secondary);
-  font-size: 12px;
-  line-height: 18px;
-  word-break: break-all;
-}
-
-.wl-xp-task-result[data-state='failed'] { color: var(--dsw-alias-state-error-primary); }
-.wl-xp-task-result[data-state='skipped'] { color: var(--dsw-alias-label-tertiary); }
-
-.wl-xp-footer {
-  grid-area: footer;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  padding-top: 6px;
-}
-
-.wl-xp-root {
-  flex: 1 1 auto;
   min-width: 0;
-  color: var(--dsw-alias-label-tertiary);
-  font-size: 12px;
-  word-break: break-all;
-}
-.wl-xp-check {
-  flex: 0 0 auto;
-  margin: 0;
-  accent-color: var(--dsw-alias-brand-primary);
 }
 
-.wl-xp-tasks-empty {
-  max-height: none;
-}
-
-/* ─────────────────────────────────────────────────────────────
-   数据库备份页（backup，Task 15）
-   只用真令牌；页面顶上那句话那块用 state-warn 描边，不当装饰用。
-   ───────────────────────────────────────────────────────────── */
-.wl-bk-page {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-height: 0;
-  padding: 10px 12px 14px;
-  overflow: auto;
-}
-
-.wl-bk {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-height: 0;
-}
-
-.wl-bk-notice {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 10px 12px;
-  border: 1px solid var(--dsw-alias-state-warn-primary);
-  border-radius: var(--dsw-radius-md);
-  background: var(--dsw-alias-bg-layer-2);
-}
-
-.wl-bk-notice-title {
-  margin: 0;
+.wl-ai-title {
+  overflow: hidden;
   color: var(--dsw-alias-label-primary);
   font-size: 14px;
   font-weight: 600;
   line-height: 20px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
-.wl-bk-notice-detail {
-  margin: 0;
-  color: var(--dsw-alias-label-secondary);
+.wl-ai-subtitle {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
   font-size: 12px;
   line-height: 18px;
 }
 
-.wl-bk-body {
+.wl-ai-topbar-actions {
   display: flex;
-  flex-direction: column;
-  gap: 10px;
+  flex: none;
+  align-items: center;
+  gap: 6px;
 }
 
-.wl-bk-panel {
+.wl-ai-chip {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 12px;
+  line-height: 24px;
+  cursor: pointer;
+}
+
+.wl-ai-chip:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+.wl-ai-chip[aria-pressed='true'] {
+  border-color: var(--dsw-alias-border-selected);
+  background: var(--dsw-alias-bg-layer-3);
+  color: var(--dsw-alias-label-primary);
+}
+
+/* 消息流：自己滚，输入区停在下面。 */
+.wl-ai-stream {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  padding: 4px 2px 10px;
+  overflow-y: auto;
+}
+
+.wl-ai-empty {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px 12px;
+  text-align: center;
+}
+
+.wl-ai-empty-title {
+  margin: 0;
+  color: var(--dsw-alias-label-primary);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 24px;
+}
+
+.wl-ai-empty-hint {
+  margin: 0 auto;
+  max-width: 34em;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 19px;
+}
+
+/* 一条消息：用户靠右、Agent 靠左（气泡底色不同，不只是对齐不同）。 */
+.wl-ai-msg {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
+  gap: 3px;
+  min-width: 0;
+  max-width: min(52rem, 100%);
+}
+
+.wl-ai-msg[data-role='user'] {
+  align-self: flex-end;
+  align-items: flex-end;
+}
+
+.wl-ai-msg[data-role='assistant'] {
+  align-self: flex-start;
+  align-items: flex-start;
+}
+
+.wl-ai-msg-who {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.wl-ai-msg-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 8px 12px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(--dsw-radius-lg);
   background: var(--dsw-alias-bg-layer-2);
 }
 
-.wl-bk-panel-tasks {
-  min-height: 120px;
+.wl-ai-msg[data-role='user'] .wl-ai-msg-body {
+  background: var(--dsw-alias-bg-layer-3);
 }
 
-.wl-bk-title {
-  margin: 0;
-  color: var(--dsw-alias-label-primary);
-  font-size: 13px;
-  font-weight: 600;
+.wl-ai-msg[data-status='error'] .wl-ai-msg-body {
+  border-color: var(--dsw-alias-state-error-primary);
 }
 
-.wl-bk-toggle {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--dsw-alias-label-secondary);
-  font-size: 13px;
-}
-
-.wl-bk-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.wl-bk-field {
+.wl-ai-msg-text {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
+  min-width: 0;
 }
 
-.wl-bk-field-label {
-  color: var(--dsw-alias-label-secondary);
-  font-size: 12px;
-}
-
-.wl-bk-note {
+.wl-ai-msg-pending {
   margin: 0;
   color: var(--dsw-alias-label-tertiary);
   font-size: 12px;
   line-height: 18px;
 }
 
-.wl-bk-summary {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 8px 10px;
-  border-radius: var(--dsw-radius-sm);
-  background: var(--dsw-alias-bg-layer-3);
-}
-
-.wl-bk-summary-account {
-  margin: 0;
-  color: var(--dsw-alias-label-primary);
-  font-size: 13px;
-}
-
-.wl-bk-summary-line {
-  margin: 0;
-  color: var(--dsw-alias-label-secondary);
-  font-size: 12px;
-}
-
-.wl-bk-summary-path {
-  margin: 0;
-  color: var(--dsw-alias-label-tertiary);
-  font-size: 12px;
-  word-break: break-all;
-}
-
-/* 「这份比你手上的旧」——警告，不是提示：用状态的警示色，别混进正文。 */
-.wl-bk-summary-warn {
+.wl-ai-msg-note {
   margin: 0;
   color: var(--dsw-alias-state-warn-primary);
   font-size: 12px;
-  line-height: 1.5;
-}
-
-/* 二次确认（仍然载入 / 先不载入）。 */
-.wl-bk-confirm {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
-  border: 1px solid var(--dsw-alias-state-warn-primary);
-  border-radius: 8px;
-  background: var(--dsw-alias-bg-layer-2);
-}
-
-.wl-bk-confirm-title {
-  margin: 0;
-  color: var(--dsw-alias-label-primary);
-  font-size: 13px;
-  line-height: 1.5;
-}
-
-.wl-bk-tasks {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.wl-bk-tasks-empty {
-  max-height: none;
-}
-
-.wl-bk-task {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 8px 10px;
-  border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-md);
-  background: var(--dsw-alias-bg-layer-1);
-}
-
-.wl-bk-task-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.wl-bk-task-title {
-  color: var(--dsw-alias-label-primary);
-  font-size: 13px;
-}
-
-.wl-bk-task-state {
-  margin-left: auto;
-  font-size: 12px;
-  color: var(--dsw-alias-label-secondary);
-}
-.wl-bk-task-state[data-tone='good'] { color: var(--dsw-alias-state-success-primary); }
-.wl-bk-task-state[data-tone='bad'] { color: var(--dsw-alias-state-error-primary); }
-.wl-bk-task-state[data-tone='busy'] { color: var(--dsw-alias-state-warn-primary); }
-.wl-bk-task-state[data-tone='muted'] { color: var(--dsw-alias-label-tertiary); }
-
-.wl-bk-task-bar {
-  height: 4px;
-  border-radius: 999px;
-  background: var(--dsw-alias-bg-layer-3);
-  overflow: hidden;
-}
-
-.wl-bk-task-fill {
-  display: block;
-  height: 100%;
-  border-radius: 999px;
-  background: var(--dsw-alias-brand-primary);
-  transition: width 0.2s ease;
-}
-
-.wl-bk-task-line {
-  margin: 0;
-  color: var(--dsw-alias-label-secondary);
-  font-size: 12px;
   line-height: 18px;
-  word-break: break-all;
 }
 
-.wl-bk-task-error {
+.wl-ai-msg-error {
   margin: 0;
   color: var(--dsw-alias-state-error-primary);
   font-size: 12px;
   line-height: 18px;
 }
 
-.wl-bk-task-hint {
+.wl-ai-msg-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-width: 0;
+}
+
+.wl-ai-msg-actions {
+  display: flex;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.wl-ai-usage {
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.wl-ai-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 22px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  font: inherit;
+  font-size: 11px;
+  line-height: 22px;
+  cursor: pointer;
+  opacity: 0;
+}
+
+.wl-ai-msg:hover .wl-ai-action,
+.wl-ai-action:focus-visible {
+  opacity: 1;
+}
+
+.wl-ai-action:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+.wl-ai-action:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.wl-ai-action-icon {
+  font-size: 12px;
+}
+
+.wl-ai-action-label {
+  white-space: nowrap;
+}
+
+/* ── Markdown（回复正文） ─────────────────────────────────────────────────── */
+
+.wl-ai-md {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  line-height: 21px;
+}
+
+.wl-ai-md-p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.wl-ai-md-heading {
+  margin: 2px 0 0;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.wl-ai-md-code {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-1);
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.wl-ai-md-code-lang {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 10px;
+  line-height: 14px;
+  text-transform: lowercase;
+}
+
+.wl-ai-md-pre {
+  margin: 0;
+  color: var(--dsw-alias-label-primary);
+  font-family: var(--dsw-font-family);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: pre;
+}
+
+.wl-ai-md-caret {
+  display: inline-block;
+  width: 6px;
+  height: 12px;
+  background: var(--dsw-alias-brand-primary);
+  animation: wl-ai-blink 1s steps(2, start) infinite;
+}
+
+.wl-ai-md-quote {
+  margin: 0;
+  padding: 2px 0 2px 10px;
+  border-left: 2px solid var(--dsw-alias-border-l4);
+  color: var(--dsw-alias-label-secondary);
+  white-space: pre-wrap;
+}
+
+.wl-ai-md-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding-left: 18px;
+}
+
+.wl-ai-md-list ol,
+.wl-ai-md-list ul {
+  margin: 2px 0 0;
+  padding-left: 16px;
+}
+
+.wl-ai-md-item {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.wl-ai-md-item[data-depth='1'] {
+  margin-left: 12px;
+}
+
+.wl-ai-md-item[data-depth='2'],
+.wl-ai-md-item[data-depth='3'] {
+  margin-left: 24px;
+}
+
+.wl-ai-inline {
+  white-space: inherit;
+}
+
+.wl-ai-inline-code {
+  padding: 0 4px;
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-1);
+  font-family: var(--dsw-font-family);
+  font-size: 12px;
+}
+
+/* ── 折叠块（推理 / 工具调用） ───────────────────────────────────────────── */
+
+.wl-ai-fold {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px dashed var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-md);
+  background: transparent;
+}
+
+.wl-ai-fold[data-tone='error'] {
+  border-color: var(--dsw-alias-state-error-primary);
+}
+
+.wl-ai-fold[data-tone='reasoning'] {
+  border-style: dotted;
+}
+
+.wl-ai-fold-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.wl-ai-fold-arrow {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.wl-ai-fold-title {
+  flex: none;
+  font-weight: 500;
+}
+
+.wl-ai-fold-summary {
+  overflow: hidden;
+  color: var(--dsw-alias-label-tertiary);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.wl-ai-fold-body {
+  min-width: 0;
+}
+
+.wl-ai-reasoning {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 19px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.wl-ai-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+}
+
+.wl-ai-tool {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.wl-ai-tool-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.wl-ai-tool-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--dsw-alias-state-success-primary);
+}
+
+.wl-ai-tool[data-state='running'] .wl-ai-tool-dot {
+  background: var(--dsw-alias-state-warn-primary);
+  animation: wl-ai-blink 1s steps(2, start) infinite;
+}
+
+.wl-ai-tool[data-state='error'] .wl-ai-tool-dot {
+  background: var(--dsw-alias-state-error-primary);
+}
+
+.wl-ai-tool-name {
+  flex: none;
+  font-weight: 500;
+}
+
+.wl-ai-tool-state {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.wl-ai-tool-args {
+  overflow: hidden;
+  color: var(--dsw-alias-label-tertiary);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.wl-ai-tool-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0 0 4px 12px;
+  min-width: 0;
+}
+
+.wl-ai-tool-label {
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.wl-ai-tool-pre {
+  max-height: 220px;
+  margin: 0;
+  padding: 6px 8px;
+  overflow: auto;
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-secondary);
+  font-family: var(--dsw-font-family);
+  font-size: 11px;
+  line-height: 17px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* ── 附件 ────────────────────────────────────────────────────────────────── */
+
+.wl-ai-attach-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.wl-ai-attach {
+  max-width: 220px;
+  max-height: 160px;
+  border-radius: var(--dsw-radius-md);
+  object-fit: contain;
+}
+
+.wl-ai-attach-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.wl-ai-attach-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 200px;
+  padding: 2px 4px 2px 2px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-2);
+  min-width: 0;
+}
+
+.wl-ai-attach-thumb {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--dsw-radius-sm);
+  object-fit: cover;
+}
+
+.wl-ai-attach-name {
+  overflow: hidden;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.wl-ai-attach-remove {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  cursor: pointer;
+}
+
+.wl-ai-attach-remove:hover {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+/* ── 输入区 ──────────────────────────────────────────────────────────────── */
+
+.wl-ai-composer {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 8px 8px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-layer-1);
+  min-width: 0;
+}
+
+.wl-ai-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.wl-ai-tool {
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 12px;
+  line-height: 24px;
+  cursor: pointer;
+}
+
+.wl-ai-tool:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+.wl-ai-toolbar-gap {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.wl-ai-toolbar-usage {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.wl-ai-input-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+
+.wl-ai-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 44px;
+  max-height: 176px;
+  padding: 8px 10px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 14px;
+  line-height: 21px;
+  resize: vertical;
+  outline: none;
+}
+
+.wl-ai-input:focus-visible {
+  border-color: var(--dsw-alias-border-selected);
+}
+
+.wl-ai-send {
+  flex: none;
+  height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--dsw-alias-button-primary-fill);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-button-primary-fill);
+  color: var(--dsw-alias-label-primary-foreground);
+  font: inherit;
+  font-size: 13px;
+  line-height: 32px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.wl-ai-send:hover:not(:disabled) {
+  background: var(--dsw-alias-button-primary-hover);
+}
+
+.wl-ai-send:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.wl-ai-send[data-action='stop'] {
+  background: transparent;
+  border-color: var(--dsw-alias-state-error-primary);
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.wl-ai-hint {
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.wl-ai-notice {
+  margin: 0;
+  color: var(--dsw-alias-state-warn-primary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.wl-ai-report {
+  flex: none;
+}
+
+/* ── @ 提及选择器 ────────────────────────────────────────────────────────── */
+
+.wl-ai-mentions {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-height: 200px;
+  padding: 4px;
+  overflow-y: auto;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+.wl-ai-mentions-empty {
+  margin: 0;
+  padding: 4px 6px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.wl-ai-mention {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.wl-ai-mention[aria-selected='true'] {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.wl-ai-mention-name {
+  flex: 1 1 auto;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.wl-ai-mention-kind {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+}
+
+/* 「正在回答…」三点 */
+.wl-ai-typing {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px;
+}
+
+.wl-ai-typing-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--dsw-alias-label-tertiary);
+  animation: wl-ai-blink 1.2s ease-in-out infinite;
+}
+
+.wl-ai-typing-dot:nth-child(2) {
+  animation-delay: 0.2s;
+}
+
+.wl-ai-typing-dot:nth-child(3) {
+  animation-delay: 0.4s;
+}
+
+.wl-ai-typing-text {
+  margin-left: 4px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+/* ── 记忆面板 ────────────────────────────────────────────────────────────── */
+
+.wl-ai-memory {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 46%;
+  padding: 10px 12px;
+  overflow-y: auto;
+  border: 1px solid var(--dsw-alias-border-selected);
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.wl-ai-memory-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.wl-ai-memory-title {
+  flex: none;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.wl-ai-memory-sub {
+  flex: 1 1 auto;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.wl-ai-memory-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.wl-ai-memory-empty {
   margin: 0;
   color: var(--dsw-alias-label-tertiary);
   font-size: 12px;
   line-height: 18px;
 }
 
-.wl-bk-task-actions {
+.wl-ai-memory-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 200px) 1fr auto;
+  align-items: start;
+  gap: 6px;
+  min-width: 0;
+}
+
+.wl-ai-memory-input,
+.wl-ai-memory-text {
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  outline: none;
+  resize: vertical;
+}
+
+.wl-ai-memory-actions {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  align-items: center;
+  gap: 6px;
+}
+
+.wl-ai-memory-error {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--dsw-alias-state-error-primary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.wl-ai-memory-error p {
+  margin: 0;
+}
+
+@keyframes wl-ai-blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.25; }
+}
+
+@media (max-width: 860px) {
+  .wl-ai-body {
+    flex-direction: column;
+  }
+
+  .wl-ai-convs {
+    flex: 0 0 auto;
+    max-height: 30%;
+  }
+
+  .wl-ai-memory-row {
+    grid-template-columns: 1fr auto;
+  }
 }
 
 /* ── 用户画像页（profile，缺省页）──────────────────────────────────────
  *
- * 左边是已蒸馏的画像清单，右边是选中那一份的 Markdown 原文。
- * 这一页只读：蒸馏/编辑/删除在「PC微信」设置页的「画像蒸馏」里（见页面文件头）。
- * 只认宿主主题令牌（--dsw-alias-* / --dsw-radius-*），不写字面色值。
+ * 版式对齐 WeFlow（`wechat-assistant/app/src/pages/ProfilePage.tsx`）：
+ *   页头（标题 + 一句话说明 + 三个按钮）/ 账号行 / 一句结论
+ *   → 两栏：左列（画像清单 + 批量生成折叠面板）| 右列（预览态 / 编辑态 / 空态）
+ *
+ * 只有一套结构，但右列有**两种样子**（`data-mode="preview" | "edit"`）：
+ *   preview  只读的 `<pre>`（WeFlow 的「预览：xxx」那一屏）
+ *   edit     可编辑的 `<textarea>`（点开一份就能改）
+ *
+ * 规矩与别的页一样：只用宿主主题令牌（--dsw-alias-* / --dsw-radius-* / --dsw-font-family），
+ * 不写字面色值；每个类名都带 `wl-profile-` 前缀，不会撞到宿主或别的页。
  */
 
 .wl-profile {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   height: 100%;
   min-height: 0;
   min-width: 0;
 }
+
+/* ── 页头 ───────────────────────────────────────────────────────────── */
+
+/* 标题在左、按钮在右；窄了按钮换到下一行（面板本身可能只有 360px 宽）。 */
+.wl-profile-header {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 16px;
+  min-width: 0;
+}
+
+.wl-profile-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  /* 按钮那一行至少要能放下三颗按钮（约 300px），剩下的给说明文字折行。 */
+  flex: 1 1 260px;
+}
+
+.wl-profile-title {
+  margin: 0;
+  color: var(--dsw-alias-label-primary);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 24px;
+}
+
+.wl-profile-subtitle {
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.wl-profile-head-actions {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.wl-profile-head-actions .wl-button {
+  align-self: auto;
+  white-space: nowrap;
+}
+
+/* ── 一句结论（保存好 / 没保存上 / 还没生成） ─────────────────────────── *
+ *
+ * 不是失败块：失败块（`.wl-report`）留给「这一整块读不到」。这里只是「刚才那一下怎么样了」。
+ */
+.wl-profile-notice {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-left: 3px solid var(--dsw-alias-state-success-primary);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.wl-profile-notice[data-tone='warn'] {
+  border-left-color: var(--dsw-alias-state-warn-primary);
+}
+
+.wl-profile-notice[data-tone='error'] {
+  border-left-color: var(--dsw-alias-state-error-primary);
+}
+
+.wl-profile-notice-text {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+/* ── 两栏 ───────────────────────────────────────────────────────────── */
 
 .wl-profile-body {
   display: flex;
@@ -4121,57 +4865,437 @@ button.wl-grid-tile:focus-visible {
   min-width: 0;
 }
 
-/* 左列：画像清单。与 AI Agent 页的左列同宽，读起来是同一套手感。 */
+/* 左列：清单 + 批量面板。**自己滚**，批量面板钉在它底部（清单长了不把面板挤出去）。
+ * 用 `display: flex` 覆盖 `.wl-pane` 的列方向；`.wl-pane` 的边框/底色留着。 */
 .wl-profile-list {
-  flex: 0 0 260px;
+  display: flex;
+  flex-direction: column;
   gap: 6px;
-  padding: 10px 12px;
+  flex: 0 0 300px;
+  min-height: 0;
+  padding: 8px;
+  overflow: hidden;
+}
+
+.wl-profile-list-head {
+  display: flex;
+  flex: none;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  padding: 0 4px;
+}
+
+.wl-profile-list-count {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 清单本体自己滚（批量面板是它的兄弟，不跟着滚）。 */
+.wl-profile-list > .wl-rows,
+.wl-profile-list > .wl-report,
+.wl-profile-list > .wl-empty {
+  min-height: 0;
   overflow-y: auto;
 }
 
+.wl-profile-list > .wl-empty {
+  flex: 1 1 auto;
+}
+
+/* 一行画像：整行可点（键盘 Enter / Space 也行——`tabIndex` 在行上）。 */
 .wl-profile-row {
+  flex: none;
+  padding: 6px 8px;
   align-items: flex-start;
-  cursor: pointer;
 }
 
-.wl-profile-row-on {
+.wl-profile-row:focus-visible {
+  outline: 2px solid var(--dsw-alias-border-selected);
+  outline-offset: -2px;
+}
+
+/* 选中那一行：与聊天页选中的会话同一套（左侧一道 2px 亮线）。 */
+.wl-profile-row[data-selected='true'],
+.wl-profile-row[data-selected='true']:hover {
   background: var(--dsw-alias-interactive-bg-hover);
+  box-shadow: inset 2px 0 0 var(--dsw-alias-border-selected);
 }
 
-/* 「该更新了」：超过 30 天没更新的画像（wechat_core.profile_list 的 stale）。 */
+.wl-profile-row .wl-foot-block-caption {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 「该更新了」：超过 30 天没更新的画像（`wechat_core.profile_list` 的 stale）。 */
 .wl-profile-stale {
+  flex: none;
   margin-left: 6px;
   padding: 0 6px;
   border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-3);
   color: var(--dsw-alias-state-warn-primary);
   font-size: 11px;
   line-height: 16px;
+  white-space: nowrap;
+}
+
+.wl-profile-empty {
+  padding: 16px 8px;
 }
 
 .wl-profile-report {
   margin: 0;
 }
 
-/* 右列：一份画像的原文。pre 保留 Markdown 的换行与缩进——这一页不渲染 Markdown，
- * 要给人看的就是**白盒原文**（改这份文件的就是用户自己）。 */
-.wl-profile-view {
+/* ── 批量生成（WeFlow 的折叠面板）─────────────────────────────────────── */
+
+.wl-profile-batch {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  border-top: 1px solid var(--dsw-alias-border-l1);
+  padding-top: 6px;
+}
+
+/* 折叠条：一行、整行可点。 */
+.wl-profile-batch-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.wl-profile-batch-toggle:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.wl-profile-batch-toggle:focus-visible {
+  outline: 2px solid var(--dsw-alias-border-selected);
+  outline-offset: 1px;
+}
+
+.wl-profile-batch-toggle-label {
   flex: 1 1 auto;
   min-width: 0;
+  font-weight: 500;
+}
+
+/* 「已选 3」：折叠着也看得见勾了多少个。 */
+.wl-profile-batch-count {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--dsw-alias-button-primary-fill);
+  color: var(--dsw-alias-label-primary-foreground);
+  font-size: 11px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.wl-profile-batch-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* 候选列表：自己滚，最多 190px（约 6 行）——它不该把画像清单挤没。 */
+.wl-profile-batch-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   min-height: 0;
+  max-height: 190px;
   overflow-y: auto;
-  padding: 10px 12px;
 }
 
-.wl-profile-content {
+.wl-profile-batch-items {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+/* 一个候选：checkbox + 名字 + 「群」。整行可点（`<label>`）。 */
+.wl-profile-batch-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 3px 6px;
+  border-radius: var(--dsw-radius-sm);
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  line-height: 20px;
+  cursor: pointer;
+}
+
+.wl-profile-batch-item:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+/* 勾中的那一行淡淡地亮一下：一眼看出「这些会一起生成」。 */
+.wl-profile-batch-item[data-checked='true'] {
+  background: var(--dsw-alias-bg-layer-3);
+}
+
+.wl-profile-batch-item input {
+  flex: none;
+  margin: 0;
+  accent-color: var(--dsw-alias-brand-primary);
+}
+
+.wl-profile-batch-item:has(input:disabled) {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.wl-profile-batch-item-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wl-profile-batch-item-tag {
+  flex: none;
+  padding: 0 6px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 999px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.wl-profile-batch-fail {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.wl-profile-batch-fail .wl-button {
+  align-self: auto;
+  height: 24px;
+  font-size: 12px;
+}
+
+.wl-profile-batch-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.wl-profile-batch-actions .wl-button {
+  align-self: auto;
+}
+
+/* 进度：`第 2/5：正在生成「张三」…`。三档颜色（进行中 / 成功 / 有没成的）。 */
+.wl-profile-batch-progress {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.wl-profile-batch-progress[data-tone='busy'] {
+  color: var(--dsw-alias-state-warn-primary);
+}
+
+.wl-profile-batch-progress[data-tone='error'] {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+/* ── 右列：预览态 / 编辑态 / 空态 ────────────────────────────────────── */
+
+/* 右列自己滚（正文可能很长）。 */
+.wl-profile-view {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
   gap: 8px;
+  min-width: 0;
+  min-height: 0;
+  padding: 10px 12px;
+  overflow-y: auto;
 }
 
+.wl-profile-pane {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* 标题 + 按钮那一行：名字在左、动作在右。 */
+.wl-profile-pane-head {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px 12px;
+  min-width: 0;
+}
+
+.wl-profile-pane-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 200px;
+}
+
+.wl-profile-pane-title {
+  margin: 0;
+  color: var(--dsw-alias-label-primary);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.wl-profile-pane-meta {
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.wl-profile-pane-actions {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.wl-profile-pane-actions .wl-button {
+  align-self: auto;
+  white-space: nowrap;
+}
+
+/* 「删除」那一颗：描边与字都是错误色，但不是主按钮（真要删还要再确认一次）。 */
+.wl-profile-danger {
+  border-color: var(--dsw-alias-state-error-primary);
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.wl-profile-danger:hover {
+  background: var(--dsw-alias-bg-layer-3);
+  color: var(--dsw-alias-state-error-primary);
+}
+
+/* 删除的二次确认：一块醒目的框（警示色描边，与备份页的确认同一套）。 */
+.wl-profile-confirm {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--dsw-alias-state-warn-primary);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+.wl-profile-confirm-text {
+  flex: 1 1 240px;
+  margin: 0;
+  color: var(--dsw-alias-label-primary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.wl-profile-confirm-actions {
+  display: flex;
+  flex: none;
+  gap: 6px;
+}
+
+.wl-profile-confirm-actions .wl-button {
+  align-self: auto;
+}
+
+/* 预览态：一份只读的原文。
+ * `pre` 保留 Markdown 的换行与缩进——这一页**不渲染 Markdown**，要给人看的就是白盒原文
+ * （改这份文件的就是用户自己）。四周留白、等宽，长行折行而不是横向撑开。 */
 .wl-profile-text {
   margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-secondary);
   font-family: var(--dsw-font-family);
   font-size: 12px;
   line-height: 19px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* 编辑态：与预览同一套字号与留白，换行照样保留。可以竖向拉高。 */
+.wl-profile-editor {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  min-height: 280px;
+  padding: 10px 12px;
+  box-sizing: border-box;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-primary);
+  font-family: var(--dsw-font-family);
+  font-size: 12px;
+  line-height: 19px;
+  resize: vertical;
+}
+
+.wl-profile-editor:focus-visible {
+  outline: 2px solid var(--dsw-alias-border-selected);
+  outline-offset: -1px;
+}
+
+/* 面板很窄（宿主侧栏展开、面板被挤成一条）时：两栏改成上下，左列限高。 */
+@media (max-width: 640px) {
+  .wl-profile-body {
+    flex-direction: column;
+    overflow-y: auto;
+  }
+
+  .wl-profile-list {
+    flex: 0 0 auto;
+    max-height: 45%;
+  }
+
+  .wl-profile-view {
+    overflow-y: visible;
+  }
 }

@@ -15,6 +15,7 @@
 // `error_code` 取 `err.code`。
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
+import { normalizeConversation, readConversations, readMemory, writeConversations, writeMemory } from './ai-agent-store.js'
 import { createAnalytics } from './analytics-data.js'
 import { backupDirFor, backupTask, inspectBackup } from './backup.js'
 import { createCache } from './cache.js'
@@ -45,6 +46,34 @@ function badArgs(detail, suggestion) {
   err.code = 'bad_args'
   if (suggestion) err.suggestion = suggestion
   return err
+}
+
+/**
+ * 画像的 `scope`：本人那一份**永远是 `self`**。
+ *
+ * `wechat_profile_get(None)` 的语义是「列出已产出的画像文件」，而不是「读本人那一份」。
+ * 所以把页面上那几种写法（`self` / `me` / `我` / `本人` / 空）统一成 `self`，**绝不**把空串
+ * 原样交给侧车——那会让「保存本人画像」变成一次「列清单」。
+ */
+function normalizeProfileScope(scope) {
+  const text = typeof scope === 'string' ? scope.trim() : ''
+  if (!text || text === 'self' || text === 'me' || text === '我' || text === '本人') return 'self'
+  return text
+}
+
+/**
+ * 侧车写画像的答复 → 页面要的形状 `{ scope, path }`。
+ *
+ * 侧车回错误信封（`{ ok: false, detail }`）或者根本不是对象时**抛**：一次「保存成功」的谎
+ * 比一次失败难查得多——用户会以为磁盘上那份已经是他改过的样子了。
+ */
+function savedProfile(scope, saved, fallback) {
+  if (!saved || typeof saved !== 'object' || isErrorEnvelope(saved) || saved.ok === false) {
+    const err = new Error(String(saved?.detail ?? saved?.error ?? `${fallback}（侧车没有给出原因）`))
+    err.code = typeof saved?.error_code === 'string' && saved.error_code ? saved.error_code : 'tool_error'
+    throw err
+  }
+  return { scope, path: String(saved.path ?? '') }
 }
 
 /**
@@ -186,10 +215,46 @@ function writeUiPage(page) {
  * @param {() => object|null} [options.agentBridge] AI Agent 页的桥（`lib/live/agent.js`）：
  *   **惰性取**——`agents` / `sessionController` 是插件生命周期里的服务，建 rpc 时可能还没注入。
  *   没给就让 `agent.open` 如实抛「DSH 会话服务不可用」，而不是假装开好了。
+ * @param {(account: string, scope: string, name?: string) => Promise<object>} [options.distillSession]
+ *   用户画像页「生成这一份」的会话工厂（`index.js` 的 `generateProfile`：建会话 + 装蒸馏提示词
+ *   + 投首条消息）。没给时 `distill.generate` 退回上面的桥。
+ * @param {object} [options.aiStore] AI Agent 页的对话与记忆（`lib/live/ai-agent-store.js`）：
+ *   缺省就是那几个函数的真实现；测试塞一份假的，免得单测往用户的
+ *   `~/.dsh/wechat-local/ai-agent/` 里写东西。
  */
-export function createLiveRpc({ sidecar, callJson, log, cache, agentBridge } = {}) {
+export function createLiveRpc({ sidecar, callJson, log, cache, agentBridge, aiStore, distillSession } = {}) {
   const say = typeof log === 'function' ? log : () => {}
   const store = cache ?? createCache(liveRoot())
+
+  /**
+   * AI Agent 页的对话与记忆（`lib/live/ai-agent-store.js`）。
+   *
+   * 与其它门面一样**惰性取**；测试塞一份假的（见上面 `aiStore`）就不碰用户目录。
+   */
+  function aiStoreApi() {
+    if (aiStore && typeof aiStore === 'object') return aiStore
+    return {
+      readConversations: () => readConversations(),
+      writeConversations: (table) => writeConversations(table),
+      normalizeConversation,
+      readMemory: (account) => readMemory(account),
+      writeMemory: (account, entries) => writeMemory(account, entries),
+    }
+  }
+
+  /**
+   * 会话桥：每条「要一个真的 DSH 会话」的 op 共用同一个出口。
+   * 没接上就**如实抛**（`not_available`），不假装开了 / 发了。
+   */
+  function agentBridgeFor(action) {
+    const bridge = typeof agentBridge === 'function' ? agentBridge() : null
+    if (!bridge) {
+      const err = new Error(`DSH 会话服务不可用：${action}需要一个真的会话`)
+      err.code = 'not_available'
+      throw err
+    }
+    return bridge
+  }
 
   /**
    * 数据门面（`data.js`）：会话列表 / 历史 / 检索 / 未读都在它后面，页面只认识 op。
@@ -358,6 +423,34 @@ export function createLiveRpc({ sidecar, callJson, log, cache, agentBridge } = {
     },
 
     // —— 聊天页的读 op。返回值就是 `data.js` 的结果（已是页面要的形状），错误原样抛。 ——
+
+    /**
+     * 本机账号清单。`data: { active, accounts: [{ wxid, dir, root, running, pid, hwnd, source }], instances }`
+     * （侧车 `list_accounts` 原样）。
+     *
+     * **页面每一次读数据之前都要先问这一条**（`src/live/api.js` 的 `accounts()` →
+     * `components/account-bar.js` 的 `useAccount()`），它决定了后面每条 op 的 `account`。
+     * 没有这一条时页面拿到的永远是 `bad_args`「未知的 op：accounts」——**装好了、菜单也在，
+     * 点进去却没数据**。
+     *
+     * 不经过 `data()`：账号清单不是「某个号的数据」，是「本机有哪些号」，`data()` 那一层
+     * 的 `requireAccount()` 恰好会把它挡回去。侧车没起来时如实抛，与 `profileStore()` 同一条规矩。
+     */
+    accounts: async () => {
+      if (typeof callJson !== 'function') {
+        const err = new Error('微信侧车还没就绪：读账号清单需要侧车')
+        err.code = 'not_running'
+        throw err
+      }
+      const answer = await callJson('list_accounts')
+      if (!answer || typeof answer !== 'object' || !Array.isArray(answer.accounts)) {
+        // 「答复认不出来」不是「一个号都没有」：后者会让页面把「读失败」画成空清单。
+        const err = new Error('账号清单的答复认不出来（不是 { accounts: [...] }）')
+        err.code = 'bad_response'
+        throw err
+      }
+      return answer
+    },
 
     /** 会话列表。`args: { account }`。 */
     'sessions.list': async (args) => data().sessions(args?.account),
@@ -776,6 +869,120 @@ export function createLiveRpc({ sidecar, callJson, log, cache, agentBridge } = {
       return bridge.listSessions()
     },
 
+    // —— AI Agent 页的「多轮对话」那一半（Task 4）。 ——
+    //
+    // 与 `agent.open` 的分工：那条是「开一个新会话、投一段范围」；下面这几条是「**同一个**
+    // 会话接着聊」，消息、工具调用、推理都从 DSH 的事件流里读回来——AI **始终**是 DSH
+    // 自己的 AI，这里没有任何模型客户端。
+    //
+    // 存的是 `~/.dsh/wechat-local/ai-agent/` 下的两个 JSON（`ai-agent-store.js`）：对话与记忆。
+    // 坏文件**抛**（`bad_response`），只有「文件不存在 / 真的是空表」才回空。
+
+    /** 对话表 → `{ conversations: [{ id, title, updatedAt, messages: [...] }], activeId }`。 */
+    'agent.conversations': async () => aiStoreApi().readConversations(),
+
+    /** 一整份对话的存回（页面在每一轮之后调）。`args: { conversation }` → 存完的那张表。 */
+    'agent.conversation.save': async (args) => {
+      const conversation = aiStoreApi().normalizeConversation(args?.conversation)
+      if (!conversation) {
+        throw badArgs('这份对话认不出来（缺 id，或不是对象）', '刷新页面重试；若仍不行，说明插件版本与页面不匹配。')
+      }
+      const table = aiStoreApi().readConversations()
+      const rest = table.conversations.filter((row) => row.id !== conversation.id)
+      return aiStoreApi().writeConversations({
+        conversations: [...rest, { ...conversation, updatedAt: Date.now() }],
+        activeId: conversation.id,
+      })
+    },
+
+    /**
+     * 删一份对话。`args: { id }` → 存完的那张表。
+     *
+     * **只删我们自己的记录**：DSH 里那条会话不动（它在 DSH 的会话列表里，用户还能打开）。
+     */
+    'agent.conversation.delete': async (args) => {
+      const id = typeof args?.id === 'string' ? args.id : ''
+      if (!id) throw badArgs('缺少对话 id', '刷新页面后重试。')
+      const table = aiStoreApi().readConversations()
+      return aiStoreApi().writeConversations({
+        conversations: table.conversations.filter((row) => row.id !== id),
+        activeId: table.activeId === id ? '' : table.activeId,
+      })
+    },
+
+    /** 换当前那一份。`args: { id }` → 和上面一样的表（`activeId` 是给了的那一份）。 */
+    'agent.conversation.select': async (args) => {
+      const table = aiStoreApi().readConversations()
+      const id = table.conversations.some((row) => row.id === args?.id) ? String(args.id) : table.activeId
+      return aiStoreApi().writeConversations({ conversations: table.conversations, activeId: id })
+    },
+
+    /**
+     * 记忆：读 / 写。`args: { account, action?: 'get' | 'set', entries?: [{ title, body }] }`。
+     * 读 → `{ entries, updatedAt }`；写 → 写完之后的那一份。账号必填（记忆按号分）。
+     */
+    'agent.memory': async (args) => {
+      const account = typeof args?.account === 'string' ? args.account.trim() : ''
+      if (!account) throw badArgs('缺少账号：记忆是按微信账号分的', '先在页面上选一个微信账号。')
+      if (args?.action === 'set') return aiStoreApi().writeMemory(account, args?.entries)
+      return aiStoreApi().readMemory(account)
+    },
+
+    /**
+     * 建一份**属于某个对话**的 DSH 会话。`args: { title? }` → `{ sessionId }`。
+     * 页面在第一次发送之前调它，把「建会话」与「投递」两段等待分开显示。
+     */
+    'agent.conversation.create': async (args) => {
+      const bridge = agentBridgeFor('创建对话')
+      if (typeof bridge.createConversation !== 'function') {
+        const err = new Error('DSH 会话服务不可用：创建对话需要一个真的会话')
+        err.code = 'not_available'
+        throw err
+      }
+      return bridge.createConversation({ title: args?.title })
+    },
+
+    /**
+     * 发一句话。`args: { sessionId, message: { text, attachments? }, title? }`
+     * → `{ requestId, sessionId }`（**不等回复**：回复由页面轮询 `agent.session.read`）。
+     */
+    'agent.session.send': async (args) => {
+      const bridge = agentBridgeFor('发送消息')
+      if (typeof bridge.sendToSession !== 'function') {
+        const err = new Error('DSH 会话服务不可用：发送消息需要一个真的会话')
+        err.code = 'not_available'
+        throw err
+      }
+      const sessionId = typeof args?.sessionId === 'string' ? args.sessionId : ''
+      if (!sessionId) throw badArgs('这份对话还没有分配会话', '刷新页面重试；若仍不行，新建一份对话。')
+      return bridge.sendToSession(sessionId, args?.message, { resume: true, title: args?.title })
+    },
+
+    /**
+     * 读一份对话的消息（从 DSH 的事件流翻译）。`args: { sessionId }`
+     * → `{ sessionId, status, attached, messages, cursor, turnEndedAt }`（见 `agent.js` 的 `readSession`）。
+     */
+    'agent.session.read': async (args) => {
+      const bridge = typeof agentBridge === 'function' ? agentBridge() : null
+      if (!bridge || typeof bridge.readSession !== 'function') {
+        const err = new Error('DSH 会话服务不可用')
+        err.code = 'not_available'
+        throw err
+      }
+      return bridge.readSession(typeof args?.sessionId === 'string' ? args.sessionId : '')
+    },
+
+    /** 停止这一轮。`args: { sessionId }` → `{ supported, stopped, attached }`。 */
+    'agent.session.cancel': async (args) => {
+      const bridge = agentBridgeFor('停止生成')
+      if (typeof bridge.cancelSession !== 'function') {
+        const err = new Error('DSH 会话服务不可用：停止生成需要一个真的会话')
+        err.code = 'not_available'
+        throw err
+      }
+      return bridge.cancelSession(typeof args?.sessionId === 'string' ? args.sessionId : '')
+    },
+
     // —— 用户画像页（`profile`，缺省页）：**只读**地看已蒸馏的画像。 ——
     //
     // 蒸馏/编辑/删除仍在设置页的「画像蒸馏」（`index.js` 的 `distill.*`，走另一条通道）。
@@ -790,6 +997,87 @@ export function createLiveRpc({ sidecar, callJson, log, cache, agentBridge } = {
 
     /** 一份画像。`args: { scope }`（`self` = 本人）→ `profile_get` 原样（含正文与 `stale`）。 */
     'distill.get': async (args) => profileStore().get(args?.scope),
+
+    // —— 用户画像页的**写**那一半：生成、编辑保存、删除。 ——
+    //
+    // 与设置页的「画像蒸馏」是**同一批侧车工具**（`wechat_profile_save` / `wechat_distill_clear`），
+    // 只是换了一条通道、外加一个信封：面板这一侧同样要能「失败说失败」。
+    //
+    // **生成为什么不在这里拼**：画像正文要由模型读 `wechat_digest` 的结果再写出来，那是一个
+    // 真的 DSH 会话。首条消息的统一出处是 `lib/live/distill-prompt.js`（页面拿同一份做逐字预览）。
+    //
+    // 批量：**没有** `distill.batch`。页面按顺序逐个调 `distill.generate`，自己显示 `第 i/N`。
+
+    /**
+     * 编辑保存。`args: { scope, content }` → `{ scope, path }`。
+     *
+     * `content` 必须是**整篇**正文（白盒 Markdown）：侧车会覆盖整个文件、并把上一版留成
+     * `.prev`。空正文是 `bad_args`——那不是「写成空画像」，是「这次什么都没给」。
+     */
+    'distill.save': async (args) => {
+      const { callJson: call } = profileTools('读写画像')
+      const scope = normalizeProfileScope(args?.scope)
+      const content = typeof args?.content === 'string' ? args.content : ''
+      if (!content.trim()) {
+        throw badArgs(
+          '画像正文是空的',
+          '删掉一份画像用「删除」；「保存」只在有正文时可用（空正文会把这一份覆盖成空文件）。',
+        )
+      }
+      return savedProfile(scope, await call('wechat_profile_save', { scope, content }), '画像没保存上')
+    },
+
+    /**
+     * 删掉一份画像。`args: { scope }` → `{ scope, removed }`。
+     *
+     * 侧车连**上一版**（`.prev`）与这个 scope 的水位一起删，删了不可恢复——所以页面上要有
+     * 二次确认。`removed` 是侧车报的清单：本来就没有时是空数组（那**不是**失败）。
+     */
+    'distill.clear': async (args) => {
+      const { callJson: call } = profileTools('读写画像')
+      const scope = normalizeProfileScope(args?.scope)
+      const cleared = await call('wechat_distill_clear', { scope })
+      if (!cleared || typeof cleared !== 'object' || isErrorEnvelope(cleared) || cleared.ok === false) {
+        const err = new Error(String(cleared?.detail ?? cleared?.error ?? '画像没删掉（侧车没有给出原因）'))
+        err.code = typeof cleared?.error_code === 'string' && cleared.error_code ? cleared.error_code : 'tool_error'
+        throw err
+      }
+      return { scope, removed: Array.isArray(cleared.removed) ? cleared.removed.map(String) : [] }
+    },
+
+    /**
+     * 生成**一份**画像。`args: { account, scope, name? }` → `{ scope, sessionId, title, prompt }`。
+     *
+     * 名字里的 `scope` 是**这一次交给模型的目标**，不是生成结果——正文要等那个 DSH 会话跑完、
+     * 由它自己调 `wechat_profile_save` 才落盘。所以页面的流程是「生成 → 等它写完 → 刷新清单」，
+     * 不是「生成 → 拿回正文」。`prompt` 原样回给页面做逐字预览。
+     *
+     * 会话工厂优先（`index.js` 的 `generateProfile`：建的会话带着 `vyra-wechat-distill` 那段
+     * 提示词）；没有工厂才退回 AI Agent 页的桥；两条都没有就是 `not_available`——不假装派出去了。
+     */
+    'distill.generate': async (args, ctx) => {
+      profileTools('读写画像')
+      const factory = typeof ctx?.distillSession === 'function' ? ctx.distillSession : null
+      // 桥只在**真的要退回**它时才建：有工厂时建一个桥既白花钱，又会让「谁派的活」变得不清楚。
+      const bridge = factory ? null : (typeof agentBridge === 'function' ? agentBridge() : null)
+      if (!factory && (!bridge || typeof bridge.openScope !== 'function')) {
+        const err = new Error('DSH 会话服务不可用：生成画像要一个真的会话去读统计并写正文')
+        err.code = 'not_available'
+        throw err
+      }
+      const scope = normalizeProfileScope(args?.scope)
+      const name = typeof args?.name === 'string' ? args.name.trim() : ''
+      const label = name || (scope === 'self' ? '' : scope)
+      const result = factory
+        ? await factory(args?.account, scope, label)
+        : await bridge.openScope(args?.account, { kind: 'distill', scope, name: label })
+      return {
+        scope,
+        sessionId: String(result?.sessionId ?? ''),
+        title: String(result?.title ?? ''),
+        prompt: String(result?.prompt ?? ''),
+      }
+    },
   }
 
   /**
@@ -798,11 +1086,7 @@ export function createLiveRpc({ sidecar, callJson, log, cache, agentBridge } = {
    * **侧车没就绪时如实抛**（与 `data()` 同一句话）：读不到画像与「还没有画像」是两件事。
    */
   function profileStore() {
-    if (typeof callJson !== 'function') {
-      const err = new Error('微信侧车还没就绪：读画像需要侧车')
-      err.code = 'not_running'
-      throw err
-    }
+    profileTools('读画像')
     return {
       async list() {
         const answer = await callJson('wechat_profile_list')
@@ -834,6 +1118,27 @@ export function createLiveRpc({ sidecar, callJson, log, cache, agentBridge } = {
   }
 
   /**
+   * 画像的**写**那一半要的两样东西：侧车（写文件 / 读统计）与会话桥（生成正文）。
+   *
+   * 一个函数交出去，是为了让「没就绪时怎么说」只有一处：侧车没起来就说 `not_running`
+   * （与 `profileStore()` 同一句话）。**不假装成功**——一次「生成好了」的谎比一次失败更难查。
+   *
+   * @param {string} what 读不到时那句话里的动词（「读画像」/「读写画像」）
+   */
+  function profileTools(what) {
+    if (typeof callJson !== 'function') {
+      const err = new Error(`微信侧车还没就绪：${what}需要侧车`)
+      err.code = 'not_running'
+      throw err
+    }
+    return {
+      callJson,
+      // **惰性**取桥：`distill.generate` 有会话工厂时根本不该碰它。
+      bridge: () => (typeof agentBridge === 'function' ? agentBridge() : null),
+    }
+  }
+
+  /**
    * 跑一个 op：返回 `{ ok: true, data }`，或者原样透传的错误信封。
    * 未知 op 是请求方的问题，回 `bad_args` 而不是 500。
    */
@@ -848,7 +1153,17 @@ export function createLiveRpc({ sidecar, callJson, log, cache, agentBridge } = {
       }
     }
     try {
-      const result = await handler(args ?? {}, { sidecar, callJson, cache: store, log: say, data: facade })
+      const result = await handler(args ?? {}, {
+        sidecar,
+        callJson,
+        cache: store,
+        log: say,
+        data: facade,
+        // 用户画像页的「生成这一份」：`index.js` 交进来的会话工厂（带蒸馏提示词）。
+        distillSession: typeof distillSession === 'function'
+          ? (account, scope, name) => distillSession(account, scope, name)
+          : undefined,
+      })
       // 唯一形状：返回值就是 data。失败必须**抛**，别回 `{ok:false}` 当数据——
       // 抛出来的会被还原成顶层信封，页面不必去 data 里再找一次。
       return { ok: true, data: result ?? null }

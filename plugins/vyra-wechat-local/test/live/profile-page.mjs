@@ -1,4 +1,4 @@
-﻿// 用户画像页（`profile`）的渲染冒烟：**真的渲染一遍**，不启动 DSH、不读磁盘、不碰真画像目录。
+// 用户画像页（`profile`）的渲染冒烟：**真的渲染一遍**，不启动 DSH、不读磁盘、不碰真画像目录。
 //
 // 跑法：node plugins/vyra-wechat-local/test/live/profile-page.mjs
 //
@@ -640,11 +640,133 @@ function definedIn(text) {
   assert.match(textOf(body), /wechat-distill/u, '要说画像在哪（可手改）')
   assert.equal(calls.filter((call) => call.live && call.op === 'distill.list').length, 1,
     `进页面只读一次清单（实际调用：${calls.map((call) => `${call.live ? 'live' : 'set'}:${call.op}`).join(', ')}）`)
-  // **这一页没有生成入口**：终审 C7 的范围是「只读地看」，生成在设置页。
-  const buttons = elements(result.page, (node) => node.type === 'button' || node.type === 'a')
-  assert.equal(buttons.filter((node) => /蒸馏|生成/u.test(textOf(node))).length, 0,
-    '用户画像页不提供生成入口（生成在设置页的「画像蒸馏」）')
+  // **这一页现在自己就是生成入口**（Task 2 对齐 WeFlow）：页头三颗按钮，批量面板在左列底部。
+  // 以前的那条断言钉的是「不提供生成入口」，那是只读版本的范围，已经作废。
+  const head = byClass(result.page, 'wl-profile-head-actions')[0]
+  assert.ok(head, '页头要有那三颗按钮')
+  const headText = textOf(head)
+  for (const label of ['刷新', '预览我的画像', '生成我的画像']) {
+    assert.ok(headText.includes(label), `页头要有「${label}」：${headText}`)
+  }
+  assert.equal(byClass(result.page, 'wl-profile-batch-toggle').length, 1, '左列要有「批量生成」折叠条')
+  // 批量面板**折着**的时候不该去打会话清单：能看画像的人不一定在看会话。
+  assert.equal(calls.filter((call) => call.live && (call.op === 'sessions.list' || call.op === 'unread.list')).length, 0,
+    '没展开「批量生成」就不去读会话清单')
 }
+
+// 2a) 「批量生成」展开：勾两个人 → 生成 → 进度 `第 1/N`、`第 2/N`，并且**没有**批量后端 op。
+{
+  const result = await showProfile({
+    live: {
+      'sessions.list': [
+        { talker: 'wxid_a', name: '张三', unread: 0 },
+        { talker: '123@chatroom', name: '项目群', unread: 3 },
+        { talker: 'wxid_ghost', name: '张三的同事', unread: 0 },
+      ],
+      'distill.generate': { scope: 'wxid_a', sessionId: 's-1', title: 'PC微信 · 画像 张三', prompt: '…' },
+    },
+  })
+  const props = bodyProps(result)
+  assert.equal(typeof props.onBatchOpen, 'function', '批量面板的开关要接在页面上')
+  // 展开：读一次会话清单，候选项按搜索词过滤。
+  //
+  // ⚠️ 这一步**不能**走 `props.onBatchOpen(true)` 再等：桩的 setter 只写槽位，挂载之后的写入
+  // 到不了下一轮渲染（见 `src/live/state.js` 文件头），"展开之后"那个状态只能按值渲染出来。
+  // 所以这里钉两件事：`onBatchOpen` 确实是「设置展开」那一个回调（直接调它不报错），
+  // 以及候选行 / 勾选 / 进度长什么样——用 `bodyOf` 把 `batch` 换掉。
+  props.onBatchOpen(true)
+  bodyProps(result).onBatchOpen(false)
+  await drain()
+  const opened = bodyOf(result, {
+    batch: { open: true, keyword: '张三', picked: [], running: false, index: 0, total: 0, line: '' },
+    sessions: {
+      status: 'ready',
+      error: null,
+      rows: [
+        { talker: 'wxid_a', name: '张三', unread: 0 },
+        { talker: '123@chatroom', name: '项目群', unread: 3 },
+        { talker: 'wxid_ghost', name: '张三的同事', unread: 0 },
+      ],
+    },
+  })
+  assert.equal(byClass(opened, 'wl-profile-batch-body').length, 1, '展开之后要有面板本体')
+  const items = byClass(opened, 'wl-profile-batch-item')
+  assert.deepEqual(items.map((node) => node.props.title), ['wxid_a', 'wxid_ghost'], '搜索词只留匹配的会话（名字或 wxid）')
+  assert.match(textOf(items[0]), /张三/u)
+  // 勾中两格：按钮上的数字跟着走。
+  const checked = bodyOf(result, {
+    batch: { open: true, keyword: '', picked: ['wxid_a', '123@chatroom'], running: false, index: 0, total: 0, line: '' },
+    sessions: {
+      status: 'ready',
+      error: null,
+      rows: [
+        { talker: 'wxid_a', name: '张三', unread: 0 },
+        { talker: '123@chatroom', name: '项目群', unread: 3 },
+      ],
+    },
+  })
+  const actions = byClass(checked, 'wl-profile-batch-actions')[0]
+  assert.match(textOf(actions), /生成选中（2）/u, '按钮上要写勾了几个')
+  assert.equal(byClass(checked, 'wl-profile-batch-count')[0] ? textOf(byClass(checked, 'wl-profile-batch-count')[0]) : '', '已选 2')
+  // 进度条：跑起来时写 `第 i/N`，锁定勾选。
+  const rows2 = [{ talker: 'wxid_a', name: '张三', unread: 0 }, { talker: '123@chatroom', name: '项目群', unread: 3 }]
+  const running = bodyOf(result, {
+    batch: { open: true, keyword: '', picked: ['wxid_a', '123@chatroom'], running: true, index: 1, total: 2, line: '第 1/2：正在生成「wxid_a」…', done: null },
+    sessions: { status: 'ready', error: null, rows: rows2 },
+    busy: 'generating:batch',
+  })
+  const progress = byClass(running, 'wl-profile-batch-progress')[0]
+  assert.ok(progress, '跑的时候要有一行进度')
+  assert.match(textOf(progress), /第 1\/2/u, `进度要写「第 i/N」：${textOf(progress)}`)
+  assert.match(textOf(byClass(running, 'wl-profile-batch-actions')[0]), /生成中（1\/2）/u)
+  assert.equal(byClass(running, 'wl-profile-batch-item')[0].children[0].props.disabled, true, '跑的时候不许再改勾选')
+  assert.equal(calls.filter((call) => /batch/u.test(call.op)).length, 0, '批量生成不该有专门的后端 op')
+}
+
+// 2c) 预览态：WeFlow 那一屏「预览：xxx」+ 丢弃 / 保存，正文只读（`<pre>`）。
+{
+  const result = await showProfile()
+  const shown = bodyOf(result, {
+    preview: { scope: 'wxid_a', title: 'wxid_a', content: PEER_MD, note: '这一份来自编辑框，**还没保存**' },
+  })
+  const pane = byClass(shown, 'wl-profile-pane')[0]
+  assert.equal(pane.props['data-mode'], 'preview', '预览态要标成 preview')
+  assert.match(textOf(byClass(pane, 'wl-profile-pane-title')[0]), /预览：wxid_a/u, '标题写「预览：<名字>」')
+  const pre = byClass(pane, 'wl-profile-text')[0]
+  assert.equal(pre.type, 'pre', '预览是只读的 <pre>（不是编辑框）')
+  assert.match(textOf(pre), /常聊：外卖、拼单/u, '预览里是那份正文')
+  assert.ok(!textOf(pre).includes('<!--'), '时间戳注释不出现在预览里')
+  const actions = textOf(byClass(pane, 'wl-profile-pane-actions')[0])
+  assert.match(actions, /丢弃/u)
+  assert.match(actions, /保存/u)
+}
+
+// 2d) 编辑态：正文可编辑；没改过时「保存」是灰的，改过才亮。
+{
+  const result = await showProfile()
+  const base = {
+    picked: { scope: 'wxid_a', status: 'ready', content: PEER_MD, updated: '2026-11-22 09:00:00', stale: false, error: null },
+    draft: { scope: 'wxid_a', text: PEER_MD.trimEnd(), saved: PEER_MD.trimEnd() },
+  }
+  const clean = bodyOf(result, base)
+  const editor = byClass(clean, 'wl-profile-editor')[0]
+  assert.ok(editor, '编辑态要有一个编辑框')
+  assert.equal(editor.type, 'textarea')
+  assert.match(editor.props.value, /常聊：外卖、拼单/u, '编辑框里是这份正文')
+  const cleanSave = byClass(clean, 'wl-profile-pane-actions')[0].children
+    .find((node) => typeof node === 'object' && /保存/u.test(textOf(node)))
+  assert.equal(cleanSave.props.disabled, true, '没改过时「保存」不该能点（点了等于覆盖重写一遍）')
+  const dirty = bodyOf(result, { ...base, draft: { ...base.draft, text: `${base.draft.text}\n- 新的一条` } })
+  const dirtySave = byClass(dirty, 'wl-profile-pane-actions')[0].children
+    .find((node) => typeof node === 'object' && /保存/u.test(textOf(node)))
+  assert.equal(dirtySave.props.disabled, false, '改过之后「保存」要能点')
+  // 删除要走二次确认：先点「删除」，再点「确认删除」。
+  const asked = bodyOf(result, { ...base, confirm: 'wxid_a' })
+  const confirmBox = byClass(asked, 'wl-profile-confirm')[0]
+  assert.ok(confirmBox, '点「删除」之后要有一块确认')
+  assert.match(textOf(confirmBox), /不能恢复/u, '要说清删了不能恢复')
+}
+
 
 // 2b) 点一份 → 去读它的正文，读回来的是**原文**（时间戳那一行注释去掉，其余逐字保留）。
 {
@@ -659,18 +781,22 @@ function definedIn(text) {
   assert.equal(got.length, 1, '点一份就发一次 `distill.get`')
   assert.equal(got[0].args.scope, 'wxid_a', '读的就是点的那一份')
   // 「点完之后那一屏」按值渲染（桩不保存挂载后的写入，见文件头）。
-  const shown = bodyOf(result, { picked: { scope: 'wxid_a', status: 'ready', content: PEER_MD, updated: '2026-11-22 09:00:00', stale: false, error: null } })
-  const pane = byClass(shown, 'wl-profile-content')[0]
+  const shown = bodyOf(result, { picked: { scope: 'wxid_a', status: 'ready', content: PEER_MD, updated: '2026-11-22 09:00:00', stale: false, error: null }, draft: { scope: 'wxid_a', text: PEER_MD.trimEnd(), saved: PEER_MD.trimEnd() } })
+  const pane = byClass(shown, 'wl-profile-pane')[0]
   assert.ok(pane, `右边要画出这份画像：${textOf(shown).slice(0, 300)}`)
-  const body = byClass(pane, 'wl-profile-text')[0]
-  const text = textOf(body)
+  // 点开一份进的是**编辑态**（WeFlow 同一条：能读就能改），但正文一个字都没改。
+  const body = byClass(pane, 'wl-profile-editor')[0]
+  const text = String(body?.props?.value ?? '')
   assert.match(text, /常聊：外卖、拼单/u, '正文里要有画像的内容')
-  assert.ok(!text.includes('<!--'), '时间戳那一行注释不该混进正文（更新时间另有一行）')
+  // 编辑框里留着头注释是**故意的**：保存时侧车会重写文件头，而用户看不见那一行；
+  // 如果这里把它去掉，打开一份没改过的画像「保存」就会亮着（点一下等于把文件头删了重写）。
+  // 所以这条反过来钉：注释在框里，而**显示**的那一屏（预览态）把它去掉。
+  assert.match(text, /^<!-- wechat-distill/u, '编辑框里保留完整原文（含文件头注释）')
   assert.match(textOf(pane), /2026-11-22 09:00:00 更新/u, '正文上面写它什么时候更新的')
   assert.match(textOf(pane), /小李|wxid_a/u, '标题是这一份画像的名字')
 }
 
-// 3) 画像清单**读不到**：画失败块，绝不画成「还没有蒸馏出画像」（失败 ≠ 空结果）。
+// 3) 画像清单**读不到**：画失败块，绝不画成「还没有生成过画像」（失败 ≠ 空结果）。
 {
   const result = await showProfile({
     live: {
@@ -684,16 +810,16 @@ function definedIn(text) {
   assert.match(copyOf(report), /读不到画像清单/u, '标题说清是哪一步没成')
   assert.equal(byData(report, 'data-error-code', 'not_running').length, 1, '码原样留在失败块上')
   const copy = copyOf(result.page)
-  assert.ok(!copy.includes('还没有蒸馏出画像'), `「读不到」不许说成「还没有」：${copy.slice(0, 400)}`)
+  assert.ok(!copy.includes('还没有生成过画像'), `「读不到」不许说成「还没有」：${copy.slice(0, 400)}`)
 }
 
-// 4) 真的一份都没有：说清去设置页生成（不在这一页造第二个生成入口）。
+// 4) 真的一份都没有：这一页自己就能生成（不再把人赶去设置页）。
 {
   const result = await showProfile({ live: { 'distill.list': { dir: 'C:/x/wechat-distill', count: 0, profiles: [] } } })
   const copy = copyOf(result.page)
-  assert.match(copy, /还没有蒸馏出画像/u)
-  assert.match(copy, /设置页/u, '要指出去哪生成')
-  assert.match(copy, /画像蒸馏/u)
+  assert.match(copy, /还没有生成过画像/u)
+  assert.match(copy, /生成我的画像/u, '要说清这一页就能生成')
+  assert.match(copy, /批量生成/u, '也要指到批量生成')
   assert.ok(!copy.includes('读不到画像清单'), '真没有的时候不许说读不到')
 }
 
@@ -732,7 +858,8 @@ function definedIn(text) {
   const missing = [...used].filter((cls) => !new RegExp(`\\.${cls}(?![a-z0-9-])`).test(css))
   assert.deepEqual(missing, [], `这些类名没有样式：${missing.join(', ')}`)
   for (const wanted of ['wl-profile', 'wl-profile-body', 'wl-profile-list', 'wl-profile-row',
-    'wl-profile-stale', 'wl-profile-view', 'wl-profile-content', 'wl-profile-text']) {
+    'wl-profile-stale', 'wl-profile-view', 'wl-profile-text', 'wl-profile-editor',
+    'wl-profile-batch', 'wl-profile-batch-toggle', 'wl-profile-batch-item', 'wl-profile-batch-progress']) {
     assert.match(css, new RegExp(`\\.${wanted}(?![a-z0-9-])`), `${wanted} 要有样式`)
   }
   assert.deepEqual(css.match(/#[0-9a-fA-F]{3,8}\b/g) ?? [], [], '样式里不该出现字面色值')
@@ -752,7 +879,7 @@ function definedIn(text) {
     releaseRead()
   }
   bundle = bundle.replace(/\\u([0-9a-fA-F]{4})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
-  for (const needle of ['已蒸馏的画像', '还没有蒸馏出画像', '读不到画像清单', '左边点一份画像，这里显示它的原文']) {
+  for (const needle of ['用本地统计和真实原话整理出', '还没有生成过画像', '读不到画像清单', '生成选中（']) {
     assert.ok(bundle.includes(needle), `client.js 里缺少「${needle}」——构建可能漏了这一页`)
   }
 }

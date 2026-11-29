@@ -15,6 +15,7 @@ import { createToolRegistrar, TOOL_WHITELIST } from './lib/tools.js'
 import { createWatcher, isTrustedChannel } from './lib/watch.js'
 import { createLiveRpc, RPC_PATH as LIVE_RPC_PATH } from './lib/live/rpc.js'
 import { createAgentBridge } from './lib/live/agent.js'
+import { buildDistillPrompt, distillSessionTitle } from './lib/live/distill-prompt.js'
 import { createMedia } from './lib/live/media.js'
 import { createMediaRoute, MEDIA_PATH as LIVE_MEDIA_PATH } from './lib/live/media-route.js'
 import { liveUiFile } from './lib/live/paths.js'
@@ -574,7 +575,7 @@ const DISTILL_PROMPT = `你是「PC微信画像蒸馏」助手，用本机微信
   }
 
   /** A dedicated session that runs the distillation workflow in the PC微信 workspace. */
-  async function createDistillSession() {
+  async function createDistillSession(prompt = DISTILL_PROMPT) {
     const ws = await ensureWorkspace()
     const sessionId = randomUUID()
     const selection = defaultAgentOptions()
@@ -587,7 +588,7 @@ const DISTILL_PROMPT = `你是「PC微信画像蒸馏」助手，用本机微信
           agentCtx.systemPrompt.section({
             name: 'vyra-wechat-distill',
             order: 10150,
-            text: DISTILL_PROMPT,
+            text: prompt,
           })
         } catch (err) {
           log(`distill prompt failed: ${err?.message ?? err}`)
@@ -608,6 +609,53 @@ const DISTILL_PROMPT = `你是「PC微信画像蒸馏」助手，用本机微信
       // Title service is optional.
     }
     return sessionId
+  }
+
+  /**
+   * 用户画像页的「生成这一份」（Live 的 `distill.generate`）复用**这一条**会话工厂。
+   *
+   * 为什么复用而不是走 `lib/live/agent.js` 的桥：那边建出来的会话只有系统提示词，没有
+   * `vyra-wechat-distill` 那一段——模型不知道画像该按哪四个标题写、也不知道「不许粘原文」。
+   * 而这一条已经把那段提示装好了，两条入口生成的画像因此长得一样。
+   *
+   * 首条消息来自 `lib/live/distill-prompt.js`（页面拿同一份做逐字预览）。失败原样抛，
+   * 码与会话桥一致（`session_failed` / `prompt_failed` / `timeout`，后两个带 `sessionId`）。
+   */
+  async function generateProfile(account, scope, name) {
+    if (!sessionController || typeof sessionController.prompt !== 'function') {
+      const err = new Error('DSH 会话服务不可用：生成画像要一个真的会话去读统计并写正文')
+      err.code = 'not_available'
+      throw err
+    }
+    const text = buildDistillPrompt({ account: account || '', scope, name })
+    const title = distillSessionTitle(scope, name)
+    let sessionId = ''
+    try {
+      sessionId = await createDistillSession(DISTILL_PROMPT)
+    } catch (err) {
+      const wrapped = new Error(`建立 DSH 会话失败：${String(err?.message ?? err)}`, { cause: err })
+      wrapped.code = 'session_failed'
+      throw wrapped
+    }
+    try {
+      await sessionController.rename({ sessionId, title })
+    } catch {
+      // 标题服务可选：改不了名不影响这条会话能不能写画像（与 `createDistillSession` 同一条）。
+    }
+    try {
+      await sessionController.prompt({
+        requestId: randomUUID(),
+        sessionId,
+        mode: 'queue',
+        content: [{ type: 'text', text }],
+      }, new AbortController().signal)
+    } catch (err) {
+      const wrapped = new Error(`会话已建立，但第一条消息没投递出去：${String(err?.message ?? err)}`, { cause: err })
+      wrapped.code = 'prompt_failed'
+      wrapped.sessionId = sessionId
+      throw wrapped
+    }
+    return { scope, sessionId, title, prompt: text }
   }
 
   async function distillRequest(input) {
@@ -1031,6 +1079,9 @@ const DISTILL_PROMPT = `你是「PC微信画像蒸馏」助手，用本机微信
       agentOptions: defaultAgentOptions(),
       onHandle: (handle, sessionId) => watchHandles.set(sessionId, handle),
     }),
+    // 用户画像页的「生成这一份」：同一个会话工厂（带 `vyra-wechat-distill` 那段提示词），
+    // 首条消息来自 `lib/live/distill-prompt.js`（页面拿同一份做逐字预览）。
+    distillSession: (account, scope, name) => generateProfile(account, scope, name),
   })
   /**
    * 「打开所在文件夹」（导出页的 `export.reveal`）：在 `rpc.js` 那一条**外面**再包一层。

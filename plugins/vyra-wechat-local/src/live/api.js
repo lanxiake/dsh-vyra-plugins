@@ -18,7 +18,8 @@
 //   `footprintGet(account, { since, until, range })` /
 //   `transcribe(account, { talker, localId, ts })` / `voiceModel(account, { action })` /
 //   `sendPreview(account, { talker, text })` / `sendConfirm(account, { talker, text })` /
-//   `distillList()` / `distillGet(scope)`（用户画像页，只读）。
+//   `distillList()` / `distillGet(scope)` / `distillSave({ scope, content })` /
+//   `distillClear(scope)` / `distillGenerate(account, { scope, name })`（用户画像页：只读 + 编辑/删除/生成）。
 //
 // 为什么值得多这一层：op 名与参数形状只写一遍。页面里 `liveRpc('history.read', …)` 之间
 // 一旦哪页把 `beforeTs` 写成 `before_ts`，Host 会把它当「没给」——又是一个无声的空页。
@@ -476,15 +477,84 @@ export function agentSessions(account, { signal } = {}) {
 }
 
 // ---------------------------------------------------------------------------
-// 用户画像页（Task 16 的只读那一半）
+// AI Agent 页的「多轮对话」那一半（Task 4）
 //
-// 这一页**只读**已蒸馏的画像；蒸馏/编辑/删除在设置页的「画像蒸馏」（`distill.*`，走另一条
-// 通道）。两条 op 与 `lib/live/rpc.js` 一一对应，失败也走同一个信封（`FailureReport`）：
-//   profileList → `wechat_core.profile_list`（带 scope / 更新时间 / 过期提示）；
-//   profileGet  → `wechat_profile_get(scope)`（正文 + `updated` / `stale`）。
+// 与 `agentOpen` 的分工：那条是「开一个新会话、投一段范围」；这几条是「**同一个**会话
+// 接着聊」——对话与记忆存在 `<profile>/wechat-local/ai-agent/`，消息永远从 DSH 的事件流来。
 //
-// ⚠️ 与设置页那条通道的分别：那边读不到时 `callJson` 会回 `{ raw: … }`，页面只好说「没有」；
-// 这里走 Live 的信封，侧车没起来时页面画的是「读不到画像清单」。
+// 失败一律抛 `LiveError`（与其他 op 同一条）：
+//   not_available    DSH 的会话服务没接上（一个会话都没建）；
+//   session_failed   会话没建成；
+//   prompt_failed    会话建了、这一句没投进去；
+//   resume_failed    会话挂不上（DSH 重启过，或者那份会话已经被删了）；
+//   bad_response     对话 / 记忆文件坏了（读不出来 ≠ 没有）。
+// ---------------------------------------------------------------------------
+
+/** 对话表（`agent.conversations`）→ `{ conversations, activeId }`。 */
+export function agentConversations({ signal } = {}) {
+  return liveRpc('agent.conversations', undefined, { signal })
+}
+
+/** 存回一整份对话（`agent.conversation.save`）→ 存完之后的那张表。 */
+export function agentConversationSave(conversation, { signal } = {}) {
+  return liveRpc('agent.conversation.save', { conversation }, { signal })
+}
+
+/** 删一份对话（`agent.conversation.delete`）→ 存完之后的那张表。 */
+export function agentConversationDelete(id, { signal } = {}) {
+  return liveRpc('agent.conversation.delete', { id }, { signal })
+}
+
+/** 换当前那一份（`agent.conversation.select`）→ 存完之后的那张表。 */
+export function agentConversationSelect(id, { signal } = {}) {
+  return liveRpc('agent.conversation.select', { id }, { signal })
+}
+
+/** 新建一份对话的 DSH 会话（`agent.conversation.create`）→ `{ sessionId }`。 */
+export function agentConversationCreate({ title, signal } = {}) {
+  return liveRpc('agent.conversation.create', { title }, { signal })
+}
+
+/**
+ * 发一句话（`agent.session.send`）→ `{ requestId, sessionId }`。**不等回复**。
+ * @param {string} sessionId
+ * @param {{ text: string, attachments?: Array<{ dataUrl: string, name?: string }> }} message
+ * @param {{ title?: string, signal?: AbortSignal }} [options]
+ */
+export function agentSessionSend(sessionId, message, { title, signal } = {}) {
+  return liveRpc('agent.session.send', { sessionId, message, title }, { signal })
+}
+
+/** 读一份对话的消息（`agent.session.read`）→ 见 Host 的 `readSession`。 */
+export function agentSessionRead(sessionId, { signal } = {}) {
+  return liveRpc('agent.session.read', { sessionId }, { signal })
+}
+
+/** 停止这一轮（`agent.session.cancel`）→ `{ supported, stopped, attached }`。 */
+export function agentSessionCancel(sessionId, { signal } = {}) {
+  return liveRpc('agent.session.cancel', { sessionId }, { signal })
+}
+
+/** 记忆（`agent.memory`，`action` 不给就是读）→ `{ entries, updatedAt }`。 */
+export function agentMemory(account, { action = 'get', entries, signal } = {}) {
+  const args = { account, action }
+  if (Array.isArray(entries)) args.entries = entries
+  return liveRpc('agent.memory', args, { signal })
+}
+
+// ---------------------------------------------------------------------------
+// 用户画像页（Task 2：对齐 WeFlow 的「列表 + 批量生成 + 预览/编辑」）
+//
+// 五条 op 与 `lib/live/rpc.js` 一一对应，失败都走 Live 的信封（`FailureReport`）：
+//   distillList     → 清单（带 scope / 更新时间 / 过期提示）；
+//   distillGet      → 一份（正文 + `updated` / `stale`）；
+//   distillSave     → 编辑保存（整篇正文）；
+//   distillClear    → 删除（连 `.prev` 与水位一起，不可恢复）；
+//   distillGenerate → 派一个 DSH 会话去写某一份（**只派活，不等正文**）。
+//
+// ⚠️ 与设置页那条通道（`/api/wechat-local/rpc` 的 `distill.*`）的分别：那边读不到时
+// `callJson` 会回 `{ raw: … }`，页面只好说「没有」；这里走 Live 的信封，侧车没起来时页面画的
+// 是「读不到画像清单」。
 // ---------------------------------------------------------------------------
 
 /**
@@ -498,6 +568,39 @@ export function distillList({ signal } = {}) {
 /** 一份画像（`distill.get`）→ `{ scope, path, exists, content, updated, age_days, stale }`。 */
 export function distillGet(scope, { signal } = {}) {
   return liveRpc('distill.get', { scope }, { signal })
+}
+
+/**
+ * 保存一份画像（`distill.save`）→ `{ scope, path }`。`content` 是**整篇**正文。
+ *
+ * 侧车会把上一版留成 `.prev`；空正文在 Host 那一层就是 `bad_args`（不是「写成空文件」）。
+ */
+export function distillSave({ scope, content, signal } = {}) {
+  return liveRpc('distill.save', { scope, content }, { signal })
+}
+
+/**
+ * 删掉一份画像（`distill.clear`）→ `{ scope, removed }`。连上一版与水位的记录一起删，不可恢复。
+ *
+ * `removed` 为空数组表示「本来就没有」——那**不是**失败，页面要说「本来就没有」。
+ */
+export function distillClear(scope, { signal } = {}) {
+  return liveRpc('distill.clear', { scope }, { signal })
+}
+
+/**
+ * 生成一份画像（`distill.generate`）→ `{ scope, sessionId, title, prompt }`。
+ *
+ * **它只负责「派活」**：正文要等那个 DSH 会话跑完、由它自己调 `wechat_profile_save` 才落盘。
+ * 所以调用方拿到答复之后要做的是「等它写完 → 重新读清单」，不是「把正文画出来」。
+ * 失败**抛**（`not_available` / `session_failed` / `prompt_failed` / `timeout`）。
+ *
+ * 批量生成没有单独的 op：页面上就是**按顺序**多次调这一条，自己显示 `第 i/N`。
+ */
+export function distillGenerate(account, { scope, name, signal } = {}) {
+  const args = { account, scope }
+  if (typeof name === 'string' && name) args.name = name
+  return liveRpc('distill.generate', args, { signal })
 }
 
 // ---------------------------------------------------------------------------
