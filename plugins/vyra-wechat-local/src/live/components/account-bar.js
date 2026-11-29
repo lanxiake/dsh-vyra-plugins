@@ -11,8 +11,17 @@
 //
 // 页面**自己**决定换号之后要不要清掉正在看的东西（聊天页清选中的会话，通讯录页清选中的
 // 联系人）：那属于页面的责任，不属于这一行。
+//
+// ## 清单各页自己取，「选了哪个号」共用一份
+//
+// 账号**清单**留在每个页面自己的 `useState` 里：每个页面都该能独立显示「读不到账号」
+// （设计文档 §8：失败不被伪装成空），一个页面失败不该把别的页面也打成失败。
+// 但「用户选了哪个号」必须是面板级的（顶栏的「账号▾」与当前页要是**同一个号**），
+// 那一件小事住在 `src/live/account-store.js`。`useAccount()` 的返回值形状没变，
+// 页面一行都不用改。
 import { h, useCallback, useEffect, useState } from '../react.js'
 import * as api from '../api.js'
+import { pickedAccount, pickAccount, subscribeAccount } from '../account-store.js'
 import { settle } from '../state.js'
 
 /**
@@ -57,8 +66,9 @@ export function AccountBar({ accounts, active, error, onPick }) {
 const INITIAL_ACCOUNT = { status: 'loading', accounts: [], active: null, error: null }
 
 /**
- * 账号：默认侧车里「当前选中的」那个（`active`），切号后页面自己记。
- * 账号清单读不到时 `active` 仍可能来自侧车——一并如实显示。
+ * 账号：清单由**本页面自己**取（失败只影响这一页），「选了哪个号」与整个面板共用一份
+ * （`account-store.js`，见文件头末段）——所以在顶栏切号，页面这一行会跟着变；
+ * 页面自己切，顶栏也跟着变。
  *
  * @returns {{ status: 'loading'|'ready'|'error', accounts: Array<object>,
  *   active: string|null, error: unknown, pick: (wxid: string) => void }}
@@ -66,7 +76,8 @@ const INITIAL_ACCOUNT = { status: 'loading', accounts: [], active: null, error: 
 export function useAccount() {
   const [rawState, setState] = useState()
   const state = settle(rawState, INITIAL_ACCOUNT)
-  const [picked, setPicked] = useState(null)
+  // 用户选的号：**初次渲染就取**（顶栏可能先选过了，页面一挂上就该是那个号）。
+  const [picked, setPicked] = useState(() => pickedAccount())
 
   useEffect(() => {
     const controller = new AbortController()
@@ -82,14 +93,26 @@ export function useAccount() {
         setState({ status: 'error', accounts: [], active: null, error: err })
       }
     })()
-    return () => controller.abort()
+    // 别的组件（顶栏）换了号，这一页也要跟上。
+    const unsubscribe = subscribeAccount(setPicked)
+    return () => {
+      controller.abort()
+      unsubscribe()
+    }
   }, [])
 
-  const active = picked ?? state.active
+  // 用户选的号优先；新清单里没有它（换了账号数据目录）就退回侧车给的那个。
+  const pickedKnown = picked !== null && state.accounts.some((account) => account.wxid === picked)
+  const active = pickedKnown ? picked : state.active
+
   /** 换号；和当前一样就什么都不做（见文件头第 2 条）。 */
   const pick = useCallback((wxid) => {
     if (typeof wxid !== 'string' || !wxid) return
-    setPicked((previous) => (previous === wxid ? previous : wxid))
+    const next = pickAccount(wxid)
+    if (next) setPicked(wxid)
   }, [])
   return { ...state, active, pick }
 }
+
+/** 测试与调试用：把 store 的当前值直接交给一个组件树（冒烟里代替「先跑一遍 effect」）。 */
+export { ACCOUNT_STORE_TEST_HOOKS } from "../account-store.js"

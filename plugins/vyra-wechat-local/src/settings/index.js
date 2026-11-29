@@ -50,7 +50,7 @@ function WechatPage() {
     h('h2', {
       style: { fontSize: '18px', fontWeight: 600, margin: '0' },
       title: '用这台电脑上登录的微信读写消息。',
-    }, 'PC微信'),
+    }, '微信 Live'),
     h('div', {
       style: {
         display: 'flex',
@@ -60,11 +60,13 @@ function WechatPage() {
         borderBottom: '1px solid var(--dsw-alias-border-l1)',
       },
       role: 'tablist',
-      'aria-label': 'PC微信 设置',
+      'aria-label': '微信 Live 设置',
     },
       TABS.map((item) => h(Button, {
         key: item.id,
-        primary: item.id === current.id,
+        // 页签用 `tab` 那套底（与宿主侧栏选中项一致），**不是** `primary` 的主按钮实心色：
+        // 后者在深色主题下是近白底 + 白字，选中的页签整块读不出来（真机踩过）。
+        tab: item.id === current.id,
         role: 'tab',
         'aria-selected': item.id === current.id,
         'data-tab': item.id,

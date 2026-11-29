@@ -114,7 +114,11 @@ const S = {
     borderRadius: 'var(--dsw-radius-sm, 8px)',
     border: '1px solid var(--dsw-alias-brand-primary, #4d9aff)',
     background: 'var(--dsw-alias-brand-primary, #4d9aff)',
-    color: '#fff',
+    // 必须跟着背景一起取「反色」，不能写死 `#fff`。
+    // `--dsw-alias-brand-primary` 在**深色**主题下是 `--dsw-static-neutral-bluish-50`
+    // （`#f9fafb`，近白），写死白字就是**白底白字**：深色主题下选中的页签整块读不出来。
+    // `label-primary-inverted` 与它是成对的：浅色 `#fff`、深色 `#353638`。
+    color: 'var(--dsw-alias-label-primary-inverted, #fff)',
     cursor: 'pointer',
     fontSize: '12px',
     lineHeight: '16px',
@@ -125,6 +129,36 @@ const S = {
     border: '1px solid transparent',
     background: 'transparent',
     color: 'var(--dsw-alias-label-secondary, #666)',
+    cursor: 'pointer',
+    fontSize: '12px',
+    lineHeight: '16px',
+  },
+  /**
+   * 选中的页签：**和宿主侧栏选中项同一套底与前景**，不是主按钮那套实心色。
+   *
+   * 为什么不用 `btnPrimary`：主按钮的底是 `--dsw-alias-brand-primary`，它在深色主题下
+   * 是近白（`#f9fafb`）——四个页签里选中的那个会变成一块白砖，旁边的字反而更清楚。
+   * 宿主的 `settings.section` 导航与左栏选中项用的是 `--dsw-specific-sidebar-nav-item-active`
+   * （浅 `#ebeef2` / 深 `#43454a`）+ `--dsw-alias-label-primary`，两侧都读得清，
+   * 外观也和宿主自己的一致。
+   */
+  btnTab: {
+    padding: '6px 12px',
+    borderRadius: 'var(--dsw-radius-md, 8px)',
+    border: '1px solid transparent',
+    background: 'transparent',
+    color: 'var(--dsw-alias-label-secondary, #666)',
+    cursor: 'pointer',
+    fontSize: '12px',
+    lineHeight: '16px',
+  },
+  btnTabActive: {
+    padding: '6px 12px',
+    borderRadius: 'var(--dsw-radius-md, 8px)',
+    border: '1px solid transparent',
+    background: 'var(--dsw-specific-sidebar-nav-item-active, #ebeef2)',
+    color: 'var(--dsw-alias-label-primary, #1a1a1a)',
+    fontWeight: 500,
     cursor: 'pointer',
     fontSize: '12px',
     lineHeight: '16px',
@@ -291,8 +325,12 @@ function Checkbox({ checked, onChange, label }) {
     label)
 }
 
-function Button({ primary, quiet, ...props }) {
-  const style = primary ? S.btnPrimary : quiet ? S.btnQuiet : S.btn
+/**
+ * `primary` = 主按钮（实心品牌色）；`tab` = 选中的页签（宿主导航那套底）；
+ * `quiet` = 无边框次要按钮。`tab` 与 `primary` 是两种东西，别混用（见 `S.btnTab` 的说明）。
+ */
+function Button({ primary, quiet, tab, ...props }) {
+  const style = tab ? S.btnTabActive : primary ? S.btnPrimary : quiet ? S.btnQuiet : S.btn
   return h('button', { type: 'button', ...props, style: { ...style, ...(props.style ?? {}) } })
 }
 
