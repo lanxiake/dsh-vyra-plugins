@@ -99,6 +99,9 @@ const plugin = {
     openLive: OPEN_LIVE_TEST_HOOKS,
   }),
   apply(ctx) {
+    // 一行诊断：真机上「装了但侧栏没有」时，这一行是唯一能区分
+    // 「apply 没被调用」与「apply 被调用但座位登记失败」的信号。
+    console.info('[wechat-live] apply 已调用，slots =', typeof (ctx.get?.('slots') ?? ctx.slots))
     const disposers = []
     /**
      * 登记一个座位；**一个座位失败不许连累其它座位**。

@@ -11600,6 +11600,7 @@ var plugin = {
     openLive: OPEN_LIVE_TEST_HOOKS
   }),
   apply(ctx) {
+    console.info("[wechat-live] apply \u5DF2\u8C03\u7528\uFF0Cslots =", typeof (ctx.get?.("slots") ?? ctx.slots));
     const disposers = [];
     const track = (fn, seat = "") => {
       try {
