@@ -989,6 +989,21 @@ export const manifest: MarketManifest = {
       icon: WECHAT_LOCAL_ICON,
       engines: { dsh: '>=0.2.2-rc.1 <0.3.0' },
       versions: {
+        // 0.9.1 fixes a real-device activation failure: the host's `ctx` is a
+        // reflecting proxy, so reading `ctx.slots` before that property has been
+        // injected throws `cannot get property "slots" without inject`. The panel
+        // sat in the boot diagnostic as "loading" and neither the sidebar row nor
+        // the main panel ever registered. `slots` now comes from `ctx.get('slots')`
+        // first, the same double path the working vyra-dsh-console uses.
+        '0.9.1': {
+          publishTimestamp: 1795962813,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '7363895cb2642b9b991d109fab9fcceaa4bcb562',
+            path: 'plugins/vyra-wechat-local',
+          },
+        },
         // 0.9.0 is the Live rewrite: the plugin becomes a first-class DSH panel
         // (one sidebar icon plus an in-panel 6+5 nav) covering stash browsing,
         // chat, AI, moments, contacts, resources, analytics, annual report,

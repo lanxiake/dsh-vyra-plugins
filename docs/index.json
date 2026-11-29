@@ -803,6 +803,19 @@
       },
       "versions": [
         {
+          "version": "0.9.1",
+          "publishTimestamp": 1795962813,
+          "source": {
+            "type": "git",
+            "url": "https://gitcode.com/qq_42997950111111111111111sfq/dsh-vyra-plugins.git",
+            "commit": "7363895cb2642b9b991d109fab9fcceaa4bcb562",
+            "path": "plugins/vyra-wechat-local"
+          },
+          "engines": {
+            "dsh": ">=0.2.2-rc.1 <0.3.0"
+          }
+        },
+        {
           "version": "0.9.0",
           "publishTimestamp": 1795957479,
           "source": {
