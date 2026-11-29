@@ -102,7 +102,12 @@ export function useAccount() {
   }, [])
 
   // 用户选的号优先；新清单里没有它（换了账号数据目录）就退回侧车给的那个。
-  const pickedKnown = picked !== null && state.accounts.some((account) => account.wxid === picked)
+  //
+  // `state.accounts` 要再兜一次：`settle` 只保证「是个对象」，不保证字段齐全——
+  // 测试桩、旧值的半截快照、宿主热重载时的中间态都可能给出 `{ status }` 而没有 `accounts`。
+  // 原来这里直接 `.some(...)`，九个页面冒烟一起红在 `Cannot read properties of undefined`。
+  const knownAccounts = Array.isArray(state.accounts) ? state.accounts : []
+  const pickedKnown = picked !== null && knownAccounts.some((account) => account.wxid === picked)
   const active = pickedKnown ? picked : state.active
 
   /** 换号；和当前一样就什么都不做（见文件头第 2 条）。 */
@@ -111,7 +116,7 @@ export function useAccount() {
     const next = pickAccount(wxid)
     if (next) setPicked(wxid)
   }, [])
-  return { ...state, active, pick }
+  return { ...state, accounts: knownAccounts, active, pick }
 }
 
 /** 测试与调试用：把 store 的当前值直接交给一个组件树（冒烟里代替「先跑一遍 effect」）。 */
