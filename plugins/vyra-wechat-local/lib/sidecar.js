@@ -108,6 +108,18 @@ export function createSidecar({ runtime, vendorDir, log = () => {} }) {
       error = message
       failAll(new SidecarError(message, { code: 'spawn_failed', cause: err }))
     })
+    /**
+     * `stdin` 会在侧车「正在退出、数据还在路上」时发 `error`（EPIPE / ECONNRESET）。
+     *
+     * EventEmitter 的 `error` **没有监听器就会被抛出去**，不是打条日志了事；而这一抛发生在
+     * 宿主的进程里，直接把 DSH 带走。`exit` 处理器会做回收，这里只要让它别致命。
+     *
+     * 这是 `vyra-xianyu-delivery/lib/im.js` 里同一处缺陷的兄弟：那边是 write 同步抛，
+     * 这边是异步的 `error` 事件。两条路都要堵，否则侧车退出的那一瞬间仍能崩掉宿主。
+     */
+    childProcess.stdin?.on('error', (err) => {
+      log(`侧车 stdin：${err?.code || ''} ${err?.message || err}`)
+    })
     childProcess.on('exit', (code, signal) => {
       child = null
       if (reader) reader.close()
@@ -128,7 +140,18 @@ export function createSidecar({ runtime, vendorDir, log = () => {} }) {
     if (!child || child.stdin.destroyed) {
       throw new SidecarError('侧车未运行', { code: 'not_running' })
     }
-    child.stdin.write(`${JSON.stringify(frame)}\n`)
+    // `destroyed` 只是**这一瞬间**的状态：侧车可以在检查之后、写入之前退出，管道随之关闭，
+    // write 就同步抛 EPIPE。没人接的异常会一路冒到宿主的进程里，把 DSH 带走——与
+    // `vyra-xianyu-delivery/lib/im.js` 那次 EPIPE 完全同形。写失败就是写失败：转成
+    // `SidecarError` 交给调用方，别让它成为未捕获异常。
+    try {
+      child.stdin.write(`${JSON.stringify(frame)}\n`)
+    } catch (err) {
+      if (err?.code === 'EPIPE' || err?.code === 'ERR_STREAM_DESTROYED' || err?.code === 'ERR_STREAM_WRITE_AFTER_END') {
+        throw new SidecarError(`侧车连接已断开：${err.message}`, { code: 'not_running', cause: err })
+      }
+      throw err
+    }
   }
 
   function request(method, extra = {}, { signal, timeoutMs } = {}) {

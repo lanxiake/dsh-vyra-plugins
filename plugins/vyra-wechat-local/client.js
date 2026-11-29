@@ -9926,6 +9926,22 @@ function LiveIcon({ size = 16 }) {
   );
 }
 
+// src/live/service-of.js
+function serviceOf(ctx, name) {
+  if (typeof ctx?.get === "function") {
+    try {
+      const viaGet = ctx.get(name);
+      if (viaGet !== void 0 && viaGet !== null) return viaGet;
+    } catch {
+    }
+  }
+  try {
+    return ctx?.[name];
+  } catch {
+    return void 0;
+  }
+}
+
 // src/live/settings-wiring.js
 var inflight = null;
 var known = null;
@@ -9990,7 +10006,7 @@ var SETTINGS_WIRING_TEST_HOOKS = Object.freeze({
 var LIVE_ID = "wechat-live";
 var THEATER_ID = "wechat-live-theater";
 function registerLive(ctx, track) {
-  const slots = (typeof ctx.get === "function" ? ctx.get("slots") : void 0) ?? ctx.slots;
+  const slots = serviceOf(ctx, "slots");
   if (!slots || typeof slots.inject !== "function" || typeof slots.register !== "function") {
     console.error("[wechat-live] \u5BBF\u4E3B\u6CA1\u6709\u53EF\u7528\u7684 slots \u670D\u52A1\uFF0C\u4E09\u4E2A\u5EA7\u4F4D\u90FD\u6CA1\u6302\u4E0A");
     return;
@@ -11600,7 +11616,7 @@ var plugin = {
     openLive: OPEN_LIVE_TEST_HOOKS
   }),
   apply(ctx) {
-    console.info("[wechat-live] apply \u5DF2\u8C03\u7528\uFF0Cslots =", typeof (ctx.get?.("slots") ?? ctx.slots));
+    console.info("[wechat-live] apply \u5DF2\u8C03\u7528\uFF0Cslots =", typeof serviceOf(ctx, "slots"));
     const disposers = [];
     const track = (fn, seat = "") => {
       try {
@@ -11632,7 +11648,7 @@ var plugin = {
     } else {
       track(watchStyles);
     }
-    const slots = (typeof ctx.get === "function" ? ctx.get("slots") : void 0) ?? ctx.slots;
+    const slots = serviceOf(ctx, "slots");
     track(() => slots.inject("settings.section", () => slots.register(
       { name: "settings.section", id: "wechat-local", order: 41, label: "PC\u5FAE\u4FE1" },
       WechatPage
@@ -11641,8 +11657,9 @@ var plugin = {
       { name: "settings.section.icon", id: "wechat-local" },
       ChatIcon
     )), "settings.section.icon");
-    if (ctx.layout && typeof ctx.layout.selectPanel === "function") {
-      disposers.push(registerOpenLive((panel) => ctx.layout.selectPanel(panel)));
+    const layout = serviceOf(ctx, "layout");
+    if (layout && typeof layout.selectPanel === "function") {
+      disposers.push(registerOpenLive((panel) => layout.selectPanel(panel)));
     }
     registerLive(ctx, track);
     return () => {

@@ -187,6 +187,72 @@ test('宿主没有 layout（旧版本 / 单测）：不登记跳转，按钮那�
   }
 })
 
+// ---- 3b. 反射代理：没 inject 的服务**读一下就抛**，不许因此丢掉座位 ------------------
+//
+// 这条钉的是真机上那个 bug（2026-11-29）：宿主的 `ctx` 是反射代理，读没 inject 过的属性
+// 不是 `undefined` 而是当场抛 `cannot get property "layout" without inject`。`apply()` 里
+// 有一行裸读 `ctx.layout`，它排在 `registerLive()` **之前** —— 一抛，设置页两个座位挂上了，
+// `sidebar.panellist` / `main` / `shell.overlay` 一个都没有。
+//
+// 症状：设置页里「PC微信」在，**左侧菜单里没有微信 Live**。
+//
+// 上面那些用例用的是普通对象，读不存在的属性得到 `undefined`，所以全绿也拦不住它。
+// 这里按宿主的语义造一个代理：声明过的服务的读得到，其余一律抛。
+
+test('反射代理：读没 inject 的服务会抛，apply 仍要把三个座位全挂上', () => {
+  hooks.wiring.reset()
+  const registrations = []
+  const selected = []
+  const declared = new Set(['slots']) // 与 package.json / plugin.inject 一致：只有 slots
+  const services = {
+    slots: {
+      inject: (_key, fn) => fn(),
+      register: (options, Component) => {
+        registrations.push({ options, Component, disposed: false })
+        return () => {}
+      },
+    },
+  }
+  const ctx = new Proxy(
+    {
+      effect: (fn) => {
+        const dispose = fn()
+        return typeof dispose === 'function' ? dispose : undefined
+      },
+      get: (name) => services[name],
+    },
+    {
+      get(target, prop) {
+        if (prop in target) return target[prop]
+        if (prop === 'then') return undefined
+        if (declared.has(prop)) return services[prop]
+        // 宿主 ReflectService.handler.get 的形状
+        throw new Error(`cannot get property "${String(prop)}" without inject`)
+      },
+    },
+  )
+
+  let threw = null
+  let teardown
+  try {
+    teardown = plugin.apply(ctx)
+  } catch (err) {
+    threw = err
+  }
+  try {
+    assert.equal(threw, null, `apply 不许抛（真机上抛的就是它）: ${threw?.message ?? ''}`)
+    const names = registrations.map((entry) => entry.options.name)
+    assert.ok(names.includes('sidebar.panellist'), '左栏那一行必须在')
+    assert.ok(names.includes('main'), 'main 面板必须在')
+    assert.ok(names.includes('shell.overlay'), '覆盖层必须在')
+    assert.ok(names.includes('settings.section'), '设置页座位照旧')
+    // 拿不到 layout 时不该登记跳转，但也不该因此中断。
+    assert.equal(hooks.openLive.registered(), false, 'layout 拿不到就不接跳转')
+  } finally {
+    if (typeof teardown === 'function') teardown()
+  }
+})
+
 // ---- 4. 产物与源码对得上 ------------------------------------------------------------
 
 test('产物：侧栏那一条按开关登记，面板按宿主自己的 selectPanel 打开', () => {

@@ -9,6 +9,7 @@ import liveCss from './styles.css'
 import { registerLive } from './index.js'
 import { NAVIGATION_TEST_HOOKS } from './navigate.js'
 import { LIVE_PANEL_KEY, OPEN_LIVE_TEST_HOOKS, registerOpenLive } from './open-live.js'
+import { serviceOf } from './service-of.js'
 import { SETTINGS_WIRING_TEST_HOOKS } from './settings-wiring.js'
 import { BarChart, ChartLegend, DonutChart, LineChart } from './components/charts.js'
 import { WechatPage, ChatIcon } from '../settings/index.js'
@@ -101,7 +102,9 @@ const plugin = {
   apply(ctx) {
     // 一行诊断：真机上「装了但侧栏没有」时，这一行是唯一能区分
     // 「apply 没被调用」与「apply 被调用但座位登记失败」的信号。
-    console.info('[wechat-live] apply 已调用，slots =', typeof (ctx.get?.('slots') ?? ctx.slots))
+    // 走 `serviceOf`：`ctx.get('slots') ?? ctx.slots` 的右半边在反射代理上**会抛**，
+    // 而它就在 apply 的第一行——诊断本身成了新的故障点。
+    console.info('[wechat-live] apply 已调用，slots =', typeof serviceOf(ctx, 'slots'))
     const disposers = []
     /**
      * 登记一个座位；**一个座位失败不许连累其它座位**。
@@ -152,9 +155,9 @@ const plugin = {
 
     // ---- 「PC微信」设置页（两个座位，原有行为不变） ----
     //
-    // `slots` 走与 `registerLive` 同一条双路径（`ctx.get` 优先）：宿主的 ctx 是反射代理，
-    // 没注入过的属性一读就抛 `cannot get property "slots" without inject`，而 `get` 不经过那道拦截。
-    const slots = (typeof ctx.get === 'function' ? ctx.get('slots') : undefined) ?? ctx.slots
+    // `slots` 走 `serviceOf`（`ctx.get` 优先）：宿主的 ctx 是反射代理，没注入过的属性一读
+    // 就抛，而 `get` 不经过那道拦截。
+    const slots = serviceOf(ctx, 'slots')
     track(() => slots.inject('settings.section', () => slots.register(
       { name: 'settings.section', id: 'wechat-local', order: 41, label: 'PC微信' },
       WechatPage,
@@ -166,15 +169,26 @@ const plugin = {
 
     // ---- 「打开微信 Live」：设置页的跳转只能走宿主 ----
     //
-    // `main` 面板由客户端服务 `ctx.layout.selectPanel(id)` 打开（未注册的 id 会抛错、当前
-    // 选中不变）。`ctx` 上没有 `layout`（浏览器里的旧版本 / 单测）时**不登记**：设置页那一颗
-    // 按钮就会如实说「还没接上」，而不是假装打开了。
+    // `main` 面板由客户端服务 `layout.selectPanel(id)` 打开（未注册的 id 会抛错、当前
+    // 选中不变）。拿不到 `layout` 时**不登记**：设置页那一颗按钮就会如实说「还没接上」，
+    // 而不是假装打开了。
+    //
+    // ⚠️ **查这个服务只能用 `serviceOf`，不许裸读 `ctx.layout`。** 宿主的 ctx 是反射代理：
+    // 读一个没注入过的属性不是 `undefined`，而是当场抛
+    // `cannot get property "layout" without inject`。本插件的声明是
+    // `inject: ['slots']`，`layout` 不在里面，所以 `if (ctx.layout && …)` 在真机上**必抛**。
+    // 而它在 `registerLive(ctx, track)` **之前**，一抛 `apply` 当场中断：设置页两个座位
+    // 已经挂上了，`sidebar.panellist` / `main` / `shell.overlay` 一个都没挂 —— 用户看到的
+    // 就是「装好了，左侧菜单里没有微信 Live」，控制台只有一行 `apply THREW`。
+    // 这正是 `open-live.js` 开头就写下的那句「`apply(ctx)` 拿到的 ctx 没有 layout」，
+    // 只是那一行守卫写成了会抛的形式。
     //
     // `disposers.push` 而不是 `track(...)`：`track(fn)` 会把返回值当清理函数收下，而这里要收的
     // 就是 `registerOpenLive` 自己返回的那个；两者都对，但写成 `track(() => registerOpenLive(...))`
     // 会让「收下清理函数」与「调用注册」混成一句，读的人得绕一圈。直接 push 更直白。
-    if (ctx.layout && typeof ctx.layout.selectPanel === 'function') {
-      disposers.push(registerOpenLive((panel) => ctx.layout.selectPanel(panel)))
+    const layout = serviceOf(ctx, 'layout')
+    if (layout && typeof layout.selectPanel === 'function') {
+      disposers.push(registerOpenLive((panel) => layout.selectPanel(panel)))
     }
 
     // ---- 微信 Live 的三个座位 ----

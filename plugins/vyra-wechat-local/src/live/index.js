@@ -17,6 +17,7 @@
 import { LiveApp } from './shell/app.js'
 import { LiveIcon } from './shell/icon.js'
 import { LiveTheater } from './shell/theater.js'
+import { serviceOf } from './service-of.js'
 import { subscribeSidebar } from './settings-wiring.js'
 
 /** 座位 id 与 `main` 的 key 必须是同一个值，否则点侧栏会选中另一块面板。 */
@@ -36,10 +37,11 @@ export function registerLive(ctx, track) {
   //
   // 为什么：宿主的 ctx 是反射代理，属性没被注入过就抛
   // `cannot get property "slots" without inject`（宿主里 `ReflectService.handler.get`
-  // 就是这么写的）。`ctx.get('slots')` 走的是服务解析，不经过那道拦截，
-  // 所以在「已经 `inject: ['slots']`、但属性面还没铺开」的宿主版本上它照样拿得到。
-  // 同一个仓库里已经在真机上跑通的 `vyra-dsh-console` 用的就是这条双路径写法。
-  const slots = (typeof ctx.get === 'function' ? ctx.get('slots') : undefined) ?? ctx.slots
+  // 就是这么写的）。`ctx.get('slots')` 走的是服务解析，不经过那道拦截。
+  //
+  // 属性面那一步必须包在 try 里：`?? ctx.slots` 在代理上是**会抛的**，`??` 挡不住异常。
+  // 这条以前写成 `ctx.get('slots') ?? ctx.slots`，只要 `get` 返回空就当场炸。
+  const slots = serviceOf(ctx, 'slots')
   if (!slots || typeof slots.inject !== 'function' || typeof slots.register !== 'function') {
     console.error('[wechat-live] 宿主没有可用的 slots 服务，三个座位都没挂上')
     return
