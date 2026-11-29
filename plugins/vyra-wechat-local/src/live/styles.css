@@ -6406,10 +6406,10 @@ button.wl-foot-cal-cell:focus-visible {
   width: 16px;
   height: 16px;
   padding: 0;
-  border: 1px solid var(--dsw-alias-border-l2);
+  border: 1px solid var(--dsw-alias-border-l1);
   border-radius: var(--dsw-radius-sm);
   background: transparent;
-  color: var(--dsw-alias-label-primary-foreground);
+  color: var(--dsw-alias-label-primary);
   font: inherit;
   font-size: 10px;
   line-height: 1;
@@ -6756,4 +6756,811 @@ button.wl-foot-cal-cell:focus-visible {
   .wl-analytics-stats {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* ── 年度报告页 · 一屏数字（Task 9）────────────────────────────────────
+ *
+ * 只追加。WeFlow 的年度报告是一页一页翻的场景卡；面板里承载不了那种翻页，
+ * 但它记下的那些数字值得留：一年多忙、哪个月最热闹、最活跃的一天、最常聊的钟点、
+ * 最长连续多少天。这一段把它们的排法补上（4 列、窄屏 2 列、再窄 1 列）。
+ *
+ * 颜色只走宿主令牌，没有字面色值。
+ */
+.wl-annual-highlights {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.wl-annual-highlight {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+.wl-annual-highlight-value {
+  color: var(--dsw-alias-label-primary);
+  font-size: 18px;
+  line-height: 24px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+/* 「不知道」的那一格（`total: null` / 这一版没有这份分桶）：退一档色，一眼与真数字分开。 */
+.wl-annual-highlight[data-tone='unknown'] .wl-annual-highlight-value {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.wl-annual-highlight-label {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.wl-annual-highlight-hint {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 720px) {
+  .wl-annual-highlights {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 420px) {
+  .wl-annual-highlights {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* 「一天里什么时候最热闹 / 一周里哪几天话多」这两张表（年度报告页）：
+ * 一行一个时段（或星期），左边标签、中间相对长度的条、右边条数。 */
+.wl-annual-hours-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wl-annual-hours-row {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.wl-annual-hours-label {
+  color: var(--dsw-alias-label-secondary);
+}
+
+.wl-annual-hours-bar {
+  display: block;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-layer-3);
+}
+
+.wl-annual-hours-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--dsw-alias-brand-primary);
+}
+
+.wl-annual-hours-count {
+  color: var(--dsw-alias-label-primary);
+  text-align: right;
+}
+
+/* 这两块的**容器**自己也要有一条规则（上面的 `-list` / `-row` 只管里面那几行）：
+ * 面板里的 `section` 默认没有间距，让标题下面留一口气。 */
+.wl-annual-hours,
+.wl-annual-weekday {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* ── 数据库备份页（Task 12 复原）：那句话 / 创建 / 备份列表 / 载入 / 任务 ─────────────
+ *
+ * 这一块曾被并行的 agent 覆盖掉（`wl-bk-` 只剩 14 处，页面用到的 30 个全没了），
+ * 这里按页面重新补全。只用 `--dsw-alias-*` 令牌与 `--dsw-radius-*` / `--dsw-font-family`，
+ * 不写字面色值；「那句话」用警告色，任何时候都在。
+ */
+
+.wl-bk-page {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+}
+
+.wl-bk {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.wl-bk-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+/* 那句话：警告色的卡片，永远在页面最上面。 */
+.wl-bk-notice {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--dsw-alias-state-warn-primary);
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.wl-bk-notice-title {
+  margin: 0;
+  color: var(--dsw-alias-state-warn-primary);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.wl-bk-notice-detail {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+  line-height: 17px;
+  overflow-wrap: anywhere;
+}
+
+.wl-bk-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.wl-bk-panel-tasks {
+  border-style: dashed;
+}
+
+.wl-bk-title {
+  margin: 0;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.wl-bk-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  cursor: pointer;
+}
+
+.wl-bk-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.wl-bk-actions .wl-button {
+  align-self: auto;
+}
+
+.wl-bk-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.wl-bk-field-label {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+/* 校验通过之后的清单摘要（勾选路径 → 校验 → 载入）。 */
+.wl-bk-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--dsw-alias-border-selected);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+.wl-bk-summary-account,
+.wl-bk-summary-line {
+  margin: 0;
+  color: var(--dsw-alias-label-primary);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.wl-bk-summary-path {
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-family: var(--dsw-font-family);
+  font-size: 11px;
+  line-height: 16px;
+  overflow-wrap: anywhere;
+}
+
+/* 「比你手上的旧」：当场说，用警告色。 */
+.wl-bk-summary-warn {
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-state-warn-primary);
+  font-size: 11px;
+  line-height: 17px;
+  overflow-wrap: anywhere;
+}
+
+.wl-bk-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--dsw-alias-state-warn-primary);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+.wl-bk-confirm-title {
+  margin: 0;
+  color: var(--dsw-alias-label-primary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+/* 任务：一行一份，进度条用 CSS 画。 */
+.wl-bk-tasks {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.wl-bk-tasks-empty {
+  min-width: 0;
+}
+
+.wl-bk-task {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+.wl-bk-task-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.wl-bk-task-title {
+  color: var(--dsw-alias-label-primary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.wl-bk-task-state {
+  flex: none;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.wl-bk-task-state[data-tone='good'] {
+  color: var(--dsw-alias-state-success-primary);
+}
+
+.wl-bk-task-state[data-tone='bad'] {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.wl-bk-task-state[data-tone='busy'] {
+  color: var(--dsw-alias-brand-primary);
+}
+
+.wl-bk-task-bar {
+  height: 4px;
+  min-width: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-3);
+  overflow: hidden;
+}
+
+.wl-bk-task-fill {
+  display: block;
+  height: 100%;
+  background: var(--dsw-alias-brand-primary);
+}
+
+.wl-bk-task-line {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+  line-height: 17px;
+  overflow-wrap: anywhere;
+}
+
+.wl-bk-task-error {
+  margin: 0;
+  color: var(--dsw-alias-state-error-primary);
+  font-size: 11px;
+  line-height: 17px;
+  overflow-wrap: anywhere;
+}
+
+.wl-bk-task-hint {
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 17px;
+  overflow-wrap: anywhere;
+}
+
+.wl-bk-task-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.wl-bk-task-actions .wl-button {
+  align-self: auto;
+}
+
+/* ── 导出页（Task 11 复原）：会话来源 / 列表 / 配置 / 任务中心 / 底部 ──────────────── */
+
+.wl-xp-main {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.wl-xp-sources,
+.wl-xp-types {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+
+.wl-xp-search {
+  display: flex;
+  min-width: 0;
+}
+
+.wl-xp-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.wl-xp-list-empty {
+  min-width: 0;
+}
+
+/* 一行：勾选框 + 主区（头像 + 名字 + 标签 + 预览）。主区是按钮，勾选框是它的兄弟节点。 */
+.wl-xp-pick,
+.wl-xp-pick-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 2px 4px;
+  border-radius: var(--dsw-radius-sm);
+}
+
+.wl-xp-pick[data-checked='true'] {
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+.wl-xp-pick-main {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.wl-xp-pick-main:focus-visible {
+  outline: 2px solid var(--dsw-alias-border-selected);
+  outline-offset: -1px;
+}
+
+.wl-xp-check,
+.wl-xp-checkbox {
+  flex: none;
+  margin: 0;
+}
+
+.wl-xp-pick-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--dsw-alias-label-primary);
+  font-size: 12px;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wl-xp-pick-tag {
+  flex: none;
+  padding: 0 4px;
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-3);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.wl-xp-pick-last {
+  flex: 0 1 auto;
+  max-width: 40%;
+  overflow: hidden;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wl-xp-tasks-pane,
+.wl-xp-pick-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.wl-xp-config {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.wl-xp-config-title {
+  margin: 0;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.wl-xp-config-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.wl-xp-config-label {
+  flex: 0 0 auto;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.wl-xp-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  cursor: pointer;
+}
+
+.wl-xp-formats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+
+.wl-xp-unsupported {
+  color: var(--dsw-alias-label-tertiary);
+  cursor: not-allowed;
+}
+
+/* 「开始导出」那一行。 */
+.wl-xp-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding-top: 6px;
+  border-top: 1px solid var(--dsw-alias-border-l1);
+}
+
+.wl-xp-bar .wl-button {
+  align-self: auto;
+}
+
+.wl-xp-count {
+  color: var(--dsw-alias-label-primary);
+  font-size: 12px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.wl-xp-preview {
+  flex: 1 1 160px;
+  min-width: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 17px;
+  overflow-wrap: anywhere;
+}
+
+.wl-xp-note {
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 17px;
+  overflow-wrap: anywhere;
+}
+
+.wl-xp-note[data-running='true'],
+.wl-xp-note[data-rejected='true'] {
+  color: var(--dsw-alias-state-warn-primary);
+}
+
+/* 任务中心。 */
+.wl-xp-tasks {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.wl-xp-tasks-empty {
+  min-width: 0;
+}
+
+.wl-xp-task {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+.wl-xp-task-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.wl-xp-task-title {
+  color: var(--dsw-alias-label-primary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.wl-xp-task-state {
+  flex: none;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.wl-xp-task-state[data-tone='good'] {
+  color: var(--dsw-alias-state-success-primary);
+}
+
+.wl-xp-task-state[data-tone='bad'] {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.wl-xp-task-state[data-tone='busy'] {
+  color: var(--dsw-alias-brand-primary);
+}
+
+.wl-xp-task-bar {
+  height: 4px;
+  min-width: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-3);
+  overflow: hidden;
+}
+
+.wl-xp-task-fill {
+  display: block;
+  height: 100%;
+  background: var(--dsw-alias-brand-primary);
+}
+
+.wl-xp-task-current,
+.wl-xp-task-hint {
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 17px;
+  overflow-wrap: anywhere;
+}
+
+.wl-xp-task-error {
+  margin: 0;
+  color: var(--dsw-alias-state-error-primary);
+  font-size: 11px;
+  line-height: 17px;
+  overflow-wrap: anywhere;
+}
+
+.wl-xp-task-results {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0 0 0 12px;
+  min-width: 0;
+}
+
+.wl-xp-task-result {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+  line-height: 17px;
+  overflow-wrap: anywhere;
+}
+
+.wl-xp-task-result[data-state='failed'] {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.wl-xp-task-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.wl-xp-task-actions .wl-button {
+  align-self: auto;
+}
+
+.wl-xp-cell-range {
+  min-width: 44px;
+}
+
+/* 底部：导出目录在哪。 */
+.wl-xp-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding-top: 6px;
+  border-top: 1px solid var(--dsw-alias-border-l1);
+}
+
+.wl-xp-root {
+  flex: 1 1 200px;
+  min-width: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-family: var(--dsw-font-family);
+  font-size: 11px;
+  line-height: 17px;
+  overflow-wrap: anywhere;
+}
+
+/* ── 我的足迹 / 导出（Task 10、11 复原）：只补被覆盖掉的那两处容器 ─────────────────── */
+
+.wl-foot-calendar,
+.wl-foot-save {
+  min-width: 0;
+}
+
+.wl-foot-calendar .wl-foot-block-caption,
+.wl-foot-save .wl-foot-block-caption {
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 17px;
+  overflow-wrap: anywhere;
+}
+
+/* ---- 补：页面用到但 CSS 漏定义的两个类（并行追加时被覆盖） ---- */
+
+/* 资源浏览：网格/列表切换条。版式与分档条同一套胶囊，这里只补它自己的排布。 */
+.wl-res-views {
+  gap: 6px;
+}
+
+/* 用户画像：左列选中那一行。与 .wl-profile-row[data-selected] 同一套观感，
+   页面用的是类名开关而不是 data 属性，所以两条都要有。 */
+.wl-profile-row-on {
+  background: var(--dsw-alias-interactive-bg-hover);
+  box-shadow: inset 2px 0 0 var(--dsw-alias-border-selected);
+}
+
+/* 聊天分析页那几块的**容器**各一条规则（与 `-list` / `-row` 分开写）：
+ * 面板里的 `section` 默认没有间距，标题下面留一口气，两块宽的直方图也不许被压窄。 */
+.wl-analytics-ratio,
+.wl-analytics-hourly,
+.wl-analytics-weekday,
+.wl-analytics-self {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* 宽的那两张（每小时 / 星期几 / 每日强度）在面板里占满一行：父级是 flex 竖排，
+ * `width: 100%` 就够——不需要 grid 的跨列。 */
+.wl-analytics-hourly,
+.wl-analytics-weekday,
+.wl-analytics-self {
+  width: 100%;
 }

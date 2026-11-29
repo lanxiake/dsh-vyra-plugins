@@ -197,7 +197,12 @@ export function Component() {
   const [rawCustomMode, setCustomMode] = useState()
   const customMode = rawCustomMode === true
   const [tab, setTab] = useState('all')
+  // 读到的不是三档之一（`''` / `undefined` / 别的页面的值）时按「全部」算：
+  // `MEDIA_TABS.includes()` 已经在过滤里用了同一个判据，这里把它提到读值处——
+  // 于是「分档条选中哪一格」与「网格里画哪些」永远说的是同一件事。
+  const kindTab = MEDIA_TABS.includes(tab) ? tab : 'all'
   const [viewMode, setViewMode] = useState('grid')
+  const viewKind = MEDIA_VIEWS.includes(viewMode) ? viewMode : 'grid'
   /** 只看哪个会话（空串 = 全部）。WeFlow 的「联系人」下拉框。 */
   const [talker, setTalker] = useState('')
   const [rawTalkers, setTalkers] = useState()
@@ -216,11 +221,11 @@ export function Component() {
 
   const stream = useMediaStream(account.active, {
     range,
-    kind: tab === 'all' ? '' : tab,
+    kind: kindTab === 'all' ? '' : kindTab,
     talker,
   })
   // 只画**属于当前账号**的那一批（换号时上一号的结果一条都不留，见 `useMediaStream`）。
-  const items = filterByTab(itemsForAccount(stream.items, stream.account, account.active), tab)
+  const items = filterByTab(itemsForAccount(stream.items, stream.account, account.active), kindTab)
   const viewerKey = viewer.key
   const markedSet = new Set(marked)
 
@@ -432,7 +437,7 @@ export function Component() {
   const markedCount = items.filter((item) => markedSet.has(item.key)).length
   const activeDays = range.days ?? null
 
-  return h('div', { className: 'wl-resources', 'data-view': viewMode },
+  return h('div', { className: 'wl-resources', 'data-view': viewKind },
     h(AccountBar, {
       accounts: account.accounts,
       active: account.active,
@@ -440,8 +445,8 @@ export function Component() {
       onPick: account.pick,
     }),
     h('div', { className: 'wl-res-toolbar wl-res-toolbar-top' },
-      h(KindTabs, { active: tab, onPick: setTab }),
-      h(ViewSwitch, { active: viewMode, onPick: setViewMode }),
+      h(KindTabs, { active: kindTab, onPick: setTab }),
+      h(ViewSwitch, { active: viewKind, onPick: setViewMode }),
       h('span', { className: 'wl-res-selection', 'data-marked': String(markedCount) },
         markedCount > 0 ? `已选 ${markedCount} 条` : ''),
       h('button', {
@@ -477,7 +482,7 @@ export function Component() {
         onRetry: reloadTalkers,
       })),
     h(BatchLine, { batch, onDismiss: () => setBatch(INITIAL_BATCH) }),
-    h(SummarySlot, { stream, count, tab }),
+    h(SummarySlot, { stream, count, tab: kindTab }),
     h(SkippedLine, { scanned: stream.view?.scanned }),
     deleteState.error
       ? h(FailureReport, {
@@ -498,9 +503,9 @@ export function Component() {
         accountError: account.error,
         stream,
         items,
-        tab,
+        tab: kindTab,
         count,
-        viewMode,
+        viewMode: viewKind,
         marked: markedSet,
         selectedKey: viewerKey,
         onOpen: openViewer,

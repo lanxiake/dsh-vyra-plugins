@@ -295,25 +295,27 @@ export function QuickRangeBar({ now, endDay, activeDays, onPick }) {
  * 但它是**导出**的，所以两个写法都安全；统一用 `const` 免得再踩。
  */
 export const TalkerFilter = ({ status, rows, value, error, onPick, onRetry }) => {
-  if (status === 'error') {
+  // `rows` / `status` 一律先兜底：状态桩的槽位错位时它们可能是 `undefined`，而这一块
+  // 「读不到会话清单」本该是**最不容易崩**的那一块（它本来就是给失败准备的）。
+  const list = Array.isArray(rows) ? rows : []
+  const state = typeof status === 'string' ? status : 'idle'
+  if (state === 'error') {
     return h('span', { className: 'wl-res-filter-note', 'data-filter': 'talkers', role: 'status' },
       `读不到会话列表，只能看全部：${String(error?.message ?? error ?? '')}`.slice(0, 160),
       h('button', { type: 'button', className: 'wl-link', 'data-action': 'retry-talkers', onClick: onRetry }, '重试'))
   }
-  const options = status === 'ready' || rows.length > 0
-    ? rows
-    : []
+  const options = state === 'ready' || list.length > 0 ? list : []
   return h('label', { className: 'wl-toolbar-field wl-res-filter' },
     '会话',
     h('select', {
       className: 'wl-select wl-res-talker',
       'data-filter': 'talkers',
       'aria-label': '只看哪个会话',
-      disabled: status !== 'ready' && options.length === 0,
-      value: value || '',
+      disabled: state !== 'ready' && options.length === 0,
+      value: typeof value === 'string' ? value : '',
       onChange: (event) => onPick(event.target.value),
     },
-      h('option', { value: '' }, status === 'error' ? '全部会话（清单读不到）' : '全部会话'),
+      h('option', { value: '' }, state === 'error' ? '全部会话（清单读不到）' : '全部会话'),
       options.slice(0, 400).map((row) => h('option', {
         key: row.talker,
         value: row.talker,
