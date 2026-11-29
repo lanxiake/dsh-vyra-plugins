@@ -358,10 +358,12 @@ await (async () => {
   const { remote } = await mount({ sources: [], entries: [], seeded: false })
   const set = remote.calls.find(([name]) => name === 'setIndexes')
   assert.ok(set !== undefined, 'an unconfigured profile gets a source added')
-  // Veyra leads with the ghproxy mirror (reachable in CN without a GitHub
-  // detour), then the three verified format-1 catalogs, seeded once.
+  // Veyra leads with the GitHub Pages copy of the domestic edition — immediate
+  // on publish, and reachable in CN without a GitHub detour — then the three
+  // verified format-1 catalogs, seeded once. ghproxy is only a manual fallback
+  // inside the region list, never the source written into a fresh profile.
   assert.deepEqual(set[1], [
-    'https://ghproxy.net/https://raw.githubusercontent.com/lanxiake/dsh-vyra-plugins/master/docs/index.json',
+    'https://lanxiake.github.io/dsh-vyra-plugins/index.json',
     'https://cdn.jsdelivr.net/npm/dsh-plugin-catalog/index.json',
     'https://dshopen.org/index.json',
     'https://go.dshtui.com/market/index.json',

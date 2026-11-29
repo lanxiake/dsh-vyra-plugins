@@ -45,15 +45,16 @@ window.__ModuleLoader__.load({
      * region probe below chooses which edition the Host is configured with.
      */
     const VEYRA_DOMESTIC = [
-      'https://ghproxy.net/https://raw.githubusercontent.com/lanxiake/dsh-vyra-plugins/master/docs/index.json',
+      // 顺序按「发布后多快能看到新版本」排，而不是按速度：jsDelivr 对 `@master`
+      // 这种**分支引用**有 12 小时到 7 天的缓存，索引一更新用户反而看到旧版本
+      // 号。GitHub Pages 由 Actions 在索引变更后自动重新部署，所以即时生效的它
+      // 排第一——它同时决定自动模式写进 profile 的那条索引。
       HOME_SOURCE,
       'https://fastly.jsdelivr.net/gh/lanxiake/dsh-vyra-plugins@master/docs/index.json',
+      // ghproxy 长期不稳：2026-11 实测三次 HEAD 请求全部 15s 超时。它排第一时
+      // 自动模式会让刚装好的市场指向一个打不开的地址，所以只留末尾作手动兜底。
+      'https://ghproxy.net/https://raw.githubusercontent.com/lanxiake/dsh-vyra-plugins/master/docs/index.json',
     ]
-    // 顺序按「发布后多快能看到新版本」排，而不是按速度：
-    // jsDelivr 对 `@master` 这种**分支引用**有 12 小时到 7 天的缓存，索引一更新
-    // 用户反而看到旧版本号（市场里显示的版本会停在昨天）。所以即时生效的两个
-    // 排在前面——GitHub Pages 由 Actions 在索引变更后自动重新部署，raw 是直连。
-    // jsDelivr 留作最后的兜底：它快，只是可能旧。
     const VEYRA_OVERSEAS = [
       'https://lanxiake.github.io/dsh-vyra-plugins/index-github.json',
       'https://raw.githubusercontent.com/lanxiake/dsh-vyra-plugins/master/docs/index-github.json',
@@ -61,7 +62,15 @@ window.__ModuleLoader__.load({
     ]
     const VEYRA_SOURCES = [...VEYRA_DOMESTIC, ...VEYRA_OVERSEAS]
 
-    /** The first source of each region; the others are manual fallbacks. */
+    /**
+     * The first source of each region; the others are manual fallbacks.
+     *
+     * The order of each edition is 「发布后多快能看到新版本」, not speed: jsDelivr
+     * caches a branch reference (`@master`) for 12 hours to 7 days, so a freshly
+     * published index can still read as yesterday's version numbers. GitHub
+     * Pages redeploys from Actions as soon as the index changes, and raw is
+     * direct; jsDelivr stays as the last fallback — fast, but possibly old.
+     */
     function preferredVeyraSource(active) {
       return active === 'overseas' ? VEYRA_OVERSEAS[0] : VEYRA_DOMESTIC[0]
     }
@@ -653,6 +662,75 @@ window.__ModuleLoader__.load({
     function specPath(spec) {
       const match = /(?:[#&?]|\b)path:\/?([^&?#\s]+)/i.exec(String(spec ?? ''))
       return match === null ? '' : match[1].replace(/^\/+|\/+$/g, '').toLowerCase()
+    }
+
+    /**
+     * The parts of a Git install spec that identify the plugin, not the host.
+     *
+     * A spec is `<base>#<commit>&path:<dir>`. The base names one repository
+     * (`github:owner/repo`, or any URL with an optional `git+`), so it carries
+     * both the host and the owner — and a mirror's owner differs from the
+     * author's. The repository name and the `path:` directory are what stay
+     * the same across mirrors, so only those are kept for comparison.
+     *
+     * @param {string} spec - an install spec such as a saved dependency.
+     * @returns {{base: string, fragment: string, host: string, repo: string, path: string}|null}
+     *   the parts, or null when the spec is not a Git spec with a commit.
+     */
+    function gitSpecParts(spec) {
+      const text = String(spec ?? '').trim()
+      const hash = text.indexOf('#')
+      if (hash <= 0) return null
+      const base = text.slice(0, hash)
+      const fragment = text.slice(hash + 1)
+      const shorthand = /^github:([^/]+)\/([^/]+?)(?:\.git)?\/?$/i.exec(base)
+      let host = ''
+      let repo = ''
+      if (shorthand !== null) {
+        host = 'github.com'
+        repo = shorthand[2]
+      } else {
+        const url = /^(?:[a-z][a-z0-9+.-]*:\/\/)?([^/]+)\/(.+)$/i.exec(base)
+        if (url === null) return null
+        host = url[1].toLowerCase()
+        const segments = url[2].split('/').filter((part) => part !== '')
+        repo = segments.length === 0 ? '' : segments[segments.length - 1]
+      }
+      repo = repo.replace(/\.git$/i, '').toLowerCase()
+      if (host === '' || repo === '' || !host.includes('.') && host !== 'localhost') return null
+      return { base, fragment, host, repo, path: specPath(text) }
+    }
+
+    /**
+     * Point an update's spec at the host the installed copy came from.
+     *
+     * The Host's `updateBundle` compares the whole repository identity —
+     * host, owner/repository and `path:` directory — so a copy installed from
+     * a mirror (GitCode's owner account) can never be updated from an index
+     * that pins the author's GitHub repository, even though both name the same
+     * commit of the same plugin. The two indexes are generated from one
+     * manifest and each commit is pushed to every remote, so the same
+     * repository name plus the same directory is the same plugin; only the
+     * host and owner are interchangeable. The target's commit and directory
+     * are kept, so this still installs exactly the version the market showed.
+     *
+     * @param {string} spec - the spec the market listed for the update.
+     * @param {string} [installedSource] - the installed bundle's recorded source.
+     * @returns {string} the spec to send, unchanged unless it is provably the
+     *   same plugin on another host.
+     */
+    function alignUpdateSpec(spec, installedSource) {
+      const target = gitSpecParts(spec)
+      if (target === null) return spec
+      const origin = gitSpecParts(installedSource)
+      if (origin === null) return spec
+      // An empty directory is a whole-repository install: two such specs could
+      // be any package in it, so there is nothing to prove and no reason to risk it.
+      if (target.path === '' || origin.path === '') return spec
+      if (target.path !== origin.path) return spec
+      if (target.repo !== origin.repo) return spec
+      if (target.host === origin.host) return spec
+      return `${origin.base}#${target.fragment}`
     }
 
     /**
@@ -1452,7 +1530,12 @@ window.__ModuleLoader__.load({
             return { pass: true, result: installed }
           }
           answer = await remote.pluginManager.updateBundle(order.entry.name, order.version.version, {
-            spec: order.version.install.spec,
+            // The Host compares the update target's whole repository identity
+            // (host, owner and directory) with the installed copy's, so a copy
+            // installed from a mirror is refused an index that pins another
+            // host. Same repository name and same directory is the same plugin
+            // on any remote; the target commit is kept either way.
+            spec: alignUpdateSpec(order.version.install.spec, order.bundle?.source),
             requestId,
           })
         } else if (order.action === 'uninstall') {
@@ -4707,7 +4790,7 @@ window.__ModuleLoader__.load({
         compactCount, npmSpecName, specVersion, dshSoIndexUrlFrom, normalizeDshSo, dshSoPage, statsOfEntry, normalizeStats, marketSourceLabel,
         localizedValue, shortBundleName, bundleTitle, bundleDescription, visibility, region,
         pageCacheKey, cachedPage, rememberPage, pageCache,
-        parseRepoRef, specPath, buildBundleIndex, AGENT_HINTS, QUEUE_AUTO_OPEN, ZH, EN,
+        parseRepoRef, specPath, buildBundleIndex, alignUpdateSpec, gitSpecParts, AGENT_HINTS, QUEUE_AUTO_OPEN, ZH, EN,
         searchTerms, hasCjk, descriptionSource, dshSoScore, compareVersions, parseVersion,
       },
       inject: ['slots', 'locale', 'remote', 'remote.pluginMarket', 'remote.pluginManager'],
