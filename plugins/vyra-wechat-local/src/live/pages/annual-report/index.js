@@ -1,4 +1,4 @@
-// 年度报告页（`annual-report`）：选一年 → 一屏数字；或选一个人 → 我和 TA 的一年。
+﻿// 年度报告页（`annual-report`）：选一年 → 一屏数字；或选一个人 → 我和 TA 的一年。
 //
 // ## 结构
 //
@@ -177,7 +177,11 @@ export function Component() {
     setYears(INITIAL_YEARS)
     setPicker(INITIAL_PICKER)
   }, [])
-  useResetOnAccount(active, state.view || years.rows.length > 0 ? true : null, resetOnAccount)
+  // 这里只读 `years.rows.length`——**不 bare 读**：`state.view` 可能是一个「有值但不是对象」
+  // 的槽位（状态桩错位时就是），而 `years` 也可能还没设过。两处都先兜一层，页面不会因为
+  // 「换号判定」这一步白屏（真 React 里它们本来就是 `INITIAL_*`，这一层只是把不变量写明）。
+  const hasYears = Array.isArray(years?.rows) && years.rows.length > 0
+  useResetOnAccount(active, state?.view || hasYears ? true : null, resetOnAccount)
 
   /**
    * 年份表：**渐进**。进来先读缓存（`reports.years` 的 `refresh: false`），有就同步画出来；
@@ -333,7 +337,7 @@ export function Component() {
     active
       ? h('div', { className: 'wl-res-toolbar wl-annual-toolbar' },
         h(YearPicker, {
-          rows: years.rows,
+          rows: hasYears ? years.rows : [],
           active: state.view?.year ?? null,
           onPick: pickYear,
         }),
@@ -389,7 +393,7 @@ export function Component() {
               : h('div', { className: 'wl-res-empty', 'data-reason': 'welcome' },
                 h(EmptyState, {
                   text: '选一年，看看那一年。',
-                  hint: years.rows.length > 0
+                  hint: hasYears
                     ? '点上面的年份就开始算；想看和某个人的对比，点「双人报告」。'
                     : `这台机器上知道 ${yearOptions([], { now })[0].year} 年——点它就开始算。`,
                 }))))

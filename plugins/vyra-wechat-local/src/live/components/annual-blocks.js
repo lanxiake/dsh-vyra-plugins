@@ -143,6 +143,186 @@ export function HonestyBlock({ view }) {
     cacheError ? h('p', { className: 'wl-chart-caption' }, `这次算出来了，但没存下来（${cacheError}）。`) : null)
 }
 
+// ---------------------------------------------------------------------------
+// WeFlow 的那几张「这一年的数字」（Task 9 对齐）
+//
+// WeFlow 的年度报告是一页一页翻的场景卡片。面板里不是那个载体，但那些**数字本身**值得留下，
+// 而且比散文式的一句话更耐读：
+//
+//   这一年一共 / 我发的 / 对方发的 / 有几天聊过（活跃天数）
+//   聊得最多的那一个月、最活跃的那一天、最常聊的那个钟点
+//   最长连续聊了几天
+//
+// 几条规矩（与这一页文件头那三条同源）：
+//
+//   1. **不知道就不报数**：`total: null` 那一格画「—」，不是「0」。
+//   2. **没有那份分桶就不猜**：`byHour` 全 0（老缓存 / 这一版没给）时，钟点那一格画「—」，
+//      **不**说「凌晨 0 点最热闹」。
+//   3. **热力图上「最多的一天」与「最忙的月份」同源**：都在 `busiestDay` / `monthCounts`
+//      上取，页面上不会出现两个「最多」互相打架。
+// ---------------------------------------------------------------------------
+
+/** 活跃天数：`byDay` 里条数 > 0 的那几天（缺的日子根本没进数组，所以不必补 0）。 */
+const activeDayCount = (view) => (Array.isArray(view?.byDay) ? view.byDay : [])
+  .filter((row) => row && Number.isSafeInteger(row.count) && row.count > 0).length
+
+/** 「最忙的月份」：与 `monthCounts()` 同一个口径（它已经把 `known` 标好了）。 */
+const busiestMonth = (view) => {
+  let best = null
+  for (const row of monthCounts(view)) {
+    if (!row.known || row.count <= 0) continue
+    if (!best || row.count > best.count) best = row
+  }
+  return best
+}
+
+/** 「最常聊的钟点」：`byHour` 全 0 时返回 `null`（没有这份数据，不是「凌晨最忙」）。 */
+const busiestHour = (view) => {
+  const hours = Array.isArray(view?.byHour) ? view.byHour : []
+  let best = null
+  for (let hour = 0; hour < hours.length; hour += 1) {
+    const count = Number(hours[hour]) || 0
+    if (count > 0 && (!best || count > best.count)) best = { hour, count }
+  }
+  return best
+}
+
+/**
+ * 一屏数字卡（落到面板上就是一行 4~5 张）。
+ *
+ * @param {object} props
+ * @param {object} props.view 单人 / 双人的那一份 view（双人时 `total` 缺省只有 `byDay`）
+ * @param {object} [props.summary] 双人报告的 `dualSummary()`（有就用它的两个数）
+ */
+export function AnnualHighlights({ view, summary }) {
+  const month = busiestMonth(view)
+  const day = busiestDay(view?.byDay)
+  const hour = busiestHour(view)
+  const days = activeDayCount(view)
+  const mine = summary?.aCount ?? view?.mine
+  const theirs = summary?.bCount ?? view?.theirs
+  const cards = [
+    {
+      key: 'total',
+      label: '这一年一共',
+      value: Number.isSafeInteger(view?.total) ? String(view.total) : '—',
+      tone: Number.isSafeInteger(view?.total) ? 'normal' : 'unknown',
+    },
+    { key: 'mine', label: '我发的', value: Number.isSafeInteger(mine) ? String(mine) : '—', tone: Number.isSafeInteger(mine) ? 'normal' : 'unknown' },
+    { key: 'theirs', label: '对方发的', value: Number.isSafeInteger(theirs) ? String(theirs) : '—', tone: Number.isSafeInteger(theirs) ? 'normal' : 'unknown' },
+    { key: 'days', label: '有几天聊过', value: days > 0 ? String(days) : '—', tone: days > 0 ? 'normal' : 'unknown' },
+    {
+      key: 'month',
+      label: '最热闹的月份',
+      value: month ? `${month.month} 月` : '—',
+      hint: month ? `${month.count} 条` : '',
+      tone: month ? 'normal' : 'unknown',
+    },
+    {
+      key: 'day',
+      label: '最活跃的一天',
+      value: day ? day.key.slice(5).replace('-', '/') : '—',
+      hint: day ? `${day.count} 条` : '',
+      tone: day ? 'normal' : 'unknown',
+    },
+    {
+      key: 'hour',
+      label: '最常聊的钟点',
+      value: hour ? `${String(hour.hour).padStart(2, '0')}:00` : '—',
+      hint: hour ? `${hour.count} 条` : '',
+      tone: hour ? 'normal' : 'unknown',
+    },
+    {
+      key: 'streak',
+      label: '最长的连续',
+      value: view?.longestStreak && view.longestStreak.days > 0 ? `${view.longestStreak.days} 天` : '—',
+      tone: view?.longestStreak && view.longestStreak.days > 0 ? 'normal' : 'unknown',
+    },
+  ]
+  return h('div', {
+    className: 'wl-annual-highlights',
+    'data-unknown-total': Number.isSafeInteger(view?.total) ? undefined : 'true',
+  },
+    cards.map((card) => h('div', {
+      key: card.key,
+      className: 'wl-annual-highlight',
+      'data-card': card.key,
+      'data-tone': card.tone,
+    },
+      h('span', { className: 'wl-annual-highlight-value' }, card.value),
+      h('span', { className: 'wl-annual-highlight-label' }, card.label),
+      card.hint ? h('span', { className: 'wl-annual-highlight-hint' }, card.hint) : null)))
+}
+
+/** 每小时的分布（WeFlow 的场景卡里有「深夜」这一页；这里画成一张表，**不**再画一张柱图）。
+ *
+ * 为什么是表而不是第二、第三张柱图：这一页已经有一张「每月聊了多少」的柱图（那是主体），
+ * 再叠两张柱子会让一屏里全是同一种图形、反而看不出差别；而「几点最热闹」本来就是一个
+ * 前几名的问题——列前 5 名就够读，也用不着 24 格的横轴。
+ */
+export function HourlyBlock({ view }) {
+  const hours = Array.isArray(view?.byHour) ? view.byHour : []
+  const total = hours.reduce((sum, count) => sum + (Number(count) || 0), 0)
+  if (total === 0) return null
+  const ranked = hours
+    .map((count, hour) => ({ hour, count: Number(count) || 0 }))
+    .filter((row) => row.count > 0)
+    .sort((a, b) => b.count - a.count || a.hour - b.hour)
+    .slice(0, 5)
+  const top = ranked[0]?.count || 1
+  return h(Block, {
+    title: '一天里什么时候最热闹',
+    caption: `最常是 ${String(ranked[0].hour).padStart(2, '0')}:00 前后（${ranked[0].count} 条）`,
+    className: 'wl-annual-hours',
+  },
+    h('ol', { className: 'wl-annual-hours-list' },
+      ranked.map((row) => h('li', {
+        key: row.hour,
+        className: 'wl-annual-hours-row',
+        'data-hour': String(row.hour),
+        'data-count': String(row.count),
+      },
+        h('span', { className: 'wl-annual-hours-label' }, `${String(row.hour).padStart(2, '0')}:00`),
+        h('span', { className: 'wl-annual-hours-bar', 'aria-hidden': 'true' },
+          h('span', {
+            className: 'wl-annual-hours-fill',
+            style: { width: `${Math.max(2, Math.round((row.count / top) * 100))}%` },
+          })),
+        h('span', { className: 'wl-annual-hours-count' }, String(row.count))))))
+}
+
+/** 一周七天的分布：哪几天话最多（同样是一张表，理由同上）。 */
+export function WeekdayBlock({ view }) {
+  const counts = Array.isArray(view?.byWeekday) ? view.byWeekday : []
+  const total = counts.reduce((sum, count) => sum + (Number(count) || 0), 0)
+  if (total === 0) return null
+  const labels = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
+  const ranked = counts
+    .map((count, index) => ({ index, count: Number(count) || 0 }))
+    .filter((row) => row.count > 0)
+    .sort((a, b) => b.count - a.count || a.index - b.index)
+  const top = ranked[0]?.count || 1
+  return h(Block, {
+    title: '一周里哪几天话多',
+    caption: `${labels[ranked[0].index]}最多（${ranked[0].count} 条）`,
+    className: 'wl-annual-weekday',
+  },
+    h('ol', { className: 'wl-annual-hours-list' },
+      ranked.map((row) => h('li', {
+        key: row.index,
+        className: 'wl-annual-hours-row',
+        'data-weekday': labels[row.index],
+        'data-count': String(row.count),
+      },
+        h('span', { className: 'wl-annual-hours-label' }, labels[row.index] ?? String(row.index)),
+        h('span', { className: 'wl-annual-hours-bar', 'aria-hidden': 'true' },
+          h('span', {
+            className: 'wl-annual-hours-fill',
+            style: { width: `${Math.max(2, Math.round((row.count / top) * 100))}%` },
+          })),
+        h('span', { className: 'wl-annual-hours-count' }, String(row.count))))))
+}
+
 /**
  * 单人报告的一屏。
  *
@@ -156,8 +336,12 @@ export function HonestyBlock({ view }) {
 export function AnnualBody({ view, onExport, busy, chart }) {
   return h('div', { className: 'wl-annual-body', 'data-report': 'annual', 'data-year': String(view?.year ?? '') },
     h(YearHeadline, { view }),
+    // 一屏数字（WeFlow 的场景卡里那些数字）：先回答「这一年有多少」。
+    h(AnnualHighlights, { view }),
     h(Heatmap, { byDay: view.byDay, year: view.year }),
     h(MonthBlock, { view, chart }),
+    h(HourlyBlock, { view }),
+    h(WeekdayBlock, { view }),
     h(WordBlock, {
       view,
       leftLabel: '我',
@@ -208,7 +392,11 @@ export function DualBody({ view, summary, onExport, busy, chart }) {
         h('span', { className: 'wl-annual-dual-value' }, theirs === null ? '—' : String(theirs)),
         h('span', { className: 'wl-annual-dual-label' }, other))),
     h('p', { className: 'wl-annual-dual-line', 'data-tone': line.tone }, line.text),
+    // 双人也给一屏数字：两个大数已经在上面，这里给「这一年一共 / 有几天聊过 / 最热闹的月…」。
+    h(AnnualHighlights, { view, summary }),
     h(Heatmap, { byDay: view.byDay, year: view.year }),
+    h(HourlyBlock, { view }),
+    h(WeekdayBlock, { view }),
     h(WordBlock, {
       view,
       leftLabel: '我',
@@ -243,4 +431,9 @@ export const ANNUAL_TEST_HOOKS = Object.freeze({
   Heatmap,
   WordCloud,
   Block,
+  /** 一屏数字（WeFlow 的场景卡）。 */
+  AnnualHighlights,
+  /** 每小时 / 星期几的分布。 */
+  HourlyBlock,
+  WeekdayBlock,
 })
