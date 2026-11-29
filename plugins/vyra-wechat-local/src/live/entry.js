@@ -100,24 +100,62 @@ const plugin = {
   }),
   apply(ctx) {
     const disposers = []
-    const track = (fn) => {
-      const dispose = fn()
-      if (typeof dispose === 'function') disposers.push(dispose)
+    /**
+     * 登记一个座位；**一个座位失败不许连累其它座位**。
+     *
+     * 这些 `inject` 是**同步**调用的：它一抛，`apply` 当场中断，后面所有座位都注册不上。
+     * 于是一个座位（比如某个宿主版本没有 `shell.overlay`）会让整页消失，而控制台只留一行
+     * 「loading」——这次装进真客户端就是这种形状，查了很久才确定是这里。
+     *
+     * 失败**不吞**：打一行带座位名的 error，方便定位；但继续登记下一个。
+     */
+    const track = (fn, seat = '') => {
+      try {
+        const dispose = fn()
+        if (typeof dispose === 'function') disposers.push(dispose)
+      } catch (err) {
+        console.error(`[wechat-live] 座位${seat ? `「${seat}」` : ''}登记失败（其余照常）:`, err?.message ?? err)
+      }
     }
 
     // 宿主没给 `effect` 时（老版本）也照常挂样式：宁可留一份，也别让面板没样式。
-    if (typeof ctx.effect === 'function') ctx.effect(installStyles, STYLE_ID)
-    else track(installStyles)
+    //
+    // **样式挂不上不能连累座位**（这次装进真客户端才踩到）：`ctx.effect()` 会把回调立刻跑一遍，
+    // 而 `installStyles` 写的是 593KB 的 CSS。它一抛（浏览器拒绝注入、`head` 还没建好、
+    // 或者 `effect` 本身对返回值有要求），后面五个座位就一个都登记不上——用户看到的
+    // 就是「侧栏没有这一项」，而控制台只有一行 loading，看不出是样式的问题。
+    // 所以：样式失败只记一笔，座位照常登记。
+    const watchStyles = () => {
+      const install = () => {
+        try {
+          return installStyles()
+        } catch (err) {
+          console.error('[wechat-live] 样式注入失败（不影响面板）:', err?.message ?? err)
+          return () => {}
+        }
+      }
+      return install()
+    }
+    if (typeof ctx.effect === 'function') {
+      try {
+        ctx.effect(watchStyles, STYLE_ID)
+      } catch (err) {
+        console.error('[wechat-live] ctx.effect 失败，改用直接挂样式:', err?.message ?? err)
+        track(watchStyles)
+      }
+    } else {
+      track(watchStyles)
+    }
 
     // ---- 「PC微信」设置页（两个座位，原有行为不变） ----
     track(() => ctx.slots.inject('settings.section', () => ctx.slots.register(
       { name: 'settings.section', id: 'wechat-local', order: 41, label: 'PC微信' },
       WechatPage,
-    )))
+    )), 'settings.section')
     track(() => ctx.slots.inject('settings.section.icon', () => ctx.slots.register(
       { name: 'settings.section.icon', id: 'wechat-local' },
       ChatIcon,
-    )))
+    )), 'settings.section.icon')
 
     // ---- 「打开微信 Live」：设置页的跳转只能走宿主 ----
     //

@@ -9993,10 +9993,15 @@ function registerLive(ctx, track) {
   let disposeSeat = null;
   const sidebarSeat = (enabled) => {
     if (enabled && disposeSeat === null) {
-      disposeSeat = ctx.slots.inject("sidebar.panellist", () => ctx.slots.register(
-        { name: "sidebar.panellist", id: LIVE_ID, order: 70, label: () => "\u5FAE\u4FE1 Live" },
-        LiveIcon
-      ));
+      try {
+        disposeSeat = ctx.slots.inject("sidebar.panellist", () => ctx.slots.register(
+          { name: "sidebar.panellist", id: LIVE_ID, order: 70, label: () => "\u5FAE\u4FE1 Live" },
+          LiveIcon
+        ));
+      } catch (err) {
+        disposeSeat = null;
+        console.error("[wechat-live] \u4FA7\u680F\u90A3\u4E00\u884C\u6302\u4E0D\u4E0A:", err?.message ?? err);
+      }
     } else if (!enabled && disposeSeat !== null) {
       const dispose = disposeSeat;
       disposeSeat = null;
@@ -10008,11 +10013,11 @@ function registerLive(ctx, track) {
   track(() => ctx.slots.inject("main", () => ctx.slots.register(
     { name: "main", key: LIVE_ID },
     LiveApp
-  )));
+  )), "main");
   track(() => ctx.slots.inject("shell.overlay", () => ctx.slots.register(
     { name: "shell.overlay", id: THEATER_ID },
     LiveTheater
-  )));
+  )), "shell.overlay");
 }
 
 // src/settings/index.js
@@ -11591,20 +11596,44 @@ var plugin = {
   }),
   apply(ctx) {
     const disposers = [];
-    const track = (fn) => {
-      const dispose = fn();
-      if (typeof dispose === "function") disposers.push(dispose);
+    const track = (fn, seat = "") => {
+      try {
+        const dispose = fn();
+        if (typeof dispose === "function") disposers.push(dispose);
+      } catch (err) {
+        console.error(`[wechat-live] \u5EA7\u4F4D${seat ? `\u300C${seat}\u300D` : ""}\u767B\u8BB0\u5931\u8D25\uFF08\u5176\u4F59\u7167\u5E38\uFF09:`, err?.message ?? err);
+      }
     };
-    if (typeof ctx.effect === "function") ctx.effect(installStyles, STYLE_ID);
-    else track(installStyles);
+    const watchStyles = () => {
+      const install = () => {
+        try {
+          return installStyles();
+        } catch (err) {
+          console.error("[wechat-live] \u6837\u5F0F\u6CE8\u5165\u5931\u8D25\uFF08\u4E0D\u5F71\u54CD\u9762\u677F\uFF09:", err?.message ?? err);
+          return () => {
+          };
+        }
+      };
+      return install();
+    };
+    if (typeof ctx.effect === "function") {
+      try {
+        ctx.effect(watchStyles, STYLE_ID);
+      } catch (err) {
+        console.error("[wechat-live] ctx.effect \u5931\u8D25\uFF0C\u6539\u7528\u76F4\u63A5\u6302\u6837\u5F0F:", err?.message ?? err);
+        track(watchStyles);
+      }
+    } else {
+      track(watchStyles);
+    }
     track(() => ctx.slots.inject("settings.section", () => ctx.slots.register(
       { name: "settings.section", id: "wechat-local", order: 41, label: "PC\u5FAE\u4FE1" },
       WechatPage
-    )));
+    )), "settings.section");
     track(() => ctx.slots.inject("settings.section.icon", () => ctx.slots.register(
       { name: "settings.section.icon", id: "wechat-local" },
       ChatIcon
-    )));
+    )), "settings.section.icon");
     if (ctx.layout && typeof ctx.layout.selectPanel === "function") {
       disposers.push(registerOpenLive((panel) => ctx.layout.selectPanel(panel)));
     }

@@ -40,10 +40,18 @@ export function registerLive(ctx, track) {
   let disposeSeat = null
   const sidebarSeat = (enabled) => {
     if (enabled && disposeSeat === null) {
-      disposeSeat = ctx.slots.inject('sidebar.panellist', () => ctx.slots.register(
-        { name: 'sidebar.panellist', id: LIVE_ID, order: 70, label: () => '微信 Live' },
-        LiveIcon,
-      ))
+      // 这个回调是**异步**来的（设置读回来才叫），不在 `apply` 的栈上：这里一抛，
+      // 用户看到的就是「设置里开关是开的，侧栏却没有那一行」，控制台不会指出是谁。
+      // 所以自己接住并说清楚失败的是哪一行；`main` / `shell.overlay` 在 `apply` 里已经挂好，不受影响。
+      try {
+        disposeSeat = ctx.slots.inject('sidebar.panellist', () => ctx.slots.register(
+          { name: 'sidebar.panellist', id: LIVE_ID, order: 70, label: () => '微信 Live' },
+          LiveIcon,
+        ))
+      } catch (err) {
+        disposeSeat = null
+        console.error('[wechat-live] 侧栏那一行挂不上:', err?.message ?? err)
+      }
     } else if (!enabled && disposeSeat !== null) {
       const dispose = disposeSeat
       disposeSeat = null
@@ -57,11 +65,11 @@ export function registerLive(ctx, track) {
   track(() => ctx.slots.inject('main', () => ctx.slots.register(
     { name: 'main', key: LIVE_ID },
     LiveApp,
-  )))
+  )), 'main')
 
   // 平时渲染 `null`；内容由 `shell/theater.js` 的 `openTheater()` 挂上来。
   track(() => ctx.slots.inject('shell.overlay', () => ctx.slots.register(
     { name: 'shell.overlay', id: THEATER_ID },
     LiveTheater,
-  )))
+  )), 'shell.overlay')
 }
