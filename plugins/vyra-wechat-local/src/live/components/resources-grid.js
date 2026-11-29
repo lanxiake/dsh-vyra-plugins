@@ -1,4 +1,4 @@
-// 资源浏览页的两块**共用件**：时间范围的控件、以及「流」本身（状态 + 网格）。
+// 资源浏览页的两块**共用件**：时间范围的控件、以及「流」本身（状态 + 网格 / 列表）。
 //
 // 为什么不直接写在页面里：页面（`src/live/pages/resources/index.js`）负责把控件、网格、
 // 查看器拼起来；而「换范围 / 换分档 / 删掉一条之后要不要重查」这些规矩只能有**一份**。
@@ -7,6 +7,8 @@
 //   useMediaStream(account, query)   数据：`media.index` + 删除一条 + 重试
 //   TimeRangePicker({ … })           控件：今天 / 近 7 天 / 近 30 天 / 自定义 + 两个日期
 //   MediaGrid({ … })                 网格：图片是 <img>、视频是「有播放符的瓦片」
+//   MediaList({ … })                 列表：一行一条（与网格同一批条目，换一种读法）
+//   MediaBody({ … })                 按状态挑一种画法（失败不伪装成空的唯一落点）
 //
 // 三条不能踩的线（与 `lib/live/resources.js` 文件头那四条配套，一在判定、一在画）：
 //
@@ -14,13 +16,22 @@
 //   2. **删一条之后不整页重查**：`media.delete` 成功就从手上那一份里摘掉——重查一次会
 //      让「共几条」这句悄悄变少，而用户只删了一条。`removed: false`（本来就没有）也摘掉：
 //      既然磁盘上没有，它就不该再出现在「本机有的媒体」里。
-//   3. **网格用DOM顺序 = 时间顺序**（侧车已经按时间倒序给），不在这里再排一遍。
+//   3. **DOM 顺序 = 时间顺序**（侧车已经按时间倒序给），不在这里再排一遍。
+//
+// 对齐 WeFlow `ResourcesPage`（Task 7）之后多出来的三样东西，都只在这一层：
+//
+//   * **会话筛选**（`FilterBar` 里的下拉框）：会话清单来自会话列表（`sessions.list`），
+//     **读不到就只说读不到**，不给一个空下拉框冒充「没有会话」；
+//   * **多选 + 批量删缓存**：勾选只存在页面上，一条一条真的发 `media.delete`，
+//     结果按「删掉 / 本来就没有 / 失败」分开数——三种结局不许合并成一句「完成」；
+//   * **网格 / 列表两种视图**：同一批条目、同一套动作，只是排法不同。
 import { h, useCallback, useEffect, useState } from '../react.js'
 import * as api from '../api.js'
 import { mediaUrl } from '../media-url.js'
 import {
   PRESET_LABELS,
   RANGE_PRESETS,
+  resolveRange,
 } from '../../../lib/live/time-range.js'
 import {
   EMPTY_COPY,
@@ -39,14 +50,18 @@ export const PAGE_SIZE = 120
 /** 网格的状态：`{ status, items, view, error, account }`。`view` 是侧车那份（含 total / scanned）。 */
 const INITIAL_STREAM = { status: 'idle', items: [], view: null, error: null, account: null }
 
+/** 两种排法（与 WeFlow 的网格 / 列表一致）。 */
+export const MEDIA_VIEWS = ['grid', 'list']
+export const MEDIA_VIEW_LABELS = { grid: '网格', list: '列表' }
+
 /**
- * 一次「媒体流」的查询：范围（秒，闭区间）+ 分档（`all` / `image` / `video`）。
+ * 一次「媒体流」的查询：范围（秒，闭区间）+ 分档（`all` / `image` / `video`）+ 可选会话。
  *
  * @typedef {{ start: number, end: number, preset: string, startDay: string, endDay: string }} RangeQuery
  */
 
 /**
- * 媒体流。`query` 变了就重查（时间范围、分档都算变）；`reload()` 是「重试」。
+ * 媒体流。`query` 变了就重查（时间范围、分档、会话都算变）；`reload()` 是「重试」。
  *
  * **在途请求换代**（与通讯录页同一套）：切得快时，晚到的旧结果不能覆盖新的——
  * 否则用户点了「近 7 天」，屏幕上是「今天」的数据。
@@ -60,8 +75,11 @@ const INITIAL_STREAM = { status: 'idle', items: [], view: null, error: null, acc
  * 两条都在，是因为它们防的不是同一件事：① 让状态回到干净，② 让「干净」这件事在渲染时
  * 就能验证。
  *
+ * `talker` 给了就只查那一个会话（WeFlow 的「联系人」下拉框）。它进了请求而不是在页面里筛：
+ * 在页面里筛意味着「切到某个群」时拿到的仍然是全库那 120 条里碰巧属于它的几条。
+ *
  * @param {string|null} account
- * @param {{ range: RangeQuery|null, kind: '' | 'image' | 'video' }} query
+ * @param {{ range: RangeQuery|null, kind: '' | 'image' | 'video', talker?: string }} query
  *   `kind: ''` = 两种都要（侧车按缺省处理，请求里不带这个键）
  */
 export function useMediaStream(account, query) {
@@ -75,6 +93,7 @@ export function useMediaStream(account, query) {
 
   const range = query?.range ?? null
   const kind = query?.kind ?? ''
+  const talker = query?.talker ?? ''
   const start = range?.start ?? null
   const end = range?.end ?? null
 
@@ -94,6 +113,7 @@ export function useMediaStream(account, query) {
           since: start,
           until: end,
           limit: PAGE_SIZE,
+          talker: talker || undefined,
           signal: controller.signal,
         })
         if (controller.signal.aborted || mine !== generation.current) return
@@ -106,7 +126,7 @@ export function useMediaStream(account, query) {
       }
     })()
     return () => controller.abort()
-  }, [account, start, end, kind, reloadAt])
+  }, [account, start, end, kind, talker, reloadAt])
 
   const reload = useCallback(() => setReloadAt((at) => at + 1), [])
 
@@ -214,12 +234,102 @@ export function TimeRangePicker({ preset, customMode, custom, onPreset, onCustom
 }
 
 /**
+ * 「快捷范围」：WeFlow 工具栏上那一排 `1天 / 1周 / 1月 / 3月 / 1年`。
+ *
+ * 与 `TimeRangePicker` 的 preset **不是一回事**：那一排是 `time-range.js` 的四个**档**
+ * （今天 / 近 7 天 / 近 30 天 / 自定义），这里的按钮是**换算成「自定义」范围**去查的——
+ * 侧车只认秒数，90 天与 365 天都只能是「从哪天到哪天」。
+ *
+ * 为什么不用 `resolveRange(…, 'custom')` 算：它会走上限判定（`MAX_RANGE_DAYS`），
+ * 而这里的每一档都比上限小；直接用 `resolveRange('custom')` 反而让「1 年」与「自定义」
+ * 走到同一条错误路径上。所以：把日期算好，再交给同一个 `resolveRange`——
+ * **日界只有一份**（`time-range.js`），这里只负责「今天是哪天、往回数几天」。
+ *
+ * @param {object} props
+ * @param {number} props.now 页面挂载时取的「现在」（毫秒）
+ * @param {string} props.startDay 当前生效范围的开始日
+ * @param {string} props.endDay 当前生效范围的结束日
+ * @param {(range: object) => void} props.onPick 选了一个快捷范围（给的是 `resolveRange` 的产物）
+ */
+export const QUICK_RANGES = Object.freeze([
+  { key: '1d', label: '今天', days: 1 },
+  { key: '7d', label: '近 7 天', days: 7 },
+  { key: '1m', label: '近 30 天', days: 30 },
+  { key: '3m', label: '近 3 个月', days: 90 },
+  { key: '1y', label: '近 1 年', days: 365 },
+])
+
+/** `'2026-01-15'` － n 天（纯日历算术，不碰时区：日界由 `time-range.js` 算）。 */
+export function shiftDayText(day, offset) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(String(day ?? ''))
+  if (!match) return ''
+  const base = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+  const next = new Date(base + offset * 86_400_000)
+  return `${String(next.getUTCFullYear()).padStart(4, '0')}-${String(next.getUTCMonth() + 1).padStart(2, '0')}-${String(next.getUTCDate()).padStart(2, '0')}`
+}
+
+export function QuickRangeBar({ now, endDay, activeDays, onPick }) {
+  const last = endDay || resolveRange('today', { now }).endDay
+  return h('div', { className: 'wl-res-quick', role: 'group', 'aria-label': '快捷时间范围' },
+    QUICK_RANGES.map((entry) => h('button', {
+      key: entry.key,
+      type: 'button',
+      className: 'wl-chip wl-res-quick-chip',
+      'data-quick': entry.key,
+      'aria-pressed': activeDays === entry.days ? 'true' : 'false',
+      onClick: () => {
+        onPick(resolveRange('custom', {
+          now,
+          customStart: shiftDayText(last, -(entry.days - 1)),
+          customEnd: last,
+        }))
+      },
+    }, entry.label)))
+}
+
+/**
+ * 会话筛选（WeFlow 的「联系人」下拉框）。`rows` 是会话列表；`status` 为 `error` 时
+ * **只说读不到**并给重试——不给一个只剩「全部会话」的下拉框（那会被读成「没有会话」）。
+ *
+ * 写成 `const`（本仓库的坑：块注释紧贴非导出 `function` 会让组件被静默求值），
+ * 但它是**导出**的，所以两个写法都安全；统一用 `const` 免得再踩。
+ */
+export const TalkerFilter = ({ status, rows, value, error, onPick, onRetry }) => {
+  if (status === 'error') {
+    return h('span', { className: 'wl-res-filter-note', 'data-filter': 'talkers', role: 'status' },
+      `读不到会话列表，只能看全部：${String(error?.message ?? error ?? '')}`.slice(0, 160),
+      h('button', { type: 'button', className: 'wl-link', 'data-action': 'retry-talkers', onClick: onRetry }, '重试'))
+  }
+  const options = status === 'ready' || rows.length > 0
+    ? rows
+    : []
+  return h('label', { className: 'wl-toolbar-field wl-res-filter' },
+    '会话',
+    h('select', {
+      className: 'wl-select wl-res-talker',
+      'data-filter': 'talkers',
+      'aria-label': '只看哪个会话',
+      disabled: status !== 'ready' && options.length === 0,
+      value: value || '',
+      onChange: (event) => onPick(event.target.value),
+    },
+      h('option', { value: '' }, status === 'error' ? '全部会话（清单读不到）' : '全部会话'),
+      options.slice(0, 400).map((row) => h('option', {
+        key: row.talker,
+        value: row.talker,
+      }, `${String(row.name || row.talker)}${Number(row.count) > 0 ? `（${row.count}）` : ''}`))))
+}
+
+/**
  * 一块缩略图瓦片。**视频瓦片必须一眼看出是视频**：不加载视频字节（`preload` 一个几十兆的
  * mp4 只为拿一帧不值得），画一个底色 + 一个播放符 + 「视频」两个字。
  *
  * `data-media-kind` 是渲染冒烟与样式共用的钩子。
+ *
+ * 「结果」那一个槽（`outcome`）是批量删之后的一句结论：删掉了 / 本来就没有 / 没删掉。
+ * 它只在一行上说一次，不在每块瓦片上重复。
  */
-export function MediaTile({ item, account, selected, onOpen, onJump, onDelete, deleting }) {
+export function MediaTile({ item, account, selected, marked, outcome, onOpen, onJump, onDelete, onToggle, deleting }) {
   const url = mediaUrl({ account, talker: item.talker, localId: item.localId, time: item.time }, item.kind)
   const line = `${item.name} · ${item.dayLabel} ${item.timeLabel}`
   return h('div', {
@@ -227,6 +337,7 @@ export function MediaTile({ item, account, selected, onOpen, onJump, onDelete, d
     'data-media-kind': item.kind,
     'data-media-key': item.key,
     'data-selected': selected ? 'true' : undefined,
+    'data-marked': marked ? 'true' : undefined,
   },
     h('button', {
       type: 'button',
@@ -245,6 +356,15 @@ export function MediaTile({ item, account, selected, onOpen, onJump, onDelete, d
           loading: 'lazy',
         }),
       item.kind === 'video' ? h('span', { className: 'wl-res-kind' }, '视频') : null),
+    // 多选：一个复选框（WeFlow 是点信息条切换选中；这里用真的 checkbox，键盘也点得到）。
+    h('label', { className: 'wl-res-pick', title: marked ? '取消选中' : '选中这一条（可批量删缓存）' },
+      h('input', {
+        type: 'checkbox',
+        'data-action': 'toggle',
+        checked: marked === true,
+        'aria-label': `选中「${line}」`,
+        onChange: () => onToggle(item),
+      })),
     h('div', { className: 'wl-res-actions' },
       h('button', {
         type: 'button',
@@ -260,7 +380,8 @@ export function MediaTile({ item, account, selected, onOpen, onJump, onDelete, d
         title: '删掉本机这份解密缓存（微信的原图不动）',
         disabled: deleting,
         onClick: () => onDelete(item),
-      }, deleting ? '删除中…' : '删除缓存')))
+      }, deleting ? '删除中…' : '删除缓存')),
+    outcome ? h('span', { className: 'wl-res-outcome', 'data-outcome': outcome.tone }, outcome.text) : null)
 }
 
 /**
@@ -271,35 +392,98 @@ export function MediaTile({ item, account, selected, onOpen, onJump, onDelete, d
  * 那一行内部的一切（删除按钮、`data-media-key`）在冒烟里就整块看不见了（真 React 没这问题）。
  * 让 `MediaGrid` 产出 `PickSlot` 元素，遍历器就照常往下走。
  */
-function PickSlot({ item, account, selected, onOpen, onJump, onDelete, deleting }) {
-  return MediaTile({ item, account, selected, onOpen, onJump, onDelete, deleting })
-}
+// 注意：本文件里**每一个**紧跟在块注释后面的组件都写成 `const`（本仓库的坑）：
+// `/** … */` + 换行 + 非导出 `function` 时，JS 会把注释当成表达式的一部分，组件被静默求值成
+// 一个字符串——页面上那些按钮的 props 全丢，而冒烟也只会读到「没有 `aria-pressed`」。
+const PickSlot = ({ item, account, selected, marked, outcome, onOpen, onJump, onDelete, onToggle, deleting }) => (
+  MediaTile({ item, account, selected, marked, outcome, onOpen, onJump, onDelete, onToggle, deleting })
+)
 
 /**
- * 网格。`status` 不是 `ready` 时由页面自己画空态/失败块——这里只管「有东西」的那一种，
- * 另加一句「共 N 张」与完整性说明。
+ * 网格。`status` 不是 `ready` 时由页面自己画空态/失败块——这里只管「有东西」的那一种。
  *
  * @param {object} props
  * @param {Array<object>} props.items 当前分档下要画的条目（时间倒序）
  * @param {string} props.account
  * @param {string|null} props.selectedKey 查看器里那一条
+ * @param {Set<string>} [props.marked] 勾选了的那几条
+ * @param {Record<string, {text: string, tone: string}>} [props.outcomes] 批量删之后每条的结论
  * @param {(item: object) => void} props.onOpen
  * @param {(item: object) => void} props.onJump
  * @param {(item: object) => void} props.onDelete
+ * @param {(item: object) => void} [props.onToggle]
  * @param {string|null} props.deletingKey
  */
-export function MediaGrid({ items, account, selectedKey, onOpen, onJump, onDelete, deletingKey }) {
+export function MediaGrid({ items, account, selectedKey, marked, outcomes, onOpen, onJump, onDelete, onToggle, deletingKey }) {
   return h('div', { className: 'wl-res-grid', role: 'list', 'aria-label': '媒体' },
     items.map((item) => h(PickSlot, {
       key: item.key,
       item,
       account,
       selected: item.key === selectedKey,
+      marked: marked?.has?.(item.key) === true,
+      outcome: outcomes?.[item.key] ?? null,
       onOpen,
       onJump,
       onDelete,
+      onToggle,
       deleting: deletingKey === item.key,
     })))
+}
+
+/**
+ * 列表视图（WeFlow 的 `stream-grid-list` 一档）：一行一条，左边小缩略图、右边信息，
+ * 动作与网格完全一样（同一个 `MediaTile` 的行内动作集）。**读的是同一批条目**——
+ * 「列表里点一条」与「网格里点一条」打开的必须是同一条。
+ */
+export function MediaList({ items, account, selectedKey, marked, outcomes, onOpen, onJump, onDelete, onToggle, deletingKey }) {
+  return h('div', { className: 'wl-res-list', role: 'list', 'aria-label': '媒体（列表）' },
+    items.map((item) => {
+      const url = mediaUrl({ account, talker: item.talker, localId: item.localId, time: item.time }, item.kind)
+      const outcome = outcomes?.[item.key] ?? null
+      return h('div', {
+        key: item.key,
+        className: 'wl-res-row',
+        role: 'listitem',
+        'data-media-kind': item.kind,
+        'data-media-key': item.key,
+        'data-selected': item.key === selectedKey ? 'true' : undefined,
+        'data-marked': marked?.has?.(item.key) === true ? 'true' : undefined,
+      },
+        h('button', {
+          type: 'button',
+          className: 'wl-res-row-open',
+          onClick: () => onOpen(item),
+        },
+          item.kind === 'video' || !url
+            ? h('span', { className: 'wl-res-row-thumb wl-res-placeholder', 'aria-hidden': true },
+              h('span', { className: 'wl-res-play' }, '▶'))
+            : h('img', { className: 'wl-res-row-thumb', src: url, alt: '', loading: 'lazy' }),
+          h('span', { className: 'wl-res-row-main' },
+            h('span', { className: 'wl-res-row-name', title: item.name }, item.name),
+            h('span', { className: 'wl-res-row-sub' },
+              `${item.dayLabel} ${item.timeLabel}`,
+              item.sizeLabel ? ` · ${item.sizeLabel}` : '',
+              ` · ${item.kind === 'video' ? '视频' : '图片'}`))),
+        h('label', { className: 'wl-res-pick' },
+          h('input', {
+            type: 'checkbox',
+            'data-action': 'toggle',
+            checked: marked?.has?.(item.key) === true,
+            'aria-label': `选中「${item.name}」`,
+            onChange: () => onToggle?.(item),
+          })),
+        h('div', { className: 'wl-res-actions' },
+          h('button', { type: 'button', className: 'wl-res-action', 'data-action': 'jump', onClick: () => onJump(item) }, '跳到原会话'),
+          h('button', {
+            type: 'button',
+            className: 'wl-res-action',
+            'data-action': 'delete',
+            disabled: deletingKey === item.key,
+            onClick: () => onDelete(item),
+          }, deletingKey === item.key ? '删除中…' : '删除缓存')),
+        outcome ? h('span', { className: 'wl-res-outcome', 'data-outcome': outcome.tone }, outcome.text) : null)
+    }))
 }
 
 /**
@@ -314,14 +498,36 @@ export function MediaGrid({ items, account, selectedKey, onOpen, onJump, onDelet
  * @param {Array<object>} props.items 当前分档下要画的条目（时间倒序）
  * @param {number} props.count 当前分档下的条数（= `items.length`）
  * @param {string} props.tab 当前分档（只用于「不完整」那一档的措辞）
+ * @param {string} [props.viewMode] `grid` / `list`
+ * @param {Set<string>} [props.marked]
+ * @param {Record<string, object>} [props.outcomes]
  * @param {string|null} props.selectedKey
  * @param {(item: object) => void} props.onOpen
  * @param {(item: object) => void} props.onJump
  * @param {(item: object) => void} props.onDelete
+ * @param {(item: object) => void} [props.onToggle]
  * @param {string|null} props.deletingKey
  * @param {() => void} props.onRetry
  */
-export function MediaBody({ account, accountStatus, accountError, stream, items, count, tab, selectedKey, onOpen, onJump, onDelete, deletingKey, onRetry }) {
+export function MediaBody({
+  account,
+  accountStatus,
+  accountError,
+  stream,
+  items,
+  count,
+  tab,
+  viewMode,
+  marked,
+  outcomes,
+  selectedKey,
+  onOpen,
+  onJump,
+  onDelete,
+  onToggle,
+  deletingKey,
+  onRetry,
+}) {
   const view = emptyView({
     status: stream.status,
     error: stream.error,
@@ -337,15 +543,8 @@ export function MediaBody({ account, accountStatus, accountError, stream, items,
     scanned: stream.view?.scanned,
   })
   if (view === null) {
-    return h(MediaGrid, {
-      items,
-      account,
-      selectedKey,
-      onOpen,
-      onJump,
-      onDelete,
-      deletingKey,
-    })
+    const common = { items, account, selectedKey, marked, outcomes, onOpen, onJump, onDelete, onToggle, deletingKey }
+    return viewMode === 'list' ? h(MediaList, common) : h(MediaGrid, common)
   }
   // 「真有错」走统一的失败块（原文、码、重试都在）；其余几种「空」各有各的话。
   // `account-error` 也走这里：账号清单读不到是**失败**，不是「还没有账号」（终审 C3）。
