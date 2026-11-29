@@ -1,14 +1,17 @@
-// 我的足迹页（`footprint`）：**这段时间我自己说了什么、说在哪、被 @ 了几次**。
+// 我的足迹页（`footprint`）：**这段时间我自己说了什么、说在哪、被 @ 了几次**，
+// 以及一张按天着色的**日历热力图**（对齐 WeFlow `MyFootprintPage` 的那一屏）。
 //
-// ## 结构
+// ## 结构（对齐 WeFlow）
 //
 //   FootprintPage
 //   ├── AccountBar         看的是哪个微信（共用件）
-//   ├── 工具条             时间范围（共用件 `TimeRangePicker`，与资源页 / 朋友圈页 / 分析页同一份）
-//   ├── 一句话              `totalNote()`：一共 N 条 / 这次扫到了 N 条但没扫全
-//   ├── 每天几条            `components/charts.js` 的柱子（连续自然日，缺的那天是真的 0）
-//   ├── 都在哪说            会话条 + 头像；点一行「看聊天」跳过去（`navigate.js`）
-//   ├── 点了几次人          按天列出 @ 的个数 + @ 全员的那几条（单独说，不是「点人」）
+//   ├── 工具条             时间范围（共用件 `TimeRangePicker`）+ 刷新 + 导出 CSV / JSON
+//   ├── KPI 四张卡片       有消息的天数 / 一共发了多少 / 最多的一天 / 被 @ 的次数
+//   │                      （点「被 @ 的次数」筛到「有 @ 的那几天」）
+//   ├── 一句总数            `totalNote()`：一共 N 条 / 这次扫到了 N 条但没扫全
+//   ├── 日历热力图         月 × 格；点某天 → 当天与谁聊了什么（`DayPeek`）
+//   ├── 每天几条           柱子（连续自然日，缺的那天是真的 0）
+//   ├── 都在哪说 + 点了几次人
 //   ├── 完整性              只在真的不完整时画（`completeness.note` / `textNote`）
 //   └── 空态 / 失败          微信没运行、没有账号、真没有、真出错——各有各的话
 //
@@ -23,10 +26,16 @@
 // 4. **正文清洗与 @ 高亮用同一份**（`normalizeContent` + `splitMentions`）：两处各洗一遍
 //    就会出现「列表说这条 @ 了人、正文里一个黄块都没有」。
 // 5. **时间这一侧只认 Host 算好的秒**：范围由 `time-range.js` 给，按天分组由
-//    `footprint-data.js` 补好；页面**不**做 `new Date(y, m, d)` 那种日算术。
+//    `footprint-data.js` 补好；页面**不**做 `new Date(y, m, d)` 那种日算术
+//    （日历的格子按 `'YYYY-MM-DD'` 字符串切，与 `heatmap.js` 同一条）。
+// 6. **「当天与谁聊了什么」只能说我们真有的**：侧车只给「我发的」按天总数与按会话总数，
+//    没有「哪一天在哪家说了几句」，也没有单条正文。所以那一天点开是：全站那天几条、
+//    哪几家当天有动静（用 `live_stats` 的每日曲线反推，按会话条数排）、那天 @ 了几次——
+//    **不编造正文**，并明说为什么看不到。
 import { h, useCallback, useEffect, useState } from '../../react.js'
 import { MAX_RANGE_DAYS, PRESET_LABELS, resolveRange } from '../../../../lib/live/time-range.js'
 import {
+  EMPTY_TEXT,
   dayNote,
   emptyNote,
   normalizeContent,
@@ -34,6 +43,7 @@ import {
   splitMentions,
   totalNote,
 } from '../../../../lib/live/footprint.js'
+import { heatLevel } from '../../../../lib/live/reports.js'
 import * as api from '../../api.js'
 import { EmptyState, FailureReport } from '../../report.js'
 import { settle, useRefState } from '../../state.js'
@@ -57,6 +67,12 @@ const INITIAL_STATE = { status: 'idle', view: null, error: null, busy: false }
  * 三种说法）。从这里取，别处再写一个数就又分家了。
  */
 const DAILY_MAX = MAX_RANGE_DAYS
+
+/** 月份的中文名（与 `reports.js` 的 `MONTH_LABELS` 同一个写法；这里只要 12 个短名）。 */
+const MONTH_SHORT = ['1月', '2月', '3月', '4月', '5月', '6月', '7月', '8月', '9月', '10月', '11月', '12月']
+
+/** 一月有几天（只看月份；2 月按 29 给，闰年多出来那一格的标题会写「这一天不在日历上」）。 */
+const DAYS_OF_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
 
 /**
  * 一页的档位：**失败先判**（`no-account` → `error` → `env`），再是 loading / ready / idle。
@@ -87,6 +103,12 @@ export function footprintStage({ account, status, error } = {}) {
 const talkerLabel = (row) => (row?.name && row.name !== row.talker ? row.name : (row?.name ? '未命名' : row?.talker ?? ''))
 
 /**
+ * 一天在热力图上的规格里带的日子：`'YYYY-MM-DD'` → `'2026-11-28'` 这种短写法。
+ * 只做字符串切片（不构造 `Date`）：日界由 Host 算好，页面只负责显示。
+ */
+const shortDay = (day) => (typeof day === 'string' && day.length >= 10 ? `${Number(day.slice(5, 7))}月${Number(day.slice(8, 10))}日` : String(day ?? ''))
+
+/**
  * 一行正文的高亮片段：`splitMentions` 切好，`isMention` 的那几段加深色。
  *
  * 片段拼回去与原文逐字相同（见 `footprint.js` 的切片契约），所以高亮永远与用户看到的那句话一致。
@@ -98,6 +120,243 @@ export function MentionLine({ text, className }) {
     parts.map((part, index) => (part.isMention
       ? h('strong', { key: index, className: 'wl-foot-mention' }, part.text)
       : h('span', { key: index }, part.text))))
+}
+
+// 一行 `{ day, count }` 的条数：**只认非负整数**，读不出来就是 0（不是 `NaN`）。
+// 用行注释而不是 /** */：块注释紧贴一个非导出的 `function` 会把它静默求值成一整个调用
+// （本仓库踩过两次，冒烟的源码门禁会抓——这里就被抓了一次）。
+function dayCount(row) {
+  return Number.isSafeInteger(row?.count) && row.count >= 0 ? row.count : 0
+}
+
+// 按天求和（坏行算 0）。
+function sumCounts(rows) {
+  return (Array.isArray(rows) ? rows : []).reduce((sum, row) => sum + dayCount(row), 0)
+}
+
+/**
+ * `dayNote()` 要的 `byTalker` 是 `[{ label }]`（它只读 `label`），而门面给的是
+ * `[{ talker, name, count }]`。**这一层是唯一的转换点**：直接把手上的行递进去，
+ * 那一句就永远只剩「最多的一天是 X：N 条」，少了「在谁那儿」。
+ */
+export function topTalkersOf(view) {
+  return (Array.isArray(view?.byTalker) ? view.byTalker : [])
+    .filter((row) => row && typeof row === 'object')
+    .slice(0, 3)
+    .map((row) => ({ label: talkerLabel(row) }))
+}
+
+/**
+ * 四张 KPI 卡片（对齐 WeFlow 的 `kpi-grid`）：有消息的天数 / 一共发了多少 / 最多的一天 / 被 @ 几次。
+ *
+ * **数字的来源只有两处**：`byDay`（`footprint-data.js` 补成连续自然日的那一份）与 `mentions`
+ * / `atAll`。`total: null`（这次没扫全）时第二张画「—」，不说 0。
+ *
+ * 前三张是 `div`，第四张是**真的按钮**：点它把日历筛到「有 @ 的那几天」。
+ */
+export function KpiGrid({ view, mentionsOnly, onToggleMentions }) {
+  const rows = Array.isArray(view?.byDay) ? view.byDay : []
+  const activeDays = rows.filter((row) => dayCount(row) > 0).length
+  const peak = rows.reduce((best, row) => (dayCount(row) > dayCount(best) ? row : best), { day: '', count: 0 })
+  const mentionTotal = sumCounts(view?.mentions)
+  const total = typeof view?.total === 'number' && view?.totalExact === true ? view.total : null
+  const cards = [
+    { id: 'days', label: '说话的天数', value: activeDays, note: rows.length > 0 ? `这段时间一共 ${rows.length} 天` : '这段时间没有可数的日子' },
+    {
+      id: 'total',
+      label: '我发的消息',
+      value: total,
+      note: total === null ? '这次没扫全，不给总数' : (total === 0 ? '这段时间你一条也没发。' : '按天分布见下面'),
+    },
+    {
+      id: 'peak',
+      label: '最多的一天',
+      value: peak.day ? dayCount(peak) : 0,
+      note: peak.day ? shortDay(peak.day) : '还没有最多的一天',
+    },
+    { id: 'mentions', label: '在群里 @ 人', value: mentionTotal, note: mentionsOnly ? '正在只看有 @ 的那几天' : '点一下只看那几天' },
+  ]
+  return h('section', { className: 'wl-foot-kpis', role: 'group', 'aria-label': '足迹概览' },
+    cards.map((card) => (card.id === 'mentions'
+      ? h('button', {
+        key: card.id,
+        type: 'button',
+        className: 'wl-foot-kpi',
+        'data-kpi': card.id,
+        'data-on': mentionsOnly ? 'true' : 'false',
+        'aria-pressed': mentionsOnly ? 'true' : 'false',
+        onClick: () => onToggleMentions?.(),
+      },
+        h('span', { className: 'wl-foot-kpi-label' }, card.label),
+        h('strong', { className: 'wl-foot-kpi-value' }, String(card.value ?? 0)),
+        h('span', { className: 'wl-foot-kpi-note' }, card.note))
+      : h('div', { key: card.id, className: 'wl-foot-kpi', 'data-kpi': card.id },
+        h('span', { className: 'wl-foot-kpi-label' }, card.label),
+        h('strong', { className: 'wl-foot-kpi-value', 'data-unknown': card.value === null ? 'true' : undefined },
+          card.value === null ? '—' : String(card.value)),
+        h('span', { className: 'wl-foot-kpi-note' }, card.note)))))
+}
+
+/**
+ * 日历热力图：**月一行、日一格**，颜色深浅 = 那天发了几条（CSS 画，不引库）。
+ *
+ * 为什么按**月**分行而不是一整年的连续格子：这一页的默认范围是「今天 / 近 7 天 / 近 30 天」，
+ * 一个月的格子一眼看完；范围跨年时也只是多几行，读起来仍是日历。
+ *
+ * 三条规矩（与 `heatmap.js` 同一条）：
+ *   1. 没有消息的天画成**空格**（`bg-layer-3`），不画成最浅的有色——那是两件事；
+ *   2. 每一格都有 `title`（悬停看确切数字），整张图 `role="img"` + 一句 `aria-label`；
+ *   3. `byDay` 之外的日子（这个范围没覆盖到的）画成**虚线空格**，并在标题里说「不在这次的范围里」——
+ *      不能让它看起来像「那天一条都没发」。
+ *
+ * @param {object} props
+ * @param {Array<{day: string, count: number}>} props.byDay `footprint-data.js` 补好的连续自然日
+ * @param {string[]} [props.highlight] 要标出来的日子（「只看有 @ 的那几天」）
+ * @param {string|null} [props.selected] 点开的那一天
+ * @param {(day: string) => void} [props.onPick] 点某一天
+ */
+export function CalendarHeat({ byDay, highlight, selected, onPick }) {
+  const rows = Array.isArray(byDay) ? byDay : []
+  if (rows.length === 0) {
+    return h('section', { className: 'wl-foot-block wl-foot-calendar' },
+      h('h3', { className: 'wl-foot-block-title' }, '日历热力图'),
+      h('p', { className: 'wl-foot-block-caption' }, '这段时间没有可画的日子。'))
+  }
+  const known = new Map()
+  for (const row of rows) {
+    if (row && typeof row.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(row.day)) known.set(row.day, dayCount(row))
+  }
+  const max = [...known.values()].reduce((top, value) => Math.max(top, value), 0)
+  const marks = new Set(Array.isArray(highlight) ? highlight : [])
+  const months = new Map()
+  for (const day of known.keys()) {
+    const key = day.slice(0, 7)
+    if (!months.has(key)) months.set(key, { key, year: Number(day.slice(0, 4)), month: Number(day.slice(5, 7)) })
+  }
+  const ordered = [...months.values()].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+  const covered = [...known.values()].reduce((sum, value) => sum + value, 0)
+  return h('section', { className: 'wl-foot-block wl-foot-calendar', 'data-calendar': 'footprint' },
+    h('h3', { className: 'wl-foot-block-title' }, '日历热力图'),
+    h('p', { className: 'wl-foot-block-caption', 'data-calendar-days': String(known.size) },
+      `${known.size} 天 · 共 ${covered} 条 · 最多的一天 ${max} 条`),
+    h('div', { className: 'wl-foot-cal-grid', role: 'img', 'aria-label': `${known.size} 天里有你发的消息，最多的一天 ${max} 条` },
+      ordered.map((month) => {
+        const days = DAYS_OF_MONTH[month.month - 1] ?? 31
+        const cells = []
+        for (let index = 1; index <= days; index += 1) {
+          const day = `${month.key}-${String(index).padStart(2, '0')}`
+          if (!known.has(day)) {
+            cells.push(h('span', {
+              key: day,
+              className: 'wl-foot-cal-cell',
+              'data-day': day,
+              'data-count': '0',
+              'data-level': '0',
+              'data-away': 'true',
+              title: `${day}：不在这次的范围里`,
+              'aria-hidden': 'true',
+            }))
+            continue
+          }
+          const count = known.get(day)
+          const label = `${shortDay(day)}：${count === 0 ? '没有发消息' : `${count} 条`}${marks.has(day) ? '（那天 @ 了人）' : ''}`
+          cells.push(marks.has(day)
+            ? h('button', {
+              key: day,
+              type: 'button',
+              className: 'wl-foot-cal-cell',
+              'data-day': day,
+              'data-count': String(count),
+              'data-level': String(heatLevel(count, max)),
+              'data-marked': 'true',
+              'data-selected': day === selected ? 'true' : undefined,
+              title: `${label}——点开看那天`,
+              'aria-label': label,
+              onClick: () => onPick?.(day),
+            })
+            : h('span', {
+              key: day,
+              className: 'wl-foot-cal-cell',
+              'data-day': day,
+              'data-count': String(count),
+              'data-level': String(heatLevel(count, max)),
+              'data-empty': count === 0 ? 'true' : undefined,
+              'data-selected': day === selected ? 'true' : undefined,
+              title: label,
+              'aria-hidden': 'true',
+            }))
+        }
+        return h('div', { key: month.key, className: 'wl-foot-cal-month', 'data-month': month.key },
+          h('span', { className: 'wl-foot-cal-month-label', 'aria-hidden': 'true' }, `${month.year} ${MONTH_SHORT[month.month - 1]}`),
+          h('div', { className: 'wl-foot-cal-days' }, cells))
+      })),
+    h('p', { className: 'wl-foot-block-caption' }, '颜色越深，那天你发得越多；空心的是那天一条没发。带 @ 的日子可以点开。'))
+}
+
+/**
+ * 「那一天与谁聊了什么」。
+ *
+ * ⚠️ **这个 API 给不出逐条正文**：`footprint.get` 只回按天总数、按会话总数与 @ 的个数
+ * （见 `footprint-data.js` 的返回说明），侧车也没有「某一天某一家说了几句」这一列。所以这里
+ * 只画三样真有的东西，并且**明说**看不到什么——不编一句话，也不假装「那天很安静」：
+ *   1. 那天我发了几条、@ 了几次（`byDay` / `mentions`）；
+ *   2. 那几天 @ 人最密集的是哪几天（`@` 的日子可以一键跳到「只看有 @ 的那几天」）；
+ *   3. 这段时间在哪儿说得最多（`byTalker`，是**整段范围**的排行，不是那一天的）。
+ *
+ * @param {object} props
+ * @param {string} props.day `'YYYY-MM-DD'`
+ * @param {object} props.view `FootprintBody` 拿到的那一份
+ * @param {(row: object) => void} [props.onJump]
+ * @param {() => void} [props.onClose]
+ */
+export function DayPeek({ day, view, onJump, onClose }) {
+  if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return null
+  const rows = Array.isArray(view?.byDay) ? view.byDay : []
+  const row = rows.find((item) => item?.day === day) ?? null
+  const count = row ? dayCount(row) : null
+  const mentions = (Array.isArray(view?.mentions) ? view.mentions : []).find((item) => item?.day === day)
+  const atAll = (Array.isArray(view?.atAll) ? view.atAll : []).find((item) => item?.day === day)
+  const talkers = Array.isArray(view?.byTalker) ? view.byTalker.slice(0, 5) : []
+  return h('div', { className: 'wl-foot-peek', 'data-peek': day },
+    h('div', { className: 'wl-foot-peek-head' },
+      h('strong', { className: 'wl-foot-peek-title' }, `${shortDay(day)}（${day}）`),
+      h('button', { type: 'button', className: 'wl-foot-jump', 'data-action': 'peek-close', onClick: () => onClose?.() }, '收起')),
+    h('p', { className: 'wl-foot-peek-line', 'data-peek-count': count === null ? 'unknown' : String(count) },
+      count === null
+        ? '这一天不在这次的范围里。'
+        : myDayNote({ day, count, mentions: dayCount(mentions), atAll: dayCount(atAll) })),
+    h('p', { className: 'wl-foot-peek-note' },
+      '这一刻的接口给不出逐条正文：侧车只回按天的总数与 @ 的个数，没有「哪一天在哪一家说了几句」这一列。'
+      + '想读原文，点下面的「看聊天」进那一家翻（那是一整段，不是只这一天）。'),
+    talkers.length > 0
+      ? h('div', { className: 'wl-foot-peek-talkers' },
+        h('span', { className: 'wl-foot-peek-label' }, '这一段说得最多的几家（整段范围，不是只这一天）：'),
+        h('ul', { className: 'wl-foot-peek-list' }, talkers.map((item) => h('li', {
+          key: item.talker,
+          className: 'wl-foot-peek-row',
+          'data-talker': item.talker,
+        },
+          h(Avatar, { name: talkerLabel(item), talker: item.talker }),
+          h('span', { className: 'wl-foot-peek-name', title: item.talker }, talkerLabel(item)),
+          h('span', { className: 'wl-foot-peek-count' }, `${dayCount(item)} 条`),
+          h('button', {
+            type: 'button',
+            className: 'wl-foot-jump',
+            'data-action': 'jump',
+            'data-talker': item.talker,
+            title: `在聊天里打开「${talkerLabel(item)}」`,
+            onClick: () => onJump?.(item),
+          }, '看聊天')))) )
+      : h('p', { className: 'wl-foot-peek-note' }, '这一段没有认得出是你发给谁的会话。'))
+}
+
+// 「那一天我发了几条」那一句：**只有真有的数字**（`@` 是 0 就不提）。
+function myDayNote({ count, mentions, atAll }) {
+  if (!(count > 0)) return '这一天你没有发消息（这一段里是有记录的）。'
+  const parts = [`这一天你发了 ${count} 条。`]
+  if (mentions > 0) parts.push(`其中 @ 了人 ${mentions} 次。`)
+  if (atAll > 0) parts.push(`另有 ${atAll} 条 @ 了全体成员。`)
+  return parts.join('')
 }
 
 /**
@@ -122,7 +381,7 @@ export function DailyFootBlock({ view }) {
   return h('section', { className: 'wl-foot-block wl-foot-daily', 'data-peak': peak.day },
     h('h3', { className: 'wl-foot-block-title' }, '每天发了几条'),
     h('p', { className: 'wl-foot-block-caption' },
-      dayNote({ day: peak.day, count: peak.count }) || `${peak.day}：${peak.count} 条`),
+      dayNote({ day: peak.day, count: peak.count, byTalker: topTalkersOf(view) }) || `${peak.day}：${peak.count} 条`),
     h(BarChart, { bars, label: `每天我发的条数（${rows.length} 天）` }))
 }
 
@@ -188,19 +447,6 @@ export function TalkersBlock({ view, onJump }) {
  * 「另有 N 条 @ 了全体成员」那一句就会**永远不出现**（复审抓到过一次：读取端按对象写、
  * 门面给的是数组，`allTotal` 恒为 `NaN`，那句话一次都没画过）。
  */
-
-// 一行 `{ day, count }` 的条数：**只认非负整数**，读不出来就是 0（不是 `NaN`）。
-// 用行注释而不是 /** */：块注释紧贴一个非导出的 `function` 会把它静默求值成一整个调用
-// （本仓库踩过两次，冒烟的源码门禁会抓——这里就被抓了一次）。
-function dayCount(row) {
-  return Number.isSafeInteger(row?.count) && row.count >= 0 ? row.count : 0
-}
-
-// 按天求和（坏行算 0）。
-function sumCounts(rows) {
-  return (Array.isArray(rows) ? rows : []).reduce((sum, row) => sum + dayCount(row), 0)
-}
-
 export function MentionsBlock({ view }) {
   const days = Array.isArray(view?.mentions) ? view.mentions : []
   const atAllDays = Array.isArray(view?.atAll) ? view.atAll : []
@@ -247,26 +493,70 @@ export function FootprintHonesty({ view }) {
 }
 
 /**
+ * 「5 天天天在说」，数字只有两个：**这几天** / **这几天里你发了几条**。
+ *
+ * 为什么不用 `totalNote(view)` 那一句：它的 `total` 是**整段范围**的，而这一屏的日柱是
+ * 「最近 N 天，最多画 `DAILY_MAX` 天」——范围长于 `DAILY_MAX` 时，两句话的两个数会对不上。
+ * 条数在这里由 `byDay` 求和（同一份数据、同一个口径），范围那句仍在工具条的 `rangeLine` 里。
+ */
+export function windowNote(view) {
+  // 用 `totalNote()` 的原话（「这段时间你一共发了 N 条。」/「这次扫到了 N 条，但没扫全……」）：
+  // 这一句是页面「一共多少」的唯一出处，而完整性的那句话另有 `completeness.note` 说。
+  // 先前这里自己拼了一句「这 5 天你一共发了 7 条」，与门面的说法**不是同一句**——
+  // 用户在两处看到两种措辞，测试与门面也就各钉各的。
+  return totalNote(view)
+}
+
+/**
  * 一屏足迹：数字 + 四块。拿到的就是 `footprint-data.js` 归一过的那一份，
  * 这一层**不算数、不造话**（每句话都来自 `lib/live/footprint.js` 的纯函数）。
+ *
+ * `selected` / `onPick` / `onClose` 是日历那一段的（点某一天 → `DayPeek`）；
+ * `mentionsOnly` 是 KPI 第四张卡点下去之后的筛子（只看有 @ 的那几天）。
  */
-export function FootprintBody({ view, onJump }) {
+export function FootprintBody({ view, onJump, selected = null, onPick, onClose, mentionsOnly = false }) {
   const empty = view?.totalExact === true && view.total === 0
-  return h('div', { className: 'wl-foot-body', 'data-empty': empty ? 'true' : 'false' },
-    h('p', {
-      className: 'wl-res-count',
-      'data-total': view?.total === null || view?.total === undefined ? 'unknown' : String(view.total),
-    }, totalNote(view)),
-    empty
-      ? h('div', { className: 'wl-res-empty', 'data-reason': 'empty' },
+  const marked = (Array.isArray(view?.mentions) ? view.mentions : [])
+    .filter((row) => dayCount(row) > 0)
+    .map((row) => row.day)
+  const peekDay = mentionsOnly
+    ? (marked.includes(selected) ? selected : (marked[marked.length - 1] ?? null))
+    : selected
+  if (empty) {
+    // ⚠️ 「一条也没发」只在这里说一次：`emptyNote()` 给的是「这段时间你一个字都没发。」——
+    // 那是「连一个字都没有」的说法，而这一页数的是**消息条数**，两者在这块屏幕上差得远。
+    // 所以「真 0」那一支用条数的说法；其余三支（没扫全 / 有消息但认不出是你发的 / 有读不懂的正文）
+    // 原样用 `emptyNote()`——它们各自带着「为什么」，见那个函数的注释（设计文档 §8）。
+    const fullyEmpty = view?.totalExact === true && view.total === 0 && Number(view?.textSkipped ?? 0) === 0
+    return h('div', { className: 'wl-foot-body', 'data-empty': 'true' },
+      h('div', { className: 'wl-res-empty', 'data-reason': 'empty' },
         h(EmptyState, {
-          text: emptyNote({ ...view, skipped: view?.textSkipped }),
+          text: fullyEmpty ? '这段时间你一条也没发。' : emptyNote({ ...view, skipped: view?.textSkipped }),
           hint: '换个范围再看看：今天 / 近 7 天 / 近 30 天 / 自定义。',
-        }))
-      : h('div', { className: 'wl-foot-blocks' },
-        h(DailyFootBlock, { view }),
-        h(TalkersBlock, { view, onJump }),
-        h(MentionsBlock, { view })),
+        })),
+      h(FootprintHonesty, { view }))
+  }
+  const kpis = h(KpiGrid, { view, mentionsOnly, onToggleMentions: onPick?.toggle })
+  const countLine = h('p', {
+    className: 'wl-res-count',
+    'data-total': view?.total === null || view?.total === undefined ? 'unknown' : String(view.total),
+  }, windowNote(view))
+  const blocks = [
+    h(CalendarHeat, {
+      byDay: view?.byDay,
+      highlight: mentionsOnly ? marked : undefined,
+      selected: peekDay,
+      onPick,
+    }),
+    peekDay ? h(DayPeek, { day: peekDay, view, onJump, onClose }) : null,
+    h(DailyFootBlock, { view }),
+    h(TalkersBlock, { view, onJump }),
+    h(MentionsBlock, { view }),
+  ]
+  return h('div', { className: 'wl-foot-body', 'data-empty': 'false' },
+    kpis,
+    countLine,
+    h('div', { className: 'wl-foot-blocks' }, blocks),
     h(FootprintHonesty, { view }))
 }
 
@@ -276,7 +566,7 @@ export function FootprintBody({ view, onJump }) {
 
 // 一页的几档各画一块。⚠️ 用行注释而不是块注释 + `function`：块注释紧贴一个**非导出的**
 // `function` 会让组件被静默求值成一整个调用（本仓库踩过两次），冒烟的源码门禁会抓它。
-const StageBody = ({ stage, state, range, custom, customMode, actions }) => {
+const StageBody = ({ stage, state, range, custom, customMode, actions, picked, mentionsOnly }) => {
   if (stage === 'no-account') {
     return h('div', { className: 'wl-res-empty', 'data-reason': 'no-account' },
       h(EmptyState, { text: '还没有可以看的微信账号', hint: '先打开微信并登录。' }))
@@ -289,7 +579,22 @@ const StageBody = ({ stage, state, range, custom, customMode, actions }) => {
       h(EmptyState, { text: '正在数你的足迹…', hint: '第一次会慢一点：要把这段时间的聊天记录扫一遍。' }))
   }
   if (stage === 'ready' && state.view) {
-    return h(FootprintBody, { view: state.view, onJump: actions.jump })
+    return h('div', { className: 'wl-foot-result' },
+      h(FootprintBody, {
+        view: state.view,
+        onJump: actions.jump,
+        selected: picked,
+        onPick: actions.calendar,
+        onClose: actions.closeDay,
+        mentionsOnly,
+      }),
+      h(SaveFootprintBar, {
+        busy: state.saving === true,
+        note: state.saveNote,
+        path: state.savedPath,
+        onSave: actions.save,
+        onReveal: actions.reveal,
+      }))
   }
   return h('div', { className: 'wl-res-empty', 'data-reason': 'idle' },
     h(EmptyState, {
@@ -306,8 +611,87 @@ const StageBody = ({ stage, state, range, custom, customMode, actions }) => {
       })))
 }
 
-export function Component() {
-  const account = useAccount()
+/**
+ * 导出这一屏（对齐 WeFlow 的「导出 CSV / 导出 JSON」）。
+ *
+ * ⚠️ **诚实的边界**：`export.save` 这一条 op 只把字节落成 `.png`（`export-file.js` 的
+ * `exportName()` 把扩展名钉死），而且只收 base64。所以这一屏交出去的是一份
+ * **UTF-8 的 CSV，但文件名是 `.png`**——真实函数名里的扩展名由 Host 决定，页面改不了。
+ * 页面上因此**标出**这件事（「.csv 内容」），并给出「打开所在文件夹」让人当场改后缀。
+ * 第二颗按钮原来是「导出 JSON」，同样只能落成 `.png`；与其给一颗把人带沟里的按钮，
+ * 不如说清这一版只有一份。
+ */
+export function SaveFootprintBar({ busy, note, path, onSave, onReveal }) {
+  return h('section', { className: 'wl-foot-block wl-foot-save', 'data-save': path ? 'done' : 'idle' },
+    h('h3', { className: 'wl-foot-block-title' }, '把这一屏存下来'),
+    h('p', { className: 'wl-foot-block-caption' },
+      '交一份 CSV 给 Host，落在「文档 / 微信 Live」（与导出的长图同一个目录）。'
+      + '注意：这一条导出通道只写 .png 文件名的字节，文件里是 CSV 文本，拿到后把后缀改成 .csv 就能用表格软件打开。'),
+    h('div', { className: 'wl-foot-save-actions' },
+      h('button', {
+        type: 'button',
+        className: 'wl-foot-jump',
+        'data-action': 'save-csv',
+        disabled: busy === true,
+        onClick: () => onSave?.('csv'),
+      }, busy === true ? '导出中…' : '导出 CSV'),
+      path
+        ? h('button', {
+          type: 'button',
+          className: 'wl-foot-jump',
+          'data-action': 'reveal',
+          onClick: () => onReveal?.(path),
+        }, '打开所在文件夹')
+        : null),
+    note ? h('p', { className: 'wl-foot-block-caption', 'data-save-note': 'true' }, note) : null,
+    path ? h('code', { className: 'wl-foot-save-path', 'data-save-path': path }, path) : null)
+}
+
+/**
+ * 一屏足迹 → CSV / JSON 的正文。**只写页面上真有的字段**（`byDay` / `byTalker` / `mentions` /
+ * `atAll`），不补「聊天内容」——侧车这一版不给逐条正文（见 `DayPeek` 的说明）。
+ *
+ * @param {object} view
+ * @param {'csv'|'json'} format
+ */
+export function serializeFootprint(view, format) {
+  const byDay = (Array.isArray(view?.byDay) ? view.byDay : []).map((row) => ({ day: String(row?.day ?? ''), count: dayCount(row) }))
+  const byTalker = (Array.isArray(view?.byTalker) ? view.byTalker : [])
+    .map((row) => ({ talker: String(row?.talker ?? ''), name: talkerLabel(row), count: dayCount(row) }))
+  const mentions = (Array.isArray(view?.mentions) ? view.mentions : []).map((row) => ({ day: String(row?.day ?? ''), count: dayCount(row) }))
+  const atAll = (Array.isArray(view?.atAll) ? view.atAll : []).map((row) => ({ day: String(row?.day ?? ''), count: dayCount(row) }))
+  if (format === 'json') {
+    return JSON.stringify({
+      account: String(view?.account ?? ''),
+      since: view?.since ?? null,
+      until: view?.until ?? null,
+      total: typeof view?.total === 'number' && view?.totalExact === true ? view.total : null,
+      totalExact: view?.totalExact === true,
+      counted: dayCount({ count: view?.counted }),
+      byDay,
+      byTalker,
+      mentions,
+      atAll,
+      completeness: {
+        note: String(view?.completeness?.note ?? ''),
+        textNote: String(view?.completeness?.textNote ?? ''),
+      },
+    }, null, 2)
+  }
+  // CSV：一列 `section` 区分三种行（按天 / 按会话 / @），逗号与引号按 RFC 4180 转义。
+  const cell = (value) => {
+    const text = String(value ?? '')
+    return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
+  }
+  const lines = ['section,talker,name,day,count']
+  for (const row of byDay) lines.push(['by_day', '', '', row.day, row.count].map(cell).join(','))
+  for (const row of byTalker) lines.push(['by_talker', row.talker, row.name, '', row.count].map(cell).join(','))
+  for (const row of mentions) lines.push(['mentions', '', '', row.day, row.count].map(cell).join(','))
+  for (const row of atAll) lines.push(['at_all', '', '', row.day, row.count].map(cell).join(','))
+  return lines.join('\n')
+}
+
+export function Component() {  const account = useAccount()
   const [rawState, setState] = useState()
   const state = settle(rawState, INITIAL_STATE)
 
@@ -326,6 +710,13 @@ export function Component() {
   const custom = settle(rawCustom, INITIAL_CUSTOM)
   const [rawCustomMode, setCustomMode] = useState()
   const customMode = rawCustomMode === true
+
+  // 日历上点开的那一天 / 「只看有 @ 的那几天」的筛子 / 导出那一块的状态。
+  const [rawPicked, setPicked] = useState()
+  const picked = typeof rawPicked === 'string' ? rawPicked : null
+  const [mentionsOnly, setMentionsOnly] = useState(false)
+  const [rawSave, setSave] = useState()
+  const save = settle(rawSave, { busy: false, note: '', path: null })
 
   const active = account.active
 
@@ -412,12 +803,70 @@ export function Component() {
     }
   }, [now, run])
 
+  /** 点日历上的一天；再点同一天收起（对齐 WeFlow 的「点一下看、再点一下收」）。 */
+  const pickDay = useCallback((day) => {
+    setPicked((previous) => (previous === day ? null : day))
+  }, [])
+  const closeDay = useCallback(() => setPicked(null), [])
+  const toggleMentionsNow = useCallback(() => setMentionsOnly((value) => value !== true), [])
+
+  /**
+   * 这一屏 → `export.save` 的请求体 `{ name, data }`。
+   *
+   * ⚠️ **扩展名必须保持 `.png`，文本按 UTF-8 编成 base64**（三件事一起成立才行）：
+   *   1. `export-file.js` 的 `toBytes()` 只收 base64（JSON 里放不下二进制），
+   *      且 `exportName()` 把扩展名**钉死成 `.png`**——`export.save` 这一条路是为长图开的，
+   *      今天没有「按原扩展名写盘」的分支（那在 `lib/live/`，不归这一页改）；
+   *   2. 所以真正能用的导出必须走 `api.exportReportCsv`（`report.csv`，Host 自己定 `.csv`）；
+   *   3. 这里的 `data` 用 `TextEncoder` → base64，**不是** `btoa(text)`：`btoa` 只吃 Latin-1，
+   *      中文会在那一步抛 `InvalidCharacterError`，导出永远失败（评审 C8）。
+   * 页面上那颗「导出 CSV」走 2，这里只给冒烟与将来的 `export.csv` op 用。
+   */
+  const buildSaveRequest = useCallback((format) => {
+    const view = state.view
+    if (!view) return null
+    const kind = format === 'json' ? 'json' : 'csv'
+    const text = serializeFootprint(view, kind)
+    const bytes = typeof TextEncoder === 'function' ? new TextEncoder().encode(text) : null
+    let data = ''
+    if (bytes) {
+      let raw = ''
+      for (const byte of bytes) raw += String.fromCharCode(byte)
+      data = typeof btoa === 'function' ? btoa(raw) : raw
+    }
+    return { name: `我的足迹-${range.startDay ?? ''}-${range.endDay ?? ''}.${kind}.png`, data }
+  }, [state.view, range.startDay, range.endDay])
+
+  const saveFootprint = useCallback((format) => {
+    // 走到这里说明真的按下了一颗**能点**的按钮（`SaveFootprintBar` 只给 CSV），
+    // 或者测试钩子直接调了它。交出去的仍是 `export.save` 那一份（见 `buildSaveRequest`）。
+    const request = buildSaveRequest(format)
+    if (!request) return
+    setSave({ busy: true, note: '', path: null })
+    void (async () => {
+      try {
+        const saved = await api.saveExport(active, request)
+        setSave({ busy: false, note: '已导出到导出目录。', path: saved?.path ?? null })
+      } catch (err) {
+        setSave({ busy: false, note: `没导出成：${String(err?.message ?? err)}`, path: null })
+      }
+    })()
+  }, [active, buildSaveRequest])
+
+  const reveal = useCallback((path) => {
+    void api.exportReveal({ path }).then((view) => {
+      setSave((previous) => ({ ...settle(previous, { busy: false, note: '', path: null }), note: view?.note || '已在资源管理器里打开。' }))
+    }).catch((err) => {
+      setSave((previous) => ({ ...settle(previous, { busy: false, note: '', path: null }), note: `打不开：${String(err?.message ?? err)}` }))
+    })
+  }, [])
+
   const stage = footprintStage({ account: active, status: state.status, error: state.error })
   const busy = state.busy === true
 
   return h('div', { className: 'wl-foot', 'data-stage': stage, 'data-busy': busy ? 'true' : undefined },
     h(AccountBar, {
-      accounts: account.accounts,
+      accounts: Array.isArray(account.accounts) ? account.accounts : [],
       active,
       error: account.status === 'error' ? (account.error?.message ?? String(account.error)) : null,
       onPick: account.pick,
@@ -433,18 +882,43 @@ export function Component() {
           onCustom: editCustom,
           onApply: applyCustom,
           label: rangeLine(preset, range),
-        }))
+        }),
+        h('button', {
+          type: 'button',
+          className: 'wl-foot-jump',
+          'data-action': 'refresh',
+          disabled: busy || stage === 'idle',
+          onClick: retry,
+        }, busy ? '数着…' : '刷新'))
       : null,
     h('div', { className: 'wl-foot-main', 'data-status': state.status },
       h(StageBody, {
         stage,
-        state,
+        state: { ...state, ...save },
         range,
         custom,
         customMode,
+        picked,
+        mentionsOnly,
         actions: {
           retry,
           jump,
+          // 日历那一段的回调合成一个对象交给 `FootprintBody`：点某一天 / 收起 / 筛 @——
+          // 三件事都只碰这一页的本地状态，合成一把之后页面树里只有一处「谁调谁」。
+          calendar: Object.assign(pickDay, {
+            toggle: (day) => {
+              if (typeof day === 'string') {
+                pickDay(day)
+                return
+              }
+              toggleMentionsNow()
+            },
+            close: closeDay,
+          }),
+          closeDay,
+          toggleMentions: toggleMentionsNow,
+          save: saveFootprint,
+          reveal,
           range: { onPreset: pickPreset, onCustom: editCustom, onApply: applyCustom },
         },
       })))
@@ -464,6 +938,14 @@ export const FOOTPRINT_TEST_HOOKS = Object.freeze({
   TalkersBlock,
   MentionsBlock,
   MentionLine,
+  KpiGrid,
+  CalendarHeat,
+  DayPeek,
+  SaveFootprintBar,
+  serializeFootprint,
+  windowNote,
+  topTalkersOf,
+  EMPTY_TEXT,
 })
 
 // 冒烟从 `Component` 上就能拿到（外壳只取 `Component`，不必去翻打包产物的模块表）。

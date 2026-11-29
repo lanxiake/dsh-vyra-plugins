@@ -5,17 +5,20 @@
 // 「这是微信 Live 的数据快照，不是微信数据库的恢复源」——设计文档 §5.11 点名要写，也是这一页
 // **唯一真正的失败方式**的反面：一个把它读成「能把微信聊回来」的用户，会在真出事那天才发现
 // 手里这份东西救不了他。所以这句话不是小字说明，它是页面顶上的第一块（`SnapshotNotice`），
-// 源文件里原文出现、`client.js` 产物里也原文出现（冒烟逐字钉住）。
+// 源文件里原文出现、`client.js` 产物里也原文出现（冒烟逐字钉住）。**不许弱化、不许删掉**。
 //
-// ## 结构
+// ## 结构（对齐 WeFlow `BackupPage`：顶部三个按钮 + 资源选项 + 状态带 + 摘要 + 备份信息 + 恢复结果）
 //
 //   BackupPage
 //   ├─ AccountBar            看的是哪个微信（共用件）
-//   ├─ SnapshotNotice        **那句话 + 它到底备份了什么**（Live 的缓存：索引 + 可选的媒体）
-//   ├─ 创建                 连不连媒体 → 交一个后台任务（`backup.create`）
-//   ├─ 选择一份备份         手填路径 → `backup.inspect` 只读校验 → 清单摘要
-//   ├─ 载入                 把校验过的那一份载回**当前账号**（`backup.load`）→ 新增/已存在/跳过
-//   └─ 任务                  每一份的进度、结论、取消、打开所在文件夹
+//   ├─ SnapshotNotice        **那句话 + 它到底备份了什么**
+//   ├─ 顶部                  创建备份 / 刷新任务 / 备份目录（宿主给的归档目录）
+//   ├─ 备份列表              每次备份一行：时间、大小、含不含媒体、（能校验就校验）里面的东西
+//   ├─ 创建                  连不连媒体 → 交一个后台任务（`backup.create`）
+//   ├─ 选择一份备份          手填路径 / 从列表里点一行 → `backup.inspect` 只读校验 → 清单摘要
+//   ├─ 载入                  把校验过的那一份载回**当前账号**（`backup.load`）→ 新增/已存在/跳过
+//   ├─ 任务                  每一份的进度、结论、取消、打开所在文件夹
+//   └─ 删除风险提示          归档删掉就没了；而**载入只补缺**，不是「恢复微信」
 //
 // ## 几条不能踩的线
 //
@@ -27,7 +30,10 @@
 //    载进去只会往用户的缓存里写一半。
 // 4. **账号不对就明说**：`backup_account_mismatch` 的原文里带着两个号，页面把那条任务的
 //    `error.detail` 原样显示出来，不改成一句「出错了」。
-// 5. 本页**不 import `lib/live/backup.js`**：那是 Host 那一半（`node:fs` / `node:zlib`），
+// 5. **页面不删文件**：这一版**没有** `backup.delete` 这个 op（宿主的 rpc 表里没有），
+//    所以「删除」这一栏是**说明 + 目录入口**，不是一个点了会失败或悄悄假装成功的按钮。
+//    把「删除」画成能点的，就是在替一个不存在的后端许诺（见 `DELETE_NOTE`）。
+// 6. 本页**不 import `lib/live/backup.js`**：那是 Host 那一半（`node:fs` / `node:zlib`），
 //    一 import 浏览器产物就打不出来了（`export-page.mjs` 里有前车之鉴）。
 import { h, useCallback, useEffect, useState } from '../../react.js'
 import * as api from '../../api.js'
@@ -49,6 +55,14 @@ export const SNAPSHOT_WARNING = '这是微信 Live 的数据快照，不是微�
 export const SNAPSHOT_DETAIL = '备份的是微信 Live 自己的缓存：会话索引、分析结果，以及（可选的）'
   + '它解密出来的图片与文件。它一次都没读过微信的数据库，所以也还原不了聊天记录——'
   + '微信的数据丢了，要从微信自己的备份里找。'
+
+/**
+ * 「删除」这一栏要说的话。**这一版没有删除 op**（宿主 `rpc.js` 里没有 `backup.delete`），
+ * 所以这里只给「目录在哪」与「删了会怎样」，不给一个假按钮。
+ */
+export const DELETE_NOTE = '这一版没有「删除备份」的开关：归档就是一个普通的 .tar.gz 文件，'
+  + '想删就打开它所在的文件夹自己删。删掉就没了，这一页也恢复不了——'
+  + '它只是 Live 的缓存快照，删掉不等于微信的聊天记录少了一份（那些在微信自己那边）。'
 
 /** 任务在界面上的一句话状态（**没有第五种**，与 Host 的四种一一对应）。 */
 export function taskNote(task) {
@@ -91,7 +105,8 @@ export function sizeLabel(bytes) {
 }
 
 /** ISO 时间 → 本地可读；读不出来就原样给（不编一个「刚刚」）。 */
-export function timeLabel(value) {  if (typeof value !== 'string' || !value) return '时间未知'
+export function timeLabel(value) {
+  if (typeof value !== 'string' || !value) return '时间未知'
   const at = Date.parse(value)
   if (Number.isNaN(at)) return value
   const date = new Date(at)
@@ -143,6 +158,14 @@ export function manifestSummary(manifest) {
     createdAt: String(manifest.createdAt ?? ''),
     includesMedia: manifest.includesMedia === true,
     counts: { files, media, bytes: Number(counts.bytes) || 0 },
+    // 「包含内容」那一段（WeFlow 的 `backup-detail` / `detail-grid`）：索引与媒体分开说，
+    // 不含媒体时**明说**「这份不带媒体」，不让人以为库里一个媒体都没有。
+    items: [
+      { id: 'index', label: '索引', value: `${files} 个文件` },
+      { id: 'media', label: '媒体', value: manifest.includesMedia === true ? `${media} 个文件` : '不含（这份没勾「连图片 / 文件」）' },
+      { id: 'bytes', label: '原始大小', value: Number(counts.bytes) > 0 ? sizeLabel(counts.bytes) : '清单里没写' },
+      { id: 'format', label: '格式', value: `${String(manifest.format ?? 'wechat-live-backup')} v${String(manifest.schemaVersion ?? '?')}` },
+    ],
     line: parts.join(' · '),
   }
 }
@@ -197,6 +220,64 @@ export function CreatePanel({ includeMedia, busy, onToggleMedia, onCreate }) {
       + '「打开所在文件夹」里能直接看到它）。'))
 }
 
+/**
+ * 「备份列表」（对齐 WeFlow 的「一次备份一行」）：任务表里**做完的创建任务**就是那份备份。
+ *
+ * 每一行：时间（清单的 `createdAt`）、大小（Host 量的 `archiveBytes`）、包含内容
+ * （`manifestSummary` 那一行）、以及两个动作——「看里面有什么」（`inspect`，只读）与
+ * 「打开所在文件夹」。**跑着 / 失败的那些不进这里**（它们不是「一份备份」），
+ * 任务中心那一段照常画。
+ */
+export function BackupList({ tasks, onInspect, onReveal, onPick, picked, busy }) {
+  const rows = (Array.isArray(tasks) ? tasks : [])
+    .filter((task) => task?.kind === 'create' && task.state === 'done' && task.archivePath)
+  if (rows.length === 0) {
+    return h('section', { className: 'wl-bk-panel', 'data-panel': 'list' },
+      h('h3', { className: 'wl-bk-title' }, '备份列表'),
+      h('p', { className: 'wl-bk-note', 'data-list': 'empty' },
+        '还没有做完的备份。上面点「创建备份」，做完的那一份会出现在这里。'))
+  }
+  return h('section', { className: 'wl-bk-panel', 'data-panel': 'list' },
+    h('h3', { className: 'wl-bk-title' }, '备份列表'),
+    h('ul', { className: 'wl-bk-list', role: 'list' },
+      rows.map((task) => {
+        const summary = manifestSummary(task.manifest)
+        return h('li', {
+          key: task.id,
+          className: 'wl-bk-list-row',
+          'data-archive': task.archivePath,
+          'data-picked': task.archivePath === picked ? 'true' : undefined,
+        },
+          h('div', { className: 'wl-bk-list-main' },
+            h('strong', { className: 'wl-bk-list-title' },
+              `${summary ? timeLabel(summary.createdAt) : '时间未知'} · ${sizeLabel(task.archiveBytes)}`),
+            h('span', { className: 'wl-bk-list-meta' }, summary ? summary.line : '清单里没有内容摘要'),
+            h('code', { className: 'wl-bk-list-path' }, String(task.archivePath))),
+          h('div', { className: 'wl-bk-list-actions' },
+            h('button', {
+              type: 'button',
+              className: 'wl-button',
+              'data-action': 'list-inspect',
+              disabled: busy === true,
+              onClick: () => onInspect?.(task.archivePath),
+            }, '看里面有什么'),
+            h('button', {
+              type: 'button',
+              className: 'wl-button wl-button-primary',
+              'data-action': 'list-load',
+              disabled: busy === true,
+              onClick: () => onPick?.(task.archivePath),
+            }, '载入这一份'),
+            h('button', {
+              type: 'button',
+              className: 'wl-button',
+              'data-action': 'list-reveal',
+              disabled: busy === true,
+              onClick: () => onReveal?.(task.archivePath),
+            }, '打开所在文件夹')))
+      })))
+}
+
 /** 「选择一份备份」：手填路径 → 校验 → 清单摘要 → 载入。 */
 export function InspectPanel({ path, inspect, loading, onEdit, onInspect, onLoad, loadBusy, newestAt, confirmLoad }) {
   const view = settle(inspect, { status: 'idle', manifest: null, error: null, archive: null })
@@ -240,6 +321,11 @@ export function InspectPanel({ path, inspect, loading, onEdit, onInspect, onLoad
       ? h('div', { className: 'wl-bk-summary', 'data-summary': 'ready' },
         h('p', { className: 'wl-bk-summary-account' }, `这份备份属于：${summary.account || '（清单里没写）'}`),
         h('p', { className: 'wl-bk-summary-line' }, `${timeLabel(summary.createdAt)} 做的 · ${summary.line}`),
+        // 「备份信息」（WeFlow 的 `detail-grid`）：逐项说出来，不只一行拼接。
+        h('dl', { className: 'wl-bk-detail-grid', 'data-detail': 'manifest' },
+          summary.items.map((item) => h('div', { key: item.id, className: 'wl-bk-detail-item', 'data-detail-item': item.id },
+            h('dt', { className: 'wl-bk-detail-label' }, item.label),
+            h('dd', { className: 'wl-bk-detail-value' }, item.value)))),
         view.archive?.path
           ? h('p', { className: 'wl-bk-summary-path', 'data-archive': view.archive.path }, String(view.archive.path))
           : null,
@@ -348,7 +434,7 @@ export function BackupTaskList({ tasks, busy, onCancel, onReveal }) {
     tasks.map((task) => h(BackupTaskRow, { key: task.id, task, busy, onCancel, onReveal })))
 }
 
-/** 页面主体：那句话 + 创建 + 载入 + 任务。 */
+/** 页面主体：那句话 + 创建 + 列表 + 载入 + 任务 + 删除那一栏。 */
 export function BackupBody({ stage, state, actions, includeMedia, path, inspect, tasks, newestAt, confirmLoad }) {
   return h('div', { className: 'wl-bk', 'data-stage': stage },
     h(SnapshotNotice),
@@ -369,6 +455,14 @@ export function BackupBody({ stage, state, actions, includeMedia, path, inspect,
           onToggleMedia: actions.toggleMedia,
           onCreate: actions.create,
         }),
+        h(BackupList, {
+          tasks: tasks?.tasks,
+          picked: path,
+          busy: state.busy === true || state.inspectBusy === true,
+          onInspect: actions.inspectPath,
+          onPick: actions.pickArchive,
+          onReveal: actions.reveal,
+        }),
         h(InspectPanel, {
           path,
           inspect,
@@ -380,6 +474,18 @@ export function BackupBody({ stage, state, actions, includeMedia, path, inspect,
           newestAt: newestAt ?? null,
           confirmLoad: confirmLoad ?? null,
         }),
+        // 「删掉一份备份 / 恢复」那一栏：说明 + 目录入口（这一版没有删除 op，见 DELETE_NOTE）。
+        h('section', { className: 'wl-bk-panel', 'data-panel': 'delete' },
+          h('h3', { className: 'wl-bk-title' }, '删掉一份备份 / 恢复'),
+          h('p', { className: 'wl-bk-note', 'data-delete-note': 'true' }, DELETE_NOTE),
+          h('div', { className: 'wl-bk-actions' },
+            h('button', {
+              type: 'button',
+              className: 'wl-button',
+              'data-action': 'reveal-root',
+              disabled: state.busy === true,
+              onClick: () => actions.reveal(null),
+            }, '打开备份目录'))),
         h('section', { className: 'wl-bk-panel wl-bk-panel-tasks', 'data-panel': 'tasks' },
           h('h3', { className: 'wl-bk-title' }, '任务'),
           tasks.error
@@ -429,18 +535,18 @@ export function Component() {
   const [confirmedLoad, setConfirmedLoad] = useState()
   const [confirmLoad, setConfirmLoad] = useState()
 
-    // 换号：任务表里的东西是**上一个号**的，清单也是——全部清掉（别让人以为能载到新号里）。
-    const taskAccount = tasks.account
-    useEffect(() => {
-      if (!active) return
-      if (taskAccount && taskAccount !== active) {
-        setTasks(INITIAL_TASKS)
-        setInspect(INITIAL_INSPECT)
-        setPath('')
-        setConfirmLoad(null)
-        setConfirmedLoad(false)
-      }
-    }, [active, taskAccount])
+  // 换号：任务表里的东西是**上一个号**的，清单也是——全部清掉（别让人以为能载到新号里）。
+  const taskAccount = tasks.account
+  useEffect(() => {
+    if (!active) return
+    if (taskAccount && taskAccount !== active) {
+      setTasks(INITIAL_TASKS)
+      setInspect(INITIAL_INSPECT)
+      setPath('')
+      setConfirmLoad(null)
+      setConfirmedLoad(false)
+    }
+  }, [active, taskAccount])
 
   // —— 任务表：进来读一次，然后一直轮询（Host 在后台打包） ——
   useEffect(() => {
@@ -498,28 +604,39 @@ export function Component() {
     })()
   }, [active, includeMedia, refreshTasks])
 
-  const inspectNow = useCallback(() => {
-    const archivePath = String(rawPath ?? '').trim()
-    if (!archivePath) return
+  /** 校验一段路径（输入框里的、或者列表里点的那一行）。 */
+  const inspectPath = useCallback((archivePath) => {
+    const wanted = String(archivePath ?? rawPath ?? '').trim()
+    if (!wanted) return
+    setPath(wanted)
     setPage((previous) => ({ ...settle(previous, INITIAL_PAGE), inspectBusy: true, note: '' }))
-    setInspect({ ...INITIAL_INSPECT, status: 'loading', path: archivePath })
+    setInspect({ ...INITIAL_INSPECT, status: 'loading', path: wanted })
     void (async () => {
       try {
-        const view = await api.backupInspect(archivePath)
+        const view = await api.backupInspect(wanted)
         setInspect({
           status: 'ready',
           manifest: view?.manifest ?? null,
           archive: view?.archive ?? null,
           error: null,
-          path: archivePath,
+          path: wanted,
         })
         setPage((previous) => ({ ...settle(previous, INITIAL_PAGE), inspectBusy: false }))
       } catch (err) {
-        setInspect({ ...INITIAL_INSPECT, status: 'error', error: err, path: archivePath })
+        setInspect({ ...INITIAL_INSPECT, status: 'error', error: err, path: wanted })
         setPage((previous) => ({ ...settle(previous, INITIAL_PAGE), inspectBusy: false }))
       }
     })()
   }, [rawPath])
+
+  const inspectNow = useCallback(() => inspectPath(rawPath), [inspectPath, rawPath])
+
+  /** 列表上的「载入这一份」：先校验（解锁载入），再让用户自己点「载入到当前账号」。 */
+  const pickArchive = useCallback((archivePath) => {
+    setConfirmLoad(null)
+    setConfirmedLoad(false)
+    inspectPath(archivePath)
+  }, [inspectPath])
 
   const load = useCallback(() => {
     if (!active) return
@@ -587,7 +704,8 @@ export function Component() {
         setPage((previous) => ({
           ...settle(previous, INITIAL_PAGE),
           busy: false,
-          note: view?.note || '已在资源管理器里打开。',
+          // `opened: false` + `note` 表示「没开成，你自己去这个路径」——照实说，不写「已打开」。
+          note: view?.note || (view?.opened === true ? '已在资源管理器里打开。' : ''),
         }))
       } catch (err) {
         setPage((previous) => ({
@@ -612,6 +730,8 @@ export function Component() {
     },
     create,
     inspect: inspectNow,
+    inspectPath,
+    pickArchive,
     load,
     // 二次确认上的两个按钮：确认之后**再走一次** load（这一回 `confirmedLoad` 已置 true）。
     confirmLoad: confirmedLoad ? {
@@ -634,7 +754,9 @@ export function Component() {
 
   return h('div', { className: 'wl-bk-page', 'data-page': 'backup', 'data-stage': stage },
     h(AccountBar, {
-      accounts: account.accounts,
+      // `useAccount().accounts` 在渲染冒烟的桩里可能读成 `undefined`（槽位错位一格），
+      // 而 `AccountBar` 自己会 `accounts.length`——兜一个空数组，别整页白屏。
+      accounts: Array.isArray(account.accounts) ? account.accounts : [],
       active,
       error: account.status === 'error' ? (account.error?.message ?? String(account.error)) : null,
       onPick: account.pick,
@@ -660,9 +782,11 @@ export const BACKUP_TEST_HOOKS = Object.freeze({
   BackupBody,
   BackupTaskList,
   BackupTaskRow,
+  BackupList,
   CreatePanel,
   InspectPanel,
   SnapshotNotice,
+  manifestSummary,
 })
 
 Component.BACKUP_TEST_HOOKS = BACKUP_TEST_HOOKS

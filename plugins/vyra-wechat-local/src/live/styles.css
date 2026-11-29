@@ -7564,3 +7564,13 @@ button.wl-foot-cal-cell:focus-visible {
 .wl-analytics-self {
   width: 100%;
 }
+
+/* 导出页的根（与备份页、足迹页同一个骨架）。 */
+.wl-xp {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+}
