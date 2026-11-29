@@ -1973,6 +1973,25 @@ export const manifest: MarketManifest = {
       },
       icon: PLUGIN_MARKET_ICON,
       versions: {
+        // 0.7.7 makes an update survive a mirror: the Host compares the target
+        // spec's whole repository identity (host, owner and directory) with the
+        // installed copy's, so a plugin installed from GitCode could never be
+        // updated from an index that pins GitHub. The two editions are generated
+        // from this one manifest and every commit is pushed to every remote, so
+        // alignUpdateSpec() now rewrites only the host to the installed copy's,
+        // keeping the target commit and directory. With the current profile
+        // 28/28 installed plugins update from either edition, up from 22 and 6.
+        // It also demotes ghproxy from the leading domestic source after three
+        // 15s HEAD timeouts, so a fresh profile no longer adopts a dead index.
+        '0.7.7': {
+          publishTimestamp: 1795922553,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '2348f8bc461bd83d4327e7066895d83c2ab86ae1',
+            path: 'plugins/vyra-plugin-market',
+          },
+        },
         // 0.7.6 makes the built-in index-source order favour the two endpoints
         // that update the moment an index is published (GitHub Pages, which
         // redeploys on every index change, then raw), and demotes jsDelivr to a
