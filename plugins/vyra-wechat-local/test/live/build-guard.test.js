@@ -31,7 +31,7 @@ import { acquireSharedArtifactLock, PLUGIN_ROOT } from './shared-artifact-lock.m
 
 const root = PLUGIN_ROOT
 const buildScript = join(root, 'scripts', 'build-client.mjs')
-const target = join(root, 'lib', 'live', 'scope-prompt.js')
+const target = join(root, 'src', 'live', 'index.js')
 const bundle = join(root, 'client.js')
 
 /** 跑一次构建，返回 `{ ok, output }`。失败不抛——那正是被测的行为。 */
@@ -75,9 +75,14 @@ test('浏览器可达路径里出现裸 Node 绑定时，构建必须失败', SE
   const sourceBackup = `${target}.guard-backup`
   const bundleBackup = `${bundle}.guard-backup`
   try {
-    // 插在 `buildScopePrompt` 的第一行：这是页面**真的会执行到**的函数。
+    // 插在 `registerLive` 的第一行：这是浏览器产物**一定会执行到**的函数。
+    //
+    // 注入目标必须真的在打包图上。原来注入的是 `lib/live/scope-prompt.js`——那个文件
+    // 为了「不被打进浏览器产物」已经从 `src/` 搬到 `lib/` 了，于是这条测试变成
+    // 「往一个不参与打包的文件里塞裸标识符，然后期望构建失败」，永远失败不了；
+    // 它看起来是红的，实际上守卫本身是好的。改用 `src/live/index.js` 的 `registerLive`。
     const patched = original.replace(
-      /(export function buildScopePrompt\([^)]*\)\s*\{)/u,
+      /(export function registerLive\([^)]*\)\s*\{)/u,
       '$1\n  void randomUUID',
     )
     assert.notEqual(patched, original, '注入必须真的改变源码，否则这条测试什么也没测到')
