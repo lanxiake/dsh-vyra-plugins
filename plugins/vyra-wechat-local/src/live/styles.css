@@ -5,14 +5,16 @@
  *
  * 每个类名都以 `wl-` 开头：插件样式注入到宿主同一个 document 里，短类名会撞车。
  *
- * 关于「选中态实心」用的令牌：设计稿写的是 --dsw-alias-fill-accent / -fill-on-accent /
- * -fill-hover，但当前 DSH 构建里没有这三个（`--dsw-alias-fill-*` 只有 l1 / l2 /
- * tsp-secondary）。所以改用宿主「主按钮」自己那套：--dsw-alias-button-primary-fill +
- * --dsw-alias-label-primary-foreground（宿主按钮就是这两个成对使用），悬停用
- * --dsw-alias-interactive-bg-hover。三处都是真实存在的令牌，见任务报告。
+ * 关于「选中态」用的令牌：设计稿写的是 --dsw-alias-fill-accent / -fill-on-accent /
+ * -fill-hover，但当前 DSH 构建里没有这三个。所以选中态改用**宿主侧栏自己那一套**：
+ * --dsw-specific-sidebar-nav-item-active（浅色是浅灰、深色是深灰）
+ * + --dsw-alias-label-primary。早先试过「主按钮实心色」，在深色主题下
+ * brand-primary 是近白，整块变成白砖——真机上踩过。
  */
 
 .wl-root {
+  /* 版式：顶栏（收起侧栏 + 6 项导航 + 账号/设置）/ 页面容器 / 底栏（5 项导航 + 状态灯）。
+   * 三块竖排，中间那一块是唯一的滚动容器。 */
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -24,15 +26,24 @@
   font-family: var(--dsw-font-family);
 }
 
-/* ── 顶栏 / 底栏 ───────────────────────────────────────────────────────── */
+/* ── 顶栏 / 底栏 ─────────────────────────────────────────────────────────
+ *
+ * 两栏同高（44px）：`box-sizing: border-box` + 内边距 6px，里面最高的控件是 32px。
+ * 都不滚（`overflow: hidden`）：页面再长，导航也要停在原地；条目太多时由 `.wl-nav`
+ * 自己横向滚，而不是把整条栏撑开。
+ */
 
 .wl-bar {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
   flex: none;
-  padding: 8px 12px;
+  box-sizing: border-box;
+  height: 44px;
   min-width: 0;
+  padding: 0 10px;
+  overflow: hidden;
+  background: var(--dsw-alias-bg-layer-1);
 }
 
 .wl-bar-top {
@@ -43,20 +54,45 @@
   border-top: 1px solid var(--dsw-alias-border-l1);
 }
 
+/* 顶栏左侧那一颗「收起 DSH 左侧菜单」，与后面的导航之间有一道细分隔线。 */
+.wl-bar-lead {
+  display: flex;
+  align-items: center;
+  flex: none;
+  padding-right: 10px;
+  border-right: 1px solid var(--dsw-alias-border-l1);
+}
+
+/* 中间那一块：导航住在这里，占满左右两侧剩下的宽度。 */
+.wl-bar-center {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  min-width: 0;
+}
+
+/* 底栏右侧：状态灯靠右，导航不够宽时先挤它、不换行。 */
+.wl-bar-end {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
 .wl-spacer {
   flex: 1 1 auto;
   min-width: 0;
 }
 
-/* 横向胶囊导航：底是胶囊，选中项实心。 */
+/* ── 横向导航（顶栏 6 项 / 底栏 5 项） ───────────────────────────────────── */
+
 .wl-nav {
   display: flex;
+  flex: 1 1 auto;
   align-items: center;
   gap: 2px;
   min-width: 0;
-  padding: 2px;
-  border-radius: var(--dsw-radius-lg);
-  background: var(--dsw-alias-bg-layer-2);
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -65,9 +101,14 @@
   display: none;
 }
 
+/* 一条目：胶囊。`line-height` + 上下内边距凑出 32px，与账号▾/⚙/状态灯同一行高。 */
 .wl-nav-item {
+  position: relative;
   flex: none;
-  padding: 4px 10px;
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 12px;
   border: 0;
   border-radius: var(--dsw-radius-md);
   background: transparent;
@@ -77,7 +118,7 @@
   line-height: 20px;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color .12s ease, color .12s ease;
+  transition: background-color .15s ease, color .15s ease;
 }
 
 .wl-nav-item:hover {
@@ -87,22 +128,55 @@
 
 .wl-nav-item:focus-visible {
   outline: 2px solid var(--dsw-alias-border-selected);
-  outline-offset: 1px;
+  outline-offset: -2px;
 }
 
-/* 选中：实心。宿主主按钮就是「这个底 + 这个前景」成对使用。 */
+/* 选中：宿主侧栏那一套底（浅色是浅灰、深色是深灰）——比品牌色实心安全（见文件头），
+ * 再在胶囊底部画一条 2px 的品牌色短线：同一主题下也一眼看得出「现在停在哪一页」。 */
 .wl-nav-item[aria-current='page'] {
-  background: var(--dsw-alias-button-primary-fill);
-  color: var(--dsw-alias-label-primary-foreground);
-  font-weight: 500;
+  background: var(--dsw-specific-sidebar-nav-item-active);
+  color: var(--dsw-alias-label-primary);
+  font-weight: 600;
 }
 
 .wl-nav-item[aria-current='page']:hover {
-  background: var(--dsw-alias-button-primary-fill);
-  color: var(--dsw-alias-label-primary-foreground);
+  background: var(--dsw-specific-sidebar-nav-item-active);
+  color: var(--dsw-alias-label-primary);
 }
 
-/* ── 右上角的「账号▾」「⚙」占位 ─────────────────────────────────────────── */
+.wl-nav-item[aria-current='page']::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 3px;
+  width: 16px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--dsw-alias-brand-primary);
+  transform: translateX(-50%);
+}
+
+.wl-nav-label {
+  font-size: 13px;
+  font-weight: inherit;
+}
+
+/* ── 顶栏的「收起 DSH 左侧菜单」 ──────────────────────────────────────────── */
+
+/* 只有图标：方形、居中；高 32px 由 `.wl-iconbutton` 给。 */
+.wl-sidebar-toggle {
+  flex: none;
+  width: 32px;
+  padding: 0;
+  justify-content: center;
+}
+
+.wl-sidebar-toggle:disabled {
+  cursor: not-allowed;
+  opacity: .6;
+}
+
+/* ── 顶栏右侧的「账号▾」「⚙」 ────────────────────────────────────────────── */
 
 .wl-actions {
   display: flex;
@@ -111,11 +185,101 @@
   flex: none;
 }
 
+/* 「账号▾」：本机微信账号清单 + 切换（见 `shell/app.js` 的 `AccountMenu`）。 */
+.wl-account-menu,
+.wl-gear {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.wl-account-top {
+  color: var(--dsw-alias-label-secondary);
+}
+
+.wl-account-top[data-tone='error'] {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.wl-account-pop {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 20;
+  min-width: 180px;
+  max-height: 280px;
+  overflow-y: auto;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-2);
+  box-shadow: var(--dsw-elevation-prominent);
+}
+
+.wl-account-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.wl-account-option:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.wl-account-option[data-active='true'] {
+  background: var(--dsw-specific-sidebar-nav-item-active);
+  font-weight: 500;
+}
+
+.wl-account-option-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wl-account-check {
+  flex: none;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.wl-gear-note {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 20;
+  width: 220px;
+  padding: 6px 8px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-2);
+  box-shadow: var(--dsw-elevation-prominent);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: normal;
+}
+
 .wl-iconbutton {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 28px;
+  height: 32px;
   padding: 0 8px;
   border: 0;
   border-radius: var(--dsw-radius-md);
@@ -131,6 +295,13 @@
 .wl-iconbutton:hover {
   background: var(--dsw-alias-interactive-bg-hover);
   color: var(--dsw-alias-label-primary);
+}
+
+.wl-iconbutton:disabled,
+.wl-iconbutton:disabled:hover {
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: not-allowed;
 }
 
 .wl-iconbutton:focus-visible {

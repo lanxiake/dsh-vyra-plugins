@@ -58,6 +58,17 @@ export const PAGES = [
   ...pageDefs('bottom'),
 ].map((page) => ({ ...page, Component: lazyPage(page.id, page.label) }))
 
+/**
+ * 某一栏的页面（已按 `order` 排好）：`PAGES` 本来就是「顶在前、各自按 order」，再滤一次即可。
+ * `'all'` = 不分栏、一把列出全部 11 项（调试 / 测试用）。
+ *
+ * 顶栏与底栏**共用这一份**：两栏各写一套过滤，就是「顶栏 5 项、底栏 6 项」这类错位的来源。
+ * `nav.js` 从这里转发出去，面板与测试照旧 `import { pagesOf } from './nav.js'`。
+ */
+export function pagesOf(zone) {
+  return zone === 'all' ? PAGES : PAGES.filter((page) => page.zone === zone)
+}
+
 const BY_ID = new Map(PAGES.map((page) => [page.id, page]))
 
 /**

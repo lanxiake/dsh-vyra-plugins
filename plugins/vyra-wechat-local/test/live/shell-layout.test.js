@@ -1,0 +1,177 @@
+// 面板**版式**的回归：顶栏 6 项 + 底栏 5 项 + 左上角「收起 DSH 左侧菜单」。
+//
+// ## 为什么这条测试值得存在
+//
+// 这一版版式被做错过一次：11 项被排成左侧竖栏（WeFlow 的版式），用户要的是
+// 「顶栏 6 项、底栏 5 项、内容区占满中间」。这种错**不会**让任何页面报错——每一页照样画得
+// 出来，只是外壳不对。所以必须在外壳本身上钉四条：
+//
+//   1. 结构：`.wl-root` 下依次是顶栏 / `.wl-content` / 底栏，**没有** `aside.wl-sidebar`；
+//   2. 分栏：顶栏那一份 `tablist` 恰好是 `zone === 'top'` 的 6 项、底栏是 `bottom` 的 5 项，
+//      顺序与 `lib/live/pages.js` 的 `order` 一致；
+//   3. 右上角「账号▾」「⚙」还在；底栏右侧状态灯还在；
+//   4. 「收起 DSH 左侧菜单」：宿主给了 `layout.toggleSidebar` 时点一下**真的调到它**；
+//      没给时按钮 `disabled` 且 `title` 说明原因（不假装点了）。
+//
+// 渲染外壳用桩 React + 桩 fetch（与 `render-harness.mjs` 同一套）。注意桩的 `useState` 不保存
+// **挂载之后**写进状态的值，所以这里只验「外壳本身长什么样」，不验「点某一项之后切到哪一页」
+// ——那条由 `client-check` / 各页冒烟与 `ui.set` 的用例钉着。
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+
+import { createRenderHarness, elements, textOf } from './render-harness.mjs'
+import { applyPlugin, liveAppFrom } from './chat-page-loader.mjs'
+
+/** 外壳里所有 `className` 含 `name` 的元素（外壳是**已求值**的树：组件都展开了）。 */
+const byClass = (tree, name) => elements(tree, (node) => String(node.props?.className ?? '').split(/\s+/).includes(name))
+
+const harness = createRenderHarness({ loader: { applyPlugin, liveAppFrom } })
+await harness.load()
+// 账号清单：顶栏的「账号▾」要读它（读不到时会画成「读不到账号」，那也是同一颗按钮）。
+harness.answers['accounts'] = { accounts: [{ wxid: 'wxid_a', running: true }], active: 'wxid_a' }
+harness.answers['ui.get'] = { page: 'profile' }
+
+test.after(() => harness.dispose())
+
+/** 画一遍外壳（页面本身只求值一层，够看外壳了）。 */
+function shellOf() {
+  harness.reset()
+  harness.answers['accounts'] = { accounts: [{ wxid: 'wxid_a', running: true }], active: 'wxid_a' }
+  harness.answers['ui.get'] = { page: 'profile' }
+  return harness.panel()({}, {})
+}
+
+/** 面板里那一颗「收起 DSH 左侧菜单」。 */
+const sidebarToggle = (tree) => elements(
+  tree,
+  (node) => node.type === 'button' && /DSH 左侧菜单/u.test(String(node.props?.['aria-label'] ?? '')),
+)[0]
+
+test('版式：顶栏 / 内容 / 底栏三块竖排，没有左侧竖栏', () => {
+  const shell = shellOf()
+  const root = byClass(shell, 'wl-root')[0]
+  assert.ok(root, '要有一个 .wl-root')
+  assert.deepEqual(
+    root.children.map((child) => String(child?.props?.className ?? '')),
+    ['wl-bar wl-bar-top', 'wl-content', 'wl-bar wl-bar-bottom'],
+    '根节点下必须依次是：顶栏、页面容器、底栏',
+  )
+  // 用户要的版式里没有左侧竖向导航：`aside` 一个都不能有。
+  assert.equal(elements(shell, (node) => node.type === 'aside').length, 0, '不许再有左侧竖栏')
+  assert.equal(byClass(shell, 'wl-sidebar').length, 0, '不许再有 .wl-sidebar')
+})
+
+test('顶栏：左「收起 DSH 侧栏」、中 6 项「看微信」、右 账号▾ 与 ⚙', () => {
+  const shell = shellOf()
+  const top = byClass(shell, 'wl-bar-top')[0]
+  assert.deepEqual(
+    top.children.map((child) => String(child?.props?.className ?? '')),
+    ['wl-bar-lead', 'wl-bar-center', 'wl-actions'],
+    '顶栏从左到右：收起按钮 / 导航 / 账号与设置',
+  )
+  const toggle = sidebarToggle(byClass(shell, 'wl-bar-lead')[0])
+  assert.ok(toggle, '左上角要有一颗按钮')
+  assert.equal(toggle.props['aria-label'], '收起 DSH 左侧菜单', '按钮的名字说清它收起的是什么')
+
+  const tablists = elements(top, (node) => node.props?.role === 'tablist')
+  assert.equal(tablists.length, 1, '顶栏里有一份 tablist')
+  assert.equal(tablists[0].props['aria-orientation'], 'horizontal', '顶栏是横向导航')
+  assert.deepEqual(
+    byClass(top, 'wl-nav-item').map((node) => node.props['data-page']),
+    ['profile', 'chat', 'ai', 'sns', 'contacts', 'resources'],
+    '顶栏是「看微信」那 6 项，按 order 排',
+  )
+  assert.match(textOf(tablists[0]), /用户画像[\s\S]*聊天[\s\S]*AI Agent[\s\S]*朋友圈[\s\S]*通讯录[\s\S]*资源浏览/u, '标签照旧')
+
+  // 右侧：账号那一颗（只有一个号时是 `span.wl-account-top`，多个号时是按钮）与 ⚙。
+  const actions = byClass(top, 'wl-actions')[0]
+  assert.ok(
+    byClass(actions, 'wl-account-menu').length + byClass(actions, 'wl-account-top').length >= 1,
+    '右上角要有「账号▾」',
+  )
+  assert.ok(
+    elements(actions, (node) => node.props?.['aria-label'] === '打开设置').length === 1,
+    '右上角要有 ⚙',
+  )
+})
+
+test('底栏：5 项「算数据与产出」，右侧是状态灯', () => {
+  const shell = shellOf()
+  const bottom = byClass(shell, 'wl-bar-bottom')[0]
+  const tablist = elements(bottom, (node) => node.props?.role === 'tablist')[0]
+  assert.equal(tablist.props['aria-orientation'], 'horizontal', '底栏也是横向导航')
+  assert.deepEqual(
+    byClass(bottom, 'wl-nav-item').map((node) => node.props['data-page']),
+    ['analytics', 'annual-report', 'footprint', 'export', 'backup'],
+    '底栏是「算数据与产出」那 5 项，按 order 排',
+  )
+  // 状态灯在底栏**右侧**那一块里，不在导航中间。
+  assert.ok(byClass(bottom, 'wl-bar-end').length === 1, '底栏右侧要有一块放状态灯')
+  const status = byClass(bottom, 'wl-status')[0]
+  assert.ok(status, '底栏右侧要有状态灯')
+  assert.match(status.props['aria-label'], /^状态：/u, '状态灯照旧')
+})
+
+test('选中项：缺省页那一项带 aria-current="page"，两栏里各只有它那一项', () => {
+  const shell = shellOf()
+  const marked = elements(shell, (node) => node.props?.['aria-current'] === 'page')
+  assert.deepEqual(marked.map((node) => node.props['data-page']), ['profile'],
+    '缺省页（用户画像）在顶栏被标成当前页；底栏一项都不标')
+})
+
+test('样式：两栏 44px 高、内容区是唯一滚动块，左栏那套规则已经删掉', () => {
+  const css = harness.styleTags[harness.styleTags.length - 1].textContent
+  const rule = (selector) => css.match(new RegExp(`\\${selector}\\s*\\{([^}]*)\\}`))?.[1] ?? ''
+  assert.match(rule('.wl-bar'), /height:\s*44px/u, '顶/底栏 44px')
+  assert.match(rule('.wl-bar'), /flex:\s*none/u, '顶/底栏不参与伸缩')
+  assert.match(rule('.wl-content'), /overflow:\s*auto/u, '内容区自己滚')
+  assert.match(rule('.wl-content'), /flex:\s*1\s+1\s+auto/u, '内容区吃掉中间剩下的高度')
+  assert.match(rule('.wl-root'), /flex-direction:\s*column/u, '三块竖排')
+  assert.doesNotMatch(css, /\.wl-sidebar\s*\{/u, '左侧竖栏那套规则要删干净（`.wl-sidebar-toggle` 不算）')
+  assert.match(css, /\.wl-nav-item\[aria-current='page'\]/u, '选中项要有明显的样式')
+})
+
+// ---- 「收起 DSH 左侧菜单」接上了没有 -------------------------------------------------
+//
+// 用**产物**交出来的登记钩子（`plugin.liveSettings.sidebar`，`entry.js` 转发 `toggle-sidebar.js`
+// 的那几个函数）。面板用的是打包进 `client.js` 的那一份模块；这里 `import` 源码拿到的是
+// **另一个实例**——在源码那一份上登记，面板（产物里的那一份）读不到，按钮永远是灰的。
+// 这一块的契约是「登记了就能点、没登记就 disabled」；`apply` 里怎么查宿主那条由
+// `sidebar-switch.test.js` 的反射代理用例把着。
+
+const hooks = harness.plugin.liveSettings
+assert.ok(hooks?.sidebar, '产物要交出 `toggle-sidebar.js` 的测试钩子')
+
+test('宿主给了 toggleSidebar：按钮可点，点了真的调到宿主那一下', async () => {
+  const calls = []
+  const off = hooks.sidebar.register(() => calls.push('toggle'))
+  try {
+    const toggle = sidebarToggle(shellOf())
+    assert.ok(toggle, '面板里要有「收起 DSH 左侧菜单」那颗按钮')
+    assert.equal(toggle.props.disabled, false, '接上了就一定能点')
+    await toggle.props.onClick()
+    assert.deepEqual(calls, ['toggle'], '点一下就要请宿主切换一次')
+  } finally {
+    off()
+    assert.equal(hooks.sidebar.registered(), false, '撤销登记之后就没接上了')
+  }
+})
+
+test('宿主没给 toggleSidebar：按钮 disabled，title 写明原因（不假装点了）', async () => {
+  hooks.sidebar.reset()
+  const toggle = sidebarToggle(shellOf())
+  assert.equal(toggle.props.disabled, true, '拿不到能力就不可点')
+  assert.match(toggle.props.title, /没有提供|不可用/u, `title 要说清为什么不可用：${toggle.props.title}`)
+  // 拿不到时点它也不该有任何副作用（`toggleDshSidebar` 回 false，不假装成功）。
+  assert.equal(await hooks.sidebar.toggle(), false)
+})
+
+test('产物：新外壳进了 client.js，旧的左栏没有', () => {
+  const bundle = readFileSync(new URL('../../client.js', import.meta.url), 'utf8')
+    .replace(/\\u([0-9a-fA-F]{4})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
+  for (const needle of ['wl-bar-lead', 'wl-bar-center', 'wl-bar-bottom', '收起 DSH 左侧菜单']) {
+    assert.ok(bundle.includes(needle), `client.js 里缺少「${needle}」——构建可能没吃进这次改动`)
+  }
+  assert.ok(!bundle.includes('wl-sidebar"'), 'client.js 里不该再有左侧竖栏')
+})
