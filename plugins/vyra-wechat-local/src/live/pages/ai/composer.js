@@ -11,6 +11,7 @@
 // 3. **在跑的时候那颗按钮是「停止生成」**：点了走 `agent.session.cancel`，不是把输入框清掉
 //    假装停了。
 import { h, useState } from '../../react.js'
+import { Avatar } from '../../components/avatar.js'
 import { MENTION_KIND_LABELS } from './mentions.js'
 import { durationLabel, tokenLabel } from './usage.js'
 
@@ -33,6 +34,7 @@ export function Composer({
   usage,
   onOpenMemory,
   notice,
+  account,
 }) {
   const [mentionIndex, setMentionIndex] = useState(0)
 
@@ -141,6 +143,16 @@ export function Composer({
               onMouseEnter: () => setMentionIndex(index),
               onClick: () => onPickMention?.(target),
             },
+            // 头像：与 WeFlow 那条 @ 列表一致（左头像 / 中间名字 / 右侧「好友」「群聊」标签）。
+            // 组件自己按 `talker` 拼头像路由，取不到图时退化成名字首字。
+            h(Avatar, {
+              talker: target.username ?? target.talker,
+              account: account ?? undefined,
+              name: target.displayName,
+              size: 32,
+              shape: 'rounded',
+              className: 'wl-ai-mention-avatar',
+            }),
             h('span', { className: 'wl-ai-mention-name' }, target.displayName),
             h('span', { className: 'wl-ai-mention-kind' }, MENTION_KIND_LABELS[target.kind] ?? '好友'))))
       : null,

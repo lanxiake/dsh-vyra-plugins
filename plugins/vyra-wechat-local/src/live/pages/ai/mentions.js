@@ -124,4 +124,6 @@ export function mentionKind(talker) {
 }
 
 /** 一类提及的标签。 */
-export const MENTION_KIND_LABELS = Object.freeze({ group: '群', official: '公众号', person: '好友' })
+// 「群」写成「群聊」：参考界面（WeFlow）那条 @ 列表右侧就是「群聊」「好友」，
+// 单字「群」跟在群名后面会被读成名字的一部分（「狮子河畔…交流群」+「群」）。
+export const MENTION_KIND_LABELS = Object.freeze({ group: '群聊', official: '公众号', person: '好友' })

@@ -45,6 +45,7 @@ export function AgentBody({
   table,
   conversation,
   live,
+  account,
   draft,
   mentionQuery,
   mentionMatches,
@@ -103,7 +104,15 @@ export function AgentBody({
       error: table.error,
       onRetry: onReload,
     }),
-    h('div', { className: 'wl-ai-main' },
+    // `data-empty`：**没有任何消息时**，输入框要居中显示（与 WeFlow 一致）。
+    //
+    // WeFlow 的空态是「一句引导语 + 居中的输入框」，用户写下第一句之后输入框才落到底部。
+    // 之前的实现无论如何都把输入框钉在底部，空态看起来就是一个空荡荡的页面加一条底框，
+    // 与参考界面对不上（用户第 1 条反馈）。
+    h('div', {
+      className: 'wl-ai-main',
+      'data-empty': messages.length === 0 ? 'true' : 'false',
+    },
       h('div', { className: 'wl-ai-topbar' },
         h('div', { className: 'wl-ai-topbar-title' },
           h('strong', { className: 'wl-ai-title' }, conversation?.title || '新对话'),
@@ -189,5 +198,7 @@ export function AgentBody({
         usage: usage.usage,
         onOpenMemory,
         notice,
+        // @ 列表里那些头像要按「当前号」取（多开时同一个 talker 在两个号里是不同头像）。
+        account,
       })))
 }

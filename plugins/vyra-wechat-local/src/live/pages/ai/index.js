@@ -718,6 +718,8 @@ export function Component() {
       table,
       conversation,
       live,
+      // @ 列表里那些头像要按「当前号」取（多开时同一个 talker 在两个号里是不同头像）。
+      account: activeAccount,
       draft,
       mentionQuery,
       mentionMatches,
