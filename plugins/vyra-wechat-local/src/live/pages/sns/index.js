@@ -271,7 +271,7 @@ function PeopleRow({ person, checked, account, onOpen, onToggle }) {
       'data-action': 'open-person',
       onClick: () => onOpen(person.username),
     },
-      Avatar({
+      h(Avatar, {
         src: avatar,
         name: known ? person.name : undefined,
         size: 24,
@@ -581,10 +581,13 @@ export function Component() {
   // 时间不是合法的 Unix 秒）。两份一起说，否则那几条会静静地消失，而页面说「没有朋友圈」。
   const unreadable = (feed.status === 'ready' ? feed.skipped : 0) + (feed.status === 'ready' ? feed.dropped : 0)
 
-  // 左栏按**值**求出来（`h(FilterPanel, …)` 的结果，不再包一层组件元素）：冒烟桩里的
+  // 左栏按**值**求出来（直接调 `FilterPanel(…)`，不包组件元素）：冒烟桩里的
   // `componentNamed()` 撞上一个组件元素时**原样返回它**、不再往下走，所以只要页面的树上还挂着
   // 一个「渲染得出来的组件元素」，它下面的一切（关键词框就在这一层）在冒烟里都找不到。
-  // 求值放这里与放进树里没有区别——同一个 props、同一次渲染。
+  //
+  // 这里**可以直接调**：`FilterPanel` 是本文件里一个纯函数组件，体内**没有任何 hook**
+  // （`test/live/component-calls.test.js` 的门禁会把带 hook 的直接调用揪出来）。
+  // 换成 `h(FilterPanel, …)` 会让上面那条冒烟重新找不到关键词框，所以别再改回去。
   const filterPanel = FilterPanel({
     keyword,
     onSearch: searchKeyword,

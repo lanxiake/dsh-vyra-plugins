@@ -78,7 +78,7 @@ export function useConversations(account) {
 /** 把 `sessions.list` 的一行画成「头像 | 名字 / 最后一条 | 时间 / 未读点」。 */
 export function ConversationRow({ row, selected, onSelect, account }) {
   const { text: name, title } = nameOfRow(row)
-  return ListRow({
+  return h(ListRow, {
     talker: row.talker,
     role: 'option',
     selected,
@@ -149,7 +149,7 @@ export function ConversationList({
     return h(EmptyState, { text: emptyText, hint: emptyHint })
   }
   return h('div', { className: 'wl-rows', role: 'listbox', 'aria-label': ariaLabel },
-    conversations.rows.map((row) => RowSlot({
+    conversations.rows.map((row) => h(RowSlot, {
       key: row.talker,
       row,
       isSelected: row.talker === selected,

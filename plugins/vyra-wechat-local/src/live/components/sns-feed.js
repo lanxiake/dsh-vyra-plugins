@@ -118,7 +118,7 @@ function interactionsOf(post) {
 // 渲染冒烟的遍历器只展开它自己走到的元素里的函数组件；页面若把 `PostCard(...)` 的返回值
 // 塞进数组，那一条内部的一切（`data-tid`、评论）在冒烟里就整块看不见了（真 React 无此问题）。
 export function PostSlot({ post, account, onOpenMedia }) {
-  return PostCard({ post, account, onOpenMedia })
+  return h(PostCard, { post, account, onOpenMedia })
 }
 
 /**
@@ -155,7 +155,7 @@ export function PostCard({ post, account, onOpenMedia }) {
     'data-layout': String(columns),
   },
     h('div', { className: 'wl-sns-avatar-col' },
-      Avatar({ name: post.hasName === false ? undefined : post.name, src: avatarSrc(account, post.username), size: 40, shape: 'rounded', className: 'wl-sns-avatar' })),
+      h(Avatar, { name: post.hasName === false ? undefined : post.name, src: avatarSrc(account, post.username), size: 40, shape: 'rounded', className: 'wl-sns-avatar' })),
     h('div', { className: 'wl-sns-content-col' },
       h('div', { className: 'wl-sns-head' },
         h('div', { className: 'wl-sns-who' },

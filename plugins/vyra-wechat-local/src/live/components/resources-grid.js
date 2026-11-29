@@ -398,7 +398,7 @@ export function MediaTile({ item, account, selected, marked, outcome, onOpen, on
 // `/** … */` + 换行 + 非导出 `function` 时，JS 会把注释当成表达式的一部分，组件被静默求值成
 // 一个字符串——页面上那些按钮的 props 全丢，而冒烟也只会读到「没有 `aria-pressed`」。
 const PickSlot = ({ item, account, selected, marked, outcome, onOpen, onJump, onDelete, onToggle, deleting }) => (
-  MediaTile({ item, account, selected, marked, outcome, onOpen, onJump, onDelete, onToggle, deleting })
+  h(MediaTile, { item, account, selected, marked, outcome, onOpen, onJump, onDelete, onToggle, deleting })
 )
 
 /**

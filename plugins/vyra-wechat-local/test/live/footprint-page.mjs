@@ -383,40 +383,23 @@ function bodyOf(view, extra = {}) {
  * 白名单只收**真的有的名字**：复审 C7 的变异（`var(--dsw-alias-not-a-real-token)`）就在这里红。
  */
 const DSH_TOKENS = new Set([
-  // 底色 / 层级
   '--dsw-alias-bg-base',
   '--dsw-alias-bg-layer-1',
   '--dsw-alias-bg-layer-2',
-  '--dsw-alias-bg-layer-3',
-  '--dsw-alias-bg-mask-3',
-  '--dsw-alias-bg-module-platform',
   '--dsw-alias-bg-overlay',
-  // 边框
   '--dsw-alias-border-l1',
-  '--dsw-alias-border-l4',
-  '--dsw-alias-border-selected',
-  // 品牌 / 按钮
+  '--dsw-alias-border-l2',
   '--dsw-alias-brand-primary',
-  '--dsw-alias-button-primary-fill',
-  '--dsw-alias-button-primary-hover',
-  // 文字
   '--dsw-alias-label-primary',
-  '--dsw-alias-label-primary-foreground',
   '--dsw-alias-label-secondary',
-  '--dsw-alias-label-tertiary',
-  // 状态
   '--dsw-alias-state-error-primary',
+  '--dsw-alias-state-idle-primary',
   '--dsw-alias-state-success-primary',
   '--dsw-alias-state-warn-primary',
-  // 交互
-  '--dsw-alias-interactive-bg-hover',
-  // 尺寸 / 字体
-  '--dsw-radius-sm',
-  '--dsw-radius-md',
-  '--dsw-radius-lg',
-  '--dsw-font-family',
-  // `vyra-free-theme` 的 theme.json 里可声明的那些（scope 同名）
   '--dsw-specific-sidebar-fill',
+  // 宿主 `Theme.listTokens` 给出的**全部** 14 个 token（运行时清单，不是猜的）。
+  // 这份表以前写着一批并不存在的名字（label-tertiary / radius-md / button-primary-fill …），
+  // 于是它守着一堆假 token 全绿，真机上却整页白屏——见 test/live/theme-tokens.test.js。
 ])
 
 /**

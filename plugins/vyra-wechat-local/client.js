@@ -3641,7 +3641,7 @@ function useConversations(account) {
 }
 function ConversationRow2({ row, selected, onSelect, account }) {
   const { text: name, title } = nameOfRow(row);
-  return ListRow({
+  return h(ListRow, {
     talker: row.talker,
     role: "option",
     selected,
@@ -3705,7 +3705,7 @@ function ConversationList2({
   return h(
     "div",
     { className: "wl-rows", role: "listbox", "aria-label": ariaLabel },
-    conversations.rows.map((row) => RowSlot({
+    conversations.rows.map((row) => h(RowSlot, {
       key: row.talker,
       row,
       isSelected: row.talker === selected,
@@ -4014,7 +4014,7 @@ function MediaTile({ item, account, selected, marked, outcome, onOpen, onJump, o
     outcome ? h("span", { className: "wl-res-outcome", "data-outcome": outcome.tone }, outcome.text) : null
   );
 }
-var PickSlot = ({ item, account, selected, marked, outcome, onOpen, onJump, onDelete, onToggle, deleting }) => MediaTile({ item, account, selected, marked, outcome, onOpen, onJump, onDelete, onToggle, deleting });
+var PickSlot = ({ item, account, selected, marked, outcome, onOpen, onJump, onDelete, onToggle, deleting }) => h(MediaTile, { item, account, selected, marked, outcome, onOpen, onJump, onDelete, onToggle, deleting });
 function MediaGrid({ items, account, selectedKey, marked, outcomes, onOpen, onJump, onDelete, onToggle, deletingKey }) {
   return h(
     "div",
@@ -9003,7 +9003,7 @@ function ContactRow({ row, account, selected, onSelect, tier, tierKnown, tierErr
         "aria-current": selected ? "true" : void 0,
         onClick: () => onSelect(row)
       },
-      Avatar({
+      h(Avatar, {
         src: avatarSrc(account, row.talker),
         name: name === UNNAMED ? row.talker : name,
         size: 36,
@@ -9026,7 +9026,7 @@ function ContactRow({ row, account, selected, onSelect, tier, tierKnown, tierErr
     h(
       "span",
       { className: "wl-row-trailing" },
-      PolicyChip({
+      h(PolicyChip, {
         mode: tier,
         known: tierKnown,
         error: tierError,
@@ -9108,7 +9108,7 @@ function ContactDetail({ contact, account, policy, current: current2, onChoose, 
     h(
       "div",
       { className: "wl-contact-hero" },
-      Avatar({
+      h(Avatar, {
         src: avatarSrc(account, contact.talker),
         name: name === UNNAMED ? contact.talker : name,
         size: 52,
@@ -9152,7 +9152,7 @@ function ContactDetail({ contact, account, policy, current: current2, onChoose, 
           policy.status === "ready" ? modeLabel(current2) : "\u8BFB\u53D6\u4E2D\u2026"
         )
       ),
-      PolicyChoices({ status: policy.status, current: current2, saving, onChoose }),
+      h(PolicyChoices, { status: policy.status, current: current2, saving, onChoose }),
       saveError ? h(FailureReport, {
         error: saveError,
         onRetry: () => onChoose(current2),
@@ -9283,7 +9283,7 @@ function Component6() {
             if (node) groupRefs.current[group.letter] = node;
           }
         }, group.letter, h("span", { className: "wl-contact-letter-count" }, String(group.rows.length))),
-        ...group.rows.map((row) => ContactRow({
+        ...group.rows.map((row) => h(ContactRow, {
           key: row.talker,
           row,
           account: account.active,
@@ -9308,8 +9308,8 @@ function Component6() {
       error: account.status === "error" ? account.error?.message ?? String(account.error) : null,
       onPick: account.pick
     }),
-    FilterChips({ active: filter, counts, onPick: setFilter }),
-    SearchBox({ value: query, onChange: setQuery }),
+    h(FilterChips, { active: filter, counts, onPick: setFilter }),
+    h(SearchBox, { value: query, onChange: setQuery }),
     divergence ? h("p", { className: "wl-contact-note", "data-divergence": "true" }, divergence) : null,
     h(
       "div",
@@ -9317,10 +9317,10 @@ function Component6() {
       h(
         "div",
         { className: "wl-pane wl-contact-list", "data-status": listStatus },
-        LetterRail({ letters: rail, onJump: jumpToLetter }),
+        h(LetterRail, { letters: rail, onJump: jumpToLetter }),
         body()
       ),
-      ContactDetail({
+      h(ContactDetail, {
         contact: current2,
         account: account.active,
         policy,
@@ -13512,7 +13512,7 @@ function interactionsOf(post) {
   return { likes, comments };
 }
 function PostSlot({ post, account, onOpenMedia }) {
-  return PostCard({ post, account, onOpenMedia });
+  return h(PostCard, { post, account, onOpenMedia });
 }
 function PostCard({ post, account, onOpenMedia }) {
   const video = post.type === 15;
@@ -13536,7 +13536,7 @@ function PostCard({ post, account, onOpenMedia }) {
     h(
       "div",
       { className: "wl-sns-avatar-col" },
-      Avatar({ name: post.hasName === false ? void 0 : post.name, src: avatarSrc2(account, post.username), size: 40, shape: "rounded", className: "wl-sns-avatar" })
+      h(Avatar, { name: post.hasName === false ? void 0 : post.name, src: avatarSrc2(account, post.username), size: 40, shape: "rounded", className: "wl-sns-avatar" })
     ),
     h(
       "div",
@@ -13824,7 +13824,7 @@ function PeopleRow({ person, checked, account, onOpen, onToggle }) {
         "data-action": "open-person",
         onClick: () => onOpen(person.username)
       },
-      Avatar({
+      h(Avatar, {
         src: avatar,
         name: known2 ? person.name : void 0,
         size: 24,

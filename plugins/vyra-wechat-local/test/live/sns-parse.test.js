@@ -176,7 +176,10 @@ test('昵称用显式的 `hasName`，不许拿「未命名」这句文案反猜'
   assert.match(feedSource, /post\.hasName === false/u, 'PostCard 按显式字段决定怎么称呼')
   assert.match(feedSource, /import \{[^}]*\bUNNAMED\b[^}]*\} from '\.\.\/\.\.\/\.\.\/lib\/live\/sns\.js'/u,
     '那句文案只在 lib/live/sns.js 里写一次')
-  assert.match(feedSource, /Avatar\(\{ name: post\.hasName === false \? undefined : post\.name/u,
+  // 用 `h(Avatar, …)` 而不是直接调用：`Avatar` 体内有 useMemo/useState/useEffect/useRef，
+  // 直接调用会把它的 hook 挂到 PostCard 上（列表行数一变即 React #310，整页白屏）。
+  // 见 `test/live/component-calls.test.js` 的门禁。
+  assert.match(feedSource, /h\(Avatar, \{ name: post\.hasName === false \? undefined : post\.name/u,
     '没有显示名时把 undefined 交给共用件 Avatar，让它自己画占位（不重复一遍判断）')
 })
 

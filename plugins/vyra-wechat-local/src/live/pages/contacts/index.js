@@ -247,7 +247,7 @@ function ContactRow({ row, account, selected, onSelect, tier, tierKnown, tierErr
       'aria-current': selected ? 'true' : undefined,
       onClick: () => onSelect(row),
     },
-      Avatar({
+      h(Avatar, {
         src: avatarSrc(account, row.talker),
         name: name === UNNAMED ? row.talker : name,
         size: 36,
@@ -261,7 +261,7 @@ function ContactRow({ row, account, selected, onSelect, tier, tierKnown, tierErr
           members ? h('span', { className: 'wl-contact-members' }, members) : null),
         subtitle ? h('span', { className: 'wl-conv-last' }, subtitle) : null)),
     h('span', { className: 'wl-row-trailing' },
-      PolicyChip({
+      h(PolicyChip, {
         mode: tier,
         known: tierKnown,
         error: tierError,
@@ -350,7 +350,7 @@ function ContactDetail({ contact, account, policy, current, onChoose, saving, sa
   return h('div', { className: 'wl-pane wl-contact-detail', 'data-status': 'ready' },
     // 头一块：大一点的圆角头像 + 名字 + 一行「备注 · 微信号」或群人数（WeFlow 的详情头）。
     h('div', { className: 'wl-contact-hero' },
-      Avatar({
+      h(Avatar, {
         src: avatarSrc(account, contact.talker),
         name: name === UNNAMED ? contact.talker : name,
         size: 52,
@@ -382,7 +382,7 @@ function ContactDetail({ contact, account, policy, current, onChoose, saving, sa
           '当前：',
           h('strong', { className: 'wl-contact-current-value', 'data-policy': current ?? 'unlisted' },
             policy.status === 'ready' ? modeLabel(current) : '读取中…')),
-      PolicyChoices({ status: policy.status, current, saving, onChoose }),
+      h(PolicyChoices, { status: policy.status, current, saving, onChoose }),
       saveError
         ? h(FailureReport, {
           error: saveError,
@@ -555,7 +555,7 @@ export function Component() {
             if (node) groupRefs.current[group.letter] = node
           },
         }, group.letter, h('span', { className: 'wl-contact-letter-count' }, String(group.rows.length))),
-        ...group.rows.map((row) => ContactRow({
+        ...group.rows.map((row) => h(ContactRow, {
           key: row.talker,
           row,
           account: account.active,
@@ -578,14 +578,14 @@ export function Component() {
       error: account.status === 'error' ? (account.error?.message ?? String(account.error)) : null,
       onPick: account.pick,
     }),
-    FilterChips({ active: filter, counts, onPick: setFilter }),
-    SearchBox({ value: query, onChange: setQuery }),
+    h(FilterChips, { active: filter, counts, onPick: setFilter }),
+    h(SearchBox, { value: query, onChange: setQuery }),
     divergence ? h('p', { className: 'wl-contact-note', 'data-divergence': 'true' }, divergence) : null,
     h('div', { className: 'wl-contacts-body' },
       h('div', { className: 'wl-pane wl-contact-list', 'data-status': listStatus },
-        LetterRail({ letters: rail, onJump: jumpToLetter }),
+        h(LetterRail, { letters: rail, onJump: jumpToLetter }),
         body()),
-      ContactDetail({
+      h(ContactDetail, {
         contact: current,
         account: account.active,
         policy,
