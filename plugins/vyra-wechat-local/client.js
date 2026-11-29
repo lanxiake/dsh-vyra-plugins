@@ -9990,11 +9990,16 @@ var SETTINGS_WIRING_TEST_HOOKS = Object.freeze({
 var LIVE_ID = "wechat-live";
 var THEATER_ID = "wechat-live-theater";
 function registerLive(ctx, track) {
+  const slots = (typeof ctx.get === "function" ? ctx.get("slots") : void 0) ?? ctx.slots;
+  if (!slots || typeof slots.inject !== "function" || typeof slots.register !== "function") {
+    console.error("[wechat-live] \u5BBF\u4E3B\u6CA1\u6709\u53EF\u7528\u7684 slots \u670D\u52A1\uFF0C\u4E09\u4E2A\u5EA7\u4F4D\u90FD\u6CA1\u6302\u4E0A");
+    return;
+  }
   let disposeSeat = null;
   const sidebarSeat = (enabled) => {
     if (enabled && disposeSeat === null) {
       try {
-        disposeSeat = ctx.slots.inject("sidebar.panellist", () => ctx.slots.register(
+        disposeSeat = slots.inject("sidebar.panellist", () => slots.register(
           { name: "sidebar.panellist", id: LIVE_ID, order: 70, label: () => "\u5FAE\u4FE1 Live" },
           LiveIcon
         ));
@@ -10010,11 +10015,11 @@ function registerLive(ctx, track) {
   };
   track(() => () => sidebarSeat(false));
   track(() => subscribeSidebar(sidebarSeat));
-  track(() => ctx.slots.inject("main", () => ctx.slots.register(
+  track(() => slots.inject("main", () => slots.register(
     { name: "main", key: LIVE_ID },
     LiveApp
   )), "main");
-  track(() => ctx.slots.inject("shell.overlay", () => ctx.slots.register(
+  track(() => slots.inject("shell.overlay", () => slots.register(
     { name: "shell.overlay", id: THEATER_ID },
     LiveTheater
   )), "shell.overlay");
@@ -11626,11 +11631,12 @@ var plugin = {
     } else {
       track(watchStyles);
     }
-    track(() => ctx.slots.inject("settings.section", () => ctx.slots.register(
+    const slots = (typeof ctx.get === "function" ? ctx.get("slots") : void 0) ?? ctx.slots;
+    track(() => slots.inject("settings.section", () => slots.register(
       { name: "settings.section", id: "wechat-local", order: 41, label: "PC\u5FAE\u4FE1" },
       WechatPage
     )), "settings.section");
-    track(() => ctx.slots.inject("settings.section.icon", () => ctx.slots.register(
+    track(() => slots.inject("settings.section.icon", () => slots.register(
       { name: "settings.section.icon", id: "wechat-local" },
       ChatIcon
     )), "settings.section.icon");

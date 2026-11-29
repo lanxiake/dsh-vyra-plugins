@@ -32,6 +32,19 @@ export const THEATER_ID = 'wechat-live-theater'
  * `shell.overlay` 先挂好——读回来是关，再把那一行撤掉。
  */
 export function registerLive(ctx, track) {
+  // 先拿到 `slots` 服务本身，**不要**在每个座位上反复做 `ctx.slots` 属性访问。
+  //
+  // 为什么：宿主的 ctx 是反射代理，属性没被注入过就抛
+  // `cannot get property "slots" without inject`（宿主里 `ReflectService.handler.get`
+  // 就是这么写的）。`ctx.get('slots')` 走的是服务解析，不经过那道拦截，
+  // 所以在「已经 `inject: ['slots']`、但属性面还没铺开」的宿主版本上它照样拿得到。
+  // 同一个仓库里已经在真机上跑通的 `vyra-dsh-console` 用的就是这条双路径写法。
+  const slots = (typeof ctx.get === 'function' ? ctx.get('slots') : undefined) ?? ctx.slots
+  if (!slots || typeof slots.inject !== 'function' || typeof slots.register !== 'function') {
+    console.error('[wechat-live] 宿主没有可用的 slots 服务，三个座位都没挂上')
+    return
+  }
+
   // 侧栏那一行：先按缺省「显示」挂上；读到 `sidebar: false` 就**撤掉**（不是「不再新挂」）。
   //
   // 为什么必须真的撤：`sidebar.panellist` 的登记是**已经交出去**的，宿主那一列就按它画。开关
@@ -44,7 +57,7 @@ export function registerLive(ctx, track) {
       // 用户看到的就是「设置里开关是开的，侧栏却没有那一行」，控制台不会指出是谁。
       // 所以自己接住并说清楚失败的是哪一行；`main` / `shell.overlay` 在 `apply` 里已经挂好，不受影响。
       try {
-        disposeSeat = ctx.slots.inject('sidebar.panellist', () => ctx.slots.register(
+        disposeSeat = slots.inject('sidebar.panellist', () => slots.register(
           { name: 'sidebar.panellist', id: LIVE_ID, order: 70, label: () => '微信 Live' },
           LiveIcon,
         ))
@@ -62,13 +75,13 @@ export function registerLive(ctx, track) {
   track(() => () => sidebarSeat(false))
   track(() => subscribeSidebar(sidebarSeat))
 
-  track(() => ctx.slots.inject('main', () => ctx.slots.register(
+  track(() => slots.inject('main', () => slots.register(
     { name: 'main', key: LIVE_ID },
     LiveApp,
   )), 'main')
 
   // 平时渲染 `null`；内容由 `shell/theater.js` 的 `openTheater()` 挂上来。
-  track(() => ctx.slots.inject('shell.overlay', () => ctx.slots.register(
+  track(() => slots.inject('shell.overlay', () => slots.register(
     { name: 'shell.overlay', id: THEATER_ID },
     LiveTheater,
   )), 'shell.overlay')

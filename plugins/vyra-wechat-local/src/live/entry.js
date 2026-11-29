@@ -148,11 +148,15 @@ const plugin = {
     }
 
     // ---- 「PC微信」设置页（两个座位，原有行为不变） ----
-    track(() => ctx.slots.inject('settings.section', () => ctx.slots.register(
+    //
+    // `slots` 走与 `registerLive` 同一条双路径（`ctx.get` 优先）：宿主的 ctx 是反射代理，
+    // 没注入过的属性一读就抛 `cannot get property "slots" without inject`，而 `get` 不经过那道拦截。
+    const slots = (typeof ctx.get === 'function' ? ctx.get('slots') : undefined) ?? ctx.slots
+    track(() => slots.inject('settings.section', () => slots.register(
       { name: 'settings.section', id: 'wechat-local', order: 41, label: 'PC微信' },
       WechatPage,
     )), 'settings.section')
-    track(() => ctx.slots.inject('settings.section.icon', () => ctx.slots.register(
+    track(() => slots.inject('settings.section.icon', () => slots.register(
       { name: 'settings.section.icon', id: 'wechat-local' },
       ChatIcon,
     )), 'settings.section.icon')
