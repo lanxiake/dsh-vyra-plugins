@@ -41,6 +41,21 @@ export function liveUiFile() {
 }
 
 /**
+ * AI Agent 页自己的状态根：`<profile>/wechat-local/ai-agent/`。
+ *
+ * 里面两样（都由 `lib/live/ai-agent-store.js` 管，这里只定位置）：
+ *   conversations.json  对话（每一轮的消息、当前是哪一份）
+ *   memory.json         记忆（按微信账号分）
+ *
+ * 为什么**不**放进 `live-cache/`：那里是「从微信读来的、随时可以重新生成」的缓存（会话、
+ * 历史、媒体索引），而对话是**用户与 Agent 说过的话**——丢了找不回来，不该和可丢弃的缓存
+ * 挤在一起、也不该被「清缓存」顺手带走。
+ */
+export function liveAiRoot() {
+  return join(profileDir(), 'wechat-local', 'ai-agent')
+}
+
+/**
  * 导出与报告落盘的根目录：`~/Documents/微信 Live/`（设计文档 §5.8 定稿）。
  *
  * 为什么**不在** profile 里：这里的东西是**用户要拿走的**——导出的聊天记录、年度报告长图，

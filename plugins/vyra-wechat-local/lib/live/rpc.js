@@ -904,10 +904,12 @@ export function createLiveRpc({ sidecar, callJson, log, cache, agentBridge, aiSt
       const id = typeof args?.id === 'string' ? args.id : ''
       if (!id) throw badArgs('缺少对话 id', '刷新页面后重试。')
       const table = aiStoreApi().readConversations()
-      return aiStoreApi().writeConversations({
-        conversations: table.conversations.filter((row) => row.id !== id),
-        activeId: table.activeId === id ? '' : table.activeId,
-      })
+      const remaining = table.conversations.filter((row) => row.id !== id)
+      // 删的就是当前那份：让**存的那一层**自己挑新的当前（表里第一条，也就是最新的那份）。
+      // 以前这里给 `activeId: ''`——那是一个明确的「没有当前」，「存的那一层」就不会去挑，
+      // 删完一次之后再删别的就会「明明还有对话，当前却是空的」。
+      const activeId = table.activeId === id ? null : table.activeId
+      return aiStoreApi().writeConversations({ conversations: remaining, activeId })
     },
 
     /** 换当前那一份。`args: { id }` → 和上面一样的表（`activeId` 是给了的那一份）。 */
