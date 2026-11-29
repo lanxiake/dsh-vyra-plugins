@@ -49,7 +49,7 @@ import {
 import * as api from '../../api.js'
 import { EmptyState, FailureReport } from '../../report.js'
 import { settle, useRefState } from '../../state.js'
-import { AccountBar, useAccount } from '../../components/account-bar.js'
+import { useAccount } from '../../components/account-bar.js'
 import { Avatar } from '../../components/avatar.js'
 import { TimeRangePicker } from '../../components/resources-grid.js'
 import { FeedPane } from '../../components/sns-feed.js'
@@ -327,7 +327,11 @@ function FilterPanel({
   onReset,
 }) {
   const chosen = new Set(picked)
-  const many = people.length
+  // `people` 兜一次空数组：这一页在「联系人还没读到 / 读失败」时也会渲染筛选栏，
+  // 那时 `people` 是 undefined，直接 `.length` 会整页崩掉（真 React 下就是白屏）。
+  // 同类崩溃在真机上表现为「点朋友圈白屏」，所以这类取值一律先归一。
+  const roster = Array.isArray(people) ? people : []
+  const many = roster.length
   return h('aside', { className: 'wl-sns-filter', 'aria-label': '筛选' },
     h('div', { className: 'wl-sns-filter-head' },
       h('h3', { className: 'wl-sns-filter-title' }, '筛选'),
@@ -385,6 +389,9 @@ function FilterPanel({
 //
 // ⚠️ 行注释而不是块注释紧贴 `function`（见 `sns-parse.test.js` 的源码门禁）。
 function PeopleList({ people, status, error, chosen, active, account, onRetry, onOpen, onToggle }) {
+  // 与 `FilterPanel` 同一条理由：`people` 可能还没读到（undefined），
+  // 直接 `.length` / `.map` 会整页崩掉。这里各函数**各自归一**，不跨函数共享变量。
+  const roster = Array.isArray(people) ? people : []
   if (status === 'error') {
     return h('div', { className: 'wl-sns-people', 'data-status': 'error' },
       h('p', { className: 'wl-sns-filter-note', role: 'alert' },
@@ -395,7 +402,7 @@ function PeopleList({ people, status, error, chosen, active, account, onRetry, o
     return h('div', { className: 'wl-sns-people', 'data-status': status ?? 'loading' },
       h('p', { className: 'wl-sns-filter-note' }, '正在读取好友名单…'))
   }
-  if (people.length === 0) {
+  if (roster.length === 0) {
     return h('div', { className: 'wl-sns-people', 'data-status': 'ready' },
       h('p', { className: 'wl-sns-filter-note' }, '这个时间段里没有读到发布者。'))
   }
@@ -409,7 +416,7 @@ function PeopleList({ people, status, error, chosen, active, account, onRetry, o
       'aria-pressed': allChecked,
       onClick: () => onToggle(null),
     }, h('span', { className: 'wl-sns-person-name', 'data-username': '' }, '全部')),
-    people.map((person) => h(PeopleRow, {
+    roster.map((person) => h(PeopleRow, {
       key: person.username,
       person,
       checked: chosen.has(person.username),
@@ -559,7 +566,7 @@ export function Component() {
   }, [])
 
   const selectAll = useCallback(() => {
-    const all = peopleState.people.map((person) => person.username)
+    const all = (Array.isArray(peopleState.people) ? peopleState.people : []).map((person) => person.username)
     setPicked((previous) => {
       const list = Array.isArray(previous) ? previous : []
       return list.length === all.length && all.every((username, at) => list[at] === username) ? [] : all
@@ -606,12 +613,7 @@ export function Component() {
   })
 
   return h('div', { className: 'wl-sns', 'data-filtered': filtered ? 'true' : 'false', 'data-shown': String(shown) },
-    h(AccountBar, {
-      accounts: account.accounts,
-      active: account.active,
-      error: account.status === 'error' ? (account.error?.message ?? String(account.error)) : null,
-      onPick: account.pick,
-    }),
+    // 第二轮反馈第 8 条：**不画账号行**（换号只在顶栏右上角）；账号读不到由 `FeedPane` 说。
     h('div', { className: 'wl-res-toolbar wl-sns-toolbar' },
       h(TimeRangePicker, {
         preset,

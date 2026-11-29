@@ -57,9 +57,6 @@ var mounts = 0;
 function pickedAccount() {
   return picked;
 }
-function subscribeRevision() {
-  return mounts;
-}
 function pickAccount(wxid) {
   const next = typeof wxid === "string" && wxid ? wxid : null;
   if (picked === next) return false;
@@ -578,7 +575,6 @@ function useAccount() {
 function useAccountList() {
   const [rawState, setState] = useState();
   const state = settle(rawState, INITIAL_ACCOUNT);
-  const [revision, setRevision] = useState(() => subscribeRevision());
   const reload = useCallback(() => {
     setState((previous) => ({ ...settle(previous, INITIAL_ACCOUNT), status: "loading", reloadAt: Date.now() }));
   }, []);
@@ -598,13 +594,12 @@ function useAccountList() {
       }
     })();
     const unsubscribe = subscribeAccount(() => {
-      setRevision((value) => value + 1);
     }, { onMount: true });
     return () => {
       controller.abort();
       unsubscribe();
     };
-  }, [reloadAt, revision]);
+  }, [reloadAt]);
   const knownAccounts = Array.isArray(state.accounts) ? state.accounts : [];
   const picked2 = pickedAccount();
   const pickedKnown = picked2 !== null && knownAccounts.some((account) => account.wxid === picked2);
@@ -14333,7 +14328,8 @@ function FilterPanel({
   onReset
 }) {
   const chosen = new Set(picked2);
-  const many = people.length;
+  const roster = Array.isArray(people) ? people : [];
+  const many = roster.length;
   return h(
     "aside",
     { className: "wl-sns-filter", "aria-label": "\u7B5B\u9009" },
@@ -14402,6 +14398,7 @@ function FilterPanel({
   );
 }
 function PeopleList({ people, status, error, chosen, active, account, onRetry, onOpen, onToggle }) {
+  const roster = Array.isArray(people) ? people : [];
   if (status === "error") {
     return h(
       "div",
@@ -14421,7 +14418,7 @@ function PeopleList({ people, status, error, chosen, active, account, onRetry, o
       h("p", { className: "wl-sns-filter-note" }, "\u6B63\u5728\u8BFB\u53D6\u597D\u53CB\u540D\u5355\u2026")
     );
   }
-  if (people.length === 0) {
+  if (roster.length === 0) {
     return h(
       "div",
       { className: "wl-sns-people", "data-status": "ready" },
@@ -14440,7 +14437,7 @@ function PeopleList({ people, status, error, chosen, active, account, onRetry, o
       "aria-pressed": allChecked,
       onClick: () => onToggle(null)
     }, h("span", { className: "wl-sns-person-name", "data-username": "" }, "\u5168\u90E8")),
-    people.map((person) => h(PeopleRow, {
+    roster.map((person) => h(PeopleRow, {
       key: person.username,
       person,
       checked: chosen.has(person.username),
@@ -14562,7 +14559,7 @@ function Component11() {
     });
   }, []);
   const selectAll = useCallback(() => {
-    const all = peopleState.people.map((person) => person.username);
+    const all = (Array.isArray(peopleState.people) ? peopleState.people : []).map((person) => person.username);
     setPicked((previous) => {
       const list = Array.isArray(previous) ? previous : [];
       return list.length === all.length && all.every((username, at) => list[at] === username) ? [] : all;
