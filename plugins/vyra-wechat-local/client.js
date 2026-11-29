@@ -48,7 +48,7 @@ __export(entry_exports, {
 module.exports = __toCommonJS(entry_exports);
 
 // src/live/styles.css
-var styles_default = "/* \u5FAE\u4FE1 Live \u9762\u677F\u7684\u6837\u5F0F\u3002\n *\n * \u89C4\u5219\uFF1A**\u53EA\u7528 DSH \u4E3B\u9898\u4EE4\u724C**\uFF08--dsw-alias-* / --dsw-elevation-* / --dsw-radius-* /\n * --dsw-font-family\uFF09\uFF0C\u4E0D\u5199\u5B57\u9762\u8272\u503C\u2014\u2014\u4EAE/\u6697\u4E3B\u9898\u8DDF\u7740\u5BBF\u4E3B\u8D70\uFF0C\u4E5F\u4E0D\u590D\u523B WeFlow \u7684\u73BB\u7483\u62DF\u6001\u3002\n *\n * \u6BCF\u4E2A\u7C7B\u540D\u90FD\u4EE5 `wl-` \u5F00\u5934\uFF1A\u63D2\u4EF6\u6837\u5F0F\u6CE8\u5165\u5230\u5BBF\u4E3B\u540C\u4E00\u4E2A document \u91CC\uFF0C\u77ED\u7C7B\u540D\u4F1A\u649E\u8F66\u3002\n *\n * \u5173\u4E8E\u300C\u9009\u4E2D\u6001\u300D\u7528\u7684\u4EE4\u724C\uFF1A\u8BBE\u8BA1\u7A3F\u5199\u7684\u662F --dsw-alias-fill-accent / -fill-on-accent /\n * -fill-hover\uFF0C\u4F46\u5F53\u524D DSH \u6784\u5EFA\u91CC\u6CA1\u6709\u8FD9\u4E09\u4E2A\u3002\u6240\u4EE5\u9009\u4E2D\u6001\u6539\u7528**\u5BBF\u4E3B\u4FA7\u680F\u81EA\u5DF1\u90A3\u4E00\u5957**\uFF1A\n * --dsw-specific-sidebar-nav-item-active\uFF08\u6D45\u8272\u662F\u6D45\u7070\u3001\u6DF1\u8272\u662F\u6DF1\u7070\uFF09\n * + --dsw-alias-label-primary\u3002\u65E9\u5148\u8BD5\u8FC7\u300C\u4E3B\u6309\u94AE\u5B9E\u5FC3\u8272\u300D\uFF0C\u5728\u6DF1\u8272\u4E3B\u9898\u4E0B\n * brand-primary \u662F\u8FD1\u767D\uFF0C\u6574\u5757\u53D8\u6210\u767D\u7816\u2014\u2014\u771F\u673A\u4E0A\u8E29\u8FC7\u3002\n */\n\n.wl-root {\n  /* \u7248\u5F0F\uFF1A\u9876\u680F\uFF08\u6536\u8D77\u4FA7\u680F + 6 \u9879\u5BFC\u822A + \u8D26\u53F7/\u8BBE\u7F6E\uFF09/ \u9875\u9762\u5BB9\u5668 / \u5E95\u680F\uFF085 \u9879\u5BFC\u822A + \u72B6\u6001\u706F\uFF09\u3002\n   * \u4E09\u5757\u7AD6\u6392\uFF0C\u4E2D\u95F4\u90A3\u4E00\u5757\u662F\u552F\u4E00\u7684\u6EDA\u52A8\u5BB9\u5668\u3002 */\n  display: flex;\n  flex-direction: column;\n  height: 100%;\n  min-height: 0;\n  min-width: 0;\n  box-sizing: border-box;\n  background: var(--dsw-alias-bg-base);\n  color: var(--dsw-alias-label-primary);\n  font-family: var(--dsw-font-family);\n}\n\n/* \u2500\u2500 \u9876\u680F / \u5E95\u680F \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u4E24\u680F\u540C\u9AD8\uFF0844px\uFF09\uFF1A`box-sizing: border-box` + \u5185\u8FB9\u8DDD 6px\uFF0C\u91CC\u9762\u6700\u9AD8\u7684\u63A7\u4EF6\u662F 32px\u3002\n * \u90FD\u4E0D\u6EDA\uFF08`overflow: hidden`\uFF09\uFF1A\u9875\u9762\u518D\u957F\uFF0C\u5BFC\u822A\u4E5F\u8981\u505C\u5728\u539F\u5730\uFF1B\u6761\u76EE\u592A\u591A\u65F6\u7531 `.wl-nav`\n * \u81EA\u5DF1\u6A2A\u5411\u6EDA\uFF0C\u800C\u4E0D\u662F\u628A\u6574\u6761\u680F\u6491\u5F00\u3002\n */\n\n.wl-bar {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  flex: none;\n  box-sizing: border-box;\n  height: 44px;\n  min-width: 0;\n  padding: 0 10px;\n  overflow: hidden;\n  background: var(--dsw-alias-bg-layer-1);\n}\n\n.wl-bar-top {\n  border-bottom: 1px solid var(--dsw-alias-border-l1);\n}\n\n.wl-bar-bottom {\n  border-top: 1px solid var(--dsw-alias-border-l1);\n}\n\n/* \u9876\u680F\u5DE6\u4FA7\u90A3\u4E00\u9897\u300C\u6536\u8D77 DSH \u5DE6\u4FA7\u83DC\u5355\u300D\uFF0C\u4E0E\u540E\u9762\u7684\u5BFC\u822A\u4E4B\u95F4\u6709\u4E00\u9053\u7EC6\u5206\u9694\u7EBF\u3002 */\n.wl-bar-lead {\n  display: flex;\n  align-items: center;\n  flex: none;\n  padding-right: 10px;\n  border-right: 1px solid var(--dsw-alias-border-l1);\n}\n\n/* \u4E2D\u95F4\u90A3\u4E00\u5757\uFF1A\u5BFC\u822A\u4F4F\u5728\u8FD9\u91CC\uFF0C\u5360\u6EE1\u5DE6\u53F3\u4E24\u4FA7\u5269\u4E0B\u7684\u5BBD\u5EA6\u3002 */\n.wl-bar-center {\n  display: flex;\n  flex: 1 1 auto;\n  align-items: center;\n  min-width: 0;\n}\n\n/* \u5E95\u680F\u53F3\u4FA7\uFF1A\u72B6\u6001\u706F\u9760\u53F3\uFF0C\u5BFC\u822A\u4E0D\u591F\u5BBD\u65F6\u5148\u6324\u5B83\u3001\u4E0D\u6362\u884C\u3002 */\n.wl-bar-end {\n  display: flex;\n  flex: 1 1 auto;\n  align-items: center;\n  justify-content: flex-end;\n  min-width: 0;\n}\n\n.wl-spacer {\n  flex: 1 1 auto;\n  min-width: 0;\n}\n\n/* \u2500\u2500 \u6A2A\u5411\u5BFC\u822A\uFF08\u9876\u680F 6 \u9879 / \u5E95\u680F 5 \u9879\uFF09 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-nav {\n  display: flex;\n  flex: 1 1 auto;\n  align-items: center;\n  gap: 2px;\n  min-width: 0;\n  overflow-x: auto;\n  scrollbar-width: none;\n}\n\n.wl-nav::-webkit-scrollbar {\n  display: none;\n}\n\n/* \u4E00\u6761\u76EE\uFF1A\u80F6\u56CA\u3002`line-height` + \u4E0A\u4E0B\u5185\u8FB9\u8DDD\u51D1\u51FA 32px\uFF0C\u4E0E\u8D26\u53F7\u25BE/\u2699/\u72B6\u6001\u706F\u540C\u4E00\u884C\u9AD8\u3002 */\n.wl-nav-item {\n  position: relative;\n  flex: none;\n  display: inline-flex;\n  align-items: center;\n  height: 32px;\n  padding: 0 12px;\n  border: 0;\n  border-radius: var(--dsw-radius-md);\n  background: transparent;\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 13px;\n  line-height: 20px;\n  white-space: nowrap;\n  cursor: pointer;\n  transition: background-color .15s ease, color .15s ease;\n}\n\n.wl-nav-item:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-nav-item:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: -2px;\n}\n\n/* \u9009\u4E2D\uFF1A\u5BBF\u4E3B\u4FA7\u680F\u90A3\u4E00\u5957\u5E95\uFF08\u6D45\u8272\u662F\u6D45\u7070\u3001\u6DF1\u8272\u662F\u6DF1\u7070\uFF09\u2014\u2014\u6BD4\u54C1\u724C\u8272\u5B9E\u5FC3\u5B89\u5168\uFF08\u89C1\u6587\u4EF6\u5934\uFF09\uFF0C\n * \u518D\u5728\u80F6\u56CA\u5E95\u90E8\u753B\u4E00\u6761 2px \u7684\u54C1\u724C\u8272\u77ED\u7EBF\uFF1A\u540C\u4E00\u4E3B\u9898\u4E0B\u4E5F\u4E00\u773C\u770B\u5F97\u51FA\u300C\u73B0\u5728\u505C\u5728\u54EA\u4E00\u9875\u300D\u3002 */\n.wl-nav-item[aria-current='page'] {\n  background: var(--dsw-specific-sidebar-nav-item-active);\n  color: var(--dsw-alias-label-primary);\n  font-weight: 600;\n}\n\n.wl-nav-item[aria-current='page']:hover {\n  background: var(--dsw-specific-sidebar-nav-item-active);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-nav-item[aria-current='page']::after {\n  content: '';\n  position: absolute;\n  left: 50%;\n  bottom: 3px;\n  width: 16px;\n  height: 2px;\n  border-radius: 1px;\n  background: var(--dsw-alias-brand-primary);\n  transform: translateX(-50%);\n}\n\n.wl-nav-label {\n  font-size: 13px;\n  font-weight: inherit;\n}\n\n/* \u2500\u2500 \u9876\u680F\u7684\u300C\u6536\u8D77 DSH \u5DE6\u4FA7\u83DC\u5355\u300D \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n/* \u53EA\u6709\u56FE\u6807\uFF1A\u65B9\u5F62\u3001\u5C45\u4E2D\uFF1B\u9AD8 32px \u7531 `.wl-iconbutton` \u7ED9\u3002 */\n.wl-sidebar-toggle {\n  flex: none;\n  width: 32px;\n  padding: 0;\n  justify-content: center;\n}\n\n.wl-sidebar-toggle:disabled {\n  cursor: not-allowed;\n  opacity: .6;\n}\n\n/* \u2500\u2500 \u9876\u680F\u53F3\u4FA7\u7684\u300C\u8D26\u53F7\u25BE\u300D\u300C\u2699\u300D \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-actions {\n  display: flex;\n  align-items: center;\n  gap: 4px;\n  flex: none;\n}\n\n/* \u300C\u8D26\u53F7\u25BE\u300D\uFF1A\u672C\u673A\u5FAE\u4FE1\u8D26\u53F7\u6E05\u5355 + \u5207\u6362\uFF08\u89C1 `shell/app.js` \u7684 `AccountMenu`\uFF09\u3002 */\n.wl-account-menu,\n.wl-gear {\n  position: relative;\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n}\n\n.wl-account-top {\n  color: var(--dsw-alias-label-secondary);\n}\n\n.wl-account-top[data-tone='error'] {\n  color: var(--dsw-alias-state-error-primary);\n}\n\n.wl-account-pop {\n  position: absolute;\n  top: calc(100% + 4px);\n  right: 0;\n  z-index: 20;\n  min-width: 180px;\n  max-height: 280px;\n  overflow-y: auto;\n  padding: 4px;\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  border: 1px solid var(--dsw-alias-border-l2);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  box-shadow: var(--dsw-elevation-prominent);\n}\n\n.wl-account-option {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  width: 100%;\n  padding: 6px 8px;\n  border: 0;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  font-size: 13px;\n  line-height: 20px;\n  text-align: left;\n  cursor: pointer;\n}\n\n.wl-account-option:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.wl-account-option[data-active='true'] {\n  background: var(--dsw-specific-sidebar-nav-item-active);\n  font-weight: 500;\n}\n\n.wl-account-option-name {\n  flex: 1;\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.wl-account-check {\n  flex: none;\n  color: var(--dsw-alias-label-secondary);\n}\n\n.wl-gear-note {\n  position: absolute;\n  top: calc(100% + 4px);\n  right: 0;\n  z-index: 20;\n  width: 220px;\n  padding: 6px 8px;\n  border: 1px solid var(--dsw-alias-border-l2);\n  border-radius: var(--dsw-radius-sm);\n  background: var(--dsw-alias-bg-layer-2);\n  box-shadow: var(--dsw-elevation-prominent);\n  font-size: 12px;\n  line-height: 18px;\n  white-space: normal;\n}\n\n.wl-iconbutton {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  height: 32px;\n  padding: 0 8px;\n  border: 0;\n  border-radius: var(--dsw-radius-md);\n  background: transparent;\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 13px;\n  line-height: 20px;\n  white-space: nowrap;\n  cursor: pointer;\n}\n\n.wl-iconbutton:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-iconbutton:disabled,\n.wl-iconbutton:disabled:hover {\n  background: transparent;\n  color: var(--dsw-alias-label-tertiary);\n  cursor: not-allowed;\n}\n\n.wl-iconbutton:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n/* \u2500\u2500 \u4E2D\u95F4\u9875\u9762\u5BB9\u5668 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-content {\n  flex: 1 1 auto;\n  min-height: 0;\n  min-width: 0;\n  overflow: auto;\n  padding: 16px;\n}\n\n.wl-placeholder {\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  min-height: 100%;\n  min-width: 0;\n}\n\n.wl-placeholder-text {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 13px;\n  line-height: 20px;\n}\n\n/* \u2500\u2500 \u6574\u5C4F\u8986\u76D6\u5C42\uFF08shell.overlay \u5EA7\u4F4D\uFF1B\u5E73\u65F6\u4E0D\u6E32\u67D3\uFF09 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-theater {\n  background: var(--dsw-alias-bg-overlay);\n}\n\n/* \u2500\u2500 \u53F3\u4E0B\u89D2\u72B6\u6001\u706F \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-status {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  flex: none;\n  height: 24px;\n  padding: 0 8px;\n  border: 0;\n  border-radius: 999px;\n  background: transparent;\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 12px;\n  line-height: 18px;\n  white-space: nowrap;\n  cursor: pointer;\n}\n\n.wl-status:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.wl-status-dot {\n  width: 8px;\n  height: 8px;\n  border-radius: 50%;\n  flex: none;\n  background: var(--wl-status-color);\n}\n\n/* \u4E09\u6863\u989C\u8272\u90FD\u53D6\u5BBF\u4E3B\u7684\u72B6\u6001\u4EE4\u724C\uFF1A\u7EFF=\u5DF2\u8FDE\u63A5 / \u9EC4=\u964D\u7EA7 / \u7EA2=\u672A\u8FDE\u63A5\u3002 */\n.wl-status[data-tone='ok'] {\n  --wl-status-color: var(--dsw-alias-state-success-primary);\n}\n\n.wl-status[data-tone='warn'] {\n  --wl-status-color: var(--dsw-alias-state-warn-primary);\n}\n\n.wl-status[data-tone='off'] {\n  --wl-status-color: var(--dsw-alias-state-error-primary);\n}\n\n/* \u2500\u2500 \u901A\u7528\u5C0F\u4EF6\uFF1A\u6309\u94AE\u3001\u9009\u62E9\u6846\u3001\u5931\u8D25\u63D0\u793A\u3001\u7A7A\u72B6\u6001 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u9875\u9762\u7EA7\u7684\u5931\u8D25\u4E0E\u7A7A\u7ED3\u679C\u5404\u5199\u4E00\u5957\u662F\u6700\u5BB9\u6613\u51FA\u300C\u6709\u7684\u9875\u9762\u628A\u73AF\u5883\u95EE\u9898\u5199\u6210\u7A7A\u5217\u8868\u300D\u7684\u5730\u65B9\uFF0C\n * \u6240\u4EE5 `wl-report` / `wl-empty` \u662F**\u5168\u63D2\u4EF6\u5171\u7528**\u7684\uFF1A\u5931\u8D25\uFF08\u771F\u9519\u3001\u8981\u5904\u7406\uFF09\u8D70\u524D\u8005\uFF0C\n * \u7A7A\u7ED3\u679C\uFF08\u771F\u6CA1\u6709\uFF09\u8D70\u540E\u8005\uFF0C\u4E24\u8005\u6837\u5F0F\u660E\u663E\u4E0D\u540C\u3002\n */\n\n.wl-button {\n  align-self: flex-start;\n  height: 28px;\n  padding: 0 12px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  font-size: 13px;\n  line-height: 20px;\n  cursor: pointer;\n}\n\n.wl-button:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.wl-button:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n.wl-select {\n  height: 28px;\n  padding: 0 6px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  font-size: 13px;\n}\n\n/* \u5931\u8D25\uFF1A\u6807\u9898\uFF08\u7ED3\u8BBA\uFF09+ \u63D0\u793A\uFF08\u4E0B\u4E00\u6B65\uFF09+ \u539F\u59CB\u62A5\u9519\uFF08\u5C0F\u5B57\uFF09\u3002\u73AF\u5883\u7C7B\u4E0E\u5176\u5B83\u9519\u540C\u6837\u5F0F\uFF0C\u53EA\u5728\n * `data-tone` \u4E0A\u7559\u4E2A\u94A9\u5B50\uFF08\u4E24\u8005\u5BF9\u7528\u6237\u7684\u542B\u4E49\u4E0D\u540C\uFF0C\u4F46\u73B0\u5728\u90FD\u8BE5\u88AB\u770B\u89C1\uFF09\u3002 */\n.wl-report {\n  display: flex;\n  flex-direction: column;\n  align-items: flex-start;\n  gap: 6px;\n  max-width: 640px;\n  margin: 8px auto;\n  padding: 12px 14px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-left: 3px solid var(--dsw-alias-state-error-primary);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-1);\n}\n\n.wl-report[data-tone='env'] {\n  border-left-color: var(--dsw-alias-state-warn-primary);\n}\n\n.wl-report-inline {\n  margin: 4px 0;\n}\n\n.wl-report-title {\n  margin: 0;\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  font-weight: 600;\n  line-height: 20px;\n}\n\n.wl-report-hint {\n  margin: 0;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n/* \u539F\u59CB\u62A5\u9519\uFF1A\u4E0D\u6362\u884C\u7684\u957F\u4E32\uFF08`ERROR: EnvError: \u2026`\u3001\u8DEF\u5F84\uFF09\u5FC5\u987B\u80FD\u6298\u884C\u3002 */\n.wl-report-detail {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n  overflow-wrap: anywhere;\n  white-space: pre-wrap;\n}\n\n.wl-empty {\n  display: flex;\n  flex: 1 1 auto;\n  flex-direction: column;\n  align-items: center;\n  justify-content: center;\n  gap: 4px;\n  min-height: 120px;\n  padding: 24px 16px;\n  text-align: center;\n}\n\n.wl-empty-text {\n  margin: 0;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 13px;\n  line-height: 20px;\n}\n\n.wl-empty-hint {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n/* \u2500\u2500 \u804A\u5929\u9875 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u7ED3\u6784\uFF1A\u8D26\u53F7\u884C\uFF08\u53EF\u9009\uFF09+ \u4E24\u680F\uFF08\u4F1A\u8BDD\u5217\u8868 | \u6D88\u606F\u6D41\uFF09\u3002\u4E24\u680F\u90FD\u81EA\u5DF1\u6EDA\uFF0C\u5916\u5C42\u4E0D\u6EDA\u2014\u2014\n * \u6D88\u606F\u6D41\u8981\u80FD\u72EC\u7ACB\u76D1\u542C\u81EA\u5DF1\u7684\u6EDA\u52A8\u53BB\u7FFB\u66F4\u65E9\u7684\u9875\u3002\n */\n\n.wl-chat {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  height: 100%;\n  min-height: 0;\n  min-width: 0;\n}\n\n.wl-chat-banner {\n  flex: none;\n}\n\n.wl-account-bar {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  flex: none;\n  min-height: 28px;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-account-label {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.wl-account-name {\n  color: var(--dsw-alias-label-primary);\n  font-weight: 500;\n}\n\n.wl-account-muted {\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.wl-account-error {\n  color: var(--dsw-alias-state-error-primary);\n  overflow-wrap: anywhere;\n}\n\n.wl-chat-body {\n  display: flex;\n  flex: 1 1 auto;\n  gap: 8px;\n  min-height: 0;\n  min-width: 0;\n}\n\n.wl-pane {\n  display: flex;\n  flex-direction: column;\n  min-height: 0;\n  min-width: 0;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-1);\n}\n\n.wl-conv-pane {\n  flex: 0 0 280px;\n  overflow-y: auto;\n  padding: 4px;\n}\n\n.wl-stream-pane {\n  flex: 1 1 auto;\n  overflow: hidden;\n}\n\n/* \u4F1A\u8BDD\u4E00\u884C\uFF1A\u5934\u50CF + \u540D\u5B57/\u9884\u89C8 + \u672A\u8BFB\u70B9\u3002 */\n.wl-conv {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  width: 100%;\n  padding: 8px;\n  border: 0;\n  border-radius: var(--dsw-radius-md);\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  text-align: left;\n  cursor: pointer;\n}\n\n.wl-conv:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.wl-conv:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: -2px;\n}\n\n/* \u5217\u8868\u7684\u4E00\u884C\uFF1A\u4E3B\u533A\uFF08`.wl-conv`\uFF0C\u53EF\u70B9\uFF09+ \u5C3E\u968F\u63A7\u4EF6\uFF08\u672A\u8BFB\u70B9 / \u56DE\u590D\u7B56\u7565\u6863\u4F4D\uFF09\u3002\n * \u5C3E\u968F\u63A7\u4EF6\u662F**\u5E76\u5217\u7684\u5144\u5F1F**\uFF0C\u4E0D\u5728\u6309\u94AE\u91CC\u2014\u2014\u6309\u94AE\u91CC\u5D4C\u6309\u94AE\u662F\u65E0\u6548 HTML\u3002 */\n.wl-row {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  border-radius: var(--dsw-radius-md);\n}\n\n.wl-row .wl-conv {\n  flex: 1 1 auto;\n  min-width: 0;\n}\n\n.wl-row:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n/* \u9009\u4E2D\u7684\u90A3\u4E00\u884C\uFF1A**\u7531\u884C\u81EA\u5DF1**\u753B\u9009\u4E2D\u6001\uFF08`data-selected`\uFF09\uFF0C\u4E0D\u9760\u5185\u90E8\u6309\u94AE\u7684 `aria-current`\n * \u2014\u2014\u6309\u94AE\u91CC\u5D4C\u6309\u94AE\u662F\u65E0\u6548 HTML\uFF0C\u6240\u4EE5\u9009\u4E2D\u6001\u6302\u5728\u884C\u4E0A\uFF1B\u9876\u680F\u5BFC\u822A\u90A3\u8FB9\u7528 `aria-current` \u662F\u53E6\u4E00\u56DE\u4E8B\u3002 */\n.wl-row[data-selected='true'],\n.wl-row[data-selected='true']:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n  box-shadow: inset 2px 0 0 var(--dsw-alias-border-selected);\n}\n\n/* \u884C\u5C3E\u63A7\u4EF6\u4E0D\u5403\u70B9\u51FB\u7A7F\u900F\uFF1A\u6863\u4F4D\u6309\u94AE\u8981\u80FD\u5355\u72EC\u70B9\u3002 */\n.wl-row > .wl-row-trailing {\n  flex: none;\n  padding-right: 8px;\n}\n\n.wl-rows {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  min-height: 0;\n}\n\n/* \u5934\u50CF\uFF08`components/avatar.js`\uFF09\uFF1A**\u5168\u7AD9\u552F\u4E00\u7684\u90A3\u4E2A\u65B9\u5757**\u3002\n *\n * \u5C3A\u5BF8\u7531\u7EC4\u4EF6\u7528\u5185\u8054 `--wl-avatar-size` \u7ED9\uFF08`size` \u53C2\u6570\uFF09\uFF0C\u8FD9\u91CC\u53EA\u7BA1\u89C2\u611F\uFF1A\n *   - \u9ED8\u8BA4 `rounded`\uFF08\u5706\u89D2\u65B9\u5F62\uFF0C\u4E0E WeFlow \u7684 `Avatar.scss` \u540C\u4E00\u6863\u89D2\uFF09\uFF1B\n *   - \u7FA4\u7528 `data-shape='square'`\uFF08\u66F4\u65B9\u4E00\u70B9\uFF0C\u4E00\u773C\u5206\u5F97\u51FA\u7FA4\u4E0E\u4E2A\u4EBA\uFF09\uFF1B\n *   - \u9996\u5B57\u5757\u4E0E\u56FE\u7247**\u540C\u4E00\u4E2A\u76D2\u5B50\u3001\u540C\u4E00\u4E2A\u89D2**\uFF0C\u5207\u6362\u65F6\u4E0D\u8DF3\u52A8\uFF1B\n *   - \u56FE\u7247\u6DE1\u5165\uFF08\u52A0\u8F7D\u8FC7\u7684 URL \u7531\u7EC4\u4EF6\u6807 `data-instant` \u8DF3\u8FC7\uFF0C\u89C1\u7EC4\u4EF6\u6587\u4EF6\u5934\u7B2C 3 \u6761\uFF09\u3002\n *\n * \u5360\u4F4D\u5E95\u8272\u7528 `--dsw-alias-bg-layer-3`\uFF08\u6BD4\u5217\u8868\u5E95\u6DF1\u4E00\u6863\uFF09\uFF0C\u6587\u5B57\u7528\u4E8C\u7EA7/\u4E09\u7EA7\u5B57\u8272\u2014\u2014\n * \u4EAE\u6697\u4E3B\u9898\u90FD\u8DDF\u7740\u5BBF\u4E3B\u8D70\uFF0C\u4E0D\u5199\u5B57\u9762\u8272\u503C\u3002\n */\n.wl-avatar {\n  --wl-avatar-size: 32px;\n\n  position: relative;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  flex: none;\n  width: var(--wl-avatar-size);\n  height: var(--wl-avatar-size);\n  box-sizing: border-box;\n  overflow: hidden;\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-3);\n  color: var(--dsw-alias-label-secondary);\n  font-weight: 500;\n  line-height: 1;\n  user-select: none;\n}\n\n/* \u89D2\uFF1A\u5706\u89D2\u65B9\u5F62\uFF08\u9ED8\u8BA4\uFF0C\u4E0E WeFlow \u7684 `.rounded` \u4E00\u81F4\uFF09/ \u76F4\u89D2 / \u5706\u3002 */\n.wl-avatar[data-shape='square'] {\n  border-radius: var(--dsw-radius-sm);\n}\n\n.wl-avatar[data-shape='circle'] {\n  border-radius: 50%;\n}\n\n/* \u9996\u5B57\uFF1A\u6309\u5B57\u7D20\u6491\u6EE1\u76D2\u5B50\uFF08\u5B57\u53F7\u5728\u7EC4\u4EF6\u91CC\u6309\u5C3A\u5BF8\u7B97\uFF09\u3002 */\n.wl-avatar-letter {\n  display: block;\n  max-width: 100%;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  text-transform: uppercase;\n}\n\n/* \u771F\u56FE\uFF1A\u94FA\u6EE1\u3001\u88C1\u5207\u3001\u5706\u89D2\u7EE7\u627F\u3002\u6CA1\u52A0\u8F7D\u597D\u4E4B\u524D\u5148\u900F\u660E\uFF08\u9AA8\u67B6\u5728\u4E0B\u9762\u9876\u7740\uFF09\u3002 */\n.wl-avatar-image {\n  display: block;\n  width: 100%;\n  height: 100%;\n  border-radius: inherit;\n  object-fit: cover;\n  opacity: 0;\n  transition: opacity 0.2s ease-in-out;\n}\n\n.wl-avatar-image[data-loaded='true'] {\n  opacity: 1;\n}\n\n/* \u52A0\u8F7D\u8FC7\u7684 URL \u76F4\u63A5\u4EAE\uFF08\u7FFB\u5386\u53F2\u65F6\u540C\u4E00\u6279\u5934\u50CF\u4F1A\u88AB\u53CD\u590D\u6302\u8F7D\uFF0C\u6BCF\u6B21\u6DE1\u5165\u4E00\u904D\u5C31\u662F\u6574\u5C4F\u95EA\uFF09\u3002 */\n.wl-avatar-image[data-instant='true'] {\n  opacity: 1;\n  transition: none;\n}\n\n/* \u9AA8\u67B6 / \u300C\u6B63\u5728\u67E5\u5934\u50CF\u300D\uFF1A\u4E00\u9053\u626B\u5149\u3002\u7528\u4E3B\u9898\u7684\u56FE\u5C42\u8272\u505A\u6E10\u53D8\uFF0C\u4E0D\u5199\u5B57\u9762\u8272\u503C\u3002 */\n.wl-avatar-skeleton {\n  position: absolute;\n  inset: 0;\n  border-radius: inherit;\n  background: linear-gradient(\n    90deg,\n    var(--dsw-alias-bg-layer-2) 25%,\n    var(--dsw-alias-bg-layer-3) 50%,\n    var(--dsw-alias-bg-layer-2) 75%\n  );\n  background-size: 200% 100%;\n  animation: wl-avatar-shimmer 1.5s ease-in-out infinite;\n}\n\n@keyframes wl-avatar-shimmer {\n  0% {\n    background-position: 200% 0;\n  }\n\n  100% {\n    background-position: -200% 0;\n  }\n}\n\n/* \u51CF\u5C11\u52A8\u6548\u504F\u597D\uFF1A\u4E0D\u626B\u5149\u3001\u4E0D\u6DE1\u5165\uFF08`prefers-reduced-motion` \u662F\u5BBF\u4E3B\u7684\u65E2\u6709\u7EA6\u5B9A\uFF09\u3002 */\n@media (prefers-reduced-motion: reduce) {\n  .wl-avatar-skeleton {\n    animation: none;\n  }\n\n  .wl-avatar-image {\n    transition: none;\n  }\n}\n\n.wl-conv-main {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  flex: 1 1 auto;\n  min-width: 0;\n}\n\n.wl-conv-head {\n  display: flex;\n  align-items: baseline;\n  gap: 6px;\n  min-width: 0;\n}\n\n.wl-conv-name {\n  flex: 1 1 auto;\n  min-width: 0;\n  overflow: hidden;\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  font-weight: 500;\n  line-height: 18px;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.wl-conv-time {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-conv-last {\n  overflow: hidden;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.wl-conv-badge {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  flex: none;\n  min-width: 18px;\n  height: 18px;\n  padding: 0 5px;\n  border-radius: 999px;\n  background: var(--dsw-alias-state-error-primary);\n  color: var(--dsw-alias-label-primary-foreground);\n  font-size: 11px;\n  line-height: 1;\n}\n\n/* \u6D88\u606F\u6D41\uFF1A\u6807\u9898\u56FA\u5B9A\u5728\u9876\u4E0A\uFF0C\u6B63\u6587\u81EA\u5DF1\u6EDA\u3002 */\n.wl-stream-title {\n  flex: none;\n  padding: 8px 12px;\n  border-bottom: 1px solid var(--dsw-alias-border-l1);\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  font-weight: 600;\n  line-height: 20px;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n/* `column-reverse` \u8BA9\u6EDA\u52A8\u6761 0 \u4F4D\u7F6E = \u6700\u65E7\uFF08\u89C6\u89C9\u9876\u7AEF\uFF09\uFF0CDOM \u91CC\u7B2C\u4E00\u9879\u4E5F\u8D34\u7740\u9876\u7AEF\u3002 */\n.wl-stream {\n  display: flex;\n  flex: 1 1 auto;\n  flex-direction: column-reverse;\n  gap: 2px;\n  min-height: 0;\n  padding: 8px 12px 12px;\n  overflow-y: auto;\n}\n\n.wl-stream-head {\n  padding: 8px 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n  text-align: center;\n}\n\n/* \u65E5\u671F\u7EBF\uFF1A\u4E00\u6574\u6761\u5C45\u4E2D\u7684\u5C0F\u7070\u5B57\uFF0C\u4E0A\u4E0B\u7559\u767D\u3002 */\n.wl-day {\n  display: flex;\n  justify-content: center;\n  padding: 8px 0 4px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n/*\n * \u6D88\u606F\u5217\u8868\u5BB9\u5668\u3002\u5B83**\u4E0D\u80FD**\u7701\uFF1A`column-reverse` \u4F1A\u628A\u76F4\u63A5\u5B50\u9879\uFF08\u5C31\u662F\u5B83\uFF09\u5148\u6309 DOM \u987A\u5E8F\u6392\u3001\n * \u518D\u628A\u6574\u5757\u8D34\u5230\u5E95\u2014\u2014\u6CA1\u6709\u8FD9\u4E00\u5C42\uFF0C\u6BCF\u6761\u6D88\u606F\u662F `.wl-stream` \u7684\u76F4\u63A5\u5B50\u9879\uFF0C\u987A\u5E8F\u5C31\u662F\u300C\u6700\u65B0\u5728\u6700\u4E0A\u9762\u300D\u3002\n * \u6240\u4EE5\u8FD9\u4E00\u5C42\u662F\u7ED9\u6D88\u606F\u4EEC\u4E00\u4E2A**\u6B63\u5E38\u65B9\u5411**\u7684\u5BB9\u5668\uFF0C\u6EDA\u52A8\u65B9\u5411\u7531 `.wl-stream` \u8D1F\u8D23\u3002\n */\n.wl-msg-list {\n  display: flex;\n  flex-direction: column;\n}\n\n/* \u4E00\u6761\u6D88\u606F\uFF1A**\u5934\u50CF + \u6B63\u6587**\uFF08\u5BF9\u65B9\u5728\u5DE6\u3001\u6211\u5728\u53F3\uFF0C\u89C1\u4E0B\uFF09\u3002\n *\n *   .wl-msg-row[data-mine]        \u6574\u884C\uFF08\u65E5\u671F\u7EBF + \u8FD9\u4E00\u6761\uFF09\n *     .wl-msg                     \u5934\u50CF\u4E0E\u6B63\u6587\u7684\u6A2A\u6392\n *       .wl-avatar.wl-msg-avatar  \u5934\u50CF\uFF0836px\uFF0C\u5706\u89D2\u65B9\u5F62\uFF09\n *       .wl-msg-body              \u540D\u5B57 + \u6C14\u6CE1 + \u65F6\u95F4\uFF0C\u7AD6\u6392\n *         .wl-msg-sender          \u7FA4\u91CC\u5BF9\u65B9\u7684\u6635\u79F0\uFF08\u6C14\u6CE1**\u4E0A\u9762**\uFF09\n *         .wl-msg-bubble          \u6B63\u6587\n *         .wl-msg-clock           \u65F6\u95F4\uFF08\u6C14\u6CE1\u4E0B\u9762\u4E00\u884C\u5C0F\u5B57\uFF09\n */\n.wl-msg-row {\n  display: flex;\n  flex-direction: column;\n  align-items: stretch;\n}\n\n.wl-msg {\n  display: flex;\n  align-items: flex-start;\n  gap: 8px;\n  padding: 3px 0;\n}\n\n/* \u6211\u53D1\u7684\uFF1A\u5934\u50CF\u5728\u53F3\u3001\u6B63\u6587\u9760\u53F3\u2014\u2014\u6574\u6761\u6A2A\u6392\u7FFB\u8F6C\uFF0C\u540C\u65F6\u8BA9\u6B63\u6587\u90A3\u4E00\u5217\u4E5F\u9760\u5230\u53F3\u8FB9\u3002 */\n.wl-msg-row[data-mine='true'] .wl-msg {\n  flex-direction: row-reverse;\n}\n\n/* \u5934\u50CF\u4E0E\u6C14\u6CE1\u9876\u90E8\u5BF9\u9F50\uFF08\u6C14\u6CE1\u7B2C\u4E00\u884C\u6587\u5B57\u7684\u4E2D\u7EBF\u843D\u5728\u5934\u50CF\u7684\u4E0A 1/3 \u5904\uFF0C\u8089\u773C\u6700\u8212\u670D\uFF09\u3002 */\n.wl-msg-avatar {\n  margin-top: 1px;\n}\n\n.wl-msg-body {\n  display: flex;\n  flex-direction: column;\n  align-items: flex-start;\n  gap: 2px;\n  min-width: 0;\n  max-width: min(560px, 78%);\n}\n\n.wl-msg-row[data-mine='true'] .wl-msg-body {\n  align-items: flex-end;\n}\n\n.wl-msg-bubble {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  max-width: 100%;\n  padding: 6px 10px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n  overflow-wrap: anywhere;\n}\n\n/* \u6211\u53D1\u7684\uFF1A\u5B9E\u5FC3\u5E95\u3002\u5BBF\u4E3B\u4E3B\u6309\u94AE\u5C31\u662F\u300C\u8FD9\u4E2A\u5E95 + \u8FD9\u4E2A\u524D\u666F\u300D\u6210\u5BF9\u4F7F\u7528\uFF08\u540C\u9876\u680F\u9009\u4E2D\u6001\uFF09\u3002 */\n.wl-msg-row[data-mine='true'] .wl-msg-bubble {\n  background: var(--dsw-alias-button-primary-fill);\n  border-color: transparent;\n  color: var(--dsw-alias-label-primary-foreground);\n}\n\n.wl-msg-row[data-mine='true'] .wl-msg-sender,\n.wl-msg-row[data-mine='true'] .wl-msg-truncated {\n  color: var(--dsw-alias-label-primary-foreground);\n  opacity: 0.8;\n}\n\n/* \u7FA4\u91CC\u5BF9\u65B9\u7684\u6635\u79F0\uFF1A\u5728\u6C14\u6CE1**\u4E0A\u9762**\u4E00\u884C\u5C0F\u5B57\uFF08\u6C14\u6CE1\u91CC\u53EA\u6709\u6B63\u6587\uFF09\u3002 */\n.wl-msg-sender {\n  max-width: 100%;\n  overflow: hidden;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 11px;\n  line-height: 16px;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n/* \u65F6\u95F4\uFF1A\u6C14\u6CE1\u4E0B\u9762\u4E00\u884C\u6781\u5C0F\u7684\u5C0F\u5B57\uFF08\u5BF9\u65B9\u7684\u9760\u5DE6\u3001\u6211\u7684\u9760\u53F3\uFF0C\u8DDF\u7740 `.wl-msg-body` \u7684\u5BF9\u9F50\u8D70\uFF09\u3002 */\n.wl-msg-clock {\n  padding: 0 2px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 10px;\n  line-height: 14px;\n  font-variant-numeric: tabular-nums;\n}\n\n.wl-msg-text {\n  font-size: 13px;\n  line-height: 20px;\n  overflow-wrap: anywhere;\n  white-space: pre-wrap;\n}\n\n/* \u957F\u6D88\u606F\u63A5\u4E0D\u5168\u65F6\uFF1A\u6B63\u6587\u540E\u9762\u8DDF\u4E00\u53E5\u300C\u8FD8\u6709 N \u5B57\u672A\u8BFB\u5230\u300D\uFF08\u5168\u6587\u65F6\u8FD9\u4E00\u53E5\u4E0D\u51FA\u73B0\uFF09\u3002 */\n.wl-msg-truncated {\n  display: block;\n  margin-top: 2px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-msg-voice,\n.wl-msg-other {\n  color: var(--dsw-alias-label-secondary);\n}\n\n/* \u5A92\u4F53\uFF1A\u56FE\u7247\u662F <img>\u3001\u89C6\u9891\u662F\u5E26\u63A7\u4EF6\u7684 <video>\uFF08\u5B57\u8282\u8D70 /api/wechat-live/media\uFF0C\u652F\u6301 Range\uFF09\u3002\n *\n * \u4E24\u6761\u786C\u89C4\u77E9\uFF1A\n *   1. **\u5931\u8D25\u5FC5\u987B\u6709\u53EF\u89C1\u7684\u6846**\u2014\u2014\u4E00\u5F20 0\xD70 \u7684\u9519\u8BEF\u5BF9\u7528\u6237\u7B49\u4E8E\u300C\u4EC0\u4E48\u90FD\u6CA1\u53D1\u751F\u300D\uFF0C\u6BD4\u62A5\u9519\u66F4\u7CDF\uFF1B\n *   2. \u52A0\u8F7D\u4E2D\u7684\u56FE\u7247\u5148\u5360\u4E00\u4E2A\u4F4D\u7F6E\uFF08`min-height`\uFF09\uFF0C\u907F\u514D\u5386\u53F2\u7FFB\u5F00\u65F6\u6574\u9875\u8DF3\u52A8\u3002\n */\n.wl-media {\n  display: flex;\n  flex-direction: column;\n  align-items: flex-start;\n  gap: 4px;\n  min-width: 160px;\n  max-width: 320px;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n/* \u89C6\u9891\u8981\u81EA\u5DF1\u7684\u5C3A\u5BF8\uFF1A`.wl-media` \u7684 `min-width: 160px` \u653E\u8FDB 78% \u5BBD\u7684\u6C14\u6CE1\u91CC\u53EA\u5269 ~154px\uFF0C\n * \u518D\u88AB `max-height: 320px` \u4E00\u538B\uFF0C\u753B\u9762\u5C31\u88AB\u4FE1\u7BB1\u5316\u6210\u4E00\u6761\u7AD6\u6761\u3002\u7ED9\u5B83\u4E00\u6761**\u66F4\u5BBD\u7684\u57FA\u51C6**\u4E0E\n * 16:9 \u7684 `aspect-ratio`\uFF0C\u5148\u5360\u597D\u4F4D\u7F6E\uFF0C\u52A0\u8F7D\u5B8C\u4E5F\u4E0D\u4F1A\u8DF3\u3002 */\n.wl-media[data-kind='video'] {\n  width: min(420px, 100%);\n  max-width: 100%;\n}\n\n.wl-media-video {\n  display: block;\n  width: 100%;\n  aspect-ratio: 16 / 9;\n  max-height: 320px;\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  object-fit: contain;\n}\n\n.wl-media-image {\n  display: block;\n  max-width: 100%;\n  max-height: 320px;\n  min-height: 48px;\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  object-fit: contain;\n}\n\n/* \u5931\u8D25\u5757\uFF1A\u4E0E `wl-report` \u540C\u4E00\u5957\u6837\u5F0F\uFF0C\u8FD9\u91CC\u53EA\u628A\u5B83\u585E\u8FDB\u6C14\u6CE1\u5BBD\u5EA6\u91CC\uFF0C\u5E76\u7ED9\u4E00\u4E2A\u6700\u5C0F\u9AD8\u5EA6\u2014\u2014\n * \u65E0\u8BBA\u6B63\u6587\u591A\u77ED\uFF0C\u5931\u8D25\u90FD\u5360\u4E00\u5757\u770B\u5F97\u89C1\u7684\u533A\u57DF\uFF08`wl-report` \u672C\u8EAB\u662F auto \u9AD8\u5EA6\uFF09\u3002 */\n.wl-media-failed {\n  width: 100%;\n  min-height: 72px;\n  margin: 0;\n  padding: 10px 12px;\n  box-sizing: border-box;\n}\n\n.wl-media-meta {\n  color: var(--dsw-alias-label-tertiary);\n  font-family: monospace;\n  font-size: 11px;\n  overflow-wrap: anywhere;\n}\n\n/* \u7CFB\u7EDF\u6D88\u606F\uFF1A\u5C45\u4E2D\u7684\u4E00\u6761\u7070\u884C\uFF08\u64A4\u9500\u3001\u5165\u7FA4\u3001\u62CD\u4E00\u62CD\uFF09\u3002 */\n.wl-msg-row[data-kind='system'] {\n  align-items: center;\n  padding: 4px 0;\n}\n\n.wl-system {\n  display: inline-flex;\n  align-items: baseline;\n  gap: 6px;\n  max-width: 86%;\n  padding: 2px 10px;\n  border-radius: 999px;\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n  text-align: center;\n}\n\n.wl-system-clock {\n  flex: none;\n  font-size: 11px;\n  font-variant-numeric: tabular-nums;\n}\n\n.wl-system-text {\n  overflow-wrap: anywhere;\n}\n\n/* \u2500\u2500 \u5DE5\u5177\u6761\uFF1A\u641C\u7D22 / \u8DF3\u5230\u67D0\u4E00\u5929\uFF08Task 7\uFF09\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u653E\u5728\u4E24\u680F\u4E0A\u9762\u4E00\u884C\uFF1A\u8FD9\u4E24\u4E2A\u529F\u80FD\u90FD\u4F5C\u7528\u4E8E\u300C\u5F53\u524D\u4F1A\u8BDD\u300D\uFF0C\u4E0E\u5DE6\u5217\u9009\u4E2D\u7684\u662F\u54EA\u4E2A\u4F1A\u8BDD\u5F3A\u76F8\u5173\uFF0C\n * \u6DF7\u8FDB\u6D88\u606F\u6D41\u91CC\u53CD\u800C\u4F1A\u628A\u300C\u54EA\u6761\u6D88\u606F\u5C5E\u4E8E\u8C01\u300D\u641E\u4E71\u3002\n */\n\n.wl-chat-toolbar {\n  display: flex;\n  align-items: center;\n  flex: none;\n  flex-wrap: wrap;\n  gap: 6px;\n  min-height: 32px;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-toolbar-field {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.wl-toolbar-note {\n  color: var(--dsw-alias-label-tertiary);\n  overflow-wrap: anywhere;\n}\n\n/* \u2500\u2500 \u641C\u7D22\u9762\u677F \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u7ED3\u679C\u5217\u8868\u81EA\u5DF1\u6EDA\uFF08\u6700\u591A 240px\uFF09\uFF1A\u641C\u300C\u5728\u5417\u300D\u547D\u4E2D\u51E0\u5341\u6761\u65F6\uFF0C\u4E0D\u8BE5\u628A\u6D88\u606F\u6D41\u6574\u5757\u63A8\u51FA\u5C4F\u5E55\u3002\n */\n\n.wl-search {\n  display: flex;\n  flex: none;\n  flex-direction: column;\n  gap: 6px;\n  padding: 8px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-1);\n}\n\n.wl-search-bar {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n}\n\n/* \u641C\u7D22\u6846\uFF1A**\u7167\u6284 WeFlow \u7684 `.search-box`**\u3002\n *\n *   - \u4E00\u4E2A\u5706\u89D2\u5BB9\u5668\uFF0810px\uFF09\u3001\u6D45\u5E95 + 1px \u8FB9\uFF1B\u653E\u5927\u955C\u5728\u5DE6\u3001\u8F93\u5165\u6846\u65E0\u8FB9\u6846\u3001\u6709\u5B57\u65F6\u53F3\u4FA7\u51FA\u73B0\u6E05\u9664\uFF1B\n *   - \u805A\u7126\u662F\u6574\u4E2A**\u5BB9\u5668**\u53D8\uFF08`focus-within`\uFF09\uFF1A\u5E95\u8272\u52A0\u6DF1\u3001\u8FB9\u6846\u53D8\u9009\u4E2D\u8272\u3001\u5916\u9762\u4E00\u5708 3px \u5149\u6655\n *     \u2014\u2014WeFlow \u5C31\u662F `&:focus-within { background / border-color / box-shadow }`\uFF1B\n *   - placeholder \u662F\u300C\u641C\u7D22\u300D\uFF08WeFlow \u90A3\u4E00\u53E5\uFF09\u3002\n *\n * \u653E\u5927\u955C\u7528 CSS \u753B\uFF1A\u4E00\u4E2A\u5706\uFF08`border`\uFF09+ \u4E00\u6839\u659C\u7EBF\uFF08\u4F2A\u5143\u7D20\uFF09\uFF0C\u4E0D\u5F15\u56FE\u6807\u5E93\u3002\n */\n.wl-search-box {\n  display: flex;\n  flex: 1 1 auto;\n  align-items: center;\n  gap: 8px;\n  min-width: 0;\n  padding: 6px 10px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-3);\n  transition: background-color 0.2s, border-color 0.2s, box-shadow 0.2s;\n}\n\n.wl-search-box:hover {\n  border-color: var(--dsw-alias-border-l2);\n}\n\n.wl-search-box:focus-within {\n  border-color: var(--dsw-alias-border-selected);\n  background: var(--dsw-alias-bg-layer-2);\n  box-shadow: 0 0 0 3px var(--dsw-alias-interactive-bg-hover);\n}\n\n/* \u653E\u5927\u955C\uFF1A\u5706 + \u659C\u7EBF\u3002`currentColor` \u8BA9\u5B83\u5728\u805A\u7126\u65F6\u8DDF\u7740\u53D8\u3002 */\n.wl-search-glass {\n  position: relative;\n  flex: none;\n  width: 12px;\n  height: 12px;\n  border: 1.5px solid var(--dsw-alias-label-tertiary);\n  border-radius: 50%;\n  box-sizing: border-box;\n}\n\n.wl-search-glass::after {\n  content: '';\n  position: absolute;\n  top: 10px;\n  left: 9px;\n  width: 5px;\n  height: 1.5px;\n  border-radius: 1px;\n  background: var(--dsw-alias-label-tertiary);\n  transform: rotate(45deg);\n  transform-origin: left center;\n}\n\n.wl-search-box:focus-within .wl-search-glass {\n  border-color: var(--dsw-alias-label-secondary);\n}\n\n.wl-search-box:focus-within .wl-search-glass::after {\n  background: var(--dsw-alias-label-secondary);\n}\n\n/* \u8F93\u5165\u6846\u672C\u8EAB**\u6CA1\u6709**\u8FB9\u6846/\u5E95\u8272/outline\uFF1A\u5B83\u7684\u5916\u89C2\u5B8C\u5168\u7531\u5916\u5C42 `.wl-search-box` \u51B3\u5B9A\u3002 */\n.wl-search-input {\n  flex: 1 1 auto;\n  min-width: 0;\n  padding: 0;\n  border: 0;\n  background: transparent;\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  font-size: 13px;\n  line-height: 18px;\n  outline: none;\n}\n\n.wl-search-input::placeholder {\n  color: var(--dsw-alias-label-tertiary);\n}\n\n/* \u6709\u5B57\u65F6\u7684\u6E05\u9664\uFF1A\u4E00\u4E2A\u5C0F\u5706\u6309\u94AE\uFF08\u4E0E WeFlow \u7684 `.close-search` \u540C\u4E00\u79CD\u5F62\u72B6\uFF09\u3002 */\n.wl-search-clear {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  flex: none;\n  width: 16px;\n  height: 16px;\n  padding: 0;\n  border: 0;\n  border-radius: 50%;\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 11px;\n  line-height: 1;\n  cursor: pointer;\n}\n\n.wl-search-clear:hover {\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-search-clear:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n.wl-search-scope {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  flex: none;\n  color: var(--dsw-alias-label-secondary);\n  white-space: nowrap;\n}\n\n.wl-search-results {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  max-height: 240px;\n  overflow-y: auto;\n}\n\n.wl-search-summary {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n/* \u4E00\u6761\u547D\u4E2D\uFF1A\u540D\u5B57 + \u65F6\u95F4\u4E00\u884C\uFF0C\u6B63\u6587\u4E00\u884C\u3002\u6574\u884C\u53EF\u70B9\uFF08\u8DF3\u5230\u90A3\u6761\u6D88\u606F\uFF09\u3002 */\n.wl-search-hit {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  width: 100%;\n  padding: 6px 8px;\n  border: 0;\n  border-radius: var(--dsw-radius-md);\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  text-align: left;\n  cursor: pointer;\n}\n\n.wl-search-hit:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.wl-search-hit:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: -2px;\n}\n\n.wl-search-hit-head {\n  display: flex;\n  align-items: baseline;\n  gap: 8px;\n  min-width: 0;\n}\n\n.wl-search-hit-name {\n  overflow: hidden;\n  color: var(--dsw-alias-label-primary);\n  font-size: 12px;\n  font-weight: 500;\n  line-height: 18px;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.wl-search-hit-time {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-search-hit-text {\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n  overflow-wrap: anywhere;\n}\n\n/* \u2500\u2500 \u53F3\u680F\uFF1A\u6D88\u606F\u6D41 + \u8F93\u5165\u6846 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u53F3\u680F\u81EA\u5DF1\u662F\u4E00\u5217\uFF1A\u6D88\u606F\u6D41\u5403\u6389\u5269\u4E0B\u7684\u9AD8\u5EA6\uFF0C\u8F93\u5165\u6846\u56FA\u5B9A\u5728\u4E0B\u8FB9\u3002`.wl-pane` \u7684\u8FB9\u6846\u7559\u5728\n * \u6D88\u606F\u6D41\u90A3\u4E00\u5757\uFF0C\u8F93\u5165\u6846\u662F\u5B83\u4E0B\u9762\u7684\u72EC\u7ACB\u4E00\u5757\uFF08\u53D1\u9001\u662F\u53E6\u4E00\u4EF6\u4E8B\uFF0C\u4E0D\u8BE5\u548C\u6D88\u606F\u6DF7\u5728\u4E00\u4E2A\u6846\u91CC\uFF09\u3002\n */\n\n.wl-stream-column {\n  display: flex;\n  flex: 1 1 auto;\n  flex-direction: column;\n  gap: 8px;\n  min-width: 0;\n  min-height: 0;\n}\n\n/* \u8DF3\u8F6C\u7ED3\u679C\u7684\u4E00\u53E5\u8BF4\u660E\uFF08\u300C\u90A3\u5929\u4E4B\u524D\u6CA1\u6709\u6D88\u606F\u4E86\u300D\uFF09\u3002\u662F\u7ED3\u8BBA\uFF0C\u4E0D\u662F\u9519\u8BEF\uFF0C\u6240\u4EE5\u4E0D\u7528\u5931\u8D25\u5757\u3002 */\n.wl-stream-note {\n  flex: none;\n  padding: 4px 12px;\n  border-bottom: 1px solid var(--dsw-alias-border-l1);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n/* \u8DF3\u5230\u7684\u90A3\u4E00\u6761\uFF1A\u5916\u5708\u4EAE\u4E00\u4E0B\uFF08`HIGHLIGHT_MS` \u4E4B\u540E\u7531\u9875\u9762\u6458\u6389 `data-focus`\uFF09\u3002 */\n.wl-msg-row[data-focus='true'] .wl-msg-bubble,\n.wl-msg-row[data-focus='true'] .wl-system {\n  outline: 2px solid var(--dsw-alias-state-warn-primary);\n  outline-offset: 2px;\n}\n\n/* \u8BED\u97F3\uFF1A`[\u8BED\u97F3]` + \u300C\u8F6C\u6587\u5B57\u300D\u6309\u94AE + \u8F6C\u51FA\u6765\u7684\u5B57\u3002 */\n.wl-voice {\n  display: flex;\n  flex-direction: column;\n  align-items: flex-start;\n  gap: 4px;\n  max-width: 100%;\n}\n\n.wl-voice-line {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n}\n\n.wl-voice-button {\n  flex: none;\n  height: 22px;\n  padding: 0 8px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: 999px;\n  background: var(--dsw-alias-bg-layer-3);\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 11px;\n  line-height: 16px;\n  white-space: nowrap;\n  cursor: pointer;\n}\n\n.wl-voice-button:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-voice-button:disabled {\n  cursor: default;\n  opacity: 0.7;\n}\n\n.wl-voice-button:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n/* \u8F6C\u51FA\u6765\u7684\u6587\u5B57\uFF1A\u4E0E\u6B63\u6587\u540C\u4E00\u5B57\u53F7\uFF0C\u4F46\u524D\u9762\u6709\u4E00\u9053\u7AD6\u7EBF\uFF0C\u4E00\u773C\u770B\u51FA\u300C\u8FD9\u662F\u8F6C\u5199\uFF0C\u4E0D\u662F\u539F\u6587\u300D\u3002 */\n.wl-voice-text {\n  margin: 0;\n  padding-left: 8px;\n  border-left: 2px solid var(--dsw-alias-border-l4);\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  line-height: 20px;\n  overflow-wrap: anywhere;\n  white-space: pre-wrap;\n}\n\n/* \u300C\u6CA1\u542C\u51FA\u5B57\u300D\u300C\u97F3\u9891\u4E0D\u5728\u672C\u673A\u4E86\u300D\u300C\u7F3A\u4F9D\u8D56\u300D\uFF1A\u90FD\u662F\u8BF4\u660E\uFF0C\u4E0D\u662F\u9519\u8BEF\u5757\u3002 */\n.wl-voice-note {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n  overflow-wrap: anywhere;\n}\n\n/* \u2500\u2500 \u8F93\u5165\u6846\uFF08\u9884\u89C8 + \u786E\u8BA4\uFF0C\u4E24\u6B65\uFF09\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-composer {\n  display: flex;\n  flex: none;\n  flex-direction: column;\n  gap: 6px;\n  padding: 8px 10px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-1);\n}\n\n/* \u300C\u771F\u53D1\u4F1A\u62A2\u524D\u53F0\u300D\u90A3\u53E5\u8BDD\uFF1A\u5728\u70B9\u4E4B\u524D\u5C31\u8BF4\uFF08\u89C1 `composer.js` \u6587\u4EF6\u5934\u7B2C 4 \u6761\uFF09\u3002 */\n.wl-composer-notice {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-composer-hint {\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-composer-row {\n  display: flex;\n  align-items: flex-end;\n  gap: 8px;\n  min-width: 0;\n}\n\n.wl-composer-input {\n  flex: 1 1 auto;\n  min-width: 0;\n  min-height: 44px;\n  max-height: 160px;\n  padding: 6px 8px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  font-size: 13px;\n  line-height: 20px;\n  resize: vertical;\n}\n\n.wl-composer-input:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n.wl-composer-actions {\n  display: flex;\n  flex: none;\n  flex-direction: column;\n  gap: 6px;\n}\n\n/* \u9884\u89C8\u5757\uFF1A\u4E00\u773C\u770B\u51FA\u300C\u8FD8\u6CA1\u53D1\u51FA\u53BB\u300D\uFF0C\u4EE5\u53CA\u53D1\u7ED9\u8C01\u3001\u5185\u5BB9\u662F\u4EC0\u4E48\u3002\n * `data-state='stale'`\uFF08\u6B63\u6587\u6539\u8FC7\uFF09\u8D70\u544A\u8B66\u8272\uFF1A\u8FD9\u4EFD\u9884\u89C8\u5DF2\u7ECF\u4F5C\u5E9F\u3002 */\n.wl-composer-preview {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  padding: 6px 8px;\n  border: 1px dashed var(--dsw-alias-border-l4);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n}\n\n.wl-composer-preview[data-state='stale'] {\n  border-color: var(--dsw-alias-state-warn-primary);\n}\n\n.wl-composer-preview-title {\n  margin: 0;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 11px;\n  font-weight: 600;\n  line-height: 16px;\n}\n\n.wl-composer-preview-line {\n  display: flex;\n  gap: 4px;\n  margin: 0;\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-composer-preview-label {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.wl-composer-preview-value {\n  color: var(--dsw-alias-label-primary);\n  overflow-wrap: anywhere;\n  white-space: pre-wrap;\n}\n\n/* \u300C\u786E\u8BA4\u53D1\u9001\u300D\u662F**\u552F\u4E00\u7684\u771F\u53D1\u5165\u53E3**\uFF1A\u7528\u5BBF\u4E3B\u4E3B\u6309\u94AE\u90A3\u5BF9\u989C\u8272\uFF0C\u4E0E\u9876\u680F\u9009\u4E2D\u6001\u540C\u4E00\u5957\u3002 */\n.wl-button-primary {\n  border-color: transparent;\n  background: var(--dsw-alias-button-primary-fill);\n  color: var(--dsw-alias-label-primary-foreground);\n  font-weight: 500;\n}\n\n.wl-button-primary:hover {\n  background: var(--dsw-alias-button-primary-hover);\n  color: var(--dsw-alias-label-primary-foreground);\n}\n\n/* \u4E0D\u80FD\u70B9\u7684\u65F6\u5019\u8981\u770B\u5F97\u51FA\u6765\uFF08\u6CA1\u6709\u9884\u89C8\u65F6\u300C\u786E\u8BA4\u53D1\u9001\u300D\u662F\u7070\u7684\u2014\u2014\u90A3\u662F\u5B83\u7684\u6B63\u5E38\u72B6\u6001\uFF09\u3002 */\n.wl-button:disabled,\n.wl-button-primary:disabled {\n  cursor: default;\n  opacity: 0.5;\n}\n\n.wl-button:disabled:hover,\n.wl-button-primary:disabled:hover {\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-button-primary:disabled:hover {\n  background: var(--dsw-alias-button-primary-fill);\n  color: var(--dsw-alias-label-primary-foreground);\n}\n\n/* \u2500\u2500 \u901A\u8BAF\u5F55\u9875\uFF08Task 8\uFF09\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u7ED3\u6784\uFF1A\u8D26\u53F7\u884C + \u7B5B\u9009\u6761 + \u641C\u7D22 | \u4E24\u680F\uFF08\u6309\u5B57\u6BCD\u5206\u7EC4\u7684\u540D\u5355 | \u660E\u7EC6\u9762\u677F\uFF09\u3002\n * \u540D\u5355\u81EA\u5DF1\u6EDA\u3001\u660E\u7EC6\u81EA\u5DF1\u6EDA\uFF1A\u6362\u4E00\u4E2A\u4EBA\u65F6\u4E0D\u8BE5\u628A\u6574\u9875\u6EDA\u5230\u9876\u3002\n */\n\n.wl-contacts {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  height: 100%;\n  min-height: 0;\n  min-width: 0;\n}\n\n/* \u7B5B\u9009\u6761\uFF1A\u4E00\u6392\u80F6\u56CA\uFF0C\u6BCF\u683C\u300C\u540D\u5B57 + \u6761\u6570\u300D\u3002\u9009\u4E2D\u6001\u5B9E\u5FC3\uFF08\u4E0E\u9876\u680F\u5BFC\u822A\u540C\u4E00\u5957\u4EE4\u724C\uFF09\u3002 */\n.wl-contacts-chips {\n  display: flex;\n  flex: none;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n  min-height: 28px;\n}\n\n.wl-chip {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  height: 26px;\n  padding: 0 10px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: 999px;\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 12px;\n  line-height: 18px;\n  white-space: nowrap;\n  cursor: pointer;\n}\n\n.wl-chip:hover:not(:disabled) {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-chip:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n.wl-chip[aria-pressed='true'] {\n  border-color: transparent;\n  background: var(--dsw-alias-button-primary-fill);\n  color: var(--dsw-alias-label-primary-foreground);\n}\n\n.wl-chip:disabled {\n  cursor: default;\n  opacity: 0.5;\n}\n\n.wl-chip-label {\n  font-weight: 500;\n}\n\n.wl-chip-count {\n  color: inherit;\n  opacity: 0.75;\n  font-variant-numeric: tabular-nums;\n}\n\n/* \u641C\u7D22\u6846\uFF1A\u4E0E\u804A\u5929\u9875\u7684\u641C\u7D22\u6846\u540C\u4E00\u5957\u5916\u89C2\uFF08`.wl-search-input`\uFF09\uFF0C\u8FD9\u91CC\u53EA\u7ED9\u5B83\u4E00\u4E2A\u81EA\u5DF1\u7684\u884C\u3002 */\n.wl-contact-search {\n  display: flex;\n  flex: none;\n  min-width: 0;\n}\n\n.wl-contact-search .wl-search-input {\n  flex: 1 1 auto;\n}\n\n.wl-contacts-body {\n  display: flex;\n  flex: 1 1 auto;\n  gap: 8px;\n  min-height: 0;\n  min-width: 0;\n}\n\n/* \u5DE6\u5217\u540D\u5355\uFF1A\u5BBD\u4E00\u70B9\uFF08\u540D\u5B57 + \u5907\u6CE8 + \u4EBA\u6570 + \u6863\u4F4D\uFF09\uFF0C\u81EA\u5DF1\u6EDA\u3002\n *\n * \u5B83\u662F**\u8FD9\u4E00\u5217\u7684\u6EDA\u52A8\u5BB9\u5668**\uFF08`overflow-y: auto`\uFF09\uFF0C\u5B57\u6BCD\u5934\u7684 `position: sticky` \u76F8\u5BF9\u7684\u5C31\u662F\u5B83\u3002\n * \u6240\u4EE5\u91CC\u9762\u7684 `.wl-contact-groups` \u5FC5\u987B\u662F**\u666E\u901A\u5757\u6D41**\uFF1A\u5957\u4E00\u5C42 `display:flex` \u7684\u5BB9\u5668/\u5206\u7EC4\uFF0C\n * \u6BCF\u4E2A `<section>` \u5C31\u6210\u4E86\u4E00\u4E2A flex \u9879\uFF0C`sticky` \u76F8\u5BF9\u7684\u662F\u90A3\u4E00\u9879\u2014\u2014\u6EDA\u51FA\u90A3\u4E00\u7EC4\uFF0C\u5B57\u6BCD\u5934\u5C31\u8DDF\u7740\u8D70\uFF0C\n * \u770B\u7740\u50CF\u6839\u672C\u6CA1\u5438\u9876\u3002\u8FD9\u91CC\u7528\u5757\u6D41 + `margin` \u505A\u95F4\u8DDD\uFF0C\u5B57\u6BCD\u5934\u624D\u771F\u7684\u505C\u5728\u5217\u7684\u9876\u7AEF\u3002\n */\n.wl-contact-list {\n  flex: 0 0 320px;\n  overflow-y: auto;\n  padding: 4px;\n}\n\n.wl-contact-groups {\n  display: block;\n}\n\n/* \u4E00\u884C\u4E0E\u4E0A\u4E00\u884C/\u4E0A\u4E00\u4E2A\u5B57\u6BCD\u5934\u4E4B\u95F4\u7559\u4E00\u70B9\u7F1D\uFF08\u5757\u6D41\u91CC\u7528 `margin`\uFF0C\u4E0D\u7528 `gap`\uFF09\u3002 */\n.wl-contact-groups .wl-row + .wl-row,\n.wl-contact-groups .wl-row {\n  margin-bottom: 2px;\n}\n\n/* \u5B57\u6BCD\u5934\uFF1A\u6EDA\u52A8\u65F6\u5438\u5728\u8FD9**\u4E00\u5217**\u7684\u9876\u7AEF\uFF08`top` \u662F\u76F8\u5BF9 `.wl-contact-list` \u7684\u5185\u8FB9\u8DDD\uFF09\u3002 */\n.wl-contact-letter {\n  position: sticky;\n  top: 0;\n  z-index: 1;\n  margin: 4px 0 2px;\n  padding: 2px 8px;\n  background: var(--dsw-alias-bg-layer-1);\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  font-weight: 600;\n  line-height: 18px;\n  letter-spacing: 0.04em;\n}\n\n/* \u5B57\u6BCD\u8F68\uFF1A\u9489\u5728\u540D\u5355\u53F3\u4FA7\u7684\u4E00\u5217\u5C0F\u5B57\uFF0C\u70B9\u4E00\u4E2A\u6EDA\u5230\u90A3\u4E00\u7EC4\u3002\u53EA\u5217\u771F\u5B9E\u5B58\u5728\u7684\u5B57\u6BCD\uFF08`#` \u6700\u540E\uFF09\u3002 */\n.wl-letter-rail {\n  position: sticky;\n  top: 0;\n  z-index: 2;\n  display: flex;\n  flex: none;\n  flex-direction: column;\n  align-items: center;\n  gap: 1px;\n  float: right;\n  width: 20px;\n  margin: -4px -4px 0 4px;\n  padding: 2px 0;\n  background: var(--dsw-alias-bg-layer-1);\n}\n\n.wl-letter-jump {\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  width: 16px;\n  height: 15px;\n  padding: 0;\n  border: 0;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: var(--dsw-alias-label-tertiary);\n  font: inherit;\n  font-size: 10px;\n  line-height: 1;\n  cursor: pointer;\n}\n\n.wl-letter-jump:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-letter-jump:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n/* \u884C\u5C3E\u7684\u300C\u56DE\u590D\u7B56\u7565\u6863\u4F4D\u300D\u80F6\u56CA\uFF1A\u4E00\u773C\u770B\u51FA\u8FD9\u4E2A\u4EBA\u73B0\u5728\u54EA\u4E00\u6863\uFF0C\u70B9\u4E00\u4E0B\u6362\u4E0B\u4E00\u6863\u3002 */\n.wl-policy-chip {\n  max-width: 96px;\n  overflow: hidden;\n  height: 20px;\n  padding: 0 7px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: 999px;\n  background: var(--dsw-alias-bg-layer-3);\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 11px;\n  line-height: 18px;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  cursor: pointer;\n}\n\n.wl-policy-chip:hover:not(:disabled) {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-policy-chip:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n/* \u56DB\u6863\u5404\u6709\u5404\u7684\u989C\u8272\u503E\u5411\uFF0C\u4E00\u773C\u5206\u5F97\u51FA\uFF1A\u4EE3\u56DE / \u8D77\u8349 / \u63D0\u9192 / \u4E0D\u56DE\u3002 */\n.wl-policy-chip[data-policy-chip='auto'] {\n  border-color: transparent;\n  background: var(--dsw-alias-button-primary-fill);\n  color: var(--dsw-alias-label-primary-foreground);\n}\n\n.wl-policy-chip[data-policy-chip='draft'] {\n  border-color: var(--dsw-alias-border-selected);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-policy-chip[data-policy-chip='notify'] {\n  border-color: var(--dsw-alias-state-warn-primary);\n  color: var(--dsw-alias-label-secondary);\n}\n\n.wl-policy-chip[data-policy-chip='ignore'],\n.wl-policy-chip[data-policy-chip='unlisted'] {\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.wl-policy-chip:disabled {\n  cursor: default;\n  opacity: 0.6;\n}\n\n/* \u7FA4\u4EBA\u6570\uFF1A\u540D\u5B57\u540E\u9762\u4E00\u4E2A\u5C0F\u5FBD\u6807\uFF08\u672A\u77E5\u65F6\u6574\u5757\u4E0D\u753B\uFF09\u3002 */\n.wl-contact-members {\n  flex: none;\n  padding: 0 6px;\n  border-radius: 999px;\n  background: var(--dsw-alias-bg-layer-3);\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n  font-variant-numeric: tabular-nums;\n}\n\n/* \u53F3\u5217\u660E\u7EC6\uFF1A\u81EA\u5DF1\u6EDA\u3002 */\n.wl-contact-detail {\n  flex: 1 1 auto;\n  gap: 8px;\n  overflow-y: auto;\n}\n\n/* \u5B57\u6BB5\u8868\uFF1A\u5DE6\u8FB9\u4E00\u5217\u5C0F\u5B57\u6807\u7B7E\uFF0C\u53F3\u8FB9\u662F\u503C\uFF08\u503C\u53EF\u80FD\u662F wxid\uFF0C\u8981\u80FD\u6298\u884C\uFF09\u3002 */\n.wl-contact-fields {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  margin: 0;\n  padding: 8px 12px 0;\n}\n\n.wl-contact-field {\n  display: flex;\n  gap: 8px;\n  min-width: 0;\n}\n\n.wl-contact-field-label {\n  flex: none;\n  width: 68px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-contact-field-value {\n  flex: 1 1 auto;\n  min-width: 0;\n  margin: 0;\n  color: var(--dsw-alias-label-primary);\n  font-size: 12px;\n  line-height: 18px;\n  overflow-wrap: anywhere;\n}\n\n.wl-contact-section {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  padding: 8px 12px 0;\n}\n\n.wl-contact-section-title {\n  margin: 0;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  font-weight: 600;\n  line-height: 18px;\n}\n\n.wl-contact-current {\n  margin: 0;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-contact-current-value {\n  color: var(--dsw-alias-label-primary);\n  font-weight: 600;\n}\n\n/* \u6863\u4F4D\u6309\u94AE\uFF1A\u4E00\u6392\u80F6\u56CA\uFF1B`aria-pressed` \u5C31\u662F\u300C\u73B0\u5728\u8FD9\u4E00\u6863\u300D\u3002 */\n.wl-policy-choices {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 6px;\n}\n\n.wl-contact-actions {\n  display: flex;\n  gap: 6px;\n  padding: 8px 12px 12px;\n}\n\n/* \u300C\u5DF2\u6539\u6210\u2026\u300D\u300C\u8FD8\u6CA1\u51C6\u5907\u597D\u2026\u300D\u8FD9\u7C7B\u4E00\u53E5\u7ED3\u8BBA\uFF1A\u4E0D\u662F\u9519\u8BEF\uFF0C\u6240\u4EE5\u4E0D\u7528\u5931\u8D25\u5757\u3002 */\n.wl-contact-note {\n  margin: 0;\n  padding: 0 12px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n  overflow-wrap: anywhere;\n}\n\n/* \u2500\u2500 \u8D44\u6E90\u6D4F\u89C8\u9875\uFF08Task 9\uFF09\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u7ED3\u6784\uFF1A\u8D26\u53F7\u884C + \u5DE5\u5177\u6761\uFF08\u65F6\u95F4\u8303\u56F4 / \u5206\u6863\uFF09+ \u4E00\u53E5\u8BF4\u660E + \u7F51\u683C\u3002\n * \u7F51\u683C\u81EA\u5DF1\u6EDA\uFF08`overflow-y: auto`\uFF09\uFF0C\u5DE5\u5177\u6761\u56FA\u5B9A\u5728\u4E0A\u9762\u2014\u2014\u6362\u8303\u56F4\u65F6\u7F51\u683C\u56DE\u5230\u9876\u90E8\uFF0C\u5DE5\u5177\u6761\u4E0D\u52A8\u3002\n *\n * \u300C\u89C6\u9891\u74E6\u7247\u4E00\u773C\u770B\u51FA\u662F\u89C6\u9891\u300D\u53EA\u6709\u4E24\u6837\u4E1C\u897F\u529E\u5F97\u5230\uFF1A\u4E00\u5757**\u4E0D\u52A0\u8F7D\u89C6\u9891\u5B57\u8282**\u7684\u5E95\u8272\uFF0C\u548C\u4E00\u4E2A\u64AD\u653E\u7B26\u3002\n * \u7528 `<video preload=\"metadata\">` \u53D6\u4E00\u5E27\u4E5F\u53EF\u4EE5\uFF0C\u4F46\u4E00\u5C4F\u51E0\u5341\u4E2A\u74E6\u7247\u5C31\u662F\u51E0\u5341\u6B21 Range \u8BF7\u6C42\uFF0C\n * \u800C\u7528\u6237\u6B64\u523B\u53EA\u60F3\u77E5\u9053\u300C\u8FD9\u91CC\u6709\u89C6\u9891\u300D\u2014\u2014\u6240\u4EE5\u8FD9\u91CC\u4E0D\u9884\u8F7D\uFF0C\u70B9\u5F00\u624D\u53BB\u62FF\u5B57\u8282\u3002\n */\n\n.wl-resources {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  height: 100%;\n  min-height: 0;\n  min-width: 0;\n}\n\n.wl-res-toolbar {\n  display: flex;\n  flex: none;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 8px 16px;\n  min-height: 28px;\n}\n\n.wl-res-range {\n  display: flex;\n  flex: 1 1 auto;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n}\n\n.wl-res-presets {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n}\n\n.wl-res-custom {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n}\n\n.wl-res-kinds {\n  flex: none;\n}\n\n/* \u4E00\u53E5\u8BF4\u660E\uFF1A\u5171\u51E0\u6761 / \u5B8C\u6574\u6027 / \u300CN \u5F20\u8FD8\u6CA1\u4E0B\u8F7D\u300D\u3002\u90FD\u662F\u5C0F\u5B57\uFF0C**\u90FD\u4E0D\u662F\u9519\u8BEF**\u3002 */\n.wl-res-count {\n  flex: none;\n  margin: 0;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n  font-variant-numeric: tabular-nums;\n  overflow-wrap: anywhere;\n}\n\n.wl-res-muted {\n  color: var(--dsw-alias-label-tertiary);\n}\n\n/* \u300CN \u5F20\u8FD8\u6CA1\u4E0B\u8F7D\u5230\u672C\u673A\u300D\uFF1A\u5148\u8BF4\u6E05\u695A\uFF0C\u518D\u7528\u4E00\u884C\u5C0F\u5B57\u8BF4\u4E3A\u4EC0\u4E48\u2014\u2014\u4E0D\u662F\u9519\u8BEF\u5757\u3002 */\n.wl-res-skipped {\n  flex: none;\n  margin: 0;\n  padding: 4px 10px;\n  border-left: 2px solid var(--dsw-alias-border-selected);\n  border-radius: var(--dsw-radius-sm);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n  overflow-wrap: anywhere;\n}\n\n.wl-res-body {\n  display: flex;\n  flex: 1 1 auto;\n  flex-direction: column;\n  gap: 8px;\n  min-height: 0;\n  min-width: 0;\n  overflow-y: auto;\n}\n\n/* \u7F51\u683C\uFF1A120px \u8D77\u7684\u81EA\u9002\u5E94\u5217\u3002\u74E6\u7247\u662F\u300C\u6309\u94AE + \u4E00\u884C\u52A8\u4F5C\u300D\u7684\u7AD6\u6392\u2014\u2014\u52A8\u4F5C\u662F\u5E76\u5217\u5144\u5F1F\uFF0C\n * \u4E0D\u5728\u6309\u94AE\u91CC\uFF08\u6309\u94AE\u91CC\u5D4C\u6309\u94AE\u662F\u65E0\u6548 HTML\uFF09\u3002 */\n.wl-res-grid {\n  display: grid;\n  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));\n  gap: 8px;\n  padding: 2px;\n}\n\n.wl-res-tile {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  min-width: 0;\n  padding: 4px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-1);\n}\n\n/* \u9009\u4E2D\u7684\u90A3\u4E00\u6761\uFF08\u67E5\u770B\u5668\u91CC\u6B63\u770B\u7740\u7684\uFF09\uFF1A\u5916\u5708\u4EAE\u4E00\u4E0B\uFF0C\u4E0E\u804A\u5929\u9875\u300C\u8DF3\u5230\u7684\u90A3\u6761\u300D\u540C\u4E00\u5957\u4EE4\u724C\u3002 */\n.wl-res-tile[data-selected='true'] {\n  border-color: var(--dsw-alias-border-selected);\n  box-shadow: 0 0 0 1px var(--dsw-alias-border-selected);\n}\n\n.wl-res-open {\n  display: block;\n  padding: 0;\n  border: 0;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  cursor: pointer;\n  overflow: hidden;\n}\n\n.wl-res-open:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n.wl-res-image {\n  display: block;\n  width: 100%;\n  aspect-ratio: 1 / 1;\n  border-radius: var(--dsw-radius-sm);\n  background: var(--dsw-alias-bg-layer-2);\n  object-fit: cover;\n}\n\n/* \u89C6\u9891\u74E6\u7247\uFF1A\u4E00\u5757\u5E95\u8272 + \u64AD\u653E\u7B26 + \u89D2\u6807\u300C\u89C6\u9891\u300D\u3002**\u4E0D\u9884\u8F7D\u5B57\u8282**\uFF08\u89C1\u672C\u8282\u6587\u4EF6\u5934\uFF09\u3002 */\n.wl-res-placeholder {\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  width: 100%;\n  aspect-ratio: 1 / 1;\n  border-radius: var(--dsw-radius-sm);\n  background: var(--dsw-alias-bg-layer-3);\n  color: var(--dsw-alias-label-secondary);\n}\n\n.wl-res-play {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 34px;\n  height: 34px;\n  border-radius: 50%;\n  background: var(--dsw-alias-button-primary-fill);\n  color: var(--dsw-alias-label-primary-foreground);\n  font-size: 14px;\n  line-height: 1;\n}\n\n.wl-res-tile[data-media-kind='video'] .wl-res-open {\n  position: relative;\n}\n\n.wl-res-kind {\n  position: absolute;\n  right: 6px;\n  bottom: 6px;\n  padding: 0 6px;\n  border-radius: 999px;\n  background: var(--dsw-alias-bg-overlay);\n  color: var(--dsw-alias-label-primary-foreground);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-res-actions {\n  display: flex;\n  gap: 4px;\n  min-width: 0;\n}\n\n.wl-res-action {\n  flex: 1 1 0;\n  min-width: 0;\n  height: 22px;\n  padding: 0 6px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: 999px;\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 11px;\n  line-height: 16px;\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  cursor: pointer;\n}\n\n.wl-res-action:hover:not(:disabled) {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-res-action:disabled {\n  cursor: default;\n  opacity: 0.6;\n}\n\n.wl-res-action:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n/* \u56DB\u79CD\u7A7A\u6001\uFF1A\u5171\u7528 `wl-empty` \u7684\u6837\u5B50\uFF0C\u8FD9\u91CC\u53EA\u7ED9\u4E00\u5757\u81EA\u5DF1\u7684\u6846\u4E0E\u4E00\u884C\u539F\u59CB\u539F\u56E0\u3002 */\n.wl-res-empty {\n  display: flex;\n  flex: 1 1 auto;\n  flex-direction: column;\n  align-items: center;\n  justify-content: center;\n  gap: 8px;\n  min-height: 180px;\n  padding: 24px 16px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-1);\n  text-align: center;\n}\n\n.wl-res-empty .wl-empty {\n  flex: none;\n  min-height: 0;\n  padding: 0;\n}\n\n.wl-res-detail {\n  margin: 0;\n  max-width: 640px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n  overflow-wrap: anywhere;\n  white-space: pre-wrap;\n}\n\n/* \u2500\u2500 \u6574\u5C4F\u67E5\u770B\u5668\uFF08`pages/resources/viewer.js`\uFF0C\u6302\u5728 `wl-theater` \u91CC\uFF09\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u53F0\u4E0A\u662F\uFF1A\u4E00\u6761\u9876\u680F\uFF08\u6807\u9898 + \u4E0A\u4E00\u5F20/\u4E0B\u4E00\u5F20/\u5173\u95ED\uFF09+ \u4E2D\u95F4\u90A3\u4E00\u4EFD\u5B57\u8282 + \u5E95\u4E0B\u4FE1\u606F\u4E0E\u52A8\u4F5C\u3002\n * \u4E2D\u95F4\u90A3\u5757\u7ED9\u4E00\u4E2A**\u9ED1\u8272\u7684\u821E\u53F0**\uFF1A\u56FE\u7247\u6700\u6015\u88AB\u4E3B\u9898\u5E95\u8272\u67D3\u8FB9\u3002`--dsw-alias-bg-mask-3` \u662F\n * \u5BBF\u4E3B\u81EA\u5DF1\u7684\u906E\u7F69\u8272\uFF0C\u660E\u6697\u4E3B\u9898\u4E0B\u90FD\u6210\u7ACB\u3002\n */\n.wl-res-viewer {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  width: 100%;\n  height: 100%;\n  min-width: 0;\n  min-height: 0;\n  padding: 12px 16px 16px;\n  box-sizing: border-box;\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-res-viewer-bar {\n  display: flex;\n  flex: none;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 8px;\n}\n\n.wl-res-viewer-title {\n  flex: 1 1 auto;\n  min-width: 0;\n  margin: 0;\n  overflow: hidden;\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  font-weight: 600;\n  line-height: 20px;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.wl-res-viewer-nav {\n  display: flex;\n  flex: none;\n  gap: 6px;\n}\n\n.wl-res-viewer-nav .wl-button {\n  align-self: center;\n}\n\n.wl-res-viewer-stage {\n  display: flex;\n  flex: 1 1 auto;\n  align-items: center;\n  justify-content: center;\n  min-height: 0;\n  min-width: 0;\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-mask-3);\n  overflow: hidden;\n}\n\n.wl-res-viewer-media {\n  display: block;\n  max-width: 100%;\n  max-height: 100%;\n  object-fit: contain;\n}\n\n.wl-res-viewer-info {\n  display: flex;\n  flex: none;\n  flex-wrap: wrap;\n  align-items: flex-start;\n  gap: 12px 24px;\n}\n\n.wl-res-viewer-info .wl-contact-fields {\n  flex: 1 1 320px;\n  padding: 0;\n}\n\n.wl-res-viewer-info .wl-contact-actions {\n  padding: 0;\n}\n\n\n/* \u2500\u2500 \u670B\u53CB\u5708\u9875\uFF08Task 10\uFF09\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u7ED3\u6784\uFF1A\u8D26\u53F7\u884C + \u5DE5\u5177\u6761\uFF08\u65F6\u95F4\u8303\u56F4 / \u5173\u952E\u8BCD\uFF09+ \u597D\u53CB\u7B5B\u9009 + \u4E00\u53E5\u8BF4\u660E + \u65F6\u95F4\u7EBF + \u52A0\u8F7D\u66F4\u591A\u3002\n * \u65F6\u95F4\u7EBF\u81EA\u5DF1\u6EDA\uFF08`.wl-sns-body`\uFF09\uFF0C\u5DE5\u5177\u6761\u56FA\u5B9A\u5728\u4E0A\u9762\u3002\n *\n * \u4E5D\u5BAB\u683C\u7684\u7248\u5F0F\u7531 `data-layout`\uFF081 / 2 / 3 / 4 / many\uFF09\u4E0E `data-columns` \u51B3\u5B9A\uFF0C**\u5217\u6570\u53EA\u7531\n * `components/media-grid.js` \u7684 `gridColumns()` \u7B97**\u2014\u2014\u6837\u5F0F\u4E0D\u81EA\u5DF1\u6570\u4E00\u904D\u6761\u6570\uFF0C\u5426\u5219\u4E24\u5904\n * \u8BF4\u6CD5\u4F1A\u5BF9\u4E0D\u4E0A\uFF084 \u5F20\u5728\u4E00\u8FB9\u662F 2\xD72\u3001\u53E6\u4E00\u8FB9\u662F 3 \u5217\uFF09\u3002\n */\n\n.wl-sns {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  height: 100%;\n  min-height: 0;\n  min-width: 0;\n}\n\n.wl-sns-toolbar {\n  gap: 8px 12px;\n}\n\n.wl-sns-keyword {\n  display: inline-flex;\n  flex: none;\n  align-items: center;\n  gap: 6px;\n  min-width: 200px;\n}\n\n.wl-sns-keyword .wl-search-input {\n  min-width: 140px;\n}\n\n/* \u597D\u53CB\u7B5B\u9009\uFF1A\u4E00\u6392\u53EF\u6362\u884C\u7684\u80F6\u56CA\uFF08\u4E0E\u901A\u8BAF\u5F55\u9875\u7684\u7B5B\u9009\u6761\u540C\u4E00\u5957\u5916\u89C2\uFF09\u3002 */\n.wl-sns-people {\n  display: flex;\n  flex: none;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n  max-height: 96px;\n  overflow-y: auto;\n}\n\n.wl-sns-people[data-status='error'],\n.wl-sns-people[data-status='loading'] {\n  gap: 8px;\n}\n\n/* \u65F6\u95F4\u7EBF\u81EA\u5DF1\u6EDA\uFF1B\u5E95\u90E8\u90A3\u884C\u300C\u52A0\u8F7D\u66F4\u591A\u300D\u8DDF\u7740\u4E00\u8D77\u6EDA\uFF0C\u4E0D\u9489\u6B7B\u3002 */\n.wl-sns-body {\n  display: flex;\n  flex: 1 1 auto;\n  flex-direction: column;\n  gap: 8px;\n  min-height: 0;\n  min-width: 0;\n  overflow-y: auto;\n}\n\n.wl-sns-feed {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  padding: 2px;\n}\n\n/* \u4E00\u6761\u5E16\u5B50\uFF1A\u4E00\u5757\u5361\u7247\u3002\u4E0E\u8D44\u6E90\u9875\u7684\u74E6\u7247\u540C\u4E00\u4E2A\u5E95\u8272\uFF0C\u4E00\u773C\u770B\u51FA\u8FD9\u662F\u540C\u4E00\u9875\u7CFB\u7EDF\u91CC\u7684\u4E1C\u897F\u3002 */\n.wl-sns-post {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  padding: 10px 12px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-1);\n}\n\n.wl-sns-head {\n  display: flex;\n  align-items: flex-start;\n  gap: 8px;\n  min-width: 0;\n}\n\n.wl-sns-who {\n  display: flex;\n  flex: 1 1 auto;\n  flex-wrap: wrap;\n  align-items: baseline;\n  gap: 6px;\n  min-width: 0;\n}\n\n.wl-sns-name {\n  min-width: 0;\n  overflow: hidden;\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  font-weight: 600;\n  line-height: 20px;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.wl-sns-time {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n  font-variant-numeric: tabular-nums;\n}\n\n/* \u300C\u5206\u4EAB / \u89C6\u9891 / \u5176\u5B83\u52A8\u6001\u300D\uFF1A\u53EA\u5728\u4E0D\u662F\u7EAF\u6587\u5B57\u65F6\u51FA\u73B0\u3002 */\n.wl-sns-kind {\n  flex: none;\n  padding: 0 6px;\n  border-radius: 999px;\n  background: var(--dsw-alias-bg-layer-3);\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n/* \u6B63\u6587\uFF1A\u4FDD\u7559\u6362\u884C\uFF08\u670B\u53CB\u5708\u7684\u6B63\u6587\u5C31\u662F\u7528\u6237\u81EA\u5DF1\u65AD\u7684\u884C\uFF09\u3002 */\n.wl-sns-text {\n  margin: 0;\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  line-height: 20px;\n  overflow-wrap: anywhere;\n  white-space: pre-wrap;\n}\n\n.wl-sns-location {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: baseline;\n  gap: 6px;\n  margin: 0;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-sns-location-pin {\n  color: var(--dsw-alias-brand-primary);\n}\n\n.wl-sns-location-title {\n  color: var(--dsw-alias-label-primary);\n  font-weight: 500;\n}\n\n.wl-sns-location-detail,\n.wl-sns-location-coords {\n  color: var(--dsw-alias-label-tertiary);\n  overflow-wrap: anywhere;\n}\n\n.wl-sns-likes {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: baseline;\n  gap: 4px;\n  margin: 0;\n  padding: 4px 8px;\n  border-radius: var(--dsw-radius-sm);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n  overflow-wrap: anywhere;\n}\n\n.wl-sns-likes-heart {\n  color: var(--dsw-alias-brand-primary);\n  font-size: 11px;\n}\n\n.wl-sns-likes-names {\n  color: var(--dsw-alias-label-secondary);\n}\n\n/* \u8BC4\u8BBA\uFF1A\u4E00\u6BB5\u6D45\u5E95\uFF0C\u4E00\u884C\u4E00\u6761\uFF08\u6635\u79F0\u52A0\u7C97\u5728\u524D\uFF0C\u6B63\u6587\u8DDF\u5728\u540E\u9762\uFF09\u3002 */\n.wl-sns-comments {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  margin: 0;\n  padding: 4px 8px;\n  border-radius: var(--dsw-radius-sm);\n  background: var(--dsw-alias-bg-layer-2);\n  list-style: none;\n}\n\n.wl-sns-comment {\n  margin: 0;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n  overflow-wrap: anywhere;\n}\n\n.wl-sns-comment-name {\n  color: var(--dsw-alias-label-primary);\n  font-weight: 500;\n}\n\n.wl-sns-comment-text {\n  white-space: pre-wrap;\n}\n\n/* \u300C\u516C\u4F17\u53F7\u7684\u90A3\u4E9B\u56FE\u4E0D\u5728\u672C\u673A\u300D\uFF1A\u4E00\u53E5\u89E3\u91CA\uFF0C\u4E0D\u662F\u9519\u8BEF\u5757\uFF08\u540C\u4E00\u6761\u5E16\u5B50\u53EA\u753B\u4E00\u6B21\uFF09\u3002 */\n.wl-sns-media-note {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n/* \u2500\u2500 \u4E5D\u5BAB\u683C\uFF08`components/media-grid.js`\uFF09\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u5217\u6570\u4ECE `data-columns` \u8BFB\uFF08\u7531 `gridColumns()` \u7B97\uFF09\uFF0C\u5355\u4E00\u5217\u65F6\u7ED9\u4E00\u4E2A\u5BBD\u4E00\u70B9\u7684\u683C\u5B50\u3002\n * \u7A7A\u6001\u4E0E\u5360\u4F4D\u90FD\u7528\u5BBF\u4E3B\u4EE4\u724C\uFF0C\u4E0D\u5199\u5B57\u9762\u8272\u503C\u3002\n */\n.wl-grid {\n  display: grid;\n  grid-template-columns: repeat(var(--wl-grid-columns, 3), minmax(0, 1fr));\n  gap: 3px;\n  width: min(420px, 100%);\n}\n\n.wl-grid[data-columns='1'] {\n  --wl-grid-columns: 1;\n  width: min(300px, 100%);\n}\n\n.wl-grid[data-columns='2'] {\n  --wl-grid-columns: 2;\n  width: min(260px, 100%);\n}\n\n.wl-grid[data-columns='3'] {\n  --wl-grid-columns: 3;\n}\n\n.wl-grid-tile {\n  display: block;\n  position: relative;\n  width: 100%;\n  aspect-ratio: 1 / 1;\n  padding: 0;\n  border: 0;\n  border-radius: var(--dsw-radius-sm);\n  background: var(--dsw-alias-bg-layer-2);\n  color: inherit;\n  font: inherit;\n  overflow: hidden;\n}\n\n.wl-grid[data-layout='1'] .wl-grid-tile {\n  aspect-ratio: 4 / 3;\n}\n\nbutton.wl-grid-tile {\n  cursor: pointer;\n}\n\nbutton.wl-grid-tile:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n.wl-grid-image {\n  display: block;\n  width: 100%;\n  height: 100%;\n  object-fit: cover;\n}\n\n/* \u300C\u672A\u7F13\u5B58\u300D\uFF1A\u4E00\u5757\u5199\u7740\u5B57\u7684\u7816\u3002**\u4E0D\u662F\u9519\u8BEF**\uFF0C\u6240\u4EE5\u7528\u4E2D\u6027\u5E95\u8272\u4E0E\u4E09\u7EA7\u5B57\u8272\u3002 */\n.wl-grid-placeholder {\n  display: flex;\n  flex-direction: row;\n  align-items: center;\n  justify-content: center;\n  gap: 4px;\n  width: 100%;\n  height: 100%;\n  box-sizing: border-box;\n  padding: 4px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 14px;\n  text-align: center;\n}\n\n.wl-grid-placeholder-label {\n  overflow-wrap: anywhere;\n}\n\n.wl-grid-play {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  flex: none;\n  width: 18px;\n  height: 18px;\n  border-radius: 50%;\n  background: var(--dsw-alias-button-primary-fill);\n  color: var(--dsw-alias-label-primary-foreground);\n  font-size: 9px;\n  line-height: 1;\n}\n\n/* \u89C6\u9891\u89D2\u6807\uFF1A\u4E0E\u8D44\u6E90\u9875\u7684\u300C\u89C6\u9891\u300D\u89D2\u6807\u540C\u4E00\u5957\uFF08\u5E95\u662F\u906E\u7F69\u8272\u3001\u5B57\u662F\u53CD\u8272\uFF09\u3002 */\n.wl-grid-kind {\n  position: absolute;\n  right: 4px;\n  bottom: 4px;\n  padding: 0 5px;\n  border-radius: 999px;\n  background: var(--dsw-alias-bg-overlay);\n  color: var(--dsw-alias-label-primary-foreground);\n  font-size: 10px;\n  line-height: 15px;\n}\n\n/* \u5217\u8868\u5E95\u90E8\uFF1A\u6B63\u5728\u53D6 / \u8FD8\u6709\u66F4\u591A / \u5230\u5E95\u4E86 / \u53D6\u5931\u8D25\u3002\u56DB\u79CD\u8BF4\u6CD5\u5404\u6709\u5404\u7684\u6837\u5B50\u3002 */\n.wl-sns-footer {\n  display: flex;\n  flex: none;\n  align-items: center;\n  justify-content: center;\n  padding: 8px 0 16px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n  text-align: center;\n}\n\n.wl-sns-footer[data-state='error'] {\n  display: block;\n  text-align: left;\n}\n\n/* \u2500\u2500 \u804A\u5929\u5206\u6790\u9875\uFF08Task 11\uFF09 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u53EA\u7528\u4E00\u4E2A\u5DE5\u5177\u7C7B\uFF1A`wl-button` / `wl-button-primary` / `wl-chip` \u90FD\u662F\u5F00\u5173\u9875\u4E0E\u8D44\u6E90\u9875\n * \u5DF2\u6709\u7684\u90A3\u4E00\u5957\uFF0C\u8FD9\u91CC\u4E0D\u53E6\u9020\u6309\u94AE\u3002\n *\n * \u56FE\uFF08`components/charts.js`\uFF09\u7684\u989C\u8272\u5168\u90E8\u8D70 SVG \u7684 `fill` / `stroke: var(--dsw-alias-*)`\uFF0C\n * \u6240\u4EE5\u4EAE\u6697\u4E3B\u9898\u4E0B\u7531\u5BBF\u4E3B\u51B3\u5B9A\uFF1B\u8FD9\u4E00\u8282\u53EA\u8D1F\u8D23\u5C3A\u5BF8\u3001\u95F4\u8DDD\u4E0E\u90A3\u51E0\u5757\u6587\u5B57\u7684\u5C42\u7EA7\u3002\n * \u6761\u5F62 / \u73AF\u5F62\u90FD\u662F `vector-effect` \u4E4B\u5916\u7684\u7EAF\u51E0\u4F55\uFF0C\u7F29\u653E\u4E0D\u7CCA\u3002\n */\n\n.wl-analytics,\n.wl-analytics-body {\n  display: flex;\n  flex-direction: column;\n  min-height: 0;\n  flex: 1;\n  gap: 12px;\n  padding: 16px;\n  overflow: auto;\n  box-sizing: border-box;\n}\n\n.wl-analytics-welcome {\n  display: flex;\n  flex-direction: column;\n  align-items: flex-start;\n  gap: 10px;\n  padding: 24px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: 12px;\n  background: var(--dsw-alias-bg-layer-2);\n}\n\n.wl-analytics-welcome-title {\n  margin: 0;\n  font-size: 18px;\n  font-weight: 600;\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-analytics-welcome-sub {\n  margin: 0;\n  font-size: 13px;\n  color: var(--dsw-alias-label-secondary);\n}\n\n.wl-analytics-welcome-actions {\n  display: flex;\n  gap: 8px;\n  flex-wrap: wrap;\n}\n\n.wl-analytics-toolbar {\n  margin-top: 4px;\n}\n\n.wl-analytics-result {\n  display: flex;\n  flex-direction: column;\n  gap: 12px;\n}\n\n/* \u91CD\u626B / \u91CD\u67E5\u5931\u8D25\u7684\u90A3\u4E00\u53E5\u6A2A\u5E45\uFF1A\u770B\u5230\u7684\u5185\u5BB9\u7559\u7740\uFF0C\u539F\u56E0\u5355\u72EC\u4E00\u884C\uFF08\u7EC8\u5BA1 C4\uFF09\u3002 */\n.wl-analytics-requery,\n.wl-sns-requery {\n  padding: 8px 12px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n}\n\n.wl-analytics-split {\n  margin: 0;\n  font-size: 13px;\n  color: var(--dsw-alias-label-secondary);\n}\n\n/* \u6BCF\u4E00\u5757\u56FE\uFF1A\u6807\u9898\u4E00\u884C\u3001\u8BF4\u660E\u4E00\u884C\u3001\u56FE\u4E00\u5757\u3002 */\n.wl-analytics-block {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  padding: 14px 16px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: 12px;\n  background: var(--dsw-alias-bg-layer-2);\n}\n\n.wl-analytics-block-title {\n  margin: 0;\n  font-size: 14px;\n  font-weight: 600;\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-analytics-block-caption {\n  margin: 0;\n  font-size: 12px;\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.wl-analytics-empty-note {\n  margin: 0;\n  font-size: 13px;\n  color: var(--dsw-alias-label-tertiary);\n}\n\n/* \u56DB\u5757\u56FE\u5404\u81EA\u7684\u5C40\u90E8\u8C03\u6574\u3002\u7C7B\u540D\u662F `ChartBlock` \u7684 `className`\uFF08\u62FC\u5728 `wl-analytics-block`\n * \u540E\u9762\uFF09\uFF0C\u6240\u4EE5\u8FD9\u91CC\u90FD\u5199\u6210\u590D\u5408\u9009\u62E9\u5668\uFF1A\u5355\u72EC\u51FA\u73B0\u65F6\u4E0D\u8BE5\u5339\u914D\u5230\u522B\u7684\u4E1C\u897F\u3002 */\n.wl-analytics-block.wl-analytics-daily,\n.wl-analytics-block.wl-analytics-types,\n.wl-analytics-block.wl-analytics-rank {\n  gap: 10px;\n}\n\n.wl-analytics-excluded {\n  border-left: 3px solid var(--dsw-alias-state-warn-primary);\n}\n\n/* \u56FE\u672C\u4F53\uFF1A\u5BBD\u5EA6\u6491\u6EE1\u3001\u9AD8\u5EA6\u6309 viewBox \u7684\u6BD4\u4F8B\u3002`display: block` \u53BB\u6389 inline \u5143\u7D20\n * \u81EA\u5E26\u7684\u90A3\u6761\u57FA\u7EBF\u7F1D\u9699\uFF08\u5426\u5219\u56FE\u4E0B\u9762\u4F1A\u591A\u51FA 4px\uFF0C\u8BA9\u5361\u7247\u770B\u8D77\u6765\u6CA1\u5BF9\u9F50\uFF09\u3002 */\n.wl-chart {\n  display: block;\n  width: 100%;\n  height: auto;\n}\n\n.wl-chart-bar {\n  height: 120px;\n}\n\n.wl-chart-line {\n  height: 160px;\n}\n\n.wl-chart-donut {\n  width: 160px;\n  height: 160px;\n  flex: none;\n}\n\n.wl-chart-axis {\n  stroke: var(--dsw-alias-border-l1);\n  stroke-width: 1;\n  vector-effect: non-scaling-stroke;\n}\n\n.wl-chart-bar-rect {\n  fill: var(--dsw-alias-label-tertiary);\n}\n\n.wl-chart-bar-rect[data-latest='true'] {\n  fill: var(--dsw-alias-brand-primary);\n}\n\n.wl-chart-bar-rect:hover {\n  fill: var(--dsw-alias-brand-primary);\n}\n\n.wl-chart-area {\n  fill: var(--dsw-alias-bg-layer-3);\n  opacity: 0.6;\n}\n\n.wl-chart-line-path {\n  fill: none;\n  stroke: var(--dsw-alias-brand-primary);\n  stroke-width: 1.5;\n  stroke-linejoin: round;\n  stroke-linecap: round;\n  vector-effect: non-scaling-stroke;\n}\n\n.wl-chart-dot {\n  fill: var(--dsw-alias-brand-primary);\n}\n\n.wl-chart-slice {\n  stroke: var(--dsw-alias-bg-layer-2);\n  stroke-width: 1;\n}\n\n.wl-chart-donut-value {\n  font-size: 22px;\n  font-weight: 600;\n  fill: var(--dsw-alias-label-primary);\n}\n\n.wl-chart-donut-caption {\n  font-size: 11px;\n  fill: var(--dsw-alias-label-tertiary);\n}\n\n.wl-analytics-donut-wrap {\n  display: flex;\n  align-items: center;\n  gap: 20px;\n  flex-wrap: wrap;\n}\n\n.wl-chart-legend {\n  list-style: none;\n  margin: 0;\n  padding: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  min-width: 180px;\n  flex: 1;\n}\n\n.wl-chart-legend-row {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  font-size: 13px;\n}\n\n.wl-chart-swatch {\n  width: 10px;\n  height: 10px;\n  border-radius: 3px;\n  flex: none;\n}\n\n.wl-chart-legend-name {\n  color: var(--dsw-alias-label-primary);\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.wl-chart-legend-value {\n  margin-left: auto;\n  color: var(--dsw-alias-label-tertiary);\n  font-variant-numeric: tabular-nums;\n}\n\n/* \u6392\u884C\uFF1A\u540D\u5B57 / \u4E00\u6761\u76F8\u5BF9\u957F\u5EA6\u7684\u6761 / \u6761\u6570 / \u300C\u6392\u9664\u300D\u3002 */\n.wl-analytics-rank-list {\n  list-style: none;\n  margin: 0;\n  padding: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n}\n\n.wl-analytics-rank-row {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  font-size: 13px;\n  min-width: 0;\n}\n\n.wl-analytics-rank-name {\n  color: var(--dsw-alias-label-primary);\n  min-width: 0;\n  max-width: 40%;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.wl-analytics-rank-bar {\n  flex: 1;\n  height: 8px;\n  min-width: 40px;\n  border-radius: 4px;\n  background: var(--dsw-alias-bg-layer-3);\n  overflow: hidden;\n}\n\n.wl-analytics-rank-fill {\n  display: block;\n  height: 100%;\n  border-radius: 4px;\n  background: var(--dsw-alias-brand-primary);\n}\n\n.wl-analytics-rank-count {\n  min-width: 42px;\n  text-align: right;\n  color: var(--dsw-alias-label-secondary);\n  font-variant-numeric: tabular-nums;\n}\n\n.wl-analytics-exclude {\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: 6px;\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  padding: 2px 8px;\n  cursor: pointer;\n}\n\n.wl-analytics-exclude:hover:not(:disabled) {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-analytics-exclude:disabled {\n  opacity: 0.5;\n  cursor: default;\n}\n\n.wl-analytics-excluded-list {\n  list-style: none;\n  margin: 0;\n  padding: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n}\n\n.wl-analytics-excluded-row {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  font-size: 13px;\n}\n\n.wl-analytics-excluded-name {\n  color: var(--dsw-alias-label-primary);\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.wl-analytics-excluded-row .wl-analytics-exclude {\n  margin-left: auto;\n}\n\n/* \u2500\u2500 \u5E74\u5EA6\u62A5\u544A\u9875\uFF08Task 12\uFF09\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u7ED3\u6784\uFF1A\u8D26\u53F7\u884C + \u5DE5\u5177\u6761\uFF08\u5E74\u4EFD\u80F6\u56CA /\u300C\u53CC\u4EBA\u62A5\u544A\u300D\uFF09+ \u4E00\u5C4F\u6570\u5B57\u3002\n *\n * \u62A5\u544A\u6709\u4E24\u79CD\u843D\u70B9\uFF1A\u9762\u677F\u91CC\uFF08\u5D4C\u5728 `.wl-annual-main` \u91CC\u81EA\u5DF1\u6EDA\uFF09\u4E0E\u6574\u5C4F\u5C42\u91CC\n * \uFF08`.wl-annual-full`\uFF0C\u6302\u5728 `shell.overlay` \u7684 `LiveTheater`\uFF0C`Esc` \u5173\uFF09\u3002\u4E24\u8005\u7528\u7684\u662F\n * **\u540C\u4E00\u4EFD** `components/annual-blocks.js`\uFF0C\u6240\u4EE5\u6570\u5B57\u4E0E\u6392\u6CD5\u4E00\u5B57\u4E0D\u5DEE\u2014\u2014\u533A\u522B\u53EA\u6709\u5916\u58F3\u3002\n */\n\n.wl-annual {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  height: 100%;\n  min-height: 0;\n  min-width: 0;\n}\n\n.wl-annual-toolbar {\n  gap: 8px 12px;\n}\n\n/* \u5E74\u4EFD\u80F6\u56CA\uFF1A**\u6BCF\u4E00\u683C\u90FD\u80FD\u70B9**\uFF0C\u8FD8\u6CA1\u6570\u8FC7\u6761\u6570\u7684\u90A3\u4E00\u5E74\u53EA\u663E\u793A\u5E74\u4EFD\uFF08\u6CA1\u6709\u90A3\u4E2A\u5C0F\u6570\u5B57\uFF09\u3002 */\n.wl-annual-years {\n  flex: 1 1 auto;\n}\n\n.wl-annual-main {\n  display: flex;\n  flex: 1 1 auto;\n  flex-direction: column;\n  gap: 8px;\n  min-height: 0;\n  min-width: 0;\n  overflow-y: auto;\n}\n\n.wl-annual-result {\n  display: flex;\n  flex-direction: column;\n  gap: 12px;\n  min-width: 0;\n}\n\n.wl-annual-body {\n  display: flex;\n  flex-direction: column;\n  gap: 16px;\n  min-width: 0;\n}\n\n/* \u4E00\u5C4F\u7684\u6700\u4E0A\u9762\uFF1A\u4E00\u53E5\u300C\u4E00\u5171\u591A\u5C11\u6761\u300D+ \u6211/\u5BF9\u65B9/\u7CFB\u7EDF\u3002\u5927\u5B57\uFF0C\u62A5\u544A\u7684\u95E8\u9762\u3002 */\n.wl-annual-headline {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n}\n\n.wl-annual-headline .wl-res-count {\n  color: var(--dsw-alias-label-primary);\n  font-size: 20px;\n  font-weight: 600;\n  line-height: 30px;\n}\n\n.wl-annual-split {\n  margin: 0;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 13px;\n  line-height: 20px;\n  font-variant-numeric: tabular-nums;\n}\n\n/* \u4E00\u5757\uFF1A\u6807\u9898 + \u5C0F\u5B57 + \u5185\u5BB9\u3002\u4E0E `.wl-analytics-block` \u540C\u4E00\u4E2A\u6837\u5B50\uFF08\u540C\u4E00\u9875\u7CFB\u7EDF\u91CC\u7684\u4E1C\u897F\uFF09\u3002 */\n.wl-report-block {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  padding: 12px 14px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-1);\n  min-width: 0;\n}\n\n.wl-report-block-title {\n  margin: 0;\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  font-weight: 600;\n  line-height: 20px;\n}\n\n/* \u56FE\u4E4B\u4E0B\u7684\u4E00\u884C\u5C0F\u5B57\uFF08\u56FE\u4F8B\u3001\u5B8C\u6574\u6027\u3001\u6765\u6E90\u8BF4\u660E\uFF09\u3002 */\n.wl-chart-caption {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n  overflow-wrap: anywhere;\n}\n\n/* \u300C\u9700\u8981\u8BF4\u660E\u7684\u300D\u90A3\u51E0\u53E5\uFF1A\u4E0D\u662F\u9519\u8BEF\uFF08\u6CA1\u6709\u91CD\u8BD5\uFF09\uFF0C\u4F46\u5FC5\u987B\u770B\u5F97\u89C1\u3002 */\n.wl-annual-honesty {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  min-width: 0;\n}\n\n/* \u2500\u2500 \u70ED\u529B\u56FE \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * 12 \u4E2A\u6708\u5404\u4E00\u884C\uFF0C\u6BCF\u5929\u4E00\u5C0F\u683C\u3002**\u6CA1\u6709\u6D88\u606F\u7684\u5929\u753B\u6210\u7A7A\u683C**\uFF08`bg-layer-3`\uFF09\uFF0C\u6709\u6D88\u606F\u7684\u56DB\u6863\n * \u6DF1\u6D45\u90FD\u662F\u54C1\u724C\u8272 + \u900F\u660E\u5EA6\u2014\u2014\u4EAE\u6697\u4E3B\u9898\u90FD\u8DDF\u7740\u5BBF\u4E3B\u8D70\uFF0C\u8FD9\u91CC\u6CA1\u6709\u4E00\u5904\u5B57\u9762\u8272\u503C\u3002\n * `data-level` \u7684\u6863\u4F4D\u7531 `lib/live/reports.js` \u7684 `heatLevel()` \u7B97\uFF08\u5BF9\u6570\u5206\u6863\uFF09\u3002\n */\n\n.wl-heatmap {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  min-width: 0;\n}\n\n.wl-heatmap-grid {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  min-width: 0;\n  overflow-x: auto;\n}\n\n.wl-heatmap-month {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n}\n\n.wl-heatmap-month-label {\n  flex: none;\n  width: 30px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 12px;\n  text-align: right;\n  font-variant-numeric: tabular-nums;\n}\n\n.wl-heatmap-days {\n  display: flex;\n  gap: 2px;\n  min-width: 0;\n}\n\n.wl-heatmap-cell {\n  flex: none;\n  width: 10px;\n  height: 10px;\n  border-radius: 2px;\n  background: var(--dsw-alias-brand-primary);\n  opacity: 0.9;\n}\n\n/* \u7A7A\u7684\u90A3\u4E00\u683C\uFF1A**\u6362\u5E95\u8272**\u800C\u4E0D\u662F\u300C\u6700\u6D45\u7684\u54C1\u724C\u8272\u300D\u2014\u2014\u4E24\u4EF6\u4E8B\u5728\u89C6\u89C9\u4E0A\u5FC5\u987B\u5206\u5F97\u5F00\u3002 */\n.wl-heatmap-cell[data-empty='true'] {\n  background: var(--dsw-alias-bg-layer-3);\n  opacity: 1;\n}\n\n.wl-heatmap-cell[data-level='1'] {\n  opacity: 0.22;\n}\n\n.wl-heatmap-cell[data-level='2'] {\n  opacity: 0.45;\n}\n\n.wl-heatmap-cell[data-level='3'] {\n  opacity: 0.72;\n}\n\n.wl-heatmap-cell[data-level='4'] {\n  opacity: 1;\n}\n\n/* \u2500\u2500 \u8BCD\u4E91 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u4E0D\u662F\u6324\u6210\u4E00\u6735\u7684\u4E91\uFF1A\u5927\u5B57\u5728\u524D\u3001\u5C0F\u5B57\u5728\u540E\u3001\u6309\u884C\u6392\u6EE1\uFF08\u89C1 `components/wordcloud.js` \u6587\u4EF6\u5934\uFF09\u3002\n * \u5B57\u53F7\u4E94\u6863\u3001\u8272\u8C03\u4E09\u6863\u2014\u2014\u8272\u8C03\u8BF4\u7684\u662F\u300C\u8FD9\u4E2A\u8BCD\u8C01\u8BF4\u5F97\u66F4\u591A\u300D\u3002\n */\n\n/* \u300C\u8BF4\u5F97\u6700\u591A\u7684\u8BDD\u300D\uFF1A\u4E00\u5F20\u6309\u6B21\u6570\u6392\u5E8F\u7684\u8868\uFF0C\u6574\u53E5\u539F\u6837\u4E00\u884C\u4E00\u884C\u5730\u8BFB\uFF08\u7EC8\u5BA1 C5\uFF09\u3002\n *\n * \u4EE5\u524D\u8FD9\u91CC\u662F\u8BCD\u4E91\uFF08\u5B57\u53F7\u4E94\u6863 + \u4E09\u79CD\u8272\u8C03\uFF09\uFF0C\u4F46\u4E0A\u9762\u7684\u6761\u76EE\u662F**\u6574\u53E5**\u2014\u2014\u5341\u4E94\u4E2A\u5B57\u7684\u53E5\u5B50\u7F29\u5230 12px \u6839\u672C\n * \u8BFB\u4E0D\u51FA\u6765\uFF0C\u800C\u4E14\u5B57\u53F7\u6697\u793A\u300C\u8FD9\u662F\u8BCD\u300D\u3002\u73B0\u5728\u5B57\u53F7\u4E00\u5F8B 13px\uFF0C\u987A\u5E8F\u7531\u884C\u53F7\u7ED9\uFF0C\u6B21\u6570\u5199\u5728\u53F3\u8FB9\u3002\n * \u989C\u8272\u4ECD\u53EA\u7528\u4E3B\u9898\u4EE4\u724C\u3002 */\n.wl-wordcloud {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  min-width: 0;\n}\n\n.wl-wordcloud-words {\n  list-style: none;\n  margin: 0;\n  padding: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  min-width: 0;\n}\n\n.wl-wordcloud-word {\n  display: flex;\n  align-items: baseline;\n  justify-content: space-between;\n  gap: 12px;\n  padding: 4px 8px;\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  line-height: 1.5;\n  min-width: 0;\n}\n\n.wl-wordcloud-text {\n  flex: 1 1 auto;\n  min-width: 0;\n  overflow-wrap: anywhere;\n}\n\n.wl-wordcloud-count {\n  flex: none;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n}\n\n.wl-wordcloud-split {\n  margin-left: 8px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n}\n\n/* \u2500\u2500 \u8DDF\u8C01\u804A\u5F97\u6700\u591A\uFF08\u4E0E `.wl-analytics-rank-*` \u540C\u4E00\u5957\u6392\u6CD5\uFF0C\u540D\u5B57\u524D\u7F00\u6362\u6210\u62A5\u544A\u7684\uFF09 \u2500\u2500 */\n\n.wl-annual-people-list {\n  list-style: none;\n  margin: 0;\n  padding: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n}\n\n.wl-annual-people-row {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  font-size: 13px;\n  min-width: 0;\n}\n\n.wl-annual-people-name {\n  color: var(--dsw-alias-label-primary);\n  min-width: 0;\n  max-width: 40%;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.wl-annual-people-bar {\n  flex: 1;\n  height: 8px;\n  min-width: 40px;\n  border-radius: 4px;\n  background: var(--dsw-alias-bg-layer-3);\n  overflow: hidden;\n}\n\n.wl-annual-people-fill {\n  display: block;\n  height: 100%;\n  border-radius: 4px;\n  background: var(--dsw-alias-brand-primary);\n}\n\n.wl-annual-people-count {\n  min-width: 42px;\n  text-align: right;\n  color: var(--dsw-alias-label-secondary);\n  font-variant-numeric: tabular-nums;\n}\n\n/* \u2500\u2500 \u8FDE\u7EED\u8BB0\u5F55 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-annual-streak-text {\n  margin: 0;\n  color: var(--dsw-alias-label-primary);\n  font-size: 14px;\n  line-height: 22px;\n}\n\n/* \u2500\u2500 \u53CC\u4EBA\u62A5\u544A \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u4E24\u4E2A\u5927\u6570\u5E76\u6392\uFF08\u6211 | TA\uFF09\uFF0C\u4E0B\u9762\u4E00\u53E5\u300C\u8C01\u8BF4\u5F97\u66F4\u591A\u300D\u3002`\u2014` \u8868\u793A\u300C\u4E0D\u77E5\u9053\u300D\uFF0C\n * **\u4E0D**\u753B\u6210 0\uFF080 \u662F\u300C\u4E00\u53E5\u8BDD\u6CA1\u8BF4\u300D\uFF0C\u90A3\u662F\u53E6\u4E00\u4EF6\u4E8B\uFF09\u3002\n */\n\n.wl-annual-dual-title {\n  margin: 0;\n  color: var(--dsw-alias-label-primary);\n  font-size: 18px;\n  font-weight: 600;\n  line-height: 26px;\n}\n\n.wl-annual-dual-counts {\n  display: flex;\n  gap: 12px;\n  min-width: 0;\n}\n\n.wl-annual-dual-side {\n  display: flex;\n  flex: 1 1 0;\n  flex-direction: column;\n  gap: 2px;\n  padding: 10px 12px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-1);\n  min-width: 0;\n}\n\n.wl-annual-dual-side[data-side='mine'] {\n  border-color: var(--dsw-alias-brand-primary);\n}\n\n.wl-annual-dual-value {\n  color: var(--dsw-alias-label-primary);\n  font-size: 28px;\n  font-weight: 700;\n  line-height: 36px;\n  font-variant-numeric: tabular-nums;\n}\n\n.wl-annual-dual-label {\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.wl-annual-dual-line {\n  margin: 0;\n  color: var(--dsw-alias-label-primary);\n  font-size: 14px;\n  line-height: 22px;\n}\n\n.wl-annual-dual-line[data-tone='one-sided'],\n.wl-annual-dual-line[data-tone='empty'],\n.wl-annual-dual-line[data-tone='unknown'] {\n  color: var(--dsw-alias-label-secondary);\n}\n\n/* \u2500\u2500 \u9009\u4EBA\uFF08\u300C\u53CC\u4EBA\u62A5\u544A\u300D\uFF09 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-annual-picker {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  padding: 10px 12px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-1);\n  min-width: 0;\n}\n\n.wl-annual-picker-list {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  max-height: 280px;\n  overflow-y: auto;\n}\n\n.wl-annual-picker-row {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  width: 100%;\n  padding: 6px 8px;\n  border: 0;\n  border-radius: var(--dsw-radius-md);\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  text-align: left;\n  cursor: pointer;\n}\n\n.wl-annual-picker-row:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.wl-annual-picker-row:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: -2px;\n}\n\n.wl-annual-picker-name {\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  line-height: 20px;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n/* \u2500\u2500 \u6574\u5C4F\uFF08`LiveTheater` \u91CC\uFF09 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u9876\u4E0A\u4E00\u6761\uFF1A\u6807\u9898 + \u5173\u95ED\u3002\u4E0B\u9762\u90A3\u4E00\u5757\u81EA\u5DF1\u6EDA\uFF08\u957F\u56FE\u5BFC\u51FA\u662F\u6309\u5185\u5BB9\u957F\uFF0C\u5C4F\u5E55\u4E0A\u8FD9\u4E00\u5757\u8DDF\u7740\u6EDA\uFF09\u3002\n */\n\n.wl-annual-full {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  width: 100%;\n  height: 100%;\n  min-width: 0;\n  min-height: 0;\n  padding: 12px 16px 16px;\n  box-sizing: border-box;\n  color: var(--dsw-alias-label-primary);\n  overflow-y: auto;\n}\n\n.wl-annual-full-bar {\n  display: flex;\n  flex: none;\n  align-items: center;\n  gap: 12px;\n  min-width: 0;\n}\n\n.wl-annual-full-title {\n  flex: 1 1 auto;\n  min-width: 0;\n  overflow: hidden;\n  color: var(--dsw-alias-label-primary);\n  font-size: 15px;\n  font-weight: 600;\n  line-height: 22px;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n/* \u56DB\u5757\u5404\u81EA\u7684\u4FEE\u9970\u7C7B\uFF1A\u773C\u4E0B\u4E0E\u57FA\u7840\u5757\u4E00\u6837\uFF0C\u7559\u7740\u662F\u56E0\u4E3A\u9875\u9762\u6309\u5B83\u4EEC\u6253\u70B9\uFF08`data-*` \u4E4B\u5916\uFF0C\n * \u6D4B\u8BD5\u4E0E\u5C06\u6765\u7684\u6392\u6CD5\u8981\u4E00\u4E2A\u7A33\u5B9A\u7684\u94A9\u5B50\uFF09\u3002**\u522B\u5220**\u2014\u2014`annual-report-page.mjs` \u4F1A\u9A8C\n * \u300C\u9875\u9762\u4E0A\u7528\u5230\u7684\u7C7B\u540D\u90FD\u6709\u6837\u5F0F\u300D\u3002 */\n.wl-annual-months,\n.wl-annual-words,\n.wl-annual-people,\n.wl-annual-streak {\n  min-width: 0;\n}\n/* \u2500\u2500 \u6211\u7684\u8DB3\u8FF9\uFF08Task 13\uFF09 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u4E00\u5C4F\uFF1A\u4E00\u53E5\u8BDD\uFF08\u4E00\u5171\u51E0\u6761\uFF09\u2192 \u6BCF\u5929\u51E0\u6761\uFF08\u67F1\uFF09\u2192 \u90FD\u5728\u54EA\u8BF4\uFF08\u4F1A\u8BDD\u6761 + \u770B\u804A\u5929\uFF09\u2192\n * \u5728\u7FA4\u91CC @ \u4E86\u8C01\uFF08\u6309\u5929\u5217\uFF09\u2192 \u5B8C\u6574\u6027\uFF08\u53EA\u5728\u4E0D\u5168\u65F6\u8BF4\uFF09\u3002\n *\n * \u53EA\u7528 `--dsw-alias-*` \u4EE4\u724C\uFF0C\u4E0D\u5199\u5B57\u9762\u8272\u503C\uFF08`footprint-page.mjs` \u4F1A\u9A8C\uFF09\u3002\n */\n\n.wl-foot {\n  display: flex;\n  flex-direction: column;\n  gap: 10px;\n  min-width: 0;\n  min-height: 0;\n  height: 100%;\n}\n\n.wl-foot-toolbar {\n  flex: none;\n}\n\n.wl-foot-main {\n  display: flex;\n  flex-direction: column;\n  gap: 10px;\n  flex: 1 1 auto;\n  min-width: 0;\n  min-height: 0;\n  overflow-y: auto;\n}\n\n.wl-foot-body {\n  display: flex;\n  flex-direction: column;\n  gap: 12px;\n  min-width: 0;\n}\n\n.wl-foot-blocks {\n  display: flex;\n  flex-direction: column;\n  gap: 12px;\n  min-width: 0;\n}\n\n.wl-foot-block {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  padding: 10px 12px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-1);\n  min-width: 0;\n}\n\n.wl-foot-block-title {\n  margin: 0;\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  font-weight: 600;\n  line-height: 20px;\n}\n\n.wl-foot-block-caption {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n  overflow-wrap: anywhere;\n}\n\n/* \u2500\u2500 \u90FD\u5728\u54EA\u8BF4 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-foot-talker-list {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  margin: 0;\n  padding: 0;\n  list-style: none;\n  min-width: 0;\n}\n\n.wl-foot-talker-row {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  min-width: 0;\n}\n\n.wl-foot-talker-name {\n  flex: 0 1 auto;\n  max-width: 32%;\n  overflow: hidden;\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  line-height: 20px;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.wl-foot-talker-bar {\n  flex: 1 1 auto;\n  height: 8px;\n  border-radius: 4px;\n  background: var(--dsw-alias-bg-layer-2);\n  overflow: hidden;\n}\n\n.wl-foot-talker-fill {\n  display: block;\n  height: 100%;\n  border-radius: 4px;\n  background: var(--dsw-alias-brand-primary);\n}\n\n.wl-foot-talker-count {\n  min-width: 42px;\n  text-align: right;\n  color: var(--dsw-alias-label-secondary);\n  font-variant-numeric: tabular-nums;\n}\n\n.wl-foot-jump {\n  flex: none;\n  padding: 2px 8px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-md);\n  background: transparent;\n  color: var(--dsw-alias-brand-primary);\n  font: inherit;\n  font-size: 12px;\n  line-height: 18px;\n  cursor: pointer;\n}\n\n.wl-foot-jump:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.wl-foot-jump:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: -2px;\n}\n\n/* \u2500\u2500 \u5728\u7FA4\u91CC @ \u4E86\u8C01 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-foot-mention-list {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 6px;\n  margin: 0;\n  padding: 0;\n  list-style: none;\n}\n\n.wl-foot-mention-day {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  padding: 2px 8px;\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-foot-mention-date {\n  color: var(--dsw-alias-label-secondary);\n  font-variant-numeric: tabular-nums;\n}\n\n.wl-foot-mention-count {\n  color: var(--dsw-alias-label-primary);\n  font-variant-numeric: tabular-nums;\n}\n\n/* \u2500\u2500 \u6B63\u6587\u91CC\u7684 @ \u9AD8\u4EAE \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-foot-text {\n  overflow-wrap: anywhere;\n}\n\n.wl-foot-mention {\n  color: var(--dsw-alias-brand-primary);\n  font-weight: 600;\n}\n\n/* \u2500\u2500 \u5B8C\u6574\u6027 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-foot-honesty {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  min-width: 0;\n}\n\n.wl-foot-daily,\n.wl-foot-talkers,\n.wl-foot-mentions {\n  min-width: 0;\n}\n\n/* \u2500\u2500 AI Agent \u9875\uFF08`pages/ai/`\uFF09\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u4E00\u4E2A**\u5BF9\u8BDD\u5F0F Agent**\uFF1A\u5DE6\u5217\u5BF9\u8BDD\u5217\u8868\uFF0C\u53F3\u5217\u6D88\u606F\u6D41\uFF08\u591A\u8F6E\uFF09+ \u8F93\u5165\u533A\u3002\n * \u989C\u8272\u53EA\u7528\u5BBF\u4E3B\u4E3B\u9898\u4EE4\u724C\uFF08`--dsw-alias-*`\uFF09\u4E0E\u73B0\u6709\u5706\u89D2 / \u5B57\u4F53\u4EE4\u724C\uFF0C\u4E0D\u5199\u5B57\u9762\u8272\u503C\uFF1B\n * \u56FE\u6807\u5168\u662F\u6587\u5B57\u7B26\u53F7\uFF08`\uFF0B \u25B8 \u25BE \u29C9 \u21BB \u25A0 \u2605 \u{1F5D1} \u{1F5BC}`\uFF09\uFF0C\u4E0D\u5F15\u56FE\u6807\u5E93\u3002\n *\n * \u4E0B\u9762\u8FD9\u4E00\u6BB5\u66FF\u6362\u4E86\u65E7\u7248\u300C\u9009\u4F1A\u8BDD + \u9009\u65F6\u95F4\u6BB5 + \u6295\u9012\u300D\u90A3\u5F20\u8868\u5355\u7684\u6837\u5F0F\uFF1A\u90A3\u5F20\u8868\u5355\u5DF2\u7ECF\u4E0D\u5B58\u5728\u4E86\u3002 */\n\n.wl-agent {\n  display: flex;\n  flex-direction: column;\n  gap: 10px;\n  height: 100%;\n  min-height: 0;\n  min-width: 0;\n}\n\n.wl-agent-noaccount {\n  flex: 1 1 auto;\n}\n\n/* \u6B63\u6587\uFF1A\u5DE6\u5217\u5BF9\u8BDD + \u53F3\u5217\u6D88\u606F\u3002\u4E0E\u804A\u5929\u9875\u540C\u4E00\u4E2A\u300C\u5DE6\u5217\u56FA\u5B9A\u5BBD\u3001\u53F3\u5217\u5403\u6EE1\u300D\u7684\u5206\u6CD5\u3002 */\n.wl-ai-body {\n  display: flex;\n  flex: 1 1 auto;\n  gap: 10px;\n  min-height: 0;\n  min-width: 0;\n}\n\n/* \u2500\u2500 \u5DE6\u5217\uFF1A\u5BF9\u8BDD\u5217\u8868 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-ai-convs {\n  display: flex;\n  flex: 0 0 248px;\n  flex-direction: column;\n  gap: 6px;\n  min-height: 0;\n  min-width: 0;\n  padding: 8px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-1);\n}\n\n.wl-ai-convs-head {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n}\n\n.wl-ai-convs-title {\n  flex: 1 1 auto;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  font-weight: 600;\n  line-height: 18px;\n}\n\n.wl-ai-new {\n  flex: none;\n  height: 26px;\n  padding: 0 8px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  font-size: 12px;\n  line-height: 24px;\n  cursor: pointer;\n}\n\n.wl-ai-new:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.wl-ai-convs-search {\n  display: flex;\n  min-width: 0;\n}\n\n.wl-ai-convs-input {\n  flex: 1 1 auto;\n  min-width: 0;\n  height: 28px;\n  padding: 0 8px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-sm);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  font-size: 12px;\n  outline: none;\n}\n\n.wl-ai-convs-input:focus-visible {\n  border-color: var(--dsw-alias-border-selected);\n}\n\n.wl-ai-convs-note {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  margin: 0;\n  padding: 6px 4px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-ai-convs-note[data-tone='error'] {\n  color: var(--dsw-alias-state-error-primary);\n}\n\n.wl-ai-convs-note-detail {\n  color: var(--dsw-alias-label-tertiary);\n  word-break: break-word;\n}\n\n.wl-ai-convs-list {\n  display: flex;\n  flex: 1 1 auto;\n  flex-direction: column;\n  gap: 2px;\n  min-height: 0;\n  overflow-y: auto;\n}\n\n.wl-ai-conv-row {\n  display: flex;\n  align-items: center;\n  gap: 4px;\n  min-width: 0;\n  padding: 2px 4px;\n  border-radius: var(--dsw-radius-sm);\n}\n\n.wl-ai-conv-row:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.wl-ai-conv-row[data-active='true'] {\n  background: var(--dsw-alias-bg-layer-3);\n}\n\n.wl-ai-conv-open {\n  display: flex;\n  flex: 1 1 auto;\n  flex-direction: column;\n  gap: 1px;\n  min-width: 0;\n  padding: 3px 2px;\n  border: 0;\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  text-align: left;\n  cursor: pointer;\n}\n\n.wl-ai-conv-title {\n  overflow: hidden;\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  line-height: 18px;\n  white-space: nowrap;\n  text-overflow: ellipsis;\n}\n\n.wl-ai-conv-row[data-active='true'] .wl-ai-conv-title {\n  font-weight: 600;\n}\n\n.wl-ai-conv-sub {\n  display: flex;\n  gap: 6px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-ai-conv-actions {\n  display: flex;\n  flex: none;\n  gap: 1px;\n  opacity: 0;\n}\n\n.wl-ai-conv-row:hover .wl-ai-conv-actions,\n.wl-ai-conv-row[data-active='true'] .wl-ai-conv-actions,\n.wl-ai-conv-row:focus-within .wl-ai-conv-actions {\n  opacity: 1;\n}\n\n.wl-ai-conv-btn {\n  flex: none;\n  height: 22px;\n  min-width: 22px;\n  padding: 0 4px;\n  border: 0;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: var(--dsw-alias-label-tertiary);\n  font: inherit;\n  font-size: 12px;\n  line-height: 22px;\n  cursor: pointer;\n}\n\n.wl-ai-conv-btn:hover {\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-ai-conv-btn[data-tone='danger']:hover {\n  color: var(--dsw-alias-state-error-primary);\n}\n\n.wl-ai-conv-rename {\n  flex: 1 1 auto;\n  min-width: 0;\n  height: 24px;\n  padding: 0 6px;\n  border: 1px solid var(--dsw-alias-border-selected);\n  border-radius: var(--dsw-radius-sm);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  font-size: 12px;\n  outline: none;\n}\n\n.wl-ai-conv-confirm {\n  flex-wrap: wrap;\n  gap: 6px;\n}\n\n.wl-ai-conv-confirm-text {\n  flex: 1 1 auto;\n  min-width: 0;\n  color: var(--dsw-alias-state-warn-primary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n/* \u2500\u2500 \u53F3\u5217\uFF1A\u6D88\u606F\u6D41 + \u8F93\u5165\u533A \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-ai-main {\n  display: flex;\n  flex: 1 1 auto;\n  flex-direction: column;\n  gap: 8px;\n  min-width: 0;\n  min-height: 0;\n}\n\n.wl-ai-topbar {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  flex: none;\n  min-width: 0;\n}\n\n.wl-ai-topbar-title {\n  display: flex;\n  flex: 1 1 auto;\n  align-items: baseline;\n  gap: 8px;\n  min-width: 0;\n}\n\n.wl-ai-title {\n  overflow: hidden;\n  color: var(--dsw-alias-label-primary);\n  font-size: 14px;\n  font-weight: 600;\n  line-height: 20px;\n  white-space: nowrap;\n  text-overflow: ellipsis;\n}\n\n.wl-ai-subtitle {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-ai-topbar-actions {\n  display: flex;\n  flex: none;\n  align-items: center;\n  gap: 6px;\n}\n\n.wl-ai-chip {\n  height: 26px;\n  padding: 0 10px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: 999px;\n  background: transparent;\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 12px;\n  line-height: 24px;\n  cursor: pointer;\n}\n\n.wl-ai-chip:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-ai-chip[aria-pressed='true'] {\n  border-color: var(--dsw-alias-border-selected);\n  background: var(--dsw-alias-bg-layer-3);\n  color: var(--dsw-alias-label-primary);\n}\n\n/* \u6D88\u606F\u6D41\uFF1A\u81EA\u5DF1\u6EDA\uFF0C\u8F93\u5165\u533A\u505C\u5728\u4E0B\u9762\u3002 */\n.wl-ai-stream {\n  display: flex;\n  flex: 1 1 auto;\n  flex-direction: column;\n  gap: 12px;\n  min-height: 0;\n  padding: 4px 2px 10px;\n  overflow-y: auto;\n}\n\n.wl-ai-empty {\n  display: flex;\n  flex: 1 1 auto;\n  flex-direction: column;\n  justify-content: center;\n  gap: 8px;\n  padding: 24px 12px;\n  text-align: center;\n}\n\n.wl-ai-empty-title {\n  margin: 0;\n  color: var(--dsw-alias-label-primary);\n  font-size: 16px;\n  font-weight: 600;\n  line-height: 24px;\n}\n\n.wl-ai-empty-hint {\n  margin: 0 auto;\n  max-width: 34em;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 19px;\n}\n\n/* \u4E00\u6761\u6D88\u606F\uFF1A\u7528\u6237\u9760\u53F3\u3001Agent \u9760\u5DE6\uFF08\u6C14\u6CE1\u5E95\u8272\u4E0D\u540C\uFF0C\u4E0D\u53EA\u662F\u5BF9\u9F50\u4E0D\u540C\uFF09\u3002 */\n.wl-ai-msg {\n  display: flex;\n  flex-direction: column;\n  gap: 3px;\n  min-width: 0;\n  max-width: min(52rem, 100%);\n}\n\n.wl-ai-msg[data-role='user'] {\n  align-self: flex-end;\n  align-items: flex-end;\n}\n\n.wl-ai-msg[data-role='assistant'] {\n  align-self: flex-start;\n  align-items: flex-start;\n}\n\n.wl-ai-msg-who {\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-ai-msg-body {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  min-width: 0;\n  max-width: 100%;\n  padding: 8px 12px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-2);\n}\n\n.wl-ai-msg[data-role='user'] .wl-ai-msg-body {\n  background: var(--dsw-alias-bg-layer-3);\n}\n\n.wl-ai-msg[data-status='error'] .wl-ai-msg-body {\n  border-color: var(--dsw-alias-state-error-primary);\n}\n\n.wl-ai-msg-text {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  min-width: 0;\n}\n\n.wl-ai-msg-pending {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-ai-msg-note {\n  margin: 0;\n  color: var(--dsw-alias-state-warn-primary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-ai-msg-error {\n  margin: 0;\n  color: var(--dsw-alias-state-error-primary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-ai-msg-meta {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px 10px;\n  min-width: 0;\n}\n\n.wl-ai-msg-actions {\n  display: flex;\n  gap: 2px;\n  margin-left: auto;\n}\n\n.wl-ai-usage {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-ai-action {\n  display: inline-flex;\n  align-items: center;\n  gap: 3px;\n  height: 22px;\n  padding: 0 6px;\n  border: 0;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: var(--dsw-alias-label-tertiary);\n  font: inherit;\n  font-size: 11px;\n  line-height: 22px;\n  cursor: pointer;\n  opacity: 0;\n}\n\n.wl-ai-msg:hover .wl-ai-action,\n.wl-ai-action:focus-visible {\n  opacity: 1;\n}\n\n.wl-ai-action:hover:not(:disabled) {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-ai-action:disabled {\n  opacity: 0.4;\n  cursor: default;\n}\n\n.wl-ai-action-icon {\n  font-size: 12px;\n}\n\n.wl-ai-action-label {\n  white-space: nowrap;\n}\n\n/* \u2500\u2500 Markdown\uFF08\u56DE\u590D\u6B63\u6587\uFF09 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-ai-md {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  min-width: 0;\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  line-height: 21px;\n}\n\n.wl-ai-md-p {\n  margin: 0;\n  white-space: pre-wrap;\n  overflow-wrap: anywhere;\n}\n\n.wl-ai-md-heading {\n  margin: 2px 0 0;\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  font-weight: 600;\n  line-height: 20px;\n}\n\n.wl-ai-md-code {\n  position: relative;\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  padding: 8px 10px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-1);\n  min-width: 0;\n  overflow-x: auto;\n}\n\n.wl-ai-md-code-lang {\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 10px;\n  line-height: 14px;\n  text-transform: lowercase;\n}\n\n.wl-ai-md-pre {\n  margin: 0;\n  color: var(--dsw-alias-label-primary);\n  font-family: var(--dsw-font-family);\n  font-size: 12px;\n  line-height: 18px;\n  white-space: pre;\n}\n\n.wl-ai-md-caret {\n  display: inline-block;\n  width: 6px;\n  height: 12px;\n  background: var(--dsw-alias-brand-primary);\n  animation: wl-ai-blink 1s steps(2, start) infinite;\n}\n\n.wl-ai-md-quote {\n  margin: 0;\n  padding: 2px 0 2px 10px;\n  border-left: 2px solid var(--dsw-alias-border-l4);\n  color: var(--dsw-alias-label-secondary);\n  white-space: pre-wrap;\n}\n\n.wl-ai-md-list {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  margin: 0;\n  padding-left: 18px;\n}\n\n.wl-ai-md-list ol,\n.wl-ai-md-list ul {\n  margin: 2px 0 0;\n  padding-left: 16px;\n}\n\n.wl-ai-md-item {\n  white-space: pre-wrap;\n  overflow-wrap: anywhere;\n}\n\n.wl-ai-md-item[data-depth='1'] {\n  margin-left: 12px;\n}\n\n.wl-ai-md-item[data-depth='2'],\n.wl-ai-md-item[data-depth='3'] {\n  margin-left: 24px;\n}\n\n.wl-ai-inline {\n  white-space: inherit;\n}\n\n.wl-ai-inline-code {\n  padding: 0 4px;\n  border-radius: var(--dsw-radius-sm);\n  background: var(--dsw-alias-bg-layer-1);\n  font-family: var(--dsw-font-family);\n  font-size: 12px;\n}\n\n/* \u2500\u2500 \u6298\u53E0\u5757\uFF08\u63A8\u7406 / \u5DE5\u5177\u8C03\u7528\uFF09 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-ai-fold {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  min-width: 0;\n  padding: 4px 8px;\n  border: 1px dashed var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-md);\n  background: transparent;\n}\n\n.wl-ai-fold[data-tone='error'] {\n  border-color: var(--dsw-alias-state-error-primary);\n}\n\n.wl-ai-fold[data-tone='reasoning'] {\n  border-style: dotted;\n}\n\n.wl-ai-fold-head {\n  display: flex;\n  align-items: baseline;\n  gap: 6px;\n  min-width: 0;\n  padding: 0;\n  border: 0;\n  background: transparent;\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 12px;\n  line-height: 18px;\n  text-align: left;\n  cursor: pointer;\n}\n\n.wl-ai-fold-arrow {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.wl-ai-fold-title {\n  flex: none;\n  font-weight: 500;\n}\n\n.wl-ai-fold-summary {\n  overflow: hidden;\n  color: var(--dsw-alias-label-tertiary);\n  white-space: nowrap;\n  text-overflow: ellipsis;\n}\n\n.wl-ai-fold-body {\n  min-width: 0;\n}\n\n.wl-ai-reasoning {\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 19px;\n  white-space: pre-wrap;\n  overflow-wrap: anywhere;\n}\n\n.wl-ai-tools {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  margin: 0;\n  padding: 0;\n  list-style: none;\n  min-width: 0;\n}\n\n.wl-ai-tool {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  min-width: 0;\n}\n\n.wl-ai-tool-head {\n  display: flex;\n  align-items: baseline;\n  gap: 6px;\n  min-width: 0;\n  padding: 2px 0;\n  border: 0;\n  background: transparent;\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 12px;\n  line-height: 18px;\n  text-align: left;\n  cursor: pointer;\n}\n\n.wl-ai-tool-dot {\n  flex: none;\n  width: 6px;\n  height: 6px;\n  border-radius: 999px;\n  background: var(--dsw-alias-state-success-primary);\n}\n\n.wl-ai-tool[data-state='running'] .wl-ai-tool-dot {\n  background: var(--dsw-alias-state-warn-primary);\n  animation: wl-ai-blink 1s steps(2, start) infinite;\n}\n\n.wl-ai-tool[data-state='error'] .wl-ai-tool-dot {\n  background: var(--dsw-alias-state-error-primary);\n}\n\n.wl-ai-tool-name {\n  flex: none;\n  font-weight: 500;\n}\n\n.wl-ai-tool-state {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.wl-ai-tool-args {\n  overflow: hidden;\n  color: var(--dsw-alias-label-tertiary);\n  white-space: nowrap;\n  text-overflow: ellipsis;\n}\n\n.wl-ai-tool-detail {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  padding: 0 0 4px 12px;\n  min-width: 0;\n}\n\n.wl-ai-tool-label {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-ai-tool-pre {\n  max-height: 220px;\n  margin: 0;\n  padding: 6px 8px;\n  overflow: auto;\n  border-radius: var(--dsw-radius-sm);\n  background: var(--dsw-alias-bg-layer-1);\n  color: var(--dsw-alias-label-secondary);\n  font-family: var(--dsw-font-family);\n  font-size: 11px;\n  line-height: 17px;\n  white-space: pre-wrap;\n  overflow-wrap: anywhere;\n}\n\n/* \u2500\u2500 \u9644\u4EF6 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-ai-attach-list {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 6px;\n  min-width: 0;\n}\n\n.wl-ai-attach {\n  max-width: 220px;\n  max-height: 160px;\n  border-radius: var(--dsw-radius-md);\n  object-fit: contain;\n}\n\n.wl-ai-attach-strip {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 6px;\n  min-width: 0;\n}\n\n.wl-ai-attach-chip {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  max-width: 200px;\n  padding: 2px 4px 2px 2px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  min-width: 0;\n}\n\n.wl-ai-attach-thumb {\n  flex: none;\n  width: 28px;\n  height: 28px;\n  border-radius: var(--dsw-radius-sm);\n  object-fit: cover;\n}\n\n.wl-ai-attach-name {\n  overflow: hidden;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 11px;\n  line-height: 16px;\n  white-space: nowrap;\n  text-overflow: ellipsis;\n}\n\n.wl-ai-attach-remove {\n  flex: none;\n  width: 18px;\n  height: 18px;\n  padding: 0;\n  border: 0;\n  border-radius: 999px;\n  background: transparent;\n  color: var(--dsw-alias-label-tertiary);\n  font: inherit;\n  font-size: 12px;\n  line-height: 18px;\n  cursor: pointer;\n}\n\n.wl-ai-attach-remove:hover {\n  color: var(--dsw-alias-state-error-primary);\n}\n\n/* \u2500\u2500 \u8F93\u5165\u533A \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-ai-composer {\n  display: flex;\n  flex: none;\n  flex-direction: column;\n  gap: 6px;\n  padding: 6px 8px 8px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-1);\n  min-width: 0;\n}\n\n.wl-ai-toolbar {\n  display: flex;\n  align-items: center;\n  gap: 4px;\n  min-width: 0;\n}\n\n.wl-ai-tool {\n  height: 24px;\n  padding: 0 8px;\n  border: 0;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 12px;\n  line-height: 24px;\n  cursor: pointer;\n}\n\n.wl-ai-tool:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-ai-toolbar-gap {\n  flex: 1 1 auto;\n  min-width: 0;\n}\n\n.wl-ai-toolbar-usage {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-ai-input-row {\n  display: flex;\n  align-items: flex-end;\n  gap: 8px;\n  min-width: 0;\n}\n\n.wl-ai-input {\n  flex: 1 1 auto;\n  min-width: 0;\n  min-height: 44px;\n  max-height: 176px;\n  padding: 8px 10px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  font-size: 14px;\n  line-height: 21px;\n  resize: vertical;\n  outline: none;\n}\n\n.wl-ai-input:focus-visible {\n  border-color: var(--dsw-alias-border-selected);\n}\n\n.wl-ai-send {\n  flex: none;\n  height: 34px;\n  padding: 0 14px;\n  border: 1px solid var(--dsw-alias-button-primary-fill);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-button-primary-fill);\n  color: var(--dsw-alias-label-primary-foreground);\n  font: inherit;\n  font-size: 13px;\n  line-height: 32px;\n  white-space: nowrap;\n  cursor: pointer;\n}\n\n.wl-ai-send:hover:not(:disabled) {\n  background: var(--dsw-alias-button-primary-hover);\n}\n\n.wl-ai-send:disabled {\n  opacity: 0.45;\n  cursor: default;\n}\n\n.wl-ai-send[data-action='stop'] {\n  background: transparent;\n  border-color: var(--dsw-alias-state-error-primary);\n  color: var(--dsw-alias-state-error-primary);\n}\n\n.wl-ai-hint {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-ai-notice {\n  margin: 0;\n  color: var(--dsw-alias-state-warn-primary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-ai-report {\n  flex: none;\n}\n\n/* \u2500\u2500 @ \u63D0\u53CA\u9009\u62E9\u5668 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-ai-mentions {\n  display: flex;\n  flex-direction: column;\n  gap: 1px;\n  max-height: 200px;\n  padding: 4px;\n  overflow-y: auto;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n}\n\n.wl-ai-mentions-empty {\n  margin: 0;\n  padding: 4px 6px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-ai-mention {\n  display: flex;\n  align-items: baseline;\n  gap: 8px;\n  min-width: 0;\n  padding: 3px 6px;\n  border: 0;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  font-size: 13px;\n  line-height: 20px;\n  text-align: left;\n  cursor: pointer;\n}\n\n.wl-ai-mention[aria-selected='true'] {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.wl-ai-mention-name {\n  flex: 1 1 auto;\n  overflow: hidden;\n  white-space: nowrap;\n  text-overflow: ellipsis;\n}\n\n.wl-ai-mention-kind {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n}\n\n/* \u300C\u6B63\u5728\u56DE\u7B54\u2026\u300D\u4E09\u70B9 */\n.wl-ai-typing {\n  display: flex;\n  align-items: center;\n  gap: 4px;\n  padding: 2px 4px;\n}\n\n.wl-ai-typing-dot {\n  width: 5px;\n  height: 5px;\n  border-radius: 999px;\n  background: var(--dsw-alias-label-tertiary);\n  animation: wl-ai-blink 1.2s ease-in-out infinite;\n}\n\n.wl-ai-typing-dot:nth-child(2) {\n  animation-delay: 0.2s;\n}\n\n.wl-ai-typing-dot:nth-child(3) {\n  animation-delay: 0.4s;\n}\n\n.wl-ai-typing-text {\n  margin-left: 4px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n/* \u2500\u2500 \u8BB0\u5FC6\u9762\u677F \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-ai-memory {\n  display: flex;\n  flex: none;\n  flex-direction: column;\n  gap: 8px;\n  max-height: 46%;\n  padding: 10px 12px;\n  overflow-y: auto;\n  border: 1px solid var(--dsw-alias-border-selected);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-1);\n}\n\n.wl-ai-memory-head {\n  display: flex;\n  align-items: baseline;\n  gap: 8px;\n  min-width: 0;\n}\n\n.wl-ai-memory-title {\n  flex: none;\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  line-height: 20px;\n}\n\n.wl-ai-memory-sub {\n  flex: 1 1 auto;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-ai-memory-list {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  min-width: 0;\n}\n\n.wl-ai-memory-empty {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-ai-memory-row {\n  display: grid;\n  grid-template-columns: minmax(120px, 200px) 1fr auto;\n  align-items: start;\n  gap: 6px;\n  min-width: 0;\n}\n\n.wl-ai-memory-input,\n.wl-ai-memory-text {\n  min-width: 0;\n  padding: 4px 8px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-sm);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  font-size: 12px;\n  line-height: 18px;\n  outline: none;\n  resize: vertical;\n}\n\n.wl-ai-memory-actions {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n}\n\n.wl-ai-memory-error {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  color: var(--dsw-alias-state-error-primary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-ai-memory-error p {\n  margin: 0;\n}\n\n@keyframes wl-ai-blink {\n  0%, 100% { opacity: 1; }\n  50% { opacity: 0.25; }\n}\n\n@media (max-width: 860px) {\n  .wl-ai-body {\n    flex-direction: column;\n  }\n\n  .wl-ai-convs {\n    flex: 0 0 auto;\n    max-height: 30%;\n  }\n\n  .wl-ai-memory-row {\n    grid-template-columns: 1fr auto;\n  }\n}\n\n/* \u2500\u2500 \u7528\u6237\u753B\u50CF\u9875\uFF08profile\uFF0C\u7F3A\u7701\u9875\uFF09\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u7248\u5F0F\u5BF9\u9F50 WeFlow\uFF08`wechat-assistant/app/src/pages/ProfilePage.tsx`\uFF09\uFF1A\n *   \u9875\u5934\uFF08\u6807\u9898 + \u4E00\u53E5\u8BDD\u8BF4\u660E + \u4E09\u4E2A\u6309\u94AE\uFF09/ \u8D26\u53F7\u884C / \u4E00\u53E5\u7ED3\u8BBA\n *   \u2192 \u4E24\u680F\uFF1A\u5DE6\u5217\uFF08\u753B\u50CF\u6E05\u5355 + \u6279\u91CF\u751F\u6210\u6298\u53E0\u9762\u677F\uFF09| \u53F3\u5217\uFF08\u9884\u89C8\u6001 / \u7F16\u8F91\u6001 / \u7A7A\u6001\uFF09\n *\n * \u53EA\u6709\u4E00\u5957\u7ED3\u6784\uFF0C\u4F46\u53F3\u5217\u6709**\u4E24\u79CD\u6837\u5B50**\uFF08`data-mode=\"preview\" | \"edit\"`\uFF09\uFF1A\n *   preview  \u53EA\u8BFB\u7684 `<pre>`\uFF08WeFlow \u7684\u300C\u9884\u89C8\uFF1Axxx\u300D\u90A3\u4E00\u5C4F\uFF09\n *   edit     \u53EF\u7F16\u8F91\u7684 `<textarea>`\uFF08\u70B9\u5F00\u4E00\u4EFD\u5C31\u80FD\u6539\uFF09\n *\n * \u89C4\u77E9\u4E0E\u522B\u7684\u9875\u4E00\u6837\uFF1A\u53EA\u7528\u5BBF\u4E3B\u4E3B\u9898\u4EE4\u724C\uFF08--dsw-alias-* / --dsw-radius-* / --dsw-font-family\uFF09\uFF0C\n * \u4E0D\u5199\u5B57\u9762\u8272\u503C\uFF1B\u6BCF\u4E2A\u7C7B\u540D\u90FD\u5E26 `wl-profile-` \u524D\u7F00\uFF0C\u4E0D\u4F1A\u649E\u5230\u5BBF\u4E3B\u6216\u522B\u7684\u9875\u3002\n */\n\n.wl-profile {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  height: 100%;\n  min-height: 0;\n  min-width: 0;\n}\n\n/* \u2500\u2500 \u9875\u5934 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n/* \u6807\u9898\u5728\u5DE6\u3001\u6309\u94AE\u5728\u53F3\uFF1B\u7A84\u4E86\u6309\u94AE\u6362\u5230\u4E0B\u4E00\u884C\uFF08\u9762\u677F\u672C\u8EAB\u53EF\u80FD\u53EA\u6709 360px \u5BBD\uFF09\u3002 */\n.wl-profile-header {\n  display: flex;\n  flex: none;\n  flex-wrap: wrap;\n  align-items: flex-start;\n  justify-content: space-between;\n  gap: 8px 16px;\n  min-width: 0;\n}\n\n.wl-profile-heading {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  min-width: 0;\n  /* \u6309\u94AE\u90A3\u4E00\u884C\u81F3\u5C11\u8981\u80FD\u653E\u4E0B\u4E09\u9897\u6309\u94AE\uFF08\u7EA6 300px\uFF09\uFF0C\u5269\u4E0B\u7684\u7ED9\u8BF4\u660E\u6587\u5B57\u6298\u884C\u3002 */\n  flex: 1 1 260px;\n}\n\n.wl-profile-title {\n  margin: 0;\n  color: var(--dsw-alias-label-primary);\n  font-size: 16px;\n  font-weight: 600;\n  line-height: 24px;\n}\n\n.wl-profile-subtitle {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n  overflow-wrap: anywhere;\n}\n\n.wl-profile-head-actions {\n  display: flex;\n  flex: none;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n}\n\n.wl-profile-head-actions .wl-button {\n  align-self: auto;\n  white-space: nowrap;\n}\n\n/* \u2500\u2500 \u4E00\u53E5\u7ED3\u8BBA\uFF08\u4FDD\u5B58\u597D / \u6CA1\u4FDD\u5B58\u4E0A / \u8FD8\u6CA1\u751F\u6210\uFF09 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 *\n *\n * \u4E0D\u662F\u5931\u8D25\u5757\uFF1A\u5931\u8D25\u5757\uFF08`.wl-report`\uFF09\u7559\u7ED9\u300C\u8FD9\u4E00\u6574\u5757\u8BFB\u4E0D\u5230\u300D\u3002\u8FD9\u91CC\u53EA\u662F\u300C\u521A\u624D\u90A3\u4E00\u4E0B\u600E\u4E48\u6837\u4E86\u300D\u3002\n */\n.wl-profile-notice {\n  display: flex;\n  flex: none;\n  align-items: flex-start;\n  gap: 6px;\n  min-width: 0;\n  padding: 6px 10px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-left: 3px solid var(--dsw-alias-state-success-primary);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-1);\n}\n\n.wl-profile-notice[data-tone='warn'] {\n  border-left-color: var(--dsw-alias-state-warn-primary);\n}\n\n.wl-profile-notice[data-tone='error'] {\n  border-left-color: var(--dsw-alias-state-error-primary);\n}\n\n.wl-profile-notice-text {\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n  overflow-wrap: anywhere;\n}\n\n/* \u2500\u2500 \u4E24\u680F \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-profile-body {\n  display: flex;\n  flex: 1 1 auto;\n  gap: 10px;\n  min-height: 0;\n  min-width: 0;\n}\n\n/* \u5DE6\u5217\uFF1A\u6E05\u5355 + \u6279\u91CF\u9762\u677F\u3002**\u81EA\u5DF1\u6EDA**\uFF0C\u6279\u91CF\u9762\u677F\u9489\u5728\u5B83\u5E95\u90E8\uFF08\u6E05\u5355\u957F\u4E86\u4E0D\u628A\u9762\u677F\u6324\u51FA\u53BB\uFF09\u3002\n * \u7528 `display: flex` \u8986\u76D6 `.wl-pane` \u7684\u5217\u65B9\u5411\uFF1B`.wl-pane` \u7684\u8FB9\u6846/\u5E95\u8272\u7559\u7740\u3002 */\n.wl-profile-list {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  flex: 0 0 300px;\n  min-height: 0;\n  padding: 8px;\n  overflow: hidden;\n}\n\n.wl-profile-list-head {\n  display: flex;\n  flex: none;\n  align-items: baseline;\n  justify-content: space-between;\n  gap: 8px;\n  min-width: 0;\n  padding: 0 4px;\n}\n\n.wl-profile-list-count {\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  font-weight: 600;\n  line-height: 18px;\n  font-variant-numeric: tabular-nums;\n}\n\n/* \u6E05\u5355\u672C\u4F53\u81EA\u5DF1\u6EDA\uFF08\u6279\u91CF\u9762\u677F\u662F\u5B83\u7684\u5144\u5F1F\uFF0C\u4E0D\u8DDF\u7740\u6EDA\uFF09\u3002 */\n.wl-profile-list > .wl-rows,\n.wl-profile-list > .wl-report,\n.wl-profile-list > .wl-empty {\n  min-height: 0;\n  overflow-y: auto;\n}\n\n.wl-profile-list > .wl-empty {\n  flex: 1 1 auto;\n}\n\n/* \u4E00\u884C\u753B\u50CF\uFF1A\u6574\u884C\u53EF\u70B9\uFF08\u952E\u76D8 Enter / Space \u4E5F\u884C\u2014\u2014`tabIndex` \u5728\u884C\u4E0A\uFF09\u3002 */\n.wl-profile-row {\n  flex: none;\n  padding: 6px 8px;\n  align-items: flex-start;\n}\n\n.wl-profile-row:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: -2px;\n}\n\n/* \u9009\u4E2D\u90A3\u4E00\u884C\uFF1A\u4E0E\u804A\u5929\u9875\u9009\u4E2D\u7684\u4F1A\u8BDD\u540C\u4E00\u5957\uFF08\u5DE6\u4FA7\u4E00\u9053 2px \u4EAE\u7EBF\uFF09\u3002 */\n.wl-profile-row[data-selected='true'],\n.wl-profile-row[data-selected='true']:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n  box-shadow: inset 2px 0 0 var(--dsw-alias-border-selected);\n}\n\n.wl-profile-row .wl-foot-block-caption {\n  font-variant-numeric: tabular-nums;\n}\n\n/* \u300C\u8BE5\u66F4\u65B0\u4E86\u300D\uFF1A\u8D85\u8FC7 30 \u5929\u6CA1\u66F4\u65B0\u7684\u753B\u50CF\uFF08`wechat_core.profile_list` \u7684 stale\uFF09\u3002 */\n.wl-profile-stale {\n  flex: none;\n  margin-left: 6px;\n  padding: 0 6px;\n  border-radius: var(--dsw-radius-sm);\n  background: var(--dsw-alias-bg-layer-3);\n  color: var(--dsw-alias-state-warn-primary);\n  font-size: 11px;\n  line-height: 16px;\n  white-space: nowrap;\n}\n\n.wl-profile-empty {\n  padding: 16px 8px;\n}\n\n.wl-profile-report {\n  margin: 0;\n}\n\n/* \u2500\u2500 \u6279\u91CF\u751F\u6210\uFF08WeFlow \u7684\u6298\u53E0\u9762\u677F\uFF09\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-profile-batch {\n  display: flex;\n  flex: none;\n  flex-direction: column;\n  gap: 6px;\n  min-width: 0;\n  border-top: 1px solid var(--dsw-alias-border-l1);\n  padding-top: 6px;\n}\n\n/* \u6298\u53E0\u6761\uFF1A\u4E00\u884C\u3001\u6574\u884C\u53EF\u70B9\u3002 */\n.wl-profile-batch-toggle {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  width: 100%;\n  min-width: 0;\n  height: 28px;\n  padding: 0 8px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  font-size: 13px;\n  line-height: 20px;\n  text-align: left;\n  cursor: pointer;\n}\n\n.wl-profile-batch-toggle:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.wl-profile-batch-toggle:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n.wl-profile-batch-toggle-label {\n  flex: 1 1 auto;\n  min-width: 0;\n  font-weight: 500;\n}\n\n/* \u300C\u5DF2\u9009 3\u300D\uFF1A\u6298\u53E0\u7740\u4E5F\u770B\u5F97\u89C1\u52FE\u4E86\u591A\u5C11\u4E2A\u3002 */\n.wl-profile-batch-count {\n  flex: none;\n  padding: 0 6px;\n  border-radius: 999px;\n  background: var(--dsw-alias-button-primary-fill);\n  color: var(--dsw-alias-label-primary-foreground);\n  font-size: 11px;\n  line-height: 16px;\n  font-variant-numeric: tabular-nums;\n}\n\n.wl-profile-batch-body {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  min-width: 0;\n}\n\n/* \u5019\u9009\u5217\u8868\uFF1A\u81EA\u5DF1\u6EDA\uFF0C\u6700\u591A 190px\uFF08\u7EA6 6 \u884C\uFF09\u2014\u2014\u5B83\u4E0D\u8BE5\u628A\u753B\u50CF\u6E05\u5355\u6324\u6CA1\u3002 */\n.wl-profile-batch-list {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  min-height: 0;\n  max-height: 190px;\n  overflow-y: auto;\n}\n\n.wl-profile-batch-items {\n  display: flex;\n  flex-direction: column;\n  gap: 1px;\n}\n\n/* \u4E00\u4E2A\u5019\u9009\uFF1Acheckbox + \u540D\u5B57 + \u300C\u7FA4\u300D\u3002\u6574\u884C\u53EF\u70B9\uFF08`<label>`\uFF09\u3002 */\n.wl-profile-batch-item {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n  padding: 3px 6px;\n  border-radius: var(--dsw-radius-sm);\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  line-height: 20px;\n  cursor: pointer;\n}\n\n.wl-profile-batch-item:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n/* \u52FE\u4E2D\u7684\u90A3\u4E00\u884C\u6DE1\u6DE1\u5730\u4EAE\u4E00\u4E0B\uFF1A\u4E00\u773C\u770B\u51FA\u300C\u8FD9\u4E9B\u4F1A\u4E00\u8D77\u751F\u6210\u300D\u3002 */\n.wl-profile-batch-item[data-checked='true'] {\n  background: var(--dsw-alias-bg-layer-3);\n}\n\n.wl-profile-batch-item input {\n  flex: none;\n  margin: 0;\n  accent-color: var(--dsw-alias-brand-primary);\n}\n\n.wl-profile-batch-item:has(input:disabled) {\n  cursor: default;\n  opacity: 0.6;\n}\n\n.wl-profile-batch-item-name {\n  flex: 1 1 auto;\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.wl-profile-batch-item-tag {\n  flex: none;\n  padding: 0 6px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: 999px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-profile-batch-fail {\n  display: flex;\n  flex-direction: column;\n  align-items: flex-start;\n  gap: 4px;\n}\n\n.wl-profile-batch-fail .wl-button {\n  align-self: auto;\n  height: 24px;\n  font-size: 12px;\n}\n\n.wl-profile-batch-actions {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n}\n\n.wl-profile-batch-actions .wl-button {\n  align-self: auto;\n}\n\n/* \u8FDB\u5EA6\uFF1A`\u7B2C 2/5\uFF1A\u6B63\u5728\u751F\u6210\u300C\u5F20\u4E09\u300D\u2026`\u3002\u4E09\u6863\u989C\u8272\uFF08\u8FDB\u884C\u4E2D / \u6210\u529F / \u6709\u6CA1\u6210\u7684\uFF09\u3002 */\n.wl-profile-batch-progress {\n  margin: 0;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n  font-variant-numeric: tabular-nums;\n  overflow-wrap: anywhere;\n}\n\n.wl-profile-batch-progress[data-tone='busy'] {\n  color: var(--dsw-alias-state-warn-primary);\n}\n\n.wl-profile-batch-progress[data-tone='error'] {\n  color: var(--dsw-alias-state-error-primary);\n}\n\n/* \u2500\u2500 \u53F3\u5217\uFF1A\u9884\u89C8\u6001 / \u7F16\u8F91\u6001 / \u7A7A\u6001 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n/* \u53F3\u5217\u81EA\u5DF1\u6EDA\uFF08\u6B63\u6587\u53EF\u80FD\u5F88\u957F\uFF09\u3002 */\n.wl-profile-view {\n  display: flex;\n  flex-direction: column;\n  flex: 1 1 auto;\n  gap: 8px;\n  min-width: 0;\n  min-height: 0;\n  padding: 10px 12px;\n  overflow-y: auto;\n}\n\n.wl-profile-pane {\n  display: flex;\n  flex: 1 1 auto;\n  flex-direction: column;\n  gap: 8px;\n  min-width: 0;\n  min-height: 0;\n}\n\n/* \u6807\u9898 + \u6309\u94AE\u90A3\u4E00\u884C\uFF1A\u540D\u5B57\u5728\u5DE6\u3001\u52A8\u4F5C\u5728\u53F3\u3002 */\n.wl-profile-pane-head {\n  display: flex;\n  flex: none;\n  flex-wrap: wrap;\n  align-items: flex-start;\n  justify-content: space-between;\n  gap: 6px 12px;\n  min-width: 0;\n}\n\n.wl-profile-pane-heading {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  min-width: 0;\n  flex: 1 1 200px;\n}\n\n.wl-profile-pane-title {\n  margin: 0;\n  color: var(--dsw-alias-label-primary);\n  font-size: 14px;\n  font-weight: 600;\n  line-height: 20px;\n  overflow-wrap: anywhere;\n}\n\n.wl-profile-pane-meta {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n  font-variant-numeric: tabular-nums;\n  overflow-wrap: anywhere;\n}\n\n.wl-profile-pane-actions {\n  display: flex;\n  flex: none;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n}\n\n.wl-profile-pane-actions .wl-button {\n  align-self: auto;\n  white-space: nowrap;\n}\n\n/* \u300C\u5220\u9664\u300D\u90A3\u4E00\u9897\uFF1A\u63CF\u8FB9\u4E0E\u5B57\u90FD\u662F\u9519\u8BEF\u8272\uFF0C\u4F46\u4E0D\u662F\u4E3B\u6309\u94AE\uFF08\u771F\u8981\u5220\u8FD8\u8981\u518D\u786E\u8BA4\u4E00\u6B21\uFF09\u3002 */\n.wl-profile-danger {\n  border-color: var(--dsw-alias-state-error-primary);\n  color: var(--dsw-alias-state-error-primary);\n}\n\n.wl-profile-danger:hover {\n  background: var(--dsw-alias-bg-layer-3);\n  color: var(--dsw-alias-state-error-primary);\n}\n\n/* \u5220\u9664\u7684\u4E8C\u6B21\u786E\u8BA4\uFF1A\u4E00\u5757\u9192\u76EE\u7684\u6846\uFF08\u8B66\u793A\u8272\u63CF\u8FB9\uFF0C\u4E0E\u5907\u4EFD\u9875\u7684\u786E\u8BA4\u540C\u4E00\u5957\uFF09\u3002 */\n.wl-profile-confirm {\n  display: flex;\n  flex: none;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  padding: 8px 10px;\n  border: 1px solid var(--dsw-alias-state-warn-primary);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n}\n\n.wl-profile-confirm-text {\n  flex: 1 1 240px;\n  margin: 0;\n  color: var(--dsw-alias-label-primary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-profile-confirm-actions {\n  display: flex;\n  flex: none;\n  gap: 6px;\n}\n\n.wl-profile-confirm-actions .wl-button {\n  align-self: auto;\n}\n\n/* \u9884\u89C8\u6001\uFF1A\u4E00\u4EFD\u53EA\u8BFB\u7684\u539F\u6587\u3002\n * `pre` \u4FDD\u7559 Markdown \u7684\u6362\u884C\u4E0E\u7F29\u8FDB\u2014\u2014\u8FD9\u4E00\u9875**\u4E0D\u6E32\u67D3 Markdown**\uFF0C\u8981\u7ED9\u4EBA\u770B\u7684\u5C31\u662F\u767D\u76D2\u539F\u6587\n * \uFF08\u6539\u8FD9\u4EFD\u6587\u4EF6\u7684\u5C31\u662F\u7528\u6237\u81EA\u5DF1\uFF09\u3002\u56DB\u5468\u7559\u767D\u3001\u7B49\u5BBD\uFF0C\u957F\u884C\u6298\u884C\u800C\u4E0D\u662F\u6A2A\u5411\u6491\u5F00\u3002 */\n.wl-profile-text {\n  margin: 0;\n  padding: 10px 12px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-secondary);\n  font-family: var(--dsw-font-family);\n  font-size: 12px;\n  line-height: 19px;\n  white-space: pre-wrap;\n  overflow-wrap: anywhere;\n}\n\n/* \u7F16\u8F91\u6001\uFF1A\u4E0E\u9884\u89C8\u540C\u4E00\u5957\u5B57\u53F7\u4E0E\u7559\u767D\uFF0C\u6362\u884C\u7167\u6837\u4FDD\u7559\u3002\u53EF\u4EE5\u7AD6\u5411\u62C9\u9AD8\u3002 */\n.wl-profile-editor {\n  flex: 1 1 auto;\n  width: 100%;\n  min-width: 0;\n  min-height: 280px;\n  padding: 10px 12px;\n  box-sizing: border-box;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n  font-family: var(--dsw-font-family);\n  font-size: 12px;\n  line-height: 19px;\n  resize: vertical;\n}\n\n.wl-profile-editor:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: -1px;\n}\n\n/* \u9762\u677F\u5F88\u7A84\uFF08\u5BBF\u4E3B\u4FA7\u680F\u5C55\u5F00\u3001\u9762\u677F\u88AB\u6324\u6210\u4E00\u6761\uFF09\u65F6\uFF1A\u4E24\u680F\u6539\u6210\u4E0A\u4E0B\uFF0C\u5DE6\u5217\u9650\u9AD8\u3002 */\n@media (max-width: 640px) {\n  .wl-profile-body {\n    flex-direction: column;\n    overflow-y: auto;\n  }\n\n  .wl-profile-list {\n    flex: 0 0 auto;\n    max-height: 45%;\n  }\n\n  .wl-profile-view {\n    overflow-y: visible;\n  }\n}\n";
+var styles_default = "/* \u5FAE\u4FE1 Live \u9762\u677F\u7684\u6837\u5F0F\u3002\n *\n * \u89C4\u5219\uFF1A**\u53EA\u7528 DSH \u4E3B\u9898\u4EE4\u724C**\uFF08--dsw-alias-* / --dsw-elevation-* / --dsw-radius-* /\n * --dsw-font-family\uFF09\uFF0C\u4E0D\u5199\u5B57\u9762\u8272\u503C\u2014\u2014\u4EAE/\u6697\u4E3B\u9898\u8DDF\u7740\u5BBF\u4E3B\u8D70\uFF0C\u4E5F\u4E0D\u590D\u523B WeFlow \u7684\u73BB\u7483\u62DF\u6001\u3002\n *\n * \u6BCF\u4E2A\u7C7B\u540D\u90FD\u4EE5 `wl-` \u5F00\u5934\uFF1A\u63D2\u4EF6\u6837\u5F0F\u6CE8\u5165\u5230\u5BBF\u4E3B\u540C\u4E00\u4E2A document \u91CC\uFF0C\u77ED\u7C7B\u540D\u4F1A\u649E\u8F66\u3002\n *\n * \u5173\u4E8E\u300C\u9009\u4E2D\u6001\u300D\u7528\u7684\u4EE4\u724C\uFF1A\u8BBE\u8BA1\u7A3F\u5199\u7684\u662F --dsw-alias-fill-accent / -fill-on-accent /\n * -fill-hover\uFF0C\u4F46\u5F53\u524D DSH \u6784\u5EFA\u91CC\u6CA1\u6709\u8FD9\u4E09\u4E2A\u3002\u6240\u4EE5\u9009\u4E2D\u6001\u6539\u7528**\u5BBF\u4E3B\u4FA7\u680F\u81EA\u5DF1\u90A3\u4E00\u5957**\uFF1A\n * --dsw-specific-sidebar-nav-item-active\uFF08\u6D45\u8272\u662F\u6D45\u7070\u3001\u6DF1\u8272\u662F\u6DF1\u7070\uFF09\n * + --dsw-alias-label-primary\u3002\u65E9\u5148\u8BD5\u8FC7\u300C\u4E3B\u6309\u94AE\u5B9E\u5FC3\u8272\u300D\uFF0C\u5728\u6DF1\u8272\u4E3B\u9898\u4E0B\n * brand-primary \u662F\u8FD1\u767D\uFF0C\u6574\u5757\u53D8\u6210\u767D\u7816\u2014\u2014\u771F\u673A\u4E0A\u8E29\u8FC7\u3002\n */\n\n.wl-root {\n  /* \u7248\u5F0F\uFF1A\u9876\u680F\uFF08\u6536\u8D77\u4FA7\u680F + 6 \u9879\u5BFC\u822A + \u8D26\u53F7/\u8BBE\u7F6E\uFF09/ \u9875\u9762\u5BB9\u5668 / \u5E95\u680F\uFF085 \u9879\u5BFC\u822A + \u72B6\u6001\u706F\uFF09\u3002\n   * \u4E09\u5757\u7AD6\u6392\uFF0C\u4E2D\u95F4\u90A3\u4E00\u5757\u662F\u552F\u4E00\u7684\u6EDA\u52A8\u5BB9\u5668\u3002 */\n  display: flex;\n  flex-direction: column;\n  height: 100%;\n  min-height: 0;\n  min-width: 0;\n  box-sizing: border-box;\n  background: var(--dsw-alias-bg-base);\n  color: var(--dsw-alias-label-primary);\n  font-family: var(--dsw-font-family);\n}\n\n/* \u2500\u2500 \u9876\u680F / \u5E95\u680F \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u4E24\u680F\u540C\u9AD8\uFF0844px\uFF09\uFF1A`box-sizing: border-box` + \u5185\u8FB9\u8DDD 6px\uFF0C\u91CC\u9762\u6700\u9AD8\u7684\u63A7\u4EF6\u662F 32px\u3002\n * \u90FD\u4E0D\u6EDA\uFF08`overflow: hidden`\uFF09\uFF1A\u9875\u9762\u518D\u957F\uFF0C\u5BFC\u822A\u4E5F\u8981\u505C\u5728\u539F\u5730\uFF1B\u6761\u76EE\u592A\u591A\u65F6\u7531 `.wl-nav`\n * \u81EA\u5DF1\u6A2A\u5411\u6EDA\uFF0C\u800C\u4E0D\u662F\u628A\u6574\u6761\u680F\u6491\u5F00\u3002\n */\n\n.wl-bar {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  flex: none;\n  box-sizing: border-box;\n  height: 44px;\n  min-width: 0;\n  padding: 0 10px;\n  overflow: hidden;\n  background: var(--dsw-alias-bg-layer-1);\n}\n\n.wl-bar-top {\n  border-bottom: 1px solid var(--dsw-alias-border-l1);\n}\n\n.wl-bar-bottom {\n  border-top: 1px solid var(--dsw-alias-border-l1);\n}\n\n/* \u9876\u680F\u5DE6\u4FA7\u90A3\u4E00\u9897\u300C\u6536\u8D77 DSH \u5DE6\u4FA7\u83DC\u5355\u300D\uFF0C\u4E0E\u540E\u9762\u7684\u5BFC\u822A\u4E4B\u95F4\u6709\u4E00\u9053\u7EC6\u5206\u9694\u7EBF\u3002 */\n.wl-bar-lead {\n  display: flex;\n  align-items: center;\n  flex: none;\n  padding-right: 10px;\n  border-right: 1px solid var(--dsw-alias-border-l1);\n}\n\n/* \u4E2D\u95F4\u90A3\u4E00\u5757\uFF1A\u5BFC\u822A\u4F4F\u5728\u8FD9\u91CC\uFF0C\u5360\u6EE1\u5DE6\u53F3\u4E24\u4FA7\u5269\u4E0B\u7684\u5BBD\u5EA6\u3002 */\n.wl-bar-center {\n  display: flex;\n  flex: 1 1 auto;\n  align-items: center;\n  min-width: 0;\n}\n\n/* \u5E95\u680F\u53F3\u4FA7\uFF1A\u72B6\u6001\u706F\u9760\u53F3\uFF0C\u5BFC\u822A\u4E0D\u591F\u5BBD\u65F6\u5148\u6324\u5B83\u3001\u4E0D\u6362\u884C\u3002 */\n.wl-bar-end {\n  display: flex;\n  flex: 1 1 auto;\n  align-items: center;\n  justify-content: flex-end;\n  min-width: 0;\n}\n\n.wl-spacer {\n  flex: 1 1 auto;\n  min-width: 0;\n}\n\n/* \u2500\u2500 \u6A2A\u5411\u5BFC\u822A\uFF08\u9876\u680F 6 \u9879 / \u5E95\u680F 5 \u9879\uFF09 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-nav {\n  display: flex;\n  flex: 1 1 auto;\n  align-items: center;\n  gap: 2px;\n  min-width: 0;\n  overflow-x: auto;\n  scrollbar-width: none;\n}\n\n.wl-nav::-webkit-scrollbar {\n  display: none;\n}\n\n/* \u4E00\u6761\u76EE\uFF1A\u80F6\u56CA\u3002`line-height` + \u4E0A\u4E0B\u5185\u8FB9\u8DDD\u51D1\u51FA 32px\uFF0C\u4E0E\u8D26\u53F7\u25BE/\u2699/\u72B6\u6001\u706F\u540C\u4E00\u884C\u9AD8\u3002 */\n.wl-nav-item {\n  position: relative;\n  flex: none;\n  display: inline-flex;\n  align-items: center;\n  height: 32px;\n  padding: 0 12px;\n  border: 0;\n  border-radius: var(--dsw-radius-md);\n  background: transparent;\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 13px;\n  line-height: 20px;\n  white-space: nowrap;\n  cursor: pointer;\n  transition: background-color .15s ease, color .15s ease;\n}\n\n.wl-nav-item:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-nav-item:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: -2px;\n}\n\n/* \u9009\u4E2D\uFF1A\u5BBF\u4E3B\u4FA7\u680F\u90A3\u4E00\u5957\u5E95\uFF08\u6D45\u8272\u662F\u6D45\u7070\u3001\u6DF1\u8272\u662F\u6DF1\u7070\uFF09\u2014\u2014\u6BD4\u54C1\u724C\u8272\u5B9E\u5FC3\u5B89\u5168\uFF08\u89C1\u6587\u4EF6\u5934\uFF09\uFF0C\n * \u518D\u5728\u80F6\u56CA\u5E95\u90E8\u753B\u4E00\u6761 2px \u7684\u54C1\u724C\u8272\u77ED\u7EBF\uFF1A\u540C\u4E00\u4E3B\u9898\u4E0B\u4E5F\u4E00\u773C\u770B\u5F97\u51FA\u300C\u73B0\u5728\u505C\u5728\u54EA\u4E00\u9875\u300D\u3002 */\n.wl-nav-item[aria-current='page'] {\n  background: var(--dsw-specific-sidebar-nav-item-active);\n  color: var(--dsw-alias-label-primary);\n  font-weight: 600;\n}\n\n.wl-nav-item[aria-current='page']:hover {\n  background: var(--dsw-specific-sidebar-nav-item-active);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-nav-item[aria-current='page']::after {\n  content: '';\n  position: absolute;\n  left: 50%;\n  bottom: 3px;\n  width: 16px;\n  height: 2px;\n  border-radius: 1px;\n  background: var(--dsw-alias-brand-primary);\n  transform: translateX(-50%);\n}\n\n.wl-nav-label {\n  font-size: 13px;\n  font-weight: inherit;\n}\n\n/* \u2500\u2500 \u9876\u680F\u7684\u300C\u6536\u8D77 DSH \u5DE6\u4FA7\u83DC\u5355\u300D \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n/* \u53EA\u6709\u56FE\u6807\uFF1A\u65B9\u5F62\u3001\u5C45\u4E2D\uFF1B\u9AD8 32px \u7531 `.wl-iconbutton` \u7ED9\u3002 */\n.wl-sidebar-toggle {\n  flex: none;\n  width: 32px;\n  padding: 0;\n  justify-content: center;\n}\n\n.wl-sidebar-toggle:disabled {\n  cursor: not-allowed;\n  opacity: .6;\n}\n\n/* \u2500\u2500 \u9876\u680F\u53F3\u4FA7\u7684\u300C\u8D26\u53F7\u25BE\u300D\u300C\u2699\u300D \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-actions {\n  display: flex;\n  align-items: center;\n  gap: 4px;\n  flex: none;\n}\n\n/* \u300C\u8D26\u53F7\u25BE\u300D\uFF1A\u672C\u673A\u5FAE\u4FE1\u8D26\u53F7\u6E05\u5355 + \u5207\u6362\uFF08\u89C1 `shell/app.js` \u7684 `AccountMenu`\uFF09\u3002 */\n.wl-account-menu,\n.wl-gear {\n  position: relative;\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n}\n\n.wl-account-top {\n  color: var(--dsw-alias-label-secondary);\n}\n\n.wl-account-top[data-tone='error'] {\n  color: var(--dsw-alias-state-error-primary);\n}\n\n.wl-account-pop {\n  position: absolute;\n  top: calc(100% + 4px);\n  right: 0;\n  z-index: 20;\n  min-width: 180px;\n  max-height: 280px;\n  overflow-y: auto;\n  padding: 4px;\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  border: 1px solid var(--dsw-alias-border-l2);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  box-shadow: var(--dsw-elevation-prominent);\n}\n\n.wl-account-option {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  width: 100%;\n  padding: 6px 8px;\n  border: 0;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  font-size: 13px;\n  line-height: 20px;\n  text-align: left;\n  cursor: pointer;\n}\n\n.wl-account-option:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.wl-account-option[data-active='true'] {\n  background: var(--dsw-specific-sidebar-nav-item-active);\n  font-weight: 500;\n}\n\n.wl-account-option-name {\n  flex: 1;\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.wl-account-check {\n  flex: none;\n  color: var(--dsw-alias-label-secondary);\n}\n\n.wl-gear-note {\n  position: absolute;\n  top: calc(100% + 4px);\n  right: 0;\n  z-index: 20;\n  width: 220px;\n  padding: 6px 8px;\n  border: 1px solid var(--dsw-alias-border-l2);\n  border-radius: var(--dsw-radius-sm);\n  background: var(--dsw-alias-bg-layer-2);\n  box-shadow: var(--dsw-elevation-prominent);\n  font-size: 12px;\n  line-height: 18px;\n  white-space: normal;\n}\n\n.wl-iconbutton {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  height: 32px;\n  padding: 0 8px;\n  border: 0;\n  border-radius: var(--dsw-radius-md);\n  background: transparent;\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 13px;\n  line-height: 20px;\n  white-space: nowrap;\n  cursor: pointer;\n}\n\n.wl-iconbutton:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-iconbutton:disabled,\n.wl-iconbutton:disabled:hover {\n  background: transparent;\n  color: var(--dsw-alias-label-tertiary);\n  cursor: not-allowed;\n}\n\n.wl-iconbutton:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n/* \u2500\u2500 \u4E2D\u95F4\u9875\u9762\u5BB9\u5668 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-content {\n  flex: 1 1 auto;\n  min-height: 0;\n  min-width: 0;\n  overflow: auto;\n  padding: 16px;\n}\n\n.wl-placeholder {\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  min-height: 100%;\n  min-width: 0;\n}\n\n.wl-placeholder-text {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 13px;\n  line-height: 20px;\n}\n\n/* \u2500\u2500 \u6574\u5C4F\u8986\u76D6\u5C42\uFF08shell.overlay \u5EA7\u4F4D\uFF1B\u5E73\u65F6\u4E0D\u6E32\u67D3\uFF09 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-theater {\n  background: var(--dsw-alias-bg-overlay);\n}\n\n/* \u2500\u2500 \u53F3\u4E0B\u89D2\u72B6\u6001\u706F \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-status {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  flex: none;\n  height: 24px;\n  padding: 0 8px;\n  border: 0;\n  border-radius: 999px;\n  background: transparent;\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 12px;\n  line-height: 18px;\n  white-space: nowrap;\n  cursor: pointer;\n}\n\n.wl-status:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.wl-status-dot {\n  width: 8px;\n  height: 8px;\n  border-radius: 50%;\n  flex: none;\n  background: var(--wl-status-color);\n}\n\n/* \u4E09\u6863\u989C\u8272\u90FD\u53D6\u5BBF\u4E3B\u7684\u72B6\u6001\u4EE4\u724C\uFF1A\u7EFF=\u5DF2\u8FDE\u63A5 / \u9EC4=\u964D\u7EA7 / \u7EA2=\u672A\u8FDE\u63A5\u3002 */\n.wl-status[data-tone='ok'] {\n  --wl-status-color: var(--dsw-alias-state-success-primary);\n}\n\n.wl-status[data-tone='warn'] {\n  --wl-status-color: var(--dsw-alias-state-warn-primary);\n}\n\n.wl-status[data-tone='off'] {\n  --wl-status-color: var(--dsw-alias-state-error-primary);\n}\n\n/* \u2500\u2500 \u901A\u7528\u5C0F\u4EF6\uFF1A\u6309\u94AE\u3001\u9009\u62E9\u6846\u3001\u5931\u8D25\u63D0\u793A\u3001\u7A7A\u72B6\u6001 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u9875\u9762\u7EA7\u7684\u5931\u8D25\u4E0E\u7A7A\u7ED3\u679C\u5404\u5199\u4E00\u5957\u662F\u6700\u5BB9\u6613\u51FA\u300C\u6709\u7684\u9875\u9762\u628A\u73AF\u5883\u95EE\u9898\u5199\u6210\u7A7A\u5217\u8868\u300D\u7684\u5730\u65B9\uFF0C\n * \u6240\u4EE5 `wl-report` / `wl-empty` \u662F**\u5168\u63D2\u4EF6\u5171\u7528**\u7684\uFF1A\u5931\u8D25\uFF08\u771F\u9519\u3001\u8981\u5904\u7406\uFF09\u8D70\u524D\u8005\uFF0C\n * \u7A7A\u7ED3\u679C\uFF08\u771F\u6CA1\u6709\uFF09\u8D70\u540E\u8005\uFF0C\u4E24\u8005\u6837\u5F0F\u660E\u663E\u4E0D\u540C\u3002\n */\n\n.wl-button {\n  align-self: flex-start;\n  height: 28px;\n  padding: 0 12px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  font-size: 13px;\n  line-height: 20px;\n  cursor: pointer;\n}\n\n.wl-button:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.wl-button:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n.wl-select {\n  height: 28px;\n  padding: 0 6px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  font-size: 13px;\n}\n\n/* \u5931\u8D25\uFF1A\u6807\u9898\uFF08\u7ED3\u8BBA\uFF09+ \u63D0\u793A\uFF08\u4E0B\u4E00\u6B65\uFF09+ \u539F\u59CB\u62A5\u9519\uFF08\u5C0F\u5B57\uFF09\u3002\u73AF\u5883\u7C7B\u4E0E\u5176\u5B83\u9519\u540C\u6837\u5F0F\uFF0C\u53EA\u5728\n * `data-tone` \u4E0A\u7559\u4E2A\u94A9\u5B50\uFF08\u4E24\u8005\u5BF9\u7528\u6237\u7684\u542B\u4E49\u4E0D\u540C\uFF0C\u4F46\u73B0\u5728\u90FD\u8BE5\u88AB\u770B\u89C1\uFF09\u3002 */\n.wl-report {\n  display: flex;\n  flex-direction: column;\n  align-items: flex-start;\n  gap: 6px;\n  max-width: 640px;\n  margin: 8px auto;\n  padding: 12px 14px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-left: 3px solid var(--dsw-alias-state-error-primary);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-1);\n}\n\n.wl-report[data-tone='env'] {\n  border-left-color: var(--dsw-alias-state-warn-primary);\n}\n\n.wl-report-inline {\n  margin: 4px 0;\n}\n\n.wl-report-title {\n  margin: 0;\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  font-weight: 600;\n  line-height: 20px;\n}\n\n.wl-report-hint {\n  margin: 0;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n/* \u539F\u59CB\u62A5\u9519\uFF1A\u4E0D\u6362\u884C\u7684\u957F\u4E32\uFF08`ERROR: EnvError: \u2026`\u3001\u8DEF\u5F84\uFF09\u5FC5\u987B\u80FD\u6298\u884C\u3002 */\n.wl-report-detail {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n  overflow-wrap: anywhere;\n  white-space: pre-wrap;\n}\n\n.wl-empty {\n  display: flex;\n  flex: 1 1 auto;\n  flex-direction: column;\n  align-items: center;\n  justify-content: center;\n  gap: 4px;\n  min-height: 120px;\n  padding: 24px 16px;\n  text-align: center;\n}\n\n.wl-empty-text {\n  margin: 0;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 13px;\n  line-height: 20px;\n}\n\n.wl-empty-hint {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n/* \u2500\u2500 \u804A\u5929\u9875 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u7ED3\u6784\uFF1A\u8D26\u53F7\u884C\uFF08\u53EF\u9009\uFF09+ \u4E24\u680F\uFF08\u4F1A\u8BDD\u5217\u8868 | \u6D88\u606F\u6D41\uFF09\u3002\u4E24\u680F\u90FD\u81EA\u5DF1\u6EDA\uFF0C\u5916\u5C42\u4E0D\u6EDA\u2014\u2014\n * \u6D88\u606F\u6D41\u8981\u80FD\u72EC\u7ACB\u76D1\u542C\u81EA\u5DF1\u7684\u6EDA\u52A8\u53BB\u7FFB\u66F4\u65E9\u7684\u9875\u3002\n */\n\n.wl-chat {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  height: 100%;\n  min-height: 0;\n  min-width: 0;\n}\n\n.wl-chat-banner {\n  flex: none;\n}\n\n.wl-account-bar {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  flex: none;\n  min-height: 28px;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-account-label {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.wl-account-name {\n  color: var(--dsw-alias-label-primary);\n  font-weight: 500;\n}\n\n.wl-account-muted {\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.wl-account-error {\n  color: var(--dsw-alias-state-error-primary);\n  overflow-wrap: anywhere;\n}\n\n.wl-chat-body {\n  display: flex;\n  flex: 1 1 auto;\n  gap: 8px;\n  min-height: 0;\n  min-width: 0;\n}\n\n.wl-pane {\n  display: flex;\n  flex-direction: column;\n  min-height: 0;\n  min-width: 0;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-1);\n}\n\n.wl-conv-pane {\n  flex: 0 0 280px;\n  overflow-y: auto;\n  padding: 4px;\n}\n\n.wl-stream-pane {\n  flex: 1 1 auto;\n  overflow: hidden;\n}\n\n/* \u4F1A\u8BDD\u4E00\u884C\uFF1A\u5934\u50CF + \u540D\u5B57/\u9884\u89C8 + \u672A\u8BFB\u70B9\u3002 */\n.wl-conv {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  width: 100%;\n  padding: 8px;\n  border: 0;\n  border-radius: var(--dsw-radius-md);\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  text-align: left;\n  cursor: pointer;\n}\n\n.wl-conv:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.wl-conv:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: -2px;\n}\n\n/* \u5217\u8868\u7684\u4E00\u884C\uFF1A\u4E3B\u533A\uFF08`.wl-conv`\uFF0C\u53EF\u70B9\uFF09+ \u5C3E\u968F\u63A7\u4EF6\uFF08\u672A\u8BFB\u70B9 / \u56DE\u590D\u7B56\u7565\u6863\u4F4D\uFF09\u3002\n * \u5C3E\u968F\u63A7\u4EF6\u662F**\u5E76\u5217\u7684\u5144\u5F1F**\uFF0C\u4E0D\u5728\u6309\u94AE\u91CC\u2014\u2014\u6309\u94AE\u91CC\u5D4C\u6309\u94AE\u662F\u65E0\u6548 HTML\u3002 */\n.wl-row {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  border-radius: var(--dsw-radius-md);\n}\n\n.wl-row .wl-conv {\n  flex: 1 1 auto;\n  min-width: 0;\n}\n\n.wl-row:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n/* \u9009\u4E2D\u7684\u90A3\u4E00\u884C\uFF1A**\u7531\u884C\u81EA\u5DF1**\u753B\u9009\u4E2D\u6001\uFF08`data-selected`\uFF09\uFF0C\u4E0D\u9760\u5185\u90E8\u6309\u94AE\u7684 `aria-current`\n * \u2014\u2014\u6309\u94AE\u91CC\u5D4C\u6309\u94AE\u662F\u65E0\u6548 HTML\uFF0C\u6240\u4EE5\u9009\u4E2D\u6001\u6302\u5728\u884C\u4E0A\uFF1B\u9876\u680F\u5BFC\u822A\u90A3\u8FB9\u7528 `aria-current` \u662F\u53E6\u4E00\u56DE\u4E8B\u3002 */\n.wl-row[data-selected='true'],\n.wl-row[data-selected='true']:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n  box-shadow: inset 2px 0 0 var(--dsw-alias-border-selected);\n}\n\n/* \u884C\u5C3E\u63A7\u4EF6\u4E0D\u5403\u70B9\u51FB\u7A7F\u900F\uFF1A\u6863\u4F4D\u6309\u94AE\u8981\u80FD\u5355\u72EC\u70B9\u3002 */\n.wl-row > .wl-row-trailing {\n  flex: none;\n  padding-right: 8px;\n}\n\n.wl-rows {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  min-height: 0;\n}\n\n/* \u5934\u50CF\uFF08`components/avatar.js`\uFF09\uFF1A**\u5168\u7AD9\u552F\u4E00\u7684\u90A3\u4E2A\u65B9\u5757**\u3002\n *\n * \u5C3A\u5BF8\u7531\u7EC4\u4EF6\u7528\u5185\u8054 `--wl-avatar-size` \u7ED9\uFF08`size` \u53C2\u6570\uFF09\uFF0C\u8FD9\u91CC\u53EA\u7BA1\u89C2\u611F\uFF1A\n *   - \u9ED8\u8BA4 `rounded`\uFF08\u5706\u89D2\u65B9\u5F62\uFF0C\u4E0E WeFlow \u7684 `Avatar.scss` \u540C\u4E00\u6863\u89D2\uFF09\uFF1B\n *   - \u7FA4\u7528 `data-shape='square'`\uFF08\u66F4\u65B9\u4E00\u70B9\uFF0C\u4E00\u773C\u5206\u5F97\u51FA\u7FA4\u4E0E\u4E2A\u4EBA\uFF09\uFF1B\n *   - \u9996\u5B57\u5757\u4E0E\u56FE\u7247**\u540C\u4E00\u4E2A\u76D2\u5B50\u3001\u540C\u4E00\u4E2A\u89D2**\uFF0C\u5207\u6362\u65F6\u4E0D\u8DF3\u52A8\uFF1B\n *   - \u56FE\u7247\u6DE1\u5165\uFF08\u52A0\u8F7D\u8FC7\u7684 URL \u7531\u7EC4\u4EF6\u6807 `data-instant` \u8DF3\u8FC7\uFF0C\u89C1\u7EC4\u4EF6\u6587\u4EF6\u5934\u7B2C 3 \u6761\uFF09\u3002\n *\n * \u5360\u4F4D\u5E95\u8272\u7528 `--dsw-alias-bg-layer-3`\uFF08\u6BD4\u5217\u8868\u5E95\u6DF1\u4E00\u6863\uFF09\uFF0C\u6587\u5B57\u7528\u4E8C\u7EA7/\u4E09\u7EA7\u5B57\u8272\u2014\u2014\n * \u4EAE\u6697\u4E3B\u9898\u90FD\u8DDF\u7740\u5BBF\u4E3B\u8D70\uFF0C\u4E0D\u5199\u5B57\u9762\u8272\u503C\u3002\n */\n.wl-avatar {\n  --wl-avatar-size: 32px;\n\n  position: relative;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  flex: none;\n  width: var(--wl-avatar-size);\n  height: var(--wl-avatar-size);\n  box-sizing: border-box;\n  overflow: hidden;\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-3);\n  color: var(--dsw-alias-label-secondary);\n  font-weight: 500;\n  line-height: 1;\n  user-select: none;\n}\n\n/* \u89D2\uFF1A\u5706\u89D2\u65B9\u5F62\uFF08\u9ED8\u8BA4\uFF0C\u4E0E WeFlow \u7684 `.rounded` \u4E00\u81F4\uFF09/ \u76F4\u89D2 / \u5706\u3002 */\n.wl-avatar[data-shape='square'] {\n  border-radius: var(--dsw-radius-sm);\n}\n\n.wl-avatar[data-shape='circle'] {\n  border-radius: 50%;\n}\n\n/* \u9996\u5B57\uFF1A\u6309\u5B57\u7D20\u6491\u6EE1\u76D2\u5B50\uFF08\u5B57\u53F7\u5728\u7EC4\u4EF6\u91CC\u6309\u5C3A\u5BF8\u7B97\uFF09\u3002 */\n.wl-avatar-letter {\n  display: block;\n  max-width: 100%;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  text-transform: uppercase;\n}\n\n/* \u771F\u56FE\uFF1A\u94FA\u6EE1\u3001\u88C1\u5207\u3001\u5706\u89D2\u7EE7\u627F\u3002\u6CA1\u52A0\u8F7D\u597D\u4E4B\u524D\u5148\u900F\u660E\uFF08\u9AA8\u67B6\u5728\u4E0B\u9762\u9876\u7740\uFF09\u3002 */\n.wl-avatar-image {\n  display: block;\n  width: 100%;\n  height: 100%;\n  border-radius: inherit;\n  object-fit: cover;\n  opacity: 0;\n  transition: opacity 0.2s ease-in-out;\n}\n\n.wl-avatar-image[data-loaded='true'] {\n  opacity: 1;\n}\n\n/* \u52A0\u8F7D\u8FC7\u7684 URL \u76F4\u63A5\u4EAE\uFF08\u7FFB\u5386\u53F2\u65F6\u540C\u4E00\u6279\u5934\u50CF\u4F1A\u88AB\u53CD\u590D\u6302\u8F7D\uFF0C\u6BCF\u6B21\u6DE1\u5165\u4E00\u904D\u5C31\u662F\u6574\u5C4F\u95EA\uFF09\u3002 */\n.wl-avatar-image[data-instant='true'] {\n  opacity: 1;\n  transition: none;\n}\n\n/* \u9AA8\u67B6 / \u300C\u6B63\u5728\u67E5\u5934\u50CF\u300D\uFF1A\u4E00\u9053\u626B\u5149\u3002\u7528\u4E3B\u9898\u7684\u56FE\u5C42\u8272\u505A\u6E10\u53D8\uFF0C\u4E0D\u5199\u5B57\u9762\u8272\u503C\u3002 */\n.wl-avatar-skeleton {\n  position: absolute;\n  inset: 0;\n  border-radius: inherit;\n  background: linear-gradient(\n    90deg,\n    var(--dsw-alias-bg-layer-2) 25%,\n    var(--dsw-alias-bg-layer-3) 50%,\n    var(--dsw-alias-bg-layer-2) 75%\n  );\n  background-size: 200% 100%;\n  animation: wl-avatar-shimmer 1.5s ease-in-out infinite;\n}\n\n@keyframes wl-avatar-shimmer {\n  0% {\n    background-position: 200% 0;\n  }\n\n  100% {\n    background-position: -200% 0;\n  }\n}\n\n/* \u51CF\u5C11\u52A8\u6548\u504F\u597D\uFF1A\u4E0D\u626B\u5149\u3001\u4E0D\u6DE1\u5165\uFF08`prefers-reduced-motion` \u662F\u5BBF\u4E3B\u7684\u65E2\u6709\u7EA6\u5B9A\uFF09\u3002 */\n@media (prefers-reduced-motion: reduce) {\n  .wl-avatar-skeleton {\n    animation: none;\n  }\n\n  .wl-avatar-image {\n    transition: none;\n  }\n}\n\n.wl-conv-main {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  flex: 1 1 auto;\n  min-width: 0;\n}\n\n.wl-conv-head {\n  display: flex;\n  align-items: baseline;\n  gap: 6px;\n  min-width: 0;\n}\n\n.wl-conv-name {\n  flex: 1 1 auto;\n  min-width: 0;\n  overflow: hidden;\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  font-weight: 500;\n  line-height: 18px;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.wl-conv-time {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-conv-last {\n  overflow: hidden;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.wl-conv-badge {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  flex: none;\n  min-width: 18px;\n  height: 18px;\n  padding: 0 5px;\n  border-radius: 999px;\n  background: var(--dsw-alias-state-error-primary);\n  color: var(--dsw-alias-label-primary-foreground);\n  font-size: 11px;\n  line-height: 1;\n}\n\n/* \u6D88\u606F\u6D41\uFF1A\u6807\u9898\u56FA\u5B9A\u5728\u9876\u4E0A\uFF0C\u6B63\u6587\u81EA\u5DF1\u6EDA\u3002 */\n.wl-stream-title {\n  flex: none;\n  padding: 8px 12px;\n  border-bottom: 1px solid var(--dsw-alias-border-l1);\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  font-weight: 600;\n  line-height: 20px;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n/* `column-reverse` \u8BA9\u6EDA\u52A8\u6761 0 \u4F4D\u7F6E = \u6700\u65E7\uFF08\u89C6\u89C9\u9876\u7AEF\uFF09\uFF0CDOM \u91CC\u7B2C\u4E00\u9879\u4E5F\u8D34\u7740\u9876\u7AEF\u3002 */\n.wl-stream {\n  display: flex;\n  flex: 1 1 auto;\n  flex-direction: column-reverse;\n  gap: 2px;\n  min-height: 0;\n  padding: 8px 12px 12px;\n  overflow-y: auto;\n}\n\n.wl-stream-head {\n  padding: 8px 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n  text-align: center;\n}\n\n/* \u65E5\u671F\u7EBF\uFF1A\u4E00\u6574\u6761\u5C45\u4E2D\u7684\u5C0F\u7070\u5B57\uFF0C\u4E0A\u4E0B\u7559\u767D\u3002 */\n.wl-day {\n  display: flex;\n  justify-content: center;\n  padding: 8px 0 4px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n/*\n * \u6D88\u606F\u5217\u8868\u5BB9\u5668\u3002\u5B83**\u4E0D\u80FD**\u7701\uFF1A`column-reverse` \u4F1A\u628A\u76F4\u63A5\u5B50\u9879\uFF08\u5C31\u662F\u5B83\uFF09\u5148\u6309 DOM \u987A\u5E8F\u6392\u3001\n * \u518D\u628A\u6574\u5757\u8D34\u5230\u5E95\u2014\u2014\u6CA1\u6709\u8FD9\u4E00\u5C42\uFF0C\u6BCF\u6761\u6D88\u606F\u662F `.wl-stream` \u7684\u76F4\u63A5\u5B50\u9879\uFF0C\u987A\u5E8F\u5C31\u662F\u300C\u6700\u65B0\u5728\u6700\u4E0A\u9762\u300D\u3002\n * \u6240\u4EE5\u8FD9\u4E00\u5C42\u662F\u7ED9\u6D88\u606F\u4EEC\u4E00\u4E2A**\u6B63\u5E38\u65B9\u5411**\u7684\u5BB9\u5668\uFF0C\u6EDA\u52A8\u65B9\u5411\u7531 `.wl-stream` \u8D1F\u8D23\u3002\n */\n.wl-msg-list {\n  display: flex;\n  flex-direction: column;\n}\n\n/* \u4E00\u6761\u6D88\u606F\uFF1A**\u5934\u50CF + \u6B63\u6587**\uFF08\u5BF9\u65B9\u5728\u5DE6\u3001\u6211\u5728\u53F3\uFF0C\u89C1\u4E0B\uFF09\u3002\n *\n *   .wl-msg-row[data-mine]        \u6574\u884C\uFF08\u65E5\u671F\u7EBF + \u8FD9\u4E00\u6761\uFF09\n *     .wl-msg                     \u5934\u50CF\u4E0E\u6B63\u6587\u7684\u6A2A\u6392\n *       .wl-avatar.wl-msg-avatar  \u5934\u50CF\uFF0836px\uFF0C\u5706\u89D2\u65B9\u5F62\uFF09\n *       .wl-msg-body              \u540D\u5B57 + \u6C14\u6CE1 + \u65F6\u95F4\uFF0C\u7AD6\u6392\n *         .wl-msg-sender          \u7FA4\u91CC\u5BF9\u65B9\u7684\u6635\u79F0\uFF08\u6C14\u6CE1**\u4E0A\u9762**\uFF09\n *         .wl-msg-bubble          \u6B63\u6587\n *         .wl-msg-clock           \u65F6\u95F4\uFF08\u6C14\u6CE1\u4E0B\u9762\u4E00\u884C\u5C0F\u5B57\uFF09\n */\n.wl-msg-row {\n  display: flex;\n  flex-direction: column;\n  align-items: stretch;\n}\n\n.wl-msg {\n  display: flex;\n  align-items: flex-start;\n  gap: 8px;\n  padding: 3px 0;\n}\n\n/* \u6211\u53D1\u7684\uFF1A\u5934\u50CF\u5728\u53F3\u3001\u6B63\u6587\u9760\u53F3\u2014\u2014\u6574\u6761\u6A2A\u6392\u7FFB\u8F6C\uFF0C\u540C\u65F6\u8BA9\u6B63\u6587\u90A3\u4E00\u5217\u4E5F\u9760\u5230\u53F3\u8FB9\u3002 */\n.wl-msg-row[data-mine='true'] .wl-msg {\n  flex-direction: row-reverse;\n}\n\n/* \u5934\u50CF\u4E0E\u6C14\u6CE1\u9876\u90E8\u5BF9\u9F50\uFF08\u6C14\u6CE1\u7B2C\u4E00\u884C\u6587\u5B57\u7684\u4E2D\u7EBF\u843D\u5728\u5934\u50CF\u7684\u4E0A 1/3 \u5904\uFF0C\u8089\u773C\u6700\u8212\u670D\uFF09\u3002 */\n.wl-msg-avatar {\n  margin-top: 1px;\n}\n\n.wl-msg-body {\n  display: flex;\n  flex-direction: column;\n  align-items: flex-start;\n  gap: 2px;\n  min-width: 0;\n  max-width: min(560px, 78%);\n}\n\n.wl-msg-row[data-mine='true'] .wl-msg-body {\n  align-items: flex-end;\n}\n\n.wl-msg-bubble {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  max-width: 100%;\n  padding: 6px 10px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n  overflow-wrap: anywhere;\n}\n\n/* \u6211\u53D1\u7684\uFF1A\u5B9E\u5FC3\u5E95\u3002\u5BBF\u4E3B\u4E3B\u6309\u94AE\u5C31\u662F\u300C\u8FD9\u4E2A\u5E95 + \u8FD9\u4E2A\u524D\u666F\u300D\u6210\u5BF9\u4F7F\u7528\uFF08\u540C\u9876\u680F\u9009\u4E2D\u6001\uFF09\u3002 */\n.wl-msg-row[data-mine='true'] .wl-msg-bubble {\n  background: var(--dsw-alias-button-primary-fill);\n  border-color: transparent;\n  color: var(--dsw-alias-label-primary-foreground);\n}\n\n.wl-msg-row[data-mine='true'] .wl-msg-sender,\n.wl-msg-row[data-mine='true'] .wl-msg-truncated {\n  color: var(--dsw-alias-label-primary-foreground);\n  opacity: 0.8;\n}\n\n/* \u7FA4\u91CC\u5BF9\u65B9\u7684\u6635\u79F0\uFF1A\u5728\u6C14\u6CE1**\u4E0A\u9762**\u4E00\u884C\u5C0F\u5B57\uFF08\u6C14\u6CE1\u91CC\u53EA\u6709\u6B63\u6587\uFF09\u3002 */\n.wl-msg-sender {\n  max-width: 100%;\n  overflow: hidden;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 11px;\n  line-height: 16px;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n/* \u65F6\u95F4\uFF1A\u6C14\u6CE1\u4E0B\u9762\u4E00\u884C\u6781\u5C0F\u7684\u5C0F\u5B57\uFF08\u5BF9\u65B9\u7684\u9760\u5DE6\u3001\u6211\u7684\u9760\u53F3\uFF0C\u8DDF\u7740 `.wl-msg-body` \u7684\u5BF9\u9F50\u8D70\uFF09\u3002 */\n.wl-msg-clock {\n  padding: 0 2px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 10px;\n  line-height: 14px;\n  font-variant-numeric: tabular-nums;\n}\n\n.wl-msg-text {\n  font-size: 13px;\n  line-height: 20px;\n  overflow-wrap: anywhere;\n  white-space: pre-wrap;\n}\n\n/* \u957F\u6D88\u606F\u63A5\u4E0D\u5168\u65F6\uFF1A\u6B63\u6587\u540E\u9762\u8DDF\u4E00\u53E5\u300C\u8FD8\u6709 N \u5B57\u672A\u8BFB\u5230\u300D\uFF08\u5168\u6587\u65F6\u8FD9\u4E00\u53E5\u4E0D\u51FA\u73B0\uFF09\u3002 */\n.wl-msg-truncated {\n  display: block;\n  margin-top: 2px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-msg-voice,\n.wl-msg-other {\n  color: var(--dsw-alias-label-secondary);\n}\n\n/* \u5A92\u4F53\uFF1A\u56FE\u7247\u662F <img>\u3001\u89C6\u9891\u662F\u5E26\u63A7\u4EF6\u7684 <video>\uFF08\u5B57\u8282\u8D70 /api/wechat-live/media\uFF0C\u652F\u6301 Range\uFF09\u3002\n *\n * \u4E24\u6761\u786C\u89C4\u77E9\uFF1A\n *   1. **\u5931\u8D25\u5FC5\u987B\u6709\u53EF\u89C1\u7684\u6846**\u2014\u2014\u4E00\u5F20 0\xD70 \u7684\u9519\u8BEF\u5BF9\u7528\u6237\u7B49\u4E8E\u300C\u4EC0\u4E48\u90FD\u6CA1\u53D1\u751F\u300D\uFF0C\u6BD4\u62A5\u9519\u66F4\u7CDF\uFF1B\n *   2. \u52A0\u8F7D\u4E2D\u7684\u56FE\u7247\u5148\u5360\u4E00\u4E2A\u4F4D\u7F6E\uFF08`min-height`\uFF09\uFF0C\u907F\u514D\u5386\u53F2\u7FFB\u5F00\u65F6\u6574\u9875\u8DF3\u52A8\u3002\n */\n.wl-media {\n  display: flex;\n  flex-direction: column;\n  align-items: flex-start;\n  gap: 4px;\n  min-width: 160px;\n  max-width: 320px;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n/* \u89C6\u9891\u8981\u81EA\u5DF1\u7684\u5C3A\u5BF8\uFF1A`.wl-media` \u7684 `min-width: 160px` \u653E\u8FDB 78% \u5BBD\u7684\u6C14\u6CE1\u91CC\u53EA\u5269 ~154px\uFF0C\n * \u518D\u88AB `max-height: 320px` \u4E00\u538B\uFF0C\u753B\u9762\u5C31\u88AB\u4FE1\u7BB1\u5316\u6210\u4E00\u6761\u7AD6\u6761\u3002\u7ED9\u5B83\u4E00\u6761**\u66F4\u5BBD\u7684\u57FA\u51C6**\u4E0E\n * 16:9 \u7684 `aspect-ratio`\uFF0C\u5148\u5360\u597D\u4F4D\u7F6E\uFF0C\u52A0\u8F7D\u5B8C\u4E5F\u4E0D\u4F1A\u8DF3\u3002 */\n.wl-media[data-kind='video'] {\n  width: min(420px, 100%);\n  max-width: 100%;\n}\n\n.wl-media-video {\n  display: block;\n  width: 100%;\n  aspect-ratio: 16 / 9;\n  max-height: 320px;\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  object-fit: contain;\n}\n\n.wl-media-image {\n  display: block;\n  max-width: 100%;\n  max-height: 320px;\n  min-height: 48px;\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  object-fit: contain;\n}\n\n/* \u5931\u8D25\u5757\uFF1A\u4E0E `wl-report` \u540C\u4E00\u5957\u6837\u5F0F\uFF0C\u8FD9\u91CC\u53EA\u628A\u5B83\u585E\u8FDB\u6C14\u6CE1\u5BBD\u5EA6\u91CC\uFF0C\u5E76\u7ED9\u4E00\u4E2A\u6700\u5C0F\u9AD8\u5EA6\u2014\u2014\n * \u65E0\u8BBA\u6B63\u6587\u591A\u77ED\uFF0C\u5931\u8D25\u90FD\u5360\u4E00\u5757\u770B\u5F97\u89C1\u7684\u533A\u57DF\uFF08`wl-report` \u672C\u8EAB\u662F auto \u9AD8\u5EA6\uFF09\u3002 */\n.wl-media-failed {\n  width: 100%;\n  min-height: 72px;\n  margin: 0;\n  padding: 10px 12px;\n  box-sizing: border-box;\n}\n\n.wl-media-meta {\n  color: var(--dsw-alias-label-tertiary);\n  font-family: monospace;\n  font-size: 11px;\n  overflow-wrap: anywhere;\n}\n\n/* \u7CFB\u7EDF\u6D88\u606F\uFF1A\u5C45\u4E2D\u7684\u4E00\u6761\u7070\u884C\uFF08\u64A4\u9500\u3001\u5165\u7FA4\u3001\u62CD\u4E00\u62CD\uFF09\u3002 */\n.wl-msg-row[data-kind='system'] {\n  align-items: center;\n  padding: 4px 0;\n}\n\n.wl-system {\n  display: inline-flex;\n  align-items: baseline;\n  gap: 6px;\n  max-width: 86%;\n  padding: 2px 10px;\n  border-radius: 999px;\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n  text-align: center;\n}\n\n.wl-system-clock {\n  flex: none;\n  font-size: 11px;\n  font-variant-numeric: tabular-nums;\n}\n\n.wl-system-text {\n  overflow-wrap: anywhere;\n}\n\n/* \u2500\u2500 \u5DE5\u5177\u6761\uFF1A\u641C\u7D22 / \u8DF3\u5230\u67D0\u4E00\u5929\uFF08Task 7\uFF09\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u653E\u5728\u4E24\u680F\u4E0A\u9762\u4E00\u884C\uFF1A\u8FD9\u4E24\u4E2A\u529F\u80FD\u90FD\u4F5C\u7528\u4E8E\u300C\u5F53\u524D\u4F1A\u8BDD\u300D\uFF0C\u4E0E\u5DE6\u5217\u9009\u4E2D\u7684\u662F\u54EA\u4E2A\u4F1A\u8BDD\u5F3A\u76F8\u5173\uFF0C\n * \u6DF7\u8FDB\u6D88\u606F\u6D41\u91CC\u53CD\u800C\u4F1A\u628A\u300C\u54EA\u6761\u6D88\u606F\u5C5E\u4E8E\u8C01\u300D\u641E\u4E71\u3002\n */\n\n.wl-chat-toolbar {\n  display: flex;\n  align-items: center;\n  flex: none;\n  flex-wrap: wrap;\n  gap: 6px;\n  min-height: 32px;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-toolbar-field {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.wl-toolbar-note {\n  color: var(--dsw-alias-label-tertiary);\n  overflow-wrap: anywhere;\n}\n\n/* \u2500\u2500 \u641C\u7D22\u9762\u677F \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u7ED3\u679C\u5217\u8868\u81EA\u5DF1\u6EDA\uFF08\u6700\u591A 240px\uFF09\uFF1A\u641C\u300C\u5728\u5417\u300D\u547D\u4E2D\u51E0\u5341\u6761\u65F6\uFF0C\u4E0D\u8BE5\u628A\u6D88\u606F\u6D41\u6574\u5757\u63A8\u51FA\u5C4F\u5E55\u3002\n */\n\n.wl-search {\n  display: flex;\n  flex: none;\n  flex-direction: column;\n  gap: 6px;\n  padding: 8px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-1);\n}\n\n.wl-search-bar {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n}\n\n/* \u641C\u7D22\u6846\uFF1A**\u7167\u6284 WeFlow \u7684 `.search-box`**\u3002\n *\n *   - \u4E00\u4E2A\u5706\u89D2\u5BB9\u5668\uFF0810px\uFF09\u3001\u6D45\u5E95 + 1px \u8FB9\uFF1B\u653E\u5927\u955C\u5728\u5DE6\u3001\u8F93\u5165\u6846\u65E0\u8FB9\u6846\u3001\u6709\u5B57\u65F6\u53F3\u4FA7\u51FA\u73B0\u6E05\u9664\uFF1B\n *   - \u805A\u7126\u662F\u6574\u4E2A**\u5BB9\u5668**\u53D8\uFF08`focus-within`\uFF09\uFF1A\u5E95\u8272\u52A0\u6DF1\u3001\u8FB9\u6846\u53D8\u9009\u4E2D\u8272\u3001\u5916\u9762\u4E00\u5708 3px \u5149\u6655\n *     \u2014\u2014WeFlow \u5C31\u662F `&:focus-within { background / border-color / box-shadow }`\uFF1B\n *   - placeholder \u662F\u300C\u641C\u7D22\u300D\uFF08WeFlow \u90A3\u4E00\u53E5\uFF09\u3002\n *\n * \u653E\u5927\u955C\u7528 CSS \u753B\uFF1A\u4E00\u4E2A\u5706\uFF08`border`\uFF09+ \u4E00\u6839\u659C\u7EBF\uFF08\u4F2A\u5143\u7D20\uFF09\uFF0C\u4E0D\u5F15\u56FE\u6807\u5E93\u3002\n */\n.wl-search-box {\n  display: flex;\n  flex: 1 1 auto;\n  align-items: center;\n  gap: 8px;\n  min-width: 0;\n  padding: 6px 10px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-3);\n  transition: background-color 0.2s, border-color 0.2s, box-shadow 0.2s;\n}\n\n.wl-search-box:hover {\n  border-color: var(--dsw-alias-border-l2);\n}\n\n.wl-search-box:focus-within {\n  border-color: var(--dsw-alias-border-selected);\n  background: var(--dsw-alias-bg-layer-2);\n  box-shadow: 0 0 0 3px var(--dsw-alias-interactive-bg-hover);\n}\n\n/* \u653E\u5927\u955C\uFF1A\u5706 + \u659C\u7EBF\u3002`currentColor` \u8BA9\u5B83\u5728\u805A\u7126\u65F6\u8DDF\u7740\u53D8\u3002 */\n.wl-search-glass {\n  position: relative;\n  flex: none;\n  width: 12px;\n  height: 12px;\n  border: 1.5px solid var(--dsw-alias-label-tertiary);\n  border-radius: 50%;\n  box-sizing: border-box;\n}\n\n.wl-search-glass::after {\n  content: '';\n  position: absolute;\n  top: 10px;\n  left: 9px;\n  width: 5px;\n  height: 1.5px;\n  border-radius: 1px;\n  background: var(--dsw-alias-label-tertiary);\n  transform: rotate(45deg);\n  transform-origin: left center;\n}\n\n.wl-search-box:focus-within .wl-search-glass {\n  border-color: var(--dsw-alias-label-secondary);\n}\n\n.wl-search-box:focus-within .wl-search-glass::after {\n  background: var(--dsw-alias-label-secondary);\n}\n\n/* \u8F93\u5165\u6846\u672C\u8EAB**\u6CA1\u6709**\u8FB9\u6846/\u5E95\u8272/outline\uFF1A\u5B83\u7684\u5916\u89C2\u5B8C\u5168\u7531\u5916\u5C42 `.wl-search-box` \u51B3\u5B9A\u3002 */\n.wl-search-input {\n  flex: 1 1 auto;\n  min-width: 0;\n  padding: 0;\n  border: 0;\n  background: transparent;\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  font-size: 13px;\n  line-height: 18px;\n  outline: none;\n}\n\n.wl-search-input::placeholder {\n  color: var(--dsw-alias-label-tertiary);\n}\n\n/* \u6709\u5B57\u65F6\u7684\u6E05\u9664\uFF1A\u4E00\u4E2A\u5C0F\u5706\u6309\u94AE\uFF08\u4E0E WeFlow \u7684 `.close-search` \u540C\u4E00\u79CD\u5F62\u72B6\uFF09\u3002 */\n.wl-search-clear {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  flex: none;\n  width: 16px;\n  height: 16px;\n  padding: 0;\n  border: 0;\n  border-radius: 50%;\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 11px;\n  line-height: 1;\n  cursor: pointer;\n}\n\n.wl-search-clear:hover {\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-search-clear:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n.wl-search-scope {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  flex: none;\n  color: var(--dsw-alias-label-secondary);\n  white-space: nowrap;\n}\n\n.wl-search-results {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  max-height: 240px;\n  overflow-y: auto;\n}\n\n.wl-search-summary {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n/* \u4E00\u6761\u547D\u4E2D\uFF1A\u540D\u5B57 + \u65F6\u95F4\u4E00\u884C\uFF0C\u6B63\u6587\u4E00\u884C\u3002\u6574\u884C\u53EF\u70B9\uFF08\u8DF3\u5230\u90A3\u6761\u6D88\u606F\uFF09\u3002 */\n.wl-search-hit {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  width: 100%;\n  padding: 6px 8px;\n  border: 0;\n  border-radius: var(--dsw-radius-md);\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  text-align: left;\n  cursor: pointer;\n}\n\n.wl-search-hit:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.wl-search-hit:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: -2px;\n}\n\n.wl-search-hit-head {\n  display: flex;\n  align-items: baseline;\n  gap: 8px;\n  min-width: 0;\n}\n\n.wl-search-hit-name {\n  overflow: hidden;\n  color: var(--dsw-alias-label-primary);\n  font-size: 12px;\n  font-weight: 500;\n  line-height: 18px;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.wl-search-hit-time {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-search-hit-text {\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n  overflow-wrap: anywhere;\n}\n\n/* \u2500\u2500 \u53F3\u680F\uFF1A\u6D88\u606F\u6D41 + \u8F93\u5165\u6846 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u53F3\u680F\u81EA\u5DF1\u662F\u4E00\u5217\uFF1A\u6D88\u606F\u6D41\u5403\u6389\u5269\u4E0B\u7684\u9AD8\u5EA6\uFF0C\u8F93\u5165\u6846\u56FA\u5B9A\u5728\u4E0B\u8FB9\u3002`.wl-pane` \u7684\u8FB9\u6846\u7559\u5728\n * \u6D88\u606F\u6D41\u90A3\u4E00\u5757\uFF0C\u8F93\u5165\u6846\u662F\u5B83\u4E0B\u9762\u7684\u72EC\u7ACB\u4E00\u5757\uFF08\u53D1\u9001\u662F\u53E6\u4E00\u4EF6\u4E8B\uFF0C\u4E0D\u8BE5\u548C\u6D88\u606F\u6DF7\u5728\u4E00\u4E2A\u6846\u91CC\uFF09\u3002\n */\n\n.wl-stream-column {\n  display: flex;\n  flex: 1 1 auto;\n  flex-direction: column;\n  gap: 8px;\n  min-width: 0;\n  min-height: 0;\n}\n\n/* \u8DF3\u8F6C\u7ED3\u679C\u7684\u4E00\u53E5\u8BF4\u660E\uFF08\u300C\u90A3\u5929\u4E4B\u524D\u6CA1\u6709\u6D88\u606F\u4E86\u300D\uFF09\u3002\u662F\u7ED3\u8BBA\uFF0C\u4E0D\u662F\u9519\u8BEF\uFF0C\u6240\u4EE5\u4E0D\u7528\u5931\u8D25\u5757\u3002 */\n.wl-stream-note {\n  flex: none;\n  padding: 4px 12px;\n  border-bottom: 1px solid var(--dsw-alias-border-l1);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n/* \u8DF3\u5230\u7684\u90A3\u4E00\u6761\uFF1A\u5916\u5708\u4EAE\u4E00\u4E0B\uFF08`HIGHLIGHT_MS` \u4E4B\u540E\u7531\u9875\u9762\u6458\u6389 `data-focus`\uFF09\u3002 */\n.wl-msg-row[data-focus='true'] .wl-msg-bubble,\n.wl-msg-row[data-focus='true'] .wl-system {\n  outline: 2px solid var(--dsw-alias-state-warn-primary);\n  outline-offset: 2px;\n}\n\n/* \u8BED\u97F3\uFF1A`[\u8BED\u97F3]` + \u300C\u8F6C\u6587\u5B57\u300D\u6309\u94AE + \u8F6C\u51FA\u6765\u7684\u5B57\u3002 */\n.wl-voice {\n  display: flex;\n  flex-direction: column;\n  align-items: flex-start;\n  gap: 4px;\n  max-width: 100%;\n}\n\n.wl-voice-line {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n}\n\n.wl-voice-button {\n  flex: none;\n  height: 22px;\n  padding: 0 8px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: 999px;\n  background: var(--dsw-alias-bg-layer-3);\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 11px;\n  line-height: 16px;\n  white-space: nowrap;\n  cursor: pointer;\n}\n\n.wl-voice-button:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-voice-button:disabled {\n  cursor: default;\n  opacity: 0.7;\n}\n\n.wl-voice-button:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n/* \u8F6C\u51FA\u6765\u7684\u6587\u5B57\uFF1A\u4E0E\u6B63\u6587\u540C\u4E00\u5B57\u53F7\uFF0C\u4F46\u524D\u9762\u6709\u4E00\u9053\u7AD6\u7EBF\uFF0C\u4E00\u773C\u770B\u51FA\u300C\u8FD9\u662F\u8F6C\u5199\uFF0C\u4E0D\u662F\u539F\u6587\u300D\u3002 */\n.wl-voice-text {\n  margin: 0;\n  padding-left: 8px;\n  border-left: 2px solid var(--dsw-alias-border-l4);\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  line-height: 20px;\n  overflow-wrap: anywhere;\n  white-space: pre-wrap;\n}\n\n/* \u300C\u6CA1\u542C\u51FA\u5B57\u300D\u300C\u97F3\u9891\u4E0D\u5728\u672C\u673A\u4E86\u300D\u300C\u7F3A\u4F9D\u8D56\u300D\uFF1A\u90FD\u662F\u8BF4\u660E\uFF0C\u4E0D\u662F\u9519\u8BEF\u5757\u3002 */\n.wl-voice-note {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n  overflow-wrap: anywhere;\n}\n\n/* \u2500\u2500 \u8F93\u5165\u6846\uFF08\u9884\u89C8 + \u786E\u8BA4\uFF0C\u4E24\u6B65\uFF09\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-composer {\n  display: flex;\n  flex: none;\n  flex-direction: column;\n  gap: 6px;\n  padding: 8px 10px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-1);\n}\n\n/* \u300C\u771F\u53D1\u4F1A\u62A2\u524D\u53F0\u300D\u90A3\u53E5\u8BDD\uFF1A\u5728\u70B9\u4E4B\u524D\u5C31\u8BF4\uFF08\u89C1 `composer.js` \u6587\u4EF6\u5934\u7B2C 4 \u6761\uFF09\u3002 */\n.wl-composer-notice {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-composer-hint {\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-composer-row {\n  display: flex;\n  align-items: flex-end;\n  gap: 8px;\n  min-width: 0;\n}\n\n.wl-composer-input {\n  flex: 1 1 auto;\n  min-width: 0;\n  min-height: 44px;\n  max-height: 160px;\n  padding: 6px 8px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  font-size: 13px;\n  line-height: 20px;\n  resize: vertical;\n}\n\n.wl-composer-input:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n.wl-composer-actions {\n  display: flex;\n  flex: none;\n  flex-direction: column;\n  gap: 6px;\n}\n\n/* \u9884\u89C8\u5757\uFF1A\u4E00\u773C\u770B\u51FA\u300C\u8FD8\u6CA1\u53D1\u51FA\u53BB\u300D\uFF0C\u4EE5\u53CA\u53D1\u7ED9\u8C01\u3001\u5185\u5BB9\u662F\u4EC0\u4E48\u3002\n * `data-state='stale'`\uFF08\u6B63\u6587\u6539\u8FC7\uFF09\u8D70\u544A\u8B66\u8272\uFF1A\u8FD9\u4EFD\u9884\u89C8\u5DF2\u7ECF\u4F5C\u5E9F\u3002 */\n.wl-composer-preview {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  padding: 6px 8px;\n  border: 1px dashed var(--dsw-alias-border-l4);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n}\n\n.wl-composer-preview[data-state='stale'] {\n  border-color: var(--dsw-alias-state-warn-primary);\n}\n\n.wl-composer-preview-title {\n  margin: 0;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 11px;\n  font-weight: 600;\n  line-height: 16px;\n}\n\n.wl-composer-preview-line {\n  display: flex;\n  gap: 4px;\n  margin: 0;\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-composer-preview-label {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.wl-composer-preview-value {\n  color: var(--dsw-alias-label-primary);\n  overflow-wrap: anywhere;\n  white-space: pre-wrap;\n}\n\n/* \u300C\u786E\u8BA4\u53D1\u9001\u300D\u662F**\u552F\u4E00\u7684\u771F\u53D1\u5165\u53E3**\uFF1A\u7528\u5BBF\u4E3B\u4E3B\u6309\u94AE\u90A3\u5BF9\u989C\u8272\uFF0C\u4E0E\u9876\u680F\u9009\u4E2D\u6001\u540C\u4E00\u5957\u3002 */\n.wl-button-primary {\n  border-color: transparent;\n  background: var(--dsw-alias-button-primary-fill);\n  color: var(--dsw-alias-label-primary-foreground);\n  font-weight: 500;\n}\n\n.wl-button-primary:hover {\n  background: var(--dsw-alias-button-primary-hover);\n  color: var(--dsw-alias-label-primary-foreground);\n}\n\n/* \u4E0D\u80FD\u70B9\u7684\u65F6\u5019\u8981\u770B\u5F97\u51FA\u6765\uFF08\u6CA1\u6709\u9884\u89C8\u65F6\u300C\u786E\u8BA4\u53D1\u9001\u300D\u662F\u7070\u7684\u2014\u2014\u90A3\u662F\u5B83\u7684\u6B63\u5E38\u72B6\u6001\uFF09\u3002 */\n.wl-button:disabled,\n.wl-button-primary:disabled {\n  cursor: default;\n  opacity: 0.5;\n}\n\n.wl-button:disabled:hover,\n.wl-button-primary:disabled:hover {\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-button-primary:disabled:hover {\n  background: var(--dsw-alias-button-primary-fill);\n  color: var(--dsw-alias-label-primary-foreground);\n}\n\n/* \u2500\u2500 \u901A\u8BAF\u5F55\u9875\uFF08Task 8\uFF09\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u7ED3\u6784\uFF1A\u8D26\u53F7\u884C + \u7B5B\u9009\u6761 + \u641C\u7D22 | \u4E24\u680F\uFF08\u6309\u5B57\u6BCD\u5206\u7EC4\u7684\u540D\u5355 | \u660E\u7EC6\u9762\u677F\uFF09\u3002\n * \u540D\u5355\u81EA\u5DF1\u6EDA\u3001\u660E\u7EC6\u81EA\u5DF1\u6EDA\uFF1A\u6362\u4E00\u4E2A\u4EBA\u65F6\u4E0D\u8BE5\u628A\u6574\u9875\u6EDA\u5230\u9876\u3002\n */\n\n.wl-contacts {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  height: 100%;\n  min-height: 0;\n  min-width: 0;\n}\n\n/* \u7B5B\u9009\u6761\uFF1A\u4E00\u6392\u80F6\u56CA\uFF0C\u6BCF\u683C\u300C\u540D\u5B57 + \u6761\u6570\u300D\u3002\u9009\u4E2D\u6001\u5B9E\u5FC3\uFF08\u4E0E\u9876\u680F\u5BFC\u822A\u540C\u4E00\u5957\u4EE4\u724C\uFF09\u3002 */\n.wl-contacts-chips {\n  display: flex;\n  flex: none;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n  min-height: 28px;\n}\n\n.wl-chip {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  height: 26px;\n  padding: 0 10px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: 999px;\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 12px;\n  line-height: 18px;\n  white-space: nowrap;\n  cursor: pointer;\n}\n\n.wl-chip:hover:not(:disabled) {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-chip:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n.wl-chip[aria-pressed='true'] {\n  border-color: transparent;\n  background: var(--dsw-alias-button-primary-fill);\n  color: var(--dsw-alias-label-primary-foreground);\n}\n\n.wl-chip:disabled {\n  cursor: default;\n  opacity: 0.5;\n}\n\n.wl-chip-label {\n  font-weight: 500;\n}\n\n.wl-chip-count {\n  color: inherit;\n  opacity: 0.75;\n  font-variant-numeric: tabular-nums;\n}\n\n/* \u641C\u7D22\u6846\uFF1A\u4E0E\u804A\u5929\u9875\u7684\u641C\u7D22\u6846\u540C\u4E00\u5957\u5916\u89C2\uFF08`.wl-search-input`\uFF09\uFF0C\u8FD9\u91CC\u53EA\u7ED9\u5B83\u4E00\u4E2A\u81EA\u5DF1\u7684\u884C\u3002 */\n.wl-contact-search {\n  display: flex;\n  flex: none;\n  min-width: 0;\n}\n\n.wl-contact-search .wl-search-input {\n  flex: 1 1 auto;\n}\n\n.wl-contacts-body {\n  display: flex;\n  flex: 1 1 auto;\n  gap: 8px;\n  min-height: 0;\n  min-width: 0;\n}\n\n/* \u5DE6\u5217\u540D\u5355\uFF1A\u5BBD\u4E00\u70B9\uFF08\u540D\u5B57 + \u5907\u6CE8 + \u4EBA\u6570 + \u6863\u4F4D\uFF09\uFF0C\u81EA\u5DF1\u6EDA\u3002\n *\n * \u5B83\u662F**\u8FD9\u4E00\u5217\u7684\u6EDA\u52A8\u5BB9\u5668**\uFF08`overflow-y: auto`\uFF09\uFF0C\u5B57\u6BCD\u5934\u7684 `position: sticky` \u76F8\u5BF9\u7684\u5C31\u662F\u5B83\u3002\n * \u6240\u4EE5\u91CC\u9762\u7684 `.wl-contact-groups` \u5FC5\u987B\u662F**\u666E\u901A\u5757\u6D41**\uFF1A\u5957\u4E00\u5C42 `display:flex` \u7684\u5BB9\u5668/\u5206\u7EC4\uFF0C\n * \u6BCF\u4E2A `<section>` \u5C31\u6210\u4E86\u4E00\u4E2A flex \u9879\uFF0C`sticky` \u76F8\u5BF9\u7684\u662F\u90A3\u4E00\u9879\u2014\u2014\u6EDA\u51FA\u90A3\u4E00\u7EC4\uFF0C\u5B57\u6BCD\u5934\u5C31\u8DDF\u7740\u8D70\uFF0C\n * \u770B\u7740\u50CF\u6839\u672C\u6CA1\u5438\u9876\u3002\u8FD9\u91CC\u7528\u5757\u6D41 + `margin` \u505A\u95F4\u8DDD\uFF0C\u5B57\u6BCD\u5934\u624D\u771F\u7684\u505C\u5728\u5217\u7684\u9876\u7AEF\u3002\n */\n.wl-contact-list {\n  flex: 0 0 320px;\n  overflow-y: auto;\n  padding: 4px;\n}\n\n.wl-contact-groups {\n  display: block;\n}\n\n/* \u4E00\u884C\u4E0E\u4E0A\u4E00\u884C/\u4E0A\u4E00\u4E2A\u5B57\u6BCD\u5934\u4E4B\u95F4\u7559\u4E00\u70B9\u7F1D\uFF08\u5757\u6D41\u91CC\u7528 `margin`\uFF0C\u4E0D\u7528 `gap`\uFF09\u3002 */\n.wl-contact-groups .wl-row + .wl-row,\n.wl-contact-groups .wl-row {\n  margin-bottom: 2px;\n}\n\n/* \u5B57\u6BCD\u5934\uFF1A\u6EDA\u52A8\u65F6\u5438\u5728\u8FD9**\u4E00\u5217**\u7684\u9876\u7AEF\uFF08`top` \u662F\u76F8\u5BF9 `.wl-contact-list` \u7684\u5185\u8FB9\u8DDD\uFF09\u3002 */\n.wl-contact-letter {\n  position: sticky;\n  top: 0;\n  z-index: 1;\n  margin: 4px 0 2px;\n  padding: 2px 8px;\n  background: var(--dsw-alias-bg-layer-1);\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  font-weight: 600;\n  line-height: 18px;\n  letter-spacing: 0.04em;\n}\n\n/* \u5B57\u6BCD\u8F68\uFF1A\u9489\u5728\u540D\u5355\u53F3\u4FA7\u7684\u4E00\u5217\u5C0F\u5B57\uFF0C\u70B9\u4E00\u4E2A\u6EDA\u5230\u90A3\u4E00\u7EC4\u3002\u53EA\u5217\u771F\u5B9E\u5B58\u5728\u7684\u5B57\u6BCD\uFF08`#` \u6700\u540E\uFF09\u3002 */\n.wl-letter-rail {\n  position: sticky;\n  top: 0;\n  z-index: 2;\n  display: flex;\n  flex: none;\n  flex-direction: column;\n  align-items: center;\n  gap: 1px;\n  float: right;\n  width: 20px;\n  margin: -4px -4px 0 4px;\n  padding: 2px 0;\n  background: var(--dsw-alias-bg-layer-1);\n}\n\n.wl-letter-jump {\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  width: 16px;\n  height: 15px;\n  padding: 0;\n  border: 0;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: var(--dsw-alias-label-tertiary);\n  font: inherit;\n  font-size: 10px;\n  line-height: 1;\n  cursor: pointer;\n}\n\n.wl-letter-jump:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-letter-jump:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n/* \u884C\u5C3E\u7684\u300C\u56DE\u590D\u7B56\u7565\u6863\u4F4D\u300D\u80F6\u56CA\uFF1A\u4E00\u773C\u770B\u51FA\u8FD9\u4E2A\u4EBA\u73B0\u5728\u54EA\u4E00\u6863\uFF0C\u70B9\u4E00\u4E0B\u6362\u4E0B\u4E00\u6863\u3002 */\n.wl-policy-chip {\n  max-width: 96px;\n  overflow: hidden;\n  height: 20px;\n  padding: 0 7px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: 999px;\n  background: var(--dsw-alias-bg-layer-3);\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 11px;\n  line-height: 18px;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  cursor: pointer;\n}\n\n.wl-policy-chip:hover:not(:disabled) {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-policy-chip:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n/* \u56DB\u6863\u5404\u6709\u5404\u7684\u989C\u8272\u503E\u5411\uFF0C\u4E00\u773C\u5206\u5F97\u51FA\uFF1A\u4EE3\u56DE / \u8D77\u8349 / \u63D0\u9192 / \u4E0D\u56DE\u3002 */\n.wl-policy-chip[data-policy-chip='auto'] {\n  border-color: transparent;\n  background: var(--dsw-alias-button-primary-fill);\n  color: var(--dsw-alias-label-primary-foreground);\n}\n\n.wl-policy-chip[data-policy-chip='draft'] {\n  border-color: var(--dsw-alias-border-selected);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-policy-chip[data-policy-chip='notify'] {\n  border-color: var(--dsw-alias-state-warn-primary);\n  color: var(--dsw-alias-label-secondary);\n}\n\n.wl-policy-chip[data-policy-chip='ignore'],\n.wl-policy-chip[data-policy-chip='unlisted'] {\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.wl-policy-chip:disabled {\n  cursor: default;\n  opacity: 0.6;\n}\n\n/* \u7FA4\u4EBA\u6570\uFF1A\u540D\u5B57\u540E\u9762\u4E00\u4E2A\u5C0F\u5FBD\u6807\uFF08\u672A\u77E5\u65F6\u6574\u5757\u4E0D\u753B\uFF09\u3002 */\n.wl-contact-members {\n  flex: none;\n  padding: 0 6px;\n  border-radius: 999px;\n  background: var(--dsw-alias-bg-layer-3);\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n  font-variant-numeric: tabular-nums;\n}\n\n/* \u53F3\u5217\u660E\u7EC6\uFF1A\u81EA\u5DF1\u6EDA\u3002 */\n.wl-contact-detail {\n  flex: 1 1 auto;\n  gap: 8px;\n  overflow-y: auto;\n}\n\n/* \u5B57\u6BB5\u8868\uFF1A\u5DE6\u8FB9\u4E00\u5217\u5C0F\u5B57\u6807\u7B7E\uFF0C\u53F3\u8FB9\u662F\u503C\uFF08\u503C\u53EF\u80FD\u662F wxid\uFF0C\u8981\u80FD\u6298\u884C\uFF09\u3002 */\n.wl-contact-fields {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  margin: 0;\n  padding: 8px 12px 0;\n}\n\n.wl-contact-field {\n  display: flex;\n  gap: 8px;\n  min-width: 0;\n}\n\n.wl-contact-field-label {\n  flex: none;\n  width: 68px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-contact-field-value {\n  flex: 1 1 auto;\n  min-width: 0;\n  margin: 0;\n  color: var(--dsw-alias-label-primary);\n  font-size: 12px;\n  line-height: 18px;\n  overflow-wrap: anywhere;\n}\n\n.wl-contact-section {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  padding: 8px 12px 0;\n}\n\n.wl-contact-section-title {\n  margin: 0;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  font-weight: 600;\n  line-height: 18px;\n}\n\n.wl-contact-current {\n  margin: 0;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-contact-current-value {\n  color: var(--dsw-alias-label-primary);\n  font-weight: 600;\n}\n\n/* \u6863\u4F4D\u6309\u94AE\uFF1A\u4E00\u6392\u80F6\u56CA\uFF1B`aria-pressed` \u5C31\u662F\u300C\u73B0\u5728\u8FD9\u4E00\u6863\u300D\u3002 */\n.wl-policy-choices {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 6px;\n}\n\n.wl-contact-actions {\n  display: flex;\n  gap: 6px;\n  padding: 8px 12px 12px;\n}\n\n/* \u300C\u5DF2\u6539\u6210\u2026\u300D\u300C\u8FD8\u6CA1\u51C6\u5907\u597D\u2026\u300D\u8FD9\u7C7B\u4E00\u53E5\u7ED3\u8BBA\uFF1A\u4E0D\u662F\u9519\u8BEF\uFF0C\u6240\u4EE5\u4E0D\u7528\u5931\u8D25\u5757\u3002 */\n.wl-contact-note {\n  margin: 0;\n  padding: 0 12px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n  overflow-wrap: anywhere;\n}\n\n/* \u2500\u2500 \u8D44\u6E90\u6D4F\u89C8\u9875\uFF08Task 9\uFF09\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u7ED3\u6784\uFF1A\u8D26\u53F7\u884C + \u5DE5\u5177\u6761\uFF08\u65F6\u95F4\u8303\u56F4 / \u5206\u6863\uFF09+ \u4E00\u53E5\u8BF4\u660E + \u7F51\u683C\u3002\n * \u7F51\u683C\u81EA\u5DF1\u6EDA\uFF08`overflow-y: auto`\uFF09\uFF0C\u5DE5\u5177\u6761\u56FA\u5B9A\u5728\u4E0A\u9762\u2014\u2014\u6362\u8303\u56F4\u65F6\u7F51\u683C\u56DE\u5230\u9876\u90E8\uFF0C\u5DE5\u5177\u6761\u4E0D\u52A8\u3002\n *\n * \u300C\u89C6\u9891\u74E6\u7247\u4E00\u773C\u770B\u51FA\u662F\u89C6\u9891\u300D\u53EA\u6709\u4E24\u6837\u4E1C\u897F\u529E\u5F97\u5230\uFF1A\u4E00\u5757**\u4E0D\u52A0\u8F7D\u89C6\u9891\u5B57\u8282**\u7684\u5E95\u8272\uFF0C\u548C\u4E00\u4E2A\u64AD\u653E\u7B26\u3002\n * \u7528 `<video preload=\"metadata\">` \u53D6\u4E00\u5E27\u4E5F\u53EF\u4EE5\uFF0C\u4F46\u4E00\u5C4F\u51E0\u5341\u4E2A\u74E6\u7247\u5C31\u662F\u51E0\u5341\u6B21 Range \u8BF7\u6C42\uFF0C\n * \u800C\u7528\u6237\u6B64\u523B\u53EA\u60F3\u77E5\u9053\u300C\u8FD9\u91CC\u6709\u89C6\u9891\u300D\u2014\u2014\u6240\u4EE5\u8FD9\u91CC\u4E0D\u9884\u8F7D\uFF0C\u70B9\u5F00\u624D\u53BB\u62FF\u5B57\u8282\u3002\n */\n\n.wl-resources {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  height: 100%;\n  min-height: 0;\n  min-width: 0;\n}\n\n.wl-res-toolbar {\n  display: flex;\n  flex: none;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 8px 16px;\n  min-height: 28px;\n}\n\n.wl-res-range {\n  display: flex;\n  flex: 1 1 auto;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n}\n\n.wl-res-presets {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n}\n\n.wl-res-custom {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n}\n\n.wl-res-kinds {\n  flex: none;\n}\n\n/* \u4E00\u53E5\u8BF4\u660E\uFF1A\u5171\u51E0\u6761 / \u5B8C\u6574\u6027 / \u300CN \u5F20\u8FD8\u6CA1\u4E0B\u8F7D\u300D\u3002\u90FD\u662F\u5C0F\u5B57\uFF0C**\u90FD\u4E0D\u662F\u9519\u8BEF**\u3002 */\n.wl-res-count {\n  flex: none;\n  margin: 0;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n  font-variant-numeric: tabular-nums;\n  overflow-wrap: anywhere;\n}\n\n.wl-res-muted {\n  color: var(--dsw-alias-label-tertiary);\n}\n\n/* \u300CN \u5F20\u8FD8\u6CA1\u4E0B\u8F7D\u5230\u672C\u673A\u300D\uFF1A\u5148\u8BF4\u6E05\u695A\uFF0C\u518D\u7528\u4E00\u884C\u5C0F\u5B57\u8BF4\u4E3A\u4EC0\u4E48\u2014\u2014\u4E0D\u662F\u9519\u8BEF\u5757\u3002 */\n.wl-res-skipped {\n  flex: none;\n  margin: 0;\n  padding: 4px 10px;\n  border-left: 2px solid var(--dsw-alias-border-selected);\n  border-radius: var(--dsw-radius-sm);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n  overflow-wrap: anywhere;\n}\n\n.wl-res-body {\n  display: flex;\n  flex: 1 1 auto;\n  flex-direction: column;\n  gap: 8px;\n  min-height: 0;\n  min-width: 0;\n  overflow-y: auto;\n}\n\n/* \u7F51\u683C\uFF1A120px \u8D77\u7684\u81EA\u9002\u5E94\u5217\u3002\u74E6\u7247\u662F\u300C\u6309\u94AE + \u4E00\u884C\u52A8\u4F5C\u300D\u7684\u7AD6\u6392\u2014\u2014\u52A8\u4F5C\u662F\u5E76\u5217\u5144\u5F1F\uFF0C\n * \u4E0D\u5728\u6309\u94AE\u91CC\uFF08\u6309\u94AE\u91CC\u5D4C\u6309\u94AE\u662F\u65E0\u6548 HTML\uFF09\u3002 */\n.wl-res-grid {\n  display: grid;\n  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));\n  gap: 8px;\n  padding: 2px;\n}\n\n.wl-res-tile {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  min-width: 0;\n  padding: 4px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-1);\n}\n\n/* \u9009\u4E2D\u7684\u90A3\u4E00\u6761\uFF08\u67E5\u770B\u5668\u91CC\u6B63\u770B\u7740\u7684\uFF09\uFF1A\u5916\u5708\u4EAE\u4E00\u4E0B\uFF0C\u4E0E\u804A\u5929\u9875\u300C\u8DF3\u5230\u7684\u90A3\u6761\u300D\u540C\u4E00\u5957\u4EE4\u724C\u3002 */\n.wl-res-tile[data-selected='true'] {\n  border-color: var(--dsw-alias-border-selected);\n  box-shadow: 0 0 0 1px var(--dsw-alias-border-selected);\n}\n\n.wl-res-open {\n  display: block;\n  padding: 0;\n  border: 0;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  cursor: pointer;\n  overflow: hidden;\n}\n\n.wl-res-open:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n.wl-res-image {\n  display: block;\n  width: 100%;\n  aspect-ratio: 1 / 1;\n  border-radius: var(--dsw-radius-sm);\n  background: var(--dsw-alias-bg-layer-2);\n  object-fit: cover;\n}\n\n/* \u89C6\u9891\u74E6\u7247\uFF1A\u4E00\u5757\u5E95\u8272 + \u64AD\u653E\u7B26 + \u89D2\u6807\u300C\u89C6\u9891\u300D\u3002**\u4E0D\u9884\u8F7D\u5B57\u8282**\uFF08\u89C1\u672C\u8282\u6587\u4EF6\u5934\uFF09\u3002 */\n.wl-res-placeholder {\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  width: 100%;\n  aspect-ratio: 1 / 1;\n  border-radius: var(--dsw-radius-sm);\n  background: var(--dsw-alias-bg-layer-3);\n  color: var(--dsw-alias-label-secondary);\n}\n\n.wl-res-play {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 34px;\n  height: 34px;\n  border-radius: 50%;\n  background: var(--dsw-alias-button-primary-fill);\n  color: var(--dsw-alias-label-primary-foreground);\n  font-size: 14px;\n  line-height: 1;\n}\n\n.wl-res-tile[data-media-kind='video'] .wl-res-open {\n  position: relative;\n}\n\n.wl-res-kind {\n  position: absolute;\n  right: 6px;\n  bottom: 6px;\n  padding: 0 6px;\n  border-radius: 999px;\n  background: var(--dsw-alias-bg-overlay);\n  color: var(--dsw-alias-label-primary-foreground);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-res-actions {\n  display: flex;\n  gap: 4px;\n  min-width: 0;\n}\n\n.wl-res-action {\n  flex: 1 1 0;\n  min-width: 0;\n  height: 22px;\n  padding: 0 6px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: 999px;\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 11px;\n  line-height: 16px;\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  cursor: pointer;\n}\n\n.wl-res-action:hover:not(:disabled) {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-res-action:disabled {\n  cursor: default;\n  opacity: 0.6;\n}\n\n.wl-res-action:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n/* \u56DB\u79CD\u7A7A\u6001\uFF1A\u5171\u7528 `wl-empty` \u7684\u6837\u5B50\uFF0C\u8FD9\u91CC\u53EA\u7ED9\u4E00\u5757\u81EA\u5DF1\u7684\u6846\u4E0E\u4E00\u884C\u539F\u59CB\u539F\u56E0\u3002 */\n.wl-res-empty {\n  display: flex;\n  flex: 1 1 auto;\n  flex-direction: column;\n  align-items: center;\n  justify-content: center;\n  gap: 8px;\n  min-height: 180px;\n  padding: 24px 16px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-1);\n  text-align: center;\n}\n\n.wl-res-empty .wl-empty {\n  flex: none;\n  min-height: 0;\n  padding: 0;\n}\n\n.wl-res-detail {\n  margin: 0;\n  max-width: 640px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n  overflow-wrap: anywhere;\n  white-space: pre-wrap;\n}\n\n/* \u2500\u2500 \u6574\u5C4F\u67E5\u770B\u5668\uFF08`pages/resources/viewer.js`\uFF0C\u6302\u5728 `wl-theater` \u91CC\uFF09\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u53F0\u4E0A\u662F\uFF1A\u4E00\u6761\u9876\u680F\uFF08\u6807\u9898 + \u4E0A\u4E00\u5F20/\u4E0B\u4E00\u5F20/\u5173\u95ED\uFF09+ \u4E2D\u95F4\u90A3\u4E00\u4EFD\u5B57\u8282 + \u5E95\u4E0B\u4FE1\u606F\u4E0E\u52A8\u4F5C\u3002\n * \u4E2D\u95F4\u90A3\u5757\u7ED9\u4E00\u4E2A**\u9ED1\u8272\u7684\u821E\u53F0**\uFF1A\u56FE\u7247\u6700\u6015\u88AB\u4E3B\u9898\u5E95\u8272\u67D3\u8FB9\u3002`--dsw-alias-bg-mask-3` \u662F\n * \u5BBF\u4E3B\u81EA\u5DF1\u7684\u906E\u7F69\u8272\uFF0C\u660E\u6697\u4E3B\u9898\u4E0B\u90FD\u6210\u7ACB\u3002\n */\n.wl-res-viewer {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  width: 100%;\n  height: 100%;\n  min-width: 0;\n  min-height: 0;\n  padding: 12px 16px 16px;\n  box-sizing: border-box;\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-res-viewer-bar {\n  display: flex;\n  flex: none;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 8px;\n}\n\n.wl-res-viewer-title {\n  flex: 1 1 auto;\n  min-width: 0;\n  margin: 0;\n  overflow: hidden;\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  font-weight: 600;\n  line-height: 20px;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.wl-res-viewer-nav {\n  display: flex;\n  flex: none;\n  gap: 6px;\n}\n\n.wl-res-viewer-nav .wl-button {\n  align-self: center;\n}\n\n.wl-res-viewer-stage {\n  display: flex;\n  flex: 1 1 auto;\n  align-items: center;\n  justify-content: center;\n  min-height: 0;\n  min-width: 0;\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-mask-3);\n  overflow: hidden;\n}\n\n.wl-res-viewer-media {\n  display: block;\n  max-width: 100%;\n  max-height: 100%;\n  object-fit: contain;\n}\n\n.wl-res-viewer-info {\n  display: flex;\n  flex: none;\n  flex-wrap: wrap;\n  align-items: flex-start;\n  gap: 12px 24px;\n}\n\n.wl-res-viewer-info .wl-contact-fields {\n  flex: 1 1 320px;\n  padding: 0;\n}\n\n.wl-res-viewer-info .wl-contact-actions {\n  padding: 0;\n}\n\n\n/* \u2500\u2500 \u670B\u53CB\u5708\u9875\uFF08Task 10\uFF09\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u7ED3\u6784\uFF1A\u8D26\u53F7\u884C + \u5DE5\u5177\u6761\uFF08\u65F6\u95F4\u8303\u56F4 / \u5173\u952E\u8BCD\uFF09+ \u597D\u53CB\u7B5B\u9009 + \u4E00\u53E5\u8BF4\u660E + \u65F6\u95F4\u7EBF + \u52A0\u8F7D\u66F4\u591A\u3002\n * \u65F6\u95F4\u7EBF\u81EA\u5DF1\u6EDA\uFF08`.wl-sns-body`\uFF09\uFF0C\u5DE5\u5177\u6761\u56FA\u5B9A\u5728\u4E0A\u9762\u3002\n *\n * \u4E5D\u5BAB\u683C\u7684\u7248\u5F0F\u7531 `data-layout`\uFF081 / 2 / 3 / 4 / many\uFF09\u4E0E `data-columns` \u51B3\u5B9A\uFF0C**\u5217\u6570\u53EA\u7531\n * `components/media-grid.js` \u7684 `gridColumns()` \u7B97**\u2014\u2014\u6837\u5F0F\u4E0D\u81EA\u5DF1\u6570\u4E00\u904D\u6761\u6570\uFF0C\u5426\u5219\u4E24\u5904\n * \u8BF4\u6CD5\u4F1A\u5BF9\u4E0D\u4E0A\uFF084 \u5F20\u5728\u4E00\u8FB9\u662F 2\xD72\u3001\u53E6\u4E00\u8FB9\u662F 3 \u5217\uFF09\u3002\n */\n\n.wl-sns {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  height: 100%;\n  min-height: 0;\n  min-width: 0;\n}\n\n.wl-sns-toolbar {\n  gap: 8px 12px;\n}\n\n.wl-sns-keyword {\n  display: inline-flex;\n  flex: none;\n  align-items: center;\n  gap: 6px;\n  min-width: 200px;\n}\n\n.wl-sns-keyword .wl-search-input {\n  min-width: 140px;\n}\n\n/* \u597D\u53CB\u7B5B\u9009\uFF1A\u4E00\u6392\u53EF\u6362\u884C\u7684\u80F6\u56CA\uFF08\u4E0E\u901A\u8BAF\u5F55\u9875\u7684\u7B5B\u9009\u6761\u540C\u4E00\u5957\u5916\u89C2\uFF09\u3002 */\n.wl-sns-people {\n  display: flex;\n  flex: none;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n  max-height: 96px;\n  overflow-y: auto;\n}\n\n.wl-sns-people[data-status='error'],\n.wl-sns-people[data-status='loading'] {\n  gap: 8px;\n}\n\n/* \u65F6\u95F4\u7EBF\u81EA\u5DF1\u6EDA\uFF1B\u5E95\u90E8\u90A3\u884C\u300C\u52A0\u8F7D\u66F4\u591A\u300D\u8DDF\u7740\u4E00\u8D77\u6EDA\uFF0C\u4E0D\u9489\u6B7B\u3002 */\n.wl-sns-body {\n  display: flex;\n  flex: 1 1 auto;\n  flex-direction: column;\n  gap: 8px;\n  min-height: 0;\n  min-width: 0;\n  overflow-y: auto;\n}\n\n.wl-sns-feed {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  padding: 2px;\n}\n\n/* \u4E00\u6761\u5E16\u5B50\uFF1A\u4E00\u5757\u5361\u7247\u3002\u4E0E\u8D44\u6E90\u9875\u7684\u74E6\u7247\u540C\u4E00\u4E2A\u5E95\u8272\uFF0C\u4E00\u773C\u770B\u51FA\u8FD9\u662F\u540C\u4E00\u9875\u7CFB\u7EDF\u91CC\u7684\u4E1C\u897F\u3002 */\n.wl-sns-post {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  padding: 10px 12px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-1);\n}\n\n.wl-sns-head {\n  display: flex;\n  align-items: flex-start;\n  gap: 8px;\n  min-width: 0;\n}\n\n.wl-sns-who {\n  display: flex;\n  flex: 1 1 auto;\n  flex-wrap: wrap;\n  align-items: baseline;\n  gap: 6px;\n  min-width: 0;\n}\n\n.wl-sns-name {\n  min-width: 0;\n  overflow: hidden;\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  font-weight: 600;\n  line-height: 20px;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.wl-sns-time {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n  font-variant-numeric: tabular-nums;\n}\n\n/* \u300C\u5206\u4EAB / \u89C6\u9891 / \u5176\u5B83\u52A8\u6001\u300D\uFF1A\u53EA\u5728\u4E0D\u662F\u7EAF\u6587\u5B57\u65F6\u51FA\u73B0\u3002 */\n.wl-sns-kind {\n  flex: none;\n  padding: 0 6px;\n  border-radius: 999px;\n  background: var(--dsw-alias-bg-layer-3);\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n/* \u6B63\u6587\uFF1A\u4FDD\u7559\u6362\u884C\uFF08\u670B\u53CB\u5708\u7684\u6B63\u6587\u5C31\u662F\u7528\u6237\u81EA\u5DF1\u65AD\u7684\u884C\uFF09\u3002 */\n.wl-sns-text {\n  margin: 0;\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  line-height: 20px;\n  overflow-wrap: anywhere;\n  white-space: pre-wrap;\n}\n\n.wl-sns-location {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: baseline;\n  gap: 6px;\n  margin: 0;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-sns-location-pin {\n  color: var(--dsw-alias-brand-primary);\n}\n\n.wl-sns-location-title {\n  color: var(--dsw-alias-label-primary);\n  font-weight: 500;\n}\n\n.wl-sns-location-detail,\n.wl-sns-location-coords {\n  color: var(--dsw-alias-label-tertiary);\n  overflow-wrap: anywhere;\n}\n\n.wl-sns-likes {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: baseline;\n  gap: 4px;\n  margin: 0;\n  padding: 4px 8px;\n  border-radius: var(--dsw-radius-sm);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n  overflow-wrap: anywhere;\n}\n\n.wl-sns-likes-heart {\n  color: var(--dsw-alias-brand-primary);\n  font-size: 11px;\n}\n\n.wl-sns-likes-names {\n  color: var(--dsw-alias-label-secondary);\n}\n\n/* \u8BC4\u8BBA\uFF1A\u4E00\u6BB5\u6D45\u5E95\uFF0C\u4E00\u884C\u4E00\u6761\uFF08\u6635\u79F0\u52A0\u7C97\u5728\u524D\uFF0C\u6B63\u6587\u8DDF\u5728\u540E\u9762\uFF09\u3002 */\n.wl-sns-comments {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  margin: 0;\n  padding: 4px 8px;\n  border-radius: var(--dsw-radius-sm);\n  background: var(--dsw-alias-bg-layer-2);\n  list-style: none;\n}\n\n.wl-sns-comment {\n  margin: 0;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n  overflow-wrap: anywhere;\n}\n\n.wl-sns-comment-name {\n  color: var(--dsw-alias-label-primary);\n  font-weight: 500;\n}\n\n.wl-sns-comment-text {\n  white-space: pre-wrap;\n}\n\n/* \u300C\u516C\u4F17\u53F7\u7684\u90A3\u4E9B\u56FE\u4E0D\u5728\u672C\u673A\u300D\uFF1A\u4E00\u53E5\u89E3\u91CA\uFF0C\u4E0D\u662F\u9519\u8BEF\u5757\uFF08\u540C\u4E00\u6761\u5E16\u5B50\u53EA\u753B\u4E00\u6B21\uFF09\u3002 */\n.wl-sns-media-note {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n/* \u2500\u2500 \u4E5D\u5BAB\u683C\uFF08`components/media-grid.js`\uFF09\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u5217\u6570\u4ECE `data-columns` \u8BFB\uFF08\u7531 `gridColumns()` \u7B97\uFF09\uFF0C\u5355\u4E00\u5217\u65F6\u7ED9\u4E00\u4E2A\u5BBD\u4E00\u70B9\u7684\u683C\u5B50\u3002\n * \u7A7A\u6001\u4E0E\u5360\u4F4D\u90FD\u7528\u5BBF\u4E3B\u4EE4\u724C\uFF0C\u4E0D\u5199\u5B57\u9762\u8272\u503C\u3002\n */\n.wl-grid {\n  display: grid;\n  grid-template-columns: repeat(var(--wl-grid-columns, 3), minmax(0, 1fr));\n  gap: 3px;\n  width: min(420px, 100%);\n}\n\n.wl-grid[data-columns='1'] {\n  --wl-grid-columns: 1;\n  width: min(300px, 100%);\n}\n\n.wl-grid[data-columns='2'] {\n  --wl-grid-columns: 2;\n  width: min(260px, 100%);\n}\n\n.wl-grid[data-columns='3'] {\n  --wl-grid-columns: 3;\n}\n\n.wl-grid-tile {\n  display: block;\n  position: relative;\n  width: 100%;\n  aspect-ratio: 1 / 1;\n  padding: 0;\n  border: 0;\n  border-radius: var(--dsw-radius-sm);\n  background: var(--dsw-alias-bg-layer-2);\n  color: inherit;\n  font: inherit;\n  overflow: hidden;\n}\n\n.wl-grid[data-layout='1'] .wl-grid-tile {\n  aspect-ratio: 4 / 3;\n}\n\nbutton.wl-grid-tile {\n  cursor: pointer;\n}\n\nbutton.wl-grid-tile:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n.wl-grid-image {\n  display: block;\n  width: 100%;\n  height: 100%;\n  object-fit: cover;\n}\n\n/* \u300C\u672A\u7F13\u5B58\u300D\uFF1A\u4E00\u5757\u5199\u7740\u5B57\u7684\u7816\u3002**\u4E0D\u662F\u9519\u8BEF**\uFF0C\u6240\u4EE5\u7528\u4E2D\u6027\u5E95\u8272\u4E0E\u4E09\u7EA7\u5B57\u8272\u3002 */\n.wl-grid-placeholder {\n  display: flex;\n  flex-direction: row;\n  align-items: center;\n  justify-content: center;\n  gap: 4px;\n  width: 100%;\n  height: 100%;\n  box-sizing: border-box;\n  padding: 4px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 14px;\n  text-align: center;\n}\n\n.wl-grid-placeholder-label {\n  overflow-wrap: anywhere;\n}\n\n.wl-grid-play {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  flex: none;\n  width: 18px;\n  height: 18px;\n  border-radius: 50%;\n  background: var(--dsw-alias-button-primary-fill);\n  color: var(--dsw-alias-label-primary-foreground);\n  font-size: 9px;\n  line-height: 1;\n}\n\n/* \u89C6\u9891\u89D2\u6807\uFF1A\u4E0E\u8D44\u6E90\u9875\u7684\u300C\u89C6\u9891\u300D\u89D2\u6807\u540C\u4E00\u5957\uFF08\u5E95\u662F\u906E\u7F69\u8272\u3001\u5B57\u662F\u53CD\u8272\uFF09\u3002 */\n.wl-grid-kind {\n  position: absolute;\n  right: 4px;\n  bottom: 4px;\n  padding: 0 5px;\n  border-radius: 999px;\n  background: var(--dsw-alias-bg-overlay);\n  color: var(--dsw-alias-label-primary-foreground);\n  font-size: 10px;\n  line-height: 15px;\n}\n\n/* \u5217\u8868\u5E95\u90E8\uFF1A\u6B63\u5728\u53D6 / \u8FD8\u6709\u66F4\u591A / \u5230\u5E95\u4E86 / \u53D6\u5931\u8D25\u3002\u56DB\u79CD\u8BF4\u6CD5\u5404\u6709\u5404\u7684\u6837\u5B50\u3002 */\n.wl-sns-footer {\n  display: flex;\n  flex: none;\n  align-items: center;\n  justify-content: center;\n  padding: 8px 0 16px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n  text-align: center;\n}\n\n.wl-sns-footer[data-state='error'] {\n  display: block;\n  text-align: left;\n}\n\n/* \u2500\u2500 \u804A\u5929\u5206\u6790\u9875\uFF08Task 11\uFF09 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u53EA\u7528\u4E00\u4E2A\u5DE5\u5177\u7C7B\uFF1A`wl-button` / `wl-button-primary` / `wl-chip` \u90FD\u662F\u5F00\u5173\u9875\u4E0E\u8D44\u6E90\u9875\n * \u5DF2\u6709\u7684\u90A3\u4E00\u5957\uFF0C\u8FD9\u91CC\u4E0D\u53E6\u9020\u6309\u94AE\u3002\n *\n * \u56FE\uFF08`components/charts.js`\uFF09\u7684\u989C\u8272\u5168\u90E8\u8D70 SVG \u7684 `fill` / `stroke: var(--dsw-alias-*)`\uFF0C\n * \u6240\u4EE5\u4EAE\u6697\u4E3B\u9898\u4E0B\u7531\u5BBF\u4E3B\u51B3\u5B9A\uFF1B\u8FD9\u4E00\u8282\u53EA\u8D1F\u8D23\u5C3A\u5BF8\u3001\u95F4\u8DDD\u4E0E\u90A3\u51E0\u5757\u6587\u5B57\u7684\u5C42\u7EA7\u3002\n * \u6761\u5F62 / \u73AF\u5F62\u90FD\u662F `vector-effect` \u4E4B\u5916\u7684\u7EAF\u51E0\u4F55\uFF0C\u7F29\u653E\u4E0D\u7CCA\u3002\n */\n\n.wl-analytics,\n.wl-analytics-body {\n  display: flex;\n  flex-direction: column;\n  min-height: 0;\n  flex: 1;\n  gap: 12px;\n  padding: 16px;\n  overflow: auto;\n  box-sizing: border-box;\n}\n\n.wl-analytics-welcome {\n  display: flex;\n  flex-direction: column;\n  align-items: flex-start;\n  gap: 10px;\n  padding: 24px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: 12px;\n  background: var(--dsw-alias-bg-layer-2);\n}\n\n.wl-analytics-welcome-title {\n  margin: 0;\n  font-size: 18px;\n  font-weight: 600;\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-analytics-welcome-sub {\n  margin: 0;\n  font-size: 13px;\n  color: var(--dsw-alias-label-secondary);\n}\n\n.wl-analytics-welcome-actions {\n  display: flex;\n  gap: 8px;\n  flex-wrap: wrap;\n}\n\n.wl-analytics-toolbar {\n  margin-top: 4px;\n}\n\n.wl-analytics-result {\n  display: flex;\n  flex-direction: column;\n  gap: 12px;\n}\n\n/* \u91CD\u626B / \u91CD\u67E5\u5931\u8D25\u7684\u90A3\u4E00\u53E5\u6A2A\u5E45\uFF1A\u770B\u5230\u7684\u5185\u5BB9\u7559\u7740\uFF0C\u539F\u56E0\u5355\u72EC\u4E00\u884C\uFF08\u7EC8\u5BA1 C4\uFF09\u3002 */\n.wl-analytics-requery,\n.wl-sns-requery {\n  padding: 8px 12px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n}\n\n.wl-analytics-split {\n  margin: 0;\n  font-size: 13px;\n  color: var(--dsw-alias-label-secondary);\n}\n\n/* \u6BCF\u4E00\u5757\u56FE\uFF1A\u6807\u9898\u4E00\u884C\u3001\u8BF4\u660E\u4E00\u884C\u3001\u56FE\u4E00\u5757\u3002 */\n.wl-analytics-block {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  padding: 14px 16px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: 12px;\n  background: var(--dsw-alias-bg-layer-2);\n}\n\n.wl-analytics-block-title {\n  margin: 0;\n  font-size: 14px;\n  font-weight: 600;\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-analytics-block-caption {\n  margin: 0;\n  font-size: 12px;\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.wl-analytics-empty-note {\n  margin: 0;\n  font-size: 13px;\n  color: var(--dsw-alias-label-tertiary);\n}\n\n/* \u56DB\u5757\u56FE\u5404\u81EA\u7684\u5C40\u90E8\u8C03\u6574\u3002\u7C7B\u540D\u662F `ChartBlock` \u7684 `className`\uFF08\u62FC\u5728 `wl-analytics-block`\n * \u540E\u9762\uFF09\uFF0C\u6240\u4EE5\u8FD9\u91CC\u90FD\u5199\u6210\u590D\u5408\u9009\u62E9\u5668\uFF1A\u5355\u72EC\u51FA\u73B0\u65F6\u4E0D\u8BE5\u5339\u914D\u5230\u522B\u7684\u4E1C\u897F\u3002 */\n.wl-analytics-block.wl-analytics-daily,\n.wl-analytics-block.wl-analytics-types,\n.wl-analytics-block.wl-analytics-rank {\n  gap: 10px;\n}\n\n.wl-analytics-excluded {\n  border-left: 3px solid var(--dsw-alias-state-warn-primary);\n}\n\n/* \u56FE\u672C\u4F53\uFF1A\u5BBD\u5EA6\u6491\u6EE1\u3001\u9AD8\u5EA6\u6309 viewBox \u7684\u6BD4\u4F8B\u3002`display: block` \u53BB\u6389 inline \u5143\u7D20\n * \u81EA\u5E26\u7684\u90A3\u6761\u57FA\u7EBF\u7F1D\u9699\uFF08\u5426\u5219\u56FE\u4E0B\u9762\u4F1A\u591A\u51FA 4px\uFF0C\u8BA9\u5361\u7247\u770B\u8D77\u6765\u6CA1\u5BF9\u9F50\uFF09\u3002 */\n.wl-chart {\n  display: block;\n  width: 100%;\n  height: auto;\n}\n\n.wl-chart-bar {\n  height: 120px;\n}\n\n.wl-chart-line {\n  height: 160px;\n}\n\n.wl-chart-donut {\n  width: 160px;\n  height: 160px;\n  flex: none;\n}\n\n.wl-chart-axis {\n  stroke: var(--dsw-alias-border-l1);\n  stroke-width: 1;\n  vector-effect: non-scaling-stroke;\n}\n\n.wl-chart-bar-rect {\n  fill: var(--dsw-alias-label-tertiary);\n}\n\n.wl-chart-bar-rect[data-latest='true'] {\n  fill: var(--dsw-alias-brand-primary);\n}\n\n.wl-chart-bar-rect:hover {\n  fill: var(--dsw-alias-brand-primary);\n}\n\n.wl-chart-area {\n  fill: var(--dsw-alias-bg-layer-3);\n  opacity: 0.6;\n}\n\n.wl-chart-line-path {\n  fill: none;\n  stroke: var(--dsw-alias-brand-primary);\n  stroke-width: 1.5;\n  stroke-linejoin: round;\n  stroke-linecap: round;\n  vector-effect: non-scaling-stroke;\n}\n\n.wl-chart-dot {\n  fill: var(--dsw-alias-brand-primary);\n}\n\n.wl-chart-slice {\n  stroke: var(--dsw-alias-bg-layer-2);\n  stroke-width: 1;\n}\n\n.wl-chart-donut-value {\n  font-size: 22px;\n  font-weight: 600;\n  fill: var(--dsw-alias-label-primary);\n}\n\n.wl-chart-donut-caption {\n  font-size: 11px;\n  fill: var(--dsw-alias-label-tertiary);\n}\n\n.wl-analytics-donut-wrap {\n  display: flex;\n  align-items: center;\n  gap: 20px;\n  flex-wrap: wrap;\n}\n\n.wl-chart-legend {\n  list-style: none;\n  margin: 0;\n  padding: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  min-width: 180px;\n  flex: 1;\n}\n\n.wl-chart-legend-row {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  font-size: 13px;\n}\n\n.wl-chart-swatch {\n  width: 10px;\n  height: 10px;\n  border-radius: 3px;\n  flex: none;\n}\n\n.wl-chart-legend-name {\n  color: var(--dsw-alias-label-primary);\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.wl-chart-legend-value {\n  margin-left: auto;\n  color: var(--dsw-alias-label-tertiary);\n  font-variant-numeric: tabular-nums;\n}\n\n/* \u6392\u884C\uFF1A\u540D\u5B57 / \u4E00\u6761\u76F8\u5BF9\u957F\u5EA6\u7684\u6761 / \u6761\u6570 / \u300C\u6392\u9664\u300D\u3002 */\n.wl-analytics-rank-list {\n  list-style: none;\n  margin: 0;\n  padding: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n}\n\n.wl-analytics-rank-row {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  font-size: 13px;\n  min-width: 0;\n}\n\n.wl-analytics-rank-name {\n  color: var(--dsw-alias-label-primary);\n  min-width: 0;\n  max-width: 40%;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.wl-analytics-rank-bar {\n  flex: 1;\n  height: 8px;\n  min-width: 40px;\n  border-radius: 4px;\n  background: var(--dsw-alias-bg-layer-3);\n  overflow: hidden;\n}\n\n.wl-analytics-rank-fill {\n  display: block;\n  height: 100%;\n  border-radius: 4px;\n  background: var(--dsw-alias-brand-primary);\n}\n\n.wl-analytics-rank-count {\n  min-width: 42px;\n  text-align: right;\n  color: var(--dsw-alias-label-secondary);\n  font-variant-numeric: tabular-nums;\n}\n\n.wl-analytics-exclude {\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: 6px;\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  padding: 2px 8px;\n  cursor: pointer;\n}\n\n.wl-analytics-exclude:hover:not(:disabled) {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-analytics-exclude:disabled {\n  opacity: 0.5;\n  cursor: default;\n}\n\n.wl-analytics-excluded-list {\n  list-style: none;\n  margin: 0;\n  padding: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n}\n\n.wl-analytics-excluded-row {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  font-size: 13px;\n}\n\n.wl-analytics-excluded-name {\n  color: var(--dsw-alias-label-primary);\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.wl-analytics-excluded-row .wl-analytics-exclude {\n  margin-left: auto;\n}\n\n/* \u2500\u2500 \u5E74\u5EA6\u62A5\u544A\u9875\uFF08Task 12\uFF09\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u7ED3\u6784\uFF1A\u8D26\u53F7\u884C + \u5DE5\u5177\u6761\uFF08\u5E74\u4EFD\u80F6\u56CA /\u300C\u53CC\u4EBA\u62A5\u544A\u300D\uFF09+ \u4E00\u5C4F\u6570\u5B57\u3002\n *\n * \u62A5\u544A\u6709\u4E24\u79CD\u843D\u70B9\uFF1A\u9762\u677F\u91CC\uFF08\u5D4C\u5728 `.wl-annual-main` \u91CC\u81EA\u5DF1\u6EDA\uFF09\u4E0E\u6574\u5C4F\u5C42\u91CC\n * \uFF08`.wl-annual-full`\uFF0C\u6302\u5728 `shell.overlay` \u7684 `LiveTheater`\uFF0C`Esc` \u5173\uFF09\u3002\u4E24\u8005\u7528\u7684\u662F\n * **\u540C\u4E00\u4EFD** `components/annual-blocks.js`\uFF0C\u6240\u4EE5\u6570\u5B57\u4E0E\u6392\u6CD5\u4E00\u5B57\u4E0D\u5DEE\u2014\u2014\u533A\u522B\u53EA\u6709\u5916\u58F3\u3002\n */\n\n.wl-annual {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  height: 100%;\n  min-height: 0;\n  min-width: 0;\n}\n\n.wl-annual-toolbar {\n  gap: 8px 12px;\n}\n\n/* \u5E74\u4EFD\u80F6\u56CA\uFF1A**\u6BCF\u4E00\u683C\u90FD\u80FD\u70B9**\uFF0C\u8FD8\u6CA1\u6570\u8FC7\u6761\u6570\u7684\u90A3\u4E00\u5E74\u53EA\u663E\u793A\u5E74\u4EFD\uFF08\u6CA1\u6709\u90A3\u4E2A\u5C0F\u6570\u5B57\uFF09\u3002 */\n.wl-annual-years {\n  flex: 1 1 auto;\n}\n\n.wl-annual-main {\n  display: flex;\n  flex: 1 1 auto;\n  flex-direction: column;\n  gap: 8px;\n  min-height: 0;\n  min-width: 0;\n  overflow-y: auto;\n}\n\n.wl-annual-result {\n  display: flex;\n  flex-direction: column;\n  gap: 12px;\n  min-width: 0;\n}\n\n.wl-annual-body {\n  display: flex;\n  flex-direction: column;\n  gap: 16px;\n  min-width: 0;\n}\n\n/* \u4E00\u5C4F\u7684\u6700\u4E0A\u9762\uFF1A\u4E00\u53E5\u300C\u4E00\u5171\u591A\u5C11\u6761\u300D+ \u6211/\u5BF9\u65B9/\u7CFB\u7EDF\u3002\u5927\u5B57\uFF0C\u62A5\u544A\u7684\u95E8\u9762\u3002 */\n.wl-annual-headline {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n}\n\n.wl-annual-headline .wl-res-count {\n  color: var(--dsw-alias-label-primary);\n  font-size: 20px;\n  font-weight: 600;\n  line-height: 30px;\n}\n\n.wl-annual-split {\n  margin: 0;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 13px;\n  line-height: 20px;\n  font-variant-numeric: tabular-nums;\n}\n\n/* \u4E00\u5757\uFF1A\u6807\u9898 + \u5C0F\u5B57 + \u5185\u5BB9\u3002\u4E0E `.wl-analytics-block` \u540C\u4E00\u4E2A\u6837\u5B50\uFF08\u540C\u4E00\u9875\u7CFB\u7EDF\u91CC\u7684\u4E1C\u897F\uFF09\u3002 */\n.wl-report-block {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  padding: 12px 14px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-1);\n  min-width: 0;\n}\n\n.wl-report-block-title {\n  margin: 0;\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  font-weight: 600;\n  line-height: 20px;\n}\n\n/* \u56FE\u4E4B\u4E0B\u7684\u4E00\u884C\u5C0F\u5B57\uFF08\u56FE\u4F8B\u3001\u5B8C\u6574\u6027\u3001\u6765\u6E90\u8BF4\u660E\uFF09\u3002 */\n.wl-chart-caption {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n  overflow-wrap: anywhere;\n}\n\n/* \u300C\u9700\u8981\u8BF4\u660E\u7684\u300D\u90A3\u51E0\u53E5\uFF1A\u4E0D\u662F\u9519\u8BEF\uFF08\u6CA1\u6709\u91CD\u8BD5\uFF09\uFF0C\u4F46\u5FC5\u987B\u770B\u5F97\u89C1\u3002 */\n.wl-annual-honesty {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  min-width: 0;\n}\n\n/* \u2500\u2500 \u70ED\u529B\u56FE \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * 12 \u4E2A\u6708\u5404\u4E00\u884C\uFF0C\u6BCF\u5929\u4E00\u5C0F\u683C\u3002**\u6CA1\u6709\u6D88\u606F\u7684\u5929\u753B\u6210\u7A7A\u683C**\uFF08`bg-layer-3`\uFF09\uFF0C\u6709\u6D88\u606F\u7684\u56DB\u6863\n * \u6DF1\u6D45\u90FD\u662F\u54C1\u724C\u8272 + \u900F\u660E\u5EA6\u2014\u2014\u4EAE\u6697\u4E3B\u9898\u90FD\u8DDF\u7740\u5BBF\u4E3B\u8D70\uFF0C\u8FD9\u91CC\u6CA1\u6709\u4E00\u5904\u5B57\u9762\u8272\u503C\u3002\n * `data-level` \u7684\u6863\u4F4D\u7531 `lib/live/reports.js` \u7684 `heatLevel()` \u7B97\uFF08\u5BF9\u6570\u5206\u6863\uFF09\u3002\n */\n\n.wl-heatmap {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  min-width: 0;\n}\n\n.wl-heatmap-grid {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  min-width: 0;\n  overflow-x: auto;\n}\n\n.wl-heatmap-month {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n}\n\n.wl-heatmap-month-label {\n  flex: none;\n  width: 30px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 12px;\n  text-align: right;\n  font-variant-numeric: tabular-nums;\n}\n\n.wl-heatmap-days {\n  display: flex;\n  gap: 2px;\n  min-width: 0;\n}\n\n.wl-heatmap-cell {\n  flex: none;\n  width: 10px;\n  height: 10px;\n  border-radius: 2px;\n  background: var(--dsw-alias-brand-primary);\n  opacity: 0.9;\n}\n\n/* \u7A7A\u7684\u90A3\u4E00\u683C\uFF1A**\u6362\u5E95\u8272**\u800C\u4E0D\u662F\u300C\u6700\u6D45\u7684\u54C1\u724C\u8272\u300D\u2014\u2014\u4E24\u4EF6\u4E8B\u5728\u89C6\u89C9\u4E0A\u5FC5\u987B\u5206\u5F97\u5F00\u3002 */\n.wl-heatmap-cell[data-empty='true'] {\n  background: var(--dsw-alias-bg-layer-3);\n  opacity: 1;\n}\n\n.wl-heatmap-cell[data-level='1'] {\n  opacity: 0.22;\n}\n\n.wl-heatmap-cell[data-level='2'] {\n  opacity: 0.45;\n}\n\n.wl-heatmap-cell[data-level='3'] {\n  opacity: 0.72;\n}\n\n.wl-heatmap-cell[data-level='4'] {\n  opacity: 1;\n}\n\n/* \u2500\u2500 \u8BCD\u4E91 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u4E0D\u662F\u6324\u6210\u4E00\u6735\u7684\u4E91\uFF1A\u5927\u5B57\u5728\u524D\u3001\u5C0F\u5B57\u5728\u540E\u3001\u6309\u884C\u6392\u6EE1\uFF08\u89C1 `components/wordcloud.js` \u6587\u4EF6\u5934\uFF09\u3002\n * \u5B57\u53F7\u4E94\u6863\u3001\u8272\u8C03\u4E09\u6863\u2014\u2014\u8272\u8C03\u8BF4\u7684\u662F\u300C\u8FD9\u4E2A\u8BCD\u8C01\u8BF4\u5F97\u66F4\u591A\u300D\u3002\n */\n\n/* \u300C\u8BF4\u5F97\u6700\u591A\u7684\u8BDD\u300D\uFF1A\u4E00\u5F20\u6309\u6B21\u6570\u6392\u5E8F\u7684\u8868\uFF0C\u6574\u53E5\u539F\u6837\u4E00\u884C\u4E00\u884C\u5730\u8BFB\uFF08\u7EC8\u5BA1 C5\uFF09\u3002\n *\n * \u4EE5\u524D\u8FD9\u91CC\u662F\u8BCD\u4E91\uFF08\u5B57\u53F7\u4E94\u6863 + \u4E09\u79CD\u8272\u8C03\uFF09\uFF0C\u4F46\u4E0A\u9762\u7684\u6761\u76EE\u662F**\u6574\u53E5**\u2014\u2014\u5341\u4E94\u4E2A\u5B57\u7684\u53E5\u5B50\u7F29\u5230 12px \u6839\u672C\n * \u8BFB\u4E0D\u51FA\u6765\uFF0C\u800C\u4E14\u5B57\u53F7\u6697\u793A\u300C\u8FD9\u662F\u8BCD\u300D\u3002\u73B0\u5728\u5B57\u53F7\u4E00\u5F8B 13px\uFF0C\u987A\u5E8F\u7531\u884C\u53F7\u7ED9\uFF0C\u6B21\u6570\u5199\u5728\u53F3\u8FB9\u3002\n * \u989C\u8272\u4ECD\u53EA\u7528\u4E3B\u9898\u4EE4\u724C\u3002 */\n.wl-wordcloud {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  min-width: 0;\n}\n\n.wl-wordcloud-words {\n  list-style: none;\n  margin: 0;\n  padding: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  min-width: 0;\n}\n\n.wl-wordcloud-word {\n  display: flex;\n  align-items: baseline;\n  justify-content: space-between;\n  gap: 12px;\n  padding: 4px 8px;\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  line-height: 1.5;\n  min-width: 0;\n}\n\n.wl-wordcloud-text {\n  flex: 1 1 auto;\n  min-width: 0;\n  overflow-wrap: anywhere;\n}\n\n.wl-wordcloud-count {\n  flex: none;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n}\n\n.wl-wordcloud-split {\n  margin-left: 8px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n}\n\n/* \u2500\u2500 \u8DDF\u8C01\u804A\u5F97\u6700\u591A\uFF08\u4E0E `.wl-analytics-rank-*` \u540C\u4E00\u5957\u6392\u6CD5\uFF0C\u540D\u5B57\u524D\u7F00\u6362\u6210\u62A5\u544A\u7684\uFF09 \u2500\u2500 */\n\n.wl-annual-people-list {\n  list-style: none;\n  margin: 0;\n  padding: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n}\n\n.wl-annual-people-row {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  font-size: 13px;\n  min-width: 0;\n}\n\n.wl-annual-people-name {\n  color: var(--dsw-alias-label-primary);\n  min-width: 0;\n  max-width: 40%;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.wl-annual-people-bar {\n  flex: 1;\n  height: 8px;\n  min-width: 40px;\n  border-radius: 4px;\n  background: var(--dsw-alias-bg-layer-3);\n  overflow: hidden;\n}\n\n.wl-annual-people-fill {\n  display: block;\n  height: 100%;\n  border-radius: 4px;\n  background: var(--dsw-alias-brand-primary);\n}\n\n.wl-annual-people-count {\n  min-width: 42px;\n  text-align: right;\n  color: var(--dsw-alias-label-secondary);\n  font-variant-numeric: tabular-nums;\n}\n\n/* \u2500\u2500 \u8FDE\u7EED\u8BB0\u5F55 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-annual-streak-text {\n  margin: 0;\n  color: var(--dsw-alias-label-primary);\n  font-size: 14px;\n  line-height: 22px;\n}\n\n/* \u2500\u2500 \u53CC\u4EBA\u62A5\u544A \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u4E24\u4E2A\u5927\u6570\u5E76\u6392\uFF08\u6211 | TA\uFF09\uFF0C\u4E0B\u9762\u4E00\u53E5\u300C\u8C01\u8BF4\u5F97\u66F4\u591A\u300D\u3002`\u2014` \u8868\u793A\u300C\u4E0D\u77E5\u9053\u300D\uFF0C\n * **\u4E0D**\u753B\u6210 0\uFF080 \u662F\u300C\u4E00\u53E5\u8BDD\u6CA1\u8BF4\u300D\uFF0C\u90A3\u662F\u53E6\u4E00\u4EF6\u4E8B\uFF09\u3002\n */\n\n.wl-annual-dual-title {\n  margin: 0;\n  color: var(--dsw-alias-label-primary);\n  font-size: 18px;\n  font-weight: 600;\n  line-height: 26px;\n}\n\n.wl-annual-dual-counts {\n  display: flex;\n  gap: 12px;\n  min-width: 0;\n}\n\n.wl-annual-dual-side {\n  display: flex;\n  flex: 1 1 0;\n  flex-direction: column;\n  gap: 2px;\n  padding: 10px 12px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-1);\n  min-width: 0;\n}\n\n.wl-annual-dual-side[data-side='mine'] {\n  border-color: var(--dsw-alias-brand-primary);\n}\n\n.wl-annual-dual-value {\n  color: var(--dsw-alias-label-primary);\n  font-size: 28px;\n  font-weight: 700;\n  line-height: 36px;\n  font-variant-numeric: tabular-nums;\n}\n\n.wl-annual-dual-label {\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.wl-annual-dual-line {\n  margin: 0;\n  color: var(--dsw-alias-label-primary);\n  font-size: 14px;\n  line-height: 22px;\n}\n\n.wl-annual-dual-line[data-tone='one-sided'],\n.wl-annual-dual-line[data-tone='empty'],\n.wl-annual-dual-line[data-tone='unknown'] {\n  color: var(--dsw-alias-label-secondary);\n}\n\n/* \u2500\u2500 \u9009\u4EBA\uFF08\u300C\u53CC\u4EBA\u62A5\u544A\u300D\uFF09 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-annual-picker {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  padding: 10px 12px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-1);\n  min-width: 0;\n}\n\n.wl-annual-picker-list {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  max-height: 280px;\n  overflow-y: auto;\n}\n\n.wl-annual-picker-row {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  width: 100%;\n  padding: 6px 8px;\n  border: 0;\n  border-radius: var(--dsw-radius-md);\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  text-align: left;\n  cursor: pointer;\n}\n\n.wl-annual-picker-row:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.wl-annual-picker-row:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: -2px;\n}\n\n.wl-annual-picker-name {\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  line-height: 20px;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n/* \u2500\u2500 \u6574\u5C4F\uFF08`LiveTheater` \u91CC\uFF09 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u9876\u4E0A\u4E00\u6761\uFF1A\u6807\u9898 + \u5173\u95ED\u3002\u4E0B\u9762\u90A3\u4E00\u5757\u81EA\u5DF1\u6EDA\uFF08\u957F\u56FE\u5BFC\u51FA\u662F\u6309\u5185\u5BB9\u957F\uFF0C\u5C4F\u5E55\u4E0A\u8FD9\u4E00\u5757\u8DDF\u7740\u6EDA\uFF09\u3002\n */\n\n.wl-annual-full {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  width: 100%;\n  height: 100%;\n  min-width: 0;\n  min-height: 0;\n  padding: 12px 16px 16px;\n  box-sizing: border-box;\n  color: var(--dsw-alias-label-primary);\n  overflow-y: auto;\n}\n\n.wl-annual-full-bar {\n  display: flex;\n  flex: none;\n  align-items: center;\n  gap: 12px;\n  min-width: 0;\n}\n\n.wl-annual-full-title {\n  flex: 1 1 auto;\n  min-width: 0;\n  overflow: hidden;\n  color: var(--dsw-alias-label-primary);\n  font-size: 15px;\n  font-weight: 600;\n  line-height: 22px;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n/* \u56DB\u5757\u5404\u81EA\u7684\u4FEE\u9970\u7C7B\uFF1A\u773C\u4E0B\u4E0E\u57FA\u7840\u5757\u4E00\u6837\uFF0C\u7559\u7740\u662F\u56E0\u4E3A\u9875\u9762\u6309\u5B83\u4EEC\u6253\u70B9\uFF08`data-*` \u4E4B\u5916\uFF0C\n * \u6D4B\u8BD5\u4E0E\u5C06\u6765\u7684\u6392\u6CD5\u8981\u4E00\u4E2A\u7A33\u5B9A\u7684\u94A9\u5B50\uFF09\u3002**\u522B\u5220**\u2014\u2014`annual-report-page.mjs` \u4F1A\u9A8C\n * \u300C\u9875\u9762\u4E0A\u7528\u5230\u7684\u7C7B\u540D\u90FD\u6709\u6837\u5F0F\u300D\u3002 */\n.wl-annual-months,\n.wl-annual-words,\n.wl-annual-people,\n.wl-annual-streak {\n  min-width: 0;\n}\n/* \u2500\u2500 \u6211\u7684\u8DB3\u8FF9\uFF08Task 13\uFF09 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u4E00\u5C4F\uFF1A\u4E00\u53E5\u8BDD\uFF08\u4E00\u5171\u51E0\u6761\uFF09\u2192 \u6BCF\u5929\u51E0\u6761\uFF08\u67F1\uFF09\u2192 \u90FD\u5728\u54EA\u8BF4\uFF08\u4F1A\u8BDD\u6761 + \u770B\u804A\u5929\uFF09\u2192\n * \u5728\u7FA4\u91CC @ \u4E86\u8C01\uFF08\u6309\u5929\u5217\uFF09\u2192 \u5B8C\u6574\u6027\uFF08\u53EA\u5728\u4E0D\u5168\u65F6\u8BF4\uFF09\u3002\n *\n * \u53EA\u7528 `--dsw-alias-*` \u4EE4\u724C\uFF0C\u4E0D\u5199\u5B57\u9762\u8272\u503C\uFF08`footprint-page.mjs` \u4F1A\u9A8C\uFF09\u3002\n */\n\n.wl-foot {\n  display: flex;\n  flex-direction: column;\n  gap: 10px;\n  min-width: 0;\n  min-height: 0;\n  height: 100%;\n}\n\n.wl-foot-toolbar {\n  flex: none;\n}\n\n.wl-foot-main {\n  display: flex;\n  flex-direction: column;\n  gap: 10px;\n  flex: 1 1 auto;\n  min-width: 0;\n  min-height: 0;\n  overflow-y: auto;\n}\n\n.wl-foot-body {\n  display: flex;\n  flex-direction: column;\n  gap: 12px;\n  min-width: 0;\n}\n\n.wl-foot-blocks {\n  display: flex;\n  flex-direction: column;\n  gap: 12px;\n  min-width: 0;\n}\n\n.wl-foot-block {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  padding: 10px 12px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-1);\n  min-width: 0;\n}\n\n.wl-foot-block-title {\n  margin: 0;\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  font-weight: 600;\n  line-height: 20px;\n}\n\n.wl-foot-block-caption {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n  overflow-wrap: anywhere;\n}\n\n/* \u2500\u2500 \u90FD\u5728\u54EA\u8BF4 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-foot-talker-list {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  margin: 0;\n  padding: 0;\n  list-style: none;\n  min-width: 0;\n}\n\n.wl-foot-talker-row {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  min-width: 0;\n}\n\n.wl-foot-talker-name {\n  flex: 0 1 auto;\n  max-width: 32%;\n  overflow: hidden;\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  line-height: 20px;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.wl-foot-talker-bar {\n  flex: 1 1 auto;\n  height: 8px;\n  border-radius: 4px;\n  background: var(--dsw-alias-bg-layer-2);\n  overflow: hidden;\n}\n\n.wl-foot-talker-fill {\n  display: block;\n  height: 100%;\n  border-radius: 4px;\n  background: var(--dsw-alias-brand-primary);\n}\n\n.wl-foot-talker-count {\n  min-width: 42px;\n  text-align: right;\n  color: var(--dsw-alias-label-secondary);\n  font-variant-numeric: tabular-nums;\n}\n\n.wl-foot-jump {\n  flex: none;\n  padding: 2px 8px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-md);\n  background: transparent;\n  color: var(--dsw-alias-brand-primary);\n  font: inherit;\n  font-size: 12px;\n  line-height: 18px;\n  cursor: pointer;\n}\n\n.wl-foot-jump:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.wl-foot-jump:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: -2px;\n}\n\n/* \u2500\u2500 \u5728\u7FA4\u91CC @ \u4E86\u8C01 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-foot-mention-list {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 6px;\n  margin: 0;\n  padding: 0;\n  list-style: none;\n}\n\n.wl-foot-mention-day {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  padding: 2px 8px;\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-foot-mention-date {\n  color: var(--dsw-alias-label-secondary);\n  font-variant-numeric: tabular-nums;\n}\n\n.wl-foot-mention-count {\n  color: var(--dsw-alias-label-primary);\n  font-variant-numeric: tabular-nums;\n}\n\n/* \u2500\u2500 \u6B63\u6587\u91CC\u7684 @ \u9AD8\u4EAE \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-foot-text {\n  overflow-wrap: anywhere;\n}\n\n.wl-foot-mention {\n  color: var(--dsw-alias-brand-primary);\n  font-weight: 600;\n}\n\n/* \u2500\u2500 \u5B8C\u6574\u6027 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-foot-honesty {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  min-width: 0;\n}\n\n.wl-foot-daily,\n.wl-foot-talkers,\n.wl-foot-mentions {\n  min-width: 0;\n}\n\n/* \u2500\u2500 AI Agent \u9875\uFF08`pages/ai/`\uFF09\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u4E00\u4E2A**\u5BF9\u8BDD\u5F0F Agent**\uFF1A\u5DE6\u5217\u5BF9\u8BDD\u5217\u8868\uFF0C\u53F3\u5217\u6D88\u606F\u6D41\uFF08\u591A\u8F6E\uFF09+ \u8F93\u5165\u533A\u3002\n * \u989C\u8272\u53EA\u7528\u5BBF\u4E3B\u4E3B\u9898\u4EE4\u724C\uFF08`--dsw-alias-*`\uFF09\u4E0E\u73B0\u6709\u5706\u89D2 / \u5B57\u4F53\u4EE4\u724C\uFF0C\u4E0D\u5199\u5B57\u9762\u8272\u503C\uFF1B\n * \u56FE\u6807\u5168\u662F\u6587\u5B57\u7B26\u53F7\uFF08`\uFF0B \u25B8 \u25BE \u29C9 \u21BB \u25A0 \u2605 \u{1F5D1} \u{1F5BC}`\uFF09\uFF0C\u4E0D\u5F15\u56FE\u6807\u5E93\u3002\n *\n * \u4E0B\u9762\u8FD9\u4E00\u6BB5\u66FF\u6362\u4E86\u65E7\u7248\u300C\u9009\u4F1A\u8BDD + \u9009\u65F6\u95F4\u6BB5 + \u6295\u9012\u300D\u90A3\u5F20\u8868\u5355\u7684\u6837\u5F0F\uFF1A\u90A3\u5F20\u8868\u5355\u5DF2\u7ECF\u4E0D\u5B58\u5728\u4E86\u3002 */\n\n.wl-agent {\n  display: flex;\n  flex-direction: column;\n  gap: 10px;\n  height: 100%;\n  min-height: 0;\n  min-width: 0;\n}\n\n.wl-agent-noaccount {\n  flex: 1 1 auto;\n}\n\n/* \u6B63\u6587\uFF1A\u5DE6\u5217\u5BF9\u8BDD + \u53F3\u5217\u6D88\u606F\u3002\u4E0E\u804A\u5929\u9875\u540C\u4E00\u4E2A\u300C\u5DE6\u5217\u56FA\u5B9A\u5BBD\u3001\u53F3\u5217\u5403\u6EE1\u300D\u7684\u5206\u6CD5\u3002 */\n.wl-ai-body {\n  display: flex;\n  flex: 1 1 auto;\n  gap: 10px;\n  min-height: 0;\n  min-width: 0;\n}\n\n/* \u2500\u2500 \u5DE6\u5217\uFF1A\u5BF9\u8BDD\u5217\u8868 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-ai-convs {\n  display: flex;\n  flex: 0 0 248px;\n  flex-direction: column;\n  gap: 6px;\n  min-height: 0;\n  min-width: 0;\n  padding: 8px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-1);\n}\n\n.wl-ai-convs-head {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n}\n\n.wl-ai-convs-title {\n  flex: 1 1 auto;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  font-weight: 600;\n  line-height: 18px;\n}\n\n.wl-ai-new {\n  flex: none;\n  height: 26px;\n  padding: 0 8px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  font-size: 12px;\n  line-height: 24px;\n  cursor: pointer;\n}\n\n.wl-ai-new:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.wl-ai-convs-search {\n  display: flex;\n  min-width: 0;\n}\n\n.wl-ai-convs-input {\n  flex: 1 1 auto;\n  min-width: 0;\n  height: 28px;\n  padding: 0 8px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-sm);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  font-size: 12px;\n  outline: none;\n}\n\n.wl-ai-convs-input:focus-visible {\n  border-color: var(--dsw-alias-border-selected);\n}\n\n.wl-ai-convs-note {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  margin: 0;\n  padding: 6px 4px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-ai-convs-note[data-tone='error'] {\n  color: var(--dsw-alias-state-error-primary);\n}\n\n.wl-ai-convs-note-detail {\n  color: var(--dsw-alias-label-tertiary);\n  word-break: break-word;\n}\n\n.wl-ai-convs-list {\n  display: flex;\n  flex: 1 1 auto;\n  flex-direction: column;\n  gap: 2px;\n  min-height: 0;\n  overflow-y: auto;\n}\n\n.wl-ai-conv-row {\n  display: flex;\n  align-items: center;\n  gap: 4px;\n  min-width: 0;\n  padding: 2px 4px;\n  border-radius: var(--dsw-radius-sm);\n}\n\n.wl-ai-conv-row:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.wl-ai-conv-row[data-active='true'] {\n  background: var(--dsw-alias-bg-layer-3);\n}\n\n.wl-ai-conv-open {\n  display: flex;\n  flex: 1 1 auto;\n  flex-direction: column;\n  gap: 1px;\n  min-width: 0;\n  padding: 3px 2px;\n  border: 0;\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  text-align: left;\n  cursor: pointer;\n}\n\n.wl-ai-conv-title {\n  overflow: hidden;\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  line-height: 18px;\n  white-space: nowrap;\n  text-overflow: ellipsis;\n}\n\n.wl-ai-conv-row[data-active='true'] .wl-ai-conv-title {\n  font-weight: 600;\n}\n\n.wl-ai-conv-sub {\n  display: flex;\n  gap: 6px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-ai-conv-actions {\n  display: flex;\n  flex: none;\n  gap: 1px;\n  opacity: 0;\n}\n\n.wl-ai-conv-row:hover .wl-ai-conv-actions,\n.wl-ai-conv-row[data-active='true'] .wl-ai-conv-actions,\n.wl-ai-conv-row:focus-within .wl-ai-conv-actions {\n  opacity: 1;\n}\n\n.wl-ai-conv-btn {\n  flex: none;\n  height: 22px;\n  min-width: 22px;\n  padding: 0 4px;\n  border: 0;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: var(--dsw-alias-label-tertiary);\n  font: inherit;\n  font-size: 12px;\n  line-height: 22px;\n  cursor: pointer;\n}\n\n.wl-ai-conv-btn:hover {\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-ai-conv-btn[data-tone='danger']:hover {\n  color: var(--dsw-alias-state-error-primary);\n}\n\n.wl-ai-conv-rename {\n  flex: 1 1 auto;\n  min-width: 0;\n  height: 24px;\n  padding: 0 6px;\n  border: 1px solid var(--dsw-alias-border-selected);\n  border-radius: var(--dsw-radius-sm);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  font-size: 12px;\n  outline: none;\n}\n\n.wl-ai-conv-confirm {\n  flex-wrap: wrap;\n  gap: 6px;\n}\n\n.wl-ai-conv-confirm-text {\n  flex: 1 1 auto;\n  min-width: 0;\n  color: var(--dsw-alias-state-warn-primary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n/* \u2500\u2500 \u53F3\u5217\uFF1A\u6D88\u606F\u6D41 + \u8F93\u5165\u533A \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-ai-main {\n  display: flex;\n  flex: 1 1 auto;\n  flex-direction: column;\n  gap: 8px;\n  min-width: 0;\n  min-height: 0;\n}\n\n.wl-ai-topbar {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  flex: none;\n  min-width: 0;\n}\n\n.wl-ai-topbar-title {\n  display: flex;\n  flex: 1 1 auto;\n  align-items: baseline;\n  gap: 8px;\n  min-width: 0;\n}\n\n.wl-ai-title {\n  overflow: hidden;\n  color: var(--dsw-alias-label-primary);\n  font-size: 14px;\n  font-weight: 600;\n  line-height: 20px;\n  white-space: nowrap;\n  text-overflow: ellipsis;\n}\n\n.wl-ai-subtitle {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-ai-topbar-actions {\n  display: flex;\n  flex: none;\n  align-items: center;\n  gap: 6px;\n}\n\n.wl-ai-chip {\n  height: 26px;\n  padding: 0 10px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: 999px;\n  background: transparent;\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 12px;\n  line-height: 24px;\n  cursor: pointer;\n}\n\n.wl-ai-chip:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-ai-chip[aria-pressed='true'] {\n  border-color: var(--dsw-alias-border-selected);\n  background: var(--dsw-alias-bg-layer-3);\n  color: var(--dsw-alias-label-primary);\n}\n\n/* \u6D88\u606F\u6D41\uFF1A\u81EA\u5DF1\u6EDA\uFF0C\u8F93\u5165\u533A\u505C\u5728\u4E0B\u9762\u3002 */\n.wl-ai-stream {\n  display: flex;\n  flex: 1 1 auto;\n  flex-direction: column;\n  gap: 12px;\n  min-height: 0;\n  padding: 4px 2px 10px;\n  overflow-y: auto;\n}\n\n.wl-ai-empty {\n  display: flex;\n  flex: 1 1 auto;\n  flex-direction: column;\n  justify-content: center;\n  gap: 8px;\n  padding: 24px 12px;\n  text-align: center;\n}\n\n.wl-ai-empty-title {\n  margin: 0;\n  color: var(--dsw-alias-label-primary);\n  font-size: 16px;\n  font-weight: 600;\n  line-height: 24px;\n}\n\n.wl-ai-empty-hint {\n  margin: 0 auto;\n  max-width: 34em;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 19px;\n}\n\n/* \u4E00\u6761\u6D88\u606F\uFF1A\u7528\u6237\u9760\u53F3\u3001Agent \u9760\u5DE6\uFF08\u6C14\u6CE1\u5E95\u8272\u4E0D\u540C\uFF0C\u4E0D\u53EA\u662F\u5BF9\u9F50\u4E0D\u540C\uFF09\u3002 */\n.wl-ai-msg {\n  display: flex;\n  flex-direction: column;\n  gap: 3px;\n  min-width: 0;\n  max-width: min(52rem, 100%);\n}\n\n.wl-ai-msg[data-role='user'] {\n  align-self: flex-end;\n  align-items: flex-end;\n}\n\n.wl-ai-msg[data-role='assistant'] {\n  align-self: flex-start;\n  align-items: flex-start;\n}\n\n.wl-ai-msg-who {\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-ai-msg-body {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  min-width: 0;\n  max-width: 100%;\n  padding: 8px 12px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-2);\n}\n\n.wl-ai-msg[data-role='user'] .wl-ai-msg-body {\n  background: var(--dsw-alias-bg-layer-3);\n}\n\n.wl-ai-msg[data-status='error'] .wl-ai-msg-body {\n  border-color: var(--dsw-alias-state-error-primary);\n}\n\n.wl-ai-msg-text {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  min-width: 0;\n}\n\n.wl-ai-msg-pending {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-ai-msg-note {\n  margin: 0;\n  color: var(--dsw-alias-state-warn-primary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-ai-msg-error {\n  margin: 0;\n  color: var(--dsw-alias-state-error-primary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-ai-msg-meta {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px 10px;\n  min-width: 0;\n}\n\n.wl-ai-msg-actions {\n  display: flex;\n  gap: 2px;\n  margin-left: auto;\n}\n\n.wl-ai-usage {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-ai-action {\n  display: inline-flex;\n  align-items: center;\n  gap: 3px;\n  height: 22px;\n  padding: 0 6px;\n  border: 0;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: var(--dsw-alias-label-tertiary);\n  font: inherit;\n  font-size: 11px;\n  line-height: 22px;\n  cursor: pointer;\n  opacity: 0;\n}\n\n.wl-ai-msg:hover .wl-ai-action,\n.wl-ai-action:focus-visible {\n  opacity: 1;\n}\n\n.wl-ai-action:hover:not(:disabled) {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-ai-action:disabled {\n  opacity: 0.4;\n  cursor: default;\n}\n\n.wl-ai-action-icon {\n  font-size: 12px;\n}\n\n.wl-ai-action-label {\n  white-space: nowrap;\n}\n\n/* \u2500\u2500 Markdown\uFF08\u56DE\u590D\u6B63\u6587\uFF09 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-ai-md {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  min-width: 0;\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  line-height: 21px;\n}\n\n.wl-ai-md-p {\n  margin: 0;\n  white-space: pre-wrap;\n  overflow-wrap: anywhere;\n}\n\n.wl-ai-md-heading {\n  margin: 2px 0 0;\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  font-weight: 600;\n  line-height: 20px;\n}\n\n.wl-ai-md-code {\n  position: relative;\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  padding: 8px 10px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-1);\n  min-width: 0;\n  overflow-x: auto;\n}\n\n.wl-ai-md-code-lang {\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 10px;\n  line-height: 14px;\n  text-transform: lowercase;\n}\n\n.wl-ai-md-pre {\n  margin: 0;\n  color: var(--dsw-alias-label-primary);\n  font-family: var(--dsw-font-family);\n  font-size: 12px;\n  line-height: 18px;\n  white-space: pre;\n}\n\n.wl-ai-md-caret {\n  display: inline-block;\n  width: 6px;\n  height: 12px;\n  background: var(--dsw-alias-brand-primary);\n  animation: wl-ai-blink 1s steps(2, start) infinite;\n}\n\n.wl-ai-md-quote {\n  margin: 0;\n  padding: 2px 0 2px 10px;\n  border-left: 2px solid var(--dsw-alias-border-l4);\n  color: var(--dsw-alias-label-secondary);\n  white-space: pre-wrap;\n}\n\n.wl-ai-md-list {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  margin: 0;\n  padding-left: 18px;\n}\n\n.wl-ai-md-list ol,\n.wl-ai-md-list ul {\n  margin: 2px 0 0;\n  padding-left: 16px;\n}\n\n.wl-ai-md-item {\n  white-space: pre-wrap;\n  overflow-wrap: anywhere;\n}\n\n.wl-ai-md-item[data-depth='1'] {\n  margin-left: 12px;\n}\n\n.wl-ai-md-item[data-depth='2'],\n.wl-ai-md-item[data-depth='3'] {\n  margin-left: 24px;\n}\n\n.wl-ai-inline {\n  white-space: inherit;\n}\n\n.wl-ai-inline-code {\n  padding: 0 4px;\n  border-radius: var(--dsw-radius-sm);\n  background: var(--dsw-alias-bg-layer-1);\n  font-family: var(--dsw-font-family);\n  font-size: 12px;\n}\n\n/* \u2500\u2500 \u6298\u53E0\u5757\uFF08\u63A8\u7406 / \u5DE5\u5177\u8C03\u7528\uFF09 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-ai-fold {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  min-width: 0;\n  padding: 4px 8px;\n  border: 1px dashed var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-md);\n  background: transparent;\n}\n\n.wl-ai-fold[data-tone='error'] {\n  border-color: var(--dsw-alias-state-error-primary);\n}\n\n.wl-ai-fold[data-tone='reasoning'] {\n  border-style: dotted;\n}\n\n.wl-ai-fold-head {\n  display: flex;\n  align-items: baseline;\n  gap: 6px;\n  min-width: 0;\n  padding: 0;\n  border: 0;\n  background: transparent;\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 12px;\n  line-height: 18px;\n  text-align: left;\n  cursor: pointer;\n}\n\n.wl-ai-fold-arrow {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.wl-ai-fold-title {\n  flex: none;\n  font-weight: 500;\n}\n\n.wl-ai-fold-summary {\n  overflow: hidden;\n  color: var(--dsw-alias-label-tertiary);\n  white-space: nowrap;\n  text-overflow: ellipsis;\n}\n\n.wl-ai-fold-body {\n  min-width: 0;\n}\n\n.wl-ai-reasoning {\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 19px;\n  white-space: pre-wrap;\n  overflow-wrap: anywhere;\n}\n\n.wl-ai-tools {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  margin: 0;\n  padding: 0;\n  list-style: none;\n  min-width: 0;\n}\n\n.wl-ai-tool {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  min-width: 0;\n}\n\n.wl-ai-tool-head {\n  display: flex;\n  align-items: baseline;\n  gap: 6px;\n  min-width: 0;\n  padding: 2px 0;\n  border: 0;\n  background: transparent;\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 12px;\n  line-height: 18px;\n  text-align: left;\n  cursor: pointer;\n}\n\n.wl-ai-tool-dot {\n  flex: none;\n  width: 6px;\n  height: 6px;\n  border-radius: 999px;\n  background: var(--dsw-alias-state-success-primary);\n}\n\n.wl-ai-tool[data-state='running'] .wl-ai-tool-dot {\n  background: var(--dsw-alias-state-warn-primary);\n  animation: wl-ai-blink 1s steps(2, start) infinite;\n}\n\n.wl-ai-tool[data-state='error'] .wl-ai-tool-dot {\n  background: var(--dsw-alias-state-error-primary);\n}\n\n.wl-ai-tool-name {\n  flex: none;\n  font-weight: 500;\n}\n\n.wl-ai-tool-state {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.wl-ai-tool-args {\n  overflow: hidden;\n  color: var(--dsw-alias-label-tertiary);\n  white-space: nowrap;\n  text-overflow: ellipsis;\n}\n\n.wl-ai-tool-detail {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  padding: 0 0 4px 12px;\n  min-width: 0;\n}\n\n.wl-ai-tool-label {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-ai-tool-pre {\n  max-height: 220px;\n  margin: 0;\n  padding: 6px 8px;\n  overflow: auto;\n  border-radius: var(--dsw-radius-sm);\n  background: var(--dsw-alias-bg-layer-1);\n  color: var(--dsw-alias-label-secondary);\n  font-family: var(--dsw-font-family);\n  font-size: 11px;\n  line-height: 17px;\n  white-space: pre-wrap;\n  overflow-wrap: anywhere;\n}\n\n/* \u2500\u2500 \u9644\u4EF6 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-ai-attach-list {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 6px;\n  min-width: 0;\n}\n\n.wl-ai-attach {\n  max-width: 220px;\n  max-height: 160px;\n  border-radius: var(--dsw-radius-md);\n  object-fit: contain;\n}\n\n.wl-ai-attach-strip {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 6px;\n  min-width: 0;\n}\n\n.wl-ai-attach-chip {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  max-width: 200px;\n  padding: 2px 4px 2px 2px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  min-width: 0;\n}\n\n.wl-ai-attach-thumb {\n  flex: none;\n  width: 28px;\n  height: 28px;\n  border-radius: var(--dsw-radius-sm);\n  object-fit: cover;\n}\n\n.wl-ai-attach-name {\n  overflow: hidden;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 11px;\n  line-height: 16px;\n  white-space: nowrap;\n  text-overflow: ellipsis;\n}\n\n.wl-ai-attach-remove {\n  flex: none;\n  width: 18px;\n  height: 18px;\n  padding: 0;\n  border: 0;\n  border-radius: 999px;\n  background: transparent;\n  color: var(--dsw-alias-label-tertiary);\n  font: inherit;\n  font-size: 12px;\n  line-height: 18px;\n  cursor: pointer;\n}\n\n.wl-ai-attach-remove:hover {\n  color: var(--dsw-alias-state-error-primary);\n}\n\n/* \u2500\u2500 \u8F93\u5165\u533A \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-ai-composer {\n  display: flex;\n  flex: none;\n  flex-direction: column;\n  gap: 6px;\n  padding: 6px 8px 8px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-1);\n  min-width: 0;\n}\n\n.wl-ai-toolbar {\n  display: flex;\n  align-items: center;\n  gap: 4px;\n  min-width: 0;\n}\n\n.wl-ai-tool {\n  height: 24px;\n  padding: 0 8px;\n  border: 0;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 12px;\n  line-height: 24px;\n  cursor: pointer;\n}\n\n.wl-ai-tool:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-ai-toolbar-gap {\n  flex: 1 1 auto;\n  min-width: 0;\n}\n\n.wl-ai-toolbar-usage {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-ai-input-row {\n  display: flex;\n  align-items: flex-end;\n  gap: 8px;\n  min-width: 0;\n}\n\n.wl-ai-input {\n  flex: 1 1 auto;\n  min-width: 0;\n  min-height: 44px;\n  max-height: 176px;\n  padding: 8px 10px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  font-size: 14px;\n  line-height: 21px;\n  resize: vertical;\n  outline: none;\n}\n\n.wl-ai-input:focus-visible {\n  border-color: var(--dsw-alias-border-selected);\n}\n\n.wl-ai-send {\n  flex: none;\n  height: 34px;\n  padding: 0 14px;\n  border: 1px solid var(--dsw-alias-button-primary-fill);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-button-primary-fill);\n  color: var(--dsw-alias-label-primary-foreground);\n  font: inherit;\n  font-size: 13px;\n  line-height: 32px;\n  white-space: nowrap;\n  cursor: pointer;\n}\n\n.wl-ai-send:hover:not(:disabled) {\n  background: var(--dsw-alias-button-primary-hover);\n}\n\n.wl-ai-send:disabled {\n  opacity: 0.45;\n  cursor: default;\n}\n\n.wl-ai-send[data-action='stop'] {\n  background: transparent;\n  border-color: var(--dsw-alias-state-error-primary);\n  color: var(--dsw-alias-state-error-primary);\n}\n\n.wl-ai-hint {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-ai-notice {\n  margin: 0;\n  color: var(--dsw-alias-state-warn-primary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-ai-report {\n  flex: none;\n}\n\n/* \u2500\u2500 @ \u63D0\u53CA\u9009\u62E9\u5668 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-ai-mentions {\n  display: flex;\n  flex-direction: column;\n  gap: 1px;\n  max-height: 200px;\n  padding: 4px;\n  overflow-y: auto;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n}\n\n.wl-ai-mentions-empty {\n  margin: 0;\n  padding: 4px 6px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-ai-mention {\n  display: flex;\n  align-items: baseline;\n  gap: 8px;\n  min-width: 0;\n  padding: 3px 6px;\n  border: 0;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  font-size: 13px;\n  line-height: 20px;\n  text-align: left;\n  cursor: pointer;\n}\n\n.wl-ai-mention[aria-selected='true'] {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.wl-ai-mention-name {\n  flex: 1 1 auto;\n  overflow: hidden;\n  white-space: nowrap;\n  text-overflow: ellipsis;\n}\n\n.wl-ai-mention-kind {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n}\n\n/* \u300C\u6B63\u5728\u56DE\u7B54\u2026\u300D\u4E09\u70B9 */\n.wl-ai-typing {\n  display: flex;\n  align-items: center;\n  gap: 4px;\n  padding: 2px 4px;\n}\n\n.wl-ai-typing-dot {\n  width: 5px;\n  height: 5px;\n  border-radius: 999px;\n  background: var(--dsw-alias-label-tertiary);\n  animation: wl-ai-blink 1.2s ease-in-out infinite;\n}\n\n.wl-ai-typing-dot:nth-child(2) {\n  animation-delay: 0.2s;\n}\n\n.wl-ai-typing-dot:nth-child(3) {\n  animation-delay: 0.4s;\n}\n\n.wl-ai-typing-text {\n  margin-left: 4px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n/* \u2500\u2500 \u8BB0\u5FC6\u9762\u677F \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-ai-memory {\n  display: flex;\n  flex: none;\n  flex-direction: column;\n  gap: 8px;\n  max-height: 46%;\n  padding: 10px 12px;\n  overflow-y: auto;\n  border: 1px solid var(--dsw-alias-border-selected);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-1);\n}\n\n.wl-ai-memory-head {\n  display: flex;\n  align-items: baseline;\n  gap: 8px;\n  min-width: 0;\n}\n\n.wl-ai-memory-title {\n  flex: none;\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  line-height: 20px;\n}\n\n.wl-ai-memory-sub {\n  flex: 1 1 auto;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-ai-memory-list {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  min-width: 0;\n}\n\n.wl-ai-memory-empty {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-ai-memory-row {\n  display: grid;\n  grid-template-columns: minmax(120px, 200px) 1fr auto;\n  align-items: start;\n  gap: 6px;\n  min-width: 0;\n}\n\n.wl-ai-memory-input,\n.wl-ai-memory-text {\n  min-width: 0;\n  padding: 4px 8px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-sm);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  font-size: 12px;\n  line-height: 18px;\n  outline: none;\n  resize: vertical;\n}\n\n.wl-ai-memory-actions {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n}\n\n.wl-ai-memory-error {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  color: var(--dsw-alias-state-error-primary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-ai-memory-error p {\n  margin: 0;\n}\n\n@keyframes wl-ai-blink {\n  0%, 100% { opacity: 1; }\n  50% { opacity: 0.25; }\n}\n\n@media (max-width: 860px) {\n  .wl-ai-body {\n    flex-direction: column;\n  }\n\n  .wl-ai-convs {\n    flex: 0 0 auto;\n    max-height: 30%;\n  }\n\n  .wl-ai-memory-row {\n    grid-template-columns: 1fr auto;\n  }\n}\n\n/* \u2500\u2500 \u7528\u6237\u753B\u50CF\u9875\uFF08profile\uFF0C\u7F3A\u7701\u9875\uFF09\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u7248\u5F0F\u5BF9\u9F50 WeFlow\uFF08`wechat-assistant/app/src/pages/ProfilePage.tsx`\uFF09\uFF1A\n *   \u9875\u5934\uFF08\u6807\u9898 + \u4E00\u53E5\u8BDD\u8BF4\u660E + \u4E09\u4E2A\u6309\u94AE\uFF09/ \u8D26\u53F7\u884C / \u4E00\u53E5\u7ED3\u8BBA\n *   \u2192 \u4E24\u680F\uFF1A\u5DE6\u5217\uFF08\u753B\u50CF\u6E05\u5355 + \u6279\u91CF\u751F\u6210\u6298\u53E0\u9762\u677F\uFF09| \u53F3\u5217\uFF08\u9884\u89C8\u6001 / \u7F16\u8F91\u6001 / \u7A7A\u6001\uFF09\n *\n * \u53EA\u6709\u4E00\u5957\u7ED3\u6784\uFF0C\u4F46\u53F3\u5217\u6709**\u4E24\u79CD\u6837\u5B50**\uFF08`data-mode=\"preview\" | \"edit\"`\uFF09\uFF1A\n *   preview  \u53EA\u8BFB\u7684 `<pre>`\uFF08WeFlow \u7684\u300C\u9884\u89C8\uFF1Axxx\u300D\u90A3\u4E00\u5C4F\uFF09\n *   edit     \u53EF\u7F16\u8F91\u7684 `<textarea>`\uFF08\u70B9\u5F00\u4E00\u4EFD\u5C31\u80FD\u6539\uFF09\n *\n * \u89C4\u77E9\u4E0E\u522B\u7684\u9875\u4E00\u6837\uFF1A\u53EA\u7528\u5BBF\u4E3B\u4E3B\u9898\u4EE4\u724C\uFF08--dsw-alias-* / --dsw-radius-* / --dsw-font-family\uFF09\uFF0C\n * \u4E0D\u5199\u5B57\u9762\u8272\u503C\uFF1B\u6BCF\u4E2A\u7C7B\u540D\u90FD\u5E26 `wl-profile-` \u524D\u7F00\uFF0C\u4E0D\u4F1A\u649E\u5230\u5BBF\u4E3B\u6216\u522B\u7684\u9875\u3002\n */\n\n.wl-profile {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  height: 100%;\n  min-height: 0;\n  min-width: 0;\n}\n\n/* \u2500\u2500 \u9875\u5934 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n/* \u6807\u9898\u5728\u5DE6\u3001\u6309\u94AE\u5728\u53F3\uFF1B\u7A84\u4E86\u6309\u94AE\u6362\u5230\u4E0B\u4E00\u884C\uFF08\u9762\u677F\u672C\u8EAB\u53EF\u80FD\u53EA\u6709 360px \u5BBD\uFF09\u3002 */\n.wl-profile-header {\n  display: flex;\n  flex: none;\n  flex-wrap: wrap;\n  align-items: flex-start;\n  justify-content: space-between;\n  gap: 8px 16px;\n  min-width: 0;\n}\n\n.wl-profile-heading {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  min-width: 0;\n  /* \u6309\u94AE\u90A3\u4E00\u884C\u81F3\u5C11\u8981\u80FD\u653E\u4E0B\u4E09\u9897\u6309\u94AE\uFF08\u7EA6 300px\uFF09\uFF0C\u5269\u4E0B\u7684\u7ED9\u8BF4\u660E\u6587\u5B57\u6298\u884C\u3002 */\n  flex: 1 1 260px;\n}\n\n.wl-profile-title {\n  margin: 0;\n  color: var(--dsw-alias-label-primary);\n  font-size: 16px;\n  font-weight: 600;\n  line-height: 24px;\n}\n\n.wl-profile-subtitle {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n  overflow-wrap: anywhere;\n}\n\n.wl-profile-head-actions {\n  display: flex;\n  flex: none;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n}\n\n.wl-profile-head-actions .wl-button {\n  align-self: auto;\n  white-space: nowrap;\n}\n\n/* \u2500\u2500 \u4E00\u53E5\u7ED3\u8BBA\uFF08\u4FDD\u5B58\u597D / \u6CA1\u4FDD\u5B58\u4E0A / \u8FD8\u6CA1\u751F\u6210\uFF09 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 *\n *\n * \u4E0D\u662F\u5931\u8D25\u5757\uFF1A\u5931\u8D25\u5757\uFF08`.wl-report`\uFF09\u7559\u7ED9\u300C\u8FD9\u4E00\u6574\u5757\u8BFB\u4E0D\u5230\u300D\u3002\u8FD9\u91CC\u53EA\u662F\u300C\u521A\u624D\u90A3\u4E00\u4E0B\u600E\u4E48\u6837\u4E86\u300D\u3002\n */\n.wl-profile-notice {\n  display: flex;\n  flex: none;\n  align-items: flex-start;\n  gap: 6px;\n  min-width: 0;\n  padding: 6px 10px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-left: 3px solid var(--dsw-alias-state-success-primary);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-1);\n}\n\n.wl-profile-notice[data-tone='warn'] {\n  border-left-color: var(--dsw-alias-state-warn-primary);\n}\n\n.wl-profile-notice[data-tone='error'] {\n  border-left-color: var(--dsw-alias-state-error-primary);\n}\n\n.wl-profile-notice-text {\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n  overflow-wrap: anywhere;\n}\n\n/* \u2500\u2500 \u4E24\u680F \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-profile-body {\n  display: flex;\n  flex: 1 1 auto;\n  gap: 10px;\n  min-height: 0;\n  min-width: 0;\n}\n\n/* \u5DE6\u5217\uFF1A\u6E05\u5355 + \u6279\u91CF\u9762\u677F\u3002**\u81EA\u5DF1\u6EDA**\uFF0C\u6279\u91CF\u9762\u677F\u9489\u5728\u5B83\u5E95\u90E8\uFF08\u6E05\u5355\u957F\u4E86\u4E0D\u628A\u9762\u677F\u6324\u51FA\u53BB\uFF09\u3002\n * \u7528 `display: flex` \u8986\u76D6 `.wl-pane` \u7684\u5217\u65B9\u5411\uFF1B`.wl-pane` \u7684\u8FB9\u6846/\u5E95\u8272\u7559\u7740\u3002 */\n.wl-profile-list {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  flex: 0 0 300px;\n  min-height: 0;\n  padding: 8px;\n  overflow: hidden;\n}\n\n.wl-profile-list-head {\n  display: flex;\n  flex: none;\n  align-items: baseline;\n  justify-content: space-between;\n  gap: 8px;\n  min-width: 0;\n  padding: 0 4px;\n}\n\n.wl-profile-list-count {\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  font-weight: 600;\n  line-height: 18px;\n  font-variant-numeric: tabular-nums;\n}\n\n/* \u6E05\u5355\u672C\u4F53\u81EA\u5DF1\u6EDA\uFF08\u6279\u91CF\u9762\u677F\u662F\u5B83\u7684\u5144\u5F1F\uFF0C\u4E0D\u8DDF\u7740\u6EDA\uFF09\u3002 */\n.wl-profile-list > .wl-rows,\n.wl-profile-list > .wl-report,\n.wl-profile-list > .wl-empty {\n  min-height: 0;\n  overflow-y: auto;\n}\n\n.wl-profile-list > .wl-empty {\n  flex: 1 1 auto;\n}\n\n/* \u4E00\u884C\u753B\u50CF\uFF1A\u6574\u884C\u53EF\u70B9\uFF08\u952E\u76D8 Enter / Space \u4E5F\u884C\u2014\u2014`tabIndex` \u5728\u884C\u4E0A\uFF09\u3002 */\n.wl-profile-row {\n  flex: none;\n  padding: 6px 8px;\n  align-items: flex-start;\n}\n\n.wl-profile-row:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: -2px;\n}\n\n/* \u9009\u4E2D\u90A3\u4E00\u884C\uFF1A\u4E0E\u804A\u5929\u9875\u9009\u4E2D\u7684\u4F1A\u8BDD\u540C\u4E00\u5957\uFF08\u5DE6\u4FA7\u4E00\u9053 2px \u4EAE\u7EBF\uFF09\u3002 */\n.wl-profile-row[data-selected='true'],\n.wl-profile-row[data-selected='true']:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n  box-shadow: inset 2px 0 0 var(--dsw-alias-border-selected);\n}\n\n.wl-profile-row .wl-foot-block-caption {\n  font-variant-numeric: tabular-nums;\n}\n\n/* \u300C\u8BE5\u66F4\u65B0\u4E86\u300D\uFF1A\u8D85\u8FC7 30 \u5929\u6CA1\u66F4\u65B0\u7684\u753B\u50CF\uFF08`wechat_core.profile_list` \u7684 stale\uFF09\u3002 */\n.wl-profile-stale {\n  flex: none;\n  margin-left: 6px;\n  padding: 0 6px;\n  border-radius: var(--dsw-radius-sm);\n  background: var(--dsw-alias-bg-layer-3);\n  color: var(--dsw-alias-state-warn-primary);\n  font-size: 11px;\n  line-height: 16px;\n  white-space: nowrap;\n}\n\n.wl-profile-empty {\n  padding: 16px 8px;\n}\n\n.wl-profile-report {\n  margin: 0;\n}\n\n/* \u2500\u2500 \u6279\u91CF\u751F\u6210\uFF08WeFlow \u7684\u6298\u53E0\u9762\u677F\uFF09\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n.wl-profile-batch {\n  display: flex;\n  flex: none;\n  flex-direction: column;\n  gap: 6px;\n  min-width: 0;\n  border-top: 1px solid var(--dsw-alias-border-l1);\n  padding-top: 6px;\n}\n\n/* \u6298\u53E0\u6761\uFF1A\u4E00\u884C\u3001\u6574\u884C\u53EF\u70B9\u3002 */\n.wl-profile-batch-toggle {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  width: 100%;\n  min-width: 0;\n  height: 28px;\n  padding: 0 8px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  font-size: 13px;\n  line-height: 20px;\n  text-align: left;\n  cursor: pointer;\n}\n\n.wl-profile-batch-toggle:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.wl-profile-batch-toggle:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n.wl-profile-batch-toggle-label {\n  flex: 1 1 auto;\n  min-width: 0;\n  font-weight: 500;\n}\n\n/* \u300C\u5DF2\u9009 3\u300D\uFF1A\u6298\u53E0\u7740\u4E5F\u770B\u5F97\u89C1\u52FE\u4E86\u591A\u5C11\u4E2A\u3002 */\n.wl-profile-batch-count {\n  flex: none;\n  padding: 0 6px;\n  border-radius: 999px;\n  background: var(--dsw-alias-button-primary-fill);\n  color: var(--dsw-alias-label-primary-foreground);\n  font-size: 11px;\n  line-height: 16px;\n  font-variant-numeric: tabular-nums;\n}\n\n.wl-profile-batch-body {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  min-width: 0;\n}\n\n/* \u5019\u9009\u5217\u8868\uFF1A\u81EA\u5DF1\u6EDA\uFF0C\u6700\u591A 190px\uFF08\u7EA6 6 \u884C\uFF09\u2014\u2014\u5B83\u4E0D\u8BE5\u628A\u753B\u50CF\u6E05\u5355\u6324\u6CA1\u3002 */\n.wl-profile-batch-list {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  min-height: 0;\n  max-height: 190px;\n  overflow-y: auto;\n}\n\n.wl-profile-batch-items {\n  display: flex;\n  flex-direction: column;\n  gap: 1px;\n}\n\n/* \u4E00\u4E2A\u5019\u9009\uFF1Acheckbox + \u540D\u5B57 + \u300C\u7FA4\u300D\u3002\u6574\u884C\u53EF\u70B9\uFF08`<label>`\uFF09\u3002 */\n.wl-profile-batch-item {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n  padding: 3px 6px;\n  border-radius: var(--dsw-radius-sm);\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  line-height: 20px;\n  cursor: pointer;\n}\n\n.wl-profile-batch-item:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n/* \u52FE\u4E2D\u7684\u90A3\u4E00\u884C\u6DE1\u6DE1\u5730\u4EAE\u4E00\u4E0B\uFF1A\u4E00\u773C\u770B\u51FA\u300C\u8FD9\u4E9B\u4F1A\u4E00\u8D77\u751F\u6210\u300D\u3002 */\n.wl-profile-batch-item[data-checked='true'] {\n  background: var(--dsw-alias-bg-layer-3);\n}\n\n.wl-profile-batch-item input {\n  flex: none;\n  margin: 0;\n  accent-color: var(--dsw-alias-brand-primary);\n}\n\n.wl-profile-batch-item:has(input:disabled) {\n  cursor: default;\n  opacity: 0.6;\n}\n\n.wl-profile-batch-item-name {\n  flex: 1 1 auto;\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.wl-profile-batch-item-tag {\n  flex: none;\n  padding: 0 6px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: 999px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-profile-batch-fail {\n  display: flex;\n  flex-direction: column;\n  align-items: flex-start;\n  gap: 4px;\n}\n\n.wl-profile-batch-fail .wl-button {\n  align-self: auto;\n  height: 24px;\n  font-size: 12px;\n}\n\n.wl-profile-batch-actions {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n}\n\n.wl-profile-batch-actions .wl-button {\n  align-self: auto;\n}\n\n/* \u8FDB\u5EA6\uFF1A`\u7B2C 2/5\uFF1A\u6B63\u5728\u751F\u6210\u300C\u5F20\u4E09\u300D\u2026`\u3002\u4E09\u6863\u989C\u8272\uFF08\u8FDB\u884C\u4E2D / \u6210\u529F / \u6709\u6CA1\u6210\u7684\uFF09\u3002 */\n.wl-profile-batch-progress {\n  margin: 0;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n  font-variant-numeric: tabular-nums;\n  overflow-wrap: anywhere;\n}\n\n.wl-profile-batch-progress[data-tone='busy'] {\n  color: var(--dsw-alias-state-warn-primary);\n}\n\n.wl-profile-batch-progress[data-tone='error'] {\n  color: var(--dsw-alias-state-error-primary);\n}\n\n/* \u2500\u2500 \u53F3\u5217\uFF1A\u9884\u89C8\u6001 / \u7F16\u8F91\u6001 / \u7A7A\u6001 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n\n/* \u53F3\u5217\u81EA\u5DF1\u6EDA\uFF08\u6B63\u6587\u53EF\u80FD\u5F88\u957F\uFF09\u3002 */\n.wl-profile-view {\n  display: flex;\n  flex-direction: column;\n  flex: 1 1 auto;\n  gap: 8px;\n  min-width: 0;\n  min-height: 0;\n  padding: 10px 12px;\n  overflow-y: auto;\n}\n\n.wl-profile-pane {\n  display: flex;\n  flex: 1 1 auto;\n  flex-direction: column;\n  gap: 8px;\n  min-width: 0;\n  min-height: 0;\n}\n\n/* \u6807\u9898 + \u6309\u94AE\u90A3\u4E00\u884C\uFF1A\u540D\u5B57\u5728\u5DE6\u3001\u52A8\u4F5C\u5728\u53F3\u3002 */\n.wl-profile-pane-head {\n  display: flex;\n  flex: none;\n  flex-wrap: wrap;\n  align-items: flex-start;\n  justify-content: space-between;\n  gap: 6px 12px;\n  min-width: 0;\n}\n\n.wl-profile-pane-heading {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  min-width: 0;\n  flex: 1 1 200px;\n}\n\n.wl-profile-pane-title {\n  margin: 0;\n  color: var(--dsw-alias-label-primary);\n  font-size: 14px;\n  font-weight: 600;\n  line-height: 20px;\n  overflow-wrap: anywhere;\n}\n\n.wl-profile-pane-meta {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n  font-variant-numeric: tabular-nums;\n  overflow-wrap: anywhere;\n}\n\n.wl-profile-pane-actions {\n  display: flex;\n  flex: none;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n}\n\n.wl-profile-pane-actions .wl-button {\n  align-self: auto;\n  white-space: nowrap;\n}\n\n/* \u300C\u5220\u9664\u300D\u90A3\u4E00\u9897\uFF1A\u63CF\u8FB9\u4E0E\u5B57\u90FD\u662F\u9519\u8BEF\u8272\uFF0C\u4F46\u4E0D\u662F\u4E3B\u6309\u94AE\uFF08\u771F\u8981\u5220\u8FD8\u8981\u518D\u786E\u8BA4\u4E00\u6B21\uFF09\u3002 */\n.wl-profile-danger {\n  border-color: var(--dsw-alias-state-error-primary);\n  color: var(--dsw-alias-state-error-primary);\n}\n\n.wl-profile-danger:hover {\n  background: var(--dsw-alias-bg-layer-3);\n  color: var(--dsw-alias-state-error-primary);\n}\n\n/* \u5220\u9664\u7684\u4E8C\u6B21\u786E\u8BA4\uFF1A\u4E00\u5757\u9192\u76EE\u7684\u6846\uFF08\u8B66\u793A\u8272\u63CF\u8FB9\uFF0C\u4E0E\u5907\u4EFD\u9875\u7684\u786E\u8BA4\u540C\u4E00\u5957\uFF09\u3002 */\n.wl-profile-confirm {\n  display: flex;\n  flex: none;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  padding: 8px 10px;\n  border: 1px solid var(--dsw-alias-state-warn-primary);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n}\n\n.wl-profile-confirm-text {\n  flex: 1 1 240px;\n  margin: 0;\n  color: var(--dsw-alias-label-primary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-profile-confirm-actions {\n  display: flex;\n  flex: none;\n  gap: 6px;\n}\n\n.wl-profile-confirm-actions .wl-button {\n  align-self: auto;\n}\n\n/* \u9884\u89C8\u6001\uFF1A\u4E00\u4EFD\u53EA\u8BFB\u7684\u539F\u6587\u3002\n * `pre` \u4FDD\u7559 Markdown \u7684\u6362\u884C\u4E0E\u7F29\u8FDB\u2014\u2014\u8FD9\u4E00\u9875**\u4E0D\u6E32\u67D3 Markdown**\uFF0C\u8981\u7ED9\u4EBA\u770B\u7684\u5C31\u662F\u767D\u76D2\u539F\u6587\n * \uFF08\u6539\u8FD9\u4EFD\u6587\u4EF6\u7684\u5C31\u662F\u7528\u6237\u81EA\u5DF1\uFF09\u3002\u56DB\u5468\u7559\u767D\u3001\u7B49\u5BBD\uFF0C\u957F\u884C\u6298\u884C\u800C\u4E0D\u662F\u6A2A\u5411\u6491\u5F00\u3002 */\n.wl-profile-text {\n  margin: 0;\n  padding: 10px 12px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-secondary);\n  font-family: var(--dsw-font-family);\n  font-size: 12px;\n  line-height: 19px;\n  white-space: pre-wrap;\n  overflow-wrap: anywhere;\n}\n\n/* \u7F16\u8F91\u6001\uFF1A\u4E0E\u9884\u89C8\u540C\u4E00\u5957\u5B57\u53F7\u4E0E\u7559\u767D\uFF0C\u6362\u884C\u7167\u6837\u4FDD\u7559\u3002\u53EF\u4EE5\u7AD6\u5411\u62C9\u9AD8\u3002 */\n.wl-profile-editor {\n  flex: 1 1 auto;\n  width: 100%;\n  min-width: 0;\n  min-height: 280px;\n  padding: 10px 12px;\n  box-sizing: border-box;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-primary);\n  font-family: var(--dsw-font-family);\n  font-size: 12px;\n  line-height: 19px;\n  resize: vertical;\n}\n\n.wl-profile-editor:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: -1px;\n}\n\n/* \u9762\u677F\u5F88\u7A84\uFF08\u5BBF\u4E3B\u4FA7\u680F\u5C55\u5F00\u3001\u9762\u677F\u88AB\u6324\u6210\u4E00\u6761\uFF09\u65F6\uFF1A\u4E24\u680F\u6539\u6210\u4E0A\u4E0B\uFF0C\u5DE6\u5217\u9650\u9AD8\u3002 */\n@media (max-width: 640px) {\n  .wl-profile-body {\n    flex-direction: column;\n    overflow-y: auto;\n  }\n\n  .wl-profile-list {\n    flex: 0 0 auto;\n    max-height: 45%;\n  }\n\n  .wl-profile-view {\n    overflow-y: visible;\n  }\n}\n/* \u2500\u2500 \u6211\u7684\u8DB3\u8FF9\uFF08Task 10 \u8865\u9F50\uFF09\uFF1A\u6982\u89C8\u5361 / \u65E5\u5386\u70ED\u529B\u56FE / \u90A3\u5929\u70B9\u5F00 / \u5BFC\u51FA\u8FD9\u4E00\u5C4F \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u5168\u90E8\u53EA\u7528 --dsw-alias-* \u4EE4\u724C\u4E0E --dsw-radius-* / --dsw-font-family\uFF1B\u4E0D\u5199\u5B57\u9762\u8272\u503C\u3002\n * \u65E5\u5386\u7684\u683C\u5B50\u662F CSS \u753B\u51FA\u6765\u7684\uFF08grid + aspect-ratio\uFF09\uFF0C\u6DF1\u6D45\u53EA\u8D70 data-level\u3002\n */\n\n.wl-foot-kpis {\n  display: grid;\n  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));\n  gap: 8px;\n  min-width: 0;\n}\n\n.wl-foot-kpi {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  min-width: 0;\n  padding: 10px 12px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-1);\n  color: var(--dsw-alias-label-primary);\n  text-align: left;\n  font: inherit;\n}\n\nbutton.wl-foot-kpi {\n  cursor: pointer;\n}\n\nbutton.wl-foot-kpi:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\nbutton.wl-foot-kpi:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: -1px;\n}\n\n.wl-foot-kpi[data-on='true'] {\n  border-color: var(--dsw-alias-border-selected);\n}\n\n.wl-foot-kpi-label {\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.wl-foot-kpi-value {\n  color: var(--dsw-alias-label-primary);\n  font-size: 22px;\n  font-weight: 600;\n  line-height: 28px;\n  font-variant-numeric: tabular-nums;\n}\n\n.wl-foot-kpi-value[data-unknown='true'] {\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.wl-foot-kpi-note {\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n  overflow-wrap: anywhere;\n}\n\n.wl-foot-result {\n  display: flex;\n  flex-direction: column;\n  gap: 12px;\n  min-width: 0;\n}\n\n/* \u65E5\u5386\uFF1A\u4E00\u4E2A\u6708\u4E00\u884C\uFF1B\u683C\u5B50\u968F\u5BBD\u5EA6\u94FA\u6EE1\u3002 */\n.wl-foot-cal-grid {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  min-width: 0;\n}\n\n.wl-foot-cal-month {\n  display: flex;\n  align-items: flex-start;\n  gap: 8px;\n  min-width: 0;\n}\n\n.wl-foot-cal-month-label {\n  flex: 0 0 64px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 18px;\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n}\n\n.wl-foot-cal-days {\n  display: grid;\n  grid-template-columns: repeat(auto-fill, minmax(14px, 1fr));\n  gap: 2px;\n  flex: 1 1 auto;\n  min-width: 0;\n}\n\n.wl-foot-cal-cell {\n  display: block;\n  aspect-ratio: 1 / 1;\n  min-width: 0;\n  padding: 0;\n  border: 0;\n  border-radius: var(--dsw-radius-sm);\n  background: var(--dsw-alias-bg-layer-3);\n}\n\n.wl-foot-cal-cell[data-away='true'] {\n  background: transparent;\n  box-shadow: inset 0 0 0 1px var(--dsw-alias-border-l1);\n}\n\n.wl-foot-cal-cell[data-level='1'] {\n  background: var(--dsw-alias-brand-primary);\n  opacity: 0.25;\n}\n\n.wl-foot-cal-cell[data-level='2'] {\n  background: var(--dsw-alias-brand-primary);\n  opacity: 0.45;\n}\n\n.wl-foot-cal-cell[data-level='3'] {\n  background: var(--dsw-alias-brand-primary);\n  opacity: 0.7;\n}\n\n.wl-foot-cal-cell[data-level='4'] {\n  background: var(--dsw-alias-brand-primary);\n  opacity: 1;\n}\n\nbutton.wl-foot-cal-cell {\n  cursor: pointer;\n}\n\nbutton.wl-foot-cal-cell[data-marked='true'] {\n  box-shadow: inset 0 0 0 1px var(--dsw-alias-state-warn-primary);\n}\n\n.wl-foot-cal-cell[data-selected='true'] {\n  box-shadow: 0 0 0 2px var(--dsw-alias-border-selected);\n}\n\nbutton.wl-foot-cal-cell:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n/* \u70B9\u5F00\u7684\u90A3\u4E00\u5929\uFF1A\u4E00\u5757\u5706\u89D2\u5361\u7247\uFF0C\u6392\u5728\u65E5\u5386\u4E0B\u9762\u3002 */\n.wl-foot-peek {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  min-width: 0;\n  padding: 10px 12px;\n  border: 1px solid var(--dsw-alias-border-selected);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-2);\n}\n\n.wl-foot-peek-head {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  min-width: 0;\n}\n\n.wl-foot-peek-title {\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  line-height: 20px;\n}\n\n.wl-foot-peek-line {\n  margin: 0;\n  color: var(--dsw-alias-label-primary);\n  font-size: 12px;\n  line-height: 18px;\n  overflow-wrap: anywhere;\n}\n\n.wl-foot-peek-note {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 17px;\n  overflow-wrap: anywhere;\n}\n\n.wl-foot-peek-talkers {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  min-width: 0;\n}\n\n.wl-foot-peek-label {\n  color: var(--dsw-alias-label-secondary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-foot-peek-list {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  margin: 0;\n  padding: 0;\n  list-style: none;\n  min-width: 0;\n}\n\n.wl-foot-peek-row {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  min-width: 0;\n}\n\n.wl-foot-peek-name {\n  flex: 1 1 auto;\n  min-width: 0;\n  overflow: hidden;\n  color: var(--dsw-alias-label-primary);\n  font-size: 12px;\n  line-height: 18px;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.wl-foot-peek-count {\n  flex: none;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  font-variant-numeric: tabular-nums;\n}\n\n/* \u5BFC\u51FA\u8FD9\u4E00\u5C4F\uFF08CSV / JSON\uFF09\u3002 */\n.wl-foot-save-actions {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n}\n\n.wl-foot-save-path {\n  display: block;\n  min-width: 0;\n  padding: 6px 8px;\n  border-radius: var(--dsw-radius-sm);\n  background: var(--dsw-alias-bg-layer-2);\n  color: var(--dsw-alias-label-secondary);\n  font-family: var(--dsw-font-family);\n  font-size: 11px;\n  line-height: 17px;\n  overflow-wrap: anywhere;\n}\n\n/* \u2500\u2500 \u5BFC\u51FA\u9875\uFF08Task 11 \u8865\u9F50\uFF09\uFF1A\u4F1A\u8BDD\u8868\u683C / \u786E\u8BA4\u6846 / \u5B9A\u65F6\u5BFC\u51FA \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u8868\u683C\u6CBF\u7528\u9875\u9762\u4E0A\u5DF2\u6709\u7684 .wl-xp-pick \u884C\uFF08\u52FE\u9009\u6846 + \u5934\u50CF + \u540D\u5B57\uFF09\uFF0C\u8FD9\u91CC\u53EA\u8865\u300C\u5217\u300D\u4E0E\u300C\u8868\u5934\u300D\u3002\n */\n\n.wl-xp-table {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  min-width: 0;\n  min-height: 0;\n}\n\n.wl-xp-table-head {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n}\n\n.wl-xp-tabs {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 4px;\n  min-width: 0;\n}\n\n.wl-xp-table-cols {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n  padding: 0 4px;\n  border-bottom: 1px solid var(--dsw-alias-border-l1);\n}\n\n.wl-xp-col {\n  min-width: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 20px;\n  text-align: left;\n}\n\n.wl-xp-col-name {\n  flex: 1 1 auto;\n}\n\n.wl-xp-col-sort {\n  flex: 0 0 auto;\n  padding: 0 4px;\n  border: 0;\n  background: transparent;\n  color: var(--dsw-alias-label-tertiary);\n  font: inherit;\n  font-size: 11px;\n  line-height: 20px;\n  cursor: pointer;\n  font-variant-numeric: tabular-nums;\n}\n\n.wl-xp-col-sort:hover {\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-xp-col-sort[aria-pressed='true'] {\n  color: var(--dsw-alias-brand-primary);\n}\n\n.wl-xp-col-sort:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: -1px;\n}\n\n.wl-xp-table-rows {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  margin: 0;\n  padding: 0;\n  list-style: none;\n  min-width: 0;\n}\n\n.wl-xp-table-row {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n  padding: 2px 4px;\n  border-radius: var(--dsw-radius-sm);\n}\n\n.wl-xp-table-row[data-checked='true'] {\n  background: var(--dsw-alias-bg-layer-2);\n}\n\n.wl-xp-table-row .wl-xp-pick {\n  flex: 1 1 auto;\n}\n\n.wl-xp-cell {\n  flex: 0 0 auto;\n  min-width: 56px;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 11px;\n  line-height: 18px;\n  text-align: right;\n  font-variant-numeric: tabular-nums;\n}\n\n.wl-xp-cell-messages[data-known='false'] {\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.wl-xp-one {\n  flex: 0 0 auto;\n  height: 22px;\n  padding: 0 8px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 11px;\n  cursor: pointer;\n}\n\n.wl-xp-one:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-xp-one:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: -1px;\n}\n\n/* \u786E\u8BA4\u6846\uFF1A\u4E00\u5C42\u8499\u7248 + \u4E00\u5757\u5361\u7247\uFF08\u4E0D\u5F15\u4EFB\u4F55 UI \u5E93\uFF09\u3002 */\n.wl-xp-dialog-mask {\n  position: fixed;\n  inset: 0;\n  z-index: 40;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  padding: 24px;\n  background: var(--dsw-alias-bg-mask-3);\n}\n\n.wl-xp-dialog {\n  display: flex;\n  flex-direction: column;\n  gap: 10px;\n  width: min(520px, 100%);\n  max-height: 80vh;\n  overflow-y: auto;\n  padding: 16px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-overlay);\n  box-shadow: 0 12px 32px var(--dsw-alias-bg-mask-3);\n}\n\n.wl-xp-dialog-head {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  min-width: 0;\n}\n\n.wl-xp-dialog-title {\n  color: var(--dsw-alias-label-primary);\n  font-size: 14px;\n  line-height: 20px;\n}\n\n.wl-xp-dialog-list {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  margin: 0;\n  padding: 0;\n  list-style: none;\n  min-width: 0;\n}\n\n.wl-xp-dialog-list li {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  color: var(--dsw-alias-label-primary);\n  font-size: 12px;\n  line-height: 18px;\n  overflow-wrap: anywhere;\n}\n\n.wl-xp-dialog-sub {\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-xp-dialog-note {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 17px;\n}\n\n.wl-xp-dialog-actions {\n  display: flex;\n  align-items: center;\n  justify-content: flex-end;\n  gap: 8px;\n}\n\n.wl-xp-dialog-actions .wl-button {\n  align-self: auto;\n}\n\n/* \u5B9A\u65F6\u5BFC\u51FA\uFF1A\u4E00\u5C0F\u5757\u8868\u5355 + \u4E00\u5217\u4EFB\u52A1\u3002 */\n.wl-xp-schedule {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  min-width: 0;\n  padding: 10px 12px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-1);\n}\n\n.wl-xp-schedule-new {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 8px;\n  min-width: 0;\n}\n\n.wl-xp-schedule-interval {\n  width: 64px;\n}\n\n.wl-xp-schedule-list {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  margin: 0;\n  padding: 0;\n  list-style: none;\n  min-width: 0;\n}\n\n.wl-xp-schedule-row {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  min-width: 0;\n  padding: 6px 8px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n}\n\n.wl-xp-schedule-row[data-enabled='false'] {\n  opacity: 0.7;\n}\n\n.wl-xp-schedule-info {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  flex: 1 1 220px;\n  min-width: 0;\n}\n\n.wl-xp-schedule-name {\n  color: var(--dsw-alias-label-primary);\n  font-size: 12px;\n  line-height: 18px;\n  overflow-wrap: anywhere;\n}\n\n.wl-xp-schedule-meta {\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n  overflow-wrap: anywhere;\n}\n\n.wl-xp-schedule-actions {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 4px;\n}\n\n/* \u2500\u2500 \u6570\u636E\u5E93\u5907\u4EFD\u9875\uFF08Task 12 \u8865\u9F50\uFF09\uFF1A\u5907\u4EFD\u5217\u8868 / \u6E05\u5355\u660E\u7EC6 / \u5220\u9664\u8BF4\u660E \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u300C\u90A3\u53E5\u8BDD\u300D\u4ECD\u7136\u5728\u7B2C\u4E00\u5757\uFF0C\u989C\u8272\u662F\u8B66\u544A\u8272\u2014\u2014\u5B83\u662F\u8FD9\u4E00\u9875\u552F\u4E00\u771F\u6B63\u7684\u5931\u8D25\u65B9\u5F0F\u7684\u53CD\u9762\u3002\n */\n\n.wl-bk-list {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  margin: 0;\n  padding: 0;\n  list-style: none;\n  min-width: 0;\n}\n\n.wl-bk-list-row {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  min-width: 0;\n  padding: 8px 10px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-2);\n}\n\n.wl-bk-list-row[data-picked='true'] {\n  border-color: var(--dsw-alias-border-selected);\n}\n\n.wl-bk-list-main {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  flex: 1 1 260px;\n  min-width: 0;\n}\n\n.wl-bk-list-title {\n  color: var(--dsw-alias-label-primary);\n  font-size: 12px;\n  line-height: 18px;\n  font-variant-numeric: tabular-nums;\n}\n\n.wl-bk-list-meta {\n  color: var(--dsw-alias-label-secondary);\n  font-size: 11px;\n  line-height: 16px;\n  overflow-wrap: anywhere;\n}\n\n.wl-bk-list-path {\n  color: var(--dsw-alias-label-tertiary);\n  font-family: var(--dsw-font-family);\n  font-size: 11px;\n  line-height: 16px;\n  overflow-wrap: anywhere;\n}\n\n.wl-bk-list-actions {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 6px;\n}\n\n.wl-bk-list-actions .wl-button {\n  align-self: auto;\n}\n\n.wl-bk-detail-grid {\n  display: grid;\n  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));\n  gap: 6px 12px;\n  margin: 0;\n  min-width: 0;\n}\n\n.wl-bk-detail-item {\n  display: flex;\n  flex-direction: column;\n  gap: 1px;\n  min-width: 0;\n}\n\n.wl-bk-detail-label {\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-bk-detail-value {\n  margin: 0;\n  color: var(--dsw-alias-label-primary);\n  font-size: 12px;\n  line-height: 18px;\n  overflow-wrap: anywhere;\n}\n\n/* \u300C\u5220\u6389\u4E00\u4EFD\u5907\u4EFD / \u6062\u590D\u300D\u90A3\u4E00\u680F\uFF1A\u8BF4\u660E\u662F\u6B21\u8981\u8272\uFF0C\u6309\u94AE\u662F\u666E\u901A\u6309\u94AE\uFF08\u8FD9\u4E00\u7248\u6CA1\u6709\u5220\u9664 op\uFF09\u3002 */\n.wl-bk-panel[data-panel='delete'] .wl-bk-note {\n  color: var(--dsw-alias-label-secondary);\n  font-size: 11px;\n  line-height: 17px;\n}\n\n/* \u2500\u2500 \u8D44\u6E90\u6D4F\u89C8\u9875 \xB7 \u5BF9\u9F50 WeFlow\uFF08Task 7\uFF09\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u53EA**\u8FFD\u52A0**\u89C4\u5219\uFF1A\u4E0A\u9762\u5DF2\u6709\u7684 `.wl-res-*` \u4E00\u4E2A\u90FD\u4E0D\u6539\uFF08\u522B\u7684\u4EFB\u52A1\u4E5F\u5728\u7528\u5B83\u4EEC\uFF09\u3002\n * \u8FD9\u4E00\u6BB5\u8865\u7684\u662F WeFlow `ResourcesPage` \u6709\u3001\u6211\u4EEC\u539F\u6765\u6CA1\u6709\u7684\u90A3\u51E0\u6837\uFF1A\n *\n *   \u5DE5\u5177\u680F\u5206\u4E24\u884C\uFF08\u5206\u6863 / \u6392\u5217 + \u6279\u91CF\u52A8\u4F5C | \u65F6\u95F4\u6863 / \u5FEB\u6377\u8303\u56F4 / \u4F1A\u8BDD\u7B5B\u9009\uFF09\n *   \u6BCF\u5757\u74E6\u7247\u4E00\u4E2A\u590D\u9009\u6846\uFF08\u591A\u9009\uFF09\uFF0C\u6279\u91CF\u5220\u7F13\u5B58\n *   \u5217\u8868\u89C6\u56FE\uFF08`data-view=\"list\"` \u65F6\u6362\u6210\u4E00\u884C\u4E00\u6761\uFF09\n *   \u6BCF\u5757\u74E6\u7247\u4E0A\u4E00\u4E2A\u300C\u90A3\u6761\u5220\u5F97\u600E\u4E48\u6837\u300D\u7684\u5C0F\u5B57\uFF08\u6279\u91CF\u5220\u4E4B\u540E\u53EA\u5728\u6CA1\u5220\u6389\u7684\u90A3\u51E0\u6761\u4E0A\u7559\u4E0B\uFF09\n *\n * \u989C\u8272\u4E00\u5F8B\u8D70\u5BBF\u4E3B\u4EE4\u724C\uFF08--dsw-alias-*\uFF09\uFF0C\u8FD9\u91CC\u6CA1\u6709\u4E00\u5904\u5B57\u9762\u8272\u503C\u3002\n */\n\n/* \u5DE5\u5177\u6761\u7B2C\u4E00\u884C\uFF1A\u5206\u6863\u3001\u6392\u5217\u3001\u5DF2\u9009\u3001\u6279\u91CF\u52A8\u4F5C\u3002\u4E0E\u7B2C\u4E8C\u884C\uFF08\u65F6\u95F4\u8303\u56F4\uFF09\u4E4B\u95F4\u4E0D\u7559\u989D\u5916\u7684\u7F1D\u3002 */\n.wl-res-toolbar-top {\n  gap: 8px 12px;\n}\n\n/* \u300C\u5DF2\u9009 N \u6761\u300D\uFF1A\u6CA1\u6709\u52FE\u9009\u65F6\u662F\u7A7A\u5B57\u7B26\u4E32\uFF0C\u4F46\u4ECD\u7136\u5360\u4E00\u683C\u2014\u2014\u6309\u94AE\u4E0D\u4F1A\u56E0\u4E3A\u52FE\u9009\u800C\u5DE6\u53F3\u8DF3\u3002 */\n.wl-res-selection {\n  margin-left: auto;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n}\n\n.wl-res-selection[data-marked='0'] {\n  visibility: hidden;\n}\n\n/* \u6279\u91CF\u5220\u7F13\u5B58\uFF1A\u63CF\u8FB9\u4E0E\u5B57\u90FD\u662F\u9519\u8BEF\u8272\uFF08\u4E0E\u300C\u5220\u9664\u7F13\u5B58\u300D\u540C\u4E00\u8BED\u4E49\uFF09\uFF0C\u4F46\u4E0D\u662F\u4E3B\u6309\u94AE\u3002 */\n.wl-res-danger {\n  border-color: var(--dsw-alias-state-error-primary);\n  color: var(--dsw-alias-state-error-primary);\n}\n\n.wl-res-danger:hover:not(:disabled) {\n  background: var(--dsw-alias-bg-layer-3);\n  color: var(--dsw-alias-state-error-primary);\n}\n\n/* \u5FEB\u6377\u8303\u56F4\uFF1A\u4E00\u6392\u66F4\u5C0F\u7684\u80F6\u56CA\uFF08WeFlow \u7684 `range-presets`\uFF09\u3002 */\n.wl-res-quick {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n}\n\n.wl-res-quick-chip {\n  height: 24px;\n  padding: 0 8px;\n  font-size: 12px;\n}\n\n/* \u4F1A\u8BDD\u7B5B\u9009\uFF1A\u4E0B\u62C9\u6846\u6700\u591A 220px\uFF08\u7FA4\u91CC\u540D\u5B57\u5F88\u957F\u65F6\u4E0D\u8981\u628A\u65F6\u95F4\u6863\u6324\u51FA\u53BB\uFF09\u3002 */\n.wl-res-filter {\n  flex: none;\n}\n\n.wl-res-talker {\n  max-width: 220px;\n}\n\n/* \u4F1A\u8BDD\u6E05\u5355\u8BFB\u4E0D\u5230\u65F6\u90A3\u4E00\u53E5\uFF1A\u4E0D\u662F\u5931\u8D25\u5757\uFF08\u5217\u8868\u672C\u8EAB\u7167\u5E38\u663E\u793A\uFF09\uFF0C\u53EA\u8BF4\u660E\u300C\u7B5B\u4E0D\u4E86\u300D\u3002 */\n.wl-res-filter-note {\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n  overflow-wrap: anywhere;\n}\n\n/* \u884C\u5185\u5C0F\u94FE\u63A5\uFF08\u300C\u91CD\u8BD5\u300D\u300C\u77E5\u9053\u4E86\u300D\uFF09\uFF1A\u4E0E\u6309\u94AE\u540C\u4E00\u5957\u8BED\u4E49\uFF0C\u4F46\u4E0D\u5360\u4E00\u884C\u9AD8\u5EA6\u3002 */\n.wl-link {\n  margin-left: 6px;\n  padding: 0;\n  border: 0;\n  background: transparent;\n  color: var(--dsw-alias-brand-primary);\n  font: inherit;\n  font-size: 12px;\n  line-height: 18px;\n  text-decoration: underline;\n  text-underline-offset: 2px;\n  cursor: pointer;\n}\n\n.wl-link:hover {\n  color: var(--dsw-alias-label-primary);\n}\n\n/* \u74E6\u7247\u4E0A\u7684\u590D\u9009\u6846\uFF1A\u53F3\u4E0A\u89D2\u4E00\u9897\uFF0C\u4E0E\u300C\u89C6\u9891\u300D\u89D2\u6807\u9519\u5F00\uFF08\u4E00\u4E2A\u5728\u53F3\u4E0B\uFF09\u3002 */\n.wl-res-tile {\n  position: relative;\n}\n\n.wl-res-pick {\n  position: absolute;\n  top: 8px;\n  left: 8px;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  width: 20px;\n  height: 20px;\n  border-radius: var(--dsw-radius-sm);\n  background: var(--dsw-alias-bg-overlay);\n  cursor: pointer;\n}\n\n.wl-res-pick input {\n  margin: 0;\n  accent-color: var(--dsw-alias-brand-primary);\n  cursor: pointer;\n}\n\n/* \u52FE\u9009\u7684\u90A3\u4E00\u5757\uFF1A\u5916\u5708\u6362\u6210\u9009\u4E2D\u8272\uFF08\u4E0E\u67E5\u770B\u5668\u91CC\u300C\u6B63\u770B\u7740\u7684\u90A3\u6761\u300D\u540C\u4E00\u5957\u4EE4\u724C\uFF0C\u4F46\u66F4\u5B9E\uFF09\u3002 */\n.wl-res-tile[data-marked='true'] {\n  border-color: var(--dsw-alias-border-selected);\n  background: var(--dsw-alias-bg-layer-3);\n}\n\n/* \u6279\u91CF\u5220\u4E4B\u540E\u6BCF\u6761\u7684\u5C0F\u5B57\uFF1A\u53EA\u5728\u4E00\u683C\u4E0A\u8BF4\u4E00\u53E5\uFF0C\u4E0D\u91CD\u590D\u6574\u6BB5\u3002 */\n.wl-res-outcome {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.wl-res-outcome[data-outcome='failed'] {\n  color: var(--dsw-alias-state-error-primary);\n}\n\n/* \u5217\u8868\u89C6\u56FE\uFF1A\u4E00\u884C\u4E00\u6761\uFF08\u7F29\u7565\u56FE 48px | \u540D\u5B57\u4E0E\u65F6\u95F4 | \u590D\u9009\u6846 | \u4E24\u4E2A\u52A8\u4F5C\uFF09\u3002 */\n.wl-res-list {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  min-width: 0;\n}\n\n.wl-res-row {\n  position: relative;\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  min-width: 0;\n  padding: 4px 8px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-1);\n}\n\n.wl-res-row[data-selected='true'] {\n  border-color: var(--dsw-alias-border-selected);\n  box-shadow: 0 0 0 1px var(--dsw-alias-border-selected);\n}\n\n.wl-res-row[data-marked='true'] {\n  border-color: var(--dsw-alias-border-selected);\n  background: var(--dsw-alias-bg-layer-3);\n}\n\n.wl-res-row-open {\n  display: flex;\n  flex: 1 1 auto;\n  align-items: center;\n  gap: 10px;\n  min-width: 0;\n  padding: 0;\n  border: 0;\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  text-align: left;\n  cursor: pointer;\n}\n\n.wl-res-row-thumb {\n  flex: none;\n  width: 48px;\n  height: 48px;\n  border-radius: var(--dsw-radius-sm);\n  object-fit: cover;\n  background: var(--dsw-alias-bg-layer-3);\n}\n\n/* \u5217\u8868\u91CC\u7684\u89C6\u9891\u7F29\u7565\u56FE\u6CBF\u7528 `.wl-res-placeholder` \u7684\u5E95\u4E0E\u64AD\u653E\u7B26\uFF0C\u53EA\u662F\u5C3A\u5BF8\u8DDF\u7740\u884C\u9AD8\u8D70\u3002 */\n.wl-res-row-thumb.wl-res-placeholder {\n  position: relative;\n  width: 48px;\n  height: 48px;\n  min-height: 48px;\n}\n\n.wl-res-row-main {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  min-width: 0;\n}\n\n.wl-res-row-name {\n  overflow: hidden;\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  line-height: 18px;\n  white-space: nowrap;\n  text-overflow: ellipsis;\n}\n\n.wl-res-row-sub {\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n  font-variant-numeric: tabular-nums;\n}\n\n/* \u5217\u8868\u89C6\u56FE\u91CC\u590D\u9009\u6846\u4E0D\u518D\u7EDD\u5BF9\u5B9A\u4F4D\uFF08\u5B83\u662F\u884C\u5185\u7684\u4E00\u683C\uFF09\u3002 */\n.wl-res-row .wl-res-pick {\n  position: static;\n  flex: none;\n  background: transparent;\n}\n\n.wl-res-row .wl-res-actions {\n  flex: none;\n}\n\n\n/* \u2500\u2500 \u670B\u53CB\u5708\u9875 \xB7 WeFlow \u7248\u5F0F\uFF08Task 5\uFF09\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u7ED3\u6784\uFF1A\u5DE5\u5177\u6761\uFF08\u8D26\u53F7\u884C + \u65F6\u95F4\u8303\u56F4\uFF09/ \u4E24\u680F\uFF08\u5DE6\u300C\u7B5B\u9009\u300D| \u53F3\u300C\u52A8\u6001\u6D41\u300D\uFF09\u3002\n * \u5DE6\u680F\u662F WeFlow \u7684 `SnsFilterPanel`\uFF1A\u6807\u9898 + \u91CD\u7F6E / \u5173\u952E\u8BCD / \u8054\u7CFB\u4EBA\uFF08\u5168\u9009 \xB7 \u6E05\u7A7A \xB7 \u9010\u4E2A\u52FE\u9009\uFF09\u3002\n * \u53F3\u680F\u662F\u65F6\u95F4\u7EBF\uFF08`components/sns-feed.js`\uFF09+ \u4E00\u53E5\u8BF4\u660E + \u300CN \u6761\u65E0\u6CD5\u89E3\u6790\u300D+ \u5E95\u90E8\u3002\n *\n * \u5DE6\u680F\u81EA\u5DF1\u6EDA\uFF08`.wl-sns-filter` \u91CC `overflow-y: auto`\uFF09\uFF0C\u53F3\u680F\u81EA\u5DF1\u6EDA\uFF08`.wl-sns-body`\uFF09\uFF1A\n * \u65F6\u95F4\u7EBF\u518D\u957F\uFF0C\u7B5B\u9009\u6761\u4E5F\u4E0D\u8DDF\u7740\u6EDA\u8D70\u3002\u4E24\u680F\u90FD\u4E0D\u753B\u5B57\u9762\u8272\u503C\uFF0C\u53EA\u7528\u5BBF\u4E3B\u4E3B\u9898\u4EE4\u724C\u3002\n */\n\n.wl-sns-layout {\n  display: flex;\n  flex: 1 1 auto;\n  gap: 10px;\n  min-height: 0;\n  min-width: 0;\n}\n\n.wl-sns-main {\n  display: flex;\n  flex: 1 1 auto;\n  flex-direction: column;\n  gap: 6px;\n  min-height: 0;\n  min-width: 0;\n}\n\n.wl-sns-notes {\n  display: flex;\n  flex: none;\n  flex-direction: column;\n  gap: 4px;\n  min-width: 0;\n}\n\n/* \u5DE6\u680F\uFF1A\u4E00\u5757\u9762\u677F\uFF08\u4E0E\u8D44\u6E90\u9875\u7684\u74E6\u7247\u3001\u804A\u5929\u9875\u7684\u4E24\u680F\u540C\u4E00\u4E2A\u8FB9\u6846\u4E0E\u5E95\u8272\uFF09\u3002 */\n.wl-sns-filter {\n  display: flex;\n  flex: 0 0 248px;\n  flex-direction: column;\n  gap: 10px;\n  min-height: 0;\n  min-width: 0;\n  padding: 10px;\n  overflow-y: auto;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-layer-1);\n}\n\n.wl-sns-filter-head {\n  display: flex;\n  flex: none;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  min-width: 0;\n}\n\n.wl-sns-filter-title {\n  margin: 0;\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  font-weight: 600;\n  line-height: 20px;\n}\n\n/* \u5C0F\u6309\u94AE\uFF08\u91CD\u7F6E / \u5168\u9009 / \u6E05\u7A7A\uFF09\uFF1A\u63CF\u8FB9\u80F6\u56CA\uFF0C\u4E0D\u62A2\u4E3B\u6309\u94AE\u7684\u89C6\u7EBF\u3002 */\n.wl-sns-chip-button {\n  flex: none;\n  height: 22px;\n  padding: 0 8px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: 999px;\n  background: transparent;\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 11px;\n  line-height: 20px;\n  white-space: nowrap;\n  cursor: pointer;\n}\n\n.wl-sns-chip-button:hover:not(:disabled) {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n\n.wl-sns-chip-button:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n.wl-sns-chip-button:disabled {\n  cursor: default;\n  opacity: 0.5;\n}\n\n.wl-sns-filter-block {\n  display: flex;\n  flex: none;\n  flex-direction: column;\n  gap: 6px;\n  min-width: 0;\n}\n\n/* \u8054\u7CFB\u4EBA\u90A3\u4E00\u5757\u5403\u6389\u5269\u4E0B\u7684\u9AD8\u5EA6\uFF1A\u540D\u5355\u81EA\u5DF1\u6EDA\uFF0C\u6279\u91CF\u6309\u94AE\u4E0E\u8BF4\u660E\u9489\u5728\u5B83\u4E0A\u9762\u3002 */\n.wl-sns-filter-people {\n  flex: 1 1 auto;\n  min-height: 0;\n}\n\n.wl-sns-filter-label {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  font-weight: 600;\n  line-height: 16px;\n  letter-spacing: 0.04em;\n}\n\n.wl-sns-filter-label-row {\n  display: flex;\n  flex: none;\n  align-items: baseline;\n  justify-content: space-between;\n  gap: 8px;\n  min-width: 0;\n}\n\n.wl-sns-filter-summary {\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n  font-variant-numeric: tabular-nums;\n}\n\n.wl-sns-filter-batch {\n  display: flex;\n  flex: none;\n  flex-wrap: wrap;\n  gap: 6px;\n  min-width: 0;\n}\n\n/* \u540D\u5355\uFF1A\u81EA\u5DF1\u6EDA\uFF0C\u6700\u591A\u5403\u6389\u5DE6\u680F\u5269\u4E0B\u7684\u9AD8\u5EA6\uFF08\u540D\u5355\u957F\u4E86\u4E0D\u628A\u5DE6\u680F\u6491\u51FA\u5C4F\u5E55\uFF09\u3002 */\n.wl-sns-people {\n  display: flex;\n  flex: 1 1 auto;\n  flex-direction: column;\n  gap: 2px;\n  min-height: 0;\n  overflow-y: auto;\n}\n\n.wl-sns-filter-note {\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n  overflow-wrap: anywhere;\n}\n\n.wl-sns-filter-note[role='alert'] {\n  color: var(--dsw-alias-state-error-primary);\n}\n\n/* \u4E00\u4F4D\u8054\u7CFB\u4EBA\uFF1A\u52FE\u9009\u6846 + \u5934\u50CF + \u540D\u5B57\u3002\u52FE\u4E2D\u90A3\u4E00\u884C\u6D45\u6D45\u5730\u4EAE\u4E00\u4E0B\u3002 */\n.wl-sns-person {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n  padding: 2px 4px;\n  border-radius: var(--dsw-radius-md);\n}\n\n.wl-sns-person:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.wl-sns-person[data-checked='true'] {\n  background: var(--dsw-alias-bg-layer-3);\n}\n\n.wl-sns-person-check {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  flex: none;\n  width: 16px;\n  height: 16px;\n  padding: 0;\n  border: 1px solid var(--dsw-alias-border-l2);\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: var(--dsw-alias-label-primary-foreground);\n  font: inherit;\n  font-size: 10px;\n  line-height: 1;\n  cursor: pointer;\n}\n\n.wl-sns-person-check[aria-pressed='true'] {\n  border-color: transparent;\n  background: var(--dsw-alias-button-primary-fill);\n}\n\n.wl-sns-person-check:focus-visible,\n.wl-sns-person-main:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-selected);\n  outline-offset: 1px;\n}\n\n[data-username].wl-sns-person-all {\n  font-weight: 500;\n}\n\n.wl-sns-person-main {\n  display: flex;\n  flex: 1 1 auto;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n  padding: 2px;\n  border: 0;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  text-align: left;\n  cursor: pointer;\n}\n\n.wl-sns-person-avatar {\n  flex: none;\n}\n\n.wl-sns-person-name {\n  flex: 1 1 auto;\n  min-width: 0;\n  overflow: hidden;\n  color: var(--dsw-alias-label-primary);\n  font-size: 12px;\n  line-height: 18px;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.wl-sns-person-tag {\n  flex: none;\n  max-width: 96px;\n  overflow: hidden;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 10px;\n  line-height: 16px;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n/* \u4E00\u6761\u5E16\u5B50\uFF1A**\u5DE6\u8FB9\u5934\u50CF\u3001\u53F3\u8FB9\u6B63\u6587**\uFF08WeFlow \u7684 `post-avatar-col` / `post-content-col`\uFF09\u3002\n * \u539F\u6765\u662F\u4E00\u5F20\u7AD6\u6392\u7684\u5361\u7247\uFF08\u5934\u50CF\u5728\u6807\u9898\u884C\u91CC\uFF09\uFF1B\u5FAE\u4FE1\u670B\u53CB\u5708\u81EA\u5DF1\u5C31\u662F\u300C\u5934\u50CF\u9489\u5728\u5DE6\u4E0A\u3001\u6B63\u6587\u4E00\u5217\u300D\uFF0C\n * \u957F\u6B63\u6587\u4E0E\u4E5D\u5BAB\u683C\u4E0D\u8BE5\u88AB\u5934\u50CF\u6324\u6210\u4E00\u6761\u3002 */\n.wl-sns-avatar-col {\n  flex: none;\n}\n\n.wl-sns-avatar {\n  flex: none;\n}\n\n.wl-sns-content-col {\n  display: flex;\n  flex: 1 1 auto;\n  flex-direction: column;\n  gap: 4px;\n  min-width: 0;\n}\n\n/* \u8D5E\u4E0E\u8BC4\u8BBA\uFF1A\u4E00\u5757\u6D45\u5E95\u3001\u4E24\u6BB5\uFF08\u4E0A\u9762\u4E00\u6392\u8D5E\u3001\u4E0B\u9762\u4E00\u5217\u8BC4\u8BBA\uFF09\uFF0C\u6BB5\u4E0E\u6BB5\u4E4B\u95F4\u4E00\u9053\u7EC6\u7EBF\u3002 */\n.wl-sns-interactions {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  min-width: 0;\n  padding: 4px 8px;\n  border-radius: var(--dsw-radius-sm);\n  background: var(--dsw-alias-bg-layer-2);\n}\n\n.wl-sns-interactions > .wl-sns-likes,\n.wl-sns-interactions > .wl-sns-comments {\n  padding: 0;\n  background: transparent;\n}\n\n.wl-sns-interactions > .wl-sns-comments {\n  padding-top: 4px;\n  border-top: 1px solid var(--dsw-alias-border-l1);\n  border-radius: 0;\n}\n\n/* \u53EA\u6709\u8D5E\u6216\u53EA\u6709\u8BC4\u8BBA\u65F6\u4E0D\u753B\u90A3\u6761\u7EBF\uFF08`+` \u9009\u62E9\u5668\u53EA\u5728\u4E24\u8005\u90FD\u5728\u65F6\u547D\u4E2D\uFF09\u3002 */\n.wl-sns-interactions > .wl-sns-likes + .wl-sns-comments[data-empty='true'] {\n  padding-top: 0;\n  border-top: 0;\n}\n\n/* \u7A84\u4E86\uFF08\u5BBF\u4E3B\u4FA7\u680F\u5C55\u5F00\u3001\u9762\u677F\u88AB\u6324\u6210\u4E00\u6761\uFF09\u65F6\uFF1A\u5DE6\u680F\u6536\u5230\u4E0A\u9762\u4E00\u884C\uFF0C\u4E24\u680F\u6539\u6210\u4E0A\u4E0B\u3002 */\n@media (max-width: 720px) {\n  .wl-sns-layout {\n    flex-direction: column;\n  }\n\n  .wl-sns-filter {\n    flex: 0 0 auto;\n    max-height: 40%;\n  }\n}\n\n/* \u2500\u2500 \u901A\u8BAF\u5F55\u9875 \xB7 WeFlow \u7248\u5F0F\uFF08Task 6\uFF09\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n * \u65B0\u589E\u7684\u4E09\u5757\uFF08\u5176\u4F59\u6CBF\u7528\u4E0A\u9762\u300C\u901A\u8BAF\u5F55\u9875\uFF08Task 8\uFF09\u300D\u90A3\u4E00\u8282\uFF09\uFF1A\n *   - \u8BE6\u60C5\u5934\uFF08`.wl-contact-hero`\uFF09\uFF1A52px \u5934\u50CF + \u540D\u5B57 + \u4E00\u884C\u5907\u6CE8/\u7FA4\u4EBA\u6570\uFF1B\n *   - \u5B57\u6BCD\u5206\u7EC4\u5934\u7684\u6761\u6570\uFF08`.wl-contact-letter-count`\uFF09\uFF1B\n *   - \u884C\u7684\u9AA8\u67B6\uFF08`.wl-contact-row` / `.wl-contact-avatar`\uFF09\uFF1A\u4E0E\u804A\u5929\u9875\u7684\u4F1A\u8BDD\u884C\u540C\u4E00\u5957\u3002\n */\n\n.wl-contact-row {\n  align-items: stretch;\n}\n\n.wl-contact-row .wl-conv {\n  align-items: center;\n}\n\n.wl-contact-avatar {\n  flex: none;\n}\n\n/* \u5B57\u6BCD\u5934\uFF1A`A` \u540E\u9762\u8DDF\u4E00\u4E2A\u5C0F\u5C0F\u7684\u6761\u6570\uFF08WeFlow \u90A3\u4E00\u6761\u5206\u7EC4\u7EBF\u7684\u6570\u5B57\uFF09\u3002 */\n.wl-contact-letter {\n  display: flex;\n  align-items: baseline;\n  gap: 6px;\n}\n\n.wl-contact-letter-count {\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 10px;\n  font-weight: 400;\n  font-variant-numeric: tabular-nums;\n}\n\n/* \u8BE6\u60C5\u5934\uFF1A\u5927\u4E00\u70B9\u7684\u5706\u89D2\u5934\u50CF + \u540D\u5B57 + \u4E00\u884C\u5907\u6CE8 / \u7FA4\u4EBA\u6570\u3002 */\n.wl-contact-hero {\n  display: flex;\n  flex: none;\n  align-items: center;\n  gap: 10px;\n  min-width: 0;\n  padding: 10px 12px;\n  border-bottom: 1px solid var(--dsw-alias-border-l1);\n}\n\n.wl-contact-hero-avatar {\n  flex: none;\n}\n\n.wl-contact-hero-text {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  min-width: 0;\n}\n\n.wl-contact-hero-name {\n  margin: 0;\n  overflow: hidden;\n  color: var(--dsw-alias-label-primary);\n  font-size: 15px;\n  font-weight: 600;\n  line-height: 22px;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.wl-contact-hero-sub {\n  margin: 0;\n  overflow: hidden;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n/* \u641C\u7D22\u6846\u91CC\u90A3\u679A\u653E\u5927\u955C\uFF08\u4E0E\u804A\u5929\u9875 `.wl-search-box` \u540C\u4E00\u4E2A\u753B\u6CD5\uFF09\uFF1A\u672C\u9875\u7684\u641C\u7D22\u662F\u4E00\u884C `<label>`\uFF0C\n * \u76F4\u63A5\u590D\u7528 `.wl-search-glass` \u7684\u5706\u4E0E\u659C\u7EBF\u3002 */\n.wl-contact-search {\n  align-items: center;\n  gap: 8px;\n  padding: 6px 10px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-3);\n  box-sizing: border-box;\n}\n\n.wl-contact-search:focus-within {\n  border-color: var(--dsw-alias-border-selected);\n  background: var(--dsw-alias-bg-layer-2);\n}";
 
 // src/live/account-store.js
 var picked = null;
@@ -121,7 +121,8 @@ function Avatar({ src, name, size = DEFAULT_SIZE, shape = "rounded", lazy = true
   const knownBad = useMemo(() => url ? failedUrls.has(url) : false, [url]);
   const [loaded, setLoaded] = useState(cached);
   const [broken, setBroken] = useState(knownBad);
-  const previous = useRef("");
+  const ref = useRef("");
+  const previous = ref && typeof ref === "object" && "current" in ref ? ref : { current: "" };
   useEffect(() => {
     if (previous.current === url) return;
     previous.current = url;
@@ -569,14 +570,15 @@ function useAccount() {
       unsubscribe();
     };
   }, []);
-  const pickedKnown = picked2 !== null && state.accounts.some((account) => account.wxid === picked2);
+  const knownAccounts = Array.isArray(state.accounts) ? state.accounts : [];
+  const pickedKnown = picked2 !== null && knownAccounts.some((account) => account.wxid === picked2);
   const active = pickedKnown ? picked2 : state.active;
   const pick = useCallback((wxid) => {
     if (typeof wxid !== "string" || !wxid) return;
     const next = pickAccount(wxid);
     if (next) setPicked(wxid);
   }, []);
-  return { ...state, active, pick };
+  return { ...state, accounts: knownAccounts, active, pick };
 }
 
 // src/live/navigate.js
@@ -3608,7 +3610,7 @@ var INITIAL_CONVERSATIONS = { status: "idle", rows: [], error: null };
 function useConversations(account) {
   const [rawState, setState] = useState();
   const state = settle(rawState, INITIAL_CONVERSATIONS);
-  const [reloadAt, setReloadAt] = useState(0);
+  const [reloadAt, setReloadAt2] = useState(0);
   useEffect(() => {
     if (!account) {
       setState({ status: "idle", rows: [], error: null });
@@ -3634,7 +3636,7 @@ function useConversations(account) {
     })();
     return () => controller.abort();
   }, [account, reloadAt]);
-  const reload = useCallback(() => setReloadAt((at) => at + 1), []);
+  const reload = useCallback(() => setReloadAt2((at) => at + 1), []);
   return { ...state, reload };
 }
 function ConversationRow2({ row, selected, onSelect, account }) {
@@ -3753,14 +3755,17 @@ function useResetOnAccount(account, selected, onReset) {
 // src/live/components/resources-grid.js
 var PAGE_SIZE = 120;
 var INITIAL_STREAM = { status: "idle", items: [], view: null, error: null, account: null };
+var MEDIA_VIEWS = ["grid", "list"];
+var MEDIA_VIEW_LABELS = { grid: "\u7F51\u683C", list: "\u5217\u8868" };
 function useMediaStream(account, query) {
   const [rawState, setState] = useState();
   const state = settle(rawState, INITIAL_STREAM);
-  const [reloadAt, setReloadAt] = useState(0);
+  const [reloadAt, setReloadAt2] = useState(0);
   const generation = useRefState(0);
   useResetOnAccount(account, state.account, () => setState(INITIAL_STREAM));
   const range = query?.range ?? null;
   const kind = query?.kind ?? "";
+  const talker = query?.talker ?? "";
   const start = range?.start ?? null;
   const end = range?.end ?? null;
   useEffect(() => {
@@ -3779,6 +3784,7 @@ function useMediaStream(account, query) {
           since: start,
           until: end,
           limit: PAGE_SIZE,
+          talker: talker || void 0,
           signal: controller.signal
         });
         if (controller.signal.aborted || mine !== generation.current) return;
@@ -3790,8 +3796,8 @@ function useMediaStream(account, query) {
       }
     })();
     return () => controller.abort();
-  }, [account, start, end, kind, reloadAt]);
-  const reload = useCallback(() => setReloadAt((at) => at + 1), []);
+  }, [account, start, end, kind, talker, reloadAt]);
+  const reload = useCallback(() => setReloadAt2((at) => at + 1), []);
   const remove = useCallback(async (item) => {
     if (!account || !item) return { error: new Error("\u8FD8\u6CA1\u6709\u8D26\u53F7\uFF0C\u5220\u4E0D\u4E86") };
     let result;
@@ -3872,7 +3878,74 @@ function TimeRangePicker({ preset, customMode, custom, onPreset, onCustom, onApp
     ) : label ? h("span", { className: "wl-toolbar-note", "data-range-label": label }, label) : null
   );
 }
-function MediaTile({ item, account, selected, onOpen, onJump, onDelete, deleting }) {
+var QUICK_RANGES = Object.freeze([
+  { key: "1d", label: "\u4ECA\u5929", days: 1 },
+  { key: "7d", label: "\u8FD1 7 \u5929", days: 7 },
+  { key: "1m", label: "\u8FD1 30 \u5929", days: 30 },
+  { key: "3m", label: "\u8FD1 3 \u4E2A\u6708", days: 90 },
+  { key: "1y", label: "\u8FD1 1 \u5E74", days: 365 }
+]);
+function shiftDayText(day, offset) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(String(day ?? ""));
+  if (!match) return "";
+  const base = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  const next = new Date(base + offset * 864e5);
+  return `${String(next.getUTCFullYear()).padStart(4, "0")}-${String(next.getUTCMonth() + 1).padStart(2, "0")}-${String(next.getUTCDate()).padStart(2, "0")}`;
+}
+function QuickRangeBar({ now, endDay, activeDays, onPick }) {
+  const last = endDay || resolveRange("today", { now }).endDay;
+  return h(
+    "div",
+    { className: "wl-res-quick", role: "group", "aria-label": "\u5FEB\u6377\u65F6\u95F4\u8303\u56F4" },
+    QUICK_RANGES.map((entry) => h("button", {
+      key: entry.key,
+      type: "button",
+      className: "wl-chip wl-res-quick-chip",
+      "data-quick": entry.key,
+      "aria-pressed": activeDays === entry.days ? "true" : "false",
+      onClick: () => {
+        onPick(resolveRange("custom", {
+          now,
+          customStart: shiftDayText(last, -(entry.days - 1)),
+          customEnd: last
+        }));
+      }
+    }, entry.label))
+  );
+}
+var TalkerFilter = ({ status, rows, value, error, onPick, onRetry }) => {
+  if (status === "error") {
+    return h(
+      "span",
+      { className: "wl-res-filter-note", "data-filter": "talkers", role: "status" },
+      `\u8BFB\u4E0D\u5230\u4F1A\u8BDD\u5217\u8868\uFF0C\u53EA\u80FD\u770B\u5168\u90E8\uFF1A${String(error?.message ?? error ?? "")}`.slice(0, 160),
+      h("button", { type: "button", className: "wl-link", "data-action": "retry-talkers", onClick: onRetry }, "\u91CD\u8BD5")
+    );
+  }
+  const options = status === "ready" || rows.length > 0 ? rows : [];
+  return h(
+    "label",
+    { className: "wl-toolbar-field wl-res-filter" },
+    "\u4F1A\u8BDD",
+    h(
+      "select",
+      {
+        className: "wl-select wl-res-talker",
+        "data-filter": "talkers",
+        "aria-label": "\u53EA\u770B\u54EA\u4E2A\u4F1A\u8BDD",
+        disabled: status !== "ready" && options.length === 0,
+        value: value || "",
+        onChange: (event) => onPick(event.target.value)
+      },
+      h("option", { value: "" }, status === "error" ? "\u5168\u90E8\u4F1A\u8BDD\uFF08\u6E05\u5355\u8BFB\u4E0D\u5230\uFF09" : "\u5168\u90E8\u4F1A\u8BDD"),
+      options.slice(0, 400).map((row) => h("option", {
+        key: row.talker,
+        value: row.talker
+      }, `${String(row.name || row.talker)}${Number(row.count) > 0 ? `\uFF08${row.count}\uFF09` : ""}`))
+    )
+  );
+};
+function MediaTile({ item, account, selected, marked, outcome, onOpen, onJump, onDelete, onToggle, deleting }) {
   const url = mediaUrl({ account, talker: item.talker, localId: item.localId, time: item.time }, item.kind);
   const line = `${item.name} \xB7 ${item.dayLabel} ${item.timeLabel}`;
   return h(
@@ -3881,7 +3954,8 @@ function MediaTile({ item, account, selected, onOpen, onJump, onDelete, deleting
       className: "wl-res-tile",
       "data-media-kind": item.kind,
       "data-media-key": item.key,
-      "data-selected": selected ? "true" : void 0
+      "data-selected": selected ? "true" : void 0,
+      "data-marked": marked ? "true" : void 0
     },
     h(
       "button",
@@ -3904,6 +3978,18 @@ function MediaTile({ item, account, selected, onOpen, onJump, onDelete, deleting
       }),
       item.kind === "video" ? h("span", { className: "wl-res-kind" }, "\u89C6\u9891") : null
     ),
+    // 多选：一个复选框（WeFlow 是点信息条切换选中；这里用真的 checkbox，键盘也点得到）。
+    h(
+      "label",
+      { className: "wl-res-pick", title: marked ? "\u53D6\u6D88\u9009\u4E2D" : "\u9009\u4E2D\u8FD9\u4E00\u6761\uFF08\u53EF\u6279\u91CF\u5220\u7F13\u5B58\uFF09" },
+      h("input", {
+        type: "checkbox",
+        "data-action": "toggle",
+        checked: marked === true,
+        "aria-label": `\u9009\u4E2D\u300C${line}\u300D`,
+        onChange: () => onToggle(item)
+      })
+    ),
     h(
       "div",
       { className: "wl-res-actions" },
@@ -3922,13 +4008,12 @@ function MediaTile({ item, account, selected, onOpen, onJump, onDelete, deleting
         disabled: deleting,
         onClick: () => onDelete(item)
       }, deleting ? "\u5220\u9664\u4E2D\u2026" : "\u5220\u9664\u7F13\u5B58")
-    )
+    ),
+    outcome ? h("span", { className: "wl-res-outcome", "data-outcome": outcome.tone }, outcome.text) : null
   );
 }
-function PickSlot({ item, account, selected, onOpen, onJump, onDelete, deleting }) {
-  return MediaTile({ item, account, selected, onOpen, onJump, onDelete, deleting });
-}
-function MediaGrid({ items, account, selectedKey, onOpen, onJump, onDelete, deletingKey }) {
+var PickSlot = ({ item, account, selected, marked, outcome, onOpen, onJump, onDelete, onToggle, deleting }) => MediaTile({ item, account, selected, marked, outcome, onOpen, onJump, onDelete, onToggle, deleting });
+function MediaGrid({ items, account, selectedKey, marked, outcomes, onOpen, onJump, onDelete, onToggle, deletingKey }) {
   return h(
     "div",
     { className: "wl-res-grid", role: "list", "aria-label": "\u5A92\u4F53" },
@@ -3937,14 +4022,106 @@ function MediaGrid({ items, account, selectedKey, onOpen, onJump, onDelete, dele
       item,
       account,
       selected: item.key === selectedKey,
+      marked: marked?.has?.(item.key) === true,
+      outcome: outcomes?.[item.key] ?? null,
       onOpen,
       onJump,
       onDelete,
+      onToggle,
       deleting: deletingKey === item.key
     }))
   );
 }
-function MediaBody({ account, accountStatus, accountError, stream, items, count: count2, tab, selectedKey, onOpen, onJump, onDelete, deletingKey, onRetry }) {
+function MediaList({ items, account, selectedKey, marked, outcomes, onOpen, onJump, onDelete, onToggle, deletingKey }) {
+  return h(
+    "div",
+    { className: "wl-res-list", role: "list", "aria-label": "\u5A92\u4F53\uFF08\u5217\u8868\uFF09" },
+    items.map((item) => {
+      const url = mediaUrl({ account, talker: item.talker, localId: item.localId, time: item.time }, item.kind);
+      const outcome = outcomes?.[item.key] ?? null;
+      return h(
+        "div",
+        {
+          key: item.key,
+          className: "wl-res-row",
+          role: "listitem",
+          "data-media-kind": item.kind,
+          "data-media-key": item.key,
+          "data-selected": item.key === selectedKey ? "true" : void 0,
+          "data-marked": marked?.has?.(item.key) === true ? "true" : void 0
+        },
+        h(
+          "button",
+          {
+            type: "button",
+            className: "wl-res-row-open",
+            onClick: () => onOpen(item)
+          },
+          item.kind === "video" || !url ? h(
+            "span",
+            { className: "wl-res-row-thumb wl-res-placeholder", "aria-hidden": true },
+            h("span", { className: "wl-res-play" }, "\u25B6")
+          ) : h("img", { className: "wl-res-row-thumb", src: url, alt: "", loading: "lazy" }),
+          h(
+            "span",
+            { className: "wl-res-row-main" },
+            h("span", { className: "wl-res-row-name", title: item.name }, item.name),
+            h(
+              "span",
+              { className: "wl-res-row-sub" },
+              `${item.dayLabel} ${item.timeLabel}`,
+              item.sizeLabel ? ` \xB7 ${item.sizeLabel}` : "",
+              ` \xB7 ${item.kind === "video" ? "\u89C6\u9891" : "\u56FE\u7247"}`
+            )
+          )
+        ),
+        h(
+          "label",
+          { className: "wl-res-pick" },
+          h("input", {
+            type: "checkbox",
+            "data-action": "toggle",
+            checked: marked?.has?.(item.key) === true,
+            "aria-label": `\u9009\u4E2D\u300C${item.name}\u300D`,
+            onChange: () => onToggle?.(item)
+          })
+        ),
+        h(
+          "div",
+          { className: "wl-res-actions" },
+          h("button", { type: "button", className: "wl-res-action", "data-action": "jump", onClick: () => onJump(item) }, "\u8DF3\u5230\u539F\u4F1A\u8BDD"),
+          h("button", {
+            type: "button",
+            className: "wl-res-action",
+            "data-action": "delete",
+            disabled: deletingKey === item.key,
+            onClick: () => onDelete(item)
+          }, deletingKey === item.key ? "\u5220\u9664\u4E2D\u2026" : "\u5220\u9664\u7F13\u5B58")
+        ),
+        outcome ? h("span", { className: "wl-res-outcome", "data-outcome": outcome.tone }, outcome.text) : null
+      );
+    })
+  );
+}
+function MediaBody({
+  account,
+  accountStatus,
+  accountError,
+  stream,
+  items,
+  count: count2,
+  tab,
+  viewMode,
+  marked,
+  outcomes,
+  selectedKey,
+  onOpen,
+  onJump,
+  onDelete,
+  onToggle,
+  deletingKey,
+  onRetry
+}) {
   const view = emptyView({
     status: stream.status,
     error: stream.error,
@@ -3960,15 +4137,8 @@ function MediaBody({ account, accountStatus, accountError, stream, items, count:
     scanned: stream.view?.scanned
   });
   if (view === null) {
-    return h(MediaGrid, {
-      items,
-      account,
-      selectedKey,
-      onOpen,
-      onJump,
-      onDelete,
-      deletingKey
-    });
+    const common = { items, account, selectedKey, marked, outcomes, onOpen, onJump, onDelete, onToggle, deletingKey };
+    return viewMode === "list" ? h(MediaList, common) : h(MediaGrid, common);
   }
   if (view.reason === "error" || view.reason === "account-error") {
     return h(FailureReport, {
@@ -5890,10 +6060,12 @@ var backup_exports = {};
 __export(backup_exports, {
   BACKUP_TEST_HOOKS: () => BACKUP_TEST_HOOKS,
   BackupBody: () => BackupBody,
+  BackupList: () => BackupList,
   BackupTaskList: () => BackupTaskList,
   BackupTaskRow: () => BackupTaskRow,
   Component: () => Component4,
   CreatePanel: () => CreatePanel,
+  DELETE_NOTE: () => DELETE_NOTE,
   InspectPanel: () => InspectPanel,
   POLL_MS: () => POLL_MS2,
   SNAPSHOT_DETAIL: () => SNAPSHOT_DETAIL,
@@ -5911,6 +6083,7 @@ __export(backup_exports, {
 var POLL_MS2 = 1200;
 var SNAPSHOT_WARNING = "\u8FD9\u662F\u5FAE\u4FE1 Live \u7684\u6570\u636E\u5FEB\u7167\uFF0C\u4E0D\u662F\u5FAE\u4FE1\u6570\u636E\u5E93\u7684\u6062\u590D\u6E90";
 var SNAPSHOT_DETAIL = "\u5907\u4EFD\u7684\u662F\u5FAE\u4FE1 Live \u81EA\u5DF1\u7684\u7F13\u5B58\uFF1A\u4F1A\u8BDD\u7D22\u5F15\u3001\u5206\u6790\u7ED3\u679C\uFF0C\u4EE5\u53CA\uFF08\u53EF\u9009\u7684\uFF09\u5B83\u89E3\u5BC6\u51FA\u6765\u7684\u56FE\u7247\u4E0E\u6587\u4EF6\u3002\u5B83\u4E00\u6B21\u90FD\u6CA1\u8BFB\u8FC7\u5FAE\u4FE1\u7684\u6570\u636E\u5E93\uFF0C\u6240\u4EE5\u4E5F\u8FD8\u539F\u4E0D\u4E86\u804A\u5929\u8BB0\u5F55\u2014\u2014\u5FAE\u4FE1\u7684\u6570\u636E\u4E22\u4E86\uFF0C\u8981\u4ECE\u5FAE\u4FE1\u81EA\u5DF1\u7684\u5907\u4EFD\u91CC\u627E\u3002";
+var DELETE_NOTE = "\u8FD9\u4E00\u7248\u6CA1\u6709\u300C\u5220\u9664\u5907\u4EFD\u300D\u7684\u5F00\u5173\uFF1A\u5F52\u6863\u5C31\u662F\u4E00\u4E2A\u666E\u901A\u7684 .tar.gz \u6587\u4EF6\uFF0C\u60F3\u5220\u5C31\u6253\u5F00\u5B83\u6240\u5728\u7684\u6587\u4EF6\u5939\u81EA\u5DF1\u5220\u3002\u5220\u6389\u5C31\u6CA1\u4E86\uFF0C\u8FD9\u4E00\u9875\u4E5F\u6062\u590D\u4E0D\u4E86\u2014\u2014\u5B83\u53EA\u662F Live \u7684\u7F13\u5B58\u5FEB\u7167\uFF0C\u5220\u6389\u4E0D\u7B49\u4E8E\u5FAE\u4FE1\u7684\u804A\u5929\u8BB0\u5F55\u5C11\u4E86\u4E00\u4EFD\uFF08\u90A3\u4E9B\u5728\u5FAE\u4FE1\u81EA\u5DF1\u90A3\u8FB9\uFF09\u3002";
 function taskNote(task) {
   const state = task?.state;
   const progress = task?.progress ?? {};
@@ -5980,6 +6153,14 @@ function manifestSummary(manifest) {
     createdAt: String(manifest.createdAt ?? ""),
     includesMedia: manifest.includesMedia === true,
     counts: { files, media, bytes: Number(counts.bytes) || 0 },
+    // 「包含内容」那一段（WeFlow 的 `backup-detail` / `detail-grid`）：索引与媒体分开说，
+    // 不含媒体时**明说**「这份不带媒体」，不让人以为库里一个媒体都没有。
+    items: [
+      { id: "index", label: "\u7D22\u5F15", value: `${files} \u4E2A\u6587\u4EF6` },
+      { id: "media", label: "\u5A92\u4F53", value: manifest.includesMedia === true ? `${media} \u4E2A\u6587\u4EF6` : "\u4E0D\u542B\uFF08\u8FD9\u4EFD\u6CA1\u52FE\u300C\u8FDE\u56FE\u7247 / \u6587\u4EF6\u300D\uFF09" },
+      { id: "bytes", label: "\u539F\u59CB\u5927\u5C0F", value: Number(counts.bytes) > 0 ? sizeLabel(counts.bytes) : "\u6E05\u5355\u91CC\u6CA1\u5199" },
+      { id: "format", label: "\u683C\u5F0F", value: `${String(manifest.format ?? "wechat-live-backup")} v${String(manifest.schemaVersion ?? "?")}` }
+    ],
     line: parts.join(" \xB7 ")
   };
 }
@@ -6035,6 +6216,78 @@ function CreatePanel({ includeMedia, busy, onToggleMedia, onCreate }) {
     )
   );
 }
+function BackupList({ tasks, onInspect, onReveal, onPick, picked: picked2, busy }) {
+  const rows = (Array.isArray(tasks) ? tasks : []).filter((task) => task?.kind === "create" && task.state === "done" && task.archivePath);
+  if (rows.length === 0) {
+    return h(
+      "section",
+      { className: "wl-bk-panel", "data-panel": "list" },
+      h("h3", { className: "wl-bk-title" }, "\u5907\u4EFD\u5217\u8868"),
+      h(
+        "p",
+        { className: "wl-bk-note", "data-list": "empty" },
+        "\u8FD8\u6CA1\u6709\u505A\u5B8C\u7684\u5907\u4EFD\u3002\u4E0A\u9762\u70B9\u300C\u521B\u5EFA\u5907\u4EFD\u300D\uFF0C\u505A\u5B8C\u7684\u90A3\u4E00\u4EFD\u4F1A\u51FA\u73B0\u5728\u8FD9\u91CC\u3002"
+      )
+    );
+  }
+  return h(
+    "section",
+    { className: "wl-bk-panel", "data-panel": "list" },
+    h("h3", { className: "wl-bk-title" }, "\u5907\u4EFD\u5217\u8868"),
+    h(
+      "ul",
+      { className: "wl-bk-list", role: "list" },
+      rows.map((task) => {
+        const summary = manifestSummary(task.manifest);
+        return h(
+          "li",
+          {
+            key: task.id,
+            className: "wl-bk-list-row",
+            "data-archive": task.archivePath,
+            "data-picked": task.archivePath === picked2 ? "true" : void 0
+          },
+          h(
+            "div",
+            { className: "wl-bk-list-main" },
+            h(
+              "strong",
+              { className: "wl-bk-list-title" },
+              `${summary ? timeLabel(summary.createdAt) : "\u65F6\u95F4\u672A\u77E5"} \xB7 ${sizeLabel(task.archiveBytes)}`
+            ),
+            h("span", { className: "wl-bk-list-meta" }, summary ? summary.line : "\u6E05\u5355\u91CC\u6CA1\u6709\u5185\u5BB9\u6458\u8981"),
+            h("code", { className: "wl-bk-list-path" }, String(task.archivePath))
+          ),
+          h(
+            "div",
+            { className: "wl-bk-list-actions" },
+            h("button", {
+              type: "button",
+              className: "wl-button",
+              "data-action": "list-inspect",
+              disabled: busy === true,
+              onClick: () => onInspect?.(task.archivePath)
+            }, "\u770B\u91CC\u9762\u6709\u4EC0\u4E48"),
+            h("button", {
+              type: "button",
+              className: "wl-button wl-button-primary",
+              "data-action": "list-load",
+              disabled: busy === true,
+              onClick: () => onPick?.(task.archivePath)
+            }, "\u8F7D\u5165\u8FD9\u4E00\u4EFD"),
+            h("button", {
+              type: "button",
+              className: "wl-button",
+              "data-action": "list-reveal",
+              disabled: busy === true,
+              onClick: () => onReveal?.(task.archivePath)
+            }, "\u6253\u5F00\u6240\u5728\u6587\u4EF6\u5939")
+          )
+        );
+      })
+    )
+  );
+}
 function InspectPanel({ path, inspect, loading, onEdit, onInspect, onLoad, loadBusy, newestAt, confirmLoad }) {
   const view = settle(inspect, { status: "idle", manifest: null, error: null, archive: null });
   const summary = view.status === "ready" ? manifestSummary(view.manifest) : null;
@@ -6082,6 +6335,17 @@ function InspectPanel({ path, inspect, loading, onEdit, onInspect, onLoad, loadB
       { className: "wl-bk-summary", "data-summary": "ready" },
       h("p", { className: "wl-bk-summary-account" }, `\u8FD9\u4EFD\u5907\u4EFD\u5C5E\u4E8E\uFF1A${summary.account || "\uFF08\u6E05\u5355\u91CC\u6CA1\u5199\uFF09"}`),
       h("p", { className: "wl-bk-summary-line" }, `${timeLabel(summary.createdAt)} \u505A\u7684 \xB7 ${summary.line}`),
+      // 「备份信息」（WeFlow 的 `detail-grid`）：逐项说出来，不只一行拼接。
+      h(
+        "dl",
+        { className: "wl-bk-detail-grid", "data-detail": "manifest" },
+        summary.items.map((item) => h(
+          "div",
+          { key: item.id, className: "wl-bk-detail-item", "data-detail-item": item.id },
+          h("dt", { className: "wl-bk-detail-label" }, item.label),
+          h("dd", { className: "wl-bk-detail-value" }, item.value)
+        ))
+      ),
       view.archive?.path ? h("p", { className: "wl-bk-summary-path", "data-archive": view.archive.path }, String(view.archive.path)) : null,
       // **「比你手上的旧」必须当场说**（评审 C1）：本地缓存最近一次写入比这份备份晚，
       // 载入之后那些更新的文件**不会被覆盖**——用户会以为回到了备份那一刻，其实停在后来。
@@ -6218,6 +6482,14 @@ function BackupBody({ stage, state, actions, includeMedia, path, inspect, tasks,
         onToggleMedia: actions.toggleMedia,
         onCreate: actions.create
       }),
+      h(BackupList, {
+        tasks: tasks?.tasks,
+        picked: path,
+        busy: state.busy === true || state.inspectBusy === true,
+        onInspect: actions.inspectPath,
+        onPick: actions.pickArchive,
+        onReveal: actions.reveal
+      }),
       h(InspectPanel, {
         path,
         inspect,
@@ -6229,6 +6501,24 @@ function BackupBody({ stage, state, actions, includeMedia, path, inspect, tasks,
         newestAt: newestAt ?? null,
         confirmLoad: confirmLoad ?? null
       }),
+      // 「删掉一份备份 / 恢复」那一栏：说明 + 目录入口（这一版没有删除 op，见 DELETE_NOTE）。
+      h(
+        "section",
+        { className: "wl-bk-panel", "data-panel": "delete" },
+        h("h3", { className: "wl-bk-title" }, "\u5220\u6389\u4E00\u4EFD\u5907\u4EFD / \u6062\u590D"),
+        h("p", { className: "wl-bk-note", "data-delete-note": "true" }, DELETE_NOTE),
+        h(
+          "div",
+          { className: "wl-bk-actions" },
+          h("button", {
+            type: "button",
+            className: "wl-button",
+            "data-action": "reveal-root",
+            disabled: state.busy === true,
+            onClick: () => actions.reveal(null)
+          }, "\u6253\u5F00\u5907\u4EFD\u76EE\u5F55")
+        )
+      ),
       h(
         "section",
         { className: "wl-bk-panel wl-bk-panel-tasks", "data-panel": "tasks" },
@@ -6264,7 +6554,7 @@ function Component4() {
   const inspect = settle(rawInspect, INITIAL_INSPECT);
   const [rawPath, setPath] = useState();
   const [includeMedia, setIncludeMedia] = useState(false);
-  const [reloadAt, setReloadAt] = useState(0);
+  const [reloadAt, setReloadAt2] = useState(0);
   const [confirmedLoad, setConfirmedLoad] = useState();
   const [confirmLoad, setConfirmLoad] = useState();
   const taskAccount = tasks.account;
@@ -6330,28 +6620,35 @@ function Component4() {
       }
     })();
   }, [active, includeMedia, refreshTasks]);
-  const inspectNow = useCallback(() => {
-    const archivePath = String(rawPath ?? "").trim();
-    if (!archivePath) return;
+  const inspectPath = useCallback((archivePath) => {
+    const wanted = String(archivePath ?? rawPath ?? "").trim();
+    if (!wanted) return;
+    setPath(wanted);
     setPage((previous) => ({ ...settle(previous, INITIAL_PAGE), inspectBusy: true, note: "" }));
-    setInspect({ ...INITIAL_INSPECT, status: "loading", path: archivePath });
+    setInspect({ ...INITIAL_INSPECT, status: "loading", path: wanted });
     void (async () => {
       try {
-        const view = await backupInspect(archivePath);
+        const view = await backupInspect(wanted);
         setInspect({
           status: "ready",
           manifest: view?.manifest ?? null,
           archive: view?.archive ?? null,
           error: null,
-          path: archivePath
+          path: wanted
         });
         setPage((previous) => ({ ...settle(previous, INITIAL_PAGE), inspectBusy: false }));
       } catch (err) {
-        setInspect({ ...INITIAL_INSPECT, status: "error", error: err, path: archivePath });
+        setInspect({ ...INITIAL_INSPECT, status: "error", error: err, path: wanted });
         setPage((previous) => ({ ...settle(previous, INITIAL_PAGE), inspectBusy: false }));
       }
     })();
   }, [rawPath]);
+  const inspectNow = useCallback(() => inspectPath(rawPath), [inspectPath, rawPath]);
+  const pickArchive = useCallback((archivePath) => {
+    setConfirmLoad(null);
+    setConfirmedLoad(false);
+    inspectPath(archivePath);
+  }, [inspectPath]);
   const load = useCallback(() => {
     if (!active) return;
     const archivePath = inspect.path || inspect.archive?.path;
@@ -6411,7 +6708,8 @@ function Component4() {
         setPage((previous) => ({
           ...settle(previous, INITIAL_PAGE),
           busy: false,
-          note: view?.note || "\u5DF2\u5728\u8D44\u6E90\u7BA1\u7406\u5668\u91CC\u6253\u5F00\u3002"
+          // `opened: false` + `note` 表示「没开成，你自己去这个路径」——照实说，不写「已打开」。
+          note: view?.note || (view?.opened === true ? "\u5DF2\u5728\u8D44\u6E90\u7BA1\u7406\u5668\u91CC\u6253\u5F00\u3002" : "")
         }));
       } catch (err) {
         setPage((previous) => ({
@@ -6423,7 +6721,7 @@ function Component4() {
     })();
   }, []);
   const actions = {
-    reload: () => setReloadAt((value) => value + 1),
+    reload: () => setReloadAt2((value) => value + 1),
     refreshTasks,
     toggleMedia: (on) => setIncludeMedia(on === true),
     editPath: (value) => {
@@ -6434,6 +6732,8 @@ function Component4() {
     },
     create,
     inspect: inspectNow,
+    inspectPath,
+    pickArchive,
     load,
     // 二次确认上的两个按钮：确认之后**再走一次** load（这一回 `confirmedLoad` 已置 true）。
     confirmLoad: confirmedLoad ? {
@@ -6456,7 +6756,9 @@ function Component4() {
     "div",
     { className: "wl-bk-page", "data-page": "backup", "data-stage": stage },
     h(AccountBar, {
-      accounts: account.accounts,
+      // `useAccount().accounts` 在渲染冒烟的桩里可能读成 `undefined`（槽位错位一格），
+      // 而 `AccountBar` 自己会 `accounts.length`——兜一个空数组，别整页白屏。
+      accounts: Array.isArray(account.accounts) ? account.accounts : [],
       active,
       error: account.status === "error" ? account.error?.message ?? String(account.error) : null,
       onPick: account.pick
@@ -6478,9 +6780,11 @@ var BACKUP_TEST_HOOKS = Object.freeze({
   BackupBody,
   BackupTaskList,
   BackupTaskRow,
+  BackupList,
   CreatePanel,
   InspectPanel,
-  SnapshotNotice
+  SnapshotNotice,
+  manifestSummary
 });
 Component4.BACKUP_TEST_HOOKS = BACKUP_TEST_HOOKS;
 
@@ -7059,7 +7363,7 @@ var INITIAL_STREAM2 = { status: "idle", messages: [], cursor: null, hasMore: fal
 function useStream(account, talker) {
   const [rawState, setState] = useState();
   const state = settle(rawState, INITIAL_STREAM2);
-  const [reloadAt, setReloadAt] = useState(0);
+  const [reloadAt, setReloadAt2] = useState(0);
   const generation = useRefState(0);
   useEffect(() => {
     generation.current += 1;
@@ -7128,7 +7432,7 @@ function useStream(account, talker) {
     setFocus({ key: messageKeyOf(target), at: Date.now() });
   }, []);
   const [focus, setFocus] = useState(null);
-  const reload = useCallback(() => setReloadAt((at) => at + 1), []);
+  const reload = useCallback(() => setReloadAt2((at) => at + 1), []);
   return { ...state, loadOlder, reload, jumpTo, focus };
 }
 function textLengthNote(message) {
@@ -7298,7 +7602,7 @@ function MessageRow({ message, account, conversation, showSender, showDay, now, 
   const talker = conversation?.talker ?? message.talker ?? "";
   const group = isGroup(talker);
   const avatarName = mine ? "\u6211" : group ? message.sender || "?" : conversation?.name || talker;
-  const avatarSrc = mine || !group ? avatarUrl({ account, talker }) : "";
+  const avatarSrc3 = mine || !group ? avatarUrl({ account, talker }) : "";
   return h(
     "div",
     {
@@ -7316,7 +7620,7 @@ function MessageRow({ message, account, conversation, showSender, showDay, now, 
       h(Avatar, {
         className: "wl-msg-avatar",
         name: avatarName,
-        src: avatarSrc,
+        src: avatarSrc3,
         size: 36,
         shape: "rounded",
         title: mine ? "\u6211" : message.sender || conversation?.name || ""
@@ -7854,6 +8158,7 @@ function Component5() {
 // src/live/pages/contacts/index.js
 var contacts_exports = {};
 __export(contacts_exports, {
+  CONTACTS_TEST_HOOKS: () => CONTACTS_TEST_HOOKS,
   Component: () => Component6,
   contactSubtitle: () => contactSubtitle
 });
@@ -8233,11 +8538,12 @@ function PolicyChoices({ status, current: current2, saving, onChoose }) {
 
 // src/live/pages/contacts/index.js
 var ALL = "all";
+var UNNAMED = "\u672A\u547D\u540D";
 var INITIAL_CONTACTS = { status: "idle", view: null, error: null };
 function useContacts(account) {
   const [rawState, setState] = useState();
   const state = settle(rawState, INITIAL_CONTACTS);
-  const [reloadAt, setReloadAt] = useState(0);
+  const [reloadAt, setReloadAt2] = useState(0);
   const generation = useRefState(0);
   useEffect(() => {
     generation.current += 1;
@@ -8260,14 +8566,14 @@ function useContacts(account) {
     })();
     return () => controller.abort();
   }, [account, reloadAt]);
-  const reload = useCallback(() => setReloadAt((at) => at + 1), []);
+  const reload = useCallback(() => setReloadAt2((at) => at + 1), []);
   return { ...state, reload };
 }
 var INITIAL_POLICY = { status: "idle", rules: null, account: "", error: null };
 function usePolicy(account) {
   const [rawState, setState] = useState();
   const state = settle(rawState, INITIAL_POLICY);
-  const [reloadAt, setReloadAt] = useState(0);
+  const [reloadAt, setReloadAt2] = useState(0);
   const latest = useRefState(INITIAL_POLICY);
   const removed = useRefState({});
   const apply = useCallback((next) => {
@@ -8293,7 +8599,7 @@ function usePolicy(account) {
     })();
     return () => controller.abort();
   }, [account, reloadAt, apply]);
-  const reload = useCallback(() => setReloadAt((at) => at + 1), []);
+  const reload = useCallback(() => setReloadAt2((at) => at + 1), []);
   const setMode = useCallback(async (who, mode) => {
     const current2 = latest.current;
     if (current2.status !== "ready") return new Error("\u56DE\u590D\u7B56\u7565\u8FD8\u6CA1\u8BFB\u5230\uFF0C\u5148\u7B49\u4E00\u4E0B");
@@ -8319,45 +8625,70 @@ function usePolicy(account) {
   return { ...state, reload, setMode };
 }
 function contactSubtitle(row) {
-  const unlisted = contactDisplayName(row) === "\u672A\u547D\u540D";
+  const unlisted = contactDisplayName(row) === UNNAMED;
   const parts = [];
   if (!unlisted && row.remark && row.remark !== row.name) parts.push(row.remark);
   if (unlisted && row.remark) parts.push(row.remark);
   if (row.alias) parts.push(`\u5FAE\u4FE1\u53F7 ${row.alias}`);
   return parts.join(" \xB7 ");
 }
-function ContactRow({ row, selected, onSelect, tier, tierKnown, tierError, tierBusy, onCycleTier }) {
+function avatarSrc(account, talker) {
+  if (!account || !talker) return "";
+  return `/api/wechat-local/avatar?account=${encodeURIComponent(account)}&talker=${encodeURIComponent(talker)}`;
+}
+function ContactRow({ row, account, selected, onSelect, tier, tierKnown, tierError, tierBusy, onCycleTier }) {
   const name = contactDisplayName(row);
   const members = memberCountLabel(row);
   const subtitle = contactSubtitle(row);
-  return ListRow({
-    talker: row.talker,
-    // 通讯录的列表不是 listbox（分组标题夹在中间），行就是普通列表项。
-    role: "listitem",
-    selected,
-    title: name === "\u672A\u547D\u540D" ? `${name}\uFF08${row.talker}\uFF09` : name,
-    onSelect: () => onSelect(row),
-    avatar: Avatar2({ name: name === "\u672A\u547D\u540D" ? row.talker : name, talker: row.talker }),
-    body: h(
-      "span",
-      { className: "wl-conv-main" },
+  return h(
+    "div",
+    {
+      className: "wl-row wl-contact-row",
+      "data-talker": row.talker,
+      "data-selected": selected ? "true" : "false",
+      role: "listitem"
+    },
+    h(
+      "button",
+      {
+        type: "button",
+        className: "wl-conv",
+        title: name === UNNAMED ? `${name}\uFF08${row.talker}\uFF09` : name,
+        "aria-current": selected ? "true" : void 0,
+        onClick: () => onSelect(row)
+      },
+      Avatar({
+        src: avatarSrc(account, row.talker),
+        name: name === UNNAMED ? row.talker : name,
+        size: 36,
+        shape: "rounded",
+        className: "wl-contact-avatar"
+      }),
       h(
         "span",
-        { className: "wl-conv-head" },
-        h("span", { className: "wl-conv-name" }, name),
-        // 未知人数时这里是 `''`（`memberCountLabel` 定的），**不画**「0 人」。
-        members ? h("span", { className: "wl-contact-members" }, members) : null
-      ),
-      subtitle ? h("span", { className: "wl-conv-last" }, subtitle) : null
+        { className: "wl-conv-main" },
+        h(
+          "span",
+          { className: "wl-conv-head" },
+          h("span", { className: "wl-conv-name" }, name),
+          // 未知人数时这里是 `''`（`memberCountLabel` 定的），**不画**「0 人」。
+          members ? h("span", { className: "wl-contact-members" }, members) : null
+        ),
+        subtitle ? h("span", { className: "wl-conv-last" }, subtitle) : null
+      )
     ),
-    trailing: PolicyChip({
-      mode: tier,
-      known: tierKnown,
-      error: tierError,
-      busy: tierBusy,
-      onClick: () => onCycleTier(row)
-    })
-  });
+    h(
+      "span",
+      { className: "wl-row-trailing" },
+      PolicyChip({
+        mode: tier,
+        known: tierKnown,
+        error: tierError,
+        busy: tierBusy,
+        onClick: () => onCycleTier(row)
+      })
+    )
+  );
 }
 function FilterChips({ active, counts, onPick }) {
   const total = CONTACT_TYPES.reduce((sum, type) => sum + counts[type], 0);
@@ -8383,6 +8714,21 @@ function FilterChips({ active, counts, onPick }) {
     ))
   );
 }
+function SearchBox({ value, onChange }) {
+  return h(
+    "label",
+    { className: "wl-contact-search" },
+    h("span", { className: "wl-search-glass", "aria-hidden": true }),
+    h("input", {
+      className: "wl-search-input",
+      type: "search",
+      "aria-label": "\u641C\u7D22\u8054\u7CFB\u4EBA",
+      placeholder: "\u641C\u540D\u5B57\u3001\u5907\u6CE8\u3001\u5FAE\u4FE1\u53F7\u6216 wxid\u2026",
+      value,
+      onChange: (event) => onChange(event.target.value)
+    })
+  );
+}
 function LetterRail({ letters, onJump }) {
   if (letters.length === 0) return null;
   return h(
@@ -8398,7 +8744,7 @@ function LetterRail({ letters, onJump }) {
     }, letter))
   );
 }
-function ContactDetail({ contact, policy, current: current2, onChoose, saving, saveError, notice, onJumpPage }) {
+function ContactDetail({ contact, account, policy, current: current2, onChoose, saving, saveError, notice, onJumpPage }) {
   if (!contact) {
     return h(
       "div",
@@ -8408,10 +8754,28 @@ function ContactDetail({ contact, policy, current: current2, onChoose, saving, s
   }
   const name = contactDisplayName(contact);
   const fields = contactFields(contact).filter((field) => field.value !== "");
+  const members = memberCountLabel(contact);
   return h(
     "div",
     { className: "wl-pane wl-contact-detail", "data-status": "ready" },
-    h("div", { className: "wl-stream-title" }, name),
+    // 头一块：大一点的圆角头像 + 名字 + 一行「备注 · 微信号」或群人数（WeFlow 的详情头）。
+    h(
+      "div",
+      { className: "wl-contact-hero" },
+      Avatar({
+        src: avatarSrc(account, contact.talker),
+        name: name === UNNAMED ? contact.talker : name,
+        size: 52,
+        shape: "rounded",
+        className: "wl-contact-hero-avatar"
+      }),
+      h(
+        "div",
+        { className: "wl-contact-hero-text" },
+        h("p", { className: "wl-contact-hero-name" }, name),
+        members ? h("p", { className: "wl-contact-hero-sub" }, members) : contactSubtitle(contact) ? h("p", { className: "wl-contact-hero-sub" }, contactSubtitle(contact)) : null
+      )
+    ),
     h(
       "dl",
       { className: "wl-contact-fields" },
@@ -8465,7 +8829,7 @@ function ContactDetail({ contact, policy, current: current2, onChoose, saving, s
         type: "button",
         className: "wl-button",
         "data-action": "open-sns",
-        title: "\u670B\u53CB\u5708\u9875\u8FD8\u6CA1\u505A\u597D\uFF1A\u73B0\u5728\u53EA\u4F1A\u5207\u8FC7\u53BB\uFF0C\u5E76\u628A\u8FD9\u4E2A\u4EBA\u5E26\u8FC7\u53BB",
+        title: "\u5207\u5230\u670B\u53CB\u5708\u9875\uFF0C\u5E76\u6309\u8FD9\u4E2A\u4EBA\u7B5B",
         onClick: () => onJumpPage("sns")
       }, "\u770B\u670B\u53CB\u5708")
     )
@@ -8515,6 +8879,8 @@ function Component6() {
   }, [policy]);
   const policyRef = useRefState(policy);
   policyRef.current = policy;
+  const tierStateRef = useRefState(tierState);
+  tierStateRef.current = tierState;
   const cycleTier = useCallback((contact) => {
     const snapshot = policyRef.current;
     if (snapshot.status !== "ready" || tierStateRef.current.saving) return;
@@ -8522,8 +8888,6 @@ function Component6() {
     const currentTier = peerModeOf(snapshot.rules, contact.talker);
     void choose(contact, modes[(modes.indexOf(currentTier) + 1) % modes.length]);
   }, [choose]);
-  const tierStateRef = useRefState(tierState);
-  tierStateRef.current = tierState;
   const jumpPage = (page) => {
     if (!current2) return;
     const target = page === "chat" ? { talker: current2.talker, name: current2.name } : { author: current2.talker, name: current2.name };
@@ -8552,8 +8916,8 @@ function Component6() {
       return h(EmptyState, { text: "\u8FD9\u4E2A\u8D26\u53F7\u7684\u901A\u8BAF\u5F55\u91CC\u6CA1\u6709\u8054\u7CFB\u4EBA", hint: "\u5FAE\u4FE1\u91CC\u8FD8\u6CA1\u52A0\u8FC7\u597D\u53CB\u6216\u7FA4\u3002" });
     }
     if (rows.length === 0) {
-      return query.trim() ? h(EmptyState, {
-        text: `\u6CA1\u6709\u5339\u914D\u300C${query.trim()}\u300D\u7684\u8054\u7CFB\u4EBA`,
+      return String(query ?? "").trim() ? h(EmptyState, {
+        text: `\u6CA1\u6709\u5339\u914D\u300C${String(query).trim()}\u300D\u7684\u8054\u7CFB\u4EBA`,
         hint: "\u6362\u4E2A\u540D\u5B57\u3001\u5907\u6CE8\u6216\u5FAE\u4FE1\u53F7\u518D\u8BD5\uFF1B\u4E5F\u53EF\u4EE5\u6E05\u7A7A\u641C\u7D22\u3002"
       }) : h(EmptyState, {
         text: `\u300C${CONTACT_TYPE_LABELS[filter] ?? filter}\u300D\u91CC\u6CA1\u6709\u8054\u7CFB\u4EBA`,
@@ -8562,19 +8926,21 @@ function Component6() {
     }
     return h(
       "div",
-      { className: "wl-contact-groups" },
+      { className: "wl-contact-groups", "data-shown": String(rows.length) },
       groups.flatMap((group) => [
         h("h3", {
           key: `letter-${group.letter}`,
           className: "wl-contact-letter",
           "data-letter": group.letter,
+          "data-count": String(group.rows.length),
           ref: (node) => {
             if (node) groupRefs.current[group.letter] = node;
           }
-        }, group.letter),
+        }, group.letter, h("span", { className: "wl-contact-letter-count" }, String(group.rows.length))),
         ...group.rows.map((row) => ContactRow({
           key: row.talker,
           row,
+          account: account.active,
           selected: row.talker === current2?.talker,
           onSelect: setSelected,
           tier: tierOf(row.talker),
@@ -8588,7 +8954,7 @@ function Component6() {
   };
   return h(
     "div",
-    { className: "wl-contacts" },
+    { className: "wl-contacts", "data-filter": filter },
     // 账号那一侧**只负责换号**：清掉选中的人由 `useResetOnAccount` 在渲染期做。
     h(AccountBar, {
       accounts: account.accounts,
@@ -8597,18 +8963,7 @@ function Component6() {
       onPick: account.pick
     }),
     FilterChips({ active: filter, counts, onPick: setFilter }),
-    h(
-      "label",
-      { className: "wl-contact-search" },
-      h("input", {
-        className: "wl-search-input",
-        type: "search",
-        "aria-label": "\u641C\u7D22\u8054\u7CFB\u4EBA",
-        placeholder: "\u641C\u540D\u5B57\u3001\u5907\u6CE8\u3001\u5FAE\u4FE1\u53F7\u6216 wxid\u2026",
-        value: query,
-        onChange: (event) => setQuery(event.target.value)
-      })
-    ),
+    SearchBox({ value: query, onChange: setQuery }),
     divergence ? h("p", { className: "wl-contact-note", "data-divergence": "true" }, divergence) : null,
     h(
       "div",
@@ -8621,6 +8976,7 @@ function Component6() {
       ),
       ContactDetail({
         contact: current2,
+        account: account.active,
         policy,
         current: current2 ? tierOf(current2.talker) : null,
         onChoose: (mode) => void choose(current2, mode),
@@ -8632,11 +8988,21 @@ function Component6() {
     )
   );
 }
+var CONTACTS_TEST_HOOKS = Object.freeze({
+  ContactRow,
+  ContactDetail,
+  FilterChips,
+  LetterRail,
+  avatarSrc,
+  contactSubtitle
+});
+Component6.CONTACTS_TEST_HOOKS = CONTACTS_TEST_HOOKS;
 
 // src/live/pages/export/index.js
 var export_exports = {};
 __export(export_exports, {
   Component: () => Component7,
+  ConfirmDialog: () => ConfirmDialog,
   EXPORT_FORMATS: () => EXPORT_FORMATS,
   EXPORT_TEST_HOOKS: () => EXPORT_TEST_HOOKS,
   ExportBar: () => ExportBar,
@@ -8644,17 +9010,29 @@ __export(export_exports, {
   FORMAT_CHOICES: () => FORMAT_CHOICES,
   FormatPicker: () => FormatPicker,
   MAX_PICK: () => MAX_PICK,
+  MIN_INTERVAL_HOURS: () => MIN_INTERVAL_HOURS,
   POLL_MS: () => POLL_MS3,
   PickList: () => PickList,
+  SCHEDULE_KEY: () => SCHEDULE_KEY,
   SOURCES: () => SOURCES,
+  SchedulePanel: () => SchedulePanel,
+  SessionTable: () => SessionTable,
+  TABLE_TABS: () => TABLE_TABS,
   TASK_TONE: () => TASK_TONE2,
   TaskList: () => TaskList,
   TaskRow: () => TaskRow,
+  dueSchedules: () => dueSchedules,
   exportStage: () => exportStage,
   formatChoice: () => formatChoice,
+  normalizeSchedule: () => normalizeSchedule,
+  planAutomation: () => planAutomation,
   previewLine: () => previewLine,
+  readSchedules: () => readSchedules,
   sizeLabel: () => sizeLabel2,
-  taskNote: () => taskNote2
+  tabOfRow: () => tabOfRow,
+  tableRowOf: () => tableRowOf,
+  taskNote: () => taskNote2,
+  writeSchedules: () => writeSchedules
 });
 
 // lib/live/footprint.js
@@ -8846,10 +9224,20 @@ var SOURCES = [
   { id: "sessions", label: "\u6700\u8FD1\u4F1A\u8BDD", hint: "\u6309\u6700\u8FD1\u8BF4\u8BDD\u6392\u5E8F\uFF0C\u9002\u5408\u6311\u4E00\u4E2A / \u51E0\u4E2A\u5E38\u804A\u7684" },
   { id: "contacts", label: "\u6309\u8054\u7CFB\u4EBA\u6279\u91CF", hint: "\u6309\u4E94\u7C7B\u52FE\uFF1A\u597D\u53CB / \u7FA4\u804A / \u516C\u4F17\u53F7 / \u66FE\u7ECF\u7684\u597D\u53CB / \u9ED1\u540D\u5355" }
 ];
+var TABLE_TABS = Object.freeze([
+  { id: "all", label: "\u5168\u90E8" },
+  { id: "private", label: "\u79C1\u804A" },
+  { id: "group", label: "\u7FA4\u804A" },
+  { id: "official", label: "\u516C\u4F17\u53F7" },
+  { id: "former_friend", label: "\u66FE\u7ECF\u7684\u597D\u53CB" }
+]);
+var SCHEDULE_KEY = "wechat-live:export-schedules:v1";
+var MIN_INTERVAL_HOURS = 1;
 var INITIAL_ROWS = { status: "idle", rows: [], error: null, account: null };
 var INITIAL_TASKS2 = { status: "idle", tasks: [], error: null };
 var INITIAL_CUSTOM2 = { start: "", end: "", error: null };
 var INITIAL_PREVIEW = { status: "idle", view: null, error: null, talker: null };
+var INITIAL_SCHEDULE = { loaded: false, rows: [], error: null, busy: false, note: "", intervalHours: 24, name: "" };
 function exportStage({ account, rowsStatus, error } = {}) {
   if (!account) return "no-account";
   if (rowsStatus === "error") {
@@ -8897,10 +9285,34 @@ var TASK_TONE2 = {
   cancelled: "muted",
   failed: "bad"
 };
+function tabOfRow(row) {
+  const talker = String(row?.talker ?? "");
+  if (talker.endsWith("@chatroom")) return "group";
+  const type = String(row?.type ?? "");
+  if (type === "official" || type === "former_friend" || type === "group") return type;
+  if (type === "friend" || type === "blocked") return "private";
+  return talker ? "private" : "all";
+}
+function tableRowOf(row, task) {
+  const name = row?.name && row.name !== row.talker ? row.name : row?.name || "\u672A\u547D\u540D";
+  const total = Number(task?.total);
+  const finished = Number(task?.finished);
+  return {
+    talker: String(row?.talker ?? ""),
+    name,
+    last: typeof row?.last === "string" ? row.last : "",
+    type: CONTACT_TYPE_LABELS[row?.type] ?? "",
+    tab: tabOfRow(row),
+    // 「消息数」：只有**当前这个会话在导出任务里**时才有真数（Host 量的），其余时候说「未知」——
+    // 侧车没有「这家一共多少条」的读 op，编一个数比不写更糟。
+    messages: task && row.talker === task.current && Number.isSafeInteger(total) ? total : null,
+    range: task && Number.isSafeInteger(finished) && Number.isSafeInteger(total) && total > 0 ? `${finished}/${total}` : null
+  };
+}
 function PickRow({ row, checked, onToggle, disabled }) {
   const name = row?.name && row.name !== row.talker ? row.name : row?.name || "\u672A\u547D\u540D";
   return h(
-    "label",
+    "div",
     {
       className: "wl-xp-pick",
       "data-talker": row?.talker,
@@ -8913,10 +9325,20 @@ function PickRow({ row, checked, onToggle, disabled }) {
       disabled: Boolean(disabled),
       onChange: () => onToggle(row?.talker)
     }),
-    h(Avatar2, { name, talker: row?.talker }),
-    h("span", { className: "wl-xp-pick-name", title: row?.talker }, name),
-    row?.type && CONTACT_TYPE_LABELS[row.type] ? h("span", { className: "wl-xp-pick-tag" }, CONTACT_TYPE_LABELS[row.type]) : null,
-    row?.last ? h("span", { className: "wl-xp-pick-last" }, row.last) : null
+    h(
+      "button",
+      {
+        type: "button",
+        className: "wl-xp-pick-main",
+        onClick: () => onToggle(row?.talker),
+        "aria-pressed": checked ? "true" : "false",
+        title: row?.talker
+      },
+      h(Avatar2, { name, talker: row?.talker }),
+      h("span", { className: "wl-xp-pick-name" }, name),
+      row?.type && CONTACT_TYPE_LABELS[row.type] ? h("span", { className: "wl-xp-pick-tag" }, CONTACT_TYPE_LABELS[row.type]) : null,
+      row?.last ? h("span", { className: "wl-xp-pick-last" }, row.last) : null
+    )
   );
 }
 function PickList({ rows, picked: picked2, onToggle, emptyText, capped }) {
@@ -8929,7 +9351,7 @@ function PickList({ rows, picked: picked2, onToggle, emptyText, capped }) {
   }
   return h(
     "div",
-    { className: "wl-xp-list", role: "group", "aria-label": "\u53EF\u9009\u4F1A\u8BDD" },
+    { className: "wl-xp-list", role: "group", "aria-label": "\u53EF\u9009\u4F1A\u8BDD", "data-rows": String(rows.length) },
     capped ? h("p", { className: "wl-xp-note" }, `\u5217\u8868\u53EA\u663E\u793A\u524D ${rows.length} \u4E2A\uFF1B\u8981\u66F4\u591A\u5C31\u7528\u641C\u7D22\u6216\u6309\u8054\u7CFB\u4EBA\u6279\u91CF\u3002`) : null,
     rows.map((row) => h(PickRow, {
       key: row.talker,
@@ -8938,6 +9360,133 @@ function PickList({ rows, picked: picked2, onToggle, emptyText, capped }) {
       onToggle,
       disabled: !picked2.includes(row.talker) && picked2.length >= MAX_PICK
     }))
+  );
+}
+function SessionTable({ rows, picked: picked2, tab, sort, query, onToggle, onPick, onTab, onSort, onQuery, onExportOne, task }) {
+  const visible = (Array.isArray(rows) ? rows : []).map((row) => tableRowOf(row, task));
+  const counts = new Map(TABLE_TABS.map((item) => [item.id, visible.filter((row) => item.id === "all" || row.tab === item.id).length]));
+  const key = sort?.key === "messages" ? "messages" : sort?.key === "range" ? "range" : null;
+  const dir = sort?.dir === "asc" ? "asc" : "desc";
+  const sorted = key === null ? visible.slice() : visible.slice().sort((left, right) => {
+    if (key === "talker") {
+      const order = left.name < right.name ? -1 : left.name > right.name ? 1 : 0;
+      return dir === "asc" ? order : -order;
+    }
+    const a = key === "messages" ? left.messages : left.range ? Number(left.range.split("/")[1]) : null;
+    const b = key === "messages" ? right.messages : right.range ? Number(right.range.split("/")[1]) : null;
+    if (a === null && b === null) return 0;
+    if (a === null) return 1;
+    if (b === null) return -1;
+    return dir === "asc" ? a - b : b - a;
+  });
+  return h(
+    "div",
+    { className: "wl-xp-table", "data-tab": tab },
+    h(
+      "div",
+      { className: "wl-xp-table-head" },
+      h(
+        "div",
+        { className: "wl-xp-tabs", role: "group", "aria-label": "\u4F1A\u8BDD\u7C7B\u578B" },
+        TABLE_TABS.map((item) => h("button", {
+          key: item.id,
+          type: "button",
+          className: "wl-chip",
+          "data-tab": item.id,
+          "aria-pressed": item.id === tab ? "true" : "false",
+          onClick: () => onTab?.(item.id)
+        }, `${item.label}${counts.get(item.id) || 0}`))
+      ),
+      h(
+        "label",
+        { className: "wl-xp-search" },
+        h("input", {
+          className: "wl-select",
+          type: "search",
+          placeholder: "\u6309\u540D\u5B57\u8FC7\u6EE4",
+          value: query ?? "",
+          "aria-label": "\u6309\u540D\u5B57\u8FC7\u6EE4",
+          onChange: (event) => onQuery?.(event.target.value)
+        })
+      ),
+      h("button", {
+        type: "button",
+        className: "wl-chip",
+        "data-action": "pick-all-visible",
+        onClick: () => onPick?.(sorted.map((row) => row.talker))
+      }, "\u52FE\u4E0A\u8FD9\u4E00\u5C4F")
+    ),
+    h(
+      "div",
+      { className: "wl-xp-table-cols", role: "row" },
+      h("span", { className: "wl-xp-col wl-xp-col-name", "aria-hidden": "true" }, "\u4F1A\u8BDD / \u8054\u7CFB\u4EBA"),
+      ["talker", "messages", "range"].map((column) => h("button", {
+        key: column,
+        type: "button",
+        className: "wl-xp-col wl-xp-col-sort",
+        "data-sort": column,
+        "aria-pressed": key === column ? "true" : "false",
+        onClick: () => onSort?.({ key: column, dir: key === column && dir === "desc" ? "asc" : "desc" })
+      }, `${column === "talker" ? "\u4F1A\u8BDD" : column === "messages" ? "\u6D88\u606F\u6570" : "\u65F6\u95F4\u8303\u56F4"}${key === column ? dir === "desc" ? " \u2193" : " \u2191" : ""}`))
+    ),
+    sorted.length === 0 ? h(
+      "div",
+      { className: "wl-xp-list wl-xp-list-empty" },
+      h(EmptyState, {
+        text: query ? "\u6CA1\u6709\u5339\u914D\u7684\u4F1A\u8BDD" : "\u8FD9\u4E00\u5206\u7C7B\u4E0B\u6CA1\u6709\u4F1A\u8BDD",
+        hint: "\u6362\u4E00\u4E2A\u9875\u7B7E\uFF0C\u6216\u8005\u6E05\u6389\u641C\u7D22\u6846\u91CC\u7684\u5B57\u3002"
+      })
+    ) : h(
+      "ul",
+      { className: "wl-xp-table-rows", role: "list" },
+      sorted.map((row) => h(
+        "li",
+        {
+          key: row.talker,
+          className: "wl-xp-table-row wl-xp-pick",
+          "data-talker": row.talker,
+          "data-checked": picked2.includes(row.talker) ? "true" : void 0
+        },
+        h(
+          "div",
+          { className: "wl-xp-pick-row" },
+          h("input", {
+            type: "checkbox",
+            className: "wl-xp-check",
+            checked: picked2.includes(row.talker),
+            disabled: !picked2.includes(row.talker) && picked2.length >= MAX_PICK,
+            onChange: () => onToggle?.(row.talker)
+          }),
+          h(
+            "button",
+            {
+              type: "button",
+              className: "wl-xp-pick-main",
+              onClick: () => onToggle?.(row.talker),
+              "aria-pressed": picked2.includes(row.talker) ? "true" : "false",
+              title: row.talker
+            },
+            h(Avatar2, { name: row.name, talker: row.talker }),
+            h("span", { className: "wl-xp-pick-name" }, row.name),
+            row.type ? h("span", { className: "wl-xp-pick-tag" }, row.type) : null,
+            row.last ? h("span", { className: "wl-xp-pick-last" }, row.last) : null
+          )
+        ),
+        h(
+          "span",
+          { className: "wl-xp-cell wl-xp-cell-messages", "data-known": row.messages === null ? "false" : "true" },
+          row.messages === null ? "\u672A\u77E5" : String(row.messages)
+        ),
+        h("span", { className: "wl-xp-cell wl-xp-cell-range" }, row.range ?? "\u6574\u6BB5"),
+        h("button", {
+          type: "button",
+          className: "wl-xp-one",
+          "data-action": "export-one",
+          "data-talker": row.talker,
+          onClick: () => onExportOne?.(row.talker)
+        }, "\u5BFC\u51FA")
+      ))
+    )
   );
 }
 function FormatPicker({ value, onChange }) {
@@ -9061,7 +9610,231 @@ function ExportBar({ picked: picked2, format, preview, busy, running = false, on
     }, label)
   );
 }
+function ConfirmDialog({ open, picked: picked2, names, format, media, rangeLabel: rangeLabel2, preview, running, busy, onConfirm, onClose }) {
+  if (!open) return null;
+  const list = (Array.isArray(picked2) ? picked2 : []).map((talker) => names?.[talker] || talker);
+  return h(
+    "div",
+    { className: "wl-xp-dialog-mask", role: "presentation" },
+    h(
+      "div",
+      {
+        className: "wl-xp-dialog",
+        role: "dialog",
+        "aria-modal": "true",
+        "aria-label": "\u786E\u8BA4\u5BFC\u51FA",
+        "data-dialog": "export-confirm"
+      },
+      h(
+        "div",
+        { className: "wl-xp-dialog-head" },
+        h("strong", { className: "wl-xp-dialog-title" }, "\u786E\u8BA4\u5BFC\u51FA"),
+        h("button", {
+          type: "button",
+          className: "wl-chip",
+          "data-action": "dialog-close",
+          onClick: () => onClose?.()
+        }, "\u5173\u95ED")
+      ),
+      h(
+        "ul",
+        { className: "wl-xp-dialog-list" },
+        h("li", { "data-field": "sessions" }, `\u4F1A\u8BDD\uFF1A${list.length} \u4E2A`, list.length > 0 ? h("span", { className: "wl-xp-dialog-sub" }, list.slice(0, 6).join("\u3001") + (list.length > 6 ? ` \u7B49 ${list.length} \u4E2A` : "")) : null),
+        h("li", { "data-field": "format" }, `\u683C\u5F0F\uFF1A${formatChoice(format).label}`),
+        h("li", { "data-field": "media" }, `\u4E00\u8D77\u5BFC\u51FA\uFF1A${[media?.includeMedia ? "\u56FE\u7247" : null, media?.includeFiles ? "\u6587\u4EF6\u9644\u4EF6" : null].filter(Boolean).join("\u3001") || "\u53EA\u5BFC\u6587\u5B57"}`),
+        h("li", { "data-field": "range" }, `\u65F6\u95F4\u8303\u56F4\uFF1A${rangeLabel2 ?? "\u672A\u77E5"}`),
+        h("li", { "data-field": "size" }, `\u9884\u8BA1\u5927\u5C0F\uFF1A${preview?.status === "ready" ? previewLine(preview.view) : "\u8FD8\u4E0D\u77E5\u9053"}`)
+      ),
+      h(
+        "p",
+        { className: "wl-xp-dialog-note" },
+        "\u5BFC\u51FA\u53EA\u8BFB\u5FAE\u4FE1\u5E93\uFF0C\u4E0D\u6539\u52A8\u4EFB\u4F55\u4E1C\u897F\uFF1B\u6587\u4EF6\u843D\u5728\u300C\u6587\u6863 / \u5FAE\u4FE1 Live\u300D\u4E0B\u9762\uFF0C\u6BCF\u4E2A\u4F1A\u8BDD\u4E00\u4E2A\u76EE\u5F55\u3002"
+      ),
+      h(
+        "div",
+        { className: "wl-xp-dialog-actions" },
+        h("button", {
+          type: "button",
+          className: "wl-button",
+          "data-action": "dialog-cancel",
+          onClick: () => onClose?.()
+        }, "\u53D6\u6D88"),
+        h("button", {
+          type: "button",
+          className: "wl-button wl-button-primary",
+          "data-action": "dialog-confirm",
+          disabled: Boolean(busy) || picked2.length === 0 || Boolean(running),
+          onClick: () => onConfirm?.()
+        }, busy ? "\u6B63\u5728\u63D0\u4EA4\u2026" : "\u786E\u8BA4\u5BFC\u51FA")
+      )
+    )
+  );
+}
+function SchedulePanel({ schedule, picked: picked2, pickedNames, rangeLabel: rangeLabel2, onAdd, onToggle, onRemove, onRunNow, onInterval, onName }) {
+  const rows = Array.isArray(schedule?.rows) ? schedule.rows : [];
+  const busy = schedule?.busy === true;
+  const item = (row) => {
+    const meta = `${row.format} \xB7 ${Array.isArray(row.picked) ? row.picked.length : 0} \u4E2A\u4F1A\u8BDD \xB7 \u6BCF ${row.intervalHours} \u5C0F\u65F6 \xB7 ${row.rangeLabel || "\u5168\u90E8\u5386\u53F2"} \xB7 \u4E0A\u6B21\uFF1A${row.lastRunAt ? new Date(row.lastRunAt).toLocaleString() : "\u8FD8\u6CA1\u8DD1\u8FC7"}`;
+    return h(
+      "li",
+      {
+        key: row.id,
+        className: "wl-xp-schedule-row",
+        "data-schedule": row.id,
+        "data-enabled": row.enabled === true ? "true" : "false"
+      },
+      h(
+        "div",
+        { className: "wl-xp-schedule-info" },
+        h("strong", { className: "wl-xp-schedule-name" }, row.name || row.id),
+        h("span", { className: "wl-xp-schedule-meta" }, meta)
+      ),
+      h(
+        "div",
+        { className: "wl-xp-schedule-actions" },
+        h("button", {
+          type: "button",
+          className: "wl-chip",
+          "data-action": row.enabled === true ? "schedule-disable" : "schedule-enable",
+          onClick: () => onToggle?.(row.id)
+        }, row.enabled === true ? "\u6682\u505C" : "\u542F\u7528"),
+        h("button", {
+          type: "button",
+          className: "wl-chip",
+          "data-action": "schedule-run",
+          disabled: busy,
+          onClick: () => onRunNow?.(row.id)
+        }, "\u7ACB\u5373\u8DD1\u4E00\u6B21"),
+        h("button", {
+          type: "button",
+          className: "wl-chip",
+          "data-action": "schedule-remove",
+          onClick: () => onRemove?.(row.id)
+        }, "\u5220\u9664")
+      )
+    );
+  };
+  const nameInput = h("input", {
+    className: "wl-select",
+    type: "text",
+    "data-field": "schedule-name",
+    placeholder: picked2.length > 0 ? `${pickedNames?.slice(0, 2).join("\u3001") ?? ""} \u5B9A\u65F6\u5BFC\u51FA` : "\u5148\u52FE\u4F1A\u8BDD",
+    value: schedule?.name ?? "",
+    onChange: (event) => onName?.(event.target.value)
+  });
+  const intervalInput = h("input", {
+    className: "wl-select wl-xp-schedule-interval",
+    type: "number",
+    min: MIN_INTERVAL_HOURS,
+    step: 1,
+    "data-field": "schedule-interval",
+    value: schedule?.intervalHours ?? 24,
+    onChange: (event) => onInterval?.(Number(event.target.value))
+  });
+  return h(
+    "section",
+    { className: "wl-xp-schedule", "data-panel": "schedule" },
+    h("h3", { className: "wl-xp-config-title" }, "\u5B9A\u65F6\u5BFC\u51FA"),
+    h(
+      "p",
+      { className: "wl-xp-note" },
+      "\u628A\u73B0\u5728\u52FE\u597D\u7684\u4F1A\u8BDD\u4E0E\u683C\u5F0F\u5B58\u6210\u4E00\u6761\u5B9A\u65F6\u4EFB\u52A1\uFF1B\u9875\u9762\u5F00\u7740\u7684\u65F6\u5019\uFF0C\u5230\u70B9\u5B83\u81EA\u5DF1\u4EA4\u4E00\u6B21\u5BFC\u51FA\u4EFB\u52A1\u3002\uFF08\u63D2\u4EF6\u6CA1\u6709\u540E\u53F0\u5B88\u62A4\u8FDB\u7A0B\uFF1A\u5173\u6389\u9762\u677F\u5C31\u4E0D\u8DD1\uFF0C\u56DE\u6765\u65F6\u8FD9\u4E00\u6761\u6309\u300C\u4E0A\u6B21\u8DD1\u5230\u54EA\u513F\u300D\u63A5\u7740\u7B97\u3002\uFF09"
+    ),
+    h(
+      "div",
+      { className: "wl-xp-schedule-new" },
+      h("label", { className: "wl-xp-toggle" }, "\u540D\u5B57", nameInput),
+      h("label", { className: "wl-xp-toggle" }, "\u6BCF", intervalInput, "\u5C0F\u65F6"),
+      h("button", {
+        type: "button",
+        className: "wl-button",
+        "data-action": "schedule-add",
+        disabled: picked2.length === 0 || busy,
+        onClick: () => onAdd?.()
+      }, "\u628A\u8FD9\u6B21\u5B58\u6210\u5B9A\u65F6\u4EFB\u52A1")
+    ),
+    schedule?.note ? h("p", { className: "wl-xp-note", "data-schedule-note": "true" }, schedule.note) : null,
+    rows.length === 0 ? h("p", { className: "wl-xp-note", "data-schedule-empty": "true" }, "\u8FD8\u6CA1\u6709\u5B9A\u65F6\u4EFB\u52A1\u3002") : h("ul", { className: "wl-xp-schedule-list", role: "list" }, rows.map(item)),
+    picked2.length > 0 && rangeLabel2 ? h("p", { className: "wl-xp-note", "data-schedule-preview": "true" }, `\u8FD9\u4E00\u6761\u4F1A\u7528\uFF1A${rangeLabel2}`) : null
+  );
+}
+function normalizeSchedule(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const id = typeof raw.id === "string" && raw.id ? raw.id : "";
+  if (!id) return null;
+  const intervalHours = Math.max(MIN_INTERVAL_HOURS, Math.round(Number(raw.intervalHours) || 24));
+  const picked2 = Array.isArray(raw.picked) ? raw.picked.filter((talker) => typeof talker === "string" && talker) : [];
+  return {
+    id,
+    name: typeof raw.name === "string" && raw.name.trim() ? raw.name.trim() : id,
+    enabled: raw.enabled === true,
+    format: formatChoice(raw.format).supported ? raw.format : "md",
+    picked: picked2,
+    names: raw.names && typeof raw.names === "object" ? raw.names : {},
+    includeMedia: raw.includeMedia === true,
+    includeFiles: raw.includeFiles === true,
+    rangeLabel: typeof raw.rangeLabel === "string" ? raw.rangeLabel : "",
+    preset: PRESET_LABELS[raw.preset] ? raw.preset : "today",
+    intervalHours,
+    lastRunAt: Number.isFinite(Number(raw.lastRunAt)) ? Number(raw.lastRunAt) : 0
+  };
+}
+function readSchedules(storage) {
+  const store = storage ?? (typeof globalThis.localStorage === "object" ? globalThis.localStorage : null);
+  if (!store || typeof store.getItem !== "function") return { rows: [], error: null };
+  let text;
+  try {
+    text = store.getItem(SCHEDULE_KEY);
+  } catch (err) {
+    return { rows: [], error: `\u8BFB\u4E0D\u5230\u5B9A\u65F6\u4EFB\u52A1\uFF08${String(err?.message ?? err)}\uFF09` };
+  }
+  if (!text) return { rows: [], error: null };
+  try {
+    const parsed = JSON.parse(text);
+    const list = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.rows) ? parsed.rows : [];
+    return { rows: list.map(normalizeSchedule).filter(Boolean), error: null };
+  } catch {
+    return { rows: [], error: "\u672C\u673A\u5B58\u7684\u5B9A\u65F6\u4EFB\u52A1\u8BFB\u4E0D\u61C2\uFF08\u90A3\u4EFD\u8BB0\u5F55\u574F\u4E86\uFF09\uFF1B\u65B0\u5EFA\u4E00\u6761\u4F1A\u7528\u65B0\u7684\u8BB0\u5F55\u8986\u76D6\u5B83\u3002" };
+  }
+}
+function writeSchedules(storage, rows) {
+  const store = storage ?? (typeof globalThis.localStorage === "object" ? globalThis.localStorage : null);
+  if (!store || typeof store.setItem !== "function") return "\u8FD9\u53F0\u73AF\u5883\u6CA1\u6709\u672C\u673A\u5B58\u50A8\uFF0C\u5B9A\u65F6\u4EFB\u52A1\u5B58\u4E0D\u4E0B\u6765\u3002";
+  try {
+    store.setItem(SCHEDULE_KEY, JSON.stringify({ version: 1, rows }));
+    return "";
+  } catch (err) {
+    return `\u5B9A\u65F6\u4EFB\u52A1\u6CA1\u5B58\u4E0B\u6765\uFF08${String(err?.message ?? err)}\uFF09\uFF1A\u5173\u4E0A\u9875\u9762\u5C31\u4E22\u4E86\u3002`;
+  }
+}
+function dueSchedules(rows, now) {
+  const at = Number.isFinite(Number(now)) ? Number(now) : Date.now();
+  return (Array.isArray(rows) ? rows : []).filter((row) => {
+    const schedule = normalizeSchedule(row);
+    if (!schedule || !schedule.enabled || schedule.picked.length === 0) return false;
+    const gap = schedule.intervalHours * 60 * 60 * 1e3;
+    return at - schedule.lastRunAt >= gap;
+  });
+}
+function planAutomation(row, { now, resolveRange: resolve } = {}) {
+  const schedule = normalizeSchedule(row);
+  if (!schedule) return null;
+  const range = (resolve ?? resolveRange)(schedule.preset, { now: Number.isFinite(Number(now)) ? Number(now) : Date.now() });
+  return {
+    talkers: schedule.picked,
+    format: schedule.format,
+    includeMedia: schedule.includeMedia,
+    includeFiles: schedule.includeFiles,
+    since: range?.start,
+    until: range?.end,
+    names: schedule.names
+  };
+}
 function ExportBody({ stage, state, actions, picked: picked2, format, media, custom, customMode, range, preview }) {
+  const source = state.source === "contacts" ? "contacts" : "sessions";
+  const contactType = typeof state.contactType === "string" ? state.contactType : "friend";
+  const sessions2 = Array.isArray(state.sessions) ? state.sessions : [];
+  const contacts2 = Array.isArray(state.contacts) ? state.contacts : [];
   if (stage === "error" || stage === "env") {
     return h(
       "div",
@@ -9086,6 +9859,19 @@ function ExportBody({ stage, state, actions, picked: picked2, format, media, cus
       })
     );
   }
+  if (stage === "ready") {
+    const screenRows = Array.isArray(state.visibleRows) ? state.visibleRows : [];
+    if (screenRows.length === 0) {
+      return h(
+        "div",
+        { className: "wl-xp-main", "data-stage": stage },
+        h(EmptyState, {
+          text: source === "contacts" ? "\u8FD9\u4E2A\u8D26\u53F7\u4E0B\u6CA1\u6709\u8054\u7CFB\u4EBA" : "\u8FD9\u4E2A\u8D26\u53F7\u4E0B\u6CA1\u6709\u4F1A\u8BDD",
+          hint: "\u6362\u4E00\u4E2A\u8D26\u53F7\u770B\u770B\uFF0C\u6216\u8005\u5728\u5FAE\u4FE1\u91CC\u5148\u8DDF\u4EBA\u804A\u51E0\u53E5\u518D\u6765\u3002"
+        })
+      );
+    }
+  }
   return h(
     "div",
     { className: "wl-xp-main", "data-stage": stage },
@@ -9095,16 +9881,16 @@ function ExportBody({ stage, state, actions, picked: picked2, format, media, cus
       h(
         "div",
         { className: "wl-xp-sources", role: "group", "aria-label": "\u4F1A\u8BDD\u6765\u6E90" },
-        SOURCES.map((source) => h("button", {
-          key: source.id,
+        SOURCES.map((item) => h("button", {
+          key: item.id,
           type: "button",
           className: "wl-chip",
-          "data-source": source.id,
-          "aria-pressed": source.id === state.source ? "true" : "false",
-          onClick: () => actions.pickSource(source.id)
-        }, source.label))
+          "data-source": item.id,
+          "aria-pressed": item.id === source ? "true" : "false",
+          onClick: () => actions.pickSource(item.id)
+        }, item.label))
       ),
-      state.source === "contacts" ? h(
+      source === "contacts" ? h(
         "div",
         { className: "wl-xp-types", role: "group", "aria-label": "\u8054\u7CFB\u4EBA\u7C7B\u578B" },
         CONTACT_TYPES.map((type) => h("button", {
@@ -9112,7 +9898,7 @@ function ExportBody({ stage, state, actions, picked: picked2, format, media, cus
           type: "button",
           className: "wl-chip",
           "data-contact-type": type,
-          "aria-pressed": type === state.contactType ? "true" : "false",
+          "aria-pressed": type === contactType ? "true" : "false",
           onClick: () => actions.pickType(type)
         }, CONTACT_TYPE_LABELS[type])),
         h("button", {
@@ -9122,23 +9908,24 @@ function ExportBody({ stage, state, actions, picked: picked2, format, media, cus
           onClick: () => actions.pickAllOfType()
         }, "\u52FE\u4E0A\u8FD9\u4E00\u7C7B")
       ) : null,
-      h(
-        "label",
-        { className: "wl-xp-search" },
-        h("input", {
-          className: "wl-select",
-          type: "search",
-          placeholder: "\u6309\u540D\u5B57\u8FC7\u6EE4",
-          value: state.filter,
-          "aria-label": "\u6309\u540D\u5B57\u8FC7\u6EE4",
-          onChange: (event) => actions.filter(event.target.value)
-        })
-      ),
-      h(PickList, {
-        rows: state.visibleRows,
+      source === "sessions" ? h(SessionTable, {
+        rows: Array.isArray(state.visibleRows) ? state.visibleRows : [],
+        picked: picked2,
+        tab: state.tab ?? "all",
+        sort: state.sort ?? { key: "talker", dir: "desc" },
+        query: state.filter,
+        task: runningTaskOf(state),
+        onToggle: actions.toggle,
+        onPick: actions.pickMany,
+        onTab: actions.pickTab,
+        onSort: actions.sortBy,
+        onQuery: actions.filter,
+        onExportOne: actions.exportOne
+      }) : h(PickList, {
+        rows: Array.isArray(state.visibleRows) ? state.visibleRows : [],
         picked: picked2,
         onToggle: actions.toggle,
-        emptyText: state.source === "contacts" ? "\u8FD9\u4E00\u7C7B\u91CC\u7684\u4EBA\u4E00\u4E2A\u4E5F\u6CA1\u8BFB\u5230" : "\u8FD9\u4E2A\u8D26\u53F7\u4E0B\u6CA1\u6709\u4F1A\u8BDD",
+        emptyText: "\u8FD9\u4E00\u7C7B\u91CC\u7684\u4EBA\u4E00\u4E2A\u4E5F\u6CA1\u8BFB\u5230",
         capped: state.capped
       })
     ),
@@ -9161,6 +9948,7 @@ function ExportBody({ stage, state, actions, picked: picked2, format, media, cus
           { className: "wl-xp-toggle" },
           h("input", {
             type: "checkbox",
+            className: "wl-xp-check wl-xp-checkbox",
             "data-toggle": "media",
             checked: media.includeMedia === true,
             onChange: (event) => actions.toggleMedia(event.target.checked)
@@ -9172,6 +9960,7 @@ function ExportBody({ stage, state, actions, picked: picked2, format, media, cus
           { className: "wl-xp-toggle" },
           h("input", {
             type: "checkbox",
+            className: "wl-xp-check wl-xp-checkbox",
             "data-toggle": "files",
             checked: media.includeFiles === true,
             onChange: (event) => actions.toggleFiles(event.target.checked)
@@ -9204,7 +9993,7 @@ function ExportBody({ stage, state, actions, picked: picked2, format, media, cus
          * 他要的通常是「这一个导完了没有」，不是悄悄多一份。跑完（或取消掉）按钮自己回来。
          * `busy` 是「正在取消/打开目录」，`running` 是「任务表里还有 running 的那一个」。
          */
-        running: Array.isArray(state.tasks?.tasks) && state.tasks.tasks.some((task) => task?.state === "running"),
+        running: runningOf(state),
         onStart: actions.start,
         onClear: actions.clear,
         rejected: state.rejected ?? null
@@ -9221,6 +10010,31 @@ function ExportBody({ stage, state, actions, picked: picked2, format, media, cus
         onReveal: actions.reveal
       })
     ),
+    h(SchedulePanel, {
+      schedule: settle(state.schedule, INITIAL_SCHEDULE),
+      picked: picked2,
+      pickedNames: picked2.map((talker) => state.names?.[talker] || talker),
+      rangeLabel: rangeLine(range.preset, range.range),
+      onAdd: actions.addSchedule,
+      onToggle: actions.toggleSchedule,
+      onRemove: actions.removeSchedule,
+      onRunNow: actions.runSchedule,
+      onInterval: actions.setScheduleInterval,
+      onName: actions.setScheduleName
+    }),
+    h(ConfirmDialog, {
+      open: state.confirmOpen === true,
+      picked: picked2,
+      names: state.names ?? {},
+      format,
+      media,
+      rangeLabel: rangeLine(range.preset, range.range),
+      preview,
+      running: runningOf(state),
+      busy: state.submitting === true,
+      onConfirm: actions.confirm,
+      onClose: actions.closeConfirm
+    }),
     h(
       "footer",
       { className: "wl-xp-footer" },
@@ -9240,29 +10054,43 @@ function ExportBody({ stage, state, actions, picked: picked2, format, media, cus
     )
   );
 }
+function runningOf(state) {
+  return (Array.isArray(state?.tasks?.tasks) ? state.tasks.tasks : []).some((task) => task?.state === "running");
+}
+function runningTaskOf(state) {
+  const tasks = Array.isArray(state?.tasks?.tasks) ? state.tasks.tasks : [];
+  return tasks.find((task) => task?.state === "running") ?? null;
+}
 function rowsOf(state) {
-  const source = state.source === "contacts" ? state.contacts : state.sessions;
+  const source = state.source === "contacts" ? Array.isArray(state.contacts) ? state.contacts : state.contacts?.rows : Array.isArray(state.rows) ? state.rows : state.rows?.rows;
   const rows = Array.isArray(source) ? source : [];
   const keyword = String(state.filter ?? "").trim().toLowerCase();
-  const matched = keyword ? rows.filter((row) => {
+  const tab = typeof state.tab === "string" ? state.tab : "all";
+  const matched = rows.filter((row) => {
+    if (state.source !== "contacts" && tab !== "all" && tabOfRow(row) !== tab) return false;
+    if (!keyword) return true;
     const name = String(row?.name ?? "");
     const talker = String(row?.talker ?? "");
     const remark = String(row?.remark ?? "");
     return `${name}
 ${talker}
 ${remark}`.toLowerCase().includes(keyword);
-  }) : rows;
+  });
   return { visibleRows: matched.slice(0, 400), capped: matched.length > 400 };
 }
 var INITIAL_PAGE2 = {
   source: "sessions",
   contactType: "friend",
+  tab: "all",
+  sort: { key: "talker", dir: "desc" },
   filter: "",
   sessions: [],
   contacts: [],
   visibleRows: [],
   capped: false,
   tasks: INITIAL_TASKS2,
+  schedule: INITIAL_SCHEDULE,
+  confirmOpen: false,
   root: null,
   submitting: false,
   busy: false,
@@ -9273,15 +10101,34 @@ var INITIAL_PAGE2 = {
 function Component7() {
   const account = useAccount();
   const active = account.active;
-  const [rawRows, setRows] = useState();
-  const rows = settle(rawRows, INITIAL_ROWS);
+  const pickAccountOf = typeof account.pick === "function" ? account.pick : () => {
+  };
+  const [rowsState, setRowsState] = useState(INITIAL_ROWS);
+  const [rowsError, setRowsError] = useState(null);
+  const storedRows = Array.isArray(rowsState) ? rowsState : Array.isArray(rowsState?.rows) ? rowsState.rows : [];
+  const rowsLoading = rowsState && typeof rowsState === "object" && rowsState.status === "loading";
+  const rows = {
+    get status() {
+      return rowsLoading ? "loading" : storedRows.length > 0 ? "ready" : rowsError ? "error" : "idle";
+    },
+    get rows() {
+      return storedRows;
+    },
+    get error() {
+      return rowsError;
+    },
+    account: active
+  };
   const [rawContacts, setContacts] = useState();
   const contacts2 = settle(rawContacts, INITIAL_ROWS);
   const [rawPage, setPage] = useState();
   const page = settle(rawPage, INITIAL_PAGE2);
-  const [picked2, setPicked] = useState([]);
-  const [format, setFormat] = useState("md");
-  const [media, setMedia] = useState({ includeMedia: false, includeFiles: false });
+  const [pickedState, setPicked] = useState([]);
+  const picked2 = Array.isArray(pickedState) ? pickedState : [];
+  const [rawFormat, setFormat] = useState("md");
+  const format = formatChoice(rawFormat).supported ? rawFormat : "md";
+  const [mediaState, setMedia] = useState({ includeMedia: false, includeFiles: false });
+  const media = settle(mediaState, { includeMedia: false, includeFiles: false });
   const [rawTasks, setTasks] = useState();
   const tasks = settle(rawTasks, INITIAL_TASKS2);
   const [rawPreview, setPreview] = useState();
@@ -9291,30 +10138,41 @@ function Component7() {
   const [customMode, setCustomMode] = useState();
   const [rawPreset, setPreset] = useState();
   const [rawRange, setRange] = useState();
-  const [reloadAt, setReloadAt] = useState(0);
+  const [reloadTicks, setReloadTick] = useState(0);
+  const reloadAt = Number.isFinite(reloadTicks) ? reloadTicks : 0;
+  const [rawSchedule, setSchedule] = useState(() => {
+    const loaded = readSchedules();
+    return { loaded: true, rows: loaded.rows, error: loaded.error, busy: false, note: "", intervalHours: 24, name: "" };
+  });
+  const schedule = settle(rawSchedule, INITIAL_SCHEDULE);
+  const [scheduleTick, setScheduleTick] = useState(0);
   useResetOnAccount(active, rows.account, () => {
-    setRows(INITIAL_ROWS);
+    setRowsState(INITIAL_ROWS);
+    setRowsError(null);
     setContacts(INITIAL_ROWS);
     setPicked([]);
     setPreview(INITIAL_PREVIEW);
     if (rawPage) setPage(INITIAL_PAGE2);
   });
   const [mountNow] = useState(() => Date.now());
-  const preset = rawPreset ?? "today";
-  const range = rawRange ?? resolveRange(preset, { now: mountNow });
+  const preset = PRESET_LABELS[rawPreset] ? rawPreset : "today";
+  const resolvedRange = resolveRange(preset, { now: Number.isFinite(mountNow) ? mountNow : Date.now() });
+  const range = rawRange && typeof rawRange === "object" && Number.isFinite(rawRange.start) && Number.isFinite(rawRange.end) ? rawRange : resolvedRange;
   useEffect(() => {
     if (!active) return void 0;
+    setRowsState({ status: "loading", rows: [], error: null, account: active, tick: reloadAt });
     const controller = new AbortController();
-    setRows({ ...INITIAL_ROWS, status: "loading", account: active });
     void (async () => {
+      let list = [];
       try {
-        const list = await sessions(active, { signal: controller.signal });
+        const answer = await sessions(active, { signal: controller.signal });
         if (controller.signal.aborted) return;
-        setRows({ status: "ready", rows: Array.isArray(list) ? list.filter((row) => row && row.talker) : [], error: null, account: active });
+        list = Array.isArray(answer) ? answer.filter((row) => row && row.talker) : [];
       } catch (err) {
         if (err?.name === "AbortError" || controller.signal.aborted) return;
-        setRows({ status: "error", rows: [], error: err, account: active });
+        list = null;
       }
+      setRowsState(list === null ? { failed: true, rows: [] } : list);
     })();
     return () => controller.abort();
   }, [active, reloadAt]);
@@ -9392,55 +10250,108 @@ function Component7() {
   }, [active, previewTalker, previewStart, previewEnd]);
   const sourceRows = page.source === "contacts" ? contacts2.rows : rows.rows;
   const rowsStatus = page.source === "contacts" ? contacts2.status : rows.status;
-  const rowsError = page.source === "contacts" ? contacts2.error : rows.error;
-  const { visibleRows, capped } = rowsOf({ ...page, contacts: contacts2.rows, sessions: rows.rows });
-  const toggle = useCallback((talker) => {
-    if (typeof talker !== "string" || !talker) return;
-    setPicked((previous) => {
-      if (previous.includes(talker)) return previous.filter((item) => item !== talker);
-      if (previous.length >= MAX_PICK) return previous;
-      return [...previous, talker];
-    });
-  }, []);
+  const rowsFailure = page.source === "contacts" ? contacts2.error : rows.error;
+  if (rowsFailure && rows.status !== "error") rows.status = "error";
+  const { visibleRows, capped } = rowsOf({ ...page, contacts: contacts2.rows, sessions: rows.rows, rows: rows.rows, source: page.source === "contacts" ? "contacts" : "sessions" });
   const namesOf = useCallback(() => {
     const names = {};
-    for (const row of [...rows.rows, ...contacts2.rows]) {
+    const list = [
+      ...Array.isArray(rows.rows) ? rows.rows : [],
+      ...Array.isArray(contacts2.rows) ? contacts2.rows : []
+    ];
+    for (const row of list) {
       if (row?.talker && typeof row.name === "string" && row.name) names[row.talker] = row.name;
     }
     return names;
   }, [rows.rows, contacts2.rows]);
-  const start = useCallback(() => {
-    if (!active) return;
-    if (picked2.length === 0) {
+  const submit = useCallback(async (talkers, options = {}) => {
+    if (!active) return null;
+    const list = Array.isArray(talkers) ? talkers.filter((talker) => typeof talker === "string" && talker) : [];
+    if (list.length === 0) {
       setPage((previous) => ({ ...settle(previous, INITIAL_PAGE2), rejected: "\u5148\u52FE\u4E0A\u8981\u5BFC\u51FA\u54EA\u4E9B\u4F1A\u8BDD" }));
-      return;
+      return null;
     }
-    setPage((previous) => ({ ...settle(previous, INITIAL_PAGE2), submitting: true, rejected: null }));
-    void (async () => {
-      try {
-        await exportStart(active, {
-          talkers: picked2,
-          format,
-          includeMedia: media.includeMedia === true,
-          includeFiles: media.includeFiles === true,
-          // 时间范围**必须跟着任务走**：只喂给预览的话，选「今天」导出的会是全部历史，
-          // 而任务照样量磁盘通过、报 `done`——文件是真的，只是不是要的那一份。
-          since: range.start,
-          until: range.end,
-          names: namesOf()
-        });
-        setPage((previous) => ({ ...settle(previous, INITIAL_PAGE2), submitting: false, rejected: null }));
-        const list = await exportList();
-        setTasks({ status: "ready", tasks: list, error: null, account: active });
-      } catch (err) {
-        setPage((previous) => ({
-          ...settle(previous, INITIAL_PAGE2),
-          submitting: false,
-          rejected: err?.message ? `\u6CA1\u4EA4\u4E0A\uFF1A${err.message}` : "\u6CA1\u4EA4\u4E0A\u8FD9\u6B21\u5BFC\u51FA"
-        }));
-      }
-    })();
-  }, [active, picked2, format, media, namesOf, range.start, range.end]);
+    const chosen = options.range ?? range;
+    setPage((previous) => ({ ...settle(previous, INITIAL_PAGE2), submitting: true, rejected: null, confirmOpen: false }));
+    try {
+      await exportStart(active, {
+        talkers: list,
+        format: options.format ?? format,
+        includeMedia: options.includeMedia ?? media.includeMedia === true,
+        includeFiles: options.includeFiles ?? media.includeFiles === true,
+        // 时间范围**必须跟着任务走**：只喂给预览的话，选「今天」导出的会是全部历史，
+        // 而任务照样量磁盘通过、报 `done`——文件是真的，只是不是要的那一份。
+        since: chosen.start,
+        until: chosen.end,
+        names: options.names ?? namesOf()
+      });
+      setPage((previous) => ({ ...settle(previous, INITIAL_PAGE2), submitting: false, rejected: null }));
+      const latest = await exportList();
+      setTasks({ status: "ready", tasks: latest, error: null, account: active });
+      return true;
+    } catch (err) {
+      setPage((previous) => ({
+        ...settle(previous, INITIAL_PAGE2),
+        submitting: false,
+        rejected: err?.message ? `\u6CA1\u4EA4\u4E0A\uFF1A${err.message}` : "\u6CA1\u4EA4\u4E0A\u8FD9\u6B21\u5BFC\u51FA"
+      }));
+      return null;
+    }
+  }, [active, format, media, namesOf, range]);
+  const saveScheduleRows = useCallback((next, note = "") => {
+    const problem = writeSchedules(null, next);
+    setSchedule((previous) => ({
+      ...settle(previous, INITIAL_SCHEDULE),
+      rows: next,
+      busy: false,
+      note: problem || note,
+      error: null
+    }));
+  }, []);
+  useEffect(() => {
+    if (!active || schedule.loaded !== true) return void 0;
+    let stopped = false;
+    const tick = () => {
+      if (stopped) return;
+      const due = dueSchedules(schedule.rows, Date.now())[0];
+      if (!due) return;
+      const plan = planAutomation(due, { now: Date.now() });
+      if (!plan) return;
+      const next = schedule.rows.map((row) => row.id === due.id ? { ...row, lastRunAt: Date.now() } : row);
+      saveScheduleRows(next, `\u300C${due.name}\u300D\u5230\u70B9\u4E86\uFF0C\u5DF2\u7ECF\u4EA4\u51FA\u53BB\u3002`);
+      void submit(plan.talkers, {
+        format: plan.format,
+        includeMedia: plan.includeMedia,
+        includeFiles: plan.includeFiles,
+        range: { start: plan.since, end: plan.until },
+        names: plan.names
+      });
+    };
+    const timer = setInterval(tick, Math.max(5e3, POLL_MS3 * 5));
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+  }, [active, schedule.loaded, schedule.rows, scheduleTick, saveScheduleRows, submit]);
+  const toggle = useCallback((talker) => {
+    if (typeof talker !== "string" || !talker) return;
+    setPicked((previous) => {
+      const base = Array.isArray(previous) ? previous : [];
+      if (base.includes(talker)) return base.filter((item) => item !== talker);
+      if (base.length >= MAX_PICK) return base;
+      return [...base, talker];
+    });
+  }, []);
+  const sortBy = useCallback((next) => {
+    if (!next || typeof next !== "object") return;
+    setPage((previous) => ({
+      ...settle(previous, INITIAL_PAGE2),
+      sort: { key: String(next.key ?? "talker"), dir: next.dir === "asc" ? "asc" : "desc" }
+    }));
+  }, []);
+  const start = useCallback(() => {
+    void submit(picked2);
+  }, [submit, picked2]);
   const cancel = useCallback((taskId) => {
     setPage((previous) => ({ ...settle(previous, INITIAL_PAGE2), busy: true }));
     void (async () => {
@@ -9483,6 +10394,9 @@ function Component7() {
       }
     })();
   }, []);
+  const resume = useCallback(() => {
+    setScheduleTick((value) => value + 1);
+  }, []);
   const actions = {
     reload: () => setReloadAt((value) => value + 1),
     refreshTasks: () => {
@@ -9500,13 +10414,39 @@ function Component7() {
       const type = page.contactType;
       const talkers = contacts2.rows.filter((row) => row.type === type).map((row) => row.talker);
       setPicked((previous) => {
-        const next = [...previous];
+        const next = [...Array.isArray(previous) ? previous : []];
         for (const talker of talkers) {
           if (next.length >= MAX_PICK) break;
           if (!next.includes(talker)) next.push(talker);
         }
         return next;
       });
+    },
+    pickTab: (tab) => {
+      if (!TABLE_TABS.some((row) => row.id === tab)) return;
+      setPage((previous) => ({ ...settle(previous, INITIAL_PAGE2), tab }));
+    },
+    sortBy,
+    /** 表格上的「勾上这一屏」：把给的那些 talker 并进勾选（超上限的就停在那儿）。 */
+    pickMany: (talkers) => {
+      const list = Array.isArray(talkers) ? talkers : [];
+      setPicked((previousRaw) => {
+        const previous = Array.isArray(previousRaw) ? previousRaw : [];
+        const allOn = list.length > 0 && list.every((talker) => previous.includes(talker));
+        if (allOn) return previous.filter((talker) => !list.includes(talker));
+        const next = [...previous];
+        for (const talker of list) {
+          if (next.length >= MAX_PICK) break;
+          if (!next.includes(talker)) next.push(talker);
+        }
+        return next;
+      });
+    },
+    /** 表格里那一行的「导出」：只勾它一个，**立刻**按当前设置把它交给 Host。 */
+    exportOne: (talker) => {
+      if (typeof talker !== "string" || !talker) return;
+      setPicked([talker]);
+      void submit([talker]);
     },
     filter: (value) => setPage((previous) => ({ ...settle(previous, INITIAL_PAGE2), filter: String(value ?? "") })),
     toggle,
@@ -9542,31 +10482,94 @@ function Component7() {
       }
     },
     start,
+    /** 确认框里的「确认导出」：真的交任务，交完关框。 */
+    confirm: () => {
+      void submit(picked2);
+    },
+    closeConfirm: () => setPage((previous) => ({ ...settle(previous, INITIAL_PAGE2), confirmOpen: false })),
     cancel,
-    reveal
+    reveal,
+    // —— 定时导出 ——
+    setScheduleInterval: (value) => setSchedule((previous) => ({
+      ...settle(previous, INITIAL_SCHEDULE),
+      intervalHours: Math.max(MIN_INTERVAL_HOURS, Math.round(Number(value) || 24))
+    })),
+    setScheduleName: (value) => setSchedule((previous) => ({ ...settle(previous, INITIAL_SCHEDULE), name: String(value ?? "") })),
+    addSchedule: () => {
+      if (picked2.length === 0) return;
+      const names = namesOf();
+      const next = [...schedule.rows, normalizeSchedule({
+        id: `auto-${Date.now()}`,
+        name: schedule.name || `${picked2.map((talker) => names[talker] || talker).slice(0, 2).join("\u3001")} \u5B9A\u65F6\u5BFC\u51FA`,
+        enabled: true,
+        format,
+        picked: picked2,
+        names,
+        includeMedia: media.includeMedia === true,
+        includeFiles: media.includeFiles === true,
+        preset,
+        rangeLabel: rangeLine(preset, range),
+        intervalHours: schedule.intervalHours,
+        lastRunAt: 0
+      })].filter(Boolean);
+      saveScheduleRows(next, "\u5DF2\u7ECF\u5B58\u6210\u4E00\u6761\u5B9A\u65F6\u4EFB\u52A1\uFF08\u9875\u9762\u5F00\u7740\u7684\u65F6\u5019\u6309\u95F4\u9694\u8DD1\uFF09\u3002");
+      resume();
+    },
+    toggleSchedule: (id) => {
+      const next = schedule.rows.map((row) => row.id === id ? { ...row, enabled: row.enabled !== true } : row);
+      saveScheduleRows(next);
+    },
+    removeSchedule: (id) => {
+      saveScheduleRows(schedule.rows.filter((row) => row.id !== id), "\u8FD9\u4E00\u6761\u5DF2\u7ECF\u5220\u6389\u4E86\uFF08\u5DF2\u7ECF\u5BFC\u51FA\u8FC7\u7684\u6587\u4EF6\u4E0D\u52A8\uFF09\u3002");
+    },
+    runSchedule: (id) => {
+      const row = schedule.rows.find((item) => item.id === id);
+      if (!row) return;
+      const plan = planAutomation(row, { now: Date.now() });
+      if (!plan) return;
+      setSchedule((previous) => ({ ...settle(previous, INITIAL_SCHEDULE), busy: true }));
+      void submit(plan.talkers, {
+        format: plan.format,
+        includeMedia: plan.includeMedia,
+        includeFiles: plan.includeFiles,
+        range: { start: plan.since, end: plan.until },
+        names: plan.names
+      }).then((ok) => {
+        const next = schedule.rows.map((item) => item.id === id ? { ...item, lastRunAt: Date.now() } : item);
+        saveScheduleRows(next, ok ? "\u5DF2\u7ECF\u4EA4\u51FA\u53BB\u4E86\uFF0C\u8FDB\u5EA6\u5728\u4EFB\u52A1\u4E2D\u5FC3\u3002" : "\u6CA1\u4EA4\u4E0A\uFF08\u539F\u56E0\u5728\u300C\u5BFC\u51FA\u8BBE\u7F6E\u300D\u4E0B\u9762\uFF09\u3002");
+      });
+    }
   };
-  const stage = exportStage({ account: active, rowsStatus, error: rowsError });
+  const stage = exportStage({ account: active, rowsStatus, error: rowsFailure });
+  const taskList = Array.isArray(tasks.tasks) ? tasks.tasks : [];
+  const anyRunning = taskList.some((task) => task?.state === "running");
   const view = {
     ...page,
+    source: page.source === "contacts" ? "contacts" : "sessions",
+    contactType: typeof page.contactType === "string" ? page.contactType : "friend",
     visibleRows,
     capped,
     tasks,
+    schedule,
+    names: namesOf(),
+    confirmOpen: page.confirmOpen === true,
     root: page.root
   };
   return h(
     "div",
     { className: "wl-xp", "data-stage": stage, "data-source": page.source },
     h(AccountBar, {
-      accounts: account.accounts,
+      accounts: Array.isArray(account.accounts) ? account.accounts : [],
       active,
       error: account.status === "error" ? account.error?.message ?? String(account.error) : null,
-      onPick: account.pick
+      onPick: pickAccountOf
     }),
     // 预览自己失败时单独说：它不该把整个页面变成失败块（会话列表还好好的）。
     preview.status === "error" ? h(FailureReport, { error: preview.error, onRetry: () => setPreview({ ...INITIAL_PREVIEW, talker: previewTalker }) }) : null,
     h(ExportBody, {
       stage,
-      state: { ...view, rows, contacts: contacts2, source: page.source, contactType: page.contactType },
+      state: view,
+      // 「开始导出」直接交任务（核对的四个参数常驻在上面那一块里）。
       actions,
       picked: picked2,
       format,
@@ -9582,28 +10585,45 @@ var EXPORT_TEST_HOOKS = Object.freeze({
   ExportBody,
   PickList,
   FormatPicker,
+  SessionTable,
   TaskRow,
   TaskList,
-  ExportBar
+  ExportBar,
+  ConfirmDialog,
+  SchedulePanel,
+  normalizeSchedule,
+  dueSchedules,
+  planAutomation,
+  tableRowOf,
+  tabOfRow
 });
 Component7.EXPORT_TEST_HOOKS = EXPORT_TEST_HOOKS;
 
 // src/live/pages/footprint/index.js
 var footprint_exports = {};
 __export(footprint_exports, {
+  CalendarHeat: () => CalendarHeat,
   Component: () => Component8,
   DailyFootBlock: () => DailyFootBlock,
+  DayPeek: () => DayPeek,
   FOOTPRINT_TEST_HOOKS: () => FOOTPRINT_TEST_HOOKS,
   FootprintBody: () => FootprintBody,
   FootprintHonesty: () => FootprintHonesty,
+  KpiGrid: () => KpiGrid,
   MentionLine: () => MentionLine,
   MentionsBlock: () => MentionsBlock,
+  SaveFootprintBar: () => SaveFootprintBar,
   TalkersBlock: () => TalkersBlock,
-  footprintStage: () => footprintStage
+  footprintStage: () => footprintStage,
+  serializeFootprint: () => serializeFootprint,
+  topTalkersOf: () => topTalkersOf,
+  windowNote: () => windowNote
 });
 var INITIAL_CUSTOM3 = { start: "", end: "", error: null };
 var INITIAL_STATE3 = { status: "idle", view: null, error: null, busy: false };
 var DAILY_MAX2 = MAX_RANGE_DAYS;
+var MONTH_SHORT = ["1\u6708", "2\u6708", "3\u6708", "4\u6708", "5\u6708", "6\u6708", "7\u6708", "8\u6708", "9\u6708", "10\u6708", "11\u6708", "12\u6708"];
+var DAYS_OF_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 function footprintStage({ account, status, error } = {}) {
   if (!account) return "no-account";
   if (status === "error") {
@@ -9616,6 +10636,7 @@ function footprintStage({ account, status, error } = {}) {
   return "idle";
 }
 var talkerLabel = (row) => row?.name && row.name !== row.talker ? row.name : row?.name ? "\u672A\u547D\u540D" : row?.talker ?? "";
+var shortDay = (day) => typeof day === "string" && day.length >= 10 ? `${Number(day.slice(5, 7))}\u6708${Number(day.slice(8, 10))}\u65E5` : String(day ?? "");
 function MentionLine({ text, className }) {
   const parts = splitMentions(normalizeContent(text));
   return h(
@@ -9623,6 +10644,217 @@ function MentionLine({ text, className }) {
     { className: className ?? "wl-foot-text" },
     parts.map((part, index) => part.isMention ? h("strong", { key: index, className: "wl-foot-mention" }, part.text) : h("span", { key: index }, part.text))
   );
+}
+function dayCount(row) {
+  return Number.isSafeInteger(row?.count) && row.count >= 0 ? row.count : 0;
+}
+function sumCounts(rows) {
+  return (Array.isArray(rows) ? rows : []).reduce((sum, row) => sum + dayCount(row), 0);
+}
+function topTalkersOf(view) {
+  return (Array.isArray(view?.byTalker) ? view.byTalker : []).filter((row) => row && typeof row === "object").slice(0, 3).map((row) => ({ label: talkerLabel(row) }));
+}
+function KpiGrid({ view, mentionsOnly, onToggleMentions }) {
+  const rows = Array.isArray(view?.byDay) ? view.byDay : [];
+  const activeDays = rows.filter((row) => dayCount(row) > 0).length;
+  const peak = rows.reduce((best, row) => dayCount(row) > dayCount(best) ? row : best, { day: "", count: 0 });
+  const mentionTotal = sumCounts(view?.mentions);
+  const total = typeof view?.total === "number" && view?.totalExact === true ? view.total : null;
+  const cards = [
+    { id: "days", label: "\u8BF4\u8BDD\u7684\u5929\u6570", value: activeDays, note: rows.length > 0 ? `\u8FD9\u6BB5\u65F6\u95F4\u4E00\u5171 ${rows.length} \u5929` : "\u8FD9\u6BB5\u65F6\u95F4\u6CA1\u6709\u53EF\u6570\u7684\u65E5\u5B50" },
+    {
+      id: "total",
+      label: "\u6211\u53D1\u7684\u6D88\u606F",
+      value: total,
+      note: total === null ? "\u8FD9\u6B21\u6CA1\u626B\u5168\uFF0C\u4E0D\u7ED9\u603B\u6570" : total === 0 ? "\u8FD9\u6BB5\u65F6\u95F4\u4F60\u4E00\u6761\u4E5F\u6CA1\u53D1\u3002" : "\u6309\u5929\u5206\u5E03\u89C1\u4E0B\u9762"
+    },
+    {
+      id: "peak",
+      label: "\u6700\u591A\u7684\u4E00\u5929",
+      value: peak.day ? dayCount(peak) : 0,
+      note: peak.day ? shortDay(peak.day) : "\u8FD8\u6CA1\u6709\u6700\u591A\u7684\u4E00\u5929"
+    },
+    { id: "mentions", label: "\u5728\u7FA4\u91CC @ \u4EBA", value: mentionTotal, note: mentionsOnly ? "\u6B63\u5728\u53EA\u770B\u6709 @ \u7684\u90A3\u51E0\u5929" : "\u70B9\u4E00\u4E0B\u53EA\u770B\u90A3\u51E0\u5929" }
+  ];
+  return h(
+    "section",
+    { className: "wl-foot-kpis", role: "group", "aria-label": "\u8DB3\u8FF9\u6982\u89C8" },
+    cards.map((card) => card.id === "mentions" ? h(
+      "button",
+      {
+        key: card.id,
+        type: "button",
+        className: "wl-foot-kpi",
+        "data-kpi": card.id,
+        "data-on": mentionsOnly ? "true" : "false",
+        "aria-pressed": mentionsOnly ? "true" : "false",
+        onClick: () => onToggleMentions?.()
+      },
+      h("span", { className: "wl-foot-kpi-label" }, card.label),
+      h("strong", { className: "wl-foot-kpi-value" }, String(card.value ?? 0)),
+      h("span", { className: "wl-foot-kpi-note" }, card.note)
+    ) : h(
+      "div",
+      { key: card.id, className: "wl-foot-kpi", "data-kpi": card.id },
+      h("span", { className: "wl-foot-kpi-label" }, card.label),
+      h(
+        "strong",
+        { className: "wl-foot-kpi-value", "data-unknown": card.value === null ? "true" : void 0 },
+        card.value === null ? "\u2014" : String(card.value)
+      ),
+      h("span", { className: "wl-foot-kpi-note" }, card.note)
+    ))
+  );
+}
+function CalendarHeat({ byDay, highlight, selected, onPick }) {
+  const rows = Array.isArray(byDay) ? byDay : [];
+  if (rows.length === 0) {
+    return h(
+      "section",
+      { className: "wl-foot-block wl-foot-calendar" },
+      h("h3", { className: "wl-foot-block-title" }, "\u65E5\u5386\u70ED\u529B\u56FE"),
+      h("p", { className: "wl-foot-block-caption" }, "\u8FD9\u6BB5\u65F6\u95F4\u6CA1\u6709\u53EF\u753B\u7684\u65E5\u5B50\u3002")
+    );
+  }
+  const known2 = /* @__PURE__ */ new Map();
+  for (const row of rows) {
+    if (row && typeof row.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(row.day)) known2.set(row.day, dayCount(row));
+  }
+  const max = [...known2.values()].reduce((top, value) => Math.max(top, value), 0);
+  const marks = new Set(Array.isArray(highlight) ? highlight : []);
+  const months = /* @__PURE__ */ new Map();
+  for (const day of known2.keys()) {
+    const key = day.slice(0, 7);
+    if (!months.has(key)) months.set(key, { key, year: Number(day.slice(0, 4)), month: Number(day.slice(5, 7)) });
+  }
+  const ordered = [...months.values()].sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+  const covered = [...known2.values()].reduce((sum, value) => sum + value, 0);
+  return h(
+    "section",
+    { className: "wl-foot-block wl-foot-calendar", "data-calendar": "footprint" },
+    h("h3", { className: "wl-foot-block-title" }, "\u65E5\u5386\u70ED\u529B\u56FE"),
+    h(
+      "p",
+      { className: "wl-foot-block-caption", "data-calendar-days": String(known2.size) },
+      `${known2.size} \u5929 \xB7 \u5171 ${covered} \u6761 \xB7 \u6700\u591A\u7684\u4E00\u5929 ${max} \u6761`
+    ),
+    h(
+      "div",
+      { className: "wl-foot-cal-grid", role: "img", "aria-label": `${known2.size} \u5929\u91CC\u6709\u4F60\u53D1\u7684\u6D88\u606F\uFF0C\u6700\u591A\u7684\u4E00\u5929 ${max} \u6761` },
+      ordered.map((month) => {
+        const days = DAYS_OF_MONTH[month.month - 1] ?? 31;
+        const cells = [];
+        for (let index = 1; index <= days; index += 1) {
+          const day = `${month.key}-${String(index).padStart(2, "0")}`;
+          if (!known2.has(day)) {
+            cells.push(h("span", {
+              key: day,
+              className: "wl-foot-cal-cell",
+              "data-day": day,
+              "data-count": "0",
+              "data-level": "0",
+              "data-away": "true",
+              title: `${day}\uFF1A\u4E0D\u5728\u8FD9\u6B21\u7684\u8303\u56F4\u91CC`,
+              "aria-hidden": "true"
+            }));
+            continue;
+          }
+          const count2 = known2.get(day);
+          const label = `${shortDay(day)}\uFF1A${count2 === 0 ? "\u6CA1\u6709\u53D1\u6D88\u606F" : `${count2} \u6761`}${marks.has(day) ? "\uFF08\u90A3\u5929 @ \u4E86\u4EBA\uFF09" : ""}`;
+          cells.push(marks.has(day) ? h("button", {
+            key: day,
+            type: "button",
+            className: "wl-foot-cal-cell",
+            "data-day": day,
+            "data-count": String(count2),
+            "data-level": String(heatLevel(count2, max)),
+            "data-marked": "true",
+            "data-selected": day === selected ? "true" : void 0,
+            title: `${label}\u2014\u2014\u70B9\u5F00\u770B\u90A3\u5929`,
+            "aria-label": label,
+            onClick: () => onPick?.(day)
+          }) : h("span", {
+            key: day,
+            className: "wl-foot-cal-cell",
+            "data-day": day,
+            "data-count": String(count2),
+            "data-level": String(heatLevel(count2, max)),
+            "data-empty": count2 === 0 ? "true" : void 0,
+            "data-selected": day === selected ? "true" : void 0,
+            title: label,
+            "aria-hidden": "true"
+          }));
+        }
+        return h(
+          "div",
+          { key: month.key, className: "wl-foot-cal-month", "data-month": month.key },
+          h("span", { className: "wl-foot-cal-month-label", "aria-hidden": "true" }, `${month.year} ${MONTH_SHORT[month.month - 1]}`),
+          h("div", { className: "wl-foot-cal-days" }, cells)
+        );
+      })
+    ),
+    h("p", { className: "wl-foot-block-caption" }, "\u989C\u8272\u8D8A\u6DF1\uFF0C\u90A3\u5929\u4F60\u53D1\u5F97\u8D8A\u591A\uFF1B\u7A7A\u5FC3\u7684\u662F\u90A3\u5929\u4E00\u6761\u6CA1\u53D1\u3002\u5E26 @ \u7684\u65E5\u5B50\u53EF\u4EE5\u70B9\u5F00\u3002")
+  );
+}
+function DayPeek({ day, view, onJump, onClose }) {
+  if (typeof day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+  const rows = Array.isArray(view?.byDay) ? view.byDay : [];
+  const row = rows.find((item) => item?.day === day) ?? null;
+  const count2 = row ? dayCount(row) : null;
+  const mentions = (Array.isArray(view?.mentions) ? view.mentions : []).find((item) => item?.day === day);
+  const atAll = (Array.isArray(view?.atAll) ? view.atAll : []).find((item) => item?.day === day);
+  const talkers = Array.isArray(view?.byTalker) ? view.byTalker.slice(0, 5) : [];
+  return h(
+    "div",
+    { className: "wl-foot-peek", "data-peek": day },
+    h(
+      "div",
+      { className: "wl-foot-peek-head" },
+      h("strong", { className: "wl-foot-peek-title" }, `${shortDay(day)}\uFF08${day}\uFF09`),
+      h("button", { type: "button", className: "wl-foot-jump", "data-action": "peek-close", onClick: () => onClose?.() }, "\u6536\u8D77")
+    ),
+    h(
+      "p",
+      { className: "wl-foot-peek-line", "data-peek-count": count2 === null ? "unknown" : String(count2) },
+      count2 === null ? "\u8FD9\u4E00\u5929\u4E0D\u5728\u8FD9\u6B21\u7684\u8303\u56F4\u91CC\u3002" : myDayNote({ day, count: count2, mentions: dayCount(mentions), atAll: dayCount(atAll) })
+    ),
+    h(
+      "p",
+      { className: "wl-foot-peek-note" },
+      "\u8FD9\u4E00\u523B\u7684\u63A5\u53E3\u7ED9\u4E0D\u51FA\u9010\u6761\u6B63\u6587\uFF1A\u4FA7\u8F66\u53EA\u56DE\u6309\u5929\u7684\u603B\u6570\u4E0E @ \u7684\u4E2A\u6570\uFF0C\u6CA1\u6709\u300C\u54EA\u4E00\u5929\u5728\u54EA\u4E00\u5BB6\u8BF4\u4E86\u51E0\u53E5\u300D\u8FD9\u4E00\u5217\u3002\u60F3\u8BFB\u539F\u6587\uFF0C\u70B9\u4E0B\u9762\u7684\u300C\u770B\u804A\u5929\u300D\u8FDB\u90A3\u4E00\u5BB6\u7FFB\uFF08\u90A3\u662F\u4E00\u6574\u6BB5\uFF0C\u4E0D\u662F\u53EA\u8FD9\u4E00\u5929\uFF09\u3002"
+    ),
+    talkers.length > 0 ? h(
+      "div",
+      { className: "wl-foot-peek-talkers" },
+      h("span", { className: "wl-foot-peek-label" }, "\u8FD9\u4E00\u6BB5\u8BF4\u5F97\u6700\u591A\u7684\u51E0\u5BB6\uFF08\u6574\u6BB5\u8303\u56F4\uFF0C\u4E0D\u662F\u53EA\u8FD9\u4E00\u5929\uFF09\uFF1A"),
+      h("ul", { className: "wl-foot-peek-list" }, talkers.map((item) => h(
+        "li",
+        {
+          key: item.talker,
+          className: "wl-foot-peek-row",
+          "data-talker": item.talker
+        },
+        h(Avatar2, { name: talkerLabel(item), talker: item.talker }),
+        h("span", { className: "wl-foot-peek-name", title: item.talker }, talkerLabel(item)),
+        h("span", { className: "wl-foot-peek-count" }, `${dayCount(item)} \u6761`),
+        h("button", {
+          type: "button",
+          className: "wl-foot-jump",
+          "data-action": "jump",
+          "data-talker": item.talker,
+          title: `\u5728\u804A\u5929\u91CC\u6253\u5F00\u300C${talkerLabel(item)}\u300D`,
+          onClick: () => onJump?.(item)
+        }, "\u770B\u804A\u5929")
+      )))
+    ) : h("p", { className: "wl-foot-peek-note" }, "\u8FD9\u4E00\u6BB5\u6CA1\u6709\u8BA4\u5F97\u51FA\u662F\u4F60\u53D1\u7ED9\u8C01\u7684\u4F1A\u8BDD\u3002")
+  );
+}
+function myDayNote({ count: count2, mentions, atAll }) {
+  if (!(count2 > 0)) return "\u8FD9\u4E00\u5929\u4F60\u6CA1\u6709\u53D1\u6D88\u606F\uFF08\u8FD9\u4E00\u6BB5\u91CC\u662F\u6709\u8BB0\u5F55\u7684\uFF09\u3002";
+  const parts = [`\u8FD9\u4E00\u5929\u4F60\u53D1\u4E86 ${count2} \u6761\u3002`];
+  if (mentions > 0) parts.push(`\u5176\u4E2D @ \u4E86\u4EBA ${mentions} \u6B21\u3002`);
+  if (atAll > 0) parts.push(`\u53E6\u6709 ${atAll} \u6761 @ \u4E86\u5168\u4F53\u6210\u5458\u3002`);
+  return parts.join("");
 }
 function DailyFootBlock({ view }) {
   const rows = (Array.isArray(view?.byDay) ? view.byDay : []).slice(-DAILY_MAX2);
@@ -9647,7 +10879,7 @@ function DailyFootBlock({ view }) {
     h(
       "p",
       { className: "wl-foot-block-caption" },
-      dayNote({ day: peak.day, count: peak.count }) || `${peak.day}\uFF1A${peak.count} \u6761`
+      dayNote({ day: peak.day, count: peak.count, byTalker: topTalkersOf(view) }) || `${peak.day}\uFF1A${peak.count} \u6761`
     ),
     h(BarChart, { bars, label: `\u6BCF\u5929\u6211\u53D1\u7684\u6761\u6570\uFF08${rows.length} \u5929\uFF09` })
   );
@@ -9707,12 +10939,6 @@ function TalkersBlock({ view, onJump }) {
       })
     )
   );
-}
-function dayCount(row) {
-  return Number.isSafeInteger(row?.count) && row.count >= 0 ? row.count : 0;
-}
-function sumCounts(rows) {
-  return (Array.isArray(rows) ? rows : []).reduce((sum, row) => sum + dayCount(row), 0);
 }
 function MentionsBlock({ view }) {
   const days = Array.isArray(view?.mentions) ? view.mentions : [];
@@ -9774,33 +11000,65 @@ function FootprintHonesty({ view }) {
     ) : null
   );
 }
-function FootprintBody({ view, onJump }) {
+function windowNote(view) {
+  const rows = (Array.isArray(view?.byDay) ? view.byDay : []).filter(
+    (row) => row && typeof row.day === "string"
+  );
+  const days = rows.length;
+  const counted = sumCounts(rows);
+  if (days === 0) return totalNote2(view);
+  if (typeof view?.total === "number" && view.totalExact === true && view.total === 0) {
+    return "\u8FD9\u6BB5\u65F6\u95F4\u4F60\u4E00\u6761\u4E5F\u6CA1\u53D1\u3002";
+  }
+  const span = days === 1 ? "\u8FD9 1 \u5929" : `\u8FD9 ${days} \u5929`;
+  return `${span}\u4F60\u4E00\u5171\u53D1\u4E86 ${counted} \u6761\u3002`;
+}
+function FootprintBody({ view, onJump, selected = null, onPick, onClose, mentionsOnly = false }) {
   const empty = view?.totalExact === true && view.total === 0;
+  const marked = (Array.isArray(view?.mentions) ? view.mentions : []).filter((row) => dayCount(row) > 0).map((row) => row.day);
+  const peekDay = mentionsOnly ? marked.includes(selected) ? selected : marked[marked.length - 1] ?? null : selected;
+  if (empty) {
+    return h(
+      "div",
+      { className: "wl-foot-body", "data-empty": "true" },
+      h(
+        "div",
+        { className: "wl-res-empty", "data-reason": "empty" },
+        h(EmptyState, {
+          text: emptyNote({ ...view, skipped: view?.textSkipped }),
+          hint: "\u6362\u4E2A\u8303\u56F4\u518D\u770B\u770B\uFF1A\u4ECA\u5929 / \u8FD1 7 \u5929 / \u8FD1 30 \u5929 / \u81EA\u5B9A\u4E49\u3002"
+        })
+      ),
+      h(FootprintHonesty, { view })
+    );
+  }
+  const kpis = h(KpiGrid, { view, mentionsOnly, onToggleMentions: onPick?.toggle });
+  const countLine = h("p", {
+    className: "wl-res-count",
+    "data-total": view?.total === null || view?.total === void 0 ? "unknown" : String(view.total)
+  }, windowNote(view));
+  const blocks = [
+    h(CalendarHeat, {
+      byDay: view?.byDay,
+      highlight: mentionsOnly ? marked : void 0,
+      selected: peekDay,
+      onPick
+    }),
+    peekDay ? h(DayPeek, { day: peekDay, view, onJump, onClose }) : null,
+    h(DailyFootBlock, { view }),
+    h(TalkersBlock, { view, onJump }),
+    h(MentionsBlock, { view })
+  ];
   return h(
     "div",
-    { className: "wl-foot-body", "data-empty": empty ? "true" : "false" },
-    h("p", {
-      className: "wl-res-count",
-      "data-total": view?.total === null || view?.total === void 0 ? "unknown" : String(view.total)
-    }, totalNote2(view)),
-    empty ? h(
-      "div",
-      { className: "wl-res-empty", "data-reason": "empty" },
-      h(EmptyState, {
-        text: emptyNote({ ...view, skipped: view?.textSkipped }),
-        hint: "\u6362\u4E2A\u8303\u56F4\u518D\u770B\u770B\uFF1A\u4ECA\u5929 / \u8FD1 7 \u5929 / \u8FD1 30 \u5929 / \u81EA\u5B9A\u4E49\u3002"
-      })
-    ) : h(
-      "div",
-      { className: "wl-foot-blocks" },
-      h(DailyFootBlock, { view }),
-      h(TalkersBlock, { view, onJump }),
-      h(MentionsBlock, { view })
-    ),
+    { className: "wl-foot-body", "data-empty": "false" },
+    kpis,
+    countLine,
+    h("div", { className: "wl-foot-blocks" }, blocks),
     h(FootprintHonesty, { view })
   );
 }
-var StageBody2 = ({ stage, state, range, custom, customMode, actions }) => {
+var StageBody2 = ({ stage, state, range, custom, customMode, actions, picked: picked2, mentionsOnly }) => {
   if (stage === "no-account") {
     return h(
       "div",
@@ -9819,7 +11077,25 @@ var StageBody2 = ({ stage, state, range, custom, customMode, actions }) => {
     );
   }
   if (stage === "ready" && state.view) {
-    return h(FootprintBody, { view: state.view, onJump: actions.jump });
+    return h(
+      "div",
+      { className: "wl-foot-result" },
+      h(FootprintBody, {
+        view: state.view,
+        onJump: actions.jump,
+        selected: picked2,
+        onPick: actions.calendar,
+        onClose: actions.closeDay,
+        mentionsOnly
+      }),
+      h(SaveFootprintBar, {
+        busy: state.saving === true,
+        note: state.saveNote,
+        path: state.savedPath,
+        onSave: actions.save,
+        onReveal: actions.reveal
+      })
+    );
   }
   return h(
     "div",
@@ -9841,6 +11117,71 @@ var StageBody2 = ({ stage, state, range, custom, customMode, actions }) => {
     )
   );
 };
+function SaveFootprintBar({ busy, note, path, onSave, onReveal }) {
+  return h(
+    "section",
+    { className: "wl-foot-block wl-foot-save", "data-save": path ? "done" : "idle" },
+    h("h3", { className: "wl-foot-block-title" }, "\u628A\u8FD9\u4E00\u5C4F\u5B58\u4E0B\u6765"),
+    h(
+      "p",
+      { className: "wl-foot-block-caption" },
+      "\u4EA4\u4E00\u4EFD CSV \u7ED9 Host\uFF0C\u843D\u5728\u300C\u6587\u6863 / \u5FAE\u4FE1 Live\u300D\uFF08\u4E0E\u5BFC\u51FA\u7684\u957F\u56FE\u540C\u4E00\u4E2A\u76EE\u5F55\uFF09\u3002\u6CE8\u610F\uFF1A\u8FD9\u4E00\u6761\u5BFC\u51FA\u901A\u9053\u53EA\u5199 .png \u6587\u4EF6\u540D\u7684\u5B57\u8282\uFF0C\u6587\u4EF6\u91CC\u662F CSV \u6587\u672C\uFF0C\u62FF\u5230\u540E\u628A\u540E\u7F00\u6539\u6210 .csv \u5C31\u80FD\u7528\u8868\u683C\u8F6F\u4EF6\u6253\u5F00\u3002"
+    ),
+    h(
+      "div",
+      { className: "wl-foot-save-actions" },
+      h("button", {
+        type: "button",
+        className: "wl-foot-jump",
+        "data-action": "save-csv",
+        disabled: busy === true,
+        onClick: () => onSave?.("csv")
+      }, busy === true ? "\u5BFC\u51FA\u4E2D\u2026" : "\u5BFC\u51FA CSV"),
+      path ? h("button", {
+        type: "button",
+        className: "wl-foot-jump",
+        "data-action": "reveal",
+        onClick: () => onReveal?.(path)
+      }, "\u6253\u5F00\u6240\u5728\u6587\u4EF6\u5939") : null
+    ),
+    note ? h("p", { className: "wl-foot-block-caption", "data-save-note": "true" }, note) : null,
+    path ? h("code", { className: "wl-foot-save-path", "data-save-path": path }, path) : null
+  );
+}
+function serializeFootprint(view, format) {
+  const byDay = (Array.isArray(view?.byDay) ? view.byDay : []).map((row) => ({ day: String(row?.day ?? ""), count: dayCount(row) }));
+  const byTalker = (Array.isArray(view?.byTalker) ? view.byTalker : []).map((row) => ({ talker: String(row?.talker ?? ""), name: talkerLabel(row), count: dayCount(row) }));
+  const mentions = (Array.isArray(view?.mentions) ? view.mentions : []).map((row) => ({ day: String(row?.day ?? ""), count: dayCount(row) }));
+  const atAll = (Array.isArray(view?.atAll) ? view.atAll : []).map((row) => ({ day: String(row?.day ?? ""), count: dayCount(row) }));
+  if (format === "json") {
+    return JSON.stringify({
+      account: String(view?.account ?? ""),
+      since: view?.since ?? null,
+      until: view?.until ?? null,
+      total: typeof view?.total === "number" && view?.totalExact === true ? view.total : null,
+      totalExact: view?.totalExact === true,
+      counted: dayCount({ count: view?.counted }),
+      byDay,
+      byTalker,
+      mentions,
+      atAll,
+      completeness: {
+        note: String(view?.completeness?.note ?? ""),
+        textNote: String(view?.completeness?.textNote ?? "")
+      }
+    }, null, 2);
+  }
+  const cell = (value) => {
+    const text = String(value ?? "");
+    return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  };
+  const lines = ["section,talker,name,day,count"];
+  for (const row of byDay) lines.push(["by_day", "", "", row.day, row.count].map(cell).join(","));
+  for (const row of byTalker) lines.push(["by_talker", row.talker, row.name, "", row.count].map(cell).join(","));
+  for (const row of mentions) lines.push(["mentions", "", "", row.day, row.count].map(cell).join(","));
+  for (const row of atAll) lines.push(["at_all", "", "", row.day, row.count].map(cell).join(","));
+  return lines.join("\n");
+}
 function Component8() {
   const account = useAccount();
   const [rawState, setState] = useState();
@@ -9856,6 +11197,11 @@ function Component8() {
   const custom = settle(rawCustom, INITIAL_CUSTOM3);
   const [rawCustomMode, setCustomMode] = useState();
   const customMode = rawCustomMode === true;
+  const [rawPicked, setPicked] = useState();
+  const picked2 = typeof rawPicked === "string" ? rawPicked : null;
+  const [mentionsOnly, setMentionsOnly] = useState(false);
+  const [rawSave, setSave] = useState();
+  const save = settle(rawSave, { busy: false, note: "", path: null });
   const active = account.active;
   const run = useCallback(async (nextRange = range) => {
     if (!active) return;
@@ -9922,13 +11268,52 @@ function Component8() {
       });
     }
   }, [now, run]);
+  const pickDay = useCallback((day) => {
+    setPicked((previous) => previous === day ? null : day);
+  }, []);
+  const closeDay = useCallback(() => setPicked(null), []);
+  const toggleMentionsNow = useCallback(() => setMentionsOnly((value) => value !== true), []);
+  const buildSaveRequest = useCallback((format) => {
+    const view = state.view;
+    if (!view) return null;
+    const kind = format === "json" ? "json" : "csv";
+    const text = serializeFootprint(view, kind);
+    const bytes = typeof TextEncoder === "function" ? new TextEncoder().encode(text) : null;
+    let data = "";
+    if (bytes) {
+      let raw = "";
+      for (const byte of bytes) raw += String.fromCharCode(byte);
+      data = typeof btoa === "function" ? btoa(raw) : raw;
+    }
+    return { name: `\u6211\u7684\u8DB3\u8FF9-${range.startDay ?? ""}-${range.endDay ?? ""}.${kind}.png`, data };
+  }, [state.view, range.startDay, range.endDay]);
+  const saveFootprint = useCallback((format) => {
+    const request = buildSaveRequest(format);
+    if (!request) return;
+    setSave({ busy: true, note: "", path: null });
+    void (async () => {
+      try {
+        const saved = await saveExport(active, request);
+        setSave({ busy: false, note: "\u5DF2\u5BFC\u51FA\u5230\u5BFC\u51FA\u76EE\u5F55\u3002", path: saved?.path ?? null });
+      } catch (err) {
+        setSave({ busy: false, note: `\u6CA1\u5BFC\u51FA\u6210\uFF1A${String(err?.message ?? err)}`, path: null });
+      }
+    })();
+  }, [active, buildSaveRequest]);
+  const reveal = useCallback((path) => {
+    void exportReveal({ path }).then((view) => {
+      setSave((previous) => ({ ...settle(previous, { busy: false, note: "", path: null }), note: view?.note || "\u5DF2\u5728\u8D44\u6E90\u7BA1\u7406\u5668\u91CC\u6253\u5F00\u3002" }));
+    }).catch((err) => {
+      setSave((previous) => ({ ...settle(previous, { busy: false, note: "", path: null }), note: `\u6253\u4E0D\u5F00\uFF1A${String(err?.message ?? err)}` }));
+    });
+  }, []);
   const stage = footprintStage({ account: active, status: state.status, error: state.error });
   const busy = state.busy === true;
   return h(
     "div",
     { className: "wl-foot", "data-stage": stage, "data-busy": busy ? "true" : void 0 },
     h(AccountBar, {
-      accounts: account.accounts,
+      accounts: Array.isArray(account.accounts) ? account.accounts : [],
       active,
       error: account.status === "error" ? account.error?.message ?? String(account.error) : null,
       onPick: account.pick
@@ -9945,20 +11330,45 @@ function Component8() {
         onCustom: editCustom,
         onApply: applyCustom,
         label: rangeLine(preset, range)
-      })
+      }),
+      h("button", {
+        type: "button",
+        className: "wl-foot-jump",
+        "data-action": "refresh",
+        disabled: busy || stage === "idle",
+        onClick: retry
+      }, busy ? "\u6570\u7740\u2026" : "\u5237\u65B0")
     ) : null,
     h(
       "div",
       { className: "wl-foot-main", "data-status": state.status },
       h(StageBody2, {
         stage,
-        state,
+        state: { ...state, ...save },
         range,
         custom,
         customMode,
+        picked: picked2,
+        mentionsOnly,
         actions: {
           retry,
           jump,
+          // 日历那一段的回调合成一个对象交给 `FootprintBody`：点某一天 / 收起 / 筛 @——
+          // 三件事都只碰这一页的本地状态，合成一把之后页面树里只有一处「谁调谁」。
+          calendar: Object.assign(pickDay, {
+            toggle: (day) => {
+              if (typeof day === "string") {
+                pickDay(day);
+                return;
+              }
+              toggleMentionsNow();
+            },
+            close: closeDay
+          }),
+          closeDay,
+          toggleMentions: toggleMentionsNow,
+          save: saveFootprint,
+          reveal,
           range: { onPreset: pickPreset, onCustom: editCustom, onApply: applyCustom }
         }
       })
@@ -9972,7 +11382,15 @@ var FOOTPRINT_TEST_HOOKS = Object.freeze({
   DailyFootBlock,
   TalkersBlock,
   MentionsBlock,
-  MentionLine
+  MentionLine,
+  KpiGrid,
+  CalendarHeat,
+  DayPeek,
+  SaveFootprintBar,
+  serializeFootprint,
+  windowNote,
+  topTalkersOf,
+  EMPTY_TEXT
 });
 Component8.FOOTPRINT_TEST_HOOKS = FOOTPRINT_TEST_HOOKS;
 
@@ -10921,7 +12339,8 @@ Component9.PROFILE_TEST_HOOKS = PROFILE_TEST_HOOKS;
 // src/live/pages/resources/index.js
 var resources_exports = {};
 __export(resources_exports, {
-  Component: () => Component10
+  Component: () => Component10,
+  RESOURCES_TEST_HOOKS: () => RESOURCES_TEST_HOOKS
 });
 
 // src/live/pages/resources/viewer.js
@@ -11043,7 +12462,9 @@ function MediaViewer({
 // src/live/pages/resources/index.js
 var INITIAL_CUSTOM4 = { start: "", end: "", error: null };
 var INITIAL_DELETE = { key: null, error: null, notice: "" };
-function KindTabs({ active, onPick }) {
+var INITIAL_BATCH2 = { running: false, total: 0, done: 0, removed: 0, missing: 0, failed: 0, error: null };
+var INITIAL_TALKERS = { status: "idle", rows: [], error: null };
+var KindTabs = ({ active, onPick }) => {
   return h(
     "div",
     { className: "wl-contacts-chips wl-res-kinds", role: "group", "aria-label": "\u53EA\u770B\u54EA\u4E00\u7C7B" },
@@ -11056,8 +12477,22 @@ function KindTabs({ active, onPick }) {
       onClick: () => onPick(tab)
     }, MEDIA_TAB_LABELS[tab]))
   );
-}
-function CountLine({ stream, count: count2, tab }) {
+};
+var ViewSwitch = ({ active, onPick }) => {
+  return h(
+    "div",
+    { className: "wl-contacts-chips wl-res-views", role: "group", "aria-label": "\u600E\u4E48\u6392" },
+    MEDIA_VIEWS.map((mode) => h("button", {
+      key: mode,
+      type: "button",
+      className: "wl-chip",
+      "data-view": mode,
+      "aria-pressed": mode === active ? "true" : "false",
+      onClick: () => onPick(mode)
+    }, MEDIA_VIEW_LABELS[mode]))
+  );
+};
+var CountLine = ({ stream, count: count2, tab }) => {
   const view = stream.view;
   if (!view) return null;
   const total = view.total;
@@ -11065,7 +12500,7 @@ function CountLine({ stream, count: count2, tab }) {
   const parts = [];
   if (Number.isSafeInteger(total)) parts.push(`\u5171 ${total} \u6761`);
   else parts.push(`\u8FD9\u4E00\u6279\u6709 ${count2} \u6761`);
-  if (tab !== "all" && Number.isSafeInteger(total)) parts.push(`\u5F53\u524D\u53EA\u770B${MEDIA_TAB_LABELS[tab]}`);
+  if (MEDIA_TABS.includes(tab) && tab !== "all" && Number.isSafeInteger(total)) parts.push(`\u5F53\u524D\u53EA\u770B${MEDIA_TAB_LABELS[tab]}`);
   const summary = scannedSummary(view.scanned);
   return h(
     "p",
@@ -11074,15 +12509,38 @@ function CountLine({ stream, count: count2, tab }) {
     summary ? h("span", { className: "wl-res-muted" }, ` \xB7 ${summary}`) : null,
     note.text ? h("span", { className: "wl-res-muted", "data-incomplete": "true" }, ` \xB7 ${note.text}`) : null
   );
-}
-function SkippedLine({ scanned }) {
+};
+var SkippedLine = ({ scanned }) => {
   const text = skippedNote(scanned);
   if (!text) return null;
   return h("p", { className: "wl-res-skipped", "data-skipped": String(Number(scanned?.skipped) || 0) }, text);
-}
-function SummarySlot(props) {
-  return props.stream?.view ? CountLine(props) : null;
-}
+};
+var SummarySlot = (props) => props.stream?.view ? CountLine(props) : null;
+var BatchLine = ({ batch, onDismiss }) => {
+  if (batch.running) {
+    return h(
+      "p",
+      { className: "wl-contact-note", role: "status", "data-batch": "running" },
+      `\u6B63\u5728\u9010\u6761\u5220\u7F13\u5B58\uFF1A${batch.done} / ${batch.total}`
+    );
+  }
+  if (batch.done === 0 && batch.error === null) return null;
+  const parts = [];
+  if (batch.removed > 0) parts.push(`\u5220\u6389 ${batch.removed} \u6761`);
+  if (batch.missing > 0) parts.push(`\u672C\u6765\u5C31\u6CA1\u6709 ${batch.missing} \u6761`);
+  if (batch.failed > 0) parts.push(`\u6CA1\u5220\u6389 ${batch.failed} \u6761`);
+  if (parts.length === 0) return null;
+  return h(
+    "p",
+    {
+      className: "wl-contact-note",
+      role: "status",
+      "data-batch": batch.failed > 0 ? "partial" : "done"
+    },
+    `\u6279\u91CF\u5220\u7F13\u5B58\uFF1A${parts.join("\uFF0C")}\u3002`,
+    h("button", { type: "button", className: "wl-link", "data-action": "dismiss-batch", onClick: onDismiss }, "\u77E5\u9053\u4E86")
+  );
+};
 function Component10() {
   const account = useAccount();
   const mountNow = useRefState(0);
@@ -11097,17 +12555,56 @@ function Component10() {
   const [rawCustomMode, setCustomMode] = useState();
   const customMode = rawCustomMode === true;
   const [tab, setTab] = useState("all");
+  const [viewMode, setViewMode] = useState("grid");
+  const [talker, setTalker] = useState("");
+  const [rawTalkers, setTalkers] = useState();
+  const talkers = settle(rawTalkers, INITIAL_TALKERS);
+  const [talkersAt, setTalkersAt] = useState(0);
+  const [rawMarked, setMarked] = useState();
+  const marked = Array.isArray(rawMarked) ? rawMarked : [];
+  const [rawBatch, setBatch] = useState();
+  const batch = settle(rawBatch, INITIAL_BATCH2);
   const [rawViewer, setViewer] = useState();
   const viewer = settle(rawViewer, { key: null });
   const [rawDelete, setDelete] = useState();
   const deleteState = settle(rawDelete, INITIAL_DELETE);
-  const stream = useMediaStream(account.active, { range, kind: tab === "all" ? "" : tab });
+  const stream = useMediaStream(account.active, {
+    range,
+    kind: tab === "all" ? "" : tab,
+    talker
+  });
   const items = filterByTab(itemsForAccount(stream.items, stream.account, account.active), tab);
   const viewerKey = viewer.key;
+  const markedSet = new Set(marked);
   useResetOnAccount(account.active, viewerKey, () => setViewer({ key: null }));
   useResetOnAccount(account.active, deleteState.key || deleteState.notice || deleteState.error, () => {
     setDelete(INITIAL_DELETE);
   });
+  useResetOnAccount(account.active, marked.length > 0 ? marked.length : null, () => setMarked([]));
+  useResetOnAccount(account.active, batch.done || batch.running ? "batch" : null, () => setBatch(INITIAL_BATCH2));
+  useEffect(() => {
+    const active = account.active;
+    if (!active) {
+      setTalkers(INITIAL_TALKERS);
+      return void 0;
+    }
+    const controller = new AbortController();
+    setTalkers({ status: "loading", rows: [], error: null });
+    void (async () => {
+      try {
+        const rows = await sessions(active, { signal: controller.signal });
+        if (controller.signal.aborted) return;
+        const seen = /* @__PURE__ */ new Set();
+        const clean = (Array.isArray(rows) ? rows : []).filter((row) => row && typeof row === "object" && typeof row.talker === "string" && row.talker).filter((row) => seen.has(row.talker) ? false : (seen.add(row.talker), true)).map((row) => ({ talker: row.talker, name: String(row.name || row.talker) }));
+        setTalkers({ status: "ready", rows: clean, error: null });
+      } catch (err) {
+        if (err?.name === "AbortError") return;
+        setTalkers({ status: "error", rows: [], error: err });
+      }
+    })();
+    return () => controller.abort();
+  }, [account.active, talkersAt]);
+  const reloadTalkers = useCallback(() => setTalkersAt((at) => at + 1), []);
   const pickPreset = useCallback((next) => {
     if (!PRESET_LABELS[next]) return;
     if (next === "custom") {
@@ -11137,10 +12634,21 @@ function Component10() {
       });
     }
   }, [now]);
+  const pickQuick = useCallback((resolved) => {
+    setCustomMode(false);
+    setApplied({ preset: "custom", range: resolved });
+  }, []);
   const openViewer = useCallback((item) => setViewer({ key: item.key }), []);
   const closeViewer = useCallback(() => {
     openTheater(null);
     setViewer({ key: null });
+  }, []);
+  const toggleMark = useCallback((item) => {
+    if (!item?.key) return;
+    setMarked((previous) => {
+      const list = Array.isArray(previous) ? previous : [];
+      return list.includes(item.key) ? list.filter((key) => key !== item.key) : [...list, item.key];
+    });
   }, []);
   const jumpToChat = useCallback((item) => {
     openTheater(null);
@@ -11159,7 +12667,36 @@ function Component10() {
       return;
     }
     setDelete({ key: null, error: null, notice: outcome.notice });
+    setMarked((previous) => Array.isArray(previous) ? previous.filter((key) => key !== item.key) : []);
   }, [stream]);
+  const runBatch = useCallback(async () => {
+    const targets = items.filter((item) => markedSet.has(item.key));
+    if (targets.length === 0 || batch.running) return;
+    setBatch({ ...INITIAL_BATCH2, running: true, total: targets.length });
+    const outcomes = {};
+    let removed = 0;
+    let missing = 0;
+    let failed = 0;
+    for (let index2 = 0; index2 < targets.length; index2 += 1) {
+      const item = targets[index2];
+      const outcome = await stream.remove(item);
+      if (outcome.error) {
+        failed += 1;
+        outcomes[item.key] = { tone: "failed", text: "\u6CA1\u5220\u6389" };
+      } else if (outcome.removed === true) {
+        removed += 1;
+        outcomes[item.key] = { tone: "removed", text: "\u5DF2\u5220\u6389" };
+      } else {
+        missing += 1;
+        outcomes[item.key] = { tone: "missing", text: "\u672C\u6765\u5C31\u6CA1\u6709" };
+      }
+      setBatch({ running: true, total: targets.length, done: index2 + 1, removed, missing, failed, error: null });
+    }
+    setBatch({ running: false, total: targets.length, done: targets.length, removed, missing, failed, error: null });
+    setMarked([]);
+    setDelete({ key: null, error: null, notice: "" });
+    void outcomes;
+  }, [items, markedSet, batch.running, stream]);
   const index = viewerKey === null ? -1 : items.findIndex((item) => item.key === viewerKey);
   const currentItem = index >= 0 ? items[index] : null;
   useEffect(() => {
@@ -11184,15 +12721,36 @@ function Component10() {
     return () => openTheater(null);
   }, [viewerKey, index, items.length, account.active, deleteState.key, deleteState.notice, currentItem?.key]);
   const count2 = items.length;
+  const markedCount = items.filter((item) => markedSet.has(item.key)).length;
+  const activeDays = range.days ?? null;
   return h(
     "div",
-    { className: "wl-resources" },
+    { className: "wl-resources", "data-view": viewMode },
     h(AccountBar, {
       accounts: account.accounts,
       active: account.active,
       error: account.status === "error" ? account.error?.message ?? String(account.error) : null,
       onPick: account.pick
     }),
+    h(
+      "div",
+      { className: "wl-res-toolbar wl-res-toolbar-top" },
+      h(KindTabs, { active: tab, onPick: setTab }),
+      h(ViewSwitch, { active: viewMode, onPick: setViewMode }),
+      h(
+        "span",
+        { className: "wl-res-selection", "data-marked": String(markedCount) },
+        markedCount > 0 ? `\u5DF2\u9009 ${markedCount} \u6761` : ""
+      ),
+      h("button", {
+        type: "button",
+        className: "wl-button wl-res-danger",
+        "data-action": "batch-delete",
+        disabled: markedCount === 0 || batch.running,
+        title: "\u9010\u6761\u5220\u6389\u8FD9\u4E9B\u5A92\u4F53\u7684\u672C\u673A\u89E3\u5BC6\u7F13\u5B58\uFF08\u5FAE\u4FE1\u7684\u539F\u56FE\u4E0D\u52A8\uFF09",
+        onClick: () => void runBatch()
+      }, batch.running ? `\u5220\u9664\u4E2D ${batch.done}/${batch.total}` : `\u6279\u91CF\u5220\u7F13\u5B58${markedCount > 0 ? `\uFF08${markedCount}\uFF09` : ""}`)
+    ),
     h(
       "div",
       { className: "wl-res-toolbar" },
@@ -11205,8 +12763,22 @@ function Component10() {
         onApply: applyCustom,
         label: `${PRESET_LABELS[preset] ?? ""} \xB7 ${range.startDay} \u2013 ${range.endDay}`
       }),
-      h(KindTabs, { active: tab, onPick: setTab })
+      h(QuickRangeBar, {
+        now,
+        endDay: range.endDay,
+        activeDays: preset === "custom" ? activeDays : null,
+        onPick: pickQuick
+      }),
+      h(TalkerFilter, {
+        status: talkers.status,
+        rows: talkers.rows,
+        value: talker,
+        error: talkers.error,
+        onPick: setTalker,
+        onRetry: reloadTalkers
+      })
     ),
+    h(BatchLine, { batch, onDismiss: () => setBatch(INITIAL_BATCH2) }),
     h(SummarySlot, { stream, count: count2, tab }),
     h(SkippedLine, { scanned: stream.view?.scanned }),
     deleteState.error ? h(FailureReport, {
@@ -11230,21 +12802,29 @@ function Component10() {
         items,
         tab,
         count: count2,
+        viewMode,
+        marked: markedSet,
         selectedKey: viewerKey,
         onOpen: openViewer,
         onJump: jumpToChat,
         onDelete: (item) => void removeItem(item),
+        onToggle: toggleMark,
         deletingKey: deleteState.key,
         onRetry: stream.reload
       })
     )
   );
 }
+var RESOURCES_TEST_HOOKS = Object.freeze({
+  deleteOutcome
+});
+Component10.RESOURCES_TEST_HOOKS = RESOURCES_TEST_HOOKS;
 
 // src/live/pages/sns/index.js
 var sns_exports = {};
 __export(sns_exports, {
-  Component: () => Component11
+  Component: () => Component11,
+  SNS_TEST_HOOKS: () => SNS_TEST_HOOKS
 });
 
 // lib/live/sns.js
@@ -11272,7 +12852,7 @@ var EMPTY_COPY2 = {
 var MEDIA_PLACEHOLDER_LABEL = "\u672A\u7F13\u5B58";
 var MEDIA_PLACEHOLDER_HINT = "\u670B\u53CB\u5708\u7684\u56FE\u7247\u4E0D\u4FDD\u5B58\u5728\u672C\u673A\uFF0C\u8FD9\u4E2A\u63D2\u4EF6\u4E5F\u4E0D\u4F1A\u8FDE\u7F51\u53BB\u53D6\u3002";
 var isText = (value) => typeof value === "string" && value.trim() !== "";
-var UNNAMED = "\u672A\u547D\u540D";
+var UNNAMED2 = "\u672A\u547D\u540D";
 function snsPost(post, options = {}) {
   if (!post || typeof post !== "object") return null;
   const tid = typeof post.tid === "string" ? post.tid.trim() : String(post.tid ?? "").trim();
@@ -11291,7 +12871,7 @@ function snsPost(post, options = {}) {
     // `hasName: false`：侧车没给出与 username 不同的显示名（通讯录里没有他 / 数据缺了）。
     // 页面据此画 `UNNAMED`，要放头像时再把 `username` 交给共用件——不靠比对 `name` 的字面量。
     hasName: name !== "",
-    name: name || UNNAMED,
+    name: name || UNNAMED2,
     time: seconds,
     text: typeof post.text === "string" ? post.text : "",
     type,
@@ -11440,7 +13020,7 @@ function snsUsernames2(rows) {
   const list = Array.isArray(rows) ? rows : [];
   return list.filter((row) => row && typeof row === "object" && isText(row.username)).map((row) => ({
     username: row.username.trim(),
-    name: isText(row.name) && row.name.trim() !== row.username.trim() ? row.name.trim() : UNNAMED,
+    name: isText(row.name) && row.name.trim() !== row.username.trim() ? row.name.trim() : UNNAMED2,
     posts: Number.isFinite(row.posts) && row.posts > 0 ? Math.floor(row.posts) : 0
   }));
 }
@@ -11457,7 +13037,8 @@ function gridLayout(count2) {
   const n = Number(count2) || 0;
   if (n <= 0) return "none";
   if (n <= 4) return String(n);
-  return "many";
+  if (n <= 6) return "6";
+  return "9";
 }
 function PlaceholderTile({ label = MEDIA_PLACEHOLDER_LABEL, video = false }) {
   return h(
@@ -11518,10 +13099,21 @@ function MediaGrid2({ media, video = false, onOpen }) {
 }
 
 // src/live/components/sns-feed.js
-function TimeLine({ post }) {
+function avatarSrc2(account, talker) {
+  return avatarUrl({ account, talker });
+}
+function TimeLine({ post, standalone }) {
   const text = post.newness || `${post.dayLabel} ${post.timeLabel}`.trim();
   if (!text) return null;
-  return h("span", { className: "wl-sns-time", title: `${post.dayLabel} ${post.timeLabel}`.trim() }, text);
+  const full = `${post.dayLabel} ${post.timeLabel}`.trim();
+  return h("span", {
+    className: standalone ? "wl-sns-time wl-sns-time-standalone" : "wl-sns-time",
+    title: full || text
+  }, text);
+}
+function KindTag({ label }) {
+  if (!label) return null;
+  return h("span", { className: "wl-sns-kind" }, label);
 }
 function LocationLine({ location }) {
   if (!location) return null;
@@ -11529,7 +13121,7 @@ function LocationLine({ location }) {
     "p",
     { className: "wl-sns-location" },
     h("span", { className: "wl-sns-location-pin", "aria-hidden": true }, "\u2316"),
-    h("span", { className: "wl-sns-location-title" }, location.title),
+    location.title ? h("span", { className: "wl-sns-location-title" }, location.title) : null,
     location.detail ? h("span", { className: "wl-sns-location-detail" }, location.detail) : null,
     location.coords ? h("span", { className: "wl-sns-location-coords" }, location.coords) : null
   );
@@ -11538,30 +13130,49 @@ function LikesLine({ likes }) {
   if (!Array.isArray(likes) || likes.length === 0) return null;
   return h(
     "p",
-    { className: "wl-sns-likes" },
+    { className: "wl-sns-likes", "data-likes": String(likes.length) },
     h("span", { className: "wl-sns-likes-heart", "aria-hidden": true }, "\u2665"),
     h("span", { className: "wl-sns-likes-names" }, likes.join("\u3001"))
   );
+}
+function commentPrefix(comment) {
+  const who = comment?.nickname ? String(comment.nickname) : UNNAMED2;
+  const at = comment?.refNickname ? String(comment.refNickname) : "";
+  return at ? `${who} \u56DE\u590D ${at}\uFF1A` : `${who}\uFF1A`;
 }
 function CommentsList({ comments }) {
   if (!Array.isArray(comments) || comments.length === 0) return null;
   return h(
     "ul",
     { className: "wl-sns-comments", "aria-label": "\u8BC4\u8BBA" },
-    comments.map((comment) => h(
+    comments.map((comment, index) => h(
       "li",
       {
-        key: comment.id || `${comment.nickname}\0${comment.content}`,
-        className: "wl-sns-comment"
+        key: comment?.id || `${index}\0${comment?.nickname}\0${comment?.content}`,
+        className: "wl-sns-comment",
+        "data-reply": comment?.refNickname ? "true" : void 0
       },
-      h("span", { className: "wl-sns-comment-name" }, `${comment.nickname}\uFF1A`),
-      h("span", { className: "wl-sns-comment-text" }, comment.content)
+      h("span", { className: "wl-sns-comment-name" }, commentPrefix(comment)),
+      h("span", { className: "wl-sns-comment-text" }, String(comment?.content ?? ""))
     ))
   );
 }
+function interactionsOf(post) {
+  const likes = Array.isArray(post?.likes) ? post.likes : [];
+  const comments = Array.isArray(post?.comments) ? post.comments : [];
+  return { likes, comments };
+}
+function PostSlot({ post, account, onOpenMedia }) {
+  return PostCard({ post, account, onOpenMedia });
+}
 function PostCard({ post, account, onOpenMedia }) {
   const video = post.type === 15;
-  const name = post.hasName === false ? UNNAMED : post.name;
+  const unnamed = post.hasName === false;
+  const name = unnamed ? UNNAMED2 : post.name;
+  const media = Array.isArray(post.media) ? post.media : [];
+  const { likes, comments } = interactionsOf(post);
+  const hasInteractions = likes.length > 0 || comments.length > 0;
+  const columns = gridColumns(media.length);
   return h(
     "div",
     {
@@ -11569,44 +13180,55 @@ function PostCard({ post, account, onOpenMedia }) {
       "data-tid": post.tid,
       "data-username": post.username,
       "data-type": String(post.type),
-      "data-named": post.hasName === false ? "false" : "true"
+      "data-named": unnamed ? "false" : "true",
+      "data-media": String(media.length),
+      "data-layout": String(columns)
     },
     h(
-      "header",
-      { className: "wl-sns-head" },
-      Avatar2({ name: post.hasName === false ? void 0 : post.name, talker: post.username, account }),
+      "div",
+      { className: "wl-sns-avatar-col" },
+      Avatar({ name: post.hasName === false ? void 0 : post.name, src: avatarSrc2(account, post.username), size: 40, shape: "rounded", className: "wl-sns-avatar" })
+    ),
+    h(
+      "div",
+      { className: "wl-sns-content-col" },
       h(
         "div",
-        { className: "wl-sns-who" },
+        { className: "wl-sns-head" },
         h(
-          "span",
-          { className: "wl-sns-name", title: post.hasName === false ? post.username || name : post.username === name ? name : `${name}\uFF08${post.username}\uFF09` },
-          name
+          "div",
+          { className: "wl-sns-who" },
+          h("span", {
+            className: "wl-sns-name",
+            title: unnamed ? post.username || name : post.username === name ? name : `${name}\uFF08${post.username}\uFF09`
+          }, name),
+          h(KindTag, { label: post.typeLabel })
         ),
-        h(TimeLine, { post }),
-        post.typeLabel ? h("span", { className: "wl-sns-kind" }, post.typeLabel) : null
-      )
-    ),
-    post.text ? h("p", { className: "wl-sns-text" }, post.text) : null,
-    h(MediaGrid2, { media: post.media, video, onOpen: onOpenMedia }),
-    post.media.length > 0 && post.media.every((item) => !item.cached) ? h("p", { className: "wl-sns-media-note" }, MEDIA_PLACEHOLDER_HINT) : null,
-    h(LocationLine, { location: post.location }),
-    h(LikesLine, { likes: post.likes }),
-    h(CommentsList, { comments: post.comments })
+        h(TimeLine, { post })
+      ),
+      post.text ? h("p", { className: "wl-sns-text" }, post.text) : null,
+      h(LocationLine, { location: post.location }),
+      h(MediaGrid2, { media, video, onOpen: onOpenMedia }),
+      media.length > 0 && media.every((item) => !item?.cached) ? h("p", { className: "wl-sns-media-note" }, MEDIA_PLACEHOLDER_HINT) : null,
+      hasInteractions ? h(
+        "div",
+        { className: "wl-sns-interactions" },
+        h(LikesLine, { likes }),
+        h(CommentsList, { comments })
+      ) : null
+    )
   );
 }
-function PostSlot({ post, account, onOpenMedia }) {
-  return PostCard({ post, account, onOpenMedia });
-}
-function FeedBody({ account, feed, filtered, total, unreadable, onRetry }) {
+function FeedBody({ account, feed, filtered, total, unreadable, onRetry, onLoadMore, onOpenMedia }) {
+  const posts = Array.isArray(feed?.posts) ? feed.posts : [];
   const view = emptyView2({
-    status: feed.status,
-    error: feed.error,
+    status: feed?.status,
+    error: feed?.error,
     account,
-    count: feed.posts.length,
+    count: posts.length,
     // 两份都传：`unreadable` 是页面说的那个数（并过侧车与页面自己丢的），`total` 用来挡住
     // 「侧车说有 N 条、能画的 0 条」被说成「没有朋友圈」。
-    skipped: Number.isFinite(unreadable) ? unreadable : feed.skipped,
+    skipped: Number.isFinite(unreadable) ? unreadable : feed?.skipped,
     total: Number.isSafeInteger(total) ? total : void 0,
     filtered
   });
@@ -11614,12 +13236,12 @@ function FeedBody({ account, feed, filtered, total, unreadable, onRetry }) {
     return h(
       "div",
       { className: "wl-sns-feed", role: "feed", "aria-label": "\u670B\u53CB\u5708" },
-      feed.posts.map((post) => h(PostSlot, { key: post.key, post, account }))
+      posts.map((post) => h(PostSlot, { key: post.key, post, account, onOpenMedia }))
     );
   }
   if (view.reason === "error") {
     return h(FailureReport, {
-      error: feed.error ?? { code: "internal_error", message: view.detail || view.title },
+      error: feed?.error ?? { code: "internal_error", message: view.detail || view.title },
       onRetry,
       className: "wl-report-inline",
       title: view.title
@@ -11632,6 +13254,60 @@ function FeedBody({ account, feed, filtered, total, unreadable, onRetry }) {
     view.detail ? h("p", { className: "wl-res-detail" }, view.detail) : null,
     view.reason === "env" || view.reason === "db" || view.reason === "no-match" ? h("button", { type: "button", className: "wl-button", onClick: onRetry }, "\u91CD\u8BD5") : null
   );
+}
+function FeedPane({ account, feed, filtered, unreadable, onRetry, onOpenMedia }) {
+  const posts = Array.isArray(feed?.posts) ? feed.posts : [];
+  const status = feed?.status ?? "idle";
+  return h(
+    "div",
+    { className: "wl-sns-body", "data-status": status, "data-shown": String(posts.length) },
+    h(FeedBody, {
+      account,
+      feed: { ...feed, posts },
+      filtered,
+      total: feed?.total ?? null,
+      unreadable,
+      onRetry,
+      onOpenMedia
+    }),
+    h(FeedFooter, { feed: { ...feed, posts }, onLoadMore: feed?.loadMore })
+  );
+}
+function FeedFooter({ feed, onLoadMore }) {
+  const posts = Array.isArray(feed?.posts) ? feed.posts : [];
+  if (!feed || feed.status !== "ready") return null;
+  if (feed.loadingMore) {
+    return h("div", { className: "wl-sns-footer", "data-state": "loading" }, "\u6B63\u5728\u8BFB\u53D6\u66F4\u591A\u670B\u53CB\u5708\u2026");
+  }
+  if (feed.moreError) {
+    return h(
+      "div",
+      { className: "wl-sns-footer", "data-state": "error" },
+      h(FailureReport, {
+        error: feed.moreError,
+        onRetry: onLoadMore,
+        retryLabel: "\u91CD\u8BD5\u8BFB\u53D6\u66F4\u591A",
+        className: "wl-report-inline",
+        title: "\u6CA1\u80FD\u8BFB\u5230\u66F4\u591A\u670B\u53CB\u5708"
+      })
+    );
+  }
+  if (feed.hasMore) {
+    return h(
+      "div",
+      { className: "wl-sns-footer", "data-state": "more" },
+      h("button", {
+        type: "button",
+        className: "wl-button",
+        "data-action": "load-more",
+        disabled: typeof onLoadMore !== "function",
+        onClick: () => {
+          if (typeof onLoadMore === "function") onLoadMore();
+        }
+      }, "\u52A0\u8F7D\u66F4\u591A")
+    );
+  }
+  return posts.length > 0 ? h("div", { className: "wl-sns-footer", "data-state": "end" }, "\u6CA1\u6709\u66F4\u65E9\u7684\u670B\u53CB\u5708\u4E86") : null;
 }
 
 // src/live/pages/sns/index.js
@@ -11657,7 +13333,7 @@ var skippedOf = (page) => Number.isFinite(page?.skipped) ? page.skipped : 0;
 function useFeed(account, query) {
   const [rawState, setState] = useState();
   const state = settle(rawState, INITIAL_FEED);
-  const [reloadAt, setReloadAt] = useState(0);
+  const [reloadAt, setReloadAt2] = useState(0);
   const generation = useRefState(0);
   const names = Array.isArray(query?.usernames) ? query.usernames : [];
   const keyword = query?.keyword ?? "";
@@ -11665,6 +13341,7 @@ function useFeed(account, query) {
   const start = range?.start ?? null;
   const end = range?.end ?? null;
   const namesKey = names.join("\0");
+  const scopeKey = `${account ?? ""}${namesKey}${keyword}${start}${end}`;
   useEffect(() => {
     generation.current += 1;
     const mine = generation.current;
@@ -11679,8 +13356,6 @@ function useFeed(account, query) {
       const now = settle(previous, INITIAL_FEED);
       return {
         ...INITIAL_FEED,
-        // 已经有帖子时不清屏（见 `requeryError` 那一行）；`status: 'loading'` 让列表上面
-        // 那一条「正在读…」照常出现。
         ...hadPosts ? { posts: now.posts, total: now.total, cursor: now.cursor, dropped: now.dropped, skipped: now.skipped } : {},
         status: "loading",
         requeryError: null
@@ -11723,10 +13398,10 @@ function useFeed(account, query) {
     })();
     return () => controller.abort();
   }, [account, namesKey, keyword, start, end, reloadAt]);
-  const reload = useCallback(() => setReloadAt((at) => at + 1), []);
+  const reload = useCallback(() => setReloadAt2((at) => at + 1), []);
   const loadMore = useCallback(async () => {
     if (!account || start === null || end === null) return;
-    const current2 = state;
+    const current2 = settle(state, INITIAL_FEED);
     if (current2.status !== "ready" || current2.loadingMore || !current2.hasMore) return;
     const mine = generation.current;
     setState((previous) => {
@@ -11754,7 +13429,6 @@ function useFeed(account, query) {
           cursor: now.cursor + fresh.posts.length,
           hasMore: page?.hasMore === true && fresh.posts.length > 0,
           dropped: now.dropped + fresh.dropped,
-          // 免得第二次请求万一没带 `skipped`，页面上的「N 条无法解析」被抹掉。
           skipped: Number.isFinite(page?.skipped) ? page.skipped : now.skipped,
           total: Number.isSafeInteger(page?.total) ? page.total : now.total,
           loadingMore: false,
@@ -11768,56 +13442,49 @@ function useFeed(account, query) {
         return now.status === "ready" ? { ...now, loadingMore: false, moreError: err } : now;
       });
     }
-  }, [account, namesKey, keyword, start, end, state]);
-  return { ...state, reload, loadMore };
+  }, [account, namesKey, keyword, start, end, state.status, (state.posts ?? []).length, state.loadingMore, state.hasMore, state.cursor]);
+  return { ...state, reload, loadMore, scopeKey };
 }
-function FriendFilter({ people, picked: picked2, onToggle, status, error, onRetry }) {
-  if (status === "error") {
-    return h(
-      "div",
-      { className: "wl-sns-people", "data-status": "error" },
-      h("span", { className: "wl-toolbar-note" }, `\u8BFB\u4E0D\u5230\u597D\u53CB\u540D\u5355\uFF1A${String(error?.message ?? error ?? "")}`),
-      h("button", { type: "button", className: "wl-button", onClick: onRetry }, "\u91CD\u8BD5")
-    );
-  }
-  if (status !== "ready") {
-    return h(
-      "div",
-      { className: "wl-sns-people", "data-status": status ?? "loading" },
-      h("span", { className: "wl-toolbar-note" }, "\u6B63\u5728\u8BFB\u53D6\u597D\u53CB\u540D\u5355\u2026")
-    );
-  }
-  const chosen = new Set(picked2);
+function PeopleRow({ person, checked, account, onOpen, onToggle }) {
+  const known2 = person.hasName !== false;
+  const avatar = account && person.username ? `/api/wechat-local/avatar?account=${encodeURIComponent(account)}&talker=${encodeURIComponent(person.username)}` : void 0;
+  const openHint = checked ? `\u53D6\u6D88\u53EA\u770B\u300C${person.name}\u300D` : `\u53EA\u770B\u300C${person.name}\u300D`;
+  const pickHint = checked ? `\u628A\u300C${person.name}\u300D\u79FB\u51FA\u7B5B\u9009` : `\u628A\u300C${person.name}\u300D\u52A0\u8FDB\u7B5B\u9009`;
   return h(
     "div",
     {
-      className: "wl-contacts-chips wl-sns-people",
-      role: "group",
-      "data-status": "ready",
-      "aria-label": "\u6309\u597D\u53CB\u7B5B\u9009"
+      className: "wl-sns-person",
+      "data-checked": checked ? "true" : "false",
+      "data-username": person.username
     },
     h("button", {
-      key: "__all__",
       type: "button",
-      className: "wl-chip",
-      "data-username": "",
-      "aria-pressed": chosen.size === 0 ? "true" : "false",
-      onClick: () => onToggle(null)
-    }, "\u5168\u90E8"),
-    people.map((person) => h(
+      className: "wl-sns-person-check",
+      "aria-label": pickHint,
+      "aria-pressed": checked ? "true" : "false",
+      "data-action": "toggle-person",
+      onClick: () => onToggle(person.username)
+    }, checked ? "\u2713" : ""),
+    h(
       "button",
       {
-        key: person.username,
         type: "button",
-        className: "wl-chip",
+        className: "wl-sns-person-main",
+        "aria-pressed": checked ? "true" : "false",
         "data-username": person.username,
-        title: person.username,
-        "aria-pressed": chosen.has(person.username) ? "true" : "false",
-        onClick: () => onToggle(person.username)
+        "data-action": "open-person",
+        onClick: () => onOpen(person.username)
       },
-      h("span", { className: "wl-chip-label" }, person.name),
-      person.posts > 0 ? h("span", { className: "wl-chip-count" }, String(person.posts)) : null
-    ))
+      Avatar({
+        src: avatar,
+        name: known2 ? person.name : void 0,
+        size: 24,
+        shape: "rounded",
+        className: "wl-sns-person-avatar"
+      }),
+      h("span", { className: "wl-sns-person-name" }, person.name),
+      known2 ? null : h("span", { className: "wl-sns-person-tag" }, person.username)
+    )
   );
 }
 function KeywordBox({ value, onSearch }) {
@@ -11830,47 +13497,173 @@ function KeywordBox({ value, onSearch }) {
     h("input", {
       className: "wl-search-input",
       type: "search",
-      placeholder: "\u627E\u6B63\u6587\u91CC\u7684\u8BCD",
+      placeholder: "\u641C\u7D22\u52A8\u6001",
       "aria-label": "\u670B\u53CB\u5708\u5173\u952E\u8BCD",
       value: draft,
       onChange: (event) => setRaw(event.target.value),
       onKeyDown: (event) => {
-        if (event.key === "Enter") submit();
+        if (event.key === "Enter") {
+          event.preventDefault?.();
+          submit();
+        }
       }
     }),
     h("button", { type: "button", className: "wl-button", "data-action": "search", onClick: submit }, "\u627E")
   );
 }
-function Footer({ feed, onLoadMore }) {
-  if (feed.status !== "ready") return null;
-  if (feed.loadingMore) {
-    return h("div", { className: "wl-sns-footer", "data-state": "loading" }, "\u6B63\u5728\u8BFB\u53D6\u66F4\u591A\u670B\u53CB\u5708\u2026");
-  }
-  if (feed.moreError) {
-    return h(
+function FilterPanel({
+  keyword,
+  onSearch,
+  people,
+  peopleStatus,
+  peopleError,
+  onRetryPeople,
+  picked: picked2,
+  active,
+  account,
+  onOpenPerson,
+  onTogglePerson,
+  onSelectAll,
+  onClear,
+  onReset
+}) {
+  const chosen = new Set(picked2);
+  const many = people.length;
+  return h(
+    "aside",
+    { className: "wl-sns-filter", "aria-label": "\u7B5B\u9009" },
+    h(
       "div",
-      { className: "wl-sns-footer", "data-state": "error" },
-      h(FailureReport, {
-        error: feed.moreError,
-        onRetry: onLoadMore,
-        retryLabel: "\u91CD\u8BD5\u8BFB\u53D6\u66F4\u591A",
-        className: "wl-report-inline",
-        title: "\u6CA1\u80FD\u8BFB\u5230\u66F4\u591A\u670B\u53CB\u5708"
-      })
-    );
-  }
-  if (feed.hasMore) {
-    return h(
+      { className: "wl-sns-filter-head" },
+      h("h3", { className: "wl-sns-filter-title" }, "\u7B5B\u9009"),
+      h("button", {
+        type: "button",
+        className: "wl-sns-chip-button",
+        "data-action": "reset-filters",
+        title: "\u6E05\u7A7A\u5173\u952E\u8BCD\u4E0E\u8054\u7CFB\u4EBA\uFF08\u65F6\u95F4\u8303\u56F4\u4E0D\u53D7\u5F71\u54CD\uFF09",
+        onClick: onReset
+      }, "\u91CD\u7F6E")
+    ),
+    h(
       "div",
-      { className: "wl-sns-footer", "data-state": "more" },
+      { className: "wl-sns-filter-block", "data-block": "keyword" },
+      h("span", { className: "wl-sns-filter-label" }, "\u5173\u952E\u8BCD"),
+      h(KeywordBox, { value: keyword, onSearch })
+    ),
+    h(
+      "div",
+      { className: "wl-sns-filter-block wl-sns-filter-people", "data-block": "people" },
       h(
-        "button",
-        { type: "button", className: "wl-button", "data-action": "load-more", onClick: onLoadMore },
-        "\u52A0\u8F7D\u66F4\u591A"
-      )
+        "div",
+        { className: "wl-sns-filter-label-row" },
+        h("span", { className: "wl-sns-filter-label" }, "\u8054\u7CFB\u4EBA"),
+        peopleStatus === "ready" ? h("span", { className: "wl-sns-filter-summary" }, many === 0 ? "\u6CA1\u6709\u53D1\u5E03\u8005" : `${many} \u4EBA`) : null
+      ),
+      peopleStatus === "ready" ? h(
+        "div",
+        { className: "wl-sns-filter-batch" },
+        h("button", {
+          type: "button",
+          className: "wl-sns-chip-button",
+          "data-action": "select-all",
+          disabled: many === 0,
+          onClick: onSelectAll
+        }, chosen.size === many && many > 0 ? "\u5168\u4E0D\u9009" : "\u5168\u9009"),
+        h("button", {
+          type: "button",
+          className: "wl-sns-chip-button",
+          "data-action": "clear-picked",
+          disabled: chosen.size === 0,
+          onClick: onClear
+        }, "\u6E05\u7A7A")
+      ) : null,
+      h(PeopleList, {
+        people,
+        status: peopleStatus,
+        error: peopleError,
+        chosen,
+        active,
+        account,
+        onRetry: onRetryPeople,
+        onOpen: onOpenPerson,
+        onToggle: onTogglePerson
+      }),
+      peopleStatus === "ready" && chosen.size > 0 ? h(
+        "p",
+        { className: "wl-sns-filter-note", role: "status" },
+        `\u5DF2\u9009 ${chosen.size} \u4EBA \xB7 \u53EA\u770B\u8FD9\u4E9B\u4EBA\u7684\u52A8\u6001`
+      ) : null
+    )
+  );
+}
+function PeopleList({ people, status, error, chosen, active, account, onRetry, onOpen, onToggle }) {
+  if (status === "error") {
+    return h(
+      "div",
+      { className: "wl-sns-people", "data-status": "error" },
+      h(
+        "p",
+        { className: "wl-sns-filter-note", role: "alert" },
+        `\u8BFB\u4E0D\u5230\u597D\u53CB\u540D\u5355\uFF1A${String(error?.message ?? error ?? "")}`
+      ),
+      h("button", { type: "button", className: "wl-button", onClick: onRetry }, "\u91CD\u8BD5")
     );
   }
-  return feed.posts.length > 0 ? h("div", { className: "wl-sns-footer", "data-state": "end" }, "\u6CA1\u6709\u66F4\u65E9\u7684\u670B\u53CB\u5708\u4E86") : null;
+  if (status !== "ready") {
+    return h(
+      "div",
+      { className: "wl-sns-people", "data-status": status ?? "loading" },
+      h("p", { className: "wl-sns-filter-note" }, "\u6B63\u5728\u8BFB\u53D6\u597D\u53CB\u540D\u5355\u2026")
+    );
+  }
+  if (people.length === 0) {
+    return h(
+      "div",
+      { className: "wl-sns-people", "data-status": "ready" },
+      h("p", { className: "wl-sns-filter-note" }, "\u8FD9\u4E2A\u65F6\u95F4\u6BB5\u91CC\u6CA1\u6709\u8BFB\u5230\u53D1\u5E03\u8005\u3002")
+    );
+  }
+  const allChecked = chosen.size === 0 ? "true" : "false";
+  return h(
+    "div",
+    { className: "wl-sns-people", "data-status": "ready" },
+    h("button", {
+      type: "button",
+      className: "wl-sns-person wl-sns-person-all",
+      "data-username": "",
+      "data-checked": allChecked,
+      "aria-pressed": allChecked,
+      onClick: () => onToggle(null)
+    }, h("span", { className: "wl-sns-person-name", "data-username": "" }, "\u5168\u90E8")),
+    people.map((person) => h(PeopleRow, {
+      key: person.username,
+      person,
+      checked: chosen.has(person.username),
+      active: person.username === active,
+      account,
+      onOpen,
+      onToggle
+    }))
+  );
+}
+function HonestyLines({ feed, unreadable, filtered }) {
+  const notes = [];
+  if (feed.status === "ready") {
+    notes.push(h("p", {
+      key: "count",
+      className: "wl-res-count",
+      "data-shown": String(feed.posts.length)
+    }, countNote({ shown: feed.posts.length, total: feed.total ?? null, hasMore: feed.hasMore })));
+    const text = skippedNote2(unreadable, filtered ? "filtered" : "all");
+    if (text) {
+      notes.push(h("p", {
+        key: "skipped",
+        className: "wl-res-skipped",
+        "data-skipped": String(unreadable)
+      }, text));
+    }
+  }
+  return h("div", { className: "wl-sns-notes" }, notes);
 }
 function Component11() {
   const account = useAccount();
@@ -11890,23 +13683,24 @@ function Component11() {
   const [rawKeyword, setKeyword] = useState();
   const keyword = typeof rawKeyword === "string" ? rawKeyword : "";
   const [rawPeople, setPeople] = useState();
-  const peopleState = settle(rawPeople, { status: "idle", people: [], error: null });
+  const peopleState = settle(rawPeople, { status: "idle", people: [], error: null, account: null });
   const [peopleReload, setPeopleReload] = useState(0);
   useEffect(() => {
     if (!account.active) {
-      setPeople({ status: "idle", people: [], error: null });
+      setPeople({ status: "idle", people: [], error: null, account: null });
       return void 0;
     }
     const controller = new AbortController();
-    setPeople({ status: "loading", people: [], error: null });
+    setPeople({ status: "loading", people: [], error: null, account: account.active });
     void (async () => {
       try {
         const rows = await snsUsernames(account.active, { signal: controller.signal });
         if (controller.signal.aborted) return;
-        setPeople({ status: "ready", people: snsUsernames2(rows), error: null });
+        const list = snsUsernames2(rows).map((person) => ({ ...person, account: account.active }));
+        setPeople({ status: "ready", people: list, error: null, account: account.active });
       } catch (err) {
         if (err?.name === "AbortError") return;
-        setPeople({ status: "error", people: [], error: err });
+        setPeople({ status: "error", people: [], error: err, account: account.active });
       }
     })();
     return () => controller.abort();
@@ -11955,28 +13749,48 @@ function Component11() {
       return list;
     });
   }, []);
+  const openPerson = useCallback((username) => {
+    if (typeof username !== "string" || !username) return;
+    setPicked((previous) => {
+      const list = Array.isArray(previous) ? previous : [];
+      return list.length === 1 && list[0] === username ? [] : [username];
+    });
+  }, []);
+  const selectAll = useCallback(() => {
+    const all = peopleState.people.map((person) => person.username);
+    setPicked((previous) => {
+      const list = Array.isArray(previous) ? previous : [];
+      return list.length === all.length && all.every((username, at) => list[at] === username) ? [] : all;
+    });
+  }, [peopleState.people]);
+  const clearPicked = useCallback(() => setPicked([]), []);
   const searchKeyword = useCallback((next) => setKeyword(String(next ?? "").trim()), []);
+  const resetFilters = useCallback(() => {
+    setPicked([]);
+    setKeyword("");
+  }, []);
   const filtered = picked2.length > 0 || keyword !== "";
-  const shown = feed.posts.length;
+  const shown = (feed.posts ?? []).length;
   const unreadable = (feed.status === "ready" ? feed.skipped : 0) + (feed.status === "ready" ? feed.dropped : 0);
-  const note = feed.status === "ready" ? countNote({ shown, total: feed.total ?? null, hasMore: feed.hasMore }) : "";
-  const skipped = feed.status === "ready" ? skippedNote2(unreadable, filtered ? "filtered" : "all") : "";
-  const nearBottom = useRefState(false);
-  const onScroll = useCallback((event) => {
-    const node = event?.currentTarget ?? event?.target;
-    if (!node || typeof node.scrollTop !== "number") return;
-    const rest = (node.scrollHeight ?? 0) - node.scrollTop - (node.clientHeight ?? 0);
-    if (rest > 320) {
-      nearBottom.current = false;
-      return;
-    }
-    if (nearBottom.current) return;
-    nearBottom.current = true;
-    void feed.loadMore();
-  }, [feed]);
+  const filterPanel = FilterPanel({
+    keyword,
+    onSearch: searchKeyword,
+    people: peopleState.people,
+    peopleStatus: peopleState.status,
+    peopleError: peopleState.error,
+    onRetryPeople: () => setPeopleReload((at) => at + 1),
+    picked: picked2,
+    active: picked2.length === 1 ? picked2[0] : null,
+    account: account.active,
+    onOpenPerson: openPerson,
+    onTogglePerson: toggleFriend,
+    onSelectAll: selectAll,
+    onClear: clearPicked,
+    onReset: resetFilters
+  });
   return h(
     "div",
-    { className: "wl-sns" },
+    { className: "wl-sns", "data-filtered": filtered ? "true" : "false", "data-shown": String(shown) },
     h(AccountBar, {
       accounts: account.accounts,
       active: account.active,
@@ -11994,48 +13808,46 @@ function Component11() {
         onCustom: editCustom,
         onApply: applyCustom,
         label: `${PRESET_LABELS[preset] ?? ""} \xB7 ${range.startDay} \u2013 ${range.endDay}`
-      }),
-      h(KeywordBox, { value: keyword, onSearch: searchKeyword })
-    ),
-    h(FriendFilter, {
-      people: peopleState.people,
-      picked: picked2,
-      onToggle: toggleFriend,
-      status: peopleState.status,
-      error: peopleState.error,
-      onRetry: () => setPeopleReload((at) => at + 1)
-    }),
-    note ? h("p", { className: "wl-res-count", "data-shown": String(shown) }, note) : null,
-    skipped ? h("p", { className: "wl-res-skipped", "data-skipped": String(unreadable) }, skipped) : null,
-    // 换筛选条件之后没查成：**帖子留着**，原因单独一句（终审 C4，与聊天页账号失败那一条同一种位置）。
-    feed.requeryError ? h(
-      "div",
-      { className: "wl-sns-requery", "data-requery": "error" },
-      h(FailureReport, {
-        error: feed.requeryError,
-        onRetry: feed.reload,
-        retryLabel: "\u91CD\u8BD5",
-        className: "wl-report-inline",
-        title: "\u8FD9\u6B21\u6CA1\u67E5\u6210\uFF0C\u4E0B\u9762\u662F\u4E0A\u4E00\u6B21\u7684\u7ED3\u679C"
       })
-    ) : null,
+    ),
     h(
       "div",
-      { className: "wl-sns-body", "data-status": feed.status, onScroll },
-      h(FeedBody, {
-        account: account.active,
-        feed,
-        filtered,
-        // 侧车说这一份筛选里一共几条。`emptyReason` 用它挡住「total 有、画出来 0 条」的
-        // 「没有朋友圈」（那一份的 `skipped` 可能没数到——页面自己丢的、或侧车没带）。
-        total: feed.total,
-        unreadable,
-        onRetry: feed.reload
-      }),
-      h(Footer, { feed, onLoadMore: feed.loadMore })
+      { className: "wl-sns-layout" },
+      filterPanel,
+      h(
+        "div",
+        { className: "wl-sns-main" },
+        h(HonestyLines, { feed, unreadable, filtered }),
+        // 换筛选条件之后没查成：**帖子留着**，原因单独一句（终审 C4）。
+        feed.requeryError ? h(
+          "div",
+          { className: "wl-sns-requery", "data-requery": "error" },
+          h(FailureReport, {
+            error: feed.requeryError,
+            onRetry: feed.reload,
+            retryLabel: "\u91CD\u8BD5",
+            className: "wl-report-inline",
+            title: "\u8FD9\u6B21\u6CA1\u67E5\u6210\uFF0C\u4E0B\u9762\u662F\u4E0A\u4E00\u6B21\u7684\u7ED3\u679C"
+          })
+        ) : null,
+        h(FeedPane, {
+          account: account.active,
+          feed,
+          filtered,
+          unreadable,
+          onRetry: feed.reload
+        })
+      )
     )
   );
 }
+var SNS_TEST_HOOKS = Object.freeze({
+  FilterPanel,
+  PeopleList,
+  HonestyLines,
+  EmptyState
+});
+Component11.SNS_TEST_HOOKS = SNS_TEST_HOOKS;
 
 // page-registry:wechat-live:page-components
 var components = {
