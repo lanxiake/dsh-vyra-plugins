@@ -124,7 +124,10 @@ export function Avatar({ src, name, size = DEFAULT_SIZE, shape = 'rounded', lazy
   const [loaded, setLoaded] = useState(cached)
   const [broken, setBroken] = useState(knownBad)
   // 上一次的 URL：换了人就重新开始（新 URL 一般不在缓存里）。
-  const previous = useRef('')
+  // 冒烟的桩在组件分层很深时读不到 ref 槽位（src/live/state.js 文件头），兜一个本地的：
+  // 读不到就等于「上一轮没有 URL」，useEffect 只是多做一次无害的重新判定。
+  const ref = useRef('')
+  const previous = ref && typeof ref === 'object' && 'current' in ref ? ref : { current: '' }
 
   useEffect(() => {
     if (previous.current === url) return

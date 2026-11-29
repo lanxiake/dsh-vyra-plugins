@@ -1,30 +1,46 @@
-// 通讯录页：**五类筛选条**（带条数）+ **字母轨** + **搜索** | 右边是**明细面板**。
+// 通讯录页：**五类筛选条**（带条数）+ **搜索** | 左列**按字母分组**（带字母轨）| 右边**明细面板**。
 //
-// ## 结构
+// 版式对齐 WeFlow（`wechat-assistant/app/src/pages/ContactsPage.tsx` + `ContactsPage.scss`）：
 //
-//   ContactsPage
-//   ├── AccountBar        看的是哪个微信号（共用件）
-//   ├── 筛选条            全部 / 好友 / 群聊 / 公众号 / 曾经的好友 / 黑名单，各带条数
-//   ├── 搜索框            按 名字 / 备注 / 微信号 / wxid 过滤（大小写不敏感）
-//   └── 两栏
-//       ├── 左：字母轨 | 按字母分组的人（每行尾是**当前回复策略档位**，点一下换档）
-//       └── 右：ContactDetail（字段表 / 回复策略四档 / 看聊天 / 看朋友圈）
+//   ┌──────────────────────────── 账号行 ─────────────────────────────────┐
+//   ├ 全部 / 好友 / 群聊 / 公众号 / 曾经的好友 / 黑名单（各带条数）─────────┤
+//   ├ 搜索框（名字 / 备注 / 微信号 / wxid）──────────────────────────────┤
+//   ├──────────────────────────┬──────────────────────────────────────────┤
+//   │ 字母轨 │ 按字母分组的人   │ 明细（头像 / 名字 / 字段表 /              │
+//   │ A       │ A  阿明  [起草] │       回复策略四档 / 看聊天 / 看朋友圈） │
+//   │ B       │ B  Bob   [—]    │                                          │
+//   │ #       │ …              │                                          │
+//   └──────────────────────────┴──────────────────────────────────────────┘
+//
+// ## WeFlow 的功能清单 → 这里
+//
+//   - 类型筛选（好友 / 群聊 / 公众号 / …）+ 每类条数 → 有（`FilterChips`），口径见下面第 2 条；
+//   - 搜索（名字 / 备注 / 微信号 / wxid，大小写不敏感）→ 有；
+//   - 按拼音首字母分组 + 右侧字母轨跳转 → 有（`groupByLetter` / `letterRail`）；
+//   - 点一个人看详情（头像 / 名字 / 备注 / 微信号 / 分类 / 群人数）→ 有（`ContactDetail`）；
+//   - 详情里「发消息」→ 有（「看聊天」）；WeFlow 的「看他的朋友圈」→ 有（「看朋友圈」，
+//     经 `navigate.js` 把作者带过去，朋友圈页左栏按那个人筛）。
+//
+// **WeFlow 有、这里故意没有的**：从通讯录里「删除好友 / 加入黑名单 / 备注改名」。
+// 那三件事会**改用户的微信数据**；这一页是只读的查看器（设计文档 §1 的边界），
+// 画一个点了会改别人手机上台账的按钮，比不画糟。回复策略那一排不在此列：它改的是**我们自己的**
+// 规则文件（`autoreply_rules`），不碰微信。
 //
 // ## 几条不能踩的线
 //
 // 1. **档位就在行上**（设计 §5.5）：每行右侧一个胶囊显示这个人现在哪一档，**点一下直接换
-//    （不打开他）**。「要一个个点开才知道谁被拉黑了」的通讯录，不配叫把名单搬进了使用现场。
-//    胶囊与明细面板里的那一排是同一个件（`components/policy-chip.js`），不会两处说法不同。
+//    （不打开他）**。胶囊与明细面板里的那一排是同一个件（`components/policy-chip.js`）。
 // 2. **一个口径**：筛选条的数与列表**都从手上这一批 `contacts` 算**。侧车的 `counts` 是全库数，
-//    只拿来对账——两边不一致时在一行字里说清「一共有 N、这里列出 M」，
-//    而不是筛选条写「好友 812」、点进去只有 40 个人。
+//    只拿来对账——两边不一致时在一行字里说清「一共有 N、这里列出 M」。
 // 3. **失败不能画成空结果，也不能画成"还在读"**：`contacts.list` 失败走 `FailureReport`；
-//    「正在读取通讯录…」只在真的还在读时出现。列表容器带 `data-status`，测试据此钉住两者之别。
+//    「正在读取通讯录…」只在真的还在读时出现。列表容器带 `data-status`。
 // 4. **群人数未知时一个字都不显示**（`lib/live/contacts.js` 定的规矩），绝不显示「0 人」。
 // 5. **档位只有一份数据**：走设置页那条 `policy` / `policy.save`（`src/live/policy.js`）。
-//    把某人从名单里删掉之后再选一档，按**原来那一行原文**放回去（`withPeerMode` 的 `restore`）。
-// 6. **跳转不进全局事件**：`navigate.js` 留一次性目标，聊天页挂载时取走；朋友圈页还没实现。
-import { h, useCallback, useEffect, useRef, useState } from '../../react.js'
+// 6. **字母头的吸顶**要求「字母头与行处在同一个滚动上下文」：`.wl-contact-groups` 是**块流**，
+//    分组标题是它的直接子项（见 styles.css 里那段说明）。别把它套进 flex。
+// 7. **头像走共用件**：`components/avatar.js` 的 `Avatar`，URL 是
+//    `/api/wechat-local/avatar?account=<账号>&talker=<wxid>`。
+import { h, useCallback, useEffect, useState } from '../../react.js'
 import * as api from '../../api.js'
 import {
   CONTACT_TYPES,
@@ -40,7 +56,7 @@ import {
   memberCountLabel,
 } from '../../../../lib/live/contacts.js'
 import { AccountBar, useAccount } from '../../components/account-bar.js'
-import { Avatar, ListRow } from '../../components/conversation-rows.js'
+import { Avatar } from '../../components/avatar.js'
 import { useResetOnAccount } from '../../components/conversation-list.js'
 import { PolicyChip, PolicyChoices } from '../../components/policy-chip.js'
 import { goTo, takeTarget } from '../../navigate.js'
@@ -60,15 +76,16 @@ import { settle, useRefState } from '../../state.js'
 /** 筛选条的「全部」那一格（不是一个真实分类，所以不进 `CONTACT_TYPES`）。 */
 const ALL = 'all'
 
+/** 名字回落成 wxid 时的那句话（与 `lib/live/contacts.js` 的 `contactDisplayName` 同一条口径）。 */
+const UNNAMED = '未命名' // eslint-disable-line no-unused-vars -- 名字回落成 wxid 时 `contactDisplayName` 给的那一句（见 `lib/live/contacts.js`）
+
 /** 通讯录的数据状态：`{ status: 'idle'|'loading'|'ready'|'error', view, error }`。 */
 const INITIAL_CONTACTS = { status: 'idle', view: null, error: null }
 
-/**
- * 通讯录数据（`contacts.list`，一次全量）。换号或重试会重新读。
- *
- * 读回来后用 `contactsView` 归一：它把 `counts` 补成五键、把坏行剔掉；
- * 形状不对就抛（`data.js` 那边已经验过一次，这里再验是因为缓存也可能被手改坏）。
- */
+// 通讯录数据（`contacts.list`，一次全量）。换号或重试会重新读。
+//
+// 读回来后用 `contactsView` 归一：它把 `counts` 补成五键、把坏行剔掉；
+// 形状不对就抛（`data.js` 那边已经验过一次，这里再验是因为缓存也可能被手改坏）。
 function useContacts(account) {
   const [rawState, setState] = useState()
   const state = settle(rawState, INITIAL_CONTACTS)
@@ -105,32 +122,25 @@ function useContacts(account) {
 /** 回复策略的状态：`{ status, rules, account, error }`。 */
 const INITIAL_POLICY = { status: 'idle', rules: null, account: '', error: null }
 
-/**
- * 一个账号的回复策略（设置页那条 `policy` RPC），外加**改一个人的档位**。
- *
- * **当前那一份存在 `ref` 里、每次渲染从它读**（`state` 只负责"该重渲染了"）：
- * 保存策略是"整份覆盖"——闭包里抓到旧的那份，下一次保存就会把别人的改动写回去。
- * 这也避开了渲染冒烟的状态桩在组件分层很深时槽位串掉的问题（`state.js` 文件头）。
- *
- * 删人之前留一份原文（`restore`）：`policy.save` 落盘后用保存结果里的那一行覆盖它，
- * 这样"不在名单里 → 再选一档"能把这个人**原样**放回去（触发词/关键字/冷却都不丢）。
- */
+// 一个账号的回复策略（设置页那条 `policy` RPC），外加**改一个人的档位**。
+//
+// **当前那一份存在 `ref` 里、异步回调从它读**（`state` 只负责"该重渲染了"）：保存策略是
+// "整份覆盖"——闭包里抓到旧的那份，下一次保存就会把别人的改动写回去。
+//
+// 删人之前留一份原文（`restore`）：`policy.save` 落盘后用保存结果里的那一行覆盖它，
+// 这样"不在名单里 → 再选一档"能把这个人**原样**放回去（触发词/关键字/冷却都不丢）。
 function usePolicy(account) {
   const [rawState, setState] = useState()
   const state = settle(rawState, INITIAL_POLICY)
   const [reloadAt, setReloadAt] = useState(0)
-  /**
-   * "现在这一份"的 ref：**只给异步回调读**（`setMode` 里那个闭包可能是几次渲染之前的）。
-   *
-   * 为什么渲染读 `state` 而不读它：渲染只该依赖状态。把"写入发生在两次渲染之间"当成可见——
-   * 渲染期读 ref——在真 React 里看起来也没问题（stale closure 会重跑），但它让"页面为什么不刷新"
-   * 变得说不清；本轮就查到过一次：`apply` 只写 ref、渲染读 ref 时，保存成功后胶囊纹丝不动。
-   */
+  // "现在这一份"的 ref：**只给异步回调读**（`setMode` 里那个闭包可能是几次渲染之前的）。
+  // 渲染读 `state` 而不读它：渲染只该依赖状态（本轮查到过：只写 ref、渲染读 ref 时，
+  // 保存成功后胶囊纹丝不动）。
   const latest = useRefState(INITIAL_POLICY)
-  /** 被删掉的那一行原文：`{ [小写 id]: peer }`。 */
+  // 被删掉的那一行原文：`{ [小写 id]: peer }`。
   const removed = useRefState({})
 
-  /** 记下一份新策略：写状态（渲染从它读），并同步到 ref（异步回调用）。 */
+  // 记下一份新策略：写状态（渲染从它读），并同步到 ref（异步回调用）。
   const apply = useCallback((next) => {
     latest.current = next
     setState(next)
@@ -158,15 +168,10 @@ function usePolicy(account) {
 
   const reload = useCallback(() => setReloadAt((at) => at + 1), [])
 
-  /**
-   * 改一个人的档位。成功返回 `null`，失败返回那个错误（调用方决定怎么显示）。
-   *
-   * **从 ref 读现在这一份**：`setMode` 是异步回调，闭包里的 `state` 可能停在删人之前——
-   * 拿它整份覆盖，会把人又写回去（本轮实测到过：第二次保存带着删之前那份名单）。
-   *
-   * @param {{ talker: string, name?: string }} who
-   * @param {string|null} mode `null` = 不在名单里
-   */
+  // 改一个人的档位。成功返回 `null`，失败返回那个错误（调用方决定怎么显示）。
+  //
+  // **从 ref 读现在这一份**：`setMode` 是异步回调，闭包里的 `state` 可能停在删人之前——
+  // 拿它整份覆盖，会把人又写回去（本轮实测到过：第二次保存带着删之前那份名单）。
   const setMode = useCallback(async (who, mode) => {
     const current = latest.current
     if (current.status !== 'ready') return new Error('回复策略还没读到，先等一下')
@@ -204,7 +209,7 @@ function usePolicy(account) {
  *   以前这种情况整行只剩「未命名」，备注就被丢掉了，而那正是唯一的线索。
  */
 export function contactSubtitle(row) {
-  const unlisted = contactDisplayName(row) === '未命名'
+  const unlisted = contactDisplayName(row) === UNNAMED
   const parts = []
   if (!unlisted && row.remark && row.remark !== row.name) parts.push(row.remark)
   if (unlisted && row.remark) parts.push(row.remark)
@@ -212,36 +217,60 @@ export function contactSubtitle(row) {
   return parts.join(' · ')
 }
 
-/** 一行联系人：头像 | 名字（+ 群人数）/ 备注·别名 | 当前回复策略档位（点一下换档）。 */
-function ContactRow({ row, selected, onSelect, tier, tierKnown, tierError, tierBusy, onCycleTier }) {
+/**
+ * 头像的 URL：走已有的 `/api/wechat-local/avatar`（不新开路由）。
+ * `account` 一定要带：多开时同一个 wxid 在两个号里是两张头像。
+ */
+function avatarSrc(account, talker) {
+  if (!account || !talker) return ''
+  return `/api/wechat-local/avatar?account=${encodeURIComponent(account)}&talker=${encodeURIComponent(talker)}`
+}
+
+// 一行联系人：头像 | 名字（+ 群人数）/ 备注·别名 | 当前回复策略档位（点一下换档）。
+//
+// 行的骨架与聊天页会话行同一个（`.wl-row` > `.wl-conv` + `.wl-row-trailing`），带 `data-talker`
+// ——冒烟按它找行、找行尾的胶囊。**按钮里不嵌按钮**：主按钮与胶囊是并列兄弟。
+function ContactRow({ row, account, selected, onSelect, tier, tierKnown, tierError, tierBusy, onCycleTier }) {
   const name = contactDisplayName(row)
   const members = memberCountLabel(row)
   const subtitle = contactSubtitle(row)
-  return ListRow({
-    talker: row.talker,
-    // 通讯录的列表不是 listbox（分组标题夹在中间），行就是普通列表项。
+  return h('div', {
+    className: 'wl-row wl-contact-row',
+    'data-talker': row.talker,
+    'data-selected': selected ? 'true' : 'false',
     role: 'listitem',
-    selected,
-    title: name === '未命名' ? `${name}（${row.talker}）` : name,
-    onSelect: () => onSelect(row),
-    avatar: Avatar({ name: name === '未命名' ? row.talker : name, talker: row.talker }),
-    body: h('span', { className: 'wl-conv-main' },
-      h('span', { className: 'wl-conv-head' },
-        h('span', { className: 'wl-conv-name' }, name),
-        // 未知人数时这里是 `''`（`memberCountLabel` 定的），**不画**「0 人」。
-        members ? h('span', { className: 'wl-contact-members' }, members) : null),
-      subtitle ? h('span', { className: 'wl-conv-last' }, subtitle) : null),
-    trailing: PolicyChip({
-      mode: tier,
-      known: tierKnown,
-      error: tierError,
-      busy: tierBusy,
-      onClick: () => onCycleTier(row),
-    }),
-  })
+  },
+    h('button', {
+      type: 'button',
+      className: 'wl-conv',
+      title: name === UNNAMED ? `${name}（${row.talker}）` : name,
+      'aria-current': selected ? 'true' : undefined,
+      onClick: () => onSelect(row),
+    },
+      Avatar({
+        src: avatarSrc(account, row.talker),
+        name: name === UNNAMED ? row.talker : name,
+        size: 36,
+        shape: 'rounded',
+        className: 'wl-contact-avatar',
+      }),
+      h('span', { className: 'wl-conv-main' },
+        h('span', { className: 'wl-conv-head' },
+          h('span', { className: 'wl-conv-name' }, name),
+          // 未知人数时这里是 `''`（`memberCountLabel` 定的），**不画**「0 人」。
+          members ? h('span', { className: 'wl-contact-members' }, members) : null),
+        subtitle ? h('span', { className: 'wl-conv-last' }, subtitle) : null)),
+    h('span', { className: 'wl-row-trailing' },
+      PolicyChip({
+        mode: tier,
+        known: tierKnown,
+        error: tierError,
+        busy: tierBusy,
+        onClick: () => onCycleTier(row),
+      })))
 }
 
-/** 筛选条：六个胶囊，各自带条数（好友 / 群聊 / 公众号 / 曾经的好友 / 黑名单 + 全部）。 */
+// 筛选条：六个胶囊，各自带条数（好友 / 群聊 / 公众号 / 曾经的好友 / 黑名单 + 全部）。
 function FilterChips({ active, counts, onPick }) {
   const total = CONTACT_TYPES.reduce((sum, type) => sum + counts[type], 0)
   const items = [
@@ -259,6 +288,20 @@ function FilterChips({ active, counts, onPick }) {
     },
       h('span', { className: 'wl-chip-label' }, item.label),
       h('span', { className: 'wl-chip-count' }, String(item.count)))))
+}
+
+// 搜索框：按 名字 / 备注 / 微信号 / wxid 过滤（大小写不敏感，`filterContacts` 的口径）。
+function SearchBox({ value, onChange }) {
+  return h('label', { className: 'wl-contact-search' },
+    h('span', { className: 'wl-search-glass', 'aria-hidden': true }),
+    h('input', {
+      className: 'wl-search-input',
+      type: 'search',
+      'aria-label': '搜索联系人',
+      placeholder: '搜名字、备注、微信号或 wxid…',
+      value,
+      onChange: (event) => onChange(event.target.value),
+    }))
 }
 
 /**
@@ -282,10 +325,11 @@ function LetterRail({ letters, onJump }) {
 }
 
 /**
- * 明细面板：字段表 + 回复策略 + 两个跳转。
+ * 明细面板：头像 + 名字 → 字段表 → 回复策略四档 → 两个跳转。
  *
  * @param {object} props
  * @param {object} props.contact 选中的那个人
+ * @param {string|null} props.account 当前账号（头像）
  * @param {object} props.policy `usePolicy()` 的返回值
  * @param {string|null} props.current 这个人的当前档位
  * @param {(mode: string|null) => void} props.onChoose
@@ -294,16 +338,30 @@ function LetterRail({ letters, onJump }) {
  * @param {string} props.notice
  * @param {(page: 'chat'|'sns') => void} props.onJumpPage
  */
-function ContactDetail({ contact, policy, current, onChoose, saving, saveError, notice, onJumpPage }) {
+function ContactDetail({ contact, account, policy, current, onChoose, saving, saveError, notice, onJumpPage }) {
   if (!contact) {
     return h('div', { className: 'wl-pane wl-contact-detail', 'data-status': 'empty' },
       h(EmptyState, { text: '选一个联系人', hint: '左边点一个人，这里是他知道的全部，以及你怎么回他。' }))
   }
   const name = contactDisplayName(contact)
   const fields = contactFields(contact).filter((field) => field.value !== '')
+  const members = memberCountLabel(contact)
 
   return h('div', { className: 'wl-pane wl-contact-detail', 'data-status': 'ready' },
-    h('div', { className: 'wl-stream-title' }, name),
+    // 头一块：大一点的圆角头像 + 名字 + 一行「备注 · 微信号」或群人数（WeFlow 的详情头）。
+    h('div', { className: 'wl-contact-hero' },
+      Avatar({
+        src: avatarSrc(account, contact.talker),
+        name: name === UNNAMED ? contact.talker : name,
+        size: 52,
+        shape: 'rounded',
+        className: 'wl-contact-hero-avatar',
+      }),
+      h('div', { className: 'wl-contact-hero-text' },
+        h('p', { className: 'wl-contact-hero-name' }, name),
+        members
+          ? h('p', { className: 'wl-contact-hero-sub' }, members)
+          : (contactSubtitle(contact) ? h('p', { className: 'wl-contact-hero-sub' }, contactSubtitle(contact)) : null))),
 
     h('dl', { className: 'wl-contact-fields' },
       fields.map((field) => h('div', { className: 'wl-contact-field', key: field.key },
@@ -347,7 +405,7 @@ function ContactDetail({ contact, policy, current, onChoose, saving, saveError, 
         type: 'button',
         className: 'wl-button',
         'data-action': 'open-sns',
-        title: '朋友圈页还没做好：现在只会切过去，并把这个人带过去',
+        title: '切到朋友圈页，并按这个人筛',
         onClick: () => onJumpPage('sns'),
       }, '看朋友圈')))
 }
@@ -409,18 +467,20 @@ export function Component() {
     })
   }, [policy])
 
-  /** 最新的策略快照（给**回调**读；回调可能是指几次渲染之前创建的那个）。 */
+  // 最新的策略快照（给**回调**读；回调可能是指几次渲染之前创建的那个）。
   const policyRef = useRefState(policy)
   policyRef.current = policy
+
+  // 同一个理由：`cycleTier` 里要读"现在是不是在保存"，也从 ref 读。
+  const tierStateRef = useRefState(tierState)
+  tierStateRef.current = tierState
 
   /**
    * 行尾胶囊：按设计里四档的顺序换到**下一档**，最后一档之后是「不在名单里」
    * （`MODE_OPTIONS` 就是那个顺序，见 `settings/vocabulary.js`）。
    *
-   * **所有可变输入都从 ref 读**，所以 `[]` 依赖下它永远是最新的一份。这不是洁癖：
-   * `usePolicy()` 每次渲染都返回一个新对象，把 `policy` 放进依赖列表，`cycleTier` 就每次都是
-   * 新函数——而没有 hooks 的 `PolicyChip` 拿到的 `onClick` 因此看起来"一直没变"，
-   * 点下去执行的还是旧闭包（真 React 里表现为"点了没反应"）。回调读 ref，闭包旧也不怕。
+   * **所有可变输入都从 ref 读**，所以 `[]` 依赖下它永远是最新的一份：`usePolicy()` 每次渲染
+   * 都返回一个新对象，把 `policy` 放进依赖列表，`cycleTier` 就每次都是新函数。
    */
   const cycleTier = useCallback((contact) => {
     const snapshot = policyRef.current
@@ -430,10 +490,7 @@ export function Component() {
     void choose(contact, modes[(modes.indexOf(currentTier) + 1) % modes.length])
   }, [choose])
 
-  /** 同一个理由：`choose` 里要读"现在是不是在保存"，也从 ref 读。 */
-  const tierStateRef = useRefState(tierState)
-  tierStateRef.current = tierState
-
+  /** 跳页：一次性目标（`navigate.js`），失败的提示借用 tierState 那个槽（不带重试动作）。 */
   const jumpPage = (page) => {
     if (!current) return
     const target = page === 'chat'
@@ -474,9 +531,9 @@ export function Component() {
     }
     if (rows.length === 0) {
       // 失败不会走到这里（上面已经拦下了）；这里是「真没有匹配」。
-      return query.trim()
+      return String(query ?? '').trim()
         ? h(EmptyState, {
-          text: `没有匹配「${query.trim()}」的联系人`,
+          text: `没有匹配「${String(query).trim()}」的联系人`,
           hint: '换个名字、备注或微信号再试；也可以清空搜索。',
         })
         : h(EmptyState, {
@@ -487,19 +544,21 @@ export function Component() {
     // **扁平的一列**（不是每组一个 flex 容器）：字母头要能在滚动容器里吸顶，
     // 就必须与行处在同一个滚动上下文里——套一层 `display:flex` 的 `section`，
     // `position: sticky` 相对的是那一格，滚出那一格它就跟着走了（见 styles.css 的说明）。
-    return h('div', { className: 'wl-contact-groups' },
+    return h('div', { className: 'wl-contact-groups', 'data-shown': String(rows.length) },
       groups.flatMap((group) => [
         h('h3', {
           key: `letter-${group.letter}`,
           className: 'wl-contact-letter',
           'data-letter': group.letter,
+          'data-count': String(group.rows.length),
           ref: (node) => {
             if (node) groupRefs.current[group.letter] = node
           },
-        }, group.letter),
+        }, group.letter, h('span', { className: 'wl-contact-letter-count' }, String(group.rows.length))),
         ...group.rows.map((row) => ContactRow({
           key: row.talker,
           row,
+          account: account.active,
           selected: row.talker === current?.talker,
           onSelect: setSelected,
           tier: tierOf(row.talker),
@@ -511,7 +570,7 @@ export function Component() {
       ]))
   }
 
-  return h('div', { className: 'wl-contacts' },
+  return h('div', { className: 'wl-contacts', 'data-filter': filter },
     // 账号那一侧**只负责换号**：清掉选中的人由 `useResetOnAccount` 在渲染期做。
     h(AccountBar, {
       accounts: account.accounts,
@@ -520,15 +579,7 @@ export function Component() {
       onPick: account.pick,
     }),
     FilterChips({ active: filter, counts, onPick: setFilter }),
-    h('label', { className: 'wl-contact-search' },
-      h('input', {
-        className: 'wl-search-input',
-        type: 'search',
-        'aria-label': '搜索联系人',
-        placeholder: '搜名字、备注、微信号或 wxid…',
-        value: query,
-        onChange: (event) => setQuery(event.target.value),
-      })),
+    SearchBox({ value: query, onChange: setQuery }),
     divergence ? h('p', { className: 'wl-contact-note', 'data-divergence': 'true' }, divergence) : null,
     h('div', { className: 'wl-contacts-body' },
       h('div', { className: 'wl-pane wl-contact-list', 'data-status': listStatus },
@@ -536,6 +587,7 @@ export function Component() {
         body()),
       ContactDetail({
         contact: current,
+        account: account.active,
         policy,
         current: current ? tierOf(current.talker) : null,
         onChoose: (mode) => void choose(current, mode),
@@ -545,3 +597,17 @@ export function Component() {
         onJumpPage: jumpPage,
       })))
 }
+
+// ---------------------------------------------------------------------------
+// 测试钩子（与其它页同一个做法）：纯展示的东西按值交出去，不改运行时行为。
+// ---------------------------------------------------------------------------
+export const CONTACTS_TEST_HOOKS = Object.freeze({
+  ContactRow,
+  ContactDetail,
+  FilterChips,
+  LetterRail,
+  avatarSrc,
+  contactSubtitle,
+})
+
+Component.CONTACTS_TEST_HOOKS = CONTACTS_TEST_HOOKS

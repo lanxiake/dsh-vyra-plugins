@@ -220,7 +220,8 @@ test('gridColumns / gridLayout：1 / 2 / 3 / 4 / 9 的版式（只在这里算�
   for (const n of [5, 6, 7, 8]) assert.equal(gridColumns(n), 3, `${n} 张也是 3 列`)
   assert.deepEqual(
     [0, 1, 2, 3, 4, 9].map(gridLayout),
-    ['none', '1', '2', '3', '4', 'many'],
+    // 跟 WeFlow 的 `grid-N` 同名：7 张以上是 `9`（那边没有 `many` 这一档）。
+    ['none', '1', '2', '3', '4', '9'],
   )
 })
 

@@ -26,8 +26,12 @@ import { MEDIA_PLACEHOLDER_LABEL } from '../../../lib/live/sns.js'
  *
  *   1 张 → 1 列（单张大图，宽高比 4:3 的那一版交给样式）
  *   2 张 → 2 列
+ *   3 张 → 3 列
  *   4 张 → 2 列（2×2 方阵）
- *   其余（3、5、6、7、8、9…）→ 3 列
+ *   其余（5～9…）→ 3 列
+ *
+ * 与 WeFlow `components/Sns/SnsMediaGrid.tsx` 的 `grid-1 / grid-2 / grid-3 / grid-4 / grid-6 /
+ * grid-9` 同一套：那边 `grid-6` 是 3 列 2 行，`grid-9` 是 3×3，落到这里都是「3 列」。
  *
  * @param {number} count 这一条帖子的媒体条数
  */
@@ -39,12 +43,19 @@ export function gridColumns(count) {
   return 3
 }
 
-/** 1 / 2 / 3 / 4 / many —— 样式挂的版式名（`data-layout`）。 */
+/**
+ * 版式名（`data-layout`）：`none` / `1` / `2` / `3` / `4` / `6` / `9`。
+ *
+ * 与 WeFlow 的 `grid-N` 一一对应（`SnsMediaGrid.tsx`：1 张 `grid-1`、2 张 `grid-2`、
+ * 3 张 `grid-3`、4 张 `grid-4`（2×2）、5～6 张 `grid-6`（3 列 2 行）、7 张以上 `grid-9`（3×3））。
+ * 冒烟按这套名字认版式，别在这里另起一套名字。
+ */
 export function gridLayout(count) {
   const n = Number(count) || 0
   if (n <= 0) return 'none'
   if (n <= 4) return String(n)
-  return 'many'
+  if (n <= 6) return '6'
+  return '9'
 }
 
 /**

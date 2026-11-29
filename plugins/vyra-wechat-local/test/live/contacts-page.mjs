@@ -366,8 +366,9 @@ function tierChip(tree, talker) {
 
 const chipCount = (tree, filter) => {
   const chip = byData(tree, 'data-filter', filter)[0]
-  assert.ok(chip, `要有 ${filter} 这个筛选胶囊`)
-  return texts(chip).join('|')
+  if (!chip) throw new Error(`要有 ${filter} 这个筛选胶囊`)
+  const part = (cls) => texts(elements(chip, (node) => String(node.props?.className ?? '').split(/\s+/).includes(cls))[0]).join('|')
+  return [part('wl-chip-label'), part('wl-chip-count')].join('|')
 }
 
 // ---- 用例 ---------------------------------------------------------------------------

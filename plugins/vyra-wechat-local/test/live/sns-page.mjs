@@ -448,7 +448,7 @@ const chipsOf = (page, username) => elements(page, (node) => node.props?.['data-
     { n: 2, layout: '2', columns: '2' },
     { n: 3, layout: '3', columns: '3' },
     { n: 4, layout: '4', columns: '2' },
-    { n: 9, layout: 'many', columns: '3' },
+    { n: 9, layout: '9', columns: '3' },
   ]
   for (const one of cases) {
     const media = Array.from({ length: one.n }, (_, i) => mediaItem(i))
