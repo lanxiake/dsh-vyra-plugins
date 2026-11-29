@@ -977,8 +977,8 @@ export const manifest: MarketManifest = {
         zh: 'PC微信',
       },
       description: {
-        en: 'Read the user’s own PC WeChat — sessions, history, images, unread, search and export — and reply per a per-person policy: direct, draft, notify or blacklist. New messages are merged per conversation before they reach the agent. Windows only.',
-        zh: '读取用户本人的 PC 微信：会话、聊天记录、图片、未读、检索与导出；按每人策略回复（直接代回 / 起草确认 / 只提醒 / 黑名单），同一好友/群的新消息合并后再交给 Agent。仅 Windows。',
+        en: 'PC WeChat as a full DSH panel: one sidebar icon with an in-panel nav covering session browsing, chat with images and video, an AI assistant over your own history, moments, contacts, a media resource browser, analytics, an annual report, a footprint heatmap, exports in five formats and a media-inclusive backup. Reading stays local; replies follow a per-person policy (direct, draft, notify, blacklist). Windows only.',
+        zh: '把 PC 微信做成一个完整的 DSH 面板：左侧一个图标，面板内 6+5 导航，覆盖会话浏览、带图片与视频的聊天、基于本人聊天记录的 AI 助手、朋友圈、通讯录、媒体资源浏览、统计、年度报告、足迹热力图、五种格式导出与含媒体备份。读取全部在本机完成；回复按每人策略执行（直接代回 / 起草确认 / 只提醒 / 黑名单）。仅 Windows。',
       },
       author: 'lanxiake',
       homepage: 'https://github.com/lanxiake/dsh-vyra-plugins#readme',
@@ -989,6 +989,19 @@ export const manifest: MarketManifest = {
       icon: WECHAT_LOCAL_ICON,
       engines: { dsh: '>=0.2.2-rc.1 <0.3.0' },
       versions: {
+        // 0.9.0 is the Live rewrite: the plugin becomes a first-class DSH panel
+        // (one sidebar icon plus an in-panel 6+5 nav) covering stash browsing,
+        // chat, AI, moments, contacts, resources, analytics, annual report,
+        // footprint, export and backup, all driven by the user's own PC WeChat.
+        '0.9.0': {
+          publishTimestamp: 1795957479,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'c04e96c874677c95ce52872ebeb9142640c6e96a',
+            path: 'plugins/vyra-wechat-local',
+          },
+        },
         '0.8.2': {
           publishTimestamp: 1795679993,
           source: {
