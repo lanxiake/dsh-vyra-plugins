@@ -46,7 +46,7 @@ const {
   compactCount, npmSpecName, specVersion, dshSoIndexUrlFrom, normalizeDshSo, dshSoPage, statsOfEntry, normalizeStats, marketSourceLabel,
   localizedValue, shortBundleName, bundleTitle, bundleDescription, visibility, region,
   pageCacheKey, cachedPage, rememberPage, pageCache,
-  parseRepoRef, specPath, buildBundleIndex,
+  parseRepoRef, specPath, buildBundleIndex, alignUpdateSpec,
   searchTerms, hasCjk, descriptionSource, dshSoScore, compareVersions,
   AGENT_HINTS, QUEUE_AUTO_OPEN, ZH, EN,
 } = __internal
@@ -618,6 +618,48 @@ assert.equal(region.snapshot().active, 'domestic')
   }
   assert.ok(dshSoScore(entry, searchTerms('语音')) >= 0, '中文查询命中含中文的描述')
   assert.equal(dshSoScore(entry, searchTerms('不存在的词')), -1, '完全不相关的查询被排除')
+}
+
+// --- 镜像宿主：同一仓库目录的更新要跟已装来源走 ----------------------------
+{
+  // 真实场景：profile 里装的 bundle 来自 GitCode 镜像（owner 是镜像账号），
+  // 市场索引里的 spec 来自 GitHub（owner 是作者）。宿主的 updateBundle 把
+  // 「主机 + owner/repo + 目录」整体当仓库身份比较，于是直接拒绝：
+  //   `<spec> is not in the repository directory <name> is installed from`
+  // 两份索引由同一 manifest 生成、同一批 commit 推送到各远端，所以目录相同
+  // 就是同一个插件；主机（连同镜像 owner）应换成已装的那个。
+  const installed = 'git+https://gitcode.com/qq_42997950111111111111111sfq/dsh-vyra-plugins.git#56a30636300a2bc9005872bdd8a227cc265a8536&path:/plugins/vyra-xianyu-delivery'
+  const target = 'https://github.com/lanxiake/dsh-vyra-plugins.git#810f1469c36e3074546e5930a2cc3003f4964862&path:/plugins/vyra-xianyu-delivery'
+  assert.equal(
+    alignUpdateSpec(target, installed),
+    'git+https://gitcode.com/qq_42997950111111111111111sfq/dsh-vyra-plugins.git#810f1469c36e3074546e5930a2cc3003f4964862&path:/plugins/vyra-xianyu-delivery',
+    '已装来源的主机与 owner 替换进去，目标 commit 与目录保持不变',
+  )
+  // 同一个主机：不动，宿主本来就接受。
+  const sameHost = 'git+https://gitcode.com/qq_42997950111111111111111sfq/dsh-vyra-plugins.git#810f1469c36e3074546e5930a2cc3003f4964862&path:/plugins/vyra-xianyu-delivery'
+  assert.equal(alignUpdateSpec(sameHost, installed), sameHost, '主机一致时原样返回')
+  // 目录不同：可能是另一个插件，不能改写。
+  const otherPath = 'https://github.com/lanxiake/dsh-vyra-plugins.git#810f1469c36e3074546e5930a2cc3003f4964862&path:/plugins/dsh-remotion'
+  assert.equal(alignUpdateSpec(otherPath, installed), otherPath, '目录不同就不改写（那是另一个插件）')
+  // 仓库名不同：不是同一个仓库的镜像。
+  const otherRepo = 'https://github.com/someone/other-repo.git#810f1469c36e3074546e5930a2cc3003f4964862&path:/plugins/vyra-xianyu-delivery'
+  assert.equal(alignUpdateSpec(otherRepo, installed), otherRepo, '仓库名不同就不改写')
+  // npm spec 与已装来源不是同一类，保持原样。
+  assert.equal(alignUpdateSpec('@scope/foo@1.2.3', installed), '@scope/foo@1.2.3', 'npm spec 不参与改写')
+  // 已装来源是 npm 包（没有 Git 主机）时同样不动。
+  assert.equal(alignUpdateSpec(target, '@scope/foo@1.2.3'), target, '已装来源不是 Git 时不动')
+  // github: 简写形式的目标也要换成已装主机的完整地址。
+  assert.equal(
+    alignUpdateSpec('github:lanxiake/dsh-vyra-plugins#810f1469c36e3074546e5930a2cc3003f4964862&path:/plugins/vyra-xianyu-delivery', installed),
+    'git+https://gitcode.com/qq_42997950111111111111111sfq/dsh-vyra-plugins.git#810f1469c36e3074546e5930a2cc3003f4964862&path:/plugins/vyra-xianyu-delivery',
+    'github: 简写也换成已装主机的完整地址',
+  )
+  // 没有 path 的整仓安装：目录为空时无法确认是同一个插件，不改写。
+  assert.equal(
+    alignUpdateSpec('https://github.com/lanxiake/repo.git#810f146', 'git+https://gitcode.com/mirror/repo.git#56a3063'),
+    'https://github.com/lanxiake/repo.git#810f146',
+    '没有目录段时不敢断言同一插件，保持原样',
+  )
 }
 
 console.log('dsh-vyra-plugin-market: all checks passed')
