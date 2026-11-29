@@ -97,6 +97,36 @@ test('没有写残的 var(--dsw-...) 名字', () => {
   assert.doesNotMatch(css, /var\(\s*--dsw-[a-z-]*-\s*[,)]/u, '有 token 名字没写完')
 })
 
+test('没有 `var(字面值)` 这种无效写法', () => {
+  // `var()` 里必须是**变量名**。写成 `var(8px)` / `var(0 8px 24px rgb(…))`，
+  // 浏览器会把整条声明丢掉（圆角全变直角、阴影全没有），语法上却看不出来。
+  //
+  // 来历：把不存在的 `--dsw-radius-*` 换成字面值时，替换发生在 `var(...)` **内部**，
+  // 一共留下 120 处。这条钉子让同类事故不会再悄悄发生。
+  const css = stripComments(read('src/live/styles.css'))
+  const offenders = []
+  for (const m of css.matchAll(/var\(\s*(?!-)/gu)) {
+    const around = css.slice(Math.max(0, m.index - 50), m.index + 50).replace(/\s+/gu, ' ')
+    offenders.push(around)
+  }
+  assert.deepEqual(
+    offenders,
+    [],
+    `这些 var() 里不是变量名（整条声明会失效）：\n${offenders.slice(0, 12).join('\n')}`,
+  )
+})
+
+test('CSS 花括号配平', () => {
+  const css = stripComments(read('src/live/styles.css'))
+  let depth = 0
+  for (const ch of css) {
+    if (ch === '{') depth += 1
+    else if (ch === '}') depth -= 1
+    if (depth < 0) break
+  }
+  assert.equal(depth, 0, '花括号没有配平（多半是替换脚本吃掉了半个块）')
+})
+
 test('每一处 var(--wl-*) 都有对应声明', () => {
   const css = stripComments(read('src/live/styles.css'))
   const declared = localVars(css)

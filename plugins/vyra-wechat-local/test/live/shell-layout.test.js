@@ -48,21 +48,23 @@ const sidebarToggle = (tree) => elements(
   (node) => node.type === 'button' && /DSH 左侧菜单/u.test(String(node.props?.['aria-label'] ?? '')),
 )[0]
 
-test('版式：顶栏 / 内容 / 底栏三块竖排，没有左侧竖栏', () => {
+test('版式：顶栏 / 内容两块竖排，没有左侧竖栏，也没有底部横条', () => {
   const shell = shellOf()
   const root = byClass(shell, 'wl-root')[0]
   assert.ok(root, '要有一个 .wl-root')
+  // 用户第 2 条：底部那 5 项并进顶栏、合成一行，于是根部只剩两块。
   assert.deepEqual(
     root.children.map((child) => String(child?.props?.className ?? '')),
-    ['wl-bar wl-bar-top', 'wl-content', 'wl-bar wl-bar-bottom'],
-    '根节点下必须依次是：顶栏、页面容器、底栏',
+    ['wl-bar wl-bar-top', 'wl-content'],
+    '根节点下必须依次是：顶栏、页面容器（底部不再有条）',
   )
+  assert.equal(byClass(shell, 'wl-bar-bottom').length, 0, '不许再有底部横条')
   // 用户要的版式里没有左侧竖向导航：`aside` 一个都不能有。
   assert.equal(elements(shell, (node) => node.type === 'aside').length, 0, '不许再有左侧竖栏')
   assert.equal(byClass(shell, 'wl-sidebar').length, 0, '不许再有 .wl-sidebar')
 })
 
-test('顶栏：左「收起 DSH 侧栏」、中 6 项「看微信」、右 账号▾ 与 ⚙', () => {
+test('顶栏：左「收起 DSH 侧栏」、中 11 项（看微信 6 + 算数据 5，同一行）、右 账号▾ 与 ⚙', () => {
   const shell = shellOf()
   const top = byClass(shell, 'wl-bar-top')[0]
   assert.deepEqual(
@@ -74,15 +76,21 @@ test('顶栏：左「收起 DSH 侧栏」、中 6 项「看微信」、右 账�
   assert.ok(toggle, '左上角要有一颗按钮')
   assert.equal(toggle.props['aria-label'], '收起 DSH 左侧菜单', '按钮的名字说清它收起的是什么')
 
+  // 两组导航都在**同一个顶栏**里，靠一道分隔线区分，不另起一行。
   const tablists = elements(top, (node) => node.props?.role === 'tablist')
-  assert.equal(tablists.length, 1, '顶栏里有一份 tablist')
-  assert.equal(tablists[0].props['aria-orientation'], 'horizontal', '顶栏是横向导航')
+  assert.equal(tablists.length, 2, '顶栏里有两组 tablist：看微信 / 算数据')
+  for (const list of tablists) {
+    assert.equal(list.props['aria-orientation'], 'horizontal', '两组都是横向导航')
+  }
+  assert.equal(byClass(top, 'wl-bar-split').length, 1, '两组之间有一道分隔线')
+
   assert.deepEqual(
     byClass(top, 'wl-nav-item').map((node) => node.props['data-page']),
-    ['profile', 'chat', 'ai', 'sns', 'contacts', 'resources'],
-    '顶栏是「看微信」那 6 项，按 order 排',
+    ['chat', 'profile', 'ai', 'sns', 'contacts', 'resources', 'analytics', 'annual-report', 'footprint', 'export', 'backup'],
+    '顶栏一行 11 项：看微信 6 项 + 算数据 5 项',
   )
-  assert.match(textOf(tablists[0]), /用户画像[\s\S]*聊天[\s\S]*AI Agent[\s\S]*朋友圈[\s\S]*通讯录[\s\S]*资源浏览/u, '标签照旧')
+  // 第 3 条：**聊天排第一**（默认进入聊天），画像排第二。
+  assert.match(textOf(tablists[0]), /聊天[\s\S]*用户画像[\s\S]*AI Agent[\s\S]*朋友圈[\s\S]*通讯录[\s\S]*资源浏览/u, '聊天在前、画像在后')
 
   // 右侧：账号那一颗（只有一个号时是 `span.wl-account-top`，多个号时是按钮）与 ⚙。
   const actions = byClass(top, 'wl-actions')[0]
@@ -96,28 +104,22 @@ test('顶栏：左「收起 DSH 侧栏」、中 6 项「看微信」、右 账�
   )
 })
 
-test('底栏：5 项「算数据与产出」，右侧是状态灯', () => {
+test('状态灯在顶栏右端（底部条已经并进顶栏）', () => {
   const shell = shellOf()
-  const bottom = byClass(shell, 'wl-bar-bottom')[0]
-  const tablist = elements(bottom, (node) => node.props?.role === 'tablist')[0]
-  assert.equal(tablist.props['aria-orientation'], 'horizontal', '底栏也是横向导航')
-  assert.deepEqual(
-    byClass(bottom, 'wl-nav-item').map((node) => node.props['data-page']),
-    ['analytics', 'annual-report', 'footprint', 'export', 'backup'],
-    '底栏是「算数据与产出」那 5 项，按 order 排',
-  )
-  // 状态灯在底栏**右侧**那一块里，不在导航中间。
-  assert.ok(byClass(bottom, 'wl-bar-end').length === 1, '底栏右侧要有一块放状态灯')
-  const status = byClass(bottom, 'wl-status')[0]
-  assert.ok(status, '底栏右侧要有状态灯')
+  const top = byClass(shell, 'wl-bar-top')[0]
+  // 状态灯现在挂在顶栏中间那一块的右端，与 11 项导航并列。
+  assert.equal(byClass(top, 'wl-bar-end').length, 1, '顶栏里要有一块放状态灯')
+  const status = byClass(top, 'wl-status')[0]
+  assert.ok(status, '顶栏要带状态灯')
   assert.match(status.props['aria-label'], /^状态：/u, '状态灯照旧')
 })
 
 test('选中项：缺省页那一项带 aria-current="page"，两栏里各只有它那一项', () => {
   const shell = shellOf()
   const marked = elements(shell, (node) => node.props?.['aria-current'] === 'page')
-  assert.deepEqual(marked.map((node) => node.props['data-page']), ['profile'],
-    '缺省页（用户画像）在顶栏被标成当前页；底栏一项都不标')
+  // 第二轮反馈第 3 条：缺省页改成**聊天**（用户要求默认进入聊天界面）。
+  assert.deepEqual(marked.map((node) => node.props['data-page']), ['chat'],
+    '缺省页（聊天）在顶栏被标成当前页；底栏一项都不标')
 })
 
 test('样式：两栏 44px 高、内容区是唯一滚动块，左栏那套规则已经删掉', () => {
@@ -170,8 +172,11 @@ test('宿主没给 toggleSidebar：按钮 disabled，title 写明原因（不假
 test('产物：新外壳进了 client.js，旧的左栏没有', () => {
   const bundle = readFileSync(new URL('../../client.js', import.meta.url), 'utf8')
     .replace(/\\u([0-9a-fA-F]{4})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
-  for (const needle of ['wl-bar-lead', 'wl-bar-center', 'wl-bar-bottom', '收起 DSH 左侧菜单']) {
+  // 用户第 2 条之后：底部那 5 项并进顶栏，`wl-bar-bottom` 应当**消失**，
+// 取而代之的是同一行里的分组线 `wl-bar-split`。
+  for (const needle of ['wl-bar-lead', 'wl-bar-center', 'wl-bar-split', '收起 DSH 左侧菜单']) {
     assert.ok(bundle.includes(needle), `client.js 里缺少「${needle}」——构建可能没吃进这次改动`)
   }
+  assert.ok(!bundle.includes('wl-bar-bottom'), 'client.js 里不该再有底部横条（已并进顶栏）')
   assert.ok(!bundle.includes('wl-sidebar"'), 'client.js 里不该再有左侧竖栏')
 })

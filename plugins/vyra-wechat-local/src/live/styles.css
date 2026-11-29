@@ -14,16 +14,29 @@
 
 .wl-root {
   /* 版式：顶栏（收起侧栏 + 6 项导航 + 账号/设置）/ 页面容器 / 底栏（5 项导航 + 状态灯）。
-   * 三块竖排，中间那一块是唯一的滚动容器。 */
+   * 三块竖排，中间那一块是唯一的滚动容器。
+   *
+   * ⚠️ **绝对不许用 `position: absolute; inset: 0`**。
+   * 上一版就是那么写的，注释里还写着「父级是 static 时相对视口铺满」——那不是优点，是事故：
+   * 宿主的主槽在 `static` 父级里，`inset: 0` 让整个面板**相对视口铺满**，把 DSH 自己的
+   * 标题栏和左侧菜单整块盖住。用户在真机上看到的就是「点进微信 Live，左侧菜单消失、
+   * 退不出去、像卡住了」。面板是主槽里的一个普通块，**不许盖住宿主的外壳**。
+   *
+   * 正确做法：自己把高度撑起来，不依赖父级给高度，也不越界。
+   *   - `height: 100%` 在父级有确定高度时生效（正常情况）；
+   *   - 再给 `min-height` 兜底：宿主换布局、父级高度链断掉时，顶栏 + 内容 + 底栏仍完整；
+   *   - `flex: 1` + `min-height: 0` 让它在正常流里把主槽填满，而不是浮到视口上。
+   */
   display: flex;
   flex-direction: column;
   height: 100%;
-  min-height: 0;
+  flex: 1 1 auto;
+  /* 顶栏 + 一行内容 + 底栏的下限：父级高度是 0 时也不至于塌成一条。 */
+  min-height: 240px;
   min-width: 0;
   box-sizing: border-box;
   background: var(--dsw-alias-bg-base);
   color: var(--dsw-alias-label-primary);
-  font-family: var(inherit);
 }
 
 /* ── 顶栏 / 底栏 ─────────────────────────────────────────────────────────
@@ -31,6 +44,9 @@
  * 两栏同高（44px）：`box-sizing: border-box` + 内边距 6px，里面最高的控件是 32px。
  * 都不滚（`overflow: hidden`）：页面再长，导航也要停在原地；条目太多时由 `.wl-nav`
  * 自己横向滚，而不是把整条栏撑开。
+ *
+ * 两栏都是「左 / 中 / 右」三块，中间那块 `flex: 1 1 auto`。**导航自己居中**
+ * （`.wl-nav { justify-content: center }`），左右两块宽度不同也不会把导航带偏。
  */
 
 .wl-bar {
@@ -50,8 +66,25 @@
   border-bottom: 1px solid var(--dsw-alias-border-l1);
 }
 
-.wl-bar-bottom {
-  border-top: 1px solid var(--dsw-alias-border-l1);
+/* 两组导航之间的细分隔线（「看微信」与「算数据与产出」）。
+ * 同一行里靠它分组；不用整条边框，免得两排菜单看起来像两行。 */
+.wl-bar-split {
+  flex: none;
+  width: 1px;
+  height: 16px;
+  margin: 0 8px;
+  background: var(--dsw-alias-border-l1);
+}
+
+/* 状态灯跟着导航挤在同一行右端：不再单独占第二行。
+ * 只占内容宽度，`flex: none`，不跟中间的导航抢居中。 */
+.wl-bar-end {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-end;
+  margin-left: 12px;
+  min-width: 0;
 }
 
 /* 顶栏左侧那一颗「收起 DSH 左侧菜单」，与后面的导航之间有一道细分隔线。 */
@@ -59,15 +92,21 @@
   display: flex;
   align-items: center;
   flex: none;
+  /* 与右侧 `.wl-actions` 争同一份空间：固定一个足够宽的左槽，
+     中间那一排才真正落在**面板的水平中线**上（用户第 2 条：菜单要居中）。 */
+  width: 132px;
+  min-width: 132px;
   padding-right: 10px;
   border-right: 1px solid var(--dsw-alias-border-l1);
+  box-sizing: border-box;
 }
 
-/* 中间那一块：导航住在这里，占满左右两侧剩下的宽度。 */
+/* 中间那一块：导航住在这里，占满左右两侧剩下的宽度，导航在其中居中。 */
 .wl-bar-center {
   display: flex;
   flex: 1 1 auto;
   align-items: center;
+  justify-content: center;
   min-width: 0;
 }
 
@@ -89,10 +128,13 @@
 
 .wl-nav {
   display: flex;
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   align-items: center;
+  /* 居中（用户第二轮反馈第 2 条）：原来条目贴着左边排。 */
+  justify-content: center;
   gap: 2px;
   min-width: 0;
+  /* 窄窗口里条目太多才横向滚；能放下时（绝大多数情况）不出现滚动条。 */
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -107,10 +149,14 @@
   flex: none;
   display: inline-flex;
   align-items: center;
-  height: 32px;
-  padding: 0 12px;
+  height: 30px;
+  /* 11 项要挤在同一行（6 项「看微信」+ 5 项「算数据与产出」）：
+   * 左右内边距收到 8px、字号 13px，普通 1366 宽的窗口也放得下不换行。 */
+  padding: 0 8px;
   border: 0;
-  border-radius: var(8px);
+  /* 上一版写成 `8px` —— `` 里必须是变量名，这种写法整条声明失效，
+   * 圆角一直是 0。宿主只给主题**颜色**令牌，圆角要用字面值。 */
+  border-radius: 8px;
   background: transparent;
   color: var(--dsw-alias-label-secondary);
   font: inherit;
@@ -176,16 +222,24 @@
   opacity: .6;
 }
 
-/* ── 顶栏右侧的「账号▾」「⚙」 ────────────────────────────────────────────── */
+/* ── 顶栏右侧的「账号」（头像 + 微信名称 + wxid，点开换号）与「⚙」 ────────────────
+ *
+ * 账号是**唯一**的换号入口（各页面的账号行已按第二轮反馈删掉，见
+ * `components/account-bar.js` 文件头）。按钮里三样东西：头像（28px）+ 两行字
+ * （上行昵称、下行 wxid）+ 一个 ▾。昵称读不到时只显示 wxid——**不编名字**。
+ */
 
 .wl-actions {
   display: flex;
   align-items: center;
   gap: 4px;
   flex: none;
+  /* 与左侧 `.wl-bar-lead` 等宽：两侧对称，中间那排才是屏幕正中。 */
+  width: 132px;
+  min-width: 132px;
+  justify-content: flex-end;
 }
 
-/* 「账号▾」：本机微信账号清单 + 切换（见 `shell/app.js` 的 `AccountMenu`）。 */
 .wl-account-menu,
 .wl-gear {
   position: relative;
@@ -194,12 +248,88 @@
   gap: 4px;
 }
 
-.wl-account-top {
-  color: var(--dsw-alias-label-secondary);
+/* 账号按钮：比 `.wl-iconbutton` 高一点（两行字），但仍然塞得进 44px 的顶栏。 */
+.wl-account-button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 260px;
+  height: 34px;
+  padding: 0 8px 0 6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 
-.wl-account-top[data-tone='error'] {
+.wl-account-button:hover:not(:disabled) {
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+.wl-account-button:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: 1px;
+}
+
+.wl-account-button:disabled {
+  cursor: default;
+}
+
+/* 头像与字之间那一块：两行，超出就截断（多开时 wxid 可以很长）。 */
+.wl-account-text {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  min-width: 0;
+  max-width: 180px;
+}
+
+.wl-account-face {
+  display: inline-flex;
+  flex: none;
+}
+
+.wl-account-name {
+  overflow: hidden;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 读不到账号 / 只有 wxid 时，那一行是**次要信息**，不该比昵称还显眼。 */
+.wl-account-menu[data-tone='error'] .wl-account-name,
+.wl-account-menu[data-tone='muted'] .wl-account-name,
+.wl-account-name:not([data-has-name]) {
+  color: var(--dsw-alias-label-secondary);
+  font-weight: 400;
+}
+
+.wl-account-menu[data-tone='error'] .wl-account-name {
   color: var(--dsw-alias-state-error-primary);
+}
+
+.wl-account-id {
+  overflow: hidden;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+  line-height: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wl-account-caret {
+  flex: none;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 10px;
+  line-height: 1;
 }
 
 .wl-account-pop {
@@ -207,7 +337,8 @@
   top: calc(100% + 4px);
   right: 0;
   z-index: 20;
-  min-width: 180px;
+  min-width: 200px;
+  max-width: 300px;
   max-height: 280px;
   overflow-y: auto;
   padding: 4px;
@@ -215,9 +346,9 @@
   flex-direction: column;
   gap: 2px;
   border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: var(8px);
+  border-radius: 8px;
   background: var(--dsw-alias-bg-layer-2);
-  box-shadow: var(0 8px 24px rgb(0 0 0 / 0.28));
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.28);
 }
 
 .wl-account-option {
@@ -227,7 +358,7 @@
   width: 100%;
   padding: 6px 8px;
   border: 0;
-  border-radius: var(6px);
+  border-radius: 6px;
   background: transparent;
   color: var(--dsw-alias-label-primary);
   font: inherit;
@@ -246,10 +377,26 @@
   font-weight: 500;
 }
 
-.wl-account-option-name {
+.wl-account-option-text {
+  display: flex;
   flex: 1;
+  flex-direction: column;
+  gap: 1px;
   min-width: 0;
+}
+
+.wl-account-option-name {
   overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wl-account-option-id {
+  overflow: hidden;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 14px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -267,9 +414,9 @@
   width: 220px;
   padding: 6px 8px;
   border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: var(6px);
+  border-radius: 6px;
   background: var(--dsw-alias-bg-layer-2);
-  box-shadow: var(0 8px 24px rgb(0 0 0 / 0.28));
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.28);
   font-size: 12px;
   line-height: 18px;
   white-space: normal;
@@ -282,7 +429,7 @@
   height: 32px;
   padding: 0 8px;
   border: 0;
-  border-radius: var(8px);
+  border-radius: 8px;
   background: transparent;
   color: var(--dsw-alias-label-secondary);
   font: inherit;
@@ -313,6 +460,7 @@
 
 .wl-content {
   flex: 1 1 auto;
+  /* 下限收到 0：内容再多，也只在**这一块里面**滚，顶栏与底栏永远不跟着滚、不被挤掉。 */
   min-height: 0;
   min-width: 0;
   overflow: auto;
@@ -397,7 +545,7 @@
   height: 28px;
   padding: 0 12px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(8px);
+  border-radius: 8px;
   background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-primary);
   font: inherit;
@@ -419,7 +567,7 @@
   height: 28px;
   padding: 0 6px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(8px);
+  border-radius: 8px;
   background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-primary);
   font: inherit;
@@ -438,7 +586,7 @@
   padding: 12px 14px;
   border: 1px solid var(--dsw-alias-border-l1);
   border-left: 3px solid var(--dsw-alias-state-error-primary);
-  border-radius: var(8px);
+  border-radius: 8px;
   background: var(--dsw-alias-bg-layer-1);
 }
 
@@ -564,7 +712,7 @@
   min-height: 0;
   min-width: 0;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(12px);
+  border-radius: 12px;
   background: var(--dsw-alias-bg-layer-1);
 }
 
@@ -587,7 +735,7 @@
   width: 100%;
   padding: 8px;
   border: 0;
-  border-radius: var(8px);
+  border-radius: 8px;
   background: transparent;
   color: inherit;
   font: inherit;
@@ -610,7 +758,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  border-radius: var(8px);
+  border-radius: 8px;
 }
 
 .wl-row .wl-conv {
@@ -666,7 +814,7 @@
   height: var(--wl-avatar-size);
   box-sizing: border-box;
   overflow: hidden;
-  border-radius: var(8px);
+  border-radius: 8px;
   background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-secondary);
   font-weight: 500;
@@ -676,7 +824,7 @@
 
 /* 角：圆角方形（默认，与 WeFlow 的 `.rounded` 一致）/ 直角 / 圆。 */
 .wl-avatar[data-shape='square'] {
-  border-radius: var(6px);
+  border-radius: 6px;
 }
 
 .wl-avatar[data-shape='circle'] {
@@ -914,7 +1062,7 @@
   max-width: 100%;
   padding: 6px 10px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(12px);
+  border-radius: 12px;
   background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-primary);
   overflow-wrap: anywhere;
@@ -1005,7 +1153,7 @@
   width: 100%;
   aspect-ratio: 16 / 9;
   max-height: 320px;
-  border-radius: var(8px);
+  border-radius: 8px;
   background: var(--dsw-alias-bg-layer-2);
   object-fit: contain;
 }
@@ -1015,7 +1163,7 @@
   max-width: 100%;
   max-height: 320px;
   min-height: 48px;
-  border-radius: var(8px);
+  border-radius: 8px;
   background: var(--dsw-alias-bg-layer-2);
   object-fit: contain;
 }
@@ -1109,7 +1257,7 @@
   gap: 6px;
   padding: 8px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(12px);
+  border-radius: 12px;
   background: var(--dsw-alias-bg-layer-1);
 }
 
@@ -1137,7 +1285,7 @@
   min-width: 0;
   padding: 6px 10px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(8px);
+  border-radius: 8px;
   background: var(--dsw-alias-bg-layer-2);
   transition: background-color 0.2s, border-color 0.2s, box-shadow 0.2s;
 }
@@ -1262,7 +1410,7 @@
   width: 100%;
   padding: 6px 8px;
   border: 0;
-  border-radius: var(8px);
+  border-radius: 8px;
   background: transparent;
   color: inherit;
   font: inherit;
@@ -1418,7 +1566,7 @@
   gap: 6px;
   padding: 8px 10px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(12px);
+  border-radius: 12px;
   background: var(--dsw-alias-bg-layer-1);
 }
 
@@ -1450,7 +1598,7 @@
   max-height: 160px;
   padding: 6px 8px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(8px);
+  border-radius: 8px;
   background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-primary);
   font: inherit;
@@ -1479,7 +1627,7 @@
   gap: 2px;
   padding: 6px 8px;
   border: 1px dashed var(--dsw-alias-border-l2);
-  border-radius: var(8px);
+  border-radius: 8px;
   background: var(--dsw-alias-bg-layer-2);
 }
 
@@ -1700,7 +1848,7 @@
   height: 15px;
   padding: 0;
   border: 0;
-  border-radius: var(6px);
+  border-radius: 6px;
   background: transparent;
   color: var(--dsw-alias-label-secondary);
   font: inherit;
@@ -1952,7 +2100,7 @@
   margin: 0;
   padding: 4px 10px;
   border-left: 2px solid var(--dsw-alias-brand-primary);
-  border-radius: var(6px);
+  border-radius: 6px;
   background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-secondary);
   font-size: 12px;
@@ -1986,7 +2134,7 @@
   min-width: 0;
   padding: 4px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(8px);
+  border-radius: 8px;
   background: var(--dsw-alias-bg-layer-1);
 }
 
@@ -2000,7 +2148,7 @@
   display: block;
   padding: 0;
   border: 0;
-  border-radius: var(6px);
+  border-radius: 6px;
   background: transparent;
   color: inherit;
   font: inherit;
@@ -2017,7 +2165,7 @@
   display: block;
   width: 100%;
   aspect-ratio: 1 / 1;
-  border-radius: var(6px);
+  border-radius: 6px;
   background: var(--dsw-alias-bg-layer-2);
   object-fit: cover;
 }
@@ -2029,7 +2177,7 @@
   justify-content: center;
   width: 100%;
   aspect-ratio: 1 / 1;
-  border-radius: var(6px);
+  border-radius: 6px;
   background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-secondary);
 }
@@ -2113,7 +2261,7 @@
   min-height: 180px;
   padding: 24px 16px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(12px);
+  border-radius: 12px;
   background: var(--dsw-alias-bg-layer-1);
   text-align: center;
 }
@@ -2191,7 +2339,7 @@
   justify-content: center;
   min-height: 0;
   min-width: 0;
-  border-radius: var(12px);
+  border-radius: 12px;
   background: var(--dsw-alias-bg-overlay);
   overflow: hidden;
 }
@@ -2297,7 +2445,7 @@
   gap: 6px;
   padding: 10px 12px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(12px);
+  border-radius: 12px;
   background: var(--dsw-alias-bg-layer-1);
 }
 
@@ -2390,7 +2538,7 @@
   gap: 4px;
   margin: 0;
   padding: 4px 8px;
-  border-radius: var(6px);
+  border-radius: 6px;
   background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-secondary);
   font-size: 12px;
@@ -2414,7 +2562,7 @@
   gap: 2px;
   margin: 0;
   padding: 4px 8px;
-  border-radius: var(6px);
+  border-radius: 6px;
   background: var(--dsw-alias-bg-layer-2);
   list-style: none;
 }
@@ -2477,7 +2625,7 @@
   aspect-ratio: 1 / 1;
   padding: 0;
   border: 0;
-  border-radius: var(6px);
+  border-radius: 6px;
   background: var(--dsw-alias-bg-layer-2);
   color: inherit;
   font: inherit;
@@ -2637,7 +2785,7 @@ button.wl-grid-tile:focus-visible {
 .wl-sns-requery {
   padding: 8px 12px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(8px);
+  border-radius: 8px;
   background: var(--dsw-alias-bg-layer-2);
 }
 
@@ -2986,7 +3134,7 @@ button.wl-grid-tile:focus-visible {
   gap: 8px;
   padding: 12px 14px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(12px);
+  border-radius: 12px;
   background: var(--dsw-alias-bg-layer-1);
   min-width: 0;
 }
@@ -3126,7 +3274,7 @@ button.wl-grid-tile:focus-visible {
   justify-content: space-between;
   gap: 12px;
   padding: 4px 8px;
-  border-radius: var(8px);
+  border-radius: 8px;
   background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-primary);
   font-size: 13px;
@@ -3241,7 +3389,7 @@ button.wl-grid-tile:focus-visible {
   gap: 2px;
   padding: 10px 12px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(12px);
+  border-radius: 12px;
   background: var(--dsw-alias-bg-layer-1);
   min-width: 0;
 }
@@ -3288,7 +3436,7 @@ button.wl-grid-tile:focus-visible {
   gap: 8px;
   padding: 10px 12px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(12px);
+  border-radius: 12px;
   background: var(--dsw-alias-bg-layer-1);
   min-width: 0;
 }
@@ -3308,7 +3456,7 @@ button.wl-grid-tile:focus-visible {
   width: 100%;
   padding: 6px 8px;
   border: 0;
-  border-radius: var(8px);
+  border-radius: 8px;
   background: transparent;
   color: inherit;
   font: inherit;
@@ -3432,7 +3580,7 @@ button.wl-grid-tile:focus-visible {
   gap: 6px;
   padding: 10px 12px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(12px);
+  border-radius: 12px;
   background: var(--dsw-alias-bg-layer-1);
   min-width: 0;
 }
@@ -3509,7 +3657,7 @@ button.wl-grid-tile:focus-visible {
   flex: none;
   padding: 2px 8px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(8px);
+  border-radius: 8px;
   background: transparent;
   color: var(--dsw-alias-brand-primary);
   font: inherit;
@@ -3543,7 +3691,7 @@ button.wl-grid-tile:focus-visible {
   align-items: center;
   gap: 6px;
   padding: 2px 8px;
-  border-radius: var(8px);
+  border-radius: 8px;
   background: var(--dsw-alias-bg-layer-2);
   font-size: 12px;
   line-height: 18px;
@@ -3626,7 +3774,7 @@ button.wl-grid-tile:focus-visible {
   min-width: 0;
   padding: 8px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(12px);
+  border-radius: 12px;
   background: var(--dsw-alias-bg-layer-1);
 }
 
@@ -3650,7 +3798,7 @@ button.wl-grid-tile:focus-visible {
   height: 26px;
   padding: 0 8px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(6px);
+  border-radius: 6px;
   background: transparent;
   color: var(--dsw-alias-label-primary);
   font: inherit;
@@ -3674,7 +3822,7 @@ button.wl-grid-tile:focus-visible {
   height: 28px;
   padding: 0 8px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(6px);
+  border-radius: 6px;
   background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-primary);
   font: inherit;
@@ -3721,7 +3869,7 @@ button.wl-grid-tile:focus-visible {
   gap: 4px;
   min-width: 0;
   padding: 2px 4px;
-  border-radius: var(6px);
+  border-radius: 6px;
 }
 
 .wl-ai-conv-row:hover {
@@ -3787,7 +3935,7 @@ button.wl-grid-tile:focus-visible {
   min-width: 22px;
   padding: 0 4px;
   border: 0;
-  border-radius: var(6px);
+  border-radius: 6px;
   background: transparent;
   color: var(--dsw-alias-label-secondary);
   font: inherit;
@@ -3811,7 +3959,7 @@ button.wl-grid-tile:focus-visible {
   height: 24px;
   padding: 0 6px;
   border: 1px solid var(--dsw-alias-brand-primary);
-  border-radius: var(6px);
+  border-radius: 6px;
   background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-primary);
   font: inherit;
@@ -3977,7 +4125,7 @@ button.wl-grid-tile:focus-visible {
   max-width: 100%;
   padding: 8px 12px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(12px);
+  border-radius: 12px;
   background: var(--dsw-alias-bg-layer-2);
 }
 
@@ -4045,7 +4193,7 @@ button.wl-grid-tile:focus-visible {
   height: 22px;
   padding: 0 6px;
   border: 0;
-  border-radius: var(6px);
+  border-radius: 6px;
   background: transparent;
   color: var(--dsw-alias-label-secondary);
   font: inherit;
@@ -4111,7 +4259,7 @@ button.wl-grid-tile:focus-visible {
   gap: 2px;
   padding: 8px 10px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(8px);
+  border-radius: 8px;
   background: var(--dsw-alias-bg-layer-1);
   min-width: 0;
   overflow-x: auto;
@@ -4127,7 +4275,7 @@ button.wl-grid-tile:focus-visible {
 .wl-ai-md-pre {
   margin: 0;
   color: var(--dsw-alias-label-primary);
-  font-family: var(inherit);
+  font-family: inherit;
   font-size: 12px;
   line-height: 18px;
   white-space: pre;
@@ -4183,9 +4331,9 @@ button.wl-grid-tile:focus-visible {
 
 .wl-ai-inline-code {
   padding: 0 4px;
-  border-radius: var(6px);
+  border-radius: 6px;
   background: var(--dsw-alias-bg-layer-1);
-  font-family: var(inherit);
+  font-family: inherit;
   font-size: 12px;
 }
 
@@ -4198,7 +4346,7 @@ button.wl-grid-tile:focus-visible {
   min-width: 0;
   padding: 4px 8px;
   border: 1px dashed var(--dsw-alias-border-l1);
-  border-radius: var(8px);
+  border-radius: 8px;
   background: transparent;
 }
 
@@ -4342,10 +4490,10 @@ button.wl-grid-tile:focus-visible {
   margin: 0;
   padding: 6px 8px;
   overflow: auto;
-  border-radius: var(6px);
+  border-radius: 6px;
   background: var(--dsw-alias-bg-layer-1);
   color: var(--dsw-alias-label-secondary);
-  font-family: var(inherit);
+  font-family: inherit;
   font-size: 11px;
   line-height: 17px;
   white-space: pre-wrap;
@@ -4364,7 +4512,7 @@ button.wl-grid-tile:focus-visible {
 .wl-ai-attach {
   max-width: 220px;
   max-height: 160px;
-  border-radius: var(8px);
+  border-radius: 8px;
   object-fit: contain;
 }
 
@@ -4382,7 +4530,7 @@ button.wl-grid-tile:focus-visible {
   max-width: 200px;
   padding: 2px 4px 2px 2px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(8px);
+  border-radius: 8px;
   background: var(--dsw-alias-bg-layer-2);
   min-width: 0;
 }
@@ -4391,7 +4539,7 @@ button.wl-grid-tile:focus-visible {
   flex: none;
   width: 28px;
   height: 28px;
-  border-radius: var(6px);
+  border-radius: 6px;
   object-fit: cover;
 }
 
@@ -4432,7 +4580,7 @@ button.wl-grid-tile:focus-visible {
   gap: 6px;
   padding: 6px 8px 8px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(12px);
+  border-radius: 12px;
   background: var(--dsw-alias-bg-layer-1);
   min-width: 0;
 }
@@ -4448,7 +4596,7 @@ button.wl-grid-tile:focus-visible {
   height: 24px;
   padding: 0 8px;
   border: 0;
-  border-radius: var(6px);
+  border-radius: 6px;
   background: transparent;
   color: var(--dsw-alias-label-secondary);
   font: inherit;
@@ -4488,7 +4636,7 @@ button.wl-grid-tile:focus-visible {
   max-height: 176px;
   padding: 8px 10px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(8px);
+  border-radius: 8px;
   background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-primary);
   font: inherit;
@@ -4507,7 +4655,7 @@ button.wl-grid-tile:focus-visible {
   height: 34px;
   padding: 0 14px;
   border: 1px solid var(--dsw-alias-brand-primary);
-  border-radius: var(8px);
+  border-radius: 8px;
   background: var(--dsw-alias-brand-primary);
   color: var(--dsw-alias-bg-base);
   font: inherit;
@@ -4560,7 +4708,7 @@ button.wl-grid-tile:focus-visible {
   padding: 4px;
   overflow-y: auto;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(8px);
+  border-radius: 8px;
   background: var(--dsw-alias-bg-layer-2);
 }
 
@@ -4579,7 +4727,7 @@ button.wl-grid-tile:focus-visible {
   min-width: 0;
   padding: 3px 6px;
   border: 0;
-  border-radius: var(6px);
+  border-radius: 6px;
   background: transparent;
   color: var(--dsw-alias-label-primary);
   font: inherit;
@@ -4648,7 +4796,7 @@ button.wl-grid-tile:focus-visible {
   padding: 10px 12px;
   overflow-y: auto;
   border: 1px solid var(--dsw-alias-brand-primary);
-  border-radius: var(12px);
+  border-radius: 12px;
   background: var(--dsw-alias-bg-layer-1);
 }
 
@@ -4700,7 +4848,7 @@ button.wl-grid-tile:focus-visible {
   min-width: 0;
   padding: 4px 8px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(6px);
+  border-radius: 6px;
   background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-primary);
   font: inherit;
@@ -4836,7 +4984,7 @@ button.wl-grid-tile:focus-visible {
   padding: 6px 10px;
   border: 1px solid var(--dsw-alias-border-l1);
   border-left: 3px solid var(--dsw-alias-state-success-primary);
-  border-radius: var(8px);
+  border-radius: 8px;
   background: var(--dsw-alias-bg-layer-1);
 }
 
@@ -4935,7 +5083,7 @@ button.wl-grid-tile:focus-visible {
   flex: none;
   margin-left: 6px;
   padding: 0 6px;
-  border-radius: var(6px);
+  border-radius: 6px;
   background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-state-warn-primary);
   font-size: 11px;
@@ -4973,7 +5121,7 @@ button.wl-grid-tile:focus-visible {
   height: 28px;
   padding: 0 8px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(8px);
+  border-radius: 8px;
   background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-primary);
   font: inherit;
@@ -5040,7 +5188,7 @@ button.wl-grid-tile:focus-visible {
   gap: 6px;
   min-width: 0;
   padding: 3px 6px;
-  border-radius: var(6px);
+  border-radius: 6px;
   color: var(--dsw-alias-label-primary);
   font-size: 13px;
   line-height: 20px;
@@ -5221,7 +5369,7 @@ button.wl-grid-tile:focus-visible {
   gap: 8px;
   padding: 8px 10px;
   border: 1px solid var(--dsw-alias-state-warn-primary);
-  border-radius: var(8px);
+  border-radius: 8px;
   background: var(--dsw-alias-bg-layer-2);
 }
 
@@ -5250,10 +5398,10 @@ button.wl-grid-tile:focus-visible {
   margin: 0;
   padding: 10px 12px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(8px);
+  border-radius: 8px;
   background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-secondary);
-  font-family: var(inherit);
+  font-family: inherit;
   font-size: 12px;
   line-height: 19px;
   white-space: pre-wrap;
@@ -5269,10 +5417,10 @@ button.wl-grid-tile:focus-visible {
   padding: 10px 12px;
   box-sizing: border-box;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(8px);
+  border-radius: 8px;
   background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-primary);
-  font-family: var(inherit);
+  font-family: inherit;
   font-size: 12px;
   line-height: 19px;
   resize: vertical;
@@ -5319,7 +5467,7 @@ button.wl-grid-tile:focus-visible {
   min-width: 0;
   padding: 10px 12px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(12px);
+  border-radius: 12px;
   background: var(--dsw-alias-bg-layer-1);
   color: var(--dsw-alias-label-primary);
   text-align: left;
@@ -5413,7 +5561,7 @@ button.wl-foot-kpi:focus-visible {
   min-width: 0;
   padding: 0;
   border: 0;
-  border-radius: var(6px);
+  border-radius: 6px;
   background: var(--dsw-alias-bg-layer-2);
 }
 
@@ -5467,7 +5615,7 @@ button.wl-foot-cal-cell:focus-visible {
   min-width: 0;
   padding: 10px 12px;
   border: 1px solid var(--dsw-alias-brand-primary);
-  border-radius: var(12px);
+  border-radius: 12px;
   background: var(--dsw-alias-bg-layer-2);
 }
 
@@ -5561,10 +5709,10 @@ button.wl-foot-cal-cell:focus-visible {
   display: block;
   min-width: 0;
   padding: 6px 8px;
-  border-radius: var(6px);
+  border-radius: 6px;
   background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-secondary);
-  font-family: var(inherit);
+  font-family: inherit;
   font-size: 11px;
   line-height: 17px;
   overflow-wrap: anywhere;
@@ -5661,7 +5809,7 @@ button.wl-foot-cal-cell:focus-visible {
   gap: 6px;
   min-width: 0;
   padding: 2px 4px;
-  border-radius: var(6px);
+  border-radius: 6px;
 }
 
 .wl-xp-table-row[data-checked='true'] {
@@ -5691,7 +5839,7 @@ button.wl-foot-cal-cell:focus-visible {
   height: 22px;
   padding: 0 8px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(6px);
+  border-radius: 6px;
   background: transparent;
   color: var(--dsw-alias-label-secondary);
   font: inherit;
@@ -5730,7 +5878,7 @@ button.wl-foot-cal-cell:focus-visible {
   overflow-y: auto;
   padding: 16px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(12px);
+  border-radius: 12px;
   background: var(--dsw-alias-bg-overlay);
   box-shadow: 0 12px 32px var(--dsw-alias-bg-overlay);
 }
@@ -5801,7 +5949,7 @@ button.wl-foot-cal-cell:focus-visible {
   min-width: 0;
   padding: 10px 12px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(12px);
+  border-radius: 12px;
   background: var(--dsw-alias-bg-layer-1);
 }
 
@@ -5836,7 +5984,7 @@ button.wl-foot-cal-cell:focus-visible {
   min-width: 0;
   padding: 6px 8px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(8px);
+  border-radius: 8px;
   background: var(--dsw-alias-bg-layer-2);
 }
 
@@ -5896,7 +6044,7 @@ button.wl-foot-cal-cell:focus-visible {
   min-width: 0;
   padding: 8px 10px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(8px);
+  border-radius: 8px;
   background: var(--dsw-alias-bg-layer-2);
 }
 
@@ -5928,7 +6076,7 @@ button.wl-foot-cal-cell:focus-visible {
 
 .wl-bk-list-path {
   color: var(--dsw-alias-label-secondary);
-  font-family: var(inherit);
+  font-family: inherit;
   font-size: 11px;
   line-height: 16px;
   overflow-wrap: anywhere;
@@ -6087,7 +6235,7 @@ button.wl-foot-cal-cell:focus-visible {
   justify-content: center;
   width: 20px;
   height: 20px;
-  border-radius: var(6px);
+  border-radius: 6px;
   background: var(--dsw-alias-bg-overlay);
   cursor: pointer;
 }
@@ -6132,7 +6280,7 @@ button.wl-foot-cal-cell:focus-visible {
   min-width: 0;
   padding: 4px 8px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(8px);
+  border-radius: 8px;
   background: var(--dsw-alias-bg-layer-1);
 }
 
@@ -6165,7 +6313,7 @@ button.wl-foot-cal-cell:focus-visible {
   flex: none;
   width: 48px;
   height: 48px;
-  border-radius: var(6px);
+  border-radius: 6px;
   object-fit: cover;
   background: var(--dsw-alias-bg-layer-2);
 }
@@ -6259,7 +6407,7 @@ button.wl-foot-cal-cell:focus-visible {
   padding: 10px;
   overflow-y: auto;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(12px);
+  border-radius: 12px;
   background: var(--dsw-alias-bg-layer-1);
 }
 
@@ -6387,7 +6535,7 @@ button.wl-foot-cal-cell:focus-visible {
   gap: 6px;
   min-width: 0;
   padding: 2px 4px;
-  border-radius: var(8px);
+  border-radius: 8px;
 }
 
 .wl-sns-person:hover {
@@ -6407,7 +6555,7 @@ button.wl-foot-cal-cell:focus-visible {
   height: 16px;
   padding: 0;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(6px);
+  border-radius: 6px;
   background: transparent;
   color: var(--dsw-alias-label-primary);
   font: inherit;
@@ -6439,7 +6587,7 @@ button.wl-foot-cal-cell:focus-visible {
   min-width: 0;
   padding: 2px;
   border: 0;
-  border-radius: var(6px);
+  border-radius: 6px;
   background: transparent;
   color: inherit;
   font: inherit;
@@ -6499,7 +6647,7 @@ button.wl-foot-cal-cell:focus-visible {
   gap: 4px;
   min-width: 0;
   padding: 4px 8px;
-  border-radius: var(6px);
+  border-radius: 6px;
   background: var(--dsw-alias-bg-layer-2);
 }
 
@@ -6617,7 +6765,7 @@ button.wl-foot-cal-cell:focus-visible {
   gap: 8px;
   padding: 6px 10px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(8px);
+  border-radius: 8px;
   background: var(--dsw-alias-bg-layer-2);
   box-sizing: border-box;
 }
@@ -6653,7 +6801,7 @@ button.wl-foot-cal-cell:focus-visible {
   min-width: 0;
   padding: 10px 12px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(8px);
+  border-radius: 8px;
   background: var(--dsw-alias-bg-layer-2);
 }
 
@@ -6779,7 +6927,7 @@ button.wl-foot-cal-cell:focus-visible {
   min-width: 0;
   padding: 10px 12px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(8px);
+  border-radius: 8px;
   background: var(--dsw-alias-bg-layer-2);
 }
 
@@ -6917,7 +7065,7 @@ button.wl-foot-cal-cell:focus-visible {
   min-width: 0;
   padding: 10px 12px;
   border: 1px solid var(--dsw-alias-state-warn-primary);
-  border-radius: var(12px);
+  border-radius: 12px;
   background: var(--dsw-alias-bg-layer-1);
 }
 
@@ -6944,7 +7092,7 @@ button.wl-foot-cal-cell:focus-visible {
   min-width: 0;
   padding: 10px 12px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(12px);
+  border-radius: 12px;
   background: var(--dsw-alias-bg-layer-1);
 }
 
@@ -7003,7 +7151,7 @@ button.wl-foot-cal-cell:focus-visible {
   min-width: 0;
   padding: 8px 10px;
   border: 1px solid var(--dsw-alias-brand-primary);
-  border-radius: var(8px);
+  border-radius: 8px;
   background: var(--dsw-alias-bg-layer-2);
 }
 
@@ -7019,7 +7167,7 @@ button.wl-foot-cal-cell:focus-visible {
 .wl-bk-summary-path {
   margin: 0;
   color: var(--dsw-alias-label-secondary);
-  font-family: var(inherit);
+  font-family: inherit;
   font-size: 11px;
   line-height: 16px;
   overflow-wrap: anywhere;
@@ -7029,7 +7177,7 @@ button.wl-foot-cal-cell:focus-visible {
 .wl-bk-summary-warn {
   margin: 0;
   padding: 6px 8px;
-  border-radius: var(6px);
+  border-radius: 6px;
   background: var(--dsw-alias-bg-layer-1);
   color: var(--dsw-alias-state-warn-primary);
   font-size: 11px;
@@ -7044,7 +7192,7 @@ button.wl-foot-cal-cell:focus-visible {
   min-width: 0;
   padding: 8px 10px;
   border: 1px solid var(--dsw-alias-state-warn-primary);
-  border-radius: var(8px);
+  border-radius: 8px;
   background: var(--dsw-alias-bg-layer-2);
 }
 
@@ -7074,7 +7222,7 @@ button.wl-foot-cal-cell:focus-visible {
   min-width: 0;
   padding: 8px 10px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(8px);
+  border-radius: 8px;
   background: var(--dsw-alias-bg-layer-2);
 }
 
@@ -7114,7 +7262,7 @@ button.wl-foot-cal-cell:focus-visible {
 .wl-bk-task-bar {
   height: 4px;
   min-width: 0;
-  border-radius: var(6px);
+  border-radius: 6px;
   background: var(--dsw-alias-bg-layer-2);
   overflow: hidden;
 }
@@ -7200,7 +7348,7 @@ button.wl-foot-cal-cell:focus-visible {
   gap: 6px;
   min-width: 0;
   padding: 2px 4px;
-  border-radius: var(6px);
+  border-radius: 6px;
 }
 
 .wl-xp-pick[data-checked='true'] {
@@ -7247,7 +7395,7 @@ button.wl-foot-cal-cell:focus-visible {
 .wl-xp-pick-tag {
   flex: none;
   padding: 0 4px;
-  border-radius: var(6px);
+  border-radius: 6px;
   background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-secondary);
   font-size: 11px;
@@ -7280,7 +7428,7 @@ button.wl-foot-cal-cell:focus-visible {
   min-width: 0;
   padding: 10px 12px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(12px);
+  border-radius: 12px;
   background: var(--dsw-alias-bg-layer-1);
 }
 
@@ -7392,7 +7540,7 @@ button.wl-foot-cal-cell:focus-visible {
   min-width: 0;
   padding: 8px 10px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(8px);
+  border-radius: 8px;
   background: var(--dsw-alias-bg-layer-2);
 }
 
@@ -7432,7 +7580,7 @@ button.wl-foot-cal-cell:focus-visible {
 .wl-xp-task-bar {
   height: 4px;
   min-width: 0;
-  border-radius: var(6px);
+  border-radius: 6px;
   background: var(--dsw-alias-bg-layer-2);
   overflow: hidden;
 }
@@ -7509,7 +7657,7 @@ button.wl-foot-cal-cell:focus-visible {
   flex: 1 1 200px;
   min-width: 0;
   color: var(--dsw-alias-label-secondary);
-  font-family: var(inherit);
+  font-family: inherit;
   font-size: 11px;
   line-height: 17px;
   overflow-wrap: anywhere;
@@ -7573,4 +7721,212 @@ button.wl-foot-cal-cell:focus-visible {
   min-width: 0;
   min-height: 0;
   height: 100%;
+}
+
+
+/* ── 会话头部（第 7 条）：头像 + 名称 + wxid | 一排 12 个图标 ────────────────
+ *
+ * 位置：右栏（.wl-stream-column）的**第一块**，在消息流上面。它先拿到高度（`flex: none`），
+ * 消息流吃掉剩下的——头部永远看得见，不会被一屏消息挤没。
+ *
+ * 三段：`.wl-chat-head-id`（头像 + 名字/wxid）| `.wl-chat-head-actions`（12 个图标，靠右）|
+ * 下面两行小字（一句结论 + 那条「微信正在运行」的提示）。
+ *
+ * 图标是**文字符号**（＋ ✨ 📖 …），不引图标库：它们本身就是字形，跟着字体渲染，
+ * 亮暗主题下都由 `color` 决定。三种状态只差颜色与透明度：
+ *   ready     主字色，可点（悬停有底色）
+ *   disabled  二级字色 + 半透明，`cursor: default`
+ *   soon      同上，`title` 里写明「暂未实现」
+ * 宽栏一行、窄栏自动折行（`flex-wrap`）：12 个图标 × 28px 加间距约 380px，
+ * 右栏比它窄的时候宁可折行，也不让它们挤成一条看不清的线。
+ */
+.wl-chat-head {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 8px 12px 6px;
+  border-bottom: 1px solid var(--dsw-alias-border-l1);
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.wl-chat-head-id {
+  display: flex;
+  flex: 1 1 220px;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+/* 头像：尺寸由组件内联给（`size: 40`）。这里只补一圈描边，让它从底色上浮起来。 */
+.wl-chat-head-avatar {
+  box-shadow: 0 0 0 1px var(--dsw-alias-border-l1);
+}
+
+.wl-chat-head-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.wl-chat-head-name {
+  margin: 0;
+  overflow: hidden;
+  color: var(--dsw-alias-label-primary);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* wxid 小字：**不省略**。它是用户唯一能核对「到底是谁」的线索，截成「wxid_ab…」反而没用；
+ * 但可以折行——长 id 在窄栏里折成两行，也比看不见尾巴强。 */
+.wl-chat-head-wxid {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary);
+  font-family: monospace;
+  font-size: 11px;
+  line-height: 16px;
+  overflow-wrap: anywhere;
+}
+
+/* 12 个图标那一排：靠右。 */
+.wl-chat-head-actions {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+}
+
+/* 一个图标：28x28 的方块，字形 15px。它们是一次性动作（不是开关），所以不用 `aria-pressed`。 */
+.wl-chat-head-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.wl-chat-head-icon:hover:not(:disabled) {
+  border-color: var(--dsw-alias-border-l1);
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+.wl-chat-head-icon:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: 1px;
+}
+
+/* 灰的两种：现在点不了 / 这一版没有。`title` 里已经写清是哪一种。 */
+.wl-chat-head-icon[data-state='disabled'],
+.wl-chat-head-icon[data-state='soon'] {
+  color: var(--dsw-alias-label-secondary);
+  cursor: default;
+  opacity: 0.45;
+}
+
+.wl-chat-head-glyph {
+  font-size: 15px;
+  line-height: 1;
+  /* 表情符号（🖼 📅 …）在部分字体下比文字高，统一压回一行。 */
+  font-family: 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji', 'Segoe UI Symbol';
+}
+
+/* 一句结论（开了会话 / 切不过去 / 正在搜索…）：占满一整行，在图标下面。 */
+.wl-chat-head-notice {
+  flex: 1 1 100%;
+  margin: 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+/* 截图里那条「微信正在运行：…」：极小的小字，压在最下面一行，不抢注意力。 */
+.wl-chat-head-lock {
+  flex: 1 1 100%;
+  margin: 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+  line-height: 16px;
+  opacity: 0.8;
+}
+
+/* ── 「信息」那一栏（头部 ⓘ 与 👥 点开）──────────────────────────────────
+ *
+ * 一行一个字段：左边标签固定 68px（与通讯录页的字段表同一个宽度），右边是值。
+ * 值可能是没有断点的 wxid，所以 `overflow-wrap: anywhere`。
+ */
+.wl-chat-info {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--dsw-alias-border-l1);
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+.wl-chat-info-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.wl-chat-info-title {
+  flex: 1 1 auto;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.wl-chat-info-close {
+  flex: none;
+  font-size: 12px;
+}
+
+.wl-chat-info-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0;
+}
+
+.wl-chat-info-row {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+
+.wl-chat-info-label {
+  flex: none;
+  width: 68px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.wl-chat-info-value {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  color: var(--dsw-alias-label-primary);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
 }

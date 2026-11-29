@@ -1,4 +1,4 @@
-// 微信 Live 的主面板。版式：**顶栏（收起 DSH 侧栏 + 6 项横向导航 + 账号▾ ⚙）+ 页面容器 + 底栏（5 项横向导航 + 状态灯）**。
+// 微信 Live 的主面板。版式：**顶栏（收起 DSH 侧栏 + 6 项横向导航 + 账号 + ⚙）+ 页面容器 + 底栏（5 项横向导航 + 状态灯）**。
 //
 // 自持 `active`：初始从 RPC `{ op: 'ui.get' }` 取，切换后 `{ op: 'ui.set', args: { page } }`。
 // 「上次看的是哪一页」是唯一落盘的状态；页面内的筛选、滚动位置留在内存，退出即丢弃
@@ -6,9 +6,27 @@
 //
 // 中间那一块是**唯一**的滚动容器（`overflow: auto`），顶栏与底栏是 `flex: none`：
 // 页面再长，导航都不跟着滚走。
+//
+// ## 高度：面板自己撑满，**不看** DSH 侧栏的脸色
+//
+// 真机事故（用户第二轮反馈第 1 条）：「点击左侧收起 DSH 侧边菜单时，顶部和底部菜单消失」。
+// 原来 `.wl-root` 写的是 `height: 100%`——百分比高度只有在**父级有确定高度**时才成立。
+// 它住在宿主 `main` 槽里，父级的高度链随时可能随侧栏收起/展开而变（侧栏收起时宿主会把
+// 内容区换成另一套外壳），父级一旦变成 `height: auto`，`100%` 就回落到内容高度，
+// 三个孩子里只有底栏是 `flex: none`，中间那块 `min-height: 0` 又被压到 0——顶栏与内容
+// 一起塌掉，只剩底栏一条。
+//
+// 现在的做法（见 `styles.css` 的 `.wl-root`）：
+//   - `position: absolute; inset: 0` + 父级 `position: relative`：**不依赖父级的 `height`**，
+//     只要父级有定位上下文，面板就铺满它。父级是 `static` 时绝对定位相对最近的定位祖先
+//     （通常是视口），仍然铺满——两种宿主布局都不会塌；
+//   - `min-height: 44px * 2 + 120px`：极端情况下（父级高度为 0）顶栏、底栏与一行内容仍然在；
+//   - 不用 `100vh`：那是**视口**高度，与宿主把自己的外壳排在上面时对不上，
+//     而且侧栏收起/展开时它不变，会被裁掉一截。
 import { h, useEffect, useRef, useState } from '../react.js'
 import { DEFAULT_PAGE, isPageId, takeRequestedPage } from '../../../lib/live/pages.js'
-import { useAccount } from '../components/account-bar.js'
+import { useAccount, useAccountList, useAccountNames } from '../components/account-bar.js'
+import { Avatar } from '../components/avatar.js'
 import { setPageNavigator } from '../navigate.js'
 import { openSettings } from '../open-settings.js'
 import { takeLivePage } from '../open-live.js'
@@ -18,61 +36,103 @@ import { Nav } from './nav.js'
 import { pageById } from './pages.js'
 
 /**
- * 顶栏的「账号▾」：本机微信账号清单 + 切换。
+ * 顶栏右上角的「账号」：**头像 + 微信名称 + wxid**，点开能换号。
  *
- * 复用页面那一行的 `useAccount()`：清单它自己取（取不到就如实说「读不到账号」），
- * 「选了哪个号」与页面共用一份（`src/live/account-store.js`）——在这里切了，页面跟着换。
+ * 为什么它长这样（用户原话）：「每一个 TAB 页面都有切换账号的选项，需要移除。切换账号到
+ * 面板右上角切换，右上角显示账号名称和 ID 和头像，只显示 ID，我看不出来是哪个账号。」
  *
- * 原来这一颗是**占位按钮**——`title` 写着「切换账号（建设中）」、没有 `onClick`，
- * 点下去什么都不发生。用户看到的就是「账号切换点击没有用」。
+ *   - 三个页面级的账号行已经删掉（`components/account-bar.js` 文件头），这里是**唯一**入口；
+ *   - 一个号都不多的时候它也是按钮：下拉里列着本机所有号（点一个就换）；
+ *   - 昵称从 `useAccountNames()` 来（读 `sessions.list` 里与自己的那条会话），读不到就
+ *     **只显示 wxid**——不编一个名字；
+ *   - 头像走共用件 `Avatar`：`talker` 传当前 wxid，它自己拼头像路由，拿不到就是名字首字。
  */
 function AccountMenu() {
-  const account = useAccount()
+  // 清单用顶栏自己那一份（`useAccountList`）：它要列**全部**号，并且换页回来会重读一次。
+  const list = useAccountList()
+  // 「选了哪个号」在 store 里；这里读它，是为了点完下拉之后按钮上立刻换人。
+  const selection = useAccount()
+  const accounts = Array.isArray(list.accounts) ? list.accounts : []
+  const active = list.active ?? selection.active ?? null
+  const names = useAccountNames(accounts, active)
   const [open, setOpen] = useState(false)
 
-  const multi = account.accounts.length > 1
-  const label = account.active ?? (account.status === 'error' ? '读不到账号' : '账号')
+  const name = active ? (names[active] ?? '') : ''
+  const label = active ? (name || active) : ''
+  const tone = list.status === 'error' ? 'error' : (active ? 'normal' : 'muted')
+  const title = list.status === 'error'
+    ? `读不到本机微信账号：${String(list.error?.message ?? list.error)}`
+    : active
+      ? `当前账号：${name ? `${name}（${active}）` : active}${accounts.length > 1 ? ' · 点这里换号' : ''}`
+      : '没有找到本机微信账号数据目录'
 
-  // 一个号都没有 / 读不到：不给下拉，只如实说是哪一种。
-  if (!multi) {
-    return h('span', {
-      className: 'wl-iconbutton wl-account-top',
-      'data-tone': account.status === 'error' ? 'error' : 'muted',
-      title: account.status === 'error'
-        ? `读不到本机微信账号：${String(account.error?.message ?? account.error)}`
-        : account.accounts.length === 1
-          ? `当前账号：${label}（只有一个账号，不用切）`
-          : '没有找到本机微信账号数据目录',
-    }, label)
+  // 一个号都没有 / 读不到：按钮照常画（图标与文字如实说），但**不给下拉**。
+  const canSwitch = accounts.length > 0
+
+  const head = (account) => {
+    const who = String(account?.wxid ?? '')
+    const nick = who ? (names[who] ?? '') : ''
+    const avatar = h('span', { className: 'wl-account-face' },
+      h(Avatar, {
+        talker: who || undefined,
+        account: who || undefined,
+        name: nick || who || '?',
+        size: 28,
+      }))
+    return { who, nick, avatar }
   }
 
-  return h('span', { className: 'wl-account-menu' },
+  const current = head({ wxid: active ?? '' })
+
+  return h('span', { className: 'wl-account-menu', 'data-tone': tone },
     h('button', {
       type: 'button',
-      className: 'wl-iconbutton',
-      title: '切换本机微信账号',
-      'aria-label': '切换账号',
-      'aria-haspopup': 'menu',
-      'aria-expanded': open,
-      onClick: () => setOpen((previous) => !previous),
-    }, label, h('span', { 'aria-hidden': true }, '▾')),
-    open
-      ? h('div', { className: 'wl-account-pop', role: 'menu' },
-        account.accounts.map((item) => h('button', {
-          key: item.wxid,
-          type: 'button',
-          role: 'menuitemradio',
-          className: 'wl-account-option',
-          'aria-checked': item.wxid === account.active,
-          'data-active': item.wxid === account.active ? 'true' : undefined,
-          onClick: () => {
-            account.pick(item.wxid)
-            setOpen(false)
+      className: 'wl-account-button',
+      title,
+      'aria-label': active
+        ? `当前账号 ${name ? `${name} ` : ''}${active}${canSwitch ? '，点开切换账号' : ''}`
+        : '账号（读不到本机微信账号）',
+      'aria-haspopup': canSwitch ? 'menu' : undefined,
+      'aria-expanded': canSwitch ? open : undefined,
+      disabled: !canSwitch,
+      onClick: () => {
+        if (!canSwitch) return
+        // 每次点开都重读一遍清单与昵称：微信可能刚启动、或者刚切了号。
+        list.reload()
+        setOpen((previous) => !previous)
+      },
+    },
+      current.avatar,
+      h('span', { className: 'wl-account-text' },
+        label ? h('span', { className: 'wl-account-name', 'data-has-name': name ? 'true' : undefined }, label) : null,
+        // 昵称读不到、或昵称与 wxid 相同：只显示一个（同一个东西写两遍只是噪音）。
+        name && active ? h('span', { className: 'wl-account-id' }, active) : null,
+        !active ? h('span', { className: 'wl-account-name' }, list.status === 'error' ? '读不到账号' : '账号') : null),
+      canSwitch ? h('span', { className: 'wl-account-caret', 'aria-hidden': true }, '▾') : null),
+    open && canSwitch
+      ? h('div', { className: 'wl-account-pop', role: 'menu', 'aria-label': '切换账号' },
+        accounts.map((item) => {
+          const row = head(item)
+          return h('button', {
+            key: row.who,
+            type: 'button',
+            role: 'menuitemradio',
+            className: 'wl-account-option',
+            'aria-checked': row.who === active,
+            'data-active': row.who === active ? 'true' : undefined,
+            title: row.who,
+            onClick: () => {
+              selection.pick(row.who)
+              setOpen(false)
+            },
           },
-        },
-          h('span', { className: 'wl-account-option-name' }, item.wxid),
-          item.running === false ? h('span', { className: 'wl-account-muted' }, '（未运行）') : null,
-          item.wxid === account.active ? h('span', { className: 'wl-account-check', 'aria-hidden': true }, '✓') : null)))
+            row.avatar,
+            h('span', { className: 'wl-account-option-text' },
+              h('span', { className: 'wl-account-option-name' }, row.nick || row.who),
+              row.nick ? h('span', { className: 'wl-account-option-id' }, row.who) : null),
+            item.running === false ? h('span', { className: 'wl-account-muted' }, '（未运行）') : null,
+            row.who === active ? h('span', { className: 'wl-account-check', 'aria-hidden': true }, '✓') : null)
+        }))
       : null)
 }
 
@@ -242,20 +302,24 @@ export function LiveApp() {
   const Current = current.Component ?? MissingPage
 
   return h('div', { className: 'wl-root', 'data-wechat-live-ui': '' },
-    // 顶栏：左 = 收起 DSH 侧栏；中 = 「看微信」那 6 项；右 = 账号▾ 与 ⚙。
+    // ── 顶栏：**全部 11 项挤在同一行** ────────────────────────────────
+    // 左 = 收起 DSH 侧栏；中 = 「看微信」6 项 + 「算数据与产出」5 项（同一排，居中）；
+    // 右 = 账号 + ⚙。
+    //
+    // 用户第 2 条要的是「底栏搬到顶部、和顶部菜单合成一行」，不是排成两行。
+    // 两组之间用一道细分隔线隔开，一眼能看出是两类入口，但不另起一行。
     h('div', { className: 'wl-bar wl-bar-top' },
       h('div', { className: 'wl-bar-lead' }, h(SidebarToggle)),
-      h('div', { className: 'wl-bar-center' }, h(Nav, { zone: 'top', active, onSelect: select })),
+      h('div', { className: 'wl-bar-center' },
+        h(Nav, { zone: 'top', active, onSelect: select }),
+        h('span', { className: 'wl-bar-split', 'aria-hidden': true }),
+        h(Nav, { zone: 'bottom', active, onSelect: select }),
+        h('span', { className: 'wl-bar-end' }, h(StatusLight, status))),
       h('div', { className: 'wl-actions' },
         h(AccountMenu),
         h(GearButton))),
 
-    // 页面容器：三栏里唯一滚动的那一块（顶/底栏都 `flex: none`）。
+    // 页面容器：整个面板里唯一滚动的那一块（顶栏 `flex: none`）。
     h('div', { className: 'wl-content', role: 'tabpanel', 'aria-label': current.label },
-      h(Current)),
-
-    // 底栏：左 = 「算数据与产出」那 5 项；右 = 状态灯。
-    h('div', { className: 'wl-bar wl-bar-bottom' },
-      h('div', { className: 'wl-bar-center' }, h(Nav, { zone: 'bottom', active, onSelect: select })),
-      h('div', { className: 'wl-bar-end' }, h(StatusLight, status))))
+      h(Current)))
 }
