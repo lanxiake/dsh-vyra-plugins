@@ -55,6 +55,7 @@ import {
   voiceModelState,
 } from '../../../../lib/live/chat-ops.js'
 import { AccountBar, useAccount } from '../../components/account-bar.js'
+import { Avatar, avatarUrl } from '../../components/avatar.js'
 import { ConversationListPane, useConversations, useResetOnAccount } from '../../components/conversation-list.js'
 import { displayName, isGroupTalker } from '../../components/conversation-rows.js'
 import { bytesLabel, clockOf, dayLabel } from '../../format.js'
@@ -63,7 +64,7 @@ import { describeFailure, EmptyState, FailureReport } from '../../report.js'
 import { readRef, settle, useRefState } from '../../state.js'
 import { Composer } from './composer.js'
 import { describeJump, jumpToDay } from './jump-date.js'
-import { describeSearch, isSearchable, resultRow, runSearch, searchScope } from './search.js'
+import { describeSearch, isSearchable, resultRow, runSearch } from './search.js'
 import { targetConversation } from './target.js'
 
 /** 每页条数。侧车会把页补到边界那一秒，所以实际可能略多——这是故意的。 */
@@ -451,9 +452,35 @@ function VoiceMessage({ message, account, state, model }) {
       : null)
 }
 
-/** 一条普通消息：左边的气泡（对方）或右边的气泡（我）。 */
-function MessageRow({ message, account, showSender, showDay, now, voice, voiceModel, focused, rowKey }) {
+/**
+ * 一条普通消息：**头像 + 气泡**。
+ *
+ * ```
+ *   ┌────┐  ┌─────────────────┐
+ *   │头像│  │ 对方的消息        │     ← 对方：头像在左（`flex-direction: row`）
+ *   └────┘  └─────────────────┘
+ *                  ┌─────────────────┐  ┌────┐
+ *                  │ 我发的消息        │  │头像│  ← 我：头像在右（`row-reverse`）
+ *                  └─────────────────┘  └────┘
+ * ```
+ *
+ * 头像取哪一张：
+ *   - **我发的** → `avatarUrl({ account, talker })`，`talker` 就是「我自己」——侧车
+ *     `wechat_avatar` 按 username 查 `head_image.db`，多开时用当前账号来区分；
+ *   - **单聊里对方** → 同一个 `talker`（单聊的 talker 就是对方的 wxid）；
+ *   - **群里别人** → `message.sender` 是**展示名**，不是 wxid（见 `lib/live/data.js` 的
+ *     `senderName()`），按它查不到头像。这时 `src` 留空，组件降级成**名字首字块**——
+ *     这是正确的那一半，而不是拿群 id 去冒充每个成员的头像。
+ *
+ * 群聊时对方气泡上方显示发送者昵称（`showSender`：连续同一个人只标一次，与微信一致）。
+ */
+function MessageRow({ message, account, conversation, showSender, showDay, now, voice, voiceModel, focused, rowKey }) {
   const mine = message.fromMe === true
+  const talker = conversation?.talker ?? message.talker ?? ''
+  const group = isGroup(talker)
+  // 群里的「我」也是 talker 之外的一个人，头像同样查不到：用「我」当首字。
+  const avatarName = mine ? '我' : (group ? (message.sender || '?') : (conversation?.name || talker))
+  const avatarSrc = mine || !group ? avatarUrl({ account, talker }) : ''
   return h('div', {
     className: 'wl-msg-row',
     'data-mine': mine ? 'true' : 'false',
@@ -466,12 +493,22 @@ function MessageRow({ message, account, showSender, showDay, now, voice, voiceMo
       ? h('div', { className: 'wl-day' }, h('span', null, dayLabel(message.time, now)))
       : null,
     h('div', { className: 'wl-msg' },
-      h('span', { className: 'wl-msg-clock', title: dayLabel(message.time, now) }, clockOf(message.time)),
-      h('div', { className: 'wl-msg-bubble' },
+      h(Avatar, {
+        className: 'wl-msg-avatar',
+        name: avatarName,
+        src: avatarSrc,
+        size: 36,
+        shape: 'rounded',
+        title: mine ? '我' : (message.sender || conversation?.name || ''),
+      }),
+      h('div', { className: 'wl-msg-body' },
+        // 群里对方的昵称在气泡**上面**（不在气泡里）：气泡是正文，名字是「这是谁说的」。
         showSender && !mine
           ? h('span', { className: 'wl-msg-sender' }, message.sender || '未知成员')
           : null,
-        h(MessageBody, { message, account, voice, voiceModel }))))
+        h('div', { className: 'wl-msg-bubble' },
+          h(MessageBody, { message, account, voice, voiceModel })),
+        h('span', { className: 'wl-msg-clock', title: dayLabel(message.time, now) }, clockOf(message.time)))))
 }
 
 /** 系统消息（撤回 / 入群 / 拍一拍）：居中的一行灰字。 */
@@ -496,7 +533,7 @@ function SystemRow({ message, showDay, now, focused, rowKey }) {
  * `showSender` 只在群里有意义：单聊的对方就是会话本身，每条都标名字是噪音。
  * 行的 `key` 一律来自 `messageKeyOf`：消息流靠它找「跳到哪一条」，两处必须同一个写法。
  */
-function MessageList({ messages, account, group, now, voice, voiceModel, focusKey }) {
+function MessageList({ messages, account, conversation, group, now, voice, voiceModel, focusKey }) {
   const rows = []
   let lastDay = ''
   let lastSender = ''
@@ -518,6 +555,7 @@ function MessageList({ messages, account, group, now, voice, voiceModel, focusKe
       rowKey: key,
       message,
       account,
+      conversation,
       showSender,
       showDay,
       now,
@@ -640,6 +678,7 @@ function MessageStream({ account, conversation, stream, now, voice, voiceModel, 
         h(MessageList, {
           messages: stream.messages,
           account,
+          conversation,
           group: isGroup(conversation.talker),
           now,
           voice,
@@ -809,25 +848,40 @@ function SearchPanel({ account, conversation, allConversations, onToggleAll, onP
     }
   }, [account, query, conversation?.talker, allConversations])
 
-  const scope = searchScope({ allConversations, talker: conversation?.talker })
   const rows = state.answer ? state.answer.messages.map((message) => ({
     message,
     row: resultRow(message, (ts) => `${dayLabel(ts)} ${clockOf(ts)}`),
   })) : []
 
   return h('div', { className: 'wl-search' },
+    // 搜索框：**照抄 WeFlow 的 `.search-box`**——一个圆角容器里放「放大镜 + 无边框输入 + 清除」，
+    // 聚焦时容器整体变色（`focus-within`），而不是给输入框画一圈 outline。
+    // placeholder 也是 WeFlow 那一句「搜索」；范围（当前会话 / 所有会话）由下面的勾选框说，
+    // 不再把范围写进 placeholder——那是两件事，混在一句里用户会以为搜不到别的会话。
     h('div', { className: 'wl-search-bar' },
-      h('input', {
-        className: 'wl-search-input',
-        type: 'search',
-        'aria-label': '搜索聊天记录',
-        placeholder: scope.scope === 'all' ? '搜所有会话…' : '搜这个会话…',
-        value: query,
-        onChange: (event) => setQuery(event.target.value),
-        onKeyDown: (event) => {
-          if (event.key === 'Enter') void submit()
-        },
-      }),
+      h('div', { className: 'wl-search-box' },
+        // 放大镜：纯 CSS 画（一个圆 + 一根斜线），不引图标库（见任务书约束）。
+        h('span', { className: 'wl-search-glass', 'aria-hidden': true }),
+        h('input', {
+          className: 'wl-search-input',
+          type: 'text',
+          'aria-label': '搜索聊天记录',
+          placeholder: '搜索',
+          value: query,
+          onChange: (event) => setQuery(event.target.value),
+          onKeyDown: (event) => {
+            if (event.key === 'Enter') void submit()
+          },
+        }),
+        query
+          ? h('button', {
+            type: 'button',
+            className: 'wl-search-clear',
+            'aria-label': '清空搜索',
+            title: '清空',
+            onClick: () => setQuery(''),
+          }, '×')
+          : null),
       h('button', {
         type: 'button',
         className: 'wl-button',

@@ -427,7 +427,14 @@ const chipsOf = (page, username) => elements(page, (node) => node.props?.['data-
   assert.equal(grid.props['data-columns'], '3')
   const tiles = withClass(card, 'wl-grid-tile')
   assert.equal(tiles.length, 3, '三块砖')
-  assert.equal(elements(card, (node) => node.type === 'img').length, 0, '没缓存时**不许**画 <img>（破图）')
+  // 九宫格里的**每一块砖**都必须是占位，不是 `<img>`。
+  //
+  // 断言范围收在九宫格里（不是整张卡片）：卡片里还有一个**作者头像**，它有 URL 就应该是
+  // `<img>`（头像拿不到图时才降级成首字块，见 `components/avatar.js`）。原来这句扫的是整张
+  // 卡片，头像接上真图之后它会把「头像正常加载」判成「破图」。
+  for (const tile of tiles) {
+    assert.equal(elements(tile, (node) => node.type === 'img').length, 0, '没缓存时砖里**不许**画 <img>（破图）')
+  }
   assert.equal(withClass(card, 'wl-grid-placeholder').length, 3, '每块都是占位砖')
   for (const tile of tiles) assert.equal(tile.props['data-media-state'], 'placeholder')
   assert.match(textOf(card), /未缓存/u)

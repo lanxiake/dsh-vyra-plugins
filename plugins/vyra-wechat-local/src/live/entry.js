@@ -6,11 +6,15 @@
 // 样式：两份 CSS 都在这一处注入成 `data-wechat-live` 的 `<style>`，`ctx.effect` 返回时移除。
 // 插件样式进的是宿主同一个 document，所以每个类名都带 `wl-` 前缀。
 import liveCss from './styles.css'
+import { ACCOUNT_STORE_TEST_HOOKS } from './account-store.js'
+import { AVATAR_TEST_HOOKS } from './components/avatar.js'
 import { registerLive } from './index.js'
 import { NAVIGATION_TEST_HOOKS } from './navigate.js'
 import { LIVE_PANEL_KEY, OPEN_LIVE_TEST_HOOKS, registerOpenLive } from './open-live.js'
+import { OPEN_SETTINGS_TEST_HOOKS, wireSettingsOpener } from './open-settings.js'
 import { serviceOf } from './service-of.js'
 import { SETTINGS_WIRING_TEST_HOOKS } from './settings-wiring.js'
+import { TOGGLE_SIDEBAR_TEST_HOOKS, registerToggleDshSidebar } from './toggle-sidebar.js'
 import { BarChart, ChartLegend, DonutChart, LineChart } from './components/charts.js'
 import { WechatPage, ChatIcon } from '../settings/index.js'
 import { Component as FootprintPage } from './pages/footprint/index.js'
@@ -51,6 +55,13 @@ const plugin = {
    * 只是把四个组件按值交出去，宿主不认识这个字段，也不会用它。
    */
   charts: Object.freeze({ BarChart, LineChart, DonutChart, ChartLegend }),
+  /**
+   * 测试钩子：共用的头像组件（`components/avatar.js`）。与 `charts` 同一条理由——
+   * `avatar.js` 顶层 `import '../react.js'`，node 里直接 import 源码是
+   * `ERR_MODULE_NOT_FOUND`，所以「没有图时显示名字首字」「失败的 URL 不再重试」这些规矩
+   * 只能从**打包产物**里真的调一次（`test/live/avatar.test.js`）。宿主不认识这个字段。
+   */
+  avatar: AVATAR_TEST_HOOKS,
   /**
    * 测试钩子：我的足迹页的**组件本身**（它身上挂着 `FOOTPRINT_TEST_HOOKS`）。
    *
@@ -98,6 +109,11 @@ const plugin = {
   liveSettings: Object.freeze({
     wiring: SETTINGS_WIRING_TEST_HOOKS,
     openLive: OPEN_LIVE_TEST_HOOKS,
+    openSettings: OPEN_SETTINGS_TEST_HOOKS,
+    /** 「用户选了哪个号」那件事（`account-store.js`）：从外面证「顶栏与页面共用一份」。 */
+    account: ACCOUNT_STORE_TEST_HOOKS,
+    /** 面板左上角「收起 DSH 左侧菜单」那一条（`toggle-sidebar.js`）：同样的另一份实例问题。 */
+    sidebar: TOGGLE_SIDEBAR_TEST_HOOKS,
   }),
   apply(ctx) {
     // 一行诊断：真机上「装了但侧栏没有」时，这一行是唯一能区分
@@ -159,7 +175,7 @@ const plugin = {
     // 就抛，而 `get` 不经过那道拦截。
     const slots = serviceOf(ctx, 'slots')
     track(() => slots.inject('settings.section', () => slots.register(
-      { name: 'settings.section', id: 'wechat-local', order: 41, label: 'PC微信' },
+      { name: 'settings.section', id: 'wechat-local', order: 41, label: '微信 Live' },
       WechatPage,
     )), 'settings.section')
     track(() => slots.inject('settings.section.icon', () => slots.register(
@@ -189,6 +205,28 @@ const plugin = {
     const layout = serviceOf(ctx, 'layout')
     if (layout && typeof layout.selectPanel === 'function') {
       disposers.push(registerOpenLive((panel) => layout.selectPanel(panel)))
+    }
+
+    // ---- 面板左上角「收起 DSH 左侧菜单」 ----
+    //
+    // 与上面的 `selectPanel` 同一个服务、同一个查法（`serviceOf`，不许裸读 `ctx.layout`：
+    // 宿主的 ctx 是反射代理，没 inject 过的属性一读就抛），挨着写在一起是因为它们是同一份
+    // 服务上的两个动作。宿主没给 `toggleSidebar` 时**不登记**：那一颗按钮会变灰并把原因写在
+    // `title` 上（见 `toggle-sidebar.js`），不假装点了。
+    if (layout && typeof layout.toggleSidebar === 'function') {
+      disposers.push(registerToggleDshSidebar(() => layout.toggleSidebar()))
+    }
+
+    // ---- 「⚙」→ 宿主的设置面板，并停在「微信 Live」那一节 ----
+    //
+    // 走宿主 `sidebar.settings` 那个座位的 store（公开面）：面板里那一颗 ⚙ 原来没有任何
+    // `onClick`，点了没反应。合成快捷键在这台机器的桌面端**到不了**（可配置键位由原生桥
+    // 接管，DOM 事件只喂固定动作），所以别退回那条路，见 `open-settings.js` 文件头。
+    // 接不上时**不中断**：面板照常可用，只是 ⚙ 会把原因写在 `title` 上。
+    try {
+      wireSettingsOpener(ctx)
+    } catch (err) {
+      console.error('[wechat-live] 设置面板的入口没接上（⚙ 会说明原因）:', err?.message ?? err)
     }
 
     // ---- 微信 Live 的三个座位 ----

@@ -516,10 +516,14 @@ async function openConversation(shown, talker, expectText) {
   assert.equal(media.length, 2, '图片与视频各一个媒体块')
   assert.ok(media.some((node) => node.props['data-kind'] === 'image'), '图片块的 data-kind 还在')
   assert.ok(media.some((node) => node.props['data-kind'] === 'video'), '视频块的 data-kind 还在')
-  const images = elements(tree, (node) => node.type === 'img')
-  const videos = elements(tree, (node) => node.type === 'video')
-  assert.equal(images.length, 1, '图片要用 <img>')
-  assert.equal(videos.length, 1, '视频要用 <video>')
+  // 只看**媒体块里**的标签：头像也是 `<img>`（`components/avatar.js`），拿整棵树数会把
+  // 十来张头像算进「图片消息」。
+  const mediaImages = media.flatMap((node) => elements(node, (child) => child.type === 'img'))
+  const mediaVideos = media.flatMap((node) => elements(node, (child) => child.type === 'video'))
+  assert.equal(mediaImages.length, 1, '图片消息要用 <img>')
+  assert.equal(mediaVideos.length, 1, '视频消息要用 <video>')
+  const images = mediaImages
+  const videos = mediaVideos
   const imageSrc = String(images[0].props.src ?? '')
   assert.ok(imageSrc.startsWith('/api/wechat-live/media?'), `图片 src 要指向媒体路由：${imageSrc}`)
   for (const needle of ['account=wxid_me', 'talker=room%40chatroom', 'localId=3', 'ts=1768459220', 'kind=image']) {
@@ -568,7 +572,9 @@ async function openConversation(shown, talker, expectText) {
     ]),
   })
   const tree = await openConversation(shown, 'wxid_a', '')
-  const img = elements(tree, (node) => node.type === 'img')[0]
+  const block = byClass(tree, 'wl-media')[0]
+  assert.ok(block, '要有一块媒体')
+  const img = elements(block, (node) => node.type === 'img')[0]
   assert.ok(img, '拿得到 URL 时先渲染 <img>（浏览器自己的加载路径）')
   img.props.onError()
   await tick()

@@ -21,7 +21,8 @@ import * as api from '../api.js'
 import { previewOf, sessionTimeLabel } from '../format.js'
 import { EmptyState, FailureReport } from '../report.js'
 import { settle, useRefState } from '../state.js'
-import { Avatar, ListRow, nameOfRow } from './conversation-rows.js'
+import { Avatar } from './avatar.js'
+import { ListRow, nameOfRow } from './conversation-rows.js'
 
 /** 未读数封顶显示「99+」。 */
 const UNREAD_CAP = 99
@@ -75,7 +76,7 @@ export function useConversations(account) {
 }
 
 /** 把 `sessions.list` 的一行画成「头像 | 名字 / 最后一条 | 时间 / 未读点」。 */
-export function ConversationRow({ row, selected, onSelect }) {
+export function ConversationRow({ row, selected, onSelect, account }) {
   const { text: name, title } = nameOfRow(row)
   return ListRow({
     talker: row.talker,
@@ -83,7 +84,14 @@ export function ConversationRow({ row, selected, onSelect }) {
     selected,
     title,
     onSelect: () => onSelect(row),
-    avatar: Avatar({ name: name === '未命名' ? row.talker : name, talker: row.talker }),
+    // 头像是**圆角方形 44px**（WeFlow 的会话行是 40-48px 一档）：群用更方的角，
+    // 单聊用 `rounded`。真头像拿不到时组件自己降级成名字首字（见 `components/avatar.js`）。
+    avatar: h(Avatar, {
+      name: name === '未命名' ? row.talker : name,
+      talker: row.talker,
+      account,
+      size: 44,
+    }),
     body: h('span', { className: 'wl-conv-main' },
       h('span', { className: 'wl-conv-head' },
         h('span', { className: 'wl-conv-name' }, name),
@@ -189,7 +197,7 @@ export function ConversationListPane({
       emptyText,
       emptyHint,
       loadingText,
-      renderRow: (row, isSelected) => h(ConversationRow, { row, selected: isSelected, onSelect }),
+      renderRow: (row, isSelected) => h(ConversationRow, { row, selected: isSelected, onSelect, account }),
     }))
 }
 

@@ -13,9 +13,10 @@
 //
 // ## 头像
 //
-// 用共用件 `Avatar`（`components/conversation-rows.js`）：一块圆角方块里放名字首字。
-// 真头像（`wechat_avatar` → `/api/wechat-local/avatar`）还没接进 Live 面板，这一页不先接
-// ——别处都在用首字块，只有这里不同就成了「两种头像」。接入时改的是那个共用件。
+// 用共用件 `Avatar`（`components/avatar.js` 经 `conversation-rows.js` 转发的旧签名）：
+// 真头像走 `/api/wechat-local/avatar`，拿不到时降级成名字首字块。
+// **账号要一路传下来**：多开时同一个 username 在两个号里是两张头像，少了 `account`
+// 就会拿另一个号的库去查。
 import { h } from '../react.js'
 import { MEDIA_PLACEHOLDER_HINT, UNNAMED, emptyView } from '../../../lib/live/sns.js'
 import { Avatar } from './conversation-rows.js'
@@ -73,9 +74,10 @@ function CommentsList({ comments }) {
  *
  * @param {object} props
  * @param {object} props.post `lib/live/sns.js` 的 `snsPost()` 结果
+ * @param {string} [props.account] 当前账号（头像要按号取：多开时同一 username 在不同号里）
  * @param {(item: object) => void} [props.onOpenMedia]
  */
-export function PostCard({ post, onOpenMedia }) {
+export function PostCard({ post, account, onOpenMedia }) {
   const video = post.type === 15
   // 「这个人没有显示名」是**一个字段**（`hasName: false`，见 `lib/live/sns.js` 的 `snsPost`），
   // 不是一个可以拿来反猜的文案。拿不到显示名时：标题画页面那一句「未命名」，头像把
@@ -89,7 +91,7 @@ export function PostCard({ post, onOpenMedia }) {
     'data-named': post.hasName === false ? 'false' : 'true',
   },
     h('header', { className: 'wl-sns-head' },
-      Avatar({ name: post.hasName === false ? undefined : post.name, talker: post.username }),
+      Avatar({ name: post.hasName === false ? undefined : post.name, talker: post.username, account }),
       h('div', { className: 'wl-sns-who' },
         h('span', { className: 'wl-sns-name', title: post.hasName === false ? post.username || name : (post.username === name ? name : `${name}（${post.username}）`) },
           name),
@@ -109,8 +111,8 @@ export function PostCard({ post, onOpenMedia }) {
 // 与 `conversation-list.js` 的 `RowSlot`、`resources-grid.js` 的 `PickSlot` 同一个理由：
 // 渲染冒烟的遍历器只展开它自己走到的元素里的函数组件；页面若把 `PostCard(...)` 的返回值
 // 塞进数组，那一条内部的一切（`data-tid`、评论）在冒烟里就整块看不见了（真 React 无此问题）。
-export function PostSlot({ post, onOpenMedia }) {
-  return PostCard({ post, onOpenMedia })
+export function PostSlot({ post, account, onOpenMedia }) {
+  return PostCard({ post, account, onOpenMedia })
 }
 
 /**
@@ -138,7 +140,7 @@ export function FeedBody({ account, feed, filtered, total, unreadable, onRetry }
   })
   if (view === null) {
     return h('div', { className: 'wl-sns-feed', role: 'feed', 'aria-label': '朋友圈' },
-      feed.posts.map((post) => h(PostSlot, { key: post.key, post })))
+      feed.posts.map((post) => h(PostSlot, { key: post.key, post, account })))
   }
   // 「真有错」走统一的失败块（原文、码、重试都在）；其余几种「空」各有各的话。
   if (view.reason === 'error') {

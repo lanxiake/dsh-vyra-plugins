@@ -1727,12 +1727,12 @@ function MemoryPanel({ memory, status, error, onSave, onClose, saving }) {
         onClick: () => onClose?.()
       }, "\xD7")
     ),
-    status === "loading" ? h("p", { className: "wl-ai-conv-note" }, "\u6B63\u5728\u8BFB\u8BB0\u5FC6\u2026") : null,
+    status === "loading" ? h("p", { className: "wl-ai-convs-note" }, "\u6B63\u5728\u8BFB\u8BB0\u5FC6\u2026") : null,
     status === "error" ? h(
       "div",
       { className: "wl-ai-memory-error", role: "alert" },
       h("p", null, "\u8BFB\u4E0D\u5230\u8BB0\u5FC6"),
-      h("p", { className: "wl-ai-conv-note-detail" }, String(error?.message ?? error ?? ""))
+      h("p", { className: "wl-ai-convs-note-detail" }, String(error?.message ?? error ?? ""))
     ) : null,
     status !== "loading" ? h(
       "div",

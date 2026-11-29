@@ -12,8 +12,10 @@
 // `displayName` / `Avatar` 的规矩直接搬自聊天页（行为未改）：
 //   1. **`name` 可能就是 wxid**：侧车拿不到名字时回落成 `talker`，把 id 当名字显示，
 //      用户看到的是「wxid_abc123」——那是标识不是人名。换成「未命名」，id 留在 `title` 里。
-//   2. **头像是一块圆角方块里放名字首字**（真头像 `wechat_avatar` 还没接）。群的方角更小。
+//   2. **头像统一由 `./avatar.js` 画**（真头像 + 首字块降级都在那里）。这个文件里的
+//      `Avatar` 只是保留旧签名（`name` / `talker`）的转发层——五个兄弟页还在用它。
 import { h } from '../react.js'
+import { Avatar as BaseAvatar, avatarUrl } from './avatar.js'
 
 /** 群会话 id 的后缀（与 `lib/live/data.js`、`stats.js`、`contacts.js` 一致）。 */
 export const GROUP_SUFFIX = '@chatroom'
@@ -28,19 +30,27 @@ export const isGroupTalker = (talker) => String(talker ?? '').endsWith(GROUP_SUF
 export const displayName = (row) => (row?.name && row.name !== row.talker ? row.name : '未命名')
 
 /**
- * 头像：一张圆角块里放名字首字。
+ * 头像（旧签名，转发给 `./avatar.js` 的 `Avatar`）。
+ *
+ * 保留这个函数是因为五个兄弟页（通讯录 / 导出 / 足迹 / 年报 / AI）按 `Avatar({ name, talker })`
+ * **直接调用**它并把它当孩子塞进 `ListRow`。新组件是函数组件，`h(Avatar, …)` 与直接调用
+ * 两种用法都成立，所以这里只做参数适配，不再各画一份。
  *
  * @param {object} props
  * @param {string} [props.name] 用来取首字的名字（「未命名」时调用方传 wxid，至少不空）
- * @param {string} [props.talker] 用来判断是不是群（决定圆角）
+ * @param {string} [props.talker] 会话 id（决定真头像 URL；群用方一点的角）
+ * @param {string} [props.account] 账号（多开时同一 talker 在两个号里头像不同）
+ * @param {number} [props.size] 像素尺寸；不给就用样式里的默认（32px）
+ * @param {string} [props.className] 追加类名
  */
-export function Avatar({ name, talker }) {
-  const label = String(name || talker || '?').trim().slice(0, 1) || '?'
-  return h('span', {
-    className: 'wl-avatar',
-    'data-group': isGroupTalker(talker) ? 'true' : undefined,
-    'aria-hidden': true,
-  }, label)
+export function Avatar({ name, talker, account, size, className = '' }) {
+  return h(BaseAvatar, {
+    name: name || talker,
+    src: avatarUrl({ account, talker }),
+    ...(size === undefined ? {} : { size }),
+    shape: isGroupTalker(talker) ? 'square' : 'rounded',
+    className,
+  })
 }
 
 /**
