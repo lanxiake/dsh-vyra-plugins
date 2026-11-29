@@ -10465,9 +10465,10 @@ function Component7() {
   const rowsStateBad = rowsState && typeof rowsState === "object" && rowsState.failed === true;
   const storedRows = Array.isArray(rowsState) ? rowsState : Array.isArray(rowsState?.rows) ? rowsState.rows : [];
   const rowsLoading = rowsState && typeof rowsState === "object" && rowsState.status === "loading";
+  const rowsSettled = rowsState && typeof rowsState === "object" && rowsState.status === "ready";
   const rowsFailed = rowsStateBad || Boolean(rowsError);
   const rows = {
-    status: rowsLoading ? "loading" : storedRows.length > 0 ? "ready" : rowsFailed ? "error" : "idle",
+    status: rowsLoading ? "loading" : rowsFailed ? "error" : storedRows.length > 0 ? "ready" : rowsSettled ? "ready" : "idle",
     rows: storedRows,
     // 失败时也要有**一份能翻成人话的东西**：`FailureReport` 拿它去查码表。
     error: rowsError ?? (rowsStateBad ? Object.assign(new Error("\u4F1A\u8BDD\u5217\u8868\u6CA1\u8BFB\u51FA\u6765"), { code: "env_not_ready" }) : null),
@@ -10527,7 +10528,7 @@ function Component7() {
         list = null;
         lastFailure = err;
       }
-      setRowsState(list === null ? { failed: true, rows: [], error: lastFailure } : list);
+      setRowsState(list === null ? { status: "error", failed: true, rows: [], error: lastFailure } : { status: "ready", rows: list });
     })();
     return () => controller.abort();
   }, [active, reloadAt]);
@@ -10896,7 +10897,6 @@ function Component7() {
     }
   };
   const stage = exportStage({ account: active, rowsStatus, error: rowsFailure });
-  console.error("XE slot=" + JSON.stringify(rowsState) + " errCode=" + String(rowsError && rowsError.code) + " failure=" + String(rowsFailure && rowsFailure.code) + " rowsStatus=" + String(rowsStatus));
   const taskList = Array.isArray(tasks.tasks) ? tasks.tasks : [];
   const anyRunning = taskList.some((task) => task?.state === "running");
   const view = {
