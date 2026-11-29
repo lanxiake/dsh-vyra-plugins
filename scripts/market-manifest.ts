@@ -989,6 +989,18 @@ export const manifest: MarketManifest = {
       icon: WECHAT_LOCAL_ICON,
       engines: { dsh: '>=0.2.2-rc.1 <0.3.0' },
       versions: {
+        // 0.9.2 carries a one-line `apply` entry diagnostic so a real-device
+        // "installed but no sidebar row" report can be told apart from
+        // "apply never ran", and fixes the version the market page shows.
+        '0.9.2': {
+          publishTimestamp: 1795964385,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'a9d9cdfbc3d4019a3e538c2acf68662d41348a52',
+            path: 'plugins/vyra-wechat-local',
+          },
+        },
         // 0.9.1 fixes a real-device activation failure: the host's `ctx` is a
         // reflecting proxy, so reading `ctx.slots` before that property has been
         // injected throws `cannot get property "slots" without inject`. The panel
