@@ -44,7 +44,14 @@ export function createCli({
         timeout,
         maxBuffer: 8 * 1024 * 1024,
         windowsHide: true,
-        env: { ...process.env, NO_COLOR: '1', PYTHONIOENCODING: 'utf-8' },
+        env: {
+          ...process.env,
+          NO_COLOR: '1',
+          PYTHONIOENCODING: 'utf-8',
+          // 退出登录会删掉 cookies.json；若不禁用，Session.load() 会从本机浏览器
+          // 自动导入登录态，退出等于没退出。扫码登录走独立的 login-qr，不受影响。
+          GOOFISH_NO_CHROME_BOOTSTRAP: '1',
+        },
       })
       const text = String(stdout).trim()
       if (!text) throw new Error(`worker 无输出：${op}`)

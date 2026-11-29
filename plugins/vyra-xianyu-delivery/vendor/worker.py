@@ -537,6 +537,11 @@ def history(cid: str, limit: int = 10) -> list[dict[str, Any]]:
 
 WATCH_PID = Path.home() / ".goofish-cli" / "watch.pid"
 WATCH_LOCK = Path.home() / ".goofish-cli" / "watch.lock"
+# serve 也要单实例：一份插件装了两个副本时，会有两个 serve 同时连 IM，
+# 互相把连接踢掉 → 平台判定异常抓取 → 会话列表被流控 400，只剩 HTTP 兜底的
+# 几条系统会话（2026-11-28 现场：4 个 serve 进程，列表只回 6 条系统通知）。
+SERVE_PID = Path.home() / ".goofish-cli" / "serve.pid"
+SERVE_LOCK = Path.home() / ".goofish-cli" / "serve.lock"
 
 
 def _pid_alive(pid: int) -> bool:
@@ -667,6 +672,79 @@ def _release_watch_slot() -> None:
         pass
 
 
+def _claim_serve_slot() -> bool:
+    """同一时间只留一个 serve 连 IM；返回 False 表示自己该让位退出。
+
+    和 watch 的「杀旧留新」不同：这里**先到者胜**。多个 serve 同时连 IM 会被
+    平台判定异常抓取（会话分页直接 400 flow controled），所以宁可让后来的
+    实例退场、由已有的那一个继续跑，也不要两边互相杀来杀去。
+    已有的 serve 心跳过期（进程已死）才接管。
+    """
+    def _read() -> tuple[float, int]:
+        try:
+            beat, pid = SERVE_PID.read_text(encoding="utf-8").strip().split("|")
+            return float(beat), int(pid)
+        except Exception:  # noqa: BLE001 — 没文件 / 格式坏都当没有
+            return 0.0, 0
+
+    try:
+        from portalocker import Lock, LockException
+    except ImportError:
+        beat, pid = _read()
+        if pid and pid != os.getpid() and _pid_alive(pid) and time.time() - beat < 120:
+            return False
+        SERVE_PID.write_text(f"{time.time()}|{os.getpid()}", encoding="utf-8")
+        return True
+
+    SERVE_LOCK.parent.mkdir(parents=True, exist_ok=True)
+    if not SERVE_LOCK.exists() or SERVE_LOCK.stat().st_size == 0:
+        SERVE_LOCK.write_text("0", encoding="utf-8")
+
+    for _ in range(3):
+        lock = Lock(str(SERVE_LOCK), mode="r+", timeout=0)
+        try:
+            lock.acquire()
+        except (LockException, TimeoutError, OSError):
+            time.sleep(0.5)
+            continue
+        try:
+            beat, pid = _read()
+            if pid and pid != os.getpid() and _pid_alive(pid):
+                # 对方刚心跳过（<120s）→ 它在正常跑，自己让位。
+                if time.time() - beat < 120:
+                    return False
+                # 心跳过期但进程还在：可能是卡死，杀掉接管。
+                _kill_watch(pid)
+                time.sleep(0.5)
+            SERVE_PID.write_text(f"{time.time()}|{os.getpid()}", encoding="utf-8")
+            return True
+        finally:
+            try:
+                lock.release()
+            except Exception:  # noqa: BLE001
+                pass
+    return False
+
+
+def _touch_serve_slot() -> None:
+    """续心跳：长时间运行的 serve 要定期刷新，否则会被误判为卡死而被接管。"""
+    try:
+        beat, pid = SERVE_PID.read_text(encoding="utf-8").strip().split("|")
+        if int(pid) == os.getpid():
+            SERVE_PID.write_text(f"{time.time()}|{os.getpid()}", encoding="utf-8")
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _release_serve_slot() -> None:
+    try:
+        _, pid = SERVE_PID.read_text(encoding="utf-8").strip().split("|")
+        if int(pid) == os.getpid():
+            SERVE_PID.unlink()
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def _emit(obj: dict[str, Any]) -> None:
     print(json.dumps(obj, ensure_ascii=False), flush=True)
 
@@ -747,6 +825,12 @@ async def _serve() -> None:
     )
 
     session = Session.load()
+    # 单实例：多个 serve 同时连 IM 会被平台判定异常抓取，会话分页直接流控。
+    # 抢不到槽（已有活跃 serve）就安静退出，让宿主自己重连已有的那条连接。
+    if not _claim_serve_slot():
+        logger_serve("已有 serve 在运行，本实例让位退出（避免多个 IM 连接互踢）")
+        _emit({"event": "error", "message": "superseded: another serve is running"})
+        return
     token = get_access_token(session)
     loop = asyncio.get_running_loop()
     pending: dict[str, asyncio.Future[dict[str, Any]]] = {}
@@ -961,6 +1045,12 @@ async def _serve() -> None:
             raise GoofishError("IM 连接未就绪")
         heartbeat = asyncio.create_task(heartbeat_loop(ws))
         reader = asyncio.create_task(_reader(ws))
+        # 独立心跳任务：主循环只在收到命令时才续，长时间空闲会被误判卡死。
+        async def _serve_beat() -> None:
+            while True:
+                await asyncio.sleep(30)
+                _touch_serve_slot()
+        beat_task = asyncio.create_task(_serve_beat())
         try:
             _emit({"event": "ready", "unb": session.unb, "tracknick": session.tracknick})
             while True:
@@ -1006,6 +1096,12 @@ async def _serve() -> None:
                         data["flow_controlled"] = bool(flow) or bool(data.get("flow_controlled"))
                         if im_error:
                             data["im_error"] = im_error
+                        # HTTP 兜底只回系统通知会话（通知/精选/交易消息…），没有真实买家。
+                        # 这种情况不能当成「全量」，否则宿主会把 6 条系统会话固化下来，
+                        # 真实买家会话永远补不回来。IM 分页成功时才算可能完整。
+                        used_http_fallback = bool(data.get("source") == "http")
+                        data["partial"] = used_http_fallback or bool(data.get("flow_controlled"))
+                        data["source"] = str(data.get("source") or "im")
                     elif op == "history":
                         data = await _history(ws, str(args.get("cid") or ""), int(args.get("limit") or 30))
                     elif op == "send":
@@ -1020,6 +1116,8 @@ async def _serve() -> None:
         finally:
             reader.cancel()
             heartbeat.cancel()
+            beat_task.cancel()
+            _release_serve_slot()
 
 
 async def _launch_browser(pw: Any, headless: bool = False) -> Any:
@@ -1156,6 +1254,8 @@ def main() -> None:
             pass
         except Exception as e:  # noqa: BLE001
             _emit({"event": "error", "message": str(e)})
+        finally:
+            _release_serve_slot()
         return
 
     if command == "watch":

@@ -26,6 +26,8 @@ export function createIm({
   let retryTimer = null
   const pending = new Map()
 
+  let superseded = false
+
   function failAll(reason) {
     for (const [, entry] of pending) {
       clearTimeout(entry.timer)
@@ -47,6 +49,12 @@ export function createIm({
         backoff = 500
         logger(`im ready (unb ${frame.unb || ''})`)
         emitter.emit('ready', frame)
+      } else if (frame.event === 'error' && /superseded/i.test(String(frame.message || ''))) {
+        // 另一份插件实例已经在连 IM 了；本进程不该再抢连接，否则两边互相踢。
+        superseded = true
+        ready = false
+        logger('im: 已有另一实例在运行，本实例让位（不再重连）')
+        emitter.emit('superseded', frame)
       } else if (frame.event !== 'error') {
         emitter.emit('event', frame)
       } else {
@@ -67,7 +75,14 @@ export function createIm({
     child = spawn(command, [...prefix, 'serve'], {
       windowsHide: true,
       stdio: ['pipe', 'pipe', 'pipe'],
-      env: { ...process.env, NO_COLOR: '1', PYTHONIOENCODING: 'utf-8', GOOFISH_AUTO_REFRESH_TOKEN: '0' },
+      env: {
+        ...process.env,
+        NO_COLOR: '1',
+        PYTHONIOENCODING: 'utf-8',
+        GOOFISH_AUTO_REFRESH_TOKEN: '0',
+        // 退出后 cookies.json 已删，禁止 Session.load() 从本机浏览器自动登录回来。
+        GOOFISH_NO_CHROME_BOOTSTRAP: '1',
+      },
     })
     createInterface({ input: child.stdout }).on('line', handleLine)
     /**
@@ -95,13 +110,18 @@ export function createIm({
       failAll('im process exited')
       emitter.emit('down')
       if (stopped) return
+      // 被别的实例顶替：主人可能随时退出，用 60s 长间隔探测，别每 15s 空转抢连接。
+      const wasSuperseded = superseded
+      superseded = false
+      const waited = wasSuperseded ? 60000 : backoff
       retryTimer = setTimeout(() => {
         retryTimer = null
         starting = null
         logger('im restarting…')
         void ensure().catch(() => {})
-      }, backoff)
-      backoff = Math.min(backoff * 2, 15000)
+      }, waited)
+      // 正常退出才累加退避；被顶替是外部原因，不应该把退避越拖越长。
+      if (!wasSuperseded) backoff = Math.min(backoff * 2, 15000)
     })
     return new Promise((resolve) => {
       const onReady = () => {

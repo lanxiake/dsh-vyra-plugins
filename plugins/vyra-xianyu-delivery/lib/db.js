@@ -476,8 +476,13 @@ export function createStore(file) {
     messages: db.prepare(
       'SELECT * FROM chat_messages WHERE cid = ? ORDER BY created_at DESC, message_id DESC LIMIT ?',
     ),
+    // 面板要「最近的 n 条」并按时间正序展示：直接 ASC LIMIT 取的是最旧的 n 条，
+    // 长会话会只显示开头、末尾新消息全丢。先取最新 n 条再正序。
     messagesAsc: db.prepare(
-      'SELECT * FROM chat_messages WHERE cid = ? ORDER BY created_at ASC, message_id ASC LIMIT ?',
+      `SELECT * FROM (
+         SELECT * FROM chat_messages WHERE cid = ?
+         ORDER BY created_at DESC, message_id DESC LIMIT ?
+       ) ORDER BY created_at ASC, message_id ASC`,
     ),
     hasMessage: db.prepare('SELECT 1 AS hit FROM chat_messages WHERE cid = ? AND message_id = ?'),
     pruneMessages: db.prepare('DELETE FROM chat_messages WHERE created_at < ?'),
@@ -912,6 +917,159 @@ export function createStore(file) {
     recordSourceCheck(id, { error = '', fid = '' } = {}) {
       const row = db.prepare('SELECT fid FROM card_sources WHERE id = ?').get(Number(id))
       q.setSourceCheck.run(String(error ?? ''), String(fid || row?.fid || ''), Number(id))
+    },
+
+    // ---- 配置迁移：导出一台机器的配置，在另一台导入 ----
+    /**
+     * 导出可搬迁的配置：卡券、客服、网盘路径、商品绑定、发货记录。
+     * 不导出账号登录态、消息镜像、分享台账（那是本机/本账号状态，搬过去只会污染）。
+     * 服务端统一按「当前账号」取，卡券里带 source_path 便于目标机重建网盘映射。
+     */
+    exportBundle({ accountId = '' } = {}) {
+      const acc = String(accountId)
+      const sources = q.listSources.all(acc).map((s) => ({
+        item_id: s.item_id, spec_value: s.spec_value, provider: s.provider,
+        path: s.path, strategy: s.strategy, expire_days: s.expire_days,
+      }))
+      // 卡券本身不一定绑 source_id（生成型卡券只按 item 走）；导出时按 (item,spec)
+      // 从网盘路径兜底补 source_path，spec 对不上再退回该商品的第一条路径。
+      const sourceByKey = new Map(sources.map((s) => [`${s.item_id}${s.spec_value}`, s]))
+      const sourceByItem = new Map()
+      for (const s of sources) if (!sourceByItem.has(s.item_id)) sourceByItem.set(s.item_id, s)
+      const cards = q.listCards.all(acc).map((c) => {
+        const fallback = sourceByKey.get(`${c.item_id}${c.spec_value}`) || sourceByItem.get(c.item_id)
+        return {
+          item_id: c.item_id, spec_name: c.spec_name, spec_value: c.spec_value,
+          name: c.name, type: c.type, content: c.content, template: c.template,
+          delay_seconds: c.delay_seconds, mode: c.mode || 'pool',
+          strategy: c.strategy || 'reuse', expire_days: c.expire_days ?? 7,
+          enabled: c.enabled,
+          source_path: c.source_path || fallback?.path || '',
+          source_provider: c.source_provider || fallback?.provider || '',
+        }
+      })
+      const services = q.listServices.all().map((s) => ({
+        id: s.id, name: s.name, system_prompt: s.system_prompt, skills: s.skills,
+        model: s.model, auto_deliver: s.auto_deliver, deliver_template: s.deliver_template,
+        tools: s.tools, enabled: s.enabled,
+      }))
+      const items = q.listItems.all(acc).map((i) => ({
+        item_id: i.item_id, title: i.title, service_id: i.service_id,
+        service_name: services.find((s) => s.id === i.service_id)?.name || '',
+        knowledge: i.knowledge, skills: i.skills, ai_enabled: i.ai_enabled,
+        netdisk_path: i.netdisk_path || '', netdisk_provider: i.netdisk_provider || '',
+      }))
+      // 发货记录只带「发出去的内容 + 状态」，用于对账；不带上游订单快照。
+      const deliveries = q.recentDeliveries.all(acc, 100000).map((d) => ({
+        order_no: d.order_no, card_id: d.card_id, seq: d.seq, content: d.content,
+        send_state: d.send_state, error: d.error, created_at: d.created_at,
+        buyer_id: d.buyer_id, quantity: d.quantity, amount: d.amount, item_title: d.item_title,
+      }))
+      return {
+        version: 1, kind: 'xianyu-delivery-config',
+        exportedAt: new Date().toISOString(), account: acc,
+        services, items, cards, sources, deliveries,
+      }
+    },
+
+    /**
+     * 导入配置。默认 merge（按名字/键去重，不覆盖已有）；replace 会先清掉当前账号的
+     * 卡券、网盘路径、服务绑定，再写入。客服按「名字」复用/新建，商品重映射 service_id，
+     * 卡券按 source_path 重建 source_id。返回各类写入了多少条。
+     */
+    importBundle(bundle, { accountId = '', mode = 'merge' } = {}) {
+      const acc = String(accountId)
+      if (!bundle || bundle.kind !== 'xianyu-delivery-config') {
+        throw new Error('不是闲鱼配置导出文件')
+      }
+      return tx(() => {
+        if (mode === 'replace') {
+          db.prepare("DELETE FROM cards WHERE account_id = ?").run(acc)
+          db.prepare("DELETE FROM card_sources WHERE account_id = ?").run(acc)
+        }
+        // 1) 客服：按名字复用，缺了就新建；id 映射用于商品绑定。
+        const nameToId = new Map(q.listServices.all().map((s) => [s.name, s.id]))
+        let servicesAdded = 0
+        for (const s of bundle.services || []) {
+          if (!s.name) continue
+          if (nameToId.has(s.name)) continue
+          const info = q.insertService.run(
+            s.name, s.system_prompt ?? '', s.skills ?? '', s.model ?? '',
+            s.auto_deliver ? 1 : 0, s.deliver_template ?? '', s.tools ?? '',
+            s.enabled === 0 || s.enabled === false ? 0 : 1,
+          )
+          nameToId.set(s.name, Number(info.lastInsertRowid))
+          servicesAdded += 1
+        }
+        // 2) 网盘路径：按 (item, spec) upsert；已存在只更新、不计新增。
+        let sourcesAdded = 0
+        for (const src of bundle.sources || []) {
+          if (!src.item_id) continue
+          const existed = Boolean(q.getSource.get(String(src.item_id), String(src.spec_value ?? ''), acc))
+          if (!existed) sourcesAdded += 1
+          q.upsertSource.run(
+            acc, String(src.item_id), String(src.spec_value ?? ''), String(src.provider ?? 'quark'),
+            String(src.path ?? ''), '', String(src.strategy ?? 'reuse'), Number(src.expire_days ?? 7) || 7,
+          )
+        }
+        // 3) 商品：建立条目 + 重映射客服绑定 + 网盘路径字段。
+        // merge 模式下已存在的商品只更新、不算新增（重复导入不虚报）。
+        let itemsAdded = 0
+        for (const it of bundle.items || []) {
+          if (!it.item_id) continue
+          const existed = Boolean(q.getItem.get(String(it.item_id), acc)?.item_id)
+          if (!existed) itemsAdded += 1
+          const sid = it.service_name ? (nameToId.get(it.service_name) || 0) : (Number(it.service_id) || 0)
+          q.ensureItem.run(String(it.item_id), acc, String(it.title || ''))
+          q.upsertItem.run(
+            String(it.item_id), acc, String(it.title || ''), String(it.knowledge ?? ''),
+            String(it.skills ?? ''), it.ai_enabled ? 1 : 0,
+          )
+          q.setItemService.run(Number(sid) || 0, String(it.item_id), acc)
+          if (it.netdisk_path) {
+            db.prepare('UPDATE items SET netdisk_path = ?, netdisk_provider = ? WHERE item_id = ? AND account_id = ?')
+              .run(String(it.netdisk_path), String(it.netdisk_provider || 'quark'), String(it.item_id), acc)
+          }
+        }
+        // 4) 卡券：merge 模式按 (item,spec,name) 去重；gen 型按 source_path 找回 source_id。
+        const sourceByKey = new Map()
+        for (const s of q.listSources.all(acc)) {
+          sourceByKey.set(`${s.item_id} ${s.spec_value}`, s.id)
+        }
+        const existingCards = new Set(q.listCards.all(acc).map(
+          (c) => `${c.item_id} ${c.spec_name} ${c.spec_value} ${c.name}`,
+        ))
+        let cardsAdded = 0
+        for (const c of bundle.cards || []) {
+          if (!c.item_id || !c.name) continue
+          const key = `${c.item_id} ${c.spec_name ?? ''} ${c.spec_value ?? ''} ${c.name}`
+          if (mode !== 'replace' && existingCards.has(key)) continue
+          const sourceId = c.source_path
+            ? (sourceByKey.get(`${c.item_id} ${c.spec_value ?? ''}`) || 0)
+            : 0
+          q.insertCard.run(
+            acc, String(c.item_id), String(c.spec_name ?? ''), String(c.spec_value ?? ''),
+            String(c.name), String(c.type ?? 'data'), String(c.content ?? ''),
+            String(c.template ?? ''), Number(c.delay_seconds ?? 0), String(c.mode ?? 'pool'),
+            Number(sourceId) || 0, String(c.strategy ?? 'reuse'), Number(c.expire_days ?? 7) || 7,
+          )
+          cardsAdded += 1
+        }
+        // 5) 发货记录：按 (order_no, seq, content) 去重后补写，供对账。
+        let deliveriesAdded = 0
+        const seen = db.prepare(
+          'SELECT 1 AS hit FROM deliveries WHERE order_no = ? AND seq = ? AND content = ?',
+        )
+        for (const d of bundle.deliveries || []) {
+          if (!d.order_no || seen.get(String(d.order_no), Number(d.seq ?? 1), String(d.content ?? ''))) continue
+          q.insertDelivery.run(
+            String(d.order_no), acc, null, Number(d.seq ?? 1), String(d.content ?? ''),
+            String(d.send_state ?? 'success'), d.error ?? null,
+          )
+          deliveriesAdded += 1
+        }
+        return { services: servicesAdded, items: itemsAdded, cards: cardsAdded, sources: sourcesAdded, deliveries: deliveriesAdded }
+      })
     },
   }
 }

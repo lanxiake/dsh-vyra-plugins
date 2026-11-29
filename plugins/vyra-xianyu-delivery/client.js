@@ -1284,7 +1284,14 @@ window.__ModuleLoader__.load({
           status && status.probe && !status.probe.ok
             ? h('div', { style: { ...tiny, color: '#dc2626' } },
               /cli_not_installed/.test(String(status.probe.error))
-                ? `没有找到夸克 CLI（找过 ${status.probe.error || ''}）。安装「夸克网盘」Skill 后点「刷新状态」。`
+                ? [
+                  h('div', { key: 'msg' }, '没有找到夸克 CLI（scripts/quark-drive.cjs）。到「Skill 市场」安装「夸克网盘」后再点「刷新状态」。'),
+                  Array.isArray(status.probe.searched) && status.probe.searched.length
+                    ? h('details', { key: 'paths', style: { marginTop: '4px' } },
+                      h('summary', { style: { cursor: 'pointer' } }, `已查找 ${status.probe.searched.length} 个位置`),
+                      h('div', { style: { wordBreak: 'break-all', marginTop: '2px' } }, status.probe.searched.join('\n')))
+                    : null,
+                ]
                 : /node_not_found/.test(String(status.probe.error))
                   ? '找不到 node：设置环境变量 DSH_NODE_BINARY 指向 node.exe 后刷新。'
                   : `无法调用夸克 CLI：${status.probe.error || ''}`)
@@ -1620,6 +1627,111 @@ window.__ModuleLoader__.load({
               h('div', { style: { display: 'flex', gap: '6px' } },
                 h('button', { style: { ...S.btn, padding: '3px 8px', fontSize: '12px', color: '#0f9d6e' }, disabled: busy === String(t.id), onClick: () => retry(t) }, '重新生成链接'),
                 h('button', { style: { ...S.btn, padding: '3px 8px', fontSize: '12px' }, disabled: busy === String(t.id), onClick: () => resolve(t) }, '忽略'))))))
+    }
+
+    // 导入导出：把卡券、客服、网盘路径、商品绑定、发货记录搬到另一台机器。
+    function MigrateTab(props) {
+      const { onNotice, onImported } = props
+      const [busy, setBusy] = useState('')
+      const [local, setLocal] = useState('')
+      const [preview, setPreview] = useState(null)
+      const [mode, setMode] = useState('merge')
+      const fileRef = useRef(null)
+
+      async function doExport() {
+        setBusy('export'); setLocal('')
+        try {
+          const data = await rpc({ op: 'exportConfig' }, 60000)
+          const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
+          const url = URL.createObjectURL(blob)
+          const a = document.createElement('a')
+          a.href = url
+          a.download = `xianyu-config-${data.account || 'account'}-${new Date().toISOString().slice(0, 10)}.json`
+          document.body.appendChild(a)
+          a.click()
+          a.remove()
+          setTimeout(() => URL.revokeObjectURL(url), 1000)
+          setLocal(`已导出：卡券 ${data.cards.length} 张、客服 ${data.services.length} 个、网盘路径 ${data.sources.length} 条、商品 ${data.items.length} 个、发货记录 ${data.deliveries.length} 条`)
+          if (onNotice) onNotice('配置已导出为 JSON 文件')
+        } catch (err) {
+          setLocal(`导出失败：${err.message || err}`)
+        } finally { setBusy('') }
+      }
+
+      function pickFile() {
+        if (fileRef.current) fileRef.current.value = ''
+        fileRef.current && fileRef.current.click()
+      }
+
+      async function onFile(e) {
+        const file = e.target.files && e.target.files[0]
+        if (!file) return
+        setLocal('')
+        try {
+          const text = await file.text()
+          const bundle = JSON.parse(text)
+          if (!bundle || bundle.kind !== 'xianyu-delivery-config') throw new Error('不是本插件导出的配置文件')
+          setPreview(bundle)
+        } catch (err) {
+          setPreview(null)
+          setLocal(`读取失败：${err.message || err}`)
+        }
+      }
+
+      async function doImport() {
+        if (!preview) return
+        setBusy('import'); setLocal('')
+        try {
+          const r = await rpc({ op: 'importConfig', bundle: preview, mode }, 60000)
+          setLocal(`导入完成：客服 +${r.services}、商品 +${r.items}、卡券 +${r.cards}、网盘路径 +${r.sources}、发货记录 +${r.deliveries}`)
+          if (onNotice) onNotice('配置已导入')
+          setPreview(null)
+          if (onImported) await onImported()
+        } catch (err) {
+          setLocal(`导入失败：${err.message || err}`)
+        } finally { setBusy('') }
+      }
+
+      const panel = { border: '1px solid rgba(127,127,127,.22)', borderRadius: '12px', padding: '16px 18px', marginBottom: '14px', background: 'rgba(127,127,127,.03)' }
+      const tiny = { fontSize: '12px', opacity: 0.62, lineHeight: 1.7 }
+
+      const count = preview ? {
+        cards: (preview.cards || []).length, services: (preview.services || []).length,
+        sources: (preview.sources || []).length, items: (preview.items || []).length,
+        deliveries: (preview.deliveries || []).length,
+      } : null
+
+      return h('div', null,
+        h('input', {
+          ref: fileRef, type: 'file', accept: 'application/json,.json',
+          style: { display: 'none' }, onChange: onFile,
+        }),
+        h('div', { style: panel },
+          h('div', { style: { fontWeight: 600, marginBottom: '4px' } }, '导出配置'),
+          h('div', { style: tiny, marginBottom: '12px' },
+            '把当前账号的卡券、客服、网盘路径、商品绑定和发货记录打包成一个 JSON 文件。不含登录态和聊天记录，可以安全地拷到另一台机器。'),
+          h('button', {
+            style: { ...S.btn, background: '#0f9d6e', color: '#fff', border: 'none', fontWeight: 600 },
+            disabled: !!busy, onClick: doExport,
+          }, busy === 'export' ? '导出中…' : '导出为 JSON 文件')),
+        h('div', { style: panel },
+          h('div', { style: { fontWeight: 600, marginBottom: '4px' } }, '导入配置'),
+          h('div', { style: tiny, marginBottom: '12px' },
+            '选择在另一台机器导出的 JSON 文件。导入到当前登录账号名下；合并模式不会覆盖已有的同名卡券/客服。'),
+          h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '10px' } },
+            h('button', { style: S.btn, disabled: !!busy, onClick: pickFile }, '选择 JSON 文件…'),
+            count ? h('span', { style: tiny }, `客服 ${count.services} · 商品 ${count.items} · 卡券 ${count.cards} · 路径 ${count.sources} · 发货 ${count.deliveries}`) : null),
+          count ? h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' } },
+            h('label', { style: { ...tiny, display: 'flex', alignItems: 'center', gap: '4px' } },
+              h('input', { type: 'radio', checked: mode === 'merge', onChange: () => setMode('merge') }), '合并（保留已有）'),
+            h('label', { style: { ...tiny, display: 'flex', alignItems: 'center', gap: '4px' } },
+              h('input', { type: 'radio', checked: mode === 'replace', onChange: () => setMode('replace') }), '覆盖（先清空当前账号卡券/网盘路径）'),
+            h('div', { style: { flex: 1 } }),
+            h('button', {
+              style: { ...S.btn, background: '#0f9d6e', color: '#fff', border: 'none', fontWeight: 600 },
+              disabled: !!busy, onClick: doImport,
+            }, busy === 'import' ? '导入中…' : '确认导入')) : null),
+        local ? h('div', { style: { ...tiny, marginTop: '4px' } }, local) : null)
     }
 
     function XianyuDelivery() {
@@ -2216,12 +2328,26 @@ window.__ModuleLoader__.load({
               onChange: (e) => switchAccount(e.target.value),
             },
               (auth && auth.valid) ? null : h('option', { value: '' }, '未登录'),
-              accounts.map((a) => h('option', { key: a.unb, value: a.unb }, `${a.tracknick || a.unb}${a.unb === (auth && auth.unb) ? '（当前）' : ''}`)),
+              accounts.map((a) => h('option', { key: a.unb, value: a.unb },
+                `${a.tracknick || a.unb}${a.unb === (auth && auth.unb)
+                  ? '（当前）'
+                  : (auth && auth.valid ? '' : '（已保存，选择即登录）')}`)),
               (auth && auth.valid && auth.unb && !accounts.some((a) => a.unb === auth.unb))
                 ? h('option', { value: auth.unb }, `${auth.tracknick || auth.unb}（当前）`)
                 : null)
             : null,
           h('div', { style: { flex: 1 } }),
+          // 开始使用 / 导入导出是低频功能：放到右上角，不占主标签栏。
+          h('button', {
+            style: { ...S.btn, ...(tab === 'start' ? { background: 'rgba(15,157,110,.12)', borderColor: 'rgba(15,157,110,.5)', color: '#0f9d6e' } : {}) },
+            title: '准备情况清单与一键配置',
+            onClick: () => setTab('start'),
+          }, '开始使用'),
+          h('button', {
+            style: { ...S.btn, ...(tab === 'migrate' ? { background: 'rgba(15,157,110,.12)', borderColor: 'rgba(15,157,110,.5)', color: '#0f9d6e' } : {}) },
+            title: '把卡券/客服/网盘路径/发货记录导出，换机器导入',
+            onClick: () => setTab('migrate'),
+          }, '导入导出'),
           h('button', { style: S.btn, onClick: openLogin }, '扫码登录'),
           (auth && auth.valid)
             ? h('button', {
@@ -2238,10 +2364,10 @@ window.__ModuleLoader__.load({
         error ? h('div', { style: S.err }, error) : null,
         notice ? h('div', { style: { ...S.muted, marginBottom: '10px' } }, notice) : null,
         h('div', { style: S.tabs },
-          ['start', 'chat', 'orders', 'cards', 'items', 'services', 'netdisk', 'notify', 'pending', 'deliveries'].map((k) =>
+          ['chat', 'orders', 'cards', 'items', 'services', 'netdisk', 'notify', 'pending', 'deliveries'].map((k) =>
             h('div', { key: k, style: S.tab(tab === k), onClick: () => setTab(k) },
               {
-                start: '开始使用', chat: '聊天', orders: '订单', cards: '卡券', items: '商品',
+                chat: '聊天', orders: '订单', cards: '卡券', items: '商品',
                 services: '客服', netdisk: '网盘', notify: '通知', pending: '待人工', deliveries: '发货记录',
               }[k]))),
         tab === 'start' ? h(StartTab, {
@@ -2286,6 +2412,7 @@ window.__ModuleLoader__.load({
         tab === 'netdisk' ? h(NetdiskTab, { onNotice: setNotice }) : null,
         tab === 'notify' ? h(NotifyTab, { onNotice: setNotice }) : null,
         tab === 'pending' ? h(PendingTab, { onNotice: setNotice }) : null,
+        tab === 'migrate' ? h(MigrateTab, { onNotice: setNotice, onImported: refresh }) : null,
         loginOpen ? h(LoginDialog, { login, onClose: closeLogin }) : null,
         orderDetailId ? h(OrderDetailDialog, { orderId: orderDetailId, onClose: () => setOrderDetailId(null) }) : null,
         itemDetailItem ? h(ItemDetailDialog, { item: itemDetailItem, onClose: () => setItemDetailItem(null) }) : null,

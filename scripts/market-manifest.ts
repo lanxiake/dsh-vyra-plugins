@@ -154,6 +154,14 @@ export interface MarketPluginSource {
     readonly category?: string
     readonly keywords?: readonly string[]
     readonly labels?: readonly string[]
+    /**
+     * 曾用名：插件改名换目录后，旧的 npm 包名 / 仓库子目录。
+     *
+     * 用户在改名之前装的旧名 bundle 在市场里会认不出新名条目——显示"未安装"、
+     * 「仅更新」漏掉它、点更新也按新名找不到包。登记别名后，客户端会把这些旧名
+     * 也当作匹配 key，旧名 bundle 自动认出新条目并按旧名卸载升级。
+     */
+    readonly aliases?: readonly string[]
   }
 }
 
@@ -1228,6 +1236,19 @@ export const manifest: MarketManifest = {
       },
       icon: XIANYU_DELIVERY_ICON,
       versions: {
+        // 0.11.0 makes logout actually log out (no browser auto-bootstrap), keeps
+        // the chat list from collapsing to system conversations under flow
+        // control, adds import/export for cards+services+netdisk paths+delivery
+        // logs, and finds the Quark CLI in skill-market install roots.
+        '0.11.0': {
+          publishTimestamp: 1795880171,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '810f1469c36e3074546e5930a2cc3003f4964862',
+            path: 'plugins/vyra-xianyu-delivery',
+          },
+        },
         '0.10.0': {
           publishTimestamp: 1795789655,
           source: {
@@ -2961,6 +2982,10 @@ export const manifest: MarketManifest = {
       metadata: {
         category: 'agent-runtime',
         keywords: ['study', 'learning', 'skills', 'lessons', 'audio', 'video', 'workshop'],
+        // 曾用名：早期以 `@yunmiao/studymate` 装于 plugins/studymate 目录，
+        // 后改名 dsh-vyra-studymate / plugins/vyra-studymate。登记旧名让旧装
+        // 能认出并升级。
+        aliases: ['studymate', '@yunmiao/studymate', 'vyra-studymate'],
       },
     },
     {
@@ -3314,6 +3339,9 @@ export const manifest: MarketManifest = {
       metadata: {
         category: 'content',
         keywords: ['files', 'file-manager', 'media', 'document', 'video', 'audio', 'gallery'],
+        // 0.3.5 及以前叫 `vyra-media-studio`、装在 plugins/vyra-media-studio。
+        // 登记曾用名，旧名 bundle 才能被市场认出并原地升级。
+        aliases: ['vyra-media-studio', 'dsh-vyra-media-studio'],
       },
     },
     {
