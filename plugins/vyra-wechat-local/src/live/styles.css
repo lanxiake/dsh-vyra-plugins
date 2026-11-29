@@ -1,13 +1,13 @@
 /* 微信 Live 面板的样式。
  *
  * 规则：**只用 DSH 主题令牌**（--dsw-alias-* / --dsw-elevation-* / --dsw-radius-* /
- * --dsw-font-family），不写字面色值——亮/暗主题跟着宿主走，也不复刻 WeFlow 的玻璃拟态。
+ * inherit），不写字面色值——亮/暗主题跟着宿主走，也不复刻 WeFlow 的玻璃拟态。
  *
  * 每个类名都以 `wl-` 开头：插件样式注入到宿主同一个 document 里，短类名会撞车。
  *
  * 关于「选中态」用的令牌：设计稿写的是 --dsw-alias-fill-accent / -fill-on-accent /
  * -fill-hover，但当前 DSH 构建里没有这三个。所以选中态改用**宿主侧栏自己那一套**：
- * --dsw-specific-sidebar-nav-item-active（浅色是浅灰、深色是深灰）
+ * --dsw-alias-bg-layer-2（浅色是浅灰、深色是深灰）
  * + --dsw-alias-label-primary。早先试过「主按钮实心色」，在深色主题下
  * brand-primary 是近白，整块变成白砖——真机上踩过。
  */
@@ -23,7 +23,7 @@
   box-sizing: border-box;
   background: var(--dsw-alias-bg-base);
   color: var(--dsw-alias-label-primary);
-  font-family: var(--dsw-font-family);
+  font-family: var(inherit);
 }
 
 /* ── 顶栏 / 底栏 ─────────────────────────────────────────────────────────
@@ -110,7 +110,7 @@
   height: 32px;
   padding: 0 12px;
   border: 0;
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(8px);
   background: transparent;
   color: var(--dsw-alias-label-secondary);
   font: inherit;
@@ -122,25 +122,25 @@
 }
 
 .wl-nav-item:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--dsw-alias-bg-layer-1);
   color: var(--dsw-alias-label-primary);
 }
 
 .wl-nav-item:focus-visible {
-  outline: 2px solid var(--dsw-alias-border-selected);
+  outline: 2px solid var(--dsw-alias-brand-primary);
   outline-offset: -2px;
 }
 
 /* 选中：宿主侧栏那一套底（浅色是浅灰、深色是深灰）——比品牌色实心安全（见文件头），
  * 再在胶囊底部画一条 2px 的品牌色短线：同一主题下也一眼看得出「现在停在哪一页」。 */
 .wl-nav-item[aria-current='page'] {
-  background: var(--dsw-specific-sidebar-nav-item-active);
+  background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-primary);
   font-weight: 600;
 }
 
 .wl-nav-item[aria-current='page']:hover {
-  background: var(--dsw-specific-sidebar-nav-item-active);
+  background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-primary);
 }
 
@@ -215,9 +215,9 @@
   flex-direction: column;
   gap: 2px;
   border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(8px);
   background: var(--dsw-alias-bg-layer-2);
-  box-shadow: var(--dsw-elevation-prominent);
+  box-shadow: var(0 8px 24px rgb(0 0 0 / 0.28));
 }
 
 .wl-account-option {
@@ -227,7 +227,7 @@
   width: 100%;
   padding: 6px 8px;
   border: 0;
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(6px);
   background: transparent;
   color: var(--dsw-alias-label-primary);
   font: inherit;
@@ -238,11 +238,11 @@
 }
 
 .wl-account-option:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--dsw-alias-bg-layer-1);
 }
 
 .wl-account-option[data-active='true'] {
-  background: var(--dsw-specific-sidebar-nav-item-active);
+  background: var(--dsw-alias-bg-layer-2);
   font-weight: 500;
 }
 
@@ -267,9 +267,9 @@
   width: 220px;
   padding: 6px 8px;
   border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(6px);
   background: var(--dsw-alias-bg-layer-2);
-  box-shadow: var(--dsw-elevation-prominent);
+  box-shadow: var(0 8px 24px rgb(0 0 0 / 0.28));
   font-size: 12px;
   line-height: 18px;
   white-space: normal;
@@ -282,7 +282,7 @@
   height: 32px;
   padding: 0 8px;
   border: 0;
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(8px);
   background: transparent;
   color: var(--dsw-alias-label-secondary);
   font: inherit;
@@ -293,19 +293,19 @@
 }
 
 .wl-iconbutton:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--dsw-alias-bg-layer-1);
   color: var(--dsw-alias-label-primary);
 }
 
 .wl-iconbutton:disabled,
 .wl-iconbutton:disabled:hover {
   background: transparent;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   cursor: not-allowed;
 }
 
 .wl-iconbutton:focus-visible {
-  outline: 2px solid var(--dsw-alias-border-selected);
+  outline: 2px solid var(--dsw-alias-brand-primary);
   outline-offset: 1px;
 }
 
@@ -329,7 +329,7 @@
 
 .wl-placeholder-text {
   margin: 0;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 13px;
   line-height: 20px;
 }
@@ -361,7 +361,7 @@
 }
 
 .wl-status:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--dsw-alias-bg-layer-1);
 }
 
 .wl-status-dot {
@@ -397,7 +397,7 @@
   height: 28px;
   padding: 0 12px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(8px);
   background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-primary);
   font: inherit;
@@ -407,11 +407,11 @@
 }
 
 .wl-button:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--dsw-alias-bg-layer-1);
 }
 
 .wl-button:focus-visible {
-  outline: 2px solid var(--dsw-alias-border-selected);
+  outline: 2px solid var(--dsw-alias-brand-primary);
   outline-offset: 1px;
 }
 
@@ -419,7 +419,7 @@
   height: 28px;
   padding: 0 6px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(8px);
   background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-primary);
   font: inherit;
@@ -438,7 +438,7 @@
   padding: 12px 14px;
   border: 1px solid var(--dsw-alias-border-l1);
   border-left: 3px solid var(--dsw-alias-state-error-primary);
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(8px);
   background: var(--dsw-alias-bg-layer-1);
 }
 
@@ -468,7 +468,7 @@
 /* 原始报错：不换行的长串（`ERROR: EnvError: …`、路径）必须能折行。 */
 .wl-report-detail {
   margin: 0;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 12px;
   line-height: 18px;
   overflow-wrap: anywhere;
@@ -496,7 +496,7 @@
 
 .wl-empty-hint {
   margin: 0;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 12px;
   line-height: 18px;
 }
@@ -533,7 +533,7 @@
 
 .wl-account-label {
   flex: none;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
 }
 
 .wl-account-name {
@@ -542,7 +542,7 @@
 }
 
 .wl-account-muted {
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
 }
 
 .wl-account-error {
@@ -564,7 +564,7 @@
   min-height: 0;
   min-width: 0;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-lg);
+  border-radius: var(12px);
   background: var(--dsw-alias-bg-layer-1);
 }
 
@@ -587,7 +587,7 @@
   width: 100%;
   padding: 8px;
   border: 0;
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(8px);
   background: transparent;
   color: inherit;
   font: inherit;
@@ -596,11 +596,11 @@
 }
 
 .wl-conv:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--dsw-alias-bg-layer-1);
 }
 
 .wl-conv:focus-visible {
-  outline: 2px solid var(--dsw-alias-border-selected);
+  outline: 2px solid var(--dsw-alias-brand-primary);
   outline-offset: -2px;
 }
 
@@ -610,7 +610,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(8px);
 }
 
 .wl-row .wl-conv {
@@ -619,15 +619,15 @@
 }
 
 .wl-row:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--dsw-alias-bg-layer-1);
 }
 
 /* 选中的那一行：**由行自己**画选中态（`data-selected`），不靠内部按钮的 `aria-current`
  * ——按钮里嵌按钮是无效 HTML，所以选中态挂在行上；顶栏导航那边用 `aria-current` 是另一回事。 */
 .wl-row[data-selected='true'],
 .wl-row[data-selected='true']:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
-  box-shadow: inset 2px 0 0 var(--dsw-alias-border-selected);
+  background: var(--dsw-alias-bg-layer-1);
+  box-shadow: inset 2px 0 0 var(--dsw-alias-brand-primary);
 }
 
 /* 行尾控件不吃点击穿透：档位按钮要能单独点。 */
@@ -651,7 +651,7 @@
  *   - 首字块与图片**同一个盒子、同一个角**，切换时不跳动；
  *   - 图片淡入（加载过的 URL 由组件标 `data-instant` 跳过，见组件文件头第 3 条）。
  *
- * 占位底色用 `--dsw-alias-bg-layer-3`（比列表底深一档），文字用二级/三级字色——
+ * 占位底色用 `--dsw-alias-bg-layer-2`（比列表底深一档），文字用二级/三级字色——
  * 亮暗主题都跟着宿主走，不写字面色值。
  */
 .wl-avatar {
@@ -666,8 +666,8 @@
   height: var(--wl-avatar-size);
   box-sizing: border-box;
   overflow: hidden;
-  border-radius: var(--dsw-radius-md);
-  background: var(--dsw-alias-bg-layer-3);
+  border-radius: var(8px);
+  background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-secondary);
   font-weight: 500;
   line-height: 1;
@@ -676,7 +676,7 @@
 
 /* 角：圆角方形（默认，与 WeFlow 的 `.rounded` 一致）/ 直角 / 圆。 */
 .wl-avatar[data-shape='square'] {
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(6px);
 }
 
 .wl-avatar[data-shape='circle'] {
@@ -722,7 +722,7 @@
   background: linear-gradient(
     90deg,
     var(--dsw-alias-bg-layer-2) 25%,
-    var(--dsw-alias-bg-layer-3) 50%,
+    var(--dsw-alias-bg-layer-2) 50%,
     var(--dsw-alias-bg-layer-2) 75%
   );
   background-size: 200% 100%;
@@ -779,7 +779,7 @@
 
 .wl-conv-time {
   flex: none;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 11px;
   line-height: 16px;
 }
@@ -803,7 +803,7 @@
   padding: 0 5px;
   border-radius: 999px;
   background: var(--dsw-alias-state-error-primary);
-  color: var(--dsw-alias-label-primary-foreground);
+  color: var(--dsw-alias-bg-base);
   font-size: 11px;
   line-height: 1;
 }
@@ -835,7 +835,7 @@
 
 .wl-stream-head {
   padding: 8px 0;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 12px;
   line-height: 18px;
   text-align: center;
@@ -846,7 +846,7 @@
   display: flex;
   justify-content: center;
   padding: 8px 0 4px;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 11px;
   line-height: 16px;
 }
@@ -914,7 +914,7 @@
   max-width: 100%;
   padding: 6px 10px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-lg);
+  border-radius: var(12px);
   background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-primary);
   overflow-wrap: anywhere;
@@ -922,14 +922,14 @@
 
 /* 我发的：实心底。宿主主按钮就是「这个底 + 这个前景」成对使用（同顶栏选中态）。 */
 .wl-msg-row[data-mine='true'] .wl-msg-bubble {
-  background: var(--dsw-alias-button-primary-fill);
+  background: var(--dsw-alias-brand-primary);
   border-color: transparent;
-  color: var(--dsw-alias-label-primary-foreground);
+  color: var(--dsw-alias-bg-base);
 }
 
 .wl-msg-row[data-mine='true'] .wl-msg-sender,
 .wl-msg-row[data-mine='true'] .wl-msg-truncated {
-  color: var(--dsw-alias-label-primary-foreground);
+  color: var(--dsw-alias-bg-base);
   opacity: 0.8;
 }
 
@@ -947,7 +947,7 @@
 /* 时间：气泡下面一行极小的小字（对方的靠左、我的靠右，跟着 `.wl-msg-body` 的对齐走）。 */
 .wl-msg-clock {
   padding: 0 2px;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 10px;
   line-height: 14px;
   font-variant-numeric: tabular-nums;
@@ -964,7 +964,7 @@
 .wl-msg-truncated {
   display: block;
   margin-top: 2px;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 11px;
   line-height: 16px;
 }
@@ -1005,7 +1005,7 @@
   width: 100%;
   aspect-ratio: 16 / 9;
   max-height: 320px;
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(8px);
   background: var(--dsw-alias-bg-layer-2);
   object-fit: contain;
 }
@@ -1015,7 +1015,7 @@
   max-width: 100%;
   max-height: 320px;
   min-height: 48px;
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(8px);
   background: var(--dsw-alias-bg-layer-2);
   object-fit: contain;
 }
@@ -1031,7 +1031,7 @@
 }
 
 .wl-media-meta {
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-family: monospace;
   font-size: 11px;
   overflow-wrap: anywhere;
@@ -1051,7 +1051,7 @@
   padding: 2px 10px;
   border-radius: 999px;
   background: var(--dsw-alias-bg-layer-2);
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 12px;
   line-height: 18px;
   text-align: center;
@@ -1089,11 +1089,11 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
 }
 
 .wl-toolbar-note {
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   overflow-wrap: anywhere;
 }
 
@@ -1109,7 +1109,7 @@
   gap: 6px;
   padding: 8px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-lg);
+  border-radius: var(12px);
   background: var(--dsw-alias-bg-layer-1);
 }
 
@@ -1137,8 +1137,8 @@
   min-width: 0;
   padding: 6px 10px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-md);
-  background: var(--dsw-alias-bg-layer-3);
+  border-radius: var(8px);
+  background: var(--dsw-alias-bg-layer-2);
   transition: background-color 0.2s, border-color 0.2s, box-shadow 0.2s;
 }
 
@@ -1147,9 +1147,9 @@
 }
 
 .wl-search-box:focus-within {
-  border-color: var(--dsw-alias-border-selected);
+  border-color: var(--dsw-alias-brand-primary);
   background: var(--dsw-alias-bg-layer-2);
-  box-shadow: 0 0 0 3px var(--dsw-alias-interactive-bg-hover);
+  box-shadow: 0 0 0 3px var(--dsw-alias-bg-layer-1);
 }
 
 /* 放大镜：圆 + 斜线。`currentColor` 让它在聚焦时跟着变。 */
@@ -1158,7 +1158,7 @@
   flex: none;
   width: 12px;
   height: 12px;
-  border: 1.5px solid var(--dsw-alias-label-tertiary);
+  border: 1.5px solid var(--dsw-alias-label-secondary);
   border-radius: 50%;
   box-sizing: border-box;
 }
@@ -1171,7 +1171,7 @@
   width: 5px;
   height: 1.5px;
   border-radius: 1px;
-  background: var(--dsw-alias-label-tertiary);
+  background: var(--dsw-alias-label-secondary);
   transform: rotate(45deg);
   transform-origin: left center;
 }
@@ -1199,7 +1199,7 @@
 }
 
 .wl-search-input::placeholder {
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
 }
 
 /* 有字时的清除：一个小圆按钮（与 WeFlow 的 `.close-search` 同一种形状）。 */
@@ -1213,7 +1213,7 @@
   padding: 0;
   border: 0;
   border-radius: 50%;
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--dsw-alias-bg-layer-1);
   color: var(--dsw-alias-label-secondary);
   font: inherit;
   font-size: 11px;
@@ -1226,7 +1226,7 @@
 }
 
 .wl-search-clear:focus-visible {
-  outline: 2px solid var(--dsw-alias-border-selected);
+  outline: 2px solid var(--dsw-alias-brand-primary);
   outline-offset: 1px;
 }
 
@@ -1249,7 +1249,7 @@
 
 .wl-search-summary {
   margin: 0;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 12px;
   line-height: 18px;
 }
@@ -1262,7 +1262,7 @@
   width: 100%;
   padding: 6px 8px;
   border: 0;
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(8px);
   background: transparent;
   color: inherit;
   font: inherit;
@@ -1271,11 +1271,11 @@
 }
 
 .wl-search-hit:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--dsw-alias-bg-layer-1);
 }
 
 .wl-search-hit:focus-visible {
-  outline: 2px solid var(--dsw-alias-border-selected);
+  outline: 2px solid var(--dsw-alias-brand-primary);
   outline-offset: -2px;
 }
 
@@ -1298,7 +1298,7 @@
 
 .wl-search-hit-time {
   flex: none;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 11px;
   line-height: 16px;
 }
@@ -1364,7 +1364,7 @@
   padding: 0 8px;
   border: 1px solid var(--dsw-alias-border-l1);
   border-radius: 999px;
-  background: var(--dsw-alias-bg-layer-3);
+  background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-secondary);
   font: inherit;
   font-size: 11px;
@@ -1374,7 +1374,7 @@
 }
 
 .wl-voice-button:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--dsw-alias-bg-layer-1);
   color: var(--dsw-alias-label-primary);
 }
 
@@ -1384,7 +1384,7 @@
 }
 
 .wl-voice-button:focus-visible {
-  outline: 2px solid var(--dsw-alias-border-selected);
+  outline: 2px solid var(--dsw-alias-brand-primary);
   outline-offset: 1px;
 }
 
@@ -1392,7 +1392,7 @@
 .wl-voice-text {
   margin: 0;
   padding-left: 8px;
-  border-left: 2px solid var(--dsw-alias-border-l4);
+  border-left: 2px solid var(--dsw-alias-border-l2);
   color: var(--dsw-alias-label-primary);
   font-size: 13px;
   line-height: 20px;
@@ -1403,7 +1403,7 @@
 /* 「没听出字」「音频不在本机了」「缺依赖」：都是说明，不是错误块。 */
 .wl-voice-note {
   margin: 0;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 11px;
   line-height: 16px;
   overflow-wrap: anywhere;
@@ -1418,20 +1418,20 @@
   gap: 6px;
   padding: 8px 10px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-lg);
+  border-radius: var(12px);
   background: var(--dsw-alias-bg-layer-1);
 }
 
 /* 「真发会抢前台」那句话：在点之前就说（见 `composer.js` 文件头第 4 条）。 */
 .wl-composer-notice {
   margin: 0;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 11px;
   line-height: 16px;
 }
 
 .wl-composer-hint {
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 12px;
   line-height: 18px;
 }
@@ -1450,7 +1450,7 @@
   max-height: 160px;
   padding: 6px 8px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(8px);
   background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-primary);
   font: inherit;
@@ -1460,7 +1460,7 @@
 }
 
 .wl-composer-input:focus-visible {
-  outline: 2px solid var(--dsw-alias-border-selected);
+  outline: 2px solid var(--dsw-alias-brand-primary);
   outline-offset: 1px;
 }
 
@@ -1478,8 +1478,8 @@
   flex-direction: column;
   gap: 2px;
   padding: 6px 8px;
-  border: 1px dashed var(--dsw-alias-border-l4);
-  border-radius: var(--dsw-radius-md);
+  border: 1px dashed var(--dsw-alias-border-l2);
+  border-radius: var(8px);
   background: var(--dsw-alias-bg-layer-2);
 }
 
@@ -1505,7 +1505,7 @@
 
 .wl-composer-preview-label {
   flex: none;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
 }
 
 .wl-composer-preview-value {
@@ -1517,14 +1517,14 @@
 /* 「确认发送」是**唯一的真发入口**：用宿主主按钮那对颜色，与顶栏选中态同一套。 */
 .wl-button-primary {
   border-color: transparent;
-  background: var(--dsw-alias-button-primary-fill);
-  color: var(--dsw-alias-label-primary-foreground);
+  background: var(--dsw-alias-brand-primary);
+  color: var(--dsw-alias-bg-base);
   font-weight: 500;
 }
 
 .wl-button-primary:hover {
-  background: var(--dsw-alias-button-primary-hover);
-  color: var(--dsw-alias-label-primary-foreground);
+  background: var(--dsw-alias-brand-primary);
+  color: var(--dsw-alias-bg-base);
 }
 
 /* 不能点的时候要看得出来（没有预览时「确认发送」是灰的——那是它的正常状态）。 */
@@ -1541,8 +1541,8 @@
 }
 
 .wl-button-primary:disabled:hover {
-  background: var(--dsw-alias-button-primary-fill);
-  color: var(--dsw-alias-label-primary-foreground);
+  background: var(--dsw-alias-brand-primary);
+  color: var(--dsw-alias-bg-base);
 }
 
 /* ── 通讯录页（Task 8）──────────────────────────────────────────────────
@@ -1588,19 +1588,19 @@
 }
 
 .wl-chip:hover:not(:disabled) {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--dsw-alias-bg-layer-1);
   color: var(--dsw-alias-label-primary);
 }
 
 .wl-chip:focus-visible {
-  outline: 2px solid var(--dsw-alias-border-selected);
+  outline: 2px solid var(--dsw-alias-brand-primary);
   outline-offset: 1px;
 }
 
 .wl-chip[aria-pressed='true'] {
   border-color: transparent;
-  background: var(--dsw-alias-button-primary-fill);
-  color: var(--dsw-alias-label-primary-foreground);
+  background: var(--dsw-alias-brand-primary);
+  color: var(--dsw-alias-bg-base);
 }
 
 .wl-chip:disabled {
@@ -1668,7 +1668,7 @@
   margin: 4px 0 2px;
   padding: 2px 8px;
   background: var(--dsw-alias-bg-layer-1);
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 11px;
   font-weight: 600;
   line-height: 18px;
@@ -1700,9 +1700,9 @@
   height: 15px;
   padding: 0;
   border: 0;
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(6px);
   background: transparent;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font: inherit;
   font-size: 10px;
   line-height: 1;
@@ -1710,12 +1710,12 @@
 }
 
 .wl-letter-jump:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--dsw-alias-bg-layer-1);
   color: var(--dsw-alias-label-primary);
 }
 
 .wl-letter-jump:focus-visible {
-  outline: 2px solid var(--dsw-alias-border-selected);
+  outline: 2px solid var(--dsw-alias-brand-primary);
   outline-offset: 1px;
 }
 
@@ -1727,7 +1727,7 @@
   padding: 0 7px;
   border: 1px solid var(--dsw-alias-border-l1);
   border-radius: 999px;
-  background: var(--dsw-alias-bg-layer-3);
+  background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-secondary);
   font: inherit;
   font-size: 11px;
@@ -1738,24 +1738,24 @@
 }
 
 .wl-policy-chip:hover:not(:disabled) {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--dsw-alias-bg-layer-1);
   color: var(--dsw-alias-label-primary);
 }
 
 .wl-policy-chip:focus-visible {
-  outline: 2px solid var(--dsw-alias-border-selected);
+  outline: 2px solid var(--dsw-alias-brand-primary);
   outline-offset: 1px;
 }
 
 /* 四档各有各的颜色倾向，一眼分得出：代回 / 起草 / 提醒 / 不回。 */
 .wl-policy-chip[data-policy-chip='auto'] {
   border-color: transparent;
-  background: var(--dsw-alias-button-primary-fill);
-  color: var(--dsw-alias-label-primary-foreground);
+  background: var(--dsw-alias-brand-primary);
+  color: var(--dsw-alias-bg-base);
 }
 
 .wl-policy-chip[data-policy-chip='draft'] {
-  border-color: var(--dsw-alias-border-selected);
+  border-color: var(--dsw-alias-brand-primary);
   color: var(--dsw-alias-label-primary);
 }
 
@@ -1766,7 +1766,7 @@
 
 .wl-policy-chip[data-policy-chip='ignore'],
 .wl-policy-chip[data-policy-chip='unlisted'] {
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
 }
 
 .wl-policy-chip:disabled {
@@ -1779,8 +1779,8 @@
   flex: none;
   padding: 0 6px;
   border-radius: 999px;
-  background: var(--dsw-alias-bg-layer-3);
-  color: var(--dsw-alias-label-tertiary);
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-secondary);
   font-size: 11px;
   line-height: 16px;
   font-variant-numeric: tabular-nums;
@@ -1811,7 +1811,7 @@
 .wl-contact-field-label {
   flex: none;
   width: 68px;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 12px;
   line-height: 18px;
 }
@@ -1870,7 +1870,7 @@
 .wl-contact-note {
   margin: 0;
   padding: 0 12px;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 12px;
   line-height: 18px;
   overflow-wrap: anywhere;
@@ -1943,7 +1943,7 @@
 }
 
 .wl-res-muted {
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
 }
 
 /* 「N 张还没下载到本机」：先说清楚，再用一行小字说为什么——不是错误块。 */
@@ -1951,8 +1951,8 @@
   flex: none;
   margin: 0;
   padding: 4px 10px;
-  border-left: 2px solid var(--dsw-alias-border-selected);
-  border-radius: var(--dsw-radius-sm);
+  border-left: 2px solid var(--dsw-alias-brand-primary);
+  border-radius: var(6px);
   background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-secondary);
   font-size: 12px;
@@ -1986,21 +1986,21 @@
   min-width: 0;
   padding: 4px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(8px);
   background: var(--dsw-alias-bg-layer-1);
 }
 
 /* 选中的那一条（查看器里正看着的）：外圈亮一下，与聊天页「跳到的那条」同一套令牌。 */
 .wl-res-tile[data-selected='true'] {
-  border-color: var(--dsw-alias-border-selected);
-  box-shadow: 0 0 0 1px var(--dsw-alias-border-selected);
+  border-color: var(--dsw-alias-brand-primary);
+  box-shadow: 0 0 0 1px var(--dsw-alias-brand-primary);
 }
 
 .wl-res-open {
   display: block;
   padding: 0;
   border: 0;
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(6px);
   background: transparent;
   color: inherit;
   font: inherit;
@@ -2009,7 +2009,7 @@
 }
 
 .wl-res-open:focus-visible {
-  outline: 2px solid var(--dsw-alias-border-selected);
+  outline: 2px solid var(--dsw-alias-brand-primary);
   outline-offset: 1px;
 }
 
@@ -2017,7 +2017,7 @@
   display: block;
   width: 100%;
   aspect-ratio: 1 / 1;
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(6px);
   background: var(--dsw-alias-bg-layer-2);
   object-fit: cover;
 }
@@ -2029,8 +2029,8 @@
   justify-content: center;
   width: 100%;
   aspect-ratio: 1 / 1;
-  border-radius: var(--dsw-radius-sm);
-  background: var(--dsw-alias-bg-layer-3);
+  border-radius: var(6px);
+  background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-secondary);
 }
 
@@ -2041,8 +2041,8 @@
   width: 34px;
   height: 34px;
   border-radius: 50%;
-  background: var(--dsw-alias-button-primary-fill);
-  color: var(--dsw-alias-label-primary-foreground);
+  background: var(--dsw-alias-brand-primary);
+  color: var(--dsw-alias-bg-base);
   font-size: 14px;
   line-height: 1;
 }
@@ -2058,7 +2058,7 @@
   padding: 0 6px;
   border-radius: 999px;
   background: var(--dsw-alias-bg-overlay);
-  color: var(--dsw-alias-label-primary-foreground);
+  color: var(--dsw-alias-bg-base);
   font-size: 11px;
   line-height: 16px;
 }
@@ -2088,7 +2088,7 @@
 }
 
 .wl-res-action:hover:not(:disabled) {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--dsw-alias-bg-layer-1);
   color: var(--dsw-alias-label-primary);
 }
 
@@ -2098,7 +2098,7 @@
 }
 
 .wl-res-action:focus-visible {
-  outline: 2px solid var(--dsw-alias-border-selected);
+  outline: 2px solid var(--dsw-alias-brand-primary);
   outline-offset: 1px;
 }
 
@@ -2113,7 +2113,7 @@
   min-height: 180px;
   padding: 24px 16px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-lg);
+  border-radius: var(12px);
   background: var(--dsw-alias-bg-layer-1);
   text-align: center;
 }
@@ -2127,7 +2127,7 @@
 .wl-res-detail {
   margin: 0;
   max-width: 640px;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 12px;
   line-height: 18px;
   overflow-wrap: anywhere;
@@ -2137,7 +2137,7 @@
 /* ── 整屏查看器（`pages/resources/viewer.js`，挂在 `wl-theater` 里）──────────
  *
  * 台上是：一条顶栏（标题 + 上一张/下一张/关闭）+ 中间那一份字节 + 底下信息与动作。
- * 中间那块给一个**黑色的舞台**：图片最怕被主题底色染边。`--dsw-alias-bg-mask-3` 是
+ * 中间那块给一个**黑色的舞台**：图片最怕被主题底色染边。`--dsw-alias-bg-overlay` 是
  * 宿主自己的遮罩色，明暗主题下都成立。
  */
 .wl-res-viewer {
@@ -2191,8 +2191,8 @@
   justify-content: center;
   min-height: 0;
   min-width: 0;
-  border-radius: var(--dsw-radius-lg);
-  background: var(--dsw-alias-bg-mask-3);
+  border-radius: var(12px);
+  background: var(--dsw-alias-bg-overlay);
   overflow: hidden;
 }
 
@@ -2297,7 +2297,7 @@
   gap: 6px;
   padding: 10px 12px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-lg);
+  border-radius: var(12px);
   background: var(--dsw-alias-bg-layer-1);
 }
 
@@ -2330,7 +2330,7 @@
 
 .wl-sns-time {
   flex: none;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 11px;
   line-height: 16px;
   font-variant-numeric: tabular-nums;
@@ -2341,8 +2341,8 @@
   flex: none;
   padding: 0 6px;
   border-radius: 999px;
-  background: var(--dsw-alias-bg-layer-3);
-  color: var(--dsw-alias-label-tertiary);
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-secondary);
   font-size: 11px;
   line-height: 16px;
 }
@@ -2379,7 +2379,7 @@
 
 .wl-sns-location-detail,
 .wl-sns-location-coords {
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   overflow-wrap: anywhere;
 }
 
@@ -2390,7 +2390,7 @@
   gap: 4px;
   margin: 0;
   padding: 4px 8px;
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(6px);
   background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-secondary);
   font-size: 12px;
@@ -2414,7 +2414,7 @@
   gap: 2px;
   margin: 0;
   padding: 4px 8px;
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(6px);
   background: var(--dsw-alias-bg-layer-2);
   list-style: none;
 }
@@ -2439,7 +2439,7 @@
 /* 「公众号的那些图不在本机」：一句解释，不是错误块（同一条帖子只画一次）。 */
 .wl-sns-media-note {
   margin: 0;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 11px;
   line-height: 16px;
 }
@@ -2477,7 +2477,7 @@
   aspect-ratio: 1 / 1;
   padding: 0;
   border: 0;
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(6px);
   background: var(--dsw-alias-bg-layer-2);
   color: inherit;
   font: inherit;
@@ -2493,7 +2493,7 @@ button.wl-grid-tile {
 }
 
 button.wl-grid-tile:focus-visible {
-  outline: 2px solid var(--dsw-alias-border-selected);
+  outline: 2px solid var(--dsw-alias-brand-primary);
   outline-offset: 1px;
 }
 
@@ -2515,7 +2515,7 @@ button.wl-grid-tile:focus-visible {
   height: 100%;
   box-sizing: border-box;
   padding: 4px;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 11px;
   line-height: 14px;
   text-align: center;
@@ -2533,8 +2533,8 @@ button.wl-grid-tile:focus-visible {
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background: var(--dsw-alias-button-primary-fill);
-  color: var(--dsw-alias-label-primary-foreground);
+  background: var(--dsw-alias-brand-primary);
+  color: var(--dsw-alias-bg-base);
   font-size: 9px;
   line-height: 1;
 }
@@ -2547,7 +2547,7 @@ button.wl-grid-tile:focus-visible {
   padding: 0 5px;
   border-radius: 999px;
   background: var(--dsw-alias-bg-overlay);
-  color: var(--dsw-alias-label-primary-foreground);
+  color: var(--dsw-alias-bg-base);
   font-size: 10px;
   line-height: 15px;
 }
@@ -2559,7 +2559,7 @@ button.wl-grid-tile:focus-visible {
   align-items: center;
   justify-content: center;
   padding: 8px 0 16px;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 12px;
   line-height: 18px;
   text-align: center;
@@ -2575,7 +2575,7 @@ button.wl-grid-tile:focus-visible {
  * 只用一个工具类：`wl-button` / `wl-button-primary` / `wl-chip` 都是开关页与资源页
  * 已有的那一套，这里不另造按钮。
  *
- * 图（`components/charts.js`）的颜色全部走 SVG 的 `fill` / `stroke: var(--dsw-alias-*)`，
+ * 图（`components/charts.js`）的颜色全部走 SVG 的 `fill` / `stroke: var(--dsw-alias-… 任一主题色令牌)`，
  * 所以亮暗主题下由宿主决定；这一节只负责尺寸、间距与那几块文字的层级。
  * 条形 / 环形都是 `vector-effect` 之外的纯几何，缩放不糊。
  */
@@ -2637,7 +2637,7 @@ button.wl-grid-tile:focus-visible {
 .wl-sns-requery {
   padding: 8px 12px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(8px);
   background: var(--dsw-alias-bg-layer-2);
 }
 
@@ -2668,13 +2668,13 @@ button.wl-grid-tile:focus-visible {
 .wl-analytics-block-caption {
   margin: 0;
   font-size: 12px;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
 }
 
 .wl-analytics-empty-note {
   margin: 0;
   font-size: 13px;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
 }
 
 /* 四块图各自的局部调整。类名是 `ChartBlock` 的 `className`（拼在 `wl-analytics-block`
@@ -2718,7 +2718,7 @@ button.wl-grid-tile:focus-visible {
 }
 
 .wl-chart-bar-rect {
-  fill: var(--dsw-alias-label-tertiary);
+  fill: var(--dsw-alias-label-secondary);
 }
 
 .wl-chart-bar-rect[data-latest='true'] {
@@ -2730,7 +2730,7 @@ button.wl-grid-tile:focus-visible {
 }
 
 .wl-chart-area {
-  fill: var(--dsw-alias-bg-layer-3);
+  fill: var(--dsw-alias-bg-layer-2);
   opacity: 0.6;
 }
 
@@ -2760,7 +2760,7 @@ button.wl-grid-tile:focus-visible {
 
 .wl-chart-donut-caption {
   font-size: 11px;
-  fill: var(--dsw-alias-label-tertiary);
+  fill: var(--dsw-alias-label-secondary);
 }
 
 .wl-analytics-donut-wrap {
@@ -2804,7 +2804,7 @@ button.wl-grid-tile:focus-visible {
 
 .wl-chart-legend-value {
   margin-left: auto;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-variant-numeric: tabular-nums;
 }
 
@@ -2840,7 +2840,7 @@ button.wl-grid-tile:focus-visible {
   height: 8px;
   min-width: 40px;
   border-radius: 4px;
-  background: var(--dsw-alias-bg-layer-3);
+  background: var(--dsw-alias-bg-layer-2);
   overflow: hidden;
 }
 
@@ -2869,7 +2869,7 @@ button.wl-grid-tile:focus-visible {
 }
 
 .wl-analytics-exclude:hover:not(:disabled) {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--dsw-alias-bg-layer-1);
   color: var(--dsw-alias-label-primary);
 }
 
@@ -2986,7 +2986,7 @@ button.wl-grid-tile:focus-visible {
   gap: 8px;
   padding: 12px 14px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-lg);
+  border-radius: var(12px);
   background: var(--dsw-alias-bg-layer-1);
   min-width: 0;
 }
@@ -3002,7 +3002,7 @@ button.wl-grid-tile:focus-visible {
 /* 图之下的一行小字（图例、完整性、来源说明）。 */
 .wl-chart-caption {
   margin: 0;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 12px;
   line-height: 18px;
   overflow-wrap: anywhere;
@@ -3048,7 +3048,7 @@ button.wl-grid-tile:focus-visible {
 .wl-heatmap-month-label {
   flex: none;
   width: 30px;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 11px;
   line-height: 12px;
   text-align: right;
@@ -3072,7 +3072,7 @@ button.wl-grid-tile:focus-visible {
 
 /* 空的那一格：**换底色**而不是「最浅的品牌色」——两件事在视觉上必须分得开。 */
 .wl-heatmap-cell[data-empty='true'] {
-  background: var(--dsw-alias-bg-layer-3);
+  background: var(--dsw-alias-bg-layer-2);
   opacity: 1;
 }
 
@@ -3126,7 +3126,7 @@ button.wl-grid-tile:focus-visible {
   justify-content: space-between;
   gap: 12px;
   padding: 4px 8px;
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(8px);
   background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-primary);
   font-size: 13px;
@@ -3150,7 +3150,7 @@ button.wl-grid-tile:focus-visible {
 
 .wl-wordcloud-split {
   margin-left: 8px;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 11px;
 }
 
@@ -3187,7 +3187,7 @@ button.wl-grid-tile:focus-visible {
   height: 8px;
   min-width: 40px;
   border-radius: 4px;
-  background: var(--dsw-alias-bg-layer-3);
+  background: var(--dsw-alias-bg-layer-2);
   overflow: hidden;
 }
 
@@ -3241,7 +3241,7 @@ button.wl-grid-tile:focus-visible {
   gap: 2px;
   padding: 10px 12px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-lg);
+  border-radius: var(12px);
   background: var(--dsw-alias-bg-layer-1);
   min-width: 0;
 }
@@ -3288,7 +3288,7 @@ button.wl-grid-tile:focus-visible {
   gap: 8px;
   padding: 10px 12px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-lg);
+  border-radius: var(12px);
   background: var(--dsw-alias-bg-layer-1);
   min-width: 0;
 }
@@ -3308,7 +3308,7 @@ button.wl-grid-tile:focus-visible {
   width: 100%;
   padding: 6px 8px;
   border: 0;
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(8px);
   background: transparent;
   color: inherit;
   font: inherit;
@@ -3317,11 +3317,11 @@ button.wl-grid-tile:focus-visible {
 }
 
 .wl-annual-picker-row:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--dsw-alias-bg-layer-1);
 }
 
 .wl-annual-picker-row:focus-visible {
-  outline: 2px solid var(--dsw-alias-border-selected);
+  outline: 2px solid var(--dsw-alias-brand-primary);
   outline-offset: -2px;
 }
 
@@ -3432,7 +3432,7 @@ button.wl-grid-tile:focus-visible {
   gap: 6px;
   padding: 10px 12px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-lg);
+  border-radius: var(12px);
   background: var(--dsw-alias-bg-layer-1);
   min-width: 0;
 }
@@ -3447,7 +3447,7 @@ button.wl-grid-tile:focus-visible {
 
 .wl-foot-block-caption {
   margin: 0;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 12px;
   line-height: 18px;
   overflow-wrap: anywhere;
@@ -3509,7 +3509,7 @@ button.wl-grid-tile:focus-visible {
   flex: none;
   padding: 2px 8px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(8px);
   background: transparent;
   color: var(--dsw-alias-brand-primary);
   font: inherit;
@@ -3519,11 +3519,11 @@ button.wl-grid-tile:focus-visible {
 }
 
 .wl-foot-jump:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--dsw-alias-bg-layer-1);
 }
 
 .wl-foot-jump:focus-visible {
-  outline: 2px solid var(--dsw-alias-border-selected);
+  outline: 2px solid var(--dsw-alias-brand-primary);
   outline-offset: -2px;
 }
 
@@ -3543,7 +3543,7 @@ button.wl-grid-tile:focus-visible {
   align-items: center;
   gap: 6px;
   padding: 2px 8px;
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(8px);
   background: var(--dsw-alias-bg-layer-2);
   font-size: 12px;
   line-height: 18px;
@@ -3626,7 +3626,7 @@ button.wl-grid-tile:focus-visible {
   min-width: 0;
   padding: 8px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-lg);
+  border-radius: var(12px);
   background: var(--dsw-alias-bg-layer-1);
 }
 
@@ -3650,7 +3650,7 @@ button.wl-grid-tile:focus-visible {
   height: 26px;
   padding: 0 8px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(6px);
   background: transparent;
   color: var(--dsw-alias-label-primary);
   font: inherit;
@@ -3660,7 +3660,7 @@ button.wl-grid-tile:focus-visible {
 }
 
 .wl-ai-new:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--dsw-alias-bg-layer-1);
 }
 
 .wl-ai-convs-search {
@@ -3674,7 +3674,7 @@ button.wl-grid-tile:focus-visible {
   height: 28px;
   padding: 0 8px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(6px);
   background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-primary);
   font: inherit;
@@ -3683,7 +3683,7 @@ button.wl-grid-tile:focus-visible {
 }
 
 .wl-ai-convs-input:focus-visible {
-  border-color: var(--dsw-alias-border-selected);
+  border-color: var(--dsw-alias-brand-primary);
 }
 
 .wl-ai-convs-note {
@@ -3692,7 +3692,7 @@ button.wl-grid-tile:focus-visible {
   gap: 4px;
   margin: 0;
   padding: 6px 4px;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 12px;
   line-height: 18px;
 }
@@ -3702,7 +3702,7 @@ button.wl-grid-tile:focus-visible {
 }
 
 .wl-ai-convs-note-detail {
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   word-break: break-word;
 }
 
@@ -3721,15 +3721,15 @@ button.wl-grid-tile:focus-visible {
   gap: 4px;
   min-width: 0;
   padding: 2px 4px;
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(6px);
 }
 
 .wl-ai-conv-row:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--dsw-alias-bg-layer-1);
 }
 
 .wl-ai-conv-row[data-active='true'] {
-  background: var(--dsw-alias-bg-layer-3);
+  background: var(--dsw-alias-bg-layer-2);
 }
 
 .wl-ai-conv-open {
@@ -3763,7 +3763,7 @@ button.wl-grid-tile:focus-visible {
 .wl-ai-conv-sub {
   display: flex;
   gap: 6px;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 11px;
   line-height: 16px;
 }
@@ -3787,9 +3787,9 @@ button.wl-grid-tile:focus-visible {
   min-width: 22px;
   padding: 0 4px;
   border: 0;
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(6px);
   background: transparent;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font: inherit;
   font-size: 12px;
   line-height: 22px;
@@ -3810,8 +3810,8 @@ button.wl-grid-tile:focus-visible {
   min-width: 0;
   height: 24px;
   padding: 0 6px;
-  border: 1px solid var(--dsw-alias-border-selected);
-  border-radius: var(--dsw-radius-sm);
+  border: 1px solid var(--dsw-alias-brand-primary);
+  border-radius: var(6px);
   background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-primary);
   font: inherit;
@@ -3871,7 +3871,7 @@ button.wl-grid-tile:focus-visible {
 
 .wl-ai-subtitle {
   flex: none;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 12px;
   line-height: 18px;
 }
@@ -3897,13 +3897,13 @@ button.wl-grid-tile:focus-visible {
 }
 
 .wl-ai-chip:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--dsw-alias-bg-layer-1);
   color: var(--dsw-alias-label-primary);
 }
 
 .wl-ai-chip[aria-pressed='true'] {
-  border-color: var(--dsw-alias-border-selected);
-  background: var(--dsw-alias-bg-layer-3);
+  border-color: var(--dsw-alias-brand-primary);
+  background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-primary);
 }
 
@@ -3939,7 +3939,7 @@ button.wl-grid-tile:focus-visible {
 .wl-ai-empty-hint {
   margin: 0 auto;
   max-width: 34em;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 12px;
   line-height: 19px;
 }
@@ -3964,7 +3964,7 @@ button.wl-grid-tile:focus-visible {
 }
 
 .wl-ai-msg-who {
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 11px;
   line-height: 16px;
 }
@@ -3977,12 +3977,12 @@ button.wl-grid-tile:focus-visible {
   max-width: 100%;
   padding: 8px 12px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-lg);
+  border-radius: var(12px);
   background: var(--dsw-alias-bg-layer-2);
 }
 
 .wl-ai-msg[data-role='user'] .wl-ai-msg-body {
-  background: var(--dsw-alias-bg-layer-3);
+  background: var(--dsw-alias-bg-layer-2);
 }
 
 .wl-ai-msg[data-status='error'] .wl-ai-msg-body {
@@ -3998,7 +3998,7 @@ button.wl-grid-tile:focus-visible {
 
 .wl-ai-msg-pending {
   margin: 0;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 12px;
   line-height: 18px;
 }
@@ -4033,7 +4033,7 @@ button.wl-grid-tile:focus-visible {
 
 .wl-ai-usage {
   margin: 0;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 11px;
   line-height: 16px;
 }
@@ -4045,9 +4045,9 @@ button.wl-grid-tile:focus-visible {
   height: 22px;
   padding: 0 6px;
   border: 0;
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(6px);
   background: transparent;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font: inherit;
   font-size: 11px;
   line-height: 22px;
@@ -4061,7 +4061,7 @@ button.wl-grid-tile:focus-visible {
 }
 
 .wl-ai-action:hover:not(:disabled) {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--dsw-alias-bg-layer-1);
   color: var(--dsw-alias-label-primary);
 }
 
@@ -4111,14 +4111,14 @@ button.wl-grid-tile:focus-visible {
   gap: 2px;
   padding: 8px 10px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(8px);
   background: var(--dsw-alias-bg-layer-1);
   min-width: 0;
   overflow-x: auto;
 }
 
 .wl-ai-md-code-lang {
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 10px;
   line-height: 14px;
   text-transform: lowercase;
@@ -4127,7 +4127,7 @@ button.wl-grid-tile:focus-visible {
 .wl-ai-md-pre {
   margin: 0;
   color: var(--dsw-alias-label-primary);
-  font-family: var(--dsw-font-family);
+  font-family: var(inherit);
   font-size: 12px;
   line-height: 18px;
   white-space: pre;
@@ -4144,7 +4144,7 @@ button.wl-grid-tile:focus-visible {
 .wl-ai-md-quote {
   margin: 0;
   padding: 2px 0 2px 10px;
-  border-left: 2px solid var(--dsw-alias-border-l4);
+  border-left: 2px solid var(--dsw-alias-border-l2);
   color: var(--dsw-alias-label-secondary);
   white-space: pre-wrap;
 }
@@ -4183,9 +4183,9 @@ button.wl-grid-tile:focus-visible {
 
 .wl-ai-inline-code {
   padding: 0 4px;
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(6px);
   background: var(--dsw-alias-bg-layer-1);
-  font-family: var(--dsw-font-family);
+  font-family: var(inherit);
   font-size: 12px;
 }
 
@@ -4198,7 +4198,7 @@ button.wl-grid-tile:focus-visible {
   min-width: 0;
   padding: 4px 8px;
   border: 1px dashed var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(8px);
   background: transparent;
 }
 
@@ -4228,7 +4228,7 @@ button.wl-grid-tile:focus-visible {
 
 .wl-ai-fold-arrow {
   flex: none;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
 }
 
 .wl-ai-fold-title {
@@ -4238,7 +4238,7 @@ button.wl-grid-tile:focus-visible {
 
 .wl-ai-fold-summary {
   overflow: hidden;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   white-space: nowrap;
   text-overflow: ellipsis;
 }
@@ -4248,7 +4248,7 @@ button.wl-grid-tile:focus-visible {
 }
 
 .wl-ai-reasoning {
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 12px;
   line-height: 19px;
   white-space: pre-wrap;
@@ -4312,12 +4312,12 @@ button.wl-grid-tile:focus-visible {
 
 .wl-ai-tool-state {
   flex: none;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
 }
 
 .wl-ai-tool-args {
   overflow: hidden;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   white-space: nowrap;
   text-overflow: ellipsis;
 }
@@ -4332,7 +4332,7 @@ button.wl-grid-tile:focus-visible {
 
 .wl-ai-tool-label {
   margin: 0;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 11px;
   line-height: 16px;
 }
@@ -4342,10 +4342,10 @@ button.wl-grid-tile:focus-visible {
   margin: 0;
   padding: 6px 8px;
   overflow: auto;
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(6px);
   background: var(--dsw-alias-bg-layer-1);
   color: var(--dsw-alias-label-secondary);
-  font-family: var(--dsw-font-family);
+  font-family: var(inherit);
   font-size: 11px;
   line-height: 17px;
   white-space: pre-wrap;
@@ -4364,7 +4364,7 @@ button.wl-grid-tile:focus-visible {
 .wl-ai-attach {
   max-width: 220px;
   max-height: 160px;
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(8px);
   object-fit: contain;
 }
 
@@ -4382,7 +4382,7 @@ button.wl-grid-tile:focus-visible {
   max-width: 200px;
   padding: 2px 4px 2px 2px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(8px);
   background: var(--dsw-alias-bg-layer-2);
   min-width: 0;
 }
@@ -4391,7 +4391,7 @@ button.wl-grid-tile:focus-visible {
   flex: none;
   width: 28px;
   height: 28px;
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(6px);
   object-fit: cover;
 }
 
@@ -4412,7 +4412,7 @@ button.wl-grid-tile:focus-visible {
   border: 0;
   border-radius: 999px;
   background: transparent;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font: inherit;
   font-size: 12px;
   line-height: 18px;
@@ -4432,7 +4432,7 @@ button.wl-grid-tile:focus-visible {
   gap: 6px;
   padding: 6px 8px 8px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-lg);
+  border-radius: var(12px);
   background: var(--dsw-alias-bg-layer-1);
   min-width: 0;
 }
@@ -4448,7 +4448,7 @@ button.wl-grid-tile:focus-visible {
   height: 24px;
   padding: 0 8px;
   border: 0;
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(6px);
   background: transparent;
   color: var(--dsw-alias-label-secondary);
   font: inherit;
@@ -4458,7 +4458,7 @@ button.wl-grid-tile:focus-visible {
 }
 
 .wl-ai-tool:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--dsw-alias-bg-layer-1);
   color: var(--dsw-alias-label-primary);
 }
 
@@ -4469,7 +4469,7 @@ button.wl-grid-tile:focus-visible {
 
 .wl-ai-toolbar-usage {
   flex: none;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 11px;
   line-height: 16px;
 }
@@ -4488,7 +4488,7 @@ button.wl-grid-tile:focus-visible {
   max-height: 176px;
   padding: 8px 10px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(8px);
   background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-primary);
   font: inherit;
@@ -4499,17 +4499,17 @@ button.wl-grid-tile:focus-visible {
 }
 
 .wl-ai-input:focus-visible {
-  border-color: var(--dsw-alias-border-selected);
+  border-color: var(--dsw-alias-brand-primary);
 }
 
 .wl-ai-send {
   flex: none;
   height: 34px;
   padding: 0 14px;
-  border: 1px solid var(--dsw-alias-button-primary-fill);
-  border-radius: var(--dsw-radius-md);
-  background: var(--dsw-alias-button-primary-fill);
-  color: var(--dsw-alias-label-primary-foreground);
+  border: 1px solid var(--dsw-alias-brand-primary);
+  border-radius: var(8px);
+  background: var(--dsw-alias-brand-primary);
+  color: var(--dsw-alias-bg-base);
   font: inherit;
   font-size: 13px;
   line-height: 32px;
@@ -4518,7 +4518,7 @@ button.wl-grid-tile:focus-visible {
 }
 
 .wl-ai-send:hover:not(:disabled) {
-  background: var(--dsw-alias-button-primary-hover);
+  background: var(--dsw-alias-brand-primary);
 }
 
 .wl-ai-send:disabled {
@@ -4534,7 +4534,7 @@ button.wl-grid-tile:focus-visible {
 
 .wl-ai-hint {
   margin: 0;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 11px;
   line-height: 16px;
 }
@@ -4560,14 +4560,14 @@ button.wl-grid-tile:focus-visible {
   padding: 4px;
   overflow-y: auto;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(8px);
   background: var(--dsw-alias-bg-layer-2);
 }
 
 .wl-ai-mentions-empty {
   margin: 0;
   padding: 4px 6px;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 12px;
   line-height: 18px;
 }
@@ -4579,7 +4579,7 @@ button.wl-grid-tile:focus-visible {
   min-width: 0;
   padding: 3px 6px;
   border: 0;
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(6px);
   background: transparent;
   color: var(--dsw-alias-label-primary);
   font: inherit;
@@ -4590,7 +4590,7 @@ button.wl-grid-tile:focus-visible {
 }
 
 .wl-ai-mention[aria-selected='true'] {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--dsw-alias-bg-layer-1);
 }
 
 .wl-ai-mention-name {
@@ -4602,7 +4602,7 @@ button.wl-grid-tile:focus-visible {
 
 .wl-ai-mention-kind {
   flex: none;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 11px;
 }
 
@@ -4618,7 +4618,7 @@ button.wl-grid-tile:focus-visible {
   width: 5px;
   height: 5px;
   border-radius: 999px;
-  background: var(--dsw-alias-label-tertiary);
+  background: var(--dsw-alias-label-secondary);
   animation: wl-ai-blink 1.2s ease-in-out infinite;
 }
 
@@ -4632,7 +4632,7 @@ button.wl-grid-tile:focus-visible {
 
 .wl-ai-typing-text {
   margin-left: 4px;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 12px;
   line-height: 18px;
 }
@@ -4647,8 +4647,8 @@ button.wl-grid-tile:focus-visible {
   max-height: 46%;
   padding: 10px 12px;
   overflow-y: auto;
-  border: 1px solid var(--dsw-alias-border-selected);
-  border-radius: var(--dsw-radius-lg);
+  border: 1px solid var(--dsw-alias-brand-primary);
+  border-radius: var(12px);
   background: var(--dsw-alias-bg-layer-1);
 }
 
@@ -4668,7 +4668,7 @@ button.wl-grid-tile:focus-visible {
 
 .wl-ai-memory-sub {
   flex: 1 1 auto;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 11px;
   line-height: 16px;
 }
@@ -4682,7 +4682,7 @@ button.wl-grid-tile:focus-visible {
 
 .wl-ai-memory-empty {
   margin: 0;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 12px;
   line-height: 18px;
 }
@@ -4700,7 +4700,7 @@ button.wl-grid-tile:focus-visible {
   min-width: 0;
   padding: 4px 8px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(6px);
   background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-primary);
   font: inherit;
@@ -4759,7 +4759,7 @@ button.wl-grid-tile:focus-visible {
  *   preview  只读的 `<pre>`（WeFlow 的「预览：xxx」那一屏）
  *   edit     可编辑的 `<textarea>`（点开一份就能改）
  *
- * 规矩与别的页一样：只用宿主主题令牌（--dsw-alias-* / --dsw-radius-* / --dsw-font-family），
+ * 规矩与别的页一样：只用宿主主题令牌（--dsw-alias-* / --dsw-radius-* / inherit），
  * 不写字面色值；每个类名都带 `wl-profile-` 前缀，不会撞到宿主或别的页。
  */
 
@@ -4804,7 +4804,7 @@ button.wl-grid-tile:focus-visible {
 
 .wl-profile-subtitle {
   margin: 0;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 12px;
   line-height: 18px;
   overflow-wrap: anywhere;
@@ -4836,7 +4836,7 @@ button.wl-grid-tile:focus-visible {
   padding: 6px 10px;
   border: 1px solid var(--dsw-alias-border-l1);
   border-left: 3px solid var(--dsw-alias-state-success-primary);
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(8px);
   background: var(--dsw-alias-bg-layer-1);
 }
 
@@ -4915,15 +4915,15 @@ button.wl-grid-tile:focus-visible {
 }
 
 .wl-profile-row:focus-visible {
-  outline: 2px solid var(--dsw-alias-border-selected);
+  outline: 2px solid var(--dsw-alias-brand-primary);
   outline-offset: -2px;
 }
 
 /* 选中那一行：与聊天页选中的会话同一套（左侧一道 2px 亮线）。 */
 .wl-profile-row[data-selected='true'],
 .wl-profile-row[data-selected='true']:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
-  box-shadow: inset 2px 0 0 var(--dsw-alias-border-selected);
+  background: var(--dsw-alias-bg-layer-1);
+  box-shadow: inset 2px 0 0 var(--dsw-alias-brand-primary);
 }
 
 .wl-profile-row .wl-foot-block-caption {
@@ -4935,8 +4935,8 @@ button.wl-grid-tile:focus-visible {
   flex: none;
   margin-left: 6px;
   padding: 0 6px;
-  border-radius: var(--dsw-radius-sm);
-  background: var(--dsw-alias-bg-layer-3);
+  border-radius: var(6px);
+  background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-state-warn-primary);
   font-size: 11px;
   line-height: 16px;
@@ -4973,7 +4973,7 @@ button.wl-grid-tile:focus-visible {
   height: 28px;
   padding: 0 8px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(8px);
   background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-primary);
   font: inherit;
@@ -4984,11 +4984,11 @@ button.wl-grid-tile:focus-visible {
 }
 
 .wl-profile-batch-toggle:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--dsw-alias-bg-layer-1);
 }
 
 .wl-profile-batch-toggle:focus-visible {
-  outline: 2px solid var(--dsw-alias-border-selected);
+  outline: 2px solid var(--dsw-alias-brand-primary);
   outline-offset: 1px;
 }
 
@@ -5003,8 +5003,8 @@ button.wl-grid-tile:focus-visible {
   flex: none;
   padding: 0 6px;
   border-radius: 999px;
-  background: var(--dsw-alias-button-primary-fill);
-  color: var(--dsw-alias-label-primary-foreground);
+  background: var(--dsw-alias-brand-primary);
+  color: var(--dsw-alias-bg-base);
   font-size: 11px;
   line-height: 16px;
   font-variant-numeric: tabular-nums;
@@ -5040,7 +5040,7 @@ button.wl-grid-tile:focus-visible {
   gap: 6px;
   min-width: 0;
   padding: 3px 6px;
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(6px);
   color: var(--dsw-alias-label-primary);
   font-size: 13px;
   line-height: 20px;
@@ -5048,12 +5048,12 @@ button.wl-grid-tile:focus-visible {
 }
 
 .wl-profile-batch-item:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--dsw-alias-bg-layer-1);
 }
 
 /* 勾中的那一行淡淡地亮一下：一眼看出「这些会一起生成」。 */
 .wl-profile-batch-item[data-checked='true'] {
-  background: var(--dsw-alias-bg-layer-3);
+  background: var(--dsw-alias-bg-layer-2);
 }
 
 .wl-profile-batch-item input {
@@ -5080,7 +5080,7 @@ button.wl-grid-tile:focus-visible {
   padding: 0 6px;
   border: 1px solid var(--dsw-alias-border-l1);
   border-radius: 999px;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 11px;
   line-height: 16px;
 }
@@ -5180,7 +5180,7 @@ button.wl-grid-tile:focus-visible {
 
 .wl-profile-pane-meta {
   margin: 0;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 12px;
   line-height: 18px;
   font-variant-numeric: tabular-nums;
@@ -5207,7 +5207,7 @@ button.wl-grid-tile:focus-visible {
 }
 
 .wl-profile-danger:hover {
-  background: var(--dsw-alias-bg-layer-3);
+  background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-state-error-primary);
 }
 
@@ -5221,7 +5221,7 @@ button.wl-grid-tile:focus-visible {
   gap: 8px;
   padding: 8px 10px;
   border: 1px solid var(--dsw-alias-state-warn-primary);
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(8px);
   background: var(--dsw-alias-bg-layer-2);
 }
 
@@ -5250,10 +5250,10 @@ button.wl-grid-tile:focus-visible {
   margin: 0;
   padding: 10px 12px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(8px);
   background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-secondary);
-  font-family: var(--dsw-font-family);
+  font-family: var(inherit);
   font-size: 12px;
   line-height: 19px;
   white-space: pre-wrap;
@@ -5269,17 +5269,17 @@ button.wl-grid-tile:focus-visible {
   padding: 10px 12px;
   box-sizing: border-box;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(8px);
   background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-primary);
-  font-family: var(--dsw-font-family);
+  font-family: var(inherit);
   font-size: 12px;
   line-height: 19px;
   resize: vertical;
 }
 
 .wl-profile-editor:focus-visible {
-  outline: 2px solid var(--dsw-alias-border-selected);
+  outline: 2px solid var(--dsw-alias-brand-primary);
   outline-offset: -1px;
 }
 
@@ -5301,7 +5301,7 @@ button.wl-grid-tile:focus-visible {
 }
 /* ── 我的足迹（Task 10 补齐）：概览卡 / 日历热力图 / 那天点开 / 导出这一屏 ──────────
  *
- * 全部只用 --dsw-alias-* 令牌与 --dsw-radius-* / --dsw-font-family；不写字面色值。
+ * 全部只用 --dsw-alias-* 令牌与 --dsw-radius-* / inherit；不写字面色值。
  * 日历的格子是 CSS 画出来的（grid + aspect-ratio），深浅只走 data-level。
  */
 
@@ -5319,7 +5319,7 @@ button.wl-grid-tile:focus-visible {
   min-width: 0;
   padding: 10px 12px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-lg);
+  border-radius: var(12px);
   background: var(--dsw-alias-bg-layer-1);
   color: var(--dsw-alias-label-primary);
   text-align: left;
@@ -5331,16 +5331,16 @@ button.wl-foot-kpi {
 }
 
 button.wl-foot-kpi:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--dsw-alias-bg-layer-1);
 }
 
 button.wl-foot-kpi:focus-visible {
-  outline: 2px solid var(--dsw-alias-border-selected);
+  outline: 2px solid var(--dsw-alias-brand-primary);
   outline-offset: -1px;
 }
 
 .wl-foot-kpi[data-on='true'] {
-  border-color: var(--dsw-alias-border-selected);
+  border-color: var(--dsw-alias-brand-primary);
 }
 
 .wl-foot-kpi-label {
@@ -5358,11 +5358,11 @@ button.wl-foot-kpi:focus-visible {
 }
 
 .wl-foot-kpi-value[data-unknown='true'] {
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
 }
 
 .wl-foot-kpi-note {
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 11px;
   line-height: 16px;
   overflow-wrap: anywhere;
@@ -5392,7 +5392,7 @@ button.wl-foot-kpi:focus-visible {
 
 .wl-foot-cal-month-label {
   flex: 0 0 64px;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 11px;
   line-height: 18px;
   font-variant-numeric: tabular-nums;
@@ -5413,8 +5413,8 @@ button.wl-foot-kpi:focus-visible {
   min-width: 0;
   padding: 0;
   border: 0;
-  border-radius: var(--dsw-radius-sm);
-  background: var(--dsw-alias-bg-layer-3);
+  border-radius: var(6px);
+  background: var(--dsw-alias-bg-layer-2);
 }
 
 .wl-foot-cal-cell[data-away='true'] {
@@ -5451,11 +5451,11 @@ button.wl-foot-cal-cell[data-marked='true'] {
 }
 
 .wl-foot-cal-cell[data-selected='true'] {
-  box-shadow: 0 0 0 2px var(--dsw-alias-border-selected);
+  box-shadow: 0 0 0 2px var(--dsw-alias-brand-primary);
 }
 
 button.wl-foot-cal-cell:focus-visible {
-  outline: 2px solid var(--dsw-alias-border-selected);
+  outline: 2px solid var(--dsw-alias-brand-primary);
   outline-offset: 1px;
 }
 
@@ -5466,8 +5466,8 @@ button.wl-foot-cal-cell:focus-visible {
   gap: 6px;
   min-width: 0;
   padding: 10px 12px;
-  border: 1px solid var(--dsw-alias-border-selected);
-  border-radius: var(--dsw-radius-lg);
+  border: 1px solid var(--dsw-alias-brand-primary);
+  border-radius: var(12px);
   background: var(--dsw-alias-bg-layer-2);
 }
 
@@ -5495,7 +5495,7 @@ button.wl-foot-cal-cell:focus-visible {
 
 .wl-foot-peek-note {
   margin: 0;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 11px;
   line-height: 17px;
   overflow-wrap: anywhere;
@@ -5561,10 +5561,10 @@ button.wl-foot-cal-cell:focus-visible {
   display: block;
   min-width: 0;
   padding: 6px 8px;
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(6px);
   background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-secondary);
-  font-family: var(--dsw-font-family);
+  font-family: var(inherit);
   font-size: 11px;
   line-height: 17px;
   overflow-wrap: anywhere;
@@ -5609,7 +5609,7 @@ button.wl-foot-cal-cell:focus-visible {
 
 .wl-xp-col {
   min-width: 0;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 11px;
   line-height: 20px;
   text-align: left;
@@ -5624,7 +5624,7 @@ button.wl-foot-cal-cell:focus-visible {
   padding: 0 4px;
   border: 0;
   background: transparent;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font: inherit;
   font-size: 11px;
   line-height: 20px;
@@ -5641,7 +5641,7 @@ button.wl-foot-cal-cell:focus-visible {
 }
 
 .wl-xp-col-sort:focus-visible {
-  outline: 2px solid var(--dsw-alias-border-selected);
+  outline: 2px solid var(--dsw-alias-brand-primary);
   outline-offset: -1px;
 }
 
@@ -5661,7 +5661,7 @@ button.wl-foot-cal-cell:focus-visible {
   gap: 6px;
   min-width: 0;
   padding: 2px 4px;
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(6px);
 }
 
 .wl-xp-table-row[data-checked='true'] {
@@ -5683,7 +5683,7 @@ button.wl-foot-cal-cell:focus-visible {
 }
 
 .wl-xp-cell-messages[data-known='false'] {
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
 }
 
 .wl-xp-one {
@@ -5691,7 +5691,7 @@ button.wl-foot-cal-cell:focus-visible {
   height: 22px;
   padding: 0 8px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(6px);
   background: transparent;
   color: var(--dsw-alias-label-secondary);
   font: inherit;
@@ -5700,12 +5700,12 @@ button.wl-foot-cal-cell:focus-visible {
 }
 
 .wl-xp-one:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--dsw-alias-bg-layer-1);
   color: var(--dsw-alias-label-primary);
 }
 
 .wl-xp-one:focus-visible {
-  outline: 2px solid var(--dsw-alias-border-selected);
+  outline: 2px solid var(--dsw-alias-brand-primary);
   outline-offset: -1px;
 }
 
@@ -5718,7 +5718,7 @@ button.wl-foot-cal-cell:focus-visible {
   align-items: center;
   justify-content: center;
   padding: 24px;
-  background: var(--dsw-alias-bg-mask-3);
+  background: var(--dsw-alias-bg-overlay);
 }
 
 .wl-xp-dialog {
@@ -5730,9 +5730,9 @@ button.wl-foot-cal-cell:focus-visible {
   overflow-y: auto;
   padding: 16px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-lg);
+  border-radius: var(12px);
   background: var(--dsw-alias-bg-overlay);
-  box-shadow: 0 12px 32px var(--dsw-alias-bg-mask-3);
+  box-shadow: 0 12px 32px var(--dsw-alias-bg-overlay);
 }
 
 .wl-xp-dialog-head {
@@ -5770,14 +5770,14 @@ button.wl-foot-cal-cell:focus-visible {
 }
 
 .wl-xp-dialog-sub {
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 11px;
   line-height: 16px;
 }
 
 .wl-xp-dialog-note {
   margin: 0;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 11px;
   line-height: 17px;
 }
@@ -5801,7 +5801,7 @@ button.wl-foot-cal-cell:focus-visible {
   min-width: 0;
   padding: 10px 12px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-lg);
+  border-radius: var(12px);
   background: var(--dsw-alias-bg-layer-1);
 }
 
@@ -5836,7 +5836,7 @@ button.wl-foot-cal-cell:focus-visible {
   min-width: 0;
   padding: 6px 8px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(8px);
   background: var(--dsw-alias-bg-layer-2);
 }
 
@@ -5860,7 +5860,7 @@ button.wl-foot-cal-cell:focus-visible {
 }
 
 .wl-xp-schedule-meta {
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 11px;
   line-height: 16px;
   overflow-wrap: anywhere;
@@ -5896,12 +5896,12 @@ button.wl-foot-cal-cell:focus-visible {
   min-width: 0;
   padding: 8px 10px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(8px);
   background: var(--dsw-alias-bg-layer-2);
 }
 
 .wl-bk-list-row[data-picked='true'] {
-  border-color: var(--dsw-alias-border-selected);
+  border-color: var(--dsw-alias-brand-primary);
 }
 
 .wl-bk-list-main {
@@ -5927,8 +5927,8 @@ button.wl-foot-cal-cell:focus-visible {
 }
 
 .wl-bk-list-path {
-  color: var(--dsw-alias-label-tertiary);
-  font-family: var(--dsw-font-family);
+  color: var(--dsw-alias-label-secondary);
+  font-family: var(inherit);
   font-size: 11px;
   line-height: 16px;
   overflow-wrap: anywhere;
@@ -5960,7 +5960,7 @@ button.wl-foot-cal-cell:focus-visible {
 }
 
 .wl-bk-detail-label {
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 11px;
   line-height: 16px;
 }
@@ -6019,7 +6019,7 @@ button.wl-foot-cal-cell:focus-visible {
 }
 
 .wl-res-danger:hover:not(:disabled) {
-  background: var(--dsw-alias-bg-layer-3);
+  background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-state-error-primary);
 }
 
@@ -6048,7 +6048,7 @@ button.wl-foot-cal-cell:focus-visible {
 
 /* 会话清单读不到时那一句：不是失败块（列表本身照常显示），只说明「筛不了」。 */
 .wl-res-filter-note {
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 12px;
   line-height: 18px;
   overflow-wrap: anywhere;
@@ -6087,7 +6087,7 @@ button.wl-foot-cal-cell:focus-visible {
   justify-content: center;
   width: 20px;
   height: 20px;
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(6px);
   background: var(--dsw-alias-bg-overlay);
   cursor: pointer;
 }
@@ -6100,14 +6100,14 @@ button.wl-foot-cal-cell:focus-visible {
 
 /* 勾选的那一块：外圈换成选中色（与查看器里「正看着的那条」同一套令牌，但更实）。 */
 .wl-res-tile[data-marked='true'] {
-  border-color: var(--dsw-alias-border-selected);
-  background: var(--dsw-alias-bg-layer-3);
+  border-color: var(--dsw-alias-brand-primary);
+  background: var(--dsw-alias-bg-layer-2);
 }
 
 /* 批量删之后每条的小字：只在一格上说一句，不重复整段。 */
 .wl-res-outcome {
   margin: 0;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 11px;
   line-height: 16px;
 }
@@ -6132,18 +6132,18 @@ button.wl-foot-cal-cell:focus-visible {
   min-width: 0;
   padding: 4px 8px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(8px);
   background: var(--dsw-alias-bg-layer-1);
 }
 
 .wl-res-row[data-selected='true'] {
-  border-color: var(--dsw-alias-border-selected);
-  box-shadow: 0 0 0 1px var(--dsw-alias-border-selected);
+  border-color: var(--dsw-alias-brand-primary);
+  box-shadow: 0 0 0 1px var(--dsw-alias-brand-primary);
 }
 
 .wl-res-row[data-marked='true'] {
-  border-color: var(--dsw-alias-border-selected);
-  background: var(--dsw-alias-bg-layer-3);
+  border-color: var(--dsw-alias-brand-primary);
+  background: var(--dsw-alias-bg-layer-2);
 }
 
 .wl-res-row-open {
@@ -6165,9 +6165,9 @@ button.wl-foot-cal-cell:focus-visible {
   flex: none;
   width: 48px;
   height: 48px;
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(6px);
   object-fit: cover;
-  background: var(--dsw-alias-bg-layer-3);
+  background: var(--dsw-alias-bg-layer-2);
 }
 
 /* 列表里的视频缩略图沿用 `.wl-res-placeholder` 的底与播放符，只是尺寸跟着行高走。 */
@@ -6195,7 +6195,7 @@ button.wl-foot-cal-cell:focus-visible {
 }
 
 .wl-res-row-sub {
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 11px;
   line-height: 16px;
   font-variant-numeric: tabular-nums;
@@ -6259,7 +6259,7 @@ button.wl-foot-cal-cell:focus-visible {
   padding: 10px;
   overflow-y: auto;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-lg);
+  border-radius: var(12px);
   background: var(--dsw-alias-bg-layer-1);
 }
 
@@ -6297,12 +6297,12 @@ button.wl-foot-cal-cell:focus-visible {
 }
 
 .wl-sns-chip-button:hover:not(:disabled) {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--dsw-alias-bg-layer-1);
   color: var(--dsw-alias-label-primary);
 }
 
 .wl-sns-chip-button:focus-visible {
-  outline: 2px solid var(--dsw-alias-border-selected);
+  outline: 2px solid var(--dsw-alias-brand-primary);
   outline-offset: 1px;
 }
 
@@ -6327,7 +6327,7 @@ button.wl-foot-cal-cell:focus-visible {
 
 .wl-sns-filter-label {
   margin: 0;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 11px;
   font-weight: 600;
   line-height: 16px;
@@ -6344,7 +6344,7 @@ button.wl-foot-cal-cell:focus-visible {
 }
 
 .wl-sns-filter-summary {
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 11px;
   line-height: 16px;
   font-variant-numeric: tabular-nums;
@@ -6370,7 +6370,7 @@ button.wl-foot-cal-cell:focus-visible {
 
 .wl-sns-filter-note {
   margin: 0;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 12px;
   line-height: 18px;
   overflow-wrap: anywhere;
@@ -6387,15 +6387,15 @@ button.wl-foot-cal-cell:focus-visible {
   gap: 6px;
   min-width: 0;
   padding: 2px 4px;
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(8px);
 }
 
 .wl-sns-person:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--dsw-alias-bg-layer-1);
 }
 
 .wl-sns-person[data-checked='true'] {
-  background: var(--dsw-alias-bg-layer-3);
+  background: var(--dsw-alias-bg-layer-2);
 }
 
 .wl-sns-person-check {
@@ -6407,7 +6407,7 @@ button.wl-foot-cal-cell:focus-visible {
   height: 16px;
   padding: 0;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(6px);
   background: transparent;
   color: var(--dsw-alias-label-primary);
   font: inherit;
@@ -6418,12 +6418,12 @@ button.wl-foot-cal-cell:focus-visible {
 
 .wl-sns-person-check[aria-pressed='true'] {
   border-color: transparent;
-  background: var(--dsw-alias-button-primary-fill);
+  background: var(--dsw-alias-brand-primary);
 }
 
 .wl-sns-person-check:focus-visible,
 .wl-sns-person-main:focus-visible {
-  outline: 2px solid var(--dsw-alias-border-selected);
+  outline: 2px solid var(--dsw-alias-brand-primary);
   outline-offset: 1px;
 }
 
@@ -6439,7 +6439,7 @@ button.wl-foot-cal-cell:focus-visible {
   min-width: 0;
   padding: 2px;
   border: 0;
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(6px);
   background: transparent;
   color: inherit;
   font: inherit;
@@ -6466,7 +6466,7 @@ button.wl-foot-cal-cell:focus-visible {
   flex: none;
   max-width: 96px;
   overflow: hidden;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 10px;
   line-height: 16px;
   text-overflow: ellipsis;
@@ -6499,7 +6499,7 @@ button.wl-foot-cal-cell:focus-visible {
   gap: 4px;
   min-width: 0;
   padding: 4px 8px;
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(6px);
   background: var(--dsw-alias-bg-layer-2);
 }
 
@@ -6561,7 +6561,7 @@ button.wl-foot-cal-cell:focus-visible {
 }
 
 .wl-contact-letter-count {
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 10px;
   font-weight: 400;
   font-variant-numeric: tabular-nums;
@@ -6603,7 +6603,7 @@ button.wl-foot-cal-cell:focus-visible {
 .wl-contact-hero-sub {
   margin: 0;
   overflow: hidden;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 12px;
   line-height: 18px;
   text-overflow: ellipsis;
@@ -6617,13 +6617,13 @@ button.wl-foot-cal-cell:focus-visible {
   gap: 8px;
   padding: 6px 10px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-md);
-  background: var(--dsw-alias-bg-layer-3);
+  border-radius: var(8px);
+  background: var(--dsw-alias-bg-layer-2);
   box-sizing: border-box;
 }
 
 .wl-contact-search:focus-within {
-  border-color: var(--dsw-alias-border-selected);
+  border-color: var(--dsw-alias-brand-primary);
   background: var(--dsw-alias-bg-layer-2);
 }
 /* ── 聊天分析页 · 对齐 WeFlow（Task 8）──────────────────────────────────
@@ -6653,7 +6653,7 @@ button.wl-foot-cal-cell:focus-visible {
   min-width: 0;
   padding: 10px 12px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(8px);
   background: var(--dsw-alias-bg-layer-2);
 }
 
@@ -6669,7 +6669,7 @@ button.wl-foot-cal-cell:focus-visible {
 /* 「不知道」那一格（`total: null`）：数字位置画「—」，颜色退一档——
  * 它看起来必须与「0」不一样，否则用户会以为这段时间真的没人说话。 */
 .wl-analytics-stat[data-tone='unknown'] .wl-analytics-stat-value {
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
 }
 
 .wl-analytics-stat-label {
@@ -6701,7 +6701,7 @@ button.wl-foot-cal-cell:focus-visible {
   height: 14px;
   overflow: hidden;
   border-radius: 999px;
-  background: var(--dsw-alias-bg-layer-3);
+  background: var(--dsw-alias-bg-layer-2);
 }
 
 .wl-analytics-ratio-mine {
@@ -6710,7 +6710,7 @@ button.wl-foot-cal-cell:focus-visible {
 }
 
 .wl-analytics-ratio-theirs {
-  background: var(--dsw-alias-border-l4);
+  background: var(--dsw-alias-border-l2);
   transition: width 160ms ease;
 }
 
@@ -6732,7 +6732,7 @@ button.wl-foot-cal-cell:focus-visible {
   height: 8px;
   margin-right: 6px;
   border-radius: 2px;
-  background: var(--dsw-alias-border-l4);
+  background: var(--dsw-alias-border-l2);
   vertical-align: baseline;
 }
 
@@ -6779,7 +6779,7 @@ button.wl-foot-cal-cell:focus-visible {
   min-width: 0;
   padding: 10px 12px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(8px);
   background: var(--dsw-alias-bg-layer-2);
 }
 
@@ -6794,7 +6794,7 @@ button.wl-foot-cal-cell:focus-visible {
 
 /* 「不知道」的那一格（`total: null` / 这一版没有这份分桶）：退一档色，一眼与真数字分开。 */
 .wl-annual-highlight[data-tone='unknown'] .wl-annual-highlight-value {
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
 }
 
 .wl-annual-highlight-label {
@@ -6804,7 +6804,7 @@ button.wl-foot-cal-cell:focus-visible {
 }
 
 .wl-annual-highlight-hint {
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 11px;
   line-height: 16px;
   font-variant-numeric: tabular-nums;
@@ -6852,7 +6852,7 @@ button.wl-foot-cal-cell:focus-visible {
   height: 8px;
   overflow: hidden;
   border-radius: 999px;
-  background: var(--dsw-alias-bg-layer-3);
+  background: var(--dsw-alias-bg-layer-2);
 }
 
 .wl-annual-hours-fill {
@@ -6880,7 +6880,7 @@ button.wl-foot-cal-cell:focus-visible {
 /* ── 数据库备份页（Task 12 复原）：那句话 / 创建 / 备份列表 / 载入 / 任务 ─────────────
  *
  * 这一块曾被并行的 agent 覆盖掉（`wl-bk-` 只剩 14 处，页面用到的 30 个全没了），
- * 这里按页面重新补全。只用 `--dsw-alias-*` 令牌与 `--dsw-radius-*` / `--dsw-font-family`，
+ * 这里按页面重新补全。只用 `--dsw-alias-*` 令牌与 `--dsw-radius-*` / `inherit`，
  * 不写字面色值；「那句话」用警告色，任何时候都在。
  */
 
@@ -6917,7 +6917,7 @@ button.wl-foot-cal-cell:focus-visible {
   min-width: 0;
   padding: 10px 12px;
   border: 1px solid var(--dsw-alias-state-warn-primary);
-  border-radius: var(--dsw-radius-lg);
+  border-radius: var(12px);
   background: var(--dsw-alias-bg-layer-1);
 }
 
@@ -6944,7 +6944,7 @@ button.wl-foot-cal-cell:focus-visible {
   min-width: 0;
   padding: 10px 12px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-lg);
+  border-radius: var(12px);
   background: var(--dsw-alias-bg-layer-1);
 }
 
@@ -7002,8 +7002,8 @@ button.wl-foot-cal-cell:focus-visible {
   gap: 4px;
   min-width: 0;
   padding: 8px 10px;
-  border: 1px solid var(--dsw-alias-border-selected);
-  border-radius: var(--dsw-radius-md);
+  border: 1px solid var(--dsw-alias-brand-primary);
+  border-radius: var(8px);
   background: var(--dsw-alias-bg-layer-2);
 }
 
@@ -7018,8 +7018,8 @@ button.wl-foot-cal-cell:focus-visible {
 
 .wl-bk-summary-path {
   margin: 0;
-  color: var(--dsw-alias-label-tertiary);
-  font-family: var(--dsw-font-family);
+  color: var(--dsw-alias-label-secondary);
+  font-family: var(inherit);
   font-size: 11px;
   line-height: 16px;
   overflow-wrap: anywhere;
@@ -7029,7 +7029,7 @@ button.wl-foot-cal-cell:focus-visible {
 .wl-bk-summary-warn {
   margin: 0;
   padding: 6px 8px;
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(6px);
   background: var(--dsw-alias-bg-layer-1);
   color: var(--dsw-alias-state-warn-primary);
   font-size: 11px;
@@ -7044,7 +7044,7 @@ button.wl-foot-cal-cell:focus-visible {
   min-width: 0;
   padding: 8px 10px;
   border: 1px solid var(--dsw-alias-state-warn-primary);
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(8px);
   background: var(--dsw-alias-bg-layer-2);
 }
 
@@ -7074,7 +7074,7 @@ button.wl-foot-cal-cell:focus-visible {
   min-width: 0;
   padding: 8px 10px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(8px);
   background: var(--dsw-alias-bg-layer-2);
 }
 
@@ -7114,8 +7114,8 @@ button.wl-foot-cal-cell:focus-visible {
 .wl-bk-task-bar {
   height: 4px;
   min-width: 0;
-  border-radius: var(--dsw-radius-sm);
-  background: var(--dsw-alias-bg-layer-3);
+  border-radius: var(6px);
+  background: var(--dsw-alias-bg-layer-2);
   overflow: hidden;
 }
 
@@ -7143,7 +7143,7 @@ button.wl-foot-cal-cell:focus-visible {
 
 .wl-bk-task-hint {
   margin: 0;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 11px;
   line-height: 17px;
   overflow-wrap: anywhere;
@@ -7200,7 +7200,7 @@ button.wl-foot-cal-cell:focus-visible {
   gap: 6px;
   min-width: 0;
   padding: 2px 4px;
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(6px);
 }
 
 .wl-xp-pick[data-checked='true'] {
@@ -7223,7 +7223,7 @@ button.wl-foot-cal-cell:focus-visible {
 }
 
 .wl-xp-pick-main:focus-visible {
-  outline: 2px solid var(--dsw-alias-border-selected);
+  outline: 2px solid var(--dsw-alias-brand-primary);
   outline-offset: -1px;
 }
 
@@ -7247,8 +7247,8 @@ button.wl-foot-cal-cell:focus-visible {
 .wl-xp-pick-tag {
   flex: none;
   padding: 0 4px;
-  border-radius: var(--dsw-radius-sm);
-  background: var(--dsw-alias-bg-layer-3);
+  border-radius: var(6px);
+  background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-secondary);
   font-size: 11px;
   line-height: 16px;
@@ -7258,7 +7258,7 @@ button.wl-foot-cal-cell:focus-visible {
   flex: 0 1 auto;
   max-width: 40%;
   overflow: hidden;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 11px;
   line-height: 16px;
   text-overflow: ellipsis;
@@ -7280,7 +7280,7 @@ button.wl-foot-cal-cell:focus-visible {
   min-width: 0;
   padding: 10px 12px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-lg);
+  border-radius: var(12px);
   background: var(--dsw-alias-bg-layer-1);
 }
 
@@ -7325,7 +7325,7 @@ button.wl-foot-cal-cell:focus-visible {
 }
 
 .wl-xp-unsupported {
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   cursor: not-allowed;
 }
 
@@ -7354,7 +7354,7 @@ button.wl-foot-cal-cell:focus-visible {
 .wl-xp-preview {
   flex: 1 1 160px;
   min-width: 0;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 11px;
   line-height: 17px;
   overflow-wrap: anywhere;
@@ -7362,7 +7362,7 @@ button.wl-foot-cal-cell:focus-visible {
 
 .wl-xp-note {
   margin: 0;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 11px;
   line-height: 17px;
   overflow-wrap: anywhere;
@@ -7392,7 +7392,7 @@ button.wl-foot-cal-cell:focus-visible {
   min-width: 0;
   padding: 8px 10px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(8px);
   background: var(--dsw-alias-bg-layer-2);
 }
 
@@ -7432,8 +7432,8 @@ button.wl-foot-cal-cell:focus-visible {
 .wl-xp-task-bar {
   height: 4px;
   min-width: 0;
-  border-radius: var(--dsw-radius-sm);
-  background: var(--dsw-alias-bg-layer-3);
+  border-radius: var(6px);
+  background: var(--dsw-alias-bg-layer-2);
   overflow: hidden;
 }
 
@@ -7446,7 +7446,7 @@ button.wl-foot-cal-cell:focus-visible {
 .wl-xp-task-current,
 .wl-xp-task-hint {
   margin: 0;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 11px;
   line-height: 17px;
   overflow-wrap: anywhere;
@@ -7508,8 +7508,8 @@ button.wl-foot-cal-cell:focus-visible {
 .wl-xp-root {
   flex: 1 1 200px;
   min-width: 0;
-  color: var(--dsw-alias-label-tertiary);
-  font-family: var(--dsw-font-family);
+  color: var(--dsw-alias-label-secondary);
+  font-family: var(inherit);
   font-size: 11px;
   line-height: 17px;
   overflow-wrap: anywhere;
@@ -7525,7 +7525,7 @@ button.wl-foot-cal-cell:focus-visible {
 .wl-foot-calendar .wl-foot-block-caption,
 .wl-foot-save .wl-foot-block-caption {
   margin: 0;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 11px;
   line-height: 17px;
   overflow-wrap: anywhere;
@@ -7541,8 +7541,8 @@ button.wl-foot-cal-cell:focus-visible {
 /* 用户画像：左列选中那一行。与 .wl-profile-row[data-selected] 同一套观感，
    页面用的是类名开关而不是 data 属性，所以两条都要有。 */
 .wl-profile-row-on {
-  background: var(--dsw-alias-interactive-bg-hover);
-  box-shadow: inset 2px 0 0 var(--dsw-alias-border-selected);
+  background: var(--dsw-alias-bg-layer-1);
+  box-shadow: inset 2px 0 0 var(--dsw-alias-brand-primary);
 }
 
 /* 聊天分析页那几块的**容器**各一条规则（与 `-list` / `-row` 分开写）：
