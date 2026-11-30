@@ -6,6 +6,10 @@
 // 曾经被改成「左侧竖向导航（WeFlow 版式）」，那是错的：用户要的是顶栏 6 项 + 底栏 5 项，
 // 内容区占满中间。`'all'` 仍然保留给「不分区、一把列出全部 11 项」的调用方（调试用），
 // 但面板本身只用 `'top'` / `'bottom'` 两栏。
+//
+// **两栏都水平居中**（用户第二轮反馈第 2 条）：导航条本来靠左排，现在由它自己
+// `justify-content: center` 居中，外壳只负责给它一条够宽的位置。这样即使某一侧
+// （顶栏左侧的收起按钮、底栏右侧的状态灯）宽度不对称，导航也是相对**整条栏**居中的。
 import { h } from '../react.js'
 import { pagesOf } from './pages.js'
 
@@ -36,6 +40,8 @@ export function Nav({ zone, active, onSelect }) {
     role: 'tablist',
     'aria-label': zone === 'bottom' ? '算数据与产出' : '看微信',
     'aria-orientation': 'horizontal',
+    // 「居中」是导航自己的属性（见文件头末段）：样式里 `.wl-nav { justify-content: center }`。
+    'data-zone': zone,
     onKeyDown,
   }, pages.map((page) => h('button', {
     key: page.id,

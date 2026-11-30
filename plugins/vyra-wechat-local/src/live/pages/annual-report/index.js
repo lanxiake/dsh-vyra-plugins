@@ -1,4 +1,4 @@
-﻿// 年度报告页（`annual-report`）：选一年 → 一屏数字；或选一个人 → 我和 TA 的一年。
+// 年度报告页（`annual-report`）：选一年 → 一屏数字；或选一个人 → 我和 TA 的一年。
 //
 // ## 结构
 //
@@ -34,7 +34,7 @@ import { dualSummary, pageStage, yearOptions } from '../../../../lib/live/report
 import * as api from '../../api.js'
 import { describeFailure, EmptyState, FailureReport } from '../../report.js'
 import { settle, useRefState } from '../../state.js'
-import { AccountBar, useAccount } from '../../components/account-bar.js'
+import { useAccount } from '../../components/account-bar.js'
 import { useConversations, useResetOnAccount } from '../../components/conversation-list.js'
 import { Avatar, displayName } from '../../components/conversation-rows.js'
 import { AnnualBody, DualBody, ANNUAL_TEST_HOOKS } from '../../components/annual-blocks.js'
@@ -328,12 +328,7 @@ export function Component() {
     : h(AnnualBody, { view: state.view, onExport: () => void doExport(), busy: exportState.busy })
 
   return h('div', { className: 'wl-annual', 'data-stage': stage, 'data-kind': state.kind },
-    h(AccountBar, {
-      accounts: account.accounts,
-      active,
-      error: account.status === 'error' ? (account.error?.message ?? String(account.error)) : null,
-      onPick: account.pick,
-    }),
+    // 第二轮反馈第 8 条：**不画账号行**（换号只在顶栏右上角）；账号读不到仍由 `stage` 说。
     active
       ? h('div', { className: 'wl-res-toolbar wl-annual-toolbar' },
         h(YearPicker, {

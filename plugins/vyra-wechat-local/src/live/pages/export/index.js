@@ -61,7 +61,7 @@ export const FORMAT_CHOICES = Object.freeze([
 import { CONTACT_TYPE_LABELS, CONTACT_TYPES } from '../../../../lib/live/contacts.js'
 import { PRESET_LABELS, resolveRange } from '../../../../lib/live/time-range.js'
 import { rangeLine } from '../../../../lib/live/footprint.js'
-import { AccountBar, useAccount } from '../../components/account-bar.js'
+import { useAccount } from '../../components/account-bar.js'
 import { Avatar } from '../../components/conversation-rows.js'
 import { useResetOnAccount } from '../../components/conversation-list.js'
 import { TimeRangePicker } from '../../components/resources-grid.js'
@@ -1560,12 +1560,8 @@ export function Component() {
   }
 
   return h('div', { className: 'wl-xp', 'data-stage': stage, 'data-source': page.source },
-    h(AccountBar, {
-      accounts: Array.isArray(account.accounts) ? account.accounts : [],
-      active,
-      error: account.status === 'error' ? (account.error?.message ?? String(account.error)) : null,
-      onPick: pickAccountOf,
-    }),
+    // 第二轮反馈第 8 条：**不画账号行**（换号只在顶栏右上角）。`accountError` 走
+    // `exportStage()` 的 `error`，由正文里的失败块说。
     // 预览自己失败时单独说：它不该把整个页面变成失败块（会话列表还好好的）。
     preview.status === 'error'
       ? h(FailureReport, { error: preview.error, onRetry: () => setPreview({ ...INITIAL_PREVIEW, talker: previewTalker }) })

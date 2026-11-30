@@ -115,8 +115,18 @@ function shapeOf(shape) {
  * @param {string} [props.className] 追加类名
  * @param {string} [props.title] 悬停提示（调用方按需给）
  */
-export function Avatar({ src, name, size = DEFAULT_SIZE, shape = 'rounded', lazy = true, loading = false, className = '', title }) {
-  const url = typeof src === 'string' ? src.trim() : ''
+export function Avatar({ src, talker, account, name, size = DEFAULT_SIZE, shape = 'rounded', lazy = true, loading = false, className = '', title }) {
+  // `src` 与 `talker` 两种给法都认。
+  //
+  // **为什么必须两种都认**：会话列表一直按 `h(Avatar, { talker, account, name })` 调用
+  // （`conversation-rows` 的老签名就是 `{ name, talker }`），而这里过去只读 `src`。
+  // 传进来的 `talker` 被静默丢掉 → `src` 为空 → 每一行都退化成名字首字。
+  // 真机上「会话列表只显示名字第一个字」就是这么来的，而且所有冒烟都绿，
+  // 因为它们只看有没有头像节点，不看它到底是不是一张图。
+  //
+  // 显式给了 `src` 就以 `src` 为准（调用方可能已经算好，或被测试替换成桩）。
+  const explicit = typeof src === 'string' ? src.trim() : ''
+  const url = explicit || (talker ? avatarUrl({ account, talker }) : '')
   // 进来时就知道「这个 URL 失败过 / 加载过」：都不用等 `<img>` 的事件。
   const cached = useMemo(() => (url ? loadedUrls.has(url) : false), [url])
   const knownBad = useMemo(() => (url ? failedUrls.has(url) : false), [url])

@@ -12,6 +12,7 @@
 //    假装停了。
 import { h, useState } from '../../react.js'
 import { Avatar } from '../../components/avatar.js'
+import { Icon } from '../../components/icon.js'
 import { MENTION_KIND_LABELS } from './mentions.js'
 import { durationLabel, tokenLabel } from './usage.js'
 
@@ -175,7 +176,7 @@ export function Composer({
           'data-action': 'stop',
           title: '停下这一轮',
           onClick: () => onStop?.(),
-        }, '■ 停止生成')
+        }, h(Icon, { name: 'Square', size: 15 }), h('span', null, '停止生成'))
         : h('button', {
           type: 'button',
           className: 'wl-ai-send',
@@ -183,6 +184,6 @@ export function Composer({
           disabled: !canSend,
           title: canSend ? '发送（Enter）' : '先说点什么，或者挂一张图',
           onClick: () => onSend?.(),
-        }, '⇧ 发送')),
-    h('p', { className: 'wl-ai-hint' }, 'Enter 发送 · Shift+Enter 换行 · @ 提及好友或群')) 
+        }, h(Icon, { name: 'Send', size: 15 }), h('span', null, '发送'))),
+    h('p', { className: 'wl-ai-hint' }, 'Enter 发送 · Shift+Enter 换行 · @ 提及好友或群'))
 }

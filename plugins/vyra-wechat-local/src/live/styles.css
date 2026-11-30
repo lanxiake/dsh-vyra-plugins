@@ -791,6 +791,97 @@
   min-height: 0;
 }
 
+/* 图标（`components/icon.js`）：lucide 的路径，尺寸走组件的 `size` 属性。
+ *
+ * 颜色继承当前文字色（`currentColor`）——按钮的禁用态、悬停态都能自动跟着变，
+ * 不需要为每个色再写一条规则。`flex: none` 免得它被 flex 容器压扁。 */
+.wl-icon {
+  display: inline-block;
+  flex: none;
+  vertical-align: middle;
+  color: inherit;
+}
+
+/* 转圈：`Loader2` 这类「正在做」的图标。减少动效偏好下不转（宿主的既有约定）。 */
+.wl-spin {
+  animation: wl-spin 1s linear infinite;
+}
+
+@keyframes wl-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wl-spin {
+    animation: none;
+  }
+}
+
+/* 「一个人」的唯一画法（`components/person-row.js`）：头像 + 名称（+ 副标题 / 右侧附加）。
+ *
+ * 会话行、通讯录、画像、批量生成、@ 提及、朋友圈都用它，所以尺寸与间距只在**这里**定义
+ * ——以前每一处各写一套（有的 32、有的 36，头像取法也不一样），看起来就不像一个产品。
+ * 名字过长省略号；副标题小一号；悬停/选中态与 `.wl-row` 同一套令牌。 */
+.wl-person {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 4px 6px;
+  border-radius: 8px;
+}
+
+.wl-person:hover {
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.wl-person[data-selected='true'] {
+  background: var(--dsw-alias-bg-layer-2);
+  box-shadow: inset 2px 0 0 var(--dsw-alias-brand-primary);
+}
+
+.wl-person-avatar {
+  flex: none;
+}
+
+.wl-person-main {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.wl-person-name {
+  overflow: hidden;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wl-person-sub {
+  overflow: hidden;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wl-person-trailing {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+  line-height: 16px;
+}
+
 /* 头像（`components/avatar.js`）：**全站唯一的那个方块**。
  *
  * 尺寸由组件用内联 `--wl-avatar-size` 给（`size` 参数），这里只管观感：
@@ -4054,6 +4145,9 @@ button.wl-grid-tile:focus-visible {
 }
 
 .wl-ai-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   height: 26px;
   padding: 0 10px;
   border: 1px solid var(--dsw-alias-border-l1);
@@ -4673,6 +4767,10 @@ button.wl-grid-tile:focus-visible {
 }
 
 .wl-ai-send {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
   flex: none;
   height: 34px;
   padding: 0 14px;

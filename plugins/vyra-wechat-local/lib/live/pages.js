@@ -19,10 +19,14 @@
 /**
  * 顶栏（看微信）在前，底栏（算数据、产出文件）在后；`order` 决定各自栏内的先后。
  * `id` 也用作设计文档 §5 里的路由名（如 `/profile`）。
+ *
+ * **聊天排第一**（用户第二轮反馈第 3 条：「用户画像和聊天位置换一下，默认进入聊天界面」）：
+ * 打开面板最常做的是看聊天，画像是要专门去生成/编辑的东西，放在第二位。
+ * `DEFAULT_PAGE` 跟着「排在最前的顶页面」走，所以这一处换序同时决定了缺省页。
  */
 export const PAGES = [
-  { id: 'profile', zone: 'top', order: 10, label: '用户画像' },
-  { id: 'chat', zone: 'top', order: 20, label: '聊天' },
+  { id: 'chat', zone: 'top', order: 10, label: '聊天' },
+  { id: 'profile', zone: 'top', order: 20, label: '用户画像' },
   { id: 'ai', zone: 'top', order: 30, label: 'AI Agent' },
   { id: 'sns', zone: 'top', order: 40, label: '朋友圈' },
   { id: 'contacts', zone: 'top', order: 50, label: '通讯录' },
@@ -34,7 +38,7 @@ export const PAGES = [
   { id: 'backup', zone: 'bottom', order: 50, label: '数据库备份' },
 ]
 
-/** 缺省页：`PAGES` 里排在最前的顶页面（当前是用户画像）。 */
+/** 缺省页：`PAGES` 里排在最前的顶页面（当前是聊天）。 */
 export const DEFAULT_PAGE = [...PAGES]
   .filter((page) => page.zone === 'top')
   .sort((a, b) => a.order - b.order)[0].id
@@ -45,7 +49,7 @@ export const PAGE_IDS = PAGES.map((page) => page.id)
 // ---------------------------------------------------------------------------
 // 「新开了哪些页面」——给没配过 `/profile` 的宿主用的那一栏
 //
-// 面板的缺省页是 `DEFAULT_PAGE`（用户画像）。用户从设置页点「去用户画像」时，宿主要能把
+// 面板的缺省页是 `DEFAULT_PAGE`（聊天）。用户从设置页点「去用户画像」时，宿主要能把
 // 面板**停在那一页**；但宿主的句柄 `/profile` 是给旧的「用户画像」插件留的，**新装的人
 // 没有它**（点了会落到「找不到这一页」）。所以下面这一小段会话内存里记下「本次要停在
 // 哪一页」：面板挂载时取走一次（`shell/app.js` 的 `takeRequestedPage`），取走即清。

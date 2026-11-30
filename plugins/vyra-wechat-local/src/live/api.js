@@ -207,11 +207,17 @@ export function snsTimeline(account, { usernames, keyword, since, until, limit, 
  */
 export async function snsUsernames(account, { signal } = {}) {
   const view = await liveRpc('sns.usernames', { account }, { signal })
-  if (!view || typeof view !== 'object' || !Array.isArray(view.usernames)) {
-    // `ok:true` 却没有数组：认不出的形状，**不是**「没有人发过朋友圈」。
-    throw new Error(`朋友圈发布者不是 { usernames: [] }：${JSON.stringify(view)?.slice(0, 200)}`)
+  // 侧车实际返回的是**裸数组**（`[{username, name, posts}, …]`），不是 `{ usernames: [...] }`。
+  // 原来只认后者，于是真机上一直报「读不到好友名单：朋友圈发布者不是 { usernames: [] }：[…]」，
+  // 明明拿到了 788 个发布者却一个都不显示。两种形状都收，别的地方按同样口径处理。
+  const list = Array.isArray(view)
+    ? view
+    : (view && typeof view === 'object' && Array.isArray(view.usernames) ? view.usernames : null)
+  if (!list) {
+    // `ok:true` 却两种形状都不是：认不出的形状，**不是**「没有人发过朋友圈」。
+    throw new Error(`朋友圈发布者既不是数组也不是 { usernames: [] }：${JSON.stringify(view)?.slice(0, 200)}`)
   }
-  return view.usernames.filter((row) => row && typeof row === 'object')
+  return list.filter((row) => row && typeof row === 'object')
 }
 
 /**

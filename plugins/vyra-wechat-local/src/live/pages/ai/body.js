@@ -7,6 +7,7 @@
 // 这个文件同时放它要用的那两个纯函数：**只被它用**的东西留在这里，免得 `body.js` 反过来
 // import `index.js`（`index.js` 要 import 它）——那样会绕成环。
 import { h } from '../../react.js'
+import { Icon } from '../../components/icon.js'
 import { FailureReport } from '../../report.js'
 import { Composer } from './composer.js'
 import { ConversationList } from './conversations.js'
@@ -118,6 +119,8 @@ export function AgentBody({
           h('strong', { className: 'wl-ai-title' }, conversation?.title || '新对话'),
           chips.length > 0 ? h('span', { className: 'wl-ai-subtitle' }, chips.join(' · ')) : null),
         h('div', { className: 'wl-ai-topbar-actions' },
+          // 图标与文字并排（`components/icon.js` 的 lucide 图形）：光一个字的按钮读不出
+          // 「记忆」还是「历史」，光一个图标又要猜——两者都给，用户第 5 条要的就是这个。
           h('button', {
             type: 'button',
             className: 'wl-ai-chip',
@@ -125,14 +128,14 @@ export function AgentBody({
             'aria-pressed': memoryOpen ? 'true' : 'false',
             title: '这份账号的长期记忆（你自己写的几句话）',
             onClick: () => (memoryOpen ? onCloseMemory?.() : onOpenMemory?.()),
-          }, '记忆'),
+          }, h(Icon, { name: 'Brain', size: 14 }), h('span', null, '记忆')),
           h('button', {
             type: 'button',
             className: 'wl-ai-chip',
             'data-action': 'new-conversation-top',
             title: '开一份新的对话',
             onClick: () => onNewConversation?.(),
-          }, '＋ 新对话'))),
+          }, h(Icon, { name: 'Plus', size: 14 }), h('span', null, '新对话')))),
       memoryOpen
         ? h(MemoryPanel, {
           memory,

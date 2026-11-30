@@ -859,14 +859,38 @@ async function openConversation(shown, talker, expectText) {
   })
   const tree = await openConversation(shown, 'wxid_a', '在吗')
 
-  // 工具条：搜索按钮 + 日期输入 + 「跳过去」。
+  // 工具条：**只有**「搜索」按钮。
+  //
+  // 用户第 2 条：「跳到 / 年-月-日 / 跳过去」这三个控件在没有这功能（WeFlow 那个位置也没有），
+  // 顶栏上不该常驻——它们搬进了头部「日历」图标点开的那一条。所以这里反过来断言：
+  // 工具条上**不再**有日期输入，而日期输入仍然存在于页面里（日历那条栏一开就有）。
+  //
   // 用 `walk`（会真的求值函数组件）而不是 `elements`：`elements` 对函数组件是**整块原样返回**、
   // 不展开，深层组件（工具条 / 输入框 / 语音）的 props 根本看不到——拿它断言等于没测。
   const searchToggle = walk(tree, (node) => node.props?.['data-action'] === 'toggle-search')[0]
   assert.ok(searchToggle, '工具条上要有「搜索」按钮')
-  const dateInput = walk(tree, (node) => node.props?.type === 'date')[0]
-  assert.ok(dateInput, '工具条上要有日期输入（跳日期）')
+  assert.equal(
+    walk(tree, (node) => node.props?.type === 'date').length,
+    0,
+    '工具条上不该再有日期输入（用户第 2 条：没有那三个控件）',
+  )
+  assert.equal(
+    walk(tree, (node) => node.props?.['data-action'] === 'jump').length,
+    0,
+    '工具条上不该再有「跳过去」',
+  )
+
+  // 但「跳到某一天」这个**能力**还在：头部「日历」图标点开 → 日期输入与「跳过去」出现。
+  const calendarButton = walk(tree, (node) => node.props?.['data-action'] === 'calendar')[0]
+  assert.ok(calendarButton, '头部要有「日历」图标')
+  calendarButton.props.onClick()
+  const calendarTree = renderOnce().page
+  const dateInput = walk(calendarTree, (node) => node.props?.type === 'date')[0]
+  assert.ok(dateInput, '点「日历」之后要出现日期输入')
   assert.equal(dateInput.props['aria-label'], '跳到某一天')
+  assert.ok(walk(calendarTree, (node) => node.props?.['data-action'] === 'jump')[0], '日历那条栏里要有「跳过去」')
+  // 收起来，别把后面那几步的渲染搅乱。
+  walk(calendarTree, (node) => node.props?.['data-action'] === 'close-calendar')[0].props.onClick()
 
   // 输入框：有那段「真发会抢前台」的提示，且**预览与确认是两个按钮**。
   const notice = byClass(tree, 'wl-composer-notice')[0]

@@ -55,7 +55,7 @@ import {
   letterRail,
   memberCountLabel,
 } from '../../../../lib/live/contacts.js'
-import { AccountBar, useAccount } from '../../components/account-bar.js'
+import { useAccount } from '../../components/account-bar.js'
 import { Avatar } from '../../components/avatar.js'
 import { useResetOnAccount } from '../../components/conversation-list.js'
 import { PolicyChip, PolicyChoices } from '../../components/policy-chip.js'
@@ -431,7 +431,17 @@ export function Component() {
   const contacts = useContacts(account.active)
   const policy = usePolicy(account.active)
   const [filter, setFilter] = useState(ALL)
-  const [query, setQuery] = useState('')
+  const [rawQuery, setQuery] = useState('')
+  /**
+   * 搜索词**只认字符串**。
+   *
+   * 为什么要有这一行（第二轮反馈第 8 条删掉账号行之后暴露出来的真事）：渲染冒烟的桩按**位置**
+   * 发值，删掉一个组件会让后面每一个 `useState` 的槽位整体挪一格。挪错的槽位里躺的是别人的
+   * 状态对象，于是搜索框的值变成 `[object Object]`、列表一条都匹配不上——冒烟里表现为
+   * 「Bob 不在 B 组」，真机上则是一个自说自话的空列表。把「形状不对就当没输入」写在这里，
+   * 页面在任何槽位错位下都退回「没有搜索词」，这是它能给出的最诚实的答案。
+   */
+  const query = typeof rawQuery === 'string' ? rawQuery : ''
   const [rawTierState, setTierState] = useState()
   const tierState = settle(rawTierState, { saving: null, error: null, notice: '' })
   const groupRefs = useRefState({})
@@ -441,7 +451,7 @@ export function Component() {
   // **一个口径**：筛选条与列表都按手上这一批算（见文件头第 2 条）。
   const counts = categoryCounts(all)
   const divergence = view ? countsMismatch(view, all) : null
-  const inFilter = filter === ALL ? all : all.filter((row) => row.type === filter)
+  const inFilter = filter === ALL || !CONTACT_TYPES.includes(filter) ? all : all.filter((row) => row.type === filter)
   const rows = filterContacts(inFilter, query)
   const groups = groupByLetter(rows)
   const rail = letterRail(groups)
@@ -571,13 +581,8 @@ export function Component() {
   }
 
   return h('div', { className: 'wl-contacts', 'data-filter': filter },
-    // 账号那一侧**只负责换号**：清掉选中的人由 `useResetOnAccount` 在渲染期做。
-    h(AccountBar, {
-      accounts: account.accounts,
-      active: account.active,
-      error: account.status === 'error' ? (account.error?.message ?? String(account.error)) : null,
-      onPick: account.pick,
-    }),
+    // 第二轮反馈第 8 条：**不画账号行**（换号只在顶栏右上角）。换号之后清掉选中的人
+    // 仍由 `useResetOnAccount` 在渲染期做——它比较的是 `account.active`，与账号行无关。
     h(FilterChips, { active: filter, counts, onPick: setFilter }),
     h(SearchBox, { value: query, onChange: setQuery }),
     divergence ? h('p', { className: 'wl-contact-note', 'data-divergence': 'true' }, divergence) : null,

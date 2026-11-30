@@ -15,6 +15,7 @@
 // 「保存」失败要说失败（`error`），不要把按钮转完就当存好了——那份记忆下一次打开就没了，
 // 而用户以为它在。
 import { h, useState } from '../../react.js'
+import { Icon } from '../../components/icon.js'
 
 /** 记忆 → 发给 Agent 的那一段前言（没有记忆时是空串）。 */
 export function memoryPreamble(entries) {
@@ -100,7 +101,7 @@ export function MemoryPanel({ memory, status, error, onSave, onClose, saving }) 
           type: 'button',
           className: 'wl-button',
           onClick: () => setDraft((previous) => [...(previous ?? []), { title: '', body: '' }]),
-        }, '＋ 加一条'),
+        }, h(Icon, { name: 'Plus', size: 14 }), h('span', null, '加一条')),
         h('span', { className: 'wl-ai-toolbar-gap' }),
         h('button', {
           type: 'button',

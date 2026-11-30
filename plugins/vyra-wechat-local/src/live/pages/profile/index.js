@@ -74,7 +74,13 @@ function isSelf(scope) {
 export function profileLabel(row) {
   const scope = String(row?.scope ?? '')
   if (isSelf(scope)) return '我'
-  return scope || String(row?.rel ?? '（未命名）')
+  // **绝不再把 wxid 当名字显示**（用户第 4 条）。
+  // `distill.list` 的每一行里如果有 `name` / `displayName` / `remark`，就用它；
+  // 都没有才说「未命名」，wxid 只留在 title 与副标题里。
+  // 之前这里直接 `return scope`，于是画像列表显示的全是 `wxid_xxxx`。
+  const named = personName({ ...row, scope })
+  if (named !== UNNAMED) return named
+  return UNNAMED
 }
 
 /** 「多久没更新」：有 `age_days` 就说天数，没有就原样给更新时间（不猜）。 */

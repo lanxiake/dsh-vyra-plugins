@@ -5,6 +5,7 @@
 //
 // 删除要**二次确认**（删掉的是整份对话，不可撤销）；重命名在行内变成输入框。
 import { h, useState } from '../../react.js'
+import { Icon } from '../../components/icon.js'
 import { sessionTimeLabel } from '../../format.js'
 
 /** 一份对话的一行。 */
@@ -41,7 +42,7 @@ export function ConversationRow({ row, active, onOpen, onRename, onDelete, onPin
           setEditing(false)
           onRename?.(row.id, draft)
         },
-      }, '✓'),
+      }, h(Icon, { name: 'Check', size: 14 })),
       h('button', {
         type: 'button',
         className: 'wl-ai-conv-btn',
@@ -131,7 +132,7 @@ export function ConversationList({ conversations, activeId, search, onSearch, on
         'data-action': 'new-conversation',
         title: '新建一个对话',
         onClick: () => onNew?.(),
-      }, '＋ 新对话')),
+      }, h(Icon, { name: 'Plus', size: 14 }), h('span', null, '新对话'))),
     h('div', { className: 'wl-ai-convs-search' },
       h('input', {
         className: 'wl-ai-convs-input',

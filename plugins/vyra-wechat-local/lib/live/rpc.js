@@ -1098,6 +1098,28 @@ export function createLiveRpc({ sidecar, callJson, log, cache, agentBridge, aiSt
           err.code = 'bad_response'
           throw err
         }
+        // **补名字**：侧车的清单只有 `scope`（= wxid），页面把它当名字显示，用户看到的
+        // 就是 `wxid_xxxx`（用户第 4 条）。这里用通讯录把 wxid 映射成真实名字。
+        // 读通讯录失败不影响清单本身：名字缺了就是缺了，页面回落到「未命名」。
+        try {
+          const contacts = await callJson('live_contacts', {})
+          const rows = Array.isArray(contacts?.contacts) ? contacts.contacts : []
+          const nameOf = new Map()
+          for (const row of rows) {
+            const who = typeof row?.talker === 'string' ? row.talker : ''
+            const label = [row?.name, row?.remark, row?.alias].find((v) => typeof v === 'string' && v.trim())
+            if (who && label) nameOf.set(who, label.trim())
+          }
+          answer.profiles = answer.profiles.map((profile) => {
+            const scope = typeof profile?.scope === 'string' ? profile.scope : ''
+            if (profile?.name) return profile
+            if (scope === 'self') return { ...profile, name: '我' }
+            const found = nameOf.get(scope)
+            return found ? { ...profile, name: found } : profile
+          })
+        } catch {
+          // 通讯录读不到：保持原样（页面会显示「未命名」，wxid 留在 title 里）。
+        }
         return answer
       },
       async get(scope) {

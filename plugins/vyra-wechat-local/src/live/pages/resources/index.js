@@ -50,7 +50,7 @@ import * as api from '../../api.js'
 import { goTo } from '../../navigate.js'
 import { FailureReport } from '../../report.js'
 import { settle, useRefState } from '../../state.js'
-import { AccountBar, useAccount } from '../../components/account-bar.js'
+import { useAccount } from '../../components/account-bar.js'
 import { useResetOnAccount } from '../../components/conversation-list.js'
 import {
   MEDIA_VIEWS,
@@ -438,12 +438,8 @@ export function Component() {
   const activeDays = range.days ?? null
 
   return h('div', { className: 'wl-resources', 'data-view': viewKind },
-    h(AccountBar, {
-      accounts: account.accounts,
-      active: account.active,
-      error: account.status === 'error' ? (account.error?.message ?? String(account.error)) : null,
-      onPick: account.pick,
-    }),
+    // 第二轮反馈第 8 条：**不画账号行**（换号只在顶栏右上角）。账号读不到仍然由
+    // `MediaBody` 的 `accountStatus` / `accountError` 说（见下面那三个参数）。
     h('div', { className: 'wl-res-toolbar wl-res-toolbar-top' },
       h(KindTabs, { active: kindTab, onPick: setTab }),
       h(ViewSwitch, { active: viewKind, onPick: setViewMode }),

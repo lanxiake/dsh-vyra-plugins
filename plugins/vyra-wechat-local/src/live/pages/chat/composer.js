@@ -14,6 +14,7 @@
 import { h, useCallback, useState } from '../../react.js'
 import * as api from '../../api.js'
 import { FailureReport } from '../../report.js'
+import { useRefState } from '../../state.js'
 import {
   SEND_NOTICE,
   canSend,
@@ -35,14 +36,35 @@ import {
  *   account: string | null,
  *   conversation: object | null,
  *   onSent: () => void,
+ *   draft?: { text: string, at: number } | null,
  * }} props
  */
-export function Composer({ account, conversation, onSent }) {
+export function Composer({ account, conversation, onSent, draft }) {
   const [text, setText] = useState('')
   const [rawState, setState] = useState()
   // `noop` 只做兜底：拿到的是完整状态就原样返回。
   const state = composerState(rawState ?? null, { type: 'noop' })
   const talker = conversation?.talker ?? null
+
+  /**
+   * 外部填进来的草稿（聊天页头部「AI 见解 / AI 总结」把 DSH 的回答放进来）。
+   *
+   * `draft.at` 是**这一次**填进来的标记：同一个 `at` 只填一次，用户随后改了字也不会被
+   * 反复覆盖；再来一次（新的回答）就再填一次。
+   *
+   * 用 `useRef` 记「已经填过哪个 `at`」，**不用** `useState`：渲染期调 `setState` 只是
+   * 「排队一次重渲染」，这一轮渲染读到的还是旧值——于是下一轮又会填一次，用户改的字被
+   * 一遍遍冲掉（jsdom 实测复现）。ref 是**立即**生效的，填完这一轮就知道「填过了」。
+   * 状态仍然只用 `setText` 一个：填字这件事本来就只是「把输入框的内容换掉」。
+   */
+  const appliedDraftAt = useRefState(0)
+  const draftText = draft && typeof draft.text === 'string' ? draft.text : ''
+  const draftAt = draft && Number.isFinite(draft.at) ? draft.at : 0
+  if (draftAt > 0 && draftAt !== appliedDraftAt.current && draftText.trim() !== '') {
+    appliedDraftAt.current = draftAt
+    setText(draftText)
+    setState((previous) => composerState(previous ?? null, { type: 'edit' }))
+  }
 
   const editable = canSend({ talker, text })
   const stale = state.status === 'previewed' && !previewMatches(state.preview, { talker, text })

@@ -12,6 +12,7 @@
 //   2. **工具块默认折叠**：模型一次能调十几个工具，全展开就把正文淹了。折叠那一条要能
 //      一眼看出「调了什么、成没成、调了几次」。
 import { h, useState } from '../../react.js'
+import { Icon } from '../../components/icon.js'
 import { inlineRuns, parseMarkdown } from './markdown.js'
 import { durationLabel, tokenLabel } from './usage.js'
 
@@ -163,8 +164,14 @@ export function UsageLine({ usage }) {
   return h('p', { className: 'wl-ai-usage' }, parts.join(' · '))
 }
 
-/** 一小颗操作按钮（复制 / 重新生成 / 停止）。纯文字图标：⧉ ↻ ■。 */
-export function ActionButton({ label, icon, onClick, disabled, tone }) {
+/**
+ * 一小颗操作按钮（复制 / 重新生成 / 停止）。
+ *
+ * `icon` 是**图标名**（`components/lucide-icons.js` 里的 key），不再是 `⧉ ↻ ■` 这样的
+ * 文字字符——用户第 5 条说的「图标不对」就是这里：别的页面都是同一套线条图标，
+ * 只有这一页用字符，粗细与基线都对不齐。`iconNode` 允许直接给一棵节点（少见的临时图形）。
+ */
+export function ActionButton({ label, icon, iconNode, onClick, disabled, tone }) {
   return h('button', {
     type: 'button',
     className: 'wl-ai-action',
@@ -174,7 +181,8 @@ export function ActionButton({ label, icon, onClick, disabled, tone }) {
     disabled: disabled === true,
     onClick: () => onClick(),
   },
-    h('span', { className: 'wl-ai-action-icon', 'aria-hidden': 'true' }, icon),
+    h('span', { className: 'wl-ai-action-icon', 'aria-hidden': 'true' },
+      iconNode ?? (icon ? h(Icon, { name: icon, size: 14 }) : null)),
     h('span', { className: 'wl-ai-action-label' }, label))
 }
 
@@ -228,13 +236,13 @@ export function MessageItem({ message, busy, canRegenerate, streaming, onCopy, o
       h('div', { className: 'wl-ai-msg-actions' },
         h(ActionButton, {
           label: copied ? '已复制' : '复制',
-          icon: copied ? '✓' : '⧉',
+          icon: copied ? 'Check' : 'Copy',
           onClick: () => onCopy?.(message),
         }),
         !isUser && canRegenerate === true
           ? h(ActionButton, {
             label: '重新生成',
-            icon: '↻',
+            icon: 'RefreshCw',
             disabled: busy === true,
             onClick: () => onRegenerate?.(message),
           })

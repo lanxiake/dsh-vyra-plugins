@@ -114,6 +114,66 @@ const isGroup = isGroupTalker
 const isEnvFailure = (err) => err?.code === 'env_not_ready'
 
 
+/**
+ * 「等 DSH 答完」的节奏。AI 读一个几十条消息的会话，通常十几秒；长会话会更久。
+ *
+ * 间隔给 1.2 秒（与 AI Agent 页的 `POLL_MS` 同一个数量级）：够快，能看见字长出来；
+ * 又不会把宿主问出火花。总时长 `AGENT_WAIT_MS` 是**用户愿意等多久**，不是 DSH 的极限——
+ * 超时就如实说「还没答完」，并把已经读到的部分填进去。
+ */
+const AGENT_POLL_MS = 1_200
+const AGENT_WAIT_MS = 90_000
+
+/**
+ * 从 `agent.session.read` 的返回里挑出「助手说的话」。
+ *
+ * 返回形状见 `lib/live/agent.js` 的 `readSession`：`{ status, attached, messages }`，每条消息是
+ * `{ role, blocks: [{ type, text }] }`。我们只要 `role === 'assistant'` 的那些、且只要正文块
+ * （`tool` / `attachment` 不是回答本身）。**空白不算回答**——DSH 先落一个空的助手消息是常事。
+ */
+export function assistantTextOf(view) {
+  const messages = Array.isArray(view?.messages) ? view.messages : []
+  const parts = []
+  messages.forEach((message) => {
+    if (message?.role !== 'assistant') return
+    const blocks = Array.isArray(message.blocks) ? message.blocks : []
+    blocks.forEach((block) => {
+      if (block?.type === 'text' && typeof block.text === 'string' && block.text.trim() !== '') {
+        parts.push(block.text)
+      }
+    })
+  })
+  return parts.join('\n\n')
+}
+
+/**
+ * 开好会话之后**等回答**：轮询 `agent.session.read`，直到
+ *   - 读到正文、且 `status` 已经不是 `running`/`waiting`（答完了）→ `{ text, timedOut: false }`；
+ *   - 超时 → `{ text: 已有的部分, timedOut: true }`（**不**说成「分析好了」）。
+ *
+ * 一直 `running` 但已经有正文的情况（流式输出）：超时那一刻把手上的字交出去，比什么都不给好。
+ */
+export async function waitForAgentReply(sessionId, {
+  read = api.agentSessionRead,
+  now = () => Date.now(),
+  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  waitMs = AGENT_WAIT_MS,
+  pollMs = AGENT_POLL_MS,
+} = {}) {
+  const deadline = now() + waitMs
+  let last = ''
+  for (;;) {
+    const view = await read(sessionId)
+    const text = assistantTextOf(view)
+    if (text.trim() !== '') last = text
+    const status = String(view?.status ?? '')
+    const busy = status === 'running' || status === 'waiting'
+    if (text.trim() !== '' && !busy) return { text, timedOut: false, status }
+    if (now() >= deadline) return { text: last, timedOut: true, status }
+    await sleep(pollMs)
+  }
+}
+
 /** 消息流的状态机：`{ status, messages, cursor, hasMore, error, loadingOlder }`。 */
 const INITIAL_STREAM = { status: 'idle', messages: [], cursor: null, hasMore: false, error: null, loadingOlder: false }
 
@@ -965,8 +1025,14 @@ function SearchPanel({ account, conversation, allConversations, onToggleAll, onP
       : null)
 }
 
-/** 顶上的工具条：跳到某一天 + 开合搜索面板。 */
-function ChatToolbar({ conversation, searchOpen, onToggleSearch, day, onDay, onJump, jumping, notice }) {
+/**
+ * 顶上的工具条：**只有**一个「搜索」开关。
+ *
+ * 用户第 2 条：原来那三个「跳到 / 年-月-日 / 跳过去」是**没有的功能**（WeFlow 那个位置没有
+ * 跳日期），删掉。「跳到某一天」仍然可行——它现在只从头部「日历」图标进（`openCalendar`），
+ * 走的是同一条 `jumpToDay`，只是不再在顶栏占三个控件。
+ */
+function ChatToolbar({ conversation, searchOpen, onToggleSearch, notice }) {
   return h('div', { className: 'wl-chat-toolbar' },
     h('button', {
       type: 'button',
@@ -976,23 +1042,6 @@ function ChatToolbar({ conversation, searchOpen, onToggleSearch, day, onDay, onJ
       disabled: !conversation,
       onClick: onToggleSearch,
     }, searchOpen ? '收起搜索' : '搜索'),
-    h('label', { className: 'wl-toolbar-field' },
-      '跳到',
-      h('input', {
-        className: 'wl-select',
-        type: 'date',
-        'aria-label': '跳到某一天',
-        value: day,
-        disabled: !conversation,
-        onChange: (event) => onDay(event.target.value),
-      })),
-    h('button', {
-      type: 'button',
-      className: 'wl-button',
-      'data-action': 'jump',
-      disabled: !conversation || !day || jumping,
-      onClick: onJump,
-    }, jumping ? '正在找…' : '跳过去'),
     notice ? h('span', { className: 'wl-toolbar-note', role: 'status' }, notice) : null)
 }
 
@@ -1184,6 +1233,8 @@ export function Component() {
   const [allConversations, setAllConversations] = useState(() => readSearchAll())
   const [day, setDay] = useState('')
   const [jumping, setJumping] = useState(false)
+  // 「日历」那条日期栏开着没有：默认收起（用户第 2 条——顶栏不该常驻这三个控件）。
+  const [calendarOpen, setCalendarOpen] = useState(false)
   // 跳转 / 检索的一句结论（「那天之前没有消息了」）。它不是错误，所以不用 `FailureReport`。
   const [notice, setNotice] = useState('')
 
@@ -1202,7 +1253,7 @@ export function Component() {
    *   `infoOpen`  「信息」那一栏开着没有
    */
   const [rawHeader, setHeader] = useState()
-  const header = settle(rawHeader, { dsh: null, members: null, headerNotice: '', infoOpen: false })
+  const header = settle(rawHeader, { dsh: null, members: null, headerNotice: '', infoOpen: false, draft: null })
   const headerNotice = typeof header.headerNotice === 'string' ? header.headerNotice : ''
   const infoOpen = header.infoOpen === true
   const memberInfo = header.members && typeof header.members === 'object' ? header.members : { known: false }
@@ -1213,7 +1264,24 @@ export function Component() {
 
   const setHeaderNotice = useCallback((text) => {
     patchHeader({ headerNotice: String(text ?? '') })
+  }, [])
+
+  /**
+   * AI 的回答填进输入框（用户第 1 条：「点击 AI 见解，应该直接调用 AGENT 结合聊天内容
+   * 输出见解到输入框中」）。`at` 每次新的回答都不一样，`Composer` 靠它只填一次。
+   */
+  const setHeaderDraft = useCallback((draft) => {
+    patchHeader({ draft })
   }, [patchHeader])
+
+  /**
+   * 「点 AI 那个时候选中的是哪个会话」。`runAgent` 是个异步过程（可能几十秒），
+   * 期间用户完全可能自己点了别的会话——回答回来时要比一眼，
+   * **不许把 A 的见解填进 B 的输入框**。用 ref 而不是 state：这个值只在回调里读，
+   * 进 state 会让整个聊天页因为「换了个会话」以外的原因重渲染。
+   */
+  const selectedRef = useRef(null)
+  selectedRef.current = conversation
 
   /**
    * DSH 会话服务在不在：**问一次、按答案写，不猜**。
@@ -1270,25 +1338,49 @@ export function Component() {
 
   /**
    * AI 那两个图标：**开一个真的 DSH 会话**，把「读这个会话」作为第一条消息投进去
-   * （`agent.open`；`lib/live/agent.js` 的 `createAgentBridge().openScope`）。
+   * （`agent.open`；`lib/live/agent.js` 的 `createAgentBridge().openScope`），
+   * 然后**把 DSH 的回答抓回来填进输入框**（用户第 1 条要的就是这个）。
    *
-   * 页面上**不**说「分析好了」：那件事在 DSH 里发生，这里唯一兑现得了的承诺是「会话已经开好、
-   * 在 DSH 的会话列表里」。`sessionId` 一并显示——`agent.open` 一次一开、不去重，重复点会开出
-   * 第二个，用户需要这个线索去 DSH 里分辨哪个是最新的。
+   * 抓回答的办法：同一个桥的 `readSession`（`agent.session.read`）——它把 DSH 的事件流
+   * 翻成 `{ messages, status }`。`.open` 返回时 `sessionId` 已经在手，之后按 `status`
+   * 等它从 `running` 落到 `idle`，取最后一条助手消息的正文。轮询有上限（`AGENT_WAIT_MS`），
+   * 超时**如实说**「还没答完」并把已读到的部分填进去，绝不说成「分析好了」。
+   *
+   * 填进去之后草稿就交给用户：他可以改、可以预览、可以确认发送（三步都还是他自己点）。
    */
   const runAgent = useCallback(async (kind) => {
     if (!account.active || !conversation) return
     const scope = agentScope(conversation)
     if (!scope) return
     const title = scopeTitle(kind, conversation)
-    setHeaderNotice(`正在让 DSH 读这个会话（开一个会话：${title}）…`)
+    const talker = conversation.talker
+    setHeaderNotice(`正在让 DSH 读这个会话（${kind === 'summary' ? '总结' : '见解'}）…`)
+    let sessionId = ''
     try {
       const answer = await api.agentOpen(account.active, scope)
-      const sessionId = String(answer?.sessionId ?? '')
-      const shown = answer?.title || title
-      setHeaderNotice(sessionId
-        ? `已经在 DSH 里开好会话「${shown}」（${sessionId}）：去左侧 DSH 的会话列表里找它，或到「AI Agent」页接着聊`
-        : `已在 DSH 里开好会话「${shown}」：去左侧 DSH 的会话列表里找它`)
+      sessionId = String(answer?.sessionId ?? '')
+      if (!sessionId) {
+        setHeaderNotice('DSH 没给出会话 id，读不到回答')
+        return
+      }
+      setHeaderNotice('DSH 正在读，答完会直接填进下面的输入框…')
+      const reply = await waitForAgentReply(sessionId)
+      const text = reply.text.trim()
+      if (!text) {
+        setHeaderNotice(reply.timedOut
+          ? 'DSH 还在读（比较长的会话会慢一些）：去「AI Agent」页能看它的进度'
+          : 'DSH 这次没有给出正文：去「AI Agent」页看它说了什么')
+        return
+      }
+      // 会话在被点之后换过（用户自己又点了别的会话）：别把 A 的见解填进 B 的输入框。
+      if (selectedRef.current?.talker && selectedRef.current.talker !== talker) {
+        setHeaderNotice(`DSH 答好了，但你换过会话：回答留在 DSH 的会话列表里（${sessionId}）`)
+        return
+      }
+      setHeaderDraft({ text, at: Date.now() })
+      setHeaderNotice(reply.timedOut
+        ? 'DSH 还没答完，先把已读到的部分填进输入框了（它还会继续答）'
+        : 'AI 的回答已经填进下面的输入框：改一改，再预览、确认发送')
     } catch (err) {
       const report = describeFailure(err)
       // 这三种是 `agent.open` 的**结构性失败**（服务不在 / 会话没开出来）：把图标变成灰的，
@@ -1301,7 +1393,7 @@ export function Component() {
         ? `${report.title}（会话 ${err.sessionId} 已经建好，只是第一条消息没投进去）`
         : `${report.title}：${report.hint}`)
     }
-  }, [account.active, conversation, patchHeader, setHeaderNotice])
+  }, [account.active, conversation, patchHeader, setHeaderNotice, setHeaderDraft])
 
   /** 跳页：**只在主面板登记过切页入口时**才算跳了（`goTo` 返回 `false` 时什么都没发生）。 */
   const goPage = useCallback((page, target) => {
@@ -1354,11 +1446,15 @@ export function Component() {
     openInfo: () => patchHeader({ infoOpen: true }),
     openSearch: () => {
       setSearchOpen(true)
+      setCalendarOpen(false)
       setHeaderNotice('搜索面板在下面：默认只搜这个会话（勾「所有会话」才是全库）')
     },
+    // 「日历」：原来的「跳到 / 跳过去」搬到这里（用户第 2 条删掉的是顶栏那三个控件，
+    // 不是这个能力）。点开这一条日期栏，选一天、点「跳过去」，走的是同一个 `jumpToDay`。
     openCalendar: () => {
       setSearchOpen(false)
-      setHeaderNotice('用上面的「跳到」挑一天，再点「跳过去」')
+      setCalendarOpen(true)
+      setHeaderNotice('在上面选一天，再点「跳过去」')
     },
     openVoice,
     openImages: () => {
@@ -1471,13 +1567,38 @@ export function Component() {
     h(ChatToolbar, {
       conversation,
       searchOpen,
-      onToggleSearch: () => setSearchOpen((open) => !open),
-      day,
-      onDay: setDay,
-      onJump: jumpToDate,
-      jumping,
+      onToggleSearch: () => {
+        setCalendarOpen(false)
+        setSearchOpen((open) => !open)
+      },
       notice,
     }),
+    // 头部「日历」图标点开的那一条（默认收起）：选一天 → 跳过去。
+    calendarOpen && conversation
+      ? h('div', { className: 'wl-chat-toolbar', 'data-role': 'calendar' },
+        h('label', { className: 'wl-toolbar-field' },
+          '跳到',
+          h('input', {
+            className: 'wl-select',
+            type: 'date',
+            'aria-label': '跳到某一天',
+            value: day,
+            onChange: (event) => setDay(event.target.value),
+          })),
+        h('button', {
+          type: 'button',
+          className: 'wl-button',
+          'data-action': 'jump',
+          disabled: !day || jumping,
+          onClick: jumpToDate,
+        }, jumping ? '正在找…' : '跳过去'),
+        h('button', {
+          type: 'button',
+          className: 'wl-link',
+          'data-action': 'close-calendar',
+          onClick: () => setCalendarOpen(false),
+        }, '收起'))
+      : null,
     searchOpen
       ? h(SearchPanel, {
         account: account.active,
@@ -1610,5 +1731,8 @@ export function Component() {
           conversation,
           // 真发成功后刷新消息流：用户要立刻看到自己发出去的那条（不是等下次点开）。
           onSent: stream.reload,
+          // 头部「AI 见解 / AI 总结」拿回来的回答（用户第 1 条）：填进这个输入框，
+          // 用户可以改、可以预览、可以确认发送——三步都还是他自己点。
+          draft: header.draft ?? null,
         }))))
 }

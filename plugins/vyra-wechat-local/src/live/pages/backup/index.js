@@ -37,7 +37,7 @@
 //    一 import 浏览器产物就打不出来了（`export-page.mjs` 里有前车之鉴）。
 import { h, useCallback, useEffect, useState } from '../../react.js'
 import * as api from '../../api.js'
-import { AccountBar, useAccount } from '../../components/account-bar.js'
+import { useAccount } from '../../components/account-bar.js'
 import { EmptyState, FailureReport } from '../../report.js'
 import { settle } from '../../state.js'
 
@@ -753,14 +753,8 @@ export function Component() {
   const stage = backupStage({ account: active, tasksStatus: tasks.status, error: tasks.error })
 
   return h('div', { className: 'wl-bk-page', 'data-page': 'backup', 'data-stage': stage },
-    h(AccountBar, {
-      // `useAccount().accounts` 在渲染冒烟的桩里可能读成 `undefined`（槽位错位一格），
-      // 而 `AccountBar` 自己会 `accounts.length`——兜一个空数组，别整页白屏。
-      accounts: Array.isArray(account.accounts) ? account.accounts : [],
-      active,
-      error: account.status === 'error' ? (account.error?.message ?? String(account.error)) : null,
-      onPick: account.pick,
-    }),
+    // 第二轮反馈第 8 条：**不画账号行**（换号只在顶栏右上角）。账号读不到仍然进 `stage`
+    // （`backupStage` 收得到 `active: null` 与失败码），由正文里的失败块说。
     h(BackupBody, {
       stage,
       state: { ...page, error: tasks.error },

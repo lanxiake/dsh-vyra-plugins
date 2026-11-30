@@ -76,6 +76,15 @@ export const ACTION_WIRING = Object.freeze({
 const NO_CONVERSATION = '还没点开会话：先在左边点一个人或一个群'
 
 /**
+ * 「AI 见解 / AI 总结」让 DSH 读多久的一段：**最近 N 天**。
+ *
+ * 真机上给「不限时间」的代价是 AI 会一直翻页（几百条消息的群翻不完，还会自己重复同一个调用），
+ * 最后只能回一句「没读完」。7 天是「最近在聊什么」这个问题的自然跨度：多数会话一次就读完。
+ * 想看得更远，用户可以在 DSH 里接着让 Agent 往前翻——那件事本来就该由人决定。
+ */
+const INSIGHT_WINDOW_DAYS = 7
+
+/**
  * 会话 id → 会话名（没有名字时回落 id）。与 `conversation-rows.js` 的 `displayName` 同一条
  * 口径；这里再写一份是因为那个文件 import 了 React 组件树（`h`），本文件要保持纯函数。
  */
@@ -201,10 +210,16 @@ export function mediaTarget(conversation) {
  * 说法，这里不另编一句。`kind` 只取 `SCOPE_KINDS` 里合法的值：拼错一个，`agent.open` 会回
  * `bad_args`，用户只能看到「请求参数不对」。
  */
-export function agentScope(conversation) {
+export function agentScope(conversation, { now = Date.now() } = {}) {
   const talker = typeof conversation?.talker === 'string' ? conversation.talker : ''
   if (!talker || !SCOPE_KINDS.includes('session')) return null
-  return { kind: 'session', talker, name: nameOf(conversation) || talker }
+  // **给一段时间窗**（最近 7 天）。不给的话 scope-prompt 写的是「不限时间（从最早的一条起）」，
+  // 于是一个几百条消息的群会让 AI 一遍遍翻页——真机实测里它连着提交同一个 read_history、
+  // 自己都发现「我在重复发起同一个调用」，最后只能交回一句「没读完」。
+  // 时间窗把「读多少」先框住，一次读得完，答案才有内容。
+  const end = Math.floor(now / 1000)
+  const start = end - INSIGHT_WINDOW_DAYS * 86_400
+  return { kind: 'session', talker, name: nameOf(conversation) || talker, start, end }
 }
 
 /**
