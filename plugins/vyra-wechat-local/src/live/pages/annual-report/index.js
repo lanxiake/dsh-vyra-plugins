@@ -328,6 +328,12 @@ export function Component() {
     : h(AnnualBody, { view: state.view, onExport: () => void doExport(), busy: exportState.busy })
 
   return h('div', { className: 'wl-annual', 'data-stage': stage, 'data-kind': state.kind },
+    // 页头（对齐 WeFlow 截图）：大标题 + 一行年份说明。
+    h('header', { className: 'wl-page-head' },
+      h('div', { className: 'wl-page-head-main' },
+        h('h1', { className: 'wl-page-title' }, '年度报告'),
+        h('p', { className: 'wl-page-subtitle' },
+          state.view?.year ? `${state.view.year} 年` : '选一个年份，回顾这一年的消息'))),
     // 第二轮反馈第 8 条：**不画账号行**（换号只在顶栏右上角）；账号读不到仍由 `stage` 说。
     active
       ? h('div', { className: 'wl-res-toolbar wl-annual-toolbar' },

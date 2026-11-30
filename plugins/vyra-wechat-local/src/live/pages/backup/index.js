@@ -753,6 +753,11 @@ export function Component() {
   const stage = backupStage({ account: active, tasksStatus: tasks.status, error: tasks.error })
 
   return h('div', { className: 'wl-bk-page', 'data-page': 'backup', 'data-stage': stage },
+    // 页头（对齐 WeFlow 截图）：大标题 + 一行说明。
+    h('header', { className: 'wl-page-head' },
+      h('div', { className: 'wl-page-head-main' },
+        h('h1', { className: 'wl-page-title' }, '数据库备份'),
+        h('p', { className: 'wl-page-subtitle' }, '把解密后的数据库快照打包，需要时再载入'))),
     // 第二轮反馈第 8 条：**不画账号行**（换号只在顶栏右上角）。账号读不到仍然进 `stage`
     // （`backupStage` 收得到 `active: null` 与失败码），由正文里的失败块说。
     h(BackupBody, {

@@ -1561,6 +1561,11 @@ export function Component() {
   }
 
   return h('div', { className: 'wl-xp', 'data-stage': stage, 'data-source': page.source },
+    // 页头（对齐 WeFlow 截图）：大标题 + 一行说明。
+    h('header', { className: 'wl-page-head' },
+      h('div', { className: 'wl-page-head-main' },
+        h('h1', { className: 'wl-page-title' }, '导出'),
+        h('p', { className: 'wl-page-subtitle' }, '选会话、定格式，导出成文件'))),
     // 第二轮反馈第 8 条：**不画账号行**（换号只在顶栏右上角）。`accountError` 走
     // `exportStage()` 的 `error`，由正文里的失败块说。
     // 预览自己失败时单独说：它不该把整个页面变成失败块（会话列表还好好的）。

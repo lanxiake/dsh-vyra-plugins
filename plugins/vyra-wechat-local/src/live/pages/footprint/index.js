@@ -866,6 +866,12 @@ export function Component() {  const account = useAccount()
   const busy = state.busy === true
 
   return h('div', { className: 'wl-foot', 'data-stage': stage, 'data-busy': busy ? 'true' : undefined },
+    // 页头（对齐 WeFlow 截图）：大标题 + 一行范围说明。
+    h('header', { className: 'wl-page-head' },
+      h('div', { className: 'wl-page-head-main' },
+        h('h1', { className: 'wl-page-title' }, '我的足迹'),
+        h('p', { className: 'wl-page-subtitle' },
+          range?.startDay ? `范围：${range.startDay} – ${range.endDay}` : '选一个范围看看这几天'))),
     // 第二轮反馈第 8 条：**不画账号行**（换号只在顶栏右上角）；账号读不到仍由 `stage` 说。
     // 工具条常驻：失败之后也要能换个范围再试（只给「重试」会把人钉死在同一个范围上）。
     active

@@ -64,15 +64,17 @@ export function gridLayout(count) {
  * @param {object} props
  * @param {'未缓存'} [props.label]
  * @param {boolean} [props.video] 视频也走它（视频的远端文件同样不落地）
+ * @param {string} [props.hint] 一行更具体的说明（比如「抓一次图片密钥就能看」）
  */
-export function PlaceholderTile({ label = MEDIA_PLACEHOLDER_LABEL, video = false }) {
+export function PlaceholderTile({ label = MEDIA_PLACEHOLDER_LABEL, video = false, hint = '' }) {
   return h('span', {
     className: 'wl-grid-placeholder',
     'data-media-state': 'placeholder',
     'aria-hidden': true,
   },
     video ? h('span', { className: 'wl-grid-play' }, '▶') : null,
-    h('span', { className: 'wl-grid-placeholder-label' }, label))
+    h('span', { className: 'wl-grid-placeholder-label' }, label),
+    hint ? h('span', { className: 'wl-grid-placeholder-hint' }, hint) : null)
 }
 
 /**
@@ -103,7 +105,13 @@ export function MediaTile({ item, video = false, onOpen }) {
     'data-media-kind': isVideo ? 'video' : 'image',
     'data-media-state': 'placeholder',
   },
-    h(PlaceholderTile, { video: isVideo }),
+    // 图不在本机的两种原因，说法不一样：
+    //   - 图片：微信的图是 AES 加密的，**抓一次密钥**就能解（用户第 2 条）；
+    //   - 视频：文件在远端，这一版不落地，抓密钥也没用——不要给他一个错误的期待。
+    h(PlaceholderTile, {
+      video: isVideo,
+      hint: isVideo ? '' : '点上面「抓图片密钥」可看',
+    }),
     isVideo ? h('span', { className: 'wl-grid-kind' }, '视频') : null)
 }
 

@@ -57,6 +57,14 @@ import { FeedPane } from '../../components/sns-feed.js'
 /** 自定义日期那一行的本地状态（与资源页同一套：点「查看」才生效）。 */
 const INITIAL_CUSTOM = { start: '', end: '', error: null }
 
+/**
+ * 「抓图片密钥」那颗按钮的状态。
+ *
+ * `cached` 由**侧车的回报**决定（`media.imageKey` → `{ cached }`），不是「请求成功了」：
+ * 扫不到密钥时侧车也正常返回，那必须如实说成没抓到。
+ */
+const INITIAL_IMAGE_KEY = { busy: false, notice: '', error: null }
+
 /** 时间线的状态：`{ status, posts, total, cursor, hasMore, dropped, skipped, error, loadingMore, moreError }`。 */
 const INITIAL_FEED = {
   status: 'idle',
@@ -619,6 +627,41 @@ export function Component() {
     onReset: resetFilters,
   })
 
+  const [rawImageKey, setImageKey] = useState()
+  const imageKey = settle(rawImageKey, INITIAL_IMAGE_KEY)
+
+  /**
+   * 抓一次图片密钥（`media.imageKey`）。
+   *
+   * 成功的判据是**侧车回报 `cached: true`**，不是「请求没抛异常」——扫不到密钥时
+   * 侧车正常返回 `{ cached: false, detail }`，那必须如实说成「没扫到」，并给出下一步
+   * （先在微信里点开一张图），而不是转一圈就当好了。
+   */
+  const grabImageKey = useCallback(async () => {
+    if (!account.active || imageKey.busy) return
+    setImageKey({ busy: true, notice: '', error: null })
+    try {
+      const answer = await api.mediaImageKey(account.active)
+      if (answer.cached) {
+        setImageKey({
+          busy: false,
+          notice: '图片密钥抓到了：刷新一下就能看到图片。',
+          error: null,
+        })
+        // 密钥到手之后，之前那些「未缓存」的砖要重画成真图——重查一次时间线。
+        feed.reload?.()
+      } else {
+        setImageKey({
+          busy: false,
+          notice: answer.detail || '没扫到图片密钥：先在微信里点开一张图，再来一次。',
+          error: null,
+        })
+      }
+    } catch (err) {
+      setImageKey({ busy: false, notice: '', error: err })
+    }
+  }, [account.active, imageKey.busy, feed])
+
   return h('div', { className: 'wl-sns', 'data-filtered': filtered ? 'true' : 'false', 'data-shown': String(shown) },
     // 页头（对齐 WeFlow 截图）：大标题「朋友圈」+ 一行「共 N 条 · 时间段」。
     // 截图里那一行是「共 225 条 | 我的朋友圈 12 条 / 2018-02-16 ~ 2026-11-05」，
@@ -628,7 +671,34 @@ export function Component() {
         h('h1', { className: 'wl-page-title' }, '朋友圈'),
         h('p', { className: 'wl-page-subtitle' },
           shown > 0 ? `当前 ${shown} 条` : '还没有读到动态',
-          range.startDay ? ` · ${range.startDay} ~ ${range.endDay}` : ' · 全部时间'))),
+          range.startDay ? ` · ${range.startDay} ~ ${range.endDay}` : ' · 全部时间')),
+      // 「抓图片密钥」（用户第 2 条：朋友圈的图显示「未缓存」）。
+      //
+      // 微信的聊天图片是 AES 加密的，密钥只在**微信进程内存**里；没抓过时所有图片请求
+      // 都回 409，页面上就是一块块「未缓存」。侧车有这条能力（`wechat-mcp.exe --image-key`），
+      // 这里做成按钮，免得用户为了看一张图去敲命令。
+      h('div', { className: 'wl-page-head-actions' },
+        h('button', {
+          type: 'button',
+          className: 'wl-button',
+          'data-action': 'grab-image-key',
+          disabled: imageKey.busy === true,
+          title: '微信图片是加密的：先在微信里点开一张图，再点这里抓一次密钥（每台电脑一次即可）',
+          onClick: () => void grabImageKey(),
+        }, imageKey.busy === true ? '正在抓…' : '抓图片密钥'))),
+    // 抓密钥的结果：成功一句、没扫到一句、出错一句——三种都要说得出来。
+    imageKey.notice
+      ? h('p', { className: 'wl-page-subtitle', 'data-image-key': 'notice', role: 'status' }, imageKey.notice)
+      : null,
+    imageKey.error
+      ? h(FailureReport, {
+        error: imageKey.error,
+        onRetry: () => void grabImageKey(),
+        retryLabel: '再试一次',
+        className: 'wl-report-inline',
+        title: '抓图片密钥没成',
+      })
+      : null,
     // 第二轮反馈第 8 条：**不画账号行**（换号只在顶栏右上角）；账号读不到由 `FeedPane` 说。
     h('div', { className: 'wl-res-toolbar wl-sns-toolbar' },
       h(TimeRangePicker, {

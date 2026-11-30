@@ -290,6 +290,12 @@ export function Component() {
   // 第二轮反馈第 8 条：**不画账号行**（换号只在顶栏右上角）。账号读不到仍然进 `stage`
   // （上面那一行 `pageStage` 收到的 `accountError`），由失败块说。
   return h('div', { className: 'wl-analytics', 'data-stage': stage },
+    // 页头（对齐 WeFlow 截图）：大标题 + 一行范围说明。
+    h('header', { className: 'wl-page-head' },
+      h('div', { className: 'wl-page-head-main' },
+        h('h1', { className: 'wl-page-title' }, '聊天分析'),
+        h('p', { className: 'wl-page-subtitle' },
+          range?.startDay ? `${range.startDay} – ${range.endDay}` : '选择范围后生成统计'))),
     h('div', { className: 'wl-analytics-body', 'data-status': state.status },
       h(StageBody, {
         stage,

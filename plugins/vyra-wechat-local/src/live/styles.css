@@ -8872,3 +8872,120 @@ button.wl-foot-cal-cell:focus-visible {
   font-size: 11px;
   line-height: 16px;
 }
+
+/* —— 备份 / 导出 / 足迹的卡片（按 WeFlow 截图的语言补齐）——
+ *
+ * `wl-bk-panel` 是备份页的每一块（创建 / 列表），`wl-foot-kpi` 是足迹顶部那四个数字，
+ * `wl-xp-task` 是导出页任务中心里的一条。三处以前都是「灰底加一根细线」，
+ * 现在统一成卡片：一档底色 + 圆角 + 细边 + 浅阴影，与外层页面底拉出层次。 */
+.wl-bk-panel {
+  border: 1px solid var(--wl-border);
+  border-radius: var(--wl-radius-lg);
+  background: var(--wl-card);
+  box-shadow: var(--wl-shadow-sm);
+}
+
+.wl-foot-kpi {
+  border: 1px solid var(--wl-border);
+  border-radius: var(--wl-radius-md);
+  background: var(--wl-card-inner);
+  box-shadow: var(--wl-shadow-sm);
+  transition: border-color 0.15s ease;
+}
+
+.wl-foot-kpi:hover {
+  border-color: var(--wl-border-strong);
+}
+
+/* 足迹的数字：大一号、等宽数字，与截图里「5」「1,236」那种量级一致。 */
+.wl-foot-kpi-value {
+  color: var(--wl-text-1);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.wl-foot-kpi-label {
+  color: var(--wl-text-2);
+}
+
+.wl-foot-kpi-note {
+  color: var(--wl-text-3);
+}
+
+.wl-xp-task {
+  border: 1px solid var(--wl-border);
+  border-radius: var(--wl-radius-md);
+  background: var(--wl-card-inner);
+}
+
+/* 任务状态：完成绿、失败红、进行中品牌色——颜色本身就是信息。 */
+.wl-xp-task-state[data-tone='done'] {
+  color: var(--wl-success);
+}
+
+.wl-xp-task-state[data-tone='error'],
+.wl-xp-task-state[data-tone='failed'] {
+  color: var(--wl-danger);
+}
+
+.wl-xp-task-state[data-tone='running'],
+.wl-xp-task-state[data-tone='waiting'] {
+  color: var(--wl-primary);
+}
+
+/* 导出的表头：与内容区分开（截图里那一行是稍深的底）。 */
+.wl-xp-table-head {
+  border-bottom: 1px solid var(--wl-border);
+  background: var(--wl-bg-raised);
+  color: var(--wl-text-2);
+}
+
+.wl-xp-table-row:hover {
+  background: var(--wl-hover);
+}
+
+/* 年报 / 分析 / 足迹的「一块」标题：统一层级。
+ * （真实类名只有这两个；`wl-block-title` 是不存在的名字，别写。） */
+.wl-foot-block-title,
+.wl-report-block-title {
+  color: var(--wl-text-1);
+  font-weight: 600;
+}
+
+/* —— 页面根容器：统一的留白与滚动 ——
+ *
+ * 截图里每个页面都是「四周留白 16~20px、页头不滚、内容自己滚」。
+ * 这几页的根容器以前各写各的（有的贴边、有的整页滚），现在统一到一条规则。
+ * 只补 `padding` / `gap` / `overflow` 这类**版式**属性，
+ * 各页原有的 `flex` 与宽度规则不动。 */
+.wl-analytics,
+.wl-annual,
+.wl-foot,
+.wl-xp,
+.wl-bk-page,
+.wl-contacts,
+.wl-resources {
+  box-sizing: border-box;
+  padding: 16px 20px 20px;
+}
+
+/* 内容区自己滚：页头（`.wl-page-head`）留在上面不跟着走。 */
+.wl-analytics-body,
+.wl-annual-main,
+.wl-foot-main,
+.wl-contacts-body,
+.wl-res-body {
+  overflow-y: auto;
+}
+
+/* 「未缓存」砖里那行更具体的说明（用户第 2 条的入口）：
+ * 光说「未缓存」，用户不知道该怎么办；这一行告诉他「抓一次密钥就能看」。 */
+.wl-grid-placeholder-hint {
+  display: block;
+  margin-top: 2px;
+  padding: 0 4px;
+  color: var(--wl-text-3);
+  font-size: 10px;
+  line-height: 14px;
+  text-align: center;
+}

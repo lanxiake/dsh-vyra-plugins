@@ -420,6 +420,24 @@ export function exportStart(account, { talkers, format, includeMedia, includeFil
   return liveRpc('export.start', args, { signal })
 }
 
+/**
+ * 抓一次图片 AES 密钥（`media.imageKey`）→ `{ cached, account, detail }`。
+ *
+ * 微信的聊天图片是 AES 加密的，密钥只在微信进程内存里。没抓过时，所有媒体请求回
+ * `409 env_not_ready`，页面上就是「未缓存」——用户第 2 条报的就是这个。
+ *
+ * `cached: false` **不是异常**：微信没运行、或还没加载过图片模块时本来就扫不到，
+ * 那是要如实告诉用户的事实（`detail` 是侧车自己那句解释）。
+ */
+export async function mediaImageKey(account, { signal } = {}) {
+  const view = await liveRpc('media.imageKey', { account }, { signal })
+  return {
+    cached: view?.cached === true,
+    account: typeof view?.account === 'string' ? view.account : String(account ?? ''),
+    detail: typeof view?.detail === 'string' ? view.detail : '',
+  }
+}
+
 /** 任务表（`export.list`）→ `Array<task>`，最新的在最前面。 */
 export async function exportList({ signal } = {}) {
   const view = await liveRpc('export.list', undefined, { signal })
