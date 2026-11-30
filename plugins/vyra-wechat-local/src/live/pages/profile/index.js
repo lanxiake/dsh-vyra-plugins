@@ -755,6 +755,10 @@ export function ProfileBody({
       h(BatchPanel, {
         batch: state.batch,
         sessions,
+        // 头像要按号取（多开时同一个人在两个号里是两张图）。
+        // 这一层里「当前账号字符串」的名字就是 `accountActive`（见上面 `ProfileRow` 的
+        // `account: accountActive`），没有别的 `account` 变量可用。
+        account: accountActive,
         accountActive,
         busy: state.busy,
         onOpen: onBatchOpen,
@@ -835,7 +839,7 @@ export function ProfileEmpty({ accountError }) {
  * **不画「取消」按钮**：派出去的会话照常在 DSH 里跑完，一个「取消」按下去什么也停不住，
  * 只会让人以为画像没写。要停的时候用户自己切走这一页就行——循环读到卸载就不再派下一份。
  */
-export function BatchPanel({ batch, sessions, accountActive, busy, onOpen, onKeyword, onToggle, onClear, onGenerate, onRetry }) {
+export function BatchPanel({ batch, sessions, account, accountActive, busy, onOpen, onKeyword, onToggle, onClear, onGenerate, onRetry }) {
   const state = batch ?? INITIAL_BATCH
   const running = state.running === true
   const picked = Array.isArray(state.picked) ? state.picked : []
@@ -889,6 +893,17 @@ export function BatchPanel({ batch, sessions, accountActive, busy, onOpen, onKey
                         checked: on,
                         disabled: locked,
                         onChange: () => onToggle(row.scope),
+                      }),
+                      // 头像（用户第 1 条：「下方批量生成的好友列表也需要展示其头像」）。
+                      // 与通讯录、会话列表用同一个共用件：给 `talker` 就出真图，
+                      // 取不到时组件自己退化成名字首字——这里不另写一套降级逻辑。
+                      h(Avatar, {
+                        talker: row.scope,
+                        account: account,
+                        name: row.name,
+                        size: 24,
+                        shape: row.group ? 'square' : 'rounded',
+                        className: 'wl-profile-batch-avatar',
                       }),
                       h('span', { className: 'wl-profile-batch-item-name' }, row.name),
                       row.group ? h('span', { className: 'wl-profile-batch-item-tag' }, '群') : null)

@@ -83,27 +83,31 @@ export function Composer({
   return h('div', { className: 'wl-ai-composer', 'data-busy': busy ? 'true' : undefined },
     notice ? h('p', { className: 'wl-ai-notice', role: 'status' }, notice) : null,
     h('div', { className: 'wl-ai-toolbar' },
+      // 三个工具按钮：图标与文字并排（用户第 3 条「图片上传、@ 消息列表，其图标样式
+      // 和交互都不对」）。以前用的是 `🖼` / `@` / `◧` 这三个字符——emoji 与不同字体的
+      // `@` 在每一行的基线和粗细都不一样，与全站那套线条图标混在一起显得很乱。
+      // 现在统一走 `components/icon.js` 的 lucide 图形。
       h('button', {
         type: 'button',
         className: 'wl-ai-tool',
         title: '挂一张图（最多 6 张，每张 4 MB 以内）',
         'data-tool': 'attach',
         onClick: () => onAttach?.(),
-      }, h('span', { 'aria-hidden': 'true' }, '🖼'), ' 挂图'),
+      }, h(Icon, { name: 'Image', size: 15 }), h('span', null, '挂图')),
       h('button', {
         type: 'button',
         className: 'wl-ai-tool',
         title: '提到一个好友 / 群：输入 @ 也行',
         'data-tool': 'mention',
         onClick: () => onAttach?.('mention'),
-      }, h('span', { 'aria-hidden': 'true' }, '@'), ' 提及'),
+      }, h(Icon, { name: 'Users', size: 15 }), h('span', null, '提及')),
       h('button', {
         type: 'button',
         className: 'wl-ai-tool',
         title: '这份账号的长期记忆',
         'data-tool': 'memory',
         onClick: () => onOpenMemory?.(),
-      }, h('span', { 'aria-hidden': 'true' }, '◧'), ' 记忆'),
+      }, h(Icon, { name: 'Brain', size: 15 }), h('span', null, '记忆')),
       h('span', { className: 'wl-ai-toolbar-gap' }),
       usage && (usage.totalTokens > 0 || usage.elapsedMs > 0)
         ? h('span', { className: 'wl-ai-toolbar-usage' },

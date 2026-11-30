@@ -4771,9 +4771,39 @@ button.wl-grid-tile:focus-visible {
   cursor: pointer;
 }
 
-.wl-ai-tool:hover {
-  background: var(--dsw-alias-bg-layer-1);
-  color: var(--dsw-alias-label-primary);
+/* ⚠️ 这个类名被**两处**用了，是两种完全不同的东西：
+ *   - 输入框上方那三个**工具按钮**：`<button class="wl-ai-tool">`（图标 + 文字，要 row）
+ *   - 正文里展开的**工具调用卡片**：`<li class="wl-ai-tool">`（标题行 + 参数面板，要 column）
+ *
+ * 两份同名规则以前互相覆盖：上面的 `column` 盖掉了按钮的显示方式，图标与文字上下错开
+ * ——用户第 3 条说的「图标样式和交互都不对」就是它。这里按**元素**分开写，
+ * 不再让它们抢同一条规则。 */
+button.wl-ai-tool {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+button.wl-ai-tool:hover {
+  background: var(--wl-primary-soft);
+  color: var(--wl-primary);
+}
+
+button.wl-ai-tool:focus-visible {
+  outline: 2px solid var(--wl-primary);
+  outline-offset: 1px;
+}
+
+/* 工具调用卡片：竖排（标题一行、参数一行），保持原样。 */
+li.wl-ai-tool {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
 }
 
 .wl-ai-toolbar-gap {
@@ -8550,4 +8580,78 @@ button.wl-foot-cal-cell:focus-visible {
   .wl-res-tile:hover {
     transform: none;
   }
+}
+
+/* —— AI Agent 页：@ 列表与工具按钮（用户第 3 条）——
+ *
+ * @ 列表是三段式：头像 / 名字 / 「好友·群聊」标签。键盘上下选中的那一条要看得出来，
+ * 用品牌浅底 + 左侧一道竖条（与全站选中态同一语言）。
+ */
+.wl-ai-mentions {
+  border-color: var(--wl-border);
+  border-radius: var(--wl-radius-md);
+  background: var(--wl-card-inner);
+  box-shadow: var(--wl-shadow-md);
+}
+
+.wl-ai-mention {
+  transition: background-color 0.12s ease;
+}
+
+.wl-ai-mention:hover {
+  background: var(--wl-hover);
+}
+
+.wl-ai-mention[aria-selected='true'] {
+  background: var(--wl-primary-soft);
+  box-shadow: inset 2px 0 0 var(--wl-primary);
+}
+
+.wl-ai-mention-name {
+  color: var(--wl-text-1);
+}
+
+.wl-ai-mention-kind {
+  flex: none;
+  margin-left: auto;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--wl-bg-raised);
+  color: var(--wl-text-3);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.wl-ai-mentions-empty {
+  color: var(--wl-text-3);
+}
+
+/* 输入框上方那三个工具按钮的容器：给一条细分隔线，与输入区区分开。 */
+.wl-ai-toolbar {
+  border-bottom: 1px solid var(--wl-border);
+}
+
+/* 批量生成列表的头像（用户第 1 条）：与通讯录、会话行同一个共用件，这里只给尺寸与间距。 */
+.wl-profile-batch-avatar {
+  flex: none;
+}
+
+.wl-profile-batch-item {
+  transition: background-color 0.12s ease;
+}
+
+.wl-profile-batch-item:hover {
+  background: var(--wl-hover);
+}
+
+.wl-profile-batch-item[data-checked='true'] {
+  background: var(--wl-primary-soft);
+}
+
+.wl-profile-batch-item-name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--wl-text-1);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

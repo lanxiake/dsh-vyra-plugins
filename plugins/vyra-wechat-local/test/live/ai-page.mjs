@@ -523,8 +523,20 @@ function definedIn(text) {
   assert.equal(created.length, 1, '先建会话')
   assert.equal(sent.length, 1, '再投递')
   assert.equal(sent[0].args.sessionId, 's-new')
-  assert.equal(sent[0].args.message.text, '小李最近忙什么', '投递的就是屏幕上那段字（没有记忆时一个字不多）')
-  // 与页面的拼法逐字一致（没有记忆、没有提及 → 就是原文）。
+  // 投递内容 = **微信能力前言 + 用户原文**（用户第 3 条：「没有任何和微信相关的能力」）。
+  // 以前这里断言「投递的就是屏幕上那段字、一个字不多」——那正是那个 bug 的化石：
+  // 前言缺席，Agent 不知道自己手里有 read_history / search_messages。
+  // 现在断言两件事：前言在、原文原样在最后。
+  const delivered = String(sent[0].args.message.text ?? '')
+  assert.ok(delivered.startsWith('## 你在哪里'), '最前面必须是「你在一个微信助手里」那段')
+  assert.match(delivered, /read_history/, '前言要点名真实工具')
+  assert.ok(delivered.trimEnd().endsWith('小李最近忙什么'), '用户原文原样在最后')
+  // 与页面的拼法逐字一致（没有记忆、没有提及 → 前言 + 原文）。
+  assert.equal(
+    promptFor({ text: '小李最近忙什么', mentions: [], memory: [], account: 'wxid_me' }).trimEnd(),
+    delivered.trimEnd(),
+  )
+  // 没有账号时**不加**前言（不能凭空说「你在读某某号」）。
   assert.equal(promptFor({ text: '小李最近忙什么', mentions: [], memory: [] }), '小李最近忙什么')
   assert.equal(lastAssistant(CONVERSATION.messages).role, 'assistant')
   assert.equal(memoryPreamble([]), '')
