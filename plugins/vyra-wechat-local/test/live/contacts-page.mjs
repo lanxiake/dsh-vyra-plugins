@@ -402,22 +402,23 @@ const chipCount = (tree, filter) => {
   assert.equal(chipCount(page, 'blocked'), '黑名单|1')
   assert.ok(calls.some((c) => c.op === 'contacts.list' && c.args.account === 'wxid_me'), '要用当前账号读通讯录')
 
-  const letters = elements(page, (node) => node.props?.['data-letter'] !== undefined).map((n) => n.props['data-letter'])
-  console.error('LETTERS', JSON.stringify(letters), 'STATUS', byClass(page, 'wl-contact-list')[0]?.props['data-status'], 'TEXT', JSON.stringify(textOf(page).slice(0, 500)))
-  assert.ok(letters.includes('B'), `Bob 应当分在 B 组：${letters.join(',')}`)
-  assert.equal(letters.at(-1), '#', `# 组永远最后：${letters.join(',')}`)
+  // 3) 不再有字母分组与字母轨（用户第 1 条：「可以将字母搜索的组件删除掉」）。
+  //
+  // 为什么删：`letterIndex` 只认 ASCII 首字母，而这个号的 1030 个联系人绝大多数是中文名
+  // ——它们全部落进 `#` 这一组，一千多行挤在同一个字母头下面。用户看到的就是
+  // 「列表都排到字母下面去了」。这不是排版 bug，是分组本身对中文没意义。
+  //
+  // 现在：列表按显示名（`zh-Hans-CN`）排好序平铺，找某个人用上面的搜索框。
+  assert.equal(
+    elements(page, (node) => node.props?.['data-letter'] !== undefined).length,
+    0,
+    '不该再有字母分组头',
+  )
+  assert.equal(byClass(page, 'wl-letter-rail').length, 0, '不该再有字母轨')
 
-  // 字母轨：只列真实存在的字母，点一个就滚到那一组（`scrollIntoView` 记在组标题上）。
-  const rail = byClass(page, 'wl-letter-rail')[0]
-  assert.ok(rail, '要有字母轨（A–Z 索引）')
-  const jumps = elements(rail, (node) => node.props?.['data-letter-jump'] !== undefined).map((n) => n.props['data-letter-jump'])
-  assert.deepEqual(jumps, letters, '字母轨与分组一一对应')
-  const scrolled = []
-  const letterNodes = elements(page, (node) => node.props?.['data-letter'] !== undefined)
-  for (const node of letterNodes) node.props.ref?.({ scrollIntoView: (opts) => scrolled.push([node.props['data-letter'], opts]) })
-  const jumpB = elements(rail, (node) => node.props?.['data-letter-jump'] === 'B')[0]
-  jumpB.props.onClick()
-  assert.deepEqual(scrolled, [['B', { block: 'start' }]], '点字母轨要滚到对应分组')
+  // 列表本身还在，而且是**一个人一行**地列出来（不是被分组切碎）。
+  const rowCount = byClass(page, 'wl-row').length
+  assert.ok(rowCount >= 7, `7 个人都该列出来，实际 ${rowCount} 行`)
 }
 
 // 2) **每行右边就是当前档位**（不需要点开任何人）；点它直接换到下一档。

@@ -7398,7 +7398,6 @@ var CONTACT_TYPE_LABELS = {
   blocked: "\u9ED1\u540D\u5355"
 };
 var FALLBACK_TYPE = "friend";
-var OTHER_BUCKET = "#";
 function describe4(value) {
   if (value === null) return "null";
   if (value === void 0) return "undefined";
@@ -7450,45 +7449,11 @@ function countsMismatch(view, contacts2) {
   if (!(total > held)) return null;
   return `\u8FD9\u4E2A\u53F7\u4E00\u5171\u6709 ${total} \u4E2A\u8054\u7CFB\u4EBA\uFF0C\u8FD9\u91CC\u5148\u5217\u51FA ${held} \u4E2A\uFF1B\u4E0A\u9762\u7684\u5206\u7C7B\u6570\u5B57\u6309\u5217\u51FA\u7684\u8FD9\u6279\u7B97\u3002`;
 }
-function letterRail(groups) {
-  return (Array.isArray(groups) ? groups : []).map((group) => group.letter);
-}
-function letterIndex(name) {
-  const text = typeof name === "string" ? name.trim() : String(name ?? "").trim();
-  const first = text.charAt(0);
-  if (first && first >= "A" && first <= "Z") return first;
-  if (first && first >= "a" && first <= "z") return first.toUpperCase();
-  return OTHER_BUCKET;
-}
 function contactDisplayName(contact) {
   const name = typeof contact?.name === "string" ? contact.name.trim() : "";
   const talker = typeof contact?.talker === "string" ? contact.talker.trim() : "";
   if (name && name !== talker) return name;
   return "\u672A\u547D\u540D";
-}
-function sortNameOf(contact) {
-  const shown = contactDisplayName(contact);
-  if (shown !== "\u672A\u547D\u540D") return shown;
-  const remark = typeof contact?.remark === "string" ? contact.remark.trim() : "";
-  return remark;
-}
-function groupByLetter(contacts2) {
-  const buckets = /* @__PURE__ */ new Map();
-  for (const contact of Array.isArray(contacts2) ? contacts2 : []) {
-    if (!contact || typeof contact !== "object") continue;
-    const letter = letterIndex(sortNameOf(contact));
-    if (!buckets.has(letter)) buckets.set(letter, []);
-    buckets.get(letter).push(contact);
-  }
-  const letters = [...buckets.keys()].sort((a, b) => {
-    if (a === OTHER_BUCKET) return 1;
-    if (b === OTHER_BUCKET) return -1;
-    return a.localeCompare(b);
-  });
-  return letters.map((letter) => ({
-    letter,
-    rows: buckets.get(letter).sort((a, b) => sortNameOf(a).localeCompare(sortNameOf(b), "zh-Hans-CN") || String(a.talker ?? "").localeCompare(String(b.talker ?? "")))
-  }));
 }
 function normalizeContactQuery(query) {
   return typeof query === "string" ? query.trim().toLowerCase() : "";
@@ -9927,21 +9892,6 @@ function SearchBox({ value, onChange }) {
     })
   );
 }
-function LetterRail({ letters, onJump }) {
-  if (letters.length === 0) return null;
-  return h(
-    "nav",
-    { className: "wl-letter-rail", "aria-label": "\u6309\u5B57\u6BCD\u8DF3\u8F6C" },
-    letters.map((letter) => h("button", {
-      key: letter,
-      type: "button",
-      className: "wl-letter-jump",
-      "data-letter-jump": letter,
-      title: `\u8DF3\u5230 ${letter}`,
-      onClick: () => onJump(letter)
-    }, letter))
-  );
-}
 function ContactDetail({ contact, account, policy, current: current2, onChoose, saving, saveError, notice, onJumpPage }) {
   if (!contact) {
     return h(
@@ -10050,15 +10000,13 @@ function Component6() {
   const query = typeof rawQuery === "string" ? rawQuery : "";
   const [rawTierState, setTierState] = useState();
   const tierState = settle(rawTierState, { saving: null, error: null, notice: "" });
-  const groupRefs = useRefState({});
   const view = contacts2.view;
   const all = view?.contacts ?? [];
   const counts = categoryCounts(all);
   const divergence = view ? countsMismatch(view, all) : null;
   const inFilter = filter === ALL || !CONTACT_TYPES.includes(filter) ? all : all.filter((row) => row.type === filter);
   const rows = filterContacts(inFilter, query);
-  const groups = groupByLetter(rows);
-  const rail = letterRail(groups);
+  const sorted = [...rows].sort((a, b) => contactDisplayName(a).localeCompare(contactDisplayName(b), "zh-Hans-CN") || String(a.talker ?? "").localeCompare(String(b.talker ?? "")));
   const current2 = selected && typeof selected === "object" && selected.talker ? selected : null;
   const policyReady = policy.status === "ready";
   const tierOf = (talker) => policyReady ? peerModeOf(policy.rules, talker) : null;
@@ -10092,10 +10040,6 @@ function Component6() {
     const target = page === "chat" ? { talker: current2.talker, name: current2.name } : { author: current2.talker, name: current2.name };
     if (!goTo(page, target)) setTierState({ saving: null, error: null, notice: "\u4E3B\u9762\u677F\u8FD8\u6CA1\u51C6\u5907\u597D\uFF0C\u5207\u4E0D\u8FC7\u53BB\uFF1B\u7A0D\u7B49\u4E00\u4E0B\u518D\u70B9\u3002" });
   };
-  const jumpToLetter = (letter) => {
-    const node = groupRefs.current[letter];
-    if (node && typeof node.scrollIntoView === "function") node.scrollIntoView({ block: "start" });
-  };
   const listStatus = !account.active ? "no-account" : contacts2.status === "error" ? "error" : contacts2.status !== "ready" ? "loading" : "ready";
   const body = () => {
     if (listStatus === "no-account") {
@@ -10125,35 +10069,39 @@ function Component6() {
     }
     return h(
       "div",
-      { className: "wl-contact-groups", "data-shown": String(rows.length) },
-      groups.flatMap((group) => [
-        h("h3", {
-          key: `letter-${group.letter}`,
-          className: "wl-contact-letter",
-          "data-letter": group.letter,
-          "data-count": String(group.rows.length),
-          ref: (node) => {
-            if (node) groupRefs.current[group.letter] = node;
-          }
-        }, group.letter, h("span", { className: "wl-contact-letter-count" }, String(group.rows.length))),
-        ...group.rows.map((row) => h(ContactRow, {
-          key: row.talker,
-          row,
-          account: account.active,
-          selected: row.talker === current2?.talker,
-          onSelect: setSelected,
-          tier: tierOf(row.talker),
-          tierKnown: policyReady,
-          tierError: policy.status === "error" ? policy.error?.message ?? String(policy.error) : null,
-          tierBusy: tierState.saving === row.talker,
-          onCycleTier: cycleTier
-        }))
-      ])
+      { className: "wl-contact-groups", "data-shown": String(sorted.length) },
+      sorted.map((row) => h(ContactRow, {
+        key: row.talker,
+        row,
+        account: account.active,
+        selected: row.talker === current2?.talker,
+        onSelect: setSelected,
+        tier: tierOf(row.talker),
+        tierKnown: policyReady,
+        tierError: policy.status === "error" ? policy.error?.message ?? String(policy.error) : null,
+        tierBusy: tierState.saving === row.talker,
+        onCycleTier: cycleTier
+      }))
     );
   };
   return h(
     "div",
     { className: "wl-contacts", "data-filter": filter },
+    // 页头（对齐 WeFlow 截图）：大标题 + 一行人数说明。
+    h(
+      "header",
+      { className: "wl-page-head" },
+      h(
+        "div",
+        { className: "wl-page-head-main" },
+        h("h1", { className: "wl-page-title" }, "\u901A\u8BAF\u5F55"),
+        h(
+          "p",
+          { className: "wl-page-subtitle" },
+          `${rows.length} \u4EBA${query ? `\uFF08\u641C\u7D22\u300C${String(query).trim()}\u300D\uFF09` : ""}`
+        )
+      )
+    ),
     // 第二轮反馈第 8 条：**不画账号行**（换号只在顶栏右上角）。换号之后清掉选中的人
     // 仍由 `useResetOnAccount` 在渲染期做——它比较的是 `account.active`，与账号行无关。
     h(FilterChips, { active: filter, counts, onPick: setFilter }),
@@ -10165,7 +10113,6 @@ function Component6() {
       h(
         "div",
         { className: "wl-pane wl-contact-list", "data-status": listStatus },
-        h(LetterRail, { letters: rail, onJump: jumpToLetter }),
         body()
       ),
       h(ContactDetail, {
@@ -10186,7 +10133,6 @@ var CONTACTS_TEST_HOOKS = Object.freeze({
   ContactRow,
   ContactDetail,
   FilterChips,
-  LetterRail,
   avatarSrc,
   contactSubtitle
 });

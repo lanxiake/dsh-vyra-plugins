@@ -51,8 +51,6 @@ import {
   contactsView,
   countsMismatch,
   filterContacts,
-  groupByLetter,
-  letterRail,
   memberCountLabel,
 } from '../../../../lib/live/contacts.js'
 import { useAccount } from '../../components/account-bar.js'
@@ -305,26 +303,6 @@ function SearchBox({ value, onChange }) {
 }
 
 /**
- * 字母轨：只列**真实存在**的字母（`#` 永远最后），点一个就滚到那一组。
- *
- * @param {object} props
- * @param {string[]} props.letters
- * @param {(letter: string) => void} props.onJump
- */
-function LetterRail({ letters, onJump }) {
-  if (letters.length === 0) return null
-  return h('nav', { className: 'wl-letter-rail', 'aria-label': '按字母跳转' },
-    letters.map((letter) => h('button', {
-      key: letter,
-      type: 'button',
-      className: 'wl-letter-jump',
-      'data-letter-jump': letter,
-      title: `跳到 ${letter}`,
-      onClick: () => onJump(letter),
-    }, letter)))
-}
-
-/**
  * 明细面板：头像 + 名字 → 字段表 → 回复策略四档 → 两个跳转。
  *
  * @param {object} props
@@ -444,7 +422,6 @@ export function Component() {
   const query = typeof rawQuery === 'string' ? rawQuery : ''
   const [rawTierState, setTierState] = useState()
   const tierState = settle(rawTierState, { saving: null, error: null, notice: '' })
-  const groupRefs = useRefState({})
 
   const view = contacts.view
   const all = view?.contacts ?? []
@@ -453,8 +430,16 @@ export function Component() {
   const divergence = view ? countsMismatch(view, all) : null
   const inFilter = filter === ALL || !CONTACT_TYPES.includes(filter) ? all : all.filter((row) => row.type === filter)
   const rows = filterContacts(inFilter, query)
-  const groups = groupByLetter(rows)
-  const rail = letterRail(groups)
+  // 不再按首字母分组（用户第 1 条）：`letterIndex` 只认 ASCII，中文名会全归到 `#`，
+  // 一千多行挤在同一个「#」下面——那不是用户可以用的索引。
+  //
+  // 改成**按显示名排好序再平铺**：`localeCompare('zh-Hans-CN')` 让中文按拼音排，
+  // 符号 / 数字会排在中文前面——这仍然是「有秩序的一列」，比服务端原始顺序好读得多。
+  // 原来的分组代码在 `group.rows` 里就是这么排的，这里把那句排序提出来用。
+  const sorted = [...rows].sort((a, b) => (
+    contactDisplayName(a).localeCompare(contactDisplayName(b), 'zh-Hans-CN')
+    || String(a.talker ?? '').localeCompare(String(b.talker ?? ''))
+  ))
   const current = selected && typeof selected === 'object' && selected.talker ? selected : null
 
   const policyReady = policy.status === 'ready'
@@ -509,11 +494,6 @@ export function Component() {
     if (!goTo(page, target)) setTierState({ saving: null, error: null, notice: '主面板还没准备好，切不过去；稍等一下再点。' })
   }
 
-  const jumpToLetter = (letter) => {
-    const node = groupRefs.current[letter]
-    if (node && typeof node.scrollIntoView === 'function') node.scrollIntoView({ block: 'start' })
-  }
-
   const listStatus = !account.active
     ? 'no-account'
     : contacts.status === 'error'
@@ -551,36 +531,36 @@ export function Component() {
           hint: '换一个分类看看。',
         })
     }
-    // **扁平的一列**（不是每组一个 flex 容器）：字母头要能在滚动容器里吸顶，
-    // 就必须与行处在同一个滚动上下文里——套一层 `display:flex` 的 `section`，
-    // `position: sticky` 相对的是那一格，滚出那一格它就跟着走了（见 styles.css 的说明）。
-    return h('div', { className: 'wl-contact-groups', 'data-shown': String(rows.length) },
-      groups.flatMap((group) => [
-        h('h3', {
-          key: `letter-${group.letter}`,
-          className: 'wl-contact-letter',
-          'data-letter': group.letter,
-          'data-count': String(group.rows.length),
-          ref: (node) => {
-            if (node) groupRefs.current[group.letter] = node
-          },
-        }, group.letter, h('span', { className: 'wl-contact-letter-count' }, String(group.rows.length))),
-        ...group.rows.map((row) => h(ContactRow, {
-          key: row.talker,
-          row,
-          account: account.active,
-          selected: row.talker === current?.talker,
-          onSelect: setSelected,
-          tier: tierOf(row.talker),
-          tierKnown: policyReady,
-          tierError: policy.status === 'error' ? (policy.error?.message ?? String(policy.error)) : null,
-          tierBusy: tierState.saving === row.talker,
-          onCycleTier: cycleTier,
-        })),
-      ]))
+    // **扁平的一列**，不再按首字母分组（用户第 1 条：「可以将字母搜索的组件删除掉」）。
+    //
+    // 为什么删：`letterIndex` 只认 ASCII 首字母，中文名一律归到 `#` 那一组——这个号的
+    // 1030 个联系人里绝大多数是中文名，于是一千多行全挤在同一个「#」头下面。
+    // 用户看到的是「列表都排到字母下面去了」：那不是样式没生效，是分组本身没意义。
+    //
+    // 现在直接列出（服务端已经按显示名排好序），右侧字母轨一起拿掉。
+    // 想找某个人用上面的搜索框——那本来就是最直接的办法。
+    return h('div', { className: 'wl-contact-groups', 'data-shown': String(sorted.length) },
+      sorted.map((row) => h(ContactRow, {
+        key: row.talker,
+        row,
+        account: account.active,
+        selected: row.talker === current?.talker,
+        onSelect: setSelected,
+        tier: tierOf(row.talker),
+        tierKnown: policyReady,
+        tierError: policy.status === 'error' ? (policy.error?.message ?? String(policy.error)) : null,
+        tierBusy: tierState.saving === row.talker,
+        onCycleTier: cycleTier,
+      })))
   }
 
   return h('div', { className: 'wl-contacts', 'data-filter': filter },
+    // 页头（对齐 WeFlow 截图）：大标题 + 一行人数说明。
+    h('header', { className: 'wl-page-head' },
+      h('div', { className: 'wl-page-head-main' },
+        h('h1', { className: 'wl-page-title' }, '通讯录'),
+        h('p', { className: 'wl-page-subtitle' },
+          `${rows.length} 人${query ? `（搜索「${String(query).trim()}」）` : ''}`))),
     // 第二轮反馈第 8 条：**不画账号行**（换号只在顶栏右上角）。换号之后清掉选中的人
     // 仍由 `useResetOnAccount` 在渲染期做——它比较的是 `account.active`，与账号行无关。
     h(FilterChips, { active: filter, counts, onPick: setFilter }),
@@ -588,7 +568,6 @@ export function Component() {
     divergence ? h('p', { className: 'wl-contact-note', 'data-divergence': 'true' }, divergence) : null,
     h('div', { className: 'wl-contacts-body' },
       h('div', { className: 'wl-pane wl-contact-list', 'data-status': listStatus },
-        h(LetterRail, { letters: rail, onJump: jumpToLetter }),
         body()),
       h(ContactDetail, {
         contact: current,
@@ -610,7 +589,6 @@ export const CONTACTS_TEST_HOOKS = Object.freeze({
   ContactRow,
   ContactDetail,
   FilterChips,
-  LetterRail,
   avatarSrc,
   contactSubtitle,
 })

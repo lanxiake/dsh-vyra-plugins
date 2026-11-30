@@ -69,5 +69,54 @@ def tool_profile_list(_args):
 # Dispatch-only (not in TOOLS): the settings page lists profiles through it.
 sidecar.DISPATCH["wechat_profile_list"] = tool_profile_list
 
+
+def tool_live_image_key(args):
+    """Catch the image AES key once so chat / SNS images can be decrypted.
+
+    WeChat encrypts chat images with an AES key that only lives in the WeChat
+    process memory; without it every image request returns ``env_not_ready`` and
+    the panel shows "未缓存" (the user's report for 朋友圈 images).
+
+    ``app.cmd_image_key`` already does the scanning (it is the CLI entry
+    ``wechat-mcp.exe --image-key``). This exposes the same work as a tool so the
+    panel can offer a button instead of asking the user to run a command.
+
+    Returns ``{"cached": bool, "detail": str}``; never raises for "not found" —
+    scanning memory legitimately fails when WeChat is closed or has not loaded an
+    image yet, and that is a fact the page must be able to state.
+    """
+    try:
+        code = app.cmd_image_key([])
+    except Exception as err:  # noqa: BLE001 - report any scanner failure verbatim
+        return {"cached": False, "detail": "{}: {}".format(type(err).__name__, err)}
+    cached = bool(_image_key_cached())
+    if cached:
+        return {"cached": True, "detail": "图片密钥已经抓到了。"}
+    detail = (
+        "没扫到图片密钥。先在微信里点开一张图（让它把图片模块加载起来），再来一次；"
+        "微信没运行或没登录时也扫不到。"
+    )
+    if code not in (0, None):
+        detail += "（扫描器返回码 {}）".format(code)
+    return {"cached": False, "detail": detail}
+
+
+def _image_key_cached():
+    """True when the image AES key was already grabbed and cached.
+
+    Uses the public helper on ``wechat_image`` rather than the private
+    ``wechat_core._image_key_cached`` so this file does not depend on an
+    underscore name in a vendored module.
+    """
+    try:
+        import wechat_image
+        return bool(wechat_image.cached_aes_key())
+    except Exception:  # noqa: BLE001 - module missing / no key both mean "not cached"
+        return False
+
+
+sidecar.DISPATCH["live_image_key"] = tool_live_image_key
+_ACCOUNT_SCOPED.add("live_image_key")
+
 if __name__ == "__main__":
     raise SystemExit(sidecar.main())

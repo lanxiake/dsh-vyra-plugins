@@ -954,6 +954,39 @@ export function createData({ sidecar, cache, mediaDir, log } = {}) {
   }
 
   /**
+   * 抓一次**图片 AES 密钥**（用户第 2 条：朋友圈 / 聊天的图片显示「未缓存」）。
+   *
+   * ## 为什么需要这个动作
+   *
+   * 微信的聊天图片是 AES 加密的，密钥在**微信进程内存**里、账号级、不在磁盘上。
+   * 没抓到密钥时，媒体路由回 `409 env_not_ready`，页面上就是「未缓存」——
+   * 真机实测就是这个（`~/.lumii/wechat-cache/image_key.json` 不存在）。
+   *
+   * 侧车早就有一条命令做这件事（`wechat-mcp.exe --image-key`，见 `vendor/wechat/app.py`
+   * 的 `cmd_image_key`），但它**只在命令行里**。用户没有理由为了看一张图去敲命令，
+   * 所以这里把它包成一个 op，由页面上那个「抓图片密钥」按钮调。
+   *
+   * ## 抓不到时的说法
+   *
+   * 抓密钥要读微信进程内存：微信没运行、或者刚启动还没加载过图片模块，都会扫不到。
+   * 这两种都**如实说**，并给出下一步（先登录微信、点开一张图，再来一次），
+   * 而不是让用户对着一个 409 猜。
+   *
+   * @returns {Promise<{cached: boolean, account: string, detail?: string}>}
+   */
+  async function imageKey(account) {
+    const who = requireAccount(account)
+    const { data } = await call('media.imageKey', who, 'live_image_key', {}, '抓取图片密钥')
+    const cached = data?.cached === true
+    return {
+      cached,
+      account: who,
+      // 侧车给一句它自己的解释（「没扫到」「微信没运行」…），原样带出来。
+      detail: typeof data?.detail === 'string' ? data.detail : '',
+    }
+  }
+
+  /**
    * 通讯录（`live_contacts`）→ `{ contacts, counts, total, offset, limit, self, savedAt? }`。
    *
    * 形状就是 `contacts.js` 的 `contactsView` 认的那一份（`lib/live/contacts.js` 文件头写了
@@ -1129,6 +1162,7 @@ export function createData({ sidecar, cache, mediaDir, log } = {}) {
     contacts,
     mediaIndex,
     deleteMedia,
+    imageKey,
     snsTimeline,
     snsUsernames,
     exportPreview,

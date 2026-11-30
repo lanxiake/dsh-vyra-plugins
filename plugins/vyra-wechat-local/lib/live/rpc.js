@@ -521,6 +521,16 @@ export function createLiveRpc({ sidecar, callJson, log, cache, agentBridge, aiSt
       kind: args?.kind,
     }),
 
+    /**
+     * 抓一次图片 AES 密钥。`args: { account }` → `{ cached, account, detail }`。
+     *
+     * 用户第 2 条：朋友圈 / 聊天的图片显示「未缓存」，真机查到的原因是媒体路由回
+     * `409 env_not_ready`——微信图片是 AES 加密的，密钥要从**微信进程内存**里扫一次。
+     * 侧车有这条命令（`wechat-mcp.exe --image-key`）但只在命令行里；这里把它包成 op，
+     * 由页面上那个按钮调。
+     */
+    'media.imageKey': async (args) => data().imageKey(args?.account),
+
     // —— 朋友圈页（Task 10）：时间线 + 发布者清单。——
 
     /**
