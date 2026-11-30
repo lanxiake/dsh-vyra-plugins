@@ -23,7 +23,7 @@
 //   - `min-height: 44px * 2 + 120px`：极端情况下（父级高度为 0）顶栏、底栏与一行内容仍然在；
 //   - 不用 `100vh`：那是**视口**高度，与宿主把自己的外壳排在上面时对不上，
 //     而且侧栏收起/展开时它不变，会被裁掉一截。
-import { h, useEffect, useRef, useState } from '../react.js'
+import { h, useCallback, useEffect, useRef, useState } from '../react.js'
 import { DEFAULT_PAGE, isPageId, takeRequestedPage } from '../../../lib/live/pages.js'
 import { useAccount, useAccountList, useAccountNames } from '../components/account-bar.js'
 import { Avatar } from '../components/avatar.js'
@@ -253,7 +253,100 @@ export function LiveApp() {
   const [active, setActive] = useState(DEFAULT_PAGE)
   // 恢复期间不写回磁盘：否则「读到 A → 还没读完就把缺省页写进去」会把用户上次的页覆盖掉。
   const restored = useRef(false)
-  const [status, setStatus] = useState({ tone: 'warn', label: '检查中', detail: '正在连接微信 Live 服务…' })
+  const [status, setStatus] = useState({ tone: 'warn', label: '检查中', detail: '正在连接微信…' })
+  /**
+   * 「进面板时扫到的连接结论」。与顶栏那盏灯是同一份事实，分成两个状态是因为：
+   *   - `status` 只有灯要的 `{ tone, label, detail }`；
+   *   - 页面要的是结构化的一份（`state` / `accounts` / `active`），据此决定要不要显示空态。
+   */
+  const [connection, setConnection] = useState({ state: 'unknown', accounts: [], active: null, detail: '' })
+
+  /**
+   * 进面板就**真的去连一次微信**（用户第 1 条：「进入微信 Live 菜单后，就需要扫描连接微信」）。
+   *
+   * 以前这里只调了 `ui.get`（读「上次停在哪一页」这份界面状态）就宣布「可用」——
+   * 那证明的只是**插件后端还在**，跟微信有没有运行、侧车能不能连上半点关系没有。
+   * 微信没登录时，顶栏照样亮着绿灯，用户点进聊天页才发现一片空白。
+   *
+   * 现在按三步走，每一步失败都说得出是哪一步：
+   *   1. `ui.get`：插件后端在不在（决定能不能用这个面板）；
+   *   2. `accounts`：本机找到了哪些微信数据目录、**哪一个正在运行**（`running` / `pid`）；
+   *   3. 有账号但没运行 → 说「微信没开」；一个号都没有 → 说「没找到微信数据」。
+   *
+   * 这三步都是轻量调用（实测 `accounts` 21ms），进面板扫一次不会拖慢打开速度。
+   * 结果同时写进 `status`（顶栏那盏灯）与 `connection`（页面拿它决定要不要显示空态）。
+   */
+  const probeConnection = useCallback(async (signal) => {
+    // 第 1 步：插件后端在不在。
+    let page = null
+    try {
+      const data = await liveRpc('ui.get', undefined, { signal })
+      page = data?.page
+    } catch (err) {
+      if (err?.name === 'AbortError') return null
+      setStatus({
+        tone: 'off',
+        label: '未连接',
+        detail: [err?.message, err?.suggestion].filter(Boolean).join('｜') || '读不到界面状态',
+      })
+      return { state: 'offline', accounts: [], active: null, detail: '插件后端没连上' }
+    }
+
+    // 第 2 步：扫本机的微信（数据目录 + 进程）。
+    let answer = null
+    try {
+      answer = await liveRpc('accounts', undefined, { signal })
+    } catch (err) {
+      if (err?.name === 'AbortError') return null
+      setStatus({
+        tone: 'off',
+        label: '连不上侧车',
+        detail: [err?.message, err?.suggestion].filter(Boolean).join('｜') || '读不到微信账号',
+      })
+      return { state: 'offline', accounts: [], active: null, detail: '侧车没响应' }
+    }
+    if (signal?.aborted) return null
+
+    const list = Array.isArray(answer?.accounts) ? answer.accounts : []
+    const active = typeof answer?.active === 'string' && answer.active ? answer.active : list[0]?.wxid ?? null
+    const mine = list.find((row) => row?.wxid === active) ?? null
+    const runningCount = list.filter((row) => row?.running === true).length
+
+    // 第 3 步：按扫到的结果说话。
+    let next
+    if (list.length === 0) {
+      next = {
+        state: 'no-account',
+        accounts: [],
+        active: null,
+        detail: '没找到微信的数据目录：确认这台电脑装过微信并登录过。',
+      }
+    } else if (runningCount === 0) {
+      next = {
+        state: 'not-running',
+        accounts: list,
+        active,
+        detail: `找到 ${list.length} 个微信账号，但微信没在运行：打开并登录之后重试。`,
+      }
+    } else {
+      next = {
+        state: 'ready',
+        accounts: list,
+        active,
+        running: runningCount,
+        detail: mine?.running === true
+          ? `已连接微信（${list.length} 个号，${runningCount} 个在运行）。`
+          : `微信在运行（${runningCount} 个号），当前选中的这个没开。`,
+      }
+    }
+    setStatus({
+      tone: next.state === 'ready' ? 'ok' : next.state === 'not-running' ? 'warn' : 'off',
+      label: next.state === 'ready' ? '已连接' : next.state === 'not-running' ? '微信没开' : '没有账号',
+      detail: next.detail,
+    })
+    setConnection(next)
+    return { page, next }
+  }, [])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -263,26 +356,17 @@ export function LiveApp() {
     const requested = typeof takeLivePage === 'function' ? takeLivePage() : null
     void (async () => {
       try {
-        const data = await liveRpc('ui.get', undefined, { signal: controller.signal })
-        if (controller.signal.aborted) return
+        const probe = await probeConnection(controller.signal)
+        if (controller.signal.aborted || !probe) return
         // 外来 id（文件内容）：不认识就留在缺省页，与 `ui.get` 自己的归一结果一致。
-        const page = isPageId(requested) ? requested : data?.page
+        const page = isPageId(requested) ? requested : probe.page
         if (isPageId(page)) setActive(page)
-        setStatus({ tone: 'ok', label: '可用', detail: '微信 Live 服务已连接；微信与侧车状态在「状态信息」里。' })
-      } catch (err) {
-        if (err?.name === 'AbortError') return
-        // 读不到上次的页不影响使用：留在缺省页，但把原因如实说明。
-        setStatus({
-          tone: 'off',
-          label: '未连接',
-          detail: [err?.message, err?.suggestion].filter(Boolean).join('｜') || '读不到界面状态',
-        })
       } finally {
         if (!controller.signal.aborted) restored.current = true
       }
     })()
     return () => controller.abort()
-  }, [])
+  }, [probeConnection])
 
   const select = (id) => {
     // 只接受导航自己给出的 id；不认识的直接忽略，而不是悄悄跳到另一页。
@@ -321,5 +405,6 @@ export function LiveApp() {
 
     // 页面容器：整个面板里唯一滚动的那一块（顶栏 `flex: none`）。
     h('div', { className: 'wl-content', role: 'tabpanel', 'aria-label': current.label },
-      h(Current)))
+      // 连接结论交下去：页面据此说「微信没开」而不是画一片空白（用户第 1 条）。
+      h(Current, { connection })))
 }

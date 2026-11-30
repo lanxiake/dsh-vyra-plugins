@@ -40,7 +40,7 @@
 //    分组标题是它的直接子项（见 styles.css 里那段说明）。别把它套进 flex。
 // 7. **头像走共用件**：`components/avatar.js` 的 `Avatar`，URL 是
 //    `/api/wechat-local/avatar?account=<账号>&talker=<wxid>`。
-import { h, useCallback, useEffect, useState } from '../../react.js'
+import { h, memo, useCallback, useEffect, useState } from '../../react.js'
 import * as api from '../../api.js'
 import {
   CONTACT_TYPES,
@@ -58,6 +58,7 @@ import { Avatar } from '../../components/avatar.js'
 import { useResetOnAccount } from '../../components/conversation-list.js'
 import { PolicyChip, PolicyChoices } from '../../components/policy-chip.js'
 import { goTo, takeTarget } from '../../navigate.js'
+import { useProgressiveRows } from '../../use-progressive-rows.js'
 import {
   MODE_OPTIONS,
   UNLISTED_LABEL,
@@ -228,7 +229,7 @@ function avatarSrc(account, talker) {
 //
 // 行的骨架与聊天页会话行同一个（`.wl-row` > `.wl-conv` + `.wl-row-trailing`），带 `data-talker`
 // ——冒烟按它找行、找行尾的胶囊。**按钮里不嵌按钮**：主按钮与胶囊是并列兄弟。
-function ContactRow({ row, account, selected, onSelect, tier, tierKnown, tierError, tierBusy, onCycleTier }) {
+const ContactRow = memo(function ContactRow({ row, account, selected, onSelect, tier, tierKnown, tierError, tierBusy, onCycleTier }) {
   const name = contactDisplayName(row)
   const members = memberCountLabel(row)
   const subtitle = contactSubtitle(row)
@@ -266,7 +267,7 @@ function ContactRow({ row, account, selected, onSelect, tier, tierKnown, tierErr
         busy: tierBusy,
         onClick: () => onCycleTier(row),
       })))
-}
+})
 
 // 筛选条：六个胶囊，各自带条数（好友 / 群聊 / 公众号 / 曾经的好友 / 黑名单 + 全部）。
 function FilterChips({ active, counts, onPick }) {
@@ -441,6 +442,8 @@ export function Component() {
     || String(a.talker ?? '').localeCompare(String(b.talker ?? ''))
   ))
   const current = selected && typeof selected === 'object' && selected.talker ? selected : null
+  // 增量渲染（用户第 2 条的性能）：先画一屏，滚到底再加。
+  const { visible, more, onScroll } = useProgressiveRows(sorted.length)
 
   const policyReady = policy.status === 'ready'
   const tierOf = (talker) => (policyReady ? peerModeOf(policy.rules, talker) : null)
@@ -539,8 +542,13 @@ export function Component() {
     //
     // 现在直接列出（服务端已经按显示名排好序），右侧字母轨一起拿掉。
     // 想找某个人用上面的搜索框——那本来就是最直接的办法。
+    //
+    // **增量渲染**（用户第 2 条的性能）：1030 行一次建完要 800ms 左右，
+    // 而用户一屏只看得到十几行。先建 `visible` 行，滚到底再加一屏
+    // （`use-progressive-rows.js` 里写了为什么不做真正的虚拟滚动）。
+    const shown = sorted.length > visible ? sorted.slice(0, visible) : sorted
     return h('div', { className: 'wl-contact-groups', 'data-shown': String(sorted.length) },
-      sorted.map((row) => h(ContactRow, {
+      shown.map((row) => h(ContactRow, {
         key: row.talker,
         row,
         account: account.active,
@@ -551,7 +559,17 @@ export function Component() {
         tierError: policy.status === 'error' ? (policy.error?.message ?? String(policy.error)) : null,
         tierBusy: tierState.saving === row.talker,
         onCycleTier: cycleTier,
-      })))
+      })),
+      // 还没画完的那些：一个「再显示一些」的按钮，外加一句「共 N 人，已显示 M」。
+      // 滚动本身也会自动加载（`onScroll`），这个按钮是键盘用户与滚动不到底时的兜底。
+      shown.length < sorted.length
+        ? h('button', {
+          type: 'button',
+          className: 'wl-contact-more',
+          'data-action': 'show-more-contacts',
+          onClick: more,
+        }, `再显示一些（已显示 ${shown.length} / ${sorted.length}）`)
+        : null)
   }
 
   return h('div', { className: 'wl-contacts', 'data-filter': filter },
@@ -567,7 +585,7 @@ export function Component() {
     h(SearchBox, { value: query, onChange: setQuery }),
     divergence ? h('p', { className: 'wl-contact-note', 'data-divergence': 'true' }, divergence) : null,
     h('div', { className: 'wl-contacts-body' },
-      h('div', { className: 'wl-pane wl-contact-list', 'data-status': listStatus },
+      h('div', { className: 'wl-pane wl-contact-list', 'data-status': listStatus, onScroll },
         body()),
       h(ContactDetail, {
         contact: current,

@@ -8989,3 +8989,25 @@ button.wl-foot-cal-cell:focus-visible {
   line-height: 14px;
   text-align: center;
 }
+
+/* 「再显示一些」（用户第 2 条的性能）：增量渲染到一段落时的按钮。
+ * 列表默认只建一屏，滚到底自动加一屏；这个按钮给键盘用户与「滚不到底」时的兜底。 */
+.wl-contact-more {
+  display: block;
+  width: 100%;
+  margin: 8px 0 4px;
+  padding: 8px;
+  border: 1px dashed var(--wl-border-strong);
+  border-radius: var(--wl-radius-sm);
+  background: transparent;
+  color: var(--wl-text-2);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.wl-contact-more:hover {
+  border-color: var(--wl-primary);
+  background: var(--wl-primary-softer);
+  color: var(--wl-primary);
+}

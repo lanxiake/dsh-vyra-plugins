@@ -48,7 +48,7 @@
 // 10. **头部那排图标不许有「点了没反应也不说明」的**：能不能用、为什么不能用，全部由
 //    `header.js` 的 `buildHeaderActions` 判定，页面只按 `state` 画、按 `title` 说
 //    （见 `header.js` 文件头；报告见 `.superpowers/sdd/wechat-live-parity/r2-task7-report.md`）。
-import { h, useCallback, useEffect, useMemo, useRef, useState } from '../../react.js'
+import { h, memo, useCallback, useEffect, useMemo, useRef, useState } from '../../react.js'
 import * as api from '../../api.js'
 import { mediaFailure, mediaUrl } from '../../media-url.js'
 import { dayKey } from '../../../../lib/live/stats.js'
@@ -655,7 +655,19 @@ function SystemRow({ message, showDay, now, focused, rowKey }) {
  * `showSender` 只在群里有意义：单聊的对方就是会话本身，每条都标名字是噪音。
  * 行的 `key` 一律来自 `messageKeyOf`：消息流靠它找「跳到哪一条」，两处必须同一个写法。
  */
-function MessageList({ messages, account, conversation, group, now, voice, voiceModel, autoVoice, focusKey }) {
+/**
+ * 消息列表：**用 `memo` 包起来**（用户第 2 条的性能）。
+ *
+ * 为什么值得单独包：这个组件每次都要跑一遍 `messageKeyOf` / `dayKey`（按时间格式化），
+ * 而聊天页的状态远不止消息本身——输入框打字、@ 提到谁、通知文案、搜索结果……
+ * 任何一处变化都会让整页重渲染，于是这 40 条消息的 key、日期、分组**每次都重算一遍**。
+ * 用户在输入框里每敲一个字都要付这份钱，那才是「聊天页慢」的真实体感。
+ *
+ * `memo` 之后：只有 `messages`（或它与群/语音相关的几个开关）真的变了才重算。
+ * 注意**不能**把「每次渲染都新建的对象」传进来——那样 `memo` 等于没包。
+ * 所以下面的 `now` / `voice` / `voiceModel` 都取自状态（不是内联字面量）。
+ */
+const MessageList = memo(function MessageList({ messages, account, conversation, group, now, voice, voiceModel, autoVoice, focusKey }) {
   const rows = []
   let lastDay = ''
   let lastSender = ''
@@ -688,7 +700,7 @@ function MessageList({ messages, account, conversation, group, now, voice, voice
     }))
   })
   return h('div', { className: 'wl-msg-list' }, rows)
-}
+})
 
 function StreamHeader({ stream, conversation }) {
   if (stream.status === 'ready' && stream.messages.length === 0) {
