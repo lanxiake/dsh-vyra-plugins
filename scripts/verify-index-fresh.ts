@@ -34,6 +34,7 @@
 import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { PAUSED_PLUGINS } from './lib/paused-plugins.ts'
 
 const root = resolve(import.meta.dirname, '..')
 const pluginsDir = join(root, 'plugins')
@@ -60,7 +61,9 @@ const gitShow = (spec: string): string | null => {
 
 const rows: { dir: string; name: string; local: string; indexed: string | null; status: string; note: string }[] = []
 
+// 暂停发布的插件留在本地磁盘上但不再进索引，见 scripts/lib/paused-plugins.mjs。
 for (const dir of readdirSync(pluginsDir).sort()) {
+  if (PAUSED_PLUGINS.has(dir)) continue
   const pkgPath = join(pluginsDir, dir, 'package.json')
   if (!existsSync(pkgPath)) continue
   const pkg = JSON.parse(readFileSync(pkgPath, 'utf8')) as { name?: string; version?: string; private?: boolean }
