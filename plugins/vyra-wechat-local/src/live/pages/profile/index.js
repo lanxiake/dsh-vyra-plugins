@@ -39,7 +39,9 @@
 import { h, useCallback, useEffect, useRef, useState } from '../../react.js'
 import * as api from '../../api.js'
 import { FailureReport } from '../../report.js'
-import { AccountBar, useAccount } from '../../components/account-bar.js'
+// 第二轮反馈第 8 条：这一页不画账号行（换号只在面板顶栏右上角），只用 `useAccount()` 取号。
+import { useAccount } from '../../components/account-bar.js'
+import { Avatar } from '../../components/avatar.js'
 import { settle, useRefState } from '../../state.js'
 
 /** 画像清单的一个空状态（`null` = 还没读到；不是「0 份」）。 */
@@ -517,13 +519,6 @@ export function Component() {
     await runBatch(targets, profiles)
   }, [batch.picked, notify, runBatch, profiles])
 
-  const accountBar = h(AccountBar, {
-    accounts: account.accounts,
-    active: account.active,
-    error: accountError,
-    onPick: account.pick,
-  })
-
   return h('div', {
     className: 'wl-profile',
     'data-stage': list.status,
@@ -562,7 +557,8 @@ export function Component() {
       },
       onGenerateSelf: () => { void generateSelf() },
     }),
-    accountBar,
+    // 第二轮反馈第 8 条：**不画账号行**（换号只在顶栏右上角）；账号读不到的说明仍由
+    // 空态里的 `accountError` 说。
     notice ? h(Notice, notice) : null,
     h(ProfileBody, {
       list,
@@ -729,11 +725,13 @@ export function ProfileBody({
       state.list.status === 'ready'
         ? (state.list.profiles.length === 0
           ? h(ProfileEmpty, { accountError })
-          : h('div', { className: 'wl-rows', role: 'list' }, state.list.profiles.map((row) => h(ProfileRow, {
+          : h('div', { className: 'wl-rows wl-profile-rows', role: 'list' }, state.list.profiles.map((row) => h(ProfileRow, {
             key: row.scope || row.rel,
             row,
             selected: state.picked.scope === row.scope || state.draft.scope === row.scope,
             onSelect: onPick,
+            // 头像要按当前号取（多开时同一个 talker 在两个号里是不同头像）。
+            account: accountActive,
           }))))
         : null,
       state.list.status === 'ready' && state.list.profiles.length > 0
@@ -767,7 +765,7 @@ export function ProfileBody({
 }
 
 /** 左列一行。 */
-export function ProfileRow({ row, selected, onSelect }) {
+export function ProfileRow({ row, selected, onSelect, account }) {
   return h('div', {
     className: `wl-row wl-profile-row${selected ? ' wl-profile-row-on' : ''}`,
     role: 'listitem',
@@ -781,6 +779,17 @@ export function ProfileRow({ row, selected, onSelect }) {
       if (event?.key === 'Enter' || event?.key === ' ') onSelect(row.scope)
     },
   },
+    // 头像（用户第 4 条）：画像列表每行都要有微信头像，不是只有名字。
+    // `self` 那份用**本机账号**的头像（tooler 就是当前 wxid），其它用会话 talker。
+    // 取不到图时 `Avatar` 自己退化成名字首字，不会留白。
+    h(Avatar, {
+      talker: row.scope === 'self' ? (account ?? null) : row.scope,
+      account: account ?? undefined,
+      name: profileLabel(row),
+      size: 32,
+      shape: 'rounded',
+      className: 'wl-profile-avatar',
+    }),
     h('span', { className: 'wl-conv-main' },
       h('span', { className: 'wl-conv-head' },
         h('span', { className: 'wl-conv-name' }, profileLabel(row)),

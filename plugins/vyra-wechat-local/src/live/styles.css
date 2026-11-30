@@ -7867,12 +7867,24 @@ button.wl-foot-cal-cell:focus-visible {
   opacity: 0.45;
 }
 
-.wl-chat-head-glyph {
-  font-size: 15px;
-  line-height: 1;
-  /* 表情符号（🖼 📅 …）在部分字体下比文字高，统一压回一行。 */
-  font-family: 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji', 'Segoe UI Symbol';
+/* 聊天页头部那一排图标（第 7 条）：lucide 的 SVG，不再用 emoji。
+ * emoji 在不同系统上字形不同、基线不一，与参考界面那一套线框图标完全不是一回事。
+ * 颜色跟随按钮文字色（stroke: currentColor），禁用时自然一起变灰。 */
+.wl-chat-head-svg {
+  flex: none;
+  display: block;
 }
+
+/* 转圈：WeFlow 在「正在生成」时把图标换成转动的 Loader2，这里同一套。 */
+.wl-spin {
+  animation: wl-spin 0.9s linear infinite;
+}
+
+@keyframes wl-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
 
 /* 一句结论（开了会话 / 切不过去 / 正在搜索…）：占满一整行，在图标下面。 */
 .wl-chat-head-notice {
@@ -8114,4 +8126,30 @@ button.wl-foot-cal-cell:focus-visible {
   flex: none;
   font-size: 11px;
   color: var(--dsw-alias-label-secondary);
+}
+
+/* -- 用户画像（第 4、5 条）------------------------------------------------
+ * 1. 画像清单自己滚；批量生成面板在它下面、并且 flex: none，
+ *    加 margin-top: auto 之后永远贴在左栏底部，不跟清单一起滚走。
+ * 2. 画像行是「头像 + 名字 + 多久没更新」，与通讯录、会话列表同一套观感。 */
+.wl-profile-rows {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* 画像行：头像与两行文字并排；头像不参与压缩。 */
+.wl-profile-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.wl-profile-avatar {
+  flex: none;
+}
+
+/* 批量生成固定在左栏底部：不跟着清单滚走。 */
+.wl-profile-batch {
+  margin-top: auto;
 }

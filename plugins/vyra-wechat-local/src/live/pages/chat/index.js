@@ -69,6 +69,7 @@ import { useAccount } from '../../components/account-bar.js'
 import { Avatar, avatarUrl } from '../../components/avatar.js'
 import { ConversationListPane, useConversations, useResetOnAccount } from '../../components/conversation-list.js'
 import { displayName, isGroupTalker, nameOfRow } from '../../components/conversation-rows.js'
+import { Icon } from '../../components/icon.js'
 import { bytesLabel, clockOf, dayLabel } from '../../format.js'
 import { goTo, takeTarget } from '../../navigate.js'
 import { EmptyState, FailureReport } from '../../report.js'
@@ -1032,7 +1033,7 @@ function HeaderButton({ action }) {
     disabled: !ready,
     'aria-disabled': ready ? undefined : 'true',
     onClick: ready && typeof action.run === 'function' ? () => action.run() : undefined,
-  }, h('span', { className: 'wl-chat-head-glyph', 'aria-hidden': 'true' }, action.icon))
+  }, h(Icon, { name: action.icon, size: 18, className: 'wl-chat-head-svg' }))
 }
 
 /**
