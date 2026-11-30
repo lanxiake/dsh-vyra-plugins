@@ -1901,6 +1901,17 @@ def msg_dict(ct, lt, content, nm, talker=None, name=None, sender=None, me=None, 
     if sender is not None:                    # 发送者（real_sender_id 判定）；用于蒸馏分辨双方
         d["from_me"] = (sender == me) if sender else False
         d["sender"] = ("我" if sender == me else nm.get(sender, sender)) if sender else "(未知)"
+        # `sender_id` 是**真实 wxid**，`sender` 是给人看的展示名。
+        #
+        # 为什么要多给一个：微信 Live 的群聊要给每个发言人取头像，而头像路由
+        # （`/api/wechat-local/avatar?talker=<wxid>`）只认 wxid。以前这里只给了展示名
+        # （`钟钟钟欧尼（旅游一部）`），页面上拿它去查头像只能 404，于是群里**所有人**都没有头像
+        # ——用户第 1 条报的就是这个。
+        #
+        # 只在有 sender 时给，且与 `sender` 同源（都是 `real_sender_id` 解出来的那一个），
+        # 所以不会出现「名字是一个人、id 是另一个人」的错配。
+        if sender:
+            d["sender_id"] = sender
     if at_me_in_source(source, me):           # 群消息 @我（客户端按它决定群要不要叫代聊）
         d["at_me"] = True
     if (lt & 0xFFFFFFFF) == 3:

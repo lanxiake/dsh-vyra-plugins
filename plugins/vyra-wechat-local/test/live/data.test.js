@@ -298,6 +298,9 @@ test('归一后的消息就是 stats.js 的形状：talker/localId/time/fromMe/t
     fromMe: false,
     type: 'image',
     sender: '',
+    // 侧车没给 `sender_id` → 空串。这个字段是给聊天页取**群成员头像**用的
+    // （用户第 1 条：群里的头像都没有了），单聊/缺字段时就是空。
+    senderId: '',
     name: '小王',
     text: '[图片 17KB]',
     truncated: false,
@@ -311,6 +314,25 @@ test('归一后的消息就是 stats.js 的形状：talker/localId/time/fromMe/t
     atMe: false,
     agentSent: false,
   })
+})
+
+test('群消息带上 sender_id 之后，归一结果里有 senderId（取头像要用）', async () => {
+  const { data } = dataWith({
+    read_history: () => textBlock(historyPage([rawMessage({
+      talker: '123@chatroom',
+      local_id: 7,
+      type: 1,
+      text: '在吗',
+      sender: '张三',
+      sender_id: 'wxid_zhangsan',
+      from_me: false,
+    })])),
+  })
+  const page = await data.history('wxid_a', '123@chatroom', {})
+  const message = page.messages[0]
+  // 展示名与真实 wxid 是两个字段：**头像只能用后者**（前者查不到图，只会 404）。
+  assert.equal(message.sender, '张三', 'sender 是展示名')
+  assert.equal(message.senderId, 'wxid_zhangsan', 'senderId 是真实 wxid')
 })
 
 test('长消息被侧车截断时要留痕：truncated + textLen，并把 text_more 接在后面', async () => {

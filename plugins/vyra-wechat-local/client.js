@@ -7435,6 +7435,7 @@ var chat_exports = {};
 __export(chat_exports, {
   Component: () => Component5,
   assistantTextOf: () => assistantTextOf,
+  messageAvatar: () => messageAvatar,
   waitForAgentReply: () => waitForAgentReply
 });
 
@@ -8609,12 +8610,22 @@ function VoiceMessage({ message, account, state, model, autoVoice }) {
     }) : null
   );
 }
+function messageAvatar({ account, conversation, message } = {}) {
+  const me = String(account ?? "").trim();
+  const talker = String(conversation?.talker ?? message?.talker ?? "").trim();
+  const group = isGroup(talker);
+  const mine = message?.fromMe === true;
+  if (mine) return me;
+  if (!group) return talker;
+  return String(message?.senderId ?? "").trim();
+}
 function MessageRow({ message, account, conversation, showSender, showDay, now, voice, voiceModel: voiceModel2, autoVoice, focused, rowKey }) {
   const mine = message.fromMe === true;
   const talker = conversation?.talker ?? message.talker ?? "";
   const group = isGroup(talker);
   const avatarName = mine ? "\u6211" : group ? message.sender || "?" : conversation?.name || talker;
-  const avatarSrc3 = group ? mine ? avatarUrl({ account, talker: account }) : "" : avatarUrl({ account, talker });
+  const avatarTalker = messageAvatar({ account, conversation, message });
+  const avatarSrc3 = avatarTalker ? avatarUrl({ account, talker: avatarTalker }) : "";
   return h(
     "div",
     {
@@ -15168,7 +15179,7 @@ function Component11() {
           disabled: imageKey.busy === true,
           title: "\u5FAE\u4FE1\u56FE\u7247\u662F\u52A0\u5BC6\u7684\uFF1A\u5148\u5728\u5FAE\u4FE1\u91CC\u70B9\u5F00\u4E00\u5F20\u56FE\uFF0C\u518D\u70B9\u8FD9\u91CC\u6293\u4E00\u6B21\u5BC6\u94A5\uFF08\u6BCF\u53F0\u7535\u8111\u4E00\u6B21\u5373\u53EF\uFF09",
           onClick: () => void grabImageKey()
-        }, imageKey.busy === true ? "\u6B63\u5728\u6293\u2026" : "\u6293\u56FE\u7247\u5BC6\u94A5")
+        }, imageKey.busy === true ? "\u6B63\u5728\u626B\uFF08\u7EA6 30 \u79D2\uFF09\u2026" : "\u6293\u56FE\u7247\u5BC6\u94A5")
       )
     ),
     // 抓密钥的结果：成功一句、没扫到一句、出错一句——三种都要说得出来。

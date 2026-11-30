@@ -270,6 +270,10 @@ export function normalizeMessage(raw, fallbackTalker) {
     fromMe,
     type: messageTypeOf(raw.type),
     sender: senderName(talker, raw.sender, fromMe),
+    // 说话人的**真实 wxid**（侧车 `msg_dict` 的 `sender_id`）。页面拿它取头像——
+    // 展示名查不到头像（`avatar?talker=钟钟钟欧尼` 只会 404），wxid 才行。
+    // 单聊不填（对方就是 `talker`，页面直接用会话自己的头像）。
+    senderId: fromMe ? '' : String(raw.sender_id ?? '').trim(),
     name: typeof raw.name === 'string' ? raw.name.trim() : '',
     // —— 以下只给页面用，统计不读 ——
     // `text` 是**手上能拿到的全部正文**：前段 + `text_more`（如果侧车给了）。

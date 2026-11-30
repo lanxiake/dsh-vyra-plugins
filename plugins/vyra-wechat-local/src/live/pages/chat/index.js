@@ -579,30 +579,47 @@ function VoiceMessage({ message, account, state, model, autoVoice }) {
  *
  * 群聊时对方气泡上方显示发送者昵称（`showSender`：连续同一个人只标一次，与微信一致）。
  */
+/**
+ * 一条消息的头像该用**谁**去取（用户第 1 条那两个 bug 的所在）。
+ *
+ * 纯函数，抽出来是为了能直接断言——这两个分支写错过一次：
+ *   - 单聊里没区分 `mine`，我发的消息也拿了**好友**的头像 →「我的和好友的一样」；
+ *   - 群里一律留空 →「群里的头像都没有」。
+ *
+ * 规则（四种情况，互不重叠）：
+ *   1. 我发的（单聊/群聊都一样）→ **当前账号**；
+ *   2. 单聊对方 → 会话本身（`conversation.talker`）；
+ *   3. 群里的别人 → `message.senderId`（侧车 `msg_dict` 的 `sender_id`，真实 wxid）；
+ *   4. 群里拿到了人但解不出 wxid → 空串，交给 `Avatar` 画名字首字。
+ *
+ * **任何情况都不许落到群号上**——那会画成群头像，比没有头像更误导。
+ *
+ * @param {{ account?: string, conversation?: object, message?: object }} input
+ * @returns {string} 取头像用的 talker（空串 = 没有可用的图）
+ */
+export function messageAvatar({ account, conversation, message } = {}) {
+  const me = String(account ?? '').trim()
+  const talker = String(conversation?.talker ?? message?.talker ?? '').trim()
+  const group = isGroup(talker)
+  const mine = message?.fromMe === true
+
+  if (mine) return me
+  if (!group) return talker
+  return String(message?.senderId ?? '').trim()
+}
+
+/**
+ * 一条消息。头像姓名见 `messageAvatar`（上面），这里只负责画。
+ *
+ * 群聊时对方气泡上方显示发送者昵称（`showSender`：连续同一个人只标一次，与微信一致）。
+ */
 function MessageRow({ message, account, conversation, showSender, showDay, now, voice, voiceModel, autoVoice, focused, rowKey }) {
   const mine = message.fromMe === true
   const talker = conversation?.talker ?? message.talker ?? ''
   const group = isGroup(talker)
-  /**
-   * 头像取哪一张（用户第 2 条：群会话里的头像不对——有的是一串首字、有的居然是**群头像**）。
-   *
-   * 三种情况，各不相同：
-   *   1. **单聊**：`talker` 就是对方，`avatarUrl({ account, talker })` 拿得到真图；
-   *   2. **群里我发的**：我自己的头像按**当前账号**取——`talker` 是群号，绝不能拿它去取，
-   *      否则画出来的就是群头像（这正是「有的显示的是群头像的图片」那一半）；
-   *   3. **群里别人发的**：数据层只给 `message.sender` 这个**展示名**，没有成员 wxid
-   *      （`lib/live/data.js` 的 `senderOf`），所以查不到头像。这里**不冒充**：留空 `src`，
-   *      由共用件 `Avatar` 画名字首字块——这是正确的那一半，而不是拿群 id 硬凑一张图。
-   *
-   * 群里「我」也是一个人，但侧车把本人映射成「我」这个展示名，同样没有 wxid；
-   * 所以它和自己的单聊不同，走第 2 条（按当前账号取）。
-   */
   const avatarName = mine ? '我' : (group ? (message.sender || '?') : (conversation?.name || talker))
-  const avatarSrc = group
-    // 群：只有「我」取得到真图（账号自己），别人留空走首字块。
-    ? (mine ? avatarUrl({ account, talker: account }) : '')
-    // 单聊：talker 就是对方。
-    : avatarUrl({ account, talker })
+  const avatarTalker = messageAvatar({ account, conversation, message })
+  const avatarSrc = avatarTalker ? avatarUrl({ account, talker: avatarTalker }) : ''
   return h('div', {
     className: 'wl-msg-row',
     'data-mine': mine ? 'true' : 'false',

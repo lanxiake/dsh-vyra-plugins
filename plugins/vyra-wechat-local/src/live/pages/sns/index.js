@@ -685,7 +685,7 @@ export function Component() {
           disabled: imageKey.busy === true,
           title: '微信图片是加密的：先在微信里点开一张图，再点这里抓一次密钥（每台电脑一次即可）',
           onClick: () => void grabImageKey(),
-        }, imageKey.busy === true ? '正在抓…' : '抓图片密钥'))),
+        }, imageKey.busy === true ? '正在扫（约 30 秒）…' : '抓图片密钥'))),
     // 抓密钥的结果：成功一句、没扫到一句、出错一句——三种都要说得出来。
     imageKey.notice
       ? h('p', { className: 'wl-page-subtitle', 'data-image-key': 'notice', role: 'status' }, imageKey.notice)
