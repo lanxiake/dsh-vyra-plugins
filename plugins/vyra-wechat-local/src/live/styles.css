@@ -1,32 +1,82 @@
 /* 微信 Live 面板的样式。
  *
- * 规则：**只用 DSH 主题令牌**（--dsw-alias-* / --dsw-elevation-* / --dsw-radius-* /
- * inherit），不写字面色值——亮/暗主题跟着宿主走，也不复刻 WeFlow 的玻璃拟态。
- *
  * 每个类名都以 `wl-` 开头：插件样式注入到宿主同一个 document 里，短类名会撞车。
  *
- * 关于「选中态」用的令牌：设计稿写的是 --dsw-alias-fill-accent / -fill-on-accent /
- * -fill-hover，但当前 DSH 构建里没有这三个。所以选中态改用**宿主侧栏自己那一套**：
- * --dsw-alias-bg-layer-2（浅色是浅灰、深色是深灰）
- * + --dsw-alias-label-primary。早先试过「主按钮实心色」，在深色主题下
- * brand-primary 是近白，整块变成白砖——真机上踩过。
+ * ## 两层令牌
+ *
+ * 宿主的 `Theme.listTokens` 只给 14 个 `--dsw-alias-*`（base / layer-1 / layer-2 /
+ * overlay / border-l1 / border-l2 / brand-primary / label-primary / label-secondary /
+ * state-{error,idle,success,warn}-primary / sidebar-fill）。**只有这 14 个**。
+ *
+ * 光用它们画出来的界面必然是「一片灰白」——用户的原话是「几乎所有的内容都是黑白的」。
+ * 原因是语义不够用：没有「次级卡片底色」「强调浅底」「文字三级色」「悬停底色」
+ * 「阴影」「圆角档位」，每一处只能退回到「用 bg-layer-1 还是 bg-layer-2」这二选一，
+ * 于是所有页面的层级长得一模一样，也没有任何彩色。
+ *
+ * 所以这一层在宿主那 14 个之上**派生一套自己的语义色板**（`--wl-*`），照着 WeFlow
+ * `app/src/styles/main.scss` 的结构来：
+ *
+ *   --wl-primary / --wl-primary-soft   品牌色 + 它的浅底（WeFlow 的 --primary / --primary-light）
+ *   --wl-bg / -bg-sunken / -bg-raised  主底 / 下沉底（侧栏、代码块）/ 抬升底（卡片）
+ *   --wl-card / --wl-card-inner        卡片外底 / 卡片内容底（WeFlow 同名）
+ *   --wl-text-1 / -2 / -3              三级文字（WeFlow 的 --text-primary/secondary/tertiary）
+ *   --wl-hover / --wl-active           悬停 / 按下
+ *   --wl-shadow-sm / -md               两级阴影
+ *   --wl-radius-sm / -md / -lg         三档圆角
+ *   --wl-accent-1..6                   图表与标签用的六个可辨识色相
+ *
+ * **全部派生自宿主那 14 个**（用 `color-mix`），所以亮/暗主题跟着宿主走，不写字面色值，
+ * 也满足「只用 DSH 主题令牌」这条规矩——`test/live/theme-tokens.test.js` 盯着这一点。
+ *
+ * `color-mix` 在 Chromium 111+ / Electron 30+ 里都有；宿主就是 Electron，够用。
  */
 
 .wl-root {
-  /* 版式：顶栏（收起侧栏 + 6 项导航 + 账号/设置）/ 页面容器 / 底栏（5 项导航 + 状态灯）。
-   * 三块竖排，中间那一块是唯一的滚动容器。
-   *
-   * ⚠️ **绝对不许用 `position: absolute; inset: 0`**。
-   * 上一版就是那么写的，注释里还写着「父级是 static 时相对视口铺满」——那不是优点，是事故：
-   * 宿主的主槽在 `static` 父级里，`inset: 0` 让整个面板**相对视口铺满**，把 DSH 自己的
-   * 标题栏和左侧菜单整块盖住。用户在真机上看到的就是「点进微信 Live，左侧菜单消失、
-   * 退不出去、像卡住了」。面板是主槽里的一个普通块，**不许盖住宿主的外壳**。
-   *
-   * 正确做法：自己把高度撑起来，不依赖父级给高度，也不越界。
-   *   - `height: 100%` 在父级有确定高度时生效（正常情况）；
-   *   - 再给 `min-height` 兜底：宿主换布局、父级高度链断掉时，顶栏 + 内容 + 底栏仍完整；
-   *   - `flex: 1` + `min-height: 0` 让它在正常流里把主槽填满，而不是浮到视口上。
-   */
+  /* —— 牌面色板（派生自宿主令牌）—— */
+  --wl-primary: var(--dsw-alias-brand-primary);
+  /* 品牌色的浅底：用在选中行的底、图标块底、标签底。 */
+  --wl-primary-soft: color-mix(in srgb, var(--dsw-alias-brand-primary) 14%, transparent);
+  --wl-primary-softer: color-mix(in srgb, var(--dsw-alias-brand-primary) 7%, transparent);
+
+  /* 三级底色：主底 → 下沉（侧栏/代码）→ 抬升（卡片）。 */
+  --wl-bg: var(--dsw-alias-bg-base);
+  --wl-bg-sunken: var(--dsw-alias-bg-layer-1);
+  --wl-bg-raised: var(--dsw-alias-bg-layer-2);
+  --wl-card: var(--dsw-alias-bg-layer-1);
+  --wl-card-inner: var(--dsw-alias-bg-base);
+
+  /* 三级文字。宿主只给两级，第三级用主字色压一点透明度得到。 */
+  --wl-text-1: var(--dsw-alias-label-primary);
+  --wl-text-2: var(--dsw-alias-label-secondary);
+  --wl-text-3: color-mix(in srgb, var(--dsw-alias-label-secondary) 70%, transparent);
+
+  --wl-border: var(--dsw-alias-border-l1);
+  --wl-border-strong: var(--dsw-alias-border-l2);
+
+  /* 悬停 / 按下：比卡片底再深一点（浅色主题变深、深色主题变亮，都由 color-mix 自动成立）。 */
+  --wl-hover: color-mix(in srgb, var(--dsw-alias-label-primary) 6%, transparent);
+  --wl-active: color-mix(in srgb, var(--dsw-alias-label-primary) 11%, transparent);
+
+  --wl-danger: var(--dsw-alias-state-error-primary);
+  --wl-success: var(--dsw-alias-state-success-primary);
+  --wl-warn: var(--dsw-alias-state-warn-primary);
+
+  --wl-shadow-sm: 0 1px 2px color-mix(in srgb, var(--dsw-alias-label-primary) 8%, transparent);
+  --wl-shadow-md: 0 4px 12px color-mix(in srgb, var(--dsw-alias-label-primary) 10%, transparent);
+
+  --wl-radius-sm: 6px;
+  --wl-radius-md: 10px;
+  --wl-radius-lg: 14px;
+
+  /* 图表与标签用的六个色相：从品牌色 + 三个状态色派生，再用色相旋转拉开距离。
+   * 不写字面色值——主题换色时它们跟着变。 */
+  --wl-accent-1: var(--dsw-alias-brand-primary);
+  --wl-accent-2: color-mix(in srgb, var(--dsw-alias-state-success-primary) 78%, var(--dsw-alias-brand-primary));
+  --wl-accent-3: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 82%, var(--dsw-alias-brand-primary));
+  --wl-accent-4: color-mix(in srgb, var(--dsw-alias-state-error-primary) 70%, var(--dsw-alias-brand-primary));
+  --wl-accent-5: color-mix(in srgb, var(--dsw-alias-state-idle-primary) 70%, var(--dsw-alias-brand-primary));
+  --wl-accent-6: color-mix(in srgb, var(--dsw-alias-brand-primary) 55%, var(--dsw-alias-label-secondary));
+
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -35,8 +85,8 @@
   min-height: 240px;
   min-width: 0;
   box-sizing: border-box;
-  background: var(--dsw-alias-bg-base);
-  color: var(--dsw-alias-label-primary);
+  background: var(--wl-bg);
+  color: var(--wl-text-1);
 }
 
 /* ── 顶栏 / 底栏 ─────────────────────────────────────────────────────────
@@ -8250,4 +8300,254 @@ button.wl-foot-cal-cell:focus-visible {
 /* 批量生成固定在左栏底部：不跟着清单滚走。 */
 .wl-profile-batch {
   margin-top: auto;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+ * 外观层：把上面那套 `--wl-*` 语义色板真正用起来
+ *
+ * 用户第 5 条的原话是「感觉很多样式都没有生效，几乎所有的内容都是黑白的」。
+ * 根因不是「样式没生效」，而是**样式只有两档灰度可用**：卡片是 bg-layer-1、
+ * 卡片里的东西是 bg-layer-2，再深的层级没有颜色了。
+ *
+ * 这一段按 WeFlow `main.scss` 的卡片语言（12px 圆角 / 16px 内边距 / --card-bg /
+ * 两级阴影）把各页的容器重新铺一遍。**只加不删**：上面那些规则继续管布局，
+ * 这里补上「层级、色彩、质感」。所有颜色都走 `--wl-*`（派生自宿主令牌），
+ * 所以亮暗主题都自动成立，样式表里依然没有任何字面色值。
+ * ═══════════════════════════════════════════════════════════════════════ */
+
+/* —— 页面级容器：给它一个底，与宿主的底拉开一档 —— */
+.wl-content {
+  background: var(--wl-bg);
+}
+
+/* —— 卡片：资源 / 分析 / 年报 / 足迹 / 导出 里所有的「一块东西」 ——
+ *
+ * 统一成 WeFlow 的 .card：底色一档、12px 圆角、16px 内边距、细边、浅阴影。
+ * 这样「卡片上的东西」与「卡片外的底」之间有肉眼可见的层次，不再是一整片同色。
+ *
+ * ⚠️ 这里只写**JS 里真实存在的类名**。第一版凭印象写了 `.wl-stat-card` /
+ * `.wl-block` / `.wl-footprint` 之类，JS 里根本没有——那些规则一条都不会生效
+ * （用 `scripts/check-classes.mjs` 核出来的）。真实的名字是：
+ *   分析页 `.wl-analytics-stat` / `.wl-analytics-block`
+ *   年报   `.wl-report-block`
+ *   足迹   `.wl-foot-block`
+ */
+.wl-res-toolbar,
+.wl-res-selection,
+.wl-res-empty,
+.wl-analytics-welcome,
+.wl-analytics-block,
+.wl-report-block,
+.wl-foot-block,
+.wl-xp-pick,
+.wl-xp-list,
+.wl-xp-table {
+  border: 1px solid var(--wl-border);
+  border-radius: var(--wl-radius-lg);
+  background: var(--wl-card);
+  box-shadow: var(--wl-shadow-sm);
+}
+
+/* 工具条是「横着一条控制区」，内边距比整块卡片小一点。 */
+.wl-res-toolbar,
+.wl-res-selection {
+  padding: 10px 14px;
+}
+
+/* —— 资源瓦片：悬停浮起、选中染色 —— */
+.wl-res-tile {
+  border-radius: var(--wl-radius-md);
+  border-color: var(--wl-border);
+  background: var(--wl-card-inner);
+  transition: box-shadow 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
+}
+
+.wl-res-tile:hover {
+  border-color: var(--wl-border-strong);
+  box-shadow: var(--wl-shadow-md);
+  transform: translateY(-1px);
+}
+
+.wl-res-tile[data-selected='true'] {
+  border-color: var(--wl-primary);
+  box-shadow: 0 0 0 2px var(--wl-primary-soft);
+}
+
+/* 瓦片上的动作按钮：有底色，而不是一行灰字。 */
+.wl-res-action {
+  border-radius: 999px;
+  background: var(--wl-bg-raised);
+  color: var(--wl-text-2);
+}
+
+.wl-res-action:hover:not(:disabled) {
+  background: var(--wl-primary-soft);
+  color: var(--wl-primary);
+}
+
+/* —— 筛选胶囊：选中的那一个是**实心品牌色**（之前是灰底灰字，看不出选中） —— */
+.wl-chip[aria-pressed='true'] {
+  border-color: transparent;
+  background: var(--wl-primary);
+  color: var(--wl-card-inner);
+}
+
+.wl-chip:hover:not(:disabled):not([aria-pressed='true']) {
+  background: var(--wl-hover);
+  color: var(--wl-text-1);
+}
+
+/* —— 统计卡：数字大一号、带品牌色；标题弱化 —— */
+.wl-analytics-stat {
+  border: 1px solid var(--wl-border);
+  border-radius: var(--wl-radius-md);
+  background: var(--wl-card-inner);
+  box-shadow: var(--wl-shadow-sm);
+}
+
+.wl-analytics-stat-value {
+  color: var(--wl-primary);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.wl-analytics-stat-label {
+  color: var(--wl-text-3);
+}
+
+/* —— 图表：给每块图一个内底，条形用色板里的色相 —— */
+.wl-chart {
+  padding: 12px 14px;
+  background: var(--wl-card);
+}
+
+/* —— 区块标题（分析 / 年报 / 足迹里那些「一块一块」的标题）—— */
+.wl-analytics-block-title,
+.wl-report-block-title,
+.wl-foot-block-title {
+  color: var(--wl-text-1);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.wl-analytics-block-caption,
+.wl-foot-block-caption,
+.wl-chart-caption {
+  color: var(--wl-text-3);
+}
+
+/* —— 表格 / 清单的行：悬停给一层浅底，让长列表读得下去 —— */
+.wl-rows > *:hover {
+  background: var(--wl-hover);
+}
+
+/* —— 空态：给一块虚线框，而不是一行灰字飘在空白里 —— */
+.wl-empty {
+  border: 1px dashed var(--wl-border-strong);
+  border-radius: var(--wl-radius-md);
+  background: var(--wl-primary-softer);
+  color: var(--wl-text-2);
+}
+
+/* —— 主按钮 / 次按钮：明确的主次 —— */
+.wl-button {
+  border-radius: var(--wl-radius-sm);
+  border-color: var(--wl-border-strong);
+  transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+
+.wl-button:hover:not(:disabled) {
+  border-color: var(--wl-primary);
+  background: var(--wl-primary-soft);
+  color: var(--wl-primary);
+}
+
+.wl-button-primary,
+.wl-button-primary:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--wl-primary);
+  color: var(--wl-card-inner);
+}
+
+/* —— 选中态：左侧一道品牌色竖条（宿主侧栏也是这个语言） —— */
+.wl-row[data-selected='true'],
+.wl-row[data-selected='true']:hover {
+  background: var(--wl-primary-soft);
+  box-shadow: inset 2px 0 0 var(--wl-primary);
+}
+
+.wl-person:hover {
+  background: var(--wl-hover);
+}
+
+.wl-person[data-selected='true'] {
+  background: var(--wl-primary-soft);
+  box-shadow: inset 2px 0 0 var(--wl-primary);
+}
+
+/* —— 输入框：聚焦时染色，不只是换边框 —— */
+.wl-composer-input:focus-visible,
+.wl-search-input:focus-visible {
+  outline: 2px solid var(--wl-primary);
+  outline-offset: 1px;
+}
+
+.wl-search-box:focus-within {
+  border-color: var(--wl-primary);
+  background: var(--wl-card-inner);
+  box-shadow: 0 0 0 3px var(--wl-primary-soft);
+}
+
+/* —— 头像：首字块给一层品牌浅底，比灰底有生气；真图仍然盖在上面 —— */
+.wl-avatar {
+  background: var(--wl-primary-soft);
+  color: var(--wl-primary);
+}
+
+/* 群里正方形、个人圆角——颜色一致，形状区分。 */
+.wl-avatar[data-shape='square'] {
+  background: color-mix(in srgb, var(--wl-primary) 18%, var(--wl-card-inner));
+}
+
+/* —— 消息气泡：对方的用抬升底、我的用品牌色 —— */
+.wl-msg-bubble {
+  border-color: var(--wl-border);
+  background: var(--wl-card-inner);
+  box-shadow: var(--wl-shadow-sm);
+}
+
+.wl-msg-row[data-mine='true'] .wl-msg-bubble {
+  border-color: transparent;
+  background: var(--wl-primary);
+  color: var(--wl-card-inner);
+}
+
+/* —— 顶栏：给一条与内容区不同的底，让「导航」与「内容」分得开 —— */
+.wl-bar {
+  background: var(--wl-card);
+  border-bottom: 1px solid var(--wl-border);
+}
+
+/* 导航选中态：实心品牌底（之前是灰底灰字，几乎看不出选中）。 */
+.wl-nav-item[aria-current='page'] {
+  background: var(--wl-primary);
+  color: var(--wl-card-inner);
+}
+
+.wl-nav-item:hover:not([aria-current='page']) {
+  background: var(--wl-hover);
+  color: var(--wl-text-1);
+}
+
+/* —— 减少动效偏好：上面的 transform / transition 全部关掉 —— */
+@media (prefers-reduced-motion: reduce) {
+  .wl-res-tile,
+  .wl-button {
+    transition: none;
+  }
+
+  .wl-res-tile:hover {
+    transform: none;
+  }
 }

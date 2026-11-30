@@ -861,14 +861,24 @@ async function openConversation(shown, talker, expectText) {
 
   // 工具条：**只有**「搜索」按钮。
   //
-  // 用户第 2 条：「跳到 / 年-月-日 / 跳过去」这三个控件在没有这功能（WeFlow 那个位置也没有），
-  // 顶栏上不该常驻——它们搬进了头部「日历」图标点开的那一条。所以这里反过来断言：
-  // 工具条上**不再**有日期输入，而日期输入仍然存在于页面里（日历那条栏一开就有）。
+  // 工具条：**已经没有那一条了**。
+  //
+  // 用户第 2 条（两轮）：
+  //   a. 第一轮「跳到 / 年-月-日 / 跳过去」这三个控件没有这功能 → 已从顶栏撤掉，
+  //      跳日期搬进头部「日历」图标点开的那一条；
+  //   b. 这一轮「聊天会话列表搜索框上方的搜索两个字没有用吧，也需要删除」→ 连那个
+  //      孤零零的「搜索」按钮也删了（会话列表自己就有搜索框、头部也有搜索图标，
+  //      这一个是第三份入口）。
+  //
+  // 所以这里断言的是**它们都不在了**：没有 `toggle-search`，没有日期输入，没有「跳过去」。
   //
   // 用 `walk`（会真的求值函数组件）而不是 `elements`：`elements` 对函数组件是**整块原样返回**、
-  // 不展开，深层组件（工具条 / 输入框 / 语音）的 props 根本看不到——拿它断言等于没测。
-  const searchToggle = walk(tree, (node) => node.props?.['data-action'] === 'toggle-search')[0]
-  assert.ok(searchToggle, '工具条上要有「搜索」按钮')
+  // 不展开，深层组件（输入框 / 语音）的 props 根本看不到——拿它断言等于没测。
+  assert.equal(
+    walk(tree, (node) => node.props?.['data-action'] === 'toggle-search').length,
+    0,
+    '顶栏那个孤立的「搜索」按钮必须删掉（会话列表与头部各有搜索）',
+  )
   assert.equal(
     walk(tree, (node) => node.props?.type === 'date').length,
     0,
@@ -907,18 +917,20 @@ async function openConversation(shown, talker, expectText) {
   const voiceButton = walk(renderOnce().page, (node) => node.props?.['className'] === 'wl-voice-button')[0]
   assert.ok(!voiceButton, '这个夹具里没有语音消息，不该有转写按钮')
 
-  // 点「搜索」→ 搜索面板出现；输入关键词回车 → 发出的是 `search` op，且带上了当前会话。
+  // 点**头部那个搜索图标**开搜索面板（顶栏那条孤立按钮已经删了，见上面那段说明）；
+  // 输入关键词回车 → 发出的是 `search` op，且带上了当前会话。
   //
   // 这里的每一个 `walk` 都必须**先断言找到**再点：找不到就直接 `TypeError`（测试挂掉），
   // 而不是「点了 undefined 然后断言一个不存在的 op」—— 后者会静默变成「没测」。
-  searchToggle.props.onClick()
+  const headSearch = walk(tree, (node) => node.props?.['data-action'] === 'search')[0]
+  assert.ok(headSearch, '头部要有「搜索」图标')
+  headSearch.props.onClick()
   let next = renderOnce().page
   const input = byClass(next, 'wl-search-input')[0]
-  assert.ok(input, '点「搜索」之后要出现搜索框')
+  assert.ok(input, '点头部「搜索」之后要出现搜索框')
   input.props.onChange({ target: { value: '在吗' } })
   assert.ok(byClass(next, 'wl-search')[0], '搜索面板要有容器')
-  // 面板里那个「搜索」按钮：`type` 是 `button`，文字正好是「搜索」（工具条的那个也说「搜索」，
-  // 但它的 `data-action` 是 `toggle-search`；用「面板里的第一个」来取，不靠外层运气）。
+  // 面板里那个「搜索」按钮：`type` 是 `button`，文字正好是「搜索」。
   const panel = byClass(renderOnce().page, 'wl-search')[0]
   assert.ok(panel, '搜索面板要在（第二次渲染里也一样）')
   const submit = walk(panel, (node) => node.type === 'button' && texts(node).join('') === '搜索')[0]

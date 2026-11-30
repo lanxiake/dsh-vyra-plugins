@@ -583,9 +583,26 @@ function MessageRow({ message, account, conversation, showSender, showDay, now, 
   const mine = message.fromMe === true
   const talker = conversation?.talker ?? message.talker ?? ''
   const group = isGroup(talker)
-  // 群里的「我」也是 talker 之外的一个人，头像同样查不到：用「我」当首字。
+  /**
+   * 头像取哪一张（用户第 2 条：群会话里的头像不对——有的是一串首字、有的居然是**群头像**）。
+   *
+   * 三种情况，各不相同：
+   *   1. **单聊**：`talker` 就是对方，`avatarUrl({ account, talker })` 拿得到真图；
+   *   2. **群里我发的**：我自己的头像按**当前账号**取——`talker` 是群号，绝不能拿它去取，
+   *      否则画出来的就是群头像（这正是「有的显示的是群头像的图片」那一半）；
+   *   3. **群里别人发的**：数据层只给 `message.sender` 这个**展示名**，没有成员 wxid
+   *      （`lib/live/data.js` 的 `senderOf`），所以查不到头像。这里**不冒充**：留空 `src`，
+   *      由共用件 `Avatar` 画名字首字块——这是正确的那一半，而不是拿群 id 硬凑一张图。
+   *
+   * 群里「我」也是一个人，但侧车把本人映射成「我」这个展示名，同样没有 wxid；
+   * 所以它和自己的单聊不同，走第 2 条（按当前账号取）。
+   */
   const avatarName = mine ? '我' : (group ? (message.sender || '?') : (conversation?.name || talker))
-  const avatarSrc = mine || !group ? avatarUrl({ account, talker }) : ''
+  const avatarSrc = group
+    // 群：只有「我」取得到真图（账号自己），别人留空走首字块。
+    ? (mine ? avatarUrl({ account, talker: account }) : '')
+    // 单聊：talker 就是对方。
+    : avatarUrl({ account, talker })
   return h('div', {
     className: 'wl-msg-row',
     'data-mine': mine ? 'true' : 'false',
@@ -1028,21 +1045,17 @@ function SearchPanel({ account, conversation, allConversations, onToggleAll, onP
 /**
  * 顶上的工具条：**只有**一个「搜索」开关。
  *
- * 用户第 2 条：原来那三个「跳到 / 年-月-日 / 跳过去」是**没有的功能**（WeFlow 那个位置没有
- * 跳日期），删掉。「跳到某一天」仍然可行——它现在只从头部「日历」图标进（`openCalendar`），
- * 走的是同一条 `jumpToDay`，只是不再在顶栏占三个控件。
+ * 用户第 2 条：「聊天会话列表搜索框上方的搜索两个字没有用吧，也需要删除」。
+ *
+ * 会话列表上方那条工具栏（`wl-conv-toolbar`）自己就有搜索框，头部那排 12 个图标里也有
+ * 一个「搜索」——这一条横在**两栏之上**的、孤零零一个「搜索」按钮，点开的是一个**又一处**
+ * 搜索面板，纯属第三份入口。删掉。
+ *
+ * 搜索面板本身仍然在（它由会话列表的搜索框与头部搜索图标驱动，
+ * 见 `searchOpen` / `setSearchOpen`），只是不再占着这行空位。
  */
-function ChatToolbar({ conversation, searchOpen, onToggleSearch, notice }) {
-  return h('div', { className: 'wl-chat-toolbar' },
-    h('button', {
-      type: 'button',
-      className: 'wl-button',
-      'data-action': 'toggle-search',
-      'aria-expanded': searchOpen ? 'true' : 'false',
-      disabled: !conversation,
-      onClick: onToggleSearch,
-    }, searchOpen ? '收起搜索' : '搜索'),
-    notice ? h('span', { className: 'wl-toolbar-note', role: 'status' }, notice) : null)
+function ChatToolbar() {
+  return null
 }
 
 /**
@@ -1564,15 +1577,6 @@ export function Component() {
           className: 'wl-report-inline',
         }))
       : null,
-    h(ChatToolbar, {
-      conversation,
-      searchOpen,
-      onToggleSearch: () => {
-        setCalendarOpen(false)
-        setSearchOpen((open) => !open)
-      },
-      notice,
-    }),
     // 头部「日历」图标点开的那一条（默认收起）：选一天 → 跳过去。
     calendarOpen && conversation
       ? h('div', { className: 'wl-chat-toolbar', 'data-role': 'calendar' },

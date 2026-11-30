@@ -121,6 +121,14 @@ export function profilesOf(answer) {
       age_days: typeof row.age_days === 'number' ? row.age_days : null,
       stale: row.stale === true,
       bytes: Number.isFinite(row.bytes) ? row.bytes : null,
+      // **名字必须带出来**（用户第 1 条：画像列表显示「未命名」而不是人名）。
+      // Host 侧的 `distill.list` 已经用通讯录把 `name` 补上了；以前这里逐字段重建对象时
+      // 把它丢掉了，于是 `profileLabel` 拿不到名字、只能报「未命名」——数据一直都在，
+      // 是这一层把它吃了。同时留上备注/昵称两个别名，`personName` 会依次尝试。
+      name: typeof row.name === 'string' ? row.name : '',
+      remark: typeof row.remark === 'string' ? row.remark : '',
+      nickname: typeof row.nickname === 'string' ? row.nickname : '',
+      displayName: typeof row.displayName === 'string' ? row.displayName : '',
     }))
     .filter((row) => row.scope !== '' || row.rel !== '')
   // 本人置顶，其余按更新时间新→旧（`updated` 是 `YYYY-MM-DD HH:MM:SS`，字符串比较就是时间比较）。
