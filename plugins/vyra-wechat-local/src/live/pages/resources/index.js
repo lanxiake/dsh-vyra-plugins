@@ -438,21 +438,29 @@ export function Component() {
   const activeDays = range.days ?? null
 
   return h('div', { className: 'wl-resources', 'data-view': viewKind },
+    // 页头（对齐 WeFlow 截图）：大标题 + 一行范围说明，右边是视图开关与批量操作。
+    // 以前这一页没有标题，进来只看到一排控件——用户不知道自己在哪一页。
+    h('header', { className: 'wl-page-head' },
+      h('div', { className: 'wl-page-head-main' },
+        h('h1', { className: 'wl-page-title' }, '资源浏览'),
+        h('p', { className: 'wl-page-subtitle' },
+          `${kindTab === 'video' ? '视频' : '图片'} · ${range.startDay ? `${range.startDay} – ${range.endDay}` : '全部时间'}`)),
+      h('div', { className: 'wl-page-head-actions' },
+        h(ViewSwitch, { active: viewKind, onPick: setViewMode }),
+        h('button', {
+          type: 'button',
+          className: 'wl-button wl-res-danger',
+          'data-action': 'batch-delete',
+          disabled: markedCount === 0 || batch.running,
+          title: '逐条删掉这些媒体的本机解密缓存（微信的原图不动）',
+          onClick: () => void runBatch(),
+        }, batch.running ? `删除中 ${batch.done}/${batch.total}` : `批量删缓存${markedCount > 0 ? `（${markedCount}）` : ''}`))),
     // 第二轮反馈第 8 条：**不画账号行**（换号只在顶栏右上角）。账号读不到仍然由
     // `MediaBody` 的 `accountStatus` / `accountError` 说（见下面那三个参数）。
     h('div', { className: 'wl-res-toolbar wl-res-toolbar-top' },
       h(KindTabs, { active: kindTab, onPick: setTab }),
-      h(ViewSwitch, { active: viewKind, onPick: setViewMode }),
       h('span', { className: 'wl-res-selection', 'data-marked': String(markedCount) },
-        markedCount > 0 ? `已选 ${markedCount} 条` : ''),
-      h('button', {
-        type: 'button',
-        className: 'wl-button wl-res-danger',
-        'data-action': 'batch-delete',
-        disabled: markedCount === 0 || batch.running,
-        title: '逐条删掉这些媒体的本机解密缓存（微信的原图不动）',
-        onClick: () => void runBatch(),
-      }, batch.running ? `删除中 ${batch.done}/${batch.total}` : `批量删缓存${markedCount > 0 ? `（${markedCount}）` : ''}`)),
+        markedCount > 0 ? `已选 ${markedCount} 条` : '')),
     h('div', { className: 'wl-res-toolbar' },
       h(TimeRangePicker, {
         preset,

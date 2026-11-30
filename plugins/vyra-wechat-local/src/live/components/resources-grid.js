@@ -33,6 +33,15 @@ import {
   RANGE_PRESETS,
   resolveRange,
 } from '../../../lib/live/time-range.js'
+
+/**
+ * 时间范围控件**默认**画哪几档。
+ *
+ * `RANGE_PRESETS` 里还有一档 `all`（不设下界），它是给朋友圈页的（用户第 4 条）。
+ * 资源页与足迹页不该跟着多出一档「全部」——那两页是「最近这一段的图 / 足迹」，
+ * 点「全部」会让它们扫整个库。要「全部」的页面自己传 `presets`。
+ */
+const DEFAULT_PICKER_PRESETS = Object.freeze(RANGE_PRESETS.filter((key) => key !== 'all'))
 import {
   EMPTY_COPY,
   deleteOutcome,
@@ -186,13 +195,19 @@ export function useMediaStream(account, query) {
  * @param {(custom: { start?: string, end?: string }) => void} props.onCustom
  * @param {(custom: { start?: string, end?: string }) => void} props.onApply 点了「查看」
  * @param {string} [props.label] 当前范围的一句说明
+ * @param {string[]} [props.presets] 要画哪几档。默认 `DEFAULT_PICKER_PRESETS`（今天 / 近 7 天 /
+ *   近 30 天 / 自定义）——**「全部」不在默认里**：资源页与足迹页都是「最近这一段的图 / 足迹」，
+ *   多一个「全部」只会让它们扫全库。朋友圈页单独传它需要的档（含「全部」）。
  */
-export function TimeRangePicker({ preset, customMode, custom, onPreset, onCustom, onApply, label }) {
+export function TimeRangePicker({
+  preset, customMode, custom, onPreset, onCustom, onApply, label, presets,
+}) {
   const start = custom?.start ?? ''
   const end = custom?.end ?? ''
+  const keys = Array.isArray(presets) && presets.length > 0 ? presets : DEFAULT_PICKER_PRESETS
   return h('div', { className: 'wl-res-range' },
     h('div', { className: 'wl-res-presets', role: 'group', 'aria-label': '时间范围' },
-      RANGE_PRESETS.map((key) => h('button', {
+      keys.map((key) => h('button', {
         key,
         type: 'button',
         className: 'wl-chip',

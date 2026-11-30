@@ -24,16 +24,17 @@
 import { TIME_ZONE } from './stats.js'
 
 /** 认识的 preset。顺序就是界面上的顺序。 */
-export const RANGE_PRESETS = ['today', '7d', '30d', 'custom']
+export const RANGE_PRESETS = ['all', 'today', '7d', '30d', 'custom']
 
 /** 默认 preset（brief 钉死的）。 */
 export const DEFAULT_PRESET = 'today'
 
-/** 每个 preset 覆盖几个自然日（`custom` 由日期自己决定，留 `null`）。 */
-export const PRESET_DAYS = { today: 1, '7d': 7, '30d': 30, custom: null }
+/** 每个 preset 覆盖几个自然日（`custom` 由日期自己决定，`all` 不设下界，留 `null`）。 */
+export const PRESET_DAYS = { all: null, today: 1, '7d': 7, '30d': 30, custom: null }
 
 /** 界面上那一排按钮的字（页面与测试共用这一份，别两处各写一遍）。 */
 export const PRESET_LABELS = {
+  all: '全部',
   today: '今天',
   '7d': '近 7 天',
   '30d': '近 30 天',
@@ -249,6 +250,27 @@ export function resolveRange(preset, { now, customStart, customEnd } = {}) {
     )
   }
   const today = shanghaiDay(nowMs(now))
+
+  /**
+   * 「全部」：**不设下界**，上界到今天的最后一秒。
+   *
+   * 朋友圈页默认用它（用户第 4 条「也没有读取到朋友圈的内容」）。实测：这个号的朋友圈
+   * 最新一条是 11 月 5 日，默认「今天」就是 **0 条**——用户看到一片空白，以为读不到。
+   * WeFlow 的朋友圈页默认就是「全部」（截图里是 2018-02-16 ~ 2026-11-05、225 条）。
+   *
+   * `start` 给 0 表示「从最早一条起」：侧车那边 `since` 只在 > 0 时才带，
+   * 所以 0 正好等于「不加这个条件」。
+   */
+  if (chosen === 'all') {
+    return {
+      start: 0,
+      end: dayStartSeconds(today) + 86_400 - 1,
+      preset: 'all',
+      days: 0,
+      startDay: '',
+      endDay: dayString(today),
+    }
+  }
 
   if (chosen === 'custom') {
     const hasStart = customStart !== undefined && customStart !== null && customStart !== ''

@@ -353,7 +353,11 @@ const chipsOf = (page, username) => elements(page, (node) => node.props?.['data-
 
 // ---- 用例 ---------------------------------------------------------------------------
 
-// 1) 默认「今天」：按今天的 00:00:00 – 23:59:59（上海）去查，不是全时间窗。
+// 1) 默认「全部」（用户第 4 条：默认「今天」时朋友圈一条都读不到）。
+//
+// 以前这里断言「默认今天、since 是今天 00:00」。那是个**产品缺陷的化石**：
+// 朋友圈不是天天都有人发，这个号最新一条是 11 月 5 日，默认「今天」就是 0 条，
+// 用户看到空白、以为读不到。WeFlow 默认也是全部（11 年前到今天、225 条）。
 {
   const { page } = await showSns()
   const all = timelineCalls()
@@ -363,15 +367,16 @@ const chipsOf = (page, username) => elements(page, (node) => node.props?.['data-
   const first = all[0].args
   assert.equal(first.account, 'wxid_me')
   const { resolveRange } = await import('../../lib/live/time-range.js')
-  const today = resolveRange('today', {})
-  assert.equal(first.since, today.start, 'since 是今天 00:00:00 那一秒')
-  assert.equal(first.until, today.end, 'until 是今天 23:59:59 那一秒（闭区间）')
+  const allRange = resolveRange('all', {})
+  // 「全部」= **不设下界**：`since` 不带（侧车只在 > 0 时才加这个条件）。
+  assert.equal('since' in first, false, '默认「全部」时请求里不带 since（从最早一条起）')
+  assert.equal(first.until, allRange.end, 'until 仍然到今天的最后一秒')
   assert.equal('usernames' in first, false, '不选好友时请求里不带 usernames（侧车按「全部」）')
   assert.equal('keyword' in first, false, '没输关键词时不带 keyword')
   assert.equal(first.limit, 20, '一页 20 条')
 
-  assert.equal(byData(page, 'data-preset', 'today')[0].props['aria-pressed'], 'true', '默认选中「今天」')
-  for (const key of ['today', '7d', '30d', 'custom']) {
+  assert.equal(byData(page, 'data-preset', 'all')[0].props['aria-pressed'], 'true', '默认选中「全部」')
+  for (const key of ['all', 'today', '7d', '30d', 'custom']) {
     assert.ok(byData(page, 'data-preset', key)[0], `缺「${key}」这一档（时间范围是共用件）`)
   }
   // 好友筛选：全部 + 发布者那一格，默认「全部」。

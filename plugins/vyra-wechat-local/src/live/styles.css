@@ -37,6 +37,8 @@
   /* 品牌色的浅底：用在选中行的底、图标块底、标签底。 */
   --wl-primary-soft: color-mix(in srgb, var(--dsw-alias-brand-primary) 14%, transparent);
   --wl-primary-softer: color-mix(in srgb, var(--dsw-alias-brand-primary) 7%, transparent);
+  /* 品牌色的**深一档**：按钮悬停、进度条底、需要比 primary 更沉的实心块。 */
+  --wl-primary-strong: color-mix(in srgb, var(--dsw-alias-brand-primary) 78%, var(--dsw-alias-label-primary));
 
   /* 三级底色：主底 → 下沉（侧栏/代码）→ 抬升（卡片）。 */
   --wl-bg: var(--dsw-alias-bg-base);
@@ -1954,10 +1956,20 @@
   position: sticky;
   top: 0;
   z-index: 1;
-  margin: 4px 0 2px;
-  padding: 2px 8px;
-  background: var(--dsw-alias-bg-layer-1);
-  color: var(--dsw-alias-label-secondary);
+  /* 用户第 4 条：「通讯录列表默认都排到字母下面去了，需要顶到上方」。
+   *
+   * 字母头是 `sticky`，滚动时钉在列的顶端——**它必须有不透明的底**，否则下面的行会
+   * 从它身下透出来、看着像「行跑到字母上面/下面叠在一起」。以前这里用的是
+   * `--dsw-alias-bg-layer-1`，而这一列本身的底色也是 layer-1：两者同色，吸顶时
+   * 字母头就变成一块**看不见的遮挡**，第一行正好被它压住——这就是用户看到的样子。
+   *
+   * 现在把字母头刷成「这一列的底 + 一条下边线」，与下面的行明确分开：
+   * 吸顶时它是一根看得见的分组条，不吸顶时也只占自己的高度，不压任何一行。 */
+  margin: 0;
+  padding: 3px 8px;
+  background: var(--wl-bg-sunken);
+  border-bottom: 1px solid var(--wl-border);
+  color: var(--wl-text-3);
   font-size: 11px;
   font-weight: 600;
   line-height: 18px;
@@ -2546,13 +2558,26 @@
 }
 
 /* 好友筛选：一排可换行的胶囊（与通讯录页的筛选条同一套外观）。 */
+/* ⚠️ `.wl-sns-people` 在文件里被定义过两次，**两处语义不同**：
+ *
+ *   - 这一处（靠前的旧版）：把好友当成「一排可换行的胶囊」，横着排、撑到 96px 就截断。
+ *     那是早期把筛选当工具条时的样子。
+ *   - 后面 `.wl-sns-filter-people` 那一节：WeFlow 的**右侧独立筛选栏**里，好友是
+ *     **一列竖着排**（头像 + 名字 + 条数），自己滚、占满整列。
+ *
+ * 两份规则里 `flex-direction` 会互相覆盖，但 `max-height: 96px` **只有第一份有**——
+ * 于是竖排是竖排了，却被卡在 96px 高的框里，看起来「横着的、挤在一起、内容读不出来」。
+ * 用户第 4 条说的就是这个。
+ *
+ * 现在这一份只保留「在极窄屏下横向排布」这个降级意图，且不再限制高度；
+ * 正常（右侧筛选栏）由后面那一份接管。 */
 .wl-sns-people {
   display: flex;
-  flex: none;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  max-height: 96px;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  max-height: none;
   overflow-y: auto;
 }
 
@@ -8654,4 +8679,196 @@ button.wl-foot-cal-cell:focus-visible {
   color: var(--wl-text-1);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+ * 按 WeFlow 截图还原的页面骨架
+ *
+ * 用户第 5 条：「这些菜单的样式和交互与原来 weflow 插件还有些大。注意 UI 和样式的还原。」
+ * 截图里的共同语言是四样东西，以前这几页一样都没有：
+ *
+ *   1. **页头**：大标题（24px 粗体）+ 一行副标题（灰小字，写范围/条数），右边是图标按钮组；
+ *   2. **卡片**：12~14px 圆角、深一档的底、细边、浅阴影，彼此之间留 12px；
+ *   3. **页面留白**：内容区四边 20~24px，不是贴着边；
+ *   4. **整页自己滚**，页头不跟着滚走。
+ *
+ * 这一节只做这四样，让「每个页面看起来是同一个产品」。具体业务样式继续用上面那些。
+ * ═══════════════════════════════════════════════════════════════════════ */
+
+/* —— 1. 页头 —— */
+.wl-page-head {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 4px 0 2px;
+}
+
+.wl-page-head-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+/* 大标题：截图里是 24px 的粗体，与下面的正文拉开层级。 */
+.wl-page-title {
+  margin: 0;
+  color: var(--wl-text-1);
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 30px;
+  letter-spacing: -0.01em;
+}
+
+/* 副标题：范围 / 条数这类元信息，小一号、弱一档。 */
+.wl-page-subtitle {
+  margin: 0;
+  color: var(--wl-text-2);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.wl-page-head-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+}
+
+/* 页头右边的图标按钮（刷新 / 导出 / 日历那一排）：方形、有一层自己的底。 */
+.wl-page-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--wl-border);
+  border-radius: var(--wl-radius-sm);
+  background: var(--wl-card);
+  color: var(--wl-text-2);
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.wl-page-icon:hover:not(:disabled) {
+  border-color: var(--wl-primary);
+  background: var(--wl-primary-soft);
+  color: var(--wl-primary);
+}
+
+.wl-page-icon:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+/* —— 2. 页面留白：内容区四边留出与截图一致的边距 —— */
+.wl-page {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  padding: 16px 20px 20px;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+/* 页面主体自己滚（页头留在上面）。 */
+.wl-page-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* —— 3. 卡片：任何「一块东西」的通用底座 —— */
+.wl-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--wl-border);
+  border-radius: var(--wl-radius-lg);
+  background: var(--wl-card);
+  box-shadow: var(--wl-shadow-sm);
+}
+
+.wl-card-title {
+  margin: 0;
+  color: var(--wl-text-1);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.wl-card-hint {
+  margin: 0;
+  color: var(--wl-text-3);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+/* —— 4. 状态胶囊：截图里「12 条」「37 位好友」「已完成」这类小标签 —— */
+.wl-pill {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--wl-primary-soft);
+  color: var(--wl-primary);
+  font-size: 11px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.wl-pill[data-tone='muted'] {
+  background: var(--wl-bg-raised);
+  color: var(--wl-text-3);
+}
+
+.wl-pill[data-tone='success'] {
+  background: color-mix(in srgb, var(--wl-success) 16%, transparent);
+  color: var(--wl-success);
+}
+
+.wl-pill[data-tone='warn'] {
+  background: color-mix(in srgb, var(--wl-warn) 16%, transparent);
+  color: var(--wl-warn);
+}
+
+/* —— 数字大标题：截图里「5」「1,236」那种统计数字 —— */
+.wl-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.wl-metric-value {
+  color: var(--wl-text-1);
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 34px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+.wl-metric-label {
+  color: var(--wl-text-2);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.wl-metric-note {
+  color: var(--wl-text-3);
+  font-size: 11px;
+  line-height: 16px;
 }

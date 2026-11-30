@@ -237,13 +237,26 @@ test('parseDay：只认 YYYY-MM-DD（可带时间），日子不存在就拒', (
 })
 
 test('preset 与标签、天数一一对应（页面与测试共用这一份）', () => {
-  assert.deepEqual(RANGE_PRESETS, ['today', '7d', '30d', 'custom'])
+  // `all` 是给朋友圈页的那一档（用户第 4 条）：朋友圈不是天天有人发，
+  // 默认「今天」就是 0 条。它放在最前，界面上也是第一个。
+  assert.deepEqual(RANGE_PRESETS, ['all', 'today', '7d', '30d', 'custom'])
   assert.deepEqual(Object.keys(PRESET_LABELS), RANGE_PRESETS)
+  assert.equal(PRESET_LABELS.all, '全部')
   assert.equal(PRESET_LABELS.today, '今天')
   assert.equal(PRESET_LABELS['7d'], '近 7 天')
   assert.equal(PRESET_LABELS['30d'], '近 30 天')
   assert.equal(PRESET_LABELS.custom, '自定义')
-  assert.deepEqual(PRESET_DAYS, { today: 1, '7d': 7, '30d': 30, custom: null })
+  // `all` 没有「几天」这个概念（不设下界），与 `custom` 一样留 `null`。
+  assert.deepEqual(PRESET_DAYS, { all: null, today: 1, '7d': 7, '30d': 30, custom: null })
+})
+
+test('「全部」不设下界：start 是 0、上界到今天的最后一秒', () => {
+  const all = resolveRange('all', { now: NOW })
+  assert.equal(all.start, 0, 'start=0 表示「从最早一条起」（侧车只在 > 0 时才带 since）')
+  assert.equal(all.preset, 'all')
+  assert.equal(all.startDay, '', '没有起始日——标签不能拼成「全部 ·  – 某天」')
+  const today = resolveRange('today', { now: NOW })
+  assert.equal(all.end, today.end, '上界与「今天」的最后一秒一致')
 })
 
 test('rangeLabel：同一天带时分，跨天只给两端日期，跨年两端都带年', () => {

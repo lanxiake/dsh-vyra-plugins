@@ -37,7 +37,7 @@
 // 4. **翻页不丢已看到的内容**：`loadMore()` 失败只把原因放在列表末尾。
 // 5. **重查失败不清屏**：已经有帖子时，原因挂成一句横幅，帖子留着。
 import { h, useCallback, useEffect, useState } from '../../react.js'
-import { PRESET_LABELS, resolveRange } from '../../../../lib/live/time-range.js'
+import { PRESET_LABELS, RANGE_PRESETS, resolveRange } from '../../../../lib/live/time-range.js'
 import {
   PAGE_SIZE,
   countNote,
@@ -458,11 +458,18 @@ export function Component() {
   if (!mountNow.current) mountNow.current = Date.now()
   const now = mountNow.current
 
-  /** 已经生效的时间范围：`{ preset, range }`。初值是「今天」（与资源页同一档）。 */
+  /**
+   * 已经生效的时间范围：`{ preset, range }`。初值是**「全部」**（用户第 4 条）。
+   *
+   * 以前是「今天」（照抄资源页）——但朋友圈不是天天都有人发：这个号最新一条是 11 月 5 日，
+   * 打开就是 0 条，用户看到一片空白，以为「没有读取到朋友圈的内容」。
+   * WeFlow 的朋友圈页默认也是全部（截图里是 2018-02-16 ~ 2026-11-05、225 条）。
+   * 资源页那种「按天找图」仍然默认今天——那是另一页、另一种用法。
+   */
   const [applied, setApplied] = useState()
   const current = settle(applied, null)
-  const preset = current?.preset ?? 'today'
-  const range = current?.range ?? resolveRange('today', { now })
+  const preset = current?.preset ?? 'all'
+  const range = current?.range ?? resolveRange('all', { now })
   const [rawCustom, setCustom] = useState()
   const custom = settle(rawCustom, INITIAL_CUSTOM)
   const [rawCustomMode, setCustomMode] = useState()
@@ -613,6 +620,15 @@ export function Component() {
   })
 
   return h('div', { className: 'wl-sns', 'data-filtered': filtered ? 'true' : 'false', 'data-shown': String(shown) },
+    // 页头（对齐 WeFlow 截图）：大标题「朋友圈」+ 一行「共 N 条 · 时间段」。
+    // 截图里那一行是「共 225 条 | 我的朋友圈 12 条 / 2018-02-16 ~ 2026-11-05」，
+    // 用户一眼知道「我现在看的是哪一段」。
+    h('header', { className: 'wl-page-head' },
+      h('div', { className: 'wl-page-head-main' },
+        h('h1', { className: 'wl-page-title' }, '朋友圈'),
+        h('p', { className: 'wl-page-subtitle' },
+          shown > 0 ? `当前 ${shown} 条` : '还没有读到动态',
+          range.startDay ? ` · ${range.startDay} ~ ${range.endDay}` : ' · 全部时间'))),
     // 第二轮反馈第 8 条：**不画账号行**（换号只在顶栏右上角）；账号读不到由 `FeedPane` 说。
     h('div', { className: 'wl-res-toolbar wl-sns-toolbar' },
       h(TimeRangePicker, {
@@ -622,7 +638,12 @@ export function Component() {
         onPreset: pickPreset,
         onCustom: editCustom,
         onApply: applyCustom,
-        label: `${PRESET_LABELS[preset] ?? ''} · ${range.startDay} – ${range.endDay}`,
+        // 这一页要「全部」这一档（朋友圈不是天天有人发）；资源页与足迹页不传，保持四档。
+        presets: RANGE_PRESETS,
+        // 「全部」没有起始日（`startDay` 是空串），标签就不能拼成「全部 ·  – 2026-11-30」。
+        label: range.startDay
+          ? `${PRESET_LABELS[preset] ?? ''} · ${range.startDay} – ${range.endDay}`
+          : `${PRESET_LABELS[preset] ?? '全部'} · 到今天（${range.endDay}）`,
       })),
     h('div', { className: 'wl-sns-layout' },
       filterPanel,
