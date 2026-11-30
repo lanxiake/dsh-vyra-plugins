@@ -456,6 +456,15 @@ export const manifest: MarketManifest = {
       },
       icon: SKILL_MCP_ICON,
       versions: {
+        '1.5.0': {
+          publishTimestamp: 1796004039,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '7b0a7965636f0fa4204d2acdd5545dd71f3709fc',
+            path: 'plugins/vyra-skill-mcp-manager',
+          },
+        },
         '1.4.1': {
           publishTimestamp: 1795789021,
           source: {
@@ -1292,6 +1301,15 @@ export const manifest: MarketManifest = {
         // the chat list from collapsing to system conversations under flow
         // control, adds import/export for cards+services+netdisk paths+delivery
         // logs, and finds the Quark CLI in skill-market install roots.
+        '0.11.1': {
+          publishTimestamp: 1796004039,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '7b0a7965636f0fa4204d2acdd5545dd71f3709fc',
+            path: 'plugins/vyra-xianyu-delivery',
+          },
+        },
         '0.11.0': {
           publishTimestamp: 1795880171,
           source: {
@@ -2823,6 +2841,15 @@ export const manifest: MarketManifest = {
         url: 'https://github.com/lanxiake/dsh-vyra-plugins',
       },
       versions: {
+        '6.0.1': {
+          publishTimestamp: 1796004039,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '7b0a7965636f0fa4204d2acdd5545dd71f3709fc',
+            path: 'plugins/dsh-im',
+          },
+        },
         '6.0.0': {
           publishTimestamp: 1795791604,
           source: {
@@ -3602,6 +3629,15 @@ export const manifest: MarketManifest = {
         // 0.4.0 is what the listing ships with: the combo counter moved off
         // the health bar, and the KO subtitle now speaks the game's own
         // language (projects, not swords).
+        '0.5.0': {
+          publishTimestamp: 1796004039,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '7b0a7965636f0fa4204d2acdd5545dd71f3709fc',
+            path: 'plugins/dsh-boot-duel',
+          },
+        },
         '0.4.0': {
           publishTimestamp: 1795831200,
           source: {
@@ -3640,6 +3676,15 @@ export const manifest: MarketManifest = {
       },
       engines: { dsh: '>=0.2.1-rc.5 <0.3.0' },
       versions: {
+        '2.7.3': {
+          publishTimestamp: 1796004039,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '7b0a7965636f0fa4204d2acdd5545dd71f3709fc',
+            path: 'plugins/vyra-media-desk',
+          },
+        },
         '2.7.2': {
           publishTimestamp: 1795827600,
           source: {

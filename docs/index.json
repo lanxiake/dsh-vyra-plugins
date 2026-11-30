@@ -317,6 +317,16 @@
       },
       "versions": [
         {
+          "version": "1.5.0",
+          "publishTimestamp": 1796004039,
+          "source": {
+            "type": "git",
+            "url": "https://gitcode.com/qq_42997950111111111111111sfq/dsh-vyra-plugins.git",
+            "commit": "7b0a7965636f0fa4204d2acdd5545dd71f3709fc",
+            "path": "plugins/vyra-skill-mcp-manager"
+          }
+        },
+        {
           "version": "1.4.1",
           "publishTimestamp": 1795789021,
           "source": {
@@ -1131,6 +1141,16 @@
         "directory": "plugins/vyra-xianyu-delivery"
       },
       "versions": [
+        {
+          "version": "0.11.1",
+          "publishTimestamp": 1796004039,
+          "source": {
+            "type": "git",
+            "url": "https://gitcode.com/qq_42997950111111111111111sfq/dsh-vyra-plugins.git",
+            "commit": "7b0a7965636f0fa4204d2acdd5545dd71f3709fc",
+            "path": "plugins/vyra-xianyu-delivery"
+          }
+        },
         {
           "version": "0.11.0",
           "publishTimestamp": 1795880171,
@@ -2571,6 +2591,16 @@
       },
       "versions": [
         {
+          "version": "6.0.1",
+          "publishTimestamp": 1796004039,
+          "source": {
+            "type": "git",
+            "url": "https://gitcode.com/qq_42997950111111111111111sfq/dsh-vyra-plugins.git",
+            "commit": "7b0a7965636f0fa4204d2acdd5545dd71f3709fc",
+            "path": "plugins/dsh-im"
+          }
+        },
+        {
           "version": "6.0.0",
           "publishTimestamp": 1795791604,
           "source": {
@@ -3342,6 +3372,16 @@
       },
       "versions": [
         {
+          "version": "0.5.0",
+          "publishTimestamp": 1796004039,
+          "source": {
+            "type": "git",
+            "url": "https://gitcode.com/qq_42997950111111111111111sfq/dsh-vyra-plugins.git",
+            "commit": "7b0a7965636f0fa4204d2acdd5545dd71f3709fc",
+            "path": "plugins/dsh-boot-duel"
+          }
+        },
+        {
           "version": "0.4.0",
           "publishTimestamp": 1795831200,
           "source": {
@@ -3421,6 +3461,19 @@
         "directory": "plugins/vyra-media-desk"
       },
       "versions": [
+        {
+          "version": "2.7.3",
+          "publishTimestamp": 1796004039,
+          "source": {
+            "type": "git",
+            "url": "https://gitcode.com/qq_42997950111111111111111sfq/dsh-vyra-plugins.git",
+            "commit": "7b0a7965636f0fa4204d2acdd5545dd71f3709fc",
+            "path": "plugins/vyra-media-desk"
+          },
+          "engines": {
+            "dsh": ">=0.2.1-rc.5 <0.3.0"
+          }
+        },
         {
           "version": "2.7.2",
           "publishTimestamp": 1795827600,
