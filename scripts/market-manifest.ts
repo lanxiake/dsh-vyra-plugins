@@ -461,7 +461,7 @@ export const manifest: MarketManifest = {
           source: {
             type: 'git',
             url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
-            commit: '7b0a7965636f0fa4204d2acdd5545dd71f3709fc',
+            commit: 'bb281dda4c48cd7c8af317300f5145a03908af23',
             path: 'plugins/vyra-skill-mcp-manager',
           },
         },
@@ -1306,7 +1306,7 @@ export const manifest: MarketManifest = {
           source: {
             type: 'git',
             url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
-            commit: '7b0a7965636f0fa4204d2acdd5545dd71f3709fc',
+            commit: 'bb281dda4c48cd7c8af317300f5145a03908af23',
             path: 'plugins/vyra-xianyu-delivery',
           },
         },
@@ -2388,7 +2388,7 @@ export const manifest: MarketManifest = {
           source: {
             type: 'git',
             url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
-            commit: '16b4b6ce1a95fd86875acfe4f74fa262e2cf9eab',
+            commit: '2348f8bc461bd83d4327e7066895d83c2ab86ae1',
             path: 'plugins/vyra-plugin-market',
           },
         },
@@ -2846,7 +2846,7 @@ export const manifest: MarketManifest = {
           source: {
             type: 'git',
             url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
-            commit: '7b0a7965636f0fa4204d2acdd5545dd71f3709fc',
+            commit: 'bb281dda4c48cd7c8af317300f5145a03908af23',
             path: 'plugins/dsh-im',
           },
         },
@@ -3634,7 +3634,7 @@ export const manifest: MarketManifest = {
           source: {
             type: 'git',
             url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
-            commit: '7b0a7965636f0fa4204d2acdd5545dd71f3709fc',
+            commit: 'bb281dda4c48cd7c8af317300f5145a03908af23',
             path: 'plugins/dsh-boot-duel',
           },
         },
@@ -3681,7 +3681,7 @@ export const manifest: MarketManifest = {
           source: {
             type: 'git',
             url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
-            commit: '7b0a7965636f0fa4204d2acdd5545dd71f3709fc',
+            commit: 'bb281dda4c48cd7c8af317300f5145a03908af23',
             path: 'plugins/vyra-media-desk',
           },
         },

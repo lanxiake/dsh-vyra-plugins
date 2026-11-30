@@ -322,7 +322,7 @@
           "source": {
             "type": "git",
             "url": "https://gitcode.com/qq_42997950111111111111111sfq/dsh-vyra-plugins.git",
-            "commit": "7b0a7965636f0fa4204d2acdd5545dd71f3709fc",
+            "commit": "bb281dda4c48cd7c8af317300f5145a03908af23",
             "path": "plugins/vyra-skill-mcp-manager"
           }
         },
@@ -1147,7 +1147,7 @@
           "source": {
             "type": "git",
             "url": "https://gitcode.com/qq_42997950111111111111111sfq/dsh-vyra-plugins.git",
-            "commit": "7b0a7965636f0fa4204d2acdd5545dd71f3709fc",
+            "commit": "bb281dda4c48cd7c8af317300f5145a03908af23",
             "path": "plugins/vyra-xianyu-delivery"
           }
         },
@@ -1916,7 +1916,7 @@
           "source": {
             "type": "git",
             "url": "https://gitcode.com/qq_42997950111111111111111sfq/dsh-vyra-plugins.git",
-            "commit": "16b4b6ce1a95fd86875acfe4f74fa262e2cf9eab",
+            "commit": "2348f8bc461bd83d4327e7066895d83c2ab86ae1",
             "path": "plugins/vyra-plugin-market"
           }
         },
@@ -2596,7 +2596,7 @@
           "source": {
             "type": "git",
             "url": "https://gitcode.com/qq_42997950111111111111111sfq/dsh-vyra-plugins.git",
-            "commit": "7b0a7965636f0fa4204d2acdd5545dd71f3709fc",
+            "commit": "bb281dda4c48cd7c8af317300f5145a03908af23",
             "path": "plugins/dsh-im"
           }
         },
@@ -3377,7 +3377,7 @@
           "source": {
             "type": "git",
             "url": "https://gitcode.com/qq_42997950111111111111111sfq/dsh-vyra-plugins.git",
-            "commit": "7b0a7965636f0fa4204d2acdd5545dd71f3709fc",
+            "commit": "bb281dda4c48cd7c8af317300f5145a03908af23",
             "path": "plugins/dsh-boot-duel"
           }
         },
@@ -3467,7 +3467,7 @@
           "source": {
             "type": "git",
             "url": "https://gitcode.com/qq_42997950111111111111111sfq/dsh-vyra-plugins.git",
-            "commit": "7b0a7965636f0fa4204d2acdd5545dd71f3709fc",
+            "commit": "bb281dda4c48cd7c8af317300f5145a03908af23",
             "path": "plugins/vyra-media-desk"
           },
           "engines": {

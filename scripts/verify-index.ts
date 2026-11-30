@@ -60,6 +60,17 @@ for (const plugin of index.plugins) {
 // package.json, so an index entry claiming a range the package does not carry
 // (or vice versa) makes the client show one compatibility and install another.
 // Read the range out of the pinned blob and require the two to agree.
+//
+// Also: the pinned commit must be **reachable from a remote branch**. `git show`
+// succeeds for any object still in the local store, including commits orphaned
+// by a rebase — such a pin looks fine here but nobody can clone it. That is
+// exactly what happened when a rebase rewrote the release commit after the index
+// had been written against the old SHA.
+const reachable = (sha: string): boolean => {
+  const r = spawnSync('git', ['branch', '-r', '--contains', sha], { cwd: root, encoding: 'utf8' })
+  return r.status === 0 && r.stdout.trim().length > 0
+}
+
 for (const [position, entry] of manifest.plugins.entries()) {
   const listed = index.plugins[position]
   for (const declared of Object.values(entry.versions)) {
@@ -69,6 +80,12 @@ for (const [position, entry] of manifest.plugins.entries()) {
     if (shown.status !== 0) {
       failures.push(`${entry.name}: cannot read ${blobPath} — is the pinned commit pushed?`)
       continue
+    }
+    if (!reachable(declared.source.commit)) {
+      failures.push(
+        `${entry.name}: pinned commit ${declared.source.commit.slice(0, 7)} is not on any remote branch `
+        + '— it may be orphaned by a rebase, so nobody can install it. Repin to the commit that is actually pushed.',
+      )
     }
     let pinned: { engines?: { dsh?: string } }
     try {
