@@ -40,3 +40,39 @@ web/public/site/
 # Scratch file written by the tool-usage dashboard while it rebuilds its stats;
 # the real artefact is whatever that job publishes, not this temp name.
 .am-stats.new.js
+
+# Local scratch, generated media and machine-local agent settings. These are
+# produced by the generation pipelines in scripts/ and are reproducible, so they
+# stay out of the repository instead of bloating every clone.
+.tmp/
+.tmp-*/
+.tmp*
+videos/
+docs/demo/
+.claude/
+tasks/
+
+# Whale-room development material. The plugin keeps its own .gitignore for the
+# same paths below its root; repeated here because Git does not apply a nested
+# .gitignore to a directory it has not started tracking yet. `reference/` is the
+# upstream projects cloned for reading, and the rest are build and check output.
+plugins/dsh-whale-room/reference/
+plugins/dsh-whale-room/.tmp*/
+plugins/dsh-whale-room/.anim-build/
+plugins/dsh-whale-room/.anim-backup/
+plugins/dsh-whale-room/.baseline/
+plugins/dsh-whale-room/.bench/
+plugins/dsh-whale-room/whale-room-anim-*.tar
+
+# Large generated frame sequences. The animation frames are rebuildable from the
+# sources with scripts/build-animations.mjs and would add ~92 MB per clone.
+plugins/dsh-whale-room/assets/anim/
+
+# Scripts that only drive prototypes/whale-world-v2, which is a local throwaway
+# prototype and is not in the repository. Kept on disk for reference, but they
+# would be dead code here, so they stay out until the prototype ships.
+scripts/build-animations.mjs
+scripts/shot-glb.mjs
+scripts/verify-pose.mjs
+scripts/verify-whale-world-v2.mjs
+

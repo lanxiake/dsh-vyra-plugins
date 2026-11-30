@@ -1,0 +1,129 @@
+{
+  "1": {
+    "class_type": "UNETLoader",
+    "inputs": {
+      "unet_name": "minimax_h3_ref2va_pruned_w4a8_mixed.safetensors",
+      "weight_dtype": "default"
+    }
+  },
+  "2": {
+    "class_type": "CLIPLoader",
+    "inputs": {
+      "clip_name": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+      "type": "minimax"
+    }
+  },
+  "3": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "minimax_h3_video_vae_fp16.safetensors"
+    }
+  },
+  "4": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "minimax_h3_audio_vae_fp32.safetensors"
+    }
+  },
+  "5": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "C04.jpg",
+      "upload": "image"
+    }
+  },
+  "6": {
+    "class_type": "MiniMaxH3SigmaShift",
+    "inputs": {
+      "model": [
+        "1",
+        0
+      ],
+      "shift_video": 12,
+      "shift_audio": 3
+    }
+  },
+  "7": {
+    "class_type": "MiniMaxH3ReferenceToVideo",
+    "inputs": {
+      "clip": [
+        "2",
+        0
+      ],
+      "prompt": "subject_definitions:\n<Subject 1> is the chibi anime whale girl in the reference image. She has chibi anime style, about three heads tall, large round head, small plump body, the head, the fluffy long hair and the flared skirt together form a soft, full silhouette. The skirt keeps a wide, round bell shape all the way down and does not taper into a narrow cone: its widest point is around the middle of the skirt, and the hem is still wide and full when it ends, with the layered white lace frills spreading outward all around the bottom edge; her legs below the skirt are short and slightly plump, and the feet are small. Deep sea-blue hair as the main color, graduating from dark blue at the roots to bright sea-blue and pale cyan-blue at the tips; layered diagonal bangs across the forehead, several short strands curling inward against the round face; a single curved ahoge sticking up from the crown; the back hair is thick and very long, falling from both sides of the shoulders, the ends spreading into slightly curling wavy strands. Round cheeks, eyes taking up a large proportion of the face, dark blue outer ring around a bright blue iris, pupils with white and pale-blue highlights of different sizes; tiny nose, faint pink blush on both cheeks, small delicate mouth. An arched white lace maid headband with layered frills, a bright blue small ribbon bow on each side; a pair of whale-fin-like ears spreading out at the sides of the head, deep sea-blue outside with white wavy frilled inner edges. A thick deep-blue whale tail curving up from behind the waist, ending in two rounded tail fins, lighter underneath with a hint of blue-purple. A navy and white maid dress: inner white high-collar blouse with fine vertical pleats and dark buttons, a deep-blue bow at the collar holding an oval blue gemstone in a gold setting; the outer navy short jacket is gathered at the waist, puffed sleeves with white lace at the cuffs; a wide white apron at the front with dense ruffled edging and a small blue whale with water-splash motif printed in the center; the navy skirt flares outward with multiple layers of white lace beneath; the skirt and cuffs are decorated with tiny gold cross-stars, stitching and pale-gold ribbon bows; white lace ankle socks and round-toed navy Mary Jane shoes, each with a small pale-gold ribbon bow.\n\nsummary:\n[reference generation] The target video shows <Subject 1> raises her right hand and waves cheerfully three times with a bright smile, head tilting slightly, the whale tail swinging happily, then her hand comes back down. The camera is locked off and the background does not change.\n\nretention_analysis:\n<Subject 1> (appears in [Shot 1]): fully_preserved - the girl's identity and every costume detail are retained exactly as in the reference image: the three-heads-tall chibi proportions, the deep sea-blue to pale cyan hair gradient, the layered bangs and the curved ahoge, the whale-fin ears, the arched white lace headband with the two bright blue bows, the navy maid dress with puffed sleeves, the wide white apron with the small blue whale motif, the multi-layer white lace skirt hem, the gold cross-star ornaments, the white lace ankle socks and the round-toed navy Mary Jane shoes with gold bows, and the thick deep-blue whale tail. The hair must stay saturated sea-blue and must not shift toward grey, purple or black. The back hair must stay long and thick, reaching well below the waist; do not shorten it. The face must keep the same eye shape, eye color and blush as the reference. Do not redesign the outfit, do not simplify the lace, do not change the color palette.\n\ndetailed_description:\nThe target video is a clean 2D anime illustration with soft cel shading, crisp line art and vivid saturated colors, matching the reference art exactly. It must not look like 3D or real-life footage. The background is a completely flat, uniform pure chroma-key green (#00FF00) filling the whole frame behind her, top to bottom and edge to edge, with no gradient, no vignette, no shadow on it and no props. The green must stay exactly #00FF00 in every corner of the frame for the entire shot. There is no floor and no ground in the frame at all: the green reaches the very bottom edge behind her feet, so there is no white ground, no reflective surface, no light pool and no bright highlight anywhere below her.\n[Shot 1] <Subject 1>, the chibi anime whale girl, raises her right hand and waves cheerfully three times with a bright smile, head tilting slightly, the whale tail swinging happily, then her hand comes back down. Her long sea-blue hair moves softly with the motion, the white lace of her apron and headband stays in place. The camera is completely static at eye level in a medium full shot. She occupies the middle of the frame with a wide margin all around her, and there is clear empty background space above her head. Her whole body stays the same size for the entire shot and never fills the frame. The background stays flat pure chroma-key green (#00FF00) from the first frame to the last, with no floor and no ground under her, and the character remains fully visible from head to feet.\n\noverall_soundscape:\nN/A\n\nnon_diegetic_music:\nN/A",
+      "width": 512,
+      "height": 512,
+      "length": 56,
+      "ref_image_size": "match",
+      "vae": [
+        "3",
+        0
+      ],
+      "audio_vae": [
+        "4",
+        0
+      ],
+      "ref_images": {
+        "ref_image_0": [
+          "5",
+          0
+        ]
+      }
+    }
+  },
+  "9": {
+    "class_type": "KSampler",
+    "inputs": {
+      "model": [
+        "6",
+        0
+      ],
+      "seed": 4242,
+      "steps": 16,
+      "cfg": 5,
+      "sampler_name": "euler",
+      "scheduler": "simple",
+      "positive": [
+        "7",
+        0
+      ],
+      "negative": [
+        "7",
+        0
+      ],
+      "latent_image": [
+        "7",
+        1
+      ],
+      "denoise": 1
+    }
+  },
+  "10": {
+    "class_type": "VAEDecode",
+    "inputs": {
+      "samples": [
+        "9",
+        0
+      ],
+      "vae": [
+        "3",
+        0
+      ]
+    }
+  },
+  "11": {
+    "class_type": "VHS_VideoCombine",
+    "inputs": {
+      "images": [
+        "10",
+        0
+      ],
+      "frame_rate": 24,
+      "loop_count": 0,
+      "filename_prefix": "whale/action",
+      "format": "video/h264-mp4",
+      "pingpong": false,
+      "save_output": true
+    }
+  }
+}

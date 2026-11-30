@@ -1,0 +1,14 @@
+# 参考项目（开发期阅读用，不打包、不入库）
+# 拉取方式见 reference/INDEX.md
+reference/VPet/
+reference/dsh-whale-girl-live2d/
+reference/generative_agents/
+reference/memobase/
+
+# 临时文件
+.tmp-*
+.tmp*/
+.serve.log
+.baseline/
+.anim-build/
+.anim-backup/

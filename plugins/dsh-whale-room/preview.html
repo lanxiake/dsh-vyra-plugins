@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>鲸屋 · 预览</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #050b16; overflow: hidden; }
+  /* 预览页自己扮演"宿主"：一个铺满的容器 */
+  #host { position: fixed; inset: 0; }
+  .preview-note {
+    position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%);
+    color: #4a6580; font: 400 11px/1.5 ui-monospace, monospace;
+    letter-spacing: .08em; z-index: 100; pointer-events: none;
+    text-align: center;
+  }
+</style>
+</head>
+<body>
+<div id="host"></div>
+<div class="preview-note">预览模式 · 素材来自 assets/ · Esc 退出不可用（本页没有原生界面可回）</div>
+
+<script>
+/* ------------------------------------------------------------------
+ * 预览页：在没有 DSH 的情况下跑真实的 client.js。
+ *
+ * 做法是**模拟宿主**：
+ *   · 提供 window.__ModuleLoader__.load
+ *   · 直接执行 build 出来的 client.js
+ *   · 给 OverlayEntry 一个假 ctx（slots 里立即调用注册函数）
+ *
+ * 这样验证的就是插件真正会跑的那份代码，不是另写的 demo。
+ * ---------------------------------------------------------------- */
+(function () {
+  const ASSET = '/assets';
+
+  // 极简的 React 替身：插件只用 createElement / useRef / useEffect
+  // useEffect 不立即执行，而是收集到当前组件的 __effects 上，等 DOM 挂好再跑。
+  let effectSink = null;
+  const React = {
+    createElement(type, props, ...children) {
+      if (typeof type === 'function') {
+        const prev = effectSink;
+        const effects = [];
+        effectSink = effects;
+        const out = type({ ...props, children });
+        effectSink = prev;
+        if (out && typeof out === 'object') out.__effects = effects;
+        return out;
+      }
+      return { type, props: { ...props, children } };
+    },
+    useRef(initial) { return { current: initial }; },
+    useEffect(fn) {
+      if (effectSink) effectSink.push(fn);
+      else fn();   // 没有组件上下文（不该发生）：直接跑
+    },
+  };
+
+  const modules = { react: React };
+
+  let entryFactory = null;
+
+  window.__ModuleLoader__ = {
+    load({ id, factory }) {
+      if (id !== 'dsh-whale-room') return;
+      entryFactory = factory;
+    },
+  };
+
+  // 把插件自己的 config 路由也伪造出来（真实宿主由 index.js 提供）
+  const originalFetch = window.fetch.bind(window);
+  window.fetch = (url, opts) => {
+    if (String(url).endsWith('/plugins/dsh-whale-room/config')) {
+      // 预览页支持用 URL 参数试不同配置：
+      //   ?backdrop=video        用 room/room-test.webm 当背景
+      //   ?backdrop=still        用默认静态图
+      //   ?height=1.8            改角色高度
+      const q = new URLSearchParams(location.search);
+      const cfg = { enabled: true, characterHeight: 1.62, animations: true };
+
+      const h = Number(q.get('height'));
+      if (Number.isFinite(h) && h > 0) cfg.characterHeight = h;
+
+      const bd = q.get('backdrop');
+      if (bd === 'video') cfg.backdrop = { kind: 'video', path: 'room/room-test.webm' };
+      else if (bd && bd !== 'still') cfg.backdrop = { kind: 'image', path: `room/${bd}` };
+
+      return Promise.resolve(new Response(JSON.stringify(cfg),
+        { status: 200, headers: { 'content-type': 'application/json' } }));
+    }
+    // 资产路径：预览服务器把插件目录挂在 / 上，assets/ 直接可达
+    const s = String(url);
+    const m = s.match(/^\/plugins\/dsh-whale-room\/assets\/(.*)$/);
+    if (m) return originalFetch(ASSET + '/' + m[1], opts);
+    return originalFetch(url, opts);
+  };
+
+  // 加载插件代码
+  const script = document.createElement('script');
+  script.src = './client.js';
+  script.onload = () => {
+    if (!entryFactory) {
+      console.error('[preview] client.js 没有注册 dsh-whale-room');
+      return;
+    }
+    const exportsObj = entryFactory((name) => modules[name]);
+
+    // 假 ctx：slots.inject 立即调用注册函数，把返回的元素挂到 #host
+    const fakeCtx = {
+      get: () => null,
+      slots: {
+        inject(_slot, register) {
+          register();
+          return () => {};
+        },
+        register(_def, render) {
+          const el = render();
+          mountReact(el, document.getElementById('host'));
+          return () => {};
+        },
+      },
+      effect(fn) { fn(); return () => {}; },
+    };
+
+    // 预览页没有 locale 服务，直接给中文
+    try { exportsObj.apply(fakeCtx); } catch (e) {
+      console.error('[preview] apply 失败', e);
+    }
+
+    // 暴露插件导出（调试用）。**不要覆盖 __WHALE_ROOM__**——
+    // 那是插件挂载成功后自己设的诊断句柄，里面才有 world。
+    window.__WHALE_ROOM_PLUGIN__ = exportsObj;
+    console.log('[preview] 鲸屋已挂载');
+  };
+  script.onerror = () => console.error('[preview] client.js 加载失败');
+  document.head.appendChild(script);
+
+  /**
+   * React 替身的渲染器：把 createElement 的树变成真实 DOM。
+   *
+   * 只支持插件用到的子集。关键点：`useEffect` 必须**等 DOM 挂好之后**再执行，
+   * 否则组件里的 `ref.current` 还是 null，mountRoom 拿不到宿主容器。
+   * 真实 React 是提交后异步跑 effect 的，这里用 queueMicrotask 模拟同样的时序。
+   */
+  function mountReact(el, host) {
+    if (!el || typeof el !== 'object') return;
+
+    // 组件已经在上面的 createElement 里被调用过了，返回值就是它的输出
+    const props = el.props ?? {};
+    const div = document.createElement('div');
+    div.style.display = 'contents';
+
+    if (props.ref) props.ref.current = div;
+
+    // 延后到下一微任务：模拟 React 的提交后执行
+    const effects = el.__effects;
+    if (Array.isArray(effects)) {
+      queueMicrotask(() => {
+        for (const fn of effects) {
+          try {
+            const cleanup = fn();
+            if (typeof cleanup === 'function') {
+              window.addEventListener('pagehide', cleanup, { once: true });
+            }
+          } catch (e) {
+            console.error('[preview] effect 失败', e);
+          }
+        }
+      });
+    }
+
+    host.appendChild(div);
+  }
+})();
+</script>
+</body>
+</html>

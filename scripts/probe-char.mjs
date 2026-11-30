@@ -1,0 +1,11 @@
+import { chromium } from "../plugins/vyra-free-theme/node_modules/playwright-core/index.mjs";
+import { mkdirSync } from "node:fs";
+const b = await chromium.launch({ executablePath: "C:/Program Files/Google/Chrome/Application/chrome.exe", args:["--use-angle=default"] });
+const p = await b.newPage({ viewport: { width: 1600, height: 950 }, deviceScaleFactor: 2 });
+p.on("pageerror", e => console.log("ERR", e.message));
+await p.goto("http://127.0.0.1:5179/", { waitUntil: "networkidle" });
+await p.waitForTimeout(5000);
+mkdirSync("docs/demo", { recursive: true });
+await p.screenshot({ path: "docs/demo/char-zoom.png", clip: { x: 640, y: 530, width: 380, height: 350 } });
+console.log("saved");
+await b.close();

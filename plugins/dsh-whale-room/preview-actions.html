@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>大肥鱼 · 动作预览</title>
+<style>
+  :root{
+    --bg:#0e1014; --panel:#171a21; --panel2:#1e222b; --ink:#e8ebf0; --dim:#8b93a3;
+    --line:#282d38; --accent:#5eead4; --accent2:#a78bfa; --warn:#fbbf24;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%}
+  body{
+    background:var(--bg); color:var(--ink);
+    font:400 14px/1.55 ui-sans-serif,"Microsoft YaHei",system-ui,sans-serif;
+    display:flex; flex-direction:column;
+  }
+
+  /* ── 顶栏 ── */
+  header{
+    display:flex; align-items:center; gap:16px; flex-wrap:wrap;
+    padding:14px 20px; border-bottom:1px solid var(--line);
+    background:linear-gradient(180deg,#1a1e26,#14171d);
+    position:sticky; top:0; z-index:20;
+  }
+  h1{margin:0; font-size:16px; font-weight:600; letter-spacing:.02em}
+  h1 b{color:var(--accent)}
+  .stat{color:var(--dim); font-size:12.5px}
+  .stat b{color:var(--ink)}
+  .spacer{flex:1}
+
+  .ctl{display:flex; align-items:center; gap:6px}
+  .ctl label{color:var(--dim); font-size:12px}
+  button{
+    background:var(--panel2); color:var(--ink); border:1px solid var(--line);
+    padding:6px 12px; border-radius:7px; cursor:pointer; font-size:12.5px;
+    transition:.15s;
+  }
+  button:hover{border-color:#3a4150; background:#242935}
+  button.on{background:var(--accent); color:#0b1a17; border-color:var(--accent); font-weight:600}
+
+  /* ── 主体 ── */
+  main{flex:1; display:flex; min-height:0}
+
+  /* 侧栏 */
+  aside{
+    width:212px; flex:0 0 212px; border-right:1px solid var(--line);
+    background:var(--panel); overflow-y:auto; padding:12px 10px;
+  }
+  .grp{
+    padding:8px 11px; border-radius:7px; cursor:pointer; margin-bottom:3px;
+    display:flex; justify-content:space-between; align-items:center;
+    color:var(--dim); transition:.12s;
+  }
+  .grp:hover{background:var(--panel2); color:var(--ink)}
+  .grp.on{background:var(--accent); color:#0b1a17; font-weight:600}
+  .grp .n{font-size:11px; opacity:.65}
+
+  /* 内容区 */
+  .content{flex:1; overflow-y:auto; padding:18px 20px 40px}
+  .grid{
+    display:grid; grid-template-columns:repeat(auto-fill,minmax(186px,1fr));
+    gap:14px;
+  }
+  .card{
+    background:var(--panel); border:1px solid var(--line); border-radius:11px;
+    overflow:hidden; transition:.16s; cursor:pointer;
+  }
+  .card:hover{border-color:#3a4150; transform:translateY(-2px)}
+  .stage{aspect-ratio:1; position:relative; background:#12151b}
+  .stage video{display:block; width:100%; height:100%; object-fit:contain}
+  .stage .miss{
+    position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+    color:#4a5162; font-size:12px;
+  }
+  .meta{padding:9px 11px 11px}
+  .cn{font-weight:600; font-size:13.5px; display:flex; justify-content:space-between; gap:6px}
+  .key{color:var(--dim); font-size:10.5px; font-weight:400; font-family:ui-monospace,monospace}
+  .tagline{margin-top:3px; font-size:11px; color:var(--dim)}
+
+  .empty{
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    height:60vh; color:var(--dim); gap:8px;
+  }
+  .empty b{color:var(--ink); font-size:15px}
+
+  /* 底部说明 */
+  footer{
+    padding:10px 20px; border-top:1px solid var(--line); background:var(--panel);
+    color:var(--dim); font-size:11.5px; display:flex; gap:18px; flex-wrap:wrap;
+  }
+  footer b{color:var(--ink)}
+  kbd{
+    background:var(--panel2); border:1px solid var(--line); border-bottom-width:2px;
+    border-radius:4px; padding:1px 5px; font-size:10.5px; font-family:ui-monospace,monospace;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>大肥鱼 · 动作预览 <span class="stat">（<b id="s-ok">0</b> / <span id="s-all">0</span>）</span></h1>
+  <span class="spacer"></span>
+
+  <div class="ctl">
+    <label>底色</label>
+    <button data-bg="trans" class="on">棋盘</button>
+    <button data-bg="magenta">品红</button>
+    <button data-bg="green">绿</button>
+    <button data-bg="black">黑</button>
+    <button data-bg="white">白</button>
+    <button data-bg="room">房间</button>
+  </div>
+
+  <div class="ctl">
+    <label>速度</label>
+    <button data-rate="1" class="on">1×</button>
+    <button data-rate="0.5">0.5×</button>
+    <button data-rate="0.25">0.25×</button>
+  </div>
+
+  <div class="ctl">
+    <button id="playall">全部播放</button>
+    <button id="pauseall">全部暂停</button>
+  </div>
+</header>
+
+<main>
+  <aside id="groups"></aside>
+  <div class="content"><div class="grid" id="grid"></div></div>
+</main>
+
+<footer>
+  <span><b>棋盘格</b>能立刻看出透明区是否真透明（实心灰 = alpha 没生效）</span>
+  <span><b>品红/绿</b>看白边和溢色</span>
+  <span><kbd>0.25×</kbd> 慢放看边缘</span>
+  <span>点击卡片可单独重播</span>
+</footer>
+
+<script>
+const BG = {
+  trans:'repeating-conic-gradient(#22262e 0% 25%, #191c23 0% 50%) 50% / 22px 22px',
+  magenta:'#ff00ff', green:'#00c853', black:'#000', white:'#fff', room:'#1e3a5f'
+};
+
+let CATALOG = null, current = 'all', rate = 1;
+
+async function boot(){
+  try {
+    const r = await fetch('./assets/anim/catalog.json');
+    CATALOG = await r.json();
+  } catch(e) {
+    CATALOG = { '中文字':{}, '分组':[] };
+  }
+  buildGroups();
+  scan();
+}
+
+/**
+ * 探测哪些 webm 存在。
+ * 不用 fetch HEAD —— 预览服务器对所有请求都回完整 body，
+ * HEAD 探测会白拉 100 个视频。改成「先渲染，让 video 自己 onerror 隐藏」。
+ */
+function scan(){
+  const all = new Set();
+  for (const g of CATALOG['分组']) for (const a of g['动作']) all.add(a);
+
+  window.__OK__ = all;             // 乐观假设全在
+  document.getElementById('s-ok').textContent = all.size;
+  document.getElementById('s-all').textContent = all.size;
+  render();
+}
+
+function buildGroups(){
+  const host = document.getElementById('groups');
+  host.innerHTML = '';
+  const mk = (name, key, count, isAll) => {
+    const el = document.createElement('div');
+    el.className = 'grp' + (current === key ? ' on' : '');
+    el.dataset.key = key;
+    el.innerHTML = `<span>${name}</span><span class="n">${count}</span>`;
+    el.onclick = () => {
+      current = key;
+      document.querySelectorAll('.grp').forEach(g => g.classList.toggle('on', g.dataset.key === key));
+      render();
+    };
+    host.appendChild(el);
+  };
+
+  const total = (window.__OK__ || new Set()).size;
+  const allNames = new Set();
+  for (const g of CATALOG['分组']) for (const a of g['动作']) allNames.add(a);
+  mk('全部', 'all', allNames.size, true);
+
+  for (const g of CATALOG['分组']) {
+    mk(g['名'], g['键'], g['动作'].length, false);
+  }
+}
+
+function render(){
+  const grid = document.getElementById('grid');
+  grid.innerHTML = '';
+  const ok = window.__OK__ || new Set();
+  const cn = CATALOG['中文字'] || {};
+
+  let items = [];
+  if (current === 'all') {
+    for (const g of CATALOG['分组'])
+      for (const a of g['动作']) items.push({ name:a, group:g['名'] });
+  } else {
+    const g = CATALOG['分组'].find(x => x['键'] === current);
+    if (g) for (const a of g['动作']) items.push({ name:a, group:g['名'] });
+  }
+
+  // 已存在的排前面
+  items.sort((x,y) => (ok.has(y.name)?1:0) - (ok.has(x.name)?1:0));
+
+  if (!items.length) {
+    grid.innerHTML = '<div class="empty"><b>暂无动作</b><span>catalog.json 未加载</span></div>';
+    return;
+  }
+
+  const frag = document.createDocumentFragment();
+  for (const it of items) {
+    const has = ok.has(it.name);
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.innerHTML = `
+      <div class="stage" style="background:${BG.trans}">
+        ${has
+          ? `<video src="./assets/anim/${it.name}.webm" loop muted playsinline preload="none"></video>`
+          : `<div class="miss">未生成</div>`}
+      </div>
+      <div class="meta">
+        <div class="cn"><span>${cn[it.name] || it.name}</span><span class="key">${it.name}</span></div>
+        <div class="tagline">${it.group}</div>
+      </div>`;
+
+    if (has) {
+      const v = card.querySelector('video');
+      // 加载失败就地降级，不留一张破图
+      v.onerror = () => {
+        card.querySelector('.stage').innerHTML = '<div class="miss">未生成</div>';
+      };
+      card.onclick = () => { v.currentTime = 0; v.play().catch(()=>{}); };
+    }
+    frag.appendChild(card);
+  }
+  grid.appendChild(frag);
+  applyRate();
+}
+
+function applyRate(){
+  document.querySelectorAll('video').forEach(v => { v.playbackRate = rate; });
+}
+
+/* 底色 */
+document.querySelectorAll('[data-bg]').forEach(b => {
+  b.onclick = () => {
+    document.querySelectorAll('.stage').forEach(s => s.style.background = BG[b.dataset.bg]);
+    document.querySelectorAll('[data-bg]').forEach(x => x.classList.toggle('on', x === b));
+  };
+});
+
+/* 速度 */
+document.querySelectorAll('[data-rate]').forEach(b => {
+  b.onclick = () => {
+    rate = parseFloat(b.dataset.rate);
+    applyRate();
+    document.querySelectorAll('[data-rate]').forEach(x => x.classList.toggle('on', x === b));
+  };
+});
+
+/* 全部播放 / 暂停 */
+document.getElementById('playall').onclick = () =>
+  document.querySelectorAll('video').forEach(v => v.play().catch(()=>{}));
+document.getElementById('pauseall').onclick = () =>
+  document.querySelectorAll('video').forEach(v => v.pause());
+
+/* 懒加载：进入视口才真正拉流，避免一次拉 100 个视频 */
+const io = new IntersectionObserver(es => {
+  for (const e of es) {
+    const v = e.target.querySelector('video');
+    if (!v) continue;
+    if (e.isIntersecting) {
+      // preload="none" 时视频不会自己加载，这里显式 load + play
+      if (v.preload !== 'auto') {
+        v.preload = 'auto';
+        v.load();
+      }
+      v.play().then(() => { v.playbackRate = rate; }).catch(()=>{});
+    } else {
+      v.pause();
+    }
+  }
+}, { rootMargin: '200px' });
+
+const _render = render;
+render = function(){
+  _render();
+  document.querySelectorAll('.card').forEach(c => io.observe(c));
+};
+
+boot();
+</script>
+</body>
+</html>
