@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url'
 import { homedir } from 'node:os'
 import { spawn, execFile, execFileSync } from 'node:child_process'
 import { readdir, readFile, copyFile, writeFile, mkdir, rm } from 'node:fs/promises'
+import { readFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { createStore } from './lib/db.js'
 import { createCli, defaultPrefix } from './lib/cli.js'
@@ -10,6 +11,15 @@ import { createCli, defaultPrefix } from './lib/cli.js'
 import { findItemId, findOrderId, latestBuyerText } from './lib/conversation.js'
 import { createChatSync } from './lib/chat-sync.js'
 import { mergeTargets, buildTargetPayload } from './lib/im-targets.js'
+import { installBuiltinSkills, uninstallBuiltinSkills } from './lib/skills-install.js'
+
+// 插件版本：内置技能用它做覆盖判断（升级插件即升级技能）。
+let pluginVersion = '0'
+try {
+  pluginVersion = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version || '0'
+} catch {
+  pluginVersion = '0'
+}
 import { createGuard } from './lib/guard.js'
 import { createDispatcher } from './lib/dispatch.js'
 import { createLinkService } from './lib/link.js'
@@ -706,6 +716,26 @@ export function apply(ctx, config = {}) {
     return { sessions: store.listChatsFromDb(account(), Number(limit) || 200), source: 'db' }
   }
 
+  // 装插件即装技能：把 builtin-skills 同步到 ~/.dsh/skills/，让外部 Agent / CLI 也能发现。
+  // 只覆盖带本插件标记的目录；用户自己装或市场装的官方版本一律不动。
+  ctx.effect(() => {
+    try {
+      const result = installBuiltinSkills({
+        builtinDir: fileURLToPath(new URL('./builtin-skills', import.meta.url)),
+        targetDir: join(homedir(), '.dsh', 'skills'),
+        version: String(pluginVersion),
+        log,
+      })
+      store.setSetting('skills.installed', JSON.stringify({
+        at: new Date().toISOString(),
+        version: String(pluginVersion),
+        ...result,
+      }))
+    } catch (err) {
+      log(`内置技能安装失败：${err?.message || err}`)
+    }
+  }, 'xianyu-delivery.skills-install')
+
   // 一次性修复历史脏数据：平台曾把系统文案写进 peer_nick（如「快给ta一个评价吧～」），
   // 导致聊天列表显示错误昵称。用已存消息重建，只跑一次。
   ctx.effect(() => {
@@ -781,6 +811,7 @@ export function apply(ctx, config = {}) {
   // 会话轮询：不依赖长连接，watch 被踢也能在一轮内补上。
   // 用 setInterval + 并发锁，不用链式 setTimeout——后者只要有一次卡住，
   // arm() 就永远不会再被调用，整个轮询会静默停摆（2026-11-27 晚就是这么停了 8 小时）。
+
   ctx.effect(() => {
     let running = false
     let stopped = false
@@ -1398,6 +1429,30 @@ export function apply(ctx, config = {}) {
       }
       case 'catchUp':
         return catchUpAfterLogin(String(body.unb || ''))
+      // ---- 内置技能安装 ----
+      case 'skillsStatus': {
+        const raw = store.getSetting('skills.installed')
+        let last = null
+        try { last = raw ? JSON.parse(raw) : null } catch { last = null }
+        return {
+          version: String(pluginVersion),
+          targetDir: join(homedir(), '.dsh', 'skills'),
+          builtin: await listSkills(),
+          last,
+        }
+      }
+      case 'installSkills': {
+        const result = installBuiltinSkills({
+          builtinDir: fileURLToPath(new URL('./builtin-skills', import.meta.url)),
+          targetDir: join(homedir(), '.dsh', 'skills'),
+          version: String(pluginVersion),
+          log,
+        })
+        store.setSetting('skills.installed', JSON.stringify({ at: new Date().toISOString(), version: String(pluginVersion), ...result }))
+        return result
+      }
+      case 'uninstallSkills':
+        return { removed: uninstallBuiltinSkills({ targetDir: join(homedir(), '.dsh', 'skills'), log }) }
       case 'lastCatchup': {
         const raw = store.getSetting('last.catchup')
         try {
