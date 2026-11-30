@@ -134,6 +134,12 @@ export function createChatSync({ store, im, cli, account = () => '', log = () =>
       const usableNick = platformNick && !isSystemNick(platformNick) ? platformNick : ''
       const existing = usableNick ? null : store.getChatMeta(cid)
       const peerNick = usableNick || String(existing?.peer_nick || '')
+      // 平台给的 last_msg 也可能是系统文案（和 peer_nick 同源），那种就不要覆盖已有预览。
+      const platformPreview = String(s.last_msg || '').trim()
+      const existingMeta = existing || store.getChatMeta(cid)
+      const usablePreview = platformPreview && !isSystemNick(platformPreview)
+        ? platformPreview
+        : String(existingMeta?.last_msg || '')
       store.upsertChatMeta({
         cid,
         accountId: accountId(),
@@ -144,7 +150,7 @@ export function createChatSync({ store, im, cli, account = () => '', log = () =>
         sessionType: Number(s.session_type) || 0,
         unread: Number(s.unread) || 0,
         ts: Number(s.ts) || 0,
-        lastMsg: String(s.last_msg || ''),
+        lastMsg: usablePreview,
       })
     }
   }

@@ -225,3 +225,16 @@ test('a system-copy platform name never overwrites a derived one', async () => {
   await sync.sync()
   assert.equal(store.getChatMeta('C-BUYER').peer_nick, 'tbNick_f8cxm')
 })
+
+test('a system-copy platform preview never overwrites a good preview', async () => {
+  const { store, sync } = mk({
+    sessions: [buyer({ peer_nick: '健达卖家', last_msg: '快给ta一个评价吧～' })],
+    history: { 'C-BUYER': [] },
+  })
+  store.upsertChatMeta({
+    cid: 'C-BUYER', accountId: 'A1', peerNick: '健达卖家', peerUserId: 'B1',
+    ts: 900, sessionType: 1, lastMsg: '老板在吗',
+  })
+  await sync.sync()
+  assert.equal(store.getChatMeta('C-BUYER').last_msg, '老板在吗')
+})
