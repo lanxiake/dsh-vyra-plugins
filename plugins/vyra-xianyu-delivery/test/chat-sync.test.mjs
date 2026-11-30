@@ -184,3 +184,44 @@ test('messages are not duplicated on repeated syncs', async () => {
   await sync.sync({ force: true })
   assert.equal(store.messagesAscending('C-BUYER', 100).length, 1)
 })
+
+// ---- 2026-11-30：昵称被每轮同步刷空 ----
+
+test('a platform nickname is kept when it is a real name', async () => {
+  const { store, sync } = mk({
+    sessions: [buyer({ peer_nick: '健达卖家' })],
+    history: { 'C-BUYER': [msg('M1', '在吗')] },
+  })
+  await sync.sync()
+  assert.equal(store.getChatMeta('C-BUYER').peer_nick, '健达卖家')
+})
+
+test('a derived nickname survives the next sync that has no usable platform name', async () => {
+  // 第一轮：平台没给名字，从消息里反查出「健达卖家」
+  const first = mk({
+    sessions: [buyer({ peer_nick: '' })],
+    history: { 'C-BUYER': [{ message_id: 'M1', created_at: 1, send_user_id: 'B1', send_user_name: '健达卖家', message: { contentType: 1, text: { text: '你好' } } }] },
+  })
+  await first.sync.sync()
+  assert.equal(first.store.getChatMeta('C-BUYER').peer_nick, '健达卖家')
+
+  // 第二轮：平台依旧没给名字，但昵称不能被刷成空
+  const second = mk({
+    sessions: [buyer({ peer_nick: '', unread: 0, ts: 5000 })],
+    history: { 'C-BUYER': [] },
+  })
+  second.store.markHandled('seed', 'x')
+  second.store.upsertChatMeta({ cid: 'C-BUYER', accountId: 'A1', peerNick: '健达卖家', peerUserId: 'B1', ts: 1000, sessionType: 1 })
+  await second.sync.sync()
+  assert.equal(second.store.getChatMeta('C-BUYER').peer_nick, '健达卖家')
+})
+
+test('a system-copy platform name never overwrites a derived one', async () => {
+  const { store, sync } = mk({
+    sessions: [buyer({ peer_nick: '快给ta一个评价吧～' })],
+    history: { 'C-BUYER': [{ message_id: 'M1', created_at: 1, send_user_id: 'B1', send_user_name: 'tbNick_f8cxm', message: { contentType: 1, text: { text: '在吗' } } }] },
+  })
+  store.upsertChatMeta({ cid: 'C-BUYER', accountId: 'A1', peerNick: 'tbNick_f8cxm', peerUserId: 'B1', ts: 900, sessionType: 1 })
+  await sync.sync()
+  assert.equal(store.getChatMeta('C-BUYER').peer_nick, 'tbNick_f8cxm')
+})

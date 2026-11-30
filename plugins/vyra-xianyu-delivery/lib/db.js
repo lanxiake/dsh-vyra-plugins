@@ -815,6 +815,11 @@ export function createStore(file) {
      * derive({ cid, selfId, messages, row }) 返回 { peerNick, preview }。
      * 返回被修正的会话数。
      */
+    /** 单个会话的元信息：没有可信昵称时用它保留旧值。 */
+    getChatMeta(cid) {
+      return db.prepare('SELECT * FROM chat_meta WHERE cid = ?').get(String(cid)) ?? null
+    },
+
     repairChatMeta(derive) {
       // 修复要覆盖所有账号，不走 listChatMeta 的账号过滤。
       const rows = db.prepare('SELECT * FROM chat_meta ORDER BY ts DESC LIMIT 2000').all()

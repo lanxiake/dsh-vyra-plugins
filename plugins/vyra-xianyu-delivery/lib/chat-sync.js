@@ -128,13 +128,16 @@ export function createChatSync({ store, im, cli, account = () => '', log = () =>
       const cid = String(s.session_id || '')
       if (!cid) continue
       // 平台有时把系统提示文案塞进 peer_nick（如「快给ta一个评价吧～」）。
-      // 这种情况下先留空，等拿到消息再反查，避免把系统文案当昵称写进库。
+      // 拿不到可信昵称时保留库里已有的（可能是上一轮从消息反查出来的），
+      // 否则每轮同步都会把正确昵称刷成空字符串。
       const platformNick = String(s.peer_nick || '').trim()
       const usableNick = platformNick && !isSystemNick(platformNick) ? platformNick : ''
+      const existing = usableNick ? null : store.getChatMeta(cid)
+      const peerNick = usableNick || String(existing?.peer_nick || '')
       store.upsertChatMeta({
         cid,
         accountId: accountId(),
-        peerNick: usableNick,
+        peerNick,
         peerUserId: String(s.peer_user_id || ''),
         itemId: String(s.item_id || ''),
         itemTitle: String(s.item_title || ''),
@@ -149,21 +152,22 @@ export function createChatSync({ store, im, cli, account = () => '', log = () =>
   /** 拿到消息后补全昵称与预览：平台字段不可信时以消息为准。 */
   function refreshMetaFromMessages(cid, history, session = {}) {
     const selfId = accountId()
-    const nick = derivePeerNick(history, selfId)
+    const derived = derivePeerNick(history, selfId)
     const preview = derivePreview(history, session.last_msg || '')
-    const current = store.listChatsFromDb(accountId(), 500).find((c) => c.session_id === cid)
-    const nextNick = nick || current?.peer_nick || ''
+    const current = store.getChatMeta(cid) || {}
+    // 消息里也没找到名字时，保留已有的（可能来自平台或上一轮反查），不要清空。
+    const nextNick = derived || String(current.peer_nick || '')
     store.upsertChatMeta({
       cid,
       accountId: accountId(),
       peerNick: nextNick,
-      peerUserId: String(session.peer_user_id || current?.peer_user_id || ''),
-      itemId: String(session.item_id || current?.item_id || ''),
-      itemTitle: String(session.item_title || current?.item_title || ''),
-      sessionType: Number(session.session_type ?? current?.session_type ?? 0),
-      unread: Number(session.unread ?? current?.unread ?? 0),
-      ts: Number(session.ts || current?.ts || 0),
-      lastMsg: preview || current?.last_msg || '',
+      peerUserId: String(session.peer_user_id || current.peer_user_id || ''),
+      itemId: String(session.item_id || current.item_id || ''),
+      itemTitle: String(session.item_title || current.item_title || ''),
+      sessionType: Number(session.session_type ?? current.session_type ?? 0),
+      unread: Number(session.unread ?? current.unread ?? 0),
+      ts: Number(session.ts || current.ts || 0),
+      lastMsg: preview || current.last_msg || '',
     })
   }
 
