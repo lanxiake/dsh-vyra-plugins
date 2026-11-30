@@ -914,7 +914,26 @@ window.__ModuleLoader__.load({
       }
       const img = (c.image && (c.image.picUrl || c.image.url)) || c.picUrl || c.imageUrl
       if (img) return h('img', { src: img, alt: '图片', style: { maxWidth: '220px', borderRadius: '10px', display: 'block' } })
-      return h('div', { style: { ...bubble, opacity: 0.6 } }, '[暂不支持的消息类型]')
+      // 交易/评价类系统消息（25）：闲鱼把它们塞在 contentType=25 里，没有 text 字段。
+      if (Number(c.contentType) === 25 || c.tip) {
+        const tip = (c.tip && c.tip.tip) || ''
+        if (tip) return h('div', { style: { ...bubble, opacity: 0.7, fontSize: '12px' } }, tip)
+        return h('div', { style: { textAlign: 'center', fontSize: '12px', opacity: 0.55 } }, '[交易提醒]')
+      }
+      if (Number(c.contentType) === 26) return h('div', { style: { textAlign: 'center', fontSize: '12px', opacity: 0.55 } }, '[订单卡片]')
+      if (Number(c.contentType) === 14) return h('div', { style: { textAlign: 'center', fontSize: '12px', opacity: 0.55 } }, '[提示]')
+      // 兜底：带上类型号，方便以后定位是哪种消息没渲染。
+      return h('div', { style: { ...bubble, opacity: 0.6 } },
+        c.contentType ? `[暂不支持的消息类型 ${c.contentType}]` : '[暂不支持的消息类型]')
+    }
+
+    // 会话显示名：昵称算不出来时不要甩一串 userId 给用户看。
+    function peerLabel(c) {
+      const nick = String((c && c.peer_nick) || '').trim()
+      if (nick) return nick
+      const uid = String((c && c.peer_user_id) || '')
+      if (uid) return `买家 ${uid.slice(-4)}`
+      return '未知会话'
     }
 
     function ChatTab(props) {
@@ -925,9 +944,9 @@ window.__ModuleLoader__.load({
         const el = bodyRef.current
         if (el) el.scrollTop = el.scrollHeight
       }, [messages, activeChat])
-      return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '12px' } },
-        h('div', { style: { display: 'grid', gridTemplateColumns: '280px 1fr', gap: '14px', height: 'calc(100vh - 400px)', minHeight: '400px' } },
-        h('div', { style: { border: '1px solid rgba(127,127,127,.22)', borderRadius: '12px', overflow: 'hidden', display: 'flex', flexDirection: 'column', maxHeight: '600px' } },
+      return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '12px', flex: 1, minHeight: 0, height: '100%' } },
+        h('div', { style: { display: 'grid', gridTemplateColumns: '280px 1fr', gap: '14px', flex: 1, minHeight: 0 } },
+        h('div', { style: { border: '1px solid rgba(127,127,127,.22)', borderRadius: '12px', overflow: 'hidden', display: 'flex', flexDirection: 'column', minHeight: 0 } },
           h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 12px', borderBottom: '1px solid rgba(127,127,127,.18)' } },
             h('span', { style: { fontWeight: 600, fontSize: '13px' } }, `会话（${chats.length}）`),
             h('button', { style: { ...S.btn, padding: '3px 10px', fontSize: '12px' }, onClick: onRefresh, disabled: busy === 'chats' }, busy === 'chats' ? '…' : '刷新')),
@@ -947,7 +966,7 @@ window.__ModuleLoader__.load({
                 h(Avatar, { name: c.peer_nick || c.peer_user_id, src: avatars[c.session_id] }),
                 h('div', { style: { flex: 1, minWidth: 0 } },
                   h('div', { style: { display: 'flex', justifyContent: 'space-between', gap: '8px' } },
-                    h('span', { style: { fontSize: '13px', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, c.peer_nick || c.peer_user_id || c.session_id),
+                    h('span', { style: { fontSize: '13px', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, peerLabel(c)),
                     h('span', { style: { fontSize: '11px', opacity: 0.55, flex: 'none' } }, fmtTime(c.ts))),
                   h('div', { style: { fontSize: '12px', opacity: 0.65, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', marginTop: '2px' } }, c.last_msg || ''),
                 ),

@@ -12,8 +12,13 @@
 //
 // 面板只读库（lib/db.js 的 chats/messages），不再为每次切页去开 IM 连接。
 
+import { derivePreview, derivePeerNick, looksLikeSystemName } from './chat-meta.js'
+
 const NOISE_SESSION_TYPES = new Set([6, 23, 25, 62]) // 互动消息/热门活动/精选/交易消息
 const DAY = 86400000
+
+/** 平台字段里出现这类文案时不能当昵称用。 */
+const isSystemNick = (name) => looksLikeSystemName(name)
 
 /** 闲鱼流控 / 限流的表现（可能出现在 message 里，也可能只在 stderr 里）。 */
 const FLOW_CONTROL = /flow\s*control|流控|too\s*many\s*request|请求过于频繁|rate\s*limit/i
@@ -122,10 +127,14 @@ export function createChatSync({ store, im, cli, account = () => '', log = () =>
     for (const s of sessions) {
       const cid = String(s.session_id || '')
       if (!cid) continue
+      // 平台有时把系统提示文案塞进 peer_nick（如「快给ta一个评价吧～」）。
+      // 这种情况下先留空，等拿到消息再反查，避免把系统文案当昵称写进库。
+      const platformNick = String(s.peer_nick || '').trim()
+      const usableNick = platformNick && !isSystemNick(platformNick) ? platformNick : ''
       store.upsertChatMeta({
         cid,
         accountId: accountId(),
-        peerNick: String(s.peer_nick || ''),
+        peerNick: usableNick,
         peerUserId: String(s.peer_user_id || ''),
         itemId: String(s.item_id || ''),
         itemTitle: String(s.item_title || ''),
@@ -135,6 +144,27 @@ export function createChatSync({ store, im, cli, account = () => '', log = () =>
         lastMsg: String(s.last_msg || ''),
       })
     }
+  }
+
+  /** 拿到消息后补全昵称与预览：平台字段不可信时以消息为准。 */
+  function refreshMetaFromMessages(cid, history, session = {}) {
+    const selfId = accountId()
+    const nick = derivePeerNick(history, selfId)
+    const preview = derivePreview(history, session.last_msg || '')
+    const current = store.listChatsFromDb(accountId(), 500).find((c) => c.session_id === cid)
+    const nextNick = nick || current?.peer_nick || ''
+    store.upsertChatMeta({
+      cid,
+      accountId: accountId(),
+      peerNick: nextNick,
+      peerUserId: String(session.peer_user_id || current?.peer_user_id || ''),
+      itemId: String(session.item_id || current?.item_id || ''),
+      itemTitle: String(session.item_title || current?.item_title || ''),
+      sessionType: Number(session.session_type ?? current?.session_type ?? 0),
+      unread: Number(session.unread ?? current?.unread ?? 0),
+      ts: Number(session.ts || current?.ts || 0),
+      lastMsg: preview || current?.last_msg || '',
+    })
   }
 
   /** 把一次 history 调用结果写进消息镜像。 */
@@ -239,6 +269,8 @@ export function createChatSync({ store, im, cli, account = () => '', log = () =>
         continue
       }
       if (saveMessages(cid, history)) stats.messages += 1
+      // 用消息反查真实昵称与预览：平台在这两个字段上会说谎。
+      if (history.length) refreshMetaFromMessages(cid, history, s)
       // 只有真的拿到历史才推进这条会话的水位。
       store.setChatState(cid, {
         accountId: accountId(),
@@ -270,6 +302,14 @@ export function createChatSync({ store, im, cli, account = () => '', log = () =>
     saveSessions,
     saveMessages,
     needsFullSync,
+    /** 用已存消息重建昵称/预览（修复历史脏数据，只跑一次）。 */
+    repair() {
+      return store.repairChatMeta(({ selfId, messages }) => ({
+        peerNick: derivePeerNick(messages, selfId),
+        // 预览算不出人话时给一个中性占位，不能把系统文案「快给ta一个评价吧～」留在列表里。
+        preview: derivePreview(messages, '') || '[无文本消息]',
+      }))
+    },
     isCooling: () => Date.now() < cooldownUntil,
     cooldownUntil: () => cooldownUntil,
     lastComplete: () => lastComplete,

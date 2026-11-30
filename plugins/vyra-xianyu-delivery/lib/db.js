@@ -810,6 +810,45 @@ export function createStore(file) {
         source: 'db',
       }))
     },
+    /**
+     * 一次性修复：用已存的消息重建会话昵称与预览。
+     * derive({ cid, selfId, messages, row }) 返回 { peerNick, preview }。
+     * 返回被修正的会话数。
+     */
+    repairChatMeta(derive) {
+      // 修复要覆盖所有账号，不走 listChatMeta 的账号过滤。
+      const rows = db.prepare('SELECT * FROM chat_meta ORDER BY ts DESC LIMIT 2000').all()
+      let fixed = 0
+      for (const row of rows) {
+        const messages = q.messagesAsc.all(row.cid, 200).map((m) => {
+          let parsed = {}
+          try { parsed = JSON.parse(m.raw || '{}') } catch { parsed = {} }
+          return {
+            send_user_id: m.send_user_id,
+            send_user_name: m.send_user_name,
+            message: { ...parsed, contentType: parsed.contentType ?? m.content_type },
+          }
+        })
+        if (!messages.length) continue
+        const next = derive({ cid: row.cid, selfId: row.account_id, messages, row }) || {}
+        // 算不出昵称时清空（前端用 userId 兜底），避免「快给ta一个评价吧～」留在列表里。
+        // 但系统会话本身就叫「闲鱼精选」「通知消息」，那是真名，要保留。
+        const isSystemSession = Number(row.session_type) !== 0 && Number(row.session_type) !== 1
+        const nextNick = next.peerNick || (isSystemSession ? (row.peer_nick || '') : '')
+        const nextPreview = next.preview || '[无文本消息]'
+        const changed = nextNick !== (row.peer_nick || '') || nextPreview !== row.last_msg
+        if (!changed) continue
+        q.upsertChatMeta.run(
+          row.cid, row.account_id,
+          nextNick,
+          row.peer_user_id, row.item_id, row.item_title,
+          row.session_type, row.unread, row.ts,
+          nextPreview,
+        )
+        fixed += 1
+      }
+      return fixed
+    },
     pruneChatMessages(days = 30) {
       return q.pruneMessages.run(Date.now() - Number(days) * 86400000).changes
     },
@@ -1034,18 +1073,18 @@ export function createStore(file) {
         // 4) 卡券：merge 模式按 (item,spec,name) 去重；gen 型按 source_path 找回 source_id。
         const sourceByKey = new Map()
         for (const s of q.listSources.all(acc)) {
-          sourceByKey.set(`${s.item_id} ${s.spec_value}`, s.id)
+          sourceByKey.set(`${s.item_id}\u0000${s.spec_value}`, s.id)
         }
         const existingCards = new Set(q.listCards.all(acc).map(
-          (c) => `${c.item_id} ${c.spec_name} ${c.spec_value} ${c.name}`,
+          (c) => `${c.item_id}\u0000${c.spec_name}\u0000${c.spec_value}\u0000${c.name}`,
         ))
         let cardsAdded = 0
         for (const c of bundle.cards || []) {
           if (!c.item_id || !c.name) continue
-          const key = `${c.item_id} ${c.spec_name ?? ''} ${c.spec_value ?? ''} ${c.name}`
+          const key = `${c.item_id}\u0000${c.spec_name ?? ''}\u0000${c.spec_value ?? ''}\u0000${c.name}`
           if (mode !== 'replace' && existingCards.has(key)) continue
           const sourceId = c.source_path
-            ? (sourceByKey.get(`${c.item_id} ${c.spec_value ?? ''}`) || 0)
+            ? (sourceByKey.get(`${c.item_id}\u0000${c.spec_value ?? ''}`) || 0)
             : 0
           q.insertCard.run(
             acc, String(c.item_id), String(c.spec_name ?? ''), String(c.spec_value ?? ''),

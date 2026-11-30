@@ -706,6 +706,19 @@ export function apply(ctx, config = {}) {
     return { sessions: store.listChatsFromDb(account(), Number(limit) || 200), source: 'db' }
   }
 
+  // 一次性修复历史脏数据：平台曾把系统文案写进 peer_nick（如「快给ta一个评价吧～」），
+  // 导致聊天列表显示错误昵称。用已存消息重建，只跑一次。
+  ctx.effect(() => {
+    if (store.getSetting('chats.metaRepaired') === 'v1') return
+    try {
+      const fixed = chatSync.repair()
+      store.setSetting('chats.metaRepaired', 'v1')
+      log(`会话昵称修复完成：${fixed} 条`)
+    } catch (err) {
+      log(`会话昵称修复失败：${err?.message || err}`)
+    }
+  }, 'xianyu-delivery.chat-repair')
+
   /** 面板「刷新」按钮：触发一次增量同步，把新消息写进库后再读。 */
   async function refreshChats(limit = 200) {
     try {
