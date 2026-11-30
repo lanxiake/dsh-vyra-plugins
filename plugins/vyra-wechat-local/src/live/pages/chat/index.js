@@ -3,16 +3,20 @@
 // ## 结构
 //
 //   ChatPage
-//   ├── AccountBar        多开 / 侧车没就绪时才有的一行（选哪个号在聊）——**共用件**
-//   ├── ChatToolbar       搜当前会话 / 搜所有会话、跳到某一天（Task 7）
-//   ├── ConversationListPane  会话列表：读 `sessions.list`（未读点用 `unread.list` 补强）——**共用件**
-//   └── StreamPane        一页一页往上翻：读 `history.read`（`beforeTs = 上一页的 cursor`）
-//       ├── SearchPanel   命中的消息列表，点一条跳到消息流里那一条
-//       ├── MessageStream 消息流（语音可「转文字」，跳到的那条会亮一下）
-//       └── Composer      发送：**先预览、再单独确认**（`composer.js`）
+//   ├── （账号读不到时的失败提示条；**没有账号行**——换号只在面板顶栏右上角）
+//   ├── ChatToolbar       跳到某一天 / 开合搜索面板
+//   ├── SearchPanel       命中的消息列表，点一条跳到消息流里那一条
+//   ├── ChatBody
+//   │   ├── ConversationListPane  会话列表：读 `sessions.list`——**共用件**
+//   │   └── 右栏
+//   │       ├── ChatHeader    **会话头部**（Task 4 / 第 7 条）：头像 + 名称 + wxid + 12 个图标
+//   │       │                 （`header.js` 决定每个图标能不能用、点了做什么）
+//   │       ├── InfoPanel     「信息」图标点开的那一栏（`infoRows`）
+//   │       ├── MessageStream 一页一页往上翻：读 `history.read`
+//   │       └── Composer      发送：**先预览、再单独确认**（`composer.js`）
 //
 // 账号行与左列会话列表已经搬到 `src/live/components/`（通讯录等页要用同一份外观与同一套
-// 读法）。**这个文件只管聊天自己的事**：消息流、输入框、搜索、跳日期、跳转目标。
+// 读法）。**这个文件只管聊天自己的事**：消息流、输入框、搜索、跳日期、头部那一排图标。
 //
 // ## 几条不能踩的线
 //
@@ -39,11 +43,17 @@
 // 8. **点会话不能被「账号」这条线打断**：选中的会话只由会话行设置、由换号清掉（见 `Component`）。
 // 9. **从别的页跳进来**：通讯录点「看聊天」走 `navigate.js` 的 `goTo('chat', { talker, name })`，
 //    本页挂载时 `takeTarget('chat')` 取一次并选中那个会话——**不进任何全局事件**，
-//    也不会因为「再渲染一次」又被拽回来。
+//    也不会因为「再渲染一次」又被拽回来。头部那排图标跳到别的页时**同样留目标**
+//    （`goTo(page, { talker, name })`），目标页自己决定怎么用。
+// 10. **头部那排图标不许有「点了没反应也不说明」的**：能不能用、为什么不能用，全部由
+//    `header.js` 的 `buildHeaderActions` 判定，页面只按 `state` 画、按 `title` 说
+//    （见 `header.js` 文件头；报告见 `.superpowers/sdd/wechat-live-parity/r2-task7-report.md`）。
 import { h, useCallback, useEffect, useMemo, useRef, useState } from '../../react.js'
 import * as api from '../../api.js'
 import { mediaFailure, mediaUrl } from '../../media-url.js'
 import { dayKey } from '../../../../lib/live/stats.js'
+import { memberCountOf } from '../../../../lib/live/contacts.js'
+import { resolveRange } from '../../../../lib/live/time-range.js'
 import {
   HIGHLIGHT_MS,
   VOICE_GONE_TEXT,
@@ -54,15 +64,29 @@ import {
   nextVoiceModelAction,
   voiceModelState,
 } from '../../../../lib/live/chat-ops.js'
-import { AccountBar, useAccount } from '../../components/account-bar.js'
+import { describeFailure } from '../../../../lib/live/failure.js'
+import { useAccount } from '../../components/account-bar.js'
 import { Avatar, avatarUrl } from '../../components/avatar.js'
 import { ConversationListPane, useConversations, useResetOnAccount } from '../../components/conversation-list.js'
-import { displayName, isGroupTalker } from '../../components/conversation-rows.js'
+import { displayName, isGroupTalker, nameOfRow } from '../../components/conversation-rows.js'
 import { bytesLabel, clockOf, dayLabel } from '../../format.js'
-import { takeTarget } from '../../navigate.js'
-import { describeFailure, EmptyState, FailureReport } from '../../report.js'
+import { goTo, takeTarget } from '../../navigate.js'
+import { EmptyState, FailureReport } from '../../report.js'
 import { readRef, settle, useRefState } from '../../state.js'
 import { Composer } from './composer.js'
+import {
+  HEADER_ACTIONS,
+  LOCK_NOTICE,
+  actionSummary,
+  actionTitle,
+  agentScope,
+  buildHeaderActions,
+  exportTarget,
+  headerIdentity,
+  infoRows,
+  mediaTarget,
+  scopeTitle,
+} from './header.js'
 import { describeJump, jumpToDay } from './jump-date.js'
 import { describeSearch, isSearchable, resultRow, runSearch } from './search.js'
 import { targetConversation } from './target.js'
@@ -343,7 +367,7 @@ function MediaBox({ message, account, kind, md5, length }) {
  * `account` 由页面一路传下来：媒体路由**必须**知道是哪个号的库（多开时同一 talker 也在两个号里有）。
  * 归一后的消息里没有账号（`data.js` 不往外带），页面自己知道当前看的是哪个账号。
  */
-function MessageBody({ message, account, voice, voiceModel }) {
+function MessageBody({ message, account, voice, voiceModel, autoVoice }) {
   switch (message.type) {
     case 'image':
       return h(MediaBox, { message, account, kind: 'image', md5: message.imageMd5 })
@@ -355,6 +379,7 @@ function MessageBody({ message, account, voice, voiceModel }) {
         account,
         state: voiceStateOf(voice, messageKeyOf(message)),
         model: voiceModel,
+        autoVoice,
       })
     case 'text':
     case 'link':
@@ -407,7 +432,16 @@ function voiceLabel(message) {
  *
  * 这里**不**把失败渲染成「[语音]」而已：那会让用户以为转写按钮没生效。
  */
-function VoiceMessage({ message, account, state, model }) {
+function VoiceMessage({ message, account, state, model, autoVoice }) {
+  // 头部那个「语音」图标点过之后（`autoVoice` = 那一条的键，`at` 是那一轮的触发号）：
+  // 这一条自动转一次——**与手点「转文字」走的是同一个 `model.transcribe`**，没有第二条转写路径。
+  const key = messageKeyOf(message)
+  const autoAt = autoVoice && autoVoice.key === key ? autoVoice.at : 0
+  // 与 `MediaBox` 的 `attemptTick` 同一个理由：桩里 `useRef` 不触发渲染，所以要一个状态槽位
+  // 记录「这一轮的自动转写已经跑过了」，否则 `setState` 会把它一次接一次地再跑一遍。
+  const [rawAutoAt, setAutoAt] = useState(0)
+  const handled = typeof rawAutoAt === 'number' ? rawAutoAt : 0
+
   const status = state?.status ?? 'idle'
   const downloading = status === 'downloading'
   const transcribing = status === 'transcribing'
@@ -415,12 +449,22 @@ function VoiceMessage({ message, account, state, model }) {
   const gone = status === 'gone'
   const blocked = status === 'blocked'
 
+  useEffect(() => {
+    if (!autoAt || autoAt === handled || busy || gone || blocked) return
+    setAutoAt(autoAt)
+    model.transcribe(account, message)
+    // 依赖只放「触发号 / 这一条的状态 / 这一条的键」：`model` 与 `message` 每次渲染都是新对象，
+    // 放进去会让这个 effect 每渲染一次就重跑一次。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoAt, handled, busy, gone, blocked, key])
+
   const label = downloading ? '正在下载语音模型…'
     : transcribing ? '正在转写…'
       : gone ? '这段语音的音频已经不在本机了'
         : '转文字'
 
-  return h('div', { className: 'wl-msg-text wl-voice' },
+  // `data-voice-key`：头部那个图标要靠它在页面上找到「这一条」（见 `index.js` 的 `openVoice`）。
+  return h('div', { className: 'wl-msg-text wl-voice', 'data-voice-key': key },
     h('div', { className: 'wl-voice-line' },
       h('span', { className: 'wl-msg-voice' }, voiceLabel(message)),
       // 音频没了就没有再试的意义：不给按钮，只给那句话（见文件头第 5 条）。
@@ -474,7 +518,7 @@ function VoiceMessage({ message, account, state, model }) {
  *
  * 群聊时对方气泡上方显示发送者昵称（`showSender`：连续同一个人只标一次，与微信一致）。
  */
-function MessageRow({ message, account, conversation, showSender, showDay, now, voice, voiceModel, focused, rowKey }) {
+function MessageRow({ message, account, conversation, showSender, showDay, now, voice, voiceModel, autoVoice, focused, rowKey }) {
   const mine = message.fromMe === true
   const talker = conversation?.talker ?? message.talker ?? ''
   const group = isGroup(talker)
@@ -507,7 +551,7 @@ function MessageRow({ message, account, conversation, showSender, showDay, now, 
           ? h('span', { className: 'wl-msg-sender' }, message.sender || '未知成员')
           : null,
         h('div', { className: 'wl-msg-bubble' },
-          h(MessageBody, { message, account, voice, voiceModel })),
+          h(MessageBody, { message, account, voice, voiceModel, autoVoice })),
         h('span', { className: 'wl-msg-clock', title: dayLabel(message.time, now) }, clockOf(message.time)))))
 }
 
@@ -533,7 +577,7 @@ function SystemRow({ message, showDay, now, focused, rowKey }) {
  * `showSender` 只在群里有意义：单聊的对方就是会话本身，每条都标名字是噪音。
  * 行的 `key` 一律来自 `messageKeyOf`：消息流靠它找「跳到哪一条」，两处必须同一个写法。
  */
-function MessageList({ messages, account, conversation, group, now, voice, voiceModel, focusKey }) {
+function MessageList({ messages, account, conversation, group, now, voice, voiceModel, autoVoice, focusKey }) {
   const rows = []
   let lastDay = ''
   let lastSender = ''
@@ -561,6 +605,7 @@ function MessageList({ messages, account, conversation, group, now, voice, voice
       now,
       voice,
       voiceModel,
+      autoVoice,
       focused: key === focusKey,
     }))
   })
@@ -597,7 +642,7 @@ function StreamHeader({ stream, conversation }) {
  * `HIGHLIGHT_MS` 那么久。**桩里没有真实 DOM**，所以这一段的正确性只靠真机验收；
  * 「找哪一条」的判定（`messageKeyOf`）在纯函数测试里钉住。
  */
-function MessageStream({ account, conversation, stream, now, voice, voiceModel, notice }) {
+function MessageStream({ account, conversation, stream, now, voice, voiceModel, autoVoice, notice }) {
   const scroller = useRefState(null)
   const nearTop = useRefState(false)
   // 已经滚过去的那一次跳转（`focus.at`）。**必须记住**：这个 effect 在 `highlight` 变化时也会
@@ -683,6 +728,7 @@ function MessageStream({ account, conversation, stream, now, voice, voiceModel, 
           now,
           voice,
           voiceModel,
+          autoVoice,
           focusKey: highlight,
         })))
 }
@@ -949,6 +995,116 @@ function ChatToolbar({ conversation, searchOpen, onToggleSearch, day, onDay, onJ
     notice ? h('span', { className: 'wl-toolbar-note', role: 'status' }, notice) : null)
 }
 
+/**
+ * 「所有会话」开关的**存取**：搜索面板（`SearchPanel`）与头部的「搜索」图标都要有一份。
+ *
+ * 为什么不用 `useState`：冒烟的桩在深层组件里读不到状态槽位（`state.js` 文件头），而这里
+ * 只是一个纯粹的展示偏好。挂到 `globalThis` 上不落盘、不跨账号，页面本来也不承诺记住它。
+ */
+const ALL_KEY = Symbol.for('vyra-wechat-local.chat.search-all')
+
+function readSearchAll() {
+  return globalThis[ALL_KEY] === true
+}
+
+function setSearchAll(value) {
+  globalThis[ALL_KEY] = value === true
+}
+
+/**
+ * 会话头部的一个图标（**纯展示**，没有任何 hook；能不能用由 `header.js` 判）。
+ *
+ * 三种状态画法不同，但三种都带 `title`：
+ *   - `ready`    可点，悬停写「点一下就用」；
+ *   - `disabled` 灰的、`aria-disabled`，悬停写「现在点不了：缺什么」；
+ *   - `soon`     也是灰的，但悬停写「暂未实现：为什么」——它点了永远没反应，属于另一回事。
+ */
+function HeaderButton({ action }) {
+  const ready = action.state === 'ready'
+  return h('button', {
+    type: 'button',
+    className: 'wl-chat-head-icon',
+    'data-action': action.id,
+    'data-state': action.state,
+    // 两条都挂：`title` 给鼠标，`aria-label` 给读屏（灰色的按钮也得说得出为什么）。
+    title: actionTitle(action),
+    'aria-label': actionTitle(action),
+    disabled: !ready,
+    'aria-disabled': ready ? undefined : 'true',
+    onClick: ready && typeof action.run === 'function' ? () => action.run() : undefined,
+  }, h('span', { className: 'wl-chat-head-glyph', 'aria-hidden': 'true' }, action.icon))
+}
+
+/**
+ * **会话头部**：头像 + 名称 + wxid（小字）| 一排 12 个图标。
+ *
+ * ```
+ * ┌──────────────────────────────────────────────────────────────┐
+ * │ [头像] 项目群                        ＋ ✨ 📖 📊 👥 ⬇ 🎤 🖼 📅 🔍 ↻ ⓘ │
+ * │        1234@chatroom                                          │
+ * ├──────────────────────────────────────────────────────────────┤
+ * │ 微信正在运行也能看（这一页只读）…（`LOCK_NOTICE`，图标那一排下面一行小字） │
+ * └──────────────────────────────────────────────────────────────┘
+ * ```
+ *
+ * 头像用共用件 `components/avatar.js` 的 `Avatar`（`talker` + `account` 自己拼头像 URL，
+ * 拿不到真图时降级成名字首字）——与左列会话行、消息气泡上是**同一个方块**。
+ */
+function ChatHeader({ conversation, account, actions, notice }) {
+  const identity = headerIdentity(conversation)
+  return h('div', {
+    className: 'wl-chat-head',
+    'data-talker': identity.id || undefined,
+    'data-group': identity.group ? 'true' : 'false',
+  },
+    h('div', { className: 'wl-chat-head-id' },
+      h(Avatar, {
+        talker: identity.id,
+        account,
+        name: identity.title === '未命名' ? identity.id : identity.title,
+        size: 40,
+        shape: identity.group ? 'square' : 'rounded',
+        title: identity.title,
+        className: 'wl-chat-head-avatar',
+      }),
+      h('div', { className: 'wl-chat-head-text' },
+        h('p', { className: 'wl-chat-head-name', title: identity.title }, identity.title),
+        // wxid 那一行：选中了会话才画（没选时连头像都没有，画一行空的 id 没有意义）。
+        identity.id
+          ? h('p', { className: 'wl-chat-head-wxid', title: `wxid：${identity.id}` }, identity.id)
+          : null)),
+    h('div', {
+      className: 'wl-chat-head-actions',
+      role: 'toolbar',
+      'aria-label': `会话操作（${actionSummary(actions)}）`,
+    }, actions.map((action) => h(HeaderButton, { key: action.id, action }))),
+    // 一句结论（「已经在 DSH 里开好会话…」「主面板还没准备好…」）：不是错误，所以不用失败块。
+    notice ? h('p', { className: 'wl-chat-head-notice', role: 'status' }, notice) : null,
+    // 截图里那条提示，按我们这边的事实写（见 `header.js` 的 `LOCK_NOTICE`）。
+    h('p', { className: 'wl-chat-head-lock' }, LOCK_NOTICE))
+}
+
+/**
+ * 「信息」图标点开的那一栏：`header.js` 的 `infoRows` 说了算，这里只画。
+ *
+ * 字段值可能是 wxid 这种没有断点的长串，样式给了 `overflow-wrap: anywhere`。
+ */
+function InfoPanel({ rows, onClose }) {
+  return h('div', { className: 'wl-chat-info', role: 'group', 'aria-label': '这个会话的信息' },
+    h('div', { className: 'wl-chat-info-head' },
+      h('span', { className: 'wl-chat-info-title' }, '会话信息'),
+      h('button', {
+        type: 'button',
+        className: 'wl-link wl-chat-info-close',
+        'data-action': 'close-info',
+        onClick: onClose,
+      }, '收起')),
+    h('dl', { className: 'wl-chat-info-rows' },
+      rows.map((row) => h('div', { className: 'wl-chat-info-row', key: row.key },
+        h('dt', { className: 'wl-chat-info-label' }, row.label),
+        h('dd', { className: 'wl-chat-info-value', 'data-field': row.key }, row.value)))))
+}
+
 export function Component() {
   const account = useAccount()
   /**
@@ -970,6 +1126,46 @@ export function Component() {
   // 判断放在渲染期（与本轮 `active` 比较）而不是回调里——理由见 `useResetOnAccount`。
   useResetOnAccount(account.active, selected, () => setSelected(null))
   const conversations = useConversations(account.active)
+  // —— 会话列表的工具栏（用户第 6 条）——
+  // 搜索：同时匹配**会话名**与**最后一条消息内容**。列表本来就在手上，本地筛即可
+  // （再打一次全库搜索既慢，结果还会和列表不同步）。`useMemo` 的依赖只有输入与行，
+  // 输入时不重新请求。
+  const [convQuery, setConvQuery] = useState('')
+  // 排序：`default` = 侧车给的顺序（微信自己的顺序）；`unread` = 有未读的排前面。
+  const [sortMode, setSortMode] = useState('default')
+  const [moreOpen, setMoreOpen] = useState(false)
+
+  const convRows = conversations.rows
+  // 筛选/排序**直接算**，不包 `useMemo`。
+  //
+  // 为什么不用 memo：`conversations.rows` 是 `useConversations` 每次 `setState` 之后的
+  // 新数组，把它放进依赖会让 memo 每帧重算（等于没记）；而把 `convQuery` 漏在依赖外
+  // 又会出现「输入框变了、列表没变」的经典故障——真机与 jsdom 都复现过。
+  // 这里只有几十到几百行，直接算的开销远小于一次错误的 memo。
+  const filteredConversations = (() => {
+    const rows = Array.isArray(convRows) ? convRows : []
+    const needle = String(convQuery).trim().toLowerCase()
+    let out = rows
+    if (needle) {
+      out = rows.filter((row) => {
+        const name = String(nameOfRow(row).text ?? '').toLowerCase()
+        // 侧车的字段是 `last`（最后一条消息预览），不是 `lastText`。
+        const last = String(row.last ?? '').toLowerCase()
+        const talker = String(row.talker ?? '').toLowerCase()
+        return name.includes(needle) || last.includes(needle) || talker.includes(needle)
+      })
+    }
+    if (sortMode === 'unread') {
+      // 稳定排序：未读多的在前；未读一样时保持原本的顺序（不把用户熟悉的顺序打乱）。
+      out = out
+        .map((row, index) => ({ row, index }))
+        .sort((a, b) => (Number(b.row.unread ?? 0) - Number(a.row.unread ?? 0)) || (a.index - b.index))
+        .map((entry) => entry.row)
+    }
+    return out
+  })()
+  const filteredTable = { ...conversations, rows: filteredConversations }
+
   const conversation = selected
   const stream = useStream(account.active, conversation?.talker ?? null)
   const voice = useVoice(account.active)
@@ -983,11 +1179,224 @@ export function Component() {
   // —— 搜索 / 跳日期 ——
 
   const [searchOpen, setSearchOpen] = useState(false)
-  const [allConversations, setAllConversations] = useState(false)
+  // 「所有会话」开关由 `SearchPanel` 与头部的「搜索」图标共用；存取在 `readSearchAll`（见那里）。
+  const [allConversations, setAllConversations] = useState(() => readSearchAll())
   const [day, setDay] = useState('')
   const [jumping, setJumping] = useState(false)
   // 跳转 / 检索的一句结论（「那天之前没有消息了」）。它不是错误，所以不用 `FailureReport`。
   const [notice, setNotice] = useState('')
+
+  // —— 会话头部那一排图标（第 7 条，`header.js`）——
+  //
+  // 能不能用、为什么不能用，全部由 `header.js` 判定；页面只做三件事：
+  //   a. 确认两样外部能力（DSH 会话服务在不在、通讯录里读不读得到这个群的人数），
+  //   b. 备好 12 个回调（跳页 / 开面板 / 刷新），
+  //   c. 把「做了什么」说成一句（`headerNotice`）——**不许点了没反应**。
+
+  /**
+   * 头部那几件事的状态。一个状态槽位装四样，是因为它们都属于「这一屏头部的现况」：
+   *   `dsh`  DSH 会话服务在不在（`null` = 还没问出来）
+   *   `members`  通讯录里这个群的人数（`{ known, count? }`）
+   *   `headerNotice`  最后一句结论
+   *   `infoOpen`  「信息」那一栏开着没有
+   */
+  const [rawHeader, setHeader] = useState()
+  const header = settle(rawHeader, { dsh: null, members: null, headerNotice: '', infoOpen: false })
+  const headerNotice = typeof header.headerNotice === 'string' ? header.headerNotice : ''
+  const infoOpen = header.infoOpen === true
+  const memberInfo = header.members && typeof header.members === 'object' ? header.members : { known: false }
+
+  const patchHeader = useCallback((patch) => {
+    setHeader((previous) => ({ ...settle(previous, {}), ...patch }))
+  }, [])
+
+  const setHeaderNotice = useCallback((text) => {
+    patchHeader({ headerNotice: String(text ?? '') })
+  }, [patchHeader])
+
+  /**
+   * DSH 会话服务在不在：**问一次、按答案写，不猜**。
+   *
+   * `agent.open` 是唯一会建会话的 op，不适合拿来试探；`agent.sessions` 什么都不动，而
+   * `lib/live/agent.js` 的 `listSessions()` 在**没有桥**时回的正是 `{ available: false }`。
+   * 所以：`false` → 那两个 AI 图标是灰的；`true` → 能用；**问不出来（失败）也按不可用处理**
+   * ——「没法确认能开」与「能开」是两回事，冒充能开只会让用户点下去等一个报错。
+   */
+  useEffect(() => {
+    if (!account.active) return undefined
+    const controller = new AbortController()
+    void (async () => {
+      try {
+        const answer = await api.agentSessions(account.active, { signal: controller.signal })
+        if (controller.signal.aborted) return
+        patchHeader({ dsh: answer?.available === true })
+      } catch (err) {
+        if (err?.name === 'AbortError') return
+        patchHeader({
+          dsh: false,
+          headerNotice: `没能确认 DSH 会话服务在不在（${describeFailure(err).title}），「AI 见解 / AI 总结」先当不能用`,
+        })
+      }
+    })()
+    return () => controller.abort()
+  }, [account.active, patchHeader])
+
+  /**
+   * 这个群的人数：从**通讯录的缓存**里读（`contacts.list`，`refresh: false`——进聊天页不该为一个人数
+   * 全量扫一遍通讯录）。只有群才问；读数只影响「群成员」那个图标与「信息」里那一行。
+   * 口径与通讯录页一致（`memberCountOf`：「0 + 未知」不是「0 人」）。
+   */
+  const groupTalker = conversation && isGroupTalker(conversation.talker) ? conversation.talker : null
+  useEffect(() => {
+    if (!account.active || !groupTalker) return undefined
+    const controller = new AbortController()
+    void (async () => {
+      try {
+        const answer = await api.contacts(account.active, { refresh: false, signal: controller.signal })
+        if (controller.signal.aborted) return
+        const rows = Array.isArray(answer?.contacts) ? answer.contacts : []
+        const row = rows.find((entry) => entry?.talker === groupTalker) ?? null
+        const info = row ? memberCountOf(row) : { known: false }
+        patchHeader({ members: info.known === true ? info : { known: false } })
+      } catch (err) {
+        if (err?.name === 'AbortError') return
+        // 读不到就是读不到：图标变灰即可（悬停那句已经写明），不额外报警。
+        patchHeader({ members: { known: false } })
+      }
+    })()
+    return () => controller.abort()
+  }, [account.active, groupTalker, patchHeader])
+
+  /**
+   * AI 那两个图标：**开一个真的 DSH 会话**，把「读这个会话」作为第一条消息投进去
+   * （`agent.open`；`lib/live/agent.js` 的 `createAgentBridge().openScope`）。
+   *
+   * 页面上**不**说「分析好了」：那件事在 DSH 里发生，这里唯一兑现得了的承诺是「会话已经开好、
+   * 在 DSH 的会话列表里」。`sessionId` 一并显示——`agent.open` 一次一开、不去重，重复点会开出
+   * 第二个，用户需要这个线索去 DSH 里分辨哪个是最新的。
+   */
+  const runAgent = useCallback(async (kind) => {
+    if (!account.active || !conversation) return
+    const scope = agentScope(conversation)
+    if (!scope) return
+    const title = scopeTitle(kind, conversation)
+    setHeaderNotice(`正在让 DSH 读这个会话（开一个会话：${title}）…`)
+    try {
+      const answer = await api.agentOpen(account.active, scope)
+      const sessionId = String(answer?.sessionId ?? '')
+      const shown = answer?.title || title
+      setHeaderNotice(sessionId
+        ? `已经在 DSH 里开好会话「${shown}」（${sessionId}）：去左侧 DSH 的会话列表里找它，或到「AI Agent」页接着聊`
+        : `已在 DSH 里开好会话「${shown}」：去左侧 DSH 的会话列表里找它`)
+    } catch (err) {
+      const report = describeFailure(err)
+      // 这三种是 `agent.open` 的**结构性失败**（服务不在 / 会话没开出来）：把图标变成灰的，
+      // 免得用户再点一次、再等一次。
+      if (['not_available', 'session_failed', 'prompt_failed'].includes(err?.code)) {
+        patchHeader({ dsh: false })
+      }
+      // 「会话建好了、第一条消息没投进去」：会话真的存在（信封上带着 id），必须说出来。
+      setHeaderNotice(err?.sessionId
+        ? `${report.title}（会话 ${err.sessionId} 已经建好，只是第一条消息没投进去）`
+        : `${report.title}：${report.hint}`)
+    }
+  }, [account.active, conversation, patchHeader, setHeaderNotice])
+
+  /** 跳页：**只在主面板登记过切页入口时**才算跳了（`goTo` 返回 `false` 时什么都没发生）。 */
+  const goPage = useCallback((page, target) => {
+    if (goTo(page, target)) return true
+    setHeaderNotice('主面板还没准备好，切不过去；稍等一下再点')
+    return false
+  }, [setHeaderNotice])
+
+  /**
+   * 「语音」：这一版的转写是**逐条**的（`transcribe.voice` 要 localId + ts），没有「整段一起转」。
+   * 所以这个图标不转写任何东西——它把这一页里最近的一条语音找出来、滚到它、
+   * 再**替用户点一次那个「转文字」**（`autoVoice` 交给 `VoiceMessage`，走的是同一个入口）。
+   */
+  const openVoice = useCallback(() => {
+    if (!conversation) return
+    const latest = [...stream.messages].reverse().find((message) => message?.type === 'voice') ?? null
+    if (!latest) {
+      setHeaderNotice('这一页里没有语音消息（更早的语音往上翻、加载更早的消息之后再点）')
+      return
+    }
+    const key = messageKeyOf(latest)
+    const node = typeof document !== 'undefined' && typeof document.querySelector === 'function'
+      ? document.querySelector(`[data-voice-key="${key.replace(/["\\]/g, '\\$&')}"]`)
+      : null
+    if (node && typeof node.scrollIntoView === 'function') node.scrollIntoView({ block: 'center' })
+    patchHeader({
+      headerNotice: '这一条语音正在转文字（模型没就绪会先下载；音频不在本机会如实说）',
+      autoVoice: { key, at: Date.now() },
+    })
+  }, [conversation, stream.messages, patchHeader, setHeaderNotice])
+
+  /**
+   * 头部那 12 个图标的「能力 + 回调」。**这里不判断每一条该不该灰**（那是 `header.js` 的事），
+   * 只交页面手里真有的东西：哪几页存在、DSH 在不在、这个群的人数读没读到，以及十二个回调。
+   */
+  const headerConfig = useMemo(() => ({
+    dsh: header.dsh === true,
+    members: memberInfo.known === true,
+    images: true,
+    analysis: true,
+    exportPage: true,
+    openInsight: () => { void runAgent('insight') },
+    openSummary: () => { void runAgent('summary') },
+    openMembers: () => patchHeader({
+      infoOpen: true,
+      headerNotice: memberInfo.known
+        ? `这个群 ${memberInfo.count} 人（来自通讯录里的人数；名单明细侧车给不出）`
+        : '这个群的人数没读到',
+    }),
+    openInfo: () => patchHeader({ infoOpen: true }),
+    openSearch: () => {
+      setSearchOpen(true)
+      setHeaderNotice('搜索面板在下面：默认只搜这个会话（勾「所有会话」才是全库）')
+    },
+    openCalendar: () => {
+      setSearchOpen(false)
+      setHeaderNotice('用上面的「跳到」挑一天，再点「跳过去」')
+    },
+    openVoice,
+    openImages: () => {
+      const target = mediaTarget(conversation)
+      if (target && goPage('resources', target)) setHeaderNotice('')
+    },
+    openExport: () => {
+      const target = exportTarget(conversation)
+      if (target && goPage('export', target)) setHeaderNotice('')
+    },
+    openPage: () => {
+      const target = conversation ? { talker: conversation.talker, name: displayName(conversation) } : null
+      if (goPage('analytics', target)) setHeaderNotice('')
+    },
+    refresh: () => {
+      stream.reload()
+      setHeaderNotice('正在重新读这个会话的消息…')
+    },
+  }), [header.dsh, memberInfo, runAgent, openVoice, conversation, goPage, stream, patchHeader, setHeaderNotice])
+
+  const headerActions = useMemo(
+    () => buildHeaderActions({ conversation, config: headerConfig }),
+    [conversation, headerConfig],
+  )
+
+  const info = useMemo(
+    () => infoRows(conversation, {
+      messages: stream.messages,
+      memberCount: memberInfo,
+      dayLabel: (seconds) => dayLabel(seconds, now),
+    }),
+    [conversation, stream.messages, memberInfo, now],
+  )
+
+  /** 搜索面板里那个「所有会话」开关：写回同一个存取点（见 `readSearchAll`）。 */
+  const toggleAllConversations = useCallback((value) => {
+    setSearchAll(value === true)
+    setAllConversations(value === true)
+  }, [])
 
   /**
    * 跳到某个会话里的某一条消息：**先切会话，再定位**。
@@ -1044,16 +1453,12 @@ export function Component() {
   }, [account.active, conversation, day, stream, now])
 
   return h('div', { className: 'wl-chat' },
+    // **不再画账号行**（第二轮反馈第 8 条）：换号只在顶栏右上角那一颗账号按钮上。
+    // 账号清单**读不到**仍然是这一页自己的事（设计文档 §8）——那句失败提示留着。
     account.status === 'error'
       ? h('div', { className: 'wl-chat-banner' },
         h(FailureReport, { error: account.error, className: 'wl-report-inline' }))
-      : h(AccountBar, {
-        accounts: account.accounts,
-        active: account.active,
-        error: null,
-        // 只负责换号：**绝不**碰选中的会话（清会话看上面 `useResetOnAccount` 那一段）。
-        onPick: account.pick,
-      }),
+      : null,
     envFailure && conversations.status !== 'error'
       ? h('div', { className: 'wl-chat-banner' },
         h(FailureReport, {
@@ -1077,23 +1482,117 @@ export function Component() {
         account: account.active,
         conversation,
         allConversations,
-        onToggleAll: setAllConversations,
+        onToggleAll: toggleAllConversations,
         onPick: jumpToMessage,
       })
       : null,
     h('div', { className: 'wl-chat-body' },
       h(ConversationListPane, {
         account: account.active,
-        conversations,
+        // 传筛选/排序之后的那份；没输入、没切排序时它就是原样（同一个数组引用）。
+        conversations: filteredTable,
+        // 搜索把行筛空了时说清楚是「搜不到」而不是「没有会话」。
+        emptyText: convQuery.trim() ? '没有匹配的会话' : '没有会话',
+        emptyHint: convQuery.trim() ? '试试别的关键词，或者清空搜索框看全部会话。' : undefined,
+        // 会话列表上方那条工具栏（用户第 6 条）：搜索框 + 刷新 + 更多。
+        // 搜索同时匹配**会话名**与**最后一条消息内容**，在本地把已经读到的行筛出来
+        // （不额外打侧车：列表本来就在手上，再发一次全库搜索反而慢且结果不同步）。
+        toolbar: h('div', { className: 'wl-conv-toolbar' },
+          h('div', { className: 'wl-conv-search-box' },
+            h('span', { className: 'wl-conv-search-glass', 'aria-hidden': true }),
+            h('input', {
+              className: 'wl-conv-search-input',
+              // 用 `text` 而不是 `search`：`type="search"` 在部分环境里不触发 React 的
+              // `onChange`（jsdom 实测：值变了但受控状态没更新），表现为「输入框有字、
+              // 列表不过滤」。`text` 没有这个问题，外观由样式决定。
+              type: 'text',
+              'aria-label': '搜索会话',
+              placeholder: '搜索会话名称或聊天内容',
+              value: convQuery,
+              onChange: (event) => setConvQuery(event.target.value),
+            }),
+            convQuery
+              ? h('button', {
+                type: 'button',
+                className: 'wl-conv-search-clear',
+                'aria-label': '清空搜索',
+                title: '清空',
+                onClick: () => setConvQuery(''),
+              }, '×')
+              : null),
+          h('button', {
+            type: 'button',
+            className: 'wl-conv-icon',
+            title: '刷新会话列表',
+            'aria-label': '刷新会话列表',
+            disabled: conversations.status === 'loading',
+            onClick: () => conversations.reload?.(),
+          }, '↻'),
+          // 「更多」放在最右：点开是一小组动作。
+          h('div', { className: 'wl-conv-more' },
+            h('button', {
+              type: 'button',
+              className: 'wl-conv-icon',
+              title: '更多',
+              'aria-label': '更多',
+              'aria-haspopup': 'menu',
+              'aria-expanded': moreOpen ? 'true' : 'false',
+              onClick: () => setMoreOpen((value) => !value),
+            }, '···'),
+            moreOpen
+              ? h('div', { className: 'wl-conv-more-menu', role: 'menu' },
+                // 「全部标记已读」需要写微信自己的已读位，侧车没有这个能力
+                // （`vyra_*.py` 里没有 mark_read，且写库要求先退出微信）。
+                // 按项目一贯的规矩：**做不到就如实说**，不画一个点了没反应的按钮。
+                h('button', {
+                  type: 'button',
+                  role: 'menuitem',
+                  className: 'wl-conv-more-item',
+                  disabled: true,
+                  title: '暂不可用：标记已读要写微信自己的库，侧车没有这个能力，且需先退出微信',
+                }, h('span', {}, '全部标记为已读'), h('span', { className: 'wl-conv-more-note' }, '暂不可用')),
+                h('button', {
+                  type: 'button',
+                  role: 'menuitem',
+                  className: 'wl-conv-more-item',
+                  title: '清掉「按时间/按未读」的手工排序，回到微信原本的顺序',
+                  onClick: () => {
+                    setSortMode('default')
+                    setMoreOpen(false)
+                  },
+                }, h('span', {}, '恢复会话排序')),
+                h('button', {
+                  type: 'button',
+                  role: 'menuitem',
+                  className: 'wl-conv-more-item',
+                  'aria-pressed': sortMode === 'unread' ? 'true' : 'false',
+                  title: '把有未读的会话排到前面',
+                  onClick: () => {
+                    setSortMode(sortMode === 'unread' ? 'default' : 'unread')
+                    setMoreOpen(false)
+                  },
+                }, h('span', {}, '未读优先')))
+              : null)),
         selected: conversation?.talker ?? null,
         onSelect: setSelected,
         // 文案属于聊天页（共用件不带任何一页的说法）。
+        // `emptyText` / `emptyHint` 已经在上面按「有没有在搜索」给过，这里不再重复
+        // （同名键后者覆盖前者，曾因此让搜索空态提示失效）。
         ariaLabel: '会话列表',
-        emptyText: '没有会话',
-        emptyHint: '这个账号里还没有聊过天。',
         loadingText: '正在读取会话…',
       }),
       h('div', { className: 'wl-stream-column' },
+        // **会话头部**（第 7 条）：头像 + 名称 + wxid + 12 个图标。没选会话时也画——整条是灰的、
+        // 名字写「还没选会话」：用户第一眼就知道这里是干什么的，而不是一片空白。
+        h(ChatHeader, {
+          conversation,
+          account: account.active,
+          actions: headerActions,
+          notice: headerNotice,
+        }),
+        infoOpen && conversation && info.length > 0
+          ? h(InfoPanel, { rows: info, onClose: () => patchHeader({ infoOpen: false }) })
+          : null,
         h(MessageStream, {
           account: account.active,
           conversation,
@@ -1101,6 +1600,8 @@ export function Component() {
           now,
           voice,
           voiceModel: voice,
+          // 头部「语音」图标点过的那一条（`openVoice` 写的）：交给 `VoiceMessage` 自动转一次。
+          autoVoice: header.autoVoice && typeof header.autoVoice === 'object' ? header.autoVoice : null,
           notice: jumping ? '正在定位…' : notice,
         }),
         h(Composer, {

@@ -186,8 +186,14 @@ export function ConversationListPane({
   emptyHint,
   loadingText,
   className = '',
+  /**
+   * 列表上方那条工具栏（可选）。聊天页用它放「搜索框 + 刷新 + 更多」；
+   * 其它页不传就没有——共用件不该强行给每一页都加一条工具栏。
+   */
+  toolbar = null,
 }) {
   return h('div', { className: `wl-pane wl-conv-pane ${className}`.trim() },
+    toolbar,
     h(ConversationList, {
       account,
       conversations,

@@ -7958,3 +7958,160 @@ button.wl-foot-cal-cell:focus-visible {
   line-height: 18px;
   overflow-wrap: anywhere;
 }
+
+/* ── 会话列表工具栏（用户第 6 条）：搜索框 + 刷新 + 更多 ─────────────────────
+ * 结构与 WeFlow 的会话列表头一致：一个胶囊搜索框占满，右侧两颗图标按钮，
+ * 「更多」点开是一小组动作。 */
+.wl-conv-toolbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 8px 6px;
+  border-bottom: 1px solid var(--dsw-alias-border-l1);
+}
+
+/* 胶囊搜索框：容器画底与圆角，输入框自己无边框（聚焦时容器整体变色）。 */
+.wl-conv-search-box {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+.wl-conv-search-box:focus-within {
+  border-color: var(--dsw-alias-brand-primary);
+}
+
+/* 放大镜：纯 CSS（一个圆 + 一根斜线），与搜索面板里那一颗同一套画法。 */
+.wl-conv-search-glass {
+  position: relative;
+  flex: none;
+  width: 11px;
+  height: 11px;
+  border: 1.5px solid var(--dsw-alias-label-secondary);
+  border-radius: 50%;
+  opacity: .8;
+}
+
+.wl-conv-search-glass::after {
+  content: '';
+  position: absolute;
+  right: -4px;
+  bottom: -3px;
+  width: 6px;
+  height: 1.5px;
+  background: var(--dsw-alias-label-secondary);
+  transform: rotate(45deg);
+}
+
+.wl-conv-search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 13px;
+  outline: none;
+}
+
+.wl-conv-search-input::placeholder {
+  color: var(--dsw-alias-label-secondary);
+}
+
+.wl-conv-search-clear {
+  flex: none;
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 2px;
+}
+
+/* 图标按钮（刷新 / 更多）。 */
+.wl-conv-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.wl-conv-icon:hover:not(:disabled) {
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
+}
+
+.wl-conv-icon:disabled {
+  opacity: .45;
+  cursor: default;
+}
+
+/* 「更多」下拉：相对那颗按钮定位。 */
+.wl-conv-more {
+  position: relative;
+  flex: none;
+}
+
+.wl-conv-more-menu {
+  position: absolute;
+  top: 32px;
+  right: 0;
+  z-index: 20;
+  min-width: 190px;
+  padding: 4px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-overlay);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.28);
+}
+
+.wl-conv-more-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.wl-conv-more-item:hover:not(:disabled) {
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+/* 做不到的那一项：按钮灰掉、右侧写明「暂不可用」，而不是点了没反应。 */
+.wl-conv-more-item:disabled {
+  color: var(--dsw-alias-label-secondary);
+  cursor: default;
+}
+
+.wl-conv-more-note {
+  flex: none;
+  font-size: 11px;
+  color: var(--dsw-alias-label-secondary);
+}
