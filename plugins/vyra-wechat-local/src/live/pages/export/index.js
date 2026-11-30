@@ -1082,9 +1082,10 @@ export function Component() {
   const [scheduleTick, setScheduleTick] = useState(0)
 
   // 换号：勾选、列表、任务表全部从头来（上一个号的东西一条都不能留）。
+  // 失败也跟着 `rowsState` 一起被重置成 `INITIAL_ROWS`——这一页的失败信息就存在那里面，
+  // 没有单独的 failure 状态（之前这里调过一个不存在的 `failureSink`，换号就 ReferenceError）。
   useResetOnAccount(active, rows.account, () => {
     setRowsState(INITIAL_ROWS)
-    failureSink(null)
     setContacts(INITIAL_ROWS)
     setPicked([])
     setPreview(INITIAL_PREVIEW)

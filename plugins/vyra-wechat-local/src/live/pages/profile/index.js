@@ -42,6 +42,7 @@ import { FailureReport } from '../../report.js'
 // 第二轮反馈第 8 条：这一页不画账号行（换号只在面板顶栏右上角），只用 `useAccount()` 取号。
 import { useAccount } from '../../components/account-bar.js'
 import { Avatar } from '../../components/avatar.js'
+import { personName, UNNAMED } from '../../components/person-row.js'
 import { settle, useRefState } from '../../state.js'
 
 /** 画像清单的一个空状态（`null` = 还没读到；不是「0 份」）。 */

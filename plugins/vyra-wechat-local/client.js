@@ -9701,7 +9701,7 @@ function PolicyChoices({ status, current: current2, saving, onChoose }) {
 
 // src/live/pages/contacts/index.js
 var ALL = "all";
-var UNNAMED2 = "\u672A\u547D\u540D";
+var UNNAMED = "\u672A\u547D\u540D";
 var INITIAL_CONTACTS = { status: "idle", view: null, error: null };
 function useContacts(account) {
   const [rawState, setState] = useState();
@@ -9788,7 +9788,7 @@ function usePolicy(account) {
   return { ...state, reload, setMode };
 }
 function contactSubtitle(row) {
-  const unlisted = contactDisplayName(row) === UNNAMED2;
+  const unlisted = contactDisplayName(row) === UNNAMED;
   const parts = [];
   if (!unlisted && row.remark && row.remark !== row.name) parts.push(row.remark);
   if (unlisted && row.remark) parts.push(row.remark);
@@ -9816,13 +9816,13 @@ function ContactRow({ row, account, selected, onSelect, tier, tierKnown, tierErr
       {
         type: "button",
         className: "wl-conv",
-        title: name === UNNAMED2 ? `${name}\uFF08${row.talker}\uFF09` : name,
+        title: name === UNNAMED ? `${name}\uFF08${row.talker}\uFF09` : name,
         "aria-current": selected ? "true" : void 0,
         onClick: () => onSelect(row)
       },
       h(Avatar, {
         src: avatarSrc(account, row.talker),
-        name: name === UNNAMED2 ? row.talker : name,
+        name: name === UNNAMED ? row.talker : name,
         size: 36,
         shape: "rounded",
         className: "wl-contact-avatar"
@@ -9927,7 +9927,7 @@ function ContactDetail({ contact, account, policy, current: current2, onChoose, 
       { className: "wl-contact-hero" },
       h(Avatar, {
         src: avatarSrc(account, contact.talker),
-        name: name === UNNAMED2 ? contact.talker : name,
+        name: name === UNNAMED ? contact.talker : name,
         size: 52,
         shape: "rounded",
         className: "wl-contact-hero-avatar"
@@ -11316,7 +11316,6 @@ function Component7() {
   const [scheduleTick, setScheduleTick] = useState(0);
   useResetOnAccount(active, rows.account, () => {
     setRowsState(INITIAL_ROWS);
-    failureSink(null);
     setContacts(INITIAL_ROWS);
     setPicked([]);
     setPreview(INITIAL_PREVIEW);
@@ -12572,6 +12571,217 @@ __export(profile_exports, {
   profileStamp: () => profileStamp,
   profilesOf: () => profilesOf
 });
+
+// lib/live/sns.js
+var POST_TYPES = { text: 1, video: 15, link: 7, media3: 3, media5: 5 };
+var POST_TYPE_LABELS = { 7: "\u5206\u4EAB", 15: "\u89C6\u9891", 3: "\u5176\u5B83\u52A8\u6001", 5: "\u5176\u5B83\u52A8\u6001" };
+var PAGE_SIZE3 = 20;
+var EMPTY_COPY2 = {
+  env: {
+    title: "\u5FAE\u4FE1\u6CA1\u8FD0\u884C",
+    hint: "\u6253\u5F00\u5FAE\u4FE1\u3001\u767B\u5F55\u5E76\u70B9\u5F00\u4E00\u6B21\u670B\u53CB\u5708\uFF0C\u7136\u540E\u70B9\u300C\u91CD\u8BD5\u300D\u3002"
+  },
+  db: {
+    title: "\u670B\u53CB\u5708\u6570\u636E\u5E93\u6253\u4E0D\u5F00",
+    hint: "\u670B\u53CB\u5708\u7684\u5E93\uFF08sns.db\uFF09\u8981\u5FAE\u4FE1\u8FD0\u884C\u65F6\u624D\u80FD\u89E3\u5BC6\uFF1A\u786E\u8BA4\u5FAE\u4FE1\u6B63\u5728\u8FD0\u884C\uFF0C\u5E76\u5728\u5FAE\u4FE1\u91CC\u6253\u5F00\u4E00\u6B21\u670B\u53CB\u5708\uFF0C\u518D\u70B9\u300C\u91CD\u8BD5\u300D\u3002"
+  },
+  "no-posts": {
+    title: "\u6CA1\u6709\u670B\u53CB\u5708",
+    hint: "\u8FD9\u4E2A\u5FAE\u4FE1\u53F7\u7684\u672C\u5730\u5E93\u91CC\u8FD8\u6CA1\u6709\u670B\u53CB\u5708\u8BB0\u5F55\u3002\u5728\u5FAE\u4FE1\u91CC\u6253\u5F00\u4E00\u6B21\u670B\u53CB\u5708\u3001\u5F80\u4E0B\u7FFB\u4E00\u7FFB\uFF0C\u518D\u56DE\u6765\u70B9\u300C\u91CD\u8BD5\u300D\u3002"
+  },
+  error: {
+    title: "\u8BFB\u4E0D\u5230\u670B\u53CB\u5708",
+    hint: "\u70B9\u300C\u91CD\u8BD5\u300D\uFF1B\u82E5\u53CD\u590D\u5931\u8D25\uFF0C\u628A\u4E0B\u9762\u7684\u539F\u6587\u53CD\u9988\u7ED9\u5F00\u53D1\u8005\u3002"
+  }
+};
+var MEDIA_PLACEHOLDER_LABEL = "\u672A\u7F13\u5B58";
+var MEDIA_PLACEHOLDER_HINT = "\u670B\u53CB\u5708\u7684\u56FE\u7247\u4E0D\u4FDD\u5B58\u5728\u672C\u673A\uFF0C\u8FD9\u4E2A\u63D2\u4EF6\u4E5F\u4E0D\u4F1A\u8FDE\u7F51\u53BB\u53D6\u3002";
+var isText = (value) => typeof value === "string" && value.trim() !== "";
+var UNNAMED2 = "\u672A\u547D\u540D";
+function snsPost(post, options = {}) {
+  if (!post || typeof post !== "object") return null;
+  const tid = typeof post.tid === "string" ? post.tid.trim() : String(post.tid ?? "").trim();
+  if (!tid) return null;
+  const username = typeof post.username === "string" ? post.username.trim() : "";
+  const time = Number(post.time);
+  if (!Number.isFinite(time) || time <= 0 || time >= 1e12) return null;
+  const seconds = Math.floor(time);
+  const now = Number.isFinite(options.now) ? options.now : Date.now() / 1e3;
+  const type = Number.isSafeInteger(post.type) ? post.type : POST_TYPES.text;
+  const name = isText(post.name) && post.name.trim() !== username ? post.name.trim() : "";
+  return {
+    key: tid,
+    tid,
+    username,
+    // `hasName: false`：侧车没给出与 username 不同的显示名（通讯录里没有他 / 数据缺了）。
+    // 页面据此画 `UNNAMED`，要放头像时再把 `username` 交给共用件——不靠比对 `name` 的字面量。
+    hasName: name !== "",
+    name: name || UNNAMED2,
+    time: seconds,
+    text: typeof post.text === "string" ? post.text : "",
+    type,
+    typeLabel: POST_TYPE_LABELS[type] ?? "",
+    media: normalizeMedia(post.media),
+    location: normalizeLocation(post.location),
+    // 赞是一串名字：认不出的（空串、非字符串）丢掉，但**保留各自的顺序**（点赞顺序）。
+    likes: (Array.isArray(post.likes) ? post.likes : []).filter((name2) => isText(name2)).map((name2) => String(name2).trim()),
+    comments: (Array.isArray(post.comments) ? post.comments : []).filter((entry) => entry && typeof entry === "object" && isText(entry.content)).map((entry) => ({
+      id: String(entry.id ?? ""),
+      // 昵称三级回落已在侧车做完（通讯录显示名 → 行内昵称 → username）；这里只保证不是空串。
+      nickname: isText(entry.nickname) ? entry.nickname.trim() : String(entry.username ?? ""),
+      content: String(entry.content)
+    })),
+    dayLabel: dayText(seconds),
+    timeLabel: clockText(seconds),
+    newness: postAge(seconds, now)
+  };
+}
+function snsPage(posts, options = {}) {
+  const list = Array.isArray(posts) ? posts : [];
+  const out = [];
+  for (const raw of list) {
+    const post = snsPost(raw, options);
+    if (post) out.push(post);
+  }
+  return { posts: out, dropped: list.length - out.length };
+}
+function normalizeMedia(media) {
+  const list = Array.isArray(media) ? media : [];
+  return list.filter((item) => item && typeof item === "object").map((item, index) => ({
+    index,
+    // 键只在这一条帖子里唯一：媒体没有全局 id（远端 key 也可能重复）。
+    key: `${index}`,
+    kind: item.kind === "video" ? "video" : "image",
+    url: typeof item.url === "string" ? item.url : "",
+    thumb: typeof item.thumb === "string" ? item.thumb : "",
+    md5: typeof item.md5 === "string" && item.md5 ? item.md5 : "",
+    cached: item.cached === true,
+    // 只有侧车说「本机真有这份文件」时才有：URL 由侧车自己给（`/api/wechat-live/sns-media`）。
+    // 这一版恒为 `''`，页面于是画「未缓存」——升级点只有 `vyra_sns.judge_media` 一处。
+    src: item.cached === true && typeof item.src === "string" ? item.src : ""
+  }));
+}
+function normalizeLocation(location) {
+  if (!location || typeof location !== "object") return null;
+  const pick = (key) => isText(location[key]) ? location[key].trim() : "";
+  const title = pick("poiName") || pick("city") || pick("label") || pick("country");
+  const detail = pick("poiAddress");
+  const lat = Number(location.latitude);
+  const lng = Number(location.longitude);
+  const coords = Number.isFinite(lat) && Number.isFinite(lng) && (lat || lng) ? `${lat.toFixed(4)}, ${lng.toFixed(4)}` : "";
+  if (!title && !detail && !coords) return null;
+  return { title: title || detail, detail: title ? detail : "", coords };
+}
+function postAge(seconds, now = Date.now() / 1e3) {
+  if (!Number.isFinite(seconds) || seconds <= 0) return "";
+  const gap = Number(now) - seconds;
+  if (gap < 60) return "\u521A\u521A";
+  if (gap < 3600) return `${Math.floor(gap / 60)} \u5206\u949F\u524D`;
+  const day = dayText(seconds);
+  if (day === dayText(now)) return `\u4ECA\u5929 ${clockText(seconds)}`;
+  return `${day} ${clockText(seconds)}`;
+}
+function mergePosts(current2, incoming) {
+  const out = Array.isArray(current2) ? current2.slice() : [];
+  const seen = new Set(out.map((post) => post.key));
+  for (const post of Array.isArray(incoming) ? incoming : []) {
+    if (!post || seen.has(post.key)) continue;
+    seen.add(post.key);
+    out.push(post);
+  }
+  return out;
+}
+function skippedNote2(skipped, scope = "all") {
+  const count2 = Number(skipped) || 0;
+  if (count2 <= 0) return "";
+  const where = scope === "all" ? "\u8FD9\u4E2A\u5FAE\u4FE1\u53F7\u7684\u670B\u53CB\u5708" : "\u8FD9\u6B21\u7B5B\u9009\u5230\u7684\u8303\u56F4\u91CC";
+  return `\u53E6\u6709 ${count2} \u6761${where}\u65E0\u6CD5\u89E3\u6790\uFF08\u672C\u5730\u5E93\u91CC\u7684\u8BB0\u5F55\u683C\u5F0F\u8BA4\u4E0D\u51FA\u6765\uFF09\uFF0C\u6240\u4EE5\u8FD9\u91CC\u6CA1\u6709\u5B83\u4EEC\u3002`;
+}
+function countNote({ shown, total, hasMore }) {
+  const count2 = Number(shown) || 0;
+  if (count2 === 0) return "";
+  const known2 = Number.isSafeInteger(total) && total >= count2;
+  if (hasMore) return `\u5DF2\u663E\u793A ${count2} \u6761 \xB7 \u8FD8\u6709\u66F4\u591A`;
+  return known2 ? `\u5DF2\u663E\u793A ${count2} \u6761 \xB7 \u5230\u5E95\u4E86\uFF08\u8FD9\u6B21\u7B5B\u51FA\u6765\u5171 ${total} \u6761\uFF09` : `\u5DF2\u663E\u793A ${count2} \u6761 \xB7 \u5230\u5E95\u4E86`;
+}
+function emptyReason2(state) {
+  if (state?.status === "error") {
+    const err = state.error;
+    const code = typeof err?.code === "string" ? err.code : "";
+    const carried = typeof err?.error_code === "string" ? err.error_code : "";
+    const effective = carried && (!code || code === "tool_error") ? carried : code;
+    if (effective === "env_not_ready") return "env";
+    if (effective === "db_error" || effective === "not_ready") return "db";
+    return "error";
+  }
+  if (!state?.account) return "no-account";
+  if (state.status !== "ready") return "loading";
+  if (state.count > 0) return "ready";
+  if (state.filtered) return "no-match";
+  if ((Number(state.skipped) || 0) > 0) return "error";
+  if ((Number(state.total) || 0) > 0) return "error";
+  return "no-posts";
+}
+function emptyView2(state) {
+  const reason = emptyReason2(state);
+  if (reason === "ready") return null;
+  const skipped = Number(state?.skipped) || 0;
+  if (reason === "no-account") {
+    return { reason, title: "\u8FD8\u6CA1\u6709\u53EF\u4EE5\u770B\u7684\u5FAE\u4FE1\u8D26\u53F7", hint: "\u5148\u6253\u5F00\u5FAE\u4FE1\u5E76\u767B\u5F55\u3002", detail: "" };
+  }
+  if (reason === "loading") {
+    return { reason, title: "\u6B63\u5728\u8BFB\u53D6\u670B\u53CB\u5708\u2026", hint: "", detail: "" };
+  }
+  if (reason === "no-match") {
+    return {
+      reason,
+      title: "\u8FD9\u4E9B\u6761\u4EF6\u4E0B\u6CA1\u6709\u670B\u53CB\u5708",
+      hint: "\u6362\u4E00\u4E2A\u4EBA\u3001\u6362\u4E2A\u5173\u952E\u8BCD\uFF0C\u6216\u8005\u628A\u65F6\u95F4\u8303\u56F4\u653E\u5BBD\uFF08\u6BD4\u5982\u300C\u8FD1 30 \u5929\u300D\uFF09\u3002",
+      detail: ""
+    };
+  }
+  if (reason === "error" && skipped > 0 && state?.status === "ready") {
+    return {
+      reason: "error",
+      title: "\u670B\u53CB\u5708\u8BB0\u5F55\u4E00\u6761\u90FD\u8BFB\u4E0D\u51FA\u6765",
+      hint: "\u672C\u5730\u5E93\u91CC\u7684\u8BB0\u5F55\u683C\u5F0F\u8BA4\u4E0D\u51FA\u6765\uFF08\u53EF\u80FD\u662F\u8FD8\u6CA1\u9002\u914D\u7684\u5FAE\u4FE1\u7248\u672C\uFF09\u3002\u628A\u4E0B\u9762\u7684\u6570\u5B57\u53CD\u9988\u7ED9\u5F00\u53D1\u8005\u3002",
+      detail: `\u5171 ${skipped} \u6761\u8BB0\u5F55\u89E3\u6790\u5931\u8D25\u3002`
+    };
+  }
+  if (reason === "error" && state?.status === "ready") {
+    const total = Number(state?.total) || 0;
+    return {
+      reason: "error",
+      title: "\u8FD9\u4E00\u9875\u7684\u670B\u53CB\u5708\u90FD\u8BFB\u4E0D\u51FA\u6765",
+      hint: "\u672C\u5730\u5E93\u91CC\u7684\u8BB0\u5F55\u683C\u5F0F\u8BA4\u4E0D\u51FA\u6765\uFF08\u53EF\u80FD\u662F\u8FD8\u6CA1\u9002\u914D\u7684\u5FAE\u4FE1\u7248\u672C\uFF09\u3002\u628A\u4E0B\u9762\u7684\u6570\u5B57\u53CD\u9988\u7ED9\u5F00\u53D1\u8005\u3002",
+      detail: `\u4FA7\u8F66\u8BF4\u6709 ${total} \u6761\uFF0C\u80FD\u663E\u793A\u7684 0 \u6761\u3002`
+    };
+  }
+  const copy = EMPTY_COPY2[reason] ?? EMPTY_COPY2.error;
+  const detail = reason === "env" || reason === "db" || reason === "error" ? String(state?.error?.message ?? state?.error ?? "").trim() : "";
+  return { reason, title: copy.title, hint: copy.hint, detail };
+}
+function snsUsernames2(rows) {
+  const list = Array.isArray(rows) ? rows : [];
+  return list.filter((row) => row && typeof row === "object" && isText(row.username)).map((row) => ({
+    username: row.username.trim(),
+    name: isText(row.name) && row.name.trim() !== row.username.trim() ? row.name.trim() : UNNAMED2,
+    posts: Number.isFinite(row.posts) && row.posts > 0 ? Math.floor(row.posts) : 0
+  }));
+}
+
+// src/live/components/person-row.js
+var isText2 = (value) => typeof value === "string" && value.trim() !== "";
+function personName(person) {
+  if (!person || typeof person !== "object") return UNNAMED2;
+  for (const key of ["name", "displayName", "remark", "nickname", "title"]) {
+    if (isText2(person[key])) return person[key].trim();
+  }
+  if (person.scope === "self") return "\u6211";
+  return UNNAMED2;
+}
+
+// src/live/pages/profile/index.js
 var INITIAL_LIST = { status: "idle", profiles: [], dir: "", error: null };
 var INITIAL_PICKED = { scope: "", status: "idle", content: "", updated: "", stale: false, error: null };
 var INITIAL_BATCH = { open: false, keyword: "", picked: [], running: false, index: 0, total: 0, line: "", done: null };
@@ -12586,8 +12796,8 @@ function profileLabel(row) {
   const scope = String(row?.scope ?? "");
   if (isSelf(scope)) return "\u6211";
   const named = personName({ ...row, scope });
-  if (named !== UNNAMED) return named;
-  return UNNAMED;
+  if (named !== UNNAMED2) return named;
+  return UNNAMED2;
 }
 function profileAge(row) {
   const age = row?.age_days;
@@ -13986,204 +14196,6 @@ __export(sns_exports, {
   SNS_TEST_HOOKS: () => SNS_TEST_HOOKS
 });
 
-// lib/live/sns.js
-var POST_TYPES = { text: 1, video: 15, link: 7, media3: 3, media5: 5 };
-var POST_TYPE_LABELS = { 7: "\u5206\u4EAB", 15: "\u89C6\u9891", 3: "\u5176\u5B83\u52A8\u6001", 5: "\u5176\u5B83\u52A8\u6001" };
-var PAGE_SIZE3 = 20;
-var EMPTY_COPY2 = {
-  env: {
-    title: "\u5FAE\u4FE1\u6CA1\u8FD0\u884C",
-    hint: "\u6253\u5F00\u5FAE\u4FE1\u3001\u767B\u5F55\u5E76\u70B9\u5F00\u4E00\u6B21\u670B\u53CB\u5708\uFF0C\u7136\u540E\u70B9\u300C\u91CD\u8BD5\u300D\u3002"
-  },
-  db: {
-    title: "\u670B\u53CB\u5708\u6570\u636E\u5E93\u6253\u4E0D\u5F00",
-    hint: "\u670B\u53CB\u5708\u7684\u5E93\uFF08sns.db\uFF09\u8981\u5FAE\u4FE1\u8FD0\u884C\u65F6\u624D\u80FD\u89E3\u5BC6\uFF1A\u786E\u8BA4\u5FAE\u4FE1\u6B63\u5728\u8FD0\u884C\uFF0C\u5E76\u5728\u5FAE\u4FE1\u91CC\u6253\u5F00\u4E00\u6B21\u670B\u53CB\u5708\uFF0C\u518D\u70B9\u300C\u91CD\u8BD5\u300D\u3002"
-  },
-  "no-posts": {
-    title: "\u6CA1\u6709\u670B\u53CB\u5708",
-    hint: "\u8FD9\u4E2A\u5FAE\u4FE1\u53F7\u7684\u672C\u5730\u5E93\u91CC\u8FD8\u6CA1\u6709\u670B\u53CB\u5708\u8BB0\u5F55\u3002\u5728\u5FAE\u4FE1\u91CC\u6253\u5F00\u4E00\u6B21\u670B\u53CB\u5708\u3001\u5F80\u4E0B\u7FFB\u4E00\u7FFB\uFF0C\u518D\u56DE\u6765\u70B9\u300C\u91CD\u8BD5\u300D\u3002"
-  },
-  error: {
-    title: "\u8BFB\u4E0D\u5230\u670B\u53CB\u5708",
-    hint: "\u70B9\u300C\u91CD\u8BD5\u300D\uFF1B\u82E5\u53CD\u590D\u5931\u8D25\uFF0C\u628A\u4E0B\u9762\u7684\u539F\u6587\u53CD\u9988\u7ED9\u5F00\u53D1\u8005\u3002"
-  }
-};
-var MEDIA_PLACEHOLDER_LABEL = "\u672A\u7F13\u5B58";
-var MEDIA_PLACEHOLDER_HINT = "\u670B\u53CB\u5708\u7684\u56FE\u7247\u4E0D\u4FDD\u5B58\u5728\u672C\u673A\uFF0C\u8FD9\u4E2A\u63D2\u4EF6\u4E5F\u4E0D\u4F1A\u8FDE\u7F51\u53BB\u53D6\u3002";
-var isText = (value) => typeof value === "string" && value.trim() !== "";
-var UNNAMED3 = "\u672A\u547D\u540D";
-function snsPost(post, options = {}) {
-  if (!post || typeof post !== "object") return null;
-  const tid = typeof post.tid === "string" ? post.tid.trim() : String(post.tid ?? "").trim();
-  if (!tid) return null;
-  const username = typeof post.username === "string" ? post.username.trim() : "";
-  const time = Number(post.time);
-  if (!Number.isFinite(time) || time <= 0 || time >= 1e12) return null;
-  const seconds = Math.floor(time);
-  const now = Number.isFinite(options.now) ? options.now : Date.now() / 1e3;
-  const type = Number.isSafeInteger(post.type) ? post.type : POST_TYPES.text;
-  const name = isText(post.name) && post.name.trim() !== username ? post.name.trim() : "";
-  return {
-    key: tid,
-    tid,
-    username,
-    // `hasName: false`：侧车没给出与 username 不同的显示名（通讯录里没有他 / 数据缺了）。
-    // 页面据此画 `UNNAMED`，要放头像时再把 `username` 交给共用件——不靠比对 `name` 的字面量。
-    hasName: name !== "",
-    name: name || UNNAMED3,
-    time: seconds,
-    text: typeof post.text === "string" ? post.text : "",
-    type,
-    typeLabel: POST_TYPE_LABELS[type] ?? "",
-    media: normalizeMedia(post.media),
-    location: normalizeLocation(post.location),
-    // 赞是一串名字：认不出的（空串、非字符串）丢掉，但**保留各自的顺序**（点赞顺序）。
-    likes: (Array.isArray(post.likes) ? post.likes : []).filter((name2) => isText(name2)).map((name2) => String(name2).trim()),
-    comments: (Array.isArray(post.comments) ? post.comments : []).filter((entry) => entry && typeof entry === "object" && isText(entry.content)).map((entry) => ({
-      id: String(entry.id ?? ""),
-      // 昵称三级回落已在侧车做完（通讯录显示名 → 行内昵称 → username）；这里只保证不是空串。
-      nickname: isText(entry.nickname) ? entry.nickname.trim() : String(entry.username ?? ""),
-      content: String(entry.content)
-    })),
-    dayLabel: dayText(seconds),
-    timeLabel: clockText(seconds),
-    newness: postAge(seconds, now)
-  };
-}
-function snsPage(posts, options = {}) {
-  const list = Array.isArray(posts) ? posts : [];
-  const out = [];
-  for (const raw of list) {
-    const post = snsPost(raw, options);
-    if (post) out.push(post);
-  }
-  return { posts: out, dropped: list.length - out.length };
-}
-function normalizeMedia(media) {
-  const list = Array.isArray(media) ? media : [];
-  return list.filter((item) => item && typeof item === "object").map((item, index) => ({
-    index,
-    // 键只在这一条帖子里唯一：媒体没有全局 id（远端 key 也可能重复）。
-    key: `${index}`,
-    kind: item.kind === "video" ? "video" : "image",
-    url: typeof item.url === "string" ? item.url : "",
-    thumb: typeof item.thumb === "string" ? item.thumb : "",
-    md5: typeof item.md5 === "string" && item.md5 ? item.md5 : "",
-    cached: item.cached === true,
-    // 只有侧车说「本机真有这份文件」时才有：URL 由侧车自己给（`/api/wechat-live/sns-media`）。
-    // 这一版恒为 `''`，页面于是画「未缓存」——升级点只有 `vyra_sns.judge_media` 一处。
-    src: item.cached === true && typeof item.src === "string" ? item.src : ""
-  }));
-}
-function normalizeLocation(location) {
-  if (!location || typeof location !== "object") return null;
-  const pick = (key) => isText(location[key]) ? location[key].trim() : "";
-  const title = pick("poiName") || pick("city") || pick("label") || pick("country");
-  const detail = pick("poiAddress");
-  const lat = Number(location.latitude);
-  const lng = Number(location.longitude);
-  const coords = Number.isFinite(lat) && Number.isFinite(lng) && (lat || lng) ? `${lat.toFixed(4)}, ${lng.toFixed(4)}` : "";
-  if (!title && !detail && !coords) return null;
-  return { title: title || detail, detail: title ? detail : "", coords };
-}
-function postAge(seconds, now = Date.now() / 1e3) {
-  if (!Number.isFinite(seconds) || seconds <= 0) return "";
-  const gap = Number(now) - seconds;
-  if (gap < 60) return "\u521A\u521A";
-  if (gap < 3600) return `${Math.floor(gap / 60)} \u5206\u949F\u524D`;
-  const day = dayText(seconds);
-  if (day === dayText(now)) return `\u4ECA\u5929 ${clockText(seconds)}`;
-  return `${day} ${clockText(seconds)}`;
-}
-function mergePosts(current2, incoming) {
-  const out = Array.isArray(current2) ? current2.slice() : [];
-  const seen = new Set(out.map((post) => post.key));
-  for (const post of Array.isArray(incoming) ? incoming : []) {
-    if (!post || seen.has(post.key)) continue;
-    seen.add(post.key);
-    out.push(post);
-  }
-  return out;
-}
-function skippedNote2(skipped, scope = "all") {
-  const count2 = Number(skipped) || 0;
-  if (count2 <= 0) return "";
-  const where = scope === "all" ? "\u8FD9\u4E2A\u5FAE\u4FE1\u53F7\u7684\u670B\u53CB\u5708" : "\u8FD9\u6B21\u7B5B\u9009\u5230\u7684\u8303\u56F4\u91CC";
-  return `\u53E6\u6709 ${count2} \u6761${where}\u65E0\u6CD5\u89E3\u6790\uFF08\u672C\u5730\u5E93\u91CC\u7684\u8BB0\u5F55\u683C\u5F0F\u8BA4\u4E0D\u51FA\u6765\uFF09\uFF0C\u6240\u4EE5\u8FD9\u91CC\u6CA1\u6709\u5B83\u4EEC\u3002`;
-}
-function countNote({ shown, total, hasMore }) {
-  const count2 = Number(shown) || 0;
-  if (count2 === 0) return "";
-  const known2 = Number.isSafeInteger(total) && total >= count2;
-  if (hasMore) return `\u5DF2\u663E\u793A ${count2} \u6761 \xB7 \u8FD8\u6709\u66F4\u591A`;
-  return known2 ? `\u5DF2\u663E\u793A ${count2} \u6761 \xB7 \u5230\u5E95\u4E86\uFF08\u8FD9\u6B21\u7B5B\u51FA\u6765\u5171 ${total} \u6761\uFF09` : `\u5DF2\u663E\u793A ${count2} \u6761 \xB7 \u5230\u5E95\u4E86`;
-}
-function emptyReason2(state) {
-  if (state?.status === "error") {
-    const err = state.error;
-    const code = typeof err?.code === "string" ? err.code : "";
-    const carried = typeof err?.error_code === "string" ? err.error_code : "";
-    const effective = carried && (!code || code === "tool_error") ? carried : code;
-    if (effective === "env_not_ready") return "env";
-    if (effective === "db_error" || effective === "not_ready") return "db";
-    return "error";
-  }
-  if (!state?.account) return "no-account";
-  if (state.status !== "ready") return "loading";
-  if (state.count > 0) return "ready";
-  if (state.filtered) return "no-match";
-  if ((Number(state.skipped) || 0) > 0) return "error";
-  if ((Number(state.total) || 0) > 0) return "error";
-  return "no-posts";
-}
-function emptyView2(state) {
-  const reason = emptyReason2(state);
-  if (reason === "ready") return null;
-  const skipped = Number(state?.skipped) || 0;
-  if (reason === "no-account") {
-    return { reason, title: "\u8FD8\u6CA1\u6709\u53EF\u4EE5\u770B\u7684\u5FAE\u4FE1\u8D26\u53F7", hint: "\u5148\u6253\u5F00\u5FAE\u4FE1\u5E76\u767B\u5F55\u3002", detail: "" };
-  }
-  if (reason === "loading") {
-    return { reason, title: "\u6B63\u5728\u8BFB\u53D6\u670B\u53CB\u5708\u2026", hint: "", detail: "" };
-  }
-  if (reason === "no-match") {
-    return {
-      reason,
-      title: "\u8FD9\u4E9B\u6761\u4EF6\u4E0B\u6CA1\u6709\u670B\u53CB\u5708",
-      hint: "\u6362\u4E00\u4E2A\u4EBA\u3001\u6362\u4E2A\u5173\u952E\u8BCD\uFF0C\u6216\u8005\u628A\u65F6\u95F4\u8303\u56F4\u653E\u5BBD\uFF08\u6BD4\u5982\u300C\u8FD1 30 \u5929\u300D\uFF09\u3002",
-      detail: ""
-    };
-  }
-  if (reason === "error" && skipped > 0 && state?.status === "ready") {
-    return {
-      reason: "error",
-      title: "\u670B\u53CB\u5708\u8BB0\u5F55\u4E00\u6761\u90FD\u8BFB\u4E0D\u51FA\u6765",
-      hint: "\u672C\u5730\u5E93\u91CC\u7684\u8BB0\u5F55\u683C\u5F0F\u8BA4\u4E0D\u51FA\u6765\uFF08\u53EF\u80FD\u662F\u8FD8\u6CA1\u9002\u914D\u7684\u5FAE\u4FE1\u7248\u672C\uFF09\u3002\u628A\u4E0B\u9762\u7684\u6570\u5B57\u53CD\u9988\u7ED9\u5F00\u53D1\u8005\u3002",
-      detail: `\u5171 ${skipped} \u6761\u8BB0\u5F55\u89E3\u6790\u5931\u8D25\u3002`
-    };
-  }
-  if (reason === "error" && state?.status === "ready") {
-    const total = Number(state?.total) || 0;
-    return {
-      reason: "error",
-      title: "\u8FD9\u4E00\u9875\u7684\u670B\u53CB\u5708\u90FD\u8BFB\u4E0D\u51FA\u6765",
-      hint: "\u672C\u5730\u5E93\u91CC\u7684\u8BB0\u5F55\u683C\u5F0F\u8BA4\u4E0D\u51FA\u6765\uFF08\u53EF\u80FD\u662F\u8FD8\u6CA1\u9002\u914D\u7684\u5FAE\u4FE1\u7248\u672C\uFF09\u3002\u628A\u4E0B\u9762\u7684\u6570\u5B57\u53CD\u9988\u7ED9\u5F00\u53D1\u8005\u3002",
-      detail: `\u4FA7\u8F66\u8BF4\u6709 ${total} \u6761\uFF0C\u80FD\u663E\u793A\u7684 0 \u6761\u3002`
-    };
-  }
-  const copy = EMPTY_COPY2[reason] ?? EMPTY_COPY2.error;
-  const detail = reason === "env" || reason === "db" || reason === "error" ? String(state?.error?.message ?? state?.error ?? "").trim() : "";
-  return { reason, title: copy.title, hint: copy.hint, detail };
-}
-function snsUsernames2(rows) {
-  const list = Array.isArray(rows) ? rows : [];
-  return list.filter((row) => row && typeof row === "object" && isText(row.username)).map((row) => ({
-    username: row.username.trim(),
-    name: isText(row.name) && row.name.trim() !== row.username.trim() ? row.name.trim() : UNNAMED3,
-    posts: Number.isFinite(row.posts) && row.posts > 0 ? Math.floor(row.posts) : 0
-  }));
-}
-
 // src/live/components/media-grid.js
 function gridColumns(count2) {
   const n = Number(count2) || 0;
@@ -14295,7 +14307,7 @@ function LikesLine({ likes }) {
   );
 }
 function commentPrefix(comment) {
-  const who = comment?.nickname ? String(comment.nickname) : UNNAMED3;
+  const who = comment?.nickname ? String(comment.nickname) : UNNAMED2;
   const at = comment?.refNickname ? String(comment.refNickname) : "";
   return at ? `${who} \u56DE\u590D ${at}\uFF1A` : `${who}\uFF1A`;
 }
@@ -14327,7 +14339,7 @@ function PostSlot({ post, account, onOpenMedia }) {
 function PostCard({ post, account, onOpenMedia }) {
   const video = post.type === 15;
   const unnamed = post.hasName === false;
-  const name = unnamed ? UNNAMED3 : post.name;
+  const name = unnamed ? UNNAMED2 : post.name;
   const media = Array.isArray(post.media) ? post.media : [];
   const { likes, comments } = interactionsOf(post);
   const hasInteractions = likes.length > 0 || comments.length > 0;
@@ -15474,17 +15486,17 @@ function registerLive(ctx, track) {
 }
 
 // src/settings/index.js
-var import_react51 = __toESM(require("react"), 1);
-var import_react52 = require("react");
+var import_react52 = __toESM(require("react"), 1);
+var import_react53 = require("react");
 
 // src/settings/distill-link.js
-var import_react43 = __toESM(require("react"), 1);
-var import_react44 = require("react");
+var import_react44 = __toESM(require("react"), 1);
+var import_react45 = require("react");
 
 // src/settings/ui.js
-var import_react41 = __toESM(require("react"), 1);
-var import_react42 = require("react");
-var h2 = import_react41.default.createElement;
+var import_react42 = __toESM(require("react"), 1);
+var import_react43 = require("react");
+var h2 = import_react42.default.createElement;
 var LIGHT_DIALOG = {
   colorScheme: "light",
   "--dsw-alias-bg-layer-1": "#ffffff",
@@ -15740,7 +15752,7 @@ function WechatMark() {
   );
 }
 function Avatar3({ account, talker, name, size = 28 }) {
-  const [failed, setFailed] = (0, import_react42.useState)(false);
+  const [failed, setFailed] = (0, import_react43.useState)(false);
   const letter = String(name || talker || "?").trim().slice(0, 1).toUpperCase();
   const src = `/api/wechat-local/avatar?account=${encodeURIComponent(account || "")}&talker=${encodeURIComponent(talker || "")}`;
   return h2(
@@ -15831,9 +15843,9 @@ function Modal({ open, title, onClose, footer, children }) {
 }
 
 // src/settings/distill-link.js
-var h3 = import_react43.default.createElement;
+var h3 = import_react44.default.createElement;
 function DistillLinkView() {
-  const [error, setError] = (0, import_react44.useState)("");
+  const [error, setError] = (0, import_react45.useState)("");
   const go = async () => {
     setError("");
     try {
@@ -15886,8 +15898,8 @@ function DistillLinkView() {
 }
 
 // src/settings/live.js
-var import_react45 = __toESM(require("react"), 1);
-var import_react46 = require("react");
+var import_react46 = __toESM(require("react"), 1);
+var import_react47 = require("react");
 
 // src/live/notify.js
 var SIDEBAR_NOTE = Object.freeze({
@@ -15900,7 +15912,7 @@ var NOTIFY_NOTE = Object.freeze({
 });
 
 // src/settings/live.js
-var h4 = import_react45.default.createElement;
+var h4 = import_react46.default.createElement;
 var SWITCH_COPY = {
   sidebar: { name: "\u5728\u5DE6\u4FA7\u83DC\u5355\u663E\u793A\u300C\u5FAE\u4FE1 Live\u300D", note: SIDEBAR_NOTE },
   notify: { name: "\u542F\u7528\u7CFB\u7EDF\u901A\u77E5", note: NOTIFY_NOTE }
@@ -15967,13 +15979,13 @@ function Note({ tone, text }) {
   return h4("div", { style: tone === "error" ? S.error : { ...S.hint, padding: "0 16px 12px" } }, text);
 }
 function LiveSettingsView() {
-  const [state, setState] = (0, import_react46.useState)(null);
-  const [busy, setBusy] = (0, import_react46.useState)("");
-  const [error, setError] = (0, import_react46.useState)("");
-  const [notice, setNotice] = (0, import_react46.useState)("");
-  const [file, setFile] = (0, import_react46.useState)("");
-  const [linkError, setLinkError] = (0, import_react46.useState)("");
-  const load = (0, import_react46.useCallback)(async () => {
+  const [state, setState] = (0, import_react47.useState)(null);
+  const [busy, setBusy] = (0, import_react47.useState)("");
+  const [error, setError] = (0, import_react47.useState)("");
+  const [notice, setNotice] = (0, import_react47.useState)("");
+  const [file, setFile] = (0, import_react47.useState)("");
+  const [linkError, setLinkError] = (0, import_react47.useState)("");
+  const load = (0, import_react47.useCallback)(async () => {
     setError("");
     try {
       const answer = await call("live.settings");
@@ -15983,7 +15995,7 @@ function LiveSettingsView() {
       setError(`\u8BFB\u4E0D\u5230 Live \u8BBE\u7F6E\uFF1A${String(err?.message ?? err)}`);
     }
   }, []);
-  (0, import_react46.useEffect)(() => {
+  (0, import_react47.useEffect)(() => {
     void load();
   }, [load]);
   const toggle = async (name, next) => {
@@ -16013,7 +16025,7 @@ function LiveSettingsView() {
     }
   };
   return h4(
-    import_react45.default.Fragment,
+    import_react46.default.Fragment,
     null,
     h4(
       "section",
@@ -16077,28 +16089,28 @@ function LiveSettingsView() {
 }
 
 // src/settings/policy.js
-var import_react47 = __toESM(require("react"), 1);
-var import_react48 = require("react");
-var h5 = import_react47.default.createElement;
+var import_react48 = __toESM(require("react"), 1);
+var import_react49 = require("react");
+var h5 = import_react48.default.createElement;
 function PolicyModal({ open, onClose, onSaved }) {
-  const [accounts2, setAccounts] = (0, import_react48.useState)([]);
-  const [contactsByAccount, setContactsByAccount] = (0, import_react48.useState)({});
-  const [active, setActive] = (0, import_react48.useState)("");
-  const [drafts, setDrafts] = (0, import_react48.useState)({});
-  const [touched, setTouched] = (0, import_react48.useState)(/* @__PURE__ */ new Set());
-  const [checked, setChecked] = (0, import_react48.useState)(/* @__PURE__ */ new Set());
-  const [batchMode, setBatchMode] = (0, import_react48.useState)("draft");
-  const [pickerOpen, setPickerOpen] = (0, import_react48.useState)(false);
-  const [search2, setSearch] = (0, import_react48.useState)("");
-  const [pickerChecked, setPickerChecked] = (0, import_react48.useState)(/* @__PURE__ */ new Set());
-  const [loading, setLoading] = (0, import_react48.useState)(false);
-  const [saving, setSaving] = (0, import_react48.useState)(false);
-  const [error, setError] = (0, import_react48.useState)("");
+  const [accounts2, setAccounts] = (0, import_react49.useState)([]);
+  const [contactsByAccount, setContactsByAccount] = (0, import_react49.useState)({});
+  const [active, setActive] = (0, import_react49.useState)("");
+  const [drafts, setDrafts] = (0, import_react49.useState)({});
+  const [touched, setTouched] = (0, import_react49.useState)(/* @__PURE__ */ new Set());
+  const [checked, setChecked] = (0, import_react49.useState)(/* @__PURE__ */ new Set());
+  const [batchMode, setBatchMode] = (0, import_react49.useState)("draft");
+  const [pickerOpen, setPickerOpen] = (0, import_react49.useState)(false);
+  const [search2, setSearch] = (0, import_react49.useState)("");
+  const [pickerChecked, setPickerChecked] = (0, import_react49.useState)(/* @__PURE__ */ new Set());
+  const [loading, setLoading] = (0, import_react49.useState)(false);
+  const [saving, setSaving] = (0, import_react49.useState)(false);
+  const [error, setError] = (0, import_react49.useState)("");
   const draftOf = (key) => {
     const found = findDraftKey(drafts, key);
     return (found !== void 0 ? drafts[found] : void 0) ?? emptyDraft();
   };
-  const loadContacts = (0, import_react48.useCallback)(async (wxid) => {
+  const loadContacts = (0, import_react49.useCallback)(async (wxid) => {
     try {
       const res = await call("contacts", wxid ? { account: wxid } : {});
       if (res) setContactsByAccount((prev) => ({ ...prev, [wxid]: res }));
@@ -16107,7 +16119,7 @@ function PolicyModal({ open, onClose, onSaved }) {
       return void 0;
     }
   }, []);
-  const applyPolicy = (0, import_react48.useCallback)((wxid, policy) => {
+  const applyPolicy = (0, import_react49.useCallback)((wxid, policy) => {
     const rules = policy?.rules;
     const base = {
       defaultMode: rules?.default_mode === "ignore" ? "ignore" : "notify",
@@ -16115,7 +16127,7 @@ function PolicyModal({ open, onClose, onSaved }) {
     };
     return withTrustedRows(wxid, base);
   }, []);
-  (0, import_react48.useEffect)(() => {
+  (0, import_react49.useEffect)(() => {
     if (!open) return void 0;
     let cancelled = false;
     setLoading(true);
@@ -16156,7 +16168,7 @@ function PolicyModal({ open, onClose, onSaved }) {
     };
   }, [open, applyPolicy, loadContacts]);
   const current2 = draftOf(active);
-  const mutateCurrent = (0, import_react48.useCallback)((mutator) => {
+  const mutateCurrent = (0, import_react49.useCallback)((mutator) => {
     const key = active;
     setDrafts((prev) => {
       const found = findDraftKey(prev, key);
@@ -16173,7 +16185,7 @@ function PolicyModal({ open, onClose, onSaved }) {
       return prev.has(keyName) ? prev : new Set(prev).add(keyName);
     });
   }, [active]);
-  const setRows = (0, import_react48.useCallback)((updater) => {
+  const setRows = (0, import_react49.useCallback)((updater) => {
     mutateCurrent((draft) => ({ ...draft, rows: updater(draft.rows) }));
   }, [mutateCurrent]);
   const switchAccount = (wxid) => {
@@ -16193,7 +16205,7 @@ function PolicyModal({ open, onClose, onSaved }) {
     const self = contactsByAccount[wxid]?.self;
     return self?.name && self.name.toLowerCase() !== wxid.toLowerCase() ? self.name : "";
   };
-  const accountTabs = (0, import_react48.useMemo)(() => {
+  const accountTabs = (0, import_react49.useMemo)(() => {
     const out = [...accounts2];
     const seen = new Set(accounts2.map((account) => account.wxid.toLowerCase()));
     for (const key of Object.keys(drafts)) {
@@ -16503,13 +16515,13 @@ function policySummary(policy, wxid) {
   };
 }
 function PolicyView() {
-  const [status, setStatus] = (0, import_react48.useState)(null);
-  const [env, setEnv] = (0, import_react48.useState)(null);
-  const [accounts2, setAccounts] = (0, import_react48.useState)(null);
-  const [policy, setPolicy] = (0, import_react48.useState)(null);
-  const [open, setOpen] = (0, import_react48.useState)(false);
-  const [error, setError] = (0, import_react48.useState)("");
-  const load = (0, import_react48.useCallback)(async () => {
+  const [status, setStatus] = (0, import_react49.useState)(null);
+  const [env, setEnv] = (0, import_react49.useState)(null);
+  const [accounts2, setAccounts] = (0, import_react49.useState)(null);
+  const [policy, setPolicy] = (0, import_react49.useState)(null);
+  const [open, setOpen] = (0, import_react49.useState)(false);
+  const [error, setError] = (0, import_react49.useState)("");
+  const load = (0, import_react49.useCallback)(async () => {
     setError("");
     try {
       const nextStatus = await call("status");
@@ -16527,7 +16539,7 @@ function PolicyView() {
       setError(String(err?.message ?? err));
     }
   }, []);
-  (0, import_react48.useEffect)(() => {
+  (0, import_react49.useEffect)(() => {
     void load();
     const timer = setInterval(() => void call("status").then(setStatus).catch(() => void 0), 5e3);
     return () => clearInterval(timer);
@@ -16552,7 +16564,7 @@ function PolicyView() {
   const activeWxid = env?.active_account || accounts2?.active || accounts2?.accounts?.[0]?.wxid || "";
   const detail = policySummary(policy, activeWxid);
   return h5(
-    import_react47.default.Fragment,
+    import_react48.default.Fragment,
     null,
     h5(
       "section",
@@ -16719,9 +16731,9 @@ function PolicyView() {
 }
 
 // src/settings/status.js
-var import_react49 = __toESM(require("react"), 1);
-var import_react50 = require("react");
-var h6 = import_react49.default.createElement;
+var import_react50 = __toESM(require("react"), 1);
+var import_react51 = require("react");
+var h6 = import_react50.default.createElement;
 var DB_SOURCE_LABELS = {
   env: "\u73AF\u5883\u53D8\u91CF",
   ini: "\u5FAE\u4FE1\u8BBE\u7F6E",
@@ -16750,11 +16762,11 @@ function environmentLines(env, state) {
   };
 }
 function StatusView() {
-  const [status, setStatus] = (0, import_react50.useState)(null);
-  const [env, setEnv] = (0, import_react50.useState)(null);
-  const [error, setError] = (0, import_react50.useState)("");
-  const [busy, setBusy] = (0, import_react50.useState)("");
-  const refreshStatus = (0, import_react50.useCallback)(async () => {
+  const [status, setStatus] = (0, import_react51.useState)(null);
+  const [env, setEnv] = (0, import_react51.useState)(null);
+  const [error, setError] = (0, import_react51.useState)("");
+  const [busy, setBusy] = (0, import_react51.useState)("");
+  const refreshStatus = (0, import_react51.useCallback)(async () => {
     try {
       setStatus(await call("status"));
       setError("");
@@ -16762,7 +16774,7 @@ function StatusView() {
       setError(String(err?.message ?? err));
     }
   }, []);
-  const diagnose = (0, import_react50.useCallback)(async () => {
+  const diagnose = (0, import_react51.useCallback)(async () => {
     setBusy("check");
     setError("");
     try {
@@ -16775,7 +16787,7 @@ function StatusView() {
       setBusy("");
     }
   }, []);
-  (0, import_react50.useEffect)(() => {
+  (0, import_react51.useEffect)(() => {
     void diagnose();
     const timer = setInterval(refreshStatus, 5e3);
     return () => clearInterval(timer);
@@ -16951,7 +16963,7 @@ function StatusView() {
 }
 
 // src/settings/index.js
-var h7 = import_react51.default.createElement;
+var h7 = import_react52.default.createElement;
 var TABS = Object.freeze([
   { id: "live", label: "Live \u8BBE\u7F6E", View: LiveSettingsView },
   { id: "policy", label: "\u56DE\u590D\u7B56\u7565", View: PolicyView },
@@ -16960,7 +16972,7 @@ var TABS = Object.freeze([
 ]);
 var TAB_IDS = TABS.map((tab) => tab.id);
 function WechatPage() {
-  const [tab, setTab] = (0, import_react52.useState)(TABS[0].id);
+  const [tab, setTab] = (0, import_react53.useState)(TABS[0].id);
   const current2 = TABS.find((item) => item.id === tab) ?? TABS[0];
   const View = current2.View;
   return h7(
