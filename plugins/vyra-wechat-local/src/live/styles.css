@@ -99,6 +99,19 @@
   --wl-radius-lg: 12px;  /* WeFlow --border-radius：卡片就用这一档 */
   --wl-radius-nav: 10px; /* WeFlow 导航项的真实圆角（CDP 读到的 computedStyle） */
 
+  /* —— 金色：WeFlow 那套 `--gold-start / -mid / -end` 的三段渐变 ——
+   *
+   * 截图里看着"这个产品是金棕色的"，其实**主色 `--primary` 是近白色**；
+   * 金色只用在少数"选中 / 强调"的地方（筛选胶囊选中态、品牌徽标、加载环）。
+   * 抓到的是三段渐变：浅金 → 主金 → 深金。这里保留**三段的相对明度**，
+   * 色相从宿主的品牌色来（换成蓝主题时金色跟着偏蓝，不会突兀地卡在原色）。 */
+  --wl-gold-1: color-mix(in srgb, var(--dsw-alias-brand-primary) 55%, var(--dsw-alias-state-warn-primary));
+  --wl-gold-2: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 70%, var(--dsw-alias-brand-primary));
+  --wl-gold-3: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 55%, var(--dsw-alias-label-secondary));
+  --wl-gold-gradient: linear-gradient(135deg, var(--wl-gold-1) 0%, var(--wl-gold-2) 50%, var(--wl-gold-3) 100%);
+  /* 选中胶囊里的字：压在金色上用深色（WeFlow 的 --on-primary 就是深色）。 */
+  --wl-on-gold: var(--dsw-alias-bg-base);
+
   /* 图表与标签用的六个色相：从品牌色 + 三个状态色派生，再用色相旋转拉开距离。
    * 不写字面色值——主题换色时它们跟着变。 */
   --wl-accent-1: var(--dsw-alias-brand-primary);
@@ -9113,4 +9126,62 @@ button.wl-foot-cal-cell:focus-visible {
   .wl-nav-item {
     font-size: 13px;
   }
+}
+
+/* —— 筛选胶囊：WeFlow 的金色描边（截图里通讯录那一排真实长相）——
+ *
+ * 抓到的事实：未选中的胶囊是「透明底 + 1px 金边 + 金字」，
+ * 选中的那一个是「金色渐变底 + 深字」。它不是实心品牌色块——
+ * 那是我之前想当然做的样子，与截图差得远。
+ *
+ * 数字（"好友 789"）用等宽数字并略微加粗：一列胶囊的数字对不齐会很难看。 */
+.wl-chip {
+  border: 1px solid color-mix(in srgb, var(--wl-gold-2) 45%, transparent);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--wl-gold-2);
+  font-variant-numeric: tabular-nums;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.wl-chip:hover:not(:disabled):not([aria-pressed='true']) {
+  border-color: var(--wl-gold-2);
+  background: color-mix(in srgb, var(--wl-gold-2) 12%, transparent);
+  color: var(--wl-gold-1);
+}
+
+.wl-chip[aria-pressed='true'] {
+  border-color: transparent;
+  background: var(--wl-gold-gradient);
+  color: var(--wl-on-gold);
+  font-weight: 600;
+}
+
+.wl-chip[aria-pressed='true']:hover:not(:disabled) {
+  background: var(--wl-gold-gradient);
+  color: var(--wl-on-gold);
+}
+
+/* 胶囊里的条数：与文字同色但更淡一点，别喧宾夺主。 */
+.wl-chip .wl-chip-count {
+  color: inherit;
+  opacity: 0.75;
+  font-weight: 400;
+}
+
+/* —— 行尾的「好友 / 群聊」标签：WeFlow 是金色描边小胶囊 ——
+ *
+ * 截图里每一行右边都有一个"好友"小胶囊：透明底 + 淡金边 + 淡金字、圆角 999。
+ * 之前是灰底灰字，整行看起来没有"这是哪一类"的信息。 */
+.wl-policy-chip {
+  border: 1px solid color-mix(in srgb, var(--wl-gold-2) 38%, transparent);
+  border-radius: 999px;
+  background: transparent;
+  color: color-mix(in srgb, var(--wl-gold-2) 85%, var(--wl-text-2));
+}
+
+.wl-policy-chip:hover:not(:disabled) {
+  border-color: var(--wl-gold-2);
+  background: color-mix(in srgb, var(--wl-gold-2) 10%, transparent);
+  color: var(--wl-gold-1);
 }
