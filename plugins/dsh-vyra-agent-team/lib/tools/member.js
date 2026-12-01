@@ -39,6 +39,7 @@
  *
  * @module dsh-vyra-agent-team/tools/member
  */
+import { renderReply } from '../delivery.js'
 import { PASS_TOKEN, postToGroup } from '../group.js'
 import { newTaskId } from '../ids.js'
 import { appendEvent } from '../state/events.js'
@@ -438,6 +439,21 @@ function teamUpdateTool(rt) {
       const parts = []
       if (nextStatus !== null) parts.push(`任务 ${taskId} → ${nextStatus}`)
       if (note !== '') parts.push(`追加了第 ${evidenceCount} 条证据`)
+
+      // ★ 进了终态就**必须**把这一单收干净：结算 work + 把结果交回派活人。
+      //   第一版没有这一步 —— work 永远 `running`，成员被永久判成 busy，Lead 也永远看不到结果。
+      let work = null
+      let reply = null
+      if (nextStatus !== null && TERMINAL_STATUS.has(nextStatus)) {
+        const report = nextStatus === 'completed' ? summary : (error === '' ? '' : error)
+        const settled = await settleAndReply(rt, { teamId, taskId, agentId, status: nextStatus, summary: report })
+        work = settled.work
+        reply = settled.reply
+        if (work !== null) parts.push(`work ${work.id} → ${work.status}`)
+        if (reply.delivered === true) parts.push('结果已交回')
+        else if (reply.reason !== REPLY_REASON.NO_WORK) parts.push(`结果没交回去（${reply.reason}）`)
+      }
+
       return {
         ok: true,
         code: MEMBER_TOOL_CODE.OK,
@@ -445,9 +461,172 @@ function teamUpdateTool(rt) {
         status: applied,
         evidence: evidenceCount,
         message: `${parts.join('；')}。`,
+        ...(work === null ? {} : { work: { id: work.id, status: work.status } }),
+        ...(reply === null ? {} : { reply }),
       }
     },
   }
+}
+
+// ---------------------------------------------------------------------------
+// 收尾：任务进终态 → 结算它的 work → 回递 Lead
+// ---------------------------------------------------------------------------
+
+/**
+ * 任务终态 → 对应的 work 该落到哪个状态。
+ *
+ * 三个终态各有各的语义，**不能**都写成 `stopped`：
+ *   - `completed` → `done`（活干完了，work 的结果就是成员交的那句话）；
+ *   - `failed`    → `failed`（干过、没干成）；
+ *   - `cancelled` → `stopped`（没干完就停了，与 `team_halt` 同一个词）。
+ */
+const TERMINAL_WORK_STATUS_OF = Object.freeze({
+  completed: 'done',
+  failed: 'failed',
+  cancelled: 'stopped',
+})
+
+/** 回递结果的原因码（`reply.reason`）。 */
+const REPLY_REASON = Object.freeze({
+  /** 回递了。 */
+  OK: 'delivered',
+  /** 这条任务没有对应的 work（不是派活来的，或者边已经丢了）—— 没人可回递。 */
+  NO_WORK: 'no-work',
+  /** 名册里找不到派活人，或者他自己就是收尾人（Lead 给自己的活）。 */
+  NO_TARGET: 'no-target',
+  /** 宿主注册表里没有派活人的活体会话（他用另一个窗口跑的，或者已经关了）。 */
+  NO_SESSION: 'no-session',
+  /** `agent.followup` 抛错。 */
+  FOLLOWUP_FAILED: 'followup-failed',
+})
+
+/**
+ * 收尾这一刻要做的两件外部动作：**结算 work**，**回递 Lead**。
+ *
+ * ## 为什么是这里
+ *
+ * "任务进了终态"与"它的 work 该结束了"是同一件事的两面，但第一版里**没有任何代码**
+ * 把后者做了：`settleWork` 只出现在 `stopped` / `failed` 那些**异常**分支上，
+ * 正常收尾（`completed`）一条都没有。于是 work 永远 `running`、名册 `completed`，
+ * 状态分叉；而且 `workHolds` 会认为"这个成员还占着"，把它**永久判成 busy**
+ * （Task 15 I-1 修过一次的同一类问题，这次出现在成功路径上）。
+ *
+ * 所以终结者就指派给"把任务推到终态的那一次上报"本身 —— 见 {@link teamUpdateTool}。
+ *
+ * ## 与名册写入的关系（允许的中间态）
+ *
+ * 名册的终态写在 `rt.mutateTeam` 里（团队锁内，原子）；`settleWork` 写在**账本**里
+ * （另一个 SQLite 连接，不在团队锁内）。两者**没有**跨存储的分布式事务，所以可能出现
+ * "名册已 completed、账上还 running"这一小段窗口。这是**允许**的，理由三条：
+ *
+ * 1. 它不会**永久**存在：本函数在名册写成功之后**立刻**执行，失败也只 warn 不抛（收尾本身
+ *    必须成功 —— 成员已经做完了活，不该因为记账失败被逼着重报）。
+ * 2. 它偏向安全的一侧：`workHolds` 读到"还没结算"只会让成员**多忙一会儿**，
+ *    对账（`group.js` 的 `reconcile`）会发现"任务终态但 work 未结算"并把它收掉。
+ * 3. 反过来的顺序（先结算 work 再写名册）更糟：work 已经 `done` 而任务还 `in_progress`，
+ *    成员会被判成 idle 而**重新接活**，同一单干两遍。
+ *
+ * @param {object} rt
+ * @param {object} input
+ * @param {string} input.teamId
+ * @param {string} input.taskId
+ * @param {string} input.agentId 收尾的人
+ * @param {'completed' | 'failed' | 'cancelled'} input.status
+ * @param {string} input.summary 交给 Lead 的那句话（completed 用 `result.summary`，别的用原因）
+ * @returns {Promise<{ work: object | null, reply: object }>} 写进工具结果，便于对账与面板展示
+ */
+async function settleAndReply(rt, { teamId, taskId, agentId, status, summary }) {
+  const db = rt.db()
+  const team = await rt.readTeam(teamId)
+  const task = isRecord(team?.tasks) ? team.tasks[taskId] : undefined
+  const workId = isRecord(task?.outgoing) && typeof task.outgoing.workId === 'string' ? task.outgoing.workId : null
+
+  // ① 结算 work。已经终态的（比如被 `team_halt` 先收掉）不是错误：跳过。
+  let work = null
+  let workError = null
+  if (workId !== null && db !== null) {
+    const target = TERMINAL_WORK_STATUS_OF[status]
+    try {
+      const current = await db.getWork(workId)
+      if (current !== null && !TERMINAL_WORK_STATUS.has(current.status)) {
+        await db.settleWork(workId, {
+          status: target,
+          summary: summary === '' ? `任务 ${taskId} → ${status}` : summary,
+        })
+      }
+      work = await db.getWork(workId)
+    } catch (error) {
+      workError = String(error?.message ?? error)
+      if (typeof rt.warn === 'function') {
+        rt.warn(`agent-team: 任务 ${taskId} 已经 ${status}，但结算 work ${workId} 失败（${workError}）；交给对账`)
+      }
+    }
+  }
+
+  // ② 回递 Lead。**零回声**：直接 `agent.followup`，不经 `onUserMessage`、不建 work、不发群消息。
+  const reply = await replyToLead(rt, { team, taskId, agentId, status, summary, workId })
+  return { work, reply }
+}
+
+/**
+ * 把结果交回派活人（通常是 Lead）。
+ *
+ * 规格 §9.2 的派活文案里有半句承诺："它的结果会自动回来并关闭这个 work"——这一支就是
+ * 那个"回来"。它**同时**结算 work（见 {@link settleAndReply}），两件事一起才算兑现。
+ *
+ * ## 为什么只传一个实参
+ *
+ * `followup(message)` 的宿主实现是 `send(input, 'next-turn', true)`；第二个实参不是幂等键
+ * （T-1 已证）。传了只会让后来读代码的人以为它有去重。
+ *
+ * ## 为什么失败不算收尾失败
+ *
+ * 成员已经把活做完了。回递失败（Lead 的会话不在了、宿主拒了）是**装配/会话**的问题，
+ * 不能反过来把一次合法的收尾判成失败 —— 那会让成员重做一遍。结果里带 `reason`，面板可展示。
+ *
+ * @returns {Promise<{ delivered: boolean, reason: string, to?: string, detail?: string }>}
+ */
+async function replyToLead(rt, { team, taskId, agentId, status, summary, workId }) {
+  if (workId === null) return { delivered: false, reason: REPLY_REASON.NO_WORK }
+  // 回给派活人：边上的 `dispatchedBy`。找不到就用 Lead。
+  const dispatcher = isRecord(team?.tasks?.[taskId]) && typeof team.tasks[taskId].dispatchedBy === 'string'
+    ? team.tasks[taskId].dispatchedBy
+    : null
+  const target = dispatcher ?? team?.leadId ?? null
+  if (target === null || target === agentId) return { delivered: false, reason: REPLY_REASON.NO_TARGET }
+  const targetRecord = isRecord(team?.agents) ? team.agents[target] : undefined
+  const sessionId = typeof targetRecord?.sessionId === 'string' ? targetRecord.sessionId : null
+  if (sessionId === null) return { delivered: false, reason: REPLY_REASON.NO_SESSION, to: target }
+
+  const agents = rt.agents
+  if (agents === null || typeof agents?.get !== 'function') return { delivered: false, reason: REPLY_REASON.NO_SESSION, to: target }
+  let handle
+  try {
+    handle = agents.get(sessionId)
+  } catch {
+    return { delivered: false, reason: REPLY_REASON.NO_SESSION, to: target }
+  }
+  // 注册表可能把 handle 包了一层（`{ agent }` 或裸 agent）。
+  const agent = handle?.agent ?? handle
+  if (agent === null || typeof agent !== 'object' || typeof agent.followup !== 'function') {
+    return { delivered: false, reason: REPLY_REASON.NO_SESSION, to: target }
+  }
+
+  const fromName = nameOf(team, agentId) ?? agentId
+  const text = renderReply({ fromName, workRef: `#${workId}`, text: summary === '' ? `任务 ${taskId} → ${status}。` : summary })
+  try {
+    // ★ 一个实参。
+    agent.followup({ role: 'user', content: text })
+    return { delivered: true, reason: REPLY_REASON.OK, to: target }
+  } catch (error) {
+    return { delivered: false, reason: REPLY_REASON.FOLLOWUP_FAILED, to: target, detail: String(error?.message ?? error) }
+  }
+}
+
+/** 名册里某个 agent 的显示名（没有就用 id）。 */
+function nameOf(team, agentId) {
+  const record = isRecord(team?.agents) ? team.agents[agentId] : undefined
+  return typeof record?.name === 'string' && record.name !== '' ? record.name : null
 }
 
 // ---------------------------------------------------------------------------
