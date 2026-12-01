@@ -434,22 +434,181 @@ test('迁移：老格式文件（任务没有 dispatchedBy）读出来补成 nul
 })
 
 test('假设 dispatchedBy 不在迁移前补齐：没有这条迁移的写法会在写盘时被拒（反证用例）', async () => {
-  // 这一条钉的是「迁移必须真的插进 MIGRATIONS」，而不只是 newTask 会写它：
-  // 老文件的完成任务是本插件唯一会**回写**的形态（有人改了个标题就整份重写），
-  // 若迁移没补字段，那次重写会被 assertTeamShape 以「缺 dispatchedBy」拒掉。
+  // 这一条钉的是「补字段这一步不能被删」：老文件的完成任务是本插件唯一会**回写**的
+  // 形态（有人改了个标题就整份重写），若迁移没补字段，那次重写会被 assertTeamShape
+  // 以「缺 dispatchedBy」拒掉。
+  //
+  // 用真实的 newTask 造团队（形状全合法），只把那一项删掉 —— 否则这里拦下它的会是
+  // 「缺的是别的字段」，这条用例就证明不了 dispatchedBy 这件事。
   const root = await writableRoot()
   const team = teamWithLead()
   assert.equal(__addTask(team, { id: 'k_00000001', subject: '旧任务' }).ok, true)
-  delete team.tasks.k_00000001.dispatchedBy // 模拟迁移没补：形状缺字段
+  delete team.tasks.k_00000001.dispatchedBy
+  const before = JSON.parse(JSON.stringify(team))
+
   await assert.rejects(
     writeTeam(root, TEAM, team),
-    (error) => error.code === 'invalid-team' && /tasks\[k_00000001\]: 缺 dispatchedBy/.test(error.reason),
+    (error) => error.code === 'invalid-team' && error.reason === 'tasks[k_00000001]: 缺 dispatchedBy',
   )
+  await assert.rejects(readFile(teamPath(root, TEAM), 'utf8'), (error) => error.code === 'ENOENT', '被拒绝的写不能落盘')
+  assert.deepEqual(team, before, '被拒绝的写也不能改动调用方的对象')
 
   const migrated = migrateTeam(team)
   assert.equal(migrated.tasks.k_00000001.dispatchedBy, null, '迁移把它补上之后才写得回去')
+  assert.deepEqual(team, before, '迁移同样不碰调用方的对象')
   await writeTeam(root, TEAM, migrated)
   assert.equal((await readTeam(root, TEAM)).tasks.k_00000001.dispatchedBy, null)
+})
+
+// ---------------------------------------------------------------------------
+// 迁移不得碰调用方的对象（审查 I-2）
+// ---------------------------------------------------------------------------
+
+/**
+ * 一份 v1 形状、**结构完全合法**的团队，但任务里：
+ * - `k_00000001` 缺 `dispatchedBy`（迁移要补的那一项）；
+ * - `k_00000002` 已是 `null`、`k_00000003` 已有派出人（迁移不该重写）。
+ *
+ * 两份「已有值」钉的是「补字段不是无脑重写」；而整份形状合法（含 `schemaVersion`）
+ * 让 `writeTeam` 的前置校验过关 —— 这样「入参未被改」的断言才是在测迁移，而不是撞在
+ * 一个更高优先级的 `invalid-team` 上。
+ *
+ * 记录里故意带数组字段（`dependencies` / `capabilities`）：浅拷贝下数组与输入共享引用，
+ * `JSON.stringify` 快照能抓到对它们的就地修改。
+ */
+function v1TeamWithTasks() {
+  const task = (id, dispatchedBy) => {
+    const record = {
+      id,
+      parentTaskId: null,
+      subject: `任务 ${id}`,
+      description: '',
+      status: 'pending',
+      assignee: LEAD,
+      dependencies: [],
+      attempt: 0,
+      attemptId: null,
+      handoffId: null,
+      reassigning: false,
+      result: null,
+      failure: null,
+      createdAt: 1_733_011_200_000,
+      updatedAt: 1_733_011_200_000,
+    }
+    if (dispatchedBy !== undefined) record.dispatchedBy = dispatchedBy
+    return record
+  }
+  return {
+    schemaVersion: 1,
+    id: TEAM,
+    name: '旧团队',
+    createdAt: 1_733_011_200_000,
+    workspaceId: 'ws_x',
+    leadId: LEAD,
+    mode: 'admin',
+    phase: 'running',
+    planReview: null,
+    agents: { [LEAD]: newAgent({ id: LEAD, name: 'Lead', capabilities: ['files'], createdAt: BASE_AGENT_CREATED_AT }) },
+    tasks: {
+      k_00000001: task('k_00000001', undefined),
+      k_00000002: task('k_00000002', null),
+      k_00000003: task('k_00000003', MEMBER),
+    },
+    halted: false,
+    haltReason: null,
+  }
+}
+
+test('迁移不动调用方的对象：migrateTeam 前后入参逐字段相同（JSON 快照，含嵌套任务与数组）', () => {
+  const raw = v1TeamWithTasks()
+  assert.equal(subtest(() => assertTeamShape(raw)), 'invalid-team', '前置条件：这份数据确实缺 dispatchedBy')
+  // 快照取的是**结构化的值**，不是引用：比引用只能证明「没被整个替换」，
+  // 证明不了「里面某条任务被就地改写」。
+  const before = JSON.parse(JSON.stringify(raw))
+
+  const migrated = migrateTeam(raw)
+
+  assert.deepEqual(raw, before, '迁移后输入对象必须与之前逐字段相同')
+  assert.equal(Object.hasOwn(raw.tasks.k_00000001, 'dispatchedBy'), false, '缺字段的那条仍缺')
+  assert.notEqual(migrated.tasks, raw.tasks, '迁移结果的任务表必须是另一份对象，不能与入参共享')
+  assert.notEqual(migrated.tasks.k_00000001, raw.tasks.k_00000001, '被补的那条也必须是新对象')
+
+  // 补字段照常生效，且两个「已有值」原样保留 —— 上面那条「入参未被改动」不能靠
+  // 「根本没迁移」换来。
+  assert.equal(migrated.tasks.k_00000001.dispatchedBy, null)
+  assert.equal(migrated.tasks.k_00000002.dispatchedBy, null)
+  assert.equal(migrated.tasks.k_00000003.dispatchedBy, MEMBER)
+  assert.equal(Object.keys(migrated.tasks).length, 3)
+  assert.equal(subtest(() => assertTeamShape(migrated)), 'ok', '迁移结果必须通过形状校验')
+})
+
+test('writeTeam 也不动调用方的对象（它的 JSDoc 承诺「传入的 team 不会被就地修改」）', async () => {
+  // 用**真实 newTask 造的任务**：`writeTeam` 先校验原始对象（缺字段一律拒，见它注释里的
+  // 已知代价），所以这里的目标不是"迁移补好再写"，而是**校验通过之后那次写**同样不碰
+  // 调用方的对象。`dispatchedBy` 已由 newTask 写好，只是值不同（`null` / 字符串），
+  // 迁移对它一条都不改 —— 恰好覆盖「没有任何东西需要补」的常规路径。
+  const root = await writableRoot()
+  const team = teamWithLead()
+  assert.equal(__addAgent(team, { id: MEMBER, name: 'Alice' }).ok, true)
+  assert.equal(__addTask(team, { id: 'k_00000001', subject: '人建的', assignee: MEMBER }).ok, true)
+  assert.equal(__addTask(team, { id: 'k_00000002', subject: 'Lead 派的', assignee: MEMBER, dispatchedBy: LEAD }).ok, true)
+  team.tasks.k_00000002.dependencies = []
+  const before = JSON.parse(JSON.stringify(team))
+
+  await writeTeam(root, TEAM, team)
+
+  assert.deepEqual(team, before, 'writeTeam 之后调用方的对象必须原封不动')
+  const onDisk = JSON.parse(await readFile(teamPath(root, TEAM), 'utf8'))
+  assert.equal(onDisk.tasks.k_00000001.dispatchedBy, null)
+  assert.equal(onDisk.tasks.k_00000002.dispatchedBy, LEAD)
+
+  // 被 `invalid-team` 拒掉的那条路径同样不能碰入参。这条顺带钉住一个事实：`writeTeam`
+  // **先校验、后迁移**，所以一份没有 `schemaVersion` 的 v0 对象到不了 `migrateTeam`
+  // （它会在第 639 行的断言处就抛）—— 也就是说 `writeTeam` 自己不做"自动迁移"。
+  const v0 = { id: TEAM, name: 'v0', leadId: LEAD, agents: {}, tasks: {} }
+  const v0Before = JSON.parse(JSON.stringify(v0))
+  await assert.rejects(
+    writeTeam(root, TEAM, v0),
+    (error) => error.code === 'invalid-team' && /缺字段/.test(error.reason),
+  )
+  assert.deepEqual(v0, v0Before, '被拒绝的写也不能把 schemaVersion 写进入参')
+})
+
+test('迁移不动入参 + 写盘仍会补字段：那条「缺 dispatchedBy 的 v1 形状」走 writeTeam 会被拒（已知代价，钉住它）', async () => {
+  // 两条性质放在一起才不会被误改：
+  //   1. `migrateTeam` 自己不碰入参（上面那三条用例）；
+  //   2. `writeTeam` 校验的是**原始对象**，所以缺字段就是缺字段 —— 它不会替调用方
+  //      偷偷迁移。要写进去必须由调用方先把 `migrateTeam` 的返回值交进来。
+  const root = await writableRoot()
+  const team = v1TeamWithTasks()
+  const before = JSON.parse(JSON.stringify(team))
+
+  await assert.rejects(
+    writeTeam(root, TEAM, team),
+    (error) => error.code === 'invalid-team' && error.reason === 'tasks[k_00000001]: 缺 dispatchedBy',
+  )
+  assert.deepEqual(team, before, '被拒绝的写也不能碰调用方的对象')
+  await assert.rejects(readFile(teamPath(root, TEAM), 'utf8'), (error) => error.code === 'ENOENT')
+
+  // 交迁移后的那份才写得进去，且落盘补好了，而原对象仍然原样。
+  await writeTeam(root, TEAM, migrateTeam(team))
+  const onDisk = JSON.parse(await readFile(teamPath(root, TEAM), 'utf8'))
+  assert.equal(onDisk.tasks.k_00000001.dispatchedBy, null)
+  assert.deepEqual(team, before, '迁移之后原对象仍然原样')
+})
+
+test('迁移的共享引用不会跨调用累积：同一份对象连跑两次，结果一致且入参始终未变', () => {
+  const raw = v1TeamWithTasks()
+  const before = JSON.parse(JSON.stringify(raw))
+
+  const first = migrateTeam(raw)
+  const afterFirst = JSON.parse(JSON.stringify(raw))
+  const second = migrateTeam(raw)
+
+  assert.deepEqual(afterFirst, before)
+  assert.deepEqual(JSON.parse(JSON.stringify(raw)), before, '第二次迁移之后入参仍未变')
+  // 幂等：两次结果逐字节一致（补字段不该因为跑了两遍而变样）。
+  assert.equal(JSON.stringify(second), JSON.stringify(first))
 })
 
 // ---------------------------------------------------------------------------

@@ -184,35 +184,54 @@ const MIGRATIONS = Object.freeze([
 ])
 
 /**
- * 补字段迁移的执行者：给缺 `dispatchedBy` 的任务补 `null`。
+ * 补字段迁移的执行者：给缺 `dispatchedBy` 的任务补 `null`，**返回一份新的任务表**。
  *
- * 为什么这**不是** {@link MIGRATIONS} 里的一步：{@link SCHEMA_VERSION} 只在**结构**
- * 变化时 +1（见它的注释），而加一个恒为 `null` 的可空字段是纯追加 —— 升版本号会让
- * 已落盘的 v1 文件变成「版本高于本插件认识的」，用户升级插件反而打不开自己的团队。
- * 所以它是**幂等的补齐**，对任何版本都跑，只碰真的缺字段的记录。
+ * ## 为什么不升 `schemaVersion`（理由曾经写错过，这里写对的那个）
  *
- * 它改变的是决定「哪些文件读得出来」的判据，所以不要把它当成可有可无的顺手活：
- * `assertTeamShape` 要求每个任务都有 `dispatchedBy`，而没有这一步，所有 v1 之前的
- * 任务都会在下一次回写时被拒（`test/team.test.mjs` 里有反证用例）。
+ * 升版唯一会伤到的是**降级**，不是升级。`migrateTeam` 只在
+ * `rawVersion > SCHEMA_VERSION` 时抛 `schema-too-new`，方向是**新版拒读旧文件**；升到 2
+ * 时已落盘的 v1 文件（1 > 2 为假）照常读、照常迁移，不会被拒。
+ * 真正的风险在另一边：一旦把 `SCHEMA_VERSION` 改成 2，**旧插件**读到这些文件就会以
+ * `schema-too-new` 拒读并转只读 —— 用户的团队列表变成一片「请升级插件」。
+ * 不升版则旧插件完全照常读写：它的 `TASK_KEYS` 不含 `dispatchedBy`，`missingKeys` 只看
+ * 「缺」不看「多」，形状校验也允许未知字段（见 {@link assertTeamShape}），所以它能读、
+ * 能写回，`dispatchedBy` 写回后还在。
+ *
+ * 所以这里选**幂等补齐**：对任何版本的文件都跑一次，只碰真的缺字段的记录。
+ *
+ * ## 它为什么不能省
+ *
+ * `assertTeamShape` 要求每个任务都有 `dispatchedBy`，而没有这一步，所有 v1 之前的任务
+ * 都会在下一次回写时被拒（`test/team.test.mjs` 里有反证用例）。
  *
  * 补 `null` 而不是从别的字段推：v1 的任务**没有记录过**派出人，推不出来 —— 猜一个
  * 或拿 `assignee` 凑一个，会让 `wouldCycle` 沿一条不存在的边判环。
  *
- * **不丢字段、不改已有值**（只 `{ ...task, dispatchedBy: null }` 补缺的那些），也不改
- * 输入对象；`tasks` 不是对象时原样放过，让 {@link assertTeamShape} 去报它该报的错。
+ * ## 它不碰入参
  *
- * @param {Record<string, unknown>} team - 迁移/读取路径上的团队对象（可已被浅拷贝）。
- * @returns {Record<string, unknown>} 同一个对象（就地补齐，链式用）。
+ * 返回**新表**，被补的那条是新记录、没被碰的那些是原记录（迁移只增字段，不必深拷贝
+ * 整棵树）。这一点是硬要求，不是风格：`migrateTeam` 只做一层 `{ ...raw }`，`tasks` 表
+ * 与入参共享引用，所以在这里就地写 `tasks[key] = …` 会**改写调用方的对象** —— 与
+ * {@link migrateTeam} 和 {@link writeTeam} 两处「不改入参」的承诺直接矛盾（审查 I-2 就是
+ * 这么发现的）。
+ *
+ * `tasks` 不是对象时原样放过，让 {@link assertTeamShape} 去报它该报的错。
+ *
+ * @param {Record<string, unknown>} team - 迁移路径上的团队对象（`migrateTeam` 的浅拷贝）。
+ * @returns {Record<string, unknown>} 如果补过东西，是一个新团队对象；否则原样返回。
  */
 function fillMissingDispatchOrigin(team) {
   const tasks = team.tasks
   if (tasks === null || typeof tasks !== 'object' || Array.isArray(tasks)) return team
+  let patched
   for (const [key, task] of Object.entries(tasks)) {
     if (task === null || typeof task !== 'object' || Array.isArray(task)) continue
     if (Object.hasOwn(task, 'dispatchedBy')) continue
-    tasks[key] = { ...task, dispatchedBy: null }
+    patched ??= { ...tasks }
+    patched[key] = { ...task, dispatchedBy: null }
   }
-  return team
+  // 一条都不用补时连表都不复制：常规路径（新文件）保持零分配。
+  return patched === undefined ? team : { ...team, tasks: patched }
 }
 
 /**
@@ -223,13 +242,15 @@ function fillMissingDispatchOrigin(team) {
  *   插件读到 —— 丢掉它们意味着下一次写盘就把它们永久抹掉。
  * - `schemaVersion` 缺失按 0 处理（这是 `SCHEMA_VERSION` 引入前的文件）。
  * - **版本高于本插件认识的，报错**。那时的字段语义我们不知道，猜一个结构比拒绝更危险。
- * - 迁移步骤只增字段、不改已有字段的语义；它们不改输入对象（浅拷贝后再改）。
+ * - **不碰入参**：整个过程只写新对象 —— 顶层是新对象，`tasks` 表在需要补字段时也是新
+ *   对象，被补的记录同样是新记录。共享引用的只有「不会去写」的那些（`agents`、
+ *   未补的任务记录），因此入参逐字段保持原样（`test/team.test.mjs` 用 JSON 快照钉住）。
  * - 迁移链之外还有一步**补字段**（{@link fillMissingDispatchOrigin}），它跑在任何版本
  *   的文件上：`dispatchedBy` 这类纯追加的可空字段靠它补齐，而不是靠升
- *   `schemaVersion`。
+ *   `schemaVersion`（为什么不能升版、升版伤的是降级，见那一节的长注释）。
  *
  * @param {unknown} raw - `JSON.parse` 的结果。
- * @returns {Record<string, unknown>} 迁移后的对象（新对象，不是 `raw` 本身）。
+ * @returns {Record<string, unknown>} 迁移后的对象（新对象；`raw` 及其成员不被修改）。
  * @throws `raw` 不是普通对象、`schemaVersion` 不合法（{@link INVALID_TEAM}），
  *   或版本高于 {@link SCHEMA_VERSION}（{@link SCHEMA_TOO_NEW}）时。
  */
@@ -586,9 +607,19 @@ export async function readTeam(root, teamId, options = {}) {
  * **先在 `mutateTeam` 事务里改名册，成功后**再追加对应事件。
  *
  * 落盘前跑 {@link assertTeamShape}：缺字段的对象会抛 `invalid-team`，而不是写出一份
- * 「看起来成功、下一次读到就少了几个字段」的文件。
+ * 「看起来成功、下一次读到就少了几个字段」的文件。校验看的是**调用方给的这份**，不先
+ * 迁移 —— 迁移只补 `dispatchedBy` 这类可空字段，若先迁移再校验，一份只缺这一项的对象
+ * 就会被悄悄「修好」后写下，而 `test/team.test.mjs` 的反证用例要的正是「没迁移就写不
+ * 进去」这个可见的拒绝。
  *
- * 传入的 `team` 不会被就地修改：`migrateTeam` 与 `JSON.stringify` 都作用在拷贝上。
+ * ⚠️ 这条顺序的已知代价：一个**只缺 `schemaVersion`** 的 v0 形状对象会被 `invalid-team`
+ * 拒掉，哪怕其余字段齐全（以前 `mutateTeam` 从磁盘读到 v0 文件后也写不回去）。要不要
+ * 让它自动迁移是产品决定，不在这里顺手改 —— 现在没有写 v0 文件的代码路径（唯一会写的
+ * 是本模块，它总是带 `schemaVersion`），所以这只影响手工造 v0 文件的场景。
+ *
+ * 传入的 `team` 不会被就地修改：`migrateTeam` 与 `JSON.stringify` 都作用在拷贝上
+ * （`migrateTeam` 连它补字段时改的那层任务表都会换成新对象，见那里的注释）。
+ * 这句是**契约**，不是描述 —— `test/team.test.mjs` 用 JSON 快照逐字段钉住。
  *
  * 直接调用它是「整份替换」，不会读回来合并。要在现有名册上改东西请用
  * {@link mutateTeam}（它负责加锁与读-改-写）。
@@ -617,6 +648,7 @@ export async function writeTeam(root, teamId, team) {
     )
   }
 
+  // 迁移只作用于拷贝（`migrateTeam` 不碰入参，见那里的注释），落盘的是这份。
   const payload = { ...migrateTeam(team), id: teamId }
   // 父目录只在真的要写的时候建：`teams/` 不存在时上面的 `isHeld` 已经决定了结果，
   // 不该由一次失败的写留下一串空目录。
