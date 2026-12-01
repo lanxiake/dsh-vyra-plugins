@@ -5,12 +5,18 @@
 // so CI and a normal `node --test test/*.mjs` never read or start a Host.
 //
 // With DSH_PROBE=1 a probe calls `runProbe(id, fn)`:
-//   fn({ host, label })  host = live Host booted from the installed packages
-//                        (bootHost in _tooling/host-boot.mjs)
+//   fn({ host, modules, label })  host = live Host booted from the installed
+//                                 packages (see _tooling/host-boot.mjs)
 //   the returned object is printed as one `{ "<id>": {...} }` JSON line.
-//   Returning `{ unavailable: reason }` (or throwing a `ProbeUnavailable`) is
-//   the honest answer when the Host cannot provide the capability: nothing is
-//   ever reported as a pass that was not measured.
+//   `{ unavailable: reason }` is the honest answer when the Host cannot provide
+//   the capability: nothing is reported as a pass that was not measured.
+//
+// NOTE ON THE INTERFACE (a deliberate deviation from the task brief, which
+// sketched `runProbe(ctx, fn)` / `runProbe(profileName, fn)`): there is no
+// profile to hand a probe. The Host is booted from the installed app.asar
+// package set, so the first argument would always be the same synthetic ctx;
+// the probe id is what callers actually need, so the signature is
+// `runProbe(id, fn)`. See the report §5.
 import { ProbeUnavailable } from './_tooling/probe-errors.mjs';
 
 export { ProbeUnavailable };
@@ -21,7 +27,7 @@ export function printProbe(id, value) {
 }
 
 /**
- * @param {string} id
+ * @param {string} id probe id, e.g. 't1'
  * @param {(ctx: { host: object, modules: object, label: (name: string, value: unknown) => void }) => Promise<unknown>} fn
  */
 export async function runProbe(id, fn) {
@@ -37,6 +43,7 @@ export async function runProbe(id, fn) {
 
   let host;
   try {
+    // Process-wide singleton: the extracted package tree is built once.
     const packages = await boot.preparePackages(located.asar);
     host = await boot.bootHost(packages);
   } catch (error) {
@@ -56,6 +63,7 @@ export async function runProbe(id, fn) {
     }
     throw error;
   } finally {
+    // Tears down every Agent it created, then the fibers, then the workdir.
     await host.dispose();
   }
 }

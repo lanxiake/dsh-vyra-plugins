@@ -1,10 +1,15 @@
-// T-4 — what does `tools.restrict({ deny })` do with
-//   (a) a tool registered in the SAME agent scope (a scope-local name),
-//   (b) a name that was never registered, and
-//   (c) a global tool that exists but is hidden from this scope?
+// T-4 — what does `tools.restrict({ deny })` accept?
 //
-// Measured on a real Host boot by driving the live `tools` service from the
-// agent's own scoped context, exactly as a plugin would in `setup`.
+// Two cases, each on its OWN agent scope and each against the SAME set of
+// registered global tools, so the only variable is the name being denied:
+//   (a) a name registered inside that agent's scope (scope-local),
+//   (b) a name that was never registered anywhere.
+// Both land in the same validation path: a deny list containing ANY name that
+// does not resolve to a global tool throws for the WHOLE call. This is not
+// evidence of a special "scope-local" rule.
+//
+// `restrictableNames` from `tools.view(scope)` is printed as the criterion the
+// Host itself uses.
 import { test } from 'node:test';
 
 if (!process.env.DSH_PROBE) process.exit(0);
@@ -35,43 +40,54 @@ const attempt = (fn) => {
 const visibleNames = (agentCtx) => {
   const view = agentCtx.tools.view?.(agentCtx);
   if (view?.tools instanceof Map) return [...view.tools.keys()].sort();
-  const schemas = agentCtx.tools.schemas?.() ?? [];
-  return schemas.map((tool) => tool?.name).filter(Boolean).sort();
+  return (agentCtx.tools.schemas?.() ?? []).map((tool) => tool?.name).filter(Boolean).sort();
 };
+
+const restrictableNames = (agentCtx) => {
+  const names = agentCtx.tools.view?.(agentCtx)?.restrictableNames;
+  return names ? [...names].sort() : null;
+};
+
+/** One agent scope, one deny call, one recorded outcome. */
+async function caseRun(host, { label, denyName, alsoRegister }) {
+  const adapter = boot.registerFakeAdapter(host, { provider: `probe-t4-${label}` });
+  const observed = {};
+  await boot.createAgent(host, {
+    agentOptions: { provider: adapter.provider, model: adapter.model },
+    setup: (agentCtx) => {
+      if (alsoRegister) agentCtx.tools.register(toolDefinition(alsoRegister));
+      observed.scopeLocal = alsoRegister ? [alsoRegister] : [];
+      observed.restrictableNames = restrictableNames(agentCtx);
+      observed.visibleBefore = visibleNames(agentCtx);
+      observed.result = attempt(() => agentCtx.tools.restrict({ deny: [denyName] }));
+      observed.visibleAfter = visibleNames(agentCtx);
+    },
+  });
+  return {
+    label,
+    denyName,
+    scopeLocalTool: alsoRegister ?? null,
+    restrictableNames: observed.restrictableNames,
+    visibleBefore: observed.visibleBefore,
+    visibleAfter: observed.visibleAfter,
+    threw: observed.result?.threw ?? null,
+    message: observed.result?.message ?? null,
+  };
+}
 
 await test('t4 restrict scope', async () => {
   return runProbe('t4', async ({ host }) => {
-    const adapter = boot.registerFakeAdapter(host);
-    // One real global tool so "exists globally" can be distinguished from
-    // "exists nowhere".
+    // Identical global baseline for both cases.
     host.services.tools.register(toolDefinition('probe_global'));
-    const observed = {};
-    const handle = await boot.createAgent(host, {
-      agentOptions: { provider: adapter.provider, model: adapter.model },
-      setup: (agentCtx) => {
-        agentCtx.tools.register(toolDefinition('probe_local'));
-        observed.before = visibleNames(agentCtx);
-        // (a) deny a name registered in this very scope
-        observed.denyScoped = attempt(() => agentCtx.tools.restrict({ deny: ['probe_local'] }));
-        // (b) deny a name that was never registered anywhere
-        observed.denyUnknown = attempt(() => agentCtx.tools.restrict({ deny: ['probe_never_registered'] }));
-        // (c) deny a global tool that exists and is visible here
-        observed.denyGlobal = attempt(() => agentCtx.tools.restrict({ deny: ['probe_global'] }));
-        observed.after = visibleNames(agentCtx);
-      },
-    });
-    await handle.dispose();
+
+    const scoped = await caseRun(host, { label: 'scoped', denyName: 'probe_local', alsoRegister: 'probe_local' });
+    const unknown = await caseRun(host, { label: 'unknown', denyName: 'probe_never_registered' });
+    const global = await caseRun(host, { label: 'global', denyName: 'probe_global' });
+
     return {
-      visibleBefore: observed.before ?? null,
-      visibleAfter: observed.after ?? null,
-      denyScopedThrows: observed.denyScoped?.threw ?? null,
-      denyUnknownThrows: observed.denyUnknown?.threw ?? null,
-      denyGlobalThrows: observed.denyGlobal?.threw ?? null,
-      messages: {
-        denyScoped: observed.denyScoped?.message ?? null,
-        denyUnknown: observed.denyUnknown?.message ?? null,
-        denyGlobal: observed.denyGlobal?.message ?? null,
-      },
+      anyUnresolvableNameFailsWholeBatch: scoped.threw === true && unknown.threw === true,
+      resolvableGlobalNameSucceeds: global.threw === false,
+      cases: { scoped, unknown, global },
     };
   });
 });

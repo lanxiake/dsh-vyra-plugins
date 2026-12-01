@@ -55,7 +55,9 @@ await test('t6 route auth', async () => {
       if (has) {
         try {
           rejection = gate.requestRejection(anonymousRequest());
-          rejectsAnon = rejection !== undefined;
+          // The method returns an HTTP status code (or undefined); only an
+          // actual 4xx/5xx counts as "rejected".
+          rejectsAnon = typeof rejection === 'number' && rejection >= 400;
         } catch (error) {
           rejection = { threw: String(error?.message ?? error).slice(0, 200) };
           rejectsAnon = null;

@@ -1,116 +1,123 @@
-// Boot the real DSH Host inside the current Node process, using ONLY the
-// package sources the installed DeepSeek Harness ships.
+// Boot the real DSH Host inside the current Node process from the package
+// sources the installed DeepSeek Harness ships.
 //
 // Why this shape:
-//   * The Electron app.asar keeps every Host package (0.2.2-rc.5) as ordinary
-//     JS; reading it out into a node_modules-shaped tree lets Node resolve the
-//     packages exactly as the running app does, with no second copy of cordis
-//     (a duplicate cordis would break `ctx.get()` across package boundaries).
-//   * The archive's bodies do not sit at the offset the asar spec suggests —
-//     they are shifted by a constant 3 bytes vs a naive base — so the reader
-//     DERIVES the body base by matching one entry against the archive's own
-//     `integrity.hash`. A build whose hashes do not match is treated as
-//     unreadable rather than silently yielding mangled sources.
+//   * The Host packages live ONLY inside `resources/app.asar` on this machine
+//     (no importable `@deepseek-ai/*` tree exists in the profile, the runtime
+//     dir or the pnpm store). They are read out read-only into a
+//     node_modules-shaped tree so Node resolves them exactly as the app does,
+//     with a single cordis instance.
+//   * asar parsing lives in `_tooling/asar-reader.mjs` — one implementation,
+//     shared with nothing else.
 //   * Probes never touch a live Host or a real account: the model is a local
-//     `LlmAdapter` that answers with a fixed string, and the workdir is a
-//     throw-away temp directory.
+//     `LlmAdapter` answering a fixed string and the workdir is a temp dir.
 //
-// Nothing is written outside `<tmp>/dsh-probe-runtime-*`.
-import { createHash } from 'node:crypto';
-import { cpSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readSync, writeFileSync } from 'node:fs';
+// Cleanup: the extracted runtime tree is a process-wide singleton and both it
+// and every workdir are removed by `host.dispose()` and by an `exit` hook.
+// Set DSH_PROBE_KEEP_TMP=1 to keep them for inspection.
+import {
+  cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync,
+} from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-// ---------------------------------------------------------------------------
-// asar
-// ---------------------------------------------------------------------------
-function readAt(fd, size, position) {
-  const buf = Buffer.alloc(size);
-  let got = 0;
-  while (got < size) {
-    const read = readSync(fd, buf, got, size - got, position + got);
-    if (read <= 0) break;
-    got += read;
+import { asarEntry, readAsarDirectory, readAsarEntry } from './asar-reader.mjs';
+
+export { readAsarDirectory };
+
+const KEEP_TMP = process.env.DSH_PROBE_KEEP_TMP === '1';
+const created = new Set();
+let exitHookInstalled = false;
+
+function track(path) {
+  created.add(path);
+  if (!exitHookInstalled) {
+    exitHookInstalled = true;
+    process.on('exit', () => {
+      if (KEEP_TMP) return;
+      for (const entry of created) removeTree(entry);
+      created.clear();
+    });
   }
-  if (got !== size) throw new Error(`asar: short read ${got}/${size} at ${position}`);
-  return buf;
+  return path;
 }
 
-function findBaseShift(fd, tree, naiveBase) {
-  const samples = [];
-  const walk = (node) => {
-    if (samples.length >= 4) return;
-    for (const child of Object.values(node.files ?? {})) {
-      if (samples.length >= 4) return;
-      if (child.files) { walk(child); continue; }
-      if (child.unpacked || !child.integrity?.hash || child.size < 64) continue;
-      if (typeof child.offset !== 'string' && typeof child.offset !== 'number') continue;
-      samples.push(child);
+/**
+ * Remove a temp tree. Node cannot always delete a recursive tree from an `exit`
+ * hook (libuv is already tearing down), so retry with timeouts; whatever is
+ * left is empty directories, which the next run sweeps away.
+ */
+function removeTree(path) {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      rmSync(path, { recursive: true, force: true, maxRetries: 3, retryDelay: 20 });
+      return true;
+    } catch {
+      // retry
     }
-  };
-  walk(tree);
-  if (!samples.length) return -1;
-  for (let shift = 0; shift <= 8; shift += 1) {
-    let ok = 0;
-    for (const entry of samples) {
-      const buf = Buffer.alloc(entry.size);
-      readSync(fd, buf, 0, entry.size, naiveBase + shift + Number(entry.offset));
-      if (createHash('sha256').update(buf).digest('hex') === entry.integrity.hash) ok += 1;
-    }
-    if (ok === samples.length) return shift;
   }
-  return -1;
+  return false;
 }
 
-/** Parse the directory header of an asar and derive its body base. */
-export function readAsarDirectory(file) {
-  const fd = openSync(file, 'r');
+/** Remove leftover empty temp trees from earlier runs (never touches files). */
+export function sweepStaleTemp(prefix = 'dsh-probe-') {
+  if (KEEP_TMP) return 0;
+  let removed = 0;
   try {
-    const head = readAt(fd, 64, 0);
-    const pickleSize = head.readUInt32LE(0);
-    const candidates = [{ jsonStart: 8 + pickleSize, jsonSize: head.readUInt32LE(4) - 4 }];
-    for (let offset = 12; offset <= 32; offset += 4) {
-      if (head[offset] !== 0x7b) continue;
-      candidates.push({ jsonStart: offset, jsonSize: head.readUInt32LE(offset - 4) });
-      candidates.push({ jsonStart: offset, jsonSize: head.readUInt32LE(offset - 8) });
-    }
-    for (const candidate of candidates) {
-      if (!(candidate.jsonSize > 8 && candidate.jsonSize < 64 * 1024 * 1024)) continue;
-      let tree;
+    for (const name of readdirSync(tmpdir())) {
+      if (!name.startsWith(prefix)) continue;
+      const path = join(tmpdir(), name);
+      // Only sweep trees this module owns and that carry no files.
+      if (created.has(path)) continue;
       try {
-        tree = JSON.parse(readAt(fd, candidate.jsonSize, candidate.jsonStart).toString('utf8'));
+        if (!statSync(path).isDirectory()) continue;
+        if (!isEmptyTree(path)) continue;
+        removeTree(path);
+        removed += 1;
       } catch {
-        continue;
+        // a directory we cannot inspect is not ours to delete
       }
-      if (!tree?.files) continue;
-      const naiveBase = candidate.jsonStart + candidate.jsonSize;
-      const baseShift = findBaseShift(fd, tree, naiveBase);
-      return { tree, jsonStart: candidate.jsonStart, jsonSize: candidate.jsonSize, baseShift, base: naiveBase + baseShift };
     }
-    throw new Error('asar: no readable directory header');
-  } finally {
-    closeSync(fd);
+  } catch {
+    // sweeping is best effort
   }
+  return removed;
 }
 
-export function asarEntry(tree, innerPath) {
-  return innerPath.split('/').filter(Boolean)
-    .reduce((node, part) => (node?.files?.[part] ?? null), tree);
+/** True when `dir` holds no files anywhere below it. */
+function isEmptyTree(dir) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (!isEmptyTree(path)) return false;
+    } else if (entry.isFile() || entry.isSymbolicLink()) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** Remove one tracked temp directory now (no-op under DSH_PROBE_KEEP_TMP=1). */
+export function releasePath(path) {
+  created.delete(path);
+  if (KEEP_TMP) return;
+  removeTree(path);
 }
 
 // ---------------------------------------------------------------------------
 // materialize
 // ---------------------------------------------------------------------------
 /**
- * Extract every package body under `dsh/node_modules` from an asar into
- * `<outDir>/<pkg>` and verify each body against its integrity hash.
- * A no-shift archive is the only one accepted (baseShift must be >= 0).
+ * Extract every body under `dsh/node_modules` from the asar into `outDir`
+ * (a node_modules-shaped directory), verifying each against its integrity hash.
  */
 export function materializeHost(asarPath, outDir) {
   const { tree, base, baseShift } = readAsarDirectory(asarPath);
-  if (baseShift < 0) throw new Error('asar: entry bodies do not match their integrity hashes; refusing to use them');
+  if (baseShift < 0) {
+    throw new Error('asar: entry bodies do not match their integrity hashes; refusing to use them');
+  }
   const top = asarEntry(tree, 'dsh/node_modules');
   if (!top?.files) throw new Error('asar: dsh/node_modules not found');
   let written = 0;
@@ -118,18 +125,7 @@ export function materializeHost(asarPath, outDir) {
     for (const [name, child] of Object.entries(node.files)) {
       if (child.files) { copy(child, `${rel}/${name}`, join(dir, name)); continue; }
       if (child.unpacked) continue;
-      const entry = asarEntry(tree, `${rel}/${name}`);
-      const fd = openSync(asarPath, 'r');
-      let bytes;
-      try {
-        bytes = readAt(fd, entry.size, base + Number(entry.offset));
-      } finally {
-        closeSync(fd);
-      }
-      const digest = createHash('sha256').update(bytes).digest('hex');
-      if (entry.integrity?.hash && digest !== entry.integrity.hash) {
-        throw new Error(`asar: ${rel}/${name} fails its integrity hash`);
-      }
+      const bytes = readAsarEntry(asarPath, tree, base, `${rel}/${name}`);
       mkdirSync(dirname(join(dir, name)), { recursive: true });
       writeFileSync(join(dir, name), bytes);
       written += 1;
@@ -146,76 +142,84 @@ export function materializeHost(asarPath, outDir) {
   return { written, baseShift };
 }
 
+let packagesPromise = null;
+
 /**
- * Materialize an asar into a node_modules-shaped tree once per process and
- * return that directory (which contains `@deepseek-ai/`).
+ * Materialize the Host packages ONCE per process and return the directory that
+ * contains `@deepseek-ai/`. Repeat calls reuse the same tree — probing six
+ * probes must not extract six copies.
  */
-export async function preparePackages(asarPath) {
-  // The tree must be a node_modules-shaped directory for Node's resolver.
-  const out = join(mkdtempSync(join(tmpdir(), 'dsh-probe-runtime-')), 'node_modules');
-  mkdirSync(out, { recursive: true });
-  const unpacked = join(dirname(dirname(asarPath)), 'app.asar.unpacked');
-  materializeHost(asarPath, out);
-  // Native-only files live outside the archive; overlay them when present.
-  if (existsSync(unpacked)) cpSync(unpacked, out, { recursive: true, force: true });
-  return out;
+export function preparePackages(asarPath) {
+  if (packagesPromise) return packagesPromise;
+  packagesPromise = (async () => {
+    sweepStaleTemp();
+    // The tree must itself be named node_modules for Node's resolver. The
+    // tracked path is the mkdtemp root so removing it removes everything.
+    const root = track(mkdtempSync(join(tmpdir(), 'dsh-probe-runtime-')));
+    const out = join(root, 'node_modules');
+    mkdirSync(out, { recursive: true });
+    const unpacked = join(dirname(dirname(asarPath)), 'app.asar.unpacked');
+    materializeHost(asarPath, out);
+    // Native-only files live outside the archive; overlay them when present.
+    if (existsSync(unpacked)) cpSync(unpacked, out, { recursive: true, force: true });
+    return out;
+  })();
+  return packagesPromise;
 }
 
 // ---------------------------------------------------------------------------
 // boot
 // ---------------------------------------------------------------------------
 const BOOT_ORDER = [
-  '@deepseek-ai/dsh-session',
-  '@deepseek-ai/dsh-session-projection',
-  '@deepseek-ai/dsh-system-prompt',
-  '@deepseek-ai/dsh-llm',
-  '@deepseek-ai/dsh-tools',
-  '@deepseek-ai/dsh-tool-executor-native',
-  '@deepseek-ai/dsh-agent',
-  '@deepseek-ai/dsh-agent-loop',
-  // Loaded for their `apply` export only: T-6 boots `dsh-client-connection`
-  // itself on a separate Context so its auth fence can be exercised alone.
-  '@deepseek-ai/dsh-client-connection',
+  'dsh-session',
+  'dsh-session-projection',
+  'dsh-system-prompt',
+  'dsh-llm',
+  'dsh-tools',
+  'dsh-tool-executor-native',
+  'dsh-agent',
+  'dsh-agent-loop',
+  // Loaded for its `apply` export only: T-6 boots `dsh-client-connection` on
+  // its own Context so the auth fence can be exercised alone.
+  'dsh-client-connection',
 ];
 
+const short = (name) => name.replace(/^@deepseek-ai\//, '');
+
+/** A plugin module may export the plugin itself or as `default`. */
 const pluginOf = (mod) => (typeof mod.default === 'function' && typeof mod.default.apply === 'function'
   ? mod.default
-  : (typeof mod.apply === 'function' ? mod : mod.default));
+  : (typeof mod.apply === 'function' ? mod : null));
 
 /**
  * Boot the Host services the probes need.
  * @param {string} packagesDir directory that contains `@deepseek-ai/`
- * @returns {Promise<{ ctx, modules, services, workdir, dispose }>}
  */
 export async function bootHost(packagesDir) {
   const req = createRequire(join(packagesDir, 'noop.cjs'));
-  const load = (name) => import(pathToFileURL(req.resolve(name)).href);
-  const modules = {};
-  modules.cordis = await load('@deepseek-ai/cordis');
+  const load = (name) => import(pathToFileURL(req.resolve(`@deepseek-ai/${name}`)).href);
+  const modules = { cordis: await load('cordis') };
   const { Context } = modules.cordis;
-  // `boot.modules` is keyed by short id (`cordis`, `dsh-agent`, ...).
-  const short = (name) => name.replace(/^@deepseek-ai\//, '');
-  modules.byPackage = modules;
   const ctx = new Context();
   const fibers = [];
+  const handles = [];
+
   for (const name of BOOT_ORDER) {
     const mod = await load(name);
     modules[short(name)] = mod;
-    modules[name] = mod;
-    // dsh-client-connection is loaded for its `apply` export only (T-6 boots
-    // it on its own Context); it has no default plugin here.
     const plugin = pluginOf(mod);
-    if (typeof plugin !== 'function' && typeof plugin?.apply !== 'function') continue;
+    if (!plugin) continue;
     const fiber = ctx.plugin(plugin, {});
     fibers.push(fiber);
     await fiber.await();
   }
-  const workdir = mkdtempSync(join(tmpdir(), 'dsh-probe-work-'));
+
+  const workdir = track(mkdtempSync(join(tmpdir(), 'dsh-probe-work-')));
+
   return {
     ctx,
     modules,
     workdir,
-    llm: modules['dsh-llm'],
     services: {
       sessions: ctx.get('sessions'),
       systemPrompt: ctx.get('systemPrompt'),
@@ -223,8 +227,18 @@ export async function bootHost(packagesDir) {
       agents: ctx.get('agents'),
       llm: ctx.get('llm'),
     },
+    /** Agents created through `createAgent`, torn down before the fibers. */
+    handles,
     async dispose() {
+      for (const handle of handles.splice(0)) {
+        try {
+          await handle.dispose?.();
+        } catch {
+          // a probe that already failed must still release everything else
+        }
+      }
       for (const fiber of fibers.reverse()) await fiber.dispose();
+      releasePath(workdir);
     },
   };
 }
@@ -234,9 +248,9 @@ export async function bootHost(packagesDir) {
  * with `text`. No network, no credentials.
  */
 export function registerFakeAdapter(host, { provider = 'probe', text = 'pong' } = {}) {
-  const { llm } = host;
+  const { LlmAdapter } = host.modules['dsh-llm'];
   const requests = [];
-  class ProbeAdapter extends llm.LlmAdapter {
+  class ProbeAdapter extends LlmAdapter {
     async prepareCall(providerId, model) {
       return { model: { provider: providerId, id: model, name: model }, stream: (options) => this.stream(options) };
     }
@@ -250,23 +264,28 @@ export function registerFakeAdapter(host, { provider = 'probe', text = 'pong' } 
   return { provider, model: `${provider}-model`, requests };
 }
 
-/** Create an Agent in the Host with the given setup callback. */
+/** Create an Agent in the Host; `host.dispose()` tears it down. */
 export async function createAgent(host, { workdir, agentOptions, setup }) {
   const handle = await host.services.agents.create({
     meta: { cwd: workdir ?? host.workdir },
     agentOptions,
     ...(setup ? { setup } : {}),
   });
+  host.handles.push(handle);
   return handle;
 }
 
 /**
- * A user message with a caller-chosen `source`. The probes build it from the
- * Host's own `createUserMessage` when the Host exports one, so the message
- * shape is never guessed here.
+ * A user message with a caller-chosen `source`, built by the Host's own
+ * `createUserMessage` so the shape is never guessed here. Note that this
+ * factory mints the `id` itself (a fresh uuid unless the caller supplies one).
  */
-export function userMessage(host, text, source) {
+export function userMessage(host, text, source, id) {
   const factory = host.modules['dsh-llm']?.createUserMessage;
-  if (typeof factory === 'function') return factory({ content: [{ type: 'text', text }], source });
-  return { id: `probe-${Math.random().toString(16).slice(2)}`, role: 'user', content: [{ type: 'text', text }], source };
+  const input = { content: [{ type: 'text', text }], source, ...(id ? { id } : {}) };
+  if (typeof factory === 'function') return factory(input);
+  return { id: id ?? `probe-${Math.random().toString(16).slice(2)}`, role: 'user', content: [{ type: 'text', text }], source };
 }
+
+/** Let the Host settle its own async work (session append, projections). */
+export const settle = () => new Promise((done) => setTimeout(done, 0));

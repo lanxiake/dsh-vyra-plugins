@@ -1,9 +1,18 @@
-﻿// T-1 — does `agent.followup(msg, { idempotencyKey })` deduplicate?
+// T-1 — does `agent.followup` support an idempotency key?
 //
-// Measured on a real Host boot: send the same key twice, let the turn finish,
-// then count `user/message` events whose `source.idempotencyKey` is that key.
-// 1 = the key deduplicates; 2 = it does not (spec §5.3 takes the degraded
-// "reconcile by scanning events for the key" branch).
+// What the Host actually does (verified against the sources below, see
+// README "What T-1 established"):
+//   • `followup(message: UserMessage): void`
+//       dsh-agent/src/runtime-types.ts:252
+//   • `followup(input) { this.send(input, 'next-turn', true) }`
+//       dsh-agent-loop/lib/index.js:579 — a second argument is DISCARDED
+//   • de-duplication happens only in the inbox and keys on `message.id`:
+//       `if (ids.has(message.id)) throw new Error(...)`  lib/index.js:43
+//     and `createUserMessage` mints a fresh uuid per call.
+//
+// So the probe reports the CONTRACT, then sends the same key twice with two
+// DIFFERENT ids and reports what the Host did with them. Nothing here is a
+// pass/fail judgement: `idempotencySupported: false` is the correct answer.
 import { test } from 'node:test';
 
 if (!process.env.DSH_PROBE) process.exit(0);
@@ -11,26 +20,84 @@ if (!process.env.DSH_PROBE) process.exit(0);
 const { runProbe } = await import('./harness.mjs');
 const boot = await import('./_tooling/host-boot.mjs');
 
+const KEY = 'probe-t1-key';
+
+/** Instrumented run: same key twice. `adapterFrom` lets the caller pass the
+ * adapter whose call count should be read (one adapter = one Provider route). */
+async function sameKeyFreshIds(host) {
+  const adapter = boot.registerFakeAdapter(host, { provider: 'probe-t1a' });
+  const handle = await boot.createAgent(host, { agentOptions: { provider: adapter.provider, model: adapter.model } });
+  const events = [];
+  const off = host.ctx.on('agent/inbox/spliced', (payload) => events.push(payload));
+  const message = () => boot.userMessage(host, 'ping', { kind: 'probe', idempotencyKey: KEY });
+
+  const first = message();
+  const second = message();
+  handle.agent.followup(first, { idempotencyKey: KEY });
+  handle.agent.followup(second, { idempotencyKey: KEY });
+  await handle.agent.whenIdle();
+  await boot.settle();
+  off?.();
+
+  const recorded = handle.agent.session.snapshotEvents();
+  const withKey = recorded.filter((event) => event.type === 'user/message'
+    && event.data?.source?.idempotencyKey === KEY);
+  return {
+    run: 'same key, fresh id per send',
+    idsDistinct: first.id !== second.id,
+    userMessages: withKey.length,
+    adapterCalls: adapter.requests.length,
+    eventTypes: recorded.map((event) => event.type),
+    turnStarts: recorded.filter((event) => event.type === 'turn/start').length,
+    inboxInserted: events.map((payload) => payload?.inserted?.length ?? null),
+    inboxIds: events.flatMap((payload) => (payload?.inserted ?? []).map((entry) => entry?.id)),
+  };
+}
+
+/** Control: the same key with the SAME id twice, to show what actually dedups. */
+async function sameKeySameId(host) {
+  const adapter = boot.registerFakeAdapter(host, { provider: 'probe-t1b' });
+  const handle = await boot.createAgent(host, { agentOptions: { provider: adapter.provider, model: adapter.model } });
+  const message = (id) => boot.userMessage(host, 'ping', { kind: 'probe', idempotencyKey: KEY }, id);
+  handle.agent.followup(message('probe-t1-fixed-id'));
+  let replay;
+  try {
+    handle.agent.followup(message('probe-t1-fixed-id'));
+    replay = { threw: false };
+  } catch (error) {
+    replay = { threw: true, message: String(error?.message ?? error) };
+  }
+  await handle.agent.whenIdle();
+  await boot.settle();
+  const recorded = handle.agent.session.snapshotEvents();
+  return {
+    run: 'same key, same id',
+    replay,
+    userMessages: recorded.filter((event) => event.type === 'user/message'
+      && event.data?.source?.idempotencyKey === KEY).length,
+    adapterCalls: adapter.requests.length,
+  };
+}
+
 await test('t1 followup idempotency', async () => {
-  const result = await runProbe('t1', async ({ host }) => {
-    const adapter = boot.registerFakeAdapter(host);
-    const handle = await boot.createAgent(host, { agentOptions: { provider: adapter.provider, model: adapter.model } });
-    const key = 'probe-t1-key';
-    const message = () => boot.userMessage(host, 'ping', { kind: 'probe', idempotencyKey: key });
-    handle.agent.followup(message(), { idempotencyKey: key });
-    handle.agent.followup(message(), { idempotencyKey: key });
-    await handle.agent.whenIdle();
-    await host.services.sessions.flush?.(handle.agent.session);
-    const users = handle.agent.session.snapshotEvents()
-      .filter((event) => event.type === 'user/message')
-      .filter((event) => event.data?.source?.idempotencyKey === key);
-    const value = {
-      delivered: users.length,
-      deduplicated: users.length === 1,
-      adapterCalls: adapter.requests.length,
+  return runProbe('t1', async ({ host }) => {
+    // The first Agent exists to read the live `followup` arity; the traced run
+    // then creates its own Agent so its event trace and adapter calls are its own.
+    const probeAdapter = boot.registerFakeAdapter(host, { provider: 'probe-t1meta' });
+    const handle = await boot.createAgent(host, {
+      agentOptions: { provider: probeAdapter.provider, model: probeAdapter.model },
+    });
+    const followupArity = handle.agent.followup.length;
+    const signature = 'followup(message: UserMessage)';
+
+    const delivered = await sameKeyFreshIds(host);
+    const control = await sameKeySameId(host);
+
+    return {
+      idempotencySupported: false,
+      followupArity,
+      signature,
+      evidence: { delivered, control },
     };
-    await handle.dispose();
-    return value;
   });
-  return result;
 });
