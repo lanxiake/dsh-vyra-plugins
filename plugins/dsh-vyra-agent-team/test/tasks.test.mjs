@@ -27,7 +27,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import { TERMINAL_TASK_STATUS, TASK_STATUS, VISUAL_TASK_STATE } from '../lib/constants.js'
-import { newTask } from '../lib/state/team.js'
+import { assertTeamShape, newTask } from '../lib/state/team.js'
 import {
   TRANSITIONS,
   ownedOpenTask,
@@ -357,15 +357,55 @@ test('已被别人 claimed / in_progress 的不给；只有 pending 才是候选
   }
 })
 
-test('Review Focus #3：同一个 Agent 连问两次拿到的是同一条 —— 派单事务一旦落盘，第二次就看不见它', () => {
-  // 真实调度里第二单看到的是已 claimed 的副本；这里用"就地改成 claimed"复现那一步，
-  // 断言的是 pickTask 绝不返回 has-owner 的 claimed 任务。
+test('同一份 team、只有一条任务时：把它标成 claimed 之后 pickTask 不再给 —— 但这**不是**通用保证', () => {
+  // 标题写的是本用例真正证明的东西：单一候选 + 已标 claimed 才会让第二次为 null。
+  // 有两条候选时 pickTask 会给出**另一条**（见下面"连调两次会双派"那条）。真正的
+  // 单派保证来自 ownedOpenTask，不是 pickTask。
   const team = teamOf([task('k_00000001')])
   const first = pickTask(team, 'a_alice')
   assert.equal(first?.id, 'k_00000001')
   first.status = 'claimed'
   first.assignee = 'a_alice'
-  assert.equal(pickTask(team, 'a_alice'), null, '已被我 claimed 的任务不能再派给我')
+  assert.equal(pickTask(team, 'a_alice'), null, '唯一候选已被 claimed，于是没有可派的')
+})
+
+test('M-1（审查）：pickTask 单独连调两次会**双派** —— 两条候选时第二次给另一条', () => {
+  // 这条把陷阱写成断言而不是注释：pickTask 是纯选择器，不锁不写，它**不**保证只派一单。
+  // 同一个 Agent 连着两次 idle 边、只调 pickTask，就会各派一条（Review Focus #3 的确切形状）。
+  const team = teamOf([task('k_00000001'), task('k_00000002')])
+  const first = pickTask(team, 'a_alice')
+  assert.equal(first?.id, 'k_00000001')
+  // 第一单落盘（调度器做的事）：把它标成 claimed 并记上接活人。
+  first.status = 'claimed'
+  first.assignee = 'a_alice'
+  const second = pickTask(team, 'a_alice')
+  assert.equal(second?.id, 'k_00000002', 'pickTask 又给了第二条 —— 这就是双派')
+
+  // 对照：走 ownedOpenTask 的那条路，第二单会被拦住。差异就是"派单事务必须问它"。
+  const guarded = pickTaskGuardedBy(team, 'a_alice')
+  assert.equal(guarded, null, '带 ownedOpenTask 的派单事务不会派第二条')
+})
+
+/**
+ * 规格 §7.3 派单事务里"该派哪一条"那两步的最小复刻 —— **只复刻这两步**，不重写被测逻辑：
+ *
+ * ```js
+ * if (ownedOpenTask(fresh, agentId)) return null   // 已有开放任务 → 不领新
+ * const task = pickTask(fresh, agentId)
+ * ```
+ *
+ * 两处判定都来自产品导出，测试里没有任何第二份"谁能领活"的规则。
+ */
+function pickTaskGuardedBy(team, agentId) {
+  if (ownedOpenTask(team, agentId) !== undefined) return null
+  return pickTask(team, agentId)
+}
+
+test('pickTask 的空串 assignee 与 wouldCycle 同一套判据：坏数据当无主，不掉在地上', () => {
+  // 空串既不是"指派给某人"也不是有效 id；按无主处理（与 wouldCycle 的 isAgentId 同源）。
+  const team = teamOf([task('k_00000001', { assignee: '' })])
+  assert.equal(pickTask(team, 'a_alice')?.id, 'k_00000001', '空串 assignee 的任务仍然可以被领')
+  assert.equal(pickTask(team, ''), null, '空串不是任何人的 id')
 })
 
 test('一个任务都没有 → null（不是 undefined）', () => {
@@ -455,6 +495,53 @@ test('ownedOpenTask：畸形输入 → undefined，不抛错', () => {
   assert.equal(ownedOpenTask(teamOf([]), undefined), undefined)
   assert.equal(ownedOpenTask(teamOf([]), null), undefined)
 })
+
+/**
+ * 把一个"只有 agents + tasks"的轻量夹具补成 `assertTeamShape` 认得的完整团队。
+ *
+ * 存在的意义只有一条：证明 `dispatchedBy: null` **是**一份合法名册的一部分 ——
+ * 形状校验抓不到"漏写"。它不是被测逻辑的副本，只是给 `assertTeamShape` 喂一份合规数据。
+ */
+function asShapedTeam(team) {
+  return {
+    schemaVersion: 1,
+    id: 't_00000001',
+    name: '团队',
+    createdAt: 1,
+    workspaceId: 'ws_00000001',
+    leadId: 'a_lead',
+    mode: 'admin',
+    phase: 'running',
+    planReview: null,
+    agents: Object.fromEntries(
+      Object.values(team.agents).map((a) => [
+        a.id,
+        {
+          id: a.id,
+          name: a.name,
+          role: '',
+          isLead: a.isLead === true,
+          persona: 'p',
+          model: null,
+          reasoningEffort: null,
+          capabilities: [],
+          denyTools: [],
+          skills: [],
+          status: 'idle',
+          stopping: false,
+          spawnError: null,
+          sessionId: null,
+          segments: [],
+          runtimeSetup: null,
+          createdAt: 1,
+        },
+      ]),
+    ),
+    tasks: team.tasks,
+    halted: false,
+    haltReason: null,
+  }
+}
 
 // ---------------------------------------------------------------------------
 // 6. wouldCycle
@@ -546,6 +633,109 @@ test('两条边的来源不同：只有 dispatchedBy 能走通的链，去掉 di
   assert.equal(wouldCycle(team, 'a_bob', 'a_lead'), false, '没有 dispatchedBy → 走不回 Lead')
   team.tasks['k_00000001'].dispatchedBy = 'a_lead'
   assert.equal(wouldCycle(team, 'a_bob', 'a_lead'), true, '写上 dispatchedBy → 立刻成环')
+})
+
+// ---------------------------------------------------------------------------
+// 6b. I-1（审查）：用**真实 `newTask` + 真实派单语义**证明"写了才有证据"
+// ---------------------------------------------------------------------------
+
+/**
+ * 一条任务**真的被派过一次**：这是规格 §7.3 派单事务把 `pending` 推成 `claimed` 时做的事。
+ *
+ * 唯一的"被测逻辑"是 `transitionError`（它判这一步合不合法，答案必须是 `null`）；
+ * 其余字段赋值就是调度器在锁内要写的那些，`dispatchedBy` 也在其中 —— 审查 I-1 的全部
+ * 要点就是"漏了最后一个字段，整套环检测就静默失效"。
+ */
+function dispatch(task, fromAgentId, toAgentId) {
+  const verdict = transitionError(task, 'claimed')
+  assert.equal(verdict, null, `pending → claimed 必须合法，否则这条用例的前提不成立：${verdict}`)
+  task.status = 'claimed'
+  task.assignee = toAgentId
+  task.dispatchedBy = fromAgentId
+  task.attempt += 1
+  task.attemptId = `att_${String(task.attempt).padStart(8, '0')}`
+  return task
+}
+
+test('I-1 核心：真实 newTask 造的任务，写了 dispatchedBy 才判得出环（Lead→Alice→Lead）', () => {
+  // 全程用真实的 `newTask` —— 不给任何字段手工赋值，除了派单事务该写的那几个。
+  const team = leadTeam()
+  const t = newTask({ id: 'k_00000001', subject: '改接口', assignee: 'a_alice' })
+  team.tasks[t.id] = t
+  dispatch(t, 'a_lead', 'a_alice')
+
+  // Lead → Alice → Lead：Alice 手上这条活正是 Lead 派的，派回去就是环。
+  assert.equal(wouldCycle(team, 'a_alice', 'a_lead'), true, '写了 dispatchedBy → 判得出环')
+  // 反向也是环：Lead 再派给 Alice 会让她同时挂着两条来自同一条链的活。
+  assert.equal(wouldCycle(team, 'a_lead', 'a_alice'), true, 'Lead 已经派过 Alice，再派一次也是环')
+
+  // ★ 现在把 dispatchedBy 抹回 newTask 的默认值（= Task 14 漏写时的真实形状）。
+  t.dispatchedBy = null
+  assert.equal(wouldCycle(team, 'a_alice', 'a_lead'), false, '没写 → 漏检（这不是安全的 false）')
+  assert.equal(wouldCycle(team, 'a_lead', 'a_alice'), false, '没写 → 两个方向都漏检')
+
+  // 而"漏写"在数据上完全合法：`assertTeamShape` 只要求 string | null，抓不到。
+  assert.doesNotThrow(() => assertTeamShape(asShapedTeam(team)), 'dispatchedBy 为 null 是合法数据')
+  t.dispatchedBy = 'a_lead'
+  assert.doesNotThrow(() => assertTeamShape(asShapedTeam(team)), '写了也合法')
+})
+
+test('I-1：一个全新的 newTask 在派单之前对任何环都答 false —— 每一条任务都是从这一步开始的', () => {
+  const team = leadTeam()
+  const fresh = newTask({ id: 'k_00000002', subject: '还没派' })
+  team.tasks[fresh.id] = fresh
+  assert.equal(fresh.dispatchedBy, null, 'newTask 的默认派出人就是 null')
+  assert.equal(wouldCycle(team, 'a_lead', 'a_alice'), false, '没有派活史 → 没有证据')
+})
+
+test('M1（审查）：起点半边 —— `from` 名下没有任务、只有派出记录时，照样要判出环', () => {
+  // 这是最常见的真实形状：Lead 不给自己建任务，它只派活。把起点收窄成"只取名下任务"
+  // 的变异（M8b）在这里会答 false —— 而"Lead 已经派过一条活给 Alice，现在再派一次"
+  // 正是重复派活。
+  const team = leadTeam()
+  const t = newTask({ id: 'k_00000001', subject: '改接口', assignee: 'a_alice' })
+  team.tasks[t.id] = t
+  dispatch(t, 'a_lead', 'a_alice')
+
+  assert.equal(
+    Object.values(team.tasks).some((item) => item.assignee === 'a_lead'),
+    false,
+    '前提：Lead 名下**一条任务都没有**',
+  )
+  assert.equal(wouldCycle(team, 'a_lead', 'a_alice'), true, '起点必须包含"他派出去的任务"')
+  // 换成同一个 Lead 派给一个陌生人：链上碰不到，答不成环。
+  assert.equal(wouldCycle(team, 'a_lead', 'a_carol'), false)
+  // 从 Alice 出发（她名下**有**任务）：起点只用"名下"也够走，两条路径答得一致。
+  assert.equal(wouldCycle(team, 'a_alice', 'a_lead'), true)
+})
+
+test('M2（审查）：`dispatchedBy` 自指不推进链，但也不会让上溯死循环', () => {
+  // 自指 = "A 派给自己"，只可能来自手改或未来重派写错。它不构成跨人环，答案必须是 false
+  // 且必须立刻收敛（不能靠 seenTasks 兜到超时）。这条钉住"不要为它加特判"这个决定。
+  const team = leadTeam()
+  const t = newTask({ id: 'k_00000001', assignee: 'a_alice', dispatchedBy: 'a_alice' })
+  team.tasks[t.id] = t
+  assert.equal(wouldCycle(team, 'a_alice', 'a_lead'), false)
+  assert.equal(wouldCycle(team, 'a_alice', 'a_bob'), false)
+  assert.equal(wouldCycle(team, 'a_alice', 'a_alice'), true, '自环这一半仍然是 true')
+})
+
+test('I-1 的边界：纯函数无法自证"没写"，这条把它的证明极限写成断言', () => {
+  // 本模块**不能**把"dispatchedBy 全为 null"当成错误：一条人建的任务（`newTask` 不带该
+  // 字段）本来就没有派出人，那是合法数据。所以两种情形在纯函数层**不可区分**，都会答
+  // false。责任在写入方（Task 14 的派单事务），本文件用上面那条真实 newTask 用例把它变成
+  // 可见的断言；这里再钉一次"确实不可区分"，免得后人来加特判。
+  const humanTask = leadTeam()
+  humanTask.tasks['k_00000001'] = newTask({ id: 'k_00000001', assignee: 'a_alice' })
+  const omittedTask = leadTeam()
+  omittedTask.tasks['k_00000001'] = newTask({ id: 'k_00000001', assignee: 'a_alice' })
+  // 前者是"Lead 亲手建的任务"，后者是"Task 14 派了但忘了写" —— 数据一模一样。
+  assert.deepEqual(humanTask.tasks['k_00000001'], omittedTask.tasks['k_00000001'])
+  assert.equal(wouldCycle(humanTask, 'a_alice', 'a_lead'), false)
+  assert.equal(wouldCycle(omittedTask, 'a_alice', 'a_lead'), false)
+  // 写出唯一的区别（dispatchedBy）之后，同一个问题才有答案。
+  omittedTask.tasks['k_00000001'].dispatchedBy = 'a_lead'
+  assert.equal(wouldCycle(omittedTask, 'a_alice', 'a_lead'), true)
 })
 
 test('10 层深的链：不出栈溢出，且能检出成环（不靠 dispatchedBy，只靠 parentTaskId）', () => {

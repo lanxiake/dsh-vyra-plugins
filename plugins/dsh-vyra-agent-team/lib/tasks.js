@@ -69,7 +69,7 @@
  *   通常刚刚才动过，不构成看不见的挂起。取最早的那条，盯的正是最可能已经卡死的那一条。
  * - `(createdAt, id)` 是全序：两个字段都是持久字段，答案与磁盘键序无关。
  *
- * ## 5. `wouldCycle` 的链怎么走
+ * ## 5. `wouldCycle` 的链怎么走，以及它**证明不了**什么
  *
  * 规格 §6.3 的原话是"派活前沿 `parent_work_id` 向上走，若目标 agent 已在链上 → 拒绝"，
  * 对应 `[DSB]` `room-message.js:118-139` 的 `detectWaitCycle`（work 级）。本模块是 **task
@@ -77,12 +77,26 @@
  *
  * 1. `parentTaskId`：子任务的父任务，沿"父任务 → 它的 assignee"上溯。这就是
  *    `[AT]` `taskDepthsById` 用的那根边（规格 §10.4 的 `depth` 也从它算）。
- * 2. `dispatchedBy`：派这条活的人。P0 的 `parentTaskId` 恒为 `null`（规格 §11 "P0
- *    明确不做多层级"），只走第 1 条的话每一条链都在第一跳就断了，"Lead→Alice→Lead"
- *    根本检不出来。**这是本模块对规格的一处补充**：规格 §3.2 的 `tasks[*]` 字段表里没有
- *    `dispatchedBy`，它需要由规格补上、并由 Task 14 的派单事务写。
+ * 2. `dispatchedBy`：派这条活的人（规格 §3.2 / §6.3）。P0 的 `parentTaskId` 恒为 `null`
+ *    （规格 §11 "P0 明确不做多层级"），只走第 1 条的话每一条链都在第一跳就断了 ——
+ *    **P0 的循环检测实际只由这一条边撑着**，由 Task 14 的派单事务写入。
  *
  * 两条边都走完之后还没撞上目标，就答"不成环"。
+ *
+ * ⚠️ **"不成环"不等于"安全"，它可能只是"没有证据"。** 若团队里所有的 `dispatchedBy` 都是
+ * `null`（`newTask` 的默认值就是 `null`，`assertTeamShape` 也只要求 `string | null`，
+ * 所以"没写"在数据上完全合法、无法与"人建的任务本来就没有派出人"区分），本函数**恒返回
+ * `false`** —— 包括本来一眼可见的 `Lead → Alice → Lead`。这不是一个安全的 `false`，而是
+ * 一次静默漏检：P0 唯一的活锁防护会整体失效，且没有任何报错。
+ *
+ * 本模块是**纯函数**，看不到"谁是调用方、它该不该写这个字段"，所以它**不能**自己把这件事
+ * 变成异常（那会让一个本来正确的人建任务也报错）。责任被显式钉在两处：
+ *
+ * - 写入方：派单事务在把任务从 `pending` 推成 `claimed` 时**必须**同时写下
+ *   `task.dispatchedBy = 派活的人`。
+ * - 验证方：`test/tasks.test.mjs` 里那条"用真实 `newTask` 造任务、走真实派单语义"的用例 ——
+ *   加上 `dispatchedBy` 是环，去掉它就不是环。这条例外地把"没写就漏检"写成断言，
+ *   而不是只写在注释里。
  *
  * **不用递归**：`[AT]` 的 `taskDepthsById` 是递归 + `visiting` 集合的写法，深链会逐层吃
  * 栈。这里用显式栈 + `seen` 集合，1000 层也只占内存不占栈（测试里有 1000 层的用例）。
@@ -107,7 +121,7 @@
  * | `ownedOpenTask` | `undefined` |
  * | `visualState` | `null`（`pending` 且带依赖 → `blocked`） |
  * | `unsatisfiedDependencies` | 带依赖时原样全部报出来（任务表读不出来 = 一条都确认不了） |
- * | `wouldCycle` | `false` |
+ * | `wouldCycle` | `false`（见第 5 节：这个 `false` 不构成"安全"的证据） |
  *
  * 为什么是"退化"而不是"抛错"：这些都跑在派单事务与快照组装里，一次抛错会让整个调度泵
  * 或整个面板停摆；而"派不出去"最多是一次待办不推进，用户看得见、能修数据。
@@ -260,6 +274,21 @@ function isTaskLike(value) {
   return isRecord(value) && typeof value.id === 'string'
 }
 
+/**
+ * 一个"指向某个 Agent 的 id"：非空字符串。
+ *
+ * `pickTask`（谁是接活人）与 `wouldCycle`（谁在链上）必须用**同一套**判据，否则
+ * `assignee: ''` 这类坏数据会在一个函数里是"无主"、在另一个函数里是"链断了"，两处各自
+ * 沉默。这里统一成"非空字符串才算指到人"，空串既不是"我"也不是"无主"，也不是链上的
+ * 任何一跳 —— 它只能在生产数据被手工改坏时出现（`newTask` 用 `?? null` 归一）。
+ *
+ * @param {unknown} value - 候选 id。
+ * @returns {boolean} 是否是有效的 agent id 形状。
+ */
+function isAgentId(value) {
+  return typeof value === 'string' && value !== ''
+}
+
 /** 把任意值渲染成一句能在错误信息里看的东西。 */
 function describe(value) {
   if (typeof value === 'string') return JSON.stringify(value)
@@ -349,18 +378,22 @@ export function unsatisfiedDependencies(team, task) {
  *
  * 顺序显式按任务 id 升序，不按磁盘键序（理由见模块注释第 3 节）。
  *
- * **只返回一个**（`find` 语义，不是 `filter`）：一次 status 边最多派一单，这与
- * Review Focus #3 是同一件事的两面。
+ * ⚠️ **本函数不保证"只派一单"，它只是个选择器。** 它对入参是只读的，不看
+ * `ownedOpenTask`，也不写任何东西。所以对**同一份** team 连调两次、中间不加任何落盘，会拿到
+ * **两条不同的任务**（第一次那条在内存里被标成 `claimed` 之后才算数，见
+ * `test/tasks.test.mjs` 里"连调两次会双派"那条）。真正保证"两个 idle 边只派一单"的是
+ * {@link ownedOpenTask}：派单事务必须**在锁内**先问它、有值就直接返回。
  *
- * 返回值是**表里那个对象本身**（不是拷贝）：调度器紧接着要就地改它的 `status` /
- * `attempt` / `attemptId`，然后再 `writeTeam` 整份落盘。
+ * 对 `assignee: ''` 这类坏数据：它不是"指派给某人"（`isAgentId` 判否），因此会被当成
+ * **无主**候选 —— 与 `wouldCycle` 用同一个判据（坏数据不该让一条任务凭空消失）。
  *
  * @param {unknown} team - 团队（读 `team.tasks`）。
  * @param {string} agentId - 谁在问。
- * @returns {Record<string, unknown> | null} 可派的任务，或 `null`。
+ * @returns {Record<string, unknown> | null} 可派的任务（表里那个对象本身，不是拷贝），
+ *   或 `null`。
  */
 export function pickTask(team, agentId) {
-  if (typeof agentId !== 'string' || agentId === '') return null
+  if (!isAgentId(agentId)) return null
   const candidates = taskList(team)
     .filter((item) => item.status === 'pending')
     .filter((item) => unsatisfiedDependencies(team, item).length === 0)
@@ -373,7 +406,9 @@ export function pickTask(team, agentId) {
   )
   if (blockedForMe) return null
 
-  const unowned = candidates.filter((item) => item.assignee === null || item.assignee === undefined).sort(byId)
+  const unowned = candidates
+    .filter((item) => !isAgentId(item.assignee))
+    .sort(byId)
   return unowned[0] ?? null
 }
 
@@ -398,7 +433,7 @@ function byId(left, right) {
  * @returns {Record<string, unknown> | undefined} 最早的未结束任务；没有则 `undefined`。
  */
 export function ownedOpenTask(team, agentId) {
-  if (typeof agentId !== 'string' || agentId === '') return undefined
+  if (!isAgentId(agentId)) return undefined
   const open = taskList(team)
     .filter((item) => item.assignee === agentId && OPEN_TASK_STATUS.includes(item.status))
     .sort(compareTaskAge)
@@ -422,10 +457,23 @@ export function ownedOpenTask(team, agentId) {
  * **`claimed` 与 `running` 必须分开**（规格 §10.3 / `[AT]` `release-notes/v0.1.26.md`）：
  * `claimed` = "已派但模型还没回应"，是"派单卡住"的唯一可观测信号。
  *
- * **与 `[AT]` 的一处有意差异**：`[AT]` 的 `taskVisualState`（`state.js:1209-1226`）把
- * 「依赖指向一个不存在的任务」当作"不是未完成"，于是那种任务显示 `open`。我们显示
- * `blocked`，因为它其实永远派不出去（{@link unsatisfiedDependencies} 判它没满足）——
- * 面板画 `open` 会让用户以为"等一下就好"，画 `blocked` 才看得见"这条卡住了"。
+ * ### 悬空依赖 → `blocked`。**这是对的，不要改回 `open`。**
+ *
+ * 「依赖指向一个不存在的任务」时返回 `blocked`，而 `[AT]` 的 `taskVisualState`
+ * （`state.js:1209-1226`）返回 `open`。**偏离的是 `[AT]`，不是这里**，三条理由：
+ *
+ * 1. **规格的字面读法就是 `blocked`**：§6.2 写的是"任一依赖未 completed → `blocked`"，
+ *    而一个不存在的任务**不是** `completed`。`open` 需要额外一条"不存在的依赖不算数"
+ *    的豁免，规格里没有这条。
+ * 2. **`open` 是面板对用户撒谎**：这种任务永远派不出去（{@link unsatisfiedDependencies}
+ *    判它没满足，{@link pickTask} 因此永远跳过它）。画 `open` 意味着"等一下就好"，
+ *    而它其实不会自己好；`blocked` 才看得见"这条卡住了，去修数据"。
+ * 3. **两个函数的判据必须同源**：本模块里 `visualState` 的 `blocked`/`open` 与
+ *    `pickTask` 的"能不能派"共用同一个 {@link unsatisfiedDependencies}。让它们对同一条
+ *    任务给出互相矛盾的答案（面板说能派、调度器永不派），是比"和 `[AT]` 不一致"更糟的错。
+ *
+ * 后果是 Task 16 在写 `snapshot.js` 对齐 `[AT]` 时**会看到差异**：那是刻意的，不要
+ * "修正"回去。若规格 §6.2 尚未写明这一点，应当补写，而不是在代码里回退（见报告 S3）。
  *
  * 返回值未知时是 `null`，不编一个假徽标：面板据此可以只画持久状态。
  *
@@ -466,41 +514,57 @@ function deriveVisual(team, status, task) {
 /**
  * 从 `fromAgentId` 派活给 `toAgentId` 会不会成环（规格 §6.3 的循环检测，task 级）。
  *
- * 从 `fromAgentId` 出发，沿两条边向上游走：
+ * 从 `fromAgentId` 出发，沿两条边向上游走。**起点也是两条边**（这一点最容易写漏）：
  *
- * - 他名下的任务 → `dispatchedBy` → 派活的人（再走这个人的任务）；
- * - 他名下任务的 `parentTaskId` → 那个父任务 → 它的 `assignee`（再走它的 `parentTaskId`）。
+ * - 起点：他名下的任务**以及**他派出去的任务（`dispatchedBy === from`）。只取名下任务
+ *   会漏掉"Lead 名下没有自己的任务、但已经派过活给 Alice"这种最常见的形状；
+ * - 每跨一跳：`dispatchedBy` → 派活的人；`parentTaskId` → 那个父任务 → 它的 `assignee`。
  *
- * 走的路上只要碰到 `toAgentId`，就说明"目标已经在链上"，派下去会绕成环。
+ * 走的路上只要碰到 `toAgentId`（作为 `assignee` 或 `dispatchedBy`），就说明"目标已经在
+ * 链上"，派下去会绕成环。
  *
  * | 情况 | 结果 |
  * |---|---|
  * | `fromAgentId === toAgentId` | `true`（自环，不查数据） |
  * | 任一 id 不是非空字符串 | `false` |
- * | 链上有悬空 `parentTaskId` | 那一跳停住（链断了，`false` 的方向） |
+ * | **所有 `dispatchedBy` 都是 `null`（派单事务漏写）** | **恒 `false` —— 静默漏检，不是"安全"**（见下） |
+ * | 链上有悬空 `parentTaskId` | 那一跳停住（断了的链没有环可围） |
  * | 1000 层深 | 不出栈溢出（显式栈，不递归） |
  * | 数据里有环但目标不在环上 | `false`（`seen` 集合保证能停下来） |
+ * | `dispatchedBy` 自指（`k` 的派出人是它自己的 `assignee`） | 该边不推进链（畸形数据，不造成跨人环） |
+ *
+ * ⚠️ **`false` 有两种含义，调用方必须分清**：
+ *
+ * - "看过链，目标不在上面" —— 这是安全的那一种；
+ * - "**链上一个边都没有**" —— 团队里没有任何一条 `dispatchedBy` 时，本函数看不见任何
+ *   派活史，于是对**所有**环都答 `false`。`newTask` 的默认 `dispatchedBy` 就是 `null`，
+ *   `assertTeamShape` 只要求 `string | null`，所以"Task 14 忘了写"在数据上**完全合法、
+ *   无法与"人建任务本来就没有派出人"区分**。这不是安全，这是**没有证据**。
+ *
+ * 本模块是纯函数层，无法可靠区分这两种情况（也**不能**靠"链为空就报错"来兜底：人建的
+ * 首条任务本来就没有派出人，那会让合法的数据一律报错）。所以这条责任被显式钉在：
+ * **派单事务写入 `dispatchedBy`**（Task 14 的硬性验收用例）—— 不是靠注释，也不是靠这里。
  *
  * @param {unknown} team - 团队（读 `team.tasks`）。
  * @param {string} fromAgentId - 派活的人。
  * @param {string} toAgentId - 接活的人。
- * @returns {boolean} 会成环时 `true`。
+ * @returns {boolean} 会成环时 `true`；`false` 见上面的两义性。
  */
 export function wouldCycle(team, fromAgentId, toAgentId) {
-  if (typeof fromAgentId !== 'string' || fromAgentId === '') return false
-  if (typeof toAgentId !== 'string' || toAgentId === '') return false
+  if (!isAgentId(fromAgentId)) return false
+  if (!isAgentId(toAgentId)) return false
   if (fromAgentId === toAgentId) return true
 
   const tasks = taskList(team).filter((item) => item.status !== 'cancelled')
   const tasksByAssignee = new Map()
   const dispatchedBy = new Map()
   for (const item of tasks) {
-    if (typeof item.assignee === 'string' && item.assignee !== '') {
+    if (isAgentId(item.assignee)) {
       const owned = tasksByAssignee.get(item.assignee) ?? []
       owned.push(item)
       tasksByAssignee.set(item.assignee, owned)
     }
-    if (typeof item.dispatchedBy === 'string' && item.dispatchedBy !== '') {
+    if (isAgentId(item.dispatchedBy)) {
       const sent = dispatchedBy.get(item.dispatchedBy) ?? []
       sent.push(item)
       dispatchedBy.set(item.dispatchedBy, sent)
@@ -509,7 +573,12 @@ export function wouldCycle(team, fromAgentId, toAgentId) {
   const tasksById = new Map()
   for (const item of tasks) tasksById.set(item.id, item)
 
-  /** 一个 Agent 在链路上出现过的任务：他名下的，以及他派出去的。 */
+  /**
+   * 一个 Agent 在链路上出现过的任务：他名下的**和**他派出去的。
+   *
+   * 两半都必须有：只有"名下"→ 一个从没给自己建过任务的 Lead 永远没有起点（起点半边，
+   * 变异 M8b 专门钉这条）；只有"派出"→ 一个被派了活但还没派过活的人走不出第一步。
+   */
   const tasksTouching = (agentId) => [
     ...(tasksByAssignee.get(agentId) ?? []),
     ...(dispatchedBy.get(agentId) ?? []),
@@ -527,17 +596,17 @@ export function wouldCycle(team, fromAgentId, toAgentId) {
     if (current.dispatchedBy === toAgentId) return true
 
     const upstream = []
-    if (typeof current.parentTaskId === 'string' && current.parentTaskId !== '') {
+    if (isAgentId(current.parentTaskId)) {
       const parent = tasksById.get(current.parentTaskId)
       // 悬空父任务：链到此为止。自指父任务靠 tasksById 命中自己、靠 seenTasks 停下。
       if (parent !== undefined) upstream.push(parent)
     }
-    if (typeof current.dispatchedBy === 'string' && current.dispatchedBy !== '') {
+    if (isAgentId(current.dispatchedBy)) {
       upstream.push(...tasksTouching(current.dispatchedBy))
     }
     stack.push(...upstream)
   }
 
-  // 链上一个人都没撞上：不构成环。
+  // 链上一个人都没撞上：不构成环。注意这可能只是"没有派活史"（见 JSDoc 的两义性）。
   return false
 }
