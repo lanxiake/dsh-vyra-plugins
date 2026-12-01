@@ -24,7 +24,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 
-import { apply, inject, name, resolveDataRoot } from '../index.js'
+import { apply, inject, name, resolveDataRoot, resolveSelfPid } from '../index.js'
 import { acquire, isHeld, lockPath, release } from '../lib/state/lock.js'
 import { __addAgent, __addTask, emptyTeam, mutateTeam, readTeam, writeTeam } from '../lib/state/team.js'
 
@@ -237,6 +237,9 @@ function makeCtx({ services = {} } = {}) {
       const out = []
       while (effects.length > 0) {
         const entry = effects.pop()
+        // disposer 可能**返回一个 Promise**（入口的卸载窗口是"有界等待在途边之后再关账本"，
+        // fix round 1 / I-3）。`await` 一个非 Promise 是空操作，所以一层 `await` 就够；
+        // 宿主不 await 它也没关系 —— 用例等它，才测得到"卸载真的做完了"。
         out.push(await entry.dispose?.())
       }
       return out
@@ -776,7 +779,7 @@ test('定时重试（对方还在 → 保持只读；对方退出 → 一个 tic
   // 抢到的前提是种子那把（`process.pid`）已经交还 —— `boot()` 里启动时的 acquire 会看到
   // 别人持有的锁而只读，正好是"对方还在"的起点。
   await release(root, { __pid: process.pid })
-  const { ctx, rt, timer } = await boot({ root, config: { pid: seedPid + 1 } })
+  const { ctx, rt, timer } = await boot({ root, config: { pid: seedPid + 1, pidIsOtherWindow: true } })
   try {
     await rt.acquire()
     assert.equal(rt.writeState().readOnly, false, '前置：本窗口持锁')
@@ -808,7 +811,7 @@ test('写操作前重试：对方退出后第一次写就恢复；对方还在�
   const root = await tempRoot()
   await seedTeam(root)
   const gone = deadPid()
-  const { ctx, rt } = await boot({ root, config: { pid: seedPid + 1 } })
+  const { ctx, rt } = await boot({ root, config: { pid: seedPid + 1, pidIsOtherWindow: true } })
   try {
     // ① 对方还在（父进程）→ isHeld 答 false，且**不改写**对方的锁
     const otherLock = JSON.stringify({ pid: process.ppid, at: 1 })
@@ -845,6 +848,158 @@ test('写权到手时定时器不碰磁盘（每个 tick 只在只读时才重�
     await ctx.disposeAll()
   }
 })
+
+// ---------------------------------------------------------------------------
+// 5b) 写权身份（fix round 1 / I-1、M-2）
+// ---------------------------------------------------------------------------
+
+test('写权身份一致：一个 pid 源 —— 持锁身份 = isHeld 问的身份 = 落盘门禁认的身份；不一致时明说', { timeout: TIMEOUT_MS }, async () => {
+  const root = await tempRoot()
+  await seedTeam(root)
+
+  // ① 生产：不传 pid → 三个都是 process.pid，写得了
+  const prod = await boot({ root })
+  try {
+    assert.equal(await prod.rt.isHeld(), true, '持锁')
+    assert.equal(await prod.rt.canWrite(TEAM), true)
+    await prod.rt.mutateTeam(TEAM, (team) => {
+      team.name = '改名（生产身份）'
+    })
+    assert.equal((await readTeam(root, TEAM)).name, '改名（生产身份）')
+  } finally {
+    await prod.ctx.disposeAll()
+  }
+
+  // ② "另一个窗口"：以 seedPid+1 持锁 —— isHeld/canWrite 认，但 writeTeam 的门禁不认。
+  //    这时 rt.writeTeam / rt.mutateTeam **必须自己说出来**（read-only-identity-mismatch），
+  //    不能静默变成一句"没有写权"。
+  await release(root, { __pid: process.pid })
+  const other = await boot({ root, config: { pid: seedPid + 1, pidIsOtherWindow: true } })
+  try {
+    assert.equal(await other.rt.isHeld(), true, '本窗口以自己的身份持着锁')
+    assert.equal(await other.rt.canWrite(TEAM), true)
+    await assert.rejects(
+      other.rt.mutateTeam(TEAM, (team) => {
+        team.name = '不该写进去'
+      }),
+      (error) => error.code === 'read-only-identity-mismatch',
+      '身份不一致必须点名 code，而不是让 writeTeam 静默回 read-only',
+    )
+    await assert.rejects(
+      other.rt.writeTeam(TEAM, { ...(await readTeam(root, TEAM)), name: '也不该写进去' }),
+      (error) => error.code === 'read-only-identity-mismatch',
+    )
+    assert.equal((await readTeam(root, TEAM)).name, '改名（生产身份）', '被拒绝的写没有落盘')
+  } finally {
+    await other.ctx.disposeAll()
+  }
+})
+
+test('config.pid 校验：非法值忽略；不等于 process.pid 又没声明 pidIsOtherWindow 时忽略并 warn', { timeout: TIMEOUT_MS }, () => {
+  const warnings = []
+  const warn = (message) => warnings.push(message)
+  assert.equal(resolveSelfPid({}, warn), process.pid)
+  assert.equal(warnings.length, 0, '没给 pid 不该有 warn')
+  assert.equal(resolveSelfPid({ pid: -1 }, warn), process.pid)
+  assert.match(warnings.at(-1), /正整数/u)
+  assert.equal(resolveSelfPid({ pid: 1.5 }, warn), process.pid)
+  assert.equal(resolveSelfPid({ pid: '1234' }, warn), process.pid)
+  // 不等于 process.pid 又没声明：忽略 + 点名
+  const impostor = process.pid + 1
+  assert.equal(resolveSelfPid({ pid: impostor }, warn), process.pid)
+  assert.match(warnings.at(-1), /pidIsOtherWindow/u)
+  // 声明了才生效（测试接缝）
+  assert.equal(resolveSelfPid({ pid: impostor, pidIsOtherWindow: true }, warn), impostor)
+})
+
+// ---------------------------------------------------------------------------
+// 5c) 不 await kick（Task 14 §8-5，fix round 1）
+// ---------------------------------------------------------------------------
+
+test('不 await kick：探针返回一个永不结清的 Promise，卸载照样完成（卸载没被它钉住）', { timeout: TIMEOUT_MS }, async () => {
+  const kicks = []
+  const { ctx, rt } = await boot({
+    before: seedTeam,
+    config: {
+      // 一个**永远不结清**的 Promise：只要那条链 `await` 了它，链就永远停在 kick 这一步。
+      kick: (teamId, agentId) => {
+        kicks.push([teamId, agentId])
+        return new Promise(() => undefined)
+      },
+    },
+  })
+  try {
+    const realOnIdleEdge = rt.onIdleEdge
+    const verdicts = []
+    rt.group = async (teamId, agentId) => {
+      const verdict = await realOnIdleEdge(teamId, agentId)
+      verdicts.push(verdict)
+      return verdict
+    }
+    await addTask(rt.root, { subject: '改接口', assignee: ALICE })
+    emitIdle(ctx, SESSION_ALICE)
+    await waitFor(() => verdicts.length >= 1)
+    assert.equal(verdicts.at(-1)?.action, 'kick')
+    await waitFor(() => kicks.length >= 1)
+    assert.deepEqual(kicks, [[TEAM, ALICE]], 'kick 发起了一次')
+
+    // 卸载必须**立刻**完成：入口没有等 kick 的 Promise（waitFor 以 let 调用的形式在链上
+    // 出现时，那条挂住永不结清的 await 会把这个计时拖到**宽限上限 1000ms**）。
+    const started = Date.now()
+    await ctx.disposeAll()
+    const took = Date.now() - started
+    assert.ok(took < 900, `卸载被 kick 的 Promise 钉住了：等了 ${took}ms（宽限 1000ms）`)
+  } finally {
+    // disposeAll 已调；幂等。
+  }
+})
+
+// ---------------------------------------------------------------------------
+// 5d) 卸载窗口（fix round 1 / I-3）
+// ---------------------------------------------------------------------------
+
+test('卸载窗口：在途的闲置边不撞已关的账本 —— 它停在检查点并留痕，卸载有界等待', { timeout: TIMEOUT_MS }, async () => {
+  const { ctx, rt } = await boot({ before: seedTeam })
+  const realOnIdleEdge = rt.onIdleEdge
+  let gate
+  const opened = new Promise((resolve) => {
+    gate = resolve
+  })
+  let entered = false
+  // 让边**在补 work 之后**卡住：真群逻辑已经跑完（`disposed` 还是 false），然后停在回链上。
+  // 卸载就发生在这一刻 —— 门放开之后它撞上的才是"已卸载"，那正是要测的窗口。
+  rt.group = async (teamId, agentId) => {
+    const verdict = await realOnIdleEdge(teamId, agentId)
+    entered = true
+    await opened
+    return verdict
+  }
+  await addTask(rt.root, { subject: '改接口', assignee: ALICE })
+  emitIdle(ctx, SESSION_ALICE)
+  await waitFor(() => entered)
+  assert.equal(entered, true, '前置：这条边已经补完 work、卡在回链上')
+
+  // 卸载（带在途边）。disposer 返回 Promise —— 它是"卸载真的做完"的信号。
+  const unloading = ctx.disposeAll()
+  // 放行那条在途的边：它应该看到 `disposed` 并在检查点停下，而不是去读已关的账本。
+  gate()
+  await unloading
+
+  assert.ok(
+    ctx.logs.info.some((line) => line.includes('卸载窗口') && line.includes('停在')),
+    `在途的边必须在检查点留一行 info：${JSON.stringify(ctx.logs.info)}`,
+  )
+  assert.equal(rt.scheduler.__stats().suppressed, 0, '解绑干净 → 解绑之后到达的边仍是 0（另一本账）')
+  assert.equal(rt.scheduler.__stats().disposed, true, '调度器已 dispose')
+  // 账本关掉之后：`rt.db()` 回 null（判别式），而不是抛 statement has been finalized
+  assert.equal(await rt.db(), null)
+  // 而且在途的边没有把 write-failed 当成业务错误写进 warn
+  assert.ok(
+    !ctx.logs.warn.some((line) => line.includes('finalized') || line.includes('write-failed')),
+    `不该有 finalized/write-failed：${JSON.stringify(ctx.logs.warn)}`,
+  )
+})
+
 
 // ---------------------------------------------------------------------------
 // 6) 降级：缺可选服务 / 账本打不开
@@ -977,12 +1132,15 @@ test('调度器真的能派单：rt 上要求的键都齐（Task 14 §8-1 的装
   }
 })
 
-test('账本是我们打开的：卸载时关掉（之后再调会抛 database is not open）', { timeout: TIMEOUT_MS }, async () => {
+test('账本是我们打开的：卸载时关掉（之后再调会抛 database is not open；rt.db() 回 null）', { timeout: TIMEOUT_MS }, async () => {
   const { ctx, rt } = await boot({ before: seedTeam })
   const db = await rt.db()
   assert.equal(typeof db.close, 'function')
+  // fix round 1 / I-3：disposer 返回的 Promise 就是"卸载真的做完了"，用例等它。
   await ctx.disposeAll()
   assert.throws(() => db.__countRows('work'), /not open|closed|CLOSED/u)
+  // 关掉之后 `rt.db()` 回 null：在途的读拿到判别式（ledger-unavailable），不是 finalized 异常。
+  assert.equal(await rt.db(), null)
 })
 
 // ---------------------------------------------------------------------------
@@ -1017,12 +1175,14 @@ test('package.json 的形状：type/module、exports ./client、dsh.bundle.patch
   assert.equal(manifest.dsh.bundle.patch, './cordis.patch.yml')
   assert.equal(manifest.dsh.client.platform, 'web')
   assert.ok(Array.isArray(manifest.files))
-  for (const required of ['index.js', 'client.js', 'cordis.patch.yml']) {
+  // `files` 里只列**此刻存在**的东西：`check-installable` 会逐条查。
+  for (const required of ['index.js', 'cordis.patch.yml', 'README.md', 'assets/qq-group.png']) {
     assert.ok(manifest.files.includes(required), `files 必须发布 ${required}`)
   }
-  // 客户端入口此刻还不存在（Task 24 创建）：`exports` 先声明，`files` 里不列不存在的文件
-  // —— `scripts/check-installable.mjs` 会检查 `./client` 是否存在，所以它是一个**已知的
-  // 待办**，写进 Task 18 报告。这里只断言"声明了"。
+  // `client.js` 要 Task 24 才创建：`exports['./client']` 已声明（客户端入口先占位），但**不**
+  // 写进 `files` —— 写进去就是 `check-installable` 的一条"files names client.js, which does
+  // not exist"。Task 24 落地时把它加回来。
+  assert.ok(!manifest.files.includes('client.js'), 'client.js 还不存在，不能列进 files')
 })
 
 test('cordis.patch.yml 的 insert 行指向本包', { timeout: TIMEOUT_MS }, async () => {

@@ -9,11 +9,11 @@
   },
   "files": [
     "index.js",
-    "client.js",
     "lib",
     "cordis.patch.yml",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "assets/qq-group.png"
   ],
   "dsh": {
     "bundle": {

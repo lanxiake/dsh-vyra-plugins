@@ -23,25 +23,42 @@
  * 事件接线放在最后：`createScheduler(rt)` 一建好，`rt.scheduler` 就是最终对象（`dispose`
  * 关的就是它），所以任何时刻到达的边都指向同一个调度器。
  *
- * ## 1. 必失败 / 降级可跑（判据）
+ * ## 1. 缺什么会怎样（判据表，fix round 1 / I-2 重写）
  *
- * 判据只有一条：**缺了它，插件装上了也一条活都派不出去，且用户看不出为什么** → 必须失败；
- * **缺了它只让某个面变窄**（面板少一块、某个 op 回 503/500），而派活闭环仍然能跑 → 降级。
+ * 上一版这条是自相矛盾的：一边说"缺了 `agents` 就一条活都派不出去 → 必失败"，一边把
+ * `agents` 判成降级；还把 `unknown` 与 `no-service` 混成一句（**`mayWake` 对 `no-service`
+ * 答 `false`**，只有 `unknown/absent` 才答 `true`）。现在改成一张表，每一行的"用户能否
+ * 看出原因"都是可验证的：
  *
- * | 缺什么 | 处置 | 为什么 |
- * |---|---|---|
- * | `tools`（顶层 inject） | **必失败** | 能力目录（Task 9）要从 `ctx.tools` 取定义再注册进成员会话；没有它，每个成员的工具面都是空的 —— agent 建出来了、人格也挂上了，可它什么都干不了，而面板上看起来一切正常。Cordis 的 `inject` 本来就是硬依赖（缺了插件根本不 apply），这里只是把判据写清楚 |
- * | `systemPrompt`（顶层 inject） | **必失败** | 同上，人格段挂在 `agentCtx.systemPrompt.section` 上；没有它，成员没有身份（Task 10 明写"没有身份的 Agent 不许存在"） |
- * | `sessions` / `sessionController` / `workspaceRegistry`（顶层 inject） | **必失败**（由 Cordis 判定） | 契约面（任务书接口）就这 5 个。它们缺失时宿主根本不会 apply，本文件不需要额外分支 |
- * | `agents`（`ctx.get`，可选） | **降级可跑** | 缺了 → 活体一律 `unknown`（`presence.js` 的 `no-service`）：`mayWake` 对 `unknown` 答"可以派"（规格 §6.1），所以派活仍然走得通，只是面板上看不出谁在跑；物化会回 `no-host`（Task 10 的判别式），任务回 `pending` 并写 `spawnError` —— 这是可见的失败，不是静默 |
- * | `connection`（`ctx.get`，可选） | **降级可跑** | 路由的鉴权栅栏取不到 → 每个请求回 **503**（Task 17 的 fail-closed）。这是**正确**的方向：宁可不服务，也不免鉴权 |
- * | `webServer`（内层 `ctx.inject`） | **降级可跑** | 服务晚于插件就绪是常态；`ctx.inject` 的语义是"现在就试、出现时再试"。一直没有就一直没有 HTTP 面，工具与调度不受影响 |
- * | 账本（`openDb`） | **降级可跑** | 账本打不开（`node:sqlite` 在个别构建上没有、或目录不可写）时 `rt.db()` 回 `null`：调度器一律 `ledger-unavailable`（不派单，但**不崩**），群逻辑与路由的 `unread` 降级为 `null`。日志里有那一行原因 |
- * | 写权（`state.lock`） | **降级可跑** | 规格 §13 的"只读不是故障，是这个产品的正常形态"：读面照常，写面回 `read-only`（路由）、`read-only`（物化）。用户看到的是 409，不是崩溃 |
- * | `config.dataRoot` 非法 | 回落 `$DSH_HOME/agent-team` + `warn` | 不让一个配置笔误把整个插件拒载；数据根目录只有一个确定答案（`paths.js`） |
+ * | 缺什么 | 判据 | 缺了之后**真实**的行为 | 用户能否看出原因 | 处置 |
+ * |---|---|---|---|---|
+ * | `tools`（inject） | 成员建出来却没有工具面 = 看起来一切正常、什么都干不了 | 插件根本不 `apply` | 插件列表标红 | **必失败**（Cordis `inject`） |
+ * | `systemPrompt`（inject） | 成员没有身份，Task 10 明写"没有身份的 Agent 不许存在" | 插件根本不 `apply` | 同上 | **必失败**（Cordis `inject`） |
+ * | `sessions` / `sessionController` / `workspaceRegistry`（inject） | 契约面就是这 5 个 | 插件根本不 `apply` | 同上 | **必失败**（Cordis `inject`） |
+ * | `agents`（`ctx.get`） | **派不派得动？** 派不动 —— 但不是"全都派不动" | `presence` 回 `{activity:'unknown', reason:'no-service'}`；`mayWake` 对 `no-service` 答 **false** → 闲置边一律 `blocked`，**一条 work 也补不上**。面板看得见"blocked"，日志有一行 `canWake` 的拒绝 | Task 19 的工具必须把 `blocked` 翻成一句人话（"宿主没有 agents 服务"）；产物化回 `no-host` | **降级可跑**（读面 / 路由 / 群逻辑照常；派活**停摆但可见**）—— 与上一版注释说的"派活仍然走得通"相反，这里按 `mayWake` 的**实际**答案写 |
+ * | `connection`（`ctx.get`） | 鉴权栅栏 | 路由每请求 **503**（Task 17 的 fail-closed） | 面板数据通道 503 | 降级 |
+ * | `webServer`（内层 `ctx.inject`） | 服务晚于插件就绪是常态 | 没有 HTTP 面，工具与调度不受影响 | 面板没有数据 | 降级 |
+ * | 账本（`openDb`） | 派不派得动？派不动 | `rt.db()` 回 `null` → 调度器/群逻辑一律 `ledger-unavailable`（`blocked`） | 日志那一行 + 面板未读显示「—」 | 降级 |
+ * | 写权（`state.lock`） | 只读是产品的正常形态（规格 §13） | 读面照常；写面 `read-only`（路由 409） | 409 的文案 | 降级 |
+ * | `config.dataRoot` 非法 | 一个笔误不该拒载 | 回落 `$DSH_HOME/agent-team` + `warn` | 日志 | 降级 |
+ * | `config.pid` 非法 / 不等于 `process.pid` 又没声明 `pidIsOtherWindow` | 手滑设成别人的号 = 把锁写成别人的 | **warn 并忽略**，用 `process.pid`（见 `resolveSelfPid`） | 日志 | 降级 |
  *
- * 所以 `apply` 本身**不抛**：上面"必失败"的那几条由 Cordis 的 `inject` 保证，走到函数体时
+ * 所以 `apply` 本身**不抛**：上面"必失败"那几条由 Cordis 的 `inject` 保证，走到函数体时
  * 它们一定在。函数体里的失败一律降级 + 一行 `warn`。
+ *
+ * **`unknown` 与 `no-service` 的区别**（评审点名的混淆）：
+ * - `unknown/absent`（会话还没物化）→ `mayWake` 答 **true**：派得动，这是冷恢复；
+ * - `unknown/no-service`（没有 `agents` 服务）、`unknown/query-failed`、`unknown/no-registry`、
+ *   `unknown/bad-session-id`、`unknown/unknown-status` → `mayWake` 答 **false**：不派。
+ *
+ * 一张"缺件时派不派得动"的速查（`dispatch` = 调度器/群逻辑能不能补 work）：
+ *
+ * | 缺件 | `dispatch` |
+ * |---|---|
+ * | `agents` 服务 | ❌（`blocked`，`no-service`） |
+ * | 账本 | ❌（`ledger-unavailable`） |
+ * | `agents` 里的某条会话不存在（还没物化） | ✅（`absent` → 可派 → 物化回 `no-host` 或派出去） |
+ * | `connection` / `webServer` | ✅（只影响 HTTP 面） |
  *
  * ## 2. `getRuntime()` 的形状（`rt`）
  *
@@ -108,16 +125,43 @@
  *
  * ## 4. 与上游契约的对照
  *
- * - Task 14 §8-4/§8-5：**不 await** `kickAgent` / `kick`；`dispose` 在解绑之前/之后都行，
- *   这里先解绑再 dispose（dispose 之后到达的边会被丢弃**并留痕** → `__stats().suppressed`）。
+ * - Task 14 §8-4：**先用 `disposed` 挡住新边、再 `scheduler.dispose()`、最后解绑监听**（与
+ *   Task 14 的明文顺序一致；上一版是"先解绑再 dispose"，fix round 1 已改回来）。这样
+ *   `__stats().suppressed` 仍然是"解绑**之后**又到达的边"的计数 —— 解绑干净就是 0；在途的
+ *   边走的是本文件的 `suppressedInFlight` 那本账（I-3），两者不混。
+ * - Task 14 §8-5：**不 await** `kickAgent` / `kick`（`kickWithoutAwait`；用 `config.kick`
+ *   探针可测）。
  * - Task 14 §8-6：`warn` 接到 `ctx.logger.warn`（缺省 `console.warn`）。
- * - Task 14 §8-7：`keysDoNotCollide(root, teamId, agentId)` 装配期自检一次（拿团队 id 的形状
- *   与一个合法的成员 id 形状各试一次；撞了只 `warn` —— 它是一道防线，不是装配条件）。
+ * - Task 14 §8-7：`keysDoNotCollide(root, teamId, agentId)` 是 **纯函数**，用固定的
+ *   `'t_00000000'` / `'a_00000000'` 形状去试**恒为 true**（等于没检）。fix round 1 改成：
+ *   用装配期**真实**的团队 id（`teams()` 里第一个）与那个团队的第一个成员去试；还没有团队
+ *   就跳过这一步（不会因为"没有数据"就说"自检通过"）。撞了只 `warn` —— 它是一道防线，
+ *   不是装配条件。
  * - Task 15 §9.0/§9.1：`createGroupChannel` **只**由 Task 17 的 `createRoutes` 造一次；
  *   本文件只 `createGroup(rt)`。
  * - Task 15 §9.1：闲置边先 `onIdleEdge`、**再** `kickAgent`，且只在 `action === 'kick'` 时。
  * - Task 16 F.5：`rt.db` **必须**是 `openDb(root)` 的结果（快照不会自己开库）。
  * - Task 17 §11.4：`checkRuntime(rt)` 的 `ok:false` **不阻止**挂路由（只 `warn`）。
+ * - Task 11 / 宿主探针：`agent/status` 的 payload 是 `{ status, agent }`，**`agent.id` 就是
+ *   会话 id**（`agent.id === agent.session.id`）；没有 `payload.sessionId`。
+ *
+ * ## 5. 卸载窗口（fix round 1 / I-3）
+ *
+ * 卸载瞬间，已经有一条边停在 `await` 里是**正常**的（读写都是异步的）。上一版按"解绑即安全"
+ * 处理，结果那条边会走到已 `close()` 的账本上，拿到 `write-failed（statement has been
+ * finalized）` —— 而调度器已经 dispose，这条错误既派不了单也进不了任何计数器，**`suppressed`
+ * 还是 0**，一点痕迹都没有。
+ *
+ * 现在的做法是**两件一起**：
+ * 1. **链路自检**：`onAgentStatus` 的异步链在每个 `await` 之后查 `disposed`（`stopped(where)`），
+ *    一看到卸载就在原地停下并 `info` 一行 —— 不写盘、不派单；
+ * 2. **有界等待 + 可见**：disposer 先 `scheduler.dispose()` / 解绑，再 `closeLedgerAfterInFlight()`：
+ *    等 `inFlight` 归零（最多 1 s），超时就把"还有 N 条在跑"**warn** 出来；`ledgerClosed = true`
+ *    之后 `rt.db()` 直接回 `null`，任何还在跑的读拿到 `ledger-unavailable`（判别式，不是异常）。
+ *
+ * 为什么选"有界等待"而不是"记账 + warn 就完事"：记账能让事故可见，但**派单本身仍然会丢**；
+ * 等待 1 s 的代价只在卸载路径上付一次，而它把"在途的那一条边正常跑完"变成了默认结果。
+ * "有界"是因为一个卡死的磁盘不该把整个宿主卸载挂住。
  *
  * @module dsh-vyra-agent-team/index
  */
@@ -205,8 +249,51 @@ function makeInfo(ctx) {
 }
 
 /**
- * 数据根目录：`config.dataRoot` 优先，其次 `paths.dataRoot()`。
+ * 本窗口的 pid（**唯一**的 pid 来源，fix round 1 / I-1）。
  *
+ * 校验与回落（M-2）：`cordis.patch.yml` 的 `config:` 是用户可编辑的，`config.pid` 不该在
+ * 生产里被随手设成别人的号。规则：
+ *
+ * | `config.pid` | `config.pidIsOtherWindow` | 结果 |
+ * |---|---|---|
+ * | 缺省 / 非正整数 | — | `process.pid`（不警告：没给就是没给） |
+ * | 等于 `process.pid` | — | `process.pid` |
+ * | ≠ `process.pid` | `true` | 用它 —— 本窗口在**测试里**扮演"另一个窗口" |
+ * | ≠ `process.pid` | 未声明 | **warn 并忽略**，用 `process.pid`（生产哨兵） |
+ *
+ * @param {object} config
+ * @param {(message: string) => void} warn
+ * @returns {number}
+ */
+export function resolveSelfPid(config = {}, warn = () => undefined) {
+  const wanted = config?.pid
+  if (wanted === undefined || wanted === null) return process.pid
+  if (!Number.isInteger(wanted) || wanted <= 0) {
+    warn(`config.pid 不是正整数（收到 ${JSON.stringify(wanted)}），已忽略，用 process.pid=${process.pid}`)
+    return process.pid
+  }
+  if (wanted === process.pid) return wanted
+  if (config?.pidIsOtherWindow === true) return wanted
+  warn(
+    `config.pid=${wanted} 与 process.pid=${process.pid} 不同：这是"扮演另一个窗口"的测试接缝，` +
+      '要在配置里同时写 pidIsOtherWindow: true 才生效；已忽略，用 process.pid。',
+  )
+  return process.pid
+}
+
+/**
+ * 带 `code` 的错误（与 `state/team.js` / `state/lock.js` 的 `withCode` 同形）。
+ * @param {Error} error
+ * @param {string} code
+ * @returns {Error}
+ */
+function withCode(error, code) {
+  error.code = code
+  return error
+}
+
+/**
+ * 数据根目录：`config.dataRoot` 优先，其次 `paths.dataRoot()`。
  * 配置里给了但不是非空字符串时**回落**（并 `warn`）：一个配置笔误不该让插件拒载，而数据
  * 根目录只能有一个确定答案（`paths.js` 的 `dataRoot()` 对空 `DSH_HOME` 也是同一个判据）。
  * @param {object} [config]
@@ -264,10 +351,20 @@ export function apply(ctx, config = {}) {
   /**
    * 身份：`config.pid` 是**测试接缝**（同一进程里模拟两个窗口，见 `state/lock.js` 的 `release`）。
    *
-   * 生产路径不传它 —— 那就永远是 `process.pid`，`acquire()` 写进锁文件的 pid 与
-   * `isHeld(root, pid)` 问的 pid 是同一个数，行为与没有这个键时逐字节一致。
+   * **一个 pid 源，三方一致**（fix round 1 / I-1）：`acquire()` 写进锁文件的 pid、`isHeld(root, pid)`
+   * 问的 pid、以及落盘门禁 `writeTeam` 读的 pid，都必须是这个数。`writeTeam` 固定读
+   * `isHeld(root)` = `process.pid`（`lib/**` 不归本任务动），所以这里的值**只允许**等于
+   * `process.pid`：给别的值只有一个后果 —— 本窗口在测试里当"另一个窗口"（见 `config.pidIsOtherWindow`），
+   * 此时 `writeTeam` 会以 `read-only` 拒绝，而 `rt.writeTeam` / `rt.mutateTeam` 会先把这个
+   * 不一致**说出来**（`read-only-identity-mismatch`），不静默。
+   *
+   * 校验（fix round 1 / M-2）：`cordis.patch.yml` 的 `config:` 是用户可编辑的，一个手滑的
+   * `pid: 1234` 会让本窗口把锁写成别人的 pid。所以 ——
+   *   - `config.pid` **不是 `process.pid`** 时，必须同时声明 `config.pidIsOtherWindow: true`
+   *     （"我在扮演另一个窗口"）；否则 **warn 并忽略**，用 `process.pid`；
+   *   - 不是正整数的一律忽略。
    */
-  const selfPid = Number.isInteger(config.pid) ? config.pid : process.pid
+  const selfPid = resolveSelfPid(config, warn)
 
   // 同步的 `acquire()` 抢锁（模块注释 §3）在**读锁之前**有一段 0–50ms 的抖动；装配期没有
   // 别人能和它抢，所以关掉（测试也可以经 `config.acquireOptions` 注入 `kill` / `locks` 接缝）。
@@ -341,16 +438,105 @@ export function apply(ctx, config = {}) {
     }
   }
 
+  /**
+   * 落盘前的那道"身份自检"（fix round 1 / I-1）：**`writeTeam` 的门禁读的是 `isHeld(root)`
+   * = `process.pid`**。本窗口的 pid（`selfPid`）与它不同时，`writeTeam` 一定会以
+   * `read-only` 失败 —— 那样调用方只看到"没有写权"，看不出"我以自己的身份持着锁，而这个
+   * 身份根本不是落盘门禁认的那个"。
+   *
+   * 所以这里先问一次 `isHeld(root)`：
+   *   - 认的是我（`selfPid === process.pid`，或恰好相等）→ 放行；
+   *   - 不认我、但我以 `selfPid` 持着锁 → 抛 `read-only-identity-mismatch`，**点名**原因
+   *     （只在"本窗口是另一个窗口的模拟"时出现，见 `resolveSelfPid`）；
+   *   - 谁都没持 → 照旧放行，让 `writeTeam` 自己回 `read-only`（那是正常的只读窗口）。
+   *
+   * @param {string} teamId
+   * @param {'write' | 'mutate'} what
+   */
+  async function assertWriteIdentity(teamId, what) {
+    let door = false
+    try {
+      door = (await isHeld(root)) === true
+    } catch (error) {
+      warn(`读锁失败（${what} ${teamId}），交给 writeTeam 的只读门禁处理：${String(error?.message ?? error)}`)
+      return
+    }
+    if (door) return
+    const mine = selfPid !== process.pid && (await isHeld(root, selfPid).catch(() => false)) === true
+    if (!mine) return
+    throw withCode(
+      new Error(
+        `本窗口以 pid ${selfPid} 持锁，但落盘门禁 writeTeam 只认 process.pid=${process.pid}：` +
+          `${what} 团队 ${JSON.stringify(teamId)} 会被拒绝（read-only-identity-mismatch）。` +
+          '本窗口是"另一个窗口"的模拟，不该在自己名下写团队。',
+      ),
+      'read-only-identity-mismatch',
+    )
+  }
+
   // ── ③ 账本：打开的结论可能晚到（`openDb` 是 async），先用一个 promise 占位。 ─────
   /** 交给 `rt.db()` 的那一个 promise（只在装配期算一次）。 */
   const ledgerPromise = openLedger(root, warn)
   /** 已经交出去的账本（卸载时 `close` 它；`openDb` 是异步的，可能还没到）。 */
   let ledger = null
+  /** 账本是否已经关掉（`true` 之后 `rt.db()` 直接回 `null`，不再把一句 `statement has been
+   *  finalized` 抛给在途的调用方 —— 见模块注释 §5）。 */
+  let ledgerClosed = false
+  /** 卸载时等 `ledgerPromise` 落定，好让 `close()` 一定发生在"开完了"之后。 */
+  let ledgerSettled = ledgerPromise.then(
+    () => undefined,
+    () => undefined,
+  )
   ledgerPromise.then((db) => {
     ledger = db
   }, () => undefined)
 
-  // ── ④ rt ───────────────────────────────────────────────────────────────────────
+  /**
+   * 在途的闲置边计数（fix round 1 / I-3）。>0 表示"卸载瞬间还有一条边停在 `await` 里"。
+   * 卸载时用它做**有界等待**：等它们跑完（或超时）再 `close()` 账本。
+   */
+  let inFlight = 0
+  /** 卸载窗口里"停在检查点"的边数（与调度器的 `suppressed` 是两本账，见卸载顺序的注释）。 */
+  let suppressedInFlight = 0
+  /** 卸载等待在途边的上界（毫秒）。链最深是"读名册 + 一次真群逻辑"，几十毫秒级。 */
+  const UNLOAD_GRACE_MS = 1_000
+
+  /**
+   * 卸载时关账本：**有界等待在途边 + 等 `openDb` 落定 + 关**（fix round 1 / I-3）。
+   *
+   * 为什么"有界等待"而不是"立刻关"：卸载瞬间已经在链上的闲置边还停在某个 `await` 里，它下一
+   * 步可能就要读账本；立刻 `close()` 只会把一句 `statement has been finalized` 丢给它，而那时
+   * 调度器已经 `dispose()`，这条错误既派不了单、也没人看得见（上一轮就是这样静默的）。
+   *
+   * 为什么"有界"而不是"等到底"：一个卡死的磁盘不该把整个宿主卸载挂住。上界 {@link UNLOAD_GRACE_MS}
+   * （1 s）；超了就把"还有 N 条在跑"**warn** 出来，然后照样关 —— 关了之后 `rt.db()` 回 `null`，
+   * 任何还在跑的读都拿到 `ledger-unavailable`（判别式），不是异常。
+   *
+   * **必须定义在 `apply` 闭包里**：它改的是 `ledger` / `ledgerClosed` / `ledgerSettled` / `inFlight`
+   * 这些每次装配各自一份的状态。放在模块作用域会拿到 `undefined`，然后静默什么都不关。
+   *
+   * 返回一个 Promise：宿主（或测试）可以 `await` 这次的卸载；Cordis 不 await disposer 也没关系，
+   * 那段等待自己在后台完成。
+   *
+   * @returns {Promise<void>}
+   */
+  async function closeLedgerAfterInFlight() {
+    await settle(() => inFlight === 0, UNLOAD_GRACE_MS)
+    // 有界等待之后还有在途的边：明说一句（不静默）。
+    if (inFlight > 0) {
+      warn(`卸载时还有 ${inFlight} 条闲置边在跑（等了 ${UNLOAD_GRACE_MS}ms）：账本照关，它们会拿到 ledger-unavailable`)
+    }
+    await ledgerSettled
+    ledgerClosed = true
+    if (ledger !== null && typeof ledger.close === 'function') {
+      try {
+        ledger.close()
+      } catch {
+        // 关不上不影响退出。
+      }
+    }
+  }
+
   /** 工具面：Task 19/20 往里 push 定义，Task 21 用 `install` 把它们装进各自的会话 scope。 */
   const tools = {
     /** 所有工具定义（Lead + 成员）。 */
@@ -433,15 +619,27 @@ export function apply(ctx, config = {}) {
 
     // —— 数据面 ——
     dataRoot: async () => root,
-    db: async () => ledgerPromise,
+    // 账本关掉之后回 `null`：派活一律 `ledger-unavailable`（不派、不崩），而不是把
+    // `statement has been finalized` 抛给一个正在卸载的调用方（fix round 1 / I-3）。
+    db: async () => {
+      await ledgerSettled
+      return ledgerClosed ? null : ledgerPromise
+    },
     readTeam: async (teamId) => {
       const team = await readTeam(root, teamId)
       // 顺手刷新工作区缓存：`workspacePathOf` 是同步契约，只能读缓存（见下）。
       if (typeof team?.workspaceId === 'string') teamWorkspaceCache.set(teamId, team.workspaceId)
       return team
     },
-    writeTeam: (teamId, team) => writeTeam(root, teamId, team),
-    mutateTeam: (teamId, fn) => mutateTeam(root, teamId, fn),
+    // —— 写面：与 `writeTeam` **同一个** pid 判据，不一致就明说（fix round 1 / I-1）——
+    writeTeam: async (teamId, team) => {
+      await assertWriteIdentity(teamId, 'write')
+      return writeTeam(root, teamId, team)
+    },
+    mutateTeam: async (teamId, fn) => {
+      await assertWriteIdentity(teamId, 'mutate')
+      return mutateTeam(root, teamId, fn)
+    },
     listTeams: () => listTeams(root),
 
     // —— 宿主服务（惰性） ——
@@ -539,12 +737,11 @@ export function apply(ctx, config = {}) {
   try {
     scheduler = createScheduler(rt)
     rt.scheduler = scheduler
-    // 装配期自检（Task 14 §8-7）：串行通道 key 不能撞团队锁 key。拿一个合法的成员 id 形状试一次。
-    const probeAgent = 'a_00000000'
-    const probeTeam = 't_00000000'
-    if (!keysDoNotCollide(root, probeTeam, probeAgent)) {
-      warn(`调度器的串行通道 key 与团队锁 key 撞了（root=${root}）：派单事务会被判成 lock-reentered`)
-    }
+    // 装配期自检（Task 14 §8-7）：串行通道 key 不能撞团队锁 key。用**真实**的团队 id 与成员
+    // id 去试（拿固定的 't_00000000'/'a_00000000' 形状去试是恒真，等于没检）。机制本身要
+    // 能自己报出来（`keysDoNotCollide` 是纯函数，对同一输入永远同一个答案），所以"自检通过"
+    // 现在= "真的拿数据试过"。没有团队就跳过（不算通过，也不算失败）。
+    void selfCheckKeyCollision(rt, keysDoNotCollide, warn)
   } catch (error) {
     rt.installError = { where: 'scheduler', message: String(error?.message ?? error) }
     warn(`调度器装不起来（派活全部不可用）：${rt.installError.message}`)
@@ -609,15 +806,32 @@ export function apply(ctx, config = {}) {
     const sessionId = event?.agent?.id
     if (typeof sessionId !== 'string' || sessionId === '') return
     // 不同步等：事件回调不许把一个 turn 拖住（`kickAgent` 本身也是 fire-and-forget）。
+    //
+    // **在途计数 + 每步复查 `disposed`**（fix round 1 / I-3）：卸载瞬间已经在链上的边会继续
+    // 往下走；`inFlight` 让卸载端知道"还有几条没跑完"，`stopped()` 让这条链一旦看到卸载就
+    // 原地停下 —— 不必撞上已 `close()` 的账本，也不必把 `write-failed（statement has been
+    // finalized）` 当成业务错误写进日志。
+    inFlight += 1
+    /** 卸载已经发生？是就不往下走（并留一条 info，计数会告诉卸载端它等到了几条）。 */
+    const stopped = (where) => {
+      if (!disposed) return false
+      suppressedInFlight += 1
+      info(`卸载窗口里有一条闲置边停在 ${where}（不派单、不写盘）`)
+      return true
+    }
     void (async () => {
       try {
+        if (stopped('入口')) return
         const where = await rt.locate(sessionId)
+        if (stopped('locate 之后')) return
         if (where === null) return
         const edge = await rt.group(where.teamId, where.agentId)
-        if (edge?.action === 'kick') scheduler.kickAgent(where.teamId, where.agentId)
+        if (stopped('补 work 之后')) return
+        if (edge?.action === 'kick') kickWithoutAwait(scheduler, where.teamId, where.agentId, kickHook)
       } catch (error) {
-        // `createGroup` 的回调不抛；走到这里说明 `locate` 或 `kickAgent` 抛了。
-        warn(`闲置边处理失败（${sessionId}）：${String(error?.message ?? error)}`)
+        if (!disposed) warn(`闲置边处理失败（${sessionId}）：${String(error?.message ?? error)}`)
+      } finally {
+        inFlight -= 1
       }
     })()
   }
@@ -628,13 +842,16 @@ export function apply(ctx, config = {}) {
   const hooks = {
     setInterval: typeof config.setInterval === 'function' ? config.setInterval : null,
   }
+  /** "叫醒"那一步的测试探针（`config.kick`）：用例用它证明入口**不 await** kick（Task 14 §8-5）。 */
+  const kickHook = typeof config.kick === 'function' ? config.kick : null
   /** 定时器句柄（`setInterval`，或测试注入的 `config.setInterval` 替身）。 */
   let timer = null
   /** `agent/status` 监听解绑函数（由 {@link subscribeStatus} 给出，**总会**是可调用的）。 */
   let offStatus = () => undefined
 
   ctx.effect(() => {
-    // 订阅在最前面：`disposed` 一置位，后面到达的边一律不处理（不 await、不写盘）。
+    // 订阅**先挂上**（而不是等到 apply 末尾）：边随时可能到达，`disposed` 一置位就一律不处理。
+    // 这是**本 effect 的第一个副作用**，所以 `ctx.effect` 的回调先返回时监听已经在位。
     offStatus = subscribeStatus(ctx, onAgentStatus, warn)
     // 启动时的那次 acquire 不阻塞 apply（它要读盘）：在 effect 里发起，结论写进 writeState。
     void ensureWriteAccess('startup').catch(() => undefined)
@@ -649,14 +866,16 @@ export function apply(ctx, config = {}) {
     if (timer !== null && typeof timer.unref === 'function') timer.unref()
 
     return () => {
+      // ── 卸载顺序（Task 14 §8-4：**先 dispose、再解绑**）──
+      // `disposed = true` 之后：新到的边在 `onAgentStatus` 入口就返回；已经在链上的边会在
+      // 下一个检查点 `stopped()` 里停下并留一行 info。然后才 `scheduler.dispose()`，最后解绑。
+      // 这样 `__stats().suppressed` 仍然是"解绑后**又**到达"的计数 —— 解绑干净就是 0（T-14），
+      // 而在途的边走的是 `suppressedInFlight` 那本账（I-3），两者不混。
       disposed = true
       if (timer !== null && typeof timer.clear === 'function') timer.clear()
       else if (timer !== null) clearInterval(timer)
       timer = null
-      offStatus()
-      offStatus = () => undefined
-      // Task 14 §8-4：dispose 之后到达的边被忽略**并留痕**（`__stats().suppressed`）。
-      // 这里在解绑之后 dispose —— 解绑干净的话那个计数就该一直是 0。
+      // ① 先 dispose 调度器（Task 14 §8-4 的顺序）。
       if (scheduler !== null) {
         try {
           scheduler.dispose()
@@ -664,15 +883,13 @@ export function apply(ctx, config = {}) {
           warn(`scheduler.dispose 抛错：${String(error?.message ?? error)}`)
         }
       }
-      // 账本是我们打开的（Task 16 F.5：装配层把 `openDb(root)` 放进 `rt.db`），所以由我们关。
-      if (ledger !== null && typeof ledger.close === 'function') {
-        try {
-          ledger.close()
-        } catch {
-          // 关不上不影响退出。
-        }
-      }
-      // **不** dispose 任何会话（规格 §4.5）：会话的生命周期归宿主。
+      // ② 再解绑监听。
+      offStatus()
+      offStatus = () => undefined
+      // ③ 账本：有界等待在途边跑完（最多 `UNLOAD_GRACE_MS`），再等 `openDb` 落定，最后关。
+      //    **不** dispose 任何会话（规格 §4.5）：会话的生命周期归宿主。
+      return closeLedgerAfterInFlight()
+        .catch((error) => warn(`卸载时关闭账本失败（忽略）：${String(error?.message ?? error)}`))
     }
   }, 'agent-team: host entry')
 
@@ -688,6 +905,76 @@ function clampInterval(value) {
   const number = Number(value)
   if (!Number.isFinite(number) || number <= 0) return WRITE_RETRY_MS
   return Math.min(MAX_WRITE_RETRY_MS, Math.max(MIN_WRITE_RETRY_MS, Math.trunc(number)))
+}
+
+/**
+ * 等 `predicate()` 成立，最多 `ms` 毫秒（每 5 ms 看一次；5 ms 是想让"几十毫秒级的链"在一个
+ * 回合里就等到，而不是被一个 20 ms 的轮询拖长）。**不是** sleep 固定时长。
+ * @param {() => boolean} predicate
+ * @param {number} ms
+ * @returns {Promise<void>}
+ */
+async function settle(predicate, ms) {
+  for (let waited = 0; ; waited += 5) {
+    if (predicate()) return
+    if (waited >= ms) return
+    await new Promise((resolve) => setTimeout(resolve, Math.min(5, ms - waited)))
+  }
+}
+
+/**
+ * 装配期自检（Task 14 §8-7）：拿**真实**的团队 id 与成员 id 试 `keysDoNotCollide`。
+ *
+ * 为什么不能用固定的 `'t_00000000'` / `'a_00000000'` 去试：`keysDoNotCollide` 是纯函数，
+ * 对这样一对输入永远答 `true`（`memberQueueKey` 与 `teamLockKey` 的构造里团队锁带 `team:`
+ * 前缀、通道带 `member:q:` 前缀），于是"自检"变成了"什么都没检"。
+ *
+ * 现在：从数据目录里取第一个能读的团队、取它的第一个成员；拿这两个真实的 id 去试
+ * （root 也用真实的）。撞了才 `warn`。没有团队、或团队读不出来，就**明说"跳过"**（不算通过）。
+ * 不给宿主装载路径加一次读盘负担：它读的是 `rt.teams()`（本来就要读目录），且失败只影响
+ * 一行日志。
+ *
+ * @param {object} rt
+ * @param {(root: string, teamId: string, agentId: string) => boolean} collide
+ * @param {(message: string) => void} warn
+ */
+async function selfCheckKeyCollision(rt, collide, warn) {
+  try {
+    const teams = await rt.teams()
+    const team = teams[0]
+    if (team === undefined) return
+    const fresh = await rt.readTeam(team.id)
+    const member = Object.keys(fresh?.agents ?? {})[0]
+    if (typeof member !== 'string') return
+    if (collide(rt.root, team.id, member) !== true) {
+      warn(
+        `调度器的串行通道 key 与团队锁 key 撞了（root=${rt.root}，team=${team.id}，agent=${member}）：` +
+          '派单事务会被判成 lock-reentered',
+      )
+    }
+  } catch (error) {
+    warn(`通道 key 自检没做成（不影响派单）：${String(error?.message ?? error)}`)
+  }
+}
+
+/**
+ * 叫醒一个成员：**发起，不等待**（Task 14 §8-5）。
+ *
+ * 单独成一个函数是为了让"不 await"这件事**可测**：`config.kick` 可以是一个返回 Promise
+ * 的探针，用例断言"边处理完时探针还没结清"（如果入口 `await` 了它，链会卡在探针上）。
+ * 生产不传 `config.kick`，就是调度器自己的 `kickAgent`（它是 fire-and-forget）。
+ *
+ * @param {object} scheduler
+ * @param {string} teamId
+ * @param {string} agentId
+ * @param {(teamId: string, agentId: string) => unknown} [kick]
+ */
+function kickWithoutAwait(scheduler, teamId, agentId, kick) {
+  if (typeof kick === 'function') {
+    kick(teamId, agentId)
+    return
+  }
+  scheduler.kickAgent(teamId, agentId)
 }
 
 /**
