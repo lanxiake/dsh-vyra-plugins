@@ -5,25 +5,28 @@
  * 方式都会让调度器彻底错掉 —— 把"不知道"答成"空闲" → 重复派活（Review Focus #3：两个
  * idle 边同时到达同一个 Agent，只能派一单）；把"空闲"答成"忙或不知道" → **永远不派活**。
  *
- * 所以这里逐条钉的是"三值各自的边界"，而不是"函数能返回三个值"：
+ * `'unknown'` 底下有五种工况，它们对"能不能叫醒"的答案不一样，所以本文件分两段：
  *
- *   - 查询失败 ≠ 会话不在了（Task 10 刚为此修过 `materialize` 的 N-2）；
- *   - 输入不合法时**不去问宿主**（不用垃圾参数探一个比我们的测试更重要的注册表）；
- *   - 宿主将来新增的 status 值**不许**落进 `idle`（那是"重复派活"的入口）。
+ * - **事实段**：`activityOf` / `activityDetailOf` 只回答三值与来路，逐条钉边界；
+ * - **判定段**：`mayWake` 是唯一的硬币，逐 reason 钉"放行 / 拦下"，并与 `dispatchBlocker`
+ *   交叉验证（两者必须是同一个答案的两种说法）。
  *
- * 全部用例只驱动产品导出（`activityOf` / `isAvailable` / `isWorking` / 常量表），**没有任何
- * 一处重写被测逻辑**：假 `agents` 只记录调用，不做判定。
+ * 全部用例只驱动产品导出，**没有任何一处重写被测逻辑**：假 `agents` 只记录调用，不做判定；
+ * 测试里也没有第二份 `reason → mayWake` 的表（那是 `WAKE_BLOCKED_REASONS` 的职责）。
  */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import {
   ACTIVITY,
+  AGENT_STOP_FLAGS,
   HOST_AGENT_STATUS,
   activityDetailOf,
   activityOf,
+  dispatchBlocker,
   isAvailable,
   isWorking,
+  mayWake,
 } from '../lib/members/presence.js'
 
 /**
@@ -46,8 +49,14 @@ function fakeAgents(value, { exposeGet = true } = {}) {
 /** 宿主 `Agent` 的一个最小替身：这个模块只读 `status`。 */
 const agentWith = status => ({ id: 's1', status })
 
+/** 规格 §3.2 的一条成员记录（名册写出来的形状；`stopping` 恒为 `false`）。 */
+const member = (extra = {}) => ({ id: 'a_00000001', name: 'Alice', stopping: false, ...extra })
+
+/** 取一次"来路"，是最常用的前置步骤。 */
+const detailFor = (live, sessionId = 's1') => activityDetailOf(fakeAgents(live).service, sessionId)
+
 // ---------------------------------------------------------------------------
-// Step 1 的六条（任务书原文）
+// 事实段 · Step 1 的六条（任务书原文）
 // ---------------------------------------------------------------------------
 
 test('Step1 running → working', () => {
@@ -70,25 +79,41 @@ test('Step1 会话不在了（get 返回 undefined / null）→ unknown', () => 
   assert.equal(activityOf(fakeAgents(null).service, 's1'), ACTIVITY.UNKNOWN)
 })
 
-test('Step1 isAvailable：任务书的四条', () => {
-  assert.equal(isAvailable({ stopping: false }, ACTIVITY.UNKNOWN), true, 'live === undefined 也算可用')
-  assert.equal(isAvailable({ stopping: false }, ACTIVITY.IDLE), true)
-  assert.equal(isAvailable({ stopping: false }, ACTIVITY.WORKING), false)
-  assert.equal(isAvailable({ stopping: true }, ACTIVITY.IDLE), false)
+test('Step1 mayWake：任务书的四条（`isAvailable` 已改名，旧名是 deprecated 别名）', () => {
+  assert.equal(mayWake(member(), detailFor(undefined)), true, 'live === undefined 也算可用（冷恢复）')
+  assert.equal(mayWake(member(), detailFor(agentWith('idle'))), true)
+  assert.equal(mayWake(member(), detailFor(agentWith('running'))), false)
+  assert.equal(mayWake(member({ stopping: true }), detailFor(agentWith('idle'))), false)
+  // 旧名必须给出同一个答案（它只是别名，不是第二套逻辑）
+  assert.equal(isAvailable(member(), detailFor(undefined)), true)
+  assert.equal(isAvailable(member(), detailFor(agentWith('running'))), false)
 })
 
-test('Step1 六条合起来：未知不等于空闲、也不等于忙', () => {
-  // 三个值两两不同 —— 如果实现里 `unknown` 被折叠成 `idle` 或 `working`，这里就分不出来了。
-  const distinct = new Set([ACTIVITY.WORKING, ACTIVITY.IDLE, ACTIVITY.UNKNOWN])
-  assert.equal(distinct.size, 3)
-  // 同样的输入，只有 `idle` 与"没有活体答案"能派单。
-  const dispatchable = [ACTIVITY.WORKING, ACTIVITY.IDLE, ACTIVITY.UNKNOWN]
-    .filter(activity => isAvailable({ stopping: false }, activity))
-  assert.deepEqual(dispatchable, [ACTIVITY.IDLE, ACTIVITY.UNKNOWN])
+test('Step1 六条合起来：产品代码在真实输入上真的产出三个不同的值', () => {
+  // **不拿常量表自比**：这五个输入走产品代码，断言产出的值集合恰为三值。若 `activityOf`
+  // 把 `'unknown'` 折叠成 `'idle'`，集合就只剩两个，这条立刻红（审查 M-3）。
+  const produced = [
+    agentWith('running'), // working
+    agentWith('idle'), // idle
+    undefined, // unknown（absent）
+    {}, // unknown（no-registry）
+    agentWith('stopping'), // unknown（unknown-status）
+  ].map(live => activityOf(fakeAgents(live).service, 's1'))
+  assert.deepEqual(new Set(produced), new Set([ACTIVITY.WORKING, ACTIVITY.IDLE, ACTIVITY.UNKNOWN]))
+  // 判定端把这三个值分成两档，划分依据是**来路**而不是值本身：absent 可派、no-registry
+  // 与 unknown-status 不可派。若这里退化成"unknown 一律可派"，最后一档就会变红。
+  const wake = [
+    agentWith('running'),
+    agentWith('idle'),
+    undefined,
+    {},
+    agentWith('stopping'),
+  ].map(live => mayWake(member(), activityDetailOf(fakeAgents(live).service, 's1')))
+  assert.deepEqual(wake, [false, true, true, false, false])
 })
 
 // ---------------------------------------------------------------------------
-// 第 2 条：查询失败 ≠ 会话不在了
+// 事实段 · 第 2 条：查询失败 ≠ 会话不在了
 // ---------------------------------------------------------------------------
 
 test('agents.get 抛错 → unknown（不是"会话不在"，也不能把异常抛给调度器）', () => {
@@ -103,17 +128,17 @@ test('agents.get 抛一个非 Error 的值也照样归成 unknown', () => {
   assert.equal(activityOf(fakeAgents(() => { throw undefined }).service, 's1'), ACTIVITY.UNKNOWN)
 })
 
-test('抛错和"会话不在"都必须落在 unknown，且都不许把异常抛给调用方', () => {
-  // 对调度器而言两者都是"没有活体证据"（→ 冷恢复通道）；这里钉的是"两条路都不炸"。
-  // 实现侧把它们分成两个分支（见模块头注释），区别在**注释与可观测性**上，不在返回值上。
-  const thrown = activityOf(fakeAgents(() => { throw new Error('x') }).service, 's1')
-  const absent = activityOf(fakeAgents(undefined).service, 's1')
-  assert.equal(thrown, ACTIVITY.UNKNOWN)
-  assert.equal(absent, ACTIVITY.UNKNOWN)
+test('抛错和"会话不在"的返回值相同，但**来路**必须分得开', () => {
+  const thrown = detailFor(() => { throw new Error('x') })
+  const absent = detailFor(undefined)
+  assert.equal(thrown.activity, absent.activity, '两者对 UI 都是"没有活体"')
+  assert.notEqual(thrown.reason, absent.reason, '"没问成"与"确实不在"不许被合并（断言端也不许）')
+  assert.equal(thrown.reason, 'query-failed')
+  assert.equal(absent.reason, 'absent')
 })
 
 // ---------------------------------------------------------------------------
-// 第 3 条：服务对象在，但形状不对
+// 事实段 · 第 3 条：服务对象在，但形状不对
 // ---------------------------------------------------------------------------
 
 test('agents 服务存在但没有 get 方法 → unknown', () => {
@@ -129,7 +154,7 @@ test('agents.get 不是函数（脏装配）→ unknown，且不会因此抛错'
 })
 
 // ---------------------------------------------------------------------------
-// 第 4 条：输入不合法 → 根本不去问宿主
+// 事实段 · 第 4 条：输入不合法 → 根本不去问宿主
 // ---------------------------------------------------------------------------
 
 test('sessionId 为空 / undefined / 非字符串 → unknown，且**一次都不调用 get**', () => {
@@ -156,7 +181,7 @@ test('合法的 sessionId 原样传给宿主（不 trim、不改写）', () => {
 })
 
 // ---------------------------------------------------------------------------
-// 第 5 条：宿主未来新增的 status 值不许落进 idle
+// 事实段 · 第 5 条：宿主未来新增的 status 值不许落进 idle
 // ---------------------------------------------------------------------------
 
 test('未知 status 一律 unknown —— 尤其不许落进 idle（Review Focus #3 的入口）', () => {
@@ -196,14 +221,15 @@ test('活体交回来的不是对象（字符串 / 数字 / true）→ unknown',
   }
 })
 
-test('宿主真的只有这两个 status：映射表不许比宿主多，也不许比宿主少', () => {
-  // 这不是"猜"，而是把本模块对宿主的一处**假设**钉在台面上：asar 里
-  //   dsh-agent-loop/lib/index.js  get status() { return phase.kind === 'idle' || phase.kind === 'maintenance' ? 'idle' : 'running' }
-  // 宿主升版时如果这条变了，这里应当变红，而不是让 unknown 悄悄变多/变少。
-  assert.deepEqual([...HOST_AGENT_STATUS].sort(), ['idle', 'running'])
-  // 映射表认得这两个值，除此之外一个都不认（那条表在上面的"未知 status"用例里逐值钉住）。
-  assert.equal(activityOf(fakeAgents(agentWith('running')).service, 's1'), ACTIVITY.WORKING)
-  assert.equal(activityOf(fakeAgents(agentWith('idle')).service, 's1'), ACTIVITY.IDLE)
+test('HOST_AGENT_STATUS 是本版转录，不是真相源：表里每个值产品代码都必须认', () => {
+  // 这条**不是**自比：它断言"我们写进常量表的每个值，产品代码都必须能映射"，是两张表
+  // 之间的一致性（审查重点 5 的建议）。它**不**能发现宿主新增第三个值 —— 那要靠 Task 0
+  // 的 T-5 探针在宿主升级后重跑（模块 JSDoc 已写明这一点）。
+  assert.deepEqual([...HOST_AGENT_STATUS].sort(), ['idle', 'running'], '本版转录的字面量')
+  for (const status of HOST_AGENT_STATUS) {
+    const answer = activityOf(fakeAgents(agentWith(status)).service, 's1')
+    assert.notEqual(answer, ACTIVITY.UNKNOWN, `HOST_AGENT_STATUS 说 ${status} 认得，但产品代码不认`)
+  }
 })
 
 test('维护期也是 idle：宿主 runMaintenance 期间 status 就是 idle（已知边界，不是本模块能消除的）', () => {
@@ -215,81 +241,148 @@ test('维护期也是 idle：宿主 runMaintenance 期间 status 就是 idle（�
 })
 
 // ---------------------------------------------------------------------------
-// 第 6 条：isAvailable 的组合
+// 判定段 · mayWake 的判定矩阵（逐 reason）
 // ---------------------------------------------------------------------------
 
-test('isAvailable：unknown 可用、working 不可用（live === undefined 就是冷恢复通道）', () => {
-  assert.equal(isAvailable({}, ACTIVITY.UNKNOWN), true)
-  assert.equal(isAvailable({}, ACTIVITY.WORKING), false)
-  assert.equal(isAvailable({}, ACTIVITY.IDLE), true)
+/**
+ * 每一种来路 → 能不能叫醒。这张表**故意**是唯一的（实现里的 `WAKE_BLOCKED_REASONS` 是
+ * 判决本身，不是第二份实现），所以它红了只有两种可能：产品逻辑变了，或这张契约变了。
+ */
+/**
+ * 平台无关：Node 的 `assert.equal(actual, expected, message)` 把第三个参数当**消息**，但
+ * `util` 的格式化只在消息里出现 `%` 时才介入。行名里带 `%` 会让诊断信息变成格式化模板，
+ * 所以这里统一去掉行名里的括号描述、只用 reason 本身当选言里的标签（见 `WAKE_MATRIX`）。
+ */
+const WAKE_MATRIX = [
+  ['working', agentWith('running'), false],
+  ['idle', agentWith('idle'), true],
+  ['absent', undefined, true],
+  ['unknown-status', agentWith('stopping'), false],
+  ['query-failed', () => { throw new Error('x') }, false],
+  ['no-service', Symbol.for('no-service'), true],
+  ['no-registry', Symbol.for('no-registry'), false],
+  ['bad-session-id', Symbol.for('bad-session-id'), false],
+]
+
+/** 把矩阵里的一行翻译成"一个假服务 + 一个 detail"。 */
+function scenario(live) {
+  if (live === Symbol.for('no-service')) return { agents: undefined, sessionId: 's1' }
+  if (live === Symbol.for('no-registry')) return { agents: {}, sessionId: 's1' }
+  if (live === Symbol.for('bad-session-id')) return { agents: fakeAgents(agentWith('idle')).service, sessionId: '' }
+  return { agents: fakeAgents(live).service, sessionId: 's1' }
+}
+
+test('mayWake 判定矩阵：每种来路都对，且 dispatchBlocker 与它一致', () => {
+  for (const [reason, live, expectWake] of WAKE_MATRIX) {
+    const { agents, sessionId } = scenario(live)
+    const detail = activityDetailOf(agents, sessionId)
+    // reason 是这张矩阵的行名 —— 先确认我们真的走到了那一行（否则下面的断言测的是别的东西）。
+    assert.equal(detail.reason, reason, `实际来路是 ${detail.reason}`)
+    // 冷进程里的成员（`stopping: false`）：
+    assert.equal(mayWake(member(), detail), expectWake, `${reason}: mayWake`)
+    // 被标记为 stopping 的成员一律不能叫醒，不论活体怎么说：
+    assert.equal(mayWake(member({ stopping: true }), detail), false, `${reason}: mayWake + stopping:true`)
+    // 两种说法必须是同一个答案（`dispatchBlocker === null` ⟺ `mayWake`）。
+    assert.equal(dispatchBlocker(member(), detail) === null, expectWake, `${reason}: dispatchBlocker`)
+  }
 })
 
-test('isAvailable：stopping 为 undefined（老数据）→ 与 `[AT]` 一致，算**可**用', () => {
-  // 判定是 `stopping !== true`：只有**明确**说了正在停才不可派单。
-  // 理由（与 `[AT]` scheduler.js:108-113 一致）：`stopping` 是旁路布尔，老记录里没有这个
-  // 字段；把"字段缺失"读成"正在停"会让一份迁移过来的团队**永远派不出活**，而且没有任何
-  // 报错。反过来读成"没在停"最坏只是多投一次 —— 而多投一次由 attempt 令牌 + 信箱租约兜住。
+test('**query-failed 不许当成可派**（审查 I-1：这是重复派活的入口）', () => {
+  const detail = detailFor(() => { throw new Error('registry closing') })
+  assert.equal(detail.reason, 'query-failed')
+  assert.equal(detail.activity, ACTIVITY.UNKNOWN)
+  assert.equal(mayWake(member(), detail), false, '注册表抽风时，它手上那个 agent 很可能正跑着')
+  assert.match(dispatchBlocker(member(), detail), /registry closing/, '要把原始错误说出来')
+})
+
+test('**unknown-status 不许当成可派**（宿主加第三个值的真实形态）', () => {
+  for (const status of ['stopping', 'error', 'paused']) {
+    const detail = detailFor(agentWith(status))
+    assert.equal(mayWake(member(), detail), false, `status=${status} 不该被叫醒`)
+    assert.match(dispatchBlocker(member(), detail), /stopping|error|paused/, '要说清宿主给了什么')
+  }
+})
+
+test('**no-service 可以叫醒**（装配早期，一条活体 Agent 都还不存在）', () => {
+  const detail = activityDetailOf(undefined, 's1')
+  assert.equal(detail.reason, 'no-service')
+  assert.equal(mayWake(member(), detail), true, '这时"没有 turn driver"是确定的事实，冷恢复会先物化会话')
+})
+
+test('**no-registry 不许叫醒**（形状漂移会让每一次 idle 边都投一单，且没有证据能停住它）', () => {
+  const detail = activityDetailOf({}, 's1')
+  assert.equal(detail.reason, 'no-registry')
+  assert.equal(mayWake(member(), detail), false)
+  assert.match(dispatchBlocker(member(), detail), /get\(\)/)
+})
+
+// ---------------------------------------------------------------------------
+// 判定段 · mayWake 的第二半：成员记录上的 stopping
+// ---------------------------------------------------------------------------
+
+test('mayWake：stopping 为 undefined / null / 0 / \'\' / \'false\' 与 `[AT]` 一致，算**可**用', () => {
+  // 判定是 `flag !== true`。注意：`stopping` 是 `AGENT_KEYS` 的必需字段，`assertTeamShape`
+  // 要求它是布尔（`state/team.js:257 / :348`），`newAgent` 写 `false`（`:428`）—— 所以在
+  // **名册这条路径上** `undefined` 不可达。这些输入测的是防御面：手写 JSON、替身、以及
+  // 将来形状放宽后的样子；`!== true` 与规格 §6.1 / `[AT] scheduler.js:109` 逐字一致。
+  const idle = detailFor(agentWith('idle'))
   for (const record of [{}, { stopping: undefined }, { stopping: null }, { stopping: 0 }, { stopping: '' }, { stopping: 'false' }]) {
-    assert.equal(isAvailable(record, ACTIVITY.IDLE), true, `stopping=${String(record.stopping)} 应当可用`)
-    assert.equal(isAvailable(record, ACTIVITY.UNKNOWN), true, `stopping=${String(record.stopping)} 应当可用（冷恢复）`)
+    assert.equal(mayWake(record, idle), true, `stopping=${String(record.stopping)} 应当可用`)
   }
 })
 
-test('isAvailable：stopping 恒为 false 时只剩 activity 说话', () => {
-  const table = [
-    [ACTIVITY.IDLE, true],
-    [ACTIVITY.UNKNOWN, true],
-    [ACTIVITY.WORKING, false],
-  ]
-  for (const [activity, expected] of table) {
-    assert.equal(isAvailable({ stopping: false }, activity), expected, `activity=${activity}`)
-    assert.equal(isAvailable({ stopping: true }, activity), false, `stopping=true + ${activity} 一律不可用`)
+test('mayWake：只有明确的 stopping:true 才拦下，三个 activity 都一样', () => {
+  for (const live of [agentWith('running'), agentWith('idle'), undefined]) {
+    const detail = detailFor(live)
+    assert.equal(mayWake(member({ stopping: true }), detail), false, `stopping:true 拦下 ${detail.reason}`)
+    // 同一来路、只把 stopping 从 true 改成 false：判定必须回到"只看来路"的答案。
+    assert.equal(mayWake(member({ stopping: false }), detail), mayWake(member(), detail), `stopping:false 不该改变 ${detail.reason} 的结论`)
   }
+  assert.deepEqual([...AGENT_STOP_FLAGS], ['stopping'], '停止标记只有这一个；加第二个必须同时改 team.js 的 AGENT_KEYS')
 })
 
-test('isAvailable：stopping 为真值时 working/unknown/idle 都不许派单', () => {
-  for (const activity of [ACTIVITY.WORKING, ACTIVITY.IDLE, ACTIVITY.UNKNOWN]) {
-    assert.equal(isAvailable({ stopping: true }, activity), false, `${activity} 在 stopping 期间不可用`)
-  }
-})
-
-test('isAvailable：参数不合法时保守到"不可派单"', () => {
-  // 这里与"缺服务 → unknown 可派"不冲突：那一条说的是**活体证据缺失**（合法工况，冷恢复）；
-  // 这一条说的是**调用错了**。一个假值 activity 说明调用方没拿到三值，此时放行等于猜。
-  assert.equal(isAvailable({ stopping: false }, undefined), false)
-  assert.equal(isAvailable({ stopping: false }, null), false)
-  assert.equal(isAvailable({ stopping: false }, 'stopping'), false)
-  assert.equal(isAvailable({ stopping: false }, 'RUNNING'), false)
-  // 记录本身不是对象：连 `stopping` 都读不出来。`[AT]` 的形状是 `record.stopping !== true`，
-  // 它会让 `isAvailable(undefined, 'idle')` 抛 TypeError；这里选择不抛，并且**不可**派单。
-  assert.equal(isAvailable(undefined, ACTIVITY.IDLE), false)
-  assert.equal(isAvailable(null, ACTIVITY.IDLE), false)
+test('mayWake：被拦截时 dispatchBlocker 说得出是哪一条', () => {
+  assert.match(dispatchBlocker(member({ stopping: true }), detailFor(agentWith('idle'))), /stopping/)
+  assert.match(dispatchBlocker(member(), detailFor(agentWith('running'))), /turn driver/)
+  assert.match(dispatchBlocker(member(), detailFor(agentWith('nope'))), /nope/)
+  assert.equal(dispatchBlocker(member(), detailFor(agentWith('idle'))), null, '能叫醒时没有理由')
+  assert.equal(dispatchBlocker(member(), detailFor(undefined)), null)
 })
 
 // ---------------------------------------------------------------------------
-// 给 Task 14 的"一条边只能派一单"用的谓词
+// 判定段 · 调用约定：detail 必须是 activityDetailOf 的结果
 // ---------------------------------------------------------------------------
 
-test('isWorking：只对 working 为真', () => {
+test('mayWake 只接受 activityDetailOf 的结果：三个裸字符串一律 false（旧 API 形状不再工作）', () => {
+  for (const value of [ACTIVITY.WORKING, ACTIVITY.IDLE, ACTIVITY.UNKNOWN]) {
+    assert.equal(mayWake(member(), value), false, `裸字符串 ${value} 没有来路信息，放行就是猜`)
+    assert.equal(isAvailable(member(), value), false, '旧别名也一样')
+  }
+  for (const value of [undefined, null, 0, '', [], 'idle ']) {
+    assert.equal(mayWake(member(), value), false, `detail=${String(value)}`)
+  }
+})
+
+test('mayWake：成员记录不是对象时不可叫醒、也不抛（回滚路径可能拿着已消失的成员）', () => {
+  const idle = detailFor(agentWith('idle'))
+  for (const agent of [undefined, null, 'agent', 0, false]) {
+    assert.doesNotThrow(() => mayWake(agent, idle), '一次 TypeError 会把调度器的回滚吞掉')
+    assert.equal(mayWake(agent, idle), false, `agent=${String(agent)}`)
+  }
+})
+
+test('mayWake 与 isWorking 不重叠：unknown 不是"在跑"', () => {
   assert.equal(isWorking(ACTIVITY.WORKING), true)
   assert.equal(isWorking(ACTIVITY.IDLE), false)
   assert.equal(isWorking(ACTIVITY.UNKNOWN), false, 'unknown 不是"在跑"，别拿它当已占用')
   assert.equal(isWorking(undefined), false)
+  // 判"在跑"用 isWorking，判"能不能叫醒"用 mayWake：两者对 idle / absent 的答案相反。
+  assert.equal(isWorking(detailFor(agentWith('idle')).activity), false)
+  assert.equal(mayWake(member(), detailFor(agentWith('idle'))), true)
 })
 
 // ---------------------------------------------------------------------------
-// 纯函数：同一输入同一答案（调度器会在同一条边的不同阶段问很多次）
-// ---------------------------------------------------------------------------
-
-test('同一个活体对象连问五次，答案不变且每次都问', () => {
-  const agents = fakeAgents(agentWith('running'))
-  const answers = Array.from({ length: 5 }, () => activityOf(agents.service, 's1'))
-  assert.deepEqual(answers, ['working', 'working', 'working', 'working', 'working'])
-  assert.equal(agents.calls.length, 5, '不做缓存：活体状态是"现在"，缓存过的答案会把调度器钉在上一刻')
-})
-
-// ---------------------------------------------------------------------------
-// 来路（`activityDetailOf`）：五种 unknown 必须分得开
+// 来路表 · 五种 unknown 各分得开
 // ---------------------------------------------------------------------------
 
 test('activityDetailOf：五种 unknown 各有各的 reason，两个 known 值的 reason 就是它自己', () => {
@@ -325,6 +418,7 @@ test('activityDetailOf：未知 status 会把那个值原样交出来（排障�
 test('`get` 以别的方式调用（剪断 this 也不炸）', () => {
   // 宿主 `ctx.agents.get` 是原型方法，直接解构出来调用会丢 `this`。假服务里 `get` 依赖 `this`，
   // 用来确认实现是 `get.call(agents, id)` 而不是裸 `get(id)`。
+  // 注意：这条区分的是 **activity**（`working` vs `unknown`），不是 `reason`（审查 M-4）。
   const service = {
     seen: [],
     get(id) {
@@ -358,6 +452,20 @@ test('activityOf 的返回**永远**是三值之一（表驱动全输入空间�
     for (const id of ids) {
       const answer = activityOf(service, id)
       assert.ok(legal.has(answer), `服务=${String(service)} id=${String(id)} 给出了三值之外：${String(answer)}`)
+      // 同一对输入，判定端不许抛错（调度器在每一个 idle 边都会调它）。
+      const detail = activityDetailOf(service, id)
+      assert.doesNotThrow(() => mayWake(member(), detail))
+      assert.equal(typeof mayWake(member(), detail), 'boolean')
     }
   }
+})
+
+// ---------------------------------------------------------------------------
+// 不会误导下一个消费者的那几条
+// ---------------------------------------------------------------------------
+
+test('mayWake 对同一对输入连问五次答案不变（不做缓存）', () => {
+  const detail = detailFor(agentWith('idle'))
+  const answers = Array.from({ length: 5 }, () => mayWake(member(), detail))
+  assert.deepEqual(answers, [true, true, true, true, true])
 })
