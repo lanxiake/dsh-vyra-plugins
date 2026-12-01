@@ -27,7 +27,7 @@
  * @module dsh-vyra-agent-team/state/atomic
  */
 import { randomBytes } from 'node:crypto'
-import { COPYFILE_EXCL } from 'node:constants'
+import { COPYFILE_EXCL, COPYFILE_FICLONE } from 'node:constants'
 import { copyFile, readFile, rename, rm, writeFile } from 'node:fs/promises'
 
 /**
@@ -46,14 +46,15 @@ export const RENAME_RETRY_DELAY_MS = 50
 
 /**
  * Error codes worth retrying before falling back. `EPERM` is what Windows
- * reports for a target opened without `FILE_SHARE_DELETE`; `EACCES`/`EBUSY` are
- * the other two shapes that condition takes on Windows; `EEXIST`/`ENOTEMPTY`
- * cover the "target busy" edge shapes seen on other platforms.
+ * reports when the target is opened without `FILE_SHARE_DELETE` — the documented
+ * shape of the transient lock this policy exists for. `EACCES`/`EBUSY` are
+ * admitted as the same condition seen from another component: Windows reports a
+ * busy file as `EBUSY` for some handle shapes and `EACCES` when a read-only or
+ * denied attribute makes the rename unrunnable. All three are transient-lock
+ * shaped; nothing here is claimed to have been measured on POSIX.
  * @type {ReadonlySet<string>}
  */
-export const RETRYABLE_RENAME_CODES = Object.freeze(
-  new Set(['EPERM', 'EACCES', 'EBUSY', 'EEXIST', 'ENOTEMPTY']),
-)
+export const RETRYABLE_RENAME_CODES = Object.freeze(new Set(['EPERM', 'EACCES', 'EBUSY']))
 
 /** Whether `error` is a transient "file is busy" rename failure. */
 export const isRetryableRenameError = (error) =>
@@ -93,13 +94,21 @@ export async function __renameWithRetry(attempt, options = {}) {
 
 /**
  * Rename `temporary` over `target`, degrading to a direct overwrite when the
- * atomic rename cannot proceed (see the module comment for the Windows
- * rationale).
+ * atomic rename could not win because the target stayed busy (see the module
+ * comment for the Windows rationale).
  *
- * `temporary` is removed on every path, including when the direct overwrite
- * fails. When both the rename and the overwrite fail an {@link AggregateError}
- * carrying both causes is thrown: an operator needs to know whether the payload
- * or the lock is the problem.
+ * **Only a transient-lock failure degrades.** `ENOENT`, `ENOSPC`, `EROFS`,
+ * `ENAMETOOLONG` and friends will fail a direct overwrite just as reliably, so
+ * downgrading them would replace one clean, named error with an
+ * {@link AggregateError} repeating the same cause twice and leave the caller
+ * unable to tell "the target is locked, wait or be read-only" from "this
+ * directory is full, report to the user". Those errors therefore propagate with
+ * their original code, after the staged temp file is removed.
+ *
+ * `temporary` is removed on every path, including a failed direct overwrite and
+ * a non-retryable rename. When a retryable rename and the overwrite both fail an
+ * {@link AggregateError} carrying both causes is thrown: an operator needs to
+ * know whether the payload or the lock is the problem.
  *
  * Exported under `__` as the seam that makes the retry/degrade policy testable
  * without holding a Windows file lock from a test.
@@ -125,6 +134,12 @@ export async function __withRetryableRename({
     await __renameWithRetry(doRename, { delay, retries })
     return
   } catch (renameError) {
+    if (!isRetryableRenameError(renameError)) {
+      // Not a lock: an in-place write would fail for the same reason. Keep the
+      // cause the caller can act on and leave no staged file behind.
+      await remove(temporary).catch(() => undefined)
+      throw renameError
+    }
     try {
       await overwrite()
     } catch (writeError) {
@@ -145,19 +160,50 @@ export async function __withRetryableRename({
  * atomic within one filesystem — under a unique name, so two concurrent writes
  * stage into different files and neither can be mistaken for the other's.
  *
+ * A partial temp file can never survive a failure: the same cleanup runs whether
+ * staging the bytes failed, the rename could not proceed, or the degradation
+ * path failed. Only a fully staged payload is ever renamed over `path`.
+ *
  * @param {string} path - absolute path of the file to replace.
  * @param {string} text - the complete new contents, UTF-8.
  * @returns {Promise<void>} nothing once the file holds `text`.
  */
 export async function writeFileAtomic(path, text) {
   const temporary = `${path}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`
-  await writeFile(temporary, text, { encoding: 'utf8', flag: 'wx' })
+  const remove = (target) => rm(target, { force: true })
+  try {
+    await writeFile(temporary, text, { encoding: 'utf8', flag: 'wx' })
+  } catch (error) {
+    // A write that fails half way (short write, ENOSPC) leaves a partial temp
+    // file whose bytes must never reach the target.
+    await remove(temporary).catch(() => undefined)
+    throw error
+  }
   await __withRetryableRename({
     rename: () => rename(temporary, path),
-    overwrite: () => writeFile(path, text, 'utf8'),
-    remove: (target) => rm(target, { force: true }),
+    overwrite: () => overwriteFromStaged(temporary, path),
+    remove,
     temporary,
   })
+}
+
+/**
+ * Overwrite `path` with **an already staged payload**, for the degradation path
+ * where the atomic rename could not win a lock.
+ *
+ * Writing `text` again (`writeFile(path, text)`) opens the target's original
+ * inode and rewrites it, so for as long as the write runs a concurrent reader
+ * sees a truncated or half-written file — the very corruption `tmp`+`rename`
+ * exists to prevent, reintroduced by the fallback. Copying the staged bytes
+ * commits the new content in one operation instead, so a reader sees the old
+ * file or the new one and never a partial one.
+ *
+ * @param {string} temporary - the staged file holding the complete payload.
+ * @param {string} path - the target to overwrite in place.
+ * @returns {Promise<void>} nothing once `path` holds the payload.
+ */
+async function overwriteFromStaged(temporary, path) {
+  await copyFile(temporary, path, COPYFILE_FICLONE)
 }
 
 /** Remove the UTF-8 BOM some editors prepend, which `JSON.parse` rejects. */
@@ -198,6 +244,9 @@ export async function readJsonOr(path, fallback) {
   }
 }
 
+/** How many same-millisecond suffixes `backupBroken` tries before giving up. */
+const BROKEN_BACKUP_ATTEMPTS = 100
+
 /**
  * Keep a damaged state file under `<path>.broken-<ms>` before the caller
  * replaces or ignores it.
@@ -205,14 +254,16 @@ export async function readJsonOr(path, fallback) {
  * The backup is a **copy**: the original stays where it is, so a read-only
  * degradation still has a file to read and the operator still has one path to
  * fix. A same-millisecond collision appends a counter rather than overwriting
- * the earlier backup.
+ * the earlier backup. The counter is bounded — 100 backups of one file in the
+ * same millisecond means the directory is wrong, not that the caller is unlucky,
+ * and an unbounded loop would hang while holding a broken state file.
  *
  * @param {string} path - absolute path of the damaged file.
  * @returns {Promise<string>} the backup path.
  */
 export async function backupBroken(path) {
   const stamp = `${path}.broken-${Date.now()}`
-  for (let attempt = 0; ; attempt += 1) {
+  for (let attempt = 0; attempt < BROKEN_BACKUP_ATTEMPTS; attempt += 1) {
     const backup = attempt === 0 ? stamp : `${stamp}-${attempt}`
     try {
       // COPYFILE_EXCL: a same-millisecond collision is reported as EEXIST
@@ -224,4 +275,8 @@ export async function backupBroken(path) {
       throw error
     }
   }
+  throw Object.assign(
+    new Error(`could not find a free backup name for "${path}" (${BROKEN_BACKUP_ATTEMPTS} attempts)`),
+    { code: 'EEXIST', path },
+  )
 }

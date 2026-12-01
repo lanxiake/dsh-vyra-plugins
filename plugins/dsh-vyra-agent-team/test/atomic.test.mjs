@@ -243,23 +243,104 @@ test('writeFileAtomic：连续两次写之间，目标文件始终要么是旧�
   const newText = JSON.stringify({ v: 'new', pad: 'y'.repeat(4096) })
   await writeFileAtomic(file, oldText)
 
-  // 读与写交错进行：任何一次读到半截内容，就说明没有走 tmp+rename。
+  // 读与写交错进行：读到半截内容就说明没有走 tmp+rename。
+  // 不设固定读次数：读循环一直跑到写入全部结束为止，固定次数会在慢机器上读
+  // 不完，让「两种形态都观察到」这条断言偶发失败。
+  //
+  // 读失败（Windows 上 rename 正持着目标时 open 会报 EBUSY）不计入观察结果：
+  // 那是一次被拒绝的读，不是读到了坏内容。真正要拦住的是「读到了半截内容」。
+  let writing = true
   const seenPromise = (async () => {
     const seen = new Set()
-    for (let i = 0; i < 200; i += 1) {
-      const text = await readFile(file, 'utf8')
-      seen.add(text === oldText ? 'old' : text === newText ? 'new' : 'torn')
+    let refused = 0
+    while (writing) {
+      try {
+        const text = await readFile(file, 'utf8')
+        seen.add(text === oldText ? 'old' : text === newText ? 'new' : 'torn')
+      } catch (error) {
+        if (error?.code !== 'EBUSY' && error?.code !== 'EPERM' && error?.code !== 'EACCES') throw error
+        refused += 1
+      }
       await new Promise((resolve) => setImmediate(resolve))
     }
-    return seen
+    return { seen, refused }
   })()
   for (let i = 0; i < 20; i += 1) {
     await writeFileAtomic(file, newText)
     await writeFileAtomic(file, oldText)
   }
-  const seen = await seenPromise
+  writing = false
+  const { seen, refused } = await seenPromise
 
   assert.equal(seen.has('torn'), false, `读到过非完整内容：${[...seen].join(',')}`)
-  // 交错确实发生了：至少读到过两种完整形态中的一种。
-  assert.equal(seen.size > 0, true)
+  // 交错必须是真交错：完整的旧值与完整的新值都被读循环观察到过。
+  // （不能用 `seen.size > 0` —— 读循环必然往里加东西，那种断言永远成立。）
+  assert.equal(seen.has('old'), true, `从未读到完整旧值：${[...seen].join(',')}`)
+  assert.equal(seen.has('new'), true, `从未读到完整新值：${[...seen].join(',')}`)
+  // 被拒绝的读只允许是偶发的锁竞争，不能多到说明整个读循环都被挡在门外。
+  assert.equal(refused < 50, true, `被拒绝的读太多：${refused}`)
 })
+
+test('__withRetryableRename：不可重试的错误原码上抛，绝不做降级覆写', async () => {
+  const dir = await tempDir()
+  const temp = join(dir, 'a.json.tmp')
+  const actions = []
+
+  await assert.rejects(
+    () => __withRetryableRename({
+      rename: () => { actions.push('rename'); throw fsError('ENOENT') },
+      overwrite: async () => { actions.push('overwrite') },
+      remove: async (path) => { actions.push(['remove', path]) },
+      temporary: temp,
+      delay: async () => { actions.push('wait') },
+    }),
+    (error) => {
+      // 调用方（Task 4）靠这个码决定「重试 / 只读降级 / 报告用户」，
+      // 所以它不能被包成 AggregateError，也不能被重试。
+      assert.equal(error instanceof AggregateError, false)
+      assert.equal(error.code, 'ENOENT')
+      return true
+    },
+  )
+  // 一次 rename、零次覆写、零次等待；暂存文件仍被删掉。
+  assert.deepEqual(actions, ['rename', ['remove', temp]])
+})
+
+test('writeFileAtomic：目标目录不存在（ENOENT）时原码上抛，不留下临时文件', async () => {
+  const dir = await tempDir()
+  const missing = join(dir, 'no-such-dir')
+  const file = join(missing, 'a.json')
+
+  await assert.rejects(() => writeFileAtomic(file, '{"a":1}'), (error) => {
+    assert.equal(error instanceof AggregateError, false)
+    assert.equal(error.code, 'ENOENT')
+    return true
+  })
+  // 目录本身不存在，暂存文件也不可能留下；父目录下不应多出任何文件。
+  assert.deepEqual(await readdir(dir), [])
+})
+
+test('readJsonOr：EISDIR（目标是个目录）原样上抛，既不返回 fallback 也不报 broken-json', async () => {
+  const dir = await tempDir()
+  // Windows 上读目录报 EISDIR（POSIX 同码），且它不像 EACCES 那样受沙箱与 ACL
+  // 影响，所以在两个平台上都能稳定复现这次「非 ENOENT 读错误」的分流。
+  await assert.rejects(() => readJsonOr(dir, 'fallback'), (error) => {
+    assert.equal(error.code, 'EISDIR')
+    assert.notEqual(error.code, 'broken-json')
+    return true
+  })
+})
+
+test('writeFileAtomic：并发写同一目标共用各自的暂存文件，最终是其中一份完整内容且无 .tmp 残留', async () => {
+  const dir = await tempDir()
+  const file = join(dir, 'a.json')
+  const texts = ['A', 'B'].map((tag) => JSON.stringify({ tag, pad: tag.repeat(2048) }))
+
+  // 固定暂存名（如 `${path}.staging.tmp`）会让两个并发写互相截断/删掉对方的文件。
+  await Promise.all(texts.map((text) => writeFileAtomic(file, text)))
+
+  const finalText = await readFile(file, 'utf8')
+  assert.equal(texts.includes(finalText), true, `最终内容既不是 A 也不是 B：${finalText.slice(0, 40)}`)
+  assert.deepEqual(await readdir(dir), ['a.json'])
+})
+
