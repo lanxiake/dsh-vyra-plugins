@@ -77,7 +77,8 @@ async function caseRun(host, { label, denyName, alsoRegister }) {
 
 await test('t4 restrict scope', async () => {
   return runProbe('t4', async ({ host }) => {
-    // Identical global baseline for both cases.
+    // Identical global baseline for all three cases: exactly one global tool
+    // (`probe_global`), so the only variable between them is the denied name.
     host.services.tools.register(toolDefinition('probe_global'));
 
     const scoped = await caseRun(host, { label: 'scoped', denyName: 'probe_local', alsoRegister: 'probe_local' });

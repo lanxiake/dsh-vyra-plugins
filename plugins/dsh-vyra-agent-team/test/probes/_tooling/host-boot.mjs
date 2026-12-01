@@ -186,14 +186,46 @@ const BOOT_ORDER = [
 
 const short = (name) => name.replace(/^@deepseek-ai\//, '');
 
-/** A plugin module may export the plugin itself or as `default`. */
-const pluginOf = (mod) => (typeof mod.default === 'function' && typeof mod.default.apply === 'function'
-  ? mod.default
-  : (typeof mod.apply === 'function' ? mod : null));
+/**
+ * Resolve the plugin a module exports, or explain why there is none.
+ *
+ * Returning `null` here is a LOUD outcome, not a silent skip: `bootHost` records
+ * every null in its `skipped` list, and `t0-host-identity.mjs` prints it. A
+ * future Host that changes an export shape must show up as "a package the
+ * probes did not load", never as a probe quietly reporting "the Host does not
+ * support this".
+ *
+ * @returns {{ plugin: object|Function, name: string, reason: null } | { plugin: null, name: null, reason: string }}
+ */
+function pluginOf(mod) {
+  if (typeof mod.default === 'function' && typeof mod.default.apply === 'function') {
+    return { plugin: mod.default, name: mod.default.name ?? '(default)', reason: null };
+  }
+  if (typeof mod.apply === 'function') {
+    return { plugin: mod, name: mod.name ?? '(apply)', reason: null };
+  }
+  // Some packages export their plugin as a *class* (cordis treats a constructor
+  // as a plugin); accept that shape rather than silently dropping the package.
+  if (typeof mod.default === 'function') {
+    return { plugin: mod.default, name: mod.default.name ?? '(default)', reason: null };
+  }
+  const shapes = {
+    hasDefault: 'default' in mod,
+    defaultType: typeof mod.default,
+    defaultApply: typeof mod.default?.apply,
+    hasApplyExport: typeof mod.apply === 'function',
+    defaultIsClass: typeof mod.default === 'function',
+    exportedKeys: Object.keys(mod).slice(0, 12),
+  };
+  return { plugin: null, name: null, reason: `no plugin export: ${JSON.stringify(shapes)}` };
+}
 
 /**
  * Boot the Host services the probes need.
  * @param {string} packagesDir directory that contains `@deepseek-ai/`
+ * @returns {Promise<{ ctx, modules, workdir, services, handles, skipped, dispose }>}
+ *   `skipped` lists every package that was loaded but NOT mounted, with the
+ *   reason — always inspect it before trusting a probe's negative result.
  */
 export async function bootHost(packagesDir) {
   const req = createRequire(join(packagesDir, 'noop.cjs'));
@@ -203,13 +235,19 @@ export async function bootHost(packagesDir) {
   const ctx = new Context();
   const fibers = [];
   const handles = [];
+  const loaded = [];
+  const skipped = [];
 
   for (const name of BOOT_ORDER) {
     const mod = await load(name);
     modules[short(name)] = mod;
-    const plugin = pluginOf(mod);
-    if (!plugin) continue;
-    const fiber = ctx.plugin(plugin, {});
+    const resolved = pluginOf(mod);
+    if (!resolved.plugin) {
+      skipped.push({ package: `@deepseek-ai/${name}`, reason: resolved.reason });
+      continue;
+    }
+    loaded.push({ package: `@deepseek-ai/${name}`, plugin: resolved.name });
+    const fiber = ctx.plugin(resolved.plugin, {});
     fibers.push(fiber);
     await fiber.await();
   }
@@ -220,12 +258,21 @@ export async function bootHost(packagesDir) {
     ctx,
     modules,
     workdir,
+    /** Which packages were mounted (and as what) / which were not. */
+    loaded,
+    skipped,
     services: {
       sessions: ctx.get('sessions'),
       systemPrompt: ctx.get('systemPrompt'),
       tools: ctx.get('tools'),
       agents: ctx.get('agents'),
       llm: ctx.get('llm'),
+    },
+    /** Services a probe needs; missing names mean a package was not mounted. */
+    missingServices() {
+      const wanted = ['sessions', 'systemPrompt', 'tools', 'agents', 'llm'];
+      const absent = wanted.filter((name) => ctx.get(name) === undefined);
+      return absent.length ? { absent, skipped } : null;
     },
     /** Agents created through `createAgent`, torn down before the fibers. */
     handles,
