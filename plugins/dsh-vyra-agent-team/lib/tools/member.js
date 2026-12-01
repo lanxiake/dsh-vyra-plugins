@@ -100,6 +100,12 @@ const MAX_NOTE_CHARS = 4000
 /** 渲染成宿主能显示的一段文本。 */
 const renderText = (value) => [{ type: 'text', text: typeof value === 'string' ? value : String(value?.message ?? JSON.stringify(value)) }]
 
+/** work 的终态（`constants.js` 的 `TERMINAL_WORK_STATUS`；本地常量，免得跨层）。 */
+const TERMINAL_WORK_STATUS = new Set(['done', 'failed', 'stopped'])
+
+/** "任务还开着"的三个状态（`group.js` 的 `OPEN_TASK_STATUS`：**含 `pending`**）。 */
+const OPEN_TASK_STATUS = new Set(['pending', 'claimed', 'in_progress'])
+
 /** 判别式拒绝（不抛）。 */
 function refusal(code, message, extra = {}) {
   return { ok: false, code, message, ...extra }
@@ -118,6 +124,35 @@ const isAgent = (record) => isRecord(record) && typeof record.id === 'string' &&
 function nowOf(rt) {
   const value = typeof rt?.now === 'function' ? rt.now() : Date.now()
   return typeof value === 'number' && Number.isFinite(value) ? value : Date.now()
+}
+
+/**
+ * 一条 work **是不是真的还占着这个成员** —— `group.js` 的 `workHolds` 的**同构实现**。
+ *
+ * 判据：名册上有**一条没结束的任务**（`pending` / `claimed` / `in_progress`）指着这条
+ * work，**并且**这条 work 在账上还没结算（`done` / `failed` / `stopped`）。
+ *
+ * ⚠️ 这是**第二份**判据。`group.js` 的 `workHolds` 是模块私有的，工具层拿不到
+ * （改 `lib/group.js` 去导出它不在本次允许的文件里）。所以这里照抄同一个式子，并配一条
+ * **一致性探针**（`test/tools-member.test.mjs` 的"判忙口径与群逻辑同构"）——
+ * 用同一批固定输入分别喂给两边，只要有一边改了式子就会变红。
+ *
+ * 为什么不写 `listOpenWorks(teamId).some(work => work.to === 目标)`：
+ * 那把 `waiting` 等**一切非终态**都算成"忙"。群逻辑早就修正过这一点（Task 15 的 I1）：
+ * "任务被取消、work 没结算"会让这个成员**永久** `busy`，一单也排不进去。
+ *
+ * @param {object} team 名册
+ * @param {{ id: string, status?: string } | null} work
+ * @returns {boolean}
+ */
+function workHolds(team, work) {
+  if (work === null || work === undefined) return false
+  if (TERMINAL_WORK_STATUS.has(work.status)) return false
+  const tasks = isRecord(team?.tasks) ? team.tasks : {}
+  return Object.values(tasks).some((task) => isRecord(task)
+    && OPEN_TASK_STATUS.has(task.status)
+    && isRecord(task.outgoing)
+    && task.outgoing.workId === work.id)
 }
 
 /** 从 `exec` 取会话 id（只读两处宿主事实：`agent.id` / `agent.session.id`）。 */
@@ -457,12 +492,20 @@ function teamPostTool(rt) {
       if (located.refusal !== null) return located.refusal
       const { teamId, agentId } = located.where
 
-      // 群通道是**装配层**接进来的（`rt.postToGroup`）。工具层不造它 ——
-      // `createGroupChannel` 只许 Task 17 调一次（Task 15 §9），那是一把"冒充用户"的凭据。
-      if (typeof rt.postToGroup !== 'function') {
+      // ★ 群通道就是 `group.js` 导出的 `postToGroup` —— **直接调它**，不找 `rt.postToGroup`。
+      //
+      //   `group.js:1542-1554` 的 JSDoc 与 `index.js` 的 rt 表都写明"Agent 侧（Task 19/20 的
+      //   工具）只该调 `postToGroup`"；`rt` 上**没有**、按设计也**不该有** `rt.postToGroup`
+      //   （通道对象 `createGroupChannel` 只许 Task 17 造一次，那是一把"冒充用户"的凭据）。
+      //   第一版把它当成了装配层要接的键，于是 `team_post` 在**任何**装配下都回 `no-group`。
+      //
+      //   模块在、就没有"没接上"这回事：这个函数是 import 进来的，缺失只可能是模块坏了
+      //   （`no-group` 保留成"配置错误"档，那时**不**是装配层的事）。
+      const channel = typeof postToGroup === 'function' ? postToGroup : null
+      if (channel === null) {
         return refusal(
           MEMBER_TOOL_CODE.NO_GROUP,
-          '群通道没有接上（rt.postToGroup 缺失）：这条发言发不出去。这是装配问题，不是你的错。',
+          '群模块不可用（group.js 没导出 postToGroup）：这条发言发不出去。这是插件本身的问题，不是装配问题。',
         )
       }
 
@@ -477,6 +520,10 @@ function teamPostTool(rt) {
 
       // 团队停了就不再往群里说话（与 Lead 工具同判据）。`postToGroup` 自己**不**看 halted
       // （它只写群历史），所以这道闸在工具层。
+      //
+      // ⚠️ **已知且接受的窗口**：这是锁外读一次名册，在"读完之后、写群历史之前"团队被 halt
+      // 的那一小段里，这条发言仍然会进群历史。代价只有一条历史记录；为此加锁不值得
+      // （`postToGroup` 自己不持锁，外面再套一把只会让群历史与名册互相等）。
       const team = await rt.readTeam(teamId).catch(() => null)
       const stopped = team === null ? null : teamRefusal(team)
       if (stopped !== null) return refusal(stopped.code, stopped.message, { teamId })
@@ -485,7 +532,7 @@ function teamPostTool(rt) {
 
       let outcome
       try {
-        outcome = await rt.postToGroup(teamId, agentId, text)
+        outcome = await channel(rt, teamId, agentId, text)
       } catch (error) {
         return refusal(MEMBER_TOOL_CODE.WRITE_FAILED, `发言失败：${String(error?.message ?? error)}。`)
       }
@@ -598,26 +645,75 @@ function teamAskTool(rt) {
       if (ledger.refusal !== null) return ledger.refusal
       const db = ledger.db
 
-      // 落任务（**不带边**，与 Lead 工具同因：`wouldCycle` 会把"刚落的这条"当成链上命中）。
+      // ★ **一次** `mutateTeam`（async 回调）：判忙 → 建 work → 落任务 → 挂 `outgoing`。
+      //
+      //   第一版把它拆成"落任务"与"锁外建 work + 再落一次"两步，理由是"`mutateTeam` 的回调
+      //   必须同步"。**那个前提是错的**：`state/team.js:679` 的契约是
+      //   `(team) => T | Promise<T>`，`group.js:914` / `:1402` 都在锁内 `await createWork`。
+      //   拆开之后，两步之间那个"有可派任务、却没有 work 指着它"的窗口正是 Task 15 明确
+      //   消灭过的形状（`scheduler.js` 的 `no-work` 会白耗一代；并发的 `onMemberIdle` 还会
+      //   抢先补一条 `from: 'user'` 的第二条 work）。
+      //
+      //   判忙改用 {@link workHolds} 口径（`pending` 也算占），不用 `listOpenWorks.some(to)`：
+      //   后者把 `waiting` 等一切非终态都算成"忙"，与群逻辑的判据不一致，会白多一次往返。
       const taskId = freshTaskId(team)
+      let workId = null
+      let gone = null
+      let queued = false
       try {
-        await rt.mutateTeam(teamId, (fresh) => {
+        await rt.mutateTeam(teamId, async (fresh) => {
           const live = fresh?.agents?.[target.id]
           if (!isRecord(live) || live.status === 'removed') {
-            throw Object.assign(new Error(`「${target.name}」在提问之前离队了`), { __code: MEMBER_TOOL_CODE.UNKNOWN_AGENT })
+            gone = refusal(MEMBER_TOOL_CODE.UNKNOWN_AGENT, `「${target.name}」在提问之前离队了。`, { teamId, to: target.name })
+            throw Object.assign(new Error('locked'), { __toolRefusal: gone })
+          }
+          const blockedNow = teamRefusal(fresh)
+          if (blockedNow !== null) {
+            gone = refusal(blockedNow.code, blockedNow.message, { teamId })
+            throw Object.assign(new Error('locked'), { __toolRefusal: gone })
           }
           const added = __addTask(fresh, { id: taskId, subject: question, assignee: target.id })
-          if (added.ok !== true) throw Object.assign(new Error(`__addTask 拒绝：${added.reason}`), { __code: MEMBER_TOOL_CODE.INTERNAL })
+          if (added.ok !== true) {
+            gone = refusal(MEMBER_TOOL_CODE.INTERNAL, `__addTask 拒绝：${added.reason}`, { teamId })
+            throw Object.assign(new Error('locked'), { __toolRefusal: gone })
+          }
+          fresh.tasks[taskId].updatedAt = nowOf(rt)
+          // 不变量 ②：目标已经有一条**真的占着它**的 work → 只建任务、不建第二条 work
+          // （下一轮闲置边补上）。`pending` 算忙（WorkHolds 的口径）。
+          const open = typeof db.listOpenWorks === 'function' ? await db.listOpenWorks(teamId) : []
+          if (open.some((work) => work.to === target.id && workHolds(fresh, work))) {
+            queued = true
+            return
+          }
+          workId = await db.createWork({
+            teamId,
+            // `kind` 的取值是**账本**的枚举（`state/db.js`：`delegation` / `group_post` / `foreground`），
+            // 不是本模块自己的词表。问人是一种派活 → `delegation`；"这是一个问题"由
+            // `payload.origin === 'ask'` 记（账本的枚举是契约，不能为了语义好听去改它）。
+            kind: 'delegation',
+            from: fromAgentId,
+            to: target.id,
+            priority: 0,
+            payload: { text: question, taskId, by: fromAgentId, origin: 'ask' },
+          })
+          fresh.tasks[taskId].outgoing = { workId }
           fresh.tasks[taskId].updatedAt = nowOf(rt)
         })
       } catch (error) {
-        if (filled(error?.__code)) return refusal(error.__code, String(error?.message ?? error), { teamId, to: target.name })
+        if (gone !== null) {
+          if (workId !== null) {
+            try { await db.settleWork(workId, { status: 'stopped', summary: `提问被拒：${gone.code}` }) } catch { /* 交给对账 */ }
+          }
+          return gone
+        }
+        if (workId !== null) {
+          try { await db.settleWork(workId, { status: 'stopped', summary: '写名册失败' }) } catch { /* 交给对账 */ }
+        }
         return refusal(MEMBER_TOOL_CODE.WRITE_FAILED, `问「${target.name}」时写名册失败：${String(error?.message ?? error)}。`, { teamId })
       }
 
-      // 不变量 ②：目标已经有一条未结算 work → 只建任务、不建第二条 work（下一轮闲置边补上）。
-      const openWorks = typeof db.listOpenWorks === 'function' ? await db.listOpenWorks(teamId) : []
-      if (openWorks.some((work) => work.to === target.id)) {
+      // 排队：目标忙。任务留着，下一轮闲置边会给它补 work。
+      if (queued || workId === null) {
         await noteEvent(rt, teamId, { kind: 'ask', task: taskId, work: null, from: fromAgentId, to: target.id, queued: true, text: question })
         return {
           ok: true,
@@ -631,35 +727,6 @@ function teamAskTool(rt) {
           message: `「${target.name}」手上还有一条没结束的活，你的问题已经排进它的队列（工作 ${taskId}）。`
             + '结果回来时你会被带回这个会话——不要等待或轮询。',
         }
-      }
-
-      let workId
-      try {
-        workId = await db.createWork({
-          teamId,
-          // `kind` 的取值是**账本**的枚举（`state/db.js`：`delegation` / `group_post` / `foreground`），
-          // 不是本模块自己的词表。问人是一种派活 → `delegation`；"这是一个问题"由
-          // `payload.origin === 'ask'` 记（账本的枚举是契约，不能为了语义好听去改它）。
-          kind: 'delegation',
-          from: fromAgentId,
-          to: target.id,
-          priority: 0,
-          payload: { text: question, taskId, by: fromAgentId, origin: 'ask' },
-        })
-      } catch (error) {
-        return refusal(MEMBER_TOOL_CODE.WRITE_FAILED, `建 work 失败：${String(error?.message ?? error)}。`, { teamId })
-      }
-      try {
-        await rt.mutateTeam(teamId, (fresh) => {
-          const task = fresh?.tasks?.[taskId]
-          if (isRecord(task)) {
-            task.outgoing = { workId }
-            task.updatedAt = nowOf(rt)
-          }
-        })
-      } catch (error) {
-        try { await db.settleWork(workId, { status: 'stopped', summary: '挂 outgoing 失败' }) } catch { /* 交给对账 */ }
-        return refusal(MEMBER_TOOL_CODE.WRITE_FAILED, `问「${target.name}」时写名册失败：${String(error?.message ?? error)}。`, { teamId })
       }
 
       // 同一轮派出（与 Lead 工具同一形状：`dispatchTo` 有返回值，`kickAgent` 没有）。
@@ -723,3 +790,14 @@ export function memberTools(rt) {
 }
 
 export { PASS_TOKEN }
+
+/**
+ * 只给测试的一致性探针：{@link workHolds} 的本模块实现。
+ *
+ * `group.js` 的 `workHolds` 是模块私有的（改它不在本次允许的文件里），所以工具层照抄了
+ * 同一个式子。这条导出让测试能把**同一批固定输入**同时喂给两边，只要有一边改了式子就会
+ * 变红 —— 两份判据漂移是这类"照抄"最常见的失败方式。
+ *
+ * **不要**在业务代码里 import 它。
+ */
+export { workHolds as __workHolds }

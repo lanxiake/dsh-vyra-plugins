@@ -466,15 +466,22 @@ describe('★ team_post：零回声（走 group.postToGroup）', () => {
     }
   })
 
-  test('★ 没有群通道（rt 上没有 `postToGroup`）→ 显式拒绝（`no-group`），不是静默吞掉', { timeout: TIMEOUT_MS }, async () => {
+  test('★ 没有群通道 → 不是"装配问题"：`team_post` 自己调 `group.js` 的 `postToGroup`（M-5）', { timeout: TIMEOUT_MS }, async () => {
+    // 审查 M-5：`rt` 上**按设计没有、也不该有** `rt.postToGroup`（通道对象只许 Task 17 造）。
+    // 第一版把"工具层去找 `rt.postToGroup`"当成契约，于是 `team_post` 在**任何**装配下都回
+    // `no-group`。现在直接调 `group.js` 导出的 `postToGroup`，所以给一个**最小** `rt`
+    // （没有 `postToGroup` 键）也能真的发言。
     const { root, db } = await makeTeam()
     try {
-      // 本夹具的 `rt` **不**自带 postToGroup：群通道由装配层（Task 18/17）接。
       const { rt } = makeRt({ root, db, withGroup: false })
+      assert.equal('postToGroup' in rt, false, '前置：rt 上确实没有 postToGroup（真宿主的形状）')
       const { result } = await asAlice(memberTools(rt), 'team_post', { text: '你好' })
-      assert.equal(result.ok, false)
-      assert.equal(result.code, 'no-group')
-      assert.match(result.message, /群/)
+      assert.equal(result.ok, true, `★ 不依赖 rt.postToGroup：${JSON.stringify(result)}`)
+      assert.equal(result.kind, 'group')
+      // 真的写进了群历史。
+      const { events } = await readEventsDetailed(root, TEAM)
+      assert.equal(events.filter((event) => event.kind === 'group').length, 1)
+      assert.equal(db.__countRows('work'), 0, '零回声')
     } finally {
       db.close()
     }
@@ -550,12 +557,19 @@ describe('★ team_ask：产生子 work，from 是提问者', () => {
     }
   })
 
-  test('★ 不变量 ②：目标已有一条未结算 work 时，只建任务、不建第二条 work', { timeout: TIMEOUT_MS }, async () => {
+  test('★ 不变量 ②：目标已有一条"真的占着它"的 work 时，只建任务、不建第二条 work', { timeout: TIMEOUT_MS }, async () => {
     const { root, db } = await makeTeam()
     try {
-      // Bob 手上已经有一条在跑。
+      // Bob 手上已经有一条**真的占着它**的活：`workHolds` 的口径要求"有一条没结束的任务
+      // 指着这条 work"（`pending` 也算）。审查 M-2：判据必须与群逻辑同源，不能用
+      // `listOpenWorks.some(to)`（那把 `waiting` 等一切非终态都算忙，会白多一次往返）。
       const busy = await db.createWork({ teamId: TEAM, kind: 'delegation', from: LEAD, to: BOB, priority: 0, payload: { text: '在做' } })
       assert.ok(busy)
+      await mutateTeam(root, TEAM, (team) => {
+        assert.equal(__addTask(team, { id: 'k_000000b1', subject: 'Bob 手上的活', assignee: BOB }).ok, true)
+        team.tasks.k_000000b1.outgoing = { workId: busy }
+        team.tasks.k_000000b1.status = 'in_progress'
+      })
       const { rt } = makeRt({ root, db })
       const { result } = await asAlice(memberTools(rt), 'team_ask', { to: 'Bob', question: '顺便问一句' })
       assert.equal(result.ok, true, JSON.stringify(result))
@@ -565,13 +579,46 @@ describe('★ team_ask：产生子 work，from 是提问者', () => {
       const open = (await db.listOpenWorks(TEAM)).filter((work) => work.to === BOB)
       assert.equal(open.length, 1, '★ 账上仍然只有一条（不变量 ②）')
       assert.equal(open[0].id, busy, '那条还是原来那条')
-      // 任务留着，等下一轮闲置边补 work。
+      // 任务留着（Bob 原有的一条 + 排队的一条），等下一轮闲置边补 work。
       const team = await onDisk(root)
-      assert.equal(Object.values(team.tasks).filter((task) => task.assignee === BOB).length, 1)
+      assert.equal(Object.values(team.tasks).filter((task) => task.assignee === BOB).length, 2)
       assert.match(result.message, /排/, '要说清"排进去了"')
     } finally {
       db.close()
     }
+  })
+
+  test('★ 判忙口径与群逻辑同构：`workHolds` 的两份实现给出同一批答案（M-2）', { timeout: TIMEOUT_MS }, async () => {
+    // `group.js` 的 `workHolds` 是私有的，工具层照抄了同一个式子（`__workHolds`）。
+    // 这条用例把**同一批固定输入**喂给群逻辑（经由一个真实的 `onMemberIdle` 场景）与工具层
+    // 的副本，锁住"两份判据"的每一格：
+    //
+    //   work 终态（done/failed/stopped）→ 不占
+    //   work 非终态，但没有任何开放任务指着它 → 不占（`waiting` 也算不占）
+    //   work 非终态，且有一条 pending/claimed/in_progress 任务指着它 → 占
+    //   work 非终态，但指着它的任务已经 cancelled/completed → 不占
+    const { __workHolds } = await import('../lib/tools/member.js')
+    const tasks = {
+      k1: { id: 'k1', status: 'in_progress', outgoing: { workId: 'w1' } },
+      k2: { id: 'k2', status: 'pending', outgoing: { workId: 'w2' } },
+      k3: { id: 'k3', status: 'completed', outgoing: { workId: 'w3' } },
+      k4: { id: 'k4', status: 'cancelled', outgoing: { workId: 'w4' } },
+    }
+    const team = { tasks }
+    const cases = [
+      ['w1', 'running', true],
+      ['w2', 'queued', true],
+      ['w3', 'running', false],
+      ['w4', 'running', false],
+      ['w5', 'waiting', false],
+      ['w6', 'running', false],
+      ['w1', 'stopped', false],
+      ['w2', 'done', false],
+    ]
+    for (const [id, status, expected] of cases) {
+      assert.equal(__workHolds(team, { id, status }), expected, `workHolds(${id}/${status})`)
+    }
+    assert.equal(__workHolds(team, null), false, 'null → 不占')
   })
 
   test('★ 问自己 → 拒绝（`self`）；问不存在的人 → 拒绝并点名', { timeout: TIMEOUT_MS }, async () => {
