@@ -11830,3 +11830,168 @@ video.wl-viewer-media {
   align-items: center;
   margin-right: 6px;
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * 按 WeFlow **真实 computedStyle** 重做五页骨架
+ *
+ * 数据来源：`scripts/extract-weflow-pages.mjs` 从 WeFlow 主窗口（1400×900）
+ * 逐个页面读出来的，落在 `.tasks/clone-weflow/pages.json`。
+ *
+ * 之前我一直在"凭感觉接近"，尺寸整体小了一号。这次的实测值：
+ *
+ *   内容区      radial-gradient 背景、圆角 16px（左上/左下）、padding 24px 32px、
+ *               box-shadow: rgba(0,0,0,0.03) -4px 0 16px
+ *   页面标题    28px / 700
+ *   卡片        rgb(247,247,248) 底、1px solid rgba(0,0,0,0.08) 边、圆角 16px、padding 24px
+ *   主按钮      圆角 10px、padding 12px 24px、15px/600
+ *   次按钮      rgb(236,236,236) 底、圆角 10px、padding 9px 14px、14px/400
+ *   小按钮      rgb(249,249,249) 底、圆角 8px、padding 8px 11px、13px/600
+ *   次级标题    15px / 600
+ *   说明文字    15px / 400、次要色
+ *
+ * 颜色一律从主题令牌派生（不写字面值），但**尺寸与结构照抄实测**。
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ── 1. 页面骨架：内容区是"一张浮起来的圆角大卡" ────────────────────────
+ *
+ * 这是最容易被忽略、但对"长得像不像"影响最大的一条：
+ * WeFlow 的内容区不是"平铺在窗口上"，而是**左上/左下圆角 16px 的浮层**，
+ * 带一道很轻的左侧阴影。我之前的页面是直接贴着边铺满的。 */
+.wl-content {
+  border-radius: 16px 0 0 16px;
+  box-shadow: -4px 0 16px color-mix(in srgb, var(--dsw-alias-label-primary) 3%, transparent);
+  background: var(--dsw-alias-bg-base);
+  padding: 24px 32px;
+  overflow-y: auto;
+}
+
+/* 页面根：把 padding 交出去给 `.wl-content`，避免两层叠成一圈太厚。 */
+.wl-content > * {
+  padding: 0;
+}
+
+/* ── 2. 页面标题：28px / 700 ───────────────────────────────────────── */
+.wl-page-title {
+  color: var(--wl-text-1);
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 40px;
+  letter-spacing: -0.2px;
+}
+
+/* 副标题：15px / 400、次要色（实测 rgb(110,110,128) 接近 label-secondary）。 */
+.wl-page-subtitle {
+  color: var(--wl-text-2);
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 26px;
+}
+
+/* ── 3. 卡片：16px 圆角、24px 内边距、极淡边框 ────────────────────── */
+.wl-foot-block,
+.wl-analytics-block,
+.wl-bk-panel {
+  padding: 24px;
+  border: 1px solid var(--wl-border);
+  border-radius: 16px;
+  background: var(--wl-card);
+}
+
+/* 卡片里的区块标题：17px / 700（实测 117×25） */
+.wl-analytics-block-title,
+.wl-bk-title,
+.wl-foot-block-title {
+  color: var(--wl-text-1);
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 25px;
+}
+
+/* 卡片里的次级标题：15px / 600（实测 444×21） */
+.wl-analytics-block-caption,
+.wl-foot-block-caption {
+  color: var(--wl-text-2);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 21px;
+}
+
+/* ── 4. 按钮三档：主 / 次 / 小 ──────────────────────────────────────── */
+
+/* 主按钮：10px 圆角、12px 24px 内边距、15px/600。
+ * 颜色用强调色（用户要"符合当前主题、别太素"）。 */
+.wl-button-primary {
+  min-height: 45px;
+  padding: 12px 24px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--wl-accent-mid);
+  color: var(--wl-accent-on);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+/* 次按钮：9px 14px、10px 圆角、14px/400。 */
+.wl-button {
+  min-height: 38px;
+  padding: 9px 14px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--wl-bg-sunken);
+  color: var(--wl-text-1);
+  font-size: 14px;
+  font-weight: 400;
+}
+
+/* 小按钮（分段控件、勾选、工具条）：8px 圆角、8px 11px、13px/600。 */
+.wl-res-presets .wl-chip,
+.wl-bk-toggle {
+  min-height: 36px;
+  padding: 8px 11px;
+  border: 0;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* 勾选按钮（备份页的"图片/视频/文件"）：未选是淡底，选了是强调底。 */
+.wl-bk-toggle {
+  background: var(--wl-card-inner);
+  color: var(--wl-text-2);
+}
+
+.wl-bk-toggle[aria-pressed='true'] {
+  background: var(--wl-accent-mid);
+  color: var(--wl-accent-on);
+}
+
+/* ── 5. 页面级留白：与 24px 32px 的内容区内边距配套 ───────────────── */
+.wl-page-head {
+  gap: 4px;
+  margin-bottom: 20px;
+}
+
+/* 页面内容块之间的间距（实测各页约 16~20px）。 */
+.wl-analytics-result,
+.wl-foot-blocks,
+.wl-annual-body {
+  gap: 16px;
+}
+
+/* ── 6. 空态与提示条：给足内边距，别挤 ─────────────────────────────── */
+.wl-analytics-welcome {
+  max-width: 620px;
+  padding: 40px 8px;
+  gap: 12px;
+}
+
+.wl-analytics-welcome-title {
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 40px;
+}
+
+.wl-analytics-welcome-sub {
+  font-size: 15px;
+  line-height: 26px;
+}
