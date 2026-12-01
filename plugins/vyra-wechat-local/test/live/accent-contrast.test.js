@@ -175,9 +175,10 @@ test('强调色被用在看得见的地方（不是定义了却没人用）', ()
   for (const [re, label] of spots) {
     const all = [...css.matchAll(re)]
     assert.ok(all.length > 0, `找不到 ${label} 的选择器（${re}）`)
-    const last = all[all.length - 1]
-    // 取这个选择器之后的一段，看里面有没有强调色。
-    const body = css.slice(last.index, last.index + 400)
-    assert.match(body, /wl-accent-(mid|soft|ink)/u, `${label}必须用强调色（不然页面太素）`)
+    // 同一选择器在本文件里可能有多条规则（正常态、禁用态、悬停态…）。
+    // 断言的是「**至少有一条**用了强调色」，而不是「最后一条」——
+    // 后面补一条 `:disabled` 规则不该让"这个位置用了强调色"变成假。
+    const uses = all.some((match) => /wl-accent-(mid|soft|ink)/u.test(css.slice(match.index, match.index + 400)))
+    assert.ok(uses, `${label}必须用强调色（不然页面太素）`)
   }
 })

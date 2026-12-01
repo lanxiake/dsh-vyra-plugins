@@ -10068,3 +10068,417 @@ button.wl-foot-cal-cell:focus-visible {
   color: var(--wl-text-2);
   font-size: 12px;
 }
+
+/* ═══════════════════════════════════════════════════════════════════════
+ * 年度报告：按月柱、排行、高亮、时段、双人对比
+ *
+ * 全站统一的图表语言（这一节与足迹的排行条、热力格是同一套）：
+ *   - 柱子/条子一律用 `--wl-accent-mid`（强调色），槽是 `--wl-bg-sunken`；
+ *   - 数字一律 `tabular-nums`（等宽），否则一列数字会左右抖；
+ *   - 次要标签 `--wl-text-3`，别和数据抢注意力。
+ * 这样"同色系、不素、深浅主题各自正确"三条同时成立。
+ * ═══════════════════════════════════════════════════════════════════════ */
+
+/* —— 顶部那句大字（"这一年你在 N 个会话里说了 M 条"）—— */
+.wl-annual-headline {
+  margin: 0;
+  color: var(--wl-text-1);
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 28px;
+}
+
+.wl-annual-headline strong {
+  color: var(--wl-accent-ink);
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* —— 按月柱状图：一排竖柱，柱高表示多少 —— */
+.wl-annual-months {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  height: 120px;
+  padding-top: 8px;
+}
+
+/* 一根柱子：底部对齐，圆头往上。 */
+.wl-annual-months > * {
+  flex: 1 1 0;
+  min-width: 0;
+  border-radius: 3px 3px 0 0;
+  background: var(--wl-accent-mid);
+  transition: background-color 0.15s ease;
+}
+
+.wl-annual-months > *:hover {
+  background: var(--wl-accent-ink);
+}
+
+/* —— 词云：整句短语，按权重给字号与颜色深浅 —— */
+.wl-annual-words {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 4px 0;
+}
+
+.wl-annual-words > * {
+  color: var(--wl-accent-ink);
+  line-height: 1.35;
+  transition: opacity 0.15s ease;
+}
+
+.wl-annual-words > *:hover {
+  opacity: 0.75;
+}
+
+/* —— 联系人排行：与足迹的排行条同一套（名字 / 条 / 数字）—— */
+.wl-annual-people-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 0;
+}
+
+.wl-annual-people-name {
+  flex: 0 0 140px;
+  overflow: hidden;
+  color: var(--wl-text-1);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wl-annual-people-bar {
+  flex: 1 1 auto;
+  height: 8px;
+  min-width: 0;
+  border-radius: 999px;
+  background: var(--wl-bg-sunken);
+  overflow: hidden;
+}
+
+.wl-annual-people-fill {
+  height: 100%;
+  min-width: 2px;
+  border-radius: 999px;
+  background: var(--wl-accent-mid);
+  transition: width 0.2s ease;
+}
+
+.wl-annual-people-count {
+  flex: none;
+  width: 52px;
+  color: var(--wl-text-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* —— 高亮数字（"最长的一天""最晚的一次"这类）—— */
+.wl-annual-highlights {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+}
+
+.wl-annual-highlight {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 14px;
+  border: 1px solid var(--wl-border);
+  border-radius: var(--wl-radius-md);
+  background: var(--wl-card-inner);
+}
+
+.wl-annual-highlight-value {
+  color: var(--wl-accent-ink);
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 30px;
+  font-variant-numeric: tabular-nums;
+}
+
+.wl-annual-highlight-label {
+  color: var(--wl-text-2);
+  font-size: 12px;
+}
+
+.wl-annual-highlight-hint {
+  color: var(--wl-text-3);
+  font-size: 11px;
+}
+
+/* —— 活跃时段：24 根细柱 —— */
+.wl-annual-hours {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 90px;
+  padding-top: 6px;
+}
+
+.wl-annual-hours-row {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
+  height: 100%;
+}
+
+.wl-annual-hours-bar {
+  width: 100%;
+  min-height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--wl-accent-mid);
+}
+
+.wl-annual-hours-label {
+  margin-top: 3px;
+  color: var(--wl-text-3);
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+}
+
+.wl-annual-hours-count {
+  color: var(--wl-text-3);
+  font-size: 9px;
+}
+
+/* —— 双人对比：两条并排的条 —— */
+.wl-annual-dual-counts {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.wl-annual-dual-side {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.wl-annual-dual-value {
+  flex: none;
+  min-width: 64px;
+  color: var(--wl-accent-ink);
+  font-size: 18px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.wl-annual-dual-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--wl-text-2);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 对比条：两条同一色系，靠长度比高低（不用两种颜色，避免"颜色有含义"的误解）。 */
+.wl-annual-dual-line {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--wl-bg-sunken);
+  overflow: hidden;
+}
+
+.wl-annual-dual-line > * {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--wl-accent-mid);
+}
+
+/* —— 每块：卡片底座（与其他页一致）—— */
+.wl-annual-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.wl-annual-split,
+.wl-annual-streak,
+.wl-annual-honesty {
+  color: var(--wl-text-2);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+/* 图表的小字说明 */
+.wl-chart-caption {
+  color: var(--wl-text-3);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+ * 空态：全站同一套观感（WeFlow 截图里那一种）
+ *
+ * 截图里「暂无聊天记录」是：**居中、一个大图标、标题、一行灰说明、一个主按钮**。
+ * 这一版之前各页的空态各写各的（有的只有一行字、有的只有图标），
+ * 用户在不同页面看到的是不同的"什么都没有"，很难判断"是真的没数据还是没加载出来"。
+ *
+ * 这里把各页现有的空态类名**统一到同一套排版**。只加版式（居中、间距、字号、上限宽度），
+ * 不改任何一页的文案或图标——那些各页自己给。
+ * ═══════════════════════════════════════════════════════════════════════ */
+
+.wl-empty,
+.wl-res-empty,
+.wl-res-placeholder,
+.wl-profile-empty,
+.wl-placeholder,
+.wl-xp-list-empty,
+.wl-xp-tasks-empty,
+.wl-bk-tasks-empty,
+.wl-ai-empty,
+.wl-ai-memory-empty {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 160px;
+  padding: 32px 20px;
+  text-align: center;
+}
+
+/* 图标（如果有）：淡强调色，尺寸统一。 */
+.wl-empty > svg,
+.wl-res-empty > svg,
+.wl-profile-empty > svg,
+.wl-ai-empty > svg,
+.wl-placeholder > svg {
+  width: 48px;
+  height: 48px;
+  color: var(--wl-accent-mid);
+  opacity: 0.5;
+}
+
+/* 标题：字号大一点、主色。 */
+.wl-empty-text,
+.wl-placeholder-text,
+.wl-ai-empty-title {
+  margin: 0;
+  max-width: 46em;
+  color: var(--wl-text-1);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22px;
+}
+
+/* 说明：灰一点、限制宽度（一行太长读不动）。 */
+.wl-empty-hint,
+.wl-ai-empty-hint,
+.wl-analytics-empty-note {
+  margin: 0;
+  max-width: 46em;
+  color: var(--wl-text-2);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+/* 空态里的主按钮：给一点上下间距，别和说明粘在一起。 */
+.wl-empty .wl-button,
+.wl-empty .wl-button-primary,
+.wl-res-empty .wl-button,
+.wl-profile-empty .wl-button,
+.wl-ai-empty .wl-button {
+  margin-top: 4px;
+}
+
+/* 小号的「一行字」空态（在列表里、不是整页）：
+ * 这类不该撑成整页高，只要居中一行即可。 */
+.wl-ai-mentions-empty {
+  margin: 0;
+  padding: 10px 12px;
+  color: var(--wl-text-3);
+  font-size: 12px;
+  text-align: center;
+}
+
+/* 资源瓦片的占位（"这张图不在本机"）：保持原样，它是一块砖不是一页空态。 */
+.wl-grid-placeholder {
+  min-height: var(--wl-sns-cell);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+ * 交互反馈：禁用态、忙态、焦点环
+ *
+ * 用户第 2 条：「交互、状态展示尽量明显一点」。
+ *
+ * 以前禁用态只有 `opacity: 0.5`——在深色主题里一个 50% 透明的深灰按钮
+ * 和"看起来能点"几乎没差别，用户会反复点、然后以为坏了。
+ * ═══════════════════════════════════════════════════════════════════════ */
+
+/* 禁用：不只是变淡，还要**换掉底色与边框**，让"不能点"一眼看得出来。 */
+.wl-button:disabled,
+.wl-button-primary:disabled,
+.wl-chip:disabled,
+.wl-page-icon:disabled {
+  border-color: var(--wl-border);
+  background: var(--wl-bg-sunken);
+  color: var(--wl-text-3);
+  opacity: 1;
+  cursor: not-allowed;
+}
+
+/* 忙态：页面给 `aria-busy="true"` 时转一个小圈并压低内容。
+ * 用 `::before` 画圈，这样按钮的文字与图标都不用改。 */
+.wl-button[aria-busy='true'],
+.wl-button-primary[aria-busy='true'] {
+  position: relative;
+  color: transparent;
+  pointer-events: none;
+}
+
+.wl-button[aria-busy='true']::before,
+.wl-button-primary[aria-busy='true']::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  border-radius: 50%;
+  color: var(--wl-text-2);
+  animation: wl-spin 0.8s linear infinite;
+}
+
+/* 所有可点元素：键盘焦点要看得见（原来只有部分元素有 focus-visible）。 */
+.wl-button:focus-visible,
+.wl-button-primary:focus-visible,
+.wl-chip:focus-visible,
+.wl-page-icon:focus-visible,
+.wl-nav-item:focus-visible,
+.wl-row:focus-visible,
+.wl-person:focus-visible {
+  outline: 2px solid var(--wl-accent-mid);
+  outline-offset: 1px;
+}
+
+/* 让"忙"状态下的整块内容稍微淡一点，暗示"正在处理"。 */
+[aria-busy='true'] .wl-button,
+[aria-busy='true'] .wl-chip {
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wl-button[aria-busy='true']::before,
+  .wl-button-primary[aria-busy='true']::before {
+    animation: none;
+    border-top-color: currentColor;
+  }
+}
