@@ -286,7 +286,22 @@ const isSettledWork = (work) => work === null || work === undefined
  * 还没结算。
  *
  * 「没结束」= `pending` / `claimed` / `in_progress` —— 即"`tasks.js` 的 `TRANSITIONS` 里
- * 还有出度的所有状态"，也正是 `claimReady` 会为之提供 work 的那一档。
+ * 还有出度的所有状态"。
+ *
+ * ⚠️ **这套判据比调度器的忙判据宽一档，这是有意的，不是笔误。**
+ *
+ * | 判据 | 在哪 | 认哪些状态 | 看 work 吗 |
+ * |---|---|---|---|
+ * | `ownedOpenTask`（调度器 `claimTicket` 第 ④ 步） | `tasks.js` | **只认 `claimed` / `in_progress`** | **不看**，只看 assignee |
+ * | {@link workHolds}（群逻辑） | 本模块 | `pending` / `claimed` / `in_progress` | 看：`task.outgoing.workId === work.id` |
+ *
+ * 于是"任务 `pending`、work `queued`"这一档在调度器眼里**不忙**（它会去挑那条任务），
+ * 在群逻辑眼里**忙**。两个答案不一致，是因为两边守的东西不同：群逻辑守 Task 14 §2.4 的
+ * 不变量 ②（同一成员同时最多一条未结算 work），所以**只要还挂着一条活的 work 就不再加**；
+ * 调度器只守"这个成员现在有没有在跑的一轮"。
+ *
+ * **下游别指望调度器替它等**：`pending` 这一档拦得住群逻辑，拦不住调度器 ——
+ * Task 19/20 若自己建 work，步群逻辑的后尘（判忙要含 `pending`），否则同一成员会拿到两条。
  *
  * ## 为什么不能用"该成员名下有任何非终态 work"
  *
@@ -319,6 +334,9 @@ function workHolds(team, work) {
 
 /**
  * "任务还没结束"的三个状态（与 `tasks.js` 的 `TRANSITIONS` 同源：还有出度的那些）。
+ *
+ * ⚠️ 比调度器的忙判据（`ownedOpenTask`，只认 `claimed` / `in_progress`）**宽一档**：
+ * 这里多认 `pending`。理由见 {@link workHolds}。
  * @type {ReadonlyArray<string>}
  */
 const OPEN_TASK_STATUS = Object.freeze(['pending', 'claimed', 'in_progress'])
@@ -1001,6 +1019,24 @@ function userTurnToken() {
 const isUserTurn = (token) => typeof token === 'object' && token !== null && USER_TURNS.has(token)
 
 /**
+ * 迄今造出了几个通道（模块级计数，**不导出**）。只为告警用：第 2 个起在 `rt.warn` 里说一声。
+ * @see createGroupChannel
+ */
+let CHANNEL_OPENED = 0
+
+/**
+ * 令牌 → 第几号（模块私有）。只用于 {@link channelDiagnostics} 的比较，不暴露令牌本身。
+ * @type {Map<object, number>}
+ */
+const CHANNEL_TOKENS = new Map()
+
+/**
+ * 通道对象 → 它的令牌（模块私有）。同样只给 {@link channelDiagnostics} 用。
+ * @type {WeakMap<object, object>}
+ */
+const CHANNEL_TURN = new WeakMap()
+
+/**
  * 用户在团队群里说了一句话：解析 @ → 判定谁答 → 为每个应答者建任务（必要时建 work）。
  *
  * **这是唯一会开新边的地方**（模块注释第 1 节）。成员发言走 {@link postToGroup}。
@@ -1307,7 +1343,7 @@ function canWake(rt, record) {
  * | `queued-promoted` + `ok:true` | 补上了一条 work | 接着 `kickAgent` |
  * | `nothing-queued` | 这个成员名下没有排队任务 | 什么都不用做（正常） |
  * | `already-has-work` | 名下那条已经挂着 work，等调度器派 | 什么都不用做（正常） |
- * | `busy` | 名下有一条**真的占着它**的 work（`claimed`/`in_progress` 的任务指着它） | 什么都不用做（正常） |
+ * | `busy` | 名下有一条**真的占着它**的 work（{@link workHolds}：一条 `pending` / `claimed` / `in_progress` 的任务指着它）。⚠️ `pending` **算在内** —— 群派活刚建的 work 对应的任务就是 `pending`，这是最常见的 `busy` | 什么都不用做（正常） |
  * | `reconciled` | 收掉了孤儿 work，**但这一轮没补成**（见 `detail`） | 下一轮闲置边会再试 |
  * | `blocked` / `team-halted` / `team-staged` | 环境不允许 | 显示给用户 |
  * | `unknown-agent` / `team-not-found` / `ledger-unavailable` / `write-failed` | 故障 | 告警 |
@@ -1525,7 +1561,17 @@ export function createGroup(rt) {
  */
 export function createGroupChannel(rt) {
   const turn = userTurnToken()
-  return Object.freeze({
+  // 每造一个通道都记一笔（诊断表，模块私有、不出导出面）。它不是判据 ——
+  // 判据是 `USER_TURNS` 的成员资格 —— 它只是让"有人多造了一个通道"这件事**看得见**：
+  // `createGroupChannel` 的任何持有者都能在 `rt.warn` 里看到这一行，而 `rt.warn` 是装配层
+  // 接的日志。契约（§9.2）是"只允许 Task 17 调一次"，所以第二次之后就是一条告警。
+  CHANNEL_OPENED += 1
+  CHANNEL_TOKENS.set(turn, CHANNEL_OPENED)
+  if (CHANNEL_OPENED > 1) {
+    warn(rt, `createGroupChannel 第 ${CHANNEL_OPENED} 次被调用：契约要求只有 Task 17（群输入框那一侧）调用一次；`
+      + '每一把通道都是一个独立的"用户凭据"持有者，多造一把就是多一个能冒充用户的人')
+  }
+  const channel = Object.freeze({
     kind: 'user-channel',
     /**
      * 用户在群里说了一句话。语义与 {@link onUserMessage} 完全一致（它就是它）。
@@ -1535,5 +1581,33 @@ export function createGroupChannel(rt) {
       return onUserMessage(rt, teamId, text, turn, options)
     },
   })
+  CHANNEL_TURN.set(channel, turn)
+  return channel
+}
+
+/**
+ * 只读诊断：这套模块造了几把通道、每把绑的是第几号令牌。
+ *
+ * 令牌**本身**不出导出面。它存在的唯一理由是让"两把通道是不是共用一个令牌"这件事
+ * **可以被断言**（审查的变异 X3 正是"多个通道共用一个令牌"）：
+ *
+ * ```js
+ * const a = createGroupChannel(rt)
+ * const b = createGroupChannel(rt)
+ * channelDiagnostics(a).tokenId !== channelDiagnostics(b).tokenId   // 必须是两个
+ * ```
+ *
+ * @param {object} [channel] - 某个通道；给了就额外报它自己的 `tokenId`。
+ * @returns {{ opened: number, tokens: number[], tokenId?: number }}
+ */
+export function channelDiagnostics(channel) {
+  const tokens = [...CHANNEL_TOKENS.values()].sort((left, right) => left - right)
+  if (channel === undefined) return { opened: CHANNEL_OPENED, tokens }
+  const turn = CHANNEL_TURN.get(channel)
+  return {
+    opened: CHANNEL_OPENED,
+    tokens,
+    tokenId: turn === undefined ? -1 : (CHANNEL_TOKENS.get(turn) ?? -1),
+  }
 }
 

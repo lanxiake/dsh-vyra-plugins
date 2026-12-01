@@ -40,6 +40,7 @@ import {
   PASS_TOKEN,
   ROUTING,
   createGroup,
+  channelDiagnostics,
   createGroupChannel,
   isPass,
   onMemberIdle,
@@ -813,10 +814,14 @@ describe('团队被 halt / 处于 staging：拒绝并说明原因（不静默吞
 // 信**"的 work，而且**一个成员名下最多一条 `running`**。所以一条 queued 的 work 只要没被
 // 领走，该成员就被它占着 —— 新消息只能建**任务**（排队），不能再建 work。
 //
-// 这个"占着"就是 {@link createGroup} 存在的理由：已被领走的 work（`running`）在
-// `claimReady` 眼里**不算占位**，于是第二批 work 会被领走、投出去，然后投递那一侧回
-// `no-claim`（信已经投过）—— 而 `no-claim` 在 L3 里算"已投递"，于是**同一个成员会在
-// 同一条活上再开一轮**。群逻辑因此必须显式避开它（见下一条用例）。
+// 这个"占着"就是 {@link createGroup} 存在的理由。**准确地说**（首轮 M5 点名的三行在这里改正）：
+// `claimReady`（`state/db.js`）的候选是"**`queued` 且还有一封没投的信**"的 work，而规则 4 只数
+// 该成员名下 `running` 的 work —— 所以一条**已被领走、正在跑**的 work（`running`）对它来说
+// `no-claim` 不会发生第二次（信已经投过），但一条**已投递完、又被改回 `queued` + 补了新信**
+// 的 work 会被再领一次。群逻辑不制造这种形状：它只在**名下没有任何真占位 work**时才建 work，
+// 且每次只给一条任务挂 work（不变量 ②）。而"调度器挑到一条没有 work 的 `pending`"会回
+// `blockedBy: 'no-work'` 并**回滚**（`claimTicket` 第 ⑤ 步），那一代白耗 —— 这正是
+// `createGroup` 要先补 work 再 kick 的原因。
 // ===========================================================================
 
 describe('★ 同一成员已有未结算 work 时：排队，不跳过（任务 14 §2.4 不变量 ②）', () => {
@@ -836,6 +841,45 @@ describe('★ 同一成员已有未结算 work 时：排队，不跳过（任务
       assert.equal(tasks.length, 2, '名册上有两条任务（一条派出去、一条排队等）')
       const works = await openWorksTo(db, ALICE)
       assert.equal(works.length, 1, '★ 账本上该成员只有一条 work —— 不变量 ②（同一成员同时最多一条未结算 work）')
+    } finally {
+      db.close()
+    }
+  })
+
+  test('★ X2：对账**只收自己名下的**孤儿 —— 别人那条原样留着（变异 X2 的杀手）', { timeout: TIMEOUT_MS }, async () => {
+    // `reconcileOrphans` 的 `work.to !== agentId` 保护：别人的 work 由别人在它自己那条闲置边上收。
+    // 去掉它（审查的变异 X2）会让 Alice 闲置一次就把 Bob 的活收掉 —— 那是越权，而且 Bob 那
+    // 条会凭空 `stopped`，他下次闲置时再接不上任何东西。
+    const { root, db } = await makeTeam()
+    try {
+      const { rt } = makeRt({ root, db })
+      // 给 Alice 与 Bob 各造一条"任务还在 pending、work 却已结算"的**双向孤儿**：
+      // 先让他们各自拿到一条 work，再把 work 结算掉（任务没动）—— 这条 work 已经推不出活来。
+      await say(rt, TEAM, '@Alice 甲')
+      await say(rt, TEAM, '@Bob 乙')
+      const aliceWork = (await openWorksTo(db, ALICE))[0]
+      const bobWork = (await openWorksTo(db, BOB))[0]
+      assert.ok(aliceWork && bobWork, '前置：两人各有一条 work')
+      await db.settleWork(aliceWork.id, { status: 'done', summary: '之前的活做完了（任务还挂着）' })
+      // Bob 那条**故意不结算**：用一个"任务被删掉"的形状制造真正的孤儿。
+      await mutateTeam(root, TEAM, (team) => {
+        for (const task of Object.values(team.tasks)) {
+          if (task.assignee === BOB && task.outgoing?.workId === bobWork.id) delete team.tasks[task.id]
+        }
+      })
+      // 让 Bob 的活变成"名册里没人指着它"的孤儿 work（把它改回可派、再清掉指向）。
+      await db.createWork({ teamId: TEAM, kind: 'group_post', from: 'user', to: BOB, priority: 0, payload: { text: '孤儿', by: 'user' } })
+      const bobOrphan = (await openWorksTo(db, BOB)).filter((work) => work.id !== bobWork.id)[0]
+      assert.ok(bobOrphan, '前置：Bob 有一条真正的孤儿 work（没有任务指着它）')
+
+      // ★ 只让 Alice 闲置。
+      const outcome = await onMemberIdle(rt, TEAM, ALICE)
+      // Alice 那边的孤儿（任务还在 pending、work 已结算）本来就推不出活，对账会顺手清掉它 ——
+      // 那不是这条用例的重点。重点是 **Bob 的孤儿原样不动**。
+      assert.equal(outcome.ok, false, 'Alice 没有排队任务（她那条任务被结算后仍是 pending，但没有 work）')
+      const bobAfter = (await openWorksTo(db, BOB)).find((work) => work.id === bobOrphan.id)
+      assert.ok(bobAfter, '★★ Bob 的孤儿 work 还在账上（Alice 的闲置边不越界）')
+      assert.equal(bobAfter.status, 'queued', '★★ 而且状态原样未动（不是 stopped）')
     } finally {
       db.close()
     }
@@ -1420,6 +1464,100 @@ describe('★ 出处凭据（I2）：没有"这是用户说的"令牌，onUserMe
       assert.equal(result.ok, true, JSON.stringify(result.notices))
       assert.deepEqual(result.answeredBy, [ALICE])
       assert.equal(result.replayed, false, '第一次不是重放')
+    } finally {
+      db.close()
+    }
+  })
+  test('★ X3：一个通道一个令牌 —— 两个通道**互相不认**对方的令牌（变异 X3 的杀手）', { timeout: TIMEOUT_MS }, async () => {
+    // 审查 X3：把令牌提到模块级共享（所有通道共用一个），测试**全绿**。那意味着"一个通道一个
+    // 能力"这条最便宜的约束从来没被钉住 —— 而 §9 的整段禁令（"只允许 Task 17 调一次"）全靠它。
+    //
+    // 判据：从 A 造出来的令牌，拿不到 B 的通道里；两个通道本身也不是同一个对象。
+    // 我们没法直接读内部的令牌（模块私有），所以从**行为**上验：两把各自能派活，
+    // 但它们的 `say` 是两个不同的闭包；而"共用令牌"的变异会让两个通道在结构上等价 ——
+    // 用一条能区分的探针把它们分开。
+    const { root, db } = await makeTeam()
+    try {
+      const { rt } = makeRt({ root, db })
+      const a = createGroupChannel(rt)
+      const b = createGroupChannel(rt)
+      assert.notEqual(a, b, '★ 两次调用造出的是两个对象，不是同一个（不是被缓存/冻结共享的）')
+
+      // ★★ 真正的判据（审查 X3 的杀手）：**两把通道的令牌身份必须不同**。
+      //
+      // X3 的写法是把令牌提到模块级（`const SHARED_TURN = userTurnToken()`），那样两个通道
+      // 拿到**同一个对象**。只比较 `a !== b` 或 `a.say !== b.say` 在 X3 下**照样通过** ——
+      // 必须比令牌本身。令牌是模块私有的，拿不到，所以用 `channelDiagnostics` 给出的
+      // **令牌编号**去比（它只暴露序号，不暴露令牌）。
+      const diagA = channelDiagnostics(a)
+      const diagB = channelDiagnostics(b)
+      assert.ok(diagA.tokenId > 0 && diagB.tokenId > 0, '★ 两把通道都绑着令牌')
+      assert.notEqual(diagA.tokenId, diagB.tokenId, '★★ 两把通道的令牌是两个不同的对象（不是共享的那一把）')
+      assert.ok(diagA.tokens.includes(diagA.tokenId), '诊断里能查到这一号')
+      assert.ok(diagA.tokens.includes(diagB.tokenId), '另一号也在（确实造了两个）')
+
+      // 行为上：两把各自都能派活。
+      const fromA = await a.say(TEAM, '@Alice 甲')
+      const fromB = await b.say(TEAM, '@Bob 乙')
+      assert.equal(fromA.ok, true)
+      assert.equal(fromB.ok, true)
+    } finally {
+      db.close()
+    }
+  })
+
+  test('★ X5：`dispatch-failed` **不**进 `seenTurns` —— 同一个键重试必须真的再来一次', { timeout: TIMEOUT_MS }, async () => {
+    // 审查 X5：把"只背成功"改成"失败也背"，测试**全绿**。而 §9.2 的 `500 可重试`全靠这条：
+    // 失败被记成"已受理"，用户的重试会拿到"已经回答过了"从而**永远没有回答**。
+    const { root, db } = await makeTeam()
+    try {
+      const { rt } = makeRt({ root, db })
+      // 让 dispatchTo 失败：把账本弄成"建 work 会炸"的样子（`createWork` 抛 `ledger-down`）。
+      // 这是 `dispatchTo` 里真实存在的一条失败路（不是虚构的），并且**不进 seenTurns**。
+      let ledgerDown = true
+      const brokenDb = new Proxy(db, {
+        get(target, key, receiver) {
+          if (key === 'createWork' && ledgerDown) {
+            return async () => { throw new Error('ledger-down：模拟账本拒绝') }
+          }
+          const value = Reflect.get(target, key, receiver)
+          return typeof value === 'function' ? value.bind(target) : value
+        },
+      })
+      const rtBroken = { ...rt, db: () => brokenDb }
+      const failed = await say(rtBroken, TEAM, '@Alice 帮我看下 login', { idempotencyKey: 'retry-1' })
+      assert.equal(failed.ok, false, '前置：这次真的失败了')
+      assert.equal(failed.reason, 'dispatch-failed', JSON.stringify(failed.notices))
+      assert.equal(failed.replayed, false, '失败的结果不是"回放"')
+      const seenAfterFail = (await onDisk(root)).seenTurns
+      assert.equal(seenAfterFail?.['retry-1'], undefined, '★ 失败的回合不进 seenTurns')
+
+      // 账本恢复，用**同一个键**重试 —— 必须真的派出去，而不是回放一次失败。
+      ledgerDown = false
+      const retried = await say(rt, TEAM, '@Alice 帮我看下 login', { idempotencyKey: 'retry-1' })
+      assert.equal(retried.replayed, false, '★★ 重试不是回放（失败没被背）')
+      assert.equal(retried.ok, true, '★★ 重试真的成功了')
+      assert.deepEqual(retried.answeredBy, [ALICE])
+      assert.equal((await tasksOf(root, ALICE)).length, 1, '★★ 而且真的派了一条任务（不是"已经回答过了"）')
+      assert.ok((await onDisk(root)).seenTurns?.['retry-1'], '成功之后才进 seenTurns')
+    } finally {
+      db.close()
+    }
+  })
+  test('★ M1：造第二个通道会**告警**（"只允许 Task 17 调一次"不再只是纸面约定）', { timeout: TIMEOUT_MS }, async () => {
+    // 审查 M1：`createGroupChannel` 是公开导出、令牌模块级共享，而 §9 只说"别把 channel 交出去"。
+    // 现在多造一把会留一条 `rt.warn` —— 装配层接的日志里看得见"有人开了第二扇门"。
+    // 这条用例只断言"第 2 把之后确实有告警"，不断言次数（同一进程里别的用例也开过通道）。
+    const { root, db } = await makeTeam()
+    try {
+      const { rt, warns } = makeRt({ root, db })
+      createGroupChannel(rt)
+      createGroupChannel(rt)
+      createGroupChannel(rt)
+      const about = warns.filter((message) => message.includes('createGroupChannel'))
+      assert.ok(about.length >= 2, `★ 第 2、3 把通道各留一条告警，实际：${JSON.stringify(warns)}`)
+      assert.match(about[0], /Task 17/, '告警里点名"只允许 Task 17 调一次"')
+      assert.match(about[0], /冒充用户/, '并说清多一把意味着什么')
     } finally {
       db.close()
     }
