@@ -1,0 +1,1033 @@
+/**
+ * 宿主入口装配（Task 18）的测试。
+ *
+ * ## 纪律
+ *
+ * 1. **每条用例自己的超时**（`{ timeout: 5000 }`）：一条挂起必须在 5 秒内指名报红。
+ * 2. **只有宿主那一侧是替身**：`ctx` 是 stub（`on` / `effect` / `inject` / `get` / `logger`），
+ *    `setInterval` 是手摇的替身；名册、锁、账本、调度器、群逻辑、路由**全是真的**（真临时
+ *    目录、真 SQLite、真 `withTeamLock`、真 `acquire`）。只有 `onIdleEdge` 是替身 —— 它是
+ *    Task 15 测过的东西，这里要断言的是"装配层按什么顺序、按什么条件调它"。
+ * 3. **每条用例结束时卸载**（调 `ctx.effect` 注册的 disposer），并把锁与临时目录收干净。
+ *
+ * ## 为什么 `onIdleEdge` 是替身，而 `kickAgent` 不是
+ *
+ * 真 `createGroup(rt)` 在"手上的活还没结算"时回 `busy`，于是永远走不到 `kick` 分支 —— 那
+ * 就测不到"先补 work 再 kick"这条顺序。所以这一层：`rt.group` 被换成**记录调用**的替身
+ * （它在真模块里的角色就是 `createGroup` 的返回值，同形：`(teamId, agentId) => Promise<{action}>`），
+ * 而 `rt.scheduler.kickAgent` 是**真** `createScheduler` 的实例，被包一层记录调用。
+ */
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, test } from 'node:test'
+
+import { apply, inject, name, resolveDataRoot } from '../index.js'
+import { acquire, isHeld, lockPath, release } from '../lib/state/lock.js'
+import { __addAgent, __addTask, emptyTeam, mutateTeam, readTeam, writeTeam } from '../lib/state/team.js'
+
+const TIMEOUT_MS = 5000
+
+const TEAM = 't_00000001'
+const LEAD = 'a_00000001'
+const ALICE = 'a_00000002'
+const SESSION_LEAD = 's_lead_0001'
+const SESSION_ALICE = 's_alice_0001'
+
+/**
+ * 本文件里"手摇的宿主进程 pid"。
+ *
+ * 真实宿主里一个窗口就是一个进程，`process.pid` 天然唯一。但这个文件会在**同一个 Node 进程**
+ * 里起好几次 `apply()`（每条用例一次），如果都用 `process.pid`，"两个窗口抢锁"这件事就没法
+ * 造出来 —— 两边写进锁文件的 pid 一模一样，`acquire()` 会把对方认成自己。
+ *
+ * 所以这里用一个**活着的真实 pid**（`process.ppid`：跑测试的 pgrep，一定活着）作为每个
+ * "窗口"的 pid，同时给 `lock.js` 的 `__pid` / `isHeld(root, pid)` 测试接缝显式传值 ——
+ * 判据没变（"锁里写着本窗口的 pid"），只是"本窗口是谁"由用例指定。生产路径不传这两个
+ * 配置键，行为就是 `process.pid`。
+ */
+const seedPid = process.ppid
+
+/**
+ * 时钟。默认走**真实**时间：`rt.locate` 的会话索引按 `rt.now()` 过期（2 秒），如果整个
+ * 文件共用一个冻结的 `now()`，第一个用例建好的索引会永远"新鲜"，于是后来新增的会话在
+ * 2 秒内查不到（`locate` 回 null、闲置边被当成"不是本团队的"）。真时间下 2 秒的 TTL
+ * 不会在一条用例里过期（每条 < 1s），而不同用例之间隔得够久。
+ */
+let __now = () => Date.now()
+
+/**
+ * 种子阶段与 `boot` 之间共享的"写权身份"。
+ *
+ * `seedTeam` 要在 `boot` **之前**写名册，而写权（锁文件里的 pid）必须与之后 `apply()` 用的
+ * pid 一致：`acquire()` 写的是 `__pid`，`writeTeam` 的门禁读的是 `isHeld(root, pid)`，两边
+ * 是**一个**数。所以这里先按"缺省配置"拿一次写权；`boot()` 再用同一个 pid 抢一次（同一个
+ * pid 抢自己持有的锁 = 可写，`lock.js` 的既有语义）。
+ */
+
+// ---------------------------------------------------------------------------
+// 临时目录
+// ---------------------------------------------------------------------------
+
+const dirs = []
+/** 本文件里所有 `apply()` 的卸载钩子：`after` 里统一调一次（用例已经调过的是幂等的）。 */
+const disposers = []
+
+async function tempRoot() {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-vyra-agent-team-index-'))
+  dirs.push(dir)
+  return dir
+}
+
+after(async () => {
+  for (const dispose of disposers) {
+    try {
+      await dispose()
+    } catch {
+      // 已经卸载过了。
+    }
+  }
+  // 本文件可能在同一进程里用别的 pid 抢过锁（锁恢复用例）：交还它们，别留给下一个文件。
+  for (const dir of dirs) {
+    for (const pid of [seedPid, seedPid + 1]) {
+      try {
+        await release(dir, { __pid: pid })
+      } catch {
+        // 没有锁文件。
+      }
+    }
+  }
+  const removed = []
+  for (const dir of dirs) removed.push(rm(dir, { recursive: true, force: true }))
+  // Windows 上 SQLite 的 WAL 句柄偶尔晚一拍才释放：删不掉不让整个文件报 EBUSY。
+  await Promise.allSettled(removed)
+})
+
+/**
+ * 让出一条异步链跑完。
+ *
+ * 闲置边那条链是 `locate`（读一次名册 + 一次 `await`）→ `onIdleEdge`（真 `createGroup` 的
+ * 回调里还有几次 `readTeam`/`mentions`）→ `kickAgent`。`setImmediate` 只让出"当前这一轮
+ * 微任务"之后的宏任务 —— 链上每一步 `await` 都会再产生新的微任务，所以固定几次 `setImmediate`
+ * 不够稳。
+ *
+ * 这里在**事件循环的 check 阶段**等：一轮 `setImmediate` 之后立刻落到一个 `setTimeout(0)`，
+ * 那个定时器要排在**当下所有已排队的 nextTick/微任务**之后才可能触发；反复几轮，链走完了
+ * 就停。仍然是"等已排队的活做完"，不是靠 `sleep` 赌一个时长。
+ */
+async function flush() {
+  for (let i = 0; i < 5; i += 1) {
+    await new Promise((resolve) => setImmediate(resolve))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  }
+}
+
+/**
+ * 让出一个真实的存活 pid（用 Node 自己起一个短命子进程拿它的号）。
+ *
+ * **在种子阶段就取**：那个子进程退出后，它的 pid 在几十毫秒内不会被 Windows 复用，
+ * 所以"一个已退出的进程"这个状态是稳定的 —— 而 `seedTeam` 先拿到它、后面才写锁，
+ * 顺序反了（先写锁、后等子进程退）就会遇到"子进程还活着"的竞态。
+ *
+ * Windows 上退出码可能不是 0（`spawnSync` 的 `EINVAL` 之类），这里只关心 pid。
+ * @returns {number}
+ */
+function deadPid() {
+  const child = spawnSync(process.execPath, ['-e', 'process.exit(0)'], { stdio: 'ignore', timeout: 5000 })
+  assert.equal(typeof child.pid, 'number', '拿不到子进程的 pid')
+  return child.pid
+}
+
+/**
+ * 落一份真团队（两个成员、都已有会话）。
+ *
+ * 写之前先拿写权：`writeTeam` 的写入门禁读的是 `state/lock.js` 的 `isHeld`，而这个文件里
+ * 的锁恢复用例会**在同一个进程里**换着 pid 抢锁（见 §5）。种子阶段拿的是"本文件默认那个
+ * pid"（`seedPid`），与 `boot` 的缺省配置一致：`acquire({ __pid })` 与 `isHeld(root, pid)`
+ * 用的是**同一个** pid。
+ * @param {string} root
+ * @param {{ withSessions?: boolean, setup?: (team: object) => void }} [options]
+ */
+async function seedTeam(root, { withSessions = true, setup } = {}) {
+  // `writeTeam` 的写入门禁是 `isHeld(root, process.pid)`（`state/team.js` 不接 `__pid`）。
+  // 所以种子阶段必须让 `process.pid` 这个名字持有锁 —— 它抢不到（别的用例在同一个进程里
+  // 用 `seedPid` 抢过）时，先让那个持有者交还。
+  await claimAs(root, process.pid)
+  const team = emptyTeam({ id: TEAM, name: '重构前端', leadId: LEAD, workspaceId: 'ws_main', createdAt: 1_733_011_200_000 })
+  team.phase = 'running'
+  assert.equal(__addAgent(team, { id: LEAD, name: 'Lead', role: '队长', isLead: true, persona: '你是队长。' }).ok, true)
+  assert.equal(__addAgent(team, { id: ALICE, name: 'Alice', persona: '你是 Alice。' }).ok, true)
+  if (withSessions) {
+    team.agents[LEAD].sessionId = SESSION_LEAD
+    team.agents[ALICE].sessionId = SESSION_ALICE
+  }
+  if (typeof setup === 'function') setup(team)
+  await writeTeam(root, TEAM, team)
+  return team
+}
+
+/** 以 `pid` 的身份拿到 `root` 的写权；被别的 pid 占着就先让那个（本文件自己的）交还。 */
+async function claimAs(root, pid) {
+  let held = await acquire(root, { jitter: 0, __pid: pid })
+  if (held.readOnly === true) {
+    // 本文件在同一个进程里换着 pid 抢锁（锁恢复用例）。交还 `seedPid` 名下那把再抢一次。
+    await release(root, { __pid: seedPid })
+    held = await acquire(root, { jitter: 0, __pid: pid })
+  }
+  assert.equal(held.readOnly, false, `前置：要以 pid ${pid} 拿到写权（${held.reason ?? ''}）`)
+  assert.equal(JSON.parse(await readFile(lockPath(root), 'utf8')).pid, pid, `锁文件里应写着 ${pid}`)
+  assert.equal(await isHeld(root, pid), true, `isHeld(root, ${pid}) 应该为 true`)
+}
+
+/** 在这份名册上加一条任务（真 `__addTask`）。 */
+async function addTask(root, spec) {
+  let id
+  await mutateTeam(root, TEAM, (team) => {
+    const added = __addTask(team, spec)
+    assert.equal(added.ok, true, `__addTask 失败：${JSON.stringify(added)}`)
+    id = added.task.id
+  })
+  return id
+}
+
+// ---------------------------------------------------------------------------
+// stub ctx / 手摇定时器
+// ---------------------------------------------------------------------------
+
+/**
+ * 一个 Cordis ctx 的最小替身。
+ *
+ * - `on(name, handler)` 记下来并返回一个解绑函数（用例据此断言"卸载后监听真的没了"）。
+ * - `effect(fn, label)` **立即**调用 `fn`，把它的 disposer 存起来（真 Cordis 在 apply 返回
+ *   之后调，但 effect 唯一依赖的是"之后有人调它"，时机不影响断言）。
+ * - `inject(names, fn)` 立即用 `this` 调 `fn`（`registerRoutes` 的写法）。
+ * @param {{ services?: Record<string, unknown> }} [options]
+ */
+function makeCtx({ services = {} } = {}) {
+  const listeners = new Map()
+  const effects = []
+  const injected = []
+  const logs = { warn: [], info: [] }
+  const ctx = {
+    services,
+    listeners,
+    effects,
+    injected,
+    logs,
+    on(event, handler) {
+      const set = listeners.get(event) ?? new Set()
+      set.add(handler)
+      listeners.set(event, set)
+      return () => {
+        set.delete(handler)
+      }
+    },
+    emit(event, payload) {
+      for (const handler of [...(listeners.get(event) ?? [])]) handler(payload)
+      return (listeners.get(event) ?? new Set()).size
+    },
+    effect(fn, label) {
+      const dispose = fn()
+      effects.push({ dispose, label })
+      return dispose
+    },
+    async disposeAll() {
+      const out = []
+      while (effects.length > 0) {
+        const entry = effects.pop()
+        out.push(await entry.dispose?.())
+      }
+      return out
+    },
+    inject(names, fn) {
+      injected.push(names)
+      // 与真 Cordis 一致：`inject` 只把"本 ctx 的某个切片"交出来，切片上**有**这些服务
+      // （`ctx.webServer` 等），以及 `effect` / `get`。没有 `webServer` 时（服务还没起来）
+      // 本替身**不调** `fn` —— 那正是 `ctx.inject` 的语义（服务出现时再调）。
+      const owner = {
+        effect: ctx.effect,
+        get: ctx.get,
+        logger: ctx.logger,
+        services,
+      }
+      for (const serviceName of names) {
+        if (services[serviceName] !== undefined) owner[serviceName] = services[serviceName]
+      }
+      if (names.every((serviceName) => services[serviceName] !== undefined)) fn(owner)
+    },
+    get(serviceName) {
+      return services[serviceName]
+    },
+    logger: {
+      info: (message) => logs.info.push(String(message)),
+      warn: (message) => logs.warn.push(String(message)),
+    },
+    sessions: { flush: async () => undefined },
+  }
+  return ctx
+}
+
+/**
+ * 活体注册表的替身（与 `scheduler.test.mjs` 的 `fakeAgents` 同形）：会话登记为 `idle`。
+ *
+ * **任何**被问到的会话都答 `idle`，不是只认种子里那两条：真宿主的 `AgentRegistry` 里
+ * 一条 `agent/status` idle 边到达时，它自己的 Agent **一定**在表里（边就是从它身上发的）。
+ * 只认固定两条的话，用例在"另一条用例留下的闲置边略晚到达"时会拿到 `absent` →
+ * `mayWake` 答 false → 那次真群逻辑的判忙就看见了另一条 work，判决随执行顺序漂移。
+ * 这个替身不做判定，只回答"这条会话现在是什么状态"。
+ */
+function makeLiveAgents() {
+  return {
+    get(sessionId) {
+      return typeof sessionId === 'string' && sessionId !== '' ? { id: sessionId, status: 'idle' } : undefined
+    },
+  }
+}
+
+/**
+ * `webServer` 的替身：`register(route)` 记下路由并返回解绑函数（`registerRoutes` 用它）。
+ * @returns {{ routes: Array<object>, disposed: number, register(route: object): () => void }}
+ */
+function makeWebServer() {
+  const server = {
+    routes: [],
+    disposed: 0,
+    register(route) {
+      server.routes.push(route)
+      let off = false
+      return () => {
+        if (off) return
+        off = true
+        server.disposed += 1
+      }
+    },
+  }
+  return server
+}
+
+/**
+ * 手摇定时器：`config.setInterval` 的替身。`tick()` 让它跑一次，`stop()` 记下被清掉了。
+ */
+function makeTimer() {
+  let callback = null
+  let cleared = false
+  const handle = {
+    unref() {
+      return handle
+    },
+    clear() {
+      cleared = true
+      callback = null
+    },
+  }
+  return {
+    /** 传进 `config.setInterval` 的那个函数。 */
+    setInterval(fn) {
+      callback = fn
+      cleared = false
+      return handle
+    },
+    get cleared() {
+      return cleared
+    },
+    async tick() {
+      // 真 `setInterval` 的回调**不**是 async 的；这里也返回 undefined，让调用方自己 flush。
+      callback?.()
+    },
+  }
+}
+
+/**
+ * 起一个真的装配。
+ *
+ * @param {object} [options]
+ * @param {string} [options.root]
+ * @param {Record<string, unknown>} [options.services]
+ * @param {(rt: object, root: string) => Promise<void> | void} [options.before] - 装配前对数据目录做的事
+ */
+async function boot({ root: given, services = {}, before, config = {} } = {}) {
+  const root = given ?? (await tempRoot())
+  if (typeof before === 'function') await before(root)
+  const full = {
+    webServer: makeWebServer(),
+    // 活体注册表：会话登记为 `idle`（与 scheduler.test.mjs 的替身同形）。缺它时 `mayWake`
+    // 归成 `no-service`（不派），那是"降级"用例专门测的东西，不是缺省。
+    agents: makeLiveAgents(),
+    ...services,
+  }
+  const ctx = makeCtx({ services: full })
+  const timer = makeTimer()
+  const defaults = {
+    dataRoot: root,
+    ...(typeof config.now === 'function' ? {} : { now: () => __now }),
+    setInterval: timer.setInterval,
+    acquireOptions: { jitter: 0 },
+    // **关掉**会话索引的快路径：本文件的尺子是"边到了就发生了什么"，不是性能。开着它的话，
+    // 2 秒内物化出来的会话会被一份旧名册挡在 `locate` 外面（那在真机上也不会发生 ——
+    // 真机的时间流逝是真的），用例就变成在赌时序。`SESSION_INDEX_TTL_MS = 0` 让每条边都
+    // 现读一次名册，语义与真机等价、时间无关。
+    sessionIndexTtlMs: 0,
+  }
+  // **`config` 覆盖缺省**：要测缓存语义（生产缺省 TTL）的用例传 `sessionIndexTtlMs`。
+  const rt = apply(ctx, { ...defaults, ...config })
+  // 用例自己会卸载；漏掉一条也不会把账本句柄漏到进程外（`after` 兜底）。
+  disposers.push(() => ctx.disposeAll())
+  // 启动时的那次 acquire 是"本窗口"（缺省 `process.pid`）的身份；种子阶段的 `writeTeam`
+  // 门禁要的也是它 —— 等它落定再返回，否则第一条 seed 会撞上"另一个 DSH 窗口持有写权"。
+  await (rt.writeState().readOnly === true ? rt.acquire().catch(() => undefined) : Promise.resolve())
+  await flush()
+  return { ctx, rt, root, timer }
+}
+
+/** 把一个成员的会话 app-idle 事件打进 ctx。 */
+const idleEdge = (sessionId) => ({ agent: { id: sessionId }, status: 'idle' })
+
+/**
+ * 等一个条件成立（每轮让出一次事件循环，最多 40 轮）。**不是** sleep：只是把"链走完了"
+ * 这件事变成可观察的（链上每一步都要读盘，轮数比链长多得多）。
+ * @param {() => boolean} predicate
+ */
+async function waitFor(predicate) {
+  for (let i = 0; i < 40 && !predicate(); i += 1) await flush()
+  return predicate()
+}
+
+/** 在 `ctx` 上打一条空闲边，并确认它**被接住**了（0 个监听就是装配没接上）。 */function emitIdle(ctx, sessionId) {
+  const seen = ctx.emit('agent/status', idleEdge(sessionId))
+  assert.equal(seen, 1, `agent/status 应该恰好有 1 个监听（装配层），实际 ${seen}`)
+}
+
+/** 收紧 `rt.group` 成可记录的替身（见文件头注释）。 */
+function stubIdleEdge(rt, action) {
+  const calls = []
+  rt.group = async (teamId, agentId) => {
+    calls.push([teamId, agentId])
+    if (typeof action === 'function') return action(teamId, agentId)
+    return { action, outcome: { ok: action === 'kick' } }
+  }
+  return calls
+}
+
+/**
+ * 给真调度器装一个**可观测的调用记录**。
+ *
+ * 入口持有的是 `createScheduler(rt)` 的返回值本身（不是每次读 `rt.scheduler.kickAgent`），
+ * 所以替换 `rt.scheduler.kickAgent` 是看不见的 —— 这里改的是**同一个对象上的方法**，
+ * 入口调到的就是它。
+ * @returns {{ kickAgent: Array<unknown[]>, dispose: number }}
+ */
+function spyScheduler(rt) {
+  const calls = { kickAgent: [], dispose: 0 }
+  const scheduler = rt.scheduler
+  assert.ok(scheduler !== null && scheduler !== undefined, 'rt.scheduler 必须是真调度器')
+  const originalKick = scheduler.kickAgent
+  const originalDispose = scheduler.dispose
+  scheduler.kickAgent = (...args) => {
+    calls.kickAgent.push(args)
+    return originalKick.apply(scheduler, args)
+  }
+  scheduler.dispose = () => {
+    calls.dispose += 1
+    return originalDispose.call(scheduler)
+  }
+  return calls
+}
+
+// ---------------------------------------------------------------------------
+// 1) 接口：inject / name / 导出面
+// ---------------------------------------------------------------------------
+
+test('inject 只有那 5 个，且不含 agents / agentPresets / connection / pluginManager / webServer', { timeout: TIMEOUT_MS }, () => {
+  assert.deepEqual(
+    [...inject].sort(),
+    ['sessionController', 'sessions', 'systemPrompt', 'tools', 'workspaceRegistry'],
+  )
+  assert.equal(inject.length, 5)
+  for (const forbidden of ['agents', 'agentPresets', 'connection', 'pluginManager', 'webServer', 'skills']) {
+    assert.ok(!inject.includes(forbidden), `顶层 inject 不许含 ${forbidden}（可选服务一律 ctx.get）`)
+  }
+  assert.equal(name, 'dsh-vyra-agent-team')
+  assert.equal(typeof apply, 'function')
+  assert.equal(apply.length, 1, 'apply(ctx, config = {})：第二个参数必须有缺省值')
+})
+
+// ---------------------------------------------------------------------------
+// 2) 装配：rt 的形状
+// ---------------------------------------------------------------------------
+
+test('apply 之后 rt 上有 scheduler / routes / tools / group（计划 Step 1 第 2 条）', { timeout: TIMEOUT_MS }, async () => {
+  const { ctx, rt } = await boot({ before: seedTeam })
+  try {
+    assert.equal(rt.root !== undefined, true)
+    assert.equal(typeof rt.scheduler.kickAgent, 'function')
+    assert.equal(typeof rt.scheduler.kick, 'function')
+    assert.equal(typeof rt.scheduler.dispatchTo, 'function')
+    assert.equal(typeof rt.routes.handle, 'function')
+    assert.equal(typeof rt.routes.respond, 'function')
+    assert.ok(Array.isArray(rt.tools.defs) && Array.isArray(rt.tools.lead) && Array.isArray(rt.tools.member))
+    assert.equal(typeof rt.tools.install, 'function')
+    assert.equal(typeof rt.group, 'function', 'rt.group 是 createGroup(rt) 的回调')
+    assert.equal(rt.installError, null)
+  } finally {
+    await ctx.disposeAll()
+  }
+})
+
+test('rt 能回答"谁是 lead / 团队在哪 / 调度器在哪"/ rt.teams / rt.leadOf / rt.locate', { timeout: TIMEOUT_MS }, async () => {
+  const { ctx, rt, root } = await boot({ before: seedTeam })
+  try {
+    const teams = await rt.teams()
+    assert.deepEqual(teams, [{ id: TEAM, name: '重构前端', leadId: LEAD, workspaceId: 'ws_main', phase: 'running', halted: false }])
+    const lead = await rt.leadOf(TEAM)
+    assert.equal(lead.teamId, TEAM)
+    assert.equal(lead.leadId, LEAD)
+    assert.equal(lead.sessionId, SESSION_LEAD)
+    assert.equal(await rt.leadOf('t_ffffffff'), null)
+
+    // "我是谁"：Lead 与成员分开答
+    assert.deepEqual(await rt.locate(SESSION_ALICE), { teamId: TEAM, agentId: ALICE, isLead: false })
+    assert.deepEqual(await rt.locate(SESSION_LEAD), { teamId: TEAM, agentId: LEAD, isLead: true })
+    assert.equal(await rt.locate('s_nobody'), null)
+    assert.equal(await rt.locate(''), null)
+
+    // 数据面：真名册、真账本、真根目录
+    assert.equal(typeof rt.root, 'string')
+    assert.equal(rt.root, root)
+    assert.equal((await rt.dataRoot()), root)
+    const team = await rt.readTeam(TEAM)
+    assert.equal(team.agents[ALICE].name, 'Alice')
+    const db = await rt.db()
+    assert.equal(typeof db.createWork, 'function')
+    assert.equal(typeof rt.scheduler.__stats, 'function')
+    assert.equal(typeof rt.scheduler.dispose, 'function')
+  } finally {
+    await ctx.disposeAll()
+  }
+})
+
+test('rt.workspacePathOf 是同步的，且落在数据根目录下（不会被 workspaceId 带出根目录）', { timeout: TIMEOUT_MS }, async () => {
+  const { ctx, rt, root } = await boot({ before: seedTeam })
+  try {
+    // 先读一次：读名册会刷新工作区缓存
+    await rt.readTeam(TEAM)
+    const path = rt.workspacePathOf(TEAM)
+    assert.equal(typeof path, 'string')
+    assert.ok(path.startsWith(root), `工作区必须落在数据根目录里：${path}`)
+    assert.ok(path.includes('ws_main'), '用团队的 workspaceId 分层')
+    // 没有 workspaceId 的团队回落到 default —— 但不逃出根目录
+    const evil = rt.workspacePathOf('../../etc')
+    assert.ok(evil.startsWith(root), `不能被 id 带出根目录：${evil}`)
+    assert.ok(!evil.includes('..'))
+  } finally {
+    await ctx.disposeAll()
+  }
+})
+
+test('惰性服务：agents 在装配后才出现也能读到（不在 apply 时缓存成 undefined）', { timeout: TIMEOUT_MS }, async () => {
+  const ctx = makeCtx({ services: {} })
+  const timer = makeTimer()
+  const root = await tempRoot()
+  try {
+    const rt = apply(ctx, { dataRoot: root, setInterval: timer.setInterval, acquireOptions: { jitter: 0 } })
+    assert.equal(rt.agents, undefined)
+    const late = { get: () => undefined }
+    ctx.services.agents = late
+    assert.equal(rt.agents, late, 'rt.agents 必须每次现取 ctx.get("agents")')
+    assert.equal(rt.get('agents'), late)
+  } finally {
+    await ctx.disposeAll()
+  }
+})
+
+test('resolveDataRoot：config.dataRoot 优先；非法值回落并 warn', { timeout: TIMEOUT_MS }, () => {
+  assert.equal(resolveDataRoot({ dataRoot: './x' }).endsWith('x'), true)
+  const warnings = []
+  const fallback = resolveDataRoot({ dataRoot: '' }, (message) => warnings.push(message))
+  assert.ok(fallback.length > 0)
+  assert.equal(warnings.length, 1)
+  assert.match(warnings[0], /dataRoot/)
+})
+
+// ---------------------------------------------------------------------------
+// 3) agent/status → onIdleEdge → kickAgent
+// ---------------------------------------------------------------------------
+
+test('idle 边：先 onIdleEdge、再 kickAgent（顺序），且 action !== "kick" 时不 kick', { timeout: TIMEOUT_MS }, async () => {
+  const { ctx, rt } = await boot({ before: seedTeam })
+  try {
+    const calls = spyScheduler(rt)
+    const order = []
+    const edges = stubIdleEdge(rt, (teamId, agentId) => {
+      order.push(['onIdleEdge', teamId, agentId])
+      return { action: 'kick', outcome: { ok: true } }
+    })
+    // 再把 kickAgent 包一层，和上面的顺序共用一条时间线
+    const originalKick = rt.scheduler.kickAgent
+    rt.scheduler.kickAgent = (...args) => {
+      order.push(['kickAgent', ...args.slice(0, 2)])
+      return originalKick(...args)
+    }
+
+    emitIdle(ctx, SESSION_ALICE)
+    await flush()
+
+    assert.deepEqual(edges, [[TEAM, ALICE]])
+    assert.deepEqual(order, [
+      ['onIdleEdge', TEAM, ALICE],
+      ['kickAgent', TEAM, ALICE],
+    ], '必须先补 work（onIdleEdge）再 kickAgent —— Task 15 §9.1')
+    assert.equal(calls.kickAgent.length, 1)
+  } finally {
+    await ctx.disposeAll()
+  }
+})
+
+test('idle 边：action 为 nothing / blocked 时不 kickAgent（按字面量比，不当布尔用）', { timeout: TIMEOUT_MS }, async () => {
+  const { ctx, rt } = await boot({ before: seedTeam })
+  try {
+    for (const action of ['nothing', 'blocked', '']) {
+      const calls = spyScheduler(rt)
+      const edges = stubIdleEdge(rt, () => ({ action, outcome: {} }))
+      emitIdle(ctx, SESSION_ALICE)
+      await flush()
+      assert.equal(edges.length, 1, `action=${action}：onIdleEdge 必须被调一次`)
+      assert.equal(calls.kickAgent.length, 0, `action=${action} 不许 kick`)
+    }
+  } finally {
+    await ctx.disposeAll()
+  }
+})
+
+test('running 边不派单（onIdleEdge 一次都不调）', { timeout: TIMEOUT_MS }, async () => {
+  const { ctx, rt } = await boot({ before: seedTeam })
+  try {
+    const edges = stubIdleEdge(rt, 'kick')
+    const calls = spyScheduler(rt)
+    ctx.emit('agent/status', { agent: { id: SESSION_ALICE }, status: 'running' })
+    await flush()
+    assert.deepEqual(edges, [])
+    assert.equal(calls.kickAgent.length, 0)
+  } finally {
+    await ctx.disposeAll()
+  }
+})
+
+test('每次闲置只补一条：两条 idle 边 → onIdleEdge 两次、kickAgent 两次（不是一个循环）', { timeout: TIMEOUT_MS }, async () => {
+  const { ctx, rt } = await boot({ before: seedTeam })
+  try {
+    const edges = stubIdleEdge(rt, 'kick')
+    const calls = spyScheduler(rt)
+    emitIdle(ctx, SESSION_ALICE)
+    emitIdle(ctx, SESSION_ALICE)
+    await flush()
+    // "每次闲置只补一条"是 onMemberIdle 的保证（Task 15 已单测）；装配层不许**放大**它：
+    // 两条边 = 两次调用，不是两倍。若这里写了一个 while 循环，数字会大于 2。
+    assert.equal(edges.length, 2)
+    assert.equal(calls.kickAgent.length, 2)
+  } finally {
+    await ctx.disposeAll()
+  }
+})
+
+test('不是本团队成员 / 不认识的会话：idle 边什么都不做，也不抛', { timeout: TIMEOUT_MS }, async () => {
+  const { ctx, rt } = await boot({ before: seedTeam })
+  try {
+    const edges = stubIdleEdge(rt, 'kick')
+    const calls = spyScheduler(rt)
+    ctx.emit('agent/status', idleEdge('s_someone_else'))
+    ctx.emit('agent/status', { agent: {}, status: 'idle' })
+    ctx.emit('agent/status', { status: 'idle' })
+    ctx.emit('agent/status', undefined)
+    await flush()
+    assert.deepEqual(edges, [])
+    assert.equal(calls.kickAgent.length, 0)
+  } finally {
+    await ctx.disposeAll()
+  }
+})
+
+test('真群逻辑 + 真调度器：空跑不派；补上 work 后恰好叫醒一次（端到端）', { timeout: TIMEOUT_MS }, async () => {
+  const { ctx, rt } = await boot({ before: seedTeam })
+  try {
+    const calls = spyScheduler(rt)
+    // 这里**不**换掉真实现：`rt.onIdleEdge` 就是 `createGroup` 的回调，照常跑；只是把"它
+    // 返回了什么"记下来（失败时能说清是 `nothing-queued` 还是 `busy`）。
+    const realOnIdleEdge = rt.onIdleEdge
+    const verdicts = []
+    rt.group = async (teamId, agentId) => {
+      const verdict = await realOnIdleEdge(teamId, agentId)
+      verdicts.push(verdict)
+      return verdict
+    }
+
+    // ① 名册里没有任何任务 → nothing-queued → 不 kick（只在补到 work 时才 kick，Task 15 §9.1）。
+    emitIdle(ctx, SESSION_ALICE)
+    await waitFor(() => verdicts.length >= 1)
+    assert.equal(verdicts.at(-1)?.outcome?.reason, 'nothing-queued', `空跑：应当什么都不补（看到 ${JSON.stringify(verdicts.at(-1)?.outcome)}）`)
+    assert.equal(calls.kickAgent.length, 0)
+
+    // ② 给 Alice 一条**指名给她**的排队任务（没有 work）：真补上了一张 work → kick。
+    // 先单等第一条判决落地，再清空 —— 否则第一条判决可能晚到、被当成"补充 work 之后"的那条。
+    await waitFor(() => verdicts.length >= 1)
+    await rt.scheduler.idle()
+    verdicts.length = 0
+    await addTask(rt.root, { subject: '改接口', assignee: ALICE })
+    const queued = Object.values((await readTeam(rt.root, TEAM)).tasks)
+    assert.equal(queued.length, 1, '前置：名册上恰好一条排队任务')
+
+    emitIdle(ctx, SESSION_ALICE)
+    await waitFor(() => verdicts.length >= 1)
+    assert.equal(
+      verdicts.at(-1)?.action,
+      'kick',
+      `补上 work 时必须 kick（看到 ${JSON.stringify(verdicts.map((v) => v.outcome ?? v))}）`,
+    )
+
+    const team = await rt.readTeam(TEAM)
+    const tasks = Object.values(team.tasks)
+    assert.equal(tasks.length, 1)
+    assert.equal(typeof tasks[0].outgoing?.workId, 'string', '补的 work 必须挂回任务（不变量 ①）')
+    // 不变量 ②：同一成员同一时刻**最多一条**未结算的 work。
+    const db = await rt.db()
+    const open = await db.listOpenWorks(TEAM)
+    assert.equal(open.filter((work) => work.to === ALICE).length, 1, '一次闲置只补一条（不变量 ②）')
+  } finally {
+    await ctx.disposeAll()
+  }
+})
+
+test('会话索引：命中走缓存；**未命中必回源**（新物化的成员不会被 2 秒缓存挡住）', { timeout: TIMEOUT_MS }, async () => {
+  // 这一条用**冻结的时钟 + 生产缺省 TTL（2000ms）**：`boot()` 缺省关掉快路径（见那里的注释），
+  // 这里把它开回来，并让 `now()` 停住 —— 否则真实时间可能让索引跨过 2 秒，`fresh` 变成 false，
+  // 用例就在"测回源"与"测过期重建"之间随机器速度漂移。
+  const { ctx, rt } = await boot({
+    before: seedTeam,
+    config: { sessionIndexTtlMs: 2_000, now: () => 1_800_000_000_000 },
+  })
+  try {
+    // 先把索引热起来（位面 ①：命中缓存）
+    assert.deepEqual(await rt.locate(SESSION_ALICE), { teamId: TEAM, agentId: ALICE, isLead: false })
+    // 再把名册换成"新会话已经物化"的样子 —— 缓存里没有它（位面 ②：未命中必须回源）
+    const { mutateTeam: mutate } = await import('../lib/state/team.js')
+    await mutate(rt.root, TEAM, (team) => {
+      team.agents[ALICE].sessionId = 's_alice_0002'
+    })
+    assert.deepEqual(await rt.locate('s_alice_0002'), { teamId: TEAM, agentId: ALICE, isLead: false })
+    // 不认识的会话仍然答 null（缓存不能凭空造人）
+    assert.equal(await rt.locate('s_nobody_0002'), null)
+  } finally {
+    await ctx.disposeAll()
+  }
+})
+
+// ---------------------------------------------------------------------------
+// 4) 卸载
+// ---------------------------------------------------------------------------
+
+test('卸载：监听解绑、定时器清掉、scheduler.dispose()、账本关掉，且**不** dispose 会话', { timeout: TIMEOUT_MS }, async () => {
+  const agents = {
+    disposed: [],
+    async create() {
+      throw new Error('测试不该真的建会话')
+    },
+    async dispose(id) {
+      agents.disposed.push(id)
+    },
+  }
+  const { ctx, rt, timer } = await boot({ before: seedTeam, services: { agents } })
+  assert.equal(ctx.listeners.get('agent/status')?.size, 1, '装配后应有 1 个 agent/status 监听')
+  const stats = rt.scheduler.__stats()
+  assert.equal(stats.disposed, false)
+
+  // 记下 effect 注册的 disposer 是在 `ctx.effect` 里返回的那个
+  assert.ok(ctx.effects.length >= 1, 'ctx.effect 必须收到卸载钩子（计划 Step 1 第 4 条）')
+  await ctx.disposeAll()
+
+  assert.equal(ctx.listeners.get('agent/status')?.size ?? 0, 0, '卸载后监听必须解绑')
+  assert.equal(timer.cleared, true, '卸载后定时器必须清掉')
+  assert.equal(rt.scheduler.__stats().disposed, true, '卸载必须 dispose 调度器')
+  assert.deepEqual(agents.disposed, [], '规格 §4.5：绝不 dispose 任何会话')
+  // 卸载之后再来的边：什么都不做（监听已解绑），且不会漏进调度器
+  const suppressedBefore = rt.scheduler.__stats().suppressed ?? 0
+  assert.equal(ctx.emit('agent/status', idleEdge(SESSION_ALICE)), 0, '卸载后不该还有任何监听')
+  await flush()
+  assert.equal(rt.scheduler.__stats().suppressed ?? 0, suppressedBefore, '解绑干净 → 没有边被吞')
+  assert.equal(await rt.isHeld(), false, '卸载后写权一律 false')
+})
+
+test('卸载后再调 kickAgent：被调度器吞掉并留痕（Task 14 §8-4 / I-2）', { timeout: TIMEOUT_MS }, async () => {
+  const { ctx, rt } = await boot({ before: seedTeam })
+  await ctx.disposeAll()
+  rt.scheduler.kickAgent(TEAM, ALICE)
+  assert.equal(rt.scheduler.__stats().suppressed, 1)
+})
+
+// ---------------------------------------------------------------------------
+// 5) 锁恢复
+// ---------------------------------------------------------------------------
+
+test('定时重试（对方还在 → 保持只读；对方退出 → 一个 tick 内恢复写权）', { timeout: TIMEOUT_MS }, async () => {
+  const root = await tempRoot()
+  await seedTeam(root)
+  const gone = deadPid()
+  // 本窗口在另一个 pid 上抢锁：它抢到之后锁里写的是**本窗口**的 pid（父进程的号，一定活着）。
+  // 抢到的前提是种子那把（`process.pid`）已经交还 —— `boot()` 里启动时的 acquire 会看到
+  // 别人持有的锁而只读，正好是"对方还在"的起点。
+  await release(root, { __pid: process.pid })
+  const { ctx, rt, timer } = await boot({ root, config: { pid: seedPid + 1 } })
+  try {
+    await rt.acquire()
+    assert.equal(rt.writeState().readOnly, false, '前置：本窗口持锁')
+    assert.equal(await rt.isHeld(), true)
+
+    // ① 对方还在：把锁改成一个**活着的**别人的 pid（父进程必然活着）→ 只读
+    await writeFile(lockPath(root), JSON.stringify({ pid: process.ppid, at: Date.now() }))
+    await rt.acquire()
+    assert.equal(rt.writeState().readOnly, true, '对方还在 → 只读')
+    assert.equal(await rt.isHeld(), false)
+
+    // ② 对方退出：锁里换成一个已退出的 pid → 手摇一次定时器 → 恢复写权
+    await writeFile(lockPath(root), JSON.stringify({ pid: gone, at: Date.now() }))
+    await timer.tick()
+    await flush()
+    assert.equal(rt.writeState().readOnly, false, '对方退出后一个 tick 内必须恢复写权')
+    assert.equal(await rt.isHeld(), true)
+    assert.equal(JSON.parse(await readFile(lockPath(root), 'utf8')).pid, seedPid + 1, '接管之后锁里是本窗口的 pid')
+    assert.ok(
+      ctx.logs.info.some((line) => line.includes('恢复了写权')),
+      '恢复写权要有一行 info（可观测）',
+    )
+  } finally {
+    await ctx.disposeAll()
+  }
+})
+
+test('写操作前重试：对方退出后第一次写就恢复；对方还在时保持只读且不改写对方的锁', { timeout: TIMEOUT_MS }, async () => {
+  const root = await tempRoot()
+  await seedTeam(root)
+  const gone = deadPid()
+  const { ctx, rt } = await boot({ root, config: { pid: seedPid + 1 } })
+  try {
+    // ① 对方还在（父进程）→ isHeld 答 false，且**不改写**对方的锁
+    const otherLock = JSON.stringify({ pid: process.ppid, at: 1 })
+    await writeFile(lockPath(root), otherLock)
+    assert.equal(await rt.isHeld(), false, '对方还在时必须保持只读')
+    assert.equal(await rt.canWrite(TEAM), false)
+    assert.equal(await readFile(lockPath(root), 'utf8'), otherLock, '只读的一方绝不改写对方的锁')
+
+    // ② 对方退出 → 下一次写前重试就恢复（不需要等定时器）
+    await writeFile(lockPath(root), JSON.stringify({ pid: gone, at: 2 }))
+    assert.equal(await rt.isHeld(), true, '对方退出后第一次写前重试必须拿到写权')
+    assert.equal(rt.writeState().readOnly, false)
+    assert.equal(JSON.parse(await readFile(lockPath(root), 'utf8')).pid, seedPid + 1, '接管之后锁里是本窗口的 pid')
+  } finally {
+    await ctx.disposeAll()
+  }
+})
+
+test('写权到手时定时器不碰磁盘（每个 tick 只在只读时才重试）', { timeout: TIMEOUT_MS }, async () => {
+  const root = await tempRoot()
+  await seedTeam(root)
+  const { ctx, rt, timer } = await boot({ root })
+  try {
+    assert.equal(rt.writeState().readOnly, false)
+    // 对方在 tick 之前抢了锁 —— 但本窗口仍以为自己是写者，所以这一 tick 不该改写它
+    const otherLock = JSON.stringify({ pid: process.ppid, at: 3 })
+    await writeFile(lockPath(root), otherLock)
+    await timer.tick()
+    await flush()
+    assert.equal(await readFile(lockPath(root), 'utf8'), otherLock, '写权在手时 tick 不碰磁盘')
+    // 而写操作前重试会如实发现它已经不在自己手里
+    assert.equal(await rt.isHeld(), false)
+  } finally {
+    await ctx.disposeAll()
+  }
+})
+
+// ---------------------------------------------------------------------------
+// 6) 降级：缺可选服务 / 账本打不开
+// ---------------------------------------------------------------------------
+
+test('缺 agents 不拒载：rt.agents 是 undefined，装配照常', { timeout: TIMEOUT_MS }, async () => {
+  // `boot()` 的缺省会补一个 `agents` 替身；这里显式把它置空（`null` 覆写），证明**缺了**也不拒载。
+  const { ctx, rt } = await boot({ before: seedTeam, services: { agents: null } })
+  try {
+    assert.equal(rt.agents, null, 'rt.agents 现取 ctx.get("agents")，没有就是 null/undefined')
+    assert.equal(rt.installError, null)
+    assert.equal(typeof rt.scheduler.kickAgent, 'function')
+  } finally {
+    await ctx.disposeAll()
+  }
+})
+
+test('缺 connection 时路由仍挂上（每请求 503 是路由自己的 fail-closed）', { timeout: TIMEOUT_MS }, async () => {
+  const { ctx, rt } = await boot({ before: seedTeam })
+  try {
+    assert.notEqual(rt.routes, null, '没有 connection 不该让路由装不起来')
+    assert.deepEqual(ctx.injected[0], ['webServer'], 'webServer 只能经内层 ctx.inject 注册')
+    const answer = await rt.routes.handle('list-teams', {}, { method: 'POST', headers: {}, url: '/api/agent-team/' })
+    const status = rt.routes.respond(answer).status
+    assert.equal(status, 503, '没有 connection → 503，不是免鉴权')
+  } finally {
+    await ctx.disposeAll()
+  }
+})
+
+test('有一个合法的 connection：路由按 401/放行 工作（ok:false 不阻止挂路由，Task 17 §11.4）', { timeout: TIMEOUT_MS }, async () => {
+  const services = {
+    connection: {
+      requestRejection: () => 401,
+    },
+  }
+  const { ctx, rt } = await boot({ before: seedTeam, services })
+  try {
+    const req = { method: 'POST', headers: {}, url: '/api/agent-team/' }
+    const denied = rt.routes.respond(await rt.routes.handle('list-teams', {}, req))
+    assert.equal(denied.status, 401, 'requestRejection 的 401 必须原样带回')
+
+    // 放行：list-teams 真的走业务（真名册）
+    const open = { ...services.connection, requestRejection: () => undefined }
+    ctx.services.connection = open
+    const ok = rt.routes.respond(await rt.routes.handle('list-teams', {}, req))
+    assert.equal(ok.status, 200)
+    const body = JSON.parse(ok.body)
+    assert.equal(body.ok, true)
+    assert.equal(body.value.writable, true, '本窗口已持写权 → writable:true')
+  } finally {
+    await ctx.disposeAll()
+  }
+})
+
+test('路由自检 ok:false（缺件）只 warn、不阻止挂路由（Task 17 §11.4）', { timeout: TIMEOUT_MS }, async () => {
+  // 真装配的 rt 总能通过自检，所以"自检不 ok 也照挂"只能用 `config.checkRuntime` 接缝造出来。
+  const webServer = makeWebServer()
+  const { ctx, rt } = await boot({
+    before: seedTeam,
+    services: { webServer },
+    config: { checkRuntime: () => ({ ok: false, missing: ['readTeam'], warnings: [] }) },
+  })
+  try {
+    // ① 路由真的挂了：`rt.routes` 在，`webServer.register` 收到了路由
+    assert.notEqual(rt.routes, null)
+    assert.ok(webServer.routes.length >= 1, '路由必须真的注册到 webServer 上')
+    // ② 自检结论真的被采纳（有一行 warn 说"缺了 readTeam"），而不是被忽略
+    assert.ok(
+      ctx.logs.warn.some((line) => line.includes('readTeam')),
+      `自检结论必须落成一行 warn：${JSON.stringify(ctx.logs.warn)}`,
+    )
+    // ③ 不是因为"装不起来"才 warn 的
+    assert.equal(rt.installError, null)
+  } finally {
+    await ctx.disposeAll()
+  }
+})
+
+test('账本打不开不拒载：rt.db() 是 null，派活照常返回判别式结果（ledger-unavailable）', { timeout: TIMEOUT_MS }, async () => {
+  const root = await tempRoot()
+  await seedTeam(root)
+  // 把数据根目录换成一个"存在但 work.sqlite 打不开"的形状：造一个同名目录即可。
+  const { mkdir } = await import('node:fs/promises')
+  await mkdir(join(root, 'work.sqlite'), { recursive: true })
+  const { ctx, rt } = await boot({ root })
+  try {
+    assert.equal(rt.installError, null, '账本坏不是装配错误')
+    assert.equal(await rt.db(), null)
+    assert.ok(ctx.logs.warn.some((line) => line.includes('账本打不开')))
+    // 真群逻辑遇到 null 账本回 ledger-unavailable（不抛）
+    const outcome = await rt.group(TEAM, ALICE)
+    assert.equal(outcome.action, 'blocked')
+    assert.equal(outcome.outcome.reason, 'ledger-unavailable')
+  } finally {
+    await ctx.disposeAll()
+  }
+})
+
+// ---------------------------------------------------------------------------
+// 7) 装配期自检
+// ---------------------------------------------------------------------------
+
+test('装配期不做 group channel（Task 15 §9.2：只允许 Task 17 造一次）', { timeout: TIMEOUT_MS }, async () => {
+  const { channelDiagnostics } = await import('../lib/group.js')
+  // `channelDiagnostics().opened` 是**模块级**计数（跨本文件所有 `apply()` 累加），所以
+  // 判据是"每装配一次 +1"，而不是"恒为 1"。本装配挂路由时由 `createRoutes` 造**一把**，
+  // 装配层自己不造 —— 这一条钉的就是那个"恰好 +1"。
+  const before = channelDiagnostics().opened
+  const { ctx, rt } = await boot({ before: seedTeam })
+  try {
+    assert.equal(channelDiagnostics().opened, before + 1, `每次装配只允许一把群通道，实际多了 ${channelDiagnostics().opened - before}`)
+    assert.equal(rt.routes.__state().channelOpened, true)
+  } finally {
+    await ctx.disposeAll()
+  }
+})
+
+test('调度器真的能派单：rt 上要求的键都齐（Task 14 §8-1 的装配要求）', { timeout: TIMEOUT_MS }, async () => {
+  const { ctx, rt } = await boot({ before: seedTeam })
+  try {
+    for (const key of ['root', 'db', 'readTeam', 'mutateTeam', 'agents', 'sessions', 'workspacePathOf', 'warn']) {
+      assert.ok(rt[key] !== undefined, `rt 必须给 ${key}（Task 14 §8-1）`)
+    }
+    // 调度器拿得到账本：不派单时给出的原因是 idle 而不是 ledger-unavailable
+    const outcome = await rt.scheduler.dispatchTo(TEAM, ALICE)
+    assert.equal(outcome.reason, 'idle', '没有活 → idle（不是 ledger-unavailable / internal）')
+  } finally {
+    await ctx.disposeAll()
+  }
+})
+
+test('账本是我们打开的：卸载时关掉（之后再调会抛 database is not open）', { timeout: TIMEOUT_MS }, async () => {
+  const { ctx, rt } = await boot({ before: seedTeam })
+  const db = await rt.db()
+  assert.equal(typeof db.close, 'function')
+  await ctx.disposeAll()
+  assert.throws(() => db.__countRows('work'), /not open|closed|CLOSED/u)
+})
+
+// ---------------------------------------------------------------------------
+// 8) 反例：装配层不替用户写 stopping（规格 §6.1 / Task 14 §8-9）
+// ---------------------------------------------------------------------------
+
+test('装配层从不写 agent.stopping（要暂停一个成员，用 halted 或从名册移除）', { timeout: TIMEOUT_MS }, async () => {
+  const { ctx, rt } = await boot({ before: seedTeam })
+  try {
+    emitIdle(ctx, SESSION_ALICE)
+    await flush()
+    await rt.readTeam(TEAM)
+    const team = await readTeam(rt.root, TEAM)
+    for (const record of Object.values(team.agents)) {
+      assert.equal(record.stopping, false, '装配层不许把 stopping 改成 true（没有代码会清回来）')
+    }
+  } finally {
+    await ctx.disposeAll()
+  }
+})
+
+// ---------------------------------------------------------------------------
+// 9) 一个包元数据的静态自检（不依赖 cordis.patch.yml 被谁加载）
+// ---------------------------------------------------------------------------
+
+test('package.json 的形状：type/module、exports ./client、dsh.bundle.patch、dsh.client.platform=web', { timeout: TIMEOUT_MS }, async () => {
+  const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
+  assert.equal(manifest.name, 'dsh-vyra-agent-team')
+  assert.equal(manifest.type, 'module')
+  assert.equal(manifest.exports['.'], './index.js')
+  assert.equal(manifest.exports['./client'], './client.js')
+  assert.equal(manifest.dsh.bundle.patch, './cordis.patch.yml')
+  assert.equal(manifest.dsh.client.platform, 'web')
+  assert.ok(Array.isArray(manifest.files))
+  for (const required of ['index.js', 'client.js', 'cordis.patch.yml']) {
+    assert.ok(manifest.files.includes(required), `files 必须发布 ${required}`)
+  }
+  // 客户端入口此刻还不存在（Task 24 创建）：`exports` 先声明，`files` 里不列不存在的文件
+  // —— `scripts/check-installable.mjs` 会检查 `./client` 是否存在，所以它是一个**已知的
+  // 待办**，写进 Task 18 报告。这里只断言"声明了"。
+})
+
+test('cordis.patch.yml 的 insert 行指向本包', { timeout: TIMEOUT_MS }, async () => {
+  const text = await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
+  assert.match(text, /^- insert:/mu)
+  assert.match(text, /id: agent-team/mu)
+  assert.match(text, /name: ['"]?dsh-vyra-agent-team['"]?/mu)
+})

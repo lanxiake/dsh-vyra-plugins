@@ -1,0 +1,15 @@
+# One row: the host entry assembles every module under `index.js` (it needs
+# `tools` / `systemPrompt` / `sessions` / `sessionController` / `workspaceRegistry`;
+# `agents`, `connection` and `webServer` are taken lazily).
+#
+# Team data lives in `$DSH_HOME/agent-team/` unless `config.dataRoot` names another
+# directory, and the window that holds `state.lock` is the only writer:
+#
+#   - id: agent-team
+#     config:
+#       dataRoot: D:/agent-team        # default: $DSH_HOME/agent-team
+#       writeRetryMs: 15000            # how often a read-only window retries the lock
+- insert:
+    - id: agent-team
+      name: 'dsh-vyra-agent-team'
+      config: {}

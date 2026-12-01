@@ -247,10 +247,11 @@ async function claimOnce(path, root, options) {
   const io = (options.locks ?? fileSystemIo)(path)
   const isAlive = (pid) => __isAlive(pid, options.kill ?? process.kill)
   const now = options.now ?? Date.now
+  const self = ownPid(options)
 
   const current = await readLock(path, io)
 
-  if (current.state === 'held' && current.pid === process.pid) return writable()
+  if (current.state === 'held' && current.pid === self) return writable()
 
   // 「读不懂」可能是正在写的锁（看时间戳）；「有 JSON 但没合法 pid」是确定没人能持有
   // 的残留（直接接管）；「读锁失败」则是不知道谁持有（只读）。
@@ -264,11 +265,22 @@ async function claimOnce(path, root, options) {
     return READ_ONLY
   }
 
-  await io.claim(path, JSON.stringify({ pid: process.pid, at: now() }))
+  await io.claim(path, JSON.stringify({ pid: self, at: now() }))
 
   // 复核：刚才那次读之后，可能已经有别人写下了他的锁。
   const after = await readLock(path, io)
-  return after.state === 'held' && after.pid === process.pid ? writable() : READ_ONLY
+  return after.state === 'held' && after.pid === self ? writable() : READ_ONLY
+}
+
+/**
+ * "本进程"是谁。生产路径就是 `process.pid`；`options.__pid` 只给测试在同一进程里
+ * 模拟两个窗口（见 {@link release} 的说明）。
+ * @param {{ __pid?: unknown }} [options]
+ * @returns {number}
+ */
+function ownPid(options) {
+  const pid = options?.__pid
+  return typeof pid === 'number' && Number.isInteger(pid) && pid > 0 ? pid : process.pid
 }
 
 /**
@@ -296,13 +308,25 @@ export async function __settle(attempt, options = {}) {
  * 不是自己的锁一概不碰：另一个窗口持有写权时，它随时可能回退到只读并重读这里的判断，
  * 删掉它的锁等于把写权让给下一个敲门的人。
  *
+ * ## 跨进程的"本进程"是什么（Task 18 的装配需要它）
+ *
+ * 默认判据是 `pid === process.pid`：同一进程内的多次 `acquire` 共享一把锁，所以"删自己的锁"
+ * 就是"锁里写着 `process.pid`"。宿主里一个窗口只有一个进程，这正是要的语义。
+ *
+ * 但测试（以及将来可能出现的"一个宿主进程跑两个数据根"的诊断脚本）会在**同一个进程**里
+ * 模拟两个窗口：两边都按 `process.pid` 写锁，于是"A 退出、B 恢复写权"这件事没法造出来
+ * （见 `test/index.test.mjs` 的锁恢复用例）。为此留一个测试接缝 `__pid`：它**只**改"本进程
+ * 是谁"，不改任何判据；生产代码不传，行为与之前逐字节一致。
+ *
  * @param {string} root - 数据根目录。
+ * @param {{ __pid?: number }} [options] - `__pid` 是测试接缝。
  * @returns {Promise<boolean>} 是否真的删了一份属于自己的锁。
  */
-export async function release(root) {
+export async function release(root, options = {}) {
+  const self = ownPid(options)
   const path = lockPath(root)
   const current = await readLock(path, fileSystemIo())
-  if (current.state !== 'held' || current.pid !== process.pid) return false
+  if (current.state !== 'held' || current.pid !== self) return false
   try {
     await unlink(path)
     return true

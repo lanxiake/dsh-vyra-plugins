@@ -1,0 +1,45 @@
+{
+  "name": "dsh-vyra-agent-team",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "一个 Lead + N 个常驻成员的 Agent 团队：@ 指挥、并行派活，面板上看得到真实运行状态。",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "lib",
+    "cordis.patch.yml",
+    "README.md",
+    "LICENSE"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": []
+    }
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "agent",
+    "team",
+    "multi-agent"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lanxiake/dsh-vyra-plugins.git",
+    "directory": "plugins/dsh-vyra-agent-team"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  }
+}
