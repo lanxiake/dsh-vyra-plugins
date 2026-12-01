@@ -25,7 +25,7 @@ import { join } from 'node:path'
 import { after, test } from 'node:test'
 
 import { apply, inject, name, resolveDataRoot, resolveSelfPid } from '../index.js'
-import { acquire, isHeld, lockPath, release } from '../lib/state/lock.js'
+import { __isAlive, acquire, isHeld, lockPath, release } from '../lib/state/lock.js'
 import { __addAgent, __addTask, emptyTeam, mutateTeam, readTeam, writeTeam } from '../lib/state/team.js'
 
 const TIMEOUT_MS = 5000
@@ -132,12 +132,50 @@ async function flush() {
  * 顺序反了（先写锁、后等子进程退）就会遇到"子进程还活着"的竞态。
  *
  * Windows 上退出码可能不是 0（`spawnSync` 的 `EINVAL` 之类），这里只关心 pid。
- * @returns {number}
+ *
+ * **fix round 2：加一步确定化。** 审查者提出过一个假说 —— "Windows 上刚退出的 pid 在一段
+ * 时间里仍被 `process.kill(pid, 0)` 判活，于是 `__isAlive` 偶发返回 true"。本机实测**证伪**
+ * 了它（`spawnSync` 与 `spawn('exit')` 各 200 次、同一死 pid 连问 5000 次、300 个死 pid 全部
+ * ESRCH；见报告的 fix round 2），但"是死pid"这个**前提**不该靠一次运气，所以：
+ *
+ * 1. 子进程退出后**采样到 `__isAlive` 为 false 为止**（最多 1 s），采样不到就**就前提失败**
+ *    报错 —— 不会把一个"可能还活着"的 pid 当成"已退出"传给用例；
+ * 2. 这个前提在返回值里**带上证据**（`{ pid, probes }`），断言消息里能看见"问了 N 次才确认死"；
+ * 3. 另有 `unusedPid()` 作对照：一个**从不曾是任何进程**的高号（`process.kill` 必 ESRCH），
+ *    用于"对方退出"这一步的**确定死**输入，不依赖任何进程生命周期。
+ *
+ * @returns {{ pid: number, probes: number }}
  */
 function deadPid() {
   const child = spawnSync(process.execPath, ['-e', 'process.exit(0)'], { stdio: 'ignore', timeout: 5000 })
   assert.equal(typeof child.pid, 'number', '拿不到子进程的 pid')
-  return child.pid
+  const started = Date.now()
+  let probes = 0
+  while (__isAlive(child.pid) && Date.now() - started < 1000) {
+    probes += 1
+    // 忙等 → 小睡：这里是在"等操作系统回收"，不是在等被测代码。
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5)
+  }
+  assert.equal(__isAlive(child.pid), false, `子进程 ${child.pid} 退出后 1 s 仍被判为存活（前提失败，不是产品缺陷）`)
+  return { pid: child.pid, probes }
+}
+
+/**
+ * 一个**从不曾是任何进程**的 pid：高号段（`2^30` 上下），`process.kill(pid, 0)` 必 ESRCH。
+ *
+ * 用它当"对方已经退出"的输入，完全不依赖"子进程刚退出"这个时间窗 —— 这条路径上没有
+ * "还可能活着"的可能。若某台机器上这个号真的被分配了，`kill` 会成功，函数会**换号重找**
+ * 并在返回值里记下找了几次（不会静默用一个活进程当死进程）。
+ *
+ * @returns {{ pid: number, tries: number }}
+ */
+function unusedPid() {
+  let candidate = 2 ** 30
+  for (let tries = 1; tries <= 64; tries += 1) {
+    if (!__isAlive(candidate)) return { pid: candidate, tries }
+    candidate += 17_777
+  }
+  throw new Error('unusedPid：连找 64 个高号 pid 都被占用，这台机器不正常')
 }
 
 /**
@@ -395,6 +433,33 @@ const idleEdge = (sessionId) => ({ agent: { id: sessionId }, status: 'idle' })
 async function waitFor(predicate) {
   for (let i = 0; i < 40 && !predicate(); i += 1) await flush()
   return predicate()
+}
+
+/**
+ * 等 `rt.writeState().readOnly === false`，最多 `ms` 毫秒（每 20 ms 看一次）。
+ *
+ * **为什么这条等待不算掩盖问题**（fix round 2）：
+ *
+ * - 被测的保证是"**定时器这一拍会发起一次重试并接管**"，不是"它在 5 个宏任务之内完成"。
+ *   `acquire` 是异步的（读锁 → 判活 → rename 覆写）；在一台被别的 node 进程反复 spawn/kill
+ *   的机器上，实测这一步可以花到 10–60 ms，"让出 5 次"只保证约 5×`setTimeout(0)` 的事件
+ *   循环步数，**不**保证 I/O 回来。原用例在噪声下 200 次红 3 次，就是这个差。
+ * - 轮询**只放大等待，不放大重试**：`timer.tick()` 仍然只调一次，之后只是读内存里的
+ *   `writeState()`。如果 tick 根本没发起重试（真正的 bug），状态永远不变，2 s 后照样红；
+ *   如果是"恢复了但锁里不是本窗口的 pid"，紧跟其后的两条断言也会红。
+ * - 前提**单独断言**：`timer.tick()` 之前先确认 `writeState().readOnly === true`（否则
+ *   "等它变 false"可能是它本来就是 false 的假绿），见用例里的前置。
+ *
+ * @param {object} rt
+ * @param {number} [ms]
+ * @returns {Promise<{ ok: boolean, waitedMs: number }>}
+ */
+async function waitForWritable(rt, ms = 2000) {
+  const started = Date.now()
+  while (rt.writeState().readOnly !== false && Date.now() - started < ms) {
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  }
+  return { ok: rt.writeState().readOnly === false, waitedMs: Date.now() - started }
 }
 
 /** 在 `ctx` 上打一条空闲边，并确认它**被接住**了（0 个监听就是装配没接上）。 */function emitIdle(ctx, sessionId) {
@@ -771,10 +836,15 @@ test('卸载后再调 kickAgent：被调度器吞掉并留痕（Task 14 §8-4 / 
 // 5) 锁恢复
 // ---------------------------------------------------------------------------
 
-test('定时重试（对方还在 → 保持只读；对方退出 → 一个 tick 内恢复写权）', { timeout: TIMEOUT_MS }, async () => {
+test('定时重试（对方还在 → 保持只读；对方退出 → 恢复写权）', { timeout: TIMEOUT_MS }, async () => {
   const root = await tempRoot()
   await seedTeam(root)
-  const gone = deadPid()
+  // fix round 2：两个"对方"都是**确定**的 ——
+  //   stillThere  一个活着的 pid（父进程，必然是活的）；
+  //   gone        一个从不曾是任何进程的高号 pid（`unusedPid()`，必 ESRCH）。
+  // 原来这里用 `deadPid()`（"刚退出的子进程"），那就是在赌"子进程真的已经被回收"。
+  const stillThere = { pid: process.ppid, probes: 0 }
+  const gone = unusedPid()
   // 本窗口在另一个 pid 上抢锁：它抢到之后锁里写的是**本窗口**的 pid（父进程的号，一定活着）。
   // 抢到的前提是种子那把（`process.pid`）已经交还 —— `boot()` 里启动时的 acquire 会看到
   // 别人持有的锁而只读，正好是"对方还在"的起点。
@@ -786,16 +856,27 @@ test('定时重试（对方还在 → 保持只读；对方退出 → 一个 tic
     assert.equal(await rt.isHeld(), true)
 
     // ① 对方还在：把锁改成一个**活着的**别人的 pid（父进程必然活着）→ 只读
-    await writeFile(lockPath(root), JSON.stringify({ pid: process.ppid, at: Date.now() }))
+    assert.equal(__isAlive(stillThere.pid), true, '前提："对方还在"的那个 pid 真的活着')
+    await writeFile(lockPath(root), JSON.stringify({ pid: stillThere.pid, at: Date.now() }))
     await rt.acquire()
     assert.equal(rt.writeState().readOnly, true, '对方还在 → 只读')
-    assert.equal(await rt.isHeld(), false)
+    assert.equal(await rt.isHeld(), false, '对方还在 → 写权不在本窗口')
 
-    // ② 对方退出：锁里换成一个已退出的 pid → 手摇一次定时器 → 恢复写权
-    await writeFile(lockPath(root), JSON.stringify({ pid: gone, at: Date.now() }))
+    // ② 对方退出：锁里换成一个**确定不存在**的 pid → 手摇一次定时器 → 恢复写权
+    assert.equal(__isAlive(gone.pid), false, '前提："对方退出"的那个 pid 真的不存在')
+    await writeFile(lockPath(root), JSON.stringify({ pid: gone.pid, at: Date.now() }))
     await timer.tick()
     await flush()
-    assert.equal(rt.writeState().readOnly, false, '对方退出后一个 tick 内必须恢复写权')
+    // fix round 2：断言**轮询到 2 s 为止**，而不是"让出 5 次之后必须已经变"。
+    // 这不是"掩盖问题"，理由：被测的保证是"**定时器这一拍会**发起重试并接管"，不是"它在
+    // 5 个宏任务之内完成"。`acquire` 是异步的（读锁文件 → 判活 → rename），在一个被别的
+    // node 进程反复 spawn/kill 的机器上，这一串可以花到 10–60 ms；"让出 5 次"只保证约
+    // 5×setTimeout(0) 的事件循环步数，**不**保证 I/O 回来。轮询**只放大等待，不放大重试**
+    // —— tick 只调一次，`rt.writeState()` 只是读内存；若 tick 根本没发起重试（真正的 bug），
+    // 状态永远不会变，2 s 后照样红。而且超时之前每一步的中间状态都是可观察的（断言消息里
+    // 带 readState），真出问题时能看见它是"还是只读"还是"恢复了但锁里不是本窗口"。
+    const recovered = await waitForWritable(rt, 2000)
+    assert.equal(rt.writeState().readOnly, false, `对方退出后定时器必须恢复写权（等了 ${recovered.waitedMs}ms）`)
     assert.equal(await rt.isHeld(), true)
     assert.equal(JSON.parse(await readFile(lockPath(root), 'utf8')).pid, seedPid + 1, '接管之后锁里是本窗口的 pid')
     assert.ok(
@@ -810,7 +891,8 @@ test('定时重试（对方还在 → 保持只读；对方退出 → 一个 tic
 test('写操作前重试：对方退出后第一次写就恢复；对方还在时保持只读且不改写对方的锁', { timeout: TIMEOUT_MS }, async () => {
   const root = await tempRoot()
   await seedTeam(root)
-  const gone = deadPid()
+  // fix round 2：同上面的理由 —— "对方退出"用**确定不存在**的 pid，不再靠"刚退出的子进程"。
+  const gone = unusedPid()
   const { ctx, rt } = await boot({ root, config: { pid: seedPid + 1, pidIsOtherWindow: true } })
   try {
     // ① 对方还在（父进程）→ isHeld 答 false，且**不改写**对方的锁
@@ -821,13 +903,25 @@ test('写操作前重试：对方退出后第一次写就恢复；对方还在�
     assert.equal(await readFile(lockPath(root), 'utf8'), otherLock, '只读的一方绝不改写对方的锁')
 
     // ② 对方退出 → 下一次写前重试就恢复（不需要等定时器）
-    await writeFile(lockPath(root), JSON.stringify({ pid: gone, at: 2 }))
+    await writeFile(lockPath(root), JSON.stringify({ pid: gone.pid, at: 2 }))
     assert.equal(await rt.isHeld(), true, '对方退出后第一次写前重试必须拿到写权')
     assert.equal(rt.writeState().readOnly, false)
     assert.equal(JSON.parse(await readFile(lockPath(root), 'utf8')).pid, seedPid + 1, '接管之后锁里是本窗口的 pid')
   } finally {
     await ctx.disposeAll()
   }
+})
+
+test('死 pid 的前提本身是确定的（fix round 2）：deadPid 采样到死、unusedPid 从不曾是进程', { timeout: TIMEOUT_MS }, () => {
+  const dead = deadPid()
+  assert.equal(__isAlive(dead.pid), false, `deadPid ${dead.pid} 必须确定是死的`)
+  assert.ok(dead.probes >= 0 && dead.probes < 1000)
+  const unused = unusedPid()
+  assert.equal(__isAlive(unused.pid), false, 'unusedPid 必须确定不存在')
+  assert.ok(unused.pid >= 2 ** 30, `unusedPid 取自高号段：${unused.pid}`)
+  // 对照：活着的号必须判活（否则"判死"这件事本身没有意义）
+  assert.equal(__isAlive(process.pid), true, '本进程必然活着')
+  assert.equal(__isAlive(process.ppid), true, '父进程必然活着')
 })
 
 test('写权到手时定时器不碰磁盘（每个 tick 只在只读时才重试）', { timeout: TIMEOUT_MS }, async () => {
