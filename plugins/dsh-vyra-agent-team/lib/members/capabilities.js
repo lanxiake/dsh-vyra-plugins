@@ -9,12 +9,13 @@
  *     "delete the line, do not deny it" (`[S]` studymate `agent.cordis.yml:15-16`).
  *   - `tools.restrict({ deny })` then masks inherited GLOBAL tools as a backstop. It can
  *     only name tools the scope INHERITS: its `known` set is `view(scope).restrictableNames`,
- *     built from inherited layers alone (`@deepseek-ai/dsh-tools` `src/index.ts:179-183`
- *     and `:209-213` of the installed 0.2.2-rc.5 asar). A name in the Agent's own scope is
- *     not in that set — and because a nearer registration shadows a farther one
- *     (`:219-225`), such a name stays visible however it is restricted. Naming one fails
- *     the whole batch (T-4, measured), hence `restrictUnknownTools`'s filter and per-name
- *     fallback.
+ *     filled from the inherited layers only (`@deepseek-ai/dsh-tools` `src/index.ts`,
+ *     `view()`; `restrict()` does the check). A name the Agent registered in its own scope
+ *     is not in that set, and because `view()` writes the inherited entries into `visible`
+ *     first and the own layer's entries over them, an own registration also SHADOWS a global
+ *     tool of the same name. So a deny naming one either fails the whole call (own-only
+ *     name, T-4 measured) or is accepted and hides nothing (same name in both layers) —
+ *     `restrictUnknownTools` therefore never trusts "it did not throw".
  *
  * ## Definitions are injected, and the "skill" row is a pass-through
  *
@@ -469,12 +470,10 @@ export function applyCapabilities(agentCtx, capabilityIds, options = {}) {
 }
 
 /**
- * Names this ctx has already been denied, so a repeated call has nothing left to mask.
- *
- * Only names the host ACTUALLY accepted a deny for are ever added: a name that was
- * refused, or that was never sent because it is known scope-local, is not here. A refused
- * name therefore comes back on the next call — with the host's current answer, which is
- * the only thing that can settle it — instead of being remembered as done.
+ * Names whose deny the host ACCEPTED and the view CONFIRMED — the deny is in force for
+ * this ctx. A refused name, a name that was never sent, or one whose deny changed nothing
+ * is NOT recorded, so the next call asks about it again instead of assuming it is done.
+ * A name already in here is not sent a second time.
  * @type {WeakMap<object, Set<string>>}
  */
 const DENIED = new WeakMap()
@@ -482,25 +481,31 @@ const DENIED = new WeakMap()
 /**
  * Masks inherited global tools on one Agent's ctx — the backstop half of spec §3.5.
  *
- * Only names in `restrictableNames` (the ones the scope INHERITS, host
- * `dsh-tools/src/index.ts:179-183`, `:209-213`) can be masked, and naming anything else
- * fails the whole call. The scope's view (`schemas()`) is NOT that set: it also holds the
- * own registrations (`:219-225`). Two facts are therefore kept apart:
+ * Three host facts shape this function:
  *
- *   - a name this module (or the host, via a duplicate refusal) KNOWS is scope-local is
- *     never sent: `restrict` would either refuse it or accept it and hide nothing — a
- *     nearer registration shadows the global of the same name (`dsh-scope/src/store.ts:208-217`).
- *     It comes back in `unrestrictable`.
- *   - any other name is sent, because it may well be an inherited global — and a global
- *     that is merely visible must still be deniable, or `denyTools` would silently no-op.
- *     If the host refuses it, that refusal IS the evidence it is scope-local, so it is
- *     reported as `unrestrictable` and remembered.
+ *   - Only names the scope INHERITS are maskable. `restrict` checks them against
+ *     `restrictableNames`, built from inherited layers only (`dsh-tools/src/index.ts`,
+ *     `view()`), and refuses the whole call when a name is not in it (`restrict()`).
+ *   - `schemas()` is `view(scope).visible`, which ALSO holds the scope's own registrations,
+ *     so it is not the maskable set.
+ *   - An own registration shadows the global tool of the same name (the same `view()`:
+ *     inherited entries go into `visible` first, the own layer then overwrites them). For
+ *     such a name `restrict` ACCEPTS the deny and hides NOTHING. "It did not throw" is
+ *     therefore never evidence that a tool was masked.
  *
- * The host gives no way to ask "which layer holds this name" for a name nobody here
- * registered — `scopeOf(ctx)` reads a private symbol (`dsh-scope/src/index.ts:154-156`) —
- * so a name whose fate could not be established (no `restrict` at all, or an unrelated
- * error) lands in `unknown`. It is neither denied nor unmaskable, and `ok` is false while
- * it is non-empty: the caller was asked to hide it and cannot be told it is hidden.
+ * So: a name known to be scope-local is never sent and comes back in `unrestrictable`;
+ * every other name is sent, because it may well be inherited and a visible global must
+ * still be deniable. What was actually masked is decided by RE-READING `schemas()` after
+ * the call — a name still visible afterwards is `unknown`, never `denied`. When the view
+ * cannot be re-read (no `schemas()`, or it cannot enumerate), the accepted deny is taken at
+ * its word; that fallback is a limitation of the host, recorded here rather than hidden.
+ *
+ * A name the host refuses with `unknown global tool` is proven scope-local: remembered,
+ * reported as `unrestrictable`. Anything else unsettled — no `restrict` at all, an
+ * unrelated error, a deny that hid nothing — lands in `unknown`, and `ok` is false while it
+ * is non-empty: the caller asked to hide it and cannot be told it is hidden. The host
+ * offers no way to ask which layer holds a name nobody here registered (`scopeOf(ctx)`
+ * reads a private symbol, `dsh-scope/src/index.ts`), which is why `unknown` exists.
  * @param {object} agentCtx
  * @param {ReadonlyArray<string>} denyNames
  * @param {{ knownNames?: Iterable<string>, warn?: (message: string) => void }} [options]
@@ -520,31 +525,41 @@ const DENIED = new WeakMap()
  */
 export function restrictUnknownTools(agentCtx, denyNames, options = {}) {
   const empty = { denied: [], failed: [], unrestrictable: [], unknown: [], ok: true }
+  const asked = requested(denyNames)
   let tools
   try {
     tools = agentCtx?.tools
   } catch {
-    // The ctx is gone: nothing can be masked, and nothing can be claimed either. Every
-    // served name is reported as unknown so `ok` cannot say "masked".
-    const ambiguous = unresolved(denyNames)
-    return { ...empty, unknown: ambiguous, ok: ambiguous.length === 0 }
+    // The ctx is gone. Without a service we cannot know which names were even served, so
+    // every name the caller asked about is unresolved and `ok` is false for any of them —
+    // an empty result here would claim "nothing needed hiding".
+    return { ...empty, unknown: asked, ok: asked.length === 0 }
   }
+
+  // The view reader, `null` when the service cannot enumerate at all.
+  const readView = typeof tools?.schemas === 'function'
+    ? () => {
+        try {
+          return new Set(schemaNames(tools.schemas()))
+        } catch {
+          return null
+        }
+      }
+    : () => null
 
   let served
   if (options?.knownNames !== undefined && options?.knownNames !== null) {
     served = new Set(options.knownNames)
   } else {
-    let schemas = []
-    try {
-      schemas = (typeof tools.schemas === 'function' ? tools.schemas() : undefined) ?? []
-    } catch {
-      schemas = []
-    }
-    served = new Set(schemaNames(schemas))
+    served = readView() ?? new Set()
   }
 
   if (typeof tools?.restrict !== 'function') {
-    const ambiguous = requested(denyNames).filter(name => served.has(name))
+    // Nothing can be hidden. A name we know was served is unresolved; with no injected
+    // `knownNames` we cannot tell which were served, so every asked name is.
+    const ambiguous = options?.knownNames !== undefined && options?.knownNames !== null
+      ? asked.filter(name => served.has(name))
+      : asked
     return { ...empty, unknown: ambiguous, ok: ambiguous.length === 0 }
   }
 
@@ -584,15 +599,15 @@ export function restrictUnknownTools(agentCtx, denyNames, options = {}) {
 
   const batchFailure = attempt(names)
   if (batchFailure === undefined) {
-    for (const name of names) denied.add(name)
-    return { ...result, denied: names }
+    for (const name of names) confirmDeny(name, denied, result, readView())
+    result.ok = result.unknown.length === 0
+    return result
   }
 
   for (const name of names) {
     const refused = attempt([name])
     if (refused === undefined) {
-      denied.add(name)
-      result.denied.push(name)
+      confirmDeny(name, denied, result, readView())
     } else if (/unknown global tool/i.test(refused)) {
       // The host named it as "not a global tool this scope may mask": the one answer that
       // proves the name is scope-local. Remember it; it is not a failure to report.
@@ -608,6 +623,28 @@ export function restrictUnknownTools(agentCtx, denyNames, options = {}) {
   return result
 }
 
+/**
+ * Records what actually happened to one name whose deny the host accepted.
+ *
+ * The verdict is the view, not the return value: a name the scope still serves was not
+ * masked (an own registration shadows the global of the same name, and the host accepts
+ * that deny regardless), so it is `unknown`. Only when the view cannot be read at all is
+ * the accepted deny taken at its word. Either way the answer is never "denied" for a name
+ * that is visibly still there.
+ * @param {string} name
+ * @param {Set<string>} denied      the confirmed-deny record for this ctx
+ * @param {{ denied: string[], unknown: string[] }} result
+ * @param {Set<string> | null} view  the re-read view, or `null` when unavailable
+ */
+function confirmDeny(name, denied, result, view) {
+  if (view !== null && view.has(name)) {
+    result.unknown.push(name)
+    return
+  }
+  denied.add(name)
+  result.denied.push(name)
+}
+
 /** The non-empty, de-duplicated names of a deny list, in the order they were given. */
 function requested(denyNames) {
   const names = []
@@ -618,9 +655,4 @@ function requested(denyNames) {
     names.push(name)
   }
   return names
-}
-
-/** The requested names, when nothing at all can be established about them. */
-function unresolved(denyNames) {
-  return requested(denyNames)
 }
