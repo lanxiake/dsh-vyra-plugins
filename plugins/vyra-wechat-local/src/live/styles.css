@@ -9273,3 +9273,427 @@ button.wl-foot-cal-cell:focus-visible {
   border-color: var(--wl-accent-mid);
   background: color-mix(in srgb, var(--dsw-alias-brand-primary) 6%, transparent);
 }
+
+/* ═══════════════════════════════════════════════════════════════════════
+ * 朋友圈：按 WeFlow 的专属变量铺开
+ *
+ * 这些值来自它的 `--sns-*` 变量（CDP 抓的，见 .tasks/clone-weflow/raw.json）：
+ *   --sns-panel-width        320px   右侧筛选栏
+ *   --sns-max-width          920px   动态列表最大宽
+ *   --sns-media-cell         88px    九宫格里一格
+ *   --sns-border-radius-lg   10px
+ *   --sns-border-radius-md   8px
+ *   --sns-border-radius-sm   6px
+ *   --sns-card-bg            transparent  ← **动态不是卡片**
+ *
+ * 最后一条最容易做错：朋友圈的每条动态是**通栏横带 + 分隔线**，不是一张张卡片。
+ * 我之前把每条都包成卡片，看着像"一堆独立的东西"，与"一条时间线"是两种观感。
+ * ═══════════════════════════════════════════════════════════════════════ */
+
+.wl-root {
+  --wl-sns-panel: 320px;
+  --wl-sns-max: 920px;
+  --wl-sns-cell: 88px;
+  --wl-sns-radius-lg: 10px;
+  --wl-sns-radius-md: 8px;
+  --wl-sns-radius-sm: 6px;
+}
+
+/* —— 布局：左动态 + 右筛选栏（320px）——
+ * 两侧之间用一条竖线分开，不是用间距——截图里就是一条线。 */
+.wl-sns-layout {
+  display: flex;
+  flex: 1 1 auto;
+  gap: 0;
+  min-height: 0;
+}
+
+.wl-sns-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: var(--wl-sns-max);
+  overflow-y: auto;
+}
+
+/* 右侧筛选栏：固定 320px、自己滚、左侧一条竖线。 */
+.wl-sns-filter {
+  flex: 0 0 var(--wl-sns-panel);
+  width: var(--wl-sns-panel);
+  overflow-y: auto;
+  border-left: 1px solid var(--wl-border);
+  padding: 12px 14px;
+}
+
+/* —— 一条动态：通栏横带，不是卡片 —— */
+.wl-sns-post {
+  display: flex;
+  gap: 12px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--wl-border);
+  background: transparent;
+  transition: background-color 0.12s ease;
+}
+
+.wl-sns-post:hover {
+  background: var(--wl-hover);
+}
+
+/* 最后一条不要多余的分隔线。 */
+.wl-sns-post:last-child {
+  border-bottom: 0;
+}
+
+/* 左列头像：44px、圆角（朋友圈用的是比会话列表大一号的头像）。 */
+.wl-sns-avatar-col {
+  flex: none;
+}
+
+.wl-sns-avatar {
+  border-radius: var(--wl-sns-radius-md);
+}
+
+/* 姓名与时间：**上下两行**（截图里时间是压在姓名下面，不是右对齐）。 */
+.wl-sns-who {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.wl-sns-name {
+  color: var(--wl-accent-ink);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+/* 正文：14px，行距略松（朋友圈正文是多行的，挤在一起读不动）。 */
+.wl-sns-text {
+  margin: 6px 0 0;
+  color: var(--wl-text-1);
+  font-size: 14px;
+  line-height: 22px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* —— 九宫格：一格 88px、圆角 8px ——
+ * 截图里未加载的格子是**深色实心块**（比页面底暗），不是亮色占位——
+ * 亮色在深色主题里会跳出来，抢走正文的注意力。 */
+.wl-grid {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+  max-width: calc(var(--wl-sns-cell) * 3 + 8px);
+}
+
+.wl-grid[data-columns='1'] { grid-template-columns: 1fr; }
+.wl-grid[data-columns='2'] { grid-template-columns: repeat(2, 1fr); }
+.wl-grid[data-columns='3'] { grid-template-columns: repeat(3, 1fr); }
+
+.wl-grid-tile,
+.wl-grid-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  aspect-ratio: 1;
+  min-height: var(--wl-sns-cell);
+  border-radius: var(--wl-sns-radius-md);
+  /* 比页面底暗一档：截图里那些"空槽"就是这个观感。 */
+  background: var(--wl-bg-sunken);
+  overflow: hidden;
+}
+
+.wl-grid-tile[data-media-state='cached'] {
+  background: transparent;
+}
+
+.wl-grid-image {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.wl-grid-placeholder-label {
+  color: var(--wl-text-3);
+  font-size: 11px;
+}
+
+.wl-grid-placeholder-hint {
+  color: var(--wl-text-3);
+  font-size: 10px;
+}
+
+/* —— 点赞 / 评论条：淡强调底的一条，压在动态下面 —— */
+.wl-sns-comments,
+.wl-sns-likes {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: var(--wl-sns-radius-md);
+  background: var(--wl-bg-sunken);
+  color: var(--wl-text-2);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.wl-sns-comment-name,
+.wl-sns-likes-names {
+  color: var(--wl-accent-ink);
+}
+
+/* —— 右侧筛选栏里的好友行：竖排、每行「头像 + 名字 + 条数」 —— */
+.wl-sns-person {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 6px;
+  border-radius: var(--wl-sns-radius-sm);
+  cursor: pointer;
+}
+
+.wl-sns-person:hover {
+  background: var(--wl-hover);
+}
+
+.wl-sns-person[data-checked='true'] {
+  background: var(--wl-accent-soft);
+}
+
+.wl-sns-person-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--wl-text-1);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 条数：右对齐的等宽小字。 */
+.wl-sns-person-tag {
+  flex: none;
+  color: var(--wl-text-3);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 「全选」那个小按钮：右侧筛选栏头部。 */
+.wl-sns-filter-batch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--wl-text-3);
+  font-size: 12px;
+}
+
+/* ═══ 时间范围选择器：**一整颗胶囊**（WeFlow 截图里的真实长相）═══
+ *
+ * 截图里「今天 / 昨天 / 本周 / 上周 / 自定义」是装在一颗灰色胶囊里的**分段控件**：
+ * 外形是一个圆角矩形，选中的那一段是**白色实心小方块**。
+ *
+ * 我之前把每一个档位都做成独立的描边胶囊（`--wl-chip`），五个各自带边框，
+ * 看着像五个按钮而不是一个分段控件——这是两种完全不同的视觉语言。
+ *
+ * 所以这里给 `.wl-res-presets` 里的 `.wl-chip` **单独覆盖**：
+ * 去掉自身的边框与圆角，由外层容器负责外形；选中态用实心白块（= `--wl-accent-on`
+ * 那个"压在最上面的浅色"），与 WeFlow 的观感一致；同时仍然是同一个强调色系。
+ */
+.wl-res-presets {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--wl-radius-md);
+  background: var(--wl-bg-sunken);
+}
+
+.wl-res-presets .wl-chip {
+  height: 26px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--wl-radius-sm);
+  background: transparent;
+  color: var(--wl-text-2);
+  font-size: 13px;
+  line-height: 1;
+}
+
+.wl-res-presets .wl-chip:hover:not(:disabled):not([aria-pressed='true']) {
+  background: var(--wl-hover);
+  color: var(--wl-text-1);
+}
+
+/* 选中的那一段：**浅色实心块**（WeFlow 用的就是白块压在灰胶囊上）。 */
+.wl-res-presets .wl-chip[aria-pressed='true'] {
+  background: var(--wl-accent-mid);
+  color: var(--wl-accent-on);
+  font-weight: 600;
+  box-shadow: var(--wl-shadow-sm);
+}
+
+/* 自定义日期那两格紧跟着胶囊，留一点距离。 */
+.wl-res-custom {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 4px;
+}
+
+/* ═══ 我的足迹：说话人排行条 + 日历热力格 + @我 清单 ═══
+ *
+ * 这三块是这一页的主体。之前它们只有布局没有"长相"，在深色主题里几乎看不出结构。
+ *
+ * 排行条用**强调色的深浅**表示强弱（同一个色相，靠透明度分层）——
+ * 这是"同色系、不素"最典型的用法：十根条子看不出杂乱，一眼能比出高低。
+ */
+.wl-foot-talker-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 0;
+}
+
+.wl-foot-talker-name {
+  flex: 0 0 140px;
+  overflow: hidden;
+  color: var(--wl-text-1);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 条子的槽：一条很淡的底，撑住"满格"的观感。 */
+.wl-foot-talker-bar {
+  flex: 1 1 auto;
+  height: 8px;
+  min-width: 0;
+  border-radius: 999px;
+  background: var(--wl-bg-sunken);
+  overflow: hidden;
+}
+
+/* 填充：强调色，圆头。 */
+.wl-foot-talker-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--wl-accent-mid);
+  transition: width 0.2s ease;
+  min-width: 2px;
+}
+
+.wl-foot-talker-count {
+  flex: none;
+  width: 44px;
+  color: var(--wl-text-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* —— 日历热力格：每个格子表示"那天有多少" ——
+ * 五档由**同一个强调色**的不同透明度表达（不是五种色相）：
+ * 深浅主题下都成立，也不会因为换色相让人以为含义变了。 */
+.wl-foot-cal-days {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(14px, 1fr));
+  gap: 3px;
+}
+
+.wl-foot-cal-cell {
+  aspect-ratio: 1;
+  border-radius: 3px;
+  background: var(--wl-bg-sunken);
+}
+
+.wl-foot-cal-cell[data-level='1'] { background: color-mix(in srgb, var(--dsw-alias-brand-primary) 22%, transparent); }
+.wl-foot-cal-cell[data-level='2'] { background: color-mix(in srgb, var(--dsw-alias-brand-primary) 40%, transparent); }
+.wl-foot-cal-cell[data-level='3'] { background: color-mix(in srgb, var(--dsw-alias-brand-primary) 62%, transparent); }
+.wl-foot-cal-cell[data-level='4'] { background: var(--wl-accent-mid); }
+
+.wl-foot-cal-month-label {
+  color: var(--wl-text-3);
+  font-size: 11px;
+}
+
+/* —— @我 清单：日期 + 条数，等宽数字对齐 —— */
+.wl-foot-mention-day {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: var(--wl-radius-sm);
+}
+
+.wl-foot-mention-day:hover {
+  background: var(--wl-hover);
+}
+
+.wl-foot-mention-date {
+  flex: 1 1 auto;
+  color: var(--wl-text-1);
+  font-size: 13px;
+}
+
+.wl-foot-mention-count {
+  flex: none;
+  color: var(--wl-accent-ink);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+/* —— KPI 四张卡：数字大、标签小、底一档 —— */
+.wl-foot-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px;
+}
+
+.wl-foot-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 14px 16px;
+  border: 1px solid var(--wl-border);
+  border-radius: var(--wl-radius-lg);
+  background: var(--wl-card);
+  box-shadow: var(--wl-shadow-sm);
+}
+
+.wl-foot-kpi-label {
+  color: var(--wl-text-2);
+  font-size: 12px;
+}
+
+.wl-foot-kpi-value {
+  color: var(--wl-text-1);
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 34px;
+  font-variant-numeric: tabular-nums;
+}
+
+.wl-foot-kpi-note {
+  color: var(--wl-text-3);
+  font-size: 11px;
+}
+
+/* —— 每一块（日历 / 排行 / @我）：卡片底座 —— */
+.wl-foot-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--wl-border);
+  border-radius: var(--wl-radius-lg);
+  background: var(--wl-card);
+}
+
+.wl-foot-blocks {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
