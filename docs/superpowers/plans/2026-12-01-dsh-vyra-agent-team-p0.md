@@ -410,6 +410,12 @@ assert.match(r.reason, /另一个窗口/, 'reason 必须能给人看')
 
 ### Task 4: 团队状态文件
 
+> **从 Task 3 评审带入的三条硬约束（必须在实现里落地，不是建议）：**
+>
+> 1. **每个写点先查 `isHeld(root)`，false 就拒写。** `acquire()` 返回的 `readOnly: true` 只是一个返回值；没有这道门，两个窗口照样改数据。`writeTeam` 必须在写之前检查。
+> 2. **`broken-json` 是并发写的正常现象，必须重读退避，不能一次就转只读。** 实测依据（规格 §13）：Windows 上目标被读者打开时 `rename` 会 `EPERM`，正常路径频繁退到降级覆写，而覆写会撕裂。正确语义：重读 3 次 × 20ms，仍坏才备份 + 只读。**一次 `broken-json` 就锁成只读，会把一次正常并发写变成"团队被锁死"。**
+> 3. **`isHeld` 的 pid 默认值是 `process.pid`**，别把它当成"这把锁是否被任何人持有"；要那个语义用 `readLock`。
+
 **参考**：
 
 | 路径 | 看什么 |
@@ -1071,6 +1077,10 @@ assert.deepEqual(whoAnswers({ leadId: 'a_lead', agents: {} }, []), ['a_lead'])
 - [ ] **Step 5: 提交** `feat(agent-team): authed http routes`
 
 ### Task 18: 宿主入口装配
+
+> **从 Task 3 评审带入的约束：入口必须接住"对方退出后本窗口恢复写权"。**
+> `lock.js` 导出里**没有** `refresh`（规格 §13 伪代码写了"定期检测对方退出 → 接管"，本任务之前一直没人实现）。`acquire()` 是快照，"继续尝试"要靠调用方轮询。入口装配时要么定时重试 `acquire`，要么在用户触发写操作时先重试一次 `acquire` 再判。
+> 同时 Task 25 的 README 必须给用户一条**可操作的"重置锁"步骤**（`删除 $DSH_HOME/agent-team/state.lock`）——pid 复用场景下 `READ_ONLY_REASON` 的文案是误导的（它说"另一个窗口正在管理"，真因可能是持有者崩了）。
 
 **参考**：
 
