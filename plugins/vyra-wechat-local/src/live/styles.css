@@ -99,18 +99,30 @@
   --wl-radius-lg: 12px;  /* WeFlow --border-radius：卡片就用这一档 */
   --wl-radius-nav: 10px; /* WeFlow 导航项的真实圆角（CDP 读到的 computedStyle） */
 
-  /* —— 金色：WeFlow 那套 `--gold-start / -mid / -end` 的三段渐变 ——
+  /* —— 强调色三档：**全站同色系**（就是宿主的品牌色）——
    *
-   * 截图里看着"这个产品是金棕色的"，其实**主色 `--primary` 是近白色**；
-   * 金色只用在少数"选中 / 强调"的地方（筛选胶囊选中态、品牌徽标、加载环）。
-   * 抓到的是三段渐变：浅金 → 主金 → 深金。这里保留**三段的相对明度**，
-   * 色相从宿主的品牌色来（换成蓝主题时金色跟着偏蓝，不会突兀地卡在原色）。 */
-  --wl-gold-1: color-mix(in srgb, var(--dsw-alias-brand-primary) 55%, var(--dsw-alias-state-warn-primary));
-  --wl-gold-2: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 70%, var(--dsw-alias-brand-primary));
-  --wl-gold-3: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 55%, var(--dsw-alias-label-secondary));
-  --wl-gold-gradient: linear-gradient(135deg, var(--wl-gold-1) 0%, var(--wl-gold-2) 50%, var(--wl-gold-3) 100%);
-  /* 选中胶囊里的字：压在金色上用深色（WeFlow 的 --on-primary 就是深色）。 */
-  --wl-on-gold: var(--dsw-alias-bg-base);
+   * 用户第 1 条（这一轮）：「可以不是金色胶囊，符合当前主题即可。但是颜色也不能太素，
+   * 浅色和深色主题是两套。同一主题尽量使用同色，避免切换时出现看不清的情况。」
+   *
+   * 所以这里不再有单独的金色系。强调色**只有一个色相**——`--dsw-alias-brand-primary`——
+   * 只是按明度拆成三档，各司其职：
+   *
+   *   --wl-accent-弱   淡底：未选中胶囊的底、标签底、图表里最浅的一档
+   *   --wl-accent-主   主色：选中的实心块、图标、链接
+   *   --wl-accent-强   深一档：压在淡底上的**文字**
+   *
+   * 为什么要单独有「强」这一档：浅色主题下品牌色往往偏亮（比如亮蓝），直接当文字压在
+   * 它自己的淡底上会看不清。深一档 = 把品牌色往当前主题的**字色**方向混 22%，
+   * 于是在浅色主题里变深、在深色主题里变浅——两种主题都够对比度，而且仍然是同一个色相。
+   *
+   * `requiresLightAndDark: true`：宿主对这批令牌本来就准备了浅/深两套值，
+   * 我们全程 `color-mix` 派生，所以主题一切换，三档**同时**跟着换，不会出现
+   * 「底换了字没换」这种看不清的情况。 */
+  --wl-accent-soft: color-mix(in srgb, var(--dsw-alias-brand-primary) 16%, transparent);
+  --wl-accent-mid: var(--dsw-alias-brand-primary);
+  --wl-accent-ink: color-mix(in srgb, var(--dsw-alias-brand-primary) 78%, var(--dsw-alias-label-primary));
+  /* 压在实心强调色上的字：用主底色（浅色主题是白、深色主题是黑），对比度天然成立。 */
+  --wl-accent-on: var(--dsw-alias-bg-base);
 
   /* 图表与标签用的六个色相：从品牌色 + 三个状态色派生，再用色相旋转拉开距离。
    * 不写字面色值——主题换色时它们跟着变。 */
@@ -9128,60 +9140,136 @@ button.wl-foot-cal-cell:focus-visible {
   }
 }
 
-/* —— 筛选胶囊：WeFlow 的金色描边（截图里通讯录那一排真实长相）——
+
+
+/* ═══ 强调色三档的用法（用户第 1 条：同色系、别太素、深浅主题各自正确）═══
  *
- * 抓到的事实：未选中的胶囊是「透明底 + 1px 金边 + 金字」，
- * 选中的那一个是「金色渐变底 + 深字」。它不是实心品牌色块——
- * 那是我之前想当然做的样子，与截图差得远。
- *
- * 数字（"好友 789"）用等宽数字并略微加粗：一列胶囊的数字对不齐会很难看。 */
+ * 全站只有**一个强调色相** = 宿主的品牌色，按明度拆成三档（见 .wl-root 里的注释）。
+ * 每一处强调都从这三档里取，所以：
+ *   - 同一个主题里所有强调是同一个颜色（不会蓝一块金一块）；
+ *   - 切主题时三档一起变（宿主对这批令牌本来就准备了浅/深两套）；
+ *   - 强调色当文字用时一律用 `--wl-accent-ink`（深一档），保证压在淡底上看得清。
+ */
+
+/* —— 筛选胶囊 —— */
 .wl-chip {
-  border: 1px solid color-mix(in srgb, var(--wl-gold-2) 45%, transparent);
-  border-radius: 10px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: var(--wl-radius-nav);
   background: transparent;
-  color: var(--wl-gold-2);
+  color: var(--wl-text-2);
   font-variant-numeric: tabular-nums;
   transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
 
 .wl-chip:hover:not(:disabled):not([aria-pressed='true']) {
-  border-color: var(--wl-gold-2);
-  background: color-mix(in srgb, var(--wl-gold-2) 12%, transparent);
-  color: var(--wl-gold-1);
+  border-color: var(--wl-accent-mid);
+  background: var(--wl-accent-soft);
+  color: var(--wl-accent-ink);
 }
 
+/* 选中：实心强调色 + 主底色字。这是页面上**最显眼**的一块，
+ * 一屏里只有一两个，所以够「不素」，又不至于满屏彩色。 */
 .wl-chip[aria-pressed='true'] {
   border-color: transparent;
-  background: var(--wl-gold-gradient);
-  color: var(--wl-on-gold);
+  background: var(--wl-accent-mid);
+  color: var(--wl-accent-on);
   font-weight: 600;
 }
 
 .wl-chip[aria-pressed='true']:hover:not(:disabled) {
-  background: var(--wl-gold-gradient);
-  color: var(--wl-on-gold);
+  background: var(--wl-accent-ink);
+  color: var(--wl-accent-on);
 }
 
-/* 胶囊里的条数：与文字同色但更淡一点，别喧宾夺主。 */
+/* 胶囊里的条数：与文字同色、弱一点，别喧宾夺主。 */
 .wl-chip .wl-chip-count {
   color: inherit;
   opacity: 0.75;
   font-weight: 400;
 }
 
-/* —— 行尾的「好友 / 群聊」标签：WeFlow 是金色描边小胶囊 ——
- *
- * 截图里每一行右边都有一个"好友"小胶囊：透明底 + 淡金边 + 淡金字、圆角 999。
- * 之前是灰底灰字，整行看起来没有"这是哪一类"的信息。 */
+/* —— 行尾的「好友 / 群聊」标签：淡强调底 + 深一档的字 —— */
 .wl-policy-chip {
-  border: 1px solid color-mix(in srgb, var(--wl-gold-2) 38%, transparent);
+  border: 1px solid transparent;
   border-radius: 999px;
-  background: transparent;
-  color: color-mix(in srgb, var(--wl-gold-2) 85%, var(--wl-text-2));
+  background: var(--wl-accent-soft);
+  color: var(--wl-accent-ink);
 }
 
 .wl-policy-chip:hover:not(:disabled) {
-  border-color: var(--wl-gold-2);
-  background: color-mix(in srgb, var(--wl-gold-2) 10%, transparent);
-  color: var(--wl-gold-1);
+  border-color: var(--wl-accent-mid);
+  background: color-mix(in srgb, var(--dsw-alias-brand-primary) 26%, transparent);
+}
+
+/* —— 其余「选中 / 强调」的地方统一到同一色系 —— */
+
+/* 导航选中项：实心强调色（原来是灰底，选中了也看不出）。 */
+.wl-nav-item[aria-current='page'] {
+  background: var(--wl-accent-mid);
+  color: var(--wl-accent-on);
+}
+
+.wl-nav-item:hover:not([aria-current='page']) {
+  background: var(--wl-accent-soft);
+  color: var(--wl-accent-ink);
+}
+
+/* 列表行选中：淡强调底 + 左边一道实心竖条。 */
+.wl-row[data-selected='true'],
+.wl-row[data-selected='true']:hover {
+  background: var(--wl-accent-soft);
+  box-shadow: inset 2px 0 0 var(--wl-accent-mid);
+}
+
+.wl-person[data-selected='true'] {
+  background: var(--wl-accent-soft);
+  box-shadow: inset 2px 0 0 var(--wl-accent-mid);
+}
+
+/* 主按钮：实心强调色。 */
+.wl-button-primary,
+.wl-button-primary:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--wl-accent-mid);
+  color: var(--wl-accent-on);
+}
+
+/* 次按钮悬停：淡强调底 + 深一档的字。 */
+.wl-button:hover:not(:disabled) {
+  border-color: var(--wl-accent-mid);
+  background: var(--wl-accent-soft);
+  color: var(--wl-accent-ink);
+}
+
+/* 输入框聚焦：一圈强调色光晕。 */
+.wl-search-box:focus-within {
+  border-color: var(--wl-accent-mid);
+  box-shadow: 0 0 0 3px var(--wl-accent-soft);
+}
+
+/* 头像首字块：淡强调底 + 深一档的字（原来是中性灰，整屏看起来没有颜色）。 */
+.wl-avatar {
+  background: var(--wl-accent-soft);
+  color: var(--wl-accent-ink);
+}
+
+/* 我自己发的气泡：实心强调色。 */
+.wl-msg-row[data-mine='true'] .wl-msg-bubble {
+  border-color: transparent;
+  background: var(--wl-accent-mid);
+  color: var(--wl-accent-on);
+}
+
+/* 统计数字：强调色，等宽数字。 */
+.wl-analytics-stat-value,
+.wl-foot-kpi-value {
+  color: var(--wl-accent-ink);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+/* 空态那块虚线框：极淡的强调底。 */
+.wl-empty {
+  border-color: var(--wl-accent-mid);
+  background: color-mix(in srgb, var(--dsw-alias-brand-primary) 6%, transparent);
 }
