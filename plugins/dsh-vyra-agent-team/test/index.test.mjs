@@ -1270,13 +1270,12 @@ test('package.json 的形状：type/module、exports ./client、dsh.bundle.patch
   assert.equal(manifest.dsh.client.platform, 'web')
   assert.ok(Array.isArray(manifest.files))
   // `files` 里只列**此刻存在**的东西：`check-installable` 会逐条查。
-  for (const required of ['index.js', 'cordis.patch.yml', 'README.md', 'assets/qq-group.png']) {
+  for (const required of ['index.js', 'client.js', 'cordis.patch.yml', 'README.md', 'assets/qq-group.png']) {
     assert.ok(manifest.files.includes(required), `files 必须发布 ${required}`)
   }
-  // `client.js` 要 Task 24 才创建：`exports['./client']` 已声明（客户端入口先占位），但**不**
-  // 写进 `files` —— 写进去就是 `check-installable` 的一条"files names client.js, which does
-  // not exist"。Task 24 落地时把它加回来。
-  assert.ok(!manifest.files.includes('client.js'), 'client.js 还不存在，不能列进 files')
+  // Task 24：`client.js` 已落地，所以它既在 `exports['./client']` 里、也在 `files` 里
+  // （这一条之前是反过来的：入口先占位、`files` 里不列，写进去就是 `check-installable` 的一条红）。
+  assert.ok(manifest.files.includes(manifest.exports['./client'].replace(/^\.\//u, '')), 'files 必须发布客户端入口')
 })
 
 test('cordis.patch.yml 的 insert 行指向本包', { timeout: TIMEOUT_MS }, async () => {

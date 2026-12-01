@@ -9,6 +9,7 @@
   },
   "files": [
     "index.js",
+    "client.js",
     "lib",
     "cordis.patch.yml",
     "README.md",
@@ -40,6 +41,8 @@
     "directory": "plugins/dsh-vyra-agent-team"
   },
   "scripts": {
+    "build:client": "node scripts/build-client.mjs",
+    "check:client": "node scripts/build-client.mjs --check",
     "test": "node --test test/*.test.mjs"
   }
 }
