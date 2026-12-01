@@ -24,6 +24,7 @@
  */
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, describe, test } from 'node:test'
@@ -1772,3 +1773,143 @@ describe('`stopping` 的裁定（P0：本模块只读不写）+ 停驻记号可�
     }
   })
 })
+
+// ===========================================================================
+// 派活正文里必须自带"这一代"的令牌与任务号（Task 25 的真机发现）
+// ===========================================================================
+
+/**
+ * 从一封派活正文里抠出「任务：」与「令牌：」两行的值。
+ * @param {string} text
+ * @returns {{ taskId: string | null, attemptId: string | null }}
+ */
+function parseTicketLines(text) {
+  const task = /任务：(\S+)/.exec(text)
+  const token = /令牌：(\S+)/.exec(text)
+  return { taskId: task?.[1] ?? null, attemptId: token?.[1] ?? null }
+}
+
+describe('★ 派活消息自带本代的 taskId 与 attemptId：成员拿它就能收尾', () => {
+  test('★ 有 work 的主路径：正文里同时有 work 编号、任务号、令牌，且令牌就是账上那一代', { timeout: TIMEOUT_MS }, async () => {
+    // 真机复现的形态（e2e P0-05）：正文只有 `#w_…`，没有 `att_*`、没有 `k_*`。
+    // 后果是成员的 `team_update` **必然** stale —— A-1 的真实闭环不可达。
+    const { root } = await makeTeam()
+    const db = await openLedger(root)
+    try {
+      const taskId = await addTask(root, db, { id: 'k_00000001', subject: '改接口', description: '先读再改' })
+      const { rt, delivered } = makeRt({ root, db })
+      const outcome = await dispatch(rt, ALICE, { byAgentId: LEAD })
+      assert.equal(outcome.ok, true, JSON.stringify(outcome))
+      assert.equal(outcome.reason, DISPATCH_REASON.DELIVERED)
+
+      const text = delivered.calls[0][1].text
+      const got = parseTicketLines(text)
+      assert.match(text, /#w_[0-9a-f]{8}/, '★ 工作编号还在（规格 §9.2）')
+      assert.equal(got.taskId, taskId, `★ 正文里的「任务：」必须是这一条（实际 ${JSON.stringify(got.taskId)}）`)
+      assert.equal(got.attemptId, outcome.attemptId, `★ 正文里的「令牌：」必须是**这一次**签发的那一枚（实际 ${JSON.stringify(got.attemptId)}）`)
+      assert.match(got.attemptId, /^att_[0-9a-f]{8}$/)
+      // ★ 令牌来自**锁内签发的那一枚**：名册上就是它，不是下一次读名册时的新值。
+      assert.equal((await taskOnDisk(root, taskId)).attemptId, outcome.attemptId, '★ 名册上的 attemptId 与正文里的是同一个')
+    } finally {
+      db.close()
+    }
+  })
+
+  test('★ 闭环：用正文里的 task_id + attempt_id 调 team_update 能收尾（不 stale）', { timeout: TIMEOUT_MS }, async () => {
+    // 这才是该有的断言：不是"消息里有 att_"，而是"成员能用它把活收掉"。
+    const { root } = await makeTeam()
+    const db = await openLedger(root)
+    try {
+      const taskId = await addTask(root, db, { id: 'k_00000001', subject: '改接口' })
+      const { rt, delivered } = makeRt({ root, db })
+      const outcome = await dispatch(rt, ALICE, { byAgentId: LEAD })
+      assert.equal(outcome.ok, true, JSON.stringify(outcome))
+
+      const { taskId: gotTask, attemptId: gotToken } = parseTicketLines(delivered.calls[0][1].text)
+      const { memberTools } = await import('../lib/tools/member.js')
+      // 工具层靠 `rt.locate` 认"我是谁"（Task 18 §8）；调度器的 `rt` 没有它，这里补一个
+      // **按会话 id 查名册**的最小实现 —— 形状与装配层给的一模一样。
+      const pub = await onDisk(root)
+      rt.locate = async (sessionId) => {
+        for (const record of Object.values(pub.agents)) {
+          if (record?.sessionId === sessionId) return { teamId: TEAM, agentId: record.id, isLead: record.id === pub.leadId }
+        }
+        return null
+      }
+      const update = memberTools(rt).find((def) => def.name === 'team_update')
+      const result = await update.execute(
+        { task_id: gotTask, attempt_id: gotToken, status: 'completed', summary: '做完了' },
+        { agent: { id: SESSION[ALICE] } },
+      )
+      assert.equal(result.ok, true, `★ 成员必须能用自己收到的令牌收尾（实际 ${JSON.stringify(result)}）`)
+      const task = await taskOnDisk(root, taskId)
+      assert.equal(task.status, 'completed')
+      assert.equal(task.result?.summary, '做完了')
+    } finally {
+      db.close()
+    }
+  })
+
+  test('★ 无 work 的回退分支也要带任务号与令牌（两条分支同一份事实）', { timeout: TIMEOUT_MS }, async () => {
+    // `taskText` 有两条消费路径：有 work（`renderDispatch`）与**没有 work** 时的纯文本兜底。
+    // 真机上只走过前一条；后一条同样要带令牌与任务号。
+    const { root } = await makeTeam()
+    const db = await openLedger(root)
+    try {
+      await addTask(root, db, { id: 'k_00000001', subject: '没有 work 的那条' })
+      const { rt, delivered } = makeRt({ root, db })
+      // 一个**不认** workRef 的渲染器（模拟装配层换掉了文案）：它只用到 goal。
+      rt.renderText = ({ goal }) => `自定义派活：${goal}`
+      const outcome = await dispatch(rt, ALICE, { byAgentId: LEAD })
+      assert.equal(outcome.ok, true, JSON.stringify(outcome))
+      const text = delivered.calls[0][1].text
+      const got = parseTicketLines(text)
+      assert.equal(got.taskId, outcome.taskId, `★ 回退分支也有任务号（实际 ${JSON.stringify(text)}）`)
+      assert.equal(got.attemptId, outcome.attemptId, `★ 回退分支也有令牌（实际 ${JSON.stringify(text)}）`)
+    } finally {
+      db.close()
+    }
+  })
+
+  test('★ 令牌取自**锁内签发的那一枚**，不是投递前再读一次名册读到的值', { timeout: TIMEOUT_MS }, async () => {
+    // 契约要求：`taskText` 的 `attemptId` 只能来自 `ticket`。如果在投递前"现读一次名册"，
+    // 并发重派/接管已经把 `task.attemptId` 换成下一代时，正文会带上**下一代**的令牌 ——
+    // 成员拿它去收尾旧的那一单，`stale` 保护就整个失效了。
+    //
+    // 做法：在派单事务**进行中**（`rt.renderText` 被调的那一刻）把名册上的 `attemptId`
+    // 改成一个别的值，然后断言正文里写的仍然是这一单自己的那一枚。
+    const { root } = await makeTeam()
+    const db = await openLedger(root)
+    try {
+      const taskId = await addTask(root, db, { id: 'k_00000001', subject: '改接口' })
+      const { rt, delivered } = makeRt({ root, db })
+      const other = 'att_99999999'
+      /** 渲染器换值那一刻实际写进去的值（证明"换值"真的发生了）。 */
+      let swapped = null
+      // 在"文本被拼出来"的那一刻把**磁盘上**的令牌换成别的值。
+      //
+      // ⚠️ 必须**同步**落盘：`mutateTeam` 是异步的，在渲染器里 `void` 它等于"还没写就回去了"，
+      //    '现读名册' 的实现会读到旧值、于是变异不会被杀（这个变异我第一版就是这么存活的）。
+      //    这里用 `writeFileSync` 直接把名册写到 `<root>/teams/<id>.json` 上。
+      rt.renderText = (input) => {
+        const file = join(root, 'teams', `${TEAM}.json`)
+        const team = JSON.parse(readFileSync(file, 'utf8'))
+        team.tasks[taskId].attemptId = other
+        writeFileSync(file, JSON.stringify(team, null, 2))
+        swapped = team.tasks[taskId].attemptId
+        return `渲染：${input.goal}`
+      }
+      const outcome = await dispatch(rt, ALICE, { byAgentId: LEAD })
+      assert.equal(outcome.ok, true, JSON.stringify(outcome))
+      // 前置：渲染器确实把值换成了 `other`（换值发生在正文拼接的那一刻）。
+      assert.equal(swapped, other, '前置：渲染器换值真的发生了')
+      const got = parseTicketLines(delivered.calls[0][1].text)
+      assert.equal(got.attemptId, outcome.attemptId, '★ 正文里的令牌是本单签发的，不是磁盘上被换掉的那个')
+      assert.notEqual(got.attemptId, other, '★ 绝不能是"下一次读名册"读到的值')
+      assert.equal((await taskOnDisk(root, taskId)).attemptId, other, '前置：磁盘上确实已经被换成了别的值')
+    } finally {
+      db.close()
+    }
+  })
+})
+

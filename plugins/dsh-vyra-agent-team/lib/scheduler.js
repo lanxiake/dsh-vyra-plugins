@@ -516,26 +516,58 @@ async function ledgerProbe(db, workId) {
 /**
  * 派活消息的正文。
  *
- * 有 work 时走 `renderDispatch`（规格 §9.2 的回执文案：编号 + "不要等待或轮询" + "结束你的
- * 轮次"）；没有 work 时**不编一个占位编号** —— 渲染器的 `workRef` 是可选参数，正是为这种
- * 情况留的（Task 12 的报告 §2 有专门一段）。
+ * ## 正文**必须**自带这一代的 `taskId` 与 `attemptId`（Task 25 的真机发现）
+ *
+ * 成员收尾走 `team_update({ task_id, attempt_id })`，而工具的校验是"令牌必须与名册上那一代
+ * 逐字相等，否则 stale"。第一版的正文只给了 `#w_<work>`，**没有** `k_<task>`、**没有**
+ * `att_<token>` —— 于是成员永远拿不出合法令牌，`A-1` 的真实闭环不可达。
+ *
+ * 所以这里**无条件**在正文末尾追加两行：
+ *
+ * ```
+ * 任务：k_1234abcd
+ * 令牌：att_1234abcd
+ * ```
+ *
+ * ### 令牌只能来自 `ticket`
+ *
+ * `attemptId` 由 `claimTicket` 在**锁内**签发、写进 `task.attemptId`，随后落盘。派活正文里
+ * 必须是**那一枚**：如果在投递前"现读一次名册"，读到的是"此刻磁盘上的值"——那可能是**下一代**
+ * （并发重派 / 接管已经写完），于是成员拿着新一代的令牌去收尾**旧的那一单**，
+ * `stale` 保护就整个失效了。所以这个函数只认调用方传进来的 `attemptId`，不读名册。
+ *
+ * ### 两条分支都要带
+ *
+ * 有 work 时走 `renderDispatch`（规格 §9.2 的回执文案）；没有 work 时走纯文本兜底。**两条
+ * 都要**带这两行 —— 成员收尾与"有没有 work"无关。渲染器抛错时的最后兜底也一样。
  *
  * @param {SchedulerRuntime} rt
- * @param {object} input - `{ taskId, subject, description, workRef, fromName, toName }`
+ * @param {object} input
+ * @param {string} input.taskId 本单的任务 id（`ticket.taskId`）
+ * @param {string} input.attemptId 本单的令牌（`ticket.attemptId`，**锁内签发的那一枚**）
+ * @param {string} [input.subject]
+ * @param {string} [input.description]
+ * @param {string | null} [input.workRef] 有 work 时是 `#w_…`；没有时 `null`
+ * @param {string} input.fromName
+ * @param {string} input.toName
  * @returns {string}
  */
-function taskText(rt, { taskId, subject, description, workRef, fromName, toName }) {
+function taskText(rt, { taskId, attemptId, subject, description, workRef, fromName, toName }) {
   const goal = [subject, description].filter((part) => typeof part === 'string' && part !== '').join('\n\n')
     || `任务 ${taskId}`
+  // 收尾所需的**两样事实**：它们是消息的一部分，不是"模型可以自己推"的东西。
+  const ticketLines = `任务：${taskId}\n令牌：${attemptId}`
   const render = typeof rt.renderText === 'function' ? rt.renderText : renderDispatch
+  let body
   try {
-    return render({ fromName, toName, ...(workRef === null ? {} : { workRef }), goal })
+    body = render({ fromName, toName, ...(workRef === null ? {} : { workRef }), goal })
   } catch (error) {
     // 渲染器不认这个输入（名字为空之类）：回退成一句朴素的话，**不**让整单因为文案炸掉。
     const why = String(error?.message ?? error)
     if (typeof rt.warn === 'function') rt.warn(`agent-team: 派活消息渲染失败（${why}），退化成纯文本`)
-    return `来自「${fromName}」的任务 ${workRef ?? taskId}：${goal}\n不要等待或轮询。`
+    body = `来自「${fromName}」的任务 ${workRef ?? taskId}：${goal}\n不要等待或轮询。`
   }
+  return `${body}\n\n${ticketLines}`
 }
 
 /**
@@ -877,6 +909,8 @@ async function dispatchOnce({ rt, root, store, teamId, agentId, byAgentId }) {
     toName,
     text: taskText(rt, {
       taskId: ticket.taskId,
+      // ★ 令牌必须是 `claimTicket` 锁内签发的这一枚（不是再读一次名册读到的值）。
+      attemptId: ticket.attemptId,
       subject: ticket.subject,
       description: ticket.description,
       workRef,
