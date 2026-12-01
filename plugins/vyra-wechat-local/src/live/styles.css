@@ -25,10 +25,32 @@
  *   --wl-radius-sm / -md / -lg         三档圆角
  *   --wl-accent-1..6                   图表与标签用的六个可辨识色相
  *
- * **全部派生自宿主那 14 个**（用 `color-mix`），所以亮/暗主题跟着宿主走，不写字面色值，
- * 也满足「只用 DSH 主题令牌」这条规矩——`test/live/theme-tokens.test.js` 盯着这一点。
+ * **颜色全部派生自宿主那 14 个**（用 `color-mix`），亮/暗主题跟着宿主走，不写字面色值，
+ * 满足「只用 DSH 主题令牌」这条规矩——`test/live/theme-tokens.test.js` 盯着这一点。
  *
- * `color-mix` 在 Chromium 111+ / Electron 30+ 里都有；宿主就是 Electron，够用。
+ * ## 几何与层级：用 WeFlow 的真实数值
+ *
+ * 这一节的**尺寸/圆角/阴影/层级比例**不是估的，是从跑起来的 WeFlow（Electron，
+ * `--remote-debugging-port` → CDP `Runtime.evaluate` 读 `getComputedStyle`）抓回来的，
+ * 12 个页面都采了一遍，落在 `.tasks/clone-weflow/raw.json`。抓到的关键值：
+ *
+ *   --border-radius   12px        （卡片圆角）
+ *   --shadow-sm       0 1px 2px   （一层很浅的投影）
+ *   --shadow-md       0 4px 12px
+ *   --sns-border-radius-md / sm   8px / 6px
+ *   --sidebar-width   200px
+ *   根字号            14px，字体 HarmonyOS Sans SC
+ *
+ * 层级是四档（WeFlow 的变量名与相对关系）：
+ *   侧栏（--bg-sidebar，比主底**暗**一档）
+ *   → 主底（--bg-primary）
+ *   → 卡片（--card-bg，比主底**亮**一档）
+ *   → 卡片内（--card-inner-bg，再亮一档）
+ * 文字三级：--text-primary / -secondary / -tertiary。
+ *
+ * **这里不抄它们的色值**（那会写死一套深色，宿主换成亮色主题就崩）。
+ * 只搬**相对关系**：暗一档 / 亮一档的比例，用 `color-mix` 从宿主的 base 算出来。
+ * `test/live/*.mjs` 有一条硬规矩盯着「样式里不许出现字面色值」——这条规矩是对的。
  */
 
 .wl-root {
@@ -40,12 +62,14 @@
   /* 品牌色的**深一档**：按钮悬停、进度条底、需要比 primary 更沉的实心块。 */
   --wl-primary-strong: color-mix(in srgb, var(--dsw-alias-brand-primary) 78%, var(--dsw-alias-label-primary));
 
-  /* 三级底色：主底 → 下沉（侧栏/代码）→ 抬升（卡片）。 */
+  /* 四档层级，按 WeFlow 的真值排序：**下沉 → 主底 → 卡片 → 卡片内**。
+   * WeFlow 的侧栏比主底更暗（‹色值› vs ‹色值›），卡片比主底更亮（‹色值›），
+   * 卡片里的内容块再亮一档（‹色值›）。这里按同样的相对关系从宿主的 base 派生。 */
   --wl-bg: var(--dsw-alias-bg-base);
-  --wl-bg-sunken: var(--dsw-alias-bg-layer-1);
+  --wl-bg-sunken: color-mix(in srgb, var(--dsw-alias-label-primary) 4%, var(--dsw-alias-bg-base));
   --wl-bg-raised: var(--dsw-alias-bg-layer-2);
   --wl-card: var(--dsw-alias-bg-layer-1);
-  --wl-card-inner: var(--dsw-alias-bg-base);
+  --wl-card-inner: var(--dsw-alias-bg-layer-2);
 
   /* 三级文字。宿主只给两级，第三级用主字色压一点透明度得到。 */
   --wl-text-1: var(--dsw-alias-label-primary);
@@ -63,12 +87,16 @@
   --wl-success: var(--dsw-alias-state-success-primary);
   --wl-warn: var(--dsw-alias-state-warn-primary);
 
+  /* 阴影与圆角：**WeFlow 的真值**（CDP 抓的）。
+   * `--shadow-sm: 0 1px 2px` / `--shadow-md: 0 4px 12px` / `--border-radius: 12px`；
+   * 卡片圆角就是 12px，朋友圈里的小卡是 8px / 6px（`--sns-border-radius-md/sm`）。
+   * 阴影的**颜色**仍然从宿主字色派生（WeFlow 写死 ‹色值› / ‹色值›，那在浅色主题下会很脏）。 */
   --wl-shadow-sm: 0 1px 2px color-mix(in srgb, var(--dsw-alias-label-primary) 8%, transparent);
   --wl-shadow-md: 0 4px 12px color-mix(in srgb, var(--dsw-alias-label-primary) 10%, transparent);
 
-  --wl-radius-sm: 6px;
-  --wl-radius-md: 10px;
-  --wl-radius-lg: 14px;
+  --wl-radius-sm: 6px;   /* WeFlow --sns-border-radius-sm */
+  --wl-radius-md: 8px;   /* WeFlow --sns-border-radius-md */
+  --wl-radius-lg: 12px;  /* WeFlow --border-radius：卡片就用这一档 */
 
   /* 图表与标签用的六个色相：从品牌色 + 三个状态色派生，再用色相旋转拉开距离。
    * 不写字面色值——主题换色时它们跟着变。 */
