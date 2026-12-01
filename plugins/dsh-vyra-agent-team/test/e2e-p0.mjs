@@ -395,8 +395,16 @@ test('t02 A-1 派活 -> 完成 -> 结果回到 Lead（等价判据）', { timeou
   await team.mutateTeam(sandbox, seeded.teamId, (roster) => {
     roster.agents[bob].model = { provider: model.provider, model: 'scripted' }
   })
-  const taskId = await queueTask(frame, seeded.teamId, { from: seeded.leadId, to: bob, subject: '把接口改完' })
-  const dispatched = await rt.scheduler.dispatchTo(seeded.teamId, bob, { byAgentId: seeded.leadId })
+
+  // Dispatch the way the product does: `team_delegate` runs under the Lead's session. This matters
+  // for A-1 — the terminal-status path settles the work named by `task.outgoing.workId`, and that
+  // pointer is written by `team_delegate` itself (`lead.js:586`). A hand-made work with no
+  // `outgoing` pointer is not the product's shape.
+  const { leadTools } = await lib('tools/lead.js')
+  const delegate = leadTools(rt).find(definition => definition.name === 'team_delegate')
+  const delegated = await delegate.execute({ to: 'Bob', goal: '把接口改完' }, { agent: { id: seeded.leadSession } })
+  const taskId = delegated?.taskId ?? null
+  const dispatched = { reason: delegated?.ok === true ? 'delegated' : `refused:${delegated?.code ?? 'unknown'}` }
 
   let taskStatus = null
   let timedOut = null
@@ -415,24 +423,31 @@ test('t02 A-1 派活 -> 完成 -> 结果回到 Lead（等价判据）', { timeou
   const kinds = [...new Set(events.map(event => event.kind))].sort()
   const leadLive = frame.ctx.get('agents').get(seeded.leadSession)
   const leadSawResult = (leadLive?.messages ?? []).some(message => String(JSON.stringify(message.content)).includes('做完了'))
+  const workId = roster.tasks[taskId]?.outgoing?.workId ?? null
+  const work = workId === null ? null : await (await rt.db()).getWork(workId)
   const value = {
-    dispatched: dispatched.reason,
+    delegated: delegated?.ok ?? false,
     memberSawAttempt: seen[0]?.attempt ?? null,
     memberSawTask: seen[0]?.task ?? null,
     taskStatus,
+    workStatus: work?.status ?? null,
     leadSawResult,
     vocabulary: kinds,
     settleWritten: kinds.includes('settle'),
     replyWritten: kinds.includes('reply'),
     timedOut,
   }
-  record('t02', { ok: value.taskStatus === 'completed' && value.leadSawResult === true, ...value })
+  record('t02', {
+    ok: value.taskStatus === 'completed' && value.workStatus === 'done' && value.leadSawResult === true,
+    ...value,
+  })
 
-  assert.equal(value.timedOut, null,
-    `A-1 闭环走不通：成员收不到 attempt 令牌（见 t05），task_update 必然 stale，任务停在 ${taskStatus}。`)
+  assert.equal(value.delegated, true, `前置：team_delegate 必须成功（实际 ${JSON.stringify(delegated)}）`)
+  assert.equal(value.timedOut, null, `A-1 闭环走不通：任务停在 ${taskStatus}`)
   assert.equal(value.taskStatus, 'completed')
+  assert.equal(value.workStatus, 'done', '任务到终态时它那条 work 必须被结算成 done')
   assert.equal(value.leadSawResult, true, '成员的结果必须回到 Lead')
-  assert.equal(value.settleWritten, false, 'P0 不写 settle（等价判据：task completed + task-update）')
+  assert.equal(value.settleWritten, false, 'P0 不写 settle（等价判据：task completed + task-update + work done）')
   await host.dispose()
 })
 

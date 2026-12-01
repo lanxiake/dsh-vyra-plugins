@@ -128,7 +128,8 @@ Lead 也有这 3 个成员工具（共 7 个）；成员**看不到** Lead 的 3
 
 | 限制 | 事实 | 影响 / 什么时候修 |
 |---|---|---|
-| **A-1 闭环走不通（已登记缺陷）** | 任务能被 `team_update` 推到 `completed`，但**没有代码在任务完成时 `settleWork`... `done`**，也没有代码把结果回递给 Lead（`lib/**` 里没有对应的调用点；`renderReply` 有、没人调）。真宿主实测：派活 → 成员收尾 → 任务停在 `completed`（修复令牌之后能到），**Lead 收不到结果，work 永远开着** | P0 登记；见报告 §A-1。在此之前"一个成员跑完、结果自动回到 Lead"不成立 |
+| **A-1 闭环**（已登记缺陷，仍在） | `230e206` 让**任务到达终态**时结算它的 work（`completed → done`、`failed → failed`、`cancelled → stopped`）并用 `renderReply` + 单实参 `followup` 回递 Lead，前提是任务上有 `task.outgoing.workId`。**真宿主实测（在 `230e206` 之后，走产品的 `team_delegate`）**：任务确实到了 `completed`，但它的 work 仍是 `running`、Lead 仍然收不到结果（`test/e2e-p0.mjs` 的 `t02`）。**所以"一个成员跑完、结果自动回到 Lead"目前仍不成立**，`t02` 保留为红断言 | P0 登记；修复点在本插件的 `team_update` 终态分支（见报告 §A-1） |
+| **名册 `completed` 与 work `done` 之间没有跨存储事务** | 名册写在团队锁里（JSON），work 写在账本里（另一个 SQLite 连接），**两者不是一个事务**。所以存在一个**方向安全**的中间态：名册已 `completed`、账上还 `running`。反过来（先结算 work 再写名册）不安全：成员会被判 idle 而把同一单干两遍 | **这是允许的中间态，不是 bug**；面板/对账应以名册为准判断"活干完了"，以账本判断"还能不能再派" |
 | **P0 不做关系图** | 面板只有任务的 DAG（依赖），没有"谁向谁汇报 / 谁问过谁"的关系图 | P1 |
 | **P0 不做 staging 审批（Q5）** | 新建团队会被写成 `phase: 'staged'`。`staged` 下**派活与成员的发言/提问都会被拒**（`team-staged`），而名册里**没有任何代码把它翻成 `running`**。建完团队后要手动把名册里的 `phase` 改成 `"running"` 才能派活 | P0 的一个坑；P1 补"审阅 → 批准 → 开工"的流程 |
 | **`stopping` 没有写入者** | 名册里的 `stopping` 字段**没有任何代码写它**（`materialize` 明确不写，注释里说明了理由）；它恒为 `false` | 不要靠它判断"正在停"；P1 若做"优雅停止"再补写者 |
@@ -183,7 +184,7 @@ Lead 也有这 3 个成员工具（共 7 个）；成员**看不到** Lead 的 3
 
 ## 开发：测试
 
-**一条命令跑全**（安装可检查 + 客户端 bundle 校验 + 全部单测）：
+**一条命令跑全**（安装可检查 + 客户端 bundle 校验 + 全部单测），在插件目录里跑：
 
 ```sh
 npm test
@@ -192,16 +193,30 @@ npm test
 等价于：
 
 ```sh
-node ../../../scripts/check-installable.mjs   # 每个插件都能被装上（exports / files / 钩子）
-node scripts/build-client.mjs --check          # client.js 和 lib/client/** 同步（up to date）
-node --test test/*.test.mjs                    # 全部单测
+node ../../scripts/check-installable.mjs   # 每个插件都能被装上（exports / files / 钩子）
+node scripts/build-client.mjs --check      # client.js 和 lib/client/** 同步（up to date）
+node --test test/*.test.mjs                # 全部单测
 ```
 
-**端到端（真宿主，需要已安装的 DSH）**——默认**不跑**，必须显式打开：
+**端到端（真宿主，需要本机已安装 DSH）**——**不**包含在 `npm test` 里，要单独跑：
+
+```sh
+npm run test:e2e     # 跨平台（scripts/run-e2e.mjs 会设 DSH_PROBE=1，并加 --test-force-exit）
+```
+
+直接跑也可以（POSIX shell；cmd/PowerShell 不认行内的 `VAR=值` 写法）：
 
 ```sh
 DSH_PROBE=1 node --test --test-force-exit test/e2e-p0.mjs
 ```
+
+> `test:e2e` 只在**本仓库**里能跑：`scripts/` 与 `test/` 不在 `package.json` 的 `files` 里，
+> 所以从 npm 安装的副本没有这个脚本（那是给宿主用的产物，不是开发包）。
+
+`npm run test:all` = 先 `npm test` 再 `test:e2e`。
+
+> ⚠️ 目前 `test:e2e` 里 **`t02`（A-1）是红的**——那是**产品缺陷的证据**，不是测试 bug（见 [§已知限制](#已知限制)）。
+> 其余 6 条是绿的。所以 `npm test` 全绿、`npm run test:e2e` 会以非 0 退出。
 
 它会：
 1. 把一个临时目录设成 `DSH_HOME`（**绝不读写 `~/.dsh`**），跑完删除；
@@ -213,7 +228,7 @@ DSH_PROBE=1 node --test --test-force-exit test/e2e-p0.mjs
 
 ### 给下一个人：真宿主上的几个协议细节（踩过的坑）
 
-这几条都是 Task 25 在 `ba3bdb4` / `e392bd5` 上用真宿主实测出来的，**不要凭直觉写**：
+这几条都是 Task 25 在真宿主上实测出来的，**不要凭直觉写**：
 
 1. **`LlmAdapter` 的 stream 必须 yield 裸 chunk。**
    `agent-loop` 的 `AssistantStreamAttempt.push(chunk)` 直接把值交给
@@ -230,6 +245,13 @@ DSH_PROBE=1 node --test --test-force-exit test/e2e-p0.mjs
    `data.error.message` 就是真实原因；`turn/end: {"reason":{"kind":"completed"}}` 才是正常收尾。
 5. **`ctx.readOnly` 不存在。** 只读状态要读 `state.lock` 的持有情况（`isHeld`）或路由的 409，
    不要去读插件 ctx 上的字段。
+6. **`routes.handle('snapshot', …)` 直接返回 HTTP 答案**（`{ status, headers, body }`），
+   不要再套一层 `routes.respond()`——那会把它当 envelope，吞掉 `etag`、body 变成 `{}`。
+   `respond()` 只用于其它 op 的 envelope 答案。
+7. **路由是 fail-closed 的**：probe Host 没有 `connection` 服务时每个请求回 503。
+   `t04` 用一个 `{ requestRejection: () => undefined }` 的桩顶替（那是**唯一**的替身）。
+8. **`team_delegate` 写的是 `task.outgoing.workId`**；任务到终态时结算 work 靠的就是这个指针
+   （`lead.js:586`）。手工建 work 却不挂指针，不是产品的形状。
 
 ## 目录
 
@@ -262,6 +284,7 @@ plugins/dsh-vyra-agent-team/
   <source media="(prefers-color-scheme: dark)" srcset="./assets/qq-group.png" />
   <img alt="QQ 交流群二维码，群号 1121362543" src="./assets/qq-group.png" width="220" />
 </picture>
+
 ## License
 
 MIT
