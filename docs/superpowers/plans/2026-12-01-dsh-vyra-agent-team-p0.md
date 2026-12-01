@@ -146,6 +146,17 @@ plugins/dsh-vyra-agent-team/
 
 ### Task 0: 探针脚手架
 
+**参考**：
+
+| 路径 | 看什么 |
+|---|---|
+| `[DSB]` `src/host/roster.js:212-241` | **装配探针原文**（T-3 照它写） |
+| `[DSB]` `src/host/tools.js:2072-2082` | `restrict` 逐名回退原文（T-4） |
+| `[RPT-AT]` §3.5 | 六条投递 API 在 rc.5 上存不存在（实测判定表） |
+| `[RPT-DSB]` §3, §7, §8 | 车道语义、装配探针、`restrict` 逐名重试 |
+| `[AT]` `lib/harness-compat.js:305-345` | 投递探测链（**只看形状，不抄**） |
+| `plugins/dsh-im/scripts/verify-*.mjs` | **本仓库已有的真宿主启动/验证脚本**，探针脚手架照它搭 |
+
 **Files:**
 - Create: `plugins/dsh-vyra-agent-team/test/probes/README.md`
 - Create: `plugins/dsh-vyra-agent-team/test/probes/harness.mjs`
@@ -254,6 +265,12 @@ git commit -m "test(agent-team): host capability probes T1-T6"
 
 ### Task 1: 常量与 id
 
+**参考**：
+
+| 路径 | 看什么 |
+|---|---|
+| 无外部实现 | 常量取值全部来自规格 §3.2 / §3.3 / §6。**不要在这个任务里发明状态名**——状态集合照抄规格 §6.1/§6.2/§6.3 的表格 |
+
 **Files:**
 - Create: `plugins/dsh-vyra-agent-team/lib/constants.js`
 - Create: `plugins/dsh-vyra-agent-team/lib/ids.js`
@@ -302,6 +319,14 @@ git commit -m "feat(agent-team): ids and constants"
 
 ### Task 2: 原子写
 
+**参考**：
+
+| 路径 | 看什么 |
+|---|---|
+| `[AT]` `lib/state.js:558-631` | `atomicWriteText`：tmp+rename、Windows EPERM 重试 3×50ms 后直接覆写 |
+| `[DSB]` `src/host/files.js:7-26` | `replaceFile` 的 6 次退避重试版本（更保守，可对比） |
+| `[RPT-AT]` §8.1 第 7 条 | 两条实现的差异总结 |
+
 **Files:**
 - Create: `plugins/dsh-vyra-agent-team/lib/state/atomic.js`
 - Test: `plugins/dsh-vyra-agent-team/test/atomic.test.mjs`
@@ -340,6 +365,15 @@ assert.equal(existsSync(file), true)
 
 ### Task 3: 单写者锁与只读降级
 
+**参考**：
+
+| 路径 | 看什么 |
+|---|---|
+| `[DSB]` `src/host/home-lock.js` | 锁文件格式与抢占逻辑 |
+| `[DSB]` `src/host/store.js:255-260` | `readOnly()` 返回的"人话原因"——**给用户的文案必须可读，不能是错误码** |
+| `[DSB]` `src/host/store.js:827-872` | 定期 `refresh()` 检测对方退出并接管 |
+| `[RPT-DSB]` §2（写入策略 5 条） | 权威总结 |
+
 **Files:**
 - Create: `plugins/dsh-vyra-agent-team/lib/state/paths.js`
 - Create: `plugins/dsh-vyra-agent-team/lib/state/lock.js`
@@ -375,6 +409,16 @@ assert.match(r.reason, /另一个窗口/, 'reason 必须能给人看')
 - [ ] **Step 5: 提交** `feat(agent-team): single-writer lock with read-only degrade`
 
 ### Task 4: 团队状态文件
+
+**参考**：
+
+| 路径 | 看什么 |
+|---|---|
+| `[AT]` `lib/state.js:37-56` | `withTeamLock`：15 行 keyed promise 队列（`finally` 里确认自己是队尾才 delete） |
+| `[DSB]` `src/host/store.js:280-300` | 坏 JSON 先备份 `.broken-<ts>` 再只读 |
+| `[DSB]` `src/host/store.js:899-980` | 合并写 + 双重版本检查（`ELOCKLOST`） |
+| `[DSB]` `src/host/roster.js:469-487` | Bot 记录形状（对照规格 §3.2 的 Agent 记录） |
+| `[AT]` `lib/state.js:88-99` | `sanitizeKey` 折叠名字——**不要照抄**：它会令 `Alice`/`alice` 撞同一信箱（`[RPT-AT]` §8.2），我们改用显式重名检查 |
 
 **Files:**
 - Create: `plugins/dsh-vyra-agent-team/lib/state/team.js`
@@ -414,6 +458,15 @@ assert.match(r.reason, /另一个窗口/, 'reason 必须能给人看')
 
 ### Task 5: 事件账本
 
+**参考**：
+
+| 路径 | 看什么 |
+|---|---|
+| `[DSB]` `src/host/ledger.js:1-4` | append-only 的设计声明 |
+| `[DSB]` `src/host/ledger.js:254-291` | 每书一个写队列；**写失败回滚内存记录并打 `torn` 标记、下一行前置换行避免粘行**（Review Focus #4 的源） |
+| `[DSB]` `src/host/ledger.js:130-183` | 只读窗口的增量尾部读（比较 size，只读新增字节） |
+| `[RPT-DSB]` §2（ledger 小节） | 三段要点 |
+
 **Files:**
 - Create: `plugins/dsh-vyra-agent-team/lib/state/events.js`
 - Test: `plugins/dsh-vyra-agent-team/test/events.test.mjs`
@@ -443,6 +496,16 @@ assert.match(r.reason, /另一个窗口/, 'reason 必须能给人看')
 - [ ] **Step 5: 提交** `feat(agent-team): append-only event ledger`
 
 ### Task 6: work.sqlite
+
+**参考**：
+
+| 路径 | 看什么 |
+|---|---|
+| `[DSB]` `src/host/handoffs.js:406-532` | **一个事务里同时建 childWork + call + wait + 首条 inbox** 的原文（对应本任务的 `createWork`） |
+| `[DSB]` `src/host/coordination-db.js` | 四表结构与 `claimReady` / `settleWork` / `yieldWork`（3551 行，**只看这四个方法与建表**） |
+| `[DSB]` `src/host/dsh-adapter.js:1323-1335` | `running → waiting` 的判定条件 |
+| `[RPT-DSB]` §4（状态与转移表） | 7 个状态的完整转移表 |
+| `[AT]` `lib/state.js:443-516` | 信箱租约在 JSON 文件上的实现（我们改用 SQLite 列，语义一致） |
 
 **Files:**
 - Create: `plugins/dsh-vyra-agent-team/lib/state/db.js`
@@ -481,6 +544,13 @@ schema 严格按规格 §3.3。`claimReady` 在一个 `BEGIN IMMEDIATE` 事务�
 
 ### Task 7: keyed 串行队列
 
+**参考**：
+
+| 路径 | 看什么 |
+|---|---|
+| `[AT]` `lib/scheduler.js:190-205` | `serializeMember` 原文（15 行，直接对照实现） |
+| `[RPT-AT]` §5.2 机制① | 为什么"同成员事务永不并发"是防重复派单的第一道锁 |
+
 **Files:**
 - Create: `plugins/dsh-vyra-agent-team/lib/keyed-queue.js`
 - Test: `plugins/dsh-vyra-agent-team/test/keyed-queue.test.mjs`
@@ -518,6 +588,14 @@ assert.equal(q.size(), 0)
 - [ ] **Step 5: 提交** `feat(agent-team): keyed serial queue`
 
 ### Task 8: @ 提及解析
+
+**参考**：
+
+| 路径 | 看什么 |
+|---|---|
+| `[DSB]` `src/shared/mentions.js` | **六条边界的原文实现**；`nameProblem` 的保留词表与重名判定 |
+| `[DSB]` `src/host/room-message.js:83-111` | `resolveUserInvite`：admin 模式与 everyone 模式的判定 |
+| `[RPT-DSB]` §6（@ 提及解析小节） | 六条规则的动机 |
 
 **Files:**
 - Create: `plugins/dsh-vyra-agent-team/lib/mentions.js`
@@ -572,6 +650,16 @@ assert.equal(nameProblem('小 王'), null)   // 中文+空格是合法的
 
 ### Task 9: 能力目录
 
+**参考**：
+
+| 路径 | 看什么 |
+|---|---|
+| `[DSB]` `src/host/tools.js:1836-1946` | `shareBotTools`：**共享定义、在 Agent 自己 scope 注册**（本任务核心） |
+| `[DSB]` `src/host/tools.js:1721-1762` | `scopeOf` + `hiddenTeamToolsFor` 的作用域裁剪 |
+| `[AM]` `core.js:25-123` | `capabilityDefs` 的能力→行映射（形状参考，**不要抄它的手写 YAML 解析器**） |
+| `[AM]` `tool-policy.js:1-24` | `restrict({deny})` 三条纪律：只传存在的名字 / 空名单不调 / `ctx.effect` 包住 |
+| `[RPT-AM]` §5 | 上述纪律的总结 |
+
 **Files:**
 - Create: `plugins/dsh-vyra-agent-team/lib/members/capabilities.js`
 - Test: `plugins/dsh-vyra-agent-team/test/capabilities.test.mjs`
@@ -615,6 +703,17 @@ assert.deepEqual(restricted[0].deny, ['plugin_manager'])
 - [ ] **Step 5: 提交** `feat(agent-team): capability catalog`
 
 ### Task 10: 物化
+
+**参考**：
+
+| 路径 | 看什么 |
+|---|---|
+| `[XIANYU]` `lib/agent.js`（`setup` 段） | **`agents.create({ setup })` 的真实形状**：`setup(agentCtx)` 里 `systemPrompt.section()` + `tools.register()` + `tools.restrict({ allow })` |
+| `[WX]` `lib/live/agent.js`（`agents.create` 段） | 第二份交叉验证：`meta: { cwd }` 与 `agentOptions` 的摆法 |
+| `[DSB]` `src/host/roster.js:212-241` | **装配探针 `presetFits`**：`acquireScope` → `prompt.assemble` → 检查自己的 section 还在不在（本任务的自检照它写） |
+| `[AT]` `lib/members.js:550-554` | `runtimeSetup` 缺失就拒绝恢复（"宁可不恢复，也不要无工具限制地恢复"） |
+| `[AT]` `lib/members.js:590-592` | provider/model 双重校验（防"按 A 模型建、按 B 模型跑"） |
+| `[RPT-DSB]` §7 | 为什么"完整 persona 的预设会替换掉全局 section" |
 
 **Files:**
 - Create: `plugins/dsh-vyra-agent-team/lib/members/materialize.js`
@@ -661,6 +760,14 @@ const handle = await rt.agents.create({
 
 ### Task 11: 活体状态
 
+**参考**：
+
+| 路径 | 看什么 |
+|---|---|
+| `[AT]` `lib/scheduler.js:108-113` | `isMemberAvailable`：`stopping !== true && (live === undefined || live.status === 'idle')` |
+| `[AT]` `lib/members.js:1062-1071` | `activity` 的读法（`ctx.agents.get(id)?.status`） |
+| `[RPT-AT]` §6.4 可借鉴点 #3 | 持久 `status` 与活体 `activity` 分层的理由 |
+
 **Files:**
 - Create: `plugins/dsh-vyra-agent-team/lib/members/presence.js`
 - Test: `plugins/dsh-vyra-agent-team/test/presence.test.mjs`
@@ -692,6 +799,16 @@ assert.equal(isAvailable({ stopping: true }, 'idle'), false)
 - [ ] **Step 5: 提交** `feat(agent-team): live presence`
 
 ### Task 12: 投递层
+
+**参考**：
+
+| 路径 | 看什么 |
+|---|---|
+| `[DSB]` `src/host/delivery.js:230-402` | **消息体渲染 + 投递主函数**：各 role 的头部文案、`createUserMessage` 的 source、`followup` vs `steer` 的分支 |
+| `[DSB]` `src/host/delivery.js:385-386` | `agent.steer(...)` / `agent.followup(...)` **两行，就是全部** |
+| `[DSB]` `src/host/dsh-adapter.js:945-952` | 投递后 `await ctx.sessions.flush(agent.session)` |
+| `[DSB]` `src/host/tools.js:543,546` | **回执文案原文**（"do not wait or poll" / "end your turn"） |
+| `[RPT-DSB]` §3（三条车道对比表） | 车道选择的判据 |
 
 **Files:**
 - Create: `plugins/dsh-vyra-agent-team/lib/delivery.js`
@@ -729,6 +846,16 @@ assert.match(renderDispatch({ fromName: 'Lead', toName: 'Alice', workRef: '#W1',
 - [ ] **Step 5: 提交** `feat(agent-team): message delivery`
 
 ### Task 13: 任务状态机
+
+**参考**：
+
+| 路径 | 看什么 |
+|---|---|
+| `[AT]` `lib/state.js:115-136` | `TRANSITIONS` + `transitionError` 原文（`claimed` 不直达 `completed`） |
+| `[AT]` `lib/state.js:1209-1226` | `taskVisualState` 派生状态原文 |
+| `[AT]` `lib/scheduler.js:114-124` | `ownedOpenTask` + `nextReadyTask`（**只取一个**：`ready.find` 不是 `filter`） |
+| `[AT]` `lib/state.js:1230-1257` | `taskDepthsById` 的 DAG 列号计算（Task 16 的 `depth` 用它） |
+| `[DSB]` `src/host/room-message.js:118-139` | `detectWaitCycle`：work 级循环检测 |
 
 **Files:**
 - Create: `plugins/dsh-vyra-agent-team/lib/tasks.js`
@@ -769,6 +896,21 @@ assert.match(transitionError({ status: 'claimed' }, 'completed'), /必须经/)
 
 ### Task 14: 调度器
 
+**参考**：
+
+| 路径 | 看什么 |
+|---|---|
+| `[AT]` `lib/scheduler.js:231-241` | 锁外快照判一次 |
+| `[AT]` `lib/scheduler.js:264-267` | 锁内重读 + 再判可用 + `hasOwnTask` |
+| `[AT]` `lib/scheduler.js:311-312` | **落盘 `working` 在投递之前** |
+| `[AT]` `lib/scheduler.js:362-393` | **按令牌回滚**（别人抢先改了就不回滚） |
+| `[AT]` `lib/scheduler.js:182-188, 273-310` | **停驻记号**原文（注意它只用 `agentId` 作 key；规格 §7.4 已改成二元组并标明是 `[G]`） |
+| `[AT]` `lib/scheduler.js:397-404, 462-469` | `agent/status` → 定位团队 → `kickTeam` |
+| `[AT]` `lib/state.js:443-516` | 信箱 claim / markDelivered / release 的租约实现 |
+| `[DSB]` `src/host/dsh-adapter.js:1015-1107` | 单一泵 + 三待办集合 + `maxBatch=64` |
+| `[DSB]` `src/host/dsh-adapter.js:769-1011` | `dispatchClaimedWork` 全流程 |
+| `[RPT-DSB]` §4 / `[RPT-AT]` §5 | 调度器的整体设计说明 |
+
 **Files:**
 - Create: `plugins/dsh-vyra-agent-team/lib/scheduler.js`
 - Test: `plugins/dsh-vyra-agent-team/test/scheduler.test.mjs`
@@ -804,6 +946,16 @@ assert.match(transitionError({ status: 'claimed' }, 'completed'), /必须经/)
 
 ### Task 15: 群会话逻辑
 
+**参考**：
+
+| 路径 | 看什么 |
+|---|---|
+| `[DSB]` `src/host/prompt.js:100-106` | relay 会话的硬编码指令（**我们不要 relay 会话的理由就在这**：它要跑一轮模型） |
+| `[DSB]` `src/host/room-message.js:83-111` | `resolveUserInvite` / `classifyBotGroupSpeech` / **零回声**原文 |
+| `[DSB]` `src/host/groups.js:133` | `isPass` 正则（只作兜底） |
+| `[DSB]` `src/host/groups.js:2816-2859` | `openingCall`：一帖分类成 visible/invite/call/result |
+| `[RPT-DSB]` §6 | 群聊机制 + 三条坑 |
+
 **Files:**
 - Create: `plugins/dsh-vyra-agent-team/lib/group.js`
 - Test: `plugins/dsh-vyra-agent-team/test/group.test.mjs`
@@ -837,6 +989,15 @@ assert.deepEqual(whoAnswers({ leadId: 'a_lead', agents: {} }, []), ['a_lead'])
 
 ### Task 16: 快照
 
+**参考**：
+
+| 路径 | 看什么 |
+|---|---|
+| `[AT]` `lib/snapshot.js:1-9` | **"磁盘真相 + 活体补丁"的设计注释**（一句话说清为什么快照要在服务端组装） |
+| `[AT]` `lib/snapshot.js:102-141` | 快照字段组装原文 |
+| `[AT]` `lib/state.js:1209-1226` / `:1230-1257` | 派生状态 + 依赖深度 |
+| `[RPT-AT]` §6.4 | 字段清单与徽标判定 |
+
 **Files:**
 - Create: `plugins/dsh-vyra-agent-team/lib/snapshot.js`
 - Test: `plugins/dsh-vyra-agent-team/test/snapshot.test.mjs`
@@ -866,6 +1027,17 @@ assert.deepEqual(whoAnswers({ leadId: 'a_lead', agents: {} }, []), ['a_lead'])
 - [ ] **Step 5: 提交** `feat(agent-team): server-side snapshot`
 
 ### Task 17: HTTP 路由
+
+**参考**：
+
+| 路径 | 看什么 |
+|---|---|
+| `[AT]` `lib/web-routes.js:92-117` | **鉴权栅栏原文**：`gate.requestRejection(req)`，无 gate 回 503 |
+| `[AT]` `lib/index.js:170-201` | 路由注册 |
+| `[AT]` `lib/index.js:490-495` | `ctx.on('internal/service')` 惰性重试（服务晚于插件就绪） |
+| `[AM]` `index.js:71-91` | `ctx.inject(['webServer'], …)` 的写法与**为什么不能直接 `ctx.get`** |
+| `[AM]` `client.js:10-31` | 客户端 `call()` 的防御性解析（半启动时宿主返回纯文本） |
+| `[RPT-AT]` §6.1 | 路由清单与鉴权坑 |
 
 **Files:**
 - Create: `plugins/dsh-vyra-agent-team/lib/web-routes.js`
@@ -899,6 +1071,15 @@ assert.deepEqual(whoAnswers({ leadId: 'a_lead', agents: {} }, []), ['a_lead'])
 - [ ] **Step 5: 提交** `feat(agent-team): authed http routes`
 
 ### Task 18: 宿主入口装配
+
+**参考**：
+
+| 路径 | 看什么 |
+|---|---|
+| `[DSB]` `src/host/index.js:95, 105-124` | **模块装配模式**：`MODULES` 数组逐个 `install(rt)`，共享 `rt`，模块互不 import |
+| `[DSB]` `src/host/entry.js` | `inject` 声明单独一个文件、不放进主入口的写法 |
+| `[AM]` `package.json` + `cordis.patch.yml` | 包元数据与 patch 行的形状 |
+| `[AT]` `lib/index.js:38-40` | 服务键双名兜底（`['webServer','httpServer']`）——rc.5 只有一套，**不需要** |
 
 **Files:**
 - Create: `plugins/dsh-vyra-agent-team/index.js`
@@ -941,6 +1122,15 @@ assert.deepEqual(whoAnswers({ leadId: 'a_lead', agents: {} }, []), ['a_lead'])
 
 ### Task 19: Lead 工具
 
+**参考**：
+
+| 路径 | 看什么 |
+|---|---|
+| `[DSB]` `src/host/tools.js:621-751` | `delegate_work` 完整定义：参数、回执、循环拒绝、群分支 |
+| `[DSB]` `src/host/tools.js:1004-1052` | `stop_bot` 的停止原因投递（对应 `team_halt`） |
+| `[AT]` `lib/tools.js:795-1145` | `agent_teams_create` / `approve` 的参数形状（P1 的 staging 会用） |
+| `[RPT-AT]` 附录 C | 14 个工具的签名级表格 |
+
 **Files:**
 - Create: `plugins/dsh-vyra-agent-team/lib/tools/lead.js`
 - Test: `plugins/dsh-vyra-agent-team/test/tools-lead.test.mjs`
@@ -962,6 +1152,14 @@ assert.deepEqual(whoAnswers({ leadId: 'a_lead', agents: {} }, []), ['a_lead'])
 - [ ] **Step 5: 提交** `feat(agent-team): lead tools`
 
 ### Task 20: 成员工具
+
+**参考**：
+
+| 路径 | 看什么 |
+|---|---|
+| `[AT]` `lib/state.js:147-187` | `activateTaskAttempt` / `beginTaskAttempt` / `invalidateTaskAttempt`（attempt 代数与令牌） |
+| `[AT]` `lib/tools.js:1750` | `agent_teams_update_task`：stale attempt 拒绝 + 终态不可变但可追加证据 |
+| `[AT]` `lib/members.js:145-168` | `classifyMemberFailure` 的三条件与（迟到错误不许改写任何人） |
 
 **Files:**
 - Create: `plugins/dsh-vyra-agent-team/lib/tools/member.js`
@@ -985,6 +1183,15 @@ assert.deepEqual(whoAnswers({ leadId: 'a_lead', agents: {} }, []), ['a_lead'])
 
 ### Task 21: 工具注册与作用域隔离
 
+**参考**：
+
+| 路径 | 看什么 |
+|---|---|
+| `[AT]` `lib/capabilities.js:84-87` | member 的 `restrict({ deny: <lead 专属工具名> })` |
+| `[AT]` `lib/tool-names.js:2-12` | 工具名登记与可见性分组 |
+| `[DSB]` `src/host/tools.js:1836-1946` | **共享定义 + 按 scope 注册**（Lead 与 Member 各注册自己那份） |
+| `[DSB]` `src/host/tools.js:2290-2308` | `ctx.tools.guard(...)` 在**执行层**再兜一次底 |
+
 **Files:**
 - Create: `plugins/dsh-vyra-agent-team/lib/tools/index.js`
 - Modify: `plugins/dsh-vyra-agent-team/lib/members/materialize.js`（在 `setup` 里注册成员工具，并对 Lead 会话注册 Lead 工具）
@@ -1005,6 +1212,15 @@ assert.deepEqual(whoAnswers({ leadId: 'a_lead', agents: {} }, []), ['a_lead'])
 - [ ] **Step 5: 提交** `feat(agent-team): scoped tool registration`
 
 ### Task 22: 客户端徽标纯函数
+
+**参考**：
+
+| 路径 | 看什么 |
+|---|---|
+| `[AT]` `lib/client/ActivityPanel.js:124-139` | `memberStateLabel` 的**短路顺序原文**（本任务逐条照抄顺序） |
+| `[AT]` `lib/client/ActivityPanel.js:107-113` | `taskTone` 配色键 |
+| `[AT]` `lib/state.js:1209-1226` | 视觉状态与持久状态的分层 |
+| `[RPT-AT]` §9.1 | 徽标清单与"必须优先用活体 activity"的纪律 |
 
 **Files:**
 - Create: `plugins/dsh-vyra-agent-team/lib/client/badges.js`
@@ -1034,6 +1250,14 @@ assert.equal(taskBadge({ status: 'in_progress' }).id, 'running')
 
 ### Task 23: 客户端数据通道
 
+**参考**：
+
+| 路径 | 看什么 |
+|---|---|
+| `[AT]` `lib/client/activity-monitor.js:170-307` | **拉取循环原文**：ETag 条件请求、304 短路、`stillPublished()` 守卫、热/冷档位自适应 |
+| `[AM]` `client.js:1276-1342` | 反面教材：只有"操作后重载 + 窗口聚焦重载"，没有轮询（**这就是我们要补的缺口**） |
+| `[RPT-AT]` §6.2 | 拉取循环的六条行为 |
+
 **Files:**
 - Create: `plugins/dsh-vyra-agent-team/lib/client/data.js`
 - Test: `plugins/dsh-vyra-agent-team/test/client-data.test.mjs`
@@ -1054,6 +1278,16 @@ assert.equal(taskBadge({ status: 'in_progress' }).id, 'running')
 - [ ] **Step 5: 提交** `feat(agent-team): client polling with etag guard`
 
 ### Task 24: 客户端面板
+
+**参考**：
+
+| 路径 | 看什么 |
+|---|---|
+| `[AM]` `client.js`（`__ModuleLoader__.load` 段 + `apply(ctx)` 的 slot 注册） | 客户端 bundle 的形状与 slot 注册写法 |
+| `[AM]` `client.js:834-885` | `AgentCard` 的两类卡片差异（系统预设 vs 自建） |
+| `[AM]` `test/client.test.mjs` | **测试用的 `__ModuleLoader__` stub**（本任务的测试直接照它搭） |
+| `[AT]` `lib/client/ActivityPanel.js:46-55, 503-508` | 面板三形态与尺寸持久化（P1 用） |
+| `[RPT-AM]` §6 | agent-manager 面板的四个明显不足（我们要避开） |
 
 **Files:**
 - Create: `plugins/dsh-vyra-agent-team/lib/client/panel.js`
@@ -1081,6 +1315,14 @@ assert.equal(taskBadge({ status: 'in_progress' }).id, 'running')
 # 阶段 F：收口
 
 ### Task 25: 打包、README、A 系列验收
+
+**参考**：
+
+| 路径 | 看什么 |
+|---|---|
+| `[AT]` `README_ZH.md` / `[DSB]` `README.md` | 安装段、能力表、已知限制的写法 |
+| `[AM]` `package.json` | `exports` / `files` / `dsh` 三个字段的完整形状 |
+| `[AT]` `lib/index.js:202-257` | `halt` 路由的 `sessionId + teamId` 双校验（P2 恢复用） |
 
 **Files:**
 - Create: `plugins/dsh-vyra-agent-team/README.md`
@@ -1115,6 +1357,8 @@ git commit -m "feat(agent-team): P0 complete"
 
 ## 自审记录
 
-- **规格覆盖**：§3（Task 2–6）、§4（Task 10、11）、§5（Task 12）、§6（Task 13）、§7（Task 7、14）、§8（Task 8、15）、§9（Task 19–21）、§10（Task 16、17、22–24）、§11 P0（全部）、§12（Task 3、17、19 的失败分支）、§13（Task 2、3）、§14（每个任务的测试步）。**规格 §11.1 的 T-1~T-6 是阶段 A。**
+- **参考覆盖**：26 个任务全部带「参考」表，指向 `[DSB]` / `[AT]` / `[AM]` / `[XIANYU]` / `[WX]` 的具体文件:行号，或 `[RPT-*]` 的对应小节。执行者不必自己找"这段设计是哪来的"。
+- **规格覆盖**：§3（Task 2–6）、§4（Task 10、11）、§5（Task 12）、§6（Task 13）、§7（Task 7、14）、§8（Task 8、15）、§9（Task 19–21）、§10（Task 16、17、22–24）、§11 P0（全部）、§12（Task 3、17、19 的失败分支）、§13（Task 2、3）、§14（每个任务的测试步）。规格 §11.1 的 T-1~T-6 是阶段 A。
 - **未覆盖的规格条目**：P1/P2/P3 的内容（关系图、staging、重启对账、多层级）**不在本计划**——它们是下一份计划。
 - **Review Focus 落点**：#1 → Task 4（重名）+ Task 8（名字解析）+ Task 9（deny 过滤）+ Task 10（空 persona）；#2 → Task 12；#3 → Task 14；#4 → Task 5；#5 → Task 6、19。
+- **复制纪律**：`[AT]` 的 `harness-compat.js` 一行都不抄；`[AT]` 的 `sanitizeKey` 不抄（Task 4 已注明理由）；`[DSB]` 的 `parts.js` / `groups.js` / 千行 `switch` 不抄。
