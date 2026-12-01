@@ -94,9 +94,10 @@
   --wl-shadow-sm: 0 1px 2px color-mix(in srgb, var(--dsw-alias-label-primary) 8%, transparent);
   --wl-shadow-md: 0 4px 12px color-mix(in srgb, var(--dsw-alias-label-primary) 10%, transparent);
 
-  --wl-radius-sm: 6px;   /* WeFlow --sns-border-radius-sm */
+  --wl-radius-sm: 6px;   /* WeFlow --sns-border-radius-sm；图标按钮也是这一档 */
   --wl-radius-md: 8px;   /* WeFlow --sns-border-radius-md */
   --wl-radius-lg: 12px;  /* WeFlow --border-radius：卡片就用这一档 */
+  --wl-radius-nav: 10px; /* WeFlow 导航项的真实圆角（CDP 读到的 computedStyle） */
 
   /* 图表与标签用的六个色相：从品牌色 + 三个状态色派生，再用色相旋转拉开距离。
    * 不写字面色值——主题换色时它们跟着变。 */
@@ -234,9 +235,10 @@
    * 左右内边距收到 8px、字号 13px，普通 1366 宽的窗口也放得下不换行。 */
   padding: 0 8px;
   border: 0;
-  /* 上一版写成 `8px` —— `` 里必须是变量名，这种写法整条声明失效，
-   * 圆角一直是 0。宿主只给主题**颜色**令牌，圆角要用字面值。 */
-  border-radius: 8px;
+  /* 圆角 **10px**：WeFlow 导航项的真实 computedStyle（CDP 抓的，12 个页面一致）。
+   * 之前是 8px——那是我按「看起来差不多」估的。宿主只给主题**颜色**令牌，
+   * 圆角要用字面值。 */
+  border-radius: var(--wl-radius-nav);
   background: transparent;
   color: var(--dsw-alias-label-secondary);
   font: inherit;
@@ -9038,4 +9040,77 @@ button.wl-foot-cal-cell:focus-visible {
   border-color: var(--wl-primary);
   background: var(--wl-primary-softer);
   color: var(--wl-primary);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+ * 逐项对齐：WeFlow 的**实测尺寸**
+ *
+ * 下面每一条的数值都不是估的。来源：把 WeFlow 自己（Electron）用
+ * `--remote-debugging-port=9222` 启动，通过 CDP `Runtime.evaluate` 读 `getComputedStyle`
+ * 与 `getBoundingClientRect`，12 个页面各采一遍。原始数据在
+ * `.tasks/clone-weflow/raw.json`（变量与卡片）与 `detail.json`（行 / 头像 / 列）。
+ *
+ *   侧栏              200px 宽
+ *   列表列            260px 宽
+ *   会话行            252 × 73，内边距 12px 16px，**无圆角**
+ *   会话头像          32 × 32，圆角 8px
+ *   导航项            圆角 10px，高 36（padding 9px + 字号 14）
+ *   卡片圆角          12px
+ *   图标按钮          圆角 6px
+ *   根字号            14px
+ *
+ * 「无圆角」这一条很容易被当成疏忽——它不是。WeFlow 的会话行是一整条通栏的横带，
+ * 悬停时整条变色；只有**卡片**才有圆角。我们之前给每行加 8px 圆角，看着就像一堆小卡片，
+ * 与它不是一个东西。
+ * ═══════════════════════════════════════════════════════════════════════ */
+
+/* —— 会话行：通栏横带，不是小卡片 —— */
+.wl-row {
+  border-radius: 0;
+  transition: background-color 0.12s ease;
+}
+
+.wl-row:hover {
+  background: var(--wl-hover);
+}
+
+/* 行的内边距：WeFlow 是 12px 16px（上下 / 左右）。 */
+.wl-row .wl-conv {
+  padding: 12px 16px;
+}
+
+/* 会话列表那一列：260px。WeFlow 用固定宽度，不随窗口伸缩——
+ * 伸缩会让名字长度影响列宽，滚动时整列在跳。 */
+.wl-conv-list,
+.wl-conv-pane {
+  flex: 0 0 260px;
+  width: 260px;
+}
+
+/* —— 会话头像：32px、圆角 8px —— */
+.wl-avatar[data-shape='rounded'] {
+  border-radius: var(--wl-radius-md);
+}
+
+/* —— 图标按钮：圆角 6px（WeFlow 那一排图标的真实圆角） —— */
+.wl-page-icon,
+.wl-chat-head-btn {
+  border-radius: var(--wl-radius-sm);
+}
+
+/* —— 根字号：WeFlow 是 14px（我们之前跟着宿主的 13px，略小） —— */
+.wl-root {
+  font-size: 14px;
+}
+
+/* 导航项的字号也跟 14px（WeFlow 侧栏是 14px）。 */
+.wl-nav-item {
+  font-size: 14px;
+}
+
+/* 11 项挤一行时，14px 比 13px 宽约 8%。窄窗口下退回 13px，免得换行。 */
+@media (max-width: 1280px) {
+  .wl-nav-item {
+    font-size: 13px;
+  }
 }
