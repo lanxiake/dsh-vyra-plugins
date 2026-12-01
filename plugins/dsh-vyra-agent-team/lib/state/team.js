@@ -1,0 +1,558 @@
+/**
+ * 团队名册（`teams/<teamId>.json`）的读写、迁移与写入门禁。
+ *
+ * 一个团队 = 一个 JSON 文件：名册（`agents`）与任务表（`tasks`）都在里面，任何一处
+ * 变化都整份重写。这份文件是**整个插件的状态真相**：读错一次，调度器就按错的名册
+ * 派活；写错一次，用户的任务记录就没了。所以本模块的三条纪律都不是可选项：
+ *
+ * ## 1. 写之前必须仍然持有写权（{@link writeTeam}）
+ *
+ * `acquire()` 返回的 `readOnly: true` 只是调用那一刻的一个返回值。之后另一个 DSH
+ * 窗口可能已经接管、本窗口自己也可能已经退让。若写的时候只凭「启动时抢到过」就写，
+ * 两个窗口照样互相覆盖。所以**每个写点**（本模块只此一个）在落盘前都重新问一次
+ * {@link isHeld}，不是就抛 `code: 'read-only'`。
+ *
+ * ## 2. 读到坏 JSON 先重读，不要一次就转只读（{@link readTeam}）
+ *
+ * 规格 §13 的实测：Windows 上目标被任何句柄打开着时 `rename` 会 `EPERM`，所以正常
+ * 负载下写会频繁退到**降级覆写**，而降级覆写会撕裂 —— 并发读者读到半截 JSON 是
+ * **正常工况**，不是数据损坏。一次 `broken-json` 就备份 + 锁成只读，会把一次正常的
+ * 并发写变成「团队被锁死」。正确语义：重读 {@link BROKEN_JSON_RETRIES} 次 ×
+ * {@link BROKEN_JSON_RETRY_DELAY_MS}，仍坏才备份 + 抛错（由上层降级为只读）。
+ *
+ * ## 3. 进程内串行 ≠ 跨进程锁
+ *
+ * {@link withTeamLock} 是**本进程内**按 `root\0teamId` 串行的 async 队列：它防的是
+ * 「同一进程里两次并发把同一个团队读-改-写、后写的盖掉先写的」。它**看不见**另一个
+ * DSH 窗口 —— 那一道由 `lock.js` 的单写者锁负责，本模块通过 {@link writeTeam} 里的
+ * `isHeld` 门禁接入。两者是不同的东西，不能互相替代：没有 `withTeamLock`，一个进程
+ * 自己就能踩自己；没有 `isHeld`，两个进程会互相踩。
+ *
+ * 名字的比较用 `toLowerCase()` 之后全等（{@link addAgent}），**不用**「折叠成驼峰」
+ * 一类的 key 化处理：那会让 `Alice` 和 `alice` 撞成同一个身份，而用户在群里 `@` 的是
+ * 名字，两个名字必须能指向两个人。
+ *
+ * @module dsh-vyra-agent-team/state/team
+ */
+import { mkdir, readdir } from 'node:fs/promises'
+import { join } from 'node:path'
+
+import { MAX_AGENTS_PER_TEAM, TASK_STATUS } from '../constants.js'
+import { AGENT_ID_PREFIX, isValidId, newAgentId, newTaskId, TASK_ID_PREFIX, TEAM_ID_PREFIX } from '../ids.js'
+import { createKeyedQueue } from '../keyed-queue.js'
+import { backupBroken, readJsonOr, writeFileAtomic } from './atomic.js'
+import { isHeld } from './lock.js'
+import { teamPath } from './paths.js'
+
+/**
+ * 当前名册格式的版本号（规格 §3.2 `schemaVersion`）。
+ *
+ * 只在**结构**变化时 +1，而不是在加字段时：{@link migrateTeam} 的迁移链按它挑选要跑的
+ * 步骤，认不出来的值必须报错而不是猜。
+ */
+export const SCHEMA_VERSION = 1
+
+/**
+ * 读到 `broken-json` 之后的重读次数（不含第一次读）。
+ *
+ * 3 × 20ms ≈ 60ms：够覆盖一次降级覆写撕开的窗口（覆写是毫秒级），又短到不会让一次
+ * 面板轮询（规格 §10.4 是 1s / 5s）看起来卡住。
+ */
+export const BROKEN_JSON_RETRIES = 3
+
+/**
+ * 两次重读之间的退避。见 {@link BROKEN_JSON_RETRIES}。
+ */
+export const BROKEN_JSON_RETRY_DELAY_MS = 20
+
+/** 群聊模式（规格 §3.2 `mode`）。MVP 只有这一种。 */
+export const TEAM_MODES = Object.freeze(['admin'])
+
+/** 团队所处的阶段（规格 §3.2 `phase`）。 */
+export const TEAM_PHASES = Object.freeze(['staged', 'running', 'halted'])
+
+/** 计划审阅状态（规格 §3.2 `planReview`）。 */
+export const PLAN_REVIEW_STATES = Object.freeze(['awaiting_review', 'awaiting_feedback'])
+
+/** 这个模块产出的错误的 `code`，集中在这里，免得调用方比较字符串时拼错。 */
+export const TEAM_NOT_FOUND = 'team-not-found'
+export const READ_ONLY = 'read-only'
+export const UNSAFE_ID = 'unsafe-id'
+
+/**
+ * 把错误码写进错误对象。
+ *
+ * 调用方靠 `code` 分支（不存在 → 报错给用户；坏 JSON → 转只读；只读 → 拒绝写入），
+ * 所以这些码和 `atomic.js` 的 `broken-json`、`lock.js` 的只有 `ESRCH` 一样，是**契约**
+ * 而不是调试信息。
+ *
+ * @param {Error} error - 要装饰的错误。
+ * @param {string} code - 错误码。
+ * @param {Record<string, unknown>} [extra] - 附加字段（`path`、`reason` 等）。
+ * @returns {Error} 同一个错误对象。
+ */
+function withCode(error, code, extra) {
+  return Object.assign(error, { code }, extra)
+}
+
+/** 等 `ms`。独立出来，重读的退避才能在测试里被接缝替换掉。 */
+const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms) })
+
+/**
+ * 进程内按团队串行的队列，整个插件共用一条。
+ *
+ * 与调度器的「单成员串行」（规格 §7.2 的 `serializeMember`）是**同一套实现**
+ * （`lib/keyed-queue.js`），只是 key 不同：那里是「团队 + 成员」，这里是「团队」。
+ * 两条队列各自串行、互不阻塞，因为粒度不同 —— 派单事务按成员串行，名册读-改-写按
+ * 团队串行。
+ */
+const teamQueue = createKeyedQueue()
+
+/**
+ * {@link withTeamLock} 的 key：团队文件在哪个目录下 + 团队 id。
+ *
+ * `\0` 分隔是必要的：`root` 以 `/` 或 `\` 结尾时，`root + teamId` 会和另一个目录下的
+ * 同名团队拼出同一个字符串（`a/` + `t_1` 与 `a` + `/t_1`），两个无关团队就被错误地
+ * 串行在一起（或更糟：以为串行却没有）。`\0` 不可能出现在路径或 id 里。
+ *
+ * @param {string} root - 数据根目录。
+ * @param {string} teamId - 团队 id。
+ * @returns {string} 队列 key。
+ */
+export function teamLockKey(root, teamId) {
+  return `${root}\0${teamId}`
+}
+
+/**
+ * 在本进程内按团队串行地执行 `fn`。
+ *
+ * 这是**进程内**的串行队列，不是跨进程锁 —— 另一个 DSH 窗口不在这个队列里，它由
+ * `lock.js` 的单写者锁 + {@link writeTeam} 的 `isHeld` 门禁负责。两者一起才构成
+ * 「同一份名册不被并发覆盖」。
+ *
+ * `fn` 抛错只影响它自己那次调用；后面的任务照常执行（队列的 promise 通道用的是 gate，
+ * 见 `lib/keyed-queue.js`）。
+ *
+ * **不要在 `fn` 里 `await` 投递/物化这类几百毫秒的活**（规格 §7.3）：锁住整个团队会
+ * 阻塞该团队所有 status 边。锁内只读、判、落盘。
+ *
+ * @template T
+ * @param {string} key - {@link teamLockKey} 的返回值。
+ * @param {() => Promise<T> | T} fn - 要串行执行的操作。
+ * @returns {Promise<T>} `fn` 的返回值（或它抛出的错误）。
+ */
+export function withTeamLock(key, fn) {
+  return teamQueue.run(key, fn)
+}
+
+/**
+ * 迁移链：把旧版的原始对象升到 {@link SCHEMA_VERSION}。
+ *
+ * 每一步接收前一版的对象、返回后一版的对象。**目前只有一步 identity**（版本 0 → 1 的
+ * 结构没有变化，只是补上 `schemaVersion` 字段），保留这个数组是因为下一版要加迁移时
+ * 应该往里**追加**一步，而不是在 `migrateTeam` 里加 if。
+ *
+ * @type {ReadonlyArray<(raw: Record<string, unknown>) => Record<string, unknown>>}
+ */
+const MIGRATIONS = Object.freeze([
+  // 0 → 1：identity。v0 的文件没有 schemaVersion，字段形状与 v1 相同。
+  (raw) => ({ ...raw }),
+])
+
+/**
+ * 把磁盘上的原始对象迁移到当前版本，**不丢字段**。
+ *
+ * 原则：
+ * - 未知字段原样保留。用户可能手工补过字段，或者这是更新的插件写下的文件被更旧的
+ *   插件读到 —— 丢掉它们意味着下一次写盘就把它们永久抹掉。
+ * - `schemaVersion` 缺失按 0 处理（这是 `SCHEMA_VERSION` 引入前的文件）。
+ * - **版本高于本插件认识的，报错**。那时的字段语义我们不知道，猜一个结构比拒绝更危险。
+ * - 迁移步骤只增字段、不改已有字段的语义；它们不改输入对象（浅拷贝后再改）。
+ *
+ * @param {unknown} raw - `JSON.parse` 的结果。
+ * @returns {Record<string, unknown>} 迁移后的对象（新对象，不是 `raw` 本身）。
+ * @throws `raw` 不是普通对象，或 `schemaVersion` 不合法 / 高于 {@link SCHEMA_VERSION} 时。
+ */
+export function migrateTeam(raw) {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw withCode(new Error(`团队数据必须是 JSON 对象，收到 ${Array.isArray(raw) ? 'array' : typeof raw}`), 'invalid-team')
+  }
+  const rawVersion = raw.schemaVersion ?? 0
+  if (typeof rawVersion !== 'number' || !Number.isInteger(rawVersion) || rawVersion < 0) {
+    throw withCode(new Error(`团队的 schemaVersion 不合法：${JSON.stringify(raw.schemaVersion)}`), 'invalid-team')
+  }
+  if (rawVersion > SCHEMA_VERSION) {
+    throw withCode(
+      new Error(`团队数据的 schemaVersion 是 ${rawVersion}，高于本插件认识的 ${SCHEMA_VERSION}；请升级插件`),
+      'schema-too-new',
+      { schemaVersion: rawVersion },
+    )
+  }
+  let migrated = { ...raw }
+  // 缺失的 0 也要跑 0 → 1，否则 v0 文件不会得到任何补充；先把它显式补成 0。
+  let version = rawVersion
+  while (version < SCHEMA_VERSION) {
+    migrated = MIGRATIONS[version](migrated)
+    version += 1
+  }
+  migrated.schemaVersion = version
+  return migrated
+}
+
+/**
+ * 一个新的空团队（规格 §3.2 的全部字段，缺一不可）。
+ *
+ * 名册与任务表都是**空对象**，lead 由调用方随后用 {@link addAgent} 加入 —— 这样
+ * 「leadId 指向一个不存在的 Agent」不可能从构造函数里产生。
+ *
+ * @param {object} init - 团队的身份。
+ * @param {string} init.id - 团队 id（`t_<8hex>`）。
+ * @param {string} init.name - 团队名（展示用，可重名）。
+ * @param {string} init.leadId - lead 的 Agent id。
+ * @param {string} init.workspaceId - 团队工作区 id。
+ * @param {number} [init.createdAt] - 创建时间戳（毫秒），默认现在。
+ * @returns {Record<string, unknown>} 空团队。
+ */
+export function emptyTeam({ id, name, leadId, workspaceId, createdAt = Date.now() }) {
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    id,
+    name,
+    createdAt,
+    workspaceId,
+    leadId,
+    mode: 'admin',
+    phase: 'staged',
+    planReview: null,
+    agents: {},
+    tasks: {},
+    halted: false,
+    haltReason: null,
+  }
+}
+
+/**
+ * 一条新的 Agent 记录（规格 §3.2 的 `agents[*]`）。
+ *
+ * 默认值是「刚加进名册、还没物化」：`status: 'idle'`、`sessionId: null`、
+ * `runtimeSetup: null`。这与规格 §6.1 的「`live === undefined` 也算可用」一致 —— 没有
+ * 会话的成员仍然可以被派单，派单本身就是冷恢复。
+ *
+ * @param {object} init - 成员定义。
+ * @param {string} init.id - Agent id（`a_<8hex>`）。
+ * @param {string} init.name - 展示名（团队内大小写不敏感唯一）。
+ * @param {string} [init.role] - 角色。
+ * @param {boolean} [init.isLead] - 是否队长。
+ * @param {string} [init.persona] - 人格。
+ * @param {{ provider?: string, model?: string } | null} [init.model] - 模型。
+ * @param {string | null} [init.reasoningEffort] - 推理强度。
+ * @param {string[]} [init.capabilities] - 能力 id 列表。
+ * @param {string[]} [init.denyTools] - 明确屏蔽的全局工具名。
+ * @param {string[]} [init.skills] - 挂载的技能。
+ * @param {number} [init.createdAt] - 加入时间，默认现在。
+ * @returns {Record<string, unknown>} Agent 记录。
+ */
+export function newAgent(init) {
+  return {
+    id: init.id,
+    name: init.name,
+    role: init.role ?? '',
+    isLead: init.isLead === true,
+    persona: init.persona ?? '',
+    model: init.model ?? null,
+    reasoningEffort: init.reasoningEffort ?? null,
+    capabilities: [...(init.capabilities ?? [])],
+    denyTools: [...(init.denyTools ?? [])],
+    skills: [...(init.skills ?? [])],
+    status: 'idle',
+    stopping: false,
+    spawnError: null,
+    sessionId: null,
+    segments: [],
+    runtimeSetup: null,
+    createdAt: init.createdAt ?? Date.now(),
+  }
+}
+
+/**
+ * 一条新的任务记录（规格 §3.2 的 `tasks[*]`）。
+ *
+ * 新任务一定是 `pending`、`attempt: 0`、`attemptId: null`：代数从 0 起，第一次派单由
+ * 调度器把它推到 1 并写入令牌（规格 §7.3）。
+ *
+ * @param {object} init - 任务定义。
+ * @param {string} init.id - 任务 id（`k_<8hex>`）。
+ * @param {string} [init.subject] - 标题。
+ * @param {string} [init.description] - 描述。
+ * @param {string | null} [init.assignee] - 指定执行者；`null` = 谁有空谁领。
+ * @param {string[]} [init.dependencies] - 前置任务 id。
+ * @param {string | null} [init.parentTaskId] - 父任务（P0 恒为 `null`）。
+ * @param {number} [init.createdAt] - 创建时间，默认现在。
+ * @returns {Record<string, unknown>} 任务记录。
+ */
+export function newTask(init) {
+  const now = init.createdAt ?? Date.now()
+  return {
+    id: init.id,
+    parentTaskId: init.parentTaskId ?? null,
+    subject: init.subject ?? '',
+    description: init.description ?? '',
+    status: 'pending',
+    assignee: init.assignee ?? null,
+    dependencies: [...(init.dependencies ?? [])],
+    attempt: 0,
+    attemptId: null,
+    handoffId: null,
+    reassigning: false,
+    result: null,
+    failure: null,
+    createdAt: now,
+    updatedAt: now,
+  }
+}
+
+/**
+ * 读一个团队并迁移到当前版本。
+ *
+ * 三种结局泾渭分明，因为它们对应三种完全不同的用户可见行为：
+ *
+ * | 情况 | 结果 |
+ * |---|---|
+ * | 文件不存在 | 抛 `code: 'team-not-found'`（列表里可能还留着它，说明被手工删了） |
+ * | 读得到、能解析 | 返回迁移后的团队 |
+ * | 一直读到坏 JSON | 备份成 `.broken-<ts>`，抛 `code: 'broken-json'`（上层转只读） |
+ *
+ * 坏 JSON 先**重读**：见模块注释纪律 2。重读之间退避
+ * {@link BROKEN_JSON_RETRY_DELAY_MS}；只有全部重读都失败才备份与抛错。备份走
+ * `atomic.js` 的 {@link backupBroken}（复制，原件留着），这样用户还能看到坏文件、修它。
+ *
+ * @param {string} root - 数据根目录。
+ * @param {string} teamId - 团队 id。
+ * @param {object} [options] - 测试接缝。
+ * @param {(ms: number) => Promise<unknown>} [options.delay] - 重读之间的等待，默认真定时器。
+ * @param {number} [options.retries] - 重读次数，默认 {@link BROKEN_JSON_RETRIES}。
+ * @returns {Promise<Record<string, unknown>>} 迁移后的团队。
+ */
+export async function readTeam(root, teamId, options = {}) {
+  const path = teamPath(root, teamId)
+  const delay = options.delay ?? sleep
+  const retries = options.retries ?? BROKEN_JSON_RETRIES
+  const missing = new Error(`团队不存在：${JSON.stringify(teamId)}`)
+  withCode(missing, TEAM_NOT_FOUND, { path })
+
+  for (let attempt = 0; ; attempt += 1) {
+    let raw
+    try {
+      raw = await readJsonOr(path, missing)
+    } catch (error) {
+      if (error?.code !== 'broken-json') throw error
+      if (attempt < retries) {
+        await delay(BROKEN_JSON_RETRY_DELAY_MS)
+        continue
+      }
+      // 备份失败不掩盖真正的错误：坏 JSON 本身才是用户要处理的东西。
+      const backup = await backupBroken(path).catch(() => undefined)
+      throw withCode(error, 'broken-json', { path, backup, attempts: attempt + 1 })
+    }
+    // `readJsonOr` 的 fallback 原样返回，所以 `missing` 对象从这条路径出来 —— 用它把
+    // 「团队不存在」与「读到了 team-not-found 字样的错误」分开。
+    if (raw === missing) throw missing
+    return migrateTeam(raw)
+  }
+}
+
+/**
+ * 写一个团队；写之前必须仍然持有写权。
+ *
+ * 唯一的写点，也是唯一的门禁：`isHeld(root)` 为假就抛 `code: 'read-only'`。这道门
+ * 是**必须**的 —— `acquire()` 只是一个快照，本次运行开始时抢到过写权，不代表现在还是
+ * 写者（另一个窗口可能接管了）。只读窗口若仍落盘，两个窗口就会互相覆盖用户的任务。
+ *
+ * 传入的 `team` 不会被就地修改：`migrateTeam` 与 `JSON.stringify` 都作用在拷贝上。
+ * 落盘时补 `schemaVersion`，并拒绝任何缺 `id` 的对象 —— 写一个没有 id 的名册，
+ * 下次 `readTeam` 也无从判断它是谁。
+ *
+ * @param {string} root - 数据根目录。
+ * @param {string} teamId - 团队 id（与 `team.id` 不一致时抛错）。
+ * @param {Record<string, unknown>} team - 要写的团队。
+ * @returns {Promise<void>} 落盘完成。
+ */
+export async function writeTeam(root, teamId, team) {
+  if (team === null || typeof team !== 'object' || Array.isArray(team)) {
+    throw withCode(new TypeError('writeTeam 的 team 必须是对象'), 'invalid-team')
+  }
+  if (team.id !== undefined && team.id !== teamId) {
+    throw withCode(new Error(`团队 id 不一致：参数是 ${JSON.stringify(teamId)}，数据里是 ${JSON.stringify(team.id)}`), 'id-mismatch')
+  }
+  if (!isValidId(teamId, TEAM_ID_PREFIX)) {
+    throw withCode(new TypeError(`团队 id 形状不合法：${JSON.stringify(teamId)}`), UNSAFE_ID)
+  }
+  const path = teamPath(root, teamId)
+
+  const held = await isHeld(root)
+  if (!held) {
+    throw withCode(
+      new Error(`本窗口没有写权，拒绝写团队 ${JSON.stringify(teamId)}（另一个 DSH 窗口持有写权）`),
+      READ_ONLY,
+      { path },
+    )
+  }
+
+  const payload = { ...migrateTeam(team), id: teamId, name: team.name }
+  // 父目录只在真的要写的时候建：`teams/` 不存在时上面的 `isHeld` 已经决定了结果，
+  // 不该由一次失败的写留下一串空目录。
+  await mkdir(join(path, '..'), { recursive: true })
+  await writeFileAtomic(path, `${JSON.stringify(payload, null, 2)}\n`)
+}
+
+/**
+ * 列出数据目录下的全部团队摘要，按创建时间升序。
+ *
+ * 摘要只够画一个团队列表；要名册/任务就 {@link readTeam}。单个文件读不出来**不影响
+ * 其余团队** —— 它被跳过并计数：一个坏文件不该让整个列表消失，而「静默跳过」会让用户
+ * 以为团队丢了，所以数量由调用方决定怎么展示。
+ *
+ * 解析失败**不**在这里备份或抛错（只读浏览不该产生副作用），也不做重读退避：列表是
+ * 背景操作，用户随时可以再刷一次。
+ *
+ * @param {string} root - 数据根目录。
+ * @returns {Promise<Array<{ id: string, name: string, createdAt: number | null, phase: string | null }>>}
+ *   团队摘要；目录不存在时是空数组。
+ */
+export async function listTeams(root) {
+  const dir = join(root, 'teams')
+  let names
+  try {
+    names = await readdir(dir)
+  } catch (error) {
+    if (error?.code === 'ENOENT') return []
+    throw error
+  }
+  const summaries = []
+  for (const name of names) {
+    if (!name.endsWith('.json')) continue
+    const teamId = name.slice(0, -'.json'.length)
+    // 只认能作为团队 id 的文件名：`teams/` 里可能有人手工放了别的东西。
+    if (!isValidId(teamId, TEAM_ID_PREFIX)) continue
+    let raw
+    try {
+      raw = await readJsonOr(teamPath(root, teamId), undefined)
+    } catch {
+      continue
+    }
+    if (raw === undefined) continue
+    let team
+    try {
+      team = migrateTeam(raw)
+    } catch {
+      continue
+    }
+    summaries.push({
+      id: teamId,
+      name: typeof team.name === 'string' ? team.name : '',
+      createdAt: typeof team.createdAt === 'number' ? team.createdAt : null,
+      phase: typeof team.phase === 'string' ? team.phase : null,
+    })
+  }
+  summaries.sort((left, right) => (left.createdAt ?? 0) - (right.createdAt ?? 0) || left.id.localeCompare(right.id))
+  return summaries
+}
+
+/**
+ * 名字是否已经被名册里某个**活着的** Agent 占用。
+ *
+ * 比较方式是 `toLowerCase()` 之后全等 —— 即**大小写不敏感**，这是产品要求：群里
+ * `@alice` 和 `@Alice` 若指向两个不同的人，用户永远分不清；`@` 解析（规格 §8.3）也
+ * 需要名字能当唯一标识。
+ *
+ * 已离队（`status === 'removed'`）的 Agent 不占名字：它不再出现在群里，用户加一个
+ * 同名的新人是合理操作。
+ *
+ * 导出的原因是它同时是 {@link addAgent} 的判据与 UI 预校验要用的同一个函数；测试断言的
+ * 是它的返回值，**不在测试里重抄一遍比较逻辑**。
+ *
+ * @param {Record<string, unknown>} team - 团队。
+ * @param {string} name - 待检查的名字。
+ * @param {string} [exceptId] - 排除的 Agent id（改名时把自己排除掉）。
+ * @returns {boolean} 已被占用时 true。
+ */
+export function isNameTaken(team, name, exceptId) {
+  if (typeof name !== 'string' || name.trim() === '') return false
+  const wanted = name.toLowerCase()
+  for (const agent of Object.values(team.agents ?? {})) {
+    if (agent === null || typeof agent !== 'object') continue
+    if (agent.id === exceptId) continue
+    if (agent.status === 'removed') continue
+    if (typeof agent.name === 'string' && agent.name.toLowerCase() === wanted) return true
+  }
+  return false
+}
+
+/**
+ * 往名册里加一个 Agent；重名与超员都返回**结果对象**而不是抛错。
+ *
+ * 返回 `{ ok: false, reason }` 而不是抛异常，是因为调用方是需要把结果告诉模型的工具
+ * （「这个名字已经有人用了，换一个」），那是一次正常的业务拒绝，不是一个故障。
+ * `reason` 的取值：
+ *
+ * | reason | 含义 |
+ * |---|---|
+ * | `name-taken` | 名字已被占用（**大小写不敏感**） |
+ * | `team-full` | 名册已到 {@link MAX_AGENTS_PER_TEAM} |
+ * | `invalid-name` | 名字为空或不是字符串 |
+ * | `invalid-id` | 给的 id 形状不对，或该 id 已在名册里 |
+ *
+ * 成功时 `agent` 是**已经加好**的那条记录（与 `team.agents[id]` 是同一个对象）。本函数
+ * 只改内存里的 `team`，落盘仍由 {@link writeTeam} 负责 —— 于是「先判重名、再落盘」
+ * 这两步能被 {@link withTeamLock} 圈在一起。
+ *
+ * @param {Record<string, unknown>} team - 团队（会被就地修改）。
+ * @param {object} spec - 成员定义，见 {@link newAgent}；`id` 省略时自动生成。
+ * @returns {{ ok: true, agent: Record<string, unknown> } | { ok: false, reason: string }}
+ */
+export function addAgent(team, spec) {
+  const name = spec?.name
+  if (typeof name !== 'string' || name.trim() === '') return { ok: false, reason: 'invalid-name' }
+  const id = spec.id ?? newAgentId()
+  if (!isValidId(id, AGENT_ID_PREFIX)) return { ok: false, reason: 'invalid-id' }
+  team.agents ??= {}
+  if (team.agents[id] !== undefined) return { ok: false, reason: 'invalid-id' }
+  if (isNameTaken(team, name)) return { ok: false, reason: 'name-taken' }
+  if (Object.keys(team.agents).length >= MAX_AGENTS_PER_TEAM) return { ok: false, reason: 'team-full' }
+  const agent = newAgent({ ...spec, id, name })
+  team.agents[id] = agent
+  return { ok: true, agent }
+}
+
+/**
+ * 往任务表里加一个任务；与 {@link addAgent} 同一套「结果对象」约定。
+ *
+ * 依赖必须指向**已存在**的任务：一个指向未知 id 的依赖永远不是 `completed`，该任务
+ * 就永远 `blocked`（规格 §6.2 的视觉派生），而且用户看不出为什么。
+ *
+ * | reason | 含义 |
+ * |---|---|
+ * | `invalid-id` | 给的 id 形状不对，或已在任务表里 |
+ * | `unknown-dependency` | `dependencies` 里有任务表里没有的 id |
+ *
+ * 任务状态用 {@link TASK_STATUS} 校验新记录的形状（它是常量表的唯一消费者）；越界写作
+ * 由调度器的状态机负责，本模块不越俎代庖。
+ *
+ * @param {Record<string, unknown>} team - 团队（会被就地修改）。
+ * @param {object} spec - 任务定义，见 {@link newTask}；`id` 省略时自动生成。
+ * @returns {{ ok: true, task: Record<string, unknown> } | { ok: false, reason: string }}
+ */
+export function addTask(team, spec) {
+  const id = spec?.id ?? newTaskId()
+  if (!isValidId(id, TASK_ID_PREFIX)) return { ok: false, reason: 'invalid-id' }
+  team.tasks ??= {}
+  if (team.tasks[id] !== undefined) return { ok: false, reason: 'invalid-id' }
+  const dependencies = spec.dependencies ?? []
+  if (dependencies.some((dependency) => team.tasks[dependency] === undefined)) {
+    return { ok: false, reason: 'unknown-dependency' }
+  }
+  const task = newTask({ ...spec, id })
+  if (!TASK_STATUS.includes(task.status)) return { ok: false, reason: 'invalid-status' }
+  team.tasks[id] = task
+  return { ok: true, task }
+}
