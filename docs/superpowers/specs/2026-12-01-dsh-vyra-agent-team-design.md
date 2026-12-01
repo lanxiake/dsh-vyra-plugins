@@ -992,8 +992,8 @@ stillPublished() 守卫：只有"当前展示的快照 == 发条件请求时的�
 
 | 探针 | 实测值 | 采用的实现分支 |
 |---|---|---|
-| **T-1** | ⚠️ **首次报告有误，已更正**。宿主契约是 `followup(message: UserMessage): void`（`dsh-agent/src/runtime-types.ts:252`），**单参数，没有 options**；`dsh-agent-loop` 的 `followup(input) { this.send(input, 'next-turn', true) }`（`lib/index.js:579`）**丢弃第二实参**。去重只发生在 inbox，且认的是 **`message.id`**（`lib/index.js:43,186`：`if (ids.has(message.id)) throw ...`），而 `createMessage` 每次 `randomUUID()`。 | **幂等键在 API 层面不被支持** → 规格 §5.3 走**降级分支**：`source.idempotencyKey` 只是本地标签，重启对账必须**扫描事件里的 key**，不能指望投递 API 去重。`delivery.js` **不要**给 `followup` 传第二个实参（传了也无效，且会误导后人） |
-| **T-2** | `firstRequestHasSection = true`；观测顺序 `setup-start → setup-end → after-create`（本次用例是同步 setup） | **人格走 `agents.create({ setup })` 里的 `systemPrompt.section()` 有效**，section 确实进了首个 request 的 system。⚠️ `setup` 的契约**允许返回 Promise**（`AgentSetup` 类型），所以**不要**依赖"setup 必定同步"——`materialize` 必须 `await` 创建流程里的 setup 结果，异步形态由 Task 10 的对照用例覆盖 |
+| **T-1** | ⚠️ **首次报告有误，已更正**。宿主契约是 `followup(message: UserMessage): void`（`dsh-agent/src/runtime-types.ts:252`），**单参数，没有 options**；`dsh-agent-loop/lib/index.js:579-581` 的 `followup(input) { this.send(input, 'next-turn', true) }` **丢弃第二实参**。去重只发生在 inbox，且认的是 **`message.id`**（`dsh-agent-loop/lib/index.js:43` 与 `:186`：`if (ids.has(message.id)) throw ...`），而 id 由 `dsh-llm/lib/index.js:60-65` 的 `createUserMessage`→`createMessage` **每次新生成**。 | **幂等键在 API 层面不被支持** → 规格 §5.3 走**降级分支**：`source.idempotencyKey` 只是本地标签，重启对账必须**扫描事件里的 key**，不能指望投递 API 去重。`delivery.js` **不要**给 `followup` 传第二个实参（传了也无效，且会误导后人） |
+| **T-2** | `setup` 的**同步与异步两种形态均已实测**：`firstRequestHasSection = true`、`asyncSetupFirstRequestHasSection = true`。观测顺序 `setup-start → setup-end → after-create`（同步用例） | **人格走 `agents.create({ setup })` 里的 `systemPrompt.section()` 有效**，且**异步 setup 也能让 section 进入首个 request**。因此 `materialize` 不必假设 `setup` 同步，但必须让创建流程 `await` 到底（`AgentSetup` 契约允许返回 Promise）。**不要**再把"是否同步"当判据——同步不是契约要求 |
 | **T-3** | 两段自造 section 同时进入 request 的 system，按 order 升序拼接 | **section 注入有效**（证据强度高于 brief 原方案的 `prompt.assemble()`，因为它读的是真正发给 adapter 的 request）。⚠️ 这**不**证明"高 order 不会覆盖低 order"——宿主 `system-prompt` 是**按序拼接，不存在覆盖语义**，那是一个不存在的风险。人格段用 `order: 10100` 安全，理由只是"它被拼接进去了" |
 | **T-4** | `deny` 名单里出现**任何不可解析的名字**（scope-local 或从未注册）都会**整批抛错**；只有可解析的全局工具名能 deny | **`capabilities.js` 必须先过滤再逐名 deny**，且过滤器只能用 `tools.view(scope).restrictableNames`。**不构成"scope-local 特判"的证据**——(a)(b) 是同一判据的两例。附带：scope-local 工具**不会**被 restrict 隐藏，隐藏要靠 disposer |
 | **T-5** | `statuses = ["running","idle"]`，payload `{ status }`，create 期间不发 | **`agent/status` idle 边可驱动调度**，不需要退回 `turn/end`（`turn/end` 确实存在，作兜底） |
@@ -1009,7 +1009,7 @@ stillPublished() 守卫：只有"当前展示的快照 == 发条件请求时的�
 - `agentPresets.acquireScope()` 的 scope 租赁语义（需把 `dsh-agent-preset-registry` 加进 boot，并为 `loader` 加 stub）。**本方案不依赖它**——人格走 `agents.create({setup})`，已由 T-2 证明有效。
 - T-1 的跨重启幂等（归 P2）。**注意**：既然同 key 在 API 层根本不去重，P2 的对账**必须**基于"扫描事件里的 key"，没有第二种选择。
 - T-6 的"受信 Origin + 无凭据"组合（403 路径读源码确认存在，未构造请求验证）。
-- `setup` 的**异步形态**未实测（契约允许返回 Promise，但只跑了同步用例）。
+- `agent/inbox/spliced` 的 `inserted` 计数：两轮都没取到（监听器挂错作用域——该事件由 Agent 作用域 dispatch，不在 boot `ctx` 上）。当前输出是空数组并标注"未观测"，**不是 0 条**。需要换观测点补测（建议 P2 对账时一并做）。
 
 ---
 
