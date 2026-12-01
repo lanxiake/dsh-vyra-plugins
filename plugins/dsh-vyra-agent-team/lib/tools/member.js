@@ -536,7 +536,13 @@ const REPLY_REASON = Object.freeze({
  * @returns {Promise<{ work: object | null, reply: object }>} 写进工具结果，便于对账与面板展示
  */
 async function settleAndReply(rt, { teamId, taskId, agentId, status, summary }) {
-  const db = rt.db()
+  // ★ `rt.db()` 是 **async** 的（`index.js` 的 `db: async () => { await ledgerSettled; ... }`）。
+  // 漏一个 `await` 拿到的是 **Promise**：`Promise.getWork` 是 `undefined`，下面那句
+  // `db.getWork(...)` 抛 `is not a function`，被本函数的 try/catch 吞掉 → 只 warn 一行，
+  // 收尾照常成功。**单测全绿、真宿主全红**的根因就是这个（fix round 6）。
+  // 全仓其余 6 处都写的是 `await rt.db()`（`lead.js:268`、`member.js:220`、
+  // `group.js:645`、`scheduler.js:1061`、`snapshot.js:449`），只有这里漏了。
+  const db = typeof rt.db === 'function' ? await rt.db() : rt.db
   const team = await rt.readTeam(teamId)
   const task = isRecord(team?.tasks) ? team.tasks[taskId] : undefined
   const workId = isRecord(task?.outgoing) && typeof task.outgoing.workId === 'string' ? task.outgoing.workId : null

@@ -187,6 +187,32 @@ describe('★ 任务终态结算它的 work（work 的终结者就是"把任务�
     }
   })
 
+  test('★ `rt.db()` 是 async 的：传进去的必须是**账本对象**，不是 Promise（fix round 6）', { timeout: TIMEOUT_MS }, async () => {
+    // 单测全绿而真宿主全红的那条缝：`index.js` 的 `db: async () => { await ledgerSettled; ... }`
+    // 让 `rt.db()` 回 **Promise**。漏一个 `await`，`db.getWork` 就是 `undefined`，
+    // 异常被 `settleAndReply` 的 try/catch 吞掉 → 收尾照常成功、work 永远 `running`。
+    //
+    // 本用例的 `rt.db` 故意返回 **Promise**（与真装配一样），逼实现去 await 它。
+    const { root, db, workId, attemptId } = await makeRunningTask()
+    try {
+      const { rt } = makeRt({ root, db })
+      let dbResolvedWith = null
+      rt.db = () => {
+        const promise = Promise.resolve(db)
+        dbResolvedWith = promise
+        return promise
+      }
+      const result = await reportAsAlice(rt, { task_id: 'k_00000001', attempt_id: attemptId, status: 'completed', summary: '好' })
+      assert.equal(result.ok, true, JSON.stringify(result))
+      assert.notEqual(dbResolvedWith, null, '前置：rt.db() 确实回的是 Promise')
+      assert.equal((await db.getWork(workId)).status, 'done',
+        '★ rt.db() 回 Promise 时也必须结算成功（说明实现 await 了它）')
+      assert.equal(result.work?.status, 'done', '结果里也要如实报出')
+    } finally {
+      db.close()
+    }
+  })
+
   test('★ 结算之后成员不再 busy：`workHolds` 对它答 false（Task 15 I-1 的同一类问题）', { timeout: TIMEOUT_MS }, async () => {
     const { root, db, workId, attemptId } = await makeRunningTask()
     try {

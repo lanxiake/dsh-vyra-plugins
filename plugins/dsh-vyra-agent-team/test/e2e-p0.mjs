@@ -421,8 +421,17 @@ test('t02 A-1 派活 -> 完成 -> 结果回到 Lead（等价判据）', { timeou
   const roster = await team.readTeam(sandbox, seeded.teamId)
   const { events } = await readEventsDetailed(sandbox, seeded.teamId)
   const kinds = [...new Set(events.map(event => event.kind))].sort()
-  const leadLive = frame.ctx.get('agents').get(seeded.leadSession)
-  const leadSawResult = (leadLive?.messages ?? []).some(message => String(JSON.stringify(message.content)).includes('做完了'))
+  // ★ 读 Lead 会话里的消息要读 **`session.log`**：真宿主交给我们的 Agent 上没有 `messages`
+  //   属性（它的键是 `loopCtx` / `session` / `inbox` / `frozenMessages` …），消息在
+  //   `agent.session.log` 里。第一版这里读 `leadLive?.messages` 永远是 `undefined`，
+  //   于是 `leadSawResult` 恒为 `false` —— 那是**判据读错了位置**，不是产品没回递
+  //   （fix round 6）。
+  // ⚠️ `until()` 回的是**等待毫秒数**，不是谓词的值。所以谓词只断言"收到了"，读出来另取一次。
+  const leadSawResult = await until(async () => {
+    const live = frame.ctx.get('agents').get(seeded.leadSession)
+    const log = Array.isArray(live?.session?.log) ? live.session.log : []
+    return log.some(entry => String(JSON.stringify(entry)).includes('做完了'))
+  }, { ms: 10_000, label: 'Lead 会话收到结果' }).then(() => true, () => false)
   const workId = roster.tasks[taskId]?.outgoing?.workId ?? null
   const work = workId === null ? null : await (await rt.db()).getWork(workId)
   const value = {
