@@ -15,10 +15,21 @@
  * 正是「失败后**重新加锁**」：把它误写进锁内，表现就是「某次派单后这个 Agent 再也不
  * 动了」，而且没有报错可查。
  *
- * 因此 `run` 用 {@link AsyncLocalStorage} 记住「当前异步上下文已持有哪些 key」，同一
- * key 的重入直接抛 `code: 'lock-reentered'`。用异步上下文而不是「当前有没有在跑」
- * 的布尔量：两个**并行**的调用（`Promise.all`）拿到的是同一条队尾，它们等的是对方
- * 前面那个任务，不是对方，必须允许；只有**嵌套**才是死锁。
+ * ## 判据：沿异步链累积的持有集合
+ *
+ * 每个 key 有一个「持有记号」（`token`），`run` 在**调用那个同步帧**里检查继承来的
+ * 集合，然后把「继承集合 + 自己」作为新的集合交给 fn。集合记录的是 `key → token`，
+ * 而 token 在通道释放时被置为已释放 —— 于是：
+ *
+ * | 写法 | 结果 |
+ * |---|---|
+ * | `run('a', () => run('a', …))` | 抛 `lock-reentered` |
+ * | `run('a', () => run('b', () => run('a', …)))` | 抛 `lock-reentered`（跨层） |
+ * | `run('a', () => run('b', …))` | 正常入队 |
+ * | 临界区里 `.then` / `setTimeout` 逃逸、外层已结算后再取 `a` | 正常排队（token 已释放） |
+ *
+ * 「token 已释放」这一条是必需的：逃逸出去的回调会**继承**当时的集合，若只看 key
+ * 是否存在，外层早就结束的正常排队也会被误判成重入。
  *
  * @module dsh-vyra-agent-team/keyed-queue
  */
@@ -30,14 +41,29 @@ import { AsyncLocalStorage } from 'node:async_hooks'
  */
 export const LOCK_REENTERED = 'lock-reentered'
 
+/** 没有继承任何持有关系时的空集合（只读；`Object.freeze` 拦不住 Map 的写入，所以从不当它可写用）。 */
+const EMPTY_HELD = Object.freeze(new Map())
+
 /**
- * 当前异步上下文持有的 key 集合。
- *
- * 顺带给出了 `run` 回调的**串行身份**：回调执行期间，`set` 进去的就是它自己，不并入
- * 外层 —— 于是嵌套的不同 key 是**各自**的通道，内层没有外层叠加的上下文，语义与不加
- * 这道守卫时一致。
+ * 当前异步上下文持有的通道。
+ * @type {AsyncLocalStorage<Map<string, { released: boolean }>>}
  */
 const held = new AsyncLocalStorage()
+
+/**
+ * 继承集合里是否仍有一个**未释放**的持有者占着 `key`。
+ *
+ * 判据必须是 `token.released === false`（未释放），不能用 `!== false` —— 后者在
+ * 「已释放」时才为真，意思正好反过来，会让重入检测永远不触发。
+ *
+ * @param {Map<string, { released: boolean }>} inherited - 继承来的持有集合。
+ * @param {string} key - 要取的 key。
+ * @returns {boolean} 重入时为 true。
+ */
+function heldByLiveAncestor(inherited, key) {
+  const token = inherited.get(key)
+  return token !== undefined && token.released === false
+}
 
 /**
  * 创建一个按 key 串行的队列。
@@ -58,30 +84,40 @@ export function createKeyedQueue() {
    * fn 的结果（或错误）原样传给本次调用的调用方；前一个任务失败也不会让后续任务
    * 卡死，因为通道只依赖 gate 的 resolve。
    *
-   * 在 fn 内部（同步或异步）再对**同一个 key** 调用 `run` 会抛 `code: 'lock-reentered'`
-   * 而不是挂死：见模块注释。
+   * 在当前异步链上已经持有 `key` 时**先于入队**抛 `code: 'lock-reentered'`。
    * @param key - 串行通道；同一 key 的操作永不并发。
    * @param fn - 要执行的操作，可以是同步函数或返回 promise 的函数。
    * @returns fn 的结果。
-   * @throws fn 在同一个异步上下文里对同一个 key 重入时，且先于入队抛出。
+   * @throws 在当前异步链上已持有 `key` 时（{@link LOCK_REENTERED}），否则是 fn 的错误。
    */
   async function run(key, fn) {
-    if (held.getStore()?.has(key)) {
+    const inherited = held.getStore() ?? EMPTY_HELD
+    if (heldByLiveAncestor(inherited, key)) {
       throw Object.assign(
-        new Error(`keyed-queue: key ${JSON.stringify(key)} 在不结算的情况下重入，会死锁；不要在持有该通道时再对它调用 run`),
+        new Error(`keyed-queue: key ${JSON.stringify(key)} 在当前异步链上仍被持有，重入会死锁；不要在持有该通道时再对它调用 run`),
         { code: LOCK_REENTERED, key },
       )
     }
+
+    // 这一层的持有记号。通道释放时置 released，逃逸到更晚的上下文里的继承集合随之失效。
+    const token = { released: false }
+    // 累积而不是替换：跨层重入（a → b → a）靠它才看得见 `a`。
+    const owner = new Map([...inherited, [key, token]])
+
     const previous = tails.get(key) ?? Promise.resolve()
     let release
     const gate = new Promise((resolve) => { release = resolve })
     const tail = previous.then(() => gate)
     tails.set(key, tail)
-    await previous
+
     try {
-      return await held.run(new Set([key]), fn)
-    }
-    finally {
+      await previous
+      // ⚠️ fn 必须在这里（同一个同步帧）被 held.run 包住调用。ALS 上下文只在同步栈
+      // 内可见；若先 await 再调用，fn 会从一个后继微任务开始，外层的上下文早已退出 ——
+      // 实测那样任何祖先都看不到（连 `a → a` 都检测不到）。
+      return await held.run(owner, fn)
+    } finally {
+      token.released = true
       release()
       // 只有在没有后来者接手时才能删：此时可能已经有下一个任务把 tails 换成了
       // 自己的队尾，无条件 delete 会把那条通道一起抹掉，后来的任务读到 undefined

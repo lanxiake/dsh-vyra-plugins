@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { createKeyedQueue } from '../lib/keyed-queue.js'
+import { createKeyedQueue, LOCK_REENTERED } from '../lib/keyed-queue.js'
 
 /** 真实定时器等待；20ms 级别足够观察到事件循环让出后的交错。 */
 const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms) })
@@ -228,3 +228,75 @@ test('run 返回被调函数的返回值（含 undefined 与 falsy）', async ()
   assert.equal(await q.run('a', async () => false), false)
   assert.equal(q.size(), 0)
 })
+
+// ---------------------------------------------------------------------------
+// 重入守卫（评审 M-3）
+//
+// 每条都带超时兜底：守卫的存在意义就是「坏掉时**报错**而不是挂死」，所以测试也不能
+// 因为实现退化而自己卡住 —— 将来把它改规避了，结果是 fail，不是 timeout。
+// ---------------------------------------------------------------------------
+
+/**
+ * 给一个可能永不结算的 promise 兜底超时。
+ *
+ * 超时值远大于任何被测路径的正常耗时（这些路径要么同步完成，要么一个 tick 内完成），
+ * 所以「超时」只可能意味着真的挂住了，而不是机器慢。
+ */
+function withDeadline(promise, ms = 2000) {
+  return Promise.race([
+    promise.then(
+      (value) => ({ outcome: 'resolved', value }),
+      (error) => ({ outcome: 'rejected', code: error?.code, value: error }),
+    ),
+    sleep(ms).then(() => ({ outcome: 'HUNG' })),
+  ])
+}
+
+test('重入守卫：a → a 抛 lock-reentered，而不是挂死', async () => {
+  const q = createKeyedQueue()
+  // `run` 是 async 函数，拒绝以 rejected promise 的形式出现；用 withDeadline 兜底，
+  // 坏掉时是「HUNG」而不是测试卡死。
+  const result = await withDeadline(q.run('a', () => q.run('a', () => 'inner')))
+  assert.equal(result.outcome, 'rejected', `内层应当被拒绝，实际：${JSON.stringify({ outcome: result.outcome })}`)
+  assert.equal(result.code, LOCK_REENTERED)
+  // 通道随后可用。
+  assert.equal(await q.run('a', () => 'after'), 'after')
+})
+
+test('重入守卫：跨层 a → b → a 抛 lock-reentered，而不是挂死', async () => {
+  const q = createKeyedQueue()
+  // a 已由最外层持有；隔着 b 再取 a —— 只记一层的实现会在这里静默挂住。
+  const outer = q.run('a', () => q.run('b', () => q.run('a', () => 'inner-a')))
+  assert.equal((await withDeadline(outer)).outcome, 'rejected', 'a → b → a 必须被拒绝')
+  assert.equal((await withDeadline(q.run('a', () => 'fresh'))).outcome, 'resolved', '通道仍然可用')
+})
+
+test('重入守卫不误伤：a → b 嵌套不同 key 正常完成', async () => {
+  const q = createKeyedQueue()
+  const result = await withDeadline(q.run('a', () => q.run('b', () => 'b-ok')))
+  assert.deepEqual(result, { outcome: 'resolved', value: 'b-ok' })
+  assert.equal(q.size(), 0)
+})
+
+test('重入守卫不误伤：临界区里逃逸的回调，在外层结算后取同 key 正常排队', async () => {
+  const q = createKeyedQueue()
+
+  // (1) 同步段里登记一个回调，稍后（另一个 tick）才调用 —— 那时外层已结算。
+  let invoker
+  await q.run('a', () => {
+    invoker = () => q.run('a', () => 'later-ok')
+  })
+  assert.deepEqual(await withDeadline(invoker()), { outcome: 'resolved', value: 'later-ok' })
+
+  // (2) 用 setTimeout 逃逸：回调会继承当时的持有集合，必须按「已释放」处理。
+  let viaTimer
+  await q.run('a', () => {
+    setTimeout(() => { viaTimer = q.run('a', () => 'timer-ok') }, 0)
+  })
+  // 等回调登记（一个 tick 足够）。
+  await sleep(10)
+  assert.ok(viaTimer, 'setTimeout 回调应当已执行')
+  assert.deepEqual(await withDeadline(viaTimer), { outcome: 'resolved', value: 'timer-ok' })
+  assert.equal(q.size(), 0)
+})
+
