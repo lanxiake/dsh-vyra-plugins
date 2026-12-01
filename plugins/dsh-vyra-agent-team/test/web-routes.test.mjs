@@ -35,7 +35,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, describe, test } from 'node:test'
 
-import { MAX_TEXT } from '../lib/group.js'
+import { MAX_TEXT, channelDiagnostics } from '../lib/group.js'
 import { CAPABILITY_IDS } from '../lib/members/capabilities.js'
 import { createGroupChannel } from '../lib/group.js'
 import { createScheduler } from '../lib/scheduler.js'
@@ -52,7 +52,7 @@ import {
   readTeam,
   writeTeam,
 } from '../lib/state/team.js'
-import { createRoutes, registerRoutes, OP, OP_NAMES, ROUTE_PATH, SNAPSHOT_OF_PATH, SNAPSHOT_PATH, ROUTE_ERROR } from '../lib/web-routes.js'
+import { checkRuntime, createRoutes, registerRoutes, OP, OP_NAMES, ROUTE_PATH, SNAPSHOT_OF_PATH, SNAPSHOT_PATH, ROUTE_ERROR } from '../lib/web-routes.js'
 
 /** 单条用例的超时（毫秒）：够慢的机器也跑得完，但挂起立刻可见。 */
 const TIMEOUT_MS = 5000
@@ -436,6 +436,30 @@ describe('鉴权栅栏：在任何参数校验、快照组装、磁盘读写之�
     const error = errorOf(await routes.handle('snapshot', { teamId: TEAM }, { ...req(connection), method: 'GET' }))
     assert.equal(error.code, ROUTE_ERROR.UNAUTHORIZED)
   })
+
+  test('★ fix r1 / M-2：`requestRejection` 返回 `null` → **不**放行（契约只有 401|403|undefined）', { timeout: TIMEOUT_MS }, async () => {
+    // `null` 不在宿主的契约里（Task 0 T-6 实测：`401`）。一个返回 `null` 的栅栏说明调用方
+    // 实现错了，这时只有"拒绝"是安全的那一侧。
+    for (const decision of [null, false, '', {}, []]) {
+      const connection = fakeConnection(decision)
+      const { routes, rt } = await rig({ connection })
+      let touched = 0
+      const read = rt.listTeams
+      rt.listTeams = (...args) => {
+        touched += 1
+        return read(...args)
+      }
+      const error = errorOf(await routes.handle(OP_NAMES.LIST_TEAMS, {}, req(connection)))
+      assert.equal(error.code, ROUTE_ERROR.AUTH_FAILED, `requestRejection → ${JSON.stringify(decision)} 不许放行`)
+      assert.equal(error.status, 500)
+      assert.equal(touched, 0, '被拒的请求不碰业务')
+    }
+  })
+
+  test('放行的**唯一**值是 `undefined`', { timeout: TIMEOUT_MS }, async () => {
+    const { routes, connection } = await rig({ connection: fakeConnection(undefined) })
+    assert.equal(unwrap(await routes.handle(OP_NAMES.LIST_TEAMS, {}, req(connection))).ok, true)
+  })
 })
 
 // ===========================================================================
@@ -541,6 +565,31 @@ describe('只读窗口：所有写操作回 read-only，且不写盘', () => {
     const { routes } = await rig()
     const envelope = unwrap(await routes.handle(OP_NAMES.CREATE_TEAM, { name: '新团队' }, req(undefined)))
     assert.equal(envelope.ok, true, JSON.stringify(envelope))
+  })
+
+  test('★ fix r1 / M-3：`rt.isHeld` 接成对象 / undefined / 抛错 → **409 read-only**（不是 500）', { timeout: TIMEOUT_MS }, async () => {
+    const cases = [
+      ['对象 {readOnly:true}', async () => ({ readOnly: true }), false],
+      ['对象 {readOnly:false}', async () => ({ readOnly: false }), true],
+      ['acquire() 的返回值', async () => ({ readOnly: false, pid: process.pid }), true],
+      ['Promise<boolean>', async () => true, true],
+      ['undefined', async () => undefined, false],
+      ['null', async () => null, false],
+      ['数字 1', async () => 1, false],
+      ['字符串 "yes"', async () => 'yes', false],
+      ['抛错', async () => { throw new Error('读锁失败：EACCES') }, false],
+    ]
+    for (const [label, isHeld, writable] of cases) {
+      const { routes } = await rig({ hooks: { onCall: (rt) => { rt.isHeld = isHeld } } })
+      const answer = unwrap(await routes.handle(OP_NAMES.HALT, { teamId: TEAM }, req(undefined)))
+      if (writable) {
+        assert.equal(answer.ok, true, `${label} 应放行：${JSON.stringify(answer)}`)
+        continue
+      }
+      assert.equal(answer.ok, false, `${label} 应拒绝`)
+      assert.equal(answer.error.code, ROUTE_ERROR.READ_ONLY, `${label} 必须回 read-only 而不是 500`)
+      assert.equal(answer.error.status, 409, `${label} 的状态码`)
+    }
   })
 })
 
@@ -695,6 +744,34 @@ describe('快照：ETag 是 RFC 9110 的 entity-tag', () => {
     }))
     assert.equal(post.status, 200)
     assert.ok(post.body.length > 0)
+  })
+
+  test('★ fix r1 / M-5：304 **不带**表示元数据（content-type / content-length …），保留 ETag 与 Cache-Control', { timeout: TIMEOUT_MS }, async () => {
+    const { routes } = await rig()
+    const first = await get(routes)
+    const second = await get(routes, { 'if-none-match': first.headers.etag })
+    assert.equal(second.status, 304)
+    const written = routes.respond({
+      ...second,
+      headers: {
+        ...second.headers,
+        'content-type': 'application/json; charset=utf-8',
+        'content-length': '1234',
+        'content-encoding': 'gzip',
+        'content-range': 'bytes 0-1233/1234',
+      },
+    })
+    assert.equal(written.status, 304)
+    assert.equal(written.body, '')
+    for (const name of ['content-type', 'content-length', 'content-encoding', 'content-range']) {
+      assert.equal(written.headers[name], undefined, `304 不许带 ${name}`)
+    }
+    assert.equal(written.headers.etag, first.headers.etag, '304 必须带 ETag')
+    assert.equal(written.headers['cache-control'], 'no-store')
+    // 200 那条不受影响：它就是一个 JSON 表示，该有的头都在。
+    const full = routes.respond(first)
+    assert.equal(full.status, 200)
+    assert.equal(full.headers['content-type'], 'application/json; charset=utf-8')
   })
 
   test('快照响应头：content-type / cache-control: no-store / 无位图缓存', { timeout: TIMEOUT_MS }, async () => {
@@ -1252,17 +1329,64 @@ describe('send-user-message：人类在群输入框里说的话', () => {
     assert.ok(Array.isArray(value.notices))
   })
 
-  test('★ 路由只造一把群通道：第二次 createRoutes 会告警（Task 15 §9.2 的"调几次"）', { timeout: TIMEOUT_MS }, async () => {
+  test('★ fix r1 / M-1：同一个键配**另一句话** → 拒绝，绝不静默回放（第二件事没被吃掉）', { timeout: TIMEOUT_MS }, async () => {
+    const { routes, root, db } = await messageRig()
+    const first = await say(routes, { text: '@Alice build A', idempotencyKey: 'same' })
+    assert.equal(first.ok, true, JSON.stringify(first))
+    const tasksAfter = Object.keys((await onDisk(root)).tasks).length
+    const worksAfter = db.__countRows('work')
+
+    const reused = await say(routes, { text: '@Alice nuke it', idempotencyKey: 'same' })
+    assert.equal(reused.ok, false, `同键不同内容必须被拒，实际 ${JSON.stringify(reused)}`)
+    const error = errorOf(reused)
+    assert.equal(error.code, ROUTE_ERROR.CONFLICT)
+    assert.equal(error.status, 409)
+    assert.equal(error.reason, 'idempotency-key-reused')
+    assert.equal(error.field, 'idempotencyKey')
+    assert.match(error.message, /另一条群消息/)
+    // **不可以**回放第一次的结果（审查者实测到的那条：`sameAsFirst=true` + `ok:true`）。
+    assert.equal(reused.value, undefined, '同键不同内容时不许带 value')
+    // 第二件事没有被派出去，第一件事也没有被复制。
+    assert.equal(Object.keys((await onDisk(root)).tasks).length, tasksAfter, '没有为第二句话建任务')
+    assert.equal(db.__countRows('work'), worksAfter, '没有为第二句话建 work')
+
+    // 第一句话本身仍然可以重放（同键同内容）。
+    const replay = await say(routes, { text: '@Alice build A', idempotencyKey: 'same' })
+    assert.equal(replay.ok, true, JSON.stringify(replay))
+    assert.equal(replay.value.replayed, true)
+    assert.deepEqual(replay.value.taskIds, first.value.taskIds)
+  })
+
+  test('键绑定到团队：同一个键用在**另一个团队**是另一条消息（不是复用）', { timeout: TIMEOUT_MS }, async () => {
+    const { routes, root } = await messageRig()
+    // 第二个团队：直接落一份同名结构的名册。
+    const second = emptyTeam({ id: TEAM2, name: '另一个', leadId: 'a_00000009', workspaceId: 'w', createdAt: 1 })
+    second.phase = 'running'
+    assert.equal(__addAgent(second, { id: 'a_00000009', name: 'Lead', isLead: true, persona: 'p' }).ok, true)
+    await writeTeam(root, TEAM2, second)
+
+    assert.equal((await say(routes, { text: '开工', idempotencyKey: 'shared' })).ok, true)
+    const other = await say(routes, { teamId: TEAM2, text: '开工', idempotencyKey: 'shared' })
+    assert.equal(other.ok, true, JSON.stringify(other))
+    assert.equal(other.value.replayed, false, '不同团队 = 不同回合')
+  })
+
+  test('★ 路由只造一把群通道：同一 rt 第二次 createRoutes **复用**（不再造第二把）', { timeout: TIMEOUT_MS }, async () => {
     const { root, db } = await makeTeam()
-    const warns = []
     const { rt } = makeRt({ root, db, connection: fakeConnection() })
-    rt.warn = (message) => warns.push(String(message))
-    createRoutes(rt)
-    createRoutes(rt)
-    assert.ok(
-      warns.some((line) => /createGroupChannel/.test(line)),
-      `第二次造通道必须留痕（实际 warns=${JSON.stringify(warns)}）`,
-    )
+    // 计数是**进程级**的（前面几十条用例各造过一把），所以只能看"这一次有没有变"。
+    const before = channelDiagnostics().opened
+    const first = createRoutes(rt)
+    assert.equal(first.__state().channelOpened, true)
+    assert.equal(channelDiagnostics().opened, before + 1, '第一次 createRoutes 造一把')
+    const second = createRoutes(rt)
+    assert.equal(second.__state().channelOpened, true, '第二条路由面看到的是同一个通道')
+    assert.equal(channelDiagnostics().opened, before + 1, '第二次 createRoutes 不许再造通道')
+
+    // 同一个 rt 上一句话照常能发（复用不等于空壳）。
+    rt.scheduler = createScheduler(rt)
+    const sent = unwrap(await second.handle(OP_NAMES.SEND_USER_MESSAGE, { teamId: TEAM, text: '开工', idempotencyKey: 'k' }, req(undefined)))
+    assert.equal(sent.ok, true, JSON.stringify(sent))
   })
 })
 
@@ -1576,5 +1700,128 @@ describe('registerRoutes：经 ctx.inject([webServer]) 注册快照与 op 路由
     assert.equal(written.headers['content-type'], 'application/json; charset=utf-8')
     assert.equal(JSON.parse(written.body).value.teams.length, 1)
     assert.equal(connection.calls.length, 1)
+  })
+
+  /**
+   * 造一个**真 `IncomingMessage`**（异步迭代器 + 头）与一个收集响应的 `ServerResponse` 替身。
+   * @param {{ method?: string, url: string, body?: string, headers?: object }} init
+   */
+  function exchange({ method = 'GET', url, body = '', headers = {} }) {
+    const written = { status: 0, headers: {}, body: '' }
+    const request = {
+      method,
+      url,
+      headers: { host: '127.0.0.1', ...headers },
+      async *[Symbol.asyncIterator]() {
+        if (body !== '') yield Buffer.from(body)
+      },
+    }
+    const response = {
+      writeHead(status, head) {
+        written.status = status
+        written.headers = head
+      },
+      end(text) {
+        written.body = text ?? ''
+      },
+    }
+    return { request, response, written }
+  }
+
+  /** 从**真 `registerRoutes`** 取到那条路径的 handler（fix r1 / M-8：不许自写接线绕过它）。 */
+  async function routeOf(kind, path, rtOptions = {}) {
+    const { root, db } = await makeTeam()
+    const connection = fakeConnection()
+    const { rt } = makeRt({ root, db, connection, ...rtOptions })
+    const ctx = fakeCtx()
+    registerRoutes(ctx, rt)
+    ctx.injectCallback(ctx)
+    const route = ctx.registered.find((entry) => entry.path === path)
+    assert.ok(route !== undefined, `registerRoutes 没有注册 ${path}`)
+    assert.equal(route.kind, kind)
+    return { handler: route.handler, root, connection }
+  }
+
+  test('★ M-8：路径式快照 handler 的 teamId **从路径取到**，且路径**覆盖** body', { timeout: TIMEOUT_MS }, async () => {
+    const { handler } = await routeOf('prefix', SNAPSHOT_OF_PATH)
+
+    // ① body 为空（面板轮询的真实形状）：id 只能来自路径。
+    const first = exchange({ url: `${SNAPSHOT_OF_PATH}${TEAM}` })
+    await handler(first.request, first.response)
+    assert.equal(first.written.status, 200, first.written.body)
+    const snap = JSON.parse(first.written.body)
+    assert.equal(snap.team.id, TEAM, 'teamId 必须来自路径 —— 变异成 undefined 时这里会 400')
+    assert.match(first.written.headers.etag, /^"[0-9a-f]{64}"$/)
+
+    // ② 路径带 query：op 与 teamId 都不受 `?` 影响。
+    const withQuery = exchange({ url: `${SNAPSHOT_OF_PATH}${TEAM}?x=1` })
+    await handler(withQuery.request, withQuery.response)
+    assert.equal(withQuery.written.status, 200, withQuery.written.body)
+    assert.equal(JSON.parse(withQuery.written.body).team.id, TEAM)
+
+    // ③ 路径上的团队 id 是这条请求的**身份**：body 里塞另一个团队也不生效。
+    const overridden = exchange({
+      method: 'POST',
+      url: `${SNAPSHOT_OF_PATH}${TEAM}`,
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ teamId: TEAM2 }),
+    })
+    await handler(overridden.request, overridden.response)
+    assert.equal(overridden.written.status, 200, overridden.written.body)
+    assert.equal(JSON.parse(overridden.written.body).team.id, TEAM, '路径覆盖 body')
+
+    // ④ 路径里的 id 形状不对 → 400，且**不去读盘**。
+    const bad = exchange({ url: `${SNAPSHOT_OF_PATH}..%2F..%2Fx` })
+    await handler(bad.request, bad.response)
+    assert.equal(bad.written.status, 400, bad.written.body)
+    assert.equal(JSON.parse(bad.written.body).error.code, ROUTE_ERROR.INVALID)
+  })
+
+  test('M-8：handler 也过鉴权栅栏（路径式快照被拒 → 401，不碰业务）', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam()
+    const connection = fakeConnection(401)
+    const { rt } = makeRt({ root, db, connection })
+    const ctx = fakeCtx()
+    registerRoutes(ctx, rt)
+    ctx.injectCallback(ctx)
+    const handler = ctx.registered.find((entry) => entry.path === SNAPSHOT_OF_PATH).handler
+    const { request, response, written } = exchange({ url: `${SNAPSHOT_OF_PATH}${TEAM}` })
+    await handler(request, response)
+    assert.equal(written.status, 401, written.body)
+    assert.equal(JSON.parse(written.body).error.code, ROUTE_ERROR.UNAUTHORIZED)
+    assert.equal(connection.calls.length, 1)
+  })
+
+  test('★ fix r1 / M-4：`checkRuntime` 不把 `writeTeam` 算作硬缺；缺了只让 create-team 回 internal', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam()
+    const { rt } = makeRt({ root, db, connection: fakeConnection() })
+    delete rt.writeTeam
+
+    const report = checkRuntime(rt)
+    assert.equal(report.ok, true, `只缺 writeTeam 不该让自检判死（missing=${JSON.stringify(report.missing)}）`)
+    assert.deepEqual(report.missing, [])
+    assert.ok(report.warnings.some((line) => /writeTeam/.test(line)), '缺件要被**说出来**（warnings）')
+
+    // 其余 op 照常；只有 create-team 回 internal（不抛、不崩）。
+    const { routes } = await rig({ root, hooks: { onCall: (rt2) => { delete rt2.writeTeam } } })
+    assert.equal(unwrap(await routes.handle(OP_NAMES.LIST_TEAMS, {}, req(undefined))).ok, true)
+    assert.equal(unwrap(await routes.handle(OP_NAMES.CREATE_TASK, { teamId: TEAM, subject: 'x' }, req(undefined))).ok, true)
+    const created = errorOf(await routes.handle(OP_NAMES.CREATE_TEAM, { name: 'x' }, req(undefined)))
+    assert.equal(created.code, ROUTE_ERROR.INTERNAL)
+    assert.match(created.message, /writeTeam/)
+  })
+
+  test('`checkRuntime` 真的缺件（readTeam / 数据根）→ ok:false 并点名', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam()
+    const { rt } = makeRt({ root, db, connection: fakeConnection() })
+    delete rt.readTeam
+    // 数据根的两条来源都得断：`root` 与 `dataRoot()`（`state/paths.js` 的 `dataRoot(env)`）。
+    delete rt.root
+    delete rt.dataRoot
+    const report = checkRuntime(rt)
+    assert.equal(report.ok, false)
+    assert.ok(report.missing.includes('readTeam'))
+    assert.ok(report.missing.some((name) => /root/.test(name)), `missing=${JSON.stringify(report.missing)}`)
+    assert.equal(checkRuntime(null).ok, false)
   })
 })

@@ -92,6 +92,8 @@
  *
  * @module dsh-vyra-agent-team/web-routes
  */
+import { createHash } from 'node:crypto'
+
 import { ROUTE_PREFIX, TERMINAL_TASK_STATUS } from './constants.js'
 import { MAX_TEXT, createGroupChannel } from './group.js'
 import { AGENT_ID_PREFIX, TASK_ID_PREFIX, TEAM_ID_PREFIX, isValidId, newAgentId, newTaskId, newTeamId } from './ids.js'
@@ -217,6 +219,12 @@ const STATUS = Object.freeze({
  * | `broadcast-empty` | 409 | `conflict` | 「这句话只有 Lead 看得见」—— 要显示，不是吞掉 |
  * | `no-user-origin` | 500 | `internal` | 装配错误，不重试 |
  * | `dispatch-failed` | 500 | `dispatch-failed` | **可以重试**，但必须带同一个幂等键 |
+ *
+ * 下表之外还有一条**路由层自己**的拒绝（不来自 `group.js`，fix round 1 / M-1）：
+ *
+ * | reason | 状态码 | 码 | 备注 |
+ * |---|---|---|---|
+ * | `idempotency-key-reused` | 409 | `conflict` | 同一个键配了**另一句话**；换键重发，绝不回放 |
  *
  * @type {Readonly<Record<string, { code: string, status: number }>>}
  */
@@ -589,7 +597,10 @@ function gate(rt, req) {
   } catch (error) {
     return refuse(fail(ROUTE_ERROR.AUTH_FAILED, `鉴权栅栏抛错，已按拒绝处理：${String(error?.message ?? error)}`))
   }
-  if (rejection === undefined || rejection === null) return { ok: true }
+  // 放行的**唯一**值是 `undefined`（宿主契约是 `401 | 403 | undefined`，见 Task 0 T-6）。
+  // `null` **不放行**（fix round 1 / M-2）：它不是契约里的值，而一个返回 `null` 的栅栏说明
+  // 调用方实现错了 —— 这种情况下"放行"和"拒绝"之间，只能选拒绝。
+  if (rejection === undefined) return { ok: true }
   if (rejection === 401 || rejection === 403) {
     return refuse(fail(
       ROUTE_ERROR.UNAUTHORIZED,
@@ -672,9 +683,14 @@ function nowOf(rt) {
  * 重新问一次 `isHeld` —— 它与 `writeTeam` 内部的写入门禁是**两道**闸：这里管"在任何参数
  * 校验与任何业务之前"，那里管"落盘那一刻"。
  *
- * `isHeld(root)` 返回 `boolean`；`acquire(root)` 返回 `{ readOnly }`。两种形状都认，
- * 但**只有明确的可写才算可写**（`true` 或 `readOnly === false`），其余一律按只读
- * （fail-closed）。
+ * `rt.isHeld(root)` 的契约是**同步 `boolean`**（`state/lock.js` 的 `isHeld`）。另外认两种
+ * 兼容形态：`Promise<boolean>`（可以 await），以及 `acquire()` 的返回值
+ * `{ readOnly: boolean }`（`readOnly === false` 才算可写）。**其余一律按只读处理**
+ * （fail-closed），包括 `undefined` / `null` / 数字 / 字符串 —— 一个返回了怪东西的写权
+ * 判据不该被读成"能写"。
+ *
+ * 返回 `undefined`（或读锁失败）时是 **409 `read-only`**，不是 500（fix round 1 / M-3）：
+ * "这个窗口不能写"是客户端能据此行动的业务拒绝（切只读态），与"依赖挂了"（500）不同。
  *
  * @param {object} rt
  * @returns {Promise<{ ok: true } | { ok: false, error: object }>}
@@ -688,7 +704,13 @@ async function writable(rt) {
     if (writableNow) return { ok: true }
     return refuse(fail(ROUTE_ERROR.READ_ONLY, '另一个 DSH 窗口正在管理 Agent 团队，此窗口只读。'))
   } catch (error) {
-    return fromThrown(error)
+    // 读锁文件失败（权限之类）也是"现在写不了"：`isHeld` 的异常不是业务错误，把它降级成
+    // 只读，而不是 500 —— 500 会让面板以为"重试一下也许就好了"，而它并不会。原因是
+    // `state/lock.js` 的 `isHeld` 在**文件不存在**时也返回 `false`，抛错只可能来自 I/O。
+    if (typeof rt.warn === 'function') {
+      rt.warn(`agent-team: isHeld 抛错，按只读处理：${String(error?.message ?? error)}`)
+    }
+    return refuse(fail(ROUTE_ERROR.READ_ONLY, '无法确认本窗口是否持有写权（读锁失败），已按只读处理。'))
   }
 }
 
@@ -858,6 +880,11 @@ async function opCreateTeam(rt, body) {
   if (!name.ok) return { envelope: failEnvelope(name.error) }
   const workspace = stringField(body, 'workspaceId', { max: MAX_NAME_LENGTH })
   if (!workspace.ok) return { envelope: failEnvelope(workspace.error) }
+  // `writeTeam` 是唯一只给 `create-team` 用的依赖（见 `checkRuntime` 的注释）：缺了只让这一个
+  // op 回 internal，不让整个路由面挂掉。
+  if (typeof rt.writeTeam !== 'function') {
+    return { envelope: failEnvelope(fail(ROUTE_ERROR.INTERNAL, 'rt 没有 writeTeam：create-team 不可用（其余 op 不受影响）')) }
+  }
 
   let existing
   try {
@@ -1339,13 +1366,32 @@ async function opSendUserMessage(rt, body) {
     }
   }
 
+  // **同一个键 + 不同的话 → 拒绝**（fix round 1 / M-1）。放在 `say` **之前**：一旦派出去，
+  // 第二件事就已经建了任务/work，再"回滚"就晚了。
+  const slot = slotOf(key.trim(), teamId.value)
+  const stored = await slotOfTeam(rt, teamId.value, slot)
+  if (stored !== null && stored.text !== body.text) {
+    return {
+      envelope: failEnvelope(fail(
+        ROUTE_ERROR.CONFLICT,
+        `这个幂等键（${describe(key.trim())}）已经用在了另一条群消息上：同键只能重发同一句话。`
+        + '如果这是一条新的消息，请换一个 idempotencyKey（通常每次发送生成一个新的；只有重试时才复用）。',
+        { status: 409, reason: 'idempotency-key-reused', field: 'idempotencyKey' },
+      )),
+    }
+  }
+
   let result
   try {
-    result = await channelOf(rt).say(teamId.value, body.text, { idempotencyKey: key.trim() })
+    // 交给 `group.js` 的是**槽位键**（`sha256(key + teamId)` 的前缀，与内容无关）：同一个键
+    // 永远落到同一个槽位，于是同键同内容照常回放；同键不同内容在上一步已经被拒。
+    result = await channelOf(rt).say(teamId.value, body.text, { idempotencyKey: slot })
   } catch (error) {
     return { envelope: fromThrown(error) }
   }
-  if (result !== null && typeof result === 'object' && result.ok === true) return { envelope: okEnvelope(result) }
+  if (result !== null && typeof result === 'object' && result.ok === true) {
+    return { envelope: okEnvelope({ ...result, replayed: result.replayed === true }) }
+  }
   const reason = typeof result?.reason === 'string' ? result.reason : 'dispatch-failed'
   const shape = MESSAGE_REFUSAL[reason] ?? { code: ROUTE_ERROR.DISPATCH_FAILED, status: 500 }
   return {
@@ -1358,6 +1404,112 @@ async function opSendUserMessage(rt, body) {
   }
 }
 
+/**
+ * 幂等键 → **槽位**：`rt:` + `sha256(key + '\0' + teamId)` 的前 32 位十六进制。
+ *
+ * ## 为什么不能把用户的裸键直接交给 `group.js`（fix round 1 / M-1）
+ *
+ * `group.js` 的幂等表以**键**为索引、回放时**不看内容**：同一个键配一段完全不同的话，
+ * 第二次会**静默回放第一次的结果**并回 `ok:true` —— 用户说了两件事，第二件被吃掉，而面板
+ * 显示"已发送"。这是最坏的一类失败：**它看起来成功了**。
+ *
+ * ## 为什么槽位**不能**掺内容（第一版错在这里）
+ *
+ * 第一版把 `text` 也哈希进去了。结果同键不同内容落到**不同槽位**，`group.js` 把它当成一个
+ * 全新的回合、**原样派出去** —— 第二件事不但没被吃掉，还被**执行**了（"同键只能重发同一句"
+ * 于是形同虚设）。掺内容只能让"查得出内容不同"变成"查不出来"。
+ *
+ * 所以槽位只由**键 + 团队**决定：同一个键永远落在同一个格子里，格子里记着上一次的**原文**
+ * （见 {@link slotOfTeam}），由路由层比内容、在派活之前决定"回放 / 拒绝 / 派发"。
+ *
+ * 团队也进哈希：不同团队里的同一个键是两条不同的消息（各自回放各自的）。
+ *
+ * 以 `rt:` 开头是**命名空间**：槽位键与"别人直接给 `onUserMessage` 的键"在名册里同一个表
+ * （`team.seenTurns`），加前缀就不会互相撞。长度 `rt:` + 32 = 35 字符，远小于
+ * `group.MAX_TURN_KEY`（200）—— 传输中被截断就会变成"没给键"，那是静默去重失效。
+ *
+ * 这里只依赖 `node:crypto`，不改 `group.js`（Task 15 的契约）。
+ *
+ * @param {string} key - 用户给的幂等键（已 trim、已校验长度）。
+ * @param {string} teamId
+ * @returns {string} 交给 `channel.say` 的槽位键。
+ */
+function slotOf(key, teamId) {
+  const digest = createHash('sha256').update(`${key}\0${teamId}`, 'utf8').digest('hex')
+  return `${SLOT_PREFIX}${digest.slice(0, SLOT_HEX)}`
+}
+
+/** 槽位键的命名空间（见 {@link slotOf}）。 */
+const SLOT_PREFIX = 'rt:'
+/** 槽位键取 sha256 的前多少个十六进制字符（128 bit）。 */
+const SLOT_HEX = 32
+
+/**
+ * 从名册里读回这个团队里**这个槽位**上一次记下的内容。
+ *
+ * ## 谁能写 `seenTurns`、这条判据为什么可信
+ *
+ * `team.seenTurns[槽位键]` 是 `group.js` 的 `recordTurn` 在**一个成功回合**结束时写下的：
+ * `{ at, result, tasks: Object.values(taskIds) }`。`tasks` 是**任务 id**（不是标题），任务本身
+ * 在同一个名册里，所以它的 `subject` 就是当初派活写进去的**原文**（`__addTask({ subject: text })`）。
+ * 拿一组的 `subject` 里出现最多的那个作为"槽位当时的内容"：广播给 N 个人时 N 条任务的
+ * 标题本该完全一样，取众数对"手改过其中一条"是稳健的。
+ *
+ * ## 判定
+ *
+ * | 槽位里有什么 | 返回 | 路由层据此 |
+ * |---|---|---|
+ * | 没有 / 不是 `recordTurn` 的形状 | `null` | 派发 |
+ * | 记录了任务，但一把都读不出标题 | `unknown` | 派发（证明不了是"另一句话"，不冤枉用户） |
+ * | 标题众数 === 这次的话 | `{ text }` | 派发 → `group.js` 命中并回放（`replayed:true`） |
+ * | 标题众数 !== 这次的话 | `{ text }` | **拒绝**（`idempotency-key-reused`） |
+ *
+ * 自从 `seenTurns` 的键改由 `group.js` 自己写之后，这里只会看到旧数据（更早的版本把裸键
+ * 写进过表里），那时槽位键对不上，上面第一行就已经返回 `null` —— 旧数据不会把任何一条
+ * **新**消息误判成"键复用"。
+ *
+ * 名册读不出来 → `null`（放行）：`group.js` 紧接着也会读名册，读不出来它自己会拒绝
+ * （`team-not-found`），这里不必抢先报一个不同颜色的错。
+ *
+ * @param {object} rt
+ * @param {string} teamId
+ * @param {string} slot - {@link slotOf} 的输出。
+ * @returns {Promise<{ text: string } | { text: null } | null>}
+ */
+async function slotOfTeam(rt, teamId, slot) {
+  let team
+  try {
+    team = await rt.readTeam(teamId)
+  } catch {
+    return null
+  }
+  const table = team?.seenTurns
+  if (table === null || typeof table !== 'object') return null
+  const seen = Object.prototype.hasOwnProperty.call(table, slot) ? table[slot] : undefined
+  if (seen === null || typeof seen !== 'object') return null
+  const shaped = Object.hasOwn(seen, 'at') && seen.result !== null && typeof seen.result === 'object' && Array.isArray(seen.tasks)
+  if (!shaped) return null
+  const subjects = seen.tasks
+    .map((taskId) => team?.tasks?.[taskId]?.subject)
+    .filter((subject) => typeof subject === 'string')
+  if (subjects.length === 0) return { text: null }
+  return { text: modeOf(subjects) }
+}
+
+/** 一组字符串里出现最多的那个（并列时取先出现的）；空数组返回 `''`。 */
+function modeOf(values) {
+  const counts = new Map()
+  for (const value of values) counts.set(value, (counts.get(value) ?? 0) + 1)
+  let best = ''
+  let bestCount = 0
+  for (const [value, count] of counts) {
+    if (count > bestCount) {
+      best = value
+      bestCount = count
+    }
+  }
+  return best
+}
 /** 一个 `reason` 的中文整句（`notices` 里通常已经有更具体的一句，优先用它）。 */
 function messageForReason(reason, result) {
   const first = Array.isArray(result?.notices)
@@ -1396,6 +1548,26 @@ function channelOf(rt) {
 // ---------------------------------------------------------------------------
 
 /**
+ * 304 响应允许带的头：去掉一切描述"这条响应的内容"的字段（见 `respond` 的注释）。
+ *
+ * 头名按小写比较（`node:http` 给的是小写，但手搓的判决里可能不是）。
+ *
+ * @param {Record<string, string> | undefined} headers - 原判决的头。
+ * @returns {Record<string, string>}
+ */
+function headersFor304(headers) {
+  const out = {}
+  for (const [name, value] of Object.entries(headers ?? {})) {
+    if (REPRESENTATION_HEADERS.has(name.toLowerCase())) continue
+    out[name] = value
+  }
+  return out
+}
+
+/** 304 上必须丢掉的头（RFC 9110 §15.4.5）。 */
+const REPRESENTATION_HEADERS = new Set(['content-type', 'content-length', 'content-encoding', 'content-range'])
+
+/**
  * 检查 `rt` 是否具备本模块要的全部能力，缺什么就点名（**只查形状，不调用任何函数**）。
  *
  * 装配层（Task 18）可以把它当成启动期的一行自检：少了 `listTeams` 的 rt 会让"团队列表"
@@ -1404,6 +1576,18 @@ function channelOf(rt) {
  * `ctx.get` 缺失不作硬性失败：它的缺席会让本模块的每个请求都回 503（这正是要的），自检
  * 只负责把"为什么"提前说出来。
  *
+ * ## 哪些算 `missing`、为什么（fix round 1 / M-4）
+ *
+ * `missing` 只收**每个请求都会用到**的东西：`readTeam` / `mutateTeam` / `listTeams` 与
+ * 数据根目录。`writeTeam` **不在其中**：它只被 `create-team` 用，而 `create-team` 自带
+ * 守卫 —— `typeof rt.writeTeam === 'function'` 不成立时直接回 `internal`（"rt 没有
+ * writeTeam，create-team 不可用"），**不抛**、也不影响其他 8 个 op。
+ *
+ * 上一版把 `writeTeam` 列成 `missing`，后果是：一个只读诊断用的 rt（只要快照与列表）会被
+ * 自检判成 `ok:false`，装配层若按 `ok` 决定"要不要装路由"，就会**整条路由都不挂** ——
+ * 面板连快照都没有。那是把一个 op 的缺件放大成整个功能不可用。`ok` 的语义因此收紧成
+ * "任一请求都不会因为缺件而 500"。
+ *
  * @param {object} rt
  * @returns {{ ok: boolean, missing: string[], warnings: string[] }}
  */
@@ -1411,10 +1595,13 @@ export function checkRuntime(rt) {
   const missing = []
   const warnings = []
   if (rt === null || typeof rt !== 'object') return { ok: false, missing: ['rt（必须是一个对象）'], warnings }
-  for (const name of ['readTeam', 'writeTeam', 'mutateTeam', 'listTeams']) {
+  for (const name of ['readTeam', 'mutateTeam', 'listTeams']) {
     if (typeof rt[name] !== 'function') missing.push(name)
   }
   if (rootOf(rt) === '' && typeof rt.dataRoot !== 'function') missing.push('root | dataRoot()')
+  if (typeof rt.writeTeam !== 'function') {
+    warnings.push('rt.writeTeam 缺失：只有 create-team 不可用（其余 8 个 op 不受影响），自检不把它算作 ok:false')
+  }
   if (typeof rt.ctx?.get !== 'function' && typeof rt.get !== 'function') {
     warnings.push('ctx.get 缺失：每个请求都会回 503（鉴权服务取不到 —— 这是正确的 fail-closed）')
   }
@@ -1519,6 +1706,12 @@ export function createRoutes(rt) {
    * body"。快照成功时把 `handle` 已经算好的 body 原样带出去（再 `stringify` 一遍会让 ETag
    * 与 body 有两处来源，迟早对不上）。
    *
+   * **304 上不该带表示（representation）的元数据**（fix round 1 / M-5，RFC 9110 §15.4.5：
+   * "生成 304 响应的服务器 MUST NOT 生成除…之外的消息内容"）：`Content-Type`、
+   * `Content-Length`、`Content-Encoding`、`Content-Range` 一律**去掉** —— 这条响应没有
+   * 内容，说它是 JSON、或给出一个属于 200 那次的长度，会让中间层/客户端按错误的前提缓存。
+   * 保留的是 `ETag` 与 `Cache-Control`（§15.4.5 明确允许并要求前者）。
+   *
    * @param {object} answer - {@link handle} 的返回值。
    * @param {object} [req]
    * @returns {{ status: number, headers: Record<string, string>, body: string }}
@@ -1526,7 +1719,7 @@ export function createRoutes(rt) {
   function respond(answer, req) {
     void req
     if (answer !== null && typeof answer === 'object' && typeof answer.status === 'number') {
-      if (answer.status === 304) return { status: 304, headers: { ...(answer.headers ?? {}) }, body: '' }
+      if (answer.status === 304) return { status: 304, headers: headersFor304(answer.headers), body: '' }
       return { status: answer.status, headers: { ...(answer.headers ?? {}) }, body: String(answer.body ?? '') }
     }
     const envelope = answer?.envelope ?? answer
@@ -1541,11 +1734,16 @@ export function createRoutes(rt) {
   /** 只读诊断：群通道造了没有（不含凭据本身）。 */
   const __state = () => ({ channelOpened: CHANNELS.has(rt) })
 
-  // 装配即造通道：正常装配只调一次 `createRoutes`，所以这正好是"一把通道"。
+  // 装配即造通道：正常装配只调一次 `createRoutes`，所以这正好是"一把通道"。同一个 rt 第二次
+  // `createRoutes` 会走到 `channelOf` 的复用分支，**不**再造（fix round 1：M-1 与"一把通道"
+  // 是同一件事的两面 —— 多造一把通道就多一个能冒充用户的人）。
   channelOf(rt)
 
   return { handle, respond, __state }
 }
+
+/** `rt` → 已经建好的路由（`registerRoutes` 重复调用时复用，**不**再走一遍装配）。 */
+const ROUTES = new WeakMap()
 
 // ---------------------------------------------------------------------------
 // 注册
@@ -1576,7 +1774,11 @@ export function createRoutes(rt) {
  * @returns {void}
  */
 export function registerRoutes(ctx, rt) {
-  const routes = createRoutes(rt)
+  let routes = ROUTES.get(rt)
+  if (routes === undefined) {
+    routes = createRoutes(rt)
+    ROUTES.set(rt, routes)
+  }
   let off = null
   ctx.inject(['webServer'], (owner) => {
     // Cordis 在服务重装时会再次调用这个回调；先把上一份摘掉，再挂新的。
