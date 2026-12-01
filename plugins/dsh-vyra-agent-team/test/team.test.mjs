@@ -172,6 +172,7 @@ test('newAgent / newTask 的字段名与规格 §3.2 逐字一致（attemptId、
     'createdAt',
     'dependencies',
     'description',
+    'dispatchedBy',
     'failure',
     'handoffId',
     'id',
@@ -187,7 +188,20 @@ test('newAgent / newTask 的字段名与规格 §3.2 逐字一致（attemptId、
   assert.equal(task.parentTaskId, null)
   assert.equal(task.reassigning, false)
   assert.equal(task.status, 'pending')
+  assert.equal(task.dispatchedBy, null, '人建的任务没有派出人')
 })
+
+test('newTask 写的 dispatchedBy 是派活人的 agent id，放得进名册（不需要名册里真有这个人）', () => {
+  // `dispatchedBy` 是 `wouldCycle` 的第二条边（规格 §6.3）：它记「谁派的这条活」。
+  const team = teamWithLead()
+  const added = __addAgent(team, { id: MEMBER, name: 'Alice' })
+  assert.equal(added.ok, true)
+  const byLead = __addTask(team, { id: 'k_00000001', subject: '拆分 auth', assignee: MEMBER, dispatchedBy: LEAD })
+  assert.equal(byLead.ok, true)
+  assert.equal(team.tasks.k_00000001.dispatchedBy, LEAD)
+  assert.equal(subtest(() => assertTeamShape(team)), 'ok', 'newTask 产出的任务必须直接通过形状校验')
+})
+
 
 // ---------------------------------------------------------------------------
 // 往返与不存在
@@ -274,6 +288,169 @@ function subtest(run) {
     return error.code
   }
 }
+
+// ---------------------------------------------------------------------------
+// dispatchedBy：`wouldCycle` 的第二条边（规格 §6.3）
+// ---------------------------------------------------------------------------
+
+/**
+ * 一个带 `dispatchedBy` 任务、且形状合法的团队。
+ * @param {unknown} dispatchedBy - 要塞进任务里的值（省略 = `null`）。
+ */
+function teamWithDispatchedTask(dispatchedBy) {
+  const team = teamWithLead()
+  assert.equal(__addTask(team, { id: 'k_00000001' }).ok, true)
+  team.tasks.k_00000001.dispatchedBy = dispatchedBy
+  return team
+}
+
+test('断言 dispatchedBy：缺字段 / 数字 / 对象 / 数组 / 布尔一律拒绝，错误用中文并点名 dispatchedBy', () => {
+  // 合法取值：字符串（派活人）与 null（人建的、没有派出人）。
+  assert.equal(subtest(() => assertTeamShape(teamWithDispatchedTask(LEAD))), 'ok')
+  assert.equal(subtest(() => assertTeamShape(teamWithDispatchedTask(null))), 'ok')
+
+  const missing = teamWithLead()
+  assert.equal(__addTask(missing, { id: 'k_00000001' }).ok, true)
+  delete missing.tasks.k_00000001.dispatchedBy
+
+  for (const [label, value] of [
+    ['缺字段', missing],
+    ['数字', teamWithDispatchedTask(42)],
+    ['对象', teamWithDispatchedTask({ id: LEAD })],
+    ['数组', teamWithDispatchedTask([LEAD])],
+    ['布尔', teamWithDispatchedTask(false)],
+  ]) {
+    // 断言的是**整句**：既点名字段，也点名那条任务，排查时不用再猜是哪一条坏了。
+    const expected = label === '缺字段'
+      ? '团队数据形状不合法：tasks[k_00000001]: 缺 dispatchedBy'
+      : '团队数据形状不合法：tasks[k_00000001].dispatchedBy 必须是字符串或 null'
+    assert.throws(
+      () => assertTeamShape(value),
+      (error) => {
+        assert.equal(error.code, 'invalid-team', `应拒绝：${label}`)
+        assert.equal(error.message, expected, `断言：${label}`)
+        // 必须是中文：这条消息会一路显示到用户的团队面板上。
+        assert.match(error.message, /[\u4e00-\u9fff]/, `错误消息要用中文：${label}`)
+        assert.ok(error.message.includes('dispatchedBy'), `错误消息要点名字段：${label}`)
+        return true
+      },
+      `应拒绝：${label}`,
+    )
+  }
+})
+
+test('writeTeam 也拒绝 dispatchedBy 类型错的任务，且一个字节都不落盘', async () => {
+  const root = await writableRoot()
+  await assert.rejects(
+    writeTeam(root, TEAM, teamWithDispatchedTask(7)),
+    (error) => error.code === 'invalid-team' && error.reason === 'tasks[k_00000001].dispatchedBy 必须是字符串或 null',
+  )
+  await assert.rejects(readFile(teamPath(root, TEAM), 'utf8'), (error) => error.code === 'ENOENT', '被拒绝的写不能落盘')
+})
+
+test('dispatchedBy 允许指向名册里不存在的 agent（删成员不该让历史任务变成非法数据）', async () => {
+  // 显式决定：**放行**。理由见 `lib/state/team.js` 的 assertTeamShape 注释 —— 形状校验
+  // 只管类型，不管指向；删掉成员 / 手工改文件 / 建任务时派出人尚未入册，都会留下悬空 id。
+  // 与 `dependencies` 不同：悬空依赖会让任务永远 blocked（能看见地坏掉），悬空派出人
+  // 只会让 wouldCycle 的那一跳停住（缺一条信息，不是错误数据）。
+  const root = await writableRoot()
+  const team = teamWithDispatchedTask('a_deadbeef')
+  assert.equal(Object.hasOwn(team.agents, 'a_deadbeef'), false, '前置条件：这个 agent 不在名册里')
+  assert.equal(subtest(() => assertTeamShape(team)), 'ok', '形状校验不查指向')
+
+  await writeTeam(root, TEAM, team)
+  const back = await readTeam(root, TEAM)
+  assert.equal(back.tasks.k_00000001.dispatchedBy, 'a_deadbeef', '悬空引用原样往返，不被清成 null')
+})
+
+test('往返：dispatchedBy 落盘后原样读回（字符串与 null 都走真实的 writeTeam / readTeam）', async () => {
+  const root = await writableRoot()
+  const team = teamWithLead()
+  assert.equal(__addAgent(team, { id: MEMBER, name: 'Alice' }).ok, true)
+  const dispatched = __addTask(team, { id: 'k_00000001', subject: '拆分 auth', assignee: MEMBER, dispatchedBy: LEAD })
+  const unowned = __addTask(team, { id: 'k_00000002', subject: '人建的待办' })
+  assert.equal(dispatched.ok, true)
+  assert.equal(unowned.ok, true)
+
+  await writeTeam(root, TEAM, team)
+  const back = await readTeam(root, TEAM)
+  assert.equal(back.tasks.k_00000001.dispatchedBy, LEAD)
+  assert.equal(back.tasks.k_00000002.dispatchedBy, null)
+  // 磁盘上的原始 JSON 里也得有这两个键：只靠对象属性不算「落盘」。
+  const onDisk = JSON.parse(await readFile(teamPath(root, TEAM), 'utf8'))
+  assert.deepEqual(
+    [onDisk.tasks.k_00000001.dispatchedBy, Object.hasOwn(onDisk.tasks.k_00000002, 'dispatchedBy'), onDisk.tasks.k_00000002.dispatchedBy],
+    [LEAD, true, null],
+  )
+})
+
+test('迁移：老格式文件（任务没有 dispatchedBy）读出来补成 null，不报缺字段', async () => {
+  // v0 文件的任务是 `newTask` 加 dispatchedBy 之前的形状：逐字造一份，不借用 newTask。
+  const legacyTask = {
+    id: 'k_00000001',
+    parentTaskId: null,
+    subject: '旧任务',
+    description: '',
+    status: 'pending',
+    assignee: LEAD,
+    dependencies: [],
+    attempt: 0,
+    attemptId: null,
+    handoffId: null,
+    reassigning: false,
+    result: null,
+    failure: null,
+    createdAt: 1_733_011_200_000,
+    updatedAt: 1_733_011_200_000,
+  }
+  const legacy = {
+    id: TEAM,
+    name: '旧团队',
+    createdAt: 1_733_011_200_000,
+    workspaceId: 'ws_x',
+    leadId: LEAD,
+    mode: 'admin',
+    phase: 'running',
+    planReview: null,
+    agents: {},
+    tasks: { k_00000001: legacyTask },
+    halted: false,
+    haltReason: null,
+  }
+  assert.equal(Object.hasOwn(legacyTask, 'dispatchedBy'), false, '前置条件：这是没有该字段的旧任务')
+
+  const migrated = migrateTeam(legacy)
+  assert.equal(migrated.tasks.k_00000001.dispatchedBy, null, '迁移必须补成 null')
+  assert.equal(subtest(() => assertTeamShape(migrated)), 'ok', '迁移后的旧文件必须是合法团队')
+  assert.equal(Object.hasOwn(legacyTask, 'dispatchedBy'), false, '迁移不能就地改输入对象')
+
+  // 走真实磁盘：读得到、不抛「缺 dispatchedBy」，且再写回去也不丢。
+  const root = await writableRoot()
+  await writeFile(teamPath(root, TEAM), JSON.stringify(legacy))
+  const back = await readTeam(root, TEAM)
+  assert.equal(back.tasks.k_00000001.dispatchedBy, null)
+  await writeTeam(root, TEAM, back)
+  assert.equal((await readTeam(root, TEAM)).tasks.k_00000001.dispatchedBy, null)
+})
+
+test('假设 dispatchedBy 不在迁移前补齐：没有这条迁移的写法会在写盘时被拒（反证用例）', async () => {
+  // 这一条钉的是「迁移必须真的插进 MIGRATIONS」，而不只是 newTask 会写它：
+  // 老文件的完成任务是本插件唯一会**回写**的形态（有人改了个标题就整份重写），
+  // 若迁移没补字段，那次重写会被 assertTeamShape 以「缺 dispatchedBy」拒掉。
+  const root = await writableRoot()
+  const team = teamWithLead()
+  assert.equal(__addTask(team, { id: 'k_00000001', subject: '旧任务' }).ok, true)
+  delete team.tasks.k_00000001.dispatchedBy // 模拟迁移没补：形状缺字段
+  await assert.rejects(
+    writeTeam(root, TEAM, team),
+    (error) => error.code === 'invalid-team' && /tasks\[k_00000001\]: 缺 dispatchedBy/.test(error.reason),
+  )
+
+  const migrated = migrateTeam(team)
+  assert.equal(migrated.tasks.k_00000001.dispatchedBy, null, '迁移把它补上之后才写得回去')
+  await writeTeam(root, TEAM, migrated)
+  assert.equal((await readTeam(root, TEAM)).tasks.k_00000001.dispatchedBy, null)
+})
 
 // ---------------------------------------------------------------------------
 // 硬约束 1：每个写点先查 isHeld

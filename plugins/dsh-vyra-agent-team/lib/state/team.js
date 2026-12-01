@@ -184,6 +184,38 @@ const MIGRATIONS = Object.freeze([
 ])
 
 /**
+ * 补字段迁移的执行者：给缺 `dispatchedBy` 的任务补 `null`。
+ *
+ * 为什么这**不是** {@link MIGRATIONS} 里的一步：{@link SCHEMA_VERSION} 只在**结构**
+ * 变化时 +1（见它的注释），而加一个恒为 `null` 的可空字段是纯追加 —— 升版本号会让
+ * 已落盘的 v1 文件变成「版本高于本插件认识的」，用户升级插件反而打不开自己的团队。
+ * 所以它是**幂等的补齐**，对任何版本都跑，只碰真的缺字段的记录。
+ *
+ * 它改变的是决定「哪些文件读得出来」的判据，所以不要把它当成可有可无的顺手活：
+ * `assertTeamShape` 要求每个任务都有 `dispatchedBy`，而没有这一步，所有 v1 之前的
+ * 任务都会在下一次回写时被拒（`test/team.test.mjs` 里有反证用例）。
+ *
+ * 补 `null` 而不是从别的字段推：v1 的任务**没有记录过**派出人，推不出来 —— 猜一个
+ * 或拿 `assignee` 凑一个，会让 `wouldCycle` 沿一条不存在的边判环。
+ *
+ * **不丢字段、不改已有值**（只 `{ ...task, dispatchedBy: null }` 补缺的那些），也不改
+ * 输入对象；`tasks` 不是对象时原样放过，让 {@link assertTeamShape} 去报它该报的错。
+ *
+ * @param {Record<string, unknown>} team - 迁移/读取路径上的团队对象（可已被浅拷贝）。
+ * @returns {Record<string, unknown>} 同一个对象（就地补齐，链式用）。
+ */
+function fillMissingDispatchOrigin(team) {
+  const tasks = team.tasks
+  if (tasks === null || typeof tasks !== 'object' || Array.isArray(tasks)) return team
+  for (const [key, task] of Object.entries(tasks)) {
+    if (task === null || typeof task !== 'object' || Array.isArray(task)) continue
+    if (Object.hasOwn(task, 'dispatchedBy')) continue
+    tasks[key] = { ...task, dispatchedBy: null }
+  }
+  return team
+}
+
+/**
  * 把磁盘上的原始对象迁移到当前版本，**不丢字段**。
  *
  * 原则：
@@ -192,6 +224,9 @@ const MIGRATIONS = Object.freeze([
  * - `schemaVersion` 缺失按 0 处理（这是 `SCHEMA_VERSION` 引入前的文件）。
  * - **版本高于本插件认识的，报错**。那时的字段语义我们不知道，猜一个结构比拒绝更危险。
  * - 迁移步骤只增字段、不改已有字段的语义；它们不改输入对象（浅拷贝后再改）。
+ * - 迁移链之外还有一步**补字段**（{@link fillMissingDispatchOrigin}），它跑在任何版本
+ *   的文件上：`dispatchedBy` 这类纯追加的可空字段靠它补齐，而不是靠升
+ *   `schemaVersion`。
  *
  * @param {unknown} raw - `JSON.parse` 的结果。
  * @returns {Record<string, unknown>} 迁移后的对象（新对象，不是 `raw` 本身）。
@@ -221,7 +256,7 @@ export function migrateTeam(raw) {
     version += 1
   }
   migrated.schemaVersion = version
-  return migrated
+  return fillMissingDispatchOrigin(migrated)
 }
 
 /** 规格 §3.2 的 Team 顶层字段。缺任何一个，落盘的名册就不再是这份格式。 */
@@ -266,6 +301,7 @@ const AGENT_KEYS = Object.freeze([
 const TASK_KEYS = Object.freeze([
   'id',
   'parentTaskId',
+  'dispatchedBy',
   'subject',
   'description',
   'status',
@@ -355,6 +391,13 @@ export function assertTeamShape(team) {
     if (!isStringOrNull(record.attemptId)) fail(`tasks[${key}].attemptId 必须是字符串或 null`)
     if (!isScalar(record.reassigning, 'boolean')) fail(`tasks[${key}].reassigning 必须是布尔`)
     if (!isArrayOfStrings(record.dependencies)) fail(`tasks[${key}].dependencies 必须是字符串数组`)
+    // **只查类型，不查指向**：`dispatchedBy` 指向名册里不存在的 agent 是合法数据。
+    // 删成员（`status: 'removed'` 之后可能被清出名册）、任务先于派出人入册、用户手工
+    // 改文件，都会留下悬空 id；若在这里拒绝，一次删人就能让整个团队再也写不回去。
+    // 悬空引用不会造成「看不见的坏」：`wouldCycle` 遇到它只是少了一跳（链断在派出人
+    // 那一层，与悬空 `parentTaskId` 同一个方向），与 `dependencies` 的悬空不同 ——
+    // 那个会让任务永远 `blocked`，所以它才在 `__addTask` 里被拒。
+    if (!isStringOrNull(record.dispatchedBy)) fail(`tasks[${key}].dispatchedBy 必须是字符串或 null`)
   }
   return team
 }
@@ -440,6 +483,11 @@ export function newAgent(init) {
  * 新任务一定是 `pending`、`attempt: 0`、`attemptId: null`：代数从 0 起，第一次派单由
  * 调度器把它推到 1 并写入令牌（规格 §7.3）。
  *
+ * `dispatchedBy` 与 `parentTaskId` 是同一个位置上的**两条边**（规格 §6.3）：前者是
+ * 「谁派的这条活」，后者是「它挂在哪个父任务下」。P0 的 `parentTaskId` 恒为 `null`，
+ * 所以派活链实际只由 `dispatchedBy` 撑着 —— 它默认 `null`（人建的任务没有派出人），
+ * 由派单方显式传入（Task 14 的派单事务）。与 `assignee` 一样，**不校验它是否在名册里**。
+ *
  * @param {object} init - 任务定义。
  * @param {string} init.id - 任务 id（`k_<8hex>`）。
  * @param {string} [init.subject] - 标题。
@@ -447,6 +495,7 @@ export function newAgent(init) {
  * @param {string | null} [init.assignee] - 指定执行者；`null` = 谁有空谁领。
  * @param {string[]} [init.dependencies] - 前置任务 id。
  * @param {string | null} [init.parentTaskId] - 父任务（P0 恒为 `null`）。
+ * @param {string | null} [init.dispatchedBy] - 派活人的 agent id；`null` = 不是 agent 派的。
  * @param {number} [init.createdAt] - 创建时间，默认现在。
  * @returns {Record<string, unknown>} 任务记录。
  */
@@ -455,6 +504,7 @@ export function newTask(init) {
   return {
     id: init.id,
     parentTaskId: init.parentTaskId ?? null,
+    dispatchedBy: init.dispatchedBy ?? null,
     subject: init.subject ?? '',
     description: init.description ?? '',
     status: 'pending',
