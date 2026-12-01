@@ -92,7 +92,13 @@ globalThis.fetch = async (url, init) => {
   if (op === 'accounts') {
     data = { active: 'wxid_me', accounts: [{ wxid: 'wxid_me', running: true }], instances: 1, version_warning: '' }
   } else if (op === 'media.imageKey') {
-    data = { cached: CACHED, account: args.account, detail: CACHED ? '图片密钥已经抓到了。' : '没扫到图片密钥。先在微信里点开一张图。' }
+    data = {
+      cached: CACHED,
+      account: args.account,
+      // reason 决定页面给哪一条下一步（用户第 2 条：图片一直「未缓存」）。
+      reason: CACHED ? 'ok' : 'no_image_viewed',
+      detail: CACHED ? '图片密钥已经抓到了。' : '没扫到图片密钥。',
+    }
   } else if (op === 'sns.timeline') {
     data = { posts: [], total: 0, cursor: null, hasMore: false }
   } else if (op === 'sns.usernames') {
@@ -166,10 +172,12 @@ test('朋友圈页有「抓图片密钥」按钮，点了会用当前账号去�
   assert.equal(out.calls[0].args.account, 'wxid_me', '要带上当前账号（密钥是账号级的）')
 })
 
-test('侧车说没扫到时，页面必须说「没扫到」，不能当成功', { skip }, async () => {
+test('侧车说没扫到时，页面必须说「没扫到」，并给出具体的下一步', { skip }, async () => {
   const out = await run(false)
   assert.ok(out.notice, '要有结果提示')
-  assert.match(out.notice, /没扫到|点开一张图/, `要如实说没抓到，实际：${out.notice}`)
+  // `reason: 'no_image_viewed'` → 页面要说「先在微信里点开一张图」，
+  // 这比笼统的「再试一次」有用：用户得知道卡在哪一步。
+  assert.match(out.notice, /点开一张/, `要给出具体下一步，实际：${out.notice}`)
   assert.doesNotMatch(out.notice, /抓到了|成功了/, '不许把「没扫到」说成成功')
 })
 

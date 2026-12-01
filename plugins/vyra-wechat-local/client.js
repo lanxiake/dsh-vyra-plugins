@@ -438,6 +438,8 @@ async function mediaImageKey(account, { signal } = {}) {
   return {
     cached: view?.cached === true,
     account: typeof view?.account === "string" ? view.account : String(account ?? ""),
+    // `reason`：微信没开 / 没在看图 / 扫描器坏了。页面据此给不同的下一步。
+    reason: typeof view?.reason === "string" ? view.reason : "",
     detail: typeof view?.detail === "string" ? view.detail : ""
   };
 }
@@ -15134,9 +15136,14 @@ function Component11() {
         });
         feed.reload?.();
       } else {
+        const nextSteps = {
+          wechat_not_running: "\u5148\u628A\u5FAE\u4FE1\u6253\u5F00\u5E76\u767B\u5F55\uFF0C\u518D\u70B9\u4E00\u6B21\u3002",
+          no_image_viewed: "\u5148\u5728\u5FAE\u4FE1\u91CC\u70B9\u5F00\u4E00\u5F20\u804A\u5929\u56FE\u7247\uFF08\u8BA9\u5B83\u663E\u793A\u51FA\u6765\uFF09\uFF0C\u518D\u70B9\u4E00\u6B21\u8FD9\u4E2A\u6309\u94AE\u3002",
+          scanner_unavailable: "\u8FD9\u53F0\u673A\u5668\u4E0A\u7684\u5BC6\u94A5\u626B\u63CF\u6A21\u5757\u4E0D\u53EF\u7528\uFF0C\u56FE\u7247\u6682\u65F6\u89E3\u4E0D\u51FA\u6765\u3002"
+        };
         setImageKey({
           busy: false,
-          notice: answer.detail || "\u6CA1\u626B\u5230\u56FE\u7247\u5BC6\u94A5\uFF1A\u5148\u5728\u5FAE\u4FE1\u91CC\u70B9\u5F00\u4E00\u5F20\u56FE\uFF0C\u518D\u6765\u4E00\u6B21\u3002",
+          notice: nextSteps[answer.reason] || answer.detail || "\u6CA1\u626B\u5230\u56FE\u7247\u5BC6\u94A5\uFF1A\u5148\u5728\u5FAE\u4FE1\u91CC\u70B9\u5F00\u4E00\u5F20\u56FE\uFF0C\u518D\u6765\u4E00\u6B21\u3002",
           error: null
         });
       }

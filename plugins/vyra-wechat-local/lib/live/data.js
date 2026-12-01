@@ -982,9 +982,13 @@ export function createData({ sidecar, cache, mediaDir, log } = {}) {
     const who = requireAccount(account)
     const { data } = await call('media.imageKey', who, 'live_image_key', {}, '抓取图片密钥')
     const cached = data?.cached === true
+    // `reason` 让页面能分开说三种失败（微信没开 / 没在看图 / 扫描器坏了），
+    // 而不是笼统一句「没扫到」。侧车没给就留空，页面会退回通用说法。
+    const reason = typeof data?.reason === 'string' ? data.reason : ''
     return {
       cached,
       account: who,
+      reason,
       // 侧车给一句它自己的解释（「没扫到」「微信没运行」…），原样带出来。
       detail: typeof data?.detail === 'string' ? data.detail : '',
     }

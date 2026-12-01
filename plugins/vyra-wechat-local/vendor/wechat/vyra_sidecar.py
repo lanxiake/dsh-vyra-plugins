@@ -85,20 +85,46 @@ def tool_live_image_key(args):
     scanning memory legitimately fails when WeChat is closed or has not loaded an
     image yet, and that is a fact the page must be able to state.
     """
+    # 先把**能不能扫**诊断清楚，再决定要不要花那 50 秒。
+    # 用户第 2 条：图片一直显示"未缓存"。真机排查发现扫了 32 秒也扫不到，
+    # 而扫不到的原因只有两种，说清楚比让他干等有用得多：
+    #   1. 微信没在运行（进程都找不到）；
+    #   2. 微信在运行，但**没有正在看一张图**——AES 密钥是查看图片时才临时
+    #      加载进进程内存的，不看图就是没有。
+    try:
+        import wxkey4 as _k
+        pids = _k.find_wechat_pids()
+    except Exception as err:  # noqa: BLE001 - 扫描器本身不可用
+        return {
+            "cached": bool(_image_key_cached()),
+            "detail": "图片密钥模块不可用：{}: {}".format(type(err).__name__, err),
+            "reason": "scanner_unavailable",
+        }
+    if not pids:
+        return {
+            "cached": False,
+            "reason": "wechat_not_running",
+            "detail": "没找到微信进程：先把微信打开并登录，再点这里。",
+        }
+
     try:
         code = app.cmd_image_key([])
     except Exception as err:  # noqa: BLE001 - report any scanner failure verbatim
-        return {"cached": False, "detail": "{}: {}".format(type(err).__name__, err)}
-    cached = bool(_image_key_cached())
-    if cached:
-        return {"cached": True, "detail": "图片密钥已经抓到了。"}
+        return {
+            "cached": False,
+            "reason": "scan_failed",
+            "detail": "{}: {}".format(type(err).__name__, err),
+        }
+    if _image_key_cached():
+        return {"cached": True, "reason": "ok", "detail": "图片密钥已经抓到了。"}
     detail = (
-        "没扫到图片密钥。先在微信里点开一张图（让它把图片模块加载起来），再来一次；"
-        "微信没运行或没登录时也扫不到。"
+        "没扫到图片密钥。微信图片是加密的，密钥只在**你正在看一张图**的时候才会加载进"
+        "微信的内存——所以请先在微信里点开一张聊天图片（让它显示出来），再回来点这个按钮。"
+        "刚才扫了约 50 秒，说明微信在运行、只是那一刻没有图在看。"
     )
     if code not in (0, None):
         detail += "（扫描器返回码 {}）".format(code)
-    return {"cached": False, "detail": detail}
+    return {"cached": False, "reason": "no_image_viewed", "detail": detail}
 
 
 def _image_key_cached():

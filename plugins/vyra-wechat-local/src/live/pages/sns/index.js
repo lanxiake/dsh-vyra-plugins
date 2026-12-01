@@ -651,9 +651,19 @@ export function Component() {
         // 密钥到手之后，之前那些「未缓存」的砖要重画成真图——重查一次时间线。
         feed.reload?.()
       } else {
+        // 没扫到：按**为什么**给下一步，而不是笼统一句「再试一次」。
+        //   - wechat_not_running：先把微信打开；
+        //   - no_image_viewed：微信在运行，但那一刻没有图在看——**这是最常见的一种**，
+        //     因为 AES 密钥只在「查看图片」时才临时加载进微信进程内存；
+        //   - 其它：照抄侧车那句。
+        const nextSteps = {
+          wechat_not_running: '先把微信打开并登录，再点一次。',
+          no_image_viewed: '先在微信里点开一张聊天图片（让它显示出来），再点一次这个按钮。',
+          scanner_unavailable: '这台机器上的密钥扫描模块不可用，图片暂时解不出来。',
+        }
         setImageKey({
           busy: false,
-          notice: answer.detail || '没扫到图片密钥：先在微信里点开一张图，再来一次。',
+          notice: nextSteps[answer.reason] || answer.detail || '没扫到图片密钥：先在微信里点开一张图，再来一次。',
           error: null,
         })
       }

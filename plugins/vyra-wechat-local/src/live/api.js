@@ -434,6 +434,8 @@ export async function mediaImageKey(account, { signal } = {}) {
   return {
     cached: view?.cached === true,
     account: typeof view?.account === 'string' ? view.account : String(account ?? ''),
+    // `reason`：微信没开 / 没在看图 / 扫描器坏了。页面据此给不同的下一步。
+    reason: typeof view?.reason === 'string' ? view.reason : '',
     detail: typeof view?.detail === 'string' ? view.detail : '',
   }
 }
