@@ -26,11 +26,21 @@ export const WORK_ID_PREFIX = 'w_'
 /** Prefix of a task attempt token (the spec's own example is `att_x`). */
 export const ATTEMPT_ID_PREFIX = 'att_'
 
+/**
+ * The only prefixes this plugin mints, and therefore the only ones `isValidId`
+ * accepts. Deliberately closed: a new kind of id is a spec change, not a value a
+ * caller may invent.
+ * @type {ReadonlySet<string>}
+ */
+export const KNOWN_ID_PREFIXES = Object.freeze(
+  new Set([TEAM_ID_PREFIX, AGENT_ID_PREFIX, TASK_ID_PREFIX, WORK_ID_PREFIX, ATTEMPT_ID_PREFIX]),
+)
+
 /** Eight lowercase hex digits: 32 bits of randomness. */
 const ID_BODY = /^[0-9a-f]{8}$/
 
-/** A prefixed id per this module's shape. */
-const ID_SHAPE = /^[a-z]+_[0-9a-f]{8}$/
+/** Body length in characters. */
+const ID_BODY_LENGTH = 8
 
 /**
  * Characters that must never appear in an id, whatever its prefix: they would let an
@@ -48,20 +58,29 @@ function makeId(prefix) {
 }
 
 /**
- * Whether a value is exactly one id, safe to use as a key or a file name.
+ * Whether a value is exactly one id of a known kind, safe to use as a key or a file name.
  *
- * Both checks run: the value must match `^<prefix>[0-9a-f]{8}$`, and it must not
- * contain `/`, `\`, `:` or `..`. A prefix outside the `[a-z]+_` alphabet, or one that
- * carries a regex metacharacter of its own, matches nothing.
+ * Two gates, in this order:
+ * 1. the prefix must be one of {@link KNOWN_ID_PREFIXES} — this is what makes "only
+ *    these five kinds of id exist" a real constraint rather than a convention;
+ * 2. the body must be exactly eight lowercase hex digits, checked once as
+ *    `length === prefix.length + 8` plus `startsWith(prefix)` plus `ID_BODY`.
+ *
+ * The shape gate never constrains the prefix's own characters, so a prefix that
+ * carries a regex metacharacter cannot match by accident, and a prefix containing an
+ * underscore is not rejected for that reason alone (the whitelist is the only place
+ * prefixes are chosen).
  * @param value - the candidate.
  * @param prefix - the expected prefix, e.g. `a_`.
  * @returns true only when `value` is an id with that prefix.
  */
 export function isValidId(value, prefix) {
-  if (typeof value !== 'string' || typeof prefix !== 'string' || prefix.length === 0) return false
-  if (FORBIDDEN_IN_ID.test(value)) return false
-  if (!value.startsWith(prefix) || !ID_BODY.test(value.slice(prefix.length))) return false
-  return ID_SHAPE.test(value)
+  if (typeof value !== 'string' || typeof prefix !== 'string') return false
+  if (!KNOWN_ID_PREFIXES.has(prefix)) return false
+  if (value.length !== prefix.length + ID_BODY_LENGTH) return false
+  if (!value.startsWith(prefix)) return false
+  if (!ID_BODY.test(value.slice(prefix.length))) return false
+  return !FORBIDDEN_IN_ID.test(value)
 }
 
 /** @returns a new team id, `t_<8 hex>`. */

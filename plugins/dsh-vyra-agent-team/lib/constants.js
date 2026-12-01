@@ -5,12 +5,20 @@
  * (`docs/superpowers/specs/2026-12-01-dsh-vyra-agent-team-design.md`): §6.1 for
  * agents, §6.2 for tasks, §6.3 for work, §10.3 for the UI-only visual states.
  * Adding or renaming a member here is a spec change, not a local decision.
+ *
+ * The four `*_STATUS` / `VISUAL_TASK_STATE` arrays are a transcription of the spec,
+ * for enumerating and validating the values that may appear. They are not the place
+ * to decide a transition: judge a state with a `Set` (`TERMINAL_TASK_STATUS`) or a
+ * literal comparison. `someArray.includes(x)` reads like a set gate but is an
+ * O(n) scan that silently accepts a misspelled member; if a membership test is what
+ * is wanted, build the `Set` once and test that.
  * @module dsh-vyra-agent-team/constants
  */
 
 /**
  * Agent status (spec §6.1, `teams/<teamId>.json` `agents[*].status`).
- * `stopping` and `spawnError` are side booleans on the same record, not statuses.
+ * `stopping` (boolean) and `spawnError` (string | null) are side flags/fields on the
+ * same record, not statuses.
  * @type {ReadonlyArray<string>}
  */
 export const AGENT_STATUS = Object.freeze(['idle', 'working', 'removed'])
@@ -68,7 +76,13 @@ export const POLL_HOT_MS = 1000
 /** Client poll period while merely probing for changes (spec §10.4). */
 export const POLL_PROBE_MS = 5000
 
-/** Upper bound on the members of one team. */
+/**
+ * Upper bound on the members of one team.
+ *
+ * The value is not settled by the design spec (§17 Q7 tracks it) and no P0 task
+ * enforces it: it is a reserved ceiling for roster validation, kept so the check has
+ * one place to read it from once the limit is decided.
+ */
 export const MAX_AGENTS_PER_TEAM = 12
 
 /**
