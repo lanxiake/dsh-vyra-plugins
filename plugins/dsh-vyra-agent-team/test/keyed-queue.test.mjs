@@ -40,33 +40,70 @@ test('同 key 严格串行，不同 key 并行', async () => {
   assert.equal(q.size(), 0)
 })
 
-test('连续入队三个同 key 任务并穿插 await，仍然严格串行（队尾清理时机）', async () => {
-  // 回归用例：若 finally 里无条件 queues.delete(key)，第三个任务会在前一个的
-  // 清理把队列条目删掉后读到 undefined，从而与前一个并发。
+/** 一个手动 resolve 的 gate，用于由测试精确决定某个任务何时收尾。 */
+function manualGate() {
+  let open
+  const promise = new Promise((resolve) => { open = resolve })
+  return { promise, open }
+}
+
+/**
+ * 以微任务为步长轮询，直到 predicate 成立；到 tick 预算仍未成立即报错（不静默假绿）。
+ *
+ * 只让出微任务而不是 sleep(0)：宏任务边界会把整条 promise 链一口气跑完，
+ * 那样观察不到「第一个任务在跑、后续任务还没开始」这个中间状态。
+ */
+async function waitForTicks(predicate, label = '条件', ticks = 500) {
+  for (let tick = 0; tick < ticks; tick += 1) {
+    if (predicate()) return tick
+    await Promise.resolve()
+  }
+  if (predicate()) return ticks
+  throw new Error(`等待超时：${label}`)
+}
+
+test('队尾清理时机：插队者不得越过已在排队的任务', async () => {
+  // 回归用例。若 finally 无条件 tails.delete(key)，被抹掉的是「别人登记的队尾」，
+  // 危害是滞后的：已登记的 promise 不受影响（每一棒都握着自己的 tail），
+  // 受损的是「清理之后第一个读 tails 的入队者」—— 它读到 undefined，以为通道空闲，
+  // 于是排到了已在排队者的前面。
+  //
+  // 实测出的确定性交错（不是并发，是顺序错乱）：
+  //   第 1 棒收尾（'1-end' 已打印）但 finally 尚未执行的那个窗口里入队第 4 棒 ——
+  //   正确实现：1,2,3,4；M2 实现：1,4,2,3（第 4 棒越过第 2、3 棒）。
+  // 因此断言「全部按入队顺序完成」，而不依赖并发计数。
   const q = createKeyedQueue()
   const events = []
-  let running = 0
-  let maxConcurrent = 0
-  const job = (label, ms) => async () => {
-    running += 1
-    maxConcurrent = Math.max(maxConcurrent, running)
+  const job = (label, gate) => async () => {
     events.push(`${label}-start`)
-    await sleep(ms)
+    if (gate !== undefined) await gate.promise
     events.push(`${label}-end`)
-    running -= 1
     return label
   }
 
-  const first = q.run('a', job('1', 20))
-  // 每两次入队之间让出事件循环，制造「前一个正在收尾、后一个已经入队」的交错
-  await sleep(5)
-  const second = q.run('a', job('2', 20))
-  await sleep(5)
-  const third = q.run('a', job('3', 20))
+  const gate1 = manualGate()
+  const first = q.run('a', job('1', gate1))
+  // 第 1 棒仍阻塞在 gate 上时，第 2、3 棒入队，各自登记自己的队尾
+  const second = q.run('a', job('2'))
+  const third = q.run('a', job('3'))
 
-  assert.deepEqual(await Promise.all([first, second, third]), ['1', '2', '3'])
-  assert.deepEqual(events, ['1-start', '1-end', '2-start', '2-end', '3-start', '3-end'])
-  assert.equal(maxConcurrent, 1, `同 key 出现并发：${maxConcurrent}`)
+  gate1.open()
+  // 推进到第 1 棒阻塞在 gate 上（数微任务 tick 是必须的：run 先 await 队尾才进 fn）
+  await waitForTicks(() => events.includes('1-start'))
+  assert.ok(!events.includes('2-start'), `第 1 棒未收尾，第 2 棒就开始了：${events.join(',')}`)
+
+  // 推进到第 1 棒打印 '1-end'，但停在它的 finally 执行之前：这是唯一的交错窗口
+  await waitForTicks(() => events.includes('1-end'))
+
+  // 在这个窗口里入队第 4 棒：它是「第 1 棒清理之后第一个读 tails 的任务」
+  const fourth = q.run('a', job('4'))
+
+  assert.deepEqual(await Promise.all([first, second, third, fourth]), ['1', '2', '3', '4'])
+  assert.deepEqual(
+    events,
+    ['1-start', '1-end', '2-start', '2-end', '3-start', '3-end', '4-start', '4-end'],
+    `同 key 的任务必须按入队顺序完成：${events.join(',')}`,
+  )
   assert.equal(q.size(), 0)
 })
 
@@ -111,6 +148,23 @@ test('前一个抛错时已排队的后续任务不被拖死，且不会被同�
   // 后续任务必须能跑完并返回自己的结果，而不是复读前一个任务的错误
   assert.equal(await second, 'survived')
   assert.deepEqual(order, ['first', 'second'])
+  assert.equal(q.size(), 0)
+})
+
+test('前一棒异步 reject 且后一棒已在排队：后一棒拿到自己的结果', async () => {
+  // 这条用例覆盖 gate 存在的理由。上一棒「同步抛错」时，错误在下一棒用到队尾之前
+  // 就已结算并清理，测不到污染；这里让第 1 棒异步地晚一点才 reject，而第 2 棒在它
+  // 还在跑的时候就已经入队、已经把它的 promise 当成了要等的队尾。
+  // 若把队尾直接链在任务本身的 promise 上（不用只会 resolve 的 gate），第 1 棒的
+  // rejection 就会漏给第 2 棒，第 2 棒会复读 boom-1 而不是返回自己的结果。
+  const q = createKeyedQueue()
+  let secondStarted = false
+  const first = q.run('c', async () => { await sleep(5); throw new Error('boom-1') })
+  const second = q.run('c', async () => { secondStarted = true; return 'second-own-result' })
+
+  await assert.rejects(first, /boom-1/)
+  assert.equal(await second, 'second-own-result')
+  assert.equal(secondStarted, true)
   assert.equal(q.size(), 0)
 })
 

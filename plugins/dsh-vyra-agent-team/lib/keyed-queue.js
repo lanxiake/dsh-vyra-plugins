@@ -46,12 +46,18 @@ export function createKeyedQueue() {
       release()
       // 只有在没有后来者接手时才能删：此时可能已经有下一个任务把 tails 换成了
       // 自己的队尾，无条件 delete 会把那条通道一起抹掉，后来的任务读到 undefined
-      // 就会与当前这个并发。
+      // 就会越过已在排队的任务。
       if (tails.get(key) === tail) tails.delete(key)
     }
   }
 
-  /** @returns 当前仍有在途操作的 key 数；全部结算后回到 0。 */
+  /**
+   * 当前仍有在途操作的 key 数；全部结算后回到 0。
+   *
+   * 仅诊断用，不可作为「是否排空」的判据：同一个 key 上排着多个任务时它仍然是 1，
+   * 所以 `size() === 0` 只能证明没有 key 在途，不能证明队列里没有别的任务。
+   * @returns key 数。
+   */
   function size() {
     return tails.size
   }
