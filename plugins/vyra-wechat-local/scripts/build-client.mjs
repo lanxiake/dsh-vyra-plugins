@@ -177,7 +177,32 @@ const NODE_FUNCTIONS = [
 function findUndeclaredNodeCalls(bundle) {
   const found = []
   // ① `node:` 说明符：正常情况下一个都不该出现。
-  if (/\bnode:[a-z_/]+/u.test(bundle)) found.push('产物里出现了 node: 说明符')
+  //
+  // ⚠️ 这里踩过一次**假阳性**：原来的正则是 `\bnode:[a-z_/]+`，
+  // 于是 CSS 里一个完全正常的类名 `.wl-foot-node:last-child` 里的
+  // **`node:last`** 被当成了 `node:` 说明符，整个构建失败，
+  // 而报错只说"产物里出现了 node: 说明符"、不说是哪一处——
+  // 排查花了几十分钟，逐文件 stash 才定位到。
+  //
+  // `node:` 只可能出现在两种位置：
+  //   - import / require / export ... from 'node:xxx'
+  //   - 字符串里 'node:xxx' / "node:xxx"
+  // 所以要求它**前面是引号或 import/from/require 语法**，后面是合法的内建模组名。
+  //
+  // 内建模组名是有限集合（fs / path / os / crypto / url / util / …），
+  // 而 CSS 伪类名（last-child / hover / focus-visible）都不在这个集合里。
+  const NODE_MODULES = [
+    'assert', 'buffer', 'child_process', 'cluster', 'crypto', 'dgram', 'dns', 'events',
+    'fs', 'http', 'https', 'module', 'net', 'os', 'path', 'perf_hooks', 'process',
+    'querystring', 'readline', 'stream', 'string_decoder', 'timers', 'tls', 'tty',
+    'url', 'util', 'v8', 'vm', 'worker_threads', 'zlib',
+  ]
+  const specifier = new RegExp(
+    `(?:['"\`]|\\bfrom\\s*|\\bimport\\s*\\(?|\\brequire\\s*\\(\\s*['"\`])`
+    + `node:(?:${NODE_MODULES.join('|')})(?![a-z])`,
+    'u',
+  )
+  if (specifier.test(bundle)) found.push('产物里出现了 node: 说明符')
   // ② 已知只在 Node 里存在的绑定被引用，且没被声明。
   for (const name of NODE_FUNCTIONS) {
     const uses = bundle.match(new RegExp(`(?<![\\w$.:'"-])${name}(?![\\w$])`, 'g'))

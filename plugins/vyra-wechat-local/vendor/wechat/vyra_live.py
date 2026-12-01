@@ -2092,6 +2092,177 @@ def tool_footprint(args):
 
 
 # ---------------------------------------------------------------------------
+# live_timeline —— 「我的足迹」页的时间轴明细（2026-12-01 新增）
+# ---------------------------------------------------------------------------
+#
+# ## 为什么要新开一个 op，而不是改 `live_footprint`
+#
+# `live_footprint` 只统计**我发的**消息，产出的是聚合数（按天 / 按人 / 按小时）。
+# 而 WeFlow 足迹页的主体是一条**时间轴**，每一段长这样：
+#
+#     09:00 至 09:02 · 持续 2 分钟
+#     收到 1 条 / 发送 1 条 · 已回复
+#
+# 这需要两样 `live_footprint` 没有的东西：
+#   1. **双向**（收到 + 发送），而 footprint 只看发送；
+#   2. **逐条时间戳**，再由它切成「连续对话段」。
+#
+# 改 `live_footprint` 会动到它已有的 all-nighter 测试，也会让"我发了多少"这个
+# 语义变模糊。所以新开一个 op，两者各司其职。
+#
+# ## 「一段」怎么切
+#
+# 同一会话的相邻两条消息，间隔 ≤ `_TIMELINE_GAP_SECONDS`（默认 30 分钟）就算同一段。
+# 超过就断开——这与人的直觉一致："聊了一阵子，停了很久，再聊"是两件事。
+
+
+_TIMELINE_GAP_SECONDS = 30 * 60
+_TIMELINE_PER_TALKER_CAP = 400
+
+
+def _timeline_rows(conn, tbl, where, params, cap):
+    """取一个会话表在区间内的**全部**消息（不分谁发的）。列序与 footprint 一致。"""
+    sql = ("select create_time, local_type, real_sender_id, local_id"
+           " from [%s]%s order by create_time asc, local_id asc limit ?" % (tbl, where))
+    return conn.execute(sql, params + [cap]).fetchall()
+
+
+def _timeline_slice(events):
+    """把一串 `(ts, from_me)` 切成连续段。
+
+    `events` 必须按时间升序。返回 `[{start, end, mine, theirs, replied}]`：
+      - `start` / `end`  这一段的起止（Unix 秒）
+      - `mine`           我发的条数
+      - `theirs`         对方发的条数
+      - `replied`        对方说完之后我有没有回（"已回复"那个标记）
+    """
+    segments = []
+    current = None
+    for ts, from_me in events:
+        if current is not None and ts - current["last"] <= _TIMELINE_GAP_SECONDS:
+            current["end"] = ts
+            current["last"] = ts
+        else:
+            if current is not None:
+                segments.append(current)
+            current = {"start": ts, "end": ts, "last": ts, "mine": 0, "theirs": 0, "replied": False}
+        if from_me:
+            current["mine"] += 1
+            # 「对方说过话、随后我说了」= 已回复
+            if current["theirs"] > 0:
+                current["replied"] = True
+        else:
+            current["theirs"] += 1
+    if current is not None:
+        segments.append(current)
+    return [
+        {
+            "start": seg["start"],
+            "end": seg["end"],
+            "mine": seg["mine"],
+            "theirs": seg["theirs"],
+            "replied": seg["replied"],
+        }
+        for seg in segments
+    ]
+
+
+def tool_timeline(args):
+    """我的足迹的**时间轴明细**：把区间内的往来按「连续对话段」切开。
+
+    参数：`since` / `until`（Unix 秒，闭区间）、`cap`（每个会话最多读多少行）。
+
+    返回 `{ok, account, since, until, segments, talkers, scanned, generatedAt}`：
+      `segments` = `[{talker, name, start, end, mine, theirs, replied}]`，按时间升序。
+
+    与 `live_footprint` 的分工写在 `_timeline_slice` 上面的注释里。
+    """
+    since = int(args.get("since") or 0)
+    until = int(args.get("until") or 0)
+    if since and until and since > until:
+        return live_fail("bad_args", "since 不能晚于 until", "时间范围给反了，换一下。", "live:args")
+    cap = int(args.get("cap") or _TIMELINE_PER_TALKER_CAP)
+
+    # where 片段与 `_stats_scan` / `_footprint_scan` 同一种写法（`create_time` 闭区间）。
+    # 之前这里我写过 `_footprint_where(...)` —— 那个函数**不存在**，是我凭印象编的，
+    # 运行时才 `NameError`。所以这里直接内联，不引入新的辅助函数。
+    conds, params = [], []
+    if since:
+        conds.append("create_time >= ?")
+        params.append(since)
+    if until:
+        conds.append("create_time <= ?")
+        params.append(until)
+    where = (" where " + " and ".join(conds)) if conds else ""
+    me = core.self_wxid()
+    nm = core.names()
+    by_tbl = {core.tbl_of(u): u for u in nm}
+
+    scanned = {"tables_total": 0, "tables_queried": 0, "tables_failed": 0, "capped": []}
+    all_segments = []
+
+    for path in core._cache["msg"]:
+        tables = core._cache["tables"].get(path) or ()
+        scanned["tables_total"] += len(tables)
+        if not tables:
+            continue
+        try:
+            conn = _stats_connect(path)
+        except Exception:
+            scanned["tables_failed"] += len(tables)
+            continue
+        senders = (core._cache.get("senders") or {}).get(path) or {}
+        try:
+            for tbl in tables:
+                talker = by_tbl.get(tbl)
+                if not talker:
+                    scanned["tables_failed"] += 1
+                    continue
+                try:
+                    rows = _timeline_rows(conn, tbl, where, params, cap)
+                except Exception:
+                    scanned["tables_failed"] += 1
+                    continue
+                scanned["tables_queried"] += 1
+                if len(rows) >= cap and talker:
+                    scanned["capped"].append(talker)
+                # 只留「人与人」的消息：系统消息（10000）不进时间轴
+                events = []
+                for ct, lt, sid, _lid in rows:
+                    ty = int(lt or 0) & 0xFFFFFFFF
+                    if ty == _SYSTEM_TYPE:
+                        continue
+                    sender = senders.get(sid, "") if sid is not None else ""
+                    events.append((int(ct or 0), sender == me))
+                if not events:
+                    continue
+                for seg in _timeline_slice(events):
+                    all_segments.append({
+                        "talker": talker,
+                        "name": nm.get(talker, talker),
+                        "start": seg["start"],
+                        "end": seg["end"],
+                        "mine": seg["mine"],
+                        "theirs": seg["theirs"],
+                        "replied": seg["replied"],
+                    })
+        finally:
+            conn.close()
+
+    all_segments.sort(key=lambda s: (s["start"], s["talker"]))
+    return {
+        "ok": True,
+        "account": me,
+        "since": since,
+        "until": until,
+        "segments": all_segments,
+        "talkers": sorted({s["talker"] for s in all_segments}),
+        "scanned": scanned,
+        "generatedAt": int(time.time()),
+    }
+
+
+# ---------------------------------------------------------------------------
 # DISPATCH
 # ---------------------------------------------------------------------------
 
@@ -2107,6 +2278,9 @@ DISPATCH = {
     "live_reports": tool_reports,
     # 我的足迹（Task 13）：一次扫描给出我发的那些消息 + 被 @ 的个数。
     "live_footprint": tool_footprint,
+    # 足迹页的时间轴明细（双向 + 连续段）。与 `live_footprint` 的分工见
+    # `_timeline_slice` 上面的注释。
+    "live_timeline": tool_timeline,
     # 以下由后续任务填充；在那之前如实返回 not_ready，而不是空成功。
     "live_sns_annual": _not_ready("live_sns_annual"),
 }

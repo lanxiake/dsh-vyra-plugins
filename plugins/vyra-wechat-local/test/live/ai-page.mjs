@@ -708,7 +708,27 @@ function definedIn(text) {
   } finally {
     release()
   }
-  assert.doesNotMatch(bundle, /\bnode:[a-z_/]+\b/u, '产物里不该出现 node: 说明符')
+  // 产物里没有 **真的** Node 内建引用。
+  //
+  // ⚠️ 这里原来写的是 `/\bnode:[a-z_/]+\b/`，它会把 CSS 类名
+  // `.wl-foot-node:last-child` 里的 `node:last` 当成 Node 说明符，
+  // 于是**合法的样式改动让这条测试变红**（`scripts/build-client.mjs` 里
+  // 同一个坑也踩过一次，见那条注释）。
+  //
+  // 真正的 `node:` 只可能出现在 import/require 的说明符里，而且模块名是有限的。
+  // 这里要求「前面是引号或 from/import/require 语法」+「后面是内建模组名」。
+  const NODE_MODULES = [
+    'assert', 'buffer', 'child_process', 'cluster', 'crypto', 'dgram', 'dns', 'events',
+    'fs', 'http', 'https', 'module', 'net', 'os', 'path', 'perf_hooks', 'process',
+    'querystring', 'readline', 'stream', 'string_decoder', 'timers', 'tls', 'tty',
+    'url', 'util', 'v8', 'vm', 'worker_threads', 'zlib',
+  ]
+  const nodeSpecifier = new RegExp(
+    `(?:['"\`]|\\bfrom\\s*|\\bimport\\s*\\(?|\\brequire\\s*\\(\\s*['"\`])`
+    + `node:(?:${NODE_MODULES.join('|')})(?![a-z])`,
+    'u',
+  )
+  assert.doesNotMatch(bundle, nodeSpecifier, '产物里不该出现 node: 说明符')
   const decoded = bundle.replace(/\\u([0-9a-fA-F]{4})/g, (_match, hex) => String.fromCharCode(parseInt(hex, 16)))
   for (const needle of ['新对话', '长期记忆', '记忆', '工具调用', '重新生成', '停止生成', '想找回哪一段聊天']) {
     assert.ok(decoded.includes(needle), `client.js 里缺少「${needle}」`)

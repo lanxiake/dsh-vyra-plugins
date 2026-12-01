@@ -633,6 +633,30 @@ export function createLiveRpc({ sidecar, callJson, log, cache, agentBridge, aiSt
     }),
 
     /**
+     * 足迹页的**时间轴明细**（侧车 `live_timeline`）：把区间内的往来按"连续对话段"切开。
+     *
+     * 为什么单独一个 op：`footprint.get` 只统计**我发的**消息、产出的是聚合数
+     * （按天 / 按人 / 按小时）；而时间轴要**双向**（收到 + 发送）与**逐段起止时间**。
+     * 两者语义不同，混进一个 op 会让"我发了多少"这个数字变得含糊。
+     *
+     * 侧车那一侧见 `vendor/wechat/vyra_live.py` 的 `tool_timeline`；
+     * 切段规则：同一会话相邻两条间隔 ≤ 30 分钟算同一段。
+     *
+     * `args: { account, since, until }` → `{ segments, talkers, scanned }`
+     */
+    'footprint.timeline': async (args) => {
+      if (!sidecar || typeof sidecar.rawCall !== 'function') {
+        throw new Error('微信侧车还没就绪：足迹时间轴需要侧车')
+      }
+      const account = typeof args?.account === 'string' ? args.account.trim() : ''
+      return sidecar.rawCall('live_timeline', {
+        ...(account ? { account } : {}),
+        since: args?.since,
+        until: args?.until,
+      })
+    },
+
+    /**
      * 长图导出**落盘**那一半。`args: { account, name, data }`，`data` 是 PNG 字节的 base64。
      * 页面那一半只负责画；**落哪、叫什么由这里定**：目录永远来自 `paths.js` 的
      * `liveExportRoot()`（定稿为 `~/Documents/微信 Live/`），名字按

@@ -508,13 +508,130 @@ export function windowNote(view) {
 }
 
 /**
- * 一屏足迹：数字 + 四块。拿到的就是 `footprint-data.js` 归一过的那一份，
- * 这一层**不算数、不造话**（每句话都来自 `lib/live/footprint.js` 的纯函数）。
+ * 时间轴（WeFlow 足迹页的主体，用户给的第二张截图）。
  *
- * `selected` / `onPick` / `onClose` 是日历那一段的（点某一天 → `DayPeek`）；
- * `mentionsOnly` 是 KPI 第四张卡点下去之后的筛子（只看有 @ 的那几天）。
+ * ## 数据来源与口径
+ *
+ * 用 `footprint.timeline`（侧车 `live_timeline`）：**双向**（收到 + 发送）、
+ * 按「同一会话相邻两条间隔 ≤ 30 分钟」切成连续段。
+ *
+ * ⚠️ 它与上面那四个 KPI **不是同一份数据**：KPI 来自 `footprint.get`，
+ * 只数「我发的」；时间轴是全部往来。两者口径不同是**有意的**——
+ * 「我今天说了多少句」和「我今天跟谁聊了几段」本来就是两个问题。
+ * 所以这里绝不能把两边的数字互相校验，也不该说"对不上"。
+ *
+ * ## 颜色语义（与 WeFlow 实测一致）
+ *
+ *   收到过但还没回  → 橙（pending）
+ *   收到又说过了    → 绿（replied）
+ *   只有我发的      → 蓝（一般往来）
  */
+export function FootprintTimeline({ segments, onJump, account }) {
+  const rows = Array.isArray(segments) ? segments : []
+  if (rows.length === 0) {
+    return h('section', { className: 'wl-foot-block wl-foot-timeline-block' },
+      h('h2', { className: 'wl-foot-block-title' }, '时间轴'),
+      h('p', { className: 'wl-foot-block-caption' }, '这段时间没有往来记录。'))
+  }
+
+  // 按天分组：跨天的范围里，每天一个"区域时间开始"的头。
+  //
+  // ⚠️ 这里用**内联**的日期格式化，不从 `lib/live/footprint.js` 取 `dayOf`：
+  // 那个模块虽然在页面里已经用着（`dayNote` 等），但 `dayOf` 所在的这条链
+  // 会把宿主侧的东西带进浏览器产物（构建守卫会以「产物里出现了 node: 说明符」失败）。
+  // 时间轴只要「本地时区的 YYYY-MM-DD」，八行就能写清楚，不值得为它扩依赖。
+  const dayKey = (seconds) => {
+    const date = new Date(seconds * 1000)
+    const pad = (n) => String(n).padStart(2, '0')
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+  }
+  const byDay = new Map()
+  for (const row of rows) {
+    const day = dayKey(row.start)
+    if (!byDay.has(day)) byDay.set(day, [])
+    byDay.get(day).push(row)
+  }
+
+  const clock = (seconds) => {
+    const date = new Date(seconds * 1000)
+    return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
+  }
+
+  return h('section', { className: 'wl-foot-timeline-block' },
+    ...[...byDay.entries()].map(([day, list]) => [
+      h('div', { className: 'wl-foot-line-head', key: `head-${day}` },
+        h('span', null, `区域时间开始（${day}）`)),
+      h('div', { className: 'wl-foot-timeline', key: `line-${day}` },
+        ...list.map((row, index) => {
+          const seconds = Math.max(1, Math.round((row.end - row.start) / 60))
+          // 颜色语义：收到过但没回 → 橙；收到又回了 → 绿；只有我发的 → 蓝
+          const tone = row.theirs === 0 ? 'in' : (row.replied ? 'replied' : 'pending')
+          const total = row.mine + row.theirs
+          return h('div', {
+            key: `${day}-${index}-${row.talker}`,
+            className: 'wl-foot-node',
+            'data-tone': tone,
+            'data-clock': `${clock(row.start)}-${clock(row.end)}`,
+          },
+          h('span', { className: 'wl-foot-node-time' }, clock(row.start)),
+          h('span', { className: 'wl-foot-node-axis' },
+            h('span', { className: 'wl-foot-node-dot' })),
+          h('div', { className: 'wl-foot-node-main' },
+            h('div', { className: 'wl-foot-node-head' },
+              h(Avatar, {
+                account: row.account,
+                talker: row.talker,
+                name: row.name,
+                size: 24,
+                className: 'wl-foot-node-avatar',
+              }),
+              h('span', { className: 'wl-foot-node-name' }, row.name || row.talker || '（未知会话）'),
+              h('span', { className: 'wl-foot-node-span' },
+                `${clock(row.start)} 至 ${clock(row.end)} · 持续 ${seconds} 分钟`)),
+            h('span', { className: 'wl-foot-node-meta' },
+              `收到 ${row.theirs} 条 / 发送 ${row.mine} 条${row.replied ? ' · 已回复' : ''}`)),
+          h('div', { className: 'wl-foot-node-side' },
+            h('span', null, `共 ${total} 条`),
+            onJump
+              ? h('button', {
+                type: 'button',
+                className: 'wl-foot-node-jump',
+                onClick: () => onJump(row.talker),
+              }, '跳转')
+              : null))
+        }))
+    ]).flat())
+}
 export function FootprintBody({ view, onJump, selected = null, onPick, onClose, mentionsOnly = false }) {
+  // 时间轴的数据**自己取**，与 `view`（KPI 那份聚合）解耦：
+  // 两个数据源、两种口径，各自失败也不该互相拖累。
+  const [timeline, setTimeline] = useState()
+  useEffect(() => {
+    const account = view?.account
+    const since = Number(view?.since)
+    const until = Number(view?.until)
+    if (!account || !Number.isSafeInteger(since) || !Number.isSafeInteger(until)) {
+      setTimeline([])
+      return undefined
+    }
+    const controller = new AbortController()
+    void (async () => {
+      try {
+        const answer = await api.footprintTimeline(account, {
+          since,
+          until,
+          signal: controller.signal,
+        })
+        if (controller.signal.aborted) return
+        setTimeline(Array.isArray(answer?.segments) ? answer.segments : [])
+      } catch (err) {
+        if (err?.name === 'AbortError') return
+        // 时间轴取不到不影响 KPI：把空数组交出去，页面照常显示上面四个数字。
+        setTimeline([])
+      }
+    })()
+    return () => controller.abort()
+  }, [view?.account, view?.since, view?.until])
   const empty = view?.totalExact === true && view.total === 0
   const marked = (Array.isArray(view?.mentions) ? view.mentions : [])
     .filter((row) => dayCount(row) > 0)
@@ -542,6 +659,11 @@ export function FootprintBody({ view, onJump, selected = null, onPick, onClose, 
     'data-total': view?.total === null || view?.total === undefined ? 'unknown' : String(view.total),
   }, windowNote(view))
   const blocks = [
+    // **时间轴**放最前面：WeFlow 的足迹页主体就是它（用户给的第二张截图）。
+    // 它用的是 `footprint.timeline`（双向 + 连续段），与 KPI 的聚合数据是两路数据。
+    // `account` 由页面给：侧车的段里不带账号（它本来就是按账号调用的），
+    // 而头像 URL 需要它。
+    h(FootprintTimeline, { segments: timeline, onJump, account: view?.account }),
     h(CalendarHeat, {
       byDay: view?.byDay,
       highlight: mentionsOnly ? marked : undefined,

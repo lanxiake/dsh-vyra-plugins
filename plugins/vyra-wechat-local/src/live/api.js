@@ -373,6 +373,22 @@ export function footprintGet(account, { since, until, range, signal } = {}) {
 }
 
 /**
+ * 足迹页的**时间轴明细**（`footprint.timeline` → 侧车 `live_timeline`）。
+ *
+ * 与 `footprintGet` 的区别：那个只统计**我发的**、给聚合数；
+ * 这个给**双向**的连续对话段（起止时间 / 收到几条 / 发送几条 / 是否已回）。
+ * 足迹页的主体时间轴用它画。
+ *
+ * → `{ segments: [{ talker, name, start, end, mine, theirs, replied }], talkers, scanned }`
+ */
+export function footprintTimeline(account, { since, until, signal } = {}) {
+  const args = { account }
+  if (Number.isSafeInteger(since) && since > 0) args.since = since
+  if (Number.isSafeInteger(until) && until > 0) args.until = until
+  return liveRpc('footprint.timeline', args, { signal })
+}
+
+/**
  * 导出规模预览（`export.preview`）→ 侧车 `preview_export` 的原话
  * （`messages` / `bytes` / `truncated` …）。
  *

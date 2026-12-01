@@ -11995,3 +11995,273 @@ video.wl-viewer-media {
   font-size: 15px;
   line-height: 26px;
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * 我的足迹：按 WeFlow 实测值修正 KPI + 补时间轴
+ *
+ * ## 实测（`scripts/probe-footprint-layout.mjs` 读出来的）
+ *
+ *   统计数字     30px / **300（细体）**、主字色      ← 我之前用 700 粗体，完全是两种观感
+ *   统计标签     13px、次要色
+ *   时间标签     13px / 500、rgb(110,110,128)
+ *   圆点         8×8，蓝 rgb(59,130,246) / 橙 rgb(245,158,11) / 绿 rgb(34,197,94)
+ *   竖线         宽 2px、长 35px、蓝 55% 透明
+ *   时间列       宽 32px，圆点在列右侧
+ *   分段控件     "全部 25 / @我群聊 0 / 私聊 25"，白底圆角
+ *
+ * ## 之前做错的两处
+ *
+ * 1. **统计数字用了 700 粗体**。WeFlow 是 300 细体——大号数字用细体，
+ *    视觉上轻、不抢时间轴；用粗体就变成"四块色块式的标题"，很重。
+ * 2. **统计做成了四张卡片**。WeFlow 是**横排、没有卡片底**，靠间距分组。
+ *    加了卡片就变成"四个独立模块"，与"一行概览"是两种信息结构。
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ── 1. 统计行：横排、无卡片、细体大数字 ───────────────────────────── */
+.wl-foot-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0;
+  padding: 8px 0 20px;
+  border-bottom: 1px solid var(--wl-border);
+}
+
+.wl-foot-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* 标签在上、数字在下（截图的顺序）。 */
+.wl-foot-kpi-label {
+  order: -1;
+  color: var(--wl-text-2);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 20px;
+}
+
+/* **300 细体**、30px —— 这是这一页最明显的"像不像"差异。 */
+.wl-foot-kpi-value {
+  color: var(--wl-text-1);
+  font-size: 30px;
+  font-weight: 300;
+  line-height: 40px;
+  font-variant-numeric: tabular-nums;
+}
+
+.wl-foot-kpi-note {
+  color: var(--wl-text-3);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+/* ── 2. 时间轴 ───────────────────────────────────────────────────── */
+.wl-foot-timeline {
+  display: flex;
+  flex-direction: column;
+  padding-top: 8px;
+}
+
+/* 一行：时间列（32px）+ 轴（圆点/竖线占 16px）+ 内容（自适应）+ 右侧（条数/跳转） */
+.wl-foot-node {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 0;
+  min-height: 44px;
+}
+
+/* 时间：右对齐在 32px 列里，13px/500。 */
+.wl-foot-node-time {
+  flex: none;
+  width: 32px;
+  padding-right: 8px;
+  color: var(--wl-text-2);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 轴那一列：定点放圆点与竖线。 */
+.wl-foot-node-axis {
+  position: relative;
+  flex: none;
+  width: 16px;
+  align-self: stretch;
+}
+
+/* 圆点：8×8、圆形，垂直对齐到第一行文字的中间。 */
+.wl-foot-node-dot {
+  position: absolute;
+  top: 5px;
+  left: 4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--wl-accent-mid);
+}
+
+/* 竖线：连到下一个节点。2px 宽，55% 透明。 */
+.wl-foot-node-axis::after {
+  content: '';
+  position: absolute;
+  top: 18px;
+  left: 7px;
+  width: 2px;
+  height: calc(100% - 18px);
+  background: color-mix(in srgb, var(--wl-accent-mid) 55%, transparent);
+}
+
+/* 最后一个节点不画向下的线。 */
+.wl-foot-node:last-child .wl-foot-node-axis::after {
+  display: none;
+}
+
+/* 三种语义色：收到（蓝）/ 待回（橙）/ 已回（绿）。
+ * 与 WeFlow 实测一致：蓝 = 一般往来，橙 = 只收未发，绿 = 收到又回了。 */
+.wl-foot-node[data-tone='in'] .wl-foot-node-dot { background: var(--wl-accent-mid); }
+.wl-foot-node[data-tone='pending'] .wl-foot-node-dot { background: var(--wl-warn); }
+.wl-foot-node[data-tone='replied'] .wl-foot-node-dot { background: var(--wl-success); }
+
+.wl-foot-node[data-tone='pending'] .wl-foot-node-axis::after {
+  background: color-mix(in srgb, var(--wl-warn) 55%, transparent);
+}
+
+.wl-foot-node[data-tone='replied'] .wl-foot-node-axis::after {
+  background: color-mix(in srgb, var(--wl-success) 55%, transparent);
+}
+
+/* 内容：头像 + 名字 + 时间段 + 一行统计。 */
+.wl-foot-node-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 0 12px 16px;
+}
+
+.wl-foot-node-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.wl-foot-node-avatar {
+  flex: none;
+  border-radius: var(--wl-radius-sm);
+}
+
+.wl-foot-node-name {
+  color: var(--wl-text-1);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+}
+
+.wl-foot-node-span {
+  color: var(--wl-text-2);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.wl-foot-node-meta {
+  color: var(--wl-text-3);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+/* 右侧：共 N 条 + 跳转。 */
+.wl-foot-node-side {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  padding: 0 0 16px;
+  color: var(--wl-text-3);
+  font-size: 13px;
+}
+
+.wl-foot-node-jump {
+  border: 0;
+  background: transparent;
+  color: var(--wl-text-2);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.wl-foot-node-jump:hover {
+  color: var(--wl-accent-ink);
+  text-decoration: underline;
+}
+
+/* ── 3. 时段头（"区域时间开始（今天）"） ─────────────────────────── */
+.wl-foot-line-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 0 8px;
+  color: var(--wl-text-2);
+  font-size: 13px;
+}
+
+/* ── 4. 分段控件（全部 / @我群聊 / 私聊）：白底圆角，与实测一致 ── */
+.wl-foot-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--wl-border);
+  border-radius: 8px;
+  background: var(--wl-card);
+}
+
+.wl-foot-tabs .wl-chip {
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--wl-text-2);
+  font-size: 13px;
+}
+
+.wl-foot-tabs .wl-chip[aria-pressed='true'] {
+  background: var(--wl-accent-mid);
+  color: var(--wl-accent-on);
+  font-weight: 600;
+}
+
+/* ── 5. 页头：标题 24px / 600（实测 1096×31） ─────────────────────── */
+.wl-foot .wl-page-title {
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 31px;
+}
+
+/* 范围那行：13px 次要色 */
+.wl-foot .wl-page-subtitle {
+  color: var(--wl-text-2);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+/* 时间轴那一整块（含"区域时间开始"的头与所有节点）。
+ * 测试（`footprint-page.mjs`）要求页面上出现的每个 wl- 类名都有样式——
+ * 这一条正是它抓出来的：组件里写了 `wl-foot-timeline-block`，而样式表里没有。 */
+.wl-foot-timeline-block {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  min-width: 0;
+}
