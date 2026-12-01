@@ -274,7 +274,7 @@ describe('deliver：投递成功的账', () => {
 
       const [message] = host.followup.calls[0]
       assert.equal(message.role, 'user', '投递进会话的是 user 消息')
-      assert.match(message.id, /^[0-9a-f-]{36}$/, '每条消息一个新 id（宿主按 id 去重，所以同 id 会被拒）')
+      assert.match(message.id, /^[0-9a-f-]{36}$/, '每条消息一个新 id（宿主只在队列内判重；同 id 被取走后会以第二条 user/message 落盘，日志就分不出它们）')
       assert.deepEqual(message.content, [{ type: 'text', text: '已把 #W1 派给你。\n改接口' }], '正文逐字到达')
       assert.equal(message.source.kind, MESSAGE_SOURCE_KIND, 'source.kind 是本插件的标记，供 ack/对账认领')
       assert.equal(message.source.idempotencyKey, 'w_00000001#1#1', 'source 里带 key —— 这是**我们自己的账键**（<调用方 key>#<inboxId>），不是宿主的去重手段')
@@ -284,7 +284,7 @@ describe('deliver：投递成功的账', () => {
     }
   })
 
-  test('两条消息有各自的 id（宿主按 id 去重：复用 id 会被当成重复投递拒掉）', async () => {
+  test('两条消息有各自的 id（宿主没有跨投递的 id 去重：复用 id 会在日志里落两条同 id 的 user/message）', async () => {
     const { db, workId, host } = await freshDelegation()
     try {
       await deliver(host.rt, { db, workId, kind: DELIVERY_KIND.FOLLOWUP, text: '一', key: 'k1', agent: host.agent })
@@ -511,7 +511,7 @@ describe('deliver：投递抛错 → 信回到可投递状态，且用判别式�
       assert.equal(result.ok, false)
       assert.equal(result.reason, DELIVERY_FAILURE.RECORD_FAILED)
       assert.match(result.detail, /database is locked/)
-      assert.equal(host.followup.count, 1, '这时候信**已经进去了**（所以 detail 必须说清楚）')
+      assert.equal(host.followup.count, 1, '宿主已接受这次投递（followup 返回），所以 detail 必须说清楚 —— 这条路径上**再投一次就是说两遍**')
     } finally {
       db.markInboxDelivered = realMark
     }
@@ -523,7 +523,7 @@ describe('deliver：投递抛错 → 信回到可投递状态，且用判别式�
 // flush 失败：显式裁定
 // ---------------------------------------------------------------------------
 
-describe('deliver：flush 失败算成功（消息已进会话），失败进 warnings', () => {
+describe('deliver：flush 失败算成功（宿主已接受），失败进 warnings', () => {
   test('flush 抛错 → ok:true + warnings 里有 flush-failed；delivered_at 仍然被记；租约被释放', async () => {
     const { db, clock, workId, host } = await freshDelegation()
     try {
@@ -533,13 +533,13 @@ describe('deliver：flush 失败算成功（消息已进会话），失败进 wa
 
       const result = await deliver(host.rt, { db, workId, kind: DELIVERY_KIND.FOLLOWUP, text: 'x', key: 'k', agent: host.agent })
 
-      assert.equal(result.ok, true, 'followup 已经返回：消息进了会话的队列。把这判成失败会**重复投递**')
+      assert.equal(result.ok, true, '宿主已接受（followup 返回；注意"接受"不等于"已落日志"，见模块注释）—— 判失败会触发重投 = **说两遍**')
       assert.deepEqual(result.warnings, [DELIVERY_WARN.FLUSH_FAILED])
       assert.match(result.flushError, /flush 超时/, '失败原因要能看见，不能只有一个码')
       assert.equal(result.deliveredAt, clock.now())
 
       const [row] = rowsOf(db, workId)
-      assert.notEqual(row.deliveredAt, null, '投递已成立，账要记 —— 不记就会在 60 秒后被重投一次')
+      assert.notEqual(row.deliveredAt, null, '投递已成立（宿主已接受），账要记 —— 不记就会在 60 秒后被重投一次')
       assert.equal(row.claimedAt, null, '租约不该继续挂着（挂了也不会重投，但会让对账误以为"投递中断"）')
       assert.deepEqual(await db.pendingInbox(workId), [], '不会有第二次投递')
     } finally {
@@ -547,7 +547,7 @@ describe('deliver：flush 失败算成功（消息已进会话），失败进 wa
     }
   })
 
-  test('flush 抛错后没有人会代我们 flush：所以只警告、不重试（重试要等下一个 status 边）', async () => {
+  test('flush 抛错后不重试：flush 是保久屏障不是唤醒，重试只会把它和投递耦合死', async () => {
     const { db, workId, host } = await freshDelegation()
     try {
       let attempts = 0
@@ -556,7 +556,7 @@ describe('deliver：flush 失败算成功（消息已进会话），失败进 wa
         throw new Error('又失败了')
       }
       await deliver(host.rt, { db, workId, kind: DELIVERY_KIND.FOLLOWUP, text: 'x', key: 'k', agent: host.agent })
-      assert.equal(attempts, 1, '一次投递只 flush 一次：反复 flush 会把"投递"和"唤醒"耦合死')
+      assert.equal(attempts, 1, '一次投递只 flush 一次：反复 flush 会把"投递"和"保久"耦合死')
       // 没接 sessions 服务时同样是警告：本模块只**报告**，不猜宿主会自己 flush。
       assert.equal(host.followup.count, 1)
     } finally {

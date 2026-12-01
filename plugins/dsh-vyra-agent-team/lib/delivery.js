@@ -27,8 +27,13 @@
  * - `followup` / `steer` 的类型是 `followup(message: UserMessage): void`
  *   （`dsh-agent/src/runtime-types.ts:252`），只有一个形参；
  * - `dsh-agent-loop` 的实现是 `followup(input) { this.send(input, 'next-turn', true) }`，
- *   第二个实参被**丢掉**；
- * - 去重只发生在 inbox，且认的是 `message.id`，而 `createUserMessage` 每次都生成新 uuid。
+ *   第二个实参被**丢掉**。
+ *
+ * ⚠️ **`message.id` 也不提供跨投递的去重**（实测，见下文的"接受 ≠ 落日志"）：宿主只在
+ * **队列内**按 id 判重 —— 同一条还在 `next-turn` 里时再投同 id 会抛
+ * `message "…" is already pending`；可一旦被 turn 取走，同 id 会作为**第二条** `user/message`
+ * 落盘（真宿主探针 `probe-reject2.mjs`：两条 `data.id` 完全相同）。也就是说"用固定 id 就能
+ * 去重"是**错的**，照着写会双投。
  *
  * T-1 探针实测（规格 附 B）：同 key 连发两次 = 两条 `user/message`。所以本模块：
  *
@@ -41,22 +46,57 @@
  *    "只在投递 API 返回后写 delivered" 这一条使用它们。
  * 4. 每次投递的 key 都**追加 inbox 行号**（`<调用方的 key>#<inboxId>`），于是同一个调用方
  *    的 key 在两次不同投递里一定是两个不同的值 —— 否则 source 里会出现"看起来是同一个请求"
- *    的两个 id，而宿主照样投两条。
+ *    的两个 id，而宿主照样投两条。反过来说，P2 的入模确认要**按 `idempotencyKey` 认领**，
+ *    不能按 `message.id`：同 id 在日志里可以出现两次（见上），按 id 认领会把两条认成一条。
  *
  * ## 投递成功，`flush` 失败：算**成功**
  *
- * `ctx.sessions.flush(agent.session)` 是 ds-bot 投递后的最后一步（`delivery.js:378,389`）：
- * 把驻留的会话真正推起来。它**不是**投递本身 —— `followup` 返回时消息已经在会话队列里了。
+ * `ctx.sessions.flush(agent.session)` 是 ds-bot 投递后的最后一步（`delivery.js:378,389`）。
+ * 它在宿主里的真实语义是**保久屏障**，不是唤醒：`dsh-session/src/index.ts:1409-1439` 的
+ * `session/flush` 是一个 durability checkpoint。唤醒另有其人 —— `followup` → `send` →
+ * `wakeDriver()` 在投递那一刻就**同步**调过了（`dsh-agent-loop/src/agent.ts:171-186`）。
  *
- * 所以：
+ * 所以 `flush` 失败意味着"这条消息还没落成 checkpoint"，**不**意味着"没投出去"：
  *
- * - 判成**失败**会 `releaseInbox`，60 秒后同一封信被再投一次 → **说两遍**；
- * - 判成**成功**最坏是"消息在队列里，但下一个 `agent/status` 边才被推起来" —— 慢，不丢。
+ * - 判成**失败**会 `releaseInbox`，60 秒后同一封信被再投一次 → **说两遍**（`followup` 那边
+ *   已经接受过一次了，没有任何东西能撤销它）；
+ * - 判成**成功**最坏是"消息在会话里，但保久屏障没落下" —— 崩在 checkpoint 之前它就丢
+ *   （见下一条"已知边界"），这比"确定的说两遍"轻。
  *
  * 我们选后者，并把这次 flush 失败记进结果的 `warnings`（`flush-failed`），同时**释放租约**
  * 而不是留着：租约只保护"投递尚未成立"的那一段，投递已成立还留着它，只会让对账把一条
- * 已投递的行误读成"投递中断"。**不重试 flush**：重试会把"投递"与"唤醒"耦合死，而唤醒由
- * 调度器的 status 边负责。
+ * 已投递的行误读成"投递中断"。**不重试 flush**：重试会把"投递"与"保久"耦合死，而保久由
+ * 会话自己的 checkpoint 节奏负责。
+ *
+ * ## 接受 ≠ 落日志：一条**已知边界**（超出本层能力）
+ *
+ * `followup` / `steer` 返回只说明**宿主已接受**它（`inbox.splice` 进 `next-turn` 队列并
+ * `wakeDriver()`），**不**说明它在会话日志里了。实测（真宿主 `probe-empty-window.mjs`，6/6 一致）：
+ * 空闲 agent 上 `followup(msg)` 返回的**那一瞬间** `{ status:'running', inInbox:false, inLog:0 }`
+ * —— 消息已经被 driver 从队列 `claim` 走了，但还没写成 `user/message`。
+ *
+ * 宿主的 `kick()` 是 `try { while (await this.turn()) {} } catch (_error) {}`
+ * （`agent.ts:274-287`）——**把错误吞在 driver 边界**。于是存在一条本层**无法观测**的路径：
+ *
+ * > `followup` 返回、消息既不在 `next-turn` 也不在日志（driver 内部失败被吞）→ 本模块仍然
+ * > 写 `delivered_at`、返回 `ok: true`，而信**永久不见了**。
+ *
+ * 这**不是**本模块的 bug，是宿主 API 形状决定的：`followup` 是 `void`，没有任何同步可读的
+ * 投递状态，第二实参也被丢弃，本层拿不到"它真的进去了"的任何证据。所以：
+ *
+ * - **"`deliver` 成功"的上限是"宿主接受了这次投递"**，不是"模型看见了这条消息"；
+ * - 唯一的兜底是 P2 的**入模确认**：扫 `session/event` 的 `user/message`，`source.idempotencyKey`
+ *   对上 `inbox.id` 的行才写 `acked_at`。**只有 `acked_at` 才代表"模型真的看见了"。**
+ * - Task 14 / Task 16 不得把 `ok: true`（或 `delivered_at`）当作"它一定会读到"来结算业务：
+ *   结算要等这条 work 的结果真的回来，或者按对账规则判 `needs_verification`。
+ *
+ * ## 前提：同一时刻只有一个投递者
+ *
+ * `claimInbox` 是**无条件 UPDATE**（`db.js:686-692`，只写 `claimed_at`，不检查
+ * `changes === 1`）。两个 `deliver` 同时对同一行跑，后者会**覆盖**前者的租约时间戳，两边
+ * 都以为自己持有它 → 两边都 `followup` → **双投**。本模块**不**在投递层防守这一点：
+ * 它靠的是"调度器按成员串行（规格 §7.2）+ 单写者锁（规格 §13）"。具体契约见报告"给 Task 14
+ * 的投递契约"。
  *
  * ## 结果形状：判别式对象，不用异常表达正常分支
  *
@@ -67,6 +107,10 @@
  *
  * `reason` 是稳定的原因码（{@link DELIVERY_FAILURE}），调用方按码分支、不匹配文案。
  * `deliver` **只在编程错误**（例如 `db` 都没有）时可能抛，其余一律回对象。
+ *
+ * ⚠️ `result.key`（`<调用方 key>#<inboxId>`）**不等于**调用方传进来的 `key`。要落
+ * `work.delivery_key` 就存 `result.key` —— 它才是与 `source.idempotencyKey` 逐字相等、
+ * 能反查事件的那一个。
  *
  * @module dsh-vyra-agent-team/delivery
  */
@@ -104,8 +148,15 @@ export const DELIVERY_FAILURE = Object.freeze({
   /** `agent.steer` 抛错。租约已释放，下一轮可重投。 */
   STEER_FAILED: 'steer-failed',
   /**
-   * `markInboxDelivered` 写不进去。**信已经进了会话**，但账上没记 —— 所以必须在 `detail`
-   * 里说清楚，并且照样释放租约（宁可对账时可能重投一次，也不静默丢一次）。
+   * `markInboxDelivered` 写不进去。**信已经在会话里**（宿主已接受），但账上没记。
+   *
+   * 本模块在这里**释放租约**（下一轮立刻重新 pending），因为"宁可对账时可能重投一次，也不
+   * 静默丢一次"。代价是：**再调一次 `deliver` 就会说两遍**（宿主已经接受过一次，没有撤销）。
+   *
+   * ⚠️ **调用方的硬义务**：收到 `record-failed` **不得**再调 `deliver`，必须把这条 work 交
+   * 对账并记 `needs_verification`（规格 §12.2 第 3 条 fail-closed）。`deliver()` 自己**没有
+   * 办法阻止**重投 —— 账上那一行和真正的 `no-claim` 长得一模一样。这条义务不能靠读源码发现，
+   * 所以 Task 14 的测试必须钉一条"`record-failed` 之后不再调用 `deliver`"。
    */
   RECORD_FAILED: 'record-failed',
 })
@@ -115,7 +166,12 @@ export const DELIVERY_FAILURE = Object.freeze({
  * @type {Readonly<Record<string, string>>}
  */
 export const DELIVERY_WARN = Object.freeze({
-  /** `sessions.flush` 抛错：消息在队列里，但要等下一个 status 边才被推起来。 */
+  /**
+   * `sessions.flush` 抛错：**保久屏障**没落下（`session/flush` checkpoint）。
+   *
+   * 它**不是**唤醒失败 —— `followup` 在投递那一刻已经 `wakeDriver()` 过了。消息已在会话里，
+   * 只是崩在下一个 checkpoint 之前会丢（见模块注释的"已知边界"）。所以这只是警告。
+   */
   FLUSH_FAILED: 'flush-failed',
   /** `rt.sessions` 不存在：本模块没 flush，必须让调用方知道。 */
   SESSIONS_MISSING: 'sessions-missing',
@@ -172,7 +228,10 @@ function required(value, what) {
  * - "你把所有事情都交出去之后，结束你的轮次——每完成一个子任务都会把你带回来"
  *   → `tools.js:546` 的语义。**只在有父 work 时出现**：那是"结果会回来"成立的前提。
  *   用户直接派给成员的没有父，结果不会自动回来，教它结束轮次就是把它晾在那里。
- * - 第二行 `[工作 #W12]` 是机器可读的标记：即使模型只读正文，`workRef` 也还在。
+ * - 中间那一行 `来自：「后端」　交给：「Alice」　工作：#W12` 是**给人看的**抬头，不是机器
+ *   可读的标记：本仓库没有任何代码解析它（P2 的入模确认走 `source.idempotencyKey` /
+ *   `source.workRef`，见 {@link deliveryMessage}）。不要在这里加"能被程序读出来"的暗示 ——
+ *   想要一个结构化标记就写进 `source`，不要写进会进模型上下文的正文。
  *
  * @param {{ fromName: string, toName: string, workRef?: string | null, goal: string }} input
  * @returns {string}
@@ -239,9 +298,15 @@ export function renderControl({ what, reason }) {
  * `members/materialize.js` 的 `noteMessage` 同一个理由：插件不 import 宿主包，宿主 ABI
  * 不保证）。所以这里就地造成**同形**的对象，并把两个关键字段的来源写清楚：
  *
- * - `id`：**每条消息一个新 uuid**。宿主 inbox 按 `message.id` 去重（`dsh-agent-loop`
- *   `if (ids.has(message.id)) throw`），所以复用 id 会让第二条投递被当成"重复"**拒掉**
- *   —— 那是**丢信**的另一种写法。也因此 id 不能由 `key` 推出。
+ * - `id`：**每条消息一个新 uuid**，不能由 `key` 推出。
+ *
+ *   宿主对 id 的判重**只发生在队列内**：同一条消息还在 `next-turn` 里时再投同 id 会抛
+ *   `message "…" is already pending`；但它一被 turn 取走，同 id 再投会**成功**，并在
+ *   会话日志里留下**第二条同 id 的 `user/message`**（实测，见模块注释）。
+ *
+ *   所以复用 id 的后果**不是**"被拒"，而是"日志里两条长得一样的消息"：任何按 `id` 认领的
+ *   下游（含 P2 的入模确认）都会把两条认成一条。生成新 id 是为了让**日志能区分它们**，
+ *   而不是为了指望宿主去重 —— 宿主没有跨投递的去重能力。
  * - `role: 'user'`：Agent 之间的消息在 DSH 里就是 user 消息（`followup` 收的就是它）。
  * - `source`：带 `kind` 与这次的 `key`，供入模确认与重启对账认领。
  *
@@ -293,14 +358,30 @@ const failed = (reason, extra = {}) => ({ ok: false, reason, inboxIds: [], ...ex
 
 /**
  * 调一次 `releaseInbox`，失败**不掩盖**原来的结果，但要记一笔。
+ *
+ * 文案按**上下文**说人话，因为两个调用点的后果完全不同（审查 M5）：
+ *
+ * - `{ delivered: false }`（车道抛错、或 `markInboxDelivered` 抛错）：账上确实没有
+ *   `delivered_at`。但**"租约到期后可重投"只在车道抛错时为真** —— `record-failed` 那条路径
+ *   上信已经进了会话，重投就是说两遍。所以这里只陈述"`delivered_at` 没写上"这一客观事实，
+ *   把"能不能重投"留给调用方的 `reason` 去表达。
+ * - `{ delivered: true }`（投递成功后清残留租约）：`delivered_at` 已在，租约残留只会让对账
+ *   多看一眼，**不会**导致重投。
+ *
+ * @param {object} db
+ * @param {Array<number|string>} ids
+ * @param {{ delivered: boolean }} context
  * @returns {Promise<string | null>} 失败时返回一句人话，成功返回 null。
  */
-async function releaseQuietly(db, ids) {
+async function releaseQuietly(db, ids, { delivered }) {
   try {
     await db.releaseInbox(ids)
     return null
   } catch (error) {
-    return `releaseInbox 失败：${messageOf(error)}（delivered_at 未写，租约到期后可重投）`
+    const state = delivered
+      ? 'delivered_at 已写，这一行不会被重投；只是 claimed_at 残留，对账时会被看成"租约没清"'
+      : 'delivered_at 未写；能否重投取决于这次失败的原因码（record-failed 表示信已在会话里，重投会重复）'
+    return `releaseInbox 失败：${messageOf(error)}（${state}）`
   }
 }
 
@@ -311,16 +392,23 @@ async function releaseQuietly(db, ids) {
  *
  * ```
  * ① 校验参数                       ← 拒绝要发生在碰账之前，否则会留下租约
- * ② pendingInbox → claimInbox       ← 只投自己领到租约的那一行（防重复）
+ * ② pendingInbox → claimInbox       ← 只投自己领到租约的那一行（防重复；见"前提"）
  * ③ agent.followup(msg) / steer(msg) ← 一个实参，见模块注释
- * ④ markInboxDelivered              ← 投递 API 返回之后才写（防丢信）
- * ⑤ claimInbox 清租约（1）           ← 账已终局，租约不该再挂着
- * ⑥ sessions.flush                  ← 唤醒；失败只警告（见模块注释的裁定）
+ * ④ markInboxDelivered              ← **宿主接受之后**才写（防崩溃重投）
+ * ⑤ 清租约                          ← 账已终局，租约不该再挂着
+ * ⑥ sessions.flush                  ← 保久屏障；失败只警告（见模块注释的裁定）
  * ```
  *
- * `markInboxDelivered` 在**同步调用返回之后**才写：`followup` 是同步的（返回 `void`），
- * 它一返回，消息就已经进了会话队列。所以在它之前写 `delivered_at` 会把"投递中崩溃"的
- * 唯一保障（租约到期后可重投）关掉。
+ * `markInboxDelivered` 放在 ③ **之后**：`followup` 抛错时账上不能有 `delivered_at`，否则
+ * 一条根本没被接受的信会被永久判成"已投递"（那是**丢信**）。反过来，一旦 `followup` 返回，
+ * 本层就没有任何同步可读的状态能证明它到底进没进日志（见模块注释"接受 ≠ 落日志"），所以
+ * 记账只能在"宿主接受了"这个意义上写。
+ *
+ * ## ② 的前提：同一时刻只有一个投递者
+ *
+ * `claimInbox` 是无条件 UPDATE（`db.js:686-692`），两个 `deliver` 并发跑同一行会互相覆盖
+ * 租约、各自都 `followup` 一次 → **双投**。本模块不防这一点，靠调度器的按成员串行队列 +
+ * 单写者锁；调用方必须保证不并发投递同一个成员。
  *
  * @param {object} rt - 宿主侧的服务（只用到 `sessions.flush`；`sessionController` **绝不用**）。
  * @param {object} input
@@ -394,7 +482,7 @@ export async function deliver(rt, { db, workId, kind, text, key, agent, fromName
     message = deliveryMessage({ text, key: uniqueKey, workId, kind, fromName, toName, workRef })
     call(message)
   } catch (error) {
-    const released = await releaseQuietly(db, ids)
+    const released = await releaseQuietly(db, ids, { delivered: false })
     if (released !== null) warnings.push(DELIVERY_WARN.RELEASE_FAILED)
     return failed(LANE_FAILURE[kind], {
       detail: messageOf(error),
@@ -404,15 +492,19 @@ export async function deliver(rt, { db, workId, kind, text, key, agent, fromName
     })
   }
 
-  // ④ 记账。投递 API 已经返回，所以这一步写失败**意味着信已经进去了**。
+  // ④ 记账。`followup` **已返回 = 宿主已接受**（它进了 `next-turn` 并被 `wakeDriver` 叫醒），
+  //    但**不等于**消息已在会话日志里：driver 会先在 `kick()` 里 `claim` 走它，再写
+  //    `user/message`，两者之间有一段窗口（实测可见，见图模块注释"接受 ≠ 落日志"）。
+  //    写失败意味着"宿主接受了、账没记上" —— 所以照样 `releaseInbox`，由 `record-failed`
+  //    的契约要求调用方**不得重投**（否则说两遍）。
   let deliveredAt
   try {
     await db.markInboxDelivered(inboxId)
   } catch (error) {
-    const released = await releaseQuietly(db, ids)
+    const released = await releaseQuietly(db, ids, { delivered: false })
     if (released !== null) warnings.push(DELIVERY_WARN.RELEASE_FAILED)
     return failed(DELIVERY_FAILURE.RECORD_FAILED, {
-      detail: `消息已经进了会话，但 delivered_at 写不进去：${messageOf(error)}`,
+      detail: `宿主已接受这次投递，但 delivered_at 写不进去：${messageOf(error)}`,
       inboxIds: ids,
       error,
       ...(released === null ? {} : { warnings }),
@@ -422,9 +514,10 @@ export async function deliver(rt, { db, workId, kind, text, key, agent, fromName
 
   // ⑤ 清租约。账已终局（`delivered_at` 在），租约继续挂着只会让对账把这一行误读成
   //    "投递中断"。失败不影响结果 —— 它不会被重投。
-  if ((await releaseQuietly(db, ids)) !== null) warnings.push(DELIVERY_WARN.RELEASE_FAILED)
+  if ((await releaseQuietly(db, ids, { delivered: true })) !== null) warnings.push(DELIVERY_WARN.RELEASE_FAILED)
 
-  // ⑥ 唤醒。失败**只警告**：见模块注释的裁定（判失败会导致重投 = 说两遍）。
+  // ⑥ 保久屏障。失败**只警告**：判失败会触发重投 = 说两遍（`followup` 已经接受过一次，
+  //    没有撤销）。注意 `flush` **不是**唤醒 —— 唤醒在 ③ 那一刻就由 `wakeDriver()` 做过了。
   let flushError
   if (text.length > TEXT_WARN_LENGTH) {
     // 超长正文仍然投（截断比丢信更糟），但这是调用方该改的事，记一笔。
