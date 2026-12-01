@@ -9697,3 +9697,221 @@ button.wl-foot-cal-cell:focus-visible {
   flex-direction: column;
   gap: 12px;
 }
+
+/* ═══ 聊天分析：居中引导页 + 统计卡 + 图表 ═══
+ *
+ * 截图里分析页首屏是**垂直居中的引导区**：大标题、一行说明、"视角"小标签下的两个选项。
+ * 选项不是普通按钮——是"图标块 + 标题 + 说明 + 右箭头"的整行可点区域。
+ *
+ * 这一页之前是"一排按钮 + 一片空白"，没有任何引导感。 */
+.wl-analytics-welcome {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  /* 首屏居中：上下留白相等，视觉重心落在中间。 */
+  margin: auto;
+  max-width: 640px;
+  padding: 24px 8px;
+  text-align: left;
+}
+
+.wl-analytics-welcome-title {
+  margin: 0;
+  color: var(--wl-text-1);
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 30px;
+}
+
+.wl-analytics-welcome-sub {
+  margin: 0;
+  color: var(--wl-text-2);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+/* 两个选项：整行可点、悬停时底色变化、右侧箭头。 */
+.wl-analytics-welcome-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 6px;
+}
+
+/* —— 统计卡：数字大、标签小、等宽 —— */
+.wl-analytics-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+}
+
+.wl-analytics-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 14px;
+  border: 1px solid var(--wl-border);
+  border-radius: var(--wl-radius-md);
+  background: var(--wl-card-inner);
+  box-shadow: var(--wl-shadow-sm);
+}
+
+.wl-analytics-stat-value {
+  color: var(--wl-accent-ink);
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 32px;
+  font-variant-numeric: tabular-nums;
+}
+
+.wl-analytics-stat-label {
+  color: var(--wl-text-2);
+  font-size: 12px;
+}
+
+/* —— 图表块：每块一张卡，标题在上、图在下 —— */
+.wl-analytics-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+}
+
+.wl-analytics-block-title {
+  color: var(--wl-text-1);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+/* 柱状/条形图里的「条」：同色系不同透明度，与热力格同一套语言。 */
+.wl-chart-bar {
+  border-radius: 3px;
+  background: var(--wl-accent-mid);
+  min-height: 2px;
+}
+
+/* 图表里的网格线与轴标签：极淡，别抢数据。 */
+.wl-chart-axis {
+  color: var(--wl-text-3);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ═══ 数据库备份：进度条 + 任务行 ═══
+ *
+ * 进度条与足迹的排行条同一套语言：槽是极淡的底、填充是强调色、圆头。
+ * 这样"正在下载/正在写盘"的进度在一堆灰色里是唯一有颜色的东西——一眼能找到。 */
+.wl-bk-task-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--wl-bg-sunken);
+  overflow: hidden;
+}
+
+.wl-bk-task-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--wl-accent-mid);
+  transition: width 0.25s ease;
+}
+
+.wl-bk-task {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--wl-border);
+  border-radius: var(--wl-radius-md);
+  background: var(--wl-card-inner);
+}
+
+.wl-bk-task-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.wl-bk-task-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--wl-text-1);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* 状态：完成绿、失败红、进行中强调色——颜色本身是信息。 */
+.wl-bk-task-state[data-tone='done'] { color: var(--wl-success); }
+.wl-bk-task-state[data-tone='error'] { color: var(--wl-danger); }
+.wl-bk-task-state[data-tone='running'] { color: var(--wl-accent-ink); }
+
+.wl-bk-task-hint,
+.wl-bk-task-line {
+  color: var(--wl-text-3);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.wl-bk-task-error {
+  color: var(--wl-danger);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.wl-bk-tasks {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* ═══ 导出：表头那一行统计 + 表格 ═══
+ *
+ * 截图里表头是稍深的一条底，列名灰色，每条会话行悬停变色。
+ * 数字列用等宽——一列数字左右不齐会显得很乱。 */
+.wl-xp-table-head {
+  border-bottom: 1px solid var(--wl-border);
+  background: var(--wl-bg-raised);
+  color: var(--wl-text-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.wl-xp-table-head > * {
+  font-variant-numeric: tabular-nums;
+}
+
+.wl-xp-table-row {
+  border-bottom: 1px solid var(--wl-border);
+  transition: background-color 0.12s ease;
+}
+
+.wl-xp-table-row:hover {
+  background: var(--wl-hover);
+}
+
+.wl-xp-table-row:last-child {
+  border-bottom: 0;
+}
+
+/* 会话名：主色字，可点。 */
+.wl-xp-col-name {
+  color: var(--wl-text-1);
+  font-weight: 500;
+}
+
+/* 各类型的计数：次要色 + 等宽，0 也不留空（对齐）。 */
+.wl-xp-col {
+  font-variant-numeric: tabular-nums;
+  color: var(--wl-text-2);
+}
+
+/* 任务中心里的状态胶囊，与备份页同一套颜色语义。 */
+.wl-xp-task {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--wl-border);
+  border-radius: var(--wl-radius-md);
+  background: var(--wl-card-inner);
+}
