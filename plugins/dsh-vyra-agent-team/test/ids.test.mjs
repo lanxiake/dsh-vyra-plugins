@@ -8,6 +8,7 @@ import {
   TASK_ID_PREFIX,
   TEAM_ID_PREFIX,
   WORK_ID_PREFIX,
+  __shapeMatches,
   isValidId,
   newAgentId,
   newAttemptId,
@@ -65,24 +66,28 @@ test('isValidId 只接受这五种前缀（白名单封闭）', () => {
 })
 
 test('isValidId 白名单之外的 prefix 值不得通过', () => {
-  // 元字符前缀：既不在白名单，也不应因正则注入而意外命中。
+  // 白名单拒绝（不是形状拒绝）：'H|a_' 从来不在 KNOWN_ID_PREFIXES 里，在 isValidId
+  // 的白名单闸就返回了，根本到不了形状检查。这条的价值是"元字符前缀进不来"。
   assert.equal(isValidId('a_12345678', 'H|a_'), false)
   for (const prefix of ['.', '*', ')', '[a_', 'a', 'a__', 'A_', '']) {
     assert.equal(isValidId('a_12345678', prefix), false, `prefix ${JSON.stringify(prefix)} 不得通过`)
   }
 })
 
-test('isValidId 校验函数本身不得错误拒绝合法的多段前缀形状', () => {
-  // 白名单 + 长度 + 前缀 + 8 位 hex 是唯一判据；前缀自身含下划线不是拒绝理由。
-  // 这是对"形状检查"的直接测试：它不能只允许恰好一个下划线的前缀。
-  const isShapeOnlyValid = (value, prefix) =>
-    value.length === prefix.length + 8 &&
-    value.startsWith(prefix) &&
-    /^[0-9a-f]{8}$/.test(value.slice(prefix.length))
-  assert.equal(isShapeOnlyValid('grp_b_12345678', 'grp_b_'), true)
-  assert.equal(isShapeOnlyValid('att_12345678', 'att_'), true)
-  assert.equal(isShapeOnlyValid('a_1234567', 'a_'), false)
-  assert.equal(isShapeOnlyValid('a_1234567g', 'a_'), false)
+test('__shapeMatches：合法多段前缀形状过关（形状判据本身不拒绝前缀自带的下划线）', () => {
+  assert.equal(__shapeMatches('grp_b_12345678', 'grp_b_'), true)
+  assert.equal(__shapeMatches('att_12345678', 'att_'), true)
+  assert.equal(__shapeMatches('a_12345678', 'a_'), true)
+})
+
+test('__shapeMatches：长度、大小写与 hex 范围', () => {
+  assert.equal(__shapeMatches('a_1234567', 'a_'), false) // 少一位
+  assert.equal(__shapeMatches('a_123456789', 'a_'), false) // 多一位
+  assert.equal(__shapeMatches('a_12345678', 'a'), false) // 前缀少下划线
+  assert.equal(__shapeMatches('a_1234567A', 'a_'), false) // 大写 hex
+  assert.equal(__shapeMatches('a_1234567g', 'a_'), false) // 非 hex 字母
+  assert.equal(__shapeMatches('a_12345678', ''), false) // 空前缀
+  assert.equal(__shapeMatches(42, 'a_'), false) // 非字符串
 })
 
 test('isValidId 拒绝路径分隔符、点段与非法类型', () => {

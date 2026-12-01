@@ -58,28 +58,47 @@ function makeId(prefix) {
 }
 
 /**
+ * Shape only: whether `value` is exactly `prefix` followed by eight lowercase hex
+ * digits. Contains **no** whitelist, so this is the one place the "a legal prefix is
+ * not rejected for its own characters" claim can be tested against product code.
+ *
+ * Exported with a `__` prefix because it is internal: callers validate ids with
+ * {@link isValidId}, which adds the whitelist and the character gate on top.
+ * @param value - the candidate.
+ * @param prefix - the expected prefix.
+ * @returns true when the value has the id shape for that prefix.
+ */
+export function __shapeMatches(value, prefix) {
+  if (typeof value !== 'string' || typeof prefix !== 'string' || prefix.length === 0) return false
+  return (
+    value.length === prefix.length + ID_BODY_LENGTH
+    && value.startsWith(prefix)
+    && ID_BODY.test(value.slice(prefix.length))
+  )
+}
+
+/**
  * Whether a value is exactly one id of a known kind, safe to use as a key or a file name.
  *
- * Two gates, in this order:
+ * Three gates, in this order:
  * 1. the prefix must be one of {@link KNOWN_ID_PREFIXES} — this is what makes "only
  *    these five kinds of id exist" a real constraint rather than a convention;
- * 2. the body must be exactly eight lowercase hex digits, checked once as
- *    `length === prefix.length + 8` plus `startsWith(prefix)` plus `ID_BODY`.
+ * 2. {@link __shapeMatches} — exactly eight lowercase hex digits after the prefix,
+ *    checked once (length, prefix, body) rather than as separate checks that each
+ *    pass on their own;
+ * 3. no `/`, `\`, `:` or `..` anywhere in the value.
  *
- * The shape gate never constrains the prefix's own characters, so a prefix that
- * carries a regex metacharacter cannot match by accident, and a prefix containing an
- * underscore is not rejected for that reason alone (the whitelist is the only place
- * prefixes are chosen).
+ * Gate 2 never constrains the prefix's own characters, so a multi-segment prefix is
+ * not rejected for that reason alone. After gate 1 the known prefixes contain none of
+ * the gate-3 characters, so gate 3 is unreachable today — it stays as defence in
+ * depth for a prefix added to the whitelist later.
  * @param value - the candidate.
  * @param prefix - the expected prefix, e.g. `a_`.
  * @returns true only when `value` is an id with that prefix.
  */
 export function isValidId(value, prefix) {
-  if (typeof value !== 'string' || typeof prefix !== 'string') return false
-  if (!KNOWN_ID_PREFIXES.has(prefix)) return false
-  if (value.length !== prefix.length + ID_BODY_LENGTH) return false
-  if (!value.startsWith(prefix)) return false
-  if (!ID_BODY.test(value.slice(prefix.length))) return false
+  if (typeof prefix !== 'string' || !KNOWN_ID_PREFIXES.has(prefix)) return false
+  if (!__shapeMatches(value, prefix)) return false
   return !FORBIDDEN_IN_ID.test(value)
 }
 
