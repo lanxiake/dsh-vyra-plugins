@@ -585,13 +585,41 @@ const task = parked ? undefined                     // 停驻中 —— 不派�
 `[S]` AgentTeams `state.js:443-516`，`MAILBOX_DELIVERY_LEASE_MS = 60_000`：
 
 ```
-readPending   → delivered_at IS NULL AND (claimed_at IS NULL OR claimed_at < now-60s)
+readPending   → delivered_at IS NULL AND (claimed_at IS NULL OR claimed_at + 60s < now)
 claim         → claimed_at = now()
 markDelivered → delivered_at = now()      (投递成功后)
 release       → claimed_at = NULL         (失败，下次可重投)
 ```
 
 **防"投递中进程崩溃导致永久丢信"的标准解法。**
+
+#### 两处与宿主的**有意**差异（Task 6 评审裁定）
+
+1. **边界是半开区间 `[claimed_at, claimed_at + 60s)`**，即满 60s 的那一毫秒仍在租约内，
+   过了一毫秒才可重投。宿主 `[S]` `state.js:448` 用的是 `>=`（满 60s 即可重投）。
+   我们选 `<` 的理由：**租约是一个时间区间，半开区间的右端不属于区间本身**，于是
+   「到期」是一个明确的点。无论取哪个，测试与本节措辞必须一致 —— 否则读代码的人会
+   以为我们在实现宿主语义。
+2. **门槛写成 `claimed_at + 60s < now`，而不是 `claimed_at < now - 60s`**。两者在时钟
+   单调时**完全等价**（同减 60s），区别只在于**时钟回拨**：前者把到期时刻钉在这一行
+   自己的 `claimed_at` 上，回拨不会移动它；后者的门槛是一个外部算出来的数，若 `now`
+   曾被回拨到 `claimed_at` 之前再追回来，门槛会落在更靠前的位置，等于**延长租约**，
+   最坏情况让信被永久扣住。这条让正确性不依赖「系统时钟单调」这个我们控制不了的前提。
+
+#### `pendingInbox` 与 `claimReady` 用的是**不同**的判据
+
+| 方法 | 判据 | 为什么 |
+|---|---|---|
+| `pendingInbox(workId)` | `delivered_at IS NULL` + 租约已过期 | 决定「这封信现在能不能投」 |
+| `claimReady` 的候选 | 只要求 `delivered_at IS NULL` 的**存在**，**不看租约** | 决定「这条 work 有没有信可投」 |
+
+**`claimReady` 必须要求「有未投递的信」**（Task 6 评审 Critical）：领到一条没有信可投的
+work，投递层无话可说 → 成员永不唤醒 → 而同一 agent 的其它 work 又被「同 agent 已有
+running」挡住 → **整条链卡死，且没有任何报错**。
+
+而它**不看租约**是因为两者的语义不同：一封被别的连接短暂领走、稍后会释放的信仍然是
+「有信」。若这里也叠加租约条件，投递层刚 `claimInbox` 完的那一瞬间这条 work 就会被误判成
+「没信」而被跳过 —— 那才是真正会丢派单的写法。
 
 ---
 

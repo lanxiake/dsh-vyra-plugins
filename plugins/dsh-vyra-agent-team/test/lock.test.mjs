@@ -300,7 +300,9 @@ describe('lock：判活接缝 __isAlive', () => {
 
   test('acquire 遇 ESRCH → 接管', async () => {
     const root = await tempDir()
-    await putLock(root, { pid: 4242, at: Date.now() })
+    // 用一个**确认已退出**的 pid，而不是写死的 4242：4242 在 Windows 上很可能被
+    // 某个进程占用，那时锁文件里存的会是一个活着的 pid，断言的前提就不成立了。
+    await putLock(root, { pid: deadPid(), at: Date.now() })
 
     assert.deepEqual(await acquire(root, { kill: killOf('ESRCH') }), { readOnly: false })
     assert.equal((await readLock(root)).pid, process.pid)

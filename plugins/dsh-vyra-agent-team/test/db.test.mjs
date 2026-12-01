@@ -353,6 +353,121 @@ describe('claimReady：互斥领活', () => {
   })
 })
 
+describe('claimReady：没有待投递的信就不领（评审 Critical）', () => {
+  test('首条 inbox 已投递 → 不领它，返回 null', async () => {
+    const { db } = await freshDb()
+    try {
+      const workId = await delegate(db, BOB)
+      const [first] = await db.pendingInbox(workId)
+      await db.markInboxDelivered(first.id)
+      assert.deepEqual(await db.pendingInbox(workId), [], '前提：已经没有待投递的信')
+
+      const got = await db.claimReady({ teamId: TEAM, excludeAgentIds: [] })
+      assert.equal(got, null, '没有信可投的 work 不能领 —— 领了等于把成员挂死')
+
+      assert.equal((await db.getWork(workId)).status, 'queued', '也不能偷偷把它改成 running')
+    } finally {
+      db.close()
+    }
+  })
+
+  test('已投递的不领；后面补一条未投递的信之后才可领', async () => {
+    const { db } = await freshDb()
+    try {
+      const workId = await delegate(db, BOB)
+      const [first] = await db.pendingInbox(workId)
+      await db.markInboxDelivered(first.id)
+      assert.equal(await db.claimReady({ teamId: TEAM, excludeAgentIds: [] }), null)
+
+      // 追加入口（P1 的 reply/note/control 走同一个形状）：补一条未投递的信之后就该可领。
+      await db.appendInbox(workId, 'note', { text: '补充说明' })
+      const got = await db.claimReady({ teamId: TEAM, excludeAgentIds: [] })
+      assert.ok(got !== null, '有了未投递的信就必须可领')
+      assert.equal(got.id, workId)
+    } finally {
+      db.close()
+    }
+  })
+
+  test('同一 agent 的两条：第一条没信，就跳过它去领第二条有信的', async () => {
+    const { db } = await freshDb()
+    try {
+      const emptyOne = await delegate(db, BOB)
+      const [row] = await db.pendingInbox(emptyOne)
+      await db.markInboxDelivered(row.id)
+
+      const withMail = await delegate(db, CAROL)
+
+      const got = await db.claimReady({ teamId: TEAM, excludeAgentIds: [] })
+      assert.equal(got.id, withMail, '应当跳过没信的那条，而不是直接返回 null 让整队停摆')
+    } finally {
+      db.close()
+    }
+  })
+
+  test('要点：终止状态与「有没有信」是两个独立判据', async () => {
+    const { db } = await freshDb()
+    try {
+      const workId = await delegate(db, BOB)
+      const [row] = await db.pendingInbox(workId)
+      await db.markInboxDelivered(row.id)
+
+      // 已终态的也不会被领（两条判据都在；这条防的是「先按信筛，再忘了按状态筛」）。
+      await db.settleWork(workId, { status: 'stopped' })
+      assert.equal(await db.claimReady({ teamId: TEAM, excludeAgentIds: [] }), null)
+    } finally {
+      db.close()
+    }
+  })
+})
+
+describe('claimReady：跨连接互斥（单连接下的「并发」其实是顺序的）', () => {
+  // ⚠️ 先说清楚为什么上面那条「并发 20 个」用例抓不住跨连接：`DatabaseSync` 是同步
+  // API，`claimReady` 的函数体在调用那一刻就执行完，Promise 只是包装。同一个连接上的
+  // 20 次调用是**严格顺序**的，所以那条用例只能抓住「忘了 BEGIN」（读写被拆开），
+  // 抓不住「两个连接同时 BEGIN」。跨连接互斥只能真的开两个连接来验。
+  test('两个连接先后 BEGIN IMMEDIATE：第二个被 database is locked 挡住', async () => {
+    const dir = await tempDir()
+    const file = join(dir, 'work.sqlite')
+    const one = await openDb(dir, { file })
+    const two = await openDb(dir, { file })
+    try {
+      one.__beginForTest()
+      // 第二个连接必须拿不到写锁。`busy_timeout` 让这要等满 5 秒才失败，所以这里把
+      // 超时调短（见 __setBusyTimeoutForTest），否则这条用例要白等 5 秒。
+      two.__setBusyTimeoutForTest(0)
+      assert.throws(() => two.__beginForTest(), /database is locked|SQLITE_BUSY/i)
+      one.__commitForTest()
+      // 释放之后第二个可以进。
+      two.__beginForTest()
+      two.__commitForTest()
+    } finally {
+      one.close()
+      two.close()
+    }
+  })
+
+  test('两个连接领同一条 work：一个拿到，另一个拿不到', async () => {
+    const dir = await tempDir()
+    const file = join(dir, 'work.sqlite')
+    const one = await openDb(dir, { file })
+    const two = await openDb(dir, { file })
+    try {
+      const workId = await one.createWork({ teamId: TEAM, kind: 'delegation', from: LEAD, to: BOB })
+
+      const first = await one.claimReady({ teamId: TEAM, excludeAgentIds: [] })
+      const second = await two.claimReady({ teamId: TEAM, excludeAgentIds: [] })
+
+      assert.equal(first.id, workId)
+      assert.equal(second, null, '另一个连接不能再领到同一条 work')
+      assert.equal((await two.getWork(workId)).status, 'running')
+    } finally {
+      one.close()
+      two.close()
+    }
+  })
+})
+
 describe('结算：settleWork / yieldWork / deliverWork', () => {
   test('settleWork(done) 之后不在 listOpenWorks 里，call 变 closed', async () => {
     const { db } = await freshDb()
@@ -434,6 +549,59 @@ describe('结算：settleWork / yieldWork / deliverWork', () => {
       db.close()
     }
   })
+
+  test('delivery_key 幂等：同一个键写两次，账本上一行、键还是那个', async () => {
+    const { db } = await freshDb()
+    try {
+      const workId = await delegate(db, BOB)
+      await db.deliverWork(workId, 'key-1')
+      await db.deliverWork(workId, 'key-1')
+
+      const work = await db.getWork(workId)
+      assert.equal(work.deliveryKey, 'key-1')
+      assert.equal(db.__countRows('work'), 1, '重复写同一个键不能凭空多出 work 行')
+      assert.equal(db.__countRows('call'), 1, '也不能多出 call 行')
+    } finally {
+      db.close()
+    }
+  })
+
+  test('yieldWork 不改 updated_at（否则「多久没动」的判据永远不成立）', async () => {
+    const clock = fakeClock()
+    const { db } = await freshDb({ now: clock.now })
+    try {
+      const workId = await delegate(db, BOB)
+      const before = (await db.getWork(workId)).updatedAt
+
+      clock.advance(5_000)
+      await db.claimReady({ teamId: TEAM, excludeAgentIds: [] })
+      // claim 是实质变化，updated_at 应当前进。
+      const afterClaim = (await db.getWork(workId)).updatedAt
+      assert.ok(afterClaim > before, `claim 之后 updated_at 应当前进：${before} → ${afterClaim}`)
+
+      clock.advance(5_000)
+      await db.yieldWork(workId, 'waiting')
+      assert.equal((await db.getWork(workId)).updatedAt, afterClaim, 'yield 不是实质变化，不该推进 updated_at')
+
+      // 但 status 确实变了（不是把整个更新都跳过了）。
+      assert.equal((await db.getWork(workId)).status, 'waiting')
+    } finally {
+      db.close()
+    }
+  })
+
+  test('wait 表 P0 只建表不写：任何操作之后都恒空', async () => {
+    const { db } = await freshDb()
+    try {
+      const workId = await delegate(db, BOB)
+      await db.claimReady({ teamId: TEAM, excludeAgentIds: [] })
+      await db.yieldWork(workId, 'waiting')
+      await db.settleWork(workId, { status: 'done' })
+      assert.equal(db.__countRows('wait'), 0, 'P0 没有写 wait 的入口，这张表必须恒空')
+    } finally {
+      db.close()
+    }
+  })
 })
 
 describe('信箱租约：投递中崩溃不永久丢信', () => {
@@ -450,12 +618,17 @@ describe('信箱租约：投递中崩溃不永久丢信', () => {
       clock.advance(MAILBOX_LEASE_MS - 1)
       assert.deepEqual(await db.pendingInbox(workId), [], '租约还没到期，不该可见')
 
-      // 边界是**严格小于**：租约恰好满 60s 的那一毫秒**还不可见**（`claimed_at` 等于
-      // `now - 60s`，`claimed_at < now - 60s` 为假），过了这一毫秒才可重投。这里钉死
-      // 两侧，是为了让 `<=` 的实现变红 —— 那会让边界那一毫秒就开始重投，而宿主语义
-      // 是「满 60s 仍在租约内」。
+      // 边界裁定：**严格小于**。满 60s 的那一毫秒仍在租约内，过了一毫秒才可重投。
+      //
+      // 这与宿主 AgentTeams `lib/state.js:448` 的 `>=` **不同**，是有意为之、不是抄错：
+      // 我们把「租约到期」定义成一个明确的点 —— `now - 60s > claimed_at` 才算过期。
+      // 用 `<` 的后果是崩溃恢复最多晚一毫秒，用 `>=` 的后果是把「恰好满 60s」也算作
+      // 过期（更早重投）。我们选前者，因为租约是一个**时间区间**，区间是半开的
+      // `[claimed_at, claimed_at + 60s)`，半开区间的右端不属于区间本身。
+      // 无论选哪个，**测试与规格 §7.5 的措辞必须一致**，否则读代码的人会以为我们在
+      // 实现宿主语义。
       clock.advance(1)
-      assert.deepEqual(await db.pendingInbox(workId), [], '恰好满 60s 仍在租约内')
+      assert.deepEqual(await db.pendingInbox(workId), [], '恰好满 60s 仍在租约内（半开区间）')
 
       clock.advance(1)
       const again = await db.pendingInbox(workId)
@@ -577,6 +750,85 @@ describe('规格 §6.3 的 work 状态集合', () => {
         await assert.rejects(async () => db.yieldWork(workId, bogus), /status/i, `yieldWork 应拒绝 ${JSON.stringify(bogus)}`)
       }
       assert.equal((await db.getWork(workId)).status, 'queued')
+    } finally {
+      db.close()
+    }
+  })
+})
+
+describe('事务：嵌套用法必须被明确拒绝（评审 #5）', () => {
+  test('已经在事务里再开一个事务 → 抛 "事务内不能嵌套"，而不是 SQLite 的原始报错', async () => {
+    const { db } = await freshDb()
+    try {
+      db.__beginForTest()
+      // 判据是**我们自己的拒绝**（code + 人话），不是 Node 把
+      // "cannot start a transaction within a transaction" 原样漏上来。
+      assert.throws(() => db.__beginForTest(), (err) => {
+        assert.equal(err.code, 'transaction_nested')
+        assert.match(err.message, /事务/)
+        return true
+      })
+      // 关键：拒绝之后外层事务**还在**，没被误以为已经关掉。
+      assert.equal(db.__isInTransaction(), true)
+      db.__commitForTest()
+      assert.equal(db.__isInTransaction(), false)
+    } finally {
+      db.close()
+    }
+  })
+
+  test('事务体抛错后回滚干净，可以继续用同一个连接', async () => {
+    const { db } = await freshDb()
+    try {
+      db.__beginForTest()
+      assert.equal(db.__isInTransaction(), true)
+      db.__rollbackForTest()
+      assert.equal(db.__isInTransaction(), false, '回滚之后不能残留「还在事务里」')
+
+      // 连接仍然可用。
+      const workId = await delegate(db, BOB)
+      assert.ok(workId)
+    } finally {
+      db.close()
+    }
+  })
+})
+
+describe('租约：时钟被回拨（评审 #6）', () => {
+  test('NTP 把时钟往回拨，不能让租约被无限延长', async () => {
+    const clock = fakeClock()
+    const { db } = await freshDb({ now: clock.now })
+    try {
+      const workId = await delegate(db, BOB)
+      const [first] = await db.pendingInbox(workId)
+      await db.claimInbox([first.id])
+
+      // 时钟回拨一小时：若直接拿 now-60s 去比，门槛比 claimed_at 还小得离谱，
+      // 这封信就一直不可见 —— 「崩溃后尽快恢复」被无限推迟。
+      clock.advance(-3_600_000)
+      // 回拨之后仍应落在「租约内」（时间倒流不该让信提前过期），
+      // 但一旦时钟追回到 claimed_at 之后满 60s，就必须立刻可见。
+      clock.advance(3_600_000 + MAILBOX_LEASE_MS + 1)
+
+      const again = await db.pendingInbox(workId)
+      assert.equal(again.length, 1, '时钟回拨过也要能在到期后恢复可见')
+      assert.equal(again[0].id, first.id)
+    } finally {
+      db.close()
+    }
+  })
+
+  test('claimed_at 比 now 还晚（时钟回拨后写下的租约）不会立刻过期', async () => {
+    const clock = fakeClock()
+    const { db } = await freshDb({ now: clock.now })
+    try {
+      const workId = await delegate(db, BOB)
+      const [first] = await db.pendingInbox(workId)
+      await db.claimInbox([first.id])
+
+      // 时钟倒流：now 远早于 claimed_at。
+      clock.advance(-600_000)
+      assert.deepEqual(await db.pendingInbox(workId), [], '时钟倒流不能把刚领的信判成过期')
     } finally {
       db.close()
     }
