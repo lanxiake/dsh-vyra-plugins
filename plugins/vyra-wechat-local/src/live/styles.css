@@ -11081,3 +11081,65 @@ button.wl-foot-cal-cell:focus-visible {
   color: var(--wl-accent-ink);
   font-weight: 600;
 }
+
+/* ═══════════════════════════════════════════════════════════════════════
+ * 失败块（FailureReport）：一眼看出"这是出错了"，不是"没有数据"
+ *
+ * 它用的是 `.wl-empty` 的外壳（居中、图标、标题、说明），
+ * 所以必须靠**颜色**和空态区分开：失败 = 红，空态 = 中性。
+ * ═══════════════════════════════════════════════════════════════════════ */
+
+/* 失败块里的标题：红色，比空态的标题更强调"这是问题"。 */
+.wl-empty .wl-report-title {
+  color: var(--wl-danger);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.wl-report-title {
+  color: var(--wl-danger);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22px;
+}
+
+/* 建议：正常字色（它是要用户做的事，得读得清）。 */
+.wl-report-hint {
+  max-width: 46em;
+  color: var(--wl-text-1);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+/* 原始错误原文：小一号、灰一档、等宽，可选中复制（反馈给开发者时要用）。 */
+.wl-report-detail {
+  max-width: 46em;
+  margin-top: 4px;
+  padding: 8px 10px;
+  border-radius: var(--wl-radius-sm);
+  background: var(--wl-bg-sunken);
+  color: var(--wl-text-2);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 11px;
+  line-height: 17px;
+  text-align: left;
+  user-select: text;
+  word-break: break-all;
+}
+
+/* 失败块里的"重试"按钮：用强调色主按钮（最该被点的那个）。 */
+.wl-empty .wl-button {
+  margin-top: 6px;
+}
+
+/* 行内的失败块（`.wl-report-inline`，比如搜索没结果 vs 搜索失败）：
+ * 不撑成整页高，压成一条即可。 */
+.wl-report-inline {
+  padding: 10px 12px;
+  border-radius: var(--wl-radius-sm);
+  background: color-mix(in srgb, var(--wl-danger) 10%, transparent);
+}
+
+.wl-report-inline .wl-report-title {
+  font-size: 13px;
+}
