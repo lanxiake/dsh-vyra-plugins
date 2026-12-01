@@ -15,6 +15,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import vm from 'node:vm'
+import { after } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = new URL('../', import.meta.url)
@@ -37,16 +38,45 @@ async function loadModule(relative) {
  *
  * @returns {{ id: string, factory: Function, source: string }}
  */
-function loadBundle() {
+/**
+ * Load the bundle the way the host does: a `window.__ModuleLoader__.load({ id, factory })` call
+ * inside a sandbox, with a `window` that looks like the browser one (it has `fetch`, unlike bare
+ * Node). `factory` is returned unevaluated — the host calls it when a slot first needs the
+ * component. `options.fetch` replaces the browser `fetch` for a host-shaped run.
+ *
+ * @returns {{ id: string, factory: Function, source: string, sandbox: object }}
+ */
+function loadBundle(options = {}) {
   const calls = []
+  const timers = []
   const sandbox = {
-    window: { __ModuleLoader__: { load: (definition) => calls.push(definition) } },
+    window: {
+      __ModuleLoader__: { load: (definition) => calls.push(definition) },
+      // The real browser window always has `fetch`; `client.js` binds it at factory time.
+      fetch: options.fetch ?? (() => Promise.reject(new Error('no fetch in this sandbox test'))),
+    },
     console,
-    setTimeout,
-    clearTimeout,
+    // Virtual timers: the panel's polling must not keep the test process alive, and a test that
+    // wants the next tick can call `sandbox.__fire()`.
+    setTimeout: (callback, ms) => {
+      const handle = { callback, ms, cleared: false }
+      timers.push(handle)
+      return handle
+    },
+    clearTimeout: (handle) => {
+      if (handle !== null && typeof handle === 'object') handle.cleared = true
+    },
     queueMicrotask,
   }
   sandbox.globalThis = sandbox
+  sandbox.__fire = () => {
+    const next = timers.find((timer) => timer.cleared !== true)
+    if (next === undefined) return false
+    next.cleared = true
+    next.callback()
+    return true
+  }
+  sandbox.__timers = () => timers
   // Browser globals the bundle reads as bare identifiers (`window`, `Date`, `fetch`-less paths).
   sandbox.window.window = sandbox.window
   sandbox.Date = Date
@@ -65,11 +95,22 @@ function loadBundle() {
   sandbox.URL = URL
   vm.runInNewContext(bundleSource, sandbox, { filename: 'client.js' })
   assert.equal(calls.length, 1, 'the bundle calls __ModuleLoader__.load exactly once')
-  return { ...calls[0], source: bundleSource }
+  return { ...calls[0], source: bundleSource, sandbox, timers }
 }
 
 const panel = await loadModule('lib/client/panel.js')
 const locales = await loadModule('lib/client/locales.js')
+
+/**
+ * Let the pending promise chains run to completion.
+ *
+ * A `setTimeout(…, 0)` callback is a macrotask that runs **after** the microtask queue drained, so
+ * waiting on it (several times, cheap) is a reliable "the async wiring has settled" without
+ * guessing how many `await`s the chain contains.
+ */
+async function settle(times = 6) {
+  for (let i = 0; i < times; i += 1) await new Promise((resolve) => setImmediate(resolve))
+}
 
 /** A snapshot shaped like `snapshot.js`'s output (derived fields included, as the server sends them). */
 function snapOf(overrides = {}) {
@@ -194,6 +235,311 @@ test('the bundle is plain browser script: no bare `import`/`require`, no Node bu
 })
 
 // ---------------------------------------------------------------------------
+// WIRING: really mount the panel (fix round 1 / C-1, I-1, I-3, I-4)
+//
+// The first round tested only pure functions, so the whole "apply()" wiring — which team id the
+// panel asks for, whether it re-subscribes after a remount, whether it reads the language — was
+// never exercised (the reviewer's C-1 shipped through 945 green tests). Everything below drives
+// the real `client.js` factory with a small stateful React + ctx stub.
+// ---------------------------------------------------------------------------
+
+/** A minimal React that keeps hooks in order across re-renders of one component instance. */
+function createReactStub() {
+  let hooks = []
+  let index = 0
+  let rerender = () => {}
+  const react = {
+    createElement: (type, props, ...children) => ({ type, props: { ...props, children } }),
+    useState: (initial) => {
+      const slot = index
+      if (hooks[slot] === undefined) hooks[slot] = { value: typeof initial === 'function' ? initial() : initial }
+      const set = (next) => {
+        hooks[slot].value = typeof next === 'function' ? next(hooks[slot].value) : next
+        rerender()
+      }
+      return [hooks[slot].value, set]
+    },
+    useRef: (initial) => {
+      const slot = index
+      index += 1
+      if (hooks[slot] === undefined) hooks[slot] = { value: initial }
+      return hooks[slot]
+    },
+    useMemo: (factory) => {
+      index += 1
+      return factory()
+    },
+    useCallback: (callback) => {
+      index += 1
+      return callback
+    },
+    useEffect: (effect) => {
+      const slot = index
+      index += 1
+      if (hooks[slot] === undefined) {
+        hooks[slot] = { cleanup: undefined, ran: false }
+      }
+      if (!hooks[slot].ran) {
+        hooks[slot].ran = true
+        hooks[slot].cleanup = effect()
+      }
+    },
+  }
+  /** Render the component once more (what the host does when `setState` fires). */
+  react.__render = (Component) => {
+    index = 0
+    return Component()
+  }
+  /** Unmount: run every effect cleanup exactly once. */
+  react.__unmount = () => {
+    for (const hook of hooks) {
+      if (hook !== undefined && hook.ran === true && typeof hook.cleanup === 'function') {
+        hook.cleanup()
+        hook.cleanup = undefined
+      }
+    }
+    hooks = []
+  }
+  react.__setRerender = (fn) => {
+    rerender = fn
+  }
+  return react
+}
+
+/**
+ * A host-shaped ctx: `slots.inject(name, cb)` resolves the consumer then runs `cb`, and
+ * `slots.register(descriptor, Component)` records it. `locale` follows the real contract found in
+ * the asar: `getSnapshot() → { active, locales, revision }`, `subscribe(fn: () => void)` (the
+ * callback takes NO argument), `bind(ns) → (key, params) => string`, `register(ns, {zh,en})`.
+ */
+function createHostCtx(initialLanguage = 'zh') {
+  const registered = []
+  const listeners = new Set()
+  /** The host's current language, kept in a closure so `getSnapshot()` needs no `this`. */
+  let active = initialLanguage
+  const locale = {
+    get active() {
+      return active
+    },
+    set active(next) {
+      active = next
+    },
+    getSnapshot() {
+      return { active, locales: [], revision: 0 }
+    },
+    subscribe(fn) {
+      listeners.add(fn)
+      return () => listeners.delete(fn)
+    },
+    bind: (ns) => (key) => `${ns}:${key}`,
+    register: () => undefined,
+    /** The host changes the language and notifies listeners — with no argument, like the real one. */
+    __set(next) {
+      active = next
+      for (const fn of [...listeners]) fn()
+    },
+    __listeners() {
+      return listeners
+    },
+  }
+  const ctx = {
+    slots: {
+      inject: (name, callback) => {
+        if (typeof callback === 'function') callback()
+      },
+      register: (descriptor, component) => {
+        registered.push({ descriptor, component })
+        return descriptor
+      },
+    },
+    locale,
+    effect: (fn) => (typeof fn === 'function' ? fn() : undefined),
+  }
+  return { ctx, registered, locale }
+}
+
+/** Panel instances mounted by the wiring tests, unmounted together at the end of the file. */
+const mountedPanels = []
+
+after(() => {
+  // A mounted panel keeps a poll loop scheduled; leaving one behind would hold the test process
+  // open (and, with real timers, keep issuing requests). Every case that mounts registers here.
+  for (const panelMounted of mountedPanels) panelMounted.unmount()
+})
+
+/** Boot the real bundle's `apply()` against a scripted `fetch` and mount the panel component. */
+function mountPanel(server) {
+  // The host's `window.fetch` is the scripted server: that is how `client.js` gets its fetchImpl.
+  const bundle = loadBundle({ fetch: server.fetchImpl })
+  const { ctx, registered, locale } = createHostCtx()
+  const react = createReactStub()
+  let timer = null
+  const setTimer = (callback) => {
+    timer = callback
+    return 1
+  }
+  const exports = bundle.factory((name) => {
+    if (name !== 'react') throw new Error('unexpected require(' + name + ')')
+    return react
+  })
+  // `client.js` passes its own React bridge; only the timers are overridable from here.
+  exports.apply(ctx)
+  const main = registered.find((entry) => entry.descriptor.name === 'main')
+  assert.ok(main !== undefined, 'the main slot is registered')
+  let tree = null
+  react.__setRerender(() => {
+    tree = react.__render(main.component)
+  })
+  tree = react.__render(main.component)
+  const mounted = {
+    tree: () => tree,
+    unmount: () => react.__unmount(),
+    locale,
+    timer: () => timer,
+  }
+  mountedPanels.push(mounted)
+  return mounted
+}
+
+/** All strings in a rendered tree (for asserting the visible copy). */
+function textsOf(node, out = []) {
+  if (node === null || node === undefined) return out
+  if (typeof node === 'string') {
+    out.push(node)
+    return out
+  }
+  if (Array.isArray(node)) {
+    for (const child of node) textsOf(child, out)
+    return out
+  }
+  if (node.props !== undefined) textsOf(node.props.children, out)
+  return out
+}
+
+/** One scripted host answer: `{ status, body, etag }`; body is JSON-encoded unless it is a string. */
+function hostAnswer(status, body, etag) {
+  const text = typeof body === 'string' ? body : JSON.stringify(body)
+  const table = etag === undefined ? new Map() : new Map([['etag', etag]])
+  return {
+    status,
+    ok: status >= 200 && status < 300,
+    headers: { get: (name) => table.get(String(name).toLowerCase()) ?? null },
+    text: async () => (status === 304 ? '' : text),
+  }
+}
+
+/** All `button` elements in a rendered tree. */
+function textsOfButtons(node, out = []) {
+  if (node === null || node === undefined) return out
+  if (Array.isArray(node)) {
+    for (const child of node) textsOfButtons(child, out)
+    return out
+  }
+  if (typeof node !== 'object') return out
+  if (node.type === 'button') out.push(node)
+  if (node.props !== undefined) textsOfButtons(node.props.children, out)
+  return out
+}
+
+/** A server that answers list-teams with `teams` and every snapshot with `snap` (a body or a function). */
+function createHostServer(teams, snap, options = {}) {
+  const requests = []
+  const fetchImpl = async (url, init) => {
+    const request = { url: String(url), init, headers: { ...(init?.headers ?? {}) } }
+    requests.push(request)
+    if (request.url.endsWith('/list-teams')) {
+      return hostAnswer(200, { ok: true, value: { teams, skipped: [], writable: options.writable !== false, capabilities: [] } })
+    }
+    if (request.url.endsWith('/create-team')) {
+      return hostAnswer(200, { ok: true, value: { teamId: 't_0000bbbb', leadId: 'a_1', name: 'created' } })
+    }
+    const body = typeof snap === 'function' ? snap(request, requests.length) : snap
+    return hostAnswer(200, body, '"one"')
+  }
+  return { fetchImpl, requests }
+}
+
+test("★ C-1: mounting the panel picks a team (list-teams) then polls that team's snapshot", { timeout: 5000 }, async () => {
+  const teamSnap = snapOf({ team: { id: 't_0000aaaa', name: 'Team', phase: 'running', halted: false } })
+  const server = createHostServer([{ id: 't_0000aaaa', name: 'Team' }], teamSnap)
+  const mounted = mountPanel(server)
+  await settle()
+  const urls = server.requests.map((request) => request.url)
+  assert.ok(urls.some((url) => url.endsWith('/list-teams')), 'the panel asks which teams exist: ' + urls.join(', '))
+  assert.ok(urls.some((url) => url.includes('/snapshot/t_0000aaaa')), "and polls the chosen team's snapshot with its id: " + urls.join(', '))
+  assert.equal(mounted.tree().props.className, 'at-panel at-panel--team', 'and renders the team once the snapshot lands')
+})
+
+test('★ C-1: with no team the panel shows the guide, and its button creates one and starts polling it', { timeout: 5000 }, async () => {
+  const teamSnap = snapOf({ team: { id: 't_0000bbbb', name: 'created', phase: 'running', halted: false } })
+  const server = createHostServer([], teamSnap)
+  const mounted = mountPanel(server)
+  await settle()
+  assert.equal(mounted.tree().props.className, 'at-panel at-panel--empty', 'the empty state is reachable from a real teamless host')
+  const button = textsOfButtons(mounted.tree())[0]
+  assert.ok(button !== undefined, 'the empty state offers a button')
+  button.props.onClick()
+  await settle()
+  const urls = server.requests.map((request) => request.url)
+  assert.ok(urls.some((url) => url.endsWith('/create-team')), 'create-team was sent: ' + urls.join(', '))
+  assert.ok(urls.some((url) => url.includes('/snapshot/t_0000bbbb')), 'then the new team is polled: ' + urls.join(', '))
+  assert.equal(mounted.tree().props.className, 'at-panel at-panel--team')
+})
+
+test('★ I-1: a remount after unmount keeps receiving snapshots (stop() then start() re-subscribes)', { timeout: 5000 }, async () => {
+  let count = 0
+  const server = createHostServer([{ id: 't_0000aaaa', name: 'Team' }], () => {
+    count += 1
+    return snapOf({ messageCount: count })
+  })
+  const first = mountPanel(server)
+  await settle()
+  assert.equal(first.tree().props.className, 'at-panel at-panel--team')
+  first.unmount()
+  const second = mountPanel(server)
+  await settle()
+  assert.equal(second.tree().props.className, 'at-panel at-panel--team', 'a remounted panel still renders the team')
+  assert.ok(count >= 2, 'and it really asked the host again (' + count + ' snapshots)')
+})
+
+test('★ I-3: the language follows ctx.locale.getSnapshot().active; subscribe() passes NO argument', { timeout: 5000 }, async () => {
+  // The host's locale changes to English, then its listeners fire — and the real host calls them
+  // with `fn()` (no argument). Reading that argument is the old bug: it made every panel fall back
+  // to zh forever. Here the language must come from `getSnapshot().active`.
+  const server = createHostServer([{ id: 't_0000aaaa', name: 'Team' }], snapOf())
+  const bundle = loadBundle({ fetch: server.fetchImpl })
+  const { ctx, registered } = createHostCtx('zh')
+  const react = createReactStub()
+  let component = null
+  let tree = null
+  const exports = bundle.factory(() => react)
+  exports.apply(ctx)
+  component = registered.find((entry) => entry.descriptor.name === 'main').component
+  react.__setRerender(() => {
+    tree = react.__render(component)
+  })
+  tree = react.__render(component)
+  await settle()
+  assert.ok(textsOf(tree).some((text) => Object.values(locales.zh).includes(text)), 'the first frame speaks Chinese')
+
+  // The host switches to English: snapshot first, then listeners with no argument.
+  ctx.locale.active = 'en'
+  for (const fn of [...ctx.locale.__listeners()]) fn()
+  const english = textsOf(tree)
+  // Whichever state the panel is in, the copy is the English dictionary's — that is the point.
+  assert.ok(english.some((text) => Object.values(locales.en).includes(text)), 'the panel speaks English after the switch: ' + english.join(' | '))
+  assert.ok(!english.some((text) => Object.values(locales.zh).includes(text)), 'nothing Chinese remains: ' + english.join(' | '))
+  react.__unmount()
+})
+
+test("★ I-4: the read-only badge comes from the server (list-teams `writable:false`), not from a made-up ctx field", { timeout: 5000 }, async () => {
+  const server = createHostServer([{ id: 't_0000aaaa', name: 'Team' }], snapOf(), { writable: false })
+  const mounted = mountPanel(server)
+  await settle()
+  assert.ok(textsOf(mounted.tree()).includes(locales.zh['app.readOnly']), 'a window whose lock is held elsewhere says read-only: ' + textsOf(mounted.tree()).join(' | '))
+})
+
+// ---------------------------------------------------------------------------
 // Step 1-2: renderAgentCard — three states, correct badge class
 // ---------------------------------------------------------------------------
 
@@ -233,16 +579,21 @@ test('renderAgentCard never reads `agent.status` to decide what to show', { time
 // Step 1-3: an empty team is a guide, not a blank
 // ---------------------------------------------------------------------------
 
-test('Step 1-3: an empty team renders the "not yet" guide instead of a blank', { timeout: 5000 }, async () => {
-  const empty = panel.renderPanel({ snap: snapOf({ agents: [], tasks: [], cycleTaskIds: [] }), locale: 'zh' })
+test('Step 1-3: "no team at all" renders the guide instead of a blank (fix r1 / I-2: keyed on list-teams)', { timeout: 5000 }, async () => {
+  // A team can only be "absent" when the host says so: `list-teams` answered `[]`.
+  const empty = panel.renderPanel({ snap: null, teams: [], locale: 'zh' })
   assert.equal(empty.kind, 'empty')
   assert.equal(empty.title, locales.zh['empty.title'])
   assert.ok(empty.actions.length >= 1, 'the empty state offers at least one next step')
   assert.equal(empty.actions[0].op, 'create-team')
-  // ... and a team that is only "not loaded yet" is NOT an empty team.
-  const loading = panel.renderPanel({ snap: null, locale: 'zh' })
+  // `teams: null` means "not listed yet" — that is loading, not empty.
+  const loading = panel.renderPanel({ snap: null, teams: null, locale: 'zh' })
   assert.equal(loading.kind, 'loading')
   assert.equal(loading.title, locales.zh['loading.title'])
+  // A snapshot of a team without members is NOT "no team": the server always creates a Lead, and a
+  // roster edited by hand is still a team (it renders the team view, not the create guide).
+  const snapshotEmpty = panel.renderPanel({ snap: snapOf({ agents: [], tasks: [], cycleTaskIds: [] }), teams: [{ id: 't_0000aaaa', name: 'Team' }], locale: 'zh' })
+  assert.equal(snapshotEmpty.kind, 'team', 'a team whose roster is empty is still a team')
 })
 
 test('renderPanel: the error state names the cause and says whether retrying can help', { timeout: 5000 }, async () => {

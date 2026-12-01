@@ -26,6 +26,7 @@ export const NS = 'dsh-vyra-agent-team'
 export const zh = Object.freeze({
   'app.title': 'Agent 团队',
   'app.refresh': '刷新',
+  'app.teamPick': '团队',
   'app.readOnly': '只读',
 
   'badge.working': '工作中',
@@ -61,6 +62,7 @@ export const zh = Object.freeze({
   'empty.title': '还没有团队',
   'empty.body': '先建一个 Lead + 成员的团队，然后就可以在这里 @ 它派活了。',
   'empty.action': '新建团队',
+  'empty.defaultName': '新团队',
 
   'loading.title': '正在读取团队…',
   'loading.body': '第一次快照还没回来。连不上宿主的会写在这里。',
@@ -90,6 +92,7 @@ export const zh = Object.freeze({
 export const en = Object.freeze({
   'app.title': 'Agent team',
   'app.refresh': 'Refresh',
+  'app.teamPick': 'Team',
   'app.readOnly': 'read-only',
 
   'badge.working': 'working',
@@ -125,6 +128,7 @@ export const en = Object.freeze({
   'empty.title': 'No team yet',
   'empty.body': 'Create a team of one Lead and its members, then @ it here to hand out work.',
   'empty.action': 'New team',
+  'empty.defaultName': 'New team',
 
   'loading.title': 'Reading the team…',
   'loading.body': 'The first snapshot has not arrived. A host that cannot be reached is reported here.',

@@ -10,9 +10,11 @@
  *
  * - 判定表只有一份，客户端再算一遍就会在某个空格上与服务端不一致，而用户看到的红色/黄色
  *   会随"哪个窗口在画"变化；
- * - 名册上的 `status`（事实，**可能落后**）不参与任何展示判定（`snapshot.js` 模块注释
- *   第 1 条：`status` / `activity` 同名不同义）；本文件里没有读到它（`test/client-panel.test.mjs`
- *   有一条正则用例钉住）。
+ * - 名册上的 `status`（事实，**可能落后**）不参与任何展示判定（`snapshot.js` 模块注释第 1 条：
+ *   `status` / `activity` 同名不同义）。本文件**字面上**不读它（`test/client-panel.test.mjs`
+ *   有一条正则用例钉住代码行）；唯一的例外路径是"服务端没给 `badge`"时 `badges.js` 的兜底
+ *   判定会读它 —— 那是 Task 22 的规则，面板会把这类成员数如实报在 `notice.authoritative` 里
+ *   （fix round 1 / I-2 问题 B：原文"本文件里没有读到它"说得太满）。
  *
  * 唯一"算"的东西是**展示层**的判断：徽标的 CSS 类、文案键、任务的展示顺序、证据折叠、
  * "这份快照是不是过期了"。这些都不是业务判定。
@@ -280,6 +282,19 @@ export function renderNotices(input) {
 /**
  * 整个面板的视图。
  *
+ * 四种形态（fix round 1 / I-2：`empty` 以前在真实数据下不可达 —— 快照永远带 Lead，所以
+ * "快照里没有成员"几乎不成立；现在它由 **`list-teams` 为空** 判定，那是真实的首屏情形）：
+ *
+ * | kind | 判据 | 界面 |
+ * |---|---|---|
+ * | `error` | 有 `error` | 原因（按 `code`）+ 能否重试 |
+ * | `loading` | 还没有快照（且团队列表还未知/有一个待读的团队） | "正在读取团队…" |
+ * | `empty` | `teams` 已读、且为空数组 | "还没有团队" + 新建按钮 |
+ * | `team` | 其他 | 通知条 + 成员 + 任务 |
+ *
+ * `teams: null` = **还不知道**（还没读过 `list-teams`）；`teams: []` = 读过了、没有团队。
+ * 两者不能混：前者是加载中，后者才是"还没有团队"。
+ *
  * @param {object} input
  * @param {object | null} input.snap - 最近一次快照（没有 → `null`）。
  * @param {unknown} [input.error] - 最近一次失败（若有）。
@@ -288,12 +303,15 @@ export function renderNotices(input) {
  * @param {number} [input.receivedAt] - 快照到达的时刻（`Date.now()` 的口径）。
  * @param {number} [input.now] - 现在（测试注入；缺省 `Date.now()`）。
  * @param {boolean} [input.hot]
- * @returns {object} `{ kind, title, body, actions, notices, agents, tasks, title… }`
+ * @param {Array<{ id: string, name: string }> | null} [input.teams] - `list-teams` 的结果，见上。
+ * @param {string | null} [input.teamId] - 当前选中的团队。
+ * @returns {object} `{ kind, title, body, actions, notices, agents, tasks, … }`
  */
 export function renderPanel(input = {}) {
   const t = makeT(input.locale, input.tables)
   const snap = isObject(input.snap) ? input.snap : null
   const now = typeof input.now === 'number' ? input.now : Date.now()
+  const teams = Array.isArray(input.teams) ? input.teams : null
 
   if (input.error !== undefined && input.error !== null) {
     const view = renderError(input.error, { locale: input.locale, tables: input.tables })
@@ -312,11 +330,26 @@ export function renderPanel(input = {}) {
     }
   }
 
+  // 团队列表读过了、而且一个都没有 —— 这是唯一真正"还没有团队"的状态。
+  if (snap === null && teams !== null && teams.length === 0) {
+    return {
+      kind: 'empty',
+      title: t('empty.title'),
+      body: t('empty.body'),
+      teams,
+      actions: [{ id: 'create-team', op: 'create-team', label: t('empty.action') }],
+      notices: [],
+      agents: [],
+      tasks: [],
+    }
+  }
+
   if (snap === null) {
     return {
       kind: 'loading',
       title: t('loading.title'),
       body: t('loading.body'),
+      teams,
       actions: [],
       notices: [],
       agents: [],
@@ -327,12 +360,15 @@ export function renderPanel(input = {}) {
   const agents = listOf(snap.agents)
   const tasks = listOf(snap.tasks)
   const team = isObject(snap.team) ? snap.team : {}
-  if (agents.length === 0 && tasks.length === 0) {
+  // 安全网：一个团队存在但**没有任何成员**（服务端的 `create-team` 必然带 Lead，正常走不到这里；
+  // 名册被手工改坏时会）。它不是"还没有团队"，所以给的是同一句话的另一种触发器 —— 但仍然给出
+  // 下一步（重新读一次），而不是一张空卡片。
+  if (agents.length === 0 && tasks.length === 0 && (teams !== null && teams.length === 0)) {
     return {
       kind: 'empty',
       title: t('empty.title'),
       body: t('empty.body'),
-      teamName: typeof team.name === 'string' ? team.name : '',
+      teams,
       actions: [{ id: 'create-team', op: 'create-team', label: t('empty.action') }],
       notices: renderNotices({ snap, locale: input.locale, tables: input.tables, now, receivedAt: input.receivedAt }),
       agents: [],
@@ -350,6 +386,8 @@ export function renderPanel(input = {}) {
     kind: 'team',
     title: typeof team.name === 'string' && team.name !== '' ? team.name : t('app.title'),
     body: '',
+    teams,
+    teamId: typeof input.teamId === 'string' ? input.teamId : null,
     phase: typeof team.phase === 'string' ? team.phase : 'running',
     halted: team.halted === true,
     messageCount: typeof snap.messageCount === 'number' ? snap.messageCount : 0,
