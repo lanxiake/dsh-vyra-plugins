@@ -10482,3 +10482,602 @@ button.wl-foot-cal-cell:focus-visible {
     border-top-color: currentColor;
   }
 }
+
+/* ═══════════════════════════════════════════════════════════════════════
+ * 导出页：页签、表格、路径栏
+ *
+ * 截图里的结构（按顺序）：
+ *   一条黄色提示（我们对应的是"这份导出引擎已切换"那类说明）
+ *   → 路径栏（输入框 + 目录结构三选一 + 全局配置按钮）
+ *   → 页签（私聊 / 群聊 / 公众号 / 曾经的好友）+ 搜索框
+ *   → 表格（勾选 / 会话 / 总消息数 / 最新消息时间 / 各类计数 / 操作）
+ *
+ * 页签在截图里是金色实心选中——按用户第 1 条改成**主题强调色系**。
+ * ═══════════════════════════════════════════════════════════════════════ */
+
+/* 页签：一排扁平的段，选中的那个实心强调色。 */
+.wl-xp-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--wl-radius-md);
+  background: var(--wl-bg-sunken);
+}
+
+.wl-xp-tabs .wl-chip {
+  height: 26px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--wl-radius-sm);
+  background: transparent;
+  color: var(--wl-text-2);
+  font-size: 13px;
+  line-height: 1;
+}
+
+.wl-xp-tabs .wl-chip[aria-pressed='true'] {
+  background: var(--wl-accent-mid);
+  color: var(--wl-accent-on);
+  font-weight: 600;
+  box-shadow: var(--wl-shadow-sm);
+}
+
+/* 路径栏：一整条，里面是输入框 + 三个选项 + 一个按钮。 */
+.wl-xp-search,
+.wl-xp-note {
+  color: var(--wl-text-2);
+  font-size: 12px;
+}
+
+/* 表格：表头稍深、行悬停、最后一行不留分隔线。 */
+.wl-xp-table {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  border: 1px solid var(--wl-border);
+  border-radius: var(--wl-radius-lg);
+  background: var(--wl-card);
+}
+
+.wl-xp-table-cols,
+.wl-xp-table-head {
+  display: grid;
+  align-items: center;
+  gap: 8px;
+}
+
+/* 每行：勾选 / 会话（头像 + 名字 + wxid）/ 各计数 / 操作。 */
+.wl-xp-table-row {
+  display: grid;
+  align-items: center;
+  gap: 8px;
+  min-height: 64px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--wl-border);
+  transition: background-color 0.12s ease;
+}
+
+.wl-xp-table-row:hover {
+  background: var(--wl-hover);
+}
+
+.wl-xp-table-row:last-child {
+  border-bottom: 0;
+}
+
+/* 勾选框：强调色（浏览器默认是系统蓝，与主题不一致）。 */
+.wl-xp-check {
+  accent-color: var(--wl-accent-mid);
+  width: 15px;
+  height: 15px;
+  cursor: pointer;
+}
+
+/* 会话那一格：头像 + 两行（名字在上、wxid 在下）。 */
+.wl-xp-pick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.wl-xp-pick-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.wl-xp-pick-name {
+  overflow: hidden;
+  color: var(--wl-text-1);
+  font-size: 13px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* wxid：小一号、灰一档——它是标识不是名字。 */
+.wl-xp-pick-last {
+  overflow: hidden;
+  color: var(--wl-text-3);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wl-xp-pick-tag {
+  flex: none;
+}
+
+/* 各类型计数：等宽、次要色（0 也照样占位，列才对得齐）。 */
+.wl-xp-col {
+  color: var(--wl-text-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.wl-xp-col-name {
+  color: var(--wl-text-1);
+  text-align: left;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+ * 数据库备份：四张数字卡 + 摘要 + 备份列表
+ *
+ * 截图里的结构：
+ *   标题 "数据库备份" + 副标题
+ *   → 三个勾选（图片 / 视频 / 文件）
+ *   → 一条摘要（当前数据源 / 备份包 / 说明）
+ *   → "等待操作" 那条状态
+ *   → **四张数字卡**（图标 + 小标签 "数据库/表/行/资源" + 大数字）
+ * ═══════════════════════════════════════════════════════════════════════ */
+
+/* 四张数字卡：等宽栅格，数字大而醒目。 */
+.wl-bk-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 12px;
+}
+
+.wl-bk-detail-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 14px;
+  border: 1px solid var(--wl-border);
+  border-radius: var(--wl-radius-md);
+  background: var(--wl-card-inner);
+  box-shadow: var(--wl-shadow-sm);
+}
+
+/* 数字：强调色、26px、等宽（这几张卡是拿来"比大小"的，必须对齐）。 */
+.wl-bk-detail-value {
+  color: var(--wl-accent-ink);
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 34px;
+  font-variant-numeric: tabular-nums;
+}
+
+.wl-bk-detail-label {
+  color: var(--wl-text-2);
+  font-size: 12px;
+}
+
+/* 摘要那一块：三行「标签：值」，值用主色。 */
+.wl-bk-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--wl-border);
+  border-radius: var(--wl-radius-md);
+  background: var(--wl-card-inner);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.wl-bk-summary-path,
+.wl-bk-summary-account {
+  color: var(--wl-text-1);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 12px;
+  word-break: break-all;
+}
+
+/* 摘要里的警告：橙色（与状态条同一套语义）。 */
+.wl-bk-summary-warn {
+  color: var(--wl-warn);
+}
+
+/* 备份列表里的每一条。 */
+.wl-bk-list-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--wl-border);
+  transition: background-color 0.12s ease;
+}
+
+.wl-bk-list-row:hover {
+  background: var(--wl-hover);
+}
+
+.wl-bk-list-row:last-child {
+  border-bottom: 0;
+}
+
+.wl-bk-list-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+
+.wl-bk-list-title {
+  overflow: hidden;
+  color: var(--wl-text-1);
+  font-size: 13px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wl-bk-list-path,
+.wl-bk-list-meta {
+  overflow: hidden;
+  color: var(--wl-text-3);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 勾选那一行：三个"图片/视频/文件"。 */
+.wl-bk-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--wl-border);
+  border-radius: var(--wl-radius-sm);
+  background: var(--wl-card);
+  color: var(--wl-text-2);
+  font-size: 13px;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background-color 0.12s ease, color 0.12s ease;
+}
+
+/* 勾上的那个：淡强调底 + 强调边框（与筛选胶囊同一套语言）。 */
+.wl-bk-toggle[aria-pressed='true'] {
+  border-color: var(--wl-accent-mid);
+  background: var(--wl-accent-soft);
+  color: var(--wl-accent-ink);
+}
+
+.wl-bk-toggle:hover:not([aria-pressed='true']) {
+  border-color: var(--wl-accent-mid);
+  color: var(--wl-text-1);
+}
+
+.wl-bk-toggle input[type='checkbox'] {
+  accent-color: var(--wl-accent-mid);
+}
+
+/* 面板：一块白（卡片）底，内含上面的东西。 */
+.wl-bk-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--wl-border);
+  border-radius: var(--wl-radius-lg);
+  background: var(--wl-card);
+}
+
+.wl-bk-title {
+  color: var(--wl-text-1);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.wl-bk-note {
+  color: var(--wl-text-3);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.wl-bk-list,
+.wl-bk-detail-grid,
+.wl-bk-summary {
+  min-width: 0;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+ * 资源浏览：瓦片网格 + 行列表
+ *
+ * 图片/视频的瓦片与朋友圈的九宫格是同一套观感：
+ *   未加载 = 比页面底暗一档的实心块（不是亮色占位）；
+ *   圆角 8px；悬停时微微提亮。
+ * ═══════════════════════════════════════════════════════════════════════ */
+
+/* 瓦片网格：自适应列数，格子在 132~200 之间伸缩。 */
+.wl-res-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 8px;
+  align-content: start;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 2px;
+}
+
+.wl-res-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: var(--wl-radius-md);
+  /* 与朋友圈九宫格一致：未加载的格子比页面底暗一档。 */
+  background: var(--wl-bg-sunken);
+  cursor: pointer;
+  transition: box-shadow 0.14s ease, transform 0.14s ease;
+}
+
+.wl-res-tile:hover {
+  box-shadow: var(--wl-shadow-md);
+  transform: translateY(-1px);
+}
+
+.wl-res-image {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* 视频瓦片上的播放角标：压在中央的圆。
+ *
+ * 它压在图上的**任意颜色**之上，所以要的是"总能看清"，而不是"跟主题同色"。
+ * 做法：深色主题的**底色**是黑的、浅色主题的**底色**是白的——把角度摆在
+ * 「底色 vs 底色」的两端，再用 `color-mix` 往中性灰拉一点，得到一块
+ * 既不像纯黑也不像纯白的半透明药丸；三角用同名反相（`--wl-accent-on`）。
+ * 不写死任何色值，主题换了它跟着换。 */
+
+/* 行列表（当列表视图时）：缩略图 + 两行文字。 */
+.wl-res-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--wl-border);
+  transition: background-color 0.12s ease;
+}
+
+.wl-res-row:hover {
+  background: var(--wl-hover);
+}
+
+.wl-res-row:last-child {
+  border-bottom: 0;
+}
+
+/* 行缩略图：40px 圆角方块，与头像同一个形状语言。 */
+.wl-res-row-thumb {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  overflow: hidden;
+  border-radius: var(--wl-radius-sm);
+  background: var(--wl-bg-sunken);
+  object-fit: cover;
+}
+
+.wl-res-row-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+
+.wl-res-row-name {
+  overflow: hidden;
+  color: var(--wl-text-1);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wl-res-row-sub {
+  color: var(--wl-text-3);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 总数的显示：等宽，加载时不会因为位数变化而抖。 */
+.wl-res-count {
+  color: var(--wl-text-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+ * 聊天分析：四块图（每日曲线 / 类型占比 / 活跃时段 / 联系人排行）
+ *
+ * 全站同一套图表语言：
+ *   数据用强调色，槽用 `--wl-bg-sunken`，数字等宽，标签次要色。
+ *   多序列（我/对方）靠**明度**区分而不是两种色相——
+ *   同一主题里只有一种"数据色"，不会让人误以为颜色有别的含义。
+ * ═══════════════════════════════════════════════════════════════════════ */
+
+/* —— 结果区：四块卡片纵向排 —— */
+.wl-analytics-result {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* 每日曲线：一排竖柱，底部对齐。 */
+.wl-analytics-daily {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 130px;
+  padding-top: 8px;
+}
+
+.wl-analytics-daily > * {
+  flex: 1 1 0;
+  min-width: 1px;
+  border-radius: 2px 2px 0 0;
+  background: var(--wl-accent-mid);
+  transition: background-color 0.12s ease;
+}
+
+.wl-analytics-daily > *:hover {
+  background: var(--wl-accent-ink);
+}
+
+/* 环形图：居中一个圆 */
+.wl-analytics-donut-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 0;
+}
+
+/* 活跃时段：24 根细柱 */
+.wl-analytics-hourly {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 100px;
+  padding-top: 6px;
+}
+
+.wl-analytics-hourly > * {
+  flex: 1 1 0;
+  min-width: 1px;
+  min-height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--wl-accent-mid);
+}
+
+/* 联系人排行：与足迹/年报的排行条同一套 */
+.wl-analytics-rank-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0;
+}
+
+.wl-analytics-rank-name {
+  flex: 0 0 140px;
+  overflow: hidden;
+  color: var(--wl-text-1);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wl-analytics-rank-bar {
+  flex: 1 1 auto;
+  height: 8px;
+  min-width: 0;
+  border-radius: 999px;
+  background: var(--wl-bg-sunken);
+  overflow: hidden;
+}
+
+.wl-analytics-rank-fill {
+  height: 100%;
+  min-width: 2px;
+  border-radius: 999px;
+  background: var(--wl-accent-mid);
+  transition: width 0.2s ease;
+}
+
+.wl-analytics-rank-count {
+  flex: none;
+  width: 56px;
+  color: var(--wl-text-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* 类型占比（我 / 对方）：两条同色系的条，明度差区分 */
+.wl-analytics-ratio-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px 0;
+}
+
+.wl-analytics-ratio-bar {
+  display: flex;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--wl-bg-sunken);
+}
+
+/* 我：实心强调色；对方：同一个色相的淡一档 —— 靠明度而不是色相区分。 */
+.wl-analytics-ratio-mine {
+  background: var(--wl-accent-mid);
+}
+
+.wl-analytics-ratio-theirs {
+  background: color-mix(in srgb, var(--dsw-alias-brand-primary) 45%, transparent);
+}
+
+.wl-analytics-ratio-legend {
+  display: flex;
+  gap: 14px;
+  color: var(--wl-text-2);
+  font-size: 12px;
+}
+
+/* 排除项列表（"排除了 N 个会话"）：一行一个，可取消 */
+.wl-analytics-excluded-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: var(--wl-radius-sm);
+}
+
+.wl-analytics-excluded-row:hover {
+  background: var(--wl-hover);
+}
+
+.wl-analytics-excluded-name {
+  flex: 1 1 auto;
+  overflow: hidden;
+  color: var(--wl-text-2);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 块的说明文字 */
+.wl-analytics-block-caption {
+  color: var(--wl-text-3);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+/* 自己被算进去的那一行（"你自己"）：淡强调底，与别人区分开 */
+.wl-analytics-self {
+  color: var(--wl-accent-ink);
+  font-weight: 600;
+}
