@@ -1,0 +1,725 @@
+/**
+ * 成员的 3 个工具（规格 §9.1；任务书 Task 20）。
+ *
+ * | 工具 | 参数 | 职责 |
+ * |---|---|---|
+ * | `team_update` | `task_id`, `[attempt_id]`, `[status]`, `[summary]` / `[error]`, `[note]` | 上报进度 / 追加证据 |
+ * | `team_post` | `text`、`pass` | 在群里说一句（**零回声**）；`pass:true` = 沉默 |
+ * | `team_ask` | `to`, `question` | 问另一个成员（建一条**子 work**，`from` 是提问者） |
+ *
+ * ## 三件事只有一处实现
+ *
+ * - **零回声**：`team_post` 走 `rt.postToGroup`（也就是 `group.js` 的 `postToGroup`），
+ *   它既不调 `onUserMessage`、也不建 work。本模块**不**造群通道、**不**碰 `parseMentions`
+ *   —— 见 Task 15 §9：`createGroupChannel` 只许 Task 17 造一次，工具层拿不到它，
+ *   也不该拿到（它是一把"冒充用户"的凭据）。
+ * - **沉默**：`pass:true` 发的就是 `group.js` 的 {@link PASS_TOKEN}，判据（`isPass`）只有
+ *   那一处。这里**不**自己写 `'[PASS]'` 字面量，也不自己判"这句话算不算沉默"。
+ * - **令牌**：`attempt_id` 必须与名册上那一代**逐字相等**。不等 = stale，**一个字段都不改**
+ *   （`[AT]` `state.js:179` 的 `invalidateTaskAttempt` 语义：旧令牌什么都写不了）。
+ *
+ * ## 迟到错误不许改写任何人（`[AT]` `classifyMemberFailure` 的三条件）
+ *
+ * 一次上报要**同时**满足三条才允许写：
+ *
+ * 1. **令牌对**：`task.attemptId === args.attempt_id`（且非空）；
+ * 2. **归属对**：`task.assignee === 我`；
+ * 3. **状态可迁**：`transitionError(task, status) === null`。
+ *
+ * 任一条不满足就**只**返回拒绝：不写任务、不改成员状态、不写 `spawnError`。
+ * `spawnError` 是**派单失败**的位置（`scheduler.js` 的 `rollbackByToken` 写它），
+ * 一条迟到的执行错误不该占那个位置 —— 占了之后面板会把"上一次派单失败了"当成当前事实。
+ *
+ * ## 与 `[AT]` 有意不同的一处：追加证据也走令牌
+ *
+ * `[AT]` 的 `agent_teams_update_task` 允许对**终态**任务追加 `acceptanceResults` /
+ * `evidence_note`（不重新开工）。这里照做 —— 但**仍然要令牌**：没有令牌的追加，等于允许
+ * 一个已经过期的会话往别人的工作记录里写东西。代价是"上一代结束后想补一句"补不了，
+ * 必须由当前持有人（或 Lead 的 `team_delegate` 新开一条）来写。
+ *
+ * @module dsh-vyra-agent-team/tools/member
+ */
+import { PASS_TOKEN, postToGroup } from '../group.js'
+import { newTaskId } from '../ids.js'
+import { appendEvent } from '../state/events.js'
+import { __addTask } from '../state/team.js'
+import { transitionError } from '../tasks.js'
+
+/**
+ * 稳定原因码（工具结果的 `code`）。调用方按码分支，**不要**匹配文案。
+ *
+ * | code | 何时 | 调用方该做什么 |
+ * |---|---|---|
+ * | `ok` | 成功 | — |
+ * | `stale` | `attempt_id` 与名册上的令牌不等 / 缺失；或任务已经结算（令牌已清空） | **不要重试**；等下一次派活 |
+ * | `invalid-transition` | `status` 不在规格 §6.2 的迁移表里 | 先报 `in_progress` 再报终态 |
+ * | `terminal` | 任务已在终态，`status` 改不动 | 用 `note` 追加证据 |
+ * | `unknown-task` | 名册里没有这个任务 id | 检查 id |
+ * | `not-assignee` | 这条活不在你名下 | 什么都别做 |
+ * | `unknown-session` | 会话不属于任何团队 | 报告装配问题 |
+ * | `unknown-agent` | `to` 不在名册 / 已离队 | 用名字重试 |
+ * | `self` | `team_ask` 问自己 | 直接答 |
+ * | `empty-text` | `team_post` 的正文是空 / 只有空白 | 补正文，或用 `pass:true` |
+ * | `empty-question` | `team_ask` 的问题是空的 | 补问题 |
+ * | `halted` | 团队 halted / staged | 不要再派 / 发 |
+ * | `no-group` | 装配层没接群通道（`rt.postToGroup` 缺失） | 报告装配问题 |
+ * | `ledger-unavailable` | `rt.db()` 回 `null` | 报告装配问题 |
+ * | `write-failed` | 落盘失败 | 报告 |
+ * | `internal` | 其它内部错误 | 报告 |
+ *
+ * @type {Readonly<Record<string, string>>}
+ */
+export const MEMBER_TOOL_CODE = Object.freeze({
+  OK: 'ok',
+  STALE: 'stale',
+  INVALID_TRANSITION: 'invalid-transition',
+  TERMINAL: 'terminal',
+  UNKNOWN_TASK: 'unknown-task',
+  NOT_ASSIGNEE: 'not-assignee',
+  UNKNOWN_SESSION: 'unknown-session',
+  UNKNOWN_AGENT: 'unknown-agent',
+  SELF: 'self',
+  EMPTY_TEXT: 'empty-text',
+  EMPTY_QUESTION: 'empty-question',
+  HALTED: 'halted',
+  NO_GROUP: 'no-group',
+  LEDGER_UNAVAILABLE: 'ledger-unavailable',
+  WRITE_FAILED: 'write-failed',
+  INTERNAL: 'internal',
+})
+
+/** 任务的终态（`constants.js` 的三个值；写成本模块自己的常量免得跨层）。 */
+const TERMINAL_STATUS = new Set(['completed', 'failed', 'cancelled'])
+
+/** 一次 `team_update` 最多保留多少条证据（`evidence` 只增不减，得有上限）。 */
+const MAX_EVIDENCE = 50
+
+/** 一次 `team_update` 里 `note` 最多多少字符。 */
+const MAX_NOTE_CHARS = 4000
+
+/** 渲染成宿主能显示的一段文本。 */
+const renderText = (value) => [{ type: 'text', text: typeof value === 'string' ? value : String(value?.message ?? JSON.stringify(value)) }]
+
+/** 判别式拒绝（不抛）。 */
+function refusal(code, message, extra = {}) {
+  return { ok: false, code, message, ...extra }
+}
+
+/** 非空字符串。 */
+const filled = (value) => typeof value === 'string' && value !== ''
+
+/** 普通对象。 */
+const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
+
+/** 记录像不像一个成员。 */
+const isAgent = (record) => isRecord(record) && typeof record.id === 'string' && typeof record.name === 'string'
+
+/** 现在（`rt.now` 是测试接缝）。 */
+function nowOf(rt) {
+  const value = typeof rt?.now === 'function' ? rt.now() : Date.now()
+  return typeof value === 'number' && Number.isFinite(value) ? value : Date.now()
+}
+
+/** 从 `exec` 取会话 id（只读两处宿主事实：`agent.id` / `agent.session.id`）。 */
+function sessionIdOf(exec) {
+  const agent = exec?.agent
+  const id = agent?.id ?? agent?.session?.id
+  return typeof id === 'string' && id !== '' ? id : null
+}
+
+/** 名册里全部成员（含 `removed`），按 id 升序。 */
+function allAgents(team) {
+  return Object.values(isRecord(team?.agents) ? team.agents : {})
+    .filter(isAgent)
+    .sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0))
+}
+
+/** 名册里还活着的成员。 */
+const liveAgents = (team) => allAgents(team).filter((record) => record.status !== 'removed')
+
+/** 按名字（精确）/ id 找成员。 */
+function resolveAgent(team, to) {
+  const agents = allAgents(team)
+  return agents.find((record) => record.name === to) ?? agents.find((record) => record.id === to)
+}
+
+/** 团队不能接活的原因（与 Lead 工具同判据；文案面向成员）。 */
+function teamRefusal(team) {
+  if (team?.halted === true || team?.phase === 'halted') {
+    const why = filled(team?.haltReason) ? `原因：${team.haltReason}` : '没有给出原因'
+    return {
+      code: MEMBER_TOOL_CODE.HALTED,
+      message: `团队已经停止（halted），不再接新的活。${why}。`
+        + 'halt 是单向的（P0 没有 resume）。你已经拿到手的活照常做完、照常上报；不要再问人、不要再派人。',
+    }
+  }
+  if (team?.phase === 'staged') {
+    return { code: MEMBER_TOOL_CODE.HALTED, message: '团队还在计划审阅阶段（staged）：计划被用户批准之前不接活。' }
+  }
+  return null
+}
+
+/** "我是谁"：只经 `rt.locate`。 */
+async function locateCaller(rt, exec) {
+  const sessionId = sessionIdOf(exec)
+  if (sessionId === null) {
+    return { where: null, refusal: refusal(MEMBER_TOOL_CODE.UNKNOWN_SESSION, '这个调用没有会话 id：工具拿不到"我是谁"。') }
+  }
+  let where
+  try {
+    where = await rt.locate(sessionId)
+  } catch (error) {
+    return { where: null, refusal: refusal(MEMBER_TOOL_CODE.UNKNOWN_SESSION, `查找会话 ${sessionId} 失败：${String(error?.message ?? error)}。`) }
+  }
+  if (where === null || typeof where !== 'object' || !filled(where.teamId) || !filled(where.agentId)) {
+    return { where: null, refusal: refusal(MEMBER_TOOL_CODE.UNKNOWN_SESSION, `会话 ${sessionId} 不属于任何团队的成员（rt.locate 回 null）。`) }
+  }
+  return { where, refusal: null }
+}
+
+/** 账本。 */
+async function ledgerOrRefuse(rt) {
+  let db
+  try {
+    db = typeof rt.db === 'function' ? await rt.db() : rt.db
+  } catch (error) {
+    return { db: null, refusal: refusal(MEMBER_TOOL_CODE.LEDGER_UNAVAILABLE, `账本读不出来：${String(error?.message ?? error)}。`) }
+  }
+  if (db === null || typeof db !== 'object') {
+    return { db: null, refusal: refusal(MEMBER_TOOL_CODE.LEDGER_UNAVAILABLE, '账本不可用（rt.db() 没有给出账本）。') }
+  }
+  return { db, refusal: null }
+}
+
+/** 写一条事件（失败不打断业务）。 */
+async function noteEvent(rt, teamId, event) {
+  const root = typeof rt?.root === 'string' && rt.root !== ''
+    ? rt.root
+    : await Promise.resolve(typeof rt?.dataRoot === 'function' ? rt.dataRoot() : '').catch(() => '')
+  if (!filled(root)) return
+  try {
+    await appendEvent(root, teamId, { t: nowOf(rt), ...event })
+  } catch (error) {
+    if (typeof rt?.warn === 'function') rt.warn(`agent-team: 写事件失败（不影响工具结果）：${String(error?.message ?? error)}`)
+  }
+}
+
+// ---------------------------------------------------------------------------
+// team_update
+// ---------------------------------------------------------------------------
+
+/** `team_update` 定义。 */
+function teamUpdateTool(rt) {
+  return {
+    name: 'team_update',
+    description:
+      '上报你手上这条活的进度。status 只能按 pending → claimed → in_progress → completed/failed 走'
+      + '（不能从 claimed 直达 completed）。必须带上你收到的那枚 attempt_id（过期了就报不进去）。'
+      + '任务已经结束后，仍然可以用 note 追加一条证据（不会重新开工）。',
+    parameters: {
+      type: 'object',
+      properties: {
+        task_id: { type: 'string', description: '任务 id（派活消息里给的那条）' },
+        attempt_id: { type: 'string', description: '这一代的令牌（派活消息里给的）；追加证据时也要' },
+        status: { type: 'string', enum: ['claimed', 'in_progress', 'completed', 'failed', 'cancelled'], description: '目标状态' },
+        summary: { type: 'string', description: '完成时的一句话结论（父亲会话会读它）' },
+        error: { type: 'string', description: '失败时的原因' },
+        note: { type: 'string', description: '追加一条证据 / 备注（任务结束后也能写）' },
+      },
+      required: ['task_id'],
+      additionalProperties: false,
+    },
+    output: {
+      schema: {
+        type: 'object',
+        properties: {
+          ok: { type: 'boolean' },
+          code: { type: 'string' },
+          message: { type: 'string' },
+          taskId: { type: 'string' },
+          status: { type: 'string' },
+          evidence: { type: 'integer' },
+        },
+        required: ['ok'],
+      },
+      render: (args, value) => {
+        void args
+        return renderText(value?.message ?? value)
+      },
+    },
+    async execute(args, exec) {
+      const taskId = typeof args?.task_id === 'string' ? args.task_id.trim() : ''
+      if (taskId === '') return refusal(MEMBER_TOOL_CODE.UNKNOWN_TASK, 'task_id 缺失：要上报哪一条？')
+
+      const located = await locateCaller(rt, exec)
+      if (located.refusal !== null) return located.refusal
+      const { teamId, agentId } = located.where
+
+      const team = await rt.readTeam(teamId).catch((error) => ({ __error: error }))
+      if (isRecord(team?.__error)) {
+        return refusal(MEMBER_TOOL_CODE.UNKNOWN_TASK, `读不出团队 ${teamId}：${String(team.__error?.message ?? team.__error)}。`, { teamId })
+      }
+      const task = isRecord(team?.tasks) ? team.tasks[taskId] : undefined
+      if (!isRecord(task)) return refusal(MEMBER_TOOL_CODE.UNKNOWN_TASK, `名册里没有任务 ${taskId}。`, { taskId })
+
+      // ① 归属。先判这一条：别人的活，令牌对不对都不关你的事。
+      if (task.assignee !== agentId) {
+        return refusal(
+          MEMBER_TOOL_CODE.NOT_ASSIGNEE,
+          `任务 ${taskId} 不在你名下（它属于 ${task.assignee === null || task.assignee === undefined ? '无主' : task.assignee}）。`,
+          { taskId },
+        )
+      }
+
+      // ② 令牌。`attemptId` 为 `null` = 这一代已经结算过（终态）或还没派 —— 两种都不是"你的这一代"。
+      //
+      //    ⚠️ **纯追加证据（只有 `note`、没有 `status`）不要求令牌是"当前那一代"**：终态任务
+      //    结算时令牌会被清空，而"给已完成的任务补一句证据"正是 `[AT]` 允许的事。所以纯追加只
+      //    要求**令牌非空且在这条任务出现过**（当前令牌，或它自己的某条证据记录里记着的旧令牌），
+      //    这样"上一代的那个人"补得进去，"谁都不知道令牌的人"补不进去。
+      //    带 `status` 的上报必须与**当前**令牌逐字相等。
+      const attemptId = typeof args?.attempt_id === 'string' ? args.attempt_id : ''
+      const status = typeof args?.status === 'string' ? args.status : ''
+      const note = typeof args?.note === 'string' ? args.note.trim() : ''
+      const summary = typeof args?.summary === 'string' ? args.summary : ''
+      const error = typeof args?.error === 'string' ? args.error : ''
+      const appendOnly = status === '' && note !== ''
+
+      if (status === '' && note === '') {
+        return refusal(
+          MEMBER_TOOL_CODE.INVALID_TRANSITION,
+          '既没有 status 也没有 note：要上报什么都写出来（status 改状态，note 追加一条证据）。',
+          { taskId },
+        )
+      }
+
+      if (attemptId === '') {
+        return refusal(
+          MEMBER_TOOL_CODE.STALE,
+          `stale：没有带 attempt_id。这一单的令牌要么是 ${task.attemptId ?? '（已结算，没有令牌）'}，要么是你当时收到的那一枚；没有令牌的上报一律不收。`,
+          { taskId, currentAttemptId: task.attemptId ?? null },
+        )
+      }
+      const known = task.attemptId === attemptId
+        || (Array.isArray(task.evidence) && task.evidence.some((item) => isRecord(item) && item.attemptId === attemptId))
+      if (!known || (status !== '' && task.attemptId !== attemptId)) {
+        return refusal(
+          MEMBER_TOOL_CODE.STALE,
+          `stale：你带的 attempt_id 不是任务 ${taskId} 当前的这一代。`
+            + '这一单已经过期（被重派 / 已经结算 / 你拿的是旧的令牌）：不要重试，等下一次派活。',
+          { taskId, currentAttemptId: task.attemptId ?? null },
+        )
+      }
+
+      // ③ 状态迁移。终态单独给一个 code（`terminal`），因为"追加证据"那条路是给它的。
+      let nextStatus = null
+      if (status !== '') {
+        if (TERMINAL_STATUS.has(task.status) && status !== task.status) {
+          return refusal(
+            MEMBER_TOOL_CODE.TERMINAL,
+            `「${task.status}」是终态，不能再改成「${status}」（终态没有出边）。要补一句话就用 note。`,
+            { taskId, status: task.status },
+          )
+        }
+        const why = transitionError(task, status)
+        if (why !== null) return refusal(MEMBER_TOOL_CODE.INVALID_TRANSITION, why, { taskId, status: task.status })
+        nextStatus = status === task.status ? null : status
+      }
+
+      if (note.length > MAX_NOTE_CHARS) {
+        return refusal(MEMBER_TOOL_CODE.INVALID_TRANSITION, `note 太长（${note.length} 字，上限 ${MAX_NOTE_CHARS}）。`, { taskId })
+      }
+
+      // ④ 一次落盘。锁内重判令牌 —— 锁外那次只是"给人话"，权威在这里。
+      //    **不写 `spawnError`、不改成员状态**：见模块注释的"迟到错误"。
+      let evidenceCount = 0
+      let applied = null
+      let stale = false
+      try {
+        await rt.mutateTeam(teamId, (fresh) => {
+          const current = isRecord(fresh?.tasks) ? fresh.tasks[taskId] : undefined
+          if (!isRecord(current) || current.assignee !== agentId) {
+            stale = true
+            return
+          }
+          // 锁内重判令牌（判据与锁外同源）：带状态的上报必须对当前令牌；
+          // 纯追加允许"当前令牌或这条任务自己记录过的旧令牌"。
+          const stillKnown = current.attemptId === attemptId
+            || (Array.isArray(current.evidence) && current.evidence.some((item) => isRecord(item) && item.attemptId === attemptId))
+          if (!stillKnown || (nextStatus !== null && current.attemptId !== attemptId)) {
+            stale = true
+            return
+          }
+          const at = nowOf(rt)
+          if (note !== '') {
+            const list = Array.isArray(current.evidence) ? current.evidence.slice() : []
+            list.push({ at, by: agentId, text: note, attemptId: nextStatus === null ? null : attemptId })
+            // 只增不减，但有上限：丢掉最旧的。
+            while (list.length > MAX_EVIDENCE) list.shift()
+            current.evidence = list
+            evidenceCount = list.length
+            current.updatedAt = at
+          }
+          if (nextStatus !== null) {
+            current.status = nextStatus
+            current.updatedAt = at
+            if (nextStatus === 'completed') {
+              current.result = { summary: summary === '' ? '' : summary, at, by: agentId }
+            } else if (nextStatus === 'failed') {
+              current.failure = { code: 'member-reported', message: error === '' ? '（没有给原因）' : error, at, by: agentId, attemptId }
+            }
+            // 结算 = 这一代结束：令牌清空（之后任何**带状态**的旧令牌上报都会 stale）。
+            // 注意：证据里记着的令牌仍然允许"纯追加"（见上面的判据），结算时追加的那一条
+            // 故意不带令牌（`attemptId: null`），所以它不会反过来给旧令牌续命。
+            if (TERMINAL_STATUS.has(nextStatus)) current.attemptId = null
+          }
+          applied = current.status
+        })
+      } catch (error2) {
+        return refusal(
+          MEMBER_TOOL_CODE.WRITE_FAILED,
+          `上报失败（写名册被拒）：${String(error2?.message ?? error2)}。`,
+          { taskId },
+        )
+      }
+
+      if (stale) {
+        return refusal(
+          MEMBER_TOOL_CODE.STALE,
+          `stale：任务 ${taskId} 这一代在你上报的过程中被改掉了（重派 / 结算）。不要重试，等下一次派活。`,
+          { taskId },
+        )
+      }
+
+      await noteEvent(rt, teamId, {
+        kind: 'task-update',
+        task: taskId,
+        by: agentId,
+        attemptId,
+        status: nextStatus,
+        ...(note === '' ? {} : { note }),
+        ...(nextStatus === 'failed' ? { error } : {}),
+      })
+      const parts = []
+      if (nextStatus !== null) parts.push(`任务 ${taskId} → ${nextStatus}`)
+      if (note !== '') parts.push(`追加了第 ${evidenceCount} 条证据`)
+      return {
+        ok: true,
+        code: MEMBER_TOOL_CODE.OK,
+        taskId,
+        status: applied,
+        evidence: evidenceCount,
+        message: `${parts.join('；')}。`,
+      }
+    },
+  }
+}
+
+// ---------------------------------------------------------------------------
+// team_post
+// ---------------------------------------------------------------------------
+
+/** `team_post` 定义。 */
+function teamPostTool(rt) {
+  return {
+    name: 'team_post',
+    description:
+      '在团队群里说一句话（所有人看得到）。正文里的 @名字 **不会** 触发任何人干活 —— 要分配任务请用 Lead 的 team_delegate。'
+      + '没什么可说的时候用 pass:true 表示沉默（不会在群里留下一条消息）。',
+    parameters: {
+      type: 'object',
+      properties: {
+        text: { type: 'string', description: '要说的话' },
+        pass: { type: 'boolean', description: '为 true 时表示"我没什么可说"（沉默）' },
+      },
+      additionalProperties: false,
+    },
+    output: {
+      schema: {
+        type: 'object',
+        properties: {
+          ok: { type: 'boolean' },
+          code: { type: 'string' },
+          message: { type: 'string' },
+          kind: { type: 'string' },
+          by: { type: 'string' },
+          token: { type: 'string' },
+        },
+        required: ['ok'],
+      },
+      render: (args, value) => {
+        void args
+        return renderText(value?.message ?? value)
+      },
+    },
+    async execute(args, exec) {
+      const located = await locateCaller(rt, exec)
+      if (located.refusal !== null) return located.refusal
+      const { teamId, agentId } = located.where
+
+      // 群通道是**装配层**接进来的（`rt.postToGroup`）。工具层不造它 ——
+      // `createGroupChannel` 只许 Task 17 调一次（Task 15 §9），那是一把"冒充用户"的凭据。
+      if (typeof rt.postToGroup !== 'function') {
+        return refusal(
+          MEMBER_TOOL_CODE.NO_GROUP,
+          '群通道没有接上（rt.postToGroup 缺失）：这条发言发不出去。这是装配问题，不是你的错。',
+        )
+      }
+
+      const pass = args?.pass === true
+      const raw = typeof args?.text === 'string' ? args.text : ''
+      if (!pass && raw.trim() === '') {
+        return refusal(
+          MEMBER_TOOL_CODE.EMPTY_TEXT,
+          '正文是空的：要发言就写正文；不想说话就传 pass: true。',
+        )
+      }
+
+      // 团队停了就不再往群里说话（与 Lead 工具同判据）。`postToGroup` 自己**不**看 halted
+      // （它只写群历史），所以这道闸在工具层。
+      const team = await rt.readTeam(teamId).catch(() => null)
+      const stopped = team === null ? null : teamRefusal(team)
+      if (stopped !== null) return refusal(stopped.code, stopped.message, { teamId })
+      // 沉默发的就是 `group.js` 的令牌（判据只有 `isPass` 一处，这里**不**自己写字面量）。
+      const text = pass ? PASS_TOKEN : raw
+
+      let outcome
+      try {
+        outcome = await rt.postToGroup(teamId, agentId, text)
+      } catch (error) {
+        return refusal(MEMBER_TOOL_CODE.WRITE_FAILED, `发言失败：${String(error?.message ?? error)}。`)
+      }
+      if (outcome === null || typeof outcome !== 'object' || outcome.ok !== true) {
+        const reason = typeof outcome?.reason === 'string' ? outcome.reason : 'unknown'
+        // 原因码直接透传（`group.js` 的 `GROUP_REFUSAL`）：调用方按码分支，文案这里补一句人话。
+        const code = reason === 'team-halted' || reason === 'team-staged'
+          ? MEMBER_TOOL_CODE.HALTED
+          : reason === 'empty-text' ? MEMBER_TOOL_CODE.EMPTY_TEXT
+            : reason === 'text-too-long' ? MEMBER_TOOL_CODE.INVALID_TRANSITION
+              : MEMBER_TOOL_CODE.WRITE_FAILED
+        const notices = Array.isArray(outcome?.notices) ? outcome.notices.map((item) => item?.message).filter(filled) : []
+        return refusal(code, notices[0] ?? `群通道拒绝了这条发言（${reason}）。`, { reason })
+      }
+
+      return {
+        ok: true,
+        code: MEMBER_TOOL_CODE.OK,
+        kind: outcome.kind,
+        by: agentId,
+        token: pass ? PASS_TOKEN : undefined,
+        message: pass
+          ? '沉默已记录（群里不会出现这条消息）。'
+          : `已在群里发言（${raw.length} 字）。正文里的 @ 不会叫醒任何人。`,
+      }
+    },
+  }
+}
+
+// ---------------------------------------------------------------------------
+// team_ask
+// ---------------------------------------------------------------------------
+
+/** 挑一个没被占用的任务 id。 */
+function freshTaskId(team) {
+  const taken = new Set(Object.keys(isRecord(team?.tasks) ? team.tasks : {}))
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const id = newTaskId()
+    if (!taken.has(id)) return id
+  }
+  return newTaskId()
+}
+
+/** `team_ask` 定义。 */
+function teamAskTool(rt) {
+  return {
+    name: 'team_ask',
+    description:
+      '向团队里的另一个 Agent 提一个具体问题。它的回答会自动回来（作为一条新活的成果），'
+      + '不需要等待或轮询。目标必须在团队里；不能问自己；目标手上还有活时你的问题会排队。',
+    parameters: {
+      type: 'object',
+      properties: {
+        to: { type: 'string', description: '问谁：团队里的名字或 agent id' },
+        question: { type: 'string', description: '自成一体、可独立回答的问题（对方看不到你的上下文）' },
+      },
+      required: ['to', 'question'],
+      additionalProperties: false,
+    },
+    output: {
+      schema: {
+        type: 'object',
+        properties: {
+          ok: { type: 'boolean' },
+          code: { type: 'string' },
+          message: { type: 'string' },
+          workRef: { type: 'string' },
+          workId: { type: 'string' },
+          taskId: { type: 'string' },
+          to: { type: 'string' },
+          queued: { type: 'boolean' },
+          delivered: { type: 'boolean' },
+        },
+        required: ['ok'],
+      },
+      render: (args, value) => {
+        void args
+        return renderText(value?.message ?? value)
+      },
+    },
+    async execute(args, exec) {
+      const question = typeof args?.question === 'string' ? args.question.trim() : ''
+      if (question === '') return refusal(MEMBER_TOOL_CODE.EMPTY_QUESTION, 'question 是空的：要说清你问什么。')
+      if (!filled(args?.to)) return refusal(MEMBER_TOOL_CODE.UNKNOWN_AGENT, 'to 缺失：要问谁？')
+
+      const located = await locateCaller(rt, exec)
+      if (located.refusal !== null) return located.refusal
+      const { teamId, agentId: fromAgentId } = located.where
+
+      const team = await rt.readTeam(teamId).catch((error) => ({ __error: error }))
+      if (isRecord(team?.__error)) {
+        return refusal(MEMBER_TOOL_CODE.UNKNOWN_AGENT, `读不出团队 ${teamId}：${String(team.__error?.message ?? team.__error)}。`, { teamId })
+      }
+      const stopped = teamRefusal(team)
+      if (stopped !== null) return refusal(stopped.code, stopped.message, { teamId })
+
+      const target = resolveAgent(team, String(args.to).trim())
+      if (target === undefined) {
+        const names = liveAgents(team).map((record) => record.name).join(', ') || '（没有活着的成员）'
+        return refusal(MEMBER_TOOL_CODE.UNKNOWN_AGENT, `没有叫 ${args.to} 的 Agent。团队里有：${names}。`, { to: args.to })
+      }
+      if (target.status === 'removed') {
+        return refusal(MEMBER_TOOL_CODE.UNKNOWN_AGENT, `「${target.name}」已经离队，问不了。`, { to: args.to })
+      }
+      if (target.id === fromAgentId) {
+        return refusal(MEMBER_TOOL_CODE.SELF, '不能问自己：这个问题直接写在你的回答里。', { to: args.to })
+      }
+
+      const ledger = await ledgerOrRefuse(rt)
+      if (ledger.refusal !== null) return ledger.refusal
+      const db = ledger.db
+
+      // 落任务（**不带边**，与 Lead 工具同因：`wouldCycle` 会把"刚落的这条"当成链上命中）。
+      const taskId = freshTaskId(team)
+      try {
+        await rt.mutateTeam(teamId, (fresh) => {
+          const live = fresh?.agents?.[target.id]
+          if (!isRecord(live) || live.status === 'removed') {
+            throw Object.assign(new Error(`「${target.name}」在提问之前离队了`), { __code: MEMBER_TOOL_CODE.UNKNOWN_AGENT })
+          }
+          const added = __addTask(fresh, { id: taskId, subject: question, assignee: target.id })
+          if (added.ok !== true) throw Object.assign(new Error(`__addTask 拒绝：${added.reason}`), { __code: MEMBER_TOOL_CODE.INTERNAL })
+          fresh.tasks[taskId].updatedAt = nowOf(rt)
+        })
+      } catch (error) {
+        if (filled(error?.__code)) return refusal(error.__code, String(error?.message ?? error), { teamId, to: target.name })
+        return refusal(MEMBER_TOOL_CODE.WRITE_FAILED, `问「${target.name}」时写名册失败：${String(error?.message ?? error)}。`, { teamId })
+      }
+
+      // 不变量 ②：目标已经有一条未结算 work → 只建任务、不建第二条 work（下一轮闲置边补上）。
+      const openWorks = typeof db.listOpenWorks === 'function' ? await db.listOpenWorks(teamId) : []
+      if (openWorks.some((work) => work.to === target.id)) {
+        await noteEvent(rt, teamId, { kind: 'ask', task: taskId, work: null, from: fromAgentId, to: target.id, queued: true, text: question })
+        return {
+          ok: true,
+          code: MEMBER_TOOL_CODE.OK,
+          queued: true,
+          taskId,
+          workId: null,
+          workRef: `#${taskId}`,
+          to: target.name,
+          delivered: false,
+          message: `「${target.name}」手上还有一条没结束的活，你的问题已经排进它的队列（工作 ${taskId}）。`
+            + '结果回来时你会被带回这个会话——不要等待或轮询。',
+        }
+      }
+
+      let workId
+      try {
+        workId = await db.createWork({
+          teamId,
+          // `kind` 的取值是**账本**的枚举（`state/db.js`：`delegation` / `group_post` / `foreground`），
+          // 不是本模块自己的词表。问人是一种派活 → `delegation`；"这是一个问题"由
+          // `payload.origin === 'ask'` 记（账本的枚举是契约，不能为了语义好听去改它）。
+          kind: 'delegation',
+          from: fromAgentId,
+          to: target.id,
+          priority: 0,
+          payload: { text: question, taskId, by: fromAgentId, origin: 'ask' },
+        })
+      } catch (error) {
+        return refusal(MEMBER_TOOL_CODE.WRITE_FAILED, `建 work 失败：${String(error?.message ?? error)}。`, { teamId })
+      }
+      try {
+        await rt.mutateTeam(teamId, (fresh) => {
+          const task = fresh?.tasks?.[taskId]
+          if (isRecord(task)) {
+            task.outgoing = { workId }
+            task.updatedAt = nowOf(rt)
+          }
+        })
+      } catch (error) {
+        try { await db.settleWork(workId, { status: 'stopped', summary: '挂 outgoing 失败' }) } catch { /* 交给对账 */ }
+        return refusal(MEMBER_TOOL_CODE.WRITE_FAILED, `问「${target.name}」时写名册失败：${String(error?.message ?? error)}。`, { teamId })
+      }
+
+      // 同一轮派出（与 Lead 工具同一形状：`dispatchTo` 有返回值，`kickAgent` 没有）。
+      // ★ `byAgentId` 必须传 —— 它是 `wouldCycle` 第二条件边唯一的写入点（Task 13 §G4）。
+      const workRef = `#${workId}`
+      let dispatched
+      if (typeof rt?.scheduler?.dispatchTo === 'function') {
+        try {
+          dispatched = await rt.scheduler.dispatchTo(teamId, target.id, { byAgentId: fromAgentId })
+        } catch (error) {
+          dispatched = { ok: false, reason: 'internal', detail: String(error?.message ?? error) }
+        }
+      } else {
+        dispatched = { ok: false, reason: 'no-scheduler', detail: 'rt.scheduler 缺失' }
+      }
+
+      await noteEvent(rt, teamId, {
+        kind: 'ask',
+        task: taskId,
+        work: workId,
+        from: fromAgentId,
+        to: target.id,
+        queued: false,
+        delivered: dispatched?.ok === true,
+        reason: dispatched?.reason ?? null,
+        text: question,
+      })
+      return {
+        ok: true,
+        code: MEMBER_TOOL_CODE.OK,
+        queued: false,
+        taskId,
+        workId,
+        workRef,
+        to: target.name,
+        delivered: dispatched?.ok === true,
+        dispatchReason: dispatched?.reason ?? null,
+        message: `已把问题 ${workRef} 交给「${target.name}」。它的回答会自动回来；不要等待或轮询。`
+          + (dispatched?.ok === true ? '' : `（现在还投不出去：${dispatched?.reason ?? 'unknown'}；下一次成员状态变化时会自动重试。）`),
+      }
+    },
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 导出面
+// ---------------------------------------------------------------------------
+
+/**
+ * 成员的 3 个工具定义（完整定义：`parameters` + `output.schema` + `output.render` + `execute`）。
+ *
+ * Lead 的会话也拿这一组（它能 `team_post` 进群、能 `team_ask` 问人、能回报自己手上的活），
+ * 只是**不**拿 `lib/tools/lead.js` 的那 4 个（Task 21 的 `installToolsFor` 负责分发）。
+ *
+ * @param {object} rt
+ * @returns {Array<{ name: string, description: string, parameters: object, output: object, execute: Function }>}
+ */
+export function memberTools(rt) {
+  if (rt === null || typeof rt !== 'object') throw new TypeError('memberTools 需要 rt 对象')
+  return [teamUpdateTool(rt), teamPostTool(rt), teamAskTool(rt)]
+}
+
+export { PASS_TOKEN }
