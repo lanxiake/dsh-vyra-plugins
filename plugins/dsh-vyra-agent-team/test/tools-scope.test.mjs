@@ -30,6 +30,7 @@ import { memberTools } from '../lib/tools/member.js'
 import { openDb } from '../lib/state/db.js'
 import { acquire } from '../lib/state/lock.js'
 import { __addAgent, emptyTeam, mutateTeam, readTeam, writeTeam } from '../lib/state/team.js'
+import { readEventsDetailed } from '../lib/state/events.js'
 
 const TIMEOUT_MS = 5000
 
@@ -49,68 +50,96 @@ after(async () => {
 })
 
 /**
- * **假 agentCtx**（形状照宿主 `tools` 服务）。
+ * **假 agentCtx**：形状**照宿主真源码**（`@deepseek-ai/dsh-tools` `lib/index.js`），不是照
+ * 本插件的假设。审查 I-1 / I-2 的两条 finding 都是"替身与宿主不是一个形状"造成的，所以这里
+ * 每一处都标注了宿主原文的出处：
  *
- * - `register(def)` 收下完整定义，返回一个注销函数；
- * - `schemas()` 列出**已注册**的工具名（宿主用它回答"有哪些工具"）；
- * - `restrict({ deny })`：改名见不到；**未知名字整批失败**（宿主事实，见
- *   `lib/members/capabilities.js` 头注释与 T-4 探针）；
- * - `guard(fn)`：**可选**。宿主给了它时，执行任何工具前先跑 `fn(def, args, exec)`，
- *   返回非 `undefined` 的值就是拒绝（照 `[DSB]` `tools.js:2290-2308` 的形状）。
+ * | 方法 | 宿主事实 | 第一版替身的错 |
+ * |---|---|---|
+ * | `schemas(scope)` | `:589` `view(scope)` 的 `visible`；**无参 = 全局视图** | 无参也返回 own 层 |
+ * | `view(scope).restrictableNames` | `:488-491` **只由 inherited 层填**；own 层只进 `knownNames` / `visible` | 把 own 层也算"可遮" |
+ * | `restrict({ deny })` | `:464-467` 名单里出现不在 `restrictableNames` 的名字 → **整批抛** `unknown global tool` | 用"自己的注册表"判存在 |
+ * | `guard(fn)` + `checkGuards(exec)` | `:657-661` 守卫是 `(execution) => string \| undefined`，**同步** | 按 `(def, args, exec)` 调 |
+ *
+ * 夹具分成**全局层**（`globals`）与**本会话的 own 层**（`own`）：这正是宿主的两层。
  */
-function fakeAgentCtx({ withGuard = true } = {}) {
-  const registry = new Map()
+function fakeAgentCtx({ withGuard = true, globals = [] } = {}) {
+  const globalLayer = new Map(globals.map((name) => [name, { name }]))
+  const ownLayer = new Map()
+  const hidden = new Set()
   const restrictCalls = []
   const guardCalls = []
-  let hidden = new Set()
   let guardFn = null
+  const scope = {} // 本会话的 ctx（宿主 `view(scope)` 的那个 scope）
+
+  const visibleFor = (viewing) => {
+    const seen = new Set()
+    for (const name of globalLayer.keys()) if (!hidden.has(name)) seen.add(name)
+    if (viewing === scope) for (const name of ownLayer.keys()) seen.add(name)
+    return [...seen]
+  }
 
   const tools = {
     register(def) {
       assert.ok(def && typeof def.name === 'string', 'register 要一个完整定义')
-      registry.set(def.name, def)
-      return () => { registry.delete(def.name) }
+      ownLayer.set(def.name, def)
+      return () => { ownLayer.delete(def.name) }
     },
-    schemas() {
-      // 宿主形状：`tools.schemas()` 给的是**名字的数组**（字符串），不是 `{ name }` 对象
-      // —— `restrictUnknownTools` 用 `(schemas ?? []).map(s => s?.name)` 读它，给对象会让
-      // "宿主提供了哪些名字"永远为空，于是**一次 `restrict` 都不会被调用**（第一版踩过）。
-      return [...registry.keys()]
+    // 宿主 `:589`：`schemas(scope, toolSet)` → `projectToolSchema(definition)` 的数组。
+    schemas(viewing) {
+      return visibleFor(viewing).map((name) => ({ name }))
     },
-    // ⚠️ `restrictableNames` 是**属性**（一个数组），不是方法：`restrictUnknownTools` 用
-    // `view()?.restrictableNames` 直接读它（读函数会拿到一个真值但没用）。
-    get restrictableNames() {
-      return [...registry.keys()].filter((name) => !hidden.has(name))
+    // 宿主 `:472-508`：`view(scope)` → `{ visible, registrations, knownNames, restrictableNames }`。
+    view(viewing) {
+      const visibleNames = visibleFor(viewing)
+      const inherited = [...globalLayer.keys()].filter((name) => !hidden.has(name))
+      return {
+        visible: new Map(visibleNames.map((name) => [name, ownLayer.get(name) ?? globalLayer.get(name)])),
+        registrations: new Map(),
+        knownNames: new Set([...globalLayer.keys(), ...(viewing === scope ? ownLayer.keys() : [])]),
+        // ★ 只由 inherited 层填。own 层注册**永远**不进来。
+        restrictableNames: new Set(inherited),
+      }
     },
+    // 宿主 `:450-468`：名单必须是 `restrictableNames` 的子集，否则整批抛。
     restrict({ deny }) {
       const names = Array.isArray(deny) ? deny : []
-      // 宿主事实：未知名字**整批失败**。
-      const unknown = names.filter((name) => !registry.has(name))
+      const known = new Set([...globalLayer.keys()].filter((name) => !hidden.has(name)))
+      const unknown = names.filter((name) => !known.has(name))
       if (unknown.length > 0) {
-        const error = new Error(`restrict: 未知工具 ${unknown.join(', ')}（整批失败）`)
-        error.code = 'unknown-tool'
-        throw error
+        throw new Error(`tools.restrict() names unknown global tool${unknown.length > 1 ? 's' : ''} ${unknown.map((n) => `"${n}"`).join(', ')}`)
       }
+      if (names.length === 0) return () => {}
       restrictCalls.push([...names])
-      hidden = new Set([...hidden, ...names])
-      return () => { hidden = new Set([...hidden].filter((name) => !names.includes(name))) }
+      for (const name of names) hidden.add(name)
+      return () => { for (const name of names) hidden.delete(name) }
     },
   }
   if (withGuard) {
+    // 宿主 `:649`：`guard(guard)` 就是 append 到这一层的守卫表。
     tools.guard = (fn) => {
       guardFn = fn
       guardCalls.push(fn)
+      return () => undefined
     }
   }
 
   const agentCtx = {
+    ctx: scope,
     tools,
     systemPrompt: { section: () => undefined },
-    __registry: registry,
+    __own: ownLayer,
+    __registry: ownLayer,
     __hidden: () => [...hidden],
     __restrictCalls: restrictCalls,
     __guardCalls: guardCalls,
     __guard: () => guardFn,
+    /** 宿主 `checkGuards(exec)` 的同构：同步调、`typeof !== 'string'` 即拒绝。 */
+    __checkGuards: (exec) => {
+      const denial = guardFn === undefined ? undefined : guardFn(exec)
+      if (denial === undefined) return undefined
+      return typeof denial === 'string' ? { reason: denial } : denial
+    },
   }
   return agentCtx
 }
@@ -197,19 +226,21 @@ describe('★ installToolsFor(agentCtx, "lead", rt) → 4 个 Lead 工具 + 3 �
     }
   })
 
-  test('★ Lead 的成员工具是真的可用（team_post 走群通道）', { timeout: TIMEOUT_MS }, async () => {
+  test('★ Lead 的成员工具是真的可用（team_post 走 group.js 的 postToGroup）', { timeout: TIMEOUT_MS }, async () => {
     const { rt, db } = await makeRt()
     try {
-      const posted = []
-      // 群通道挂在 rt 上（装配层接的），这里给一个记录式替身 —— 本文件测的是**注册面**，
-      // 成员工具的语义由 tools-member.test.mjs 钉。
-      rt.postToGroup = async (teamId, agentId, text) => { posted.push({ teamId, agentId, text }); return { ok: true, kind: 'group', reason: null, notices: [] } }
+      // 审查 M-5：`team_post` **直接**调 `group.js` 的 `postToGroup(rt, …)`，
+      // 不依赖 `rt.postToGroup`。这里断言它真的写进了群历史。
       const agentCtx = fakeAgentCtx()
       installToolsFor(agentCtx, 'lead', rt)
-      const def = agentCtx.__registry.get('team_post')
+      const def = agentCtx.__own.get('team_post')
       const result = await def.execute({ text: '大家好' }, { agent: { id: SESSION[LEAD] } })
       assert.equal(result.ok, true, JSON.stringify(result))
-      assert.deepEqual(posted, [{ teamId: TEAM, agentId: LEAD, text: '大家好' }])
+      assert.equal(result.by, LEAD)
+      const { events } = await readEventsDetailed(rt.root, TEAM)
+      const said = events.filter((event) => event.kind === 'group')
+      assert.equal(said.length, 1, '★ 真的进了群历史（不是 no-group）')
+      assert.equal(said[0].by, LEAD)
     } finally {
       db.close()
     }
@@ -262,26 +293,73 @@ describe('★ installToolsFor(agentCtx, "member", rt) → 只有 3 个成员工�
     }
   })
 
-  test('★ 第二层真的生效：全局里有同名工具时，deny 名单把它们遮住', { timeout: TIMEOUT_MS }, async () => {
+  test('★ 第二层真的生效：全局里有同名工具时，deny 名单把它们遮住（I-1 回归）', { timeout: TIMEOUT_MS }, async () => {
+    // 审查 I-1：第一版用 `tools.schemas()`（无参 = 全局视图）当 `knownNames`，于是
+    // "全局有 team_delegate"（唯一有意义的场景）时名单永远对不上，第二层**无条件失效**。
+    // 现在名单来自 `view(scope).restrictableNames`。
     const { rt, db } = await makeRt()
     try {
-      const agentCtx = fakeAgentCtx({ withGuard: true })
-      // 模拟"宿主全局里本来就有同名工具"：先注册一个**不是**我们给的定义（比如别的插件）。
-      // ⚠️ 真实的 `tools.restrict`（宿主那侧）对这些名字的行为**只能在真宿主里观察**
-      // （`test/probes/t4-restrict-scope.mjs` 是那个探针）。本文件只断言**插件这一侧**的契约：
-      //   · 名单来自名字表（三个 Lead 专属），不掺别的；
-      //   · `restrictUnknownTools` 的结论照实落进报告（不把"遮不住"说成"遮住了"）；
-      //   · 遮不住的名字一定在执行层 guard 那里被拒（下一条用例）。
-      agentCtx.tools.register({ name: 'team_delegate', description: '别人的', parameters: {}, output: { schema: {}, render: () => [] }, execute: async () => ({ ok: true }) })
+      const agentCtx = fakeAgentCtx({ globals: ['team_delegate', 'team_list', 'other_plugin_tool'] })
       const report = installToolsFor(agentCtx, 'member', rt)
-      assert.deepEqual(report.deny, ['team_list', 'team_delegate', 'team_halt'], `★ 名单只含三个 Lead 专属: ${JSON.stringify(report.deny)}`)
-      assert.equal(typeof report.denyResult.ok, 'boolean', '★ 结论照实落进 `denyResult.ok`')
-      assert.ok(Array.isArray(report.denyResult.unknown), '★ 遮不住的名单是一个可读的列表')
-      assert.ok(Array.isArray(report.denyApplied), '★ denyApplied 是"真正生效"的那一截')
-      for (const name of report.denyApplied) {
-        assert.ok(report.deny.includes(name), 'denyApplied ⊆ deny')
-        assert.equal(report.denyResult.unknown.includes(name), false, '生效的名字不在"遮不住"里')
-      }
+      // ★ 只送**全局真有**的那两个 Lead 专属名字（`team_halt` 全局没有，送进去会让整批失败）。
+      assert.deepEqual(agentCtx.__restrictCalls, [['team_list', 'team_delegate']], `★ 只送可遮的那几个: ${JSON.stringify(agentCtx.__restrictCalls)}`)
+      assert.deepEqual([...agentCtx.__hidden()].sort(), ['team_delegate', 'team_list'], '★ 遮住了')
+      assert.equal(report.denyResult.ok, true, `★ 第二层真的生效了: ${JSON.stringify(report.denyResult)}`)
+      assert.deepEqual([...report.denyApplied].sort(), ['team_delegate', 'team_list'], '★ denyApplied = 真正遮住的')
+      assert.deepEqual(report.warnings.filter((m) => /deny|遮/.test(m)), [], 'deny 这条链路上没有可抱怨的')
+      // ★ **来源必须是 `restrictableNames`，不是 `schemas()`**：own 层已经注册了 `team_update`
+      //   这类名字，而 `schemas(scope)` 会把它也报出来；`restrictableNames` 不会。
+      //   如果名单从 `schemas()` 来，`team_halt`（全局没有、own 也没有）不会被送；但更关键的
+      //   是，"可遮"的判据会变成"这个 scope 看得见什么"——那是**反的**。
+      assert.equal(agentCtx.tools.schemas(agentCtx.ctx).some((schema) => schema.name === 'team_update'), true,
+        '前置：schemas(scope) 确实能看见 own 层注册的 team_update（所以它不是可遮名单）')
+      assert.equal(agentCtx.tools.view(agentCtx.ctx).restrictableNames.has('team_update'), false,
+        '前置：restrictableNames 里没有 team_update（它只装 inherited 层）')
+      // 全局里那个无关的工具不受影响。
+      assert.equal(agentCtx.tools.view(agentCtx.ctx).restrictableNames.has('other_plugin_tool'), true)
+    } finally {
+      db.close()
+    }
+  })
+
+  test('★ 全局没有同名工具时：一次 `restrict` 都不调（不进"整批失败"的坑）', { timeout: TIMEOUT_MS }, async () => {
+    const { rt, db } = await makeRt()
+    try {
+      // ★ 全局层**有**三个 `team_*`（宿主里别的插件提供的）—— 这样"自己的 own 层注册"
+      //   与"可遮的全局层"才会出现分歧：`schemas(scope)` 会把 own 的 `team_update` 也报出来，
+      //   而 `restrictableNames` 只含全局那三个。判据一旦取错（用 `schemas`），被搞错的对象
+      //   就是"该遮的 `team_list`"（它不在 own 层，会被"按 own 过滤"误删）与"不该遮的
+      //   `team_update`"（它会被误送）。这条用例钉的正是这个分歧。
+      const agentCtx = fakeAgentCtx({ globals: ['team_list', 'team_delegate', 'team_halt'] })
+      // 先按**成员**装：own 层有 team_update/team_post/team_ask；全局层有那三个 Lead 专属。
+      const report = installToolsFor(agentCtx, 'member', rt)
+      // ★ **判据不能取 own 层**：`schemas(scope)` = global + own。若用它当"可遮"，`team_update`
+      //   这些**成员自己的工具**会被当成"可遮"；而 `filter(可遮.includes)` 又会把这些工具名
+      //   与名字表取交集 —— 因为名字表里没有 `team_update`，于是**一个都不送**、`denyApplied`
+      //   为空、`ok:true`，第二层在"全局 Reality 有同名"这个唯一有意义的场景下**完全失效**。
+      //   这正是审查 I-1 描述的形状（只是触发点从 `schemas()` 换成了 `schemas(scope)`）。
+      assert.deepEqual(agentCtx.__restrictCalls, [['team_list', 'team_delegate', 'team_halt']],
+        `★ 送的必须是全局那三个（不是 own 的成员工具）: ${JSON.stringify(agentCtx.__restrictCalls)}`)
+      assert.deepEqual([...agentCtx.__hidden()].sort(), ['team_delegate', 'team_halt', 'team_list'], '★ 全部遮住')
+      assert.deepEqual([...report.denyApplied].sort(), ['team_delegate', 'team_halt', 'team_list'])
+      assert.equal(report.denyResult.ok, true)
+      // 成员自己的三个工具**没被**动过。
+      assert.equal(agentCtx.tools.view(agentCtx.ctx).restrictableNames.has('team_update'), false)
+      assert.equal(agentCtx.__hidden().includes('team_update'), false, '★ own 层的工具不被当"可遮"')
+    } finally {
+      db.close()
+    }
+  })
+
+  test('★ 全局一个同名都没有时：一次 `restrict` 都不调（不进"整批失败"的坑）', { timeout: TIMEOUT_MS }, async () => {
+    const { rt, db } = await makeRt()
+    try {
+      const agentCtx = fakeAgentCtx({ globals: ['other_plugin_tool'] })
+      const report = installToolsFor(agentCtx, 'member', rt)
+      assert.deepEqual(agentCtx.__restrictCalls, [], '★ 无可遮 → 不调')
+      assert.equal(report.denyResult.ok, true, '无事可做 ≠ 失败')
+      assert.deepEqual(report.denyApplied, [], '★ 没遮住任何东西，就报没遮住任何东西')
+      assert.deepEqual(report.warnings.filter((m) => /deny|遮/.test(m)), [], '"没有可遮的" ≠ "遮不住"')
     } finally {
       db.close()
     }
@@ -310,14 +388,14 @@ describe('★ installToolsFor 幂等：同一个 agentCtx 调两次不重复注�
   test('★ 两次调用：注册表大小不变、deny 不重复送', { timeout: TIMEOUT_MS }, async () => {
     const { rt, db } = await makeRt()
     try {
-      const agentCtx = fakeAgentCtx()
-      agentCtx.tools.register({ name: 'team_delegate', description: '别人的', parameters: {}, output: { schema: {}, render: () => [] }, execute: async () => ({ ok: true }) })
+      const agentCtx = fakeAgentCtx({ globals: ['team_delegate'] })
       const first = installToolsFor(agentCtx, 'member', rt)
-      const sizeAfterFirst = agentCtx.__registry.size
+      const sizeAfterFirst = agentCtx.__own.size
       const callsAfterFirst = agentCtx.__restrictCalls.length
+      assert.equal(callsAfterFirst, 1, '★ 第一次真的送了一次 deny（全局里有 team_delegate）')
       const second = installToolsFor(agentCtx, 'member', rt)
 
-      assert.equal(agentCtx.__registry.size, sizeAfterFirst, '★ 注册表没有变大')
+      assert.equal(agentCtx.__own.size, sizeAfterFirst, '★ 注册表没有变大')
       assert.equal(second.alreadyInstalled, true, '★ 第二次报"已经装过"')
       assert.deepEqual(second.registered, [], '★ 第二次没有新注册任何一个')
       assert.equal(agentCtx.__restrictCalls.length, callsAfterFirst, '★ 第二次没有多送一次 deny')
@@ -325,8 +403,8 @@ describe('★ installToolsFor 幂等：同一个 agentCtx 调两次不重复注�
 
       // 第三次也一样。
       installToolsFor(agentCtx, 'member', rt)
-      assert.equal(agentCtx.__restrictCalls.length, 1)
-      assert.equal(agentCtx.__registry.size, sizeAfterFirst)
+      assert.equal(agentCtx.__restrictCalls.length, callsAfterFirst)
+      assert.equal(agentCtx.__own.size, sizeAfterFirst)
     } finally {
       db.close()
     }
@@ -342,7 +420,7 @@ describe('★ installToolsFor 幂等：同一个 agentCtx 调两次不重复注�
       const promoted = installToolsFor(agentCtx, 'lead', rt)
       assert.equal(promoted.alreadyInstalled, false)
       assert.deepEqual(promoted.registered.sort(), ['team_delegate', 'team_halt', 'team_list', 'team_status'].sort(), '★ 补上了 4 个（3 个 Lead 专属 + team_status）')
-      assert.equal(agentCtx.__registry.size, 7, '3 个成员 + 4 个 Lead')
+      assert.equal(agentCtx.__own.size, 7, '3 个成员 + 4 个 Lead')
     } finally {
       db.close()
     }
@@ -373,27 +451,56 @@ describe('★ 执行层再兜一次：成员真调到 team_delegate 必须被拒
   test('★ 宿主提供了 `tools.guard` 时，installToolsFor 必须接上（有就接）', { timeout: TIMEOUT_MS }, async () => {
     const { rt, db } = await makeRt()
     try {
+      // 守卫需要**同步**的"谁是 Lead"镜像（宿主同步调它）。装配层放的是 `rt.leadSessions`。
+      rt.leadSessions = new Set([SESSION[LEAD]])
       const agentCtx = fakeAgentCtx({ withGuard: true })
       const report = installToolsFor(agentCtx, 'member', rt)
       assert.equal(report.guard, 'installed', `★ 有 guard 就要接: ${JSON.stringify(report.guard)}`)
       assert.equal(agentCtx.__guardCalls.length, 1, 'guard 恰好注册一次')
+      assert.deepEqual(report.warnings.filter((m) => /leadSessions/.test(m)), [], '有镜像 → 不告警')
 
-      // 守卫的判定：成员身份调 Led 专属工具 → 拒绝（返回一个可读的拒绝对象）。
+      // ★ **按宿主签名**调：一个 `ToolExecution`、同步返回 string | undefined。
+      //   审查 I-2：第一版按 `(def, args, exec)` 调，所以方向反了也全绿。
+      const exec = (name, sessionId) => ({ name, arguments: {}, agent: { id: sessionId } })
+      assert.equal(agentCtx.__checkGuards(exec('team_halt', SESSION[LEAD])), undefined, '★ Lead 调 team_halt → 放行')
+      const denied = agentCtx.__checkGuards(exec('team_delegate', SESSION[ALICE]))
+      assert.equal(typeof denied?.reason, 'string', `★ 成员调 team_delegate → 拒绝（宿主形状 { reason }）：${JSON.stringify(denied)}`)
+      assert.match(denied.reason, /Lead/, '拒绝原因可读')
+      assert.equal(agentCtx.__checkGuards(exec('team_update', SESSION[ALICE])), undefined, '成员调自己的工具 → 放行')
+      // 认不出的会话：fail-closed。
+      assert.ok(agentCtx.__checkGuards(exec('team_halt', 's_nobody')) !== undefined, '★ 认不出的会话 → 拒')
+    } finally {
+      db.close()
+    }
+  })
+
+  test('★ 守卫是**同步**的（返回 Promise 会被宿主当成拒绝，把 Lead 锁死）', { timeout: TIMEOUT_MS }, async () => {
+    // 宿主 `:657-661`：`const denial = guard(exec)`，没有 `await`。一个 async 守卫返回
+    // Promise（真值）→ `typeof denial !== 'string'` → 被当成 `ToolGuardDenial` 拒绝。
+    // 所以：**即便 Lead 来调，返回的也绝不能是 Promise**。
+    const { rt, db } = await makeRt()
+    try {
+      rt.leadSessions = new Set([SESSION[LEAD]])
+      const agentCtx = fakeAgentCtx({ withGuard: true })
+      installToolsFor(agentCtx, 'lead', rt)
       const guard = agentCtx.__guard()
-      const leadDef = leadTools(rt).find((def) => def.name === 'team_halt')
-      // 守卫是 **async** 的（它要经 `rt.locate` 认人），所以每处都 `await`。
-      const denied = await guard(leadDef, {}, { agent: { id: SESSION[ALICE] } })
-      assert.ok(denied !== undefined, '★ 守卫要拒（返回非 undefined）')
-      assert.match(String(denied?.message ?? denied), /Lead|成员/, '拒绝原因可读')
+      const answer = guard({ name: 'team_halt', arguments: {}, agent: { id: SESSION[LEAD] } })
+      assert.equal(typeof answer?.then, 'undefined', '★ 守卫不能返回 Promise（宿主会当成拒绝）')
+      assert.equal(answer, undefined, 'Lead 放行')
+    } finally {
+      db.close()
+    }
+  })
 
-      // 成员调自己的工具 → 放行。
-      const ownDef = leadTools(rt).find((def) => def.name === 'team_status')
-      assert.equal(await guard(ownDef, {}, { agent: { id: SESSION[ALICE] } }), undefined, '成员调 team_status 放行')
-      // Lead 调 Lead 工具 → 放行。
-      assert.equal(await guard(leadDef, {}, { agent: { id: SESSION[LEAD] } }), undefined, 'Lead 调 team_halt 放行')
-      // 认不出的会话：**不**按"看不见"放行 Lead 专属工具（fail-closed）。
-      const stranger = await guard(leadDef, {}, { agent: { id: 's_nobody' } })
-      assert.ok(stranger !== undefined, '★ 认不出的会话 → 拒（而不是放行）')
+  test('★ 没有 `rt.leadSessions` 镜像时如实告警（守卫会 fail-closed，把 Lead 也拒掉）', { timeout: TIMEOUT_MS }, async () => {
+    const { rt, db } = await makeRt()
+    try {
+      const agentCtx = fakeAgentCtx({ withGuard: true })
+      const report = installToolsFor(agentCtx, 'lead', rt)
+      assert.equal(report.guard, 'installed')
+      assert.equal(report.warnings.some((m) => /leadSessions/.test(m)), true, '★ 没有镜像必须告警（否则 Lead 被静默锁死）')
+      // 行为上也确实是 fail-closed。
+      assert.ok(agentCtx.__checkGuards({ name: 'team_halt', arguments: {}, agent: { id: SESSION[LEAD] } }) !== undefined)
     } finally {
       db.close()
     }
@@ -405,7 +512,7 @@ describe('★ 执行层再兜一次：成员真调到 team_delegate 必须被拒
       const agentCtx = fakeAgentCtx({ withGuard: false })
       const report = installToolsFor(agentCtx, 'member', rt)
       assert.equal(report.guard, 'unavailable', '★ 没有就说没有，不要说"已安装"')
-      assert.equal(agentCtx.__registry.size, 3, '注册照常')
+      assert.equal(agentCtx.__own.size, 3, '注册照常')
     } finally {
       db.close()
     }
@@ -414,11 +521,10 @@ describe('★ 执行层再兜一次：成员真调到 team_delegate 必须被拒
   test('★ 守卫对"同名但不是我们的定义"也拒（按名字判，不按对象身份）', { timeout: TIMEOUT_MS }, async () => {
     const { rt, db } = await makeRt()
     try {
+      rt.leadSessions = new Set([SESSION[LEAD]])
       const agentCtx = fakeAgentCtx({ withGuard: true })
       installToolsFor(agentCtx, 'member', rt)
-      const guard = agentCtx.__guard()
-      const impostor = { name: 'team_delegate', execute: async () => ({ ok: true }) }
-      const denied = await guard(impostor, {}, { agent: { id: SESSION[ALICE] } })
+      const denied = agentCtx.__checkGuards({ name: 'team_delegate', arguments: {}, agent: { id: SESSION[ALICE] } })
       assert.ok(denied !== undefined, '★ 名字是 Lead 专属 → 拒（哪怕定义是别人的）')
     } finally {
       db.close()

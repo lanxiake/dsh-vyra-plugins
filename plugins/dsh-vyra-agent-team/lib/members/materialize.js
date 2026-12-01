@@ -249,6 +249,37 @@ function messageOf(error) {
 }
 
 /**
+ * 把"这个团队当前哪些会话是 Lead"写进 `rt.leadSessions`（一个 `Set<sessionId>`）。
+ *
+ * ## 为什么需要它
+ *
+ * 执行层守卫（`tools.guard`）被宿主**同步**调用（`dsh-tools/lib/index.js:657`），而判
+ * "是不是 Lead"的正式判据 `rt.locate` 是**异步**的（要读名册）。一个 `async` 守卫返回的
+ * Promise 会被宿主当成拒绝 —— 那会把 Lead 自己锁死。
+ *
+ * 所以守卫读的是**同步镜像**。它不是判据：真正的判据仍是 `rt.locate`（`lead.js` /
+ * `member.js` 都在用它）；镜像只是"物化时顺手写下的缓存"，唯一的用途是让执行层那道
+ * 闸能在同一个 tick 里答出来。
+ *
+ * 每次物化都刷新它：名册是真相，物化一定会读一次名册。
+ *
+ * @param {object} rt
+ * @param {object} team 名册（`leadId` + `agents[*].sessionId`）
+ * @returns {void}
+ */
+function installLeadMirror(rt, team) {
+  const lead = isRecord(team?.agents) ? team.agents[team?.leadId] : undefined
+  const sessionId = isRecord(lead) && filled(lead.sessionId) ? String(lead.sessionId) : null
+  const existing = rt.leadSessions
+  if (existing instanceof Set) {
+    existing.clear()
+    if (sessionId !== null) existing.add(sessionId)
+    return
+  }
+  rt.leadSessions = new Set(sessionId === null ? [] : [sessionId])
+}
+
+/**
  * 这段文字里有"身份"吗？
  *
  * 判据是**至少一个字母、数字或 emoji**。`trim()` 不够：它去掉的空白不含零宽空格
@@ -733,9 +764,18 @@ async function materializeNow(rt, teamId, agentId) {
     //   失败**不**中断物化（人格挂上了、成员能干活）：`installToolsFor` 不抛，返回
     //   `installed:false` + `warnings`，两样都落进 `runtimeSetup.tools` 与结果的 `warnings`。
     try {
+      // ★ 执行层守卫（`tools.guard`）是**同步**调用的（宿主 `checkGuards`），所以它需要一个
+      //    同步可得"谁是 Lead"的镜像。这里在物化时把**这个团队当前**的 Lead 会话写进
+      //    `rt.leadSessions`（一个 Set）—— 下一次会话创建时守卫就能读到。它不是判据
+      //    （判据仍是 `rt.locate`），只是"哪个会话是 Lead"的缓存，物化时刷新。
+      installLeadMirror(rt, team)
+    } catch (error) {
+      if (typeof rt.warn === 'function') rt.warn(`agent-team: 写 Lead 会话镜像失败（执行层守卫会 fail-closed）：${messageOf(error)}`)
+    }
+    try {
       outcome.teamTools = installToolsFor(agentCtx, agent?.id === team.leadId ? 'lead' : 'member', rt)
     } catch (error) {
-      outcome.teamTools = { installed: false, registered: [], deny: [], guard: 'unavailable', warnings: [messageOf(error)] }
+      outcome.teamTools = { installed: false, registered: [], deny: [], denyApplied: [], guard: 'unavailable', warnings: [messageOf(error)] }
     }
     // deny：遮得住的遮，遮不住的照实记（Task 9 的契约表）。
     const denied = restrictUnknownTools(agentCtx, prepared.denyNames, warnLogger(rt))
@@ -1219,10 +1259,13 @@ function runtimeSetupOf(outcome, current, sessionId, raced, preparedDegraded = [
     deny: { ...outcome.deny },
     // ★ Task 21：这个会话的工具面（角色、装了哪几个、guard 接没接上、deny 结果）。
     //   面板与排查都要它 —— "成员到底有没有 team_delegate" 必须能查，而不是靠猜。
+    //   `deny` 是**想要遮的**（名字表），`denyApplied` 是**真的送去且没被证伪**的（生效的）。
+    //   面板要判断"第二层到底有没有起作用"请看 `denyApplied`（审查 M-6）。
     ...(isRecord(outcome.teamTools) ? { tools: {
       role: outcome.teamTools.role,
       installed: [...(outcome.teamTools.registered ?? [])],
       deny: [...(outcome.teamTools.deny ?? [])],
+      denyApplied: [...(outcome.teamTools.denyApplied ?? [])],
       denyResult: { ...(outcome.teamTools.denyResult ?? {}) },
       guard: outcome.teamTools.guard,
     } } : {}),

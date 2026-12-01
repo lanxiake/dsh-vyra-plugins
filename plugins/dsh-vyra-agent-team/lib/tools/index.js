@@ -1,24 +1,29 @@
 /**
  * 工具注册与作用域隔离（任务书 Task 21；`[DSB]` `tools.js:1836-1946` 的"共享定义 + 按 scope 注册"）。
  *
- * ## 两层，缺一不可
+ * ## 三层，缺一不可
  *
  * | 层 | 做什么 | 为什么不够 / 为什么需要 |
  * |---|---|---|
  * | **第一层：不注册** | 成员的 `agentCtx.tools.register` 里**根本没有** `team_delegate` 这个定义 | 这是最强的一层：定义不在，模型看不到、也调不到 |
- * | **第二层：deny** | `restrict({ deny: <存在的 Lead 专属名字> })` 遮住**继承来的全局工具** | 宿主全局里可能有同名工具（别的插件、或未来的共享定义）；`tools.restrict` 只能遮全局，遮不住本 scope 已注册的 |
- * | **执行层：guard** | 宿主给了 `ctx.tools.guard(fn)` 就接上，任何工具执行前再判一次"这个会话能不能调它" | 前两层都是"看不见"；**"通过别的路径拿到了定义"** 只有执行层兜得住 |
+ * | **第二层：deny** | `restrict({ deny: <restrictableNames 里的名字> })` 遮住**继承来的全局工具** | 宿主全局里可能有同名工具（别的插件、或未来的共享定义）；`tools.restrict` 只能遮全局 |
+ * | **执行层：guard** | `ctx.tools.guard(fn)` 存在就接上；任何工具执行前再判一次"这个会话能不能调它" | 前两层都是"看不见"；**"通过别的路径拿到了定义"** 只有执行层兜得住 |
  *
- * ## 三条硬事实（决定这里怎么写，别推翻）
+ * ## 宿主事实（**都读过 asar 源码**，不要再凭 `[DSB]` 的旧形状去猜）
  *
- * 1. **宿主 `tools.register(def)` 要完整定义**（`output.schema` + `output.render` + `execute`），
+ * 1. **`tools.register(def)` 要完整定义**（`output.schema` + `output.render` + `execute`），
  *    没有"按名字转发"的 API（`lib/members/capabilities.js` 头注释）。
- * 2. **`tools.restrict({ deny })` 只遮继承来的全局工具**；对**本 scope 已注册**的名字会接受但
- *    遮不住；**未知名字整批失败**。所以 deny 名单必须先过
- *    `restrictUnknownTools`（它重读确认，返回 `denied/unrestrictable/unknown/ok`）。
- * 3. **`ctx.tools.guard` 不保证存在**。本插件**不假装**：有就接，没有就在报告里说
- *    `guard: 'unavailable'`。执行层的第一道底仍然是 Lead 工具自己的 `requireLead`
- *    （`lead.js`），`guard` 是它前面的那一层（`[DSB]` `tools.js:2290-2308` 的形状）。
+ * 2. **`tools.restrict({ deny })` 只认 `view(scope).restrictableNames`** ——
+ *    那是 `@deepseek-ai/dsh-tools` `lib/index.js:488-501` 里**只由 inherited 层填**的集合；
+ *    本 scope 自己的注册只进 `knownNames` / `visible`。名单里出现一个不在
+ *    `restrictableNames` 的名字 → `restrict()` **整批抛** `unknown global tool`
+ *    （同文件 `:464-467`）。**所以"可遮名单"的唯一来源是 `restrictableNames`**，
+ *    不是 `schemas()`（无参 = 全局视图，看不见 own 层），也不是 `visible`。
+ * 3. **`tools.guard` 的签名是 `(execution) => string | ToolGuardDenial | undefined`**，
+ *    而且 `checkGuards` **同步**调用它（`lib/index.js:657-661`、`lib/pipeline.js:402`）。
+ *    一个 `async` 守卫返回的是 Promise（真值）→ 宿主把它当成**拒绝**（`typeof !== 'string'`
+ *    就当 `ToolGuardDenial`，被当成拒绝）。**所以这里的守卫必须是同步的**，见
+ *    {@link makeGuard} 的"为什么是同步的"。
  *
  * ## 幂等
  *
@@ -62,75 +67,107 @@ const ROLE_TOOLS = Object.freeze({
 const INSTALLED = new WeakMap()
 
 /**
- * 读一次"宿主**真的提供了**哪些工具名"，交给 `restrictUnknownTools` 的 `knownNames`。
+ * 读一次**可遮名单**：`tools.view(scope).restrictableNames`（inherited 全局层）。
  *
- * 为什么必须显式传（而不是让它自己探）：`restrictUnknownTools` 的默认探针读
- * `tools.schemas()` 与 `tools.view(...).restrictableNames`；**两者任一读不出/形状不对，
- * `served` 就是空集**，于是"要遮的名字一个都不在服务里" → 它一次 `restrict` 都不调、
- * `unknown` 为空、`ok: true` —— 看起来像"已经处理好了"，其实第二层一点都没做。
+ * 这是 deny 名单的唯一正确来源（宿主 `lib/index.js:488-501`：`restrictableNames` **只**由
+ * 继承层填，own 层只进 `knownNames` / `visible`）。为什么不能用别的两种读法，实测过：
  *
- * 传 `knownNames` 不走这条捷径：名单里每个名字都按"宿主确实有它"对待，
- * 有就遮、遮不住就进 `unrestrictable` / `unknown`，**结论照实落进报告**。
+ * - `tools.schemas()`（**无参**）→ 解析成全局视图，看不见 own 层注册；用它当 `knownNames`
+ *   等于喂一份错的"服务里有哪些名字"；
+ * - `tools.schemas(scope)` / `visible` → **含 own 层**，把我们刚注册的名字也报成"可遮"，
+ *   送进 `restrict` 会整批抛 `unknown global tool`。
  *
- * 读不到（没有 `schemas`、或它抛了）就返回名字表本身之外的 `undefined`：那时让
- * `restrictUnknownTools` 用它自己的探针，结论同样是照实的。
+ * 读不到（没有 `view`、或它抛了、或形状不对）返回 `undefined`：那时让
+ * `restrictUnknownTools` 用它自己的探针 —— 结论照样照实落进报告（`ok:false` 而不是
+ * 假装成功）。
+ *
+ * ⚠️ `view` 需要**scope**。宿主 `view(scope)` 的 scope 就是 agent 的 ctx；本插件拿到的
+ * `agentCtx` 是这个会话的 ctx，它的 `agentCtx.ctx` 就是 scope（Cordis 的形状）。没有 `ctx`
+ * 时退成无参 `view()`（全局视图）—— 那种情况下"全局没有同名工具"才是常态，结论仍然照实。
  *
  * @param {object} agentCtx
  * @returns {string[] | undefined}
  */
-function servedNames(agentCtx) {
+function restrictableNamesOf(agentCtx) {
   const tools = agentCtx?.tools
-  if (typeof tools?.schemas !== 'function') return undefined
+  if (typeof tools?.view !== 'function') return undefined
   try {
-    const list = tools.schemas()
-    if (!Array.isArray(list)) return undefined
-    const names = list.map((item) => (typeof item === 'string' ? item : item?.name)).filter((name) => typeof name === 'string')
-    return names.length > 0 ? names : undefined
+    // `agentCtx.ctx` 是这个会话的 Cordis ctx；没有它就退成全局视图。
+    const view = tools.view(agentCtx.ctx)
+    const names = view?.restrictableNames
+    if (names === undefined || names === null) return undefined
+    const list = names instanceof Set ? [...names] : Array.isArray(names) ? names : null
+    return list === null ? undefined : list.filter((name) => typeof name === 'string')
   } catch {
     return undefined
   }
 }
 
 /**
- * 判"这个会话是不是 Lead" —— 只经 `rt.locate`（Task 18 §8 的裁定：工具层不读 `exec.agent`
- * 的形状细节，也不自己扫名册）。
+ * 判"这个会话是不是 Lead" —— **同步**读 `rt.locate` 的缓存，不 await。
  *
- * @returns {Promise<boolean | null>} `true` / `false` / `null`（认不出来）。
+ * 为什么同步：宿主的 `checkGuards` 是同步调用的（`lib/pipeline.js:402`），一个 `async`
+ * 守卫返回的是 Promise，宿主 `typeof denial !== 'string'` 就把它**当成拒绝**（`ToolGuardDenial`
+ * 是对象；`{reason}` 从 Promise 上取不到，但 `denial !== undefined` 已经成立了）。
+ *
+ * 所以执行层只能读**同步**可得的东西。本插件为它准备了一个同步镜像：装配层（Task 18）
+ * 可以在 `rt.leadSessions` 里放一个 `Set<sessionId>` 或一个 `(sessionId) => boolean`；
+ * 没有镜像时退成"从 `agentCtx` 上读"（见 {@link makeGuard} 的会话身份）。
+ *
+ * @returns {boolean | null} `true` / `false` / `null`（认不出来 → 调用方 fail-closed）。
  */
-async function isLeadSession(rt, exec) {
-  const sessionId = exec?.agent?.id ?? exec?.agent?.session?.id
+function isLeadSessionSync(rt, sessionId) {
   if (typeof sessionId !== 'string' || sessionId === '') return null
+  const mirror = rt?.leadSessions
   try {
-    const where = await rt.locate(sessionId)
-    if (where === null || typeof where !== 'object') return null
-    return where.isLead === true
+    if (typeof mirror === 'function') {
+      const answer = mirror(sessionId)
+      return answer === true ? true : answer === false ? false : null
+    }
+    if (mirror instanceof Set) return mirror.has(sessionId) ? true : null
+    if (mirror !== null && typeof mirror === 'object' && typeof mirror.has === 'function') {
+      return mirror.has(sessionId) ? true : null
+    }
   } catch {
     return null
   }
+  return null
 }
 
 /**
- * 执行层兜底：一个"能不能调这个工具"的守卫。
+ * 执行层兜底：一个"能不能调这个工具"的守卫 —— **宿主签名**。
  *
- * 规则（**fail-closed**）：目标是 Lead 专属工具、而会话不是 Lead（或认不出来）→ 拒绝；
- * 其余放行（本 scope 只注册了自己的工具，能走到这里就已经是允许的那几个）。
+ * 宿主原文（`dsh-tools/lib/index.js:657-661`）：
+ *
+ * ```js
+ * checkGuards(exec) {
+ *   for (const layer of [...]) for (const guard of layer.guards.values()) {
+ *     const denial = guard(exec)                                // ← 一个参数，同步
+ *     if (denial !== undefined) return typeof denial === 'string' ? { reason: denial } : denial
+ * ```
+ *
+ * 所以守卫的形状是 `(execution) => string | undefined`：**返回字符串就是拒绝**，返回
+ * `undefined` 是放行。第一版写成了 `(def, args, exec) => {ok:false,…}`（一个三参数、返回
+ * Promise 的函数），在真宿主上是**完全反的**：Lead 调 `team_halt` 返回 `{}` → 被当成拒绝
+ * （Lead 把自己锁死）；成员调 `team_delegate` 返回 `{}` → 被当成放行。
+ *
+ * ## 规则（fail-closed）
+ *
+ * 目标是 Lead 专属工具、而**能确认**这个会话是 Lead → 放行；否则（成员 / 认不出来）→
+ * 拒绝。认不出来就拒，因为这里最后一道防线，宁可让一个孤立会话用不了 Lead 工具，也不要
+ * 让成员借别的路径差使 Lead。
  *
  * @param {object} rt
- * @returns {(def: object, args: unknown, exec: unknown) => Promise<object | undefined>}
+ * @returns {(execution: { name?: string, agent?: { id?: string } }) => string | undefined}
  */
 function makeGuard(rt) {
-  return async function guardTool(def, args, exec) {
-    void args
-    const name = typeof def?.name === 'string' ? def.name : ''
+  return function guardTool(execution) {
+    const name = typeof execution?.name === 'string' ? execution.name : ''
     if (!LEAD_ONLY_TOOL_NAMES.includes(name)) return undefined
-    const lead = await isLeadSession(rt, exec)
-    if (lead === true) return undefined
-    return {
-      ok: false,
-      code: 'not-lead',
-      message: `${name} 只给 Lead 用：这个会话${lead === false ? '是成员' : '的身份认不出来'}。`
-        + '成员用 team_update 上报、team_post 发言、team_ask 问人。',
-    }
+    const sessionId = execution?.agent?.id ?? execution?.agent?.session?.id
+    if (isLeadSessionSync(rt, sessionId) === true) return undefined
+    return `${name} 只给 Lead 用：这个会话不是 Lead（或者是成员 / 身份认不出来）。`
+      + '成员用 team_update 上报、team_post 发言、team_ask 问人。'
   }
 }
 
@@ -179,34 +216,50 @@ export function installToolsFor(agentCtx, role, rt) {
   const registered = []
   const skipped = []
 
-  // ① 第二层先做：deny。**必须在"注册自己的工具"之前**送 —— `tools.restrict` 对本 scope
-  //    已注册的名字会接受但遮不住，`restrictUnknownTools` 会把它归成 `unrestrictable`。
-  //    而 `team_delegate` 这些名字**恰好在 Lead 的注册表里**（同名的定义存在），所以顺序
-  //    反过来会把每一个 Lead 专属名字都记成"遮不住"，第二层就形同虚设（第一版踩过）。
-  //    名单只含**真的存在的**名字（未知名字会让容器的 restrict 整批失败）。
+  // ① 第二层先做：deny。**必须在"注册自己的工具"之前**送 —— 不是因为 `restrict` 会拒绝
+  //    own 层的名字（宿主确实会整批抛 `unknown global tool`，见模块注释），而是因为
+  //    `restrictableNames` 只来自 inherited 层，与 own 层无关；先送只是为了"顺序上不可能
+  //    被自己刚注册的东西污染"，读起来也更简单。
+  //
+  //    ★ 名单的来源是 `restrictableNamesOf`（`view(scope).restrictableNames`）。
+  //    第一版用的是 `tools.schemas()`（**无参** = 全局视图）—— 于是：
+  //      · 全局**没有**同名工具时，名单空、一次 `restrict` 都不调、`ok:true`，看起来
+  //        "处理好了"；
+  //      · 全局**有**同名工具时（唯一有意义的场景），喂给 `restrictUnknownTools` 的
+  //        `knownNames` 与它自己重读的视图对不上，`team_delegate` 被记成"遮不住"，
+  //        第二层**无条件失效**。
+  //
+  //    名单本身仍是名字表；`knownNames` 用 restrictableNames，两者交集才是"该送进去的"。
   const deny = role === 'lead' ? [] : [...LEAD_ONLY_TOOL_NAMES]
   let denyResult = { denied: [], unrestrictable: [], unknown: [], failed: [], ok: true }
   let denyApplied = []
   if (deny.length > 0) {
     try {
-      const result = restrictUnknownTools(agentCtx, deny, { knownNames: servedNames(agentCtx) })
-      denyResult = {
-        denied: [...result.denied],
-        unrestrictable: [...result.unrestrictable],
-        unknown: [...result.unknown],
-        failed: [...result.failed],
-        ok: result.ok !== false,
-      }
-      // ⚠️ `denied` 是**送进 `restrict` 的名单**，不是"已确认遮住"的名单：一个名字即使
-      // 不在全局里（这里没什么可遮的），它也会出现在 `denied` 里。所以对外报的是
-      // **`unknown`**（遮不住 / 核实不了的），而 `denyApplied` 只留"确实要遮且没被证伪"的那些。
-      denyApplied = deny.filter((name) => !result.unknown.includes(name) && !result.unrestrictable.includes(name))
-      if (result.ok === false) {
-        warnings.push(`deny 没能全部核实：${result.unknown.join(', ') || '(见 denyResult.failed)'}`)
-      }
-      if (result.unrestrictable.length > 0) {
-        // 遮不住 = 那个名字在本 scope 里已经注册过了。**照实记**：执行层 guard 是它的底。
-        warnings.push(`这几个名字遮不住（本 scope 已注册）：${result.unrestrictable.join(', ')}；靠执行层 guard 兜底`)
+      const restrictable = restrictableNamesOf(agentCtx)
+      // 只有"宿主是的认可遮"的名字才送进去；一个都没有时**一次都不调**（避免整批失败）。
+      const toSend = restrictable === undefined ? deny : deny.filter((name) => restrictable.includes(name))
+      if (toSend.length > 0) {
+        const result = restrictUnknownTools(agentCtx, toSend, { knownNames: restrictable })
+        denyResult = {
+          denied: [...result.denied],
+          unrestrictable: [...result.unrestrictable],
+          unknown: [...result.unknown],
+          failed: [...result.failed],
+          ok: result.ok !== false,
+        }
+        // ⚠️ `denied` 是**送进 `restrict` 的名单**，不是"已确认遮住"的名单。对外报
+        // `denyApplied`（真的被送去、且没被证伪的那些）。
+        denyApplied = toSend.filter((name) => !result.unknown.includes(name) && !result.unrestrictable.includes(name))
+        if (result.ok === false) {
+          warnings.push(`deny 没能全部核实：${result.unknown.join(', ') || '(见 denyResult.failed)'}`)
+        }
+        if (result.unrestrictable.length > 0) {
+          // 遮不住 = 那个名字在本 scope 里已经注册过了。**照实记**：执行层 guard 是它的底。
+          warnings.push(`这几个名字遮不住（本 scope 已注册）：${result.unrestrictable.join(', ')}；靠执行层 guard 兜底`)
+        }
+      } else {
+        // 宿主一件可遮的同名全局工具都没有：第二层本次**无事可做**（不是失败，也不是成功）。
+        denyResult = { denied: [], unrestrictable: [], unknown: [], failed: [], ok: true }
       }
     } catch (error) {
       denyResult = { denied: [], unrestrictable: [], unknown: [], failed: [String(error?.message ?? error)], ok: false }
@@ -238,25 +291,35 @@ export function installToolsFor(agentCtx, role, rt) {
   }
 
   // ③ 执行层：宿主给了 `tools.guard` 就接。
+  //
+  //    **只接同步守卫**：宿主的 `checkGuards` 同步调用它，`async` 守卫返回的 Promise 会被
+  //    当成拒绝（模块注释的事实 3）。所以这里接的是 `makeGuard(rt)` 的**同步**版本；
+  //    它需要"这个会话是不是 Lead"的**同步镜像**（`rt.leadSessions`）。
   let guard = 'unavailable'
   if (typeof tools.guard === 'function') {
     try {
       tools.guard(makeGuard(rt))
       guard = 'installed'
+      if (rt.leadSessions === undefined || rt.leadSessions === null) {
+        // 没有镜像 → 守卫会一律拒绝（fail-closed）→ **Lead 自己也会被锁死**。
+        // 这比"装一个放行一切的守卫"更糟，但比"装一个方向反了的守卫"更容易被看见。
+        // 所以照实告警，让装配层去接 `rt.leadSessions`。
+        warnings.push('rt.leadSessions 没有接：执行层守卫对 Lead 专属工具会一律拒绝（Lead 会被锁死）。装配层应提供同步镜像')
+      }
     } catch (error) {
       guard = 'failed'
       warnings.push(`tools.guard 注册失败：${String(error?.message ?? error)}`)
     }
   }
 
-  INSTALLED.set(agentCtx, { role, names: done, deny })
+  INSTALLED.set(agentCtx, { role, names: done, deny, denyApplied })
   return {
     role,
     installed: true,
     alreadyInstalled: previous !== undefined && registered.length === 0,
     registered,
     skipped,
-    // `deny` = 送进 `restrict` 的名单；`denyApplied` = 其中**没有被证伪**的那些（真正生效的）。
+    // `deny` = 想遮的（名字表）；`denyApplied` = 其中**真的送去且没被证伪**的（生效的）。
     deny,
     denyApplied,
     denyResult,
@@ -268,10 +331,20 @@ export function installToolsFor(agentCtx, role, rt) {
 /**
  * 只读诊断：这个 `agentCtx` 装过什么（没装过 → `null`）。
  * @param {object} agentCtx
- * @returns {{ role: string, names: string[], deny: string[] } | null}
+ * @returns {{ role: string, names: string[], deny: string[], denyApplied: string[] } | null}
  */
 export function installReport(agentCtx) {
   const record = INSTALLED.get(agentCtx)
   if (record === undefined) return null
-  return { role: record.role, names: [...record.names], deny: [...record.deny] }
+  return { role: record.role, names: [...record.names], deny: [...record.deny], denyApplied: [...(record.denyApplied ?? [])] }
+}
+
+/**
+ * 只给测试/诊断：执行层守卫的**同步**判定（宿主签名 `(execution) => string | undefined`）。
+ *
+ * 暴露它的理由与 `__workHolds` 相同：测试必须能按**宿主真实签名**调用它，而不是按本模块
+ * 以前假设的 `(def, args, exec)`。生产代码只经 `tools.guard(makeGuard(rt))` 使用。
+ */
+export function __guardFor(rt) {
+  return makeGuard(rt)
 }
