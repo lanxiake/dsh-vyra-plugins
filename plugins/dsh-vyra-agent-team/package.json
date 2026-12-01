@@ -43,6 +43,9 @@
   "scripts": {
     "build:client": "node scripts/build-client.mjs",
     "check:client": "node scripts/build-client.mjs --check",
-    "test": "node --test test/*.test.mjs"
+    "check:installable": "node ../../scripts/check-installable.mjs",
+    "test:unit": "node --test test/*.test.mjs",
+    "test:e2e": "node --test --test-force-exit test/e2e-p0.mjs",
+    "test": "npm run check:installable && npm run check:client && npm run test:unit"
   }
 }
