@@ -149,6 +149,8 @@ export const DEGRADED = Object.freeze({
   NO_TRANSACTION: 'no-transaction',
   /** 团队工具（`team_*`）一个都没装上：会话连上报都做不了（看 `runtimeSetup.tools`）。 */
   TEAM_TOOLS: 'team-tools',
+  /** 宿主没有在 `create` 里跑 `setup`：人格段 / 能力工具 / 团队工具一个都没挂上。 */
+  SETUP_SKIPPED: 'setup-skipped',
   /** 旧会话的 note 没发出去（看 `warnings`）。 */
   NOTE_UNDELIVERED: 'note-undelivered',
   /** 复用了一条**没有活体证据**的会话（宿主没有 `agents.get`）。 */
@@ -861,11 +863,23 @@ async function materializeNow(rt, teamId, agentId) {
       warnings.push(`旧会话 ${previous} 已经不在活体注册表里，按规格 §4.3 不发重启说明。`)
     }
   }
-  if (!outcome.denyOk) {
-    warnings.push(`用户写的 deny 没能全部核实：${outcome.deny.unknown.join(', ') || '(见 deny.failed)'}`)
+  // ⚠️ **`outcome.deny` 只在 `setup` 跑过之后才存在**（`compose` 里填的）。而 `setup` 是否跑、
+  // 何时跑完**不由本模块决定**：宿主可以在 create 里 await 它，也可以延后。第一版这里写
+  // `!outcome.denyOk` → `outcome.deny.unknown`，于是"setup 没跑"直接变成一次
+  // `Cannot read properties of undefined (reading 'unknown')`，整个物化被判 create-failed
+  // （Task 25 的真机 D2 就是这一条，但它的根因是**两个**：`rt.agents` 形态 + 这里）。
+  // 现在的判据：**只有 setup 真的跑过**（`outcome.composed === true`）才谈"deny 有没有核实"。
+  if (outcome.composed === true && !outcome.denyOk) {
+    warnings.push(`用户写的 deny 没能全部核实：${(outcome.deny?.unknown ?? []).join(', ') || '(见 deny.failed)'}`)
   }
-  if (!outcome.applyOk) {
+  if (outcome.composed === true && !outcome.applyOk) {
     warnings.push(`能力工具没有全部落地：${outcome.failedTools.map(entry => entry.name).join(', ')}`)
+  }
+  // setup 一次都没跑：会话建出来了，但人格 / 能力 / 团队工具**一个都没挂上**。这必须是一条
+  // 看得见的降级，不能只是一句"ok:true"。
+  if (outcome.composed !== true) {
+    degraded.push(DEGRADED.SETUP_SKIPPED)
+    warnings.push('宿主没有在 create 里跑 setup：这条会话没有挂上人格段、能力工具与团队工具（工具面是空的）。')
   }
   // Task 21：团队工具没装上（或只装上一部分）同样是"工具面比预期小"，必须能看见。
   for (const message of outcome.teamTools?.warnings ?? []) warnings.push(message)
@@ -882,7 +896,8 @@ async function materializeNow(rt, teamId, agentId) {
     raced: written.raced === true,
     degraded: [...new Set([...degraded, ...(written.transactional ? [] : [DEGRADED.NO_TRANSACTION])])],
     warnings,
-    unknownTools: [...(outcome.deny.unknown ?? [])],
+    // 同样只在 setup 跑过之后才有意义（见上面 `outcome.composed` 那段）。
+    unknownTools: [...(outcome.deny?.unknown ?? [])],
   }
 }
 
@@ -1256,7 +1271,7 @@ function runtimeSetupOf(outcome, current, sessionId, raced, preparedDegraded = [
     registeredTools: [...(outcome.registeredTools ?? [])],
     skippedTools: [...(outcome.skippedTools ?? [])],
     failedTools: [...(outcome.failedTools ?? [])],
-    deny: { ...outcome.deny },
+    deny: { ...(outcome.deny ?? {}) },
     // ★ Task 21：这个会话的工具面（角色、装了哪几个、guard 接没接上、deny 结果）。
     //   面板与排查都要它 —— "成员到底有没有 team_delegate" 必须能查，而不是靠猜。
     //   `deny` 是**想要遮的**（名字表），`denyApplied` 是**真的送去且没被证伪**的（生效的）。

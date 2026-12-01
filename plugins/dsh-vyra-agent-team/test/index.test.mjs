@@ -534,8 +534,10 @@ test('apply 之后 rt 上有 scheduler / routes / tools / group（计划 Step 1 
     assert.equal(typeof rt.scheduler.dispatchTo, 'function')
     assert.equal(typeof rt.routes.handle, 'function')
     assert.equal(typeof rt.routes.respond, 'function')
-    assert.ok(Array.isArray(rt.tools.defs) && Array.isArray(rt.tools.lead) && Array.isArray(rt.tools.member))
+    // Task 25（D1）：`rt.tools` 只有 `install` 一个成员 —— 第一版那三个 `defs` / `lead` /
+    // `member` 空数组删掉了（两套机制并存比没有更糟；它们永远是空的，`install()` 恒回 `[]`）。
     assert.equal(typeof rt.tools.install, 'function')
+    assert.deepEqual(Object.keys(rt.tools), ['install'], 'rt.tools 只有 install（死字段已删）')
     assert.equal(typeof rt.group, 'function', 'rt.group 是 createGroup(rt) 的回调')
     assert.equal(rt.installError, null)
   } finally {
@@ -602,8 +604,13 @@ test('惰性服务：agents 在装配后才出现也能读到（不在 apply 时
     assert.equal(rt.agents, undefined)
     const late = { get: () => undefined }
     ctx.services.agents = late
-    assert.equal(rt.agents, late, 'rt.agents 必须每次现取 ctx.get("agents")')
-    assert.equal(rt.get('agents'), late)
+    // Task 25（D2）：`rt.agents` 是宿主注册表的**接口形状**（`create` / `get` 绑好 this），
+    // 不是 `ctx.get('agents')` 那个实例本身。所以判据是"绑到了同一把注册表"，
+    // 而不是 `=== late`。
+    assert.notEqual(rt.agents, undefined, 'rt.agents 必须每次现取 ctx.get("agents")')
+    assert.equal(rt.agents.registry, late, '包装对象指向同一把注册表')
+    assert.equal(typeof rt.agents.get, 'function', 'get 绑好了（presence 用 get.call）')
+    assert.equal(rt.get('agents'), late, 'rt.get 仍然是裸服务')
   } finally {
     await ctx.disposeAll()
   }
@@ -1196,6 +1203,177 @@ test('账本打不开不拒载：rt.db() 是 null，派活照常返回判别式�
 // ---------------------------------------------------------------------------
 // 7) 装配期自检
 // ---------------------------------------------------------------------------
+
+/**
+ * 宿主 `agents` 注册表的**真形状**：`create` / `get` 都是**用到 `this` 的方法**。
+ *
+ * 这是 Task 25 在真机上抓到的 D2 的替身：`ctx.get('agents')` 交出去的是**服务实例**，
+ * 上面的 `create` / `get` 挂在原型上、依赖 `this`。如果入口把它原样交出去：
+ *
+ * - `materialize` 的 `rt.agents.create(...)` 里 `this` 是那个**包装对象**（或 `undefined`），
+ *   真机上就是一次 `Cannot read properties of undefined`；
+ * - `presence.activityDetailOf` 的 `get.call(agents, id)` 同样指错。
+ *
+ * 所以这两个方法都读 `this._table`：`this` 错了就会抛 —— 用例据此判"绑没绑"。
+ */
+function makeHostAgents() {
+  const created = []
+  const table = new Map()
+  let seq = 0
+  // ★ 关键形状：`create` / `get` 挂在**不可枚举的原型**上（真宿主的 `AgentRegistry extends
+  //   Service` 就是这样），并依赖 `this`。外面再包一层 `create` / `get` **访问器**，模拟
+  //   "宿主服务的 `ctx.get('agents')` 交回来的是 service 实例，读它的 `create` 会拿到一个
+  //   未绑定方法"。
+  //
+  //   这正是 D2 在真机上的样子：`rt.agents.create(...)` 的 `this` 是包装对象（没有 `_table`）
+  //   → 抛错。`hostAgentsView` 用 `bind` 把它接回来。
+  class HostAgents {
+    constructor() {
+      this._table = table
+    }
+  }
+  Object.defineProperty(HostAgents.prototype, 'create', {
+    configurable: true,
+    writable: true,
+    value: async function create(options) {
+      if (!(this instanceof HostAgents)) throw new Error('agents.create 丢了 this')
+      seq += 1
+      const id = `s_created_${seq}`
+      // 真宿主在 create **里面** await `setup(agentCtx)`。这里同构：一个最小 `agentCtx`
+      // 交给我们自己的 `compose`，跑完之后 `runtimeSetup.tools` 就有事实可查。
+      const registered = []
+      const agentCtx = {
+        ctx: {},
+        tools: {
+          register(def) { registered.push(def.name); return () => undefined },
+          schemas() { return registered.map((name) => ({ name })) },
+          guard() { return () => undefined },
+        },
+        systemPrompt: { section() {} },
+      }
+      await options.setup(agentCtx)
+      created.push({ id, options, registered })
+      return { agent: { id, session: { id }, followup: async () => ({ ok: true }) }, dispose: async () => undefined }
+    },
+  })
+  Object.defineProperty(HostAgents.prototype, 'get', {
+    configurable: true,
+    writable: true,
+    value: function get(sessionId) {
+      if (!(this instanceof HostAgents)) throw new Error('agents.get 丢了 this')
+      return this._table.get(sessionId)
+    },
+  })
+  // 服务实例上只有**访问器**：`create` / `get` 读出来是原型方法（**未绑定**），这样
+  // `rt.agents.create(...)` 的 `this` 是 `rt.agents` 那个包装对象（没有 `_table`）→ 抛错 ——
+  // 真机上的 D2 就是这个形状。
+  //
+  // 宿主实际给 `ctx.get('agents')` 的东西**知道**自己是谁：`Service` 的方法读的是 `this` 的
+  // 服务实例。所以 getter 用 `Object.getPrototypeOf(registry)` 上的实现、把 `this` 绑到**实例**
+  // 上：读出来的方法**自身**能用（`mayWake` 走 `get.call(agents, …)` 是对的），但换一个
+  // 接收者（`rt.agents.create(...)`）就丢 `this` → `hostAgentsView` 的 `bind` 才是必要的。
+  const inner = new HostAgents()
+  const registry = Object.create(inner)
+  // 访问器返回**未绑定**的原型方法（`inner.create` 是函数对象，不是闭包）。`rt.agents.create(...)`
+  // 的 `this` 因此是 `rt.agents` 包装对象 —— 没有 `_table` → 抛错。`hostAgentsView` 的 `bind`
+  // 把它接回 `inner`。而 `get.call(registry, id)`（`mayWake` 的走法）是对的：`this` 是实例。
+  Object.defineProperty(registry, 'create', { get() { return inner.create } })
+  Object.defineProperty(registry, 'get', { get() { return inner.get } })
+  return { registry, created, table, inner }
+}
+
+test('★ D2：真装配 + 真调度器 → 派活一路走到 agents.create（rt.agents 是接口形状，不是服务实例）', { timeout: TIMEOUT_MS }, async () => {
+  // 这条用例是 Task 25 的 D2 回归：**必须**走 `apply()` → `dispatchTo` → `materialize` →
+  // `agents.create`。第一版 955 条测试里没有任何一条走过这条路 —— `boot()` 的缺省 `agents`
+  // 只有一个 `get`（`makeLiveAgents`），所以 `materialize` 每次在 `no-host` 处就退回了，
+  // 而"派活成功"这件事从来没人断言过。
+  const { registry, created } = makeHostAgents()
+  const { ctx, rt, root } = await boot({ before: seedTeam, services: { agents: registry } })
+  try {
+    // 先造一条**有 work** 的任务（空闲边只补 work，不建任务）。
+    const id = await addTask(root, { subject: '改接口', assignee: ALICE })
+    const db = await rt.db()
+    const workId = await db.createWork({ teamId: TEAM, kind: 'delegation', from: LEAD, to: ALICE, priority: 0, payload: { text: '改接口' } })
+    await mutateTeam(root, TEAM, (team) => {
+      team.tasks[id].outgoing = { workId }
+    })
+
+    const outcome = await rt.scheduler.dispatchTo(TEAM, ALICE, { byAgentId: LEAD })
+    assert.equal(outcome.ok, true, `★ 派活必须成功（实际 ${JSON.stringify(outcome)}）`)
+    assert.equal(outcome.reason, 'delivered')
+    assert.equal(created.length, 1, '★ materialize 真的调到了 agents.create（D2）')
+    // setup 在 create 里跑过：工具面挂上了（这正是 D1 在会话侧的那一半）。
+    const setup = created[0].options?.setup
+    assert.equal(typeof setup, 'function', 'agents.create 必须收到 setup')
+    const team = await readTeam(root, TEAM)
+    assert.equal(team.agents[ALICE].status, 'working', '★ 派出去之后成员进 working')
+    assert.equal(team.tasks[id].status, 'in_progress', '任务被派出去了')
+    assert.equal(typeof team.agents[ALICE].runtimeSetup?.tools, 'object', 'setup 里装了工具面（D1 会话侧）')
+  } finally {
+    await ctx.disposeAll()
+  }
+})
+
+test('★ D1：rt.tools.install 接到 installToolsFor —— Lead 拿到 7 个，成员拿到 3 个', { timeout: TIMEOUT_MS }, async () => {
+  // Task 25 的 D1 回归：第一版 `rt.tools.install()` 恒回 `[]`，`defs/lead/member` 三个字段永远
+  // 是空数组 —— 装配层**观察不到**"工具装上了"。现在它直接转调 `installToolsFor` 并交出报告。
+  const { ctx, rt } = await boot({ before: seedTeam })
+  try {
+    const mkCtx = () => {
+      const registered = []
+      return {
+        registered,
+        ctx: {
+          tools: {
+            register(def) { registered.push(def.name); return () => undefined },
+            schemas() { return [] },
+          },
+          systemPrompt: { section() {} },
+        },
+      }
+    }
+    const lead = mkCtx()
+    const leadReport = rt.tools.install(lead.ctx, 'lead')
+    assert.equal(leadReport.installed, true, JSON.stringify(leadReport))
+    assert.deepEqual([...lead.registered].sort(), ['team_ask', 'team_delegate', 'team_halt', 'team_list', 'team_post', 'team_status', 'team_update'], '★ Lead 拿 7 个')
+    assert.deepEqual(Object.keys(leadReport).sort(), ['alreadyInstalled', 'deny', 'denyApplied', 'denyResult', 'guard', 'installed', 'registered', 'role', 'skipped', 'warnings'], '报告原样交回（不是 name 数组）')
+
+    const member = mkCtx()
+    const memberReport = rt.tools.install(member.ctx, 'member')
+    assert.deepEqual([...member.registered].sort(), ['team_ask', 'team_post', 'team_update'], '★ 成员只拿 3 个')
+    assert.equal(memberReport.deny.includes('team_delegate'), true, 'deny 名单里点名 Lead 专属')
+    // 幂等：同一 ctx 再装一次不重复注册。
+    const again = rt.tools.install(member.ctx, 'member')
+    assert.equal(again.alreadyInstalled, true)
+    assert.equal(member.registered.length, 3)
+  } finally {
+    await ctx.disposeAll()
+  }
+})
+
+test('★ D3：team_post 走真 postToGroup 写进群历史（真实装配的 rt）', { timeout: TIMEOUT_MS }, async () => {
+  // Task 25 说 team_post 参数错位、永远 `unknown-agent`。这条用例用**真实装配的 rt** 与
+  // **真实 postToGroup** 钉返回值与副作用：正文进群历史、`by` 是发言人、不产生 work。
+  const { ctx, rt, root } = await boot({ before: seedTeam })
+  try {
+    const { memberTools } = await import('../lib/tools/member.js')
+    const post = memberTools(rt).find((d) => d.name === 'team_post')
+    const result = await post.execute({ text: '大家好 @Bob' }, { agent: { id: SESSION_ALICE } })
+    assert.equal(result.ok, true, `★ team_post 必须成功（实际 ${JSON.stringify(result)}）`)
+    assert.equal(result.kind, 'group')
+    assert.equal(result.by, ALICE)
+    const { readEventsDetailed } = await import('../lib/state/events.js')
+    const { events } = await readEventsDetailed(root, TEAM)
+    const said = events.filter((event) => event.kind === 'group')
+    assert.equal(said.length, 1, '★ 真的进了群历史')
+    assert.equal(said[0].by, ALICE, '★ 作者是发言人（不是 [object Object]）')
+    assert.match(said[0].text, /@Bob/)
+    const db = await rt.db()
+    assert.equal((await db.listOpenWorks(TEAM)).length, 0, '零回声：不建 work')
+  } finally {
+    await ctx.disposeAll()
+  }
+})
 
 test('装配期不做 group channel（Task 15 §9.2：只允许 Task 17 造一次）', { timeout: TIMEOUT_MS }, async () => {
   const { channelDiagnostics } = await import('../lib/group.js')

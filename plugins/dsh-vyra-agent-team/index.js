@@ -174,6 +174,7 @@ import { openDb } from './lib/state/db.js'
 import { acquire, isHeld } from './lib/state/lock.js'
 import { dataRoot as defaultDataRoot } from './lib/state/paths.js'
 import { listTeams, mutateTeam, readTeam, writeTeam } from './lib/state/team.js'
+import { installToolsFor } from './lib/tools/index.js'
 import { checkRuntime, createRoutes, registerRoutes } from './lib/web-routes.js'
 
 /**
@@ -537,25 +538,27 @@ export function apply(ctx, config = {}) {
     }
   }
 
-  /** 工具面：Task 19/20 往里 push 定义，Task 21 用 `install` 把它们装进各自的会话 scope。 */
+  /**
+   * 工具面：`install(agentCtx, role)` 是**唯一**的注册入口（Task 21）。
+   *
+   * ## 为什么它是这个方法，而不是"往 defs 里 push"
+   *
+   * `materialize` 在 `agents.create({ setup })` 里自己调 `installToolsFor`，那是**会话侧**的
+   * 落点；而 `rt.tools` 是**装配侧**给外部的门（宿主、诊断、Task 25 的验收）。两套机制并存
+   * 比没有更糟 —— 第一版 `defs` / `lead` / `member` 三个字段永远是空数组，`install()` 恒回
+   * `[]`，于是"工具装上了"这件事在装配层**根本观察不到**（Task 25 实测：Lead 会话拿不到任何
+   * `team_*`，`rt.tools.defs/lead/member` 全是 0）。
+   *
+   * 现在三个空字段**删掉**，`install` 直接转调 `installToolsFor`，并把它的报告（含
+   * `registered` / `skipped` / `deny` / `denyApplied` / `guard` / `warnings`）**原样**交回去。
+   *
+   * @param {object} agentCtx 会话 ctx（宿主 `setup(agentCtx)` 交回来的那个）
+   * @param {'lead' | 'member'} role
+   * @returns {object} `installToolsFor` 的报告（**不是** name 数组 —— 调用方要能看见 guard / deny）
+   */
   const tools = {
-    /** 所有工具定义（Lead + 成员）。 */
-    defs: [],
-    /** Lead 会话专属（Task 19）。 */
-    lead: [],
-    /** 成员会话（Task 20）。 */
-    member: [],
-    /**
-     * Task 21 的落点：把 `role` 对应的定义注册进 `agentCtx`（在 `agents.create({ setup })` 里调）。
-     * P0 的骨架只把定义摆在 `defs` 上，真正的注册由 Task 21 填。
-     * @param {object} agentCtx
-     * @param {'lead' | 'member'} role
-     * @returns {string[]} 注册了哪些名字。
-     */
     install(agentCtx, role) {
-      void agentCtx
-      void role
-      return []
+      return installToolsFor(agentCtx, role, rt)
     },
   }
 
@@ -643,8 +646,30 @@ export function apply(ctx, config = {}) {
     listTeams: () => listTeams(root),
 
     // —— 宿主服务（惰性） ——
+    /**
+     * 宿主 `agents` 注册表的**接口形状**（不是服务实例本身）。
+     *
+     * ## 为什么必须包一层（Task 25 实测，D2）
+     *
+     * `ctx.get('agents')` 给的是宿主服务实例：它的 `create` / `get` 挂在**原型**上，而且是
+     * `this`-绑定的。`materialize` 把它当成一个普通对象用（`rt.agents.create({...})`），
+     * 直接传实例时 `typeof rt.agents.create` 在去掉绑定后就可能读不到；更要紧的是
+     * `presence.js` 的 `activityDetailOf(agents, id)` 会 `get.call(agents, id)` —— 一个**丢了
+     * `this` 的裸方法**在真宿主上是 `Cannot read properties of undefined`。
+     *
+     * 所以这里交出去的是 `{ create, get }` 两个**绑好 this** 的函数，按两个调用方**实际用到**
+     * 的成员裁剪：
+     *   - `materialize`：`create`（建会话）、`get`（复用前问"那条会话还在不在"）；
+     *   - `scheduler.js:327` → `activityDetailOf`：`get`（问活体状态）。
+     *
+     * 每次现取（与 `sessions` 同样的惰性）：宿主的 `agents` 是 `Service`，配置变更/插件重装会走
+     * `UNLOADING → LOADING`，那个窗口里 `ctx.get('agents')` 是 `undefined`。缓存成对象就会把
+     * "还没就绪"变成"永远没就绪"。
+     */
     get agents() {
-      return get('agents')
+      const registry = get('agents')
+      if (registry === null || registry === undefined) return registry
+      return hostAgentsView(registry)
     },
     sessions: ctx?.sessions,
 
@@ -894,6 +919,45 @@ export function apply(ctx, config = {}) {
   }, 'agent-team: host entry')
 
   return rt
+}
+
+/**
+ * 把宿主的 `agents` 服务包成一个**接口形状**的对象（隐式契约：`create` + `get`，都绑好 `this`）。
+ *
+ * ## 为什么需要它（Task 25 实测，D2）
+ *
+ * `materialize` 判"宿主服务在不在"用的是 `typeof rt?.agents?.create !== 'function'`；
+ * `presence.activityDetailOf` 用的是 `agents.get` 再 `get.call(agents, id)`。两者读的都是
+ * **方法**，不是服务对象本身。把 `ctx.get('agents')` 直接交出去时：
+ *
+ * - 若宿主把 `create` 定义在原型上、并且内部用了 `this`，读得到 `typeof === 'function'`，
+ *   但调用时 `this` 是 `undefined`（`rt.agents.create(...)` 的 `this` 是那个**包装对象**，
+ *   不是注册表）→ 真机上就是一次 `Cannot read properties of undefined`；
+ * - 若读不到（某些构建把它做成实例自有属性、或换成 getter），`materialize` 直接回 `no-host`。
+ *
+ * 两种症状在 Task 25 的真机上都表现为"每次派活都在物化处失败"。所以这里**显式**按调用方
+ * 实际用到的成员裁剪，并 `bind` 回注册表 —— 交出去的对象的 `this` 是正确的。
+ *
+ * ## 为什么现取、不缓存
+ *
+ * `agents` 是 `Service`：配置变更 / 插件重装会走 `INACTIVE → UNLOADING → LOADING → ACTIVE`，
+ * 那个窗口里 `ctx.get('agents')` 是 `undefined`。把包装对象缓存下来会把"暂时没有"变成
+ * "永远没有"。每次读 `rt.agents` 新建一个**薄**对象（三个属性）的代价可以忽略。
+ *
+ * 返回的 `get` 在注册表没有这个方法时**不**出现（`undefined`），`materialize` 与本插件都按
+ * "没有活体证据"处理（`presence` 归成 `no-registry`）—— 不伪造一个恒回 `undefined` 的 `get`，
+ * 那会让"问不到"看起来像"不在"。
+ *
+ * @param {{ create?: Function, get?: Function }} registry 宿主 `agents` 服务
+ * @returns {{ create: Function, get?: Function }}
+ */
+function hostAgentsView(registry) {
+  const view = {}
+  if (typeof registry?.create === 'function') view.create = registry.create.bind(registry)
+  if (typeof registry?.get === 'function') view.get = registry.get.bind(registry)
+  // 保留一个可追溯的引用：诊断/测试可以问"这是哪把注册表的包装"，而不用去猜。
+  Object.defineProperty(view, 'registry', { value: registry, enumerable: false })
+  return view
 }
 
 /**
