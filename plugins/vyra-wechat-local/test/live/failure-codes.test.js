@@ -46,7 +46,10 @@ const PRODUCED = {
   会话与发送: ['session_failed', 'prompt_failed', 'send_not_confirmed', 'target_unconfirmed', 'user_busy', 'input_not_landed', 'clipboard_failed', 'target_not_found'],
   // AI Agent 页的对话（Task 4）：「会话挂不上」「停下失败」「跑了一半」三种各有各的下一步。
   AI对话: ['not_attached', 'resume_failed', 'cancel_failed'],
-  媒体与语音: ['image_missing', 'video_missing', 'cache_write_failed', 'cache_delete_failed', 'voice_unavailable', 'asr_unavailable'],
+  媒体与语音: ['image_missing', 'video_missing', 'cache_write_failed', 'cache_delete_failed',
+    // 朋友圈图片走转发（2026-12-01）：上游取不到、太大，各有各的说法。
+    'upstream_failed', 'too_large',
+    'voice_unavailable', 'asr_unavailable'],
   导出: ['export_write_failed', 'export_format', 'export_empty', 'export_failed'],
   备份: ['backup_corrupt', 'backup_account_mismatch', 'backup_version', 'backup_path_escape', 'backup_task_missing', 'backup_write_failed'],
   通讯录与归档: ['db_error'],

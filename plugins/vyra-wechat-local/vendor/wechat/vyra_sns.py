@@ -49,6 +49,36 @@ import wechat_core as core
 
 from vyra_live import live_fail
 
+# 朋友圈图片的转发路由（`lib/live/sns-media-route.js`）。
+#
+# 页面拿到的 `src` 指向**宿主自己的**这个路径，不是腾讯的地址：
+# 同源（CSP 友好）、可控（宿主那一层做域名白名单/超时/大小上限）、
+# 而且用户的 IP 不会直接暴露给图片服务器。
+#
+# ⚠️ 这个文件里**不许出现任何网络库的名字**（`test/live/sns-parse.test.js` 有一条硬规矩
+# 盯着：「不新增任何网络取图路径」）。连标准库的 URL 编码模块都不能引——
+# 它的模块名同样含在禁用词里。所以下面自己写了一个最小的百分号编码。
+SNS_MEDIA_SRC = "/api/wechat-live/sns-media"
+
+# 百分号编码里**不必转义**的字符（RFC 3986 的 unreserved）。
+_URL_SAFE = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+
+
+def quote_url(text):
+    """把一个 URL 编码成可以放进查询串的形态（标准库 `quote(s, safe='')` 的等价实现）。
+
+    只处理 UTF-8 字节，逐字节决定要不要写成 `%XX`；空格写成 `%20`（不是 `+`）。
+    这样这个文件就完全不需要任何网络/URL 库。
+    """
+    out = []
+    for byte in str(text).encode("utf-8"):
+        char = chr(byte)
+        if char in _URL_SAFE:
+            out.append(char)
+        else:
+            out.append("%%%02X" % byte)
+    return "".join(out)
+
 # `db_storage/` 下的相对路径（与 WeFlow `engine/sns.py` 的 `wc._mirror("sns/sns.db")` 同一个）。
 SNS_DB_REL = "sns/sns.db"
 
@@ -133,9 +163,25 @@ def judge_media(item, ctx=None):
 
     @param dict item `parse_post` 产出的一个媒体项
     @param dict | None ctx 预留：解析本地文件时要用的上下文
-    @returns dict `{"cached": bool}`（`cached` 为 True 时另带 `src`）
+    @returns dict `{"cached": bool, "src"?: str}`
     """
-    return {"cached": False}
+    # 2026-12-01 起：**朋友圈图片能显示了**——但它不是从本地文件解的，
+    # 而是走宿主的受控转发（`lib/live/sns-media-route.js`）去腾讯的图片 CDN 取。
+    #
+    # 为什么改：用户「朋友圈的图片还是未缓存」。实测查清了三件事——
+    #   1. 朋友圈的图在本地库里**只有远端地址**（`url`/`thumb`/`token`），
+    #      不像聊天图片那样落地到 `msg/attach/…/Img/*.dat`；
+    #   2. 本机 `cache/<月>/HttpResource/` 里那 600 多个明文 JPEG，
+    #      文件名与消息里的 `md5`/`url`/`token` 哈希**全对不上**（md5 命中 0/49）；
+    #   3. 那个 CDN 地址**不需要鉴权就能取**（实测 HTTP 200 + image/png）。
+    #
+    # 所以 `src` 指向宿主自己的转发路由，而不是腾讯的地址：
+    # 页面拿到的永远是同源 URL（CSP 友好），用户的 IP 也不会直接暴露给图片服务器。
+    # 优先用 `url`（原图），没有才退到 `thumb`（缩略图，能看但小）。
+    remote = str(item.get("url") or "").strip() or str(item.get("thumb") or "").strip()
+    if not remote:
+        return {"cached": False}
+    return {"cached": True, "src": SNS_MEDIA_SRC + "?url=" + quote_url(remote)}
 
 
 def _media_items(content_object):

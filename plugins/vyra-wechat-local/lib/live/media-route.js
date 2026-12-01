@@ -55,6 +55,10 @@ export const STATUS_BY_CODE = {
   timeout: 504,
   aborted: 499,
   cache_write_failed: 500,
+  // 朋友圈图片转发层的两个码（`lib/live/sns-media-route.js`）：
+  // 上游取不到 → 502（网关类失败）；文件太大 → 502（我们能收，但不转这么大的）。
+  upstream_failed: 502,
+  too_large: 502,
   tool_error: 500,
   internal_error: 500,
 }

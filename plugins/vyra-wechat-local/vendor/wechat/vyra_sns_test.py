@@ -211,7 +211,10 @@ def test_three_images():
     check(first["token"] == "t1" and first["key"] == "k1" and first["encIdx"] == "1",
           "token / key / enc_idx 取 url 优先")
     check(first["kind"] == "image", "type 2 是图片")
-    check(first["cached"] is False, "本机没有文件：cached 必须是 False（页面画「未缓存」）")
+    # 2026-12-01 起：有远端地址的媒体是**可显示**的（走宿主转发去 CDN 取）。
+    # 以前这条断言是 `cached is False`（那时只能画「未缓存」）。
+    check(first["cached"] is True, "有 url 的图片应当可显示（%r）" % (first,))
+    check(first["src"].startswith(S.SNS_MEDIA_SRC), "src 指向宿主转发路由（%r）" % (first["src"],))
     check(media[1]["token"] == "", "没有属性时给空串，不给 None")
     print("ok: test_three_images")
 
@@ -220,7 +223,9 @@ def test_video():
     post = S.parse_post(103, "", VIDEO)
     check(post["type"] == 15, "媒体里有 type 6 → 帖子类型 15（视频）")
     check(post["media"][0]["kind"] == "video", "那个媒体项是视频")
-    check(post["media"][0]["cached"] is False, "视频也不编造本地文件")
+    # 视频同样走转发（封面图能显示；点开播放在页面侧还没做，这里只管"有没有地址可给"）。
+    check(post["media"][0]["cached"] is True, "视频也应给出可取地址（%r）" % (post["media"][0],))
+    check(post["media"][0]["src"].startswith(S.SNS_MEDIA_SRC), "视频的 src 同样指向转发路由")
     by_type = S.parse_post(104, "", VIDEO_BY_CONTENT_TYPE)
     check(by_type["type"] == 15, "ContentObject/type == 15 也是视频")
     print("ok: test_video")
@@ -353,13 +358,39 @@ def test_usernames():
 
 
 def test_judge_media_is_the_upgrade_point():
-    """`judge_media` 是本文件里**唯一**的「媒体能不能显示」判定：这一版一律 False。
+    """`judge_media` 是本文件里**唯一**的「媒体能不能显示」判定。
 
-    升级后的字段名是 `src`（见 `judge_media` 文档与 `lib/live/sns.js` 的 `normalizeMedia`）：
-    文档里写 `file` 不会报错，但页面会拿到 `cached: true` 却没有地址，每一块砖照样「未缓存」。
+    2026-12-01 升级：它不再一律 `cached: False`，而是给出一条 **转发地址**
+    （`/api/wechat-live/sns-media?url=<腾讯 CDN 地址>`）——朋友圈的图不在本机，
+    但那个 CDN 地址不用鉴权就能取，由宿主侧的转发路由去取。
+
+    这条用例守的是**当初那条升级约定**，它仍然成立：
+      - 字段名必须是 `src`（写 `file` 不会报错，但页面会拿到 `cached: true` 却没有地址，
+        每一块砖照样「未缓存」——「一处升级」就静默失效了）；
+      - **不许编造本地文件路径**：`src` 必须指向宿主自己的转发路由（同源），
+        不能是 `file://`，也不能直接把腾讯的地址丢给页面。
     """
-    check(S.judge_media({"url": "x", "thumb": "y", "md5": "a" * 32}) == {"cached": False},
-          "这一版不编造本地文件")
+    item = {"url": "http://szmmsns.qpic.cn/mmsns/abc/0", "thumb": "http://szmmsns.qpic.cn/mmsns/abc/150", "md5": "a" * 32}
+    verdict = S.judge_media(item)
+    check(verdict.get("cached") is True, "有远端地址时应当说可显示（实际 %r）" % (verdict,))
+    check("src" in verdict, "必须给 src（页面只认这个字段名）")
+    src_value = verdict["src"]
+    check(src_value.startswith(S.SNS_MEDIA_SRC + "?url="),
+          "src 必须指向宿主自己的转发路由（实际 %r）" % (src_value,))
+    check("file://" not in src_value, "不许编造本地文件路径")
+    # 同源：地址必须以宿主的路径开头（编码后 qpic.cn 仍会出现在查询串里，那是**数据**，
+    # 不是页面的目标地址——所以判据是「开头是不是我们的路径」，而不是「里面有没有腾讯域名」）。
+    check(not src_value.startswith("http"),
+          "页面拿到的必须是同源地址，不能以 http(s) 开头（实际 %r）" % (src_value,))
+    # 编码要正确：原始地址被百分号编码后整段塞进查询串。
+    check("%3A%2F%2F" in src_value, "远端地址要整体编码（%r）" % (src_value,))
+
+    # 什么地址都没有：照实说不能显示。
+    check(S.judge_media({}) == {"cached": False}, "没有任何地址时如实说没有")
+    # 只有缩略图也能看（退一步用 thumb）。
+    thumb_only = S.judge_media({"thumb": "http://x.qpic.cn/t/1"})
+    check(thumb_only.get("cached") is True, "只有 thumb 时也应可显示")
+
     src = open(os.path.join(HERE, "vyra_sns.py"), encoding="utf-8").read()
     check("def judge_media(" in src, "升级点必须在（后续任务只改这一个函数）")
     doc = src[src.index("def judge_media("):src.index("def _media_items")]

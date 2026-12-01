@@ -18,6 +18,7 @@ import { createAgentBridge } from './lib/live/agent.js'
 import { buildDistillPrompt, distillSessionTitle } from './lib/live/distill-prompt.js'
 import { createMedia } from './lib/live/media.js'
 import { createMediaRoute, MEDIA_PATH as LIVE_MEDIA_PATH } from './lib/live/media-route.js'
+import { createSnsMediaRoute, SNS_MEDIA_PATH } from './lib/live/sns-media-route.js'
 import { liveUiFile } from './lib/live/paths.js'
 import { LIVE_SWITCHES, readLiveUi, writeLiveUi } from './lib/live/ui-state.js'
 
@@ -1116,6 +1117,8 @@ const DISTILL_PROMPT = `你是「PC微信画像蒸馏」助手，用本机微信
   // 媒体字节服务（图片解密落盘缓存 / 视频按 Range 流式读盘），见 lib/live/media.js 文件头。
   const liveMedia = createMedia({ sidecar, log })
   const liveMediaHandler = createMediaRoute({ media: liveMedia, log })
+  /** 朋友圈图片的受控转发（域名白名单 + 超时 + 大小上限 + 只转图片）。 */
+  const liveSnsMediaHandler = createSnsMediaRoute({ log })
 
   ctx.inject(['webServer'], (owner) => {
     owner.effect(() => {
@@ -1169,11 +1172,24 @@ const DISTILL_PROMPT = `你是「PC微信画像蒸馏」助手，用本机微信
         path: LIVE_MEDIA_PATH,
         handler: (req, res) => liveMediaHandler(req, res),
       })
+      // 朋友圈图片：GET ?url=<腾讯 CDN 地址>。
+      //
+      // 朋友圈的图在本机库里只有远端地址（没有像聊天图片那样落地），
+      // 而那个 CDN 地址**不需要鉴权就能取**（实测 200 + image/png）。
+      // 这一层做受控转发：域名白名单、超时、大小上限、只转图片。
+      // 不让页面直接引 CDN 地址，是为了 CSP、隐私（不把用户 IP 给图片服务器）
+      // 与可控性（直连加不了超时和白名单）。
+      const disposeSnsMedia = owner.webServer.register({
+        kind: 'exact',
+        path: SNS_MEDIA_PATH,
+        handler: (req, res) => liveSnsMediaHandler(req, res),
+      })
       return () => {
         disposeRpc()
         disposeAvatar()
         disposeLive()
         disposeMedia()
+        disposeSnsMedia()
       }
     }, 'wechat-local.routes')
   })

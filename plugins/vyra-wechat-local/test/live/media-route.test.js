@@ -63,9 +63,13 @@ test('媒体路由与另外三条 Live 路由一起注册、一起销毁', async
     assert.deepEqual(paths, [
       '/api/wechat-live/media',
       '/api/wechat-live/rpc',
+      // 朋友圈图片的受控转发（2026-12-01 加）：域名白名单 + 超时 + 大小上限。
+      // 它排在这里是为了**显式**列出——新增路由时必须同时更新这张表，
+      // 否则一个"顺手加的路由"会静默挂上去、没人复核它的安全边界。
+      '/api/wechat-live/sns-media',
       '/api/wechat-local/avatar',
       '/api/wechat-local/rpc',
-    ], `Live 的四条路由都要挂上：${paths.join(', ')}`)
+    ], `Live 的五条路由都要挂上：${paths.join(', ')}`)
 
     const media = host.routes.get('/api/wechat-live/media')
     assert.equal(media.kind, 'exact', '媒体路由要精确匹配（不能变成前缀路由吃掉别的东西）')

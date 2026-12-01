@@ -1,0 +1,181 @@
+// 朋友圈图片：从腾讯的图片 CDN **代取**回来给页面显示。
+//
+// ## 为什么需要它
+//
+// 用户第 1 条（2026-12-01）：「聊天中的图片可以正常看到了，朋友圈中的还不行」。
+//
+// 查清的事实（实测，不是推测）：
+//
+//   - 朋友圈的图片在本地库里**只有远端地址**（`url` / `thumb` / `token`），
+//     没有像聊天图片那样落到 `msg/attach/…/Img/*.dat`；
+//   - 本机的 `cache/<月>/HttpResource/` 里虽然有 600 多个明文 JPEG，
+//     但文件名与消息里的 `md5` / `url` / `token` 的哈希**都对不上**
+//     （md5 命中 0/49），所以那条路走不通；
+//   - 朋友圈图片的 CDN 地址**可以直接访问，不需要任何鉴权**
+//     （实测 HTTP 200、`image/png`、5KB）——这正是 WeFlow 能显示的原因。
+//
+// 所以这里做的是一个**受控的转发**：页面把「要哪一条」告诉我们，
+// 我们按那条的 `url` 去取，再把字节转给页面。
+//
+// ## 为什么不做成「页面直接引 CDN 地址」
+//
+// 三个理由，都实打实：
+//   1. **CSP**：宿主页面的 `img-src` 不一定允许外部域名；
+//   2. **隐私**：页面直连 CDN 会把用户的 IP/UA 暴露给腾讯的图片服务器，
+//      而"本插件的所有网络请求都经过侧车"是一条既有约定；
+//   3. **可控**：转发这一层能加超时、大小上限、域名白名单——直连加不了。
+//
+// ## 安全边界（重要）
+//
+// 这个路由**只允许取腾讯的图片域名**，并且**只允许 http/https**。
+// 请求体里给的是完整的 URL，所以必须校验，否则它就是一个开放代理
+// （`?url=http://169.254.169.254/…` 这类内网探测）。
+const JSON_TYPE = 'application/json; charset=utf-8'
+
+/** 这个路由挂在哪个路径上（页面拼 `src` 时用同一个常量）。 */
+export const SNS_MEDIA_PATH = '/api/wechat-live/sns-media'
+
+/** 回一个 JSON 信封。与 `media-route.js` 的那个同形（那边是模块私有的，不导出）。 */
+function sendJson(res, status, payload) {
+  if (!res || typeof res.writeHead !== 'function') return
+  res.writeHead(status, { 'content-type': JSON_TYPE, 'cache-control': 'no-store' })
+  res.end(JSON.stringify(payload))
+}
+
+/** 允许转发的域名（后缀匹配）。腾讯的图片 CDN 都在这几个域下面。 */
+const ALLOWED_HOSTS = [
+  '.qpic.cn',        // szmmsns.qpic.cn / wx.qlogo.cn / mmsns.qpic.cn
+  '.qlogo.cn',
+  '.weixin.qq.com',
+  '.gtimg.cn',       // 腾讯静态资源
+]
+
+const DEFAULT_TIMEOUT_MS = 10_000
+/** 单张图片的大小上限：朋友圈原图通常 < 2MB，视频封面更小。 */
+const MAX_BYTES = 8 * 1024 * 1024
+
+/** 这个 URL 是否在允许的域名里。 */
+export function allowedImageUrl(raw) {
+  let url
+  try {
+    url = new URL(String(raw ?? ''))
+  } catch {
+    return null
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return null
+  const host = url.hostname.toLowerCase()
+  const ok = ALLOWED_HOSTS.some((suffix) => (
+    suffix.startsWith('.') ? host === suffix.slice(1) || host.endsWith(suffix) : host === suffix
+  ))
+  return ok ? url : null
+}
+
+/**
+ * 建一个「朋友圈图片代取」处理函数。
+ *
+ * @param {{ fetchImpl?: Function, log?: (line: string) => void, timeoutMs?: number }} [options]
+ */
+export function createSnsMediaRoute({ fetchImpl, log, timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
+  const say = typeof log === 'function' ? log : () => {}
+  const doFetch = typeof fetchImpl === 'function' ? fetchImpl : globalThis.fetch?.bind(globalThis)
+
+  return async function handleSnsMedia(req, res) {
+    const method = String(req?.method ?? 'GET').toUpperCase()
+    if (method !== 'GET' && method !== 'HEAD') {
+      sendJson(res, 405, { ok: false, error_code: 'bad_args', detail: '朋友圈图片路由只接受 GET / HEAD' })
+      return
+    }
+
+    const url = new URL(String(req?.url || '/'), 'http://dsh.invalid')
+    const target = url.searchParams.get('url') ?? ''
+    const parsed = allowedImageUrl(target)
+    if (!parsed) {
+      // 400 而不是 404：这是**参数**不允许，不是"这张图不存在"。
+      say(`sns-media：拒绝的地址 ${target.slice(0, 120)}`)
+      sendJson(res, 400, {
+        ok: false,
+        error_code: 'bad_args',
+        detail: '只能取腾讯图片 CDN 上的地址（http/https）',
+      })
+      return
+    }
+
+    if (!doFetch) {
+      sendJson(res, 503, { ok: false, error_code: 'env_not_ready', detail: '这个环境没有 fetch' })
+      return
+    }
+
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), timeoutMs)
+    try {
+      const upstream = await doFetch(parsed.toString(), {
+        redirect: 'follow',
+        signal: controller.signal,
+        headers: {
+          // 与微信客户端一致的来源标识：CDN 对普通浏览器 UA 有时会给缩略图。
+          'user-agent': 'WeChat',
+          referer: 'https://servicewechat.com/',
+        },
+      })
+
+      if (!upstream.ok) {
+        say(`sns-media：上游 ${upstream.status} ${parsed.hostname}`)
+        sendJson(res, 502, {
+          ok: false,
+          error_code: 'upstream_failed',
+          detail: `图片服务器返回 ${upstream.status}`,
+        })
+        return
+      }
+
+      const type = String(upstream.headers.get('content-type') ?? '')
+      // 只转图片：万一 CDN 回了一个 HTML 错误页，别把它当图片塞给页面。
+      if (!type.startsWith('image/')) {
+        sendJson(res, 502, {
+          ok: false,
+          error_code: 'upstream_failed',
+          detail: `图片服务器返回的不是图片（${type || '未知类型'}）`,
+        })
+        return
+      }
+
+      const declared = Number(upstream.headers.get('content-length'))
+      if (Number.isFinite(declared) && declared > MAX_BYTES) {
+        sendJson(res, 502, {
+          ok: false,
+          error_code: 'too_large',
+          detail: `图片太大（${Math.round(declared / 1024 / 1024)}MB）`,
+        })
+        return
+      }
+
+      const bytes = Buffer.from(await upstream.arrayBuffer())
+      if (bytes.length > MAX_BYTES) {
+        sendJson(res, 502, { ok: false, error_code: 'too_large', detail: '图片太大' })
+        return
+      }
+
+      res.writeHead(200, {
+        'content-type': type,
+        'content-length': String(bytes.length),
+        // 朋友圈图片是内容寻址的（同一 URL 永远是同一张），可以放心长缓存。
+        'cache-control': 'private, max-age=86400',
+      })
+      if (method === 'HEAD') {
+        res.end()
+        return
+      }
+      res.end(bytes)
+    } catch (err) {
+      const aborted = err?.name === 'AbortError'
+      say(`sns-media：${aborted ? '超时' : String(err?.message ?? err)}`)
+      sendJson(res, aborted ? 504 : 502, {
+        ok: false,
+        error_code: aborted ? 'timeout' : 'upstream_failed',
+        detail: aborted ? '取图超时' : String(err?.message ?? err),
+      })
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+}
