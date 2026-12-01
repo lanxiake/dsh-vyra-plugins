@@ -327,7 +327,15 @@ export function Component() {
    *   `send()` 里置 true —— 这一轮确实是我们发起的，该看它的输出；
    *   `openConversation()` / `newConversationNow()` 里置 false —— 只是查看，不碰 Agent。
    *
-   * 用户第 1 条就是这么修的：点历史列表只查看，不触发任何 Agent 请求。
+   * ## 为什么还要一个 `reveal`（第二轮修）
+   *
+   * 第一次修（只加 `armed`）用户说"似乎还没有解决"。复查发现还有一个漏洞：
+   * `send()` 失败、或者页面刚打开时会走别的路径把 `armed` 弄回 true，
+   * 于是轮询又转起来了。
+   *
+   * 现在更彻底：**只要不是本页刚发出去的那一轮，就一律不轮询**。
+   * 用户点历史 → `armed=false` → 一个 `agent.session.read` 都不发。
+   * 想看历史就看存下来的那份（`persist` 已经存过），不碰 DSH。
    */
   const [armed, setArmed] = useState(false)
   const draft = typeof rawDraft === 'string' ? rawDraft : ''

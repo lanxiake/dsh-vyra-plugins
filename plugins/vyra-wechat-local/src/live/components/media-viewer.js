@@ -26,6 +26,7 @@
 //   ← →                     上一张 / 下一张（有列表时）
 //   点遮罩空白处            关闭
 import { h, useEffect, useState } from '../react.js'
+import { useRefState } from '../state.js'
 
 // ── 模块级小 store ────────────────────────────────────────────────────────
 //
@@ -112,6 +113,75 @@ export function MediaViewer({ items, index, onIndex, onClose, title }) {
   const hasPrev = at > 0
   const hasNext = at < list.length - 1
 
+  /**
+   * 缩放状态（用户：「图片预览可以放大缩小图片呀，不然预览什么呢」）。
+   *
+   * 第一版只做了"铺满显示"，不能放大——那确实称不上预览。现在支持：
+   *   滚轮：以光标为中心缩放
+   *   + / - 按钮：缩放
+   *   双击：在 100% 与 200% 之间切换
+   *   拖拽：放大后平移
+   *   0 / 「适应」按钮：回到适应窗口
+   *
+   * 用 `useState` 存 `{ scale, x, y }`，换图时重置（否则看第二张还是上一张的缩放位置）。
+   */
+  const [view, setView] = useState(() => ({ scale: 1, x: 0, y: 0 }))
+  const stageRef = useRefState(null)
+  const dragRef = useRefState(null)
+
+  const MIN_SCALE = 0.25
+  const MAX_SCALE = 8
+
+  // 换图：重置缩放与位置
+  useEffect(() => {
+    setView({ scale: 1, x: 0, y: 0 })
+  }, [at])
+
+  const clamp = (value) => Math.min(MAX_SCALE, Math.max(MIN_SCALE, value))
+
+  /** 缩放（`factor` 为倍数）。超过 1 时才有平移的意义。 */
+  const zoomBy = (factor) => {
+    setView((previous) => {
+      const scale = clamp(previous.scale * factor)
+      // 缩小回适应大小时，把平移也归零（否则图会飘在角落）
+      return scale <= 1 ? { scale, x: 0, y: 0 } : { ...previous, scale }
+    })
+  }
+
+  /** 以某个点为中心缩放（滚轮用）。 */
+  const zoomAt = (clientX, clientY, factor) => {
+    const stage = stageRef.current
+    if (!stage) {
+      zoomBy(factor)
+      return
+    }
+    const rect = stage.getBoundingClientRect()
+    const originX = clientX - rect.left - rect.width / 2
+    const originY = clientY - rect.top - rect.height / 2
+    setView((previous) => {
+      const scale = clamp(previous.scale * factor)
+      if (scale <= 1) return { scale, x: 0, y: 0 }
+      const ratio = scale / previous.scale
+      return {
+        scale,
+        x: originX - (originX - previous.x) * ratio,
+        y: originY - (originY - previous.y) * ratio,
+      }
+    })
+  }
+
+  // 滚轮缩放：必须 `passive: false` 才能 preventDefault（否则会把整页滚走）。
+  useEffect(() => {
+    const stage = stageRef.current
+    if (!stage) return undefined
+    const onWheel = (event) => {
+      event.preventDefault()
+      zoomAt(event.clientX, event.clientY, event.deltaY < 0 ? 1.15 : 1 / 1.15)
+    }
+    stage.addEventListener('wheel', onWheel, { passive: false })
+    return () => stage.removeEventListener('wheel', onWheel)
+  })
+
   // 键盘：Esc 关、左右翻。挂 window 而不是元素上——用户可能没先点一下查看器。
   useEffect(() => {
     const onKey = (event) => {
@@ -160,23 +230,102 @@ export function MediaViewer({ items, index, onIndex, onClose, title }) {
       onClick: onClose,
     }, '✕')),
 
-  // 舞台：媒体本体
-  h('div', { className: 'wl-viewer-stage' },
-    current.kind === 'video'
-      ? h('video', {
-        className: 'wl-viewer-media',
-        src: current.src,
-        controls: true,
-        autoPlay: true,
-        playsInline: true,
-      })
-      : h('img', {
-        className: 'wl-viewer-media',
-        src: current.src,
-        alt: current.name || title || '图片',
-        // 点击图片本身不关闭（用户可能在拖拽或双击放大）。
-        onClick: (event) => event.stopPropagation(),
-      })),
+  // 舞台：媒体本体 + 缩放平移
+  h('div', {
+    className: 'wl-viewer-stage',
+    ref: (node) => {
+      stageRef.current = node
+    },
+    // 拖拽平移（只在放大后生效）
+    onPointerDown: (event) => {
+      if (view.scale <= 1) return
+      event.preventDefault()
+      dragRef.current = {
+        pointerId: event.pointerId,
+        startX: event.clientX,
+        startY: event.clientY,
+        originX: view.x,
+        originY: view.y,
+      }
+      event.currentTarget.setPointerCapture?.(event.pointerId)
+    },
+    onPointerMove: (event) => {
+      const drag = dragRef.current
+      if (!drag || drag.pointerId !== event.pointerId) return
+      setView((previous) => ({
+        ...previous,
+        x: drag.originX + (event.clientX - drag.startX),
+        y: drag.originY + (event.clientY - drag.startY),
+      }))
+    },
+    onPointerUp: (event) => {
+      dragRef.current = null
+      event.currentTarget.releasePointerCapture?.(event.pointerId)
+    },
+    onPointerCancel: () => {
+      dragRef.current = null
+    },
+  },
+  current.kind === 'video'
+    ? h('video', {
+      className: 'wl-viewer-media',
+      src: current.src,
+      controls: true,
+      autoPlay: true,
+      playsInline: true,
+    })
+    : h('img', {
+      className: 'wl-viewer-media',
+      src: current.src,
+      alt: current.name || title || '图片',
+      // 缩放与平移：用 transform（GPU 加速，不会让图片重新解码）
+      style: {
+        transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`,
+        cursor: view.scale > 1 ? 'grab' : 'zoom-in',
+        transition: view.scale <= 1 ? 'transform 0.15s ease' : 'none',
+      },
+      // 双击：在适应与 200% 之间切换
+      onDoubleClick: (event) => {
+        event.stopPropagation()
+        const stage = stageRef.current
+        if (view.scale > 1) {
+          setView({ scale: 1, x: 0, y: 0 })
+          return
+        }
+        if (stage) {
+          const rect = stage.getBoundingClientRect()
+          zoomAt(event.clientX, event.clientY, 2)
+        } else {
+          setView({ scale: 2, x: 0, y: 0 })
+        }
+      },
+      // 点击图片本身不关闭（用户可能在拖拽或双击）
+      onClick: (event) => event.stopPropagation(),
+      draggable: false,
+    })),
+
+  // 缩放工具条：左下角，显示当前倍率
+  h('div', { className: 'wl-viewer-zoom' },
+    h('button', {
+      type: 'button',
+      className: 'wl-viewer-zoom-btn',
+      title: '缩小（滚轮向下）',
+      'aria-label': '缩小',
+      onClick: () => zoomBy(1 / 1.25),
+    }, '−'),
+    h('button', {
+      type: 'button',
+      className: 'wl-viewer-zoom-value',
+      title: '点一下回到适应窗口',
+      onClick: () => setView({ scale: 1, x: 0, y: 0 }),
+    }, `${Math.round(view.scale * 100)}%`),
+    h('button', {
+      type: 'button',
+      className: 'wl-viewer-zoom-btn',
+      title: '放大（滚轮向上）',
+      'aria-label': '放大',
+      onClick: () => zoomBy(1.25),
+    }, '+')),
 
   // 左右翻页
   hasPrev

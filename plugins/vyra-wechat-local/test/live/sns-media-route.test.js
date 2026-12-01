@@ -68,7 +68,7 @@ test('白名单：只放行腾讯的图片域名，其它一律拒绝', () => {
 })
 
 test('取图成功：把字节原样转出去，并带上图片的 content-type', async () => {
-  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3])
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4])
   const calls = []
   const handler = createSnsMediaRoute({
     fetchImpl: async (url) => {
@@ -87,10 +87,49 @@ test('取图成功：把字节原样转出去，并带上图片的 content-type'
   await handler(fakeReq(`${SNS_MEDIA_PATH}?url=${encodeURIComponent(target)}`), res)
 
   assert.equal(res.status, 200, '应当成功')
+  // content-type 现在按**字节本身**给（不信上游）：上游那张占位图也自称 image/png。
   assert.equal(res.headers['content-type'], 'image/png')
   assert.equal(calls.length, 1, '只向上游请求一次')
   assert.equal(calls[0], target, '请求的就是那条朋友圈图片的地址')
   assert.deepEqual(Buffer.from(res.body), png, '字节要原样转出去')
+})
+
+test('加密且给了 key：先解密再给页面（上一版漏了这一步）', async () => {
+  // 造一段"加密"数据：用 ISAAC64 的密钥流异或一张小 JPEG。
+  const { keystream } = await import('../../lib/live/sns-crypto.js')
+  const plain = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 1, 2, 3, 4, 5, 6])
+  const ks = keystream('123456', plain.length)
+  const cipher = Buffer.from(plain.map((byte, index) => byte ^ ks[index]))
+
+  const handler = createSnsMediaRoute({
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      headers: new Map([['content-type', 'application/octet-stream']]),
+      arrayBuffer: async () => cipher,
+    }),
+  })
+  const res = fakeRes()
+  await handler(fakeReq(`${SNS_MEDIA_PATH}?url=${encodeURIComponent('http://szmmsns.qpic.cn/a/0')}&key=123456`), res)
+  assert.equal(res.status, 200)
+  assert.equal(res.headers['content-type'], 'image/jpeg', '解密后要按真实文件头给类型')
+  assert.deepEqual(Buffer.from(res.body), plain, '页面拿到的必须是解密后的字节')
+})
+
+test('加密但没给 key：明确报 decrypt_required，不把密文当图片给页面', async () => {
+  const cipher = Buffer.from([0x13, 0x37, 0x99, 0x01, 0x55, 0xAA, 0xBB, 0xCC, 0x11, 0x22, 0x33, 0x44])
+  const handler = createSnsMediaRoute({
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      headers: new Map([['content-type', 'application/octet-stream']]),
+      arrayBuffer: async () => cipher,
+    }),
+  })
+  const res = fakeRes()
+  await handler(fakeReq(`${SNS_MEDIA_PATH}?url=${encodeURIComponent('http://szmmsns.qpic.cn/a/0')}`), res)
+  assert.equal(res.status, 502)
+  assert.match(String(res.body), /decrypt_required/)
 })
 
 test('非白名单地址：400，且**根本不发请求**（这条最重要）', async () => {
@@ -113,8 +152,14 @@ test('非白名单地址：400，且**根本不发请求**（这条最重要）'
 
 test('上游失败 / 不是图片 / 超时：各有各的状态码，不当成成功', async () => {
   const cases = [
+    // 上游 404：真的取不到
     [{ ok: false, status: 404, headers: { get: () => null } }, 502, 'upstream_failed'],
-    [{ ok: true, status: 200, headers: { get: () => 'text/html' }, arrayBuffer: async () => Buffer.from('<html>') }, 502, 'upstream_failed'],
+    // 上游回了 HTML：不是图片，也不是能解开的密文 → decrypt_required
+    //   （以前这里报 upstream_failed；现在分得更细：我们确实收到了字节，
+    //     只是它不是图片——那种情况要么是加密的、要么是错误页，都会落到这一档）
+    [{ ok: true, status: 200, headers: { get: () => 'text/html' }, arrayBuffer: async () => Buffer.from('<html>x</html>') },
+      502, 'decrypt_required'],
+    // 超时
     [{ throws: 'AbortError' }, 504, 'timeout'],
   ]
   for (const [behaviour, wantStatus, wantCode] of cases) {

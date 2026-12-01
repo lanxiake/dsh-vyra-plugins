@@ -35,6 +35,8 @@ const JSON_TYPE = 'application/json; charset=utf-8'
 /** 这个路由挂在哪个路径上（页面拼 `src` 时用同一个常量）。 */
 export const SNS_MEDIA_PATH = '/api/wechat-live/sns-media'
 
+import { decrypt, looksLikeImage, imageMimeOf } from './sns-crypto.js'
+
 /** 回一个 JSON 信封。与 `media-route.js` 的那个同形（那边是模块私有的，不导出）。 */
 function sendJson(res, status, payload) {
   if (!res || typeof res.writeHead !== 'function') return
@@ -88,6 +90,11 @@ export function createSnsMediaRoute({ fetchImpl, log, timeoutMs = DEFAULT_TIMEOU
 
     const url = new URL(String(req?.url || '/'), 'http://dsh.invalid')
     const target = url.searchParams.get('url') ?? ''
+    const mediaKey = (url.searchParams.get('key') ?? '').trim()
+    // `raw=1`：返回**未解密**的原始字节。只给诊断脚本用（`scripts/verify-sns-decrypt.mjs`
+    // 要拿原始字节自己解一遍，才能证明"解密这一步真的起作用"）。
+    // 页面上永远不带这个参数——它不该看见密文。
+    const wantRaw = url.searchParams.get('raw') === '1'
     const parsed = allowedImageUrl(target)
     if (!parsed) {
       // 400 而不是 404：这是**参数**不允许，不是"这张图不存在"。
@@ -129,16 +136,6 @@ export function createSnsMediaRoute({ fetchImpl, log, timeoutMs = DEFAULT_TIMEOU
       }
 
       const type = String(upstream.headers.get('content-type') ?? '')
-      // 只转图片：万一 CDN 回了一个 HTML 错误页，别把它当图片塞给页面。
-      if (!type.startsWith('image/')) {
-        sendJson(res, 502, {
-          ok: false,
-          error_code: 'upstream_failed',
-          detail: `图片服务器返回的不是图片（${type || '未知类型'}）`,
-        })
-        return
-      }
-
       const declared = Number(upstream.headers.get('content-length'))
       if (Number.isFinite(declared) && declared > MAX_BYTES) {
         sendJson(res, 502, {
@@ -149,14 +146,67 @@ export function createSnsMediaRoute({ fetchImpl, log, timeoutMs = DEFAULT_TIMEOU
         return
       }
 
-      const bytes = Buffer.from(await upstream.arrayBuffer())
-      if (bytes.length > MAX_BYTES) {
+      const raw = new Uint8Array(await upstream.arrayBuffer())
+      if (raw.length > MAX_BYTES) {
         sendJson(res, 502, { ok: false, error_code: 'too_large', detail: '图片太大' })
         return
       }
 
+      // ── 解密这一步是**必须**的 ──────────────────────────────────
+      //
+      // 朋友圈的字节是 ISAAC64 密钥流 XOR 过的。不处理就直接给页面，
+      // 结果是花屏；而 CDN 判异常时干脆返回一张「暂时无法查看」的占位 PNG——
+      // 那张图 `content-type` 也是 `image/png`、HTTP 也是 200，**看起来完全正常**。
+      // 我第一版就是这么被骗过去的。所以判据从"content-type 是图片"改成
+      // **"解出来的字节以图片文件头开头"**。
+      //
+      // 四种情况：
+      //   1. 本来是图片头（没加密，或 CDN 给了占位图）→ 原样用；
+      //   2. 加密 → 用 key 解，解出图片头就用解密结果；
+      //   3. 加密但没有 key → 明确报错（不要给页面花屏）；
+      //   4. 解了还不是图片 → 明确报错。
+      let body = raw
+      const rawIsImage = looksLikeImage(raw)
+      if (!wantRaw && mediaKey && !rawIsImage) {
+        try {
+          const plain = decrypt(raw, mediaKey)
+          if (looksLikeImage(plain)) {
+            body = plain
+          } else {
+            say(`sns-media：解密后仍不是图片（key=${mediaKey.slice(0, 6)}…）`)
+            sendJson(res, 502, {
+              ok: false,
+              error_code: 'decrypt_failed',
+              detail: '图片解密失败：解出来的内容不是图片（key 可能已经过期）',
+            })
+            return
+          }
+        } catch (err) {
+          sendJson(res, 502, {
+            ok: false,
+            error_code: 'decrypt_failed',
+            detail: `图片解密失败：${String(err?.message ?? err)}`,
+          })
+          return
+        }
+      } else if (!wantRaw && !rawIsImage) {
+        // 有 key 但没给 key，而且原始字节也不是图片：这是一段加密数据，不能当图给页面。
+        sendJson(res, 502, {
+          ok: false,
+          error_code: 'decrypt_required',
+          detail: '这张朋友圈图片是加密的，但请求里没有带 key',
+        })
+        return
+      }
+
+      // content-type 以**字节本身**为准，不信上游（上游那张占位图也自称 image/png）。
+      const finalType = looksLikeImage(body)
+        ? imageMimeOf(body)
+        : (type.startsWith('image/') ? type : 'application/octet-stream')
+      const bytes = Buffer.from(body)
+
       res.writeHead(200, {
-        'content-type': type,
+        'content-type': finalType,
         'content-length': String(bytes.length),
         // 朋友圈图片是内容寻址的（同一 URL 永远是同一张），可以放心长缓存。
         'cache-control': 'private, max-age=86400',

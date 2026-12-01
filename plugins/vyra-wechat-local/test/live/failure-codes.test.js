@@ -49,6 +49,9 @@ const PRODUCED = {
   媒体与语音: ['image_missing', 'video_missing', 'cache_write_failed', 'cache_delete_failed',
     // 朋友圈图片走转发（2026-12-01）：上游取不到、太大，各有各的说法。
     'upstream_failed', 'too_large',
+    // 解密相关的两个是第二轮加的：朋友圈的字节是 ISAAC64 加密的，
+    // 「解不开」与「取不到」是两件不同的事，用户该看到的下一步也不同。
+    'decrypt_failed', 'decrypt_required',
     'voice_unavailable', 'asr_unavailable'],
   导出: ['export_write_failed', 'export_format', 'export_empty', 'export_failed'],
   备份: ['backup_corrupt', 'backup_account_mismatch', 'backup_version', 'backup_path_escape', 'backup_task_missing', 'backup_write_failed'],

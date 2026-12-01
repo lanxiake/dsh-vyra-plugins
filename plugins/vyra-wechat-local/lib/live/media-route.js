@@ -59,6 +59,10 @@ export const STATUS_BY_CODE = {
   // 上游取不到 → 502（网关类失败）；文件太大 → 502（我们能收，但不转这么大的）。
   upstream_failed: 502,
   too_large: 502,
+  // 朋友圈图片解密（`lib/live/sns-media-route.js`）：解不开 / 没带 key 都是 502，
+  // 但它们与"取不到"是**不同的事实**，各自有标题和下一步。
+  decrypt_failed: 502,
+  decrypt_required: 502,
   tool_error: 500,
   internal_error: 500,
 }

@@ -165,23 +165,28 @@ def judge_media(item, ctx=None):
     @param dict | None ctx 预留：解析本地文件时要用的上下文
     @returns dict `{"cached": bool, "src"?: str}`
     """
-    # 2026-12-01 起：**朋友圈图片能显示了**——但它不是从本地文件解的，
-    # 而是走宿主的受控转发（`lib/live/sns-media-route.js`）去腾讯的图片 CDN 取。
+    # 朋友圈图片**能显示了**，但不是"直接转发 CDN"——那条路我试过，拿到的是占位图。
     #
-    # 为什么改：用户「朋友圈的图片还是未缓存」。实测查清了三件事——
-    #   1. 朋友圈的图在本地库里**只有远端地址**（`url`/`thumb`/`token`），
-    #      不像聊天图片那样落地到 `msg/attach/…/Img/*.dat`；
-    #   2. 本机 `cache/<月>/HttpResource/` 里那 600 多个明文 JPEG，
-    #      文件名与消息里的 `md5`/`url`/`token` 哈希**全对不上**（md5 命中 0/49）；
-    #   3. 那个 CDN 地址**不需要鉴权就能取**（实测 HTTP 200 + image/png）。
+    # 2026-12-01 第二步（用户："朋友圈还是看不到图片"）：
+    # 上一版把 CDN 地址原样转发出去，`fetch` 回 200 + `image/png` + 5093 字节，
+    # 我以为成了。**打开那张图才看到**：它是 120×120 的「暂时无法查看」占位图。
+    # HTTP 成功 ≠ 图片正确。
     #
-    # 所以 `src` 指向宿主自己的转发路由，而不是腾讯的地址：
-    # 页面拿到的永远是同源 URL（CSP 友好），用户的 IP 也不会直接暴露给图片服务器。
-    # 优先用 `url`（原图），没有才退到 `thumb`（缩略图，能看但小）。
+    # 翻 WeFlow 的 `snsService.fetchAndDecryptImage` 才明白：
+    #   朋友圈的字节是 **ISAAC64 密钥流 XOR** 过的，密钥就是每个媒体项的 `key`。
+    #   不解密直接显示，要么是花屏，要么（CDN 判异常时）就是那张占位图。
+    #
+    # 所以 `src` 里除了 `url` 还要带上 `key`，由宿主侧的转发路由负责**解密后再给页面**：
+    #   `/api/wechat-live/sns-media?url=...&key=...`
+    # `key` 只在本地转发链路里出现，不会暴露给腾讯之外的地方（本来就是它给的）。
     remote = str(item.get("url") or "").strip() or str(item.get("thumb") or "").strip()
     if not remote:
         return {"cached": False}
-    return {"cached": True, "src": SNS_MEDIA_SRC + "?url=" + quote_url(remote)}
+    payload = SNS_MEDIA_SRC + "?url=" + quote_url(remote)
+    media_key = str(item.get("key") or "").strip()
+    if media_key:
+        payload += "&key=" + quote_url(media_key)
+    return {"cached": True, "src": payload}
 
 
 def _media_items(content_object):

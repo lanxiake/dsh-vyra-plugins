@@ -11611,3 +11611,77 @@ video.wl-viewer-media {
 .wl-res-viewer-nav:hover {
   opacity: 1;
 }
+
+/* ── 查看器的缩放工具条（用户：「图片预览可以放大缩小图片呀」）──
+ *
+ * 位置：左下角，压在舞台上方。三个元素：缩小 / 百分比（点一下回 100%）/ 放大。
+ * 百分比用等宽数字：拖动时不会因为位数变化而抖。 */
+.wl-viewer-zoom {
+  position: absolute;
+  left: 16px;
+  bottom: 16px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--wl-radius-md);
+  background: color-mix(in srgb, var(--dsw-alias-bg-base) 82%, transparent);
+  border: 1px solid var(--wl-border);
+  backdrop-filter: blur(6px);
+}
+
+.wl-viewer-zoom-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: var(--wl-radius-sm);
+  background: transparent;
+  color: var(--wl-text-1);
+  font-size: 17px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 0.12s ease;
+}
+
+.wl-viewer-zoom-btn:hover {
+  background: var(--wl-hover);
+}
+
+.wl-viewer-zoom-value {
+  min-width: 56px;
+  height: 30px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--wl-radius-sm);
+  background: transparent;
+  color: var(--wl-text-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.wl-viewer-zoom-value:hover {
+  background: var(--wl-hover);
+  color: var(--wl-text-1);
+}
+
+/* 缩放后的图片不能被舞台的 max-width/max-height 再压回去，
+ * 所以缩放时改的是 transform——那一层是在布局之后的。这里只需保证
+ * 舞台本身不裁剪（`overflow: hidden` 会切掉放大后的部分，那是要的，
+ * 但平移要靠它来裁，所以保留），并让图片可以超出容器。 */
+.wl-viewer-stage .wl-viewer-media {
+  /* 放大后仍以中心为锚点 */
+  transform-origin: center center;
+  will-change: transform;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+/* 放大状态下手型光标，提示可以拖 */
+.wl-viewer-stage:active .wl-viewer-media {
+  cursor: grabbing;
+}
