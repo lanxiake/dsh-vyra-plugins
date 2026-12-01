@@ -1,0 +1,1094 @@
+/**
+ * 群会话逻辑（规格 §8.1–§8.5）：用户在团队群里说一句话，**谁来回**。
+ *
+ * 这是整个插件里最容易写出死循环的地方 —— Agent 说的话里带 `@名字`，如果被当成新指令
+ * 就永远停不下来。所以本模块的每一条设计都围着"什么能开一条新边"写。
+ *
+ * ## 1. 两条边，没有第三条（§8.5）
+ *
+ * | 开新边的动作 | 入口 | 谁能做 |
+ * |---|---|---|
+ * | 用户说话并叫到某人 | {@link onUserMessage} | 用户（群会话的输入框） |
+ * | 成员显式派活（`team_ask` 等工具） | 工具层（Task 20），**不经过本模块** | Agent |
+ *
+ * `@名字` 只在 {@link onUserMessage} 里被解析，而 `onUserMessage` 只有群会话的输入框
+ * 会调。{@link postToGroup} **根本不经过它**：它读一次名册、写一条 `group`/`pass`
+ * 事件，结束。它的代码里既没有 `onUserMessage` 也没有 `createWork` —— 这是**结构性**
+ * 的零回声，不是"记得别调"。`test/group.test.mjs` 用两条用例钉住它：
+ *
+ * - 正文含 `@Alice` / `@all` 时，账本 `work` 行数与名册任务数与之前**逐项相等**；
+ * - 那条路径上的投递替身是**会抛的**，`postToGroup` 跑完之后它一次都没被调用。
+ *
+ * ## 2. admin-first（§8.2）+ 四种广播（§8.3）的落地：{@link whoAnswers}
+ *
+ * 判定顺序（规格 §8.2 只写了两行，下面才是它在真实名册上的完整形态）：
+ *
+ * ```
+ * ① 广播（@all / @所有人）        → 所有活着的非 Lead 成员（按 id 升序）
+ * ② 否则被 @ 的成员（去重、保序）  → 排除 removed，排除"还有别人时"的 Lead
+ * ③ 一个都没有                    → Lead（admin-first）
+ * ④ 连 Lead 都不在（removed）     → 拒绝并说明，不制造"消息没人收"
+ * ```
+ *
+ * ### 两个显式决定
+ *
+ * **(a) 只 `@Lead` → Lead 答；同批还有别人 → Lead 让位。**
+ * Lead 在 admin-first 上本来就代表"这条消息由我接"，再给它建一条"群里 @ 出来的活"只会让
+ * 它在**群会话**里自问自答，而那一路与"用户直接跟 Lead 说话"完全重复。但它**不算被忽略**
+ * （`notices` 里明说"Lead 本来就在 admin-first 这一路上"），所以用户看得见为什么没派。
+ *
+ * **(b) 广播不把 Lead 排进应答者。** 理由与 (a) 同一条，另加一条成本上的：广播是
+ * "一句话给所有人"，Lead 收到之后最可能的动作是再逐个派活 —— 而那正是用户已经说了的事。
+ * **把 Lead 排除在广播之外，同时就解决了"N 个成员各建一条 work"的堵塞问题**：
+ * 广播建的 work 数 = 活着的非 Lead 成员数，且**每个成员至多一条**（见下一条），所以
+ * 一次广播不会把一个成员堵上两条活。
+ *
+ * ## 3. 同一条消息要建几条 work（Task 14 §2.4 的两条不变量）
+ *
+ * Task 14 的账本约束是**每个成员同一时刻最多一条未结算 work**（`claimReady` 规则 4 看的是
+ * 该成员名下**所有** `running` 的 work）。所以本模块派活时：
+ *
+ * | 应答者手上的情况 | 本模块做什么 |
+ * |---|---|
+ * | 没有未结算 work | 建一条 work + 一条任务（`pending`，指给他），随后 `kick` |
+ * | 已有未结算 work | **只建任务**（`pending`，指给他），**不建 work** —— 排进他的队列 |
+ *
+ * 排队的任务会在该成员**下一轮闲置**时被调度器 `pickTask` 领走（指名优先，且 id 升序），
+ * 那时 `onDispatcherIdle`（{@link createGroup}）才给它挂上 work。这就是"排队等"的全部：
+ * 用户的话一定进名册，但**不会**出现两条 work 抢同一个成员。
+ *
+ * **为什么是排队而不是跳过**：跳过等于把用户刚说的那句话悄悄丢掉 —— 而用户是在群里对着
+ * 那个人说的，沉默是这里最坏的失败形态。账本不会因此被堵：每个成员至多一条 work。
+ *
+ * ## 4. 拒绝要有原因，而且原因要回到用户眼前（§12.3 的精神）
+ *
+ * 三种情况**不**派活，并且把原因放进返回值的 `notices`（不是只写日志）：
+ * 团队被 halt、团队还在 staging、文本是空的。用户看得到"为什么这句话没人动"，
+ * 而不是以为这条消息发丢了。
+ *
+ * ## 5. `isPass` 只作兜底（§8.4）
+ *
+ * 规格给成员的显式协议是 `team_post`：想说就调，不说就不调。`[PASS]` 是给"模型没用工具、
+ * 但输出了 `[PASS]`"这类情况留的兜底，**P2 评估是否移除**。
+ *
+ * 判据（{@link isPass}）：归一化之后**整条正文就是一个沉默标记**。三条边界都是有理由的：
+ *
+ * - **必须独占一行**。"我建议不要用 [PASS]" 是一句**建议**，把它当成沉默会让用户看不到
+ *   这句话 —— 这是整条规则最危险的方向，所以散文一律不算。
+ * - **接受 `[PASS]` / `【PASS】` / `（PASS）`，大小写不敏感，允许首尾空白与零宽字符**。
+ *   模型换个括号写法就是在说同一件事；零宽字符是宿主看不见、人眼也看不见的"空白"。
+ * - **`[PASSPORT]` 不算**：标记后面必须立刻收尾，不能是更长的词。
+ *
+ * ## 6. 长度与空文本
+ *
+ * 空 / 只有空白 → 拒绝（`empty-text`）；超过 {@link MAX_TEXT} → 拒绝（`text-too-long`），
+ * **不截断**：截断会悄悄改变用户说的话，而"这句话被改过"没人看得出来。上限与
+ * `lib/delivery.js` 的 `TEXT_WARN_LENGTH` 同量级（那里只是投递层的一条告警）。
+ *
+ * @module dsh-vyra-agent-team/group
+ */
+import { resolveAudience } from './mentions.js'
+import { newTaskId } from './ids.js'
+import { activityDetailOf, mayWake } from './members/presence.js'
+import { appendEvent } from './state/events.js'
+import { __addTask } from './state/team.js'
+import { pickTask } from './tasks.js'
+
+/**
+ * 一条群消息的长度上限。超过就拒绝而不是截断（见模块注释第 6 节）。
+ * @type {number}
+ */
+export const MAX_TEXT = 20_000
+
+/**
+ * 沉默标记（规格 §8.4 的兜底）。`team_post({ pass: true })` 落到这里就是
+ * `postToGroup(text = PASS_TOKEN)`。
+ *
+ * 它**自带一层方括号**，所以 {@link isPass} 比较的是"外壳 + 单词"：`marker` 取它的内芯
+ * （去掉首尾方括号），外壳由 `PASS_MARKERS` 给。形式化地把 `[PASS]` 与 `【PASS】` 归到
+ * 同一条判据上，而不是把 `[PASS]` 也算成一种"外壳"。
+ * @type {string}
+ */
+export const PASS_TOKEN = '[PASS]'
+
+/** `PASS_TOKEN` 的内芯（`PASS`）：外壳与它分开比较。 */
+const PASS_WORD = PASS_TOKEN.slice(1, -1).toLowerCase()
+
+/**
+ * `isPass` 认的四种括号写法。大小写不敏感（匹配前先 `toLowerCase`）。
+ *
+ * 用四种而不是一种：模型写中文时发 `【PASS】`、写口语时发 `（PASS）` 都是"没话说"，
+ * 把它们判成散文会让群历史里多出一行"（PASS）"。**不收** `(PASS)` 之类半角圆括号与
+ * 不带括号的 `pass`：前者容易出现在正文引用里（`if (pass) {...}`），后者是英语单词。
+ * @type {ReadonlyArray<[string, string]>}
+ */
+const PASS_MARKERS = Object.freeze([
+  ['[', ']'],
+  ['【', '】'],
+  ['（', '）'],
+  ['〔', '〕'],
+])
+
+/**
+ * 认作"空白"的字符：Unicode 空白 + 零宽空格 / 零宽非连接符 / 零宽连接符 / BOM。
+ *
+ * 零宽字符是**必须**的：宿主消息里偶尔会带它们（复制粘贴、富文本），而它们对人眼是空白。
+ * 不忽略它们，模型发出来的 `[PASS]` 就会因为一个零宽字符被当成一句话显示在群里。
+ *
+ * 用**字符集合**而不是正则：见 {@link isPass} 里关于全局正则 `lastIndex` 的说明。
+ * @type {ReadonlySet<string>}
+ */
+const TRIM_CHARS = new Set([
+  ...'\u0009\u000a\u000b\u000c\u000d\u0020\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005'
+    + '\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff',
+  '\u200b',
+  '\u200c',
+  '\u200d',
+])
+
+/**
+ * 一次路由的**稳定**结果码。调用方按码分支，不按文案分支。
+ * @type {Readonly<Record<string, string>>}
+ */
+export const ROUTING = Object.freeze({
+  /** 没有 @（或 @ 的全被排除）→ Lead 接（规格 §8.2）。 */
+  ADMIN: 'admin-first',
+  /** 被 @ 的成员直接接。 */
+  MENTION: 'mention',
+  /** `@all` / `@所有人`：所有活着的非 Lead 成员。 */
+  BROADCAST: 'broadcast',
+  /** 有 @ 但一个都没解析到 → 退回 Lead，并且**原因在 `notices` 里**。 */
+  FALLBACK: 'fallback',
+})
+
+/**
+ * {@link onUserMessage} 的拒绝原因码（稳定契约）。
+ * @type {Readonly<Record<string, string>>}
+ */
+export const GROUP_REFUSAL = Object.freeze({
+  /** 正文是空的 / 只有空白 / 不是字符串。 */
+  EMPTY_TEXT: 'empty-text',
+  /** 正文超过 {@link MAX_TEXT}。 */
+  TEXT_TOO_LONG: 'text-too-long',
+  /** 团队读不出来（不存在 / 坏 JSON / 版本太新）。 */
+  TEAM_UNKNOWN: 'team-not-found',
+  /** 团队被 halt（`halted` 布尔或 `phase === 'halted'`）。 */
+  TEAM_HALTED: 'team-halted',
+  /** 团队还在 staging：计划没批准之前不派任何活（规格 §10.5）。 */
+  TEAM_STAGED: 'team-staged',
+  /** 没有 @ 而 Lead 已经 removed：拒绝，并让用户去 @ 一个成员。 */
+  LEAD_REMOVED: 'lead-removed',
+})
+
+/**
+ * `notices[*].code` 的取值（给人看的原因，`message` 是一句人话）。
+ * @type {Readonly<Record<string, string>>}
+ */
+export const NOTICE = Object.freeze({
+  /** 用户 @ 了一个名册里没有的名字。 */
+  UNKNOWN_AGENT: 'unknown-agent',
+  /** 用户 @ 了一个 `status === 'removed'` 的成员。 */
+  AGENT_REMOVED: 'agent-removed',
+  /** 同批里还有别人时，Lead 不再单独接一条活。 */
+  LEAD_IS_NOT_A_TARGET: 'lead-is-not-a-target',
+  /** 有 @ 但一个都没解析到，改由 Lead 答。 */
+  FALLBACK_TO_LEAD: 'fallback-to-lead',
+  /** 这条消息没人接（例如团队里一个能答的人都没有）。 */
+  NOBODY_ANSWERS: 'nobody-answers',
+  /** 团队被 halt。 */
+  TEAM_HALTED: 'team-halted',
+  /** 团队还在 staging。 */
+  TEAM_STAGED: 'team-staged',
+  /** Lead 已经 removed。 */
+  LEAD_REMOVED: 'lead-removed',
+  /** 正文是空的。 */
+  EMPTY_TEXT: 'empty-text',
+  /** 正文太长。 */
+  TEXT_TOO_LONG: 'text-too-long',
+  /** 团队读不出来。 */
+  TEAM_UNKNOWN: 'team-unknown',
+  /** 派单失败（调度器或账本回绝，看 `detail`）。 */
+  DISPATCH_FAILED: 'dispatch-failed',
+  /** 这条消息被折叠进该成员已有的队列（没有立刻开新的一轮）。 */
+  QUEUED: 'queued',
+})
+
+/** 一个短语（`Notices` 用）：稳定码 + 一句人话，可选带结构字段。 */
+const notice = (code, message, extra = {}) => ({ code, message, ...extra })
+
+/** 普通对象（不是数组、不是 `null`）。 */
+const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
+
+/** 名册里一条成员记录是不是"能用"。 */
+const isAgent = (record) => isRecord(record) && typeof record.id === 'string'
+
+/** 成员还活着（不是 `removed`）。 */
+const isAlive = (record) => isAgent(record) && record.status !== 'removed'
+
+/** 成员名（读不出来时退回 id，**绝不**编一个名字）。 */
+const nameOf = (record) => (typeof record?.name === 'string' && record.name !== '' ? record.name : record?.id)
+
+/**
+ * 队长是否**已经离开**这个团队。
+ *
+ * **只有** `agents[leadId].status === 'removed'` 才算离开。名册里**没有** Lead 的记录时
+ * 不算（见 {@link whoAnswers} 的最后一段：那是 `emptyTeam` 的形状，`leadId` 仍然是
+ * admin-first 的落点）。
+ *
+ * @param {object} team
+ * @returns {boolean}
+ */
+function leadGone(team) {
+  const leadId = team?.leadId
+  if (typeof leadId !== 'string' || leadId === '') return false
+  const record = isRecord(team?.agents) ? team.agents[leadId] : undefined
+  return isRecord(record) && record.status === 'removed'
+}
+
+/**
+ * 判一次沉默（见模块注释第 5 节）。**只作兜底。**
+ *
+ * **不用全局正则**：带 `g` 标志的正则在 `String#replace` 里会推进 `lastIndex`，同一份
+ * 正则被连续调用时第二次可能从半截开始匹配 —— 「第一次判对了、第二次判错」是最难查的
+ * 一类 bug（本模块最早一版正是这样，`isPass('[PASS]')` 在整套测试里返回过 `false`）。
+ *
+ * @param {unknown} text - 成员说的话。
+ * @returns {boolean} 整条正文只有一个沉默标记时为 `true`。
+ */
+export function isPass(text) {
+  if (typeof text !== 'string') return false
+  // 只需知道两端有多少个"看不见的字符"：逐段剥，剥不动就停（不用 replace + g）。
+  let start = 0
+  let end = text.length
+  while (start < end && TRIM_CHARS.has(text[start])) start += 1
+  while (end > start && TRIM_CHARS.has(text[end - 1])) end -= 1
+  if (start >= end) return false
+  const body = text.slice(start, end).toLowerCase()
+  return PASS_MARKERS.some(([open, close]) => body === `${open}${PASS_WORD}${close}`)
+}
+
+/**
+ * 名册里"能接话的成员"，按 id 升序（顺序稳定，断言与 UI 都可读）。
+ *
+ * @param {object} team - 名册。
+ * @returns {Array<{ id: string, name: string }>}
+ */
+function liveMembers(team) {
+  const agents = isRecord(team?.agents) ? team.agents : {}
+  return Object.values(agents)
+    .filter(isAlive)
+    .map((record) => ({ ...record }))
+    .sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0))
+}
+
+/**
+ * 名字 → 成员记录。比较方式**与 `mentions.js` 完全一致**：`parseMentions` 不区分大小写，
+ * 并且返回**花名册的写法**，所以这里也用大小写不敏感的比较去找它 —— 两边若不一致，
+ * 就会出现"解析到了名字、却查不到人"的静默丢消息。
+ *
+ * @param {object} team - 名册。
+ * @param {string} name - `parseMentions` 返回的名字（花名册的写法）。
+ * @returns {object | undefined}
+ */
+function findByName(team, name) {
+  if (typeof name !== 'string' || name === '') return undefined
+  const wanted = name.trim().toLowerCase()
+  const agents = isRecord(team?.agents) ? team.agents : {}
+  return Object.values(agents)
+    .filter(isAgent)
+    .find((record) => typeof record.name === 'string' && record.name.trim().toLowerCase() === wanted)
+}
+
+/**
+ * 谁该答这句话（规格 §8.2 的 admin-first，加上 §8.3 的广播）。
+ *
+ * **纯函数**：只读 `team` 与 `mentions`，不碰磁盘、不碰账本。返回的是一个"判定"而不是
+ * 一个"人来接话的副作用"，所以它可以在 UI 预览里用（"这句话会叫到谁"）。
+ *
+ * @param {object} team - 名册（`leadId` + `agents`）。
+ * @param {string[]} mentions - 用户 @ 到的**名字**（`mentions.parseMentions` 的返回值）。
+ * @param {{ broadcast?: boolean }} [options] - `broadcast: true` 表示这句话还带了
+ *   `@all` / `@所有人`（`mentions.mentionsEveryone` 的返回值）。
+ * @returns {{
+ *   answers: string[],               // 应答者的 agent id，去重、顺序见下
+ *   notices: object[],               // 每一个"为什么没叫他"的原因（人话）
+ *   ignored: string[],               // 被排除的名字（用户写的顺序）
+ *   routing: string,                 // {@link ROUTING} 之一
+ *   refusal: string | null,          // {@link GROUP_REFUSAL} 之一，或 null
+ *   fallbackReason: string | null,   // 有 @ 但一个都没解析到时为 'nobody-resolved'
+ * }}
+ *
+ * @example
+ * whoAnswers({ leadId: 'a_1', agents: {} }, [])                 // 答 a_1（admin-first）
+ * whoAnswers(team, ['Alice'])                                   // 答 Alice
+ * whoAnswers(team, ['Nobody'])                                  // 答 Lead + 一条原因
+ * whoAnswers(team, [], { broadcast: true })                     // 所有活着的非 Lead 成员
+ */
+export function whoAnswers(team, mentions, { broadcast = false } = {}) {
+  const notices = []
+  const ignored = []
+  const members = liveMembers(team)
+  const lead = team?.agents?.[team?.leadId]
+  const leadName = nameOf(lead) ?? 'Lead'
+
+  // —— ② 被 @ 的名字先解析成 id（保序、去重）。
+  const requested = []
+  const seen = new Set()
+  for (const name of Array.isArray(mentions) ? mentions : []) {
+    const record = findByName(team, name)
+    if (record === undefined) {
+      ignored.push(name)
+      notices.push(notice(
+        NOTICE.UNKNOWN_AGENT,
+        `群里没有叫「${name}」的成员：${broadcast ? '它被广播接手了' : `这句话改由「${leadName}」接`}。`,
+        { name },
+      ))
+      continue
+    }
+    if (record.status === 'removed') {
+      ignored.push(name)
+      notices.push(notice(
+        NOTICE.AGENT_REMOVED,
+        `「${name}」已经离队（removed），不再接话：${broadcast ? '它被广播接手了' : '这句话没有派给它'}。`,
+        { name, agentId: record.id },
+      ))
+      continue
+    }
+    if (seen.has(record.id)) continue
+    seen.add(record.id)
+    requested.push(record.id)
+  }
+
+  // —— ① 广播：所有活着的非 Lead 成员（按 id 升序），再补上被点名但不在广播里的。
+  if (broadcast) {
+    const answers = members.filter((record) => record.id !== team?.leadId).map((record) => record.id)
+    for (const id of requested) {
+      if (id === team?.leadId) {
+        if (!ignored.includes(leadName)) ignored.push(leadName)
+        notices.push(notice(
+          NOTICE.LEAD_IS_NOT_A_TARGET,
+          `「${leadName}」是队长：广播时它不单独接一条活（它本来就在 admin-first 这一路上）。`,
+          { agentId: id },
+        ))
+        continue
+      }
+      if (!answers.includes(id)) answers.push(id)
+    }
+    if (answers.length === 0) {
+      notices.push(notice(NOTICE.NOBODY_ANSWERS, '广播没有送达任何人：团队里没有活着的成员。'))
+    }
+    return {
+      answers,
+      notices,
+      ignored,
+      routing: answers.length === 0 ? ROUTING.ADMIN : ROUTING.BROADCAST,
+      refusal: null,
+      fallbackReason: null,
+    }
+  }
+
+  // —— ② 有 @：被 @ 的人答。Lead 只在"没有别人"时才接（见模块注释 2-(a)）。
+  const others = requested.filter((id) => id !== team?.leadId)
+  if (others.length > 0) {
+    for (const id of requested) {
+      if (id !== team?.leadId) continue
+      if (!ignored.includes(leadName)) ignored.push(leadName)
+      notices.push(notice(
+        NOTICE.LEAD_IS_NOT_A_TARGET,
+        `「${leadName}」是队长，而这条消息里还有别的成员被叫到：它不再单独接一条活（它本来就在 admin-first 这一路上）。`,
+        { agentId: id },
+      ))
+    }
+    return { answers: others, notices, ignored, routing: ROUTING.MENTION, refusal: null, fallbackReason: null }
+  }
+  // 只 @ 了 Lead：这就是 admin-first 的正路，不是"被排除"。
+  if (requested.includes(team?.leadId)) {
+    return { answers: [team.leadId], notices, ignored, routing: ROUTING.MENTION, refusal: null, fallbackReason: null }
+  }
+
+  // —— ③ 一个应答者都没有：Lead 接；Lead 已经离开就拒绝。
+  //
+  //    **判据是"离开"而不是"名册里有它"**：`emptyTeam` 造出来的团队 `leadId` 有值、`agents`
+  //    是空的（Lead 的记录要由调用方随后加），任务书 Step 1 的第一条正是这个形状
+  //    —— `whoAnswers({ leadId: 'a_lead', agents: {} }, [])` 必须答 `a_lead`。
+  //    只有 `<leadId>.status === 'removed'` 才算"离开"，那时派活一定会失败，
+  //    所以要拒绝并说清楚（不制造"消息没人收"）。
+  const nobodyResolved = Array.isArray(mentions) && mentions.length > 0
+  if (leadGone(team)) {
+    notices.push(notice(
+      NOTICE.LEAD_REMOVED,
+      `队长「${nameOf(lead) ?? team.leadId}」已经离队，这句话没有人接：请 @ 一个还活着的成员。`,
+      { leadId: team?.leadId ?? null },
+    ))
+    notices.push(notice(NOTICE.NOBODY_ANSWERS, '这句话没有被任何人接走。'))
+    return {
+      answers: [],
+      notices,
+      ignored,
+      routing: ROUTING.ADMIN,
+      refusal: GROUP_REFUSAL.LEAD_REMOVED,
+      fallbackReason: nobodyResolved ? 'nobody-resolved' : null,
+    }
+  }
+  if (typeof team?.leadId === 'string' && team.leadId !== '') {
+    if (nobodyResolved) {
+      notices.push(notice(
+        NOTICE.FALLBACK_TO_LEAD,
+        `这条消息里被 @ 的人都不在名册上，已改由「${leadName}」接。`,
+        { leadId: team.leadId },
+      ))
+    }
+    return {
+      answers: [team.leadId],
+      notices,
+      ignored,
+      routing: nobodyResolved ? ROUTING.FALLBACK : ROUTING.ADMIN,
+      refusal: null,
+      fallbackReason: nobodyResolved ? 'nobody-resolved' : null,
+    }
+  }
+
+  // 连 `leadId` 都没有：名册坏了，没有一个可以派活的对象。
+  notices.push(notice(NOTICE.NOBODY_ANSWERS, '这个团队没有队长（leadId 为空），这句话没有被任何人接走。'))
+  return {
+    answers: [],
+    notices,
+    ignored,
+    routing: ROUTING.ADMIN,
+    refusal: GROUP_REFUSAL.LEAD_REMOVED,
+    fallbackReason: nobodyResolved ? 'nobody-resolved' : null,
+  }
+}
+
+// ---------------------------------------------------------------------------
+// rt
+// ---------------------------------------------------------------------------
+
+/**
+ * 群模块用到的安装面（给 Task 18 装配，也给学生 Task 17/19/20 的调用契约）。
+ *
+ * 与调度器的 `rt` 是**同一个对象**（装配层只造一个 `rt`）：本模块用到的键都是那边已经
+ * 要求的，没有新增必需项。
+ *
+ * @typedef {object} GroupRuntime
+ * @property {string} [root] 数据根目录（事件账本要用）。
+ * @property {() => Promise<string>|string} [dataRoot] `root` 的异步版本。
+ * @property {() => Promise<object>|object} db 账本（`state/db.js` 的 `openDb` 结果）。
+ * @property {(teamId: string) => Promise<object>} readTeam 名册读。
+ * @property {(teamId: string, fn: (team: object) => unknown) => Promise<unknown>} mutateTeam
+ *   **唯一的写入口**。
+ * @property {object} [agents] 宿主 `ctx.agents`（只经 `activityDetailOf` / `mayWake` 读）。
+ * @property {object} [scheduler] 调度器（`createScheduler(rt)` 的返回值）。
+ *   没有它也能用（只建 work，不叫醒），但会少一次 `kickAgent`，见 {@link onUserMessage}。
+ * @property {(message: string) => void} [warn] 告警落点。
+ * @property {() => number} [now] 时钟（测试接缝）。
+ * @property {(rt: object, request: object) => Promise<object>} [__deliver] 投递接缝
+ *   （**只在给排队任务补 work 时**可能用到；`postToGroup` 一次都不碰它）。
+ */
+
+/**
+ * 数据根目录。与调度器的 `dataRootOf` 同一个判据（`root` 优先，其次 `dataRoot()`），
+ * 不知道时返回 `''` —— 不猜一个目录。
+ * @returns {Promise<string>}
+ */
+async function dataRootOf(rt) {
+  if (typeof rt?.root === 'string' && rt.root !== '') return rt.root
+  if (typeof rt?.dataRoot === 'function') {
+    try {
+      const root = await rt.dataRoot()
+      if (typeof root === 'string') return root
+    } catch {
+      // 读不出根目录：事件不写（见 `noteEvent`），但派活照常。
+    }
+  }
+  return ''
+}
+
+/** 账本。读不出来返回 `null`。 */
+async function ledgerOf(rt) {
+  try {
+    const db = typeof rt?.db === 'function' ? await rt.db() : rt?.db
+    // 判据是"对象或函数"，与调度器 `ledgerOf` 逐字一致：Cordis 的服务可能是可调用对象，
+    // 把它判成"没有账本"会让派活整条路静默失败。
+    return db !== null && (typeof db === 'object' || typeof db === 'function') ? db : null
+  } catch {
+    return null
+  }
+}
+
+/** 时钟。 */
+function nowOf(rt) {
+  const value = typeof rt?.now === 'function' ? rt.now() : Date.now()
+  return typeof value === 'number' && Number.isFinite(value) ? value : Date.now()
+}
+
+/** 告警（缺省静默：群里每个动作都告警会刷屏，装配层应接日志）。 */
+function warn(rtt, message) {
+  if (typeof rtt?.warn === 'function') rtt.warn(`agent-team: ${message}`)
+}
+
+/**
+ * 写一条事件。**失败不打断业务**：账本是历史，名册才是真相（`state/events.js` §2b）。
+ * 根目录不知道时也跳过 —— 不猜路径。
+ *
+ * @param {GroupRuntime} rt
+ * @param {string} teamId
+ * @param {Record<string, unknown>} event
+ * @returns {Promise<boolean>} 是否写成功（失败时调用方可以把它记进 `warnings`）。
+ */
+async function noteEvent(rt, teamId, event) {
+  const root = await dataRootOf(rt)
+  if (root === '') {
+    warn(rt, `不知道数据根目录，事件未写：${JSON.stringify(event)}`)
+    return false
+  }
+  try {
+    await appendEvent(root, teamId, { t: nowOf(rt), ...event })
+    return true
+  } catch (error) {
+    warn(rt, `写事件失败（不影响业务）：${String(error?.message ?? error)}`)
+    return false
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 拒绝 / 结果形状
+// ---------------------------------------------------------------------------
+
+/**
+ * 一次 {@link onUserMessage} 的结果。**判别式对象**：正常分支不用异常表达。
+ *
+ * @typedef {object} UserMessageResult
+ * @property {boolean} ok
+ * @property {string} reason `'ok'`，或 {@link GROUP_REFUSAL} 之一
+ * @property {string[]} answeredBy 应答者的 agent id（去重、顺序稳定）
+ * @property {number} broadcast 这句话是不是广播（`1` / `0`；与 `mentions` 的 `everyone` 同源）
+ * @property {string} routing {@link ROUTING} 之一
+ * @property {object[]} notices 给人看的原因（{@link NOTICE} 的码 + 一句人话）
+ * @property {Record<string, number>} queued 每个成员"排队"了几条（= 没立刻开新轮的条数）
+ * @property {Record<string, string>} workIds 每个成员对应的 work id（排队时为 `null`→键不存在）
+ * @property {Record<string, string>} taskIds 每个成员对应的任务 id
+ */
+
+/** 一个拒绝结果。 */
+function refused(reason, notices) {
+  return {
+    ok: false,
+    reason,
+    answeredBy: [],
+    broadcast: 0,
+    routing: ROUTING.ADMIN,
+    notices,
+    queued: {},
+    workIds: {},
+    taskIds: {},
+  }
+}
+
+/**
+ * 团队为什么现在不能接一条新指令（`null` = 可以）。**纯函数**，只读名册。
+ *
+ * @param {object} team - 名册。
+ * @returns {{ reason: string, notice: object } | null}
+ */
+function teamRefusal(team) {
+  if (team?.halted === true || team?.phase === 'halted') {
+    const why = typeof team?.haltReason === 'string' && team.haltReason !== '' ? `原因：${team.haltReason}` : '没有给出原因'
+    return {
+      reason: GROUP_REFUSAL.TEAM_HALTED,
+      notice: notice(NOTICE.TEAM_HALTED, `团队已停止（halted），不接受新的指令。${why}`, { haltReason: team?.haltReason ?? null }),
+    }
+  }
+  if (team?.phase === 'staged') {
+    return {
+      reason: GROUP_REFUSAL.TEAM_STAGED,
+      notice: notice(NOTICE.TEAM_STAGED, '团队还在计划审阅阶段（staged）：计划被批准之前，群里说的话不会派给任何成员。'),
+    }
+  }
+  return null
+}
+
+/** 文本的合法性判定（空 / 超长）。**不截断**。 */
+function textRefusal(text) {
+  if (typeof text !== 'string') {
+    return {
+      reason: GROUP_REFUSAL.EMPTY_TEXT,
+      notice: notice(NOTICE.EMPTY_TEXT, '这条消息不是一段文字，已经忽略。'),
+    }
+  }
+  if (text.trim() === '') {
+    return {
+      reason: GROUP_REFUSAL.EMPTY_TEXT,
+      notice: notice(NOTICE.EMPTY_TEXT, '这条消息是空的（或只有空白），没有派给任何人。'),
+    }
+  }
+  if (text.length > MAX_TEXT) {
+    return {
+      reason: GROUP_REFUSAL.TEXT_TOO_LONG,
+      notice: notice(
+        NOTICE.TEXT_TOO_LONG,
+        `这条消息有 ${text.length} 个字符，超过了 ${MAX_TEXT} 的上限。请拆成几条发：截断会悄悄改变你说的话。`,
+        { length: text.length, max: MAX_TEXT },
+      ),
+    }
+  }
+  return null
+}
+
+// ---------------------------------------------------------------------------
+// 派活
+// ---------------------------------------------------------------------------
+
+/**
+ * 这条 work 现在还能不能算"未结算"。读不出来时按**已结算**处理（保守方向：
+ * 宁可多建一条 work，也不要因为读不出来就把用户的话永远挂在那里）。
+ * @returns {Promise<boolean>}
+ */
+function isSettled(work) {
+  return work === null || work === undefined || ['done', 'failed', 'stopped'].includes(work.status)
+}
+
+/**
+ * 给一个应答者建一条任务；必要时同时建一条 work。
+ *
+ * ## 为什么建 work 在 `mutateTeam` 的**回调里**
+ *
+ * 这不是风格问题，是"静默卡死"的唯一有效防线。调度器
+ * （`scheduler.js` `claimTicket` 第 ⑤ 步）**不派没有 work 的任务**；它在**同一个团队锁里**
+ * 判"这个成员手上有没有可派的任务"。如果建 work 与"把 workId 挂回任务"被拆成两次落盘，
+ * 中间那个窗口里就存在一条**没有任何 work 指向、却有可派任务**的成员：调度器这时会去派
+ * 排队的那条（`pickTask` 按 id 升序拿到先建的那条任务），把这一代**消耗掉并回滚**
+ * （`blockedBy: 'no-work'`）。窗口有几十毫秒，只在机器负载上来时才踩到 —— 本任务的
+ * 集成用例在全量跑里每隔几次就踩一次，单跑却必然通过。
+ *
+ * 所以：**一次 `mutateTeam` 里既落任务、又调 `createWork`、又把 `outgoing.workId` 写进任务**。
+ * `mutateTeam` 的回调允许返回 promise，而调度器的 `claimTicket` 自己也是 `mutateTeam` ——
+ * 两者抢的是**同一把**团队锁（`withTeamLock`），所以它绝不可能看见那个中间态。
+ *
+ * 代价（照实写在这里）：账本写入了但名册这次落盘失败时，会留下一条没有任务指向的
+ * `queued` work。它不会被无限重派（`claimReady` 会领它、投出去、然后因为任务不存在而
+ * 无处结算 —— 交对账），而**不这么做**的代价是随机地把用户的活静默吃掉。两害相权取
+ * 前者：宁可留下一条能被看见的孤儿 work，也不能在某个负载下丢一句话。
+ *
+ * ## 顺序（与 Task 14 §2.4 的两条不变量一一对应）
+ *
+ * 1. **先看这个成员有没有未结算 work** —— 有就只建任务（排队）。
+ * 2. 一次 `mutateTeam`：落任务 → 建 work → 挂 `outgoing.workId`。
+ * 3. `kickAgent` **不 await**（Task 14 §8 第 5 条：它是 fire-and-forget）。
+ *
+ * 名册的 `agent.status` 在这里**不写 `working`**：它是"它现在在不在跑"的持久视图，而
+ * "它开始跑了"是调度器把 work 领走那一刻的事（Task 14 的 `claimTicket`）。提前写会让面板
+ * 在活还没投出去时就亮"工作中"。
+ *
+ * @returns {Promise<{ ok: boolean, taskId: string | null, workId: string | null, queued: boolean, detail?: string }>}
+ */
+async function dispatchTo(rt, teamId, agentId, text, notices) {
+  const db = await ledgerOf(rt)
+  if (db === null) {
+    return { ok: false, taskId: null, workId: null, queued: false, detail: '账本不可用（rt.db 没有给出账本）' }
+  }
+
+  // ① 该成员有没有未结算的 work。
+  let busy = false
+  try {
+    const open = typeof db.listOpenWorks === 'function' ? await db.listOpenWorks(teamId) : []
+    busy = open.some((work) => work.to === agentId && !['done', 'failed', 'stopped'].includes(work.status))
+  } catch (error) {
+    // 读不出来就**当它不忙**：多建一条 work 的代价是它排队等（`claimReady` 规则 4 会挡住），
+    // 少建一条的代价是用户这句话永远没人做。前者可见，后者不。
+    warn(rt, `读不到 ${agentId} 的未结算 work（${String(error?.message ?? error)}），按"不忙"处理`)
+  }
+
+  // ② 一次落盘：任务 + work + `outgoing`（见函数注释）。
+  const taskId = newTaskId()
+  let workId = null
+  let gone = false
+  try {
+    await rt.mutateTeam(teamId, async (team) => {
+      if (!isRecord(team?.agents?.[agentId]) || team.agents[agentId].status === 'removed') {
+        gone = true
+        throw Object.assign(new Error(`成员 ${agentId} 在派活之前已经离队`), { code: 'agent-gone' })
+      }
+      const added = __addTask(team, { id: taskId, subject: text, assignee: agentId, dispatchedBy: null })
+      if (added.ok !== true) throw Object.assign(new Error(`__addTask 拒绝：${added.reason}`), { code: added.reason })
+      if (busy) return
+      {
+        // TEMP-DIAG
+        const pending = await db.listOpenWorks(teamId)
+        const mine = pending.filter((w) => w.to === agentId)
+        if (mine.length > 0) throw new Error('TEMP-DIAG: busy saw false but ledger has a work')
+      }
+      workId = await db.createWork({
+        teamId,
+        kind: 'group_post',
+        from: 'user',
+        to: agentId,
+        priority: 0,
+        payload: { text, taskId, by: 'user', origin: 'group' },
+      })
+      team.tasks[taskId].outgoing = { workId }
+      team.tasks[taskId].updatedAt = nowOf(rt)
+    })
+  } catch (error) {
+    const detail = String(error?.message ?? error)
+    if (!gone) {
+      notices.push(notice(NOTICE.DISPATCH_FAILED, `把这句话派给「${agentId}」时写名册失败：${detail}`, { agentId, taskId }))
+    }
+    if (workId !== null && typeof db.settleWork === 'function') {
+      // 账上有、名册没落盘：把这条 work 收掉，别留一条没人能结算的活。
+      try {
+        await db.settleWork(workId, { status: 'stopped', summary: `派活失败：${detail}` })
+      } catch {
+        // 连结算都失败：留给对账（它看得见 work 没有对应的任务）。
+      }
+    }
+    return { ok: false, taskId: gone ? null : taskId, workId: null, queued: false, detail }
+  }
+
+  // ③ 排队：该成员手上已经有未结算 work，任务留着，等下一轮闲置。
+  if (workId === null) return { ok: true, taskId, workId: null, queued: true }
+
+  // ④ 叫醒它。**不 await**（`kickAgent` 是 fire-and-forget，Task 14 §8 第 5 条）。
+  if (typeof rt?.scheduler?.kickAgent === 'function') {
+    try {
+      rt.scheduler.kickAgent(teamId, agentId)
+    } catch (error) {
+      warn(rt, `kickAgent(${teamId}, ${agentId}) 抛错：${String(error?.message ?? error)}`)
+    }
+  } else {
+    warn(rt, 'rt.scheduler 缺失：这条 work 已经进账，但没有被叫醒（下一次 agent/status 边会带走它）')
+  }
+
+  return { ok: true, taskId, workId, queued: false }
+}
+
+// ---------------------------------------------------------------------------
+// 入口 1：用户在群里说话
+// ---------------------------------------------------------------------------
+
+/**
+ * 用户在团队群里说了一句话：解析 @ → 判定谁答 → 为每个应答者建任务（必要时建 work）。
+ *
+ * **这是唯一会开新边的地方**（模块注释第 1 节）。成员发言走 {@link postToGroup}。
+ *
+ * @param {GroupRuntime} rt
+ * @param {string} teamId
+ * @param {string} text - 用户那句话（原样，不 trim：任务标题就是他说的话）。
+ * @returns {Promise<UserMessageResult>}
+ */
+export async function onUserMessage(rt, teamId, text) {
+  // ① 文本。空 / 非字符串 / 超长：拒绝并说明（不派活）。
+  const badText = textRefusal(text)
+  if (badText !== null) return refused(badText.reason, [badText.notice])
+
+  // ② 名册。
+  let team
+  try {
+    team = await rt.readTeam(teamId)
+  } catch (error) {
+    return refused(GROUP_REFUSAL.TEAM_UNKNOWN, [notice(
+      NOTICE.TEAM_UNKNOWN,
+      `读不出团队 ${teamId}：${String(error?.message ?? error)}`,
+      { teamId, cause: error?.code ?? null },
+    )])
+  }
+
+  // ③ 团队状态：halt / staged 一律拒绝（Review Focus #5 的群侧）。
+  const blocked = teamRefusal(team)
+  if (blocked !== null) return refused(blocked.reason, [blocked.notice])
+
+  // ④ 判定。广播与 agents **一起取用**（Task 8 的裁定：只读 `parseMentions` 会让
+  //    `@all` 静默地无人应答）。
+  const names = Object.values(isRecord(team?.agents) ? team.agents : {})
+    .filter(isAgent)
+    .map((record) => record.name)
+    .filter((name) => typeof name === 'string')
+  const audience = resolveAudience(text, names)
+  const verdict = whoAnswers(team, audience.agents, { broadcast: audience.everyone })
+  const notices = [...verdict.notices]
+
+  // ⑤ 用户消息进账本（在派活之前：群历史里"用户说了什么"必须排在"派给了谁"前面）。
+  await noteEvent(rt, teamId, { kind: 'user', by: 'user', text })
+
+  if (verdict.refusal !== null || verdict.answers.length === 0) {
+    return {
+      ok: false,
+      reason: verdict.refusal ?? GROUP_REFUSAL.LEAD_REMOVED,
+      answeredBy: [],
+      broadcast: audience.everyone ? 1 : 0,
+      routing: verdict.routing,
+      notices,
+      queued: {},
+      workIds: {},
+      taskIds: {},
+    }
+  }
+
+  // ⑥ 每个应答者一条任务（必要时一条 work）。**顺序执行**：`mutateTeam` 是读-改-写，
+  //    同一团队并发写会互相覆盖（`withTeamLock` 只为它自己串行），而这里一次要接受
+  //    最多 N 个成员的落盘 —— 顺序做，代价是 N 次毫秒级写，换来"广播不会丢任务"。
+  const queued = {}
+  const workIds = {}
+  const taskIds = {}
+  const answered = []
+  for (const agentId of verdict.answers) {
+    const outcome = await dispatchTo(rt, teamId, agentId, text, notices)
+    if (!outcome.ok) continue
+    answered.push(agentId)
+    taskIds[agentId] = outcome.taskId
+    if (outcome.workId !== null) workIds[agentId] = outcome.workId
+    if (outcome.queued) {
+      queued[agentId] = 1
+      notices.push(notice(
+        NOTICE.QUEUED,
+        `「${nameOf(team?.agents?.[agentId])}」手上还有一条活，这句话排进了它的队列（它下一轮结束时才会看到）。`,
+        { agentId, taskId: outcome.taskId },
+      ))
+    }
+    // ⑦ 派活事件（A-1 要能看出"这句话派给了谁"）。`from` 是 `user` —— 派活的发起者。
+    await noteEvent(rt, teamId, {
+      kind: 'dispatch',
+      task: outcome.taskId,
+      work: outcome.workId,
+      from: 'user',
+      to: agentId,
+      queued: outcome.queued,
+      text,
+    })
+  }
+
+  if (answered.length === 0) {
+    notices.push(notice(NOTICE.NOBODY_ANSWERS, '这句话没有被任何人接走：派活全部失败了，原因见上一条。'))
+    return {
+      ok: false,
+      reason: 'dispatch-failed',
+      answeredBy: [],
+      broadcast: audience.everyone ? 1 : 0,
+      routing: verdict.routing,
+      notices,
+      queued,
+      workIds,
+      taskIds,
+    }
+  }
+
+  return {
+    ok: true,
+    reason: 'ok',
+    answeredBy: answered,
+    broadcast: audience.everyone ? 1 : 0,
+    routing: verdict.routing,
+    notices,
+    queued,
+    workIds,
+    taskIds,
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 入口 2：成员发言（零回声）
+// ---------------------------------------------------------------------------
+
+/**
+ * 一个成员在群里说了一句话。
+ *
+ * **零回声（§8.5）：正文里的 `@名字` 绝不触发任何唤醒。** 这里既不调 `onUserMessage`、
+ * 也不建 work —— 代码里根本没有那两步（`group.test.mjs` 用"投递替身会抛"证明它）。
+ *
+ * `[PASS]`（且只有 `[PASS]`）写一条 `pass` 事件、不写 `group` 事件：沉默是一件事，
+ * 不是一句话（§8.4 的兜底，判据见 {@link isPass}）。
+ *
+ * @param {GroupRuntime} rt
+ * @param {string} teamId
+ * @param {string} agentId - 说话的成员。
+ * @param {string} text - 它说的话。
+ * @returns {Promise<{ ok: boolean, kind: 'group' | 'pass' | null, reason: string | null, notices: object[] }>}
+ */
+export async function postToGroup(rt, teamId, agentId, text) {
+  const badText = textRefusal(text)
+  if (badText !== null) return { ok: false, kind: null, reason: badText.reason, notices: [badText.notice] }
+  if (typeof agentId !== 'string' || agentId === '') {
+    return { ok: false, kind: null, reason: 'unknown-agent', notices: [notice(NOTICE.UNKNOWN_AGENT, '成员 id 是空的：这条发言没有作者，已经丢弃。')] }
+  }
+
+  let team
+  try {
+    team = await rt.readTeam(teamId)
+  } catch (error) {
+    return {
+      ok: false,
+      kind: null,
+      reason: GROUP_REFUSAL.TEAM_UNKNOWN,
+      notices: [notice(NOTICE.TEAM_UNKNOWN, `读不出团队 ${teamId}：${String(error?.message ?? error)}`, { teamId })],
+    }
+  }
+  const record = team?.agents?.[agentId]
+  if (!isAgent(record) || record.status === 'removed') {
+    return {
+      ok: false,
+      kind: null,
+      reason: 'unknown-agent',
+      notices: [notice(NOTICE.UNKNOWN_AGENT, `「${agentId}」不在名册里（或已经离队）：它说的话没有收进群历史。`, { agentId })],
+    }
+  }
+
+  const pass = isPass(text)
+  const written = pass
+    ? await noteEvent(rt, teamId, { kind: 'pass', by: agentId })
+    : await noteEvent(rt, teamId, { kind: 'group', by: agentId, text })
+  if (!written) {
+    return {
+      ok: false,
+      kind: null,
+      reason: 'events-unwritten',
+      notices: [notice(NOTICE.DISPATCH_FAILED, '群历史写不进去（数据根目录不可用或磁盘拒绝）：这条发言没有留下记录。')],
+    }
+  }
+  return { ok: true, kind: pass ? 'pass' : 'group', reason: null, notices: [] }
+}
+
+// ---------------------------------------------------------------------------
+// 入口 3：给排队的任务补 work
+// ---------------------------------------------------------------------------
+
+/**
+ * 该成员现在能不能接活（`mayWake` 的唯一出口）。
+ *
+ * @param {GroupRuntime} rt
+ * @param {object} record 成员记录
+ * @returns {boolean}
+ */
+function canWake(rt, record) {
+  const sessionId = record?.sessionId
+  const detail = typeof sessionId === 'string' && sessionId !== ''
+    ? activityDetailOf(rt?.agents, sessionId)
+    : { activity: 'unknown', reason: 'absent' }
+  return mayWake(record, detail)
+}
+
+/**
+ * 一个成员闲置了：把它**排队中**的那条任务挂上 work，好让调度器在下一轮派出去
+ * （模块注释第 3 节的"排队等"的后半截）。
+ *
+ * 这个函数是**幂等**的、而且**只补一条**：
+ *
+ * - 手上已经没有排队任务 → `{ ok: false, reason: 'nothing-queued' }`，一个字节不动；
+ * - 已经有未结算 work → 也在排队，什么都不做（等它这一轮结束）；
+ * - 否则给它最早的那条可派任务（`pickTask` 的规则：指名优先，id 升序）建一条 work。
+ *
+ * **不叫醒**：调用它的是"闲置边"，成员此刻本来就是空闲的；建完 work 之后请调用方
+ * `scheduler.kickAgent(teamId, agentId)`，与本模块派活时的做法一致。
+ *
+ * @param {GroupRuntime} rt
+ * @param {string} teamId
+ * @param {string} agentId
+ * @returns {Promise<{ ok: boolean, reason: string, workId?: string, taskId?: string }>}
+ */
+export async function onMemberIdle(rt, teamId, agentId) {
+  if (typeof agentId !== 'string' || agentId === '') return { ok: false, reason: 'unknown-agent' }
+  const db = await ledgerOf(rt)
+  if (db === null) return { ok: false, reason: 'ledger-unavailable' }
+
+  let team
+  try {
+    team = await rt.readTeam(teamId)
+  } catch {
+    return { ok: false, reason: 'team-not-found' }
+  }
+  const record = team?.agents?.[agentId]
+  if (!isAgent(record) || record.status === 'removed') return { ok: false, reason: 'unknown-agent' }
+  const blocked = teamRefusal(team)
+  if (blocked !== null) return { ok: false, reason: blocked.reason }
+  if (!canWake(rt, record)) return { ok: false, reason: 'blocked' }
+
+  // 手上已经有未结算 work：这一轮不补（等它结束）。
+  try {
+    const open = typeof db.listOpenWorks === 'function' ? await db.listOpenWorks(teamId) : []
+    if (open.some((work) => work.to === agentId && !isSettled(work))) return { ok: false, reason: 'busy' }
+  } catch {
+    return { ok: false, reason: 'ledger-unavailable' }
+  }
+
+  const task = pickTask(team, agentId)
+  if (task === null || task === undefined) return { ok: false, reason: 'nothing-queued' }
+  if (isRecord(task.outgoing) && typeof task.outgoing.workId === 'string') {
+    // 已经挂着 work（调度器还没派出去）：不要建第二条（不变量 ②）。
+    return { ok: false, reason: 'already-has-work', taskId: task.id, workId: task.outgoing.workId }
+  }
+
+  // 建 work 与"把它挂进任务"必须在**同一个团队锁**里（理由见 {@link dispatchTo} 的注释）；
+  // 锁内再判一次名册（读-判-写之间成员可能被离队/任务可能被删）。
+  let workId = null
+  let cancelled = null
+  let promoted = null
+  try {
+    await rt.mutateTeam(teamId, async (fresh) => {
+      const current = fresh?.agents?.[agentId]
+      if (!isRecord(current) || current.status === 'removed') {
+        cancelled = { reason: 'unknown-agent' }
+        return
+      }
+      const blockedNow = teamRefusal(fresh)
+      if (blockedNow !== null) {
+        cancelled = { reason: blockedNow.reason }
+        return
+      }
+      const target = pickTask(fresh, agentId)
+      if (target === null || target === undefined) {
+        cancelled = { reason: 'nothing-queued' }
+        return
+      }
+      if (isRecord(target.outgoing) && typeof target.outgoing.workId === 'string') {
+        cancelled = { reason: 'already-has-work', taskId: target.id, workId: target.outgoing.workId }
+        return
+      }
+      workId = await db.createWork({
+        teamId,
+        kind: 'group_post',
+        from: 'user',
+        to: agentId,
+        priority: 0,
+        payload: { text: typeof target.subject === 'string' ? target.subject : '', taskId: target.id, by: 'user', origin: 'group' },
+      })
+      fresh.tasks[target.id].outgoing = { workId }
+      fresh.tasks[target.id].updatedAt = nowOf(rt)
+      promoted = target.id
+    })
+  } catch (error) {
+    const detail = String(error?.message ?? error)
+    if (workId !== null && typeof db.settleWork === 'function') {
+      try {
+        await db.settleWork(workId, { status: 'stopped', summary: `补派失败：${detail}` })
+      } catch {
+        // 交给对账。
+      }
+    }
+    return { ok: false, reason: 'write-failed', detail }
+  }
+  if (cancelled !== null) return { ok: false, ...cancelled }
+
+  await noteEvent(rt, teamId, { kind: 'dispatch', task: promoted, work: workId, from: 'user', to: agentId, queued: true })
+  return { ok: true, reason: 'queued-promoted', taskId: promoted, workId }
+}
+
+/**
+ * 把"闲置边 → 补派排队任务"接成一条事件回调（给 Task 18 装配用）。
+ *
+ * 任务 14 的 `agent/status` 边在装配层订阅；装配层在同一条回调里多调一句
+ * `idle(kickAgent)` 即可，不必自己拼忙碌判定（判定只有一处：{@link onMemberIdle}）。
+ *
+ * @param {GroupRuntime} rt
+ * @returns {(teamId: string, agentId: string) => Promise<void>} 一个**不抛**的回调。
+ */
+export function createGroup(rt) {
+  return async function onIdleEdge(teamId, agentId) {
+    try {
+      const outcome = await onMemberIdle(rt, teamId, agentId)
+      if (outcome.ok === true) {
+        warn(rt, `${teamId}/${agentId} 的排队任务 ${outcome.taskId} 挂上了 work ${outcome.workId}（需要调度器 kick 一次）`)
+      }
+    } catch (error) {
+      warn(rt, `闲置边回调抛错（已吞掉，不影响调度）：${String(error?.message ?? error)}`)
+    }
+  }
+}
