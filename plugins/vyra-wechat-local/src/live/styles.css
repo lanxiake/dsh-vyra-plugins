@@ -9915,3 +9915,156 @@ button.wl-foot-cal-cell:focus-visible {
   border-radius: var(--wl-radius-md);
   background: var(--wl-card-inner);
 }
+
+/* ═══ AI 输入框：能滚、够高（用户第 1 条）═══
+ *
+ * 「下面输入框不能上下移动，无法看到完整内容」——AI 见解的回答很长，
+ * 填进输入框后超过 `max-height` 的部分**被裁掉了却滚不动**，
+ * 因为 textarea 没有 `overflow-y`。
+ *
+ * 现在：最大高度提到屏幕的三成五（长回答看得见更多），并显式允许纵向滚动；
+ * 同时把「内容超出时可滚」这件事在视觉上留出滚动条位置（`scrollbar-gutter`），
+ * 免得文字贴着右边框。
+ */
+.wl-ai-input,
+.wl-composer-input {
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  resize: none;
+}
+
+.wl-ai-input {
+  min-height: 76px;
+  max-height: min(40vh, 320px);
+}
+
+.wl-composer-input {
+  min-height: 56px;
+  max-height: min(32vh, 240px);
+}
+
+/* 输入框里的滚动条：细一点，别抢内容。 */
+.wl-ai-input::-webkit-scrollbar,
+.wl-composer-input::-webkit-scrollbar {
+  width: 8px;
+}
+
+.wl-ai-input::-webkit-scrollbar-thumb,
+.wl-composer-input::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: var(--dsw-alias-border-l2);
+}
+
+/* ═══ 状态与通知：要看得见（用户第 2 条）═══
+ *
+ * 用户原话：「AI 见解或者是其他的交互、状态展示，尽量明显一点，
+ * 白色的背景 + 简单文字描述状态，用户比较难以查询。」
+ *
+ * 以前所有提示都是一行 12px 的小灰字，贴在边角上——用户根本注意不到"刚才发生了什么"。
+ * 现在统一成一个**状态条**：淡色底、左侧一色条、字号回到 13px、
+ * 状态类通知用强调色，失败用红。
+ *
+ * 为什么用彩底而不是白底：白底在浅色主题里和页面底几乎同色，等于没有；
+ * 淡彩底两种主题都能拉开，而且颜色本身携带"这是成功 / 警告 / 失败"的信息。
+ */
+
+/* 通用状态条：聊天页的头部提示、AI 页的提示、消息流上方的提示都用它。 */
+.wl-chat-head-notice,
+.wl-stream-note,
+.wl-ai-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 12px;
+  border: 0;
+  border-left: 3px solid var(--wl-accent-mid);
+  border-radius: var(--wl-radius-sm);
+  background: var(--wl-accent-soft);
+  color: var(--wl-accent-ink);
+  font-size: 13px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+/* 失败：红色左侧条 + 淡红底（`data-tone="error"` 由页面给）。 */
+.wl-chat-head-notice[data-tone='error'],
+.wl-stream-note[data-tone='error'],
+.wl-ai-notice[data-tone='error'] {
+  border-left-color: var(--wl-danger);
+  background: color-mix(in srgb, var(--wl-danger) 12%, transparent);
+  color: var(--wl-danger);
+}
+
+/* 警告：橙色左侧条。 */
+.wl-chat-head-notice[data-tone='warn'],
+.wl-stream-note[data-tone='warn'],
+.wl-ai-notice[data-tone='warn'] {
+  border-left-color: var(--wl-warn);
+  background: color-mix(in srgb, var(--wl-warn) 12%, transparent);
+  color: var(--wl-warn);
+}
+
+/* 成功：绿色左侧条。 */
+.wl-chat-head-notice[data-tone='ok'],
+.wl-stream-note[data-tone='ok'],
+.wl-ai-notice[data-tone='ok'] {
+  border-left-color: var(--wl-success);
+  background: color-mix(in srgb, var(--wl-success) 12%, transparent);
+  color: var(--wl-success);
+}
+
+/* 头部提示在聊天页是横跨整行的，给它一点上下呼吸。 */
+.wl-chat-head-notice {
+  flex: 1 1 100%;
+  margin: 6px 0 0;
+}
+
+/* 顶栏那盏状态灯：圆点 + 文字，选中态更实。 */
+.wl-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  height: 26px;
+  border: 1px solid var(--wl-border);
+  border-radius: 999px;
+  background: var(--wl-card);
+  color: var(--wl-text-2);
+  font-size: 12px;
+  cursor: default;
+}
+
+.wl-status[data-tone='ok'] {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--wl-success) 16%, transparent);
+  color: var(--wl-success);
+}
+
+.wl-status[data-tone='warn'] {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--wl-warn) 16%, transparent);
+  color: var(--wl-warn);
+}
+
+.wl-status[data-tone='error'],
+.wl-status[data-tone='off'] {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--wl-danger) 14%, transparent);
+  color: var(--wl-danger);
+}
+
+/* 圆点跟着文字色走。 */
+.wl-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* 空的/次要的说明文字（「已加载到底」这类）：给一点存在感，但不是状态条。 */
+.wl-conv-more-note,
+.wl-toolbar-note {
+  color: var(--wl-text-2);
+  font-size: 12px;
+}

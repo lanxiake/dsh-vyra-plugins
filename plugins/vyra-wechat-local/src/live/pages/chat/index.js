@@ -1170,8 +1170,10 @@ function ChatHeader({ conversation, account, actions, notice }) {
       role: 'toolbar',
       'aria-label': `会话操作（${actionSummary(actions)}）`,
     }, actions.map((action) => h(HeaderButton, { key: action.id, action }))),
-    // 一句结论（「已经在 DSH 里开好会话…」「主面板还没准备好…」）：不是错误，所以不用失败块。
-    notice ? h('p', { className: 'wl-chat-head-notice', role: 'status' }, notice) : null,
+    // 一句结论（「AI 的回答已经填进下面的输入框」「已经在 DSH 里开好会话…」）：
+    // 不是错误，所以不用失败块；但**要看得见**（用户第 2 条：状态展示太不显眼）。
+    // 现在它是一条带色条的状态块，不再是贴在边角的一行小灰字。
+    notice ? h('p', { className: 'wl-chat-head-notice', 'data-tone': 'ok', role: 'status' }, notice) : null,
     // 截图里那条提示，按我们这边的事实写（见 `header.js` 的 `LOCK_NOTICE`）。
     h('p', { className: 'wl-chat-head-lock' }, LOCK_NOTICE))
 }

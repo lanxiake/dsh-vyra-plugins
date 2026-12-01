@@ -403,16 +403,28 @@ def _samples(n=8):
 
 
 def _candidates(data):
-    """内存里可能当 key 的 16 字节串：32 位 hex / 16 字符字母数字，**逐偏移滑动**（对齐无从预知）。"""
+    """内存里可能当 key 的 16 字节串：32 位 hex / 16 字符字母数字，**逐偏移滑动**（对齐无从预知）。
+
+    ⚠️ 这里踩过一个让「图片永远解不出来」的坑（2026-12-01 真机查出）：
+
+      微信 4.1.x 的图片 AES key 是 **16 个 ASCII 字符**（形如 `0123456789abcdef`），
+      它在内存里**前后常粘着别的字母数字**，所以整串很长、key 的起点完全不对齐。
+      旧实现第二个正则只试 `k in (0, 16)` 两个偏移——本机因此**从来没命中过**，
+      用户「图片一直显示未缓存」的真正原因就是这个，而不是「没在微信里看图」。
+
+      改成从 0 到 len-15 **逐偏移滑动**之后才命中。
+      WeFlow（同一套社区的 `find_image_key.py`）的注释里写着同一件事：
+      「原来第二个正则只试偏移 0 和 16，本机因此一直扫不到——改成逐偏移滑动后才命中」。
+    """
     for m in re.finditer(rb"[0-9a-fA-F]{32,}", data):
         run = m.group(0)
         for k in range(0, min(33, len(run) - 31)):
             yield run[k:k + 32].decode("ascii")
     for m in re.finditer(rb"[0-9A-Za-z]{16,}", data):
         run = m.group(0)
-        for k in (0, 16):
-            if k + 16 <= len(run):
-                yield run[k:k + 16].decode("ascii")
+        # **逐偏移**，不是只试 0 和 16：16 个 ASCII 字符的 key 可以起在这个串的任何位置。
+        for k in range(0, len(run) - 15):
+            yield run[k:k + 16].decode("ascii")
 
 
 def scan_aes_key(timeout=180.0):

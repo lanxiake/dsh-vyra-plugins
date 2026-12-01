@@ -63,7 +63,7 @@ const INITIAL_CUSTOM = { start: '', end: '', error: null }
  * `cached` 由**侧车的回报**决定（`media.imageKey` → `{ cached }`），不是「请求成功了」：
  * 扫不到密钥时侧车也正常返回，那必须如实说成没抓到。
  */
-const INITIAL_IMAGE_KEY = { busy: false, notice: '', error: null }
+const INITIAL_IMAGE_KEY = { busy: false, notice: '', tone: 'warn', error: null }
 
 /** 时间线的状态：`{ status, posts, total, cursor, hasMore, dropped, skipped, error, loadingMore, moreError }`。 */
 const INITIAL_FEED = {
@@ -646,6 +646,7 @@ export function Component() {
         setImageKey({
           busy: false,
           notice: '图片密钥抓到了：刷新一下就能看到图片。',
+          tone: 'ok',
           error: null,
         })
         // 密钥到手之后，之前那些「未缓存」的砖要重画成真图——重查一次时间线。
@@ -664,11 +665,12 @@ export function Component() {
         setImageKey({
           busy: false,
           notice: nextSteps[answer.reason] || answer.detail || '没扫到图片密钥：先在微信里点开一张图，再来一次。',
+          tone: 'warn',
           error: null,
         })
       }
     } catch (err) {
-      setImageKey({ busy: false, notice: '', error: err })
+      setImageKey({ busy: false, notice: '', tone: 'warn', error: err })
     }
   }, [account.active, imageKey.busy, feed])
 
@@ -696,9 +698,17 @@ export function Component() {
           title: '微信图片是加密的：先在微信里点开一张图，再点这里抓一次密钥（每台电脑一次即可）',
           onClick: () => void grabImageKey(),
         }, imageKey.busy === true ? '正在扫（约 30 秒）…' : '抓图片密钥'))),
-    // 抓密钥的结果：成功一句、没扫到一句、出错一句——三种都要说得出来。
+    // 抓密钥的结果：成功 / 没扫到 / 出错，三种都要**看得见**（用户第 2 条：
+    // 「状态展示尽量明显一点，白色背景 + 简单文字，用户比较难以查询」）。
+    // 所以不再是一行小灰字，而是一个带色条的状态块：
+    //   成功 → 绿、没扫到 → 橙、请求失败 → 红。
     imageKey.notice
-      ? h('p', { className: 'wl-page-subtitle', 'data-image-key': 'notice', role: 'status' }, imageKey.notice)
+      ? h('p', {
+        className: 'wl-ai-notice',
+        'data-tone': imageKey.tone === 'ok' ? 'ok' : 'warn',
+        'data-image-key': 'notice',
+        role: 'status',
+      }, imageKey.notice)
       : null,
     imageKey.error
       ? h(FailureReport, {
