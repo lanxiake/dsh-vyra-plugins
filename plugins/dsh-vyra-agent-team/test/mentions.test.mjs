@@ -2,11 +2,13 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import {
+  MAX_NAME_LENGTH,
   RESERVED_NAMES,
   __mentionSpans,
   mentionsEveryone,
   nameProblem,
   parseMentions,
+  resolveAudience,
 } from '../lib/mentions.js'
 
 /**
@@ -27,10 +29,11 @@ const CASES = [
   ['基本：@ 后面什么都不接不算提及', '@', []],
   ['基本：空文本', '', []],
 
-  // ---- 2) 长名优先 ----
+  // ---- 2) 长名优先（注意：中文名没有后边界保护，这条在中文下才是唯一保证） ----
   ['长名优先：@Alice 不能被较短的 @Al 吞掉', '@Alice 和 @Al', ['Alice', 'Al']],
-  ['长名优先：@Al 不吃掉更长名字的开头（同名只返回一次）', '@Alice 和 @Al', ['Alice', 'Al']],
   ['长名优先：只有 @Al 时命中 Al 而不是空', '@Al 你来', ['Al']],
+  ['长名优先（中文）：@后端服务 吃掉 @后端', '@后端服务 你查下', ['后端服务'], ['后端', '后端服务']],
+  ['长名优先（中文）：反向花名册也一样', '@后端服务 你查下', ['后端服务'], ['后端服务', '后端']],
 
   // ---- 3) 名字后不能紧跟字母数字 ----
   ['后边界：@Alice2 不是 @Alice', '@Alice2 你看下', []],
@@ -58,9 +61,10 @@ const CASES = [
   ['中文空格：后跟标点也停得住', '@小 王，你去改接口', ['小 王']],
   ['中文空格：只有中文名字时也匹配', '@后端 你改接口', ['后端']],
   ['中文空格：@小 单独出现不是提及（花名册里没有）', '@小 去改接口', []],
-  // `后端` 后面紧跟汉字不算“更长的词”：中文不加空格也断得开（`@后端，你改` / `@后端你改`），
-  // 这正是“@小 王 去改接口”能停住的前提。只有 ASCII 词体才要求后边界。
-  ['中文空格：中文名字后紧跟汉字照常命中（中文不必留空格）', '@后端服务 挂了', ['后端']],
+  // ⚠️ 已知取舍，不是正确性保护：中文名没有后边界，`@后端服务` 会命中 `后端`。
+  // 评审裁定维持现状（后果只是多派一次活，且 Agent 通常先澄清）。将来若要修，
+  // 需要改的是 NAME_GOES_ON 对 CJK 的态度——删掉本用例前先读 lib/mentions.js 的说明。
+  ['中文空格（已知取舍）：中文名后紧跟汉字会命中前缀名，不改', '@后端服务 挂了', ['后端']],
 
   // ---- 8) 名字不在花名册里 ----
   ['未知名字：@Bob 不返回', '@Bob 你看下', []],
@@ -136,11 +140,62 @@ test('mentionsEveryone：保留词广播，代码里的不算', async t => {
     ['用 `@all` 举例', false],
     ['foo@all', false],
     ['@ALL 都听好', true],
+    ['@全体，集合', true],
+    ['@全体', true],
   ]
   for (const [text, expected] of cases) {
     await t.test(text, () => {
       assert.equal(mentionsEveryone(text), expected)
     })
+  }
+})
+
+test('mentionsEveryone：广播词的后边界是严格的（漏掉广播比误触发更糟）', async t => {
+  // 广播漏掉的后果是整条消息无人应答；所以广播词后面接任何文字字符（含 CJK）都不算。
+  const cases = [
+    ['@全体成员 集合', false],
+    ['@所有人 都听好', true],
+    ['@everyone集合 开会', false],
+    ['@ally 不是广播', false],
+    ['@全体人员 注意', false],
+    ['@ 全体 集合', false],
+    ['说话时提到「全体」不是广播', false],
+  ]
+  for (const [text, expected] of cases) {
+    await t.test(text, () => {
+      assert.equal(mentionsEveryone(text), expected)
+    })
+  }
+})
+
+test('resolveAudience：一次拿全"叫了谁"和"是不是全员"', async t => {
+  const pairs = [
+    ['@all 集合', [], true],
+    ['@everyone 集合', [], true],
+    ['@所有人 集合', [], true],
+    ['@Alice 你看下', ['Alice'], false],
+    ['@Alice 和 @Lead', ['Alice', 'Lead'], false],
+    ['@Alice2 你看下', [], false],
+    ['用 `@all` 举例', [], false],
+    ['@全体成员 集合', [], false],
+    ['', [], false],
+  ]
+  for (const [text, agents, everyone] of pairs) {
+    await t.test(text, () => {
+      assert.deepEqual(resolveAudience(text, NAMES), { agents, everyone })
+    })
+  }
+})
+
+test('resolveAudience 与 parseMentions / mentionsEveryone 恒一致', () => {
+  const texts = [
+    '@all 集合', '@Alice 你看下', '@Alice 和 @all', '用 `@all` 举例',
+    '@小 王 去改接口', '@全体成员 集合', '[写 @Alice](http://x)', '@Lead @Lead',
+  ]
+  for (const text of texts) {
+    const audience = resolveAudience(text, NAMES)
+    assert.deepEqual(audience.agents, parseMentions(text, NAMES), text)
+    assert.equal(audience.everyone, mentionsEveryone(text), text)
   }
 })
 
@@ -192,7 +247,33 @@ test('nameProblem：中文名与带空格的名字是合法的', () => {
 
 test('nameProblem：长度上限防止一个名字吃掉半条消息', () => {
   assert.notEqual(nameProblem('x'.repeat(200), []), null)
-  assert.equal(nameProblem('x'.repeat(32), []), null)
+  assert.equal(nameProblem('x'.repeat(MAX_NAME_LENGTH), []), null)
+})
+
+test('nameProblem：全角空格（U+3000）按半角空格看待，不悄悄变成另一个名字', () => {
+  // 半角空格的名字合法（`小 王`），全角空格只是同一空格的另一种输入法写法。
+  // 实现把它折叠成一个空格（而不是删掉），所以 `小　王` 就是 `小 王` 本身——
+  // 放进花名册不报错，也不算"重名"：它跟花名册里那个是同一个名字。
+  assert.equal(nameProblem('小 王'), null)
+  assert.equal(nameProblem('小\u3000王'), null)
+  assert.equal(nameProblem('小\u3000王', ['小 王']), null)
+  assert.equal(nameProblem('小 王', ['小\u3000王']), null)
+  // 折叠成一个空格而不是删空格：`小王` 是另一个人，不能被当成重名。
+  assert.equal(nameProblem('小王', ['小 王']), null, '删掉空格才是错的：那是另一个人')
+  // 折叠服软的是空格，不是大小写：字母仍按大小写不敏感判重名。
+  assert.match(nameProblem('Back End', ['back end']), /重名/)
+})
+
+test('花名册里长度超过上限的名字不被解析（绕过 nameProblem 也挡得住）', () => {
+  const long = 'x'.repeat(MAX_NAME_LENGTH + 1)
+  assert.deepEqual(parseMentions(`@${long} 你看`, [long]), [])
+  assert.deepEqual(parseMentions(`@${long.slice(0, MAX_NAME_LENGTH)} 你看`, [long]), [])
+})
+
+test('花名册里的全角空格名按半角匹配，返回花名册的写法', () => {
+  // 匹配时折叠空格，返回的是花名册里那个名字——调用方据此找 Agent，不能拿到正文的拼写。
+  assert.deepEqual(parseMentions('@小 王 去改接口', ['小\u3000王']), ['小 王'])
+  assert.deepEqual(parseMentions('@小\u3000王 去改接口', ['小 王']), ['小 王'])
 })
 
 test('RESERVED_NAMES 是可测试的集合', () => {
