@@ -62,5 +62,5 @@ await test('t2 setup sync', async () => {
       sync,
       asyncSetup: { ...asyncSetup, label: 'async' },
     };
-  });
+  }, ['agents', 'sessions', 'llm', 'systemPrompt']);
 });

@@ -29,5 +29,5 @@ await test('t5 agent status', async () => {
       beforeFirstMessage,
       turnEndSeen: handle.agent.session.snapshotEvents().some((event) => event.type === 'turn/end'),
     };
-  });
+  }, ['agents', 'sessions', 'llm']);
 });

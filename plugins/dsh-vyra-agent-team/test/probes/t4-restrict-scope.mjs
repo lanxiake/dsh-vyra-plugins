@@ -1,11 +1,13 @@
 // T-4 — what does `tools.restrict({ deny })` accept?
 //
-// Two cases, each on its OWN agent scope and each against the SAME set of
-// registered global tools, so the only variable is the name being denied:
-//   (a) a name registered inside that agent's scope (scope-local),
-//   (b) a name that was never registered anywhere.
-// Both land in the same validation path: a deny list containing ANY name that
-// does not resolve to a global tool throws for the WHOLE call. This is not
+// Three cases, each on its OWN agent scope and each against the SAME global
+// baseline (exactly one global tool, `probe_global`), so the only variable is
+// the name being denied:
+//   (a) scoped  — a name registered inside that agent's scope (scope-local),
+//   (b) unknown — a name that was never registered anywhere,
+//   (c) global  — a global tool that does resolve (positive control).
+// (a) and (b) land in the same validation path: a deny list containing ANY name
+// that does not resolve to a global tool throws for the WHOLE call. This is not
 // evidence of a special "scope-local" rule.
 //
 // `restrictableNames` from `tools.view(scope)` is printed as the criterion the
@@ -90,5 +92,5 @@ await test('t4 restrict scope', async () => {
       resolvableGlobalNameSucceeds: global.threw === false,
       cases: { scoped, unknown, global },
     };
-  });
+  }, ['agents', 'sessions', 'llm', 'tools']);
 });

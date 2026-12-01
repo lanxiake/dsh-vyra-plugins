@@ -61,5 +61,5 @@ await test('t3 section probe', async () => {
       acquireScope: typeof presets?.acquireScope === 'function',
       systemChars: systemText.length,
     };
-  });
+  }, ['agents', 'sessions', 'llm', 'systemPrompt']);
 });

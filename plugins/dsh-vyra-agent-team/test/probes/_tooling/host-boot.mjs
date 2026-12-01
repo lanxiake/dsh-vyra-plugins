@@ -189,11 +189,12 @@ const short = (name) => name.replace(/^@deepseek-ai\//, '');
 /**
  * Resolve the plugin a module exports, or explain why there is none.
  *
- * Returning `null` here is a LOUD outcome, not a silent skip: `bootHost` records
- * every null in its `skipped` list, and `t0-host-identity.mjs` prints it. A
- * future Host that changes an export shape must show up as "a package the
- * probes did not load", never as a probe quietly reporting "the Host does not
- * support this".
+ * A module that is not a plugin still produces a RESULT, not a silent skip: the
+ * caller records `{ package, reason }` in its `skipped` list, which reaches both
+ * `t0-host-identity.mjs` and (via `runProbe`) every business probe's own output.
+ * A future Host that changes an export shape therefore shows up as "a package
+ * the probes did not load", never as a probe quietly reporting "the Host does
+ * not support this".
  *
  * @returns {{ plugin: object|Function, name: string, reason: null } | { plugin: null, name: null, reason: string }}
  */
@@ -223,7 +224,15 @@ function pluginOf(mod) {
 /**
  * Boot the Host services the probes need.
  * @param {string} packagesDir directory that contains `@deepseek-ai/`
- * @returns {Promise<{ ctx, modules, workdir, services, handles, skipped, dispose }>}
+ * @returns {Promise<{
+ *   ctx: object, modules: object, workdir: string,
+ *   loaded: { package: string, plugin: string }[],
+ *   skipped: { package: string, reason: string }[],
+ *   services: Record<string, unknown>, handles: object[],
+ *   missingServices: () => ({ absent: string[], skipped: object[] } | null),
+ *   dispose: () => Promise<void>,
+ * }>}
+ *   `loaded` lists every package that WAS mounted (and as which plugin);
  *   `skipped` lists every package that was loaded but NOT mounted, with the
  *   reason — always inspect it before trusting a probe's negative result.
  */
@@ -268,11 +277,26 @@ export async function bootHost(packagesDir) {
       agents: ctx.get('agents'),
       llm: ctx.get('llm'),
     },
-    /** Services a probe needs; missing names mean a package was not mounted. */
-    missingServices() {
-      const wanted = ['sessions', 'systemPrompt', 'tools', 'agents', 'llm'];
-      const absent = wanted.filter((name) => ctx.get(name) === undefined);
-      return absent.length ? { absent, skipped } : null;
+    /**
+     * Services a probe needs; missing names mean a package was not mounted.
+     * `agents` and `tools` can be registered by their own package while still
+     * lacking a working factory / executor (for example `agents` without
+     * `dsh-agent-loop` throws "no agent factory registered"), so the service
+     * names alone are not enough — this also checks what a probe actually uses.
+     */
+    missingServices(names = ['sessions', 'systemPrompt', 'tools', 'agents', 'llm']) {
+      const absent = names.filter((name) => ctx.get(name) === undefined);
+      const incomplete = [];
+      const has = (name) => typeof ctx.get(name)?.create === 'function';
+      if (names.includes('agents') && !has('agents')) incomplete.push('agents (no create())');
+      if (names.includes('tools') && typeof ctx.get('tools')?.restrict !== 'function') {
+        incomplete.push('tools (no restrict())');
+      }
+      if (names.includes('systemPrompt') && typeof ctx.get('systemPrompt')?.assemble !== 'function') {
+        incomplete.push('systemPrompt (no assemble())');
+      }
+      if (!absent.length && !incomplete.length) return null;
+      return { absent, incomplete, skipped };
     },
     /** Agents created through `createAgent`, torn down before the fibers. */
     handles,

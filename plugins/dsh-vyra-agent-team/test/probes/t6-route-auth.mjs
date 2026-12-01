@@ -67,5 +67,7 @@ await test('t6 route auth', async () => {
     } finally {
       await fiber.dispose();
     }
-  });
+    // T-6 mounts no Host service: it boots dsh-client-connection alone, so no
+    // service in the main boot is required for its result to be meaningful.
+  }, []);
 });

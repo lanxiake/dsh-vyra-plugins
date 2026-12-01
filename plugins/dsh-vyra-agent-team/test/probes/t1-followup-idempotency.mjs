@@ -99,5 +99,5 @@ await test('t1 followup idempotency', async () => {
       signature,
       evidence: { delivered, control },
     };
-  });
+  }, ['agents', 'sessions', 'llm']);
 });
