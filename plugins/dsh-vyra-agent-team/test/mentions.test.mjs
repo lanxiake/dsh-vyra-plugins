@@ -6,6 +6,7 @@ import {
   RESERVED_NAMES,
   __mentionSpans,
   mentionsEveryone,
+  nameKey,
   nameProblem,
   parseMentions,
   resolveAudience,
@@ -228,8 +229,8 @@ test('nameProblem：与其他名字只有大小写不同 = 重名', async t => {
   await t.test('alice 与 Alice', () => {
     assert.match(nameProblem('alice', NAMES), /重名/)
   })
-  await t.test('Alice 自己与自己不算重名', () => {
-    assert.equal(nameProblem('Alice', NAMES), null)
+  await t.test('Alice 自己也算重名：这个 key 已经被占了（宁可让人重试，也不种出两个 Alice）', () => {
+    assert.match(nameProblem('Alice', NAMES), /重名/)
   })
   await t.test('花名册里没有同名时可用', () => {
     assert.equal(nameProblem('Bob', NAMES), null)
@@ -240,9 +241,11 @@ test('nameProblem：与其他名字只有大小写不同 = 重名', async t => {
 })
 
 test('nameProblem：中文名与带空格的名字是合法的', () => {
-  assert.equal(nameProblem('小 王', NAMES), null)
+  assert.equal(nameProblem('小 王'), null)
   assert.equal(nameProblem('后端'), null)
   assert.equal(nameProblem('小 王', []), null)
+  // 主名册里有 `小 王`，同一个 key 再报一次就是重名。
+  assert.match(nameProblem('小 王', NAMES), /重名/)
 })
 
 test('nameProblem：长度上限防止一个名字吃掉半条消息', () => {
@@ -250,18 +253,58 @@ test('nameProblem：长度上限防止一个名字吃掉半条消息', () => {
   assert.equal(nameProblem('x'.repeat(MAX_NAME_LENGTH), []), null)
 })
 
-test('nameProblem：全角空格（U+3000）按半角空格看待，不悄悄变成另一个名字', () => {
-  // 半角空格的名字合法（`小 王`），全角空格只是同一空格的另一种输入法写法。
-  // 实现把它折叠成一个空格（而不是删掉），所以 `小　王` 就是 `小 王` 本身——
-  // 放进花名册不报错，也不算"重名"：它跟花名册里那个是同一个名字。
-  assert.equal(nameProblem('小 王'), null)
-  assert.equal(nameProblem('小\u3000王'), null)
-  assert.equal(nameProblem('小\u3000王', ['小 王']), null)
-  assert.equal(nameProblem('小 王', ['小\u3000王']), null)
-  // 折叠成一个空格而不是删空格：`小王` 是另一个人，不能被当成重名。
-  assert.equal(nameProblem('小王', ['小 王']), null, '删掉空格才是错的：那是另一个人')
-  // 折叠服软的是空格，不是大小写：字母仍按大小写不敏感判重名。
-  assert.match(nameProblem('Back End', ['back end']), /重名/)
+test('nameProblem：空格写法不同但解析成同一个 Agent 的名字，必须报重名', async t => {
+  // 解析时 `小王` / `小 王` / `小　王` 落到同一个 Agent（见 nameKey）：@ 谁都会被
+  // 折成同一个 key，谁被叫到取决于花名册顺序——所以三者两两不可共存。
+  const pairs = [
+    ['小王 vs 小 王', '小王', ['小 王']],
+    ['小 王 vs 小王', '小 王', ['小王']],
+    ['小　王 vs 小 王（全角空格）', '小\u3000王', ['小 王']],
+    ['小 王 vs 小　王（全角空格）', '小 王', ['小\u3000王']],
+    ['小　王 vs 小王', '小\u3000王', ['小王']],
+    ['Back End vs backend（大小写 + 空格）', 'Back End', ['backend']],
+  ]
+  for (const [label, name, roster] of pairs) {
+    await t.test(label, () => {
+      assert.match(nameProblem(name, roster), /重名/)
+    })
+  }
+})
+
+test('nameProblem：不能过度折叠——只差空格的更长名字是另一个人', async t => {
+  assert.equal(nameProblem('小 王', ['小王丰']), null)
+  assert.equal(nameProblem('小王丰', ['小 王']), null)
+  assert.equal(nameProblem('小王', ['王']), null)
+  assert.equal(nameProblem('Bob', ['Bobby']), null)
+})
+
+test('nameProblem：已被占用的 key，连原拼写也不算“可用”（反例是重名，代价只是一次重试）', async t => {
+  // 花名册里 `小 王` 与 `小　王` 归一化后是同一个字符串，无法区分是谁占着这个 key，
+  // 所以一律按"已占用"回答。宁可让人换个名字，也不种出两个共用同一个 @ 的 Agent。
+  for (const [label, name, roster] of [
+    ['Alice 在 [Alice]', 'Alice', ['Alice']],
+    ['小 王 在 [小 王]', '小 王', ['小 王']],
+    ['小　王 在 [小 王]', '小\u3000王', ['小 王']],
+  ]) {
+    await t.test(label, () => {
+      assert.match(nameProblem(name, roster), /重名/)
+    })
+  }
+})
+
+test('nameProblem：花名册同拼写 + 折叠重名并存时，仍报重名（不能提前放行）', () => {
+  assert.match(nameProblem('小 王', ['小 王', '小王']), /重名/)
+  assert.match(nameProblem('小王', ['小王', '小 王']), /重名/)
+})
+
+test('nameKey：解析与校验共用的唯一标识，空格大小写与全角都折叠', () => {
+  assert.equal(nameKey('小王'), nameKey('小 王'))
+  assert.equal(nameKey('小 王'), nameKey('小\u3000王'))
+  assert.equal(nameKey('Alice'), nameKey('alice'))
+  assert.equal(nameKey(' Alice '), nameKey('alice'))
+  assert.notEqual(nameKey('小王'), nameKey('小王丰'))
+  assert.equal(nameKey(''), null)
+  assert.equal(nameKey('x'.repeat(MAX_NAME_LENGTH + 1)), null)
 })
 
 test('花名册里长度超过上限的名字不被解析（绕过 nameProblem 也挡得住）', () => {
@@ -274,6 +317,25 @@ test('花名册里的全角空格名按半角匹配，返回花名册的写法',
   // 匹配时折叠空格，返回的是花名册里那个名字——调用方据此找 Agent，不能拿到正文的拼写。
   assert.deepEqual(parseMentions('@小 王 去改接口', ['小\u3000王']), ['小 王'])
   assert.deepEqual(parseMentions('@小\u3000王 去改接口', ['小 王']), ['小 王'])
+})
+
+test('花名册里折叠后同 key 的两个名字只留第一个（nameProblem 本该拦住它们）', () => {
+  // 这是"绕过校验直接塞花名册"时的降级行为：不抛错，第一个持有该 key 的留下。
+  assert.deepEqual(parseMentions('@小 王 去改接口', ['小 王', '小王']), ['小 王'])
+  assert.deepEqual(parseMentions('@小王 去改接口', ['小王', '小 王']), ['小王'])
+})
+
+test('一致性：nameProblem 说"能用"的两个名字，解析时不会落到同一个 Agent', () => {
+  const spellings = ['小王', '小 王', '小\u3000王', '小王丰', '王', 'Alice', 'alice', '小　王 ']
+  for (const a of spellings) {
+    for (const b of spellings) {
+      if (a === b) continue
+      const allowed = nameProblem(a, [b]) === null
+      if (!allowed) continue
+      // a 与 b 不能是同一个 key，否则"都能通过校验却叫到同一个人"的缺陷又回来了。
+      assert.notEqual(nameKey(a), nameKey(b), `${JSON.stringify(a)} 与 ${JSON.stringify(b)} 校验通过却是同一个 Agent`)
+    }
+  }
 })
 
 test('RESERVED_NAMES 是可测试的集合', () => {

@@ -79,6 +79,23 @@ const SPACES = /[^\S\n\r]+/g
 const normalizeName = text => String(text ?? '').trim().replace(SPACES, ' ')
 
 /**
+ * The key two names are the same agent under, or null when nothing may take this name.
+ *
+ * This is the ONE place name identity is decided. The parser groups a roster by it and
+ * `nameProblem` refuses a name that collides on it, so "may this name exist?" and "which
+ * agent does @X reach?" can never drift apart. It folds in the other direction too:
+ * `小王` and `小 王` key to the same agent, because "@小 王" would otherwise reach the
+ * same reading as "@小王" and whoever the roster happens to list first would answer.
+ * @param {unknown} text
+ * @returns {string | null}  lowercased, fold-space, space-free key; `null` if unusable
+ */
+export function nameKey(text) {
+  const name = normalizeName(text)
+  if (name === '' || name.length > MAX_NAME_LENGTH || /[@`\r\n]/.test(name)) return null
+  return name.toLowerCase().replace(/ /g, '')
+}
+
+/**
  * Fenced code (closed, or running to the end of the text), inline code, and Markdown
  * links with an optional title. Every character one of these matches is literal text.
  */
@@ -87,11 +104,9 @@ const LITERAL = /```[\s\S]*?(?:```|$)|`[^`\n]*`|\[[^\]\n]*\]\([^)\s]*(?:\s+(?:"[
 /**
  * The names a message may call, longest first.
  *
- * Names are trimmed (full-width spaces folded, see `SPACES`); blank entries, names
- * unusable as an `@` target (`@`, backtick, line break) and names longer than
- * `MAX_NAME_LENGTH` are dropped — a roster that skipped `nameProblem` still cannot get
- * an over-long name matched. Repeats collapse case-insensitively, so a sloppy roster
- * still parses sanely instead of throwing.
+ * A roster that skipped `nameProblem` still cannot get a blank, over-long or unusable
+ * name matched, and names that key to the same agent (see `nameKey`) collapse to the
+ * first one listed — a sloppy roster parses sanely instead of throwing.
  * @param {Iterable<unknown>} names
  * @returns {{ name: string, lower: string, length: number }[]}
  */
@@ -99,12 +114,11 @@ function callableNames(names) {
   const seen = new Set()
   const callable = []
   for (const candidate of names ?? []) {
+    const key = nameKey(candidate)
+    if (key === null || seen.has(key)) continue
+    seen.add(key)
     const name = normalizeName(candidate)
-    if (name === '' || name.length > MAX_NAME_LENGTH || /[@`\r\n]/.test(name)) continue
-    const lower = name.toLowerCase()
-    if (seen.has(lower)) continue
-    seen.add(lower)
-    callable.push({ name, lower, length: name.length })
+    callable.push({ name, lower: name.toLowerCase(), length: name.length })
   }
   return callable.sort((a, b) => b.length - a.length)
 }
@@ -236,13 +250,15 @@ export function resolveAudience(text, names) {
 /**
  * Why `name` cannot be an agent name, or `null` when it can.
  *
- * `roster` holds the names already taken. Because matching is case-insensitive,
- * `alice` next to `Alice` would ring the same agent — whichever the roster spells
- * first — so a name that differs from a taken one only by case or surrounding spaces
- * is a duplicate. The same spelling is the roster's own name and is not a problem.
+ * `roster` holds the names already taken. Names are compared by `nameKey` — the same key
+ * the parser groups the roster by — so no name can pass this check and then be reachable
+ * as the same agent as another one. Any name sharing a key with a taken name is refused
+ * (`小王` vs `小 王`, `Alice` vs `alice`, `小　王` vs `小 王`), reported as the roster's
+ * spelling. That includes re-submitting a name the roster already holds, because the
+ * roster's spellings of one key normalize to the same string and cannot be told apart.
  * @param {unknown} name
  * @param {Iterable<unknown>} [roster]  names already in use
- * @returns {string | null}  a sentence the user can act on, or `null` when the name is fine
+ * @returns {string | null}  a sentence the user can act on, or `null` when the name is free
  */
 export function nameProblem(name, roster = []) {
   const candidate = normalizeName(name)
@@ -253,10 +269,19 @@ export function nameProblem(name, roster = []) {
   }
   if (/[@`\r\n]/.test(candidate)) return '名字里不能有 @、反引号或换行，会让 @ 提及解析错'
   if (candidate.length > MAX_NAME_LENGTH) return `名字最长 ${MAX_NAME_LENGTH} 个字符`
+  const key = nameKey(candidate)
+  // The parser groups the roster by `nameKey`, so two names are the same agent exactly
+  // when their keys match — that is the duplicate test, and it is why this uses the same
+  // key the parser uses: "may this name exist?" and "@X reaches whom?" cannot drift.
+  //
+  // There is exactly ONE spelling of a key a roster can hold without ambiguity, and the
+  // roster has no way to record which of its own entries it was: `小 王` and `小　王`
+  // normalize to the very same string, so re-submitting the roster's name is
+  // indistinguishable from re-submitting a different spelling of it. The safe reading is
+  // to report it: a false "重名" on a name the roster already holds costs a retry, while
+  // a missed one plants two agents behind one @.
   const taken = (roster ?? []).map(entry => normalizeName(entry))
-  const same = taken.find(entry => entry === candidate)
-  if (same !== undefined) return null
-  const clash = taken.find(entry => entry !== '' && entry.toLowerCase() === lower)
-  if (clash !== undefined) return `与已有名字 "${clash}" 重名（忽略大小写）`
+  const holder = taken.find(text => nameKey(text) === key)
+  if (holder !== undefined) return `与已有名字 "${holder}" 重名（空格与大小写不敏感）`
   return null
 }
