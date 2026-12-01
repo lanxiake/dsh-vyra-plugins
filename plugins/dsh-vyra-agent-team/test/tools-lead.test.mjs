@@ -350,6 +350,12 @@ describe('★ team_delegate：回执含 work 编号与「不要等待或轮询�
         assert.equal(result.workRef, `#${works[0].id}`)
         assert.equal(works[0].from, LEAD, '工作编号的派活人就是 Lead')
 
+        // ★ 空着的成员：**同一轮就派出去**（审查 M-7：`delivered` 必须有用例钉住。
+        //   没有这条断言，把 `delivered: dispatched?.ok === true` 改成恒真也全绿）。
+        assert.equal(result.queued, false, '没排队')
+        assert.equal(result.delivered, true, '★ 调度器同一轮就投出去了')
+        assert.equal(result.dispatchReason, 'delivered')
+
         // 活真的派了出去：任务进 in_progress、work running、投递了一封。
         const tasks = await tasksOf(root, ALICE)
         assert.equal(tasks.length, 1)
@@ -363,16 +369,33 @@ describe('★ team_delegate：回执含 work 编号与「不要等待或轮询�
     }
   })
 
-  test('目标忙（已有一条在跑的活）→ 拒绝成环并说明为什么（引擎的既有约束，见报告）', { timeout: TIMEOUT_MS }, async () => {
-    // ## 这条用例钉的是**边界**，不是"排队成功"
+  test('★ 调度器派不出去（halted / 未接线）→ delivered:false，且 message 说清"还没投出去"', { timeout: TIMEOUT_MS }, async () => {
+    // 审查 M-7：**"投递是否成功"没有任何用例钉住**。这条补上：用一个"什么都派不出去"的
+    // 调度器，断言 `delivered:false` + 回执里说明原因 —— 而不是悄悄地说"已派出"。
+    const { root, db } = await makeTeam({ members: ['Alice'], linkSessions: true })
+    try {
+      const { rt } = makeRt({ root, db })
+      rt.scheduler = { dispatchTo: async () => ({ ok: false, reason: 'blocked', detail: '对端正忙' }) }
+      const { result } = await call(leadTools(rt), 'team_delegate', { to: 'Alice', goal: '改接口' })
+      assert.equal(result.ok, true, JSON.stringify(result))
+      assert.equal(result.queued, false, '活已经建好（work 在账上）')
+      assert.equal(result.delivered, false, '★ 没投出去就是 false')
+      assert.equal(result.dispatchReason, 'blocked')
+      assert.match(result.message, /还没投出去/, '★ 回执必须说清"还没投出去"（不能悄悄说已派出）')
+      assert.match(result.message, /blocked/, '把原因原样带给模型')
+      assert.equal(db.__countRows('work'), 1, 'work 仍然在账上（等下一次 status 边）')
+    } finally {
+      db.close()
+    }
+  })
+
+  test('★ 目标忙（已有一条在跑的活）→ 排队，不建第二条 work（审查裁决 1 / M-1）', { timeout: TIMEOUT_MS }, async () => {
+    // ## 现在的行为（fix round 1 改写）
     //
-    // 任务书把"回排队了"写在那五条里，但引擎的判环让"同一成员第二单"在 P0 **走不到排队分支**：
-    // 派给 Alice 的那一刻，她名下那条任务的 `dispatchedBy` 就是 Lead，而
-    // `wouldCycle(team, ALICE, LEAD)` 的起点正是"Alice 名下那条活"—— 撞上 Lead → 环。
-    //
-    // 所以这里的期望是**如实拒绝**：`code: 'cycle'`，人话说明"换一个人派"，并且
-    // **一个字节都不落盘**（不建 work、不建任务）。隐藏它（假装排队、实际锁内被拦）
-    // 会让回执撒谎。真正的"忙 → 排队"路径在 `group.js` 的 `postToGroup`（Task 15 覆盖）。
+    // 第一版把这条写成"拒绝成 cycle"，理由写的是"引擎让同一成员第二单必然成环"。**那是错的**：
+    // 真正的问题是工具层的**镜像**把论元取反了（`wouldCycle(目标, 我)` 让"接活人"当成命中的
+    // "我"）。修法是**判忙先于判环**（`lead.js` 的 ③/④）：目标忙 → 只落任务、不建 work，
+    // 根本不去问环。这就是规格 §7 / Task 15"排队不跳过"的意图。
     const { root, db } = await makeTeam({ members: ['Alice', 'Bob'], linkSessions: true })
     try {
       const agents = fakeAgents()
@@ -387,17 +410,20 @@ describe('★ team_delegate：回执含 work 编号与「不要等待或轮询�
         assert.equal(first.result.delivered, true)
 
         const second = await call(defs, 'team_delegate', { to: 'Alice', goal: '第二件事' })
-        assert.equal(second.result.ok, false, JSON.stringify(second.result))
-        assert.equal(second.result.code, 'cycle', '★ 拒绝的原因是环（引擎约束），不是"忙"')
-        assert.match(second.result.message, /环/, '要说清为什么')
-        assert.match(second.result.message, /换一个人派/, '要给出下一步')
-        // 不变量 ②：账上仍然只有一条未结算 work，名册里也只有一条任务。
+        assert.equal(second.result.ok, true, `★ 忙 → 排队（不是拒绝）：${JSON.stringify(second.result)}`)
+        assert.equal(second.result.queued, true, '★ 排队')
+        assert.equal(second.result.workId, null, '★ 不建第二条 work（不变量 ②）')
+        assert.match(second.result.workRef, /^#k_/, '编号用任务 id 兜底')
+        assert.match(second.result.message, /排进/, '回执要说清"排进队列了"')
+        // 账上仍然只有一条 work；任务两条（第二条排队）。
         assert.equal((await openWorksTo(db, ALICE)).length, 1, '★ 账上仍然只有一条 work')
-        assert.equal(Object.keys((await onDisk(root)).tasks).length, 1, '★ 没有建出第二条任务')
+        assert.equal(Object.keys((await onDisk(root)).tasks).length, 2, '两条任务（第二条排队）')
+        assert.equal(db.__countRows('work'), 1, '★ 一条 work')
 
-        // 对照组：换一个人（Bob）照常派得出去 —— 拒绝的是"回环"，不是"第二个目标"。
+        // 对照组：换一个人（Bob）照常派得出去（不受"Alice 忙"影响）。
         const other = await call(defs, 'team_delegate', { to: 'Bob', goal: '另一件事' })
         assert.equal(other.result.ok, true, `★ 换一个人能派：${JSON.stringify(other.result)}`)
+        assert.equal(other.result.delivered, true)
       } finally {
         scheduler.dispose()
       }
@@ -477,6 +503,41 @@ describe('★ team_delegate：目标是自己 → 拒绝', () => {
           assert.equal(result.ok, false, `派给自己（${to}）应当被拒`)
           assert.match(result.message, /自己/, '要说清"不能派给自己"')
         }
+        assert.equal(db.__countRows('work'), 0, '一条 work 都不建')
+      } finally {
+        scheduler.dispose()
+      }
+    } finally {
+      db.close()
+    }
+  })
+  test('★ 锁内的"已离队"闸：目标在两次读之间被移除 → 拒绝且零落盘（审查 M-7 的 M10 锁内那道）', { timeout: TIMEOUT_MS }, async () => {
+    // 工具层读一次名册（锁外判目标），`mutateTeam` 在锁内**再读一次**。两次之间目标被
+    // `remove_member` 删掉时，锁内那道闸是**唯一**能挡住"给一个已离队的人派活"的东西。
+    // 审查实测：把锁内那道禁用 → 22/22 全绿（没有用例覆盖），所以这里用一个"在锁内读之前
+    // 删人"的 `mutateTeam` 包一层，把那道闸真的走到。
+    const { root, db } = await makeTeam({ members: ['Alice'], linkSessions: true })
+    try {
+      const { rt } = makeRt({ root, db })
+      const scheduler = attachScheduler(rt, db, fakeAgents())
+      let injected = false
+      const realMutate = rt.mutateTeam
+      rt.mutateTeam = async (teamId, fn) => realMutate(teamId, async (team) => {
+        // **只在取舍那一刻之前**删人：这就是"读完名册、还没进锁"之间的窗口。
+        if (!injected) {
+          injected = true
+          team.agents[ALICE].status = 'removed'
+        }
+        return fn(team)
+      })
+      try {
+        const { result } = await call(leadTools(rt), 'team_delegate', { to: 'Alice', goal: '偷派一单' })
+        assert.equal(injected, true, '前置：真的注入了"两次读之间删人"')
+        assert.equal(result.ok, false, `★ 锁内闸必须拦住：${JSON.stringify(result)}`)
+        assert.equal(result.code, 'unknown-agent')
+        assert.match(result.message, /离队/, '原因可读')
+        // **零落盘**：没有任务、没有 work。
+        assert.equal(Object.keys((await onDisk(root)).tasks).length, 0, '一条任务都不建')
         assert.equal(db.__countRows('work'), 0, '一条 work 都不建')
       } finally {
         scheduler.dispose()
@@ -699,17 +760,65 @@ describe('★ Review Focus #5：团队被 halt 之后', () => {
         assert.equal(kicked.ok, false)
         assert.equal(kicked.reason, 'halted', `★ 调度器的 halted 闸门：${JSON.stringify(kicked)}`)
 
-        // 已投递的那条能收敛：成员交回结果时走的是 `team_update`（Task 20），
-        // 而 halt 把它的任务标了 `cancelled` —— 终态不会被改写，这条 work 也不会永久卡在
-        // `running` 上等人：`settleWork` 对终态的 work 幂等（第二次结算直接 return）。
+        // ★ work 侧的收敛（fix round 1：审查 M-3 / M-4）。
+        //
+        //   第一版的注释写"work 侧不能由工具层结算"，于是 halt 之后 `onMemberIdle` 与
+        //   `claimTicket` 都在第一行返回、对账永远不再跑 —— 那些 work **永久卡在
+        //   `queued`/`running`**，没有任何终态。现在 `team_halt` 在**同一轮**把它们收成
+        //   `stopped`（判据写死：任务刚被这次 halt 标 cancelled 的 + 账上还在 `waiting` 的）。
         const halted = await onDisk(root)
         assert.equal(halted.tasks[tasks[0].id].status, 'cancelled', '★ halt 把在跑的那条也标成 cancelled')
-        await db.settleWork(openBefore[0].id, { status: 'done', summary: '收敛' })
+        assert.equal(stopped.result.worksStopped >= 1, true, '★ halt 收掉了那条在跑的 work')
         const settled = await db.getWork(openBefore[0].id)
-        assert.equal(settled.status, 'done', '★ 那条 work 能收敛到终态（不是永久 running）')
+        assert.equal(settled.status, 'stopped', '★ 那条 work 已经有终态（不是永久 running）')
+        assert.match(String(settled.summary ?? ''), /停止/, '结算说明写清原因')
       } finally {
         scheduler.dispose()
       }
+    } finally {
+      db.close()
+    }
+  })
+
+  test('★ 收敛对照：halt 那一刻刚建好 work 的任务（M-4）与 waiting 的 work（M-3）都会进终态', { timeout: TIMEOUT_MS }, async () => {
+    // 三个场景里有两个（M-3 waiting、M-4 halt 时刚 createWork）**永远收不到**：
+    // 对账在 `onMemberIdle` 里跑，而 halted 之后它第一行就返回。这条用例直接把那两个
+    // 形状摆出来，断言 halt 把它们收成 `stopped`，而不是留在 `queued`/`waiting`。
+    const { root, db } = await makeTeam({ members: ['Alice'], linkSessions: true })
+    try {
+      // ① M-4：一条刚建好 work 的 pending 任务（模拟 halt 与 createWork 撞在同一刻）。
+      await mutateTeam(root, TEAM, (team) => {
+        assert.equal(__addTask(team, { id: 'k_000000c1', subject: '刚建的', assignee: ALICE }).ok, true)
+      })
+      const freshWork = await db.createWork({ teamId: TEAM, kind: 'delegation', from: LEAD, to: ALICE, priority: 0, payload: { text: '刚建的' } })
+      await mutateTeam(root, TEAM, (team) => { team.tasks.k_000000c1.outgoing = { workId: freshWork } })
+
+      // ② M-3：一个在 `waiting` 的 work（它的任务仍然 pending）。
+      await mutateTeam(root, TEAM, (team) => {
+        assert.equal(__addTask(team, { id: 'k_000000c2', subject: '等着的', assignee: ALICE }).ok, true)
+      })
+      const waitingWork = await db.createWork({ teamId: TEAM, kind: 'delegation', from: LEAD, to: ALICE, priority: 0, payload: { text: '等着的' } })
+      await mutateTeam(root, TEAM, (team) => { team.tasks.k_000000c2.outgoing = { workId: waitingWork } })
+      // 把它推到 waiting（`yieldWork` 只改状态，`waiting` 是合法目标态之一）。
+      await db.yieldWork(waitingWork, 'waiting')
+      assert.equal((await db.getWork(waitingWork)).status, 'waiting', '前置：真的在 waiting')
+
+      const { rt } = makeRt({ root, db })
+      const { result } = await call(leadTools(rt), 'team_halt', { reason: '收工' })
+      assert.equal(result.ok, true, JSON.stringify(result))
+
+      const a = await db.getWork(freshWork)
+      const b = await db.getWork(waitingWork)
+      assert.equal(a.status, 'stopped', `★ M-4：halt 那一刻刚建的 work 进了终态（实际 ${a.status}）`)
+      assert.equal(b.status, 'stopped', `★ M-3：waiting 的 work 进了终态（实际 ${b.status}）`)
+      // 任务侧仍然按"未完成 → cancelled"处理（不会因为 work 被收就留下来）。
+      const team = await onDisk(root)
+      assert.equal(team.tasks.k_000000c1.status, 'cancelled')
+      assert.equal(team.tasks.k_000000c2.status, 'cancelled')
+      // 幂等：再 halt 一次不会报错，也不会把已 stopped 的改成别的。
+      const again = await call(leadTools(rt), 'team_halt', {})
+      assert.equal(again.result.ok, true)
+      assert.equal((await db.getWork(freshWork)).status, 'stopped')
     } finally {
       db.close()
     }

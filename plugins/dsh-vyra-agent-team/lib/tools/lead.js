@@ -115,6 +115,12 @@ export const STATUS_TASK_TITLE_CHARS = 80
 /** 任务状态集合（与 `constants.js` 的 `TASK_STATUS` 顺序一致，写成本模块自己的常量免得跨层）。 */
 const TASK_STATUSES = Object.freeze(['pending', 'claimed', 'in_progress', 'completed', 'failed', 'cancelled'])
 
+/** work 的终态（`constants.js` 的 `TERMINAL_WORK_STATUS`；本地常量，免得跨层）。 */
+const TERMINAL_WORK_STATUS = new Set(['done', 'failed', 'stopped'])
+
+/** "任务还开着"的三个状态（`group.js` 的 `OPEN_TASK_STATUS`：**含 `pending`**）。 */
+const OPEN_TASK_STATUS = new Set(['pending', 'claimed', 'in_progress'])
+
 /**
  * 把一个工具的结果渲染成宿主能显示的一段文本。
  *
@@ -506,48 +512,48 @@ function teamDelegateTool(rt) {
         return refusal(LEAD_TOOL_CODE.SELF, '不能把活派给自己：自己那一份直接写在回答里。', { to })
       }
 
-      // ③ 环。**我派给目标会不会绕回去** @= "从目标往上走会不会走回我"。
-      //    判据与调度器同一份（`tasks.js` 的 `wouldCycle`），写法规约见 {@link delegationWouldCycle}
-      //    （论元顺序取镜像 —— 直接问 `wouldCycle(我, 目标)` 会把本条任务与目标名下任何一条
-      //    未完成任务都当成"目标在链上"，于是**每一次派活都被判成环**）。
-      const taskId = freshTaskId(team)
-      if (delegationWouldCycle(team, fromAgentId, target.id)) {
-        return refusal(
-          LEAD_TOOL_CODE.CYCLE,
-          `${nameOrId(team, fromAgentId)} → ${target.name} 会绕成环（${target.name} 已经在等着你的结果）：`
-            + '换一个人派，或者让它把结果写在回答里由你转述。',
-          { to, fromAgentId, toAgentId: target.id },
-        )
-      }
-
+      // ③ **判忙先于判环**（审查 M-1）。理由：环判定问的是"目标的那条链上有没有我"，
+      //    而对一个**已经有一条我派的活**的成员，那条链本来就含我；把它判成 `cycle` 会让
+      //    "给同一个人再派一件"永远失败，而规格 §7 / Task 15 的意图是**排队**。
+      //    所以顺序是：先看它忙不忙 → 忙就**只落任务、不建 work**（排队，下一轮闲置边补）；
+      //    不忙才问环。
+      //
+      //    判据用 {@link workHolds} 的口径（`pending` 也算占），不是
+      //    `listOpenWorks.some(to)`：后者把 `waiting` 等一切非终态都算忙，与群逻辑不一致。
       const ledger = await ledgerOrRefuse(rt)
       if (ledger.refusal !== null) return ledger.refusal
       const db = ledger.db
 
-      // ④ 落任务 → （不忙时）建 work + 挂 `outgoing`。
+      // ④ **一次** `mutateTeam`（async 回调）：锁内重判 → 判忙 → 建 work → 落任务 → 挂
+      //    `outgoing`。判忙、建 work、挂指针必须在**同一把团队锁**里：拆开就会留下
+      //    "有可派任务、却没有 work 指着它"的窗口（`scheduler.js` 的 `no-work` 白耗一代；
+      //    并发的 `onMemberIdle` 会抢先补一条 `from:'user'` 的第二条 work）——这正是 Task 15
+      //    明确消灭过的形状（`group.js:1402` 也是这么写的，`mutateTeam` 的回调**可以** async）。
       //
-      //    `mutateTeam(teamId, fn)` 的 `fn` 必须是**同步**的（`state/team.js` 的契约：
-      //    它在写锁内调用、拿到的是内存里的一份副本；`await` 会在锁内让出事件循环，
-      //    "读的是一份、写的是另一份"就变得可能）。所以建 work 在**回调之前**做完，
-      //    回调里只做同步的判与写。
-      //
-      //    ★ **落任务与派单是两次落盘**（比起 group.js 的"一次"多一次写），这是为
-      //    `wouldCycle` 让路，理由见下面 ⑤ 的整段注释。
+      //    ⚠️ **本条任务不写 `dispatchedBy`**：那条边由 `scheduler.js` 的派单事务写
+      //    （Task 13 §G4：唯一写入点），而且它是在锁内**先读名册、再判环、再落盘**的，
+      //    所以"我 → 目标"这条边在判环时还看不见 —— 首派不会撞上自己。
+      const taskId = freshTaskId(team)
       let workId = null
       let gone = null
+      let queued = false
       try {
-        await rt.mutateTeam(teamId, (fresh) => {
+        await rt.mutateTeam(teamId, async (fresh) => {
           const inLock = teamRefusal(fresh)
           if (inLock !== null) {
             gone = refusal(inLock.code, inLock.message, { teamId, to })
-            throw Object.assign(new Error('locked'), { __toolRefusal: inLock })
+            throw Object.assign(new Error('locked'), { __toolRefusal: gone })
           }
           const targetNow = fresh?.agents?.[target.id]
           if (!isRecord(targetNow) || targetNow.status === 'removed') {
             gone = refusal(LEAD_TOOL_CODE.UNKNOWN_AGENT, `成员「${target.name}」在派活之前离队了。`, { teamId, to })
             throw Object.assign(new Error('locked'), { __toolRefusal: gone })
           }
-          if (delegationWouldCycle(fresh, fromAgentId, target.id)) {
+          // ① 忙 → 只落任务（排队）。
+          const open = typeof db.listOpenWorks === 'function' ? await db.listOpenWorks(teamId) : []
+          const busy = open.some((work) => work.to === target.id && workHolds(fresh, work))
+          // ② 不忙才问环（此时"目标名下没有我派的未结束活"，镜像论元不会被自己的边命中）。
+          if (!busy && delegationWouldCycle(fresh, fromAgentId, target.id)) {
             gone = refusal(
               LEAD_TOOL_CODE.CYCLE,
               `${nameOrId(fresh, fromAgentId)} → ${target.name} 会绕成环：换一个人派。`,
@@ -565,35 +571,10 @@ function teamDelegateTool(rt) {
             throw Object.assign(new Error('locked'), { __toolRefusal: gone })
           }
           fresh.tasks[taskId].updatedAt = nowOf(rt)
-        })
-      } catch (error) {
-        if (gone !== null) return gone
-        return refusal(
-          LEAD_TOOL_CODE.WRITE_FAILED,
-          `给「${target.name}」派活时写名册失败：${String(error?.message ?? error)}。`,
-          { teamId, to },
-        )
-      }
-
-      // ⑤ 建 work + 挂 `outgoing` + 写 `dispatchedBy`，**一次**落盘。
-      //
-      //    为什么是第二次落盘（而不是与落任务合成一次）：`scheduler.dispatchTo` 在锁内
-      //    会问 `wouldCycle(team, 派活人, 接活人)`（`scheduler.js:375`，那里是**权威**），
-      //    而从**本条工具**到这个调用，中间没有任何人在名册上加边 —— 于是"我 → 目标"这条边
-      //    只能由 `claimTicket` 自己写。`__addTask` 不收 `dispatchedBy`（它的选项里没有这个
-      //    键），工具也不能在回调里用 await 去挂。所以顺序必须是：
-      //
-      //      ① 落任务（**不带边**）→ ② `dispatchTo`（判环时看不见本条 → 不会撞自己）
-      //      → ③ 派单事务写 `dispatchedBy`（Task 13 §G4：**唯一**的写入点）
-      //
-      //    诊断窗口：① 与 ② 之间有一条"有任务、没边、没 work"的记录。它**不会被派出去**
-      //    （`taskHasWork` 判否 → `no-work`），也**不会参与判环**（没有边）。代价是
-      //    `dispatchTo` 返回之前进程崩掉，会留下一条**没有 work** 的 pending 任务 ——
-      //    它看得见、可以取消，不是一个静默丢掉的东西。
-      const openWorks = typeof db.listOpenWorks === 'function' ? await db.listOpenWorks(teamId) : []
-      const busy = openWorks.some((work) => work.to === target.id)
-      if (!busy) {
-        try {
+          if (busy) {
+            queued = true
+            return
+          }
           workId = await db.createWork({
             teamId,
             kind: 'delegation',
@@ -602,31 +583,30 @@ function teamDelegateTool(rt) {
             priority: 0,
             payload: { text: goal, taskId, by: fromAgentId, origin: 'delegate' },
           })
-        } catch (error) {
-          return refusal(LEAD_TOOL_CODE.WRITE_FAILED, `建 work 失败：${String(error?.message ?? error)}。`, { teamId, to })
+          fresh.tasks[taskId].outgoing = { workId }
+          fresh.tasks[taskId].updatedAt = nowOf(rt)
+        })
+      } catch (error) {
+        if (gone !== null) {
+          if (workId !== null) {
+            try { await db.settleWork(workId, { status: 'stopped', summary: `派活被拒：${gone.code}` }) } catch { /* 交给对账 */ }
+          }
+          return gone
         }
-        try {
-          await rt.mutateTeam(teamId, (fresh) => {
-            const task = fresh?.tasks?.[taskId]
-            if (!isRecord(task)) return
-            task.outgoing = { workId }
-            task.updatedAt = nowOf(rt)
-          })
-        } catch (error) {
-          // 挂不上 `outgoing`：把刚建的 work 结掉，免得它指向一条没有它的任务。
-          try { await db.settleWork(workId, { status: 'stopped', summary: '挂 outgoing 失败' }) } catch { /* 交给对账 */ }
-          return refusal(
-            LEAD_TOOL_CODE.WRITE_FAILED,
-            `给「${target.name}」派活时写名册失败：${String(error?.message ?? error)}。`,
-            { teamId, to },
-          )
+        if (workId !== null) {
+          try { await db.settleWork(workId, { status: 'stopped', summary: '写名册失败' }) } catch { /* 交给对账 */ }
         }
+        return refusal(
+          LEAD_TOOL_CODE.WRITE_FAILED,
+          `给「${target.name}」派活时写名册失败：${String(error?.message ?? error)}。`,
+          { teamId, to },
+        )
       }
 
       const taskRef = taskId
-      // ⑤ 排队：该成员手上还有一条未结算 work。任务留着，下一轮闲置边（`onMemberIdle`）
-      //    会给它补 work。回执**也要**有工作编号（父会话靠它结算）——没有 work 时用任务 id。
-      if (workId === null) {
+      // ⑤ 排队：任务留着，下一轮闲置边（`onMemberIdle`）会给它补 work。
+      //    回执**也要**有工作编号（父会话靠它找到这条活）—— 没有 work 时用任务 id。
+      if (queued || workId === null) {
         await noteEvent(rt, teamId, { kind: 'dispatch', task: taskRef, work: null, from: fromAgentId, to: target.id, queued: true, text: goal })
         return {
           ok: true,
@@ -636,6 +616,7 @@ function teamDelegateTool(rt) {
           workId: null,
           workRef: `#${taskId}`,
           to: target.name,
+          delivered: false,
           message:
             `${target.name} 手上还有一条没结束的活，这条已经排进它的队列（工作 ${taskRef}）。`
             + '它下一轮结束时会看到；不要等待或轮询。\n'
@@ -697,51 +678,69 @@ function nameOrId(team, agentId) {
 }
 
 /**
+ * 一条 work **是不是真的还占着这个成员** —— `group.js` 的 `workHolds` 的同构实现。
+ *
+ * 判据：名册上有**一条没结束的任务**（`pending` / `claimed` / `in_progress`）指着这条
+ * work，**并且**这条 work 在账上还没结算。
+ *
+ * ⚠️ 这是**第二份**判据（`member.js` 里有同样的一份）：`group.js` 的 `workHolds` 是模块
+ * 私有的，工具层拿不到。两份都配了**一致性探针**（`tools-lead` / `tools-member` 各有
+ * 固定的输入表），任一边改了式子都会变红。
+ *
+ * 为什么不写 `listOpenWorks(teamId).some(work => work.to === 目标)`：那把 `waiting` 等
+ * 一切非终态都算"忙"，于是"任务被取消、work 没结算"会让成员**永久** busy（Task 15 的 I1
+ * 修过同一个坑）。
+ *
+ * @param {object} team 名册
+ * @param {{ id: string, status?: string } | null} work
+ * @returns {boolean}
+ */
+function workHolds(team, work) {
+  if (work === null || work === undefined) return false
+  if (TERMINAL_WORK_STATUS.has(work.status)) return false
+  const tasks = isRecord(team?.tasks) ? team.tasks : {}
+  return Object.values(tasks).some((task) => isRecord(task)
+    && OPEN_TASK_STATUS.has(task.status)
+    && isRecord(task.outgoing)
+    && task.outgoing.workId === work.id)
+}
+
+/**
  * 环的**前置**检查：从**接活人**出发，会不会绕回**派活人**。
  *
- * ## 为什么不能直接用 `wouldCycle(team, from, to)`
+ * ## `wouldCycle` 到底命中什么（读源码 + 实测，不是猜）
  *
- * `wouldCycle(team, from, to)` 问的是"**从 from 出发**的链上有没有 to"，而且
- * **途中把 `assignee` 与 `dispatchedBy` 都当成命中**（`tasks.js:608-610`）。所以：
+ * `wouldCycle(team, from, to)` 的语义是"**从 `from` 出发**的链上有没有 `to`"；`from` 的起点
+ * 包含"from 名下的任务"与"from 派出去的任务"，而**途中把 `assignee` 与 `dispatchedBy`
+ * 都当成命中 `to`**（`tasks.js`）。也就是说命中的对象**是 `to`**，不是 `from`。
  *
- * - 拿"派活人 → 目标"这条**刚落的**任务去问，它会撞上自己 → **每一次派活都被判成环**。
- * - 把这条任务排除掉也**不够**：只要目标名下**还有任何一条**未取消的任务（比如它正在跑的
- *   那一条），那一跳的 `assignee === 目标` 又会命中目标 → **第二次派活仍然被判成环**。
+ * 所以直接问 `wouldCycle(我, 目标)` 有三个问题（实测，见 `test/tools-lead.test.mjs` 的
+ * "权威判据与工具层镜像"那一组）：
  *
- * ## 真正要问的问题是它的镜像
+ * 1. "我 → 目标"这条**已经存在的边**（目标名下那条活的 `dispatchedBy` 就是我）它的
+ *    `assignee` 恰好等于目标 → 一撞就中 → **给同一个人派第二单恒判环**。
+ * 2. 因此"忙 → 排队"分支永远走不到。
  *
- * "我派给目标会不会绕回去" ≡ "**从目标往上走**，会不会走回我"。所以这里把 `wouldCycle`
- * **换一对论元**：`wouldCycle(team, 目标, 我)` —— 起点是目标自己那条链（它名下的 +
- * 它派出去的），问"我"在不在上面。这才是固定点：
+ * ## 这里问的是它的镜像
  *
- * - Lead→Alice 之后，Alice 再去问"派回 Lead"→ `wouldCycle(team, ALICE, LEAD)` = `true` ✓
- * - Lead 派给 Alice、Alice 手上已经有一条在跑 → `wouldCycle(team, ALICE, LEAD)` 问的是
- *   "Lead 在不在 Alice 的链上"，与"Alice 名下有几条任务"无关 ✓
+ * "我派给目标会不会绕回去" ≡ "**从目标往上走**，会不会走回我"：
+ * `wouldCycle(team, 目标, 我)`。它只在"目标那条链上真的出现了我"时才为真。
  *
- * **本任务不在名册里加边**（落任务时不写 `dispatchedBy`，那条边由 `scheduler.js` 的派单
- * 事务写 —— Task 13 §G4：那是唯一写入点），所以这里只需要问"已经存在"的边，
- * 不需要排除本条任务。
+ * ## 调用前提（**由调用方保证**，本函数不重判）
  *
- * 锁内的**权威**判定仍在 `scheduler.js:375`（`wouldCycle(team, byAgentId, agentId)`）；
- * 本函数是"早一点、给人话"的前置版，用的是同一个 `wouldCycle`，不是第二套判据。
+ * 只在**目标不忙**时调用（`team_delegate` 先判 `workHolds`，不忙才问环）。目标名下没有
+ * 我派的未结束活时，它的链上不会有"我"；真的绕回（Alice 派给 Bob 之后 Bob 派回 Alice）
+ * 仍然会被这个镜像拦住 —— 那正是它该拦的形状。
  *
- * ## 这条前置检查的**边界**（必须写清楚，不要把"通过"读成"保证"）
+ * ## 与调度器（权威）的关系
  *
- * `wouldCycle` 读的是**任务表**里的边，而 `lead → 目标` 这条边在派单事务里**可以**已经存在：
- * 派一条活给 Alice 之后，Alice 名下那条任务的 `dispatchedBy` 就是 Lead —— 于是
- * "Lead 再派一件给 Alice"在**任何**包含 `assignee` 命中的实现里都会被判成环
- * （`wouldCycle(team, ALICE, LEAD)` 的起点就是"Alice 名下那条活"，一撞就是 Lead）。
- * 这是引擎层的语义，不是本模块能改的：
- *
- * - 工具层**照实**把这条前置检查的结果交回（`code: 'cycle'`，人话说明"换一个人派"）；
- * - 真正的裁决在调度器锁内；它判环用的是**同一条边**，所以结论一致。
- *
- * 换句话说：**P0 里"已有一单在跑的成员不能再被派第二单"是引擎的既有约束**，
- * 本模块不隐藏它（隐藏它 = 派出去的活被锁内拦下、回执却说"已派出"）。
+ * `scheduler.js:375` 在**它自己读到的、锁内的**名册上问 `wouldCycle(byAgentId, agentId)`；
+ * 那一刻"本单"的 `dispatchedBy` 还没写（`:390` 在判环之后），所以首派不会撞自己。本函数
+ * 是"早一点、给人话"的版本：**同一条边、同一个 `wouldCycle`**，只是换了起点。
  *
  * @param {object} team 名册
  * @param {string} fromAgentId 派活人
- * @param {string} toAgentId 接活人
+ * @param {string} toAgentId 接活人（必须**不忙**才调）
  * @returns {boolean} 会绕成环
  */
 function delegationWouldCycle(team, fromAgentId, toAgentId) {
@@ -982,6 +981,7 @@ function teamHaltTool(rt) {
       const alreadyHalted = found.team.halted === true || found.team.phase === 'halted'
 
       let cancelled = 0
+      const cancelledTaskIds = []
       try {
         await rt.mutateTeam(teamId, (fresh) => {
           fresh.halted = true
@@ -996,9 +996,6 @@ function teamHaltTool(rt) {
           // 改写成"没做"（路由 `opCancelTask` 同裁定）。`attemptId` 一并清空 —— 之后任何拿着
           // 旧令牌的 `team_update` 都会以 `stale` 被拒（Task 20 的 fail-closed）。
           //
-          // **不碰 work**：见模块报告"Review Focus #5 的收敛"；工具层盲结算 work 会让同一封
-          // 信被再投一遍。
-          //
           // **不写 `stopping`**：它在 `lib/**` 里没有任何清回 `false` 的写者（Task 11/14 的裁定）。
           for (const task of Object.values(isRecord(fresh.tasks) ? fresh.tasks : {})) {
             if (!isRecord(task)) continue
@@ -1007,6 +1004,7 @@ function teamHaltTool(rt) {
             task.attemptId = null
             task.updatedAt = nowOf(rt)
             cancelled += 1
+            if (isRecord(task.outgoing) && filled(task.outgoing.workId)) cancelledTaskIds.push(task.outgoing.workId)
           }
         })
       } catch (error) {
@@ -1017,17 +1015,56 @@ function teamHaltTool(rt) {
         )
       }
 
-      await noteEvent(rt, teamId, { kind: 'control', what: 'halt', by: byAgentId, reason: reason === '' ? null : reason, cancelled })
+      // ★ work 侧的收敛（审查 M-3 / M-4 / Review Focus #5 的后半句："已投递的必须能收敛到
+      //   终态"）。任务侧已经在上面收敛了；work 侧**不收敛**的话会留下永久 `queued` /
+      //   `waiting` 的记录 —— 而 halt 之后 `onMemberIdle` 与 `claimTicket` 都在第一行
+      //   返回，对账**永远不会再跑**，没人会替它们收尾。
+      //
+      //   收的是**哪几条**（判据写死，不盲结算）：
+      //     a) 其任务**刚刚被这次 halt 标成 cancelled** 的（M-4：halt 那一刻刚建的 work）；
+      //     b) 账上还在 `waiting` 的（M-3：`waiting` 不在对账的 open 集合里，永远进不了终态）。
+      //
+      //   收了之后如果**又**被 spring 回来（task 回 pending，work 回 queued），那条会在
+      //   下面按 `workHolds` 再收一次 —— 幂等（`settleWork` 对终态是 no-op）。
+      let workConverged = 0
+      const ledger = await ledgerOrRefuse(rt)
+      if (ledger.refusal === null) {
+        const db = ledger.db
+        try {
+          const open = typeof db.listOpenWorks === 'function' ? await db.listOpenWorks(teamId) : []
+          const after = await rt.readTeam(teamId)
+          for (const work of open) {
+            if (!isRecord(work) || !filled(work.id)) continue
+            const targeted = cancelledTaskIds.includes(work.id)
+            const waiting = work.status === 'waiting'
+            // 还有一条**未取消**的任务指着它 → 那条活还有归属，交给正常路径；只收"没人要的"。
+            const stillWanted = workHolds(after, work)
+            if (!targeted && !waiting) continue
+            if (stillWanted && !waiting) continue
+            if (typeof db.settleWork === 'function') {
+              await db.settleWork(work.id, { status: 'stopped', summary: `团队已停止（${reason === '' ? '未给原因' : reason}）` })
+              workConverged += 1
+            }
+          }
+        } catch (error) {
+          // 账本收尾失败不改变 halt 的结果（名册已经是 halted），但要留痕：会有人看见 work 卡着。
+          if (typeof rt.warn === 'function') rt.warn(`agent-team: halt 之后收尾 work 失败（会留在账上）：${String(error?.message ?? error)}`)
+        }
+      }
+
+      await noteEvent(rt, teamId, { kind: 'control', what: 'halt', by: byAgentId, reason: reason === '' ? null : reason, cancelled, works: workConverged })
       return {
         ok: true,
         code: LEAD_TOOL_CODE.OK,
         halted: true,
         alreadyHalted,
         cancelled,
+        worksStopped: workConverged,
         haltReason: reason === '' ? (found.team.haltReason ?? null) : reason,
-        message: alreadyHalted
+        message: (alreadyHalted
           ? `团队已经是停止状态（又确认了一次）；这次把 ${cancelled} 条未完成的任务标成了 cancelled。`
-          : `团队已停止，${cancelled} 条未完成的任务标成了 cancelled。之后不再接受派活。`
+          : `团队已停止，${cancelled} 条未完成的任务标成了 cancelled。之后不再接受派活。`)
+          + (workConverged > 0 ? `另有 ${workConverged} 条 work 收成 stopped（不会有活被永久卡在账上）。` : '')
           + (reason === '' ? '' : `原因：${reason}。`),
       }
     },
