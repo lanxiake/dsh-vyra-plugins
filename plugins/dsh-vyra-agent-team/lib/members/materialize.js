@@ -121,6 +121,10 @@ export const MATERIALIZE_FAILURE = Object.freeze({
   CREATE_FAILED: 'create-failed',
   /** 会话建好了，但写回名册失败。会话已交还宿主。 */
   WRITE_FAILED: 'write-failed',
+  /** `agents.get` 抛错：**没法确认**那条会话还在不在（不等于它不在）。 */
+  LIVE_UNKNOWN: 'live-unknown',
+  /** 物化期间成员被从名册里删除了（不复活它，交还会话）。 */
+  AGENT_REMOVED: 'agent-removed',
 })
 
 /**
@@ -174,9 +178,15 @@ export const denyConflictsDetail = names =>
 /**
  * 旧会话收到的说明（规格 §4.3："在旧会话上留一条 note 说明已按新定义重启"）。
  *
- * **只写本模块确实做到的事**：新会话已经建好、名册已经指向它，因此这条会话不会再被按
- * 名册派活。**不写**"已经停止"—— `stopping` 标记与从可派单集合里摘除是 Task 14 的职责
- * （见模块注释）。措辞与实现必须在同一处决定，所以这句话的每一个从句都对应代码里的一行。
+ * 措辞只包含本模块**确实做到**的事，逐句对应代码：
+ *
+ * - "新会话已经按新定义建好" → 只有 `commit()` 成功之后才会调到这里；
+ * - "名册也已指向它" → 同一次事务写回；
+ * - "这条会话不会再被派新的活" → **前提是派活只看名册**（Task 14 的调度器按名册的
+ *   `sessionId` 派活）。这句话的保证由 Task 14 的派活规则兑现，不是本模块写了 `stopping`
+ *   标记 —— 本模块**不写** `stopping`，也不把旧会话从任何可派单集合里摘除。
+ * - "请到 <新会话> 那边" → 指明去向；若 Task 14 将来做旧会话的 `sessionId` 回滚/转发，
+ *   这句的语义仍成立（两边指向同一条会话），所以它**不依赖**那个未来的实现。
  *
  * @param {string} newSessionId
  * @returns {string}
@@ -280,6 +290,24 @@ export function declaredCapabilityIds(agent) {
 }
 
 /**
+ * 能力 id 的**规范形式**：去重 + 按码位排序。
+ *
+ * 这是能力"同一性"的**唯一**判据：{@link personaHash} 与 {@link needsRematerialize} 都用它。
+ * 早先两者各写一份（hash 用 `normalizedNames`、比较用 `declaredCapabilityIds` 的原序），
+ * 于是名册里记的顺序与声明顺序不同时 `needsRematerialize` 永远为真 —— **每次派活都重建一条
+ * 会话**。同一件事只能有一个真相源，所以这里把它导出，比较与 hash 都从这里取。
+ *
+ * 排序用默认的码位比较而不是 `localeCompare`：后者依赖本机 locale，同一份定义在两台机器上
+ * 会算出两个 hash。
+ * @param {unknown} values
+ * @returns {string[]}
+ */
+export function canonicalCapabilityIds(values) {
+  if (!Array.isArray(values)) return []
+  return [...new Set(values.filter(value => typeof value === 'string' && value !== ''))].sort()
+}
+
+/**
  * 把成员记录翻译成宿主的 `AgentOptions`，并报告被丢弃的字段。
  *
  * 宿主只认 `provider` / `model` / `reasoningEffort` / `maxTokens`。规格 §3.2 的成员记录是
@@ -359,7 +387,7 @@ export function personaHash(agent) {
   const payload = JSON.stringify([
     'agent-team/persona/2',
     typeof agent?.persona === 'string' ? agent.persona : null,
-    normalizedNames(agent?.capabilities),
+    canonicalCapabilityIds(agent?.capabilities),
     normalizedNames(agent?.denyTools),
     [
       options.provider ?? null,
@@ -392,9 +420,11 @@ export function needsRematerialize(agent) {
   if (runtimeSetup === null || typeof runtimeSetup !== 'object') return true
   if (!filled(runtimeSetup.personaHash)) return true
   if (runtimeSetup.personaHash !== personaHash(agent)) return true
-  const recorded = runtimeSetup.capabilityIds
-  if (!Array.isArray(recorded)) return true
-  const declared = declaredCapabilityIds(agent)
+  if (!Array.isArray(runtimeSetup.capabilityIds)) return true
+  // **与 hash 用同一个规范化**（`canonicalCapabilityIds`）：顺序不是定义的一部分。
+  // 这里若用声明原序比较，名册里记的顺序与声明顺序不同时会永远判定需要重建。
+  const recorded = canonicalCapabilityIds(runtimeSetup.capabilityIds)
+  const declared = canonicalCapabilityIds(agent?.capabilities)
   if (recorded.length !== declared.length) return true
   return recorded.some((id, index) => id !== declared[index])
 }
@@ -402,19 +432,15 @@ export function needsRematerialize(agent) {
 /**
  * 这条会话是不是"按旧定义建的"（物化期间成员被编辑过）。
  *
- * 与 {@link needsRematerialize} 分开：`runtimeSetup.personaHash` 记的是**落盘那一刻**的
- * 定义，所以它一定与当前定义一致 —— 此时**不需要**马上重建（用户刚改的定义生效了吗？
- * 没有；会话里跑的还是旧人格）。但这是下一次派活与面板需要知道的事实：面板该提示"这条
- * 会话的人格是改之前的"，调度器可以选择在下一次派活前重建。
+ * 由 {@link materialize} 在**结果**里返回 `raced: true`，并落进 `runtimeSetup.raced`：
+ * 两条出口都是给上层用的（调度器据此决定下次派活前要不要重建、面板据此提示"这条会话的
+ * 人格是改之前的"）。
  *
- * 把它做成判据（让 `needsRematerialize` 为真）会让"编辑一次 → 重建两条会话"：物化期间
- * 的编辑造成一条会话带着 `raced` 落盘，下一次物化又因为定义变了再建一条。所以这里只报告。
- * @param {object} agent
- * @returns {boolean}
+ * **不**让它影响 {@link needsRematerialize}：`runtimeSetup.personaHash` 记的是**落盘那一刻**
+ * 的定义，所以它一定与当前定义一致 —— 此时不需要马上重建，否则"编辑一次"会变成"建两条会话"
+ * （物化期间那条 + 下一次物化那条）。所以 `materialize` 是这件事的出口，而不是
+ * `needsRematerialize`。
  */
-export function wasRaced(agent) {
-  return agent?.runtimeSetup?.raced === true
-}
 
 /**
  * 声明了的能力工具里，哪些被 `denyTools` 明确屏蔽了。
@@ -464,7 +490,27 @@ export function ignoredDenyNames(agent, platform = process.platform) {
   if (denied.length === 0) return []
   const known = new Set()
   for (const id of catalogIds()) for (const name of toolsFor(id, platform)) known.add(name)
-  return denied.filter(name => !known.has(name))
+  // N-8：`denyTools` 里写**能力 id**（`denyTools: ['files']`）在规格 §3.5 的语境里是自然写法
+  // （"屏蔽这一项能力"），不是"名字不存在"。它由 `capabilityDenyIds` 单独处理，这里必须
+  // 排除掉 —— 否则用户写对了的东西会被报成错误。
+  const capabilityIds = new Set(catalogIds())
+  return denied.filter(name => !known.has(name) && !capabilityIds.has(name))
+}
+
+/**
+ * `denyTools` 里写成了**能力 id** 的那些名字（`['files']` 而不是 `['read','write',…]`）。
+ *
+ * 规格 §3.5 的模型是"删行 + deny 兜底"：要屏蔽一项能力，正确做法是从 `capabilities` 里
+ * 删掉它，而不是在 `denyTools` 里写它的 id —— 服务端没有"能力"这个可屏蔽对象，所以按 id
+ * 写**不会生效**。这是用户最容易犯的、且看起来最合理的一次误写，所以要给一条明确的指引，
+ * 而不是把它当成"名字不存在"的错字，也不静默放行。
+ * @param {object} agent
+ * @returns {string[]}
+ */
+export function capabilityDenyIds(agent) {
+  const denied = normalizedNames(agent?.denyTools)
+  const capabilityIds = new Set(catalogIds())
+  return denied.filter(name => capabilityIds.has(name))
 }
 
 /** 目录里的全部能力 id（`toolsFor` 对未知 id 会抛，所以先问目录）。 */
@@ -617,10 +663,19 @@ async function materializeNow(rt, teamId, agentId) {
         reused: true,
         verified: live.verified,
         handle: live.handle,
+        raced: false,
         degraded: [...new Set(degraded)],
         warnings,
         unknownTools: [],
       }
+    }
+    // N-2：`unavailable`（查询失败）与 `absent`（确实不在）是两件事。前者不要静默当作
+    // "会话死了"去重建 —— 重建会丢掉一个可能还活着的会话的上下文，而且用户会莫名其妙。
+    if (live.reason === 'unavailable') {
+      return failed(
+        MATERIALIZE_FAILURE.LIVE_UNKNOWN,
+        `无法确认会话 ${String(agent.sessionId)} 是否还活着：${messageOf(live.error)}`,
+      )
     }
   }
 
@@ -631,7 +686,12 @@ async function materializeNow(rt, teamId, agentId) {
   //    `mutateTeam(team => undefined)` —— 它自己加锁、读、跑形状校验、写回一个字节都没改
   //    的名册，一次调用就把"写得回去吗"答了，且失败时名册不变。
   const probe = await probeWritable(rt, teamId, team, agentId, agent)
-  if (probe.error !== null) return failed(writeFailure(probe.error), messageOf(probe.error), { cause: probe.error })
+  if (probe.error !== null) {
+    const reason = probe.error.code === 'live-unknown' || probe.error.code === 'read-only'
+      ? (probe.error.code === 'read-only' ? MATERIALIZE_FAILURE.READ_ONLY : MATERIALIZE_FAILURE.LIVE_UNKNOWN)
+      : writeFailure(probe.error)
+    return failed(reason, messageOf(probe.error), { cause: probe.error })
+  }
 
   // ⑤ 建会话。setup 里发生的一切由 `outcome` 带回来 —— setup 可能在 await 之后才跑完，
   //    所以在 create resolve 之前不能假设它做过任何事。
@@ -715,7 +775,11 @@ async function materializeNow(rt, teamId, agentId) {
   const written = await commit(rt, { teamId, agentId, agent, sessionId, outcome, prepared })
   if (written.error !== null) {
     await disposeHandle(handle)
-    return failed(writeFailure(written.error), messageOf(written.error), { cause: written.error })
+    // N-6：成员在物化期间被删掉，不是"写坏了" —— 用独立的原因码，且会话已经交还。
+    const reason = written.error.code === 'agent-team/agent-removed'
+      ? MATERIALIZE_FAILURE.AGENT_REMOVED
+      : writeFailure(written.error)
+    return failed(reason, messageOf(written.error), { cause: written.error })
   }
 
   // ⑦ 旧会话那条说明（规格 §4.3）：**落盘成功之后**才发，而且只发给"名册里原来指向、
@@ -731,8 +795,12 @@ async function materializeNow(rt, teamId, agentId) {
         degraded.push(DEGRADED.NOTE_UNDELIVERED)
         warnings.push(`旧会话 ${previous} 的说明没有投出去：${delivered.detail}`)
       }
+    } else if (old.reason === 'unavailable') {
+      // N-2：没查成 ≠ 不在。不发（拿不到投递对象），但要说清是"查不到"而不是"没了"。
+      degraded.push(DEGRADED.NOTE_UNDELIVERED)
+      warnings.push(`旧会话 ${previous} 的说明没有投出去：查询活体注册表失败（${messageOf(old.error)}）`)
     } else {
-      // 旧会话已经不在了（宿主重启过）。没有听众，不发 —— 但这也不是"发失败"。
+      // 旧会话确实不在了（宿主重启过）。没有听众，不发 —— 这不是"发失败"。
       warnings.push(`旧会话 ${previous} 已经不在活体注册表里，按规格 §4.3 不发重启说明。`)
     }
   }
@@ -749,6 +817,9 @@ async function materializeNow(rt, teamId, agentId) {
     reused: false,
     verified: true,
     handle,
+    // N-5：`raced` 是"这条会话是按**旧**定义建的"这一事实，必须有一条真的出口；
+    // 只写进名册、不交回调用方，等于没人知道。两条出口：这里 + `runtimeSetup.raced`。
+    raced: written.raced === true,
     degraded: [...new Set([...degraded, ...(written.transactional ? [] : [DEGRADED.NO_TRANSACTION])])],
     warnings,
     unknownTools: [...(outcome.deny.unknown ?? [])],
@@ -827,6 +898,17 @@ function prepare(agent, platform) {
     warnings.push(`denyTools 里有名字不在能力目录里（本插件无法确认宿主是否真的有它）：${ignored.join(', ')}`)
   }
 
+  // 4b. 把**能力 id** 写进 denyTools：看起来最合理，实际不会生效（服务端没有"能力"这个
+  //     可屏蔽对象）。给出明确指引，而不是当成错字、也不静默放行。
+  const byCapability = capabilityDenyIds(agent)
+  if (byCapability.length > 0) {
+    degraded.push(DEGRADED.IGNORED_DENY)
+    warnings.push(
+      `denyTools 里写的是能力 id（${byCapability.join(', ')}）：要屏蔽一项能力，请从 capabilities 里删掉它`
+      + '（规格 §3.5 的"删行"）；按 id 写不会生效。',
+    )
+  }
+
   // 5. 宿主读不到的字段：丢弃并报告，绝不塞进 agentOptions 假装生效。
   if (dropped.length > 0) {
     degraded.push(DEGRADED.DROPPED_FIELDS)
@@ -843,33 +925,46 @@ function prepare(agent, platform) {
 /**
  * 探一次写权：**优先问，不动盘**。
  *
- * 三级：
+ * 三级（每一级都真的实现，没有空壳分支）：
  *
  *   1. `rt.canWrite(teamId)` —— 装配层给的薄包装（通常就是 `lib/state/lock.js` 的 `isHeld`）。
  *      不写盘、不落任何字节，这是**最便宜**的判法（审查 M-5 要的就是这一条）；
  *   2. `rt.mutateTeam(teamId, () => undefined)` —— 读 + 加锁 + 形状校验 + 写回原样。
  *      一次调用就把"写得回去吗"答了，且失败时名册一个字节都没变；
- *   3. `rt.writeTeam(...)` —— 只有前两者都没有时的退化路径（多付一次原子写）。
+ *   3. 只有 `rt.writeTeam`（老装配）—— 整份写一遍再读回来判，**明确降级**
+ *      （`transactional: false` → 结果里记 `no-transaction`）。
  *
- * 三者失败的语义都是"此刻写不进去"，统一由 `writeFailure` 归到 `read-only` / `write-failed`。
- * @returns {Promise<{ error: object | null, transactional: boolean }>}
+ * @returns {Promise<{ error: object | null, checked: 'can-write'|'mutate'|'write' }>}
+ *   `checked` 记录**哪一级**给出了答案；`'write'` 意味着这一次探针真的写了盘。
  */
-async function probeWritable(rt, teamId) {
-  try {
-    if (typeof rt.canWrite === 'function') {
-      const writable = await rt.canWrite(teamId)
-      if (writable === false) {
-        return { error: codedError('read-only', `本窗口没有写权，拒绝物化团队 ${JSON.stringify(teamId)}`), transactional: true }
-      }
-      return { error: null, transactional: true }
+async function probeWritable(rt, teamId, team, agentId, agent) {
+  if (typeof rt.canWrite === 'function') {
+    let writable
+    try {
+      writable = await rt.canWrite(teamId)
+    } catch (error) {
+      // N-7：`canWrite` 自己抛错 = **没问成**，不是"写不进去"。用独立原因码，
+      // 否则一次锁文件读失败会被报成 write-failed，用户会去查磁盘。
+      return { error: codedError('live-unknown', `无法确认团队 ${JSON.stringify(teamId)} 是否可写：${messageOf(error)}`, { cause: error }), checked: 'can-write' }
     }
-    if (typeof rt.mutateTeam === 'function') {
+    if (writable === false) {
+      return { error: codedError('read-only', `本窗口没有写权，拒绝物化团队 ${JSON.stringify(teamId)}`), checked: 'can-write' }
+    }
+    return { error: null, checked: 'can-write' }
+  }
+  if (typeof rt.mutateTeam === 'function') {
+    try {
       await rt.mutateTeam(teamId, () => undefined)
-      return { error: null, transactional: true }
+      return { error: null, checked: 'mutate' }
+    } catch (error) {
+      return { error, checked: 'mutate' }
     }
-    return { error: null, transactional: false }
+  }
+  try {
+    await rt.writeTeam(teamId, withAgent(team, agentId, agent))
+    return { error: null, checked: 'write' }
   } catch (error) {
-    return { error, transactional: typeof rt.mutateTeam === 'function' }
+    return { error, checked: 'write' }
   }
 }
 
@@ -976,32 +1071,37 @@ function warnLogger(rt) {
 /**
  * 一条会话的活体句柄。
  *
- * 三种答案：
- *   - `agents.get` 在且返回对象 → `{ handle, verified: true }`；
- *   - `agents.get` 在但返回空 / 抛错 → `{ handle: null, verified: true }`（**不能**复用）；
- *   - `agents.get` 不存在 → `{ handle: <只有 id 的壳>, verified: false }`。
+ * 四种答案（N-2：**"查询失败"与"确实不在"必须分开**，否则一次注册表抖动会被说成
+ * "会话已经不在了"，用户会去做一次没必要的重建）：
  *
- * 第三种是**在没有证据的情况下复用**，所以 `verified: false` 会一路带到结果对象上：调度器
- * 可以据此决定要不要先验证一次，面板也能显示"这条会话没被确认"。审查 I-8。
+ *   - `agents.get` 在且返回对象 → `{ handle, verified: true, reason: null }`；
+ *   - `agents.get` 在且返回空 → `{ handle: null, verified: true, reason: 'absent' }`（确实不在）；
+ *   - `agents.get` 抛错 → `{ handle: null, verified: false, reason: 'unavailable', error }`
+ *     （**没查成**，不等于不在）；
+ *   - `agents.get` 不存在 → `{ handle: <只有 id 的壳>, verified: false, reason: 'no-registry' }`。
  *
- * @returns {{ handle: object | null, verified: boolean }}
+ * 后两种都 `verified: false`，但 `reason` 不同：前者应当重试/告警，后者是"宿主这个版本
+ * 没有注册表"。调用方据此决定是重建、还是先确认。
+ *
+ * @returns {{ handle: object | null, verified: boolean, reason: 'live'|'absent'|'unavailable'|'no-registry'|null, error?: object }}
  */
 function liveHandle(rt, sessionId, agentName) {
-  if (!filled(sessionId)) return { handle: null, verified: true }
+  if (!filled(sessionId)) return { handle: null, verified: true, reason: 'absent' }
   const get = rt?.agents?.get
   if (typeof get !== 'function') {
-    return { handle: { agent: { id: sessionId, name: agentName } }, verified: false }
+    return { handle: { agent: { id: sessionId, name: agentName } }, verified: false, reason: 'no-registry' }
   }
   let live
   try {
     live = get(sessionId)
-  } catch {
-    return { handle: null, verified: true }
+  } catch (error) {
+    // N-2：查询失败 ≠ 会话不在。不复用（拿不到证据就不能赌），但原因要分开报。
+    return { handle: null, verified: false, reason: 'unavailable', error }
   }
-  if (live === null || typeof live !== 'object') return { handle: null, verified: true }
+  if (live === null || typeof live !== 'object') return { handle: null, verified: true, reason: 'absent' }
   // §4.5：`agents.get` 与 create 返回的是同一个实例（`AgentRegistry.get` 返回 `entry.agent`），
   // 所以拿它的结果不会丢能力面。
-  return { handle: { agent: live }, verified: true }
+  return { handle: { agent: live }, verified: true, reason: 'live' }
 }
 
 /**
@@ -1030,8 +1130,12 @@ async function disposeHandle(handle) {
  * 给旧会话发一条说明。
  *
  * 走 `followup`（规格 §5.1：note 也是投递）。消息形状与 `createUserMessage` 一致、带新
- * `id`（见 `noteMessage`）；`followup` 是**运行时** `ReactLoopAgent` 的方法，不在 `Agent`
- * 类型上，所以 `typeof` 检查是必需的，不是防御性冗余。
+ * `id`（见 `noteMessage`）。
+ *
+ * **事实更正（fix round 2）**：早先这里的注释写"`followup` 不在 `Agent` 类型上"——**这是错的**。
+ * 宿主 `Agent` 接口就声明了 `followup(message: UserMessage): void`
+ * （`dsh-agent/src/runtime-types.ts:252`，与 `send`/`steer`/`inject` 同组）。`typeof` 检查
+ * 保留，但它防的是"活体注册表交回了一个形状不对的对象"，不是在补一个类型缺口。
  *
  * 不传幂等键：T-1 的结论是幂等键在 API 层不被支持（`followup` 只收一个实参）。
  * @param {object} rt
@@ -1042,7 +1146,7 @@ async function disposeHandle(handle) {
 function deliverNote(rt, live, newSessionId) {
   const target = live?.handle?.agent
   if (typeof target?.followup !== 'function') {
-    return { ok: false, detail: '活体会话上没有 followup（不是运行时的 ReactLoopAgent）' }
+    return { ok: false, detail: '活体会话对象上没有 followup（注册表交回的形状不对）' }
   }
   try {
     target.followup(noteMessage(RESTART_NOTE(newSessionId)))

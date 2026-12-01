@@ -22,6 +22,7 @@ import {
   RESTART_NOTE,
   TOOL_SOURCE,
   agentOptionsOf,
+  canonicalCapabilityIds,
   denyConflictsDetail,
   hasIdentityContent,
   ignoredDenyNames,
@@ -29,7 +30,6 @@ import {
   needsRematerialize,
   noteMessage,
   personaHash,
-  wasRaced,
 } from '../lib/members/materialize.js'
 import { acquire } from '../lib/state/lock.js'
 import { teamPath } from '../lib/state/paths.js'
@@ -334,6 +334,29 @@ test('I-1 agentOptionsOf 只交出宿主认得的四个键，其它丢弃并报�
   assert.deepEqual(agentOptionsOf({}).options, {})
 })
 
+test('N-4 needsRematerialize 与 personaHash 用**同一个**规范化：顺序不同但集合相同 → 不重建', () => {
+  const agent = { persona: '你是后端。', capabilities: ['files', 'web'], denyTools: [] }
+  const hash = personaHash(agent)
+  // 名册里记的顺序与声明顺序不同：同一份定义，不该重建。
+  // （早先 `capabilityIds` 用声明原序比较、hash 用排序后的，这一条会让**每次派活都重建会话**。）
+  for (const recorded of [['files', 'web'], ['web', 'files']]) {
+    const withSetup = { ...agent, runtimeSetup: { personaHash: hash, capabilityIds: recorded } }
+    assert.equal(needsRematerialize(withSetup), false, `capabilityIds=${JSON.stringify(recorded)} 不该触发重建`)
+  }
+  // 集合真的不同 → 必须重建。
+  assert.equal(needsRematerialize({ ...agent, runtimeSetup: { personaHash: hash, capabilityIds: ['files'] } }), true)
+  assert.equal(needsRematerialize({ ...agent, runtimeSetup: { personaHash: hash, capabilityIds: ['files', 'shell'] } }), true)
+})
+
+test('N-4 规范化是唯一真相源：canonicalCapabilityIds 与 personaHash 对顺序/重复的处理一致', () => {
+  // hash 对顺序与重复都不敏感……
+  assert.equal(personaHash({ persona: 'p', capabilities: ['web', 'files'] }), personaHash({ persona: 'p', capabilities: ['files', 'web', 'files'] }))
+  // ……而规范化函数给出的正是那个"与顺序无关"的形式。
+  assert.deepEqual(canonicalCapabilityIds(['web', 'files', 'web']), ['files', 'web'])
+  assert.deepEqual(canonicalCapabilityIds(undefined), [])
+  assert.deepEqual(canonicalCapabilityIds(['a', '', 42]), ['a'])
+})
+
 test('needsRematerialize：runtimeSetup 缺失 / hash 不一致 / capabilityIds 不一致（I-5）都要重建', () => {
   const agent = { persona: '你是后端。', capabilities: ['files'], denyTools: [], model: null }
   const hash = personaHash(agent)
@@ -347,12 +370,12 @@ test('needsRematerialize：runtimeSetup 缺失 / hash 不一致 / capabilityIds 
   assert.equal(needsRematerialize({ ...agent, runtimeSetup: { ...good, capabilityIds: [] } }), true)
   assert.equal(needsRematerialize({ ...agent, runtimeSetup: { ...good, capabilityIds: ['web'] } }), true)
   assert.equal(needsRematerialize({ ...agent, runtimeSetup: { ...good, capabilityIds: undefined } }), true)
-  // 顺序也是判据（capabilityIds 按目录顺序写）。
+  // 顺序**不是**判据（N-4：与 hash 用同一个规范化）：集合相同就不重建。
   assert.equal(needsRematerialize({
     ...agent,
     capabilities: ['files', 'web'],
     runtimeSetup: { personaHash: personaHash({ ...agent, capabilities: ['files', 'web'] }), capabilityIds: ['web', 'files'] },
-  }), true)
+  }), false)
 })
 
 test('M-2 hasIdentityContent：零宽字符不算身份，emoji 算', () => {
@@ -940,10 +963,90 @@ test('M-4 在 create 的 await 期间本成员定义被改：落盘的 hash 必�
   const disk = (await onDisk(root)).agents[MEMBER]
   assert.equal(disk.persona, '用户中途改的人格')
   assert.equal(disk.runtimeSetup.personaHash, personaHash(disk), 'hash 必须按**落盘那一刻**的记录算')
-  assert.equal(disk.runtimeSetup.raced, true, '要让下一次派活知道"这条会话是按旧定义建的"')
-  assert.equal(wasRaced(disk), true)
+  // N-5：`raced` 必须有**真的出口** —— 结果对象上带一个，名册里记一个。
+  assert.equal(result.raced, true, '结果对象必须把"按旧定义建"这件事交回给调用方')
+  assert.equal(disk.runtimeSetup.raced, true, '名册里也要记，面板才看得见')
   // hash 与落盘的定义一致 → 不会为了它再建一条会话（否则"编辑一次 = 两条会话"）。
   assert.equal(needsRematerialize(disk), false)
+})
+
+test('N-8 denyTools 里写能力 id（["files"]）不能被报成"名字不存在"，并给出"改 capabilities"的指引', async () => {
+  const agents = fakeAgents()
+  const { rt, root } = await setupTeam({ agents, agent: { capabilities: ['files'], denyTools: ['files'] } })
+
+  const result = await materialize(rt, TEAM, MEMBER)
+  assert.equal(result.ok, true, JSON.stringify(result))
+  const joined = result.warnings.join('\n')
+  // 用户写对了一半（想屏蔽这项能力），只是地方不对：不能报"名字不存在"。
+  assert.doesNotMatch(joined, /不在能力目录里/, '绝不能把用户写的能力 id 报成错字')
+  assert.match(joined, /请从 capabilities 里删掉它/, '要给出正确写法')
+  assert.equal(result.degraded.includes(DEGRADED.IGNORED_DENY), true, '按 id 写不会生效，必须可见')
+
+  const setup = (await onDisk(root)).agents[MEMBER].runtimeSetup
+  assert.ok((setup.degraded ?? []).includes(DEGRADED.IGNORED_DENY))
+})
+
+test('N-6 成员在物化期间被删除 → agent-removed（不是 write-failed），会话交还', async () => {
+  const agents = fakeAgents()
+  const { rt, root } = await setupTeam({ agents })
+  const original = agents.call.bind(agents)
+  agents.create = async (options) => {
+    const handle = await original(options)
+    await mutateTeam(root, TEAM, (team) => { delete team.agents[MEMBER] })
+    return handle
+  }
+
+  const result = await materialize(rt, TEAM, MEMBER)
+  assert.equal(result.ok, false, JSON.stringify(result))
+  assert.equal(result.reason, MATERIALIZE_FAILURE.AGENT_REMOVED)
+  assert.deepEqual(agents.disposed, [SESSION_1], '成员没了，这条会话就没人认领，必须交还')
+})
+
+test('N-7 canWrite 自身抛错 → live-unknown（不是 write-failed）', async () => {
+  const agents = fakeAgents()
+  const base = await setupTeam({ agents })
+  const rt = { ...base.rt, canWrite: async () => { throw new Error('lock file unreadable') } }
+
+  const result = await materialize(rt, TEAM, MEMBER)
+  assert.equal(result.ok, false, JSON.stringify(result))
+  assert.equal(result.reason, MATERIALIZE_FAILURE.LIVE_UNKNOWN, '没问成 ≠ 写不进去')
+  assert.match(String(result.detail), /lock file unreadable/)
+  assert.equal(agents.calls.length, 0)
+})
+
+test('N-7 canWrite 给了答案时，探写不再真的写盘（只剩落盘那一次 mutateTeam）', async () => {
+  const agents = fakeAgents()
+  const base = await setupTeam({ agents })
+  let asked = 0
+  let mutateCalls = 0
+  const inner = base.rt.mutateTeam
+  const rt = {
+    ...base.rt,
+    canWrite: async () => { asked += 1; return true },
+    mutateTeam: (teamId, fn) => { mutateCalls += 1; return inner(teamId, fn) },
+  }
+
+  const result = await materialize(rt, TEAM, MEMBER)
+  assert.equal(result.ok, true, JSON.stringify(result))
+  assert.equal(asked, 1, '问了一次 canWrite')
+  assert.equal(mutateCalls, 1, '只剩落盘那一次 mutateTeam（探写没有写盘）')
+})
+
+test('N-2 agents.get 抛错 → live-unknown（不是"会话已经不在"，也不静默重建）', async () => {
+  const agents = fakeAgents()
+  const { rt, root } = await setupTeam({ agents })
+  assert.equal((await materialize(rt, TEAM, MEMBER)).ok, true)
+
+  const flaky = {
+    ...rt,
+    agents: { create: agents.create.bind(agents), get: () => { throw new Error('registry unavailable') } },
+  }
+  const result = await materialize(flaky, TEAM, MEMBER)
+  assert.equal(result.ok, false, JSON.stringify(result))
+  assert.equal(result.reason, MATERIALIZE_FAILURE.LIVE_UNKNOWN)
+  assert.match(String(result.detail), /registry unavailable/)
+  assert.equal(agents.calls.length, 1, '查不到 ≠ 不在：不能因此重建一条会话')
+  assert.equal((await onDisk(root)).agents[MEMBER].sessionId, SESSION_1, '名册也不该被动')
 })
 
 // ---------------------------------------------------------------------------
