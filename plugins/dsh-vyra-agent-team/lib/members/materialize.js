@@ -93,6 +93,9 @@ import { createHash, randomUUID } from 'node:crypto'
 import { IDENTITY_SECTION } from '../constants.js'
 import { createKeyedQueue } from '../keyed-queue.js'
 import { applyCapabilities, CAPABILITIES, restrictUnknownTools, toolsFor } from './capabilities.js'
+// Task 21：**按角色**注册团队工具（Lead 4+3 / 成员 3 + 执行层 guard）。
+// 从 `tools/index.js` 进来而不是直接拿 `lead.js` / `member.js`：角色 → 名字表的判据只有一处。
+import { installToolsFor } from '../tools/index.js'
 
 /**
  * 人格段的 `order`（规格 §4.2 写死的那一个）。宿主的系统提示词是**按序拼接**、不存在覆盖
@@ -144,6 +147,8 @@ export const DEGRADED = Object.freeze({
   DROPPED_FIELDS: 'dropped-fields',
   /** 没有 `rt.mutateTeam`，落盘退化成整份 `writeTeam`（跨模块丢写保护消失）。 */
   NO_TRANSACTION: 'no-transaction',
+  /** 团队工具（`team_*`）一个都没装上：会话连上报都做不了（看 `runtimeSetup.tools`）。 */
+  TEAM_TOOLS: 'team-tools',
   /** 旧会话的 note 没发出去（看 `warnings`）。 */
   NOTE_UNDELIVERED: 'note-undelivered',
   /** 复用了一条**没有活体证据**的会话（宿主没有 `agents.get`）。 */
@@ -698,7 +703,7 @@ async function materializeNow(rt, teamId, agentId) {
   const outcome = { persona: agent.persona, capabilityIds: prepared.capabilityIds }
   const workspacePath = typeof rt.workspacePathOf === 'function' ? rt.workspacePathOf(teamId) : undefined
 
-  /** setup 的全部内容：人格段、能力目录、deny。 */
+  /** setup 的全部内容：人格段、能力目录、团队工具、deny。 */
   const compose = agentCtx => {
     outcome.composed = true
     // 人格段：`text` 是函数，每次装配读的是**这一次**的定义（规格 §4.2 / §9.3：
@@ -720,6 +725,18 @@ async function materializeNow(rt, teamId, agentId) {
     outcome.applyOk = applied.ok !== false
     // "有没有定义提供方"与"提供方给了几个定义"是两件事：前者看 `rt`，后者看结果。
     outcome.toolSource = hasDefinitionProvider(rt) ? TOOL_SOURCE.INJECTED : TOOL_SOURCE.NONE
+    // ★ Task 21：**按角色**注册团队工具。Lead 拿 4 个 Lead 工具 + 3 个成员工具；
+    //   成员只拿 3 个（`team_delegate` / `team_halt` / `team_list` 的定义**根本不注册** ——
+    //   这是隔离的第一层，最强的那一层）。执行层 guard 由 `installToolsFor` 在
+    //   `agentCtx.tools.guard` 存在时接上；宿主没给就如实记 `unavailable`。
+    //
+    //   失败**不**中断物化（人格挂上了、成员能干活）：`installToolsFor` 不抛，返回
+    //   `installed:false` + `warnings`，两样都落进 `runtimeSetup.tools` 与结果的 `warnings`。
+    try {
+      outcome.teamTools = installToolsFor(agentCtx, agent?.id === team.leadId ? 'lead' : 'member', rt)
+    } catch (error) {
+      outcome.teamTools = { installed: false, registered: [], deny: [], guard: 'unavailable', warnings: [messageOf(error)] }
+    }
     // deny：遮得住的遮，遮不住的照实记（Task 9 的契约表）。
     const denied = restrictUnknownTools(agentCtx, prepared.denyNames, warnLogger(rt))
     outcome.deny = {
@@ -810,6 +827,9 @@ async function materializeNow(rt, teamId, agentId) {
   if (!outcome.applyOk) {
     warnings.push(`能力工具没有全部落地：${outcome.failedTools.map(entry => entry.name).join(', ')}`)
   }
+  // Task 21：团队工具没装上（或只装上一部分）同样是"工具面比预期小"，必须能看见。
+  for (const message of outcome.teamTools?.warnings ?? []) warnings.push(message)
+  if (outcome.teamTools?.installed === false) degraded.push(DEGRADED.TEAM_TOOLS)
 
   return {
     ok: true,
@@ -1197,6 +1217,15 @@ function runtimeSetupOf(outcome, current, sessionId, raced, preparedDegraded = [
     skippedTools: [...(outcome.skippedTools ?? [])],
     failedTools: [...(outcome.failedTools ?? [])],
     deny: { ...outcome.deny },
+    // ★ Task 21：这个会话的工具面（角色、装了哪几个、guard 接没接上、deny 结果）。
+    //   面板与排查都要它 —— "成员到底有没有 team_delegate" 必须能查，而不是靠猜。
+    ...(isRecord(outcome.teamTools) ? { tools: {
+      role: outcome.teamTools.role,
+      installed: [...(outcome.teamTools.registered ?? [])],
+      deny: [...(outcome.teamTools.deny ?? [])],
+      denyResult: { ...(outcome.teamTools.denyResult ?? {}) },
+      guard: outcome.teamTools.guard,
+    } } : {}),
   }
   // 准备阶段的降级（空能力 / 目录外的 deny / 被丢弃的字段）与会话阶段的降级**必须一起落盘**：
   // 前者是"建会话之前就知道的事实"，不写进 `runtimeSetup` 的话，面板只能看到一个 `ok:true`。
