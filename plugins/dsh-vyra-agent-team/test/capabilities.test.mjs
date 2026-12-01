@@ -11,52 +11,121 @@ import {
 } from '../lib/members/capabilities.js'
 
 /**
- * What the real `agentCtx` offers that this module touches (spec §4.2):
- * `tools.register(def)`, `tools.schemas()`, `tools.restrict({ deny })`.
+ * A stand-in for the Agent's `agentCtx`, modelled on the host's own rules
+ * (`@deepseek-ai/dsh-tools/src/index.ts` in the installed asar):
  *
- * `served` is the set of names `schemas()` reports — the inherited global tools the
- * host would let `restrict` mask. `scoped` holds names that live in the Agent's own
- * scope, which the host refuses to mask: denying one of those throws, exactly as T-4
- * measured (`names unknown global tool …`).
+ *  - `global`  — names the GLOBAL layer serves. `view(scope).restrictableNames` is
+ *                derived from inherited layers only (`:209-213`), so these are exactly
+ *                the names `restrict` accepts.
+ *  - `own`     — names in the Agent's OWN scope (its `tools.register` calls). They are
+ *                visible and they SHADOW a same-named global tool (`:219-225`), but
+ *                `restrict` cannot name them: it fails the whole batch (`:179-183`).
+ *  - `schemas()` — what the scope serves: `own` ∪ (`global` − denied). This is the
+ *                host's `visible`, which is a SUPERSET of `restrictableNames`.
+ *
+ * `restrict` follows `:162-189`, except that an empty `deny` deliberately throws: the
+ * host accepts `deny: []` and appends an empty restriction that admits everything
+ * (`dsh-scope/src/store.ts:226-263`, `admits` at `dsh-tools/src/index.ts:79-85`), so a
+ * plain empty call is invisible to any assertion. Making it loud is what lets a test see
+ * that the empty list was never sent at all.
  */
-function fakeAgentCtx({ served = [], scoped = [] } = {}) {
+function fakeAgentCtx({ global = [], own = [], hideOwnFromSchemas = false, session = undefined } = {}) {
   const registered = []
   const restricted = []
   const restrictedNames = []
-  // The names the host would let `restrict` mask: this is both what `schemas()`
-  // reports and what `restrict` accepts — never one without the other.
-  const servedNames = new Set(served)
+  const globalNames = new Set(global)
+  const ownNames = new Set(own)
+  const denied = new Set()
+  const registeredNames = new Set()
   const ctx = {
+    // The Agent ctx carries the session identity the host resolves a scope by.
+    ...(session === undefined ? {} : { session }),
     tools: {
       register(def) {
         if (def === undefined || typeof def?.name !== 'string' || def.name === '') {
-          throw new TypeError('register: a definition needs a name')
+          throw new TypeError(`register: a definition needs a name`)
         }
+        // The host rejects a malformed definition before it reaches a layer
+        // (`defineTool` always provides `output.render`, `dsh-tools/src/schema.ts:585-595`).
+        if (def.output === undefined || typeof def.output.render !== 'function') {
+          throw new TypeError(`register: ${def.name} needs output.render`)
+        }
+        if (ownNames.has(def.name)) throw new Error(`tool "${def.name}" is already registered in this scope`)
+        registeredNames.add(def.name)
+        ownNames.add(def.name)
         registered.push(def.name)
         return () => {}
       },
       schemas() {
-        return [...servedNames].map(name => ({ name }))
+        const visible = [...globalNames].filter(name => !denied.has(name))
+        // `hideOwnFromSchemas` models a scope that registers without listing (a plugin
+        // registering straight onto the scope); the host's own view would list them.
+        if (!hideOwnFromSchemas) for (const name of ownNames) if (!visible.includes(name)) visible.push(name)
+        return visible.map(name => ({ name }))
+      },
+      // The host's two lookups (`dsh-tools/src/index.ts:239-241`): with a scope, a
+      // scope-local registration shadows the global one; without, the global view.
+      // They read the own scope directly — a scope that hides its registrations from
+      // `schemas()` still answers them, which is the whole point of that case.
+      get(name, scope) {
+        if (scope === undefined) return globalNames.has(name) ? { name, description: 'global' } : undefined
+        if (ownNames.has(name)) return { name, description: 'own' }
+        return globalNames.has(name) && !denied.has(name) ? { name, description: 'global' } : undefined
       },
       restrict(config) {
         const deny = config?.deny
-        if (!Array.isArray(deny) || deny.length === 0) throw new TypeError('restrict: deny must be a non-empty list')
-        const unknown = deny.filter(name => !servedNames.has(name) || scoped.includes(name))
-        if (unknown.length > 0) throw new Error(`names unknown global tool: ${unknown.join(', ')}`)
+        const allow = config?.allow
+        if (deny === undefined && allow === undefined) throw new Error('tools.restrict({}) is a no-op')
+        // The host accepts `deny: []`; this double refuses it on purpose — see above.
+        if (Array.isArray(deny) && deny.length === 0 && allow === undefined) {
+          throw new TypeError('test double: an empty deny list is refused so callers can observe that it was sent')
+        }
+        const named = [...allow ?? [], ...deny ?? []]
+        const unknown = named.filter(name => !globalNames.has(name))
+        if (unknown.length > 0) {
+          // The host's wording (`dsh-tools/src/index.ts:181-183`): "unknown GLOBAL tool",
+          // which is also how a scope-local name is reported.
+          throw new Error(`tools.restrict() names unknown global tool ${unknown.map(n => `"${n}"`).join(', ')}`)
+        }
         restricted.push(config)
-        restrictedNames.push(...deny)
+        for (const name of deny ?? []) {
+          denied.add(name)
+          restrictedNames.push(name)
+        }
         return () => {}
       },
     },
   }
-  return { ctx, registered, restricted, restrictedNames, servedNames }
+  return { ctx, registered, restricted, restrictedNames, globalNames, ownNames, denied }
 }
 
+/** A well-formed definition, as `defineTool` would hand one over. */
+const fakeDefinition = name => ({
+  name,
+  description: `fake ${name}`,
+  parameters: { type: 'object', properties: {} },
+  output: { schema: { type: 'object' }, render: () => [{ type: 'text', text: 'ok' }] },
+  execute: async () => ({}),
+})
+
 /** A `resolveTool` that hands back one definition per requested name. */
-const definitionsFor = names => name => (names.includes(name) ? { name, description: `fake ${name}` } : undefined)
+const definitionsFor = names => name => (names.includes(name) ? fakeDefinition(name) : undefined)
 
 /** Sorted copy, so a case states the set it means and not an ordering accident. */
 const sorted = names => [...names].sort()
+
+/** The `skipped` names of a result, for the cases that only care about identity. */
+const skippedNames = result => result.skipped.map(entry => entry.name)
+
+/** The `failed` entries of a result, keyed by name. */
+const failedBy = result => new Map(result.failed.map(entry => [entry.name, entry]))
+
+/**
+ * The stable reason codes `applyCapabilities` reports. An unlisted code is a contract
+ * break for the caller (Task 10 branches on these), so the constant is the assertion.
+ */
+const SKIP_REASONS = new Set(['already-applied', 'already-registered'])
+const FAIL_REASONS = new Set(['no-definition', 'resolve-failed', 'register-failed'])
 
 // ---------------------------------------------------------------------------
 // The catalog: §3.5's table, one row per capability.
@@ -109,6 +178,8 @@ test('applyCapabilities registers files then web, in the catalog order', () => {
   assert.deepEqual(registered, ['read', 'write', 'edit', 'glob', 'grep', 'web_search', 'web_fetch'])
   assert.deepEqual(result.registered, registered)
   assert.deepEqual(result.skipped, [])
+  assert.deepEqual(result.failed, [])
+  assert.equal(result.ok, true)
 })
 
 test('applyCapabilities registers nothing outside the declared capabilities (no pwsh)', () => {
@@ -158,11 +229,14 @@ test('applyCapabilities is idempotent on the same agentCtx', () => {
   assert.deepEqual(first.registered, firstNames)
   assert.deepEqual(registered, firstNames, 'a second call must not register anything again')
   assert.deepEqual(second.registered, [])
-  assert.deepEqual(sorted(second.skipped.map(entry => entry.name)), sorted(firstNames))
-  for (const entry of second.skipped) assert.equal(typeof entry.reason, 'string')
+  assert.deepEqual(sorted(skippedNames(second)), sorted(firstNames))
+  for (const entry of second.skipped) assert.equal(entry.reason, 'already-applied')
+  // A repeat is not a failure: nothing declared went missing.
+  assert.deepEqual(second.failed, [])
+  assert.equal(second.ok, true)
 })
 
-test('applyCapabilities: a tool with no definition is skipped and the rest still register', () => {
+test('applyCapabilities: a tool with no definition fails and the rest still register', () => {
   const { ctx, registered } = fakeAgentCtx()
   // `grep` has no definition available this time.
   const result = applyCapabilities(ctx, ['files'], {
@@ -171,18 +245,37 @@ test('applyCapabilities: a tool with no definition is skipped and the rest still
 
   assert.deepEqual(registered, ['read', 'write', 'edit', 'glob'])
   assert.deepEqual(result.registered, ['read', 'write', 'edit', 'glob'])
-  assert.deepEqual(result.skipped.map(entry => entry.name), ['grep'])
-  assert.equal(typeof result.skipped[0].reason, 'string')
-  assert.ok(result.skipped[0].reason.length > 0)
+  assert.deepEqual(skippedNames(result), [])
+  assert.deepEqual([...failedBy(result).keys()], ['grep'])
+  assert.equal(failedBy(result).get('grep').reason, 'no-definition')
+  assert.equal(typeof failedBy(result).get('grep').detail, 'string')
+  assert.equal(result.ok, false, 'a declared tool that is missing must be visible to the caller')
 })
 
-test('applyCapabilities: a definition that fails to register is skipped, not fatal', () => {
+test('applyCapabilities: a definition provider that throws is a failure, not a crash', () => {
+  const { ctx, registered } = fakeAgentCtx()
+  const boom = new Error('catalog unavailable')
+  const result = applyCapabilities(ctx, ['files'], {
+    resolveTool(name) {
+      if (name === 'edit') throw boom
+      return fakeDefinition(name)
+    },
+  })
+
+  assert.deepEqual(registered, ['read', 'write', 'glob', 'grep'], 'a throwing lookup does not stop the others')
+  assert.deepEqual([...failedBy(result).keys()], ['edit'])
+  assert.equal(failedBy(result).get('edit').reason, 'resolve-failed')
+  assert.match(failedBy(result).get('edit').detail, /catalog unavailable/)
+  assert.equal(result.ok, false)
+})
+
+test('applyCapabilities: a definition the host refuses is a failure, not a crash', () => {
   const attempts = []
-  // The host refuses a name it already serves: "already registered".
+  // The host refuses a definition without `output.render` (see fakeAgentCtx.register).
   const tools = {
     register(def) {
       attempts.push(def.name)
-      if (def.name === 'edit') throw new Error(`already registered: ${def.name}`)
+      if (def.name === 'edit') throw new Error('register: edit needs output.render')
     },
     schemas: () => [],
     restrict: () => () => {},
@@ -191,9 +284,51 @@ test('applyCapabilities: a definition that fails to register is skipped, not fat
 
   assert.deepEqual(attempts, ['read', 'write', 'edit', 'glob', 'grep'], 'a refused tool does not stop the others')
   assert.deepEqual(result.registered, ['read', 'write', 'glob', 'grep'])
-  assert.equal(result.skipped.length, 1)
-  assert.equal(result.skipped[0].name, 'edit')
-  assert.match(result.skipped[0].reason, /already registered/)
+  assert.deepEqual([...failedBy(result).keys()], ['edit'])
+  assert.equal(failedBy(result).get('edit').reason, 'register-failed')
+  assert.match(failedBy(result).get('edit').detail, /needs output\.render/)
+  assert.equal(result.ok, false)
+})
+
+test('applyCapabilities: a malformed definition from the provider is a register failure', () => {
+  const { ctx } = fakeAgentCtx()
+  const result = applyCapabilities(ctx, ['web'], {
+    resolveTool: name => (name === 'web_search' ? { name } : fakeDefinition(name)),
+  })
+  assert.deepEqual(result.registered, ['web_fetch'])
+  assert.equal(failedBy(result).get('web_search').reason, 'register-failed')
+  assert.equal(result.ok, false)
+})
+
+test('applyCapabilities: a scope that already registered the tool is a skip, not a failure', () => {
+  // `web_fetch` is already registered in the Agent's OWN scope. The host refuses the
+  // duplicate ("already registered in this scope") — that is an already-applied tool,
+  // not a missing one, and the rest of the catalog still lands.
+  const { ctx, registered } = fakeAgentCtx({ own: ['web_fetch'] })
+  const result = applyCapabilities(ctx, ['web'], { resolveTool: definitionsFor(['web_search', 'web_fetch']) })
+
+  assert.deepEqual(registered, ['web_search'], 'only the tool the scope lacks is registered')
+  assert.deepEqual(skippedNames(result), ['web_fetch'])
+  assert.equal(result.skipped[0].reason, 'already-registered')
+  assert.match(result.skipped[0].detail, /already registered in this scope/)
+  assert.deepEqual(result.failed, [])
+  assert.equal(result.ok, true)
+
+  // And a repeat call is a no-op for both tools.
+  const again = applyCapabilities(ctx, ['web'], { resolveTool: definitionsFor(['web_search', 'web_fetch']) })
+  assert.deepEqual(again.registered, [])
+  assert.deepEqual(again.skipped.map(entry => entry.reason), ['already-applied', 'already-applied'])
+  assert.equal(again.ok, true)
+})
+
+test('applyCapabilities: a tool the scope already SERVES is skipped before registering', () => {
+  // A global the scope never registers itself is visible to it; it is served already.
+  const { ctx, registered } = fakeAgentCtx({ global: ['web_fetch'] })
+  const result = applyCapabilities(ctx, ['web'], { resolveTool: definitionsFor(['web_search', 'web_fetch']) })
+
+  assert.deepEqual(registered, ['web_search'])
+  assert.equal(result.skipped[0].reason, 'already-registered')
+  assert.equal(result.ok, true)
 })
 
 test('applyCapabilities refuses an unknown id and registers nothing at all', () => {
@@ -209,39 +344,63 @@ test('applyCapabilities with no ids registers nothing and does not throw', () =>
   const { ctx, registered } = fakeAgentCtx()
   const result = applyCapabilities(ctx, [], { resolveTool: definitionsFor(['read']) })
   assert.deepEqual(registered, [])
-  assert.deepEqual(result, { registered: [], skipped: [] })
+  assert.deepEqual(result, { registered: [], skipped: [], failed: [], ok: true })
 })
 
-test('applyCapabilities without an agentCtx tools service throws', () => {
-  assert.throws(() => applyCapabilities({}, ['files']), /tools/)
+test('applyCapabilities without a tools service reports a distinct error code', () => {
+  const error = (() => {
+    try {
+      applyCapabilities({}, ['files'])
+    } catch (caught) {
+      return caught
+    }
+    return undefined
+  })()
+  assert.ok(error, 'a ctx without tools is a programming error, not a silent no-op')
+  assert.match(error.message, /tools/)
+  assert.equal(error.code, 'no-tools-service')
 })
 
-test('applyCapabilities resolves the team skill directory for the skills capability', () => {
+test('applyCapabilities on a disposed ctx reports its own error code', () => {
+  // A Cordis context whose plugin was disposed has no live `tools` accessor.
+  const disposed = { get tools() { throw new Error('context disposed') } }
+  const error = (() => {
+    try {
+      applyCapabilities(disposed, ['files'])
+    } catch (caught) {
+      return caught
+    }
+    return undefined
+  })()
+  assert.ok(error)
+  assert.equal(error.code, 'context-unavailable')
+  assert.ok(error.cause instanceof Error)
+})
+
+test('applyCapabilities passes the team skill directories to the skill tool factory', () => {
   const asked = []
   const { ctx, registered } = fakeAgentCtx()
   applyCapabilities(ctx, ['skills'], {
     skillDirs: ['C:/data/agent-team/skills'],
     resolveTool(name) {
       asked.push(name)
-      return { name }
+      return options => fakeDefinition(`skill:${JSON.stringify(options)}`)
     },
   })
-  assert.deepEqual(registered, ['skill'])
   assert.deepEqual(asked, ['skill'])
+  assert.deepEqual(registered, ['skill:{"skillDirs":["C:/data/agent-team/skills"]}'])
 })
 
 test('applyCapabilities falls back to options.tools when no resolveTool is given', () => {
   const { ctx, registered } = fakeAgentCtx()
-  const result = applyCapabilities(ctx, ['web'], {
-    tools: [{ name: 'web_search' }],
-  })
+  const result = applyCapabilities(ctx, ['web'], { tools: [fakeDefinition('web_search')] })
   assert.deepEqual(registered, ['web_search'])
-  assert.deepEqual(result.skipped.map(entry => entry.name), ['web_fetch'])
+  assert.deepEqual([...failedBy(result).keys()], ['web_fetch'])
 })
 
 test('applyCapabilities also accepts a plain array of definitions as options.tools', () => {
   const { ctx, registered } = fakeAgentCtx()
-  applyCapabilities(ctx, ['web'], { tools: [{ name: 'web_search' }, { name: 'web_fetch' }] })
+  applyCapabilities(ctx, ['web'], { tools: [fakeDefinition('web_search'), fakeDefinition('web_fetch')] })
   assert.deepEqual(registered, ['web_search', 'web_fetch'])
 })
 
@@ -251,28 +410,47 @@ test('applyCapabilities defaults the platform to process.platform', () => {
   assert.deepEqual(registered, [process.platform === 'win32' ? 'pwsh' : 'bash'])
 })
 
+test('applyCapabilities reports every reason code from its documented set', () => {
+  const { ctx } = fakeAgentCtx({ own: ['todo_write'] })
+  const result = applyCapabilities(ctx, ['todo', 'web', 'files'], {
+    resolveTool(name) {
+      if (name === 'web_fetch') throw new Error('nope')
+      if (name === 'edit' || name === 'grep' || name === 'glob') return { name } // malformed
+      return fakeDefinition(name)
+    },
+  })
+  assert.deepEqual(result.failed.map(entry => entry.name), ['edit', 'glob', 'grep', 'web_fetch'])
+  for (const entry of result.failed) {
+    assert.ok(FAIL_REASONS.has(entry.reason), `unexpected failure reason ${entry.reason}`)
+    assert.equal(typeof entry.detail, 'string')
+    assert.ok(entry.detail.length > 0)
+  }
+  for (const entry of result.skipped) assert.ok(SKIP_REASONS.has(entry.reason), `unexpected skip reason ${entry.reason}`)
+  assert.equal(result.ok, false)
+})
+
 // ---------------------------------------------------------------------------
-// restrictUnknownTools: only names the scope actually serves, one refusal at a time.
+// restrictUnknownTools: only names the host can ACTUALLY mask.
 // ---------------------------------------------------------------------------
 
 test('restrictUnknownTools denies only the names that exist', () => {
-  const { ctx, restricted, restrictedNames } = fakeAgentCtx({ served: ['plugin_manager', 'web_search'] })
+  const { ctx, restricted, restrictedNames } = fakeAgentCtx({ global: ['plugin_manager', 'web_search'] })
   const result = restrictUnknownTools(ctx, ['plugin_manager', 'no_such_tool'])
 
   assert.equal(restricted.length, 1)
   assert.deepEqual(restricted[0].deny, ['plugin_manager'])
   assert.deepEqual(restrictedNames, ['plugin_manager'])
-  assert.deepEqual(result, { denied: ['plugin_manager'], failed: [] })
+  assert.deepEqual(result, { denied: ['plugin_manager'], failed: [], unrestrictable: [] })
 })
 
 test('restrictUnknownTools keeps the order of the names it was given and drops the repeats', () => {
-  const { ctx, restrictedNames } = fakeAgentCtx({ served: ['b_tool', 'a_tool', 'c_tool'] })
+  const { ctx, restrictedNames } = fakeAgentCtx({ global: ['b_tool', 'a_tool', 'c_tool'] })
   restrictUnknownTools(ctx, ['c_tool', 'a_tool', 'c_tool', 'missing', 'b_tool'])
   assert.deepEqual(restrictedNames, ['c_tool', 'a_tool', 'b_tool'])
 })
 
 test('restrictUnknownTools calls restrict once with the whole filtered list', () => {
-  const { ctx, restricted } = fakeAgentCtx({ served: ['a_tool', 'b_tool'] })
+  const { ctx, restricted } = fakeAgentCtx({ global: ['a_tool', 'b_tool'] })
   restrictUnknownTools(ctx, ['a_tool', 'b_tool', 'nope'])
   assert.equal(restricted.length, 1, 'a single batch restrict when every name is known')
   assert.deepEqual(restricted[0].deny, ['a_tool', 'b_tool'])
@@ -280,54 +458,60 @@ test('restrictUnknownTools calls restrict once with the whole filtered list', ()
 
 test('restrictUnknownTools does not call restrict for an empty or fully unknown list', () => {
   for (const denyNames of [[], ['no_such_tool', 'also_missing']]) {
-    const { ctx, restricted } = fakeAgentCtx({ served: ['plugin_manager'] })
+    const { ctx, restricted } = fakeAgentCtx({ global: ['plugin_manager'] })
     const result = restrictUnknownTools(ctx, denyNames)
     assert.equal(restricted.length, 0, JSON.stringify(denyNames))
-    assert.deepEqual(result, { denied: [], failed: [] })
+    assert.deepEqual(result, { denied: [], failed: [], unrestrictable: [] })
   }
 })
 
 test('restrictUnknownTools never calls restrict when every name is already denied', () => {
-  // The host's `restrict({})` throws on an empty list and `deny: []` builds a pointless
-  // layer, so a repeat call must reach neither: a test double that throws on an empty
-  // deny list is what makes that observable — a plain filter would swallow it.
-  const { ctx } = fakeAgentCtx({ served: ['a_tool'] })
+  // The host accepts `deny: []` but it only appends a restriction that admits everything,
+  // so a repeat call must reach neither the batch nor a per-name retry. This double
+  // refuses an empty deny list (see fakeAgentCtx) — that is what makes "it was never
+  // called" observable instead of merely "nothing changed".
+  const { ctx } = fakeAgentCtx({ global: ['a_tool'] })
   const denies = []
   ctx.tools.restrict = (config) => {
     denies.push(config)
-    if (config.deny.length === 0) throw new Error('restrict: deny must be a non-empty list')
+    if (config.deny.length === 0) throw new Error('test double: empty deny list')
     return () => {}
   }
-  assert.deepEqual(restrictUnknownTools(ctx, ['a_tool']), { denied: ['a_tool'], failed: [] })
-  assert.deepEqual(restrictUnknownTools(ctx, ['a_tool']), { denied: [], failed: [] })
-  assert.deepEqual(restrictUnknownTools(ctx, []), { denied: [], failed: [] })
+  assert.deepEqual(restrictUnknownTools(ctx, ['a_tool']), { denied: ['a_tool'], failed: [], unrestrictable: [] })
+  assert.deepEqual(restrictUnknownTools(ctx, ['a_tool']), { denied: [], failed: [], unrestrictable: [] })
+  assert.deepEqual(restrictUnknownTools(ctx, []), { denied: [], failed: [], unrestrictable: [] })
   assert.equal(denies.length, 1)
   assert.deepEqual(denies[0].deny, ['a_tool'])
 })
 
 test('restrictUnknownTools does not try an empty batch before falling back', () => {
-  // Nothing is served, so the filtered list is empty: reaching `restrict` at all here
-  // would be the empty-batch call the host refuses.
-  const { ctx } = fakeAgentCtx({ served: [] })
+  const { ctx } = fakeAgentCtx({ global: [] })
   const calls = []
   ctx.tools.restrict = (config) => {
     calls.push(config)
-    if (config.deny.length === 0) throw new Error('restrict: deny must be a non-empty list')
+    if (config.deny.length === 0) throw new Error('test double: empty deny list')
     return () => {}
   }
-  assert.deepEqual(restrictUnknownTools(ctx, ['ghost']), { denied: [], failed: [] })
+  assert.deepEqual(restrictUnknownTools(ctx, ['ghost']), { denied: [], failed: [], unrestrictable: [] })
   assert.deepEqual(calls, [])
 })
 
 test('restrictUnknownTools falls back to one name at a time when the batch is refused', () => {
-  // `team_post` lives in the Agent's own scope: the host fails the whole batch if it
-  // is named, but cannot mask it either — T-4's measured behaviour.
-  const { ctx, restricted, restrictedNames } = fakeAgentCtx({ served: ['plugin_manager', 'web_search', 'team_post'], scoped: ['team_post'] })
+  // A batch can be refused for a reason that is NOT "this name is unmaskable" (here: the
+  // host says something else entirely). The batch then fails as a whole, and the per-name
+  // retry is what still masks the names that can be masked.
+  const { ctx, restricted, restrictedNames } = fakeAgentCtx({ global: ['plugin_manager', 'web_search', 'team_post'] })
+  const realRestrict = ctx.tools.restrict
+  ctx.tools.restrict = (config) => {
+    if (config.deny.includes('team_post')) throw new Error('restrict was refused: internal registry error')
+    return realRestrict(config)
+  }
   const warnings = []
   const result = restrictUnknownTools(ctx, ['plugin_manager', 'team_post', 'web_search'], { warn: message => warnings.push(message) })
 
   assert.deepEqual(result.denied, ['plugin_manager', 'web_search'])
   assert.deepEqual(result.failed, ['team_post'])
+  assert.deepEqual(result.unrestrictable, [])
   assert.deepEqual(restrictedNames, ['plugin_manager', 'web_search'])
   assert.equal(restricted.length, 2, 'the fallback denies name by name')
   assert.equal(warnings.length, 1)
@@ -335,7 +519,13 @@ test('restrictUnknownTools falls back to one name at a time when the batch is re
 })
 
 test('restrictUnknownTools reports every name that could not be denied', () => {
-  const { ctx, restrictedNames } = fakeAgentCtx({ served: ['a_tool', 'b_tool', 'c_tool'], scoped: ['a_tool', 'c_tool'] })
+  const { ctx, restrictedNames } = fakeAgentCtx({ global: ['a_tool', 'b_tool', 'c_tool'] })
+  ctx.tools.schemas = () => [{ name: 'a_tool' }, { name: 'b_tool' }, { name: 'c_tool' }]
+  const realRestrict = ctx.tools.restrict
+  ctx.tools.restrict = (config) => {
+    if (config.deny.includes('a_tool') || config.deny.includes('c_tool')) throw new Error('refused')
+    return realRestrict(config)
+  }
   const result = restrictUnknownTools(ctx, ['a_tool', 'b_tool', 'c_tool'], { warn: () => {} })
 
   assert.deepEqual(result.denied, ['b_tool'])
@@ -343,14 +533,90 @@ test('restrictUnknownTools reports every name that could not be denied', () => {
   assert.deepEqual(restrictedNames, ['b_tool'])
 })
 
+test('restrictUnknownTools never claims a name the host cannot mask (own scope shadows global)', () => {
+  // `team_post` is served by the Agent's OWN scope and shadows a global tool of the same
+  // name. `restrict` would ACCEPT `deny: ['team_post']` (a global of that name exists) and
+  // hide nothing, because the own registration is what the scope resolves. Reporting it as
+  // denied would tell the caller a still-visible tool is hidden, so it must come back in
+  // `unrestrictable` and never reach `restrict`.
+  const { ctx, restricted, denied, restrictedNames } = fakeAgentCtx({ global: ['plugin_manager', 'web_fetch'] })
+  // A sibling feature registered `web_fetch` in the own scope BEFORE the catalog ran
+  // (it shadows the global of the same name). Running the catalog afterwards is how the
+  // module learns that `web_fetch` is scope-local.
+  ctx.tools.register(fakeDefinition('web_fetch'))
+  const applied = applyCapabilities(ctx, ['web'], { resolveTool: definitionsFor(['web_search', 'web_fetch']) })
+  assert.deepEqual(applied.registered, ['web_search'], 'sanity: only the missing tool is added')
+  assert.deepEqual(applied.skipped.map(entry => entry.name), ['web_fetch'], 'sanity: the own tool is seen as already there')
+
+  const warnings = []
+  const result = restrictUnknownTools(ctx, ['plugin_manager', 'web_fetch'], { warn: message => warnings.push(message) })
+
+  assert.deepEqual(result.denied, ['plugin_manager'])
+  assert.deepEqual(result.unrestrictable, ['web_fetch'])
+  assert.deepEqual(result.failed, [])
+  assert.deepEqual(restrictedNames, ['plugin_manager'], 'web_fetch never reaches restrict')
+  assert.equal(denied.has('web_fetch'), false, 'a name that was never masked is never recorded as denied')
+
+  // A repeat call says the same thing instead of trying again.
+  const later = restrictUnknownTools(ctx, ['web_fetch'])
+  assert.deepEqual(later, { denied: [], failed: [], unrestrictable: ['web_fetch'] })
+  assert.equal(restricted.length, 1)
+})
+
+test('restrictUnknownTools refuses a name the host says it cannot mask, without failing', () => {
+  // The batch is refused for a reason that is not "this name is unmaskable" (a registry
+  // error), so the per-name retry runs; that retry is granted for the maskable name only.
+  const { ctx, restricted, restrictedNames } = fakeAgentCtx({ global: ['plugin_manager', 'web_search', 'team_post'] })
+  const realRestrict = ctx.tools.restrict
+  ctx.tools.restrict = (config) => {
+    if (config.deny.includes('team_post')) throw new Error('restrict was refused: internal registry error')
+    return realRestrict(config)
+  }
+  const warnings = []
+  const result = restrictUnknownTools(ctx, ['plugin_manager', 'team_post', 'web_search'], { warn: message => warnings.push(message) })
+
+  assert.deepEqual(result.denied, ['plugin_manager', 'web_search'])
+  assert.deepEqual(result.failed, ['team_post'])
+  assert.deepEqual(result.unrestrictable, [])
+  assert.deepEqual(restrictedNames, ['plugin_manager', 'web_search'])
+  assert.equal(restricted.length, 2, 'the fallback denies name by name')
+  assert.equal(warnings.length, 1)
+  assert.match(warnings[0], /team_post/)
+})
+
+test('restrictUnknownTools tells a dead context apart from a refused restriction', () => {
+  // The host throws a different sentence when the ctx is no longer scoped. That is not
+  // "this name is unmaskable": it is a failure, and it is surfaced as one.
+  const { ctx } = fakeAgentCtx({ global: ['a_tool'] })
+  ctx.tools.restrict = () => { throw new Error('tools.restrict() requires a scoped context (agent.ctx)') }
+  const warnings = []
+  const result = restrictUnknownTools(ctx, ['a_tool'], { warn: message => warnings.push(message) })
+  assert.deepEqual(result, { denied: [], failed: ['a_tool'], unrestrictable: [] })
+  assert.equal(warnings.length, 1)
+})
+
+test('restrictUnknownTools treats names this module registered as unmaskable', () => {
+  // The composed call: applyCapabilities puts `web_fetch` in the own scope, and the same
+  // ctx then asks to deny it along with an inherited global.
+  const { ctx, restricted } = fakeAgentCtx({ global: ['web_fetch', 'plugin_manager'] })
+  applyCapabilities(ctx, ['web'], { resolveTool: definitionsFor(['web_search', 'web_fetch']) })
+  const result = restrictUnknownTools(ctx, ['web_fetch', 'plugin_manager'])
+
+  assert.deepEqual(result.denied, ['plugin_manager'])
+  assert.deepEqual(result.unrestrictable, ['web_fetch'])
+  assert.deepEqual(restricted, [{ deny: ['plugin_manager'] }])
+})
+
 test('restrictUnknownTools warns through the injected logger only', () => {
-  const { ctx } = fakeAgentCtx({ served: ['a_tool', 'b_tool'], scoped: ['a_tool', 'b_tool'] })
+  const { ctx } = fakeAgentCtx({ global: ['a_tool', 'b_tool'] })
+  ctx.tools.schemas = () => [{ name: 'a_tool' }, { name: 'b_tool' }]
+  ctx.tools.restrict = () => { throw new Error('refused') }
   const original = console.warn
   const seen = []
   console.warn = (...args) => seen.push(args)
   try {
     const result = restrictUnknownTools(ctx, ['a_tool', 'b_tool'])
-    assert.deepEqual(result, { denied: [], failed: ['a_tool', 'b_tool'] })
+    assert.deepEqual(result, { denied: [], failed: ['a_tool', 'b_tool'], unrestrictable: [] })
   } finally {
     console.warn = original
   }
@@ -360,29 +626,30 @@ test('restrictUnknownTools warns through the injected logger only', () => {
 test('restrictUnknownTools prefers injected knownNames over schemas()', () => {
   // schemas() says nothing is served; knownNames says two names are. The two names are
   // then maskable, which is what tells the case that the injected list was the one read.
-  const fake = fakeAgentCtx({ served: [] })
-  fake.servedNames.add('a_tool')
-  fake.servedNames.add('b_tool')
+  const fake = fakeAgentCtx({ global: [] })
+  fake.globalNames.add('a_tool')
+  fake.globalNames.add('b_tool')
+  fake.ctx.tools.schemas = () => []
   const result = restrictUnknownTools(fake.ctx, ['a_tool', 'b_tool'], { knownNames: ['a_tool', 'b_tool'] })
   assert.deepEqual(fake.restrictedNames, ['a_tool', 'b_tool'])
   assert.deepEqual(result.denied, ['a_tool', 'b_tool'])
 })
 
 test('restrictUnknownTools with a fully unknown injected knownNames list still calls nothing', () => {
-  const { ctx, restricted } = fakeAgentCtx({ served: ['a_tool'] })
+  const { ctx, restricted } = fakeAgentCtx({ global: ['a_tool'] })
   const result = restrictUnknownTools(ctx, ['a_tool'], { knownNames: [] })
   assert.equal(restricted.length, 0)
-  assert.deepEqual(result, { denied: [], failed: [] })
+  assert.deepEqual(result, { denied: [], failed: [], unrestrictable: [] })
 })
 
 test('restrictUnknownTools with no tools service denies nothing', () => {
-  assert.deepEqual(restrictUnknownTools({}, ['a_tool']), { denied: [], failed: [] })
+  assert.deepEqual(restrictUnknownTools({}, ['a_tool']), { denied: [], failed: [], unrestrictable: [] })
 })
 
 test('restrictUnknownTools is idempotent: the same names are denied once', () => {
-  const { ctx, restrictedNames } = fakeAgentCtx({ served: ['a_tool'] })
+  const { ctx, restrictedNames } = fakeAgentCtx({ global: ['a_tool'] })
   restrictUnknownTools(ctx, ['a_tool'])
   const second = restrictUnknownTools(ctx, ['a_tool'])
   assert.deepEqual(restrictedNames, ['a_tool'])
-  assert.deepEqual(second, { denied: [], failed: [] })
+  assert.deepEqual(second, { denied: [], failed: [], unrestrictable: [] })
 })
