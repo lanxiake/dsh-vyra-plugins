@@ -193,10 +193,22 @@ export async function writeFileAtomic(path, text) {
  *
  * Writing `text` again (`writeFile(path, text)`) opens the target's original
  * inode and rewrites it, so for as long as the write runs a concurrent reader
- * sees a truncated or half-written file — the very corruption `tmp`+`rename`
- * exists to prevent, reintroduced by the fallback. Copying the staged bytes
- * commits the new content in one operation instead, so a reader sees the old
- * file or the new one and never a partial one.
+ * sees a truncated or half-written file. Copying the staged bytes shortens that
+ * window to the duration of the copy itself — but it does **not** close it:
+ * `copyFile` truncates then fills, so it is not atomic on Windows either.
+ * Measured on this machine with a reader holding the target: ~11-15 partial
+ * reads per 200 rounds at 60 KB, and 62 per 100 rounds at 1 MB.
+ *
+ * So the honest statement is: the degradation path is a **shorter** window, not
+ * a closed one. Only `rename` is free of the window — and on Windows `rename` is
+ * refused with `EPERM` whenever a reader holds the target (138-151 refusals per
+ * 200 rounds in the same measurement), which is why callers must treat a
+ * `broken-json` read as ordinary concurrent-write traffic and retry, rather than
+ * as corruption (spec §13).
+ *
+ * `COPYFILE_FICLONE` is a best-effort hint: where block cloning is unavailable
+ * it silently degrades to a plain byte copy. It is never a correctness or
+ * atomicity guarantee.
  *
  * @param {string} temporary - the staged file holding the complete payload.
  * @param {string} path - the target to overwrite in place.
