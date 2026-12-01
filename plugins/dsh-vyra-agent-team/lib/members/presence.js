@@ -17,16 +17,13 @@
  * | `reason` | `mayWake` | 为什么 |
  * |---|---|---|
  * | `idle` | `true` | 没有 turn driver 在跑 —— 这正是派单想要的时刻 |
- * | `absent` | `true` | 活体注册表里没有这条会话（冷进程 / 被 dispose / 还没物化）。**派单本身就是冷恢复**（`materialize` 按新定义建会话），规格 §6.1 的原话是 `live === undefined` 也算可用 |
+ * | `absent` | `true` | `agents.get()` 说**这条会话**不在（冷进程 / 被 dispose / 还没物化）。**派单本身就是冷恢复**，规格 §6.1 的 `live === undefined` 也算可用指的就是这一档 |
  * | `working` | `false` | 有 turn driver 在跑 |
  * | `query-failed` | `false` | **没问成**。注册表在抽风时，它手上那个 agent 很可能正跑着 —— 这时候派单就是重复派活 |
- * | `unknown-status` | `false` | 宿主给了我们不认识的值。它大概率**不是**空闲（`'stopping'` 正在 drain、`'error'` 已经坏了），按 §6.1 的两种"猜"都不许做 |
- * | `no-registry` | `false` | 服务在但没有 `get`：装配问题，我们**读不到**任何活体信息 |
- * | `no-service` | `true` | 宿主还没装 `agents`（装配早期）。**一条活体 Agent 都还不存在**，所以"现在没有 turn driver"是确定的事实，不是猜测 |
- * | `bad-session-id` | `false` | 调用方传错了 id。那不是"没有会话"，是"问错了问题" |
- *
- * `no-service` 与 `absent` 都是"没有活体 Agent"（也是规格 §6.1 写着"均可用"的情形）；差在
- * 诊断上：前者是服务缺失，后者是这条会话不在 —— 见 {@link mayWake} 的 JSDoc。
+ * | `unknown-status` | `false` | 宿主给了我们不认识的值。它大概率**不是**空闲（`'stopping'` 正在 drain、`'error'` 已经坏了），两种"猜"都不许做 |
+ * | `no-registry` | `false` | 服务在但没有可调用的 `get`：我们**读不到**任何活体信息 |
+ * | `no-service` | `false` | `ctx.get('agents')` 本身是 `undefined`（宿主没装，或提供者 fiber 正在重启）。这时**问不了任何东西**，重启窗口里那些 Agent 很可能正跑着 —— 见 {@link mayWake} |
+ * | `bad-session-id` | `false` | 成员还没有会话（`sessionId: null`，还没物化），或调用方传错了 id。没有可以派单的对象 |
  *
  * ⚠️ **`mayWake` 也不回答"现在有几单在它手上"。** 它只回答"宿主层面看起来可以让它跑"。
  * 同一成员的并发互斥是调度器的职责（规格 §7.2 单成员串行队列 + §7.3 `ownedOpenTask` +
@@ -40,8 +37,9 @@
  * `true`，名字里的 "available" 会让读者以为它是"现在没有别的活在它手上"的闸门。现在：
  *
  * - `activityOf` **保留**（纯事实，三值）；
- * - `isAvailable` **改名为** {@link mayWake}，只作为 `@deprecated` 的别名存在（见它的 JSDoc），
- *   为了不让 Task 14 的伪代码在编译层面直接断掉。
+ * - `isAvailable` **改名为** {@link mayWake}；旧名仍是 `@deprecated` 别名，但**收到旧的
+ *   字符串入参会抛 `TypeError`**（见它的 JSDoc 里的三行对照表）—— 换签名是行为变更，静默
+ *   返回 `false` 会让"你调错了"和"它现在不该派"看起来一模一样。
  *
  * ## 已知边界一：`'idle'` 只表示"没有 turn driver"，**不**表示"完全空闲"
  *
@@ -115,12 +113,28 @@ export const ACTIVITY = Object.freeze({
  * **这张表不会在宿主升版时自动更新，也不会有用例替你先红**：`presence.test.mjs` 里对它的
  * 断言只是"我们写下的字面量是什么"。宿主多出一个 status 时，唯一会被发现的地方是
  * **Task 0 的 T-5 探针**（`test/probes/t5-agent-status.mjs`）在每次宿主升级后重跑。
- * 在那之前，未知值会安全地落进 `'unknown'`（`mayWake` 对它的答案是 `false`，不会重复派活）。
+ *
+ * 宿主漂移有**两种**，两种都安全，但落点不同（别把它们混成一句"都会落 unknown"）：
+ *
+ * - **多一个 `status` 值** → `unknown-status` → {@link mayWake} 答 `false`；
+ * - **换一种服务形状**（`get` 改名、包一层 handle、变成不可调用的成员）→ `no-registry`
+ *   → `mayWake` 同样答 `false`。
  * @type {ReadonlyArray<'idle' | 'running'>}
  */
 export const HOST_AGENT_STATUS = Object.freeze(['idle', 'running'])
 
-/** 本版认得的 `AGENT_KEYS` 必需字段（`lib/state/team.js`）里的**布尔旁路标记**。 */
+/**
+ * 成员记录上会让 {@link mayWake} 拦下派单的**布尔旁路标记**（规格 §6.1）。
+ *
+ * 目前只有 `stopping`。它**没有导出**：给测试用的常量导出只会催生"断言这个数组等于
+ * `['stopping']`"的自比（防不住任何东西）。真正的防线是 `state/team.js` 的 `AGENT_KEYS`
+ * ——那里漏加一个标记，`assertTeamShape` 会先拒写，用例 `AGENT_REQUIRED_FLAGS 必须落在
+ * AGENT_KEYS 里` 是跨模块断言，不是自比。
+ *
+ * ⚠️ **`stopping` 在 P0 里没有写者**：`newAgent` 写 `false`（`state/team.js:428`），
+ * `materialize` 明确不写它，`lib/**` 里唯一的命中就是本文件的**读**。所以 Task 14 之前
+ * 这条判定恒不生效 —— 给它一个写者是 Task 14 的活。
+ */
 const AGENT_REQUIRED_FLAGS = Object.freeze(['stopping'])
 
 /**
@@ -145,8 +159,25 @@ function isRecord(value) {
  * `reason` 是**稳定契约**：{@link mayWake} 与 {@link dispatchBlocker} 都只按它分支，所以
  * 它不是调试用的装饰，别把它降级成注释。
  *
+ * ### 分支顺序（每一档在什么前提下可达）
+ *
+ * | 顺序 | `reason` | 可达条件 |
+ * |---|---|---|
+ * | ① | `no-service` | `agents` 不是对象也不是函数（宿主没装/正在重装 `agents`）。**与 `sessionId` 无关** |
+ * | ② | `no-registry` | 服务在、但没有可调用的 `get`（脏装配、宿主换了形状）。**与 `sessionId` 无关** |
+ * | ③ | `bad-session-id` | 服务可读，但 `sessionId` 不是非空字符串 —— 名册里 `sessionId: null`（`state/team.js:430`，还没物化）走这一档 |
+ * | ④ | `query-failed` | `get` 抛错 |
+ * | ⑤ | `absent` | `get` 正常返回 `undefined` / 非对象（会话不在：冷进程、被 dispose） |
+ * | ⑥ | `unknown-status` | 记录在，但 `status` 不是宿主声明的两个值之一 |
+ * | ⑦ | `working` / `idle` | 记录在且 `status` 是 `'running'` / `'idle'` |
+ *
+ * ①② 排在 ③ 之前是有意的：**"服务读不到"与"参数不对"是两件事**，且它们同时成立时
+ * （服务没了、成员也还没物化）真正值得报的是前者 —— 那是全局故障，后者只是这一帧的常态。
+ * 反过来把 ③ 放前面，会让"整台宿主的 agents 服务在重装"被报成"某个成员的 sessionId
+ * 不合法"，排障时会一路查错方向。
+ *
  * @param {unknown} agents 宿主 `ctx.agents`（或任何带 `get(sessionId)` 的替身）
- * @param {unknown} sessionId 成员名册里的 `sessionId`
+ * @param {unknown} sessionId 成员名册里的 `sessionId`（`null` = 还没物化，合法状态）
  * @returns {{
  *   activity: 'working' | 'idle' | 'unknown',
  *   reason: 'working' | 'idle' | 'no-service' | 'no-registry' | 'bad-session-id' | 'absent'
@@ -156,25 +187,25 @@ function isRecord(value) {
  * }}
  */
 export function activityDetailOf(agents, sessionId) {
-  // ① 参数不合法：**不**去问宿主。用空串 / `undefined` / 数字去探一个比我们的测试更重要
-  //    的注册表，只会污染它的查询记录，也让"服务缺失"与"参数不对"在日志里混成一团。
-  if (!usableSessionId(sessionId)) {
-    return { activity: ACTIVITY.UNKNOWN, reason: 'bad-session-id' }
-  }
-  // ② 服务缺失：宿主没装 `agents`，或它还在就绪中。这是**合法工况**（不是错误）。
-  //    判据是"对象或函数"：Cordis 的服务可能是可调用对象，但 `undefined` / `'x'` / `42` 都
-  //    不是"一个服务"。非对象却**有** `get` 的值（字符串的 `''.get` 是 undefined，但自定义
-  //    包装可能有）也会落到 ③ 去判形状，而不是在这里被误判成"服务缺失"。
+  // ① 服务缺失：宿主没装 `agents`，或它的提供者 fiber 正在重启（那时 `ctx.get()` 返回
+  //    `undefined`）。判据是"对象或函数"：Cordis 的服务可能是可调用对象，但 `undefined` /
+  //    `null` / `'x'` / `42` 都不是"一个服务"（它们没有 `get`，下面 ② 也会把它们归到
+  //    `no-registry`，所以这里的判据只影响诊断文案，不影响判定）。
   const isService = isRecord(agents) || typeof agents === 'function'
-  if (!isService && typeof agents?.get !== 'function') {
+  if (!isService) {
     return { activity: ACTIVITY.UNKNOWN, reason: 'no-service' }
   }
-  // ③ 服务在、但没有可用的 `get`：形状不对的装配（脏替身、宿主换了 API）。同样不去调它
-  //    （直接调会 TypeError）。注意 `{ get: 'x' }` 这种**普通对象**也会走到这里 —— 它不是
-  //    "服务缺失"（对象在），而是"服务读不懂"，两者的处置不同（见 `mayWake`）。
+  // ② 服务在、但没有可用的 `get`：形状不对的装配（脏替身、宿主换了 API）。不去调它
+  //    （直接调会 TypeError）。`{ get: 'x' }` 这种**普通对象**也落这里 —— 它不是
+  //    "服务缺失"（对象在），而是"服务读不懂"。
   const get = agents.get
   if (typeof get !== 'function') {
     return { activity: ACTIVITY.UNKNOWN, reason: 'no-registry' }
+  }
+  // ③ sessionId 不合法：**不**去问宿主。用空串 / `undefined` / 数字去探一个比我们的测试更
+  //    重要的注册表，只会污染它的查询记录。放在 ①② 之后见 JSDoc 的分支顺序表。
+  if (!usableSessionId(sessionId)) {
+    return { activity: ACTIVITY.UNKNOWN, reason: 'bad-session-id' }
   }
 
   let live
@@ -211,9 +242,9 @@ export function activityDetailOf(agents, sessionId) {
  *
  * 不抛错：任何查询异常都归成 `'unknown'`。
  *
- * ⚠️ **别拿它的返回值单独判"能不能派单"**：`'unknown'` 里既有"可以派"的 `absent`，也有
- * "不可以派"的 `query-failed` / `unknown-status` / `no-registry`。要判派单请用
- * {@link mayWake}。本函数留给 UI 与日志（规格 §10.4 的快照就是三值展示）。
+ * ⚠️ **别拿它的返回值单独判"能不能派单"**：`'unknown'` 里只有一档（`absent`）可以派，
+ * 其余四档（`query-failed` / `unknown-status` / `no-registry` / `no-service`）都不可以。
+ * 要判派单请用 {@link mayWake}。本函数留给 UI 与日志（规格 §10.4 的快照就是三值展示）。
  *
  * @param {unknown} agents 宿主 `ctx.agents`（或带 `get(sessionId)` 的替身）
  * @param {unknown} sessionId 成员名册里的 `sessionId`
@@ -237,27 +268,24 @@ export function isWorking(activity) {
 }
 
 /**
- * 有没有一个**可信的**活体 Agent 记录。`unknown-status` 也是"有记录"，只是 status 不认识。
- * @param {unknown} detail {@link activityDetailOf} 的返回值
- * @returns {boolean}
+ * 会**阻止**叫醒的 reason —— 只列这一侧，其余一律放行（见 {@link mayWake} 的规则）。
+ *
+ * 出现一个新 reason 而忘了加进这张表，默认是**放行**（见 {@link mayWake} 第 4 条的取舍）。
  */
-function hasLiveAgent(detail) {
-  return isRecord(detail) && (detail.reason === 'working' || detail.reason === 'idle' || detail.reason === 'unknown-status')
-}
-
-/** 会**阻止**叫醒的 reason —— 只列这一侧，其余一律放行（见 {@link mayWake} 的规则）。 */
 const WAKE_BLOCKED_REASONS = new Set([
   'working', // 有 turn driver 在跑
   'query-failed', // 没问成：它很可能跑着
   'unknown-status', // 宿主给了不认识的值：不许猜
-  'no-registry', // 服务在但读不懂：按放行处理，每一次 idle 边都会投一单且没有证据能停住它
-  'bad-session-id', // 调用方问错了问题
+  'no-registry', // 服务在但读不懂 → 拦下（放行等于每次 idle 边都投一单且没有证据能停住）
+  'no-service', // 宿主没装/正在重装 agents → 拦下（见 mayWake JSDoc）
+  'bad-session-id', // 会话还没物化，或调用方传错了：没有可以派单的对象
 ])
 
 /**
  * 现在能不能叫醒这个成员去干活 —— **本模块唯一的判定入口**。
  *
- * 返回值是布尔；要知道"为什么不行"，用 {@link dispatchBlocker}（同一套规则，返回原因）。
+ * 返回值是布尔。要写日志/面板文案用 {@link dispatchBlocker}（同一套规则，返回人话，
+ * **只用于展示**）。
  *
  * ### 判定规则（按顺序）
  *
@@ -265,34 +293,39 @@ const WAKE_BLOCKED_REASONS = new Set([
  *    传三值字符串、`undefined`、`null` 一律 `false`：调用方没拿到证据，放行就是猜。
  * 2. 成员记录不是对象 → `false`（不抛：调度器在回滚路径上可能拿着一个已经消失的成员）。
  * 3. 记录上**任何**一个 `AGENT_REQUIRED_FLAGS`（目前只有 `stopping`）是 `true` → `false`。
- * 4. `reason` 属于 {@link WAKE_BLOCKED_REASONS} → `false`；其余 → `true`。
+ * 4. `reason` 属于 {@link WAKE_BLOCKED_REASONS} → `false`；其余（目前只有 `idle` 与
+ *    `absent`）→ `true`。
  *
- * 第 4 条的默认方向是**放行**，这是有意的：规格 §6.1 要求"冷进程里没有驻留 Agent 的成员
- * 仍可被派单"（`live === undefined` 也算可用），而冷恢复正是靠这条通道。让默认方向保守成
- * "不派"，重启之后整个团队就永远不动，且**没有任何报错** —— 那比多派一次更难发现。
+ * 第 4 条的默认方向是**放行**：规格 §6.1 要求"冷进程里没有驻留 Agent 的成员仍可被派单"，
+ * 而冷恢复正是靠这条通道 —— 让默认方向保守成"不派"，重启之后整个团队就永远不动，且
+ * **没有任何报错**，那比多派一次更难发现。
  *
- * ### `no-service` 为什么可派、`no-registry` 为什么不可派
+ * ### `absent` 可派、`no-service` 不可派 —— 差别在"谁的会话不在了"
  *
- * 两者都是"读不到活体信息"，但在宿主的生命周期里位置不同：
+ * 规格 §6.1 的 `live === undefined` 指的是 **`agents.get()` 的结果**，不是服务本身：
  *
- * - `no-service`（`ctx.get('agents')` 为 `undefined`）只会出现在**装配早期**：`agents` 是宿主
- *   的核心服务，它缺席时**一条活体 Agent 都还不存在**。"现在没有 turn driver"于是是一个
- *   确定的事实（不是猜测），冷恢复会先把会话物化出来；
- * - `no-registry`（服务对象在、但没有 `get`）是**形状漂移**或脏装配：插件会一直问，永远问不到。
- *   按"放行"处理，每一次 idle 边都会投一单，而且**没有任何证据能停住它**。所以这里让
- *   {@link dispatchBlocker} 抛出一个 `Agent-team/presence-unreadable` 错误 —— 插件装配有问题
- *   时，宁可响亮地失败一次，也不要安静地重复派活。
+ * | reason | `ctx.get('agents')` | `agents.get(sessionId)` | 判定 |
+ * |---|---|---|---|
+ * | `absent` | 在 | `undefined` —— 这一条**会话**不在（冷进程 / 被 dispose / 还没物化） | 可派：冷恢复 |
+ * | `no-service` | **不在** | 问不了 | **不可派** |
  *
- * 这两条与 `[AT]` `scheduler.js:108-113`（`live === undefined || live.status === 'idle'`）
- * 的关系：`get` 不存在时 `[AT]` 会抛 TypeError（它假定 `ctx.agents` 一定有 `get`），本模块
- * 选择把它变成一个**具名的错误**而不是一个未捕获的异常。
+ * `no-service` 不是"装配早期"的一次性现象：`agents` 是 `AgentRegistry extends Service`，
+ * 它的生命期挂在提供者 fiber 上，而 `ctx.get()` 只在提供者 `state === ACTIVE` 时返回实例
+ * （cordis `reflect.ts:251-256`）。配置变更、插件重装会走
+ * `INACTIVE → UNLOADING → LOADING → ACTIVE`，那整个窗口里 `ctx.get('agents')` 都是
+ * `undefined`。**恰恰是那些 Agent 所在的 fiber 正在重启，它们的 turn 可能正在 drain** ——
+ * 这时"一条活体 Agent 都不存在"是错的，"现在没有 turn driver"更无从得知。
+ *
+ * 代价：宿主重装 `agents` 的那几百毫秒里所有派单被推迟到服务恢复。方向是对的 —— 晚派一次
+ * 胜过在 drain 中投单；冷启动**不受影响**（那走 `absent`）。
  *
  * @param {unknown} agent 成员记录（规格 §3.2），只读 `AGENT_REQUIRED_FLAGS`
  * @param {unknown} detail {@link activityDetailOf} 的返回值（**不是**三值字符串）
  * @returns {boolean} `true` = 可以叫醒它
  */
 export function mayWake(agent, detail) {
-  if (!isRecord(detail) || typeof detail.reason !== 'string') return false
+  // 空串也是"没拿到证据"：`{ reason: '' }` 不是 activityDetailOf 的任何一档，按放行处理就是猜。
+  if (!isRecord(detail) || typeof detail.reason !== 'string' || detail.reason === '') return false
   if (!isRecord(agent)) return false
   for (const flag of AGENT_REQUIRED_FLAGS) {
     // 只有明确的 `true` 才算"标记为这个状态"。`stopping` 是 `AGENT_KEYS` 的必需布尔
@@ -305,10 +338,15 @@ export function mayWake(agent, detail) {
 }
 
 /**
- * 为什么现在不能叫醒它；能叫醒时返回 `null`。
+ * **只用于展示**：为什么现在不能叫醒它（人话，写日志/面板）。能叫醒时返回 `null`。
  *
- * 与 {@link mayWake} 共用同一张 {@link WAKE_BLOCKED_REASONS} 表（不是两份逻辑）：后者就是
- * `dispatchBlocker(...) === null`。返给日志/面板的一句话，**不是**稳定错误码。
+ * **判定请用 {@link mayWake}**，不要按这里的字符串分支 —— 它是文案，不是稳定错误码，
+ * 改一句措辞就会让调用方的判定悄悄失效。它永远不会抛错；`no-registry` / `no-service`
+ * 这类装配问题也是在这里**变成一句话**，而不是变成异常（一次注册表读不懂不该让整个事件泵
+ * 停摆，也不该让调度器去写一段永不触发的 `catch`）。
+ *
+ * 与 {@link mayWake} 共用同一张 {@link WAKE_BLOCKED_REASONS} 表（不是两份逻辑）：
+ * `dispatchBlocker(...) === null` ⟺ `mayWake(...) === true`。
  *
  * @param {unknown} agent 成员记录
  * @param {unknown} detail {@link activityDetailOf} 的返回值
@@ -326,47 +364,40 @@ export function dispatchBlocker(agent, detail) {
     case 'query-failed': return `查询活体注册表失败（${String(detail.error?.message ?? detail.error)}）：没法确认它是否在跑`
     case 'unknown-status': return `宿主给的 status ${JSON.stringify(detail.status)} 不在本插件认识的集合里`
     case 'no-registry': return 'agents 服务在，但没有可用的 get()：本窗口读不到任何活体状态'
-    case 'bad-session-id': return 'sessionId 不合法（没有问宿主）'
+    case 'no-service': return 'agents 服务此刻不在（未安装，或它的提供者正在重装）：本窗口读不到任何活体状态'
+    case 'bad-session-id': return '这个成员还没有会话（sessionId 为 null 或不是非空字符串），或调用方传错了 id'
     default: return null
   }
 }
 
 /**
- * @deprecated 用 {@link mayWake}。旧名保留只为不让 Task 14 的伪代码在编译层面断开。
+ * @deprecated 用 {@link mayWake}。**收到旧的第二参数会抛 `TypeError`**，不会静默返回 `false`
+ * —— "你调错了"和"它现在不该派"必须长得不一样。
  *
- * 旧签名是 `(agent, activity: 'working'|'idle'|'unknown')`，它把 `'unknown'` 与 `'idle'` 混成
- * 同一个 `true`。**一个三值字符串里没有足够信息**回答"能不能派"：`'unknown'` 底下有
- * `absent`（可派）与 `query-failed`/`unknown-status`/`no-registry`（不可派）。
+ * 旧签名是 `(agent, activity: 'working'|'idle'|'unknown')`，把这个别名换成新形状是**行为变更**，
+ * 不是收紧：
  *
- * 这个别名**故意不支持**旧的三值入参（传字符串一律 `false`）：它的全部意义是让还在写旧
- * 名字的代码**立刻**看见"这里有问题"，而不是继续悄悄工作。
+ * | 调用 | 旧实现 | 现在 | 说明 |
+ * |---|---|---|---|
+ * | `isAvailable(m, 'idle')` | `true` | **抛 TypeError** | 旧签名下"可派" |
+ * | `isAvailable(m, 'unknown')` | `true` | **抛 TypeError** | 旧签名下**冷恢复通道是开的**，不是 bug |
+ * | `isAvailable(m, 'working')` | `false` | **抛 TypeError** | 答案相同，但理由从"它在跑"变成"你调错了" |
+ *
+ * 若让它返回 `false`，上面三行在运行时**看起来一模一样**：一个签名写错的调用点会被读成
+ * "这个成员现在不该派活"，然后没人去查签名。抛错让它在第一次执行时就把位置暴露出来。
  *
  * @param {unknown} agent 成员记录
  * @param {unknown} detail {@link activityDetailOf} 的返回值
  * @returns {boolean}
+ * @throws {TypeError} 第二个参数不是 `activityDetailOf(...)` 的结果（典型：传了 `'idle'` 这类字符串）
  */
 export function isAvailable(agent, detail) {
+  if (typeof detail === 'string') {
+    throw new TypeError(
+      'isAvailable 已改名为 mayWake，第二个参数必须是 activityDetailOf(agents, sessionId) 的返回值，'
+      + `收到的是字符串 ${JSON.stringify(detail)}。旧写法 isAvailable(agent, 'idle') 要改成 `
+      + 'mayWake(agent, activityDetailOf(agents, agent.sessionId))。',
+    )
+  }
   return mayWake(agent, detail)
-}
-
-/**
- * dispatchBlocker 的 `stopping` 那一侧的字段名（导出给测试与 Task 14 对齐用）。
- *
- * `stopping` 在 P0 里**没有写者**：`newAgent` 写 `false`，`materialize` 明确不写它
- * （见它模块注释"旧会话的 note"一节），`lib/**` 里唯一的读点就是本文件。所以 Task 14 之前
- * 这条判定恒不生效 —— 给 `stopping` 一个写者（谁在什么时候置 `true`）是 Task 14 的活。
- * @type {ReadonlyArray<string>}
- */
-export const AGENT_STOP_FLAGS = AGENT_REQUIRED_FLAGS
-
-/**
- * 一个活体记录**存在**吗（不管它的 status 我们认不认识）。
- *
- * 只给排障与测试用：它把"受众里还有一条记录但我们读不懂"（`unknown-status`）与"压根没有
- * 记录"（`no-service` / `absent`）分开。**不要**拿它判派单 —— 那是 {@link mayWake}。
- * @param {unknown} detail {@link activityDetailOf} 的返回值
- * @returns {boolean}
- */
-export function hasLiveRecord(detail) {
-  return hasLiveAgent(detail)
 }

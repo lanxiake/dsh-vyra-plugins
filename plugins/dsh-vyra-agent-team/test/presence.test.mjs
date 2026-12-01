@@ -19,7 +19,6 @@ import { test } from 'node:test'
 
 import {
   ACTIVITY,
-  AGENT_STOP_FLAGS,
   HOST_AGENT_STATUS,
   activityDetailOf,
   activityOf,
@@ -28,6 +27,7 @@ import {
   isWorking,
   mayWake,
 } from '../lib/members/presence.js'
+import { assertTeamShape, emptyTeam, newAgent } from '../lib/state/team.js'
 
 /**
  * 假的 `ctx.agents`：`value` 是 `get` 的返回值，也可以是一个**函数**（用来就地抛错）。
@@ -245,13 +245,11 @@ test('维护期也是 idle：宿主 runMaintenance 期间 status 就是 idle（�
 // ---------------------------------------------------------------------------
 
 /**
- * 每一种来路 → 能不能叫醒。这张表**故意**是唯一的（实现里的 `WAKE_BLOCKED_REASONS` 是
- * 判决本身，不是第二份实现），所以它红了只有两种可能：产品逻辑变了，或这张契约变了。
- */
-/**
- * 平台无关：Node 的 `assert.equal(actual, expected, message)` 把第三个参数当**消息**，但
- * `util` 的格式化只在消息里出现 `%` 时才介入。行名里带 `%` 会让诊断信息变成格式化模板，
- * 所以这里统一去掉行名里的括号描述、只用 reason 本身当选言里的标签（见 `WAKE_MATRIX`）。
+ * 每一种来路 → 能不能叫醒。行名就是 `reason` 本身（不是描述文字）：矩阵要断言"我们真的走到了
+ * 那一行"，所以行名必须与产品返回的 `reason` 逐字可比。
+ *
+ * 这张表是**判定契约**，不是实现：产品侧的判决在 `WAKE_BLOCKED_REASONS` 里（一份），这里写的
+ * 是"我们希望它是什么"。它红了只有两种可能：产品逻辑变了，或这份契约该变。
  */
 const WAKE_MATRIX = [
   ['working', agentWith('running'), false],
@@ -259,16 +257,21 @@ const WAKE_MATRIX = [
   ['absent', undefined, true],
   ['unknown-status', agentWith('stopping'), false],
   ['query-failed', () => { throw new Error('x') }, false],
-  ['no-service', Symbol.for('no-service'), true],
+  ['no-service', Symbol.for('no-service'), false],
+  // `no-registry` 用**像服务、但少一个 get** 的形状（真实宿主的 AgentRegistry 有 get/list/
+  // create/…，它"没有 get"时不会长成 `{}`），而不是空对象。
   ['no-registry', Symbol.for('no-registry'), false],
+  ['no-registry', Symbol.for('no-registry-noncallable-get'), false],
   ['bad-session-id', Symbol.for('bad-session-id'), false],
 ]
 
-/** 把矩阵里的一行翻译成"一个假服务 + 一个 detail"。 */
+/** 把矩阵里的一行翻译成"一个假服务 + 一个 sessionId"。 */
 function scenario(live) {
   if (live === Symbol.for('no-service')) return { agents: undefined, sessionId: 's1' }
-  if (live === Symbol.for('no-registry')) return { agents: {}, sessionId: 's1' }
-  if (live === Symbol.for('bad-session-id')) return { agents: fakeAgents(agentWith('idle')).service, sessionId: '' }
+  if (live === Symbol.for('no-registry')) return { agents: { list: () => [] }, sessionId: 's1' }
+  if (live === Symbol.for('no-registry-noncallable-get')) return { agents: { get: 'x' }, sessionId: 's1' }
+  // sessionId 在这里**合法**：这一档测的是"成员还没物化"，不是"服务缺失"（矩阵另外两行管那个）。
+  if (live === Symbol.for('bad-session-id')) return { agents: fakeAgents(agentWith('idle')).service, sessionId: null }
   return { agents: fakeAgents(live).service, sessionId: 's1' }
 }
 
@@ -303,17 +306,30 @@ test('**unknown-status 不许当成可派**（宿主加第三个值的真实形�
   }
 })
 
-test('**no-service 可以叫醒**（装配早期，一条活体 Agent 都还不存在）', () => {
+test('**no-service 不许叫醒**（宿主重装 agents 时，那些 Agent 很可能正跑着）', () => {
+  // `ctx.get('agents')` 为 undefined 不只是装配早期：`AgentRegistry extends Service` 挂在
+  // 提供者 fiber 上，fiber 重启/配置更新窗口里 `ctx.get()` 返回 undefined（cordis
+  // reflect.ts:251-256 只认 ACTIVE 提供者）。那时问不了任何东西。
   const detail = activityDetailOf(undefined, 's1')
   assert.equal(detail.reason, 'no-service')
-  assert.equal(mayWake(member(), detail), true, '这时"没有 turn driver"是确定的事实，冷恢复会先物化会话')
+  assert.equal(mayWake(member(), detail), false, '读不到活体 ≠ 没有 turn driver')
+  assert.match(dispatchBlocker(member(), detail), /agents 服务/)
+})
+
+test('**absent 才是冷恢复通道**：服务在、会话不在 → 可派（规格 §6.1 的 live === undefined）', () => {
+  // 冷启动走的是这一档，不是 no-service：`agents` 服务是装着的，只是 `get()` 返回 undefined。
+  const detail = activityDetailOf(fakeAgents(undefined).service, 's1')
+  assert.equal(detail.reason, 'absent')
+  assert.equal(mayWake(member(), detail), true, '冷进程里没有驻留 Agent 的成员仍可被派单')
 })
 
 test('**no-registry 不许叫醒**（形状漂移会让每一次 idle 边都投一单，且没有证据能停住它）', () => {
-  const detail = activityDetailOf({}, 's1')
-  assert.equal(detail.reason, 'no-registry')
-  assert.equal(mayWake(member(), detail), false)
-  assert.match(dispatchBlocker(member(), detail), /get\(\)/)
+  for (const [label, service] of [['只有 list 的服务', { list: () => [] }], ['get 不可调用', { get: 'x' }]]) {
+    const detail = activityDetailOf(service, 's1')
+    assert.equal(detail.reason, 'no-registry', label)
+    assert.equal(mayWake(member(), detail), false, label)
+    assert.match(dispatchBlocker(member(), detail), /get\(\)/, label)
+  }
 })
 
 // ---------------------------------------------------------------------------
@@ -338,7 +354,27 @@ test('mayWake：只有明确的 stopping:true 才拦下，三个 activity 都一
     // 同一来路、只把 stopping 从 true 改成 false：判定必须回到"只看来路"的答案。
     assert.equal(mayWake(member({ stopping: false }), detail), mayWake(member(), detail), `stopping:false 不该改变 ${detail.reason} 的结论`)
   }
-  assert.deepEqual([...AGENT_STOP_FLAGS], ['stopping'], '停止标记只有这一个；加第二个必须同时改 team.js 的 AGENT_KEYS')
+})
+
+test('mayWake 拦下的每个旁路标记都必须真的被名册要求（行为断言，不是常量自比）', () => {
+  // 这条防的是"本模块多认了一个 `state/team.js` 不要求、因此名册写不进来（或迁移时被丢掉）
+  // 的标记"。它**不**断言"我们写下的数组等于 ['stopping']"（那种自比什么都防不住），而是
+  // 让**另一个模块**的校验函数回答：把标记从一条合法成员记录上删掉，`assertTeamShape` 必须
+  // 拒绝；把它换成非布尔，也必须拒绝。用一个假标记做对照，证明这条判据不是无脑通过。
+  const team = emptyTeam({ id: 't_00000001', name: 'T', leadId: 'a_00000001', workspaceId: 'w' })
+  team.agents = { a_00000001: newAgent({ id: 'a_00000001', name: 'Alice' }) }
+  assert.doesNotThrow(() => assertTeamShape(team), '这条成员记录本身必须合法')
+
+  const missing = { ...team, agents: { a_00000001: { ...team.agents.a_00000001 } } }
+  delete missing.agents.a_00000001.stopping
+  assert.throws(() => assertTeamShape(missing), /stopping/, 'stopping 缺了，名册必须拒绝写入')
+
+  const notBoolean = { ...team, agents: { a_00000001: { ...team.agents.a_00000001, stopping: 'false' } } }
+  assert.throws(() => assertTeamShape(notBoolean), /stopping/, 'stopping 不是布尔，名册必须拒绝写入')
+
+  // 对照：本模块**不认**的假标记既拦不住派单，也不被名册要求 —— 两边都不知道它。
+  const idle = detailFor(agentWith('idle'))
+  assert.equal(mayWake({ stopping: false, draining: true }, idle), true, 'mayWake 只认 stopping，不认臆造的标记')
 })
 
 test('mayWake：被拦截时 dispatchBlocker 说得出是哪一条', () => {
@@ -353,14 +389,28 @@ test('mayWake：被拦截时 dispatchBlocker 说得出是哪一条', () => {
 // 判定段 · 调用约定：detail 必须是 activityDetailOf 的结果
 // ---------------------------------------------------------------------------
 
-test('mayWake 只接受 activityDetailOf 的结果：三个裸字符串一律 false（旧 API 形状不再工作）', () => {
-  for (const value of [ACTIVITY.WORKING, ACTIVITY.IDLE, ACTIVITY.UNKNOWN]) {
-    assert.equal(mayWake(member(), value), false, `裸字符串 ${value} 没有来路信息，放行就是猜`)
-    assert.equal(isAvailable(member(), value), false, '旧别名也一样')
-  }
-  for (const value of [undefined, null, 0, '', [], 'idle ']) {
+test('mayWake 只接受 activityDetailOf 的结果：其余形状一律 false（不抛，就是不派）', () => {
+  for (const value of [undefined, null, 0, '', [], 'idle ', {}, { reason: 1 }, { reason: '' }]) {
     assert.equal(mayWake(member(), value), false, `detail=${String(value)}`)
   }
+})
+
+test('**isAvailable 收到旧签名的字符串会抛 TypeError**（"你调错了" ≠ "它现在不该派"）', () => {
+  // 这是行为变更，不是收紧：旧实现下 isAvailable(m, 'unknown') 是 true（冷恢复通道开着）。
+  // 若这里返回 false，一个签名写错的调用点会被读成"这个成员现在不该派活"，然后没人去查签名。
+  for (const legacy of [ACTIVITY.WORKING, ACTIVITY.IDLE, ACTIVITY.UNKNOWN]) {
+    assert.throws(
+      () => isAvailable(member(), legacy),
+      (error) => error instanceof TypeError && /mayWake/.test(error.message) && /activityDetailOf/.test(error.message),
+      `isAvailable(member(), ${legacy}) 必须抛 TypeError 并指向 mayWake`,
+    )
+  }
+  // 新签名照常工作（别名不是废的）。
+  assert.equal(isAvailable(member(), detailFor(agentWith('idle'))), true)
+  assert.equal(isAvailable(member(), detailFor(agentWith('running'))), false)
+  // 非字符串的坏输入仍走 mayWake 的"不派"，不抛 —— 只有**旧签名**才值得炸掉。
+  assert.equal(isAvailable(member()), false)
+  assert.equal(isAvailable(member(), undefined), false)
 })
 
 test('mayWake：成员记录不是对象时不可叫醒、也不抛（回滚路径可能拿着已消失的成员）', () => {
@@ -384,6 +434,19 @@ test('mayWake 与 isWorking 不重叠：unknown 不是"在跑"', () => {
 // ---------------------------------------------------------------------------
 // 来路表 · 五种 unknown 各分得开
 // ---------------------------------------------------------------------------
+
+test('分支顺序：服务读不到时，即使 sessionId 也不合法，报的是服务而不是"参数不对"', () => {
+  // 两个问题同时成立时（整台宿主的 agents 在重装 + 这个成员还没物化），真正值得报的是前者：
+  // 那是全局故障；后者只是"还没物化"这一帧的常态。反过来报 bad-session-id 会让人一路查错方向。
+  for (const sessionId of [undefined, null, '', '   ', 42]) {
+    assert.equal(activityDetailOf(undefined, sessionId).reason, 'no-service', `服务缺失 + sessionId=${String(sessionId)}`)
+    assert.equal(activityDetailOf({ list: () => [] }, sessionId).reason, 'no-registry', `服务无 get + sessionId=${String(sessionId)}`)
+  }
+  // 反过来：服务可读、只是 sessionId 不合法 → 仍然是 bad-session-id，且**不去问宿主**。
+  const agents = fakeAgents(agentWith('idle'))
+  assert.equal(activityDetailOf(agents.service, null).reason, 'bad-session-id', '名册里 sessionId: null 的那些成员走这一档')
+  assert.deepEqual(agents.calls, [], '没有会话就别去探注册表')
+})
 
 test('activityDetailOf：五种 unknown 各有各的 reason，两个 known 值的 reason 就是它自己', () => {
   const cases = [
