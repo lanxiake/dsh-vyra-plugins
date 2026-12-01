@@ -348,6 +348,10 @@ function compareTaskAge(left, right) {
  * "带依赖但读不出任务表 → 全部算没满足"这一条让 {@link visualState} 里那条 `pending`
  * 也自然落到 `blocked`：面板不会对一个团队读不出来的任务说"可以派"。
  *
+ * **零依赖是例外，而且是有意的**：依赖列表为空时这里直接返回 `[]`（在查团队之前），
+ * 所以团队读不出来也不会把一条"没有前置"的 `pending` 刷成 `blocked`。理由见
+ * {@link visualState} 的 JSDoc。
+ *
  * @param {unknown} team - 团队（读 `team.tasks`）。
  * @param {unknown} task - 待检查的任务（读 `task.dependencies`）。
  * @returns {string[]} 未满足的依赖 id；任务畸形或没有依赖时 `[]`。
@@ -452,6 +456,7 @@ export function ownedOpenTask(team, agentId) {
  * | `claimed` | `claimed` |
  * | `pending` 且任一依赖未完成 | `blocked` |
  * | `pending` 且依赖全完成 | `open` |
+ * | `pending` 且**零依赖** | `open`（**有意的**：它不需要查任务表，团队读不出来也算 `open`） |
  * | 未知状态 / 畸形任务 | `null` |
  *
  * **`claimed` 与 `running` 必须分开**（规格 §10.3 / `[AT]` `release-notes/v0.1.26.md`）：
@@ -474,6 +479,15 @@ export function ownedOpenTask(team, agentId) {
  *
  * 后果是 Task 16 在写 `snapshot.js` 对齐 `[AT]` 时**会看到差异**：那是刻意的，不要
  * "修正"回去。若规格 §6.2 尚未写明这一点，应当补写，而不是在代码里回退（见报告 S3）。
+ *
+ * ### 零依赖的 `pending` 是 `open`，这也是有意的
+ *
+ * {@link unsatisfiedDependencies} 在"团队读不出来"时把**带依赖**的任务全判未满足
+ * （fail-closed），但**零依赖**的任务在那一步之前就返回 `[]` —— 它本来就不需要查任务表，
+ * 所以团队坏了也不影响它能不能派。若把零依赖也判成 `blocked`，一个"读任务表失败"的
+ * 瞬间就会把整个面板的任务全刷成灰的，而那些任务其实一个前置都没有。
+ *
+ * 一句话：**"确认不了就不能说可以派"只对需要确认的东西成立**；零依赖不需要确认。
  *
  * 返回值未知时是 `null`，不编一个假徽标：面板据此可以只画持久状态。
  *

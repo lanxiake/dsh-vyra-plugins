@@ -720,6 +720,40 @@ test('M2（审查）：`dispatchedBy` 自指不推进链，但也不会让上溯
   assert.equal(wouldCycle(team, 'a_alice', 'a_alice'), true, '自环这一半仍然是 true')
 })
 
+test('I-1 剩余：判环必须读**真实的派活人**，而不是恒读 Lead（Alice 派给 Bob）', () => {
+  // 来源：fix round 1 的复审 M19b。当时 `dispatch()` 的**所有**调用点都是 `dispatch(t, 'a_lead', …)`，
+  // `fromAgentId` 恒为 `'a_lead'` —— 于是"把 from 写死成 Lead"（记错派活人）是**恒等变换**，
+  // 544/544 全绿存活。它的后果在"非 Lead 派活"里才显形：Alice 派活给 Bob 之后，
+  // 正确值 `wouldCycle(bob, alice) === true`，而写死成 Lead 会答 `false`（静默漏检）。
+  //
+  // 所以这条用例的**唯一**目的：让 `dispatch()` 的 `fromAgentId` 参数成为必要条件。
+  const team = leadTeam()
+  const bobs = newTask({ id: 'k_00000008', subject: 'Bob 的活', assignee: 'a_bob' })
+  team.tasks[bobs.id] = bobs
+  dispatch(bobs, 'a_alice', 'a_bob')
+
+  // 落盘形状：派出人就是 Alice，**不是** Lead。
+  assert.equal(bobs.dispatchedBy, 'a_alice', 'dispatchedBy 记的是真实派活人')
+  assert.equal(
+    Object.values(team.tasks).some((item) => item.dispatchedBy === 'a_lead'),
+    false,
+    '前提：这个团队里没有任何一条边指向 Lead —— 任何"恒读 Lead"的实现都不可能答对',
+  )
+
+  // Bob 再派回 Alice：Alice 已经在链上 ⇒ 环。
+  assert.equal(wouldCycle(team, 'a_bob', 'a_alice'), true, '真实的派活人是 Alice，所以 Bob→Alice 成环')
+  // 而"Bob 派给 Lead"在这份数据里不成环（Lead 不在链上）——这条让"无脑答 true"也过不去。
+  assert.equal(wouldCycle(team, 'a_bob', 'a_lead'), false, 'Lead 不在这条链上')
+
+  // 与 Lead 派活那条互为对照：同一条任务改由 Lead 派，答案就换主人。
+  const leadNested = leadTeam()
+  const again = newTask({ id: 'k_00000008', subject: 'Bob 的活', assignee: 'a_bob' })
+  leadNested.tasks[again.id] = again
+  dispatch(again, 'a_lead', 'a_bob')
+  assert.equal(wouldCycle(leadNested, 'a_bob', 'a_alice'), false, '换成 Lead 派 → Alice 不在链上')
+  assert.equal(wouldCycle(leadNested, 'a_bob', 'a_lead'), true, 'Lead 才在链上')
+})
+
 test('I-1 的边界：纯函数无法自证"没写"，这条把它的证明极限写成断言', () => {
   // 本模块**不能**把"dispatchedBy 全为 null"当成错误：一条人建的任务（`newTask` 不带该
   // 字段）本来就没有派出人，那是合法数据。所以两种情形在纯函数层**不可区分**，都会答
