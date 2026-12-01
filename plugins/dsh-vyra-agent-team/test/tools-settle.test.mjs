@@ -313,3 +313,57 @@ describe('★ 收尾之后 Lead 被叫醒并看到结果（规格 §9.2 的回�
     }
   })
 })
+
+// ===========================================================================
+// 3. 调用形状错 ≠ 运行期可重试的错误（fix round 7）
+// ===========================================================================
+
+describe('★ 收尾时的错误分类：编程错误必须可见，数据库忙才可以降级', () => {
+  test('★ `getWork` 不存在必须**抛**，不能静默成 warn', { timeout: TIMEOUT_MS }, async () => {
+    // fix round 6 的真凶：`rt.db()` 漏了 `await` → 拿到 Promise → `db.getWork` 是 `undefined`
+    // → 抛错被 `settleAndReply` 的宽 catch 吞成一行 warn → 收尾照常 `ok:true`、work 永远 running。
+    //
+    // 判据（写进 `settleAndReply` 的注释）：**调用形状错（编程错误）必须抛**，只有
+    // **运行期可重试的错误**（数据库忙、锁冲突）才收成 warn。
+    const { root, db, workId, attemptId } = await makeRunningTask()
+    try {
+      const { rt } = makeRt({ root, db })
+      // 一个"有 getWork 这个名字、但不是函数"的账本 —— 正是漏 await 之后的形状。
+      rt.db = () => Promise.resolve({ getWork: { not: 'a function' } })
+      await assert.rejects(
+        () => reportAsAlice(rt, { task_id: 'k_00000001', attempt_id: attemptId, status: 'completed', summary: '好' }),
+        (error) => {
+          assert.match(String(error?.message ?? error), /getWork/, '错误信息要点名是哪个方法')
+          return true
+        },
+        '★ 账本形状不对必须抛出来，不能静默成 warn',
+      )
+      assert.equal((await db.getWork(workId)).status, 'running', '没有静默的假成功')
+    } finally {
+      db.close()
+    }
+  })
+
+  test('★ 运行期错误（数据库忙）仍然收成 warn，不打断收尾', { timeout: TIMEOUT_MS }, async () => {
+    // 判据的另一侧：`SQLITE_BUSY` 这类是**可重试的运行期错误**，不该让成员的收尾失败
+    // （他已经做完了活，逼他重做一遍更糟）。它降级成 warn + `work` 缺席。
+    const { root, db, workId, attemptId } = await makeRunningTask()
+    try {
+      const { rt } = makeRt({ root, db })
+      const warnings = []
+      rt.warn = (line) => warnings.push(String(line))
+      const busy = Object.assign(new Error('database is locked'), { code: 'SQLITE_BUSY' })
+      rt.db = () => Promise.resolve({
+        getWork: async () => { throw busy },
+        settleWork: async () => { throw busy },
+      })
+      const result = await reportAsAlice(rt, { task_id: 'k_00000001', attempt_id: attemptId, status: 'completed', summary: '好' })
+      assert.equal(result.ok, true, `★ 数据库忙不该让收尾失败：${JSON.stringify(result)}`)
+      assert.equal(result.work ?? null, null, 'work 缺席（没结算成）')
+      assert.equal(warnings.length > 0, true, '至少留一条 warn')
+      assert.equal((await db.getWork(workId)).status, 'running', '前置：真账本里它确实还没结算')
+    } finally {
+      db.close()
+    }
+  })
+})

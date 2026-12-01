@@ -486,6 +486,75 @@ const TERMINAL_WORK_STATUS_OF = Object.freeze({
   cancelled: 'stopped',
 })
 
+/**
+ * 收尾时的**错误分类**（fix round 7）。
+ *
+ * ## 判据
+ *
+ * 收尾要写两个地方（账本里的 work、名册外的 Lead 会话）。两处都可能出错，但错误分两种，
+ * 处理方式**必须不同**：
+ *
+ * | 种类 | 例子 | 处理 |
+ * |---|---|---|
+ * | **调用形状 / 编程错误** | `db` 是 Promise（漏 `await`）、`db.getWork` 不是函数、`followup` 不存在 | **直接抛** |
+ * | **运行期可重试** | `SQLITE_BUSY`、`SQLITE_LOCKED`、`work_not_found` | warn 一行，交给对账 |
+ *
+ * 为什么要分：fix round 6 的真凶就是这两类被一视同仁了 —— `rt.db()` 漏了 `await`，
+ * `Promise.getWork` 是 `undefined`，抛出来的 `TypeError` 落进宽 catch，只 warn 一行，
+ * **收尾照常返回 `ok:true`**，work 永远 running。功能静默失效，而记录里只有一句"交给对账"。
+ *
+ * 反过来的错误（把"数据库忙"也抛出去）同样不对：成员已经做完了活，逼他因为一次锁冲突重做一遍，
+ * 损失比"晚一点结算"大得多。
+ *
+ * ## 为什么形状检查放在 try 之外
+ *
+ * {@link assertLedgerShape} 在进 `try` 之前就判 —— 形状不对是**装配期**就该炸的事，
+ * 不该等到"碰巧用到了某个方法"才炸（那样还会被记成运行期错误）。
+ */
+const RETRYABLE_LEDGER_CODES = Object.freeze(new Set([
+  'SQLITE_BUSY',
+  'SQLITE_LOCKED',
+  'SQLITE_BUSY_SNAPSHOT',
+  'SQLITE_PROTOCOL',
+  // 账本里没有这一行：交给对账（它手里有全量重算的口径），不是编程错误。
+  'not_found',
+]))
+
+/**
+ * 这个账本错误是不是**运行期、可重试**的那种？
+ * @param {unknown} error
+ * @returns {boolean}
+ */
+function isRetryableLedgerError(error) {
+  const code = typeof error?.code === 'string' ? error.code : null
+  if (code !== null && RETRYABLE_LEDGER_CODES.has(code)) return true
+  // 驱动把 `SQLITE_BUSY` 包了一层时，`code` 可能不在顶层，只能看 message。
+  const message = String(error?.message ?? error)
+  return /\bSQLITE_(BUSY|LOCKED)\b|database is locked|database table is locked/i.test(message)
+}
+
+/**
+ * 账本必须长这样。形状不对就**抛**（`TypeError`），不返回 `false` —— 调用方不该有能力
+ * "看见了却继续往下跑"。
+ *
+ * @param {unknown} db
+ * @returns {void}
+ */
+function assertLedgerShape(db) {
+  if (db === null || db === undefined) return   // 没有账本：`settleAndReply` 自己会跳过结算
+  if (typeof db !== 'object' || typeof db.then === 'function') {
+    throw new TypeError(
+      'agent-team: 账本形状不对（拿到了 Promise 或非对象）。`rt.db()` 是 async 的，必须 `await` 它 ——'
+      + ' 这正是 fix round 6 的缺陷形态，不许静默降级。',
+    )
+  }
+  for (const method of ['getWork', 'settleWork']) {
+    if (typeof db[method] !== 'function') {
+      throw new TypeError(`agent-team: 账本上 ${method} 不是函数（账本形状不对）—— 这是装配/编程错误，不是数据库忙。`)
+    }
+  }
+}
+
 /** 回递结果的原因码（`reply.reason`）。 */
 const REPLY_REASON = Object.freeze({
   /** 回递了。 */
@@ -543,6 +612,9 @@ async function settleAndReply(rt, { teamId, taskId, agentId, status, summary }) 
   // 全仓其余 6 处都写的是 `await rt.db()`（`lead.js:268`、`member.js:220`、
   // `group.js:645`、`scheduler.js:1061`、`snapshot.js:449`），只有这里漏了。
   const db = typeof rt.db === 'function' ? await rt.db() : rt.db
+  // 形状检查放在 try 之外：`rt.db()` 交回来一个形状不对的账本，是**装配/编程错误**，
+  // 必须直接抛（见下面 §错误分类）。
+  assertLedgerShape(db)
   const team = await rt.readTeam(teamId)
   const task = isRecord(team?.tasks) ? team.tasks[taskId] : undefined
   const workId = isRecord(task?.outgoing) && typeof task.outgoing.workId === 'string' ? task.outgoing.workId : null
@@ -562,6 +634,8 @@ async function settleAndReply(rt, { teamId, taskId, agentId, status, summary }) 
       }
       work = await db.getWork(workId)
     } catch (error) {
+      // ★ 只有**运行期可重试**的错误才降级成 warn（判据见 §错误分类）。编程错误原样抛。
+      if (!isRetryableLedgerError(error)) throw error
       workError = String(error?.message ?? error)
       if (typeof rt.warn === 'function') {
         rt.warn(`agent-team: 任务 ${taskId} 已经 ${status}，但结算 work ${workId} 失败（${workError}）；交给对账`)

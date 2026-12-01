@@ -1124,3 +1124,48 @@ describe('身份：「我是不是 Lead」只经 rt.locate（Task 18 §8 的裁�
     }
   })
 })
+
+// ===========================================================================
+// ★ `outgoing.workId` 这把钥匙必须由**产品**写下（fix round 7）
+// ===========================================================================
+
+/**
+ * 为什么这条必须在 `tools-lead.test.mjs` 里、并且**不能**由测试预置 `outgoing`：
+ *
+ * `tools-settle.test.mjs` 的 `makeRunningTask` 手工把 `fresh.tasks[k].outgoing = { workId }`
+ * 塞进名册 —— 于是它验证的是"**给定**钥匙时能不能结算"，从没验证"产品的 `team_delegate`
+ * 真的会把钥匙写下来"。**替身同时伪造前提和被测行为时，两者一起错它一个字都不会说。**
+ *
+ * 这条用例只做一件事：真 `team_delegate` → 读名册 → 断言这把钥匙存在、且指向一条**真实的**
+ * work 行（`db.getWork(workId)` 能读到，`to` 是目标成员）。
+ */
+describe('★ team_delegate 把 outgoing.workId 写到名册上（钥匙是产品写的，不是测试塞的）', () => {
+  test('★ 派活之后 task.outgoing.workId 存在，且指向一条真实的 work 行', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam({ linkSessions: true })
+    try {
+      const { rt } = makeRt({ root, db })
+      const delegate = leadTools(rt).find((def) => def.name === 'team_delegate')
+      const result = await delegate.execute({ to: 'Alice', goal: '把接口改完' }, { agent: { id: SESSION[LEAD] } })
+      assert.equal(result.ok, true, `前置：派活必须成功（实际 ${JSON.stringify(result)}）`)
+
+      // 名册上的钥匙。
+      const team = await readTeam(root, TEAM)
+      const task = team.tasks[result.taskId]
+      assert.ok(task, '前置：任务在名册里')
+      const workId = task.outgoing?.workId ?? null
+      assert.equal(typeof workId, 'string', '★ 派活必须在任务上留下 outgoing.workId（结算靠它）')
+
+      // 它指向的是一条**真的** work 行。
+      const work = await db.getWork(workId)
+      assert.ok(work, `★ outgoing.workId 必须指向一条真实 work（${workId} 读不到）`)
+      assert.equal(work.to, ALICE, 'work 的 to 是这条派活的目标（agent id）')
+      assert.equal(work.from, LEAD, 'work 的 from 是派活人')
+      // 它指向的是一条**真的** work 行，而且是**非终态**的（建了却作废的 work 不算）。
+      // 具体落在 running 还是 queued，取决于目标手上当时有没有活 —— 那不是本用例要钉的事。
+      assert.notEqual(['done', 'failed', 'stopped'].includes(work.status), true,
+        `★ 钥匙指向的 work 必须还活着（实际 ${work.status}）`)
+    } finally {
+      db.close()
+    }
+  })
+})
