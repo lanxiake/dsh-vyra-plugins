@@ -342,7 +342,7 @@ test('并发追加不制造空行：「探测末尾」与「追加」在同一�
   assert.equal(rows.length, 12)
 })
 
-test('拆开临界区（探测与追加不串行）时账本里会留下空行 —— 上一条用例的判据确实守得住', async () => {
+test('拆开临界区（探测与追加不串行）时账本里会留下空行 —— 下面那条并发用例的判据确实守得住', async () => {
   // 直接调不串行的接缝 `__appendOnce`：把 appendEvent 内部的三步（建目录 → 探测末尾 →
   // 追加）拆开跑，模拟「写队列被绕过」。
   //
@@ -367,10 +367,12 @@ test('拆开临界区（探测与追加不串行）时账本里会留下空行 �
   const detailed = await readEventsDetailed(root, TEAM)
   const blankRows = (await readFile(atlas, 'utf8')).split('\n').filter((row) => row === '').length - 1
   // 一条半行 + 它后面那一个换行 → 1 个空行。多出来的每一个都是「两条追加各自看到了半行」。
+  // ⚠️ 这两条断言说的是**本条用例自己造出来的**事实（观测到的 torn 与空行），不是别人的
+  // 判据：「不串行会坏」是这里直接测出来的，「入口守得住」是下面那条用例测的。
   assert.ok(
     detailed.torn > 1,
     `拆开临界区应当留下多个空行（torn > 1），实际 torn=${detailed.torn}、空行=${blankRows}；` +
-      '若 torn === 1，说明上一条用例的判据什么都没守住',
+      '若 torn === 1，说明「拆开临界区」在这里没有产生可观测的差别，那条并发用例的判据也就无从成立',
   )
   // torn = 半行 1 条 + 空行若干条：两者都是读侧丢弃的行，所以「每个空行都被看见」的
   // 判据是 `torn === blankRows + 1`（那一被丢掉的半行本身也是一行）。
@@ -400,7 +402,12 @@ test('半行结尾的文件上，并发 appendEvent 仍然只补一个换行（�
 })
 
 // ---------------------------------------------------------------------------
-// 6) 只追加：已经落盘的历史字节永不被改写
+// 6) 「只追加」的**结果**语义：跑完之后，盘上是什么
+//
+// 这一节断言的是**落盘结果**（旧内容原样在前、新的一条接在后面），**不**断言写入方式。
+// 把 `appendFile` 换成「读全文 + `writeFile` 回去」也能让这一节全绿 —— 两者字节完全相同，
+// 实测（评审也实测过）连「持有句柄的读者」都分不出差别。`appendFile` 由代码审查保证；
+// 见本节末尾那段说明。
 // ---------------------------------------------------------------------------
 
 test('appendEvent 只往后追加：已有前缀逐字节不变', async () => {
@@ -511,6 +518,26 @@ test('EVENT_FILE_FORMAT 是切行与半行判定的唯一来源', () => {
   })
   assert.deepEqual(EVENT_FILE_FORMAT.splitLines('{"a":1}\n'), { complete: ['{"a":1}'], partial: null })
   assert.deepEqual(EVENT_FILE_FORMAT.splitLines(''), { complete: [], partial: null })
+})
+
+test('切行判据只有一处实现：scan 是唯一来源，splitLines 由它转发', () => {
+  // 判据是「两份实现迟早会漂开」。这里钉住：
+  // 1) `scan` 逐行给出 `complete`，且对每种形状都自洽；
+  // 2) `splitLines` 的结果与 `scan` 的分段**完全一致**（不是各算各的）；
+  // 3) `EVENT_FILE_FORMAT` 不多挂「同一算式的第二份实现」——曾经有个 `lastLineStart`
+  //    从 `text.lastIndexOf` 重算一遍，零消费者、零独立测试，正是要防的那种重复。
+  const shapes = ['', '{"a":1}\n', '{"a":1}\n{"b":2}', '{"a":1}\n\n{"b":2}', '\n', 'no-newline']
+  for (const text of shapes) {
+    const { rows } = EVENT_FILE_FORMAT.scan(text)
+    // `splitLines` 必须能由 `scan` 的输出逐字重建出来。
+    const rebuilt = {
+      complete: rows.filter((row) => row.complete).map((row) => row.line),
+      partial: rows.find((row) => !row.complete)?.line ?? null,
+    }
+    assert.deepEqual(EVENT_FILE_FORMAT.splitLines(text), rebuilt, `形状 ${JSON.stringify(text)} 下 splitLines 与 scan 不一致`)
+  }
+  assert.deepEqual(Object.keys(EVENT_FILE_FORMAT).sort(), ['lineSeparator', 'scan', 'serialize', 'splitLines'],
+    'EVENT_FILE_FORMAT 里不该有 scan 之外的第二个切行入口')
 })
 
 test('serialize 保证「一条事件 = 恰好一行」：正文里的换行被转义', () => {

@@ -17,8 +17,25 @@
  * 落盘，得到半条 A + 半条 B，**整份账本从此读不出东西**。所以同一个 `events/<id>.jsonl`
  * 的写必须**串行**（`lib/keyed-queue.js`，key 是文件路径）。
  *
- * 队列是**进程内**的，跨进程那一道由单写者锁（`lock.js`）负责：同一份数据目录同一时刻
- * 只有一个 DSH 窗口能写。两个机制解决两个不同的问题，缺一不可。
+ * 队列是**进程内**的。跨进程的**行完整性**由 `O_APPEND` 保证 —— 每次 `appendFile` 都从
+ * 文件当前末尾开始写，两个进程的行不会互相穿插（实测 4 进程 × 200 条并发：0 空行、0 torn）。
+ * **单写者锁（`lock.js`）保护的是名册，不是账本**：本模块从不调用 `isHeld`。
+ *
+ * ## 2b. 账本**有意**不检查写权
+ *
+ * | | 名册 `teams/*.json` | 账本 `events/*.jsonl` |
+ * |---|---|---|
+ * | 写语义 | 整份替换 —— 并发写会**丢数据** | 纯追加 —— `O_APPEND` 保证不交错 |
+ * | 要不要写权 | **必须**（`writeTeam` 的 `isHeld` 门禁） | **不必须** |
+ *
+ * 「读起来更一致」的直觉会让人给 {@link appendEvent} 也加一道 `isHeld`。**不要加**，那会把
+ * 最需要记下来的事件挡在门外 —— 恰恰是「只读窗口接管失败」「检测到写方崩溃」这类诊断，
+ * 它们要记的正是名册写不进去的那一刻。账本多记一条的代价是零（纯追加），少记一条的代价
+ * 是事后对不上账。
+ *
+ * 代价是「写权一致性」不在本模块里，而在调用方：账本追加必须在 `mutateTeam` 事务**成功
+ * 之后**进行。理由同上——先记账再做事，做失败了就留下一条假的历史；先做事再记账，最坏是
+ * 少一条记录，而且这种少会以「名册里变了、账本里没有」的形式被对账发现。
  *
  * ## 3. 读的时候丢弃半行（评审 Review Focus #4）
  *
@@ -118,7 +135,10 @@ const TRANSIENT_READ_CODES = Object.freeze(new Set(['EBUSY', 'EPERM', 'EACCES'])
  *   末尾没有换行的那一截是 `complete: false` —— 它一定不完整。
  * @property {(text: string) => { complete: string[], partial: string | null }} splitLines -
  *   {@link EventFileFormat.scan} 的便利封装：完整行的文本，与末尾那一截（若有）。
- * @property {(text: string) => number} lastLineStart - 末尾那一行的起始下标。
+ *
+ * 切行判据只有 {@link scan} 一处实现，`splitLines` 与读侧的解析都**转发**它。这里没有第二个
+ * 「末尾从哪开始」之类的入口：同一判据的两份实现迟早会漂开，而漂开的表现是半行偶尔被当成
+ * 完整事件 —— 那正是本模块第 3 节要防的事。
  */
 
 const LINE_SEPARATOR = '\n'
@@ -193,16 +213,20 @@ function splitLines(text) {
 /**
  * 末尾那一行的起始下标；整份内容只有一行时是 0。
  *
+ * 只是 {@link scan} 那一项结果的读取口，**不重算**：算式在 `scan` 里只写一次。零生产消费者时
+ * 它就不该存在于公开接口里（P0 没有「跳到末尾」之类的用法），所以没放进
+ * {@link EVENT_FILE_FORMAT}。
+ *
  * @param {string} text - 文件内容。
  * @returns {number} 起始下标。
  */
 function lastLineStart(text) {
-  return text.lastIndexOf(LINE_SEPARATOR) + 1
+  return scan(text).lastLineStart
 }
 
 /** @type {Readonly<EventFileFormat>} */
 export const EVENT_FILE_FORMAT = Object.freeze(
-  /** @type {EventFileFormat} */ ({ lineSeparator: LINE_SEPARATOR, serialize, scan, splitLines, lastLineStart }),
+  /** @type {EventFileFormat} */ ({ lineSeparator: LINE_SEPARATOR, serialize, scan, splitLines }),
 )
 
 /**
@@ -219,11 +243,14 @@ const eventQueue = createKeyedQueue()
  * 用 `\0` 分隔的理由同 `team.js` 的 `teamLockKey`：`root` 以分隔符结尾时，
  * `root + id` 会与另一个目录下的同名文件拼出同一个字符串。
  *
+ * 不导出：目前唯一的消费者是本模块的 {@link appendEvent}。驱动脚本要复现它，照抄这一行
+ * 即可，而照抄会坏 —— 那时再把它开成公开接口（与 `lastLineStart` 同一个取舍）。
+ *
  * @param {string} root - 数据根目录。
  * @param {string} teamId - 团队 id。
  * @returns {string} 队列 key。
  */
-export function eventsQueueKey(root, teamId) {
+function eventsQueueKey(root, teamId) {
   return eventsPath(root, teamId).split(/[\\/]/).join('\0')
 }
 
@@ -469,9 +496,18 @@ const LINE_BREAK_BYTE = 0x0a
  *
  * 第三条保证 —— **串行** —— 由 {@link __appendOnce} 外面那层队列负责，不在本函数里，因为
  * 它必须和「读末尾、判是否需要补换行」一起成为**一个**临界区：探测与追加分开做，两条并发
- * 追加会各自看到「末尾没有换行」而各补一个，账本里就多出空行（实测：10 条并发 → 10 个
- * 空行，`torn` 从 1 变成 10；若半行恰好是合法 JSON 前缀，多出来的那条空行也会让「一条
- * 事件独占一行」的假设失效）。
+ * 追加会各自看到「末尾没有换行」而各补一个，账本里就多出空行。实测（半行结尾 + 10 条并发）：
+ * 队列直通 → 9 个空行、`torn` 9；串行 → 0 个空行、`torn` 1（那 1 是半行本身）。
+ *
+ * ## 本函数**有意**不检查写权（不调用 `isHeld`）
+ *
+ * 别「顺手补齐一致性」给它加一道 `isHeld(root)` 门禁。名册（`teams/*.json`）整份替换，
+ * 并发写会丢数据，所以 `writeTeam` 必须有这道门；账本纯追加、`O_APPEND` 保证不交错，**不需要**。
+ * 加了门禁的后果不是「更安全」，而是：只读窗口接管失败、检测到写方崩溃这类**最需要记账**的
+ * 诊断事件被挡在门外。详见模块注释 §2b。
+ *
+ * 代价是**写权一致性由调用方保证**：账本追加必须在 `mutateTeam` 事务**成功之后**进行，不要
+ * 先记账再做事（做失败了就留下一条假历史）。
  *
  * 事件在**入队之前**就校验：坏事件不该占住队列，也不该让排在它后面的好事件等一个注定
  * 失败的写。
@@ -493,7 +529,7 @@ export async function appendEvent(root, teamId, event) {
 /**
  * 临界区里的那一次写：建目录 → 看末尾要不要补换行 → 追加。
  *
- * 这三步**必须**在同一个队列通道上完成（见 {@link appendEvent} 的第三条保证）。导出成
+ * 这三步**必须**在同一个队列通道上完成（见 {@link appendEvent} 的第三条保证「串行」）。导出成
  * `__` 前缀的接缝，是为了让测试能单独把「不串行的追加」跑起来，证明那条并发用例真的能
  * 抓到问题 —— 否则它只是一个永远绿着的摆设。
  *
