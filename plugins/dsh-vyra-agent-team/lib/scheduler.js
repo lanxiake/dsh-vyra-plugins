@@ -1,0 +1,1266 @@
+/**
+ * 调度器（规格 §7.1–§7.5）：决定"现在该给谁派什么"。
+ *
+ * 这是整个插件里唯一会**主动叫醒**成员的地方。它的三条硬要求是：
+ *
+ * | 要求 | 靠什么 |
+ * |---|---|
+ * | **不丢活** | 投递失败按令牌回滚到 `pending`、等下一次 status 边；账上那封信仍是"没投" |
+ * | **不双派** | 单成员串行队列（§7.2）+ 锁内 `ownedOpenTask`（§7.3）+ attempt 令牌 + 成员级 inflight 标记 |
+ * | **不活锁** | 停驻记号（§7.4）+ `wouldCycle`（§6.3，第二条边由本模块写）+ 回收轮 |
+ *
+ * ## 入口
+ *
+ * ```js
+ * const scheduler = createScheduler(rt)
+ * scheduler.kick({ teamId })                     // 图变了 / 重启对账完成：整队审一遍
+ * scheduler.kickAgent(teamId, agentId, opts)     // 一个 agent/status 边
+ * scheduler.dispatchTo(teamId, agentId, opts)    // 立即跑一次事务（工具层用，返回 promise）
+ * scheduler.idle()                               // 等排空（诊断与测试）
+ * scheduler.dispose()                            // 卸载：不再派单，**不** dispose 任何会话（§4.5）
+ * ```
+ *
+ * `kick*` 只把事务排进待办就返回（`[DSB]` `dsh-adapter.js:1015-1107` 的单一泵 + 待办集合）。
+ * 同一 `(teamId, agentId)` 在待办里只占一个位置，所以"三条 status 边 + 一次工具补派"
+ * 只会产生一次事务。
+ *
+ * ## 事件驱动，零轮询（§7.1）
+ *
+ * 本模块**没有定时器**。会触发它的四个时刻：
+ *
+ * 1. `agent/status` 变 `idle` → `kickAgent`（宿主 `runtime-types.ts:311`，T-5 实测会发）；
+ * 2. 工具调用完成（派活 / 改任务 / 重派）→ `dispatchTo` / `kick`；
+ * 3. 投递失败回滚之后 → **不立刻重试**，等下一次 status 边（回滚路径上一次都不 kick）；
+ * 4. 重启对账完成 → `kick({ teamId })` 一次性补派。
+ *
+ * 事件绑定在装配层（Task 18）做，本模块只导出函数。
+ *
+ * ## 派单事务（§7.3）：锁内只落盘，锁外才投递
+ *
+ * ```
+ * ⓪ 同一成员的串行通道（§7.2）—— 整个事务都在这条通道里，两次派单绝不并行
+ * ① 锁外读一次名册：团队 / 成员在不在、账本读不读得出来
+ * ② 锁内：读-判-落盘 claimed + attempt+1 + 新令牌 + dispatchedBy + working（不 await 任何 IO 之外的事）
+ * ③ 出锁：领这一单的 work
+ * ④ 出锁：物化 → 投递 → 记账
+ * ⑤ 失败：重新加锁，**按令牌**回滚（令牌不是我们的就不回滚）
+ * ⑥ 成功或回收：同一次加锁里推进任务状态
+ * ```
+ *
+ * 与 §7.3 伪代码相比**有意的差异**，每一处都写在对应函数的注释里：
+ *
+ * - **锁内先判 `wouldCycle` 再落盘**（§6.3）。伪代码里没有这一步，P0 的 `parentTaskId`
+ *   又恒为 `null`，不在这里判就等于没有循环检测。
+ * - **`dispatchedBy` 用 `byAgentId`（这次派单的发起者），不是 `team.leadId`。**
+ *   硬写团队长会让每一条人建任务都变成 `Lead → 某人` 的边，下一次给任何人派活都命中
+ *   自环 —— 那会让整个团队一次都派不出去。没有发起者时**不写**这条边（宁可少一条边，
+ *   也不要写错一个人）。
+ * - **`record-failed` 不进回滚**（L8）：宿主已接受、账没记上，回滚到 `pending` 会让
+ *   下一次派单**说两遍**。
+ * - **`no-claim` 不是失败**（L3）：任务照常推进，不回滚、不写 `spawnError`。
+ *
+ * ## 停驻记号（§7.4）：`(agentId, attemptId)` 二元组
+ *
+ * 一次 idle 边证明"这个成员在那一代**仍然开放**的时候就结束了一轮"。宿主的 dispose
+ * 会让 `agents.get` 查不到 —— 注册表里查不到 ≠ owner 丢了。所以那一代被**停驻**：
+ * 之后的 kick 不再为它做"冷恢复"，也不再给这个成员派新活。
+ *
+ * 记号按**代**记，不是按成员记（`[AT]` 原始实现是 `Map<agentId, attemptId>`）。单值会让
+ * "同一个成员第二次、第三次闲置"互相覆盖，把新孤儿误判成停驻 ——
+ * `test/scheduler.test.mjs` 有一条"成员两轮闲置"的用例专门钉这件事。
+ *
+ * 本模块还多记一条**兜底**：`parkedAgents`（`teamId\0agentId` → 那一眼看到的 `attemptId`）。
+ * 它挡的是"同一代被两条闲置边同时看到"这种交错 —— 两条边都还没把记号写进去的时候，
+ * 只有这条成员级记号能保证第二个事务不做第二次恢复。
+ *
+ * ## `stopping` 的裁定（P0）：**本模块只读不写**
+ *
+ * `stopping`（§6.1 的旁路布尔）在 `lib/**` 里至今没有写者：`newAgent` 写 `false`、
+ * `materialize` 明确不写、本模块只经 `mayWake` 读它。
+ *
+ * **这也是一种裁定：P0 不写它。** 它的语义是"这条**会话**正在 drain、不再接新活"，而
+ * P0 的会话引用只有名册上的一个 `agent.sessionId`。写 `true` 之后没有任何代码会把它清回
+ * `false`，于是那个成员要么永久不可派，要么得靠"谁清"这个新问题 —— 而 P0 并没有
+ * "会话 drain"这件事可标记。
+ *
+ * 后果（写在这里，免得后来者以为它是"已实现"）：**P0 里 `stopping` 恒 `false`，所以
+ * `mayWake` 的那个分支在 P0 是死判定**（有用例把这句话钉成可执行的事实）。一个手改成
+ * `true` 的成员会被本模块永远跳过，只能手工改回来 —— 这是 fail-closed 的方向（宁可不动，
+ * 也不在 drain 中投单），但要有人知道怎么恢复。
+ *
+ * @module dsh-vyra-agent-team/scheduler
+ */
+import { DELIVERY_FAILURE, DELIVERY_KIND, deliver, renderDispatch } from './delivery.js'
+import { newAttemptId } from './ids.js'
+import { createKeyedQueue } from './keyed-queue.js'
+import { materialize } from './members/materialize.js'
+import { activityDetailOf, mayWake } from './members/presence.js'
+import { appendEvent } from './state/events.js'
+import { readTeam, teamLockKey } from './state/team.js'
+import { listTeams } from './state/team.js'
+import { ownedOpenTask, pickTask, transitionError, wouldCycle } from './tasks.js'
+
+/**
+ * 一单为什么没派出去（§7.3 各步的稳定原因码）。调用方按码分支，**不要按文案分支**。
+ * @type {Readonly<Record<string, string>>}
+ */
+export const DISPATCH_REASON = Object.freeze({
+  /** 任务已派出去（投递成立，或 L3 的 `no-claim`）。 */
+  DELIVERED: 'delivered',
+  /** 没有可派的活。不是失败 —— 下一次 status 边再看。 */
+  IDLE: 'idle',
+  /** 他手上还有一条没结束的活。Review Focus #3 的那道闸。 */
+  BUSY: 'busy',
+  /** 宿主层面看起来不能叫醒它（`mayWake` 答 false）。看 `wakeReason`。 */
+  BLOCKED: 'blocked',
+  /** 团队在磁盘上读不出来（不存在 / 坏 JSON / 版本太新）。 */
+  TEAM_UNKNOWN: 'team-unknown',
+  /** 名册里没有这个成员，或它已经 `removed`。 */
+  AGENT_UNKNOWN: 'agent-unknown',
+  /** 团队被 halt 或还停在 `staged`（§10.5：staged 时不派任何任务）。 */
+  HALTED: 'halted',
+  /** 派活会绕成环（§6.3）。看 `fromAgentId` / `toAgentId`。 */
+  CYCLE: 'cycle',
+  /** 物化失败（没建出会话）。看 `materializeReason`。 */
+  MATERIALIZE_FAILED: 'materialize-failed',
+  /** 投递失败，已按令牌回滚。看 `deliveryReason`。 */
+  DELIVERY_FAILED: 'delivery-failed',
+  /** L8：宿主已接受投递、账没记上。已交对账，**不要重投**。看 `deliveryReason`。 */
+  NEEDS_VERIFICATION: 'needs-verification',
+  /** 账本读不出来：整条事务一个字节都没动。 */
+  LEDGER_UNAVAILABLE: 'ledger-unavailable',
+  /** 内部错误（读盘失败等）。泵记一笔，继续。 */
+  INTERNAL: 'internal',
+  /** 调度器已 dispose：不再派单。 */
+  DISPOSED: 'disposed',
+})
+
+/**
+ * 任务进了 `in_progress` 之后，真 work 该怎么记（`state/db.js` 的 `work.status`）。
+ * 与 `claimReady` 写下的 `running` 一致：投递之后这条 work 就是"跑着"的。
+ */
+const WORK_STATUS_AFTER_DELIVERY = 'running'
+
+/** 不需要"投递层重试"的原因码：它们意味着"重试一万次也一样"，要人修（L7）。 */
+const FATAL_DELIVERY_REASONS = Object.freeze([DELIVERY_FAILURE.UNSUPPORTED, DELIVERY_FAILURE.BAD_INPUT])
+
+/** L8 写给对账的 inbox 说明行的 payload 形状。 */
+const needsVerificationNote = (detail) => ({ needsVerification: true, kind: 'needs-verification', detail })
+
+/**
+ * 单成员串行队列 —— 全插件共用一条。
+ *
+ * 与 `state/team.js` 的 `withTeamLock`、`members/materialize.js` 的物化队列**是同一套实现、
+ * 不同的 key**（`lib/keyed-queue.js`）。粒度必须是"团队 + 成员"：§7.2 的原话是"同一成员的事务
+ * 永不并发"，而不同成员之间不该互相排队。
+ *
+ * **模块级而不是每个调度器一个**：真正的互斥是"同一条会话上不能有两个投递者"（L2），
+ * 而这条约束与"谁建了这个调度器对象"无关 —— 两个调度器实例同时对同一个成员派单，也必须串行。
+ */
+const memberQueue = createKeyedQueue()
+
+/**
+ * 串行通道的 key：先按根目录分开。
+ *
+ * 理由同 `teamLockKey` —— 两个临时目录下的同名团队（同一个 `t_00000001`）不能互相串行，
+ * 更不能因为共用通道而把"队尾"算错。
+ *
+ * @param {string} dataRoot - 数据根目录。
+ * @param {string} teamId - 团队 id。
+ * @param {string} agentId - 成员 id。
+ * @returns {string} 队列 key。
+ */
+export function memberQueueKey(dataRoot, teamId, agentId) {
+  return `${dataRoot}\u0000${teamId}\u0000${agentId}`
+}
+
+/**
+ * 停驻记号的 key：`(团队, 成员, 令牌)`。
+ *
+ * 规格 §7.4 只写 `(agentId, attemptId)` 二元组。这里多一层 `teamId`：同一个插件进程里可以
+ * 同时有多个团队（`kick()` 会枚举全部团队），而 `attemptId` 只是 32 位随机值 —— 两个团队里
+ * 同名成员恰好撞到同一枚令牌的概率不为零，而撞上的后果是**一个团队的新孤儿被另一个团队的
+ * 闲置边误判成停驻**（活锁）。多加一个 id 不改变任何语义。
+ *
+ * @param {string} teamId
+ * @param {string} agentId
+ * @param {string} attemptId
+ * @returns {string}
+ */
+export function parkedKey(teamId, agentId, attemptId) {
+  return `${teamId}\u0000${agentId}\u0000${attemptId}`
+}
+
+/**
+ * 成员级停驻兜底的 key：`(团队, 成员)`。见模块注释"停驻记号"一节。
+ * @param {string} teamId
+ * @param {string} agentId
+ * @returns {string}
+ */
+const agentKey = (teamId, agentId) => `${teamId}\u0000${agentId}`
+
+/**
+ * `withTeamLock` 与串行通道的 key 必须不同，否则 `mutateTeam` 会在这条异步链上被判成重入
+ * （`lib/keyed-queue.js` 的 `lock-reentered`）。这里把它写成一条可执行的断言入口，供
+ * 装配层/测试核对 —— 两边的 key 都由同一份路径与 id 拼出来，撞名只可能来自一次手改。
+ *
+ * @param {string} root - 数据根目录。
+ * @param {string} teamId - 团队 id。
+ * @param {string} agentId - 成员 id。
+ * @returns {boolean} 两个 key 是否互不相同。
+ */
+export function keysDoNotCollide(root, teamId, agentId) {
+  return teamLockKey(root, teamId) !== memberQueueKey(root, teamId, agentId)
+}
+
+// ---------------------------------------------------------------------------
+// rt
+// ---------------------------------------------------------------------------
+
+/**
+ * 调度器要用到的安装面（Task 18 装配的依据；`docs/…/task-14-report.md` 有逐条要求）。
+ *
+ * @typedef {object} SchedulerRuntime
+ * @property {string} [root] 数据根目录（`$DSH_HOME/agent-team`）。串行通道的 key 与事件账本都用它。
+ * @property {() => Promise<string>|string} [dataRoot] `root` 的异步版本（二选一，优先 `root`）。
+ * @property {() => Promise<object>|object} db `state/db.js` 的 `openDb` 结果（或一个返回它的函数）。
+ * @property {(teamId: string) => Promise<object>} readTeam 名册读（`team-not-found` 时抛）。
+ * @property {(teamId: string, fn: (team: object) => unknown) => Promise<unknown>} mutateTeam
+ *   **唯一的写入口**（`withTeamLock` + 读 + 改 + 写）。
+ * @property {(teamId: string, team: object) => Promise<void>} [writeTeam] 诊断用；调度器不拿它落盘。
+ * @property {object} [agents] 宿主 `ctx.agents`（活体注册表；`mayWake` 的输入）。
+ * @property {object} [sessions] 投递层用它做保久屏障（`flush`）。
+ * @property {(teamId: string) => string} [workspacePathOf] 团队工作区（物化的 `meta.cwd`）。
+ * @property {string} [cwd] 兜底的工作区路径（`workspacePathOf` 缺失时给物化用）。
+ * @property {(message: string) => void} [warn] 告警落点。缺省不打印（泵不刷屏）。
+ * @property {() => number} [now] 时钟（测试接缝）。
+ * @property {(input: object) => string} [renderText] 派活消息的渲染器（默认 `delivery.renderDispatch`）。
+ * @property {(rt: object, teamId: string, agentId: string) => Promise<object>} [__materialize]
+ *   物化的接缝（测试注入；默认是 `members/materialize.js` 的 `materialize`）。
+ * @property {(rt: object, request: object) => Promise<object>} [__deliver] 投递的接缝（测试注入；
+ *   默认是 `delivery.js` 的 `deliver`）。
+ */
+
+/**
+ * 读团队（不抛：失败归成 `null` + 一个原因码）。
+ * @param {SchedulerRuntime} rt
+ * @param {string} teamId
+ * @returns {Promise<{ team: object | null, reason: string | null }>}
+ */
+async function safeReadTeam(rt, teamId) {
+  try {
+    return { team: await rt.readTeam(teamId), reason: null }
+  } catch (error) {
+    const code = typeof error?.code === 'string' ? error.code : 'read-failed'
+    return { team: null, reason: `${DISPATCH_REASON.TEAM_UNKNOWN}:${code}` }
+  }
+}
+
+/** 名册里的记录是不是一个成员（对象、不是数组、有 id）。 */
+function isAgentRecord(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) && typeof value.id === 'string'
+}
+
+/** 一个非空字符串（派活人 / 令牌这类"有值才算数"的字段）。 */
+const filled = (value) => typeof value === 'string' && value !== ''
+
+/** 状态下一次要写的 `updatedAt`。 */
+function nowOf(rt) {
+  const value = typeof rt.now === 'function' ? rt.now() : Date.now()
+  return typeof value === 'number' && Number.isFinite(value) ? value : Date.now()
+}
+
+/** 一条"这一单没派出去"的结果。 */
+function result(reason, extra = {}) {
+  return { ok: reason === DISPATCH_REASON.DELIVERED, reason, ...extra }
+}
+
+// ---------------------------------------------------------------------------
+// 派单事务的每一段
+// ---------------------------------------------------------------------------
+
+/**
+ * 锁内那一步：**读-判-落盘 claimed**。不 await 任何投递/物化（§7.3 的硬要求）。
+ *
+ * 判的顺序就是规格 §7.3 第 ② 步的顺序，一步都不减：
+ *
+ * 1. 团队在不在、是否 halted / staged；
+ * 2. 成员在不在、是不是 `removed`；
+ * 3. **`mayWake`** —— 唯一判定入口（`activityDetailOf` 取事实，`mayWake` 判能否叫醒）。
+ *    注意它**不是**并发闸门（Task 11 的交接），第 4 第 5 步才是；
+ * 4. **`ownedOpenTask`** —— 已有的活优先（Review Focus #3）：
+ *    - 那一代被本进程**停驻**过 → `busy`，什么都不做；
+ *    - 没停驻过 → 是本进程从未观察到的**孤儿**，做一次冷恢复：把它当成这次要派的任务；
+ * 5. **`pickTask`** —— 指名的先给、无主的第一个；
+ * 6. **`wouldCycle`** —— 派出去会绕成环就拒绝（§6.3）。
+ *
+ * 落盘一次 `mutateTeam`：任务进 `claimed`、`attempt += 1`、换新令牌、写 `dispatchedBy`，
+ * 成员进 `working`。`dispatchedBy` 是**唯一**的写入点（`wouldCycle` 的第二条边靠它）。
+ *
+ * @param {SchedulerRuntime} rt
+ * @param {string} teamId
+ * @param {string} agentId
+ * @param {(teamId: string, agentId: string, attemptId: string) => boolean} isParked
+ *   这一代有没有被停驻过（二元组记号或成员级兜底，见模块注释）。
+ * @param {string | null} byAgentId 这一单是谁派的（见 {@link __dispatchTo}）。
+ * @returns {Promise<object>} 见 {@link DISPATCH_REASON}；成功时是"票据"。
+ */
+async function claimTicket(rt, teamId, agentId, isParked, byAgentId) {
+  if (typeof rt.mutateTeam !== 'function') {
+    return result(DISPATCH_REASON.INTERNAL, { error: new Error('rt.mutateTeam 缺失：调度器没有唯一的落盘入口') })
+  }
+
+  return rt.mutateTeam(teamId, (team) => {
+    if (team?.halted === true || team?.phase === 'halted' || team?.phase === 'staged') {
+      return result(DISPATCH_REASON.HALTED)
+    }
+    const cur = team?.agents?.[agentId]
+    if (!isAgentRecord(cur) || cur.status === 'removed') return result(DISPATCH_REASON.AGENT_UNKNOWN)
+
+    // ③ `mayWake`：唯一闸门。`stopping === true` 也在这里被拦下。
+    //
+    // 只有 `sessionId === null`（"还没建会话"）才走"物化之后再说"：物化会把会话 id 写回
+    // 名册。其余情况（有会话、或者是**不合法的**会话 id）一律问 `mayWake` ——
+    // `bad-session-id` / `no-service` 这两档必须在有数据的时候照样拦得住。
+    const detail = cur.sessionId === null || cur.sessionId === undefined
+      ? { activity: 'unknown', reason: 'absent' }
+      : activityDetailOf(rt.agents, cur.sessionId)
+    if (!mayWake(cur, detail)) return result(DISPATCH_REASON.BLOCKED, { wakeReason: detail.reason })
+
+    // ④ `ownedOpenTask`：手上还有没结束的活 → 不领新（Review Focus #3 的闸）。
+    //
+    // "孤儿"**只可能是 `claimed`**：`claimed` 是"我们决定给它了、但还没确认投出去"那一刻。
+    // `in_progress` 意味着投递已经成立、活正在跑 —— 它本来就该占着这个成员（`busy`），
+    // 而不是被"恢复"成新的一代（那会给同一条活反复开新代数，还会再投一遍）。
+    //
+    // 判定"没被观察过"用的是**令牌**：本进程派过的每一代都会在 `park` 里留一笔（成功、
+    // 失败回滚、恢复失败都写），所以"这一代没有记号"正是"本进程从没见过它"。
+    const owned = ownedOpenTask(team, agentId)
+    let recovery = null
+    let task
+    if (owned !== undefined) {
+      if (owned.status !== 'claimed' || !filled(owned.attemptId)) {
+        // 开放的 `in_progress` / 阻塞态，或者 `claimed` 但没令牌：都没有"可恢复的那一代"。
+        return result(DISPATCH_REASON.BUSY, { taskId: owned.id, blockedBy: 'owned-open-task' })
+      }
+      if (isParked(teamId, agentId, owned.attemptId)) {
+        return result(DISPATCH_REASON.BUSY, { taskId: owned.id, blockedBy: 'owned-open-task' })
+      }
+      // 本进程从未观察到这一代的结算：孤儿，冷恢复一次（§7.4）。
+      task = owned
+      recovery = {
+        status: owned.status,
+        assignee: owned.assignee,
+        attempt: owned.attempt,
+        attemptId: owned.attemptId,
+        result: owned.result ?? null,
+      }
+    } else {
+      task = pickTask(team, agentId)
+      if (task === null) return result(DISPATCH_REASON.IDLE)
+    }
+
+    // ⑤ 没有真 work 的任务**不派**：派出去投什么？账上没有信，投递层只会回 `no-claim`，
+    //    而 `no-claim` 在 L3 里是"已投递"—— 那会让一条空任务被标成 `in_progress`，等于
+    //    说它开始了。这里在**落盘之前**就退出：任务留在 `pending`，一个字节都不改。
+    //    人建的任务由工具层在有 work 之后再来 kick（Task 19/20 的契约）。
+    if (!taskHasWork(task)) {
+      return result(DISPATCH_REASON.IDLE, { taskId: task.id, blockedBy: 'no-work' })
+    }
+
+    // ⑥ `wouldCycle`：上游派活人取自 `byAgentId`（这次派单的发起者），没有就用任务
+    //    已有的 `dispatchedBy`（人建的任务两者都没有 → 没边 → 不成环）。
+    const existingFrom = filled(task.dispatchedBy) ? task.dispatchedBy : null
+    const fromAgentId = filled(byAgentId) ? byAgentId : existingFrom
+    if (fromAgentId !== null && wouldCycle(team, fromAgentId, agentId)) {
+      // 不改任务：拒绝就只是拒绝。也不写 `spawnError` —— 成环不是故障，改数据或换人即可。
+      return result(DISPATCH_REASON.CYCLE, { taskId: task.id, fromAgentId, toAgentId: agentId })
+    }
+
+    // —— 落盘 ——
+    const attempt = (typeof task.attempt === 'number' ? task.attempt : 0) + 1
+    const attemptId = newAttemptId()
+    const at = nowOf(rt)
+    task.status = 'claimed'
+    task.assignee = agentId
+    task.attempt = attempt
+    task.attemptId = attemptId
+    // ★ `dispatchedBy`：派活人。**没有上游就不写边**（保持原值，人建任务是 `null`）。
+    // 硬写成团队长会让每条人建任务都变成 `Lead → 某人`，下一次给任何人派活都命中自环。
+    task.dispatchedBy = fromAgentId
+    task.updatedAt = at
+    team.agents[agentId] = { ...cur, status: 'working' }
+
+    return {
+      ok: true,
+      taskId: task.id,
+      workId: taskHasWork(task) ? task.outgoing.workId : null,
+      attempt,
+      attemptId,
+      recovery,
+      subject: typeof task.subject === 'string' ? task.subject : '',
+      description: typeof task.description === 'string' ? task.description : '',
+      fromAgentId,
+    }
+  })
+}
+
+/**
+ * 这一单有没有真 work（账本上"有信可投"的对象）。
+ *
+ * 名册上的任务分两类：**有对应 work 的**（工具层派活时建的那条）和**没有的**（人建的、
+ * 或 work 已经结算掉的）。后者不该白白消耗一次派单 —— 没有信可投时**在落盘之前就返回**，
+ * 任务留在 `pending`，一个字节都不改（见 {@link taskHasWork}）。
+ *
+ * @param {object | null} task
+ * @returns {boolean}
+ */
+function taskHasWork(task) {
+  return task?.outgoing !== null && typeof task?.outgoing === 'object' && filled(task.outgoing.workId)
+}
+
+/**
+ * 出锁之后、投递之前：确认**这一单的** work 现在可派，并把它领到手（`running`）。
+ *
+ * ## 为什么不能照搬 `claimReady()` 的"挑一条可派的"
+ *
+ * `claimReady()` 按"该先派谁"排序，从**整个团队**的可派池里挑一条，目标未必是这次派单
+ * 的成员。上一版照搬它、再用 `excludeAgentIds` 纠偏，结果是：这一单的目标被一并排除，
+ * 领到的是别人的 work —— 同名团队里两个成员交替互抢。
+ *
+ * 派单事务已经知道"这一单是哪条 work"（`task.outgoing.workId`）。所以正确做法是：
+ * **先问账本"这一条现在可派吗"**（{@link ledgerProbe}），可派再用 `claimReady` 真正
+ * 领它 —— 而 `claimReady` 在同一时刻一定会返回**这一条**：可派池按
+ * `priority ASC, created_at ASC, id ASC` 排序，这一条是当场唯一"目标名下没有别的
+ * `running` work、且有未投递的信"的那条时，它就是第一条。
+ *
+ * 领到一条**不是**这一单的 work 时（并发进来的另一轮先领走了别的），把它原样退回
+ * `queued` 再重试一次 —— 退回不是丢弃，它仍然在池子里等自己的那一轮。
+ *
+ * ## 三道闸（与 `claimReady` 里的判定逐条对应）
+ *
+ * 1. `work.status === 'queued'`；
+ * 2. `pendingInbox(work.id)` 非空（有未投递的信可投）；
+ * 3. 目标名下没有另一条 `running` 的 work —— 这一条由 `claimReady` 在写事务里保证。
+ *
+ * 领不到**不是失败**：返回 `null`，由调用方按"没有可投的信"处理（回滚到 `pending`，
+ * 等下一次 status 边）。账本读不出来时整条事务不动：这一单可能已经派出去了，回滚就是猜。
+ *
+ * @returns {Promise<{ ok: true, work: object | null } | { ok: false, reason: string }>}
+ */
+async function claimWork(db, ticket) {
+  const workId = ticket.workId
+  if (!filled(workId)) return { ok: true, work: null }
+  if (typeof db?.getWork !== 'function' || typeof db?.claimReady !== 'function') {
+    return { ok: true, work: null }
+  }
+  try {
+    // `excludeAgentIds` 是**排除其他成员**：领到的 work 不是这一单的，就把它的目标排掉再问
+    // 一次。**不能**用"退回队列再重领"来实现这件事：`yieldWork` 只改 `status`、刻意不动
+    // `updated_at`（那是有意的，见 `state/db.js` 的注释），所以退回的那条在排序里位置不变，
+    // 下一轮照样被先领到 —— 原地打转，直到把整个池子都退回一遍。
+    const excluded = new Set()
+    const rounds = CLAIM_ATTEMPTS
+    for (let attempt = 0; attempt < rounds; attempt += 1) {
+      // —— 冷恢复：上一次派单把这条 work 留在 `running`、任务却没人管了。
+      //    `claimReady` 只认 `queued`，所以先把它退回队列，恢复才真的能再投一次。
+      //    只看**这一条**：别人的 work 一概不碰。
+      const before = await db.getWork(workId)
+      if (before !== null && before.status === 'running' && ticket.recovery !== null && typeof db.yieldWork === 'function') {
+        await db.yieldWork(workId, 'queued')
+      }
+      const probe = await ledgerProbe(db, workId)
+      if (!probe.claimable) break
+      const claimed = await db.claimReady({ teamId: ticket.teamId, excludeAgentIds: [...excluded] })
+      if (claimed === null) break
+      if (claimed.id === workId) return { ok: true, work: claimed }
+      // 领到了别的成员的 work：退回队列，并把它的目标排进排除表再问一次。
+      if (typeof db.yieldWork === 'function') await db.yieldWork(claimed.id, 'queued')
+      if (excluded.has(claimed.to)) break
+      excluded.add(claimed.to)
+    }
+    // —— 兜底：这一条是不是已经在 `running`（上一次派单成功但任务没落盘）。
+    const work = await db.getWork(workId)
+    if (work !== null && work.status === 'running') return { ok: true, work }
+    return { ok: true, work: null }
+  } catch (error) {
+    return { ok: false, reason: String(error?.message ?? error) }
+  }
+}
+
+/**
+ * `claimReady` 的"领错就退、再领一次"最多跑几轮。
+ *
+ * 领错一次 = 池子里先有一条别人的 work。最坏情况下它前面排着**整个团队**的可派 work，
+ * 所以轮数要与池子的规模同阶，而不是一个小常数：`CLAIM_ATTEMPTS` 太小会让"这一单明明
+ * 可派、却因为排在别人后面而领不到"，症状是任务反复回 `pending`（看起来像没有活）。
+ *
+ * 每轮至少退掉一条、池子单调变小，所以这个循环必然终止（最多 `池子大小` 轮）。
+ */
+const CLAIM_ATTEMPTS = 8
+
+/**
+ * 账本上"这一条 work 现在能不能领"的两项检查（第三项由 `claimReady` 的写事务保证）。
+ *
+ * @param {object} db 账本
+ * @param {string} workId work id
+ * @returns {Promise<{ claimable: boolean, work: object | null }>}
+ */
+async function ledgerProbe(db, workId) {
+  const work = await db.getWork(workId)
+  if (work === null || work.status !== 'queued') return { claimable: false, work }
+  const pending = typeof db.pendingInbox === 'function' ? await db.pendingInbox(workId) : []
+  return { claimable: pending.length > 0, work }
+}
+
+/**
+ * 派活消息的正文。
+ *
+ * 有 work 时走 `renderDispatch`（规格 §9.2 的回执文案：编号 + "不要等待或轮询" + "结束你的
+ * 轮次"）；没有 work 时**不编一个占位编号** —— 渲染器的 `workRef` 是可选参数，正是为这种
+ * 情况留的（Task 12 的报告 §2 有专门一段）。
+ *
+ * @param {SchedulerRuntime} rt
+ * @param {object} input - `{ taskId, subject, description, workRef, fromName, toName }`
+ * @returns {string}
+ */
+function taskText(rt, { taskId, subject, description, workRef, fromName, toName }) {
+  const goal = [subject, description].filter((part) => typeof part === 'string' && part !== '').join('\n\n')
+    || `任务 ${taskId}`
+  const render = typeof rt.renderText === 'function' ? rt.renderText : renderDispatch
+  try {
+    return render({ fromName, toName, ...(workRef === null ? {} : { workRef }), goal })
+  } catch (error) {
+    // 渲染器不认这个输入（名字为空之类）：回退成一句朴素的话，**不**让整单因为文案炸掉。
+    const why = String(error?.message ?? error)
+    if (typeof rt.warn === 'function') rt.warn(`agent-team: 派活消息渲染失败（${why}），退化成纯文本`)
+    return `来自「${fromName}」的任务 ${workRef ?? taskId}：${goal}\n不要等待或轮询。`
+  }
+}
+
+/**
+ * 投递失败之后把那条 work **退回可领**（`running → queued`），让下一次 status 边能再走
+ * 一遍 `claimReady`。
+ *
+ * 为什么必须有这一步：`claimReady` 的候选只认 `status = 'queued'`。不退回的话，一次投递
+ * 失败就把这条 work 永久留在 `running`，调度器再也领不到它 —— 任务在名册上回到 `pending`，
+ * 却永远投不出去。这是"静默丢活"，用例 `投递失败 → 按 attempt 令牌回滚` 钉住它。
+ *
+ * 退回失败只记一笔告警，不改变派单结果（回滚已经发生了，账本那一侧交给对账）。
+ */
+async function requeueWork(rt, db, work) {
+  if (work === null || typeof db?.yieldWork !== 'function') return
+  if (work.status !== 'running') return
+  try {
+    await db.yieldWork(work.id, 'queued')
+  } catch (error) {
+    if (typeof rt.warn === 'function') {
+      rt.warn(`agent-team: work ${work.id} 退回 queued 失败（对账会看见它卡在 running）：${String(error?.message ?? error)}`)
+    }
+  }
+}
+
+/**
+ * 把"这一代"记下来（§7.4）。两个记号一起写：
+ *
+ * - `(team, agent, attemptId)` 二元组：规格 §7.4 的正式记号；
+ * - `(team, agent) → attemptId`：成员级兜底，挡"两条闲置边同时看到同一代"这种交错。
+ *
+ * 两者都**只增不减**（sticky）：清一个记号就等于让那一代重新变成"没被观察过的孤儿"，
+ * 下一次 kick 会再恢复它一次 —— 那是活锁。
+ */
+function park(store, teamId, agentId, attemptId) {
+  if (!filled(attemptId)) return
+  store.parked.set(parkedKey(teamId, agentId, attemptId), true)
+  store.parking.set(agentKey(teamId, agentId), attemptId)
+}
+
+/**
+ * 按令牌回滚（§7.3 第 ⑤ 步）。**令牌不是我们的就不回滚** —— 别人抢先改了（重派/接管），
+ * 他的意图胜过我们这次失败的派单。
+ *
+ * 三种形状：
+ *
+ * | 情形 | 回滚成 |
+ * |---|---|
+ * | 普通派单失败 | `pending`、`attempt - 1`、令牌清空、`dispatchedBy` 留着 |
+ * | 恢复派单失败 | 回到**被恢复之前**的那一代与状态（不回 `pending`，否则每一轮闲置都白耗一代） |
+ * | 令牌对不上 | 什么都不改 |
+ *
+ * 回滚之后这一代**必然停驻**（这次失败就是"闲置边"的证据）：同一次加锁里把记号写进去，
+ * 所以"失败 → 再 kick → 又失败 → …"不会无限消耗新代数。
+ *
+ * @returns {Promise<{ rolledBack: boolean }>}
+ */
+async function rollbackByToken(rt, store, { teamId, agentId, ticket, message }) {
+  return rt.mutateTeam(teamId, (team) => {
+    const task = team?.tasks?.[ticket.taskId]
+    if (task === undefined || task === null || task.attemptId !== ticket.attemptId) {
+      return { rolledBack: false }
+    }
+    if (ticket.recovery !== null) {
+      task.status = ticket.recovery.status
+      task.assignee = ticket.recovery.assignee
+      task.attempt = ticket.recovery.attempt
+      task.attemptId = ticket.recovery.attemptId
+      task.result = ticket.recovery.result
+      park(store, teamId, agentId, ticket.recovery.attemptId)
+    } else {
+      // 同一次加锁里把记号写到**我们刚发的那一枚令牌**上：普通失败之后这一代也停驻了
+      // （它没被结算过），下一轮 idle 边不会再去"恢复"它。
+      park(store, teamId, agentId, ticket.attemptId)
+      task.status = 'pending'
+      task.attempt = Math.max(0, (typeof task.attempt === 'number' ? task.attempt : 1) - 1)
+      task.attemptId = null
+    }
+    // `dispatchedBy` **不清**：它是"谁派的"这个历史事实，一次投递失败不改变它。
+    task.updatedAt = nowOf(rt)
+    const agent = team.agents?.[agentId]
+    if (isAgentRecord(agent) && agent.status !== 'removed') {
+      team.agents[agentId] = {
+        ...agent,
+        status: 'idle',
+        ...(filled(message) ? { spawnError: message } : {}),
+      }
+    }
+    return { rolledBack: true }
+  })
+}
+
+/**
+ * 成功（或 L3 的 `no-claim`）之后推进任务状态，**只在这枚令牌仍是我们的**时候推。
+ *
+ * `claimed → in_progress` 是规格 §6.2 的唯一正路。这里用 `transitionError` 判一次：名册被
+ * 手改成别的状态时，宁可留原样也不硬写一个非法转移。
+ *
+ * 推进成功之后这一代也停驻：一次已经成立的投递意味着"这一单在宿主那边开始了"，之后的
+ * idle 边不能把它当成"从没见过的孤儿"再恢复一次。
+ *
+ * @returns {Promise<{ advanced: boolean }>}
+ */
+async function advanceByToken(rt, store, { teamId, agentId, ticket }) {
+  return rt.mutateTeam(teamId, (team) => {
+    const task = team?.tasks?.[ticket.taskId]
+    if (task === undefined || task === null || task.attemptId !== ticket.attemptId) return { advanced: false }
+    // 冷恢复出来的那一代本来就是开放态（`claimed` / `in_progress`）：恢复的令牌**换新**了
+    // （见 `claimTicket`），所以恢复成功就等于"这一代重新派出去了一次"，要推进到
+    // `in_progress` —— 它确实在跑了，停在 `claimed` 会让面板永远显示"派发中"。
+    park(store, teamId, agentId, ticket.attemptId)
+    // 已经是 `in_progress`（冷恢复的那一代本来就在跑）：状态已经是目标态，不再迁移，
+    // 只把 `spawnError` 清掉（这次派单成功了，旧的失败原因不该继续挂着）。
+    if (task.status === 'in_progress') {
+      const running = team.agents?.[agentId]
+      if (isAgentRecord(running) && running.spawnError !== null) team.agents[agentId] = { ...running, spawnError: null }
+      return { advanced: false }
+    }
+    if (transitionError(task, 'in_progress') !== null) return { advanced: false }
+    task.status = 'in_progress'
+    task.updatedAt = nowOf(rt)
+    const agent = team.agents?.[agentId]
+    if (isAgentRecord(agent) && agent.spawnError !== null) team.agents[agentId] = { ...agent, spawnError: null }
+    return { advanced: true }
+  })
+}
+
+/**
+ * 写一条事件到账本（失败不打断派单：账本是**历史**，名册才是真相）。
+ *
+ * 只在 `mutateTeam` 成功之后写（`state/events.js` 模块注释 §2b 的纪律：先做事再记账）。
+ * `root` 不知道时跳过 —— 不猜路径。
+ */
+async function noteEvent(rt, root, teamId, event) {
+  if (typeof root !== 'string' || root === '') return
+  try {
+    await appendEvent(root, teamId, { t: nowOf(rt), ...event })
+  } catch (error) {
+    if (typeof rt.warn === 'function') rt.warn(`agent-team: 写事件失败（不影响派单）：${String(error?.message ?? error)}`)
+  }
+}
+
+/**
+ * 投递成功之后记账：`work.delivery_key = outcome.key`（L9），`work → running`。
+ *
+ * 记账失败**不**回滚任务：宿主已经接受了这次投递（L5），回滚只会让下一次派单再说一遍。
+ * 账上那封信仍然是"没投"，所以下一次对账看得见它 —— 这是"宁可重复不可静默丢"的落点。
+ */
+async function recordDelivered(db, outcome, work) {
+  if (work === null) return
+  try {
+    if (typeof db.deliverWork === 'function') await db.deliverWork(work.id, outcome.key)
+  } catch {
+    // 账键写不进去不改变"宿主已接受"这个事实（见上面）。
+  }
+  try {
+    if (typeof db.yieldWork === 'function') await db.yieldWork(work.id, WORK_STATUS_AFTER_DELIVERY)
+  } catch {
+    // 已经是终态的 work 不该再改；对账会看见它。
+  }
+}
+
+/**
+ * L8：`record-failed` → `needs_verification`。**不回滚**，然后 return。
+ *
+ * `deliver` 已经在那边释放了租约，所以账上那一行**立刻**重新可投，和真正的 `no-claim`
+ * 长得一模一样。唯一阻止"说两遍"的东西是这里：把 work 拉出可派池（落 `failed` + 一条
+ * `needs-verification` 说明行），并把任务标成终态的"失败"（终态不会被再次派出去）。
+ */
+async function markNeedsVerification(rt, { db, root, store, teamId, agentId, ticket, work, detail }) {
+  if (work !== null) {
+    try {
+      if (typeof db.appendInbox === 'function') await db.appendInbox(work.id, 'note', needsVerificationNote(detail))
+    } catch {
+      // 说明行写不进去 = 对账少一条线索，但 work 仍然会被下面的 settleWork 拉出可派池。
+    }
+    try {
+      if (typeof db.settleWork === 'function') {
+        await db.settleWork(work.id, { status: 'failed', summary: `needs-verification: ${detail}` })
+      }
+    } catch {
+      // 同上：名册那一侧仍然是 fail-closed 的（任务进 failed 终态）。
+    }
+  }
+  const at = nowOf(rt)
+  await rt.mutateTeam(teamId, (team) => {
+    const task = team?.tasks?.[ticket.taskId]
+    if (task !== undefined && task !== null && task.attemptId === ticket.attemptId) {
+      task.status = 'failed'
+      task.failure = { code: 'needs-verification', message: detail }
+      task.attemptId = null
+      task.updatedAt = at
+    }
+    park(store, teamId, agentId, ticket.attemptId)
+    const agent = team.agents?.[agentId]
+    if (isAgentRecord(agent) && agent.status !== 'removed') {
+      team.agents[agentId] = { ...agent, status: 'idle', spawnError: detail }
+    }
+  })
+  await noteEvent(rt, root, teamId, {
+    kind: 'control', what: 'needs-verification', task: ticket.taskId, work: work === null ? null : work.id, detail,
+  })
+}
+
+// ---------------------------------------------------------------------------
+// 派单事务
+// ---------------------------------------------------------------------------
+
+/**
+ * 一个成员的派单事务（规格 §7.3）。
+ *
+ * **本函数自己走单成员串行通道**（§7.2）。这是对上一版的修正：上一版把串行留给
+ * `kickAgent` 去套，于是**直接调用 `__dispatchTo` 的两次并发会各自读到"他手上没活"**，
+ * 两单都派出去（Review Focus #3 的典型形态）。通道在这里取，是因为"同一成员同一时刻只有
+ * 一个事务"是这个函数自己的不变量，不该由调用方的纪律来保证。
+ *
+ * 参数是一个对象，而不是 `(rt, teamId, agentId)` 三个位置参数：三者都是"另一个字符串"，
+ * 位置写错时（`__dispatchTo(rt, ALICE)`）只会得到一个说不清原因的 `agent-unknown`。
+ *
+ * @param {object} input
+ * @param {SchedulerRuntime} input.rt
+ * @param {string} input.teamId
+ * @param {string} input.agentId
+ * @param {object} [input.store] 调度器的记号表（`parked` / `parking`）；不给时用一份临时的。
+ * @param {string | null} [input.byAgentId] **这一单是谁派的**（agent id）。成员通过工具派活时
+ *   由工具层传进来：它既是 `wouldCycle` 判环的起点，也是落盘时写进 `task.dispatchedBy` 的值。
+ *   不给时沿用任务已有的 `dispatchedBy`；两者都空则不写边。
+ * @returns {Promise<object>} 见 {@link DISPATCH_REASON}
+ */
+export async function __dispatchTo(input) {
+  const { rt, teamId, agentId, byAgentId = null } = input ?? {}
+  if (rt === null || typeof rt !== 'object') {
+    return result(DISPATCH_REASON.TEAM_UNKNOWN, { detail: 'rt 缺失' })
+  }
+  if (!filled(teamId) || !filled(agentId)) {
+    return result(DISPATCH_REASON.AGENT_UNKNOWN, { detail: 'teamId / agentId 必须是非空字符串' })
+  }
+  const store = input.store ?? { parked: new Map(), parking: new Map() }
+  const root = await dataRootOf(rt)
+  return memberQueue.run(memberQueueKey(root, teamId, agentId), () =>
+    dispatchOnce({ rt, root, store, teamId, agentId, byAgentId }))
+}
+
+/**
+ * {@link __dispatchTo} 的本体。**调用方必须已经持有该成员的串行通道。**
+ *
+ * @returns {Promise<object>}
+ */
+async function dispatchOnce({ rt, root, store, teamId, agentId, byAgentId }) {
+  const isParked = (team, agent, attemptId) => store.parked.has(parkedKey(team, agent, attemptId))
+    || store.parking.get(agentKey(team, agent)) === attemptId
+
+  // ① 锁外读一次：团队 / 成员在不在、账本读得出来吗。先判一次便宜的说清"这一单根本谈不上"。
+  const { team, reason: teamReason } = await safeReadTeam(rt, teamId)
+  if (team === null) return result(DISPATCH_REASON.TEAM_UNKNOWN, { detail: teamReason })
+  const agent0 = team.agents?.[agentId]
+  if (!isAgentRecord(agent0) || agent0.status === 'removed') return result(DISPATCH_REASON.AGENT_UNKNOWN)
+
+  const db = await ledgerOf(rt)
+  if (db === null) {
+    return result(DISPATCH_REASON.LEDGER_UNAVAILABLE, { detail: 'rt.db 没有给出账本（没有账就没有可投的信）' })
+  }
+
+  // ② 锁内：读-判-落盘 `claimed`。
+  let ticket
+  try {
+    ticket = await claimTicket(rt, teamId, agentId, isParked, byAgentId)
+  } catch (error) {
+    return result(DISPATCH_REASON.INTERNAL, { error, detail: String(error?.message ?? error) })
+  }
+  if (ticket.ok !== true) return ticket
+  ticket.teamId = teamId
+  ticket.toAgentId = agentId
+
+  // ③ 物化（几百毫秒）—— 不在团队锁内，但在同成员的串行通道里。
+  //    失败：按令牌回滚（任务回 pending、代数回退），并把原因写进 spawnError（§7.3 缺口 1：
+  //    否则面板只显示"待派工"，看不出是失败了）。
+  let live
+  try {
+    const call = typeof rt.__materialize === 'function' ? rt.__materialize : materialize
+    live = await call(rt, teamId, agentId)
+  } catch (error) {
+    live = { ok: false, reason: 'threw', detail: String(error?.message ?? error) }
+  }
+  if (live === null || typeof live !== 'object' || live.ok !== true) {
+    const why = live?.reason ?? 'unknown'
+    const detail = String(live?.detail ?? why)
+    try {
+      await rollbackByToken(rt, store, { teamId, agentId, ticket, message: `物化失败（${why}）：${detail}` })
+    } catch (error) {
+      return result(DISPATCH_REASON.INTERNAL, { error, taskId: ticket.taskId, detail: String(error?.message ?? error) })
+    }
+    return result(DISPATCH_REASON.MATERIALIZE_FAILED, {
+      taskId: ticket.taskId,
+      attemptId: ticket.attemptId,
+      materializeReason: why,
+      detail,
+      rolledBack: true,
+    })
+  }
+
+  // ④ 出锁：领这一单的 work。领不到 = 账上还没有可投的信（不是失败）。
+  const claimed = await claimWork(db, ticket)
+  if (!claimed.ok) {
+    return result(DISPATCH_REASON.LEDGER_UNAVAILABLE, { detail: claimed.reason, taskId: ticket.taskId })
+  }
+  const work = claimed.work
+
+  if (work === null) {
+    // 账上**现在没有可投的信**：任务按令牌回滚到 `pending`（代数回退、令牌作废、成员回
+    // `idle`），保证下一轮 idle 边能重试 —— 不这么做，这一代就永远挂在 `claimed` 上，
+    // `ownedOpenTask` 会一直拦住这个成员，活永远派不出去。不是成员的错，所以**不写**
+    // `spawnError`。
+    //
+    // 注意这与"账本读不出来"是两件事：那个在 {@link claimWork} 里已经被归成
+    // `ledger-unavailable`，**不**回滚（这一单可能已经派出去了，回滚就是猜）。
+    try {
+      await rollbackByToken(rt, store, { teamId, agentId, ticket, message: null })
+    } catch (error) {
+      return result(DISPATCH_REASON.INTERNAL, { error, taskId: ticket.taskId, detail: String(error?.message ?? error) })
+    }
+    return result(DISPATCH_REASON.IDLE, { taskId: ticket.taskId, blockedBy: 'no-work', rolledBack: true })
+  }
+
+  const fromName = nameOf(team, ticket.fromAgentId) ?? '团队'
+  const toName = nameOf(team, agentId) ?? agentId
+  const workRef = `#${work.id}`
+  const request = {
+    teamId,
+    taskId: ticket.taskId,
+    attemptId: ticket.attemptId,
+    attempt: ticket.attempt,
+    workId: work.id,
+    workRef,
+    db,
+    kind: DELIVERY_KIND.FOLLOWUP,
+    key: ticket.attemptId,
+    agent: live.handle?.agent ?? live.handle ?? { id: live.sessionId },
+    fromName,
+    toName,
+    text: taskText(rt, {
+      taskId: ticket.taskId,
+      subject: ticket.subject,
+      description: ticket.description,
+      workRef,
+      fromName,
+      toName,
+    }),
+  }
+
+  let outcome
+  try {
+    const call = typeof rt.__deliver === 'function' ? rt.__deliver : deliver
+    outcome = await call(rt, request)
+  } catch (error) {
+    outcome = { ok: false, reason: 'threw', detail: String(error?.message ?? error) }
+  }
+
+  // ⑤ 按原因码分支（L3 / L4 / L7 / L8）。不匹配文案。
+  if (outcome !== null && typeof outcome === 'object' && outcome.ok === true) {
+    // L9：`delivery_key` 存 `outcome.key`。
+    await recordDelivered(db, outcome, work)
+    const advanced = await advanceByToken(rt, store, { teamId, agentId, ticket })
+    await noteEvent(rt, root, teamId, {
+      kind: 'dispatch',
+      task: ticket.taskId,
+      work: work.id,
+      from: ticket.fromAgentId,
+      to: agentId,
+      attempt: ticket.attempt,
+      recovery: ticket.recovery !== null,
+      deliveryKey: outcome.key,
+      ...(Array.isArray(outcome.warnings) && outcome.warnings.length > 0 ? { warnings: outcome.warnings } : {}),
+    })
+    return result(DISPATCH_REASON.DELIVERED, {
+      taskId: ticket.taskId,
+      attemptId: ticket.attemptId,
+      attempt: ticket.attempt,
+      workId: work.id,
+      deliveryReason: null,
+      advanced: advanced.advanced,
+      recovered: ticket.recovery !== null,
+      warnings: Array.isArray(outcome.warnings) ? outcome.warnings : [],
+    })
+  }
+
+  const reason = typeof outcome?.reason === 'string' ? outcome.reason : 'threw'
+  const detail = String(outcome?.detail ?? reason)
+
+  if (reason === DELIVERY_FAILURE.NO_CLAIM) {
+    // L3：不是失败。这封信已经被投过（或者此刻在别人的租约里）—— 任务照常推进。
+    const advanced = await advanceByToken(rt, store, { teamId, agentId, ticket })
+    return result(DISPATCH_REASON.DELIVERED, {
+      taskId: ticket.taskId,
+      attemptId: ticket.attemptId,
+      attempt: ticket.attempt,
+      workId: work.id,
+      deliveryReason: DELIVERY_FAILURE.NO_CLAIM,
+      advanced: advanced.advanced,
+      recovered: ticket.recovery !== null,
+      warnings: [],
+    })
+  }
+
+  if (reason === DELIVERY_FAILURE.RECORD_FAILED) {
+    // ★ L8：宿主已接受、账没记上 → 交对账，**不许**回滚成 pending，也**不许**再调 deliver。
+    await markNeedsVerification(rt, { db, root, store, teamId, agentId, ticket, work, detail })
+    return result(DISPATCH_REASON.NEEDS_VERIFICATION, {
+      taskId: ticket.taskId,
+      attemptId: ticket.attemptId,
+      attempt: ticket.attempt,
+      workId: work.id,
+      deliveryReason: reason,
+      detail,
+      rolledBack: false,
+      recovered: ticket.recovery !== null,
+    })
+  }
+
+  // L4 / L7：一切都按令牌回滚，等下一次 status 边。`unsupported` / `bad-input` 额外标注
+  // "重试也一样"，让人知道该去修宿主/参数而不是等。
+  const message = FATAL_DELIVERY_REASONS.includes(reason)
+    ? `投递失败（${reason}，重试一万次也一样，需要人修）：${detail}`
+    : `投递失败（${reason}）：${detail}`
+  let rolled
+  try {
+    rolled = await rollbackByToken(rt, store, { teamId, agentId, ticket, message })
+  } catch (error) {
+    return result(DISPATCH_REASON.INTERNAL, { error, taskId: ticket.taskId, detail: String(error?.message ?? error) })
+  }
+  if (rolled.rolledBack) {
+    // 把 work 退回可领：否则这条 work 永远留在 `running`，任务回到 pending 也再投不出去。
+    await requeueWork(rt, db, work)
+    await noteEvent(rt, root, teamId, {
+      kind: 'control', what: 'dispatch-failed', task: ticket.taskId, work: work.id, reason, detail,
+    })
+  }
+  return result(DISPATCH_REASON.DELIVERY_FAILED, {
+    taskId: ticket.taskId,
+    attemptId: ticket.attemptId,
+    attempt: ticket.attempt,
+    workId: work.id,
+    deliveryReason: reason,
+    detail,
+    rolledBack: rolled.rolledBack,
+    recovered: ticket.recovery !== null,
+  })
+}
+
+/**
+ * 成员名字（找不到时 `null`，由调用方决定兜底）。
+ * @param {object} team
+ * @param {string | null} agentId
+ * @returns {string | null}
+ */
+function nameOf(team, agentId) {
+  if (!filled(agentId)) return null
+  const record = team?.agents?.[agentId]
+  return isAgentRecord(record) && typeof record.name === 'string' && record.name !== '' ? record.name : null
+}
+
+/**
+ * `rt` 上的数据根目录（串行通道的 key 与事件账本都要它）。
+ *
+ * 两条来源都必须认：`root` 是同步字符串（装配层最容易给），`dataRoot` 是 `state/paths.js`
+ * 的 `dataRoot(env)`。两者都没给时返回 `''` —— **不**猜一个目录：猜出来的 key 会让
+ * 两个本来该串行的团队各走一条通道。
+ *
+ * @returns {Promise<string>}
+ */
+async function dataRootOf(rt) {
+  if (typeof rt.root === 'string' && rt.root !== '') return rt.root
+  if (typeof rt.dataRoot === 'function') {
+    try {
+      const root = await rt.dataRoot()
+      if (typeof root === 'string') return root
+    } catch {
+      // 读不出根目录：通道 key 退化成"没有根"，比抛错好（这条事务仍要能跑）。
+    }
+  }
+  return ''
+}
+
+/**
+ * `rt` 上的账本。没有账本时返回 `null`（**不**在缺它的情况下继续跑：没有账就没有可投的信）。
+ * @returns {Promise<object | null>}
+ */
+async function ledgerOf(rt) {
+  try {
+    const db = typeof rt.db === 'function' ? await rt.db() : rt.db
+    return db !== null && typeof db === 'object' ? db : null
+  } catch {
+    return null
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 调度器
+// ---------------------------------------------------------------------------
+
+/**
+ * 建一个调度器。同一个 `rt` 上建两个实例**不会**互相打断：串行通道是模块级的，
+ * 只有停驻记号表（进程内观察到的"闲置边"）各自一份 —— 那本来就是"本进程看到过什么"。
+ *
+ * @param {SchedulerRuntime} rt
+ * @returns {{
+ *   kick: (options?: { teamId?: string }) => void,
+ *   kickAgent: (teamId: string, agentId: string, options?: { byAgentId?: string }) => void,
+ *   dispatchTo: (teamId: string, agentId: string, options?: { byAgentId?: string }) => Promise<object>,
+ *   idle: () => Promise<void>,
+ *   dispose: () => void,
+ *   __stats: () => object,
+ * }}
+ */
+export function createScheduler(rt) {
+  if (rt === null || typeof rt !== 'object') throw new TypeError('createScheduler 需要 rt 对象')
+
+  /**
+   * 待办集合：`(teamId, agentId)` → 一个已经排进通道的事务。
+   *
+   * 这就是"同一 (teamId, agentId) 重复 kick 不产生重复事务"的地方：已经有事务在排队/在跑，
+   * 新的 kick 直接返回（`[DSB]` 的三集合去重）。
+   * @type {Map<string, { promise: Promise<object>, tail: Promise<void> }>}
+   */
+  const pending = new Map()
+  /** 停驻记号（见模块注释）：两张表都只增不减。 */
+  const store = { parked: new Map(), parking: new Map() }
+  /** 在跑的整队 kick（`kick()` 的返回不能是 promise，所以失败只能在这里接住）。 */
+  let allKicks = 0
+  let disposed = false
+  const stats = { failures: 0, lastFailure: null }
+
+  /**
+   * 把一次事务排进该成员的串行通道；同一个 `(teamId, agentId)` 已在待办里时直接复用。
+   *
+   * 事务抛错**不外抛**给 kick 的调用方（泵不能崩）：记一笔，回一个 `internal` 结果。
+   * @returns {Promise<object>}
+   */
+  function schedule(teamId, agentId, byAgentId) {
+    const id = agentKey(teamId, agentId)
+    const queued = pending.get(id)
+    if (queued !== undefined) return queued.promise
+
+    const promise = __dispatchTo({ rt, teamId, agentId, byAgentId, store }).catch((error) => {
+      stats.failures += 1
+      stats.lastFailure = String(error?.message ?? error)
+      if (typeof rt.warn === 'function') {
+        rt.warn(`agent-team: 派单事务失败（团队 ${teamId} / 成员 ${agentId}）：${String(error?.message ?? error)}`)
+      }
+      return result(DISPATCH_REASON.INTERNAL, { error, detail: String(error?.message ?? error) })
+    })
+    // 待办表只留到 promise 结算：`finally` 里的删除要在"结算之后"，所以用自己的尾指针。
+    const entry = { promise, tail: promise.then(() => undefined, () => undefined) }
+    pending.set(id, entry)
+    entry.tail.finally(() => {
+      if (pending.get(id) === entry) pending.delete(id)
+    })
+    return promise
+  }
+
+  /**
+   * 一个成员来了一次 status 边（或等价的一次"图变了"）。
+   *
+   * 非阻塞：排进待办就返回。同一个成员连来三条边只跑一次事务 —— 这是 §7.1 "一次 status
+   * 边、一次 kick 循环、一次图变更补派全部走同一个队列"的落点。
+   *
+   * @param {string} teamId
+   * @param {string} agentId
+   * @param {{ byAgentId?: string }} [options] 这一单是谁派的（成员转派时由工具层传）。
+   */
+  function kickAgent(teamId, agentId, options = {}) {
+    if (disposed) return
+    if (!filled(teamId) || !filled(agentId)) return
+    void schedule(teamId, agentId, filled(options?.byAgentId) ? options.byAgentId : null)
+  }
+
+  /**
+   * 立即跑一次派单事务并把结果交回去（不排队等别的 kick）。
+   *
+   * 工具层（Task 19 / 20）用它：`team_delegate` 要在**同一轮**里知道"派出去没有"，而
+   * `kickAgent` 是 fire-and-forget。串行通道在 `__dispatchTo` 里取，所以它和 kick 来的
+   * 事务仍然不会并行。
+   *
+   * @returns {Promise<object>}
+   */
+  async function dispatchTo(teamId, agentId, options = {}) {
+    if (disposed) return result(DISPATCH_REASON.DISPOSED, { detail: '调度器已 dispose' })
+    if (!filled(teamId) || !filled(agentId)) {
+      return result(DISPATCH_REASON.AGENT_UNKNOWN, { detail: 'teamId / agentId 必须是非空字符串' })
+    }
+    return schedule(teamId, agentId, filled(options?.byAgentId) ? options.byAgentId : null)
+  }
+
+  /**
+   * 审一遍团队：每个成员各排一次事务（已排过的复用）。
+   *
+   * 不带 `teamId` 时枚举数据根目录下的全部团队。根目录都不知道时什么都不做并告警 ——
+   * 猜一个目录比不动更糟。
+   *
+   * ⚠️ **整队 kick 记为"图变了"，不是闲置边**：它只排事务，不额外做任何记号。闲置边与
+   * "图变了"的区别在于前者是"这个成员刚结束一轮"的证据，后者不是 —— 事务本身对两者做
+   * 同样的事，差别只在调用点（`kickAgent` 由 `agent/status` 触发）。
+   *
+   * @param {{ teamId?: string }} [options]
+   */
+  function kick(options = {}) {
+    if (disposed) return
+    const teamId = filled(options?.teamId) ? options.teamId : null
+    allKicks += 1
+    const work = (async () => {
+      try {
+        if (teamId !== null) {
+          await kickTeam(teamId)
+          return
+        }
+        for (const id of await listTeamIds(rt)) await kickTeam(id)
+      } catch (error) {
+        stats.failures += 1
+        stats.lastFailure = String(error?.message ?? error)
+        if (typeof rt.warn === 'function') {
+          rt.warn(`agent-team: 整队 kick 失败：${String(error?.message ?? error)}`)
+        }
+      } finally {
+        allKicks -= 1
+      }
+    })()
+    void work
+  }
+
+  /**
+   * 一个团队里每个成员各排一次事务，并等它们都结算。
+   * @param {string} teamId
+   */
+  async function kickTeam(teamId) {
+    const { team } = await safeReadTeam(rt, teamId)
+    if (team === null) return
+    const ids = Object.values(team.agents ?? {})
+      .filter((agent) => isAgentRecord(agent) && agent.status !== 'removed')
+      .map((agent) => agent.id)
+    await Promise.all(ids.map((agentId) => schedule(teamId, agentId, null)))
+  }
+
+  /**
+   * 等所有已排队的事务结算（诊断与测试用；生产路径**不**该等它 —— 调度是事件驱动的，
+   * 没有"排空"这个时刻）。包含已经发起的整队 kick。
+   *
+   * ⚠️ **实现上有一条硬约束**：这个函数**不能**在没有待办时空转。上一版写成
+   * `for (;;) { const tails = [...pending.values()]; if (!tails.length && !allKicks) return;
+   * await Promise.all(tails) }`，于是"待办里只剩整队 kick（它的 Promise.all 是空数组
+   * 立刻结算）"时会以微任务的速度空转，把定时器与 IO 全部饿死 —— 整套测试因此挂到
+   * 120 秒，而单条用例自己的超时都来不及触发。现在每一轮都 `await` 一个**会结算的**
+   * promise（`allKicks` 的栅栏或已排队的 tail），没有活就立刻返回。
+   */
+  async function idle() {
+    // **判据只有一个：整个系统静下来。** 上一版把它写成"待办表空了 / 整队 kick 结算了"，
+    // 这两个条件都会在事务真正跑完之前先成立（整队 kick 在 `await Promise.all(...)` 里把
+    // 事务排进通道就先"结算"了它自己那一步），于是 `idle()` 提前返回，调用方看到的是
+    // "什么都没派"。这条实现改成一个**稳定点**：连续两次观察都满足
+    // 「没有在跑的整队 kick + 待办表空 + 串行通道空」，才算排空。
+    //
+    // 每一轮都 `await` 一个**会结算**的东西（`setImmediate`），所以不会像上一版那样以
+    // 微任务速度空转把定时器饿死（那是 120 秒挂起的根因）。
+    let quiet = 0
+    for (;;) {
+      const busy = allKicks > 0 || pending.size > 0 || memberQueue.size() > 0
+      if (!busy) {
+        quiet += 1
+        if (quiet >= 2) return
+      } else {
+        quiet = 0
+      }
+      // 让出事件循环：已经排进通道的事务在这一帧里推进；新的挂账在这一帧里被看见。
+      await new Promise((resolve) => { setImmediate(resolve) })
+    }
+  }
+
+  /**
+   * 卸载：不再派单，**不** dispose 任何会话（§4.5：会话的生命周期归宿主）。
+   *
+   * 已经开始的事务**跑到头**（半途而废会留下一条 `claimed` 没人管的活）；新的 kick 一律忽略。
+   */
+  function dispose() {
+    disposed = true
+  }
+
+  /**
+   * 只读诊断（`parked` 的 key 形状见 {@link parkedKey}）。
+   * @returns {{ disposed: boolean, pending: number, parked: string[], parking: number, failures: number,
+   *   lastFailure: string | null, inFlight: number }}
+   */
+  function __stats() {
+    return {
+      disposed,
+      pending: pending.size,
+      parked: [...store.parked.keys()].sort(),
+      parking: store.parking.size,
+      failures: stats.failures,
+      lastFailure: stats.lastFailure,
+      inFlight: memberQueue.size(),
+    }
+  }
+
+  return { kick, kickAgent, dispatchTo, idle, dispose, __stats }
+}
+
+/**
+ * 数据根目录下的全部团队 id（只看能当团队 id 的文件名）。
+ *
+ * 不另写一遍目录扫描：`state/team.js` 的 `listTeams` 已经处理了"坏文件名 / 读不懂的文件
+ * 不该让团队凭空消失"这些边界，这里只取它的 `id`（`skipped` 里的团队当然不派）。
+ *
+ * @param {SchedulerRuntime} rt
+ * @returns {Promise<string[]>}
+ */
+async function listTeamIds(rt) {
+  const root = await dataRootOf(rt)
+  if (!filled(root)) {
+    if (typeof rt.warn === 'function') rt.warn('agent-team: kick() 不带 teamId，但 rt 没有给出数据根目录，跳过')
+    return []
+  }
+  try {
+    const { teams } = await listTeams(root)
+    return teams.map((team) => team.id)
+  } catch (error) {
+    if (error?.code === 'ENOENT') return []
+    throw error
+  }
+}
+
