@@ -11685,3 +11685,148 @@ video.wl-viewer-media {
 .wl-viewer-stage:active .wl-viewer-media {
   cursor: grabbing;
 }
+
+/* ═══════════════════════════════════════════════════════════════════════
+ * 账号菜单：下拉被裁 + 头像压住状态（用户这一条报的两个问题）
+ *
+ * ## 问题 1：只看到一个账号
+ *
+ * `.wl-bar` 上有 `overflow: hidden`（为了让 11 项导航挤在一行时不溢出），
+ * 但下拉菜单是**绝对定位**在里面的——于是它被裁到只剩顶栏那 44px 高的一条，
+ * 第二个账号正好落在那条之外，看不见。
+ *
+ * 修法：顶栏自身允许溢出（`overflow: visible`），把"不许溢出"的约束
+ * 交给**中间那排导航**自己（它才是真正会溢出的东西）。
+ * 这样下拉能正常盖在内容区上，而导航仍然不会把顶栏撑破。
+ *
+ * ## 问题 2：头像与 wxid 压住了登录状态
+ *
+ * 按钮高度固定 34px，但里面是**两行**（昵称 + wxid）。两行加起来超过 34px，
+ * 又没有 `overflow: hidden`，于是向上/向下溢出，压到了旁边的状态灯。
+ *
+ * 修法：两行都收紧行高并显式裁剪；按钮高度按内容自适应（`min-height`），
+ * 不再写死 34px。同时给右侧区一个更合理的宽度。
+ * ═══════════════════════════════════════════════════════════════════════ */
+
+.wl-bar {
+  /* 下拉菜单要能盖出来（.wl-bar 原来是 hidden）。 */
+  overflow: visible;
+}
+
+/* 真正需要"不溢出"的是中间那排导航：11 项太宽时自己收，不要把顶栏撑破。 */
+.wl-bar-center {
+  overflow: hidden;
+}
+
+.wl-actions {
+  /* 原来固定 132px：账号按钮 max-width 260 根本放不下，被挤成两行再溢出。
+     现在给右侧区更宽的空间，并允许它在窄窗口下让位。 */
+  width: auto;
+  min-width: 0;
+  max-width: 320px;
+}
+
+/* 账号按钮：高度按内容走，两行**收在框内**。 */
+.wl-account-button {
+  height: auto;
+  min-height: 34px;
+  max-height: 40px;
+  max-width: 240px;
+  padding: 3px 8px 3px 6px;
+  overflow: hidden;
+}
+
+.wl-account-text {
+  gap: 0;
+  overflow: hidden;
+}
+
+/* 昵称与 wxid：各自一行、行高收紧、超出用省略号。
+ * 以前没有 `overflow` 也没有 `text-overflow`，长 wxid 会把按钮撑开或压出去。 */
+.wl-account-name,
+.wl-account-id {
+  display: block;
+  overflow: hidden;
+  line-height: 17px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wl-account-id {
+  overflow: hidden;
+  color: var(--wl-text-3);
+  font-size: 11px;
+  line-height: 17px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wl-account-name {
+  overflow: hidden;
+  color: var(--wl-text-1);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 17px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 下拉：保证盖在内容区之上（层级要高过页面里那些 sticky 的头）。 */
+.wl-account-pop {
+  z-index: 200;
+  max-height: min(320px, 60vh);
+}
+
+/* 每个账号一行：头像 + 昵称/wxid + 状态 + 勾选。 */
+.wl-account-option {
+  min-height: 40px;
+  padding: 6px 8px;
+  overflow: hidden;
+}
+
+.wl-account-option-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.wl-account-option-name,
+.wl-account-option-id {
+  display: block;
+  overflow: hidden;
+  line-height: 17px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wl-account-option-name {
+  color: var(--wl-text-1);
+  font-size: 13px;
+}
+
+.wl-account-option-id {
+  color: var(--wl-text-3);
+  font-size: 11px;
+}
+
+/* 「（未运行）」：明确但不抢眼。 */
+.wl-account-muted {
+  flex: none;
+  color: var(--wl-warn);
+  font-size: 11px;
+}
+
+.wl-account-check {
+  flex: none;
+  color: var(--wl-accent-ink);
+}
+
+/* 顶栏里的状态灯与账号按钮：给足间距，别再贴在一起。 */
+.wl-bar-end {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 6px;
+}
