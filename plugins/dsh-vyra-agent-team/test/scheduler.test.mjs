@@ -556,6 +556,65 @@ describe('Review Focus #3：两个 idle 边并发到达同一个 Agent —— �
       db.close()
     }
   })
+
+  test('★ 两个调度器实例对同一成员并发：仍然只派一单（L2 同一时刻只有一个投递者）', { timeout: TIMEOUT_MS }, async () => {
+    // 串行通道是**模块级**的，不是每个 `createScheduler` 一个 —— 这条用例把这个设计选择
+    // 钉住。装配层完全可能建两个实例（热重载窗口里旧的还没 dispose、测试里另起一个），
+    // 而 L2「同一时刻只有一个投递者」与"谁建了这个对象"无关。
+    const { root } = await makeTeam()
+    const db = await openLedger(root)
+    try {
+      await materializedAgents(root)
+      const first = await addTask(root, db, { id: 'k_00000001', subject: '第一单' })
+      const second = await addTask(root, db, { id: 'k_00000002', subject: '第二单' })
+      const { rt: baseA } = makeRt({ root, db })
+      const { rt: baseB } = makeRt({ root, db })
+      // 两个实例共用**同一个**并发峰值计数器：光看调用次数分不出"串行跑了两次"与
+      // "并行跑了一次"，峰值才能。投递体与 `deliverOnce` 同形（真读租约、真写已投递）。
+      const counts = { calls: 0 }
+      let inFlight = 0
+      let peak = 0
+      const slowDeliver = async (_rt, request) => {
+        counts.calls += 1
+        inFlight += 1
+        peak = Math.max(peak, inFlight)
+        try {
+          await new Promise((resolve) => { setImmediate(resolve) })
+          return await deliverOnce(request)
+        } finally {
+          inFlight -= 1
+        }
+      }
+      const rtA = { ...baseA, __deliver: slowDeliver }
+      const rtB = { ...baseB, __deliver: slowDeliver }
+
+      const a = createScheduler(rtA)
+      const b = createScheduler(rtB)
+      try {
+        await Promise.all([a.dispatchTo(TEAM, ALICE), b.dispatchTo(TEAM, ALICE)])
+      } finally {
+        a.dispose()
+        b.dispose()
+      }
+
+      assert.equal(peak, 1, '★ 两个实例的投递**从不重叠**（并发峰值为 1）')
+      assert.equal(counts.calls, 1, '★ 两个实例合起来只投了一次')
+      // 哪一条被派出去是竞速决定的（两个实例都可能先抢到通道），但**恰好一条**必须出去。
+      const disk = await onDisk(root)
+      assert.equal(
+        [disk.tasks[first].status, disk.tasks[second].status].filter((status) => status === 'in_progress').length,
+        1,
+        '★ 恰好一条离开 pending',
+      )
+      assert.equal(
+        [disk.tasks[first].status, disk.tasks[second].status].filter((status) => status === 'pending').length,
+        1,
+        '★ 另一条原样留着（没有被另一个实例顺手派走）',
+      )
+    } finally {
+      db.close()
+    }
+  })
 })
 
 // ===========================================================================
@@ -764,6 +823,8 @@ describe('停驻记号：`(agentId, attemptId)` 二元组是 sticky 的（§7.4 
       const firstWorkId = (await taskOnDisk(root, 'k_00000001')).outgoing.workId
       const { rt, delivered } = makeRt({ root, db })
       const scheduler = createScheduler(rt)
+      let firstKey
+      let secondKey
       try {
         // —— 第一轮 idle：冷进程第一次见到这一代 → 冷恢复一次。
         scheduler.kickAgent(TEAM, ALICE)
@@ -771,16 +832,19 @@ describe('停驻记号：`(agentId, attemptId)` 二元组是 sticky 的（§7.4 
         assert.equal(delivered.count, 1, '第一次见到这一代 → 冷恢复一次')
         const restored = (await taskOnDisk(root, 'k_00000001')).attemptId
         assert.notEqual(restored, 'att_000000aa', '恢复 = 新的一代')
+        firstKey = (await db.getWork(firstWorkId)).deliveryKey
 
         // —— 宿主结算它（任务完成 + work 落终态），随即出现一条**新的**孤儿
         //    （同一个成员、新的令牌）。这就是真实流程里"成员又闲置了一轮"。
         await patchTask(root, 'k_00000001', { status: 'completed', result: { text: '做完了', completedAt: 1 } })
         await db.settleWork(firstWorkId, { status: 'done', summary: '做完了' })
         await orphan(root, db, { id: 'k_00000002', attemptId: 'att_000000bb' })
+        const secondWorkIdResolved = (await taskOnDisk(root, 'k_00000002')).outgoing.workId
 
         // —— 第二轮 idle（同一个成员第二次闲置）。
         scheduler.kickAgent(TEAM, ALICE)
         await scheduler.idle()
+        secondKey = (await db.getWork(secondWorkIdResolved)).deliveryKey
       } finally {
         scheduler.dispose()
       }
@@ -792,6 +856,17 @@ describe('停驻记号：`(agentId, attemptId)` 二元组是 sticky 的（§7.4 
       assert.equal(task.status, 'in_progress', '新孤儿投递成立')
       assert.equal(task.attempt, 2, '恢复 = 新的一代（代数 +1）')
       assert.notEqual(task.attemptId, 'att_000000bb', '令牌换新')
+
+      // ★ 真正的理由（L9/L10）：`delivery_key` 的前缀就是 attempt 令牌，重启对账靠这个
+      //    前缀把 `session/event` 反查回账。两次恢复若共用前缀，对账会把两次投递认成
+      //    同一次 —— 那才是**真的双投**。所以"恢复 = 新的一代"不是偏好，是账键唯一性。
+      assert.ok(typeof firstKey === 'string' && firstKey.includes('#'), `第一次的 delivery_key 应当已写盘，实际：${firstKey}`)
+      assert.ok(typeof secondKey === 'string' && secondKey.includes('#'), `第二次的 delivery_key 应当已写盘，实际：${secondKey}`)
+      assert.notEqual(
+        secondKey.split('#')[0],
+        firstKey.split('#')[0],
+        '★ 两次恢复的 delivery_key 前缀（= 令牌）必须不同，否则对账会把两次投递认成同一次',
+      )
     } finally {
       db.close()
     }
@@ -1377,13 +1452,16 @@ describe('§G4 验收 3（落盘后 dispatchedBy 正确）：证明它真的进 
 // ===========================================================================
 
 describe('生命周期：dispose 之后不再派单，且不 dispose 任何会话（§4.5）', () => {
-  test('★ dispose() 之后 kickAgent / kick 不再物化、不再投递', { timeout: TIMEOUT_MS }, async () => {
+  test('★ dispose() 之后 kickAgent / kick 不再物化、不再投递，且**留痕**（I-2）', { timeout: TIMEOUT_MS }, async () => {
     const { root } = await makeTeam()
     const db = await openLedger(root)
+    const warnings = []
     try {
       await materializedAgents(root)
       const taskId = await addTask(root, db, { id: 'k_00000001', subject: 'x' })
-      const { rt, delivered, materialized } = makeRt({ root, db })
+      const { rt: base, delivered, materialized } = makeRt({ root, db })
+      // `warn` 接上：卸载窗口里"还有人在往里踢"必须能从日志里看见。
+      const rt = { ...base, warn: (message) => warnings.push(message) }
 
       const scheduler = createScheduler(rt)
       scheduler.dispose()
@@ -1394,7 +1472,20 @@ describe('生命周期：dispose 之后不再派单，且不 dispose 任何会�
       assert.equal(delivered.count, 0, 'dispose 之后一条都不投')
       assert.equal(materialized.count, 0, 'dispose 之后也不再物化')
       assert.equal((await taskOnDisk(root, taskId)).status, 'pending')
-      assert.equal(scheduler.__stats().disposed, true)
+
+      const stats = scheduler.__stats()
+      assert.equal(stats.disposed, true)
+      assert.equal(stats.suppressed, 2, '★ 两条被吞掉的边都要计数（这是"关掉之后还有人往里踢"的唯一线索）')
+      assert.equal(stats.suppressedLast, `kick:${TEAM}`, '最后一次是谁也要留下')
+      assert.equal(warnings.length, 1, '首次被吞要 warn（之后只计数，避免卸载窗口里成片刷屏）')
+      assert.match(warnings[0], /dispose/)
+
+      // 与"跑完了"区分开：`dispatchTo` 会**把原因码交回来**，不是被吞（M-3）。
+      const after = await scheduler.dispatchTo(TEAM, ALICE)
+      assert.equal(after.ok, false)
+      assert.equal(after.reason, DISPATCH_REASON.DISPOSED, '★ "被吞"与"跑完了"必须可区分：dispatchTo 要回 disposed')
+      assert.equal(scheduler.__stats().suppressed, 3, 'dispatchTo 也留痕（它是同一个装配问题的另一个入口）')
+      assert.equal(delivered.count, 0)
     } finally {
       db.close()
     }

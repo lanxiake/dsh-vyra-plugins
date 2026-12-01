@@ -1065,7 +1065,29 @@ export function createScheduler(rt) {
   /** 在跑的整队 kick（`kick()` 的返回不能是 promise，所以失败只能在这里接住）。 */
   let allKicks = 0
   let disposed = false
-  const stats = { failures: 0, lastFailure: null }
+  const stats = { failures: 0, lastFailure: null, suppressed: 0, suppressedLast: null }
+
+  /**
+   * 卸载之后还有人在往里塞事件边 —— **必须留痕**。
+   *
+   * 一条"关掉之后还有人往里踢"的边如果被无声吞掉，它就是一个**活着的 bug 探测器**：
+   * 装配层的事件没解绑、热重载窗口里旧回调还在跑、或者有人拿着旧引用 —— 这些全都表现成
+   * "调度器好像不动了"，而从 `__stats()` 里一个字都看不出来（I-2）。
+   *
+   * 所以每一次被吞的边都记进 `stats.suppressed`（计数）与 `stats.suppressedLast`
+   * （最后一次是谁、什么时候），并**第一次**时 `rt.warn` 一声。只 warn 第一次是因为
+   * 卸载窗口里事件边可能成片到达 —— 刷屏反而会淹掉真正想看的那一行，而计数不会。
+   *
+   * @param {string} what - 被吞掉的是什么（`kickAgent:团队/成员` / `kick:团队` / `dispatchTo`）。
+   * @returns {void}
+   */
+  function noteSuppressed(what) {
+    stats.suppressed += 1
+    stats.suppressedLast = what
+    if (stats.suppressed === 1 && typeof rt.warn === 'function') {
+      rt.warn(`agent-team: 调度器已 dispose，忽略其后的事件边（之后仍然忽略并只计数，见 __stats().suppressed）：${what}`)
+    }
+  }
 
   /**
    * 把一次事务排进该成员的串行通道；同一个 `(teamId, agentId)` 已在待办里时直接复用。
@@ -1106,7 +1128,10 @@ export function createScheduler(rt) {
    * @param {{ byAgentId?: string }} [options] 这一单是谁派的（成员转派时由工具层传）。
    */
   function kickAgent(teamId, agentId, options = {}) {
-    if (disposed) return
+    if (disposed) {
+      noteSuppressed(`kickAgent:${teamId}/${agentId}`)
+      return
+    }
     if (!filled(teamId) || !filled(agentId)) return
     void schedule(teamId, agentId, filled(options?.byAgentId) ? options.byAgentId : null)
   }
@@ -1121,7 +1146,12 @@ export function createScheduler(rt) {
    * @returns {Promise<object>}
    */
   async function dispatchTo(teamId, agentId, options = {}) {
-    if (disposed) return result(DISPATCH_REASON.DISPOSED, { detail: '调度器已 dispose' })
+    if (disposed) {
+      // 这条**不是**被吞的：调用方拿得到 `disposed` 原因码。但它同样留痕 —— 工具层在
+      // 卸载窗口里被调用，是同一类装配问题的另一个入口。
+      noteSuppressed(`dispatchTo:${teamId}/${agentId}`)
+      return result(DISPATCH_REASON.DISPOSED, { detail: '调度器已 dispose' })
+    }
     if (!filled(teamId) || !filled(agentId)) {
       return result(DISPATCH_REASON.AGENT_UNKNOWN, { detail: 'teamId / agentId 必须是非空字符串' })
     }
@@ -1141,8 +1171,11 @@ export function createScheduler(rt) {
    * @param {{ teamId?: string }} [options]
    */
   function kick(options = {}) {
-    if (disposed) return
     const teamId = filled(options?.teamId) ? options.teamId : null
+    if (disposed) {
+      noteSuppressed(`kick:${teamId ?? '*'}`)
+      return
+    }
     allKicks += 1
     const work = (async () => {
       try {
@@ -1214,7 +1247,9 @@ export function createScheduler(rt) {
   /**
    * 卸载：不再派单，**不** dispose 任何会话（§4.5：会话的生命周期归宿主）。
    *
-   * 已经开始的事务**跑到头**（半途而废会留下一条 `claimed` 没人管的活）；新的 kick 一律忽略。
+   * 已经开始的事务**跑到头**（半途而废会留下一条 `claimed` 没人管的活）；之后到达的
+   * `kickAgent` / `kick` 一律**忽略但留痕**（`__stats().suppressed` 计数 + 首次 `rt.warn`），
+   * 见 {@link noteSuppressed}。`dispatchTo` 则回一个 `disposed` 原因码给调用方。
    */
   function dispose() {
     disposed = true
@@ -1222,8 +1257,12 @@ export function createScheduler(rt) {
 
   /**
    * 只读诊断（`parked` 的 key 形状见 {@link parkedKey}）。
+   *
+   * `suppressed` / `suppressedLast` 是 I-2 的落点：**卸载之后还被塞进来的事件边**。
+   * 它们非零就意味着装配层的事件没解绑（或有人拿着旧引用），而不是"调度器没活干"。
+   *
    * @returns {{ disposed: boolean, pending: number, parked: string[], parking: number, failures: number,
-   *   lastFailure: string | null, inFlight: number }}
+   *   lastFailure: string | null, suppressed: number, suppressedLast: string | null, inFlight: number }}
    */
   function __stats() {
     return {
@@ -1233,6 +1272,8 @@ export function createScheduler(rt) {
       parking: store.parking.size,
       failures: stats.failures,
       lastFailure: stats.lastFailure,
+      suppressed: stats.suppressed,
+      suppressedLast: stats.suppressedLast,
       inFlight: memberQueue.size(),
     }
   }
