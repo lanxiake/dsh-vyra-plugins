@@ -610,8 +610,15 @@
 
 /* ── 整屏覆盖层（shell.overlay 座位；平时不渲染） ─────────────────────── */
 
+/* ── 覆盖层（shell.overlay 座位；平时不渲染） ──────────────────────────
+ *
+ * 这一条原先是**唯一**的 `.wl-theater` 规则（只有背景色），
+ * 覆盖层因此没有定位和尺寸（见文件末尾 `.wl-theater-rest` 的说明）。
+ * 现在保留它是为了让老的 `wl-theater` 类名（如果还有别处用）不至于完全裸奔，
+ * 真正生效的是文件末尾那两条完整规则。 */
 .wl-theater {
-  background: var(--dsw-alias-bg-overlay);
+  background: var(--dsw-alias-bg-base);
+  color: var(--dsw-alias-label-primary);
 }
 
 /* ── 右下角状态灯 ─────────────────────────────────────────────────────── */
@@ -11271,4 +11278,336 @@ button.wl-foot-cal-cell:focus-visible {
 .wl-btn-sm:hover:not(:disabled) {
   background: var(--wl-hover);
   color: var(--wl-text-1);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+ * 覆盖层：整屏（报告）与面板内（媒体预览）两种（年度报告全屏 / 大图预览 / 媒体播放）
+ *
+ * 用户第 6 条：「点击分析后弹窗的页面无法退回，样式和内容展示也不对，
+ * 很多都是黑白的，样式也丢失了」。
+ *
+ * 查出来的根因很直接：`.wl-theater` **只有一条 `background`**，
+ * 没有 `position`、没有尺寸、没有层级。于是它不是一个覆盖层，
+ * 而是往文档流里插了一块普通 div——内容自然散着排、没有背景、看着像"样式丢了"。
+ *
+ * 现在补齐一个覆盖层该有的全部：
+ *   position: fixed + 铺满 + 高层级 + 实心底 + 自己滚 + Esc 可关（Esc 在 theater.js 里）。
+ *
+ * 关于"黑白"：覆盖层里没有给 `color`，于是继承宿主 body 的字色；而底色又没画出来，
+ * 就成了"白底黑字/黑底白字"的裸样子。现在底色与字色都从主题令牌来。
+ * ═══════════════════════════════════════════════════════════════════════ */
+
+.wl-theater-rest {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  display: flex;
+  flex-direction: column;
+  /* 实心底：`bg-overlay` 是半透明遮罩色，单独用它当背景会透出下面的页面。 */
+  background: var(--dsw-alias-bg-base);
+  color: var(--dsw-alias-label-primary);
+  overflow: hidden;
+}
+
+/* 覆盖层内部：顶部一条工具栏 + 可滚的内容区。 */
+.wl-theater-rest > *,
+.wl-theater-panel > * {
+  min-height: 0;
+}
+
+/* 内容自己滚，不要整层滚（整层滚会把工具栏一起滚走）。 */
+.wl-theater-rest .wl-theater-body,
+.wl-theater-panel .wl-theater-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 16px 20px;
+}
+
+/* 覆盖层没有工具栏时，直接给内容一层内边距。 */
+.wl-theater-rest > .wl-page-head,
+.wl-theater-rest > .wl-annual,
+.wl-theater-rest > .wl-report-block,
+.wl-theater-panel > .wl-page-head {
+  flex: none;
+}
+
+/* 覆盖层的关闭按钮：右上角固定，永远点得到。 */
+.wl-theater-close {
+  position: absolute;
+  top: 12px;
+  right: 16px;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: var(--wl-radius-sm);
+  background: var(--wl-bg-sunken);
+  color: var(--wl-text-2);
+  cursor: pointer;
+}
+
+.wl-theater-close:hover {
+  background: var(--wl-hover);
+  color: var(--wl-text-1);
+}
+
+/* ── 只在**右侧面板**里全屏，不盖住左侧菜单（用户第 5 条）──
+ *
+ * 用户：「播放的全屏只是右侧面板，不要覆盖左侧菜单栏」。
+ *
+ * 做法：不用 `position: fixed`（那相对视口，会盖住侧栏），
+ * 而是**相对最近的已定位祖先**铺满。所以给媒体预览层单独一个类：
+ * `.wl-theater-panel`，它靠 `position: absolute` 占据插件面板自身的范围。
+ * 宿主给插件的 main 槽是有定位祖先的（`position: relative` 由下面这条保证）。 */
+.wl-theater-panel {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  background: var(--dsw-alias-bg-base);
+  color: var(--dsw-alias-label-primary);
+  overflow: hidden;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+ * 面板内媒体查看器（用户第 5 条）
+ *
+ *   「聊天和资源浏览、朋友圈浏览都支持图片和视频放大播放。
+ *     播放的全屏只是右侧面板，不要覆盖左侧菜单栏。」
+ *
+ * 关键前提：`.wl-root` 必须是**已定位祖先**，否则 `position: absolute` 的查看器
+ * 会相对整个文档定位、盖住全部东西（正是用户不要的）。
+ * 所以这里给 `.wl-root` 加 `position: relative`——它本来也该有：
+ * 一个面板容器需要有定位上下文，否则任何绝对定位的子元素都会跑出去。
+ * ═══════════════════════════════════════════════════════════════════════ */
+
+.wl-root {
+  position: relative;
+}
+
+/* 查看器：占满**本面板**，不是整个窗口。 */
+.wl-viewer {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  /* 实心深底：看图时不该透出后面的列表。 */
+  background: color-mix(in srgb, var(--dsw-alias-bg-base) 92%, transparent);
+  backdrop-filter: blur(6px);
+  animation: wl-viewer-in 0.14s ease-out;
+}
+
+@keyframes wl-viewer-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wl-viewer { animation: none; }
+}
+
+/* 顶栏：标题 + 计数 + 关闭。 */
+.wl-viewer-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--wl-border);
+}
+
+.wl-viewer-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--wl-text-1);
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wl-viewer-count {
+  flex: none;
+  color: var(--wl-text-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.wl-viewer-close {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: var(--wl-radius-sm);
+  background: var(--wl-bg-sunken);
+  color: var(--wl-text-2);
+  font-size: 15px;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.wl-viewer-close:hover {
+  background: var(--wl-hover);
+  color: var(--wl-text-1);
+}
+
+/* 舞台：媒体居中，留白够大。 */
+.wl-viewer-stage {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  padding: 16px;
+  overflow: hidden;
+}
+
+/* 媒体本体：等比缩放，绝不溢出。 */
+.wl-viewer-media {
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: var(--wl-radius-md);
+  object-fit: contain;
+  box-shadow: var(--wl-shadow-md);
+}
+
+video.wl-viewer-media {
+  width: auto;
+  background: rgb(0 0 0 / 85%);
+}
+
+/* 左右翻页：贴在面板两侧的竖条按钮。 */
+.wl-viewer-nav {
+  position: absolute;
+  top: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 64px;
+  margin-top: -32px;
+  border: 0;
+  border-radius: var(--wl-radius-md);
+  background: color-mix(in srgb, var(--dsw-alias-bg-base) 70%, transparent);
+  color: var(--wl-text-1);
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0.7;
+  transition: opacity 0.12s ease, background-color 0.12s ease;
+}
+
+.wl-viewer-nav[data-side='prev'] { left: 8px; }
+.wl-viewer-nav[data-side='next'] { right: 8px; }
+
+.wl-viewer-nav:hover {
+  background: var(--wl-hover);
+  opacity: 1;
+}
+
+/* 可点开的媒体（图片/视频瓦片、消息里的图）：给一个明确的"能点"提示。 */
+.wl-msg-media-button,
+.wl-grid-tile[data-openable='true'],
+.wl-res-tile[data-openable='true'] {
+  cursor: zoom-in;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+ * 资源页查看器：**面板内**铺开（用户第 5 条）
+ *
+ * 它以前挂到 `shell.overlay` 那个整框浮层上，于是"全屏"是全窗全屏——盖住左侧菜单栏。
+ * 现在它渲染在资源页自己的根节点里，靠这一条绝对定位铺满**插件面板**。
+ * ═══════════════════════════════════════════════════════════════════════ */
+
+.wl-res-viewer {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  /* 实心底：看图时不该透出后面的瓦片墙。 */
+  background: var(--dsw-alias-bg-base);
+  padding: 12px 16px;
+  animation: wl-viewer-in 0.14s ease-out;
+}
+
+/* 查看器顶栏：标题 + 信息 + 关闭。 */
+.wl-res-viewer-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--wl-border);
+}
+
+.wl-res-viewer-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--wl-text-1);
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wl-res-viewer-info {
+  flex: none;
+  color: var(--wl-text-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 舞台：媒体居中、等比缩放。 */
+.wl-res-viewer-stage {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.wl-res-viewer-media {
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: var(--wl-radius-md);
+  object-fit: contain;
+  box-shadow: var(--wl-shadow-md);
+}
+
+/* 左右翻页：贴在面板两侧。 */
+.wl-res-viewer-nav {
+  position: absolute;
+  top: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 64px;
+  margin-top: -32px;
+  border: 0;
+  border-radius: var(--wl-radius-md);
+  background: color-mix(in srgb, var(--dsw-alias-bg-base) 70%, transparent);
+  color: var(--wl-text-1);
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0.7;
+  transition: opacity 0.12s ease;
+}
+
+.wl-res-viewer-nav:hover {
+  opacity: 1;
 }

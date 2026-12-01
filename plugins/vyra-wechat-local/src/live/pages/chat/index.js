@@ -67,6 +67,7 @@ import {
 import { describeFailure } from '../../../../lib/live/failure.js'
 import { useAccount } from '../../components/account-bar.js'
 import { Avatar, avatarUrl } from '../../components/avatar.js'
+import { openMediaViewer } from '../../components/media-viewer.js'
 import { ConversationListPane, useConversations, useResetOnAccount } from '../../components/conversation-list.js'
 import { displayName, isGroupTalker, nameOfRow } from '../../components/conversation-rows.js'
 import { Icon } from '../../components/icon.js'
@@ -405,9 +406,12 @@ function MediaBox({ message, account, kind, md5, length }) {
           className: 'wl-media-image',
           src: url,
           alt: '图片',
-          title,
+          title: `${title}（点击放大）`,
           loading: 'lazy',
           onError: investigate,
+          // 点开在**面板内**放大（用户第 5 条）。不用 `shell.overlay`——
+          // 那是整框浮层，会盖住左侧菜单栏。
+          onClick: () => openMediaViewer({ items: [{ src: url, kind, name: title }], index: 0, title }),
         })
 
   return h('div', {

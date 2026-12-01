@@ -523,27 +523,36 @@ function definedIn(text) {
   assert.equal(created.length, 1, '先建会话')
   assert.equal(sent.length, 1, '再投递')
   assert.equal(sent[0].args.sessionId, 's-new')
-  // 投递内容 = **微信能力前言 + 用户原文**（用户第 3 条：「没有任何和微信相关的能力」）。
-  // 以前这里断言「投递的就是屏幕上那段字、一个字不多」——那正是那个 bug 的化石：
-  // 前言缺席，Agent 不知道自己手里有 read_history / search_messages。
-  // 现在断言两件事：前言在、原文原样在最后。
+  // 投递内容 = **只有用户原文**（+ 记忆/提及）。
+  //
+  // 用户第 2 条：「系统提示词作为了用户的消息发送给 AGENT 了，这部分应该放在系统提示词中」。
+  //
+  // 这条断言以前是「最前面必须是『你在一个微信助手里』那段」——那守着的是旧做法
+  // （前言拼进用户消息）。现在前言走 `systemPromptFor()`，在**建会话**时作为
+  // `system/message` 种子交给 DSH（见下面 create 那一侧的断言）。
+  // 投递里再出现前言就是回退，所以这里反过来断言**不出现**。
   const delivered = String(sent[0].args.message.text ?? '')
-  assert.ok(delivered.startsWith('## 你在哪里'), '最前面必须是「你在一个微信助手里」那段')
-  assert.match(delivered, /read_history/, '前言要点名真实工具')
+  assert.doesNotMatch(delivered, /## 你在哪里/, '用户消息里不该再带微信能力前言（它属于系统提示词）')
   assert.ok(delivered.trimEnd().endsWith('小李最近忙什么'), '用户原文原样在最后')
-  // 与页面的拼法逐字一致（没有记忆、没有提及 → 前言 + 原文）。
+  // 与页面的拼法逐字一致（没有记忆、没有提及 → 就是原文）。
   assert.equal(
-    promptFor({ text: '小李最近忙什么', mentions: [], memory: [], account: 'wxid_me' }).trimEnd(),
+    promptFor({ text: '小李最近忙什么', mentions: [], memory: [] }).trimEnd(),
     delivered.trimEnd(),
   )
-  // 没有账号时**不加**前言（不能凭空说「你在读某某号」）。
-  assert.equal(promptFor({ text: '小李最近忙什么', mentions: [], memory: [] }), '小李最近忙什么')
+  // **系统提示词挂在建会话那一步**，而且带上了当前账号。
+  assert.match(String(created[0].args.system ?? ''), /## 你在哪里/,
+    '建会话时必须把系统提示词交出去（否则 Agent 不知道自己手里有什么工具）')
+  assert.match(String(created[0].args.system ?? ''), /read_history/, '系统提示词要点名真实工具')
   assert.equal(lastAssistant(CONVERSATION.messages).role, 'assistant')
   assert.equal(memoryPreamble([]), '')
   assert.deepEqual(processMentions('你好', []).mentions, [])
 }
 
-// 4) 投递之后：轮询 `agent.session.read`，把 DSH 的消息画出来。
+// 4) 轮询 `agent.session.read` —— 只在**这一轮是本页发起的**之后才转。
+//
+// 用户第 1 条：「点击会话历史列表，就会触发发送消息，导致查看会话历史变成了重新请求 AGENT」。
+// 所以"打开一份有 dsSessionId 的历史会话"**不该**自动读 DSH；
+// 只有在页面上发了一句话（`armed` 置上）之后才开始轮询。
 {
   let round = 0
   const { page } = await showAgent({
@@ -568,13 +577,13 @@ function definedIn(text) {
     },
   })
   assert.ok(page)
-  // 轮询是 effect 里的 `setTimeout` 链：等完第一个间隔（1.2s）再让渲染循环跑几轮。
-  await new Promise((resolve) => setTimeout(resolve, 1_400))
+  // 轮询是 effect 里的 `setTimeout` 链：等过一个间隔再让渲染循环跑几轮。
+  await new Promise((resolve) => setTimeout(resolve, 600))
   for (let i = 0; i < 20; i += 1) await tick()
   await settleAll()
-  assert.ok(calls.some((call) => call.op === 'agent.session.read'),
-    `页面要按 dsSessionId 去读 DSH 的消息（发过的请求：${calls.map((call) => call.op).join(', ')}）`)
-  assert.equal(opCalls('agent.session.read')[0].args.sessionId, 's-1')
+  // **关键断言（用户第 1 条）**：只是打开历史会话，一个 `agent.session.read` 都不该发。
+  assert.equal(opCalls('agent.session.read').length, 0,
+    `打开历史会话不该去读 DSH（那是"重新请求 AGENT"的来源）；实际发了 ${opCalls('agent.session.read').length} 次`)
 }
 
 // 5) 投递失败：画「这一句没发出去」，不假装发出去。

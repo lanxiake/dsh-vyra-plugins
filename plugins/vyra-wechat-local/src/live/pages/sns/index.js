@@ -47,6 +47,8 @@ import {
   snsUsernames,
 } from '../../../../lib/live/sns.js'
 import * as api from '../../api.js'
+import { takeTarget } from '../../navigate.js'
+import { openMediaViewer } from '../../components/media-viewer.js'
 import { EmptyState, FailureReport } from '../../report.js'
 import { settle, useRefState } from '../../state.js'
 import { useAccount } from '../../components/account-bar.js'
@@ -486,6 +488,25 @@ export function Component() {
   /** 选中的好友（wxid 列表，可多选）。空 = 全部。 */
   const [rawPicked, setPicked] = useState()
   const picked = Array.isArray(rawPicked) ? rawPicked : []
+
+  /**
+   * 接收从别的页面跳过来的目标（用户第 4 条：「通讯录里点『看朋友圈』没有跳过去」）。
+   *
+   * 通讯录页用的是 `goTo('sns', { author, name })`（见 `navigate.js`），
+   * 而这一页**以前根本没调 `takeTarget`**——目标留在模块变量里没人取，所以跳过来了
+   * 却什么都没筛，看起来就像"没跳"。
+   *
+   * 在**挂载时取一次**（`[]` 依赖）：`takeTarget` 的语义就是只能取一次，
+   * 取完清空，用户之后自己点别人的名字不会被又拽回去。
+   */
+  useEffect(() => {
+    const target = takeTarget('sns')
+    const author = String(target?.author ?? '').trim()
+    if (!author) return
+    setPicked([author])
+    // 作者筛选要看得见：同时把关键词清掉，免得两个筛选叠加让人以为是"没有数据"。
+    setKeyword('')
+  }, [])
   /** 关键词（生效值）。 */
   const [rawKeyword, setKeyword] = useState()
   const keyword = typeof rawKeyword === 'string' ? rawKeyword : ''
@@ -756,6 +777,21 @@ export function Component() {
           filtered,
           unreadable,
           onRetry: feed.reload,
+          // 点九宫格放大（用户第 5 条）。以前**没传这个**——`MediaGrid` 早就支持
+          // `onOpen`，但页面没接，所以点了没反应。
+          // 打开的是**这一条帖子的整组媒体**，可以左右翻，不是孤零零一张。
+          onOpenMedia: (item) => {
+            const posts = filtered?.posts ?? []
+            const group = posts.find((post) => (post.media ?? []).some((m) => m?.src && m.src === item?.src))
+            const items = (group?.media ?? [item])
+              .filter((media) => media?.src)
+              .map((media) => ({ src: media.src, kind: media.kind === 'video' ? 'video' : 'image' }))
+            openMediaViewer({
+              items,
+              index: Math.max(0, items.findIndex((media) => media.src === item?.src)),
+              title: group?.name || group?.author || '朋友圈',
+            })
+          },
         }))))
 }
 

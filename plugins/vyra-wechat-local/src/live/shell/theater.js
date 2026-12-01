@@ -36,7 +36,22 @@ function onKeyDown(event) {
   if (event.key === 'Escape') openTheater(null)
 }
 
-export function LiveTheater() {
+/**
+ * 整屏覆盖层。
+ *
+ * ⚠️ 用户第 6 条报的「点击分析后弹窗无法退回」，根因有两条：
+ *
+ *   1. **只有 Esc 能关**——而 Esc 在很多状态（输入框聚焦、焦点在 iframe/图片上）
+ *      不会到达 document。必须有一个**看得见、点得到的关闭按钮**；
+ *   2. 覆盖层本身没有定位样式（见 `.wl-theater` 的注释），于是它不是"浮在上面"，
+ *      而是插进文档流——用户根本分不清它在哪，也就不知道怎么退。
+ *
+ * 现在：右上角固定一个关闭按钮 + Esc + 点遮罩空白处（只在整屏模式下）。
+ *
+ * @param {{ panelOnly?: boolean }} [options]
+ *   `panelOnly` = 只铺满**右侧面板**，不盖住左侧菜单（媒体预览用，用户第 5 条）。
+ */
+export function LiveTheater({ panelOnly = false } = {}) {
   const [node, setNode] = useState(() => current)
 
   useEffect(() => subscribeTheater(setNode), [])
@@ -50,10 +65,27 @@ export function LiveTheater() {
   if (node === null) return null
   // 挂进来的可以是元素，也可以是组件（`openTheater(TheReport)`）。
   const body = typeof node === 'function' ? h(node) : node
+
+  const close = () => openTheater(null)
+
   return h('div', {
-    className: 'wl-root wl-theater',
+    // `wl-root` 必须带上：整套 `--wl-*` 变量都定义在它上面，
+    // 少这一个类，覆盖层里所有 `var(--wl-*)` 都会失效——那就是"样式全丢"的样子。
+    className: `wl-root ${panelOnly ? 'wl-theater-panel' : 'wl-theater-rest'}`,
     role: 'dialog',
     'aria-modal': true,
     'data-wechat-live-theater': '',
-  }, body)
+    // 点**遮罩空白处**关闭。判断 `target === currentTarget` 是为了不误伤内容里的点击。
+    onClick: (event) => {
+      if (event.target === event.currentTarget) close()
+    },
+  },
+  h('button', {
+    type: 'button',
+    className: 'wl-theater-close',
+    title: '关闭（Esc）',
+    'aria-label': '关闭',
+    onClick: close,
+  }, '✕'),
+  body)
 }

@@ -61,7 +61,8 @@ import {
   TimeRangePicker,
   useMediaStream,
 } from '../../components/resources-grid.js'
-import { openTheater } from '../../shell/theater.js'
+// 资源页的查看器**不再挂到 `openTheater`**（那是整框浮层，会盖住左侧菜单栏）。
+// 现在直接渲染在页面根节点里，由 `.wl-res-viewer` 的面板内定位铺开（用户第 5 条）。
 import { MediaViewer } from './viewer.js'
 
 /**
@@ -407,11 +408,14 @@ export function Component() {
   const index = viewerKey === null ? -1 : items.findIndex((item) => item.key === viewerKey)
   const currentItem = index >= 0 ? items[index] : null
 
-  // 查看器挂到整屏层：内容是元素，`openTheater` 只负责摆上去。
-  // **不能在渲染期调**（它是模块级 store、会通知订阅者），所以放 effect。
-  useEffect(() => {
-    if (viewerKey === null) return undefined
-    openTheater(h(MediaViewer, {
+  // 查看器以前挂到 `openTheater`（**整框浮层**，会盖住左侧菜单栏）。
+  // 用户第 5 条要求「播放的全屏只是右侧面板，不要覆盖左侧菜单栏」，
+  // 所以改成**面板内**渲染：内容直接放在这一页的根节点里，
+  // 由 `.wl-res-viewer` 的 `position: absolute; inset: 0` 铺满插件面板。
+  //
+  // 保留 `MediaViewer` 组件本身（它有上一张/下一张/信息/跳转/删除），只是换了挂载位置。
+  const viewerNode = currentItem
+    ? h(MediaViewer, {
       item: currentItem,
       index,
       count: items.length,
@@ -427,11 +431,8 @@ export function Component() {
       onClose: closeViewer,
       onJump: jumpToChat,
       onDelete: removeItem,
-    }))
-    return () => openTheater(null)
-    // 依赖里**没有** `items` / `currentItem` 的引用：它们每次渲染都是新数组，
-    // 会把整屏层反复重挂（图片闪、视频重新加载）。只跟着「看的是哪一条」与它的信息走。
-  }, [viewerKey, index, items.length, account.active, deleteState.key, deleteState.notice, currentItem?.key])
+    })
+    : null
 
   const count = items.length
   const markedCount = items.filter((item) => markedSet.has(item.key)).length
@@ -454,7 +455,9 @@ export function Component() {
           disabled: markedCount === 0 || batch.running,
           title: '逐条删掉这些媒体的本机解密缓存（微信的原图不动）',
           onClick: () => void runBatch(),
-        }, batch.running ? `删除中 ${batch.done}/${batch.total}` : `批量删缓存${markedCount > 0 ? `（${markedCount}）` : ''}`))),
+        }, batch.running ? `删除中 ${batch.done}/${batch.total}` : `批量删缓存${markedCount > 0 ? `（${markedCount}）` : ''}`)),
+    // 面板内查看器（用户第 5 条）：铺满本面板，不盖左侧菜单栏。
+    viewerNode),
     // 第二轮反馈第 8 条：**不画账号行**（换号只在顶栏右上角）。账号读不到仍然由
     // `MediaBody` 的 `accountStatus` / `accountError` 说（见下面那三个参数）。
     h('div', { className: 'wl-res-toolbar wl-res-toolbar-top' },

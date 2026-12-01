@@ -52,12 +52,24 @@ test('版式：顶栏 / 内容两块竖排，没有左侧竖栏，也没有底�
   const shell = shellOf()
   const root = byClass(shell, 'wl-root')[0]
   assert.ok(root, '要有一个 .wl-root')
-  // 用户第 2 条：底部那 5 项并进顶栏、合成一行，于是根部只剩两块。
+  // 用户第 2 条：底部那 5 项并进顶栏、合成一行，于是"布局块"只剩两块。
+  //
+  // 第三块是 `MediaViewerHost`（用户第 5 条：面板内放大图片/视频）。
+  // 它平时渲染 `null`、**不占布局**，所以这里按"有 class 的布局块"过滤，
+  // 而不是要求 children 恰好两个——否则每加一个纯逻辑挂载点都要改这条测试。
+  const layout = root.children
+    .map((child) => String(child?.props?.className ?? ''))
+    .filter((name) => name !== '')
   assert.deepEqual(
-    root.children.map((child) => String(child?.props?.className ?? '')),
+    layout.slice(0, 2),
     ['wl-bar wl-bar-top', 'wl-content'],
-    '根节点下必须依次是：顶栏、页面容器（底部不再有条）',
+    '根节点下前两块必须依次是：顶栏、页面容器（底部不再有条）',
   )
+  // 媒体查看器挂在根节点里（而不是宿主的 `shell.overlay`）——
+  // 挂到 overlay 就成了整框浮层，会盖住左侧菜单栏。
+  const viewerHost = root.children.find((child) => typeof child?.type === 'function')
+  assert.ok(viewerHost, '根节点里要挂一个媒体查看器宿主（面板内放大用的）')
+  assert.equal(root.children.length, 3, '根节点下三块：顶栏、内容、查看器宿主')
   assert.equal(byClass(shell, 'wl-bar-bottom').length, 0, '不许再有底部横条')
   // 用户要的版式里没有左侧竖向导航：`aside` 一个都不能有。
   assert.equal(elements(shell, (node) => node.type === 'aside').length, 0, '不许再有左侧竖栏')

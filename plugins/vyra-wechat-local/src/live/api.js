@@ -536,9 +536,14 @@ export function agentConversationSelect(id, { signal } = {}) {
   return liveRpc('agent.conversation.select', { id }, { signal })
 }
 
-/** 新建一份对话的 DSH 会话（`agent.conversation.create`）→ `{ sessionId }`。 */
-export function agentConversationCreate({ title, signal } = {}) {
-  return liveRpc('agent.conversation.create', { title }, { signal })
+/**
+ * 新建一份对话的 DSH 会话（`agent.conversation.create`）→ `{ sessionId }`。
+ *
+ * `system` 是这个会话的系统提示词：宿主把它作为 `system/message` 事件种进会话，
+ * 不是拼进用户消息（用户第 2 条）。建会话之后改不了，所以必须在这一步给。
+ */
+export function agentConversationCreate({ title, system, signal } = {}) {
+  return liveRpc('agent.conversation.create', { title, system }, { signal })
 }
 
 /**

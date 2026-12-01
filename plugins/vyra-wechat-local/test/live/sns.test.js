@@ -356,5 +356,9 @@ test('常量：类型标签与分页大小', () => {
   assert.equal(POST_TYPES.video, 15)
   assert.equal(POST_TYPE_LABELS[15], '视频')
   assert.equal(POST_TYPE_LABELS[7], '分享')
-  assert.equal(PAGE_SIZE, 20)
+  // 一页 60 条（用户第 3 条：这个号有 235 条朋友圈，一页 20 条时
+  // 打开只看到 20 条，更早的都压在后面，用户以为"没刷新到"）。
+  // 断言的是"够看到最近一段时间"，不是那个具体数字——以后调大不该红，
+  // 调小到 20 那一档才该红。
+  assert.ok(PAGE_SIZE >= 40, `一页至少 40 条（现在是 ${PAGE_SIZE}）；20 条连一周的量都不够`)
 })

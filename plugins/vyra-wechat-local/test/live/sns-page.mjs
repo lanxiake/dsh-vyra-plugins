@@ -373,7 +373,9 @@ const chipsOf = (page, username) => elements(page, (node) => node.props?.['data-
   assert.equal(first.until, allRange.end, 'until 仍然到今天的最后一秒')
   assert.equal('usernames' in first, false, '不选好友时请求里不带 usernames（侧车按「全部」）')
   assert.equal('keyword' in first, false, '没输关键词时不带 keyword')
-  assert.equal(first.limit, 20, '一页 20 条')
+  // 一页 60 条（用户第 3 条：235 条朋友圈、一页 20 条时更早的压在后面看不到）。
+  // 断言"够多"而不是具体数字，以后调大不该红。
+  assert.ok(first.limit >= 40, `一页至少 40 条（现在 ${first.limit}）`)
 
   assert.equal(byData(page, 'data-preset', 'all')[0].props['aria-pressed'], 'true', '默认选中「全部」')
   for (const key of ['all', 'today', '7d', '30d', 'custom']) {
@@ -648,7 +650,8 @@ const chipsOf = (page, username) => elements(page, (node) => node.props?.['data-
   await settle()
   const paged = timelineCalls().filter((call) => call.args.offset === 2)
   assert.ok(paged.length > 0, `点「加载更多」要按 offset 取下一页：${JSON.stringify(timelineCalls().map((c) => c.args.offset))}`)
-  assert.equal(paged[0].args.limit, 20)
+  // 翻页用的也是同一个页大小（用户第 3 条把它从 20 提到 60）。
+  assert.ok(paged[0].args.limit >= 40, `翻页也按至少 40 条取（现在 ${paged[0].args.limit}）`)
   assert.equal(paged[0].args.since, timelineCalls()[0].args.since, '翻页不该改时间范围')
 
   // 已经到底：不画按钮，画一句「没有更早的朋友圈了」。

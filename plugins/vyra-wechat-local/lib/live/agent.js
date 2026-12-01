@@ -644,14 +644,49 @@ export function createAgentBridge({ agents, sessionController, workspace, agentO
    *
    * `title` 由页面给（`fallbackTitle(第一句话)`）；不写的时候 DSH 里也会有一个默认名。
    * 返回 `{ sessionId }`——页面把它记在对话上，之后 `send` 都用它。
+   *
+   * ## `system`：这一段是**真的系统提示词**，不是用户消息
+   *
+   * 用户第 2 条：「系统提示词作为了用户的消息发送给 AGENT 了，这部分应该放在系统提示词中」。
+   *
+   * 以前页面把「你在一个微信助手里…」那段拼进了 `promptFor()` 的用户正文里——技术上能跑，
+   * 但模型看到的是一条用户消息，会话记录里也把它画成用户说的话。这是错的。
+   *
+   * DSH 的正路是 `CreateAgentOptions.seed`：给一串 `SessionEvent`，其中
+   * `'system/message'` 就是系统消息事件。所以这里把 system 文本做成一条 seed 事件：
+   *
+   *     ['system/message', { turn: 0, step: 0, message: { id, role: 'system',
+   *                          source: { kind: 'system-prompt' }, content: [{ type: 'text', text }] } }]
+   *
+   * `turn: 0 / step: 0` 表示它在**任何一轮之前**，`source.kind: 'system-prompt'`
+   * 让 DSH 自己把它当系统提示词处理（而不是"某个用户在说话"）。
+   *
+   * 注意 `meta.isSeeded`：带了 seed 就要标上，否则 DSH 会把这段当成真实对话历史。
    */
-  async function createConversation({ title } = {}) {
+  async function createConversation({ title, system } = {}) {
     requireServices()
     const sessionId = randomUUID()
     const ws = typeof workspace === 'function' ? await workspace() : workspace ?? null
+    const systemText = typeof system === 'string' ? system.trim() : ''
+    const seed = systemText
+      ? [[
+        'system/message',
+        {
+          turn: 0,
+          step: 0,
+          message: {
+            id: `sys-${randomUUID()}`,
+            role: 'system',
+            source: { kind: 'system-prompt' },
+            content: [{ type: 'text', text: systemText }],
+          },
+        },
+      ]]
+      : undefined
     const handle = await agents.create({
       sessionId,
-      meta: { cwd: ws?.path ?? process.cwd() },
+      meta: { cwd: ws?.path ?? process.cwd(), ...(seed ? { isSeeded: true } : {}) },
+      ...(seed ? { seed } : {}),
       ...(agentOptions ? { agentOptions } : {}),
     }).catch((err) => {
       const wrapped = new Error(`建立 DSH 会话失败：${String(err?.message ?? err)}`, { cause: err })

@@ -52,7 +52,21 @@ import { parseMarkdown, inlineRuns, markdownToPlain } from './markdown.js'
 import { addUsage, conversationUsage, normalizeUsage, durationLabel, tokenLabel, turnState, TURN_LABELS } from './usage.js'
 
 /** 轮询间隔：跑起来时密一点（看得到工具一个个出来），闲着时松一点。 */
-const POLL_MS = 1_200
+/**
+ * 轮询间隔（毫秒）。
+ *
+ * 用户第 2 条：「支持流式输出」。
+ *
+ * 这一页的"流式"是靠**轮询 DSH 的会话事件**实现的（`agent.session.read`）——
+ * 不是 SSE/WebSocket，因为宿主没给事件订阅通道，而我们又不能自己开端口。
+ * 所以"流不流"取决于**轮询多密**：
+ *
+ *   之前 1200ms：文字一秒一跳，看起来像"整段突然出现"，用户会说"没有流式"。
+ *   现在 350ms：接近逐字出现的手感，而每次只多读几条事件，开销很小。
+ *
+ * 闲着的时候仍然慢（`POLL_MS * 4`，约 1.4 秒）——没人说话时不该一直高频请求。
+ */
+const POLL_MS = 350
 /** 挂图：最多几张、每张多大（与 WeFlow 的 6 张同一条，体积收到 4 MB）。 */
 const MAX_ATTACHMENTS = 6
 const MAX_ATTACHMENT_BYTES = 4 * 1024 * 1024
@@ -166,20 +180,24 @@ export function wechatPreamble({ account, nickname } = {}) {
 }
 
 /**
- * 一条要投给 Agent 的话：**微信能力前言 + 记忆 + 提及的人 + 用户原文**。
+ * 一条要投给 Agent 的话：**记忆 + 提及的人 + 用户原文**。
+ *
+ * ⚠️ 2026-12-01 改：**微信能力前言不再进这里**。
+ *
+ * 用户第 2 条：「系统提示词作为了用户的消息发送给 AGENT 了，这部分应该放在系统提示词中」。
+ * 以前这里第一件事就是 `lines.push(wechatPreamble(...))` —— 那段"你在哪里 / 你能做什么 / 怎么答"
+ * 于是变成了一条**用户消息**：模型看到的是用户说的话，会话记录里也照实画成用户气泡。
+ * 而且每发一句都会重复一遍，会话越长越费 token。
+ *
+ * 现在它走 `systemPromptFor()`，在建会话时作为 `system/message` 事件交给 DSH
+ * （见 `lib/live/agent.js` 的 `createConversation`）。这里只剩"这一句里要带的上下文"。
  *
  * `quote` 由调用方给（页面上是 `JSON.stringify`）：所有**数据**（会话名、talker、
  * 用户提到的人）都要用引号包起来，与指令分开——名字里出现像指令的话时，模型不会照做。
  */
-export function promptFor({ text, mentions, memory, quote, account, nickname }) {
+export function promptFor({ text, mentions, memory, quote }) {
   const quoted = typeof quote === 'function' ? quote : (value) => JSON.stringify(String(value ?? ''))
   const lines = []
-  // 第一段永远是「你在一个微信助手里」：没有它，Agent 不知道自己该干什么。
-  const preambleAbout = wechatPreamble({ account, nickname })
-  if (preambleAbout) {
-    lines.push(preambleAbout)
-    lines.push('')
-  }
   const remembered = memoryPreamble(memory)
   if (remembered) lines.push(remembered)
   const people = (Array.isArray(mentions) ? mentions : [])
@@ -194,6 +212,20 @@ export function promptFor({ text, mentions, memory, quote, account, nickname }) 
   const body = String(text ?? '').trim()
   if (body) lines.push(body)
   return lines.join('\n').trim()
+}
+
+/**
+ * 这个会话的**系统提示词**（建会话时作为 `system/message` 交给 DSH）。
+ *
+ * 与 `promptFor()` 分开有两个理由：
+ *   1. 用户第 2 条的要求——它本来就该是系统提示词，不是用户说的话；
+ *   2. 每个会话只需要一份，不该每发一句就重复一遍。
+ *
+ * 记忆**不**放这里：记忆是用户随时会改的东西（`agent.memory` 可写），
+ * 放进系统提示词就得重建会话才能生效。所以记忆仍然随每条用户消息走。
+ */
+export function systemPromptFor({ account, nickname } = {}) {
+  return wechatPreamble({ account, nickname })
 }
 
 /** 通讯录的答复 → 提及候选 `[{ username, displayName, kind }]`（好友 / 群 / 公众号都在）。 */
@@ -288,6 +320,16 @@ export function Component() {
   const [rawLive, setLiveState] = useState(undefined)
   const live = settle(rawLive, INITIAL_LIVE)
   const [rawDraft, setDraft] = useState(undefined)
+
+  /**
+   * 轮询是否"武装"（见下面轮询那个 effect 的说明）。
+   *
+   *   `send()` 里置 true —— 这一轮确实是我们发起的，该看它的输出；
+   *   `openConversation()` / `newConversationNow()` 里置 false —— 只是查看，不碰 Agent。
+   *
+   * 用户第 1 条就是这么修的：点历史列表只查看，不触发任何 Agent 请求。
+   */
+  const [armed, setArmed] = useState(false)
   const draft = typeof rawDraft === 'string' ? rawDraft : ''
   const [rawQuery, setQuery] = useState(undefined)
   const mentionQuery = rawQuery && typeof rawQuery === 'object' && typeof rawQuery.query === 'string' ? rawQuery : null
@@ -436,9 +478,21 @@ export function Component() {
     return { conversation: next, state }
   }, [])
 
-  // 轮询：有 `dsSessionId` 才转；间隔按「在不在跑」定（跑着 1.2s，闲着 5s，见 `POLL_MS`）。
+  // 轮询：有 `dsSessionId`、**并且这一轮是本页发起的**才转。
+  //
+  // 用户第 1 条：「点击会话历史列表，就会触发发送消息，导致查看会话历史变成了重新请求 AGENT」。
+  //
+  // 查证过：`openConversation` 只切本地状态，`agent.conversation.select` 只写本地表，
+  // `readSession` 是纯读（`if (!live.agent) return …`）——**没有任何一处会因为点列表而发消息**。
+  //
+  // 那用户看到的是什么？打开一份**旧的**对话时，`dsSessionId` 还在，
+  // 轮询立刻跑起来，把 DSH 里那个会话当前的状态读回来。如果那个会话在后台还在跑
+  // （或刚结束、事件还没消费完），页面就会开始"演"它——看起来像"点了历史就重新请求了 Agent"。
+  //
+  // 修法：轮询只在 `armed` 时才启动。`armed` 由**发消息**置上，由**切换对话**清掉。
+  // 于是"点历史"永远是纯查看：读已有的消息（`persist` 里存的那份），不碰 Agent。
   useEffect(() => {
-    if (!conversation?.dsSessionId) return undefined
+    if (!conversation?.dsSessionId || !armed) return undefined
     let alive = true
     let timer = null
     const tick = async () => {
@@ -466,7 +520,7 @@ export function Component() {
       alive = false
       if (timer !== null) clearTimeout(timer)
     }
-  }, [conversation?.dsSessionId, conversation?.id])
+  }, [conversation?.dsSessionId, conversation?.id, armed])
 
   /** 发一句：确保有会话 → 拼 prompt（记忆 + 提及 + 原文）→ 投递 → 轮询接手。 */
   const send = useCallback(async () => {
@@ -483,9 +537,9 @@ export function Component() {
         mentions: sent.mentions,
         memory: memory.status === 'ready' ? memory.entries : [],
         quote: (value) => JSON.stringify(String(value ?? '')),
-        // 微信能力前言要说清楚「现在看的是哪个号」——多开时 talker 只在这个号里有效。
-        account: activeAccount,
-        nickname: account.nickname,
+        // 注意：**不再传 account / nickname**。微信能力前言已经移到
+        // `systemPromptFor()`，在建会话时作为 system/message 交给 DSH（用户第 2 条）。
+        // 每发一句都重复一遍那段话，既不是系统提示词、又白费 token。
       })
     } catch (err) {
       setSendError(err)
@@ -515,7 +569,18 @@ export function Component() {
     try {
       let sessionId = withUser.dsSessionId
       if (!sessionId) {
-        const created = await api.agentConversationCreate({ title: withUser.title })
+        // `system`：这一段作为 **system/message** 种子交给 DSH，不是塞进用户消息
+        // （用户第 2 条）。所以这里必须在**建会话**时给，之后改不了。
+        //
+        // 昵称从 `account` 里尽量取：不同版本字段名不同（`nickname` / `name` / `nick`），
+        // 取不到就传空——`wechatPreamble` 会退回只显示 wxid，不会因此出错。
+        const created = await api.agentConversationCreate({
+          title: withUser.title,
+          system: systemPromptFor({
+            account: activeAccount,
+            nickname: account?.nickname ?? '',
+          }),
+        })
         sessionId = String(created?.sessionId ?? '')
         if (!sessionId) throw new Error('DSH 没有给出会话 id')
       }
@@ -527,6 +592,9 @@ export function Component() {
       setLiveState({ ...INITIAL_LIVE, attached: true, requestId: answer?.requestId })
       setConversation(next)
       setTurn('running')
+      // 这一轮**是我们发起的**：武装轮询，它的输出才会一段段流出来。
+      // （点历史列表时不会走到这里，所以"查看历史"永远不会去动 Agent。）
+      setArmed(true)
       void persist(next)
     } catch (err) {
       setTurn('idle')
@@ -681,6 +749,8 @@ export function Component() {
   const openConversation = useCallback((id) => {
     const found = (rawTable?.conversations ?? []).find((row) => row.id === id) ?? null
     if (!found) return
+    // 只是**查看**：先解除轮询武装，点历史才不会去动 Agent（用户第 1 条）。
+    setArmed(false)
     setConversation(found)
     setLiveState(INITIAL_LIVE)
     setTurn(turnState(found, null))
@@ -690,6 +760,7 @@ export function Component() {
   }, [rawTable])
 
   const newConversationNow = useCallback(() => {
+    setArmed(false)
     setConversation(newConversation(activeAccount))
     setLiveState(INITIAL_LIVE)
     setTurn('empty')

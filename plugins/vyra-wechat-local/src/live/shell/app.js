@@ -34,6 +34,7 @@ import { liveRpc } from '../rpc.js'
 import { toggleDshSidebar, canToggleDshSidebar } from '../toggle-sidebar.js'
 import { Nav } from './nav.js'
 import { pageById } from './pages.js'
+import { MediaViewerHost } from '../components/media-viewer.js'
 
 /**
  * 顶栏右上角的「账号」：**头像 + 微信名称 + wxid**，点开能换号。
@@ -406,5 +407,10 @@ export function LiveApp() {
     // 页面容器：整个面板里唯一滚动的那一块（顶栏 `flex: none`）。
     h('div', { className: 'wl-content', role: 'tabpanel', 'aria-label': current.label },
       // 连接结论交下去：页面据此说「微信没开」而不是画一片空白（用户第 1 条）。
-      h(Current, { connection })))
+      h(Current, { connection })),
+
+    // 媒体查看器（用户第 5 条）：挂在 `.wl-root` 里、`position: absolute` 铺满面板，
+    // 所以**只在右侧面板内放大**，不盖左侧菜单栏。
+    // 页面里任何地方 `openMediaViewer(...)` 都会让它显示（模块级 store）。
+    h(MediaViewerHost))
 }

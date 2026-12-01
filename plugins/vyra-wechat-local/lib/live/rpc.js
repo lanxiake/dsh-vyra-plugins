@@ -941,8 +941,11 @@ export function createLiveRpc({ sidecar, callJson, log, cache, agentBridge, aiSt
     },
 
     /**
-     * 建一份**属于某个对话**的 DSH 会话。`args: { title? }` → `{ sessionId }`。
+     * 建一份**属于某个对话**的 DSH 会话。`args: { title?, system? }` → `{ sessionId }`。
      * 页面在第一次发送之前调它，把「建会话」与「投递」两段等待分开显示。
+     *
+     * `system` 是这个会话的系统提示词——宿主用 `seed` 里的 `system/message` 事件种进去，
+     * 所以它**不计入用户消息**（用户第 2 条：以前那段被当成用户消息发出去了）。
      */
     'agent.conversation.create': async (args) => {
       const bridge = agentBridgeFor('创建对话')
@@ -951,7 +954,10 @@ export function createLiveRpc({ sidecar, callJson, log, cache, agentBridge, aiSt
         err.code = 'not_available'
         throw err
       }
-      return bridge.createConversation({ title: args?.title })
+      return bridge.createConversation({
+        title: args?.title,
+        system: typeof args?.system === 'string' ? args.system : '',
+      })
     },
 
     /**

@@ -81,17 +81,33 @@ test('wechatPreamble 说明了当前账号，并点名真实工具', { skip }, a
   assert.match(text, /不要在这里发消息/, '明确不许在 AI 页发送消息')
 })
 
-test('promptFor 把微信前言放在最前面，原文在最后', { skip }, async () => {
-  const { promptFor } = await bundle('src/live/pages/ai/index.js')
-  assert.equal(typeof promptFor, 'function', 'ai/index.js 必须导出 promptFor（否则这条测不到）')
+test('系统提示词与用户消息**分开**：前言走 system，用户原文走 user', { skip }, async () => {
+  // 用户第 2 条：「系统提示词作为了用户的消息发送给 AGENT 了，这部分应该放在系统提示词中」。
+  //
+  // 这条测试以前断言的是反过来的事——「微信前言必须在 promptFor 的最前面」。
+  // 那条断言的意图是对的（Agent 要知道自己在哪），但**放错了位置**：
+  // 拼进用户消息意味着模型看到的是一条用户说的话，会话记录里也画成用户气泡。
+  //
+  // 现在拆成两个函数，这条测试钉住的是**拆开**：
+  //   `systemPromptFor()` → 前言，交给 DSH 当 `system/message` 种子；
+  //   `promptFor()`       → 只剩"这一句要带的上下文 + 用户原文"。
+  const { promptFor, systemPromptFor } = await bundle('src/live/pages/ai/index.js')
+  assert.equal(typeof promptFor, 'function', 'ai/index.js 必须导出 promptFor')
+  assert.equal(typeof systemPromptFor, 'function', 'ai/index.js 必须导出 systemPromptFor（系统提示词的唯一出处）')
+
+  const system = systemPromptFor({ account: 'wxid_demo', nickname: '演示号' })
+  assert.ok(system.startsWith('## 你在哪里'), '系统提示词必须包含「你在哪里」那一段')
+  assert.match(system, /wxid_demo/, '系统提示词里要说清是哪个号')
+  assert.match(system, /不要在这里发消息/, '那条禁发消息的规矩要留在系统提示词里')
+
   const prompt = promptFor({
     text: '上周谁找我',
     mentions: [],
     memory: [],
     quote: (value) => JSON.stringify(String(value ?? '')),
-    account: 'wxid_demo',
   })
-  assert.ok(prompt.startsWith('## 你在哪里'), '微信前言必须在最前面')
+  // **关键**：用户消息里不能再出现前言。
+  assert.doesNotMatch(prompt, /## 你在哪里/,
+    '用户消息里不该再有微信能力前言——它已经移到系统提示词了')
   assert.ok(prompt.trimEnd().endsWith('上周谁找我'), '用户原文在最后')
-  assert.match(prompt, /wxid_demo/)
 })

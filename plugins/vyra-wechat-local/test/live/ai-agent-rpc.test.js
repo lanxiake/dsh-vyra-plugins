@@ -162,7 +162,20 @@ test('agent.conversation.create：交给桥，回 sessionId', async () => {
   const bridge = fakeBridge()
   const result = await callOp(makeRpc({ bridge }), 'agent.conversation.create', { title: 't' })
   assert.deepEqual(result, { ok: true, data: { sessionId: 's-1' } })
-  assert.deepEqual(bridge.calls[0], ['createConversation', { title: 't' }])
+  // `system` 现在也会传给桥（用户第 2 条：系统提示词要在建会话时交出去）。
+  // 没给的时候是空串——传空串而不是 `undefined`，是为了让桥那边判断"有没有系统提示词"
+  // 只有一种写法（`if (system)`），不用同时处理 undefined / null / ''。
+  assert.deepEqual(bridge.calls[0], ['createConversation', { title: 't', system: '' }])
+})
+
+test('agent.conversation.create：系统提示词原样交给桥（不是拼进用户消息）', async () => {
+  const bridge = fakeBridge()
+  const result = await callOp(makeRpc({ bridge }), 'agent.conversation.create', {
+    title: 't',
+    system: '## 你在哪里\n你是微信助手。',
+  })
+  assert.equal(result.ok, true)
+  assert.equal(bridge.calls[0][1].system, '## 你在哪里\n你是微信助手。')
 })
 
 test('agent.conversation.create：桥没接上是 not_available（不假装建了）', async () => {
