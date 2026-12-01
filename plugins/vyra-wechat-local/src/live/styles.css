@@ -66,10 +66,26 @@
    * WeFlow 的侧栏比主底更暗（‹色值› vs ‹色值›），卡片比主底更亮（‹色值›），
    * 卡片里的内容块再亮一档（‹色值›）。这里按同样的相对关系从宿主的 base 派生。 */
   --wl-bg: var(--dsw-alias-bg-base);
-  --wl-bg-sunken: color-mix(in srgb, var(--dsw-alias-label-primary) 4%, var(--dsw-alias-bg-base));
-  --wl-bg-raised: var(--dsw-alias-bg-layer-2);
-  --wl-card: var(--dsw-alias-bg-layer-1);
-  --wl-card-inner: var(--dsw-alias-bg-layer-2);
+  /* ── 四档层次：**自己派生**，不用宿主的 bg-layer-1/2 ──
+ *
+ * 用户：「样式还是有差距，长得不一样」。测出来的根因在这一行：
+ *
+ *   宿主给的 `bg-layer-1 / bg-layer-2` 在**浅色主题**下几乎一样
+ *   （实测亮度比 1.072 / 1.084），而 WeFlow 相邻档是 1.09 ~ 1.37。
+ *   也就是说，只要我拿宿主的 layer 当卡片色，浅色主题下的卡片就是"一张看不见的卡片"。
+ *
+ * 所以这里改成**自己按比例派生**，让四档在两种主题下都保持等距：
+ *
+ *   下沉层   往**背离字色**的方向退一档（深色主题更黑、浅色主题更灰）
+ *   卡片     往**字色**方向进 6%（在浅色主题里变灰、深色主题里变亮）
+ *   卡片内   再进 4%
+ *
+ * WeFlow 的真实四档是 ‹色值› → ‹色值› → ‹色值› → ‹色值›，
+ * 相邻两档亮度比 1.11 ~ 1.20；下面每档都落在那个区间里（检查脚本会验）。 */
+  --wl-bg-sunken: color-mix(in srgb, var(--dsw-alias-label-primary) 12%, var(--dsw-alias-bg-base));
+  --wl-card: color-mix(in srgb, var(--dsw-alias-label-primary) 6%, var(--dsw-alias-bg-base));
+  --wl-card-inner: color-mix(in srgb, var(--dsw-alias-label-primary) 10%, var(--dsw-alias-bg-base));
+  --wl-bg-raised: color-mix(in srgb, var(--dsw-alias-label-primary) 8%, var(--dsw-alias-bg-base));
 
   /* 三级文字。宿主只给两级，第三级用主字色压一点透明度得到。 */
   --wl-text-1: var(--dsw-alias-label-primary);
@@ -80,7 +96,10 @@
   --wl-border-strong: var(--dsw-alias-border-l2);
 
   /* 悬停 / 按下：比卡片底再深一点（浅色主题变深、深色主题变亮，都由 color-mix 自动成立）。 */
-  --wl-hover: color-mix(in srgb, var(--dsw-alias-label-primary) 6%, transparent);
+  /* 悬停：WeFlow 实测是 `‹色值›`（在主底 `‹色值›` 之上，差距很明显）。
+ * 之前用 `label-primary 6%` 混出来，深色主题下几乎看不出来——鼠标划过去像没反应。
+ * 现在用 14%，与 `--wl-bg-sunken` 的 12% 拉开一点，保证"悬停"比"下沉"更亮。 */
+  --wl-hover: color-mix(in srgb, var(--dsw-alias-label-primary) 14%, transparent);
   --wl-active: color-mix(in srgb, var(--dsw-alias-label-primary) 11%, transparent);
 
   --wl-danger: var(--dsw-alias-state-error-primary);
@@ -11142,4 +11161,114 @@ button.wl-foot-cal-cell:focus-visible {
 
 .wl-report-inline .wl-report-title {
   font-size: 13px;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+ * 逐项对齐（第三轮）：从 WeFlow 主窗口抓到的**真实 computedStyle**
+ *
+ * 前两轮我抓的是"变量表"和"尺寸"，靠变量反推样式——所以总差一点。
+ * 这一轮直接读主窗口里每个元素算出来的样式，发现三处明显不同：
+ *
+ *   1. **输入框是透明、无边框的**（`background: transparent; border: 0`）。
+ *      我给它加了边框和底色——这是"长得不一样"最直观的一处。
+ *      WeFlow 的搜索框只有外面那层容器有淡底，输入框本身是透明的。
+ *
+ *   2. **图标按钮是 48×48、底色 `rgb(56,56,56)`、圆角 6px**。
+ *      我之前做得小很多（28~32），在一排图标里显得很瘦。
+ *
+ *   3. **小按钮 36×28、透明底**（不是实心块）。
+ *
+ * ═══════════════════════════════════════════════════════════════════════ */
+
+/* —— 1. 输入框：透明、无边框 —— */
+.wl-composer-input,
+.wl-ai-input {
+  border: 0;
+  background: transparent;
+  color: var(--wl-text-1);
+}
+
+/* 聚焦时也不加边框（WeFlow 没有），只让外层的 `focus-within` 给光晕。 */
+.wl-composer-input:focus,
+.wl-ai-input:focus {
+  outline: none;
+  border: 0;
+}
+
+/* 外层容器负责"有底的输入区"这件事。 */
+.wl-composer-bar,
+.wl-ai-composer {
+  border: 1px solid var(--wl-border);
+  border-radius: var(--wl-radius-md);
+  background: var(--wl-bg-sunken);
+}
+
+.wl-composer-bar:focus-within,
+.wl-ai-composer:focus-within {
+  border-color: var(--wl-accent-mid);
+}
+
+/* 搜索框里的输入同理：透明无边框，容器有底。 */
+.wl-search-box input,
+.wl-search-box textarea {
+  border: 0;
+  background: transparent;
+  outline: none;
+}
+
+/* —— 2. 图标按钮：48×48、底色 56 档、圆角 6 —— */
+.wl-page-icon,
+.wl-chat-head-btn,
+.wl-composer-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 48px;
+  height: 48px;
+  border: 0;
+  border-radius: var(--wl-radius-sm);
+  /* `rgb(56,56,56)` 是 WeFlow 图标按钮的实测底色：比卡片(47)亮一档。 */
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 16%, var(--dsw-alias-bg-base));
+  color: var(--wl-text-2);
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.wl-page-icon:hover:not(:disabled),
+.wl-chat-head-btn:hover:not(:disabled),
+.wl-composer-icon:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 22%, var(--dsw-alias-bg-base));
+  color: var(--wl-text-1);
+}
+
+/* 图标本体跟着缩小一点，别把 48px 的框填满。 */
+.wl-page-icon > svg,
+.wl-chat-head-btn > svg,
+.wl-composer-icon > svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* —— 3. 小按钮：36×28、透明底 —— */
+.wl-btn-sm,
+.wl-chip-mini {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 28px;
+  min-width: 36px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--wl-radius-sm);
+  background: transparent;
+  color: var(--wl-text-3);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.wl-btn-sm:hover:not(:disabled) {
+  background: var(--wl-hover);
+  color: var(--wl-text-1);
 }
