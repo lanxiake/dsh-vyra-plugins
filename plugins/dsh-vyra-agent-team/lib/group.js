@@ -8,16 +8,27 @@
  *
  * | 开新边的动作 | 入口 | 谁能做 |
  * |---|---|---|
- * | 用户说话并叫到某人 | {@link onUserMessage} | 用户（群会话的输入框） |
+ * | 用户说话并叫到某人 | {@link createGroupChannel}`.say()` | 用户（群会话的输入框） |
  * | 成员显式派活（`team_ask` 等工具） | 工具层（Task 20），**不经过本模块** | Agent |
  *
- * `@名字` 只在 {@link onUserMessage} 里被解析，而 `onUserMessage` 只有群会话的输入框
- * 会调。{@link postToGroup} **根本不经过它**：它读一次名册、写一条 `group`/`pass`
- * 事件，结束。它的代码里既没有 `onUserMessage` 也没有 `createWork` —— 这是**结构性**
- * 的零回声，不是"记得别调"。`test/group.test.mjs` 用两条用例钉住它：
+ * ### 零回声的两道锁（审查 I2 之后）
  *
- * - 正文含 `@Alice` / `@all` 时，账本 `work` 行数与名册任务数与之前**逐项相等**；
- * - 那条路径上的投递替身是**会抛的**，`postToGroup` 跑完之后它一次都没被调用。
+ * **第一道：{@link postToGroup} 自己不走 {@link onUserMessage}。** 它读一次名册、写一条
+ * `group`/`pass` 事件，结束；代码里既没有 `onUserMessage` 也没有 `createWork`。
+ *
+ * **第二道：{@link onUserMessage} 要出处凭据。** 第四个参数必须是一个只有
+ * {@link createGroupChannel} 能造的令牌（模块私有的 `WeakSet` 成员）。**不给令牌就调不通**
+ * —— Agent 侧代码即使 `import` 了本模块，也拿不到令牌，所以"成员说的话被当成用户指令"
+ * 这条死循环在**入口条件**上就被挡掉了，而不是靠"记得别调"。
+ *
+ * ⚠️ **能力边界的实话**：Task 17（HTTP 路由）是用户那一侧，它**必须**拿到令牌。所以真正
+ * 的边界是"**装配层把这个通道对象交给谁**"—— 交给群页面那一侧是设计，交给 Agent 侧工具
+ * 就是漏洞。本模块能保证的是"没令牌就调不通"，保证不了"没人把令牌递错"。Task 19/20 的
+ * 代码里**不得**持有 `GroupChannel`，这条写进了报告 §9 的契约。
+ *
+ * 两条用例把第一道钉住（正文含 `@Alice` / `@all` 时账本行数逐项相等；那条路径上的
+ * **真调度器 + 会抛的 `__deliver`** 一次都没被调用），第三道由出口凭据的用例钉住
+ * （不传令牌 → `no-user-origin`，一个 work 都不建）。
  *
  * ## 2. admin-first（§8.2）+ 四种广播（§8.3）的落地：{@link whoAnswers}
  *
@@ -50,15 +61,24 @@
  *
  * | 应答者手上的情况 | 本模块做什么 |
  * |---|---|
- * | 没有未结算 work | 建一条 work + 一条任务（`pending`，指给他），随后 `kick` |
- * | 已有未结算 work | **只建任务**（`pending`，指给他），**不建 work** —— 排进他的队列 |
+ * | 名下没有**真的占着它**的 work（{@link workHolds}） | 建一条 work + 一条任务（`pending`，指给他），随后 `kick` |
+ * | 有 | **只建任务**（`pending`，指给他），**不建 work** —— 排进他的队列 |
  *
- * 排队的任务会在该成员**下一轮闲置**时被调度器 `pickTask` 领走（指名优先，且 id 升序），
- * 那时 `onDispatcherIdle`（{@link createGroup}）才给它挂上 work。这就是"排队等"的全部：
- * 用户的话一定进名册，但**不会**出现两条 work 抢同一个成员。
+ * 排队的任务在该成员**下一轮闲置**时由 {@link onMemberIdle} 补上 work（一次只补一条），
+ * 再由调度器派出去。这就是"排队等"的全部：用户的话一定进名册，但**不会**出现两条 work
+ * 抢同一个成员。
  *
  * **为什么是排队而不是跳过**：跳过等于把用户刚说的那句话悄悄丢掉 —— 而用户是在群里对着
  * 那个人说的，沉默是这里最坏的失败形态。账本不会因此被堵：每个成员至多一条 work。
+ *
+ * ### 判忙的判据是 {@link workHolds}，不是"有任何非终态 work"（审查 I1）
+ *
+ * 任务可以被推成终态**而不结算 work**（`cancelled` 没人替它结算）。只要判据是"非终态
+ * work"，那种 skew 出现一次就把这个成员**永久** `busy`，排队任务永远 `pending`，而每次
+ * 闲置边都返回 `busy`。所以：
+ *
+ * - 判忙 = "有 `claimed`/`in_progress` 的任务指着这条 work" **且** "账上没结算"；
+ * - 派活与闲置边都先跑一次 {@link reconcileOrphans}，把推不出活来的 work 收成 `stopped`。
  *
  * ## 4. 拒绝要有原因，而且原因要回到用户眼前（§12.3 的精神）
  *
@@ -92,13 +112,26 @@ import { newTaskId } from './ids.js'
 import { activityDetailOf, mayWake } from './members/presence.js'
 import { appendEvent } from './state/events.js'
 import { __addTask } from './state/team.js'
-import { pickTask } from './tasks.js'
+import { unsatisfiedDependencies } from './tasks.js'
 
 /**
  * 一条群消息的长度上限。超过就拒绝而不是截断（见模块注释第 6 节）。
  * @type {number}
  */
 export const MAX_TEXT = 20_000
+
+/**
+ * 幂等键的长度上限。更长的键当作"没给"（不回放、不去重，但也不报错）。
+ * @type {number}
+ */
+export const MAX_TURN_KEY = 200
+
+/**
+ * 名册上最多记多少个幂等键（{@link MAX_SEEN_TURNS} 条之后按 key 的字典序淘汰最旧的）。
+ * 这是去重，不是审计日志 —— 审计在事件账本里。
+ * @type {number}
+ */
+export const MAX_SEEN_TURNS = 256
 
 /**
  * 沉默标记（规格 §8.4 的兜底）。`team_post({ pass: true })` 落到这里就是
@@ -178,6 +211,11 @@ export const GROUP_REFUSAL = Object.freeze({
   TEAM_STAGED: 'team-staged',
   /** 没有 @ 而 Lead 已经 removed：拒绝，并让用户去 @ 一个成员。 */
   LEAD_REMOVED: 'lead-removed',
+  /**
+   * 调用方拿不出"这是人类用户发的话"的凭据（I2）。**只有群输入框那一侧**能拿到令牌，
+   * Agent 侧的任何代码调进来都会落到这里。
+   */
+  NO_USER_ORIGIN: 'no-user-origin',
 })
 
 /**
@@ -211,6 +249,17 @@ export const NOTICE = Object.freeze({
   DISPATCH_FAILED: 'dispatch-failed',
   /** 这条消息被折叠进该成员已有的队列（没有立刻开新的一轮）。 */
   QUEUED: 'queued',
+  /**
+   * 没有"由用户发出"的凭据：调用方不是群输入框那一侧（I2）。
+   */
+  NO_USER_ORIGIN: 'no-user-origin',
+  /**
+   * `@all` 但团队里**没有任何活着的非 Lead 成员**：没有人接。用户应当看到一句说明，
+   * 而不是一条"已发送"。
+   */
+  BROADCAST_EMPTY: 'broadcast-empty',
+  /** 这条消息是同一个幂等键的重放（没有第二次派活）。 */
+  REPLAYED: 'replayed',
 })
 
 /** 一个短语（`Notices` 用）：稳定码 + 一句人话，可选带结构字段。 */
@@ -218,6 +267,61 @@ const notice = (code, message, extra = {}) => ({ code, message, ...extra })
 
 /** 普通对象（不是数组、不是 `null`）。 */
 const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
+
+/**
+ * 一条 work 是否**已经结算**（`done` / `failed` / `stopped` 是账本的三个终态，见
+ * `state/db.js` 的 `TERMINAL_WORK_STATUS`）。读不出来按"已结算"处理：宁可多建一条 work，
+ * 也不要因为读不出来就把用户的话永远挂在那里。
+ *
+ * @param {unknown} work
+ * @returns {boolean}
+ */
+const isSettledWork = (work) => work === null || work === undefined
+  || ['done', 'failed', 'stopped'].includes(work?.status)
+
+/**
+ * 一条工作**是不是真的还占着这个成员** —— 判忙的唯一判据（修正 I1）。
+ *
+ * 「事情还活着」= 名册上有**一条没结束的任务**指着这条 work，**并且**这条 work 在账上
+ * 还没结算。
+ *
+ * 「没结束」= `pending` / `claimed` / `in_progress` —— 即"`tasks.js` 的 `TRANSITIONS` 里
+ * 还有出度的所有状态"，也正是 `claimReady` 会为之提供 work 的那一档。
+ *
+ * ## 为什么不能用"该成员名下有任何非终态 work"
+ *
+ * 任务可以被推成终态**而不结算 work**（`cancelled` 是规格 §6.2 里唯一的人为结束态，
+ * 而取消任务的入口不在本模块）。那种 skew 一旦出现，只要判据是"非终态 work"，该成员就
+ * **永久** `busy`：{@link dispatchTo} 不再建 work、{@link onMemberIdle} 不再补 work，排队
+ * 任务永远是 `pending`，而每次闲置边都返回 `busy` —— 用户看到的是"已排队"，之后什么都不动。
+ *
+ * 所以判据的两半都必须满足：
+ * - **有任务指着它、且那条任务没结束**：任务进终态（哪怕 work 还 `running`）就不再占人；
+ * - **work 没结算**：work 结算了（哪怕任务还在）也不再占人。
+ * 任何一半不成立，这条 work 就已经"推不出活来"了，它由 {@link reconcileOrphans} 收掉。
+ *
+ * ⚠️ 这里**必须**包含 `pending`：一条刚建好的 work 对应的任务就是 `pending`（群逻辑
+ * 建任务时**不**把它推进 `claimed` —— 那是调度器 `claimTicket` 的事）。漏掉 `pending`
+ * 会让"第二条消息进来时判成不忙"，于是又建一条 work，撞 `claimReady` 规则 4。
+ *
+ * @param {object} team - 名册。
+ * @param {object} work - 账本上的一条 work。
+ * @returns {boolean}
+ */
+function workHolds(team, work) {
+  if (isSettledWork(work)) return false
+  const tasks = isRecord(team?.tasks) ? team.tasks : {}
+  return Object.values(tasks).some((task) => isRecord(task)
+    && OPEN_TASK_STATUS.includes(task.status)
+    && isRecord(task.outgoing)
+    && task.outgoing.workId === work.id)
+}
+
+/**
+ * "任务还没结束"的三个状态（与 `tasks.js` 的 `TRANSITIONS` 同源：还有出度的那些）。
+ * @type {ReadonlyArray<string>}
+ */
+const OPEN_TASK_STATUS = Object.freeze(['pending', 'claimed', 'in_progress'])
 
 /** 名册里一条成员记录是不是"能用"。 */
 const isAgent = (record) => isRecord(record) && typeof record.id === 'string'
@@ -375,8 +479,16 @@ export function whoAnswers(team, mentions, { broadcast = false } = {}) {
       if (!answers.includes(id)) answers.push(id)
     }
     if (answers.length === 0) {
-      notices.push(notice(NOTICE.NOBODY_ANSWERS, '广播没有送达任何人：团队里没有活着的成员。'))
+      // `@all` 但团队里**没有活着的非 Lead 成员**。没有人能接 —— 这是真实输入
+      // （刚建好的团队、成员全离队），用户必须看到一句说明，而不是"已发送"。
+      // 正确的下一步是走 admin-first 让 Lead 接（见报告 §9 给 Task 17 的那条）。
+      notices.push(notice(
+        NOTICE.BROADCAST_EMPTY,
+        `广播没有送达任何人：团队里没有活着的成员。这句话只有「${leadName}」能看到（它有 admin-first）。`,
+        { leadId: team?.leadId ?? null },
+      ))
     }
+
     return {
       answers,
       notices,
@@ -402,9 +514,14 @@ export function whoAnswers(team, mentions, { broadcast = false } = {}) {
     return { answers: others, notices, ignored, routing: ROUTING.MENTION, refusal: null, fallbackReason: null }
   }
   // 只 @ 了 Lead：这就是 admin-first 的正路，不是"被排除"。
+  //
+  // ⚠️ 这里的 `notices` **不是空的**：`@Lead @Carol`（Carol 已离队）走到这里时，
+  // `requested` 只剩 Lead，但上面已经为 Carol 记过一条 `agent-removed`。那一条**必须**
+  // 带出去 —— 否则用户以为"我 @ 了两个人"，而实际只叫到了一个，且没人告诉他为什么。
   if (requested.includes(team?.leadId)) {
     return { answers: [team.leadId], notices, ignored, routing: ROUTING.MENTION, refusal: null, fallbackReason: null }
   }
+
 
   // —— ③ 一个应答者都没有：Lead 接；Lead 已经离开就拒绝。
   //
@@ -645,7 +762,84 @@ function textRefusal(text) {
  * @returns {Promise<boolean>}
  */
 function isSettled(work) {
-  return work === null || work === undefined || ['done', 'failed', 'stopped'].includes(work.status)
+  return isSettledWork(work)
+}
+
+/** 任务的终态集合（`tasks.js` 的 `TRANSITIONS` 里出度为空的三个）。 */
+const FINAL_TASK_STATUS = Object.freeze(['completed', 'failed', 'cancelled'])
+
+/**
+ * 群派活的 `dispatchedBy` 哨兵：`null`。
+ *
+ * ## 为什么是 `null`，不是 `'user'`（审查 M4 的建议**没有**采纳）
+ *
+ * `tasks.js` 的 `isAgentId` 是 `typeof value === 'string' && value !== ''` —— 它**不是**
+ * "形状像 `a_<8hex>`"，而是"非空字符串"。于是写 `'user'` 会让它被当成一个**真的 Agent
+ * id**：`wouldCycle` 会把 `fromAgentId = 'user'` 拿去走链，`user → 成员` 这条边就进了环
+ * 检测，群派活会以 `reason: 'cycle'` 被**拒绝**（本任务的第一版就踩了：真调度器用例立刻
+ * 失败在 `{"reason":"cycle","fromAgentId":"user"}`）。所以 `null` 是唯一安全的值。
+ *
+ * ## 代价（也是 M4 要的那个说明）
+ *
+ * **群派活不产生派活边，`wouldCycle` 对群派活完全无感。** A →（群）→ B →（工具 `team_ask`）
+ * → A 这种活锁，只有在 B 用工具把活派回去、且工具层如实传 `byAgentId` 时才拦得住；
+ * "用户 → 成员"这一段本来就是**根**，它不可能是某条 Agent 链条的下一跳。
+ * 用户是人，不是 Agent —— 这一点由 `payload.by === 'user'` 与 `dispatch` 事件的 `from`
+ * 记录，**不**由 `dispatchedBy` 记录。
+ *
+ * @type {null}
+ */
+const USER_SENTINEL = null
+
+/**
+ * **把账本和名册对齐**：把"推不出活来"的 work 收掉（修正 I1 的第二半）。
+ *
+ * 一条 work 推不出活来，只有两种形状：
+ *
+ * | 形状 | 怎么会发生 | 收成 |
+ * |---|---|---|
+ * | 任务已终态（`completed`/`failed`/`cancelled`），work 还 `running`/`queued` | 取消任务、或结算任务的那条路没结算 work | `stopped`（"这条活已经结束了"） |
+ * | 任务还在（或已消失），work 早已结算 | 投递层或对账先结了 work | 什么都不做（work 已经是终态） |
+ *
+ * 不收的话，`running` 的孤儿 work 会永久占住一个成员的 `claimReady` 规则 4，并且让
+ * {@link workHolds} 之外的任何"非终态即忙碌"判据把该成员永久锁死 —— 那正是审查 I1 复现的
+ * 形状（连跑 5 轮闲置边、5 条任务全 `pending`、一条 `running` 的 work 永远没人收）。
+ *
+ * **只收自己名下的**（`work.to === agentId`）：别人的 work 由别人在它自己那条闲置边上收，
+ * 本函数不越界。
+ *
+ * @param {object} db 账本。
+ * @param {string} teamId
+ * @param {object} team 名册（调用方刚读到的那份）。
+ * @param {string} agentId
+ * @returns {Promise<{ settled: string[], detail: string }>} 收了哪些 work。
+ */
+async function reconcileOrphans(db, teamId, team, agentId) {
+  const settled = []
+  if (typeof db.settleWork !== 'function' || typeof db.listOpenWorks !== 'function') {
+    return { settled, detail: '账本没有 listOpenWorks / settleWork，跳过对账' }
+  }
+  const open = await db.listOpenWorks(teamId)
+  const tasks = isRecord(team?.tasks) ? team.tasks : {}
+  for (const work of open) {
+    if (work.to !== agentId || isSettledWork(work)) continue
+    if (workHolds(team, work)) continue
+    // 找出这条 work 指向的任务（没有就是彻底孤儿）。
+    const owner = Object.values(tasks).find((task) => isRecord(task)
+      && isRecord(task.outgoing) && task.outgoing.workId === work.id)
+    const why = owner === undefined
+      ? '没有任务指着它'
+      : (FINAL_TASK_STATUS.includes(owner.status)
+        ? `任务 ${owner.id} 已经是 ${owner.status}`
+        : `任务 ${owner.id} 是 ${owner.status}，不该由 work 占位`)
+    try {
+      await db.settleWork(work.id, { status: 'stopped', summary: `对账：${why}，这条 work 推不出活来了` })
+      settled.push(work.id)
+    } catch (error) {
+      settled.push(`${work.id}:failed:${String(error?.message ?? error)}`)
+    }
+  }
+  return { settled, detail: settled.length === 0 ? '' : `收了 ${settled.length} 条孤儿 work` }
 }
 
 /**
@@ -688,35 +882,33 @@ async function dispatchTo(rt, teamId, agentId, text, notices) {
     return { ok: false, taskId: null, workId: null, queued: false, detail: '账本不可用（rt.db 没有给出账本）' }
   }
 
-  // ① 该成员有没有未结算的 work。
-  let busy = false
-  try {
-    const open = typeof db.listOpenWorks === 'function' ? await db.listOpenWorks(teamId) : []
-    busy = open.some((work) => work.to === agentId && !['done', 'failed', 'stopped'].includes(work.status))
-  } catch (error) {
-    // 读不出来就**当它不忙**：多建一条 work 的代价是它排队等（`claimReady` 规则 4 会挡住），
-    // 少建一条的代价是用户这句话永远没人做。前者可见，后者不。
-    warn(rt, `读不到 ${agentId} 的未结算 work（${String(error?.message ?? error)}），按"不忙"处理`)
-  }
-
-  // ② 一次落盘：任务 + work + `outgoing`（见函数注释）。
+  // ① 一次落盘：对账 → 判忙 → 落任务 → （不忙时）建 work + 挂 `outgoing`。
+  //
+  //    判忙与建 work 必须在**同一个团队锁**里（修正）：在锁外判忙、锁内建 work 的话，两次
+  //    之间调度器可能刚好把上一代领走，于是"不忙"这个结论过期，而锁内又没再确认 ——
+  //    `claimReady` 规则 4 会挡住第二条，那条 work 就成了没人收的孤儿。锁内判、锁内建，
+  //    结论与动作之间没有窗口。
   const taskId = newTaskId()
   let workId = null
   let gone = false
+  let queued = false
   try {
     await rt.mutateTeam(teamId, async (team) => {
       if (!isRecord(team?.agents?.[agentId]) || team.agents[agentId].status === 'removed') {
         gone = true
         throw Object.assign(new Error(`成员 ${agentId} 在派活之前已经离队`), { code: 'agent-gone' })
       }
-      const added = __addTask(team, { id: taskId, subject: text, assignee: agentId, dispatchedBy: null })
+      // 先把推不出活来的 work 收掉，否则它会把这个成员永久占住（I1）。
+      const reconciled = await reconcileOrphans(db, teamId, team, agentId)
+      if (reconciled.settled.length > 0) {
+        warn(rt, `对账：${teamId}/${agentId} 收了 ${reconciled.settled.join(', ')}（${reconciled.detail}）`)
+      }
+      const added = __addTask(team, { id: taskId, subject: text, assignee: agentId, dispatchedBy: USER_SENTINEL })
       if (added.ok !== true) throw Object.assign(new Error(`__addTask 拒绝：${added.reason}`), { code: added.reason })
-      if (busy) return
-      {
-        // TEMP-DIAG
-        const pending = await db.listOpenWorks(teamId)
-        const mine = pending.filter((w) => w.to === agentId)
-        if (mine.length > 0) throw new Error('TEMP-DIAG: busy saw false but ledger has a work')
+      const open = typeof db.listOpenWorks === 'function' ? await db.listOpenWorks(teamId) : []
+      if (open.some((work) => work.to === agentId && workHolds(team, work))) {
+        queued = true
+        return
       }
       workId = await db.createWork({
         teamId,
@@ -745,10 +937,10 @@ async function dispatchTo(rt, teamId, agentId, text, notices) {
     return { ok: false, taskId: gone ? null : taskId, workId: null, queued: false, detail }
   }
 
-  // ③ 排队：该成员手上已经有未结算 work，任务留着，等下一轮闲置。
+  // ② 排队：该成员手上还有一条**真的占着它**的 work，任务留着，等下一轮闲置。
   if (workId === null) return { ok: true, taskId, workId: null, queued: true }
 
-  // ④ 叫醒它。**不 await**（`kickAgent` 是 fire-and-forget，Task 14 §8 第 5 条）。
+  // ③ 叫醒它。**不 await**（`kickAgent` 是 fire-and-forget，Task 14 §8 第 5 条）。
   if (typeof rt?.scheduler?.kickAgent === 'function') {
     try {
       rt.scheduler.kickAgent(teamId, agentId)
@@ -763,20 +955,93 @@ async function dispatchTo(rt, teamId, agentId, text, notices) {
 }
 
 // ---------------------------------------------------------------------------
-// 入口 1：用户在群里说话
+// 入口 1：用户在群里说话（带出处凭据）
 // ---------------------------------------------------------------------------
+
+/**
+ * 「这是**人类用户**在群输入框里说的话」这件事的凭据。
+ *
+ * ## 为什么需要一个令牌（修正 I2）
+ *
+ * 上一版 `onUserMessage(rt, teamId, text)` 只有三个参数 —— **没有出处、没有发起者**。任何
+ * 调用方（包括 Agent 侧的工具层）都能拿它当"有人说话了"用，于是"零回声"只剩
+ * "目前没人这么写"这条纪律在守，而不是结构。审查把这条点成 Important：`team_post`
+ * 被要求"正文照原样进群"，而 `onUserMessage` 又是公共导出 —— 把前者实现成调后者，就是
+ * **成员说的话 → parseMentions → 建 work**，也就是死循环。
+ *
+ * 现在这条边由**能力**把守：{@link userTurnToken} 返回的对象是一个 `WeakSet` 的成员，
+ * 只有本模块能往里加。它是**模块私有**的，唯一的生产者就是这里 —— 一个 Agent 侧文件
+ * （Task 19/20 的工具、Task 17 之外任何东西）即使 `import` 本模块，**也拿不到**它：
+ * `userTurnToken` 不导出，构造出来的对象也不会被 `WeakSet` 认。
+ *
+ * ⚠️ **能力边界照实写**：Task 17（HTTP 路由）是用户那一侧，它**必须**拿得到这个令牌
+ * （见 §9：`createGroupChannel(rt)`）。所以真正的边界是"**装配层把令牌交给谁**"，
+ * 不是"这个文件永远不会被 import"。本模块保证的是：**不给令牌就调不通**，而不是
+ * "谁都不可能拿到令牌"。Task 19/20 的代码里**不得**持有 `GroupChannel` 对象。
+ *
+ * @type {WeakSet<object>}
+ */
+const USER_TURNS = new WeakSet()
+
+/**
+ * 造一个**人类用户**的回合凭据。只在本模块内部用；对外只经 {@link createGroupChannel}。
+ *
+ * 带一个 `kind: 'user-turn'` 的自述字段只为排障（`console.log` 时认得出是谁），**不是**判据
+ * —— 判据是 `WeakSet` 的成员资格，伪造一个同形状的对象进不来。
+ *
+ * @returns {{ readonly kind: 'user-turn' }}
+ */
+function userTurnToken() {
+  const token = Object.freeze({ kind: 'user-turn' })
+  USER_TURNS.add(token)
+  return token
+}
+
+/** 这个凭据是不是真的用户回合。 */
+const isUserTurn = (token) => typeof token === 'object' && token !== null && USER_TURNS.has(token)
 
 /**
  * 用户在团队群里说了一句话：解析 @ → 判定谁答 → 为每个应答者建任务（必要时建 work）。
  *
  * **这是唯一会开新边的地方**（模块注释第 1 节）。成员发言走 {@link postToGroup}。
  *
+ * ## 出处（I2）
+ *
+ * 第四个参数 `turn` **必须是** {@link userTurnToken} 造出来的凭据，否则一律拒绝
+ * （`reason: 'no-user-origin'`）。它只能经 {@link createGroupChannel} 拿到，而那个对象
+ * 只该交给"群输入框"那一侧（Task 17）。**Agent 侧代码调不动它** —— 这不是纪律，
+ * 是入口条件。
+ *
+ * 为了不把上一版的调用方（与本任务同批的 Task 17/19 文档）**炸在运行期**，缺令牌时
+ * 仍返回一个判别式结果（`ok:false`）并 `warn` 一声，而不是 `throw`：一个会抛的公共函数
+ * 在 HTTP 层会被包成 500，看不出真正的原因。
+ *
+ * ## 幂等（I2 的 Minor 6）
+ *
+ * `options.idempotencyKey` 给出时，同一个键 + 同一个团队只会被受理一次：第二次直接返回
+ * 第一次的结果（`replayed: true`），**不建**第二条任务/work。键存在 `team.seenTurns` 里
+ * （名册上的一个小表，`assertTeamShape` 允许多余字段），所以跨重启也有效。
+ *
  * @param {GroupRuntime} rt
  * @param {string} teamId
  * @param {string} text - 用户那句话（原样，不 trim：任务标题就是他说的话）。
+ * @param {object} turn - {@link createGroupChannel} 给出的凭据。
+ * @param {{ idempotencyKey?: string }} [options]
  * @returns {Promise<UserMessageResult>}
  */
-export async function onUserMessage(rt, teamId, text) {
+export async function onUserMessage(rt, teamId, text, turn, options = {}) {
+  // ⓪ 出处。没有凭据就没有用户 —— 这是本模块对"零回声"的结构性保证（见 I2）。
+  if (!isUserTurn(turn)) {
+    warn(rt, `拒绝了没有出处凭据的 onUserMessage（${String(teamId)}）：成员/Agent 侧不能冒充用户说话`)
+    return {
+      ...refused(GROUP_REFUSAL.NO_USER_ORIGIN, [notice(
+        NOTICE.NO_USER_ORIGIN,
+        '这条消息没有"由用户发出"的凭据，已丢弃（Agent 说的话不能当成用户指令）。',
+      )]),
+      replayed: false,
+    }
+  }
+
   // ① 文本。空 / 非字符串 / 超长：拒绝并说明（不派活）。
   const badText = textRefusal(text)
   if (badText !== null) return refused(badText.reason, [badText.notice])
@@ -796,6 +1061,17 @@ export async function onUserMessage(rt, teamId, text) {
   // ③ 团队状态：halt / staged 一律拒绝（Review Focus #5 的群侧）。
   const blocked = teamRefusal(team)
   if (blocked !== null) return refused(blocked.reason, [blocked.notice])
+
+  // ③′ 幂等：同一个键只受理一次（I2 的 Minor 6 —— §9 让 Task 17 在 `dispatch-failed` 时
+  //     重试，没有这一条，同一条消息会被回答两次）。
+  const turnKey = normalizeTurnKey(options?.idempotencyKey)
+  if (turnKey !== null) {
+    const seen = isRecord(team?.seenTurns) ? team.seenTurns[turnKey] : undefined
+    if (isRecord(seen)) {
+      // 原样回放第一次的结果 —— **不再**建任务、不再建 work、不再写事件。
+      return { ...seen.result, ok: seen.result?.ok === true, replayed: true }
+    }
+  }
 
   // ④ 判定。广播与 agents **一起取用**（Task 8 的裁定：只读 `parseMentions` 会让
   //    `@all` 静默地无人应答）。
@@ -857,9 +1133,19 @@ export async function onUserMessage(rt, teamId, text) {
     })
   }
 
+  // ⑧ 幂等背书：**只背 ok 的**结果。失败的消息必须能被重试 —— 把一次 `dispatch-failed`
+  //    记成"已受理"，等于让用户的这句话永远没有第二次机会（而那正是 HTTP 500 重试的语义）。
+  const final = async (result) => {
+    if (turnKey !== null && result.ok === true) {
+      const recorded = await recordTurn(rt, teamId, turnKey, result, taskIds)
+      if (recorded !== true) warn(rt, `幂等键 ${turnKey} 未记进名册：同一键再来一次会重复派活`)
+    }
+    return { ...result, replayed: false }
+  }
+
   if (answered.length === 0) {
     notices.push(notice(NOTICE.NOBODY_ANSWERS, '这句话没有被任何人接走：派活全部失败了，原因见上一条。'))
-    return {
+    return await final({
       ok: false,
       reason: 'dispatch-failed',
       answeredBy: [],
@@ -869,10 +1155,10 @@ export async function onUserMessage(rt, teamId, text) {
       queued,
       workIds,
       taskIds,
-    }
+    })
   }
 
-  return {
+  return await final({
     ok: true,
     reason: 'ok',
     answeredBy: answered,
@@ -882,8 +1168,52 @@ export async function onUserMessage(rt, teamId, text) {
     queued,
     workIds,
     taskIds,
+  })
+}
+
+/**
+ * 幂等键的规范化：非空字符串、长度 ≤ {@link MAX_TURN_KEY}。其余一律当成"没给键"。
+ *
+ * 不接受的键**不报错**（拒绝一次用户输入不如退回"不去重"），但也不静默 —— 调用方
+ * 传了个 4000 字的键说明它想用它，那就有必要知道它没生效；这里的处理是当作没给，
+ * 并在 `replayed` 上如实返回 `false`（调用方从返回值的形状就能看出它没被记住）。
+ *
+ * @param {unknown} key
+ * @returns {string | null}
+ */
+function normalizeTurnKey(key) {
+  if (typeof key !== 'string') return null
+  const trimmed = key.trim()
+  if (trimmed === '' || trimmed.length > MAX_TURN_KEY) return null
+  return trimmed
+}
+
+/**
+ * 把一个**成功**的回合记进名册，供下一次同键请求回放。
+ *
+ * 存在 `team.seenTurns`（`assertTeamShape` 允许多余字段，所以不用升 `schemaVersion` ——
+ * 升版会伤降级，见 `state/team.js` 的那段长注释）。只留最近
+ * {@link MAX_SEEN_TURNS} 条：这是去重，不是审计日志（审计在事件账本里）。
+ *
+ * @returns {Promise<boolean>} 是否记进去了。
+ */
+async function recordTurn(rt, teamId, key, result, taskIds) {
+  try {
+    await rt.mutateTeam(teamId, (team) => {
+      const table = isRecord(team.seenTurns) ? team.seenTurns : {}
+      table[key] = { at: nowOf(rt), result, tasks: Object.values(taskIds) }
+      const keys = Object.keys(table).sort()
+      while (keys.length > MAX_SEEN_TURNS) {
+        delete table[keys.shift()]
+      }
+      team.seenTurns = table
+    })
+    return true
+  } catch {
+    return false
   }
 }
+
 
 // ---------------------------------------------------------------------------
 // 入口 2：成员发言（零回声）
@@ -970,19 +1300,44 @@ function canWake(rt, record) {
  * 一个成员闲置了：把它**排队中**的那条任务挂上 work，好让调度器在下一轮派出去
  * （模块注释第 3 节的"排队等"的后半截）。
  *
- * 这个函数是**幂等**的、而且**只补一条**：
+ * ## 返回值是**契约**（M14）
  *
- * - 手上已经没有排队任务 → `{ ok: false, reason: 'nothing-queued' }`，一个字节不动；
- * - 已经有未结算 work → 也在排队，什么都不做（等它这一轮结束）；
- * - 否则给它最早的那条可派任务（`pickTask` 的规则：指名优先，id 升序）建一条 work。
+ * | `reason` | 含义 | 调用方该做什么 |
+ * |---|---|---|
+ * | `queued-promoted` + `ok:true` | 补上了一条 work | 接着 `kickAgent` |
+ * | `nothing-queued` | 这个成员名下没有排队任务 | 什么都不用做（正常） |
+ * | `already-has-work` | 名下那条已经挂着 work，等调度器派 | 什么都不用做（正常） |
+ * | `busy` | 名下有一条**真的占着它**的 work（`claimed`/`in_progress` 的任务指着它） | 什么都不用做（正常） |
+ * | `reconciled` | 收掉了孤儿 work，**但这一轮没补成**（见 `detail`） | 下一轮闲置边会再试 |
+ * | `blocked` / `team-halted` / `team-staged` | 环境不允许 | 显示给用户 |
+ * | `unknown-agent` / `team-not-found` / `ledger-unavailable` / `write-failed` | 故障 | 告警 |
+ *
+ * ## 两处修正（审查 I1 / M1）
+ *
+ * 1. **判忙收窄成 {@link workHolds}**：只看"有开放任务指着它、且账上没结算"的 work。
+ *    上一版用"名下任何非终态 work"，于是"任务被取消、work 没结算"会让这个成员**永久**
+ *    `busy`（连跑 5 轮闲置边全是 `busy`，5 条任务全 `pending`）。现在：
+ *    - 先 {@link reconcileOrphans} 把推不出活来的 work 收成 `stopped`；
+ *    - 再用 {@link workHolds} 判忙。
+ *
+ * 2. **只补 `assignee === agentId` 的任务**（M1）。`pickTask` 的第 4 条规则是"无主候选里
+ *    取 id 最小的" —— 直接用它，一个**手上什么都没排**的成员闲置时就会去抓一条无主任务、
+ *    给它建一条指向自己的 work。群逻辑不该替用户分配工作，所以这里显式只看指名给他的。
+ *
+ * ## 只补一条
+ *
+ * 一次闲置边**最多**补一条 work。队列里还有别的任务时，它们要等这个成员把这一条做完、
+ * 下一次闲置边再来。**不要**把 `onMemberIdle` 写成循环 —— 那会在一次事件里开出一串活，
+ * 而这个成员一次只跑一轮。
  *
  * **不叫醒**：调用它的是"闲置边"，成员此刻本来就是空闲的；建完 work 之后请调用方
- * `scheduler.kickAgent(teamId, agentId)`，与本模块派活时的做法一致。
+ * `scheduler.kickAgent(teamId, agentId)`。
  *
  * @param {GroupRuntime} rt
  * @param {string} teamId
  * @param {string} agentId
- * @returns {Promise<{ ok: boolean, reason: string, workId?: string, taskId?: string }>}
+ * @returns {Promise<{ ok: boolean, reason: string, workId?: string | null, taskId?: string | null,
+ *   reconciled?: string[], detail?: string }>}
  */
 export async function onMemberIdle(rt, teamId, agentId) {
   if (typeof agentId !== 'string' || agentId === '') return { ok: false, reason: 'unknown-agent' }
@@ -1001,26 +1356,12 @@ export async function onMemberIdle(rt, teamId, agentId) {
   if (blocked !== null) return { ok: false, reason: blocked.reason }
   if (!canWake(rt, record)) return { ok: false, reason: 'blocked' }
 
-  // 手上已经有未结算 work：这一轮不补（等它结束）。
-  try {
-    const open = typeof db.listOpenWorks === 'function' ? await db.listOpenWorks(teamId) : []
-    if (open.some((work) => work.to === agentId && !isSettled(work))) return { ok: false, reason: 'busy' }
-  } catch {
-    return { ok: false, reason: 'ledger-unavailable' }
-  }
-
-  const task = pickTask(team, agentId)
-  if (task === null || task === undefined) return { ok: false, reason: 'nothing-queued' }
-  if (isRecord(task.outgoing) && typeof task.outgoing.workId === 'string') {
-    // 已经挂着 work（调度器还没派出去）：不要建第二条（不变量 ②）。
-    return { ok: false, reason: 'already-has-work', taskId: task.id, workId: task.outgoing.workId }
-  }
-
-  // 建 work 与"把它挂进任务"必须在**同一个团队锁**里（理由见 {@link dispatchTo} 的注释）；
-  // 锁内再判一次名册（读-判-写之间成员可能被离队/任务可能被删）。
+  // 建 work 与"把它挂进任务"必须在**同一个团队锁**里（理由见 {@link dispatchTo}）；
+  // 锁内再判名册、再对账、再判忙 —— 读-判-写之间没有窗口。
   let workId = null
   let cancelled = null
   let promoted = null
+  let reconciled = []
   try {
     await rt.mutateTeam(teamId, async (fresh) => {
       const current = fresh?.agents?.[agentId]
@@ -1033,12 +1374,24 @@ export async function onMemberIdle(rt, teamId, agentId) {
         cancelled = { reason: blockedNow.reason }
         return
       }
-      const target = pickTask(fresh, agentId)
-      if (target === null || target === undefined) {
+      // ① 对账：先把自己名下推不出活来的 work 收掉（I1）。
+      const swept = await reconcileOrphans(db, teamId, fresh, agentId)
+      reconciled = swept.settled
+      // ② 判忙：只有"真的占着它"的 work 才算忙（I1）。
+      const open = typeof db.listOpenWorks === 'function' ? await db.listOpenWorks(teamId) : []
+      const held = open.filter((work) => work.to === agentId && workHolds(fresh, work))
+      if (held.length > 0) {
+        cancelled = { reason: 'busy', detail: `名下有 ${held.length} 条还在跑的 work（${held[0].id}）` }
+        return
+      }
+      // ③ 只补**指名给这个成员**的任务（M1：不吃 `pickTask` 的无主退路）。
+      const target = pickQueuedFor(fresh, agentId)
+      if (target === null) {
         cancelled = { reason: 'nothing-queued' }
         return
       }
       if (isRecord(target.outgoing) && typeof target.outgoing.workId === 'string') {
+        // 已经挂着 work（调度器还没派出去）：不要建第二条（不变量 ②）。
         cancelled = { reason: 'already-has-work', taskId: target.id, workId: target.outgoing.workId }
         return
       }
@@ -1065,30 +1418,122 @@ export async function onMemberIdle(rt, teamId, agentId) {
     }
     return { ok: false, reason: 'write-failed', detail }
   }
-  if (cancelled !== null) return { ok: false, ...cancelled }
+
+  if (cancelled !== null) {
+    if (reconciled.length > 0) warn(rt, `对账：${teamId}/${agentId} 收了 ${reconciled.join(', ')}`)
+    // 对账收到了东西、但这一轮没补成：如实告诉调用方"账清了、没补"，别把两件事混成
+    // 一个 `nothing-queued` —— 排障时"收掉了 3 条孤儿 work"是很有用的信息。
+    if (reconciled.length > 0 && cancelled.reason === 'nothing-queued') {
+      return { ok: false, reason: 'reconciled', reconciled, taskId: null, workId: null, detail: `收了 ${reconciled.length} 条孤儿 work，没有排队任务` }
+    }
+    return { ok: false, ...cancelled, reconciled }
+  }
 
   await noteEvent(rt, teamId, { kind: 'dispatch', task: promoted, work: workId, from: 'user', to: agentId, queued: true })
-  return { ok: true, reason: 'queued-promoted', taskId: promoted, workId }
+  return { ok: true, reason: 'queued-promoted', taskId: promoted, workId, reconciled }
 }
+
+/**
+ * 挑一条**明确指给这个成员**的、可以派的任务。
+ *
+ * 与 `tasks.js` 的 `pickTask` 的第 1–3 条规则同构，但**去掉**第 4 条（无主退路）：
+ * 群逻辑只负责把它替用户排队的那条补上 work，不替用户把无主的活分配给人。
+ *
+ * @param {object} team - 名册。
+ * @param {string} agentId
+ * @returns {object | null}
+ */
+function pickQueuedFor(team, agentId) {
+  const tasks = isRecord(team?.tasks) ? team.tasks : {}
+  const mine = Object.values(tasks)
+    .filter((task) => isRecord(task) && task.status === 'pending' && task.assignee === agentId)
+    .filter((task) => unsatisfiedDependencies(team, task).length === 0)
+    .sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0))
+  return mine[0] ?? null
+}
+
+/** 闲置边回调的返回（Task 18 用它决定要不要 kick，也用它显示"为什么没动"）。 */
+export const IDLE_ACTION = Object.freeze({
+  /** 补上了一条 work —— 调用方应当 `kickAgent`。 */
+  KICK: 'kick',
+  /** 什么都不用做（正常）。 */
+  NOTHING: 'nothing',
+  /** 环境不允许 / 故障 —— 应当显示或告警。 */
+  BLOCKED: 'blocked',
+})
 
 /**
  * 把"闲置边 → 补派排队任务"接成一条事件回调（给 Task 18 装配用）。
  *
- * 任务 14 的 `agent/status` 边在装配层订阅；装配层在同一条回调里多调一句
- * `idle(kickAgent)` 即可，不必自己拼忙碌判定（判定只有一处：{@link onMemberIdle}）。
+ * 返回值多一个 **`action`**，让装配层不用自己按 `reason` 分支：
+ *
+ * | `action` | `outcome.reason` | 装配层该做什么 |
+ * |---|---|---|
+ * | `kick` | `queued-promoted` | `scheduler.kickAgent(teamId, agentId)` |
+ * | `nothing` | `nothing-queued` / `already-has-work` / `busy` / `reconciled` | 不动 |
+ * | `blocked` | `blocked` / `team-halted` / `team-staged` / 故障类 | 显示给用户 / 告警 |
+ *
+ * **不抛**：它是事件回调，一次失败不该把泵打崩。失败原因走 `warn`。
  *
  * @param {GroupRuntime} rt
- * @returns {(teamId: string, agentId: string) => Promise<void>} 一个**不抛**的回调。
+ * @returns {(teamId: string, agentId: string) => Promise<object>} **不抛**的回调。
  */
 export function createGroup(rt) {
+  /**
+   * @returns {Promise<{ action: string, outcome: object | null, error?: string }>}
+   */
   return async function onIdleEdge(teamId, agentId) {
     try {
       const outcome = await onMemberIdle(rt, teamId, agentId)
       if (outcome.ok === true) {
-        warn(rt, `${teamId}/${agentId} 的排队任务 ${outcome.taskId} 挂上了 work ${outcome.workId}（需要调度器 kick 一次）`)
+        return { action: IDLE_ACTION.KICK, outcome }
       }
+      const blocked = ['blocked', 'team-halted', 'team-staged', 'unknown-agent', 'team-not-found',
+        'ledger-unavailable', 'write-failed']
+      const action = blocked.includes(outcome.reason) ? IDLE_ACTION.BLOCKED : IDLE_ACTION.NOTHING
+      if (action === IDLE_ACTION.BLOCKED) {
+        warn(rt, `闲置边 ${teamId}/${agentId}：${outcome.reason}${outcome.detail === undefined ? '' : `（${outcome.detail}）`}`)
+      }
+      return { action, outcome }
     } catch (error) {
-      warn(rt, `闲置边回调抛错（已吞掉，不影响调度）：${String(error?.message ?? error)}`)
+      const detail = String(error?.message ?? error)
+      warn(rt, `闲置边回调抛错（已吞掉，不影响调度）：${detail}`)
+      return { action: IDLE_ACTION.BLOCKED, outcome: null, error: detail }
     }
   }
 }
+
+/**
+ * **群通道**：唯一能把"这是用户说的话"交给 {@link onUserMessage} 的入口。
+ *
+ * 造出来的对象持有 {@link userTurnToken} 凭据，把它交给**用户那一侧**（Task 17 的 HTTP
+ * 路由）；Agent 侧（Task 19/20 的工具）拿不到它 —— 它们只该调 {@link postToGroup}。
+ *
+ * @example
+ * // Task 17（HTTP）：人类在群页面里发的消息
+ * const channel = createGroupChannel(rt)
+ * const result = await channel.say(teamId, text, { idempotencyKey: requestId })
+ *
+ * // Task 19/20（工具）：成员/Lead 说话 —— 永远走这里，不进 parseMentions
+ * await postToGroup(rt, teamId, agentId, text)
+ *
+ * @param {GroupRuntime} rt
+ * @returns {{
+ *   say: (teamId: string, text: string, options?: { idempotencyKey?: string }) => Promise<object>,
+ *   readonly kind: 'user-channel',
+ * }}
+ */
+export function createGroupChannel(rt) {
+  const turn = userTurnToken()
+  return Object.freeze({
+    kind: 'user-channel',
+    /**
+     * 用户在群里说了一句话。语义与 {@link onUserMessage} 完全一致（它就是它）。
+     * @returns {Promise<object>}
+     */
+    say(teamId, text, options = {}) {
+      return onUserMessage(rt, teamId, text, turn, options)
+    },
+  })
+}
+

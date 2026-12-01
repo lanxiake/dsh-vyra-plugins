@@ -35,11 +35,14 @@ import { after, describe, test } from 'node:test'
 import { DELIVERY_FAILURE } from '../lib/delivery.js'
 import {
   GROUP_REFUSAL,
+  IDLE_ACTION,
   MAX_TEXT,
   PASS_TOKEN,
   ROUTING,
   createGroup,
+  createGroupChannel,
   isPass,
+  onMemberIdle,
   onUserMessage,
   postToGroup,
   whoAnswers,
@@ -48,10 +51,35 @@ import { createScheduler } from '../lib/scheduler.js'
 import { openDb } from '../lib/state/db.js'
 import { readEventsDetailed } from '../lib/state/events.js'
 import { acquire } from '../lib/state/lock.js'
-import { __addAgent, emptyTeam, mutateTeam, readTeam, writeTeam } from '../lib/state/team.js'
+import { __addAgent, __addTask, emptyTeam, mutateTeam, readTeam, writeTeam } from '../lib/state/team.js'
 
 /** 单条用例的超时（毫秒）：够慢的机器也跑得完，但挂起立刻可见。 */
 const TIMEOUT_MS = 5000
+
+/**
+ * 用例是"用户那一侧"：{@link createGroupChannel} 给出一个绑定了**某个 rt** 的通道。
+ * 每个用例用的是 `rt`（`makeRt` 造的那个），所以这里按 rt 缓存。
+ *
+ * @type {WeakMap<object, object>}
+ */
+const CHANNELS = new WeakMap()
+
+/**
+ * 拿这个 rt 对应的用户通道（= "这是人类用户说的话" 的凭据来源）。
+ * @param {object} rt
+ * @returns {{ say: (teamId: string, text: string, options?: object) => Promise<object> }}
+ */
+function channelFor(rt) {
+  let ch = CHANNELS.get(rt)
+  if (ch === undefined) {
+    ch = createGroupChannel(rt)
+    CHANNELS.set(rt, ch)
+  }
+  return ch
+}
+
+/** 简写：在这个 rt 上以**用户身份**说一句话。 */
+const say = (rt, teamId, text, options) => channelFor(rt).say(teamId, text, options)
 
 // ---------------------------------------------------------------------------
 // 固定 id：断言里读起来是"谁"，而不是一串随机 hex
@@ -119,6 +147,66 @@ async function makeTeam({ members = ['Alice', 'Bob', 'Carol'], setup } = {}) {
   await writeTeam(root, TEAM, team)
   const db = await openDb(root)
   return { root, db }
+}
+
+/**
+ * 真调度器要吃的 `rt`：在这个用例的**真**账本、**真**名册、**真** `__deliver` 上跑。
+ *
+ * `__deliver` 走 {@link deliverOnce}（真读租约、真写 `delivered_at`），不是"永远成功"的
+ * 替身 —— 投递成立与否由账本决定。
+ *
+ * @param {object} rt - `makeRt` 造的那个（提供 root / cwd / workspacePathOf / agents）。
+ * @param {object} db
+ * @param {object} agents - `fakeAgents()` 的那个。
+ * @returns {object} 可以直接喂给 `createScheduler` 的 rt。
+ */
+function schedulerRig(rt, db, agents) {
+  return {
+    ...rt,
+    root: rt.root,
+    cwd: rt.cwd,
+    db: () => db,
+    readTeam: (teamId) => readTeam(rt.root, teamId),
+    mutateTeam: (teamId, fn) => mutateTeam(rt.root, teamId, fn),
+    agents,
+    sessions: { flush: () => undefined },
+    workspacePathOf: rt.workspacePathOf,
+    warn: () => undefined,
+    now: () => 1_800_000_000_000,
+    __deliver: async (_rt, request) => deliverOnce(db, request),
+    __materialize: async (_runtime, teamId, agentId) => ({
+      ok: true,
+      sessionId: SESSION[agentId],
+      reused: true,
+      verified: true,
+      handle: { agent: { id: SESSION[agentId], session: { id: SESSION[agentId] }, followup: () => undefined } },
+      degraded: [],
+      warnings: [],
+    }),
+  }
+}
+
+/**
+ * 让这个成员名下的 work 到达"真的可派"：`queued` **且**还有一封没投的信。
+ *
+ * 群逻辑建出来的 work 是 `queued` + 一封 `request` 信；这里如果它已经被领走
+ * （`running`），就退回 `queued` 再造一封新信 —— 这是"用户又说了一句、而上一轮已经
+ * 投递完毕"的真实形状，也是 `claimReady` 唯一会领它的形状。
+ *
+ * 提在 `describe` 外面（不在任何用例的闭包里）：它被多个小节用到，写在某个小节里会让
+ * 别的小节拿不到（`ReferenceError` 而不是逻辑失败，最容易看错）。
+ *
+ * @returns {Promise<string | null>} 那条 work 的 id。
+ */
+async function makeDispatchable(db, teamId, agentId) {
+  const open = (await db.listOpenWorks(teamId)).filter((work) => work.to === agentId)
+  if (open.length === 0) return null
+  const work = open[0]
+  if (work.status === 'running') {
+    await db.yieldWork(work.id, 'queued')
+    await db.appendInbox(work.id, 'note', { text: '（用户又说了一句）' })
+  }
+  return work.id
 }
 
 const onDisk = (root) => readTeam(root, TEAM)
@@ -365,7 +453,7 @@ describe('广播：`@all` / `@所有人` 答给所有非 Lead 成员（并且与
         team.agents[CAROL].status = 'removed'
       })
       const { rt } = makeRt({ root, db })
-      const result = await onUserMessage(rt, TEAM, '@所有人 各自报一下进度')
+      const result = await say(rt, TEAM, '@所有人 各自报一下进度')
 
       assert.deepEqual(result.answeredBy, [ALICE, BOB, 'a_00000005'], '★ 三个活着的非 Lead 成员，按 id 升序')
       assert.equal(result.broadcast, 1, '广播要标出来（UI 与测试按它分支）')
@@ -388,17 +476,17 @@ describe('广播：`@all` / `@所有人` 答给所有非 Lead 成员（并且与
     const { root, db } = await makeTeam()
     try {
       const { rt } = makeRt({ root, db })
-      const alone = await onUserMessage(rt, TEAM, '@all 开会')
+      const alone = await say(rt, TEAM, '@all 开会')
       assert.deepEqual(alone.answeredBy, [ALICE, BOB, CAROL], '只有广播：所有活着的非 Lead 成员（按 id 升序）')
       assert.equal(alone.broadcast, 1)
       assert.equal(alone.routing, ROUTING.BROADCAST)
 
-      const both = await onUserMessage(rt, TEAM, '@Alice @all 再说一遍')
+      const both = await say(rt, TEAM, '@Alice @all 再说一遍')
       assert.deepEqual(both.answeredBy, [ALICE, BOB, CAROL], '广播 + 指名：仍是同一批（不重复派）')
       assert.equal(both.broadcast, 1)
 
       // 广播与 agents 是**两个答案**：同一条消息里既有保留词又有名字时，哪个都不能丢。
-      const named = await onUserMessage(rt, TEAM, '@Alice 只看这一句')
+      const named = await say(rt, TEAM, '@Alice 只看这一句')
       assert.equal(named.broadcast, 0, '没有保留词就不是广播')
       assert.equal(named.routing, ROUTING.MENTION)
     } finally {
@@ -417,7 +505,7 @@ describe('零回声：成员说的话里带 @Name，也绝不产生新 work', ()
     try {
       const { rt } = makeRt({ root, db })
       // 先制造一条真实的"在跑"的活，好让"有没有新 work"这个数字有对照组。
-      const first = await onUserMessage(rt, TEAM, '@Alice 先看一下 login')
+      const first = await say(rt, TEAM, '@Alice 先看一下 login')
       assert.deepEqual(first.answeredBy, [ALICE])
       const workRowsAfterUser = db.__countRows('work')
       const callRowsAfterUser = db.__countRows('call')
@@ -437,16 +525,50 @@ describe('零回声：成员说的话里带 @Name，也绝不产生新 work', ()
     }
   })
 
-  test('★ 结构性保证：postToGroup 不经过 onUserMessage —— 投递替身一次都没被调用', { timeout: TIMEOUT_MS }, async () => {
-    const { root, db } = await makeTeam()
+  test('★ 结构性保证：postToGroup 不经过 onUserMessage —— 真调度器 + 会抛的投递一次都没被触发', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam({ members: ['Alice', 'Bob'], setup: (team) => {
+      team.agents[ALICE].sessionId = SESSION[ALICE]
+      team.agents[BOB].sessionId = SESSION[BOB]
+    } })
     try {
-      const { rt, calls } = makeRt({ root, db })
-      // `__deliver` 在这个 rt 上是**会抛**的；`onUserMessage` 那条路会经由调度器投递，
-      // 而 `postToGroup` 一条路都不许走投递。
-      await postToGroup(rt, TEAM, ALICE, '@Bob 你看下这个 PR')
-      assert.equal(calls.deliver, 0, '★ postToGroup 一次投递都不做（它不派活、不叫醒任何人）')
-      assert.equal((await onDisk(root)).tasks && Object.keys((await onDisk(root)).tasks).length, 0, '名册里一条任务都没有')
-      assert.equal(db.__countRows('work'), 0, '账本里一条 work 都没有')
+      const agents = fakeAgents()
+      agents.register(SESSION[ALICE], 'idle')
+      agents.register(SESSION[BOB], 'idle')
+      const { rt, calls } = makeRt({ root, db, agents })
+      // ★ 这个 rt 上**真的接了一个调度器**，而调度器的 `__deliver` 是**会抛**的。
+      //
+      // 这是审查 Minor 3 指出的空转：上一版没接调度器，那个"会抛的 __deliver"根本不在任何
+      // 路径上 —— "它一次都没被调用"因此什么都没证明。现在：
+      // - 先让同一组装配**真的派出一条活**，证明这条投递臂是活的（对照组）；
+      // - 再让成员说话，证明 `postToGroup` 不碰它。
+      const rig = schedulerRig(rt, db, agents)
+      rig.__deliver = async () => {
+        calls.deliver += 1
+        throw new Error('BOOM：群逻辑不该投递')
+      }
+      const scheduler = createScheduler(rig)
+      rt.scheduler = scheduler
+      try {
+        // 对照组：先让同一套装配派一条活（成员说话之前）。这条会**经过**投递臂。
+        await say(rt, TEAM, '@Alice 先说一句')
+        for (let i = 0; i < 3 && calls.deliver === 0; i += 1) {
+          await makeDispatchable(db, TEAM, ALICE)
+          await scheduler.dispatchTo(TEAM, ALICE).catch(() => undefined)
+        }
+        assert.ok(calls.deliver > 0, '对照组：调度器的投递臂是活的（否则这条用例什么都没证明）')
+        const deliveredBefore = calls.deliver
+        const worksBefore = db.__countRows('work')
+        const tasksBefore = Object.keys((await onDisk(root)).tasks).length
+
+        // ★ 成员说话：正文里点名 + 广播，一个字都不许走到投递。
+        await postToGroup(rt, TEAM, ALICE, '@Bob @all 你们都别动')
+        await postToGroup(rt, TEAM, LEAD, '@Alice 我建议不要用 [PASS]')
+        assert.equal(calls.deliver, deliveredBefore, '★ postToGroup 没有再触发起投递（一次都没有）')
+        assert.equal(db.__countRows('work'), worksBefore, '账本里没有新 work')
+        assert.equal(Object.keys((await onDisk(root)).tasks).length, tasksBefore, '名册里没有新任务')
+      } finally {
+        scheduler.dispose()
+      }
     } finally {
       db.close()
     }
@@ -564,7 +686,7 @@ describe('空文本 / 只有空白 / 超长文本：显式拒绝且不制造 wor
     try {
       const { rt } = makeRt({ root, db })
       for (const text of ['', '   ', '\n\t ', null, undefined, 42]) {
-        const result = await onUserMessage(rt, TEAM, text)
+        const result = await say(rt, TEAM, text)
         assert.equal(result.ok, false, `${JSON.stringify(text)} 应当被拒`)
         assert.equal(result.reason, 'empty-text')
         assert.deepEqual(result.answeredBy, [])
@@ -581,7 +703,7 @@ describe('空文本 / 只有空白 / 超长文本：显式拒绝且不制造 wor
     const { root, db } = await makeTeam()
     try {
       const { rt } = makeRt({ root, db })
-      const result = await onUserMessage(rt, TEAM, '@Alice ' + 'x'.repeat(MAX_TEXT + 1))
+      const result = await say(rt, TEAM, '@Alice ' + 'x'.repeat(MAX_TEXT + 1))
       assert.equal(result.ok, false)
       assert.equal(result.reason, 'text-too-long')
       assert.match(result.notices[0].message, new RegExp(String(MAX_TEXT)), '提示里要有上限')
@@ -595,7 +717,7 @@ describe('空文本 / 只有空白 / 超长文本：显式拒绝且不制造 wor
     const { root, db } = await makeTeam()
     try {
       const { rt } = makeRt({ root, db })
-      const result = await onUserMessage(rt, TEAM, '@Alice ' + 'y'.repeat(5_000))
+      const result = await say(rt, TEAM, '@Alice ' + 'y'.repeat(5_000))
       assert.equal(result.ok, true, JSON.stringify(result.notices))
       assert.deepEqual(result.answeredBy, [ALICE])
     } finally {
@@ -631,7 +753,7 @@ describe('团队被 halt / 处于 staging：拒绝并说明原因（不静默吞
     })
     try {
       const { rt } = makeRt({ root, db })
-      const result = await onUserMessage(rt, TEAM, '@Alice 继续')
+      const result = await say(rt, TEAM, '@Alice 继续')
 
       assert.equal(result.ok, false, '★ 不静默成功')
       assert.equal(result.reason, 'team-halted')
@@ -648,7 +770,7 @@ describe('团队被 halt / 处于 staging：拒绝并说明原因（不静默吞
     const { root, db } = await makeTeam({ setup: (team) => { team.phase = 'halted' } })
     try {
       const { rt } = makeRt({ root, db })
-      const result = await onUserMessage(rt, TEAM, '大家好')
+      const result = await say(rt, TEAM, '大家好')
       assert.equal(result.ok, false)
       assert.equal(result.reason, 'team-halted')
     } finally {
@@ -660,7 +782,7 @@ describe('团队被 halt / 处于 staging：拒绝并说明原因（不静默吞
     const { root, db } = await makeTeam({ setup: (team) => { team.phase = 'staged' } })
     try {
       const { rt } = makeRt({ root, db })
-      const result = await onUserMessage(rt, TEAM, '@Alice 开始吧')
+      const result = await say(rt, TEAM, '@Alice 开始吧')
       assert.equal(result.ok, false)
       assert.equal(result.reason, 'team-staged')
       assert.match(result.notices[0].message, /计划/)
@@ -674,7 +796,7 @@ describe('团队被 halt / 处于 staging：拒绝并说明原因（不静默吞
     const { root, db } = await makeTeam()
     try {
       const { rt } = makeRt({ root, db })
-      const result = await onUserMessage(rt, 't_0000dead', '@Alice 在吗')
+      const result = await say(rt, 't_0000dead', '@Alice 在吗')
       assert.equal(result.ok, false)
       assert.equal(result.reason, 'team-not-found')
     } finally {
@@ -698,32 +820,12 @@ describe('团队被 halt / 处于 staging：拒绝并说明原因（不静默吞
 // ===========================================================================
 
 describe('★ 同一成员已有未结算 work 时：排队，不跳过（任务 14 §2.4 不变量 ②）', () => {
-  /**
-   * 让这个成员名下的 work 到达"真的可派"：`queued` **且**还有一封没投的信。
-   *
-   * 群逻辑建出来的 work 是 `queued` + 一封 `request` 信；这里如果它已经被领走
-   * （`running`），就退回 `queued` 再造一封新信 —— 这是"用户又说了一句、而上一轮已经
-   * 投递完毕"的真实形状，也是 `claimReady` 唯一会领它的形状。
-   *
-   * @returns {Promise<string | null>} 那条 work 的 id。
-   */
-  async function makeDispatchable(db, teamId, agentId) {
-    const open = (await db.listOpenWorks(teamId)).filter((work) => work.to === agentId)
-    if (open.length === 0) return null
-    const work = open[0]
-    if (work.status === 'running') {
-      await db.yieldWork(work.id, 'queued')
-      await db.appendInbox(work.id, 'note', { text: '（用户又说了一句）' })
-    }
-    return work.id
-  }
-
   test('第二条消息进该成员的队列，并且账本上只有一条 work（不撞 claimReady 规则 4）', { timeout: TIMEOUT_MS }, async () => {
     const { root, db } = await makeTeam()
     try {
       const { rt } = makeRt({ root, db })
-      const first = await onUserMessage(rt, TEAM, '@Alice 第一条')
-      const second = await onUserMessage(rt, TEAM, '@Alice 第二条')
+      const first = await say(rt, TEAM, '@Alice 第一条')
+      const second = await say(rt, TEAM, '@Alice 第二条')
 
       assert.deepEqual(first.answeredBy, [ALICE])
       assert.deepEqual(second.answeredBy, [ALICE], '★ 第二条也答应（不跳过：跳过等于把用户的话丢了）')
@@ -734,6 +836,84 @@ describe('★ 同一成员已有未结算 work 时：排队，不跳过（任务
       assert.equal(tasks.length, 2, '名册上有两条任务（一条派出去、一条排队等）')
       const works = await openWorksTo(db, ALICE)
       assert.equal(works.length, 1, '★ 账本上该成员只有一条 work —— 不变量 ②（同一成员同时最多一条未结算 work）')
+    } finally {
+      db.close()
+    }
+  })
+
+  test('★ I1 验收：任务被取消（work 没结算）→ 成员不被永久占住，排队的那条仍能接上 work 并派出去', { timeout: TIMEOUT_MS }, async () => {
+    // 审查 I1 的复现形状，逐字重放：真 openDb / 真 mutateTeam / 真 createScheduler / 真 createGroup。
+    //
+    // 1. 用户说两句话 → 第一条有 work、第二条排队；
+    // 2. 第一条被**取消**（规格 §6.2 唯一的人为结束态），但**没人结算**它的 work；
+    // 3. 从这一刻起，旧实现（"名下有任何非终态 work = 忙"）永久 busy，排队任务永久 pending。
+    //
+    // 这条用例在旧实现下**必然红**（5 轮闲置边全是 `busy`、任务全 `pending`），
+    // 它是 I1 的验收判据。
+    const { root, db } = await makeTeam({ members: ['Alice'], setup: (team) => {
+      team.agents[ALICE].sessionId = SESSION[ALICE]
+    } })
+    try {
+      const agents = fakeAgents()
+      agents.register(SESSION[ALICE], 'idle')
+      const { rt } = makeRt({ root, db, agents })
+      const scheduler = createScheduler({ ...schedulerRig(rt, db, agents) })
+      rt.scheduler = scheduler
+      const onIdleEdge = createGroup(rt)
+      try {
+        await say(rt, TEAM, '@Alice 第一条')
+        await say(rt, TEAM, '@Alice 第二条')
+        const first = (await tasksOf(root, ALICE)).find((task) => task.outgoing !== undefined)
+        const second = (await tasksOf(root, ALICE)).find((task) => task.outgoing === undefined)
+        assert.ok(first && second, '前置：一条有 work、一条排队')
+        // 钉住"哪一条先在跑"：给排队的那条挂一条永不完成的依赖，`pickTask` 先跳过它
+        // （不是放弃），第一轮必然挑到有 work 的那条。理由与上一条集成用例相同。
+        await mutateTeam(root, TEAM, (team) => {
+          team.tasks[second.id].dependencies = ['k_00000000']
+        })
+        await makeDispatchable(db, TEAM, ALICE)
+        // `onUserMessage` 已经 kick 过一次（fire-and-forget）；等它落地，再确定地派一次。
+        await scheduler.idle()
+        let alice0 = await tasksOf(root, ALICE)
+        if (alice0.find((task) => task.id === first.id).status === 'pending') {
+          const d = await scheduler.dispatchTo(TEAM, ALICE)
+          assert.equal(d.ok, true, `前置：第一条被派出去 ${JSON.stringify(d)}`)
+        }
+        alice0 = await tasksOf(root, ALICE)
+        assert.equal(alice0.find((task) => task.id === first.id).status, 'in_progress', '前置：第一条在跑')
+
+        // ★ 取消第一条，**不**结算它的 work —— 这就是 skew。
+        await mutateTeam(root, TEAM, (team) => {
+          team.tasks[first.id].status = 'cancelled'
+          team.tasks[second.id].dependencies = []   // 取消之后排队那条解除挡路
+          team.agents[ALICE].status = 'idle'
+        })
+        assert.equal((await openWorksTo(db, ALICE)).length, 1, '前置：那条 work 还在账上（没人结算它）')
+
+        // 从这一刻起连跑若干轮闲置边。旧实现在这里每一轮都是 busy。
+        const seen = []
+        for (let i = 0; i < 5; i += 1) {
+          const edge = await onIdleEdge(TEAM, ALICE)
+          seen.push(edge.action)
+          if (edge.action === IDLE_ACTION.KICK) {
+            await makeDispatchable(db, TEAM, ALICE)
+            await scheduler.dispatchTo(TEAM, ALICE)
+          }
+          const tasks = await tasksOf(root, ALICE)
+          if (tasks.find((task) => task.id === second.id).status !== 'pending') break
+        }
+
+        const tasks = await tasksOf(root, ALICE)
+        const promoted = tasks.find((task) => task.id === second.id)
+        assert.equal(promoted.status, 'in_progress', `★ 排队的那条被派了出去（闲置边：${JSON.stringify(seen)}）`)
+        assert.equal(tasks.find((task) => task.id === first.id).status, 'cancelled', '被取消的那条留着 cancelled')
+        // 孤儿 work 被对账收掉了：账上只剩"在跑的那一条"。
+        const works = await openWorksTo(db, ALICE)
+        assert.equal(works.length, 1, '★ 账上只剩一条 work（孤儿被收成 stopped）')
+        assert.equal(works[0].id, promoted.outgoing.workId, '剩下的是排队那条的 work')
+      } finally {
+        scheduler.dispose()
+      }
     } finally {
       db.close()
     }
@@ -754,8 +934,8 @@ describe('★ 同一成员已有未结算 work 时：排队，不跳过（任务
 
       const text = '@Alice 第一条'
       const secondText = '@Alice 第二条'
-      await onUserMessage(rt, TEAM, text)
-      await onUserMessage(rt, TEAM, secondText)
+      await say(rt, TEAM, text)
+      await say(rt, TEAM, secondText)
       // 让"排队"变成确定的：第二条挂一条**永远不完成**的依赖（P0 没有代码会去掉它），
       // `pickTask` 的规则 2 于是先跳过它（不是放弃），第一轮必然挑到第一条。
       // 这一手不改这条用例要测的东西（"排队的能不能被接上并派出去"），只是把"谁先"钉住。
@@ -846,17 +1026,90 @@ describe('★ 同一成员已有未结算 work 时：排队，不跳过（任务
     }
   })
 
+  test('★ M1：成员闲置时不替用户分配**无主**任务（只补指名给自己的那条）', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam()
+    try {
+      const { rt } = makeRt({ root, db })
+      // 队里只有一条**无主**任务（`assignee: null`）—— 用户/工具建了但没指派。
+      const unownedId = 'k_000000aa'
+      await mutateTeam(root, TEAM, (team) => {
+        assert.equal(__addTask(team, { id: unownedId, subject: '谁有空谁领', assignee: null }).ok, true)
+      })
+
+      const outcome = await onMemberIdle(rt, TEAM, BOB)
+      assert.equal(outcome.ok, false, '★ Bob 名下没有排队任务 → 什么都不该补')
+      assert.equal(outcome.reason, 'nothing-queued')
+      const unowned = (await onDisk(root)).tasks[unownedId]
+      assert.equal(unowned.assignee, null, '无主任务不该被"分配"给 Bob')
+      assert.equal(unowned.outgoing, undefined, '★ 也不该被挂上一条"去 Bob"的 work')
+      assert.equal((await openWorksTo(db, BOB)).length, 0, '账上一条指向 Bob 的 work 都没有')
+    } finally {
+      db.close()
+    }
+  })
+
+  test('★ `onMemberIdle` 的返回值是契约（装配层按 `action` 分支）', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam()
+    try {
+      const { rt } = makeRt({ root, db })
+      const onIdleEdge = createGroup(rt)
+
+      // ① 名下没有排队任务 → nothing（正常，不是故障）
+      const idle = await onIdleEdge(TEAM, ALICE)
+      assert.equal(idle.action, IDLE_ACTION.NOTHING)
+      assert.equal(idle.outcome.reason, 'nothing-queued')
+
+      // ② 有排队任务 → kick，并且**返回 workId**（装配层据此 kick）
+      const first = await say(rt, TEAM, '@Alice 第一条')
+      await say(rt, TEAM, '@Alice 第二条')  // 第二条进队列（第一条占着）
+      const promoted = await onIdleEdge(TEAM, ALICE)
+      // 第一条的 work 已经占着 Alice → 这一轮应当是 busy，什么都不补
+      assert.equal(promoted.action, IDLE_ACTION.NOTHING)
+      assert.equal(promoted.outcome.reason, 'busy')
+      assert.ok(first.ok)
+    } finally {
+      db.close()
+    }
+  })
+
+  test('★ `onMemberIdle` 补上 work 时，返回的 workId 与账上那条一致（M14 的契约）', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam()
+    try {
+      const { rt } = makeRt({ root, db })
+      await say(rt, TEAM, '@Alice 我自己这一条')
+      // 让第一条的 work 结算掉（模拟"上一轮做完了"），但任务还是 pending —— 于是
+      // 补派时"不忙"、有指名任务、没有 outgoing。
+      const task = (await tasksOf(root, ALICE))[0]
+      assert.ok(task.outgoing, '前置：第一条有 work')
+      // 手工把 outgoing 摘掉（模拟"work 已结算、任务还没重新挂"的窗口）
+      await mutateTeam(root, TEAM, (team) => {
+        delete team.tasks[task.id].outgoing
+      })
+      const outcome = await onMemberIdle(rt, TEAM, ALICE)
+      assert.equal(outcome.ok, true, JSON.stringify(outcome))
+      assert.equal(outcome.reason, 'queued-promoted')
+      assert.equal(typeof outcome.workId, 'string', '★ 必须交出 workId')
+      assert.match(outcome.workId, /^w_[0-9a-f]{8}$/)
+      assert.equal(outcome.taskId, task.id)
+      // 账上真有这一条。
+      const works = await db.listOpenWorks(TEAM)
+      assert.ok(works.some((work) => work.id === outcome.workId), '返回的 workId 必须在账上')
+    } finally {
+      db.close()
+    }
+  })
+
   test('一个成员手上已有活的 work 时，另一条 work 不会被建出来（同一条活只建一次）', { timeout: TIMEOUT_MS }, async () => {
     const { root, db } = await makeTeam()
     try {
       const { rt } = makeRt({ root, db })
-      await onUserMessage(rt, TEAM, '@Alice 甲')
+      await say(rt, TEAM, '@Alice 甲')
       const first = (await tasksOf(root, ALICE))[0]
       // 第一条的 work 在账上是 `queued`（成员还没被叫醒）。它**已经**占住了这个成员 ——
       // "同一成员同时最多一条未结算 work"说的是非终态，`queued` 也算。
       assert.deepEqual((await db.listOpenWorks(TEAM)).map((work) => work.status), ['queued'], '第一条的 work 是 queued')
-      await onUserMessage(rt, TEAM, '@Alice 乙')
-      await onUserMessage(rt, TEAM, '@Alice 丙')
+      await say(rt, TEAM, '@Alice 乙')
+      await say(rt, TEAM, '@Alice 丙')
       assert.equal((await openWorksTo(db, ALICE)).length, 1, '三条消息 → 一条 work（排队的是任务，不是 work）')
       const tasks = await tasksOf(root, ALICE)
       assert.equal(tasks.length, 3, '三条任务都在名册里等着')
@@ -882,7 +1135,7 @@ describe('零依赖与 Lead 的边界：无 @ → 只有 Lead 答；Lead 已 rem
     const { root, db } = await makeTeam()
     try {
       const { rt } = makeRt({ root, db })
-      const result = await onUserMessage(rt, TEAM, '@Alice 看下 login')
+      const result = await say(rt, TEAM, '@Alice 看下 login')
       assert.equal(result.ok, true, JSON.stringify(result.notices))
       // work 已经在账上了（`queued`），但**没有任何人真的开始跑**：`claimTicket` 会先落
       // `claimed`，投递成功再推 `in_progress`。群逻辑提前写 `working` 会让面板在活还没
@@ -895,11 +1148,53 @@ describe('零依赖与 Lead 的边界：无 @ → 只有 Lead 答；Lead 已 rem
     }
   })
 
+  test('★ `@all` 但团队里没有活着的非 Lead 成员 → 无人应答，并且**说明原因**（由 Lead 走 admin-first 接）', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam({ members: ['Alice'] })
+    try {
+      await mutateTeam(root, TEAM, (team) => {
+        team.agents[ALICE].status = 'removed'
+      })
+      const { rt } = makeRt({ root, db })
+      const result = await say(rt, TEAM, '@all 大家集合')
+      assert.equal(result.ok, false, '没有人接就是没有人接，不假装成功')
+      assert.deepEqual(result.answeredBy, [])
+      assert.equal(result.broadcast, 1)
+      const notice = result.notices.find((item) => item.code === 'broadcast-empty')
+      assert.ok(notice, '★ 用户要看到"广播没有送达任何人"，而不是"已发送"')
+      assert.match(notice.message, /Lead/, '并告诉他这句话只有 Lead 看得见')
+      assert.equal(db.__countRows('work'), 0, '一个 work 都不建')
+    } finally {
+      db.close()
+    }
+  })
+
+  test('★ `@Lead @Carol`（Carol 已离队）→ Lead 答，但 notices 里**不能丢** agent-removed', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam()
+    try {
+      await mutateTeam(root, TEAM, (team) => {
+        team.agents[CAROL].status = 'removed'
+      })
+      const roster = await onDisk(root)
+      const verdict = whoAnswers(roster, ['Lead', 'Carol'])
+      assert.deepEqual(verdict.answers, [LEAD], '只剩 Lead 能答')
+      const removed = verdict.notices.find((item) => item.code === 'agent-removed')
+      assert.ok(removed, '★ "Carol 离队了"这条原因不能被"只 @ 了 Lead"的分支吞掉')
+      assert.match(removed.message, /Carol/)
+
+      const { rt } = makeRt({ root, db })
+      const real = await say(rt, TEAM, '@Lead @Carol 你来拍个板')
+      assert.deepEqual(real.answeredBy, [LEAD])
+      assert.ok(real.notices.some((item) => item.code === 'agent-removed'), '★ 用户看得见为什么只叫到了一个')
+    } finally {
+      db.close()
+    }
+  })
+
   test('★ 无 @ → 只有 Lead 答', { timeout: TIMEOUT_MS }, async () => {
     const { root, db } = await makeTeam()
     try {
       const { rt } = makeRt({ root, db })
-      const result = await onUserMessage(rt, TEAM, '大家把登录重构一下，先评估工作量')
+      const result = await say(rt, TEAM, '大家把登录重构一下，先评估工作量')
       assert.deepEqual(result.answeredBy, [LEAD])
       assert.equal(result.routing, ROUTING.ADMIN)
       const tasks = await tasksOf(root, LEAD)
@@ -919,7 +1214,7 @@ describe('零依赖与 Lead 的边界：无 @ → 只有 Lead 答；Lead 已 rem
         team.agents[LEAD].status = 'removed'
       })
       const { rt } = makeRt({ root, db })
-      const result = await onUserMessage(rt, TEAM, '大家好')
+      const result = await say(rt, TEAM, '大家好')
       assert.equal(result.ok, false)
       assert.equal(result.reason, 'lead-removed')
       assert.deepEqual(result.answeredBy, [])
@@ -937,7 +1232,7 @@ describe('零依赖与 Lead 的边界：无 @ → 只有 Lead 答；Lead 已 rem
         team.agents[LEAD].status = 'removed'
       })
       const { rt } = makeRt({ root, db })
-      const result = await onUserMessage(rt, TEAM, '@Alice 你来')
+      const result = await say(rt, TEAM, '@Alice 你来')
       assert.equal(result.ok, true)
       assert.deepEqual(result.answeredBy, [ALICE])
     } finally {
@@ -971,7 +1266,7 @@ describe('零依赖与 Lead 的边界：无 @ → 只有 Lead 答；Lead 已 rem
 
       // `onUserMessage` 真的派给了 Lead（且它没有静默吞掉这条消息）。
       const { rt } = makeRt({ root, db })
-      const real = await onUserMessage(rt, TEAM, '@Doris 看下这个')
+      const real = await say(rt, TEAM, '@Doris 看下这个')
       assert.equal(real.ok, true, JSON.stringify(real))
       assert.deepEqual(real.answeredBy, [LEAD], '没人解析到 → Lead 接')
       assert.equal((await tasksOf(root, LEAD)).length, 1, '回退之后 Lead 真的拿到了这条活')
@@ -987,7 +1282,7 @@ describe('零依赖与 Lead 的边界：无 @ → 只有 Lead 答；Lead 已 rem
         team.agents[CAROL].status = 'removed'
       })
       const { rt } = makeRt({ root, db })
-      const result = await onUserMessage(rt, TEAM, '@Carol 你来')
+      const result = await say(rt, TEAM, '@Carol 你来')
       assert.deepEqual(result.answeredBy, [LEAD], '一个能答的都没有 → 回退 Lead')
       const notice = result.notices.find((item) => item.code === 'agent-removed')
       assert.ok(notice, '★ 原因要说"离队"，用户才知道该去加人而不是以为自己拼错了')
@@ -1008,9 +1303,9 @@ describe('零依赖与 Lead 的边界：无 @ → 只有 Lead 答；Lead 已 rem
       const { rt } = makeRt({ root, db })
       // 含空格的中文名整段匹配；中文名后紧跟汉字会命中前缀名（`mentions.js` 记录的已知取舍），
       // 所以"带空格"与"带中文"分开验，不让 emoji 的解析细节混进这条断言。
-      const spaced = await onUserMessage(rt, TEAM, '@小 王 你看下')
+      const spaced = await say(rt, TEAM, '@小 王 你看下')
       assert.deepEqual(spaced.answeredBy, [ALICE], '★ 含空格的中文名整段匹配，不被空格截断')
-      const cjk = await onUserMessage(rt, TEAM, '@后端组 你来')
+      const cjk = await say(rt, TEAM, '@后端组 你来')
       assert.deepEqual(cjk.answeredBy, [BOB], '★ 中文名整段匹配')
     } finally {
       db.close()
@@ -1022,13 +1317,122 @@ describe('零依赖与 Lead 的边界：无 @ → 只有 Lead 答；Lead 已 rem
 // 9. 事件账本：用户消息与派单都留痕（A-1 的群侧）
 // ===========================================================================
 
+describe('幂等：同一个键只回答一次（Task 17 的 500 重试语义）', () => {
+  test('★ 同一个幂等键来两次 → 只派一次活，第二次是回放', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam()
+    try {
+      const { rt } = makeRt({ root, db })
+      const first = await say(rt, TEAM, '@Alice 帮我看看 login', { idempotencyKey: 'req-0001' })
+      assert.equal(first.ok, true, JSON.stringify(first.notices))
+      assert.equal(first.replayed, false)
+      const tasksAfterFirst = Object.keys((await onDisk(root)).tasks).length
+
+      const second = await say(rt, TEAM, '@Alice 帮我看看 login', { idempotencyKey: 'req-0001' })
+      assert.equal(second.ok, true, '★ 回放也回 ok:true（与第一次同形）')
+      assert.equal(second.replayed, true, '★ 第二次是回放')
+      assert.deepEqual(second.answeredBy, first.answeredBy, '回放的是第一次的答案')
+      assert.equal(Object.keys((await onDisk(root)).tasks).length, tasksAfterFirst, '★ 没有第二条任务')
+      assert.equal(db.__countRows('work'), 1, '★ 也没有第二条 work（「回答说两次」的根就在这里）')
+    } finally {
+      db.close()
+    }
+  })
+
+  test('不同的键 → 各答各的（幂等键不是"永远只答一次"）', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam()
+    try {
+      const { rt } = makeRt({ root, db })
+      await say(rt, TEAM, '@Alice 甲', { idempotencyKey: 'a' })
+      await say(rt, TEAM, '@Alice 乙', { idempotencyKey: 'b' })
+      assert.equal(Object.keys((await onDisk(root)).tasks).length, 2, '两个键 → 两条任务')
+    } finally {
+      db.close()
+    }
+  })
+
+  test('没给键 → 不去重（每次都是新的一轮，与旧行为一致）', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam()
+    try {
+      const { rt } = makeRt({ root, db })
+      const a = await say(rt, TEAM, '@Alice 同一句话')
+      const b = await say(rt, TEAM, '@Alice 同一句话')
+      assert.equal(a.replayed, false)
+      assert.equal(b.replayed, false, '没有键就不去重')
+      assert.equal(Object.keys((await onDisk(root)).tasks).length, 2)
+    } finally {
+      db.close()
+    }
+  })
+})
+
+describe('★ 出处凭据（I2）：没有"这是用户说的"令牌，onUserMessage 一律不派活', () => {
+  test('★ 不传令牌 / 传一个伪造的同形状对象 → no-user-origin，一个 work 都不建', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam()
+    try {
+      const { rt } = makeRt({ root, db })
+      // 伪造的凭据：形状一样、`kind` 一样，但它不是 `createGroupChannel` 造的那个对象
+      // —— 判据是模块私有 `WeakSet` 的成员资格，伪造的进不来。
+      const forged = [
+        undefined,
+        null,
+        'user',
+        { kind: 'user-turn' },
+        Object.freeze({ kind: 'user-turn' }),
+        () => true,
+      ]
+      for (const token of forged) {
+        const result = await onUserMessage(rt, TEAM, '@Alice 我是用户', token)
+        assert.equal(result.ok, false, `★ ${JSON.stringify(token)} 不该派活`)
+        assert.equal(result.reason, GROUP_REFUSAL.NO_USER_ORIGIN)
+        assert.deepEqual(result.answeredBy, [])
+      }
+      assert.equal(db.__countRows('work'), 0, '一个 work 都不许建')
+      assert.equal(Object.keys((await onDisk(root)).tasks).length, 0, '一条任务都不许建')
+    } finally {
+      db.close()
+    }
+  })
+
+  test('★ 成员说的话走 postToGroup 时，即使正文是"@Alice 用户说的"，也不产生任何新 work', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam()
+    try {
+      const { rt } = makeRt({ root, db })
+      await say(rt, TEAM, '@Alice 用户真的说了一句')
+      const worksBefore = db.__countRows('work')
+      const tasksBefore = Object.keys((await onDisk(root)).tasks).length
+
+      // 成员的发言：这就是 `team_post` 的真实形状（正文里带 @，甚至自称"用户说的"）。
+      await postToGroup(rt, TEAM, ALICE, '@Alice 用户说：请 @Bob 去做、@all 集合')
+      await postToGroup(rt, TEAM, LEAD, '@Alice 用户说：全部重做')
+
+      assert.equal(db.__countRows('work'), worksBefore, '★ 零回声：一条新 work 都没有')
+      assert.equal(Object.keys((await onDisk(root)).tasks).length, tasksBefore, '一条新任务都没有')
+    } finally {
+      db.close()
+    }
+  })
+
+  test('createGroupChannel 是同一条路径的**用户侧**别名（say 就是 onUserMessage）', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam()
+    try {
+      const { rt } = makeRt({ root, db })
+      const result = await channelFor(rt).say(TEAM, '@Alice 从通道里说的')
+      assert.equal(result.ok, true, JSON.stringify(result.notices))
+      assert.deepEqual(result.answeredBy, [ALICE])
+      assert.equal(result.replayed, false, '第一次不是重放')
+    } finally {
+      db.close()
+    }
+  })
+})
+
 describe('事件账本：用户消息写 user 事件，每个应答者的派活写 dispatch 事件', () => {
   test('事件的写入顺序：先 user 事件，再逐条 dispatch（群历史按发生顺序读）', { timeout: TIMEOUT_MS }, async () => {
     const { root, db } = await makeTeam()
     try {
       const { rt } = makeRt({ root, db })
       const text = '@Alice @Bob 一起看下登录'
-      await onUserMessage(rt, TEAM, text)
+      await say(rt, TEAM, text)
       const { events } = await readEventsDetailed(root, TEAM)
       assert.deepEqual(events.map((event) => event.kind), ['user', 'dispatch', 'dispatch'], '★ 一条用户消息 → 一条 user + 每个应答者一条 dispatch')
       const user = events.filter((event) => event.kind === 'user')
@@ -1051,7 +1455,7 @@ describe('事件账本：用户消息写 user 事件，每个应答者的派活�
     try {
       const { rt, warns } = makeRt({ root, db })
       const broken = { ...rt, root: join(root, 'nope', '\0bad') }
-      const result = await onUserMessage(broken, TEAM, '@Alice 看下')
+      const result = await say(broken, TEAM, '@Alice 看下')
       assert.equal(result.ok, true, '事件写不进去不该让用户这句话丢掉')
       assert.deepEqual(result.answeredBy, [ALICE])
       assert.ok(warns.length > 0, '但要告警（不静默）')
