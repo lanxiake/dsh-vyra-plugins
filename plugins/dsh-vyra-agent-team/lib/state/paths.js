@@ -26,6 +26,7 @@ import { join } from 'node:path'
 const TEAMS_DIR = 'teams'
 const EVENTS_DIR = 'events'
 const LOCK_FILE = 'state.lock'
+const WORK_DB_FILE = 'work.sqlite'
 
 /**
  * 团队 id 里不允许出现的字符：`/`、`\` 拼进路径会跑出目录，`:` 是 DSH 的
@@ -99,4 +100,12 @@ export function eventsPath(root, teamId) {
  */
 export function lockPath(root) {
   return join(root, LOCK_FILE)
+}
+
+/**
+ * @param {string} root - {@link dataRoot} 的返回值。
+ * @returns {string} `work.sqlite`（协调账本：work / call / wait / inbox，规格 §3.3）。
+ */
+export function workDbPath(root) {
+  return join(root, WORK_DB_FILE)
 }
