@@ -7,8 +7,37 @@
  * 这是防重复派单的第一道锁（规格 §7.2 / [RPT-AT] §5.2 机制①），团队状态锁（Task 4）
  * 负责跨进程的那一道。
  *
+ * ## 同 key 重入 = 死锁，必须报出来
+ *
+ * 排在同一 key 上的任务要等**前一个**结算，所以如果在通道上再排一个自己 —— 内联
+ * `await q.run(key, …)`，或把回调交给别的函数而那个函数又对同一个 key 调用 `run` ——
+ * 内层永远等外层结算，外层永远等内层返回，整个通道静默挂死。规格 §7.3 的回滚步骤
+ * 正是「失败后**重新加锁**」：把它误写进锁内，表现就是「某次派单后这个 Agent 再也不
+ * 动了」，而且没有报错可查。
+ *
+ * 因此 `run` 用 {@link AsyncLocalStorage} 记住「当前异步上下文已持有哪些 key」，同一
+ * key 的重入直接抛 `code: 'lock-reentered'`。用异步上下文而不是「当前有没有在跑」
+ * 的布尔量：两个**并行**的调用（`Promise.all`）拿到的是同一条队尾，它们等的是对方
+ * 前面那个任务，不是对方，必须允许；只有**嵌套**才是死锁。
+ *
  * @module dsh-vyra-agent-team/keyed-queue
  */
+import { AsyncLocalStorage } from 'node:async_hooks'
+
+/**
+ * 同 key 重入的错误码。调用方靠它区分「写错了锁的范围」（不可重试，是 bug）与
+ * 「前一个任务失败」（可重试）。
+ */
+export const LOCK_REENTERED = 'lock-reentered'
+
+/**
+ * 当前异步上下文持有的 key 集合。
+ *
+ * 顺带给出了 `run` 回调的**串行身份**：回调执行期间，`set` 进去的就是它自己，不并入
+ * 外层 —— 于是嵌套的不同 key 是**各自**的通道，内层没有外层叠加的上下文，语义与不加
+ * 这道守卫时一致。
+ */
+const held = new AsyncLocalStorage()
 
 /**
  * 创建一个按 key 串行的队列。
@@ -28,11 +57,21 @@ export function createKeyedQueue() {
    *
    * fn 的结果（或错误）原样传给本次调用的调用方；前一个任务失败也不会让后续任务
    * 卡死，因为通道只依赖 gate 的 resolve。
+   *
+   * 在 fn 内部（同步或异步）再对**同一个 key** 调用 `run` 会抛 `code: 'lock-reentered'`
+   * 而不是挂死：见模块注释。
    * @param key - 串行通道；同一 key 的操作永不并发。
    * @param fn - 要执行的操作，可以是同步函数或返回 promise 的函数。
    * @returns fn 的结果。
+   * @throws fn 在同一个异步上下文里对同一个 key 重入时，且先于入队抛出。
    */
   async function run(key, fn) {
+    if (held.getStore()?.has(key)) {
+      throw Object.assign(
+        new Error(`keyed-queue: key ${JSON.stringify(key)} 在不结算的情况下重入，会死锁；不要在持有该通道时再对它调用 run`),
+        { code: LOCK_REENTERED, key },
+      )
+    }
     const previous = tails.get(key) ?? Promise.resolve()
     let release
     const gate = new Promise((resolve) => { release = resolve })
@@ -40,7 +79,7 @@ export function createKeyedQueue() {
     tails.set(key, tail)
     await previous
     try {
-      return await fn()
+      return await held.run(new Set([key]), fn)
     }
     finally {
       release()

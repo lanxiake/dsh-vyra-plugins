@@ -3,7 +3,7 @@
  *
  * 一个团队 = 一个 JSON 文件：名册（`agents`）与任务表（`tasks`）都在里面，任何一处
  * 变化都整份重写。这份文件是**整个插件的状态真相**：读错一次，调度器就按错的名册
- * 派活；写错一次，用户的任务记录就没了。所以本模块的三条纪律都不是可选项：
+ * 派活；写错一次，用户的任务记录就没了。所以本模块的纪律都不是可选项：
  *
  * ## 1. 写之前必须仍然持有写权（{@link writeTeam}）
  *
@@ -20,15 +20,22 @@
  * 并发写变成「团队被锁死」。正确语义：重读 {@link BROKEN_JSON_RETRIES} 次 ×
  * {@link BROKEN_JSON_RETRY_DELAY_MS}，仍坏才备份 + 抛错（由上层降级为只读）。
  *
- * ## 3. 进程内串行 ≠ 跨进程锁
+ * ## 3. 读-改-写是一个事务，不是一个约定（{@link mutateTeam}）
  *
- * {@link withTeamLock} 是**本进程内**按 `root\0teamId` 串行的 async 队列：它防的是
+ * 「先 `readTeam`、改内存、再 `writeTeam`」如果靠调用方记得套 {@link withTeamLock}，
+ * 二十几个任务里迟早有一个忘掉 —— 而 `writeTeam` 无法分辨手上那份是不是已经过期。
+ * 所以**完整的修改入口只有一个**：{@link mutateTeam} 自己加锁、读、改、写。半套的
+ * `addAgent` / `addTask` 只作为 `__` 前缀的内部接缝导出，给测试与 `mutateTeam` 用。
+ *
+ * ## 4. 进程内串行 ≠ 跨进程锁
+ *
+ * {@link withTeamLock} 是**本进程内**按 `root\0teamId` 串行的异步队列：它防的是
  * 「同一进程里两次并发把同一个团队读-改-写、后写的盖掉先写的」。它**看不见**另一个
  * DSH 窗口 —— 那一道由 `lock.js` 的单写者锁负责，本模块通过 {@link writeTeam} 里的
  * `isHeld` 门禁接入。两者是不同的东西，不能互相替代：没有 `withTeamLock`，一个进程
  * 自己就能踩自己；没有 `isHeld`，两个进程会互相踩。
  *
- * 名字的比较用 `toLowerCase()` 之后全等（{@link addAgent}），**不用**「折叠成驼峰」
+ * 名字的比较用 `toLowerCase()` 之后全等（{@link __isNameTaken}），**不用**「折叠成驼峰」
  * 一类的 key 化处理：那会让 `Alice` 和 `alice` 撞成同一个身份，而用户在群里 `@` 的是
  * 名字，两个名字必须能指向两个人。
  *
@@ -37,7 +44,7 @@
 import { mkdir, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 
-import { MAX_AGENTS_PER_TEAM, TASK_STATUS } from '../constants.js'
+import { AGENT_STATUS, TASK_STATUS } from '../constants.js'
 import { AGENT_ID_PREFIX, isValidId, newAgentId, newTaskId, TASK_ID_PREFIX, TEAM_ID_PREFIX } from '../ids.js'
 import { createKeyedQueue } from '../keyed-queue.js'
 import { backupBroken, readJsonOr, writeFileAtomic } from './atomic.js'
@@ -74,17 +81,28 @@ export const TEAM_PHASES = Object.freeze(['staged', 'running', 'halted'])
 /** 计划审阅状态（规格 §3.2 `planReview`）。 */
 export const PLAN_REVIEW_STATES = Object.freeze(['awaiting_review', 'awaiting_feedback'])
 
-/** 这个模块产出的错误的 `code`，集中在这里，免得调用方比较字符串时拼错。 */
+/**
+ * 这个模块产出/转发的错误码。
+ *
+ * 调用方靠 `code` 分支（不存在 → 提示刷新；坏 JSON / 只读 → 转只读；读不懂的文件 →
+ * 告诉用户），所以它们和 `atomic.js` 的 `broken-json`、`lock.js` 的只有 `ESRCH` 一样，
+ * 是**契约**而不是调试信息。`schema-too-new` 与 `invalid-team` 由 `migrateTeam` 抛，
+ * 这里列出来是为了让「在哪些文件之间流转」只有一处可查。
+ */
 export const TEAM_NOT_FOUND = 'team-not-found'
 export const READ_ONLY = 'read-only'
 export const UNSAFE_ID = 'unsafe-id'
+export const SCHEMA_TOO_NEW = 'schema-too-new'
+export const INVALID_TEAM = 'invalid-team'
+export const ID_MISMATCH = 'id-mismatch'
+
+/**
+ * `listTeams` 的 `skipped[*].reason`：每个值都对应一句能告诉用户的话。
+ */
+export const SKIP_REASONS = Object.freeze(['bad-filename', 'broken-json', SCHEMA_TOO_NEW, INVALID_TEAM])
 
 /**
  * 把错误码写进错误对象。
- *
- * 调用方靠 `code` 分支（不存在 → 报错给用户；坏 JSON → 转只读；只读 → 拒绝写入），
- * 所以这些码和 `atomic.js` 的 `broken-json`、`lock.js` 的只有 `ESRCH` 一样，是**契约**
- * 而不是调试信息。
  *
  * @param {Error} error - 要装饰的错误。
  * @param {string} code - 错误码。
@@ -133,6 +151,12 @@ export function teamLockKey(root, teamId) {
  * `fn` 抛错只影响它自己那次调用；后面的任务照常执行（队列的 promise 通道用的是 gate，
  * 见 `lib/keyed-queue.js`）。
  *
+ * ⚠️ **同 key 重入会死锁，因此被显式拒绝**：在 `fn` 内部（同步或异步）再对同一个 key
+ * 调用 `withTeamLock`，`fn` 永远等不到前一个结算，整个团队静默挂住。规格 §7.3 的回滚
+ * 步骤正是「失败后重新加锁」—— 把它内联进锁内就会踩到这里。现在它会立刻抛
+ * `code: 'lock-reentered'`（`lib/keyed-queue.js`）。并行（不嵌套）地调用同一个 key 是
+ * 正常用法，不受影响。已经持有锁时要做第二次读-改-写，就在同一次回调里做完。
+ *
  * **不要在 `fn` 里 `await` 投递/物化这类几百毫秒的活**（规格 §7.3）：锁住整个团队会
  * 阻塞该团队所有 status 边。锁内只读、判、落盘。
  *
@@ -171,20 +195,21 @@ const MIGRATIONS = Object.freeze([
  *
  * @param {unknown} raw - `JSON.parse` 的结果。
  * @returns {Record<string, unknown>} 迁移后的对象（新对象，不是 `raw` 本身）。
- * @throws `raw` 不是普通对象，或 `schemaVersion` 不合法 / 高于 {@link SCHEMA_VERSION} 时。
+ * @throws `raw` 不是普通对象、`schemaVersion` 不合法（{@link INVALID_TEAM}），
+ *   或版本高于 {@link SCHEMA_VERSION}（{@link SCHEMA_TOO_NEW}）时。
  */
 export function migrateTeam(raw) {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
-    throw withCode(new Error(`团队数据必须是 JSON 对象，收到 ${Array.isArray(raw) ? 'array' : typeof raw}`), 'invalid-team')
+    throw withCode(new Error(`团队数据必须是 JSON 对象，收到 ${Array.isArray(raw) ? 'array' : typeof raw}`), INVALID_TEAM)
   }
   const rawVersion = raw.schemaVersion ?? 0
   if (typeof rawVersion !== 'number' || !Number.isInteger(rawVersion) || rawVersion < 0) {
-    throw withCode(new Error(`团队的 schemaVersion 不合法：${JSON.stringify(raw.schemaVersion)}`), 'invalid-team')
+    throw withCode(new Error(`团队的 schemaVersion 不合法：${JSON.stringify(raw.schemaVersion)}`), INVALID_TEAM)
   }
   if (rawVersion > SCHEMA_VERSION) {
     throw withCode(
       new Error(`团队数据的 schemaVersion 是 ${rawVersion}，高于本插件认识的 ${SCHEMA_VERSION}；请升级插件`),
-      'schema-too-new',
+      SCHEMA_TOO_NEW,
       { schemaVersion: rawVersion },
     )
   }
@@ -199,10 +224,145 @@ export function migrateTeam(raw) {
   return migrated
 }
 
+/** 规格 §3.2 的 Team 顶层字段。缺任何一个，落盘的名册就不再是这份格式。 */
+const TEAM_KEYS = Object.freeze([
+  'schemaVersion',
+  'id',
+  'name',
+  'createdAt',
+  'workspaceId',
+  'leadId',
+  'mode',
+  'phase',
+  'planReview',
+  'agents',
+  'tasks',
+  'halted',
+  'haltReason',
+])
+
+/** 规格 §3.2 的 `agents[*]` 字段。 */
+const AGENT_KEYS = Object.freeze([
+  'id',
+  'name',
+  'role',
+  'isLead',
+  'persona',
+  'model',
+  'reasoningEffort',
+  'capabilities',
+  'denyTools',
+  'skills',
+  'status',
+  'stopping',
+  'spawnError',
+  'sessionId',
+  'segments',
+  'runtimeSetup',
+  'createdAt',
+])
+
+/** 规格 §3.2 的 `tasks[*]` 字段。 */
+const TASK_KEYS = Object.freeze([
+  'id',
+  'parentTaskId',
+  'subject',
+  'description',
+  'status',
+  'assignee',
+  'dependencies',
+  'attempt',
+  'attemptId',
+  'handoffId',
+  'reassigning',
+  'result',
+  'failure',
+  'createdAt',
+  'updatedAt',
+])
+
+/** `typeof` 能分辨的标量类型检查；`null` 单独处理（`typeof null === 'object'`）。 */
+const isScalar = (value, type) => typeof value === type
+const isStringOrNull = (value) => value === null || typeof value === 'string'
+const isArrayOfStrings = (value) => Array.isArray(value) && value.every((item) => typeof item === 'string')
+
+/**
+ * 收集一个对象缺失的 key。
+ * @param {Record<string, unknown>} value - 待检查的对象。
+ * @param {ReadonlyArray<string>} keys - 必需字段。
+ * @returns {string[]} 缺的字段名。
+ */
+const missingKeys = (value, keys) => keys.filter((key) => !Object.hasOwn(value, key))
+
+/**
+ * 校验一份团队数据的形状，不合格抛 {@link INVALID_TEAM}。
+ *
+ * **为什么必须有**：`writeTeam` 是唯一写点，而 `JSON.stringify` 会把缺的字段直接省略。
+ * 一次 `writeTeam(root, id, {})` 原本会「成功」写出一份只剩几个字段的文件，下一次
+ * `readTeam` 拿到的 Team 里 `halted` 从 `false` 变成 `undefined` —— 之后所有
+ * `if (team.halted)` 都判错，而错误会一路沉默到调度器。文件格式是插件自己的契约，
+ * 在这里挡住比在二十个下游里追查便宜得多。
+ *
+ * 校验的是**规格 §3.2 的必需字段与类型**，不做额外语义检查（例如状态机、leadId 是否
+ * 在名册里）—— 那些属于各自模块。未知的额外字段允许存在：更旧的插件读到更新的文件时
+ * 不该因为多一个字段就写不回去。
+ *
+ * 导出的原因是它是 `writeTeam` 的守卫，而测试要能直接断言它拦住了什么。
+ *
+ * @param {unknown} team - 待校验的团队。
+ * @returns {Record<string, unknown>} 同一个对象（链式用）。
+ * @throws `code: 'invalid-team'`，`reason` 形如 `agents[a_1]: 缺 status`。
+ */
+export function assertTeamShape(team) {
+  const fail = (reason) => {
+    throw withCode(new Error(`团队数据形状不合法：${reason}`), INVALID_TEAM, { reason })
+  }
+  if (team === null || typeof team !== 'object' || Array.isArray(team)) fail('不是对象')
+  const missing = missingKeys(team, TEAM_KEYS)
+  if (missing.length > 0) fail(`缺字段 ${missing.join(', ')}`)
+
+  if (!isStringOrNull(team.id) || team.id === null) fail('id 必须是字符串')
+  if (!isScalar(team.name, 'string')) fail('name 必须是字符串')
+  if (!isScalar(team.createdAt, 'number')) fail('createdAt 必须是数字')
+  if (!isScalar(team.leadId, 'string')) fail('leadId 必须是字符串')
+  if (!isScalar(team.workspaceId, 'string')) fail('workspaceId 必须是字符串')
+  if (!TEAM_MODES.includes(team.mode)) fail(`mode 必须是 ${TEAM_MODES.join('/')}`)
+  if (!TEAM_PHASES.includes(team.phase)) fail(`phase 必须是 ${TEAM_PHASES.join('/')}`)
+  if (team.planReview !== null && !PLAN_REVIEW_STATES.includes(team.planReview)) fail('planReview 取值不合法')
+  if (!isScalar(team.halted, 'boolean')) fail('halted 必须是布尔')
+  if (!isStringOrNull(team.haltReason)) fail('haltReason 必须是字符串或 null')
+
+  for (const [table, keys] of [['agents', AGENT_KEYS], ['tasks', TASK_KEYS]]) {
+    const entries = team[table]
+    if (entries === null || typeof entries !== 'object' || Array.isArray(entries)) fail(`${table} 必须是对象`)
+    for (const [key, record] of Object.entries(entries)) {
+      if (record === null || typeof record !== 'object' || Array.isArray(record)) fail(`${table}[${key}] 不是对象`)
+      const absent = missingKeys(record, keys)
+      if (absent.length > 0) fail(`${table}[${key}]: 缺 ${absent.join(', ')}`)
+      if (record.id !== key) fail(`${table}[${key}].id 是 ${JSON.stringify(record.id)}，与键名不一致`)
+    }
+  }
+  for (const [key, record] of Object.entries(team.agents)) {
+    if (!isScalar(record.name, 'string')) fail(`agents[${key}].name 必须是字符串`)
+    if (!AGENT_STATUS.includes(record.status)) fail(`agents[${key}].status 取值不合法`)
+    if (!isScalar(record.stopping, 'boolean')) fail(`agents[${key}].stopping 必须是布尔`)
+    if (!isStringOrNull(record.sessionId)) fail(`agents[${key}].sessionId 必须是字符串或 null`)
+    if (!isArrayOfStrings(record.capabilities)) fail(`agents[${key}].capabilities 必须是字符串数组`)
+  }
+  for (const [key, record] of Object.entries(team.tasks)) {
+    if (!TASK_STATUS.includes(record.status)) fail(`tasks[${key}].status 取值不合法`)
+    if (!isScalar(record.attempt, 'number')) fail(`tasks[${key}].attempt 必须是数字`)
+    if (!isStringOrNull(record.attemptId)) fail(`tasks[${key}].attemptId 必须是字符串或 null`)
+    if (!isScalar(record.reassigning, 'boolean')) fail(`tasks[${key}].reassigning 必须是布尔`)
+    if (!isArrayOfStrings(record.dependencies)) fail(`tasks[${key}].dependencies 必须是字符串数组`)
+  }
+  return team
+}
+
 /**
  * 一个新的空团队（规格 §3.2 的全部字段，缺一不可）。
  *
- * 名册与任务表都是**空对象**，lead 由调用方随后用 {@link addAgent} 加入 —— 这样
+ * 名册与任务表都是**空对象**，lead 由调用方随后用 {@link __addAgent} 加入 —— 这样
  * 「leadId 指向一个不存在的 Agent」不可能从构造函数里产生。
  *
  * @param {object} init - 团队的身份。
@@ -314,13 +474,14 @@ export function newTask(init) {
 /**
  * 读一个团队并迁移到当前版本。
  *
- * 三种结局泾渭分明，因为它们对应三种完全不同的用户可见行为：
+ * 几种结局泾渭分明，因为它们对应完全不同的用户可见行为：
  *
  * | 情况 | 结果 |
  * |---|---|
  * | 文件不存在 | 抛 `code: 'team-not-found'`（列表里可能还留着它，说明被手工删了） |
  * | 读得到、能解析 | 返回迁移后的团队 |
  * | 一直读到坏 JSON | 备份成 `.broken-<ts>`，抛 `code: 'broken-json'`（上层转只读） |
+ * | 版本高于本插件 | 抛 `code: 'schema-too-new'`（上层提示升级插件） |
  *
  * 坏 JSON 先**重读**：见模块注释纪律 2。重读之间退避
  * {@link BROKEN_JSON_RETRY_DELAY_MS}；只有全部重读都失败才备份与抛错。备份走
@@ -362,15 +523,19 @@ export async function readTeam(root, teamId, options = {}) {
 }
 
 /**
- * 写一个团队；写之前必须仍然持有写权。
+ * 写一个团队；写之前必须仍然持有写权，且形状必须完整。
  *
  * 唯一的写点，也是唯一的门禁：`isHeld(root)` 为假就抛 `code: 'read-only'`。这道门
  * 是**必须**的 —— `acquire()` 只是一个快照，本次运行开始时抢到过写权，不代表现在还是
  * 写者（另一个窗口可能接管了）。只读窗口若仍落盘，两个窗口就会互相覆盖用户的任务。
  *
+ * 落盘前跑 {@link assertTeamShape}：缺字段的对象会抛 `invalid-team`，而不是写出一份
+ * 「看起来成功、下一次读到就少了几个字段」的文件。
+ *
  * 传入的 `team` 不会被就地修改：`migrateTeam` 与 `JSON.stringify` 都作用在拷贝上。
- * 落盘时补 `schemaVersion`，并拒绝任何缺 `id` 的对象 —— 写一个没有 id 的名册，
- * 下次 `readTeam` 也无从判断它是谁。
+ *
+ * 直接调用它是「整份替换」，不会读回来合并。要在现有名册上改东西请用
+ * {@link mutateTeam}（它负责加锁与读-改-写）。
  *
  * @param {string} root - 数据根目录。
  * @param {string} teamId - 团队 id（与 `team.id` 不一致时抛错）。
@@ -378,15 +543,13 @@ export async function readTeam(root, teamId, options = {}) {
  * @returns {Promise<void>} 落盘完成。
  */
 export async function writeTeam(root, teamId, team) {
-  if (team === null || typeof team !== 'object' || Array.isArray(team)) {
-    throw withCode(new TypeError('writeTeam 的 team 必须是对象'), 'invalid-team')
-  }
-  if (team.id !== undefined && team.id !== teamId) {
-    throw withCode(new Error(`团队 id 不一致：参数是 ${JSON.stringify(teamId)}，数据里是 ${JSON.stringify(team.id)}`), 'id-mismatch')
+  if (team !== null && typeof team === 'object' && team.id !== undefined && team.id !== teamId) {
+    throw withCode(new Error(`团队 id 不一致：参数是 ${JSON.stringify(teamId)}，数据里是 ${JSON.stringify(team.id)}`), ID_MISMATCH)
   }
   if (!isValidId(teamId, TEAM_ID_PREFIX)) {
     throw withCode(new TypeError(`团队 id 形状不合法：${JSON.stringify(teamId)}`), UNSAFE_ID)
   }
+  assertTeamShape(team)
   const path = teamPath(root, teamId)
 
   const held = await isHeld(root)
@@ -398,7 +561,7 @@ export async function writeTeam(root, teamId, team) {
     )
   }
 
-  const payload = { ...migrateTeam(team), id: teamId, name: team.name }
+  const payload = { ...migrateTeam(team), id: teamId }
   // 父目录只在真的要写的时候建：`teams/` 不存在时上面的 `isHeld` 已经决定了结果，
   // 不该由一次失败的写留下一串空目录。
   await mkdir(join(path, '..'), { recursive: true })
@@ -406,18 +569,59 @@ export async function writeTeam(root, teamId, team) {
 }
 
 /**
+ * 在一个团队上执行一次**完整**的读-改-写事务。
+ *
+ * 这是修改团队的唯一入口（`addAgent` / `addTask` 这类半套 API 只作为 `__` 内部接缝
+ * 存在）。它替调用方做三件容易忘的事：
+ *
+ * 1. `withTeamLock(teamLockKey(root, teamId))` —— 进程内同一团队的修改不并发；
+ * 2. `readTeam` —— 每次都从磁盘读最新的名册，不信任任何手上缓存的那份；
+ * 3. `writeTeam` —— 落盘，写权门禁与形状校验都在里面。
+ *
+ * `fn(team)` 就地修改传入的团队对象；它的返回值原样作为 `mutateTeam` 的返回值。任何
+ * 一步抛错都原样上抛，且**不会落盘**（文件保持调用前的样子）。
+ *
+ * ⚠️ `fn` 里不要 `await` 投递/物化（规格 §7.3），也不要再对同一个 key 调
+ * {@link withTeamLock}（会抛 `lock-reentered`）。要读第二个团队，就在 `fn` 之外用
+ * `readTeam` 读出来再传进去。
+ *
+ * @template T
+ * @param {string} root - 数据根目录。
+ * @param {string} teamId - 团队 id。
+ * @param {(team: Record<string, unknown>) => T | Promise<T>} fn - 修改逻辑。
+ * @returns {Promise<T>} `fn` 的返回值。
+ */
+export async function mutateTeam(root, teamId, fn) {
+  return withTeamLock(teamLockKey(root, teamId), async () => {
+    const team = await readTeam(root, teamId)
+    const result = await fn(team)
+    await writeTeam(root, teamId, team)
+    return result
+  })
+}
+
+/**
  * 列出数据目录下的全部团队摘要，按创建时间升序。
  *
- * 摘要只够画一个团队列表；要名册/任务就 {@link readTeam}。单个文件读不出来**不影响
- * 其余团队** —— 它被跳过并计数：一个坏文件不该让整个列表消失，而「静默跳过」会让用户
- * 以为团队丢了，所以数量由调用方决定怎么展示。
+ * 摘要只够画一个团队列表；要名册/任务就 {@link readTeam}。
  *
- * 解析失败**不**在这里备份或抛错（只读浏览不该产生副作用），也不做重读退避：列表是
- * 背景操作，用户随时可以再刷一次。
+ * **读不懂的文件不会让团队凭空消失**（评审 Critical）：每个读不出来的文件都进
+ * `skipped`，并带上 `reason`；其中 `schema-too-new`（插件被降级后读到更高版本写的
+ * 文件）的团队**仍然出现在 `teams` 里**，标 `readOnly: true`、`reason: 'schema-too-new'`
+ * —— 用户看得见「这里有 N 个团队，但要用新版本插件」而不是一面空白面板。
+ *
+ * `teams` 里每条的 `readOnly` / `reason`：能正常读的是 `false` / `null`。`name` 与
+ * `createdAt` 直接取自原始 JSON，任何版本的团队文件都读得出来。
+ *
+ * 解析失败**不**在这里备份或抛错（只读浏览不该有副作用），也不做重读退避：列表是
+ * 背景操作，用户随时可以再刷一次 —— 但**每一次失败都在 `skipped` 里可见**。
  *
  * @param {string} root - 数据根目录。
- * @returns {Promise<Array<{ id: string, name: string, createdAt: number | null, phase: string | null }>>}
- *   团队摘要；目录不存在时是空数组。
+ * @returns {Promise<{
+ *   teams: Array<{ id: string, name: string, createdAt: number | null, phase: string | null, readOnly: boolean, reason: string | null }>,
+ *   skipped: Array<{ id: string, reason: string }>
+ * }>}
+ *   目录不存在时 `{ teams: [], skipped: [] }`。
  */
 export async function listTeams(root) {
   const dir = join(root, 'teams')
@@ -425,37 +629,48 @@ export async function listTeams(root) {
   try {
     names = await readdir(dir)
   } catch (error) {
-    if (error?.code === 'ENOENT') return []
+    if (error?.code === 'ENOENT') return { teams: [], skipped: [] }
     throw error
   }
-  const summaries = []
+  const teams = []
+  const skipped = []
   for (const name of names) {
     if (!name.endsWith('.json')) continue
     const teamId = name.slice(0, -'.json'.length)
     // 只认能作为团队 id 的文件名：`teams/` 里可能有人手工放了别的东西。
-    if (!isValidId(teamId, TEAM_ID_PREFIX)) continue
+    if (!isValidId(teamId, TEAM_ID_PREFIX)) {
+      skipped.push({ id: teamId, reason: 'bad-filename' })
+      continue
+    }
     let raw
     try {
       raw = await readJsonOr(teamPath(root, teamId), undefined)
     } catch {
+      // `readJsonOr` 只有「存在但解析不了」会抛；其它 I/O 错误（权限、编码）同样让
+      // 这个团队此刻不可读，一并记成 broken-json 而不是吞掉。
+      skipped.push({ id: teamId, reason: 'broken-json' })
       continue
     }
     if (raw === undefined) continue
-    let team
-    try {
-      team = migrateTeam(raw)
-    } catch {
-      continue
-    }
-    summaries.push({
+    const summary = {
       id: teamId,
-      name: typeof team.name === 'string' ? team.name : '',
-      createdAt: typeof team.createdAt === 'number' ? team.createdAt : null,
-      phase: typeof team.phase === 'string' ? team.phase : null,
-    })
+      name: typeof raw?.name === 'string' ? raw.name : '',
+      createdAt: typeof raw?.createdAt === 'number' ? raw.createdAt : null,
+      phase: typeof raw?.phase === 'string' ? raw.phase : null,
+    }
+    try {
+      const team = migrateTeam(raw)
+      teams.push({ ...summary, phase: typeof team.phase === 'string' ? team.phase : null, readOnly: false, reason: null })
+    } catch (error) {
+      const reason = error?.code === SCHEMA_TOO_NEW ? SCHEMA_TOO_NEW : INVALID_TEAM
+      // 更高版本写的团队是一个**可识别的**团队：留在列表里，标只读。
+      if (reason === SCHEMA_TOO_NEW) teams.push({ ...summary, readOnly: true, reason })
+      skipped.push({ id: teamId, reason })
+    }
   }
-  summaries.sort((left, right) => (left.createdAt ?? 0) - (right.createdAt ?? 0) || left.id.localeCompare(right.id))
-  return summaries
+  teams.sort((left, right) => (left.createdAt ?? 0) - (right.createdAt ?? 0) || left.id.localeCompare(right.id))
+  skipped.sort((left, right) => left.id.localeCompare(right.id))
+  return { teams, skipped }
 }
 
 /**
@@ -468,15 +683,15 @@ export async function listTeams(root) {
  * 已离队（`status === 'removed'`）的 Agent 不占名字：它不再出现在群里，用户加一个
  * 同名的新人是合理操作。
  *
- * 导出的原因是它同时是 {@link addAgent} 的判据与 UI 预校验要用的同一个函数；测试断言的
- * 是它的返回值，**不在测试里重抄一遍比较逻辑**。
+ * 导出成 `__` 前缀的接缝：它是 {@link __addAgent} 的判据，测试断言的是**它的返回值**，
+ * 不在测试里重抄一遍比较逻辑。要改团队请走 {@link mutateTeam}。
  *
  * @param {Record<string, unknown>} team - 团队。
  * @param {string} name - 待检查的名字。
  * @param {string} [exceptId] - 排除的 Agent id（改名时把自己排除掉）。
  * @returns {boolean} 已被占用时 true。
  */
-export function isNameTaken(team, name, exceptId) {
+export function __isNameTaken(team, name, exceptId) {
   if (typeof name !== 'string' || name.trim() === '') return false
   const wanted = name.toLowerCase()
   for (const agent of Object.values(team.agents ?? {})) {
@@ -489,43 +704,44 @@ export function isNameTaken(team, name, exceptId) {
 }
 
 /**
- * 往名册里加一个 Agent；重名与超员都返回**结果对象**而不是抛错。
+ * 往名册里加一个 Agent；重名等业务拒绝返回**结果对象**而不是抛错。
  *
  * 返回 `{ ok: false, reason }` 而不是抛异常，是因为调用方是需要把结果告诉模型的工具
  * （「这个名字已经有人用了，换一个」），那是一次正常的业务拒绝，不是一个故障。
- * `reason` 的取值：
  *
  * | reason | 含义 |
  * |---|---|
  * | `name-taken` | 名字已被占用（**大小写不敏感**） |
- * | `team-full` | 名册已到 {@link MAX_AGENTS_PER_TEAM} |
  * | `invalid-name` | 名字为空或不是字符串 |
  * | `invalid-id` | 给的 id 形状不对，或该 id 已在名册里 |
  *
- * 成功时 `agent` 是**已经加好**的那条记录（与 `team.agents[id]` 是同一个对象）。本函数
- * 只改内存里的 `team`，落盘仍由 {@link writeTeam} 负责 —— 于是「先判重名、再落盘」
- * 这两步能被 {@link withTeamLock} 圈在一起。
+ * **不检查人数上限**：规格 §17 Q7 未裁定团队规模，`constants.js` 的
+ * `MAX_AGENTS_PER_TEAM` 只是一个预留值（P0 不强制）。在没有依据时拒绝第 13 个人，用户
+ * 看到的是插件的 bug 而不是一条规则。
+ *
+ * 只改内存里的 `team` —— 调用方必须用 {@link mutateTeam} 把它圈进事务里。
+ * 导出成 `__` 前缀是为了表达这一点：它不是「加一个人」这个业务动作，而是事务内部的
+ * 一步。
  *
  * @param {Record<string, unknown>} team - 团队（会被就地修改）。
  * @param {object} spec - 成员定义，见 {@link newAgent}；`id` 省略时自动生成。
  * @returns {{ ok: true, agent: Record<string, unknown> } | { ok: false, reason: string }}
  */
-export function addAgent(team, spec) {
+export function __addAgent(team, spec) {
   const name = spec?.name
   if (typeof name !== 'string' || name.trim() === '') return { ok: false, reason: 'invalid-name' }
   const id = spec.id ?? newAgentId()
   if (!isValidId(id, AGENT_ID_PREFIX)) return { ok: false, reason: 'invalid-id' }
   team.agents ??= {}
   if (team.agents[id] !== undefined) return { ok: false, reason: 'invalid-id' }
-  if (isNameTaken(team, name)) return { ok: false, reason: 'name-taken' }
-  if (Object.keys(team.agents).length >= MAX_AGENTS_PER_TEAM) return { ok: false, reason: 'team-full' }
+  if (__isNameTaken(team, name)) return { ok: false, reason: 'name-taken' }
   const agent = newAgent({ ...spec, id, name })
   team.agents[id] = agent
   return { ok: true, agent }
 }
 
 /**
- * 往任务表里加一个任务；与 {@link addAgent} 同一套「结果对象」约定。
+ * 往任务表里加一个任务；与 {@link __addAgent} 同一套「结果对象」约定。
  *
  * 依赖必须指向**已存在**的任务：一个指向未知 id 的依赖永远不是 `completed`，该任务
  * 就永远 `blocked`（规格 §6.2 的视觉派生），而且用户看不出为什么。
@@ -535,14 +751,13 @@ export function addAgent(team, spec) {
  * | `invalid-id` | 给的 id 形状不对，或已在任务表里 |
  * | `unknown-dependency` | `dependencies` 里有任务表里没有的 id |
  *
- * 任务状态用 {@link TASK_STATUS} 校验新记录的形状（它是常量表的唯一消费者）；越界写作
- * 由调度器的状态机负责，本模块不越俎代庖。
+ * 只改内存里的 `team` —— 调用方必须用 {@link mutateTeam} 把它圈进事务里。
  *
  * @param {Record<string, unknown>} team - 团队（会被就地修改）。
  * @param {object} spec - 任务定义，见 {@link newTask}；`id` 省略时自动生成。
  * @returns {{ ok: true, task: Record<string, unknown> } | { ok: false, reason: string }}
  */
-export function addTask(team, spec) {
+export function __addTask(team, spec) {
   const id = spec?.id ?? newTaskId()
   if (!isValidId(id, TASK_ID_PREFIX)) return { ok: false, reason: 'invalid-id' }
   team.tasks ??= {}
@@ -551,8 +766,6 @@ export function addTask(team, spec) {
   if (dependencies.some((dependency) => team.tasks[dependency] === undefined)) {
     return { ok: false, reason: 'unknown-dependency' }
   }
-  const task = newTask({ ...spec, id })
-  if (!TASK_STATUS.includes(task.status)) return { ok: false, reason: 'invalid-status' }
-  team.tasks[id] = task
-  return { ok: true, task }
+  team.tasks[id] = newTask({ ...spec, id })
+  return { ok: true, task: team.tasks[id] }
 }

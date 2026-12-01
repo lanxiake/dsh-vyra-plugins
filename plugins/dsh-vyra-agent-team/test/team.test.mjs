@@ -1,13 +1,16 @@
 /**
- * 团队名册（`lib/state/team.js`）的行为测试。
+ * 团队名册（`lib/state/team.js`）与按 key 串行的队列（`lib/keyed-queue.js`）的行为测试。
  *
  * 三条从 Task 3 评审带入的硬约束各有专门用例，且每条都能被一条具体的实现退化弄红：
  *
  * 1. **每个写点先查 `isHeld`** → 「没有写权时 `writeTeam` 拒绝且不落盘」。
  * 2. **`broken-json` 先重读 3 次 × 20ms，仍坏才备份 + 抛错** → 「前两次坏、第三次好」
- *    与「一直坏才备份」两条。
+ *    与「一直坏才备份」两条（接缝版 + 真实定时器版）。
  * 3. **`isHeld` 的 pid 默认值是 `process.pid`** → 这里不重测 `lock.js`（它有自己的
  *    用例），只断言 `team.js` 的写法在「锁被别人持有」时有正确的对外表现。
+ *
+ * 评审后的三条重点用例：`listTeams` 不吞 `schema-too-new`、`writeTeam` 的形状校验、
+ * 同 key 重入被拒绝而不是挂死。
  *
  * 所有文件都落在各自的临时目录里，不碰 `~/.dsh/agent-team`。
  */
@@ -17,18 +20,20 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promis
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 
-import { MAX_AGENTS_PER_TEAM } from '../lib/constants.js'
 import { AGENT_ID_PREFIX, isValidId, TEAM_ID_PREFIX } from '../lib/ids.js'
+import { createKeyedQueue, LOCK_REENTERED } from '../lib/keyed-queue.js'
 import { acquire } from '../lib/state/lock.js'
 import { teamPath } from '../lib/state/paths.js'
 import {
   BROKEN_JSON_RETRY_DELAY_MS,
-  addAgent,
-  addTask,
+  __addAgent,
+  __addTask,
+  __isNameTaken,
+  assertTeamShape,
   emptyTeam,
-  isNameTaken,
   listTeams,
   migrateTeam,
+  mutateTeam,
   newAgent,
   newTask,
   readTeam,
@@ -80,11 +85,18 @@ async function writableRoot() {
   return root
 }
 
+/** 一个**活着**且不是本进程的 pid。 */
+function heldByAnotherLivePid() {
+  const candidate = process.ppid
+  if (typeof candidate === 'number' && candidate > 0 && candidate !== process.pid) return candidate
+  return deadPid() + 1 // 走不到这里：测试进程总有父进程
+}
+
 /** 一个全新的空团队，带一个 lead。`createdAt` 固定，便于断言「+N 次」这类计数。 */
 const BASE_AGENT_CREATED_AT = 1_733_011_200_000
 function teamWithLead() {
   const team = emptyTeam({ id: TEAM, name: '重构前端', leadId: LEAD, workspaceId: 'ws_x', createdAt: 1_733_011_200_000 })
-  const added = addAgent(team, { id: LEAD, name: 'Lead', role: '队长', isLead: true, createdAt: BASE_AGENT_CREATED_AT })
+  const added = __addAgent(team, { id: LEAD, name: 'Lead', role: '队长', isLead: true, createdAt: BASE_AGENT_CREATED_AT })
   assert.equal(added.ok, true)
   return team
 }
@@ -149,10 +161,8 @@ test('newAgent / newTask 的字段名与规格 §3.2 逐字一致（attemptId、
   assert.equal(agent.status, 'idle')
 
   // 规格 §3.2 的 runtimeSetup 形状是 { personaHash, capabilityIds }。
-  const setup = { personaHash: 'h1', capabilityIds: ['files'] }
-  const withSetup = newAgent({ id: MEMBER, name: 'Alice', runtimeSetup: undefined })
-  withSetup.runtimeSetup = setup
-  assert.deepEqual(Object.keys(withSetup.runtimeSetup).sort(), ['capabilityIds', 'personaHash'])
+  agent.runtimeSetup = { personaHash: 'h1', capabilityIds: ['files'] }
+  assert.deepEqual(Object.keys(agent.runtimeSetup).sort(), ['capabilityIds', 'personaHash'])
 
   const task = newTask({ id: 'k_00000001' })
   assert.deepEqual(Object.keys(task).sort(), [
@@ -186,10 +196,8 @@ test('newAgent / newTask 的字段名与规格 §3.2 逐字一致（attemptId、
 test('空团队往返：写进去什么，读出来就是什么（含全部嵌套字段）', async () => {
   const root = await writableRoot()
   const team = teamWithLead()
-  const added = addTask(team, { id: 'k_00000001', subject: '把 auth 模块拆出来', dependencies: [] })
-  assert.equal(added.ok, true)
-  const withSetup = addAgent(team, { id: MEMBER, name: 'Alice' })
-  assert.equal(withSetup.ok, true)
+  assert.equal(__addTask(team, { id: 'k_00000001', subject: '把 auth 模块拆出来', dependencies: [] }).ok, true)
+  assert.equal(__addAgent(team, { id: MEMBER, name: 'Alice' }).ok, true)
   team.agents[MEMBER].runtimeSetup = { personaHash: 'h1', capabilityIds: ['files'] }
   team.tasks.k_00000001.attemptId = 'att_00000001'
   team.tasks.k_00000001.attempt = 3
@@ -220,6 +228,54 @@ test('writeTeam 拒绝与参数不一致的团队 id', async () => {
 })
 
 // ---------------------------------------------------------------------------
+// 评审 Important #2：writeTeam 形状校验
+// ---------------------------------------------------------------------------
+
+test('writeTeam 拒绝形状不完整的团队（不再写出一份缺字段的名册）', async () => {
+  const root = await writableRoot()
+  await assert.rejects(writeTeam(root, TEAM, {}), (error) => error.code === 'invalid-team')
+  // 少了 halted / agents：以前会被「成功」写出，读回来 halted 从 false 变 undefined。
+  const partial = { ...teamWithLead() }
+  delete partial.halted
+  delete partial.agents
+  await assert.rejects(writeTeam(root, TEAM, partial), (error) => error.code === 'invalid-team' && /halted/.test(error.reason))
+  await assert.rejects(readFile(teamPath(root, TEAM), 'utf8'), (error) => error.code === 'ENOENT', '被拒绝的写不能落盘')
+})
+
+test('assertTeamShape：拦缺字段、错类型、污点记录、脏 status，放行合法数据', () => {
+  assert.equal(subtest(() => assertTeamShape(teamWithLead())), 'ok', '合法团队应通过')
+
+  const cases = [
+    ['不是对象', null],
+    ['agents 缺失', (() => { const t = teamWithLead(); delete t.agents; return t })()],
+    ['halted 不是布尔', { ...teamWithLead(), halted: 'no' }],
+    ['phase 取值不合法', { ...teamWithLead(), phase: 'bogus' }],
+    ['agent 缺 status', (() => { const t = teamWithLead(); delete t.agents[LEAD].status; return t })()],
+    ['agent.status 取值不合法', (() => { const t = teamWithLead(); t.agents[LEAD].status = 'sleeping'; return t })()],
+    ['agent.id 与键名不一致', (() => { const t = teamWithLead(); t.agents[LEAD].id = 'a_000000ff'; return t })()],
+    ['task 缺 attemptId', (() => {
+      const t = teamWithLead()
+      __addTask(t, { id: 'k_00000001' })
+      delete t.tasks.k_00000001.attemptId
+      return t
+    })()],
+  ]
+  for (const [label, value] of cases) {
+    assert.throws(() => assertTeamShape(value), (error) => error.code === 'invalid-team', `应拒绝：${label}`)
+  }
+})
+
+/** 把「通过 / 抛错码」折成一个字符串，便于在表驱动用例里断言。 */
+function subtest(run) {
+  try {
+    run()
+    return 'ok'
+  } catch (error) {
+    return error.code
+  }
+}
+
+// ---------------------------------------------------------------------------
 // 硬约束 1：每个写点先查 isHeld
 // ---------------------------------------------------------------------------
 
@@ -245,13 +301,6 @@ test('已落盘的团队在失去写权后仍可读、但不可写（只读不�
   await assert.rejects(writeTeam(root, TEAM, { ...teamWithLead(), name: '改过' }), (error) => error.code === 'read-only')
   assert.equal(sha256(await readFile(teamPath(root, TEAM), 'utf8')), before, '被拒绝的写不能改动文件')
 })
-
-/** 一个**活着**且不是本进程的 pid：`process.ppid` 存在时最合要求。 */
-function heldByAnotherLivePid() {
-  const candidate = process.ppid
-  if (typeof candidate === 'number' && candidate > 0 && candidate !== process.pid) return candidate
-  return deadPid() + 1 // 走不到这里：测试进程总有父进程
-}
 
 // ---------------------------------------------------------------------------
 // 硬约束 2：broken-json 先重读 3 次 × 20ms
@@ -281,15 +330,16 @@ test('读到 broken-json 时重读：前两次坏、第三次好 → 直接拿�
   assert.deepEqual(names.filter((name) => name.includes('.broken-')), [], '恢复成功就不该留下备份')
 })
 
-test('前两次坏、第三次好：用真实退避也成立（不靠接缝的假等待）', async () => {
+test('前两次坏、第三次好：用真实退避也成立（修好文件推迟到第 3 次退避之后）', async () => {
   const root = await writableRoot()
   const path = teamPath(root, TEAM)
   const good = JSON.stringify(teamWithLead(), null, 2)
   await writeFile(path, good.slice(0, 10))
-  // 15ms 之后写完整文件：第 1 次重读（20ms 后）拿到的已是完整的，但那之前是坏的。
-  // 关键断言是「没有接缝时 readTeam 也能自己恢复」，即真实等待真的发生过。
+
+  // 3 次退避共 60ms；把修复推到 55ms ≈ 2.75 × 20ms，只有「重读 3 次」的实现能读到好
+  // 文件 —— 若实现退化成「只重试 1 次」，它在 20ms 时就已放弃并抛错。
   const healing = (async () => {
-    await new Promise((resolve) => { setTimeout(resolve, BROKEN_JSON_RETRY_DELAY_MS * 0.75) })
+    await new Promise((resolve) => { setTimeout(resolve, BROKEN_JSON_RETRY_DELAY_MS * 2.75) })
     await writeFile(path, good)
   })()
   const back = await readTeam(root, TEAM)
@@ -374,6 +424,103 @@ test('withTeamLock 里抛错不影响队列后续任务', async () => {
   assert.equal(await withTeamLock(key, async () => 'ok'), 'ok')
 })
 
+test('同 key 重入抛 lock-reentered，而不是静默挂死（评审 Minor #5）', async () => {
+  const root = await writableRoot()
+  const key = teamLockKey(root, TEAM)
+
+  // 同步内联重入。
+  await assert.rejects(
+    withTeamLock(key, () => withTeamLock(key, async () => 'inner')),
+    (error) => error.code === LOCK_REENTERED,
+  )
+  // 隔着 await 的嵌套重入（规格 §7.3 的回滚步骤被误写进锁内就是这个形状）。
+  await assert.rejects(
+    withTeamLock(key, async () => {
+      await new Promise((resolve) => { setTimeout(resolve, 1) })
+      return withTeamLock(key, async () => 'inner')
+    }),
+    (error) => error.code === LOCK_REENTERED,
+  )
+  // 被拒绝之后通道仍然可用。
+  assert.equal(await withTeamLock(key, async () => 'after'), 'after')
+})
+
+test('createKeyedQueue：并行同 key 允许、嵌套不同 key 允许（重入守卫不误伤）', async () => {
+  const q = createKeyedQueue()
+  const order = []
+  // 并行（不是嵌套）地排同一个 key：这是正常用法，必须全部完成。
+  await Promise.all(['a', 'b', 'c'].map((tag) => q.run('k', async () => {
+    await new Promise((resolve) => { setTimeout(resolve, 2) })
+    order.push(tag)
+  })))
+  assert.deepEqual(order, ['a', 'b', 'c'])
+
+  // 嵌套不同 key：各自通道，互不干扰。
+  const nested = await q.run('outer', async () => q.run('inner', async () => 'inner-done'))
+  assert.equal(nested, 'inner-done')
+  assert.equal(q.size(), 0)
+})
+
+// ---------------------------------------------------------------------------
+// mutateTeam：完整事务（评审 Important #3）
+// ---------------------------------------------------------------------------
+
+test('mutateTeam：加人 → 落盘 → 读回，一次调用完成，不留半套 API 的竞态', async () => {
+  const root = await writableRoot()
+  await writeTeam(root, TEAM, teamWithLead())
+
+  const agentId = await mutateTeam(root, TEAM, (team) => {
+    const added = __addAgent(team, { name: 'Alice', role: '后端', capabilities: ['files', 'shell'] })
+    assert.equal(added.ok, true)
+    assert.equal(__addTask(team, { subject: '迁移 auth', assignee: added.agent.id }).ok, true)
+    return added.agent.id
+  })
+
+  const back = await readTeam(root, TEAM)
+  assert.equal(back.agents[agentId].name, 'Alice')
+  assert.deepEqual(back.agents[agentId].capabilities, ['files', 'shell'])
+  assert.equal(Object.values(back.tasks)[0].assignee, agentId)
+  assert.equal(isValidId(back.id, TEAM_ID_PREFIX), true)
+})
+
+test('mutateTeam：并发 10 次各加一个成员 → 10 个都在（读-改-写不互相覆盖）', async () => {
+  const root = await writableRoot()
+  await writeTeam(root, TEAM, teamWithLead())
+
+  await Promise.all(Array.from({ length: 10 }, (_, index) => mutateTeam(root, TEAM, async (team) => {
+    // 在锁内让出一次事件循环，放大「读到的快照已过期」这类错误。
+    await new Promise((resolve) => { setTimeout(resolve, 1) })
+    const added = __addAgent(team, { name: `m${index}` })
+    assert.equal(added.ok, true)
+  })))
+
+  const back = await readTeam(root, TEAM)
+  assert.equal(Object.keys(back.agents).length, 11, 'lead + 10 个新成员')
+})
+
+test('mutateTeam：回调抛错时文件保持不动（不落盘半成品）', async () => {
+  const root = await writableRoot()
+  await writeTeam(root, TEAM, teamWithLead())
+  const before = sha256(await readFile(teamPath(root, TEAM), 'utf8'))
+
+  await assert.rejects(mutateTeam(root, TEAM, (team) => {
+    team.name = '不该落盘'
+    throw new Error('boom')
+  }), /boom/)
+
+  assert.equal(sha256(await readFile(teamPath(root, TEAM), 'utf8')), before)
+})
+
+test('mutateTeam：只读窗口抛 read-only，且不改文件', async () => {
+  const root = await writableRoot()
+  await writeTeam(root, TEAM, teamWithLead())
+  const before = sha256(await readFile(teamPath(root, TEAM), 'utf8'))
+  await writeFile(join(root, 'state.lock'), JSON.stringify({ pid: heldByAnotherLivePid(), at: 0 }))
+
+  await assert.rejects(mutateTeam(root, TEAM, (team) => { team.name = 'x' }), (error) => error.code === 'read-only')
+  assert.equal(sha256(await readFile(teamPath(root, TEAM), 'utf8')), before)
+})
+
 // ---------------------------------------------------------------------------
 // 迁移
 // ---------------------------------------------------------------------------
@@ -424,104 +571,122 @@ test('迁移：不是对象或版本号不合法 → invalid-team', () => {
 // Review Focus #1：重名拒绝（大小写不敏感）
 // ---------------------------------------------------------------------------
 
-test('重名拒绝：addAgent 大小写不同的同名返回 { ok:false, reason }', () => {
+test('重名拒绝：__addAgent 大小写不同的同名返回 { ok:false, reason }', () => {
   const team = teamWithLead()
   for (const name of ['Lead', 'lead', 'LEAD', 'LeAd']) {
-    assert.deepEqual(addAgent(team, { name }), { ok: false, reason: 'name-taken' }, `应拒绝 ${name}`)
+    assert.deepEqual(__addAgent(team, { name }), { ok: false, reason: 'name-taken' }, `应拒绝 ${name}`)
   }
   assert.equal(Object.keys(team.agents).length, 1, '被拒绝的成员不能进名册')
 
-  const added = addAgent(team, { name: 'Alice' })
+  const added = __addAgent(team, { name: 'Alice' })
   assert.equal(added.ok, true)
-  assert.deepEqual(addAgent(team, { name: 'alice' }), { ok: false, reason: 'name-taken' })
-  assert.deepEqual(addAgent(team, { name: 'ALICE' }), { ok: false, reason: 'name-taken' })
+  assert.deepEqual(__addAgent(team, { name: 'alice' }), { ok: false, reason: 'name-taken' })
+  assert.deepEqual(__addAgent(team, { name: 'ALICE' }), { ok: false, reason: 'name-taken' })
 })
 
-test('isNameTaken 是唯一判据：离队的成员不占名字，改名时能排除自己', () => {
+test('__isNameTaken 是唯一判据：离队的成员不占名字，改名时能排除自己', () => {
   const team = teamWithLead()
-  assert.equal(isNameTaken(team, 'lead'), true)
-  assert.equal(isNameTaken(team, 'alice'), false)
+  assert.equal(__isNameTaken(team, 'lead'), true)
+  assert.equal(__isNameTaken(team, 'alice'), false)
   // 排除自己之后，自己不算占用。
-  assert.equal(isNameTaken(team, 'Lead', LEAD), false)
+  assert.equal(__isNameTaken(team, 'Lead', LEAD), false)
 
   team.agents[LEAD].status = 'removed'
-  assert.equal(isNameTaken(team, 'Lead'), false, '离队的人不该永久占着名字')
-  assert.equal(addAgent(team, { name: 'lead' }).ok, true)
+  assert.equal(__isNameTaken(team, 'Lead'), false, '离队的人不该永久占着名字')
+  assert.equal(__addAgent(team, { name: 'lead' }).ok, true)
 })
 
-test('addAgent 的其他拒绝原因：空名、id 形状、id 冲突、超员', () => {
+test('__addAgent 的其他拒绝原因：空名、id 形状、id 冲突；没有人数上限', () => {
   const team = teamWithLead()
-  assert.deepEqual(addAgent(team, { name: '' }), { ok: false, reason: 'invalid-name' })
-  assert.deepEqual(addAgent(team, {}), { ok: false, reason: 'invalid-name' })
-  assert.deepEqual(addAgent(team, { name: 'x', id: 'nope' }), { ok: false, reason: 'invalid-id' })
-  assert.deepEqual(addAgent(team, { name: 'x', id: LEAD }), { ok: false, reason: 'invalid-id' })
+  assert.deepEqual(__addAgent(team, { name: '' }), { ok: false, reason: 'invalid-name' })
+  assert.deepEqual(__addAgent(team, {}), { ok: false, reason: 'invalid-name' })
+  assert.deepEqual(__addAgent(team, { name: 'x', id: 'nope' }), { ok: false, reason: 'invalid-id' })
+  assert.deepEqual(__addAgent(team, { name: 'x', id: LEAD }), { ok: false, reason: 'invalid-id' })
 
-  for (let index = 1; index < MAX_AGENTS_PER_TEAM; index += 1) {
-    assert.equal(addAgent(team, { name: `m${index}` }).ok, true)
+  // 规模上限未裁定（规格 §17 Q7），因此加第 13、第 40 个人都不能被拒。
+  for (let index = 1; index <= 40; index += 1) {
+    assert.equal(__addAgent(team, { name: `m${index}` }).ok, true, `第 ${index + 1} 个成员不该被拒`)
   }
-  assert.equal(Object.keys(team.agents).length, MAX_AGENTS_PER_TEAM)
-  assert.deepEqual(addAgent(team, { name: 'over' }), { ok: false, reason: 'team-full' })
+  assert.equal(Object.keys(team.agents).length, 41)
 })
 
-test('addAgent 生成的 id 是合法的 Agent id', () => {
+test('__addAgent 生成的 id 是合法的 Agent id', () => {
   const team = teamWithLead()
-  const added = addAgent(team, { name: 'Alice' })
+  const added = __addAgent(team, { name: 'Alice' })
   assert.equal(added.ok, true)
   assert.equal(isValidId(added.agent.id, AGENT_ID_PREFIX), true)
   assert.equal(team.agents[added.agent.id], added.agent)
 })
 
-test('addTask：依赖必须已存在，否则 unknown-dependency', () => {
+test('__addTask：依赖必须已存在，否则 unknown-dependency', () => {
   const team = teamWithLead()
-  assert.deepEqual(addTask(team, { dependencies: ['k_000000ff'] }), { ok: false, reason: 'unknown-dependency' })
-  const first = addTask(team, { subject: 'a' })
+  assert.deepEqual(__addTask(team, { dependencies: ['k_000000ff'] }), { ok: false, reason: 'unknown-dependency' })
+  const first = __addTask(team, { subject: 'a' })
   assert.equal(first.ok, true)
-  assert.equal(addTask(team, { id: first.task.id, subject: 'dup' }).reason, 'invalid-id')
-  const second = addTask(team, { subject: 'b', dependencies: [first.task.id] })
+  assert.equal(__addTask(team, { id: first.task.id, subject: 'dup' }).reason, 'invalid-id')
+  const second = __addTask(team, { subject: 'b', dependencies: [first.task.id] })
   assert.equal(second.ok, true)
   assert.deepEqual(second.task.dependencies, [first.task.id])
 })
 
 // ---------------------------------------------------------------------------
-// listTeams
+// listTeams：读不懂的文件必须可见，不能凭空消失（评审 Critical）
 // ---------------------------------------------------------------------------
 
-test('listTeams：按创建时间升序列出摘要，坏文件与非法文件名被跳过而不影响其余', async () => {
+test('listTeams：正常团队按创建时间升序；坏文件进 skipped 而不是被吞掉', async () => {
   const root = await writableRoot()
-  assert.deepEqual(await listTeams(join(root, 'nope')), [], '目录不存在时返回空数组')
+  assert.deepEqual(await listTeams(join(root, 'nope')), { teams: [], skipped: [] }, '目录不存在时两个数组都空')
 
   const newer = { ...emptyTeam({ id: 't_00000002', name: 'B', leadId: LEAD, workspaceId: 'w', createdAt: 200 }), phase: 'running' }
-  const older = { ...emptyTeam({ id: 't_00000001', name: 'A', leadId: LEAD, workspaceId: 'w', createdAt: 100 }) }
+  const older = emptyTeam({ id: 't_00000001', name: 'A', leadId: LEAD, workspaceId: 'w', createdAt: 100 })
   await writeTeam(root, 't_00000002', newer)
   await writeTeam(root, 't_00000001', older)
   await writeFile(join(root, 'teams', 't_00000003.json'), '{ broken')
   await writeFile(join(root, 'teams', 'not-a-team.json'), JSON.stringify(older))
   await writeFile(join(root, 'teams', 'notes.txt'), 'x')
 
-  assert.deepEqual(await listTeams(root), [
-    { id: 't_00000001', name: 'A', createdAt: 100, phase: 'staged' },
-    { id: 't_00000002', name: 'B', createdAt: 200, phase: 'running' },
+  const listed = await listTeams(root)
+  assert.deepEqual(listed.teams, [
+    { id: 't_00000001', name: 'A', createdAt: 100, phase: 'staged', readOnly: false, reason: null },
+    { id: 't_00000002', name: 'B', createdAt: 200, phase: 'running', readOnly: false, reason: null },
   ])
+  assert.deepEqual(listed.skipped, [
+    { id: 'not-a-team', reason: 'bad-filename' },
+    { id: 't_00000003', reason: 'broken-json' },
+  ], '坏文件与非法文件名都要在 skipped 里可见')
 })
 
-// ---------------------------------------------------------------------------
-// 端到端：加人 + 落盘 + 读回
-// ---------------------------------------------------------------------------
-
-test('加人 → 落盘 → 读回：名册与任务完整、id 前缀正确', async () => {
+test('listTeams：schemaVersion 更高的团队不能消失 —— 留在列表里并标只读', async () => {
   const root = await writableRoot()
-  const team = teamWithLead()
-  const result = await withTeamLock(teamLockKey(root, TEAM), async () => {
-    const added = addAgent(team, { name: 'Alice', role: '后端', capabilities: ['files', 'shell'] })
-    assert.equal(added.ok, true)
-    assert.equal(addTask(team, { subject: '迁移 auth', assignee: added.agent.id }).ok, true)
-    await writeTeam(root, TEAM, team)
-    return added.agent.id
-  })
+  await writeTeam(root, 't_00000001', emptyTeam({ id: 't_00000001', name: '本版能读', leadId: LEAD, workspaceId: 'w', createdAt: 100 }))
+  // 一个由更新版本插件写的团队：migrateTeam 会抛 schema-too-new。
+  const future = { schemaVersion: 2, id: 't_00000009', name: '未来版本写的', createdAt: 300, phase: 'running', agents: {}, tasks: {} }
+  await writeFile(join(root, 'teams', 't_00000009.json'), JSON.stringify(future))
 
-  const back = await readTeam(root, TEAM)
-  assert.equal(back.agents[result].name, 'Alice')
-  assert.deepEqual(back.agents[result].capabilities, ['files', 'shell'])
-  assert.equal(Object.values(back.tasks)[0].assignee, result)
-  assert.equal(isValidId(back.id, TEAM_ID_PREFIX), true)
+  const listed = await listTeams(root)
+  assert.deepEqual(listed.teams.map((team) => team.id), ['t_00000001', 't_00000009'], '未来版本的团队必须仍然出现')
+  assert.deepEqual(listed.teams[1], {
+    id: 't_00000009',
+    name: '未来版本写的',
+    createdAt: 300,
+    phase: 'running',
+    readOnly: true,
+    reason: 'schema-too-new',
+  }, 'name / createdAt 直接从 raw 读出，任何版本都读得出来')
+  assert.deepEqual(listed.skipped, [{ id: 't_00000009', reason: 'schema-too-new' }], '同时报告原因，面板才能提示升级')
+
+  // 而 readTeam 对它给出那句可操作的错误，而不是空团队。
+  await assert.rejects(readTeam(root, 't_00000009'), (error) => error.code === 'schema-too-new' && /请升级插件/.test(error.message))
+})
+
+test('listTeams：非对象 / 版本号不合法 → skipped 报 invalid-team', async () => {
+  const root = await writableRoot()
+  await writeFile(join(root, 'teams', 't_00000001.json'), JSON.stringify([1, 2, 3]))
+  await writeFile(join(root, 'teams', 't_00000002.json'), JSON.stringify({ schemaVersion: 'one' }))
+  const listed = await listTeams(root)
+  assert.deepEqual(listed.teams, [])
+  assert.deepEqual(listed.skipped, [
+    { id: 't_00000001', reason: 'invalid-team' },
+    { id: 't_00000002', reason: 'invalid-team' },
+  ])
 })
