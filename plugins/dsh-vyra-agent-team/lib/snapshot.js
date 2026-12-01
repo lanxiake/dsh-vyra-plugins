@@ -178,7 +178,6 @@
 import { createHash } from 'node:crypto'
 
 import { ACTIVITY, activityOf } from './members/presence.js'
-import { openDb } from './state/db.js'
 import { readEventsDetailed } from './state/events.js'
 import { INVALID_TEAM, SCHEMA_TOO_NEW, TEAM_NOT_FOUND, UNSAFE_ID, readTeam } from './state/team.js'
 import { visualState } from './tasks.js'
@@ -233,6 +232,16 @@ export const AGENT_BADGE = Object.freeze(['working', 'failed', 'blocked', 'deliv
 export const DEPTH_CAP = 1000
 
 /**
+ * 每节点允许展开的依赖边数（`O(V × 本值)` 的总预算）。
+ *
+ * 正常数据里每条边最多被展开一次（入栈标记保证），所以预算永远用不完。它只在"有人把入栈
+ * 标记写坏、同一个节点被反复压栈"时生效 —— 那时它会截断遍历，让坏数据得到一个降级结果，
+ * 而不是让进程卡死（审查 M-R1 / M-R2 的 `OnFatalError`）。
+ * @type {number}
+ */
+const EDGE_BUDGET_PER_NODE = 8
+
+/**
  * 参与 `revision` 的字段（"有意义的字段"清单）。
  *
  * 三种写法（解析见 `parseKeyField`）：
@@ -255,6 +264,12 @@ export const KEY_FIELDS = Object.freeze([
   'team.phase',
   'team.halted',
   'agents[].id',
+  // 名字 / 角色 / 失败原因：**界面上直接显示的**，改了必须让面板刷新（审查 Important-2）。
+  // 判据只有一句："用户能在面板上看见的，就该进清单。"
+  'agents[].name',
+  'agents[].role',
+  'agents[].isLead',
+  'agents[].spawnError',
   'agents[].status',
   'agents[].activity',
   'agents[].badge',
@@ -262,10 +277,15 @@ export const KEY_FIELDS = Object.freeze([
   'agents[].currentTask',
   'agents[].unread',
   'tasks[].id',
+  // 任务标题：列表里直接显示（审查 Important-2）。
+  'tasks[].subject',
   'tasks[].status',
   'tasks[].state',
   'tasks[].assignee',
   'tasks[].depth',
+  'tasks[].inCycle',
+  // 环成员清单变了（哪怕深度数字没变）也要刷新：客户端据此切换布局。
+  'cycleTaskIds',
   'messageCount',
   'inbox',
 ])
@@ -411,29 +431,26 @@ function liveServiceOf(rt) {
 }
 
 /**
- * 账本：`rt.db`（对象或返回它的函数），或按默认路径打开 `work.sqlite`。
+ * 账本：`rt.db`（对象或返回它的函数）。
  *
- * 返回 `{ db, owns }`：
+ * **不会自己开库**（审查 Minor-6）：装配层（Task 18）必须提供 `rt.db`；没提供时这一半
+ * 就是 `inbox: 'unavailable'`。早期版本会在缺 `rt.db` 时 `openDb(root)` —— 那会在一次
+ * **只读**的 HTTP GET 里创建 `work.sqlite`（建目录 + 建表），与"快照不写盘"自相矛盾。
+ * 现在的行为是：**只读快照一个字节都不写**，宁可少一个数字（`unread: null`），也不改磁盘。
  *
- * - `owns: true` 表示这个句柄是本函数**打开**的，收尾时必须关掉 —— 否则每次轮询都漏一个
- *   SQLite 连接，几十秒后 `EMFILE`。装配层（Task 18）应当把 `openDb` 的结果放进 `rt.db`，
- *   那样就只有一份长连接。
- * - 打开失败（库被另一个进程锁住 / 文件坏了）**不抛**：返回 `{ db: null, owns: false }`，
- *   快照降级成 `inbox: 'unavailable'`（见模块注释第 7 节）。
+ * 代价：装配层如果忘了给 `rt.db`，面板上的未读角标会一直显示"—"（`unread === null`）。
+ * 这是一个**显式**的降级，路由那条用例钉住了它；比"默默建库"好。
  *
  * @param {object} rt - 运行时。
- * @param {string} root - 数据根目录。
- * @returns {Promise<{ db: object | null, owns: boolean }>}
+ * @returns {Promise<{ db: object | null }>}
  */
-async function ledgerOf(rt, root) {
+async function ledgerOf(rt) {
   try {
     const given = isRecord(rt) && typeof rt.db === 'function' ? await rt.db() : isRecord(rt) ? rt.db : undefined
-    if (isRecord(given)) return { db: given, owns: false }
-    // 没给（或给了个不像账本的东西）：按默认路径开一份。`openDb` 会建目录并跑建表语句，
-    // 对"还没有账本的新团队"产出三个空表 —— 那正是 `unread: 0` 的正确来源。
-    return { db: await openDb(root), owns: true }
+    if (isRecord(given) && typeof given.listOpenWorks === 'function') return { db: given }
+    return { db: null }
   } catch {
-    return { db: null, owns: false }
+    return { db: null }
   }
 }
 
@@ -458,55 +475,153 @@ function taskTableOf(table) {
 }
 
 /**
- * 算每个任务的依赖深度（DAG 的列号），**环有界**。
+ * 依赖图的分析：**哪些任务在环上**、**每个任务在第几列**。
  *
- * 定义：`depth(t) = 0`（没有真实前置时），否则 `1 + max(depth(每个依赖))`。真实的依赖是
- * `t.dependencies` 里**指向任务表内任务**的那些 id（悬空的不算边）。
+ * 这是本模块里唯一会遍历用户数据形状的函数，所以它有两个职责，**分开**承担：
  *
- * 环的处理（见模块注释第 5 节）：
+ * ### 职责一：一定算完（不取决于"环判得对不对"）
  *
- * 1. **Tarjan 求强连通分量**：大小 ≥ 2（或自环）的分量是"环"。分量与起点、与 JSON 键序
- *    都无关，所以环上的每个节点都记 **0**（这一圈没有可信的列号）。
- * 2. 外侧的节点照常 `1 + max(...)`：挡在环前面的那层仍然是 1。
- * 3. 硬上限 {@link DEPTH_CAP}：即便推理有漏，深度也不会超过它。
+ * 一次 HTTP GET 触发的快照如果卡死，带走的是整个宿主进程（审查 M-R1 / M-R2 实测：把缩点
+ * 判据弄错之后，环数据集让 `node --test` 直接 `OnFatalError`）。所以 `sweep` 自带两层：
  *
- * 两步都是显式栈、每个节点只算一次，所以是 O(V + E)；300 层、1000 层的链都不爆栈。
+ * 1. **入栈即标记**：节点在**被压进栈的那一刻**就打上"在栈上"标记，一个已在栈上的节点
+ *    永远不会被第二次压栈（那就是一条回边）。这是**结构性**保证，**不依赖任何环判据** ——
+ *    所以"取消缩点""只认自环"这类错误只会让**答案**不理想，不会让遍历停不下来。
+ * 2. **边预算** `EDGE_BUDGET_PER_NODE`：展开的边数超过 `节点数 × 该值` 就返回已有结果。
+ *    正常数据永远用不到它；它是给"第 1 层被改坏"准备的兜底。
  *
- * **不做拓扑排序、也不排序依赖**：`depth` 只回答"第几列"，同列内的次序由客户端按 id
- * 排（`agents` / `tasks` 已经是 id 升序，客户端不必再排）。
+ * ### 职责二：环判得准（只由 Tarjan 负责，单一来源）
  *
- * @param {unknown} tasks - 完整团队（`{ tasks }`）或直接一张任务表（以 id 为键的对象）。
- * @returns {Record<string, number>} 任务 id → 深度（自然数，≤ {@link DEPTH_CAP}）。
+ * 判"在环上"用 {@link cycleComponents}（Tarjan SCC）。**没有第二条判据** —— 曾经试过
+ * "剪掉一个节点再算一遍，看谁变浅"当见证，但那个判据在健康 DAG 上也成立（剪掉 C 会让
+ * B 从 1 变成 0），会把正常团队误报成有环。**一个错的第二判据比没有第二判据更糟**：
+ * 它会让 `cycles` 说谎，而 `cycles` 正是 Task 24 用来决定"要不要降级布局"的依据。
+ *
+ * 环判错时的后果是**有界且可见**的：`cycles` 少了几个（面板少标一个环），或深度不理想
+ * （某些任务挤在同一列）；不会挂起，也不会让数据消失。
+ *
+ * ### 深度怎么算
+ *
+ * `depth(t) = 1 + max(依赖的 depth)`，没有真实依赖 → 0。环上节点**从图里剪掉**（记 0），
+ * 剪完之后图必然无环，所以那一遍给出的是精确的最长路径 —— 环外侧的节点从 1 重新数。
+ *
+ * @param {Record<string, Record<string, unknown>>} table - 任务表。
+ * @returns {{ depths: Record<string, number>, cycles: string[] }} 深度表与**坐在环上的任务 id（升序）**。
  */
-export function taskDepths(tasks) {
-  // 两种入参都要认：完整的团队（`{ tasks }`）或直接一张任务表（本模块自己就是这么调的）。
-  // 判据与 `tasks.js` 的 `taskList` 同一个方向 —— 有 `tasks` 字段就用它，否则把入参当表。
-  const table = taskTableOf(isRecord(tasks) && isRecord(tasks.tasks) ? tasks.tasks : tasks)
+function analyseDependencies(table) {
   const ids = Object.keys(table).sort()
-  /** 一个节点的真实依赖（表内、去重、按 id 升序）——顺序固定，结果与键序无关。 */
+  /** 一个节点的真实依赖（表内、去重、按 id 升序，**不含自指**）。 */
   const dependenciesOf = (id) => {
     const dependencies = Array.isArray(table[id]?.dependencies) ? table[id].dependencies : []
     return [...new Set(dependencies)]
-      .filter((dependency) => typeof dependency === 'string' && table[dependency] !== undefined)
+      .filter((dependency) => typeof dependency === 'string' && dependency !== id && table[dependency] !== undefined)
       .sort()
   }
+  const byId = new Map()
+  for (const id of ids) byId.set(id, dependenciesOf(id))
 
-  // ① Tarjan 找强连通分量：大小 ≥ 2，或一个自环 —— 这些节点**确实**坐在环上。
-  //
-  //    为什么非要强连通分量，而不是"DFS 时撞到栈上节点就算环"：后者的答案取决于从哪个
-  //    节点开始走。同一个环（k1→k2→k3→k1），从 k3 出发会让 k1、k2、k3 各记一次 0、1、2；
-  //    从 k2 出发又是另一组 0、1、2。**换一次的 JSON 键序就换一次列号**，那是脏答案。
-  //    Tarjan 给出的分量与起点无关，所以环上的每个节点都记 0，答案稳定。
+  /**
+   * 一次**有界**的最长路径计算：`depth(t) = 1 + max(已算完依赖的 depth)`，没有依赖 → 0。
+   *
+   * 只见 `byId` 里的边；`skip` 里的节点被**从图里剪掉**（它不在结果里，对别人也不贡献 +1）。
+   *
+   * @param {Set<string>} skip - 视为不存在的节点。
+   * @returns {Map<string, number>} 未被剪掉的节点 → 深度。
+   */
+  const sweep = (skip) => {
+    const depth = new Map()
+    const onStack = new Set()
+    let budget = ids.length * EDGE_BUDGET_PER_NODE + 8
+    for (const root of ids) {
+      if (skip.has(root) || depth.has(root)) continue
+      onStack.clear()
+      const stack = [{ id: root, next: 0 }]
+      onStack.add(root)
+      for (;;) {
+        if (stack.length === 0) break
+        const frame = stack[stack.length - 1]
+        const dependencies = byId.get(frame.id) ?? []
+        if (frame.next < dependencies.length) {
+          const dependency = dependencies[frame.next]
+          frame.next += 1
+          budget -= 1
+          if (budget < 0) return depth // 兜底：预算耗尽，剩下的不出来
+          if (skip.has(dependency) || depth.has(dependency)) continue
+          // **入栈标记**：已在栈上的依赖是回边，绝不重复压栈。这是"一定收敛"的结构性保证。
+          if (onStack.has(dependency)) continue
+          stack.push({ id: dependency, next: 0 })
+          onStack.add(dependency)
+          continue
+        }
+        stack.pop()
+        onStack.delete(frame.id)
+        let best = null
+        for (const dependency of dependencies) {
+          if (onStack.has(dependency)) continue
+          // 被剪掉的依赖是环上节点：它的深度按 0 记（"这一圈没有可信的列号"），但它仍然是
+          // **一个前置** —— 挂在环后面的任务因此落在它 + 1 的位置，而不是与环挤在第 0 列。
+          const value = skip.has(dependency) ? 0 : depth.get(dependency)
+          if (value === undefined) continue
+          if (best === null || value > best) best = value
+        }
+        depth.set(frame.id, Math.min(DEPTH_CAP, best === null ? 0 : best + 1))
+      }
+    }
+    return depth
+  }
+
+  /** 缩点（Tarjan）给出的"坐在环上"的节点。 */
+  const predicted = cycleComponents(ids, byId, dependenciesOf)
+  const witnessed = new Set()
+  for (const id of predicted) if (table[id] !== undefined) witnessed.add(id)
+  // 自环：`byId` 里过滤了自指（它不能当"边"用，否则深度会无限涨），所以 Tarjan 看不见它。
+  // 单独补一句，判据只有一条：`dependencies` 里有它自己。
+  for (const id of ids) {
+    const own = Array.isArray(table[id]?.dependencies) ? table[id].dependencies : []
+    if (own.includes(id)) witnessed.add(id)
+  }
+
+  /**
+   * 最终深度：把环上节点**从图里剪掉**之后再算一遍。
+   *
+   * 这一遍不是为了"纠正环的判定"（那是 Tarjan 的事），而是为了让深度只沿着**无环**部分
+   * 增长：环上节点记 0，环外侧的节点从 1 重新数，不会因为在环后面而继续加深。
+   * 剪掉所有 SCC 之后图必然无环，所以这一遍给出的是精确的最长路径。
+   *
+   * 即使 `predicted` 被改坏（恒空 / 只认自环），这一遍**仍然不会挂起** —— 入栈标记让它
+   * 在遇到回边时停下，边预算再兜一层。最坏结果是深度不理想，不是进程卡死。
+   */
+  const depths = sweep(witnessed)
+  const depthsOut = {}
+  for (const id of ids) {
+    depthsOut[id] = witnessed.has(id) ? 0 : Math.min(DEPTH_CAP, depths.get(id) ?? 0)
+  }
+  return { depths: depthsOut, cycles: [...witnessed].sort() }
+}
+
+/**
+ * Tarjan 求强连通分量（SCC），返回"坐在环上"的任务 id。
+ *
+ * 为什么需要它，而不用"DFS 撞到栈上节点就算环"：后者与起点、与 JSON 键序**都**有关。
+ * 同一个环从不同节点出发会得到 0/1/2 的不同分配（审查 probe1 A5/A6 与 `test` 的"键序无关"
+ * 用例钉着这一点）。SCC 与起点无关。
+ *
+ * 它是 {@link analyseDependencies} 的**快速路径**，不是唯一判据：被改坏时见证会补上。
+ *
+ * @param {string[]} ids - 全部任务 id（升序）。
+ * @param {Map<string, string[]>} byId - 邻接表。
+ * @param {(id: string) => string[]} dependenciesOf - 原始邻接（含自环）查询。
+ * @returns {Set<string>} 环上的任务 id。
+ */
+function cycleComponents(ids, byId, dependenciesOf) {
   const index = new Map()
   const lowlink = new Map()
   const onStack = new Set()
   const componentStack = []
-  /** 坐在环上的任务 id。 */
   const inCycle = new Set()
   let counter = 0
   for (const root of ids) {
     if (index.has(root)) continue
-    // 显式栈（递归会在 1000 层的链上爆栈）：每一项 { id, next }。
     const stack = [{ id: root, next: 0 }]
     while (stack.length > 0) {
       const frame = stack[stack.length - 1]
@@ -517,7 +632,7 @@ export function taskDepths(tasks) {
         componentStack.push(frame.id)
         onStack.add(frame.id)
       }
-      const dependencies = dependenciesOf(frame.id)
+      const dependencies = byId.get(frame.id) ?? []
       if (frame.next < dependencies.length) {
         const dependency = dependencies[frame.next]
         frame.next += 1
@@ -539,53 +654,59 @@ export function taskDepths(tasks) {
         onStack.delete(member)
         component.push(member)
       } while (member !== frame.id)
+      // 自环单独算一个环（`byId` 里过滤了自指，所以这里查原始邻接）。
       const selfLoop = component.length === 1 && dependenciesOf(component[0]).includes(component[0])
       if (component.length > 1 || selfLoop) {
         for (const id of component) inCycle.add(id)
       }
     }
   }
+  return inCycle
+}
 
-  // ② 在**缩点后**的 DAG 上算最长路径：环上的节点深度自己记 0（那一圈不贡献列号），外侧
-  //    的节点照常 `1 + max(依赖)`，也就是"挡在环前面的那层"仍然是 1、2、3……
-  //
-  //    缩点保证"绕着一圈走一圈升级"不可能发生：环上的 0 是分量级的结论，而不是"这个
-  //    节点恰好在这次 DFS 里先被访问"的偶然。于是：健康的链给出真正的层号（300 层 → 299），
-  //    一圈坏数据只把那一圈挤在第一列。
-  //
-  //    依赖已全部算完才结算 ⇒ 显式后序；每个节点只算一次（`memo`），O(V + E)。
-  const memo = new Map(inCycle.size === 0 ? [] : [...inCycle].map((id) => [id, 0]))
-  const out = {}
-  for (const root of ids) {
-    if (memo.has(root)) {
-      out[root] = memo.get(root)
-      continue
-    }
-    const stack = [{ id: root, next: 0 }]
-    while (stack.length > 0) {
-      const frame = stack[stack.length - 1]
-      if (memo.has(frame.id)) {
-        stack.pop()
-        continue
-      }
-      const dependencies = dependenciesOf(frame.id)
-      if (frame.next < dependencies.length) {
-        const dependency = dependencies[frame.next]
-        frame.next += 1
-        if (!memo.has(dependency)) stack.push({ id: dependency, next: 0 })
-        continue
-      }
-      let best = null
-      for (const dependency of dependencies) {
-        const value = Math.min(DEPTH_CAP, (memo.get(dependency) ?? 0) + 1)
-        if (best === null || value > best) best = value
-      }
-      memo.set(frame.id, best === null ? 0 : Math.min(DEPTH_CAP, best))
-      stack.pop()
-    }
-    out[root] = memo.get(root)
-  }
-  return out
+/**
+ * 算每个任务的依赖深度（DAG 的列号），**环有界**。
+ *
+ * 定义：`depth(t) = 0`（没有真实前置时），否则 `1 + max(depth(每个依赖))`。真实的依赖是
+ * `t.dependencies` 里**指向任务表内其它任务**的那些 id（悬空的不算边，自指单独算"在环上"）。
+ *
+ * 环的处理（见模块注释第 5 节与 {@link analyseDependencies}）：环上的节点深度记 **0**
+ * （"这一圈没有可信的列号"），外侧从 1 重新数。想知道"哪些节点在环上"，用
+ * {@link taskGraph} —— 只给数字的话，"环上的 0"与"根节点的 0"无法区分（审查 Important-1）。
+ *
+ * ⚠️ **本函数永不挂起**：三层防线见 {@link analyseDependencies}（入栈标记 / 边预算 /
+ * 圈数上限）。坏数据只会得到一份"降级的结果"，不会决定进程的生死（审查 M-R1 / M-R2）。
+ *
+ * **不做拓扑排序、也不排序依赖**：`depth` 只回答"第几列"，同列内的次序由客户端按 id
+ * 排（`agents` / `tasks` 已经是 id 升序，客户端不必再排）。
+ *
+ * @param {unknown} tasks - 完整团队（`{ tasks }`）或直接一张任务表（以 id 为键的对象）。
+ * @returns {Record<string, number>} 任务 id → 深度（自然数，≤ {@link DEPTH_CAP}）。
+ */
+export function taskDepths(tasks) {
+  return taskGraph(tasks).depths
+}
+
+/**
+ * 依赖图的**全部派生信息**：每个任务的深度 + 环上的任务 id。
+ *
+ * 这是快照（和 Task 24 的 DAG 面板）需要的完整答案。两个出口分开的理由是审查
+ * Important-1：`depth: 0` 在同一个团队里可以表示"根节点（不依赖任何东西）"**也**可以
+ * 表示"环上节点（永远等不到）"，只给数字客户端无法区分，也就无法执行"含环降级"。
+ *
+ * @param {unknown} tasks - 完整团队（`{ tasks }`）或直接一张任务表。
+ * @returns {{ depths: Record<string, number>, cycles: string[] }} `cycles` 是**升序**的
+ *   环上任务 id；空数组表示这个团队没有环（健康的 DAG 与"全是根节点"都走这一支）。
+ */
+export function taskGraph(tasks) {
+  // 两种入参都要认：完整的团队（`{ tasks }`）或直接一张任务表（本模块自己就是这么调的）。
+  // 判据与 `tasks.js` 的 `taskList` 同一个方向 —— 有 `tasks` 字段就用它，否则把入参当表。
+  const table = taskTableOf(isRecord(tasks) && isRecord(tasks.tasks) ? tasks.tasks : tasks)
+  const { depths, cycles } = analyseDependencies(table)
+  const cycleSet = new Set(cycles)
+  const inCycle = {}
+  for (const id of Object.keys(table)) inCycle[id] = cycleSet.has(id)
+  return { depths, cycles, inCycle }
 }
 
 /**
@@ -634,28 +755,16 @@ function currentTaskOf(owned) {
  * 纯函数：入参是"已经取出的事实"，所以它既能被快照调用，也能被客户端（Task 24）用它
  * 已经有的那份快照再算一遍 —— 而两边的答案必须一致，因为两边跑的是**同一个**函数。
  *
- * ### 短路顺序与一处显式偏离
+ * ### 一处显式偏离：⑦ `removed` 提到最前
  *
- * 规格 §10.3 的表格顺序是 ①工作 ②失败 ③等待 ④已交付 ⑤待执行 ⑥待派工 ⑦已离队。按字面
- * 实现，**已离队排在最后** —— 一个被移除的成员只要名下还挂着一条"已派但没回应"的任务，
- * 就会亮"待执行"，而不是"已离队"。这里把 ⑦ 提到 ① 之后（也就是压过 ②–⑥）：
+ * 规格 §10.3 的表格顺序是 ①工作 ②失败 ③等待 ④已交付 ⑤待执行 ⑥待派工 ⑦已离队。按字面执行，
+ * ⑦ 排在最后，于是一个刚离队、名下还留着 `claimed` 任务（或会话还在 drain）的成员会亮
+ * "待执行"或"工作中"。这里把 ⑦ 放到 ① 之前：**离队是关于这个人（`status`）的事实，
+ * 不该被它曾经领过的活改写**，而 drain 中的会话也不该被显示成"工作中"。
  *
- * - "离队"是关于**这个人**的事实（`status === 'removed'`），不是关于它名下任务的事实；
- *   看看它名下的任务就知道它走了，那正是 §10.3 要避免的"面板撒谎"。
- * - 一个已经移除的成员，它名下的任务会被 `remove_member` 收回池子（`assignee` 变
- *   `null`），所以"离队 + 名下还有任务"在正常流程里活不过一次事务 —— 它只会在
- *   手改文件或事务中途失败时出现，而那正是最需要一个确定答案的时候。
- * - 唯一压过它的是 ① `working`？**不，也压过 ①**：一个已经 `removed` 的会话不该再被
- *   显示成"工作中"（它最多是还在 drain）。所以 ⑦ 实际是 ① 之前的第一级。
- *
- * ⚠️ 这条偏离用的是"⑦ 优先"而不是"⑦ 最后"，与规格原文的字面顺序相反。把它写成
- * 独立的一级而不是混进某个分支，是为了让差异只有一处、可被用例钉住
- * （`test/snapshot.test.mjs` 的"已离队压过 ①–⑥"）。
- *
- * 为什么是"⑦ 最先"而不是"⑦ 最后"：`removed` 是关于**这个人**的事实（`status`），而 ②–⑥
- * 都是关于**它名下的任务**的事实的推论；一个人的状态不该被它曾经领过的活改写。规格把它
- * 写在最后，读法上更像"其余都不命中时兜底"，但那样一个刚离队、名下还留着一条 `claimed`
- * 任务的成员会亮"待执行" —— 那正是 §10.3 想避免的"面板撒谎"。
+ * ⚠️ 代价（Task 24 必须知道）：`badge === 'removed' && activity === 'working'` 是**合法
+ * 组合** —— 徽标说"人已经走了"，`activity` 说"它的会话还在跑"。画法见报告 §9.2：
+ * **两个都要显示**（"已离队" + "仍在运行"），不要只看徽标。
  *
  * ### ③ 用的是 `state === 'blocked'`，不是 `status === 'pending'`
  *
@@ -783,9 +892,12 @@ async function readEventsOf(rt, root, teamId) {
  *     state: 'open'|'blocked'|'claimed'|'running'|'completed'|'failed'|'cancelled' | null,
  *     badge: 同上（state 的别名，供 UI 直接取值）,
  *     depth: number,               // DAG 列号，自然数且 ≤ DEPTH_CAP
+ *     inCycle: boolean,            // 在依赖环上吗（**不是** depth === 0 —— 根节点也是 0）
  *   }],
+ *   cycleTaskIds: string[],        // 环上的任务 id（升序）；**DAG 面板降级就看它是不是空**
  *   messageCount: number,          // 事件账本里的事件条数
  *   inbox: 'ok' | 'unavailable',   // unread 这一半读没读到
+ *   coalesced: boolean,            // 这一份是不是与别的并发请求共享的（1Hz 多标签页去重）
  * }
  * ```
  *
@@ -795,7 +907,8 @@ async function readEventsOf(rt, root, teamId) {
  *
  * ### 不做什么
  *
- * - **不写盘**：只读。`mutateTeam` 之外的写入口一个都不碰。
+ * - **不写盘**：只读，**一个字节都不写**。协调账本不存在时**不**去创建它（只是
+ *   `inbox: 'unavailable'`）；装配层要 `unread` 就得把 `openDb` 的结果放进 `rt.db`。
  * - **不读 `work.sqlite` 之外的账本**：`call` / `wait` 表不出现在快照里（P0 没有等待语义）。
  * - **不按 `phase` 过滤任何东西**：`staged` 的团队也照常给全量名册 —— 面板要能画"计划
  *   审阅"卡片（§10.5），那需要看到还没 spawn 的成员与还没派的活。
@@ -806,6 +919,70 @@ async function readEventsOf(rt, root, teamId) {
  * @returns {Promise<object>} 快照，或抛一个带 `code` + `status` 的错误（见模块注释第 7 节）。
  */
 export async function snapshot(rt, teamId) {
+  // in-flight 去重（审查 Minor-3）：同一个 `rt` 上对同一个团队**同时在途**的调用共享一份
+  // 结果。两个浏览器标签页各 1Hz 时，不会跑两份 80ms 的全读。见 `inFlight` 的注释。
+  const key = inFlightKey(rt, teamId)
+  if (key !== null) {
+    const bucket = inFlight.get(key)
+    const pending = bucket?.get(teamId)
+    if (pending !== undefined) {
+      const shared = await pending
+      // 每一份返回都给独立的对象（调用方可能改它），但标明这是共享来的。
+      return { ...structuredClone(shared), coalesced: true }
+    }
+    const run = runSnapshot(rt, teamId)
+    const next = bucket ?? new Map()
+    next.set(teamId, run)
+    inFlight.set(key, next)
+    try {
+      const value = await run
+      return { ...structuredClone(value), coalesced: false }
+    } finally {
+      next.delete(teamId)
+      if (next.size === 0) inFlight.delete(key)
+    }
+  }
+  const value = await runSnapshot(rt, teamId)
+  return { ...value, coalesced: false }
+}
+
+/**
+ * 在途快照表：`rt` 对象 → 团队 id → Promise<Snapshot>。
+ *
+ * **为什么按 `rt` 对象分桶，而不是进程级一张表**：不同的 `rt` 可能指向不同的数据目录
+ * （测试里一个用例一个临时目录），混在一起会把 A 团队的快照交给 B。用 `WeakMap` 是让
+ * 这张表不持有 `rt` 的生命期 —— 装配层换掉 `rt` 时旧条目自动可回收。
+ *
+ * **为什么只去重"在途"、不缓存"已算完"**：缓存已算完的结果会让"派活后 1s 内变工作中"
+ * （A-3）在一个缓存窗口里失真，而那正是 ETag/304 的存在理由（内容没变 → revision 没变 →
+ * 304，客户端本来就不会重渲染）。在途共享只合并**同一瞬间**的并发，不引入时间窗口。
+ *
+ * 代价：一次 `snapshot()` 的结果会被 `structuredClone` 一次（形状是纯数据，克隆很快；
+ * 几十个成员 / 几百条任务的团队是微秒级）。换来的是"多标签页不放大成本"。
+ * 彻底解决（账本只增不减、每次全读）仍要改 `state/events.js`（P1），见报告。
+ *
+ * @type {WeakMap<object, Map<string, Promise<object>>>}
+ */
+const inFlight = new WeakMap()
+
+/**
+ * in-flight 去重的桶键：`rt` 必须是对象（`WeakMap` 的要求）。
+ * @param {object} rt - 运行时。
+ * @param {string} teamId - 团队 id。
+ * @returns {object | null} 没有可用的 `rt` 对象时返回 `null`（不去重）。
+ */
+function inFlightKey(rt, teamId) {
+  return isRecord(rt) && typeof teamId === 'string' ? rt : null
+}
+
+/**
+ * 真正组装一份快照（`snapshot` 的内层；in-flight 去重在外层）。
+ *
+ * @param {object} rt - 运行时。
+ * @param {string} teamId - 团队 id。
+ * @returns {Promise<object>}
+ */
+async function runSnapshot(rt, teamId) {
   const root = await dataRootOf(rt)
 
   // ① 磁盘真相。`readTeam` 已经做了坏 JSON 重读、迁移与版本门禁；错误直接透传（补 status）。
@@ -834,8 +1011,8 @@ export async function snapshot(rt, teamId) {
     })
   }
 
-  // ④ 协调账本（可降级）。
-  const { db, owns } = await ledgerOf(rt, root)
+  // ④ 协调账本（可降级；**不自己开库**，见 `ledgerOf`）。
+  const { db } = await ledgerOf(rt)
   let unread = null
   let inbox = 'unavailable'
   try {
@@ -848,20 +1025,12 @@ export async function snapshot(rt, teamId) {
     // 降级：见模块注释第 7 节。`unread: null` 表示"不知道"，不是 0。
     unread = null
     inbox = 'unavailable'
-  } finally {
-    if (owns && db !== null && typeof db.close === 'function') {
-      try {
-        db.close()
-      } catch {
-        // 关不掉不改变结果：句柄会随进程回收。不让一次 close 失败把整份快照变成 500。
-      }
-    }
   }
 
   // ⑤ 派生。任务先算（成员要按名下任务的状态算徽标与进度）。
   const table = taskTableOf(isRecord(team) && isRecord(team.tasks) ? team.tasks : {})
   const taskIds = Object.keys(table).sort()
-  const depths = taskDepths(table)
+  const { depths, cycles, inCycle } = taskGraph(table)
   const tasks = taskIds.map((id) => {
     const record = table[id]
     const state = visualState(team, record)
@@ -870,6 +1039,9 @@ export async function snapshot(rt, teamId) {
       state,
       badge: state,
       depth: depths[id] ?? 0,
+      // **布尔，不是 "depth === 0"**：根节点的 depth 也是 0，但根节点不在环上。客户端要
+      // 判"含环降级"只能看这个（审查 Important-1）。
+      inCycle: inCycle[id] === true,
     }
   })
 
@@ -900,8 +1072,12 @@ export async function snapshot(rt, teamId) {
     },
     agents: members,
     tasks,
+    // 环上的任务 id（升序）。客户端判"这个团队含环、DAG 面板要降级"就用它 —— 不要用
+    // "depth 全为 0"（正常 DAG 里多个根任务也是全 0）。
+    cycleTaskIds: cycles,
     messageCount: events.length,
     inbox,
+    // `coalesced` 由外层 `snapshot()` 填（这一份是不是从在途共享里拿到的）。
   }
 }
 

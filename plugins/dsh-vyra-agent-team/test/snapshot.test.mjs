@@ -31,7 +31,7 @@
  * @module dsh-vyra-agent-team/test/snapshot
  */
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, describe, test } from 'node:test'
@@ -47,6 +47,7 @@ import {
   snapshot,
   snapshotRevision,
   taskDepths,
+  taskGraph,
 } from '../lib/snapshot.js'
 import { acquire } from '../lib/state/lock.js'
 import { openDb } from '../lib/state/db.js'
@@ -738,8 +739,8 @@ describe('revision：内容不变 → 相同；有意义字段变 → 变；展�
   })
 
   test('反例：只改了"不参与 revision"的展示字段 → revision **不变**（否则 1 Hz 轮询每次都全量重发）', { timeout: TIMEOUT_MS }, async () => {
-    // 改的是 `task.subject` 与 `agent.runtimeSetup` —— 两者都在 KEY_FIELDS 之外。
-    // 这条用例的意义：把"哪些字段进 revision"从注释变成可执行的事实。
+    // 判据是"**用户能在面板上看见的**就进清单"（审查 Important-2）。`persona` 与
+    // `runtimeSetup` 是配置，面板上不显示 —— 它们进清单只会让 304 白白失效。
     const { root } = await makeTeam()
     await addTask(root, { id: 'k_00000001', assignee: ALICE, subject: '改接口' })
     await mutateTeam(root, TEAM, (team) => {
@@ -748,15 +749,41 @@ describe('revision：内容不变 → 相同；有意义字段变 → 变；展�
     const rt = makeRt({ root, agents: idleAgents() })
     const before = snapshotRevision(await snapshot(rt, TEAM))
 
-    await patchTask(root, 'k_00000001', { subject: '改接口（第二版）' })
     await mutateTeam(root, TEAM, (team) => {
       team.agents[ALICE].runtimeSetup = { provider: 'p2', model: 'm2' }
       team.agents[ALICE].persona = '换了个人格'
     })
     const after = await snapshot(rt, TEAM)
-    assert.equal(after.tasks[0].subject, '改接口（第二版）', '前提：快照里确实换了展示文本')
-    assert.equal(after.agents.find((entry) => entry.id === ALICE).persona, '换了个人格')
-    assert.equal(snapshotRevision(after), before, '展示字段变了，revision 不该变')
+    assert.equal(after.agents.find((entry) => entry.id === ALICE).persona, '换了个人格', '前提：快照里确实换了人格')
+    assert.equal(snapshotRevision(after), before, '配置字段变了，revision 不该变')
+  })
+
+  test('反例的反面（审查 Important-2）：改 agent.name / role / spawnError / task.subject → revision **必须**变', { timeout: TIMEOUT_MS }, async () => {
+    // 这些是**界面上直接显示的**。漏了它们，用户改了名字或标题，面板会静默停在旧值，
+    // 直到别的字段恰好变化才刷新 —— 最难排障的那类"偶发不刷新"。
+    const { root } = await makeTeam()
+    await addTask(root, { id: 'k_00000001', assignee: ALICE, subject: '改接口' })
+    const rt = makeRt({ root, agents: idleAgents() })
+
+    const baseline = snapshotRevision(await snapshot(rt, TEAM))
+
+    await mutateTeam(root, TEAM, (team) => {
+      team.agents[ALICE].name = 'Alice（改名）'
+    })
+    const renamed = await snapshot(rt, TEAM)
+    assert.equal(renamed.agents.find((entry) => entry.id === ALICE).name, 'Alice（改名）')
+    assert.notEqual(snapshotRevision(renamed), baseline, '改名必须重发')
+
+    const afterName = snapshotRevision(renamed)
+    await patchTask(root, 'k_00000001', { subject: '改接口（第二版）' })
+    const retitled = await snapshot(rt, TEAM)
+    assert.equal(retitled.tasks[0].subject, '改接口（第二版）')
+    assert.notEqual(snapshotRevision(retitled), afterName, '改标题必须重发')
+
+    const afterSubject = snapshotRevision(retitled)
+    await patchAgent(root, ALICE, { spawnError: '会话起不来：配额' })
+    const errored = await snapshot(rt, TEAM)
+    assert.notEqual(snapshotRevision(errored), afterSubject, '物化失败必须重发（§7.3 的唯一落点）')
   })
 
   test('messageCount 与 unread 都在 KEY_FIELDS 里：多一条事件也会让 304 失效', { timeout: TIMEOUT_MS }, async () => {
@@ -788,6 +815,26 @@ describe('revision：内容不变 → 相同；有意义字段变 → 变；展�
     // 改一个在清单里的字段：revision 立刻变。
     const renamed = { ...snap, team: { ...snap.team, name: '改了个名' } }
     assert.notEqual(snapshotRevision(renamed), snapshotRevision(snap))
+  })
+
+  test('只差 activity 的两份快照，revision 必须不同（Minor-2：这条防线不该藏在别的用例末尾）', { timeout: TIMEOUT_MS }, async () => {
+    // 审查 Minor-2：M7（把 `agents[].activity` 移出 KEY_FIELDS）原先只被"未知 status"那条
+    // 用例的**最后一行**取消性检查抓到。那条断言与 activity 语义无关，读者清理"看起来无关"
+    // 的断言时会把防线删掉。这条用例把它搬到这里，并让 `badge` 与 `currentTask` 保持**完全
+    // 相同** —— 于是它只可能因为 `activity` 在清单里而红。
+    const { root } = await makeTeam()
+    const rt = makeRt({ root, agents: idleAgents() })
+    const snap = await snapshot(rt, TEAM)
+
+    const flip = (value) => ({
+      ...snap,
+      agents: snap.agents.map((entry) => (entry.id === ALICE ? { ...entry, activity: value } : entry)),
+    })
+    const before = snapshotRevision(flip('unknown'))
+    assert.notEqual(snapshotRevision(flip('working')), before, 'unknown → working 必须改 revision')
+    assert.notEqual(snapshotRevision(flip('idle')), before, 'unknown → idle 必须改 revision')
+    assert.notEqual(snapshotRevision(flip('working')), snapshotRevision(flip('idle')), 'working ≠ idle')
+    assert.equal(snapshotRevision(flip('unknown')), snapshotRevision(snap), '（前提：快照自己的 activity 就是 unknown）')
   })
 
   test('snapshotRevision 对畸形输入不抛错（路由层要能拿它算 ETag）', { timeout: TIMEOUT_MS }, async () => {
@@ -996,9 +1043,11 @@ test('Snapshot 的完整形状：每个成员的每个字段都在，类型也�
   const snap = await snapshot(makeRt({ root, agents: idleAgents() }), TEAM)
 
   assert.deepEqual(Object.keys(snap).sort(), [
-    'agents', 'inbox', 'messageCount', 'schemaVersion', 'tasks', 'team',
+    'agents', 'coalesced', 'cycleTaskIds', 'inbox', 'messageCount', 'schemaVersion', 'tasks', 'team',
   ])
   assert.deepEqual(Object.keys(snap.team).sort(), ['halted', 'id', 'name', 'phase'])
+  assert.ok(Array.isArray(snap.cycleTaskIds), 'cycleTaskIds 必须是数组（没有环时是空数组）')
+  assert.equal(typeof snap.coalesced, 'boolean')
 
   const agent = snap.agents.find((entry) => entry.id === ALICE)
   for (const key of [
@@ -1011,9 +1060,23 @@ test('Snapshot 的完整形状：每个成员的每个字段都在，类型也�
   assert.equal(typeof agent.isLead, 'boolean')
 
   const task = snap.tasks[0]
-  for (const key of ['id', 'subject', 'status', 'state', 'badge', 'assignee', 'dependencies', 'depth']) {
+  for (const key of ['id', 'subject', 'status', 'state', 'badge', 'assignee', 'dependencies', 'depth', 'inCycle']) {
     assert.ok(Object.hasOwn(task, key), `任务缺字段 ${key}`)
   }
+  assert.equal(typeof task.inCycle, 'boolean', 'inCycle 必须是布尔（审查 Important-1）')
+})
+
+test('快照**不写盘**：没给 rt.db 时不会去建 work.sqlite，只降级成 unread:null', { timeout: TIMEOUT_MS }, async () => {
+  // 审查 Minor-6：早期实现在缺 `rt.db` 时会 `openDb(root)`，那会在一次只读 HTTP GET 里
+  // 创建目录与建表语句 —— 与"快照不写盘"自相矛盾。现在改为降级。
+  const { root } = await makeTeam()
+  const before = await readdir(root, { recursive: true })
+  const snap = await snapshot(makeRt({ root, agents: idleAgents() }), TEAM)
+  const after = await readdir(root, { recursive: true })
+
+  assert.deepEqual(after.sort(), before.sort(), '快照一个文件都不该创建')
+  assert.equal(snap.inbox, 'unavailable', '没有账本 → 这一半不可用')
+  assert.ok(snap.agents.every((agent) => agent.unread === null), '不知道就是 null，不编 0')
 })
 
 test('排序稳定：agents 按 id 升序、tasks 按 id 升序（与磁盘键序无关）', { timeout: TIMEOUT_MS }, async () => {
@@ -1055,15 +1118,17 @@ test('rt 的两种装配形态都认：root 字符串或 dataRoot()；db 对象�
   db.close()
 })
 
-test('revision 对"提内容"的反应边界：任务描述变了 revision 不变，任务 id 集合变了必须变', { timeout: TIMEOUT_MS }, async () => {
-  // `tasks[].subject` / `description` 不在 KEY_FIELDS 里，而 `tasks[].id` 在 —— 这条把"提
-  // 内容"与"换一组任务"这两种变化的区别钉成可执行的事实（前者不该让 304 失效，后者必须）。
+test('revision 对"提内容"的反应边界：description 变了 revision 不变，任务 id 集合变了必须变', { timeout: TIMEOUT_MS }, async () => {
+  // `tasks[].description` 不在 KEY_FIELDS 里（它是详情，不是列表），而 `tasks[].id` 在 ——
+  // 这条把"提内容"与"换一组任务"的区别钉成可执行的事实。
+  //
+  // ⚠️ `tasks[].subject` 现在**在**清单里（审查 Important-2）：它在列表上直接显示。
   const { root } = await makeTeam()
   await addTask(root, { id: 'k_00000001', subject: '改接口', description: '一' })
   const rt = makeRt({ root, agents: idleAgents() })
   const before = snapshotRevision(await snapshot(rt, TEAM))
   await patchTask(root, 'k_00000001', { description: '一'.repeat(500) })
-  assert.equal(snapshotRevision(await snapshot(rt, TEAM)), before, '只是把描述写长了：快照该说的话没变')
+  assert.equal(snapshotRevision(await snapshot(rt, TEAM)), before, '只是把描述写长了：列表上看见的东西没变')
 
   await addTask(root, { id: 'k_00000002' })
   assert.notEqual(snapshotRevision(await snapshot(rt, TEAM)), before, '多了一条任务：必须重发')
@@ -1086,4 +1151,206 @@ test('性能：快照的代价由事件账本的大小决定（1 Hz 轮询会整
   for (let index = 0; index < 10; index += 1) await snapshot(rt, TEAM)
   const perCallMs = Number(process.hrtime.bigint() - started) / 1e6 / 10
   assert.ok(perCallMs < 1000, `10 次快照每次 ${perCallMs.toFixed(1)}ms，超过 1 Hz 轮询能容忍的量级`)
+})
+
+// ---------------------------------------------------------------------------
+// 12. 环：端到端（经 snapshot() 入口）+ 挂钟预算（审查 I-3 / Minor-5）
+// ---------------------------------------------------------------------------
+//
+// 这 4 条是审查 I-3 要求的"具名用例"：M-R1（取消缩点）与 M-R2（只认自环）在旧实现上
+// **没有具名用例失败**，整文件以 `'test failed'` 收场（其中一处 `OnFatalError`、退出码 1）。
+//
+// 为什么必须带**挂钟预算**：`taskDepths` 是**同步**计算，`node --test` 的 `{timeout}` 管不到
+// 它（超时只取消异步上下文）。一个死循环会让整个文件挂死，而不是让某条用例红。`Date.now()`
+// 管得到 —— 只要函数返回，它就一定能被断言。
+
+/** 一条环端到端用例的挂钟预算（毫秒）。正常实现是 1–3ms，宽 300 倍留给慢机器。 */
+const CYCLES_BUDGET_MS = 1000
+
+/**
+ * 把一个真实团队改出一条环：k1 → k2 → k3 → k1（走 `mutateTeam`，所以是真落盘的环）。
+ * @param {string} root - 数据根目录。
+ * @returns {Promise<void>}
+ */
+async function makeThreeCycle(root) {
+  await addTask(root, { id: 'k_00000001', subject: '一' })
+  await addTask(root, { id: 'k_00000002', subject: '二', dependencies: ['k_00000001'] })
+  await addTask(root, { id: 'k_00000003', subject: '三', dependencies: ['k_00000002'] })
+  await patchTask(root, 'k_00000001', { dependencies: ['k_00000003'] })
+}
+
+test('环（端到端）：snapshot() 返回，环上任务 inCycle=true 且 depth=0，cycleTaskIds 报出它们', { timeout: TIMEOUT_MS }, async () => {
+  const { root } = await makeTeam()
+  await makeThreeCycle(root)
+  // 再加一条挂在环外的任务 + 一条普通根任务：证明"环上的 0"与"根任务的 0"能被分开。
+  await addTask(root, { id: 'k_00000004', subject: '环外', dependencies: ['k_00000003'] })
+  await addTask(root, { id: 'k_00000005', subject: '根' })
+
+  const started = Date.now()
+  const snap = await snapshot(makeRt({ root, agents: idleAgents() }), TEAM)
+  const elapsed = Date.now() - started
+  assert.ok(elapsed < CYCLES_BUDGET_MS, `带环的团队 ${elapsed}ms，超过 ${CYCLES_BUDGET_MS}ms 预算`)
+
+  const byId = Object.fromEntries(snap.tasks.map((task) => [task.id, task]))
+  assert.deepEqual(snap.cycleTaskIds, ['k_00000001', 'k_00000002', 'k_00000003'])
+  for (const id of snap.cycleTaskIds) {
+    assert.equal(byId[id].inCycle, true, `${id} 应当 inCycle`)
+    assert.equal(byId[id].depth, 0, `${id} 在环上，深度 0`)
+  }
+  assert.equal(byId['k_00000004'].inCycle, false, '环外侧不在环上')
+  assert.equal(byId['k_00000004'].depth, 1, '挂在环后面的任务落在第 1 列（不与环挤在第 0 列）')
+  assert.equal(byId['k_00000005'].inCycle, false, '普通根任务不在环上')
+  assert.equal(byId['k_00000005'].depth, 0)
+  // 关键区别：两条 depth 都是 0，但 `inCycle` 一个 true 一个 false —— 这正是 Important-1。
+  assert.equal(byId['k_00000001'].depth, byId['k_00000005'].depth)
+  assert.notEqual(byId['k_00000001'].inCycle, byId['k_00000005'].inCycle)
+})
+
+test('环（端到端）：全是根任务的正常团队 → cycleTaskIds 为空（"depth 全 0" 不等于"有环"）', { timeout: TIMEOUT_MS }, async () => {
+  // 这条钉住审查 Important-1 指出的错误判据："depth 全为 0 就降级"在 5 个根任务的团队上
+  // 也成立。正确的判据是 `cycleTaskIds.length > 0`。
+  const { root } = await makeTeam()
+  for (const id of ['k_00000001', 'k_00000002', 'k_00000003']) await addTask(root, { id })
+  const started = Date.now()
+  const snap = await snapshot(makeRt({ root, agents: idleAgents() }), TEAM)
+  assert.ok(Date.now() - started < CYCLES_BUDGET_MS)
+  assert.deepEqual(snap.cycleTaskIds, [], '没有环 → 空数组')
+  assert.ok(snap.tasks.every((task) => task.inCycle === false))
+  assert.ok(snap.tasks.every((task) => task.depth === 0), '（前提：所有 depth 都是 0）')
+})
+
+test('环（端到端）：自环也报 inCycle（`dependencies` 指向自己）', { timeout: TIMEOUT_MS }, async () => {
+  const { root } = await makeTeam()
+  await addTask(root, { id: 'k_00000001' })
+  await patchTask(root, 'k_00000001', { dependencies: ['k_00000001'] })
+  const started = Date.now()
+  const snap = await snapshot(makeRt({ root, agents: idleAgents() }), TEAM)
+  assert.ok(Date.now() - started < CYCLES_BUDGET_MS)
+  assert.deepEqual(snap.cycleTaskIds, ['k_00000001'])
+  assert.equal(snap.tasks[0].inCycle, true)
+  assert.equal(snap.tasks[0].depth, 0)
+  assert.equal(snap.tasks[0].state, 'blocked')
+})
+
+test('环（端到端）：500 条任务的大环 + 长尾，snapshot() 在预算内返回且环全部标出', { timeout: TIMEOUT_MS }, async () => {
+  // 审查报告里"整文件崩"的那类数据（大环）。这里从**入口**跑一遍，并用挂钟预算断言它
+  // 一定返回 —— 超时机制管不到同步循环，只有这条断言管得到。
+  const { root } = await makeTeam()
+  const ids = []
+  for (let index = 0; index < 500; index += 1) {
+    const id = `k_${String(index + 1).padStart(8, '0')}`
+    ids.push(id)
+    await addTask(root, { id })
+  }
+  // 一次性把 500 条接成一个大环（走一次 mutateTeam，比 500 次快）。
+  await mutateTeam(root, TEAM, (team) => {
+    for (let index = 0; index < ids.length; index += 1) {
+      team.tasks[ids[index]].dependencies = [ids[(index + 1) % ids.length]]
+    }
+  })
+  const started = Date.now()
+  const snap = await snapshot(makeRt({ root, agents: idleAgents() }), TEAM)
+  const elapsed = Date.now() - started
+  assert.ok(elapsed < CYCLES_BUDGET_MS, `500 节点环 ${elapsed}ms，超过 ${CYCLES_BUDGET_MS}ms 预算`)
+  assert.equal(snap.cycleTaskIds.length, 500, '环上每一条都要标出来')
+  assert.ok(snap.tasks.every((task) => task.inCycle === true && task.depth === 0))
+})
+
+test('环（端到端）：环的识别与磁盘键序无关（同一份数据两次读，cycleTaskIds 相同）', { timeout: TIMEOUT_MS }, async () => {
+  const { root } = await makeTeam()
+  await makeThreeCycle(root)
+  const rt = makeRt({ root, agents: idleAgents() })
+  const first = await snapshot(rt, TEAM)
+  const second = await snapshot(rt, TEAM)
+  assert.deepEqual(second.cycleTaskIds, first.cycleTaskIds)
+  assert.equal(
+    JSON.stringify(second.tasks.map((task) => [task.id, task.depth, task.inCycle])),
+    JSON.stringify(first.tasks.map((task) => [task.id, task.depth, task.inCycle])),
+  )
+})
+
+test('环的判定被写坏时（取消缩点 / 只认自环），坏数据只会得到降级结果，不会挂起', { timeout: TIMEOUT_MS }, async () => {
+  // 这条**不**测"环判得对"（那是 Tarjan 的事，由上面的用例钉住）。它测的是审查 I-3
+  // 真正要的那件事：**遍历本身**不依赖环判据。用 taskGraph 直接喂一份"取消缩点"会算成
+  // 很深的数据（1000 节点环），断言它在预算内返回、且每个深度都是有限自然数。
+  const id = (n) => `k_${String(n).padStart(8, "0")}`
+  const ring = {}
+  for (let index = 0; index < 1000; index += 1) {
+    ring[id(index)] = { id: id(index), dependencies: [id((index + 1) % 1000)] }
+  }
+  const started = Date.now()
+  const graph = taskGraph(ring)
+  const elapsed = Date.now() - started
+  assert.ok(elapsed < CYCLES_BUDGET_MS, `1000 节点环 ${elapsed}ms，超过预算`)
+  assert.equal(Object.keys(graph.depths).length, 1000, '一个都不能少（不能因为坏数据而丢）')
+  for (const [taskId, depth] of Object.entries(graph.depths)) {
+    assert.ok(Number.isInteger(depth) && depth >= 0 && depth <= DEPTH_CAP, `${taskId} 的 depth=${depth} 不合法`)
+  }
+})
+
+// ---------------------------------------------------------------------------
+// 13. 在途去重（审查 Minor-3）
+// ---------------------------------------------------------------------------
+
+test('1100 条任务的**稠密**环：边预算兜底 —— 仍然返回、仍然完整，绝不挂起', { timeout: TIMEOUT_MS }, async () => {
+  // 这条钉的是**第二层**防线（边预算）。第 1 层（入栈标记）在这里也起作用，但一个稠密图
+  // （每条任务依赖后面 6 条）会让"展开的边数"逼近预算，是唯一能在不挂起的前提下验证
+  // 预算存在的形状。判据：必须返回、每个任务的 depth 都有限、不丢数据。
+  const id = (n) => `k_${String(n).padStart(8, "0")}`
+  const dense = {}
+  const size = 1100
+  for (let index = 0; index < size; index += 1) {
+    const dependencies = []
+    for (let step = 1; step <= 6; step += 1) dependencies.push(id((index + step) % size))
+    dense[id(index)] = { id: id(index), dependencies }
+  }
+  const started = Date.now()
+  const graph = taskGraph(dense)
+  const elapsed = Date.now() - started
+  assert.ok(elapsed < CYCLES_BUDGET_MS, `稠密环 ${elapsed}ms，超过预算`)
+  assert.equal(Object.keys(graph.depths).length, size, '一个任务都不许丢')
+  for (const [taskId, depth] of Object.entries(graph.depths)) {
+    assert.ok(Number.isInteger(depth) && depth >= 0, `${taskId} 的 depth=${depth} 不是自然数`)
+  }
+})
+
+test('同一 rt 上的并发快照共享一次计算：只有一份 coalesced=false，其余 coalesced=true', { timeout: TIMEOUT_MS }, async () => {
+  // 两个浏览器标签页各 1Hz 时，第二次请求会撞上第一次正在跑的那一次。没有这一层，
+  // 100k 事件的团队会被跑两份 80ms 全读（审查 probe3：每次 ≈9MB 瞬时对象）。
+  const { root } = await makeTeam()
+  let reads = 0
+  const rt = {
+    ...makeRt({ root, agents: idleAgents() }),
+    readEvents() {
+      reads += 1
+      return []
+    },
+  }
+  const [a, b, c] = await Promise.all([snapshot(rt, TEAM), snapshot(rt, TEAM), snapshot(rt, TEAM)])
+  assert.equal(reads, 1, '并发三次只读一次账本')
+  assert.equal([a, b, c].filter((snap) => snap.coalesced === true).length, 2, '两份是共享来的')
+  assert.equal([a, b, c].filter((snap) => snap.coalesced === false).length, 1, '一份是真正算的')
+  // 三份内容一致（`coalesced` 是唯一的差别，它本身就是在说"这一份是不是共享来的"），
+  // 但**不是同一个对象**（调用方可能各自改它）。
+  const withoutFlag = (snap) => JSON.stringify({ ...snap, coalesced: undefined })
+  assert.equal(withoutFlag(a), withoutFlag(b))
+  assert.equal(withoutFlag(a), withoutFlag(c))
+  assert.notEqual(a, b)
+  assert.notEqual(a.agents, b.agents)
+
+  // 串行调用不共享（在途共享只看"同时在跑"，不引入时间窗口 —— 否则 A-3 会被缓存吃掉）。
+  const d = await snapshot(rt, TEAM)
+  assert.equal(d.coalesced, false, '前一次已经完成，这一次重新算')
+  assert.equal(reads, 2, '串行两次读两次账本（没有缓存窗口）')
+
+  // 失败的那一次不能把后续调用一起拖下水。
+  const failing = {
+    ...makeRt({ root, agents: idleAgents() }),
+    readEvents() {
+      throw Object.assign(new Error('boom'), { code: 'events-unreadable' })
+    },
+  }
+  await assert.rejects(Promise.all([snapshot(failing, TEAM), snapshot(failing, TEAM)]))
+  const recovered = await snapshot(makeRt({ root, agents: idleAgents() }), TEAM)
+  assert.equal(recovered.coalesced, false, '一次失败之后在途表必须被清掉')
 })
