@@ -1,0 +1,543 @@
+/**
+ * 任务状态机与调度器的判活纯函数（规格 §6.2 / §6.3 / §10.3）。
+ *
+ * 这个模块回答调度器要问的五个问题，全部是**纯函数、无 IO、不改入参**：
+ *
+ * | 问题 | 出口 |
+ * |---|---|
+ * | 这次状态变化合不合法 | {@link transitionError} |
+ * | 该给这个人派哪一条任务 | {@link pickTask} |
+ * | 这个人手上还有没有没结束的活 | {@link ownedOpenTask} |
+ * | 这条任务在面板上该亮什么灯 | {@link visualState} |
+ * | 这样派会不会绕成环 | {@link wouldCycle} |
+ * | 还差哪些前置任务 | {@link unsatisfiedDependencies} |
+ *
+ * ## 1. 状态集合只从 `constants.js` 读
+ *
+ * `TASK_STATUS` / `VISUAL_TASK_STATE` / `TERMINAL_TASK_STATUS` 都是规格的转写，已经在
+ * `constants.js` 里（Task 1）。本模块**不重造**它们：{@link TRANSITIONS} 的每一行都以
+ * `TASK_STATUS` 里的名字为键，终态判定一律 `TERMINAL_TASK_STATUS.has(...)`。要加一个
+ * 状态是规格变更，不是这里的局部决定。
+ *
+ * ## 2. 迁移表是数据，判定要认得出坏数据
+ *
+ * 规格 §6.2 的迁移表原文：
+ *
+ * ```
+ * pending     → claimed | cancelled
+ * claimed     → in_progress | failed | cancelled
+ * in_progress → completed | failed | cancelled
+ * completed / failed / cancelled  → []      (终态)
+ * ```
+ *
+ * `[AT]` `state.js:129-136` 的写法是 `TASK_TRANSITIONS[current].includes(next)` ——
+ * `current` 不在表里时它直接 `TypeError`。我们**不照抄这个**：调度器手里拿的是磁盘真相，
+ * 一个手改坏了的状态值不该让整个泵崩掉，也不该被当成"合法"放行。所以未知状态一律
+ * **拒绝**并给出一句能回给模型的人话（fail-closed，与规格 §12.2 同向）。
+ *
+ * "原地不动"（`pending → pending`）是**允许**的：`team_update` 用同一个状态上报进度是
+ * 正常操作，不该报错。终态例外 —— 终态没有任何出边，连原地不动都不放行。
+ *
+ * 门禁顺序也是有意排的：**先认出"状态串"这种放宽的入参形态**（只用于恰好在表里的
+ * 状态），再判未知状态，最后才看当前与目标是否相同。反过来的话，`{ status: 'x' } → 'x'`
+ * 会被"原地不动"放过去 —— 那是在给坏数据开后门。
+ *
+ * ## 3. `pickTask` 的排序是显式决定的：任务 id 升序
+ *
+ * `[AT]` `scheduler.js:118-124` 的 `nextReadyTask` 用 `tasks.filter(...).find(...)`，
+ * 顺序完全取决于 `team.tasks` 在数组里的先后（也就是磁盘 JSON 的键序）。而本插件的
+ * 任务表是**以 id 为键的对象**（规格 §3.2），键序只保证"字符串键按插入顺序"，任何一次
+ * 读-改-写（删一条再加回来）都可能让它变，于是"谁先被派"会随一次无关的写操作漂移。
+ *
+ * 所以这里**显式排序：按任务 id 升序**。理由：
+ *
+ * - `newTaskId()` 是 `k_<8 hex>`，随机 32 位。它不是时间序，但它是**稳定**且**与写入
+ *   历史无关**的 —— 同一份任务表，无论键序怎么变，答案都一样。
+ * - 不用 `createdAt`：它是毫秒时间戳，同一次事务里创建的多条任务经常撞同一个值，撞了就
+ *   要靠 id 兜底，等于还是按 id 排；直接用 id 少一层。
+ *
+ * 依赖**不**参与排序，只做过滤 —— 这正是"无主 + 依赖未满足 → 跳过，看下一个"的落点。
+ *
+ * ## 4. `ownedOpenTask` 多选一取"最早的"
+ *
+ * Review Focus #3 的那条：两个 idle 边同时到达同一个 Agent，只能派一单。第二单能不能被
+ * 拦住，全看 {@link ownedOpenTask} 答不答得出"他手上还有 claimed / in_progress 的活"。
+ * 一个人可能同时挂着多条（重派、接管留下的历史），此时按 `(createdAt, id)` 升序取
+ * **最早**的一条：
+ *
+ * - `claimed` 是"已派但模型还没回应"（规格 §10.3），它才是"派单卡住"的信号；最新的那条
+ *   通常刚刚才动过，不构成看不见的挂起。取最早的那条，盯的正是最可能已经卡死的那一条。
+ * - `(createdAt, id)` 是全序：两个字段都是持久字段，答案与磁盘键序无关。
+ *
+ * ## 5. `wouldCycle` 的链怎么走
+ *
+ * 规格 §6.3 的原话是"派活前沿 `parent_work_id` 向上走，若目标 agent 已在链上 → 拒绝"，
+ * 对应 `[DSB]` `room-message.js:118-139` 的 `detectWaitCycle`（work 级）。本模块是 **task
+ * 级**的同一条判据，链有两个来源，都要走：
+ *
+ * 1. `parentTaskId`：子任务的父任务，沿"父任务 → 它的 assignee"上溯。这就是
+ *    `[AT]` `taskDepthsById` 用的那根边（规格 §10.4 的 `depth` 也从它算）。
+ * 2. `dispatchedBy`：派这条活的人。P0 的 `parentTaskId` 恒为 `null`（规格 §11 "P0
+ *    明确不做多层级"），只走第 1 条的话每一条链都在第一跳就断了，"Lead→Alice→Lead"
+ *    根本检不出来。**这是本模块对规格的一处补充**：规格 §3.2 的 `tasks[*]` 字段表里没有
+ *    `dispatchedBy`，它需要由规格补上、并由 Task 14 的派单事务写。
+ *
+ * 两条边都走完之后还没撞上目标，就答"不成环"。
+ *
+ * **不用递归**：`[AT]` 的 `taskDepthsById` 是递归 + `visiting` 集合的写法，深链会逐层吃
+ * 栈。这里用显式栈 + `seen` 集合，1000 层也只占内存不占栈（测试里有 1000 层的用例）。
+ *
+ * **被取消的任务不参与成环判定**：它已经结束了，不会再把任何人"挂住"。但**终态里只有
+ * `cancelled` 这样豁免** —— 一条 `completed` 的父任务仍然是"Alice 曾经从 Lead 那里接过
+ * 活"的事实，把它从链上抹掉会让重复派活变得看不见。
+ *
+ * **悬空引用 = 链断了**：`parentTaskId` 指向一个不存在的任务时，没有更上游可走，按
+ * "到此为止"处理并返回 `false`（没有环可围）。这**不**意味着这种情况是健康的 ——
+ * `__addTask` 本来就拒绝未知依赖，悬空父任务只可能来自手改文件。
+ *
+ * ## 6. 畸形输入一律"不派活"，绝不抛错
+ *
+ * 七个导出的函数，`team` 缺失、`tasks` 不是数组/对象、任务没有 `status`、id 不是字符串
+ * 时都**不抛错**，各自退化成一个安全的答案：
+ *
+ * | 函数 | 畸形输入下的答案 |
+ * |---|---|
+ * | `transitionError` | 一句中文拒绝（不放行） |
+ * | `pickTask` | `null` |
+ * | `ownedOpenTask` | `undefined` |
+ * | `visualState` | `null`（`pending` 且带依赖 → `blocked`） |
+ * | `unsatisfiedDependencies` | 带依赖时原样全部报出来（任务表读不出来 = 一条都确认不了） |
+ * | `wouldCycle` | `false` |
+ *
+ * 为什么是"退化"而不是"抛错"：这些都跑在派单事务与快照组装里，一次抛错会让整个调度泵
+ * 或整个面板停摆；而"派不出去"最多是一次待办不推进，用户看得见、能修数据。
+ *
+ * @module dsh-vyra-agent-team/tasks
+ */
+import { TERMINAL_TASK_STATUS, VISUAL_TASK_STATE } from './constants.js'
+
+/**
+ * 任务状态的合法迁移表（规格 §6.2 原文），键 = 当前状态，值 = 允许的下一跳。
+ *
+ * 终态的三个值是**空数组**，不是 `undefined`：`TRANSITIONS[current]` 永远是一个数组，
+ * 调用方不需要先判空。
+ *
+ * 这是**数据**：行为由 {@link transitionError} 决定，改这里等于改协议。
+ *
+ * @type {Readonly<Record<string, ReadonlyArray<string>>>}
+ */
+export const TRANSITIONS = Object.freeze({
+  pending: Object.freeze(['claimed', 'cancelled']),
+  claimed: Object.freeze(['in_progress', 'failed', 'cancelled']),
+  in_progress: Object.freeze(['completed', 'failed', 'cancelled']),
+  completed: Object.freeze([]),
+  failed: Object.freeze([]),
+  cancelled: Object.freeze([]),
+})
+
+/** `pending` 的唯一正路：经 `claimed`、`in_progress`，不能跳到 `completed`。 */
+const CLAIMED_CANNOT_REACH = 'completed'
+/** 这条错因要单独点名，因为它是最常被模型搞错的一条（规格 §6.2 明文）。 */
+const VIA = 'in_progress'
+
+/** 视觉状态集合的只读副本，`visualState` 用它当 chokepoint 断言。 */
+const VISUAL = new Set(VISUAL_TASK_STATE)
+
+/** 开放（未结束、还没到终态）的任务状态：`claimed` 与 `in_progress`。 */
+const OPEN_TASK_STATUS = Object.freeze(['claimed', 'in_progress'])
+
+/**
+ * 读出任务的当前状态。
+ *
+ * 允许调用方直接传一个**裸状态串**（`transitionError('pending', 'claimed')`），但那只是
+ * 给"恰好在表里"的状态留的便道：字符串仍要过下面那道"未知状态"的闸，所以
+ * `transitionError('pausing', 'claimed')` 照样被拒。
+ *
+ * @param {unknown} task - 任务对象，或一个裸状态串。
+ * @returns {string | undefined} 状态串；读不出来时 `undefined`。
+ */
+function statusOf(task) {
+  if (task === null || typeof task !== 'object' || Array.isArray(task)) return undefined
+  const status = task.status
+  return typeof status === 'string' ? status : undefined
+}
+
+/**
+ * 校验一次任务状态迁移，返回**人话原因**（`null` = 允许）。
+ *
+ * 返回字符串而不是抛异常，是因为它的调用方是要把结果回给模型的工具（`team_update`）：
+ * 「不能这样改，因为……」是一次正常的业务拒绝，不是故障。
+ *
+ * | 情况 | 结果 |
+ * |---|---|
+ * | 当前状态未知（坏数据 / 拼错） | 拒绝，点名那个值 |
+ * | 目标状态未知 | 拒绝，点名那个值 |
+ * | 终态 | 一律拒绝（终态没有出边，含原地不动） |
+ * | 同一状态（非终态） | 允许 |
+ * | 规格 §6.2 表里有的 | 允许 |
+ * | `claimed → completed` | 拒绝，并指明要先 `in_progress` |
+ * | 其余 | 拒绝 |
+ *
+ * @param {unknown} task - 当前任务（读 `task.status`）；也接受一个恰好在表里的裸状态串。
+ * @param {unknown} next - 目标状态。
+ * @returns {string | null} 拒绝原因（中文），允许时 `null`。
+ */
+export function transitionError(task, next) {
+  // 裸状态串只是放宽的入参形态：它必须先是表里的状态，否则落到下面那道"未知状态"的闸。
+  const current =
+    typeof task === 'string' && Object.hasOwn(TRANSITIONS, task) ? task : statusOf(task)
+  if (current === undefined) {
+    // 裸状态串读不出来时，把那个值本身点到名上 —— 否则调用方只看到"缺 status"，
+    // 而它给的是一个拼错的状态名。
+    const hint = typeof task === 'string' ? `（收到的是状态串 ${JSON.stringify(task)}）` : ''
+    return `任务数据没有合法的 status 字段${hint}，拒绝任何状态变更（请检查名册文件是否被手工改坏）`
+  }
+  const target = typeof next === 'string' ? next : undefined
+  if (target === undefined) {
+    return `目标状态必须是字符串，收到 ${describe(next)}`
+  }
+  if (!Object.hasOwn(TRANSITIONS, current)) {
+    return `未知的任务状态 ${JSON.stringify(current)}，拒绝任何状态变更（请检查名册文件是否被手工改坏）`
+  }
+  if (!Object.hasOwn(TRANSITIONS, target)) {
+    return `未知的目标状态 ${JSON.stringify(target)}，只接受 ${Object.keys(TRANSITIONS).join(' / ')}`
+  }
+  if (TERMINAL_TASK_STATUS.has(current)) {
+    return `「${current}」是终态，不能改成「${target}」（终态没有出边）`
+  }
+  // 原地不动：非终态允许（幂等上报）。
+  if (current === target) return null
+  const allowed = TRANSITIONS[current]
+  if (allowed.includes(target)) return null
+  if (current === 'claimed' && target === CLAIMED_CANNOT_REACH) {
+    return `「claimed」不能直接改成「completed」，必须经「${VIA}」（先报 in_progress 再报 completed）`
+  }
+  if (allowed.length === 0) {
+    return `「${current}」不能改成「${target}」`
+  }
+  return `「${current}」不能改成「${target}」，只允许 ${allowed.map((value) => `「${value}」`).join(' 或 ')}`
+}
+
+/**
+ * 把一个团队的任务表摊平成数组，跳过任何不是对象的条目。
+ *
+ * 兼容两种形状：规格 §3.2 的**对象**（`{ [id]: Task }`，磁盘真相）与数组（`[AT]` 的
+ * 内部形状，也用来让调用方在内存里临时拼一份）。对象形状下**不**按键序做任何事 ——
+ * 需要顺序的调用方自己排序。
+ *
+ * @param {unknown} team - 团队，或直接一个任务表 / 任务数组。
+ * @returns {Array<Record<string, unknown>>} 任务对象数组（可能为空）。
+ */
+function taskList(team) {
+  const table = isRecord(team) && isRecord(team.tasks) ? team.tasks : isRecord(team) ? team : undefined
+  if (table === undefined) {
+    return Array.isArray(team) ? team.filter(isTaskLike) : []
+  }
+  if (Array.isArray(table)) return table.filter(isTaskLike)
+  return Object.values(table).filter(isTaskLike)
+}
+
+/**
+ * 从任务表里读一个任务的状态（兼容以 id 为键的对象与数组两种形状）。
+ * 读不出来（没有这个任务、记录不是对象）→ `undefined`，于是"未满足"。
+ *
+ * @param {Record<string, unknown> | ReadonlyArray<unknown>} table - 任务表。
+ * @param {string} id - 任务 id。
+ * @returns {string | undefined} 状态。
+ */
+function taskStatusOf(table, id) {
+  const record = Array.isArray(table) ? table.find((item) => isTaskLike(item) && item.id === id) : table[id]
+  return isRecord(record) ? record.status : undefined
+}
+
+/** 普通对象（不是数组、不是 `null`）。 */
+function isRecord(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+/** 形如任务的记录：是普通对象且带一个字符串 id。 */
+function isTaskLike(value) {
+  return isRecord(value) && typeof value.id === 'string'
+}
+
+/** 把任意值渲染成一句能在错误信息里看的东西。 */
+function describe(value) {
+  if (typeof value === 'string') return JSON.stringify(value)
+  if (value === undefined) return 'undefined'
+  try {
+    return JSON.stringify(value) ?? String(value)
+  } catch {
+    return String(value)
+  }
+}
+
+/**
+ * 比较两个任务 id 的次序（`pickTask` 的公平性判据）。
+ *
+ * 用 `<` / `>` 而不是 `localeCompare`：后者受 locale 影响（某些 locale 下数字与大小写的
+ * 相对次序不同），而 id 是 ASCII 的 `k_<8 hex>`，只要一个确定的次序就够了。平局按码元
+ * 比较是**确定**的，这就够。
+ *
+ * @param {string} left - 任务 id。
+ * @param {string} right - 任务 id。
+ * @returns {number} 负数表示 `left` 在前。
+ */
+function compareTaskIds(left, right) {
+  if (left < right) return -1
+  if (left > right) return 1
+  return 0
+}
+
+/**
+ * 比较两个任务"谁更早"：先 `createdAt`，再 id（全序，与键序无关）。
+ * @param {Record<string, unknown>} left - 任务。
+ * @param {Record<string, unknown>} right - 任务。
+ * @returns {number} 负数表示 `left` 更早。
+ */
+function compareTaskAge(left, right) {
+  const leftAt = typeof left.createdAt === 'number' && Number.isFinite(left.createdAt) ? left.createdAt : Infinity
+  const rightAt = typeof right.createdAt === 'number' && Number.isFinite(right.createdAt) ? right.createdAt : Infinity
+  if (leftAt !== rightAt) return leftAt < rightAt ? -1 : 1
+  return compareTaskIds(left.id, right.id)
+}
+
+/**
+ * 列出这条任务**没满足**的依赖 id。
+ *
+ * 判据只有一条：依赖任务必须存在**且** `status === 'completed'`。于是
+ * `in_progress` / `claimed` / `pending` / `failed` / `cancelled` / **不存在** 全都算没满足。
+ * 「不存在也算没满足」是显式的：一个指向未知 id 的依赖永远不会有 `completed` 的那一天，
+ * 把它当满足就等于凭空放行。
+ *
+ * 保留**声明顺序**，并且**重复一次报一次**：这个返回值最终会贴回给模型（"你还有 k_xxx、
+ * k_yyy 没完成"），原样回给它能让人一眼对上自己写的依赖列表。
+ *
+ * **团队读不出来时（`team` 缺失 / `tasks` 不是对象）全部依赖都算没满足**：一条都确认
+ * 不了，就不能说"可以派了"。这与 `[AT]` 的 `unsatisfiedDependencies` 不同 —— 它收的是
+ * 一个已经摊平好的数组，没有"团队坏了"这一态。
+ *
+ * "带依赖但读不出任务表 → 全部算没满足"这一条让 {@link visualState} 里那条 `pending`
+ * 也自然落到 `blocked`：面板不会对一个团队读不出来的任务说"可以派"。
+ *
+ * @param {unknown} team - 团队（读 `team.tasks`）。
+ * @param {unknown} task - 待检查的任务（读 `task.dependencies`）。
+ * @returns {string[]} 未满足的依赖 id；任务畸形或没有依赖时 `[]`。
+ */
+export function unsatisfiedDependencies(team, task) {
+  if (!isRecord(task) || !Array.isArray(task.dependencies)) return []
+  const ids = task.dependencies.filter((id) => typeof id === 'string')
+  if (ids.length === 0) return []
+  const table = isRecord(team) && isRecord(team.tasks) ? team.tasks : team
+  // 任务表读不出来 → 全部算没满足（fail-closed）：一条都确认不了，就不能说"可以派了"。
+  if (!isRecord(table)) return ids
+  return ids.filter((id) => taskStatusOf(table, id) !== 'completed')
+}
+
+/**
+ * 挑一条现在可以派给 `agentId` 的任务（规格 §7.3 派单事务的第 ② 步）。
+ *
+ * 规则，按顺序：
+ *
+ * 1. 候选只取 `pending` 的（`claimed` / `in_progress` / 终态一概不看）。
+ * 2. 候选必须依赖已满足（{@link unsatisfiedDependencies} 为空）；不满足的**跳过并继续
+ *    往下看**，不是直接放弃。
+ * 3. **指名优先**：`assignee === agentId` 的候选里取 id 最小的（{@link compareTaskIds}）。
+ * 4. 否则在**无主**（`assignee === null`）候选里取 id 最小的。
+ * 5. 指给我的那条依赖未满足时**不退回给无主的**：被指名的人此刻被前置任务挡住，
+ *    把别人的无主活塞给他，等于调度器替他改主意。这时返回 `null`，等下一次 status 边。
+ * 6. 一个候选都没有 → `null`（不是 `undefined`：契约是 `Task | null`）。
+ *
+ * 顺序显式按任务 id 升序，不按磁盘键序（理由见模块注释第 3 节）。
+ *
+ * **只返回一个**（`find` 语义，不是 `filter`）：一次 status 边最多派一单，这与
+ * Review Focus #3 是同一件事的两面。
+ *
+ * 返回值是**表里那个对象本身**（不是拷贝）：调度器紧接着要就地改它的 `status` /
+ * `attempt` / `attemptId`，然后再 `writeTeam` 整份落盘。
+ *
+ * @param {unknown} team - 团队（读 `team.tasks`）。
+ * @param {string} agentId - 谁在问。
+ * @returns {Record<string, unknown> | null} 可派的任务，或 `null`。
+ */
+export function pickTask(team, agentId) {
+  if (typeof agentId !== 'string' || agentId === '') return null
+  const candidates = taskList(team)
+    .filter((item) => item.status === 'pending')
+    .filter((item) => unsatisfiedDependencies(team, item).length === 0)
+
+  const mine = candidates.filter((item) => item.assignee === agentId).sort(byId)
+  if (mine.length > 0) return mine[0]
+  // 指名给我、但被依赖挡住时不再往无主的池子里找（规则 5）。
+  const blockedForMe = taskList(team).some(
+    (item) => item.status === 'pending' && item.assignee === agentId,
+  )
+  if (blockedForMe) return null
+
+  const unowned = candidates.filter((item) => item.assignee === null || item.assignee === undefined).sort(byId)
+  return unowned[0] ?? null
+}
+
+/** `Array#sort` 的比较器：按任务 id 升序。 */
+function byId(left, right) {
+  return compareTaskIds(left.id, right.id)
+}
+
+/**
+ * 这个人手上还没结束的任务（`claimed` 或 `in_progress`）。
+ *
+ * **这就是 Review Focus #3 的那道闸**：规格 §7.3 的派单事务在锁内先问这一句，
+ * 有答案就直接返回、不领新活。两个 idle 边同时到达同一个 Agent 时，第二单会看见第一单
+ * 刚写下的 `claimed`，于是派不出去 —— 前提是第一单真的在锁内把它落了盘。
+ *
+ * 多条同时挂着时按 `(createdAt, id)` 升序取**最早**的一条（理由见模块注释第 4 节）。
+ *
+ * 注意它**只看 assignee**，不看 `parentTaskId`：一条任务的归属是"谁在干"，不是"谁派的"。
+ *
+ * @param {unknown} team - 团队（读 `team.tasks`）。
+ * @param {string} agentId - 谁在问。
+ * @returns {Record<string, unknown> | undefined} 最早的未结束任务；没有则 `undefined`。
+ */
+export function ownedOpenTask(team, agentId) {
+  if (typeof agentId !== 'string' || agentId === '') return undefined
+  const open = taskList(team)
+    .filter((item) => item.assignee === agentId && OPEN_TASK_STATUS.includes(item.status))
+    .sort(compareTaskAge)
+  return open[0]
+}
+
+/**
+ * 这条任务在面板上该亮什么灯（规格 §6.2 的派生规则 / §10.3 的任务徽标）。
+ *
+ * | 持久状态 | 视觉状态 |
+ * |---|---|
+ * | `completed` | `completed` |
+ * | `failed` | `failed` |
+ * | `cancelled` | `cancelled` |
+ * | `in_progress` | `running` |
+ * | `claimed` | `claimed` |
+ * | `pending` 且任一依赖未完成 | `blocked` |
+ * | `pending` 且依赖全完成 | `open` |
+ * | 未知状态 / 畸形任务 | `null` |
+ *
+ * **`claimed` 与 `running` 必须分开**（规格 §10.3 / `[AT]` `release-notes/v0.1.26.md`）：
+ * `claimed` = "已派但模型还没回应"，是"派单卡住"的唯一可观测信号。
+ *
+ * **与 `[AT]` 的一处有意差异**：`[AT]` 的 `taskVisualState`（`state.js:1209-1226`）把
+ * 「依赖指向一个不存在的任务」当作"不是未完成"，于是那种任务显示 `open`。我们显示
+ * `blocked`，因为它其实永远派不出去（{@link unsatisfiedDependencies} 判它没满足）——
+ * 面板画 `open` 会让用户以为"等一下就好"，画 `blocked` 才看得见"这条卡住了"。
+ *
+ * 返回值未知时是 `null`，不编一个假徽标：面板据此可以只画持久状态。
+ *
+ * @param {unknown} team - 团队（读 `team.tasks` 查依赖）。
+ * @param {unknown} task - 待派生的任务。
+ * @returns {string | null} {@link VISUAL_TASK_STATE} 之一，或 `null`。
+ */
+export function visualState(team, task) {
+  const status = statusOf(task)
+  if (status === undefined) return null
+  const derived = deriveVisual(team, status, task)
+  if (derived === null) return null
+  // chokepoint：派生结果必须落在规格 §10.3 的七值里，否则就是本函数自己错了。
+  if (!VISUAL.has(derived)) {
+    throw new Error(`visualState 派生出了规格外的视觉状态 ${JSON.stringify(derived)}`)
+  }
+  return derived
+}
+
+/**
+ * 纯映射部分：持久状态 → 视觉状态，不做任何断言。
+ * @param {unknown} team - 团队。
+ * @param {string} status - 持久状态。
+ * @param {unknown} task - 任务。
+ * @returns {string | null} 视觉状态或 `null`。
+ */
+function deriveVisual(team, status, task) {
+  if (status === 'completed') return 'completed'
+  if (status === 'failed') return 'failed'
+  if (status === 'cancelled') return 'cancelled'
+  if (status === 'in_progress') return 'running'
+  if (status === 'claimed') return 'claimed'
+  if (status !== 'pending') return null
+  const unmet = unsatisfiedDependencies(team, task).length > 0
+  return unmet ? 'blocked' : 'open'
+}
+
+/**
+ * 从 `fromAgentId` 派活给 `toAgentId` 会不会成环（规格 §6.3 的循环检测，task 级）。
+ *
+ * 从 `fromAgentId` 出发，沿两条边向上游走：
+ *
+ * - 他名下的任务 → `dispatchedBy` → 派活的人（再走这个人的任务）；
+ * - 他名下任务的 `parentTaskId` → 那个父任务 → 它的 `assignee`（再走它的 `parentTaskId`）。
+ *
+ * 走的路上只要碰到 `toAgentId`，就说明"目标已经在链上"，派下去会绕成环。
+ *
+ * | 情况 | 结果 |
+ * |---|---|
+ * | `fromAgentId === toAgentId` | `true`（自环，不查数据） |
+ * | 任一 id 不是非空字符串 | `false` |
+ * | 链上有悬空 `parentTaskId` | 那一跳停住（链断了，`false` 的方向） |
+ * | 1000 层深 | 不出栈溢出（显式栈，不递归） |
+ * | 数据里有环但目标不在环上 | `false`（`seen` 集合保证能停下来） |
+ *
+ * @param {unknown} team - 团队（读 `team.tasks`）。
+ * @param {string} fromAgentId - 派活的人。
+ * @param {string} toAgentId - 接活的人。
+ * @returns {boolean} 会成环时 `true`。
+ */
+export function wouldCycle(team, fromAgentId, toAgentId) {
+  if (typeof fromAgentId !== 'string' || fromAgentId === '') return false
+  if (typeof toAgentId !== 'string' || toAgentId === '') return false
+  if (fromAgentId === toAgentId) return true
+
+  const tasks = taskList(team).filter((item) => item.status !== 'cancelled')
+  const tasksByAssignee = new Map()
+  const dispatchedBy = new Map()
+  for (const item of tasks) {
+    if (typeof item.assignee === 'string' && item.assignee !== '') {
+      const owned = tasksByAssignee.get(item.assignee) ?? []
+      owned.push(item)
+      tasksByAssignee.set(item.assignee, owned)
+    }
+    if (typeof item.dispatchedBy === 'string' && item.dispatchedBy !== '') {
+      const sent = dispatchedBy.get(item.dispatchedBy) ?? []
+      sent.push(item)
+      dispatchedBy.set(item.dispatchedBy, sent)
+    }
+  }
+  const tasksById = new Map()
+  for (const item of tasks) tasksById.set(item.id, item)
+
+  /** 一个 Agent 在链路上出现过的任务：他名下的，以及他派出去的。 */
+  const tasksTouching = (agentId) => [
+    ...(tasksByAssignee.get(agentId) ?? []),
+    ...(dispatchedBy.get(agentId) ?? []),
+  ]
+
+  const seenTasks = new Set()
+  const stack = tasksTouching(fromAgentId)
+  while (stack.length > 0) {
+    const current = stack.pop()
+    if (seenTasks.has(current.id)) continue
+    seenTasks.add(current.id)
+
+    // 每跨一跳先看"这一跳指向谁"：目标出现在链上的任何位置都算成环。
+    if (current.assignee === toAgentId) return true
+    if (current.dispatchedBy === toAgentId) return true
+
+    const upstream = []
+    if (typeof current.parentTaskId === 'string' && current.parentTaskId !== '') {
+      const parent = tasksById.get(current.parentTaskId)
+      // 悬空父任务：链到此为止。自指父任务靠 tasksById 命中自己、靠 seenTasks 停下。
+      if (parent !== undefined) upstream.push(parent)
+    }
+    if (typeof current.dispatchedBy === 'string' && current.dispatchedBy !== '') {
+      upstream.push(...tasksTouching(current.dispatchedBy))
+    }
+    stack.push(...upstream)
+  }
+
+  // 链上一个人都没撞上：不构成环。
+  return false
+}
