@@ -363,6 +363,11 @@ export function createTeamClient(options = {}) {
   /** 已经 publish 的 `{ snap, tag }`。`tag` 可能是 `null`（服务端没给 ETag）。 */
   let published = null
   /**
+   * 发布序号：每 publish 一份 +1。**守卫的判据**（见 `stillPublished`）：它同时覆盖
+   * "ETag 变了"与"ETag 没变但内容变了"两种情况 —— 后者是 fix round 1 / C-2 的根因。
+   */
+  let publishedSeq = 0
+  /**
    * 轮询状态。
    *
    * - `listeners`：**只留最近一次** `poll()` 给的那一组。让 `stop()` 之后还能 `poll()` 续上，
@@ -404,13 +409,25 @@ export function createTeamClient(options = {}) {
   /**
    * 守卫：**这次答案所依据的条件，是不是屏幕上那一份**。见模块注释 §2。
    *
-   * @param {string | null} issuedWith - 这次请求带上的 tag（没带 → `null`，没有过期的条件）。
+   * 判据是**发布的序号**（发布时单调递增），不是 ETag 字符串：
+   *
+   * - `issuedWith` 是发请求**之前**记下的 `publishedSeq`；
+   * - `publish()` 每落地一份就 `publishedSeq += 1`；
+   * - 序号相等 ⇔ 这期间没有任何一份新快照上过屏幕 ⇔ 屏幕上那份正是当初做条件的那一份。
+   *
+   * 为什么**不能**用 tag 相等（fix round 1 / C-2）：服务端 `snapshotRevision()` 只对
+   * `KEY_FIELDS` 求哈希，**同 tag、不同内容**是合法状态（某个不在表里的字段变了）。那时
+   * 迟到的 200 描述的是旧内容、tag 却与屏幕上那份相同 —— "tag 相等"放行它，把新数据盖回旧数据
+   * （审查者实测 `keptNewer:false`）。序号对"tag 变"与"tag 不变内容变"两种情况都成立。
+   *
+   * @param {string | null} issuedWith - 这次请求的 ETag 条件（`null` = 没带条件）。
+   * @param {number} issuedSeq - 发请求**之前**的 `publishedSeq`（`null` = 不需要守卫）。
    * @returns {boolean}
    */
-  const stillPublished = (issuedWith) => issuedWith === null || (published !== null && published.tag === issuedWith)
+  const stillPublished = (issuedWith, issuedSeq) => issuedSeq === null || issuedSeq === publishedSeq
 
   /**
-   * publish 一份快照。同步调用订阅者。
+   * publish 一份快照。同步调用订阅者，并把发布序号 +1。
    *
    * 档位在这里自动切换：`hot = isHot(snap)` —— 与服务端"什么算在跑"同一套判据。
    *
@@ -420,6 +437,7 @@ export function createTeamClient(options = {}) {
    */
   function publish(snap, tag) {
     published = { snap, tag: typeof tag === 'string' && tag !== '' ? tag : null }
+    publishedSeq += 1
     hot = isHot(snap)
     notify(snap)
     return snap
@@ -432,9 +450,10 @@ export function createTeamClient(options = {}) {
    * @param {object} input
    * @param {string} input.teamId
    * @param {string | null} input.tag - `null` = 不加条件。
-   * @returns {Promise<{ notModified: boolean, snap?: object, tag?: string | null, issuedWith: string | null }>}
+   * @returns {Promise<{ notModified: boolean, snap?: object, tag?: string | null, issuedWith: string | null, issuedSeq: number }>}
    */
   async function fetchSnapshot({ teamId, tag }) {
+    const issuedSeq = publishedSeq
     const headers = tag === null ? {} : { 'if-none-match': tag }
     let response
     try {
@@ -450,7 +469,7 @@ export function createTeamClient(options = {}) {
     }
     if (response?.status === 304) {
       // 304 没有 body（`respond` 强制写空，Task 17 §11.1 M-5）。带上的 tag 就是本次条件。
-      return { notModified: true, tag, issuedWith: tag }
+      return { notModified: true, tag, issuedWith: tag, issuedSeq }
     }
     const status = typeof response?.status === 'number' ? response.status : 0
     const body = await readJson(response)
@@ -463,6 +482,7 @@ export function createTeamClient(options = {}) {
       snap: acceptSnapshot(body),
       tag: readHeader(response?.headers, 'etag'),
       issuedWith: tag,
+      issuedSeq,
     }
   }
 
@@ -476,6 +496,12 @@ export function createTeamClient(options = {}) {
    */
   async function tick() {
     const teamId = teamIdOf()
+    // 没有团队 = **正常状态**（面板刚挂载、或团队全被删了）。不抛、不发请求，只把这件事记进
+    // `onError` 的 `no-team` 里（面板据此画"还没有团队"）；这一跳按"成功"处理，档位不因它退避。
+    if (teamId === null) {
+      safeCall(listeners.onError, failure('no-team', '还没有选中的团队：先去 `list-teams` 挑一个（或建一个）', { retryable: false }))
+      return { ok: true, noTeam: true }
+    }
     // 守卫的第一半：只有"屏幕上的那一份"才值得拿它的 tag 去问"有没有变"。
     const tag = published !== null ? published.tag : null
     let answer
@@ -490,9 +516,9 @@ export function createTeamClient(options = {}) {
     // `stop()` 可能在这一跳落地**之前**发生：那之后的答案一律不落地，也不通知任何人
     // （面板已经卸了）。`runTick` 仍会为它排下一跳 —— `schedule()` 看见 `!running` 会自己停下。
     if (!running) return { ok: false, cancelled: true }
-    // 守卫的第二半（**唯一的判据**）：这次答案是为哪个 tag 做的条件 —— 那个 tag 还是屏幕上的
-    // 那一份吗。不是就丢弃。304 与 200 走同一条路，理由见模块注释 §2。
-    if (!stillPublished(answer.issuedWith)) {
+    // 守卫的第二半（**唯一的判据**）：发请求之前屏幕上是第几份 —— 现在还是第几份吗。
+    // 序号变了就丢弃，304 与 200 走同一条路（理由见模块注释 §2 与 C-2 的修复）。
+    if (!stillPublished(answer.issuedWith, answer.issuedSeq)) {
       const note = {
         reason: answer.notModified ? 'stale-304' : 'stale-response',
         inFlight: answer.issuedWith,
@@ -592,32 +618,39 @@ export function createTeamClient(options = {}) {
   /**
    * 开始（或续上）轮询。**第一跳立刻发**，之后按档位排。
    *
-   * 已在跑时再调：只更新监听器，**不**再开一只定时器、也不重复发请求（`runTick` 挡住）。
+   * 已在跑时再调：只更新监听器 / 团队，**不**再开一只定时器、也不重复发请求（`runTick` 挡住）。
+   *
+   * `teamId` 可以**任意时刻**换：面板发现"这个团队没了 / 刚建好一个 / 用户点了另一个"时调
+   * `poll({ teamId })` —— 已经在跑的那只循环的**下一跳**就改用新团队（fix round 1 / C-1、I-1：
+   * 以前 `poll` 在跑着时直接复用旧循环，传进来的 `teamId` 被静默丢掉，穷一辈子还是"No team"）。
+   *
+   * **没有 teamId 不抛**（fix round 1 / C-1）：面板刚挂载时本来就没有团队，那是**正常状态**
+   * （"还没有团队"），不是异常。这里只记一条 `no-team` 到监听器、然后**照常按探测档轮询** ——
+   * 等 `setTeam()` 给了 id，下一跳就开始取。
    *
    * @param {{ onData?: Function, onError?: Function, onNote?: Function, teamId?: string }} [view]
    * @returns {Promise<void>} 第一跳结束（不论成败）。
    */
   async function poll(view = {}) {
-      listeners = {
+    listeners = {
       onData: typeof view.onData === 'function' ? view.onData : listeners.onData,
       onError: typeof view.onError === 'function' ? view.onError : listeners.onError,
       onNote: typeof view.onNote === 'function' ? view.onNote : listeners.onNote,
     }
     if (typeof view.teamId === 'string' && view.teamId !== '') defaultTeamId = view.teamId
-    const teamId = teamIdOf()
-    if (teamId === null) {
-      const error = failure('no-team', '没有 teamId：先 `listTeams()` 选一个团队再来看它的快照', { retryable: false })
-      safeCall(listeners.onError, error)
-      throw error
+    if (running) {
+      // 已经在跑：换了团队就在**当前这一跳之后**接着跑（`runTick` 是幂等的，正在飞的那一跳
+      // 复用了就复用了；它用的旧团队 id 会在守卫之外被 `tick()` 的 `teamIdOf()` 现取 —— 见 `tick`）。
+      if (inFlight !== null) await inFlight
+      if (running) return runTick()
+      return undefined
     }
-    if (running) return inFlight ?? undefined
     running = true
     failureDelay = null
     // `inFlight` 非空只可能是"上一任循环留下的、`stop()` 时 carried over 的那一跳"。在新循环里
     // **复用它是错的**：它落地时会因 `stop()` 判为取消，本轮会有一次请求没做、一次轮询没排，
     // `poll()` 回来后什么都没变。所以新循环总是发自己的一跳 —— 旧的与新的没有共享的可变状态，
-    // 它们在 `published` 上的交点由守卫处理（旧的那一跳落地时 `running` 已经是新的 true，但
-    // `tick()` 的守卫会先看 tag：若 `published` 在此期间变了，它就丢）。
+    // 它们在 `published` 上的交点由守卫处理。
     inFlight = null
     await runTick()
   }
@@ -634,7 +667,9 @@ export function createTeamClient(options = {}) {
    */
   async function bump(teamId) {
     const id = teamIdOf(teamId)
-    if (id === null) throw failure('no-team', '没有 teamId：无法重读快照', { retryable: false })
+    // 没有团队 → 没有可读的，返回"现在屏幕上那份"（多半是 null）。不抛：`commit()` 的成功
+    // 重读、`setTeam()` 之后的重读都会经过这里，而"面板刚打开"不该是一次异常。
+    if (id === null) return published?.snap ?? null
     let answer
     try {
       answer = await fetchSnapshot({ teamId: id, tag: null })
@@ -718,10 +753,17 @@ export function createTeamClient(options = {}) {
       const tag = published !== null ? published.tag : null
       try {
         const answer = await fetchSnapshot({ teamId, tag })
-        if (answer.notModified) return { ok: true, value: published?.snap ?? null, notModified: true }
-        const landed = stillPublished(answer.issuedWith)
-        const snap = landed ? publish(answer.snap, answer.tag) : answer.snap
-        return { ok: true, value: snap, notModified: false }
+        // 与 `tick()` **同一条闸**（fix round 1 / C-2 问题三）：在请求期间有更新的快照上屏就丢弃。
+        // 304 不再被当成"值"返回 —— 它只说明"条件仍然成立"，调用方要的是数据，就重读一次。
+        if (!stillPublished(answer.issuedWith, answer.issuedSeq)) {
+          return { ok: false, error: failure('stale-response', '读快照期间面板已经换了一份更新的：这一次的答案作废，请重读', { retryable: true }), call: request, stale: true }
+        }
+        if (answer.notModified) {
+          // 304：条件成立，但**不把 `published` 当成这次请求的结果**（它可能是别的请求写的）。
+          const value = await bump(teamId)
+          return { ok: true, value, notModified: true }
+        }
+        return { ok: true, value: publish(answer.snap, answer.tag), notModified: false }
       } catch (error) {
         return { ok: false, error, call: request }
       }

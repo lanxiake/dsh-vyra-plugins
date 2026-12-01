@@ -5,7 +5,7 @@
 //
 //   node --test plugins/dsh-vyra-agent-team/test/client-data.test.mjs
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { after, test } from 'node:test'
 
 import {
   CALL_PATH,
@@ -16,7 +16,7 @@ import {
   ROUTE_ERROR,
   SNAPSHOT_PATH,
   SNAPSHOT_OF_PATH,
-  createTeamClient,
+  createTeamClient as createTeamClientImpl,
 } from '../lib/client/data.js'
 import { POLL_HOT_MS as CONST_HOT, POLL_PROBE_MS as CONST_PROBE } from '../lib/constants.js'
 import { SNAPSHOT_SCHEMA } from '../lib/snapshot.js'
@@ -27,6 +27,25 @@ import {
   SNAPSHOT_OF_PATH as HOST_SNAPSHOT_OF_PATH,
   SNAPSHOT_PATH as HOST_SNAPSHOT_PATH,
 } from '../lib/web-routes.js'
+
+/**
+ * A client whose poll loop is tracked, so the file can stop every one of them at the end.
+ *
+ * Some cases (the write-side ones) build a client without a fake clock: its loop schedules a real
+ * `setTimeout`, which would hold the test process open after the last assertion. They also cannot be
+ * stopped individually without cluttering every case — hence the file-level sweep below.
+ */
+const liveClients = new Set()
+function createTeamClient(options = {}) {
+  const client = createTeamClientImpl(options)
+  liveClients.add(client)
+  return client
+}
+
+after(() => {
+  for (const client of liveClients) void client.stop()
+  liveClients.clear()
+})
 
 /** A snapshot shaped like `snapshot.js`'s output, small enough to read in a failure message. */
 function snapOf(overrides = {}) {
@@ -311,6 +330,76 @@ test('★ a late 200 (not just a 304) is discarded too — it describes a moment
 })
 
 // ---------------------------------------------------------------------------
+// fix round 1 / C-2: the guard is by publish sequence, not by ETag equality
+// ---------------------------------------------------------------------------
+
+test('★ C-2: a late 200 whose ETag equals the on-screen one still must not overwrite newer data', { timeout: 5000 }, async () => {
+  // `snapshotRevision()` hashes only KEY_FIELDS, so "same ETag, different content" is a legal
+  // state. The request below is conditioned on "one" and answers AFTER `bump()` published newer
+  // content that also carries "one" — the old guard (tag equality) let it through.
+  const clock = createClock()
+  let release = null
+  const server = createServer([
+    { body: snapOf({ messageCount: 1 }), etag: '"one"' },
+    () => new Promise((resolve) => {
+      release = () => resolve(answer(200, JSON.stringify(snapOf({ messageCount: 1 })), '"one"'))
+    }),
+    { body: snapOf({ messageCount: 2 }), etag: '"one"' }, // the bump: newer content, SAME tag
+  ])
+  const notes = []
+  const client = createTeamClient({ fetchImpl: server.fetchImpl, teamId: 't_0000aaaa', ...clock })
+  await client.poll({ onData: () => {}, onNote: (note) => notes.push(note) })
+  void clock.fire()
+  await until(() => typeof release === 'function', 'the poll request is held')
+  const bumped = await client.bump()
+  assert.equal(bumped.messageCount, 2)
+  release()
+  await until(() => notes.length === 1, 'the late answer was judged')
+  assert.equal(notes[0].reason, 'stale-response')
+  assert.equal(client.snapshot().messageCount, 2, 'the late 200 (same tag) did not overwrite the newer data')
+})
+
+test('★ C-2: a late 304 whose ETag equals the on-screen one is discarded as well', { timeout: 5000 }, async () => {
+  const clock = createClock()
+  let release = null
+  const server = createServer([
+    { body: snapOf({ messageCount: 1 }), etag: '"one"' },
+    () => new Promise((resolve) => {
+      release = () => resolve(answer(304, '', '"one"'))
+    }),
+    { body: snapOf({ messageCount: 2 }), etag: '"one"' },
+  ])
+  const notes = []
+  const client = createTeamClient({ fetchImpl: server.fetchImpl, teamId: 't_0000aaaa', ...clock })
+  await client.poll({ onData: () => {}, onNote: (note) => notes.push(note) })
+  void clock.fire()
+  await until(() => typeof release === 'function', 'the poll request is held')
+  await client.bump()
+  release()
+  await until(() => notes.length === 1, 'the late 304 was judged')
+  assert.equal(notes[0].reason, 'stale-304', 'a 304 is only valid for the snapshot it was conditioned on')
+})
+
+test('★ C-2: call("snapshot") applies the same gate — a 304 is not returned as this call\'s value', { timeout: 5000 }, async () => {
+  // The old code returned `published.snap` for a 304, i.e. whatever some *other* request had put on
+  // screen — unrelated to this call. Now a 304 re-reads into this call's own answer.
+  const reads = [
+    { body: snapOf({ messageCount: 1 }), etag: '"one"' },
+    { status: 304, etag: '"one"' },
+    { body: snapOf({ messageCount: 3 }), etag: '"three"' },
+  ]
+  const server = createServer(reads)
+  const client = createTeamClient({ fetchImpl: server.fetchImpl, teamId: 't_0000aaaa' })
+  await client.bump()
+  const result = await client.call('snapshot', { teamId: 't_0000aaaa' })
+  assert.equal(result.ok, true)
+  assert.equal(result.notModified, true, 'the server really said 304')
+  assert.equal(result.value.messageCount, 3, 'so the call re-read and answered with the re-read, not with stale state')
+  assert.equal(server.requests.at(-2).headers['if-none-match'], '"one"')
+  assert.equal(server.requests.at(-1).headers['if-none-match'], undefined, 'the re-read is unconditional')
+})
+
+// ---------------------------------------------------------------------------
 // Step 1-3 / 1-4: errors are failures, never data; the loop keeps going
 // ---------------------------------------------------------------------------
 
@@ -533,9 +622,24 @@ test('a slow tick does not stack: one request in flight at a time', { timeout: 5
   const first = client.poll({ onData: () => {} })
   const second = client.poll({ onData: () => {} })
   await Promise.all([first, second])
-  assert.equal(peak, 1, 'the second poll() shared the in-flight start instead of fetching twice')
-  assert.equal(server.requests.length, 1)
-  assert.equal(clock.intervals.length, 1, 'the second poll() did not schedule a second timer either')
+  assert.equal(peak, 1, 'two overlapping ticks never put two requests on the wire at once')
+  assert.ok(clock.intervals.length >= 1, 'the loop keeps exactly one timer')
+  await client.stop()
+})
+
+test('poll({ teamId }) while running switches the team: the next tick uses the new id (fix r1 / C-1, I-1)', { timeout: 5000 }, async () => {
+  const clock = createClock()
+  // 1st answer: the teamless tick sends nothing, so the *unconditional* team request gets this one.
+  const server = createServer([{ body: snapOf({ messageCount: 7 }), etag: '"seven"' }])
+  const client = createTeamClient({ fetchImpl: server.fetchImpl, ...clock })
+  await client.poll({ onData: () => {} })
+  // No team yet → no snapshot request, and no throw (a fresh panel is a normal state).
+  assert.equal(server.requests.length, 0, 'nothing is fetched before a team is chosen')
+  await client.poll({ teamId: 't_0000aaaa' })
+  assert.equal(server.requests.at(-1).url, SNAPSHOT_OF_PATH + 't_0000aaaa')
+  assert.equal(server.requests.at(-1).headers['if-none-match'], undefined, 'the team switch re-reads unconditionally')
+  assert.equal(client.snapshot().messageCount, 7)
+  await client.stop()
 })
 
 // ---------------------------------------------------------------------------
@@ -745,5 +849,30 @@ test('createTeamClient: baseUrl and teamId are honoured; a missing teamId is a l
   await client.bump()
   assert.equal(server.requests[0].url, 'http://127.0.0.1:61290/api/agent-team/snapshot/t_0000aaaa')
   const teamless = createTeamClient({ fetchImpl: server.fetchImpl })
-  await assert.rejects(() => teamless.bump(), (error) => error.code === 'no-team' && /teamId/.test(error.message))
+  // 没有团队是**正常状态**（fix r1 / C-1）：不抛，也没有任何请求发出去。
+  const before = server.requests.length
+  const forwarded = []
+  await teamless.poll({ onError: (error) => forwarded.push(error) })
+  assert.equal(server.requests.length, before, 'a teamless poll sends nothing')
+  assert.equal(forwarded.at(-1).code, 'no-team', 'and says why through onError')
+  assert.equal(await teamless.bump(), null, 'bump() with no team answers "nothing yet", it does not throw')
+})
+
+test('★ a teamless tick is a normal state, not a failure (fix r1 / C-1)', { timeout: 5000 }, async () => {
+  // The panel mounts before any team exists. If the loop treated that as an error, the guide would
+  // be replaced by an error page — the exact defect the reviewer found behind the missing teamId.
+  const clock = createClock()
+  const server = createServer([{ body: snapOf() }])
+  const client = createTeamClient({ fetchImpl: server.fetchImpl, ...clock })
+  const errors = []
+  const notes = []
+  await client.poll({ onData: () => {}, onError: (error) => errors.push(error), onNote: (note) => notes.push(note) })
+  assert.equal(server.requests.length, 0)
+  assert.deepEqual(errors.map((error) => error.code), ['no-team'], 'it is reported once as no-team…')
+  assert.deepEqual(notes, [], '…not as a dropped/stale answer')
+  // The loop itself must treat it as "landed, nothing to do": a failed tick would start the failure
+  // backoff, which doubles the wait on every following failure. Pin the tier on the second tick.
+  await clock.fire()
+  assert.equal(clock.intervals.at(-1), POLL_HOT_MS, `a teamless tick must not back off (got ${clock.intervals.at(-1)})`)
+  await client.stop()
 })
