@@ -116,6 +116,8 @@ export const FAIL_REASON = Object.freeze({
   RESOLVE_FAILED: 'resolve-failed',
   /** The host refused the definition. */
   REGISTER_FAILED: 'register-failed',
+  /** The definition's `name` is not the tool that was asked for. */
+  NAME_MISMATCH: 'name-mismatch',
 })
 
 /**
@@ -139,9 +141,14 @@ export function isCapabilityId(id) {
  */
 export function toolsFor(id, platform = process.platform) {
   const capability = BY_ID.get(id)
-  if (capability === undefined) throw new Error(`unknown capability: ${String(id)}`)
+  if (capability === undefined) throw unknownCapability(id)
   if (capability.id !== 'shell') return [...capability.tools]
   return [platform === 'win32' ? 'pwsh' : POSIX_SHELL]
+}
+
+/** The error every unknown capability id is reported as, with its stable `code`. */
+function unknownCapability(id) {
+  return codedError('unknown-capability', `unknown capability: ${String(id)}`)
 }
 
 /**
@@ -154,7 +161,7 @@ export function toolsFor(id, platform = process.platform) {
 function resolveCatalog(ids) {
   const wanted = new Set()
   for (const id of ids ?? []) {
-    if (!BY_ID.has(id)) throw new Error(`unknown capability: ${String(id)}`)
+    if (!BY_ID.has(id)) throw unknownCapability(id)
     wanted.add(id)
   }
   return CAPABILITIES.filter(capability => wanted.has(capability.id))
@@ -263,10 +270,18 @@ function messageOf(error) {
 const LEDGERS = new WeakMap()
 
 /**
- * Names each ctx serves from its OWN scope without this module having put them there
- * (a sibling plugin's registration, or a global the scope shadows). Kept beside the
- * ledger because it has a different owner: `applyCapabilities` learns it, and
- * `restrictUnknownTools` reads it, but neither runs first.
+ * Names this ctx serves from its OWN scope, learned WITHOUT guessing.
+ *
+ * `schemas()` is `view(scope).visible`, which mixes the inherited global layer with the
+ * scope's own registrations, so "it was visible before we ran" proves nothing about which
+ * layer holds it — recording a global `read` here would let a user's `denyTools: ['read']`
+ * be dropped in silence. Only two things are ever recorded:
+ *
+ *   - a name THIS module registered, or saw the host refuse as `already registered in this
+ *     scope` (the host only refuses a duplicate that is in this very layer);
+ *   - what `applyCapabilities` learns about a sibling registration through that refusal.
+ *
+ * Anything else stays unknown, and `restrictUnknownTools` reports it as such.
  * @type {WeakMap<object, Set<string>>}
  */
 const OWN_SCOPE = new WeakMap()
@@ -309,15 +324,15 @@ function ownScopeLedgerFor(agentCtx, tools) {
 }
 
 /**
- * Whether one name is served from the Agent's OWN scope, and so cannot be masked.
+ * Whether one name is KNOWN to be served from the Agent's own scope, and so cannot be
+ * masked: this module registered it, or the host refused it as a duplicate of a
+ * registration in that same layer.
  *
- * Two sources: what this module registered, and what `applyCapabilities` learned a sibling
- * had registered (it hits "already registered in this scope"). The host cannot be asked
- * the general question: `scopeOf(ctx)` reads a private symbol on the ctx
- * (`dsh-scope/src/index.ts:154-156`), so `tools.get(name, scope)` is out of reach, and a
- * name that is merely SERVED says nothing about which layer serves it. Being conservative
- * is what matters here — an unlisted own registration stays in the batch, where the host's
- * answer (accept, or refuse the whole batch) is the truth.
+ * A name this module did NOT register is deliberately "unknown" here rather than
+ * "scope-local": the only visible evidence is `schemas()`, which also lists inherited
+ * global tools, so treating it as scope-local would silently un-deny real global tools.
+ * `restrictUnknownTools` lets the host answer for those (it refuses a batch that names
+ * an unmaskable tool, and the per-name retry then names each one alone).
  * @returns {boolean}
  */
 function isKnownOwnScope(ledger, ownNames, name) {
@@ -368,9 +383,10 @@ export function applyCapabilities(agentCtx, capabilityIds, options = {}) {
   const resolveTool = definitionLookup(options ?? {})
   const platform = options?.platform ?? process.platform
   const ledger = ledgerFor(agentCtx, tools)
-  // Served BEFORE anything of this call registers can only come from the own scope (an
-  // inherited global yields to a nearer `register`), so it is scope-local. Snapshot it
-  // first; from here on every name in the view may be one of ours.
+  const ownNames = ownScopeLedgerFor(agentCtx, tools)
+  // Served BEFORE anything of this call registers, i.e. visible for a reason that is not
+  // this catalog. That proves "already there", never "in the own layer": the view also
+  // holds inherited globals. Snapshot it once so the answer does not drift as we register.
   const preexisting = new Set(served ?? [])
   let placedAny = false
 
@@ -382,16 +398,14 @@ export function applyCapabilities(agentCtx, capabilityIds, options = {}) {
         continue
       }
       // The scope may already serve the name without this module having put it there
-      // (another plugin registered it in the same Agent scope). The host would refuse
-      // the duplicate and the tool IS available, so ask before registering: the result
-      // then says "already registered" instead of turning a working tool into a failure.
+      // (another plugin registered it in the same Agent scope, or it is an inherited
+      // global). The host would refuse a duplicate and the tool IS available either way,
+      // so ask before registering: the result says "already registered" instead of
+      // turning a working tool into a failure.
       const alreadyServed = placedAny ? viewServes(tools, name) : preexisting.has(name)
       if (alreadyServed) {
         ledger.applied.add(name)
-        ledger.registered.add(name)
-        // Tell the masking guard which names are scope-local: those seen before this call
-        // registered anything, and those the host refused as a duplicate below.
-        if (preexisting.has(name)) ownScopeLedgerFor(agentCtx, tools).add(name)
+        // NOT own-scope: a visible name may be an inherited global (see `OWN_SCOPE`).
         result.skipped.push({ name, reason: SKIP_REASON.ALREADY_REGISTERED, detail: alreadyRegisteredDetail(name) })
         continue
       }
@@ -416,15 +430,27 @@ export function applyCapabilities(agentCtx, capabilityIds, options = {}) {
           continue
         }
       }
+      // The definition's name is what actually lands on the tool surface. A provider that
+      // returns another name would install a tool nobody declared while `registered`
+      // reported the declared one, so the declared name is part of the contract.
+      const provided = definition?.name
+      if (typeof provided !== 'string' || provided !== name) {
+        result.failed.push({
+          name,
+          reason: FAIL_REASON.NAME_MISMATCH,
+          detail: `the provider returned a definition named ${JSON.stringify(provided ?? null)} for "${name}"`,
+        })
+        continue
+      }
       try {
         tools.register(definition)
       } catch (error) {
         const detail = messageOf(error)
-        // The host refuses a duplicate: the name is already in this scope, so the tool
-        // IS available — and it is NOT something we registered, hence also not maskable.
+        // The host refuses a duplicate only for a registration in this very layer, so
+        // this is the one place a name is KNOWN to be scope-local — and it is not ours.
         if (/already registered/i.test(detail)) {
           ledger.applied.add(name)
-          ownScopeLedgerFor(agentCtx, tools).add(name)
+          ownNames.add(name)
           result.skipped.push({ name, reason: SKIP_REASON.ALREADY_REGISTERED, detail })
         } else {
           result.failed.push({ name, reason: FAIL_REASON.REGISTER_FAILED, detail })
@@ -433,7 +459,7 @@ export function applyCapabilities(agentCtx, capabilityIds, options = {}) {
       }
       ledger.applied.add(name)
       ledger.registered.add(name)
-      ownScopeLedgerFor(agentCtx, tools).add(name)
+      ownNames.add(name)
       placedAny = true
       result.registered.push(name)
     }
@@ -444,6 +470,11 @@ export function applyCapabilities(agentCtx, capabilityIds, options = {}) {
 
 /**
  * Names this ctx has already been denied, so a repeated call has nothing left to mask.
+ *
+ * Only names the host ACTUALLY accepted a deny for are ever added: a name that was
+ * refused, or that was never sent because it is known scope-local, is not here. A refused
+ * name therefore comes back on the next call — with the host's current answer, which is
+ * the only thing that can settle it — instead of being remembered as done.
  * @type {WeakMap<object, Set<string>>}
  */
 const DENIED = new WeakMap()
@@ -451,36 +482,53 @@ const DENIED = new WeakMap()
 /**
  * Masks inherited global tools on one Agent's ctx — the backstop half of spec §3.5.
  *
- * What may be named is `restrictableNames`: the names the scope INHERITS (host
- * `src/index.ts:209-213`). What `schemas()` reports is broader — it also holds the
- * scope's own registrations (`:219-225`) — so the served list is only an upper bound.
- * This function therefore denies the intersection of "served" and "not registered in
- * this scope", i.e. it only names names the host is known to accept. A name that is
- * served but cannot be masked comes back in `unrestrictable` rather than being reported
- * as denied: a caller told "denied" would believe a still-visible tool is hidden.
+ * Only names in `restrictableNames` (the ones the scope INHERITS, host
+ * `dsh-tools/src/index.ts:179-183`, `:209-213`) can be masked, and naming anything else
+ * fails the whole call. The scope's view (`schemas()`) is NOT that set: it also holds the
+ * own registrations (`:219-225`). Two facts are therefore kept apart:
  *
- * A batch that the host refuses anyway (a stale view, a name registered by someone else)
- * is retried one name at a time (`[S]` ds-bot `tools.js:2067-2082`); what still fails is
- * reported in `failed` and warned about, never thrown. An empty list is never sent: it
- * has nothing to mask, and `restrict({ deny: [] })` would append a restriction that
- * admits everything — a layer with no effect.
+ *   - a name this module (or the host, via a duplicate refusal) KNOWS is scope-local is
+ *     never sent: `restrict` would either refuse it or accept it and hide nothing — a
+ *     nearer registration shadows the global of the same name (`dsh-scope/src/store.ts:208-217`).
+ *     It comes back in `unrestrictable`.
+ *   - any other name is sent, because it may well be an inherited global — and a global
+ *     that is merely visible must still be deniable, or `denyTools` would silently no-op.
+ *     If the host refuses it, that refusal IS the evidence it is scope-local, so it is
+ *     reported as `unrestrictable` and remembered.
+ *
+ * The host gives no way to ask "which layer holds this name" for a name nobody here
+ * registered — `scopeOf(ctx)` reads a private symbol (`dsh-scope/src/index.ts:154-156`) —
+ * so a name whose fate could not be established (no `restrict` at all, or an unrelated
+ * error) lands in `unknown`. It is neither denied nor unmaskable, and `ok` is false while
+ * it is non-empty: the caller was asked to hide it and cannot be told it is hidden.
  * @param {object} agentCtx
  * @param {ReadonlyArray<string>} denyNames
  * @param {{ knownNames?: Iterable<string>, warn?: (message: string) => void }} [options]
  *   `knownNames` overrides the `schemas()` probe; `warn` defaults to silent, so a caller
  *   passes its own logger rather than writing to the console of whatever process it is in.
- * @returns {{ denied: string[], failed: string[], unrestrictable: string[] }}
+ * @returns {{
+ *   denied: string[],
+ *   failed: string[],
+ *   unrestrictable: string[],
+ *   unknown: string[],
+ *   ok: boolean,
+ * }}
+ *   `ok` is false unless every served name the caller asked to hide is settled: `denied`,
+ *   `unrestrictable`, or (barring the ambiguous ones) not served at all. A name in
+ *   `failed`/`unknown` is still visible to the model, so leaving it out of `ok` would be
+ *   the same silent no-op this function exists to prevent.
  */
 export function restrictUnknownTools(agentCtx, denyNames, options = {}) {
+  const empty = { denied: [], failed: [], unrestrictable: [], unknown: [], ok: true }
   let tools
   try {
     tools = agentCtx?.tools
   } catch {
-    // A disposed ctx cannot be masked; a caller that wanted a restriction will see an
-    // empty `denied` rather than an exception from a backstop.
-    return { denied: [], failed: [], unrestrictable: [] }
+    // The ctx is gone: nothing can be masked, and nothing can be claimed either. Every
+    // served name is reported as unknown so `ok` cannot say "masked".
+    const ambiguous = unresolved(denyNames)
+    return { ...empty, unknown: ambiguous, ok: ambiguous.length === 0 }
   }
-  if (typeof tools?.restrict !== 'function') return { denied: [], failed: [], unrestrictable: [] }
 
   let served
   if (options?.knownNames !== undefined && options?.knownNames !== null) {
@@ -495,25 +543,25 @@ export function restrictUnknownTools(agentCtx, denyNames, options = {}) {
     served = new Set(schemaNames(schemas))
   }
 
+  if (typeof tools?.restrict !== 'function') {
+    const ambiguous = requested(denyNames).filter(name => served.has(name))
+    return { ...empty, unknown: ambiguous, ok: ambiguous.length === 0 }
+  }
+
   const key = ctxKey(agentCtx, tools)
   const ledger = ledgerFor(agentCtx, tools)
   const ownNames = ownScopeLedgerFor(agentCtx, tools)
   const denied = DENIED.get(key) ?? new Set()
   DENIED.set(key, denied)
 
-  const result = { denied: [], failed: [], unrestrictable: [] }
+  const result = { denied: [], failed: [], unrestrictable: [], unknown: [], ok: true }
   const names = []
-  const seen = new Set()
-  for (const name of denyNames ?? []) {
-    if (typeof name !== 'string' || name === '' || seen.has(name)) continue
-    seen.add(name)
+  for (const name of requested(denyNames)) {
+    // Not served at all: there is nothing to hide, and `restrict` would refuse the batch.
     if (!served.has(name)) continue
-    // Served from the Agent's own scope: a nearer registration shadows a farther one
-    // (`dsh-tools/src/index.ts:219-225`), so the global tool of that name is not visible
-    // to be masked and the OWN tool cannot be masked at all. `restrict` may well accept
-    // the name — a global of that name exists — and then hide nothing, which is exactly
-    // the lie this branch avoids telling: the tool is still there, so it is reported as
-    // unmaskable, never as denied, and never sent.
+    // Known to live in the Agent's own scope: a nearer registration shadows a farther one,
+    // so the global of that name is not visible to mask and the own tool cannot be masked
+    // at all. Sending it would hide nothing (or fail the batch) — never claim it is denied.
     if (isKnownOwnScope(ledger, ownNames, name)) {
       result.unrestrictable.push(name)
       continue
@@ -537,7 +585,7 @@ export function restrictUnknownTools(agentCtx, denyNames, options = {}) {
   const batchFailure = attempt(names)
   if (batchFailure === undefined) {
     for (const name of names) denied.add(name)
-    return { denied: names, failed: [], unrestrictable: result.unrestrictable }
+    return { ...result, denied: names }
   }
 
   for (const name of names) {
@@ -545,10 +593,34 @@ export function restrictUnknownTools(agentCtx, denyNames, options = {}) {
     if (refused === undefined) {
       denied.add(name)
       result.denied.push(name)
+    } else if (/unknown global tool/i.test(refused)) {
+      // The host named it as "not a global tool this scope may mask": the one answer that
+      // proves the name is scope-local. Remember it; it is not a failure to report.
+      ownNames.add(name)
+      result.unrestrictable.push(name)
     } else {
       result.failed.push(name)
+      result.unknown.push(name)
       warn(`restrictUnknownTools: ${name} could not be denied: ${refused}`)
     }
   }
+  result.ok = result.unknown.length === 0
   return result
+}
+
+/** The non-empty, de-duplicated names of a deny list, in the order they were given. */
+function requested(denyNames) {
+  const names = []
+  const seen = new Set()
+  for (const name of denyNames ?? []) {
+    if (typeof name !== 'string' || name === '' || seen.has(name)) continue
+    seen.add(name)
+    names.push(name)
+  }
+  return names
+}
+
+/** The requested names, when nothing at all can be established about them. */
+function unresolved(denyNames) {
+  return requested(denyNames)
 }
