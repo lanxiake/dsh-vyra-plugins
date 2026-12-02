@@ -75,8 +75,17 @@ window.__ModuleLoader__.load({
     }
 
     return {
+      // 宿主 `parseDshClient` 会把这里当成 cordis 的 `inject` 名（`Fibers.inject`）：
+      // 每一个都必须在客户端 cordis 里真实存在，否则 fiber 永远停在 `pending`。
+      // `slots` 由 `@deepseek-ai/dsh-client-ui-slots` 提供，`locale` 由
+      // `@deepseek-ai/dsh-client-locale` 提供 —— 两者都在 asar 里核过（见 README §宿主契约）。
       inject: ['slots', 'locale'],
       apply(ctx) {
+        // 保活标记：真机上 `apply()` 一旦返回，宿主只认 fiber 的 `ACTIVE` 态；这个对象
+        // 没有任何语义，但它的创建会让"apply 其实没被调用"这件事**可被观测**。
+        if (typeof globalThis.__DSH_TEAM_CLIENT__ === 'object' && globalThis.__DSH_TEAM_CLIENT__ !== null) {
+          globalThis.__DSH_TEAM_CLIENT__.__applied = (globalThis.__DSH_TEAM_CLIENT__.__applied ?? 0) + 1
+        }
         const cached = applied.get(ctx)
         if (cached !== undefined) return cached
         const entry = load()
