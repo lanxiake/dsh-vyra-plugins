@@ -51,11 +51,26 @@ export function FeatureIcon({ name }) {
   }, h('path', { d: ICON_PATHS[name] ?? ICON_PATHS.chart }))
 }
 
+/** 把 Unix 秒说成"多久以前"（群列表那一行右侧）。 */
+function agoText(seconds) {
+  if (!Number.isFinite(seconds) || seconds <= 0) return ''
+  const diff = Math.floor(Date.now() / 1000) - seconds
+  if (diff < 60) return '刚刚'
+  if (diff < 3600) return `${Math.floor(diff / 60)} 分钟前`
+  if (diff < 86400) return `${Math.floor(diff / 3600)} 小时前`
+  if (diff < 86400 * 30) return `${Math.floor(diff / 86400)} 天前`
+  return `${Math.floor(diff / (86400 * 30))} 个月前`
+}
+
 /**
  * 群列表左栏。
  *
+ * 排序由调用方给（按最近消息时间倒序）。这里只负责画，
+ * 并把那个时间显出来——否则"按最近消息排"是看不出来的。
+ *
  * @param {{
- *   groups: Array<{talker: string, name: string, memberCount: number, memberCountKnown: boolean}>,
+ *   groups: Array<{talker: string, name: string, memberCount: number,
+ *                  memberCountKnown: boolean, lastAt: number}>,
  *   picked: string,
  *   query: string,
  *   onQuery: (text: string) => void,
@@ -113,7 +128,11 @@ export function GroupListPane({ groups, picked, query, onQuery, onPick, onReload
             // 成员数未知时**不猜**：说"成员数未知"，不给一个 0 或一个假数字。
             row.memberCountKnown && row.memberCount > 0
               ? `${row.memberCount} 位成员`
-              : '成员数未知'))))))
+              : '成员数未知')),
+        // 最后一条消息的时间（排序的依据）。从没聊过的不显示——留空比显示"0"干净。
+        row.lastAt > 0
+          ? h('span', { className: 'wl-ga-row-time' }, agoText(row.lastAt))
+          : null))))
 }
 
 /** 已选群聊的头部卡片（截图里那块：拼图头像 + 名字 + N 位成员）。 */

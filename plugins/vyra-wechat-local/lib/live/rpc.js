@@ -596,13 +596,19 @@ export function createLiveRpc({ sidecar, callJson, log, cache, agentBridge, aiSt
      * 另带 `only` 说明这是单会话口径。
      */
     'analytics.group': async (args) => {
-      if (!sidecar || typeof sidecar.rawCall !== 'function') {
+      // ⚠️ 用 `callJson` 而**不是** `sidecar.rawCall`。
+      //
+      // 2026-12-02 踩过：`rawCall` 返回的是 MCP 信封——`[{type:'text', text:'{…}'}]`，
+      // 不是解包后的对象。我上位直接用 `rawCall`，于是页面拿到的是那个数组，
+      // `data.total` 是 `undefined`、"发言者 0"，六张卡片全是空的。
+      // 症状看起来像"后端没数据"，其实数据全在信封里（`profile` 先例见 1079 行）。
+      if (typeof callJson !== 'function') {
         throw new Error('微信侧车还没就绪：群聊分析需要侧车')
       }
       const account = typeof args?.account === 'string' ? args.account.trim() : ''
       const only = typeof args?.talker === 'string' ? args.talker.trim() : ''
       if (!only) throw new Error('群聊分析必须给 talker（要看哪个群）')
-      return sidecar.rawCall('live_stats', {
+      return callJson('live_stats', {
         ...(account ? { account } : {}),
         only,
         since: args?.since,
@@ -689,11 +695,14 @@ export function createLiveRpc({ sidecar, callJson, log, cache, agentBridge, aiSt
      * `args: { account, since, until }` → `{ segments, talkers, scanned }`
      */
     'footprint.timeline': async (args) => {
-      if (!sidecar || typeof sidecar.rawCall !== 'function') {
+      // 与 `analytics.group` 同一条纪律：**必须用 `callJson`**。
+      // `rawCall` 给的是 MCP 信封 `[{type:'text',text:'{…}'}]`，
+      // 直接用会让页面拿到那个数组、字段全 `undefined`（足迹时间轴曾经 0 段就是这个）。
+      if (typeof callJson !== 'function') {
         throw new Error('微信侧车还没就绪：足迹时间轴需要侧车')
       }
       const account = typeof args?.account === 'string' ? args.account.trim() : ''
-      return sidecar.rawCall('live_timeline', {
+      return callJson('live_timeline', {
         ...(account ? { account } : {}),
         since: args?.since,
         until: args?.until,

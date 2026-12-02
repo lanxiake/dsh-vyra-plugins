@@ -200,9 +200,28 @@ export function GroupAnalysis({ onBack, account, onJump }) {
     setGroups(undefined)
     void (async () => {
       try {
-        const answer = await api.contacts(account, { signal: controller.signal })
+        // 两路数据各管一件事：
+        //   `contacts` 给群名 + 成员数（全量 1281 条，筛出 @chatroom）
+        //   `sessions.list` 给**每个群最后一条消息的时间**（`ts`）——用户要求
+        //   「群列表按最近消息时间排序」，那就得有这个时间。
+        const [contactAnswer, sessionAnswer] = await Promise.all([
+          api.contacts(account, { signal: controller.signal }),
+          api.sessions(account, { signal: controller.signal }).catch(() => null),
+        ])
         if (controller.signal.aborted) return
-        const rows = Array.isArray(answer?.contacts) ? answer.contacts : []
+
+        const rows = Array.isArray(contactAnswer?.contacts) ? contactAnswer.contacts : []
+        const sessions = Array.isArray(sessionAnswer)
+          ? sessionAnswer
+          : (Array.isArray(sessionAnswer?.sessions) ? sessionAnswer.sessions : [])
+
+        // talker → 最后一条消息的时间（Unix 秒）。只取有值的。
+        const lastAt = new Map()
+        for (const row of sessions) {
+          const ts = Number(row?.ts)
+          if (row?.talker && Number.isFinite(ts) && ts > 0) lastAt.set(row.talker, ts)
+        }
+
         // 群 = talker 带 `@chatroom`。侧车的 `kind: 'group'` 目前**不过滤**
         // （实测给回 1281 条全部联系人），所以这里自己筛，不依赖那个参数。
         const groups = rows
@@ -212,7 +231,14 @@ export function GroupAnalysis({ onBack, account, onJump }) {
             name: row.name || row.remark || row.talker,
             memberCount: Number(row.memberCount) || 0,
             memberCountKnown: row.memberCountKnown === true,
+            lastAt: lastAt.get(row.talker) ?? 0,
           }))
+        // **按最近消息时间倒序**；从没聊过的（lastAt = 0）排在最后，
+        // 它们内部再按人数多的在前——比按群号字母序有用。
+        groups.sort((a, b) => {
+          if (b.lastAt !== a.lastAt) return b.lastAt - a.lastAt
+          return b.memberCount - a.memberCount
+        })
         setGroups(groups)
       } catch (err) {
         if (err?.name === 'AbortError') return

@@ -13572,3 +13572,181 @@ video.wl-viewer-media {
   background: color-mix(in srgb, var(--wl-warn) 8%, transparent);
   color: var(--wl-warn);
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * 私聊分析结果页：排行列表 + 配色（用户 2026-12-02）
+ *
+ * ## 一、「只有头像，没有名称」
+ *
+ * 根因不是没渲染，是**被挤成 0 宽**：
+ *
+ *     .wl-analytics-rank-name { max-width: 40%; overflow: hidden; text-overflow: ellipsis; }
+ *
+ * `display: flex` 的子项默认 `flex: 0 1 auto`，`auto` 基数是内容宽度但**允许无限收缩**。
+ * 旁边有 `flex:1` 的条形和数字，名字就被压到接近 0——
+ * 于是 `text-overflow: ellipsis` 连省略号都画不出来，只剩头像。
+ *
+ * 修法：给名字一个**不可再缩的下限**（`flex: 0 0 auto` + `min-width: 64px`），
+ * 让条形去让位（它本来就能缩）。
+ *
+ * ## 二、「颜色基本只有黑白」
+ *
+ * 这一页的排行条、类型占比、双人对比都用同一个灰：
+ * `--wl-primary-soft` / 单一主色。六色相体系（`--wl-accent-1..6`）在那儿摆着没用。
+ *
+ * 排行列表每一行按名次取一个色相——**名次即颜色**：第一名是品牌色，
+ * 往下依次换色。这样一眼能看出"前几名是谁"，不必去读数字。
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ── 排行列表：名字不许被挤没 ─────────────────────────────────────── */
+.wl-analytics-rank-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  color: var(--wl-text-1);
+  font-size: 13px;
+  transition: background-color 0.12s ease;
+}
+
+.wl-analytics-rank-row:hover {
+  background: var(--wl-hover);
+}
+
+/* **这一条是「没有名称」的修复**：给名字一个不被压缩的基准。
+ * 用 flex-basis 而不是固定 width：短名字不会留出大片空白。 */
+.wl-analytics-rank-name {
+  flex: 0 0 auto;
+  min-width: 64px;
+  max-width: 34%;
+  overflow: hidden;
+  color: var(--wl-text-1);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 条形那一格：吃掉剩下所有空间，也是唯一允许收缩的一格。 */
+.wl-analytics-rank-bar {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  min-width: 40px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--wl-bg-sunken);
+  overflow: hidden;
+}
+
+/* 名次 → 色相（前六名各一色，之后循环）。 */
+.wl-analytics-rank-row:nth-child(6n + 1) { --wl-rank-hue: var(--wl-accent-1); }
+.wl-analytics-rank-row:nth-child(6n + 2) { --wl-rank-hue: var(--wl-accent-2); }
+.wl-analytics-rank-row:nth-child(6n + 3) { --wl-rank-hue: var(--wl-accent-3); }
+.wl-analytics-rank-row:nth-child(6n + 4) { --wl-rank-hue: var(--wl-accent-4); }
+.wl-analytics-rank-row:nth-child(6n + 5) { --wl-rank-hue: var(--wl-accent-5); }
+.wl-analytics-rank-row:nth-child(6n) { --wl-rank-hue: var(--wl-accent-6); }
+
+.wl-analytics-rank-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--wl-rank-hue, var(--wl-accent-1));
+  transition: width 0.24s ease;
+}
+
+.wl-analytics-rank-count {
+  flex: 0 0 auto;
+  min-width: 32px;
+  color: var(--wl-text-2);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* ── 类型占比：每段一个色相（原来全是同一个灰蓝）───────────────── */
+.wl-analytics-ratio-bar {
+  display: flex;
+  height: 12px;
+  border-radius: 999px;
+  background: var(--wl-bg-sunken);
+  overflow: hidden;
+}
+
+.wl-analytics-ratio-mine {
+  background: var(--wl-accent-1);
+}
+
+.wl-analytics-ratio-theirs {
+  background: var(--wl-accent-3);
+}
+
+.wl-analytics-ratio-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--wl-text-2);
+  font-size: 12px;
+}
+
+.wl-analytics-ratio-item:nth-child(6n + 1) { --wl-ratio-hue: var(--wl-accent-1); }
+.wl-analytics-ratio-item:nth-child(6n + 2) { --wl-ratio-hue: var(--wl-accent-2); }
+.wl-analytics-ratio-item:nth-child(6n + 3) { --wl-ratio-hue: var(--wl-accent-3); }
+.wl-analytics-ratio-item:nth-child(6n + 4) { --wl-ratio-hue: var(--wl-accent-4); }
+.wl-analytics-ratio-item:nth-child(6n + 5) { --wl-ratio-hue: var(--wl-accent-5); }
+.wl-analytics-ratio-item:nth-child(6n) { --wl-ratio-hue: var(--wl-accent-6); }
+
+/* 图例小方块：与它代表的那一段同色。 */
+.wl-analytics-ratio-legend::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 2px;
+  background: var(--wl-ratio-hue, var(--wl-accent-1));
+}
+
+/* ── 每日曲线 / 24 小时分布的柱子：容器自带颜色即可 ───────────────
+ * 柱子本身在 `analytics-blocks.js` 里没有专用类名（只有 `.wl-analytics-daily`
+ * 与 `.wl-analytics-hourly` 两个容器），所以这里**不给柱子写规则**——
+ * 之前我写过 `.wl-analytics-daily-bar`，那是我凭印象编的类名，`prune-dead-rules` 抓到了。
+ * 给容器加一层色相边框即可，不必动柱子。 */
+.wl-analytics-daily,
+.wl-analytics-hourly {
+  border-left: 3px solid var(--wl-accent-2);
+}
+
+/* ── 双人对比：左右各一色（我 / 对方）───────────────────────────── */
+.wl-analytics-pair {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+/* ── 结果页的统计卡：与群聊分析同一套（用上了边框色相）───────────── */
+.wl-analytics-result {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* 四个数字块：每块一个色相的左边缘，读起来有节奏 */
+.wl-analytics-block {
+  border-left: 3px solid var(--wl-accent-1);
+}
+
+.wl-analytics-block:nth-of-type(6n + 2) { border-left-color: var(--wl-accent-2); }
+.wl-analytics-block:nth-of-type(6n + 3) { border-left-color: var(--wl-accent-3); }
+.wl-analytics-block:nth-of-type(6n + 4) { border-left-color: var(--wl-accent-4); }
+.wl-analytics-block:nth-of-type(6n + 5) { border-left-color: var(--wl-accent-5); }
+.wl-analytics-block:nth-of-type(6n) { border-left-color: var(--wl-accent-6); }
+
+/* 群列表右侧的"最后消息时间"：排序依据得看得见，否则用户无法确认真的按时间排了。 */
+.wl-ga-row-time {
+  flex: none;
+  align-self: flex-start;
+  padding-top: 2px;
+  color: var(--wl-text-3);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
