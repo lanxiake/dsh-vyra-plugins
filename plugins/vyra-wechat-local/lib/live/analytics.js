@@ -1,4 +1,4 @@
-﻿// `lib/live/analytics.js` —— 聊天分析页的**纯函数**：排除会话的算术、缓存读写、诚实性文案。
+// `lib/live/analytics.js` —— 聊天分析页的**纯函数**：排除会话的算术、缓存读写、诚实性文案。
 //
 // 与 `resources.js` / `sns.js` / `contacts.js` 同一条理由：页面里「什么时候说什么话」的判断
 // 每一条都有真实的坑，写进 JSX 就变成一串顺手写的 `if`，而渲染冒烟只能证明「这一次渲染
@@ -666,10 +666,43 @@ export function cacheMismatch(cached, range, excluded, { where = 'welcome' } = {
   return { stale: true, note: `${parts.join('；')}。${hint}` }
 }
 
-/** 按名字给联系人一句话（排行与排除控件共用）。`name === talker` 时说「未命名」并带上 id。 */
+/**
+ * 按名字给联系人一句话（排行与排除控件共用）。
+ *
+ * ## 规则（2026-12-02 重写）
+ *
+ * `name` 有就用 `name`——**不管它和 `talker` 是否相同**。
+ *
+ * 原来的规则是「`name === talker` 就说未命名」，那是按**会话行**的语义写的：
+ * 会话的 `talker` 是会话 id（`wxid_xxx` / `xxx@chatroom`），名字与 id 相同确实意味着
+ * "没取到名字"。
+ *
+ * 但 `live_stats` 的 `topContacts` **不是会话行**：它的 `talker` 字段装的是
+ * **发送人显示名**（侧车 `{"talker": t, "name": t}`，`t` 来自 `Name2Id` 反解）。
+ * 于是 `name === talker` 永远成立，五个人全被显示成「未命名」——
+ * 用户截图里那一列「未命名」就是这么来的，名字其实一直在数据里。
+ *
+ * 现在只把"看着像 id"的当作没名字：`wxid_…`、`…@chatroom`、`gh_…`、纯数字。
+ * 真名字（哪怕和 talker 字符串相同）照常显示。
+ */
+const ID_PATTERN = /^(wxid_[0-9a-zA-Z]+|gh_[0-9a-zA-Z]+|\d+@chatroom|[0-9a-f]{32})$/u
+
+/** 这个字符串看着像标识（wxid / 群号 / 公众号）而不是人名吗？ */
+export function looksLikeId(value) {
+  return typeof value === 'string' && ID_PATTERN.test(value.trim())
+}
+
 export function contactLabel(row) {
   const name = typeof row?.name === 'string' ? row.name.trim() : ''
-  const talker = typeof row?.talker === 'string' ? row.talker : ''
-  if (name && name !== talker) return { text: name, title: name }
-  return { text: '未命名', title: talker || '未命名' }
+  const talker = typeof row?.talker === 'string' ? row.talker.trim() : ''
+  // 有名字、且**看着像人名**（不是 wxid / 群号 / 公众号）→ 用它。
+  //
+  // 这里不再要求 `name !== talker`：`topContacts` 的形状是 `{talker: 人名, name: 人名}`，
+  // 两者相同是**正常**的，而旧规则把它判成"没名字"，于是整列「未命名」。
+  // 真正该判成没名字的是"名字字段里装的是 id"——那就用 `looksLikeId` 判。
+  if (name && !looksLikeId(name)) return { text: name, title: name }
+  // 没真名：talker 是人名就用它（`topContacts` 那种只有名字的形状）。
+  if (talker && !looksLikeId(talker)) return { text: talker, title: talker }
+  // 两个都是 id / 都空：说未命名，把 id 留给 title（悬停能看到）。
+  return { text: '未命名', title: talker || name || '未命名' }
 }

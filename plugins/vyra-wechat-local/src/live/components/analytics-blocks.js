@@ -26,7 +26,7 @@ import {
   totalNote,
 } from '../../../lib/live/analytics.js'
 import { EmptyState, FailureReport } from '../report.js'
-import { Avatar, displayName } from './conversation-rows.js'
+import { Avatar } from './conversation-rows.js'
 import { TimeRangePicker } from './resources-grid.js'
 import { ChartLegend, BarChart, DonutChart, LineChart } from './charts.js'
 
@@ -345,7 +345,7 @@ export function RankBlock({ stats, busy, onExclude }) {
           'data-talker': row.talker,
           'data-count': String(row.count),
         },
-          h(Avatar, { name: displayName(row), talker: row.talker }),
+          h(Avatar, { name: label.text, talker: row.talker }),
           h('span', { className: 'wl-analytics-rank-name', title: label.title }, label.text),
           h('span', { className: 'wl-analytics-rank-bar', 'aria-hidden': 'true' },
             h('span', {

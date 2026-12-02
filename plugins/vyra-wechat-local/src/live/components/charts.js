@@ -25,14 +25,27 @@ const BAR_HEIGHT = 120
 const LINE_HEIGHT = 140
 const DONUT_SIZE = 160
 
-/** 环形图的颜色轮转：**只用真实的主题令牌**（品牌色 / 状态色的 primary 档）。 */
+/**
+ * 图表系列的颜色轮转。
+ *
+ * ## 2026-12-02 修正
+ *
+ * 原来后两档写的是 `--dsw-alias-label-secondary` / `-tertiary`——那是**文字色**。
+ * 拿它当填充色画出来的是一整块接近黑的实心区域：用户截图里"一周里哪几天话多"
+ * 那条黑带、折线图那条黑线，就是这么来的。文字色在深色主题下还会变成浅灰，
+ * 于是同一张图在不同主题下深浅颠倒。
+ *
+ * 现在六档全部来自 `--wl-accent-1..6`（品牌色 + 三个状态色派生，
+ * 见 styles.css 开头的令牌区）。它们是**为图表与标签准备的**，
+ * 在浅色与深色主题下都保持各自的可辨识度。
+ */
 const SERIES_COLORS = [
-  'var(--dsw-alias-brand-primary)',
-  'var(--dsw-alias-state-success-primary)',
-  'var(--dsw-alias-state-warn-primary)',
-  'var(--dsw-alias-state-error-primary)',
-  'var(--dsw-alias-label-secondary)',
-  'var(--dsw-alias-label-tertiary)',
+  'var(--wl-accent-1)',
+  'var(--wl-accent-2)',
+  'var(--wl-accent-3)',
+  'var(--wl-accent-4)',
+  'var(--wl-accent-5)',
+  'var(--wl-accent-6)',
 ]
 
 /**

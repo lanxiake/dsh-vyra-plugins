@@ -13750,3 +13750,91 @@ video.wl-viewer-media {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * 私聊分析结果页：布局（用户 2026-12-02 截图：卡片宽得离谱、图表拉成细长条）
+ *
+ * ## 根因不是配色，是**没有最大宽度**
+ *
+ * 截图里 2275px 宽的窗口，四张统计卡各自拉到接近全屏宽，
+ * 折线图与柱图也跟着拉成一条横贯全屏的细带子——
+ * 看起来"崩了"，其实是**没有任何宽度约束**，所以窗口多宽它就多宽。
+ *
+ * WeFlow 的分析页内容区在宽屏上仍然收在一个可读宽度里（约 1100px）。
+ * 这里给整页内容加 `max-width` 并居中：窗口再宽，图表也不会被拉成长条。
+ *
+ * ## 第二条：两列并排要真的两列
+ *
+ * `.wl-analytics-pair` 写的是 `grid-template-columns: repeat(2, 1fr)`，
+ * 但它的父级 `.wl-analytics-result` 是 `flex-direction: column`——
+ * 于是 pair 作为 flex 子项被 `align-items: stretch` 拉满整行，
+ * 里面两列各自再吃满一半，看起来很空。给 pair 自己限宽 + `align-self: start`。
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ── 内容区：可读宽度上限，超宽窗口居中 ──────────────────────────── */
+.wl-analytics-result,
+.wl-analytics-body {
+  width: 100%;
+  max-width: 1180px;
+  margin: 0 auto;
+}
+
+/* ── 统计卡一行：四张等宽，窄窗口自动换行 ────────────────────────── */
+.wl-analytics-result > .wl-analytics-stats,
+.wl-analytics-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+}
+
+/* ── 两列并排（环形图 + 发送接收比例）：真的两列、各自不被拉长 ──── */
+.wl-analytics-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+  width: 100%;
+  /* flex 父级里不被 `stretch` 拉高 */
+  align-self: start;
+}
+
+/* ── 单块图表：在可读宽度内铺满，但高度自己定 ────────────────────── */
+.wl-analytics-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--wl-border);
+  border-radius: 12px;
+  background: var(--wl-card);
+}
+
+/* 宽图（每天聊了多少 / 每小时分布）：整行，且高度有上限。
+ * 没有 `max-height` 时，SVG 会按容器宽高等比放大成一大块。 */
+.wl-analytics-daily,
+.wl-analytics-hourly {
+  width: 100%;
+  max-height: 260px;
+}
+
+/* 环形图那一格：不让它被拉成椭圆 */
+.wl-analytics-donut-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 180px;
+}
+
+/* ── 图表里的 SVG 一律等比，不随容器拉伸 ────────────────────────── */
+.wl-analytics-block svg {
+  max-width: 100%;
+  height: auto;
+}
+
+/* ── 窄窗口：两列变一列 ──────────────────────────────────────────── */
+@media (max-width: 900px) {
+  .wl-analytics-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

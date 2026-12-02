@@ -437,6 +437,35 @@ test('联系人的名字：拿不到真名时说「未命名」并把 id 放进 
   assert.deepEqual(contactLabel({ talker: 'wxid_a', name: 'wxid_a' }), { text: '未命名', title: 'wxid_a' })
 })
 
+test('name 与 talker 相同但是**人名**时照常显示（topContacts 的形状）', () => {
+  // `live_stats` 的 topContacts 是 `{talker: 人名, name: 人名}`：
+  // 侧车把发送人的显示名同时填进两个字段。
+  //
+  // 旧规则「name === talker → 未命名」按**会话行**的语义写的（会话的 talker 是 wxid），
+  // 用在 topContacts 上就把所有人都判成没名字——2026-12-02 用户截图里
+  // 「跟谁聊得最多」五个全叫「未命名」，名字其实一直在数据里。
+  assert.deepEqual(
+    contactLabel({ talker: '钟钟钟欧尼（旅游一部）', name: '钟钟钟欧尼（旅游一部）' }),
+    { text: '钟钟钟欧尼（旅游一部）', title: '钟钟钟欧尼（旅游一部）' },
+  )
+  assert.deepEqual(
+    contactLabel({ talker: '严子云。', name: '严子云。' }),
+    { text: '严子云。', title: '严子云。' },
+  )
+})
+
+test('真像 id 的说法仍判成未命名（wxid / 群号 / 公众号）', () => {
+  for (const id of ['wxid_bmr50soxlyen22', '12345678@chatroom', 'gh_abc123']) {
+    const label = contactLabel({ talker: id, name: id })
+    assert.equal(label.text, '未命名', `${id} 不该当人名显示`)
+    assert.equal(label.title, id, `${id} 要留在 title 里`)
+  }
+  // `unknown` 是侧车对"反解不出发送人"的占位，它**不在** ID_PATTERN 里，
+  // 所以会照常显示成 `unknown`。这是有意的：显示 `unknown` 比显示「未命名」更诚实
+  // （后者会让人以为是"某个人没名字"，前者说明"这条消息的发送人没解析出来"）。
+  assert.equal(contactLabel({ talker: 'unknown', name: 'unknown' }).text, 'unknown')
+})
+
 test('排行上限是个正的整数（页面按它截）', () => {
   assert.ok(Number.isSafeInteger(TOP_ROWS) && TOP_ROWS > 0)
 })
