@@ -172,7 +172,7 @@ import { createGroup } from './lib/group.js'
 import { createRegistry } from './lib/bot/registry.js'
 import { createIdentityResolver, installIdentitySection } from './lib/bot/identity-section.js'
 import { migrateOnStartup } from './lib/bot/migrate.js'
-import { listBots } from './lib/bot/store.js'
+import { deleteBot, listBots, readBot, writeBot } from './lib/bot/store.js'
 import { listTasks } from './lib/bot/tasks.js'
 import { createScheduler, keysDoNotCollide } from './lib/scheduler.js'
 import { createAssembleHook } from './lib/session/assemble-hook.js'
@@ -758,6 +758,27 @@ export function apply(ctx, config = {}) {
 
     // —— 数据面 ——
     dataRoot: async () => root,
+    // ★ M5：Bot 的增删改（路由层用它，面板的"我的 Bots"再经 HTTP 调路由）。
+    //   写成功之后让身份索引失效：Bot 改了名/加了团队，`ownerOf` 的答案就可能变了。
+    listBots: async () => {
+      try {
+        return await listBots(root)
+      } catch (error) {
+        warn(`列 Bot 失败：${String(error?.message ?? error)}`)
+        return { bots: [], skipped: [] }
+      }
+    },
+    readBot: (botId) => readBot(root, botId),
+    writeBot: async (botId, bot) => {
+      const result = await writeBot(root, botId, bot)
+      invalidateSessionIndex()
+      return result
+    },
+    deleteBot: async (botId) => {
+      const result = await deleteBot(root, botId)
+      invalidateSessionIndex()
+      return result
+    },
     // 账本关掉之后回 `null`：派活一律 `ledger-unavailable`（不派、不崩），而不是把
     // `statement has been finalized` 抛给一个正在卸载的调用方（fix round 1 / I-3）。
     db: async () => {

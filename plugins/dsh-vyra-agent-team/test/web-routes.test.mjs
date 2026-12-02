@@ -625,6 +625,7 @@ describe('op 表与未知 op', () => {
   test('OP 是冻结的 op 表；路由导出面完整', { timeout: TIMEOUT_MS }, () => {
     assert.deepEqual([...OP], [
       'snapshot', 'list-teams', 'create-team', 'claim-team', 'release-team',
+      'create-bot', 'save-bot', 'delete-bot',
       'save-agent', 'delete-agent', 'halt', 'create-task', 'cancel-task', 'send-user-message',
     ])
     assert.equal(Object.isFrozen(OP), true)

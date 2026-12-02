@@ -98,6 +98,8 @@ import { ROUTE_PREFIX, TERMINAL_TASK_STATUS } from './constants.js'
 import { MAX_TEXT, createGroupChannel } from './group.js'
 import { AGENT_ID_PREFIX, TASK_ID_PREFIX, TEAM_ID_PREFIX, isValidId, newAgentId, newTaskId, newTeamId } from './ids.js'
 import { CAPABILITY_IDS, isCapabilityId } from './members/capabilities.js'
+import { DEFAULT_MAX_CONCURRENT, HARD_CAP_CONCURRENT, newBot } from './bot/store.js'
+import { activeTasksOf } from './bot/tasks.js'
 import { nameProblem } from './mentions.js'
 import { claimSession, releaseSession } from './session/claim.js'
 import { snapshot, snapshotRevision } from './snapshot.js'
@@ -115,6 +117,10 @@ export const OP = Object.freeze([
   'create-team',
   'claim-team',
   'release-team',
+  // ★ M5：Bot 的增删改（面板的"我的 Bots"要用）
+  'create-bot',
+  'save-bot',
+  'delete-bot',
   'save-agent',
   'delete-agent',
   'halt',
@@ -138,7 +144,12 @@ export const OP_NAMES = Object.freeze(
 const READ_OPS = new Set(['snapshot', 'list-teams'])
 
 /** 不需要 `teamId` 的 op（其余都必须给，路由层统一先查一次形状）。 */
-const TEAMLESS_OPS = new Set(['list-teams', 'create-team', 'claim-team', 'release-team'])
+// ★ Bot 的 op 全部是"无需 teamId"：Bot 是 **profile 级**实体（`bots/<botId>.json`），
+//   不随团队存亡。要求它带 teamId 会让"删掉最后一支团队之后就改不了 Bot"。
+const TEAMLESS_OPS = new Set([
+  'list-teams', 'create-team', 'claim-team', 'release-team',
+  'create-bot', 'save-bot', 'delete-bot',
+])
 
 /**
  * 写操作落盘成功后要 kick 哪个团队（不在表里的 op 不 kick）。
@@ -975,6 +986,175 @@ function claimFailure(result) {
 }
 
 // ---------------------------------------------------------------------------
+// 业务：Bot 的增删改（M5 / 设计 2026-12-02-bot-first-class §2.2）
+// ---------------------------------------------------------------------------
+//
+// 为什么 Bot 单独一组 op 而不是复用 `save-agent`：
+//   `save-agent` 写的是 `teams/<teamId>.json` 里的 `agents`（老模型，一条会话一个成员）；
+//   Bot 是 `bots/<botId>.json`（profile 级、可多渠道、可多任务）。两者字段不同、归属不同，
+//   合成一个 op 会让"我到底改了哪一份"变成需要猜的事。
+
+/**
+ * 新建一个 Bot。
+ *
+ * 名字是 `@` 的键，所以**必须唯一**（精确匹配，不折叠大小写）：两个 Bot 同名会让
+ * "`@Bob` 找谁"没有唯一答案。重名明确拒绝，不自动改名（静默改名用户下次 @ 不到）。
+ *
+ * @returns {Promise<object>}
+ */
+async function opCreateBot(rt, body) {
+  const name = stringField(body, 'name', { max: MAX_NAME_LENGTH, required: true })
+  if (!name.ok) return { envelope: failEnvelope(name.error) }
+  const role = stringField(body, 'role', { max: MAX_NAME_LENGTH })
+  if (!role.ok) return { envelope: failEnvelope(role.error) }
+  const persona = stringField(body, 'persona', { max: MAX_TEXT })
+  if (!persona.ok) return { envelope: failEnvelope(persona.error) }
+
+  const listed = await listBotsOf(rt)
+  const taken = listed.bots.some((bot) => bot.name === name.value.trim())
+  if (taken) {
+    return { envelope: failEnvelope(fail(ROUTE_ERROR.INVALID, `已经有叫「${name.value.trim()}」的 Bot 了`, { field: 'name' })) }
+  }
+
+  const botId = newAgentId().replace(/^a_/u, 'b_')
+  const bot = newBot({ id: botId, name: name.value.trim(), role: role.value ?? '', persona: persona.value ?? '' })
+  const concurrency = readConcurrency(body)
+  // ★ 超范围**直接拒绝**，不静默夹紧：夹紧会让用户以为"我设的 99 生效了"（设计 §5A.6）
+  if (!concurrency.ok) return { envelope: failEnvelope(concurrency.error) }
+  bot.maxConcurrentTasks = concurrency.value
+  if (body?.isDefault === true) bot.isDefault = true
+
+  try {
+    await writeBotOf(rt, botId, bot)
+  } catch (error) {
+    return { envelope: failEnvelope(botWriteFailure(error)) }
+  }
+  return { envelope: okEnvelope({ botId, bot }) }
+}
+
+/**
+ * 改一个已存在的 Bot（整份替换，但只认白名单里的字段）。
+ *
+ * @returns {Promise<object>}
+ */
+async function opSaveBot(rt, body) {
+  const botId = stringField(body, 'botId', { max: MAX_NAME_LENGTH, required: true })
+  if (!botId.ok) return { envelope: failEnvelope(botId.error) }
+
+  let current
+  try {
+    current = await readBotOf(rt, botId.value)
+  } catch (error) {
+    return { envelope: failEnvelope(botWriteFailure(error)) }
+  }
+
+  const next = { ...current }
+  if (body?.name !== undefined) {
+    const name = stringField(body, 'name', { max: MAX_NAME_LENGTH, required: true })
+    if (!name.ok) return { envelope: failEnvelope(name.error) }
+    const listed = await listBotsOf(rt)
+    if (listed.bots.some((bot) => bot.id !== botId.value && bot.name === name.value.trim())) {
+      return { envelope: failEnvelope(fail(ROUTE_ERROR.INVALID, `已经有叫「${name.value.trim()}」的 Bot 了`, { field: 'name' })) }
+    }
+    next.name = name.value.trim()
+  }
+  for (const field of ['role', 'persona', 'instructions']) {
+    if (body?.[field] !== undefined) {
+      const value = stringField(body, field, { max: MAX_TEXT })
+      if (!value.ok) return { envelope: failEnvelope(value.error) }
+      next[field] = value.value ?? ''
+    }
+  }
+  if (body?.maxConcurrentTasks !== undefined) {
+    const concurrency = readConcurrency(body)
+    if (!concurrency.ok) return { envelope: failEnvelope(concurrency.error) }
+    next.maxConcurrentTasks = concurrency.value
+  }
+  if (body?.isDefault !== undefined) next.isDefault = body.isDefault === true
+
+  try {
+    await writeBotOf(rt, botId.value, next)
+  } catch (error) {
+    return { envelope: failEnvelope(botWriteFailure(error)) }
+  }
+  return { envelope: okEnvelope({ botId: botId.value, bot: next }) }
+}
+
+/**
+ * 删一个 Bot。
+ *
+ * **有在跑的任务就拒绝**：删掉之后那些任务的 `botId` 会指向一个不存在的 Bot
+ * （孤儿任务，设计 §D.4 的删除顺序第 2 步）。要求先停任务，是让用户看见代价。
+ *
+ * @returns {Promise<object>}
+ */
+async function opDeleteBot(rt, body) {
+  const botId = stringField(body, 'botId', { max: MAX_NAME_LENGTH, required: true })
+  if (!botId.ok) return { envelope: failEnvelope(botId.error) }
+
+  const root = rootOf(rt)
+  let active = []
+  try {
+    active = await activeTasksOf(root, botId.value)
+  } catch {
+    active = []
+  }
+  if (active.length > 0) {
+    return {
+      envelope: failEnvelope(fail(
+        ROUTE_ERROR.CONFLICT,
+        `这个 Bot 还有 ${active.length} 条在跑的任务（${active[0].id}）：先把它们停掉或改派，再删它`,
+        { activeTaskIds: active.map((task) => task.id) },
+      )),
+    }
+  }
+
+  try {
+    const removed = await deleteBotOf(rt, botId.value)
+    return { envelope: okEnvelope({ botId: botId.value, removed }) }
+  } catch (error) {
+    return { envelope: failEnvelope(botWriteFailure(error)) }
+  }
+}
+
+/**
+ * 读并发上限。**超范围不夹紧，直接拒绝** —— 夹紧会让用户以为"我设的 99 生效了"。
+ *
+ * @returns {{ ok: true, value: number } | { ok: false, error: object }}
+ */
+function readConcurrency(body) {
+  const raw = body?.maxConcurrentTasks
+  if (raw === undefined || raw === null) return { ok: true, value: DEFAULT_MAX_CONCURRENT }
+  if (!Number.isInteger(raw) || raw < 1 || raw > HARD_CAP_CONCURRENT) {
+    return {
+      ok: false,
+      error: fail(
+        ROUTE_ERROR.INVALID,
+        `并发上限必须是 ${1}–${HARD_CAP_CONCURRENT} 之间的整数（收到 ${JSON.stringify(raw)}）`,
+        { field: 'maxConcurrentTasks' },
+      ),
+    }
+  }
+  return { ok: true, value: raw }
+}
+
+/** Bot 存储的异常 → 路由错误。 */
+function botWriteFailure(error) {
+  const code = error?.code
+  if (code === 'bot-not-found') return fail(ROUTE_ERROR.NOT_FOUND, String(error?.message ?? '没有这个 Bot'))
+  if (code === 'read-only') return fail(ROUTE_ERROR.READ_ONLY, String(error?.message ?? '本窗口没有写权'))
+  if (code === 'invalid-bot') return fail(ROUTE_ERROR.INVALID, String(error?.message ?? 'Bot 的形状不合法'))
+  return fail(ROUTE_ERROR.INTERNAL, String(error?.message ?? error))
+}
+
+// —— 存储适配：路由只通过 rt 拿能力（测试可以不带真目录） ——
+
+const listBotsOf = (rt) => (typeof rt.listBots === 'function' ? rt.listBots() : { bots: [], skipped: [] })
+const readBotOf = (rt, botId) => rt.readBot(botId)
+const writeBotOf = (rt, botId, bot) => rt.writeBot(botId, bot)
+const deleteBotOf = (rt, botId) => rt.deleteBot(botId)
+
+// ---------------------------------------------------------------------------
 // 业务：save-agent / delete-agent
 // ---------------------------------------------------------------------------
 
@@ -1765,6 +1945,9 @@ export function createRoutes(rt) {
         case 'create-team': answer = await opCreateTeam(rt, payload); break
         case 'claim-team': answer = await opClaimTeam(rt, payload); break
         case 'release-team': answer = await opReleaseTeam(rt, payload); break
+        case 'create-bot': answer = await opCreateBot(rt, payload); break
+        case 'save-bot': answer = await opSaveBot(rt, payload); break
+        case 'delete-bot': answer = await opDeleteBot(rt, payload); break
         case 'save-agent': answer = await opSaveAgent(rt, payload); break
         case 'delete-agent': answer = await opDeleteAgent(rt, payload); break
         case 'halt': answer = await opHalt(rt, payload); break
