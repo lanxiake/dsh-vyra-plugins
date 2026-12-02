@@ -435,6 +435,16 @@ export function apply(ctx, options) {
     const data = sourceOf()
     const [language, setLanguage] = options.useState(() => languageOf(ctx.locale))
     const [snapshot, setSnapshot] = options.useState(() => data.state())
+    /**
+     * "现在"。**必须是个 state**，不能指望每次渲染重新算 `Date.now()` ——
+     * `view` 的 `useMemo` 只依赖快照字段，订阅者只在新快照到达时才 setState，所以快照
+     * **没有变**的那段时间（304 / 用户没操作）面板一次都不会重渲染，`Date.now()` 也就
+     * 一次都不会重算：横幅会永远停在最后一次渲染时的年龄（真机实测 2026-12-02：
+     * 打开一会儿后一直显示"这份快照已经 65 秒没更新了"，即使轮询本身还在跑）。
+     *
+     * 每秒推进一次，横幅才会如实变化；快照真的更新时，`receivedAt` 变化会让年龄回到 0。
+     */
+    const [now, setNow] = options.useState(() => Date.now())
     const alive = options.useRef(null)
 
     options.useEffect(() => {
@@ -443,9 +453,17 @@ export function apply(ctx, options) {
         if (alive.current === true) setSnapshot(next)
       })
       void data.start()
+      // 秒针：只为了让 `renderNotices` 的"已经 N 秒没更新"如实增长。
+      const tick = options.setIntervalMs ?? 1000
+      const timer = typeof options.setTimer === 'function'
+        ? options.setTimer(() => {
+          if (alive.current === true) setNow(Date.now())
+        }, tick)
+        : null
       return () => {
         alive.current = false
         unsubscribe()
+        if (timer !== null && typeof options.clearTimer === 'function') options.clearTimer(timer)
         void data.stop()
       }
     }, [])
@@ -465,12 +483,13 @@ export function apply(ctx, options) {
         error: snapshot.error,
         locale: language,
         receivedAt: snapshot.receivedAt,
+        now,
         hot: snapshot.hot === true,
         // 还没读过 `list-teams` → 交给 `renderPanel` 判"加载中"；读过且为空 → "还没有团队"。
         teams: snapshot.listed === true ? snapshot.teams : null,
         teamId: snapshot.teamId,
       }),
-      [snapshot.snap, snapshot.error, snapshot.receivedAt, snapshot.listed, snapshot.teams, snapshot.teamId, language],
+      [snapshot.snap, snapshot.error, snapshot.receivedAt, now, snapshot.listed, snapshot.teams, snapshot.teamId, language],
     )
 
     const onAction = options.useCallback((action) => {
