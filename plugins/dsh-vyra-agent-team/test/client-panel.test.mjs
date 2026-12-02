@@ -389,6 +389,10 @@ after(() => {
  * @param {string} [language]
  */
 function bootBundle(server = {}, language = 'zh') {
+  // ★ 第三参 `applyOptions`：M5 之后**缺省视图是 `bots`**（先列 Bot）。
+  //   这个文件里的用例断言的几乎全是**经典名册视角**的行为（`.at-icon`、`.at-panel--team`、
+  //   `list-teams` 轮询……），它们是"旧面板仍然能用"的证据，不该因为默认换了就删掉。
+  //   所以缺省显式传 `{ view: 'classic' }`；要测 Bot 视角的用例自己传 `{ view: 'bots' }`。
   // The host's `window.fetch` is the scripted server: that is how `client.js` gets its fetchImpl.
   const bundle = loadBundle({ fetch: server.fetchImpl })
   const client = createClientCtx(language)
@@ -400,10 +404,17 @@ function bootBundle(server = {}, language = 'zh') {
   // `client.js` passes its own React bridge; only the timers are overridable, and the bundle does
   // not expose them  - the panel's polling is exercised through the scripted fetch instead.
   //
+  // ★ `server.view`：视图选择走 `apply` 第二参上的**独立字段** `view` —— 那个参数**本身是 React
+  //   桥**（`h`/`useState`/`fetchImpl`…），所以不能拿 `{ view }` 去顶它：桥没了，组件连渲染都渲染
+  //   不出来（真机上 `options.h` 是 undefined，`Panel()` 直接抛）。正确写法是**在桥上挂一个** `view`。
+  //
+  //   这个文件里绝大多数用例断言的是**经典名册视角**的既有行为（`.at-icon`、`.at-panel--team`、
+  //   `list-teams` 轮询……），所以默认请求 `'classic'`；要测 Bot 视角的用例传 `{ view: 'bots' }`。
+  //
   // `apply()` returns `undefined` on purpose (task 30: cordis reads a plugin's return value as an
   // effect, and a plain `{ Panel, PanelIcon }` is `TypeError: Invalid effect`). The pair it built is
   // reachable from the entry the bundle loaded, which the registry is now holding.
-  const returned = exports.apply(client.ctx)
+  const returned = exports.apply(client.ctx, Object.assign(createReactStub(), { view: server.view ?? 'classic' }))
   const index = bundle.sandbox.window.__DSH_TEAM_CLIENT__?.['index.js']
   const components = {
     Panel: client.mainOccupant('agent-team'),
@@ -576,6 +587,7 @@ test('★ 27: the sidebar label follows the host language, through ctx.locale.bi
 test('★ 27: apply() twice on one ctx declares each slot once (the host calls create() repeatedly)', { timeout: 5000 }, async () => {
   const { client, exports, components } = bootBundle()
   const first = client.entriesOf('main')[0].component
+  // 第二次 apply 走的是幂等提前返回，不需要再给参数
   const second = exports.apply(client.ctx)
   assert.deepEqual(client.injectedTwice, [], 'the second apply() did not inject a second declaration')
   assert.equal(client.injections.length, 2, 'exactly the first apply() two injections: ' + client.injections.join(', '))
@@ -595,6 +607,7 @@ test('★ 27: a missing service is a THROW, not a silent skip (the host records 
   const exports = bundle.factory(() => react)
   const attempt = (ctx) => {
     try {
+      // 这条测的是"缺服务必须抛"，与视图选择无关
       exports.apply(ctx)
       return null
     } catch (error) {

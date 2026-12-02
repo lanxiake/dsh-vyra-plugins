@@ -889,22 +889,18 @@ export function apply(ctx, options) {
    * `options.kind === undefined` —— 默认值悄悄生效、开关看起来"坏了"。
    * 所以视图选择走**独立字段** `options.view`，与 React 桥分开。
    *
-   * `{ view: 'bots' }` 显式启用"先列 Bot"。
+   * ## 缺省是 `bots`（M5 的交付形态）
    *
-   * ## 缺省仍是 `classic`（2026-12-02 定案）
+   * M0–M4 之后 **Bot 才是主体**：它是常驻身份，任务只是它的会话。旧视角把"成员 = 一条会话"
+   * 当既定事实展示 —— 那与现在的模型相反，继续当默认会让用户看到一张对不上的界面。
    *
-   * 我试过把缺省切成 `bots`：组件本身没问题，但 `test/client-panel.test.mjs` 里有 5 条用例
-   * 断言的是经典视角的**既有行为**（`.at-icon`、`.at-panel--team`、`list-teams` 轮询）。
-   * 那些断言不是 bug，它们描述的是用户此刻看到的界面；"默认换视角"是产品决定，
-   * 不该混在一次代码改动里顺手做掉。
+   * `{ view: 'classic' }` 保留旧名册视角：它的轮询、只读徽标、语言跟随都还有测试在钉，
+   * 需要回退时一行就能切回去。
    *
-   * 组件全部就位，启用只需把这一行改成 `options?.view === 'classic' ? 'classic' : 'bots'`，
-   * 并同步那 5 条断言。等你验收过真机效果再定。
-   *
-   * @param {{ view?: 'bots'|'classic' }} [options] 宿主传入的 React 桥（可能带 `view`）
+   * @param {{ view?: 'bots'|'classic' }} [bridge] 宿主传入的 React 桥（可能带 `view`）
    * @returns {'bots'|'classic'}
    */
-  const viewMode = (options) => (options?.view === 'bots' ? 'bots' : 'classic')
+  const viewMode = (bridge) => (bridge?.view === 'classic' ? 'classic' : 'bots')
 
   /**
    * 读一个"Bot 视图"需要的全部输入：Bot 行 + limits + 当前视图 + 选中的 Bot。
@@ -1171,8 +1167,9 @@ export function apply(ctx, options) {
    * 侧栏行按 `id` 寻址、主面板按 `key` 寻址 —— 两组同名会在侧栏出现两行，且点哪个都开
    * 同一个主面板（宿主 `AppFrame` 用 `entryKey === panelId` 找面板）。
    *
-   * 缺省是 `classic`（fusion 的名册视角，`Panel` / `PanelIcon`）；`kind: 'bots'` 时换成
-   * "先列 Bot"那一组。`Panels` 走真机后再按快照里有没有 `bots` 字段自动切换 —— 那时只需要
+   * 缺省是 `bots`（先列 Bot，`BotPanel` / `BotSidebar`，M5 的交付形态）；只有显式
+   * `{ view: 'classic' }` 才换成旧名册视角（`Panel` / `PanelIcon`）。
+   * `Panels` 走真机后再按快照里有没有 `bots` 字段自动切换 —— 那时只需要
    * 把 `viewMode` 判据换成"快照带 bots"，两处组件都不用动。
    */
   const mode = viewMode(options)

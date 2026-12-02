@@ -119,9 +119,11 @@ window.__ModuleLoader__.load({
       // `@deepseek-ai/dsh-client-locale` 提供 —— 两者都在 asar 里核过（见 README §宿主契约）。
       inject: ['slots', 'locale'],
       /**
+       * @param {object} ctx - 宿主注入的 ctx（`slots` + `locale`）。
+       * @param {{ view?: 'bots'|'classic' }} [options] - 视图选择。宿主不传 → 缺省 `'bots'`。
        * @returns {void} **必须**是 `undefined` —— 见上面「apply() 绝不许 return 普通对象」。
        */
-      apply(ctx) {
+      apply(ctx, options) {
         // 真机二分点 2/2（task 30）：这一行出现 = cordis 真的调用了 `apply()`（它的 `inject`
         // 等到了 `slots` 与 `locale`）。有第一行、没有这一行 = 注入没满足或 cordis 装配问题。
         console.info(PREFIX + ' apply called (slots=' + typeof ctx?.slots + ', locale=' + typeof ctx?.locale + ')')
@@ -144,6 +146,15 @@ window.__ModuleLoader__.load({
             // 让 `styles.js` 去摸全局：这个 bundle 在宿主的 apply() 里执行，`document` 是宿主的
             // 事实，传进去也让用例能注入替身。
             document: typeof window.document !== 'undefined' ? window.document : undefined,
+            // ★ 视图选择：**缺省 `bots`**（M5 的交付形态）——宿主不传这个字段，所以真机拿到的就是
+            //   先列 Bot 的那一组组件。`dsh-client-modules` 没有"用户设定视图"的通道，这里也就不
+            //   读任何宿主配置。
+            //
+            // ★ **必须透传**：这个 bundle 的 `apply(ctx, options)` 转发给 `entry.apply()`，如果只
+            //   传 `ctx`，用例（或将来任何调用方）在第二参上给的 `view` 会被这里悄悄吃掉 —— 真机
+            //   上就出现过"传了 `{ view: 'classic' }` 却渲染出 Bot 视图"（DBG 打印：入参
+            //   `{view:'bots'}`）。宿主本身不传第二参，所以缺省仍然落到 `'bots'`。
+            view: options?.view === 'classic' ? 'classic' : 'bots',
           })
         } catch (error) {
           // `entry.apply()` 自己的报错已经带了 `dsh-vyra-agent-team client:` 前缀（见
