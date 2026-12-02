@@ -78,13 +78,17 @@
 
 ### 1. M5 面板**没有设为默认视图**
 
-组件全部就位，但 `viewMode` 的缺省仍是 `classic`（旧名册视角），要显式传 `{ kind: 'bots' }` 才启用新面板。
+组件全部就位，但 `viewMode` 的缺省仍是 `classic`（旧名册视角），要显式传 `{ view: 'bots' }` 才启用新面板。
 
 **为什么不直接切**：我试过，5 条客户端测试红了 —— 它们断言的是"侧栏渲染 `.at-icon`"这类**既有行为**。那些断言描述的是用户此刻看到的界面，不是 bug。
 
 默认换视角是**产品决定**，不该混在代码改动里顺手做掉：会让每个升级的用户第二天打开面板发现布局全变、且没有预告。
 
-**要接通只需要一行**：`lib/client/index.js` 的 `viewMode` 改成 `(options) => (options?.kind === 'classic' ? 'classic' : 'bots')`，再把那 5 条断言改成新组件。等你验收过真机效果再定。
+**顺带修掉一个真 bug**：`viewMode` 原来读的是 `options.kind`，而 `apply(ctx, options)` 的第二个参数是**宿主给的 React 桥**（`h` / `useState` / `fetchImpl`），里面根本没有视图概念 —— 所以那个开关**从来就不可能生效**。已改成独立字段 `options.view`。
+
+**要接通只需要两处**：
+1. `lib/client/index.js` 的 `viewMode` 改成 `options?.view === 'classic' ? 'classic' : 'bots'`
+2. `test/client-panel.test.mjs` 的 `bootBundle` 加第三参 `{ view: 'classic' }`，并给 `apply` 调用透传
 
 ### 2. "两条任务同时 running" 没能在真机证实
 
