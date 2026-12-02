@@ -1,6 +1,6 @@
 /**
  * 客户端包的**组装层**：把 `data.js`（数据）、`panel.js`（视图）与宿主给的 React 接成两个
- * slot 组件，并导出 `apply(ctx)`。
+ * slot 组件，在 `apply(ctx)` 里把它们**注册进宿主的 slot 表**。
  *
  * 这个文件只被 `client.js` 的 factory 用到，而且**只**通过内联的模块表取自己的模块 —— 原因见
  * task-24 报告 §3：`client.js` 是宿主直接加载的浏览器脚本，没有打包器，裸 `import` 在线上
@@ -12,6 +12,26 @@
  * |---|---|
  * | `sidebar.panellist`（`id: 'agent-team'`） | 侧栏图标 + 名字 |
  * | `main`（`key: 'agent-team'`） | 主面板 |
+ *
+ * ## 注册必须在这里发生（fix round 2 / task 27）
+ *
+ * 宿主 `dsh-client-modules` 的 `ClientEntries.create(loader, id)` 只做
+ * `loader.create({ name: id })`：它调用插件的 `apply()`，**没有人接 `apply()` 的返回值**。
+ * `apply()` 只"返回两个组件"= 这两个组件永远不会出现在宿主的 slot 表里 = 侧栏没有行、
+ * 主面板打不开（task 26 之后真机上就是这个现象）。所以注册写在 `apply()` 里，删掉这里的
+ * `ctx.slots.inject(...)` 面板就真的消失 —— `test/client-panel.test.mjs` 的 Step 1-1 就钉这件事。
+ *
+ * 三条宿主契约（都从装好的 asar 里核过，不是猜的）：
+ *
+ * 1. **`id` 与 `key` 必须相同**。侧栏行 `sidebar.panellist` 按 `id` 寻址；点它时
+ *    `ctx.layout.selectPanel(id)` 把 `activePanelId` 设成那个 id，而 `AppFrame` 是
+ *    `renderSlot('main', {}, { entryKey: panelId ?? 'conversation' })` —— `main` 只能按
+ *    `key === id` 找到面板。两者不同名时侧栏有行、点了什么也不出来。
+ * 2. **`label` 必须是函数**。侧栏是 `resolveSlotLabel(options.label) ?? id`，而且 entry 的
+ *    `locale` 一变就重新解析（`ctx.effect(() => ctx.locale.subscribe(syncPanels), …)`）；
+ *    写死字符串则切语言后侧栏标题不变。
+ * 3. **登记上去的必须是组件本身**，不能是 `() => h(Panel)`：宿主每帧调它，箭头函数每次是
+ *    新的类型 → React 把整棵子树卸载重挂，面板的 hooks 与轮询会被反复重置。
  *
  * ## 团队从哪来（fix round 1 / C-1）
  *
@@ -51,6 +71,14 @@ export const SLOT_SIDEBAR = 'sidebar.panellist'
 export const SLOT_MAIN = 'main'
 export const PANEL_ID = 'agent-team'
 export const PANEL_KEY = 'agent-team'
+
+// 宿主点侧栏行时把 `activePanelId` 设成这个 `id`，`main` 再拿它当 `entryKey` 找面板
+// （`AppFrame`：`renderSlot('main', {}, { entryKey: panelId ?? 'conversation' })`）。两个常量
+// 分开写只为让来源可读；一旦有人只改其中一个，主面板就再也打不开 —— 在模块加载时就把它炸掉，
+// 而不是等到用户点侧栏才看见一片空白。
+if (PANEL_KEY !== PANEL_ID) {
+  throw new Error(`agent-team client: PANEL_KEY (${PANEL_KEY}) must equal PANEL_ID (${PANEL_ID}) — the host opens the main panel by the sidebar row's id`)
+}
 
 /** 宿主需要先解析的服务。`slots` 与 `locale` 缺了面板就不该装。 */
 export const inject = Object.freeze(['slots', 'locale'])
@@ -301,7 +329,50 @@ export function renderTree(h, view, options = {}) {
 }
 
 /**
- * 装一个面板到宿主。
+ * 宿主 `slots` 服务必须有的两个方法（`dsh-client-ui-renderer` 的 `SlotRegistry` 面）。
+ * 缺任何一个就说明宿主契约变了，装上去也只会在 `inject` 的每段声明里逐次炸。
+ *
+ * @param {object} slots - `ctx.slots`（可能缺）。
+ * @returns {boolean}
+ */
+export function slotsUsable(slots) {
+  if (slots === null || typeof slots !== 'object') return false
+  return typeof slots.inject === 'function' && typeof slots.register === 'function'
+}
+
+/**
+ * 宿主 `locale` 服务必须有的两个方法（`dsh-client-locale` 的 `Locale` 面）：
+ * `bind(ns) → (key, params) => string`、`register(ns, { zh, en })`。
+ *
+ * `bind` 是**必需的**：侧栏标题就是 `t('app.title')`，没有它就没有可切换语言的标题。
+ * `register` 是必需的：没有它 `bind` 出来的 `t` 会退化成"键名本身"。
+ *
+ * @param {object} locale - `ctx.locale`（可能缺）。
+ * @returns {boolean}
+ */
+export function localeUsable(locale) {
+  if (locale === null || typeof locale !== 'object') return false
+  return typeof locale.bind === 'function' && typeof locale.register === 'function'
+}
+
+/**
+ * 装一个面板到宿主：注册侧栏行与主面板两个 slot。
+ *
+ * ### 前置条件：缺服务是 **throw**，不是跳过
+ *
+ * `module` 级导出的 `inject` 已经声明了 `slots` / `locale`，按 Cordis 契约它们到不了 `apply()`
+ * 里。真到不了就是宿主契约变了 —— 那时**跳过**的后果是"插件装上、面板没有、控制台一声不响"
+ * （task 25/26 就是这样连着骗过两轮验收的）。`throw` 会让宿主把这条 client entry 记成
+ * `waiting for activation` / 失败（`dsh-client-modules` 的 `reconcile()` 会把 `String(error)`
+ * 放进 `failures`），用户与日志都看得见"为什么没有面板"。
+ *
+ * ### 幂等：同一个 ctx 只装一次（两次 `apply()` 也只声明一次）
+ *
+ * 宿主对同一条 entry 可能反复调 `apply()`（`dsh-client-modules` 的 `ClientEntries.create()` 在
+ * `ensureId` 之后每次 `create(options)` 都调一次），而重复的 `slots.inject` 就是重复声明。
+ * 守卫位是**模块级**的（`SLOT_OWNER`，按 ctx 键），而且**同步**置位 —— `ctx.effect` 的
+ * `_execute` 只把**同步**返回值收作 disposer，先 `await` 再置位会让第二次 `apply()` 的 effect
+ * 抢在建卫之前跑。第二次 `apply()` 拿回的是第一次那对组件：宿主真正渲染的就是它们。
  *
  * @param {object} ctx - 宿主给的上下文（`ctx.slots` / `ctx.locale` / `ctx.effect`）。
  * @param {object} options
@@ -315,9 +386,20 @@ export function renderTree(h, view, options = {}) {
  * @param {Function} [options.setTimer]
  * @param {Function} [options.clearTimer]
  * @param {string} [options.teamId]
- * @returns {{ Panel: Function, PanelIcon: Function, source: object }}
+ * @returns {{ Panel: Function, PanelIcon: Function }}
+ * @throws {Error} `ctx.slots` 或 `ctx.locale` 不是本插件声明的那个服务（见上）。
  */
 export function apply(ctx, options) {
+  if (!slotsUsable(ctx?.slots)) {
+    throw new Error(`${NS} client: ctx.slots is not the slot service (need inject() and register()); the panel cannot be registered`)
+  }
+  if (!localeUsable(ctx?.locale)) {
+    throw new Error(`${NS} client: ctx.locale is not the locale service (need bind() and register()); the panel title cannot be localized`)
+  }
+  // Same ctx, second call: hand back the components that are already in the registry.
+  const owned = SLOT_OWNER.get(ctx)
+  if (owned !== undefined) return owned
+
   const h = options.h
   const fetchImpl = options.fetchImpl ?? (typeof globalThis.fetch === 'function' ? globalThis.fetch.bind(globalThis) : undefined)
   /**
@@ -409,11 +491,50 @@ export function apply(ctx, options) {
     })
   }
 
-  if (typeof ctx.effect === 'function' && typeof ctx.locale?.register === 'function') {
-    ctx.effect(() => ctx.locale.register(NS, { zh: LOCALES.zh, en: LOCALES.en }), 'agent-team: dictionaries')
+  // ---- 幂等（见 `apply()` 的 JSDoc）---------------------------------------------------------
+  // 守卫在这里**同步**置位：第二次 `apply()`（宿主对同一条 entry 反复 `create()`）应当在
+  // 任何 effect 再跑一遍之前就拿到同一对组件，而不是再往 slot 表里声明一遍。
+  const components = { Panel, PanelIcon }
+  SLOT_OWNER.set(ctx, components)
+  /**
+   * 语言绑定：与 `vyra-agent-manager` 的 `t = ctx.locale.bind(NS)` 同一个写法。宿主按 ns 缓存
+   * 同一个 `t`，而 `label` 在宿主解析时才调用它，所以语言一变侧栏标题就跟着变。
+   */
+  const t = ctx.locale.bind(NS)
+  const declare = () => {
+    ctx.slots.inject(SLOT_SIDEBAR, () => ctx.slots.register({
+      name: SLOT_SIDEBAR,
+      id: PANEL_ID,
+      // 侧栏顺序：agent-manager 是 5。团队面板排它后面一格，不和它抢。
+      order: 6,
+      // 函数，不是字符串：宿主 `resolveSlotLabel(…)` 每次都问一次，语言一变标题就变。
+      label: () => t('app.title'),
+    }, PanelIcon))
+    // `key` 与侧栏的 `id` 同值（PANEL_KEY === PANEL_ID）：宿主点侧栏行时把 `activePanelId`
+    // 设成 id，再用它当 `main` 的 entryKey 找面板。两者不同名 → 点了什么都出不来。
+    ctx.slots.inject(SLOT_MAIN, () => ctx.slots.register({
+      name: SLOT_MAIN,
+      key: PANEL_KEY,
+    }, Panel))
   }
-  return { Panel, PanelIcon, source }
+
+  // 语义同 agent-manager 的 `ctx.effect(() => ctx.locale.register(...), …)`：声明生命周期里
+  // 建描述符、卸载时由 Cordis 一起撤掉。两个 inject 都在回调的同步路径里发生。
+  ctx.effect(() => {
+    ctx.locale.register(NS, { zh: LOCALES.zh, en: LOCALES.en })
+    declare()
+  }, 'agent-team: dictionaries and slots')
+
+  return components
 }
+
+/**
+ * 已经装过的 ctx → 它的那对组件（同一个 ctx 第二次 `apply()` 直接拿回它，不再声明一次）。
+ * 按 ctx 键而不是一个全局布尔：多个 ctx（同一页面里的多份装配、用例）互不干扰。
+ *
+ * @type {WeakMap<object, { Panel: Function, PanelIcon: Function }>}
+ */
+const SLOT_OWNER = new WeakMap()
 
 /** 面板导出的杂项（用例用；宿主不用）。 */
 export const __internal = Object.freeze({
@@ -426,4 +547,6 @@ export const __internal = Object.freeze({
   LOCALE_KEYS,
   dictionaryOf,
   languageOf,
+  localeUsable,
+  slotsUsable,
 })

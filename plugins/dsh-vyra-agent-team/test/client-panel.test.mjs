@@ -1,14 +1,16 @@
-// Task 24 — the team panel: the bundle shape, the `apply(ctx)` slots, and the pure render helpers.
+// Task 24 / 27  - the team panel: the bundle shape, the slots `apply(ctx)` registers, and the pure
+// render helpers.
 //
 // Like `plugins/vyra-agent-manager/test/client.test.mjs`, the bundle is read as **text** and
 // evaluated inside a `vm` sandbox with a fake `window.__ModuleLoader__`: that is exactly how the
 // host loads a client plugin, and it is the only way to assert "the bundle registers itself under
 // `dsh-vyra-agent-team`" without a browser.
 //
-// Unlike that file, the factory here is **not** required to synchronously return React components:
-// the panel's structure comes from pure helpers exported on `__internal`, which the test drives
-// directly. That is deliberate — see task-24-report.md §5: React cannot be tested without the
-// host's renderer, and inventing a fake one would test the fake.
+// The panel's structure also comes from pure helpers exported on `__internal`, which the test
+// drives directly (see task-24-report.md §5: React cannot be tested without the host's renderer,
+// and inventing a fully faithful one would test the fake). What IS modelled here is the part that
+// matters for mounting  - see `createClientCtx` below  - and it is modelled **stricter** than any
+// host shortcut, because a looser stub already let a dead panel ship once (task 27).
 //
 //   node --test plugins/dsh-vyra-agent-team/test/client-panel.test.mjs
 import assert from 'node:assert/strict'
@@ -23,7 +25,6 @@ const read = (relative) => readFileSync(new URL(relative, ROOT), 'utf8')
 
 const bundleSource = read('client.js')
 const panelSource = read('lib/client/panel.js')
-const localesSource = read('lib/client/locales.js')
 const indexPath = new URL('lib/client/index.js', ROOT)
 
 /** Evaluate an ES module file and take its exports (the helpers are pure; no React is involved). */
@@ -33,15 +34,8 @@ async function loadModule(relative) {
 
 /**
  * Load the bundle the way the host does: a `window.__ModuleLoader__.load({ id, factory })` call
- * inside a sandbox. `factory` is returned unevaluated — the host calls it when a slot first needs
- * the component.
- *
- * @returns {{ id: string, factory: Function, source: string }}
- */
-/**
- * Load the bundle the way the host does: a `window.__ModuleLoader__.load({ id, factory })` call
  * inside a sandbox, with a `window` that looks like the browser one (it has `fetch`, unlike bare
- * Node). `factory` is returned unevaluated — the host calls it when a slot first needs the
+ * Node). `factory` is returned unevaluated  - the host calls it when a slot first needs the
  * component. `options.fetch` replaces the browser `fetch` for a host-shaped run.
  *
  * @returns {{ id: string, factory: Function, source: string, sandbox: object }}
@@ -104,7 +98,7 @@ const locales = await loadModule('lib/client/locales.js')
 /**
  * Let the pending promise chains run to completion.
  *
- * A `setTimeout(…, 0)` callback is a macrotask that runs **after** the microtask queue drained, so
+ * A `setTimeout( -  0)` callback is a macrotask that runs **after** the microtask queue drained, so
  * waiting on it (several times, cheap) is a reliable "the async wiring has settled" without
  * guessing how many `await`s the chain contains.
  */
@@ -159,88 +153,7 @@ function snapOf(overrides = {}) {
 }
 
 // ---------------------------------------------------------------------------
-// Step 1-1: the bundle registers itself
-// ---------------------------------------------------------------------------
-
-test('Step 1-1: the bundle registers under `dsh-vyra-agent-team` with the inject list it needs', { timeout: 5000 }, async () => {
-  const bundle = loadBundle()
-  assert.equal(bundle.id, 'dsh-vyra-agent-team')
-  assert.equal(typeof bundle.factory, 'function')
-  // `inject` comes from `lib/client/index.js`, which is inlined into the bundle verbatim.
-  const indexSource = read('lib/client/index.js')
-  assert.match(indexSource, /export const inject = Object\.freeze\(\['slots', 'locale'\]\)/u)
-  assert.match(bundle.source, /inject: \['slots', 'locale'\]/u, 'the host-facing descriptor declares them too')
-  // The slot ids the host will look for.
-  assert.match(indexSource, /sidebar\.panellist/u)
-  assert.match(indexSource, /id: 'agent-team'/u)
-  assert.match(indexSource, /'main'/u)
-  assert.match(indexSource, /key: 'agent-team'/u)
-  assert.equal(indexPath.pathname.endsWith('lib/client/index.js'), true)
-  // ... and the bundle's `apply` registers exactly those two slots.
-  const applied = []
-  const registered = []
-  const slots = {
-    inject: (name, callback) => {
-      applied.push(name)
-      // A host resolves its services and then runs the registration callback.
-      if (typeof callback === 'function') callback()
-    },
-    register: (descriptor, component) => {
-      registered.push({ descriptor, component })
-      return descriptor
-    },
-  }
-  const ctx = { slots, locale: { bind: () => (key) => key, register: () => undefined }, effect: (fn) => fn() }
-  const reactStub = { createElement: (type, props2, ...children) => ({ type, props: { ...props2, children } }), useState: () => [undefined, () => {}], useEffect: () => {}, useRef: () => ({ current: null }), useCallback: (fn) => fn, useMemo: (fn) => fn() }
-  bundle.factory(() => reactStub).apply(ctx)
-  assert.deepEqual(applied, ['sidebar.panellist', 'main'])
-  // The component the slot gets is a function the host can render.
-  assert.equal(typeof registered[0].component, 'function')
-  assert.equal(registered[0].descriptor.id, 'agent-team')
-  assert.equal(registered[1].descriptor.key, 'agent-team')
-})
-
-test('client.js is the generated form of lib/** (build-client.mjs --check agrees)', { timeout: 5000 }, async () => {
-  const { execFileSync } = await import('node:child_process')
-  const check = execFileSync(process.execPath, [fileURLToPath(new URL('scripts/build-client.mjs', ROOT)), '--check'], { encoding: 'utf8' })
-  assert.match(check, /up to date/u)
-})
-
-test('the bundle is plain browser script: no bare `import`/`require`, no Node built-ins', { timeout: 5000 }, async () => {
-  // `client.js` is loaded by the host without a bundler. A bare `import ... from` would be a
-  // network fetch of a relative URL that does not exist (see task-24-report §3).
-  assert.doesNotMatch(bundleSource, /^\s*import\s/mu, 'no static import in client.js')
-  // The only `require` is the host's own React; anything else would be a module this bundle must inline.
-  // (Comments and string literals mention `require('react')` in prose, so look at code lines only.)
-  const codeLines = bundleSource
-    .split('\n')
-    .filter((line) => !/^\s*(\*|\/\/|\/\*)/u.test(line))
-    .join('\n')
-  const requires = [...codeLines.matchAll(/\brequire\('([^']+)'\)/gu)].map((match) => match[1])
-  assert.ok(requires.includes('react'), 'the host module React is required')
-  assert.equal(requires.every((name) => name === 'react'), true, `no dependency is required: ${requires.join(', ')}`)
-  assert.doesNotMatch(bundleSource, /from 'node:/u)
-  // The inlined modules are evaluated through a `new Function` factory, not imported.
-  assert.match(bundleSource, /new Function\('__require', '__exports'/u)
-  // The helpers the panel needs come from globals the bundle itself sets up.
-  assert.match(bundleSource, /__DSH_TEAM_CLIENT__/u)
-  // Every inlined module is present in the installed bundle.
-  for (const id of ['client/data.js', 'client/badges.js', 'client/panel.js', 'client/locales.js', 'client/index.js', 'constants.js']) {
-    assert.equal(bundleSource.includes(`"${id}":`), true, `${id} is inlined`)
-  }
-  // ... and the generator template carries the markers the build writes into.
-  const template = read('scripts/client-header.js')
-  assert.match(template, /^\/\/ @@GENERATED-BEGIN@@$/mu)
-  assert.match(template, /^\/\/ @@GENERATED-END@@$/mu)
-})
-
-// ---------------------------------------------------------------------------
-// WIRING: really mount the panel (fix round 1 / C-1, I-1, I-3, I-4)
-//
-// The first round tested only pure functions, so the whole "apply()" wiring — which team id the
-// panel asks for, whether it re-subscribes after a remount, whether it reads the language — was
-// never exercised (the reviewer's C-1 shipped through 945 green tests). Everything below drives
-// the real `client.js` factory with a small stateful React + ctx stub.
+// Harness: a React stub with hook order, and a client ctx that is STRICTER than the host
 // ---------------------------------------------------------------------------
 
 /** A minimal React that keeps hooks in order across re-renders of one component instance. */
@@ -306,56 +219,157 @@ function createReactStub() {
   return react
 }
 
+// ---------------------------------------------------------------------------
+// THE LESSON OF TASK 27
+//
+// The old version of Step 1-1 built a `ctx` with `slots` and `locale` and asserted that the
+// injected slot names were `['sidebar.panellist', 'main']`  - and it was **green while the panel
+// never mounted**, for three reasons, each one a stub being looser than the host:
+//
+//   1. Its `applied` array was fed by the *bundle header* (`scripts/client-header.js`), which did
+//      register the two slots. So it proved "somebody called inject", never "the product code did".
+//      `lib/client/index.js`'s `apply()` registered nothing, and this case could not tell.
+//   2. Its `ctx.effect` was `(fn) => fn()` and its `slots.inject` ran the callback immediately.
+//      Under those shortcuts a registration made once, outside any effect, looked live forever.
+//      On the host the inject callback is a *declaration lifetime* owned by an effect, so a header
+//      that registered once at `apply()` time is exactly the shape that dies with the declaration.
+//   3. Its `locale.bind` returned `(key) => key`, so a hard-coded label and a bound one looked the
+//      same  - a string `label` would have passed.
+//
+// The stub below closes all three. Deviations from the host are always **stricter**:
+//
+//   * `slots.inject` throws unless called from inside `ctx.effect` (the host allows it, but a
+//     declaration owned by nothing is the bug we are guarding), and records a slot injected twice
+//     while its declaration is live (a duplicate declaration on the host).
+//   * `slots.register` throws outside an inject callback.
+//   * `ctx.effect` runs the callback and keeps its disposer, like `cordis`'s `_execute`  - which
+//     collects **only a synchronous** function return, so an `await` before the guard would show up.
+//   * `locale.bind(ns)` resolves through the registered dictionary at call time, like the host's
+//     cached `t`, so the label really tracks the active language.
+// ---------------------------------------------------------------------------
+
 /**
- * A host-shaped ctx: `slots.inject(name, cb)` resolves the consumer then runs `cb`, and
- * `slots.register(descriptor, Component)` records it. `locale` follows the real contract found in
- * the asar: `getSnapshot() → { active, locales, revision }`, `subscribe(fn: () => void)` (the
- * callback takes NO argument), `bind(ns) → (key, params) => string`, `register(ns, {zh,en})`.
+ * The client ctx, shaped after `dsh-client-ui-renderer`'s `Slots` service + `dsh-client-locale`.
+ *
+ * @param {string} [initialLanguage]
  */
-function createHostCtx(initialLanguage = 'zh') {
-  const registered = []
+function createClientCtx(initialLanguage = 'zh') {
+  const registrations = []
+  const injections = []
+  const effects = []
+  /** Slots whose declaration is currently open (between `inject` and its effect's disposal). */
+  const declared = new Set()
+  /** Slot names injected more than once: the host would stack a second declaration. */
+  const injectedTwice = []
   const listeners = new Set()
-  /** The host's current language, kept in a closure so `getSnapshot()` needs no `this`. */
+  const dicts = new Map()
   let active = initialLanguage
+  /** Every `ctx.effect` callback runs inside its own "effect is executing" window. */
+  let inEffect = false
+  /** The inject callback's own window: registration is legal only here. */
+  let inInjection = false
+
   const locale = {
-    get active() {
-      return active
-    },
-    set active(next) {
-      active = next
-    },
-    getSnapshot() {
-      return { active, locales: [], revision: 0 }
-    },
-    subscribe(fn) {
+    getSnapshot: () => ({ active, locales: ['zh', 'en'], revision: 0 }),
+    subscribe: (fn) => {
       listeners.add(fn)
       return () => listeners.delete(fn)
     },
-    bind: (ns) => (key) => `${ns}:${key}`,
-    register: () => undefined,
-    /** The host changes the language and notifies listeners — with no argument, like the real one. */
+    // The host caches one `t` per namespace and resolves the string at **call** time
+    // (`dsh-client-locale`'s `bind()` →`this.bound.get(ns)`), so a label read now speaks `active`.
+    bind: (ns) => (key) => {
+      const table = dicts.get(ns)?.[active === 'en' ? 'en' : 'zh']
+      return table?.[key] ?? key
+    },
+    register: (ns, dictionaries) => {
+      dicts.set(ns, dictionaries)
+      return () => dicts.delete(ns)
+    },
+    __dicts: dicts,
+    /** The host switches language and notifies its listeners with no argument, like the real one. */
     __set(next) {
       active = next
       for (const fn of [...listeners]) fn()
     },
-    __listeners() {
-      return listeners
+    __listeners: () => listeners,
+  }
+
+  const slots = {
+    inject: (name, callback) => {
+      if (typeof name !== 'string' || name === '') throw new Error('slots.inject: a slot name is required')
+      if (typeof callback !== 'function') throw new Error('slots.inject: a callback is required')
+      if (!inEffect) throw new Error(`slots.inject("${name}") outside ctx.effect: the declaration would outlive nothing`)
+      // The host keys a declaration per (consumer, slot): a second inject for the same slot while
+      // the first is still live is a duplicate declaration.
+      if (declared.has(name)) injectedTwice.push(name)
+      injections.push(name)
+      inInjection = true
+      try {
+        callback()
+      } finally {
+        inInjection = false
+      }
+      declared.add(name)
+      return () => declared.delete(name)
+    },
+    register: (descriptor, component) => {
+      if (!inInjection) throw new Error(`slots.register("${descriptor?.name}") outside a slots.inject declaration`)
+      registrations.push({ descriptor, component })
+      const dispose = () => {
+        const at = registrations.findIndex((entry) => entry.descriptor === descriptor)
+        if (at !== -1) registrations.splice(at, 1)
+      }
+      return dispose
     },
   }
+
   const ctx = {
-    slots: {
-      inject: (name, callback) => {
-        if (typeof callback === 'function') callback()
-      },
-      register: (descriptor, component) => {
-        registered.push({ descriptor, component })
-        return descriptor
-      },
-    },
+    slots,
     locale,
-    effect: (fn) => (typeof fn === 'function' ? fn() : undefined),
+    effect(execute, label = 'anonymous') {
+      effects.push({ label, execute, disposer: undefined })
+      inEffect = true
+      try {
+        const disposer = execute()
+        // `cordis`'s `_execute`: only a **synchronous** function return is collected as a disposer.
+        if (typeof disposer === 'function') effects[effects.length - 1].disposer = disposer
+        return disposer
+      } finally {
+        inEffect = false
+      }
+    },
   }
-  return { ctx, registered, locale }
+
+  return {
+    ctx,
+    locale,
+    effects,
+    registrations,
+    injections,
+    injectedTwice,
+    /** Registrations for one slot, in registration order. */
+    entriesOf: (name) => registrations.filter((entry) => entry.descriptor.name === name),
+    /**
+     * What the host's `main` outlet would render: `AppFrame` calls
+     * `renderSlot('main', {}, { entryKey: activePanelId ?? 'conversation' })`, where `activePanelId`
+     * is the sidebar row's `id` after it is clicked (or `null` when the Conversation is shown).
+     *
+     * @param {string | null} activePanelId
+     * @returns {Function | undefined} the component the outlet mounts, if any
+     */
+    mainOccupant: (activePanelId) => {
+      const entryKey = activePanelId ?? 'conversation'
+      return registrations.find((entry) => entry.descriptor.name === 'main' && entry.descriptor.key === entryKey)?.component
+    },
+    /** The sidebar rows, as `ui-sidebar` builds them: `id`, `order`, and the resolved label. */
+    sidebarRows: () => registrations
+      .filter((entry) => entry.descriptor.name === 'sidebar.panellist')
+      .map((entry) => ({
+        id: entry.descriptor.id,
+        order: entry.descriptor.order ?? 0,
+        label: typeof entry.descriptor.label === 'function' ? entry.descriptor.label() : entry.descriptor.label,
+      })),
+  }
 }
 
 /** Panel instances mounted by the wiring tests, unmounted together at the end of the file. */
@@ -367,35 +381,44 @@ after(() => {
   for (const panelMounted of mountedPanels) panelMounted.unmount()
 })
 
-/** Boot the real bundle's `apply()` against a scripted `fetch` and mount the panel component. */
-function mountPanel(server) {
+/**
+ * Boot the real bundle against a client ctx, the way `dsh-client-modules` does: `create({ name })`
+ * calls the factory with the host's `react`, then `apply(ctx)`  - and nobody reads its return value.
+ *
+ * @param {{ fetchImpl?: Function }} [server]
+ * @param {string} [language]
+ */
+function bootBundle(server = {}, language = 'zh') {
   // The host's `window.fetch` is the scripted server: that is how `client.js` gets its fetchImpl.
   const bundle = loadBundle({ fetch: server.fetchImpl })
-  const { ctx, registered, locale } = createHostCtx()
+  const client = createClientCtx(language)
   const react = createReactStub()
-  let timer = null
-  const setTimer = (callback) => {
-    timer = callback
-    return 1
-  }
   const exports = bundle.factory((name) => {
     if (name !== 'react') throw new Error('unexpected require(' + name + ')')
     return react
   })
-  // `client.js` passes its own React bridge; only the timers are overridable from here.
-  exports.apply(ctx)
-  const main = registered.find((entry) => entry.descriptor.name === 'main')
-  assert.ok(main !== undefined, 'the main slot is registered')
+  // `client.js` passes its own React bridge; only the timers are overridable, and the bundle does
+  // not expose them  - the panel's polling is exercised through the scripted fetch instead.
+  // The bundle's module face is `{ inject, apply }`; `apply()` is what returns the components.
+  const components = exports.apply(client.ctx)
+  return { bundle, client, react, exports, components }
+}
+
+/** Boot the bundle against a scripted `fetch` and mount whatever occupies the `main` outlet. */
+function mountPanel(server) {
+  const { client, react } = bootBundle(server)
+  const component = client.mainOccupant('agent-team')
+  assert.ok(component !== undefined, 'the main slot is registered under the sidebar row id')
   let tree = null
   react.__setRerender(() => {
-    tree = react.__render(main.component)
+    tree = react.__render(component)
   })
-  tree = react.__render(main.component)
+  tree = react.__render(component)
   const mounted = {
     tree: () => tree,
     unmount: () => react.__unmount(),
-    locale,
-    timer: () => timer,
+    locale: client.locale,
+    client,
   }
   mountedPanels.push(mounted)
   return mounted
@@ -459,7 +482,250 @@ function createHostServer(teams, snap, options = {}) {
   return { fetchImpl, requests }
 }
 
-test("★ C-1: mounting the panel picks a team (list-teams) then polls that team's snapshot", { timeout: 5000 }, async () => {
+// ---------------------------------------------------------------------------
+// Step 1-1: the bundle registers itself
+// ---------------------------------------------------------------------------
+
+test('Step 1-1: the bundle registers under `dsh-vyra-agent-team` with the inject list it needs', { timeout: 5000 }, async () => {
+  const bundle = loadBundle()
+  assert.equal(bundle.id, 'dsh-vyra-agent-team')
+  assert.equal(typeof bundle.factory, 'function')
+  // `inject` comes from `lib/client/index.js`, which is inlined into the bundle verbatim.
+  const indexSource = read('lib/client/index.js')
+  assert.match(indexSource, /export const inject = Object\.freeze\(\['slots', 'locale'\]\)/u)
+  assert.match(bundle.source, /inject: \['slots', 'locale'\]/u, 'the host-facing descriptor declares them too')
+  // The slot ids the host will look for.
+  assert.match(indexSource, /sidebar\.panellist/u)
+  assert.match(indexSource, /id: 'agent-team'/u)
+  assert.match(indexSource, /'main'/u)
+  assert.match(indexSource, /key: 'agent-team'/u)
+  assert.equal(indexPath.pathname.endsWith('lib/client/index.js'), true)
+})
+
+test('★ 27: apply() itself registers BOTH slots, with the id/key pairing the host opens panels by', { timeout: 5000 }, async () => {
+  const { client, components } = bootBundle()
+
+  // One injection per slot, each one a live declaration (inside ctx.effect).
+  assert.deepEqual([...client.injections].sort(), ['main', 'sidebar.panellist'], 'both slots injected: ' + client.injections.join(', '))
+  assert.deepEqual(client.injectedTwice, [], 'no slot is declared twice')
+  assert.ok(client.effects.length >= 1, 'the declaration lives in ctx.effect, like the host slots.inject contract')
+
+  const [sidebar] = client.entriesOf('sidebar.panellist')
+  const [main] = client.entriesOf('main')
+  assert.ok(sidebar !== undefined, 'the sidebar row is registered')
+  assert.ok(main !== undefined, 'the main panel is registered')
+
+  // What the host's sidebar shows for this row (`ui-sidebar`'s `syncPanels`).
+  const rows = client.sidebarRows()
+  assert.equal(rows.length, 1)
+  assert.equal(rows[0].id, 'agent-team')
+  assert.equal(typeof rows[0].order, 'number', 'the row is ordered among the other panels')
+  assert.equal(rows[0].label, locales.zh['app.title'], 'and it is titled from the zh dictionary')
+
+  // The host opens the main panel with the row's id: `AppFrame` renders
+  // `renderSlot('main', {}, { entryKey: activePanelId ?? 'conversation' })`, and the sidebar sets
+  // `activePanelId` to the row's `id`. A mismatch leaves a row that does nothing when clicked.
+  assert.equal(main.descriptor.key, sidebar.descriptor.id, "the main panel's key IS the sidebar row's id")
+  assert.equal(typeof client.mainOccupant('agent-team'), 'function', 'clicking the row mounts this component')
+  assert.equal(client.mainOccupant('conversation'), undefined, 'the Conversation outlet does not get our panel')
+  assert.equal(client.mainOccupant(null), undefined)
+
+  // A label is a function (the host re-resolves it when the locale changes), not a fixed string.
+  assert.equal(typeof sidebar.descriptor.label, 'function', 'label must be a function, not a string')
+
+  // The registered components are React components, and they really render the panel.
+  // `lib/client/index.js` registers ITS OWN `Panel`; `client.js` only hands the test harness a
+  // fixed wrapper around it, which is what `exports` carries.
+  assert.equal(typeof main.component, 'function')
+  assert.equal(typeof sidebar.component, 'function')
+  assert.notEqual(main.component, sidebar.component, 'the two slots do not share one component')
+  assert.equal(typeof components.Panel, 'function', 'apply() hands the harness a panel component to mount')
+  assert.equal(typeof components.PanelIcon, 'function')
+  // The registered type is identity-stable: rendering it again does not rebuild the type (a
+  // `() => h(Panel)` component would be a new function per render → the whole subtree remounts).
+  const registeredFirst = client.entriesOf('main')[0].component
+  assert.equal(client.entriesOf('main')[0].component, registeredFirst)
+  const tree = createReactStub().__render(registeredFirst)
+  assert.equal(typeof tree, 'object', 'the main component renders to an element tree')
+  assert.equal(tree.props.className.startsWith('at-panel'), true, 'and that tree is the panel: ' + tree.props.className)
+  const icon = createReactStub().__render(sidebar.component)
+  assert.equal(icon.props.className, 'at-icon', 'the sidebar component renders the icon')
+})
+
+
+test('★ 27: the sidebar label follows the host language, through ctx.locale.bind(NS)', { timeout: 5000 }, async () => {
+  const { client } = bootBundle({}, 'zh')
+  const { descriptor } = client.entriesOf('sidebar.panellist')[0]
+  assert.equal(descriptor.label(), locales.zh['app.title'], 'the title is the zh dictionary entry')
+  assert.notEqual(locales.zh['app.title'], locales.en['app.title'], 'the fixture proves the two differ')
+  // The host switches language and re-resolves every panel label (`ui-sidebar`'s
+  // `ctx.effect(() => ctx.locale.subscribe(syncPanels),  - `).
+  client.locale.__set('en')
+  assert.equal(descriptor.label(), locales.en['app.title'], 'and the same function now speaks en')
+  // The dictionary the label reads is the one this plugin registered, under its own namespace.
+  assert.equal(client.locale.__dicts.has(locales.NS), true, `ctx.locale.register(${locales.NS},   ran`)
+})
+
+test('★ 27: apply() twice on one ctx declares each slot once (the host calls create() repeatedly)', { timeout: 5000 }, async () => {
+  const { client, exports, components } = bootBundle()
+  const first = client.entriesOf('main')[0].component
+  const second = exports.apply(client.ctx)
+  assert.deepEqual(client.injectedTwice, [], 'the second apply() did not inject a second declaration')
+  assert.equal(client.injections.length, 2, 'exactly the first apply() two injections: ' + client.injections.join(', '))
+  assert.equal(client.entriesOf('sidebar.panellist').length, 1, 'one sidebar row')
+  assert.equal(client.entriesOf('main').length, 1, 'one main panel')
+  // The second call hands back the components the registry already holds.
+  assert.equal(second.Panel, components.Panel, 'the same Panel object as the first apply() return')
+  assert.equal(second.PanelIcon, components.PanelIcon)
+  assert.equal(typeof first, 'function', 'and the registry still holds a component')
+})
+
+test('★ 27: a missing service is a THROW, not a silent skip (the host records it as an entry failure)', { timeout: 5000 }, async () => {
+  const bundle = loadBundle()
+  const react = createReactStub()
+  const exports = bundle.factory(() => react)
+  const attempt = (ctx) => {
+    try {
+      exports.apply(ctx)
+      return null
+    } catch (error) {
+      return error
+    }
+  }
+  // No slots service at all.
+  const noSlots = attempt({ locale: createClientCtx().locale, effect: (fn) => fn() })
+  assert.ok(noSlots instanceof Error, 'apply() without ctx.slots throws')
+  assert.match(noSlots.message, /ctx\.slots/u)
+  // A `slots` that lacks the registration face (a typo'd service, an older host).
+  const halfSlots = attempt({ slots: { inject: () => undefined }, locale: createClientCtx().locale, effect: (fn) => fn() })
+  assert.ok(halfSlots instanceof Error, 'apply() with a slots service that cannot register throws')
+  assert.match(halfSlots.message, /ctx\.slots/u)
+  // No locale service: the label could not be localized, so the panel is not installed either.
+  const noLocale = attempt({ slots: createClientCtx().ctx.slots, effect: (fn) => fn() })
+  assert.ok(noLocale instanceof Error, 'apply() without ctx.locale throws')
+  assert.match(noLocale.message, /ctx\.locale/u)
+  // ... and the throw happens BEFORE anything is declared: a half-registered panel is worse.
+  const client = createClientCtx()
+  const partial = attempt({ slots: client.ctx.slots, locale: { getSnapshot: () => ({ active: 'zh' }) }, effect: client.ctx.effect })
+  assert.ok(partial instanceof Error)
+  assert.deepEqual(client.injections, [], 'nothing was registered before the precondition failed')
+
+  // The usable-service predicates agree with the cases above. `buildModules()` runs when the
+  // factory is first called, so `__DSH_TEAM_CLIENT__` exists only after a boot; its keys are file
+  // basenames, and `index.js` is the client entry. The bundle writes it through `window`.
+  const booted = bootBundle()
+  const moduleTable = booted.bundle.sandbox.window.__DSH_TEAM_CLIENT__
+  const internal = moduleTable?.['index.js']?.__internal
+  assert.ok(internal !== undefined, 'the client entry exposes __internal: ' + Object.keys(moduleTable ?? {}).join(', '))
+  assert.equal(internal.slotsUsable(client.ctx.slots), true)
+  assert.equal(internal.slotsUsable(undefined), false)
+  assert.equal(internal.localeUsable(createClientCtx().locale), true)
+  assert.equal(internal.localeUsable({ bind: () => () => '' }), false, 'register() is part of the contract too')
+})
+
+test('★ 27: the module-level apply() is idempotent on its own (two declarations would be a host error)', { timeout: 5000 }, async () => {
+  // `client.js` has two guards — one in the bundle header, one in `lib/client/index.js` — and the
+  // header's would hide a missing module-level guard from every case above. The module is what the
+  // registry contract belongs to, so drive it directly: `window.__DSH_TEAM_CLIENT__['index.js']` is
+  // the inlined module table the bundle builds (same object the bundle's own `apply` calls).
+  const { bundle, components } = bootBundle()
+  const module = bundle.sandbox.window.__DSH_TEAM_CLIENT__?.['index.js']
+  assert.ok(module !== undefined, 'the inlined client/index.js module is reachable')
+  const client = createClientCtx()
+  const react = createReactStub()
+  const first = module.apply(client.ctx, {
+    h: react.createElement,
+    useState: react.useState,
+    useEffect: react.useEffect,
+    useRef: react.useRef,
+    useCallback: react.useCallback,
+    useMemo: react.useMemo,
+  })
+  const second = module.apply(client.ctx, {
+    h: react.createElement,
+    useState: react.useState,
+    useEffect: react.useEffect,
+    useRef: react.useRef,
+    useCallback: react.useCallback,
+    useMemo: react.useMemo,
+  })
+  assert.deepEqual(client.injectedTwice, [], 'the second module-level apply() injected no second declaration')
+  assert.equal(client.injections.length, 2)
+  assert.equal(client.entriesOf('sidebar.panellist').length, 1)
+  assert.equal(client.entriesOf('main').length, 1)
+  assert.equal(second.Panel, first.Panel, 'and it hands back the components already registered')
+  assert.equal(components.Panel === first.Panel, false, 'a different ctx gets its own pair (the guards are per ctx)')
+})
+
+test('★ 27: a `slots` service that cannot declare is reported, and nothing half-registers', { timeout: 5000 }, async () => {
+  // The strict stub refuses `inject` outside an effect; the product code declares inside one, so a
+  // ctx whose `effect` runs nothing must end with zero registrations  - never a row without a panel.
+  const bundle = loadBundle()
+  const react = createReactStub()
+  const exports = bundle.factory(() => react)
+  const client = createClientCtx()
+  let injections = 0
+  const inertCtx = {
+    locale: client.locale,
+    slots: {
+      inject: () => {
+        injections += 1
+        throw new Error('injected without a live declaration')
+      },
+      register: () => () => {},
+    },
+    // An effect that never executes its callback: the declaration must not appear out of thin air.
+    effect: () => undefined,
+  }
+  exports.apply(inertCtx)
+  assert.equal(injections, 0, 'no slot was declared by a ctx whose effect never ran')
+  assert.deepEqual(client.injections, [])
+})
+
+test('client.js is the generated form of lib/** (build-client.mjs --check agrees)', { timeout: 5000 }, async () => {
+  const { execFileSync } = await import('node:child_process')
+  const check = execFileSync(process.execPath, [fileURLToPath(new URL('scripts/build-client.mjs', ROOT)), '--check'], { encoding: 'utf8' })
+  assert.match(check, /up to date/u)
+})
+
+test('the bundle is plain browser script: no bare `import`/`require`, no Node built-ins', { timeout: 5000 }, async () => {
+  // `client.js` is loaded by the host without a bundler. A bare `import ... from` would be a
+  // network fetch of a relative URL that does not exist (see task-24-report §3).
+  assert.doesNotMatch(bundleSource, /^\s*import\s/mu, 'no static import in client.js')
+  // The only `require` is the host's own React; anything else would be a module this bundle must inline.
+  // (Comments and string literals mention `require('react')` in prose, so look at code lines only.)
+  const codeLines = bundleSource
+    .split('\n')
+    .filter((line) => !/^\s*(\*|\/\/|\/\*)/u.test(line))
+    .join('\n')
+  const requires = [...codeLines.matchAll(/\brequire\('([^']+)'\)/gu)].map((match) => match[1])
+  assert.ok(requires.includes('react'), 'the host module React is required')
+  assert.equal(requires.every((name) => name === 'react'), true, `no dependency is required: ${requires.join(', ')}`)
+  assert.doesNotMatch(bundleSource, /from 'node:/u)
+  // The inlined modules are evaluated through a `new Function` factory, not imported.
+  assert.match(bundleSource, /new Function\('__require', '__exports'/u)
+  // The helpers the panel needs come from globals the bundle itself sets up.
+  assert.match(bundleSource, /__DSH_TEAM_CLIENT__/u)
+  // Every inlined module is present in the installed bundle.
+  for (const id of ['client/data.js', 'client/badges.js', 'client/panel.js', 'client/locales.js', 'client/index.js', 'constants.js']) {
+    assert.equal(bundleSource.includes(`"${id}":`), true, `${id} is inlined`)
+  }
+  // ... and the generator template carries the markers the build writes into.
+  const template = read('scripts/client-header.js')
+  assert.match(template, /^\/\/ @@GENERATED-BEGIN@@$/mu)
+  assert.match(template, /^\/\/ @@GENERATED-END@@$/mu)
+})
+
+// ---------------------------------------------------------------------------
+// WIRING: really mount the panel (fix round 1 / C-1, I-1, I-3, I-4)
+//
+// The first round tested only pure functions, so the whole "apply()" wiring  - which team id the
+// panel asks for, whether it re-subscribes after a remount, whether it reads the language  - was
+// never exercised (the reviewer's C-1 shipped through 945 green tests). These cases drive the real
+// `client.js` factory with the strict ctx above and a scripted host.
+// ---------------------------------------------------------------------------
+
+test("?C-1: mounting the panel picks a team (list-teams) then polls that team's snapshot", { timeout: 5000 }, async () => {
   const teamSnap = snapOf({ team: { id: 't_0000aaaa', name: 'Team', phase: 'running', halted: false } })
   const server = createHostServer([{ id: 't_0000aaaa', name: 'Team' }], teamSnap)
   const mounted = mountPanel(server)
@@ -470,7 +736,7 @@ test("★ C-1: mounting the panel picks a team (list-teams) then polls that team
   assert.equal(mounted.tree().props.className, 'at-panel at-panel--team', 'and renders the team once the snapshot lands')
 })
 
-test('★ C-1: with no team the panel shows the guide, and its button creates one and starts polling it', { timeout: 5000 }, async () => {
+test('?C-1: with no team the panel shows the guide, and its button creates one and starts polling it', { timeout: 5000 }, async () => {
   const teamSnap = snapOf({ team: { id: 't_0000bbbb', name: 'created', phase: 'running', halted: false } })
   const server = createHostServer([], teamSnap)
   const mounted = mountPanel(server)
@@ -486,7 +752,7 @@ test('★ C-1: with no team the panel shows the guide, and its button creates on
   assert.equal(mounted.tree().props.className, 'at-panel at-panel--team')
 })
 
-test('★ I-1: a remount after unmount keeps receiving snapshots (stop() then start() re-subscribes)', { timeout: 5000 }, async () => {
+test('?I-1: a remount after unmount keeps receiving snapshots (stop() then start() re-subscribes)', { timeout: 5000 }, async () => {
   let count = 0
   const server = createHostServer([{ id: 't_0000aaaa', name: 'Team' }], () => {
     count += 1
@@ -502,19 +768,14 @@ test('★ I-1: a remount after unmount keeps receiving snapshots (stop() then st
   assert.ok(count >= 2, 'and it really asked the host again (' + count + ' snapshots)')
 })
 
-test('★ I-3: the language follows ctx.locale.getSnapshot().active; subscribe() passes NO argument', { timeout: 5000 }, async () => {
-  // The host's locale changes to English, then its listeners fire — and the real host calls them
+test('?I-3: the language follows ctx.locale.getSnapshot().active; subscribe() passes NO argument', { timeout: 5000 }, async () => {
+  // The host's locale changes to English, then its listeners fire  - and the real host calls them
   // with `fn()` (no argument). Reading that argument is the old bug: it made every panel fall back
   // to zh forever. Here the language must come from `getSnapshot().active`.
   const server = createHostServer([{ id: 't_0000aaaa', name: 'Team' }], snapOf())
-  const bundle = loadBundle({ fetch: server.fetchImpl })
-  const { ctx, registered } = createHostCtx('zh')
-  const react = createReactStub()
-  let component = null
+  const { client, react } = bootBundle(server, 'zh')
+  const component = client.mainOccupant('agent-team')
   let tree = null
-  const exports = bundle.factory(() => react)
-  exports.apply(ctx)
-  component = registered.find((entry) => entry.descriptor.name === 'main').component
   react.__setRerender(() => {
     tree = react.__render(component)
   })
@@ -523,16 +784,16 @@ test('★ I-3: the language follows ctx.locale.getSnapshot().active; subscribe()
   assert.ok(textsOf(tree).some((text) => Object.values(locales.zh).includes(text)), 'the first frame speaks Chinese')
 
   // The host switches to English: snapshot first, then listeners with no argument.
-  ctx.locale.active = 'en'
-  for (const fn of [...ctx.locale.__listeners()]) fn()
+  client.locale.__set('en')
+  tree = react.__render(component)
   const english = textsOf(tree)
-  // Whichever state the panel is in, the copy is the English dictionary's — that is the point.
+  // Whichever state the panel is in, the copy is the English dictionary's  - that is the point.
   assert.ok(english.some((text) => Object.values(locales.en).includes(text)), 'the panel speaks English after the switch: ' + english.join(' | '))
   assert.ok(!english.some((text) => Object.values(locales.zh).includes(text)), 'nothing Chinese remains: ' + english.join(' | '))
-  react.__unmount()
+  mountedPanels.push({ unmount: () => react.__unmount() })
 })
 
-test("★ I-4: the read-only badge comes from the server (list-teams `writable:false`), not from a made-up ctx field", { timeout: 5000 }, async () => {
+test("?I-4: the read-only badge comes from the server (list-teams `writable:false`), not from a made-up ctx field", { timeout: 5000 }, async () => {
   const server = createHostServer([{ id: 't_0000aaaa', name: 'Team' }], snapOf(), { writable: false })
   const mounted = mountPanel(server)
   await settle()
@@ -540,7 +801,7 @@ test("★ I-4: the read-only badge comes from the server (list-teams `writable:f
 })
 
 // ---------------------------------------------------------------------------
-// Step 1-2: renderAgentCard — three states, correct badge class
+// Step 1-2: renderAgentCard  - three states, correct badge class
 // ---------------------------------------------------------------------------
 
 test('Step 1-2: renderAgentCard badges follow the server-derived badge, for three different states', { timeout: 5000 }, async () => {
@@ -586,7 +847,7 @@ test('Step 1-3: "no team at all" renders the guide instead of a blank (fix r1 / 
   assert.equal(empty.title, locales.zh['empty.title'])
   assert.ok(empty.actions.length >= 1, 'the empty state offers at least one next step')
   assert.equal(empty.actions[0].op, 'create-team')
-  // `teams: null` means "not listed yet" — that is loading, not empty.
+  // `teams: null` means "not listed yet"  - that is loading, not empty.
   const loading = panel.renderPanel({ snap: null, teams: null, locale: 'zh' })
   assert.equal(loading.kind, 'loading')
   assert.equal(loading.title, locales.zh['loading.title'])

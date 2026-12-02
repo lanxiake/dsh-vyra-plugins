@@ -28,10 +28,26 @@ window.__ModuleLoader__.load({
     const entry = modules['client/index.js'] ?? modules['index.js']
     if (typeof entry?.apply !== 'function') throw new Error('agent-team client: client/index.js did not load')
 
+    /**
+     * 宿主对同一条 entry 可能反复 `apply()`（`ClientEntries.create()` 在 `ensureId` 之后每次
+     * `create(options)` 都调一次），而 `entry.apply()` 自己按 ctx 做了幂等 —— 这里不再包一层。
+     * 之前这里多包了一层 `(props) => React.createElement(Panel, props)`：那一层**从不进入 slot
+     * 表**（表里放的是 `entry.apply()` 交出来的组件），它只作为包裹函数被测试挂载，既不是宿主
+     * 契约、也拦不住任何真实回归。现在直接交出去，多一层就多一层失灵的地方。
+     *
+     * @type {WeakMap<object, { Panel: Function, PanelIcon: Function }>}
+     */
+    const applied = new WeakMap()
+
     return {
       inject: ['slots', 'locale'],
       apply(ctx) {
-        const { Panel, PanelIcon } = entry.apply(ctx, {
+        const cached = applied.get(ctx)
+        if (cached !== undefined) return cached
+        // 组件只建**一次**：`entry.apply()` 把同一对 `Panel` / `PanelIcon` 注册进两个 slot，
+        // 并把它们原样返回。这两者都必须是 React 组件本身（不是 `() => h(Panel)`：宿主每帧
+        // 调用它，箭头函数每次都是新类型，整棵子树会被卸载重挂）。
+        const components = entry.apply(ctx, {
           h: React.createElement,
           useState: React.useState,
           useEffect: React.useEffect,
@@ -40,18 +56,8 @@ window.__ModuleLoader__.load({
           useMemo: React.useMemo,
           fetchImpl: typeof window.fetch === 'function' ? window.fetch.bind(window) : undefined,
         })
-        const bind = typeof ctx.locale.bind === 'function' ? ctx.locale.bind('dsh-vyra-agent-team') : (key) => key
-        ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
-          name: 'sidebar.panellist',
-          id: 'agent-team',
-          order: 40,
-          label: () => bind('app.title'),
-        }, PanelIcon))
-        ctx.slots.inject('main', () => ctx.slots.register({
-          name: 'main',
-          key: 'agent-team',
-          label: () => bind('app.title'),
-        }, Panel))
+        applied.set(ctx, components)
+        return components
       },
     }
   },
