@@ -2,7 +2,8 @@ import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import { planInstall, planSwitch } from './plan.mjs'
 import { deriveFromMembers } from './derive.mjs'
-import { isWorkbenchId, recordBundleName } from './config.mjs'
+import { isWorkbenchId, recordBundleName, WHEN_PLATFORMS } from './config.mjs'
+import { WHEN_PLATFORMS as SCHEMA_WHEN_PLATFORMS } from '../../../scripts/workbench-schema.mjs'
 
 const template = {
   id: 'creator',
@@ -82,4 +83,12 @@ test('ids and record bundle names follow the one rule the service also uses', ()
   assert.equal(isWorkbenchId('../evil'), false)
   assert.equal(isWorkbenchId('A'), false)
   assert.equal(recordBundleName('my-writer'), 'dsh-vyra-workbench-my-writer-local')
+})
+
+test('the mirrored platform list still matches the build-time one', () => {
+  // The plugin installs standalone, so `config.mjs` copies the list from
+  // `scripts/workbench-schema.mjs` rather than importing it. This is the one
+  // place the copy is compared: a platform added to the build-time list but not
+  // to the copy would publish templates the market then treats as a typo.
+  assert.deepEqual(WHEN_PLATFORMS, SCHEMA_WHEN_PLATFORMS, 'config.mjs mirrors scripts/workbench-schema.mjs')
 })

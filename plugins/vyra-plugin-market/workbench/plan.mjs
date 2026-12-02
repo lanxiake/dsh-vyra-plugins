@@ -16,10 +16,11 @@ const PLATFORM_SKIP = 'platform-skip'
 /** A member name the index does not carry, so there is nothing to install. */
 const NOT_IN_INDEX = 'not-in-index'
 
-/** Whether the Host allows the bundle to be disabled (`readOnlyReason` absent). */
-const MANAGEMENT_REQUIRED = 'management-required'
 /** A member is enabled unless the template says otherwise. */
 const isOptional = (member) => member.required !== true
+
+/** Whether the Host allows the bundle to be disabled (`readOnlyReason` absent). */
+const MANAGEMENT_REQUIRED = 'management-required'
 
 /**
  * Whether a member's `when.platforms` matches the platform running the market.

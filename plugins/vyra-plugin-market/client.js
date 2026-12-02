@@ -44,7 +44,8 @@
   const API_PREFIX = '/vyra-workbench/api'
 
   // Mirrors `scripts/workbench-schema.mjs`, which a standalone install cannot
-  // import. `workbench.test.mjs` holds both copies to the same list.
+  // import. `workbench.test.mjs` compares this copy with that module, and
+  // `test.mjs` compares this copy with `workbench/config.mjs`.
   const WHEN_PLATFORMS = [
     'win32',
     'darwin',
@@ -4980,6 +4981,10 @@ window.__ModuleLoader__.load({
         parseRepoRef, specPath, buildBundleIndex, alignUpdateSpec, gitSpecParts, AGENT_HINTS, QUEUE_AUTO_OPEN, ZH, EN,
         searchTerms, hasCjk, descriptionSource, dshSoScore, compareVersions, parseVersion,
         planInstall, planSwitch, deriveFromMembers, isWorkbenchId, recordBundleName,
+        // Not read by this file's components yet: Tasks 8–9 (shelf, plan view, import)
+        // check records against WORKBENCH_SCHEMA and call `fetch(API_PREFIX + …)`, and
+        // SERVICE_PACKAGE is how they tell "service not installed"; WHEN_PLATFORMS is
+        // re-exported so the UI filters on the same list the validator accepts.
         WORKBENCH_SCHEMA, SERVICE_PACKAGE, API_PREFIX, WHEN_PLATFORMS,
       },
       inject: ['slots', 'locale', 'remote', 'remote.pluginMarket', 'remote.pluginManager'],

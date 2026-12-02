@@ -4,8 +4,9 @@
  *
  * The plugin installs standalone, so nothing here is imported from the repo's
  * own `scripts/` directory — `WHEN_PLATFORMS` is mirrored from
- * `scripts/workbench-schema.mjs` instead, and `workbench.test.mjs` holds the
- * two copies to the same list.
+ * `scripts/workbench-schema.mjs` instead, and `workbench.test.mjs` imports that
+ * module from its relative path and asserts the two lists are equal, so the
+ * copy cannot drift unnoticed.
  *
  * `client.js` cannot import this file (the Host evaluates the bundle as a
  * string, so a relative import has no reliable URL). Its factory reads the
