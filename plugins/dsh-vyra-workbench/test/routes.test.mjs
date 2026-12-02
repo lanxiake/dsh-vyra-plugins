@@ -93,27 +93,50 @@ const snapshotCount = (id) => {
 }
 const readState = () => JSON.parse(readFileSync(join(root, 'state.json'), 'utf8'))
 
-/** A PUT over a raw socket, so the status line and body are readable even after the close. */
-function rawPut(body) {
+/**
+ * A PUT over a raw socket, so the status line and body are readable even when
+ * the server cuts the connection.
+ * @param body - the payload.
+ * @param options.chunked - send it with `Transfer-Encoding: chunked` and no
+ *   `Content-Length`, which is the streaming shape of the same over-cap upload.
+ * @param options.declaredLength - claim this length and send nothing, to prove
+ *   the header alone is refused (no allocation is ever attempted).
+ */
+function rawPut(body, { chunked = false, declaredLength } = {}) {
   return new Promise((resolve) => {
     const port = server.address().port
     const socket = connect(port, '127.0.0.1', () => {
-      socket.write([
+      const head = [
         `PUT ${PREFIX}/workbenches/w1 HTTP/1.1`,
         `Host: 127.0.0.1:${port}`,
         `Origin: http://127.0.0.1:${port}`,
         'Content-Type: application/json',
-        `Content-Length: ${Buffer.byteLength(body)}`,
+        chunked ? 'Transfer-Encoding: chunked' : `Content-Length: ${declaredLength ?? Buffer.byteLength(body)}`,
         'Connection: close',
         '',
-        body,
-      ].join('\r\n'))
+        '',
+      ].join('\r\n')
+      socket.write(head)
+      if (declaredLength !== undefined) {
+        // Deliberately no body: the refusal must come from the header.
+      } else if (chunked) {
+        // One chunk past the cap is enough: the server must refuse at the byte
+        // that crosses it and never wait for the rest.
+        socket.write(`${Buffer.byteLength(body).toString(16)}\r\n${body}\r\n0\r\n\r\n`)
+      } else {
+        socket.write(body)
+      }
     })
     let seen = ''
     socket.on('data', (chunk) => { seen += chunk.toString('utf8') })
-    socket.on('close', () => {
-      const split = seen.indexOf('\r\n\r\n')
-      resolve({ status: split === -1 ? seen : seen.slice(0, split), body: split === -1 ? '' : seen.slice(split + 4) })
+    // A cut connection ends the socket without draining its pending writes into
+    // `data` handlers in the same tick, so the answer is collected on a short
+    // timer after the socket closes rather than when the close event fires.
+    socket.once('close', () => {
+      setTimeout(() => {
+        const split = seen.indexOf('\r\n\r\n')
+        resolve({ status: split === -1 ? seen : seen.slice(0, split), body: split === -1 ? '' : seen.slice(split + 4) })
+      }, 25)
     })
     socket.on('error', () => {})
   })
@@ -137,13 +160,22 @@ test('PUT stores the workbench, writes it to disk and takes a snapshot', async (
 
 // 2
 test('a write without a same-origin Origin is refused and touches nothing', async () => {
-  const missing = await request('PUT', '/workbenches/w1', { body: workbench('w1'), origin: false })
-  assert.equal(missing.status, 403)
-  assert.deepEqual(await missing.json(), { error: { code: 'forbidden', message: 'request refused by the workbench fence' } })
+  // Every write method is checked, not only PUT: the fence lives in one place,
+  // and a route added later must not be able to forget it.
+  for (const method of ['PUT', 'POST', 'DELETE', 'PATCH']) {
+    const response = await request(method, '/workbenches/w1', { body: workbench('w1'), origin: false })
+    assert.equal(response.status, 403, `${method} without Origin is forbidden`)
+    assert.equal((await response.json()).error.code, 'forbidden')
+  }
 
   const foreign = await request('PUT', '/workbenches/w1', { body: workbench('w1'), origin: 'https://evil.example' })
   assert.equal(foreign.status, 403)
   assert.equal((await foreign.json()).error.code, 'forbidden')
+
+  // Same host, different port is a different origin, and is refused.
+  const host = base.slice(0, -PREFIX.length).replace(/:\d+$/u, '')
+  const portMismatch = await request('PUT', '/workbenches/w1', { body: workbench('w1'), origin: `${host}:9` })
+  assert.equal(portMismatch.status, 403, 'a same-host, different-port Origin is refused')
 
   assert.equal(existsSync(join(root, 'workbenches')), false, 'no directory was created')
   // The fence runs before the body is read, so even a write by another method
@@ -177,12 +209,23 @@ test('a body over 256 KiB is refused with 413', async () => {
   const body = JSON.stringify(workbench('w1', { members }))
   assert.ok(Buffer.byteLength(body) > 300 * 1024, 'the fixture is over 300 KiB')
 
-  // The cap is proven on a connection that reads bytes: `fetch` rejects once the
-  // server closes the connection, because it keeps draining the upload — so the
-  // 413 is read off a raw socket, exactly as the server wrote it.
-  const answer = await rawPut(body)
-  assert.match(answer.status, /^HTTP\/1\.1 413/u, 'the status line says 413')
-  assert.match(answer.body, /"code":"too-large"/u, 'the body names the reason')
+  // The client reads bytes: `fetch` rejects when a connection is cut, so the
+  // status the server wrote is read off a raw socket.
+  const declared = await rawPut(body)
+  assert.match(declared.status, /^HTTP\/1\.1 413/u, 'a declared over-cap length is 413')
+  assert.match(declared.body, /"code":"too-large"/u, 'and the body names the reason')
+
+  // A length of this size must be refused from the header alone. Had the body
+  // been read first, `Buffer.concat` would have been asked for 1 TiB.
+  const huge = await rawPut('x', { declaredLength: 1024 ** 4 })
+  assert.match(huge.status, /^HTTP\/1\.1 413/u, 'a 1 TiB claim is refused before any read')
+
+  // The same upload with no declared length: the streaming counter refuses it.
+  const chunked = await rawPut(body, { chunked: true })
+  assert.match(chunked.status, /^HTTP\/1\.1 413/u, 'a chunked over-cap body is 413')
+  assert.match(chunked.body, /"code":"too-large"/u)
+
+  assert.equal(existsSync(join(root, 'workbenches')), false, 'nothing was written')
 })
 
 // 5
@@ -344,11 +387,17 @@ test('an unknown path or an unlisted method is 404', async () => {
 // 13
 test('every answer is JSON and uncached', async () => {
   await put('w1')
+  // Reads without an origin, then real same-origin writes — so the headers are
+  // checked on answers that actually write, not on a 403 the fence produced.
+  const write = await request('PUT', '/workbenches/w1', { body: workbench('w1', { dirty: true }) })
+  assert.equal(write.status, 200, 'the write went through')
+  assert.equal(JSON.parse(readFileSync(defineFile('w1'), 'utf8')).dirty, true, 'and landed on disk')
   for (const response of [
     await request('GET', '/state', { origin: false }),
     await request('GET', '/workbenches', { origin: false }),
     await request('GET', '/workbenches/nope', { origin: false }),
-    await request('PUT', '/workbenches/w1', { body: workbench('w1'), origin: false }),
+    write,
+    await request('POST', '/apply', { body: { active: 'w1' } }),
   ]) {
     assert.equal(response.headers.get('content-type'), 'application/json; charset=utf-8')
     assert.equal(response.headers.get('cache-control'), 'no-store')

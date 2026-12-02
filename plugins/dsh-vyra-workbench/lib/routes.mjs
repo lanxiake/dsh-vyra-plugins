@@ -68,9 +68,23 @@ const CODES = {
  * message meant for a human.
  * @param code - one of {@link CODES}.
  * @param message - what went wrong, in words the user can act on.
+ * @param extra - further fields that belong inside `error` (never beside it).
  */
-function failure(code, message) {
-  return { error: { code, message } }
+function failure(code, message, extra = {}) {
+  return { error: { code, message, ...extra } }
+}
+
+/**
+ * A refusal that names every problem at once.
+ *
+ * The list goes *inside* `error` as `details`: a response carrying `errors` or
+ * `workbenches` beside `error` would be two shapes at once, and a client that
+ * reads `error` alone would miss what it must fix.
+ * @param code - one of {@link CODES}.
+ * @param details - one string per problem found.
+ */
+function failureWithDetails(code, details) {
+  return failure(code, details.join('; '), { details })
 }
 
 /** Write one JSON answer, uncached, always in the same encoding. */
@@ -88,61 +102,71 @@ function sendJson(res, status, body, extraHeaders = {}) {
 /**
  * Refuse an oversized body, and stop the upload.
  *
- * A body that declared its length (`Content-Length`) has already been sent
- * whole by the time the header is read, so the `413` goes back as a plain,
- * complete response and the connection closes normally afterwards. A body that
- * did not declare one is still streaming: the `413` is written and the stream is
- * cut, so the rest of it is never buffered.
+ * The `413` goes back as a complete response. Nothing of the body is kept: the
+ * request is put into flowing mode so an upload still in flight is read and
+ * discarded at arrival speed instead of held, and the connection then closes —
+ * a caller that keeps pushing learns the connection is gone, while one that had
+ * already finished sending simply reads the answer.
  * @param req - the incoming request.
  * @param res - the response to answer with `413`.
- * @param streaming - whether bytes are still arriving (no `Content-Length`)
  */
-function refuseTooLarge(req, res, streaming) {
-  sendJson(res, 413, failure(CODES.tooLarge, `request body over ${BODY_LIMIT} bytes`), {
-    connection: 'close',
-    ...(streaming ? {} : {}),
-  })
-  if (streaming) req.destroy()
+function refuseTooLarge(req, res) {
+  sendJson(res, 413, failure(CODES.tooLarge, `request body over ${BODY_LIMIT} bytes`), { connection: 'close' })
+  req.resume()
 }
 
 /**
  * Read the request body as text, refusing anything over {@link BODY_LIMIT}.
  *
- * The cap is a running total of arriving chunks, not a check on the finished
- * body: a declared length past the limit is refused before a byte is read, and
- * a streamed body is refused at the chunk that crosses the limit. A body that
- * ends before its declared length is a `bad-request`, not a truncated document
- * handed on to the validator.
+ * The cap runs in two places and they answer different attacks. A **declared**
+ * length past the limit is refused before a byte is read: `Buffer.concat` sizes
+ * its result from `body.length`, so a caller claiming 5 TiB would otherwise get
+ * that allocation attempted before any check. A body with **no** declared length
+ * (chunked) is counted as it arrives and refused at the chunk that crosses the
+ * limit. Neither path ever holds more than one chunk past the cap.
+ *
+ * An upload the caller abandons (`aborted`, or a close before the declared
+ * length arrived) is an ordinary `bad-request`: the caller went away, which is
+ * not a server fault and must not become a 500 or a log entry.
+ *
  * @param req - the incoming request.
  * @param res - answered with `413` when the body is too large.
- * @returns `{ ok: true, text }`, `{ ok: false, answered: true }` when `413` was
- *   sent, or `{ ok: false, incomplete: true }` when the upload ended early.
+ * @returns `{ ok: true, text }`, `{ ok: false, answered: true }` when the `413` is
+ *   already written, or `{ ok: false, incomplete: true }` when the upload ended early.
  */
 async function readBody(req, res) {
-  const declared = Number(req.headers['content-length'])
-  if (Number.isFinite(declared) && declared > BODY_LIMIT) {
-    refuseTooLarge(req, res, false)
+  const header = req.headers['content-length']
+  const declared = typeof header === 'string' && /^\d+$/u.test(header) ? Number(header) : undefined
+  if (declared !== undefined && declared > BODY_LIMIT) {
+    refuseTooLarge(req, res)
     return { ok: false, answered: true }
   }
 
+  // Sized from the (already checked) declared length, so the joined buffer is
+  // allocated at most once; a chunked body grows from an empty list.
   const chunks = []
   let total = 0
-  let tooLarge = false
-  for await (const chunk of req) {
-    total += chunk.length
-    if (total > BODY_LIMIT) {
-      tooLarge = true
-      break
+  try {
+    for await (const chunk of req) {
+      total += chunk.length
+      if (total > BODY_LIMIT) {
+        refuseTooLarge(req, res)
+        return { ok: false, answered: true }
+      }
+      chunks.push(chunk)
     }
-    chunks.push(chunk)
+  } catch {
+    // A destroyed or aborted request stream throws out of the iteration; the
+    // caller left, so this is reported as a bad request and nothing is logged.
+    return { ok: false, incomplete: true }
   }
-  if (tooLarge) {
-    refuseTooLarge(req, res, true)
-    return { ok: false, answered: true }
-  }
-  if (Number.isFinite(declared) && total < declared) return { ok: false, incomplete: true }
-  return { ok: true, text: Buffer.concat(chunks).toString('utf8') }
+  if (req.destroyed && !req.readableEnded) return { ok: false, incomplete: true }
+  if (declared !== undefined && total < declared) return { ok: false, incomplete: true }
+
+  const text = chunks.length === 0 ? '' : Buffer.concat(chunks, total).toString('utf8')
+  return { ok: true, text }
 }
+
 
 /**
  * Parse a JSON body.
@@ -299,9 +323,7 @@ export function createRoutes({ root, templates, now, log, bindHost } = {}) {
       return [400, failure(CODES.badRequest, `body id ${JSON.stringify(body.id)} does not match the path id "${id}"`)]
     }
     const written = store.write(body)
-    if (!written.ok) {
-      return [400, { error: { code: CODES.badRequest, message: written.errors.join('; ') }, errors: written.errors }]
-    }
+    if (!written.ok) return [400, failureWithDetails(CODES.badRequest, written.errors)]
     return [200, { ok: true, workbench: written.workbench, stripped: written.stripped }]
   }
 
@@ -330,7 +352,16 @@ export function createRoutes({ root, templates, now, log, bindHost } = {}) {
         continue
       }
       const wanted = entry.id
+      // A colliding id is renamed only when it *is* an id; a body whose id is
+      // malformed is left for `store.write` to refuse, with its own reason.
       const id = isWorkbenchId(wanted) && taken.has(wanted) ? freeId(wanted, taken) : wanted
+      // The suffix is chosen against `taken`, but the store is the one that
+      // decides where a file goes: if it still lands on an id in use, the entry
+      // is refused here rather than overwriting somebody else's document.
+      if (id !== wanted && taken.has(id)) {
+        errors.push(`import: no free id for ${JSON.stringify(wanted)}`)
+        continue
+      }
       const written = store.write({ ...entry, id })
       stripped.push(...written.stripped)
       if (!written.ok) {
@@ -344,14 +375,14 @@ export function createRoutes({ root, templates, now, log, bindHost } = {}) {
     // a batch of five must not lose the other four, and the caller is told both
     // what landed and what did not.
     if (stored.length === 0) {
-      return [400, { error: { code: CODES.badRequest, message: errors.join('; ') }, workbenches: [], stripped, errors }]
+      return [400, { ...failureWithDetails(CODES.badRequest, errors), stripped }]
     }
-    return [200, {
-      ok: errors.length === 0,
-      workbenches: stored,
-      stripped,
-      ...(errors.length === 0 ? {} : { errors }),
-    }]
+    // A partial import answers 200 — four of five landed — and names the one
+    // that did not inside a `warning`, so the answer keeps the documented shape:
+    // success fields at the top, and any refusal only ever inside `error`.
+    return errors.length === 0
+      ? [200, { ok: true, workbenches: stored, stripped }]
+      : [200, { ok: true, warning: { code: CODES.badRequest, message: errors.join('; '), details: errors }, workbenches: stored, stripped }]
   }
 
   function apply(body) {
@@ -372,9 +403,7 @@ export function createRoutes({ root, templates, now, log, bindHost } = {}) {
       return [400, failure(CODES.badRequest, `id: ${JSON.stringify(wanted)} is not a workbench id`)]
     }
     const undone = store.undo(wanted)
-    if (!undone.ok) {
-      return [400, { error: { code: CODES.badRequest, message: undone.errors.join('; ') }, errors: undone.errors }]
-    }
+    if (!undone.ok) return [400, failureWithDetails(CODES.badRequest, undone.errors)]
     // The definition just restored, so a caller can redraw without a second request.
     return [200, { ok: true, id: undone.id, workbench: store.read(undone.id) ?? null, snapshot: undone.snapshot }]
   }
@@ -435,7 +464,12 @@ export function createRoutes({ root, templates, now, log, bindHost } = {}) {
    */
   function route(method, path) {
     const fixed = ROUTES.get(`${method} ${path}`)
-    if (fixed !== undefined) return { handler: (body) => implement(fixed, body) }
+    if (fixed !== undefined) {
+      // Which of the fixed routes take a body. The other two are reads with no
+      // input at all, so a body sent to them is refused rather than ignored.
+      const bodyless = fixed === 'state' || fixed === 'listWorkbenches' || fixed === 'templates'
+      return { name: fixed, handler: (body) => implement(fixed, body), bodyless }
+    }
 
     if (!path.startsWith('/workbenches/')) return undefined
     const segment = path.slice('/workbenches/'.length)
@@ -475,6 +509,19 @@ export function createRoutes({ root, templates, now, log, bindHost } = {}) {
       if (!read.ok) {
         if (read.incomplete) return sendJson(res, 400, failure(CODES.badRequest, 'body ended before it was complete'))
         return undefined
+      }
+      // One rule for every route, enforced after the cap: a body is only read
+      // where the route has one. `GET` must not carry one at all, and the `POST`
+      // routes that take none refuse one rather than ignoring it — a caller
+      // sending a body to `/templates` has misunderstood the route, and saying
+      // so is kinder than a silent `200`.
+      if (read.text.trim() !== '') {
+        if (method === 'GET') {
+          return sendJson(res, 400, failure(CODES.badRequest, 'a GET must not carry a body'))
+        }
+        if (matched.bodyless === true) {
+          return sendJson(res, 400, failure(CODES.badRequest, `${matched.name} takes no body`))
+        }
       }
       const parsed = parseJson(read.text)
       if (!parsed.ok) return sendJson(res, 400, failure(CODES.badRequest, parsed.message))
