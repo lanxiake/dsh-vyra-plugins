@@ -39,7 +39,7 @@
  * the rev derived from `client.js` bytes the way `artifactRevision()` derives it.
  */
 import { createHash } from 'node:crypto'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, writeSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -440,8 +440,11 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const result = await runClientLoaderProbe()
   // Exit code 1 when the entry did not activate, so this is usable as a check, not just a dump.
   const active = result.fiberState === 2 && result.failures.length === 0
-  console.log('=== entry ===')
-  console.log(JSON.stringify({
+  // The probe replaces the global `console` while it runs (it must capture what a bundle prints),
+  // so the report goes through the real stdout handle rather than whatever is installed now.
+  const out = (line) => writeSync(1, line + '\n')
+  out('=== entry ===')
+  out(JSON.stringify({
     rev: result.rev,
     decl: result.decl,
     fiberState: result.fiberState,
@@ -449,12 +452,12 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     applyReturn: result.applyReturn,
     appliedModuleTable: result.appliedModuleTable,
   }, null, 2))
-  console.log('=== failures (the loader\'s own array) ===')
-  console.log(JSON.stringify(result.failures, null, 2))
-  console.log('=== console, in order ===')
-  for (const [level, line] of result.consoleLines) console.log(`[${level}] ${line}`)
-  console.log('=== page trace ===')
-  for (const line of result.trace) console.log(`  ${line}`)
-  console.log(active ? '\nRESULT: dsh-vyra-agent-team ACTIVATED (fiber state 2 = ACTIVE)' : '\nRESULT: dsh-vyra-agent-team did NOT activate')
+  out('=== failures (the loader\'s own array) ===')
+  out(JSON.stringify(result.failures, null, 2))
+  out('=== console, in order ===')
+  for (const [level, line] of result.consoleLines) out(`[${level}] ${line}`)
+  out('=== page trace ===')
+  for (const line of result.trace) out(`  ${line}`)
+  out(active ? '\nRESULT: dsh-vyra-agent-team ACTIVATED (fiber state 2 = ACTIVE)' : '\nRESULT: dsh-vyra-agent-team did NOT activate')
   process.exitCode = active ? 0 : 1
 }
