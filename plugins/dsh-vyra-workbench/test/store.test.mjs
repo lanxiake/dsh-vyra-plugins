@@ -134,6 +134,30 @@ test('innocent keys are not mistaken for credentials', () => {
   assert.deepEqual(Object.keys(result.value).sort(), Object.keys(innocent).sort())
 })
 
+// A member carries where it came from (spec §6.2 GC rule 1: `source = template |
+// user`), and Task 9's import path writes it. Validating a member with one must
+// not throw: an import is exactly where an unexpected field shows up.
+test('a member carrying a provenance source validates and keeps it', () => {
+  const result = validateUserWorkbench({ ...wb, members: [{ name: 'a', source: 'agent' }, { name: 'b', source: 'template' }] })
+  assert.equal(result.ok, true)
+  assert.deepEqual(result.value.members.map((m) => [m.name, m.source]), [['a', 'agent'], ['b', 'template']])
+  assert.equal(store.write({ ...wb, members: [{ name: 'a', source: 'agent' }] }).ok, true)
+  assert.deepEqual(store.read('w1').members, [{ name: 'a', required: false, enabled: true, role: 'member', source: 'agent' }])
+})
+
+// Decision: an unknown provenance is a problem, not a value to guess at. The
+// GC rule in spec §6.2 uninstalls only members recorded as `template` or `user`,
+// so a member whose source this version cannot read is refused with a message
+// naming the allowed values — guessing `user` could uninstall a plugin the
+// template brought in.
+test('an unknown member source is refused with the allowed values', () => {
+  const result = validateUserWorkbench({ ...wb, members: [{ name: 'a', source: 'somewhere' }] })
+  assert.equal(result.ok, false)
+  assert.deepEqual(result.errors, ['members[0].source: unknown source "somewhere" (template | user | agent | import)'])
+  const notText = validateUserWorkbench({ ...wb, members: [{ name: 'a', source: 7 }] })
+  assert.deepEqual(notText.errors, ['members[0].source: must be a string'])
+})
+
 test('an imported document drops unknown keys and reports credentials', () => {
   const result = validateUserWorkbench({
     schema: 'vyra.workbench/1', id: 'w2', title: { zh: 'x' }, members: [{ name: 'a' }],

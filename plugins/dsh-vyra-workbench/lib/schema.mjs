@@ -124,6 +124,15 @@ const EDITORS = new Set(['user', 'agent', 'template-sync'])
 
 const MEMBER_ROLES = new Set(['workbench', 'domain', 'tool', 'member'])
 
+/**
+ * Where a member came from (spec §5.2 `members[]` "多了 addedAt / source",
+ * §6.2 GC rule 1). `template` and `user` are the two the spec's GC rule reasons
+ * about; `agent` is a member an Agent added, `import` one an imported document
+ * brought in. Nothing assigns a default: a member written before the field
+ * existed simply has none, and the reader treats a missing value as "unknown".
+ */
+const MEMBER_SOURCES = new Set(['template', 'user', 'agent', 'import'])
+
 const MAX_MEMBERS = 40
 const MAX_TITLE = 200
 const MAX_DESCRIPTION = 200
@@ -301,8 +310,15 @@ function readMember(value, path, errors) {
   if (addedAt !== undefined && (!isText(addedAt) || Number.isNaN(Date.parse(addedAt)))) {
     errors.push(`${path}.addedAt: must be an ISO 8601 timestamp`)
   }
-  if (value.source !== undefined && !isText(value.source)) {
+  // Where the member came from. Spec §6.2's GC rule uninstalls only members
+  // recorded as `template` or `user`, so an unreadable value is refused rather
+  // than defaulted: guessing `user` could uninstall a plugin the template
+  // brought in.
+  const source = value.source
+  if (source !== undefined && !isText(source)) {
     errors.push(`${path}.source: must be a string`)
+  } else if (source !== undefined && !MEMBER_SOURCES.has(source)) {
+    errors.push(`${path}.source: unknown source ${JSON.stringify(source)} (${[...MEMBER_SOURCES].join(' | ')})`)
   }
   const when = value.when !== undefined && isRecord(value.when) && Array.isArray(value.when.platforms)
     ? { platforms: [...value.when.platforms] }
@@ -315,7 +331,7 @@ function readMember(value, path, errors) {
     role: value.role ?? 'member',
     ...(when === undefined ? {} : { when }),
     ...(addedAt === undefined ? {} : { addedAt }),
-    ...(value.source === undefined ? {} : { source }),
+    ...(source === undefined ? {} : { source }),
   }
 }
 
