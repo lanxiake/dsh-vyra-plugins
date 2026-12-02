@@ -215,16 +215,30 @@ DSH_PROBE=1 node --test --test-force-exit test/e2e-p0.mjs
 
 `npm run test:all` = 先 `npm test` 再 `test:e2e`。
 
-> ✅ `test:e2e` 现在 **7/7 全绿**（含 `t02` 的 A-1 闭环）。以前这里写着"`t02` 是红的、`test:e2e`
-> 会以非 0 退出"——那是 `db7700a` 之前的事实，已不成立。
+> ✅ `test:e2e` 现在 **7/7 全绿**（含 `t02` 的 A-1 闭环；`t06` 断言的临时 profile 契约见下）。
+> 以前这里写着"`t02` 是红的、`test:e2e` 会以非 0 退出"——那是 `db7700a` 之前的事实，已不成立。
 
 它会：
-1. 把一个临时目录设成 `DSH_HOME`（**绝不读写 `~/.dsh`**）。**删除是尽力而为**：`t06` 会先
-   `dispose` 所有挂过的 Host 再删，`process.on('exit')` 再试一次。**在 Windows 上它可能删不掉**
-   —— SQLite 的句柄在进程真正退出前一直开着，目录就 busy（`EPERM`）。这时会在系统临时目录里
-   留下一个 `dsh-e2e-p0-*`（**惰性临时数据，不含用户 `~/.dsh` 的任何内容**）。要复现/清理：
-   `Get-ChildItem $env:TEMP -Directory -Filter 'dsh-e2e-p0-*' | Remove-Item -Recurse -Force`
-   （确认没有 e2e 正在跑）。以前这里写的是"跑完删除"，那是承诺，不是事实；
+1. 把**一个固定目录** `%TEMP%/dsh-agent-team-e2e` 设成 `DSH_HOME`（**绝不读写 `~/.dsh`**）。
+
+   **为什么是"固定复用"而不是"每次新建、跑完删除"**（Task 26 A-3 的实测结论，不是取舍）：
+
+   - 真宿主上 **`host.dispose()` 不跑插件的 `ctx.effect` disposer**（探针实测：dispose 之后
+     `rt.db()` 仍返回那个账本）。这是**宿主行为**，不是插件的 bug；
+   - 一个开着句柄的 SQLite 文件在 Windows 上让它的目录删不掉（`EPERM`）。旧版本每次
+     `mkdtemp` 一个新目录、再承诺"跑完删除"，结果**每跑一次就留下一个** `dsh-e2e-p0-*`
+     （实测累计 31 个 / 20 MB）。那条承诺要求测试做到宿主不让我们做的事。
+
+   现在的契约是**能证明的三条**（`t06` 逐条断言）：
+   1. profile 是**一个固定目录** —— 泄漏上界 1 个，与跑多少次无关；
+   2. 每次开跑先清空**内容**（删不掉的记下来照常使用），上一轮的名册/账本在本次运行里
+     **不存在**（`t06` 用"上一轮的团队 id 在本轮里查不到"证明）；
+   3. 插件侧的兜底链**可证地跑过**：`rt.dispose()`（与 disposer 同一个函数）+ 进程级台账 +
+     `process.on('exit')`；计数在 `__ledgerFallbackStats()` 里，`t06` 断言它真的涨了。
+
+   **不要用"再加重试"去让目录消失**：对着一个进程仍握着的句柄重试，实测每次都失败。
+   要清理就删这一个目录（确认没有 e2e 正在跑）：
+   `Remove-Item -Recurse -Force (Join-Path $env:TEMP 'dsh-agent-team-e2e')`；
 2. 从已安装的 DSH 里取出宿主包，起一个真 Host，用**真的 `apply()`** 装插件；
 3. 建团队 → 派活 → 用脚本化的"假模型"扮演成员 → 走真会话、真工具、真路由；
 4. 每个断言输出一行 `[tNN] {...}` 的 JSON，失败时把真实输出贴进错误信息。

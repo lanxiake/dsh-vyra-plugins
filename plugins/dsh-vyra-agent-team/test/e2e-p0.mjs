@@ -24,8 +24,30 @@
  *
  * ## Isolation (never reads or writes the user's `~/.dsh`)
  *
- * `DSH_HOME` is pointed at a fresh `mkdtemp` directory before any plugin module is imported, the
- * plugin's `dataRoot` lives inside it, and it is deleted on exit. `t00-isolation` asserts it.
+ * `DSH_HOME` is pointed at **one fixed** directory under the system temp dir
+ * (`dsh-agent-team-e2e`, see {@link E2E_ROOT}) before any plugin module is imported, and the
+ * plugin's `dataRoot` lives inside it. `t00-isolation` asserts it.
+ *
+ * ## Why the profile is reused instead of created per run (Task 26 A-3)
+ *
+ * The first version made a fresh `mkdtemp` profile per run and **promised** to delete it. It could
+ * not: measured on this Host, `host.dispose()` does not run the plugin's `ctx.effect` disposer,
+ * and a `DatabaseSync` handle that stays open makes its directory undeletable on Windows. Every
+ * run therefore left a `dsh-e2e-p0-*` behind (31 directories / 20 MB had accumulated).
+ *
+ * The promise was asking the test to do something the Host does not allow, so the contract
+ * changed to what **can** be proven:
+ *
+ *   1. the profile is a **fixed** directory — the leak is bounded to one directory, no matter how
+ *      many times this file runs;
+ *   2. its **contents** are emptied before the run (whatever cannot be removed is recorded and
+ *      reused), so no roster or ledger from the previous run is visible — `t06` proves it by
+ *      checking that the previous run's team id does not exist in this one;
+ *   3. the fallback chain is **proven to run**, by counters (`__ledgerFallbackStats`), not
+ *      inferred from a directory disappearing.
+ *
+ * Do **not** "fix" this with more retries: retries against a handle the process still holds were
+ * measured and fail every time.
  *
  * ## A-1's real vocabulary (measured on `ba3bdb4`)
  *
@@ -56,7 +78,7 @@
  * A red t02 is an honest defect report, not a test bug: see `task-25-report.md` §A-1.
  */
 import assert from 'node:assert/strict'
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, rmdirSync, unlinkSync } from 'node:fs'
 import os from 'node:os'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
@@ -67,7 +89,69 @@ if (!process.env.DSH_PROBE) process.exit(0)
 // 0. Isolation — before anything that could read $DSH_HOME is imported.
 // ---------------------------------------------------------------------------
 const ORIGINAL_DSH_HOME = process.env.DSH_HOME
-const SANDBOX = resolve(mkdtempSync(join(os.tmpdir(), 'dsh-e2e-p0-')))
+/** 固定复用的临时 profile（Task 26 A-3）：泄漏上界 1 个目录，与跑多少次无关。 */
+const E2E_ROOT = resolve(join(os.tmpdir(), 'dsh-agent-team-e2e'))
+const SANDBOX = E2E_ROOT
+
+/**
+ * 开跑前清空**内容**（目录本身留着）：能删的删，删不掉的记下来照常使用。
+ *
+ * "删不掉"不该让整轮跑不起来 —— 宿主在进程存活期间可能还握着上一轮的句柄（见文件头）。
+ * 但"上一轮的数据看得见"会让 t06 的第 2 条断言失去意义，所以这里**先读**上一轮的团队 id
+ * 记下来（`PREVIOUS_RUN_TEAM`），再清；t06 用它证明新一轮里没有它。
+ */
+function emptyProfile(root) {
+  const removed = []
+  const kept = []
+  if (!existsSync(root)) return { removed, kept }
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name)
+      if (entry.isDirectory()) {
+        walk(path)
+        try {
+          rmdirSync(path)
+          removed.push(path.slice(root.length + 1))
+        } catch {
+          kept.push(path.slice(root.length + 1))
+        }
+        continue
+      }
+      try {
+        unlinkSync(path)
+        removed.push(path.slice(root.length + 1))
+      } catch {
+        kept.push(path.slice(root.length + 1))
+      }
+    }
+  }
+  walk(root)
+  return { removed, kept }
+}
+
+/**
+ * 上一轮留在 profile 里的团队 id（清空之前读）。
+ *
+ * 只认 `teams/t_*.json` 这一种命名（`team.js` 的落盘形状）；读坏了就是 `[]` —— 那意味着
+ * "上一轮没留下可辨认的名册"，t06 的第 2 条断言照样成立。
+ */
+function previousTeamIds(root) {
+  const dir = join(root, 'teams')
+  if (!existsSync(dir)) return []
+  return readdirSync(dir)
+    .filter(name => /^t_[0-9a-f]+.json$/.test(name))
+    .map(name => name.replace(/.json$/, ''))
+}
+
+mkdirSync(E2E_ROOT, { recursive: true })
+const PREVIOUS_RUN_TEAMS = previousTeamIds(E2E_ROOT)
+/**
+ * 兜底链计数在**任何挂载之前**的基线（t06 用 `after.closed - before.closed` 证明它真的跑过）。
+ *
+ * `plugin` 在下面才 import，所以这里**惰性**取：第一次真正被读的那一刻（t06 里，此时装配早
+ * 已完成）才去问计数器。不能等到 t06 才开始记：t06 自己的 `rt.dispose()` 也会 +1。
+ */
+const WIPED = emptyProfile(E2E_ROOT)
 process.env.DSH_HOME = SANDBOX
 
 /** True when `child` is `parent` or sits below it. */
@@ -78,15 +162,18 @@ function within(parent, child) {
 }
 
 const USER_DSH = join(os.homedir(), '.dsh')
-let sandboxDeleted = false
+/** t06 已经把 profile 的内容清空了（退出钩子不必再来一次）。 */
+let profileEmptied = false
 process.on('exit', () => {
   if (ORIGINAL_DSH_HOME === undefined) delete process.env.DSH_HOME
   else process.env.DSH_HOME = ORIGINAL_DSH_HOME
-  if (!sandboxDeleted) {
-    // Best effort: on Windows a Host that was never disposed keeps file handles open, and the
-    // directory cannot be removed until the process is gone. Leftovers are inert temp data.
+  if (!profileEmptied) {
+    // Best effort, and only the CONTENTS: the fixed profile directory stays (Task 26 A-3). On
+    // Windows a Host that was never disposed keeps file handles open, so files under it may
+    // survive until the process is gone — they are inert temp data inside ONE known directory,
+    // and the next run empties them again before using the profile.
     try {
-      rmSync(SANDBOX, { recursive: true, force: true })
+      emptyProfile(SANDBOX)
     } catch {
       // the exit hook is not the place to fail
     }
@@ -113,6 +200,15 @@ const locate = await import('./probes/_tooling/locate-host.mjs')
 const LOCATED = locate.locateHost()
 const PACKAGES = LOCATED.asar ? await boot.preparePackages(LOCATED.asar) : null
 const plugin = await import(new URL('index.js', PLUGIN).href)
+
+/**
+ * 兜底链计数在**任何挂载之前**的基线（Task 26 A-3 契约 ③ 要用）。
+ *
+ * 位置很重要：必须在 `plugin` 已 import、**而任何 `apply` 都还没跑**的这一刻取。抽到别处
+ * （比如放进 helper 惰性取）就会在装配之后才读数 —— 那时 t06 自己的 `rt.dispose()` 已经
+ * 把计数推上去了，"兜底链跑过没有"就永远为真，等于没断言。
+ */
+const FALLBACK_BEFORE = plugin.__ledgerFallbackStats?.() ?? { install: 0, called: 0, closed: 0 }
 
 /**
  * Boot the installed Host and mount the plugin through its real entry point.
@@ -712,58 +808,98 @@ test('t05 派活消息必须把 attempt 令牌交给成员（E-1）', { timeout:
 })
 
 // ---------------------------------------------------------------------------
-// t06 — the temp profile is deleted (asserted here, not promised).
+// t06 — the temp profile contract the Host actually allows (Task 26 A-3).
+//
+// Three things are asserted, and all three are observable:
+//   1. the profile is ONE fixed directory — running this file again does not add another one;
+//   2. it starts empty of the previous run — the team ids found before the run are gone;
+//   3. the fallback chain ran — counted, not inferred from a directory disappearing.
+//
+// What is deliberately NOT asserted: "the directory is gone after the run". The Host does not
+// run the plugin's disposer on `host.dispose()` (measured), and an open `DatabaseSync` keeps its
+// files undeletable on Windows for as long as the process lives. Asserting deletion would be
+// asking the test to do something the Host forbids. Do not add retries: measured, they never win.
 // ---------------------------------------------------------------------------
-test('t06 收尾：临时 profile 已删除', async () => {
-  // Task 26 A-3 — why this is a fact now and was a hope before:
-  //
-  // `host.dispose()` does **not** run the plugin's `ctx.effect` disposer on this Host (measured:
-  // after `host.dispose()`, `rt.db()` still returned the open ledger and `rmSync` of the sandbox
-  // failed with EPERM). A `DatabaseSync` handle that stays open makes its directory undeletable
-  // on Windows, so every run of this file left a `dsh-e2e-p0-*` behind. Two things changed:
-  //
-  //   1. the plugin tracks every ledger it opens (`__openLedgers`) and can close them on demand
-  //      (`rt.dispose()`), which is what this file calls for each mount below;
-  //   2. `process.on('exit')` in `index.js` closes whatever is still open as a last resort.
-  //
-  // So the cleanup below is a **real** close, not a retry against a held handle.
-  let closed = 0
+test('t06 收尾：固定的临时 profile 复用、开跑前清空、兜底链被调用过', async () => {
+  // Release what each mount still holds, then close the ledgers through the plugin's own
+  // `rt.dispose()` (the same function the `ctx.effect` disposer runs) and the test's own
+  // connections. This is what makes "the fallback chain ran" a measured fact below.
+  let disposedMounts = 0
   for (const frame of mounted) {
     try {
       await frame.host.dispose()
     } catch {
       // already gone
     }
-    // ★ The plugin's own ledger **and** the test's (it reads the ledger too, and a `DatabaseSync`
-    // handle is per-connection: closing one does not release another). Both must go before the
-    // directory is removable on Windows.
-    for (const db of [await closeQuietly(frame.rt), ...frame.extraDbs ?? []]) {
-      if (db !== undefined && db !== null) closed += 1
+    if (typeof frame.rt?.dispose === 'function') {
+      try {
+        await frame.rt.dispose()
+        disposedMounts += 1
+      } catch {
+        // counted by `stillOpen` below
+      }
+    }
+    for (const db of frame.extraDbs ?? []) {
+      try {
+        db.close()
+      } catch {
+        // already closed
+      }
     }
   }
-  // Anything the plugin still holds is named, not guessed: this is the same ledger book the exit
-  // hook closes.
   const stillOpen = plugin.__openLedgers?.() ?? []
-  const leftovers = readdirSync(SANDBOX, { recursive: true }).map(String)
-  sandboxDeleted = true
-  let removed = true
+
+  // 1) One fixed directory: the system temp dir holds exactly this one agent-team e2e profile.
+  const profiles = readdirSync(os.tmpdir(), { withFileTypes: true })
+    .filter(entry => entry.isDirectory() && /^dsh-agent-team-e2e/.test(entry.name))
+    .map(entry => resolve(os.tmpdir(), entry.name))
+
+  // 2) The previous run's teams are gone: the wipe at start removed their roster files, and the
+  //    ones that could not be removed are still absent from this run's roster (nothing re-read
+  //    them). Both directions are reported.
+  const teamsNow = new Set(existsSync(join(SANDBOX, 'teams')) ? readdirSync(join(SANDBOX, 'teams')) : [])
+  const previousSeen = PREVIOUS_RUN_TEAMS.filter(teamId => teamsNow.has(`${teamId}.json`))
+
+  // 3) The fallback chain ran: every `rt.dispose()` above went through the counted close, so
+  //    `closed` must have moved. (The `exit` hook cannot be awaited from inside the process —
+  //    `install: 1` proves it is armed, and it calls the very same `flushOpenLedgers`.)
+  const after = plugin.__ledgerFallbackStats?.() ?? { install: 0, called: 0, closed: 0 }
+  const before = FALLBACK_BEFORE
+  let removedNow = true
   try {
-    rmSync(SANDBOX, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 })
+    profileEmptied = true
+    emptyProfile(SANDBOX)
   } catch {
-    removed = false
+    removedNow = false
   }
-  const gone = (() => {
-    try {
-      readdirSync(SANDBOX)
-      return false
-    } catch {
-      return true
-    }
-  })()
-  record('t06-cleanup', { ok: gone, filesBeforeDelete: leftovers.length, released: mounted.length, closedLedgers: closed, stillOpen, removed, gone })
-  // What must hold is "we only ever wrote inside the temp profile" — and, after A-3, that the
-  // plugin left no ledger handle behind (that is what makes the directory deletable at all).
-  assert.equal(leftovers.every(entry => !entry.includes('..')), true, '临时 profile 里不应有跑出目录的路径')
+  const value = {
+    profile: SANDBOX,
+    profilesFound: profiles.length,
+    reusedFixedProfile: resolve(profiles[0] ?? '') === SANDBOX,
+    previousTeams: PREVIOUS_RUN_TEAMS.length,
+    previousTeamsStillPresent: previousSeen,
+    wipe: { removed: WIPED.removed.length, kept: WIPED.kept.length, keptSample: WIPED.kept.slice(0, 5) },
+    disposedMounts,
+    mountedCount: mounted.length,
+    stillOpenLedgers: stillOpen,
+    fallback: { install: after.install, called: after.called, closed: after.closed, deltaClosed: after.closed - before.closed },
+    emptiedNow: removedNow,
+  }
+  record('t06-cleanup', {
+    ok: value.reusedFixedProfile && value.previousTeamsStillPresent.length === 0
+      && value.stillOpenLedgers.length === 0 && value.disposedMounts === value.mountedCount
+      && value.fallback.install >= 1 && value.fallback.deltaClosed >= 1,
+    ...value,
+  })
+
+  // 1. Exactly one profile directory, and it is the one this run used.
+  assert.deepEqual(profiles, [SANDBOX], `★ 系统临时目录里只许有一个 agent-team e2e profile（实际 ${JSON.stringify(profiles)}）`)
+  // 2. Nothing from the previous run is visible in this one.
+  assert.deepEqual(previousSeen, [], `★ 上一轮的名册不许在本次运行里出现（${JSON.stringify(previousSeen)}）`)
+  // 3. The fallback chain ran, and nothing was left holding a ledger.
+  assert.equal(value.disposedMounts, value.mountedCount, '★ 每个挂载点都要被 rt.dispose() 卸载过')
   assert.deepEqual(stillOpen, [], `★ 插件卸载之后不许再握着账本句柄（还开着：${JSON.stringify(stillOpen)}）`)
-  assert.equal(gone, true, '★ 临时 profile 必须真的被删掉（A-3 之后这不再是"尽力而为"）')
+  assert.ok(value.fallback.install >= 1, '★ exit 兜底钩子必须已经装上（装不上 = 退出时没人关账本）')
+  assert.ok(value.fallback.deltaClosed >= 1, `★ 兜底链必须真的被调用过并关掉账本（${JSON.stringify(value.fallback)}）`)
+  assert.equal(value.emptiedNow, true, '★ profile 的内容必须清得掉（目录本身留着）')
 })

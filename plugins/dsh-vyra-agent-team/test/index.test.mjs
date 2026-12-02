@@ -24,7 +24,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 
-import { __openLedgers, apply, inject, name, resolveDataRoot, resolveSelfPid } from '../index.js'
+import { __ledgerFallbackStats, __openLedgers, apply, inject, name, resolveDataRoot, resolveSelfPid } from '../index.js'
 import { __isAlive, acquire, isHeld, lockPath, release } from '../lib/state/lock.js'
 import { __addAgent, __addTask, emptyTeam, mutateTeam, readTeam, writeTeam } from '../lib/state/team.js'
 
@@ -861,6 +861,36 @@ test('★ A-3 rt.dispose()：宿主没调 disposer 时，账本句柄也放得�
   // 收尾：宿主之后真的调了 disposer（重复卸载）也不许抛/不许重复关。
   await ctx.disposeAll()
   assert.equal(__openLedgers().includes(root), false)
+})
+
+test('★ A-3 兜底链可证：exit 钩子装上（install=1）、卸载真的关过账本（closed 涨）', { timeout: TIMEOUT_MS }, async () => {
+  // 为什么需要它：e2e 的 t06 断言"兜底链被调用过"，而用户从进程外面**看不到** \`exit\` 钩子
+  // 跑没跑。所以这里把两个可证的事实钉在单测里：
+  //   · 钩子已装（install ≥ 1）—— 装不上 = 退出时没人关账本；
+  //   · 卸载真的经过计数关账（closed 涨）—— 不是"没异常就算关过"。
+  const before = __ledgerFallbackStats()
+  const { ctx, rt, root } = await boot({ before: seedTeam })
+  const afterBoot = __ledgerFallbackStats()
+  assert.ok(afterBoot.install >= 1, `exit 兜底钩子必须被装上（实际 ${JSON.stringify(afterBoot)}）`)
+  const closedBefore = afterBoot.closed
+  const calledBefore = afterBoot.called
+  await rt.dispose()
+  const afterDispose = __ledgerFallbackStats()
+  assert.equal(afterDispose.closed, closedBefore + 1, '★ 卸载必须真的关掉一个账本（计数 +1）')
+  assert.equal(afterDispose.called, calledBefore + 1, '★ 卸载必须真的走到兜底执行体（called +1）')
+  // 幂等：再卸一次不会把计数再推上去（没东西可关）。
+  await rt.dispose()
+  assert.equal(__ledgerFallbackStats().closed, afterDispose.closed, '重复卸载不许重复计数')
+  assert.equal(__ledgerFallbackStats().called, afterDispose.called, '重复卸载不接活')
+  // 同一进程里再开一个挂载点：它自己的账本照样关得掉（"已经关过一个"不该让它关不掉）。
+  const second = await boot({ before: seedTeam })
+  await second.rt.dispose()
+  assert.equal(__ledgerFallbackStats().closed, afterDispose.closed + 1, '★ 新挂载点的账本也必须关得掉')
+  assert.equal(__openLedgers().includes(second.root), false)
+  assert.equal(__openLedgers().includes(root), false)
+  await ctx.disposeAll()
+  await second.ctx.disposeAll()
+  assert.ok(before.install <= afterBoot.install)
 })
 
 // ---------------------------------------------------------------------------

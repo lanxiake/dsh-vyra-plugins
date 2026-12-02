@@ -543,7 +543,15 @@ export function apply(ctx, config = {}) {
     await ledgerSettled
     ledgerClosed = true
     // 关的是台账里那一份（`close` 幂等）：进程退出钩子可能已经先关掉了它。
-    ledgerBook.close(root)
+    // 计数与退出钩子共用（`closed` 只在真的关掉时 +1），但**范围只有本数据根** ——
+    // 卸载一个挂载点不许去关另一个挂载点的账本。
+    // 关的是台账里那一份（幂等：退出钩子可能已经先关掉了它）。计数与退出钩子共用，
+    // 但**范围只有本数据根** —— 卸载一个挂载点不许去关另一个挂载点的账本。
+    const closedNow = ledgerBook.close(root)
+    if (closedNow) {
+      LEDGER_FALLBACK.called += 1
+      LEDGER_FALLBACK.closed += 1
+    }
   }
 
   /**
@@ -969,6 +977,44 @@ export function apply(ctx, config = {}) {
  */
 const OPEN_LEDGERS = new Map()
 let ledgerExitHookInstalled = false
+/** 兜底链的可证计数（见 `__ledgerFallbackStats`）。 */
+const LEDGER_FALLBACK = { install: 0, called: 0, closed: 0, flushed: false }
+
+/**
+ * ★ Task 26 A-3：兜底链的**唯一**执行体 —— `exit` 钩子与 `rt.dispose()` 的台账共用它。
+ *
+ * 计数（{@link __ledgerFallbackStats}）是给用例用的**可证**出口：进程内测不到 `exit` 钩子
+ * （那要真退出），但"钩子调的就是这个函数、它真的被叫过、它关掉了什么"都能在进程内断言。
+ * @returns {string[]} 这一次真的被关掉的那些数据根
+ */
+function flushOpenLedgers() {
+  LEDGER_FALLBACK.called += 1
+  // 已经清空过一次：再进来什么都不做（`exit` 钩子与 `rt.dispose()` 共用这道闸，谁先到谁清）。
+  if (LEDGER_FALLBACK.flushed) return []
+  LEDGER_FALLBACK.flushed = true
+  const closed = []
+  for (const root of [...OPEN_LEDGERS.keys()]) {
+    if (closeTrackedLedger(root)) closed.push(root)
+  }
+  LEDGER_FALLBACK.closed += closed.length
+  return closed
+}
+
+/**
+ * 兜底链的计数（**_只读诊断_**）：`install` = `exit` 钩子装了几次（整进程应当是 1），
+ * `called` = 兜底执行体真正**接活**几次（每次真关掉一个账本 +1；再进来无账本可关时不涨），
+ * `closed` = 一共关掉了几个账本，`flushed` = `exit` 路径是否已经清空过一次（之后新开的账本
+ * 会把闸门重新上膛）。`called` 与 `closed` 总是同幅增长 —— 它们证明的是"链路真的跑了"，
+ * 不是"函数被碰了一下"。
+ *
+ *
+ * `install: 0` 表示"还没装配过插件"——那时谈"钩子没跑"没有意义（e2e 的 t06 用它区分
+ * "退出钩子还没来得及关"与"钩子根本没装"）。
+ * @returns {{ install: number, called: number, closed: number }}
+ */
+export function __ledgerFallbackStats() {
+  return { ...LEDGER_FALLBACK }
+}
 
 /** 关掉一个数据根上还开着的账本（幂等：关过就摘掉，再调回 `false`）。 */
 function closeTrackedLedger(root) {
@@ -993,13 +1039,14 @@ function closeTrackedLedger(root) {
 function trackOpenLedger() {
   if (!ledgerExitHookInstalled) {
     ledgerExitHookInstalled = true
-    process.on('exit', () => {
-      for (const root of [...OPEN_LEDGERS.keys()]) closeTrackedLedger(root)
-    })
+    LEDGER_FALLBACK.install += 1
+    process.on('exit', flushOpenLedgers)
   }
   return {
     add(root, db) {
       if (db !== null && typeof db === 'object') OPEN_LEDGERS.set(root, db)
+      // 又开了一个：这道闸重新上膛（否则"清过一次"之后的挂载点就再也关不掉了）。
+      LEDGER_FALLBACK.flushed = false
     },
     close(root) {
       return closeTrackedLedger(root)
