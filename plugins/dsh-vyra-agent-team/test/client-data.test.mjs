@@ -435,8 +435,7 @@ test('a 5xx and a 401 are failures with different codes — neither is treated a
     { status: 500, body: '{"ok":false,"error":{"code":"internal","message":"服务内部错误：详情见宿主日志","status":500}}' },
     { status: 503, body: '{"ok":false,"error":{"code":"auth-unavailable","message":"鉴权服务不可用","status":503}}' },
     { status: 401, body: '{"ok":false,"error":{"code":"unauthorized","message":"未登录或凭据失效（401）","status":401}}' },
-    { status: 403, body: 'not json at all' },
-  ])
+    { status: 403, body: 'not json at all' },  ])
   const seen = []
   const errors = []
   const client = createTeamClient({
@@ -451,7 +450,9 @@ test('a 5xx and a 401 are failures with different codes — neither is treated a
     [500, ROUTE_ERROR.INTERNAL],
     [503, ROUTE_ERROR.AUTH_UNAVAILABLE],
     [401, ROUTE_ERROR.UNAUTHORIZED],
-    [403, 'not-json'],
+    // 非 2xx 的纯文本**优先报状态码**（2026-12-02 真机教训：宿主的兜底路由回 `not found`，
+    // 被报成"不是 JSON"会把人引向错误的方向）。`http-403` 才说得清是哪一段断了。
+    [403, 'http-403'],
   ])
   // `auth-unavailable` is an assembly error: it must not be retried on the hot cadence forever.
   assert.equal(errors[1].retryable, false)

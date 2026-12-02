@@ -266,19 +266,30 @@ export function newKey() {
  * 为什么手写而不是直接 `response.json()`：`[AM] client.js:10-31` 的教训 —— 半启动的路由会回
  * **纯文本**（"not found"），直接 `json()` 只会得到一句 `Unexpected token`，把 HTTP 状态丢掉。
  */
-async function readJson(response) {
+async function readJson(response, urlForMessage = '') {
   let text
   try {
     text = await response.text()
   } catch (cause) {
     throw failure('network', `读响应体失败：${messageOf(cause)}`, { cause })
   }
+  const status = typeof response?.status === 'number' ? response.status : 0
   if (typeof text !== 'string' || text.trim() === '') return undefined
   try {
     return JSON.parse(text)
   } catch {
-    throw failure('not-json', `HTTP ${response?.status ?? '?'} 返回的不是 JSON：${text.replace(/\s+/gu, ' ').slice(0, 160)}`, {
-      status: typeof response?.status === 'number' ? response.status : 0,
+    // **非 2xx 优先报状态码**（2026-12-02 真机教训）：宿主的兜底路由回纯文本 `not found`，
+    // 而"不是 JSON"这句会把它盖成一句和 HTTP 无关的话，用户与我们都会去查错地方。状态码 +
+    // URL 才是"哪一段断了"的唯一线索。
+    const where = urlForMessage === '' ? '' : `（${urlForMessage}）`
+    if (status !== 0 && (status < 200 || status >= 300)) {
+      throw failure(`http-${status}`, `HTTP ${status} 返回的是纯文本而不是 JSON${where}：${text.replace(/\s+/gu, ' ').slice(0, 120)}`, {
+        status,
+        body: text.slice(0, 400),
+      })
+    }
+    throw failure('not-json', `HTTP ${status || '?'} 返回的不是 JSON${where}：${text.replace(/\s+/gu, ' ').slice(0, 160)}`, {
+      status,
       body: text.slice(0, 400),
     })
   }
@@ -472,7 +483,7 @@ export function createTeamClient(options = {}) {
       return { notModified: true, tag, issuedWith: tag, issuedSeq }
     }
     const status = typeof response?.status === 'number' ? response.status : 0
-    const body = await readJson(response)
+    const body = await readJson(response, urlOf(`${SNAPSHOT_OF_PATH}${encodeURIComponent(teamId)}`))
     if (status < 200 || status >= 300) {
       if (isRecord(body) && body.ok === false) throw errorFromEnvelope(body, status)
       throw failure(`http-${status}`, `HTTP ${status}${typeof response?.statusText === 'string' && response.statusText !== '' ? ` ${response.statusText}` : ''}`, { status })
@@ -788,7 +799,7 @@ export function createTeamClient(options = {}) {
     const status = typeof response?.status === 'number' ? response.status : 0
     let parsed
     try {
-      parsed = await readJson(response)
+      parsed = await readJson(response, urlOf(`${CALL_PATH}${request.op}`))
     } catch (error) {
       return { ok: false, error, call: request }
     }

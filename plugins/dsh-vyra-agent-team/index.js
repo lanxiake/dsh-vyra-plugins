@@ -175,7 +175,7 @@ import { acquire, isHeld } from './lib/state/lock.js'
 import { dataRoot as defaultDataRoot } from './lib/state/paths.js'
 import { listTeams, mutateTeam, readTeam, writeTeam } from './lib/state/team.js'
 import { installToolsFor } from './lib/tools/index.js'
-import { checkRuntime, createRoutes, registerRoutes } from './lib/web-routes.js'
+import { checkRuntime, createRoutes, ensureSeedTeam, registerRoutes } from './lib/web-routes.js'
 
 /**
  * 包名（`package.json` 的 `name`）。`inject` 与 `apply` 由 Cordis 按包名挂载，名字写错
@@ -820,6 +820,27 @@ export function apply(ctx, config = {}) {
     for (const line of report.warnings ?? []) warn(line)
     rt.routes = createRoutes(rt)
     registerRoutes(ctx, rt)
+    /**
+     * 首次启动建一个最小团队（一个 Lead + 空任务板）。
+     *
+     * 为什么放在装配层而不是 `createRoutes` 里：这是**每次插件启动做一次**的动作，不是"每个
+     * 请求顺手建一个"；而且它要在路由挂好之后跑（失败只 warn，不影响端点）。
+     *
+     * 幂等由 `ensureSeedTeam` 内部保证（`listTeams()` 非空就什么都不做）。失败**不抛**：
+     * 建不出团队不该让整个插件装不上，只是面板第一屏是空态。
+     */
+    const seed = () => {
+      ensureSeedTeam(rt)
+        .then((result) => {
+          if (result.created === true) rt.logger?.info?.('[dsh-vyra-agent-team] 已建最小团队 ' + result.teamId)
+          else if (result.reason !== 'exists') warn('最小团队没建起来：' + String(result.reason))
+        })
+        .catch((error) => warn('最小团队没建起来：' + String(error?.message ?? error)))
+    }
+    // 走宿主定时器（`ctx.setTimeout` 是 cordis 的 effect 作用域定时器，卸载时自动清）；
+    // 拿不到就立刻做，别因此丢功能。
+    if (typeof ctx.setTimeout === 'function') ctx.setTimeout(() => seed(), 0)
+    else seed()
   } catch (error) {
     rt.routes = null
     rt.installError = { where: 'routes', message: String(error?.message ?? error) }

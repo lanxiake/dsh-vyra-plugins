@@ -1775,6 +1775,60 @@ export function createRoutes(rt) {
   return { handle, respond, __state }
 }
 
+/**
+ * 首次启动时建一个最小团队（一个 Lead、空任务板），让面板第一屏有东西可看。
+ *
+ * **幂等**：已经有任何团队就原样返回，什么都不写。**只建一次**：判据是 `listTeams()`
+ * 为空，不是"读不到就建"——`listTeams` 抛错时**不建**（那时我们并不知道目录里有什么，
+ * 见模块头对 `broken-json` 的纪律：读不出来不等于没有）。
+ *
+ * 团队形状与 `create-team` **完全一致**（同一个 `emptyTeam` + `__addAgent` + `LEAD_PERSONA`），
+ * 免得引导出来的团队和被用户手点出来的长得不一样。
+ *
+ * @param {object} rt - 运行时（只要 `listTeams` / `writeTeam`）。
+ * @param {{ name?: string }} [options]
+ * @returns {Promise<{ created: boolean, teamId?: string, leadId?: string, reason?: string }>}
+ */
+export async function ensureSeedTeam(rt, options = {}) {
+  if (rt === null || typeof rt !== 'object') return { created: false, reason: 'no-rt' }
+  if (typeof rt.listTeams !== 'function' || typeof rt.writeTeam !== 'function') {
+    return { created: false, reason: 'no-io' }
+  }
+  let listed
+  try {
+    listed = await rt.listTeams()
+  } catch (error) {
+    return { created: false, reason: `list-failed: ${String(error?.message ?? error)}` }
+  }
+  const known = Array.isArray(listed?.teams) ? listed.teams : []
+  if (known.length > 0) return { created: false, reason: 'exists' }
+
+  const name = typeof options.name === 'string' && options.name.trim() !== '' ? options.name.trim() : '默认团队'
+  const taken = new Set(known.map((team) => team.id))
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const teamId = newTeamId()
+    if (taken.has(teamId)) continue
+    const leadId = newAgentId()
+    const team = emptyTeam({
+      id: teamId,
+      name,
+      leadId,
+      workspaceId: 'default',
+      createdAt: nowOf(rt),
+    })
+    team.phase = 'running'
+    const added = __addAgent(team, { id: leadId, name: 'Lead', role: '队长', isLead: true, persona: LEAD_PERSONA })
+    if (added.ok !== true) return { created: false, reason: 'lead-refused' }
+    try {
+      await rt.writeTeam(teamId, team)
+    } catch (error) {
+      return { created: false, reason: `write-failed: ${String(error?.message ?? error)}` }
+    }
+    return { created: true, teamId, leadId }
+  }
+  return { created: false, reason: 'id-collision' }
+}
+
 /** `rt` → 已经建好的路由（`registerRoutes` 重复调用时复用，**不**再走一遍装配）。 */
 const ROUTES = new WeakMap()
 
