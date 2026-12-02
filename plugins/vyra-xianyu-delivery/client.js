@@ -471,38 +471,52 @@ window.__ModuleLoader__.load({
     function ItemsTab(props) {
       const { items, shopItems, services = [], onDetail, onConfigure, loading } = props
       const linked = new Map(items.map((it) => [it.item_id, it]))
+      // 商品当页页: 在售商品当页页每页12个
+      const ITEM_PAGE_SIZE = 12
+      const [itemPage, setItemPage] = useState(1)
+      const itemTotal = (shopItems || []).length
+      const itemMaxPage = Math.max(Math.ceil(itemTotal / ITEM_PAGE_SIZE), 1)
+      const safeItemPage = Math.min(itemPage, itemMaxPage)
+      const pagedItems = (shopItems || []).slice(
+        (safeItemPage - 1) * ITEM_PAGE_SIZE,
+        safeItemPage * ITEM_PAGE_SIZE,
+      )
       return h('div', null,
         h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' } },
-          h('span', { style: S.muted }, `在售商品 ${shopItems.length} 个`),
+          h('span', { style: S.muted }, `在售商品 ${itemTotal} 个`),
           loading ? h('span', { style: S.muted }, '读取中…') : null),
-        shopItems.length === 0
+        itemTotal === 0
           ? h('div', { style: S.empty }, '暂无在售商品')
-          : h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '12px' } },
-            shopItems.map((it) => {
-              const cfg = linked.get(it.item_id)
-              const svc = cfg && cfg.service_id ? services.find((x) => x.id === cfg.service_id) : null
-              return h('div', {
-                key: it.item_id,
-                style: { border: '1px solid rgba(127,127,127,.22)', borderRadius: '12px', overflow: 'hidden', background: 'rgba(127,127,127,.04)', cursor: 'pointer' },
-                onClick: () => onDetail(it),
-              },
-                h('div', { style: { aspectRatio: '1 / 1', background: 'rgba(127,127,127,.12)', overflow: 'hidden' } },
-                  it.image_url
-                    ? h('img', { src: it.image_url, alt: it.title, loading: 'lazy', style: { width: '100%', height: '100%', objectFit: 'cover', display: 'block' } })
-                    : h('div', { style: { height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', opacity: 0.4 } }, '无图')),
-                h('div', { style: { padding: '10px 12px' } },
-                  h('div', { style: { fontSize: '13px', fontWeight: 600, lineHeight: 1.35, height: '2.7em', overflow: 'hidden' } }, it.title || '(无标题)'),
-                  h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '8px' } },
-                    h('span', { style: { color: '#ff5000', fontWeight: 700, fontSize: '15px' } }, it.price || ''),
-                    h('span', { style: { fontSize: '12px', opacity: 0.6 } }, it.status || '')),
-                  h('div', { style: { display: 'flex', gap: '6px', marginTop: '8px', alignItems: 'center' } },
-                    h('span', { style: S.tag(svc && svc.enabled ? 'completed' : '') },
-              svc ? svc.name : '未绑客服'),
-                    h('button', {
-                      style: { marginLeft: 'auto', ...S.btn, padding: '3px 10px', fontSize: '12px' },
-                      onClick: (e) => { e.stopPropagation(); onConfigure(it) },
-                    }, '绑定客服'))))
-            }))
+          : h('div', null,
+            h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '12px' } },
+              pagedItems.map((it) => {
+                const cfg = linked.get(it.item_id)
+                const svc = cfg && cfg.service_id ? services.find((x) => x.id === cfg.service_id) : null
+                return h('div', {
+                  key: it.item_id,
+                  style: { border: '1px solid rgba(127,127,127,.22)', borderRadius: '12px', overflow: 'hidden', background: 'rgba(127,127,127,.04)', cursor: 'pointer' },
+                  onClick: () => onDetail(it),
+                },
+                  h('div', { style: { aspectRatio: '1 / 1', background: 'rgba(127,127,127,.12)', overflow: 'hidden' } },
+                    it.image_url
+                      ? h('img', { src: it.image_url, alt: it.title, loading: 'lazy', style: { width: '100%', height: '100%', objectFit: 'cover', display: 'block' } })
+                      : h('div', { style: { height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', opacity: 0.4 } }, '无图')),
+                  h('div', { style: { padding: '10px 12px' } },
+                    h('div', { style: { fontSize: '13px', fontWeight: 600, lineHeight: 1.35, height: '2.7em', overflow: 'hidden' } }, it.title || '(无标题)'),
+                    h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '8px' } },
+                      h('span', { style: { color: '#ff5000', fontWeight: 700, fontSize: '15px' } }, it.price || ''),
+                      h('span', { style: { fontSize: '12px', opacity: 0.6 } }, it.status || '')),
+                    h('div', { style: { display: 'flex', gap: '6px', marginTop: '8px', alignItems: 'center' } },
+                      h('span', { style: S.tag(svc && svc.enabled ? 'completed' : '') },
+                svc ? svc.name : '未绑客服'),
+                      h('button', {
+                        style: { marginLeft: 'auto', ...S.btn, padding: '3px 10px', fontSize: '12px' },
+                        onClick: (e) => { e.stopPropagation(); onConfigure(it) },
+                      }, '绑定客服'))))
+              })),
+            itemMaxPage > 1
+              ? h(Pager, { page: safeItemPage, maxPage: itemMaxPage, total: itemTotal, unit: '个', onChange: setItemPage })
+              : null)
       )
     }
 
