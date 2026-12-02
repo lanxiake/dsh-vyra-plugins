@@ -1,4 +1,4 @@
-﻿/**
+/**
  * 宿主入口装配（Task 18）的测试。
  *
  * ## 纪律
@@ -26,6 +26,7 @@ import { after, test } from 'node:test'
 
 import { __ledgerFallbackStats, __openLedgers, apply, inject, name, resolveDataRoot, resolveSelfPid } from '../index.js'
 import { __isAlive, acquire, isHeld, lockPath, release } from '../lib/state/lock.js'
+import { listBots } from '../lib/bot/store.js'
 import { __addAgent, __addTask, emptyTeam, mutateTeam, readTeam, writeTeam } from '../lib/state/team.js'
 
 const TIMEOUT_MS = 5000
@@ -431,8 +432,10 @@ const idleEdge = (sessionId) => ({ agent: { id: sessionId }, status: 'idle' })
  * @param {() => boolean} predicate
  */
 async function waitFor(predicate) {
-  for (let i = 0; i < 40 && !predicate(); i += 1) await flush()
-  return predicate()
+  // 谓词**可以是异步的**（读 `bots/` 要 await）。同步谓词照旧工作：
+  // `await` 一个布尔是合法的，代价是每条多一次微任务。
+  for (let i = 0; i < 40 && !(await predicate()); i += 1) await flush()
+  return await predicate()
 }
 
 /**
@@ -1516,6 +1519,56 @@ test('cordis.patch.yml 的 insert 行指向本包', { timeout: TIMEOUT_MS }, asy
   assert.match(text, /id: agent-team/mu)
   assert.match(text, /name: ['"]?dsh-vyra-agent-team['"]?/mu)
 })
+
+test('★ cordis.patch.yml 只声明**一条** entry（重复 id 会让左侧菜单整行消失）', { timeout: TIMEOUT_MS }, async () => {
+  // 真机上踩到的：这个文件曾经有两条 `- insert:` 行、都叫 `id: agent-team`，注释还说
+  // "两条行：一面一条（host half / browser half）"。**那是错的** ——
+  //   客户端半边靠 `dsh.client` + 包名匹配，不需要自己的 entry；
+  //   两条同名 entry 会让宿主把同一个插件注册两次，两条抢同一个 slot 的 `id`/`key`，
+  //   第二次注册抛错，**左侧菜单里这一行整个不见了**（连面板图标都没有，不是空白面板）。
+  //
+  // 当时没有任何用例能抓：已有的那条只断言"有 id / 有 name"，多一条它照样绿。
+  const text = await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
+  const ids = [...text.matchAll(/^\s*-\s*id:\s*(\S+)\s*$/gmu)].map((m) => m[1])
+  assert.ok(ids.length >= 1, '至少要有一条 entry')
+  assert.equal(new Set(ids).size, ids.length, `entry id 不能重复，实际：${JSON.stringify(ids)}`)
+  const names = [...text.matchAll(/^\s*name:\s*['"]?([^'"\s]+)['"]?\s*$/gmu)].map((m) => m[1])
+  assert.equal(new Set(names).size, names.length, `同一个包不该被声明两次，实际：${JSON.stringify(names)}`)
+})
+
+// ---------------------------------------------------------------------------
+// 0) 启动迁移：装配完成后 `bots/` 真的被写出来
+// ---------------------------------------------------------------------------
+
+test('★ M0：装配完成后老团队被迁成 `bots/`', { timeout: TIMEOUT_MS }, async () => {
+  // 真机踩到的故障链（用户报的是"面板一片「还没有 Bot，点 + 新建」"）：
+  //   `apply()` 里 `migrateOnStartup(...)` 与 `ensureWriteAccess('startup')` **并发发起**，
+  //   两者没有顺序。迁移先撞到 `writeBot` 时锁还没到手 → 抛 `read-only` → 被 `catch` 吞成
+  //   一行 warn → `bots/` 永远是空的 → 面板空态。修法是"先拿写权，再迁移"。
+  //
+  // ⚠️ **这条用例证明的是"装配完成后迁移会落盘"，不是"顺序是对的"。**
+  //    我试过让它抓顺序：把代码改回并发发起，它依然绿（`boot()` 自己那次 `acquire` 会把
+  //    写权拿到，掩盖竞态）；改成"另一个窗口占着锁"又会让**修好的**版本也红（那种情况下
+  //    本窗口本来就不该迁，对方会迁）。要确定性地测顺序，需要一个能观察调用次序的接缝，
+  //    我没有为此在生产代码里加钩子。**这是一个已知的测试缺口**，写在实施记录里。
+  const { ctx, root } = await boot({ before: (dataRoot) => seedTeam(dataRoot, { withSessions: false }) })
+  try {
+    await waitFor(async () => (await listBots(root)).bots.length > 0)
+
+    const { bots } = await listBots(root)
+    assert.ok(bots.length >= 2, `老团队的成员应迁成 Bot，实际 ${bots.length} 个`)
+    assert.ok(bots.some((bot) => bot.name === 'Lead'), 'Lead 在里面')
+    assert.ok(bots.some((bot) => bot.isDefault === true), 'Lead 变成默认 Bot')
+    // 老数据原样保留（迁移纪律第 3 条：不删老数据）
+    assert.ok((await readTeam(root, TEAM)) !== null, 'teams/*.json 仍然可读')
+  } finally {
+    await ctx.disposeAll()
+  }
+})
+
+// ---------------------------------------------------------------------------
+// 0b) 会话索引
+// ---------------------------------------------------------------------------
 
 test('★ locate 的索引在名册被写之后立刻失效（认领 / 解绑不能靠 2 秒 TTL 等）', { timeout: TIMEOUT_MS }, async () => {
   // 真宿主 e2e（t08）发现的缺陷：`locate` 命中 2 秒内的缓存就直接答，而认领 / 解绑恰好改的
