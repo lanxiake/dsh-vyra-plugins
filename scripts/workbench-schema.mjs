@@ -1,24 +1,43 @@
 /**
- * Validate one `vyra.workbench/1` template without any dependency.
+ * The `vyra.workbench/1` rule: one implementation, three callers.
  *
- * The same rules run in three places: `build-index.mjs` before a template is
- * published, `verify-index.ts` when the published document is checked, and the
- * workbench service when a user imports one. They live here so all three agree.
+ * Workbench documents are validated in three places, and they must agree:
  *
- * A rejected template reports every problem it found, each as
- * `<json path>: <reason>` (e.g. `members[0].when.platforms: unknown platform
- * "mips"`), so the author is told what to fix instead of one error per build.
+ * - build time — `scripts/build-index.mjs` refuses to publish a template that
+ *   does not pass, and `scripts/verify-index.ts` re-checks the published file;
+ * - the service — `plugins/dsh-vyra-workbench/lib/schema.mjs` checks every
+ *   document it stores, **by importing this file** (the plugin lists
+ *   `../../scripts` in its `files`, so an installed copy still has it);
+ * - the market page — its client bundle cannot import anything, so it inlines
+ *   `normalizeMembers` and the id rule; `workbench.test.mjs` compares the two on
+ *   the same inputs.
  *
- * @module dsh-vyra-plugins/workbench-schema
+ * Everything here is pure and throws on nothing: a template or an imported
+ * document is untrusted input, so a problem is a returned string, never an
+ * exception.
+ *
+ * @module vyra-plugins/workbench-schema
  */
 
-/** The schema marker a template must carry. Any other value is a different format. */
-const WORKBENCH_SCHEMA = 'vyra.workbench/1'
+import { readEntry as readEntryRule, readList as readListRule, readTextMap as readTextMapRule } from './workbench-entry.mjs'
+
+const isRecord = (value) => typeof value === 'object' && value !== null && !Array.isArray(value)
+const isText = (value) => typeof value === 'string'
+
+/** The caps a template's entries are checked against. */
+const ENTRY_LIMITS = { maxId: 80, maxLabel: 200 }
+
+/** The schema marker a workbench carries. Any other value is another format. */
+export const SCHEMA = 'vyra.workbench/1'
+
+/** `^[a-z0-9][a-z0-9-]{1,39}$` — a workbench id is a file name, so it is a whitelist. */
+const WORKBENCH_ID = /^[a-z0-9][a-z0-9-]{1,39}$/u
 
 /**
  * `process.platform` values a member's `when.platforms` may name, in the order
- * the spec lists them. Anything else is a typo the template cannot mean —
- * groups like `'mac'` are rejected rather than guessed at.
+ * the spec lists them. The market's `workbench/config.mjs` mirrors this list and
+ * `workbench.test.mjs` compares the two; a group like `'mac'` is a typo, not an
+ * alias.
  */
 export const WHEN_PLATFORMS = [
   'win32',
@@ -35,9 +54,23 @@ export const WHEN_PLATFORMS = [
   'haiku',
 ]
 
-/** `^[a-z0-9][a-z0-9-]{1,39}$` as a source string, so callers can embed it. */
-const ID_PATTERN = '^[a-z0-9][a-z0-9-]{1,39}$'
-const ID = new RegExp(ID_PATTERN, 'u')
+/** The roles a member may take (spec §4.2). `member` is the stored default. */
+export const MEMBER_ROLES = ['workbench', 'domain', 'tool', 'member']
+
+/**
+ * Who may be recorded as `lastEdit.by` (spec §6.3).
+ *
+ * - `user` — the person edited it on the market page;
+ * - `agent` — an Agent changed it through `workbench_apply`;
+ * - `template-sync` — the page refreshed it from its template;
+ * - `template` — the spelling the market wrote before `template-sync` existed.
+ *   Accepted so a document written by that build still validates, and rewritten
+ *   to `template-sync` on the way in (see `normalizeEditor`).
+ */
+export const EDITORS = ['user', 'agent', 'template-sync', 'template']
+
+/** Where a member came from (spec §5.2, §6.2 GC rule 1). */
+export const MEMBER_SOURCES = ['template', 'user', 'agent', 'import']
 
 const MAX_MEMBERS = 40
 const MAX_TITLE = 200
@@ -45,112 +78,141 @@ const MAX_DESCRIPTION = 200
 const MAX_CAPABILITIES = 400
 const MAX_ENTRY_ID = 80
 
-// `member` is the default: nothing was declared, which the market shows as a plain plugin.
-// It is accepted on input as well as produced on output, so a validated template can be
-// validated again unchanged.
-const MEMBER_ROLES = new Set(['workbench', 'domain', 'tool', 'member'])
-
-const isRecord = (value) => typeof value === 'object' && value !== null && !Array.isArray(value)
-
-/** `is something` — reads as a plain-English type test inside `if (!…)` checks. */
-const isText = (value) => typeof value === 'string'
 
 /**
- * Check a localized map of display text.
- * @param value - the candidate map; `undefined` is not an error (the field is
- * dropped from the result).
- * @param path - JSON path used in the error message.
- * @param max - per-language character cap.
- * @param errors - the list to append to.
- * @returns a `[map]` tuple holding the normalized copy — `[]` when `value` is
- * not usable, so the caller decides what a failure means instead of receiving
- * `undefined` that only the error list disambiguates.
+ * Whether `id` may name a workbench (and therefore a record bundle directory).
+ * @param {unknown} id - the candidate id.
+ * @returns {boolean} true only for 2–40 characters of `[a-z0-9-]` starting with a letter or digit.
+ */
+export function isWorkbenchId(id) {
+  return typeof id === 'string' && WORKBENCH_ID.test(id)
+}
+
+/**
+ * The package name of a workbench's record bundle (spec §5.4). Ids pass
+ * {@link isWorkbenchId}, so two workbenches cannot generate one name.
+ * @param {string} id - the workbench id.
+ * @returns {string} `dsh-vyra-workbench-<id>-local`.
+ */
+export function recordBundleName(id) {
+  return `dsh-vyra-workbench-${id}-local`
+}
+
+/**
+ * Read one localized map of display text, through the shared entry rule.
+ * @param {unknown} value - the candidate map.
+ * @param {string} path - JSON path used in the error message.
+ * @param {number} max - per-language character cap.
+ * @param {string[]} errors - the list to append to.
+ * @returns {object|undefined} the checked copy, or `undefined` when it cannot be read.
  */
 function readTextMap(value, path, max, errors) {
-  if (!isRecord(value)) {
-    errors.push(`${path}: must be an object of language → text`)
-    return []
-  }
-  for (const [language, text] of Object.entries(value)) {
-    if (!isText(text)) {
-      errors.push(`${path}.${language}: must be a string`)
-    } else if (text.length > max) {
-      errors.push(`${path}.${language}: exceeds ${max} characters`)
-    }
-  }
-  return [{ ...value }]
+  return readTextMapRule(value, path, max, errors)
 }
 
 /**
- * Check one `nav[]` / `actions[]` entry.
- * @param value - the candidate entry.
- * @param path - JSON path used in the error message.
- * @param errors - the list to append to.
- * @returns the normalized entry, or an empty tuple when it is unusable.
+ * Fold `lastEdit.by` onto the one spelling this version writes.
+ * @param {unknown} by - a candidate editor.
+ * @returns {string} `template-sync` for the retired `template` spelling, else `by` unchanged.
  */
-function readEntry(value, path, errors) {
-  const result = readEntryOrDrop(value, path, errors)
-  return result === undefined ? [] : [result]
-}
-
-/** The `readEntry` body; `undefined` means "drop this entry". */
-function readEntryOrDrop(value, path, errors) {
-  if (!isRecord(value) || !isText(value.id)) {
-    errors.push(`${path}.id: must be a string`)
-    return undefined
-  }
-  if (value.id.length === 0) {
-    errors.push(`${path}.id: must not be empty`)
-  } else if (value.id.length > MAX_ENTRY_ID) {
-    errors.push(`${path}.id: exceeds ${MAX_ENTRY_ID} characters`)
-  }
-  // A label is optional (the panel's own title is used when it is missing), but
-  // display text of unknown shape would be rendered as `[object Object]`.
-  const label = value.label === undefined ? undefined : readTextMap(value.label, `${path}.label`, MAX_TITLE, errors)[0]
-  return {
-    id: value.id,
-    ...(label === undefined ? {} : { label }),
-    ...(value.workbench === undefined ? {} : { workbench: value.workbench }),
-    ...(value.command === undefined ? {} : { command: value.command }),
-  }
+export function normalizeEditor(by) {
+  return by === 'template' ? 'template-sync' : by
 }
 
 /**
- * Check one member and fill in the three defaults.
- * @param value - the candidate member.
- * @param path - JSON path used in the error message.
- * @param errors - the list to append to.
- * @returns the normalized member, or an empty tuple when it cannot be read.
+ * The one member shape every reader and writer agrees on (spec §5.1.2).
+ *
+ * Five writers hand members around — a template, the market's client bundle,
+ * the service's record-bundle rewrite, the page's own edits, and an imported
+ * document — and before this function they did not agree. A member could be a
+ * bare package name, or an object that dropped `title` and `when`, and the
+ * consequence was a switch plan that came out empty and a platform rule that
+ * silently disappeared.
+ *
+ * Accepted input:
+ * - `'dsh-ffmpeg'` — a bare name: `required: false`, `enabled: true`,
+ *   `role: 'member'`;
+ * - `{ name, required?, enabled?, role?, title?, when?, addedAt?, source? }` —
+ *   anything a template (with `role`) or a stored document (with `addedAt`,
+ *   `source`) carries;
+ * - a non-empty array of the above. The market's edit path passes
+ *   `{ members: [...] }` wrapped in one more array; flattening it here is why
+ *   the page and the service agree on what was written.
+ *
+ * Output is **constant**: every member is an object with `name`, `required`,
+ * `enabled` and `role` always present (defaults `false`, `true`, `'member'`);
+ * `title`, `when`, `addedAt` and `source` only when the input carried them. A
+ * missing `title` stays missing — inventing one would put a guessed label on a
+ * package that never declared it.
+ *
+ * `role` never defaults to `'member'` *silently* for a template member: the spec
+ * annotates it as display/recommendation only, and the service's own record
+ * rewrite keeps whatever the template said. A member with no role is
+ * `'member'`, which is a shape, not a claim.
+ *
+ * @param {unknown} members - anything claiming to be a member list.
+ * @returns {object[]} the normalized members, in input order, duplicates not removed.
+ */
+export function normalizeMembers(members) {
+  const list = Array.isArray(members) ? members.flat() : []
+  const out = []
+  for (const entry of list) {
+    if (isText(entry)) {
+      if (entry === '') continue
+      out.push({ name: entry, required: false, enabled: true, role: 'member' })
+      continue
+    }
+    if (!isRecord(entry) || !isText(entry.name) || entry.name === '') continue
+    const when = isRecord(entry.when) && Array.isArray(entry.when.platforms)
+      ? { platforms: [...entry.when.platforms] }
+      : undefined
+    out.push({
+      name: entry.name,
+      ...(entry.title === undefined ? {} : { title: entry.title }),
+      required: entry.required === true,
+      enabled: entry.enabled !== false,
+      role: isText(entry.role) && MEMBER_ROLES.includes(entry.role) ? entry.role : 'member',
+      ...(when === undefined ? {} : { when }),
+      ...(isText(entry.addedAt) ? { addedAt: entry.addedAt } : {}),
+      ...(isText(entry.source) && MEMBER_SOURCES.includes(entry.source) ? { source: entry.source } : {}),
+    })
+  }
+  return out
+}
+
+/**
+ * Check one member and report every problem with it.
+ * @param {unknown} value - the candidate member.
+ * @param {string} path - JSON path used in the error message.
+ * @param {string[]} errors - the list to append to.
+ * @param {{ platform?: boolean }} [options] - `platform: false` for a template
+ * checked without the platform list (the service has the same list; the build
+ * checks it here, so both sides agree).
+ * @returns {object|undefined} the normalized member, or `undefined` when it cannot be read.
  */
 function readMember(value, path, errors) {
-  const result = readMemberOrDrop(value, path, errors)
-  return result === undefined ? [] : [result]
-}
-
-/** The `readMember` body; `undefined` means "drop this member". */
-function readMemberOrDrop(value, path, errors) {
+  const [member] = normalizeMembers([value])
+  if (member === undefined) {
+    errors.push(`${path}.name: must be a non-empty package name`)
+    return undefined
+  }
   if (!isRecord(value)) {
     errors.push(`${path}: must be an object`)
     return undefined
   }
-  const name = value.name
-  if (!isText(name) || name.length === 0) {
-    errors.push(`${path}.name: must be a non-empty package name`)
-    return undefined
-  }
-  const title = value.title === undefined ? undefined : readTextMap(value.title, `${path}.title`, MAX_TITLE, errors)[0]
+  if (value.title !== undefined) readTextMap(value.title, `${path}.title`, MAX_TITLE, errors)
   for (const flag of ['required', 'enabled']) {
     if (value[flag] !== undefined && typeof value[flag] !== 'boolean') {
       errors.push(`${path}.${flag}: must be true or false`)
     }
   }
-  if (value.role !== undefined && !MEMBER_ROLES.has(value.role)) {
-    errors.push(`${path}.role: unknown role "${value.role}" (${[...MEMBER_ROLES].join(' | ')})`)
+  if (value.role !== undefined && !MEMBER_ROLES.includes(value.role)) {
+    errors.push(`${path}.role: unknown role "${value.role}" (${MEMBER_ROLES.join(' | ')})`)
   }
   if (value.when !== undefined) {
     if (!isRecord(value.when)) {
       errors.push(`${path}.when: must be an object`)
-    } else {
+    } else if (value.when.platforms !== undefined) {
       const platforms = value.when.platforms
       if (!Array.isArray(platforms) || platforms.length === 0) {
         errors.push(`${path}.when.platforms: must be a non-empty array`)
@@ -163,170 +225,109 @@ function readMemberOrDrop(value, path, errors) {
       }
     }
   }
-
-  return {
-    name,
-    ...(title === undefined ? {} : { title }),
-    required: value.required ?? false,
-    enabled: value.enabled ?? true,
-    role: value.role ?? 'member',
-    ...(value.when === undefined ? {} : { when: { ...value.when } }),
+  if (value.addedAt !== undefined && (!isText(value.addedAt) || Number.isNaN(Date.parse(value.addedAt)))) {
+    errors.push(`${path}.addedAt: must be an ISO 8601 timestamp`)
   }
+  if (value.source !== undefined && (!isText(value.source) || !MEMBER_SOURCES.includes(value.source))) {
+    errors.push(`${path}.source: unknown source ${JSON.stringify(value.source)} (${MEMBER_SOURCES.join(' | ')})`)
+  }
+  return member
 }
 
 /**
- * Read an optional list field as a checked array, dropping entries that could
- * not be read. The shape check runs before any iteration: these lists arrive
- * from untrusted JSON (an import), and a throw here would surface as a server
- * error instead of a reported problem.
- * @param value - the candidate list (`undefined` when absent).
- * @param path - JSON path used in the error message.
- * @param errors - the list to append to.
- * @param read - checks one entry and returns it, or nothing to drop it.
- * @returns the checked entries; empty when the field is absent or unusable.
- */
-function readList(value, path, errors, read) {
-  if (value === undefined) return []
-  if (!Array.isArray(value)) {
-    errors.push(`${path}: must be an array`)
-    return []
-  }
-  return value.flatMap((entry, index) => read(entry, `${path}[${index}]`, errors))
-}
-
-/**
- * Validate one template.
- * @param value - anything claiming to be a `vyra.workbench/1` template.
- * @returns `{ ok: true, value }` with a normalized copy (members carry
- * `required`/`enabled`/`role`; a missing `title`/`description` reads as `{}`),
- * or `{ ok: false, errors }` with every problem, each `<path>: <reason>`.
+ * Validate one template (spec §5.1) and return it with every field normalized.
+ *
+ * A template is what the index publishes and the market shelf draws, so this is
+ * the build-time gate: `build-index.mjs` refuses to write a document any of
+ * whose templates fails, and `verify-index.ts` re-checks the published file.
+ *
+ * @param {unknown} value - anything claiming to be a template.
+ * @returns {{ ok: true, value: object } | { ok: false, errors: string[] }} the checked template.
  */
 export function validateWorkbench(value) {
+  if (!isRecord(value)) return { ok: false, errors: ['(root): must be an object'] }
   const errors = []
-  if (!isRecord(value)) {
-    return { ok: false, errors: ['(root): must be an object'] }
-  }
+  if (value.schema !== SCHEMA) errors.push(`schema: must be "${SCHEMA}"`)
+  if (!isWorkbenchId(value.id)) errors.push('id: must match ^[a-z0-9][a-z0-9-]{1,39}$')
 
-  if (value.schema !== WORKBENCH_SCHEMA) {
-    errors.push(`schema: must be "${WORKBENCH_SCHEMA}"`)
-  }
-  if (!isText(value.id) || !ID.test(value.id)) {
-    errors.push(`id: must match ${ID_PATTERN}`)
-  }
-  // `icon` is a path relative to the index, never a URL or an absolute path:
-  // it is resolved against the market's own document.
-  if (value.icon !== undefined && (!isText(value.icon) || /^[a-z]+:|^\/|\\|\.\./iu.test(value.icon))) {
-    errors.push('icon: must be a relative path inside the index (no scheme, no leading slash, no "..")')
-  }
-  if (value.source !== undefined && (!isText(value.source) || value.source.trim() === '')) {
-    errors.push('source: must be a non-empty string')
-  }
+  const title = value.title === undefined ? undefined : readTextMap(value.title, 'title', MAX_TITLE, errors)
+  const description = value.description === undefined ? undefined : readTextMap(value.description, 'description', MAX_DESCRIPTION, errors)
+  const capabilities = value.capabilities === undefined ? undefined : readTextMap(value.capabilities, 'capabilities', MAX_CAPABILITIES, errors)
+  if (value.icon !== undefined && !isText(value.icon)) errors.push('icon: must be a string')
+  if (value.source !== undefined && !isText(value.source)) errors.push('source: must be a string')
   if (value.updatedAt !== undefined && (!isText(value.updatedAt) || Number.isNaN(Date.parse(value.updatedAt)))) {
     errors.push('updatedAt: must be an ISO 8601 timestamp')
   }
-  if (value.audience !== undefined) {
-    if (!isRecord(value.audience)) {
-      errors.push('audience: must be an object')
-    } else if (value.audience.roles !== undefined
-      && (!Array.isArray(value.audience.roles) || !value.audience.roles.every(isText))) {
-      errors.push('audience.roles: must be an array of strings')
-    }
-  }
+  if (value.audience !== undefined && !isRecord(value.audience)) errors.push('audience: must be an object')
 
-  // Each text map is read once, with its failure mode stated here rather than
-  // inferred from the error list: absent → `{}`, present but unusable → `{}`
-  // (the error is already recorded), usable → the checked copy.
-  const textMap = (raw, name, max) => (raw === undefined ? {} : (readTextMap(raw, name, max, errors)[0] ?? {}))
-  const title = textMap(value.title, 'title', MAX_TITLE)
-  const description = textMap(value.description, 'description', MAX_DESCRIPTION)
-  const capabilities = value.capabilities === undefined
-    ? undefined
-    : readTextMap(value.capabilities, 'capabilities', MAX_CAPABILITIES, errors)[0]
-
-  const nav = readList(value.nav, 'nav', errors, readEntry)
-  const actions = readList(value.actions, 'actions', errors, readEntry)
-
-  // A dropped member already recorded its own reason, so the list reader adds
-  // none; the length checks below then speak for themselves.
-  const rawMembers = readList(value.members, 'members', errors, readMember)
+  const nav = readListRule(value.nav, 'nav', errors, (entry, path) => readEntryRule(entry, path, errors, ENTRY_LIMITS))
+  const actions = readListRule(value.actions, 'actions', errors, (entry, path) => readEntryRule(entry, path, errors, ENTRY_LIMITS))
+  const members = readListRule(value.members, 'members', errors, (entry, path) => readMember(entry, path, errors))
   if (Array.isArray(value.members)) {
-    if (value.members.length === 0) {
-      errors.push('members: must list at least 1 member')
-    } else if (value.members.length > MAX_MEMBERS) {
-      errors.push(`members: exceeds ${MAX_MEMBERS} members`)
-    }
+    if (value.members.length === 0) errors.push('members: must list at least 1 member')
+    else if (value.members.length > MAX_MEMBERS) errors.push(`members: exceeds ${MAX_MEMBERS} members`)
   }
   const seen = new Set()
-  for (const [index, member] of rawMembers.entries()) {
-    if (seen.has(member.name)) {
-      errors.push(`members[${index}].name: duplicate member ${JSON.stringify(member.name)}`)
-    }
+  for (const [index, member] of members.entries()) {
+    if (seen.has(member.name)) errors.push(`members[${index}].name: duplicate member ${JSON.stringify(member.name)}`)
     seen.add(member.name)
   }
 
   if (errors.length > 0) return { ok: false, errors }
-
   return {
     ok: true,
     value: {
-      schema: WORKBENCH_SCHEMA,
+      schema: SCHEMA,
       id: value.id,
-      title,
-      description,
+      ...(title === undefined ? {} : { title }),
+      ...(description === undefined ? {} : { description }),
       ...(value.icon === undefined ? {} : { icon: value.icon }),
-      ...(value.audience === undefined ? {} : { audience: structuredClone(value.audience) }),
+      ...(value.audience === undefined ? {} : { audience: value.audience }),
       ...(value.source === undefined ? {} : { source: value.source }),
-      members: rawMembers,
-      ...(nav.length === 0 ? {} : { nav }),
-      ...(actions.length === 0 ? {} : { actions }),
+      members,
+      nav,
+      actions,
       ...(capabilities === undefined ? {} : { capabilities }),
-      ...(value.updatedAt === undefined ? {} : { updatedAt: value.updatedAt }),
+      ...(isText(value.updatedAt) ? { updatedAt: value.updatedAt } : {}),
     },
   }
 }
 
 /**
- * Check the index's top-level `workbenches[]`.
+ * Check a document's top-level `workbenches[]`.
  *
  * Two rules, both about the document a client will actually fetch: every
- * template must pass {@link validateWorkbench}, and every member must be a
- * package the index carries — a template is a promise to install those plugins,
- * so a dangling name would publish that promise broken. Ids must be unique
- * because the shelf and the workbench storage both key on them.
+ * template passes `validateWorkbench`, and every member names a package the
+ * index carries (a template is a promise to install those plugins, so a dangling
+ * name would publish that promise broken). Ids must be unique because the shelf
+ * and the workbench storage both key on them.
  *
- * It lives here, next to `validateWorkbench`, so `build-index.mjs`,
- * `verify-index.ts` and the tests share one implementation and one wording.
- * @param document - the parsed index, before format-1 validation drops the member.
- * @param packages - every package name the index lists.
- * @returns one `workbench <id>: <problem>` string per problem; empty when fine.
+ * @param {unknown} document - a parsed index document.
+ * @param {ReadonlySet<string>} packages - every plugin name the index lists.
+ * @returns {string[]} one `workbench <id>: <problem>` per problem; empty when fine.
  */
 export function checkWorkbenches(document, packages) {
-  const workbenches = document?.workbenches
-  if (workbenches === undefined) return []
-  if (!Array.isArray(workbenches)) return ['workbenches: must be an array of templates']
-
-  const failures = []
-  const ids = new Set()
-  for (const [position, template] of workbenches.entries()) {
-    // The id is read before validation so a template that cannot be validated
-    // still names itself in the failure.
-    const named = template?.id
-    const id = isText(named) && named !== '' ? named : `(workbenches[${position}])`
-    const problem = (detail) => `workbench ${id}: ${detail}`
-    const validated = validateWorkbench(template)
-    if (validated.ok) {
-      for (const [index, member] of validated.value.members.entries()) {
-        if (!packages.has(member.name)) {
-          failures.push(problem(`members[${index}].name "${member.name}" is not in this index`))
-        }
-      }
-    } else {
-      for (const detail of validated.errors) failures.push(problem(detail))
+  const problems = []
+  if (!isRecord(document)) return ['(root): must be an object']
+  const list = document.workbenches
+  if (list === undefined) return problems
+  if (!Array.isArray(list)) return ['workbenches: must be an array']
+  const seen = new Set()
+  for (const [index, template] of list.entries()) {
+    const checked = validateWorkbench(template)
+    const id = isRecord(template) && isText(template.id) ? template.id : `#${index}`
+    if (!checked.ok) {
+      for (const error of checked.errors) problems.push(`workbench ${id}: ${error}`)
+      continue
     }
-    if (isText(named) && named !== '') {
-      if (ids.has(named)) failures.push(problem('duplicate template id'))
-      ids.add(named)
+    if (seen.has(id)) problems.push(`workbench ${id}: duplicate id`)
+    seen.add(id)
+    if (!isRecord(template)) continue
+    for (const [position, member] of checked.value.members.entries()) {
+      if (!packages.has(member.name)) {
+        problems.push(`workbench ${id}: members[${position}].name "${member.name}" is not in this index`)
+      }
     }
   }
-  return failures
+  return problems
 }

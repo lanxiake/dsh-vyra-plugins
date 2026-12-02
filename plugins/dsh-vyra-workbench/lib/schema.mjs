@@ -2,7 +2,8 @@
  * Validate one user workbench — the document the service stores at
  * `workbenches/<id>.json` (spec §5.2) — into the shape it writes back out.
  *
- * The rules are the template rules from `scripts/workbench-schema.mjs` plus the
+ * The rules are the template rules (`scripts/workbench-schema.mjs` at build time,
+ * generated into `lib/schema.rules.mjs` for the package) plus the
  * three things a user document adds:
  *
  * - a **top-level key whitelist**, so a key this version does not know is
@@ -19,6 +20,19 @@
  * *unknown to this version* (reporting it would make every older service
  * version warn about every newer one's fields).
  *
+ * ## Where the rules live
+ *
+ * `scripts/workbench-schema.mjs` is the **single implementation**: the build
+ * imports it to publish and verify the index, and this file imports it for the
+ * shape rules a template and a stored document share — the id rule, the
+ * platform list, the roles, the editor list, `normalizeMembers`, and the
+ * `nav` / `actions` entry check. The plugin's `package.json` lists `../../scripts`
+ * in `files`, so an installed copy still has the module beside it.
+ *
+ * What stays local is what only a *stored* document has: the key whitelist, the
+ * credential rule, `origin`, `dirty`, the timestamps and `lastEdit`'s own
+ * fields. One rule, one place; the other half is not a second copy.
+ *
  * Nothing here throws on bad input: an imported document comes from a file the
  * user picked or an Agent typed, so a problem is an `errors` entry, not an
  * exception that surfaces as a 500.
@@ -26,31 +40,30 @@
  * @module dsh-vyra-workbench/schema
  */
 
-/** The schema marker a user workbench carries. Any other value is another format. */
-export const SCHEMA = 'vyra.workbench/1'
+import {
+  EDITORS,
+  isWorkbenchId,
+  MEMBER_ROLES,
+  MEMBER_SOURCES,
+  normalizeEditor,
+  normalizeMembers,
+  SCHEMA,
+  WHEN_PLATFORMS,
+} from './schema.rules.mjs'
+import * as rules from './schema.rules.mjs'
 
-/** `^[a-z0-9][a-z0-9-]{1,39}$` — a workbench id is a file name, so it is a whitelist. */
-const WORKBENCH_ID = /^[a-z0-9][a-z0-9-]{1,39}$/u
-
-/**
- * `process.platform` values a member's `when.platforms` may name. Mirrors
- * `scripts/workbench-schema.mjs` and the market's `workbench/config.mjs`; a
- * group like `'mac'` is a typo, not an alias.
- */
-export const WHEN_PLATFORMS = [
-  'win32',
-  'darwin',
-  'linux',
-  'wsl',
-  'freebsd',
-  'openbsd',
-  'sunos',
-  'aix',
-  'android',
-  'cygwin',
-  'netbsd',
-  'haiku',
-]
+export {
+  EDITORS,
+  isWorkbenchId,
+  MEMBER_ROLES,
+  MEMBER_SOURCES,
+  normalizeEditor,
+  normalizeMembers,
+  recordBundleName,
+  SCHEMA,
+  validateWorkbench,
+  WHEN_PLATFORMS,
+} from './schema.rules.mjs'
 
 /**
  * The only keys a stored workbench may carry. `icon`, `audience` and `source`
@@ -119,20 +132,6 @@ const CREDENTIAL_CAMEL = /(?:key|token|password|secret)$/iu
 /** Where a user workbench came from (spec §5.2 `origin`). */
 const ORIGIN_KINDS = new Set(['template', 'blank', 'import'])
 
-/** `lastEdit.by`: who touched the document last (spec §6.3 trust markers). */
-const EDITORS = new Set(['user', 'agent', 'template-sync'])
-
-const MEMBER_ROLES = new Set(['workbench', 'domain', 'tool', 'member'])
-
-/**
- * Where a member came from (spec §5.2 `members[]` "多了 addedAt / source",
- * §6.2 GC rule 1). `template` and `user` are the two the spec's GC rule reasons
- * about; `agent` is a member an Agent added, `import` one an imported document
- * brought in. Nothing assigns a default: a member written before the field
- * existed simply has none, and the reader treats a missing value as "unknown".
- */
-const MEMBER_SOURCES = new Set(['template', 'user', 'agent', 'import'])
-
 const MAX_MEMBERS = 40
 const MAX_TITLE = 200
 const MAX_DESCRIPTION = 200
@@ -142,29 +141,6 @@ const MAX_EDIT_NOTE = 120
 
 const isRecord = (value) => typeof value === 'object' && value !== null && !Array.isArray(value)
 const isText = (value) => typeof value === 'string'
-
-/**
- * Whether `id` may name a workbench (and therefore a record bundle directory).
- *
- * The market plugin carries the same rule for its client half. Neither package
- * imports the other at runtime; `test/store.test.mjs` imports both and asserts
- * they answer identically, which is the only place a drift would be caught.
- * @param id - the candidate id.
- * @returns true only for 2–40 characters of `[a-z0-9-]` starting with a letter or digit.
- */
-export function isWorkbenchId(id) {
-  return typeof id === 'string' && WORKBENCH_ID.test(id)
-}
-
-/**
- * The package name of a workbench's record bundle (spec §5.4). Ids pass
- * {@link isWorkbenchId}, so two workbenches cannot generate one name.
- * @param id - the workbench id.
- * @returns `dsh-vyra-workbench-<id>-local`.
- */
-export function recordBundleName(id) {
-  return `dsh-vyra-workbench-${id}-local`
-}
 
 /**
  * Whether a key names a credential.
@@ -234,59 +210,67 @@ function readTextMap(value, path, max, errors) {
 }
 
 /**
- * Check one `nav[]` / `actions[]` entry. Unknown keys are dropped like unknown
- * top-level keys are.
+ * Check one `nav[]` / `actions[]` entry and return it with unknown keys dropped.
+ *
+ * The shape is `workbench-entry.mjs`'s — the same function the build-time
+ * template check runs — so an entry the index accepts is an entry a stored
+ * document accepts, and only the caps differ (they are the same numbers here).
  * @param value - the candidate entry.
- * @param path - JSON path used in the error message.
+ * @param path - JSON path used in the error message (`nav[2]`).
  * @param errors - the list to append to.
  * @returns the normalized entry, or `undefined` when it cannot be read.
  */
 function readEntry(value, path, errors) {
-  if (!isRecord(value) || !isText(value.id)) {
-    errors.push(`${path}.id: must be a string`)
-    return undefined
-  }
-  if (value.id.length === 0) errors.push(`${path}.id: must not be empty`)
-  else if (value.id.length > MAX_ENTRY_ID) errors.push(`${path}.id: exceeds ${MAX_ENTRY_ID} characters`)
-  for (const key of ['workbench', 'command']) {
-    if (value[key] !== undefined && !isText(value[key])) errors.push(`${path}.${key}: must be a string`)
-  }
-  const label = value.label === undefined ? undefined : readTextMap(value.label, `${path}.label`, MAX_TITLE, errors)
-  return {
-    id: value.id,
-    ...(label === undefined ? {} : { label }),
-    ...(value.workbench === undefined ? {} : { workbench: value.workbench }),
-    ...(value.command === undefined ? {} : { command: value.command }),
-  }
+  return rules.readEntry(value, path, errors, ENTRY_LIMITS)
 }
 
+/** The caps a stored document's entries are checked against — the template's. */
+const ENTRY_LIMITS = { maxId: MAX_ENTRY_ID, maxLabel: MAX_TITLE }
+
 /**
- * Check one member and fill in the three defaults (spec §5.1.2). Unknown member
- * keys are dropped, so a member borrowed from a template or another version is
- * stored as the same three-flag record every other member is.
+ * Check one member: report every problem with it, and return the normalized
+ * member the whole service writes (spec §5.1.2).
+ *
+ * Acceptance is `normalizeMembers`' — a bare name, or an object that may carry
+ * `required`, `enabled`, `role`, `title`, `when`, `addedAt` and `source` — so a
+ * document written by the market page's edit view and one written by an Agent
+ * are read the same way, and `title` and `when` survive instead of being
+ * flattened away.
  * @param value - the candidate member.
  * @param path - JSON path used in the error message.
  * @param errors - the list to append to.
  * @returns the normalized member, or `undefined` when it cannot be read.
  */
 function readMember(value, path, errors) {
-  if (!isRecord(value)) {
+  // A bare package name is a member too (the shape a record bundle writes).
+  if (typeof value === 'string') {
+    const [named] = normalizeMembers([value])
+    if (named === undefined) errors.push(`${path}.name: must be a non-empty package name`)
+    return named
+  }
+  if (!isRecord(value) && typeof value !== 'string') {
     errors.push(`${path}: must be an object`)
     return undefined
+  }
+  if (typeof value === 'string') {
+    const [named] = normalizeMembers([value])
+    if (named === undefined) errors.push(`${path}.name: must be a non-empty package name`)
+    return named
   }
   const name = value.name
   if (!isText(name) || name.length === 0) {
     errors.push(`${path}.name: must be a non-empty package name`)
     return undefined
   }
-  const title = value.title === undefined ? undefined : readTextMap(value.title, `${path}.title`, MAX_TITLE, errors)
+  const [member] = normalizeMembers([value])
+  if (value.title !== undefined) readTextMap(value.title, `${path}.title`, MAX_TITLE, errors)
   for (const flag of ['required', 'enabled']) {
     if (value[flag] !== undefined && typeof value[flag] !== 'boolean') {
       errors.push(`${path}.${flag}: must be true or false`)
     }
   }
-  if (value.role !== undefined && !MEMBER_ROLES.has(value.role)) {
-    errors.push(`${path}.role: unknown role "${value.role}" (${[...MEMBER_ROLES].join(' | ')})`)
+  if (value.role !== undefined && !MEMBER_ROLES.includes(value.role)) {
+    errors.push(`${path}.role: unknown role "${value.role}" (${MEMBER_ROLES.join(' | ')})`)
   }
   if (value.when !== undefined) {
     if (!isRecord(value.when)) {
@@ -305,34 +289,18 @@ function readMember(value, path, errors) {
     }
   }
   // `addedAt` / `source` are what a user workbench's member carries on top of
-  // the template's (spec §5.2); the rest of a template member is dropped.
-  const addedAt = value.addedAt
-  if (addedAt !== undefined && (!isText(addedAt) || Number.isNaN(Date.parse(addedAt)))) {
+  // the template's (spec §5.2).
+  if (value.addedAt !== undefined && (!isText(value.addedAt) || Number.isNaN(Date.parse(value.addedAt)))) {
     errors.push(`${path}.addedAt: must be an ISO 8601 timestamp`)
   }
   // Where the member came from. Spec §6.2's GC rule uninstalls only members
   // recorded as `template` or `user`, so an unreadable value is refused rather
   // than defaulted: guessing `user` could uninstall a plugin the template
   // brought in.
-  const source = value.source
-  if (source !== undefined && !isText(source)) {
-    errors.push(`${path}.source: must be a string`)
-  } else if (source !== undefined && !MEMBER_SOURCES.has(source)) {
-    errors.push(`${path}.source: unknown source ${JSON.stringify(source)} (${[...MEMBER_SOURCES].join(' | ')})`)
+  if (value.source !== undefined && (!isText(value.source) || !MEMBER_SOURCES.includes(value.source))) {
+    errors.push(`${path}.source: unknown source ${JSON.stringify(value.source)} (${MEMBER_SOURCES.join(' | ')})`)
   }
-  const when = value.when !== undefined && isRecord(value.when) && Array.isArray(value.when.platforms)
-    ? { platforms: [...value.when.platforms] }
-    : undefined
-  return {
-    name,
-    ...(title === undefined ? {} : { title }),
-    required: value.required ?? false,
-    enabled: value.enabled ?? true,
-    role: value.role ?? 'member',
-    ...(when === undefined ? {} : { when }),
-    ...(addedAt === undefined ? {} : { addedAt }),
-    ...(source === undefined ? {} : { source }),
-  }
+  return member
 }
 
 /**
@@ -394,8 +362,11 @@ function readLastEdit(value, errors) {
     errors.push('lastEdit: must be an object')
     return undefined
   }
-  if (!EDITORS.has(value.by)) {
-    errors.push(`lastEdit.by: unknown editor ${JSON.stringify(value.by)} (${[...EDITORS].join(' | ')})`)
+  // `normalizeEditor` folds the retired `template` spelling onto
+  // `template-sync`, so a document an older market build wrote still validates
+  // and the one the store keeps names one editor per meaning (spec §6.3).
+  if (!EDITORS.includes(value.by)) {
+    errors.push(`lastEdit.by: unknown editor ${JSON.stringify(value.by)} (${EDITORS.join(' | ')})`)
   }
   if (value.at !== undefined && (!isText(value.at) || Number.isNaN(Date.parse(value.at)))) {
     errors.push('lastEdit.at: must be an ISO 8601 timestamp')
@@ -405,7 +376,7 @@ function readLastEdit(value, errors) {
     errors.push(`lastEdit.note: must be a string of at most ${MAX_EDIT_NOTE} characters`)
   }
   return {
-    by: value.by,
+    by: normalizeEditor(value.by),
     ...(value.at === undefined ? {} : { at: value.at }),
     ...(value.note === undefined ? {} : { note: value.note }),
   }

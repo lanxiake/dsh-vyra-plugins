@@ -22,6 +22,8 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { checkWorkbenches } from './workbench-schema.mjs'
+import { readTemplates } from './workbench-build.mjs'
+import { declarationsOf, deriveCapabilities, deriveEntries, writeServiceRules } from './workbench-generate.mjs'
 
 const GITHUB_REMOTE = 'https://github.com/lanxiake/dsh-vyra-plugins.git'
 const GITCODE_REMOTE = 'https://gitcode.com/qq_42997950111111111111111sfq/dsh-vyra-plugins.git'
@@ -196,21 +198,41 @@ export function buildIndexDocument(source, templates = [], options = {}) {
   }
 }
 
-/** Build and write both files; the entry point `pnpm run build:index` runs. */
-export async function main(templates) {
+/**
+ * Build and write all three documents: the two index files and the service's
+ * own copy of the templates.
+ *
+ * The service copy (`plugins/dsh-vyra-workbench/lib/templates.data.json`) is
+ * written from the same array the index publishes, in one run, so the two cannot
+ * be refreshed separately and drift — which is what the review found. It is
+ * written here rather than hand-maintained on purpose: the service must answer
+ * `GET /templates` without touching the network (spec §11.1) and without
+ * importing the market, so it carries a copy, and this is the only writer of it.
+ */
+export async function main(root = resolve(import.meta.dirname, '..')) {
   const { manifest } = await import('./market-manifest.ts')
+  const { templates, problems } = readTemplates(root)
+  if (problems.length > 0) {
+    for (const problem of problems) console.error(`build-index: ${problem}`)
+    throw new Error(`build-index: ${problems.length} problem(s) in the workbench templates`)
+  }
   const { domestic, overseas } = buildIndexDocument(manifest, templates)
-  const root = resolve(import.meta.dirname, '..')
   writeFileSync(resolve(root, 'docs/index.json'), `${JSON.stringify(domestic, undefined, 2)}\n`)
   writeFileSync(resolve(root, 'docs/index-github.json'), `${JSON.stringify(overseas, undefined, 2)}\n`)
+  writeFileSync(resolve(root, 'plugins/dsh-vyra-workbench/lib/templates.data.json'), `${JSON.stringify(templates, undefined, 2)}\n`)
+  // The rule reaches the service the same way: a published package cannot carry
+  // a file from above its own directory, so the one implementation is rendered
+  // into the package at build time and compared with it by two suites.
+  const rulesWritten = writeServiceRules(root)
   console.log(`build-index: wrote ${domestic.plugins.length} plugin(s) and ${templates.length} workbench template(s) `
     + 'to docs/index.json (gitcode) and docs/index-github.json (github)')
+  console.log('build-index: refreshed plugins/dsh-vyra-workbench/lib/templates.data.json from the same templates')
+  console.log(`build-index: refreshed ${rulesWritten.join(', ')} from scripts/workbench-schema.mjs`)
 }
 
 // `node scripts/build-index.mjs` and `pnpm run build:index` both land here; an
 // import of this module (a test, `node -e`) must not write files, hence the
 // guard. `process.argv[1]` is absent when Node was given no script at all.
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const { WORKBENCH_TEMPLATES } = await import('./workbench-manifest.mjs')
-  await main(WORKBENCH_TEMPLATES)
+  await main()
 }

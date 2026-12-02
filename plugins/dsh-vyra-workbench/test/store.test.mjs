@@ -154,8 +154,12 @@ test('an unknown member source is refused with the allowed values', () => {
   const result = validateUserWorkbench({ ...wb, members: [{ name: 'a', source: 'somewhere' }] })
   assert.equal(result.ok, false)
   assert.deepEqual(result.errors, ['members[0].source: unknown source "somewhere" (template | user | agent | import)'])
+  // A non-string source is "unknown", not "not a string": the rule the service
+  // and the build share reads both through `MEMBER_SOURCES`, and `normalizeMembers`
+  // drops either. Wording differs, refusal does not.
   const notText = validateUserWorkbench({ ...wb, members: [{ name: 'a', source: 7 }] })
-  assert.deepEqual(notText.errors, ['members[0].source: must be a string'])
+  assert.equal(notText.ok, false)
+  assert.deepEqual(notText.errors, ['members[0].source: unknown source 7 (template | user | agent | import)'])
 })
 
 test('an imported document drops unknown keys and reports credentials', () => {

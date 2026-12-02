@@ -280,8 +280,25 @@ export function createStore({ root }) {
       const id = checked.value.id
       const file = fileOf(id)
       if (file === undefined) return { ...BAD_ID, stripped: checked.stripped }
-      const at = new Date().toISOString()
+      // What this write leaves *behind* has to be readable too: the document it
+      // is about to replace becomes the snapshot `undo` restores verbatim, so a
+      // document this version could not read would make that undo refuse (or
+      // restore a shape nothing here validates). An unreadable file is replaced
+      // — a hand-edited workbench is exactly what a write is meant to repair —
+      // but a readable one that this version would refuse is reported, by file
+      // and reason, rather than overwritten with no record of why.
       const previous = existsSync(file) ? readJson(file) : undefined
+      if (previous !== undefined && previous !== null) {
+        const readable = validateUserWorkbench(previous)
+        if (!readable.ok) {
+          return {
+            ok: false,
+            errors: [`stored: ${file} would be the document undo restores, and this version cannot read it (${readable.errors.join('; ')})`],
+            stripped: checked.stripped,
+          }
+        }
+      }
+      const at = new Date().toISOString()
       const document = {
         ...checked.value,
         createdAt: checked.value.createdAt ?? previous?.createdAt ?? at,

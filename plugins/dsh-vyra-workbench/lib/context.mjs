@@ -10,17 +10,20 @@
  * copy taken from `docs/index.json` at build time:
  *
  * ```
- *   docs/index.json  ──(build:index)──▶  docs/index-github.json  ──(published market index)
- *        └──── ./templates.data.json  (this package's copy)
+ *   scripts/workbench-templates.data.json   (hand-written: what a person decides)
+ *        │  + member packages' `dsh.workbench` declarations
+ *        ▼
+ *   scripts/workbench-build.mjs  ──(node scripts/build-index.mjs)──▶  docs/index.json
+ *                                                              └──▶  lib/templates.data.json  (this package)
  * ```
  *
  * Two things about that copy are contract rather than convenience:
  *
- * - **`lib/templates.data.json` is generated, never typed.** It is
- *   `docs/index.json`'s `workbenches` array, re-serialized; it must be
- *   refreshed whenever the index's templates change. Task 10 adds a
- *   `verify:index` check that compares the two and fails when they drift — until
- *   then nothing enforces it, which is why this note is here.
+ * - **`lib/templates.data.json` is generated, never typed.** `node scripts/build-index.mjs`
+ *   writes it from the same array the index publishes, and both are checked
+ *   against the derived result on every `verify:index` and by this package's own
+ *   `test/templates.test.mjs` — a template edit that forgets to rebuild fails a
+ *   suite, not a user.
  * - **A parse failure costs the templates, never the service.** A corrupt
  *   `DSH_WORKBENCH_TEMPLATES` file or a truncated copy answers `[]` and logs a
  *   warning: the tools then list no templates, while everything that works on
@@ -140,7 +143,12 @@ export function registerWorkbench(ctx, { store, root, templates, platform }) {
           const active = store.state().active
           if (active === null || active === undefined) return undefined
           const workbench = store.read(active)
-          return workbench === undefined ? undefined : tools.sectionText(active, workbench)
+          if (workbench === undefined) return undefined
+          // No bundle list: this service has no plugin index and the prompt is
+          // built on every model request, so "还有 N 个未装" would be a count
+          // against nothing (every member would read as missing). The section
+          // names the members instead and makes no claim about installation.
+          return tools.sectionText(active, workbench)
         },
       })
     }, 'systemPrompt')

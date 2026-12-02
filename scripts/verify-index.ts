@@ -88,6 +88,35 @@ for (const plugin of index.plugins) {
 const listedNames = (value as { plugins: readonly { name: string }[] }).plugins.map((entry) => entry.name)
 failures.push(...checkWorkbenches(value, new Set(listedNames)))
 
+// The published templates and the service's own copy must both be what the
+// build would derive today. Before this check the two had drifted in exactly the
+// way nobody noticed: `docs/index.json` had `nav` entries for every template and
+// the service's copy had them for two, so a workbench installed through the
+// service lost its seat and one installed through the market kept it. Comparing
+// both copies with the *derived* result, rather than with each other, also
+// catches a hand edit to the package declarations the templates are built from.
+{
+  const { readTemplates, templateDrift } = await import('./workbench-build.mjs')
+  const derived = readTemplates(root)
+  for (const problem of derived.problems) failures.push(`templates: ${problem}`)
+  if (derived.problems.length === 0) {
+    failures.push(...templateDrift((value as { workbenches?: unknown }).workbenches, derived.templates)
+      .map((line) => `docs/index.json ${line}`))
+    const serviceCopyPath = resolve(root, 'plugins/dsh-vyra-workbench/lib/templates.data.json')
+    let serviceCopy: unknown
+    try {
+      serviceCopy = JSON.parse(readFileSync(serviceCopyPath, 'utf8'))
+    } catch (error) {
+      failures.push(`plugins/dsh-vyra-workbench/lib/templates.data.json: ${
+        error instanceof Error ? error.message : String(error)} — rebuild with node scripts/build-index.mjs`)
+    }
+    if (serviceCopy !== undefined) {
+      failures.push(...templateDrift(serviceCopy, derived.templates)
+        .map((line) => `lib/templates.data.json ${line}`))
+    }
+  }
+}
+
 // The installer gates on the `engines.dsh` inside the *pinned commit's*
 // package.json, so an index entry claiming a range the package does not carry
 // (or vice versa) makes the client show one compatibility and install another.

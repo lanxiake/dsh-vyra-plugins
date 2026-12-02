@@ -28,7 +28,7 @@
 
 import { fenceAllows } from './fence.mjs'
 import { checkRecords, writeRecord } from './record.mjs'
-import { isWorkbenchId } from './schema.mjs'
+import { isWorkbenchId, validateUserWorkbench } from './schema.mjs'
 import { createStore } from './store.mjs'
 
 /** The one prefix the service owns. */
@@ -422,6 +422,17 @@ export function createRoutes({ root, templates, now, log, bindHost } = {}) {
     const workbenches = wanted === undefined ? store.list() : [store.read(wanted)].filter(Boolean)
     if (wanted !== undefined && workbenches.length === 0) {
       return [404, failure(CODES.notFound, `no workbench "${wanted}"`)]
+    }
+    // A stored document is checked before its bundle is rebuilt, exactly as
+    // `POST /apply` checks a posted one: a definition this version cannot read
+    // is a document the shelf, the Agent and the record would each read
+    // differently, and rebuilding a bundle from it would put the disagreement
+    // on disk. Refusing here writes nothing at all.
+    for (const workbench of workbenches) {
+      const checked = validateUserWorkbench(workbench)
+      if (!checked.ok) {
+        return [400, failureWithDetails(CODES.badRequest, checked.errors.map((line) => `stored ${workbench?.id ?? '(unknown)'}: ${line}`))]
+      }
     }
     const written = []
     for (const workbench of workbenches) {

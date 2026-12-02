@@ -298,11 +298,20 @@ function change(workbench, changes, { templates = () => [], now = () => new Date
   const at = now().toISOString()
   const diff = []
 
-  /** The title a template or an index entry carries, when one knows the name. */
-  const knownTitle = (name) => {
+  /**
+   * The member a template lists, when one knows the name.
+   *
+   * Adding a package that a template already lists must keep what the template
+   * said about it — its `role`, its platform rule, its default, its title — or
+   * the addition silently flattens the one description of that member the index
+   * publishes (the review found exactly that: every add became
+   * `{ required: false, enabled: true, role: 'member' }`, losing `title` and
+   * `when`). A member a template does not list gets the conservative defaults.
+   */
+  const knownMember = (name) => {
     for (const template of templates() ?? []) {
       const member = (template?.members ?? []).find((entry) => entry?.name === name)
-      if (member?.title !== undefined) return textMap(member.title)
+      if (member !== undefined) return member
     }
     return undefined
   }
@@ -321,13 +330,19 @@ function change(workbench, changes, { templates = () => [], now = () => new Date
     const position = members.findIndex((member) => member.name === operation.name)
     if (operation.op === 'add') {
       if (position !== -1) throw new Error(`add: "${operation.name}" is already a member`)
-      const found = textMap(operation.title) ?? knownTitle(operation.name)
+      const template = knownMember(operation.name)
+      const found = textMap(operation.title) ?? (template?.title === undefined ? undefined : textMap(template.title))
+      const when = template?.when === undefined ? undefined : { platforms: [...(template.when.platforms ?? [])] }
       members.push({
         name: operation.name,
         ...(found === undefined ? {} : { title: found }),
-        required: false,
-        enabled: true,
-        role: 'member',
+        // The template's own flags when it has this member, and the
+        // conservative defaults when it does not: a package no template
+        // describes is not required, and it is on.
+        required: template?.required === true,
+        enabled: template?.enabled ?? true,
+        role: template?.role ?? 'member',
+        ...(when === undefined || when.platforms.length === 0 ? {} : { when }),
         addedAt: at,
         source: AGENT_SOURCE,
       })
@@ -553,27 +568,52 @@ export function createTools({ store, templates = () => [], root, now = () => new
   }
 
   /**
-   * The bundles a plan is read against.
+   * The catalogue a plan is read against, in the shape the market's own plan
+   * takes: a `Map<string, BundleInfo>`, or `undefined` when there is none.
    *
-   * A caller that has the Host's `listBundles()` hands them over, and that is
-   * the only list that can answer `install` / `not-in-index`: the index is the
-   * catalogue of what exists, not the list of what this machine runs. When the
-   * call does not carry one, this package knows nothing about the catalogue, and
-   * so the only truthful answer is about the one thing it can see — whether a
-   * stored workbench already lists the package. `from` names which of the two
-   * readings the answer came from, so the Agent can tell "not installed" apart
-   * from "nobody said".
+   * Only the Host's `listBundles()` is a catalogue — the list of what exists and
+   * what this profile runs. This package has no plugin index of its own (spec
+   * §11.1), so when no list is passed there is no honest catalogue to plan
+   * against, and pretending one exists is what made the market and the Agent
+   * disagree. The stored workbenches are *not* a substitute: they say which
+   * packages a user once listed, not which are installed, so a member this
+   * machine does not have would be planned as `install` and might be ordered
+   * when it is already there — and a member it has would never be seen.
+   *
+   * `catalogue` therefore says which of the two situations a plan is in:
+   * `arguments` (a list was passed) or `unknown`. Both callers of this function
+   * turn `unknown` into the conservative answer (see `unknownPlan`).
    * @param argument - `Map`, `[name, bundle][]`, or `undefined`.
-   * @param workbenches - the stored workbenches, used when `argument` is absent.
-   * @returns `{ bundles, from }`.
+   * @returns `{ bundles, catalogue }`; `bundles` is `undefined` when unknown.
    */
-  const bundlesFor = (argument, workbenches) => {
-    if (argument !== undefined) return { bundles: bundleIndex(argument), from: 'arguments' }
-    return {
-      bundles: new Map(workbenches.flatMap((entry) => (entry.members ?? []).map((member) => [member.name, { installed: true }]))),
-      from: 'workbenches',
-    }
+  const bundlesFor = (argument) => {
+    if (argument === undefined) return { bundles: undefined, catalogue: 'unknown' }
+    return { bundles: bundleIndex(argument), catalogue: 'arguments' }
   }
+
+  /**
+   * The plan a template gets when no catalogue was passed: every row `unknown`.
+   *
+   * The review's ruling, and the same conservatism `planInstall` already applies
+   * to a platform it cannot read: a member whose installation cannot be known is
+   * not claimed to be installed, missing, or skipped. It keeps its place, its
+   * title and its template flags; only `state` is `unknown`, and nothing is
+   * deferred — deferring is a platform decision, and this is a catalogue one.
+   * @param template - the template being planned.
+   * @returns the rows, and empty `deferred` / `blocked` / `warnings`.
+   */
+  const unknownPlan = (template) => ({
+    rows: (template?.members ?? []).map((member) => ({
+      name: member.name,
+      ...(member.title === undefined ? {} : { title: member.title }),
+      required: member.required === true,
+      state: 'unknown',
+      enable: member.enabled !== false,
+    })),
+    deferred: [],
+    blocked: [],
+    warnings: [],
+  })
 
   /**
    * Rebuild one workbench's record bundle, reporting the outcome instead of
@@ -596,29 +636,19 @@ export function createTools({ store, templates = () => [], root, now = () => new
   }
 
   /**
-   * The plan for a template, read against the bundles a caller handed over (or
-   * the workbenches').
+   * The plan for a template, read against the catalogue a caller handed over.
    *
-   * Without a bundle list, a member this machine's workbenches do not name is
-   * left out of `not-installed`-style reporting rather than labelled
-   * `not-in-index`: the catalogue cannot be consulted, so "the index does not
-   * carry it" would be a claim about a list nobody passed in.
+   * With no catalogue every row is `unknown` (see `unknownPlan`) and the answer
+   * says so: the market shows install / have against the full index, and the
+   * service must not show install against a copy of the templates while having
+   * no idea what is installed.
    */
   const previewTemplate = (id, bundles) => {
     const template = (templates() ?? []).find((entry) => entry?.id === id)
     if (template === undefined) throw new Error(`unknown template ${JSON.stringify(id)}: the index carries no workbench of that id`)
-    const { bundles: index, from } = bundlesFor(bundles, store.list())
-    if (from === 'arguments') return { template: id, from, ...planInstall(template, index, platform) }
-    return {
-      template: id,
-      from,
-      rows: planInstall(template, new Map(), platform).rows.map((row) => ({
-        ...row,
-        state: index.has(row.name) ? 'have' : 'not-in-locally-known-bundles',
-      })),
-      blocked: [],
-      warnings: [],
-    }
+    const { bundles: index, catalogue } = bundlesFor(bundles)
+    if (catalogue === 'arguments') return { template: id, catalogue, ...planInstall(template, index, platform) }
+    return { template: id, catalogue, ...unknownPlan(template) }
   }
 
   /** The plan for a workbench plus a list of operations. */
@@ -627,28 +657,27 @@ export function createTools({ store, templates = () => [], root, now = () => new
     readChanges(changes)
     refuseServiceChange(changes)
     const { workbench: after, diff } = change(workbench, changes, { templates, now: at })
-    const { bundles: index, from } = bundlesFor(bundles, store.list())
-    const enabledBefore = new Set((workbench.members ?? []).filter((member) => member?.enabled !== false).map((member) => member.name))
-    const running = (name) => index.get(name)?.enabled === true
-    const switched = planSwitch(after, workbench, index)
+    const { bundles: index, catalogue } = bundlesFor(bundles)
+    const beforeEnabled = new Set((workbench.members ?? []).filter((member) => member?.enabled !== false).map((member) => member.name))
+    const switched = index === undefined ? { enable: [], disable: [], shared: [], blocked: [] } : planSwitch(after, workbench, index)
     return {
       id,
       // No `template`: a change plan is not a template plan, and the schema
       // subset cannot say "string or null" — the property is simply absent.
-      from,
+      catalogue,
       workbench: after,
       // `enable` from the market's own plan — a member the target turns on that
       // the profile is not running — narrowed to the members this change adds
       // or turns on; `disable` for the ones it turns off. When no bundle list
       // was passed, "the profile is running it" is unknown, so nothing is
       // claimed about enabling; disabling is still a fact about the workbench.
-      rows: (from === 'arguments'
-        ? switched.enable.filter((member) => !enabledBefore.has(member.name)).map((member) => ({ name: member.name, state: 'enable' }))
-        : [])
-        .concat(
-          switched.disable.map((member) => ({ name: member.name, state: 'disable' })),
-        ),
-      blocked: switched.blocked.filter((member) => (from === 'arguments' ? true : running(member.name))).map((member) => member.name),
+      rows: index === undefined
+        ? diff.filter((operation) => operation.op !== 'rename').map((operation) => ({ name: operation.name, state: 'unknown' }))
+        : switched.enable
+            .filter((member) => !beforeEnabled.has(member.name))
+            .map((member) => ({ name: member.name, state: 'enable' }))
+            .concat(switched.disable.map((member) => ({ name: member.name, state: 'disable' }))),
+      blocked: switched.blocked.map((member) => member.name),
       warnings: [],
       diff,
       undoSteps: undoSteps(changes),
@@ -713,11 +742,13 @@ export function createTools({ store, templates = () => [], root, now = () => new
       // plugin nobody's workbench names is not counted, which is right — this
       // service has no plugin index, and `have` must not mean "some bundle on
       // this machine happens to share the name".
-      const { bundles } = bundlesFor(undefined, workbenches)
       const listTemplates = (templates() ?? []).map((template) => {
         const rows = Array.isArray(template?.members) ? template.members : []
-        const planned = planInstall(template, bundles, platform)
-        const accounted = planned.rows.filter((row) => row.state === 'have').length
+        // No catalogue is passed to this tool (it takes no arguments), so the
+        // only fact available is the one this service owns: which members a
+        // stored workbench already lists. `have` from `planInstall` would need
+        // `installed`, which is the Host's knowledge, not this service's.
+        const accounted = rows.filter((member) => workbenches.some((entry) => (entry.members ?? []).some((listed) => listed.name === member.name))).length
         return {
           id: template.id,
           title: displayTitle(template.title, template.id),
@@ -790,7 +821,11 @@ export function createTools({ store, templates = () => [], root, now = () => new
       schema: objectSchema({
         template: { type: 'string' },
         id: { type: 'string' },
-        from: { type: 'string' },
+        // Which catalogue the rows were read against: `arguments` (a bundle
+        // list was passed) or `unknown` (there was none, so every row's state
+        // is `unknown` and nothing here claims an install). The market reads
+        // the full index; the Agent reads only a list the Host handed it.
+        catalogue: { type: 'string' },
         rows: { type: 'array', items: ROW_SCHEMA },
         blocked: { type: 'array', items: { type: 'string' } },
         warnings: { type: 'array', items: { type: 'string' } },
