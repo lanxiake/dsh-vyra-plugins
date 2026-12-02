@@ -2479,6 +2479,25 @@ window.__ModuleLoader__.load({
       wbQueued: '已把「{title}」的成员交给安装队列，装好后再说',
       wbSwitched: '已切换到「{title}」',
       wbUndone: '已退回上一次状态',
+      wbEditTitle: '编辑「{title}」',
+      wbEditSub: '改动只写你自己的这一份；模板不会跟着变，随时可以撤销。',
+      wbMemberEnable: '启用',
+      wbMemberRequire: '必选',
+      wbTitleField: '名称',
+      wbSave: '保存',
+      wbSaved: '已保存「{title}」',
+      wbExportDone: '已导出 JSON',
+      wbExportHint: '把下面这段 JSON 存成文件即可备份或分享。',
+      wbImportTitle: '导入工作台',
+      wbImportSub: '粘贴一份 vyra.workbench/1 JSON。凭据类字段会被剥离，不会存下来。',
+      wbImportDo: '导入',
+      wbImportBad: '这份 JSON 不是有效的工作台：{reason}',
+      wbImportStripped: '已剥离 {n} 个凭据字段：{fields}',
+      wbImported: '已导入「{title}」',
+      wbDeleteArmed: '再按一次「删除」确认：删掉的是你这份定义，模板还在，随时可以重装。',
+      wbDeleted: '已删除「{title}」',
+      wbUndoHint: '撤销会回到上一次写入前的状态，成员会按那次定义重新应用。',
+      wbUndoPending: '刚改过「{title}」',
       wbFailed: '工作台操作失败：{reason}',
       wbServiceMissing: '工作台服务未安装。现在只能看模板并一键装齐；自定义、切换与 Agent 代改需要「工作台服务」。',
       wbServiceInstall: '装上',
@@ -2729,6 +2748,25 @@ window.__ModuleLoader__.load({
       wbQueued: 'Sent the members of "{title}" to the install queue',
       wbSwitched: 'Switched to "{title}"',
       wbUndone: 'Went back one step',
+      wbEditTitle: 'Edit "{title}"',
+      wbEditSub: 'Changes go to your own copy; the template never changes, and you can undo any time.',
+      wbMemberEnable: 'Enabled',
+      wbMemberRequire: 'Required',
+      wbTitleField: 'Name',
+      wbSave: 'Save',
+      wbSaved: 'Saved "{title}"',
+      wbExportDone: 'Exported JSON',
+      wbExportHint: 'Save this JSON to a file to back it up or share it.',
+      wbImportTitle: 'Import a workbench',
+      wbImportSub: 'Paste a vyra.workbench/1 JSON. Credential fields are stripped and never stored.',
+      wbImportDo: 'Import',
+      wbImportBad: 'That JSON is not a valid workbench: {reason}',
+      wbImportStripped: 'Stripped {n} credential field(s): {fields}',
+      wbImported: 'Imported "{title}"',
+      wbDeleteArmed: 'Press Delete again to confirm: this removes your copy; the template stays and can be reinstalled.',
+      wbDeleted: 'Deleted "{title}"',
+      wbUndoHint: 'Undo returns to the state before the last write, and reapplies the members from it.',
+      wbUndoPending: 'Just changed "{title}"',
       wbFailed: 'Workbench action failed: {reason}',
       wbServiceMissing: 'The workbench service is not installed. For now you can browse templates and install one in a single step; customising, switching and Agent edits need it.',
       wbServiceInstall: 'Install it',
@@ -5966,6 +6004,11 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = useState(null)
       const [notice, setNotice] = useState(null)
       const [installingService, setInstallingService] = useState(false)
+      /** The workbench the last write touched, for the undo bar. */
+      const [undo, setUndo] = useState(null)
+      /** The workbench whose delete button is armed for a second press. */
+      const [deleteArmed, setDeleteArmed] = useState(null)
+      const settleUndo = useCallback((id) => { setUndo(id === undefined ? null : { id }) }, [])
 
       // One read on arrival. A read is announced as a write to the record, so
       // the subscription above (which the page does react to) is what redraws
@@ -6112,6 +6155,7 @@ window.__ModuleLoader__.load({
           })
           if (!applied.ok) { setNotice({ tone: 'bad', key: 'wbFailed', params: { reason: applied.error } }); return }
           await readAll()
+          settleUndo(id)
           setNotice({ tone: 'ok', key: 'wbApplied', params: { title: workbenchTitle(template.title, lang) } })
         } finally {
           setBusy(null)
@@ -6142,6 +6186,7 @@ window.__ModuleLoader__.load({
           })
           if (!applied.ok) { setNotice({ tone: 'bad', key: 'wbFailed', params: { reason: applied.error } }); return }
           await readAll()
+          settleUndo(switching.id)
           setNotice({ tone: 'ok', key: 'wbSwitched', params: { title: workbenchTitle(switching.detail.title, lang) } })
         } finally {
           setBusy(null)
@@ -6246,6 +6291,16 @@ window.__ModuleLoader__.load({
         key: 'notice-top', className: `vpm-wb-note ${notice.tone}`, role: 'status',
       }, t(notice.key, notice.params))
 
+      // The undo bar: one press, and only for the write that just happened.
+      const undoBar = undo === null ? null : h('div', { key: 'undo', className: 'vpm-wb-undo', role: 'status' },
+        h('span', { className: 'vpm-wb-undo-text' },
+          t('wbUndoPending', { title: workbenchTitle(mine.find((row) => row.id === undo.id)?.title, lang) }),
+          ' ',
+          t('wbUndoHint')),
+        h('button', {
+          className: 'vpm-btn small primary', disabled: busy !== null,
+          onClick: () => { void undoLast(undo.id) },
+        }, t('wbUndo')))
       const templateCard = (template) => {
         const members = Array.isArray(template.members) ? template.members : []
         const have = members.filter((member) => bundles.get(member.name)?.installed === true).length
@@ -6448,6 +6503,233 @@ window.__ModuleLoader__.load({
             h('button', { className: 'vpm-btn', onClick: () => { setView({ kind: 'shelf' }) } }, t('cancel'))))
       }
 
+      /**
+       * One stored workbench, fetched in full — the card's summary carries only
+       * a count, and an edit needs the member objects.
+       */
+      const loadWorkbench = useCallback(async (id) => {
+        const read = await workbenchApi(`/workbenches/${encodeURIComponent(id)}`, { fetch: workbenchRecords.fetch() })
+        if (!read.ok) return null
+        return read.value?.workbench ?? read.value ?? null
+      }, [])
+      /** Open the editor on one workbench; the draft is the document as stored. */
+      const openEditor = useCallback(async (id) => {
+        setNotice(null)
+        const document = await loadWorkbench(id)
+        if (document === null) { setNotice({ tone: 'bad', key: 'wbFailed', params: { reason: 'not-found' } }); return }
+        setView({ kind: 'edit', workbench: document })
+      }, [loadWorkbench])
+      /**
+       * Save the editor's draft: a `PUT` of the whole document with the fields
+       * the editor touched replaced. `dirty` and `lastEdit` say the person did
+       * it, which is what marks the workbench apart from its template.
+       */
+      const saveEdits = useCallback(async (draft) => {
+        if (draft === null || busy !== null) return
+        setBusy(draft.id)
+        setNotice(null)
+        try {
+          const body = workbenchDefinition(undefined, templateFor(draft.origin?.templateId), {
+            ...draft,
+            dirty: true,
+            lastEdit: { by: 'user', at: new Date().toISOString() },
+          })
+          const written = await workbenchApi(`/workbenches/${encodeURIComponent(draft.id)}`, {
+            method: 'PUT', fetch: workbenchRecords.fetch(), body,
+          })
+          if (!written.ok) { setNotice({ tone: 'bad', key: 'wbFailed', params: { reason: written.error } }); return }
+          await readAll()
+          const stored = await loadWorkbench(draft.id)
+          if (stored !== null) setView({ kind: 'edit', workbench: stored })
+          settleUndo(draft.id)
+          setNotice({ tone: 'ok', key: 'wbSaved', params: { title: workbenchTitle(draft.title, lang) } })
+        } catch (error) {
+          setNotice({ tone: 'bad', key: 'wbFailed', params: { reason: String(error?.message ?? error) } })
+        } finally {
+          setBusy(null)
+        }
+      }, [busy, lang, loadWorkbench, readAll, settleUndo, templateFor])
+      /** Walk one step back; the route answers the restored document. */
+      const undoLast = useCallback(async (id) => {
+        if (busy !== null) return
+        setBusy(id)
+        setNotice(null)
+        try {
+          const undone = await workbenchApi('/undo', {
+            method: 'POST', fetch: workbenchRecords.fetch(), body: id === undefined ? {} : { id },
+          })
+          if (!undone.ok) { setNotice({ tone: 'bad', key: 'wbFailed', params: { reason: undone.error } }); return }
+          await readAll()
+          setView({ kind: 'shelf' })
+          settleUndo(undefined)
+          setNotice({ tone: 'ok', key: 'wbUndone' })
+        } finally {
+          setBusy(null)
+        }
+      }, [busy, readAll, settleUndo])
+      /**
+       * Export one workbench as `vyra.workbench/1` JSON — the document a `PUT`
+       * would write, so importing it again reaches the same state. A browser
+       * saves it; a Host without one shows the text (the `export` view).
+       */
+      const exportWorkbench = useCallback(async (id) => {
+        const document = await loadWorkbench(id)
+        if (document === null) { setNotice({ tone: 'bad', key: 'wbFailed', params: { reason: 'not-found' } }); return }
+        const text = JSON.stringify(document, null, 2)
+        try {
+          const blob = new globalThis.Blob([text], { type: 'application/json' })
+          const url = globalThis.URL.createObjectURL(blob)
+          const link = globalThis.document.createElement('a')
+          link.href = url
+          link.download = `${document.id}.json`
+          link.click()
+          globalThis.URL.revokeObjectURL(url)
+        } catch {
+          setView({ kind: 'export', document, text })
+        }
+        setNotice({ tone: 'ok', key: 'wbExportDone' })
+      }, [loadWorkbench])
+      /**
+       * The delete button: the first press arms it, the second deletes. Arming
+       * is cleared by any other press, so the confirmation is never stale.
+       */
+      const pressDelete = useCallback(async (id) => {
+        if (busy !== null) return
+        if (deleteArmed !== id) { setDeleteArmed(id); return }
+        setDeleteArmed(null)
+        const title = workbenchTitle(mine.find((row) => row.id === id)?.title, lang)
+        setBusy(id)
+        setNotice(null)
+        try {
+          const removed = await workbenchApi(`/workbenches/${encodeURIComponent(id)}`, {
+            method: 'DELETE', fetch: workbenchRecords.fetch(),
+          })
+          if (!removed.ok) { setNotice({ tone: 'bad', key: 'wbFailed', params: { reason: removed.error } }); return }
+          await readAll()
+          setView({ kind: 'shelf' })
+          settleUndo(undefined)
+          setNotice({ tone: 'ok', key: 'wbDeleted', params: { title } })
+        } finally {
+          setBusy(null)
+        }
+      }, [busy, deleteArmed, lang, mine, readAll, settleUndo])
+      /**
+       * Take a pasted document: parse it, hand it to the service's import
+       * route, and say what was written. The page does not decide what a
+       * document is — the service validates it and strips credentials — so a
+       * refusal here is only ever "not a workbench".
+       */
+      const doImport = useCallback(async (text) => {
+        let parsed
+        try {
+          parsed = JSON.parse(text)
+        } catch (error) {
+          setView({ kind: 'import', text, error: String(error?.message ?? error) })
+          return
+        }
+        if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          setView({ kind: 'import', text, error: 'not an object' })
+          return
+        }
+        setBusy('import')
+        setNotice(null)
+        try {
+          const imported = await workbenchApi('/import', {
+            method: 'POST', fetch: workbenchRecords.fetch(), body: parsed,
+          })
+          if (!imported.ok) { setView({ kind: 'import', text, error: imported.error }); return }
+          await readAll()
+          setView({ kind: 'shelf' })
+          const stripped = Array.isArray(imported.stripped) ? imported.stripped : []
+          setNotice(stripped.length === 0
+            ? { tone: 'ok', key: 'wbImported', params: { title: workbenchTitle(parsed.title, lang) } }
+            : { tone: 'ok', key: 'wbImportStripped', params: { n: stripped.length, fields: stripped.join('、') } })
+        } finally {
+          setBusy(null)
+        }
+      }, [lang, readAll])
+      /** The editor: the title, and per member the two independent switches. */
+      const editView = () => {
+        const document = view.workbench
+        const members = Array.isArray(document.members) ? document.members : []
+        const update = (patch) => setView({ kind: 'edit', workbench: { ...document, ...patch } })
+        const setMember = (name, patch) => update({
+          members: members.map((member) => (member.name === name ? { ...member, ...patch } : member)),
+        })
+        const memberRow = (member) => h('div', { key: member.name, className: `vpm-wb-row vpm-wb-row-on vpm-wb-member-${member.name}` },
+          h('span', { className: 'vpm-wb-dot' }),
+          h('span', { className: 'vpm-wb-row-name' }, member.title === undefined ? member.name : text(member.title)),
+          h('code', { className: 'vpm-wb-row-pkg' }, member.name),
+          h('label', { className: 'vpm-wb-switch' },
+            h('input', {
+              type: 'checkbox', checked: member.enabled !== false,
+              'data-flag': 'enabled', 'data-member': member.name,
+              onChange: (event) => setMember(member.name, { enabled: event?.target?.checked !== false }),
+            }),
+            h('span', null, t('wbMemberEnable'))),
+          h('label', { className: 'vpm-wb-switch' },
+            h('input', {
+              type: 'checkbox', checked: member.required === true,
+              'data-flag': 'required', 'data-member': member.name,
+              onChange: (event) => setMember(member.name, { required: event?.target?.checked === true }),
+            }),
+            h('span', null, t('wbMemberRequire'))))
+        return h('div', { className: 'vpm-wb-plan', key: 'edit' },
+          planHead(t('wbEdit'), t('wbEditTitle', { title: workbenchTitle(document.title, lang) }), t('wbEditSub')),
+          h('label', { className: 'vpm-wb-field' },
+            h('span', null, t('wbTitleField')),
+            h('input', {
+              className: 'vpm-field',
+              defaultValue: workbenchTitle(document.title, lang),
+              onChange: (event) => update({ title: { ...document.title, [lang]: event?.target?.value ?? '' } }),
+            })),
+          h('div', { className: 'vpm-wb-rows', key: 'rows' }, members.map(memberRow)),
+          banner,
+          h('div', { className: 'vpm-wb-plan-actions', key: 'actions' },
+            h('button', {
+              className: 'vpm-btn primary', disabled: busy !== null,
+              onClick: () => { void saveEdits(view.workbench) },
+            }, t('wbSave')),
+            h('button', { className: 'vpm-btn', onClick: () => { void exportWorkbench(document.id) } }, t('wbExport')),
+            h('button', { className: 'vpm-btn', onClick: () => { setView({ kind: 'shelf' }) } }, t('cancel'))))
+      }
+      /** The export fallback: the JSON on screen, when there is no download. */
+      const exportView = () => h('div', { className: 'vpm-wb-plan', key: 'export' },
+        planHead(t('wbExport'), workbenchTitle(view.document.title, lang), t('wbExportHint')),
+        h('pre', { className: 'vpm-wb-json' }, view.text),
+        h('div', { className: 'vpm-wb-plan-actions', key: 'actions' },
+          h('button', { className: 'vpm-btn', onClick: () => { setView({ kind: 'shelf' }) } }, t('cancel'))))
+      /** The import view: paste a document, or read one from a file. */
+      const importView = () => {
+        const value = view.text ?? ''
+        return h('div', { className: 'vpm-wb-plan', key: 'import' },
+          planHead(t('wbImport'), t('wbImportTitle'), t('wbImportSub')),
+          h('textarea', {
+            className: 'vpm-field vpm-wb-json-input', rows: 12, value, spellCheck: false,
+            onChange: (event) => setView({ ...view, text: event?.target?.value ?? '' }),
+          }),
+          h('input', {
+            type: 'file', accept: 'application/json,.json', className: 'vpm-wb-file',
+            onChange: (event) => {
+              const picked = event?.target?.files?.[0]
+              if (picked === undefined) return
+              const reader = new globalThis.FileReader()
+              reader.onload = () => setView({ kind: 'import', text: String(reader.result ?? '') })
+              reader.readAsText(picked)
+            },
+          }),
+          view.stripped === undefined || view.stripped.length === 0 ? null : h('div', { key: 'stripped', className: 'vpm-wb-note warn' },
+            t('wbImportStripped', { n: view.stripped.length, fields: view.stripped.join('、') })),
+          view.error === undefined ? null : h('div', { key: 'error', className: 'vpm-wb-note bad', role: 'alert' },
+            t('wbImportBad', { reason: view.error })),
+          banner,
+          h('div', { className: 'vpm-wb-plan-actions', key: 'actions' },
+            h('button', {
+              className: 'vpm-btn primary', disabled: busy !== null || value.trim() === '',
+              onClick: () => { void doImport(value) },
+            }, t('wbImportDo')),
+            h('button', { className: 'vpm-btn', onClick: () => { setView({ kind: 'shelf' }) } }, t('cancel'))))
+      }
       const switchPlanView = () => {
         const rows = view.rows
         const currentTitle = view.current === undefined ? '' : workbenchTitle(view.current.title, lang)
@@ -6485,6 +6767,10 @@ window.__ModuleLoader__.load({
         h('div', { className: 'vpm-wb-bar' },
           h('h3', { className: 'vpm-section-title' }, t('wbShelfTitle')),
           h('span', { className: 'vpm-grow' }),
+          available ? h('button', {
+            className: 'vpm-btn small',
+            onClick: () => { setView({ kind: 'import', text: '' }) },
+          }, t('wbImport')) : null,
           h('button', {
             className: 'vpm-btn small', disabled: reading,
             onClick: () => { void readAll() },
@@ -6505,6 +6791,9 @@ window.__ModuleLoader__.load({
         h('div', { className: 'vpm-wb-scroll' },
           view.kind === 'plan-install' ? installPlanView()
             : view.kind === 'plan-switch' ? switchPlanView()
+              : view.kind === 'edit' ? editView()
+                : view.kind === 'import' ? importView()
+                  : view.kind === 'export' ? exportView()
               : h('div', { className: 'vpm-wb-home' },
                 // The degraded banner is for "no service"; the notice is the
                 // answer to the last action, whatever the service now says —
@@ -6512,6 +6801,7 @@ window.__ModuleLoader__.load({
                 // sentence that says the install worked.
                 available ? null : banner,
                 available ? noticeBar : null,
+                undoBar,
                 shelf(),
                 mineList())))
     }
