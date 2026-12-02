@@ -20,8 +20,14 @@ import { createStore } from './lib/store.mjs'
 /** The package name the market and the record bundles refer to (spec §8). */
 export const name = 'dsh-vyra-workbench'
 
-/** No service is required yet; `webServer`, `tools` and `systemPrompt` are read when present. */
-export const inject = []
+/**
+ * Cordis refuses `ctx.tools` / `ctx.systemPrompt` on a context that never
+ * declared them, so both are injected the same way `webServer` is. Declaring
+ * them here is what makes `lib/context.mjs`'s own guards reachable: a headless
+ * composition without a web server still mounts, and one without the tool
+ * service still gets the HTTP surface.
+ */
+export const inject = ['tools', 'systemPrompt']
 
 /**
  * The template list `GET templates` answers with.
