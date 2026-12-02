@@ -178,6 +178,7 @@
 import { createHash } from 'node:crypto'
 
 import { ACTIVITY, activityOf } from './members/presence.js'
+import { maxConcurrentTasksOf } from './bot/store.js'
 import { readEventsDetailed } from './state/events.js'
 import { INVALID_TEAM, SCHEMA_TOO_NEW, TEAM_NOT_FOUND, UNSAFE_ID, readTeam } from './state/team.js'
 import { visualState } from './tasks.js'
@@ -190,6 +191,16 @@ import { visualState } from './tasks.js'
  * @type {number}
  */
 export const SNAPSHOT_SCHEMA = 1
+
+/**
+ * 算并发读数时"占名额"的状态。
+ *
+ * 与 `lib/bot/tasks.js` 的 `ACTIVE_STATUSES` 同口径：`pending` **不**算 —— 它还没建会话
+ * （设计 §D.3）。这里独立写一份而不是 import，是因为 `snapshot.js` 不该依赖任务存储
+ * （它会引入 fs）；两处的一致性由 `test/snapshot.test.mjs` 的并发读数用例钉住。
+ * @type {ReadonlySet<string>}
+ */
+const ACTIVE_FOR_CONCURRENCY = new Set(['claimed', 'in_progress'])
 
 /**
  * 任务徽标的全部取值。
@@ -1051,6 +1062,13 @@ async function runSnapshot(rt, teamId) {
     const activity = activityOf(agents, record.sessionId)
     const owned = tasks.filter((task) => task.assignee === id)
     const { total, completed, failed, cancelled, progress } = progressOf(owned)
+    // ★ M3：并发读数（服务端算，客户端不自己推 —— 评审 M-2 的同一条纪律）。
+    //
+    //   `busyCount` = 占名额的状态（`claimed` / `in_progress`），与 `tasks.js` 的
+    //   `ACTIVE_STATUSES` 同口径：`pending` 没建会话，不算。
+    //   `limit` 默认 4，非法值回落（`store.maxConcurrentTasksOf` 的同一套规则）。
+    const busyCount = owned.filter((task) => ACTIVE_FOR_CONCURRENCY.has(task.status)).length
+    const maxConcurrentTasks = maxConcurrentTasksOf(record)
     return {
       ...record,
       activity,
@@ -1059,6 +1077,10 @@ async function runSnapshot(rt, teamId) {
       counts: { total, completed, failed, cancelled },
       currentTask: currentTaskOf(owned),
       unread: unread === null ? null : (unread.get(id) ?? 0),
+      // —— M3：并发的三个读数（面板直接显示，不重算）——
+      busyCount,
+      maxConcurrentTasks,
+      queuedCount: owned.filter((task) => task.status === 'pending').length,
     }
   })
 

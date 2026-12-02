@@ -1,4 +1,4 @@
-/**
+﻿/**
  * 快照（`lib/snapshot.js`，规格 §10.4 / §10.3）的行为测试。
  *
  * 快照要回答的是面板的一个问题：**团队现在到底是什么样子**。答案由两部分拼出来：
@@ -1353,4 +1353,45 @@ test('同一 rt 上的并发快照共享一次计算：只有一份 coalesced=fa
   await assert.rejects(Promise.all([snapshot(failing, TEAM), snapshot(failing, TEAM)]))
   const recovered = await snapshot(makeRt({ root, agents: idleAgents() }), TEAM)
   assert.equal(recovered.coalesced, false, '一次失败之后在途表必须被清掉')
+})
+// ===========================================================================
+// M3：并发读数（服务端算，客户端不自己推）
+// ===========================================================================
+
+describe('M3 并发读数：busyCount / maxConcurrentTasks / queuedCount', () => {
+  test('★ pending 不占名额，claimed 与 in_progress 才算', { timeout: TIMEOUT_MS }, async () => {
+    const { root } = await makeTeam({
+      setup: (team) => {
+        // Alice 名下：1 条 in_progress + 1 条 claimed + 2 条 pending
+        __addTask(team, { id: 'k_00000001', subject: '在跑', assignee: ALICE })
+        team.tasks.k_00000001.status = 'in_progress'
+        __addTask(team, { id: 'k_00000002', subject: '投递中', assignee: ALICE })
+        team.tasks.k_00000002.status = 'claimed'
+        __addTask(team, { id: 'k_00000003', subject: '排队一', assignee: ALICE })
+        __addTask(team, { id: 'k_00000004', subject: '排队二', assignee: ALICE })
+      },
+    })
+    const snap = await snapshot(makeRt({ root, agents: idleAgents() }), TEAM)
+    const alice = snap.agents.find((agent) => agent.id === ALICE)
+    assert.equal(alice.busyCount, 2, '★ pending 不算：它还没建会话')
+    assert.equal(alice.queuedCount, 2)
+    assert.equal(alice.maxConcurrentTasks, 4, '缺省并发上限 4')
+  })
+
+  test('没有任务时三个读数都是 0 / 4', { timeout: TIMEOUT_MS }, async () => {
+    const { root } = await makeTeam()
+    const snap = await snapshot(makeRt({ root, agents: idleAgents() }), TEAM)
+    const alice = snap.agents.find((agent) => agent.id === ALICE)
+    assert.equal(alice.busyCount, 0)
+    assert.equal(alice.queuedCount, 0)
+    assert.equal(alice.maxConcurrentTasks, 4)
+  })
+
+  test('名册上的非法 maxConcurrentTasks 回落到 4（服务端兜底，不把坏值传给面板）', { timeout: TIMEOUT_MS }, async () => {
+    const { root } = await makeTeam({
+      setup: (team) => { team.agents[ALICE].maxConcurrentTasks = 0 },
+    })
+    const snap = await snapshot(makeRt({ root, agents: idleAgents() }), TEAM)
+    assert.equal(snap.agents.find((agent) => agent.id === ALICE).maxConcurrentTasks, 4)
+  })
 })
