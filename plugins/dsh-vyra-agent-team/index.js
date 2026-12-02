@@ -169,6 +169,11 @@ import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
 import { createGroup } from './lib/group.js'
+import { createRegistry } from './lib/bot/registry.js'
+import { createIdentityResolver, installIdentitySection } from './lib/bot/identity-section.js'
+import { migrateOnStartup } from './lib/bot/migrate.js'
+import { listBots } from './lib/bot/store.js'
+import { listTasks } from './lib/bot/tasks.js'
 import { createScheduler, keysDoNotCollide } from './lib/scheduler.js'
 import { createAssembleHook } from './lib/session/assemble-hook.js'
 import { openDb } from './lib/state/db.js'
@@ -589,6 +594,16 @@ export function apply(ctx, config = {}) {
    * @type {Map<string, { teamId: string, agentId: string, isLead: boolean }>}
    */
   const sessionIndex = new Map()
+  /**
+   * M1：Bot 注册表（`session → task → Bot` 三层反查）。
+   *
+   * `sessionIndex` 是给旧调用方看的**扁平投影**；这张表才是新身份判据的真相。
+   * 两者都由 {@link rebuildSessionIndex} 一次建出来。
+   */
+  const registry = createRegistry()
+  /** 最近一次建索引时读到的 Bot / 任务（给快照与身份段用，免二次读盘）。 */
+  let sessionIndexBots = []
+  let sessionIndexTasks = []
   /** 上一次重建 `sessionIndex` 的时间（`rt.now()`）；`NaN` 表示还没建过。 */
   let sessionIndexAt = Number.NaN
   /**
@@ -618,6 +633,21 @@ export function apply(ctx, config = {}) {
 
   /**
    * 重建 `sessionId → 成员` 的索引（代价 = 读每个团队一次，见 `rt.locate` 的注释）。
+   *
+   * ## M1：走 Bot 注册表（设计 2026-12-02-bot-first-class §3.2 / 计划 T1.5）
+   *
+   * 旧实现只扫 `teams[*].agents[*].sessionId`，有两个问题：
+   *
+   * 1. **一 Bot 多条任务时答不出是哪条**（`agents[*].sessionId` 是单值）；
+   * 2. **会话搬家就失效**（`agents[*].sessionId` 换成新的，旧会话认不出人）。
+   *
+   * 现在把 `bots/` 与 `tasks/` 也读进来交给 {@link createRegistry}，它按
+   * `session → task → Bot` 三层建索引。**返回形状保持不变**（`{ teamId, agentId, isLead }`），
+   * 因为 `lead.js:305` 与 `member.js` 依赖它 —— 换形状是一次不必要的破坏性改动。
+   *
+   * 迁移还没发生时 `bots/` 与 `tasks/` 都是空的，注册表仍然只靠 `teams[*].agents` 答得出来，
+   * 所以**升级到一半也不会失忆**。
+   *
    * @returns {Promise<Map<string, { teamId: string, agentId: string, isLead: boolean }>>}
    */
   async function rebuildSessionIndex() {
@@ -627,21 +657,95 @@ export function apply(ctx, config = {}) {
     // 摘要里没有 `agents`。**再读一次完整名册**而不是用摘要：摘要可能比某个团队的新写入晚
     // 一拍（它在别的团队写完之前就读了目录），用摘要当"团队还在"的判据会让新团队漏掉。
     const listed = await listTeams(root)
+    const teams = []
     for (const summary of Array.isArray(listed?.teams) ? listed.teams : []) {
       try {
         const team = await readTeam(root, summary.id)
         if (typeof team?.workspaceId === 'string') teamWorkspaceCache.set(team.id, team.workspaceId)
-        for (const record of Object.values(team?.agents ?? {})) {
-          if (typeof record?.sessionId === 'string' && record.sessionId !== '') {
-            sessionIndex.set(record.sessionId, { teamId: team.id, agentId: record.id, isLead: record.id === team.leadId })
-          }
-        }
+        teams.push(team)
       } catch {
         // 一个团队读坏了不该让"我是谁"整体答不出来。
       }
     }
+
+    // ① 旧路径：团队名册里的 `agents[*].sessionId`（迁移之前只有这个）
+    for (const team of teams) {
+      for (const record of Object.values(team?.agents ?? {})) {
+        if (typeof record?.sessionId === 'string' && record.sessionId !== '') {
+          sessionIndex.set(record.sessionId, { teamId: team.id, agentId: record.id, isLead: record.id === team.leadId })
+        }
+      }
+    }
+
+    // ② 新路径：Bot 注册表（Bot 的前台会话 + 每条任务的会话 + 它们的搬家历史）
+    let bots = []
+    let tasks = []
+    try {
+      bots = (await listBots(root)).bots
+    } catch {
+      bots = []
+    }
+    try {
+      tasks = (await listTasks(root)).tasks
+    } catch {
+      tasks = []
+    }
+    registry.index({ teams, bots, tasks })
+    sessionIndexBots = bots
+    sessionIndexTasks = tasks
+    // ★ **不要**用注册表覆盖旧路径的结果。
+    //
+    // 旧调用方（`lead.js:305` / `member.js`）拿到的 `agentId` 必须是**名册里的 agent id**
+    // （`a_xxx`），而注册表给的是 `botId`（`b_xxx`）。覆盖会让 `team_list` 之类判成
+    // `unknown-agent`（本文件的 `真群逻辑` 那条用例就抓到了）。
+    //
+    // 两条路分工：
+    //   - 旧路径 = `teams[*].agents[*].sessionId`（迁移之前唯一有数据的路）
+    //   - 新路径 = `bots[*]` 的前台会话 + `tasks[*]` 的任务会话（迁移之后的权威）
+    // 两者**并集**，新路径只在旧路径答不出来时补位，且补位时给的是老名册里对应的 `a_xxx`。
+    for (const bot of bots) {
+      const legacyAgentId = oldAgentIdOf(bot.id)
+      const team = teams.find((item) => Object.hasOwn(item.agents ?? {}, legacyAgentId))
+      if (team === undefined) continue
+      const isLead = legacyAgentId === team.leadId
+      if (typeof bot.foregroundSessionId === 'string' && bot.foregroundSessionId !== '') {
+        sessionIndex.set(bot.foregroundSessionId, { teamId: team.id, agentId: legacyAgentId, isLead })
+      }
+    }
+    for (const task of tasks) {
+      if (typeof task.sessionId !== 'string' || task.sessionId === '') continue
+      const team = teams.find((item) => item.id === task.teamId)
+      if (team === undefined) continue
+      const legacyAgentId = oldAgentIdOf(task.botId)
+      // 只补旧路径答不出来的那些（旧路径的答案优先，免得改变既有语义）
+      if (sessionIndex.has(task.sessionId)) continue
+      sessionIndex.set(task.sessionId, { teamId: team.id, agentId: legacyAgentId, isLead: legacyAgentId === team.leadId })
+    }
+
     sessionIndexAt = now()
     return sessionIndex
+  }
+
+  /**
+   * 这个团队的 Lead 在新模型里是哪个 Bot。
+   * @param {object[]} bots
+   * @param {object} team
+   * @returns {string | null}
+   */
+  function botLeadOf(bots, team) {
+    const fromTeam = typeof team?.leadBotId === 'string' ? team.leadBotId : null
+    if (fromTeam !== null) return fromTeam
+    const mapped = oldAgentIdOf(team?.leadId)
+    return bots.some((bot) => bot.id === mapped) ? mapped : (typeof team?.leadId === 'string' ? mapped : null)
+  }
+
+  /**
+   * `b_00000001` → `a_00000001`（老名册里成员还是用 `a_` 前缀）。
+   * @param {unknown} botId
+   * @returns {string}
+   */
+  function oldAgentIdOf(botId) {
+    return typeof botId === 'string' && botId.startsWith('b_') ? `a_${botId.slice(2)}` : String(botId ?? '')
   }
 
   const rt = {
@@ -945,6 +1049,24 @@ export function apply(ctx, config = {}) {
     //   工具；这里管的是它没覆盖到的那几条路（宿主没交 agent.ctx、插件重载、会话在另一个
     //   窗口认领过）—— 每轮装配时按 `rt.locate` 补一次，幂等、出错不打断装配。
     offAssemble = subscribeAssemble(ctx, createAssembleHook(rt), warn)
+
+    // ★ M1：Bot 身份段。每轮按 `context.agent.id` 现算"我是哪个 Bot"。
+    //   与上面那个 assemble 钩子是**两件事**：钩子管"把工具补上"，这一段管"知道自己是谁"。
+    const identityReport = installIdentitySection(
+      ctx,
+      createIdentityResolver({
+        registry: () => registry,
+        // 用最近一次建索引时读到的快照：身份段每轮都会被调到，不能每轮重读盘
+        bots: () => sessionIndexBots,
+        tasks: () => sessionIndexTasks,
+      }),
+      warn,
+    )
+    if (identityReport.installed !== true) {
+      warn(`Bot 身份段未装上（${identityReport.reason}）：模型不知道自己是谁，但团队仍可运行`)
+    }
+    // ★ M0：启动时把老数据迁到 Bot 模型。永不抛，失败了也只是"暂时按旧模型显示"。
+    void migrateOnStartup(root, warn).catch(() => undefined)
     // 启动时的那次 acquire 不阻塞 apply（它要读盘）：在 effect 里发起，结论写进 writeState。
     void ensureWriteAccess('startup').catch(() => undefined)
     // 定时重试（§3 的第二条路）。测试可以注入 `config.setInterval` 拿一个可手摇的替身。
