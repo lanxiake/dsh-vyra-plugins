@@ -405,9 +405,20 @@ export function LiveApp() {
         h(GearButton))),
 
     // 页面容器：整个面板里唯一滚动的那一块（顶栏 `flex: none`）。
-    h('div', { className: 'wl-content', role: 'tabpanel', 'aria-label': current.label },
-      // 连接结论交下去：页面据此说「微信没开」而不是画一片空白（用户第 1 条）。
-      h(Current, { connection })),
+    h('div', {
+      className: 'wl-content',
+      role: 'tabpanel',
+      'aria-label': current.label,
+      // `data-page-key`：配色靠它给每个页面一个色相（见 styles.css 里
+      // 「`--wl-page-hue`」那一节）。
+      //
+      // ⚠️ **不能叫 `data-page`**：导航项（`.wl-tab`）已经用 `data-page` 标自己是哪一页，
+      // 测试与页面逻辑都用 `[data-page="sns"]` 找**页签**。内容区也叫这个的话，
+      // 同一个选择器会匹配到两个元素——`shell-realdom.test.js` 当场就红了。
+      'data-page-key': current.id,
+    },
+    // 连接结论交下去：页面据此说「微信没开」而不是画一片空白（用户第 1 条）。
+    h(Current, { connection })),
 
     // 媒体查看器（用户第 5 条）：挂在 `.wl-root` 里、`position: absolute` 铺满面板，
     // 所以**只在右侧面板内放大**，不盖左侧菜单栏。
