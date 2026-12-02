@@ -776,6 +776,31 @@ export function apply(ctx, config = {}) {
      * 代价是慢一拍（最多一个索引寿命），换来的是轮询里零额外 IO。
      */
     botsSnapshot: () => ({ bots: sessionIndexBots }),
+    /**
+     * ★ M3：「这个成员对应的 Bot 是什么」—— **同步**。
+     *
+     * `group.js` 的补单要在**团队锁内**决定"这一轮最多补几条"，那里不能 `await` 读盘，
+     * 更不能去摸第二个目录（两把锁互相等是最难查的挂死）。所以这里读的是最近一次建索引
+     * 已经读进来的那份 `sessionIndexBots`：代价是慢一拍，换来的是锁内零 IO。
+     *
+     * 名册 id（`a_xxx`）与 Bot id（`b_xxx`）是两套命名，所以两种都试 —— 与
+     * `lib/tools/member.js` 的 `botIdCandidatesOf` 同一个道理。
+     *
+     * @param {string} teamId
+     * @param {string} agentId - 名册里的成员 id
+     * @returns {object | undefined} 找不到就 undefined（调用方按"名额 1"处理）
+     */
+    botOf: (teamId, agentId) => {
+      void teamId
+      if (typeof agentId !== 'string' || agentId === '') return undefined
+      const bots = Array.isArray(sessionIndexBots) ? sessionIndexBots : []
+      const candidates = agentId.startsWith('a_') ? [`b_${agentId.slice(2)}`, agentId] : [agentId]
+      for (const botId of candidates) {
+        const bot = bots.find((entry) => entry?.id === botId)
+        if (bot !== undefined) return bot
+      }
+      return undefined
+    },
     readBot: (botId) => readBot(root, botId),
     writeBot: async (botId, bot) => {
       const result = await writeBot(root, botId, bot)
