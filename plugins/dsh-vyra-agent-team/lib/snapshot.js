@@ -446,7 +446,7 @@ function messageOf(value) {
  * @param {object[]} members - 已算好的成员列表（含 `busyCount` / `queuedCount` / `maxConcurrentTasks`）
  * @returns {object[]}
  */
-function botsOf(rt, members) {
+function botsOf(rt, members, tasks = []) {
   // 优先用**同步**的那条（`rt.botsSnapshot`）：快照是 1 Hz 轮询的热路径，不能为它 await 一次目录读。
   //
   // 但 `botsSnapshot` 只有装配层给得出（它缓存了最近一次建索引时读到的 Bot）。
@@ -476,6 +476,17 @@ function botsOf(rt, members) {
   const bots = Array.isArray(listed?.bots) ? listed.bots : []
   return bots.map((bot) => {
     const member = members.find((item) => item.name === bot.name)
+    // ★ 这个 Bot **自己的**任务（M5"一个 Bot 多条"的展示来源）。
+    //
+    // 前端 `BotPanel` 里有一行 `Array.isArray(selected?.tasks) ? selected.tasks : []` ——
+    // 少了这个字段它就是恒空数组，"一个 Bot 在跑几条"在真机上永远显示成"还没有任务"。
+    //
+    // 归属判据用**成员名**而不是 id：名册 `a_xxx` 与 Bot `b_xxx` 是两套命名，而 `members`
+    // 本来就是按名字对齐过来的（同一个 `member` 变量），沿用同一条判据才不会出现
+    // "并发读数按名字对上了、任务却按 id 对不上"。
+    const mine = member === undefined
+      ? []
+      : tasks.filter((task) => task.assignee === member.id)
     return {
       id: bot.id,
       name: bot.name,
@@ -487,6 +498,20 @@ function botsOf(rt, members) {
       queuedCount: member?.queuedCount ?? 0,
       activity: member?.activity ?? ACTIVITY.UNKNOWN,
       face: bot.face ?? { kind: 'initial' },
+      // 只给前端画任务行要用的字段：标题、状态、状态色、会话、依赖。
+      // 不整个 `task` 丢过去 —— 那份东西带着 description/result/evidence，
+      // 一个 Bot 十条任务就会让 1 Hz 的快照膨胀好几倍。
+      tasks: mine.map((task) => ({
+        id: task.id,
+        subject: task.subject,
+        status: task.status,
+        state: task.state,
+        badge: task.badge,
+        assignee: task.assignee,
+        dependencies: task.dependencies,
+        depth: task.depth,
+        inCycle: task.inCycle,
+      })),
     }
   })
 }
@@ -1153,7 +1178,7 @@ async function runSnapshot(rt, teamId) {
      *
      * 每个 Bot 带上它的并发读数（由 name 对齐到 `members` 里的同一个人）。
      */
-    bots: botsOf(rt, members) ?? [],
+    bots: botsOf(rt, members, tasks) ?? [],
     /**
      * ★ 并发上限的**唯一**真相源（设计 §5.1 / §5.3）。
      *

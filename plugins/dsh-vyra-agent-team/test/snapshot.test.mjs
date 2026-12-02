@@ -1430,6 +1430,42 @@ describe('M5 bots ：面板读它来决定显示哪一组视图', () => {
     assert.equal(bot.isDefault, false)
   })
 
+  test('★ 每个 Bot 带上**它自己的**任务（前端 BotPanel 读 `selected.tasks`）', { timeout: TIMEOUT_MS }, async () => {
+    // 真机踩到的：`botsOf()` 从来不附 `tasks`，而 `BotPanel` 里有一行
+    //   const tasks = Array.isArray(selected?.tasks) ? selected.tasks : []
+    // 于是它**永远拿到空数组** —— "一个 Bot 多条任务"这个 M5 的核心展示，
+    // 在真机上从来没出现过（面板永远写"还没有任务"）。
+    //
+    // 这条用例钉住两件事：① 有 tasks 字段；② 里面**只有这个 Bot 的**任务，
+    // 不是全团队的任务（否则两个 Bot 会互相看到对方的活）。
+    const { root } = await makeTeam({
+      setup: (team) => {
+        __addTask(team, { id: 'k_00000011', subject: 'Alice 的活', assignee: ALICE })
+        team.tasks.k_00000011.status = 'in_progress'
+        __addTask(team, { id: 'k_00000012', subject: 'Alice 排队的活', assignee: ALICE })
+        __addTask(team, { id: 'k_00000013', subject: 'Lead 的活', assignee: LEAD })
+      },
+    })
+    const rt = makeRt({ root, agents: idleAgents() })
+    rt.botsSnapshot = () => ({
+      bots: [
+        { id: 'b_00000002', name: 'Alice', isDefault: false },
+        { id: 'b_00000001', name: 'Lead', isDefault: true },
+      ],
+    })
+    const snap = await snapshot(rt, TEAM)
+    const alice = snap.bots.find((bot) => bot.name === 'Alice')
+    const lead = snap.bots.find((bot) => bot.name === 'Lead')
+    assert.ok(Array.isArray(alice.tasks), '★ 必须有 tasks 数组（否则前端恒为空）')
+    const aliceIds = alice.tasks.map((task) => task.id).sort()
+    assert.deepEqual(aliceIds, ['k_00000011', 'k_00000012'], '只含 Alice 的任务')
+    assert.deepEqual(lead.tasks.map((task) => task.id), ['k_00000013'], 'Lead 只看到自己的')
+    // 任务行要够前端画：标题 + 状态（`taskLayout` 与任务行都读这两个）
+    const running = alice.tasks.find((task) => task.id === 'k_00000011')
+    assert.equal(running.subject, 'Alice 的活')
+    assert.equal(running.status, 'in_progress')
+  })
+
   test('对不上名字的 Bot 读数为 0（不猜）', { timeout: TIMEOUT_MS }, async () => {
     const { root } = await makeTeam()
     const rt = makeRt({ root, agents: idleAgents() })
