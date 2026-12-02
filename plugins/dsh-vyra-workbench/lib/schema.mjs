@@ -90,17 +90,31 @@ export function isUserWorkbenchKey(key) {
  * not only at the top level — because a token is most likely to be hidden
  * inside a member or a nav entry.
  *
- * The pattern the brief fixes (`/^(api[_-]?key|token|password|secret|authorization|credentials)$/i`)
- * matches only a *bare* `token`; the prefixes below are what make it match
- * `apiToken`, `access_token` and `OPENAI_API_KEY`, which are the spellings a
- * token actually arrives in. A bare `authorizationCode` (an OAuth grant, not a
- * credential) is still left alone.
+ * Three rules, all of them about the *name* rather than a list of secrets this
+ * version happens to know:
+ * 1. the whole name is a credential noun, optionally after separator-joined
+ *    prefixes — `token`, `access_token`, `OPENAI_API_KEY`, `apiToken`, `key`;
+ * 2. the name ends in `Key`, either as `_key` / `-key` (rule 1's `key` noun) or
+ *    as a camelCase run ending in `Key` — `secretKey`, `privateKey`,
+ *    `signingKey`;
+ * 3. the same, for the other nouns the brief names, so `dbPassword` and
+ *    `clientSecret` are caught although a bare `password` already is.
+ *
+ * The joining is what keeps the innocent names a workbench carries —
+ * `capabilities`, `members`, `nav`, `actions`, `origin`, `lastEdit` and the
+ * rest — out of it: `monkey` and `lastkey` have neither a separator nor a
+ * capital before the run, so neither reads as a prefix plus `key`.
+ * `test/store.test.mjs` pins both sides: the three `*Key` names are stripped,
+ * the innocent list is not.
+ *
+ * `authorizationCode` (an OAuth grant, not a credential) and `title` /
+ * `updatedAt` (no credential noun ends them) both stay.
  */
+const CREDENTIAL_NOUNS = ['api[_-]?key', 'key', 'api[_-]?token', 'token', 'password', 'secret', 'authorization', 'credentials']
 const CREDENTIAL_PREFIX = '(?:[a-z0-9]+[_-])*'
-const CREDENTIAL_KEY = new RegExp(
-  `^${CREDENTIAL_PREFIX}(?:api[_-]?key|api[_-]?token|token|password|secret|authorization|credentials)$`,
-  'iu',
-)
+const CREDENTIAL_KEY = new RegExp(`^${CREDENTIAL_PREFIX}(?:${CREDENTIAL_NOUNS.join('|')})$`, 'iu')
+/** Rules 2 and 3: a credential noun closing a camelCase name (`secretKey`, `dbPassword`). */
+const CREDENTIAL_CAMEL = /(?:key|token|password|secret)$/iu
 
 /** Where a user workbench came from (spec §5.2 `origin`). */
 const ORIGIN_KINDS = new Set(['template', 'blank', 'import'])
@@ -144,6 +158,21 @@ export function recordBundleName(id) {
 }
 
 /**
+ * Whether a key names a credential.
+ * @param key - a property name found anywhere in a candidate document.
+ * @returns true for the separator-joined spellings and for camelCase ones
+ * (`secretKey`, `dbPassword`); false for `capabilities`, `title` and the rest.
+ */
+function isCredentialKey(key) {
+  if (CREDENTIAL_KEY.test(key)) return true
+  // A lower-case or digit word followed by a capitalised credential noun
+  // (`secretKey`, `dbPassword`, `refreshToken`). A plain `monkey` or `lastkey`
+  // has no capital at the join, so it is not one.
+  const camel = /^[a-z0-9]+[A-Z][a-z0-9]*$/u.exec(key)
+  return camel !== null && CREDENTIAL_CAMEL.test(key)
+}
+
+/**
  * Remove every credential-named key from a copy of `value`, recording where
  * each one was.
  * @param value - any JSON value; it is not mutated.
@@ -158,7 +187,7 @@ function stripCredentials(value, path, out) {
   const cleaned = {}
   for (const [key, entry] of Object.entries(value)) {
     const at = path === '' ? key : `${path}.${key}`
-    if (CREDENTIAL_KEY.test(key)) {
+    if (isCredentialKey(key)) {
       out.push(at)
       // A map keyed *by* the credential name (`{ credentials: { openai: '…' } }`)
       // has one more level of paths worth naming, so the user learns exactly

@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert'
 import { beforeEach, test } from 'node:test'
-import { mkdtempSync, readFileSync, readdirSync } from 'node:fs'
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createStore } from '../lib/store.mjs'
@@ -41,6 +41,27 @@ test('write then snapshot then write then undo brings the definition back', () =
   assert.equal(store.read('w1').title.zh, '我的')
 })
 
+// `undo` walks back through the snapshots that exist when it runs, and does not
+// add one of its own. A second `undo` therefore reaches the state before the
+// first, instead of bouncing between the two newest states forever.
+test('a second undo walks one step further back instead of oscillating', () => {
+  store.write({ ...wb, title: { zh: 'v1' } })
+  store.write({ ...wb, title: { zh: 'v2' } })
+  store.write({ ...wb, title: { zh: 'v3' } })
+  assert.equal(store.read('w1').title.zh, 'v3')
+
+  assert.equal(store.undo('w1').ok, true)
+  assert.equal(store.read('w1').title.zh, 'v2')
+
+  assert.equal(store.undo('w1').ok, true)
+  assert.equal(store.read('w1').title.zh, 'v1')
+
+  // The feature is a walk back, not an undo/redo pair: nothing re-applies v2.
+  // Taking the rest of the history back to v1 empties the stack, which is what
+  // "there is nothing further back" looks like.
+  assert.deepEqual(store.history('w1'), [])
+})
+
 test('history keeps at most 20 snapshots, dropping the oldest', () => {
   store.write(wb)
   for (let i = 0; i < 25; i += 1) store.snapshot('w1', `s${i}`)
@@ -48,9 +69,69 @@ test('history keeps at most 20 snapshots, dropping the oldest', () => {
 })
 
 test('state keeps one active workbench and records the actor', () => {
+  store.write(wb)
   store.setState({ active: 'w1', actor: 'agent' })
   assert.equal(store.state().active, 'w1')
   assert.equal(store.state().history.at(-1).action, 'activate')
+})
+
+test('state refuses an active id that names no stored workbench', () => {
+  store.write(wb)
+  const refused = store.setState({ active: 'ghost', actor: 'agent' })
+  assert.equal(refused.ok, false)
+  assert.match(refused.error, /ghost/)
+  assert.equal(store.state().active, null, 'a refused activation changes nothing')
+  assert.deepEqual(store.state().history, [], 'and records nothing')
+  // `null` is the "no workbench is active" value and is always accepted.
+  assert.equal(store.setState({ active: null, actor: 'user' }).ok, true)
+  assert.equal(store.state().active, null)
+  assert.equal(store.setState({ active: 'w1', actor: 'user' }).ok, true)
+  assert.equal(store.state().active, 'w1')
+})
+
+// Names a credential is actually stored under. Only the suffixes the brief
+// fixes are matched by name, so a key ending in `Key` is caught by its suffix
+// rule rather than by a spelled-out list of secrets.
+test('credential-shaped keys are stripped and reported, including _key names', () => {
+  const result = validateUserWorkbench({
+    ...wb,
+    secretKey: 'a',
+    privateKey: 'b',
+    signingKey: 'c',
+    members: [{ name: 'a', apiKey: 'sk-1' }],
+    capabilities: { zh: '能做 A。' },
+  })
+  assert.equal(result.ok, true)
+  assert.deepEqual(result.stripped.sort(), ['members[0].apiKey', 'privateKey', 'secretKey', 'signingKey'])
+  for (const key of ['secretKey', 'privateKey', 'signingKey']) {
+    assert.equal(Object.keys(result.value).includes(key), false, `${key} must not be stored`)
+  }
+})
+
+// The counterpart of the rule above: the innocent keys a workbench carries must
+// survive it. `capabilities`, `members`, `nav`, `actions`, `origin`, `lastEdit`,
+// `title`, `id`, `dirty`, `createdAt`, `updatedAt`, `schema` and `description`
+// all price a document that must come back unchanged.
+test('innocent keys are not mistaken for credentials', () => {
+  const innocent = {
+    schema: 'vyra.workbench/1',
+    id: 'w4',
+    title: { zh: '台' },
+    description: { zh: '说明' },
+    origin: { kind: 'blank' },
+    dirty: false,
+    members: [{ name: 'a' }],
+    nav: [{ id: 'a.home' }],
+    actions: [{ id: 'a.go', command: 'a.go' }],
+    capabilities: { zh: '能做 A。' },
+    createdAt: '2026-12-01T00:00:00Z',
+    updatedAt: '2026-12-01T00:00:00Z',
+    lastEdit: { by: 'user' },
+  }
+  const result = validateUserWorkbench(innocent)
+  assert.equal(result.ok, true)
+  assert.deepEqual(result.stripped, [])
+  assert.deepEqual(Object.keys(result.value).sort(), Object.keys(innocent).sort())
 })
 
 test('an imported document drops unknown keys and reports credentials', () => {
@@ -111,4 +192,20 @@ test('an invalid document reports errors and writes nothing', () => {
   assert.equal(result.ok, false)
   assert.deepEqual(result.errors, ['members: must list at least 1 member'])
   assert.equal(store.read('w1'), undefined)
+})
+
+// One unreadable file is a problem with that file, not with the directory:
+// `list()` still answers for every other workbench and `unreadable()` says which
+// file could not be read, so the market can show "this one is broken" instead of
+// an empty page.
+test('one unreadable file does not take the whole list down', () => {
+  assert.equal(store.write(wb).ok, true)
+  assert.equal(store.write({ ...wb, id: 'w2' }).ok, true)
+  writeFileSync(join(store.root, 'workbenches', 'w2.json'), '{ not json', 'utf8')
+
+  assert.deepEqual(store.list().map((w) => w.id), ['w1'])
+  const unreadable = store.unreadable()
+  assert.equal(unreadable.length, 1)
+  assert.match(unreadable[0].file, /w2\.json$/u)
+  assert.ok(unreadable[0].message.length > 0)
 })

@@ -30,23 +30,36 @@ import { isWorkbenchId, validateUserWorkbench } from './schema.mjs'
 /** How many snapshots a single workbench keeps; older ones are deleted (spec §5.3). */
 const MAX_SNAPSHOTS = 20
 
-/** The `state.json` a root without one reads as. */
-const EMPTY_STATE = { version: 1, active: null, workbenches: {}, history: [] }
+/**
+ * The `state.json` a root without one reads as.
+ *
+ * Only the two fields the store writes are here. The spec's `workbenches` map
+ * (§5.3, per-workbench install metadata) has no writer yet, and a field that is
+ * always written empty is a claim the code cannot back; the record bundle
+ * (Task 5) is its natural owner.
+ */
+const EMPTY_STATE = { version: 1, active: null, history: [] }
 
 /** The editor recorded when a caller does not say who wrote (`setState({ actor })`). */
 const DEFAULT_ACTOR = 'user'
 
+/** Distinguishes two writes of one path inside one process, which the pid alone cannot. */
+let temporaryCounter = 0
+
 /**
  * Write `text` to `path` atomically.
  *
- * The temporary name carries the pid so two processes racing on one file cannot
- * read each other's partial bytes; the rename is what makes the result atomic.
+ * The temporary name carries the pid (two processes) and a per-process counter
+ * (two writes in one process, which a synchronous API makes possible when a
+ * write is retried after a failure) so no two writers share a temp file; the
+ * rename is what makes the result atomic.
  * @param path - the target file.
  * @param text - the complete contents.
  */
 function writeAtomic(path, text) {
   mkdirSync(dirname(path), { recursive: true })
-  const temporary = `${path}.${process.pid}.tmp`
+  temporaryCounter += 1
+  const temporary = `${path}.${process.pid}-${temporaryCounter}.tmp`
   try {
     writeFileSync(temporary, text, 'utf8')
     renameSync(temporary, path)
@@ -142,6 +155,32 @@ export function createStore({ root }) {
     }
   }
 
+  /**
+   * Read `workbenches/` once: every readable definition, plus the files that
+   * are not readable JSON.
+   *
+   * A file whose name is not a workbench id is skipped entirely — no caller
+   * can address it, so it is neither a workbench nor a failure.
+   * @returns `{ workbenches, unreadable }`, definitions sorted by id.
+   */
+  const readAll = () => {
+    const items = []
+    const unreadable = []
+    if (!existsSync(workbenches)) return { workbenches: items, unreadable }
+    const files = readdirSync(workbenches).filter((file) => file.endsWith('.json'))
+    for (const file of files) {
+      if (!isWorkbenchId(basename(file, '.json'))) continue
+      try {
+        const stored = readJson(assertInside(root, join(workbenches, file)))
+        if (stored !== undefined) items.push(stored)
+      } catch (error) {
+        unreadable.push({ file, message: error instanceof Error ? error.message : String(error) })
+      }
+    }
+    items.sort((left, right) => String(left.id).localeCompare(String(right.id)))
+    return { workbenches: items, unreadable }
+  }
+
   /** Read, default and shape `state.json`. */
   const readState = () => {
     const stored = readJson(assertInside(root, stateFile))
@@ -191,22 +230,27 @@ export function createStore({ root }) {
     root,
 
     /**
-     * Every stored workbench, by id.
-     * @returns the definitions, sorted by id; a file that no longer validates is skipped.
+     * Every stored workbench, sorted by id.
+     *
+     * A file that cannot be read is skipped here rather than failing the whole
+     * call — one hand-edited or truncated file must not answer for the
+     * directory — and {@link Store#unreadable} names what was skipped, so the
+     * market can show "this one is broken" instead of an empty page.
+     * @returns the definitions that are readable JSON.
      */
     list() {
-      if (!existsSync(workbenches)) return []
-      return readdirSync(workbenches)
-        .filter((file) => file.endsWith('.json') && !file.endsWith('.tmp'))
-        .map((file) => basename(file, '.json'))
-        .filter((id) => isWorkbenchId(id))
-        .sort()
-        // A file a user hand-edited into an invalid state is reported by
-        // `read(id)`, not silently repaired here: `list` answers "what exists".
-        .flatMap((id) => {
-          const stored = readJson(fileOf(id))
-          return stored === undefined ? [] : [stored]
-        })
+      return readAll().workbenches
+    },
+
+    /**
+     * The `.json` files under `workbenches/` that are not readable JSON.
+     *
+     * {@link Store#list} skips them so one broken file cannot take the page
+     * down; this is how a caller tells the user which file that was, and why.
+     * @returns `{ file, message }` per unreadable file, in file-name order.
+     */
+    unreadable() {
+      return readAll().unreadable
     },
 
     /**
@@ -272,19 +316,31 @@ export function createStore({ root }) {
      * Only `active` and the history entry change here. Whether the members are
      * actually enabled on the machine is the market client's job (spec §6.3), so
      * this file never claims an activation happened on its own.
+     *
+     * Activating a workbench that is not stored is refused: `state.active`
+     * pointing at a missing file would leave the service advertising a
+     * workbench nobody can read, and the market's "current workbench" card with
+     * nothing behind it. Activating an id the user is in the middle of creating
+     * works because the definition is written first.
      * @param patch - `{ active, actor }`; `active: null` deactivates.
-     * @returns the new state, or `{ ok: false, errors }` when the id is not one.
+     * @returns `{ ok: true, state }`, or `{ ok: false, error }` when the id is
+     * not one or is not stored.
      */
     setState(patch) {
       const active = patch?.active ?? null
-      if (active !== null && !isWorkbenchId(active)) return { ok: false, errors: BAD_ID.errors }
+      if (active !== null && !isWorkbenchId(active)) {
+        return { ok: false, error: `active: ${JSON.stringify(active)} is not a workbench id (${BAD_ID.errors[0]})` }
+      }
+      if (active !== null && !existsSync(fileOf(active))) {
+        return { ok: false, error: `active: no workbench "${active}" is stored` }
+      }
       const state = readState()
       const actor = typeof patch?.actor === 'string' && patch.actor !== '' ? patch.actor : DEFAULT_ACTOR
       const before = state.active
       state.active = active
       state.history.push({ at: new Date().toISOString(), action: 'activate', actor, before, after: active })
       writeAtomic(assertInside(root, stateFile), `${JSON.stringify(state, null, 2)}\n`)
-      return state
+      return { ok: true, state }
     },
 
     /**
@@ -301,30 +357,39 @@ export function createStore({ root }) {
     },
 
     /**
-     * Restore the most recent snapshot over the stored definition.
+     * Walk one step back: restore the most recent snapshot and consume it.
      *
-     * It writes the snapshot back and appends one history record. The snapshot
-     * is consumed — `undo` never replays the same state twice — so the
-     * definition that was just replaced is snapshotted as `before-undo`: the
-     * previous state is then the latest snapshot again, and a second `undo`
-     * steps further back the same way.
+     * The snapshot the store keeps for `undo` is the record of what the
+     * definition was *before* the change that is being undone, so restoring it
+     * and removing it is what makes the next `undo` reach the state before
+     * that one. `undo` deliberately takes **no snapshot of its own**: a
+     * snapshot of the state being left behind would be newer than the one just
+     * restored, so the following `undo` would jump forward again — the stack
+     * would oscillate between the two newest states and never reach the older
+     * ones.
+     *
+     * There is no redo: re-applying the undone change is an ordinary `write`,
+     * and that write takes its own snapshot.
      * @param id - the workbench id; omitted, the active workbench — or, when
      * nothing is active, the only workbench with a snapshot — is undone.
      * @returns `{ ok: true, id, snapshot }`, or `{ ok: false, errors }` when there is nothing to undo.
      */
     undo(id) {
-      const target = id ?? readState().active ?? onlySnapshotOwner()
-      if (!isWorkbenchId(target)) return { ok: false, errors: ['undo: no active workbench and no id given'] }
-      const snapshots = snapshotsOf(target)
-      const latest = snapshots.at(-1)
+      const requested = id ?? readState().active
+      const target = requested ?? onlySnapshotOwner()
+      if (!isWorkbenchId(target)) {
+        // Say which of the two situations this is: naming an unknown workbench
+        // is a caller's mistake, while an id-less undo has simply nothing to
+        // aim at yet.
+        return requested === undefined
+          ? { ok: false, errors: ['undo: no workbench is active and no id was given'] }
+          : { ok: false, errors: BAD_ID.errors }
+      }
+      const latest = snapshotsOf(target).at(-1)
       if (latest === undefined) return { ok: false, errors: [`undo: no snapshot for "${target}"`] }
-      snapshot(target, 'before-undo')
       writeAtomic(fileOf(target), readFileSync(snapshotPath(target, latest.file), 'utf8'))
       rmSync(snapshotPath(target, latest.file), { force: true })
-      // `undo` is not a state a later `undo` should land back on: it keeps only
-      // the newest one, so a run of undos cannot grow the ledger past the cap.
       const state = readState()
-      state.history = state.history.filter((entry) => entry.action !== 'undo')
       state.history.push({ at: new Date().toISOString(), action: 'undo', id: target, snapshot: latest.file })
       writeAtomic(assertInside(root, stateFile), `${JSON.stringify(state, null, 2)}\n`)
       return { ok: true, id: target, snapshot: latest }
