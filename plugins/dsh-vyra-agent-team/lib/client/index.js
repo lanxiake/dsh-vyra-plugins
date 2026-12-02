@@ -535,10 +535,17 @@ export function apply(ctx, options) {
 
   // 语义同 agent-manager 的 `ctx.effect(() => ctx.locale.register(...), …)`：声明生命周期里
   // 建描述符、卸载时由 Cordis 一起撤掉。两个 inject 都在回调的同步路径里发生。
-  ctx.effect(() => {
+  //
+  // ⚠️ **`locale.register` 只能调一次**：宿主 `LocaleRuntime.register` 对同一个 ns 的同一
+  // 语言重复注册会**抛错**（`locale namespace "…" already has locale "zh"`）。而宿主对同一条
+  // entry 会多次 `apply()`（预创建一次、`reconcile` 再一次），所以第二次 `apply()` 若再注册
+  // 一次，整个 `apply()` 就抛 —— 面板静默不出现，真机实测（2026-12-02）。注册是**进程级**
+  // 的事实，不是这条 entry 的 effect，所以放在 `LOCALES_REGISTERED` 里按 ctx 记一次。
+  if (!LOCALES_REGISTERED.has(ctx)) {
+    LOCALES_REGISTERED.add(ctx)
     ctx.locale.register(NS, { zh: LOCALES.zh, en: LOCALES.en })
-    declare()
-  }, 'agent-team: dictionaries and slots')
+  }
+  ctx.effect(() => declare(), 'agent-team: slots')
 
   /**
    * 样式（task 28）：**必须**自己注入 —— 宿主不会替客户端插件加载任何样式表。
@@ -569,6 +576,17 @@ export function apply(ctx, options) {
  * @type {WeakMap<object, { Panel: Function, PanelIcon: Function }>}
  */
 const SLOT_OWNER = new WeakMap()
+
+/**
+ * 已经向宿主注册过词典的 ctx。
+ *
+ * 宿主 `LocaleRuntime.register` 对同一个 ns 的同一语言**重复注册会抛**，而宿主会多次
+ * `apply()` 同一条 entry；所以词典注册必须是"每个 ctx 一次"，不能放进 `ctx.effect`
+ * （effect 会随重载反复执行）。
+ *
+ * @type {WeakSet<object>}
+ */
+const LOCALES_REGISTERED = new WeakSet()
 
 /** 面板导出的杂项（用例用；宿主不用）。 */
 export const __internal = Object.freeze({
