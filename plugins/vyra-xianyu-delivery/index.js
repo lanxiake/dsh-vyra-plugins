@@ -707,7 +707,11 @@ export function apply(ctx, config = {}) {
       // 不 return：同一轮里买家可能还问了话，下面继续走回复。
     }
 
-    const latest = latestBuyerText(history, { self: selfUserId, notBefore: pluginStartedAt })
+    // 不再用「插件启动时刻」过滤消息。
+    // 之前用 notBefore: pluginStartedAt，只要插件重启过，重启前收到的买家消息
+    // 就会被全部丢弃——2026-12-02 一天重启 6 次，买家提问全部石沉大海。
+    // 真正的去重靠 handled_events（同一 message_id 只处理一次），不需要按时间截断。
+    const latest = latestBuyerText(history, { self: selfUserId })
     if (!latest || !latest.text) return
     // 去重改持久化：同一个 message_id 只处理一次，重启也不会重答。
     if (latest.id && store.isHandled('message', latest.id)) return

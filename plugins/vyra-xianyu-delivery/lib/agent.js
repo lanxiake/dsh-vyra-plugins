@@ -243,13 +243,14 @@ export function createDshAgent({ agents, getAgents, sessionTitle, config = {}, l
       return { text: null, error: String(err?.message || err) }
     }
 
+    const modelChoiceSafe = model && model.provider && model.model ? `${model.provider}:${model.model}` : 'none'
     return {
       text: slot.text || null,
       error: slot.text ? '' : 'empty-reply',
       detail: slot.text
         ? ''
         // 空回复时把现场信息带出去，便于判断是模型没调工具、还是被限制/超时。
-        : `route=${modelChoice ? `${modelChoice.provider}:${modelChoice.model}` : 'none'} allowedTools=${Array.isArray(allowedTools) ? allowedTools.length : 'all'} session=${sessionId} slotHadText=${Boolean(replySlots.get(sessionId)?.text)}`,
+        : `route=${modelChoiceSafe} allowedTools=${Array.isArray(allowedTools) ? allowedTools.length : 'all'} session=${sessionId} slotHadText=${Boolean(replySlots.get(sessionId)?.text)}`,
     }
   }
 

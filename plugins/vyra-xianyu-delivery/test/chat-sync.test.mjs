@@ -4,7 +4,7 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createStore } from '../lib/db.js'
-import { createChatSync, isNoiseSession, isFlowControlError } from '../lib/chat-sync.js'
+import { createChatSync, isNoiseSession, isFlowControlError, hasUnansweredBuyer } from '../lib/chat-sync.js'
 
 const mk = ({ sessions = [], history = {}, orders = [], chatError = null } = {}) => {
   const store = createStore(join(mkdtempSync(join(tmpdir(), 'xianyu-sync-')), 'd.sqlite'))
@@ -238,4 +238,31 @@ test('a system-copy platform preview never overwrites a good preview', async () 
   })
   await sync.sync()
   assert.equal(store.getChatMeta('C-BUYER').last_msg, '老板在吗')
+})
+
+// ---- 2026-12-02：插件重启后买家消息进不了 Agent ----
+
+test('a session whose last text is from the buyer is re-scanned even when ts is unchanged', async () => {
+  // 复现：插件重启过，会话 ts 没变，但库里最后一条是买家的提问且没人回。
+  const { store, sync, calls } = mk({
+    sessions: [buyer({ unread: 0, ts: 5000 })],
+    history: { 'C-BUYER': [] },
+  })
+  store.setChatState('C-BUYER', { lastTs: 5000 }) // 水位已经对齐，isNew=false
+  store.upsertMessage({
+    cid: 'C-BUYER', messageId: 'M1', accountId: 'A1',
+    sendUserId: 'B1', sendUserName: '买家', contentType: 1,
+    text: '怎么操作呢', createdAt: Date.now(), raw: '{}',
+  })
+  await sync.sync({ reply: true })
+  assert.ok(calls.history.includes('C-BUYER'), '未回复的买家会话必须被重新扫描')
+})
+
+test('hasUnansweredBuyer ignores sessions where we answered last', () => {
+  const { store } = mk({ sessions: [], history: {} })
+  const now = Date.now()
+  store.upsertMessage({ cid: 'C1', messageId: 'A', accountId: 'A1', sendUserId: 'B1', contentType: 1, text: '在吗', createdAt: now, raw: '{}' })
+  assert.equal(hasUnansweredBuyer(store, 'C1', 'A1'), true)
+  store.upsertMessage({ cid: 'C1', messageId: 'B', accountId: 'A1', sendUserId: 'A1', contentType: 1, text: '在的', createdAt: now + 1000, raw: '{}' })
+  assert.equal(hasUnansweredBuyer(store, 'C1', 'A1'), false, '自己回过就不算待回复')
 })

@@ -37,6 +37,28 @@ export function isNoiseSession(session) {
   return /通知消息|闲鱼精选|卖家小助手|热门活动|互动消息|交易消息/.test(nick)
 }
 
+/**
+ * 库里这个会话最后一条「有内容的文本」是买家发的，且没人回过 → 有待回复。
+ * 只看纯文本：卡片/提示不触发回复。
+ */
+export function hasUnansweredBuyer(store, cid, selfId = '') {
+  try {
+    const rows = store.messagesAscending(cid, 6, selfId)
+    for (let i = rows.length - 1; i >= 0; i -= 1) {
+      const row = rows[i]
+      const type = Number(row.content_type ?? 0)
+      const text = String(row.text || '').trim()
+      if (type !== 1 || !text) continue // 跳过卡片/提示
+      const from = String(row.send_user_id || '')
+      const self = String(selfId || '')
+      return Boolean(from) && from !== self
+    }
+  } catch {
+    // 读库失败就当没有待回复，交给下一轮
+  }
+  return false
+}
+
 export function createChatSync({ store, im, cli, account = () => '', log = () => {}, handleConversation = null }) {
   const accountId = () => String(account() || '')
   // 流控后的冷却：指数退避 5 → 10 → 20 → 30 分钟（上限），成功一次后归零。
@@ -242,7 +264,10 @@ export function createChatSync({ store, im, cli, account = () => '', log = () =>
       const seen = Number(state?.last_ts || 0)
       const isNew = !seen || (ts && ts > seen)
       const hasUnread = Number(s.unread) > 0
-      if (!force && !isNew && !hasUnread) continue
+      // 「库里最后一条是买家发的、且没处理过」也要补：插件重启后 ts 没变，
+      // 只靠 isNew 会永久漏掉重启期间进线的消息（2026-12-02 事故）。
+      const pendingReply = reply && !isNoiseSession(s) && hasUnansweredBuyer(store, cid, accountId())
+      if (!force && !isNew && !hasUnread && !pendingReply) continue
       if (isNoiseSession(s) && !reply) continue
       targets.push(s)
     }
