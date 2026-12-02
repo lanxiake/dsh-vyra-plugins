@@ -203,6 +203,14 @@ export const GROUP_REFUSAL = Object.freeze({
   EMPTY_TEXT: 'empty-text',
   /** 正文超过 {@link MAX_TEXT}。 */
   TEXT_TOO_LONG: 'text-too-long',
+  /**
+   * `@` 了一个名册里没有的人。
+   *
+   * 注意：这**不是**拒绝原因（不回绝整条消息）。既有行为是"回退给 Lead + 一条人话原因"，
+   * 那本来就不静默；`@` 认不出来时只在 `notices` 里补一条 `unknown-mention`。
+   * 见 {@link findUnknownMention}。
+   */
+  UNKNOWN_MENTION: 'unknown-mention',
   /** 团队读不出来（不存在 / 坏 JSON / 版本太新）。 */
   TEAM_UNKNOWN: 'team-not-found',
   /** 团队被 halt（`halted` 布尔或 `phase === 'halted'`）。 */
@@ -439,6 +447,56 @@ function findByName(team, name) {
  *   refusal: string | null,          // {@link GROUP_REFUSAL} 之一，或 null
  *   fallbackReason: string | null,   // 有 @ 但一个都没解析到时为 'nobody-resolved'
  * }}
+ *
+ /**
+ * 原文里有没有"@了一个名册里没有的人"。
+ *
+ * ## 为什么需要这个宽松扫描
+ *
+ * `parseMentions` 是**以名册为准**的：它只回报名册里有的名字。于是：
+ *
+ * | 用户写 | `parseMentions` 回 | 只看它会怎样 |
+ * |---|---|---|
+ * | `@张三`（名册没有） | `[]` | 被当成"没 @ 谁" → 交给默认 Bot，**用户找错了人还不知道** |
+ * | `@Bob2`（名册只有 Bob） | `[]` | 同上 |
+ *
+ * 所以这里补一眼原文：**只在解析器说"没人被 @"时才用**，避免把 `@Bob @没这人`
+ * 这种（解析器已经认出 Bob）误判成整体失败。
+ *
+ * ## 扫描的边界
+ *
+ * 这里**不做**行内代码/邮箱的边界判断（那由 `parseMentions` 负责）。宽松扫描的唯一职责
+ * 是"解析器什么都没认出来，但原文看起来确实在 @ 人"。宁可偶尔把 `` `@Bob` `` 报成
+ * unknown，也不要让 `@张三` 静静交给别人回答 —— 前者用户能立刻发现，后者不能。
+ *
+ * @param {unknown} text
+ * @param {string[]} names - 名册里的名字（作为"认识的"）
+ * @returns {string | null} 第一个认不出的名字；没有就 `null`
+ */
+export function findUnknownMention(text, names) {
+  if (typeof text !== 'string' || text === '') return null
+  const known = new Set(
+    (Array.isArray(names) ? names : [])
+      .filter((name) => typeof name === 'string' && name !== '')
+      .map((name) => name.toLowerCase()),
+  )
+  // `@` 后面跟一串非空白、非标点的字符：名字里不会有空格（`@小 王` 那种由 parseMentions 处理）
+  //
+  // ★ `@` 前必须是**行首或空白**（`(^|\s)@`）。否则「没@谁啊」里的 `谁` 会被当成人名 ——
+  //   中文正文里 `@` 常常紧贴前一个字（"发@他一下"），那不是 @ 提及。
+  const pattern = /(?:^|\s)@([^\s@,，。！？；：、"'（）()\[\]{}<>《》「」【】]+)/gu
+  let match
+  while ((match = pattern.exec(text)) !== null) {
+    const name = match[1]
+    if (name === '' || known.has(name.toLowerCase())) continue
+    if (name.toLowerCase() === 'all' || name === '所有人' || name === '全体') continue
+    return name
+  }
+  return null
+}
+
+/**
+ * 谁回答这句话
  *
  * @example
  * whoAnswers({ leadId: 'a_1', agents: {} }, [])                 // 答 a_1（admin-first）
@@ -1116,8 +1174,30 @@ export async function onUserMessage(rt, teamId, text, turn, options = {}) {
     .map((record) => record.name)
     .filter((name) => typeof name === 'string')
   const audience = resolveAudience(text, names)
+
+  // ★ M4：@ 了一个名册里没有的人。
+  //
+  //   为什么不能只看 `audience.agents`：`parseMentions` 只回报名册里有的名字，
+  //   `@张三`（名册没有）在它那里是 `[]` —— 于是会被当成"没 @ 谁"。
+  //
+  //   **但这里不回绝整条消息**：既有产品行为是"回退给 Lead 并附一条人话原因"
+  //   （`whoAnswers` 的 admin-first 回退，`group.test.mjs` 专门钉过它）。
+  //   设计要的是"不能**静默**丢"，而回退 + 原因本来就不静默。
+  //
+  //   所以这里只做一件事：把认不出的名字**补进 notices**，让用户看到"张三没找到、
+  //   改由 Lead 回答"。消息照常派给回退目标。
+  const unknownMention = audience.agents.length === 0 && audience.everyone !== true
+    ? findUnknownMention(text, names)
+    : null
+
   const verdict = whoAnswers(team, audience.agents, { broadcast: audience.everyone })
   const notices = [...verdict.notices]
+  if (unknownMention !== null) {
+    notices.push({
+      code: 'unknown-mention',
+      message: `没有叫「${unknownMention}」的成员：这条消息改由 ${verdict.answers[0]?.name ?? '默认成员'} 回答。`,
+    })
+  }
 
   // ⑤ 用户消息进账本（在派活之前：群历史里"用户说了什么"必须排在"派给了谁"前面）。
   await noteEvent(rt, teamId, { kind: 'user', by: 'user', text })
