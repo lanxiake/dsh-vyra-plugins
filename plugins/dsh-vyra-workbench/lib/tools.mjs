@@ -70,9 +70,47 @@ function displayTitle(title, fallback) {
   return title.zh ?? title.en ?? Object.values(title).find((text) => typeof text === 'string') ?? fallback
 }
 
-/** A text cut to `limit` characters, with `…` when it was cut. */
+/**
+ * A text cut to `limit` **characters** — code points, not UTF-16 code units —
+ * with `…` when it was cut.
+ *
+ * Counting code units would split a surrogate pair: `'😀'.length` is 2, so a
+ * `slice` at an even boundary can end on half an emoji, which is not text at
+ * all (it renders as U+FFFD, or as nothing). `Array.from` iterates code points,
+ * so the cut always lands between whole characters.
+ * @param text - the text to cut.
+ * @param limit - the most characters to keep, including the marker.
+ */
 function cut(text, limit) {
-  return text.length <= limit ? text : `${text.slice(0, Math.max(0, limit - 1))}…`
+  // Fast path: no surrogate pair can be in a short ASCII-only string, and this
+  // is the common case for member titles.
+  if (text.length <= limit) return text
+  const characters = Array.from(text)
+  return characters.length <= limit ? text : `${characters.slice(0, Math.max(0, limit - 1)).join('')}…`
+}
+
+/**
+ * The last path segment of a package name: `@scope/name` → `name`.
+ * @param name - a package name.
+ */
+function lastSegment(name) {
+  const parts = name.split('/')
+  return parts[parts.length - 1]
+}
+
+/**
+ * Whether a member name names the workbench service, however it is spelled.
+ *
+ * The comparison is deliberately generous, because the thing being protected —
+ * the package that registers these tools — is one string to a human and many
+ * strings to a caller: `' DSH-VYRA-WORKBENCH '` with a stray space, a different
+ * case, or an `@scope/dsh-vyra-workbench` form all reach the same package once
+ * a package manager normalises them. A name that merely *contains* the service
+ * name (`dsh-vyra-workbench-extras`) is a different package and stays allowed.
+ * @param name - a member name from a change.
+ */
+function isServiceName(name) {
+  return typeof name === 'string' && lastSegment(name.trim()).toLowerCase() === SERVICE_NAME
 }
 
 /** A localized map of strings reduced to a fresh plain object. */
@@ -134,15 +172,16 @@ function bundleIndex(bundles) {
 /**
  * The installed-member view {@link buildSectionText} reports as "ready".
  *
- * `argument` is the same bundles list `workbench_preview` takes. Without one the
- * caller has said nothing about this machine's bundles, so no member is claimed
- * missing — the section says "已就绪" rather than inventing a count.
- * @param argument - `undefined`, a `Map`, or `[name, bundle][]`.
+ * Takes the same bundles list `workbench_preview` takes — a `Map`, or the
+ * `[name, bundle][]` entries a tool argument carries. There is one path either
+ * way: `bundleIndex` turns both shapes into a lookup, and "no list given" is
+ * simply an empty lookup, so no member is claimed missing and the section says
+ * “已就绪” without inventing a count.
+ * @param bundles - a `Map`, `[name, bundle][]`, or `undefined`.
  * @returns `(name) => boolean` — whether this machine has that package.
  */
-function coverageOf(argument) {
-  if (argument === undefined) return () => true
-  const index = bundleIndex(argument)
+function coverageOf(bundles) {
+  const index = bundleIndex(bundles)
   return (name) => index.get(name)?.installed === true
 }
 
@@ -186,17 +225,23 @@ export function buildSectionText(id, workbench, bundles) {
   lines.push('用户问"这个工作台能干什么"，按上面回答；超出范围的事，先建议切换工作台或加装插件，再动手。')
 
   const text = lines.join('\n')
-  return text.length <= SECTION_LIMIT ? text : `${text.slice(0, SECTION_LIMIT - 1)}…`
+  // The cap counts CODE POINTS — the same unit the marker and every `cut()`
+  // above use — so an emoji costs one character, not two, and `text.length`
+  // (UTF-16 code units) can read up to twice that. Never longer than the cap in
+  // either unit; never split through a surrogate pair.
+  if (text.length <= SECTION_LIMIT) return text
+  return `${Array.from(text).slice(0, SECTION_LIMIT - 1).join('')}…`
 }
 
 /**
  * Refuse a change that names the service package itself.
  * @param changes - the requested operations.
- * @throws {Error} `cannot change the workbench service` when one names it.
+ * @throws {Error} `cannot change the workbench service` when one names it,
+ *   under any spelling {@link isServiceName} recognises.
  */
 function refuseServiceChange(changes) {
   for (const change of Array.isArray(changes) ? changes : []) {
-    if (change?.name === SERVICE_NAME) throw new Error(`cannot change the workbench service (${SERVICE_NAME})`)
+    if (isServiceName(change?.name)) throw new Error(`cannot change the workbench service (${SERVICE_NAME})`)
   }
 }
 
@@ -356,20 +401,128 @@ function undoSteps(changes) {
  */
 const render = (_args, value) => [{ type: 'text', text: JSON.stringify(value, null, 2) }]
 
-/** The `output.schema` every tool shares: an object, and the fields that matter are listed per tool below. */
-const objectSchema = (properties) => ({ type: 'object', properties, required: Object.keys(properties) })
+/**
+ * The `output.schema` every tool shares.
+ *
+ * `required` is deliberately `[]`, not every property. The host validates a
+ * tool's return value against this schema with
+ * `!Object.hasOwn(value, key) || value[key] === undefined` as the absence test
+ * (`checkValue` in dsh-tools), so an optional property may be absent but is
+ * still checked whenever it is present — which is exactly the guarantee these
+ * tools can make, because several of them answer two shapes from one call.
+ */
+const objectSchema = (properties) => ({ type: 'object', properties, required: [] })
+
+/**
+ * The enforced subset `ctx.tools.register` accepts (`assertSupportedJsonSchema`
+ * in dsh-tools): type/oneOf/properties/required/additionalProperties/items/
+ * enum/const + the annotations. There is **no union type** — "type arrays are
+ * not supported" — and no `format`/`minimum`/`pattern`; a value that may be
+ * absent is an optional property, and one that may be one of several types is
+ * described with `oneOf`.
+ */
+const localizedText = { type: 'object', additionalProperties: { type: 'string' }, description: 'Localized text, e.g. { "zh": "文件管理" }' }
+
+/** One entry of a workbench's `nav` / `actions`. */
+const ENTRY_SCHEMA = {
+  type: 'object',
+  properties: {
+    id: { type: 'string' },
+    label: localizedText,
+    workbench: { type: 'string' },
+    command: { type: 'string' },
+  },
+  required: [],
+}
+
+/** One member as the store writes it (spec §5.2). */
+const MEMBER_SCHEMA = {
+  type: 'object',
+  properties: {
+    name: { type: 'string' },
+    title: localizedText,
+    required: { type: 'boolean' },
+    enabled: { type: 'boolean' },
+    role: { type: 'string' },
+    when: { type: 'object', properties: { platforms: { type: 'array', items: { type: 'string' } } }, required: [] },
+    addedAt: { type: 'string' },
+    source: { type: 'string' },
+  },
+  required: [],
+}
+
+/** A stored `vyra.workbench/1` document — every field the validator can emit. */
+const WORKBENCH_SCHEMA = {
+  type: 'object',
+  properties: {
+    schema: { type: 'string' },
+    id: { type: 'string' },
+    title: localizedText,
+    description: localizedText,
+    origin: {
+      type: 'object',
+      properties: { kind: { type: 'string' }, templateId: { type: 'string' }, templateUpdatedAt: { type: 'string' }, at: { type: 'string' } },
+      required: [],
+    },
+    dirty: { type: 'boolean' },
+    members: { type: 'array', items: MEMBER_SCHEMA },
+    nav: { type: 'array', items: ENTRY_SCHEMA },
+    actions: { type: 'array', items: ENTRY_SCHEMA },
+    capabilities: localizedText,
+    createdAt: { type: 'string' },
+    updatedAt: { type: 'string' },
+    lastEdit: {
+      type: 'object',
+      properties: { by: { type: 'string' }, at: { type: 'string' }, note: { type: 'string' } },
+      required: [],
+    },
+  },
+  required: [],
+}
+
+/** One row of a plan: a member and what would happen to it. */
+const ROW_SCHEMA = {
+  type: 'object',
+  properties: {
+    name: { type: 'string' },
+    title: localizedText,
+    required: { type: 'boolean' },
+    state: { type: 'string' },
+    enable: { type: 'boolean' },
+  },
+  required: [],
+}
+
+/** One change, as the tool reports what it did (or would do). */
+const CHANGE_SCHEMA = {
+  type: 'object',
+  properties: {
+    op: { type: 'string', enum: OPERATIONS },
+    name: { type: 'string' },
+    title: localizedText,
+    index: { type: 'integer' },
+  },
+  required: [],
+}
+
+/** What happened to the derived record bundle. */
+const RECORD_SCHEMA = {
+  type: 'object',
+  properties: { written: { type: 'boolean' }, error: { type: 'string' } },
+  required: [],
+}
 
 /** The member-name argument every operation but `rename` carries. */
 const nameProperty = { type: 'string', description: 'Package name of the member.' }
 
-/** The six operations, described once for the model. */
+/** A change the caller asked for: described once for the model. */
 const CHANGE_ITEM = {
   type: 'object',
   properties: {
     op: { type: 'string', enum: OPERATIONS, description: 'What to do to this workbench.' },
     name: nameProperty,
     title: { type: 'object', additionalProperties: { type: 'string' }, description: 'Localized title, for rename (e.g. { "zh": "文件管理" }).' },
-    index: { type: 'integer', minimum: 0, description: 'New position for reorder.' },
+    index: { type: 'integer', description: 'New position for reorder; clamped into the member list.' },
   },
   required: ['op'],
   additionalProperties: false,
@@ -423,6 +576,26 @@ export function createTools({ store, templates = () => [], root, now = () => new
   }
 
   /**
+   * Rebuild one workbench's record bundle, reporting the outcome instead of
+   * throwing.
+   *
+   * The record is derived (`lib/record.mjs`), so a failure to write it does not
+   * make the definition wrong — it makes the derived copy behind. The caller is
+   * told exactly that, and `apply` answers `{ written: false, error }` beside
+   * `applied: true` rather than dropping the failure on the floor.
+   * @param workbench - the document as stored.
+   * @returns `{ written: true }`, or `{ written: false, error }` with the message.
+   */
+  const rederived = (workbench) => {
+    try {
+      writeRecord(root ?? store.root, workbench)
+      return { written: true }
+    } catch (error) {
+      return { written: false, error: error instanceof Error ? error.message : String(error) }
+    }
+  }
+
+  /**
    * The plan for a template, read against the bundles a caller handed over (or
    * the workbenches').
    *
@@ -460,7 +633,8 @@ export function createTools({ store, templates = () => [], root, now = () => new
     const switched = planSwitch(after, workbench, index)
     return {
       id,
-      template: null,
+      // No `template`: a change plan is not a template plan, and the schema
+      // subset cannot say "string or null" — the property is simply absent.
       from,
       workbench: after,
       // `enable` from the market's own plan — a member the target turns on that
@@ -484,16 +658,49 @@ export function createTools({ store, templates = () => [], root, now = () => new
   const list = {
     name: 'workbench_list',
     description: [
-      'List the workbench templates the plugin index offers (with how many of each one\'s members this machine already has) and the user workbenches stored here, with the active one.',
+      'List the workbench templates the plugin index offers (with how many of each one\'s members a stored workbench already lists) and the user workbenches stored here, with the active one.',
       'Call this first when the user mentions a workbench; use workbench_get for one workbench\'s full definition.',
     ].join(' '),
     parameters: { type: 'object', properties: {}, additionalProperties: false },
     output: {
       schema: objectSchema({
-        templates: { type: 'array' },
-        workbenches: { type: 'array' },
-        active: { type: ['string', 'null'] },
-        unreadable: { type: 'array' },
+        templates: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              id: { type: 'string' },
+              title: { type: 'string' },
+              description: localizedText,
+              members: { type: 'integer' },
+              membersInKnownWorkbenches: { type: 'integer' },
+              membersUnaccounted: { type: 'integer' },
+            },
+            required: [],
+          },
+        },
+        workbenches: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              id: { type: 'string' },
+              title: { type: 'string' },
+              members: { type: 'integer' },
+              enabled: { type: 'integer' },
+              active: { type: 'boolean' },
+              dirty: { type: 'boolean' },
+              updatedAt: { type: 'string' },
+            },
+            required: [],
+          },
+        },
+        // Absent when no workbench is active — an optional property, because
+        // the host rejects `type: ['string', 'null']` ("type arrays are not
+        // supported"). `null` is not an answer here either: one field cannot
+        // say "a string, or nothing"; see the omission in `execute`.
+        active: { type: 'string' },
+        unreadable: { type: 'array', items: { type: 'object', properties: { file: { type: 'string' }, message: { type: 'string' } }, required: [] } },
       }),
       render,
     },
@@ -510,20 +717,27 @@ export function createTools({ store, templates = () => [], root, now = () => new
       const listTemplates = (templates() ?? []).map((template) => {
         const rows = Array.isArray(template?.members) ? template.members : []
         const planned = planInstall(template, bundles, platform)
+        const accounted = planned.rows.filter((row) => row.state === 'have').length
         return {
           id: template.id,
           title: displayTitle(template.title, template.id),
           members: rows.length,
-          // How many of the template's members this machine already has, as
-          // `planInstall` counts them: `have` and nothing else.
-          installed: planned.rows.filter((row) => row.state === 'have').length,
+          // Named for what it counts: members of this template that some stored
+          // workbench already lists. It is NOT "installations" — this service
+          // has no plugin index, so a member nobody's workbench names is simply
+          // unaccounted for here, which is what the second field says.
+          membersInKnownWorkbenches: accounted,
+          membersUnaccounted: rows.length - accounted,
           ...(template.description === undefined ? {} : { description: template.description }),
         }
       })
+      const active = state.active ?? null
       return {
         templates: listTemplates,
         workbenches: workbenches.map((workbench) => summarize(workbench, state.active)),
-        active: state.active ?? null,
+        // Omitted, not `null`: the schema declares a string, and an absent key
+        // is how this subset says "nothing".
+        ...(active === null ? {} : { active }),
         unreadable: store.unreadable(),
       }
     },
@@ -539,7 +753,7 @@ export function createTools({ store, templates = () => [], root, now = () => new
       additionalProperties: false,
     },
     output: {
-      schema: objectSchema({ workbench: { type: 'object' } }),
+      schema: objectSchema({ workbench: WORKBENCH_SCHEMA }),
       render,
     },
     execute(input) {
@@ -569,7 +783,21 @@ export function createTools({ store, templates = () => [], root, now = () => new
       additionalProperties: false,
     },
     output: {
-      schema: objectSchema({ rows: { type: 'array' }, blocked: { type: 'array' }, warnings: { type: 'array' } }),
+      // One schema for both halves of this tool: a template plan answers
+      // `template` + `rows` + `blocked` + `warnings`, a change plan answers
+      // `id` + `workbench` + `rows` + `diff` + `undoSteps` too. Every property
+      // is optional, so either shape validates.
+      schema: objectSchema({
+        template: { type: 'string' },
+        id: { type: 'string' },
+        from: { type: 'string' },
+        rows: { type: 'array', items: ROW_SCHEMA },
+        blocked: { type: 'array', items: { type: 'string' } },
+        warnings: { type: 'array', items: { type: 'string' } },
+        workbench: WORKBENCH_SCHEMA,
+        diff: { type: 'array', items: CHANGE_SCHEMA },
+        undoSteps: { type: 'integer' },
+      }),
       render,
     },
     execute(input) {
@@ -597,7 +825,27 @@ export function createTools({ store, templates = () => [], root, now = () => new
       additionalProperties: false,
     },
     output: {
-      schema: objectSchema({ applied: { type: 'boolean' }, diff: { type: 'array' } }),
+      // Both answers of this tool in one schema: a plan-only call carries
+      // `applied: false` + `plan` + `diff`; a write carries `applied: true` +
+      // `workbench` + `diff` + `undoSteps` + `record` + `requiresRestart`.
+      schema: objectSchema({
+        applied: { type: 'boolean' },
+        plan: {
+          type: 'object',
+          properties: {
+            id: { type: 'string' },
+            changes: { type: 'array', items: CHANGE_SCHEMA },
+            workbench: WORKBENCH_SCHEMA,
+            undoSteps: { type: 'integer' },
+          },
+          required: [],
+        },
+        workbench: WORKBENCH_SCHEMA,
+        diff: { type: 'array', items: CHANGE_SCHEMA },
+        undoSteps: { type: 'integer' },
+        record: RECORD_SCHEMA,
+        requiresRestart: { type: 'boolean' },
+      }),
       render,
     },
     execute(input) {
@@ -612,7 +860,11 @@ export function createTools({ store, templates = () => [], root, now = () => new
       // with confirm: true and pays for one validation more, which is cheaper
       // than leaving a snapshot of a change nobody made.
       if (input?.confirm !== true) {
-        return { applied: false, plan: { id: workbench.id, changes, workbench: after, undoSteps: steps }, diff: diff.filter((operation) => operation.op !== 'reorder') }
+        // `plan.changes` and `diff` are the SAME list, not two renderings of it:
+        // the changes are what {@link change} actually did, so a `reorder` to
+        // where the member already was — or any other no-op — is in neither.
+        // Two different rules here is how the two halves drift apart.
+        return { applied: false, plan: { id: workbench.id, changes: diff, workbench: after, undoSteps: steps }, diff }
       }
 
       // Undo is one step **per thing that changed**, which is what makes it a
@@ -631,21 +883,19 @@ export function createTools({ store, templates = () => [], root, now = () => new
 
       // The record bundle is derived (spec §5.4), so it is rebuilt here rather
       // than left for a later read: a bundle behind its workbench is what makes
-      // the Agent's own `listBundles` see the old member set.
-      let record
-      try {
-        record = writeRecord(root ?? store.root, written.workbench)
-      } catch (error) {
-        record = { error: error instanceof Error ? error.message : String(error) }
-      }
+      // the Agent's own `listBundles` see the old member set. A failure here is
+      // REPORTED, never swallowed: the definition is written, so `applied` stays
+      // true, but `record.written: false` plus the reason tells the caller the
+      // bundle disagrees with it and it will be rebuilt on the next read.
+      const record = rederived(written.workbench)
 
       const body = written.workbench
       return {
         applied: true,
         workbench: body,
-        diff: diff.filter((operation) => operation.op !== 'reorder'),
+        diff,
         undoSteps: steps,
-        ...(record === undefined || record.error !== undefined ? { record } : {}),
+        record,
         requiresRestart: changes.some((operation) => operation.op === 'add' || operation.op === 'remove'),
       }
     },
@@ -660,7 +910,17 @@ export function createTools({ store, templates = () => [], root, now = () => new
       additionalProperties: false,
     },
     output: {
-      schema: objectSchema({ ok: { type: 'boolean' }, id: { type: 'string' } }),
+      schema: objectSchema({
+        ok: { type: 'boolean' },
+        id: { type: 'string' },
+        snapshot: {
+          type: 'object',
+          properties: { file: { type: 'string' }, at: { type: 'string' }, label: { type: 'string' } },
+          required: [],
+        },
+        workbench: WORKBENCH_SCHEMA,
+        record: RECORD_SCHEMA,
+      }),
       render,
     },
     execute(input) {
@@ -668,13 +928,10 @@ export function createTools({ store, templates = () => [], root, now = () => new
       const undone = store.undo(input?.id)
       if (undone.ok !== true) throw new Error((undone.errors ?? ['undo failed']).join('; '))
       const workbench = store.read(undone.id)
-      try {
-        if (workbench !== undefined) writeRecord(root ?? store.root, workbench)
-      } catch {
-        // The definition is what `undo` promises to restore; the record bundle
-        // is derived from it and is rebuilt on the next read or apply.
-      }
-      return { ok: true, id: undone.id, snapshot: undone.snapshot, workbench }
+      // The definition is what `undo` promises to restore, so a bundle that
+      // cannot be rebuilt is reported beside it rather than losing the `ok`.
+      const record = workbench === undefined ? { written: false, error: 'the undone workbench is no longer readable' } : rederived(workbench)
+      return { ok: true, id: undone.id, snapshot: undone.snapshot, workbench, record }
     },
   }
 

@@ -8,7 +8,7 @@
 
 | 工具 | 入参 | 作用 |
 |---|---|---|
-| `workbench_list` | 无 | 模板（含"这台机器已有几个成员"）与本地工作台摘要，加当前 active |
+| `workbench_list` | 无 | 模板（含"有几个成员已被某个本地工作台收纳"）与本地工作台摘要，加当前 active（无 active 时该键省略） |
 | `workbench_get` | `id` | 一个工作台的全量文档 |
 | `workbench_preview` | `{ template?, bundles? }` 或 `{ id, changes[], bundles? }` | 只读计划：每个成员是已装 / 可装 / 本平台跳过 / 索引里没有 |
 | `workbench_apply` | `{ id, changes[], confirm }` | **写**：加 / 减成员、改启用标记、改排序、改名字 |
