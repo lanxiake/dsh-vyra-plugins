@@ -318,7 +318,30 @@ body{
 .msg .steps{margin-top:6px;display:flex;flex-direction:column;gap:4px}
 .msg .steps div{display:flex;gap:6px;align-items:baseline;font-size:11.5px;color:var(--label-tertiary)}
 .msg .steps b{font-family:var(--mono);color:var(--label-secondary);font-weight:500}
-.chat-compose{flex:none;border-top:1px solid var(--border-l1);padding:10px 12px;display:flex;flex-direction:column;gap:7px}
+/* ---------------------------------------------------------------- 群聊：进行中 + 引用 + 附件 */
+.typing{display:grid;grid-template-columns:30px minmax(0,1fr);gap:9px;opacity:.95}
+.typing .bubble{border:1px dashed var(--border-l2);border-radius:10px;padding:8px 11px;background:transparent}
+.typing .who{display:flex;align-items:center;gap:7px;margin-bottom:4px;font-size:12px}
+.typing .who b{font-weight:600}
+.typing .live{display:flex;flex-direction:column;gap:3px}
+.typing .live div{display:flex;gap:6px;align-items:baseline;font-size:11.5px;color:var(--label-tertiary)}
+.typing .live b{font-family:var(--mono);color:var(--label-secondary);font-weight:500}
+.dots{display:inline-flex;gap:3px;vertical-align:middle}
+.dots i{width:4px;height:4px;border-radius:50%;background:var(--label-tertiary);animation:blink 1.2s infinite}
+.dots i:nth-child(2){animation-delay:.2s}.dots i:nth-child(3){animation-delay:.4s}
+@keyframes blink{0%,80%,100%{opacity:.25}40%{opacity:1}}
+.quote{display:flex;gap:8px;align-items:center;padding:5px 8px;border-left:2px solid var(--brand);background:var(--bg-layer-2);border-radius:0 6px 6px 0;font-size:11.5px;color:var(--label-secondary);margin-bottom:5px}
+.quote .x{margin-left:auto;border:0;background:transparent;color:inherit;cursor:pointer}
+.attach{display:inline-flex;align-items:center;gap:6px;padding:5px 9px;border-radius:8px;border:1px solid var(--border-l1);background:var(--bg-layer-2);font-size:11.5px;color:var(--label-secondary);margin-bottom:6px}
+.composer-tools{display:flex;align-items:center;gap:6px}
+.composer-tools button{height:26px;padding:0 8px;border-radius:7px;border:1px solid var(--border-l1);background:var(--bg-layer-1);color:var(--label-secondary);font:inherit;font-size:11.5px;cursor:pointer}
+.composer-tools button:hover{border-color:var(--border-l2);color:var(--label-primary)}
+.ac{position:absolute;z-index:70;left:12px;right:12px;bottom:100%;margin-bottom:4px;display:flex;flex-direction:column;border-radius:10px;border:1px solid var(--border-l2);background:var(--bg-overlay);box-shadow:var(--shadow-2);overflow:hidden}
+.ac button{display:flex;align-items:center;gap:8px;padding:7px 10px;border:0;border-bottom:1px solid var(--border-l1);background:transparent;color:inherit;font:inherit;font-size:12.5px;text-align:left;cursor:pointer}
+.ac button:last-child{border-bottom:0}
+.ac button:hover{background:var(--bg-layer-2)}
+.ac .avatar{width:20px;height:20px;border-radius:6px;font-size:10px}
+.chat-compose{position:relative;flex:none;border-top:1px solid var(--border-l1);padding:10px 12px;display:flex;flex-direction:column;gap:7px}
 .mentions{display:flex;gap:5px;flex-wrap:wrap}
 .mention{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 9px;border-radius:999px;border:1px solid var(--border-l1);background:var(--bg-layer-1);color:var(--label-secondary);font:inherit;font-size:12px;cursor:pointer}
 .mention:hover{border-color:var(--brand);color:var(--label-primary)}
@@ -329,7 +352,46 @@ body{
 .presence .n{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .slot{font-size:11px;color:var(--label-tertiary);font-family:var(--mono)}
 
-/* toast */
+/* ---------------------------------------------------------------- AI 差异表 */
+.drow{border:1px solid var(--border-l1);border-radius:10px;background:var(--bg-layer-1);padding:11px 12px;margin-bottom:9px}
+.dhead{display:flex;align-items:center;gap:8px;margin-bottom:7px}
+.dhead b{font-size:12.5px;font-weight:600}
+.dbody.split{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media (max-width:720px){.dbody.split{grid-template-columns:1fr}}
+.dcoll{border-radius:8px;padding:8px 9px;min-width:0}
+.dcoll.old{background:color-mix(in srgb,var(--st-err) 6%,var(--bg-layer-2));border:1px solid color-mix(in srgb,var(--st-err) 22%,transparent)}
+.dcoll.new{background:color-mix(in srgb,var(--st-ok) 7%,var(--bg-layer-2));border:1px solid color-mix(in srgb,var(--st-ok) 26%,transparent)}
+.dlabel{display:block;font-size:10.5px;letter-spacing:.04em;text-transform:uppercase;color:var(--label-tertiary);margin-bottom:4px}
+.dstext{white-space:pre-wrap;font-size:12px;line-height:1.6;max-height:150px;overflow:auto;overflow-wrap:anywhere}
+.dbody.inline{display:flex;align-items:center;gap:8px;font-family:var(--mono);font-size:12px}
+.dbody.chips{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+drow del,.dbody del{color:var(--st-err);text-decoration:line-through;background:color-mix(in srgb,var(--st-err) 10%,transparent);border-radius:5px;padding:1px 6px;font-family:var(--mono);font-size:11.5px}
+.dbody ins{color:var(--st-ok);text-decoration:none;background:color-mix(in srgb,var(--st-ok) 14%,transparent);border-radius:5px;padding:1px 6px;font-family:var(--mono);font-size:11.5px}
+.dbody .arrow{color:var(--label-tertiary)}
+
+/* ---------------------------------------------------------------- 多团队 */
+.team-row{display:flex;align-items:center;gap:10px;padding:10px 11px;border-radius:10px;border:1px solid var(--border-l1);background:var(--bg-layer-1);margin-bottom:7px}
+.team-row.on{border-color:color-mix(in srgb,var(--brand) 45%,transparent);background:color-mix(in srgb,var(--brand) 6%,var(--bg-layer-1))}
+.team-row .tx{flex:1;min-width:0}
+.team-row .tx b{display:block;font-size:13px}
+.team-row .tx span{display:block;color:var(--label-tertiary);font-size:11px}
+.team-select{display:inline-flex;align-items:center;gap:6px;padding:3px 9px 3px 10px;border-radius:999px;border:1px solid var(--border-l1);background:var(--bg-layer-1);color:var(--label-primary);font:inherit;font-size:12px;font-weight:600;cursor:pointer}
+.team-select:hover{border-color:var(--brand)}
+.team-select span{color:var(--label-tertiary);font-weight:400}
+
+/* ---------------------------------------------------------------- 降级横幅 */
+.banner{display:flex;gap:10px;align-items:flex-start;padding:10px 13px;border-radius:10px;margin-bottom:12px;line-height:1.55;border:1px solid;font-size:12.5px}
+.banner.warn{color:var(--st-warn);background:color-mix(in srgb,var(--st-warn) 9%,transparent);border-color:color-mix(in srgb,var(--st-warn) 30%,transparent)}
+.banner.err{color:var(--st-err);background:color-mix(in srgb,var(--st-err) 9%,transparent);border-color:color-mix(in srgb,var(--st-err) 30%,transparent)}
+.banner.info{color:var(--st-biz);background:color-mix(in srgb,var(--st-biz) 8%,transparent);border-color:color-mix(in srgb,var(--st-biz) 26%,transparent)}
+.banner b{display:block;margin-bottom:2px}
+.banner .x{margin-left:auto;background:transparent;border:0;color:inherit;cursor:pointer;font-size:14px;padding:0 2px}
+
+/* ---------------------------------------------------------------- 任务行动作 */
+.task-acts{display:flex;gap:3px;align-items:center}
+.task-acts button{height:24px;padding:0 8px;border-radius:7px;border:1px solid transparent;background:transparent;color:var(--label-secondary);font:inherit;font-size:11.5px;cursor:pointer}
+.task-acts button:hover{background:var(--bg-layer-2);color:var(--label-primary);border-color:var(--border-l1)}
+.task-acts button.danger:hover{color:var(--st-err);border-color:color-mix(in srgb,var(--st-err) 40%,transparent)}
 .toast{position:absolute;left:50%;bottom:22px;z-index:60;transform:translateX(-50%);display:flex;gap:8px;align-items:center;max-width:min(560px,calc(100% - 32px));padding:10px 15px;border-radius:11px;background:var(--bg-overlay);border:1px solid var(--border-l2);box-shadow:var(--shadow-2)}
 .toast i{width:8px;height:8px;border-radius:50%;background:var(--st-ok)}
 .toast.err i{background:var(--st-err)}
@@ -366,7 +428,7 @@ body{
 </div>
 
 <div class="toolbar">
-  <label>屏 <select id="screen"><option value="roster">团队名册</option><option value="flow">关系图</option><option value="ai">AI 建成员</option><option value="ai-edit">AI 改成员</option><option value="editor">手动编辑（新建）</option><option value="edit-existing">手动编辑（已有）</option><option value="drawer">成员详情</option><option value="tasks">任务板</option><option value="task-new">新建任务</option><option value="taskflow">任务流程</option><option value="chat">群聊</option><option value="empty">空态</option><option value="loading">加载中</option></select></label>
+  <label>屏 <select id="screen"><option value="roster">团队名册</option><option value="flow">关系图</option><option value="ai">AI 建成员</option><option value="ai-edit">AI 改成员</option><option value="diff">AI 差异</option><option value="editor">手动编辑（新建）</option><option value="edit-existing">手动编辑（已有）</option><option value="drawer">成员详情</option><option value="tasks">任务板</option><option value="task-new">新建任务</option><option value="taskflow">任务流程</option><option value="chat">群聊</option><option value="empty">空态</option><option value="loading">加载中</option></select></label>
   <label>主题 <select id="theme"><option value="dark">深色</option><option value="light">浅色</option></select></label>
   <label>语言 <select id="lang"><option value="zh">中文</option><option value="en">English</option></select></label>
   <span class="tip">原型工具条，不进产品</span>
@@ -582,6 +644,10 @@ const I18N = {
     'badge.working': '工作中', 'badge.idle': '空闲', 'badge.blocked': '被挡住', 'badge.removed': '已离队', 'badge.unassigned': '未派活',
     'task.open': '待执行', 'task.running': '进行中', 'task.blocked': '被挡住', 'task.completed': '已完成', 'task.cancelled': '已取消', 'task.unassigned': '未指派',
     'task.add': '＋ 新建任务', 'task.deps': '依赖 {n} 个',
+    'task.act.claim': '领了我做', 'task.act.reassign': '改派', 'task.act.retry': '重做',
+    'task.act.cancel': '取消', 'task.act.open': '流程',
+    'toast.taskClaimed': '已认领这条任务', 'toast.taskCancelled': '任务已取消',
+    'toast.taskRetried': '已重新排队', 'toast.taskReassigned': '已改派给「{name}」',
     'drawer.tabProfile': '概览', 'drawer.tabEdit': '编辑', 'drawer.tabSession': '会话',
     'drawer.openSession': '打开它的会话', 'drawer.remove': '移出团队',
     'drawer.removeHint': '移出后名册上标记为「已离队」，它手上的活会回到待派队列。',
@@ -647,6 +713,38 @@ const I18N = {
     'toast.taskCreated': '已创建任务，派给「{name}」', 'toast.taskCreatedAny': '已创建任务，等领队分配',
     'taskForm.aiDrafted': '已让领队去拆（切到群聊看看）',
 
+    /* ---- AI 改动差异 ---- */
+    'diff.title': 'AI 起草的改动', 'diff.sub': '「{name}」· 改了 {n} 个字段',
+    'diff.hint': '下面是模型准备做的改动。没列出来的字段不会被动。',
+    'diff.before': '原来', 'diff.after': '改成',
+    'diff.replace': '重写', 'diff.set': '改值', 'diff.add': '新增', 'diff.remove': '删掉',
+    'diff.untouched': '另外 {n} 个字段不变（名字、角色、模型等）。',
+    'diff.foot': '点「应用」才写进团队；点「放弃」什么都不改。',
+    'diff.discard': '放弃', 'diff.apply': '应用这些改动',
+    'toast.diffApplied': '已应用 {n} 处改动', 'toast.diffDiscarded': '已放弃，什么都没改',
+
+    /* ---- 多团队 ---- */
+    'teams.title': '团队', 'teams.sub': '一支团队 = 一个领队 + 若干成员 + 一块任务板。彼此独立。',
+    'teams.current': '当前', 'teams.open': '切换', 'teams.rename': '改名',
+    'teams.halted': '已暂停',
+    'teams.new': '新建团队', 'teams.newPlaceholder': '给团队起个名字', 'teams.create': '创建',
+    'teams.newHint': '新团队会自动有一个「Lead」成员，其它人你自己加。',
+    'teams.foot': '暂停只会挡住新的派活，已经开始的活照常收尾。',
+    'teams.halt': '暂停这个团队',
+    'teams.switchLabel': '团队',
+    'toast.teamSwitched': '已切到「{name}」', 'toast.teamCreated': '已创建团队「{name}」',
+    'toast.teamRenamed': '已改名为「{name}」', 'toast.teamHalted': '团队已暂停',
+    'bannerHalted.title': '团队已暂停',
+    'bannerHalted.body': '新的派活会被拒绝；已经开始的活照常收尾。想继续就点右边。',
+    'bannerHalted.resume': '继续',
+    'bannerReadOnly.title': '这个窗口只读',
+    'bannerReadOnly.body': '另一个 DSH 窗口正在管理 Agent 团队。这里能看，但不能改。',
+    'bannerSchema.title': '插件版本太旧',
+    'bannerSchema.body': '快照的格式版本比这个面板新（schemaVersion 2 > 1）。升级插件后才能显示。',
+    'toast.resumed': '团队已继续',
+    'toast.woke': '已叫醒「{name}」', 'toast.transferred': '{n} 条活已交给「{name}」',
+    'drawer.wake': '叫醒它', 'drawer.transfer': '移交并移出',
+
     /* ---- 视图切换 ---- */
     'view.roster': '名册', 'view.flow': '关系图',
     'flow.legendTask': '派活', 'flow.legendAsk': '提问/回报', 'flow.legendIdle': '直属',
@@ -673,6 +771,9 @@ const I18N = {
     'chat.pass': '（这一轮没话说，[PASS]）',
     'chat.you': '你', 'chat.today': '今天',
     'chat.hint': '成员之间@不会互相唤醒；领队会先答，再派活。',
+    'chat.running': '正在做',
+    'chat.liveOn': '模拟运行中', 'chat.liveOff': '停止模拟',
+    'chat.quote': '引用这条', 'chat.attach': '附件',
   },
   en: {
     'app.title': 'Agent team', 'app.sub': 'A team of one Lead and its members. You talk to the Lead; it hands work out when it needs to.',
@@ -691,6 +792,10 @@ const I18N = {
     'badge.working': 'working', 'badge.idle': 'idle', 'badge.blocked': 'blocked', 'badge.removed': 'left', 'badge.unassigned': 'unassigned',
     'task.open': 'open', 'task.running': 'running', 'task.blocked': 'blocked', 'task.completed': 'completed', 'task.cancelled': 'cancelled', 'task.unassigned': 'unassigned',
     'task.add': '+ New task', 'task.deps': '{n} blocked on another',
+    'task.act.claim': 'Take it', 'task.act.reassign': 'Reassign', 'task.act.retry': 'Retry',
+    'task.act.cancel': 'Cancel', 'task.act.open': 'Flow',
+    'toast.taskClaimed': 'Task claimed', 'toast.taskCancelled': 'Task cancelled',
+    'toast.taskRetried': 'Queued again', 'toast.taskReassigned': 'Reassigned to "{name}"',
     'drawer.tabProfile': 'Overview', 'drawer.tabEdit': 'Edit', 'drawer.tabSession': 'Session',
     'drawer.openSession': 'Open its session', 'drawer.remove': 'Remove from team',
     'drawer.removeHint': 'It stays on the roster as "left", and any work it held goes back to the queue.',
@@ -753,6 +858,36 @@ const I18N = {
     'toast.taskCreated': 'Task created and handed to "{name}"', 'toast.taskCreatedAny': 'Task created; the Lead will assign it',
     'taskForm.aiDrafted': 'Asked the Lead to split it up (see the chat)',
 
+    'diff.title': 'Changes drafted by AI', 'diff.sub': '"{name}" · {n} fields changed',
+    'diff.hint': 'Here is what the model is about to change. Fields not listed stay as they are.',
+    'diff.before': 'Before', 'diff.after': 'After',
+    'diff.replace': 'rewritten', 'diff.set': 'value', 'diff.add': 'added', 'diff.remove': 'removed',
+    'diff.untouched': 'Another {n} fields stay unchanged (name, role, model and so on).',
+    'diff.foot': 'Nothing is written until you click Apply. Discard changes nothing.',
+    'diff.discard': 'Discard', 'diff.apply': 'Apply these changes',
+    'toast.diffApplied': 'Applied {n} changes', 'toast.diffDiscarded': 'Discarded; nothing changed',
+
+    'teams.title': 'Teams', 'teams.sub': 'One team = one Lead + its members + a task board. Teams are independent.',
+    'teams.current': 'current', 'teams.open': 'Switch', 'teams.rename': 'Rename',
+    'teams.halted': 'halted',
+    'teams.new': 'New team', 'teams.newPlaceholder': 'Name this team', 'teams.create': 'Create',
+    'teams.newHint': 'A new team starts with one member, "Lead". You add the rest.',
+    'teams.foot': 'Halting only blocks new work; what already started finishes normally.',
+    'teams.halt': 'Halt this team',
+    'teams.switchLabel': 'Team',
+    'toast.teamSwitched': 'Switched to "{name}"', 'toast.teamCreated': 'Created team "{name}"',
+    'toast.teamRenamed': 'Renamed to "{name}"', 'toast.teamHalted': 'The team is halted',
+    'bannerHalted.title': 'This team is halted',
+    'bannerHalted.body': 'New work is refused; what already started finishes normally. Resume it on the right.',
+    'bannerHalted.resume': 'Resume',
+    'bannerReadOnly.title': 'This window is read-only',
+    'bannerReadOnly.body': 'Another DSH window is managing the Agent team. You can look here, but not change anything.',
+    'bannerSchema.title': 'Plugin is out of date',
+    'bannerSchema.body': 'The snapshot format is newer than this panel (schemaVersion 2 > 1). Update the plugin to see it.',
+    'toast.resumed': 'Team resumed',
+    'toast.woke': 'Woke "{name}"', 'toast.transferred': '{n} tasks handed to "{name}"',
+    'drawer.wake': 'Wake it', 'drawer.transfer': 'Hand over and remove',
+
     'view.roster': 'Roster', 'view.flow': 'Diagram',
     'flow.legendTask': 'delegation', 'flow.legendAsk': 'question / report', 'flow.legendIdle': 'reports to',
     'flow.lead': 'Lead', 'flow.click': 'click a node for details',
@@ -776,10 +911,13 @@ const I18N = {
     'chat.pass': '(nothing to add this round, [PASS])',
     'chat.you': 'You', 'chat.today': 'Today',
     'chat.hint': 'Mentions between members do not wake each other; the Lead answers first, then delegates.',
+    'chat.running': 'working on it',
+    'chat.liveOn': 'Simulate running', 'chat.liveOff': 'Stop simulation',
+    'chat.quote': 'Quote this', 'chat.attach': 'Attach',
   },
 };
 
-const state = { screen: 'roster', lang: 'zh', drawer: null, tab: 'profile', nav: 'basics', toast: null, ai: false, draft: null, view: 'roster', taskId: 'k_a1', taskDraft: null };
+const state = { screen: 'roster', lang: 'zh', drawer: null, tab: 'profile', nav: 'basics', toast: null, ai: false, draft: null, view: 'roster', taskId: 'k_a1', taskDraft: null, diff: false, teams: false, halted: false, chatLive: false, quote: null, attach: null, ac: null, readOnly: false, schemaOld: false };
 const t = (k, p) => {
   const s = (I18N[state.lang] && I18N[state.lang][k]) || I18N.zh[k] || ('{' + k + '}');
   return p ? s.replace(/\{(\w+)\}/g, (w, n) => (p[n] === undefined ? w : String(p[n]))) : s;
@@ -854,6 +992,9 @@ function rosterScreen() {
   const done = TASKS.filter((k) => k.state === 'completed').length;
   return `
   <div class="at-scroll"><div class="at-wrap">
+    ${state.halted ? `<div class="banner warn"><span>⏸</span><div><b>${esc(t('bannerHalted.title'))}</b>${esc(t('bannerHalted.body'))}</div><button class="x" data-act="resume-team">${esc(t('bannerHalted.resume'))}</button></div>` : ''}
+    ${state.readOnly ? `<div class="banner info"><span>👁</span><div><b>${esc(t('bannerReadOnly.title'))}</b>${esc(t('bannerReadOnly.body'))}</div></div>` : ''}
+    ${state.schemaOld ? `<div class="banner err"><span>⚠</span><div><b>${esc(t('bannerSchema.title'))}</b>${esc(t('bannerSchema.body'))}</div></div>` : ''}
     <div class="at-head">
       <div>
         <h2>${esc(t('app.title'))}</h2>
@@ -866,7 +1007,10 @@ function rosterScreen() {
     </div>
 
     <div class="team-bar">
-      <b class="name">${esc(t('team.name'))}</b>
+      <button class="team-select" data-act="open-teams">
+        ${esc(TEAMS.find((x) => x.current).name)}
+        <span>▾</span>
+      </button>
       <span class="chip on">${esc(t('team.running'))}</span>
       <span class="chip">${esc(t('team.writable'))}</span>
       <span class="spacer"></span>
@@ -917,11 +1061,19 @@ function rosterScreen() {
 function taskRow(k) {
   const owner = k.assignee ? agentOf(k.assignee) : null;
   const cls = { running: 'on', blocked: 'warn', completed: 'ok', cancelled: '', open: '' }[k.state] || '';
+  const live = k.state === 'open' || k.state === 'blocked' || k.state === 'claimed' || k.state === 'running';
+  // 行动作按状态给：能做的才露出来，不能做的干脆不画（灰一片按钮比没有更糟）。
+  const acts = [];
+  if (k.state === 'open' && !k.assignee) acts.push(['claim', t('task.act.claim'), '']);
+  if (live && owner) acts.push(['reassign', t('task.act.reassign'), '']);
+  if (k.state === 'failed' || k.state === 'cancelled') acts.push(['retry', t('task.act.retry'), '']);
+  if (live) acts.push(['cancel', t('task.act.cancel'), 'danger']);
+  acts.push(['open', t('task.act.open'), '']);
   return `<div class="task" data-task="${k.id}" role="button" tabindex="0" style="cursor:pointer">
-    <span class="chip ${cls}"><i class="dot ${k.state === 'running' ? 'working' : k.state === 'blocked' ? 'blocked' : k.state === 'completed' ? 'done' : ''}"></i>${esc(t('task.' + k.state))}</span>
+    <span class="chip ${cls}"><i class="dot ${k.state === 'running' ? 'working' : k.state === 'blocked' ? 'blocked' : k.state === 'completed' ? 'done' : k.state === 'failed' ? 'failed' : ''}"></i>${esc(t('task.' + k.state))}</span>
     <span class="subject">${esc(k.subject)}<small class="mono">${esc(k.id)}${k.deps.length ? ' · ' + esc(t('task.deps', { n: k.deps.length })) : ''}</small></span>
     <span class="who">${owner ? avatarHTML(owner) + esc(owner.name) : `<span class="chip idle">${esc(t('task.unassigned'))}</span>`}</span>
-    <span class="chip" style="pointer-events:none">${esc(t('task.flow'))} →</span>
+    <span class="task-acts" onclick="event.stopPropagation()">${acts.map(([id, label, tone]) => `<button class="${tone}" data-tact="${id}" data-id="${k.id}">${esc(label)}</button>`).join('')}</span>
   </div>`;
 }
 
@@ -1014,6 +1166,76 @@ function taskDialog() {
       <span class="spacer"></span>
       <button class="btn ghost" data-act="close-task">${esc(t('edit.cancel'))}</button>
       <button class="btn primary" data-act="task-create">${esc(t('taskForm.submit'))}</button>
+    </div>
+  </div>`;
+}
+
+/* ===========================================================================
+   §4d 屏 2d · AI 改动差异。模型改完**不直接写**，先给这张表：
+   每个被改的字段一行，左边原来的、右边新的，删掉的划掉、新增的高亮。
+   底部只有两个动作：「放弃」和「应用」。没被提到的字段不出现在表里
+   （并明确写"其它 N 个字段不变"），让"改了什么"一眼可数。
+   =========================================================================== */
+const DIFF = {
+  subject: '代码审查员', changes: [
+    {
+      field: 'persona', label: '人设与工作守则', kind: 'replace',
+      before: '你是一名严格但友善的代码审查员。\n\n职责：阅读改动，找出缺陷、安全隐患、性能问题和可维护性风险。\n工作方式：先读相关文件再下结论；每条意见给出文件位置、原因和修改建议；区分「必须修改」与「建议」。\n边界：只读代码，不直接改文件，除非领队明确要求。',
+      after: '你是一名只读的代码审查员。\n\n职责：阅读改动，找出缺陷、安全隐患、性能问题和可维护性风险。\n工作方式：先读相关文件再下结论；每条意见给出文件位置、原因和修改建议；区分「必须修改」与「建议」。\n边界：只读。不允许修改任何文件；需要改动时写进意见，交给实现的成员。领队明确要求也不改。\n输出：先给总体结论，再按严重程度列出问题。',
+    },
+    { field: 'caps', label: '能力', kind: 'remove', after: ['todo'], removed: ['files'], added: [] },
+    { field: 'skills', label: '优先使用的技能', kind: 'clear', after: [], removed: ['brainstorming', 'writing-plans'], added: [] },
+    { field: 'effort', label: '思考强度', kind: 'set', before: 'medium', after: 'high' },
+    { field: 'denyTools', label: '屏蔽的工具', kind: 'add', after: ['write', 'edit'], removed: [], added: ['write', 'edit'] },
+  ],
+  untouched: 7,
+};
+
+function diffRow(c) {
+  if (c.kind === 'replace') {
+    return `<div class="drow">
+      <div class="dhead"><b>${esc(c.label)}</b><span class="chip warn">${esc(t('diff.replace'))}</span></div>
+      <div class="dbody split">
+        <div class="dcoll old"><span class="dlabel">${esc(t('diff.before'))}</span><div class="dstext">${esc(c.before)}</div></div>
+        <div class="dcoll new"><span class="dlabel">${esc(t('diff.after'))}</span><div class="dstext">${esc(c.after)}</div></div>
+      </div></div>`;
+  }
+  if (c.kind === 'set') {
+    return `<div class="drow">
+      <div class="dhead"><b>${esc(c.label)}</b><span class="chip on">${esc(t('diff.set'))}</span></div>
+      <div class="dbody inline"><del>${esc(c.before)}</del><span class="arrow">→</span><ins>${esc(c.after)}</ins></div></div>`;
+  }
+  const removed = (c.removed || []).map((id) => `<del>${esc((capOf(id) || {}).label || id)}</del>`).join('');
+  const added = (c.added || []).map((id) => `<ins>${esc((capOf(id) || {}).label || id)}</ins>`).join('');
+  const badge = (c.added && c.added.length) ? ['on', t('diff.add')] : ['idle', t('diff.remove')];
+  return `<div class="drow">
+    <div class="dhead"><b>${esc(c.label)}</b><span class="chip ${badge[0]}">${esc(badge[1])}</span></div>
+    <div class="dbody chips">${removed}${added}</div></div>`;
+}
+
+function diffDialog() {
+  return `<div class="veil" data-act="close-diff"></div>
+  <div class="drawer" role="dialog" aria-label="${esc(t('diff.title'))}" style="width:min(760px,100%)">
+    <div class="drawer-head">
+      <span class="avatar" style="background:var(--brand)">AI</span>
+      <div style="flex:1;min-width:0">
+        <h3>${esc(t('diff.title'))}</h3>
+        <p class="sub">${esc(t('diff.sub', { name: DIFF.subject, n: DIFF.changes.length }))}</p>
+      </div>
+      <button class="btn ghost sm icon" data-act="close-diff" aria-label="close">✕</button>
+    </div>
+    <div class="drawer-body">
+      <div class="pane">
+        <div class="hint" style="margin-bottom:12px">${esc(t('diff.hint'))}</div>
+        ${DIFF.changes.map(diffRow).join('')}
+        <div class="hint" style="margin-top:6px">${esc(t('diff.untouched', { n: DIFF.untouched }))}</div>
+      </div>
+    </div>
+    <div class="drawer-foot">
+      <span class="hint" style="max-width:42ch">${esc(t('diff.foot'))}</span>
+      <span class="spacer"></span>
+      <button class="btn ghost" data-act="close-diff">${esc(t('diff.discard'))}</button>
+      <button class="btn primary" data-act="diff-apply">${esc(t('diff.apply'))}</button>
     </div>
   </div>`;
 }
@@ -1203,9 +1425,10 @@ function profileDrawer(a) {
       </div>
     </div>
     <div class="drawer-foot">
-      <span class="hint" style="max-width:44ch">${esc(t('drawer.removeHint'))}</span>
+      <span class="hint" style="max-width:40ch">${esc(t('drawer.removeHint'))}</span>
       <span class="spacer"></span>
-      <button class="btn danger" data-act="remove" data-id="${a.id}" ${a.isLead ? 'disabled' : ''}>${esc(t('drawer.remove'))}</button>
+      <button class="btn" data-act="wake" data-id="${a.id}">${esc(t('drawer.wake'))}</button>
+      <button class="btn danger" data-act="transfer" data-id="${a.id}" ${a.isLead ? 'disabled' : ''}>${esc(t('drawer.transfer'))}</button>
       <button class="btn primary" data-act="edit" data-id="${a.id}">${esc(t('member.edit'))}</button>
     </div>
   </aside>`;
@@ -1399,23 +1622,44 @@ function chatScreen() {
       <div class="bubble"><div class="who"><b>${esc(a.name)}</b><span>[PASS]</span></div><div class="text">${esc(t('chat.pass'))}</div></div></div>`;
     const steps = m.steps ? `<div class="steps">${m.steps.map(([tool, what]) => `<div><b>${esc(tool)}</b><span>${esc(what)}</span></div>`).join('')}</div>` : '';
     return `<div class="msg"><span class="avatar" style="background:linear-gradient(135deg,hsl(${hue(a.id)} 62% 52%),hsl(${(hue(a.id) + 42) % 360} 66% 46%))">${esc(initial(a.name))}</span>
-      <div class="bubble"><div class="who"><b>${esc(a.name)}</b><span>${esc(a.role)}</span></div>
+      <div class="bubble"><div class="who"><b>${esc(a.name)}</b><span>${esc(a.role)}</span>
+        <span style="flex:1"></span><button class="btn ghost sm icon" data-quote="${esc(m.text.slice(0, 20))}" title="${esc(t('chat.quote'))}" style="width:22px;height:22px;font-size:11px">↩</button></div>
       <div class="text">${esc(m.text)}</div>${steps}</div></div>`;
   }).join('');
+
+  // 正在跑的那一轮：DS-BOT 的"工作中的步骤行"——这里做成活的（点点动画），
+  // 因为真实实现里成员边跑边发 step 事件。
+  const live = state.chatLive ? `<div class="typing">
+    <span class="avatar" style="background:linear-gradient(135deg,hsl(${hue('a_c10e2fb4')} 62% 52%),hsl(${(hue('a_c10e2fb4') + 42) % 360} 66% 46%))">测</span>
+    <div class="bubble"><div class="who"><b>测试·老周</b><span class="spec">${esc(t('chat.running'))}</span><span class="dots"><i></i><i></i><i></i></span></div>
+      <div class="live">
+        <div><b>read</b><span>tests/route.test.mjs</span></div>
+        <div><b>pwsh</b><span>node --test tests/route.test.mjs</span></div>
+      </div></div></div>` : '';
+
+  const quote = state.quote ? `<div class="quote"><b>↩</b><span>${esc(state.quote)}</span><button class="x" data-act="clear-quote">✕</button></div>` : '';
+  const attach = state.attach ? `<div class="attach">📎 ${esc(state.attach)}<button class="x" style="margin-left:6px;border:0;background:transparent;color:inherit;cursor:pointer" data-act="clear-attach">✕</button></div>` : '';
+  const ac = state.ac ? `<div class="ac">${AGENTS.filter((a) => a.status !== 'removed' && a.status !== 'gone')
+    .filter((a) => a.name.toLowerCase().includes(state.ac.toLowerCase()))
+    .map((a) => `<button data-mention="${a.id}"><span class="avatar" style="background:linear-gradient(135deg,hsl(${hue(a.id)} 62% 52%),hsl(${(hue(a.id) + 42) % 360} 66% 46%))">${esc(initial(a.name))}</span>${esc(a.name)}<span class="slot" style="margin-left:auto">${esc(a.role)}</span></button>`).join('')}</div>` : '';
 
   return `<div class="chat">
     <div class="chat-main">
       <div class="chat-head">
         <b>${esc(t('chat.title'))}</b>
-        <span class="chip on">${esc(t('team.name'))}</span>
+        <span class="chip on">${esc(TEAMS.find((x) => x.current).name)}</span>
         <span style="flex:1"></span>
+        <button class="btn ghost sm" data-act="toggle-live">${esc(state.chatLive ? t('chat.liveOff') : t('chat.liveOn'))}</button>
         <button class="btn ghost sm" data-act="goto-roster">${esc(t('view.roster'))}</button>
       </div>
-      <div class="chat-log">${msgs}</div>
+      <div class="chat-log">${msgs}${live}</div>
       <div class="chat-compose">
+        ${ac}
+        ${quote}${attach}
         <div class="mentions">${AGENTS.filter((a) => a.status !== 'removed' && a.status !== 'gone').map((a) => `<button class="mention" data-mention="${a.id}">@${esc(a.name)}</button>`).join('')}</div>
         <textarea class="area" rows="2" placeholder="${esc(t('chat.placeholder'))}"></textarea>
-        <div style="display:flex;align-items:center;gap:8px">
+        <div class="composer-tools">
+          <button data-act="attach">📎 ${esc(t('chat.attach'))}</button>
           <span class="hint" style="flex:1">${esc(t('chat.hint'))}</span>
           <button class="btn primary" data-act="chat-send">${esc(t('chat.send'))}</button>
         </div>
@@ -1434,6 +1678,55 @@ function chatScreen() {
         <div class="hint" style="margin-bottom:6px"><i class="dot done"></i>${esc(t('chat.modeAdmin'))}</div>
         <div class="hint" style="opacity:.6">${esc(t('chat.modeEveryone'))}</div>
       </div>
+    </div>
+  </div>`;
+}
+
+/* ===========================================================================
+   §7e 屏 7 · 团队管理：多团队切换、新建团队、改名、暂停。
+   真实插件里 `/api/agent-team/list-teams` + `create-team`，两个以上团队时
+   名册页顶部出现下拉（只在需要时才占地方）。
+   =========================================================================== */
+const TEAMS = [
+  { id: 't_23029c8d', name: '新团队', agents: 5, tasks: 5, current: true, halted: false },
+  { id: 't_77c0aa31', name: '文档流水线', agents: 3, tasks: 12, current: false, halted: false },
+  { id: 't_11b2ff08', name: '旧的重构队', agents: 4, tasks: 0, current: false, halted: true },
+];
+
+function teamsDrawer() {
+  return `<div class="veil" data-act="close-teams"></div>
+  <div class="drawer" role="dialog" aria-label="${esc(t('teams.title'))}" style="width:min(560px,100%)">
+    <div class="drawer-head">
+      <span class="avatar" style="background:var(--brand)">#</span>
+      <div style="flex:1;min-width:0"><h3>${esc(t('teams.title'))}</h3><p class="sub">${esc(t('teams.sub'))}</p></div>
+      <button class="btn ghost sm icon" data-act="close-teams" aria-label="close">✕</button>
+    </div>
+    <div class="drawer-body">
+      <div class="pane">
+        ${TEAMS.map((team) => `<div class="team-row ${team.current ? 'on' : ''}">
+          <div class="tx">
+            <b>${esc(team.name)}${team.current ? ` <span class="chip on" style="height:18px">${esc(t('teams.current'))}</span>` : ''}</b>
+            <span class="mono">${esc(team.id)} · ${team.agents} ${esc(t('stat.members'))} · ${team.tasks} ${esc(t('stat.tasks'))}</span>
+          </div>
+          ${team.halted ? `<span class="chip warn">${esc(t('teams.halted'))}</span>` : ''}
+          ${team.current ? '' : `<button class="btn sm" data-act="switch-team">${esc(t('teams.open'))}</button>`}
+          ${team.current ? `<button class="btn sm ghost" data-act="rename-team">${esc(t('teams.rename'))}</button>` : ''}
+        </div>`).join('')}
+        <div class="divider"></div>
+        <div class="field">
+          <label>${esc(t('teams.new'))}</label>
+          <div style="display:flex;gap:8px">
+            <input class="input" placeholder="${esc(t('teams.newPlaceholder'))}">
+            <button class="btn primary" data-act="create-team">${esc(t('teams.create'))}</button>
+          </div>
+          <div class="hint">${esc(t('teams.newHint'))}</div>
+        </div>
+      </div>
+    </div>
+    <div class="drawer-foot">
+      <span class="hint" style="max-width:42ch">${esc(t('teams.foot'))}</span>
+      <span class="spacer"></span>
+      <button class="btn" data-act="halt-team">${esc(t('teams.halt'))}</button>
     </div>
   </div>`;
 }
@@ -1468,11 +1761,21 @@ function render() {
 
   let overlay = '';
   if (state.ai) overlay += aiDialog(state.aiMode || 'create');
+  if (state.diff) overlay += diffDialog();
+  if (state.teams) overlay += teamsDrawer();
   if (state.taskDraft) overlay += taskDialog();
   if (state.draft) overlay += editorDrawer(state.draft);
   else if (state.drawer) overlay += profileDrawer(agentOf(state.drawer));
 
   root.innerHTML = `<div class="at">${body}${overlay}${toastHTML()}</div>`;
+  // 抽屉打开时把工具条挪到左下角：它停在右上角会盖住抽屉标题（实测）。
+  // top 与 bottom 只能留一个，两个都给会把工具条拉满整列。
+  const bar = document.querySelector('.toolbar');
+  if (bar) {
+    const drawerOpen = overlay.includes('class="drawer"');
+    bar.style.top = drawerOpen ? 'auto' : '14px';
+    bar.style.bottom = drawerOpen ? '6px' : 'auto';
+  }
 }
 
 function toast(kind, text) {
@@ -1483,7 +1786,7 @@ function toast(kind, text) {
 }
 
 document.addEventListener('click', (event) => {
-  const el = event.target.closest('[data-act],[data-nav],[data-cap],[data-tool],[data-skill],[data-tpl],[data-tab],[data-agent],[data-ex],[data-view],[data-task],[data-mention],[data-dep]');
+  const el = event.target.closest('[data-act],[data-nav],[data-cap],[data-tool],[data-skill],[data-tpl],[data-tab],[data-agent],[data-ex],[data-view],[data-task],[data-mention],[data-dep],[data-tact]');
   if (!el) return;
   const act = el.getAttribute('data-act');
 
@@ -1491,11 +1794,12 @@ document.addEventListener('click', (event) => {
   if (el.hasAttribute('data-view')) { state.view = el.getAttribute('data-view'); render(); return; }
   // 任务行 → 它的流程页
   if (el.hasAttribute('data-task')) { state.screen = 'taskflow'; state.taskId = el.getAttribute('data-task'); render(); return; }
-  // 群聊里的 @ 点名：往输入框追加
+  // 群聊里的 @ 点名：往输入框追加（下拉里的选项也走这一条）
   if (el.hasAttribute('data-mention')) {
     const a = agentOf(el.getAttribute('data-mention'));
     const ta = document.querySelector('.chat-compose textarea');
     if (ta && a) { ta.value = (ta.value ? ta.value + ' ' : '') + '@' + a.name + ' '; ta.focus(); }
+    if (state.ac) { state.ac = null; render(); }
     return;
   }
 
@@ -1542,10 +1846,81 @@ document.addEventListener('click', (event) => {
     render(); return;
   }
 
+  // 任务行上的行动作
+  if (el.hasAttribute('data-tact')) {
+    const id = el.getAttribute('data-tact');
+    const task = TASKS.find((x) => x.id === el.getAttribute('data-id'));
+    if (!task) return;
+    if (id === 'open') { state.screen = 'taskflow'; state.taskId = task.id; document.getElementById('screen').value = 'taskflow'; render(); return; }
+    if (id === 'claim') { task.assignee = 'a_d6c63607'; task.state = 'claimed'; task.badge = 'claimed'; render(); toast('ok', t('toast.taskClaimed')); return; }
+    if (id === 'cancel') { task.state = 'cancelled'; task.badge = 'cancelled'; render(); toast('ok', t('toast.taskCancelled')); return; }
+    if (id === 'retry') { task.state = 'open'; task.badge = 'open'; render(); toast('ok', t('toast.taskRetried')); return; }
+    if (id === 'reassign') {
+      // 轮着换一个成员（原型里够用；真实实现是一个选人浮层）。
+      const pool = AGENTS.filter((a) => a.status !== 'removed' && a.status !== 'gone' && a.id !== task.assignee);
+      const next = pool[0];
+      if (next) { task.assignee = next.id; render(); toast('ok', t('toast.taskReassigned', { name: next.name })); }
+      return;
+    }
+    return;
+  }
+
+  // 引用某条消息
+  if (el.hasAttribute('data-quote')) { state.quote = el.getAttribute('data-quote'); render(); return; }
+
   switch (act) {
     case 'open-ai': state.ai = true; state.aiMode = 'create'; render(); return;
     case 'open-ai-maintain': state.ai = true; state.aiMode = 'edit'; state.draft = null; render(); return;
     case 'open-ai-edit': state.aiMode = 'edit'; state.ai = true; render(); return;
+    case 'close-diff': state.diff = null; render(); toast('ok', t('toast.diffDiscarded')); return;
+    case 'diff-apply': {
+      // 应用 = 真把这几处改动落到 agent 上（原型里改数据，真实实现走 save-agent）。
+      const a = AGENTS.find((x) => x.name === DIFF.subject);
+      if (a) {
+        const p = DIFF.changes.find((c) => c.field === 'persona');
+        if (p) a.persona = p.after;
+        a.caps = ['todo'];
+        a.skills = [];
+        a.effort = 'high';
+        a.denyTools = ['write', 'edit'];
+      }
+      state.diff = null;
+      render();
+      toast('ok', t('toast.diffApplied', { n: DIFF.changes.length }));
+      return;
+    }
+    case 'open-teams': state.teams = true; render(); return;
+    case 'close-teams': state.teams = false; render(); return;
+    case 'switch-team': {
+      const t0 = TEAMS.find((x) => !x.current && !x.halted) || TEAMS[1];
+      TEAMS.forEach((x) => { x.current = x === t0; });
+      state.teams = false; render();
+      toast('ok', t('toast.teamSwitched', { name: t0.name }));
+      return;
+    }
+    case 'create-team': {
+      const input = document.querySelector('.drawer input.input');
+      const name = input && input.value.trim() ? input.value.trim() : '新团队';
+      TEAMS.forEach((x) => { x.current = false; });
+      TEAMS.unshift({ id: 't_' + Math.random().toString(16).slice(2, 10), name, agents: 1, tasks: 0, current: true, halted: false });
+      state.teams = false; render();
+      toast('ok', t('toast.teamCreated', { name }));
+      return;
+    }
+    case 'rename-team': {
+      const cur = TEAMS.find((x) => x.current);
+      if (cur) cur.name = cur.name === '新团队' ? '重命名后的团队' : '新团队';
+      render();
+      toast('ok', t('toast.teamRenamed', { name: cur ? cur.name : '' }));
+      return;
+    }
+    case 'halt-team': {
+      const cur = TEAMS.find((x) => x.current);
+      if (cur) cur.halted = true;
+      state.teams = false; state.halted = true; render();
+      toast('ok', t('toast.teamHalted'));
+      return;
+    }
     case 'open-task-new':
       state.taskDraft = { subject: '', description: '', assignee: '', priority: '0', deps: [], error: false };
       render();
@@ -1577,7 +1952,8 @@ document.addEventListener('click', (event) => {
     case 'close-ai': state.ai = false; render(); return;
     case 'ai-start':
       state.ai = false;
-      if (state.aiMode === 'edit') { toast('ok', t('toast.aiStarted')); return; }
+      // 编辑态：模型的产出是**一份差异**，不是直接写入 —— 这就是 review 里说的"要先给差异"。
+      if (state.aiMode === 'edit') { state.diff = true; render(); return; }
       state.draft = draftFromTemplate(null); state.nav = 'basics';
       state.draft.name = '代码审查员'; state.draft.role = '代码审查';
       state.draft.persona = TEMPLATES[0].persona; state.draft.caps = TEMPLATES[0].caps.slice();
@@ -1590,9 +1966,32 @@ document.addEventListener('click', (event) => {
       const a = agentOf(el.getAttribute('data-id'));
       state.draft = draftFromAgent(a); state.nav = 'basics'; state.drawer = null; render(); return;
     }
+    case 'clear-quote': state.quote = null; render(); return;
+    case 'clear-attach': state.attach = null; render(); return;
+    case 'attach': state.attach = 'route.test.mjs · 4.2 KB'; render(); return;
+    case 'toggle-live': state.chatLive = !state.chatLive; render(); return;
+    case 'resume-team': state.halted = false; render(); toast('ok', t('toast.resumed')); return;
     case 'remove': {
       const a = agentOf(el.getAttribute('data-id'));
       if (a) { a.status = 'removed'; a.badge = 'removed'; a.currentTask = null; a.progress = 0; state.drawer = null; render(); toast('ok', t('toast.removed', { name: a.name })); }
+      return;
+    }
+    case 'wake': {
+      const a = agentOf(el.getAttribute('data-id'));
+      if (a) { a.status = 'working'; a.badge = 'working'; a.progress = 5; a.currentTask = '正在读你刚发的那条'; render(); toast('ok', t('toast.woke', { name: a.name })); }
+      return;
+    }
+    case 'transfer': {
+      // 移出前先把手上的活交出去：这是"删人"最该做对的一件事。
+      const a = agentOf(el.getAttribute('data-id'));
+      if (a) {
+        const mine = TASKS.filter((k) => k.assignee === a.id && ['running', 'blocked', 'claimed', 'open'].includes(k.state));
+        const heir = AGENTS.find((x) => !x.isLead && x.id !== a.id && x.status !== 'removed' && x.status !== 'gone');
+        for (const k of mine) k.assignee = heir ? heir.id : null;
+        a.status = 'removed'; a.badge = 'removed'; a.currentTask = null; a.progress = 0;
+        state.drawer = null; render();
+        toast('ok', t('toast.transferred', { n: mine.length, name: heir ? heir.name : '—' }));
+      }
       return;
     }
     case 'save-draft': {
@@ -1640,6 +2039,14 @@ document.addEventListener('click', (event) => {
 });
 
 document.addEventListener('input', (event) => {
+  // 群聊输入框里打 @ 就弹补全（只在这个框里，别影响别的输入）。
+  if (event.target.classList && event.target.classList.contains('area') && event.target.closest('.chat-compose')) {
+    const value = event.target.value;
+    const at = value.lastIndexOf('@');
+    const next = at >= 0 && value.slice(at + 1).indexOf(' ') === -1 ? value.slice(at + 1) : null;
+    if (next !== state.ac) { state.ac = next; render(); }
+    return;
+  }
   const f = event.target.getAttribute && event.target.getAttribute('data-f');
   if (!f || !state.draft) {
     // 任务表单同理：只更新值，不重渲染（重渲染会把焦点弄丢）。
@@ -1662,12 +2069,13 @@ document.addEventListener('change', (event) => {
 
 document.getElementById('screen').addEventListener('change', (e) => {
   const v = e.target.value;
-  state.screen = v; state.ai = false; state.draft = null; state.drawer = null; state.taskDraft = null;
+  state.screen = v; state.ai = false; state.draft = null; state.drawer = null; state.taskDraft = null; state.diff = false; state.teams = false;
   if (v === 'ai') { state.screen = 'roster'; state.ai = true; state.aiMode = 'create'; }
   if (v === 'editor') { state.screen = 'roster'; state.draft = draftFromTemplate(TEMPLATES[1]); state.nav = 'basics'; }
   if (v === 'edit-existing') { state.screen = 'roster'; state.draft = draftFromAgent(agentOf('a_77b1c0e3')); state.nav = 'basics'; }
   if (v === 'drawer') { state.screen = 'roster'; state.drawer = 'a_c10e2fb4'; state.tab = 'profile'; }
   if (v === 'ai-edit') { state.screen = 'roster'; state.draft = null; state.ai = true; state.aiMode = 'edit'; }
+  if (v === 'diff') { state.screen = 'roster'; state.diff = true; }
   if (v === 'task-new') { state.screen = 'tasks'; state.taskDraft = { subject: '', description: '', assignee: '', priority: '0', deps: [], error: false }; }
   if (v === 'flow') { state.screen = 'roster'; state.view = 'flow'; }
   if (v === 'roster') { state.view = 'roster'; }
