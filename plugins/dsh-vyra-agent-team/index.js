@@ -1096,6 +1096,8 @@ export function apply(ctx, config = {}) {
     }
     // ★ M0：启动时把老数据迁到 Bot 模型。永不抛，失败了也只是"暂时按旧模型显示"。
     void migrateOnStartup(root, warn).catch(() => undefined)
+      // 迁完之后立刻建一次索引：面板首屏就能看到 Bot，而不是等某个会话创建才触发
+      .then(() => rebuildSessionIndex().catch(() => undefined))
     // 启动时的那次 acquire 不阻塞 apply（它要读盘）：在 effect 里发起，结论写进 writeState。
     void ensureWriteAccess('startup').catch(() => undefined)
     // 定时重试（§3 的第二条路）。测试可以注入 `config.setInterval` 拿一个可手摇的替身。

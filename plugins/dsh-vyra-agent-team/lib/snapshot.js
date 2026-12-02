@@ -448,16 +448,31 @@ function messageOf(value) {
  */
 function botsOf(rt, members) {
   // 优先用**同步**的那条（`rt.botsSnapshot`）：快照是 1 Hz 轮询的热路径，不能为它 await 一次目录读。
-  const read = typeof rt?.botsSnapshot === 'function' ? rt.botsSnapshot : rt?.listBots
-  if (typeof read !== 'function') return []
+  //
+  // 但 `botsSnapshot` 只有装配层给得出（它缓存了最近一次建索引时读到的 Bot）。
+  // 拿不到同步源时**不要直接放弃** —— 那会让"Bot 明明存在、面板却空着"（真机实测踩到过）。
+  // 退一步用 `rt.listBots()`；它若回 Promise，就作为一条**已 resolve** 的值处理不了，
+  // 这时返回 `null` 表示"这一轮不知道"，调用方据此决定是否保留上一轮的结果。
+  const sync = typeof rt?.botsSnapshot === 'function' ? rt.botsSnapshot : null
   let listed
-  try {
-    listed = read.call(rt)
-  } catch {
-    return []
+  if (sync !== null) {
+    try {
+      listed = sync.call(rt)
+    } catch {
+      listed = null
+    }
   }
-  // `rt.listBots` 在装配层是 async；同步拿到 Promise 时这一轮就不带 bots（下一轮再说）。
-  if (listed !== null && typeof listed?.then === 'function') return []
+  if (listed === null || listed === undefined) {
+    const read = rt?.listBots
+    if (typeof read !== 'function') return []
+    try {
+      listed = read.call(rt)
+    } catch {
+      return []
+    }
+  }
+  // 异步源：这一轮不带 bots（下一轮再说）。**不返回空数组**，让调用方区分"没有 Bot"与"还没读到"。
+  if (listed !== null && typeof listed?.then === 'function') return null
   const bots = Array.isArray(listed?.bots) ? listed.bots : []
   return bots.map((bot) => {
     const member = members.find((item) => item.name === bot.name)
@@ -1138,7 +1153,7 @@ async function runSnapshot(rt, teamId) {
      *
      * 每个 Bot 带上它的并发读数（由 name 对齐到 `members` 里的同一个人）。
      */
-    bots: botsOf(rt, members),
+    bots: botsOf(rt, members) ?? [],
     team: {
       id: typeof team.id === 'string' ? team.id : '',
       name: typeof team.name === 'string' ? team.name : '',
