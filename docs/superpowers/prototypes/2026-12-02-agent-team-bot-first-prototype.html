@@ -78,8 +78,24 @@ body{margin:0;background:var(--bg-base);color:var(--label-primary);overflow:hidd
 .face.lg{width:var(--avatar-lg);height:var(--avatar-lg);font-size:22px}
 .face.xl{width:var(--avatar-xl);height:var(--avatar-xl);font-size:34px}
 .face img,.face video,.face canvas{width:100%;height:100%;object-fit:cover;display:block}
-/* 数字人/宠物的"在线"呼吸环 */
-.face[data-live="1"]::after{content:"";position:absolute;inset:-3px;border-radius:50%;border:2px solid hsl(var(--h) 70% 60%);opacity:.55;animation:breathe 2.4s ease-in-out infinite}
+/* 形象状态环（状态来自已有数据：working / queued / error / idle） */
+.face--working{box-shadow:0 0 0 2px color-mix(in srgb, var(--st-biz) 60%, transparent)}
+.face--working::after{content:"";position:absolute;inset:-3px;border-radius:50%;
+  border:2px solid var(--st-biz);opacity:.5;animation:breathe 2s ease-in-out infinite}
+.face--queued::after{content:"";position:absolute;inset:-3px;border-radius:50%;
+  border:2px dashed var(--st-warn);opacity:.6}
+.face--error{box-shadow:0 0 0 2px var(--st-err)}
+.face--error::after{content:"";position:absolute;inset:-3px;border-radius:50%;
+  border:2px solid var(--st-err);opacity:.45}
+/* 数字人/宠物的状态帧：用 CSS 变量切背景 */
+.face[data-state]{background-size:cover;background-position:center top;color:transparent}
+.face[data-state="idle"]{background-image:var(--img-idle)}
+.face[data-state="working"]{background-image:var(--img-working,-webkit-var(--img-idle))}
+.face[data-state="queued"]{background-image:var(--img-idle)}
+.face[data-state="error"]{background-image:var(--img-idle);filter:grayscale(.5)}
+@media (prefers-reduced-motion: reduce){
+  .face::after{animation:none!important}
+}
 @keyframes breathe{0%,100%{opacity:.2;transform:scale(1)}50%{opacity:.65;transform:scale(1.06)}}
 .dot{width:7px;height:7px;border-radius:50%;display:inline-block;flex:none}
 .dot.working{background:var(--st-biz);animation:pulse 1.6s infinite}
@@ -261,16 +277,39 @@ const runningOf = (botId) => TASKS.filter((t) => t.botId === botId && t.status =
  * 现在画首字母圆；将来 bot.face 变成 { kind:'avatar3d' | 'pet' | 'image', src } 时，
  * 只改这一个函数，全站所有出现 Bot 的地方（侧栏/头卡/聊天/任务行）一起变。
  */
-function face(bot, size = 'sm') {
-  const n = el('span', 'face ' + size);
+function face(bot, size = 'sm', state) {
+  const st = state ?? faceStateOf(bot);
+  const n = el('span', 'face ' + size + ' face--' + st);
   n.style.setProperty('--h', hueOf(bot.id));
-  if (bot.live) n.dataset.live = '1';
-  // 未来：
-  //   if (bot.face?.kind === 'avatar3d') { 挂 <canvas> 或 <model-viewer> }
-  //   if (bot.face?.kind === 'pet')      { 挂 <span> + 逐帧 CSS }
-  //   if (bot.face?.kind === 'image')    { n.appendChild(<img src>) }
-  n.textContent = (bot.name || '?')[0].toUpperCase();
+  n.setAttribute('role', 'img');
+  n.setAttribute('aria-label', bot.name);
+  // 数据里的 face.kind；现在只有 'initial'
+  const kind = bot.face?.kind ?? 'initial';
+  if (kind === 'image') {
+    const im = new Image(); im.src = bot.face.src; im.alt = bot.name; n.appendChild(im);
+  } else if (kind === 'frames') {
+    // 2D 立绘 + 状态帧：用 CSS 变量切换背景图
+    n.dataset.state = st;
+    for (const [k, v] of Object.entries(bot.face.frames ?? {})) n.style.setProperty(`--img-${k}`, `url(${v})`);
+  } else {
+    n.textContent = (bot.name || '?')[0].toUpperCase();
+  }
   return n;
+}
+
+/**
+ * 形象状态 —— 判据全部来自**已有数据**，不需要新字段。
+ *   有 in_progress → working
+ *   只有 pending   → queued
+ *   最近失败       → error
+ *   其余           → idle
+ */
+function faceStateOf(bot) {
+  const mine = TASKS.filter((t) => t.botId === bot.id);
+  if (mine.some((t) => t.status === 'failed')) return 'error';
+  if (mine.some((t) => t.status === 'running')) return 'working';
+  if (mine.some((t) => t.status === 'pending')) return 'queued';
+  return 'idle';
 }
 
 /* ===========================================================================

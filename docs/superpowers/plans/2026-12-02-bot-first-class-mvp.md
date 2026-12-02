@@ -9,18 +9,47 @@
 
 上一轮我把"认领"一次做完，结果方向错了、848 行测试作废。
 这次改成：**每一期只加一件可验证的事，做完就跑真宿主 e2e**。
-如果方向又偏，损失只限于当期。
+
+### 0.1 两份独立评审的结论（2026-12-02）
+
+| 评审 | 结论 | 处理 |
+|---|---|---|
+| [架构](../reviews/2026-12-02-design-review-architecture.md) | 2 blocker + 6 high，判"不能实施" | 全部核对；**B-1 用探针证伪**（宿主支持并行），其余 8 条已改 |
+| [实现](../reviews/2026-12-02-design-review-implementation.md) | 4 blocker + 7 high，判"不能照文档开工" | 全部核对；**IB-2 用探针证伪**（可自定义 sessionId），其余已改 |
+| [采纳记录](../reviews/2026-12-02-architecture-review-disposition.md) | 逐条处置 | — |
+
+**两个 blocker 被探针推翻、两个被证实**：
+
+- ❌ **B-1「宿主不支持并行」** → 探针 `p-bot-concurrency` 实测 `overlapTicks: 1`，宿主**支持**。
+  真问题是我们自己的 `materialize` 按 agentId 复用。→ 新写 `spawn`。
+- ❌ **IB-2「身份无法在第一轮成立」** → 探针 `p-session-id` 实测：**调用方可以自己指定 `sessionId`**，
+  且 id 里能带出任务号。→ `spawn` 自己命名 `agent-team-task-<taskId>`。
+- ✅ **B-3「I-3 被过度收紧」成立** → 拆成 I-3 / I-3b。
+- ✅ **IB-3「每期可运行的承诺不成立」成立** → 重排分期，M0 提前。
+
+**教训**：评审的**证据**要逐条核对，评审的**推论**要用探针验。
+两份报告里各有一条"从证据推出的不可行结论"被实测推翻——直接照改会做出错误的设计。
 
 | 期 | 一句话 | 完成后的可验证事实 |
 |---|---|---|
-| MVP-1 | Bot 是实体，身份每轮现算 | 任何归属会话都知道"我是哪个 Bot" |
-| MVP-2 | 任务 = 会话 | 一个 Bot 同时跑 2 条任务，你只在和它说话 |
-| MVP-3 | 并发控制 | 第 5 条排队，不建会话 |
-| MVP-4 | @ 派发 | `@Bob` 找 Bob，不 @ 找当前/默认 |
-| MVP-5 | 面板 | 看得见每个 Bot 在跑几条；形象位入口留好 |
-| MVP-6 | 迁移 | 老团队数据能用 |
+| **M0** | 数据模型 + 迁移 | 老用户升级后**仍看得到团队**；`bots/` `tasks/` `teams/` 三份一致 |
+| **M1** | 身份 | 任何归属会话都知道"我是哪个 Bot"，**含第一轮** |
+| **M2** | 任务 = 会话 | 一个 Bot 同时跑 2 条任务，你只在和它说话 |
+| **M3** | 并发控制 | 第 5 条排队，不建会话；闲置边一次补到满 |
+| **M4** | @ 派发 | `@Bob` 找 Bob，`@没这人` 报错而不是静默丢 |
+| **M5** | 面板 | 看得见每个 Bot 在跑几条；形象位入口留好 |
 | **P1-b** | IM 绑定 | 微信绑到一个 Bot，双向对话（本期不做，字段先留） |
 | **P2** | 数字人 / 宠物 | 静态立绘 → 状态帧 → Live2D/3D（本期不做，接口留好） |
+
+**★ 与第一版分期的三点不同（两份评审的结论）**
+
+1. **M0 提前到最前**（原 MVP-6）：迁移放最后，老用户一装新版本就看到"团队没了"。
+2. **M0 把三份存储一次做完**（原 MVP-1 只加 `bots/`）：`registry` 需要 `bots + tasks + teams` 三个都到位，
+   只加一个时身份恒为 `''`——"每期仍可运行"的承诺不成立（评审 IB-3）。
+3. **M3 的闸门与闲置边同批改**：只改 `claimTicket` 会让第 2 条任务永远补不上（评审 H-2）。
+
+**M0 为什么必须最先**：迁移的本质是"把老名册读成 Bot 与任务"。先有目标模型才谈得上怎么迁；
+先迁，插件启动后才看得到团队。**两者拆开必有中间态。**
 
 **数字人为什么不算在 MVP 内**：它不影响数据模型，只换 `face()` 的实现。
 本期把 `face()` 做成唯一入口、尺寸做成令牌，就已经把路铺好了（设计 §5B）。
@@ -67,22 +96,24 @@ test('taskAddress 幂等：已带 task: 前缀不再重复加')   // DS-BOT 有�
 
 ### T1.2 三层反查表（1 小时）
 
-**新建** `lib/bot/registry.js`：`createRegistry()` → `{ index, whoOwns }`
+**新建** `lib/bot/registry.js`：`createRegistry()` → `{ index, ownerOf, deliveryTargetOf }`
+
+> **★ 必带 `teamId` 与 `isLead`（评审 IB-1）**：`lead.js:305` 硬校验 `!filled(where.teamId)`
+> → 拒绝 `UNKNOWN_SESSION`；`lead.js:315` 的 `requireLead` 看 `where.isLead === true`。
+> 少这两个字段，`rt.locate` 换实现后**所有 Lead 工具立刻拒绝**。
 
 **新建** `test/bot-registry.test.mjs`：
 
 | 用例 | 断言 |
 |---|---|
-| 前台会话 | `whoOwns(sessionId)` → `{ kind:'foreground', botId }` |
-| 任务会话 | → `{ kind:'task', taskId, botId }` |
-| **已结算任务** | → `undefined`（I-3，**最关键的一条**） |
-| 搬家前旧会话（任务） | 活跃时答得出来；结算后 `undefined` |
-| 不认识的会话 | `undefined` |
+| 前台会话 | `ownerOf` → `{kind:'foreground', botId, **teamId**, **isLead**}` |
+| 任务会话 | → `{kind:'task', taskId, botId, teamId, isLead, settled:false}` |
+| **已结算任务** | `ownerOf` → `settled:true`（**照答**）；`deliveryTargetOf` → `undefined` |
+| 搬家前旧会话（任务） | 活跃时答得出来；结算后 `ownerOf` 仍答、`deliveryTargetOf` 为 undefined |
+| 不认识的会话 | 两者都 `undefined` |
+| ★ **替换 `rt.locate` 后 Lead 工具仍可用** | 集成：`lead.js` 不改一行，工具正常 |
 
 **验收**：`node --test test/bot-registry.test.mjs`
-
-**为什么会踩坑**：这里最容易写成"任务查不到就当前台"。DS-BOT 专门用一条注释标成
-`HARD INVARIANT`（`threads.js:217-218`），我们照抄这条纪律。
 
 ---
 
@@ -208,21 +239,40 @@ workKind: 'work'   // 'work' | 'requirements' | 'implementation' | 'verification
 
 **验收**：`test/bot-tasks.test.mjs` —— 一 Bot 三条任务，`activeTasksOf` 返回 2（1 条已结算）。
 
-### T2.2 派单新建会话（2 小时）
+### T2.2 派单新建会话（**1 天**，原估 2 小时——评审 B-1 更正）
 
-**改** `lib/members/materialize.js` 或新写 `lib/bot/spawn.js`：
-每条任务派单时 `agents.create` 一条**新**会话，写入 `task.sessionId`。
+> **★ 这是本期的地基，不是一个小任务。**
+>
+> `materialize(rt, teamId, agentId)`（`materialize.js:636`）按 **agentId 复用会话**
+> （`:689-709`：有活体会话就 `reused: true`）。同一 Bot 反复派单拿到的是**同一条**，
+> N 条任务的 `followup` 全挤进一个 next-turn 队列 —— 那是排队，不是并发。
+>
+> 真宿主探针（`test/probes/p-bot-concurrency.mjs`）已证实：**宿主支持**一个 Bot 并行多条会话
+> （`Q1` 两条独立 id、`Q2 overlapTicks: 1`）。障碍在我们自己的复用逻辑。
 
-**关键**：**不复用**任何已有会话。这是 I-1。
+**新建** `lib/bot/spawn.js`：`spawnTaskSession(rt, { bot, task })`（完整实现见设计 §3.0）。
 
-**验收**：`test/bot-spawn.test.mjs`
-- 同一 Bot 派两条 → 两个 sessionId 不同
-- 都不等于 `bot.foregroundSessionId`
-- 会计入 `registry.taskOwners`
+**四件事必须一起做**：
+
+| # | 做什么 | 为什么 |
+|---|---|---|
+| 1 | `agents.create` 时把 `task` 带进 `setup`，标题 `${bot.name} · ${task.subject}` | 与 DS-BOT `openTaskPart(bot, fromSessionId, **task**)` 同义 |
+| 2 | 把 `materialize.js:739-800` 的 `compose` 抽成 `composeBotSession` 复用 | 人格/能力/工具面的逻辑不重写 |
+| 3 | `mayWake` 从派单闸门里**拿掉**，换成并发计数 | `mayWake` 对 `running` 答 false，会挡死第二条 |
+| 4 | `task.sessionId` 独立持有，**不写回** `bot.foregroundSessionId` | 这是 I-1 |
+
+**`materialize` 不改**：它继续服务老路径，直到 MVP-6 迁移完成。
+
+**验收**：
+- `test/bot-spawn.test.mjs`（假 rt）：两条任务 → 两个不同 sessionId，都不等于前台会话
+- `test/e2e-bot-tasks.mjs`（**真宿主**）：派 2 条 → 两条**同时** `running`（不是排队）
 
 ### T2.3 结算回报前台（1 小时）
 
 **改** `lib/delivery.js` 或结算路径：任务完成后投到 `foreground:<botId>` 对应的**当前**会话。
+
+**注意用 `deliveryTargetOf`**：它查的是 `bot.foregroundSessionId`（Bot 当前的前台会话），
+**不是**任务会话自己的 id —— 这样前台搬家之后仍然投得对。
 
 **验收**：`test/bot-settle.test.mjs`
 - 任务完成 → 目标会话 === `bot.foregroundSessionId`
@@ -268,36 +318,107 @@ export function maxConcurrentTasksOf(bot) { … }
 
 ### T3.2 调度器改闸门（2 小时）
 
-**改** `lib/scheduler.js:330` 那段：`ownedOpenTask` → `activeTasksOfBot` + 计数。
+**改** `lib/scheduler.js` 第 ④ 步：`ownedOpenTask` → `activeTasksOfBot` + 计数。
+
+**新增** `lib/tasks.js` 的 `openTasksOf(team, botId)`（复数版，**不动**现有 `ownedOpenTask`）。
+
+**★ 一个已存在的陷阱（实测）**：`OPEN_TASK_STATUS` 有**四种**定义
+
+| 文件 | 定义 |
+|---|---|
+| `lib/tasks.js:161` | `['claimed','in_progress']` ← **占名额** |
+| `lib/group.js:342` | `+pending` |
+| `lib/tools/lead.js:134` | `+pending` |
+| `lib/tools/member.js:108` | `+pending` |
+
+**并发计数用前者**（`pending` 没建会话，不该占名额），"还有没有活"用后者。
+**不要合并成一个常量** —— 合并必错一方。加一条用例钉住这个区别。
+
+**为什么不动 `ownedOpenTask`**：`test/tasks.test.mjs` 有 **25 处**引用它。
+本期是增量改造，清理留到 MVP-6。
 
 **验收**：`test/scheduler-concurrency.test.mjs`
 - 上限 2，派 3 条 → 第 3 条 `busy / concurrency-limit`，**且没有建会话**
 - 一条完成 → 第 3 条被派
 - 冷恢复（孤儿 claimed）仍然生效，且不占额外名额
+- ★ `pending` 的任务**不算**占名额（这条防"合并常量"那个错）
+
+### T3.2b `onMemberIdle` 也要改（1 小时，评审 H-2）
+
+**评审发现**：并发闸门只改 `claimTicket` 是不够的。`lib/group.js` 的闲置边处理里还有两处：
+
+| 位置 | 现有代码 | 并发下的后果 |
+|---|---|---|
+| `group.js:1417-1419` | `if (held.length > 0) → busy` | 第 1 条 work 一占上，第 2 条**永远补不上** |
+| `group.js:1363-1367`（注释） | 「一次闲置边**最多**补一条……**不要**写成循环」 | 空闲时只补一条，第 2、3 条永远排不上 |
+
+**改法**：判忙改成 `held.length >= limit`；补单改成"循环到名额满"——
+**名额本身就是上界**，所以没有丢原注释"不要在一次事件里开出一串"的防护。
+
+```js
+const limit = maxConcurrentTasksOf(botOf(teamId, botId))
+if (held.length >= limit) { cancelled = { reason: 'busy', detail: `${held.length}/${limit}` }; return }
+let filled = 0
+while (held.length + filled < limit) {
+  const target = pickQueuedFor(fresh, botId, { exclude: already })
+  if (target === null) break
+  /* 建 work；already.push(target.id) */
+  filled += 1
+}
+```
+
+**验收**：`test/group-concurrency.test.mjs`
+- Bot 上限 2、队列 3 条 → 一次闲置边补 **2** 条（不是 1 条、不是 3 条）
+- 已有 2 条在跑 → 补 **0** 条
+- 已有 1 条在跑 → 补 **1** 条
 
 ### T3.3 停驻 key 改四元组（1 小时）
 
-**改** `lib/scheduler.js` 三处（已核实调用点）：
+**改** `lib/scheduler.js` **五处**（已实测行号）：
 
 | 行 | 现在 | 改成 |
 |---|---|---|
 | `:190` | `parkedKey(teamId, agentId, attemptId)` | `parkedKey(teamId, botId, taskId, attemptId)` |
-| `:606` | `store.parked.set(parkedKey(teamId, agentId, attemptId), true)` | 同上（调用方要多传 `taskId`） |
-| `:819` | `isParked = (team, agent, attemptId) => …` | `isParked = (team, bot, task, attemptId) => …` |
+| `:308` | `claimTicket(rt, teamId, agentId, isParked, byAgentId)` | 形参改名 `botId` |
+| `:606` | `store.parked.set(parkedKey(teamId, agentId, attemptId), true)` | 多传 `taskId` |
+| `:819` | `isParked = (team, agent, attemptId) => …` | `(team, bot, task, attemptId)` |
+| `:836` | `claimTicket(rt, teamId, agentId, isParked, byAgentId)` | 调用点同步 |
 
-**注意**：`:819` 是 `__dispatchTo` 内部传给 `claimTicket` 的闭包，签名变化会顺着
-`claimTicket(rt, teamId, agentId, isParked, byAgentId)` 的第四个参数传出 —— 这三处必须**一起改**，
-漏一处就会编译不过（好在是 JS，漏了会在运行时报"`undefined` 不是函数"）。
+**五处必须一起改**。漏一处不会编译报错（JS），而是运行时报
+`undefined is not a function`，且**只在并发第二条任务时才触发**。
 
 **验收**：`test/scheduler-parked.test.mjs`
 - 两条任务并行，A 停驻 → B 照常派（**旧实现会误挡，这条用例就是防它**）
 - 同一任务换了一代（attemptId 变）→ 旧记号不再命中
+- 测试文件里所有 `parkedKey(...)` 调用同步更新（改了签名不改测试会直接红，这是好事）
 
 ### T3.4 快照计数字段（半小时）
 
-`activeTasks` / `queuedTasks` / `limits`。
+`foregroundActivity` / `busyCount` / `queuedCount` / `tasks[].activity`（设计 §2.2 的三层结构）。
 
 **验收**：`test/snapshot.test.mjs` —— 快照数字与 `activeTasksOf` 一致。
+
+---
+
+## 现有测试的处置（**评审指出的隐性成本：300–400 / 1051 条断言会动**）
+
+这是本期最大的一块"看不见的工作"。逐期处理，**不一次性重构**。
+
+| 文件 | 影响 | 处置 | 期 |
+|---|---|---|---|
+| `test/session-claim.test.mjs` 等 4 个（848 行） | 全部作废（认领语义被取代） | **删除** | M1 |
+| `test/tools-team-lead.test.mjs` | `team_lead` 的认领用例 | **删除** | M1 |
+| `test/scheduler*.test.mjs` | `parkedKey` 签名、`ownedOpenTask` 语义 | **改断言**，不删 | M3 |
+| `test/tasks.test.mjs`（25 处 `ownedOpenTask`） | 函数保留、语义不变 | **不动** | — |
+| `test/web-routes.test.mjs` | 快照字段改三层 | 改断言 | M3 |
+| `test/group.test.mjs` | `onMemberIdle` 行为变 | 改断言 | M3 |
+| 其余（约 600 条） | 不受影响 | 不动 | — |
+
+**迁移期的双写**：M0 完成后，`teams/*.json` 的 `tasks` 与 `tasks/` **同时存在**一段时间，
+让老测试先绿；M2 之后再删 `teams/*.json` 的 `tasks` 字段。
+
+**为什么允许双写**：一次性把 200+ 条断言改对，几乎必然改错几条，而错的那几条会伪装成
+"新代码的 bug"。分批改、每批跑一次全量，能定位到具体一条。
 
 ---
 
@@ -310,6 +431,8 @@ export function maxConcurrentTasksOf(bot) { … }
 - 无 @ + 有当前 Bot → 当前
 - 无 @ + 无当前 + 有默认 → 默认
 - 无 @ + 什么都没有 → 空（不猜）
+- ★ **`@没这个人` → 明确报错**，不是静默丢掉这条消息（评审提醒：
+  静默丢会让用户以为发出去了，实际没人收到）
 
 ### T4.2 零回声（半小时）
 
@@ -433,14 +556,14 @@ node scripts/build-client.mjs --check
 ## 依赖关系
 
 ```
-MVP-1 ──▶ MVP-2 ──▶ MVP-3 ──▶ MVP-5
-              └──▶ MVP-4 ──┘
-MVP-1 ──▶ MVP-6（可并行）
-MVP-5 ──▶ P2 数字人（不阻塞任何一期）
+M0 ──▶ M1 ──▶ M2 ──▶ M3 ──▶ M5
+              └──▶ M4 ──┘
+M5 ──▶ P2 数字人（不阻塞任何一期）
 ```
 
-MVP-3 和 MVP-4 可以并行（一个改后端调度、一个改路由）。
-MVP-5 的 T5.3（`face()`）不依赖后端，**可以和 MVP-1 同时开工**。
+**严格串行 M0→M1**：M1 的 `registry` 要读 `bots/` 与 `tasks/`，两者在 M0 才有。
+**M3 与 M4 可并行**（一个改调度、一个改路由）。
+**M5 的 T5.3（`face()`）不依赖后端**，可以和 M0 同时开工。
 
 ## 风险与对策
 

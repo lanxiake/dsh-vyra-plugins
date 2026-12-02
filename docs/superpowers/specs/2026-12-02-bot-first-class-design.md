@@ -33,11 +33,18 @@
 |---|---|---|---|
 | **I-1** | 任务会话**永远不占用** Bot 的前台会话 | 前台对话和任务不能互相污染上下文 | 派单时**新建**会话，不复用 |
 | **I-2** | 身份按 **会话 → 任务 → Bot** 反查，**不按会话直接认人** | 会话会在长对话时"搬家"（compaction / 分段），按 sessionId 认人一搬家就失效 | 稳定逻辑地址 `task:<taskId>` |
-| **I-3** | 已结算的任务**绝不回退**到前台会话 | 往死掉的任务发消息误投到私聊，是最隐蔽的 bug | 解析时 `isActiveTask` 判，否则 `undefined` |
+| **I-3** | **投递**绝不回退：已结算的任务地址解析不到时，绝不回退到 Bot 的前台会话 | 往死掉的任务发消息误投到私聊，是最隐蔽的 bug | `deliveryTargetOf()` 判 `isActiveTask`，否则 `undefined` |
+| **I-3b** | **身份**不受 I-3 影响：已结算任务的会话**仍答得出"我是哪个 Bot"** | 结算后的收尾（`team_update` 只补 `note`，`member.js:317-320` 明确允许）必须还能用 | `ownerOf()` 对已结算任务照样答，只是 `taskId` 标已结算 |
 
-这四条与 DS-BOT 的 `threads.js:217-218` 是同一条硬不变量：
-
-> "A settled/missing task or a deleted/removed room membership NEVER falls back to a Bot's foreground private chat — it returns `undefined`."
+> **★ I-3 与 I-3b 必须分开（架构评审 B-3）**
+>
+> 我第一版把两条写成一条，让 `whoOwns` 对已结算任务返回 `undefined`。那会让
+> `member.js:198-213` 的 `locateCaller` 判成 `unknown-session`，于是**现有的**
+> "终态任务补一句话"能力（`member.js:317-320`）**永久不可达**——把一条投递保护写成了可用性回归。
+>
+> DS-BOT 的原文（`threads.js:217-218`）作用域是 `resolveLogicalSession`（**投递/路由**）。
+> 它的身份反查（`store.js:1093-1112`）对已结算任务的做法是：放进 `pastOwners`，
+> **仍然带 `botId`**。两个问题、两张表、两种答案。
 
 ---
 
@@ -86,6 +93,34 @@ DS-BOT 把任务放在 `bot.tasks[]` 里，是因为它有 `MAX_SETTLED_TASKS = 
 **为什么 `foregroundSessionId` 可以变**：你从侧栏点开 Bot、或者首次说话时创建。
 换了之后旧会话进 `foregroundSegments[]`（保留可读，与 DS-BOT 的 `bot.segments` 同义）。
 
+#### ★ `agents[*].status` 与快照 `activity` 在并发下的语义（评审 H-3）
+
+现有 `agents[*].status ∈ ['idle','working','removed']`（`team.js:411` 强校验），而它**只在失败路径**
+回到 `idle`（`rollbackByToken`、`markNeedsVerification`），**成功结算从不改回**——单任务时是提示，
+并发下会永久卡在 `working`。快照的 `activity` 也只从**一个** `record.sessionId` 取（`snapshot.js:1051`）。
+
+**处置**：
+
+| 字段 | 新语义 | 写入点 |
+|---|---|---|
+| `agents[*].status` | **降级为"前台状态"**：只看前台会话在不在跑 | 前台会话的 `agent/status` 边 |
+| 并发状态 | **一律从 `tasks/` 派生**，不写名册 | 快照层计算 |
+
+快照字段改成三层（不再是一个 `activity`）：
+
+```jsonc
+{
+  "foregroundActivity": "running" | "idle" | "unknown",   // 前台会话
+  "busyCount": 2,                                          // 在跑任务数
+  "queuedCount": 1,                                        // 排队任务数
+  "tasks": [{ "id": "k_b1", "activity": "running" }]       // 每条的活体
+}
+```
+
+**为什么不在名册里记并发的 `working`**：名册是"团队有什么"的声明，活体状态是"此刻在干什么"的事实。
+把事实写进声明，就会出现"名册说 working、实际早就完了"——现有代码已经踩过这个坑
+（只有失败路径才改回 `idle`）。
+
 ### 2.3 `tasks/<taskId>.json`
 
 ```jsonc
@@ -114,6 +149,131 @@ DS-BOT 把任务放在 `bot.tasks[]` 里，是因为它有 `MAX_SETTLED_TASKS = 
 ---
 
 ## 3. 关键代码
+
+### 3.0 ★ 地基：一条任务必须有自己的会话（评审 B-1，**先验证过**）
+
+**问题**：现有 `materialize(rt, teamId, agentId)`（`materialize.js:636`）的键里**没有任务这一维**。
+当 `needsRematerialize(agent) === false` 且活体会话还在时，它直接 `return { sessionId: agent.sessionId, reused: true }`
+（`:689-709`）。也就是说：**同一个 Bot 反复派单，拿到的是同一条会话**，
+N 条任务的 `followup` 全部挤进那条会话的 next-turn 队列——那是**排队**，不是并发。
+
+同时 `mayWake`（`scheduler.js:320-328`）对 `running` 答 `false`，第二条任务**根本走不到并发闸门**。
+
+**真宿主验证**（探针 `test/probes/p-bot-concurrency.mjs`，结果见
+[`p-bot-concurrency-result.json`](../reviews/p-bot-concurrency-result.json)）：
+
+| 问题 | 结果 |
+|---|---|
+| Q1 同一账号连调两次 `agents.create` → 两条独立会话？ | ✅ `session-1` / `session-2` |
+| Q2 两条能否**同时** `running`？ | ✅ `overlapTicks: 1`（采样到两条同时 running） |
+| Q3 两个 agent 是不同对象？ | ✅ 不同 |
+| Q4 `agent/status` 按会话发？ | ✅ 事件里带的是会话 id |
+
+**结论**：宿主**支持**一个 Bot 并行多条会话；障碍是**我们自己的 `materialize` 按 agentId 复用**。
+
+**解法：新写 `lib/bot/spawn.js`，不复用 `materialize`**
+
+```js
+// lib/bot/spawn.js
+/**
+ * 为**一条任务**建一条新会话。
+ *
+ * ## 为什么不能复用 materialize
+ *
+ * `materialize(rt, teamId, agentId)`（`materialize.js:636`）的键里没有任务这一维，
+ * 它的默认行为就是"有会话就复用"。并发要求"每条任务一条新会话"，语义相反。
+ *
+ * ## 与 DS-BOT 的对应
+ *
+ * `openTaskPart(bot, fromSessionId, task, ...)`（`parts.js:4914`）—— **签名里带 task**。
+ * 它在里面 `rt.createSession(`${bot.name} · ${task.title}`, ...)`（`:4953`）。
+ * 我们这里同样把 task 带进来，标题也带上任务名，便于用户在会话列表里认出来。
+ *
+ * @returns {Promise<{ ok:true, sessionId:string } | { ok:false, code:string, message:string }>}
+ */
+export async function spawnTaskSession(rt, { bot, task }) {
+  if (typeof rt?.agents?.create !== 'function') {
+    return { ok: false, code: 'no-host', message: 'rt.agents.create 不可用' }
+  }
+  const created = await rt.agents.create({
+    // ★ 每条任务一个新 agent：这是"并发"成立的前提
+    setup: (agentCtx) => composeBotSession(agentCtx, { bot, task }),   // 人格 + 能力 + 工具面
+    meta: { title: `${bot.name} · ${task.subject}` },
+  })
+  const agent = created?.agent ?? created?.handle?.agent ?? null
+  const sessionId = agent?.id ?? agent?.session?.id ?? null
+  if (typeof sessionId !== 'string' || sessionId === '') {
+    return { ok: false, code: 'no-session', message: '宿主没有交出会话 id' }
+  }
+  return { ok: true, sessionId }
+}
+```
+
+**`composeBotSession` 就是现在 `materialize.js:739-800` 的 `compose`**（人格段、能力目录、团队工具、deny）
+——**同一份逻辑，搬出来复用**，不重写。
+
+#### ★ 身份链怎么在第一轮就成立（评审 IB-2 的答案）
+
+实现评审指出：`CreateAgentOptions.meta` 的白名单只有
+`cwd / parentSession / isSeeded / origin / delegationDepth / agentPreset`（`dsh-agent/src/index.ts:80-87`），
+**没有 bot/task 这一维**。所以"这个会话属于哪条任务"不能靠 meta 传。
+
+**答案在 `CreateAgentOptions.sessionId` 本身**。契约原文（`index.ts:60-68`）：
+
+> "The caller supplies the single live `sessionId` shared by the agent registry and session log
+> (e.g. an ACP-generated id)"
+
+**会话 id 本来就该由调用方给**，只是现有 `materialize` 从不传，宿主才自己 mint 一个。
+
+**真宿主验证**（探针 `test/probes/p-session-id.mjs`）：
+
+| 问题 | 结果 |
+|---|---|
+| S1 传自定义 `sessionId` → `agent.id` 就是它？ | ✅ `agent-team-task-k_dead01` 原样保留 |
+| S2 能被 `agents.get(id)` 查到？ | ✅ |
+| S3 重复 id 被拒？ | ✅ `session "…" already exists` |
+| S4 能从 id 反查出任务号？ | ✅ `k_dead01` |
+
+**所以 `spawn` 自己命名会话**，把任务号编进 id：
+
+```js
+const sessionId = `agent-team-task-${task.id}`        // 与 S4 的解析正则对应
+await rt.agents.create({ sessionId, setup: (agentCtx) => composeBotSession(agentCtx, { bot, task }), meta: {} })
+```
+
+于是**第一轮就能现算身份**，不需要等写入 `tasks/` 之后再读一次盘：
+
+```js
+// identityOfSession 的兜底路径：先查 registry，查不到就解析 id
+function identityOfSession(sessionId) {
+  const owner = registry.ownerOf(sessionId)
+  if (owner !== undefined) return renderFor(owner)
+  const m = /^agent-team-task-([A-Za-z0-9_]+)$/u.exec(sessionId ?? '')
+  if (m === null) return ''
+  const task = taskById(m[1])
+  if (task === undefined) return ''
+  return renderFor({ kind: 'task', botId: task.botId, taskId: task.id, settled: false })
+}
+```
+
+**为什么这条兜底必要**：`agents.create` 之后、`task.sessionId` 落盘之前有一个窗口，
+那个窗口里 registry 还不知道这条会话。id 命名把身份写进了**会话本身**，窗口消失。
+
+**`mayWake` 怎么办**：它问的是"这个 **agent** 能不能被叫醒"，并发要问的是"这个 **Bot** 还能不能再开一条"。
+**两个问题分开问**：
+
+```js
+// 派单闸门里，不再问 mayWake(bot)，而是：
+if (activeTasksOfBot(team, botId).length >= maxConcurrentTasksOf(bot)) return BUSY(concurrency-limit)
+// mayWake 只在「复用一条已有会话」时才用（前台对话那条路）
+```
+
+**`materialize` 的处置**：**不改它**。它继续服务"成员物化"那条老路径；
+Bot/任务这条新路径走 `spawn`。两者并存，直到 MVP-6 迁移完成后统一。
+
+> **工作量更正**：第一版计划把这个放在 T2.2「1 小时 / 或新写 spawn.js」里——**估时是错的**。
+> `spawn` 要把 `compose` 从 `materialize` 里抽出来、要处理工具注册与能力应用、要接进调度器，
+> 还要改 `mayWake` 的调用位点。**实际 1 天**。
 
 ### 3.1 稳定逻辑地址（照 DS-BOT `threads.js`）
 
@@ -162,9 +322,20 @@ export function createRegistry() {
   const chatOwners = new Map()
   const taskOwners = new Map()
   const pastOwners = new Map()
+  /** ★ botId → teamId（评审 IB-1：`ownerOf` 必须答得出 teamId） */
+  const botTeam = new Map()
+  /** ★ teamId → leadBotId（`isLead` 的判据） */
+  const teamLead = new Map()
 
-  function index({ bots, tasks }) {
-    chatOwners.clear(); taskOwners.clear(); pastOwners.clear()
+  function index({ bots, tasks, teams }) {
+    chatOwners.clear(); taskOwners.clear(); pastOwners.clear(); botTeam.clear(); teamLead.clear()
+    for (const team of teams ?? []) {
+      if (typeof team?.id !== 'string') continue
+      teamLead.set(team.id, team.leadBotId ?? team.leadId ?? null)
+      for (const botId of team.botIds ?? Object.keys(team.agents ?? {})) {
+        botTeam.set(botId, team.id)
+      }
+    }
     for (const bot of bots) {
       if (typeof bot?.foregroundSessionId === 'string' && bot.foregroundSessionId !== '') {
         chatOwners.set(bot.foregroundSessionId, bot.id)
@@ -174,45 +345,125 @@ export function createRegistry() {
       }
     }
     for (const task of tasks) {
+      // ★ 索引时就打上 active：`ownerOf` / `deliveryTargetOf` 都靠它，
+      //   而它们**同步**（被 agent/status 边和每次工具调用调用），不能每条再查一次任务表。
+      const active = ACTIVE_STATUSES.has(task.status)
       if (typeof task?.sessionId === 'string' && task.sessionId !== '') {
-        taskOwners.set(task.sessionId, { taskId: task.id, botId: task.botId })
+        taskOwners.set(task.sessionId, { taskId: task.id, botId: task.botId, teamId: task.teamId, active })
       }
       for (const seg of task?.segments ?? []) {
-        if (typeof seg?.sessionId === 'string') pastOwners.set(seg.sessionId, { taskId: task.id, botId: task.botId })
+        if (typeof seg?.sessionId === 'string') {
+          pastOwners.set(seg.sessionId, { taskId: task.id, botId: task.botId, teamId: task.teamId, active })
+        }
       }
     }
+  }
+
+  /** `botId → { teamId, isLead }`。一个 Bot 只属于一个团队，所以是单值。 */
+  function teamBitsOf(botId) {
+    const teamId = botTeam.get(botId) ?? null
+    return { teamId, isLead: teamId !== null && botId === teamLead.get(teamId) }
   }
 
   /**
-   * 会话属于谁。**已结算的任务不回退到前台**（I-3）。
-   * @returns {{ kind: 'foreground', botId } | { kind: 'task', taskId, botId } | undefined}
+   * **身份**问句：这条会话属于哪个 Bot？
+   *
+   * 已结算的任务**照样答得出**（I-3b）——只是 `settled: true`。
+   * 这与 DS-BOT `store.js:1093-1112` 把已结算任务放进 `pastOwners`（**仍带 botId**）是同义。
+   *
+   * ★ 必须带 `teamId` 与 `isLead`（评审 IB-1）：
+   *   - `lead.js:305` 硬校验 `!filled(where.teamId)` → 拒绝 `UNKNOWN_SESSION`；
+   *   - `lead.js:315` 的 `requireLead` 看 `where.isLead === true`。
+   *   少了这两个字段，`rt.locate` 换实现之后**所有 Lead 工具立刻拒绝**。
+   *
+   * @returns {{ kind:'foreground'|'task', botId:string, teamId:string, isLead:boolean,
+   *             taskId?:string, settled:boolean } | undefined}
    */
-  function whoOwns(sessionId, { isActiveTask }) {
+  function ownerOf(sessionId) {
     const task = taskOwners.get(sessionId)
     if (task !== undefined) {
-      // ★ 硬不变量：任务结算后，这条会话不再是投递目标。
-      return isActiveTask(task) ? { kind: 'task', ...task } : undefined
+      return {
+        kind: 'task',
+        botId: task.botId,
+        teamId: task.teamId,                       // ★ 从索引里带出来
+        isLead: task.botId === leadIdOf(task.teamId),
+        taskId: task.taskId,
+        settled: !task.active,
+      }
     }
     const botId = chatOwners.get(sessionId)
-    if (botId !== undefined) return { kind: 'foreground', botId }
+    if (botId !== undefined) return { kind: 'foreground', botId, ...teamBitsOf(botId), settled: false }
     const past = pastOwners.get(sessionId)
-    if (past?.taskId !== undefined) return isActiveTask(past) ? { kind: 'task', ...past } : undefined
-    if (past?.botId !== undefined) return { kind: 'foreground', botId: past.botId }
+    if (past?.taskId !== undefined) {
+      return {
+        kind: 'task',
+        botId: past.botId,
+        teamId: past.teamId,
+        isLead: past.botId === leadIdOf(past.teamId),
+        taskId: past.taskId,
+        settled: true,
+      }
+    }
+    if (past?.botId !== undefined) return { kind: 'foreground', botId: past.botId, ...teamBitsOf(past.botId), settled: false }
     return undefined
   }
 
-  return { index, whoOwns, chatOwners, taskOwners, pastOwners }
+  /**
+   * **投递**问句：往哪个会话发？—— **I-3 只管这里**。
+   *
+   * 已结算 / 不存在 → `undefined`，**绝不回退到 Bot 的前台会话**。
+   *
+   * @param {{ kind:'foreground', botId } | { kind:'task', taskId }} address
+   * @returns {string | undefined}
+   */
+  function deliveryTargetOf(address) {
+    if (address?.kind === 'foreground') return foregroundSessionOf(address.botId)
+    if (address?.kind === 'task') {
+      const task = taskById(address.taskId)
+      // ★ 硬不变量：任务结算后，这条会话不再是投递目标，且**不回退**
+      return task !== undefined && task.active ? task.sessionId : undefined
+    }
+    return undefined
+  }
+
+  return { index, ownerOf, deliveryTargetOf, chatOwners, taskOwners, pastOwners }
 }
 ```
+
+**两个问句分开，是因为它们要的答案相反**：
+
+| 场景 | `ownerOf` | `deliveryTargetOf` |
+|---|---|---|
+| 活跃任务会话 | `{kind:'task', settled:false}` | 它的 `sessionId` |
+| **已结算任务会话** | `{kind:'task', settled:true}` ← **照答** | `undefined` ← **不回退** |
+| 前台会话 | `{kind:'foreground'}` | `bot.foregroundSessionId` |
+| 不认识的会话 | `undefined` | `undefined` |
 
 ### 3.3 身份注入（每轮现算，含"最近在忙"摘要）
 
 ```js
 // lib/bot/identity.js
 
-export const IDENTITY_SECTION = 'agent-team:bot-identity'
-/** 与 ds-bot 同区间 10300：在 DSH 静态段（>10200）之后，不打碎跨 Bot 的共享前缀 cache。 */
-export const IDENTITY_ORDER = 10300
+// ★ 复用现有常量，不要新造：lib/constants.js:92 已有
+//     export const IDENTITY_SECTION = 'agent-team:identity'
+//   materialize.js:745 已经在用同名 section 挂"人格段"。
+//   本模块是**同一个 section 的新实现**（把静态 persona 换成每轮现算），不是第二个 section。
+export const IDENTITY_SECTION = 'agent-team:identity'
+export const IDENTITY_ORDER = 10100            // 与 materialize.js:105 的 IDENTITY_ORDER 同值
+```
+
+> **★ 宿主没有"覆盖"语义（评审 IH-7）**
+>
+> 同名 section 注册第二次会**追加**，不会替换 —— 本仓库自己的探针
+> `test/probes/t3-section-probe.mjs:10-12` 已写明这一点。
+>
+> 所以：
+> - **不能**既保留 `materialize.js:744-748` 的静态 persona 段、又加一个 `bot-identity` 段，
+>   否则人格出现**两次**（一次静态、一次在 `identityFor` 里）。
+> - **Id 兜底也不能只靠 section**：`agents.create` 之后、`tasks/` 落盘之前有一个窗口，
+>   那时 registry 里还没有这条会话。靠"会话 id 带任务号"解决（见 §3.0 的 S4 探针）。
+
+```js
 
 /**
  * 这一轮的身份文本。**每轮按会话现算**（DS-BOT `prompt.js:64-104` 同一做法）。
@@ -315,8 +566,10 @@ else { task = pickTask(team, agentId) }
 //
 // 冷恢复仍然只针对 claimed 且没被本进程观察过的孤儿 —— 这部分逻辑原样保留，
 // 只是从"占住整个 bot"变成"占住一条任务"。
-const active = activeTasksOfBot(teamId, botId)          // 含 claimed / in_progress
-const orphan = findOrphan(active, (t) => isParked(teamId, t.id, t.attemptId))
+const active = activeTasksOfBot(team, botId)            // 含 claimed / in_progress
+const orphan = findOrphan(active, (t) => isParked(teamId, botId, t.id, t.attemptId))
+//                                                                 ▲     ▲        ▲
+//                                        ★ 四个参数，一个都不能少（评审 H-1）
 if (orphan !== undefined) {
   task = orphan                                        // 冷恢复这一条，不影响别的
 } else {
@@ -327,9 +580,26 @@ if (orphan !== undefined) {
       limit: maxConcurrentTasksOf(bot),
     })
   }
-  task = pickTask(team, agentId)                       // 挑这个 Bot 名下最该干的那条
+  task = pickTask(team, botId)                         // 挑这个 Bot 名下最该干的那条
 }
 ```
+
+> **★ 位置参数是这份设计里最危险的一行（评审 H-1）**
+>
+> 第一版写的是 `isParked(teamId, t.id, t.attemptId)` —— 只有三个参数。按四参数签名展开，
+> `botId = t.id`（任务 id 落在 Bot 位上），`attemptId = undefined` →
+> `parkedKey` 拼出 `team\0k_x\0att_y\0undefined`，**永远命不中** `park` 写的键 →
+> 每条 `claimed` 都被判成孤儿 → **每次 kick 都重复投递一次**。
+>
+> `scheduler.js:786-787` 的现有注释已经警告过同一件事（"位置写错时只会得到一个说不清原因的
+> `agent-unknown`"），而我在新代码里又犯了一次。
+>
+> **更稳的写法**（建议采用）：把 `isParked` 改成收对象，位置错误从"静默出错"变成"读不到字段"：
+>
+> ```js
+> const isParked = ({ teamId, botId, taskId, attemptId }) =>
+>   store.parked.has(parkedKey({ teamId, botId, taskId, attemptId }))
+> ```
 
 **`maxConcurrentTasksOf`**：
 
@@ -346,6 +616,159 @@ function maxConcurrentTasksOf(bot) {
 
 **HARD_CAP 为 16 的理由**：4 个 Bot × 16 = 64 条并发会话，这是宿主能扛、用户能看懂的量级。
 不设上限的话，一次误配置会把宿主的会话表撑爆。
+
+**`activeTasksOfBot` 只数它自己的**（边界见附录 D.3）：
+
+```js
+const ACTIVE = new Set(['claimed', 'in_progress'])
+
+// team 是锁内读到的那份名册（任务已按 botId 索引）
+function activeTasksOfBot(team, botId) {
+  return Object.values(team.tasks ?? {}).filter(
+    (t) => t.botId === botId && ACTIVE.has(t.status),
+  )
+}
+```
+
+> **★ 一个已经存在的陷阱：`OPEN_TASK_STATUS` 有四种不同定义**
+>
+> 实测（2026-12-02）：
+>
+> | 文件 | 定义 | 语义 |
+> |---|---|---|
+> | `lib/tasks.js:161` | `['claimed', 'in_progress']` | **占名额**（已建会话） |
+> | `lib/group.js:342` | `['pending','claimed','in_progress']` | 未完成 |
+> | `lib/tools/lead.js:134` | `['pending','claimed','in_progress']` | 未完成 |
+> | `lib/tools/member.js:108` | `['pending','claimed','in_progress']` | 未完成 |
+>
+> `tasks.js` 那份是**刻意**不含 `pending` 的（注释原话："开放（未结束、还没到终态）"，
+> 但它实际用于 `ownedOpenTask` 的"手上有没有活"）。
+>
+> **本期的写法**：并发计数用 `['claimed','in_progress']`（与 `tasks.js` 一致，因为 `pending` 没建会话）；
+> 而"这个人还有没有活"仍用含 `pending` 的三态。
+> **两个问题、两个集合，不要合并成一个常量**——合并会让其中一方语义错掉。
+
+**`findOrphan` 的正确写法**（这里最容易写错）：
+
+```js
+/**
+ * 找"漏派"的那一条。判据是**令牌**不是时间：
+ * 本进程派过的每一代都在 parked 里留一笔，所以"这一代没记号"= 从没见过 = 死在落盘与投递之间。
+ *
+ * @returns {object|undefined}
+ */
+function findOrphan(active, isParked) {
+  return active.find((t) =>
+    t.status === 'claimed'                    // 只有 claimed 可能是孤儿
+    && typeof t.attemptId === 'string'        // 没有令牌的 claimed 不可恢复
+    && t.attemptId !== ''
+    && !isParked(t.id, t.attemptId))          // 本进程没见过这一代
+}
+```
+
+**为什么 `in_progress` 不参与孤儿判定**：`in_progress` 说明投递已成立、活正在跑。
+把它当孤儿"恢复"会给同一条活反复开新代、再投一遍（现有代码 `scheduler.js:341-348` 已经这么判了，
+这里只是换维度，判据不变）。
+
+### 3.4b 接入点：改哪几行（**实测 5 处**）
+
+现有 `claimTicket(rt, teamId, agentId, isParked, byAgentId)` 的签名要动。已核对的行号：
+
+| 位置 | 现在 | 改成 |
+|---|---|---|
+| `:190` | `parkedKey(teamId, agentId, attemptId)` | `parkedKey(teamId, botId, taskId, attemptId)` |
+| `:308` | `claimTicket(rt, teamId, agentId, isParked, byAgentId)` | 形参 `agentId` → `botId`（语义变了，**名字也要改**） |
+| `:606` | `store.parked.set(parkedKey(teamId, agentId, attemptId), true)` | 加 `taskId` |
+| `:819` | `isParked = (team, agent, attemptId) => …` | `(team, bot, task, attemptId)` |
+| `:836` | `claimTicket(rt, teamId, agentId, isParked, byAgentId)` | 同上（调用点） |
+
+**这五处必须同时改**（附录 D.5 陷阱 2 的同理）。漏一处不会编译报错（JS），
+而是运行时报 `undefined is not a function`，且**只在并发第二条任务时才触发**——
+普通测试很容易漏过去。所以 T3.3 的验收用例必须造"两条并行"的场景。
+
+> 附：`parkedKey` 在**测试**里还有引用，改签名时 `test/scheduler-parked.test.mjs`
+> 与 `test/scheduler-concurrency.test.mjs` 要一起改。
+
+### 3.4d `ownedOpenTask` 的处置（不要直接删）
+
+现有实现（`lib/tasks.js`）：
+
+```js
+export function ownedOpenTask(team, agentId) {
+  if (!isAgentId(agentId)) return undefined
+  const open = taskList(team)
+    .filter((item) => item.assignee === agentId && OPEN_TASK_STATUS.includes(item.status))
+    .sort(compareTaskAge)
+  return open[0]                                   // ← 只回**最老的一条**
+}
+```
+
+它当初的作用是"手上还有活就别领新的"。并发之后这个语义不再成立，但**它仍在被两处依赖**：
+
+| 依赖点 | 现在用它干什么 | 改造后 |
+|---|---|---|
+| `scheduler.js:338` 的派单闸门 | 判断"这个成员有没有开放任务" | 换成 `activeTasksOfBot` + 计数 |
+| 面板/快照的状态派生 | 判断"这个人现在在不在干活" | 换成 `activeTasksOfBot(...).length > 0` |
+
+**处置：保留函数，改语义为"第一个"而不是"唯一一个"**，并新增复数版：
+
+```js
+// lib/tasks.js 新增（不动现有导出，避免破坏 1051 个测试里的引用）
+export function openTasksOf(team, botId) {
+  if (!isAgentId(botId)) return []
+  return taskList(team)
+    .filter((item) => item.botId === botId && OPEN_TASK_STATUS.includes(item.status))
+    .sort(compareTaskAge)                          // 仍然是"最老的优先"
+}
+```
+
+**为什么不直接删 `ownedOpenTask`**：它被现有测试直接引用（`test/tasks.test.mjs` 等）。
+本期的纪律是**增量改造**，不顺手清理——清理放到迁移那一期，那时才有余力验证。
+
+**`pickTask` 也要跟着改**：现在它按"指名的先给、无主的第一个"挑。
+并发后要在**同一 Bot 的开放任务**里挑，且要尊重"最老优先"，否则新任务会插队。
+
+### 3.4e 名额什么时候释放
+
+| 事件 | 释放？ | 为什么 |
+|---|---|---|
+| 任务 `completed` / `failed` / `cancelled` | ✅ | 终态不占名额 |
+| 投递失败回滚到 `pending` | ✅ | 会话没建成功，不该占 |
+| 任务改派给另一个 Bot | ✅（原 Bot） | 见附录 D.3 |
+| 进程崩溃 | ✅（重启后） | 重启后按 `claimed` + 孤儿判据重新算 |
+| **会话已不在**（`reason === 'absent'`） | ✅（并判 `failed`） | 见下方 H-4 |
+
+### 3.4f 并发只改 `claimTicket` 是不够的（评审 H-2）
+
+我第一版以为并发闸门只在 `claimTicket` 一处。核实后**至少还有两处**：
+
+| 位置 | 现有代码 | 并发下会怎样 | 改法 |
+|---|---|---|---|
+| `group.js:1417-1419` | `if (held.length > 0) { cancelled = { reason:'busy' } }` | 第 1 条任务的 work 一占上，第 2 条**永远补不上** | 改成 `held.length >= limit`，且按 task 判"是不是同一条的" |
+| `group.js:1363-1367`（模块注释） | 「一次闲置边**最多**补一条 work……**不要**写成循环」 | 空闲时只补一条，第 2、3 条永远排不上 | 改成"补到名额满为止"，但**必须**保留"不要在一次事件里开出一串"的防护——用 `while` + 名额上限，而不是无界循环 |
+
+**为什么原注释要求"不要写成循环"**：单任务模型下，一次事件开一串活毫无意义（成员只能跑一轮）。
+并发模型下这条前提变了，但**防护不能丢**——否则一次闲置边可能开出 16 条。
+正确的写法是"**循环到名额满**"，名额本身是上界。
+
+```js
+// group.js onMemberIdle 的判忙，改后
+const held = open.filter((work) => work.to === botId && workHolds(fresh, work))
+const limit = maxConcurrentTasksOf(botOf(teamId, botId))
+if (held.length >= limit) {
+  cancelled = { reason: 'busy', detail: `名下已满 ${held.length}/${limit}` }
+  return
+}
+
+// 补单：循环补到名额满，名额即上界
+let filled = 0
+while (held.length + filled < limit) {
+  const target = pickQueuedFor(fresh, botId, { exclude: [/* 已选的 */] })
+  if (target === null) break
+  /* 建 work …… */
+  filled += 1
+}
+```
 
 ### 3.5 停驻记号改三元组
 
@@ -559,24 +982,60 @@ hint.textContent = bad
 
 | # | 留好的 | 落点 |
 |---|---|---|
-| 1 | **唯一的渲染入口** `face(bot, size)` | 全站所有出现 Bot 的地方（侧栏 / 头卡 / 群聊 / 任务行 / 设置）都调它，换形状只改这一个函数 |
-| 2 | **尺寸令牌** `--avatar-xs` (20) / `sm` (26) / `md` (40) / `lg` (64) / `xl` (96) | 布局不写死像素；换 3D/视频时不撑破 |
-| 3 | **数据字段** `bot.face = { kind, src }`，现在只有 `kind:'initial'` | 加类型不用改模型结构 |
+| 1 | **唯一的渲染入口** `face(bot, size, state)` | 全站所有出现 Bot 的地方都调它 |
+| 2 | **尺寸令牌** `--avatar-xs` (20) / `sm` (26) / `md` (40) / `lg` (64) / `xl` (96) | 布局不写死像素 |
+| 3 | **数据字段** `bot.face = { kind, src }` | 加类型不改模型结构 |
+
+### 5B.1b `face()` 的完整契约（照这个实现，不要各写各的）
 
 ```js
-// 现在
-function face(bot, size) {
-  const n = el('span', 'face ' + size)
-  n.style.setProperty('--h', hueOf(bot.id))
-  if (bot.live) n.dataset.live = '1'          // 在线呼吸环
-  // 未来：
-  //   kind==='avatar3d' → 挂 <canvas> 或 <model-viewer>
-  //   kind==='pet'      → 挂 <span> + 逐帧 CSS
-  //   kind==='image'    → n.appendChild(<img src={bot.face.src}>)
-  n.textContent = (bot.name || '?')[0].toUpperCase()
+/**
+ * Bot 形象的**唯一**渲染入口。
+ *
+ * @param {object} bot   Bot 记录，用到的字段：id, name, face{kind,src,frames}
+ * @param {'xs'|'sm'|'md'|'lg'|'xl'} size
+ * @param {'idle'|'speaking'|'working'|'queued'|'error'} [state]  缺省 'idle'
+ * @returns {HTMLElement}
+ */
+function face(bot, size = 'sm', state = 'idle') {
+  const n = el('span', `face ${size} face--${state}`)
+  n.style.setProperty('--h', hueOf(bot.id))        // 同一个 Bot 永远同一个色相
+  n.setAttribute('role', 'img')
+  n.setAttribute('aria-label', bot.name)
+
+  const kind = bot.face?.kind ?? 'initial'
+  switch (kind) {
+    case 'image':
+      n.appendChild(img(bot.face.src, bot.name))
+      break
+    case 'frames':                                  // 2D 立绘 + 状态帧
+      n.dataset.state = state
+      n.style.setProperty('--img-idle', `url(${bot.face.frames.idle})`)
+      n.style.setProperty('--img-working', `url(${bot.face.frames.working})`)
+      break
+    case 'initial':
+    default:
+      n.textContent = (bot.name || '?')[0].toUpperCase()
+  }
   return n
 }
 ```
+
+**三条硬约束**（写进测试，违反就是 bug）：
+
+1. **只此一处**：全站不允许出现 `bot.name[0]` 直接画头像的写法。
+2. **色相稳定**：`hueOf(bot.id)` 决定颜色，改名字不换色。
+3. **`prefers-reduced-motion` 时不动画**。
+
+### 5B.1c 状态从哪来（不用新数据）
+
+| 形象状态 | 判据（数据已有） |
+|---|---|
+| `working` | `activeTasksOf(botId)` 里至少一条 `in_progress` |
+| `queued` | 有 `pending` 但没有 `in_progress` |
+| `speaking` | 该 Bot 的会话正在 `turn/*` 中（有活体会话状态可读） |
+| `error` | 最近一条任务 `failed` |
+| `idle` | 以上都不满足 |
 
 ### 5B.2 接入时要做的四件事（写在这里，免得将来重想）
 
@@ -665,6 +1124,33 @@ export function planMigration(team) {
 3. **不删老数据**：`teams/*.json` 原样保留（只读）。回滚 = 删掉 `bots/`。
 4. **迁移失败不阻断启动**：只 `warn`，插件照常以"没有 Bot"开局并提示用户。
 
+**★ 五点必须补的（评审 H-5 / M-1）**：
+
+1. **在途任务一律重置**：老任务的 `claimed` / `in_progress` 全部改回 `pending` 并清 `attemptId`。
+   老任务**没有自己的会话**（`sessionId: null`），留在途只会变成"占着名额的死任务"。
+   迁移报告里明写"你之前的 N 条在途任务已重置为待派"。
+
+   ```js
+   const ACTIVE = new Set(['claimed', 'in_progress'])
+   status: ACTIVE.has(task.status) ? 'pending' : task.status,
+   attemptId: ACTIVE.has(task.status) ? null : (task.attemptId ?? null),
+   ```
+
+2. **`assignee` 可能为 `null`**（`state/team.js:542`）：`botId: task.assignee === null ? null : toBotId(task.assignee)`，
+   并且 `activeTasksOfBot` / `ownerOf` 要容忍 `botId === null`（无主任务不算任何 Bot 的名额）。
+
+3. **先定唯一真相源**：迁移后 `teams/*.json` 的 `agents` **只读保留**，`bots/` 与 `tasks/` 是唯一可写真相。
+   `readTeam` 仍被 5 个模块用（`scheduler` / `snapshot` / `lead` / `member` / `web-routes`），
+   **本期不删它们**，但明确：**名册的 `agents[*].sessionId` 不再被当作身份判据**（降级为"团队里有谁"）。
+
+4. **前台会话二选一**：老 `agents[*].sessionId` 既是"这个成员的会话"也是"在途任务正在用的会话"。
+   迁移规则：**只有该成员名下有在途任务时，这条会话才归前台**；否则它同时是任务会话，
+   迁移时把任务重置为该 `sessionId` 的**唯一**所有者，避免一条会话挂两个身份。
+
+5. **`Bot 属于哪个团队`要有定义**（评审 M-1）：`bots/<botId>.json` 加 `teamIds: string[]`，
+   与 `teams/<teamId>.json` 的 `agents` 键互相校验；**权威在 `teams/`**（删除团队不影响 Bot 本身）。
+   `activeTasksOfBot` 用 `tasks/by-bot/<botId>/` 索引目录，不扫全量（评审 M-2）。
+
 ---
 
 ## 7. 失败分类（新增）
@@ -680,63 +1166,86 @@ export function planMigration(team) {
 
 ## 8. MVP 分期（一步步做扎实）
 
-### MVP-1：Bot 实体与身份（**必须最先**）
+> **★ 分期被两份评审重排过（见 [架构评审采纳记录](../reviews/2026-12-02-architecture-review-disposition.md)）**
+>
+> 第一版的分期有个隐藏矛盾（评审 IB-3）：**MVP-1 只加 `bots/`、把 `tasks/` 留到 MVP-2**，
+> 但 `registry.index({bots, tasks})` 两个都要 —— MVP-1 结束时 `tasks` 无从而来，
+> 身份恒为 `''`，而计划又承诺"每期插件仍可运行"。**这个承诺在当时不成立。**
+>
+> 还有：**迁移不能放最后**。老数据还在 `teams/*.json` 时，`bots/` 是空目录，
+> 插件一启动就"没有 Bot"，用户看到的是团队消失了。
+
+### 重排后的分期
+
+| 期 | 内容 | 为什么这个顺序 |
+|---|---|---|
+| **M0** | 数据模型 + 迁移（`bots/` + `tasks/` + `teams/` 一起落，含老数据迁移） | 三份存储是**一个原子变更**，拆开必然出现"身份算不出来"的中间态 |
+| **M1** | `address` + `registry` + `identity`（身份每轮现算） | 有数据才谈得上身份；这是后面一切的地基 |
+| **M2** | `spawn`（一条任务一条会话）+ 结算回报前台 + 回执不过期 | 并发成立的技术前提，已在真宿主验证 |
+| **M3** | 并发闸门（`claimTicket` + `onMemberIdle` 同时改）+ 停驻 key | 两处必须同批，只改一处会"永远补不上" |
+| **M4** | @ 派发 + 零回声 | 依赖身份（M1）与任务（M2），但彼此独立 |
+| **M5** | 面板 | 最后做，因为它读的快照字段在 M1–M3 才稳定 |
+
+**M0 为什么是"数据模型 + 迁移"合在一起**：迁移的本质是"把老名册读成 Bot 与任务"。
+先有目标模型，才谈得上怎么迁；先迁，才谈得上插件启动后还看得到团队。**两者拆开必有中间态。**
+
+### M0：数据模型与迁移（**≈2 天**）
 
 | 步骤 | 产出 | 验收 |
 |---|---|---|
-| 1.1 | `lib/bot/address.js` + 测试 | `foreground:b_1` / `task:k_1` 解析往返 |
-| 1.2 | `lib/bot/registry.js` + 测试 | 三层反查；**已结算任务 `whoOwns` 返回 undefined** |
-| 1.3 | `lib/bot/store.js`（bots 读写）+ 测试 | CRUD、形状校验、只读窗口拒绝 |
-| 1.4 | `lib/bot/identity.js` + 测试 | 含 persona / 默认 Bot 规则 / **在忙任务摘要** / 任务会话规则 |
-| 1.5 | `index.js` 挂 `system-prompt/assemble` section | 每轮现算；拿不到会话返回 `''` |
+| 0.1 | `lib/bot/store.js`：`bots/<botId>.json` 读写 + 形状校验 + 只读拒写 | 往返、坏 JSON 跳过、只读窗口拒绝 |
+| 0.2 | `lib/bot/tasks.js`：`tasks/<taskId>.json` + `tasks/by-bot/<botId>/` 索引目录 | 按 Bot 列任务 O(1)，不扫全量 |
+| 0.3 | `bots/<botId>.json` 加 `teamIds`；`teams/*.json` 加 `botIds` | 归属双向可查（评审 M-1） |
+| 0.4 | `planMigration` + 备份 + 幂等执行 | 在途任务重置为 `pending`；`assignee:null` 不产 `b_null` |
+| 0.5 | 启动时：`bots/` 空且有老数据 → 自动迁移一次 | 老用户升级后**看得到团队** |
 
-**MVP-1 完成时**：任何会话只要有归属，就知道"我是哪个 Bot"。这是后面所有事情的地基。
-
-### MVP-2：任务 = 会话
+### M1：身份（**≈1.5 天**）
 
 | 步骤 | 产出 | 验收 |
 |---|---|---|
-| 2.1 | `lib/bot/tasks.js`（任务 CRUD，独立文件） | 一 Bot 多任务；`activeTasksOf` 返回复数 |
-| 2.2 | 派单时**新建**会话 | 两条任务的 `sessionId` 不同；都不等于前台会话 |
-| 2.3 | 结算回报到**前台** | 任务完成 → 消息进 Bot 的前台会话 |
-| 2.4 | 会话搬家时进 `segments[]` | 搬家后 `whoOwns` 仍答得出来 |
+| 1.1 | `lib/bot/address.js` | `foreground:` / `task:` 往返 |
+| 1.2 | `lib/bot/registry.js`：`ownerOf`（带 `teamId`/`isLead`）+ `deliveryTargetOf` | **已结算任务：`ownerOf` 照答、`deliveryTargetOf` 为 undefined** |
+| 1.3 | `lib/bot/identity.js` + section 注册（复用现有 `IDENTITY_SECTION`，order 10100） | 身份含 persona / 在忙摘要 / 任务说明；**不重复 persona**（评审 IH-7） |
+| 1.4 | `identityOfSession` 的 id 兜底解析（`agents.create` 窗口） | 建会话后**第一轮**就有身份（探针 S4 已验证可行） |
+| 1.5 | `rt.locate` 内部分叉：从 `ownerOf` 转旧形状 | `lead.js` / `member.js` 一行不改 |
 
-**MVP-2 完成时**：一个 Bot 能同时跑多条任务，你只在和 Bot 说话。
-
-### MVP-3：并发控制
-
-| 步骤 | 产出 | 验收 |
-|---|---|---|
-| 3.1 | `maxConcurrentTasks` 字段 + `maxConcurrentTasksOf` | 缺省 4；非法值回落；上限 16 |
-| 3.2 | 调度器改闸门 | 第 5 条进排队，不建会话 |
-| 3.3 | 停驻 key 改四元组 | 两条任务并行时互不干扰 |
-| 3.4 | 快照 `activeTasks` / `queuedTasks` | 与服务端计数一致（客户端不自己算） |
-
-### MVP-4：@ 派发与默认 Bot
+### M2：任务 = 会话（**≈2 天**）
 
 | 步骤 | 产出 | 验收 |
 |---|---|---|
-| 4.1 | `routeMessage` | @ 谁给谁；没 @ 给当前；都没有给默认 |
-| 4.2 | 群聊输入框 `@` 补全 | 列 Bot 名 |
-| 4.3 | 零回声 | Bot 说的话里的 `@` 不触发派发 |
+| 2.1 | `lib/bot/spawn.js`：`spawnTaskSession`，会话 id 带任务号 | 两条任务两个会话（真宿主） |
+| 2.2 | `compose` 从 `materialize` 抽出复用 | 人格/能力/工具面行为不变 |
+| 2.3 | 结算回报到 `deliveryTargetOf({kind:'foreground'})` | 前台搬家后仍投得对 |
+| 2.4 | `lib/bot/mail.js`：`isCurrentDelivery` + 溯源头 | 换代/已结算的回执不投 |
 
-### MVP-5：面板
+### M3：并发（**≈1.5 天**）
 
-| 步骤 | 产出 |
-|---|---|
-| 5.1 | "我的 Bots" 视图（每 Bot 一卡：前台摘要 + 在跑 N 条 + 排队 M 条） |
-| 5.2 | Bot 编辑器加"并发任务上限"（1–16，标红不夹紧） |
-| 5.3 | Bot 详情：任务列表（可同时多条 running） |
+| 步骤 | 产出 | 验收 |
+|---|---|---|
+| 3.1 | `maxConcurrentTasksOf`（缺省 4，上限 16） | 非法值回落 |
+| 3.2 | `claimTicket` 换闸门 + **`onMemberIdle` 同批改** | 上限 2 → 一次补 2 条，不是 1 条也不是 3 条 |
+| 3.3 | 停驻 key 四元组（**五处 + 删 `store.parking`**） | 两任务并行互不误挡 |
+| 3.4 | 快照 `foregroundActivity` / `busyCount` / `queuedCount` | 客户端不自己算 |
 
-### MVP-6：迁移
+### M4：@ 派发（**≈1 天**）
 
-| 步骤 | 产出 |
-|---|---|
-| 6.1 | `planMigration` + 备份 |
-| 6.2 | 幂等执行 + 失败不阻断 |
+| 步骤 | 产出 | 验收 |
+|---|---|---|
+| 4.1 | `routeMessage` | @ 谁给谁；**`@没这个人` 要报错，不能静默丢**（评审提醒） |
+| 4.2 | 零回声 | Bot 发言里的 `@` 不派发 |
 
-**P1-b（本期不做）**：IM 绑定（`bot.im` 字段先留空）。
-**P2（本期不做）**：任务间上下文共享、Bot 的长期记忆。
+### M5：面板（**≈2.5 天**）
+
+侧栏先列 Bot（带 `N/M` 与在跑摘要）、Bot 头卡、任务列表、并发配置（1–16 标红不夹紧）、
+`@` 补全、无依赖用网格。
+
+---
+
+### 旧分期（**已废弃，留作对照**）
+
+原来按"加一个模块"排：MVP-1 身份 → MVP-2 任务 → … → MVP-6 迁移。
+问题：MVP-1 单独跑不起来（缺 `tasks`），迁移放到最后会让老用户"丢了团队"。
+**保留这段只为说明为什么重排**，不要按它执行。
 
 ---
 
@@ -808,15 +1317,20 @@ node scripts/build-client.mjs --check
 
 | 模块 | 现状行数 | 职责 | 本期改动 |
 |---|---|---|---|
-| `index.js` | 1352 | 装配 `rt`、挂钩子、串模块 | 加 identity section |
+| `index.js` | 1375 | 装配 `rt`、挂钩子、串模块 | 加 identity section |
 | `lib/bot/` | **新增** | Bot 实体、身份、地址、反查 | 全部新增 |
-| `lib/scheduler.js` | 1001 | 选任务、派单、停驻 | 并发闸门、parked key |
-| `lib/tasks.js` | 512 | 状态机、依赖、环检测（**纯函数**） | 基本不动 |
+| `lib/scheduler.js` | 1341 | 选任务、派单、停驻 | 并发闸门、parked key |
+| `lib/tasks.js` | 512 | 状态机、依赖、环检测（**纯函数**） | 加 `openTasksOf` |
 | `lib/delivery.js` | 393 | followup/steer 投递 | 结算投到前台 |
 | `lib/state/team.js` | 589 | 名册读写与校验 | agents 降级 |
-| `lib/web-routes.js` | 1714 | HTTP 面 11 个 op | 加 bot CRUD |
+| `lib/web-routes.js` | 2124 | HTTP 面 11 个 op | 加 bot CRUD |
 | `lib/snapshot.js` | 806 | 面板快照（服务端组装） | 加 bots/health |
+| `lib/group.js` | 1224 | 群聊与闲置边 | **改 `onMemberIdle` 的忙判据与补单循环** |
+| `lib/members/materialize.js` | 954 | 建会话（**按 agentId 复用**） | **不改；新写 `lib/bot/spawn.js`** |
 | `lib/client/*` | ~2200 | 界面 | 整体重做 |
+
+> 行数用 `(Get-Content f -Encoding UTF8).Count` 量（`Measure-Object -Line` 会漏空行，
+> 上一版附录因此普遍偏小）。
 
 ### A.3 数据流：一条消息的三条出路
 
@@ -1138,3 +1652,171 @@ export function usesParallelTaskGrid(tasks) {
 
 **为什么 C.1 只加字段**：门禁（评审裁决 + findings + 轮次上限）是另一个完整子系统，
 `dsh-agent-teams` 用 1832 行实现它。塞进"Bot 一等公民"这一期，会让本期既做不完也验不了。
+
+---
+
+## 附录 D · 深入细节（实施前必须定下的边界）
+
+> 附录 A–C 讲"是什么、怎么流"。本附录讲**会出错的地方**——它们是实现时最容易写错的，
+> 每一条都给出判据和反例。
+
+### D.1 幂等：同一个动作重复到达怎么办
+
+三个入口都可能重复（网络重试、用户手抖、模型重发）：
+
+| 动作 | 重复到达的后果 | 判据 | 处理 |
+|---|---|---|---|
+| 派活 `team_delegate` | 同一活派两遍，两条会话 | `(botId, subject, goal)` 未结算的已存在 | **拒绝**，回"已派过 k_b1" |
+| `team_update` 上报 | 覆盖已有结果 / 白白换代 | `attemptId` 不是当前代 | **拒绝** `stale-attempt` |
+| 建 Bot | 两条同名 Bot | `name` 精确重复（不折叠大小写） | **拒绝** `name-taken` |
+| 认领（已废弃） | — | — | 本期删除 |
+
+**反例（必须拒绝）**：Bot 超时重发 `team_delegate`。不能因为"反正幂等"就静默成功——
+静默成功会让模型以为拿到了一个新的任务 id。
+
+```js
+// lib/bot/idempotent.js
+export function findDuplicateDispatch(tasks, { botId, subject, goal }) {
+  return tasks.find((t) =>
+    t.botId === botId
+    && t.subject === subject
+    && t.description === goal
+    && (t.status === 'pending' || t.status === 'claimed' || t.status === 'in_progress'))
+}
+```
+
+### D.2 崩溃恢复：进程在派单中途死掉
+
+派单是**两步**：① 锁内落盘 `claimed`；② 锁外投递 `followup`。
+进程可能死在 ①②之间。
+
+```
+① 落盘 claimed ──✗ 进程死了──▶ ② 投递永远没发生
+
+重启后：
+  任务停在 claimed，attemptId 已生成，会话已建，但没人跑
+```
+
+**恢复判据**（沿用现有 `parkedAttempts` 的思路）：
+
+| 重启后看到 | 说明 | 动作 |
+|---|---|---|
+| `claimed` 且本进程**见过**这一代 | 投递过、还没结算 | 不重派（可能在跑） |
+| `claimed` 且本进程**没见过** | 死在 ①② 之间 | **冷恢复**：重新投递一次（不是新建） |
+| `in_progress` 且会话**还在** | 宿主在跑 | 不动（等它结算） |
+| `in_progress` 且会话**已不在**（`reason === 'absent'`） | 会话没了，活永远跑不完 | **判 `failed`（`code:'session-gone'`），释放名额** |
+
+> **★ 第三、四行是我第一版写错的地方（评审 H-4）**
+>
+> 第一版写的是"`in_progress` 且没人跑 → 交给宿主自己恢复；我们不动"。
+> 但 `in_progress` 是**本插件自己的名册字段**（`scheduler.js:689`），宿主根本不知道它存在。
+> 宿主重启后，如果那条会话不在，**没有任何东西会来恢复它** ——
+> 于是它永久占着 1/4 并发名额，Bot 卡在 `4/4` 再也不动，而且**没有任何报错**。
+>
+> 出口现成就有：`activityDetailOf(rt.agents, task.sessionId).reason === 'absent'`
+> 是"这条任务的会话确实没了"的强证据。
+
+**为什么"见过"能区分**：每次投递成功都在 `parked` 里留一笔（现有机制）。
+"这一代没记号"正是"本进程从没见过它"——这是**唯一**可靠的判据，不能靠时间戳猜。
+
+### D.3 并发计数的边界：哪些算、哪些不算
+
+```
+        ┌─────────── 占会话名额 ────────────┐
+pending  claimed  in_progress  completed  failed  cancelled
+   ✗        ✓         ✓            ✗        ✗        ✗
+   │        │         │
+   │        └─ 已建会话（投递中）          └─ 终态：不占
+   └─ 排队中，**没有会话**
+```
+
+**为什么 `claimed` 要算**：它已经建好了会话。不算的话，投递失败回滚之前可以无限建会话。
+
+**一个容易写错的边界**：任务从 `in_progress` 改派（`reassigning`）时，**新旧两代同时占名额**吗？
+
+答案：**不**。改派是"同一任务换人"，`task.botId` 变了但 `taskId` 不变，
+`activeTasksOf` 按**当前** `botId` 数，所以自然只算在新 Bot 头上。
+
+```js
+// 错的写法：按 dispatchedBy 数
+const n = tasks.filter(t => t.dispatchedBy === botId && isActive(t)).length   // ✗
+
+// 对的写法：按当前归属数
+const n = tasks.filter(t => t.botId === botId && isActive(t)).length          // ✓
+```
+
+### D.4 会话生命周期：谁建、谁回收
+
+| 会话类型 | 谁建 | 何时建 | 谁回收 |
+|---|---|---|---|
+| Bot 前台会话 | 用户打开 / 首次说话 | 首次 | 用户归档；Bot 删除时归档 |
+| 任务会话 | 调度器 | 派单时 | 任务终态后**不立即**归档（保留可查），Bot 删除时归档 |
+
+**为什么不立即归档任务会话**：用户可能想看"那条任务到底做了什么"。
+DSH 的归档是可读的，所以保留成本低。
+但如果任务多，会话列表会很长——**这是可接受的**，因为面板按 Bot 分组，不按会话列。
+
+**Bot 删除时的顺序**（不能反）：
+
+```
+1. 拒绝新的派活（bot 标记 removed）
+2. 等它手上的任务结算或强制 cancel
+3. 归档它所有的会话（前台 + 各任务）
+4. 删 bots/<botId>.json
+```
+
+跳过第 2 步会留下**孤儿任务**：`task.botId` 指向一个不存在的 Bot。
+
+### D.5 时序陷阱：三个必须对的顺序
+
+**陷阱 1：先建会话还是先落盘？**
+
+```
+✗ 错：先建会话 → 落盘失败 → 会话孤儿（没人认领，白占一个）
+✓ 对：锁内落盘 → 锁外建会话 → 建失败则回滚 status
+```
+
+**陷阱 2：先改 task.botId 还是先结算？**
+
+改派时如果先改 `botId` 再结算，原 Bot 的并发名额会**永远不释放**（它已不在那个任务上了）。
+```
+✓ 对：先结算（释放原 Bot 名额）→ 再改 botId → 再派
+```
+
+**陷阱 3：registry 何时重建？**
+
+```
+✗ 错：每次 locate 都重建 → Bot 一多，每次读全部任务文件
+✓ 对：写名册后失效（现有的 invalidateSessionIndex 就是这个思路），下次读时重建
+```
+
+### D.6 观测：出问题时怎么查
+
+**必须有一条可查的轨迹**，否则"Bot 没反应"永远查不清。
+
+事件账本（沿用现有 `events/<teamId>.jsonl`）至少记这六种：
+
+```jsonc
+{ "at":..., "kind":"dispatch", "taskId":"k_b1", "botId":"b_bob", "attemptId":"att_91c", "sessionId":"..." }
+{ "at":..., "kind":"deliver",  "taskId":"k_b1", "ok":true, "lane":"followup" }
+{ "at":..., "kind":"park",     "taskId":"k_b1", "reason":"idle-observed" }
+{ "at":..., "kind":"settle",   "taskId":"k_b1", "status":"completed", "by":"b_bob" }
+{ "at":..., "kind":"block",    "taskId":"k_b1", "reason":"concurrency-limit", "active":4 }
+{ "at":..., "kind":"recover",  "taskId":"k_b1", "reason":"orphan-claimed" }
+```
+
+**为什么这六种**：它们正好覆盖"派了没动"的六种可能——没派、投递失败、停驻、已结算没收到、
+被并发挡住、崩溃恢复。**用户报"没反应"时，按这个顺序查必有答案。**
+
+### D.7 测试的边界：哪些必须真宿主，哪些不用
+
+| 层 | 要不要真宿主 | 为什么 |
+|---|---|---|
+| `bot/address` / `registry` / `identity` | **不用** | 纯函数，假数据足够 |
+| `bot/store` / `tasks` | **不用** | 真临时目录就够 |
+| 并发闸门 | **不用** | `scheduler` 可注入假 `rt` |
+| 会话创建 / 投递 | **必须真宿主** | `agents.create` 与 `followup` 的行为是宿主决定的，假不出来 |
+| 身份每轮现算 | **必须真宿主** | `systemPrompt.section` 的调用时机只有宿主知道 |
+
+**判据**：凡是"宿主要参与"的，假实现一定会**乐观地**通过；只有真宿主能暴露时序问题。
+上一轮 `locate` 索引失效那个 bug 就是真宿主 e2e 才抓到的。

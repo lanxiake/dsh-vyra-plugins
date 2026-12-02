@@ -1,0 +1,71 @@
+{
+  "ranAt": "2026-12-02T10:23:03.106Z",
+  "answers": {
+    "Q1_two_separate_sessions": true,
+    "Q2_both_running": true,
+    "Q2_conclusion": "parallel",
+    "Q3_distinct_agents": true,
+    "Q4_status_events_keyed_by_session": true
+  },
+  "notes": [
+    {
+      "one": "session-1",
+      "two": "session-2"
+    },
+    {
+      "started": {
+        "one": "sent",
+        "two": "sent"
+      },
+      "samples": 40,
+      "runningTicks": {
+        "one": 1,
+        "two": 1
+      },
+      "overlapTicks": 1,
+      "first": [
+        {
+          "at": 1796206991487,
+          "one": "running",
+          "two": "running"
+        },
+        {
+          "at": 1796206991590,
+          "one": "idle",
+          "two": "idle"
+        },
+        {
+          "at": 1796206991697,
+          "one": "idle",
+          "two": "idle"
+        }
+      ],
+      "last": [
+        {
+          "at": 1796206995630,
+          "one": "idle",
+          "two": "idle"
+        },
+        {
+          "at": 1796206995739,
+          "one": "idle",
+          "two": "idle"
+        }
+      ]
+    },
+    {
+      "sawAny": true
+    },
+    {
+      "agentOne": "session-1",
+      "agentTwo": "session-2"
+    },
+    {
+      "sample": [
+        "session-1",
+        "session-1"
+      ]
+    }
+  ],
+  "verdict": "supported: 同一账号可并行多条会话"
+}
