@@ -13,7 +13,7 @@
  */
 
 /** The schema marker a template must carry. Any other value is a different format. */
-export const WORKBENCH_SCHEMA = 'vyra.workbench/1'
+const WORKBENCH_SCHEMA = 'vyra.workbench/1'
 
 /**
  * `process.platform` values a member's `when.platforms` may name, in the order
