@@ -178,7 +178,7 @@
 import { createHash } from 'node:crypto'
 
 import { ACTIVITY, activityOf } from './members/presence.js'
-import { maxConcurrentTasksOf } from './bot/store.js'
+import { DEFAULT_MAX_CONCURRENT, HARD_CAP_CONCURRENT, maxConcurrentTasksOf } from './bot/store.js'
 import { readEventsDetailed } from './state/events.js'
 import { INVALID_TEAM, SCHEMA_TOO_NEW, TEAM_NOT_FOUND, UNSAFE_ID, readTeam } from './state/team.js'
 import { visualState } from './tasks.js'
@@ -1154,6 +1154,23 @@ async function runSnapshot(rt, teamId) {
      * 每个 Bot 带上它的并发读数（由 name 对齐到 `members` 里的同一个人）。
      */
     bots: botsOf(rt, members) ?? [],
+    /**
+     * ★ 并发上限的**唯一**真相源（设计 §5.1 / §5.3）。
+     *
+     * 前端不硬编码这三个数字：它从这份快照读，所以"把默认值从 4 改成 6"只需要改
+     * `store.js` 里的常量一处，面板、校验提示、`@` 补全的读数会一起跟着变。
+     *
+     * 值直接来自 `store.js` 的 `DEFAULT_MAX_CONCURRENT` / `HARD_CAP_CONCURRENT` ——
+     * **不另抄一份数字**。抄一份的话两边迟早会漂，而漂了之后界面上标红的范围与后端
+     * 真正接受的范就不一致了（那是最难查的一类 bug：前端说"合法"，后端回 400）。
+     */
+    limits: {
+      maxConcurrentPerBot: {
+        default: DEFAULT_MAX_CONCURRENT,
+        min: 1,
+        max: HARD_CAP_CONCURRENT,
+      },
+    },
     team: {
       id: typeof team.id === 'string' ? team.id : '',
       name: typeof team.name === 'string' ? team.name : '',

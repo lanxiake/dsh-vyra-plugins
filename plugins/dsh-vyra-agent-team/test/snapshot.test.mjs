@@ -1,4 +1,4 @@
-﻿/**
+/**
  * 快照（`lib/snapshot.js`，规格 §10.4 / §10.3）的行为测试。
  *
  * 快照要回答的是面板的一个问题：**团队现在到底是什么样子**。答案由两部分拼出来：
@@ -37,6 +37,7 @@ import { join } from 'node:path'
 import { after, describe, test } from 'node:test'
 
 import { VISUAL_TASK_STATE } from '../lib/constants.js'
+import { DEFAULT_MAX_CONCURRENT, HARD_CAP_CONCURRENT } from '../lib/bot/store.js'
 import {
   AGENT_BADGE,
   DEPTH_CAP,
@@ -1043,9 +1044,10 @@ test('Snapshot 的完整形状：每个成员的每个字段都在，类型也�
   const snap = await snapshot(makeRt({ root, agents: idleAgents() }), TEAM)
 
   assert.deepEqual(Object.keys(snap).sort(), [
-    'agents', 'bots', 'coalesced', 'cycleTaskIds', 'inbox', 'messageCount', 'schemaVersion', 'tasks', 'team',
+    'agents', 'bots', 'coalesced', 'cycleTaskIds', 'inbox', 'limits', 'messageCount', 'schemaVersion', 'tasks', 'team',
   ])
   assert.ok(Array.isArray(snap.bots), '★ M5：bots 必须是数组（没有 Bot 时是空数组，不是 undefined）')
+  assert.deepEqual(Object.keys(snap.limits).sort(), ['maxConcurrentPerBot'], '★ limits 是并发上限的真相源（§5.3）')
   assert.deepEqual(Object.keys(snap.team).sort(), ['halted', 'id', 'name', 'phase'])
   assert.ok(Array.isArray(snap.cycleTaskIds), 'cycleTaskIds 必须是数组（没有环时是空数组）')
   assert.equal(typeof snap.coalesced, 'boolean')
@@ -1442,5 +1444,33 @@ describe('M5 bots ：面板读它来决定显示哪一组视图', () => {
     rt.listBots = async () => ({ bots: [{ id: 'b_1', name: 'Alice' }] })
     const snap = await snapshot(rt, TEAM)
     assert.deepEqual(snap.bots, [])
+  })
+})
+
+// ---------------------------------------------------------------------------
+// limits：并发上限的**唯一**真相源（设计 §5.3 / §5.1）
+// ---------------------------------------------------------------------------
+
+describe('快照下发并发上限 limits', () => {
+  test('★ 快照带 limits.maxConcurrentPerBot，值与后端常量一致', { timeout: TIMEOUT_MS }, async () => {
+    // 为什么这条必须有：§5.1 说"前端不硬编码，从快照读 limits"，§5.3 说"默认值改了只需要改一处"。
+    // 而实际实现里 `lib/snapshot.js` 从来没给过这个字段 —— 客户端只能吃自己的 FALLBACK_LIMITS，
+    // 于是"改一处"变成"改两处还得记得改第二处"，而且没人会发现。这条用例把那份契约钉死。
+    const { root } = await makeTeam()
+    const rt = makeRt({ root, agents: idleAgents() })
+    const snap = await snapshot(rt, TEAM)
+    assert.ok(snap.limits !== undefined && snap.limits !== null, '快照要有 limits')
+    const limits = snap.limits.maxConcurrentPerBot
+    assert.deepEqual(limits, { default: 4, min: 1, max: 16 })
+  })
+
+  test('limits 与 `maxConcurrentTasksOf` 用的是同一组常量（不是另抄一份数字）', { timeout: TIMEOUT_MS }, async () => {
+    const { root } = await makeTeam()
+    const rt = makeRt({ root, agents: idleAgents() })
+    const snap = await snapshot(rt, TEAM)
+    const limits = snap.limits.maxConcurrentPerBot
+    assert.equal(limits.default, DEFAULT_MAX_CONCURRENT, 'default 直接来自 store 的常量')
+    assert.equal(limits.max, HARD_CAP_CONCURRENT, 'max 直接来自 store 的常量')
+    assert.equal(limits.min, 1, '下限 1：0 条任务的 Bot 没有意义')
   })
 })
