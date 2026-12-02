@@ -18,6 +18,7 @@ const here = dirname(fileURLToPath(import.meta.url))
 const suites = [
   join(here, '..', 'test', 'e2e-p0.mjs'),
   join(here, '..', 'test', 'e2e-crud.mjs'),
+  join(here, '..', 'test', 'e2e-session-lead.mjs'),
 ]
 
 let status = 0

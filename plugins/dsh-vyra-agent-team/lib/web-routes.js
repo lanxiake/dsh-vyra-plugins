@@ -99,6 +99,7 @@ import { MAX_TEXT, createGroupChannel } from './group.js'
 import { AGENT_ID_PREFIX, TASK_ID_PREFIX, TEAM_ID_PREFIX, isValidId, newAgentId, newTaskId, newTeamId } from './ids.js'
 import { CAPABILITY_IDS, isCapabilityId } from './members/capabilities.js'
 import { nameProblem } from './mentions.js'
+import { claimSession, releaseSession } from './session/claim.js'
 import { snapshot, snapshotRevision } from './snapshot.js'
 import { isHeld } from './state/lock.js'
 import { __addAgent, __addTask, emptyTeam, writeTeam } from './state/team.js'
@@ -112,6 +113,8 @@ export const OP = Object.freeze([
   'snapshot',
   'list-teams',
   'create-team',
+  'claim-team',
+  'release-team',
   'save-agent',
   'delete-agent',
   'halt',
@@ -135,7 +138,7 @@ export const OP_NAMES = Object.freeze(
 const READ_OPS = new Set(['snapshot', 'list-teams'])
 
 /** 不需要 `teamId` 的 op（其余都必须给，路由层统一先查一次形状）。 */
-const TEAMLESS_OPS = new Set(['list-teams', 'create-team'])
+const TEAMLESS_OPS = new Set(['list-teams', 'create-team', 'claim-team', 'release-team'])
 
 /**
  * 写操作落盘成功后要 kick 哪个团队（不在表里的 op 不 kick）。
@@ -889,42 +892,85 @@ async function opCreateTeam(rt, body) {
     return { envelope: failEnvelope(fail(ROUTE_ERROR.INTERNAL, 'rt 没有 writeTeam：create-team 不可用（其余 op 不受影响）')) }
   }
 
-  let existing
-  try {
-    existing = await rt.listTeams()
-  } catch (error) {
-    return { envelope: fromThrown(error) }
+  // ★ 与 `team_lead` 共用 `createTeamForClaim`：面板建的与会话里建的必须逐字段相同。
+  //   调用方（路由）已经校验过 name / workspaceId，这里原样转交。
+  const made = await createTeamForClaim(rt, { name: name.value, workspaceId: workspace.value })
+  if (made.ok !== true) {
+    return { envelope: failEnvelope(fail(made.code ?? ROUTE_ERROR.INTERNAL, made.message ?? '建团队失败')) }
   }
-  const known = existing?.teams ?? []
-  const taken = new Set(known.map((team) => team.id))
-  const nameDuplicate = known.some((team) => team.name === name.value)
+  return { envelope: okEnvelope({ teamId: made.teamId, leadId: made.leadId, name: made.name, workspaceId: made.workspaceId, nameDuplicate: made.nameDuplicate }) }
+}
 
-  for (let attempt = 0; attempt < 8; attempt += 1) {
-    const teamId = newTeamId()
-    if (taken.has(teamId)) continue
-    const leadId = newAgentId()
-    const team = emptyTeam({
-      id: teamId,
-      name: name.value,
-      leadId,
-      workspaceId: workspace.value === '' ? 'default' : workspace.value,
-      createdAt: nowOf(rt),
-    })
-    // P0 没有 staging（规格 §10.5 的 `staged` 是 P1）：建出来就是就绪的。
-    team.phase = 'running'
-    const added = __addAgent(team, { id: leadId, name: 'Lead', role: '队长', isLead: true, persona: LEAD_PERSONA })
-    if (added.ok !== true) {
-      return { envelope: failEnvelope(fail(ROUTE_ERROR.INTERNAL, '建团队时领队没能加进名册')) }
-    }
-    try {
-      await writeTeam(rootOf(rt), teamId, team)
-    } catch (error) {
-      return { envelope: fromThrown(error) }
-    }
-    return { envelope: okEnvelope({ teamId, leadId, name: name.value, workspaceId: team.workspaceId, nameDuplicate }) }
-  }
+// ---------------------------------------------------------------------------
+// 业务：claim-team / release-team（P1「普通会话 = 团队 Lead」）
+// ---------------------------------------------------------------------------
+
+/**
+ * 把一条**普通会话**登记成某支团队的 Lead（面板 / 调试用；模型那边走 `team_lead` 工具）。
+ *
+ * 与工具共用 `lib/session/claim.js` 的同一份实现 —— "不跨团队"、"不抢别人的 Lead 位置"、
+ * 只读窗口这三条判据只有一处，不会出现"面板能绕过、会话不能"这种两套规则。
+ *
+ * 路由侧多出来的一件事：读权门禁。`claim-team` 是写操作，`handle()` 已经先过了
+ * `writable(rt)`，所以这里只管参数与业务。
+ *
+ * @returns {Promise<object>}
+ */
+async function opClaimTeam(rt, body) {
+  const sessionId = stringField(body, 'sessionId', { max: MAX_NAME_LENGTH * 4, required: true })
+  if (!sessionId.ok) return { envelope: failEnvelope(sessionId.error) }
+  const teamId = stringField(body, 'teamId', { max: MAX_NAME_LENGTH, required: true })
+  if (!teamId.ok) return { envelope: failEnvelope(teamId.error) }
+  const claimed = await claimSession(rt, {
+    sessionId: sessionId.value,
+    teamId: teamId.value,
+    takeover: body.takeover === true,
+    now: nowOf(rt),
+  })
+  if (claimed.ok !== true) return { envelope: failEnvelope(claimFailure(claimed)) }
   return {
-    envelope: failEnvelope(fail(ROUTE_ERROR.INTERNAL, '连续 8 次生成的团队 id 都已存在，请清理数据目录后再试')),
+    envelope: okEnvelope({
+      teamId: claimed.teamId,
+      leadId: claimed.leadId,
+      sessionId: sessionId.value,
+      reused: claimed.reused === true,
+      previousSessionId: claimed.previousSessionId ?? null,
+    }),
+  }
+}
+
+/**
+ * 解除认领（会话不再驱动任何团队）。
+ *
+ * 幂等：没认领过的会话回 `wasClaimed: false` 而不是 404 —— 面板点"解绑"两次是常见操作。
+ * @returns {Promise<object>}
+ */
+async function opReleaseTeam(rt, body) {
+  const sessionId = stringField(body, 'sessionId', { max: MAX_NAME_LENGTH * 4, required: true })
+  if (!sessionId.ok) return { envelope: failEnvelope(sessionId.error) }
+  const released = await releaseSession(rt, { sessionId: sessionId.value, now: nowOf(rt) })
+  if (released.ok !== true) return { envelope: failEnvelope(claimFailure(released)) }
+  return { envelope: okEnvelope({ teamId: released.teamId, sessionId: sessionId.value, wasClaimed: released.wasClaimed === true }) }
+}
+
+/**
+ * 认领模块的拒绝 → 路由错误信封。
+ *
+ * 状态码的判据是"调用方该不该改请求"：参数错 400、团队不存在 404、会话/位置冲突 409、
+ * 只读 409（`ROUTE_ERROR.READ_ONLY` 就是这个状态码）、其余 500。
+ * @param {object} result `lib/session/claim.js` 的拒绝结果
+ * @returns {object}
+ */
+function claimFailure(result) {
+  const message = String(result?.message ?? `认领失败（${result?.code ?? 'unknown'}）`)
+  switch (result?.code) {
+    case 'team-not-found': return fail(ROUTE_ERROR.NOT_FOUND, message, { reason: result.code })
+    case 'session-busy':
+    case 'session-taken': return fail(ROUTE_ERROR.CONFLICT, message, { reason: result.code, teamId: result.teamId, holder: result.holder })
+    case 'read-only': return fail(ROUTE_ERROR.READ_ONLY, message, { reason: result.code })
+    case 'invalid': return invalid(message, 'sessionId')
+    case 'lead-missing': return fail(ROUTE_ERROR.INTERNAL, message, { reason: result.code })
+    default: return fail(ROUTE_ERROR.INTERNAL, message, { reason: result?.code ?? null })
   }
 }
 
@@ -1717,6 +1763,8 @@ export function createRoutes(rt) {
         case 'snapshot': return await opSnapshot(rt, payload, req)
         case 'list-teams': answer = await opListTeams(rt, payload); break
         case 'create-team': answer = await opCreateTeam(rt, payload); break
+        case 'claim-team': answer = await opClaimTeam(rt, payload); break
+        case 'release-team': answer = await opReleaseTeam(rt, payload); break
         case 'save-agent': answer = await opSaveAgent(rt, payload); break
         case 'delete-agent': answer = await opDeleteAgent(rt, payload); break
         case 'halt': answer = await opHalt(rt, payload); break
@@ -1830,6 +1878,77 @@ export async function ensureSeedTeam(rt, options = {}) {
     return { created: true, teamId, leadId }
   }
   return { created: false, reason: 'id-collision' }
+}
+
+/**
+ * 建一支团队，**给 `team_lead` 用**（会话里说"建个团队"时走这里）。
+ *
+ * ## 为什么不复用 `opCreateTeam`
+ *
+ * `opCreateTeam` 是**路由**：它接收 HTTP body、把错误包成信封、还要过鉴权与写权门禁。
+ * `team_lead` 已经在工具层做过这些判断（它在一次工具调用里），需要的是"给我一支新团队"，
+ * 不是"帮我解析一个 HTTP 请求"。所以这里把**建团队那一段**单独抽出来，两边共用：
+ * `opCreateTeam` 也调它 —— 这样"面板上建的团队"和"会话里建的团队"**逐字段相同**
+ * （同一个 `emptyTeam` + `__addAgent` + `LEAD_PERSONA`），不会长出两种形状。
+ *
+ * @param {object} rt
+ * @param {{ name?: string, workspaceId?: string }} [request]
+ * @returns {Promise<{ ok: true, teamId: string, leadId: string, name: string, workspaceId: string, nameDuplicate: boolean }
+ *   | { ok: false, code: string, message: string }>}
+ */
+export async function createTeamForClaim(rt, request = {}) {
+  if (typeof rt?.writeTeam !== 'function') {
+    return { ok: false, code: ROUTE_ERROR.INTERNAL, message: 'rt 没有 writeTeam：建不了团队' }
+  }
+  let existing
+  try {
+    existing = await rt.listTeams()
+  } catch (error) {
+    return { ok: false, code: ROUTE_ERROR.INTERNAL, message: `读不到团队列表：${String(error?.message ?? error)}` }
+  }
+  const known = Array.isArray(existing?.teams) ? existing.teams : []
+  const taken = new Set(known.map((team) => team.id))
+  const wanted = typeof request?.name === 'string' && request.name.trim() !== '' ? request.name.trim() : ''
+  // 没给名字就起一个能看懂的：`团队 3`（取"现有团队数 + 1"，撞了就顺延）。
+  let name = wanted === '' ? defaultTeamName(known) : wanted
+  const nameDuplicate = wanted !== '' && known.some((team) => team.name === name)
+  const workspaceId = typeof request?.workspaceId === 'string' && request.workspaceId.trim() !== ''
+    ? request.workspaceId.trim()
+    : 'default'
+
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const teamId = newTeamId()
+    if (taken.has(teamId)) continue
+    const leadId = newAgentId()
+    const team = emptyTeam({ id: teamId, name, leadId, workspaceId, createdAt: nowOf(rt) })
+    team.phase = 'running'
+    const added = __addAgent(team, { id: leadId, name: 'Lead', role: '队长', isLead: true, persona: LEAD_PERSONA })
+    if (added.ok !== true) {
+      return { ok: false, code: ROUTE_ERROR.INTERNAL, message: '建团队时领队没能加进名册' }
+    }
+    try {
+      await rt.writeTeam(teamId, team)
+    } catch (error) {
+      return { ok: false, code: (error?.code === 'read-only' ? ROUTE_ERROR.READ_ONLY : ROUTE_ERROR.INTERNAL), message: String(error?.message ?? error) }
+    }
+    return { ok: true, teamId, leadId, name, workspaceId, nameDuplicate }
+  }
+  return { ok: false, code: ROUTE_ERROR.INTERNAL, message: '连续 8 次生成的团队 id 都已存在，请清理数据目录后再试' }
+}
+
+/**
+ * 默认团队名：`团队 N`，N 从"现有数量 + 1"起，撞名就 +1。
+ *
+ * @param {Array<{ name?: unknown }>} known
+ * @returns {string}
+ */
+function defaultTeamName(known) {
+  const taken = new Set(known.map((team) => (typeof team?.name === 'string' ? team.name : '')))
+  for (let n = known.length + 1; n < known.length + 100; n += 1) {
+    const candidate = `团队 ${n}`
+    if (!taken.has(candidate)) return candidate
+  }
+  return `团队 ${Date.now().toString(36)}`
 }
 
 /** `rt` → 已经建好的路由（`registerRoutes` 重复调用时复用，**不**再走一遍装配）。 */

@@ -132,6 +132,8 @@ export const CLIENT_OPS = Object.freeze([
   'snapshot',
   'list-teams',
   'create-team',
+  'claim-team',
+  'release-team',
   'save-agent',
   'delete-agent',
   'halt',

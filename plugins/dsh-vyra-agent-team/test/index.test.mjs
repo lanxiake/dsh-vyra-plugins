@@ -1,4 +1,4 @@
-/**
+﻿/**
  * 宿主入口装配（Task 18）的测试。
  *
  * ## 纪律
@@ -1368,7 +1368,7 @@ test('★ D2：真装配 + 真调度器 → 派活一路走到 agents.create（r
   }
 })
 
-test('★ D1：rt.tools.install 接到 installToolsFor —— Lead 拿到 7 个，成员拿到 3 个', { timeout: TIMEOUT_MS }, async () => {
+test('★ D1：rt.tools.install 接到 installToolsFor —— Lead 拿到 8 个，成员拿到 3 个', { timeout: TIMEOUT_MS }, async () => {
   // Task 25 的 D1 回归：第一版 `rt.tools.install()` 恒回 `[]`，`defs/lead/member` 三个字段永远
   // 是空数组 —— 装配层**观察不到**"工具装上了"。现在它直接转调 `installToolsFor` 并交出报告。
   const { ctx, rt } = await boot({ before: seedTeam })
@@ -1389,7 +1389,7 @@ test('★ D1：rt.tools.install 接到 installToolsFor —— Lead 拿到 7 个�
     const lead = mkCtx()
     const leadReport = rt.tools.install(lead.ctx, 'lead')
     assert.equal(leadReport.installed, true, JSON.stringify(leadReport))
-    assert.deepEqual([...lead.registered].sort(), ['team_ask', 'team_delegate', 'team_halt', 'team_list', 'team_post', 'team_status', 'team_update'], '★ Lead 拿 7 个')
+    assert.deepEqual([...lead.registered].sort(), ['team_ask', 'team_delegate', 'team_halt', 'team_lead', 'team_list', 'team_post', 'team_status', 'team_update'], '★ Lead 拿 8 个（4 个 Lead 专属 + team_status + 3 个成员工具）')
     assert.deepEqual(Object.keys(leadReport).sort(), ['alreadyInstalled', 'deny', 'denyApplied', 'denyResult', 'guard', 'installed', 'registered', 'role', 'skipped', 'warnings'], '报告原样交回（不是 name 数组）')
 
     const member = mkCtx()
@@ -1515,4 +1515,30 @@ test('cordis.patch.yml 的 insert 行指向本包', { timeout: TIMEOUT_MS }, asy
   assert.match(text, /^- insert:/mu)
   assert.match(text, /id: agent-team/mu)
   assert.match(text, /name: ['"]?dsh-vyra-agent-team['"]?/mu)
+})
+
+test('★ locate 的索引在名册被写之后立刻失效（认领 / 解绑不能靠 2 秒 TTL 等）', { timeout: TIMEOUT_MS }, async () => {
+  // 真宿主 e2e（t08）发现的缺陷：`locate` 命中 2 秒内的缓存就直接答，而认领 / 解绑恰好改的
+  // 就是 `agents[*].sessionId`。不做失效的话，解绑之后最多 2 秒内 `locate` 仍答"我是 Lead"，
+  // 那个会话还能调 `team_*`。
+  const { ctx, rt } = await boot({ before: (root) => seedTeam(root, { withSessions: false }) })
+  try {
+    assert.equal(await rt.locate(SESSION_LEAD), null, '前置：名册上还没有会话')
+
+    // 写一次名册（认领做的就是这件事）—— 之后**立刻**问，必须答得出来。
+    await rt.mutateTeam(TEAM, (team) => { team.agents[LEAD].sessionId = SESSION_LEAD })
+    assert.deepEqual(await rt.locate(SESSION_LEAD), { teamId: TEAM, agentId: LEAD, isLead: true })
+
+    // 再写一次（解绑）—— 同样必须立刻反映。
+    await rt.mutateTeam(TEAM, (team) => { team.agents[LEAD].sessionId = null })
+    assert.equal(await rt.locate(SESSION_LEAD), null, '解绑之后立刻答不出来（不等 TTL）')
+
+    // `writeTeam` 那条写入口同样要失效。
+    const fresh = await rt.readTeam(TEAM)
+    fresh.agents[LEAD].sessionId = SESSION_LEAD
+    await rt.writeTeam(TEAM, fresh)
+    assert.deepEqual(await rt.locate(SESSION_LEAD), { teamId: TEAM, agentId: LEAD, isLead: true })
+  } finally {
+    await ctx.disposeAll()
+  }
 })

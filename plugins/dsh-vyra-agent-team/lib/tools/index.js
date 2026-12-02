@@ -38,15 +38,19 @@ import { leadTools } from './lead.js'
 import { memberTools } from './member.js'
 
 /**
- * **只有 Lead 能拿**的三个工具（名字表）。
+ * **只有 Lead 能拿**的工具（名字表）。
  *
  * `team_status` 不在这里：它只是只读摘要，给 Lead 拿；成员**也不拿**（规格 §9.1 的成员表里
  * 没有它），这一点在 `installToolsFor` 里显式写出来，免得"没想过"被当成"有"。
  *
  * 这张表是**判据**：`installToolsFor` 的注册、deny 名单、执行层 guard 全从它来。
+ *
+ * ★ `team_lead` 在最前面：它是"普通会话把自己变成 Lead"的入口（P1）。它只能给**还没进团队**
+ * 的会话用 —— 可它恰恰是 Lead 工具的进门钥匙，所以按"Lead 专属"归类（成员一律拿不到，
+ * 执行层那道 guard 也一起挡住）。
  * @type {ReadonlyArray<string>}
  */
-export const LEAD_ONLY_TOOL_NAMES = Object.freeze(['team_list', 'team_delegate', 'team_halt'])
+export const LEAD_ONLY_TOOL_NAMES = Object.freeze(['team_lead', 'team_list', 'team_delegate', 'team_halt'])
 
 /** 成员工具的名字（三个角色都能拿）。 */
 export const MEMBER_TOOL_NAMES = Object.freeze(['team_update', 'team_post', 'team_ask'])

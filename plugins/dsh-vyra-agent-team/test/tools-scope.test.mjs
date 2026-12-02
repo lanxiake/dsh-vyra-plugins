@@ -183,20 +183,20 @@ async function makeRt() {
 // ===========================================================================
 
 describe('导出面：名字表与 installToolsFor', () => {
-  test('名字表：Lead 专属 3 个 + 成员 3 个（team_status 两边都有）', { timeout: TIMEOUT_MS }, async () => {
-    assert.deepEqual([...LEAD_ONLY_TOOL_NAMES], ['team_list', 'team_delegate', 'team_halt'])
+  test('名字表：Lead 专属 4 个 + 成员 3 个（team_status 两边都有）', { timeout: TIMEOUT_MS }, async () => {
+    assert.deepEqual([...LEAD_ONLY_TOOL_NAMES], ['team_lead', 'team_list', 'team_delegate', 'team_halt'])
     assert.deepEqual([...MEMBER_TOOL_NAMES], ['team_update', 'team_post', 'team_ask'])
     assert.equal(typeof installToolsFor, 'function')
   })
 
-  test('Lead 的 4 个定义与成员 3 个定义都是完整定义（名字与名字表一致）', { timeout: TIMEOUT_MS }, async () => {
+  test('Lead 的 5 个定义与成员 3 个定义都是完整定义（名字与名字表一致）', { timeout: TIMEOUT_MS }, async () => {
     const { rt, db } = await makeRt()
     try {
       const lead = leadTools(rt).map((def) => def.name)
       const member = memberTools(rt).map((def) => def.name)
-      assert.deepEqual(lead, ['team_list', 'team_delegate', 'team_status', 'team_halt'])
+      assert.deepEqual(lead, ['team_lead', 'team_list', 'team_delegate', 'team_status', 'team_halt'])
       assert.deepEqual(member, ['team_update', 'team_post', 'team_ask'])
-      assert.deepEqual([...LEAD_ONLY_TOOL_NAMES, 'team_status'].sort(), [...lead].sort(), 'Lead 4 = 专属 3 + team_status')
+      assert.deepEqual([...LEAD_ONLY_TOOL_NAMES, 'team_status'].sort(), [...lead].sort(), 'Lead 5 = 专属 4 + team_status')
     } finally {
       db.close()
     }
@@ -284,8 +284,8 @@ describe('★ installToolsFor(agentCtx, "member", rt) → 只有 3 个成员工�
     try {
       const agentCtx = fakeAgentCtx()
       const report = installToolsFor(agentCtx, 'member', rt)
-      // 名单**只从名字表来**，永远是这三个（不会把不存在的东西塞进去）。
-      assert.deepEqual(report.deny, ['team_list', 'team_delegate', 'team_halt'], `★ 名单写死为三个 Lead 专属: ${JSON.stringify(report.deny)}`)
+      // 名单**只从名字表来**，永远是这四个（不会把不存在的东西塞进去）。
+      assert.deepEqual(report.deny, [...LEAD_ONLY_TOOL_NAMES], `★ 名单写死为 Lead 专属: ${JSON.stringify(report.deny)}`)
       // 送进 `restrict` 的**永远**是这个名单的子集；宿主没提供的名字不会被硬塞进去
       // （那会让整批失败 —— `capabilities.js` 头注释的已知行为）。
       for (const call of agentCtx.__restrictCalls) {
@@ -337,18 +337,18 @@ describe('★ installToolsFor(agentCtx, "member", rt) → 只有 3 个成员工�
       //   而 `restrictableNames` 只含全局那三个。判据一旦取错（用 `schemas`），被搞错的对象
       //   就是"该遮的 `team_list`"（它不在 own 层，会被"按 own 过滤"误删）与"不该遮的
       //   `team_update`"（它会被误送）。这条用例钉的正是这个分歧。
-      const agentCtx = fakeAgentCtx({ globals: ['team_list', 'team_delegate', 'team_halt'] })
-      // 先按**成员**装：own 层有 team_update/team_post/team_ask；全局层有那三个 Lead 专属。
+      const agentCtx = fakeAgentCtx({ globals: [...LEAD_ONLY_TOOL_NAMES] })
+      // 先按**成员**装：own 层有 team_update/team_post/team_ask；全局层有那四个 Lead 专属。
       const report = installToolsFor(agentCtx, 'member', rt)
       // ★ **判据不能取 own 层**：`schemas(scope)` = global + own。若用它当"可遮"，`team_update`
       //   这些**成员自己的工具**会被当成"可遮"；而 `filter(可遮.includes)` 又会把这些工具名
       //   与名字表取交集 —— 因为名字表里没有 `team_update`，于是**一个都不送**、`denyApplied`
       //   为空、`ok:true`，第二层在"全局 Reality 有同名"这个唯一有意义的场景下**完全失效**。
       //   这正是审查 I-1 描述的形状（只是触发点从 `schemas()` 换成了 `schemas(scope)`）。
-      assert.deepEqual(agentCtx.__restrictCalls, [['team_list', 'team_delegate', 'team_halt']],
-        `★ 送的必须是全局那三个（不是 own 的成员工具）: ${JSON.stringify(agentCtx.__restrictCalls)}`)
-      assert.deepEqual([...agentCtx.__hidden()].sort(), ['team_delegate', 'team_halt', 'team_list'], '★ 全部遮住')
-      assert.deepEqual([...report.denyApplied].sort(), ['team_delegate', 'team_halt', 'team_list'])
+      assert.deepEqual(agentCtx.__restrictCalls, [[...LEAD_ONLY_TOOL_NAMES]],
+        `★ 送的必须是全局那几个（不是 own 的成员工具）: ${JSON.stringify(agentCtx.__restrictCalls)}`)
+      assert.deepEqual([...agentCtx.__hidden()].sort(), [...LEAD_ONLY_TOOL_NAMES].sort(), '★ 全部遮住')
+      assert.deepEqual([...report.denyApplied].sort(), [...LEAD_ONLY_TOOL_NAMES].sort())
       assert.equal(report.denyResult.ok, true)
       // 成员自己的三个工具**没被**动过。
       assert.equal(agentCtx.tools.view(agentCtx.ctx).restrictableNames.has('team_update'), false)
@@ -417,7 +417,7 @@ describe('★ installToolsFor 幂等：同一个 agentCtx 调两次不重复注�
     }
   })
 
-  test('★ 同一个 agentCtx 先按 member 装、再按 lead 装 → 第二次就装 Lead 的（补上 4 个）', { timeout: 4000 + 1000 }, async () => {
+  test('★ 同一个 agentCtx 先按 member 装、再按 lead 装 → 第二次就装 Lead 的（补上 5 个）', { timeout: 4000 + 1000 }, async () => {
     // 这是"角色变了"（规格 §4.3：人格与工具变更的生效时机）。同一个会话不该在一个进程里
     // 换角色，但**如果**调了，正确的结果是"补上缺的"，而不是"什么都不做还说成功"。
     const { rt, db } = await makeRt()
@@ -426,8 +426,8 @@ describe('★ installToolsFor 幂等：同一个 agentCtx 调两次不重复注�
       installToolsFor(agentCtx, 'member', rt)
       const promoted = installToolsFor(agentCtx, 'lead', rt)
       assert.equal(promoted.alreadyInstalled, false)
-      assert.deepEqual(promoted.registered.sort(), ['team_delegate', 'team_halt', 'team_list', 'team_status'].sort(), '★ 补上了 4 个（3 个 Lead 专属 + team_status）')
-      assert.equal(agentCtx.__own.size, 7, '3 个成员 + 4 个 Lead')
+      assert.deepEqual(promoted.registered.sort(), ['team_delegate', 'team_halt', 'team_lead', 'team_list', 'team_status'].sort(), '★ 补上了 5 个（4 个 Lead 专属 + team_status）')
+      assert.equal(agentCtx.__own.size, 8, '3 个成员 + 5 个 Lead')
     } finally {
       db.close()
     }
@@ -724,7 +724,7 @@ describe('★ A-1 installReport / runtimeSetup.tools 与 installToolsFor 的报�
       assert.deepEqual(report.denyResult, lead.denyResult, '四个桶也必须逐键相等（不是"有个对象就行"）')
       assert.equal(report.guard, lead.guard)
       assert.equal(member.role, 'member', '前置：第一次装的是成员')
-      assert.equal(report.names.length, 7, 'names 是并集：3 个成员 + 4 个 Lead')
+      assert.equal(report.names.length, 8, 'names 是并集：3 个成员 + 5 个 Lead')
     } finally {
       db.close()
     }

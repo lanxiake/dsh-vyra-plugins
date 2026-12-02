@@ -624,8 +624,8 @@ describe('op 表与未知 op', () => {
 
   test('OP 是冻结的 op 表；路由导出面完整', { timeout: TIMEOUT_MS }, () => {
     assert.deepEqual([...OP], [
-      'snapshot', 'list-teams', 'create-team', 'save-agent', 'delete-agent',
-      'halt', 'create-task', 'cancel-task', 'send-user-message',
+      'snapshot', 'list-teams', 'create-team', 'claim-team', 'release-team',
+      'save-agent', 'delete-agent', 'halt', 'create-task', 'cancel-task', 'send-user-message',
     ])
     assert.equal(Object.isFrozen(OP), true)
     assert.equal(ROUTE_PATH, '/api/agent-team/')
@@ -1114,7 +1114,7 @@ describe('halt / create-task / cancel-task', () => {
         const halt = tools.leadTools(rt).find((def) => def.name === 'team_halt')
         const leadSession = (await onDisk(root)).agents[LEAD].sessionId
         assert.equal(typeof leadSession, 'string', '前置：Lead 的会话已挂到名册上')
-        const result = await halt.execute({ reason: '停' }, { agent: { id: leadSession } })
+        const result = await halt.execute({ reason: '停', confirm: true }, { agent: { id: leadSession } })
         assert.equal(result.ok, true, JSON.stringify(result))
       } else {
         const { rt } = makeRt({ root, db, connection: fakeConnection() })

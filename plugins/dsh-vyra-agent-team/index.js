@@ -170,6 +170,7 @@ import { join, resolve } from 'node:path'
 
 import { createGroup } from './lib/group.js'
 import { createScheduler, keysDoNotCollide } from './lib/scheduler.js'
+import { createAssembleHook } from './lib/session/assemble-hook.js'
 import { openDb } from './lib/state/db.js'
 import { acquire, isHeld } from './lib/state/lock.js'
 import { dataRoot as defaultDataRoot } from './lib/state/paths.js'
@@ -601,6 +602,21 @@ export function apply(ctx, config = {}) {
   const SESSION_INDEX_TTL_MS = typeof ttl === 'number' && Number.isFinite(ttl) && ttl >= 0 ? Math.trunc(ttl) : 2_000
 
   /**
+   * 让 `locate` 的会话索引失效：本窗口**自己**改了名册之后必须调它。
+   *
+   * 索引的寿命是 `SESSION_INDEX_TTL_MS`（默认 2 秒），而"谁属于哪支团队"恰好在最短的
+   * 时间尺度上变（认领 / 解绑 / 物化都会改 `agents[*].sessionId`）。只靠 TTL 的后果是
+   * 真实可见的：解绑之后最多 2 秒内 `locate` 仍答"我是 Lead"，那个会话就还能调 `team_*`
+   * （真宿主 e2e 实测，2026-12-02）。
+   *
+   * 只清本窗口的缓存，不重读盘：下一次 `locate` 未命中会自己重建。
+   */
+  function invalidateSessionIndex() {
+    sessionIndex.clear()
+    sessionIndexAt = Number.NaN
+  }
+
+  /**
    * 重建 `sessionId → 成员` 的索引（代价 = 读每个团队一次，见 `rt.locate` 的注释）。
    * @returns {Promise<Map<string, { teamId: string, agentId: string, isLead: boolean }>>}
    */
@@ -653,11 +669,19 @@ export function apply(ctx, config = {}) {
     // —— 写面：与 `writeTeam` **同一个** pid 判据，不一致就明说（fix round 1 / I-1）——
     writeTeam: async (teamId, team) => {
       await assertWriteIdentity(teamId, 'write')
-      return writeTeam(root, teamId, team)
+      const result = await writeTeam(root, teamId, team)
+      // ★ 写成功之后让 `locate` 的索引失效：名册变了，"我是谁"的答案就可能变了。
+      //   不做这一步的话，认领 / 解绑之后最多 2 秒内 `locate` 仍答旧值 —— 真宿主 e2e 实测：
+      //   解绑之后 `locate` 还答"我是 Lead"，于是一个已经放开团队的会话仍能调 `team_*`。
+      invalidateSessionIndex()
+      return result
     },
     mutateTeam: async (teamId, fn) => {
       await assertWriteIdentity(teamId, 'mutate')
-      return mutateTeam(root, teamId, fn)
+      const result = await mutateTeam(root, teamId, fn)
+      // 同上：事务里可能改了 `agents[*].sessionId`（认领 / 解绑 / 物化都在改它）。
+      invalidateSessionIndex()
+      return result
     },
     listTeams: () => listTeams(root),
 
@@ -910,11 +934,17 @@ export function apply(ctx, config = {}) {
   let timer = null
   /** `agent/status` 监听解绑函数（由 {@link subscribeStatus} 给出，**总会**是可调用的）。 */
   let offStatus = () => undefined
+  /** `system-prompt/assemble` 监听解绑函数（同上）。 */
+  let offAssemble = () => undefined
 
   ctx.effect(() => {
     // 订阅**先挂上**（而不是等到 apply 末尾）：边随时可能到达，`disposed` 一置位就一律不处理。
     // 这是**本 effect 的第一个副作用**，所以 `ctx.effect` 的回调先返回时监听已经在位。
     offStatus = subscribeStatus(ctx, onAgentStatus, warn)
+    // ★ P1：「普通会话 = 团队 Lead」的**兜底**注入点。认领那一刻 `team_lead` 已经当场装上了
+    //   工具；这里管的是它没覆盖到的那几条路（宿主没交 agent.ctx、插件重载、会话在另一个
+    //   窗口认领过）—— 每轮装配时按 `rt.locate` 补一次，幂等、出错不打断装配。
+    offAssemble = subscribeAssemble(ctx, createAssembleHook(rt), warn)
     // 启动时的那次 acquire 不阻塞 apply（它要读盘）：在 effect 里发起，结论写进 writeState。
     void ensureWriteAccess('startup').catch(() => undefined)
     // 定时重试（§3 的第二条路）。测试可以注入 `config.setInterval` 拿一个可手摇的替身。
@@ -966,6 +996,8 @@ export function apply(ctx, config = {}) {
     // ② 再解绑监听。
     offStatus()
     offStatus = () => undefined
+    offAssemble()
+    offAssemble = () => undefined
     // ③ 账本：有界等待在途边跑完（最多 `UNLOAD_GRACE_MS`），再等 `openDb` 落定，最后关。
     //    **不** dispose 任何会话（规格 §4.5）：会话的生命周期归宿主。
     return closeLedgerAfterInFlight()
@@ -1241,6 +1273,48 @@ function subscribeStatus(ctx, handler, warn) {
     }
     try {
       if (typeof ctx?.off === 'function') ctx.off('agent/status', handler)
+    } catch {
+      // 同上。
+    }
+  }
+}
+
+/**
+ * 订阅 `system-prompt/assemble`，**总是**返回一个可调用的解绑函数。
+ *
+ * 与 {@link subscribeStatus} 同一套"两种取消方式都接住"的做法：Cordis 的 `ctx.on` 返回
+ * disposer；个别宿主版本要在 `ctx.off` 上再问一次。
+ *
+ * 订阅失败只是"兜底那条路没有"，主路径（`team_lead` 当场注册）不受影响 —— 所以 `warn`
+ * 一行就够，不拒载。
+ *
+ * @param {object} ctx
+ * @param {Function} handler `(assembly, context, next) => Promise<assembly>`
+ * @param {(message: string) => void} warn
+ * @returns {() => void}
+ */
+function subscribeAssemble(ctx, handler, warn) {
+  let off = null
+  try {
+    if (typeof ctx?.on === 'function') {
+      const returned = ctx.on('system-prompt/assemble', handler)
+      if (typeof returned === 'function') off = returned
+    }
+  } catch (error) {
+    warn(`订阅 system-prompt/assemble 失败（认领过的会话要靠 team_lead 当场装工具）：${String(error?.message ?? error)}`)
+  }
+  return () => {
+    if (off !== null) {
+      try {
+        off()
+      } catch {
+        // 已经解绑过了。
+      }
+      off = null
+      return
+    }
+    try {
+      if (typeof ctx?.off === 'function') ctx.off('system-prompt/assemble', handler)
     } catch {
       // 同上。
     }
