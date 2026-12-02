@@ -99,6 +99,7 @@ import { MAX_TEXT, createGroupChannel } from './group.js'
 import { AGENT_ID_PREFIX, TASK_ID_PREFIX, TEAM_ID_PREFIX, isValidId, newAgentId, newTaskId, newTeamId } from './ids.js'
 import { CAPABILITY_IDS, isCapabilityId } from './members/capabilities.js'
 import { DEFAULT_MAX_CONCURRENT, HARD_CAP_CONCURRENT, newBot } from './bot/store.js'
+import { linkBotToTeam } from './bot/migrate.js'
 import { activeTasksOf } from './bot/tasks.js'
 import { nameProblem } from './mentions.js'
 import { claimSession, releaseSession } from './session/claim.js'
@@ -1028,6 +1029,13 @@ async function opCreateBot(rt, body) {
     await writeBotOf(rt, botId, bot)
   } catch (error) {
     return { envelope: failEnvelope(botWriteFailure(error)) }
+  }
+  // ★ 归属双向可查（M0-0.3）：新建的 Bot 也要让团队文件的 `botIds` 认得它，并把 `teamIds`
+  //   写回 Bot。只写一边的话，`registry` 定位前台会话会"迁移来的 Bot 找得到、新建的找不到"。
+  //   失败不拦：归属是方便，不是权威（权威是团队 `agents[]` 里有没有这个人）。
+  const teamId = stringField(body, 'teamId', { max: MAX_NAME_LENGTH })
+  if (teamId.ok && teamId.value !== '') {
+    await linkBotToTeam(rt.root, { teamId: teamId.value, botId })
   }
   return { envelope: okEnvelope({ botId, bot }) }
 }

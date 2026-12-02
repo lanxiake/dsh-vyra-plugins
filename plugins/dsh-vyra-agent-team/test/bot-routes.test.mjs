@@ -10,13 +10,14 @@
  * 5. **信封形状**与其他 op 一致。
  */
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, describe, test } from 'node:test'
 
 import { deleteBot, listBots, newBot, readBot, writeBot } from '../lib/bot/store.js'
 import { newTask, writeTask } from '../lib/bot/tasks.js'
+import { readTeam, writeTeam } from '../lib/state/team.js'
 import { acquire, release } from '../lib/state/lock.js'
 import { createRoutes, OP_NAMES } from '../lib/web-routes.js'
 
@@ -61,9 +62,62 @@ async function makeRt({ connection = fakeConnection(), writable = true } = {}) {
     readBot: (botId) => readBot(root, botId),
     writeBot: (botId, bot) => writeBot(root, botId, bot),
     deleteBot: (botId) => deleteBot(root, botId),
+    // 团队读写：`create-bot` 要把新 Bot 链进团队文件的 `botIds`（M0-0.3 双向可查），
+    // 它走的是 `rt.readTeam`。少了这两个，那条链路在用例里根本不会被执行到。
+    // 注意 `rt.` 上的是**绑定过 root** 的版本（只收 teamId），与 `state/team.js` 的两参签名不同。
+    readTeam: (teamId) => readTeam(root, teamId),
+    writeTeam: (teamId, team) => writeTeam(root, teamId, team),
     now: () => 1_800_000_000_000,
     warn: () => undefined,
   }
+}
+
+/**
+ * 造一支空团队，返回它的 id。
+ *
+ * 走 `writeTeam` 而不是手写 JSON：形状校验、锁与落盘门禁都在那一层，绕过去造出来的夹具
+ * 可能缺字段，用例就会在"夹具不对"与"实现不对"之间分不清。
+ *
+ * id 必须是 `t_` + 8 位十六进制（`lib/ids.js` 的 `ID_BODY`）——`t_seed001` 会被直接拒。
+ */
+async function seedTeam(rt, teamId = 't_0000000a') {
+  await writeTeam(rt.root, teamId, {
+    id: teamId,
+    name: 'seed',
+    schemaVersion: 1,
+    workspaceId: 'w_0000000c',
+    mode: 'admin',
+    phase: 'staged',
+    planReview: null,
+    halted: false,
+    haltReason: null,
+    createdAt: 1_800_000_000_000,
+    updatedAt: 1_800_000_000_000,
+    leadId: 'a_0000000b',
+    agents: {
+      a_0000000b: {
+        id: 'a_0000000b',
+        name: 'lead',
+        role: 'lead',
+        isLead: true,
+        persona: '',
+        model: null,
+        reasoningEffort: null,
+        capabilities: [],
+        denyTools: [],
+        skills: [],
+        status: 'idle',
+        stopping: false,
+        spawnError: null,
+        sessionId: null,
+        segments: [],
+        runtimeSetup: null,
+        createdAt: 1_800_000_000_000,
+      },
+    },
+    tasks: {},
+  })
+  return teamId
 }
 
 async function call(rt, op, body) {
@@ -85,6 +139,31 @@ describe('create-bot', () => {
     assert.equal(onDisk.name, 'Bob')
     assert.equal(onDisk.role, '后端')
     assert.equal(onDisk.maxConcurrentTasks, 4, '缺省并发 4')
+  })
+
+  test('★ 带 teamId 建 Bot → 归属两边都写（M0-0.3 双向可查）', { timeout: TIMEOUT_MS }, async () => {
+    // 为什么这条必须存在：`linkBotToTeam` 自己有单元用例，但它们各自造数据，证明不了
+    // "create-bot 这条真实路径确实调了它"。真机上漏调的表现是：迁移来的老 Bot 能定位，
+    // 新建的 Bot 定位不到 —— 只在真机出现，单测分头跑全是绿的。
+    const rt = await makeRt()
+    const teamId = await seedTeam(rt)
+    const envelope = await call(rt, OP_NAMES.CREATE_BOT, { name: '李四', teamId })
+    assert.equal(envelope.ok, true, JSON.stringify(envelope))
+    const botId = envelope.value.botId
+
+    const bot = await readBot(rt.root, botId)
+    assert.deepEqual(bot.teamIds, [teamId], 'Bot 侧记下自己属于哪支团队')
+
+    const teamRaw = JSON.parse(await readFile(join(rt.root, 'teams', `${teamId}.json`), 'utf8'))
+    assert.deepEqual(teamRaw.botIds, [botId], '团队侧记下这个 Bot')
+  })
+
+  test('不带 teamId 建 Bot → 不写归属，绝不凭空造团队', { timeout: TIMEOUT_MS }, async () => {
+    const rt = await makeRt()
+    const envelope = await call(rt, OP_NAMES.CREATE_BOT, { name: '王五' })
+    assert.equal(envelope.ok, true, JSON.stringify(envelope))
+    const bot = await readBot(rt.root, envelope.value.botId)
+    assert.deepEqual(bot.teamIds, [], '没有团队就留空，不瞎填')
   })
 
   test('★ 重名 → 拒绝，且不落盘第二个', { timeout: TIMEOUT_MS }, async () => {

@@ -1214,7 +1214,7 @@ export function planMigration(team) {
 | 步骤 | 产出 | 验收 |
 |---|---|---|
 | 2.1 | `lib/bot/spawn.js`：`spawnTaskSession`，会话 id 带任务号 | 两条任务两个会话（真宿主） |
-| 2.2 | `compose` 从 `materialize` 抽出复用 | 人格/能力/工具面行为不变 |
+| 2.2 | ~~`compose` 从 `materialize` 抽出复用~~ → **改为给 `materialize` 加 `forceNew` / `sessionId` 两个可选参数**（不传时行为逐字不变） | 人格/能力/工具面行为不变 |
 | 2.3 | 结算回报到 `deliveryTargetOf({kind:'foreground'})` | 前台搬家后仍投得对 |
 | 2.4 | `lib/bot/mail.js`：`isCurrentDelivery` + 溯源头 | 换代/已结算的回执不投 |
 

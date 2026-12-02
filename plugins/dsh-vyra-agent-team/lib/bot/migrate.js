@@ -270,6 +270,69 @@ async function copyDir(from, to) {
 }
 
 /**
+ * 让 `bots[*].teamIds` 与 `teams/*.json` 的 `botIds` **两边一致**（M0-0.3 的"归属双向可查"）。
+ *
+ * 两条记录各写各的，中间没有事务，所以这里刻意做成**可重入的收敛操作**：把两边读出来、
+ * 求并集、再各写一遍。任何时候跑一次都能把偏掉的一侧拉回来，重复跑不会产生重复 id。
+ *
+ * 为什么要它：`registry.js` 定位 Bot 的前台会话时两条线索都用（先看团队文件的 `botIds`，
+ * 团队缺这个字段时才退回 `bot.teamIds`）。只写一边 → 迁移出来的老数据能定位，新建的 Bot
+ * 却定位不到，而这个差异只会在真机上暴露（单元测试各自造数据，两边都齐）。
+ *
+ * 写失败**不抛**：归属是方便，不是权威；权威始终是"团队的 `agents[]` 里有没有这个人"。
+ *
+ * @param {string} root - 数据根目录
+ * @param {{ teamId: string, botId: string }} input
+ * @returns {Promise<{ bot: boolean, team: boolean }>} 两边各自是否真的写成功了
+ */
+export async function linkBotToTeam(root, { teamId, botId }) {
+  if (!filled(teamId) || !filled(botId)) return { bot: false, team: false }
+  const botPath = join(root, 'bots', `${botId}.json`)
+  const teamPath = join(root, 'teams', `${teamId}.json`)
+
+  // 先读两边，缺文件就记 null —— 缺的那一边不写（绝不凭空建文件）。
+  const readJson = async (path) => {
+    try {
+      return JSON.parse(await readFile(path, 'utf8'))
+    } catch {
+      return null
+    }
+  }
+  const rawBot = await readJson(botPath)
+  const rawTeam = await readJson(teamPath)
+
+  // 团队侧：`botIds` 加进这个 Bot（幂等），不改别的。
+  let teamOk = true
+  if (rawTeam !== null) {
+    const current = Array.isArray(rawTeam.botIds) ? rawTeam.botIds.filter(filled) : []
+    if (!current.includes(botId)) {
+      try {
+        rawTeam.botIds = [...current, botId]
+        await writeFile(teamPath, `${JSON.stringify(rawTeam, null, 2)}\n`, 'utf8')
+      } catch {
+        teamOk = false
+      }
+    }
+  }
+
+  // Bot 侧：`teamIds` 加进这支团队（幂等）。同样的 `filled` 过滤，避免写进空串。
+  let botOk = true
+  if (rawBot !== null) {
+    const current = Array.isArray(rawBot.teamIds) ? rawBot.teamIds.filter(filled) : []
+    if (!current.includes(teamId)) {
+      try {
+        rawBot.teamIds = [...current, teamId]
+        await writeFile(botPath, `${JSON.stringify(rawBot, null, 2)}\n`, 'utf8')
+      } catch {
+        botOk = false
+      }
+    }
+  }
+
+  return { bot: botOk, team: teamOk }
+}
+
+/**
  * 给老团队文件补 `botIds`（只加字段，不删任何东西）。
  *
  * 写失败**不抛**：团队侧的这个字段只是"双向可查"的方便，权威在 `bots[*].teamIds`。

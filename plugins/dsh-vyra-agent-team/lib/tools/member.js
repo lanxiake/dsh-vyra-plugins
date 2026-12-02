@@ -657,6 +657,60 @@ async function settleAndReply(rt, { teamId, taskId, agentId, status, summary }) 
 }
 
 /**
+ * 用注册表问"这个代理此刻的前台会话是哪条"（M2-2.3）。
+ *
+ * ## 为什么要试两种 id
+ *
+ * 名册里的成员 id 是 `a_xxx`（团队 `agents` 的键），注册表里的 Bot id 是 `b_xxx`（`bots/`
+ * 文件名）。迁移时两者一一对应但**不是同一个字符串**，而 `deliveryTargetOf` 只认 Bot id ——
+ * 直接拿 `a_xxx` 去问会静默拿到 `undefined`，然后退回陈旧的 `sessionId`，白改一场。
+ *
+ * ## 为什么读不出来就当没有
+ *
+ * 注册表可能还没建过索引（宿主刚起来、`bots/` 为空的老数据）。那时这里返回 `undefined`，
+ * 调用方退回名册 —— **老行为原样保留**，不会因为新代码路径就投不出去。
+ *
+ * @param {object} rt
+ * @param {string} agentId - 名册里的成员 id（`a_xxx`）
+ * @returns {string | undefined}
+ */
+function foregroundSessionViaRegistry(rt, agentId) {
+  if (typeof agentId !== 'string' || agentId === '') return undefined
+  let reg
+  try {
+    reg = typeof rt?.registry === 'function' ? rt.registry() : rt?.registry
+  } catch {
+    return undefined
+  }
+  if (reg === null || typeof reg?.deliveryTargetOf !== 'function') return undefined
+  for (const botId of botIdCandidatesOf(agentId)) {
+    try {
+      const sessionId = reg.deliveryTargetOf({ kind: 'foreground', botId })
+      if (typeof sessionId === 'string' && sessionId !== '') return sessionId
+    } catch {
+      // 换下一个候选；两个都炸就等于注册表答不上来，退回名册。
+    }
+  }
+  return undefined
+}
+
+/**
+ * 名册 id → 可能的 Bot id 列表（按优先级）。
+ *
+ * `a_xxx` ↔ `b_xxx` 是迁移时的对应关系；不是 `a_` 开头的（比如已经是 `b_`）原样也试一次，
+ * 让这个方法在两种命名共存的过渡期都能用。
+ *
+ * @param {string} agentId
+ * @returns {string[]}
+ */
+function botIdCandidatesOf(agentId) {
+  const list = []
+  if (agentId.startsWith('a_')) list.push(`b_${agentId.slice(2)}`)
+  list.push(agentId)
+  return list
+}
+
+/**
  * 把结果交回派活人（通常是 Lead）。
  *
  * 规格 §9.2 的派活文案里有半句承诺："它的结果会自动回来并关闭这个 work"——这一支就是
@@ -674,7 +728,7 @@ async function settleAndReply(rt, { teamId, taskId, agentId, status, summary }) 
  *
  * @returns {Promise<{ delivered: boolean, reason: string, to?: string, detail?: string }>}
  */
-async function replyToLead(rt, { team, taskId, agentId, status, summary, workId }) {
+export async function replyToLead(rt, { team, taskId, agentId, status, summary, workId }) {
   if (workId === null) return { delivered: false, reason: REPLY_REASON.NO_WORK }
   // 回给派活人：边上的 `dispatchedBy`。找不到就用 Lead。
   const dispatcher = isRecord(team?.tasks?.[taskId]) && typeof team.tasks[taskId].dispatchedBy === 'string'
@@ -683,7 +737,12 @@ async function replyToLead(rt, { team, taskId, agentId, status, summary, workId 
   const target = dispatcher ?? team?.leadId ?? null
   if (target === null || target === agentId) return { delivered: false, reason: REPLY_REASON.NO_TARGET }
   const targetRecord = isRecord(team?.agents) ? team.agents[target] : undefined
-  const sessionId = typeof targetRecord?.sessionId === 'string' ? targetRecord.sessionId : null
+  // ★ 先问注册表（M2-2.3）：`deliveryTargetOf({kind:'foreground'})` 是**按 Bot 当前前台会话**
+  //   算的，会话搬家之后它立刻指向新会话；而名册里的 `sessionId` 是上一次物化时写下的快照，
+  //   搬完家到下次物化之间是陈旧的 —— 那段时间用名册投递会「投进一条已经不在人眼前的话」。
+  //   注册表答不出来（没建索引 / 这个 id 不是 Bot）才退回名册，并以连续时兼容。
+  const viaRegistry = foregroundSessionViaRegistry(rt, target)
+  const sessionId = viaRegistry ?? (typeof targetRecord?.sessionId === 'string' ? targetRecord.sessionId : null)
   if (sessionId === null) return { delivered: false, reason: REPLY_REASON.NO_SESSION, to: target }
 
   const agents = rt.agents
