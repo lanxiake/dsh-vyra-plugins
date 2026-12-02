@@ -12,6 +12,8 @@
     "index.js",
     "lib",
     "cordis.patch.yml",
+    "locale",
+    "skills",
     "README.md",
     "assets/qq-group.png"
   ],

@@ -5,21 +5,22 @@
 // `lib/store.mjs`, `lib/record.mjs` and `lib/routes.mjs` are the whole of that
 // layer, and they run under a bare `node` with no runtime dependency. This
 // entry point is the bundle row a profile mounts: it binds the service's single
-// HTTP prefix (spec §8.2, §9) and nothing else yet.
+// HTTP prefix (spec §8.2, §9), contributes the five Agent tools (spec §3.2) and
+// the "current workbench" prompt section (spec §3.4).
 //
-// Later tasks hang two more things on `apply(ctx)`, and nothing else:
-// - `tools.register`: `workbench_list` / `get` / `preview` / `apply` / `undo`;
-// - `systemPrompt.section`: the current workbench, so the Agent knows where it is.
-// Each is registered through `ctx.inject` + `ctx.effect`, so unmounting the
-// bundle removes it again.
+// Each of the three hangs off `ctx.effect`, so unmounting the bundle removes
+// it again; the tools and the prompt section are wired in `lib/context.mjs`,
+// where they are also tested without a real Cordis composition.
 
+import { loadTemplates, registerWorkbench } from './lib/context.mjs'
 import { workbenchRoot } from './lib/paths.mjs'
 import { API_PREFIX, createRoutes } from './lib/routes.mjs'
+import { createStore } from './lib/store.mjs'
 
 /** The package name the market and the record bundles refer to (spec §8). */
 export const name = 'dsh-vyra-workbench'
 
-/** No service is required yet; `webServer` is injected by {@link apply}. */
+/** No service is required yet; `webServer`, `tools` and `systemPrompt` are read when present. */
 export const inject = []
 
 /**
@@ -27,18 +28,33 @@ export const inject = []
  *
  * The templates are the market index's top-level `workbenches`, which the market
  * client already holds — the service must not fetch the index itself (spec
- * §11.1, and `GET templates` must not touch the network). Wiring that cached
- * list in is a later task's job; until then the answer is an empty array, which
- * is the truth: this build knows no templates.
- * @returns always `[]` for now.
+ * §11.1, and `GET templates` must not touch the network). This build ships its
+ * own copy of that array (`lib/templates.data.json`, generated from
+ * `docs/index.json`; see `lib/context.mjs`), read once when the bundle mounts.
+ * Exported so a caller (and the tests) can see the list this process serves;
+ * an empty array is the truth when the copy could not be read.
  */
-export const cachedTemplates = []
+export let cachedTemplates = []
+
+/** The templates this process loaded, or the last successful load. */
+let templates = []
 
 /**
  * Mount the workbench service.
  * @param ctx - the plugin context.
  */
 export function apply(ctx) {
+  const root = workbenchRoot()
+  const store = createStore({ root })
+
+  // The template copy is read once here. A read that fails answers `[]` and
+  // logs; it is not a reason to stop mounting, because everything that works
+  // on the user's own workbenches does not need a template to exist.
+  templates = loadTemplates({ warn: (message) => ctx.logger?.warn?.(message, { where: 'templates' }) })
+  cachedTemplates = templates
+
+  registerWorkbench(ctx, { store, root, templates })
+
   // Registered through `inject`, never through a one-shot `ctx.get`. `webServer`
   // binds its port during its own init, so at this moment it may not exist yet:
   // asking `ctx.get('webServer')` there answered `undefined` in the real web
@@ -56,8 +72,11 @@ export function apply(ctx) {
       kind: 'prefix',
       path: API_PREFIX,
       handler: createRoutes({
-        root: workbenchRoot(),
-        templates: () => cachedTemplates,
+        root,
+        // The list read at mount, not a second read per request: the answers of
+        // `GET templates` and `workbench_list` must not disagree with each
+        // other because a file changed between two calls.
+        templates: () => templates,
         // A **function**, not a value: the listener binds its port while this
         // service is still registering, so reading `webServer.host` here would
         // capture `undefined` and disable the fence's bind rule for good. Called

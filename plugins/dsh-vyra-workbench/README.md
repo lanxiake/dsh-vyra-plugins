@@ -2,7 +2,28 @@
 
 工作台（Workbench）服务的 Host 半边。用户自己的工作台定义存在磁盘上，这个包负责把它们安全地读回来、写下去、回滚。
 
-> 这一版只有**存储层**：路径白名单、`vyra.workbench/1` 校验、原子写、快照与撤销。HTTP 端点、Agent 工具、记录包由后续任务加在同一个包里；`index.js` 目前只是 bundle 的行。
+> 这一版已有**存储层**（路径白名单、`vyra.workbench/1` 校验、原子写、快照与撤销）、**HTTP 端点**、**记录包**与**五个 Agent 工具 + 当前工作台的系统提示段**；市场页面与模板同步由后续任务接上。
+
+## Agent 工具
+
+| 工具 | 入参 | 作用 |
+|---|---|---|
+| `workbench_list` | 无 | 模板（含"这台机器已有几个成员"）与本地工作台摘要，加当前 active |
+| `workbench_get` | `id` | 一个工作台的全量文档 |
+| `workbench_preview` | `{ template?, bundles? }` 或 `{ id, changes[], bundles? }` | 只读计划：每个成员是已装 / 可装 / 本平台跳过 / 索引里没有 |
+| `workbench_apply` | `{ id, changes[], confirm }` | **写**：加 / 减成员、改启用标记、改排序、改名字 |
+| `workbench_undo` | `{ id? }` | 逐级回退一次 |
+| `workbench_apply` 的硬规则 |
+|---|
+| 必须 `confirm === true`；否则只回计划，**不写盘、不留快照** |
+| 拒绝改 `dsh-vyra-workbench` 自己（改掉服务 = 工具和记录包一起没了） |
+| 拒绝不存在的工作台（拼错 id 不会在磁盘上变出一个空文档） |
+| Agent 加的成员记 `source: 'agent'` |
+| 每次写入按"改动了几件事"留对应数量的快照，所以 `workbench_undo` 一次只退一步 |
+
+模板来自市场索引的同款数据：`lib/templates.data.json` 是从 `docs/index.json` 的 `workbenches` 复制的副本（两包各自可独立安装，服务端不许 import 市场包），索引里模板有变动就要重新复制一次。环境变量 `DSH_WORKBENCH_TEMPLATES` 可指向另一份文件；读不到就降级成 `[]` 并记一条警告，工具的其余部分照常工作。
+
+当前工作台处于 active 时，`vyra-workbench:active` 提示段（≤ 400 字，整段截断）告诉 Agent 它在哪个工作台里、有哪些成员、能做什么。
 
 ## 存在哪里
 
@@ -34,8 +55,13 @@
 - `lib/paths.mjs` — `workbenchRoot()`、`workbenchesDir()`、`statePath()`、`historyDir()`、`packagesDir()`、`assertInside(root, target)`
 - `lib/schema.mjs` — `validateUserWorkbench(value)`、`isWorkbenchId(id)`、`recordBundleName(id)`
 - `lib/store.mjs` — `createStore({ root })`：`list / read / write / remove / state / setState / snapshot / undo / history`，全部同步
+- `lib/record.mjs` — `writeRecord(root, workbench)`、`checkRecords(root, workbenches)`：每个工作台一个派生的空 bundle
+- `lib/routes.mjs` — `createRoutes({ root, templates, bindHost })`：`/vyra-workbench/api` 下的 HTTP 面，前面有一道 fence
+- `lib/tools.mjs` — `createTools({ store, templates, root })`：五个工具定义 + `sectionText(activeId, workbench)`
+- `lib/plan.mjs` — `planInstall` / `planSwitch`，与市场包的 `workbench/plan.mjs` **有意重复**的一份
+- `lib/context.mjs` — `loadTemplates()`、`registerWorkbench(ctx, …)`：把工具和提示段挂到 Cordis 上下文上
 
-`isWorkbenchId` 与 `recordBundleName` 与市场的 `workbench/config.mjs` 是同一条规则的两份实现；两个包运行时互不 import，`test/store.test.mjs` 同时导入两边逐项比对，漂移只会在那里暴露。
+`isWorkbenchId` 与 `recordBundleName` 与市场的 `workbench/config.mjs` 是同一条规则的两份实现；两个包运行时互不 import，`test/store.test.mjs` 同时导入两边逐项比对，漂移只会在那里暴露。`lib/plan.mjs` 同理，由 `test/tools.test.mjs` 交叉比对（改了任何一边都要改另一边）。
 
 ## 测试
 

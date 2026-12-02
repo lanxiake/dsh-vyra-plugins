@@ -1,0 +1,698 @@
+/**
+ * The five Agent tools, and the system-prompt text that tells the Agent which
+ * workbench it is in (spec §3.2, §3.4).
+ *
+ * A tool definition is the plain object `ctx.tools.register` takes — `{ name,
+ * description, parameters, output: { schema, render }, execute(input) }` — the
+ * same shape `plugins/vyra-dsh-console/tool.js` uses. Nothing here touches a
+ * context, a network or the host: every answer comes from the store, the
+ * template list and {@link planInstall}, which is what makes the tools testable
+ * without a Cordis composition.
+ *
+ * Three rules are enforced here rather than trusted to the caller:
+ *
+ * - **`workbench_apply` needs `confirm === true`.** Without it the call answers
+ *   the plan and writes nothing at all — not even a snapshot, so a preview-then-
+ *   change-its-mind leaves the history exactly as it was.
+ * - **The service cannot change itself.** Any operation naming
+ *   {@link SERVICE_NAME} is refused with `cannot change the workbench service`:
+ *   a workbench that unmounted the service would take every tool and the record
+ *   bundles with it.
+ * - **An unknown workbench is refused, not created.** `apply` and `undo` throw
+ *   for one, so a typo is a message the Agent can read instead of a new empty
+ *   document on disk (spec §3.2 禁止).
+ *
+ * Errors are thrown, not returned: a caller of `ctx.tools.register` sees a
+ * refused call as a failed tool call, which is how the Agent learns the change
+ * did not happen.
+ *
+ * @module dsh-vyra-workbench/tools
+ */
+
+import { writeRecord } from './record.mjs'
+import { isWorkbenchId } from './schema.mjs'
+import { planInstall, planSwitch } from './plan.mjs'
+
+/** The package this service ships as; a workbench may never change it (spec §3.2). */
+export const SERVICE_NAME = 'dsh-vyra-workbench'
+
+/** The most characters {@link sectionText} may answer with (spec §3.4: ≤ 400 字). */
+export const SECTION_LIMIT = 400
+
+/** The system-prompt section name the bundle registers (spec §3.4). */
+export const SECTION_NAME = 'vyra-workbench:active'
+
+/** The prompt sections hang around 10,000; the current workbench is appended near the end. */
+export const SECTION_ORDER = 10100
+
+/** How many characters of one member's title the injected sentence keeps. */
+const MEMBER_TITLE_LIMIT = 24
+
+/** How many members the injected sentence names before summarizing the rest. */
+const MEMBER_NAME_LIMIT = 8
+
+/** The `source` an Agent-added member records (spec §5.2; the schema allows template|user|agent|import). */
+const AGENT_SOURCE = 'agent'
+
+/** The operations `workbench_apply` accepts; anything else is refused. */
+const OPERATIONS = ['add', 'remove', 'enable', 'disable', 'rename', 'reorder']
+
+/** A reorder target must be a whole index inside the member list. */
+const reorderIndex = (value) => (Number.isInteger(value) && value >= 0 ? value : undefined)
+
+/**
+ * The line a summary shows for a localized title (the same rule the routes use).
+ * @param title - the stored `title` map.
+ * @param fallback - used when the map has no usable text.
+ */
+function displayTitle(title, fallback) {
+  if (typeof title !== 'object' || title === null) return fallback
+  return title.zh ?? title.en ?? Object.values(title).find((text) => typeof text === 'string') ?? fallback
+}
+
+/** A text cut to `limit` characters, with `…` when it was cut. */
+function cut(text, limit) {
+  return text.length <= limit ? text : `${text.slice(0, Math.max(0, limit - 1))}…`
+}
+
+/** A localized map of strings reduced to a fresh plain object. */
+function textMap(value) {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined
+  const entries = Object.entries(value).filter(([, text]) => typeof text === 'string')
+  return entries.length === 0 ? undefined : Object.fromEntries(entries)
+}
+
+/**
+ * The one-line summary of a stored workbench, for `workbench_list`.
+ *
+ * Deliberately not the document: the Agent asks `workbench_get` for the whole
+ * of the one it cares about, and a list carrying every member of every
+ * workbench is a large answer to a small question.
+ * @param workbench - a stored definition.
+ * @param active - the active workbench id, or `null`.
+ */
+function summarize(workbench, active) {
+  const members = Array.isArray(workbench.members) ? workbench.members : []
+  return {
+    id: workbench.id,
+    title: displayTitle(workbench.title, workbench.id),
+    members: members.length,
+    enabled: members.filter((member) => member?.enabled !== false).length,
+    active: workbench.id === active,
+    dirty: workbench.dirty === true,
+    updatedAt: workbench.updatedAt ?? null,
+  }
+}
+
+/**
+ * The bundles index the plan functions read, from either shape a caller can
+ * hand over: a `Map`, or the `[name, bundle][]` entries a tool argument carries
+ * (JSON has no `Map`).
+ *
+ * An entry that is not a `[name, object]` pair is dropped rather than turned
+ * into a `Map` key of `undefined`: `Map` takes any value as a key, so a
+ * malformed entry would answer "this name is in the index" for a member whose
+ * entry was garbage.
+ * @param bundles - `Map`, entries, or nothing.
+ * @returns a `Map` keyed by bundle name.
+ */
+function bundleIndex(bundles) {
+  if (bundles instanceof Map) return bundles
+  if (!Array.isArray(bundles)) return new Map()
+  const index = new Map()
+  for (const entry of bundles) {
+    if (!Array.isArray(entry) || typeof entry[0] !== 'string') continue
+    // An entry given as `[name]` alone means "this bundle exists"; anything
+    // that is not an object at all is treated the same way rather than read
+    // for `installed` on a number or a string.
+    const bundle = typeof entry[1] === 'object' && entry[1] !== null ? entry[1] : {}
+    index.set(entry[0], bundle)
+  }
+  return index
+}
+
+/**
+ * The installed-member view {@link buildSectionText} reports as "ready".
+ *
+ * `argument` is the same bundles list `workbench_preview` takes. Without one the
+ * caller has said nothing about this machine's bundles, so no member is claimed
+ * missing — the section says "已就绪" rather than inventing a count.
+ * @param argument - `undefined`, a `Map`, or `[name, bundle][]`.
+ * @returns `(name) => boolean` — whether this machine has that package.
+ */
+function coverageOf(argument) {
+  if (argument === undefined) return () => true
+  const index = bundleIndex(argument)
+  return (name) => index.get(name)?.installed === true
+}
+
+/**
+ * Build the section text for one workbench (spec §3.4).
+ *
+ * The shape is the spec's: a bracket naming the workbench, one line of member
+ * titles, the workbench's own capabilities sentence, and one instruction on how
+ * to use all that. It is then cut **whole** at {@link SECTION_LIMIT} rather
+ * than line by line: a sentence cut in the middle still reads, while dropping
+ * the last line would remove the instruction that makes the section worth its
+ * tokens.
+ * @param id - the active workbench id (only used to answer `undefined`).
+ * @param workbench - the active workbench document.
+ * @param bundles - the bundles index, when the caller has one.
+ * @returns the section text, or `undefined` when nothing is active.
+ */
+export function buildSectionText(id, workbench, bundles) {
+  if (id === null || id === undefined) return undefined
+  if (typeof workbench !== 'object' || workbench === null) return undefined
+
+  const name = displayTitle(workbench.title, id)
+  const members = Array.isArray(workbench.members) ? workbench.members : []
+  const named = members.slice(0, MEMBER_NAME_LIMIT).map((member) => {
+    const label = cut(displayTitle(member?.title, ''), MEMBER_TITLE_LIMIT)
+    return label === '' ? member.name : `${label}（${member.name}）`
+  })
+  const rest = members.length - named.length
+  if (rest > 0) named.push(`等 ${members.length} 个`)
+
+  const can = coverageOf(bundles)
+  const missing = members.filter((member) => can(member?.name) === false).length
+  const ready = missing === 0 ? '已就绪' : `还有 ${missing} 个未装`
+
+  const lines = [
+    `【当前工作台：${name}】（${ready}）`,
+    named.length === 0 ? '成员：（无）' : `成员：${named.join('、')}`,
+  ]
+  const capability = displayTitle(workbench.capabilities, '')
+  if (capability !== '') lines.push(`可帮你做：${capability}`)
+  lines.push('用户问"这个工作台能干什么"，按上面回答；超出范围的事，先建议切换工作台或加装插件，再动手。')
+
+  const text = lines.join('\n')
+  return text.length <= SECTION_LIMIT ? text : `${text.slice(0, SECTION_LIMIT - 1)}…`
+}
+
+/**
+ * Refuse a change that names the service package itself.
+ * @param changes - the requested operations.
+ * @throws {Error} `cannot change the workbench service` when one names it.
+ */
+function refuseServiceChange(changes) {
+  for (const change of Array.isArray(changes) ? changes : []) {
+    if (change?.name === SERVICE_NAME) throw new Error(`cannot change the workbench service (${SERVICE_NAME})`)
+  }
+}
+
+/**
+ * Read the operations a call asked for, refusing anything this task does not
+ * implement rather than ignoring it — a silently dropped `disable` would tell
+ * the Agent a change happened that did not.
+ * @param changes - the requested operations.
+ */
+function readChanges(changes) {
+  if (!Array.isArray(changes)) throw new Error('changes: must be an array of { op, name, ... }')
+  for (const [position, change] of changes.entries()) {
+    if (typeof change !== 'object' || change === null || Array.isArray(change)) {
+      throw new Error(`changes[${position}]: must be an object`)
+    }
+    if (!OPERATIONS.includes(change.op)) {
+      throw new Error(`changes[${position}].op: must be one of ${OPERATIONS.join(' | ')}`)
+    }
+    if (change.op === 'rename') {
+      if (textMap(change.title) === undefined) throw new Error(`changes[${position}].title: a rename needs { language: text }`)
+      continue
+    }
+    if (typeof change.name !== 'string' || change.name === '') {
+      throw new Error(`changes[${position}].name: must be a non-empty package name`)
+    }
+    if (change.op === 'reorder' && reorderIndex(change.index) === undefined) {
+      throw new Error(`changes[${position}].index: a reorder needs a whole number`)
+    }
+  }
+  return changes
+}
+
+/**
+ * Apply the read operations to a copy of one workbench.
+ *
+ * The copy is what a preview answers and what an applied call writes, so the
+ * preview and the write cannot disagree: one function produces both. Every
+ * operation is either a list edit (`add`, `remove`, `reorder`) or a field edit
+ * on the workbench itself (`rename`); `enable` / `disable` touch only the flag,
+ * never the member's `source`, which records where the member came from rather
+ * than how it is switched.
+ *
+ * @param workbench - the stored document; it is not mutated.
+ * @param changes - operations already checked by {@link readChanges}.
+ * @param options.templates - `() => Template[]`, read for the `title` an `add` can carry.
+ * @param options.now - the clock, for `addedAt` / `lastEdit`.
+ * @returns `{ workbench, diff }` — the candidate document and the operations
+ *   that actually moved something, in the order they did.
+ * @throws {Error} for an operation on a member the workbench does not list.
+ */
+function change(workbench, changes, { templates = () => [], now = () => new Date() } = {}) {
+  const members = (Array.isArray(workbench.members) ? workbench.members : []).map((member) => ({ ...member }))
+  let title = workbench.title
+  const at = now().toISOString()
+  const diff = []
+
+  /** The title a template or an index entry carries, when one knows the name. */
+  const knownTitle = (name) => {
+    for (const template of templates() ?? []) {
+      const member = (template?.members ?? []).find((entry) => entry?.name === name)
+      if (member?.title !== undefined) return textMap(member.title)
+    }
+    return undefined
+  }
+
+  for (const operation of changes) {
+    if (operation.op === 'rename') {
+      const next = { ...title, ...textMap(operation.title) }
+      // A rename that changes no language is not a change: reporting it in the
+      // diff would claim the workbench moved when it did not.
+      if (JSON.stringify(next) !== JSON.stringify(title)) {
+        title = next
+        diff.push({ op: 'rename', title: next })
+      }
+      continue
+    }
+    const position = members.findIndex((member) => member.name === operation.name)
+    if (operation.op === 'add') {
+      if (position !== -1) throw new Error(`add: "${operation.name}" is already a member`)
+      const found = textMap(operation.title) ?? knownTitle(operation.name)
+      members.push({
+        name: operation.name,
+        ...(found === undefined ? {} : { title: found }),
+        required: false,
+        enabled: true,
+        role: 'member',
+        addedAt: at,
+        source: AGENT_SOURCE,
+      })
+      diff.push({ op: 'add', name: operation.name })
+      continue
+    }
+    if (position === -1) throw new Error(`${operation.op}: "${operation.name}" is not a member of this workbench`)
+    if (operation.op === 'remove') {
+      members.splice(position, 1)
+      diff.push({ op: 'remove', name: operation.name })
+      continue
+    }
+    if (operation.op === 'enable' || operation.op === 'disable') {
+      const enabled = operation.op === 'enable'
+      if ((members[position].enabled !== false) !== enabled) {
+        members[position] = { ...members[position], enabled }
+        diff.push({ op: operation.op, name: operation.name })
+      }
+      continue
+    }
+    // `reorder`: move the member to `index`, clamped into the list.
+    const [moved] = members.splice(position, 1)
+    const target = Math.min(operation.index, members.length)
+    members.splice(target, 0, moved)
+    // Moving a member to where it already was leaves the order alone, so it is
+    // left out of the diff for the same reason a no-op enable is.
+    if (members.findIndex((member) => member.name === operation.name) !== position) {
+      diff.push({ op: 'reorder', name: operation.name, index: target })
+    }
+  }
+
+  // At least one member is a schema rule; saying so here names the operation
+  // that broke it rather than answering with the validator's path later.
+  if (members.length === 0) throw new Error('remove: a workbench must list at least 1 member')
+  if (members.length > 40) throw new Error(`add: a workbench may list at most 40 members`)
+
+  return {
+    workbench: {
+      ...workbench,
+      title,
+      members,
+      dirty: true,
+      lastEdit: { by: 'agent', at, note: `apply: ${changes.map((entry) => entry.op).join(', ')}`.slice(0, 120) },
+      updatedAt: at,
+    },
+    diff,
+  }
+}
+
+/**
+ * The operations that take one step of `undo` to walk back.
+ *
+ * A `reorder` moves members inside `members[]`, and the stored document has no
+ * separate field for the order to restore — so it shares the one snapshot the
+ * member list already produces. Counting it here keeps that explicit instead of
+ * leaving a comment somewhere to say it: one member-list change is one undo.
+ * @param changes - the operations that will be carried out.
+ */
+function undoSteps(changes) {
+  return new Set(changes.map((operation) => (operation.op === 'reorder' ? 'members' : operation.op))).size
+}
+
+/**
+ * The one text block a tool answers with.
+ *
+ * JSON rather than prose: every value these tools return is structured, and the
+ * Agent reads a shape it can act on more reliably than a paragraph describing
+ * the same thing.
+ * @param _args - the call's arguments, unused.
+ * @param value - what `execute` returned.
+ */
+const render = (_args, value) => [{ type: 'text', text: JSON.stringify(value, null, 2) }]
+
+/** The `output.schema` every tool shares: an object, and the fields that matter are listed per tool below. */
+const objectSchema = (properties) => ({ type: 'object', properties, required: Object.keys(properties) })
+
+/** The member-name argument every operation but `rename` carries. */
+const nameProperty = { type: 'string', description: 'Package name of the member.' }
+
+/** The six operations, described once for the model. */
+const CHANGE_ITEM = {
+  type: 'object',
+  properties: {
+    op: { type: 'string', enum: OPERATIONS, description: 'What to do to this workbench.' },
+    name: nameProperty,
+    title: { type: 'object', additionalProperties: { type: 'string' }, description: 'Localized title, for rename (e.g. { "zh": "文件管理" }).' },
+    index: { type: 'integer', minimum: 0, description: 'New position for reorder.' },
+  },
+  required: ['op'],
+  additionalProperties: false,
+}
+
+/**
+ * Create the five tools and the prompt-section text.
+ *
+ * @param options.store - the workbench store (`lib/store.mjs`).
+ * @param options.templates - `() => Template[]`; the market index's `workbenches`,
+ *   or this package's own copy of them.
+ * @param options.root - the storage root the record bundle is written under.
+ * @param options.now - the clock, injectable for tests.
+ * @param options.platform - `process.platform`, or `'wsl'`; injectable for tests.
+ * @returns `{ list, get, preview, apply, undo, sectionText }`. The first five are
+ *   tool definitions for `ctx.tools.register`; `sectionText` is not a tool.
+ */
+export function createTools({ store, templates = () => [], root, now = () => new Date(), platform = process.platform } = {}) {
+  if (typeof store !== 'object' || store === null) throw new TypeError('createTools: store is required')
+  const at = () => (typeof now === 'function' ? now() : new Date())
+
+  /** One stored workbench, or a refusal naming the id. */
+  const stored = (id) => {
+    if (!isWorkbenchId(id)) throw new Error(`unknown workbench ${JSON.stringify(id)}: must match ^[a-z0-9][a-z0-9-]{1,39}$`)
+    const found = store.read(id)
+    if (found === undefined) throw new Error(`unknown workbench "${id}": no workbench of that id is stored`)
+    return found
+  }
+
+  /**
+   * The bundles a plan is read against.
+   *
+   * A caller that has the Host's `listBundles()` hands them over, and that is
+   * the only list that can answer `install` / `not-in-index`: the index is the
+   * catalogue of what exists, not the list of what this machine runs. When the
+   * call does not carry one, this package knows nothing about the catalogue, and
+   * so the only truthful answer is about the one thing it can see — whether a
+   * stored workbench already lists the package. `from` names which of the two
+   * readings the answer came from, so the Agent can tell "not installed" apart
+   * from "nobody said".
+   * @param argument - `Map`, `[name, bundle][]`, or `undefined`.
+   * @param workbenches - the stored workbenches, used when `argument` is absent.
+   * @returns `{ bundles, from }`.
+   */
+  const bundlesFor = (argument, workbenches) => {
+    if (argument !== undefined) return { bundles: bundleIndex(argument), from: 'arguments' }
+    return {
+      bundles: new Map(workbenches.flatMap((entry) => (entry.members ?? []).map((member) => [member.name, { installed: true }]))),
+      from: 'workbenches',
+    }
+  }
+
+  /**
+   * The plan for a template, read against the bundles a caller handed over (or
+   * the workbenches').
+   *
+   * Without a bundle list, a member this machine's workbenches do not name is
+   * left out of `not-installed`-style reporting rather than labelled
+   * `not-in-index`: the catalogue cannot be consulted, so "the index does not
+   * carry it" would be a claim about a list nobody passed in.
+   */
+  const previewTemplate = (id, bundles) => {
+    const template = (templates() ?? []).find((entry) => entry?.id === id)
+    if (template === undefined) throw new Error(`unknown template ${JSON.stringify(id)}: the index carries no workbench of that id`)
+    const { bundles: index, from } = bundlesFor(bundles, store.list())
+    if (from === 'arguments') return { template: id, from, ...planInstall(template, index, platform) }
+    return {
+      template: id,
+      from,
+      rows: planInstall(template, new Map(), platform).rows.map((row) => ({
+        ...row,
+        state: index.has(row.name) ? 'have' : 'not-in-locally-known-bundles',
+      })),
+      blocked: [],
+      warnings: [],
+    }
+  }
+
+  /** The plan for a workbench plus a list of operations. */
+  const previewChanges = (id, changes, bundles) => {
+    const workbench = stored(id)
+    readChanges(changes)
+    refuseServiceChange(changes)
+    const { workbench: after, diff } = change(workbench, changes, { templates, now: at })
+    const { bundles: index, from } = bundlesFor(bundles, store.list())
+    const enabledBefore = new Set((workbench.members ?? []).filter((member) => member?.enabled !== false).map((member) => member.name))
+    const running = (name) => index.get(name)?.enabled === true
+    const switched = planSwitch(after, workbench, index)
+    return {
+      id,
+      template: null,
+      from,
+      workbench: after,
+      // `enable` from the market's own plan — a member the target turns on that
+      // the profile is not running — narrowed to the members this change adds
+      // or turns on; `disable` for the ones it turns off. When no bundle list
+      // was passed, "the profile is running it" is unknown, so nothing is
+      // claimed about enabling; disabling is still a fact about the workbench.
+      rows: (from === 'arguments'
+        ? switched.enable.filter((member) => !enabledBefore.has(member.name)).map((member) => ({ name: member.name, state: 'enable' }))
+        : [])
+        .concat(
+          switched.disable.map((member) => ({ name: member.name, state: 'disable' })),
+        ),
+      blocked: switched.blocked.filter((member) => (from === 'arguments' ? true : running(member.name))).map((member) => member.name),
+      warnings: [],
+      diff,
+      undoSteps: undoSteps(changes),
+    }
+  }
+
+  const list = {
+    name: 'workbench_list',
+    description: [
+      'List the workbench templates the plugin index offers (with how many of each one\'s members this machine already has) and the user workbenches stored here, with the active one.',
+      'Call this first when the user mentions a workbench; use workbench_get for one workbench\'s full definition.',
+    ].join(' '),
+    parameters: { type: 'object', properties: {}, additionalProperties: false },
+    output: {
+      schema: objectSchema({
+        templates: { type: 'array' },
+        workbenches: { type: 'array' },
+        active: { type: ['string', 'null'] },
+        unreadable: { type: 'array' },
+      }),
+      render,
+    },
+    execute() {
+      const state = store.state()
+      const workbenches = store.list()
+      // "How much of this template do I already have" is asked of the market's
+      // own rule rather than re-decided here, over the same bundles either
+      // way: the stored workbenches are the only list this service can see. A
+      // plugin nobody's workbench names is not counted, which is right — this
+      // service has no plugin index, and `have` must not mean "some bundle on
+      // this machine happens to share the name".
+      const { bundles } = bundlesFor(undefined, workbenches)
+      const listTemplates = (templates() ?? []).map((template) => {
+        const rows = Array.isArray(template?.members) ? template.members : []
+        const planned = planInstall(template, bundles, platform)
+        return {
+          id: template.id,
+          title: displayTitle(template.title, template.id),
+          members: rows.length,
+          // How many of the template's members this machine already has, as
+          // `planInstall` counts them: `have` and nothing else.
+          installed: planned.rows.filter((row) => row.state === 'have').length,
+          ...(template.description === undefined ? {} : { description: template.description }),
+        }
+      })
+      return {
+        templates: listTemplates,
+        workbenches: workbenches.map((workbench) => summarize(workbench, state.active)),
+        active: state.active ?? null,
+        unreadable: store.unreadable(),
+      }
+    },
+  }
+
+  const get = {
+    name: 'workbench_get',
+    description: 'Read one user workbench in full: title, members (with titles and enabled flags), nav, actions and capabilities.',
+    parameters: {
+      type: 'object',
+      properties: { id: { type: 'string', description: 'Workbench id, from workbench_list.' } },
+      required: ['id'],
+      additionalProperties: false,
+    },
+    output: {
+      schema: objectSchema({ workbench: { type: 'object' } }),
+      render,
+    },
+    execute(input) {
+      return { workbench: stored(input?.id) }
+    },
+  }
+
+  const preview = {
+    name: 'workbench_preview',
+    description: [
+      'Show what installing a template or changing a workbench would do, read-only: which members are installed, missing or skipped on this platform, and which would be enabled or disabled.',
+      'Pass template with bundles ([name, bundle] pairs from the Host\'s bundle list), or id with changes.',
+      'Always call this before workbench_apply; the user must agree to the plan before anything is written.',
+    ].join(' '),
+    parameters: {
+      type: 'object',
+      properties: {
+        template: { type: 'string', description: 'Template id, from workbench_list.' },
+        id: { type: 'string', description: 'Workbench id, for planning changes.' },
+        changes: { type: 'array', items: CHANGE_ITEM, description: 'The changes to plan.' },
+        bundles: {
+          type: 'array',
+          description: 'The Host\'s bundles as [name, { installed, enabled, readOnlyReason? }] pairs.',
+          items: { type: 'array', items: {} },
+        },
+      },
+      additionalProperties: false,
+    },
+    output: {
+      schema: objectSchema({ rows: { type: 'array' }, blocked: { type: 'array' }, warnings: { type: 'array' } }),
+      render,
+    },
+    execute(input) {
+      return input?.template !== undefined
+        ? previewTemplate(input.template, input.bundles)
+        : previewChanges(input?.id, input?.changes ?? [], input?.bundles)
+    },
+  }
+
+  const apply = {
+    name: 'workbench_apply',
+    description: [
+      'Change a user workbench: add, remove, enable, disable or reorder a member, or rename the workbench.',
+      'Refuses without confirm: true — without it this only returns the plan and writes nothing, so show that plan to the user first.',
+      'Every write can be undone with workbench_undo. The workbench service itself and templates cannot be changed.',
+    ].join(' '),
+    parameters: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Workbench id; must already exist.' },
+        changes: { type: 'array', items: CHANGE_ITEM, description: 'The changes to make, in order.' },
+        confirm: { type: 'boolean', description: 'true once the user has agreed to the plan from workbench_preview.' },
+      },
+      required: ['id', 'changes'],
+      additionalProperties: false,
+    },
+    output: {
+      schema: objectSchema({ applied: { type: 'boolean' }, diff: { type: 'array' } }),
+      render,
+    },
+    execute(input) {
+      const workbench = stored(input?.id)
+      const changes = readChanges(input?.changes)
+      refuseServiceChange(changes)
+      const { workbench: after, diff } = change(workbench, changes, { templates, now: at })
+      const steps = undoSteps(changes)
+
+      // The confirmation gate, before anything is written: no snapshot, no
+      // definition, no record bundle. A caller that then agrees calls again
+      // with confirm: true and pays for one validation more, which is cheaper
+      // than leaving a snapshot of a change nobody made.
+      if (input?.confirm !== true) {
+        return { applied: false, plan: { id: workbench.id, changes, workbench: after, undoSteps: steps }, diff: diff.filter((operation) => operation.op !== 'reorder') }
+      }
+
+      // Undo is one step **per thing that changed**, which is what makes it a
+      // stack walk rather than a jump: the store's `write` takes one snapshot
+      // labelled `write`, so `apply` takes as many more as there are distinct
+      // changes (a member-list edit, a rename). One `workbench_undo` then walks
+      // back exactly one of them. See `undoSteps`, and the reorder test in
+      // `test/tools.test.mjs` for what the store's own append costs on top.
+      for (let step = 0; step < steps; step += 1) {
+        const snapshot = store.snapshot(workbench.id, 'apply')
+        if (snapshot.ok !== true) throw new Error(`cannot snapshot "${workbench.id}": ${(snapshot.errors ?? []).join('; ')}`)
+      }
+
+      const written = store.write(after)
+      if (written.ok !== true) throw new Error(`cannot write "${workbench.id}": ${(written.errors ?? []).join('; ')}`)
+
+      // The record bundle is derived (spec §5.4), so it is rebuilt here rather
+      // than left for a later read: a bundle behind its workbench is what makes
+      // the Agent's own `listBundles` see the old member set.
+      let record
+      try {
+        record = writeRecord(root ?? store.root, written.workbench)
+      } catch (error) {
+        record = { error: error instanceof Error ? error.message : String(error) }
+      }
+
+      const body = written.workbench
+      return {
+        applied: true,
+        workbench: body,
+        diff: diff.filter((operation) => operation.op !== 'reorder'),
+        undoSteps: steps,
+        ...(record === undefined || record.error !== undefined ? { record } : {}),
+        requiresRestart: changes.some((operation) => operation.op === 'add' || operation.op === 'remove'),
+      }
+    },
+  }
+
+  const undo = {
+    name: 'workbench_undo',
+    description: 'Walk back the last change to a user workbench (one step per call). Omit id to undo the active workbench.',
+    parameters: {
+      type: 'object',
+      properties: { id: { type: 'string', description: 'Workbench id; omitted, the active one.' } },
+      additionalProperties: false,
+    },
+    output: {
+      schema: objectSchema({ ok: { type: 'boolean' }, id: { type: 'string' } }),
+      render,
+    },
+    execute(input) {
+      if (input?.id !== undefined) stored(input.id)
+      const undone = store.undo(input?.id)
+      if (undone.ok !== true) throw new Error((undone.errors ?? ['undo failed']).join('; '))
+      const workbench = store.read(undone.id)
+      try {
+        if (workbench !== undefined) writeRecord(root ?? store.root, workbench)
+      } catch {
+        // The definition is what `undo` promises to restore; the record bundle
+        // is derived from it and is rebuilt on the next read or apply.
+      }
+      return { ok: true, id: undone.id, snapshot: undone.snapshot, workbench }
+    },
+  }
+
+  return {
+    list,
+    get,
+    preview,
+    apply,
+    undo,
+    sectionText(activeId, workbench) {
+      return buildSectionText(activeId, workbench)
+    },
+    /**
+     * The same plan functions `preview` reads, exported so `test/tools.test.mjs`
+     * can hold this copy to the market's on branches no single tool call
+     * reaches (spec §3.2's plans must agree, not merely usually).
+     */
+    planInstall,
+    planSwitch,
+  }
+}
