@@ -117,15 +117,14 @@
    * ## 鐜板湪锛?   *
    * 鍓嶅洓妗?*淇濇寔绾害**锛堢洿鎺ョ敤涓婚缁欑殑鎴愬姛 / 璀﹀憡 / 閿欒 / idle锛?   * 涓€鐐瑰搧鐗岃壊閮戒笉鎺猴級锛屽悗鍥涙。鐢?*涓や釜鐘舵€佽壊浜掕皟**鈥斺€?   * 浜掕皟鍑烘潵鐨勮壊鐩歌惤鍦ㄤ袱鑰呬箣闂达紝绂诲搧鐗岃壊杩滐紝楗卞拰搴︿篃涓嶆帀銆?   *
    * 鍏ㄩ儴浠嶇劧浠庝富棰樹护鐗屾淳鐢燂紝娴呰壊/娣辫壊涓婚鍚勮嚜鎴愮珛锛屼笉鍐欐浠讳綍鑹插€笺€?   * 涓€鍏?**8 妗?*锛屽涓€灞忔斁鍏釜绫诲埆銆?   * 鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲 */
-  --wl-accent-1: var(--dsw-alias-brand-primary);
-  --wl-accent-2: var(--dsw-alias-state-success-primary);
-  --wl-accent-3: var(--dsw-alias-state-warn-primary);
-  --wl-accent-4: var(--dsw-alias-state-error-primary);
-  --wl-accent-5: var(--dsw-alias-state-idle-primary);
-  /* 5~8锛氫袱涓姸鎬佽壊浜掕皟锛岃壊鐩歌惤鍦ㄤ腑闂达紝涓斾笉鎺哄搧鐗岃壊銆?*/
-  --wl-accent-6: color-mix(in srgb, var(--dsw-alias-state-success-primary) 55%, var(--dsw-alias-state-idle-primary));
-  --wl-accent-7: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 55%, var(--dsw-alias-state-error-primary));
-  --wl-accent-8: color-mix(in srgb, var(--dsw-alias-state-idle-primary) 50%, var(--dsw-alias-state-warn-primary));
+  --wl-accent-1: color-mix(in srgb, var(--dsw-alias-brand-primary) 78%, var(--dsw-alias-bg-base));
+  --wl-accent-2: color-mix(in srgb, var(--dsw-alias-state-success-primary) 78%, var(--dsw-alias-bg-base));
+  --wl-accent-3: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 78%, var(--dsw-alias-bg-base));
+  --wl-accent-4: color-mix(in srgb, var(--dsw-alias-state-error-primary) 78%, var(--dsw-alias-bg-base));
+  --wl-accent-5: color-mix(in srgb, var(--dsw-alias-state-idle-primary) 78%, var(--dsw-alias-bg-base));
+  --wl-accent-6: color-mix(in srgb, color-mix(in srgb, var(--dsw-alias-state-success-primary) 55%, var(--dsw-alias-state-idle-primary)) 78%, var(--dsw-alias-bg-base));
+  --wl-accent-7: color-mix(in srgb, color-mix(in srgb, var(--dsw-alias-state-warn-primary) 55%, var(--dsw-alias-state-error-primary)) 78%, var(--dsw-alias-bg-base));
+  --wl-accent-8: color-mix(in srgb, color-mix(in srgb, var(--dsw-alias-state-idle-primary) 50%, var(--dsw-alias-state-warn-primary)) 78%, var(--dsw-alias-bg-base));
 
   display: flex;
   flex-direction: column;
@@ -13500,8 +13499,8 @@ video.wl-viewer-media {
 .wl-xp-table,
 .wl-xp-bar,
 .wl-ga-picked {
-  border-color: color-mix(in srgb, var(--wl-page-hue, var(--wl-accent-1)) 22%, var(--wl-border));
-  background: color-mix(in srgb, var(--wl-page-hue, var(--wl-accent-1)) 4%, var(--wl-card));
+  border-color: color-mix(in srgb, var(--wl-page-hue, var(--wl-accent-1)) 14%, var(--wl-border));
+  background: color-mix(in srgb, var(--wl-page-hue, var(--wl-accent-1)) 2.5%, var(--wl-card));
 }
 
 /* 鍗＄墖椤朵笂涓€閬?2px 鑹叉潯锛氫竴鐪煎垎娓?杩欐槸鍑犲潡涓嶅悓鐨勫唴瀹? */
@@ -13513,7 +13512,7 @@ video.wl-viewer-media {
   height: 3px;
   margin: -14px -16px 10px;
   border-radius: 12px 12px 0 0;
-  background: color-mix(in srgb, var(--wl-page-hue, var(--wl-accent-1)) 65%, transparent);
+  background: color-mix(in srgb, var(--wl-page-hue, var(--wl-accent-1)) 32%, transparent);
 }
 
 .wl-ga-panel::before {
@@ -13545,7 +13544,7 @@ video.wl-viewer-media {
   position: relative;
   padding: 12px 14px;
   border-radius: 10px;
-  background: color-mix(in srgb, var(--wl-page-hue, var(--wl-accent-1)) 7%, var(--wl-card));
+  background: color-mix(in srgb, var(--wl-page-hue, var(--wl-accent-1)) 4%, var(--wl-card));
 }
 
 .wl-foot-kpi::after,
@@ -13563,22 +13562,28 @@ video.wl-viewer-media {
 
 /* 鈹€鈹€ 6. 琛ㄦ牸锛氳〃澶寸敤鑹茬浉娣″簳锛岃鎮仠涔熷甫鑹?鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€ */
 .wl-xp-table-head {
-  border-bottom-color: color-mix(in srgb, var(--wl-page-hue, var(--wl-accent-1)) 30%, var(--wl-border));
-  background: color-mix(in srgb, var(--wl-page-hue, var(--wl-accent-1)) 9%, var(--wl-bg-sunken));
+  border-bottom-color: color-mix(in srgb, var(--wl-page-hue, var(--wl-accent-1)) 20%, var(--wl-border));
+  background: color-mix(in srgb, var(--wl-page-hue, var(--wl-accent-1)) 4%, var(--wl-bg-sunken));
   color: var(--wl-text-1);
 }
 
 .wl-xp-table-row:hover {
-  background: color-mix(in srgb, var(--wl-page-hue, var(--wl-accent-1)) 6%, transparent);
+  background: color-mix(in srgb, var(--wl-page-hue, var(--wl-accent-1)) 3%, transparent);
 }
 
 /* 鈹€鈹€ 7. 涓绘寜閽細鐢ㄦ湰椤佃壊鐩革紝鑰屼笉鏄案杩滅殑娣辩伆 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€ */
 /* 鏂囧瓧鑹茬敤 `--wl-accent-on`锛? `bg-base`锛氭繁鑹茶儗鏅笅鏄繁銆佹祬鑹茶儗鏅笅鏄櫧锛夛紝
  * 涓庡師鏈変富鎸夐挳鍚屼竴鏉¤鍒欙紝涓嶅彟鍐欏瓧闈㈣壊鍊笺€?*/
+/* 主按钮（浅色版）：淡底 + 色相描边 + **色相深字**。
+ *
+ * 上一版是 88% 实色 + 白字。改成浅色为主后，14% 淡底上白字看不见，
+ * 所以文字改成"色相往主字色方向兑 22%"——仍然带颜色倾向，但足够深。
+ * 悬停时才实心一点（那是交互反馈，可以重）。 */
 .wl-button-primary {
-  border: 1px solid color-mix(in srgb, var(--wl-page-hue, var(--wl-accent-1)) 70%, transparent);
-  background: color-mix(in srgb, var(--wl-page-hue, var(--wl-accent-1)) 88%, transparent);
-  color: var(--wl-accent-on);
+  border: 1px solid color-mix(in srgb, var(--wl-page-hue, var(--wl-accent-1)) 45%, transparent);
+  background: color-mix(in srgb, var(--wl-page-hue, var(--wl-accent-1)) 12%, transparent);
+  color: color-mix(in srgb, var(--wl-page-hue, var(--wl-accent-1)) 70%, var(--wl-text-1));
+  font-weight: 600;
 }
 
 .wl-button-primary:hover:not(:disabled) {
@@ -13596,7 +13601,7 @@ video.wl-viewer-media {
 
 /* 鈹€鈹€ 9. 閫変腑鎬侊細娣¤壊鐩稿簳锛堝師鏉ユ槸杩戦粦鐨勭伆锛夆攢鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€ */
 .wl-ga-row[data-active='true'] {
-  background: color-mix(in srgb, var(--wl-page-hue, var(--wl-accent-1)) 12%, transparent);
+  background: color-mix(in srgb, var(--wl-page-hue, var(--wl-accent-1)) 7%, transparent);
   box-shadow: inset 3px 0 0 var(--wl-page-hue, var(--wl-accent-1));
 }
 
