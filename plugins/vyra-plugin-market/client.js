@@ -6411,7 +6411,18 @@ window.__ModuleLoader__.load({
                   row.active || busy !== null ? null : h('button', {
                     key: 'switch', className: 'vpm-btn small primary',
                     onClick: () => { void openPlan({ kind: 'switch', id: row.id }) },
-                  }, t('wbSwitch')))))
+                  }, t('wbSwitch')),
+                  // Editing and exporting work on any workbench; only a busy
+                  // queue blocks them, because a write while the host is
+                  // changing the profile would race the snapshot it takes.
+                  busy !== null ? null : h('button', {
+                    key: 'edit', className: 'vpm-btn small',
+                    onClick: () => { void openEditor(row.id) },
+                  }, t('wbEdit')),
+                  busy !== null ? null : h('button', {
+                    key: 'export', className: 'vpm-btn small',
+                    onClick: () => { void exportWorkbench(row.id) },
+                  }, t('wbExport')))))
           })))
 
       const kpis = (values) => h('div', { className: 'vpm-wb-kpis', key: 'kpis' },
