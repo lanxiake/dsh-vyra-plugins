@@ -58,10 +58,11 @@ export function apply(ctx) {
       handler: createRoutes({
         root: workbenchRoot(),
         templates: () => cachedTemplates,
-        // The listener's own bind address, read when the route registers (after
-        // the server bound its port). The fence refuses a `Host` that is not
-        // this address whenever it is not loopback.
-        bindHost: typeof owner.webServer.host === 'string' ? owner.webServer.host : undefined,
+        // A **function**, not a value: the listener binds its port while this
+        // service is still registering, so reading `webServer.host` here would
+        // capture `undefined` and disable the fence's bind rule for good. Called
+        // per request, it answers the address that is bound by then.
+        bindHost: () => owner.webServer.host,
         log: (error, context) => owner.logger?.warn?.(error, context),
       }),
     }), 'dsh-vyra-workbench: api')

@@ -1,28 +1,23 @@
 /**
- * The fence in front of every workbench request (spec §9, 访问控制).
+ * The fence in front of every workbench request (spec 9, access control).
  *
  * Three rules, each answering a different question:
  *
- * 1. **Who is listening?** A listener bound to anything but loopback is
- *    reachable by anyone who can route to the machine. The design refuses to
- *    serve such a listener on a name the browser did not use to reach it: the
- *    `Host` header must equal the bound address, port included. Otherwise a
- *    DNS-rebound page could address the service as `attacker.example` while the
- *    socket is really the user's own machine.
- * 2. **Is a write same-origin?** A write must carry an `Origin` header naming
- *    exactly the `Host` the request was sent to. A browser sends `Origin` on
- *    every `fetch` with a state-changing method, and a page on another origin
- *    cannot forge it, so its absence on a write means the caller is not the
- *    page the service is meant to serve — a curl script, say — and a mismatch
- *    means a cross-origin page is trying to drive it.
+ * 1. **Who is listening?** A listener bound to anything but loopback (or to
+ *    every interface) is reachable by anyone who can route to the machine. Such
+ *    a listener is refused unless the request's `Host` names that same
+ *    authority; otherwise a DNS-rebound page could address the service as
+ *    `attacker.example` while the socket is really the user's own machine.
+ * 2. **Is a write same-origin?** A write must carry an `Origin` naming exactly
+ *    the authority the request was sent to. A browser sends `Origin` on every
+ *    state-changing `fetch`, and a page on another origin cannot forge it, so
+ *    its absence on a write means the caller is not the page this service serves.
  * 3. **Is a read same-origin when it says where it came from?** Reads are
- *    allowed without `Origin` (a same-origin `GET` from some browser paths omits
- *    it, and non-browser callers never send it), but a read that *does* name an
- *    origin must name this one — otherwise the answer would be readable by a
- *    cross-origin page.
+ *    allowed without `Origin` (some same-origin `GET`s omit it, and non-browser
+ *    callers never send it), but a read that names an origin must name this one.
  *
- * The check runs on the raw headers, before a single body byte is read, so a
- * refused request never costs the server a buffer.
+ * The check runs on the raw headers, before a body byte is read, so a refused
+ * request never costs the server a buffer.
  *
  * @module dsh-vyra-workbench/fence
  */
@@ -30,22 +25,27 @@
 /** The methods that change something, and therefore must say where they came from. */
 const WRITE_METHODS = new Set(['POST', 'PUT', 'DELETE', 'PATCH'])
 
-/** The host names that mean "this computer". A `bindHost` naming one is safe to expose. */
+/** The host names that always mean "this computer". */
 const LOOPBACK_HOSTNAMES = new Set(['127.0.0.1', '::1', 'localhost'])
+
+/** Bind addresses that mean "every interface" rather than one host. */
+const ANY_INTERFACE = new Set(['0.0.0.0', '::', '[::]'])
+
+/** The ports a browser omits because the scheme already implies them. */
+const DEFAULT_PORTS = new Set(['', '80', '443'])
 
 /** The refusal. `forbidden` is the only code this fence produces. */
 const FORBIDDEN = Object.freeze({ ok: false, code: 'forbidden' })
 
 /**
- * Whether a `Host`/`bindHost` names this computer.
+ * Whether a host name means this computer.
  *
- * `bindHost` is compared by name rather than by string so `[::1]` and `::1`,
- * and `LOCALHOST` and `localhost`, are the same answer — the two sides come from
- * different places (`req.headers.host` is what the client typed, the service's
- * `host` is what the listener was configured with) and would otherwise be
- * compared on spelling rather than meaning.
+ * `bindHost` is compared by name rather than by spelling, so `[::1]` and `::1`,
+ * or `LOCALHOST` and `localhost`, are the same answer: the two sides come from
+ * different places (the client's `Host` header and the listener's configuration)
+ * and would otherwise be compared on formatting rather than meaning.
  * @param value - a bare host name, without a port.
- * @returns true for the three loopback spellings, and for any `127.x.x.x` address.
+ * @returns true for the loopback spellings, and for any `127.x.x.x` address.
  */
 export function isLoopbackHostname(value) {
   const name = String(value ?? '').toLowerCase().replace(/^\[|\]$/gu, '')
@@ -56,12 +56,11 @@ export function isLoopbackHostname(value) {
 }
 
 /**
- * Split an authority (`host` or `host:port`, or a full `scheme://…` origin) into
- * its parts. A URL is used for the parsing because it already knows the shape of
- * IPv6 brackets and default ports, and it is what the browser compared against
- * when it set the headers.
- * @param value - the header value.
- * @returns `{ hostname, host }` — `host` carries the port exactly as the input did.
+ * Split an authority (`host` or `host:port`, or a full `scheme://...` origin)
+ * into its parts. A URL does the parsing because it already knows IPv6 brackets
+ * and default ports, and it is what the browser compared when it set the header.
+ * @param value - the header value or bind address.
+ * @returns `{ hostname, host, port }`, or `undefined` when it is not an authority.
  */
 function parseAuthority(value) {
   const text = String(value ?? '').trim()
@@ -72,7 +71,39 @@ function parseAuthority(value) {
   } catch {
     return undefined
   }
-  return { hostname: url.hostname.replace(/^\[|\]$/gu, ''), host: url.host }
+  return { hostname: url.hostname.replace(/^\[|\]$/gu, ''), host: url.host, port: url.port }
+}
+
+/**
+ * The form two authorities are compared in for same-origin.
+ *
+ * A `Host` header and an `Origin` name the same socket but may be written
+ * differently: one carries `:80` while the other does not, or one capitalises
+ * the name. Both sides are lowercased and a default port is dropped, so
+ * `localhost:80` and `localhost` are one origin — the comparison a browser makes
+ * itself. Non-default ports are kept, because they do separate origins.
+ * @param authority - a parsed authority.
+ */
+function comparable(authority) {
+  const hostname = authority.hostname.toLowerCase()
+  const port = DEFAULT_PORTS.has(authority.port) ? '' : authority.port
+  return port === '' ? hostname : `${hostname}:${port}`
+}
+
+/**
+ * Whether the request's `Host` names the listener's bind address.
+ *
+ * A bind address often carries no port — the listener may report the interface
+ * (`192.168.1.5`) rather than the authority (`192.168.1.5:53801`) — and the port
+ * it listens on is the one the client already reached, so a host-only bind is
+ * matched on the host name alone. A bind that names a port is matched on both.
+ * @param target - the parsed `Host` authority.
+ * @param bound - the parsed bind address.
+ */
+function sameAuthority(target, bound) {
+  if (target.hostname.toLowerCase() !== bound.hostname.toLowerCase()) return false
+  if (DEFAULT_PORTS.has(bound.port)) return true
+  return target.port === bound.port
 }
 
 /**
@@ -81,20 +112,26 @@ function parseAuthority(value) {
  * @param options.method - the request method, as `req.method` gives it.
  * @param options.origin - the request's `Origin` header, or `undefined` when absent.
  * @param options.host - the request's `Host` header (authority, port included).
- * @param options.bindHost - the address the listener is bound to, when known;
- *   a loopback bind puts no constraint on `host`, a non-loopback one requires
- *   `host` to be that same authority.
+ * @param options.bindHost - the listener's bind address, when known: a string, or
+ *   a function called per request. The function exists because the listener
+ *   binds its port while this service is still being registered, so a value read
+ *   at registration time can be `undefined`. A loopback bind, or a wildcard bind
+ *   (`0.0.0.0` / `::`), puts no constraint on `host`; any other bind requires
+ *   `host` to name the same authority.
  * @returns `{ ok: true }`, or `{ ok: false, code: 'forbidden' }`.
  */
 export function fenceAllows({ method, origin, host, bindHost } = {}) {
   const target = parseAuthority(host)
-  const bound = typeof bindHost === 'string' && bindHost !== '' ? parseAuthority(bindHost) : undefined
+  const bound = parseAuthority(typeof bindHost === 'function' ? bindHost() : bindHost)
 
   // Rule 1. A request whose `Host` cannot be parsed cannot be proven to address
   // this listener at all, so an unparseable `host` is refused alongside a
   // mismatched one — the two only differ in how they are reported.
-  if (bound !== undefined && !isLoopbackHostname(bound.hostname)) {
-    if (target === undefined || target.host !== bound.host) return { ...FORBIDDEN }
+  if (bound !== undefined
+    && !isLoopbackHostname(bound.hostname)
+    && !ANY_INTERFACE.has(bound.hostname)
+    && (target === undefined || !sameAuthority(target, bound))) {
+    return { ...FORBIDDEN }
   }
 
   // Rules 2 and 3.
@@ -102,9 +139,9 @@ export function fenceAllows({ method, origin, host, bindHost } = {}) {
   const label = typeof origin === 'string' ? origin.trim() : ''
   if (label === '') return write ? { ...FORBIDDEN } : { ok: true }
   const source = parseAuthority(label)
-  // Same-origin means the same authority, port included: `http://127.0.0.1:80`
-  // and `http://127.0.0.1:61199` are two different origins, and only one of them
-  // is this listener.
-  if (source === undefined || target === undefined || source.host !== target.host) return { ...FORBIDDEN }
+  // Same-origin is the same authority after normalising the default port.
+  if (source === undefined || target === undefined || comparable(source) !== comparable(target)) {
+    return { ...FORBIDDEN }
+  }
   return { ok: true }
 }
