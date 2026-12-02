@@ -24,6 +24,31 @@ export const NO_ACCOUNT = '\u0000logged-out'
  */
 const bound = (accountId) => String(accountId ?? '').trim() !== ''
 
+/**
+ * 通用分页查询。表名和排序只走内部白名单（不接受外部输入），
+ * 过滤条件通过参数绑定，避免拼接注入。
+ * @returns {{ rows: any[], total: number, page: number, pageSize: number }}
+ */
+const PAGED_TABLES = new Set(['orders', 'deliveries', 'cards', 'items'])
+function makePager(db) {
+  return ({ table, orderBy, page = 1, pageSize = 20, filter = null, accountId = '' }) => {
+    if (!PAGED_TABLES.has(table)) throw new Error(`不支持分页的表：${table}`)
+    const size = Math.min(Math.max(Number(pageSize) || 20, 1), 200)
+    const current = Math.max(Number(page) || 1, 1)
+    const where = []
+    const values = []
+    if (filter) filter(where, values)
+    const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : ''
+    const total = Number(db.prepare(`SELECT COUNT(*) AS n FROM ${table} ${whereSql}`).get(...values)?.n || 0)
+    // 页号越界时夹到最后一页，避免前端停在空白页。
+    const maxPage = Math.max(Math.ceil(total / size), 1)
+    const safePage = Math.min(current, maxPage)
+    const rows = db.prepare(`SELECT * FROM ${table} ${whereSql} ORDER BY ${orderBy} LIMIT ? OFFSET ?`)
+      .all(...values, size, (safePage - 1) * size)
+    return { rows, total, page: safePage, pageSize: size, maxPage, accountId }
+  }
+}
+
 const SCHEMA = `CREATE TABLE IF NOT EXISTS cards (
   id            INTEGER PRIMARY KEY AUTOINCREMENT,
   account_id    TEXT NOT NULL DEFAULT '',
@@ -388,6 +413,9 @@ export function createStore(file) {
     }
   }
 
+  // 分页器（表名走白名单，条件全部参数绑定）
+  const pageQuery = makePager(db)
+
   const q = {
     order: db.prepare('SELECT * FROM orders WHERE order_no = ?'),
     resetOrder: db.prepare(
@@ -683,6 +711,30 @@ export function createStore(file) {
     recentOrders: (limit = 50, accountId = '') => (bound(accountId)
       ? q.recentOrders.all(String(accountId), limit)
       : []),
+
+    // ---- 分页：只给面板用，返回 { rows, total, page, pageSize } ----
+    pageOrders: (page = 1, pageSize = 20, accountId = '') => pageQuery({
+      table: 'orders',
+      orderBy: 'updated_at DESC',
+      page,
+      pageSize,
+      accountId,
+      filter: (ident, values) => {
+        ident.push('(account_id = ?)')
+        values.push(String(accountId))
+      },
+    }),
+    pageDeliveries: (page = 1, pageSize = 20, accountId = '') => pageQuery({
+      table: 'deliveries',
+      orderBy: 'created_at DESC, id DESC',
+      page,
+      pageSize,
+      accountId,
+      filter: (ident, values) => {
+        ident.push('(account_id = ?)')
+        values.push(String(accountId))
+      },
+    }),
     /** 已绑定账号时按账号隔离；未绑定（登录态未就绪）时只读共享行，不跨账号。 */
     recentOrdersFor: (accountId = '', limit = 50) => (bound(accountId)
       ? q.recentOrders.all(String(accountId), limit)

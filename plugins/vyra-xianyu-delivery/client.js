@@ -157,7 +157,7 @@ window.__ModuleLoader__.load({
     const DEFAULT_DELIVER_TEMPLATE = '{card}\n有效期 7 天，过期联系我补。'
 
     function OrdersTab(props) {
-      const { orders, localOrders, onRefresh, loading, onDetail } = props
+      const { orders, localOrders, onRefresh, loading, onDetail, pager, onPage } = props
       const list = orders.length ? orders : localOrders
       const when = (o) => o.updated_at || o.created_at || ''
 
@@ -215,7 +215,10 @@ window.__ModuleLoader__.load({
                 h('span', { style: { fontSize: '12px', opacity: 0.7 } }, when(o))
               )
             )
-          )
+          ),
+          pager && pager.maxPage > 1
+            ? h(Pager, { page: pager.page, maxPage: pager.maxPage, total: pager.total, unit: '单', onChange: onPage })
+            : null
       )
     }
 
@@ -431,7 +434,7 @@ window.__ModuleLoader__.load({
     }
 
     function DeliveriesTab(props) {
-      const { deliveries, onDetail } = props
+      const { deliveries, onDetail, pager, onPage } = props
       const note = h('div', { style: { ...S.muted, marginBottom: '10px', padding: '8px 12px', borderRadius: '8px', background: 'rgba(127,127,127,.06)' } },
         '这里只显示插件自动发货发出的消息；你在闲鱼 App 里手动发出的消息不在其中。点任意一行看订单详情。')
       if (!deliveries.length) return h('div', null, note, h('div', { style: S.empty }, '暂无发货记录'))
@@ -457,8 +460,11 @@ window.__ModuleLoader__.load({
               h('span', { style: { ...S.mono, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, d.content),
               h('span', { style: { fontSize: '12px', opacity: 0.8 } }, d.created_at)
             )
+          ),
+          pager && pager.maxPage > 1
+            ? h(Pager, { page: pager.page, maxPage: pager.maxPage, total: pager.total, unit: '条', onChange: onPage })
+            : null
           )
-        )
       )
     }
 
@@ -998,6 +1004,24 @@ window.__ModuleLoader__.load({
       // 兜底：带上类型号，方便以后定位是哪种消息没渲染。
       return h('div', { style: { ...bubble, opacity: 0.6 } },
         c.contentType ? `[暂不支持的消息类型 ${c.contentType}]` : '[暂不支持的消息类型]')
+    }
+
+    // 分物条：订单/发货记录/商品 都用
+    function Pager(props) {
+      const { page = 1, maxPage = 1, total = 0, onChange } = props
+      const unit = props.unit || '条'
+      if (maxPage <= 1) return h('div', { style: { ...S.muted, fontSize: '12px', marginTop: '8px' } }, `共 ${total} ${unit}`)
+      const btn = (label, target, disabled) => h('button', {
+        style: { ...S.btn, padding: '3px 10px', fontSize: '12px', opacity: disabled ? 0.4 : 1 },
+        disabled,
+        onClick: () => !disabled && onChange(target),
+      }, label)
+      return h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', marginTop: '10px', fontSize: '12px' } },
+        h('span', { style: S.muted }, `共 ${total} ${unit} · 第 ${page}/${maxPage} 页`),
+        btn('首页', 1, page <= 1),
+        btn('上第页', page - 1, page <= 1),
+        btn('下第页', page + 1, page >= maxPage),
+        btn('末页', maxPage, page >= maxPage))
     }
 
     // 会话显示名：昵称算不出来时不要甩一串 userId 给用户看。
@@ -2349,10 +2373,36 @@ window.__ModuleLoader__.load({
         }
       }
 
+      // 订单分页：以库为准（远程列表只补平台状态），翻页不会漏数据。
+      const [orderPaged, setOrderPaged] = useState(null)
+      const loadOrderPage = useCallback(async (page) => {
+        try {
+          const data = await rpc({ op: 'orders', page, pageSize: 20 }, 30000)
+          if (data && Array.isArray(data.rows)) setOrderPaged(data)
+        } catch (err) {
+          setError(String(err.message || err))
+        }
+      }, [])
       useEffect(() => {
         if (tab !== 'orders') return undefined
-        // 先用本地库秒开（orders 已经是库里的订单），再异步打闲鱼接口补全。
+        void loadOrderPage(1)
         if (remoteOrders.length === 0 && !remoteOrdersLoading) void loadRemoteOrders()
+        return undefined
+      }, [tab])
+
+      // 发货记录同样分页：数据量会随发货增长。
+      const [deliveryPaged, setDeliveryPaged] = useState(null)
+      const loadDeliveryPage = useCallback(async (page) => {
+        try {
+          const data = await rpc({ op: 'deliveries', page, pageSize: 20 }, 30000)
+          if (data && Array.isArray(data.rows)) setDeliveryPaged(data)
+        } catch (err) {
+          setError(String(err.message || err))
+        }
+      }, [])
+      useEffect(() => {
+        if (tab !== 'deliveries') return undefined
+        void loadDeliveryPage(1)
         return undefined
       }, [tab])
 
@@ -2546,7 +2596,10 @@ window.__ModuleLoader__.load({
           selfUserId: (auth && auth.unb) || '', avatars, events,
         }) : null,
         tab === 'orders' ? h(OrdersTab, {
-          orders: remoteOrders, localOrders: orders,
+          orders: remoteOrders,
+          localOrders: orderPaged && orderPaged.rows ? orderPaged.rows : orders,
+          pager: orderPaged,
+          onPage: loadOrderPage,
           onRefresh: loadRemoteOrders, loading: remoteOrdersLoading,
           onDetail: openOrderDetail,
         }) : null,
@@ -2570,7 +2623,12 @@ window.__ModuleLoader__.load({
           onEdit: (s) => setServiceDialog({ service: s }),
           onDelete: removeService,
         }) : null,
-        tab === 'deliveries' ? h(DeliveriesTab, { deliveries, onDetail: (o) => setOrderDetailId(o.order_no) }) : null,
+        tab === 'deliveries' ? h(DeliveriesTab, {
+          deliveries: deliveryPaged && deliveryPaged.rows ? deliveryPaged.rows : deliveries,
+          pager: deliveryPaged,
+          onPage: loadDeliveryPage,
+          onDetail: (o) => setOrderDetailId(o.order_no),
+        }) : null,
         tab === 'netdisk' ? h(NetdiskTab, { onNotice: setNotice }) : null,
         tab === 'notify' ? h(NotifyTab, { onNotice: setNotice }) : null,
         tab === 'pending' ? h(PendingTab, { onNotice: setNotice }) : null,

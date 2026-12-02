@@ -552,6 +552,48 @@ export function apply(ctx, config = {}) {
   // 插件启动时刻：比它早的消息只当作上下文，不触发自动回复。
   const pluginStartedAt = Date.now()
 
+  /**
+   * 发送成功后把这条消息补进本地库。
+   * 之前发完只返回 ok，库里的历史要等下一轮同步才有——表现就是
+   * 「Agent 回复了，聊天记录里看不到，重新登录才出现」。
+   * 这里先本地写入（保证立即可见），再尽力拉一次远端历史对齐（拿到真实 message_id）。
+   */
+  async function recordOutbound(cid, toid, itemId, text) {
+    const c = String(cid || '0')
+    if (c && c !== '0' && text) {
+      try {
+        store.upsertMessage({
+          cid: c,
+          messageId: `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          accountId: account(),
+          sendUserId: selfUserId || account(),
+          sendUserName: authCache.tracknick || '我',
+          contentType: 1,
+          text: String(text),
+          createdAt: Date.now(),
+          raw: JSON.stringify({ contentType: 1, text: { text: String(text) }, local: true }),
+        })
+      } catch (err) {
+        log(`记录本地发送失败：${err?.message || err}`)
+      }
+    }
+    // 再拉一次远端历史：把真实的 message_id 和平台时间补齐（合并，不覆盖已有）。
+    try {
+      if (c && c !== '0') {
+        const history = await im.history(c, 30)
+        if (Array.isArray(history) && history.length) {
+          chatSync.saveMessages(c, history)
+          store.setChatState(c, { accountId: account(), lastTs: Date.now() })
+        }
+      }
+    } catch (err) {
+      // 拉不到不影响已经写入的本地记录
+      log(`发送后同步历史失败：${err?.message || err}`)
+    }
+    void toid
+    void itemId
+  }
+
   async function replyToBuyer(cid, question, history, meta = {}) {
     // 会话对应的商品：会话自带的 itemId 最准，其次买家最近的订单，最后看历史卡片。
     let itemId = String(meta.itemId || '').trim()
@@ -594,6 +636,8 @@ export function apply(ctx, config = {}) {
     try {
       await im.sendRich({ toid: String(meta.send_user_id), itemId, text: answer })
       guard.recordSuccess?.()
+      // 发完立刻落库，否则聊天记录要等下一轮同步才看得到。
+      await recordOutbound(cid, String(meta.send_user_id), itemId, answer)
       log(`ai replied to ${meta.send_user_name || meta.send_user_id}`)
       recordEvent({
         cid, kind: 'text', itemId,
@@ -988,9 +1032,12 @@ export function apply(ctx, config = {}) {
       case 'status':
         return status()
       case 'orders':
-        return store.recentOrders(Number(body.limit) || 50, account())
+        // 带 page 就走分页（返回 { rows, total, page, pageSize }），否则保持旧的数组返回。
+        return body.page ? store.pageOrders(Number(body.page), Number(body.pageSize) || 20, account())
+          : store.recentOrders(Number(body.limit) || 50, account())
       case 'deliveries':
-        return store.recentDeliveries(Number(body.limit) || 100, account())
+        return body.page ? store.pageDeliveries(Number(body.page), Number(body.pageSize) || 20, account())
+          : store.recentDeliveries(Number(body.limit) || 100, account())
       case 'cards':
         return store.listCards(account())
       case 'updateCard':
@@ -1126,14 +1173,17 @@ export function apply(ctx, config = {}) {
         }
         return { messages: cached.map((m) => ({ ...m, fromDb: true })), source: 'db', stale: true }
       }
-      case 'sendMessage':
-        await cli.send({
+      case 'sendMessage': {
+        const res = await cli.send({
           cid: String(body.cid || '0'),
           toid: String(body.toid || ''),
           itemId: String(body.itemId || ''),
           text: String(body.text || ''),
         })
-        return { ok: true }
+        // 手动回复也要立刻出现在聊天记录里，不用等下一轮同步或重新登录。
+        await recordOutbound(String(body.cid || '0'), String(body.toid || ''), String(body.itemId || ''), String(body.text || ''))
+        return { ok: true, result: res }
+      }
       case 'skills':
         return listSkills()
       case 'agents':
