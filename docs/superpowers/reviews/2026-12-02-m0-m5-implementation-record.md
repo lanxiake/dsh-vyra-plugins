@@ -71,6 +71,7 @@
 | 7 | **迁移后面板看不到 Bot** | 首屏空，像"团队没了" | 回退到直读 + 启动后建一次索引 |
 | 8 | `create-bot` 从不写 `bots[*].teamIds` | 迁移来的老 Bot 定位得到，**新建的定位不到** | 新增 `linkBotToTeam`，`create-bot` 带 `teamId` 时调用 |
 | 9 | `replyToLead` 直接读名册的 `sessionId` | 会话搬家后到下次物化之间，回执投进用户看不见的话，且 `delivered: true` | 先问 `deliveryTargetOf({kind:'foreground'})`，答不上来才退回名册 |
+| 10 | **快照从不返回 `limits`** | 前端只能吃自己的 `FALLBACK_LIMITS`；改后端默认值时两边会漂，界面上看不出来 | 快照补 `limits.maxConcurrentPerBot`，值直接引用 `store.js` 常量 |
 
 第 7 条是**真机验证**才发现的 —— 单元测试全绿，但端到端跑一遍空白。这正是目标里"真机验证"的价值。
 
