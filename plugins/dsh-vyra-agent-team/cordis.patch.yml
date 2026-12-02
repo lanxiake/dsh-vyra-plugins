@@ -1,6 +1,14 @@
-# One row: the host entry assembles every module under `index.js` (it needs
-# `tools` / `systemPrompt` / `sessions` / `sessionController` / `workspaceRegistry`;
-# `agents`, `connection` and `webServer` are taken lazily).
+# Two rows: one per half.
+#
+# 1. host half — the entry assembles every module under `index.js` (it needs
+#    `tools` / `systemPrompt` / `sessions` / `sessionController` / `workspaceRegistry`;
+#    `agents`, `connection` and `webServer` are taken lazily).
+# 2. browser half — the row the client loader matches by package name. A package that
+#    declares `dsh.client` (this one does, and ships `client.js`) **must** carry this row,
+#    or the host half loads and the sidebar panel is silently skipped. Every plugin in this
+#    repository with a client half (`vyra-free-theme`, `vyra-xianyu-delivery`,
+#    `vyra-wechat-local`, …) has both rows; `scripts/check-installable.mjs` only checks that
+#    a row names the package, so it cannot catch a missing second row. Task 26 B-0.
 #
 # Team data lives in `$DSH_HOME/agent-team/` unless `config.dataRoot` names another
 # directory, and the window that holds `state.lock` is the only writer:
@@ -13,3 +21,6 @@
     - id: agent-team
       name: 'dsh-vyra-agent-team'
       config: {}
+- insert:
+    - id: agent-team
+      name: 'dsh-vyra-agent-team'
