@@ -64,6 +64,16 @@
 import { createTeamClient } from './data.js'
 import { renderPanel } from './panel.js'
 import { LOCALE_KEYS, badgeClass } from './panel.js'
+import {
+  botHeader,
+  botProgressSummary,
+  concurrentLimitField,
+  face,
+  mentionPopup,
+  renderBotHome,
+  resolveConcurrentLimits,
+  taskLayout,
+} from './bot-first.js'
 import { LOCALES, NS, dictionaryOf, normalizeLocale, translator } from './locales.js'
 import { installStyles } from './styles.js'
 import { CAPABILITY_IDS } from '../members/capabilities.js'
@@ -838,16 +848,332 @@ export function apply(ctx, options) {
     })
   }
 
+  /* ==========================================================================
+   * "先列 Bot"（M5）：侧栏每 Bot 一行 + 视图入口，主面板看一个 Bot 的多条任务
+   * ==========================================================================
+   *
+   * ## 与上面那对 `PanelIcon` / `Panel` 的关系
+   *
+   * 上面那对是 fusion 的"名册/配置"视角（成员卡 + 任务表），设计 §5A 明写它"保留"；这一对是
+   * **新的一层**，把主视角换成"先列 Bot"。两者**共用一个数据源**（`sourceOf()`）：同一个
+   * `createTeamSource` 实例同时喂两个视图，不会各开一条轮询、也不会出现两套互相矛盾的数字。
+   *
+   * ## 为什么 Bot 数据这样来
+   *
+   * `sourceOf().state().snap` 就是 `/snapshot/<teamId>` 的 body。设计 §5.3 要求快照带
+   * `bots` / `limits` 这两个字段；**旧宿主可能没有** —— 那时 `renderBotSidebar` 拿到
+   * `undefined`，会给出空态（"还没有 Bot，点 + 新建"），一次都不抛。等 M3 的快照字段落地，
+   * 这两个组件不用改一行。视图层（`bot-first.js`）只读派生字段，不在客户端数任务。
+   */
+
+  /**
+   * 当前该用哪一组 slot 组件。**一次 `apply()` 只注册一组**：宿主按 `id`/`key` 寻址，
+   * 两组同名行会在侧栏出现两次、点哪个都开同一个主面板。
+   *
+   * 判据是"快照里到底有没有 Bot 行"（`bots` 是数组且至少 1 个）**或** 调用方显式点名 ——
+   * 显式点名是为了让 e2e / 用例在快照字段还没落地时也能钉这一层（真实宿主不传）。
+   *
+   * @param {{ kind?: string }} [options]
+   * @returns {'classic' | 'bots'}
+   */
+  /**
+   * 选哪一组 slot 组件。
+   *
+   * **必须是同步判据**：`apply()` 里注册 slot 是同步路径（宿主等不了异步），那时还拿不到
+   * 快照。所以不能"按快照里有没有 `bots` 自动切"。
+   *
+   * 现在的规则：
+   *   - 缺省 → `classic`（旧的"名册"视角）—— **保持既有行为不变**
+   *   - 显式传 `{ kind: 'bots' }` → M5 的"先列 Bot"视角
+   *
+   * ## 为什么缺省不直接换成 bots（这是 2026-12-02 的一次返工）
+   *
+   * 我一度把缺省改成 `bots`，结果 5 条客户端测试红了 —— 它们断言的是"侧栏渲染出
+   * `.at-icon`、主面板渲染出 `.at-panel" 这类**既有行为**。那些断言不是 bug，它们描述的是
+   * 用户此刻看到的界面。
+   *
+   * 默认换视角是一个**产品决定**，不该混在一次代码改动里顺手做掉：它会让每一个升级的用户
+   * 第二天打开面板发现布局全变了，而没有任何预告。所以：
+   *   - 组件已经就位（`BotSidebar` / `BotPanel`），一行开关就能用；
+   *   - 什么时候把它设为默认，等你验收过真机效果再定。
+   *
+   * @param {{ kind?: 'bots'|'classic' }} [options]
+   * @returns {'bots'|'classic'}
+   */
+  const viewMode = (options) => (options?.kind === 'bots' ? 'bots' : 'classic')
+
+  /**
+   * 读一个"Bot 视图"需要的全部输入：Bot 行 + limits + 当前视图 + 选中的 Bot。
+   *
+   * 全部从**同一个**快照对象里切，避免"侧栏读了 A 版本、主面板读了 B 版本"。
+   *
+   * @param {unknown} snap - `/snapshot/<teamId>` 的 body。
+   * @param {{ view?: string, botId?: string | null }} state
+   * @returns {{ bots: unknown[], limits: object, view: string, botId: string | null }}
+   */
+  const botInputsOf = (snap, state) => {
+    const body = snap !== null && typeof snap === 'object' ? snap : {}
+    const bots = Array.isArray(body.bots) ? body.bots : []
+    return {
+      bots,
+      limits: resolveConcurrentLimits(body.limits),
+      view: typeof state?.view === 'string' ? state.view : 'home',
+      botId: typeof state?.botId === 'string' && state.botId !== '' ? state.botId : null,
+    }
+  }
+
+  /**
+   * 侧栏：先列 Bot（每 Bot 一行：形象 + 名字 + `N/M 在跑` + 排队数 + 在跑摘要），
+   * 再列视图入口（概览 / 任务 / 群聊 / 设置）。一个 Bot 都没有 → 空态 + 新建。
+   */
+  const BotSidebar = function AgentTeamBotSidebar() {
+    const data = sourceOf()
+    const [language, setLanguage] = options.useState(() => languageOf(ctx.locale))
+    const [snapshot, setSnapshot] = options.useState(() => data.state())
+    const alive = options.useRef(null)
+
+    options.useEffect(() => {
+      alive.current = true
+      const unsubscribe = data.subscribe((next) => {
+        if (alive.current === true) setSnapshot(next)
+      })
+      void data.start()
+      return () => {
+        alive.current = false
+        unsubscribe()
+        void data.stop()
+      }
+    }, [])
+
+    options.useEffect(() => {
+      if (typeof ctx.locale?.subscribe !== 'function') return undefined
+      return ctx.locale.subscribe(() => {
+        if (alive.current === true) setLanguage(languageOf(ctx.locale))
+      })
+    }, [])
+
+    const t = options.useMemo(() => translator(normalizeLocale(language), LOCALES), [language])
+    const inputs = options.useMemo(
+      () => botInputsOf(snapshot.snap, { view: 'home', botId: null }),
+      [snapshot.snap],
+    )
+    const rows = options.useMemo(
+      () => inputs.bots.map((bot) => ({
+        bot,
+        // 侧栏行的**唯一**形象来源：`face()`。这里不拼任何首字母 / 不画任何圆。
+        face: face(bot, 'sm'),
+        readout: botHeader(bot),
+        summary: botProgressSummary(bot, { locale: language }),
+      })),
+      [inputs.bots, language],
+    )
+
+    const openBot = options.useCallback((botId) => {
+      // 点侧栏行 = 打开主面板。宿主的面板切换走 `layout.selectPanel`（与 `dsh-im` 同一写法）；
+      // 拿不到 `layout` 时**什么都不做**而不是抛 —— 侧栏不该因为宿主少了服务就整块挂掉。
+      void botId
+      try {
+        ctx.layout?.selectPanel?.(PANEL_ID)
+      } catch {
+        // 静默：这一步是"顺手切面板"，不是数据操作。
+      }
+    }, [])
+
+    if (rows.length === 0) {
+      return h('div', { className: 'at-botnav' }, [
+        h('p', { key: 'empty', className: 'at-sideempty' }, t('bots.empty')),
+      ])
+    }
+
+    return h('div', { className: 'at-botnav' }, [
+      h('p', { key: 'head', className: 'at-sidehead' }, t('bots.sidebar.title')),
+      ...rows.map((row) => h('button', {
+        key: String(row.bot?.id ?? row.readout.readoutText),
+        type: 'button',
+        className: 'at-botrow',
+        onClick: () => openBot(row.bot?.id),
+      }, [
+        row.face,
+        h('span', { key: 'txt', className: 'at-botname' }, [h('span', {}, String(row.bot?.name ?? ''))]),
+        h('span', { key: 'read', className: 'at-botsub' }, [
+          row.readout.readoutText,
+          row.readout.queued > 0 ? h('span', { key: 'q' }, t('bots.queued', { n: row.readout.queued })) : null,
+        ]),
+        row.summary.visible ? h('span', { key: 'sum', className: 'at-botsum' }, row.summary.text) : null,
+      ])),
+    ])
+  }
+
+  /**
+   * 主面板：一个 Bot 的头卡 + 它的多条任务（无依赖铺网格，有依赖保持列式 DAG）。
+   */
+  const BotPanel = function AgentTeamBotPanel() {
+    const data = sourceOf()
+    const [language, setLanguage] = options.useState(() => languageOf(ctx.locale))
+    const [snapshot, setSnapshot] = options.useState(() => data.state())
+    const [picked, setPicked] = options.useState(() => ({ botId: null, view: 'home', limitDraft: null }))
+    const alive = options.useRef(null)
+
+    options.useEffect(() => {
+      alive.current = true
+      const unsubscribe = data.subscribe((next) => {
+        if (alive.current === true) setSnapshot(next)
+      })
+      void data.start()
+      return () => {
+        alive.current = false
+        unsubscribe()
+        void data.stop()
+      }
+    }, [])
+
+    options.useEffect(() => {
+      if (typeof ctx.locale?.subscribe !== 'function') return undefined
+      return ctx.locale.subscribe(() => {
+        if (alive.current === true) setLanguage(languageOf(ctx.locale))
+      })
+    }, [])
+
+    const t = options.useMemo(() => translator(normalizeLocale(language), LOCALES), [language])
+    const inputs = options.useMemo(() => botInputsOf(snapshot.snap, picked), [snapshot.snap, picked])
+    // 选中的 Bot：点了用点的那一个，没点过用第一个（侧栏第一行与主面板一致）。
+    const selected = options.useMemo(
+      () => inputs.bots.find((bot) => bot?.id === inputs.botId) ?? inputs.bots[0] ?? null,
+      [inputs.bots, inputs.botId],
+    )
+    const tasks = options.useMemo(() => (Array.isArray(selected?.tasks) ? selected.tasks : []), [selected])
+    const layout = options.useMemo(() => taskLayout(tasks, { locale: language }), [tasks, language])
+    // 并发上限：草稿在本地，读不到草稿时才回落到快照里的值 —— 用户敲到一半的快照到达不会冲掉它。
+    const limitDraft = picked.limitDraft ?? (Number.isInteger(selected?.maxConcurrentTasks) ? selected.maxConcurrentTasks : inputs.limits.default)
+    const limit = options.useMemo(
+      () => concurrentLimitField(String(limitDraft), inputs.limits, { locale: language }),
+      [limitDraft, inputs.limits, language],
+    )
+    const header = options.useMemo(() => (selected === null ? null : botHeader(selected, { locale: language })), [selected, language])
+    const mention = options.useMemo(() => mentionPopup({ bots: inputs.bots, text: '@', locale: language }), [inputs.bots, language])
+
+    if (header === null) {
+      return h('section', { className: 'at-panel at-panel--bots' }, [
+        h('p', { key: 'empty', className: 'at-body' }, t('bots.empty')),
+      ])
+    }
+
+    return h('section', { className: 'at-panel at-panel--bots' }, [
+      // 头卡：face(lg) + 名字 + 角色 + 并发条（满额 warn 色 + 排队 N）。
+      h('div', { key: 'head', className: 'at-bothead' }, [
+        header.face,
+        h('div', { key: 'id' }, [
+          h('div', { className: 'at-bothtitle' }, [
+            h('span', {}, header.name),
+            header.isDefault ? h('span', { className: 'at-badge at-badge--biz' }, header.defaultLabel) : null,
+          ]),
+          h('div', { className: 'at-bothd' }, [header.role, header.persona].filter((part) => part !== '').join(' · ')),
+        ]),
+        h('div', { key: 'meter', className: 'at-meterbar' }, [
+          h('span', { className: 'at-meter' + (header.full ? ' at-meter--full' : '') }, [
+            h('i', { style: { width: `${header.percent}%` } }),
+          ]),
+          h('span', {}, header.readoutText),
+          header.queuedText === '' ? null : h('span', { className: 'at-badge at-badge--warn' }, header.queuedText),
+        ]),
+      ]),
+      // 这个 Bot 的任务：一个 Bot 多条并列（不是"一条会话"）。
+      h('div', { key: 'tasks', className: 'at-section' }, [
+        h('h3', { className: 'at-section-title' }, t('bots.tasks.title', { n: tasks.length })),
+        tasks.length === 0
+          ? h('p', { className: 'at-sideempty' }, t('bots.tasks.empty'))
+          : h('div', { className: layout.className }, layout.cells.map((cell) => h('div', {
+            key: cell.id,
+            className: 'at-taskcell',
+            'data-depth': String(cell.depth),
+          }, [
+            h('div', { className: 'at-taskhead' }, [
+              h('span', { className: 'at-badge at-badge--' + cell.tone }, cell.label),
+              h('span', { className: 'at-tasktitle' }, cell.subject === '' ? cell.id : cell.subject),
+            ]),
+            h('div', { className: 'at-taskmeta' }, [
+              cell.hasSession
+                ? h('code', {}, cell.sessionText)
+                : h('span', { className: 'at-nosession' }, cell.sessionText),
+              cell.blockedByText === '' ? null : h('span', {}, cell.blockedByText),
+            ]),
+          ]))),
+      ]),
+      // 并发上限：**标红 + 说清范围与实际值，绝不静默夹紧**（改的是草稿，不是快照）。
+      h('div', { key: 'limit', className: 'at-form' }, [
+        h('h3', { className: 'at-form-title' }, t('bots.limit.title')),
+        h('label', { className: limit.fieldClass }, [
+          h('span', { className: 'at-field-label' }, t('bots.limit.title')),
+          h('input', {
+            type: 'number',
+            min: String(inputs.limits.min),
+            max: String(inputs.limits.max),
+            value: limit.value,
+            onChange: (event) => setPicked((previous) => ({ ...previous, limitDraft: event.target.value })),
+          }),
+        ]),
+        h('p', { className: limit.bad ? 'at-field-error' : 'at-field-label' }, limit.hint),
+        // 确认按钮：**只有合法值才发**。超范围时前端不夹紧、也不偷偷改成合法值 ——
+        // 用户看到的是自己填的 99 + 一句"请填 1–16"，改对了再点。服务端那份校验是第二道闸。
+        h('div', { className: 'at-form-actions' }, [
+          h('button', {
+            type: 'button',
+            className: 'at-btn at-btn--sm',
+            disabled: limit.bad,
+            onClick: () => {
+              if (limit.bad) return
+              void (async () => {
+                const teamId = snapshot.teamId
+                const botId = typeof selected?.id === 'string' ? selected.id : ''
+                if (typeof teamId !== 'string' || teamId === '' || botId === '') return
+                const result = await data.client.call('save-bot', { teamId, botId, maxConcurrentTasks: limit.parsed })
+                if (result.ok !== true) {
+                  data.reportError?.(result.error)
+                  return
+                }
+                setPicked((previous) => ({ ...previous, limitDraft: null }))
+                await data.client.bump(teamId)
+              })()
+            },
+          }, t('form.submit')),
+        ]),
+      ]),
+      // @ 补全：候选带并发读数，底部固定一句"不 @ 时默认 Bot 回话"。
+      mention.open
+        ? h('div', { key: 'mention', className: 'at-mentionpop' }, [
+          ...mention.items.map((item) => h('button', {
+            key: item.id,
+            type: 'button',
+            onClick: () => setPicked((previous) => ({ ...previous, botId: item.id })),
+          }, [item.face, h('span', {}, item.name), h('span', { className: 'at-badge' }, item.badge)])),
+          h('p', { className: 'at-mentionhint' }, mention.hint),
+        ])
+        : null,
+    ])
+  }
+
   // ---- 幂等（见 `apply()` 的 JSDoc）---------------------------------------------------------
   // 守卫在这里**同步**置位：第二次 `apply()`（宿主对同一条 entry 反复 `create()`）应当在
   // 任何 effect 再跑一遍之前就拿到同一对组件，而不是再往 slot 表里声明一遍。
-  const components = { Panel, PanelIcon }
+  const components = { Panel, PanelIcon, BotPanel, BotSidebar }
   SLOT_OWNER.set(ctx, components)
   /**
    * 语言绑定：与 `vyra-agent-manager` 的 `t = ctx.locale.bind(NS)` 同一个写法。宿主按 ns 缓存
    * 同一个 `t`，而 `label` 在宿主解析时才调用它，所以语言一变侧栏标题就跟着变。
    */
   const t = ctx.locale.bind(NS)
+  /**
+   * 注册**一组** slot 组件。用哪一组由 `viewMode()` 决定：一次 `apply()` 只能注册一组，因为
+   * 侧栏行按 `id` 寻址、主面板按 `key` 寻址 —— 两组同名会在侧栏出现两行，且点哪个都开
+   * 同一个主面板（宿主 `AppFrame` 用 `entryKey === panelId` 找面板）。
+   *
+   * 缺省是 `classic`（fusion 的名册视角，`Panel` / `PanelIcon`）；`kind: 'bots'` 时换成
+   * "先列 Bot"那一组。`Panels` 走真机后再按快照里有没有 `bots` 字段自动切换 —— 那时只需要
+   * 把 `viewMode` 判据换成"快照带 bots"，两处组件都不用动。
+   */
+  const mode = viewMode(options)
+  const MainPanel = mode === 'bots' ? BotPanel : Panel
+  const SideIcon = mode === 'bots' ? BotSidebar : PanelIcon
   const declare = () => {
     ctx.slots.inject(SLOT_SIDEBAR, () => ctx.slots.register({
       name: SLOT_SIDEBAR,
@@ -856,13 +1182,13 @@ export function apply(ctx, options) {
       order: 6,
       // 函数，不是字符串：宿主 `resolveSlotLabel(…)` 每次都问一次，语言一变标题就变。
       label: () => t('app.title'),
-    }, PanelIcon))
+    }, SideIcon))
     // `key` 与侧栏的 `id` 同值（PANEL_KEY === PANEL_ID）：宿主点侧栏行时把 `activePanelId`
     // 设成 id，再用它当 `main` 的 entryKey 找面板。两者不同名 → 点了什么都出不来。
     ctx.slots.inject(SLOT_MAIN, () => ctx.slots.register({
       name: SLOT_MAIN,
       key: PANEL_KEY,
-    }, Panel))
+    }, MainPanel))
   }
 
   // 语义同 agent-manager 的 `ctx.effect(() => ctx.locale.register(...), …)`：声明生命周期里

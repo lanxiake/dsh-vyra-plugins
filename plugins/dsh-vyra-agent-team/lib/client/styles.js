@@ -1,4 +1,35 @@
 /**
+ * **本插件自己的**形象位尺寸表，单位 px（设计 §5B.1 的令牌表：xs 20 / sm 26 / md 40 /
+ * lg 64 / xl 96）。
+ *
+ * 为什么它不是一组自定义属性：`test/client-styles.test.mjs` 有一条纪律 —— 样式表里
+ * **每一个 `var()` 都必须指向宿主真有的 `--dsw-*` 令牌**（那边曾出现 120 处指向不存在令牌的
+ * `var()`，全部静默失效）。本插件自己定义的 `--at-*` 变量如果出现在 `var()` 里，就顶不上
+ * "这个令牌这台宿主真的有"。所以尺寸在**生成样式表时**由 {@link avatarRule} 展开成字面 px：
+ * `face()` 依旧只认尺寸**令牌名**（`xs|sm|md|lg|xl`），布局里依旧不出现"这个头像多少像素"，
+ * 唯一写数字的地方是这一张表。
+ *
+ * 将来想让用户改主题就换头像大小，把这张表换成 `.at-panel--bots{--at-avatar-*:…}` 声明即可，
+ * `face()` 与所有调用处都不用动。
+ *
+ * @type {Readonly<Record<'xs'|'sm'|'md'|'lg'|'xl', number>>}
+ */
+export const AVATAR_TOKENS = Object.freeze({ xs: 20, sm: 26, md: 40, lg: 64, xl: 96 })
+
+/**
+ * 生成某个尺寸的 `.at-face--<size>` 规则（宽高 + 按直径推的字号）。
+ *
+ * @param {'xs'|'sm'|'md'|'lg'|'xl'} size
+ * @returns {string}
+ */
+function avatarRule(size) {
+  const px = AVATAR_TOKENS[size]
+  // 字号 ≈ 直径的 42%：首字母在圆里居中又不顶边（20px 头像 → 8px 字，96px → 40px 字）。
+  const font = Math.round(px * 0.42)
+  return `.at-face--${size}{width:${px}px;height:${px}px;font-size:${font}px}`
+}
+
+/**
  * 面板样式：**必须**随 bundle 注入，并由宿主的 `claimStyles()` 认领。
  *
  * ## 为什么这个文件必须存在（task 28）
@@ -146,9 +177,105 @@ export const CSS = [
   '.at-chip{display:inline-flex;align-items:center;gap:4px;padding:1px 6px;border-radius:var(--dsw-radius-sm);border:1px solid var(--dsw-alias-border-l2);font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary);cursor:pointer}',
   '.at-chip input{accent-color:var(--dsw-alias-state-business-primary);margin:0}',
   '.at-chip--on{border-color:var(--dsw-alias-state-business-primary);color:var(--dsw-alias-label-primary)}',
+  // ============================================================================
+  // "先列 Bot"这一版（`lib/client/bot-first.js`）—— M5 / 设计 §5A、§5B
+  // ============================================================================
+  // ---- 形象位：唯一的渲染入口（`face()`）。尺寸由 `avatarRule()` 从 AVATAR_TOKENS 生成 ----
+  // 换数字人/宠物时只改 AVATAR_TOKENS 与 `.at-face--frames`，`face()` 与所有调用处都不用动。
+  '.at-panel--bots{display:flex;flex-direction:column;gap:10px;height:100%;min-height:0;padding:12px 16px;box-sizing:border-box;overflow:hidden;color:var(--dsw-alias-label-primary)}',
+  '.at-panel--bots .at-bots{display:flex;flex-direction:column;gap:12px;flex:1;min-height:0;overflow:auto}',
+  // 底色由 `face()` 按 `hueOf(bot.id)` 算成内联 `background`，这里只给缺省兜底。
+  '.at-face{flex:none;display:inline-grid;place-items:center;border-radius:50%;overflow:hidden;',
+  '  font-weight:700;color:#fff;background:var(--dsw-alias-state-business-primary);',
+  '  outline:2px solid transparent;outline-offset:2px}',
+  avatarRule('xs'),
+  avatarRule('sm'),
+  avatarRule('md'),
+  avatarRule('lg'),
+  avatarRule('xl'),
+  // 媒体（图片 / 立绘）铺满圆框。
+  '.at-face-media{width:100%;height:100%;object-fit:cover;display:block}',
+  '.at-face-initial{line-height:1}',
+  // 状态环：四种状态的判据全部来自已有数据（`faceStateOf`），不是新字段。用 `outline` 而不是
+  // 伪元素绝对定位 —— 槽位父级是 static，`position:absolute` 在本文件里是明文禁止的（用例 §2）。
+  '.at-face--working{outline-color:var(--dsw-alias-state-business-primary);animation:at-breathe 2s ease-in-out infinite}',
+  '.at-face--queued{outline:2px dashed var(--dsw-alias-state-warn-primary);outline-offset:2px}',
+  '.at-face--error{outline-color:var(--dsw-alias-state-error-primary)}',
+  '.at-face--speaking{outline-color:var(--dsw-alias-state-success-primary)}',
+  // 2D 立绘 + 状态帧：帧地址由 `face()` 内联成 `background-image`，这里只放共用的贴合方式。
+  '.at-face--frames{background-size:cover;background-position:center top;color:transparent}',
+  '@keyframes at-breathe{0%,100%{opacity:1}50%{opacity:.62}}',
+
+  // ---- Bot 行（侧栏 / @ 补全共用）：形象 | 名字 + 读数 | 徽标 ------------------------------
+  '.at-botnav{display:flex;flex-direction:column;gap:2px;flex:none}',
+  '.at-botrow{display:grid;grid-template-columns:26px minmax(0,1fr) auto;gap:9px;align-items:center;',
+  '  padding:7px 8px;border:1px solid transparent;border-radius:var(--dsw-radius-md);background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}',
+  '.at-botrow:hover{background:var(--dsw-alias-bg-layer-2)}',
+  '.at-botrow--on{background:var(--dsw-alias-bg-layer-2);border-color:var(--dsw-alias-border-l1)}',
+  '.at-botname{display:flex;align-items:center;gap:6px;min-width:0;font-weight:600;font-size:var(--dsw-font-s-14)}',
+  '.at-botname span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+  '.at-botsub{display:flex;align-items:center;gap:6px;font-size:11px;line-height:1.5;color:var(--dsw-alias-label-tertiary)}',
+  '.at-botsum{font-size:11px;line-height:1.5;color:var(--dsw-alias-label-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+  '.at-dot{width:7px;height:7px;border-radius:50%;display:inline-block;flex:none;background:var(--dsw-alias-state-idle-primary)}',
+  '.at-dot--working{background:var(--dsw-alias-state-business-primary)}',
+  '.at-dot--queued{background:var(--dsw-alias-state-warn-primary)}',
+  '.at-dot--error{background:var(--dsw-alias-state-error-primary)}',
+  '.at-badge--warn{color:var(--dsw-alias-state-warn-primary);border-color:var(--dsw-alias-state-warn-primary)}',
+  '.at-badge--cancelled{color:var(--dsw-alias-state-idle-primary);border-color:var(--dsw-alias-border-l1)}',
+  '.at-badge--biz{color:var(--dsw-alias-state-business-primary);border-color:var(--dsw-alias-state-business-primary)}',
+  '.at-sidehead{display:flex;align-items:center;gap:8px;margin:0;padding:2px 4px;font-size:11px;letter-spacing:.04em;',
+  '  text-transform:uppercase;color:var(--dsw-alias-label-tertiary);font-weight:600}',
+  '.at-sidehead .at-btn{margin-left:auto}',
+  '.at-sideempty{padding:10px 8px;font-size:12px;line-height:1.6;color:var(--dsw-alias-label-tertiary)}',
+  '.at-viewe{display:flex;flex-direction:column;gap:2px;flex:none}',
+  '.at-viewrow{display:flex;align-items:center;gap:9px;padding:6px 8px;border:1px solid transparent;border-radius:var(--dsw-radius-sm);',
+  '  background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:13px;text-align:left;cursor:pointer}',
+  '.at-viewrow:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}',
+  '.at-viewrow--on{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font-weight:600}',
+
+  // ---- Bot 头卡：形象 | 名字 + 角色 + 人设 | 并发条 --------------------------------------
+  '.at-bothead{display:grid;grid-template-columns:64px minmax(0,1fr) auto;gap:14px;align-items:center;padding:14px;',
+  '  border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-2)}',
+  '.at-bothtitle{display:flex;align-items:center;gap:8px;min-width:0;font-size:16px;font-weight:650}',
+  '.at-bothd{font-size:12px;line-height:1.6;color:var(--dsw-alias-label-secondary);margin-top:2px;overflow-wrap:anywhere}',
+  '.at-meterbar{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--dsw-alias-label-secondary);white-space:nowrap}',
+  '.at-meter{width:74px;height:6px;border-radius:4px;background:var(--dsw-alias-bg-layer-1);overflow:hidden}',
+  '.at-meter i{display:block;height:100%;background:var(--dsw-alias-state-business-primary)}',
+  '.at-meter--full i{background:var(--dsw-alias-state-warn-primary)}',
+  '.at-botim{font-size:11px;line-height:1.5;color:var(--dsw-alias-label-tertiary);text-align:right;margin-top:4px}',
+
+  // ---- 任务：无依赖铺满宽度的网格；有依赖保持列式 DAG ------------------------------------
+  '.at-taskgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:8px}',
+  '.at-taskdag{display:flex;flex-direction:column;gap:6px}',
+  '.at-taskcell{display:flex;flex-direction:column;gap:4px;min-width:0;padding:8px 10px;',
+  '  border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-1)}',
+  '.at-taskdag .at-taskcell{border-style:dashed}',
+  '.at-taskhead{display:flex;align-items:center;gap:8px;min-width:0}',
+  '.at-taskhead .at-tasktitle{flex:1;min-width:0;font-weight:600;font-size:12.5px;line-height:1.5;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+  '.at-taskmeta{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:11px;line-height:1.5;color:var(--dsw-alias-label-tertiary)}',
+  '.at-taskmeta code{font-size:10px}',
+  '.at-taskmeta .at-nosession{color:var(--dsw-alias-state-warn-primary)}',
+
+  // ---- @ 补全：文档流内展开在输入框上方的一列候选 + 底部固定提示 -------------------------
+  // 不做浮层：槽位父级是 static，`position:absolute/fixed` 在本文件里是明文禁止的（用例 §2）。
+  // 把它放在输入框**上方**、限高 + 滚动，视觉上是"浮出"，但一点定位都不需要。
+  '.at-composer{flex:none;display:flex;flex-direction:column;gap:6px}',
+  '.at-mentionpop{order:-1;display:flex;flex-direction:column;max-height:200px;overflow-y:auto;overflow-x:hidden;',
+  '  border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-1)}',
+  '.at-mentionpop button{display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:8px;align-items:center;',
+  '  width:100%;padding:7px 10px;border:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}',
+  '.at-mentionpop button:hover{background:var(--dsw-alias-bg-layer-2)}',
+  '.at-mentionhint{padding:6px 10px;font-size:10px;line-height:1.5;color:var(--dsw-alias-label-tertiary);border-top:1px solid var(--dsw-alias-border-l1)}',
+
+  // ---- 降低动效：系统的 `prefers-reduced-motion` 一开，形象位与圆点都不动 ----------------
+  // 这是 `face()` 第三条硬约束的落点：`face()` 只挂类名、不写动画，动画全部集中在这里。
+  '@media (prefers-reduced-motion:reduce){',
+  '  .at-face,.at-face--working,.at-dot{animation:none!important;transition:none!important}',
+  '}',
   // ---- 小屏：窄于 720px 时网格折成单列、标题不再强制一行 ---------------------------------
   // 用容器宽度语义的媒体查询在宿主里最稳（槽位宽度≈视口宽度减去侧栏）。
   '@media (max-width:720px){.at-agents{grid-template-columns:1fr}.at-task{flex-wrap:wrap}.at-task-subject{white-space:normal;flex:1 1 100%}}',
+  '@media (max-width:720px){.at-bothead{grid-template-columns:40px minmax(0,1fr)}.at-taskgrid{grid-template-columns:1fr}}',
 ].join('\n')
 
 /** `<style>` 元素上的 id（方便人肉排查；**不**是 `data-plugin`，那个由宿主写）。 */

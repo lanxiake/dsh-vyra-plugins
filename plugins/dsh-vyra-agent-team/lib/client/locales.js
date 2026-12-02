@@ -112,6 +112,38 @@ export const zh = Object.freeze({
 
   'tier.hot': '有活在做：每秒刷新',
   'tier.probe': '全员静止：每 5 秒刷新',
+
+  // ── "先列 Bot"这一版界面（`lib/client/bot-first.js`）──────────────────────────
+  // 这些键与上面那批**同表**：`panel.js` 的 `LOCALE_KEYS` 只列它自己用到的，本组由
+  // `bot-first.js` 的 `BOT_FIRST_LOCALE_KEYS` 列清楚，两条用例各自逐键核对 zh/en。
+  'bots.sidebar.title': '我的 Bot',
+  'bots.add': '新建 Bot',
+  'bots.empty': '还没有 Bot，点 + 新建',
+  'bots.readout': '{n}/{m} 在跑',
+  'bots.queued': '排队 {n}',
+  'bots.full': '满',
+  'bots.default': '默认',
+  'bots.summary.running': '在跑 {n} 条：{names}',
+  'bots.summary.queued': '排队 {n} 条',
+  'bots.summary.sep': '、',
+  'bots.summary.ellipsis': '…',
+  'bots.view.home': '概览',
+  'bots.view.tasks': '任务',
+  'bots.view.chat': '群聊',
+  'bots.view.settings': '设置',
+  'bots.imBound': '已绑定 {channel}',
+  'bots.imNone': '未绑定 IM',
+  'bots.tasks.title': '这个 Bot 的任务（{n}）',
+  'bots.tasks.empty': '这个 Bot 还没有任何任务。',
+  'bots.task.session': '会话 {id}',
+  'bots.task.noSession': '尚未分配会话',
+  'bots.task.blockedBy': '等 {ids} 完成',
+  'bots.home.note': '你看的是「{name}」这个 Bot，不是某一条会话：它同时跑的多条任务各有一条会话，上下文互不可见。',
+  'bots.limit.title': '并发任务上限',
+  'bots.limit.hint': '同时最多跑几个任务（{min}–{max}）。超出的会排队，在任务列表里看得见。',
+  'bots.limit.bad': '请填 {min}–{max} 之间的整数（现在是 {value}）。超出上限的任务会排队，不需要填很大的数。',
+  'bots.limit.empty': '空',
+  'bots.mention.hint': '不 @ 任何人时，由默认 Bot 回话',
 })
 
 /** 英文文案（键集与中文严格一致）。 */
@@ -204,6 +236,36 @@ export const en = Object.freeze({
 
   'tier.hot': 'Work in flight: refreshing every second',
   'tier.probe': 'Everything still: refreshing every 5 s',
+
+  // "Bot first" panel (`lib/client/bot-first.js`) — same table, keys mirror the zh block above.
+  'bots.sidebar.title': 'My bots',
+  'bots.add': 'New bot',
+  'bots.empty': 'No bots yet. Click + to create one.',
+  'bots.readout': '{n}/{m} running',
+  'bots.queued': '{n} queued',
+  'bots.full': 'full',
+  'bots.default': 'default',
+  'bots.summary.running': '{n} running: {names}',
+  'bots.summary.queued': '{n} queued',
+  'bots.summary.sep': ', ',
+  'bots.summary.ellipsis': '…',
+  'bots.view.home': 'Overview',
+  'bots.view.tasks': 'Tasks',
+  'bots.view.chat': 'Group chat',
+  'bots.view.settings': 'Settings',
+  'bots.imBound': 'bound to {channel}',
+  'bots.imNone': 'no IM binding',
+  'bots.tasks.title': "This bot's tasks ({n})",
+  'bots.tasks.empty': 'This bot has no tasks yet.',
+  'bots.task.session': 'session {id}',
+  'bots.task.noSession': 'no session yet (queued)',
+  'bots.task.blockedBy': 'waiting for {ids}',
+  'bots.home.note': 'You are looking at the bot "{name}", not at one conversation: its parallel tasks each have their own session and cannot see each other.',
+  'bots.limit.title': 'Concurrent task limit',
+  'bots.limit.hint': 'How many tasks may run at once ({min}–{max}). The rest queue up and show in the task list.',
+  'bots.limit.bad': 'Enter a whole number between {min} and {max} (yours is {value}). Extra tasks queue up, so there is no need for a big number.',
+  'bots.limit.empty': 'empty',
+  'bots.mention.hint': 'Without an @, the default bot answers',
 })
 
 /** 所有语言表。 */

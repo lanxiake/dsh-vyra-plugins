@@ -432,6 +432,50 @@ function messageOf(value) {
  * @param {object} rt - 运行时。
  * @returns {unknown} `agents` 服务，或 `undefined`。
  */
+/**
+ * 快照里的 `bots` 段。
+ *
+ * **为什么按 name 对齐而不是按 id**：`bots/<botId>` 与 `teams/*.json` 的 `agents[a_xxx]`
+ * 是两套 id（迁移时 `a_x → b_x`，但没有硬性保证）。面板要显示"这个 Bot 现在忙不忙"，
+ * 而忙闲读数在 `members` 上（它按 `agents` 算）。用 **名字** 对齐是唯一在迁移前后都成立
+ * 的判据；对不上就让读数为 0，不猜。
+ *
+ * 读不到 Bot 列表时回 `[]`：那是"还没有 Bot"，面板显示空态，不是错误。
+ *
+ * @param {object} rt
+ * @param {object[]} members - 已算好的成员列表（含 `busyCount` / `queuedCount` / `maxConcurrentTasks`）
+ * @returns {object[]}
+ */
+function botsOf(rt, members) {
+  // 优先用**同步**的那条（`rt.botsSnapshot`）：快照是 1 Hz 轮询的热路径，不能为它 await 一次目录读。
+  const read = typeof rt?.botsSnapshot === 'function' ? rt.botsSnapshot : rt?.listBots
+  if (typeof read !== 'function') return []
+  let listed
+  try {
+    listed = read.call(rt)
+  } catch {
+    return []
+  }
+  // `rt.listBots` 在装配层是 async；同步拿到 Promise 时这一轮就不带 bots（下一轮再说）。
+  if (listed !== null && typeof listed?.then === 'function') return []
+  const bots = Array.isArray(listed?.bots) ? listed.bots : []
+  return bots.map((bot) => {
+    const member = members.find((item) => item.name === bot.name)
+    return {
+      id: bot.id,
+      name: bot.name,
+      role: typeof bot.role === 'string' ? bot.role : '',
+      persona: typeof bot.persona === 'string' ? bot.persona : '',
+      isDefault: bot.isDefault === true,
+      maxConcurrentTasks: maxConcurrentTasksOf(bot),
+      busyCount: member?.busyCount ?? 0,
+      queuedCount: member?.queuedCount ?? 0,
+      activity: member?.activity ?? ACTIVITY.UNKNOWN,
+      face: bot.face ?? { kind: 'initial' },
+    }
+  })
+}
+
 function liveServiceOf(rt) {
   if (!isRecord(rt) || typeof rt.get !== 'function') return undefined
   try {
@@ -1086,6 +1130,15 @@ async function runSnapshot(rt, teamId) {
 
   return {
     schemaVersion: SNAPSHOT_SCHEMA,
+    /**
+     * ★ M5：Bot 列表（"先列 Bot"那一侧的全部数据）。
+     *
+     * 从 `rt.listBots()` 读，读不到就 `[]` —— 空数组是"还没有 Bot"，不是错误：
+     * 迁移完成后 `bots/` 一定有东西；迁移之前它为空，面板应显示空态而不是报错。
+     *
+     * 每个 Bot 带上它的并发读数（由 name 对齐到 `members` 里的同一个人）。
+     */
+    bots: botsOf(rt, members),
     team: {
       id: typeof team.id === 'string' ? team.id : '',
       name: typeof team.name === 'string' ? team.name : '',

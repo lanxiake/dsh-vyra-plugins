@@ -768,6 +768,14 @@ export function apply(ctx, config = {}) {
         return { bots: [], skipped: [] }
       }
     },
+    /**
+     * ★ M5：**同步**版 Bot 列表，给快照用。
+     *
+     * 快照是 1 Hz 轮询的热路径，不能为它加一次 `await` 读目录；这里读的是
+     * {@link rebuildSessionIndex} 最近一次建索引时已经读进来的那份（`sessionIndexBots`）。
+     * 代价是慢一拍（最多一个索引寿命），换来的是轮询里零额外 IO。
+     */
+    botsSnapshot: () => ({ bots: sessionIndexBots }),
     readBot: (botId) => readBot(root, botId),
     writeBot: async (botId, bot) => {
       const result = await writeBot(root, botId, bot)

@@ -140,6 +140,12 @@ export const CLIENT_OPS = Object.freeze([
   'create-task',
   'cancel-task',
   'send-user-message',
+  // Bot 的增删改（M2 之后宿主 `web-routes.js` 的 op 表里已经有了）。客户端这份副本必须跟上：
+  // 「先列 Bot」的侧栏要新建 Bot、设置抽屉要把 `maxConcurrentTasks` 存回去，两者都走这三个 op。
+  // `test/client-data.test.mjs` 的那条"没漂移"用例就是让两边对齐的唯一闸门。
+  'create-bot',
+  'save-bot',
+  'delete-bot',
 ])
 
 /** 需要幂等键的 op（只有群发言）。 */
