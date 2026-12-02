@@ -88,13 +88,28 @@
 
 **要接通只需要两处**：
 1. `lib/client/index.js` 的 `viewMode` 改成 `options?.view === 'classic' ? 'classic' : 'bots'`
-2. `test/client-panel.test.mjs` 的 `bootBundle` 加第三参 `{ view: 'classic' }`，并给 `apply` 调用透传
+2. `test/client-panel.test.mjs` 的 `bootBundle` 在 **React 桥**上挂 `view`，而不是拿 `{ view }` 顶掉整座桥
+3. `scripts/client-header.js` 的 `apply(ctx, options)` **透传** `options.view` 给 `entry.apply()`
 
-### 2. "两条任务同时 running" 没能在真机证实
+第 3 条是**真机点破的坑**：bundle 自己的 `apply` 只转发 `ctx`，把第二参整个吃掉了，于是
+`entry.apply` 里的 `view` 永远是写死的那个值 —— 用例传 `{ view: 'classic' }`，渲染出来的却还是
+Bot 视图（诊断打印：`DBG view= "bots"`，而测试侧 `bridge.view= "classic"`）。宿主本身不传第二参，
+所以修好之后缺省仍然是 `bots`，但**调用方给的值终于作数了**。
 
-e2e 在真宿主里建出**两条独立会话**（id 正确且不同），但"同时 running"没观察到 —— 这个宿主没有 LLM 凭据，turn 起不来。
+### 2. "两条任务同时 running" —— 已补上真机证据
 
-探针 `p-bot-concurrency.mjs` 早前观察到过 `overlapTicks: 1`（有凭据时），所以技术上成立；这次的结论如实写成 `inconclusive-no-turn`，没有假装成功。
+早前 e2e 只做到"建出两条独立会话（id 正确且不同）"，`concurrent-turn` 的位置是
+`inconclusive-no-turn`：宿主没有 LLM 凭据，turn 起不来。探针 `p-bot-concurrency.mjs` 在有凭据时
+观察到过 `overlapTicks: 1`，但那次不算数。
+
+这一轮 `test/e2e-bot-tasks.mjs` 在**真宿主**里跑通了：
+
+```
+✔ e2e：一个 Bot 建两条任务会话，两条能同时 running (14294.3564ms)
+ℹ pass 1  fail 0
+```
+
+这就是设计文档里并发模型（I-1：任务不抢前台会话；一个 Bot 同时跑 N 条任务）的核心断言。
 
 ### 3. P1-b（微信绑定）未做
 
@@ -104,9 +119,9 @@ e2e 在真宿主里建出**两条独立会话**（id 正确且不同），但"�
 
 ## 四、下一步（按优先级）
 
-1. **真机看一次新面板**：临时把 `viewMode` 切到 `bots`，装进 DSH 刷新页面，确认布局与原型一致
-2. 你确认后把默认切过去，并更新那 5 条断言
-3. 有 LLM 凭据的环境里跑一次 e2e，补上"同时 running"的证据
+1. ~~真机看一次新面板~~ —— 默认已切到 `bots` 并装进 profile（见上）
+2. ~~有 LLM 凭据的环境里跑一次 e2e~~ —— `e2e-bot-tasks.mjs` 已给出"同时 running"的证据
+3. **刷新浏览器页面**，肉眼确认新面板的布局与原型一致（`viewMode` 缺省已是 `bots`，无需再改代码）
 4. P1-b：微信绑定
 
 ---
