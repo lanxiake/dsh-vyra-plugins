@@ -32,11 +32,29 @@ export const PAGES = [
   { id: 'contacts', zone: 'top', order: 50, label: '通讯录' },
   { id: 'resources', zone: 'top', order: 60, label: '资源浏览' },
   { id: 'analytics', zone: 'bottom', order: 10, label: '聊天分析' },
-  { id: 'annual-report', zone: 'bottom', order: 20, label: '年度报告' },
-  { id: 'footprint', zone: 'bottom', order: 30, label: '我的足迹' },
+  // 「年度报告」与「我的足迹」按用户要求（2026-12-02）**从导航里隐藏**。
+  //
+  // `hidden: true` 而不是删掉这一条，因为：
+  //   - 页面代码、路由、测试都还在（删了它们会变成"孤儿"）；
+  //   - `isPageId()` 仍然认这两个 id，深链（`#/footprint`）还能打开；
+  //   - 想恢复只改这一个标记，不用把整条加回来。
+  //
+  // 导航只画 `!hidden` 的（见 `visiblePages()`）。
+  { id: 'annual-report', zone: 'bottom', order: 20, label: '年度报告', hidden: true },
+  { id: 'footprint', zone: 'bottom', order: 30, label: '我的足迹', hidden: true },
   { id: 'export', zone: 'bottom', order: 40, label: '导出' },
   { id: 'backup', zone: 'bottom', order: 50, label: '数据库备份' },
 ]
+
+/**
+ * 导航里要画出来的页面（过滤掉 `hidden`）。
+ *
+ * 顶栏/底栏、方向键、`ui.get` 的缺省页都应该走这个，不能直接用 `PAGES`——
+ * 否则隐藏的页面还会占一个位置（方向键会停在一个看不见的项上）。
+ */
+export function visiblePages() {
+  return PAGES.filter((page) => page.hidden !== true)
+}
 
 /** 缺省页：`PAGES` 里排在最前的顶页面（当前是聊天）。 */
 export const DEFAULT_PAGE = [...PAGES]

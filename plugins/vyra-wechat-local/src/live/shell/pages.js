@@ -53,20 +53,37 @@ function placeholderFor(id, label) {
   return placeholders.get(id)
 }
 
+/**
+ * 全部页面（**含** `hidden: true` 的）。
+ *
+ * 用户 2026-12-02 要求把「年度报告」「我的足迹」从导航里隐藏。
+ * 隐藏只影响**导航**，不影响路由：`BY_ID` 用它建，所以 `#/footprint` 这类深链
+ * 仍然能打开那一页——页面代码、测试都还在，只是不再出现在菜单上。
+ *
+ * 导航请用 `NAV_PAGES` / `pagesOf()`，它们已经过滤掉了隐藏项。
+ */
 export const PAGES = [
   ...pageDefs('top'),
   ...pageDefs('bottom'),
 ].map((page) => ({ ...page, Component: lazyPage(page.id, page.label) }))
 
 /**
- * 某一栏的页面（已按 `order` 排好）：`PAGES` 本来就是「顶在前、各自按 order」，再滤一次即可。
- * `'all'` = 不分栏、一把列出全部 11 项（调试 / 测试用）。
+ * 导航里要画的页面（`hidden` 的不要）。
+ *
+ * 与 `PAGES` 分开的理由：`pagesOf('all')` 若直接给 `PAGES`，隐藏页仍会占一个位置，
+ * 方向键会停在一个看不见的项上。
+ */
+export const NAV_PAGES = PAGES.filter((page) => page.hidden !== true)
+
+/**
+ * 某一栏的页面（已按 `order` 排好）：`NAV_PAGES` 本来就是「顶在前、各自按 order」。
+ * `'all'` = 不分栏、一把列出全部**可见**项。
  *
  * 顶栏与底栏**共用这一份**：两栏各写一套过滤，就是「顶栏 5 项、底栏 6 项」这类错位的来源。
  * `nav.js` 从这里转发出去，面板与测试照旧 `import { pagesOf } from './nav.js'`。
  */
 export function pagesOf(zone) {
-  return zone === 'all' ? PAGES : PAGES.filter((page) => page.zone === zone)
+  return zone === 'all' ? NAV_PAGES : NAV_PAGES.filter((page) => page.zone === zone)
 }
 
 const BY_ID = new Map(PAGES.map((page) => [page.id, page]))

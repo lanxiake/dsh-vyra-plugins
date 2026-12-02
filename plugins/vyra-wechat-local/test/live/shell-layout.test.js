@@ -96,10 +96,19 @@ test('顶栏：左「收起 DSH 侧栏」、中 11 项（看微信 6 + 算数据
   }
   assert.equal(byClass(top, 'wl-bar-split').length, 1, '两组之间有一道分隔线')
 
+  // 2026-12-02：用户要求把「年度报告」「我的足迹」从导航里隐藏，所以是 **9 项**，
+  // 不是 11 项。它们仍在 `PAGES` 里（标了 `hidden: true`），深链还能打开，
+  // 只是不出现在顶栏——`NAV_PAGES` / `pagesOf()` 负责过滤。
   assert.deepEqual(
     byClass(top, 'wl-nav-item').map((node) => node.props['data-page']),
-    ['chat', 'profile', 'ai', 'sns', 'contacts', 'resources', 'analytics', 'annual-report', 'footprint', 'export', 'backup'],
-    '顶栏一行 11 项：看微信 6 项 + 算数据 5 项',
+    ['chat', 'profile', 'ai', 'sns', 'contacts', 'resources', 'analytics', 'export', 'backup'],
+    '顶栏一行 9 项（看微信 6 + 算数据 3）：年度报告与我的足迹已按用户要求隐藏',
+  )
+  // 隐藏项**不许**出现在导航里，但**必须**仍能按 id 打开（路由不跟着消失）。
+  assert.equal(
+    byClass(top, 'wl-nav-item').some((node) => ['annual-report', 'footprint'].includes(node.props['data-page'])),
+    false,
+    '年度报告 / 我的足迹 不该出现在导航里',
   )
   // 第 3 条：**聊天排第一**（默认进入聊天），画像排第二。
   assert.match(textOf(tablists[0]), /聊天[\s\S]*用户画像[\s\S]*AI Agent[\s\S]*朋友圈[\s\S]*通讯录[\s\S]*资源浏览/u, '聊天在前、画像在后')

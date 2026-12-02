@@ -171,10 +171,12 @@ test('外壳：11 项导航同一行、无底栏、按 ui.get 停在那一页', 
     assert.equal(app.loops.length, 0, `不许出现无限重渲染（会卡死整页）：\n${app.loops[0] ?? ''}`)
     assert.equal(view.hasRoot, true, '要渲染出 .wl-root')
     assert.equal(view.hasBottomBar, false, '底栏已并进顶栏，不该再有 .wl-bar-bottom')
+    // 2026-12-02：用户要求隐藏「年度报告」「我的足迹」，导航是 9 项。
+    // （它们仍在 `PAGES` 里标 `hidden: true`，`pageById` 照旧认，只是不上导航。）
     assert.deepEqual(
       view.tabs,
-      ['chat', 'profile', 'ai', 'sns', 'contacts', 'resources', 'analytics', 'annual-report', 'footprint', 'export', 'backup'],
-      '同一行 11 项，聊天在前',
+      ['chat', 'profile', 'ai', 'sns', 'contacts', 'resources', 'analytics', 'export', 'backup'],
+      '同一行 9 项，聊天在前（年度报告 / 我的足迹 已隐藏）',
     )
     assert.equal(view.label, '朋友圈', 'ui.get 说停在朋友圈，就应该停在朋友圈')
     assert.deepEqual(view.current, ['sns'], '当前项要标出来')

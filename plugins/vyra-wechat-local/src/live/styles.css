@@ -13975,22 +13975,50 @@ video.wl-viewer-media {
   --wl-chart-grid: color-mix(in srgb, var(--dsw-alias-label-primary) 8%, transparent);
 }
 
-/* ── 折线图的面积：主色 10%（WeFlow 的 areaStyle: primaryLight）────── */
-.wl-analytics-block .wl-chart-area {
+/* ── 折线图的面积：主色 10%（WeFlow 的 areaStyle: primaryLight）──────
+ *
+ * 与柱子同一条纪律：**选择器不带祖先**。折线/面积/圆点都可能画在任何容器里，
+ * 带祖先就会漏掉一部分，漏掉的部分回落到 SVG 默认黑。 */
+.wl-chart-area {
   fill: var(--wl-chart-primary-light);
   opacity: 1;
+  stroke: none;
 }
 
 /* ── 折线：主色实线、2px（WeFlow 的 lineStyle: { width: 2 }）───────── */
-.wl-analytics-block .wl-chart-line-path {
+.wl-chart-line-path {
+  fill: none;
   stroke: var(--wl-chart-primary);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+/* 单点数据时画的那个圆：主色实心。 */
+.wl-chart-dot {
+  fill: var(--wl-chart-primary);
+  stroke: var(--dsw-alias-bg-base);
   stroke-width: 2;
 }
 
-/* ── 柱子：主色、顶上 4px 圆角（WeFlow 的 borderRadius: [4,4,0,0]）─── */
-.wl-analytics-block .wl-chart-bar-rect {
+/* ── 柱子：主色、顶上 4px 圆角（WeFlow 的 borderRadius: [4,4,0,0]）───
+ *
+ * ⚠️ 选择器**不能带 `.wl-analytics-block` 祖先**。
+ * `charts.js` 的 `BarChart` 画出的是裸 `<rect class="wl-chart-bar-rect">`，
+ * 它不一定在 `.wl-analytics-block` 里面（年报页、群聊面板里也有图）。
+ * 我第一版写成 `.wl-analytics-block .wl-chart-bar-rect`，于是别处的柱子
+ * 拿不到 fill，回落到 SVG 默认的 **黑色**——用户截图里"图表背景是黑的"就是这个。
+ *
+ * 现在按类名直接给，任何容器里的柱子都吃得到。 */
+.wl-chart-bar-rect {
   fill: var(--wl-chart-primary);
   opacity: 1;
+}
+
+/* 悬停那根（WeFlow 有 emphasis 态）：同色，稍微深一点。 */
+.wl-chart-bar-rect:hover,
+.wl-chart-bar-rect[data-latest='true'] {
+  fill: color-mix(in srgb, var(--wl-chart-primary) 82%, var(--dsw-alias-label-primary));
 }
 
 /* ── 坐标轴文字：中间档文字色（WeFlow 的 mutedText）────────────────── */
@@ -14033,4 +14061,254 @@ video.wl-viewer-media {
  * 换成六色反而让人以为每一行是不同类别。 */
 .wl-analytics-rank-fill {
   background: var(--wl-chart-primary);
+}
+/* ═══════════════════════════════════════════════════════════════════════════
+ * 导出页 —— 按用户截图（2026-12-02）重做
+ *
+ * 截图里的结构（从上到下）：
+ *
+ *   ① 顶部提示条   琥珀色底、圆角 10、两行（标题加粗 + 说明），占满整宽
+ *   ② 工具栏       一行：`导出路径 | 输入框 | 📁 | 目录结构 [A][B][C]` ……右侧`全局配置`
+ *   ③ 页签行       私聊 / 群聊 / 公众号 / 曾经的好友  ……右侧 搜索框 + 刷新
+ *   ④ 表格         表头（勾选 / 会话·联系人 / 总消息数↓ / 最新消息时间 / 表情包 / 语音 /
+ *                  图片 / 视频 / 文件 / 操作），每行 68px 左右
+ *
+ * ## 之前差在哪
+ *
+ * 1. 提示条是**普通状态条**（一行、灰色）。截图里是 76px 高的琥珀色大条、两行文字。
+ * 2. 页签是**胶囊分组**。截图里是**下划线式页签**（选中项文字变深 + 底部短横线）。
+ * 3. 表格行**没有列**——只有"会话/消息数/时间/导出"。截图有 5 个媒体计数列。
+ * 4. 表头**没有排序箭头**、没有勾选框。
+ *
+ * ⚠️ 第 3 条是**结构差异**（页面里就没有那些列），不是样式能补的。
+ * 这一版先把 ①②③④ 里**样式能做**的部分对齐；媒体计数列需要后端按类型给数，
+ * 单独一轮做（见提交说明里的"未做"清单）。
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ── ② 工具栏：一行排开，右侧按钮靠右 ─────────────────────────────── */
+.wl-xp-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 12px;
+  background: var(--dsw-alias-bg-base);
+}
+
+/* "导出路径" 那个小标签：次要色、不加粗。 */
+.wl-xp-bar > span:first-child {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+}
+
+/* 路径输入框：浅灰底、无描边、圆角 8。 */
+.wl-xp-bar input[type='text'],
+.wl-xp-bar input:not([type]) {
+  flex: 1 1 240px;
+  min-width: 160px;
+  height: 34px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 4%, var(--dsw-alias-bg-base));
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+}
+
+/* 目录结构分段：三档，选中的那档用暖褐底白字（截图里的 A 项）。 */
+.wl-xp-formats {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 5%, var(--dsw-alias-bg-base));
+}
+
+.wl-xp-formats .wl-chip,
+.wl-xp-formats button {
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+}
+
+.wl-xp-formats .wl-chip[aria-pressed='true'],
+.wl-xp-formats button[aria-pressed='true'],
+.wl-xp-formats [data-active='true'] {
+  background: color-mix(in srgb, var(--dsw-alias-brand-primary) 72%, var(--dsw-alias-label-primary));
+  color: var(--dsw-alias-bg-base);
+  font-weight: 600;
+}
+
+/* ── ③ 页签行：下划线式（不是胶囊）─────────────────────────────── */
+.wl-xp-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-bottom: 0;
+}
+
+.wl-xp-tabs .wl-chip,
+.wl-xp-tabs button {
+  position: relative;
+  height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 14px;
+  font-weight: 400;
+}
+
+/* 选中：文字变深 + 底部一道 2px 短横线（截图的样子）。 */
+.wl-xp-tabs .wl-chip[aria-pressed='true'],
+.wl-xp-tabs button[aria-pressed='true'],
+.wl-xp-tabs [data-active='true'] {
+  color: var(--dsw-alias-label-primary);
+  font-weight: 600;
+}
+
+.wl-xp-tabs .wl-chip[aria-pressed='true']::after,
+.wl-xp-tabs button[aria-pressed='true']::after,
+.wl-xp-tabs [data-active='true']::after {
+  content: '';
+  position: absolute;
+  right: 14px;
+  bottom: 4px;
+  left: 14px;
+  height: 2px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--dsw-alias-brand-primary) 72%, var(--dsw-alias-label-primary));
+}
+
+/* ── ④ 表格 ──────────────────────────────────────────────────────── */
+.wl-xp-list {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 12px;
+  background: var(--dsw-alias-bg-base);
+  overflow: hidden;
+}
+
+/* 表头：稍深的底、13px、次要色，排序箭头跟着走。 */
+.wl-xp-col-name,
+.wl-xp-col-sort {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+/* 每一行：60px 左右高，底部一道极淡的分隔。 */
+.wl-xp-list > *:not(:first-child) {
+  border-top: 1px solid color-mix(in srgb, var(--dsw-alias-label-primary) 6%, transparent);
+}
+
+.wl-xp-one {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 60px;
+  padding: 8px 16px;
+  transition: background-color 0.12s ease;
+}
+
+.wl-xp-one:hover {
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 3%, transparent);
+}
+
+/* 会话那一格：头像 40 + 两行（名字 14px/500 + wxid 12px/淡）。 */
+.wl-xp-pick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.wl-xp-pick-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.wl-xp-pick-name {
+  overflow: hidden;
+  color: var(--dsw-alias-label-primary);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wl-xp-pick-last {
+  overflow: hidden;
+  color: color-mix(in srgb, var(--dsw-alias-label-secondary) 80%, transparent);
+  font-size: 12px;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 计数列：右对齐、等宽数字（截图里"总消息数"是右对齐的）。 */
+.wl-xp-cell,
+.wl-xp-cell-messages,
+.wl-xp-cell-range {
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* "最新消息时间" 那一列：次要色（截图中比条数淡）。 */
+.wl-xp-cell-range {
+  color: var(--dsw-alias-label-secondary);
+}
+
+/* 勾选框：圆角 4、浅灰底。 */
+.wl-xp-checkbox,
+.wl-xp-check {
+  width: 16px;
+  height: 16px;
+  border: 1px solid color-mix(in srgb, var(--dsw-alias-label-primary) 22%, transparent);
+  border-radius: 4px;
+  background: var(--dsw-alias-bg-base);
+}
+
+/* "导出" 小按钮：胶囊、描边、60×32（截图里每行最右）。 */
+.wl-xp-one .wl-button,
+.wl-xp-one button {
+  min-width: 60px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 16px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+}
+
+.wl-xp-one .wl-button:hover:not(:disabled),
+.wl-xp-one button:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--dsw-alias-brand-primary) 55%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-brand-primary) 8%, transparent);
+  color: color-mix(in srgb, var(--dsw-alias-brand-primary) 72%, var(--dsw-alias-label-primary));
+}
+
+/* 空态：居中、一句话，不是一块空白。 */
+.wl-xp-list-empty {
+  padding: 48px 16px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 14px;
+  text-align: center;
 }
