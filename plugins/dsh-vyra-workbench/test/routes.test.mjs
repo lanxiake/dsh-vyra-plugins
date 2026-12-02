@@ -87,9 +87,10 @@ async function put(id, document = workbench(id)) {
 }
 
 const defineFile = (id) => join(root, 'workbenches', `${id}.json`)
-const snapshotCount = (id) => {
+/** The snapshot file names under `history/<id>/`, or `[]` when none exist yet. */
+const snapshotsOf = (id) => {
   const directory = join(root, 'history', id)
-  return existsSync(directory) ? readdirSync(directory).length : 0
+  return existsSync(directory) ? readdirSync(directory).sort() : []
 }
 const readState = () => JSON.parse(readFileSync(join(root, 'state.json'), 'utf8'))
 
@@ -153,9 +154,18 @@ test('PUT stores the workbench, writes it to disk and takes a snapshot', async (
 
   assert.equal(existsSync(defineFile('w1')), true, 'workbenches/w1.json exists')
   assert.equal(JSON.parse(readFileSync(defineFile('w1'), 'utf8')).title.zh, 'w1')
-  // The write snapshots what it replaces; a second write therefore leaves the
-  // first version in `history/w1/`, which is the state `undo` walks back to.
+
+  // A new id has nothing to snapshot yet, so the snapshot is taken by the write
+  // that replaces it — and then `history/w1/` holds exactly that one file, which
+  // is the state `undo` walks back to.
+  assert.deepEqual(snapshotsOf('w1'), [], 'nothing to snapshot before the first write')
+  const before = snapshotsOf('w1')
   await put('w1', workbench('w1', { title: { zh: 't2' } }))
+  const after = snapshotsOf('w1')
+  assert.equal(after.length, before.length + 1, 'history/w1/ gained exactly one snapshot')
+  assert.match(after.at(-1), /^\d{4}-\d{2}-\d{2}T/u, 'the snapshot is named for the moment it was taken')
+  // And it holds the version that was replaced, not the one now on disk.
+  assert.equal(JSON.parse(readFileSync(join(root, 'history', 'w1', after.at(-1)), 'utf8')).title.zh, 'w1')
 })
 
 // 2

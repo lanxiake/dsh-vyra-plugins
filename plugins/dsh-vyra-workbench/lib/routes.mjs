@@ -464,12 +464,11 @@ export function createRoutes({ root, templates, now, log, bindHost } = {}) {
    */
   function route(method, path) {
     const fixed = ROUTES.get(`${method} ${path}`)
-    if (fixed !== undefined) {
-      // Which of the fixed routes take a body. The other two are reads with no
-      // input at all, so a body sent to them is refused rather than ignored.
-      const bodyless = fixed === 'state' || fixed === 'listWorkbenches' || fixed === 'templates'
-      return { name: fixed, handler: (body) => implement(fixed, body), bodyless }
-    }
+    // No route here takes an optional body: every fixed route is a GET (which
+    // must not carry one, refused at `handle`) or a POST whose body it reads.
+    // So there is no "body-less POST" case to guard — a POST to `/templates` or
+    // `/state` never reaches this line, it is a 404 in `handle`.
+    if (fixed !== undefined) return { handler: (body) => implement(fixed, body) }
 
     if (!path.startsWith('/workbenches/')) return undefined
     const segment = path.slice('/workbenches/'.length)
@@ -510,18 +509,11 @@ export function createRoutes({ root, templates, now, log, bindHost } = {}) {
         if (read.incomplete) return sendJson(res, 400, failure(CODES.badRequest, 'body ended before it was complete'))
         return undefined
       }
-      // One rule for every route, enforced after the cap: a body is only read
-      // where the route has one. `GET` must not carry one at all, and the `POST`
-      // routes that take none refuse one rather than ignoring it — a caller
-      // sending a body to `/templates` has misunderstood the route, and saying
-      // so is kinder than a silent `200`.
-      if (read.text.trim() !== '') {
-        if (method === 'GET') {
-          return sendJson(res, 400, failure(CODES.badRequest, 'a GET must not carry a body'))
-        }
-        if (matched.bodyless === true) {
-          return sendJson(res, 400, failure(CODES.badRequest, `${matched.name} takes no body`))
-        }
+      // A `GET` must not carry a body. There is no companion branch for a
+      // body-less `POST`: those paths have no POST route at all and are a 404
+      // above, before the body is read.
+      if (read.text.trim() !== '' && method === 'GET') {
+        return sendJson(res, 400, failure(CODES.badRequest, 'a GET must not carry a body'))
       }
       const parsed = parseJson(read.text)
       if (!parsed.ok) return sendJson(res, 400, failure(CODES.badRequest, parsed.message))
