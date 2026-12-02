@@ -70,3 +70,39 @@ test('toOrders orders have, not-in-index and platform-skip rows nothing', () => 
   }
   assert.deepEqual(toOrders(plan), [])
 })
+
+test('toOrders defers a platform-conditional member whose platform is unknown', () => {
+  // The template said "this member is for these platforms" and the page could
+  // not read which platform it runs on. Installing anyway would put a
+  // Windows-only member into a profile that never meant to have it; skipping it
+  // silently would hide that it exists. So the row keeps its `install` state —
+  // the person still sees the member — and the order is deferred, named in the
+  // plan's own `deferred` list, until the platform is known.
+  const template = {
+    id: 't',
+    members: [
+      { name: 'plain' },
+      { name: 'win-only', when: { platforms: ['win32'] } },
+    ],
+  }
+  const plan = planInstall(template, new Map([
+    ['plain', { name: 'plain', installed: false }],
+    ['win-only', { name: 'win-only', installed: false }],
+  ]), undefined)
+  assert.deepEqual(plan.rows.map((row) => [row.name, row.state, row.platform ?? null]), [
+    ['plain', 'install', null],
+    ['win-only', 'install', 'unknown'],
+  ])
+  assert.deepEqual(plan.deferred.map((row) => row.name), ['win-only'], 'the unknown-platform row is deferred, not dropped')
+  assert.deepEqual(toOrders(plan).map((o) => o.name), ['plain'], 'only the unconditional member is ordered')
+})
+
+test('toOrders orders a platform-conditional member once the platform matches', () => {
+  // The deferral is about not knowing, not about the rule: with the platform in
+  // hand a matching member is ordered like any other.
+  const template = { id: 't', members: [{ name: 'win-only', when: { platforms: ['win32'] } }] }
+  const plan = planInstall(template, new Map([['win-only', { name: 'win-only', installed: false }]]), 'win32')
+  assert.deepEqual(plan.rows.map((row) => row.state), ['install'])
+  assert.deepEqual(plan.deferred, [], 'nothing is deferred when the platform is known')
+  assert.deepEqual(toOrders(plan).map((o) => o.name), ['win-only'])
+})

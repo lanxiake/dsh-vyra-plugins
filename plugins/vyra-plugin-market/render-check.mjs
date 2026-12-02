@@ -274,8 +274,13 @@ function makeStorage(seeded) {
 }
 
 /** Mount the tab, settle its reads, and return the drawn tree with its Remote. */
-async function mount({ sources = [{ url: 'https://example.invalid/index.json' }], entries = [entry('alpha'), entry('beta')], bundles = [], answers = {}, seeded = true, slot = 'plugins.tab', surface, page, service } = {}) {
+async function mount({ sources = [{ url: 'https://example.invalid/index.json' }], entries = [entry('alpha'), entry('beta')], bundles = [], answers = {}, seeded = true, slot = 'plugins.tab', surface, page, service, boot } = {}) {
   globalThis.localStorage = makeStorage(seeded)
+  // The boot payload is how the page learns the Host's platform; a check that
+  // leaves it out is a browser whose payload carried none, and one that passes
+  // `boot` is a session that knows where it runs.
+  if (boot === undefined) delete globalThis.__DSH_BOOT__
+  else globalThis.__DSH_BOOT__ = boot
   const listing = page ?? makePage(entries)
   const workbenchService = makeWorkbenchService(service, listing)
   globalThis.fetch = workbenchService.fetch
@@ -1011,6 +1016,19 @@ await (async () => {
       await settle()
     }
   }
+  /**
+   * One KPI's number, read by its label.
+   *
+   * `t` echoes the key, so each `.vpm-wb-kpi` draws `<b>value</b><span>key</span>`.
+   * Naming the KPI by its label is what keeps this honest: a number read by
+   * position would still pass after the tiles were reordered.
+   */
+  const kpiValue = (tree, key) => {
+    const tile = findAll(tree, (node) => String(node.props?.className ?? '').split(' ').includes('vpm-wb-kpi')
+      && texts(node).join(' | ').includes(key))[0]
+    assert.ok(tile !== undefined, `the plan draws a ${key} tile`)
+    return Number(texts(tile)[0])
+  }
   /** Mount the market with the Workbench segment already pressed. */
   const openWorkbench = async (options) => {
     // The profile is the Host's, not the service's: a member is installed
@@ -1027,8 +1045,7 @@ await (async () => {
     assert.ok(tab !== undefined, 'the market offers a Workbench segment')
     tab.props.onClick()
     return { ...mounted, tree: await mounted.settle() }
-  }
-  // 1. Without the service the shelf still draws every template, and says why
+  }  // 1. Without the service the shelf still draws every template, and says why
   //    the rest of the page is missing.
   {
     const { tree } = await openWorkbench({
@@ -1176,6 +1193,12 @@ await (async () => {
       `an installed-but-disabled member says it will be enabled, got: ${texts(betaRow).join(' | ')}`)
     assert.ok(!texts(betaRow).join(' | ').includes('wbPlanHaveOn'),
       'and is not also called already enabled')
+    // The KPI has to mean what its label says: 「应用时启用」 counts what pressing
+    // install will actually change. `alpha` is installed and already running, so
+    // the only member this plan switches on is `beta` — counting `alpha` too
+    // would promise to enable something the button never touches.
+    assert.equal(kpiValue(plan, 'wbKpiHave'), 2, 'both members are already installed, so both count as installed')
+    assert.equal(kpiValue(plan, 'wbKpiEnable'), 1, 'only the member the button will switch on counts as enabled-on-apply')
     const queued = []
     const takeover = runner.subscribe((state) => {
       for (const order of [...state.queue, ...(state.current === null ? [] : [state.current.order])]) {
@@ -1193,32 +1216,90 @@ await (async () => {
     assert.ok(remote.calls.some(([name, bundleName, enabled]) => name === 'setBundleEnabled' && bundleName === 'beta' && enabled === true),
       'and the Host is actually asked to enable it')
   }
-  // 3e. An unknown platform is unknown, not "unsupported".
+  // 3e. An unknown platform is deferred — not installed, not silently skipped.
   //
-  // The page cannot read `process.platform`; it gets the Host's platform from
-  // the boot payload. When that is missing, a member with a `when.platforms`
-  // rule used to be labelled 「本平台不支持」 — a claim the page has no fact for,
-  // on a Windows box that may well support it. Unknown keeps the member in the
-  // install state and says the platform could not be read.
+  // The page cannot read `process.platform`; it gets the Host's platform from the
+  // boot payload. A member with a `when.platforms` rule used to be labelled
+  // 「本平台不支持」, a claim the page has no fact for; keeping it `install` was the
+  // opposite error, because on a page without a boot payload that installs a
+  // member the template explicitly scoped to another OS. The row keeps its place
+  // in the plan — the person sees the member exists — and is deferred until the
+  // platform is known.
   {
-    const { tree, settle } = await openWorkbench({
+    const { tree, remote, settle, runner } = await openWorkbench({
       // No `__DSH_BOOT__` in the stub: the platform is unknown here, exactly as
       // it is in a browser whose boot payload did not carry one.
+      bundles: [bundle('alpha'), bundle('beta', { installed: false }), bundle('gamma', { installed: false })],
+      service: { bundles: [bundle('alpha')], workbenches: [] },
+      templates: [template('creator', 'Creator Studio', [
+        { name: 'alpha', required: true },
+        // Conditional: deferred while the platform is unreadable.
+        { name: 'beta', when: { platforms: ['win32'] } },
+        // Unconditional: ordered like any other absent member.
+        { name: 'gamma' },
+      ])],
+    })
+    runner.update({ queue: [], current: null, running: null, outcome: null, failures: new Map(), completed: 0, total: 0, cancel: false, canceling: false })
+    buttonByText(tree, 'wbPlanInstall').props.onClick()
+    const plan = await settle()
+    const betaRow = findAll(plan, (node) => String(node.props?.className ?? '').split(' ').includes('vpm-wb-member-beta'))[0]
+    assert.ok(betaRow !== undefined, 'beta is still a plan row')
+    const drawn = texts(betaRow).join(' | ')
+    assert.ok(!drawn.includes('wbPlanSkip'), `an unreadable platform is not called unsupported, got: ${drawn}`)
+    assert.ok(drawn.includes('wbPlanDeferred'), `the row says the platform is unknown and it waits, got: ${drawn}`)
+    assert.ok(!drawn.includes('wbPlanDownload'), 'and does not promise to download it')
+    // The component fills its own placeholders (`fillTemplate`), so the drawn
+    // note is the expanded sentence, not a key: count and name have to survive
+    // that filling to be readable at all.
+    const note = findAll(plan, (node) => String(node.props?.className ?? '').split(' ').includes('vpm-wb-note')
+      && texts(node).join(' ').includes('wbPlanDeferredNote'))[0]
+    assert.ok(note !== undefined, 'the plan states what it is holding back')
+    const noteText = texts(note).join(' ')
+    assert.ok(/\b1\b/.test(noteText), `the note counts one deferred member, got: ${noteText}`)
+    assert.ok(noteText.includes('beta'), `and names it, got: ${noteText}`)
+    const queued = []
+    const takeover = runner.subscribe((state) => {
+      for (const order of state.queue) if (!queued.some((seen) => seen.entry.name === order.entry.name)) queued.push(order)
+    })
+    buttonByText(plan, 'wbApply').props.onClick()
+    await drainQueue(settle)
+    takeover()
+    assert.deepEqual(
+      queued.map((order) => order.entry.name),
+      ['gamma'],
+      `only the unconditional member is ordered (queued ${JSON.stringify(queued.map((o) => o.entry?.name))})`,
+    )
+    assert.ok(!remote.calls.some(([name, spec]) => name === 'installBundle' && String(spec).startsWith('beta')),
+      'the deferred member is never sent to the Host')
+  }
+  // 3f. With a platform in hand, the same template orders the member it names.
+  {
+    const { tree, remote, settle, runner } = await openWorkbench({
       bundles: [bundle('alpha'), bundle('beta', { installed: false })],
       service: { bundles: [bundle('alpha')], workbenches: [] },
       templates: [template('creator', 'Creator Studio', [
         { name: 'alpha', required: true },
         { name: 'beta', when: { platforms: ['win32'] } },
       ])],
+      // The boot payload is what carries the Host's platform, so the check gives
+      // the page the same thing a real session gives it.
+      boot: { platform: 'win32' },
     })
+    runner.update({ queue: [], current: null, running: null, outcome: null, failures: new Map(), completed: 0, total: 0, cancel: false, canceling: false })
     buttonByText(tree, 'wbPlanInstall').props.onClick()
     const plan = await settle()
     const betaRow = findAll(plan, (node) => String(node.props?.className ?? '').split(' ').includes('vpm-wb-member-beta'))[0]
-    assert.ok(betaRow !== undefined, 'beta is a plan row')
-    const drawn = texts(betaRow).join(' | ')
-    assert.ok(!drawn.includes('wbPlanSkip'), `an unreadable platform is not called unsupported, got: ${drawn}`)
-    assert.ok(drawn.includes('wbPlanDownload'), 'the member stays installable')
-    assert.ok(drawn.includes('wbPlatformUnknown'), `and the row says the platform could not be read, got: ${drawn}`)
+    assert.ok(texts(betaRow).join(' | ').includes('wbPlanDownload'), 'a matching member is a download again')
+    assert.ok(!texts(plan).join(' | ').includes('wbPlanDeferredNote'), 'and nothing is held back')
+    const queued = []
+    const takeover = runner.subscribe((state) => {
+      for (const order of state.queue) if (!queued.some((seen) => seen.entry.name === order.entry.name)) queued.push(order)
+    })
+    buttonByText(plan, 'wbApply').props.onClick()
+    await drainQueue(settle)
+    takeover()
+    assert.deepEqual(queued.map((order) => order.entry.name), ['beta'], 'the known-platform member is ordered')
+    void remote
   }
   // 4. My workbenches: the active one is marked, and a changed one says who.
   {

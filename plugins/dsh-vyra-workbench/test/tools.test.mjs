@@ -93,14 +93,20 @@ const ELABORATE = [
   { template: temp([{ name: 'a', when: { platforms: ['linux'] } }, { name: 'b', enabled: false }, { name: 'c' }]), bundles: [['a', { installed: true }], ['b', { installed: false }], ['c', { installed: true, enabled: true }]] },
   // an installed bundle that is disabled is still `have`
   { template: temp([{ name: 'a' }, { name: 'b' }]), bundles: [['a', { installed: true, enabled: false }]] },
+  // absent *and* platform-conditional: on an unknown platform the row keeps
+  // `install` but is deferred, so a copy that forgot either the field or the
+  // list diverges on the `undefined` pass below
+  { template: temp([{ name: 'a', when: { platforms: ['linux'] } }, { name: 'b' }]), bundles: [['a', { installed: false }]] },
 ]
 
 test('the plan copy matches the market on every branch of planInstall', (t) => {
   if (!planInstall) return t.skip('vyra-plugin-market is not installed beside this package')
-  for (const platform of ['win32', 'linux', 'darwin']) {
+  // `undefined` is the unknown platform: the page had no boot payload, so the
+  // deferral branch is the one a browser actually reaches.
+  for (const platform of ['win32', 'linux', 'darwin', undefined]) {
     for (const { template, bundles } of ELABORATE) {
       const index = new Map(bundles)
-      assert.deepEqual(tools.planInstall(template, index, platform), planInstall(template, index, platform), `planInstall ${template.members.map((m) => m.name).join(',')} on ${platform}`)
+      assert.deepEqual(tools.planInstall(template, index, platform), planInstall(template, index, platform), `planInstall ${template.members.map((m) => m.name).join(',')} on ${platform ?? '(unknown)'}`)
     }
   }
 })

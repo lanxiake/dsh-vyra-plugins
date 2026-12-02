@@ -690,6 +690,11 @@ assert.equal(region.snapshot().active, 'domestic')
           { name: 'fetch', enabled: true },
           { name: 'off', enabled: false },
           { name: 'old-os', enabled: true, when: { platforms: ['win32'] } },
+          // Absent *and* platform-conditional: the one combination that has a
+          // deferral to compare. On an unknown platform the row keeps `install`
+          // and lands in `deferred`, so a mirror that forgot either the field
+          // or the list diverges here.
+          { name: 'win-new', enabled: true, when: { platforms: ['win32'] } },
           { name: 'ghost', required: true, enabled: true },
           { name: 'may-miss', required: false, enabled: true },
         ],
@@ -698,6 +703,7 @@ assert.equal(region.snapshot().active, 'domestic')
         ['have', { name: 'have', installed: true, version: '1.0.0', enabled: false }],
         ['off', { name: 'off', installed: false }],
         ['old-os', { name: 'old-os', installed: true }],
+        ['win-new', { name: 'win-new', installed: false }],
       ]),
     },
     { template: { id: 'empty', members: [] }, bundles: new Map() },

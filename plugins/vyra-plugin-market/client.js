@@ -92,6 +92,7 @@
 
   function planInstall(template, bundles, platform) {
     const rows = []
+    const deferred = []
     const blocked = []
     const warnings = []
     const index = bundles instanceof Map ? bundles : new Map()
@@ -101,6 +102,7 @@
       const inIndex = bundle !== undefined
       const match = platformMatch(member, platform)
       const skipped = match === 'mismatch'
+      const unknown = match === 'unknown'
 
       let state
       if (skipped) state = PLATFORM_SKIP
@@ -108,16 +110,17 @@
       else if (bundle.installed === true) state = 'have'
       else state = 'install'
 
-      const enable = skipped ? false : member.enabled !== false
+      const enable = skipped || unknown ? false : member.enabled !== false
       const row = {
         name: member.name,
         ...(member.title === undefined ? {} : { title: member.title }),
         required: member.required === true,
         state,
         enable,
-        ...(match === 'unknown' ? { platformUnknown: true } : {}),
+        ...(unknown ? { platform: 'unknown' } : {}),
       }
       rows.push(row)
+      if (unknown && state === 'install') deferred.push(row)
 
       if (state !== NOT_IN_INDEX) continue
       const problem = `members[${position}].name "${member.name}" is not in this index`
@@ -125,7 +128,7 @@
       else blocked.push(problem)
     }
 
-    return { rows, blocked, warnings }
+    return { rows, deferred, blocked, warnings }
   }
 
   function planSwitch(target, current, bundles) {
@@ -281,7 +284,9 @@
     const entryOf = typeof remote.entryOf === 'function' ? remote.entryOf : (name) => ({ name, title: {}, versions: [], installation: { status: 'not-installed' } })
     const versionOf = typeof remote.versionOf === 'function' ? remote.versionOf : () => undefined
     return rows
-      .filter((row) => row?.state === 'install')
+      // A platform-conditional member the page could not place is deferred,
+      // never downloaded on a guess.
+      .filter((row) => row?.state === 'install' && row.platform !== 'unknown')
       .map((row) => ({
         action: 'install',
         name: row.name,
@@ -2169,6 +2174,9 @@ window.__ModuleLoader__.load({
       wbPlanDownload: '下载后启用',
       wbPlanSkip: '本平台不支持',
       wbPlatformUnknown: '平台未能读取',
+      wbPlanDeferred: '平台未知，暂不安装',
+      wbPlanDeferredNote: '{n} 个成员限定了平台，但读不到本机平台：{names}。先不安装，读到平台后再说。',
+      wbKpiDeferred: '平台未知（暂不安装）',
       wbPlanHaveOff: '已装 · 将停用',
       wbPlanHaveOn: '已装 · 启用',
       wbPlanWillEnable: '已装 · 将启用',
@@ -2417,6 +2425,9 @@ window.__ModuleLoader__.load({
       wbPlanDownload: 'Enable after download',
       wbPlanSkip: 'Not on this platform',
       wbPlatformUnknown: 'Platform unknown',
+      wbPlanDeferred: 'Platform unknown — not installed yet',
+      wbPlanDeferredNote: '{n} member(s) are limited to certain platforms, but this page cannot read which one it is on: {names}. They are held back until it can.',
+      wbKpiDeferred: 'Waiting on the platform',
       wbPlanHaveOff: 'Installed · will disable',
       wbPlanHaveOn: 'Installed · enabled',
       wbPlanWillEnable: 'Installed · will enable',
@@ -3973,6 +3984,10 @@ window.__ModuleLoader__.load({
       if (row.state === 'platform-skip') return { key: 'wbPlanSkip', tone: 'bad' }
       if (row.state === 'not-in-index') return { key: 'wbPlanMissing', tone: 'bad' }
       if (swatch) return { key: 'wbPlanHaveOff', tone: 'warn' }
+      // A member the template scoped to platforms the page could not read: it
+      // keeps its place in the plan and is not downloaded, so the row says it
+      // waits rather than promising a download that will not happen.
+      if (row.platform === 'unknown' && row.state === 'install') return { key: 'wbPlanDeferred', tone: 'warn' }
       if (row.state === 'install') return { key: 'wbPlanDownload', tone: 'warn' }
       if (row.enable === false) return { key: 'wbPlanHaveOff', tone: 'warn' }
       return running === false
@@ -5655,7 +5670,13 @@ window.__ModuleLoader__.load({
       const lang = useLocale((snapshot) => snapshot.active)
       // Placeholders are filled here rather than by the host's own `t`: see
       // {@link fillTemplate} for why a string replacement is not safe.
-      const t = useCallback((key, values) => (values === undefined ? bind(key) : fillTemplate(bind(key), values)), [bind])
+      // The host's `t` expands the template and substitutes `{name}` itself; it
+      // is called with the values so the sentence is built once. `fillTemplate`
+      // is only for the case where the host hands back an unexpanded template.
+      const t = useCallback((key, values) => {
+        const drawn = values === undefined ? bind(key) : bind(key, values)
+        return typeof drawn === 'string' && /\{\w+\}/u.test(drawn) ? fillTemplate(drawn, values) : drawn
+      }, [bind])
       const text = useCallback((value) => marketText(value, lang), [lang])
       const records = useWorkbenchRecords(workbenchRecords)
       const [reading, setReading] = useState(records === null)
@@ -6079,9 +6100,9 @@ window.__ModuleLoader__.load({
           h('span', { className: 'vpm-wb-row-name' }, member.title === undefined ? member.name : text(member.title)),
           h('code', { className: 'vpm-wb-row-pkg' }, member.name),
           h('span', { className: `vpm-tag ${label.tone}` }, t(label.key)),
-          // The platform rule exists but could not be checked here: say so on
-          // the row rather than folding it into "not supported".
-          member.platformUnknown === true && !swatch
+          // The platform rule exists but could not be read here, so the member
+          // waits instead of being installed on a guess.
+          member.platform === 'unknown' && !swatch
             ? h('span', { key: 'platform', className: 'vpm-tag warn' }, t('wbPlatformUnknown'))
             : null)
       }
@@ -6114,20 +6135,28 @@ window.__ModuleLoader__.load({
 
       const installPlanView = () => {
         const template = view.template
-        const plan = planInstall(template, planProfile ?? bundles, platform)
-        const download = plan.rows.filter((row) => row.state === 'install' || row.state === 'not-in-index').length
+        const profile = planProfile ?? bundles
+        const plan = planInstall(template, profile, platform)
+        const download = plan.rows.filter((row) => row.state === 'install').length
         return h('div', { className: 'vpm-wb-plan', key: 'plan-install' },
           planHead(t('wbPlanInstall'), t('wbInstallTitle', { title: workbenchTitle(template.title, lang) }), t('wbInstallSub')),
           kpis({
             download,
             have: plan.rows.filter((row) => row.state === 'have').length,
-            enable: plan.rows.filter((row) => row.enable === true).length,
+            // 「应用时启用」 counts what pressing install will actually switch on:
+            // the downloads it enables, plus the members that are installed but
+            // switched off. A member that is already running is counted under
+            // 「已装」 only — the button does nothing to it, and a number that
+            // included it would promise work the action does not do.
+            enable: plan.rows.filter((row) => row.state === 'install'
+              || (row.state === 'have' && row.enable === true && profile.get(row.name)?.enabled !== true)).length,
             // A download applies only on restart when the Host has no HMR to
             // reload it; without that fact the honest count is every download.
             restart: download,
           }),
           plan.blocked.length === 0 ? null : h('div', { className: 'vpm-wb-note bad' }, t('wbPlanBlocked', { n: plan.blocked.length })),
-          h('div', { className: 'vpm-wb-rows', key: 'rows' }, plan.rows.map((row) => planRow(row, false))),
+          plan.deferred.length === 0 ? null : h('div', { key: 'deferred', className: 'vpm-wb-note warn' },
+            t('wbPlanDeferredNote', { n: plan.deferred.length, names: plan.deferred.map((row) => row.name).join('、') })),          h('div', { className: 'vpm-wb-rows', key: 'rows' }, plan.rows.map((row) => planRow(row, false))),
           banner,
           h('div', { className: 'vpm-wb-plan-actions', key: 'actions' },
             h('button', {

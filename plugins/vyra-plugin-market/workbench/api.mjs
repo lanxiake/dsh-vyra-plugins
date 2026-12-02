@@ -95,16 +95,20 @@ export function summarize(workbench) {
 /**
  * The orders a plan's installable members become.
  *
- * Only `install` rows become orders. `have` is already here and must not be
- * reinstalled; `platform-skip` is not this machine's; and `not-in-index` is a
- * member the index cannot name — the row the plan itself labels "installing this
- * will fail", so an order for it would make the label a lie and spend a download
- * on a certainty. A required `not-in-index` member blocks the whole template in
- * `planInstall`; an optional one is simply left out here.
+ * Only an `install` row that is not platform-conditional becomes an order.
+ * `have` is already here and must not be reinstalled; `platform-skip` is not
+ * this machine's; `not-in-index` is a member the index cannot name — the row the
+ * plan itself labels "installing this will fail", so an order for it would make
+ * the label a lie and spend a download on a certainty.
  *
- * `entry` and `version` are the market's own order shape, filled by the caller
- * from the index it already holds; the name alone is enough to build a valid
- * order, so a lookup that finds nothing still yields a runnable one.
+ * A row marked `platform: 'unknown'` is deferred: the template said "only on
+ * these platforms" and the caller could not read which platform it is on, so
+ * ordering it would install a member the template meant to exclude — on a page
+ * with no boot payload that is exactly what "Windows-only" turns into. It keeps
+ * its `install` state in the plan (the person still sees it) and appears in the
+ * plan's own `deferred` list; it gets an order only once the platform is known
+ * and matches, at which point the row no longer carries the mark.
+ *
  * @param {{rows?: object[]}} plan - a `planInstall` result.
  * @param {{entryOf?: (name: string) => object|undefined, versionOf?: (name: string) => object|undefined}} [remote] - how to complete each order.
  * @returns {object[]} one `{ action: 'install', name, entry, version? }` per installable member.
@@ -114,7 +118,7 @@ export function toOrders(plan, remote = {}) {
   const entryOf = typeof remote.entryOf === 'function' ? remote.entryOf : (name) => ({ name, title: {}, versions: [], installation: { status: 'not-installed' } })
   const versionOf = typeof remote.versionOf === 'function' ? remote.versionOf : () => undefined
   return rows
-    .filter((row) => row?.state === 'install')
+    .filter((row) => row?.state === 'install' && row.platform !== 'unknown')
     .map((row) => ({
       action: 'install',
       name: row.name,

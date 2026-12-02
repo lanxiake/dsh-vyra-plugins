@@ -51,18 +51,26 @@ function platformMatch(member, platform) {
  * `not-in-index` (the index does not carry the name). `enable` is the
  * template's own `enabled`, forced off when the member is skipped — a skipped
  * member is never enabled, and `enabled: false` members are installed but left
- * disabled rather than dropped. An unknown platform never skips a member; the
- * row carries `platformUnknown: true` so the page can say it could not tell.
+ * disabled rather than dropped.
+ *
+ * An unknown platform is neither a match nor a skip. The member keeps its
+ * `install` state, so the person still sees that it exists, but the row is
+ * marked `platform: 'unknown'` and listed in `deferred`: the template said
+ * "only on these platforms" and the caller could not read which platform it is
+ * running on, so installing now would put a member into a profile that never
+ * meant to have it, and dropping it silently would hide it. `toOrders` leaves a
+ * deferred row without an order; the plan view shows it as 「平台未知，暂不安装」.
  *
  * A required member that is not in the index blocks the whole template, with
  * the same wording the build-time check uses; an optional one only warns.
  * @param {object} template - a `vyra.workbench/1` template.
  * @param {Map<string, object>} bundles - the Host's `listBundles()` keyed by name.
  * @param {string} [platform] - `process.platform`, `'wsl'`, or undefined when unknown.
- * @returns {{ rows: object[], blocked: string[], warnings: string[] }} the plan.
+ * @returns {{ rows: object[], deferred: object[], blocked: string[], warnings: string[] }} the plan.
  */
 export function planInstall(template, bundles, platform) {
   const rows = []
+  const deferred = []
   const blocked = []
   const warnings = []
   const index = bundles instanceof Map ? bundles : new Map()
@@ -72,6 +80,7 @@ export function planInstall(template, bundles, platform) {
     const inIndex = bundle !== undefined
     const match = platformMatch(member, platform)
     const skipped = match === 'mismatch'
+    const unknown = match === 'unknown'
 
     let state
     if (skipped) state = PLATFORM_SKIP
@@ -79,18 +88,20 @@ export function planInstall(template, bundles, platform) {
     else if (bundle.installed === true) state = 'have'
     else state = 'install'
 
-    const enable = skipped ? false : member.enabled !== false
+    const enable = skipped || unknown ? false : member.enabled !== false
     const row = {
       name: member.name,
       ...(member.title === undefined ? {} : { title: member.title }),
       required: member.required === true,
       state,
       enable,
-      // The rule exists but the platform could not be read: the member is kept,
-      // and the page says so rather than guessing either way.
-      ...(match === 'unknown' ? { platformUnknown: true } : {}),
+      // The rule exists but the platform could not be read. Only a row that
+      // would otherwise be installed is deferred: one already present has
+      // nothing to defer, and one the index cannot name is already `not-in-index`.
+      ...(unknown ? { platform: 'unknown' } : {}),
     }
     rows.push(row)
+    if (unknown && state === 'install') deferred.push(row)
 
     if (state !== NOT_IN_INDEX) continue
     const problem = `members[${position}].name "${member.name}" is not in this index`
@@ -98,7 +109,7 @@ export function planInstall(template, bundles, platform) {
     else blocked.push(problem)
   }
 
-  return { rows, blocked, warnings }
+  return { rows, deferred, blocked, warnings }
 }
 
 /**
