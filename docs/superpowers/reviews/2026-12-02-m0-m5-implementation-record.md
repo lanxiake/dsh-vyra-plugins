@@ -73,6 +73,20 @@
 | 9 | `replyToLead` 直接读名册的 `sessionId` | 会话搬家后到下次物化之间，回执投进用户看不见的话，且 `delivered: true` | 先问 `deliveryTargetOf({kind:'foreground'})`，答不上来才退回名册 |
 | 10 | **快照从不返回 `limits`** | 前端只能吃自己的 `FALLBACK_LIMITS`；改后端默认值时两边会漂，界面上看不出来 | 快照补 `limits.maxConcurrentPerBot`，值直接引用 `store.js` 常量 |
 | 11 | **`onMemberIdle` 仍是"有活就不接"** | 上限 4、队列 4 条，一次闲置只补 1 条；用户看到"我设了 4，它一次只干一件" | 循环补到名额满，上界即名额；名额经 `rt.botOf` 读 |
+| 12 | **`cordis.patch.yml` 同一个插件声明两次** | 宿主注册两条同名 entry，抢同一 slot 的 `id`/`key`，第二次抛错 —— **左侧菜单整行消失** | 删掉重复行（客户端半边靠包名匹配，不需要自己的 entry） |
+| 13 | **快照的 `bots[*]` 从不带 `tasks`** | 前端 `Array.isArray(selected?.tasks) ? … : []` 恒为空，"一个 Bot 多条任务"在真机上从没显示过 | `botsOf(rt, members, tasks)` 按成员名对齐后附上任务 |
+| 14 | **启动时迁移与拿写权并发发起** | 迁移先撞 `writeBot`，锁还没到手 → `read-only` 被吞成 warn → `bots/` 永远空 → 面板空态 | 先 `await ensureWriteAccess('startup')` 再迁移 |
+
+第 12、13、14 条都是**用户在真机上报告之后**才发现的，而且都属于同一类：
+**验收标准写在文档里，链路却没接上，单元测试全绿**。
+
+- 12 是配置层：`plugin_manager` 的 `rows` 里出现两条 `agent-team` 才暴露；
+- 13 是数据层：前端读 `selected.tasks`，服务端从不返回 —— 属于"前端读服务端从不返回的字段"，
+  这已经是第 5 次（前四次：`teamIds`、`deliveryTargetOf`、`limits`、`onMemberIdle`）；
+- 14 是时序层：两个异步调用并发发起，其中一个依赖另一个的结果。
+
+**教训**：这几条都不是"写完就错"，而是"写了一半、另一半没接"。检查方法应该是在**真实入口**
+上跑一次（真实宿主 e2e、真实数据快照），而不是只看被测函数自己的用例。
 
 第 11 条是设计 §3.4f / 评审 H-2 **点名要求改**的第二处并发接入点，但代码一直没动。
 它和前三处是同一个模式：文档写了、测试没从真实入口覆盖、于是谁也没发现。
