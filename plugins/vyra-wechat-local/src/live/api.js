@@ -315,6 +315,29 @@ export function exportTypeCounts(account, { since, until, signal } = {}) {
 }
 
 /**
+ * 读导出设置（`export.settings.get`）→ `{ root, layout, rootSource, layouts }`。
+ *
+ * `layouts` 是三种目录结构的 `[{ id, label, hint }]`——由 Host 给，
+ * 页面不写死一份（否则两边加了新结构就悄悄对不上）。
+ */
+export function exportSettingsGet({ signal } = {}) {
+  return liveRpc('export.settings.get', {}, { signal })
+}
+
+/**
+ * 存导出设置（`export.settings.set`）。只改传了的字段。
+ *
+ * 路径不合法时 Host 抛 `bad_args`——**调用方要接住并把话说给用户**，
+ * 别吞掉（那是用户刚输入的内容有问题，不是网络故障）。
+ */
+export function exportSettingsSet({ root, layout, signal } = {}) {
+  const args = {}
+  if (typeof root === 'string') args.root = root
+  if (typeof layout === 'string') args.layout = layout
+  return liveRpc('export.settings.set', args, { signal })
+}
+
+/**
  * 年度报告的年份表（`reports.years`）→ `{ rows, account, degraded, cached, savedAt, cacheError }`。
  *
  * `refresh: false` = **只给缓存**（没有缓存就是空表，不打侧车）：侧车没起来时年份选择器
