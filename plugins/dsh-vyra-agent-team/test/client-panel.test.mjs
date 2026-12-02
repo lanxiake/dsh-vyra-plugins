@@ -707,7 +707,7 @@ test('the bundle is plain browser script: no bare `import`/`require`, no Node bu
   // The helpers the panel needs come from globals the bundle itself sets up.
   assert.match(bundleSource, /__DSH_TEAM_CLIENT__/u)
   // Every inlined module is present in the installed bundle.
-  for (const id of ['client/data.js', 'client/badges.js', 'client/panel.js', 'client/locales.js', 'client/index.js', 'constants.js']) {
+  for (const id of ['client/data.js', 'client/badges.js', 'client/panel.js', 'client/locales.js', 'client/styles.js', 'client/index.js', 'constants.js']) {
     assert.equal(bundleSource.includes(`"${id}":`), true, `${id} is inlined`)
   }
   // ... and the generator template carries the markers the build writes into.

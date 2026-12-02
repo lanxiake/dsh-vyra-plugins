@@ -65,6 +65,7 @@ import { createTeamClient } from './data.js'
 import { renderPanel } from './panel.js'
 import { LOCALE_KEYS, badgeClass } from './panel.js'
 import { LOCALES, NS, dictionaryOf, normalizeLocale, translator } from './locales.js'
+import { installStyles } from './styles.js'
 
 /** 挂载点常量（`client.js` 与用例都从这里取，避免两处写字面量）。 */
 export const SLOT_SIDEBAR = 'sidebar.panellist'
@@ -316,8 +317,9 @@ export function renderTree(h, view, options = {}) {
   if (view.kind === 'team') {
     children.push(h('ul', { key: 'agents', className: 'at-agents' },
       (view.agents ?? []).map((agent) => h('li', { key: agent.id, className: `at-card ${agent.classes.join(' ')}` },
-        h('span', { className: 'at-card-name' }, agent.name),
-        h('span', { className: agent.classes[0] }, agent.label),
+        h('span', { className: 'at-card-top' },
+          h('span', { className: 'at-card-name' }, agent.name),
+          h('span', { className: agent.classes[0] }, agent.label)),
         h('span', { className: 'at-card-sub' }, agent.subtitle)))))
     children.push(h('ul', { key: 'tasks', className: 'at-tasks' },
       (view.tasks ?? []).map((task) => h('li', { key: task.id, className: `at-task ${task.classes.join(' ')}` },
@@ -386,6 +388,7 @@ export function localeUsable(locale) {
  * @param {Function} [options.setTimer]
  * @param {Function} [options.clearTimer]
  * @param {string} [options.teamId]
+ * @param {object} [options.document] - 宿主 document（缺省取全局；用例注入替身）。样式靠它注入。
  * @returns {{ Panel: Function, PanelIcon: Function }}
  * @throws {Error} `ctx.slots` 或 `ctx.locale` 不是本插件声明的那个服务（见上）。
  */
@@ -525,6 +528,21 @@ export function apply(ctx, options) {
     declare()
   }, 'agent-team: dictionaries and slots')
 
+  /**
+   * 样式（task 28）：**必须**自己注入 —— 宿主不会替客户端插件加载任何样式表。
+   *
+   * `installStyles()` 往 `document.head` append 一个**不带** `data-plugin` 的 `<style>`；
+   * 宿主 `dsh-client-modules` 的 `claimStyles()` 会把"本 bundle 执行期间新出现的未标记
+   * `<style>`"标记成 entry 自己的 id，`removeOwnedStyles(id)` 才删得掉它。所以这里不写
+   * attribute。
+   *
+   * 放在**自己的 `ctx.effect`** 里（而不是塞进上面那个）：样式与 slot 声明的生命周期互不
+   * 牵连 —— 一个是外观、一个是功能，一个失败/重建不该带走另一个。返回的 dispose 由 Cordis
+   * 收起；`installStyles()` 对 Node（没有 `document`）返回 `undefined`，`ctx.effect` 接受
+   * 非函数的返回值（同 cordis `_execute`：只把同步函数返回当 disposer）。
+   */
+  ctx.effect(() => installStyles(options.document), 'agent-team: stylesheet')
+
   return components
 }
 
@@ -549,4 +567,5 @@ export const __internal = Object.freeze({
   languageOf,
   localeUsable,
   slotsUsable,
+  installStyles,
 })

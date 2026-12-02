@@ -55,6 +55,10 @@ window.__ModuleLoader__.load({
           useCallback: React.useCallback,
           useMemo: React.useMemo,
           fetchImpl: typeof window.fetch === 'function' ? window.fetch.bind(window) : undefined,
+          // 样式注入要往宿主 document 上挂 `<style>`（`lib/client/styles.js`）。显式传，而不是
+          // 让 `styles.js` 去摸全局：这个 bundle 在宿主的 factory 里执行，`document` 是宿主的
+          // 事实，传进去也让用例能注入替身。
+          document: typeof window.document !== 'undefined' ? window.document : undefined,
         })
         applied.set(ctx, components)
         return components
