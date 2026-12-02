@@ -219,8 +219,11 @@ test('★ 29: apply() builds the modules, installs the stylesheet and registers 
   assert.equal(value.error, null, 'factory threw: ' + String(value.error))
   const entry = value.exports
 
-  const components = entry.apply(client.ctx)
+  const returned = entry.apply(client.ctx)
   assert.ok(lines.length === 0, 'a healthy apply() logs nothing: ' + JSON.stringify(lines))
+  // cordis reads a plugin's return value as an effect: a plain object is `TypeError: Invalid effect`
+  // (task 30). The components are in the slot registry, which is what the host renders.
+  assert.equal(returned, undefined, 'apply() returns undefined, not the component pair')
 
   // The module table exists only now  -  built by apply(), keyed by file basename.
   const moduleTable = registration.window.__DSH_TEAM_CLIENT__
@@ -231,13 +234,13 @@ test('★ 29: apply() builds the modules, installs the stylesheet and registers 
     'every inlined module is in the table: ' + Object.keys(moduleTable ?? {}).join(', '),
   )
   assert.equal(typeof moduleTable['index.js'].apply, 'function', 'the entry module is in the table under index.js')
-  assert.equal(typeof components.Panel, 'function')
-  assert.equal(typeof components.PanelIcon, 'function')
 
   // The two slots the sidebar row / main outlet depend on.
   assert.deepEqual([...client.injected].sort(), ['main', 'sidebar.panellist'])
   assert.equal(client.entriesOf('sidebar.panellist').length, 1)
   assert.equal(client.entriesOf('main').length, 1)
+  assert.equal(typeof client.entriesOf('sidebar.panellist')[0].component, 'function', 'the sidebar holds an icon component')
+  assert.equal(typeof client.entriesOf('main')[0].component, 'function', 'the main outlet holds the panel component')
   assert.equal(client.entriesOf('main')[0].descriptor.key, client.entriesOf('sidebar.panellist')[0].descriptor.id)
 
   // The stylesheet went in through `<style>`, produced by `document.createElement('style')`.
@@ -250,9 +253,12 @@ test('★ 29: apply() builds the modules, installs the stylesheet and registers 
   // miss it after a hot reload.
   assert.equal(style.getAttribute('data-plugin'), null, 'the bundle does not tag its own <style>')
 
-  // A second apply() on the same ctx is the host's repeat-create path: same pair, no second style.
+  // A second apply() on the same ctx is the host's repeat-create path: no second declaration, no
+  // second style, and still nothing handed back (the guard returns before rebuilding anything).
   const again = entry.apply(client.ctx)
-  assert.equal(again.Panel, components.Panel, 'the same component identity (a remount would reset hooks)')
+  assert.equal(again, undefined, 'the second apply() returns undefined too')
+  assert.deepEqual([...client.injected].sort(), ['main', 'sidebar.panellist'], 'the slots were declared once: ' + client.injected.join(', '))
+  assert.equal(client.entriesOf('main').length, 1, 'the main outlet still holds exactly one entry')
   assert.equal(registration.appended.length, 1, 'no duplicate stylesheet')
 })
 
@@ -381,8 +387,9 @@ test('★ 29: an apply() that fails is logged with the bundle prefix, and the ne
 
   // The same entry, a healthy ctx: what the failed attempt learned is reused, not remembered as failure.
   const { value } = withCapturedConsole(() => entry.apply(client.ctx))
-  assert.equal(typeof value.Panel, 'function', 'a failed apply() does not poison the entry')
+  assert.equal(value, undefined, 'the retried apply() returns undefined')
   assert.equal(client.entriesOf('main').length, 1, 'and the panel really registers on the retry')
+  assert.equal(typeof client.entriesOf('main')[0].component, 'function', 'the main outlet holds the panel component')
   assert.equal(registration.appended.length, 1, 'the stylesheet is installed once, on the successful call')
 })
 

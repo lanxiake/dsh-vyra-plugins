@@ -399,9 +399,17 @@ function bootBundle(server = {}, language = 'zh') {
   })
   // `client.js` passes its own React bridge; only the timers are overridable, and the bundle does
   // not expose them  - the panel's polling is exercised through the scripted fetch instead.
-  // The bundle's module face is `{ inject, apply }`; `apply()` is what returns the components.
-  const components = exports.apply(client.ctx)
-  return { bundle, client, react, exports, components }
+  //
+  // `apply()` returns `undefined` on purpose (task 30: cordis reads a plugin's return value as an
+  // effect, and a plain `{ Panel, PanelIcon }` is `TypeError: Invalid effect`). The pair it built is
+  // reachable from the entry the bundle loaded, which the registry is now holding.
+  const returned = exports.apply(client.ctx)
+  const index = bundle.sandbox.window.__DSH_TEAM_CLIENT__?.['index.js']
+  const components = {
+    Panel: client.mainOccupant('agent-team'),
+    PanelIcon: client.entriesOf('sidebar.panellist')[0]?.component,
+  }
+  return { bundle, client, react, exports, components, returned, index }
 }
 
 /** Boot the bundle against a scripted `fetch` and mount whatever occupies the `main` outlet. */
@@ -534,13 +542,12 @@ test('★ 27: apply() itself registers BOTH slots, with the id/key pairing the h
   assert.equal(typeof sidebar.descriptor.label, 'function', 'label must be a function, not a string')
 
   // The registered components are React components, and they really render the panel.
-  // `lib/client/index.js` registers ITS OWN `Panel`; `client.js` only hands the test harness a
-  // fixed wrapper around it, which is what `exports` carries.
   assert.equal(typeof main.component, 'function')
   assert.equal(typeof sidebar.component, 'function')
   assert.notEqual(main.component, sidebar.component, 'the two slots do not share one component')
-  assert.equal(typeof components.Panel, 'function', 'apply() hands the harness a panel component to mount')
+  assert.equal(typeof components.Panel, 'function', 'the main outlet holds a panel component to mount')
   assert.equal(typeof components.PanelIcon, 'function')
+  assert.equal(components.returned, undefined, 'the bundle apply() returns undefined, not the pair (task 30)')
   // The registered type is identity-stable: rendering it again does not rebuild the type (a
   // `() => h(Panel)` component would be a new function per render → the whole subtree remounts).
   const registeredFirst = client.entriesOf('main')[0].component
@@ -574,10 +581,12 @@ test('★ 27: apply() twice on one ctx declares each slot once (the host calls c
   assert.equal(client.injections.length, 2, 'exactly the first apply() two injections: ' + client.injections.join(', '))
   assert.equal(client.entriesOf('sidebar.panellist').length, 1, 'one sidebar row')
   assert.equal(client.entriesOf('main').length, 1, 'one main panel')
-  // The second call hands back the components the registry already holds.
-  assert.equal(second.Panel, components.Panel, 'the same Panel object as the first apply() return')
-  assert.equal(second.PanelIcon, components.PanelIcon)
+  // The second call is a no-op that hands back nothing: cordis validates a plugin's return value as
+  // an effect, so `{ Panel, PanelIcon }` would be `TypeError: Invalid effect` (task 30). The pair the
+  // registry holds is the one `lib/client/index.js` built  -  reachable from the entry itself.
+  assert.equal(second, undefined, 'the second apply() returns undefined (a plain object is "Invalid effect" in cordis)')
   assert.equal(typeof first, 'function', 'and the registry still holds a component')
+  assert.equal(client.entriesOf('sidebar.panellist')[0].component, components.PanelIcon, 'the sidebar row still holds the icon')
 })
 
 test('★ 27: a missing service is a THROW, not a silent skip (the host records it as an entry failure)', { timeout: 5000 }, async () => {
@@ -653,8 +662,10 @@ test('★ 27: the module-level apply() is idempotent on its own (two declaration
   assert.equal(client.injections.length, 2)
   assert.equal(client.entriesOf('sidebar.panellist').length, 1)
   assert.equal(client.entriesOf('main').length, 1)
-  assert.equal(second.Panel, first.Panel, 'and it hands back the components already registered')
-  assert.equal(components.Panel === first.Panel, false, 'a different ctx gets its own pair (the guards are per ctx)')
+  assert.equal(second, undefined, 'the second module-level apply() returns undefined too (cordis reads the return value as an effect)')
+  assert.equal(first, undefined, 'and so does the first (the components live in the slot registry, not in the return value)')
+  assert.equal(typeof client.entriesOf('main')[0].component, 'function', 'the registered component is still there')
+  assert.equal(components.Panel === first, false, 'a different ctx gets its own pair (the guards are per ctx)')
 })
 
 test('★ 27: a `slots` service that cannot declare is reported, and nothing half-registers', { timeout: 5000 }, async () => {

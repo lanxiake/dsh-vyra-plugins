@@ -39,17 +39,55 @@
  * `client.js` 跑一遍 factory，把这条钉死。
  *
  * @module dsh-vyra-agent-team/client-root
+ *
+ * ## 整个 bundle 必须包在 IIFE 里（task 30 的真根因之二）
+ *
+ * 宿主用 `<script>` 把这份文件放进**页面的全局作用域**，再调 `__ModuleLoader__.load(...)`。
+ * 顶层 `const PREFIX` / `const SOURCES` 因此是**全局词法声明**：同页任何一个别的 bundle 只要也
+ * 写了同名顶层 `const`，第二个脚本就 `SyntaxError: Identifier 'X' has already been declared`，
+ * 整个 bundle 一行都不执行 —— 控制台里连 `[dsh-vyra-agent-team]` 都没有。
+ *
+ * 这不是假设：本插件自己就跑出过 `Identifier 'PREFIX' has already been declared`（真加载器探针
+ * `test/probes/t7-client-loader.mjs` 抓到的）。所以整份文件包进一个 IIFE：里面怎么写都行，
+ * 外面一个符号都不泄漏。
  */
+;(function dshVyraAgentTeamClientBundle() {
+  'use strict'
+
+  /**
+ * 所有诊断信息的前缀：用户在控制台里搜这一个词就能找到本插件的问题。
+ *
+ * **必须在 `load({...})` 之前声明**：宿主可以先登记 factory、再看时机调用它，而 `factory` 里
+ * 第一行就要用这个字符串。写成 `const` 声明在文件后半段会是 TDZ —— 正是 task 29 的同一个坑。
+ */
+const PREFIX = '[dsh-vyra-agent-team]'
+
 window.__ModuleLoader__.load({
   id: 'dsh-vyra-agent-team',
   factory(require) {
+    // 真机二分点 1/2（task 30）：这一行出现 = bundle 被宿主的 `materialize()` 真正执行了。
+    // 它**在** `require('react')` 之前打，所以 React 拿不到也能看到；不带 `console.error`，
+    // 正常启动时它只是一条 info。
+    console.info(PREFIX + ' factory called (materialized by the host loader)')
     const React = require('react')
     /**
-     * 宿主对同一条 entry 可能反复 `apply()`（`ClientEntries.create()` 在 `ensureId` 之后每次
-     * `create(options)` 都调一次），而 `entry.apply()` 自己按 ctx 做了幂等 —— 这里不再包一层。
-     * 之前这里多包了一层 `(props) => React.createElement(Panel, props)`：那一层**从不进入 slot
-     * 表**（表里放的是 `entry.apply()` 交出来的组件），它只作为包裹函数被测试挂载，既不是宿主
-     * 契约、也拦不住任何真实回归。现在直接交出去，多一层就多一层失灵的地方。
+     * ## `apply()` 绝不许 `return` 那个 `{ Panel, PanelIcon }`（task 30 的真根因）
+     *
+     * cordis 把插件函数的**返回值当 effect 来校验**（`Fiber._execute`）：函数收作 disposer；
+     * `undefined` / `null` 放行；有 `then` 的等它；可迭代的逐个收；**其余对象一律
+     * `throw new TypeError('Invalid effect')`**。`{ Panel, PanelIcon }` 正落进最后一格。
+     *
+     * 后果不是"抛出后继续"：`_execute` 的报错被 `_reload` 捕获后记在 fiber 上、epoch 打回
+     * INACTIVE —— 于是 `entry.fiber.state` 永远不是 2（ACTIVE），宿主 `reconcile()` 最后那个
+     * 循环就报 `client-modules: <id> is waiting for activation`，控制台只有一句
+     * `web boot: warning: 1 entry did not activate`。侧栏自然没有入口。
+     *
+     * 组件本来就由 `entry.apply()` 自己注册进 slot 表（见 `lib/client/index.js`），宿主
+     * **不读**这个返回值（`ClientEntries.create()` 的 JSDoc 写得很清楚）。所以这里**返回
+     * `undefined`**。
+     *
+     * 验证在 `test/client-loader.test.mjs`：它用**真 cordis**（从 asar 解出来的）跑这条路径，
+     * 返回对象就红 —— 这正是前四轮用例漏掉的那一环（那些用例都走的是手写的 ctx 替身）。
      *
      * @type {WeakMap<object, { Panel: Function, PanelIcon: Function }>}
      */
@@ -80,18 +118,18 @@ window.__ModuleLoader__.load({
       // `slots` 由 `@deepseek-ai/dsh-client-ui-slots` 提供，`locale` 由
       // `@deepseek-ai/dsh-client-locale` 提供 —— 两者都在 asar 里核过（见 README §宿主契约）。
       inject: ['slots', 'locale'],
+      /**
+       * @returns {void} **必须**是 `undefined` —— 见上面「apply() 绝不许 return 普通对象」。
+       */
       apply(ctx) {
-        // 保活标记：真机上 `apply()` 一旦返回，宿主只认 fiber 的 `ACTIVE` 态；这个对象
-        // 没有任何语义，但它的创建会让"apply 其实没被调用"这件事**可被观测**。
-        if (typeof globalThis.__DSH_TEAM_CLIENT__ === 'object' && globalThis.__DSH_TEAM_CLIENT__ !== null) {
-          globalThis.__DSH_TEAM_CLIENT__.__applied = (globalThis.__DSH_TEAM_CLIENT__.__applied ?? 0) + 1
-        }
-        const cached = applied.get(ctx)
-        if (cached !== undefined) return cached
+        // 真机二分点 2/2（task 30）：这一行出现 = cordis 真的调用了 `apply()`（它的 `inject`
+        // 等到了 `slots` 与 `locale`）。有第一行、没有这一行 = 注入没满足或 cordis 装配问题。
+        console.info(PREFIX + ' apply called (slots=' + typeof ctx?.slots + ', locale=' + typeof ctx?.locale + ')')
+        if (applied.has(ctx)) return
         const entry = load()
-        // 组件只建**一次**：`entry.apply()` 把同一对 `Panel` / `PanelIcon` 注册进两个 slot，
-        // 并把它们原样返回。这两者都必须是 React 组件本身（不是 `() => h(Panel)`：宿主每帧
-        // 调用它，箭头函数每次都是新类型，整棵子树会被卸载重挂）。
+        // 组件只建**一次**：`entry.apply()` 把同一对 `Panel` / `PanelIcon` 注册进两个 slot。
+        // 这两者都必须是 React 组件本身（不是 `() => h(Panel)`：宿主每帧调用它，箭头函数每次都
+        // 是新类型，整棵子树会被卸载重挂）。
         let components
         try {
           components = entry.apply(ctx, {
@@ -116,7 +154,10 @@ window.__ModuleLoader__.load({
             : new Error(PREFIX + ' client bundle apply() failed: ' + describe(error), { cause: error })
         }
         applied.set(ctx, components)
-        return components
+        // 注册已经由 `entry.apply()` 完成（`ctx.slots.inject(...)`）。**不返回** components：
+        // cordis 把插件函数的返回值当 effect 校验，普通对象 `{Panel, PanelIcon}` 直接触发
+        // `TypeError: Invalid effect`，fiber 永远到不了 ACTIVE —— task 30 的真根因。
+        return undefined
       },
     }
   },
@@ -128,9 +169,6 @@ window.__ModuleLoader__.load({
 // @@GENERATED-BEGIN@@
 // 生成区：`const SOURCES = {…}` 与 `const SOURCE_ORDER = {…}`（由 build-client.mjs 写入）。
 // @@GENERATED-END@@
-
-/** 所有诊断信息的前缀：用户在控制台里搜这一个词就能找到本插件的问题。 */
-const PREFIX = '[dsh-vyra-agent-team]'
 
 /**
  * 把任意 throw 出来的东西描述成一行。
@@ -221,4 +259,7 @@ function rewrite(source, id) {
     return kind + ' ' + name
   })
   return body + '\n' + tail.join('\n')
-}
+  }
+})()
+
+// @@GENERATED-END@@

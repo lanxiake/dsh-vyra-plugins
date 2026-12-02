@@ -374,7 +374,19 @@ export function localeUsable(locale) {
  * `ensureId` 之后每次 `create(options)` 都调一次），而重复的 `slots.inject` 就是重复声明。
  * 守卫位是**模块级**的（`SLOT_OWNER`，按 ctx 键），而且**同步**置位 —— `ctx.effect` 的
  * `_execute` 只把**同步**返回值收作 disposer，先 `await` 再置位会让第二次 `apply()` 的 effect
- * 抢在建卫之前跑。第二次 `apply()` 拿回的是第一次那对组件：宿主真正渲染的就是它们。
+ * 抢在建卫之前跑。第二次 `apply()` 直接返回，什么都不声明。**两次都不返回组件** —— 见
+ * `@returns`。
+ *
+ * ### 返回值必须是 `undefined`（task 30 的真根因）
+ *
+ * cordis 把插件函数的返回值**当 effect 来校验**（`Fiber._execute`）：函数收作 disposer；
+ * `undefined` / `null` 放行；有 `then` 的等它；可迭代的逐个收；**其余对象一律
+ * `throw new TypeError('Invalid effect')`**。早先这里返回 `{ Panel, PanelIcon }`，于是插件当场
+ * 报错、fiber 的 epoch 被打回 INACTIVE、永远不到 ACTIVE —— 宿主 `reconcile()` 最后那个循环就
+ * 报 `waiting for activation`，真机控制台只有一句 `1 entry did not activate`，侧栏没有入口。
+ *
+ * 组件**已经**进了 slot 表（这就是宿主渲染的东西），没有任何调用方读这个返回值。所以返回
+ * `undefined`。`test/client-loader.test.mjs` 用真 cordis 钉住这条。
  *
  * @param {object} ctx - 宿主给的上下文（`ctx.slots` / `ctx.locale` / `ctx.effect`）。
  * @param {object} options
@@ -389,7 +401,7 @@ export function localeUsable(locale) {
  * @param {Function} [options.clearTimer]
  * @param {string} [options.teamId]
  * @param {object} [options.document] - 宿主 document（缺省取全局；用例注入替身）。样式靠它注入。
- * @returns {{ Panel: Function, PanelIcon: Function }}
+ * @returns {void} 永远是 `undefined`（见上）。
  * @throws {Error} `ctx.slots` 或 `ctx.locale` 不是本插件声明的那个服务（见上）。
  */
 export function apply(ctx, options) {
@@ -399,9 +411,9 @@ export function apply(ctx, options) {
   if (!localeUsable(ctx?.locale)) {
     throw new Error(`${NS} client: ctx.locale is not the locale service (need bind() and register()); the panel title cannot be localized`)
   }
-  // Same ctx, second call: hand back the components that are already in the registry.
-  const owned = SLOT_OWNER.get(ctx)
-  if (owned !== undefined) return owned
+  // Same ctx, second call: the declarations are already in the registry. Nothing to hand back —
+  // see the `@returns` note above: a plain object return is an "Invalid effect" to cordis.
+  if (SLOT_OWNER.has(ctx)) return
 
   const h = options.h
   const fetchImpl = options.fetchImpl ?? (typeof globalThis.fetch === 'function' ? globalThis.fetch.bind(globalThis) : undefined)
@@ -543,7 +555,11 @@ export function apply(ctx, options) {
    */
   ctx.effect(() => installStyles(options.document), 'agent-team: stylesheet')
 
-  return components
+  // **Never return the component pair.** cordis reads a plugin's return value as an effect
+  // (`Fiber._execute`): a function, `undefined`/`null`, a thenable or an iterable are accepted, and
+  // anything else throws `TypeError: Invalid effect` — which leaves the fiber stuck at `loading`.
+  // The components are in the slot registry (that is what the host renders); nobody reads this.
+  return undefined
 }
 
 /**
