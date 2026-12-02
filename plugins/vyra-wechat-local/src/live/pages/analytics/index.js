@@ -40,8 +40,17 @@ import * as api from '../../api.js'
 import { FailureReport, EmptyState } from '../../report.js'
 import { settle, useRefState } from '../../state.js'
 import { useAccount } from '../../components/account-bar.js'
+import { goTo } from '../../navigate.js'
 import { ResultBody, WelcomeBody, ANALYTICS_TEST_HOOKS } from '../../components/analytics-blocks.js'
 import { GroupListPane, PickedGroupCard, GroupFeatureGrid, GROUP_FEATURES } from './group-view.js'
+import {
+  MembersPanel,
+  DetailPanel,
+  RankPanel,
+  HoursPanel,
+  MediaPanel,
+  MessagesPanel,
+} from './group-panels.js'
 
 // 测试钩子（见 `components/analytics-blocks.js` 末尾的说明）：随页面模块一起导出去，
 // **也挂在 `Component` 上**——外壳只取 `Component`，所以冒烟从它身上就能拿到结果区，
@@ -171,11 +180,16 @@ export function PerspectiveChooser({ onPick }) {
  *
  * `account` 由页面传：群列表按账号读（多开时同一个群号在两个号里都有）。
  */
-export function GroupAnalysis({ onBack, account }) {
+export function GroupAnalysis({ onBack, account, onJump }) {
   const [rawGroups, setGroups] = useState()
   const [picked, setPicked] = useState()
   const [query, setQuery] = useState('')
   const [reloadAt, setReloadAt] = useState(0)
+  /** 当前展开的功能卡（`null` = 都没展开）。 */
+  const [open, setOpen] = useState()
+  /** 这个群的统计（`analytics.group` → `live_stats` 的 `only`）。 */
+  const [stats, setStats] = useState()
+  const [statsError, setStatsError] = useState(null)
 
   useEffect(() => {
     if (!account) {
@@ -208,12 +222,56 @@ export function GroupAnalysis({ onBack, account }) {
     return () => controller.abort()
   }, [account, reloadAt])
 
+  // 选中群之后取这个群的统计（近 30 天）。换群、换账号都重取。
+  useEffect(() => {
+    if (!account || !picked) {
+      setStats(undefined)
+      setStatsError(null)
+      return undefined
+    }
+    const controller = new AbortController()
+    setStats(undefined)
+    setStatsError(null)
+    void (async () => {
+      try {
+        const until = Math.floor(Date.now() / 1000)
+        const answer = await api.analyticsGroup(
+          account,
+          picked,
+          { since: until - 30 * 86400, until },
+          { signal: controller.signal },
+        )
+        if (controller.signal.aborted) return
+        setStats(answer)
+      } catch (err) {
+        if (err?.name === 'AbortError') return
+        setStatsError(err?.message ?? '读不到这个群的统计')
+        setStats(null)
+      }
+    })()
+    return () => controller.abort()
+  }, [account, picked])
+
   const groups = Array.isArray(rawGroups) ? rawGroups : []
   const selected = groups.find((row) => row.talker === picked) ?? null
-  // 现在只有「群成员查看」能真的做（成员清单的数据已经在本机）。
-  // 其余五张各要一套「只看这个群」的聚合，而现有 `live_stats` 是**全会话**口径——
-  // 与其画一张假的图，不如标成不可用并说明原因。
-  const available = new Set(selected ? ['members'] : [])
+  // 统计里 `topContacts` 是**发言者**，不是成员表——摘要卡上的"发言成员"就是它。
+  const speakers = Array.isArray(stats?.topContacts) ? stats.topContacts : []
+  const summary = stats
+    ? { total: stats.total ?? null, people: speakers.length }
+    : null
+
+  // 没选群时六张卡不可点（没有"这个群"可分析）；选了就全开。
+  const disabled = !selected || stats === undefined
+  const panel = (() => {
+    if (!open || !selected) return null
+    if (open === 'members') return h(MembersPanel, { group: selected, stats, onClose: () => setOpen(null) })
+    if (open === 'detail') return h(DetailPanel, { stats, onClose: () => setOpen(null) })
+    if (open === 'rank') return h(RankPanel, { stats, onClose: () => setOpen(null) })
+    if (open === 'hours') return h(HoursPanel, { stats, onClose: () => setOpen(null) })
+    if (open === 'media') return h(MediaPanel, { stats, onClose: () => setOpen(null) })
+    if (open === 'messages') return h(MessagesPanel, { group: selected, onJump, onClose: () => setOpen(null) })
+    return null
+  })()
 
   return h('div', { className: 'wl-analytics', 'data-view': 'group' },
     h(Breadcrumb, {
@@ -225,22 +283,29 @@ export function GroupAnalysis({ onBack, account }) {
         picked,
         query,
         onQuery: setQuery,
-        onPick: setPicked,
+        onPick: (talker) => {
+          setPicked(talker)
+          setOpen(null)
+        },
         onReload: () => setReloadAt(Date.now()),
         loading: rawGroups === undefined,
       }),
       h('div', { className: 'wl-ga-main' },
-        h(PickedGroupCard, { group: selected }),
+        h(PickedGroupCard, { group: selected, summary }),
+        selected && statsError
+          ? h('p', { className: 'wl-ga-note', 'data-tone': 'warn' },
+            `这个群的统计读不出来：${statsError}`)
+          : null,
+        selected && stats === undefined && !statsError
+          ? h('p', { className: 'wl-ga-note' }, '正在算这个群近 30 天的消息…')
+          : null,
         h(GroupFeatureGrid, {
           features: GROUP_FEATURES,
-          available,
-          onOpen: () => {},
+          active: open,
+          disabled,
+          onOpen: (id) => setOpen((current) => (current === id ? null : id)),
         }),
-        selected && !available.has('messages')
-          ? h('p', { className: 'wl-ga-note' },
-            '群聊分析的具体图表还在补齐：现在能看群成员清单；'
-            + '发言排行 / 活跃时段 / 媒体统计需要「只看这个群」的聚合数据。')
-          : null)))
+        panel)))
 }
 
 export function Component() {
@@ -447,6 +512,9 @@ export function Component() {
     return h(GroupAnalysis, {
       onBack: () => setView(null),
       account: active,
+      // 「成员消息筛选与导出」那两下要真的跳过去：
+      // `chat` 页认 `{ talker }`（`takeTarget`），`export` 页也认 `{ talker }`。
+      onJump: (talker, page = 'chat') => goTo(page, talker ? { talker } : undefined),
     })
   }
 

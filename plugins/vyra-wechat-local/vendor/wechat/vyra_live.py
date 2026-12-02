@@ -815,7 +815,7 @@ def _stats_connect(path):
     return sqlite3.connect(path)
 
 
-def _stats_scan(since, until, per_talker_cap, per_talker_detail=()):
+def _stats_scan(since, until, per_talker_cap, per_talker_detail=(), only_talker=""):
     """扫**全部分片的所有会话表**，一次算齐四样东西。
 
     返回 `(agg, scanned)`：
@@ -829,10 +829,15 @@ def _stats_scan(since, until, per_talker_cap, per_talker_detail=()):
 
     `per_talker_detail`：要给**按会话拆分**的那几家（页面排除了它们，要按会话扣）。
     不在这个集合里的会话只进汇总，不多花内存——一个几百个会话的库全拆开会是十几 MB。
+
+    `only_talker`：**只扫这一个会话**（2026-12-02 新增，给「群聊分析」用）。
+    给了它就跳过其它所有会话表——这是「只看这个群」与「全库统计」的区别。
+    空串 = 扫全部（原来的行为，一字不变）。
     """
     me = core.self_wxid()
     nm = core.names()
     by_tbl = {core.tbl_of(u): u for u in nm}
+    only_tbl = core.tbl_of(only_talker) if only_talker else ""
     scanned = {"tables_total": 0, "tables_queried": 0, "tables_failed": 0,
                "capped_talkers": [], "rows": 0}
     by_type, by_day = {}, {}
@@ -866,6 +871,10 @@ def _stats_scan(since, until, per_talker_cap, per_talker_detail=()):
         senders = (core._cache.get("senders") or {}).get(path) or {}
         try:
             for tbl in tables:
+                # `only_talker` 给了就**只扫那一个会话**（「群聊分析」只看一个群）。
+                # 放在 `talker` 反解之前：连反解都不必做，直接跳过。
+                if only_tbl and tbl != only_tbl:
+                    continue
                 talker = by_tbl.get(tbl)
                 if not talker:
                     scanned["tables_failed"] += 1    # 反解不出会话名：它的消息永远进不了统计
@@ -987,6 +996,13 @@ def tool_stats(args):
                          "确认微信已登录、数据目录可读，然后重试。", "live:env")
     me = core.self_wxid()
 
+    # `only`：「只看这一个会话」（2026-12-02 新增，给「群聊分析」用）。
+    # 与 `exclude` 相反：`exclude` 是"全库减掉几家"，`only` 是"只要这一家"。
+    # 只认一个字符串；给了它就不该同时给 exclude（语义互斥，但也不报错——
+    # exclude 在 only 之下自然失去意义，因为那些表根本没被扫）。
+    only_want = args.get("only")
+    only = only_want.strip() if isinstance(only_want, str) and only_want.strip() else ""
+
     # `exclude`：页面要**按会话扣**的那几家（用户点了「不看他」）。只给这几家拆细账，
     # 别的不多花内存；`exclusions` 里没扫到的会话不回（页面据此说「这一家没算出来」）。
     want = args.get("exclude")
@@ -1003,7 +1019,7 @@ def tool_stats(args):
                          "先把大的那几家排除掉，分几次来。")
 
     try:
-        agg, scanned = _stats_scan(since, until, cap, wanted)
+        agg, scanned = _stats_scan(since, until, cap, wanted, only)
     except Exception as e:
         return live_fail("db_error", "扫描消息库失败：%s: %s" % (type(e).__name__, e),
                          "确认微信正在运行；若一直失败，重启微信后再试。", "live:db")
@@ -1015,6 +1031,9 @@ def tool_stats(args):
     return {
         "ok": True, "account": me,
         "since": since, "until": until,
+        # 给了 `only` 就是**单会话口径**（「群聊分析」只看一个群）。
+        # 页面据此在标题上说"只看这个群"，而不是把这几百条当成全库。
+        "only": only,
         # 不完整时**猜一个数比给 None 糟得多**：页面据此把「一共 N 条」说成「这一批」。
         "total": agg["total"] if exact else None,
         "totalExact": exact,

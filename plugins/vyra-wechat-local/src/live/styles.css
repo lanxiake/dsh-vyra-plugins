@@ -13238,3 +13238,337 @@ video.wl-viewer-media {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * 群聊分析：六色相 + 面板（用户 2026-12-02「样式需要优化，需要一些颜色搭配」）
+ *
+ * ## 用回已有的配色体系
+ *
+ * 仓库里早就有一套 `--wl-accent-1..6`（品牌色 + 三个状态色派生，见 styles.css 开头的
+ * 令牌区）——图表、标签、六张功能卡就该用它。上一版我把群聊视图全画成灰阶，
+ * 同质化的六张白卡片分不出主次，也没有任何"这是六类不同东西"的暗示。
+ *
+ * 现在：六张卡各用自己的色相（`data-tone` 1..6），图标与描边带色，
+ * 排行/类型的横条也按同一套色相走——**颜色承担的是一致性，不是装饰**。
+ *
+ * ## 卡片配色怎么用
+ *
+ * 图标用 `--wl-accent-N`（实色），卡片底用 `--wl-accent-N` 的 6% 淡色。
+ * 悬停时淡底加深到 12%，边框变成同一色相——**悬停反馈也是同一种颜色**，
+ * 不是全站统一的灰。
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ── 六张卡：每张一个色相 ─────────────────────────────────────────── */
+.wl-ga-card[data-tone='1'] { --wl-card-hue: var(--wl-accent-1); }
+.wl-ga-card[data-tone='2'] { --wl-card-hue: var(--wl-accent-2); }
+.wl-ga-card[data-tone='3'] { --wl-card-hue: var(--wl-accent-3); }
+.wl-ga-card[data-tone='4'] { --wl-card-hue: var(--wl-accent-4); }
+.wl-ga-card[data-tone='5'] { --wl-card-hue: var(--wl-accent-5); }
+.wl-ga-card[data-tone='6'] { --wl-card-hue: var(--wl-accent-6); }
+
+.wl-ga-card {
+  /* 图标块：一个带淡底的圆角方块，比裸图标更像"功能入口" */
+  border-color: color-mix(in srgb, var(--wl-card-hue, var(--wl-accent-1)) 18%, var(--wl-border));
+  background: color-mix(in srgb, var(--wl-card-hue, var(--wl-accent-1)) 5%, var(--wl-card));
+}
+
+.wl-ga-card .wl-ga-icon {
+  box-sizing: content-box;
+  padding: 8px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--wl-card-hue, var(--wl-accent-1)) 14%, transparent);
+  color: var(--wl-card-hue, var(--wl-accent-1));
+}
+
+.wl-ga-card:hover:not(:disabled) {
+  border-color: var(--wl-card-hue, var(--wl-accent-1));
+  background: color-mix(in srgb, var(--wl-card-hue, var(--wl-accent-1)) 11%, var(--wl-card));
+}
+
+/* 展开中的那张：描边加重 + 顶部一道色条，一眼看出"现在看的是这张" */
+.wl-ga-card[data-active='true'] {
+  border-color: var(--wl-card-hue, var(--wl-accent-1));
+  background: color-mix(in srgb, var(--wl-card-hue, var(--wl-accent-1)) 12%, var(--wl-card));
+  box-shadow: inset 0 2px 0 var(--wl-card-hue, var(--wl-accent-1));
+}
+
+.wl-ga-card:disabled {
+  border-color: var(--wl-border);
+  background: var(--wl-card);
+  opacity: 0.55;
+}
+
+.wl-ga-card:disabled .wl-ga-icon {
+  background: var(--wl-bg-sunken);
+  color: var(--wl-text-3);
+}
+
+/* ── 已选群的摘要数字（右侧那两小格）─────────────────────────────── */
+.wl-ga-picked-stats {
+  display: flex;
+  flex: none;
+  gap: 24px;
+  margin-left: auto;
+  padding-left: 24px;
+  border-left: 1px solid var(--wl-border);
+}
+
+.wl-ga-picked-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 72px;
+}
+
+.wl-ga-picked-stat-value {
+  color: var(--wl-accent-ink);
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 30px;
+  font-variant-numeric: tabular-nums;
+}
+
+.wl-ga-picked-stat-label {
+  color: var(--wl-text-3);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+/* ── 展开面板 ────────────────────────────────────────────────────── */
+.wl-ga-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px;
+  border: 1px solid var(--wl-border);
+  border-radius: 16px;
+  background: var(--wl-card);
+}
+
+.wl-ga-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.wl-ga-panel-title {
+  margin: 0;
+  color: var(--wl-text-1);
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 25px;
+}
+
+.wl-ga-panel-close {
+  padding: 4px 10px;
+  border: 1px solid var(--wl-border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--wl-text-2);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.wl-ga-panel-close:hover {
+  border-color: var(--wl-border-strong);
+  color: var(--wl-text-1);
+}
+
+.wl-ga-panel-note {
+  margin: 0;
+  color: var(--wl-text-2);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.wl-ga-panel-empty {
+  margin: 0;
+  padding: 20px 0;
+  color: var(--wl-text-3);
+  font-size: 13px;
+  text-align: center;
+}
+
+/* ── 成员清单 ────────────────────────────────────────────────────── */
+.wl-ga-people {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 4px;
+}
+
+.wl-ga-person {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 8px;
+}
+
+.wl-ga-person:hover {
+  background: var(--wl-hover);
+}
+
+.wl-ga-person-avatar {
+  flex: none;
+  border-radius: 8px;
+}
+
+.wl-ga-person-name {
+  flex: 1 1 auto;
+  overflow: hidden;
+  color: var(--wl-text-1);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wl-ga-person-count {
+  flex: none;
+  color: var(--wl-text-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── 横条（排行 / 类型）：每行 label + 条 + 数字 ──────────────────── */
+.wl-ga-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wl-ga-bar-row {
+  display: grid;
+  grid-template-columns: minmax(80px, 32%) 1fr auto;
+  align-items: center;
+  gap: 10px;
+}
+
+/* 每行一个色相（与六张卡同一个循环）。 */
+.wl-ga-bar-row[data-tone='1'] { --wl-bar-hue: var(--wl-accent-1); }
+.wl-ga-bar-row[data-tone='2'] { --wl-bar-hue: var(--wl-accent-2); }
+.wl-ga-bar-row[data-tone='3'] { --wl-bar-hue: var(--wl-accent-3); }
+.wl-ga-bar-row[data-tone='4'] { --wl-bar-hue: var(--wl-accent-4); }
+.wl-ga-bar-row[data-tone='5'] { --wl-bar-hue: var(--wl-accent-5); }
+.wl-ga-bar-row[data-tone='6'] { --wl-bar-hue: var(--wl-accent-6); }
+
+.wl-ga-bar-label {
+  overflow: hidden;
+  color: var(--wl-text-2);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wl-ga-bar-track {
+  height: 10px;
+  border-radius: 999px;
+  background: var(--wl-bg-sunken);
+  overflow: hidden;
+}
+
+.wl-ga-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--wl-bar-hue, var(--wl-accent-1));
+  transition: width 0.24s ease;
+}
+
+.wl-ga-bar-value {
+  color: var(--wl-text-1);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ── 24 小时柱图 ─────────────────────────────────────────────────── */
+.wl-ga-hours {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wl-ga-hours-chart {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 132px;
+  padding: 8px 4px 0;
+  border-bottom: 1px solid var(--wl-border);
+  background: var(--wl-bg-sunken);
+  border-radius: 10px 10px 0 0;
+}
+
+.wl-ga-hour {
+  display: flex;
+  flex: 1 1 0;
+  align-items: flex-end;
+  height: 100%;
+  min-width: 0;
+}
+
+.wl-ga-hour-bar {
+  width: 100%;
+  border-radius: 4px 4px 0 0;
+  background: var(--wl-primary-soft);
+  border-top: 2px solid var(--wl-accent-1);
+  transition: height 0.24s ease;
+}
+
+/* 峰值那一根：实色 + 加粗，让"最活跃的时段"自己跳出来。 */
+.wl-ga-hour[data-peak='true'] .wl-ga-hour-bar {
+  background: color-mix(in srgb, var(--wl-accent-1) 30%, transparent);
+  border-top: 2px solid var(--wl-accent-1);
+}
+
+.wl-ga-hours-axis {
+  display: flex;
+  justify-content: space-between;
+  color: var(--wl-text-3);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── 详细分析的两栏 ──────────────────────────────────────────────── */
+.wl-ga-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 20px;
+}
+
+.wl-ga-detail-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.wl-ga-detail-title {
+  margin: 0;
+  color: var(--wl-text-2);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* ── 动作按钮（打开聊天 / 去导出）───────────────────────────────── */
+.wl-ga-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.wl-ga-actions .wl-button-primary,
+.wl-ga-actions .wl-button {
+  min-height: 38px;
+  padding: 9px 16px;
+  border-radius: 10px;
+  font-size: 14px;
+}
+
+/* ── 提示条：警告色（读不到统计时说清）──────────────────────────── */
+.wl-ga-note[data-tone='warn'] {
+  border: 1px solid color-mix(in srgb, var(--wl-warn) 35%, transparent);
+  background: color-mix(in srgb, var(--wl-warn) 8%, transparent);
+  color: var(--wl-warn);
+}

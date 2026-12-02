@@ -284,6 +284,22 @@ export function analyticsExclude(account, options = {}, { signal } = {}) {
 }
 
 /**
+ * **只看一个群**的统计（`analytics.group` → 侧车 `live_stats` 的 `only`）。
+ *
+ * 与 `analyticsRefresh` 的区别只有一个：口径是「这一个群」而不是全库。
+ * 群聊分析的六张卡片全靠它——「发言排行」是这个群里的成员排行，
+ * 「活跃时段」是这个群 24 小时的分布。
+ *
+ * → 与 `analyticsRefresh` 同形状，另带 `only` 字段。
+ */
+export function analyticsGroup(account, talker, options = {}, { signal } = {}) {
+  const args = { account, talker }
+  if (Number.isSafeInteger(options.since) && options.since > 0) args.since = options.since
+  if (Number.isSafeInteger(options.until) && options.until > 0) args.until = options.until
+  return liveRpc('analytics.group', args, { signal })
+}
+
+/**
  * 年度报告的年份表（`reports.years`）→ `{ rows, account, degraded, cached, savedAt, cacheError }`。
  *
  * `refresh: false` = **只给缓存**（没有缓存就是空表，不打侧车）：侧车没起来时年份选择器

@@ -585,6 +585,31 @@ export function createLiveRpc({ sidecar, callJson, log, cache, agentBridge, aiSt
     /** 上次的分析（缓存）。`args: { account }` → `{ cached: null | {savedAt, range, excluded, stats} }`。 */
     'analytics.get': async (args, ctx) => analytics(ctx).get(args?.account),
 
+    /**
+     * **只看一个群**的统计（`live_stats` 的 `only` 参数，2026-12-02 新增）。
+     *
+     * 为什么单开一条：`analytics.get` 是全库口径（所有会话加总），
+     * 而「群聊分析」要的是"这一个群里的成员发言、活跃时段、媒体类型"。
+     * 两者数字差几个数量级，混用会让用户以为分析错了。
+     *
+     * `args: { account, talker, since, until }` → 与 `analytics.get` 同形状，
+     * 另带 `only` 说明这是单会话口径。
+     */
+    'analytics.group': async (args) => {
+      if (!sidecar || typeof sidecar.rawCall !== 'function') {
+        throw new Error('微信侧车还没就绪：群聊分析需要侧车')
+      }
+      const account = typeof args?.account === 'string' ? args.account.trim() : ''
+      const only = typeof args?.talker === 'string' ? args.talker.trim() : ''
+      if (!only) throw new Error('群聊分析必须给 talker（要看哪个群）')
+      return sidecar.rawCall('live_stats', {
+        ...(account ? { account } : {}),
+        only,
+        since: args?.since,
+        until: args?.until,
+      })
+    },
+
     /** 新的分析。`args: { account, since?, until?, excluded?, range? }` → 与 `get` 的 `cached` 同形。 */
     'analytics.refresh': async (args, ctx) => analytics(ctx).refresh(args?.account, {
       ...boundedRange(args),

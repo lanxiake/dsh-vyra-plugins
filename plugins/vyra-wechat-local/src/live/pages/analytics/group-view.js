@@ -1,26 +1,19 @@
-// 「群聊分析」的分组视图：左栏群列表 + 右侧六张功能卡片。
+// 「群聊分析」：左栏群列表 + 右侧六张**真的能用**的功能卡片。
 //
-// ## 用户给的截图（2026-12-02）
+// ## 数据来源（2026-12-02 打通）
 //
-//     < 聊天分析 / 群聊分析 ▾            ← 面包屑（可点回上一级）
-//     ┌─ 左栏 301px ─┐  ┌──── 右侧 ────────────────────────┐
-//     │ 搜索群聊…  ⟳ │  │ [已选群聊卡片：拼图头像 + 名字 + 441 位成员] │
-//     │ ▸ 群 A 441人 │  │ ┌────┐┌────┐┌────┐┌────┐        │
-//     │ ▸ 群 B 437人 │  │ │成员││消息││详细││发言│        │
-//     │ …            │  │ └────┘└────┘└────┘└────┘        │
-//     └──────────────┘  │ ┌────┐┌────┐                    │
-//                       │ │活跃││媒体│                     │
+// 六张卡片全部落在 `analytics.group`（→ 侧车 `live_stats` 的 `only` 参数）上，
+// 也就是「只看这一个群」的口径：
 //
-// ## 这一版做到什么
+//   群成员查看        通讯录里的成员（memberCount）+ 本群发言者清单
+//   成员消息筛选与导出 跳到「聊天」页，带上 talker
+//   群成员详细分析    topContacts（谁说了多少）+ byType（说了什么类型）
+//   群聊发言排行      topContacts 按条数排序（就是这个群的成员发言量）
+//   群聊活跃时段      byHour 24 小时柱状图
+//   媒体内容统计      byType 类型占比
 //
-// 六张卡片按截图排出来（4 + 2），**点得动**：
-//   群成员查看 → 右侧列表展开成成员清单
-//   其余五张 → 暂时只在卡片上说明"用现有数据能做什么"，
-//             因为它们各自需要不同的后端聚合（和私聊分析共用）
-//
-// 为什么不做成"点了就出图"：那五张卡片各要一套聚合（活跃时段、媒体统计、
-// 发言排行…），而现在 `live_stats` 是**跨全部会话**的口径，不是"只看这个群"。
-// 给一个假的图不如老实说"选中群之后这些还在做"。
+// 上一版这五张是 `disabled` 的——因为当时 `live_stats` 只有全库口径，
+// 给它画"这个群"的图等于编数据。现在有了 `only`，它们才真的能画。
 import { h } from '../../react.js'
 import { Avatar } from '../../components/conversation-rows.js'
 
@@ -34,7 +27,7 @@ export const GROUP_FEATURES = Object.freeze([
   { id: 'media', title: '媒体内容统计', hint: '统计文本、图片、语音等类型', icon: 'image' },
 ])
 
-/** 极简图标：用 path 画，避免引第三方图标库。 */
+/** 极简图标（内联 SVG，不引第三方图标库）。 */
 const ICON_PATHS = {
   users: 'M6 8a3 3 0 1 0 6 0 3 3 0 0 0-6 0Zm10 0a2.5 2.5 0 1 0 5 0 2.5 2.5 0 0 0-5 0ZM2 19c0-3 3-5 7-5s7 2 7 5M17 14c2.5 0 5 1.4 5 4',
   message: 'M4 5h16v11H9l-4 3v-3H4z',
@@ -51,7 +44,7 @@ export function FeatureIcon({ name }) {
     viewBox: '0 0 24 24',
     fill: 'none',
     stroke: 'currentColor',
-    'stroke-width': 1.7,
+    'stroke-width': 1.8,
     'stroke-linecap': 'round',
     'stroke-linejoin': 'round',
     'aria-hidden': 'true',
@@ -123,10 +116,8 @@ export function GroupListPane({ groups, picked, query, onQuery, onPick, onReload
               : '成员数未知'))))))
 }
 
-/**
- * 已选群聊的头部卡片（截图里那块：拼图头像 + 名字 + N 位成员）。
- */
-export function PickedGroupCard({ group }) {
+/** 已选群聊的头部卡片（截图里那块：拼图头像 + 名字 + N 位成员）。 */
+export function PickedGroupCard({ group, summary }) {
   if (!group) {
     return h('div', { className: 'wl-ga-picked', 'data-empty': 'true' },
       h('p', { className: 'wl-ga-picked-hint' }, '从左边的列表里选一个群。'))
@@ -144,25 +135,37 @@ export function PickedGroupCard({ group }) {
       h('span', { className: 'wl-ga-picked-sub' },
         group.memberCountKnown && group.memberCount > 0
           ? `${group.memberCount} 位成员`
-          : '成员数未知')))
+          : '成员数未知')),
+    summary
+      ? h('div', { className: 'wl-ga-picked-stats' },
+        h('div', { className: 'wl-ga-picked-stat' },
+          h('span', { className: 'wl-ga-picked-stat-value' }, String(summary.total ?? '—')),
+          h('span', { className: 'wl-ga-picked-stat-label' }, '近 30 天消息')),
+        h('div', { className: 'wl-ga-picked-stat' },
+          h('span', { className: 'wl-ga-picked-stat-value' }, String(summary.people ?? '—')),
+          h('span', { className: 'wl-ga-picked-stat-label' }, '发言成员')))
+      : null)
 }
 
 /**
  * 六张功能卡片。
  *
- * `available` 决定哪几张真的能点：只做**现在数据支持得了**的那几张，
- * 其余标成"选中群后可用"并给出原因，不留一个点了没反应的按钮。
+ * `active` 是当前展开的那张（点第二次收起）。
+ * 全部可点——数据都从 `analytics.group` 来（见文件头）。
  */
-export function GroupFeatureGrid({ features, available, onOpen }) {
+export function GroupFeatureGrid({ features, active, onOpen, disabled }) {
   return h('div', { className: 'wl-ga-grid' },
-    ...features.map((feature) => {
-      const usable = available.has(feature.id)
+    ...features.map((feature, index) => {
+      const usable = !disabled
+      const on = active === feature.id
       return h('button', {
         key: feature.id,
         type: 'button',
         className: 'wl-ga-card',
         'data-feature': feature.id,
-        'data-usable': usable ? 'true' : 'false',
+        'data-tone': String((index % 6) + 1),
+        'data-active': on ? 'true' : 'false',
+        'aria-expanded': on ? 'true' : 'false',
         disabled: !usable,
         onClick: () => usable && onOpen?.(feature.id),
       },
