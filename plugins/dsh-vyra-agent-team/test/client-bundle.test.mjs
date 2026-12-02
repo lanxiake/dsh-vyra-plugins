@@ -230,7 +230,7 @@ test('★ 29: apply() builds the modules, installs the stylesheet and registers 
   assert.equal(typeof moduleTable, 'object', 'apply() built the inlined module table')
   assert.deepEqual(
     Object.keys(moduleTable).sort(),
-    ['badges.js', 'constants.js', 'data.js', 'index.js', 'locales.js', 'panel.js', 'styles.js'],
+    ['badges.js', 'capabilities.js', 'constants.js', 'data.js', 'index.js', 'locales.js', 'panel.js', 'styles.js'],
     'every inlined module is in the table: ' + Object.keys(moduleTable ?? {}).join(', '),
   )
   assert.equal(typeof moduleTable['index.js'].apply, 'function', 'the entry module is in the table under index.js')

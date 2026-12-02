@@ -66,6 +66,11 @@ export const LOCALE_KEYS = Object.freeze([
   'error.title', 'error.readOnly', 'error.network', 'error.auth', 'error.notFound', 'error.schema', 'error.retry', 'error.noRetry',
   'notice.inboxUnavailable', 'notice.halted', 'notice.staged', 'notice.cycle', 'notice.stale', 'notice.removedNearby', 'notice.authoritative',
   'tier.hot', 'tier.probe',
+  // 表单（`index.js` 的 `renderForm` 用）。列在这里，`test/client-panel.test.mjs` 那一条
+  // "每个键 zh/en 都有、且代码里用到的键都在表里"才会覆盖到它们。
+  'form.agentAdd', 'form.agentEdit', 'form.taskAdd', 'form.name', 'form.nameHint', 'form.role', 'form.roleHint',
+  'form.persona', 'form.capabilities', 'form.subject', 'form.description', 'form.assignee', 'form.assigneeAny',
+  'form.submit', 'form.create', 'form.cancel', 'form.required', 'form.unknownField',
 ])
 
 /** 错误码 → 标题文案键。按 `code` 分支（Task 20 §8 第 1 条），不匹配文案。 */
@@ -205,6 +210,8 @@ export function renderTaskRow(task, options = {}) {
     assignee,
     assigneeName: assigneeName ?? t('task.unassigned'),
     inCycle: entry.inCycle === true,
+    /** 还能被取消吗：终态（完成/失败/已取消）不能再取消。**只做展示，服务端仍会再判一次**。 */
+    cancellable: !['completed', 'failed', 'cancelled'].includes(id),
     depth: typeof entry.depth === 'number' && Number.isFinite(entry.depth) ? entry.depth : 0,
     evidenceShown: evidence.slice(0, EVIDENCE_SHOWN),
     evidenceHidden: Math.max(0, evidence.length - EVIDENCE_SHOWN),

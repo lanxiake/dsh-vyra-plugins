@@ -66,6 +66,7 @@ import { renderPanel } from './panel.js'
 import { LOCALE_KEYS, badgeClass } from './panel.js'
 import { LOCALES, NS, dictionaryOf, normalizeLocale, translator } from './locales.js'
 import { installStyles } from './styles.js'
+import { CAPABILITY_IDS } from '../members/capabilities.js'
 
 /** 挂载点常量（`client.js` 与用例都从这里取，避免两处写字面量）。 */
 export const SLOT_SIDEBAR = 'sidebar.panellist'
@@ -137,6 +138,12 @@ export function createTeamSource(options) {
   let started = false
   let teamsTimer = null
   let unsubscribeData = null
+
+  /** 写操作失败时把错误亮到面板上（与轮询失败的通道相同，用户只看到一个"错误"位置）。 */
+  const reportError = (error) => {
+    state.error = error ?? null
+    emit()
+  }
 
   const emit = () => {
     const view = { ...state, notes: [...state.notes] }
@@ -263,7 +270,135 @@ export function createTeamSource(options) {
     refreshTeams,
     /** 换团队。 */
     setTeam,
+    /** 写操作失败时把错误亮到面板上。 */
+    reportError,
+    /** 底层客户端（按钮直接调 op 用）。 */
+    client,
   }
+}
+
+/**
+ * 一张就地展开的表单（新建 / 编辑成员、新建任务）。
+ *
+ * 为什么**不做浮层**：面板槽位的父级是 `static` 定位，`position:fixed/absolute` 会相对**视口**
+ * 铺满，把标题栏和左侧菜单一起盖住（`styles.js` 模块注释里的第 1 条纪律）。所以表单就是列表
+ * 上方的一段卡片，占自己的位置。
+ *
+ * 表单**自己持有输入值**（`value` 由外部状态给，`onChange` 冒泡给外部）—— 这样"填到一半的快照
+ * 刷新"不会把用户敲的字冲掉：输入状态在面板组件里，与快照无关。
+ *
+ * @param {Function} h - `React.createElement`。
+ * @param {object} form
+ * @param {'agent'|'task'} form.kind
+ * @param {null | { id?: string, name?: string, role?: string, persona?: string, capabilities?: string[] }} [form.editing]
+ * @param {object} [form.values] - 当前输入值。
+ * @param {{ field?: string, message: string } | null} [form.error] - 上一次提交的拒绝原因。
+ * @param {Array<{ id: string, name: string, isLead?: boolean }>} [form.agents] - 任务的"指派给"选项。
+ * @param {(key: string, params?: object) => string} t
+ * @param {(patch: object) => void} onChange
+ * @param {() => void} onSubmit
+ * @param {() => void} onCancel
+ * @returns {object}
+ */
+export function renderForm(h, form, t, onChange, onSubmit, onCancel) {
+  const values = form.values ?? {}
+  const bad = form.error !== null && form.error !== undefined ? form.error.field ?? '' : ''
+  const fieldInput = (name, label, extra = {}) => {
+    const isBad = bad === name
+    return h('label', { key: `f-${name}`, className: `at-field${isBad ? ' at-field--bad' : ''}` },
+      h('span', { className: 'at-field-label' }, label),
+      h('input', {
+        type: 'text',
+        value: values[name] ?? '',
+        'data-testid': `at-form-${name}`,
+        // 受控：每次输入都把整份草稿冒泡上去（面板自己 setDraft），提交时直接拿它。
+        onChange: (event) => onChange({ [name]: event?.target?.value ?? '' }),
+        onKeyDown: (event) => {
+          // 回车提交 —— 名字这类单行字段填完就想走，不该逼人挪鼠标。
+          if (event?.key === 'Enter') onSubmit()
+        },
+        ...extra,
+      }))
+  }
+  const fieldArea = (name, label, placeholder) => {
+    const isBad = bad === name
+    return h('label', { key: `f-${name}`, className: `at-field${isBad ? ' at-field--bad' : ''}` },
+      h('span', { className: 'at-field-label' }, label),
+      h('textarea', {
+        value: values[name] ?? '',
+        placeholder,
+        'data-testid': `at-form-${name}`,
+        onChange: (event) => onChange({ [name]: event?.target?.value ?? '' }),
+      }))
+  }
+
+  const rows = []
+  if (form.kind === 'agent') {
+    rows.push(fieldInput('name', t('form.name'), { placeholder: t('form.nameHint'), autoFocus: true }))
+    rows.push(fieldInput('role', t('form.role'), { placeholder: t('form.roleHint') }))
+    rows.push(fieldArea('persona', t('form.persona')))
+    // 能力：勾选式，比手打 id 稳（打错一个 id 提交就会被 `capabilities` 拒绝）。
+    const picked = Array.isArray(values.capabilities) ? values.capabilities : []
+    rows.push(h('div', { key: 'f-capabilities', className: 'at-field' },
+      h('span', { className: 'at-field-label' }, t('form.capabilities')),
+      h('span', { className: 'at-chips' }, (form.capabilityOptions ?? []).map((id) => {
+        const on = picked.includes(id)
+        return h('label', { key: id, className: `at-chip${on ? ' at-chip--on' : ''}` },
+          h('input', {
+            type: 'checkbox',
+            checked: on,
+            'data-testid': `at-form-cap-${id}`,
+            onChange: () => {
+              const next = on ? picked.filter((item) => item !== id) : [...picked, id]
+              onChange({ capabilities: next })
+            },
+          }),
+          id)
+      }))))
+  } else {
+    rows.push(fieldInput('subject', t('form.subject'), { autoFocus: true }))
+    rows.push(fieldArea('description', t('form.description')))
+    const options = [{ id: '', name: t('form.assigneeAny') }, ...(form.agents ?? [])]
+    rows.push(h('label', { key: 'f-assignee', className: `at-field${bad === 'assignee' ? ' at-field--bad' : ''}` },
+      h('span', { className: 'at-field-label' }, t('form.assignee')),
+      h('select', {
+        value: values.assignee ?? '',
+        'data-testid': 'at-form-assignee',
+        onChange: (event) => onChange({ assignee: event?.target?.value ?? '' }),
+      }, options.map((agent) => h('option', { key: agent.id, value: agent.id }, agent.name)))))
+  }
+
+  const title = form.kind === 'agent'
+    ? (typeof form.editing?.id === 'string' ? t('form.agentEdit') : t('form.agentAdd'))
+    : t('form.taskAdd')
+
+  return h('form', {
+    key: 'form',
+    className: 'at-form',
+    'data-testid': 'at-form',
+    onSubmit: (event) => {
+      // 表单原生提交会刷新页面 —— 一律拦下，走我们自己的提交。
+      event?.preventDefault?.()
+      onSubmit()
+    },
+  }, [
+    h('h4', { key: 'title', className: 'at-form-title' }, title),
+    ...rows,
+    form.error !== null && form.error !== undefined
+      ? h('p', { key: 'error', className: 'at-field-error', 'data-testid': 'at-form-error' }, form.error.message)
+      : null,
+    h('div', { key: 'actions', className: 'at-form-actions' }, [
+      h('button', { key: 'cancel', type: 'button', className: 'at-btn at-btn--ghost at-btn--sm', 'data-testid': 'at-form-cancel', onClick: onCancel }, t('form.cancel')),
+      h('button', {
+        key: 'submit',
+        type: 'submit',
+        className: 'at-btn at-btn--primary at-btn--sm',
+        'data-testid': 'at-form-submit',
+        // 提交中的禁用由面板给（`form.busy`）：连点两次会建出两个成员。
+        disabled: form.busy === true,
+      }, form.submitLabel ?? t('form.submit')),
+    ]),
+  ])
 }
 
 /**
@@ -315,17 +450,73 @@ export function renderTree(h, view, options = {}) {
     }
   }
   if (view.kind === 'team') {
+    // 表单（新建/编辑成员、新建任务）就地展开在最上面：填完不用滚到底才知道成没成。
+    if (options.form !== null && options.form !== undefined) {
+      children.push(renderForm(h, options.form, t, options.onChangeForm ?? (() => {}), options.onSubmitForm ?? (() => {}), options.onCancelForm ?? (() => {})))
+    }
+    // 成员区头部：标题 + 「添加成员」。
+    children.push(h('div', { key: 'agents-head', className: 'at-section-head' },
+      h('h3', { className: 'at-section-title' }, t('section.agents', { n: (view.agents ?? []).length })),
+      options.readOnly !== true
+        ? h('button', {
+          type: 'button',
+          key: 'add-agent',
+          className: 'at-btn at-btn--primary at-btn--sm',
+          'data-testid': 'at-add-agent',
+          onClick: () => options.onAction?.({ id: 'add-agent' }),
+        }, t('agent.add'))
+        : null))
     children.push(h('ul', { key: 'agents', className: 'at-agents' },
-      (view.agents ?? []).map((agent) => h('li', { key: agent.id, className: `at-card ${agent.classes.join(' ')}` },
+      (view.agents ?? []).map((agent) => h('li', { key: agent.id, className: 'at-card' },
         h('span', { className: 'at-card-top' },
           h('span', { className: 'at-card-name' }, agent.name),
           h('span', { className: agent.classes[0] }, agent.label)),
-        h('span', { className: 'at-card-sub' }, agent.subtitle)))))
-    children.push(h('ul', { key: 'tasks', className: 'at-tasks' },
-      (view.tasks ?? []).map((task) => h('li', { key: task.id, className: `at-task ${task.classes.join(' ')}` },
-        h('span', { className: task.classes[0] }, task.label),
-        h('span', { className: 'at-task-subject' }, task.subject),
-        task.evidenceHidden > 0 ? h('span', { className: 'at-task-more' }, task.evidenceMoreText) : null))))
+        h('span', { className: 'at-card-sub' }, agent.subtitle),
+        options.readOnly !== true
+          ? h('span', { className: 'at-card-actions' },
+            h('button', {
+              type: 'button',
+              key: 'edit',
+              className: 'at-btn at-btn--ghost at-btn--sm',
+              'data-testid': 'at-edit-agent-' + agent.id,
+              onClick: () => options.onAction?.({ id: 'edit-agent', agentId: agent.id }),
+            }, t('agent.edit')),
+            agent.isLead === true
+              ? null
+              : h('button', {
+                type: 'button',
+                key: 'remove',
+                className: 'at-btn at-btn--danger at-btn--sm',
+                'data-testid': 'at-remove-agent-' + agent.id,
+                onClick: () => options.onAction?.({ id: 'remove-agent', agentId: agent.id }),
+              }, t('agent.remove')))
+          : null))))
+    children.push(h('section', { key: 'tasks-block', className: 'at-section' },
+      h('div', { key: 'tasks-head', className: 'at-section-head' },
+        h('h3', { className: 'at-section-title' }, t('section.tasks', { n: (view.tasks ?? []).length })),
+        options.readOnly !== true
+          ? h('button', {
+            type: 'button',
+            key: 'add-task',
+            className: 'at-btn at-btn--primary at-btn--sm',
+            'data-testid': 'at-add-task',
+            onClick: () => options.onAction?.({ id: 'add-task' }),
+          }, t('task.add'))
+          : null),
+      h('ul', { key: 'tasks', className: 'at-tasks' },
+        (view.tasks ?? []).map((task) => h('li', { key: task.id, className: 'at-task' },
+          h('span', { className: task.classes[0] }, task.label),
+          h('span', { className: 'at-task-subject' }, task.subject),
+          task.evidenceHidden > 0 ? h('span', { className: 'at-task-more' }, task.evidenceMoreText) : null,
+          options.readOnly !== true && task.cancellable === true
+            ? h('button', {
+              type: 'button',
+              key: 'cancel',
+              className: 'at-btn at-btn--ghost at-btn--sm',
+              'data-testid': 'at-cancel-task-' + task.id,
+              onClick: () => options.onAction?.({ id: 'cancel-task', taskId: task.id }),
+            }, t('task.cancel'))
+            : null)))))
   }
   return h('section', { className: `at-panel at-panel--${view.kind}` }, children)
 }
@@ -445,6 +636,11 @@ export function apply(ctx, options) {
      * 每秒推进一次，横幅才会如实变化；快照真的更新时，`receivedAt` 变化会让年龄回到 0。
      */
     const [now, setNow] = options.useState(() => Date.now())
+    /**
+     * 打开着的表单（`null` = 没开）。**与快照分开存**：快照每秒刷新一次，草稿存在这里，
+     * 用户敲到一半的快照到达不会把输入冲掉。
+     */
+    const [form, setForm] = options.useState(() => null)
     const alive = options.useRef(null)
 
     options.useEffect(() => {
@@ -508,12 +704,121 @@ export function apply(ctx, options) {
         })()
         return
       }
+      // ── 成员与任务（P0 增删改）。全部经 `data.client.call`，失败按 `code` 报给用户，
+      // 成功后 `bump()` 立刻重读一次，不让用户对着旧快照猜。
+      const teamId = snapshot.teamId
+      const run = (op, body) => {
+        if (typeof teamId !== 'string' || teamId === '') return
+        void (async () => {
+          const result = await data.client.call(op, { teamId, ...body })
+          if (result.ok !== true) {
+            data.reportError?.(result.error)
+            return
+          }
+          await data.refreshTeams()
+          await data.client.bump(teamId)
+        })()
+      }
+      if (action.id === 'add-agent') {
+        setForm({ kind: 'agent', editing: null, error: null, values: { name: '', role: '', persona: '', capabilities: [] } })
+        return
+      }
+      if (action.id === 'edit-agent') {
+        // 回填当前值：编辑是"改几个字"，不是"从空白重填"。
+        const agent = (view.agents ?? []).find((item) => item.id === action.agentId)
+        setForm({
+          kind: 'agent',
+          editing: { id: action.agentId },
+          error: null,
+          values: {
+            name: agent?.name ?? '',
+            role: agent?.role ?? '',
+            persona: agent?.persona ?? '',
+            capabilities: Array.isArray(agent?.capabilities) ? [...agent.capabilities] : [],
+          },
+        })
+        return
+      }
+      if (action.id === 'remove-agent') {
+        run('delete-agent', { agentId: action.agentId })
+        return
+      }
+      if (action.id === 'add-task') {
+        setForm({ kind: 'task', editing: null, error: null, values: { subject: '', description: '', assignee: '' } })
+        return
+      }
+      if (action.id === 'cancel-task') {
+        run('cancel-task', { taskId: action.taskId })
+        return
+      }
       options.onAction?.(action)
-    }, [t])
+    }, [t, snapshot.teamId, view])
 
     const onSelectTeam = options.useCallback((teamId) => {
+      // 换团队就把半截表单丢掉：那份草稿属于上一个团队。
+      setForm(null)
       void data.setTeam(teamId)
     }, [])
+
+    /**
+     * 提交表单。失败**不关表单**：把拒绝原因按 `field` 标到对应输入框，用户改一个字就能再提交。
+     * 成功后收起表单并重读一次快照。
+     */
+    const onSubmitForm = options.useCallback(() => {
+      if (form === null || form.busy === true) return
+      const teamId = snapshot.teamId
+      if (typeof teamId !== 'string' || teamId === '') return
+      const values = form.values ?? {}
+      // 客户端先拦一次必填：省一次往返，也让"空着点保存"立刻有反馈。
+      const missing = form.kind === 'agent'
+        ? (String(values.name ?? '').trim() === '' ? 'name' : null)
+        : (String(values.subject ?? '').trim() === '' ? 'subject' : null)
+      if (missing !== null) {
+        setForm({ ...form, error: { field: missing, message: t('form.required') } })
+        return
+      }
+      const body = form.kind === 'agent'
+        ? {
+          ...(typeof form.editing?.id === 'string' ? { agentId: form.editing.id } : {}),
+          name: String(values.name ?? '').trim(),
+          role: String(values.role ?? '').trim(),
+          persona: String(values.persona ?? ''),
+          capabilities: Array.isArray(values.capabilities) ? values.capabilities : [],
+        }
+        : {
+          subject: String(values.subject ?? '').trim(),
+          description: String(values.description ?? ''),
+          assignee: values.assignee === undefined || values.assignee === '' ? null : values.assignee,
+        }
+      const op = form.kind === 'agent' ? 'save-agent' : 'create-task'
+      setForm({ ...form, busy: true, error: null })
+      void (async () => {
+        const result = await data.client.call(op, { teamId, ...body })
+        if (result.ok !== true) {
+          const error = result.error ?? { message: t('error.network') }
+          setForm({
+            ...form,
+            busy: false,
+            error: {
+              field: typeof error.field === 'string' ? error.field : undefined,
+              message: typeof error.message === 'string' && error.message !== ''
+                ? error.message
+                : t('form.unknownField', { field: String(error.code ?? '?') }),
+            },
+          })
+          return
+        }
+        setForm(null)
+        await data.refreshTeams()
+        await data.client.bump(teamId)
+      })()
+    }, [form, snapshot.teamId, t])
+
+    const onChangeForm = options.useCallback((patch) => {
+      setForm((previous) => (previous === null ? previous : { ...previous, values: { ...previous.values, ...patch } }))
+    }, [])
+
+    const onCancelForm = options.useCallback(() => setForm(null), [])
 
     return renderTree(h, view, {
       t,
@@ -522,6 +827,14 @@ export function apply(ctx, options) {
       readOnly: snapshot.writable === false,
       teams: snapshot.teams,
       teamId: snapshot.teamId,
+      form: form === null ? null : {
+        ...form,
+        agents: view.agents ?? [],
+        capabilityOptions: CAPABILITY_IDS,
+      },
+      onSubmitForm,
+      onChangeForm,
+      onCancelForm,
     })
   }
 

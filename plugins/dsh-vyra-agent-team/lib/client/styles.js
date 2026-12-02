@@ -117,6 +117,35 @@ export const CSS = [
   '.at-badge--pending,.at-badge--claimed,.at-badge--open{color:var(--dsw-alias-label-primary);border-color:var(--dsw-alias-border-l2)}',
   '.at-badge--unassigned,.at-badge--unknown,.at-badge--removed{color:var(--dsw-alias-state-idle-primary);border-color:var(--dsw-alias-border-l1)}',
   '.at-card--lead{border-color:var(--dsw-alias-state-business-primary)}',
+  // ---- 区段头（成员 / 任务）：标题在左，动作在右 ------------------------------------------
+  // 竖排的 section 让「成员」与「任务」两块各自有边界；头一行不折（否则按钮会挤到标题下方）。
+  '.at-section{display:flex;flex-direction:column;gap:6px;min-height:0}',
+  '.at-section-head{display:flex;flex:none;align-items:center;gap:8px;min-width:0}',
+  '.at-section-title{flex:1;min-width:0;margin:0;font-size:13px;font-weight:600;line-height:1.4;color:var(--dsw-alias-label-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+  // 卡片右下角的小动作：始终贴在本行末尾，不与名称争宽。
+  '.at-card-actions{display:flex;flex:none;justify-content:flex-end;gap:4px;margin-top:4px}',
+  // ---- 按钮变体（小号 / 幽灵 / 危险）------------------------------------------------------
+  '.at-btn--sm{align-self:center;padding:2px 8px;font-size:12px;line-height:18px}',
+  '.at-btn--ghost{border-color:transparent;background:transparent;color:var(--dsw-alias-label-secondary)}',
+  '.at-btn--ghost:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}',
+  '.at-btn--danger{border-color:var(--dsw-alias-state-error-primary);color:var(--dsw-alias-state-error-primary);background:transparent}',
+  '.at-btn--danger:hover{background:var(--dsw-alias-bg-layer-2)}',
+  '.at-btn:disabled{opacity:.55;cursor:default}',
+  // ---- 表单（新建 / 编辑成员、新建任务）---------------------------------------------------
+  // 面板里就地展开的一段卡片，不做浮层：槽位父级是 static，浮层会相对视口定位（见模块注释）。
+  '.at-form{display:flex;flex-direction:column;gap:6px;padding:10px;border-radius:var(--dsw-radius-md);border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2)}',
+  '.at-form-title{margin:0;font-size:13px;font-weight:600;line-height:1.4;color:var(--dsw-alias-label-primary)}',
+  '.at-field{display:flex;flex-direction:column;gap:2px;min-width:0}',
+  '.at-field-label{font-size:12px;line-height:1.5;color:var(--dsw-alias-label-secondary)}',
+  '.at-field input,.at-field textarea,.at-field select{min-width:0;padding:4px 6px;border-radius:var(--dsw-radius-sm);border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:13px}',
+  '.at-field textarea{resize:vertical;min-height:56px}',
+  '.at-field--bad input,.at-field--bad textarea,.at-field--bad select{border-color:var(--dsw-alias-state-error-primary)}',
+  '.at-field-error{margin:0;font-size:12px;line-height:1.5;color:var(--dsw-alias-state-error-primary)}',
+  '.at-form-actions{display:flex;justify-content:flex-end;gap:6px}',
+  '.at-chips{display:flex;flex-wrap:wrap;gap:4px}',
+  '.at-chip{display:inline-flex;align-items:center;gap:4px;padding:1px 6px;border-radius:var(--dsw-radius-sm);border:1px solid var(--dsw-alias-border-l2);font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary);cursor:pointer}',
+  '.at-chip input{accent-color:var(--dsw-alias-state-business-primary);margin:0}',
+  '.at-chip--on{border-color:var(--dsw-alias-state-business-primary);color:var(--dsw-alias-label-primary)}',
   // ---- 小屏：窄于 720px 时网格折成单列、标题不再强制一行 ---------------------------------
   // 用容器宽度语义的媒体查询在宿主里最稳（槽位宽度≈视口宽度减去侧栏）。
   '@media (max-width:720px){.at-agents{grid-template-columns:1fr}.at-task{flex-wrap:wrap}.at-task-subject{white-space:normal;flex:1 1 100%}}',
