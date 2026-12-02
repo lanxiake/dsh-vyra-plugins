@@ -1,6 +1,7 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import { validateWorkbench } from './workbench-schema.mjs'
+import { WORKBENCH_TEMPLATES } from './workbench-manifest.mjs'
 
 const base = {
   schema: 'vyra.workbench/1',
@@ -56,4 +57,14 @@ test('caps the free-text fields and the member count', () => {
   assert.ok(long.errors.some((e) => e.startsWith('members: exceeds 40 members')))
   const caps = validateWorkbench({ ...base, capabilities: { zh: 'x'.repeat(401) } })
   assert.ok(caps.errors.includes('capabilities.zh: exceeds 400 characters'))
+})
+
+test('every shipped template validates and ids are unique', () => {
+  const ids = new Set()
+  for (const template of WORKBENCH_TEMPLATES) {
+    const result = validateWorkbench(template)
+    assert.equal(result.ok, true, `${template.id}: ${result.errors?.join('; ')}`)
+    assert.equal(ids.has(template.id), false, `duplicate id ${template.id}`)
+    ids.add(template.id)
+  }
 })
