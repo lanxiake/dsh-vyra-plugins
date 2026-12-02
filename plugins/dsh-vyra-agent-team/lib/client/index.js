@@ -536,15 +536,15 @@ export function apply(ctx, options) {
   // 语义同 agent-manager 的 `ctx.effect(() => ctx.locale.register(...), …)`：声明生命周期里
   // 建描述符、卸载时由 Cordis 一起撤掉。两个 inject 都在回调的同步路径里发生。
   //
-  // ⚠️ **`locale.register` 只能调一次**：宿主 `LocaleRuntime.register` 对同一个 ns 的同一
-  // 语言重复注册会**抛错**（`locale namespace "…" already has locale "zh"`）。而宿主对同一条
-  // entry 会多次 `apply()`（预创建一次、`reconcile` 再一次），所以第二次 `apply()` 若再注册
-  // 一次，整个 `apply()` 就抛 —— 面板静默不出现，真机实测（2026-12-02）。注册是**进程级**
-  // 的事实，不是这条 entry 的 effect，所以放在 `LOCALES_REGISTERED` 里按 ctx 记一次。
-  if (!LOCALES_REGISTERED.has(ctx)) {
-    LOCALES_REGISTERED.add(ctx)
-    ctx.locale.register(NS, { zh: LOCALES.zh, en: LOCALES.en })
-  }
+  // ⚠️ **`locale.register` 对同一个 ns 的同一语言只能成功一次**：宿主 `LocaleRuntime.register`
+  // 第二次会**抛** `locale namespace "…" already has locale "zh"`。而宿主对同一条 entry 会多次
+  // `apply()`（预创建一次、`reconcile` 再一次，且**每次的 ctx 都是新的 fiber ctx**），所以
+  // - 按 `ctx` 记忆没有用（每次都是新对象，守卫永远 miss —— 真机实测 2026-12-02）；
+  // - 正确的判据是"**这个 ns 在宿主里是否已经注册过**"，与 ctx 无关。
+  //
+  // 两层防：① 先问宿主快照里有没有这个 ns，有就跳过；② 真注册时只吞"已经存在"这一种错误，
+  // 其它（例如宿主接口变了）照抛 —— 别把真故障静默吞掉。
+  ensureDictionaries(ctx)
   ctx.effect(() => declare(), 'agent-team: slots')
 
   /**
@@ -578,15 +578,41 @@ export function apply(ctx, options) {
 const SLOT_OWNER = new WeakMap()
 
 /**
- * 已经向宿主注册过词典的 ctx。
+ * 把面板词典注册进宿主，**幂等到"这个 ns 已经存在"为止**。
  *
- * 宿主 `LocaleRuntime.register` 对同一个 ns 的同一语言**重复注册会抛**，而宿主会多次
- * `apply()` 同一条 entry；所以词典注册必须是"每个 ctx 一次"，不能放进 `ctx.effect`
- * （effect 会随重载反复执行）。
+ * 为什么不能用 `WeakSet<ctx>` 记（我第一版就是这么写的，真机证明它永远 miss）：宿主每次
+ * `apply()` 给的 `ctx` 都是**新的 fiber ctx**，按 ctx 记忆等于没记。
  *
- * @type {WeakSet<object>}
+ * 判据与 ctx 无关，是"**这个 locale 命名空间在宿主里有没有**"：
+ *
+ * 1. 先问 `ctx.locale.getSnapshot()`：宿主自己跨 apply 保存 `locales`，里面有 `NS` 就跳过；
+ * 2. 真要注册时，只吞"已经存在"这一类错误（宿主文案 / 重复注册），**其它照抛** ——
+ *    把真故障静默吞掉比重复注册更糟。
+ *
+ * @param {object} ctx - 带 `locale` 服务的插件上下文。
+ * @returns {'skipped' | 'registered' | 'already'}
  */
-const LOCALES_REGISTERED = new WeakSet()
+export function ensureDictionaries(ctx) {
+  const locale = ctx?.locale
+  if (typeof locale?.register !== 'function') return 'skipped'
+  if (typeof locale.getSnapshot === 'function') {
+    try {
+      const snapshot = locale.getSnapshot()
+      const known = Array.isArray(snapshot?.locales) ? snapshot.locales : []
+      if (known.includes(NS)) return 'skipped'
+    } catch {
+      // 快照读不出来就退回下面那次"注册 + 只吞已存在"的路径；这里不该因此让面板不出现。
+    }
+  }
+  try {
+    locale.register(NS, { zh: LOCALES.zh, en: LOCALES.en })
+    return 'registered'
+  } catch (error) {
+    const message = String(error?.message ?? error)
+    if (/already has locale/u.test(message) || /already registered/u.test(message)) return 'already'
+    throw error
+  }
+}
 
 /** 面板导出的杂项（用例用；宿主不用）。 */
 export const __internal = Object.freeze({
