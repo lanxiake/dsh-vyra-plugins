@@ -224,10 +224,18 @@ export async function main(root = resolve(import.meta.dirname, '..')) {
   // a file from above its own directory, so the one implementation is rendered
   // into the package at build time and compared with it by two suites.
   const rulesWritten = writeServiceRules(root)
+  // The market's bundle cannot import `workbench/*.mjs` (the Host evaluates it as
+  // a string), so those modules are rendered into `client.js` between two
+  // markers. Regenerating it here is what makes the stale-block message on a
+  // failed `pnpm run test:market` true: before this line existed, nothing in the
+  // build path wrote that block and the renderer's own writer was unreachable.
+  const inline = await import('../plugins/vyra-plugin-market/workbench/client-inline.mjs')
+  const inlineResult = inline.writeClientInline(root)
   console.log(`build-index: wrote ${domestic.plugins.length} plugin(s) and ${templates.length} workbench template(s) `
     + 'to docs/index.json (gitcode) and docs/index-github.json (github)')
   console.log('build-index: refreshed plugins/dsh-vyra-workbench/lib/templates.data.json from the same templates')
   console.log(`build-index: refreshed ${rulesWritten.join(', ')} from scripts/workbench-schema.mjs`)
+  console.log(`build-index: ${inlineResult.written ? 'regenerated' : 'left unchanged'} plugins/vyra-plugin-market/client.js inline block`)
 }
 
 // `node scripts/build-index.mjs` and `pnpm run build:index` both land here; an
