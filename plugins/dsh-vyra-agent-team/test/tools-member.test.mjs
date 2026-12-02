@@ -153,7 +153,18 @@ function makeRt({ root, db, agents = fakeAgents(), withGroup = true }) {
     db: () => db,
     readTeam: (teamId) => readTeam(root, teamId),
     writeTeam: (teamId, team) => writeTeam(root, teamId, team),
-    mutateTeam: (teamId, fn) => mutateTeam(root, teamId, fn),
+    // ★ 替身必须**比宿主严**（fix round 8 / I-4）。装配层（`index.js:639`）在 `mutateTeam`
+    //   前面有 `await assertWriteIdentity(teamId, 'mutate')`，只读窗口下它抛 `read-only`，
+    //   于是工具层那条"写名册被拒 → `write-failed`"的分支在真机上会走。第一版的替身直接
+    //   转调 `mutateTeam`，那条分支**一条用例都没跑过**，而承载 A-1 修复的正是这个文件。
+    //
+    //   `rt.writeDenied` 用来注入"只读窗口"（见 `★ 只读窗口` 用例）；缺省 `null` = 可写。
+    mutateTeam: async (teamId, fn) => {
+      if (rt.writeDenied !== null && rt.writeDenied !== undefined) {
+        throw Object.assign(new Error(rt.writeDenied), { code: 'read-only' })
+      }
+      return mutateTeam(root, teamId, fn)
+    },
     canWrite: async () => true,
     now: () => 1_800_000_000_000,
     locate: sessionIndex(root),
@@ -407,7 +418,100 @@ describe('★ team_update：终态不可变，但可追加证据', () => {
       const { result } = await asAlice(memberTools(rt), 'team_update', { task_id: taskId, attempt_id: 'att_deadbeef', note: '我加一句' })
       assert.equal(result.ok, false)
       assert.equal(result.code, 'stale')
-      assert.equal((await taskOnDisk(root, taskId)).evidence, undefined, '★ 没有证据被写进去')
+      // fix round 8 / I-2：`evidence` 现在**从出生就存在**（`newTask` 写 `evidence: []`），
+      // 所以判据不再是"字段不存在"，而是"数组里没有多出东西"。
+      assert.deepEqual((await taskOnDisk(root, taskId)).evidence, [], '★ 没有证据被写进去')
+    } finally {
+      db.close()
+    }
+  })
+
+  test('★ 事件写失败 → 结果里带 `warnings`（以前只进日志，用户仍看到 ok:true）', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam()
+    try {
+      const { taskId, attemptId } = await claimedTask(root, { status: 'in_progress' })
+      const { rt } = makeRt({ root, db })
+      // 让 `appendEvent` 失败：在 `events/` **本该是目录**的位置放一个同名文件，
+      // 于是 `<root>/events/<teamId>.jsonl` 的父目录建不出来。
+      const { writeFile } = await import('node:fs/promises')
+      await writeFile(join(root, 'events'), 'not a directory', { flag: 'w' }).catch(() => undefined)
+      const { result } = await asAlice(memberTools(rt), 'team_update', {
+        task_id: taskId, attempt_id: attemptId, status: 'completed', summary: '做完了',
+      })
+      // 收尾本身照常成功（事件不是关键路径）……
+      assert.equal(result.ok, true, JSON.stringify(result))
+      assert.equal(result.status, 'completed')
+      // ……但失败必须**看得见**。
+      assert.ok(Array.isArray(result.warnings) && result.warnings.length > 0, `缺 warnings：${JSON.stringify(result)}`)
+      assert.match(result.warnings.join(' '), /写事件失败/)
+    } finally {
+      db.close()
+    }
+  })
+
+  test('★ 只读窗口：写名册被拒 → `write-failed`，且不留下半截状态（I-4）', { timeout: TIMEOUT_MS }, async () => {
+    // 真机上 `index.js` 的 `mutateTeam` 前面有 `assertWriteIdentity`，只读窗口会抛
+    // `read-only`。工具层必须把它转成一个**可读的拒绝**，而不是抛给模型或静默成功。
+    const { root, db } = await makeTeam()
+    try {
+      const { taskId, attemptId } = await claimedTask(root, { status: 'in_progress' })
+      const { rt } = makeRt({ root, db })
+      rt.writeDenied = '本窗口没有写权（模拟只读窗口）'
+      const { result } = await asAlice(memberTools(rt), 'team_update', {
+        task_id: taskId, attempt_id: attemptId, status: 'completed', summary: '想收尾',
+      })
+      assert.equal(result.ok, false, `只读窗口不许假装成功：${JSON.stringify(result)}`)
+      assert.equal(result.code, 'write-failed')
+      assert.match(result.message, /写名册被拒|read-only|写权/)
+      // 名册没有被改（没有半截状态：状态、令牌、证据都原样）。
+      const task = await taskOnDisk(root, taskId)
+      assert.equal(task.status, 'in_progress')
+      assert.equal(task.attemptId, attemptId, '令牌没被清掉——成员还可以在可写窗口里重试')
+      assert.deepEqual(task.evidence, [])
+      assert.equal(task.result, null)
+      // 账本那边也没有被动过（既没结算 work，也没有别的东西）。
+      const { readEventsDetailed } = await import('../lib/state/events.js')
+      const { events } = await readEventsDetailed(root, TEAM)
+      assert.equal(events.filter((event) => event.kind === 'task-update').length, 0, '被拒的上报不写事件')
+    } finally {
+      db.close()
+    }
+  })
+
+  test('★ 结算之后用**旧令牌**纯追加一条证据：放行（这条承诺在 fix round 8 之前不可达）', { timeout: TIMEOUT_MS }, async () => {
+    // `member.js` 的判据有第二个析取项：`evidence` 里记过这个令牌 → 允许纯追加。
+    // 这条承诺过去**永远走不到**：`newTask` 不写 `evidence`，`Array.isArray(task.evidence)`
+    // 恒为假（审查探针：真 `team_delegate` 建出的任务 `evidence=ABSENT`）。fix round 8 让
+    // `newTask` 写出 `evidence: []`，并让 `assertTeamShape` / 迁移认可它，本用例才成立。
+    const { root, db } = await makeTeam()
+    try {
+      const { taskId, attemptId } = await claimedTask(root, { status: 'in_progress' })
+      const { rt } = makeRt({ root, db })
+      const defs = memberTools(rt)
+
+      // ① 带状态上报一次：证据里记下这一代令牌，同时任务进终态、令牌被清空。
+      const first = await asAlice(defs, 'team_update', {
+        task_id: taskId, attempt_id: attemptId, status: 'completed', summary: '做完了', note: '第一个坑：token 刷新时机',
+      })
+      assert.equal(first.result.ok, true, JSON.stringify(first.result))
+      const settled = await taskOnDisk(root, taskId)
+      assert.equal(settled.status, 'completed')
+      assert.equal(settled.attemptId, null, '前置：结算时令牌被清空了')
+      assert.equal(settled.evidence.length, 1, '★ 证据真的写进去了（以前这里恒为空/不存在）')
+      assert.equal(settled.evidence[0].attemptId, attemptId)
+
+      // ② 用**同一个旧令牌**纯追加（不带 status）：必须放行 —— 这就是那条承诺。
+      const late = await asAlice(defs, 'team_update', { task_id: taskId, attempt_id: attemptId, note: '第二个坑' })
+      assert.equal(late.result.ok, true, `★ 结算后的纯追加必须放行（实际 ${JSON.stringify(late.result)}）`)
+      assert.equal(late.result.evidence, 2, '两条证据')
+      const after = await taskOnDisk(root, taskId)
+      assert.equal(after.evidence.length, 2)
+      assert.equal(after.status, 'completed', '纯追加不改状态')
+      assert.equal(after.attemptId, null, '纯追加也不把令牌写回去')
+      // 而**带状态**的旧令牌仍然被拒（fail-closed 没有因为这条通道而变宽）。
+      const withStatus = await asAlice(defs, 'team_update', { task_id: taskId, attempt_id: attemptId, status: 'failed', error: 'x' })
+      assert.equal(withStatus.result.ok, false)
+      assert.equal(withStatus.result.code, 'stale')
     } finally {
       db.close()
     }

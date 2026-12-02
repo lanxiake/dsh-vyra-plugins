@@ -220,15 +220,21 @@ const MIGRATIONS = Object.freeze([
  * @param {Record<string, unknown>} team - 迁移路径上的团队对象（`migrateTeam` 的浅拷贝）。
  * @returns {Record<string, unknown>} 如果补过东西，是一个新团队对象；否则原样返回。
  */
-function fillMissingDispatchOrigin(team) {
+function fillMissingTaskFields(team) {
   const tasks = team.tasks
   if (tasks === null || typeof tasks !== 'object' || Array.isArray(tasks)) return team
   let patched
   for (const [key, task] of Object.entries(tasks)) {
     if (task === null || typeof task !== 'object' || Array.isArray(task)) continue
-    if (Object.hasOwn(task, 'dispatchedBy')) continue
+    // 每一项是「字段名 → 缺了补什么」。补的值都是**空值**（`null` / `[]`），从不从别的
+    // 字段推断 —— 见上面那一节为什么"猜一个"比"留空"更糟。
+    const patch = {}
+    if (!Object.hasOwn(task, 'dispatchedBy')) patch.dispatchedBy = null
+    // fix round 8 / I-2：`evidence` 与 `dispatchedBy` 同一种"纯追加的可空字段"。
+    if (!Object.hasOwn(task, 'evidence')) patch.evidence = []
+    if (Object.keys(patch).length === 0) continue
     patched ??= { ...tasks }
-    patched[key] = { ...task, dispatchedBy: null }
+    patched[key] = { ...task, ...patch }
   }
   // 一条都不用补时连表都不复制：常规路径（新文件）保持零分配。
   return patched === undefined ? team : { ...team, tasks: patched }
@@ -245,7 +251,7 @@ function fillMissingDispatchOrigin(team) {
  * - **不碰入参**：整个过程只写新对象 —— 顶层是新对象，`tasks` 表在需要补字段时也是新
  *   对象，被补的记录同样是新记录。共享引用的只有「不会去写」的那些（`agents`、
  *   未补的任务记录），因此入参逐字段保持原样（`test/team.test.mjs` 用 JSON 快照钉住）。
- * - 迁移链之外还有一步**补字段**（{@link fillMissingDispatchOrigin}），它跑在任何版本
+ * - 迁移链之外还有一步**补字段**（{@link fillMissingTaskFields}），它跑在任何版本
  *   的文件上：`dispatchedBy` 这类纯追加的可空字段靠它补齐，而不是靠升
  *   `schemaVersion`（为什么不能升版、升版伤的是降级，见那一节的长注释）。
  *
@@ -277,7 +283,7 @@ export function migrateTeam(raw) {
     version += 1
   }
   migrated.schemaVersion = version
-  return fillMissingDispatchOrigin(migrated)
+  return fillMissingTaskFields(migrated)
 }
 
 /** 规格 §3.2 的 Team 顶层字段。缺任何一个，落盘的名册就不再是这份格式。 */
@@ -334,6 +340,7 @@ const TASK_KEYS = Object.freeze([
   'reassigning',
   'result',
   'failure',
+  'evidence',
   'createdAt',
   'updatedAt',
 ])
@@ -412,6 +419,9 @@ export function assertTeamShape(team) {
     if (!isStringOrNull(record.attemptId)) fail(`tasks[${key}].attemptId 必须是字符串或 null`)
     if (!isScalar(record.reassigning, 'boolean')) fail(`tasks[${key}].reassigning 必须是布尔`)
     if (!isArrayOfStrings(record.dependencies)) fail(`tasks[${key}].dependencies 必须是字符串数组`)
+    // `evidence` 的**元素**形状宽松（成员上报时写入，字段随版本演进）；这里只钉"是数组"，
+    // 因为 `member.js` 的判据正是 `Array.isArray(task.evidence)`。
+    if (!Array.isArray(record.evidence)) fail(`tasks[${key}].evidence 必须是数组`)
     // **只查类型，不查指向**：`dispatchedBy` 指向名册里不存在的 agent 是合法数据。
     // 删成员（`status: 'removed'` 之后可能被清出名册）、任务先于派出人入册、用户手工
     // 改文件，都会留下悬空 id；若在这里拒绝，一次删人就能让整个团队再也写不回去。
@@ -537,6 +547,18 @@ export function newTask(init) {
     reassigning: false,
     result: null,
     failure: null,
+    // ★ `evidence` 必须**从出生就存在**（fix round 8 / I-2）。
+    //
+    //   `tools/member.js` 的 `team_update` 有一条承诺："纯追加证据（只传 `note`）不要求
+    //   当前令牌 —— 这一代已经结算过也允许补一句话"，判据是
+    //   `Array.isArray(task.evidence) && task.evidence.some(…)`。而 `newTask` 从来不写这个
+    //   字段，`assertTeamShape` 也不要求它，于是那个析取项在**任何**真实任务上都为假：
+    //   承诺写在注释里、永远走不到。审查者用真 `team_delegate` 建出的任务探针确认过
+    //   `evidence=ABSENT`。
+    //
+    //   补 `[]` 而不是从别处推：新任务当然没有证据。老文件由
+    //   {@link fillMissingTaskFields} 幂等补齐（不升 `schemaVersion`，理由见那一节）。
+    evidence: [],
     createdAt: now,
     updatedAt: now,
   }

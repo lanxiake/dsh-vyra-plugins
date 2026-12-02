@@ -173,6 +173,7 @@ test('newAgent / newTask 的字段名与规格 §3.2 逐字一致（attemptId、
     'dependencies',
     'description',
     'dispatchedBy',
+    'evidence',
     'failure',
     'handoffId',
     'id',
@@ -189,6 +190,10 @@ test('newAgent / newTask 的字段名与规格 §3.2 逐字一致（attemptId、
   assert.equal(task.reassigning, false)
   assert.equal(task.status, 'pending')
   assert.equal(task.dispatchedBy, null, '人建的任务没有派出人')
+  // ★ fix round 8 / I-2：`evidence` 必须从出生就在。`tools/member.js` 的「纯追加证据
+  //   不要求当前令牌」那条判据是 `Array.isArray(task.evidence) && …`，没有这个字段它
+  //   永远为假 —— 承诺写在注释里、永远走不到。
+  assert.deepEqual(task.evidence, [], '新任务必须有 evidence 数组')
 })
 
 test('newTask 写的 dispatchedBy 是派活人的 agent id，放得进名册（不需要名册里真有这个人）', () => {
@@ -585,7 +590,9 @@ test('迁移不动入参 + 写盘仍会补字段：那条「缺 dispatchedBy 的
 
   await assert.rejects(
     writeTeam(root, TEAM, team),
-    (error) => error.code === 'invalid-team' && error.reason === 'tasks[k_00000001]: 缺 dispatchedBy',
+    // 缺的第一个字段就是 `dispatchedBy`（`missingKeys` 按 `TASK_KEYS` 的顺序报）；这份夹具
+    // 同时缺 `evidence`，两者都由迁移补。
+    (error) => error.code === 'invalid-team' && error.reason === 'tasks[k_00000001]: 缺 dispatchedBy, evidence',
   )
   assert.deepEqual(team, before, '被拒绝的写也不能碰调用方的对象')
   await assert.rejects(readFile(teamPath(root, TEAM), 'utf8'), (error) => error.code === 'ENOENT')

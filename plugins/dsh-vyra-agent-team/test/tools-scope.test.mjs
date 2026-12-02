@@ -24,7 +24,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, describe, test } from 'node:test'
 
-import { installToolsFor, LEAD_ONLY_TOOL_NAMES, MEMBER_TOOL_NAMES } from '../lib/tools/index.js'
+import { installToolsFor, LEAD_EXTRA_TOOL_NAMES, LEAD_ONLY_TOOL_NAMES, MEMBER_TOOL_NAMES } from '../lib/tools/index.js'
 import { leadTools } from '../lib/tools/lead.js'
 import { memberTools } from '../lib/tools/member.js'
 import { openDb } from '../lib/state/db.js'
@@ -216,7 +216,14 @@ describe('★ installToolsFor(agentCtx, "lead", rt) → 4 个 Lead 工具 + 3 �
       assert.equal(report.role, 'lead')
       assert.equal(report.installed, true, JSON.stringify(report))
       const names = agentCtx.schemasNames ?? [...agentCtx.__registry.keys()].sort()
-      assert.deepEqual(names, ['team_ask', 'team_delegate', 'team_halt', 'team_list', 'team_post', 'team_status', 'team_update'])
+      // ★ 期望值**从三段常量派生**，不另写一份字面量（fix round 8）。
+      //   第一版这里写死了 7 个名字，于是 `ROLE_TOOLS.lead` 那另一份硬编码**改错了也不会红**：
+      //   两份字面量互相印证，等于没有判据。现在谁改了任一段常量，这里都会跟着变。
+      const expected = [...new Set([...LEAD_ONLY_TOOL_NAMES, ...LEAD_EXTRA_TOOL_NAMES, ...MEMBER_TOOL_NAMES])].sort()
+      assert.deepEqual(names, expected, '★ Lead 的工具面 = LEAD_ONLY ∪ LEAD_EXTRA ∪ MEMBER')
+      for (const name of expected) {
+        assert.ok(names.includes(name), `${name} 在三段常量里却没装上`)
+      }
 
       // deny 名单为空：Lead 不需要遮任何东西。
       assert.deepEqual(report.deny, [], '★ Lead 不遮任何工具')
@@ -432,6 +439,31 @@ describe('★ installToolsFor 幂等：同一个 agentCtx 调两次不重复注�
 // ===========================================================================
 
 describe('★ 执行层再兜一次：成员真调到 team_delegate 必须被拒，且原因可读', () => {
+  test('★ `tools.register` 的返回值必须被检查：拿不到注销函数要进 `warnings`（fix round 8）', { timeout: TIMEOUT_MS }, async () => {
+    // `tools.register(def)` 在宿主上**返回一个注销函数**。只"不抛"就不看返回值，是 `restrict`
+    // 那条教训的同形：注册契约变了（不返回注销函数）时，本模块会以为相安无事。
+    // 这条用例把 `register` 换成一个**不返回任何东西**的实现，要求它出现在 `warnings` 里。
+    const { rt, db } = await makeRt()
+    try {
+      const agentCtx = fakeAgentCtx()
+      // 宿主契约被破坏：register 不返回注销函数。
+      agentCtx.tools.register = (def) => {
+        agentCtx.__registry.set(def.name, def)
+        return undefined
+      }
+      const report = installToolsFor(agentCtx, 'member', rt)
+      assert.equal(report.installed, true, '注册本身照常进行（不因为契约变化而整体失败）')
+      assert.equal(report.registered.length, 3, '三个成员工具都注册了')
+      assert.equal(
+        report.warnings.some((line) => /注销函数/.test(line)),
+        true,
+        `★ 返回值不是函数必须进 warnings（实际 ${JSON.stringify(report.warnings)}）`,
+      )
+    } finally {
+      db.close()
+    }
+  })
+
   test('★ 成员通过别的路径拿到 team_delegate 定义 → execute 被拒（code not-lead）', { timeout: TIMEOUT_MS }, async () => {
     const { rt, db } = await makeRt()
     try {

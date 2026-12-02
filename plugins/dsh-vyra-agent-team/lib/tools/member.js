@@ -232,11 +232,16 @@ async function noteEvent(rt, teamId, event) {
   const root = typeof rt?.root === 'string' && rt.root !== ''
     ? rt.root
     : await Promise.resolve(typeof rt?.dataRoot === 'function' ? rt.dataRoot() : '').catch(() => '')
-  if (!filled(root)) return
+  if (!filled(root)) return null
   try {
     await appendEvent(root, teamId, { t: nowOf(rt), ...event })
+    return null
   } catch (error) {
-    if (typeof rt?.warn === 'function') rt.warn(`agent-team: 写事件失败（不影响工具结果）：${String(error?.message ?? error)}`)
+    const detail = String(error?.message ?? error)
+    if (typeof rt?.warn === 'function') rt.warn(`agent-team: 写事件失败（不影响工具结果）：${detail}`)
+    // ★ 返回值是给**调用方**的：事件是群历史 / 面板的依据，写失败必须让用户看见，
+    //   不能只进日志（fix round 8）。调用方负责把它并进 `warnings`。
+    return `写事件失败：${detail}`
   }
 }
 
@@ -427,7 +432,7 @@ function teamUpdateTool(rt) {
         )
       }
 
-      await noteEvent(rt, teamId, {
+      const eventWarning = await noteEvent(rt, teamId, {
         kind: 'task-update',
         task: taskId,
         by: agentId,
@@ -463,6 +468,9 @@ function teamUpdateTool(rt) {
         message: `${parts.join('；')}。`,
         ...(work === null ? {} : { work: { id: work.id, status: work.status } }),
         ...(reply === null ? {} : { reply }),
+        // ★ 事件写失败**不影响**结果（群历史 / 面板少一条记录），但用户必须能看见
+        //   （fix round 8：以前只进日志，工具照样回 `ok:true`）。
+        ...(eventWarning === null ? {} : { warnings: [eventWarning] }),
       }
     },
   }

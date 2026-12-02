@@ -50,7 +50,7 @@ import { newTaskId } from '../ids.js'
 import { PASS_TOKEN } from '../group.js'
 import { appendEvent } from '../state/events.js'
 import { __addTask } from '../state/team.js'
-import { wouldCycle } from '../tasks.js'
+import { haltTeam, wouldCycle } from '../tasks.js'
 
 /**
  * 稳定原因码（工具结果的 `code`）。调用方（模型、端到端测试、客户端）按码分支，**不要按文案**。
@@ -980,76 +980,30 @@ function teamHaltTool(rt) {
       if (found.refusal !== null) return found.refusal
       const alreadyHalted = found.team.halted === true || found.team.phase === 'halted'
 
+      // ★ 名册 + work 的收敛走 `tasks.js` 的 **`haltTeam`** —— 与面板那条路由
+      //   （`web-routes.js` 的 `opHalt`）**同一份实现**（fix round 8 / I-3）。第一版两边各写
+      //   一套：工具取消未完成任务并收敛 work，路由只改三个字段，于是"同一个按钮，Lead 按
+      //   和用户按，得到的团队状态不一样"。
       let cancelled = 0
-      const cancelledTaskIds = []
+      let workConverged = 0
+      const ledger = await ledgerOrRefuse(rt)
       try {
-        await rt.mutateTeam(teamId, (fresh) => {
-          fresh.halted = true
-          fresh.phase = 'halted'
-          // 理由是一条事实：没给理由的重复调用**不抹掉**第一次的理由（路由 `opHalt` 同裁定）。
-          if (reason !== '') fresh.haltReason = reason
-          else if (typeof fresh.haltReason !== 'string') fresh.haltReason = null
-
-          // 未完成的任务标 `cancelled`（任务书 Step 1 第 5 条）。
-          //
-          // **只动三种未完成态**，终态原样：把一条 `completed` 的活"取消"掉等于把用户的成果
-          // 改写成"没做"（路由 `opCancelTask` 同裁定）。`attemptId` 一并清空 —— 之后任何拿着
-          // 旧令牌的 `team_update` 都会以 `stale` 被拒（Task 20 的 fail-closed）。
-          //
-          // **不写 `stopping`**：它在 `lib/**` 里没有任何清回 `false` 的写者（Task 11/14 的裁定）。
-          for (const task of Object.values(isRecord(fresh.tasks) ? fresh.tasks : {})) {
-            if (!isRecord(task)) continue
-            if (task.status !== 'pending' && task.status !== 'claimed' && task.status !== 'in_progress') continue
-            task.status = 'cancelled'
-            task.attemptId = null
-            task.updatedAt = nowOf(rt)
-            cancelled += 1
-            if (isRecord(task.outgoing) && filled(task.outgoing.workId)) cancelledTaskIds.push(task.outgoing.workId)
-          }
+        const halted = await haltTeam({
+          mutate: (fn) => rt.mutateTeam(teamId, (fresh) => { fn(fresh) }),
+          db: ledger.refusal === null ? ledger.db : null,
+          teamId,
+          reason,
+          readTeam: (id) => rt.readTeam(id),
+          warn: typeof rt.warn === 'function' ? (line) => rt.warn(line) : undefined,
         })
+        cancelled = halted.cancelled
+        workConverged = halted.worksStopped
       } catch (error) {
         return refusal(
           LEAD_TOOL_CODE.WRITE_FAILED,
           `停团队失败（写名册被拒）：${String(error?.message ?? error)}。`,
           { teamId },
         )
-      }
-
-      // ★ work 侧的收敛（审查 M-3 / M-4 / Review Focus #5 的后半句："已投递的必须能收敛到
-      //   终态"）。任务侧已经在上面收敛了；work 侧**不收敛**的话会留下永久 `queued` /
-      //   `waiting` 的记录 —— 而 halt 之后 `onMemberIdle` 与 `claimTicket` 都在第一行
-      //   返回，对账**永远不会再跑**，没人会替它们收尾。
-      //
-      //   收的是**哪几条**（判据写死，不盲结算）：
-      //     a) 其任务**刚刚被这次 halt 标成 cancelled** 的（M-4：halt 那一刻刚建的 work）；
-      //     b) 账上还在 `waiting` 的（M-3：`waiting` 不在对账的 open 集合里，永远进不了终态）。
-      //
-      //   收了之后如果**又**被 spring 回来（task 回 pending，work 回 queued），那条会在
-      //   下面按 `workHolds` 再收一次 —— 幂等（`settleWork` 对终态是 no-op）。
-      let workConverged = 0
-      const ledger = await ledgerOrRefuse(rt)
-      if (ledger.refusal === null) {
-        const db = ledger.db
-        try {
-          const open = typeof db.listOpenWorks === 'function' ? await db.listOpenWorks(teamId) : []
-          const after = await rt.readTeam(teamId)
-          for (const work of open) {
-            if (!isRecord(work) || !filled(work.id)) continue
-            const targeted = cancelledTaskIds.includes(work.id)
-            const waiting = work.status === 'waiting'
-            // 还有一条**未取消**的任务指着它 → 那条活还有归属，交给正常路径；只收"没人要的"。
-            const stillWanted = workHolds(after, work)
-            if (!targeted && !waiting) continue
-            if (stillWanted && !waiting) continue
-            if (typeof db.settleWork === 'function') {
-              await db.settleWork(work.id, { status: 'stopped', summary: `团队已停止（${reason === '' ? '未给原因' : reason}）` })
-              workConverged += 1
-            }
-          }
-        } catch (error) {
-          // 账本收尾失败不改变 halt 的结果（名册已经是 halted），但要留痕：会有人看见 work 卡着。
-          if (typeof rt.warn === 'function') rt.warn(`agent-team: halt 之后收尾 work 失败（会留在账上）：${String(error?.message ?? error)}`)
-        }
       }
 
       await noteEvent(rt, teamId, { kind: 'control', what: 'halt', by: byAgentId, reason: reason === '' ? null : reason, cancelled, works: workConverged })

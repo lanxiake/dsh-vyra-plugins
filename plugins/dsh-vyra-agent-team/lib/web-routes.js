@@ -102,7 +102,7 @@ import { nameProblem } from './mentions.js'
 import { snapshot, snapshotRevision } from './snapshot.js'
 import { isHeld } from './state/lock.js'
 import { __addAgent, __addTask, emptyTeam, writeTeam } from './state/team.js'
-import { wouldCycle } from './tasks.js'
+import { haltTeam, wouldCycle } from './tasks.js'
 
 /**
  * 路由的 op 表 —— **这就是 HTTP 面的全部能力**，多一个名字就多一条能驱动 Agent 团队的路。
@@ -1160,14 +1160,47 @@ async function opHalt(rt, body) {
   const reason = stringField(body, 'reason', { max: 500 })
   if (!reason.ok) return { envelope: failEnvelope(reason.error) }
   const alreadyHalted = team.halted === true || team.phase === 'halted'
-  const written = await mutateOf(rt, teamId.value, (fresh) => {
-    fresh.halted = true
-    fresh.phase = 'halted'
-    if (reason.value !== '') fresh.haltReason = reason.value
-    else if (typeof fresh.haltReason !== 'string') fresh.haltReason = null
-  })
-  if (!written.ok) return { envelope: failEnvelope(written.error) }
-  return { envelope: okEnvelope({ teamId: teamId.value, alreadyHalted, haltReason: reason.value }) }
+  // ★ 与 `team_halt` 工具**同一份实现**（`tasks.js` 的 `haltTeam`，fix round 8 / I-3）。
+  //   第一版这里只改三个字段、"别让用户丢掉干到哪了"—— 但那是**一半的 halt**：未完成的
+  //   任务仍是 `in_progress`、`waiting` 的 work 永远停在账上，而 halt 之后对账再也不跑，
+  //   没人替它们收尾。同一个动作从面板按和从模型按得到不同状态，是更难接受的事。
+  const ledger = await (async () => {
+    try {
+      return typeof rt.db === 'function' ? await rt.db() : rt.db
+    } catch {
+      return null
+    }
+  })()
+  let halted
+  try {
+    halted = await haltTeam({
+      // 路由侧的写名册：`mutateOf` 已经处理了只读/冲突的判别式结果，这里让它在失败时抛出，
+      // 由下面的 catch 统一成 `failEnvelope`。
+      mutate: async (fn) => {
+        const written = await mutateOf(rt, teamId.value, (fresh) => { fn(fresh) })
+        if (!written.ok) throw Object.assign(new Error(String(written.error?.message ?? '写名册失败')), { routeError: written.error })
+      },
+      db: ledger,
+      teamId: teamId.value,
+      reason: reason.value,
+      readTeam: (id) => readTeamOf(rt, id).then((found) => (found.ok ? found.value : null)),
+      warn: typeof rt.warn === 'function' ? (line) => rt.warn(line) : undefined,
+    })
+  } catch (error) {
+    // 只读窗口 / 冲突：沿用 `mutateOf` 给出的那条判别式错误（状态码与 reason 都不改）。
+    if (error?.routeError !== undefined) return { envelope: failEnvelope(error.routeError) }
+    throw error
+  }
+  return {
+    envelope: okEnvelope({
+      teamId: teamId.value,
+      alreadyHalted,
+      haltReason: reason.value,
+      // 两条入口的返回值现在也是同一套事实（审查要求"两条入口行为一致"）。
+      cancelled: halted.cancelled,
+      worksStopped: halted.worksStopped,
+    }),
+  }
 }
 
 /**

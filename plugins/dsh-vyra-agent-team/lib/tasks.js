@@ -624,3 +624,132 @@ export function wouldCycle(team, fromAgentId, toAgentId) {
   // 链上一个人都没撞上：不构成环。注意这可能只是"没有派活史"（见 JSDoc 的两义性）。
   return false
 }
+
+/**
+ * 停一个团队 —— **两条入口共用这一份**（fix round 8 / I-3）。
+ *
+ * ## 为什么必须收敛到一处
+ *
+ * 同一个动作有两个入口：模型走 `team_halt` 工具，面板走 `POST …/halt` 路由。第一版两边
+ * 各写一套：
+ *
+ * | | 工具（`team_halt`） | 路由（`opHalt`） |
+ * |---|---|---|
+ * | `halted` / `phase` / `haltReason` | 写 | 写 |
+ * | 未完成任务 | 标 `cancelled` + 清令牌 | **不动**（理由是"别让用户丢掉干到哪了"） |
+ * | work 收敛 | 收成 `stopped` | **不做** |
+ *
+ * 于是"同一个按钮，Lead 按和用户按，得到的团队状态不一样"。审查用真名册 + 真账本实测过：
+ * 路由侧 halt 之后 `in_progress` 的任务仍是 `in_progress`，`waiting` 的 work 永远停在
+ * `waiting` —— 而 halt 之后 `onMemberIdle` 与 `claimTicket` 都在第一行返回，**对账永远不会
+ * 再跑**，没人替它们收尾。
+ *
+ * 现在两边都调这一个函数。语义取**工具那一侧**（更完整的那一套）：halt 之后不能有新的
+ * 投递，已被投递的必须能收敛到终态（Review Focus #5）。
+ *
+ * ## 判据（写死，不盲结算）
+ *
+ * 1. 任务：只把 `pending` / `claimed` / `in_progress` 标成 `cancelled` 并清 `attemptId`
+ *    （之后任何旧令牌的 `team_update` 都以 `stale` 被拒）。**终态原样** —— 把一条
+ *    `completed` 的活"取消"掉等于把用户的成果改写成"没做"。
+ * 2. work：只收两类 —— (a) 其任务刚被这次 halt 标掉的；(b) 账上还在 `waiting` 的
+ *    （`waiting` 不在对账的 open 集合里，永远进不了终态）。还**有人要**的（有未取消的
+ *    任务指着它）交给正常路径。
+ * 3. 重复 halt 是幂等的：`settleWork` 对终态是 no-op，任务已经是 `cancelled` 的不再计数。
+ *
+ * ## 它不改名册
+ *
+ * 名册那一半（`halted` / `phase` / `haltReason` / 任务状态）必须在调用方的
+ * `mutateTeam` **事务里**做 —— 本函数只接收一个已经写好的 `mutate` 回调。这样两条入口
+ * 各自持锁、各自写名册，但**写的是同一份逻辑**。
+ *
+ * @param {object} input
+ * @param {(team: object) => void} input.mutate 在调用方的团队事务里改名册（见 {@link haltRosterPatch}）
+ * @param {object} input.db 账本（`null` 表示没有账本，work 侧跳过）
+ * @param {string} input.teamId
+ * @param {string} input.reason 停的理由（空字符串 = 没给）
+ * @param {(teamId: string) => Promise<object>} input.readTeam 读名册（work 收敛要读 halt 之后的样子）
+ * @param {(message: string) => void} [input.warn]
+ * @returns {Promise<{ cancelled: number, worksStopped: number, cancelledTaskIds: string[] }>}
+ */
+export async function haltTeam({ mutate, db, teamId, reason, readTeam, warn }) {
+  const cancelledTaskIds = []
+  let cancelled = 0
+  await mutate((fresh) => {
+    const counted = haltRosterPatch(fresh, { reason, now: Date.now() })
+    cancelled = counted.cancelled
+    cancelledTaskIds.push(...counted.cancelledTaskIds)
+  })
+
+  let worksStopped = 0
+  if (db !== null && db !== undefined) {
+    try {
+      const open = typeof db.listOpenWorks === 'function' ? await db.listOpenWorks(teamId) : []
+      const after = await readTeam(teamId)
+      for (const work of open) {
+        if (work === null || typeof work !== 'object' || typeof work.id !== 'string' || work.id === '') continue
+        const targeted = cancelledTaskIds.includes(work.id)
+        const waiting = work.status === 'waiting'
+        if (!targeted && !waiting) continue
+        // 还有一条**未取消**的任务指着它 → 那条活还有归属，交给正常路径；只收"没人要的"。
+        if (stillWantedByHalt(after, work) && !waiting) continue
+        if (typeof db.settleWork === 'function') {
+          await db.settleWork(work.id, { status: 'stopped', summary: `团队已停止（${reason === '' ? '未给原因' : reason}）` })
+          worksStopped += 1
+        }
+      }
+    } catch (error) {
+      // 账本收尾失败不改变 halt 的结果（名册已经是 halted），但要留痕：会有人看见 work 卡着。
+      if (typeof warn === 'function') warn(`agent-team: halt 之后收尾 work 失败（会留在账上）：${String(error?.message ?? error)}`)
+    }
+  }
+  return { cancelled, worksStopped, cancelledTaskIds }
+}
+
+/** halt 期间"还算开着"的任务状态（终态一概不动）。 */
+const HALT_CANCELLABLE = Object.freeze(['pending', 'claimed', 'in_progress'])
+
+/**
+ * halt 对**名册**的那一半：置 `halted` / `phase`，按需写 `haltReason`，取消未完成任务。
+ *
+ * 提取出来是因为两条入口都要在**自己的** `mutateTeam` 事务里跑它 —— 逻辑一份，锁各自持。
+ *
+ * @param {object} fresh 名册（就地修改）
+ * @param {{ reason: string, now: number }} options
+ * @returns {{ cancelled: number, cancelledTaskIds: string[] }}
+ */
+export function haltRosterPatch(fresh, { reason, now }) {
+  fresh.halted = true
+  fresh.phase = 'halted'
+  // 没给理由的重复调用**不抹掉**第一次的理由。
+  if (reason !== '') fresh.haltReason = reason
+  else if (typeof fresh.haltReason !== 'string') fresh.haltReason = null
+
+  let cancelled = 0
+  const cancelledTaskIds = []
+  const tasks = fresh.tasks !== null && typeof fresh.tasks === 'object' && !Array.isArray(fresh.tasks) ? fresh.tasks : {}
+  for (const task of Object.values(tasks)) {
+    if (task === null || typeof task !== 'object' || Array.isArray(task)) continue
+    if (!HALT_CANCELLABLE.includes(task.status)) continue
+    task.status = 'cancelled'
+    task.attemptId = null
+    task.updatedAt = now
+    cancelled += 1
+    if (task.outgoing !== null && typeof task.outgoing === 'object' && typeof task.outgoing.workId === 'string' && task.outgoing.workId !== '') {
+      cancelledTaskIds.push(task.outgoing.workId)
+    }
+  }
+  return { cancelled, cancelledTaskIds }
+}
+
+/** `workHolds` 的 halt 版：还有**未取消**的任务指着这条 work 吗（{@link haltRosterPatch} 之后）。 */
+function stillWantedByHalt(team, work) {
+  const tasks = team?.tasks !== null && typeof team?.tasks === 'object' ? team.tasks : {}
+  for (const task of Object.values(tasks)) {
+    if (task === null || typeof task !== 'object') continue
+    if (!HALT_CANCELLABLE.includes(task.status)) continue
+    const outgoing = task.outgoing
+    if (outgoing !== null && typeof outgoing === 'object' && outgoing.workId === work.id) return true
+  }
+  return false
+}

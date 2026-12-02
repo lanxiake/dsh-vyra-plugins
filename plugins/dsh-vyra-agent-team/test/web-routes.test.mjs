@@ -1051,10 +1051,15 @@ describe('save-agent：用户手填的输入逐个校验，给出具体的中文
 // ===========================================================================
 
 describe('halt / create-task / cancel-task', () => {
-  test('★ halt：标记 halted，**不**改写任务与成员状态；再 halt 幂等', { timeout: TIMEOUT_MS }, async () => {
+  test('★ halt：与 `team_halt` 工具**同一套语义**（fix round 8 / I-3）', { timeout: TIMEOUT_MS }, async () => {
+    // 第一版这里的判据是"halt **不**改写任务状态"——那是另一半 halt。两条入口同名不同义，
+    // 用户从面板按和模型按会得到不同的团队状态。现在两边都走 `tasks.js` 的 `haltTeam`：
+    // 置 halted、取消未完成任务、收敛没人要的 work。这条用例钉住路由侧那一半。
     const { routes, root } = await rig()
     await mutateTeam(root, TEAM, (team) => {
       assert.equal(__addTask(team, { id: 'k_00000001', subject: '任务', assignee: ALICE }).ok, true)
+      assert.equal(__addTask(team, { id: 'k_00000002', subject: '已完成', assignee: ALICE }).ok, true)
+      team.tasks.k_00000002.status = 'completed'
     })
     const envelope = unwrap(await routes.handle(OP_NAMES.HALT, { teamId: TEAM, reason: '先停一下' }, req(undefined)))
     assert.equal(envelope.ok, true, JSON.stringify(envelope))
@@ -1062,12 +1067,79 @@ describe('halt / create-task / cancel-task', () => {
     assert.equal(team.halted, true)
     assert.equal(team.phase, 'halted')
     assert.equal(team.haltReason, '先停一下')
-    assert.equal(team.tasks['k_00000001'].status, 'pending', 'halt 不许替用户把任务改成终态')
-    assert.equal(team.agents[ALICE].status, 'idle', 'halt 不许改写成员状态')
+    assert.equal(team.tasks['k_00000001'].status, 'cancelled', '★ 未完成的任务标 cancelled（与工具一致）')
+    assert.equal(team.tasks['k_00000001'].attemptId, null, '★ 令牌一并清空（之后旧令牌上报 stale）')
+    assert.equal(team.tasks['k_00000002'].status, 'completed', '★ 终态原样（不许把成果改写成"没做"）')
+    assert.equal(team.agents[ALICE].status, 'idle', '成员状态仍不由 halt 改写')
+    // 返回值也是工具那一套事实。
+    assert.equal(envelope.value.cancelled, 1, '报告取消了几条')
+    assert.equal(typeof envelope.value.worksStopped, 'number')
+
     const again = unwrap(await routes.handle(OP_NAMES.HALT, { teamId: TEAM }, req(undefined)))
     assert.equal(again.ok, true)
     assert.equal(again.value.alreadyHalted, true)
+    assert.equal(again.value.cancelled, 0, '★ 幂等：第二次不再重复计数')
     assert.equal((await onDisk(root)).haltReason, '先停一下', '不写理由的第二次 halt 不抹掉第一次的理由')
+  })
+
+  test('★ 两条入口行为一致：`team_halt` 与 `halt` 路由对同一个团队给出同样的名册结果（I-3）', { timeout: TIMEOUT_MS }, async () => {
+    // 同一个动作的两个入口：模型走工具，面板走路由。第一版各写一套，实测会得到不同状态。
+    // 这条用例把**同一个初始团队**分别交给两条入口，逐字段比对结果。
+    const LEAD_SESSION_ID = 's_lead_00000001'
+    const snapshotOf = async (viaTool) => {
+      const { root, db } = await makeTeam({
+        // 工具那条要认"我是谁"：把 Lead 的会话挂到名册上（装配层做的是同一件事）。
+        setup: (team) => { team.agents[LEAD].sessionId = LEAD_SESSION_ID },
+      })
+      await mutateTeam(root, TEAM, (team) => {
+        assert.equal(__addTask(team, { id: 'k_00000001', subject: '在跑', assignee: ALICE }).ok, true)
+        team.tasks.k_00000001.status = 'in_progress'
+        team.tasks.k_00000001.attemptId = 'att_00000001'
+        assert.equal(__addTask(team, { id: 'k_00000002', subject: '排队', assignee: BOB }).ok, true)
+        assert.equal(__addTask(team, { id: 'k_00000003', subject: '做完了', assignee: ALICE }).ok, true)
+        team.tasks.k_00000003.status = 'completed'
+      })
+      if (viaTool) {
+        // 工具那条：直接调 `team_halt` 的 execute（真名册 + 一个按会话 id 查名册的 `locate`，
+        // 形状与装配层给的一致 —— 路由侧的 rt 没有它，工具层靠它认"我是谁"）。
+        const { rt } = makeRt({ root, db, connection: fakeConnection() })
+        rt.locate = async (sessionId) => {
+          const current = await onDisk(root)
+          for (const record of Object.values(current.agents)) {
+            if (record?.sessionId === sessionId) return { teamId: current.id, agentId: record.id, isLead: record.id === current.leadId }
+          }
+          return null
+        }
+        const tools = await import('../lib/tools/lead.js')
+        const halt = tools.leadTools(rt).find((def) => def.name === 'team_halt')
+        const leadSession = (await onDisk(root)).agents[LEAD].sessionId
+        assert.equal(typeof leadSession, 'string', '前置：Lead 的会话已挂到名册上')
+        const result = await halt.execute({ reason: '停' }, { agent: { id: leadSession } })
+        assert.equal(result.ok, true, JSON.stringify(result))
+      } else {
+        const { rt } = makeRt({ root, db, connection: fakeConnection() })
+        const routes = createRoutes(rt)
+        const envelope = unwrap(await routes.handle(OP_NAMES.HALT, { teamId: TEAM, reason: '停' }, req(undefined)))
+        assert.equal(envelope.ok, true, JSON.stringify(envelope))
+      }
+      const team = await onDisk(root)
+      return {
+        halted: team.halted,
+        phase: team.phase,
+        haltReason: team.haltReason,
+        statuses: Object.fromEntries(Object.entries(team.tasks).map(([id, task]) => [id, task.status])),
+        attemptIds: Object.fromEntries(Object.entries(team.tasks).map(([id, task]) => [id, task.attemptId])),
+        memberStatus: Object.fromEntries(Object.entries(team.agents).map(([id, agent]) => [id, agent.status])),
+      }
+    }
+    const viaTool = await snapshotOf(true)
+    const viaRoute = await snapshotOf(false)
+    assert.deepEqual(viaRoute, viaTool, '★ 同一个动作，两条入口必须给出同一份名册')
+    // 而且这份名册本身是对的（不是"两边都错得一样"）。
+    assert.equal(viaTool.statuses.k_00000001, 'cancelled')
+    assert.equal(viaTool.attemptIds.k_00000001, null)
+    assert.equal(viaTool.statuses.k_00000002, 'cancelled')
+    assert.equal(viaTool.statuses.k_00000003, 'completed')
   })
 
   test('★ create-task：落盘一条 pending 任务；kick 已发起但不等它（不 await）', { timeout: TIMEOUT_MS }, async () => {

@@ -54,10 +54,18 @@ export const MEMBER_TOOL_NAMES = Object.freeze(['team_update', 'team_post', 'tea
 /** Lead 拿的只读摘要（成员不拿）。 */
 export const LEAD_EXTRA_TOOL_NAMES = Object.freeze(['team_status'])
 
-/** 角色 → 这个角色应当拥有的**本插件**工具名（按注册顺序）。 */
+/** 角色 → 这个角色应当拥有的**本插件**工具名（按注册顺序）。
+ *
+ *  ★ **从三段常量的拼接里派生出来，不另写一份**（fix round 8）。第一版这里把 7 个名字
+ *  逐字抄了一遍，于是 `LEAD_EXTRA_TOOL_NAMES` 自称"判据"、`ROLE_TOOLS.lead` 是硬的另外
+ *  一份，**没有任何东西保证二者相等** —— 改一处忘了另一处，`installToolsFor` 装的东西与
+ *  `installReport` 报告的就会分叉，而且没有任何用例会红。
+ *
+ *  现在只有一个真相：`LEAD_ONLY ∪ LEAD_EXTRA ∪ MEMBER`。顺序仍然是注册顺序。
+ */
 const ROLE_TOOLS = Object.freeze({
-  lead: Object.freeze(['team_list', 'team_delegate', 'team_status', 'team_halt', 'team_update', 'team_post', 'team_ask']),
-  member: Object.freeze(['team_update', 'team_post', 'team_ask']),
+  lead: Object.freeze([...LEAD_ONLY_TOOL_NAMES, ...LEAD_EXTRA_TOOL_NAMES, ...MEMBER_TOOL_NAMES]),
+  member: MEMBER_TOOL_NAMES,
 })
 
 /**
@@ -282,7 +290,14 @@ export function installToolsFor(agentCtx, role, rt) {
       continue
     }
     try {
-      tools.register(def)
+      // ★ `tools.register(def)` 的**返回值是一个注销函数**（宿主 `@deepseek-ai/dsh-tools`
+      //   的契约）。只"不抛"就不看返回值，是 `restrict` 那条教训的同形：真装卸不掉的注册
+      //   会让本模块以为相安无事，而卸载时留一条悬空定义。这里把它查一遍 —— 不是留着用
+      //   （本插件不按定义注销），而是**让契约失真立刻可见**。
+      const unregister = tools.register(def)
+      if (typeof unregister !== 'function') {
+        warnings.push(`注册 ${name} 之后没拿到注销函数（宿主契约变了？）`)
+      }
       done.add(name)
       registered.push(name)
     } catch (error) {
