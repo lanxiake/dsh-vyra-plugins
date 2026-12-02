@@ -405,6 +405,25 @@ export function createLiveRpc({ sidecar, callJson, log, cache, agentBridge, aiSt
     },
 
     /**
+     * **重启侧车**（`lib/sidecar.js` 的 `restart`）。
+     *
+     * 为什么需要它：侧车是宿主用 stdio 管道持有的子进程，`vendor/` 里的 Python
+     * 改了之后**必须重启它**才生效——以前只能重启整个 DSH。
+     * 2026-12-02 我为了验证一个改动直接 `Stop-Process` 杀掉侧车，
+     * 结果**它不会自愈**（管道断了，外部也接不回来），整个插件的微信数据功能全挂，
+     * 只能请用户重启 DSH。有了这条 op，以后不用再那样。
+     *
+     * → `{ restarted: true, status }`
+     */
+    'sidecar.restart': async () => {
+      if (!sidecar || typeof sidecar.restart !== 'function') {
+        throw new Error('侧车模块不支持重启')
+      }
+      const status = await sidecar.restart()
+      return { restarted: true, status }
+    },
+
+    /**
      * 记住这一页。未知 id 是调用方的问题，抛 `bad_args`，且不碰磁盘。
      *
      * 写的时候只覆盖 `page`（`writeUiPage` 合并写）：`sidebar` / `notify` 是设置页的键，

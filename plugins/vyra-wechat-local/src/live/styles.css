@@ -12816,3 +12816,425 @@ video.wl-viewer-media {
   font-weight: 700;
   line-height: 25px;
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * 聊天分析的两级导航 + 群聊分析（用户 2026-12-02 的截图）
+ *
+ * 截图结构：
+ *   第 0 级  大标题居中 + 说明 + "视角"标签 + 两个选项（私聊/群聊）
+ *   群聊级   面包屑 → 左栏 301px（搜索 + 群列表）| 右侧（已选卡片 + 六张功能卡）
+ *   功能卡   4 列 × 2 行（截图里是第一行 4 张、第二行 2 张）
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ── 第 0 级：选视角（上下左右居中）───────────────────────────────── */
+.wl-analytics-choose {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 100%;
+  padding: 40px 24px;
+  text-align: center;
+}
+
+.wl-analytics-choose-title {
+  margin: 0;
+  color: var(--wl-text-1);
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 40px;
+}
+
+.wl-analytics-choose-sub {
+  margin: 0;
+  max-width: 560px;
+  color: var(--wl-text-2);
+  font-size: 15px;
+  line-height: 26px;
+}
+
+/* "视角" 那个小标签：左对齐在选项列上方、灰色小字。 */
+.wl-analytics-choose-label {
+  align-self: flex-start;
+  margin: 18px 0 0;
+  color: var(--wl-text-3);
+  font-size: 13px;
+}
+
+.wl-analytics-choose-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 560px;
+  max-width: 100%;
+}
+
+/* 一个视角 = 一整行：图标位 + 标题 + 说明 + 右箭头。 */
+.wl-analytics-choice {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 14px 18px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--wl-text-1);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.wl-analytics-choice:hover {
+  border-color: var(--wl-border);
+  background: var(--wl-card);
+}
+
+.wl-analytics-choice-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.wl-analytics-choice-title {
+  color: var(--wl-text-1);
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 25px;
+}
+
+.wl-analytics-choice-hint {
+  color: var(--wl-text-2);
+  font-size: 14px;
+  line-height: 22px;
+}
+
+.wl-analytics-choice-arrow {
+  flex: none;
+  color: var(--wl-text-3);
+  font-size: 18px;
+}
+
+.wl-analytics-choice:hover .wl-analytics-choice-arrow {
+  color: var(--wl-accent-ink);
+}
+
+/* ── 面包屑 ──────────────────────────────────────────────────────── */
+.wl-ga-crumb {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 12px;
+  color: var(--wl-text-2);
+  font-size: 14px;
+}
+
+.wl-ga-crumb-back {
+  color: var(--wl-text-3);
+}
+
+.wl-ga-crumb-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--wl-text-2);
+  font: inherit;
+  cursor: pointer;
+}
+
+.wl-ga-crumb-link:hover {
+  color: var(--wl-accent-ink);
+}
+
+.wl-ga-crumb-sep {
+  color: var(--wl-text-3);
+}
+
+.wl-ga-crumb-here {
+  color: var(--wl-text-1);
+  font-weight: 500;
+}
+
+/* ── 群聊级布局：左栏 301px + 右自适应 ───────────────────────────── */
+.wl-ga-layout {
+  display: flex;
+  flex: 1 1 auto;
+  gap: 16px;
+  min-height: 0;
+}
+
+/* 左栏：与截图一致 301px，自己滚。 */
+.wl-ga-pane {
+  display: flex;
+  flex: 0 0 301px;
+  flex-direction: column;
+  gap: 8px;
+  width: 301px;
+  min-height: 0;
+  padding: 12px;
+  border: 1px solid var(--wl-border);
+  border-radius: 16px;
+  background: var(--wl-card);
+  overflow-y: auto;
+}
+
+/* 搜索框那一行：输入 + 刷新 */
+.wl-ga-search {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+}
+
+.wl-ga-search-icon {
+  position: absolute;
+  margin-left: 10px;
+  color: var(--wl-text-3);
+  font-size: 12px;
+  pointer-events: none;
+}
+
+.wl-ga-search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 34px;
+  padding: 0 10px 0 30px;
+  border: 1px solid var(--wl-border);
+  border-radius: 8px;
+  background: var(--wl-bg-sunken);
+  color: var(--wl-text-1);
+  font: inherit;
+  font-size: 13px;
+}
+
+.wl-ga-reload {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--wl-text-2);
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.wl-ga-reload:hover {
+  background: var(--wl-hover);
+  color: var(--wl-text-1);
+}
+
+.wl-ga-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* 一行群：头像 40 + 名字 + N 位成员 */
+.wl-ga-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--wl-text-1);
+  text-align: left;
+  cursor: pointer;
+}
+
+.wl-ga-row:hover {
+  background: var(--wl-hover);
+}
+
+/* 选中的那一行：淡强调底（与全站选中态同一套）。 */
+.wl-ga-row[data-active='true'] {
+  background: var(--wl-accent-soft);
+}
+
+.wl-ga-avatar {
+  flex: none;
+  border-radius: 8px;
+}
+
+.wl-ga-row-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.wl-ga-row-name {
+  overflow: hidden;
+  color: var(--wl-text-1);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wl-ga-row-sub {
+  color: var(--wl-text-3);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.wl-ga-empty {
+  margin: 12px 0;
+  color: var(--wl-text-3);
+  font-size: 13px;
+  text-align: center;
+}
+
+/* ── 右侧：已选群卡片 + 六张功能卡 ───────────────────────────────── */
+.wl-ga-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  overflow-y: auto;
+}
+
+/* 已选群：拼图头像 64 + "已选择群聊" 小字 + 名字 22px + 成员数 */
+.wl-ga-picked {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 20px;
+  border: 1px solid var(--wl-border);
+  border-radius: 16px;
+  background: var(--wl-card);
+}
+
+.wl-ga-picked[data-empty='true'] {
+  justify-content: center;
+  min-height: 104px;
+}
+
+.wl-ga-picked-hint {
+  margin: 0;
+  color: var(--wl-text-3);
+  font-size: 14px;
+}
+
+.wl-ga-picked-avatar {
+  flex: none;
+  border-radius: 12px;
+}
+
+.wl-ga-picked-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.wl-ga-picked-label {
+  color: var(--wl-text-3);
+  font-size: 12px;
+}
+
+.wl-ga-picked-name {
+  overflow: hidden;
+  color: var(--wl-text-1);
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 30px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wl-ga-picked-sub {
+  color: var(--wl-text-2);
+  font-size: 13px;
+}
+
+/* 六张功能卡：**4 列**（截图第一行 4 张、第二行 2 张） */
+.wl-ga-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  align-content: start;
+}
+
+.wl-ga-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-height: 128px;
+  padding: 18px;
+  border: 1px solid var(--wl-border);
+  border-radius: 14px;
+  background: var(--wl-card);
+  color: var(--wl-text-1);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+
+.wl-ga-card:hover:not(:disabled) {
+  border-color: var(--wl-accent-mid);
+  background: var(--wl-accent-soft);
+}
+
+/* 不可用：说明白了原因（`wl-ga-note`），但卡片本身**不许假可点**。 */
+.wl-ga-card:disabled {
+  border-color: var(--wl-border);
+  background: var(--wl-card);
+  color: var(--wl-text-2);
+  cursor: not-allowed;
+  opacity: 0.66;
+}
+
+.wl-ga-icon {
+  width: 28px;
+  height: 28px;
+  color: var(--wl-accent-ink);
+  stroke-width: 1.6;
+}
+
+.wl-ga-card:disabled .wl-ga-icon {
+  color: var(--wl-text-3);
+}
+
+.wl-ga-card-title {
+  color: var(--wl-text-1);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22px;
+}
+
+.wl-ga-card-hint {
+  color: var(--wl-text-3);
+  font-size: 12px;
+  line-height: 19px;
+}
+
+.wl-ga-note {
+  margin: 0;
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: var(--wl-bg-sunken);
+  color: var(--wl-text-2);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+/* 窄窗口：卡片降到 2 列，别挤成一团 */
+@media (max-width: 1100px) {
+  .wl-ga-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

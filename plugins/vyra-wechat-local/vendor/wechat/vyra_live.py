@@ -2194,6 +2194,18 @@ def tool_timeline(args):
         conds.append("create_time <= ?")
         params.append(until)
     where = (" where " + " and ".join(conds)) if conds else ""
+
+    # ⚠️ **必须先 `_refresh()`**。
+    #
+    # 踩过的坑（2026-12-02）：这个 op 是页面上**第一条**碰 `core._cache` 的调用——
+    # `footprint.get` 走的是 `live_footprint`，它自己内部会预热；而这里直接用
+    # `core._cache["msg"]` 时它是 **None / 空**，于是 `for path in ...` 循环 0 次，
+    # 函数"成功"返回 `{segments: [], scanned: 全 0}`——**看起来像"这段时间没有消息"**，
+    # 而实际上有 32 段。诊断时我把 footprint 与 timeline 放在同一进程里按顺序调，
+    # timeline 就正常了，才定位到是缓存没预热。
+    #
+    # `_refresh()` 是幂等的（只有真变化才做解密），所以每次调都安全。
+    core._refresh()
     me = core.self_wxid()
     nm = core.names()
     by_tbl = {core.tbl_of(u): u for u in nm}

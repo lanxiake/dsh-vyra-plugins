@@ -41,6 +41,7 @@ import { FailureReport, EmptyState } from '../../report.js'
 import { settle, useRefState } from '../../state.js'
 import { useAccount } from '../../components/account-bar.js'
 import { ResultBody, WelcomeBody, ANALYTICS_TEST_HOOKS } from '../../components/analytics-blocks.js'
+import { GroupListPane, PickedGroupCard, GroupFeatureGrid, GROUP_FEATURES } from './group-view.js'
 
 // 测试钩子（见 `components/analytics-blocks.js` 末尾的说明）：随页面模块一起导出去，
 // **也挂在 `Component` 上**——外壳只取 `Component`，所以冒烟从它身上就能拿到结果区，
@@ -109,8 +110,147 @@ function StageBody({ stage, state, range, custom, customMode, busy, actions }) {
   })
 }
 
+/**
+ * 面包屑：`‹ 聊天分析 / 群聊分析`。前一段可点，回到上一级。
+ *
+ * 用页内状态而不是宿主路由——这一页的层级只在这一页里，跳出去再回来不该带着它。
+ */
+export function Breadcrumb({ trail }) {
+  const items = Array.isArray(trail) ? trail : []
+  const nodes = []
+  items.forEach((item, index) => {
+    if (index > 0) nodes.push(h('span', { key: `sep-${index}`, className: 'wl-ga-crumb-sep', 'aria-hidden': 'true' }, '/'))
+    nodes.push(item.onClick
+      ? h('button', {
+        key: `item-${index}`,
+        type: 'button',
+        className: 'wl-ga-crumb-link',
+        onClick: item.onClick,
+      }, item.label)
+      : h('span', { key: `item-${index}`, className: 'wl-ga-crumb-here', 'aria-current': 'page' }, item.label))
+  })
+  return h('nav', { className: 'wl-ga-crumb', 'aria-label': '位置' },
+    h('span', { className: 'wl-ga-crumb-back', 'aria-hidden': 'true' }, '‹'),
+    ...nodes)
+}
+
+/** 第 0 级的两个视角（顺序与截图一致：私聊在前）。 */
+export const PERSPECTIVES = Object.freeze([
+  { id: 'private', title: '私聊分析', hint: '查看好友聊天统计、消息趋势、活跃时段与联系人排名。' },
+  { id: 'group', title: '群聊分析', hint: '查看群成员信息、发言排行、活跃时段和媒体内容统计。' },
+])
+
+/**
+ * 第 0 级：选视角。
+ *
+ * 用户 2026-12-02 的反馈：「进入聊天之后是私聊分析和群聊分析。点击私聊分析才是
+ * 当前聊天的界面」。这一屏之前**不存在**——进页面直接就是私聊结果页。
+ */
+export function PerspectiveChooser({ onPick }) {
+  return h('div', { className: 'wl-analytics-choose' },
+    h('h1', { className: 'wl-analytics-choose-title' }, '聊天分析'),
+    h('p', { className: 'wl-analytics-choose-sub' },
+      '选择你要进入的分析视角，深入了解关系网络、活跃时段与消息趋势。'),
+    h('p', { className: 'wl-analytics-choose-label' }, '视角'),
+    h('div', { className: 'wl-analytics-choose-list' },
+      ...PERSPECTIVES.map((item) => h('button', {
+        key: item.id,
+        type: 'button',
+        className: 'wl-analytics-choice',
+        'data-perspective': item.id,
+        onClick: () => onPick?.(item.id),
+      },
+      h('span', { className: 'wl-analytics-choice-main' },
+        h('span', { className: 'wl-analytics-choice-title' }, item.title),
+        h('span', { className: 'wl-analytics-choice-hint' }, item.hint)),
+      h('span', { className: 'wl-analytics-choice-arrow', 'aria-hidden': 'true' }, '→')))))
+}
+
+/**
+ * 群聊分析（截图里那一屏）：左栏群列表 + 右侧已选群 + 六张功能卡片。
+ *
+ * `account` 由页面传：群列表按账号读（多开时同一个群号在两个号里都有）。
+ */
+export function GroupAnalysis({ onBack, account }) {
+  const [rawGroups, setGroups] = useState()
+  const [picked, setPicked] = useState()
+  const [query, setQuery] = useState('')
+  const [reloadAt, setReloadAt] = useState(0)
+
+  useEffect(() => {
+    if (!account) {
+      setGroups([])
+      return undefined
+    }
+    const controller = new AbortController()
+    setGroups(undefined)
+    void (async () => {
+      try {
+        const answer = await api.contacts(account, { signal: controller.signal })
+        if (controller.signal.aborted) return
+        const rows = Array.isArray(answer?.contacts) ? answer.contacts : []
+        // 群 = talker 带 `@chatroom`。侧车的 `kind: 'group'` 目前**不过滤**
+        // （实测给回 1281 条全部联系人），所以这里自己筛，不依赖那个参数。
+        const groups = rows
+          .filter((row) => String(row.talker ?? '').includes('@chatroom'))
+          .map((row) => ({
+            talker: row.talker,
+            name: row.name || row.remark || row.talker,
+            memberCount: Number(row.memberCount) || 0,
+            memberCountKnown: row.memberCountKnown === true,
+          }))
+        setGroups(groups)
+      } catch (err) {
+        if (err?.name === 'AbortError') return
+        setGroups([])
+      }
+    })()
+    return () => controller.abort()
+  }, [account, reloadAt])
+
+  const groups = Array.isArray(rawGroups) ? rawGroups : []
+  const selected = groups.find((row) => row.talker === picked) ?? null
+  // 现在只有「群成员查看」能真的做（成员清单的数据已经在本机）。
+  // 其余五张各要一套「只看这个群」的聚合，而现有 `live_stats` 是**全会话**口径——
+  // 与其画一张假的图，不如标成不可用并说明原因。
+  const available = new Set(selected ? ['members'] : [])
+
+  return h('div', { className: 'wl-analytics', 'data-view': 'group' },
+    h(Breadcrumb, {
+      trail: [{ label: '聊天分析', onClick: onBack }, { label: '群聊分析' }],
+    }),
+    h('div', { className: 'wl-ga-layout' },
+      h(GroupListPane, {
+        groups,
+        picked,
+        query,
+        onQuery: setQuery,
+        onPick: setPicked,
+        onReload: () => setReloadAt(Date.now()),
+        loading: rawGroups === undefined,
+      }),
+      h('div', { className: 'wl-ga-main' },
+        h(PickedGroupCard, { group: selected }),
+        h(GroupFeatureGrid, {
+          features: GROUP_FEATURES,
+          available,
+          onOpen: () => {},
+        }),
+        selected && !available.has('messages')
+          ? h('p', { className: 'wl-ga-note' },
+            '群聊分析的具体图表还在补齐：现在能看群成员清单；'
+            + '发言排行 / 活跃时段 / 媒体统计需要「只看这个群」的聚合数据。')
+          : null)))
+}
+
 export function Component() {
   const account = useAccount()
+  /**
+   * 当前在第几级：`null` = 还在选视角；`'private'` / `'group'` = 进到了第 1 级。
+   *
+   * 用户 2026-12-02：「进入聊天之后是私聊分析和群聊分析。点击私聊分析才是当前聊天的界面」。
+   */
+  const [view, setView] = useState(null)
   const [rawState, setState] = useState()
   const state = settle(rawState, INITIAL_STATE)
 
@@ -289,11 +429,36 @@ export function Component() {
 
   // 第二轮反馈第 8 条：**不画账号行**（换号只在顶栏右上角）。账号读不到仍然进 `stage`
   // （上面那一行 `pageStage` 收到的 `accountError`），由失败块说。
-  return h('div', { className: 'wl-analytics', 'data-stage': stage },
+  //
+  // ## 两级导航（用户 2026-12-02 给的截图）
+  //
+  //   第 0 级：选「视角」——私聊分析 / 群聊分析
+  //   第 1 级「私聊」：原来的分析结果页（范围选择 + 统计 + 图表）
+  //   第 1 级「群聊」：左栏群列表 + 右侧六张功能卡片（`group-view.js`）
+  //
+  // 之前进这一页直接就是私聊结果页，**群聊分析整个缺失**。
+  // `view` 为 `null` = 还停在视角选择；`'private'` / `'group'` = 进到第 1 级。
+  if (view === null) {
+    return h('div', { className: 'wl-analytics', 'data-view': 'choose' },
+      h(PerspectiveChooser, { onPick: (next) => setView(next) }))
+  }
+
+  if (view === 'group') {
+    return h(GroupAnalysis, {
+      onBack: () => setView(null),
+      account: active,
+    })
+  }
+
+  return h('div', { className: 'wl-analytics', 'data-stage': stage, 'data-view': 'private' },
+    // 面包屑：能从私聊分析回到视角选择（用户截图里那一行）。
+    h(Breadcrumb, {
+      trail: [{ label: '聊天分析', onClick: () => setView(null) }, { label: '私聊分析' }],
+    }),
     // 页头（对齐 WeFlow 截图）：大标题 + 一行范围说明。
     h('header', { className: 'wl-page-head' },
       h('div', { className: 'wl-page-head-main' },
-        h('h1', { className: 'wl-page-title' }, '聊天分析'),
+        h('h1', { className: 'wl-page-title' }, '私聊分析'),
         h('p', { className: 'wl-page-subtitle' },
           range?.startDay ? `${range.startDay} – ${range.endDay}` : '选择范围后生成统计'))),
     h('div', { className: 'wl-analytics-body', 'data-status': state.status },
