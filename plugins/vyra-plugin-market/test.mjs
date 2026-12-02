@@ -9,6 +9,9 @@
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import assert from 'node:assert/strict'
+import { planInstall, planSwitch } from './workbench/plan.mjs'
+import { deriveFromMembers } from './workbench/derive.mjs'
+import { isWorkbenchId, recordBundleName, SCHEMA as WORKBENCH_SCHEMA, SERVICE_PACKAGE, API_PREFIX, WHEN_PLATFORMS } from './workbench/config.mjs'
 
 const root = resolve(import.meta.dirname)
 const source = readFileSync(join(root, 'client.js'), 'utf8')
@@ -48,6 +51,11 @@ const {
   pageCacheKey, cachedPage, rememberPage, pageCache,
   parseRepoRef, specPath, buildBundleIndex, alignUpdateSpec,
   searchTerms, hasCjk, descriptionSource, dshSoScore, compareVersions,
+  planInstall: bundlePlanInstall, planSwitch: bundlePlanSwitch,
+  deriveFromMembers: bundleDeriveFromMembers, isWorkbenchId: bundleIsWorkbenchId,
+  recordBundleName: bundleRecordBundleName,
+  WORKBENCH_SCHEMA: bundleWorkbenchSchema, SERVICE_PACKAGE: bundleServicePackage,
+  API_PREFIX: bundleApiPrefix, WHEN_PLATFORMS: bundleWhenPlatforms,
   AGENT_HINTS, QUEUE_AUTO_OPEN, ZH, EN,
 } = __internal
 
@@ -660,6 +668,101 @@ assert.equal(region.snapshot().active, 'domestic')
     'https://github.com/lanxiake/repo.git#810f146',
     '没有目录段时不敢断言同一插件，保持原样',
   )
+}
+
+// --- the inlined workbench layer is the module's behaviour --------------------
+{
+  // `client.js` cannot import `workbench/*.mjs` (the Host evaluates the bundle
+  // as a string), so the pure layer is inlined there. It is still one layer, not
+  // two: every export is compared with the module this file imports, on the same
+  // inputs, so a copy that drifts fails here instead of in a user's profile.
+  const pure = globalThis.__vyraWorkbenchPure__
+  assert.equal(typeof pure, 'object', 'the bundle publishes the workbench pure layer')
+
+  const installs = [
+    {
+      template: {
+        id: 'creator',
+        members: [
+          { name: 'have', required: true, enabled: true },
+          { name: 'fetch', enabled: true },
+          { name: 'off', enabled: false },
+          { name: 'old-os', enabled: true, when: { platforms: ['win32'] } },
+          { name: 'ghost', required: true, enabled: true },
+          { name: 'may-miss', required: false, enabled: true },
+        ],
+      },
+      bundles: new Map([
+        ['have', { name: 'have', installed: true, version: '1.0.0', enabled: false }],
+        ['off', { name: 'off', installed: false }],
+        ['old-os', { name: 'old-os', installed: true }],
+      ]),
+    },
+    { template: { id: 'empty', members: [] }, bundles: new Map() },
+  ]
+  for (const input of installs) {
+    for (const platform of ['win32', 'linux', 'wsl']) {
+      assert.deepEqual(
+        pure.planInstall(input.template, input.bundles, platform),
+        planInstall(input.template, input.bundles, platform),
+        `planInstall agrees for ${input.template.id} on ${platform}`,
+      )
+    }
+  }
+
+  const switchCases = [
+    [
+      { id: 'new', members: [{ name: 'shared', enabled: true }, { name: 'b', enabled: true }, { name: 'off', enabled: false }] },
+      { id: 'old', members: [{ name: 'a', enabled: true }, { name: 'shared', enabled: true }, { name: 'idle', enabled: false }] },
+      new Map([['shared', { name: 'shared', enabled: true }], ['b', { name: 'b', enabled: false }]]),
+    ],
+    [
+      { id: 'new', members: [{ name: 'b', enabled: true }] },
+      { id: 'old', members: [{ name: 'market', enabled: true }] },
+      new Map([['market', { name: 'market', enabled: true, readOnlyReason: 'management-required' }]]),
+    ],
+    [{ id: 'first', members: [{ name: 'a', enabled: true }] }, undefined, new Map()],
+  ]
+  for (const [target, current, bundlesForSwitch] of switchCases) {
+    assert.deepEqual(
+      pure.planSwitch(target, current, bundlesForSwitch),
+      planSwitch(target, current, bundlesForSwitch),
+      `planSwitch agrees for ${target.id}`,
+    )
+  }
+
+  const members = [{ name: 'one' }, { name: 'two' }, { name: 'absent' }, { name: '' }]
+  const packages = new Map([
+    ['one', { dsh: { workbench: {
+      nav: [{ id: 'one.home', label: { zh: '主页' } }, { id: '' }, { label: { zh: '无 id' } }],
+      actions: [{ id: 'one.go', command: 'one.go' }],
+      capabilities: { zh: '能做一。' },
+    } } }],
+    ['two', { dsh: { workbench: { capabilities: { zh: '能做二。' } } } }],
+    ['absent', null],
+  ])
+  assert.deepEqual(pure.deriveFromMembers(members, packages), deriveFromMembers(members, packages), 'deriveFromMembers agrees')
+
+  for (const id of ['my-writer', 'starter', '../evil', 'a', 'A', '', 'x'.repeat(41), undefined, 7]) {
+    assert.equal(pure.isWorkbenchId(id), isWorkbenchId(id), `isWorkbenchId agrees for ${JSON.stringify(id)}`)
+  }
+  assert.equal(pure.recordBundleName('my-writer'), recordBundleName('my-writer'), 'recordBundleName agrees')
+  assert.equal(pure.SCHEMA, WORKBENCH_SCHEMA, 'the schema marker agrees')
+  assert.equal(pure.SERVICE_PACKAGE, SERVICE_PACKAGE, 'the service package name agrees')
+  assert.equal(pure.API_PREFIX, API_PREFIX, 'the route prefix agrees')
+  assert.deepEqual(pure.WHEN_PLATFORMS, WHEN_PLATFORMS, 'the platform list agrees with the inlined copy')
+
+  // The tab reads the layer through `__internal`, so that surface must be the
+  // same functions the comparison above just checked.
+  assert.equal(bundlePlanInstall, pure.planInstall, '__internal hands the tab planInstall')
+  assert.equal(bundlePlanSwitch, pure.planSwitch, '__internal hands the tab planSwitch')
+  assert.equal(bundleDeriveFromMembers, pure.deriveFromMembers, '__internal hands the tab deriveFromMembers')
+  assert.equal(bundleIsWorkbenchId, pure.isWorkbenchId, '__internal hands the tab isWorkbenchId')
+  assert.equal(bundleRecordBundleName, pure.recordBundleName, '__internal hands the tab recordBundleName')
+  assert.equal(bundleWorkbenchSchema, WORKBENCH_SCHEMA, '__internal reports the schema marker')
+  assert.equal(bundleServicePackage, SERVICE_PACKAGE, '__internal reports the service package name')
+  assert.equal(bundleApiPrefix, API_PREFIX, '__internal reports the route prefix')
+  assert.deepEqual(bundleWhenPlatforms, WHEN_PLATFORMS, '__internal reports the platform list')
 }
 
 console.log('dsh-vyra-plugin-market: all checks passed')

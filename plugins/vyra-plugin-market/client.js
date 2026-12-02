@@ -25,11 +25,198 @@
 // `update: true` — a Git copy whose target pins another commit of the same
 // repository directory. An installed copy with no such version offers no update
 // action, exactly as the built-in Discover tab treats it.
+// ---------------------------------------------------------------------------
+// Workbench pure layer, inlined (spec §5.1.3, §6.1, §6.3).
+//
+// This bundle is evaluated as a string, so a relative `import` of
+// `workbench/*.mjs` has no reliable URL on the client and no origin to resolve
+// an absolute one. The three modules are therefore carried here verbatim as
+// functions and published on `globalThis`, which is also how the Node-side
+// `test.mjs` reaches them: it loads this same bundle and compares each export
+// with the module it imports, so a copy that drifts is a failing test.
+//
+// Edit `config.mjs` / `plan.mjs` / `derive.mjs` and copy the change here; never
+// the other way round, because `workbench.test.mjs` is written against them.
+// ---------------------------------------------------------------------------
+(() => {
+  const SCHEMA = 'vyra.workbench/1'
+  const SERVICE_PACKAGE = 'dsh-vyra-workbench'
+  const API_PREFIX = '/vyra-workbench/api'
+
+  // Mirrors `scripts/workbench-schema.mjs`, which a standalone install cannot
+  // import. `workbench.test.mjs` holds both copies to the same list.
+  const WHEN_PLATFORMS = [
+    'win32',
+    'darwin',
+    'linux',
+    'wsl',
+    'freebsd',
+    'openbsd',
+    'sunos',
+    'aix',
+    'android',
+    'cygwin',
+    'netbsd',
+    'haiku',
+  ]
+
+  const WORKBENCH_ID = /^[a-z0-9][a-z0-9-]{1,39}$/u
+
+  function isWorkbenchId(id) {
+    return typeof id === 'string' && WORKBENCH_ID.test(id)
+  }
+
+  function recordBundleName(id) {
+    return `dsh-vyra-workbench-${id}-local`
+  }
+
+  const PLATFORM_SKIP = 'platform-skip'
+  const NOT_IN_INDEX = 'not-in-index'
+  const MANAGEMENT_REQUIRED = 'management-required'
+
+  const isOptional = (member) => member.required !== true
+
+  function platformMatches(member, platform) {
+    const platforms = member?.when?.platforms
+    if (!Array.isArray(platforms)) return true
+    return platforms.includes(platform)
+  }
+
+  function planInstall(template, bundles, platform) {
+    const rows = []
+    const blocked = []
+    const warnings = []
+    const index = bundles instanceof Map ? bundles : new Map()
+
+    for (const [position, member] of (template?.members ?? []).entries()) {
+      const bundle = index.get(member.name)
+      const inIndex = bundle !== undefined
+      const skipped = !platformMatches(member, platform)
+
+      let state
+      if (skipped) state = PLATFORM_SKIP
+      else if (!inIndex) state = NOT_IN_INDEX
+      else if (bundle.installed === true) state = 'have'
+      else state = 'install'
+
+      const enable = skipped ? false : member.enabled !== false
+      const row = {
+        name: member.name,
+        ...(member.title === undefined ? {} : { title: member.title }),
+        required: member.required === true,
+        state,
+        enable,
+      }
+      rows.push(row)
+
+      if (state !== NOT_IN_INDEX) continue
+      const problem = `members[${position}].name "${member.name}" is not in this index`
+      if (isOptional(member)) warnings.push(problem)
+      else blocked.push(problem)
+    }
+
+    return { rows, blocked, warnings }
+  }
+
+  function planSwitch(target, current, bundles) {
+    const index = bundles instanceof Map ? bundles : new Map()
+    const targetMembers = target?.members ?? []
+    const currentMembers = current?.members ?? []
+    const enabled = (member) => member.enabled !== false
+    const running = (member) => index.get(member.name)?.enabled === true
+
+    const targetNames = new Set(targetMembers.map((member) => member.name))
+
+    const enable = []
+    const shared = []
+    for (const member of targetMembers) {
+      if (!enabled(member)) continue
+      if (running(member)) shared.push(member)
+      else enable.push(member)
+    }
+
+    const disable = []
+    const blocked = []
+    for (const member of currentMembers) {
+      if (!enabled(member) || targetNames.has(member.name)) continue
+      const bundle = index.get(member.name)
+      if (bundle?.readOnlyReason === MANAGEMENT_REQUIRED) blocked.push(member)
+      else if (running(member)) disable.push(member)
+    }
+
+    return { enable, disable, shared, blocked }
+  }
+
+  const MAX_CAPABILITIES = 400
+  const CAPABILITY_SEPARATOR = '；'
+
+  const isRecord = (value) => typeof value === 'object' && value !== null && !Array.isArray(value)
+
+  const declarationOf = (pkg) => (isRecord(pkg?.dsh?.workbench) ? pkg.dsh.workbench : undefined)
+
+  function attributed(entry, name) {
+    if (!isRecord(entry) || typeof entry.id !== 'string' || entry.id === '') return undefined
+    return {
+      id: entry.id,
+      ...(entry.label === undefined ? {} : { label: entry.label }),
+      workbench: name,
+      ...(entry.command === undefined ? {} : { command: entry.command }),
+    }
+  }
+
+  function collect(declaration, key, name) {
+    const list = declaration?.[key]
+    if (!Array.isArray(list)) return []
+    return list.flatMap((entry) => {
+      const kept = attributed(entry, name)
+      return kept === undefined ? [] : [kept]
+    })
+  }
+
+  function deriveFromMembers(members, packages) {
+    const index = packages instanceof Map ? packages : new Map()
+    const nav = []
+    const actions = []
+    const sentences = []
+
+    for (const member of members ?? []) {
+      const name = member?.name
+      if (typeof name !== 'string' || name === '') continue
+      const declaration = declarationOf(index.get(name))
+      if (declaration === undefined) continue
+
+      nav.push(...collect(declaration, 'nav', name))
+      actions.push(...collect(declaration, 'actions', name))
+
+      const text = declaration.capabilities?.zh
+      if (typeof text === 'string' && text.trim() !== '') sentences.push(text.trim())
+    }
+
+    const capabilities = sentences.length === 0
+      ? {}
+      : { zh: sentences.join(CAPABILITY_SEPARATOR).slice(0, MAX_CAPABILITIES) }
+
+    return { nav, actions, capabilities }
+  }
+
+  globalThis.__vyraWorkbenchPure__ = {
+    planInstall, planSwitch, deriveFromMembers, isWorkbenchId, recordBundleName,
+    SCHEMA, SERVICE_PACKAGE, API_PREFIX, WHEN_PLATFORMS,
+  }
+})()
+
 window.__ModuleLoader__.load({
   id: 'dsh-vyra-plugin-market',
   factory(require) {
     const React = require('react')
     const h = React.createElement
+
+    // The workbench pure layer is inlined above this file's loader, because a
+    // string-evaluated bundle cannot import a sibling module.
+    const {
+      planInstall, planSwitch, deriveFromMembers, isWorkbenchId, recordBundleName,
+      SCHEMA: WORKBENCH_SCHEMA, SERVICE_PACKAGE, API_PREFIX, WHEN_PLATFORMS,
+    } = globalThis.__vyraWorkbenchPure__
     const { useState, useEffect, useMemo, useRef, useCallback } = React
 
     const NS = 'dsh-vyra-plugin-market'
@@ -4792,6 +4979,8 @@ window.__ModuleLoader__.load({
         pageCacheKey, cachedPage, rememberPage, pageCache,
         parseRepoRef, specPath, buildBundleIndex, alignUpdateSpec, gitSpecParts, AGENT_HINTS, QUEUE_AUTO_OPEN, ZH, EN,
         searchTerms, hasCjk, descriptionSource, dshSoScore, compareVersions, parseVersion,
+        planInstall, planSwitch, deriveFromMembers, isWorkbenchId, recordBundleName,
+        WORKBENCH_SCHEMA, SERVICE_PACKAGE, API_PREFIX, WHEN_PLATFORMS,
       },
       inject: ['slots', 'locale', 'remote', 'remote.pluginMarket', 'remote.pluginManager'],
       apply(ctx) {
