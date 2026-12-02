@@ -2,7 +2,7 @@
 
 工作台（Workbench）服务的 Host 半边。用户自己的工作台定义存在磁盘上，这个包负责把它们安全地读回来、写下去、回滚。
 
-> 这一版已有**存储层**（路径白名单、`vyra.workbench/1` 校验、原子写、快照与撤销）、**HTTP 端点**、**记录包**与**五个 Agent 工具 + 当前工作台的系统提示段**；市场页面与模板同步由后续任务接上。
+> 这一版包含**存储层**（路径白名单、`vyra.workbench/1` 校验、原子写、快照与逐级撤销）、**HTTP 端点**（同源 + 绑定地址 + 大小上限）、**记录包**、**五个 Agent 工具**、**当前工作台的系统提示段**，以及随附的 `skills/workbench` 技能；市场页面的「工作台」页签由 `dsh-vyra-plugin-market` 读取这些端点。模板副本 `lib/templates.data.json` 由 `scripts/build-index.mjs` 生成，漂移由 `test/templates.test.mjs` 与 `verify:index` 两道守卫拦住。
 
 ## Agent 工具
 
@@ -32,7 +32,7 @@
 ├── workbenches/<id>.json      # 每个工作台一个文件
 ├── state.json                 # 当前启用的工作台 + 动作历史
 ├── history/<id>/              # 快照，每个工作台最多 20 份
-└── packages/                  # 记录包（后续任务生成）
+└── packages/                  # 记录包（应用工作台时生成，可随时重建）
 ```
 
 根目录可用环境变量 `DSH_WORKBENCH_HOME` 覆盖（测试与"数据放别处"都靠它）。目录名沿用 `workbench-suites`，磁盘路径不作为产品名词；产品层与文档一律叫「工作台」。
@@ -61,7 +61,7 @@
 - `lib/plan.mjs` — `planInstall` / `planSwitch`，与市场包的 `workbench/plan.mjs` **有意重复**的一份
 - `lib/context.mjs` — `loadTemplates()`、`registerWorkbench(ctx, …)`：把工具和提示段挂到 Cordis 上下文上
 
-`isWorkbenchId` 与 `recordBundleName` 与市场的 `workbench/config.mjs` 是同一条规则的两份实现；两个包运行时互不 import，`test/store.test.mjs` 同时导入两边逐项比对，漂移只会在那里暴露。`lib/plan.mjs` 同理，由 `test/tools.test.mjs` 交叉比对（改了任何一边都要改另一边）。
+规则的唯一实现是 `scripts/workbench-schema.mjs`；它由 `scripts/workbench-build.mjs` 生成包内副本 `lib/schema.rules.mjs`，字节级守卫在 `test/templates.test.mjs`，脚本侧守卫在 `scripts/workbench-build.test.mjs`。`lib/plan.mjs` 与市场的 `workbench/plan.mjs` 有意各存一份（两个包互不依赖），由 `test/tools.test.mjs` 交叉比对，冲突时以规则实现为准。
 
 ## 测试
 
