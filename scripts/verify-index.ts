@@ -6,6 +6,10 @@
  * dependency-free and validation always matches the fork's current source.
  * Override the location with `DSH_SOURCE` when the checkout lives elsewhere.
  *
+ * The index may also carry a top-level `workbenches[]` (this repository's own
+ * extension). Format-1 parsing accepts that document but drops the member, so it
+ * is read back from the raw file and checked here against `workbench-schema.mjs`.
+ *
  * @module vyra-plugins/verify-index
  */
 
@@ -14,6 +18,7 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 import { manifest } from './market-manifest.ts'
+import { validateWorkbench } from './workbench-schema.mjs'
 
 interface MarketIndexError extends Error {
   readonly path?: string
@@ -23,6 +28,47 @@ interface MarketIndexError extends Error {
 interface ValidatedIndex {
   readonly plugins: readonly { readonly name: string; readonly versions: readonly unknown[]; readonly metadata: { readonly category?: string } }[]
   readonly metadata: { readonly categories: Readonly<Record<string, unknown>> }
+}
+
+/**
+ * Check the index's top-level `workbenches[]`.
+ *
+ * Two rules, both about the document the client will actually fetch: every
+ * template must pass `validateWorkbench`, and every member must be a package
+ * this index carries (a template is a promise to install those plugins, so a
+ * dangling name would publish that promise broken). Ids must be unique because
+ * the shelf and the workbench storage both key on them.
+ * @param document - the parsed `docs/index.json`, before format-1 validation
+ * drops the member.
+ * @param packages - every plugin name the index lists.
+ * @returns one `workbench <id>: <problem>` string per problem; empty when fine.
+ */
+export function checkWorkbenches(document: unknown, packages: ReadonlySet<string>): string[] {
+  const workbenches = (document as { workbenches?: unknown }).workbenches
+  if (workbenches === undefined) return []
+  if (!Array.isArray(workbenches)) return ['workbenches: must be an array of templates']
+
+  const failures: string[] = []
+  const ids = new Set<string>()
+  for (const [position, template] of workbenches.entries()) {
+    // The id is read before validation so a template that cannot be validated
+    // still names itself in the failure.
+    const named = (template as { id?: unknown } | null)?.id
+    const id = typeof named === 'string' && named !== '' ? named : `(workbenches[${String(position)}])`
+    const validated = validateWorkbench(template)
+    if (validated.ok) {
+      for (const member of validated.value.members) {
+        if (!packages.has(member.name)) failures.push(`workbench ${id}: member "${member.name}" is not in this index`)
+      }
+    } else {
+      for (const problem of validated.errors) failures.push(`workbench ${id}: ${problem}`)
+    }
+    if (typeof named === 'string' && named !== '') {
+      if (ids.has(named)) failures.push(`workbench ${id}: duplicate template id`)
+      ids.add(named)
+    }
+  }
+  return failures
 }
 
 const root = resolve(import.meta.dirname, '..')
@@ -55,6 +101,13 @@ for (const plugin of index.plugins) {
     failures.push(`${plugin.name}: undeclared category ${JSON.stringify(category)}`)
   }
 }
+
+// Read back from the raw document, not from `index`: format-1 parsing keeps
+// unknown top-level members out of its result. The package set comes from the
+// document's own `plugins[]`, which the format-1 check above has already
+// validated; it names packages exactly as the templates do.
+const listedNames = (value as { plugins: readonly { name: string }[] }).plugins.map((entry) => entry.name)
+failures.push(...checkWorkbenches(value, new Set(listedNames)))
 
 // The installer gates on the `engines.dsh` inside the *pinned commit's*
 // package.json, so an index entry claiming a range the package does not carry
@@ -112,4 +165,6 @@ if (failures.length > 0) {
   process.exit(1)
 }
 
-console.log(`verify-index: ${index.plugins.length} plugin(s), ${declaredCategories.size} categor${declaredCategories.size === 1 ? 'y' : 'ies'} valid.`)
+const workbenches = (value as { workbenches?: readonly unknown[] }).workbenches
+console.log(`verify-index: ${index.plugins.length} plugin(s), ${workbenches?.length ?? 0} workbench template(s), `
+  + `${declaredCategories.size} categor${declaredCategories.size === 1 ? 'y' : 'ies'} valid.`)
