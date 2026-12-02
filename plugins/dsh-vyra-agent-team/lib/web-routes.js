@@ -1820,28 +1820,42 @@ export function registerRoutes(ctx, rt) {
       off = null
     }
     owner.effect(() => {
-      const offSnapshot = owner.webServer.register({
-        kind: 'exact',
-        path: SNAPSHOT_PATH,
-        handler: (req, res) => serve(routes, 'snapshot', req, res),
-      })
-      // 路径式快照：`/api/agent-team/snapshot/<teamId>`。用 `prefix` 是因为团队 id 是路径的
-      // 一部分 —— `exact` 只能挂一个固定路径。
-      const offSnapshotOf = owner.webServer.register({
+      /**
+       * **每个 op 一条 `exact` 路由**，不是一条前缀统吃。
+       *
+       * 宿主 `dsh-host-webserver` 的 `match(pathname)` 是：
+       * ```js
+       * const exact = this.exact.get(pathname)          // Map 全等
+       * for (const [prefix, route] of this.prefixes) {   // pathname === prefix || startsWith(prefix + '/')
+       * ```
+       * 所以 `exact` 只认**完全相等**的路径。之前把 `ROUTE_PATH`（`/api/agent-team/`，带结尾斜杠）
+       * 当 exact 挂上去，`POST /api/agent-team/list-teams` 在 exact 表里查不到、在 prefix 表里
+       * 也没有 —— 宿主直接回兜底 404（纯文本 `not found`），面板看到的就是
+       * 「HTTP 404 返回的不是 JSON：not found」（真机实测，2026-12-02）。
+       *
+       * 快照的两条路径同理：`/snapshot` 是 exact；`/snapshot/<teamId>` 用 prefix，且前缀必须是
+       * **不带结尾斜杠**的 `SNAPSHOT_PATH` —— 宿主拼的是 `${prefix}/`，带斜杠会拼成 `//`。
+       */
+      const disposers = []
+      for (const op of OP) {
+        disposers.push(owner.webServer.register({
+          kind: 'exact',
+          // `ROUTE_PREFIX` 带结尾斜杠（`/api/agent-team/`），直接拼 op 就是用户实际请求的路径。
+          path: `${ROUTE_PREFIX}${op}`,
+          handler: (req, res) => serve(routes, op, req, res),
+        }))
+      }
+      // 路径式快照：`/api/agent-team/snapshot/<teamId>`。注册的前缀就是解析用的
+      // `SNAPSHOT_OF_PATH`（带结尾斜杠）；宿主 `match()` 对 prefix 的判据是
+      // `pathname === prefix || pathname.startsWith(prefix + '/')`，所以 `/snapshot/t_x` 命中。
+      disposers.push(owner.webServer.register({
         kind: 'prefix',
         path: SNAPSHOT_OF_PATH,
         handler: (req, res) => serve(routes, 'snapshot', req, res, teamIdFromSnapshotPath(req?.url)),
-      })
-      const offOp = owner.webServer.register({
-        kind: 'exact',
-        path: ROUTE_PATH,
-        handler: (req, res) => serve(routes, opFromUrl(req?.url), req, res),
-      })
+      }))
       const dispose = () => {
         off = null
-        if (typeof offSnapshot === 'function') offSnapshot()
-        if (typeof offSnapshotOf === 'function') offSnapshotOf()
-        if (typeof offOp === 'function') offOp()
+        for (const remove of disposers) if (typeof remove === 'function') remove()
       }
       off = dispose
       return dispose
@@ -1853,6 +1867,9 @@ export function registerRoutes(ctx, rt) {
  * `/api/agent-team/snapshot/<teamId>` 的团队 id；形状不对或路径不匹配 → `undefined`（于是
  * 路由回 `invalid`，且**不会**去读盘）。
  *
+ * `SNAPSHOT_OF_PATH`（带结尾斜杠）仍是解析用的前缀；宿主侧注册用的是**不带**斜杠的
+ * `SNAPSHOT_PATH`（宿主自己拼 `${prefix}/`）。两者是同一段路径的两种写法，不是笔误。
+ *
  * @param {string} url - 请求行里的路径（可能带 `?query`）。
  * @returns {string | undefined}
  */
@@ -1863,15 +1880,6 @@ function teamIdFromSnapshotPath(url) {
   if (!pathname.startsWith(SNAPSHOT_OF_PATH)) return undefined
   const teamId = pathname.slice(SNAPSHOT_OF_PATH.length)
   return TEAM_ID_IN_PATH.test(teamId) ? teamId : undefined
-}
-
-/** `POST /api/agent-team/<op>` 的 op 取自路径（**只**取第一段，`?query` 不影响它）。 */
-function opFromUrl(url) {
-  const path = String(url ?? '')
-  const cut = path.indexOf('?')
-  const pathname = cut === -1 ? path : path.slice(0, cut)
-  if (!pathname.startsWith(ROUTE_PATH)) return ''
-  return pathname.slice(ROUTE_PATH.length)
 }
 
 /**

@@ -1708,15 +1708,28 @@ describe('registerRoutes：经 ctx.inject([webServer]) 注册快照与 op 路由
 
     // 服务稍后就绪：Cordis 调用 inject 的回调。
     ctx.injectCallback(ctx)
-    assert.equal(ctx.registered.length, 3, 'GET 快照（body 式 + 路径式）+ POST op')
+    // **每个 op 一条 exact 路由** + 一条 `/snapshot` 的 prefix（团队 id 走路径）。
+    //
+    // 旧写法是 3 条（`/snapshot`、`/snapshot/`、`/api/agent-team/`）。那套在宿主的
+    // `match()` 下**一条都命中不了** `POST /api/agent-team/list-teams`：`exact` 是
+    // `Map.get(pathname)` 全等，前缀表又要求 `${prefix}/` 才是目录边界。真机上于是回
+    // 兜底 404（纯文本 `not found`），面板显示「HTTP 404 返回的不是 JSON」。
+    assert.equal(ctx.registered.length, OP.length + 1, '每个 op 一条 exact + 快照一条 prefix')
     const paths = ctx.registered.map((route) => route.path).sort()
-    assert.deepEqual(paths, [SNAPSHOT_PATH, SNAPSHOT_OF_PATH, ROUTE_PATH].sort())
+    assert.deepEqual(paths, [SNAPSHOT_OF_PATH, ...OP.map((op) => `${ROUTE_PATH}${op}`)].sort())
     for (const route of ctx.registered) {
       assert.ok(['exact', 'prefix'].includes(route.kind), `未知的 kind：${route.kind}`)
       assert.equal(typeof route.handler, 'function')
     }
-    // `exact` 只能挂固定路径，所以路径式快照必须是 `prefix`。
-    assert.equal(ctx.registered.find((route) => route.path === SNAPSHOT_OF_PATH).kind, 'prefix')
+    // `exact` 只能挂固定路径，所以路径式快照必须是 `prefix`，且前缀**带**结尾斜杠
+    // （解析用 `SNAPSHOT_OF_PATH`；注册的前缀就是它，宿主匹配时再拼 `${prefix}/` 的情形由
+    // 「host 形状」那组用例按 `match()` 原文覆盖）。
+    const snapshotOf = ctx.registered.find((route) => route.path === SNAPSHOT_OF_PATH)
+    assert.equal(snapshotOf.kind, 'prefix')
+    for (const op of OP) {
+      const route = ctx.registered.find((candidate) => candidate.path === `${ROUTE_PATH}${op}`)
+      assert.equal(route.kind, 'exact', `${op} 必须是 exact：宿主 exact 表只做全等匹配`)
+    }
   })
 
   test('ctx.effect 拿到 disposer（卸载时注销路由）；重复注册幂等', { timeout: TIMEOUT_MS }, async () => {
@@ -1734,7 +1747,7 @@ describe('registerRoutes：经 ctx.inject([webServer]) 注册快照与 op 路由
     // 再调一次 registerRoutes：不抛、不重复挂。
     registerRoutes(ctx, rt)
     ctx.injectCallback(ctx)
-    assert.equal(ctx.registered.length, 3)
+    assert.equal(ctx.registered.length, OP.length + 1, '每个 op 一条 exact + 快照一条 prefix')
   })
 
   test('handler 走完整条路：读 body → handle → 写响应（真 req/res 形状）', { timeout: TIMEOUT_MS }, async () => {
@@ -1744,7 +1757,7 @@ describe('registerRoutes：经 ctx.inject([webServer]) 注册快照与 op 路由
     const ctx = fakeCtx()
     registerRoutes(ctx, rt)
     ctx.injectCallback(ctx)
-    const list = ctx.registered.find((route) => route.path === ROUTE_PATH)
+    const list = ctx.registered.find((route) => route.path === `${ROUTE_PATH}list-teams`)
 
     const written = {}
     const req = {
