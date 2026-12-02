@@ -16,6 +16,8 @@ import assert from 'node:assert/strict'
 
 // The tab now loads a stats overlay in the background. A headless check must
 // not reach the network (or wait for its 30s timeout); every read fails fast.
+// `mount()` swaps this for the workbench service's own stand-in, so that the
+// only HTTP a workbench check sees is the HTTP it asked for.
 globalThis.fetch = () => Promise.reject(new Error('offline in render check'))
 
 const root = resolve(import.meta.dirname)
@@ -159,6 +161,51 @@ function makePage(entries) {
 /** One successful Host answer, for the `answers` overrides below. */
 const okAnswer = (value) => Promise.resolve({ ok: true, value })
 
+/** Whether a path below the workbench service prefix is one this page reads. */
+const WORKBENCH_GETS = new Set(['/state', '/workbenches', '/templates'])
+
+/**
+ * Stand in for the `dsh-vyra-workbench` service's HTTP surface.
+ *
+ * The Workbench view reaches the service only over `fetch(API_PREFIX + …)`, so
+ * this answers those URLs the way the Host route answers them. An answer with
+ * no `service` is the uninstalled case: the route does not exist, the request
+ * refuses, and the page has to degrade — it never calls into the market's own
+ * Remote for this, which is what proves the two halves stay apart.
+ *
+ * The shelf also reads the market index the page itself opened, because that
+ * is where a degraded page still finds its templates; `index` answers it.
+ */
+function makeWorkbenchService(service, index) {
+  const seen = []
+  const fetch = async (url, options = {}) => {
+    const parsed = new URL(String(url), 'https://example.invalid')
+    seen.push({ url: parsed.pathname, method: String(options.method ?? 'GET').toUpperCase() })
+    // Nothing arrives from the network unless a check asks for it: every
+    // request fails, and a check that wants an answer supplies one.
+    if (parsed.pathname.startsWith('/vyra-workbench/api/') && service === undefined) throw new TypeError('Failed to fetch')
+    if (service === undefined && index === undefined) throw new TypeError('Failed to fetch')
+    const state = service?.state ?? {
+      version: 1,
+      active: null,
+      workbenches: (service?.workbenches ?? []).map((workbench) => workbench.id),
+      history: [],
+    }
+    const body = parsed.pathname.endsWith('/index.json') ? index
+      : service === undefined ? { ok: false }
+        : parsed.pathname.endsWith('/state') ? state
+          : parsed.pathname === '/vyra-workbench/api/workbenches' ? (service.workbenches ?? [])
+            : parsed.pathname === '/vyra-workbench/api/templates' ? (service.templates ?? [])
+              // `GET /workbenches/<id>` answers the stored document itself, as
+              // the Host does; an id it does not store is the Host's 404.
+              : parsed.pathname.includes('/workbenches/')
+                ? (service.workbenches ?? []).find((workbench) => workbench.id === parsed.pathname.split('/').pop())
+                : { ok: true }
+    return { ok: true, status: 200, json: async () => body }
+  }
+  return { fetch, seen }
+}
+
 /** A Host Remote that records every call and answers from mutable state.
  *  `state.answers` may override any method's answer, to drive a failure path. */
 function makeRemote(state) {
@@ -224,16 +271,30 @@ function makeStorage(seeded) {
 }
 
 /** Mount the tab, settle its reads, and return the drawn tree with its Remote. */
-async function mount({ sources = [{ url: 'https://example.invalid/index.json' }], entries = [entry('alpha'), entry('beta')], bundles = [], answers = {}, seeded = true, slot = 'plugins.tab', surface } = {}) {
+async function mount({ sources = [{ url: 'https://example.invalid/index.json' }], entries = [entry('alpha'), entry('beta')], bundles = [], answers = {}, seeded = true, slot = 'plugins.tab', surface, page, service } = {}) {
   globalThis.localStorage = makeStorage(seeded)
+  const listing = page ?? makePage(entries)
+  const workbenchService = makeWorkbenchService(service, listing)
+  globalThis.fetch = workbenchService.fetch
   const react = makeReact()
   const bundle = loadBundle(react)
+  // The install queue is one process-wide runner shared by every mount, and
+  // this file loads the bundle once. A check that leaves an order running (or
+  // a failure behind it) would otherwise decide what the next check sees, so
+  // each mount starts from an empty queue.
+  bundle.__internal.runner.update({
+    queue: [], current: null, running: null, outcome: null, failures: new Map(),
+    completed: 0, total: 0, cancel: false, canceling: false, cancelNotice: null, canceledQueue: 0,
+  })
   assert.deepEqual(
     bundle.inject,
     ['slots', 'locale', 'remote', 'remote.pluginMarket', 'remote.pluginManager'],
     'the bundle declares every service it reads',
   )
-  const remote = makeRemote({ sources, bundles, page: makePage(entries), answers })
+  const remote = makeRemote({ sources, bundles, page: listing, answers })
+  // Every workbench read and write goes through this one transport, so a check
+  // answers exactly the HTTP it means to and nothing reaches the network.
+  bundle.__internal.workbenchRecords.use(workbenchService.fetch)
   let Component = null
   bundle.apply({
     effect: (fn) => fn(),
@@ -270,7 +331,7 @@ async function mount({ sources = [{ url: 'https://example.invalid/index.json' }]
     return tree
   }
   tree = await render(8)
-  return { tree, remote, settle: () => render(3) }
+  return { tree, remote, settle: () => render(3), serviceCalls: workbenchService.seen, runner: bundle.__internal.runner }
 }
 
 // --- cross-source search queries every configured source ---------------------
@@ -896,6 +957,219 @@ await (async () => {
   assert.ok(drawn.includes('restartNeeded'), `the bar still says a restart is needed, got: ${drawn}`)
   assert.ok(drawn.includes('restartManualHint'), 'and states the manual steps')
   assert.ok(!drawn.includes('restartNow'), 'without a dead button beside them')
+}
+
+// --- the workbench tab: shelf, plan, my workbenches, degraded ---------------
+//
+// The Workbench view talks to the `dsh-vyra-workbench` service over HTTP and
+// to nothing else, so these checks answer `/vyra-workbench/api/*` themselves:
+// a `service` answer makes the requests succeed, `undefined` makes every one of
+// them fail, which is exactly what an uninstalled service does.
+{
+  const indexUrl = 'https://example.invalid/index.json'
+  const createUrl = 'https://example.invalid/index-github.json'
+  /** The market's own index, plus the one the index also carries by name. */
+  const withWorkbenches = (templates) => ({
+    ...makePage([entry('alpha'), entry('beta')]),
+    workbenches: templates,
+  })
+  /** A template in the schema's own shape. */
+  const template = (id, title, members, overrides = {}) => ({
+    schema: 'vyra.workbench/1',
+    id,
+    title: { en: title, zh: title },
+    description: { en: `${title} description` },
+    audience: { roles: ['creator'] },
+    members,
+    ...overrides,
+  })
+  /** A stored workbench, in the shape the service lists. */
+  const stored = (id, title, members, overrides = {}) => ({
+    schema: 'vyra.workbench/1',
+    id,
+    title: { en: title, zh: title },
+    members,
+    ...overrides,
+  })
+  /** One bundle as `listBundles()` reports it. */
+  const bundle = (name, extra = {}) => ({
+    name, version: '1.0.0', installed: true, enabled: true, removable: true, rows: [], overrides: [], ...extra,
+  })
+  /**
+   * Let the queue's own promise turns run, then settle the effects around them.
+   *
+   * `settle` drains effects only, so an order the page queued would still be
+   * waiting in a microtask when an assertion ran. A real timer boundary drains
+   * both; the checks use that instead of guessing a turn count.
+   */
+  const drainQueue = async (settle) => {
+    for (let turn = 0; turn < 4; turn += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      await settle()
+    }
+  }
+  /** Mount the market with the Workbench segment already pressed. */
+  const openWorkbench = async (options) => {
+    // The profile is the Host's, not the service's: a member is installed
+    // exactly when `listBundles()` says so, and a check that forgot this would
+    // plan every member as an install.
+    const bundles = options.bundles ?? options.service?.bundles ?? []
+    const mounted = await mount({
+      sources: [{ url: indexUrl }],
+      ...options,
+      bundles,
+      page: withWorkbenches(options.templates ?? []),
+    })
+    const tab = findAll(mounted.tree, (node) => node.type === 'button' && texts(node).join('') === 'viewWorkbench')[0]
+    assert.ok(tab !== undefined, 'the market offers a Workbench segment')
+    tab.props.onClick()
+    return { ...mounted, tree: await mounted.settle() }
+  }
+  // 1. Without the service the shelf still draws every template, and says why
+  //    the rest of the page is missing.
+  {
+    const { tree } = await openWorkbench({
+      service: undefined,
+      templates: [
+        template('creator', 'Creator Studio', [{ name: 'alpha', required: true }, { name: 'beta' }]),
+        template('shop', 'Shop Desk', [{ name: 'beta' }], { audience: { roles: ['shop'] } }),
+      ],
+    })
+    const drawn = texts(tree).join(' | ')
+    assert.ok(drawn.includes('Creator Studio'), `the shelf names every template without the service, got: ${drawn}`)
+    assert.ok(drawn.includes('Shop Desk'), 'the second template is on the shelf too')
+    assert.ok(drawn.includes('wbServiceMissing'), 'the degraded banner explains what is missing')
+  }
+  // 2. Pressing a template's plan button draws the plan, with its KPI row.
+  {
+    const { tree, settle } = await openWorkbench({
+      service: { bundles: [bundle('alpha')], workbenches: [] },
+      templates: [template('creator', 'Creator Studio', [{ name: 'alpha', required: true }, { name: 'beta' }])],
+    })
+    const planButton = buttonByText(tree, 'wbPlanInstall')
+    assert.ok(planButton !== undefined, 'a template card offers the install plan')
+    planButton.props.onClick()
+    const plan = await settle()
+    const drawn = texts(plan).join(' | ')
+    assert.ok(drawn.includes('wbKpiDownload'), `the plan shows how much it will download, got: ${drawn}`)
+    assert.ok(drawn.includes('wbKpiHave'), 'and how much it already has')
+    assert.equal(findAll(plan, (node) => node.props?.className === 'vpm-wb-kpi').length, 4, 'four KPIs, in the prototype\'s order')
+  }
+  // 3. The plan's primary button hands the member that needs a download to the
+  //    market's own queue — once, by name — and never re-installs the member
+  //    the profile already has.
+  {
+    const { tree, remote, settle, runner } = await openWorkbench({
+      bundles: [bundle('alpha')],
+      service: { bundles: [bundle('alpha')], workbenches: [] },
+      templates: [template('creator', 'Creator Studio', [{ name: 'alpha', required: true }, { name: 'beta' }])],
+    })
+    // The queue is the market's one process-wide queue; a check that queued
+    // before this one would otherwise decide whether this install runs now.
+    runner.update({ queue: [], current: null, running: null, outcome: null, failures: new Map(), completed: 0, total: 0, cancel: false, canceling: false })
+    // Read the orders where the market records them: the queue is filled and
+    // then drained inside one synchronous gap, and the pump's post-install
+    // repair calls the same Host method again, so the call log alone cannot
+    // tell a plan's order from the queue's own bookkeeping.
+    const queued = []
+    const takeover = runner.subscribe((state) => {
+      for (const order of state.queue) if (!queued.some((seen) => seen.entry.name === order.entry.name)) queued.push(order)
+    })
+    buttonByText(tree, 'wbPlanInstall').props.onClick()
+    const plan = await settle()
+    buttonByText(plan, 'wbApply').props.onClick()
+    await drainQueue(settle)
+    takeover()
+    assert.deepEqual(
+      queued.map((order) => [order.action, order.entry.name, order.version.install.spec]),
+      [['install', 'beta', 'beta@1.0.0']],
+      `the plan queues one order, for the member that needs a download (was ${JSON.stringify(remote.calls.filter(([name]) => name === 'installBundle'))})`,
+    )
+  }
+  // 3b. A member the profile already has is never planned, let alone queued,
+  //    as an install — even from a template that lists it.
+  {
+    const { tree, remote, settle, runner } = await openWorkbench({
+      bundles: [bundle('alpha')],
+      service: { bundles: [bundle('alpha')], workbenches: [] },
+      templates: [template('only-alpha', 'Only Alpha', [{ name: 'alpha', required: true }])],
+    })
+    runner.update({ queue: [], current: null, running: null, outcome: null, failures: new Map(), completed: 0, total: 0, cancel: false, canceling: false })
+    // A queued order is observed the same way: nothing may reach the queue.
+    const queued = []
+    const takeover = runner.subscribe((state) => { for (const order of state.queue) queued.push(order) })
+    buttonByText(tree, 'wbPlanInstall').props.onClick()
+    const plan = await settle()
+    assert.ok(texts(plan).join(' | ').includes('wbPlanHaveOn'), 'the row reads as already present')
+    buttonByText(plan, 'wbApply').props.onClick()
+    await drainQueue(settle)
+    takeover()
+    assert.deepEqual(queued, [], 'an installed member is never queued as an install')
+  }
+  // 4. My workbenches: the active one is marked, and a changed one says who.
+  {
+    const { tree } = await openWorkbench({
+      service: {
+        bundles: [bundle('alpha')],
+        state: { version: 1, active: 'my-creator', workbenches: ['my-creator', 'my-writer'], history: [] },
+        workbenches: [
+          stored('my-creator', 'Creator Studio', [{ name: 'alpha', required: true, enabled: true }]),
+          stored('my-writer', 'Writer Desk', [{ name: 'alpha', enabled: true }], {
+            dirty: true, lastEdit: { by: 'agent', at: '2026-12-01T21:04:00Z' },
+          }),
+        ],
+      },
+      templates: [],
+    })
+    const cards = findAll(tree, (node) => node.type === 'li' && String(node.props?.className ?? '').includes('vpm-wb-mine-card'))
+    assert.equal(cards.length, 2, 'every stored workbench is a card')
+    const cardFor = (title) => cards.find((card) => {
+      const heading = findAll(card, (node) => node.props?.className === 'vpm-card-title')[0]
+      return heading !== undefined && texts(heading).join('') === title
+    })
+    const current = cardFor('Creator Studio')
+    const changed = cardFor('Writer Desk')
+    assert.ok(current !== undefined && changed !== undefined, 'both workbenches are drawn')
+    assert.equal(findAll(current, (node) => texts(node).join('') === 'wbCurrent').length, 1, 'the active workbench is marked')
+    assert.equal(findAll(changed, (node) => texts(node).join('') === 'wbCurrent').length, 0, 'the inactive one is not')
+    assert.ok(texts(changed).join(' | ').includes('wbAgentChanged'), 'a workbench an Agent changed says so')
+    assert.ok(!texts(current).join(' | ').includes('wbAgentChanged'), 'an untouched one does not')
+  }
+  // 5. Switching shows its plan first, and that plan only stops the members the
+  //    old workbench alone lists.
+  {
+    const { tree, settle } = await openWorkbench({
+      service: {
+        bundles: [bundle('alpha'), bundle('beta'), bundle('gamma')],
+        state: { version: 1, active: 'my-creator', workbenches: ['my-creator', 'my-writer'], history: [] },
+        workbenches: [
+          stored('my-creator', 'Creator Studio', [
+            { name: 'alpha', enabled: true }, { name: 'beta', enabled: true }, { name: 'gamma', enabled: true },
+          ]),
+          stored('my-writer', 'Writer Desk', [{ name: 'alpha', enabled: true }, { name: 'delta', enabled: true }]),
+        ],
+      },
+      templates: [],
+    })
+    const card = findAll(tree, (node) => node.type === 'li' && String(node.props?.className ?? '').includes('vpm-wb-mine-card')
+      && texts(node).join(' | ').includes('Writer Desk'))[0]
+    assert.ok(card !== undefined, 'the inactive workbench is drawn')
+    buttonByText(card, 'wbSwitch').props.onClick()
+    const plan = await settle()
+    const rows = findAll(plan, (node) => String(node.props?.className ?? '').split(' ').includes('vpm-wb-row'))
+    const rowFor = (name) => rows.find((row) => String(row.props?.className ?? '').split(' ').includes(`vpm-wb-member-${name}`))
+    // `alpha` is on both workbenches, so the switch leaves it running: it is
+    // neither started again nor stopped, and the plan does not list it at all.
+    assert.equal(rowFor('alpha'), undefined, 'a member both workbenches share is not in the switch plan')
+    // The target's own new member comes on; the current workbench's member
+    // that the target does not list goes off.
+    const delta = rowFor('delta')
+    assert.ok(delta !== undefined, 'delta is listed in the switch plan')
+    assert.ok(texts(delta).join(' | ').includes('wbPlanDownload'), `delta is planned to start, got: ${texts(delta).join(' | ')}`)
+    const gamma = rowFor('gamma')
+    assert.ok(gamma !== undefined, 'gamma is listed in the switch plan')
+    assert.ok(texts(gamma).join(' | ').includes('wbPlanHaveOff'), `gamma is planned to stop, got: ${texts(gamma).join(' | ')}`)
+  }
 }
 
 console.log('dsh-vyra-plugin-market: render checks passed')

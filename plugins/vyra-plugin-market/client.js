@@ -200,9 +200,88 @@
     return { nav, actions, capabilities }
   }
 
+  // ---------------------------------------------------------------------------
+  // `workbench/api.mjs`, carried the same way. The page talks to the workbench
+  // service only over HTTP, so everything it learns arrives as JSON and these
+  // three functions are the whole of that reading. `api.test.mjs` is written
+  // against the module; edit it and copy the change here.
+  // ---------------------------------------------------------------------------
+
+  /** The locale a stored title is read in, then the next, in the Host's order. */
+  const TITLE_LOCALES = ['zh', 'en']
+
+  /**
+   * Read `GET /vyra-workbench/api/state`.
+   *
+   * The service answers `{ version, active, workbenches, history, unreadable }`;
+   * when it is not installed the route does not exist and the caller has no JSON
+   * to pass at all, and when it refuses, the body is the documented
+   * `{ error: { code, message } }`. Both mean one thing to the page — no service.
+   */
+  function readState(json) {
+    if (!isRecord(json) || Object.hasOwn(json, 'error')) return { available: false }
+    return {
+      available: true,
+      active: json.active ?? null,
+      workbenches: Array.isArray(json.workbenches) ? json.workbenches : [],
+      history: Array.isArray(json.history) ? json.history : [],
+    }
+  }
+
+  /** The one-line title of a localized map, preferring Chinese then English. */
+  function displayTitle(title, id) {
+    if (typeof title === 'string' && title !== '') return title
+    if (!isRecord(title)) return String(id ?? '')
+    for (const locale of TITLE_LOCALES) {
+      const value = title[locale]
+      if (typeof value === 'string' && value !== '') return value
+    }
+    const first = Object.values(title).find((value) => typeof value === 'string' && value !== '')
+    return typeof first === 'string' ? first : String(id ?? '')
+  }
+
+  /**
+   * Shrink one stored workbench to the row a card draws. The member array is
+   * counted and dropped: `members` here is a number, never the array.
+   */
+  function summarize(workbench) {
+    const document = isRecord(workbench) ? workbench : {}
+    const list = Array.isArray(document.members) ? document.members : []
+    return {
+      id: document.id,
+      title: displayTitle(document.title, document.id),
+      members: list.length,
+      enabled: list.filter((member) => member?.enabled !== false).length,
+      active: document.active === true,
+      dirty: document.dirty === true,
+      updatedAt: document.updatedAt ?? null,
+      origin: document.origin ?? null,
+    }
+  }
+
+  /**
+   * The orders a plan's installable members become. `install` and the Host's
+   * own `not-in-index` both download; `have` is already here, and
+   * `platform-skip` is not this machine's.
+   */
+  function toOrders(plan, remote = {}) {
+    const rows = Array.isArray(plan?.rows) ? plan.rows : []
+    const entryOf = typeof remote.entryOf === 'function' ? remote.entryOf : (name) => ({ name, title: {}, versions: [], installation: { status: 'not-installed' } })
+    const versionOf = typeof remote.versionOf === 'function' ? remote.versionOf : () => undefined
+    return rows
+      .filter((row) => row?.state === 'install' || row?.state === NOT_IN_INDEX)
+      .map((row) => ({
+        action: 'install',
+        name: row.name,
+        entry: entryOf(row.name) ?? { name: row.name, title: {}, versions: [], installation: { status: 'not-installed' } },
+        ...(versionOf(row.name) === undefined ? {} : { version: versionOf(row.name) }),
+      }))
+  }
+
   globalThis.__vyraWorkbenchPure__ = {
     planInstall, planSwitch, deriveFromMembers, isWorkbenchId, recordBundleName,
     SCHEMA, SERVICE_PACKAGE, API_PREFIX, WHEN_PLATFORMS,
+    readState, summarize, toOrders,
   }
 })()
 
@@ -217,6 +296,7 @@ window.__ModuleLoader__.load({
     const {
       planInstall, planSwitch, deriveFromMembers, isWorkbenchId, recordBundleName,
       SCHEMA: WORKBENCH_SCHEMA, SERVICE_PACKAGE, API_PREFIX, WHEN_PLATFORMS,
+      readState: wbReadState, summarize: wbSummarize, toOrders: wbToOrders,
     } = globalThis.__vyraWorkbenchPure__
     const { useState, useEffect, useMemo, useRef, useCallback } = React
 
@@ -2057,7 +2137,71 @@ window.__ModuleLoader__.load({
       switchToDomestic: '切换到国内线路',
       switchToOverseas: '切换到海外线路',
       viewMarket: '市场',
+      viewWorkbench: '工作台',
       viewInstalled: '已安装',
+      wbShelfTitle: '工作台模板',
+      wbShelfLead: '一个业务一套工作台：装一次，入口、动作和 Agent 的能力都跟着来。装下来就是你的，可以改、可以换。',
+      wbShelfEmpty: '索引里还没有工作台模板。',
+      wbMineTitle: '我的工作台',
+      wbMineEmpty: '还没有属于你的工作台，从上面的模板装一套。',
+      wbMineCount: '{total} 套 · 当前启用 {active} 套',
+      wbPlanInstall: '查看安装计划',
+      wbPlanSwitch: '查看切换计划',
+      wbInstallTitle: '安装「{title}」',
+      wbInstallSub: '安装后这套工作台就是你的了，之后再改也不会被模板覆盖。',
+      wbSwitchTitle: '切换到「{title}」',
+      wbSwitchSub: '切换只停用当前工作台独有的成员，不卸载；切回来不用重新下载。',
+      wbKpiDownload: '需要下载',
+      wbKpiHave: '已装（跳过下载）',
+      wbKpiEnable: '应用时启用',
+      wbKpiRestart: '需重启（无 HMR 时全部）',
+      wbPlanDownload: '下载后启用',
+      wbPlanSkip: '本平台不支持',
+      wbPlanHaveOff: '已装 · 将停用',
+      wbPlanHaveOn: '已装 · 启用',
+      wbPlanEnableHead: '切换后会启用',
+      wbPlanDisableHead: '切换后会停用（来自「{title}」）',
+      wbPlanMissing: '索引里没有这个成员，安装会失败',
+      wbPlanBlocked: '{n} 个必选成员不在索引里，无法安装',
+      wbPlanDisableNote: '切换会停用 {n} 个成员：{names}。插件文件保留，切回来不用重新下载。',
+      wbPlanIsActive: '已经是当前工作台',
+      wbApply: '安装这套工作台',
+      wbSwitch: '切换',
+      wbUndo: '撤销',
+      wbEdit: '编辑',
+      wbNewBlank: '空白新建',
+      wbImport: '导入 JSON',
+      wbExport: '导出',
+      wbDelete: '删除',
+      wbDeleteConfirm: '删除这套工作台？插件不会卸载，可在「已安装」里单独处理。',
+      wbOpenInPanel: '在左侧打开「{title}」',
+      wbOpenHint: '在左侧面板里打开',
+      wbCurrent: '当前',
+      wbMembers: '{n} 个成员',
+      wbEnabled: '{n} 个启用',
+      wbCoverage: '已装 {have}/{total}',
+      wbOriginTemplate: '来自模板「{title}」',
+      wbOriginBlank: '空白新建',
+      wbOriginImported: '导入',
+      wbFollowTemplate: '跟随模板',
+      wbAgentChanged: 'Agent 改过',
+      wbYouChanged: '你改过',
+      wbTemplateNewer: '模板有新版本',
+      wbApplied: '已安装「{title}」并设为当前工作台',
+      wbSwitched: '已切换到「{title}」',
+      wbUndone: '已退回上一次状态',
+      wbFailed: '工作台操作失败：{reason}',
+      wbServiceMissing: '工作台服务未安装。现在只能看模板并一键装齐；自定义、切换与 Agent 代改需要「工作台服务」。',
+      wbServiceInstall: '装上',
+      wbServiceInstalling: '正在安装…',
+      wbServiceReady: '工作台服务已就绪',
+      wbServiceInstallFailed: '安装工作台服务失败：{reason}',
+      wbLoading: '正在读取工作台…',
+      wbRefresh: '重新读取',
+      wbPickerTitle: '选择要安装的工作台成员',
+      wbBlameUser: '你',
+      wbBlameAgent: 'Agent',
+      wbAt: '于 {at}',
       searchInstalled: '搜索已安装插件',
       installedSummary: '{total} 个已安装 · {enabled} 启用 · {disabled} 停用',
       installedEmptyTitle: '没有可显示的插件',
@@ -2241,7 +2385,71 @@ window.__ModuleLoader__.load({
       switchToDomestic: 'Switch to domestic',
       switchToOverseas: 'Switch to overseas',
       viewMarket: 'Market',
+      viewWorkbench: 'Workbench',
       viewInstalled: 'Installed',
+      wbShelfTitle: 'Workbench templates',
+      wbShelfLead: 'One workbench per job: installed once, and its entrances, actions and Agent skills come with it. Once installed it is yours — edit it, switch it, or have an Agent edit it.',
+      wbShelfEmpty: 'No workbench templates in the index yet.',
+      wbMineTitle: 'My workbenches',
+      wbMineEmpty: 'You have no workbench yet. Install one from the templates above.',
+      wbMineCount: '{total} workbenches · {active} active',
+      wbPlanInstall: 'View install plan',
+      wbPlanSwitch: 'View switch plan',
+      wbInstallTitle: 'Install "{title}"',
+      wbInstallSub: 'Once installed this workbench is yours; later edits are never overwritten by the template.',
+      wbSwitchTitle: 'Switch to "{title}"',
+      wbSwitchSub: 'Switching only disables the members the current workbench alone lists. Nothing is uninstalled, so switching back downloads nothing.',
+      wbKpiDownload: 'To download',
+      wbKpiHave: 'Already installed (skipped)',
+      wbKpiEnable: 'Enabled on apply',
+      wbKpiRestart: 'Need a restart (all, without HMR)',
+      wbPlanDownload: 'Enable after download',
+      wbPlanSkip: 'Not on this platform',
+      wbPlanHaveOff: 'Installed · will disable',
+      wbPlanHaveOn: 'Installed · enabled',
+      wbPlanEnableHead: 'Enabled after switching',
+      wbPlanDisableHead: 'Disabled after switching (from "{title}")',
+      wbPlanMissing: 'This member is not in the index; installing it will fail',
+      wbPlanBlocked: '{n} required member(s) are not in the index; this cannot install',
+      wbPlanDisableNote: 'Switching disables {n} member(s): {names}. Their files stay, so switching back downloads nothing.',
+      wbPlanIsActive: 'This is already the active workbench',
+      wbApply: 'Install this workbench',
+      wbSwitch: 'Switch',
+      wbUndo: 'Undo',
+      wbEdit: 'Edit',
+      wbNewBlank: 'New blank',
+      wbImport: 'Import JSON',
+      wbExport: 'Export',
+      wbDelete: 'Delete',
+      wbDeleteConfirm: 'Delete this workbench? Its plugins are not uninstalled; handle them from Installed.',
+      wbOpenInPanel: 'Open "{title}" in the left panel',
+      wbOpenHint: 'Open it in the left panel',
+      wbCurrent: 'Current',
+      wbMembers: '{n} members',
+      wbEnabled: '{n} enabled',
+      wbCoverage: '{have}/{total} installed',
+      wbOriginTemplate: 'From template "{title}"',
+      wbOriginBlank: 'Blank',
+      wbOriginImported: 'Imported',
+      wbFollowTemplate: 'Following the template',
+      wbAgentChanged: 'Changed by an Agent',
+      wbYouChanged: 'Changed by you',
+      wbTemplateNewer: 'The template has a newer version',
+      wbApplied: 'Installed "{title}" and made it active',
+      wbSwitched: 'Switched to "{title}"',
+      wbUndone: 'Went back one step',
+      wbFailed: 'Workbench action failed: {reason}',
+      wbServiceMissing: 'The workbench service is not installed. For now you can browse templates and install one in a single step; customising, switching and Agent edits need it.',
+      wbServiceInstall: 'Install it',
+      wbServiceInstalling: 'Installing…',
+      wbServiceReady: 'The workbench service is ready',
+      wbServiceInstallFailed: 'Installing the workbench service failed: {reason}',
+      wbLoading: 'Reading workbenches…',
+      wbRefresh: 'Read again',
+      wbPickerTitle: 'Choose the workbench members to install',
+      wbBlameUser: 'you',
+      wbBlameAgent: 'an Agent',
+      wbAt: 'at {at}',
       searchInstalled: 'Search installed plugins',
       installedSummary: '{total} installed · {enabled} enabled · {disabled} disabled',
       installedEmptyTitle: 'Nothing to show',
@@ -2356,6 +2564,26 @@ window.__ModuleLoader__.load({
       h('path', { key: 'a', d: 'M4 10h16l-1.2 9.2a2 2 0 0 1-2 1.8H7.2a2 2 0 0 1-2-1.8L4 10z' }),
       h('path', { key: 'b', d: 'M8 10V7a4 4 0 0 1 8 0v3' }),
       h('path', { key: 'c', d: 'M9.5 14.5h5' }),
+    ])
+    /** The mark of a workbench: a desk with its tool row. */
+    const WorkbenchIcon = ({ size = 16 }) => icon(size, [
+      h('rect', { key: 'a', x: 3.5, y: 3.5, width: 7, height: 7, rx: 2 }),
+      h('rect', { key: 'b', x: 13.5, y: 3.5, width: 7, height: 7, rx: 2 }),
+      h('rect', { key: 'c', x: 3.5, y: 13.5, width: 7, height: 7, rx: 2 }),
+      h('rect', { key: 'd', x: 13.5, y: 13.5, width: 7, height: 7, rx: 2 }),
+    ])
+    const UserIcon = ({ size = 12 }) => icon(size, [
+      h('circle', { key: 'a', cx: 12, cy: 9, r: 3.4 }),
+      h('path', { key: 'b', d: 'M5.5 19c1.3-2.8 3.7-4.2 6.5-4.2s5.2 1.4 6.5 4.2' }),
+    ])
+    const RobotIcon = ({ size = 12 }) => icon(size, [
+      h('rect', { key: 'a', x: 4, y: 7, width: 16, height: 11, rx: 3 }),
+      h('path', { key: 'b', d: 'M12 3v4' }),
+      h('path', { key: 'c', d: 'M9 12h.01M15 12h.01' }),
+    ])
+    const DownIcon = ({ size = 12 }) => icon(size, [
+      h('path', { key: 'a', d: 'M12 4v12' }),
+      h('path', { key: 'b', d: 'M7 12l5 5 5-5' }),
     ])
     // ---------------------------------------------------------------------------
     // Styles, expressed as DSH alias tokens so every theme repaints us
@@ -2667,6 +2895,44 @@ window.__ModuleLoader__.load({
       .vpm-progress > span{display:block;height:100%;border-radius:999px;background:var(--dsw-alias-brand-primary);transition:width .3s ease}
       .vpm-ellipsis{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
       .vpm-grow{margin-right:auto}
+      /* 工作台：the prototype's shelf / mine / plan, on the market's own tokens. */
+      .vpm-wb{display:flex;flex-direction:column;gap:12px;min-height:0}
+      .vpm-wb-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+      .vpm-wb-home{display:flex;flex-direction:column;gap:16px}
+      .vpm-wb-scroll{flex:1;min-height:220px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--dsw-alias-border-l3) transparent}
+      .vpm-wb-lead{margin:0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
+      .vpm-wb-shelf{display:flex;flex-direction:column;gap:12px}
+      .vpm-wb-scene{display:flex;flex-direction:column;gap:8px}
+      .vpm-wb-banner{display:flex;align-items:center;gap:9px;flex-wrap:wrap;padding:10px 13px;border-radius:13px;border:1px solid var(--dsw-alias-state-warn-primary);background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 9%,transparent);font-size:12.5px;line-height:18px;color:var(--dsw-alias-label-primary)}
+      .vpm-wb-banner-mark{display:inline-flex;color:var(--dsw-alias-state-warn-primary)}
+      .vpm-wb-banner-text{flex:1;min-width:180px}
+      .vpm-wb-entries{display:flex;flex-wrap:wrap;gap:5px}
+      .vpm-wb-entry{padding:2px 9px;border-radius:999px;border:1px dashed var(--dsw-alias-border-l2);font-size:11px;line-height:17px;color:var(--dsw-alias-label-secondary);cursor:help}
+      .vpm-wb-mine{display:flex;flex-direction:column;gap:8px;padding-top:12px;border-top:1px solid var(--dsw-alias-border-l2)}
+      .vpm-wb-mine-card.current{border-color:var(--dsw-alias-border-selected)}
+      .vpm-wb-current{padding:1px 9px;border-radius:999px;font-size:11px;line-height:17px;font-weight:650;color:var(--dsw-alias-label-primary-foreground);background:var(--dsw-alias-button-primary-fill);flex:none}
+      .vpm-wb-prov{display:inline-flex;align-items:center;gap:5px;font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary)}
+      .vpm-wb-prov-mark{display:inline-flex;color:var(--dsw-alias-label-tertiary)}
+      .vpm-wb-plan{display:flex;flex-direction:column;gap:12px}
+      .vpm-wb-plan-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px}
+      .vpm-wb-plan-title{margin:2px 0 0;font-size:19px;line-height:25px}
+      .vpm-wb-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px}
+      .vpm-wb-kpi{display:flex;flex-direction:column;gap:2px;padding:10px 12px;border-radius:14px;border:.5px solid var(--dsw-alias-settings-card-stroke,var(--dsw-alias-border-l2));background:var(--dsw-alias-bg-layer-1)}
+      .vpm-wb-kpi b{font-size:20px;line-height:24px;font-weight:700;letter-spacing:-.02em;color:var(--dsw-alias-label-primary)}
+      .vpm-wb-kpi span{font-size:11px;line-height:15px;color:var(--dsw-alias-label-tertiary)}
+      .vpm-wb-rows{display:flex;flex-direction:column;gap:5px}
+      .vpm-wb-rows-head{margin:6px 0 2px;font-size:11px;line-height:16px;font-weight:650;letter-spacing:.04em;text-transform:uppercase;color:var(--dsw-alias-label-tertiary)}
+      .vpm-wb-row{display:flex;align-items:center;gap:9px;padding:8px 11px;border-radius:12px;border:.5px solid var(--dsw-alias-settings-card-stroke,var(--dsw-alias-border-l2));background:var(--dsw-alias-bg-layer-1);min-width:0}
+      .vpm-wb-row.off{background:var(--dsw-alias-bg-layer-2)}
+      .vpm-wb-row-name{flex:1;min-width:0;font-size:12.5px;font-weight:500;color:var(--dsw-alias-label-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .vpm-wb-row-pkg{font-family:ui-monospace,Consolas,monospace;font-size:11px;color:var(--dsw-alias-label-tertiary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:40%}
+      .vpm-wb-dot{width:7px;height:7px;border-radius:50%;flex:none;background:var(--dsw-alias-border-l3)}
+      .vpm-wb-dot.on{background:var(--dsw-alias-state-success-primary)}
+      .vpm-wb-plan-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+      .vpm-wb-note{padding:9px 12px;border-radius:12px;border:1px solid var(--dsw-alias-border-l2);font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
+      .vpm-wb-note.ok{border-color:var(--dsw-alias-state-success-primary);color:var(--dsw-alias-state-success-primary)}
+      .vpm-wb-note.warn{border-color:var(--dsw-alias-state-warn-primary);color:var(--dsw-alias-label-primary)}
+      .vpm-wb-note.bad{border-color:var(--dsw-alias-state-error-primary);color:var(--dsw-alias-state-error-primary)}
       @media (max-width:900px){.vpm-hero{flex-direction:column;align-items:stretch;padding:20px}.vpm-hero-actions{max-width:none;justify-content:flex-start}.vpm-title{font-size:23px;line-height:29px}}
       @media (max-width:680px){.vpm-page{padding:14px 14px 0}.vpm-grid,.vpm-skeleton{grid-template-columns:minmax(0,1fr)}.vpm-toolbar{gap:6px}}
       @media (prefers-reduced-motion:reduce){.vpm-card,.vpm-btn,.vpm-pill,.vpm-icon-btn,.vpm-search input{transition:none}.vpm-card:hover{transform:none}.vpm-skeleton-card{animation:none}}
@@ -2703,7 +2969,38 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * A card's artwork. A source without an icon (or whose icon fails to load)
+     * The platform a member's `when.platforms` is matched against.
+     *
+     * The page runs in the renderer, which has no `process.platform`; the
+     * Host's own platform string reaches it through the boot payload the client
+     * injects. When none is present the answer is `undefined`, which matches no
+     * `when` at all — the plan then shows `platform-skip` for a member with a
+     * platform rule rather than quietly installing one that does not belong
+     * here. WSL is the shell's own flag, not a separate platform string.
+     */
+    function detectPlatform() {
+      const boot = globalThis?.__DSH_BOOT__
+      const platform = boot?.platform ?? boot?.system?.platform
+      return typeof platform === 'string' && platform !== '' ? platform : undefined
+    }
+
+    /**
+     * Expand a locale template: `{name}` placeholders replaced by `values`.
+     *
+     * The replacement text goes in as a function on purpose. `String#replace`
+     * reads `$&`, `$'` and `` $` `` inside a *string* replacement as patterns,
+     * and a page whose copy quotes a value with a dollar sign would splice the
+     * rest of the string into the text.
+     * @param {string} template - a dictionary string, e.g. `{n} members`.
+     * @param {object} values - one value per placeholder name.
+     */
+    function fillTemplate(template, values) {
+      return String(template ?? '').replace(/\{(\w+)\}/gu, (whole, name) => (
+        Object.hasOwn(values ?? {}, name) ? String(values[name]) : whole
+      ))
+    }
+
+    /** A card's artwork. A source without an icon (or whose icon fails to load)
      * gets a rounded tile carrying the title's first character over a colour
      * derived from the title, so entries are still told apart at a glance.
      */
@@ -2769,6 +3066,23 @@ window.__ModuleLoader__.load({
       if (typeof direct === 'string') return direct
       const first = Object.values(value).find((candidate) => typeof candidate === 'string')
       return typeof first === 'string' ? first : ''
+    }
+
+    /**
+     * Expand a locale template: `{name}` placeholders replaced by `values`.
+     *
+     * This lives in the bundle, so the replacement text is passed as a
+     * function: `String#replace` reads `$&`, `$'` and `` $` `` inside a string
+     * replacement as patterns, and a translation that quotes a price or names
+     * a template with a dollar sign would then splice the rest of the string
+     * into the copy.
+     * @param {string} template - a dictionary string, e.g. `{n} members`.
+     * @param {object} values - one value per placeholder name.
+     */
+    function fillTemplate(template, values) {
+      return String(template ?? '').replace(/\{(\w+)\}/gu, (whole, name) => (
+        Object.hasOwn(values ?? {}, name) ? String(values[name]) : whole
+      ))
     }
 
     /** The short name a person reads: no scope, no `dsh-` prefix. */
@@ -3500,6 +3814,291 @@ window.__ModuleLoader__.load({
     // The tab
     // ---------------------------------------------------------------------------
 
+    // ---------------------------------------------------------------------------
+    // The workbench service, over HTTP and nothing else
+    // ---------------------------------------------------------------------------
+    //
+    // This page knows the service only by its routes (spec §8). It never imports
+    // `dsh-vyra-workbench`, so the two halves can ship, fail and be removed
+    // independently: an uninstalled service answers 404 and the page degrades
+    // instead of breaking, and a page that is not loaded costs the service
+    // nothing. Every call below returns a plain value, never a rejected promise
+    // and never the market's `{ ok, value }` Remote shape, which is a different
+    // contract.
+
+    /** How long one service read may take before it is treated as absent. */
+    const WORKBENCH_TIMEOUT_MS = 8000
+
+    /** Every edition of our index, in the order the region probe prefers them. */
+    const WORKBENCH_INDEX_SOURCES = [...VEYRA_DOMESTIC, ...VEYRA_OVERSEAS]
+
+    /** The fetch every workbench read uses, unless a caller supplies another. */
+    const browserFetch = (...args) => fetch(...args)
+
+    /**
+     * The market's own index, handed to the page by the Host this tab already
+     * asked for its first page. It is the source the degraded shelf reads, so a
+     * profile that browsed a source does not fetch it twice.
+     * @type {string|null}
+     */
+    let marketIndexUrl = null
+
+    /**
+     * One request to the service.
+     * @param {string} path - below {@link API_PREFIX}, e.g. `/state`.
+     * @param {object} [options] - `method`, a JSON `body`, and the `fetch` to use.
+     * @returns {Promise<{ ok: boolean, value?: any, status?: number, error?: string }>}
+     *   `ok` only for a 2xx carrying JSON; a thrown fetch, a 404 and a refusal
+     *   all answer `ok: false` with the reason, so a caller checks one boolean.
+     */
+    async function workbenchApi(path, options = {}) {
+      const method = options.method ?? 'GET'
+      const send = typeof options.fetch === 'function' ? options.fetch : browserFetch
+      try {
+        const response = await send(`${API_PREFIX}${path}`, {
+          method,
+          headers: { accept: 'application/json', ...(options.body === undefined ? {} : { 'content-type': 'application/json' }) },
+          ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
+          credentials: 'same-origin',
+          cache: 'no-store',
+          signal: AbortSignal.timeout(WORKBENCH_TIMEOUT_MS),
+        })
+        let value
+        try { value = await response.json() } catch { value = undefined }
+        if (!response.ok) {
+          const reason = typeof value?.error?.message === 'string' ? value.error.message : `HTTP ${response.status ?? '?'}`
+          return { ok: false, status: response.status, error: reason, value }
+        }
+        return { ok: true, status: response.status, value }
+      } catch (error) {
+        return { ok: false, error: String(error?.message ?? error) }
+      }
+    }
+
+    /**
+     * Read a market index's top-level `workbenches` (the degraded shelf's source).
+     *
+     * With the service answering, the shelf takes its templates from
+     * `/templates` — one same-origin read that needs no CORS. The index is the
+     * fallback for exactly the case the service is missing for: an uninstalled
+     * service cannot list its own templates, and the shelf must still show
+     * them. The page's own open source is asked first, then each edition of
+     * ours. The winning document is kept so a relative icon path resolves
+     * against the document that actually carried it.
+     * @param {Function} [send] - the fetch to use; the page reads the bundle's
+     *   own `fetch` unless a caller supplies one.
+     * @returns {Promise<{ templates: object[], baseUrl: string|null }>}
+     */
+    async function readIndexTemplates(send = browserFetch) {
+      const candidates = [...new Set([...(marketIndexUrl === null ? [] : [marketIndexUrl]), ...WORKBENCH_INDEX_SOURCES])]
+      for (const url of candidates) {
+        try {
+          const response = await send(url, { cache: 'no-store', signal: AbortSignal.timeout(WORKBENCH_TIMEOUT_MS) })
+          if (!response.ok) continue
+          const document = await response.json()
+          const templates = Array.isArray(document?.workbenches) ? document.workbenches : []
+          if (templates.length > 0) return { templates, baseUrl: url.slice(0, url.lastIndexOf('/') + 1) }
+        } catch {
+          // The next edition; an unreadable index is not an error the page has
+          // to report, because the templates are optional to the shelf.
+        }
+      }
+      return { templates: [], baseUrl: null }
+    }
+
+    /** The language a template's scene or title is written in, for its heading. */
+    const workbenchTitle = (value, lang) => localizedValue(value, lang)
+
+    /** A stored workbench's last edit: `{ by, at }`, or `{ by: 'template' }`. */
+    function lastEditOf(workbench) {
+      const edit = workbench?.lastEdit
+      if (edit === undefined || edit === null || typeof edit !== 'object') return { by: 'template', at: null }
+      return { by: typeof edit.by === 'string' ? edit.by : 'user', at: edit.at ?? null }
+    }
+
+    /**
+     * The provenance marker a workbench card shows: who last changed it.
+     *
+     * `GET /workbenches` answers a summary, and `dirty` is the part of "who
+     * changed this" the list carries — a workbench the template has not been
+     * touched on follows its template and needs no marker. When the list also
+     * names the editor (`lastEdit`) the marker says which one; otherwise it
+     * says the workbench has changed, which is the fact the summary proves.
+     */
+    function provenanceOf(workbench) {
+      const edit = lastEditOf(workbench)
+      if (workbench?.dirty !== true) return 'template'
+      if (edit.by === 'agent') return 'agent'
+      return 'user'
+    }
+
+    /**
+     * The one-line provenance a workbench card draws.
+     * @returns {{ key: string, icon: Function }} the label to ask for, and its mark.
+     */
+    function provenanceLabel(workbench) {
+      const kind = provenanceOf(workbench)
+      if (kind === 'agent') return { key: 'wbAgentChanged', icon: RobotIcon }
+      if (kind === 'user') return { key: 'wbYouChanged', icon: UserIcon }
+      return { key: 'wbFollowTemplate', icon: DownIcon }
+    }
+
+    /**
+     * Where a plan row's member stands, as the row's own label.
+     * @param {object} row - a row of the install or switch plan.
+     * @param {boolean} swatch - whether the row means "stop this one".
+     */
+    function planStateLabel(row, swatch) {
+      if (row.state === 'platform-skip') return { key: 'wbPlanSkip', tone: 'bad' }
+      if (row.state === 'not-in-index') return { key: 'wbPlanMissing', tone: 'bad' }
+      if (swatch) return { key: 'wbPlanHaveOff', tone: 'warn' }
+      if (row.state === 'install') return { key: 'wbPlanDownload', tone: 'warn' }
+      return { key: row.enable === false ? 'wbPlanHaveOff' : 'wbPlanHaveOn', tone: row.enable === false ? 'warn' : 'ok' }
+    }
+
+    /**
+     * Open (or get) the process-wide cache of workbench records.
+     *
+     * The records are read from HTTP, but they must not be re-read every time
+     * the segment is pressed: a read costs three round trips, and the page is
+     * remounted on every visit. Keeping them outside the component (like the
+     * market's own `pageCache`) makes a revisit instant, and `refresh()` is the
+     * one way to ask again — after an apply, a switch or a manual refresh.
+     * @returns {{ get: Function, load: Function, patch: Function, scope: Function }} the cache.
+     */
+    const workbenchRecords = (() => {
+      let value = null
+      let pending = null
+      // The fetch every read uses. The page leaves it as the bundle's own
+      // `fetch`; the headless check points it at the service's stand-in, so a
+      // render never reaches the network it did not ask for.
+      let transport = null
+      const send = () => transport ?? browserFetch
+      const listeners = new Set()
+      const notify = () => { for (const listener of listeners) listener(value) }
+      const publish = (next) => { value = next; notify(); return value }
+      return {
+        get: () => value,
+        /** Point every read at another fetch; `null` restores the browser's. */
+        use(next) {
+          transport = typeof next === 'function' ? next : null
+          return () => { transport = null }
+        },
+        /** The fetch a write should use: the same one the reads use. */
+        fetch: () => send(),
+        subscribe(listener) {
+          listeners.add(listener)
+          return () => { listeners.delete(listener) }
+        },
+        /** Re-read everything the page draws. Never rejects. */
+        load(force = false) {
+          if (pending !== null && !force) return pending
+          // The run clears `pending` only when it is still the current one: a
+          // forced read that started while another was in flight must not have
+          // its slot cleared by the older run's completion.
+          const run = (async () => {
+            const fetcher = send()
+            const [index, state, workbenches, templates] = await Promise.all([
+              readIndexTemplates(fetcher),
+              workbenchApi('/state', { fetch: fetcher }),
+              workbenchApi('/workbenches', { fetch: fetcher }),
+              workbenchApi('/templates', { fetch: fetcher }),
+            ])
+            const read = wbReadState(state.ok ? state.value : undefined)
+            // With a service, its `/templates` is the shelf; without one there
+            // is nobody to ask, so the index's own `workbenches` is all there is.
+            const listed = templates.ok && Array.isArray(templates.value) ? templates.value : undefined
+            const served = listed === undefined || listed.length === 0 ? index : { templates: listed, baseUrl: null }
+            return publish({
+              templates: served.templates,
+              templatesBase: served.baseUrl,
+              available: read.available,
+              state: read.available ? read : null,
+              mine: workbenches.ok && Array.isArray(workbenches.value)
+              // The list says what a workbench *is*; which one is current is a
+              // fact about the profile, and `GET /state` is where it lives.
+              ? workbenches.value.map((workbench) => ({
+                ...wbSummarize({
+                  ...workbench,
+                  active: read.available && workbench.id === read.active,
+                }),
+                // The summary is the contract; who edited it is the one extra
+                // fact a card's provenance line needs, and the list carries it.
+                ...(workbench.lastEdit === undefined ? {} : { lastEdit: workbench.lastEdit }),
+              }))
+              : [],
+            })
+          })()
+          pending = run
+          void run.then(
+            () => { if (pending === run) pending = null },
+            () => { if (pending === run) pending = null },
+          )
+          return run
+        },
+        /** Fold one answer from a write into the record, without a full re-read. */
+        patch(partial) {
+          if (value === null) return undefined
+          return publish({ ...value, ...partial })
+        },
+        /** Drop the record, so the next visit reads the service again. */
+        scope() {
+          pending = null
+          listeners.clear()
+        },
+      }
+    })()
+
+    /**
+     * The written profile a merge would produce (spec §3.2).
+     *
+     * A stored workbench whose `members` are a list of names (the format the
+     * record bundle carries) gets the template's members with this profile's
+     * bookkeeping beside them; a workbench that carries objects is already
+     * whole and is returned as it is. The merge is what makes an install
+     * idempotent and what lets a switch compare two workbenches at all.
+     * @param {object} workbench - the stored definition, from `GET /workbenches/<id>`.
+     * @param {object|undefined} template - the template it came from.
+     * @param {object} detail - the form `PUT /workbenches/<id>` takes.
+     */
+    function workbenchDefinition(workbench, template, detail) {
+      const listed = Array.isArray(detail?.members) ? detail.members : []
+      const named = listed.length > 0 && listed.every((member) => typeof member === 'string')
+      const members = named
+        ? (template?.members ?? []).map((member) => ({
+          ...member,
+          enabled: listed.includes(member.name),
+        }))
+        : listed
+      return {
+        schema: workbench?.schema ?? WORKBENCH_SCHEMA,
+        id: detail.id,
+        title: detail.title ?? {},
+        ...(template === undefined ? {} : { description: template.description ?? {} }),
+        origin: detail.origin ?? { kind: 'blank' },
+        dirty: detail.dirty === true,
+        lastEdit: detail.lastEdit ?? { by: 'template', at: new Date().toISOString() },
+        members,
+        createdAt: detail.createdAt,
+        updatedAt: new Date().toISOString(),
+      }
+    }
+
+    /**
+     * The id a fresh workbench gets: the template's id when free, else the
+     * smallest `-2`, `-3`… that is not taken, all within the schema's cap.
+     * @param {string} wanted - the id the template would suggest.
+     * @param {Set<string>} taken - the ids the service already stores.
+     */
+    function freeWorkbenchId(wanted, taken) {
+      if (!taken.has(wanted) && isWorkbenchId(wanted)) return wanted
+      for (let suffix = 2; ; suffix += 1) {
+        const tail = `-${suffix}`
+        const candidate = `${wanted.slice(0, 40 - tail.length)}${tail}`
+        if (isWorkbenchId(candidate) && !taken.has(candidate)) return candidate
+      }
+    }
+
     function MarketTab(props) {
       const { t, remote, useLocale } = props
       const surface = props.surface ?? 'plugins'
@@ -3607,8 +4206,7 @@ window.__ModuleLoader__.load({
       const loadSources = useCallback(async (adopt) => {
         const answer = await remote.pluginMarket.listIndexes()
         if (!alive.current) return
-        if (!answer.ok) {
-          setSourcesFailure(answer.error.message)
+        if (!answer.ok) {          setSourcesFailure(answer.error.message)
           setSources(null)
           return
         }
@@ -3644,6 +4242,9 @@ window.__ModuleLoader__.load({
           }
         }
         setSources(list)
+        // The workbench shelf reads templates from the index this page already
+        // opened, so a degraded page never guesses which edition to fetch.
+        marketIndexUrl = list.find((item) => item.url === activeUrl)?.url ?? list[0]?.url ?? null
         // Prefer the region's Veyra source; when the Host has no sources at
         // all, the built-in dsh.so browser is still a usable landing page.
         setActiveUrl((current) => {
@@ -4534,19 +5135,26 @@ window.__ModuleLoader__.load({
             h('p', { className: 'vpm-subtitle' }, t('subtitle')),
             agentBlock,
             h('div', { className: 'vpm-summary' },
-              view === 'installed'
-                ? t('installedSummary', {
-                  total: installedBundles.length,
-                  enabled: installedEnabled,
-                  disabled: installedBundles.length - installedEnabled,
-                })
-                : t('summary', { total: liveEntries.length, installed: installedCount, updates: updatesCount })),
+              view === 'workbench'
+                ? t('wbShelfLead')
+                : view === 'installed'
+                  ? t('installedSummary', {
+                    total: installedBundles.length,
+                    enabled: installedEnabled,
+                    disabled: installedBundles.length - installedEnabled,
+                  })
+                  : t('summary', { total: liveEntries.length, installed: installedCount, updates: updatesCount })),
             h('div', { className: 'vpm-segment', role: 'tablist', 'aria-label': t('title') },
               h('button', {
                 className: `vpm-segment-item${view === 'market' ? ' on' : ''}`,
                 role: 'tab', 'aria-selected': view === 'market',
                 onClick: () => { setView('market'); setDraft(query.text); setInstalledNotice(null) },
               }, t('viewMarket')),
+              h('button', {
+                className: `vpm-segment-item${view === 'workbench' ? ' on' : ''}`,
+                role: 'tab', 'aria-selected': view === 'workbench',
+                onClick: () => { setView('workbench'); setDraft(''); setInstalledNotice(null) },
+              }, t('viewWorkbench')),
               // The installed list is this tab's whole content now; the count
               // lives in the summary line above instead of the label.
               h('button', {
@@ -4773,6 +5381,22 @@ window.__ModuleLoader__.load({
           view === 'market' ? h('button', {
             className: 'vpm-btn', onClick: () => { setSourcesOpen(true) },
           }, h(SlidersIcon, { size: 13 }), t('manageSources')) : null),
+        // The workbench view is its own page inside this tab: it has a shelf
+        // rather than a listing, and its own plan view instead of the batch
+        // queue bar, so the market's toolbar and rows stop above it. The queue
+        // itself is the same one — a workbench install enqueues into it.
+        view === 'workbench'
+          ? h(WorkbenchTab, {
+            t,
+            remote,
+            useLocale,
+            platform: detectPlatform(),
+            // The entries this page already holds are the market's own answer
+            // to "what version of this member exists", so an order carries the
+            // same listing an install from the shelf would.
+            entryOf: (name) => liveEntries.find((entry) => entry.name === name),
+          })
+          : h(React.Fragment, null,
         rows,
         h('div', { className: 'vpm-scroll' },
           view === 'installed'
@@ -4880,7 +5504,7 @@ window.__ModuleLoader__.load({
                       disabled: listing.status !== 'ready',
                       onClick: () => { void load(listing.url, listing.query, entries.length, PAGE, listing.value.fetchedAt) },
                     }, t('more')))))),
-        h('div', { style: { height: '14px', flex: 'none' } }),
+        h('div', { style: { height: '14px', flex: 'none' } })),
         confirm === null ? null : h(ConfirmDialog, {
           action: confirm.action, orders: confirm.orders, lang, t, text,
           onCancel: () => { setConfirm(null) },
@@ -4964,10 +5588,537 @@ window.__ModuleLoader__.load({
       }
     }
 
-    /** The sidebar's main panel: the market page, filling the host's content area. */
+    /** The market page, mounted as a slot: full height, so the page can scroll its own list. */
     function MarketPanel(props) {
       return h('div', { style: { height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column' } },
         h(MarketTab, props))
+    }
+
+    /** Subscribe to the workbench record; `null` until the first read lands. */
+    function useWorkbenchRecords(store) {
+      const [record, setRecord] = useState(store.get)
+      useEffect(() => store.subscribe(setRecord), [store])
+      return record
+    }
+
+    // ---------------------------------------------------------------------------
+    // 工作台：the shelf, my workbenches, and the plan before anything changes
+    // (prototype §3, spec §6.1, §6.3)
+    // ---------------------------------------------------------------------------
+
+    /**
+     * The Workbench view of this page.
+     *
+     * Three things share one record (`workbenchRecords`): the shelf of templates
+     * from the index, the workbenches this machine stores, and which of them is
+     * active. Everything the page *does* is a plan first — an install plan and a
+     * switch plan are pure functions of that record (`planInstall`,
+     * `planSwitch`), the plan is what the primary button agrees to, and only then
+     * does the market's own queue run the orders. The one exception is the
+     * degraded path: with no service there is nothing to plan against, so the
+     * template's members are installed in one step.
+     *
+     * Nothing here calls `selectPanel` for an entry card: the seat an entry
+     * points at belongs to the member plugin, and stage B is where that mapping
+     * is real. Showing a title and saying where it opens is the honest version.
+     */
+    function WorkbenchTab({ t: bind, remote, useLocale, platform = detectPlatform(), entryOf }) {
+      const lang = useLocale((snapshot) => snapshot.active)
+      // Placeholders are filled here rather than by the host's own `t`: see
+      // {@link fillTemplate} for why a string replacement is not safe.
+      const t = useCallback((key, values) => (values === undefined ? bind(key) : fillTemplate(bind(key), values)), [bind])
+      const text = useCallback((value) => marketText(value, lang), [lang])
+      const records = useWorkbenchRecords(workbenchRecords)
+      const [reading, setReading] = useState(records === null)
+      const [view, setView] = useState({ kind: 'shelf' })
+      const [busy, setBusy] = useState(null)
+      const [notice, setNotice] = useState(null)
+      const [installingService, setInstallingService] = useState(false)
+
+      // One read on arrival. A read is announced as a write to the record, so
+      // the subscription above (which the page does react to) is what redraws
+      // the shelf once the answers land — the component never has to render
+      // itself again to notice.
+      useEffect(() => {
+        let live = true
+        void workbenchRecords.load()
+        return () => { live = false }
+      }, [])
+
+      /** Re-read after a write, so every card shows the profile as it now is. */
+      const readAll = useCallback(async () => {
+        setReading(true)
+        try { await workbenchRecords.load(true) } finally { setReading(false) }
+      }, [])
+
+      const templates = records?.templates ?? []
+      const mine = records?.mine ?? []
+      const available = records?.available === true
+      const activeId = records?.state?.active ?? null
+      const templateFor = useCallback((id) => templates.find((template) => template.id === id), [templates])
+
+      // The profile's bundles decide every plan: a member is installed only
+      // when `listBundles()` says so, and a member of an already-installed
+      // template is therefore never planned as `install`. The map below is
+      // what the *page* draws from; every press asks the Host again, because a
+      // plan is a statement about the profile now, not about the last render.
+      const [bundles, setBundles] = useState(() => new Map())
+      /** The profile as the Host reports it right now; never rejects. */
+      const profileNow = useCallback(async () => {
+        try {
+          const answer = await remote.pluginManager.listBundles()
+          if (answer.ok) return new Map(answer.value.map((bundle) => [bundle.name, bundle]))
+        } catch {
+          // A failed read falls back to the last one drawn: the plan then
+          // under-reports, which is the safe direction for a download.
+        }
+        return null
+      }, [remote])
+      const readBundles = useCallback(async () => {
+        const fresh = await profileNow()
+        if (fresh !== null) setBundles(fresh)
+        return fresh
+      }, [profileNow])
+      useEffect(() => { void readBundles() }, [readBundles])
+
+      /**
+       * A market entry for one member name.
+       *
+       * The queue installs from `order.version.install.spec`, so an install
+       * order needs a version object, and it dedupes on `entry.name`. The
+       * version is the newest one the member's index entry lists; a member the
+       * index does not list (a template may name one the browser cannot see in
+       * this region) falls back to its own package name, which the Host
+       * resolves to that package's newest release.
+       * @param {string} action - `install`, `enable` or `disable`.
+       * @param {string} name - the member's package name.
+       * @param {Map} profile - the profile's bundles.
+       */
+      const orderFor = useCallback((action, name, profile) => {
+        const bundle = profile.get(name)
+        const listed = typeof entryOf === 'function' ? entryOf(name) : undefined
+        const entry = { ...(listed ?? { name, title: {}, description: {}, versions: [], metadata: { keywords: [], labels: [], sortKeys: {} } }), name }
+        if (action !== 'install') return { action, entry, ...(bundle === undefined ? {} : { bundle }) }
+        const version = listed === undefined ? undefined : presentedVersion(listed)
+        // A version the index lists is pinned to the package name, the way the
+        // market's own install does (`name@version`); one the index cannot show
+        // falls back to the bare package name, which the Host resolves itself.
+        if (version !== undefined && installable(version)) {
+          return {
+            action,
+            entry,
+            ...(bundle === undefined ? {} : { bundle }),
+            ok: true,
+            version: { ...version, install: { ...(version.install ?? {}), spec: `${name}@${version.version}` } },
+          }
+        }
+        return {
+          action,
+          entry,
+          ...(bundle === undefined ? {} : { bundle }),
+          ok: true,
+          version: { version: 'latest', source: { type: 'npm' }, install: { spec: name }, compatibility: { compatible: true }, update: false },
+        }
+      }, [entryOf])
+
+      /** Run a plan's orders on the market's own queue, never a second one. */
+      const enqueueOrders = useCallback((orders) => {
+        if (orders.length > 0) enqueue(orders, remote, t)
+      }, [remote, t])
+
+      /**
+       * Turn one template into this person's workbench, and make it current.
+       * @param {object} template - the shelf template.
+       * @param {object} [agreed] - the plan the person pressed "install" on.
+       *   Its rows are what runs: the plan view and its button must never
+       *   disagree about which member needs a download.
+       */
+      const applyInstall = useCallback(async (template, agreed) => {
+        const profile = (await profileNow()) ?? bundles
+        const plan = agreed ?? planInstall(template, profile, platform)
+        if (plan.blocked.length > 0) return
+        setBusy(template.id)
+        setNotice(null)
+        try {
+          // The plan's orders first: the queue downloads what is missing and
+          // leaves every member the plan marked `have` exactly as it is.
+          enqueueOrders(wbToOrders(plan, { entryOf: (name) => orderFor('install', name, profile).entry, profile })
+            .map((order) => orderFor('install', order.name, profile)))
+          if (!available) {
+            // Degraded: nothing can be stored, so the members are installed
+            // and the page claims nothing beyond that.
+            setNotice({ tone: 'ok', key: 'wbApplied', params: { title: workbenchTitle(template.title, lang) } })
+            return
+          }
+          const id = freeWorkbenchId(isWorkbenchId(template.id) ? template.id : 'workbench', new Set(mine.map((row) => row.id)))
+          const now = new Date().toISOString()
+          const written = await workbenchApi(`/workbenches/${encodeURIComponent(id)}`, {
+            method: 'PUT',
+            fetch: workbenchRecords.fetch(),
+            body: workbenchDefinition(undefined, template, {
+              id,
+              title: template.title ?? {},
+              origin: { kind: 'template', templateId: template.id, templateUpdatedAt: template.updatedAt ?? now },
+              dirty: false,
+              lastEdit: { by: 'template', at: now },
+              members: template.members ?? [],
+              createdAt: now,
+            }),
+          })
+          if (!written.ok) { setNotice({ tone: 'bad', key: 'wbFailed', params: { reason: written.error } }); return }
+          const applied = await workbenchApi('/apply', {
+            method: 'POST', fetch: workbenchRecords.fetch(), body: { active: id, actor: 'user' },
+          })
+          if (!applied.ok) { setNotice({ tone: 'bad', key: 'wbFailed', params: { reason: applied.error } }); return }
+          await readAll()
+          setNotice({ tone: 'ok', key: 'wbApplied', params: { title: workbenchTitle(template.title, lang) } })
+        } finally {
+          setBusy(null)
+        }
+      }, [available, bundles, enqueueOrders, lang, mine, orderFor, platform, profileNow, readAll])
+
+      /**
+       * Switch to another stored workbench.
+       *
+       * The orders are `planSwitch`'s: the target's members come on, only the
+       * current workbench's own members go off, and a member both of them list
+       * is left alone — that is what keeps a shared plugin from being stopped
+       * and immediately started again.
+       */
+      const applySwitch = useCallback(async (switching) => {
+        const profile = (await profileNow()) ?? bundles
+        const rows = { enable: switching.rows.enable, disable: switching.rows.disable, shared: switching.rows.shared, blocked: switching.rows.blocked }
+        setBusy(switching.id)
+        setNotice(null)
+        try {
+          const orders = [
+            ...rows.enable.filter((member) => profile.get(member.name)?.enabled !== true).map((member) => orderFor('enable', member.name, profile)),
+            ...rows.disable.map((member) => orderFor('disable', member.name, profile)),
+          ]
+          enqueueOrders(orders)
+          const applied = await workbenchApi('/apply', {
+            method: 'POST', fetch: workbenchRecords.fetch(), body: { active: switching.id, actor: 'user' },
+          })
+          if (!applied.ok) { setNotice({ tone: 'bad', key: 'wbFailed', params: { reason: applied.error } }); return }
+          await readAll()
+          setNotice({ tone: 'ok', key: 'wbSwitched', params: { title: workbenchTitle(switching.detail.title, lang) } })
+        } finally {
+          setBusy(null)
+        }
+      }, [bundles, enqueueOrders, lang, orderFor, profileNow, readAll])
+
+      /**
+       * Read one stored definition and build the plan a change would run. The
+       * plan view is what the person sees before the primary button, so nothing
+       * is written here.
+       * @param {{ kind: 'install'|'switch', id?: string, template?: object }} target
+       */
+      const openPlan = useCallback(async (target) => {
+        setNotice(null)
+        if (target.kind === 'install') { setView({ kind: 'plan-install', template: target.template }); return }
+        setBusy(target.id)
+        try {
+          const read = await workbenchApi(`/workbenches/${encodeURIComponent(target.id)}`, { fetch: workbenchRecords.fetch() })
+          if (!read.ok) { setNotice({ tone: 'bad', key: 'wbFailed', params: { reason: read.error } }); return }
+          const stored = read.value
+          const detail = workbenchDefinition(stored, templateFor(stored?.origin?.templateId), {
+            id: target.id,
+            title: stored?.title,
+            origin: stored?.origin,
+            dirty: stored?.dirty,
+            lastEdit: stored?.lastEdit,
+            members: stored?.members,
+            createdAt: stored?.createdAt,
+          })
+          // The current workbench is the one the service says is active. A
+          // definition that cannot be read leaves it undefined, and
+          // `planSwitch` then plans no disable at all rather than guessing.
+          let current
+          if (activeId !== null && activeId !== target.id) {
+            const readActive = await workbenchApi(`/workbenches/${encodeURIComponent(activeId)}`, { fetch: workbenchRecords.fetch() })
+            if (readActive.ok) {
+              current = workbenchDefinition(readActive.value, templateFor(readActive.value?.origin?.templateId), {
+                id: activeId,
+                title: readActive.value?.title,
+                origin: readActive.value?.origin,
+                dirty: readActive.value?.dirty,
+                lastEdit: readActive.value?.lastEdit,
+                members: readActive.value?.members,
+                createdAt: readActive.value?.createdAt,
+              })
+            }
+          }
+          setView({ kind: 'plan-switch', id: target.id, detail, rows: planSwitch(detail, current, await readBundles()), current })
+        } finally {
+          setBusy(null)
+        }
+      }, [activeId, templateFor, readBundles])
+
+      const installService = useCallback(async () => {
+        if (installingService) return
+        setInstallingService(true)
+        setNotice(null)
+        try {
+          const answer = await remote.pluginManager.installBundle(SERVICE_PACKAGE, { enabled: true })
+          if (!answer.ok) { setNotice({ tone: 'bad', key: 'wbServiceInstallFailed', params: { reason: answer.error.message } }); return }
+          setNotice({ tone: 'ok', key: 'wbServiceReady' })
+          await readAll()
+        } catch (error) {
+          setNotice({ tone: 'bad', key: 'wbServiceInstallFailed', params: { reason: String(error?.message ?? error) } })
+        } finally {
+          setInstallingService(false)
+        }
+      }, [installingService, readAll, remote])
+
+      const banner = notice === null ? null : h('div', {
+        key: 'notice', className: `vpm-wb-note ${notice.tone}`, role: 'status',
+      }, t(notice.key, notice.params))
+
+      const templateCard = (template) => {
+        const members = Array.isArray(template.members) ? template.members : []
+        const have = members.filter((member) => bundles.get(member.name)?.installed === true).length
+        const existing = mine.find((row) => row.origin?.kind === 'template' && row.origin?.templateId === template.id)
+        const title = workbenchTitle(template.title, lang)
+        const tags = [
+          h('span', { key: 'm', className: 'vpm-tag' }, t('wbMembers', { n: members.length })),
+          have === 0 ? null : h('span', { key: 'c', className: 'vpm-tag ok' }, t('wbCoverage', { have, total: members.length })),
+          existing === undefined ? null : h('span', { key: 'i', className: 'vpm-tag ok' }, t('wbCurrent')),
+          template.source === undefined ? null : h('span', { key: 's', className: 'vpm-tag' }, String(template.source)),
+        ].filter(Boolean)
+        // The region's index spells the icon as a path inside the document
+        // that carried it, never as a URL.
+        const icon = typeof template.icon === 'string' && template.icon !== ''
+          ? resolveAsset(template.icon, records?.templatesBase ?? `${WORKBENCH_INDEX_SOURCES[0].slice(0, WORKBENCH_INDEX_SOURCES[0].lastIndexOf('/') + 1)}`)
+          : undefined
+        return h('li', { key: template.id, className: 'vpm-card vpm-wb-template' },
+          h('div', { className: 'vpm-card-top' },
+            h('span', { className: 'vpm-icon' }, h(Artwork, { src: icon, title })),
+            h('div', { className: 'vpm-card-head' },
+              h('span', { className: 'vpm-card-title', title }, title),
+              h('span', { className: 'vpm-card-sub' },
+                have === 0 ? t('wbMembers', { n: members.length }) : t('wbCoverage', { have, total: members.length })))),
+          template.description === undefined ? null : h('p', { className: 'vpm-desc' }, text(template.description)),
+          // An entry is drawn as its title and where it opens. It is never made
+          // to look like a live seat: the mapping from `nav[]` to a real panel
+          // belongs to the member plugin (stage B), and `selectPanel` is not
+          // called for an entry card.
+          Array.isArray(template.nav) && template.nav.length > 0
+            ? h('div', { className: 'vpm-wb-entries' },
+              template.nav.map((entry) => h('span', { key: entry.id, className: 'vpm-wb-entry', title: t('wbOpenHint') },
+                t('wbOpenInPanel', { title: text(entry.label) }))))
+            : null,
+          h('div', { className: 'vpm-card-footer' },
+            h('div', { style: { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' } }, tags),
+            h('div', { className: 'vpm-card-actions' },
+              // Below `/workbenches/` only `isWorkbenchId` ids exist, so a
+              // template whose id the schema would refuse gets no button rather
+              // than a URL the service answers 400 for.
+              isWorkbenchId(template.id) || !available
+                ? h('button', {
+                  key: 'plan', className: 'vpm-btn small primary', disabled: busy !== null,
+                  onClick: () => {
+                    // Degraded, the one-click install is the single exception
+                    // to "a plan comes first": there is no service to plan
+                    // against, and nothing to store a definition in.
+                    if (available) void openInstallPlan(template)
+                    else void applyInstall(template)
+                  },
+                }, t(available ? 'wbPlanInstall' : 'wbApply'))
+                : null)))
+      }
+
+      const shelf = () => {
+        if (templates.length === 0) {
+          return h('div', { key: 'empty', className: 'vpm-state' },
+            h('span', { className: 'vpm-state-mark' }, h(BoxIcon, { size: 24 })),
+            h('p', { className: 'vpm-state-title' }, t('wbShelfTitle')),
+            h('p', { className: 'vpm-state-body' }, t('wbShelfEmpty')))
+        }
+        // A template's first declared role is the scene it belongs to, so the
+        // shelf groups by what the index says instead of a list the page keeps.
+        const scenes = []
+        for (const template of templates) {
+          const role = Array.isArray(template.audience?.roles) ? template.audience.roles[0] : undefined
+          const key = typeof role === 'string' ? role : ''
+          const group = scenes.find((candidate) => candidate.key === key)
+          if (group === undefined) scenes.push({ key, templates: [template] })
+          else group.templates.push(template)
+        }
+        return h('div', { key: 'shelf', className: 'vpm-wb-shelf' },
+          h('p', { className: 'vpm-wb-lead' }, t('wbShelfLead')),
+          scenes.map((scene) => h('section', { key: scene.key === '' ? 'other' : scene.key, className: 'vpm-wb-scene' },
+            scene.key === '' ? null : h('h3', { className: 'vpm-section-title' }, scene.key, h('span', { className: 'vpm-count' }, scene.templates.length)),
+            h('ul', { className: 'vpm-grid' }, scene.templates.map(templateCard)))))
+      }
+
+      // Degraded, there are no workbenches to list at all: the service is the
+      // only thing that stores them, so the shelf is the whole page.
+      const mineList = () => !available ? null : h('section', { key: 'mine', className: 'vpm-wb-mine' },
+        h('h3', { className: 'vpm-section-title' }, t('wbMineTitle'), h('span', { className: 'vpm-count' }, mine.length)),
+        mine.length === 0 ? h('p', { className: 'vpm-meta' }, t('wbMineEmpty'))
+          : h('ul', { className: 'vpm-grid' }, mine.map((row) => {
+            const provenance = provenanceLabel(row)
+            const origin = row.origin?.kind === 'template'
+              ? t('wbOriginTemplate', { title: (() => {
+                const template = templateFor(row.origin.templateId)
+                return template === undefined ? String(row.origin.templateId ?? '') : workbenchTitle(template.title, lang)
+              })() })
+              : row.origin?.kind === 'imported' ? t('wbOriginImported') : t('wbOriginBlank')
+            return h('li', { key: row.id, className: `vpm-card vpm-wb-mine-card${row.active ? ' current' : ''}`, 'data-workbench': row.id },
+              h('div', { className: 'vpm-card-top' },
+                h('div', { className: 'vpm-card-head' },
+                  h('span', { className: 'vpm-card-title', title: row.title }, row.title),
+                  h('span', { className: 'vpm-card-sub' },
+                    `${t('wbMembers', { n: row.members })} · ${t('wbEnabled', { n: row.enabled })} · ${origin}`)),
+                row.active ? h('span', { className: 'vpm-wb-current' }, t('wbCurrent')) : null),
+              h('div', { className: 'vpm-wb-prov' },
+                h('span', { className: 'vpm-wb-prov-mark' }, h(provenance.icon, { size: 12 })),
+                t(provenance.key)),
+              h('div', { className: 'vpm-card-footer' },
+                h('span', { className: 'vpm-grow' }),
+                h('div', { className: 'vpm-card-actions' },
+                  // The active workbench has nothing to switch to; the plan is
+                  // read before anything changes, so this only opens it.
+                  row.active || busy !== null ? null : h('button', {
+                    key: 'switch', className: 'vpm-btn small primary',
+                    onClick: () => { void openPlan({ kind: 'switch', id: row.id }) },
+                  }, t('wbSwitch')))))
+          })))
+
+      const kpis = (values) => h('div', { className: 'vpm-wb-kpis', key: 'kpis' },
+        [
+          { key: 'wbKpiDownload', value: values.download },
+          { key: 'wbKpiHave', value: values.have },
+          { key: 'wbKpiEnable', value: values.enable },
+          { key: 'wbKpiRestart', value: values.restart },
+        ].map((kpi) => h('div', { key: kpi.key, className: 'vpm-wb-kpi' },
+          h('b', null, String(kpi.value)),
+          h('span', null, t(kpi.key)))))
+
+      const planRow = (member, swatch) => {
+        const label = planStateLabel({ ...member, state: member.state ?? 'have' }, swatch)
+        return h('div', {
+          key: `${swatch ? 'off' : 'on'}-${member.name}`,
+          className: `vpm-wb-row ${swatch ? 'vpm-wb-row-off' : 'vpm-wb-row-on'} vpm-wb-member-${member.name}`,
+        },
+          h('span', { className: `vpm-wb-dot${swatch ? '' : ' on'}` }),
+          h('span', { className: 'vpm-wb-row-name' }, member.title === undefined ? member.name : text(member.title)),
+          h('code', { className: 'vpm-wb-row-pkg' }, member.name),
+          h('span', { className: `vpm-tag ${label.tone}` }, t(label.key)))
+      }
+
+      const planHead = (eyebrow, title, sub) => h('div', { className: 'vpm-wb-plan-head' },
+        h('div', null,
+          h('div', { className: 'vpm-eyebrow' }, eyebrow),
+          h('h3', { className: 'vpm-title vpm-wb-plan-title' }, title),
+          h('p', { className: 'vpm-subtitle' }, sub)),
+        h('button', { className: 'vpm-btn small', onClick: () => { setView({ kind: 'shelf' }) } }, t('cancel')))
+
+      const [planProfile, setPlanProfile] = useState(null)
+
+      /**
+       * Open the plan for a template: read the profile, then draw the plan.
+       *
+       * The read happens here rather than in a render effect so the view is
+       * never drawn against a profile the person has already changed — the
+       * plan that appears is the plan the button runs.
+       */
+      const openInstallPlan = useCallback((template) => {
+        setNotice(null)
+        // The plan is drawn from the profile this page already holds (the cards
+        // were drawn from the same list), so the first frame is already right.
+        // The Host is then asked again, and a changed answer replaces it.
+        setPlanProfile(bundles)
+        setView({ kind: 'plan-install', template })
+        void profileNow().then((profile) => { if (profile !== null) setPlanProfile(profile) })
+      }, [bundles, profileNow])
+
+      const installPlanView = () => {
+        const template = view.template
+        const plan = planInstall(template, planProfile ?? bundles, platform)
+        const download = plan.rows.filter((row) => row.state === 'install' || row.state === 'not-in-index').length
+        return h('div', { className: 'vpm-wb-plan', key: 'plan-install' },
+          planHead(t('wbPlanInstall'), t('wbInstallTitle', { title: workbenchTitle(template.title, lang) }), t('wbInstallSub')),
+          kpis({
+            download,
+            have: plan.rows.filter((row) => row.state === 'have').length,
+            enable: plan.rows.filter((row) => row.enable === true).length,
+            // A download applies only on restart when the Host has no HMR to
+            // reload it; without that fact the honest count is every download.
+            restart: download,
+          }),
+          plan.blocked.length === 0 ? null : h('div', { className: 'vpm-wb-note bad' }, t('wbPlanBlocked', { n: plan.blocked.length })),
+          h('div', { className: 'vpm-wb-rows', key: 'rows' }, plan.rows.map((row) => planRow(row, false))),
+          banner,
+          h('div', { className: 'vpm-wb-plan-actions', key: 'actions' },
+            h('button', {
+              className: 'vpm-btn primary', disabled: plan.blocked.length > 0 || busy !== null,
+              onClick: () => { void applyInstall(template, plan) },
+            }, t('wbApply')),
+            h('button', { className: 'vpm-btn', onClick: () => { setView({ kind: 'shelf' }) } }, t('cancel'))))
+      }
+
+      const switchPlanView = () => {
+        const rows = view.rows
+        const currentTitle = view.current === undefined ? '' : workbenchTitle(view.current.title, lang)
+        return h('div', { className: 'vpm-wb-plan', key: 'plan-switch' },
+          planHead(t('wbPlanSwitch'), t('wbSwitchTitle', { title: workbenchTitle(view.detail.title, lang) }), t('wbSwitchSub')),
+          kpis({
+            download: rows.enable.filter((member) => bundles.get(member.name)?.installed !== true).length,
+            // Both lists stay enabled; a shared member is the profile's
+            // already-running copy, and it is what the switch leaves alone.
+            have: rows.shared.length,
+            enable: rows.enable.length,
+            restart: rows.disable.length,
+          }),
+          h('div', { className: 'vpm-wb-rows', key: 'rows' },
+            rows.enable.length === 0 ? null : h('h4', { key: 'on', className: 'vpm-wb-rows-head' }, t('wbPlanEnableHead')),
+            rows.enable.map((member) => planRow({
+              ...member,
+              state: bundles.get(member.name)?.installed === true ? 'have' : 'install',
+            }, false)),
+            rows.disable.length === 0 ? null : h('h4', { key: 'off', className: 'vpm-wb-rows-head' }, t('wbPlanDisableHead', { title: currentTitle })),
+            rows.disable.map((member) => planRow(member, true))),
+          rows.disable.length === 0 ? null : h('div', { key: 'note', className: 'vpm-wb-note warn' },
+            t('wbPlanDisableNote', { n: rows.disable.length, names: rows.disable.map((member) => member.name).join('、') })),
+          banner,
+          h('div', { className: 'vpm-wb-plan-actions', key: 'actions' },
+            h('button', {
+              className: 'vpm-btn primary',
+              disabled: busy !== null || (rows.enable.length === 0 && rows.disable.length === 0),
+              onClick: () => { void applySwitch({ id: view.id, detail: view.detail, rows }) },
+            }, t('wbSwitch')),
+            h('button', { className: 'vpm-btn', onClick: () => { setView({ kind: 'shelf' }) } }, t('cancel'))))
+      }
+
+      return h('div', { className: 'vpm-wb' },
+        h('div', { className: 'vpm-wb-bar' },
+          h('h3', { className: 'vpm-section-title' }, t('wbShelfTitle')),
+          h('span', { className: 'vpm-grow' }),
+          h('button', {
+            className: 'vpm-btn small', disabled: reading,
+            onClick: () => { void readAll() },
+          }, t(reading ? 'wbLoading' : 'wbRefresh'))),
+        // The banner is keyed on `available`, the one bit `readState` answers:
+        // it appears exactly when the service did not answer, and disappears as
+        // soon as one read does.
+        available ? null : h('div', { key: 'missing', className: 'vpm-wb-banner', role: 'alert' },
+          h('span', { className: 'vpm-wb-banner-mark' }, h(BoxIcon, { size: 15 })),
+          h('span', { className: 'vpm-wb-banner-text' }, t('wbServiceMissing')),
+          h('button', {
+            className: 'vpm-btn small primary', disabled: installingService,
+            onClick: () => { void installService() },
+          }, t(installingService ? 'wbServiceInstalling' : 'wbServiceInstall'))),
+        reading && records === null ? h('div', { className: 'vpm-state' },
+          h('span', { className: 'vpm-spin' }),
+          h('p', { className: 'vpm-state-title' }, t('wbLoading'))) : null,
+        h('div', { className: 'vpm-wb-scroll' },
+          view.kind === 'plan-install' ? installPlanView()
+            : view.kind === 'plan-switch' ? switchPlanView()
+              : h('div', { className: 'vpm-wb-home' },
+                available ? null : banner,
+                shelf(),
+                mineList())))
     }
 
     return {
@@ -4981,11 +6132,17 @@ window.__ModuleLoader__.load({
         parseRepoRef, specPath, buildBundleIndex, alignUpdateSpec, gitSpecParts, AGENT_HINTS, QUEUE_AUTO_OPEN, ZH, EN,
         searchTerms, hasCjk, descriptionSource, dshSoScore, compareVersions, parseVersion,
         planInstall, planSwitch, deriveFromMembers, isWorkbenchId, recordBundleName,
-        // Not read by this file's components yet: Tasks 8–9 (shelf, plan view, import)
-        // check records against WORKBENCH_SCHEMA and call `fetch(API_PREFIX + …)`, and
-        // SERVICE_PACKAGE is how they tell "service not installed"; WHEN_PLATFORMS is
-        // re-exported so the UI filters on the same list the validator accepts.
+        // The same three functions `workbench/api.mjs` exports: the page reads
+        // the service's JSON through them, and `workbench/api.test.mjs` holds the
+        // two copies together, so a page and a test never disagree.
+        wbReadState, wbSummarize, wbToOrders,
+        // `WORKBENCH_SCHEMA` is what a copied definition must carry, and
+        // SERVICE_PACKAGE is how the page tells "service not installed"; the
+        // page calls `fetch(API_PREFIX + …)` and never imports the service.
         WORKBENCH_SCHEMA, SERVICE_PACKAGE, API_PREFIX, WHEN_PLATFORMS,
+        // The record every Workbench check drives: its reads, its cached value,
+        // and the transport a headless check points at its own answerer.
+        workbenchRecords,
       },
       inject: ['slots', 'locale', 'remote', 'remote.pluginMarket', 'remote.pluginManager'],
       apply(ctx) {
