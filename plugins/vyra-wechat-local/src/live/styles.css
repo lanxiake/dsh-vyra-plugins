@@ -13611,3 +13611,319 @@ video.wl-viewer-media {
   color: var(--wl-page-hue, var(--wl-accent-1));
   box-shadow: inset 0 -2px 0 var(--wl-page-hue, var(--wl-accent-1));
 }
+
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * 柔和界面风（Soft UI）—— 按用户给的风格规格实施
+ *
+ * ## 与仓库铁律的冲突，以及怎么解决
+ *
+ * 规格给的是一组**写死的色值**（靛蓝、雾灰、纯白、粉、薄荷、琥珀六种）
+ * 但本插件有一条硬规则：**只用主题令牌、零字面色值**（theme-tokens 测试会拦），
+ * 因为 DSH 有浅色/深色两套主题，写死一个"雾灰"在深色主题下直接崩。
+ *
+ * 解法：**形状完全照规格，颜色从主题令牌合成**。
+ *
+ *   规格的「靛蓝」       → 主题的品牌色（深浅主题下各自正确的"主色"）
+ *   规格的「雾灰画布」   → 背景色往文字色方向兑一点点 → 比背景略浅/略深
+ *   规格的「纯白卡片」   → 背景色（在浅色主题下它就是白）
+ *   规格的「薄荷/琥珀/粉」→ 主题的成功/警告/错误色
+ *
+ * 所以：**在浅色主题下，这套东西看起来就是规格描述的样子**；
+ * 换深色主题时它自动反过来，不会崩。
+ *
+ * ## 规格里必须照做的几件事
+ *
+ *   圆角        卡片 24px、按钮/输入 16px、图标 999px
+ *   彩色阴影    阴影带主色相（靛蓝 20~35%），模糊 ≥ 24px，**不许硬阴影、不许纯黑**
+ *   浮起交互    hover 上移 4~8px + 阴影扩大；按下回落 + 内凹 + 缩放 0.96
+ *   动效        300ms（元素）/ 500ms（卡片），缓动 ease-in-out
+ *   低饱和      纯黑与纯饱和色都排除；文字直接用主题的文字色
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+.wl-root {
+  /* ── 色相：六个角色色，全部从主题令牌合成 ──────────────────────── */
+  /* 主行动 / 选中 / 链接（规格的「靛蓝」= 品牌色本身）。 */
+  --wl-soft-primary: var(--dsw-alias-brand-primary);
+  /* 主色的深一档：按下时的内凹阴影、强调文字。 */
+  --wl-soft-primary-deep: color-mix(in srgb, var(--dsw-alias-brand-primary) 70%, var(--dsw-alias-label-primary));
+  /* 画面底色（规格的「雾灰」）：背景色往文字色方向兑 4%——比背景"实"一点，
+   * 这样白色卡片浮在上面才有依托。 */
+  --wl-soft-canvas: color-mix(in srgb, var(--dsw-alias-label-primary) 4%, var(--dsw-alias-bg-base));
+  /* 卡片面（规格的「纯白」）：就是背景色本身——浅色主题下它是白，深色主题下它是深灰。 */
+  --wl-soft-surface: var(--dsw-alias-bg-base);
+  /* 情绪强调（规格的「粉」）：用主题的错误色——它是唯一稳定偏暖红的档。 */
+  --wl-soft-blossom: var(--dsw-alias-state-error-primary);
+  /* 成功 / 提醒 */
+  --wl-soft-mint: var(--dsw-alias-state-success-primary);
+  --wl-soft-amber: var(--dsw-alias-state-warn-primary);
+  /* 次要文字（规格里的 muted 灰） */
+  --wl-soft-muted: var(--dsw-alias-label-secondary);
+
+  /* ── 圆角：规格 16 起、卡片 24 ─────────────────────────────────── */
+  --wl-soft-radius-sm: 16px;
+  --wl-soft-radius-card: 24px;
+  --wl-soft-radius-pill: 999px;
+
+  /* ── 间距：8 的倍数，留白是风格的一部分 ────────────────────────── */
+  --wl-soft-gap: 24px;
+  --wl-soft-card-padding: 32px;
+
+  /* ── 彩色柔光阴影：带主色相、模糊 ≥ 24px、绝不纯黑 ────────────── */
+  /* 卡片静止 / 悬停 */
+  --wl-soft-shadow-card: 0 12px 32px color-mix(in srgb, var(--dsw-alias-label-primary) 18%, transparent);
+  --wl-soft-shadow-card-hover: 0 24px 48px color-mix(in srgb, var(--wl-soft-primary) 20%, transparent);
+  /* 按钮静止 / 悬停 / 按下 */
+  --wl-soft-shadow-btn: 0 10px 24px color-mix(in srgb, var(--wl-soft-primary) 25%, transparent);
+  --wl-soft-shadow-btn-hover: 0 18px 32px color-mix(in srgb, var(--wl-soft-primary) 35%, transparent);
+  --wl-soft-shadow-btn-active: inset 0 4px 10px color-mix(in srgb, var(--wl-soft-primary-deep) 28%, transparent);
+
+  /* ── 动效：柔和本身就是被感知的时长 ────────────────────────────── */
+  --wl-soft-ease: cubic-bezier(0.4, 0, 0.2, 1);
+  --wl-soft-dur: 300ms;
+  --wl-soft-dur-slow: 500ms;
+}
+
+/* ── 页面画布：换成柔和底色 ──────────────────────────────────────── */
+.wl-root,
+.wl-content {
+  background: var(--wl-soft-canvas);
+  color: var(--dsw-alias-label-primary);
+  line-height: 1.65;
+}
+
+/* ── 卡片：24px 圆角、无描边、32px 内边距、彩色柔光 ──────────────── */
+.wl-analytics-block,
+.wl-foot-block,
+.wl-ga-panel,
+.wl-bk-panel,
+.wl-xp-table,
+.wl-ga-picked,
+.wl-analytics-stat,
+.wl-bk-detail-item,
+.wl-ga-card {
+  padding: var(--wl-soft-card-padding);
+  border: 0;
+  border-radius: var(--wl-soft-radius-card);
+  background: var(--wl-soft-surface);
+  box-shadow: var(--wl-soft-shadow-card);
+  transition:
+    transform var(--wl-soft-dur-slow) var(--wl-soft-ease),
+    box-shadow var(--wl-soft-dur-slow) var(--wl-soft-ease),
+    background-color var(--wl-soft-dur-slow) var(--wl-soft-ease);
+}
+
+/* hover：上浮 8px、阴影转主色相（规格的卡片交互）。
+ * 只用 transform，不动布局——不会推开邻居。 */
+.wl-ga-card:hover:not(:disabled),
+.wl-analytics-stat:hover {
+  transform: translateY(-8px);
+  box-shadow: var(--wl-soft-shadow-card-hover);
+}
+
+/* 之前给卡片加的 3px 顶条与左侧色条**去掉**：
+ * 规格明确「不要用 1px 实色描边切分区块」，这些硬线是同一种"切分"，
+ * 柔和风靠阴影与留白分层，不靠线条。 */
+.wl-analytics-block::before,
+.wl-ga-panel::before,
+.wl-bk-panel::before,
+.wl-foot-kpi::after,
+.wl-bk-detail-item::after,
+.wl-analytics-stats > *::after {
+  display: none;
+}
+
+/* ── 图标块：56px 见方、16px 圆角、主色 10% 底（规格的 Icon Chip）── */
+.wl-ga-card .wl-ga-icon {
+  box-sizing: border-box;
+  width: 56px;
+  height: 56px;
+  padding: 14px;
+  border-radius: var(--wl-soft-radius-sm);
+  background: color-mix(in srgb, var(--wl-soft-primary) 10%, transparent);
+  color: var(--wl-soft-primary);
+  transition: transform var(--wl-soft-dur-slow) var(--wl-soft-ease),
+              background-color var(--wl-soft-dur-slow) var(--wl-soft-ease);
+}
+
+.wl-ga-card:hover:not(:disabled) .wl-ga-icon {
+  transform: scale(1.1);
+  background: color-mix(in srgb, var(--wl-soft-primary) 16%, transparent);
+}
+
+/* ── 主按钮：靛蓝填充、白字、16px 圆角、彩色柔光、上浮/内凹 ───────── */
+.wl-button-primary {
+  padding: 12px 24px;
+  border: 0;
+  border-radius: var(--wl-soft-radius-sm);
+  background: var(--wl-soft-primary);
+  color: var(--wl-soft-surface);
+  font-size: 16px;
+  font-weight: 500;
+  box-shadow: var(--wl-soft-shadow-btn);
+  transition:
+    transform var(--wl-soft-dur) var(--wl-soft-ease),
+    box-shadow var(--wl-soft-dur) var(--wl-soft-ease),
+    background-color var(--wl-soft-dur) var(--wl-soft-ease);
+}
+
+.wl-button-primary:hover:not(:disabled) {
+  background: var(--wl-soft-primary);
+  box-shadow: var(--wl-soft-shadow-btn-hover);
+  transform: translateY(-4px);
+}
+
+/* 按下：先落回、再内凹、同时缩到 0.96（规格原话）。 */
+.wl-button-primary:active:not(:disabled) {
+  box-shadow: var(--wl-soft-shadow-btn-active);
+  transform: translateY(0) scale(0.96);
+}
+
+/* 次按钮：同样的圆角与动效，但只有雾灰底、没有彩色阴影（免得抢主按钮）。 */
+.wl-button {
+  padding: 10px 20px;
+  border: 0;
+  border-radius: var(--wl-soft-radius-sm);
+  background: var(--wl-soft-canvas);
+  color: var(--dsw-alias-label-primary);
+  font-size: 14px;
+  transition:
+    transform var(--wl-soft-dur) var(--wl-soft-ease),
+    background-color var(--wl-soft-dur) var(--wl-soft-ease);
+}
+
+.wl-button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--wl-soft-primary) 8%, var(--wl-soft-canvas));
+  transform: translateY(-2px);
+}
+
+.wl-button:active:not(:disabled) {
+  transform: translateY(0) scale(0.98);
+}
+
+/* ── 输入框：雾灰底、无描边、16px 圆角、聚焦时白底 + 外环 + 柔光 ──── */
+.wl-ga-search-input,
+.wl-search-input,
+.wl-ai-convs-search {
+  padding: 14px 20px;
+  border: 0;
+  border-radius: var(--wl-soft-radius-sm);
+  background: var(--wl-soft-canvas);
+  color: var(--dsw-alias-label-primary);
+  transition:
+    background-color var(--wl-soft-dur) var(--wl-soft-ease),
+    box-shadow var(--wl-soft-dur) var(--wl-soft-ease);
+}
+
+.wl-ga-search-input:focus,
+.wl-search-input:focus,
+.wl-ai-convs-search:focus {
+  background: var(--wl-soft-surface);
+  outline: none;
+  box-shadow:
+    0 0 0 4px color-mix(in srgb, var(--wl-soft-primary) 20%, transparent),
+    0 10px 26px color-mix(in srgb, var(--wl-soft-primary) 14%, transparent);
+}
+
+/* ── 页签 / 分段控件：胶囊圆角 ──────────────────────────────────── */
+.wl-tab,
+.wl-chip,
+.wl-xp-tabs .wl-chip {
+  border-radius: var(--wl-soft-radius-pill);
+  transition:
+    background-color var(--wl-soft-dur) var(--wl-soft-ease),
+    color var(--wl-soft-dur) var(--wl-soft-ease),
+    transform var(--wl-soft-dur) var(--wl-soft-ease);
+}
+
+.wl-tab[aria-current='page'],
+.wl-tab[data-active='true'],
+.wl-ga-row[data-active='true'] {
+  color: var(--wl-soft-primary);
+  background: color-mix(in srgb, var(--wl-soft-primary) 10%, transparent);
+  /* 去掉色相下划线：柔和风不用硬线标选中，用底色。 */
+  box-shadow: none;
+}
+
+/* ── 标题层级：按规格的字号/字重/行高 ───────────────────────────── */
+.wl-page-title {
+  padding-left: 0;
+  color: var(--dsw-alias-label-primary);
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: 0;
+}
+
+/* 标题左边那道 4px 竖条也去掉——同一条"不用硬线切分"的纪律。 */
+.wl-page-title::before {
+  display: none;
+}
+
+.wl-analytics-block-title,
+.wl-foot-block-title,
+.wl-ga-panel-title,
+.wl-bk-title,
+.wl-xp-config-title {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.wl-analytics-block-caption,
+.wl-foot-block-caption,
+.wl-page-subtitle,
+.wl-ga-panel-note {
+  color: var(--wl-soft-muted);
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+/* 大数字：规格说 700 只用于数字与强调。 */
+.wl-foot-kpi-value,
+.wl-analytics-stat-value,
+.wl-bk-detail-value,
+.wl-ga-picked-stat-value {
+  color: var(--dsw-alias-label-primary);
+  font-size: 36px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+
+/* ── 表格：行不再用 1px 描边切分，靠留白与偶行淡底 ───────────────── */
+.wl-xp-table-head {
+  border-bottom: 0;
+  background: transparent;
+  color: var(--wl-soft-muted);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+
+.wl-xp-table-row {
+  border-bottom: 0;
+  border-radius: var(--wl-soft-radius-sm);
+  transition: background-color var(--wl-soft-dur) var(--wl-soft-ease);
+}
+
+.wl-xp-table-row:hover {
+  background: color-mix(in srgb, var(--wl-soft-primary) 6%, transparent);
+}
+
+/* ── 尊重"减少动态效果"（规格的实施契约里要求处理）─────────────── */
+@media (prefers-reduced-motion: reduce) {
+  .wl-root *,
+  .wl-ga-card,
+  .wl-button-primary,
+  .wl-button {
+    transition-duration: 0.01ms !important;
+  }
+
+  .wl-ga-card:hover:not(:disabled),
+  .wl-analytics-stat:hover,
+  .wl-button-primary:hover:not(:disabled),
+  .wl-button:hover:not(:disabled) {
+    transform: none;
+  }
+}
