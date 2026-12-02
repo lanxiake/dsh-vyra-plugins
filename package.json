@@ -5,7 +5,7 @@
   "type": "module",
   "description": "DeepSeek Harness plugin and skill market maintained by the dsh-Veyra fork.",
   "scripts": {
-    "build:index": "tsx scripts/build-index.ts",
+    "build:index": "node scripts/build-index.mjs",
     "build:stats": "node scripts/build-stats.mjs",
     "verify:index": "tsx scripts/verify-index.ts",
     "verify:index-fresh": "tsx scripts/verify-index-fresh.ts",

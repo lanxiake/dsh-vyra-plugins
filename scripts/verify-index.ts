@@ -18,7 +18,7 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 import { manifest } from './market-manifest.ts'
-import { validateWorkbench } from './workbench-schema.mjs'
+import { checkWorkbenches as checkTemplates } from './workbench-schema.mjs'
 
 interface MarketIndexError extends Error {
   readonly path?: string
@@ -38,37 +38,16 @@ interface ValidatedIndex {
  * this index carries (a template is a promise to install those plugins, so a
  * dangling name would publish that promise broken). Ids must be unique because
  * the shelf and the workbench storage both key on them.
+ *
+ * The rule itself lives in `workbench-schema.mjs` so the tests, which run under
+ * a bare `node`, can exercise the very same code this script runs.
  * @param document - the parsed `docs/index.json`, before format-1 validation
  * drops the member.
  * @param packages - every plugin name the index lists.
  * @returns one `workbench <id>: <problem>` string per problem; empty when fine.
  */
 export function checkWorkbenches(document: unknown, packages: ReadonlySet<string>): string[] {
-  const workbenches = (document as { workbenches?: unknown }).workbenches
-  if (workbenches === undefined) return []
-  if (!Array.isArray(workbenches)) return ['workbenches: must be an array of templates']
-
-  const failures: string[] = []
-  const ids = new Set<string>()
-  for (const [position, template] of workbenches.entries()) {
-    // The id is read before validation so a template that cannot be validated
-    // still names itself in the failure.
-    const named = (template as { id?: unknown } | null)?.id
-    const id = typeof named === 'string' && named !== '' ? named : `(workbenches[${String(position)}])`
-    const validated = validateWorkbench(template)
-    if (validated.ok) {
-      for (const member of validated.value.members) {
-        if (!packages.has(member.name)) failures.push(`workbench ${id}: member "${member.name}" is not in this index`)
-      }
-    } else {
-      for (const problem of validated.errors) failures.push(`workbench ${id}: ${problem}`)
-    }
-    if (typeof named === 'string' && named !== '') {
-      if (ids.has(named)) failures.push(`workbench ${id}: duplicate template id`)
-      ids.add(named)
-    }
-  }
-  return failures
+  return checkTemplates(document, packages)
 }
 
 const root = resolve(import.meta.dirname, '..')

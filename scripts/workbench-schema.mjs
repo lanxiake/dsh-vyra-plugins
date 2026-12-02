@@ -284,3 +284,49 @@ export function validateWorkbench(value) {
     },
   }
 }
+
+/**
+ * Check the index's top-level `workbenches[]`.
+ *
+ * Two rules, both about the document a client will actually fetch: every
+ * template must pass {@link validateWorkbench}, and every member must be a
+ * package the index carries — a template is a promise to install those plugins,
+ * so a dangling name would publish that promise broken. Ids must be unique
+ * because the shelf and the workbench storage both key on them.
+ *
+ * It lives here, next to `validateWorkbench`, so `build-index.mjs`,
+ * `verify-index.ts` and the tests share one implementation and one wording.
+ * @param document - the parsed index, before format-1 validation drops the member.
+ * @param packages - every package name the index lists.
+ * @returns one `workbench <id>: <problem>` string per problem; empty when fine.
+ */
+export function checkWorkbenches(document, packages) {
+  const workbenches = document?.workbenches
+  if (workbenches === undefined) return []
+  if (!Array.isArray(workbenches)) return ['workbenches: must be an array of templates']
+
+  const failures = []
+  const ids = new Set()
+  for (const [position, template] of workbenches.entries()) {
+    // The id is read before validation so a template that cannot be validated
+    // still names itself in the failure.
+    const named = template?.id
+    const id = isText(named) && named !== '' ? named : `(workbenches[${position}])`
+    const problem = (detail) => `workbench ${id}: ${detail}`
+    const validated = validateWorkbench(template)
+    if (validated.ok) {
+      for (const [index, member] of validated.value.members.entries()) {
+        if (!packages.has(member.name)) {
+          failures.push(problem(`members[${index}].name "${member.name}" is not in this index`))
+        }
+      }
+    } else {
+      for (const detail of validated.errors) failures.push(problem(detail))
+    }
+    if (isText(named) && named !== '') {
+      if (ids.has(named)) failures.push(problem('duplicate template id'))
+      ids.add(named)
+    }
+  }
+  return failures
+}

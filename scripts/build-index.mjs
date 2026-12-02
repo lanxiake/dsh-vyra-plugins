@@ -21,7 +21,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { validateWorkbench } from './workbench-schema.mjs'
+import { checkWorkbenches } from './workbench-schema.mjs'
 
 const GITHUB_REMOTE = 'https://github.com/lanxiake/dsh-vyra-plugins.git'
 const GITCODE_REMOTE = 'https://gitcode.com/qq_42997950111111111111111sfq/dsh-vyra-plugins.git'
@@ -155,29 +155,6 @@ function retarget(input, to) {
 }
 
 /**
- * Validate one template against the index it is about to be published into.
- *
- * A template is a promise to the user — "install this and you get these
- * plugins". Naming a package the index does not carry would publish that
- * promise broken, so it fails the build instead.
- * @param template - one `vyra.workbench/1` object.
- * @param packages - the set of package names the index lists.
- * @returns the first problem, or undefined when the template is publishable.
- */
-function templateProblem(template, packages) {
-  const validated = validateWorkbench(template)
-  if (!validated.ok) return validated.errors[0]
-  const missing = validated.value.members
-    .filter((member) => !packages.has(member.name))
-    .map((member) => member.name)
-  if (missing.length > 0) {
-    const at = validated.value.members.findIndex((member) => member.name === missing[0])
-    return `members[${at}].name "${missing[0]}" is not in this index`
-  }
-  return undefined
-}
-
-/**
  * Build both regional index documents.
  * @param source - the market manifest (plugins, title, declarations). Required:
  * the real manifest is TypeScript data that only `main()` loads, so the
@@ -189,16 +166,11 @@ function templateProblem(template, packages) {
  */
 export function buildIndexDocument(source, templates = [], options = {}) {
   const stats = options.stats ?? loadStats()
-  const packages = new Set(source.plugins.map((entry) => entry.name))
-  const ids = new Set()
-  const workbenches = []
-  for (const template of templates) {
-    const problem = templateProblem(template, packages)
-    if (problem !== undefined) throw new Error(`workbench ${template?.id ?? '(no id)'}: ${problem}`)
-    if (ids.has(template.id)) throw new Error(`workbench ${template.id}: duplicate template id`)
-    ids.add(template.id)
-    workbenches.push(structuredClone(template))
-  }
+  // The same rule `verify:index` applies to the published document runs here
+  // first, so a bad template never reaches a file: it fails the build with the
+  // identical wording, prefixed by the template id.
+  const [problem] = checkWorkbenches({ workbenches: templates }, new Set(source.plugins.map((entry) => entry.name)))
+  if (problem !== undefined) throw new Error(problem)
 
   const document = {
     format: 1,
@@ -215,7 +187,7 @@ export function buildIndexDocument(source, templates = [], options = {}) {
       },
     },
     plugins: source.plugins.map((entry) => plugin(entry, stats)),
-    ...(workbenches.length === 0 ? {} : { workbenches }),
+    ...(templates.length === 0 ? {} : { workbenches: structuredClone(templates) }),
   }
 
   return {
@@ -231,8 +203,7 @@ export async function main(templates) {
   const root = resolve(import.meta.dirname, '..')
   writeFileSync(resolve(root, 'docs/index.json'), `${JSON.stringify(domestic, undefined, 2)}\n`)
   writeFileSync(resolve(root, 'docs/index-github.json'), `${JSON.stringify(overseas, undefined, 2)}\n`)
-  const count = (document) => document.workbenches?.length ?? 0
-  console.log(`build-index: wrote ${domestic.plugins.length} plugin(s) and ${count(domestic)} workbench template(s) `
+  console.log(`build-index: wrote ${domestic.plugins.length} plugin(s) and ${templates.length} workbench template(s) `
     + 'to docs/index.json (gitcode) and docs/index-github.json (github)')
 }
 

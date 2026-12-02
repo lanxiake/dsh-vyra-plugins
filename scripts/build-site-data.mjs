@@ -126,7 +126,7 @@ function firstNumber(...values) {
 function fromOwn(item) {
   const v = latestVersion(item.versions)
   const owner = typeof item.author === 'string' ? item.author : item.author?.name ?? null
-  // format 1 把分类 / 关键词 / 星标放在 metadata 里（见 scripts/build-index.ts）
+  // format 1 把分类 / 关键词 / 星标放在 metadata 里（见 scripts/build-index.mjs）
   const meta = item.metadata ?? {}
   const sortKeys = meta.sortKeys ?? {}
   return {
