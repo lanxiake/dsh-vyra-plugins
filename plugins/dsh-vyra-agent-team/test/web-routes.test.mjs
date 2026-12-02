@@ -52,7 +52,7 @@ import {
   readTeam,
   writeTeam,
 } from '../lib/state/team.js'
-import { checkRuntime, createRoutes, registerRoutes, OP, OP_NAMES, ROUTE_PATH, SNAPSHOT_OF_PATH, SNAPSHOT_PATH, ROUTE_ERROR } from '../lib/web-routes.js'
+import { checkRuntime, createRoutes, registerRoutes, OP, OP_NAMES, ROUTE_PATH, SNAPSHOT_OF_REGISTER_PREFIX, SNAPSHOT_PATH, ROUTE_ERROR } from '../lib/web-routes.js'
 
 /** 单条用例的超时（毫秒）：够慢的机器也跑得完，但挂起立刻可见。 */
 const TIMEOUT_MS = 5000
@@ -1613,13 +1613,13 @@ describe('真 HTTP 服务器：线上看到的状态码、头与空 body', () =>
     const host = await listen(routes)
     try {
       // 路径式快照：`GET /api/agent-team/snapshot/<teamId>`（没有 body，团队 id 在路径里）。
-      const first = await fetch(`${host.url}${SNAPSHOT_OF_PATH}${TEAM}`)
+      const first = await fetch(`${host.url}${SNAPSHOT_OF_REGISTER_PREFIX}/${TEAM}`)
       assert.equal(first.status, 200, await first.clone().text())
       const etag = first.headers.get('etag')
       assert.match(etag, /^"[0-9a-f]{64}"$/)
       assert.ok((await first.text()).length > 0)
 
-      const second = await fetch(`${host.url}${SNAPSHOT_OF_PATH}${TEAM}`, { headers: { 'if-none-match': etag } })
+      const second = await fetch(`${host.url}${SNAPSHOT_OF_REGISTER_PREFIX}/${TEAM}`, { headers: { 'if-none-match': etag } })
       assert.equal(second.status, 304)
       assert.equal(await second.text(), '', '304 的 body 必须为空')
       assert.equal(second.headers.get('etag'), etag)
@@ -1716,16 +1716,26 @@ describe('registerRoutes：经 ctx.inject([webServer]) 注册快照与 op 路由
     // 兜底 404（纯文本 `not found`），面板显示「HTTP 404 返回的不是 JSON」。
     assert.equal(ctx.registered.length, OP.length + 1, '每个 op 一条 exact + 快照一条 prefix')
     const paths = ctx.registered.map((route) => route.path).sort()
-    assert.deepEqual(paths, [SNAPSHOT_OF_PATH, ...OP.map((op) => `${ROUTE_PATH}${op}`)].sort())
+    assert.deepEqual(paths, [SNAPSHOT_OF_REGISTER_PREFIX, ...OP.map((op) => `${ROUTE_PATH}${op}`)].sort())
     for (const route of ctx.registered) {
       assert.ok(['exact', 'prefix'].includes(route.kind), `未知的 kind：${route.kind}`)
       assert.equal(typeof route.handler, 'function')
     }
-    // `exact` 只能挂固定路径，所以路径式快照必须是 `prefix`，且前缀**带**结尾斜杠
-    // （解析用 `SNAPSHOT_OF_PATH`；注册的前缀就是它，宿主匹配时再拼 `${prefix}/` 的情形由
-    // 「host 形状」那组用例按 `match()` 原文覆盖）。
-    const snapshotOf = ctx.registered.find((route) => route.path === SNAPSHOT_OF_PATH)
-    assert.equal(snapshotOf.kind, 'prefix')
+    // `exact` 只能挂固定路径，所以路径式快照必须是 `prefix`；而前缀**不带**结尾斜杠 ——
+    // 宿主 `match()` 自己拼 `${prefix}/`，带斜杠会拼成 `…/snapshot//`，`/snapshot/t_x`
+    // 就永远命中不了（真机实测 2026-12-02：`GET /api/agent-team/snapshot/t_23029c8d` → 404）。
+    // 快照的两条路径：`/snapshot` 是 exact（op 循环里那条 `snapshot`），`/snapshot/<id>` 是
+    // prefix。前缀**不带**结尾斜杠 —— 宿主 `match()` 自己拼 `${prefix}/`，带斜杠会拼成
+    // `…/snapshot//`，`/snapshot/t_x` 就永远命中不了（真机实测 2026-12-02：
+    // `GET /api/agent-team/snapshot/t_23029c8d` → 404）。所以按 `kind` 找 prefix 那条。
+    const snapshotOf = ctx.registered.find((route) => route.kind === 'prefix')
+    assert.ok(snapshotOf !== undefined, '路径式快照必须有一条 prefix 路由')
+    assert.equal(snapshotOf.path, SNAPSHOT_OF_REGISTER_PREFIX)
+    assert.equal(
+      snapshotOf.path.endsWith('/'),
+      false,
+      '前缀不能带结尾斜杠：宿主会再拼一个 `/`，`/snapshot/t_x` 就匹配不上',
+    )
     for (const op of OP) {
       const route = ctx.registered.find((candidate) => candidate.path === `${ROUTE_PATH}${op}`)
       assert.equal(route.kind, 'exact', `${op} 必须是 exact：宿主 exact 表只做全等匹配`)
@@ -1821,17 +1831,18 @@ describe('registerRoutes：经 ctx.inject([webServer]) 注册快照与 op 路由
     const ctx = fakeCtx()
     registerRoutes(ctx, rt)
     ctx.injectCallback(ctx)
-    const route = ctx.registered.find((entry) => entry.path === path)
-    assert.ok(route !== undefined, `registerRoutes 没有注册 ${path}`)
-    assert.equal(route.kind, kind)
+    // 同一个 path 可能同时挂 exact 与 prefix（`/snapshot` 自己就是 exact，`/snapshot/<id>`
+    // 用 prefix；两者路径字符串相同、kind 不同）。按 kind 找，才不会被 exact 那条抢走。
+    const route = ctx.registered.find((entry) => entry.path === path && entry.kind === kind)
+    assert.ok(route !== undefined, `registerRoutes 没有注册 ${kind} ${path}`)
     return { handler: route.handler, root, connection }
   }
 
   test('★ M-8：路径式快照 handler 的 teamId **从路径取到**，且路径**覆盖** body', { timeout: TIMEOUT_MS }, async () => {
-    const { handler } = await routeOf('prefix', SNAPSHOT_OF_PATH)
+    const { handler } = await routeOf('prefix', SNAPSHOT_OF_REGISTER_PREFIX)
 
     // ① body 为空（面板轮询的真实形状）：id 只能来自路径。
-    const first = exchange({ url: `${SNAPSHOT_OF_PATH}${TEAM}` })
+    const first = exchange({ url: `${SNAPSHOT_OF_REGISTER_PREFIX}/${TEAM}` })
     await handler(first.request, first.response)
     assert.equal(first.written.status, 200, first.written.body)
     const snap = JSON.parse(first.written.body)
@@ -1839,7 +1850,7 @@ describe('registerRoutes：经 ctx.inject([webServer]) 注册快照与 op 路由
     assert.match(first.written.headers.etag, /^"[0-9a-f]{64}"$/)
 
     // ② 路径带 query：op 与 teamId 都不受 `?` 影响。
-    const withQuery = exchange({ url: `${SNAPSHOT_OF_PATH}${TEAM}?x=1` })
+    const withQuery = exchange({ url: `${SNAPSHOT_OF_REGISTER_PREFIX}/${TEAM}?x=1` })
     await handler(withQuery.request, withQuery.response)
     assert.equal(withQuery.written.status, 200, withQuery.written.body)
     assert.equal(JSON.parse(withQuery.written.body).team.id, TEAM)
@@ -1847,7 +1858,7 @@ describe('registerRoutes：经 ctx.inject([webServer]) 注册快照与 op 路由
     // ③ 路径上的团队 id 是这条请求的**身份**：body 里塞另一个团队也不生效。
     const overridden = exchange({
       method: 'POST',
-      url: `${SNAPSHOT_OF_PATH}${TEAM}`,
+      url: `${SNAPSHOT_OF_REGISTER_PREFIX}/${TEAM}`,
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ teamId: TEAM2 }),
     })
@@ -1856,7 +1867,7 @@ describe('registerRoutes：经 ctx.inject([webServer]) 注册快照与 op 路由
     assert.equal(JSON.parse(overridden.written.body).team.id, TEAM, '路径覆盖 body')
 
     // ④ 路径里的 id 形状不对 → 400，且**不去读盘**。
-    const bad = exchange({ url: `${SNAPSHOT_OF_PATH}..%2F..%2Fx` })
+    const bad = exchange({ url: `${SNAPSHOT_OF_REGISTER_PREFIX}/..%2F..%2Fx` })
     await handler(bad.request, bad.response)
     assert.equal(bad.written.status, 400, bad.written.body)
     assert.equal(JSON.parse(bad.written.body).error.code, ROUTE_ERROR.INVALID)
@@ -1869,8 +1880,8 @@ describe('registerRoutes：经 ctx.inject([webServer]) 注册快照与 op 路由
     const ctx = fakeCtx()
     registerRoutes(ctx, rt)
     ctx.injectCallback(ctx)
-    const handler = ctx.registered.find((entry) => entry.path === SNAPSHOT_OF_PATH).handler
-    const { request, response, written } = exchange({ url: `${SNAPSHOT_OF_PATH}${TEAM}` })
+    const handler = ctx.registered.find((entry) => entry.path === SNAPSHOT_OF_REGISTER_PREFIX).handler
+    const { request, response, written } = exchange({ url: `${SNAPSHOT_OF_REGISTER_PREFIX}/${TEAM}` })
     await handler(request, response)
     assert.equal(written.status, 401, written.body)
     assert.equal(JSON.parse(written.body).error.code, ROUTE_ERROR.UNAUTHORIZED)

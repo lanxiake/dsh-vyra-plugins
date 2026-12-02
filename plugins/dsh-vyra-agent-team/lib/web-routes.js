@@ -158,7 +158,10 @@ export const ROUTE_PATH = ROUTE_PREFIX
 /** `GET /api/agent-team/snapshot`（面板的轮询入口）。 */
 export const SNAPSHOT_PATH = `${ROUTE_PREFIX}snapshot`
 
-/** `GET /api/agent-team/snapshot/<teamId>` —— 与上面那条**同一个 op**，团队 id 走路径。 */
+/** `GET /api/agent-team/snapshot/<teamId>` 的**注册前缀** —— 必须**不带**结尾斜杠。 */
+export const SNAPSHOT_OF_REGISTER_PREFIX = SNAPSHOT_PATH
+
+/** 兼容旧名：仍表示"带结尾斜杠"的那份（解析与用例里用它拼 `${...}${teamId}`）。 */
 export const SNAPSHOT_OF_PATH = `${SNAPSHOT_PATH}/`
 
 /** 路径式快照的团队 id 形状（读的时候先过一遍，进不了 `teamPath` 的就不去读盘）。 */
@@ -1899,12 +1902,16 @@ export function registerRoutes(ctx, rt) {
           handler: (req, res) => serve(routes, op, req, res),
         }))
       }
-      // 路径式快照：`/api/agent-team/snapshot/<teamId>`。注册的前缀就是解析用的
-      // `SNAPSHOT_OF_PATH`（带结尾斜杠）；宿主 `match()` 对 prefix 的判据是
-      // `pathname === prefix || pathname.startsWith(prefix + '/')`，所以 `/snapshot/t_x` 命中。
+      // 路径式快照：`/api/agent-team/snapshot/<teamId>`。
+      //
+      // 前缀**必须不带**结尾斜杠：宿主 `match()` 的判据是
+      // `pathname === prefix || pathname.startsWith(`${prefix}/`)`，它自己会补一个 `/`。
+      // 注册成 `/api/agent-team/snapshot/` 时它拼出的是 `…/snapshot//`，于是
+      // `GET /api/agent-team/snapshot/t_x` **永远匹配不上**、直接落兜底 404 —— 真机实测
+      // （2026-12-02）。exact 表里没有这条（那是 `/snapshot` 本身），所以只能走前缀。
       disposers.push(owner.webServer.register({
         kind: 'prefix',
-        path: SNAPSHOT_OF_PATH,
+        path: SNAPSHOT_OF_REGISTER_PREFIX,
         handler: (req, res) => serve(routes, 'snapshot', req, res, teamIdFromSnapshotPath(req?.url)),
       }))
       const dispose = () => {
@@ -1921,8 +1928,9 @@ export function registerRoutes(ctx, rt) {
  * `/api/agent-team/snapshot/<teamId>` 的团队 id；形状不对或路径不匹配 → `undefined`（于是
  * 路由回 `invalid`，且**不会**去读盘）。
  *
- * `SNAPSHOT_OF_PATH`（带结尾斜杠）仍是解析用的前缀；宿主侧注册用的是**不带**斜杠的
- * `SNAPSHOT_PATH`（宿主自己拼 `${prefix}/`）。两者是同一段路径的两种写法，不是笔误。
+ * **两种写法都认**（`/snapshot/t_x` 与 `/snapshot//t_x`）：宿主 `match()` 用
+ * `pathname.startsWith(`${prefix}/`)` 判前缀，前缀带不带结尾斜杠会决定它拼出几个斜杠；
+ * 注册时用不带斜杠的那份，但解析这里不该因为多一个斜杠就把合法请求判成 `invalid`。
  *
  * @param {string} url - 请求行里的路径（可能带 `?query`）。
  * @returns {string | undefined}
@@ -1931,8 +1939,10 @@ function teamIdFromSnapshotPath(url) {
   const path = String(url ?? '')
   const cut = path.indexOf('?')
   const pathname = cut === -1 ? path : path.slice(0, cut)
-  if (!pathname.startsWith(SNAPSHOT_OF_PATH)) return undefined
-  const teamId = pathname.slice(SNAPSHOT_OF_PATH.length)
+  if (!pathname.startsWith(SNAPSHOT_PATH)) return undefined
+  const rest = pathname.slice(SNAPSHOT_PATH.length)
+  // 去掉开头的一个或多个 `/`：`/snapshot/t_x` 与 `/snapshot//t_x` 都成立。
+  const teamId = rest.replace(/^\/+/u, '')
   return TEAM_ID_IN_PATH.test(teamId) ? teamId : undefined
 }
 

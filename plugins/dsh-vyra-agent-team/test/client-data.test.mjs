@@ -24,7 +24,7 @@ import {
   OP,
   ROUTE_ERROR as HOST_ROUTE_ERROR,
   ROUTE_PATH,
-  SNAPSHOT_OF_PATH as HOST_SNAPSHOT_OF_PATH,
+  SNAPSHOT_OF_REGISTER_PREFIX as HOST_SNAPSHOT_OF_REGISTER_PREFIX,
   SNAPSHOT_PATH as HOST_SNAPSHOT_PATH,
 } from '../lib/web-routes.js'
 
@@ -839,7 +839,9 @@ test('the copied constants have not drifted from the host', { timeout: 5000 }, a
   assert.equal(CLIENT_SNAPSHOT_SCHEMA, SNAPSHOT_SCHEMA)
   assert.deepEqual([...CLIENT_OPS].sort(), [...OP].sort())
   assert.deepEqual({ ...ROUTE_ERROR }, { ...HOST_ROUTE_ERROR })
-  assert.equal(SNAPSHOT_OF_PATH, HOST_SNAPSHOT_OF_PATH)
+  // 客户端拼的是 `${SNAPSHOT_OF_PATH}${teamId}`（带斜杠），宿主注册的前缀**不带**斜杠
+  // （它自己拼 `${prefix}/`）。两者是同一段路径的两种写法，这条钉住"改一边忘了另一边"。
+  assert.equal(SNAPSHOT_OF_PATH.replace(/\/$/u, ''), HOST_SNAPSHOT_OF_REGISTER_PREFIX)
   assert.equal(SNAPSHOT_PATH, HOST_SNAPSHOT_PATH)
   assert.equal(`${CALL_PATH.replace(/\/$/u, '')}`, ROUTE_PATH.replace(/\/$/u, ''))
 })
