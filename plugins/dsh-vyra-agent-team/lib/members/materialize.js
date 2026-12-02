@@ -94,8 +94,9 @@ import { IDENTITY_SECTION } from '../constants.js'
 import { createKeyedQueue } from '../keyed-queue.js'
 import { applyCapabilities, CAPABILITIES, restrictUnknownTools, toolsFor } from './capabilities.js'
 // Task 21：**按角色**注册团队工具（Lead 4+3 / 成员 3 + 执行层 guard）。
-// 从 `tools/index.js` 进来而不是直接拿 `lead.js` / `member.js`：角色 → 名字表的判据只有一处。
-import { installToolsFor } from '../tools/index.js'
+// 从 `tools/index.js` 进来而不是直接拿 `lead.js` / `member.js` 的角色 → 名字表自律处。
+// Task 26 A-1：`toolInstallationReport` 是"报告 → 名册那一格"的**唯一**翻译（不再手抄字段）。
+import { installToolsFor, toolInstallationReport } from '../tools/index.js'
 
 /**
  * 人格段的 `order`（规格 §4.2 写死的那一个）。宿主的系统提示词是**按序拼接**、不存在覆盖
@@ -225,24 +226,23 @@ export function noteMessage(text) {
   }
 }
 
-/** 造一个带稳定 `code` 的错误。 */
-function codedError(code, message, { cause } = {}) {
-  const error = new Error(message)
-  error.code = code
-  if (cause !== undefined) error.cause = cause
-  return error
-}
-
 /**
- * 造一个带稳定 `code` 的错误，供调用方（调度器）在回滚一次派单时与这里判的用同一套码。
- * 本模块自己**不抛**它 —— 结果对象是唯一出口。
+ * 造一个带稳定 `code` 的错误（模块私有）。
+ *
+ * ★ Task 26 A-1：这个方法**曾经导出**为 `MaterializeError`，但全仓**没有任何调用方** ——
+ * `materialize` 的出口是判别式结果对象（模块注释明写"永远不抛"），调度器拿到的失败是
+ * `{ ok:false, reason }`，从不经过异常。留一个"看起来能用"的导出就是留一个假接口（本项目
+ * 已经因为「导出但零调用」吃过一次：`renderReply`）。判据：**有消费者才导出**；这一条没有。
  * @param {string} code
  * @param {string} message
  * @param {{ cause?: unknown }} [options]
  * @returns {Error}
  */
-export function MaterializeError(code, message, { cause } = {}) {
-  return codedError(code, message, { cause })
+function codedError(code, message, { cause } = {}) {
+  const error = new Error(message)
+  error.code = code
+  if (cause !== undefined) error.cause = cause
+  return error
 }
 
 /** 错误的可读文本（写进结果的 `detail` / 告警）。 */
@@ -1276,14 +1276,16 @@ function runtimeSetupOf(outcome, current, sessionId, raced, preparedDegraded = [
     //   面板与排查都要它 —— "成员到底有没有 team_delegate" 必须能查，而不是靠猜。
     //   `deny` 是**想要遮的**（名字表），`denyApplied` 是**真的送去且没被证伪**的（生效的）。
     //   面板要判断"第二层到底有没有起作用"请看 `denyApplied`（审查 M-6）。
-    ...(isRecord(outcome.teamTools) ? { tools: {
-      role: outcome.teamTools.role,
-      installed: [...(outcome.teamTools.registered ?? [])],
-      deny: [...(outcome.teamTools.deny ?? [])],
-      denyApplied: [...(outcome.teamTools.denyApplied ?? [])],
-      denyResult: { ...(outcome.teamTools.denyResult ?? {}) },
-      guard: outcome.teamTools.guard,
-    } } : {}),
+    //   ★ Task 26 A-1：这一格**不再手抄字段** —— 它走 `toolInstallationReport`（`tools/index.js`），
+    //   与 `installToolsFor` 的返回、`installReport` 共用一个键表。早先这里是照报告逐字抄的
+    //   一份，报告改了名字这一格就开始说谎，且没有任何用例会红。
+    ...(isRecord(outcome.teamTools) ? {
+      tools: {
+        ...toolInstallationReport(outcome.teamTools),
+        // 名字列表仍是 `installToolsFor` 的 `registered`（"装上了哪几个"），只是名字叫 `installed`。
+        installed: [...(outcome.teamTools.registered ?? [])],
+      },
+    } : {}),
   }
   // 准备阶段的降级（空能力 / 目录外的 deny / 被丢弃的字段）与会话阶段的降级**必须一起落盘**：
   // 前者是"建会话之前就知道的事实"，不写进 `runtimeSetup` 的话，面板只能看到一个 `ok:true`。

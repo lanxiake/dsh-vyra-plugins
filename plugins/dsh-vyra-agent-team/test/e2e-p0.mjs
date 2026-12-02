@@ -309,8 +309,26 @@ const mounted = []
 async function mountTracked(name) {
   const value = await mount(name)
   value.handles = []
+  // 本文件自己开过的账本（`rt.db()` 交回来的是**同一个**对象，但我们要在收尾时显式关它 ——
+  // 一个 `DatabaseSync` 句柄不会因为别人关了同名文件就消失）。
+  value.extraDbs = []
   mounted.push(value)
   return value
+}
+
+/** 关掉一个挂载点自己的账本（插件那一份与测试那一份都要关），返回被关掉的那一个。 */
+async function closeQuietly(rt) {
+  try {
+    if (typeof rt?.dispose === 'function') await rt.dispose()
+    const db = await rt?.db?.()
+    if (db !== null && db !== undefined && typeof db.close === 'function') {
+      db.close()
+      return db
+    }
+    return null
+  } catch {
+    return null
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -433,7 +451,9 @@ test('t02 A-1 派活 -> 完成 -> 结果回到 Lead（等价判据）', { timeou
     return log.some(entry => String(JSON.stringify(entry)).includes('做完了'))
   }, { ms: 10_000, label: 'Lead 会话收到结果' }).then(() => true, () => false)
   const workId = roster.tasks[taskId]?.outgoing?.workId ?? null
-  const work = workId === null ? null : await (await rt.db()).getWork(workId)
+  const t02Db = await rt.db()
+  frame.extraDbs.push(t02Db)
+  const work = workId === null ? null : await t02Db.getWork(workId)
   const value = {
     delegated: delegated?.ok ?? false,
     memberSawAttempt: seen[0]?.attempt ?? null,
@@ -497,6 +517,7 @@ test('t03 A-2 两个成员并行：各自拿到独立的活，任务不重复派
     rt.scheduler.dispatchTo(seeded.teamId, member.id, { byAgentId: seeded.leadId })))
 
   const db = await rt.db()
+  frame.extraDbs.push(db)
   const openWorks = await db.listOpenWorks(seeded.teamId)
   const roster = await team.readTeam(sandbox, seeded.teamId)
   const snap = await snapshot(rt, seeded.teamId)
@@ -645,6 +666,8 @@ test('t04 A-3 面板快照跟着真实状态走；重启后仍一致', { timeout
     assert.equal(value.activityAfterRestart, 'unknown', '重启后活体层是 unknown（新进程里没有那条会话）——这是诚实值')
   } finally {
     await restartedHost.dispose()
+    // t04 自己挂了**第二条**插件实例（同一个数据目录、另一条连接）：收尾时一起关。
+    await closeQuietly(restartedRt)
   }
 })
 
@@ -689,25 +712,44 @@ test('t05 派活消息必须把 attempt 令牌交给成员（E-1）', { timeout:
 })
 
 // ---------------------------------------------------------------------------
-// t06 — the temp profile is deleted on exit (asserted here, not promised).
+// t06 — the temp profile is deleted (asserted here, not promised).
 // ---------------------------------------------------------------------------
 test('t06 收尾：临时 profile 已删除', async () => {
-  // Release what is still mounted first: on Windows an open SQLite handle makes the directory
-  // unremovable (EPERM), which is a property of the platform, not of the plugin.
+  // Task 26 A-3 — why this is a fact now and was a hope before:
+  //
+  // `host.dispose()` does **not** run the plugin's `ctx.effect` disposer on this Host (measured:
+  // after `host.dispose()`, `rt.db()` still returned the open ledger and `rmSync` of the sandbox
+  // failed with EPERM). A `DatabaseSync` handle that stays open makes its directory undeletable
+  // on Windows, so every run of this file left a `dsh-e2e-p0-*` behind. Two things changed:
+  //
+  //   1. the plugin tracks every ledger it opens (`__openLedgers`) and can close them on demand
+  //      (`rt.dispose()`), which is what this file calls for each mount below;
+  //   2. `process.on('exit')` in `index.js` closes whatever is still open as a last resort.
+  //
+  // So the cleanup below is a **real** close, not a retry against a held handle.
+  let closed = 0
   for (const frame of mounted) {
     try {
       await frame.host.dispose()
     } catch {
       // already gone
     }
+    // ★ The plugin's own ledger **and** the test's (it reads the ledger too, and a `DatabaseSync`
+    // handle is per-connection: closing one does not release another). Both must go before the
+    // directory is removable on Windows.
+    for (const db of [await closeQuietly(frame.rt), ...frame.extraDbs ?? []]) {
+      if (db !== undefined && db !== null) closed += 1
+    }
   }
+  // Anything the plugin still holds is named, not guessed: this is the same ledger book the exit
+  // hook closes.
+  const stillOpen = plugin.__openLedgers?.() ?? []
   const leftovers = readdirSync(SANDBOX, { recursive: true }).map(String)
   sandboxDeleted = true
   let removed = true
   try {
-    rmSync(SANDBOX, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+    rmSync(SANDBOX, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 })
   } catch {
-    // Windows keeps a directory busy while any handle is open; the exit hook tries again.
     removed = false
   }
   const gone = (() => {
@@ -718,8 +760,10 @@ test('t06 收尾：临时 profile 已删除', async () => {
       return true
     }
   })()
-  record('t06-cleanup', { ok: true, filesBeforeDelete: leftovers.length, released: mounted.length, removed, gone })
-  // Not fatal: a locked directory is the OS's business, and the exit hook retries after every
-  // handle is gone. What must hold is "we only ever wrote inside the temp profile".
+  record('t06-cleanup', { ok: gone, filesBeforeDelete: leftovers.length, released: mounted.length, closedLedgers: closed, stillOpen, removed, gone })
+  // What must hold is "we only ever wrote inside the temp profile" — and, after A-3, that the
+  // plugin left no ledger handle behind (that is what makes the directory deletable at all).
   assert.equal(leftovers.every(entry => !entry.includes('..')), true, '临时 profile 里不应有跑出目录的路径')
+  assert.deepEqual(stillOpen, [], `★ 插件卸载之后不许再握着账本句柄（还开着：${JSON.stringify(stillOpen)}）`)
+  assert.equal(gone, true, '★ 临时 profile 必须真的被删掉（A-3 之后这不再是"尽力而为"）')
 })

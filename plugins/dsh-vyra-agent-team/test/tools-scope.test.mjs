@@ -603,7 +603,6 @@ describe('★ materialize 的 setup：按角色注册（Task 21 改的那一行�
       db.close()
     }
   })
-
   test('★ Lead 的会话按 lead 角色装（4 + 3）', { timeout: TIMEOUT_MS }, async () => {
     const { materialize } = await import('../lib/members/materialize.js')
     const { rt, db } = await makeRt()
@@ -625,6 +624,107 @@ describe('★ materialize 的 setup：按角色注册（Task 21 改的那一行�
       for (const name of ['team_list', 'team_delegate', 'team_status', 'team_halt', 'team_update', 'team_post', 'team_ask']) {
         assert.ok(agentCtx.__registry.has(name), `★ Lead 要有 ${name}`)
       }
+    } finally {
+      db.close()
+    }
+  })
+})
+
+// ===========================================================================
+// 7. Task 26 A-1：报告的三条出口（返回值 / 名册 / installReport）不许分叉
+// ===========================================================================
+
+/**
+ * 为什么这三条要在 `tools-scope.test.mjs` 里、而且必须**从真返回取期望值**：
+ *
+ * 审查抓到的是"`installReport` 导出但零调用"。它本身没有错，错的是**没有读者** —— 一个
+ * 只读诊断面如果谁都不读、也没人保证它与 `installToolsFor` 同形，它就会慢慢变成坏数据
+ * （`runtimeSetup.tools` 早先就是手抄的一份，报告改了名字它不会红）。
+ *
+ * 这一组用例把三件事钉住：
+ *   1. `installReport` 有真实读者（从这里读），且与 `installToolsFor` 的返回**逐键相等**；
+ *   2. `runtimeSetup.tools`（名册那一格）也是同一组键，值也相等（`installed` 是名字列表）；
+ *   3. 拿掉那条不可替代的路径（见下）时，它们会红 —— 否则"共用"只是注释里的话。
+ */
+describe('★ A-1 installReport / runtimeSetup.tools 与 installToolsFor 的报告同源', () => {
+  test('★ 三处报告逐键相等：installReport(agentCtx) ≡ 运行时报告 ≡ 名册里的那一格', { timeout: TIMEOUT_MS }, async () => {
+    const { materialize } = await import('../lib/members/materialize.js')
+    const { installReport, installToolsFor } = await import('../lib/tools/index.js')
+    const { rt, db } = await makeRt()
+    try {
+      // 前置：没装过的 ctx 上，诊断面**不存在**（不是 `{}`、也不是一张空壳）。
+      const untouched = fakeAgentCtx()
+      assert.equal(installReport(untouched), null, '没装过就没有可报告的东西')
+      assert.equal(installReport(null), null, '非对象输入不抛，回 null')
+
+      const contexts = []
+      rt.agents = {
+        get: () => null,
+        create: async (options) => {
+          // ★ 全局层里**没有**同名的 `team_*`：这样 `denyApplied` 在物化那一刻与"再装一次"
+          //   那一刻都是 `[]`，三次对比才是在比**同一个事实**。有同名全局工具时两者会不同 ——
+          //   那是另一条用例（下面的"遮住"那条）的事，不是本用例要钉的同源性。
+          const agentCtx = fakeAgentCtx()
+          contexts.push(agentCtx)
+          await options.setup(agentCtx)
+          return { agent: { id: SESSION[ALICE] }, dispose: async () => undefined }
+        },
+      }
+      rt.canWrite = async () => true
+      const result = await materialize(rt, TEAM, ALICE)
+      assert.equal(result.ok, true, JSON.stringify(result).slice(0, 400))
+
+      // ① 同一个 agentCtx 再装一次：返回值就是"这个会话现在是什么样"的**唯一**判据。
+      const agentCtx = contexts[0]
+      const returned = installToolsFor(agentCtx, 'member', rt)
+      assert.equal(returned.alreadyInstalled, true, '前置：这次是重装（返回的 registered 是空的）')
+
+      // ② 诊断面：键集合与返回值的**报告那部分**逐键相等（值也相等，不是"恰好长得像"）。
+      const report = installReport(agentCtx)
+      assert.notEqual(report, null)
+      const setup = (await readTeam(rt.root, TEAM)).agents[ALICE].runtimeSetup
+      const TAKEN_FROM_RETURN = ['role', 'deny', 'denyApplied', 'denyResult', 'guard']
+      for (const key of TAKEN_FROM_RETURN) {
+        assert.deepEqual(report[key], returned[key], `★ installReport.${key} 必须与 installToolsFor 的返回值相等`)
+        assert.deepEqual(setup.tools[key], returned[key], `★ 名册 runtimeSetup.tools.${key} 必须与返回值相等`)
+      }
+      // 名册里**不**存"这一次调用"的字段（它们第二次调用时是空的，记进去就是错误信息）。
+      for (const key of ['registered', 'skipped', 'warnings', 'alreadyInstalled']) {
+        assert.equal(Object.hasOwn(setup.tools, key), false, `名册不该存 ${key}（它是"这一次调用"的事实）`)
+      }
+      // 名字列表在名册里叫 `installed`，内容是物化那一刻的 `registered`（那三个成员工具）。
+      // 它**只记名册那一次**：第二次调用（幂等、没有新注册）不覆盖它 —— 覆盖会让面板上
+      // "这个会话装了什么"在任何人重装一次之后变成空。
+      assert.deepEqual(setup.tools.installed, ['team_update', 'team_post', 'team_ask'],
+        '名册记的是物化那一刻装上的名字（不随后续幂等重装被清空）')
+      // 诊断面多一个 `names`：装过哪些（含第一次那三个）。
+      assert.deepEqual([...report.names].sort(), ['team_ask', 'team_post', 'team_update'])
+      assert.deepEqual([...report.names].sort(), [...LEAD_ONLY_TOOL_NAMES, ...MEMBER_TOOL_NAMES]
+        .filter(name => agentCtx.__registry.has(name)).sort(), '★ names 必须与这个 scope 里真实注册的名字一致')
+    } finally {
+      db.close()
+    }
+  })
+
+  test('★ `installReport` 不是第二条真相：它读的就是 `installToolsFor` 记下的那一份', { timeout: TIMEOUT_MS }, async () => {
+    // 角色变了（同一个 ctx 先按 member、再按 lead 装）：诊断面报的是**最后一次**的样子，
+    // 名字是并集（补装上去的那些不该从报告里消失）。这条钉住"两边读同一本账"。
+    const { installReport, installToolsFor } = await import('../lib/tools/index.js')
+    const { rt, db } = await makeRt()
+    try {
+      rt.leadSessions = new Set([SESSION[LEAD]])
+      const agentCtx = fakeAgentCtx()
+      const member = installToolsFor(agentCtx, 'member', rt)
+      assert.equal(installReport(agentCtx).role, 'member')
+      const lead = installToolsFor(agentCtx, 'lead', rt)
+      const report = installReport(agentCtx)
+      assert.equal(report.role, 'lead', '报的是最后一次的角色')
+      assert.deepEqual(report.deny, lead.deny, 'Lead 不遮任何东西 → 诊断面也必须是空的')
+      assert.deepEqual(report.denyApplied, lead.denyApplied)
+      assert.deepEqual(report.denyResult, lead.denyResult, '四个桶也必须逐键相等（不是"有个对象就行"）')
+      assert.equal(report.guard, lead.guard)
+      assert.equal(member.role, 'member', '前置：第一次装的是成员')
+      assert.equal(report.names.length, 7, 'names 是并集：3 个成员 + 4 个 Lead')
     } finally {
       db.close()
     }

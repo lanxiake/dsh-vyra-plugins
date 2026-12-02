@@ -886,3 +886,108 @@ describe('沉默的判据只有一份（`group.js` 的 `PASS_TOKEN`）', () => {
     }
   })
 })
+
+// ===========================================================================
+// 9. Task 26 A-2：`team_ask` 写下的钥匙，是**产品**写的
+// ===========================================================================
+
+/**
+ * 为什么这条必须与 `tools-lead.test.mjs` 里 `team_delegate` 那条同形，而且**不经过返回值**：
+ *
+ * `team_delegate` 的那条用例只断言了"钥匙存在、能查到"。但"钥匙由产品写下"这件事还有
+ * 一半没钉：**指向的 work 是不是这一问的那一条**。`team_delegate` 那条靠 `work.to ===
+ * ALICE` 间接证明了指针没指错，`team_ask` 没有对应的断言 —— 同一个问题会再犯一次。
+ *
+ * 所以这条用例只做一件事：真 `team_ask`（Alice 问 Bob）→ **读名册** → 取 `task.outgoing.workId`
+ * → 在**账本**里按这个 id 读那条 work → 断言 `from` 是提问者、`to` 是被问者；再从**事件账本**
+ * （`ask` 记录）里独立取一次 work id，断言两处点名的是同一条。三处来源互不代劳：
+ *
+ *   · 任务上那把钥匙（名册，产品在 `team_ask` 里写）；
+ *   · 账本里那条 work（`db.getWork`，不是测试 `createWork` 的产物）；
+ *   · 事件里记下的那一条（`events.jsonl`，另一个写入点）。
+ *
+ * 测试**不预置** `outgoing`：先把"问之前这条任务根本不存在"也断言掉。
+ */
+describe('★ team_ask 把 outgoing.workId 写到名册上（钥匙是产品写的，且指向这一问的那条 work）', () => {
+  test('★ 问完之后：任务上的钥匙存在、账本能查到、from 是提问者、to 是被问者', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam()
+    try {
+      // 前置：问之前，名册里一条任务都没有 —— 所以下面的 `outgoing` 只可能是产品写的。
+      assert.equal(Object.keys((await onDisk(root)).tasks).length, 0, '前置：问之前没有任何任务')
+      assert.equal(db.__countRows('work'), 0, '前置：账本里也没有任何 work')
+
+      const { rt } = makeRt({ root, db })
+      const { result, error } = await asAlice(memberTools(rt), 'team_ask', {
+        to: 'Bob',
+        question: 'refresh token 走哪个接口？刷新失败时要不要重登？',
+      })
+      assert.equal(error, null, `不应抛错：${error?.message}`)
+      assert.equal(result.ok, true, `前置：这一问必须成功（实际 ${JSON.stringify(result)}）`)
+
+      // ① 名册上的钥匙。
+      const team = await onDisk(root)
+      const task = team.tasks[result.taskId]
+      assert.ok(task, '前置：任务在名册里')
+      assert.equal(task.assignee, BOB, 'QA 任务挂在被问的人名下')
+      const workId = task.outgoing?.workId ?? null
+      assert.equal(typeof workId, 'string', '★ team_ask 必须在任务上留下 outgoing.workId（答复回来靠它）')
+
+      // ② 它指向的是一条**真的** work 行，而且**就是这一问**。
+      const work = await db.getWork(workId)
+      assert.ok(work, `★ outgoing.workId 必须指向一条真实 work（${workId} 读不到）`)
+      assert.equal(work.from, ALICE, '★ work.from 是**提问者**（不是 Lead、不是 user）')
+      assert.equal(work.to, BOB, '★ work.to 是**被问者**')
+      assert.equal(work.teamId, TEAM)
+      assert.notEqual(['done', 'failed', 'stopped'].includes(work.status), true,
+        `★ 钥匙指向的 work 必须还活着（实际 ${work.status}）`)
+
+      // ③ 第三个写入点独立点名同一条：事件账本里的 `ask`。
+      const { events } = await readEventsDetailed(root, TEAM)
+      const asks = events.filter((event) => event.kind === 'ask')
+      assert.equal(asks.length, 1, '恰好记了一条 ask 事件')
+      assert.equal(asks[0].work, workId, '★ 事件里记下的 work 与任务上的钥匙是同一条')
+      assert.equal(asks[0].task, result.taskId)
+      assert.equal(asks[0].from, ALICE, '事件的 from 也是提问者')
+      assert.equal(asks[0].to, BOB, '事件的 to 也是被问者')
+      assert.match(String(asks[0].text), /refresh token/, '问题正文原样进了事件')
+
+      // ④ 返回值只是**回声**，不是这把钥匙的来源：把它抹掉，名册上那把仍在。
+      //    （如果哪天有人把"写钥匙"改成"读返回值"，这条不会红；但把写钥匙改成"只在返回值里
+      //    出现"会引起上面 ① ② 全红 —— 这里只是把"返回值与名册同源"这一条也钉一次。）
+      assert.equal(result.workId, workId, '返回值里的 workId 与名册那把是同一个')
+      assert.equal(result.workRef, `#${workId}`, 'workRef 也只是同一把钥匙的展示形式')
+    } finally {
+      db.close()
+    }
+  })
+
+  test('★ 目标忙、只排队：任务有钥匙之前**没有** work，事件里也如实说 work 为 null（不编一个）', { timeout: TIMEOUT_MS }, async () => {
+    // 排队那条分支**不该**写钥匙（它还没建 work）。分开断言"没有"与"有且指对"，否则
+    // "写了钥匙但指向一条不占它的 work"这类错会被前者掩盖。
+    const { root, db } = await makeTeam()
+    try {
+      const busy = await db.createWork({ teamId: TEAM, kind: 'delegation', from: LEAD, to: BOB, priority: 0, payload: { text: '在做' } })
+      await mutateTeam(root, TEAM, (team) => {
+        assert.equal(__addTask(team, { id: 'k_000000b1', subject: 'Bob 手上的活', assignee: BOB }).ok, true)
+        team.tasks.k_000000b1.outgoing = { workId: busy }
+        team.tasks.k_000000b1.status = 'in_progress'
+      })
+      const { rt } = makeRt({ root, db })
+      const { result } = await asAlice(memberTools(rt), 'team_ask', { to: 'Bob', question: '顺便问一句' })
+      assert.equal(result.ok, true, JSON.stringify(result))
+      assert.equal(result.queued, true)
+
+      const task = (await onDisk(root)).tasks[result.taskId]
+      assert.equal(task.outgoing ?? null, null, '★ 排队时任务上**没有**钥匙（work 还没建）')
+      assert.equal(result.workId, null)
+      const { events } = await readEventsDetailed(root, TEAM)
+      const ask = events.filter((event) => event.kind === 'ask').at(-1)
+      assert.equal(ask.work, null, '事件也如实记 null，不编一个 id')
+      assert.equal(ask.queued, true)
+      // 账本里仍然只有开始那一条（不变量 ② 的另一半）。
+      assert.equal((await db.listOpenWorks(TEAM)).filter((work) => work.to === BOB).length, 1)
+    } finally {
+      db.close()
+    }
+  })
+})

@@ -24,7 +24,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 
-import { apply, inject, name, resolveDataRoot, resolveSelfPid } from '../index.js'
+import { __openLedgers, apply, inject, name, resolveDataRoot, resolveSelfPid } from '../index.js'
 import { __isAlive, acquire, isHeld, lockPath, release } from '../lib/state/lock.js'
 import { __addAgent, __addTask, emptyTeam, mutateTeam, readTeam, writeTeam } from '../lib/state/team.js'
 
@@ -837,6 +837,30 @@ test('卸载后再调 kickAgent：被调度器吞掉并留痕（Task 14 §8-4 / 
   await ctx.disposeAll()
   rt.scheduler.kickAgent(TEAM, ALICE)
   assert.equal(rt.scheduler.__stats().suppressed, 1)
+})
+
+test('★ A-3 rt.dispose()：宿主没调 disposer 时，账本句柄也放得掉（幂等、可再 await）', { timeout: TIMEOUT_MS }, async () => {
+  // 为什么要这条：`host.dispose()` 在真宿主上**不一定**跑 `ctx.effect` 的 disposer（探针实测：
+  // dispose 之后 `rt.db()` 仍返回账本，沙箱目录删不掉）。于是"卸载干净"必须有第二个出口。
+  // 这条钉住那个出口本身：它关账本、它幂等、它与 disposer 是**同一个**函数（不是第二套实现）。
+  const { ctx, rt, root } = await boot({ before: seedTeam })
+  // 前置：账本真的开着，而且台账里点得出它。
+  assert.notEqual(await rt.db(), null, '前置：装配之后账本是开着的')
+  assert.ok(__openLedgers().includes(root), '前置：台账里有这个数据根')
+
+  // 故意**不**调 ctx.disposeAll()：模拟宿主没跑到 disposer。
+  await rt.dispose()
+  assert.equal(await rt.db(), null, '★ rt.dispose() 之后 rt.db() 回 null（判别式，不是抛错）')
+  assert.equal(__openLedgers().includes(root), false, '★ rt.dispose() 之后台账里不再有它')
+
+  // 幂等：再来一次不抛、不改结论；而且它就是把 disposer 那个函数重新跑一遍的同一个闸。
+  await rt.dispose()
+  assert.equal(await rt.db(), null)
+  assert.equal(__openLedgers().includes(root), false)
+
+  // 收尾：宿主之后真的调了 disposer（重复卸载）也不许抛/不许重复关。
+  await ctx.disposeAll()
+  assert.equal(__openLedgers().includes(root), false)
 })
 
 // ---------------------------------------------------------------------------

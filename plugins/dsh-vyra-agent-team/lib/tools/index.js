@@ -205,6 +205,7 @@ export function installToolsFor(agentCtx, role, rt) {
   const tools = agentCtx.tools
   if (tools === null || typeof tools !== 'object' || typeof tools.register !== 'function') {
     // fail-closed：装不上就**别假装装上**（返回而不是静默成功）。
+    // 形状与成功分支**同键**（含 `denyApplied` / `denyResult`）：少一个键的下游会读到 `undefined`。
     return {
       role,
       installed: false,
@@ -212,6 +213,7 @@ export function installToolsFor(agentCtx, role, rt) {
       registered: [],
       skipped: [...wanted],
       deny: [],
+      denyApplied: [],
       denyResult: { denied: [], unrestrictable: [], unknown: [], failed: [], ok: false },
       guard: 'unavailable',
       warnings: ['agentCtx.tools.register 不存在：一个工具都没装上（会话的工具面是空的）'],
@@ -327,8 +329,7 @@ export function installToolsFor(agentCtx, role, rt) {
     }
   }
 
-  INSTALLED.set(agentCtx, { role, names: done, deny, denyApplied })
-  return {
+  const result = {
     role,
     installed: true,
     alreadyInstalled: previous !== undefined && registered.length === 0,
@@ -341,25 +342,74 @@ export function installToolsFor(agentCtx, role, rt) {
     guard,
     warnings,
   }
+  // 记下的那本账 = **报告本身**（`REPORT_KEYS` 加名字集合）。`installReport` 是它的只读投影，
+  // 所以诊断面不可能与报告分叉；`registered` / `skipped` / `warnings` 是"这一次调用"的事实，
+  // 不进这本账（第二次调用时它们会是空的，记进去反而误导）。
+  INSTALLED.set(agentCtx, { ...toolInstallationReport(result), names: done })
+  return result
 }
 
 /**
- * 只读诊断：这个 `agentCtx` 装过什么（没装过 → `null`）。
+ * 只读诊断报告的键：**落盘、诊断、`installToolsFor` 的返回**共用的那一组。
+ *
+ * | 键 | 含义 | 三处都有？ |
+ * |---|---|---|
+ * | `role` | 这次装的是哪个角色 | ✅ |
+ * | `deny` | 想遮的名字表 | ✅ |
+ * | `denyApplied` | 真的送去且没被证伪的 | ✅ |
+ * | `denyResult` | Task 9 的四个桶（`denied` / `unrestrictable` / `unknown` / `failed`）+ `ok` | ✅ |
+ * | `guard` | `installed` / `unavailable` / `failed` | ✅ |
+ * | `installed` / `registered` / `skipped` / `warnings` | **这一次调用**发生了什么 | 只有返回值 |
+ *
+ * 最后一行是**有意的**：它们是"这次调用"的事实，不是"这个会话最终是什么样"的事实，所以
+ * `runtimeSetup.tools` 与 `installReport` 都不带它们。
+ */
+const REPORT_KEYS = Object.freeze(['role', 'deny', 'denyApplied', 'denyResult', 'guard'])
+
+/**
+ * 报告里的**只读诊断面**：正好 {@link REPORT_KEYS} 那几个键，每个值只要不是标量就拷一层。
+ *
+ * ## 为什么需要它（Task 26 A-1）
+ *
+ * `runtimeSetup.tools` 是物化落进名册的那一格，面板与排查都读它。它早先是
+ * `materialize.js` 里**照着报告字段手抄**的一份，而那份手抄**没有任何东西保证与
+ * `installToolsFor` 的返回同形** —— 报告改了名字、或者多了一个桶，名册里那一格就开始说谎，
+ * 而且**没有任何用例会红**。
+ *
+ * 现在三个读者（`installToolsFor` 的返回、`runtimeSetup.tools`、{@link installReport}）都经过
+ * 这**一个**函数，`REPORT_KEYS` 是唯一的键表。
+ *
+ * ⚠️ `denyApplied` 是**面板**要的答案（审查 M-6："第二层到底有没有起作用"），所以
+ * 第二次装（幂等、没有"新注册"）时它**不能**报空 —— 早先它只在"这一次送了 deny"时才有值，
+ * 于是任何人重装一次，面板就会读成"什么都没遮住"。
+ * @returns {{ role: string, deny: string[], denyApplied: string[], denyResult: object, guard: string }}
+ */
+export function toolInstallationReport(report) {
+  const source = report !== null && typeof report === 'object' ? report : {}
+  return Object.fromEntries(REPORT_KEYS.map((key) => [key, snapshot(source[key])]))
+}
+
+/** 诊断面里每个键的**拷贝**：数组与对象各拷一层，标量原样（防止调用方改到 `INSTALLED` 里那份）。 */
+function snapshot(value) {
+  if (Array.isArray(value)) return [...value]
+  if (value !== null && typeof value === 'object') return { ...value }
+  return value
+}
+
+/**
+ * 只读诊断：这个 `agentCtx` 现在是什么工具面（没装过 → `null`）。
+ *
+ * `installToolsFor` 的返回值是**一次调用**的报告；会话建完之后（面板、排查、装配层）问的是
+ * "这个会话**最终**是什么样"，那要读模块记下的那本账（`WeakMap`）。两条出口都经过
+ * {@link toolInstallationReport}，`REPORT_KEYS` 是唯一的键表 —— 诊断面不是一条旁路。
+ *
  * @param {object} agentCtx
- * @returns {{ role: string, names: string[], deny: string[], denyApplied: string[] } | null}
+ * @returns {{ role: string, deny: string[], denyApplied: string[], denyResult: object, guard: string, names: string[] } | null}
+ *   多出的 `names` 是"装过哪些名字"（含第二次补装的那些）；键的顺序与 {@link REPORT_KEYS} 一致。
  */
 export function installReport(agentCtx) {
+  if (agentCtx === null || typeof agentCtx !== 'object') return null
   const record = INSTALLED.get(agentCtx)
   if (record === undefined) return null
-  return { role: record.role, names: [...record.names], deny: [...record.deny], denyApplied: [...(record.denyApplied ?? [])] }
-}
-
-/**
- * 只给测试/诊断：执行层守卫的**同步**判定（宿主签名 `(execution) => string | undefined`）。
- *
- * 暴露它的理由与 `__workHolds` 相同：测试必须能按**宿主真实签名**调用它，而不是按本模块
- * 以前假设的 `(def, args, exec)`。生产代码只经 `tools.guard(makeGuard(rt))` 使用。
- */
-export function __guardFor(rt) {
-  return makeGuard(rt)
+  return { ...toolInstallationReport(record), names: [...record.names] }
 }

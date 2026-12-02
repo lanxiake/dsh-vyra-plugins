@@ -488,8 +488,21 @@ export function apply(ctx, config = {}) {
     () => undefined,
     () => undefined,
   )
+  /**
+   * ★ Task 26 A-3：**进程级**的开账本台账（每次 `apply` 各一个，见 {@link trackOpenLedger}）。
+   *
+   * 宿主把本插件的 ctx 全部 dispose 之后，`ctx.effect` 的 disposer **不一定跑**（探针实测：
+   * `host.dispose()` 之后 `rt.db()` 仍是那个账本）。`node:sqlite` 的 `DatabaseSync` 在 Windows
+   * 上让目录删不掉，于是任何"挂过插件再销毁宿主"的进程（`test/e2e-p0.mjs` 就是）都会在
+   * `%TEMP%` 留下一份**还开着的**账本。
+   *
+   * 所以关账本不能只有一条路：disposer 一条（正常卸载）、`exit` 一条（进程退出前）。
+   * 两条读同一本台账，谁先到谁关，关过的从台账里摘掉 —— 幂等。
+   */
+  const ledgerBook = trackOpenLedger()
   ledgerPromise.then((db) => {
     ledger = db
+    if (db !== null) ledgerBook.add(root, db)
   }, () => undefined)
 
   /**
@@ -529,13 +542,8 @@ export function apply(ctx, config = {}) {
     }
     await ledgerSettled
     ledgerClosed = true
-    if (ledger !== null && typeof ledger.close === 'function') {
-      try {
-        ledger.close()
-      } catch {
-        // 关不上不影响退出。
-      }
-    }
+    // 关的是台账里那一份（`close` 幂等）：进程退出钩子可能已经先关掉了它。
+    ledgerBook.close(root)
   }
 
   /**
@@ -890,35 +898,125 @@ export function apply(ctx, config = {}) {
     }, retryMs)
     if (timer !== null && typeof timer.unref === 'function') timer.unref()
 
-    return () => {
-      // ── 卸载顺序（Task 14 §8-4：**先 dispose、再解绑**）──
-      // `disposed = true` 之后：新到的边在 `onAgentStatus` 入口就返回；已经在链上的边会在
-      // 下一个检查点 `stopped()` 里停下并留一行 info。然后才 `scheduler.dispose()`，最后解绑。
-      // 这样 `__stats().suppressed` 仍然是"解绑后**又**到达"的计数 —— 解绑干净就是 0（T-14），
-      // 而在途的边走的是 `suppressedInFlight` 那本账（I-3），两者不混。
-      disposed = true
-      if (timer !== null && typeof timer.clear === 'function') timer.clear()
-      else if (timer !== null) clearInterval(timer)
-      timer = null
-      // ① 先 dispose 调度器（Task 14 §8-4 的顺序）。
-      if (scheduler !== null) {
-        try {
-          scheduler.dispose()
-        } catch (error) {
-          warn(`scheduler.dispose 抛错：${String(error?.message ?? error)}`)
-        }
-      }
-      // ② 再解绑监听。
-      offStatus()
-      offStatus = () => undefined
-      // ③ 账本：有界等待在途边跑完（最多 `UNLOAD_GRACE_MS`），再等 `openDb` 落定，最后关。
-      //    **不** dispose 任何会话（规格 §4.5）：会话的生命周期归宿主。
-      return closeLedgerAfterInFlight()
-        .catch((error) => warn(`卸载时关闭账本失败（忽略）：${String(error?.message ?? error)}`))
-    }
+    // 卸载本体是 `releaseHostEntry`（与 `rt.dispose()` 同一个函数，Task 26 A-3）。
+    return releaseHostEntry
   }, 'agent-team: host entry')
 
+  /**
+   * 卸载钩子的**本体**：解绑监听、dispose 调度器、关账本，**不** dispose 任何会话。
+   *
+   * ★ Task 26 A-3：把它从 `ctx.effect` 的回调里提出来，是为了给 `rt.dispose()` 一个**同一个**
+   * 函数（不是第二套卸载实现 —— 两套卸载顺序迟早会分叉）。
+   *
+   * 为什么需要 `rt.dispose()`：真宿主上 `host.dispose()` **不一定会**跑 `ctx.effect` 的
+   * disposer（`test/probes/_tooling/t26-*` 实测：dispose 之后 `rt.db()` 仍回那个账本，
+   * `work.sqlite` 还开在进程里，`%TEMP` 的沙箱删不掉）。宿主的行为不由本插件决定，所以
+   * "我现在就要卸载干净"必须有一个**我们自己**能调的出口。幂等：重复调用只做一次。
+   *
+   * @returns {Promise<void>}
+   */
+  function releaseHostEntry() {
+    if (disposed) return Promise.resolve()
+    // ── 卸载顺序（Task 14 §8-4：**先 dispose、再解绑**）──
+    // `disposed = true` 之后：新到的边在 `onAgentStatus` 入口就返回；已经在链上的边会在
+    // 下一个检查点 `stopped()` 里停下并留一行 info。然后才 `scheduler.dispose()`，最后解绑。
+    // 这样 `__stats().suppressed` 仍然是"解绑后**又**到达"的计数 —— 解绑干净就是 0（T-14），
+    // 而在途的边走的是 `suppressedInFlight` 那本账（I-3），两者不混。
+    disposed = true
+    if (timer !== null && typeof timer.clear === 'function') timer.clear()
+    else if (timer !== null) clearInterval(timer)
+    timer = null
+    // ① 先 dispose 调度器（Task 14 §8-4 的顺序）。
+    if (scheduler !== null) {
+      try {
+        scheduler.dispose()
+      } catch (error) {
+        warn(`scheduler.dispose 抛错：${String(error?.message ?? error)}`)
+      }
+    }
+    // ② 再解绑监听。
+    offStatus()
+    offStatus = () => undefined
+    // ③ 账本：有界等待在途边跑完（最多 `UNLOAD_GRACE_MS`），再等 `openDb` 落定，最后关。
+    //    **不** dispose 任何会话（规格 §4.5）：会话的生命周期归宿主。
+    return closeLedgerAfterInFlight()
+      .catch((error) => warn(`卸载时关闭账本失败（忽略）：${String(error?.message ?? error)}`))
+  }
+
+  /**
+   * 主动卸载（幂等，与 `ctx.effect` 的 disposer 是**同一个**函数）。
+   *
+   * 正常卸载由宿主调 disposer；宿主**没**调到的时候，装配层 / 测试 / 运维脚本可以调这个，
+   * 效果完全一样。返回 Promise：`await` 它就能确保"账本已经关了"。
+   *
+   * 另有一条与宿主**完全无关**的兜底：`process.on('exit')` 关掉所有还开着的账本
+   * （{@link trackOpenLedger}）。
+   *
+   * @returns {Promise<void>}
+   */
+  rt.dispose = () => releaseHostEntry()
+
   return rt
+}
+
+
+/**
+ * ★ Task 26 A-3：**整进程共用**的开账本台账与其 `exit` 钩子。
+ *
+ * 每个 `apply` 一个 `trackOpenLedger()` 句柄（`add` / `close`），但台账与钩子是**一份**：
+ * 一次装配一个 `exit` 监听会把退出时的关闭动作重复 N 次（`close` 幂等，所以只是浪费，但
+ * 没有必要）。
+ */
+const OPEN_LEDGERS = new Map()
+let ledgerExitHookInstalled = false
+
+/** 关掉一个数据根上还开着的账本（幂等：关过就摘掉，再调回 `false`）。 */
+function closeTrackedLedger(root) {
+  const db = OPEN_LEDGERS.get(root)
+  if (db === undefined) return false
+  OPEN_LEDGERS.delete(root)
+  try {
+    if (typeof db.close === 'function') db.close()
+  } catch {
+    // 关不上不影响退出；下一次 `openDb` 会重新开。
+  }
+  return true
+}
+
+/**
+ * `apply` 用的那本台账。
+ *
+ * 为什么不能只靠 disposer：真宿主上 `host.dispose()` 不一定跑 `ctx.effect` 的回调（探针实测），
+ * 而一个还开着的 `DatabaseSync` 在 Windows 上让它的目录删不掉。`exit` 钩子里 `close()` 是
+ * **同步**的，能跑完 —— 这条路径与宿主是否调了 disposer 无关。
+ */
+function trackOpenLedger() {
+  if (!ledgerExitHookInstalled) {
+    ledgerExitHookInstalled = true
+    process.on('exit', () => {
+      for (const root of [...OPEN_LEDGERS.keys()]) closeTrackedLedger(root)
+    })
+  }
+  return {
+    add(root, db) {
+      if (db !== null && typeof db === 'object') OPEN_LEDGERS.set(root, db)
+    },
+    close(root) {
+      return closeTrackedLedger(root)
+    },
+    size: () => OPEN_LEDGERS.size,
+  }
+}
+
+/**
+ * 当前还开着的账本数据根（**_只读诊断_**，与 `scheduler.__stats()` 同一个性质）。
+ *
+ * 用例用它断言"插件卸载之后关干净了"—— 没有这条出口，"关没关"就只能靠删目录成功与否
+ * **间接**猜。业务代码**不要**用它做分支。
+ * @returns {string[]}
+ */
+export function __openLedgers() {
+  return [...OPEN_LEDGERS.keys()]
 }
 
 /**
