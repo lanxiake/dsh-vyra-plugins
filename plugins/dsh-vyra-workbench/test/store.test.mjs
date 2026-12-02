@@ -162,6 +162,49 @@ test('an unknown member source is refused with the allowed values', () => {
   assert.deepEqual(notText.errors, ['members[0].source: unknown source 7 (template | user | agent | import)'])
 })
 
+// A4: every editor value the market page can write must be one the service
+// accepts — and the page's values are read out of its bundle, not copied here, so
+// a new spelling added to the page without the service fails this test.
+{
+  const marketClient = readFileSync(new URL('../../vyra-plugin-market/client.js', import.meta.url), 'utf8')
+  const marketEditors = [...new Set([...marketClient.matchAll(/lastEdit:\s*\{\s*by:\s*'([^']+)'/gu)].map((match) => match[1]))]
+  const written = marketEditors
+  test('every lastEdit.by the market page writes validates and is stored as written', () => {
+    assert.ok(written.length > 0, 'the page writes at least one editor')
+    for (const by of written) {
+      const document = { ...wb, dirty: true, lastEdit: { by, at: '2026-12-01T00:00:00.000Z' } }
+      const checked = validateUserWorkbench(document)
+      assert.equal(checked.ok, true, `lastEdit.by ${by}: ${(checked.errors ?? []).join('; ')}`)
+      assert.equal(checked.value.lastEdit.by, by, `lastEdit.by ${by} is stored as written`)
+    }
+  })
+  test('the retired "template" spelling is accepted and folded onto template-sync', () => {
+    const checked = validateUserWorkbench({ ...wb, lastEdit: { by: 'template' } })
+    assert.equal(checked.ok, true, (checked.errors ?? []).join('; '))
+    assert.equal(checked.value.lastEdit.by, 'template-sync', 'an old market build writes a document the store can still read')
+  })
+  test('an unknown editor is still refused', () => {
+    const checked = validateUserWorkbench({ ...wb, lastEdit: { by: 'robot' } })
+    assert.equal(checked.ok, false)
+    assert.deepEqual(checked.errors, ['lastEdit.by: unknown editor "robot" (user | agent | template-sync | template)'])
+  })
+  test('undo restores a document the store can write again', () => {
+    // The snapshot undo restores is the *previous* document; if a write leaves one
+    // behind this version cannot read, the undo after it refuses. This walks the
+    // whole round trip the market performs: template install, page edit, undo.
+    const storeRoot = mkdtempSync(join(tmpdir(), 'wb-a4-'))
+    const local = createStore({ root: storeRoot })
+    const installed = local.write({ ...wb, dirty: false, lastEdit: { by: 'template-sync', at: '2026-12-01T00:00:00.000Z' } })
+    assert.equal(installed.ok, true)
+    const edited = local.write({ ...local.read(wb.id), title: { zh: '改过' }, dirty: true, lastEdit: { by: 'user', at: '2026-12-01T01:00:00.000Z' } })
+    assert.equal(edited.ok, true, (edited.errors ?? []).join('; '))
+    const undone = local.undo(wb.id)
+    assert.equal(undone.ok, true, (undone.errors ?? []).join('; '))
+    assert.equal(local.read(wb.id).title.zh, wb.title.zh)
+    assert.equal(local.write(local.read(wb.id)).ok, true, 'the restored document is writable again')
+  })
+}
+
 test('an imported document drops unknown keys and reports credentials', () => {
   const result = validateUserWorkbench({
     schema: 'vyra.workbench/1', id: 'w2', title: { zh: 'x' }, members: [{ name: 'a' }],

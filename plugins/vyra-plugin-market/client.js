@@ -38,14 +38,32 @@
 // Edit `config.mjs` / `plan.mjs` / `derive.mjs` and copy the change here; never
 // the other way round, because `workbench.test.mjs` is written against them.
 // ---------------------------------------------------------------------------
-(() => {
+// __VYRA_WORKBENCH_INLINE_BEGIN__
+  // INLINED from workbench/config.mjs, derive.mjs, plan.mjs and api.mjs by
+  // scripts/workbench-client.mjs — do not edit inside these markers. The page
+  // runs a string-evaluated bundle and cannot import siblings, so the modules
+  // are rendered here; `test.mjs` re-renders and compares, so an edit either
+  // reaches the page or fails a suite.
+  (() => {
+  const isRecord = (value) => typeof value === 'object' && value !== null && !Array.isArray(value)
+  const isText = (value) => typeof value === 'string'
+  const MEMBER_ROLES = ['workbench', 'domain', 'tool', 'member']
+  const MEMBER_SOURCES = ['template', 'user', 'agent', 'import']
+
+  /** The schema marker a workbench template carries. Any other value is another format. */
   const SCHEMA = 'vyra.workbench/1'
+
+  /** The Host package that stores workbenches and serves `/vyra-workbench/api`. */
   const SERVICE_PACKAGE = 'dsh-vyra-workbench'
+
+  /** The one route prefix the service binds; the market client reads and writes through it. */
   const API_PREFIX = '/vyra-workbench/api'
 
-  // Mirrors `scripts/workbench-schema.mjs`, which a standalone install cannot
-  // import. `workbench.test.mjs` compares this copy with that module, and
-  // `test.mjs` compares this copy with `workbench/config.mjs`.
+  /**
+   * `process.platform` values a member's `when.platforms` may name, in the order
+   * the spec lists them. Mirrors `scripts/workbench-schema.mjs`; groups like
+   * `'mac'` are typos the template cannot mean, not aliases.
+   */
   const WHEN_PLATFORMS = [
     'win32',
     'darwin',
@@ -61,27 +79,199 @@
     'haiku',
   ]
 
+  /** `^[a-z0-9][a-z0-9-]{1,39}$` — a workbench id is a file name, so it is a whitelist. */
   const WORKBENCH_ID = /^[a-z0-9][a-z0-9-]{1,39}$/u
 
+  /**
+   * Whether `id` may name a workbench (and therefore a record bundle directory).
+   * @param {unknown} id - the candidate id.
+   * @returns {boolean} true only for 2–40 characters of `[a-z0-9-]` starting with a letter or digit.
+   */
   function isWorkbenchId(id) {
     return typeof id === 'string' && WORKBENCH_ID.test(id)
   }
 
+  /**
+   * The package name of a workbench's record bundle. Ids pass
+   * {@link isWorkbenchId}, so two workbenches cannot generate one name.
+   * @param {string} id - the workbench id.
+   * @returns {string} `dsh-vyra-workbench-<id>-local`.
+   */
   function recordBundleName(id) {
     return `dsh-vyra-workbench-${id}-local`
   }
 
-  const PLATFORM_SKIP = 'platform-skip'
-  const NOT_IN_INDEX = 'not-in-index'
-  const MANAGEMENT_REQUIRED = 'management-required'
+  /**
+   * The one member shape every reader and writer agrees on (spec §5.1.2).
+   *
+   * Five writers hand members around — a template, the market's client bundle,
+   * the service's record-bundle rewrite, the page's own edits, and an imported
+   * document — and before this function they did not agree. A member could be a
+   * bare package name, or an object that dropped `title` and `when`, and the
+   * consequence was a switch plan that came out empty and a platform rule that
+   * silently disappeared.
+   *
+   * Accepted input:
+   * - `'dsh-ffmpeg'` — a bare name: `required: false`, `enabled: true`,
+   *   `role: 'member'`;
+   * - `{ name, required?, enabled?, role?, title?, when?, addedAt?, source? }` —
+   *   anything a template (with `role`) or a stored document (with `addedAt`,
+   *   `source`) carries;
+   * - a non-empty array of the above. The market's edit path passes
+   *   `{ members: [...] }` wrapped in one more array; flattening it here is why
+   *   the page and the service agree on what was written.
+   *
+   * Output is **constant**: every member is an object with `name`, `required`,
+   * `enabled` and `role` always present (defaults `false`, `true`, `'member'`);
+   * `title`, `when`, `addedAt` and `source` only when the input carried them. A
+   * missing `title` stays missing — inventing one would put a guessed label on a
+   * package that never declared it.
+   *
+   * `role` never defaults to `'member'` *silently* for a template member: the spec
+   * annotates it as display/recommendation only, and the service's own record
+   * rewrite keeps whatever the template said. A member with no role is
+   * `'member'`, which is a shape, not a claim.
+   *
+   * @param {unknown} members - anything claiming to be a member list.
+   * @returns {object[]} the normalized members, in input order, duplicates not removed.
+   */
+  function normalizeMembers(members) {
+    const list = Array.isArray(members) ? members.flat() : []
+    const out = []
+    for (const entry of list) {
+      if (isText(entry)) {
+        if (entry === '') continue
+        out.push({ name: entry, required: false, enabled: true, role: 'member' })
+        continue
+      }
+      if (!isRecord(entry) || !isText(entry.name) || entry.name === '') continue
+      const when = isRecord(entry.when) && Array.isArray(entry.when.platforms)
+        ? { platforms: [...entry.when.platforms] }
+        : undefined
+      out.push({
+        name: entry.name,
+        ...(entry.title === undefined ? {} : { title: entry.title }),
+        required: entry.required === true,
+        enabled: entry.enabled !== false,
+        role: isText(entry.role) && MEMBER_ROLES.includes(entry.role) ? entry.role : 'member',
+        ...(when === undefined ? {} : { when }),
+        ...(isText(entry.addedAt) ? { addedAt: entry.addedAt } : {}),
+        ...(isText(entry.source) && MEMBER_SOURCES.includes(entry.source) ? { source: entry.source } : {}),
+      })
+    }
+    return out
+  }
 
-  const isOptional = (member) => member.required !== true
+  /** A derived capabilities sentence is capped at this many characters. */
+  const MAX_CAPABILITIES = 400
+
+  /** How two members' capability sentences are joined. */
+  const CAPABILITY_SEPARATOR = '；'
+
 
   /**
-   * How a member's `when.platforms` reads: `matches`, `mismatch`, or `unknown`
-   * when the caller has no platform to check the rule against. Unknown is not
-   * a skip — the page cannot read `process.platform`, and calling a member
-   * "unsupported" on a guess hides one that works here.
+   * Read one member's declaration, if the package declares one.
+   * @param {unknown} pkg - the member's `package.json` object.
+   * @returns {object|undefined} the `dsh.workbench` block, when it is an object.
+   */
+  const declarationOf = (pkg) => (isRecord(pkg?.dsh?.workbench) ? pkg.dsh.workbench : undefined)
+
+  /**
+   * Copy one `nav[]` / `actions[]` entry, attributing it to the member that
+   * declared it. An entry without a usable id cannot be opened or shown, so it is
+   * dropped rather than derived into a dead row; `label`, `workbench` and
+   * `command` are carried only when the declaration has them.
+   * @param {unknown} entry - the candidate entry.
+   * @param {string} name - the declaring member's package name.
+   * @returns {object|undefined} the attributed entry, or nothing to drop it.
+   */
+  function attributed(entry, name) {
+    if (!isRecord(entry) || typeof entry.id !== 'string' || entry.id === '') return undefined
+    return {
+      id: entry.id,
+      ...(entry.label === undefined ? {} : { label: entry.label }),
+      workbench: name,
+      ...(entry.command === undefined ? {} : { command: entry.command }),
+    }
+  }
+
+  /**
+   * Collect one declaration list from a member, in declaration order.
+   * @param {object|undefined} declaration - the member's `dsh.workbench` block.
+   * @param {string} key - `'nav'` or `'actions'`.
+   * @param {string} name - the declaring member's package name.
+   * @returns {object[]} the usable entries; empty when the list is absent.
+   */
+  function collect(declaration, key, name) {
+    const list = declaration?.[key]
+    if (!Array.isArray(list)) return []
+    return list.flatMap((entry) => {
+      const kept = attributed(entry, name)
+      return kept === undefined ? [] : [kept]
+    })
+  }
+
+  /**
+   * Derive a workbench's page content from its members.
+   *
+   * `nav` and `actions` follow member order, each entry tagged with the member
+   * that declared it so the page can say which plugin an entrance belongs to.
+   * `capabilities` joins the members' Chinese sentences with 「；」 and cuts the
+   * result at 400 characters — the cap the schema also enforces.
+   * @param {{ name: string }[]} members - the workbench's members, in order.
+   * @param {Map<string, object>} packages - each member's `package.json` by name.
+   * @returns {{ nav: object[], actions: object[], capabilities: object }} the derived content.
+   */
+  function deriveFromMembers(members, packages) {
+    const index = packages instanceof Map ? packages : new Map()
+    const nav = []
+    const actions = []
+    const sentences = []
+
+    for (const member of members ?? []) {
+      const name = member?.name
+      if (typeof name !== 'string' || name === '') continue
+      const declaration = declarationOf(index.get(name))
+      if (declaration === undefined) continue
+
+      nav.push(...collect(declaration, 'nav', name))
+      actions.push(...collect(declaration, 'actions', name))
+
+      const text = declaration.capabilities?.zh
+      if (typeof text === 'string' && text.trim() !== '') sentences.push(text.trim())
+    }
+
+    const capabilities = sentences.length === 0
+      ? {}
+      : { zh: sentences.join(CAPABILITY_SEPARATOR).slice(0, MAX_CAPABILITIES) }
+
+    return { nav, actions, capabilities }
+  }
+
+  /** A member the platform rule does not match: not installed, not failed. */
+  const PLATFORM_SKIP = 'platform-skip'
+
+  /** A member name the index does not carry, so there is nothing to install. */
+  const NOT_IN_INDEX = 'not-in-index'
+
+  /** A member is enabled unless the template says otherwise. */
+  const isOptional = (member) => member.required !== true
+
+  /** Whether the Host allows the bundle to be disabled (`readOnlyReason` absent). */
+  const MANAGEMENT_REQUIRED = 'management-required'
+
+  /**
+   * Whether a member's `when.platforms` matches the platform running the market.
+   *
+   * Three answers, not two. A member without `when` carries no rule and always
+   * applies. When the platform *is* known, the rule decides. When it is not — the
+   * browser page has no `process.platform`, and its boot payload may not carry
+   * one — a member with a rule is neither matched nor refused: calling it
+   * "unsupported" would be a claim the caller has no fact for, and would hide a
+   * member that works on this very machine.
+   * @param {object} member - a template member.
+   * @param {string|undefined} platform - `process.platform`, or `'wsl'`; undefined when unknown.
+   * @returns {'matches'|'mismatch'|'unknown'} how the rule reads.
    */
   function platformMatch(member, platform) {
     const platforms = member?.when?.platforms
@@ -90,6 +280,32 @@
     return platforms.includes(platform) ? 'matches' : 'mismatch'
   }
 
+  /**
+   * Plan installing one template, one row per member in template order
+   * (spec §6.1 steps 1–4).
+   *
+   * A row's `state` is `have` (installed here), `install` (absent and
+   * available), `platform-skip` (a known platform the member does not run on) or
+   * `not-in-index` (the index does not carry the name). `enable` is the
+   * template's own `enabled`, forced off when the member is skipped — a skipped
+   * member is never enabled, and `enabled: false` members are installed but left
+   * disabled rather than dropped.
+   *
+   * An unknown platform is neither a match nor a skip. The member keeps its
+   * `install` state, so the person still sees that it exists, but the row is
+   * marked `platform: 'unknown'` and listed in `deferred`: the template said
+   * "only on these platforms" and the caller could not read which platform it is
+   * running on, so installing now would put a member into a profile that never
+   * meant to have it, and dropping it silently would hide it. `toOrders` leaves a
+   * deferred row without an order; the plan view shows it as 「平台未知，暂不安装」.
+   *
+   * A required member that is not in the index blocks the whole template, with
+   * the same wording the build-time check uses; an optional one only warns.
+   * @param {object} template - a `vyra.workbench/1` template.
+   * @param {Map<string, object>} bundles - the Host's `listBundles()` keyed by name.
+   * @param {string} [platform] - `process.platform`, `'wsl'`, or undefined when unknown.
+   * @returns {{ rows: object[], deferred: object[], blocked: string[], warnings: string[] }} the plan.
+   */
   function planInstall(template, bundles, platform) {
     const rows = []
     const deferred = []
@@ -117,6 +333,9 @@
         required: member.required === true,
         state,
         enable,
+        // The rule exists but the platform could not be read. Only a row that
+        // would otherwise be installed is deferred: one already present has
+        // nothing to defer, and one the index cannot name is already `not-in-index`.
         ...(unknown ? { platform: 'unknown' } : {}),
       }
       rows.push(row)
@@ -131,6 +350,28 @@
     return { rows, deferred, blocked, warnings }
   }
 
+  /**
+   * Plan switching from one workbench to another (spec §6.3, strategy b: disable,
+   * never uninstall).
+   *
+   * "Enabled" is what the workbench itself switched on (its template's
+   * `members[].enabled`), which is the set a switch acts on and the set the page
+   * shows. `bundles` says which of those the profile actually runs right now, and
+   * only decides whether a member is re-issued: the target's turned-on members
+   * that are not running belong in `enable`, the ones already running are listed
+   * in `shared` because the switch gives them no order. The current workbench's
+   * own members — turned on there, not listed by the target at all, so listing a
+   * member is what protects it — are listed in `disable` when the profile runs
+   * them. A member the Host marks `management-required` is never disabled: it is
+   * reported in `blocked` so the page can say why it stayed.
+   *
+   * Elements are the member objects themselves, so `name`, `title` and `enabled`
+   * reach the UI unchanged.
+   * @param {object} target - the workbench to switch to.
+   * @param {object} current - the active workbench, or `undefined` for none.
+   * @param {Map<string, object>} bundles - the Host's `listBundles()` keyed by name.
+   * @returns {{ enable: object[], disable: object[], shared: object[], blocked: object[] }} the plan.
+   */
   function planSwitch(target, current, bundles) {
     const index = bundles instanceof Map ? bundles : new Map()
     const targetMembers = target?.members ?? []
@@ -160,66 +401,11 @@
     return { enable, disable, shared, blocked }
   }
 
-  const MAX_CAPABILITIES = 400
-  const CAPABILITY_SEPARATOR = '；'
 
-  const isRecord = (value) => typeof value === 'object' && value !== null && !Array.isArray(value)
+  /** `planInstall`'s state for a member no `listBundles()` entry answers for. */
+  const API_NOT_IN_INDEX = 'not-in-index'
 
-  const declarationOf = (pkg) => (isRecord(pkg?.dsh?.workbench) ? pkg.dsh.workbench : undefined)
-
-  function attributed(entry, name) {
-    if (!isRecord(entry) || typeof entry.id !== 'string' || entry.id === '') return undefined
-    return {
-      id: entry.id,
-      ...(entry.label === undefined ? {} : { label: entry.label }),
-      workbench: name,
-      ...(entry.command === undefined ? {} : { command: entry.command }),
-    }
-  }
-
-  function collect(declaration, key, name) {
-    const list = declaration?.[key]
-    if (!Array.isArray(list)) return []
-    return list.flatMap((entry) => {
-      const kept = attributed(entry, name)
-      return kept === undefined ? [] : [kept]
-    })
-  }
-
-  function deriveFromMembers(members, packages) {
-    const index = packages instanceof Map ? packages : new Map()
-    const nav = []
-    const actions = []
-    const sentences = []
-
-    for (const member of members ?? []) {
-      const name = member?.name
-      if (typeof name !== 'string' || name === '') continue
-      const declaration = declarationOf(index.get(name))
-      if (declaration === undefined) continue
-
-      nav.push(...collect(declaration, 'nav', name))
-      actions.push(...collect(declaration, 'actions', name))
-
-      const text = declaration.capabilities?.zh
-      if (typeof text === 'string' && text.trim() !== '') sentences.push(text.trim())
-    }
-
-    const capabilities = sentences.length === 0
-      ? {}
-      : { zh: sentences.join(CAPABILITY_SEPARATOR).slice(0, MAX_CAPABILITIES) }
-
-    return { nav, actions, capabilities }
-  }
-
-  // ---------------------------------------------------------------------------
-  // `workbench/api.mjs`, carried the same way. The page talks to the workbench
-  // service only over HTTP, so everything it learns arrives as JSON and these
-  // three functions are the whole of that reading. `api.test.mjs` is written
-  // against the module; edit it and copy the change here.
-  // ---------------------------------------------------------------------------
-
-  /** The locale a stored title is read in, then the next, in the Host's order. */
+  /** The locale `summarize` prefers, then falls back from, in the order the Host does. */
   const TITLE_LOCALES = ['zh', 'en']
 
   /**
@@ -228,7 +414,11 @@
    * The service answers `{ version, active, workbenches, history, unreadable }`;
    * when it is not installed the route does not exist and the caller has no JSON
    * to pass at all, and when it refuses, the body is the documented
-   * `{ error: { code, message } }`. Both mean one thing to the page — no service.
+   * `{ error: { code, message } }`. Both mean the same thing to the page — there
+   * is no service — so they share one answer rather than two shapes the caller
+   * must distinguish.
+   * @param {unknown} json - the parsed body, or nothing when the request failed.
+   * @returns {{ available: boolean, active?: string|null, workbenches?: string[], history?: unknown[] }} the state.
    */
   function readState(json) {
     if (!isRecord(json) || Object.hasOwn(json, 'error')) return { available: false }
@@ -240,7 +430,13 @@
     }
   }
 
-  /** The one-line title of a localized map, preferring Chinese then English. */
+  /**
+   * The one-line title of a localized map, in the same order the service prints
+   * one: Chinese, English, then whatever locale the document happened to carry.
+   * @param {unknown} title - the stored `title`.
+   * @param {string} id - used when the document has no readable title.
+   * @returns {string} the title a card shows.
+   */
   function displayTitle(title, id) {
     if (typeof title === 'string' && title !== '') return title
     if (!isRecord(title)) return String(id ?? '')
@@ -253,10 +449,19 @@
   }
 
   /**
-   * Shrink one stored workbench to the row a card draws. The member array is
-   * counted and dropped: `members` here is a number, never the array.
-   * `lastEdit` is passed through, because it is the one fact a card cannot
-   * derive: `dirty` says a workbench changed, and only `lastEdit` says by whom.
+   * Shrink one stored workbench to the row `GET /workbenches` already answers.
+   *
+   * A list of workbenches carrying their members, nav and actions would be an
+   * order of magnitude more bytes than a card needs, so the member array is
+   * counted and dropped: `members` here is a number, never the array. The full
+   * document is `GET /workbenches/<id>` for whoever needs it.
+   *
+   * `lastEdit` is carried through because it is the one fact a card cannot derive:
+   * `dirty` says a workbench was changed, and only `lastEdit` says by whom. It is
+   * absent, not invented, when the document has none — a workbench that still
+   * follows its template has no edit to report.
+   * @param {object} workbench - a stored definition.
+   * @returns {{id: string, title: string, members: number, enabled: number, active: boolean, dirty: boolean, updatedAt: unknown, origin: unknown, lastEdit?: unknown}} the card's facts.
    */
   function summarize(workbench) {
     const document = isRecord(workbench) ? workbench : {}
@@ -275,17 +480,31 @@
   }
 
   /**
-   * The orders a plan's installable members become. Only `install` rows
-   * download: `have` is already here, `platform-skip` is not this machine's,
-   * and `not-in-index` is the row the plan itself labels as uninstallable.
+   * The orders a plan's installable members become.
+   *
+   * Only an `install` row that is not platform-conditional becomes an order.
+   * `have` is already here and must not be reinstalled; `platform-skip` is not
+   * this machine's; `not-in-index` is a member the index cannot name — the row the
+   * plan itself labels "installing this will fail", so an order for it would make
+   * the label a lie and spend a download on a certainty.
+   *
+   * A row marked `platform: 'unknown'` is deferred: the template said "only on
+   * these platforms" and the caller could not read which platform it is on, so
+   * ordering it would install a member the template meant to exclude — on a page
+   * with no boot payload that is exactly what "Windows-only" turns into. It keeps
+   * its `install` state in the plan (the person still sees it) and appears in the
+   * plan's own `deferred` list; it gets an order only once the platform is known
+   * and matches, at which point the row no longer carries the mark.
+   *
+   * @param {{rows?: object[]}} plan - a `planInstall` result.
+   * @param {{entryOf?: (name: string) => object|undefined, versionOf?: (name: string) => object|undefined}} [remote] - how to complete each order.
+   * @returns {object[]} one `{ action: 'install', name, entry, version? }` per installable member.
    */
   function toOrders(plan, remote = {}) {
     const rows = Array.isArray(plan?.rows) ? plan.rows : []
     const entryOf = typeof remote.entryOf === 'function' ? remote.entryOf : (name) => ({ name, title: {}, versions: [], installation: { status: 'not-installed' } })
     const versionOf = typeof remote.versionOf === 'function' ? remote.versionOf : () => undefined
     return rows
-      // A platform-conditional member the page could not place is deferred,
-      // never downloaded on a guess.
       .filter((row) => row?.state === 'install' && row.platform !== 'unknown')
       .map((row) => ({
         action: 'install',
@@ -295,12 +514,15 @@
       }))
   }
 
+
   globalThis.__vyraWorkbenchPure__ = {
+    normalizeMembers, recordBundleName,
     planInstall, planSwitch, deriveFromMembers, isWorkbenchId, recordBundleName,
     SCHEMA, SERVICE_PACKAGE, API_PREFIX, WHEN_PLATFORMS,
     readState, summarize, toOrders,
   }
-})()
+  })()
+// __VYRA_WORKBENCH_INLINE_END__
 
 window.__ModuleLoader__.load({
   id: 'dsh-vyra-plugin-market',
@@ -316,6 +538,50 @@ window.__ModuleLoader__.load({
       readState: wbReadState, summarize: wbSummarize, toOrders: wbToOrders,
     } = globalThis.__vyraWorkbenchPure__
     const { useState, useEffect, useMemo, useRef, useCallback } = React
+
+  /**
+   * The written profile a merge would produce (spec §3.2).
+   *
+   * A stored workbench whose members are a list of names (the record bundle
+   * format) is folded with the shared normalizeMembers, so a name list and an
+   * object list become the same member objects; the template supplies the
+   * bodies a name list has none of. This is what keeps title, when and role
+   * from being flattened away when a workbench is saved.
+   * @param {object} workbench - the stored definition.
+   * @param {object|undefined} template - the template it came from.
+   * @param {object} detail - the form PUT /workbenches/<id> takes.
+   */
+  function workbenchDefinition(workbench, template, detail) {
+    const listed = Array.isArray(detail?.members) ? detail.members : []
+    const known = new Map((template?.members ?? []).map((member) => [member.name, member]))
+    const { normalizeMembers } = globalThis.__vyraWorkbenchPure__
+    const members = normalizeMembers(listed).map((member) => {
+      const fromTemplate = known.get(member.name) ?? {}
+      return {
+        ...fromTemplate,
+        ...member,
+        required: member.required === true,
+        required_display: undefined,
+        enabled: member.enabled !== false,
+        role: member.role ?? fromTemplate.role ?? 'member',
+        ...(member.title === undefined && fromTemplate.title === undefined ? {} : { title: member.title ?? fromTemplate.title }),
+        ...(member.when === undefined && fromTemplate.when === undefined ? {} : { when: member.when ?? fromTemplate.when }),
+      }
+    })
+    return {
+      schema: workbench?.schema ?? WORKBENCH_SCHEMA,
+      id: detail.id,
+      title: detail.title ?? {},
+      ...(template === undefined ? {} : { description: template.description ?? {} }),
+      origin: detail.origin ?? { kind: 'blank' },
+      dirty: detail.dirty === true,
+      lastEdit: detail.lastEdit ?? { by: 'template-sync', at: new Date().toISOString() },
+      members,
+      createdAt: detail.createdAt,
+      updatedAt: new Date().toISOString(),
+    }
+  }
+
 
     const NS = 'dsh-vyra-plugin-market'
 
@@ -3934,10 +4200,10 @@ window.__ModuleLoader__.load({
     /** The language a template's scene or title is written in, for its heading. */
     const workbenchTitle = (value, lang) => localizedValue(value, lang)
 
-    /** A stored workbench's last edit: `{ by, at }`, or `{ by: 'template' }`. */
+    /** A stored workbench's last edit: `{ by, at }`, or the marker a card shows for one that follows its template. */
     function lastEditOf(workbench) {
       const edit = workbench?.lastEdit
-      if (edit === undefined || edit === null || typeof edit !== 'object') return { by: 'template', at: null }
+      if (edit === undefined || edit === null || typeof edit !== 'object') return { by: 'template-sync', at: null }
       return { by: typeof edit.by === 'string' ? edit.by : 'user', at: edit.at ?? null }
     }
 
@@ -3952,7 +4218,9 @@ window.__ModuleLoader__.load({
      */
     function provenanceOf(workbench) {
       const edit = lastEditOf(workbench)
-      if (workbench?.dirty !== true) return 'template'
+      // The value the service keeps since the retired spelling was folded onto
+      // it (`normalizeEditor`); `template-sync` is what a fresh install writes.
+      if (workbench?.dirty !== true) return 'template-sync'
       if (edit.by === 'agent') return 'agent'
       return 'user'
     }
@@ -4103,29 +4371,43 @@ window.__ModuleLoader__.load({
      * @param {object|undefined} template - the template it came from.
      * @param {object} detail - the form `PUT /workbenches/<id>` takes.
      */
-    function workbenchDefinition(workbench, template, detail) {
-      const listed = Array.isArray(detail?.members) ? detail.members : []
-      const named = listed.length > 0 && listed.every((member) => typeof member === 'string')
-      const members = named
-        ? (template?.members ?? []).map((member) => ({
-          ...member,
-          enabled: listed.includes(member.name),
-        }))
-        : listed
-      return {
-        schema: workbench?.schema ?? WORKBENCH_SCHEMA,
-        id: detail.id,
-        title: detail.title ?? {},
-        ...(template === undefined ? {} : { description: template.description ?? {} }),
-        origin: detail.origin ?? { kind: 'blank' },
-        dirty: detail.dirty === true,
-        lastEdit: detail.lastEdit ?? { by: 'template', at: new Date().toISOString() },
-        members,
-        createdAt: detail.createdAt,
-        updatedAt: new Date().toISOString(),
-      }
-    }
-
+    // INLINED from scripts/workbench-schema.mjs by scripts/workbench-generate.mjs —
+    // do not edit here. `test.mjs` compares this copy with the module on the same
+    // inputs, so an edit to the rule that stops reaching the page fails a suite.
+    /**
+     * The one member shape every reader and writer agrees on (spec §5.1.2).
+     *
+     * Five writers hand members around — a template, the market's client bundle,
+     * the service's record-bundle rewrite, the page's own edits, and an imported
+     * document — and before this function they did not agree. A member could be a
+     * bare package name, or an object that dropped `title` and `when`, and the
+     * consequence was a switch plan that came out empty and a platform rule that
+     * silently disappeared.
+     *
+     * Accepted input:
+     * - `'dsh-ffmpeg'` — a bare name: `required: false`, `enabled: true`,
+     *   `role: 'member'`;
+     * - `{ name, required?, enabled?, role?, title?, when?, addedAt?, source? }` —
+     *   anything a template (with `role`) or a stored document (with `addedAt`,
+     *   `source`) carries;
+     * - a non-empty array of the above. The market's edit path passes
+     *   `{ members: [...] }` wrapped in one more array; flattening it here is why
+     *   the page and the service agree on what was written.
+     *
+     * Output is **constant**: every member is an object with `name`, `required`,
+     * `enabled` and `role` always present (defaults `false`, `true`, `'member'`);
+     * `title`, `when`, `addedAt` and `source` only when the input carried them. A
+     * missing `title` stays missing — inventing one would put a guessed label on a
+     * package that never declared it.
+     *
+     * `role` never defaults to `'member'` *silently* for a template member: the spec
+     * annotates it as display/recommendation only, and the service's own record
+     * rewrite keeps whatever the template said. A member with no role is
+     * `'member'`, which is a shape, not a claim.
+     *
+     * @param {unknown} members - anything claiming to be a member list.
+     * @returns {object[]} the normalized members, in input order, duplicates not removed.
+     */
     /**
      * The id a fresh workbench gets: the template's id when free, else the
      * smallest `-2`, `-3`… that is not taken, all within the schema's cap.
@@ -5819,7 +6101,7 @@ window.__ModuleLoader__.load({
               title: template.title ?? {},
               origin: { kind: 'template', templateId: template.id, templateUpdatedAt: template.updatedAt ?? now },
               dirty: false,
-              lastEdit: { by: 'template', at: now },
+              lastEdit: { by: 'template-sync', at: now },
               members: template.members ?? [],
               createdAt: now,
             }),

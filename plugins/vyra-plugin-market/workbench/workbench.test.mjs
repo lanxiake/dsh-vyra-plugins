@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { planInstall, planSwitch } from './plan.mjs'
 import { deriveFromMembers } from './derive.mjs'
 import { isWorkbenchId, recordBundleName, WHEN_PLATFORMS } from './config.mjs'
-import { WHEN_PLATFORMS as SCHEMA_WHEN_PLATFORMS } from '../../../scripts/workbench-schema.mjs'
+import { readFileSync } from 'node:fs'
 
 const template = {
   id: 'creator',
@@ -85,10 +85,15 @@ test('ids and record bundle names follow the one rule the service also uses', ()
   assert.equal(recordBundleName('my-writer'), 'dsh-vyra-workbench-my-writer-local')
 })
 
-test('the mirrored platform list still matches the build-time one', () => {
+test('the mirrored platform list still matches the one the service ships', () => {
   // The plugin installs standalone, so `config.mjs` copies the list from
-  // `scripts/workbench-schema.mjs` rather than importing it. This is the one
-  // place the copy is compared: a platform added to the build-time list but not
-  // to the copy would publish templates the market then treats as a typo.
-  assert.deepEqual(WHEN_PLATFORMS, SCHEMA_WHEN_PLATFORMS, 'config.mjs mirrors scripts/workbench-schema.mjs')
+  // `scripts/workbench-schema.mjs` rather than importing it — and a published
+  // package cannot reach the repository at all. The comparison is therefore
+  // against the *shipped* fixture this package carries
+  // (`workbench/when-platforms.json`, a copy of the one the service generates
+  // and validates against), not against a path three directories up. The build
+  // side compares that fixture with the rule in
+  // `scripts/workbench-build.test.mjs`; this is the client's half.
+  const shipped = JSON.parse(readFileSync(new URL('./when-platforms.json', import.meta.url), 'utf8'))
+  assert.deepEqual(WHEN_PLATFORMS, shipped, 'config.mjs mirrors the platforms the service validates against')
 })

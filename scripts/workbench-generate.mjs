@@ -26,6 +26,7 @@
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { writeClientInline } from './workbench-client.mjs'
 
 /** Where the generated copies live inside the service package. */
 const DECLARATIONS_CACHE = new Map()
@@ -102,6 +103,23 @@ ${rulesBody}`
  * @param {string} root - the repository root.
  * @returns {string[]} the paths written, relative to the root.
  */
+/**
+ * Refresh every copy the one implementation is rendered into: the service's rule
+ * module and platform list, and the market bundle's inlined workbench layer.
+ *
+ * `node scripts/build-index.mjs` calls this once, after the templates, so a
+ * build leaves the repository consistent rather than "the index is right, the
+ * plugins are stale".
+ * @param {string} root - the repository root.
+ * @returns {string[]} the paths written, relative to the root.
+ */
+export function writeGeneratedCopies(root) {
+  const written = writeServiceRules(root)
+  const client = writeClientInline(root)
+  if (client.written) written.push('plugins/vyra-plugin-market/client.js')
+  return written
+}
+
 export function writeServiceRules(root) {
   const { rules, platforms } = renderServiceRules(root)
   const written = []

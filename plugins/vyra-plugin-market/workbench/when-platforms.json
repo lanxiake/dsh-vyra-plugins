@@ -1,0 +1,14 @@
+[
+  "win32",
+  "darwin",
+  "linux",
+  "wsl",
+  "freebsd",
+  "openbsd",
+  "sunos",
+  "aix",
+  "android",
+  "cygwin",
+  "netbsd",
+  "haiku"
+]

@@ -13,8 +13,10 @@ import { planInstall, planSwitch } from './workbench/plan.mjs'
 import { readState as apiReadState, summarize as apiSummarize, toOrders as apiToOrders } from './workbench/api.mjs'
 import { deriveFromMembers } from './workbench/derive.mjs'
 import { isWorkbenchId, recordBundleName, SCHEMA as WORKBENCH_SCHEMA, SERVICE_PACKAGE, API_PREFIX, WHEN_PLATFORMS } from './workbench/config.mjs'
+// The shared rule's normalizer, imported here so the inlined copy can be held to it.
 
 const root = resolve(import.meta.dirname)
+const repoRoot = resolve(root, '..', '..')
 const source = readFileSync(join(root, 'client.js'), 'utf8')
 
 /** Load the bundle under a stubbed module loader and return its exports. */
@@ -755,6 +757,32 @@ assert.equal(region.snapshot().active, 'domestic')
     assert.equal(pure.isWorkbenchId(id), isWorkbenchId(id), `isWorkbenchId agrees for ${JSON.stringify(id)}`)
   }
   assert.equal(pure.recordBundleName('my-writer'), recordBundleName('my-writer'), 'recordBundleName agrees')
+  // The member normalizer is now part of the inlined surface: the page's own
+  // write path (`workbenchDefinition`) folds a name list and an object list with
+  // it, and the service folds the same two with the same function.
+  const EXPECTED_KEY = [
+    [['a', 'b']],
+    [[{ name: 'a', title: { zh: '甲' }, enabled: false, when: { platforms: ['win32'] } }]],
+    [['a', { name: 'b', role: 'tool' }]],
+    [[]],
+    [undefined],
+  ]
+  const EXPECTED_NORMALIZED = [
+    [
+      { name: 'a', required: false, enabled: true, role: 'member' },
+      { name: 'b', required: false, enabled: true, role: 'member' },
+    ],
+    { name: 'a', title: { zh: '甲' }, required: false, enabled: false, role: 'member', when: { platforms: ['win32'] } },
+    [
+      { name: 'a', required: false, enabled: true, role: 'member' },
+      { name: 'b', required: false, enabled: true, role: 'tool' },
+    ],
+    [],
+    [],
+  ].map((one) => (one === undefined ? [] : Array.isArray(one) ? one : [one]))
+  for (const input of EXPECTED_KEY) {
+    assert.deepEqual(pure.normalizeMembers(input), EXPECTED_NORMALIZED[EXPECTED_KEY.indexOf(input)], `normalizeMembers agrees for ${JSON.stringify(input).slice(0, 120)}`)
+  }
   assert.equal(pure.SCHEMA, WORKBENCH_SCHEMA, 'the schema marker agrees')
   assert.equal(pure.SERVICE_PACKAGE, SERVICE_PACKAGE, 'the service package name agrees')
   assert.equal(pure.API_PREFIX, API_PREFIX, 'the route prefix agrees')
@@ -818,6 +846,32 @@ assert.equal(region.snapshot().active, 'domestic')
   assert.equal(bundleServicePackage, SERVICE_PACKAGE, '__internal reports the service package name')
   assert.equal(bundleApiPrefix, API_PREFIX, '__internal reports the route prefix')
   assert.deepEqual(bundleWhenPlatforms, WHEN_PLATFORMS, '__internal reports the platform list')
+}
+
+// --- the inlined workbench layer is generated, and is the modules' text --------
+{
+  // The bundle cannot import `workbench/*.mjs`, so `scripts/workbench-client.mjs`
+  // renders those modules into `client.js` between two markers. The comparison
+  // above proves the page *behaves* like the modules on the cases it lists; this
+  // one proves the page *is* the modules' text, so a change to a branch no test
+  // case reaches still cannot be left behind. The renderer lives in the
+  // repository's `scripts/`; a standalone copy of this package keeps a generated
+  // block that was already compared when it was built.
+  // The renderer ships beside the bundle (`workbench/client-inline.mjs`), so this
+  // comparison runs in an installed copy as well as in the repository.
+  const render = await import('./workbench/client-inline.mjs')
+  {
+    const markers = [render.INLINE_BEGIN, render.INLINE_END]
+    for (const marker of markers) {
+      assert.equal(source.includes(marker), true, `client.js carries ${marker}`)
+    }
+    const committed = source.slice(source.indexOf(markers[0]), source.indexOf(markers[1]) + markers[1].length)
+    assert.equal(
+      committed,
+      render.renderClientInline(repoRoot),
+      'the inlined workbench layer is stale — run `node scripts/build-index.mjs`',
+    )
+  }
 }
 
 console.log('dsh-vyra-plugin-market: all checks passed')

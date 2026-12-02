@@ -16,7 +16,7 @@
 const isRecord = (value) => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /** `planInstall`'s state for a member no `listBundles()` entry answers for. */
-const NOT_IN_INDEX = 'not-in-index'
+const API_NOT_IN_INDEX = 'not-in-index'
 
 /** The locale `summarize` prefers, then falls back from, in the order the Host does. */
 const TITLE_LOCALES = ['zh', 'en']

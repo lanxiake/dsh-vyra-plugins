@@ -72,7 +72,7 @@ test('workbench_preview agrees with the market plan for the same input', () => {
   ])
   const preview = tools.preview.execute({ template: 'starter', bundles: [...bundles.entries()] })
   assert.deepEqual(preview.rows.map((r) => [r.name, r.state]), [['dsh-vyra-free-model', 'have'], ['dsh-vyra-file-manager', 'install']])
-  if (planInstall) {
+  {
     const fromMarket = planInstall(TEMPLATES[0], bundles, process.platform)
     assert.deepEqual(preview.rows.map((r) => r.state), fromMarket.rows.map((r) => r.state), 'the two implementations agree')
   }
@@ -99,8 +99,12 @@ const ELABORATE = [
   { template: temp([{ name: 'a', when: { platforms: ['linux'] } }, { name: 'b' }]), bundles: [['a', { installed: false }]] },
 ]
 
-test('the plan copy matches the market on every branch of planInstall', (t) => {
-  if (!planInstall) return t.skip('vyra-plugin-market is not installed beside this package')
+// `{ skip }` rather than `t.skip()`: the runner then *reports* the skip, so a
+// run without the market beside this package shows `skipped 2` instead of a
+// suite that looks complete. `pnpm run test:workbench` refuses to run without it.
+const marketSkip = planInstall === undefined ? 'vyra-plugin-market is not installed beside this package' : false
+
+test('the plan copy matches the market on every branch of planInstall', { skip: marketSkip }, () => {
   // `undefined` is the unknown platform: the page had no boot payload, so the
   // deferral branch is the one a browser actually reaches.
   for (const platform of ['win32', 'linux', 'darwin', undefined]) {
@@ -111,8 +115,7 @@ test('the plan copy matches the market on every branch of planInstall', (t) => {
   }
 })
 
-test('the plan copy matches the market on planSwitch', async (t) => {
-  if (!planInstall) return t.skip('vyra-plugin-market is not installed beside this package')
+test('the plan copy matches the market on planSwitch', { skip: marketSkip }, async () => {
   const { planSwitch } = await import('../../vyra-plugin-market/workbench/plan.mjs')
   assert.equal(typeof tools.planSwitch, 'function')
   const index = new Map([
@@ -437,4 +440,63 @@ test('every tool declares an output schema the host accepts, and it covers the r
   // The `active` property when it IS set must still validate.
   store.setState({ active: 'w1' })
   assert.deepEqual(validate(tools.list.output.schema, tools.list.execute({}), 'list active'), [])
+})
+
+// --- a plan is only as good as the catalogue it was read against (A3) ---------
+
+test('preview with no catalogue answers unknown instead of inventing installs', () => {
+  // The review's finding: the service planned against its own template copy, so
+  // a member the market shows as installed could read "install" here. With no
+  // bundle list there is no catalogue, and every row says so.
+  const plan = tools.preview.execute({ template: 'starter' })
+  assert.equal(plan.catalogue, 'unknown')
+  assert.deepEqual(plan.rows.map((row) => row.state), ['unknown', 'unknown'])
+  assert.deepEqual(plan.rows.map((row) => row.name), ['dsh-vyra-free-model', 'dsh-vyra-file-manager'])
+  // Nothing is deferred and nothing is blocked: those are decisions the
+  // platform and the index make, and neither was consulted.
+  assert.deepEqual(plan.deferred, [])
+  assert.deepEqual(plan.blocked, [])
+})
+
+test('preview with a catalogue answers exactly the market plan', { skip: marketSkip }, () => {
+  const bundles = [['dsh-vyra-free-model', { installed: true, enabled: true }]]
+  const plan = tools.preview.execute({ template: 'starter', bundles })
+  assert.equal(plan.catalogue, 'arguments')
+  const expected = planInstall(TEMPLATES[0], new Map(bundles), process.platform)
+  assert.deepEqual(plan.rows, expected.rows, 'the same input gives the same rows')
+})
+
+test('a change plan with no catalogue says unknown rather than claiming an order', () => {
+  const plan = tools.preview.execute({ id: 'w1', changes: [{ op: 'add', name: 'dsh-vyra-file-manager' }] })
+  assert.equal(plan.catalogue, 'unknown')
+  assert.deepEqual(plan.rows, [{ name: 'dsh-vyra-file-manager', state: 'unknown' }])
+  // The document side is still exact: the diff is a fact about the file.
+  assert.deepEqual(plan.diff, [{ op: 'add', name: 'dsh-vyra-file-manager' }])
+})
+
+// --- one member shape across every writer (A2) --------------------------------
+
+test('add keeps the template member title, role and platform rule', () => {
+  const templates = [{
+    schema: 'vyra.workbench/1',
+    id: 'creator',
+    members: [{ name: 'dsh-remotion', title: { zh: '视频' }, role: 'tool', when: { platforms: ['win32'] } }],
+  }]
+  const local = createStore({ root: mkdtempSync(join(tmpdir(), 'wb-a2-')) })
+  local.write({ schema: 'vyra.workbench/1', id: 'w1', title: { zh: 'x' }, members: [{ name: 'dsh-vyra-free-model' }] })
+  const scoped = createTools({ store: local, templates: () => templates, root: local.root })
+  const answer = scoped.apply.execute({ id: 'w1', changes: [{ op: 'add', name: 'dsh-remotion' }], confirm: true })
+  const added = answer.workbench.members.find((member) => member.name === 'dsh-remotion')
+  assert.deepEqual(added.title, { zh: '视频' })
+  assert.equal(added.role, 'tool')
+  assert.deepEqual(added.when, { platforms: ['win32'] })
+  assert.equal(added.source, 'agent')
+})
+
+test('a member the market wrote as a bare name is normalized by the service', () => {
+  // The record bundle carries `dsh.workbench.members` as names; a document that
+  // came through that path must still be a full member list once stored.
+  const written = store.write({ schema: 'vyra.workbench/1', id: 'w2', members: ['dsh-ffmpeg'] })
+  assert.equal(written.ok, true, JSON.stringify(written.errors ?? null))
+  assert.deepEqual(written.workbench.members[0], { name: 'dsh-ffmpeg', required: false, enabled: true, role: 'member' })
 })
