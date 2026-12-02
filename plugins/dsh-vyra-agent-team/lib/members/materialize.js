@@ -633,7 +633,7 @@ function writeFailure(error) {
  *   永远不抛（正常分支不靠异常表达）。`degraded` 非空时请看名册里的 `runtimeSetup`：
  *   那里有逐工具的原因。
  */
-export function materialize(rt, teamId, agentId) {
+export function materialize(rt, teamId, agentId, options = {}) {
   // ① 宿主服务：没有它就没有会话可建，也就不用读名册了。
   if (typeof rt?.agents?.create !== 'function') {
     return Promise.resolve(failed(MATERIALIZE_FAILURE.NO_HOST, 'rt.agents.create 不可用（宿主服务缺失或尚未就绪）'))
@@ -644,8 +644,19 @@ export function materialize(rt, teamId, agentId) {
   if (typeof rt.mutateTeam !== 'function' && typeof rt.writeTeam !== 'function') {
     return Promise.resolve(failed(MATERIALIZE_FAILURE.NO_HOST, 'rt 缺少 mutateTeam / writeTeam（名册写不回去）'))
   }
-  const key = `agent-team:materialize:${String(teamId)}`
-  return materializeQueue.run(key, () => materializeNow(rt, teamId, agentId))
+  // ★ M2：一任务一会话（设计 2026-12-02-bot-first-class §3.0）
+  //
+  //   `forceNew` 让"有活体会话就复用"那条短路失效 —— 并发派单要求**每条任务一条新会话**，
+  //   而默认行为恰恰相反（`materialize.js:689-709` 的 `reused: true`）。
+  //   `sessionId` 让调用方**自己命名**会话（探针 S1 实测宿主接受），于是身份可以从会话 id
+  //   直接反查任务，不必等 `tasks/` 落盘。
+  //
+  //   两个选项都**不改默认行为**：不传时与改造前逐字一致，老路径（成员物化）不受影响。
+  const key = options.forceNew === true
+    // 强制新建时不能与普通物化共用通道：否则一条并发派单会排在成员物化后面白等
+    ? `agent-team:materialize:${String(teamId)}:new:${String(options.sessionId ?? '')}`
+    : `agent-team:materialize:${String(teamId)}`
+  return materializeQueue.run(key, () => materializeNow(rt, teamId, agentId, options))
 }
 
 /**
@@ -666,7 +677,9 @@ const materializeQueue = createKeyedQueue()
  * {@link materialize} 的本体（此刻同一团队没有别的物化在路上）。
  * @returns {Promise<object>}
  */
-async function materializeNow(rt, teamId, agentId) {
+async function materializeNow(rt, teamId, agentId, options = {}) {
+  const forceNew = options.forceNew === true
+  const preferredSessionId = typeof options.sessionId === 'string' && options.sessionId !== '' ? options.sessionId : null
   // ② 读名册，并做"能不能物化"的三项判定 —— 全在建会话之前。
   let team
   try {
@@ -686,7 +699,7 @@ async function materializeNow(rt, teamId, agentId) {
   // "活着"要有活体证据：`agents.get` 在而它说没有 → 不复用（重建）。`agents.get` **不存在**
   // 时拿不到证据，降级为"按名册信任"，并把这件事**说出来**（`verified: false` /
   // `warnings`）—— 不能一边没有证据、一边报一个普通的成功。
-  if (!needsRematerialize(agent)) {
+  if (!forceNew && !needsRematerialize(agent)) {
     const live = liveHandle(rt, agent.sessionId, agent.name)
     if (live.handle !== null) {
       const degraded = [...prepared.degraded]
@@ -795,6 +808,8 @@ async function materializeNow(rt, teamId, agentId) {
   let handle
   try {
     handle = await rt.agents.create({
+      // ★ 调用方指定 id 时用它（探针 S1：宿主原样接受）；不传则宿主自己 mint
+      ...(preferredSessionId === null ? {} : { sessionId: preferredSessionId }),
       meta: workspacePath === undefined ? {} : { cwd: workspacePath },
       ...(Object.keys(prepared.agentOptions).length === 0 ? {} : { agentOptions: { ...prepared.agentOptions } }),
       setup: compose,

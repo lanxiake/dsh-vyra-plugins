@@ -898,8 +898,9 @@ describe('停驻记号：`(agentId, attemptId)` 二元组是 sticky 的（§7.4 
       assert.equal(delivered.count, 1, '★ 同一代再闲置：不再恢复（记号是 sticky 的）')
       assert.equal((await taskOnDisk(root, 'k_00000001')).attemptId, restored, '代数没被再换一次')
       assert.ok(
-        scheduler.__stats().parked.includes(parkedKey(TEAM, ALICE, restored)),
-        '记号表里记着这一代（`(团队, 成员, 令牌)` 三元组里的令牌就是它）',
+        // ★ M3：key 是四元组 `(团队, Bot, 任务, 令牌)`
+        scheduler.__stats().parked.includes(parkedKey(TEAM, ALICE, 'k_00000001', restored)),
+        '记号表里记着这一代（`(团队, Bot, 任务, 令牌)` 四元组里的令牌就是它）',
       )
     } finally {
       db.close()
@@ -1759,7 +1760,8 @@ describe('`stopping` 的裁定（P0：本模块只读不写）+ 停驻记号可�
 
         const stats = scheduler.__stats()
         const [key] = stats.parked
-        assert.match(key, new RegExp(`^${TEAM}\u0000${ALICE}\u0000att_[0-9a-f]{8}$`), '停驻记号以 (团队, 成员, 令牌) 交出')
+        // ★ M3：停驻记号是四元组 `(团队, Bot, 任务, 令牌)` —— 并发下必须按任务分离
+        assert.match(key, new RegExp(`^${TEAM}\u0000${ALICE}\u0000k_00000001\u0000att_[0-9a-f]{8}$`), '停驻记号以 (团队, Bot, 任务, 令牌) 交出')
         assert.equal(stats.disposed, false)
         assert.equal(stats.failures, 0, '这条路径上没有泵级失败')
         assert.equal(typeof stats.pending, 'number')

@@ -175,24 +175,40 @@ export function memberQueueKey(dataRoot, teamId, agentId) {
 }
 
 /**
- * 停驻记号的 key：`(团队, 成员, 令牌)`。
+ * 停驻记号的 key：`(团队, Bot, 任务, 令牌)` 四元组。
  *
- * 规格 §7.4 只写 `(agentId, attemptId)` 二元组。这里多一层 `teamId`：同一个插件进程里可以
- * 同时有多个团队（`kick()` 会枚举全部团队），而 `attemptId` 只是 32 位随机值 —— 两个团队里
- * 同名成员恰好撞到同一枚令牌的概率不为零，而撞上的后果是**一个团队的新孤儿被另一个团队的
- * 闲置边误判成停驻**（活锁）。多加一个 id 不改变任何语义。
+ * ## 为什么要 `taskId`（M3，评审 H-1/H-2）
+ *
+ * 旧模型"一个成员同时只有一条活"，三元组 `(teamId, agentId, attemptId)` 够用。
+ * 并发之后**同一个 Bot 同时有多条任务**：
+ *
+ * ```
+ * 任务 A 的 attempt 空闲过 → 记下 (t_1, b_1, att_A) 停驻
+ * 任务 B 的冻结判活查 (t_1, b_1, att_B) → 不命中 → 正常派  ✅（有 taskId 时）
+ *                                    ↑
+ *              没有 taskId 时两代共用 (t_1, b_1)，B 会被 A 的记号误挡 → 永远不派，且无报错
+ * ```
+ *
+ * ## 为什么还要 `attemptId`
+ *
+ * 同一条任务重新派过（换代）之后，旧那一代的停驻结论不再适用于新一代。
  *
  * @param {string} teamId
- * @param {string} agentId
+ * @param {string} botId
+ * @param {string} taskId
  * @param {string} attemptId
  * @returns {string}
  */
-export function parkedKey(teamId, agentId, attemptId) {
-  return `${teamId}\u0000${agentId}\u0000${attemptId}`
+export function parkedKey(teamId, botId, taskId, attemptId) {
+  return `${teamId}\u0000${botId}\u0000${taskId}\u0000${attemptId}`
 }
 
 /**
- * 成员级停驻兜底的 key：`(团队, 成员)`。见模块注释"停驻记号"一节。
+ * 成员的串行通道 key：`(团队, 成员)`。
+ *
+ * 它**不是**停驻记号（那是上面的四元组 `parkedKey`）。这里只用来让"同一成员的派单事务"
+ * 串起来，两个维度就够。
+ *
  * @param {string} teamId
  * @param {string} agentId
  * @returns {string}
@@ -300,7 +316,7 @@ function result(reason, extra = {}) {
  * @param {SchedulerRuntime} rt
  * @param {string} teamId
  * @param {string} agentId
- * @param {(teamId: string, agentId: string, attemptId: string) => boolean} isParked
+ * @param {(teamId: string, agentId: string, taskId: string, attemptId: string) => boolean} isParked
  *   这一代有没有被停驻过（二元组记号或成员级兜底，见模块注释）。
  * @param {string | null} byAgentId 这一单是谁派的（见 {@link __dispatchTo}）。
  * @returns {Promise<object>} 见 {@link DISPATCH_REASON}；成功时是"票据"。
@@ -343,7 +359,7 @@ async function claimTicket(rt, teamId, agentId, isParked, byAgentId) {
         // 开放的 `in_progress` / 阻塞态，或者 `claimed` 但没令牌：都没有"可恢复的那一代"。
         return result(DISPATCH_REASON.BUSY, { taskId: owned.id, blockedBy: 'owned-open-task' })
       }
-      if (isParked(teamId, agentId, owned.attemptId)) {
+      if (isParked(teamId, agentId, owned.id, owned.attemptId)) {
         return result(DISPATCH_REASON.BUSY, { taskId: owned.id, blockedBy: 'owned-open-task' })
       }
       // 本进程从未观察到这一代的结算：孤儿，冷恢复一次（§7.4）。
@@ -593,18 +609,33 @@ async function requeueWork(rt, db, work) {
 }
 
 /**
- * 把"这一代"记下来（§7.4）。两个记号一起写：
+ * 把"这一代"记下来（§7.4）。
  *
- * - `(team, agent, attemptId)` 二元组：规格 §7.4 的正式记号；
- * - `(team, agent) → attemptId`：成员级兜底，挡"两条闲置边同时看到同一代"这种交错。
+ * ## M3：只剩一个记号（原有两个）
  *
- * 两者都**只增不减**（sticky）：清一个记号就等于让那一代重新变成"没被观察过的孤儿"，
+ * 旧实现写了两个：
+ *
+ * | 记号 | 旧用途 | 现在 |
+ * |---|---|---|
+ * | `(team, agent, attemptId)` | 正式记号 | 改成四元组 `(team, bot, task, attemptId)` |
+ * | `(team, agent) → attemptId` | 成员级兜底，挡"两条闲置边同时看到同一代" | **删除** |
+ *
+ * 为什么删成员级兜底：它挡的那个交错是"同一个成员同时只能有一条活"时代的产物。
+ * 并发之后**同一成员本来就该有多条活**，这个二值兜底会把任务 B 误判成"已被 A 记过"
+ * —— 正是 M3 要修的 bug。真正的隔离已经由四元组里的 `taskId` 提供。
+ *
+ * 记号**只增不减**（sticky）：清一个记号就等于让那一代重新变成"没被观察过的孤儿"，
  * 下一次 kick 会再恢复它一次 —— 那是活锁。
+ *
+ * @param {{ parked: Map }} store
+ * @param {string} teamId
+ * @param {string} botId
+ * @param {string} taskId
+ * @param {string} attemptId
  */
-function park(store, teamId, agentId, attemptId) {
+function park(store, teamId, botId, taskId, attemptId) {
   if (!filled(attemptId)) return
-  store.parked.set(parkedKey(teamId, agentId, attemptId), true)
-  store.parking.set(agentKey(teamId, agentId), attemptId)
+  store.parked.set(parkedKey(teamId, botId, taskId, attemptId), true)
 }
 
 /**
@@ -636,11 +667,11 @@ async function rollbackByToken(rt, store, { teamId, agentId, ticket, message }) 
       task.attempt = ticket.recovery.attempt
       task.attemptId = ticket.recovery.attemptId
       task.result = ticket.recovery.result
-      park(store, teamId, agentId, ticket.recovery.attemptId)
+      park(store, teamId, agentId, ticket.taskId, ticket.recovery.attemptId)
     } else {
       // 同一次加锁里把记号写到**我们刚发的那一枚令牌**上：普通失败之后这一代也停驻了
       // （它没被结算过），下一轮 idle 边不会再去"恢复"它。
-      park(store, teamId, agentId, ticket.attemptId)
+      park(store, teamId, agentId, ticket.taskId, ticket.attemptId)
       task.status = 'pending'
       task.attempt = Math.max(0, (typeof task.attempt === 'number' ? task.attempt : 1) - 1)
       task.attemptId = null
@@ -677,7 +708,7 @@ async function advanceByToken(rt, store, { teamId, agentId, ticket }) {
     // 冷恢复出来的那一代本来就是开放态（`claimed` / `in_progress`）：恢复的令牌**换新**了
     // （见 `claimTicket`），所以恢复成功就等于"这一代重新派出去了一次"，要推进到
     // `in_progress` —— 它确实在跑了，停在 `claimed` 会让面板永远显示"派发中"。
-    park(store, teamId, agentId, ticket.attemptId)
+    park(store, teamId, agentId, ticket.taskId, ticket.attemptId)
     // 已经是 `in_progress`（冷恢复的那一代本来就在跑）：状态已经是目标态，不再迁移，
     // 只把 `spawnError` 清掉（这次派单成功了，旧的失败原因不该继续挂着）。
     if (task.status === 'in_progress') {
@@ -760,7 +791,7 @@ async function markNeedsVerification(rt, { db, root, store, teamId, agentId, tic
       task.attemptId = null
       task.updatedAt = at
     }
-    park(store, teamId, agentId, ticket.attemptId)
+    park(store, teamId, agentId, ticket.taskId, ticket.attemptId)
     const agent = team.agents?.[agentId]
     if (isAgentRecord(agent) && agent.status !== 'removed') {
       team.agents[agentId] = { ...agent, status: 'idle', spawnError: detail }
@@ -804,7 +835,7 @@ export async function __dispatchTo(input) {
   if (!filled(teamId) || !filled(agentId)) {
     return result(DISPATCH_REASON.AGENT_UNKNOWN, { detail: 'teamId / agentId 必须是非空字符串' })
   }
-  const store = input.store ?? { parked: new Map(), parking: new Map() }
+  const store = input.store ?? { parked: new Map() }
   const root = await dataRootOf(rt)
   return memberQueue.run(memberQueueKey(root, teamId, agentId), () =>
     dispatchOnce({ rt, root, store, teamId, agentId, byAgentId }))
@@ -816,8 +847,13 @@ export async function __dispatchTo(input) {
  * @returns {Promise<object>}
  */
 async function dispatchOnce({ rt, root, store, teamId, agentId, byAgentId }) {
-  const isParked = (team, agent, attemptId) => store.parked.has(parkedKey(team, agent, attemptId))
-    || store.parking.get(agentKey(team, agent)) === attemptId
+  // ★ M3：只剩四元组记号。
+  //
+  //   原来的成员级兜底（`store.parking.get(agentKey(team, agent)) === attemptId`）已删除：
+  //   它把"这个成员记过哪个令牌"存成**单值**，并发下任务 A 的记号会把任务 B 误挡
+  //   （同一 Bot、不同任务，令牌当然不同，但兜底只看成员维度）—— 正是 M3 要修的 bug。
+  //   真正需要的隔离已经由四元组里的 `taskId` 提供。
+  const isParked = (team, agent, task, attemptId) => store.parked.has(parkedKey(team, agent, task, attemptId))
 
   // ① 锁外读一次：团队 / 成员在不在、账本读得出来吗。先判一次便宜的说清"这一单根本谈不上"。
   const { team, reason: teamReason } = await safeReadTeam(rt, teamId)
@@ -1095,7 +1131,7 @@ export function createScheduler(rt) {
    */
   const pending = new Map()
   /** 停驻记号（见模块注释）：两张表都只增不减。 */
-  const store = { parked: new Map(), parking: new Map() }
+  const store = { parked: new Map() }
   /** 在跑的整队 kick（`kick()` 的返回不能是 promise，所以失败只能在这里接住）。 */
   let allKicks = 0
   let disposed = false
@@ -1303,7 +1339,7 @@ export function createScheduler(rt) {
       disposed,
       pending: pending.size,
       parked: [...store.parked.keys()].sort(),
-      parking: store.parking.size,
+      parking: 0,
       failures: stats.failures,
       lastFailure: stats.lastFailure,
       suppressed: stats.suppressed,
