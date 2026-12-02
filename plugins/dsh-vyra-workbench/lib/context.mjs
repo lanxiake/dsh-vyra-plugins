@@ -139,11 +139,14 @@ export function registerWorkbench(ctx, { store, root, templates, platform }) {
       ctx.systemPrompt.section({
         name: SECTION_NAME,
         order: SECTION_ORDER,
+        // The renderer interpolates a section's text and filters empty ones, so
+        // an inactive workbench answers '' here; `undefined` is not a section
+        // value and fails every model request at `text.indexOf('{{')`.
         text: () => {
           const active = store.state().active
-          if (active === null || active === undefined) return undefined
+          if (active === null || active === undefined) return ''
           const workbench = store.read(active)
-          if (workbench === undefined) return undefined
+          if (workbench === undefined) return ''
           // No bundle list: this service has no plugin index and the prompt is
           // built on every model request, so "还有 N 个未装" would be a count
           // against nothing (every member would read as missing). The section
