@@ -193,6 +193,18 @@ export function apply(ctx, config = {}) {
         return null
       }
     },
+    // 校验模型是否仍存在于 provider 目录：模型下线后旧会话会一直报 UNKNOWN_MODEL。
+    isKnownModel: (choice) => {
+      try {
+        if (!choice?.provider || !choice?.model) return true
+        const llm = getService('llm')
+        const list = llm?.models?.(choice.provider) || llm?.listModels?.(choice.provider) || null
+        if (!Array.isArray(list) || !list.length) return true // 读不到就当作可用，别误伤
+        return list.some((m) => String(m?.id || m?.model || m) === String(choice.model))
+      } catch {
+        return true
+      }
+    },
     // 建完/续写完把会话挂到「闲鱼客服」工作区，侧栏才会分组显示。
     attachSession: async (sessionId) => {
       const ws = await ensureCsWorkspace().catch(() => null)

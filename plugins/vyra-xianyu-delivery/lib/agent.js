@@ -67,6 +67,20 @@ export function createDshAgent({ agents, getAgents, sessionTitle, config = {}, l
         // 默认模型读不到就交给 create 报错
       }
     }
+    // 旧会话 resume 会沿用创建时的模型；模型下线后每轮都报
+    // UNKNOWN_MODEL / "has no configured model"。校验一次，失效就改用当前默认模型。
+    const routeLabel = agentOptions ? `${agentOptions.provider}:${agentOptions.model}` : 'none'
+    if (agentOptions && typeof isKnownModel === 'function' && !isKnownModel(agentOptions)) {
+      logger(`model ${routeLabel} is no longer available; falling back to the current default`)
+      const sessionIdForDrop = `xianyu-${String(sessionKey || 'chat').replace(/[^0-9a-zA-Z_-]/g, '') || 'chat'}`
+      liveHandles.delete(sessionIdForDrop)
+      try {
+        const sel = getDefaultModel?.()
+        if (sel?.provider && sel?.model) agentOptions = { provider: sel.provider, model: sel.model }
+      } catch {
+        // 保持原样，让 create 把真实原因报出来
+      }
+    }
     // 分层系统提示：每段单独注册，便于定位到底哪段没生效。
     const blocks = Array.isArray(sections) && sections.length
       ? sections.map((section) => ({ ...section, text: String(section?.text || "") })).filter((section) => section.text.trim())
