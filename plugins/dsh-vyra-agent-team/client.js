@@ -17,17 +17,33 @@
  * `test/client-panel.test.mjs` 有一条"生成物与源码一致"的用例，不一致直接红，不会出现
  * "源码改了、线上还是旧的"。
  *
+ * ## factory 必须**先返回、后干活**（task 29：真机上只有一条 `loading`）
+ *
+ * 宿主的取包只有两句话：`loadBundle()` 里 `new Function(code)` 只**登记**这个 factory
+ * （`register()`），entry 要等 `arriveGraphRow()` 之后 `materialize()` 才调
+ * `factory(require)`，并**原样**把返回值当模块导出。所以：
+ *
+ * - **体量大的 / 可能失败的 / 会碰宿主环境的工作一律不在 factory 的同步路径里做。**
+ *   真正在真机上死掉的那一版是 `const modules = buildModules()` 紧跟 `factory` 的 `require`
+ *   （`SOURCES` / `SOURCE_ORDER` 是这之后才初始化的 `const`，TDZ）—— factory 抛
+ *   `ReferenceError`，宿主连"它没导出"都判不出来（`materialize()` 不检查 undefined），
+ *   fiber 停在 `loading`。诊断由宿主"1 entry did not activate"+ 空 `reason` 暴露。
+ * - 现在 `buildModules()` 在里面先跑，**捕获后打一行 `[dsh-vyra-agent-team]` 开头的
+ *   `console.error`**，再把 `apply()` 每次重试；再失败也不静默。
+ * - 每一处可能同步抛的地方都带 `[dsh-vyra-agent-team]` 前缀：宿主日志里一搜就有。
+ *
+ * ## 不许用 `function buildModules()`（TDZ 不是玩笑）
+ *
+ * 上一版写成函数声明，靠"函数声明会提升"以为没事 —— 提升的只是**声明**，函数体里读的
+ * `SOURCE_ORDER` 仍是 `const`、仍在 TDZ。`test/client-bundle.test.mjs` 直接加载真实的
+ * `client.js` 跑一遍 factory，把这条钉死。
+ *
  * @module dsh-vyra-agent-team/client-root
  */
 window.__ModuleLoader__.load({
   id: 'dsh-vyra-agent-team',
   factory(require) {
     const React = require('react')
-    const modules = buildModules()
-    // `buildModules()` keys by file name (`index.js`, `data.js`, …); the entry is the client index.
-    const entry = modules['client/index.js'] ?? modules['index.js']
-    if (typeof entry?.apply !== 'function') throw new Error('agent-team client: client/index.js did not load')
-
     /**
      * 宿主对同一条 entry 可能反复 `apply()`（`ClientEntries.create()` 在 `ensureId` 之后每次
      * `create(options)` 都调一次），而 `entry.apply()` 自己按 ctx 做了幂等 —— 这里不再包一层。
@@ -38,28 +54,58 @@ window.__ModuleLoader__.load({
      * @type {WeakMap<object, { Panel: Function, PanelIcon: Function }>}
      */
     const applied = new WeakMap()
+    /** 每次 `apply()` 都重试；成功一次就缓存，不再重建。**失败什么都不缓存** —— 见 `load()`。 */
+    let loaded = null
+    const load = () => {
+      if (loaded !== null) return loaded
+      try {
+        const modules = buildModules()
+        // `buildModules()` keys by file name (`index.js`, `data.js`, …); the entry is the client index.
+        const entry = modules['client/index.js'] ?? modules['index.js']
+        if (typeof entry?.apply !== 'function') {
+          throw new Error('agent-team client: client/index.js did not load (no apply()); modules: ' + Object.keys(modules).join(', '))
+        }
+        loaded = entry
+        return entry
+      } catch (error) {
+        // 不吞：宿主日志里一行 `[dsh-vyra-agent-team]`，比一句没有 reason 的 `loading` 有用得多。
+        console.error(PREFIX + ' client bundle failed to build its modules; the panel will not appear:', error)
+        throw new Error(PREFIX + ' client bundle failed to build its modules: ' + describe(error), { cause: error })
+      }
+    }
 
     return {
       inject: ['slots', 'locale'],
       apply(ctx) {
         const cached = applied.get(ctx)
         if (cached !== undefined) return cached
+        const entry = load()
         // 组件只建**一次**：`entry.apply()` 把同一对 `Panel` / `PanelIcon` 注册进两个 slot，
         // 并把它们原样返回。这两者都必须是 React 组件本身（不是 `() => h(Panel)`：宿主每帧
         // 调用它，箭头函数每次都是新类型，整棵子树会被卸载重挂）。
-        const components = entry.apply(ctx, {
-          h: React.createElement,
-          useState: React.useState,
-          useEffect: React.useEffect,
-          useRef: React.useRef,
-          useCallback: React.useCallback,
-          useMemo: React.useMemo,
-          fetchImpl: typeof window.fetch === 'function' ? window.fetch.bind(window) : undefined,
-          // 样式注入要往宿主 document 上挂 `<style>`（`lib/client/styles.js`）。显式传，而不是
-          // 让 `styles.js` 去摸全局：这个 bundle 在宿主的 factory 里执行，`document` 是宿主的
-          // 事实，传进去也让用例能注入替身。
-          document: typeof window.document !== 'undefined' ? window.document : undefined,
-        })
+        let components
+        try {
+          components = entry.apply(ctx, {
+            h: React.createElement,
+            useState: React.useState,
+            useEffect: React.useEffect,
+            useRef: React.useRef,
+            useCallback: React.useCallback,
+            useMemo: React.useMemo,
+            fetchImpl: typeof window.fetch === 'function' ? window.fetch.bind(window) : undefined,
+            // 样式注入要往宿主 document 上挂 `<style>`（`lib/client/styles.js`）。显式传，而不是
+            // 让 `styles.js` 去摸全局：这个 bundle 在宿主的 apply() 里执行，`document` 是宿主的
+            // 事实，传进去也让用例能注入替身。
+            document: typeof window.document !== 'undefined' ? window.document : undefined,
+          })
+        } catch (error) {
+          // `entry.apply()` 自己的报错已经带了 `dsh-vyra-agent-team client:` 前缀（见
+          // `lib/client/index.js`）；这里只保证**任何**异常在宿主日志里都能搜到。
+          console.error(PREFIX + ' client bundle apply() failed; the panel will not appear:', error)
+          throw error instanceof Error && error.message.startsWith(PREFIX)
+            ? error
+            : new Error(PREFIX + ' client bundle apply() failed: ' + describe(error), { cause: error })
+        }
         applied.set(ctx, components)
         return components
       },
@@ -93,10 +139,29 @@ const SOURCE_ORDER = {
 }
 // @@GENERATED-END@@
 
+/** 所有诊断信息的前缀：用户在控制台里搜这一个词就能找到本插件的问题。 */
+const PREFIX = '[dsh-vyra-agent-team]'
+
+/**
+ * 把任意 throw 出来的东西描述成一行。
+ * @param {unknown} error
+ * @returns {string}
+ */
+function describe(error) {
+  if (error instanceof Error) return error.message
+  try {
+    return String(error)
+  } catch {
+    return 'unknown error'
+  }
+}
+
 /**
  * 求值模块表。每个模块的 ESM 顶层 `import {…} from '…'` 换成 `__require('…')`、`export`
  * 换成往 `__exports` 上挂 —— 只认本仓库这几个文件用到的那几种写法（没有默认导出、没有
  * `export *`、没有动态 `import`）。模块之间**没有环**，按 `SOURCE_ORDER` 顺序递归即可。
+ *
+ * **它只被 `apply()` 调用，绝不在 factory 的同步路径里调用**：见文件头"factory 必须先进后退"。
  *
  * @returns {Record<string, object>} 以文件名（`data.js` / `index.js` / …）为键的导出表。
  */
@@ -105,10 +170,15 @@ function buildModules() {
   const load = (id) => {
     if (Object.hasOwn(cache, id)) return cache[id]
     const source = SOURCES[id]
-    if (typeof source !== 'string') throw new Error('agent-team client: missing module ' + id)
+    if (typeof source !== 'string') throw new Error('missing module ' + id)
     const exports = {}
     cache[id] = exports
-    const factory = new Function('__require', '__exports', rewrite(source, id) + '\n//# sourceURL=agent-team/' + id)
+    let factory
+    try {
+      factory = new Function('__require', '__exports', rewrite(source, id) + '\n//# sourceURL=agent-team/' + id)
+    } catch (error) {
+      throw new Error('cannot compile module ' + id + ': ' + describe(error), { cause: error })
+    }
     factory(load, exports)
     return exports
   }
