@@ -77,10 +77,17 @@
 
   const isOptional = (member) => member.required !== true
 
-  function platformMatches(member, platform) {
+  /**
+   * How a member's `when.platforms` reads: `matches`, `mismatch`, or `unknown`
+   * when the caller has no platform to check the rule against. Unknown is not
+   * a skip — the page cannot read `process.platform`, and calling a member
+   * "unsupported" on a guess hides one that works here.
+   */
+  function platformMatch(member, platform) {
     const platforms = member?.when?.platforms
-    if (!Array.isArray(platforms)) return true
-    return platforms.includes(platform)
+    if (!Array.isArray(platforms)) return 'matches'
+    if (typeof platform !== 'string' || platform === '') return 'unknown'
+    return platforms.includes(platform) ? 'matches' : 'mismatch'
   }
 
   function planInstall(template, bundles, platform) {
@@ -92,7 +99,8 @@
     for (const [position, member] of (template?.members ?? []).entries()) {
       const bundle = index.get(member.name)
       const inIndex = bundle !== undefined
-      const skipped = !platformMatches(member, platform)
+      const match = platformMatch(member, platform)
+      const skipped = match === 'mismatch'
 
       let state
       if (skipped) state = PLATFORM_SKIP
@@ -107,6 +115,7 @@
         required: member.required === true,
         state,
         enable,
+        ...(match === 'unknown' ? { platformUnknown: true } : {}),
       }
       rows.push(row)
 
@@ -243,6 +252,8 @@
   /**
    * Shrink one stored workbench to the row a card draws. The member array is
    * counted and dropped: `members` here is a number, never the array.
+   * `lastEdit` is passed through, because it is the one fact a card cannot
+   * derive: `dirty` says a workbench changed, and only `lastEdit` says by whom.
    */
   function summarize(workbench) {
     const document = isRecord(workbench) ? workbench : {}
@@ -256,20 +267,21 @@
       dirty: document.dirty === true,
       updatedAt: document.updatedAt ?? null,
       origin: document.origin ?? null,
+      ...(document.lastEdit === undefined || document.lastEdit === null ? {} : { lastEdit: document.lastEdit }),
     }
   }
 
   /**
-   * The orders a plan's installable members become. `install` and the Host's
-   * own `not-in-index` both download; `have` is already here, and
-   * `platform-skip` is not this machine's.
+   * The orders a plan's installable members become. Only `install` rows
+   * download: `have` is already here, `platform-skip` is not this machine's,
+   * and `not-in-index` is the row the plan itself labels as uninstallable.
    */
   function toOrders(plan, remote = {}) {
     const rows = Array.isArray(plan?.rows) ? plan.rows : []
     const entryOf = typeof remote.entryOf === 'function' ? remote.entryOf : (name) => ({ name, title: {}, versions: [], installation: { status: 'not-installed' } })
     const versionOf = typeof remote.versionOf === 'function' ? remote.versionOf : () => undefined
     return rows
-      .filter((row) => row?.state === 'install' || row?.state === NOT_IN_INDEX)
+      .filter((row) => row?.state === 'install')
       .map((row) => ({
         action: 'install',
         name: row.name,
@@ -2144,7 +2156,6 @@ window.__ModuleLoader__.load({
       wbShelfEmpty: '索引里还没有工作台模板。',
       wbMineTitle: '我的工作台',
       wbMineEmpty: '还没有属于你的工作台，从上面的模板装一套。',
-      wbMineCount: '{total} 套 · 当前启用 {active} 套',
       wbPlanInstall: '查看安装计划',
       wbPlanSwitch: '查看切换计划',
       wbInstallTitle: '安装「{title}」',
@@ -2157,8 +2168,10 @@ window.__ModuleLoader__.load({
       wbKpiRestart: '需重启（无 HMR 时全部）',
       wbPlanDownload: '下载后启用',
       wbPlanSkip: '本平台不支持',
+      wbPlatformUnknown: '平台未能读取',
       wbPlanHaveOff: '已装 · 将停用',
       wbPlanHaveOn: '已装 · 启用',
+      wbPlanWillEnable: '已装 · 将启用',
       wbPlanEnableHead: '切换后会启用',
       wbPlanDisableHead: '切换后会停用（来自「{title}」）',
       wbPlanMissing: '索引里没有这个成员，安装会失败',
@@ -2167,13 +2180,14 @@ window.__ModuleLoader__.load({
       wbPlanIsActive: '已经是当前工作台',
       wbApply: '安装这套工作台',
       wbSwitch: '切换',
+      // Wired in stage B, where the editor, undo and import/export land; the
+      // brief fixes their text now so a later task cannot invent its own words.
       wbUndo: '撤销',
       wbEdit: '编辑',
       wbNewBlank: '空白新建',
       wbImport: '导入 JSON',
       wbExport: '导出',
       wbDelete: '删除',
-      wbDeleteConfirm: '删除这套工作台？插件不会卸载，可在「已安装」里单独处理。',
       wbOpenInPanel: '在左侧打开「{title}」',
       wbOpenHint: '在左侧面板里打开',
       wbCurrent: '当前',
@@ -2188,6 +2202,7 @@ window.__ModuleLoader__.load({
       wbYouChanged: '你改过',
       wbTemplateNewer: '模板有新版本',
       wbApplied: '已安装「{title}」并设为当前工作台',
+      wbQueued: '已把「{title}」的成员交给安装队列，装好后再说',
       wbSwitched: '已切换到「{title}」',
       wbUndone: '已退回上一次状态',
       wbFailed: '工作台操作失败：{reason}',
@@ -2196,12 +2211,9 @@ window.__ModuleLoader__.load({
       wbServiceInstalling: '正在安装…',
       wbServiceReady: '工作台服务已就绪',
       wbServiceInstallFailed: '安装工作台服务失败：{reason}',
+      wbServiceSilent: '装上了，但服务没有响应（{reason}）。请重启客户端后再试。',
       wbLoading: '正在读取工作台…',
       wbRefresh: '重新读取',
-      wbPickerTitle: '选择要安装的工作台成员',
-      wbBlameUser: '你',
-      wbBlameAgent: 'Agent',
-      wbAt: '于 {at}',
       searchInstalled: '搜索已安装插件',
       installedSummary: '{total} 个已安装 · {enabled} 启用 · {disabled} 停用',
       installedEmptyTitle: '没有可显示的插件',
@@ -2392,7 +2404,6 @@ window.__ModuleLoader__.load({
       wbShelfEmpty: 'No workbench templates in the index yet.',
       wbMineTitle: 'My workbenches',
       wbMineEmpty: 'You have no workbench yet. Install one from the templates above.',
-      wbMineCount: '{total} workbenches · {active} active',
       wbPlanInstall: 'View install plan',
       wbPlanSwitch: 'View switch plan',
       wbInstallTitle: 'Install "{title}"',
@@ -2405,8 +2416,10 @@ window.__ModuleLoader__.load({
       wbKpiRestart: 'Need a restart (all, without HMR)',
       wbPlanDownload: 'Enable after download',
       wbPlanSkip: 'Not on this platform',
+      wbPlatformUnknown: 'Platform unknown',
       wbPlanHaveOff: 'Installed · will disable',
       wbPlanHaveOn: 'Installed · enabled',
+      wbPlanWillEnable: 'Installed · will enable',
       wbPlanEnableHead: 'Enabled after switching',
       wbPlanDisableHead: 'Disabled after switching (from "{title}")',
       wbPlanMissing: 'This member is not in the index; installing it will fail',
@@ -2415,13 +2428,13 @@ window.__ModuleLoader__.load({
       wbPlanIsActive: 'This is already the active workbench',
       wbApply: 'Install this workbench',
       wbSwitch: 'Switch',
+      // Wired in stage B, where the editor, undo and import/export land.
       wbUndo: 'Undo',
       wbEdit: 'Edit',
       wbNewBlank: 'New blank',
       wbImport: 'Import JSON',
       wbExport: 'Export',
       wbDelete: 'Delete',
-      wbDeleteConfirm: 'Delete this workbench? Its plugins are not uninstalled; handle them from Installed.',
       wbOpenInPanel: 'Open "{title}" in the left panel',
       wbOpenHint: 'Open it in the left panel',
       wbCurrent: 'Current',
@@ -2436,6 +2449,7 @@ window.__ModuleLoader__.load({
       wbYouChanged: 'Changed by you',
       wbTemplateNewer: 'The template has a newer version',
       wbApplied: 'Installed "{title}" and made it active',
+      wbQueued: 'Sent the members of "{title}" to the install queue',
       wbSwitched: 'Switched to "{title}"',
       wbUndone: 'Went back one step',
       wbFailed: 'Workbench action failed: {reason}',
@@ -2444,12 +2458,9 @@ window.__ModuleLoader__.load({
       wbServiceInstalling: 'Installing…',
       wbServiceReady: 'The workbench service is ready',
       wbServiceInstallFailed: 'Installing the workbench service failed: {reason}',
+      wbServiceSilent: 'Installed, but the service is not answering ({reason}). Restart the client and try again.',
       wbLoading: 'Reading workbenches…',
       wbRefresh: 'Read again',
-      wbPickerTitle: 'Choose the workbench members to install',
-      wbBlameUser: 'you',
-      wbBlameAgent: 'an Agent',
-      wbAt: 'at {at}',
       searchInstalled: 'Search installed plugins',
       installedSummary: '{total} installed · {enabled} enabled · {disabled} disabled',
       installedEmptyTitle: 'Nothing to show',
@@ -3839,9 +3850,12 @@ window.__ModuleLoader__.load({
      * The market's own index, handed to the page by the Host this tab already
      * asked for its first page. It is the source the degraded shelf reads, so a
      * profile that browsed a source does not fetch it twice.
-     * @type {string|null}
+     *
+     * It lives with the record it feeds, not beside it: a page whose sources
+     * change must not read templates from a URL the previous profile carried.
+     * @type {{ url: string|null }}
      */
-    let marketIndexUrl = null
+    const marketIndex = { url: null }
 
     /**
      * One request to the service.
@@ -3890,7 +3904,7 @@ window.__ModuleLoader__.load({
      * @returns {Promise<{ templates: object[], baseUrl: string|null }>}
      */
     async function readIndexTemplates(send = browserFetch) {
-      const candidates = [...new Set([...(marketIndexUrl === null ? [] : [marketIndexUrl]), ...WORKBENCH_INDEX_SOURCES])]
+      const candidates = [...new Set([...(marketIndex.url === null ? [] : [marketIndex.url]), ...WORKBENCH_INDEX_SOURCES])]
       for (const url of candidates) {
         try {
           const response = await send(url, { cache: 'no-store', signal: AbortSignal.timeout(WORKBENCH_TIMEOUT_MS) })
@@ -3945,15 +3959,25 @@ window.__ModuleLoader__.load({
 
     /**
      * Where a plan row's member stands, as the row's own label.
+     *
+     * The label has to agree with what pressing install will do, so `running`
+     * is the profile's own fact about the member, not the template's wish: a
+     * member that is installed but switched off is 「已装 · 将启用」 and the plan
+     * queues an enable for it, while one that is installed and running is
+     * 「已装 · 启用」 and the plan queues nothing.
      * @param {object} row - a row of the install or switch plan.
      * @param {boolean} swatch - whether the row means "stop this one".
+     * @param {boolean} [running] - whether the profile runs the member now.
      */
-    function planStateLabel(row, swatch) {
+    function planStateLabel(row, swatch, running) {
       if (row.state === 'platform-skip') return { key: 'wbPlanSkip', tone: 'bad' }
       if (row.state === 'not-in-index') return { key: 'wbPlanMissing', tone: 'bad' }
       if (swatch) return { key: 'wbPlanHaveOff', tone: 'warn' }
       if (row.state === 'install') return { key: 'wbPlanDownload', tone: 'warn' }
-      return { key: row.enable === false ? 'wbPlanHaveOff' : 'wbPlanHaveOn', tone: row.enable === false ? 'warn' : 'ok' }
+      if (row.enable === false) return { key: 'wbPlanHaveOff', tone: 'warn' }
+      return running === false
+        ? { key: 'wbPlanWillEnable', tone: 'warn' }
+        : { key: 'wbPlanHaveOn', tone: 'ok' }
     }
 
     /**
@@ -4044,6 +4068,9 @@ window.__ModuleLoader__.load({
         /** Drop the record, so the next visit reads the service again. */
         scope() {
           pending = null
+          // The index the shelf was reading belongs to the page that set it;
+          // a page whose sources differ must not inherit it.
+          marketIndex.url = null
           listeners.clear()
         },
       }
@@ -4244,7 +4271,7 @@ window.__ModuleLoader__.load({
         setSources(list)
         // The workbench shelf reads templates from the index this page already
         // opened, so a degraded page never guesses which edition to fetch.
-        marketIndexUrl = list.find((item) => item.url === activeUrl)?.url ?? list[0]?.url ?? null
+        marketIndex.url = list.find((item) => item.url === activeUrl)?.url ?? list[0]?.url ?? null
         // Prefer the region's Veyra source; when the Host has no sources at
         // all, the built-in dsh.so browser is still a usable landing page.
         setActiveUrl((current) => {
@@ -5136,7 +5163,9 @@ window.__ModuleLoader__.load({
             agentBlock,
             h('div', { className: 'vpm-summary' },
               view === 'workbench'
-                ? t('wbShelfLead')
+                // The shelf draws `wbShelfLead` itself, under its heading; the
+                // hero names this segment instead of repeating that sentence.
+                ? t('viewWorkbench')
                 : view === 'installed'
                   ? t('installedSummary', {
                     total: installedBundles.length,
@@ -5742,12 +5771,21 @@ window.__ModuleLoader__.load({
         try {
           // The plan's orders first: the queue downloads what is missing and
           // leaves every member the plan marked `have` exactly as it is.
-          enqueueOrders(wbToOrders(plan, { entryOf: (name) => orderFor('install', name, profile).entry, profile })
-            .map((order) => orderFor('install', order.name, profile)))
+          // The plan's orders first. Only `install` rows download; a `have` row
+          // whose member is switched off is labelled 「将启用」, so it becomes an
+          // enable order here — the label and the action are the same plan.
+          const downloads = wbToOrders(plan, { entryOf: (name) => orderFor('install', name, profile).entry, profile })
+            .map((order) => orderFor('install', order.name, profile))
+          const switchesOn = plan.rows
+            .filter((row) => row.state === 'have' && row.enable === true && profile.get(row.name)?.enabled !== true)
+            .map((row) => orderFor('enable', row.name, profile))
+          enqueueOrders([...downloads, ...switchesOn])
           if (!available) {
-            // Degraded: nothing can be stored, so the members are installed
-            // and the page claims nothing beyond that.
-            setNotice({ tone: 'ok', key: 'wbApplied', params: { title: workbenchTitle(template.title, lang) } })
+            // Degraded: nothing can be stored, so the members are queued and the
+            // page says so. It does not claim they are installed — the queue
+            // reports each result in its own bar, and this page cannot know
+            // yet.
+            setNotice({ tone: 'ok', key: 'wbQueued', params: { title: workbenchTitle(template.title, lang) } })
             return
           }
           const id = freeWorkbenchId(isWorkbenchId(template.id) ? template.id : 'workbench', new Set(mine.map((row) => row.id)))
@@ -5854,13 +5892,40 @@ window.__ModuleLoader__.load({
         }
       }, [activeId, templateFor, readBundles])
 
+      /**
+       * Install the service from the degraded banner, then prove it answers.
+       *
+       * The install answer is the Host's word, not the service's: `installBundle`
+       * resolving means the request was accepted, and a bundle that fails to
+       * load still answers 200 to the install. So the note that says "ready" is
+       * only shown after a real `GET /state` comes back — the same read that
+       * makes the banner disappear. Until then the banner stays up and the
+       * reason is on screen, because a green "ready" under a red banner is
+       * worse than no note at all: it tells a person to stop looking.
+       */
       const installService = useCallback(async () => {
         if (installingService) return
         setInstallingService(true)
         setNotice(null)
         try {
           const answer = await remote.pluginManager.installBundle(SERVICE_PACKAGE, { enabled: true })
-          if (!answer.ok) { setNotice({ tone: 'bad', key: 'wbServiceInstallFailed', params: { reason: answer.error.message } }); return }
+          if (!answer.ok) {
+            setNotice({ tone: 'bad', key: 'wbServiceInstallFailed', params: { reason: answer.error?.message ?? 'install refused' } })
+            return
+          }
+          const probe = await workbenchApi('/state', { fetch: workbenchRecords.fetch() })
+          const live = probe.ok && wbReadState(probe.value).available
+          if (!live) {
+            // Installed, but the plugin does not answer: the banner stays and
+            // the reason is on screen. Nothing here claims the service works.
+            setNotice({
+              tone: 'bad',
+              key: 'wbServiceSilent',
+              params: { reason: probe.ok ? 'no-answer' : (probe.error ?? 'no-answer') },
+            })
+            return
+          }
+          workbenchRecords.patch({ available: true, state: wbReadState(probe.value) })
           setNotice({ tone: 'ok', key: 'wbServiceReady' })
           await readAll()
         } catch (error) {
@@ -5872,6 +5937,10 @@ window.__ModuleLoader__.load({
 
       const banner = notice === null ? null : h('div', {
         key: 'notice', className: `vpm-wb-note ${notice.tone}`, role: 'status',
+      }, t(notice.key, notice.params))
+      // The same sentence, drawn beside the banner at the top of the page.
+      const noticeBar = notice === null ? null : h('div', {
+        key: 'notice-top', className: `vpm-wb-note ${notice.tone}`, role: 'status',
       }, t(notice.key, notice.params))
 
       const templateCard = (template) => {
@@ -5945,6 +6014,8 @@ window.__ModuleLoader__.load({
           else group.templates.push(template)
         }
         return h('div', { key: 'shelf', className: 'vpm-wb-shelf' },
+          // The one place the shelf explains itself. The hero above names the
+          // segment, not the shelf, so the two never repeat a sentence.
           h('p', { className: 'vpm-wb-lead' }, t('wbShelfLead')),
           scenes.map((scene) => h('section', { key: scene.key === '' ? 'other' : scene.key, className: 'vpm-wb-scene' },
             scene.key === '' ? null : h('h3', { className: 'vpm-section-title' }, scene.key, h('span', { className: 'vpm-count' }, scene.templates.length)),
@@ -5996,7 +6067,10 @@ window.__ModuleLoader__.load({
           h('span', null, t(kpi.key)))))
 
       const planRow = (member, swatch) => {
-        const label = planStateLabel({ ...member, state: member.state ?? 'have' }, swatch)
+        // A `have` row is only "enabled" when the profile actually runs it; a
+        // member that is installed but switched off is planned to be enabled.
+        const running = bundles.get(member.name)?.enabled === true
+        const label = planStateLabel({ ...member, state: member.state ?? 'have' }, swatch, running)
         return h('div', {
           key: `${swatch ? 'off' : 'on'}-${member.name}`,
           className: `vpm-wb-row ${swatch ? 'vpm-wb-row-off' : 'vpm-wb-row-on'} vpm-wb-member-${member.name}`,
@@ -6004,7 +6078,12 @@ window.__ModuleLoader__.load({
           h('span', { className: `vpm-wb-dot${swatch ? '' : ' on'}` }),
           h('span', { className: 'vpm-wb-row-name' }, member.title === undefined ? member.name : text(member.title)),
           h('code', { className: 'vpm-wb-row-pkg' }, member.name),
-          h('span', { className: `vpm-tag ${label.tone}` }, t(label.key)))
+          h('span', { className: `vpm-tag ${label.tone}` }, t(label.key)),
+          // The platform rule exists but could not be checked here: say so on
+          // the row rather than folding it into "not supported".
+          member.platformUnknown === true && !swatch
+            ? h('span', { key: 'platform', className: 'vpm-tag warn' }, t('wbPlatformUnknown'))
+            : null)
       }
 
       const planHead = (eyebrow, title, sub) => h('div', { className: 'vpm-wb-plan-head' },
@@ -6116,7 +6195,12 @@ window.__ModuleLoader__.load({
           view.kind === 'plan-install' ? installPlanView()
             : view.kind === 'plan-switch' ? switchPlanView()
               : h('div', { className: 'vpm-wb-home' },
+                // The degraded banner is for "no service"; the notice is the
+                // answer to the last action, whatever the service now says —
+                // dropping it once `available` flips would hide the very
+                // sentence that says the install worked.
                 available ? null : banner,
+                available ? noticeBar : null,
                 shelf(),
                 mineList())))
     }

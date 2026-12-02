@@ -10,6 +10,7 @@ import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import assert from 'node:assert/strict'
 import { planInstall, planSwitch } from './workbench/plan.mjs'
+import { readState as apiReadState, summarize as apiSummarize, toOrders as apiToOrders } from './workbench/api.mjs'
 import { deriveFromMembers } from './workbench/derive.mjs'
 import { isWorkbenchId, recordBundleName, SCHEMA as WORKBENCH_SCHEMA, SERVICE_PACKAGE, API_PREFIX, WHEN_PLATFORMS } from './workbench/config.mjs'
 
@@ -56,6 +57,7 @@ const {
   recordBundleName: bundleRecordBundleName,
   WORKBENCH_SCHEMA: bundleWorkbenchSchema, SERVICE_PACKAGE: bundleServicePackage,
   API_PREFIX: bundleApiPrefix, WHEN_PLATFORMS: bundleWhenPlatforms,
+  wbReadState, wbSummarize, wbToOrders,
   AGENT_HINTS, QUEUE_AUTO_OPEN, ZH, EN,
 } = __internal
 
@@ -701,11 +703,11 @@ assert.equal(region.snapshot().active, 'domestic')
     { template: { id: 'empty', members: [] }, bundles: new Map() },
   ]
   for (const input of installs) {
-    for (const platform of ['win32', 'linux', 'wsl']) {
+    for (const platform of ['win32', 'linux', 'wsl', undefined]) {
       assert.deepEqual(
         pure.planInstall(input.template, input.bundles, platform),
         planInstall(input.template, input.bundles, platform),
-        `planInstall agrees for ${input.template.id} on ${platform}`,
+        `planInstall agrees for ${input.template.id} on ${platform ?? '(unknown)'}`,
       )
     }
   }
@@ -751,6 +753,53 @@ assert.equal(region.snapshot().active, 'domestic')
   assert.equal(pure.SERVICE_PACKAGE, SERVICE_PACKAGE, 'the service package name agrees')
   assert.equal(pure.API_PREFIX, API_PREFIX, 'the route prefix agrees')
   assert.deepEqual(pure.WHEN_PLATFORMS, WHEN_PLATFORMS, 'the platform list agrees with the inlined copy')
+
+  // The three readers of the service's JSON are inlined the same way and were
+  // the one part of the layer with no comparison: the plan functions above are
+  // checked, `readState`/`summarize`/`toOrders` are not, so a page could parse a
+  // service answer differently from the module the tests are written against.
+  const apiCases = [
+    // GET /state
+    { call: 'readState', args: [undefined] },
+    { call: 'readState', args: [{ error: { code: 'not-found', message: 'no route' } }] },
+    { call: 'readState', args: [{ version: 1, active: 'w1', workbenches: ['w1', 'w2'], history: [{ action: 'activate' }], unreadable: [] }] },
+    { call: 'readState', args: [{ version: 1, active: null }] },
+    { call: 'readState', args: [null] },
+    { call: 'readState', args: ['not an object'] },
+    // GET /workbenches
+    { call: 'summarize', args: [{
+      schema: 'vyra.workbench/1', id: 'w1', title: { en: 'Creator', zh: '创作者' }, dirty: true,
+      members: [{ name: 'a', enabled: true }, { name: 'b', enabled: false }, { name: 'c' }],
+      updatedAt: '2026-12-01T00:00:00Z', origin: { kind: 'template', templateId: 'creator' },
+      lastEdit: { by: 'agent', at: '2026-12-01T21:04:00Z' },
+    }] },
+    { call: 'summarize', args: [{ id: 'w2', title: { en: 'Only English' }, members: [] }] },
+    { call: 'summarize', args: [{ id: 'w3', title: 'plain string', lastEdit: null }] },
+    { call: 'summarize', args: [{ id: 'w4', members: [{ name: 'a' }], active: true, dirty: false }] },
+    { call: 'summarize', args: [undefined] },
+    // planInstall -> the orders the queue runs
+    { call: 'toOrders', args: [planInstall(installs[0].template, installs[0].bundles, 'win32')] },
+    { call: 'toOrders', args: [planInstall(installs[0].template, installs[0].bundles, 'linux')] },
+    { call: 'toOrders', args: [planInstall(installs[1].template, installs[1].bundles, 'win32')] },
+    { call: 'toOrders', args: [undefined] },
+    { call: 'toOrders', args: [{ rows: [{ name: 'here', state: 'have' }, { name: 'other', state: 'platform-skip' }, { name: 'ghost', state: 'not-in-index' }] }] },
+  ]
+  const apiNames = {
+    readState: [wbReadState, pure.readState, apiReadState],
+    summarize: [wbSummarize, pure.summarize, apiSummarize],
+    toOrders: [wbToOrders, pure.toOrders, apiToOrders],
+  }
+  for (const [name, [exported, inlined, module]] of Object.entries(apiNames)) {
+    assert.equal(typeof exported, 'function', `the bundle publishes ${name}`)
+    assert.equal(exported, inlined, `__internal hands the tab the inlined ${name}`)
+    for (const { call, args } of apiCases.filter((each) => each.call === name)) {
+      assert.deepEqual(
+        inlined(...args),
+        module(...args),
+        `${call} agrees for ${JSON.stringify(args).slice(0, 120)}`,
+      )
+    }
+  }
 
   // The tab reads the layer through `__internal`, so that surface must be the
   // same functions the comparison above just checked.

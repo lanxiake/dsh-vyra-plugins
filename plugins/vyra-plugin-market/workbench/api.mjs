@@ -68,8 +68,13 @@ function displayTitle(title, id) {
  * order of magnitude more bytes than a card needs, so the member array is
  * counted and dropped: `members` here is a number, never the array. The full
  * document is `GET /workbenches/<id>` for whoever needs it.
+ *
+ * `lastEdit` is carried through because it is the one fact a card cannot derive:
+ * `dirty` says a workbench was changed, and only `lastEdit` says by whom. It is
+ * absent, not invented, when the document has none — a workbench that still
+ * follows its template has no edit to report.
  * @param {object} workbench - a stored definition.
- * @returns {{id: string, title: string, members: number, enabled: number, active: boolean, dirty: boolean, updatedAt: unknown, origin: unknown}} the card's facts.
+ * @returns {{id: string, title: string, members: number, enabled: number, active: boolean, dirty: boolean, updatedAt: unknown, origin: unknown, lastEdit?: unknown}} the card's facts.
  */
 export function summarize(workbench) {
   const document = isRecord(workbench) ? workbench : {}
@@ -83,21 +88,19 @@ export function summarize(workbench) {
     dirty: document.dirty === true,
     updatedAt: document.updatedAt ?? null,
     origin: document.origin ?? null,
+    ...(document.lastEdit === undefined || document.lastEdit === null ? {} : { lastEdit: document.lastEdit }),
   }
 }
 
 /**
  * The orders a plan's installable members become.
  *
- * Two rows are downloadable. `install` is absent here and in the index. What
- * `planInstall` calls `not-in-index` is a member whose package the Host has no
- * record of at all: on a profile where it was never installed, `listBundles()`
- * does not carry it, so `planInstall` cannot tell it apart from a name the
- * index lacks — and the brief's own plan (one member present, one absent) draws
- * exactly that row for the absent one. An install order tries the package
- * anyway and fails loudly with the Host's reason, which is better than a plan
- * that silently installs nothing. `have` is already here and must not be
- * reinstalled, and `platform-skip` is not this machine's.
+ * Only `install` rows become orders. `have` is already here and must not be
+ * reinstalled; `platform-skip` is not this machine's; and `not-in-index` is a
+ * member the index cannot name — the row the plan itself labels "installing this
+ * will fail", so an order for it would make the label a lie and spend a download
+ * on a certainty. A required `not-in-index` member blocks the whole template in
+ * `planInstall`; an optional one is simply left out here.
  *
  * `entry` and `version` are the market's own order shape, filled by the caller
  * from the index it already holds; the name alone is enough to build a valid
@@ -111,7 +114,7 @@ export function toOrders(plan, remote = {}) {
   const entryOf = typeof remote.entryOf === 'function' ? remote.entryOf : (name) => ({ name, title: {}, versions: [], installation: { status: 'not-installed' } })
   const versionOf = typeof remote.versionOf === 'function' ? remote.versionOf : () => undefined
   return rows
-    .filter((row) => row?.state === 'install' || row?.state === NOT_IN_INDEX)
+    .filter((row) => row?.state === 'install')
     .map((row) => ({
       action: 'install',
       name: row.name,

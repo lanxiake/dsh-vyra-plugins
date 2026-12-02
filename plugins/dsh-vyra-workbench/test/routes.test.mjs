@@ -252,7 +252,7 @@ test('GET workbenches answers summaries, not documents', async () => {
   assert.equal(summary.title, 'w1', 'the summary carries the display title as a string')
   assert.equal(summary.members, 2, 'members is a count')
   assert.equal(Array.isArray(summary.members), false, 'the member list is not in a summary')
-  assert.deepEqual(Object.keys(summary).sort(), ['active', 'dirty', 'enabled', 'id', 'members', 'origin', 'title', 'updatedAt'])
+  assert.deepEqual(Object.keys(summary).sort(), ['active', 'dirty', 'enabled', 'id', 'lastEdit', 'members', 'origin', 'title', 'updatedAt'])
   assert.equal(summary.enabled, 1, 'one of the two members is enabled')
   assert.equal(summary.active, false)
   assert.equal(summary.dirty, false)
@@ -260,9 +260,32 @@ test('GET workbenches answers summaries, not documents', async () => {
   assert.equal(summary.origin, null)
 })
 
+// 5b
+test('GET workbenches carries lastEdit, so a card can name who changed it', async () => {
+  // `dirty` says a workbench was changed; only `lastEdit` says by whom. Without
+  // it the market's cards have to credit the person for an Agent's edit, which
+  // is a false attribution the service is the only one able to prevent: it holds
+  // the whole document even when it answers a summary.
+  const edit = { by: 'agent', at: '2026-12-01T21:04:00Z' }
+  await put('w1', workbench('w1', { dirty: true, lastEdit: edit, origin: { kind: 'template', templateId: 'starter' } }))
+  await put('w2')
+
+  const list = await (await request('GET', '/workbenches', { origin: false })).json()
+  const byId = new Map(list.map((entry) => [entry.id, entry]))
+
+  assert.deepEqual(byId.get('w1').lastEdit, edit, 'the summary carries the last edit as stored')
+  assert.equal(byId.get('w1').dirty, true)
+  assert.deepEqual(byId.get('w1').origin, { kind: 'template', templateId: 'starter' }, 'the summary carries the origin')
+  // A workbench that was never edited has no edit to report, and the summary
+  // must not invent one.
+  assert.equal(byId.get('w2').lastEdit, null)
+  assert.equal(byId.get('w2').origin, null)
+  // The list is still a summary: the member array stays out of it.
+  assert.equal(Array.isArray(byId.get('w1').members), false)
+})
+
 // 6
-test('GET workbenches/<id> is the full document; an unknown id is 404', async () => {
-  await put('w1')
+test('GET workbenches/<id> is the full document; an unknown id is 404', async () => {  await put('w1')
   for (const query of ['', '?full=1']) {
     const response = await request('GET', `/workbenches/w1${query}`, { origin: false })
     assert.equal(response.status, 200)

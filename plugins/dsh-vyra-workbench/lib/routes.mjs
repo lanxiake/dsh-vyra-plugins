@@ -220,6 +220,11 @@ function freeId(id, taken) {
  * four things a shelf draws - the title, how many members, how many of them are
  * enabled, and whether this is the active one. `GET workbenches/<id>` answers the
  * whole document for a caller that needs it.
+ *
+ * `lastEdit` and `origin` ride along because they are the two facts a card cannot
+ * derive. `dirty` says a workbench was changed; only `lastEdit` says by whom, and
+ * a page that receives `dirty` alone has to credit the person for an Agent's edit.
+ * Both are single small objects, not the member array the summary excludes.
  * @param workbench - a stored definition.
  * @param active - the id of the active workbench, or `null`.
  */
@@ -234,6 +239,7 @@ function summarize(workbench, active) {
     dirty: workbench.dirty === true,
     updatedAt: workbench.updatedAt ?? null,
     origin: workbench.origin ?? null,
+    lastEdit: workbench.lastEdit ?? null,
   }
 }
 

@@ -182,9 +182,12 @@ function makeWorkbenchService(service, index) {
     const parsed = new URL(String(url), 'https://example.invalid')
     seen.push({ url: parsed.pathname, method: String(options.method ?? 'GET').toUpperCase() })
     // Nothing arrives from the network unless a check asks for it: every
-    // request fails, and a check that wants an answer supplies one.
-    if (parsed.pathname.startsWith('/vyra-workbench/api/') && service === undefined) throw new TypeError('Failed to fetch')
-    if (service === undefined && index === undefined) throw new TypeError('Failed to fetch')
+    // request fails, and a check that wants an answer supplies one. A service
+    // that only exists after 「装上」 supplies `goesLive`, and answers nothing
+    // until the Host reports the install — which is what a 404 looks like.
+    const live = typeof service?.goesLive === 'function' ? service.goesLive() : service !== undefined
+    if (parsed.pathname.startsWith('/vyra-workbench/api/') && !live) throw new TypeError('Failed to fetch')
+    if (!live && index === undefined) throw new TypeError('Failed to fetch')
     const state = service?.state ?? {
       version: 1,
       active: null,
@@ -192,7 +195,7 @@ function makeWorkbenchService(service, index) {
       history: [],
     }
     const body = parsed.pathname.endsWith('/index.json') ? index
-      : service === undefined ? { ok: false }
+      : !live ? { ok: false }
         : parsed.pathname.endsWith('/state') ? state
           : parsed.pathname === '/vyra-workbench/api/workbenches' ? (service.workbenches ?? [])
             : parsed.pathname === '/vyra-workbench/api/templates' ? (service.templates ?? [])
@@ -1060,7 +1063,9 @@ await (async () => {
   //    the profile already has.
   {
     const { tree, remote, settle, runner } = await openWorkbench({
-      bundles: [bundle('alpha')],
+      // `alpha` is installed; `beta` is a package the profile knows but has
+      // not installed — the one row that genuinely needs a download.
+      bundles: [bundle('alpha'), bundle('beta', { installed: false })],
       service: { bundles: [bundle('alpha')], workbenches: [] },
       templates: [template('creator', 'Creator Studio', [{ name: 'alpha', required: true }, { name: 'beta' }])],
     })
@@ -1105,6 +1110,115 @@ await (async () => {
     await drainQueue(settle)
     takeover()
     assert.deepEqual(queued, [], 'an installed member is never queued as an install')
+  }
+  // 3c. 「装上」 says the service is ready only when it really is.
+  //
+  // The install answer is not proof: `installBundle` resolving says the Host
+  // accepted the request, and the plugin it installed still has to answer. A
+  // page that trusts the answer alone shows a green "ready" note under the red
+  // banner, which is the one thing a person acts on — so the path probes
+  // `/state` after installing and keeps the banner until that probe answers.
+  {
+    // The happy branch: the service starts absent, the Host reports the
+    // install, and the routes begin answering — the note says ready and the
+    // banner goes away.
+    let installed = false
+    const { tree, settle } = await openWorkbench({
+      service: { goesLive: () => installed, bundles: [], workbenches: [] },
+      templates: [template('creator', 'Creator Studio', [{ name: 'alpha', required: true }])],
+    })
+    assert.ok(texts(tree).join(' | ').includes('wbServiceMissing'), 'the degraded page says the service is missing')
+    buttonByText(tree, 'wbServiceInstall').props.onClick()
+    installed = true
+    await drainQueue(settle)
+    const ready = await settle()
+    const drawn = texts(ready).join(' | ')
+    assert.ok(drawn.includes('wbServiceReady'), `a live service is reported ready, got: ${drawn}`)
+    assert.ok(!drawn.includes('wbServiceMissing'), 'and the missing banner is gone')
+    assert.ok(!drawn.includes('wbServiceInstallFailed'), 'with no failure note beside it')
+  }
+  {
+    // The failing branch: the Host answers the install, but the service still
+    // does not respond. Nothing is claimed ready, the banner stays, and the
+    // reason is on screen.
+    const { tree, settle } = await openWorkbench({
+      service: { goesLive: () => false, bundles: [], workbenches: [] },
+      templates: [template('creator', 'Creator Studio', [{ name: 'alpha', required: true }])],
+    })
+    buttonByText(tree, 'wbServiceInstall').props.onClick()
+    await drainQueue(settle)
+    const after = await settle()
+    const drawn = texts(after).join(' | ')
+    assert.ok(!drawn.includes('wbServiceReady'), `a service that never answers is not called ready, got: ${drawn}`)
+    assert.ok(drawn.includes('wbServiceMissing'), 'the banner stays up')
+    assert.ok(drawn.includes('wbServiceSilent') || drawn.includes('wbServiceInstallFailed'),
+      `and the failure is stated, not swallowed, got: ${drawn}`)
+  }
+  // 3d. A member that is installed but switched off is labelled "will enable",
+  //    and the plan actually enables it. The label and the order must agree:
+  //    a row that says 「将启用」 while only an install is queued leaves the
+  //    member disabled and the label a lie.
+  {
+    const { tree, remote, settle, runner } = await openWorkbench({
+      // `alpha` is installed and running; `beta` is installed but disabled, so
+      // the plan promises to switch it on.
+      bundles: [bundle('alpha'), bundle('beta', { installed: true, enabled: false })],
+      service: { bundles: [bundle('alpha')], workbenches: [] },
+      templates: [template('creator', 'Creator Studio', [{ name: 'alpha', required: true }, { name: 'beta' }])],
+    })
+    runner.update({ queue: [], current: null, running: null, outcome: null, failures: new Map(), completed: 0, total: 0, cancel: false, canceling: false })
+    buttonByText(tree, 'wbPlanInstall').props.onClick()
+    const plan = await settle()
+    const rowOf = (name) => findAll(plan, (node) => String(node.props?.className ?? '').split(' ').includes(`vpm-wb-member-${name}`))[0]
+    const betaRow = rowOf('beta')
+    assert.ok(betaRow !== undefined, 'beta is a plan row')
+    assert.ok(texts(betaRow).join(' | ').includes('wbPlanWillEnable'),
+      `an installed-but-disabled member says it will be enabled, got: ${texts(betaRow).join(' | ')}`)
+    assert.ok(!texts(betaRow).join(' | ').includes('wbPlanHaveOn'),
+      'and is not also called already enabled')
+    const queued = []
+    const takeover = runner.subscribe((state) => {
+      for (const order of [...state.queue, ...(state.current === null ? [] : [state.current.order])]) {
+        if (!queued.some((seen) => seen.entry.name === order.entry.name)) queued.push(order)
+      }
+    })
+    buttonByText(plan, 'wbApply').props.onClick()
+    await drainQueue(settle)
+    takeover()
+    assert.deepEqual(
+      queued.map((order) => [order.action, order.entry.name]).sort(),
+      [['enable', 'beta']],
+      `the plan enables what it promised to enable (queued ${JSON.stringify(queued.map((o) => [o.action, o.entry?.name]))})`,
+    )
+    assert.ok(remote.calls.some(([name, bundleName, enabled]) => name === 'setBundleEnabled' && bundleName === 'beta' && enabled === true),
+      'and the Host is actually asked to enable it')
+  }
+  // 3e. An unknown platform is unknown, not "unsupported".
+  //
+  // The page cannot read `process.platform`; it gets the Host's platform from
+  // the boot payload. When that is missing, a member with a `when.platforms`
+  // rule used to be labelled 「本平台不支持」 — a claim the page has no fact for,
+  // on a Windows box that may well support it. Unknown keeps the member in the
+  // install state and says the platform could not be read.
+  {
+    const { tree, settle } = await openWorkbench({
+      // No `__DSH_BOOT__` in the stub: the platform is unknown here, exactly as
+      // it is in a browser whose boot payload did not carry one.
+      bundles: [bundle('alpha'), bundle('beta', { installed: false })],
+      service: { bundles: [bundle('alpha')], workbenches: [] },
+      templates: [template('creator', 'Creator Studio', [
+        { name: 'alpha', required: true },
+        { name: 'beta', when: { platforms: ['win32'] } },
+      ])],
+    })
+    buttonByText(tree, 'wbPlanInstall').props.onClick()
+    const plan = await settle()
+    const betaRow = findAll(plan, (node) => String(node.props?.className ?? '').split(' ').includes('vpm-wb-member-beta'))[0]
+    assert.ok(betaRow !== undefined, 'beta is a plan row')
+    const drawn = texts(betaRow).join(' | ')
+    assert.ok(!drawn.includes('wbPlanSkip'), `an unreadable platform is not called unsupported, got: ${drawn}`)
+    assert.ok(drawn.includes('wbPlanDownload'), 'the member stays installable')
+    assert.ok(drawn.includes('wbPlatformUnknown'), `and the row says the platform could not be read, got: ${drawn}`)
   }
   // 4. My workbenches: the active one is marked, and a changed one says who.
   {

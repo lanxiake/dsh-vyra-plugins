@@ -24,15 +24,22 @@ const MANAGEMENT_REQUIRED = 'management-required'
 
 /**
  * Whether a member's `when.platforms` matches the platform running the market.
- * A member without `when` carries no platform rule and always matches.
+ *
+ * Three answers, not two. A member without `when` carries no rule and always
+ * applies. When the platform *is* known, the rule decides. When it is not — the
+ * browser page has no `process.platform`, and its boot payload may not carry
+ * one — a member with a rule is neither matched nor refused: calling it
+ * "unsupported" would be a claim the caller has no fact for, and would hide a
+ * member that works on this very machine.
  * @param {object} member - a template member.
- * @param {string} platform - `process.platform`, or `'wsl'`.
- * @returns {boolean} true when the member applies here.
+ * @param {string|undefined} platform - `process.platform`, or `'wsl'`; undefined when unknown.
+ * @returns {'matches'|'mismatch'|'unknown'} how the rule reads.
  */
-function platformMatches(member, platform) {
+function platformMatch(member, platform) {
   const platforms = member?.when?.platforms
-  if (!Array.isArray(platforms)) return true
-  return platforms.includes(platform)
+  if (!Array.isArray(platforms)) return 'matches'
+  if (typeof platform !== 'string' || platform === '') return 'unknown'
+  return platforms.includes(platform) ? 'matches' : 'mismatch'
 }
 
 /**
@@ -40,17 +47,18 @@ function platformMatches(member, platform) {
  * (spec §6.1 steps 1–4).
  *
  * A row's `state` is `have` (installed here), `install` (absent and
- * available), `platform-skip` (this platform is not the member's) or
+ * available), `platform-skip` (a known platform the member does not run on) or
  * `not-in-index` (the index does not carry the name). `enable` is the
  * template's own `enabled`, forced off when the member is skipped — a skipped
  * member is never enabled, and `enabled: false` members are installed but left
- * disabled rather than dropped.
+ * disabled rather than dropped. An unknown platform never skips a member; the
+ * row carries `platformUnknown: true` so the page can say it could not tell.
  *
  * A required member that is not in the index blocks the whole template, with
  * the same wording the build-time check uses; an optional one only warns.
  * @param {object} template - a `vyra.workbench/1` template.
  * @param {Map<string, object>} bundles - the Host's `listBundles()` keyed by name.
- * @param {string} platform - `process.platform`, or `'wsl'`.
+ * @param {string} [platform] - `process.platform`, `'wsl'`, or undefined when unknown.
  * @returns {{ rows: object[], blocked: string[], warnings: string[] }} the plan.
  */
 export function planInstall(template, bundles, platform) {
@@ -62,7 +70,8 @@ export function planInstall(template, bundles, platform) {
   for (const [position, member] of (template?.members ?? []).entries()) {
     const bundle = index.get(member.name)
     const inIndex = bundle !== undefined
-    const skipped = !platformMatches(member, platform)
+    const match = platformMatch(member, platform)
+    const skipped = match === 'mismatch'
 
     let state
     if (skipped) state = PLATFORM_SKIP
@@ -77,6 +86,9 @@ export function planInstall(template, bundles, platform) {
       required: member.required === true,
       state,
       enable,
+      // The rule exists but the platform could not be read: the member is kept,
+      // and the page says so rather than guessing either way.
+      ...(match === 'unknown' ? { platformUnknown: true } : {}),
     }
     rows.push(row)
 
