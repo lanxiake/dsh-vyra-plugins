@@ -14085,3 +14085,58 @@ video.wl-viewer-media {
  * 单独一轮做（见提交说明里的"未做"清单）。
  * ═══════════════════════════════════════════════════════════════════════════ */
 
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * 导出页：5 个媒体列（表情包 / 语音 / 图片 / 视频 / 文件）
+ *
+ * 用户 2026-12-02 给的截图里，表格从「最新消息时间」往右是 5 个计数列。
+ * 这一批样式只给**新加的列**，不动已有的行/表头布局——
+ *
+ *   上一轮我按截图改 `.wl-xp-bar`（以为是顶部工具栏），
+ *   结果它是底部提交栏，把布局挤歪了。教训：**只写新类名，不覆盖已有类名。**
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+/* 表头的媒体列名：次要色、居中（与数值列对齐）。 */
+.wl-xp-col-type {
+  justify-self: center;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+/* 行内的媒体数值：居中、等宽数字。 */
+.wl-xp-cell-type {
+  justify-self: center;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  white-space: nowrap;
+}
+
+/* 没统计到的那一格：淡一点，用一条短横线表示"这里没有数"。
+ * 与「0」区分开——0 是"确实一条都没有"，横线是"没算到"。 */
+.wl-xp-cell-type[data-known='false'] {
+  color: color-mix(in srgb, var(--dsw-alias-label-secondary) 55%, transparent);
+}
+
+/* ── 表格的列宽：给了媒体列之后，不要让会话列把别的挤没 ─────────────
+ *
+ * 只约束**列名行与行内**这两条 flex 容器的子项，不改它们的 display。
+ * 会话列吃剩余空间，其余列固定最小宽度。
+ */
+.wl-xp-table-row .wl-xp-pick-row {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.wl-xp-table-row .wl-xp-cell,
+.wl-xp-table-cols > * {
+  flex: none;
+}
+
+/* 会话那一格给它一个上限：太长的名字在这页没有价值，截断更整齐。 */
+.wl-xp-table-row .wl-xp-pick-name {
+  max-width: 320px;
+}

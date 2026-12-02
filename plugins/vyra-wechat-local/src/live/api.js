@@ -300,6 +300,21 @@ export function analyticsGroup(account, talker, options = {}, { signal } = {}) {
 }
 
 /**
+ * 导出页表格用的**每个会话的分类型计数**（`export.typeCounts` → `live_stats` 的 `allTalkers`）。
+ *
+ * → `{ talkerTypes: { [talker]: { count, mine, theirs, system, byType } }, total, scanned }`
+ *
+ * `byType` 的键是微信的消息类型码（1 文本 / 3 图片 / 34 语音 / 43 视频 / 47 表情 / 49 链接文件…），
+ * 页面用类型映射把它们铺到表格那几列。
+ */
+export function exportTypeCounts(account, { since, until, signal } = {}) {
+  const args = { account }
+  if (Number.isSafeInteger(since) && since > 0) args.since = since
+  if (Number.isSafeInteger(until) && until > 0) args.until = until
+  return liveRpc('export.typeCounts', args, { signal })
+}
+
+/**
  * 年度报告的年份表（`reports.years`）→ `{ rows, account, degraded, cached, savedAt, cacheError }`。
  *
  * `refresh: false` = **只给缓存**（没有缓存就是空表，不打侧车）：侧车没起来时年份选择器

@@ -62,6 +62,7 @@ import { CONTACT_TYPE_LABELS, CONTACT_TYPES } from '../../../../lib/live/contact
 import { PRESET_LABELS, resolveRange } from '../../../../lib/live/time-range.js'
 import { rangeLine } from '../../../../lib/live/footprint.js'
 import { useAccount } from '../../components/account-bar.js'
+import { TYPE_COLUMNS, typeColumnsOf, totalOf } from './type-columns.js'
 import { Avatar } from '../../components/conversation-rows.js'
 import { useResetOnAccount } from '../../components/conversation-list.js'
 import { TimeRangePicker } from '../../components/resources-grid.js'
@@ -199,22 +200,43 @@ export function tabOfRow(row) {
 }
 
 /** 一条会话在这一页要画的那几个字段（WeFlow 表格的三列：会话 / 消息数 / 时间范围）。 */
-export function tableRowOf(row, task) {
+/**
+ * 一条会话在这一页要画的那几个字段（WeFlow 表格的列：会话 / 总消息数 / 时间范围 + 5 个媒体列）。
+ *
+ * ## 「消息数」从哪来（2026-12-02 改）
+ *
+ * 以前只有**导出任务正在跑这个会话**时才有真数，其余是 `null` → 表格里一片「未知」。
+ * 现在 `talkerTypes`（`export.typeCounts` → `live_stats` 的 `allTalkers`）给了
+ * 每个会话在所选时间范围内的**真实条数**与分类型计数，所以：
+ *
+ *   `types` 有这一家  → 用它的 `count`，`messages` 不再是"未知"
+ *   `types` 没这一家  → 退回老逻辑（任务里的数，或 `null`）
+ *
+ * `types` 为 `undefined`（还没加载完）时同样走老逻辑——**不把"没加载"画成"未知"**，
+ * 页面据此显示"正在统计"。
+ */
+export function tableRowOf(row, task, types) {
   const name = row?.name && row.name !== row.talker ? row.name : (row?.name || '未命名')
   const total = Number(task?.total)
   const finished = Number(task?.finished)
+  const entry = types ? types[String(row?.talker ?? '')] : undefined
+  const counted = totalOf(entry)
   return {
     talker: String(row?.talker ?? ''),
     name,
     last: typeof row?.last === 'string' ? row.last : '',
     type: CONTACT_TYPE_LABELS[row?.type] ?? '',
     tab: tabOfRow(row),
-    // 「消息数」：只有**当前这个会话在导出任务里**时才有真数（Host 量的），其余时候说「未知」——
-    // 侧车没有「这家一共多少条」的读 op，编一个数比不写更糟。
-    messages: task && row.talker === task.current && Number.isSafeInteger(total) ? total : null,
+    // 「总消息数」：先用 `talkerTypes` 的真实计数，没有再看导出任务，
+    // 都没有才是 `null`（表格画「未知」，那是诚实的）。
+    messages: counted ?? (task && row.talker === task.current && Number.isSafeInteger(total) ? total : null),
     range: task && Number.isSafeInteger(finished) && Number.isSafeInteger(total) && total > 0
       ? `${finished}/${total}`
       : null,
+    // 5 个媒体列：没有账时每一项都是 `null`（未知），有账时是真数。
+    types: typeColumnsOf(entry),
+    // 这一家到底有没有统计到（区分"0 条"与"没统计"）。
+    counted: counted !== null,
   }
 }
 
@@ -283,8 +305,34 @@ export function PickList({ rows, picked, onToggle, emptyText, capped }) {
  * 排序只动**显示顺序**，不动勾选（勾选按 talker 记，换页签也不会丢——页面那边过滤掉
  * 看不见的那几家由 `ExportBody` 决定，`picked` 本身不在这里改）。
  */
-export function SessionTable({ rows, picked, tab, sort, query, onToggle, onPick, onTab, onSort, onQuery, onExportOne, task }) {
-  const visible = (Array.isArray(rows) ? rows : []).map((row) => tableRowOf(row, task))
+// 一行里那 5 个媒体单元格（表情包 / 语音 / 图片 / 视频 / 文件）。
+//
+// 抽成函数而不是在 `h('li', …)` 的参数里内联 `...TYPE_COLUMNS.map(...)`：
+// 内联时那个展开运算符夹在几个 `h(...)` 调用之间，括号一多就很难数清，
+// 我第一版就直接写成了语法错误（`missing ) after argument list`）。
+//
+// `null` / `undefined` → 画一条短横线（**没统计到**）；`0` → 画 `0`（**确实没有**）。
+//
+// ⚠️ 用**行注释**而不是块注释：本仓库有一条门禁（`export-page.mjs`）规定
+// 「块注释不能紧贴非导出函数」——踩过两次坑，那里写死了这条规则。
+function typeCells(row) {
+  return TYPE_COLUMNS.map((column) => {
+    const value = row.types ? row.types[column.id] : null
+    const known = value !== null && value !== undefined
+    return h('span', {
+      key: column.id,
+      className: 'wl-xp-cell wl-xp-cell-type',
+      'data-type-col': column.id,
+      'data-known': known ? 'true' : 'false',
+      title: `${column.label}：${known ? `${value} 条` : '未统计'}`,
+    }, known ? String(value) : '—')
+  })
+}
+
+export function SessionTable({
+  rows, picked, tab, sort, query, onToggle, onPick, onTab, onSort, onQuery, onExportOne, task, types,
+}) {
+  const visible = (Array.isArray(rows) ? rows : []).map((row) => tableRowOf(row, task, types))
   const counts = new Map(TABLE_TABS.map((item) => [item.id, visible.filter((row) => item.id === 'all' || row.tab === item.id).length]))
   // 默认**不排**：就按侧车给的顺序（「最近说话」在前）。点表头才排——排过之后再点表头换方向。
   // 一进来就按名字倒序是错的：用户说「最近会话」时，他要的是最近说话的那个在最上面。
@@ -339,7 +387,16 @@ export function SessionTable({ rows, picked, tab, sort, query, onToggle, onPick,
         'data-sort': column,
         'aria-pressed': key === column ? 'true' : 'false',
         onClick: () => onSort?.({ key: column, dir: key === column && dir === 'desc' ? 'asc' : 'desc' }),
-      }, `${column === 'talker' ? '会话' : column === 'messages' ? '消息数' : '时间范围'}${key === column ? (dir === 'desc' ? ' ↓' : ' ↑') : ''}`))),
+      }, `${column === 'talker' ? '会话' : column === 'messages' ? '消息数' : '时间范围'}${key === column ? (dir === 'desc' ? ' ↓' : ' ↑') : ''}`)),
+      // 5 个媒体列（用户 2026-12-02 给的截图：表情包 / 语音 / 图片 / 视频 / 文件）。
+      // 数来自 `talkerTypes`，见 `type-columns.js`；
+      // 「文件」那一列按类型码 49 算，它其实含链接/小程序（模块头有说明）。
+      ...TYPE_COLUMNS.map((column) => h('span', {
+        key: column.id,
+        className: 'wl-xp-col wl-xp-col-type',
+        'data-type-col': column.id,
+        title: column.id === 'file' ? '文件类消息（含链接与小程序）' : `${column.label}消息条数`,
+      }, column.label)),
     sorted.length === 0
       ? h('div', { className: 'wl-xp-list wl-xp-list-empty' },
         h(EmptyState, {
@@ -375,13 +432,14 @@ export function SessionTable({ rows, picked, tab, sort, query, onToggle, onPick,
           h('span', { className: 'wl-xp-cell wl-xp-cell-messages', 'data-known': row.messages === null ? 'false' : 'true' },
             row.messages === null ? '未知' : String(row.messages)),
           h('span', { className: 'wl-xp-cell wl-xp-cell-range' }, row.range ?? '整段'),
+          ...typeCells(row),
           h('button', {
             type: 'button',
             className: 'wl-xp-one',
             'data-action': 'export-one',
             'data-talker': row.talker,
             onClick: () => onExportOne?.(row.talker),
-          }, '导出')))))
+          }, '导出'))))))
 }
 
 /**
@@ -746,7 +804,7 @@ export function planAutomation(row, { now, resolveRange: resolve } = {}) {
 }
 
 /** 页面主体：顶部目录 / 选会话 / 设置 / 开始 / 任务中心 / 定时导出 / 底部目录。 */
-export function ExportBody({ stage, state, actions, picked, format, media, custom, customMode, range, preview }) {
+export function ExportBody({ stage, state, actions, picked, format, media, custom, customMode, range, preview, types }) {
   // 这一层是「按值渲染」的入口，所以**自己也兜一次底**：`state.source` 读不出（`undefined`）
   // 时按「最近会话」算——这也是这一页的缺省来源。页面那边同样有兜底，两处都写是因为
   // 冒烟会直接喂一个 `ExportBody`（`EXPORT_TEST_HOOKS`），而页面那边读到的可能是错位的值。
@@ -818,6 +876,8 @@ export function ExportBody({ stage, state, actions, picked, format, media, custo
           sort: state.sort ?? { key: 'talker', dir: 'desc' },
           query: state.filter,
           task: runningTaskOf(state),
+          // 每个会话的分类型计数：`undefined` = 还在算，`null` = 算失败（表格画「—」）。
+          types,
           onToggle: actions.toggle,
           onPick: actions.pickMany,
           onTab: actions.pickTab,
@@ -1103,6 +1163,38 @@ export function Component() {
     && Number.isFinite(rawRange.start) && Number.isFinite(rawRange.end)
     ? rawRange
     : resolvedRange
+
+  /**
+   * 每个会话的分类型计数（`export.typeCounts` → `live_stats` 的 `allTalkers`）。
+   *
+   * 表格那 5 个媒体列（表情包 / 语音 / 图片 / 视频 / 文件）与「总消息数」都靠它。
+   * `undefined` = 还在算；`null` = 算失败了（表格画「—」，不是编一个 0）。
+   */
+  const [typeCounts, setTypeCounts] = useState()
+  useEffect(() => {
+    if (!active) {
+      setTypeCounts(null)
+      return undefined
+    }
+    const controller = new AbortController()
+    setTypeCounts(undefined)
+    void (async () => {
+      try {
+        const answer = await api.exportTypeCounts(active, {
+          since: range?.start,
+          until: range?.end,
+          signal: controller.signal,
+        })
+        if (controller.signal.aborted) return
+        setTypeCounts(answer?.talkerTypes && typeof answer.talkerTypes === 'object' ? answer.talkerTypes : null)
+      } catch (err) {
+        if (err?.name === 'AbortError') return
+        // 算不出来就说算不出来：表格画「—」，不编数。
+        setTypeCounts(null)
+      }
+    })()
+    return () => controller.abort()
+  }, [active, range?.start, range?.end])
 
   // —— 读会话列表 ——
   useEffect(() => {
@@ -1584,6 +1676,8 @@ export function Component() {
       customMode: customMode === true,
       range: { preset, range },
       preview,
+      // 每个会话的分类型计数：表格的 5 个媒体列与「总消息数」用它。
+      types: typeCounts,
     }))
 }
 

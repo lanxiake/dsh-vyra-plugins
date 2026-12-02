@@ -560,6 +560,34 @@ export function createLiveRpc({ sidecar, callJson, log, cache, agentBridge, aiSt
      * 「N 条无法解析」——**不许**把它并进「没有朋友圈」。失败**抛**（`env_not_ready` /
      * `db_error` …）。
      */
+    /**
+     * 导出页表格用的**每个会话的分类型计数**（`live_stats` 的 `allTalkers`）。
+     *
+     * 表格里那几列（表情包 / 语音 / 图片 / 视频 / 文件）需要「这个会话里各类各多少条」。
+     * `analytics.get` 给的是全库汇总，`exclusions` 只给被点名的几家——
+     * 这里要的是**全部会话**，所以走 `allTalkers`。
+     *
+     * `args: { account, since, until }` → `{ talkerTypes, scanned }`，
+     *   `talkerTypes` = `{ talker: { count, mine, theirs, system, byType } }`。
+     */
+    'export.typeCounts': async (args) => {
+      if (typeof callJson !== 'function') {
+        throw new Error('微信侧车还没就绪：导出页的类型计数需要侧车')
+      }
+      const account = typeof args?.account === 'string' ? args.account.trim() : ''
+      const answer = await callJson('live_stats', {
+        ...(account ? { account } : {}),
+        allTalkers: true,
+        since: args?.since,
+        until: args?.until,
+      })
+      return {
+        talkerTypes: answer?.talkerTypes ?? {},
+        total: answer?.total ?? null,
+        scanned: answer?.scanned ?? {},
+      }
+    },
+
     'sns.timeline': async (args) => data().snsTimeline(args?.account, {
       usernames: args?.usernames,
       keyword: args?.keyword,

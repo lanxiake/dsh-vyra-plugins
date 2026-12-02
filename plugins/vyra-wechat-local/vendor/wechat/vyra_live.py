@@ -815,7 +815,8 @@ def _stats_connect(path):
     return sqlite3.connect(path)
 
 
-def _stats_scan(since, until, per_talker_cap, per_talker_detail=(), only_talker=""):
+def _stats_scan(since, until, per_talker_cap, per_talker_detail=(), only_talker="",
+                all_talkers_detail=False):
     """扫**全部分片的所有会话表**，一次算齐四样东西。
 
     返回 `(agg, scanned)`：
@@ -892,7 +893,14 @@ def _stats_scan(since, until, per_talker_cap, per_talker_detail=(), only_talker=
                 talkers.add(talker)
                 # 要按会话拆的那一家：单独一本账，扫完原样交出去（页面据此扣）。
                 mine_detail = None
-                if talker in wanted:
+                if talker in wanted or all_talkers_detail:
+                    # `all_talkers_detail`（2026-12-02 新增）：**每个会话都记账**。
+                    # 给导出页的表格用——它要给每一行显示「表情包/语音/图片/视频/文件」
+                    # 各多少条，那需要按会话分类型的计数。
+                    #
+                    # 只记 `byType` 是不够的：下面的循环里还会写 `byDay`/`byHour`/
+                    # `byWeekday`。全库几百个会话各开一本 24+7 的数组，内存大约
+                    # 几百 KB——可以接受，但**只在调用方明确要时才开**。
                     mine_detail = detail.setdefault(talker, {
                         "count": 0, "mine": 0, "theirs": 0, "system": 0,
                         "byType": {}, "byDay": {}, "byHour": [0] * 24,
@@ -1003,6 +1011,11 @@ def tool_stats(args):
     only_want = args.get("only")
     only = only_want.strip() if isinstance(only_want, str) and only_want.strip() else ""
 
+    # `allTalkers`：给导出页的表格用——它要给**每一行**显示分类型计数
+    # （表情包 / 语音 / 图片 / 视频 / 文件 各多少条）。
+    # 只在调用方明确要时才为每个会话开册，默认关闭（几百个会话各开一本会多占几百 KB）。
+    all_talkers = args.get("allTalkers") is True
+
     # `exclude`：页面要**按会话扣**的那几家（用户点了「不看他」）。只给这几家拆细账，
     # 别的不多花内存；`exclusions` 里没扫到的会话不回（页面据此说「这一家没算出来」）。
     want = args.get("exclude")
@@ -1019,7 +1032,7 @@ def tool_stats(args):
                          "先把大的那几家排除掉，分几次来。")
 
     try:
-        agg, scanned = _stats_scan(since, until, cap, wanted, only)
+        agg, scanned = _stats_scan(since, until, cap, wanted, only, all_talkers)
     except Exception as e:
         return live_fail("db_error", "扫描消息库失败：%s: %s" % (type(e).__name__, e),
                          "确认微信正在运行；若一直失败，重启微信后再试。", "live:db")
@@ -1052,6 +1065,21 @@ def tool_stats(args):
         # 页面用它在**不发第二次请求**的前提下把排除真的扣掉（见 `lib/live/analytics.js`）。
         "exclusions": {talker: agg["detail"][talker] for talker in wanted
                        if talker in agg["detail"]},
+        # `allTalkers: true` 时给**每个会话**的分类型计数，形状：
+        #   { talker: { count, mine, theirs, system, byType: {类型码: 条数} } }
+        #
+        # 导出页的表格用它填「表情包 / 语音 / 图片 / 视频 / 文件」那几列。
+        # 没要就是空字典（默认关闭，见 `_stats_scan` 的注释）。
+        "talkerTypes": {
+            talker: {
+                "count": book["count"],
+                "mine": book["mine"],
+                "theirs": book["theirs"],
+                "system": book["system"],
+                "byType": book["byType"],
+            }
+            for talker, book in agg["detail"].items()
+        } if all_talkers else {},
         "scanned": {key: scanned[key] for key in
                     ("tables_total", "tables_queried", "tables_failed", "rows")},
         "generatedAt": int(time.time()),
