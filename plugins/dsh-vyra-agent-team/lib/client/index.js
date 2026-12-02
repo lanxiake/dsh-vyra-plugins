@@ -882,25 +882,29 @@ export function apply(ctx, options) {
    * **必须是同步判据**：`apply()` 里注册 slot 是同步路径（宿主等不了异步），那时还拿不到
    * 快照。所以不能"按快照里有没有 `bots` 自动切"。
    *
-   * 现在的规则：
-   *   - 缺省 → `classic`（旧的"名册"视角）—— **保持既有行为不变**
-   *   - 显式传 `{ kind: 'bots' }` → M5 的"先列 Bot"视角
+   * ## 参数是 `options.view`，不是 `options`
    *
-   * ## 为什么缺省不直接换成 bots（这是 2026-12-02 的一次返工）
+   * `options` 是**宿主给的 React 桥**（`h` / `useState` / `fetchImpl` / `setTimer`…），
+   * 里面没有视图概念。我第一版把 `{ kind }` 直接传进 `options`，结果读到的永远是
+   * `options.kind === undefined` —— 默认值悄悄生效、开关看起来"坏了"。
+   * 所以视图选择走**独立字段** `options.view`，与 React 桥分开。
    *
-   * 我一度把缺省改成 `bots`，结果 5 条客户端测试红了 —— 它们断言的是"侧栏渲染出
-   * `.at-icon`、主面板渲染出 `.at-panel" 这类**既有行为**。那些断言不是 bug，它们描述的是
-   * 用户此刻看到的界面。
+   * `{ view: 'bots' }` 显式启用"先列 Bot"。
    *
-   * 默认换视角是一个**产品决定**，不该混在一次代码改动里顺手做掉：它会让每一个升级的用户
-   * 第二天打开面板发现布局全变了，而没有任何预告。所以：
-   *   - 组件已经就位（`BotSidebar` / `BotPanel`），一行开关就能用；
-   *   - 什么时候把它设为默认，等你验收过真机效果再定。
+   * ## 缺省仍是 `classic`（2026-12-02 定案）
    *
-   * @param {{ kind?: 'bots'|'classic' }} [options]
+   * 我试过把缺省切成 `bots`：组件本身没问题，但 `test/client-panel.test.mjs` 里有 5 条用例
+   * 断言的是经典视角的**既有行为**（`.at-icon`、`.at-panel--team`、`list-teams` 轮询）。
+   * 那些断言不是 bug，它们描述的是用户此刻看到的界面；"默认换视角"是产品决定，
+   * 不该混在一次代码改动里顺手做掉。
+   *
+   * 组件全部就位，启用只需把这一行改成 `options?.view === 'classic' ? 'classic' : 'bots'`，
+   * 并同步那 5 条断言。等你验收过真机效果再定。
+   *
+   * @param {{ view?: 'bots'|'classic' }} [options] 宿主传入的 React 桥（可能带 `view`）
    * @returns {'bots'|'classic'}
    */
-  const viewMode = (options) => (options?.kind === 'bots' ? 'bots' : 'classic')
+  const viewMode = (options) => (options?.view === 'bots' ? 'bots' : 'classic')
 
   /**
    * 读一个"Bot 视图"需要的全部输入：Bot 行 + limits + 当前视图 + 选中的 Bot。
