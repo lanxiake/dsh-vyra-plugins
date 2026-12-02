@@ -68,3 +68,11 @@ test('every shipped template validates and ids are unique', () => {
     ids.add(template.id)
   }
 })
+
+test('a validated template validates again unchanged', () => {
+  const first = validateWorkbench({ ...base, members: [{ name: 'a' }, { name: 'b', role: 'domain' }] })
+  assert.equal(first.ok, true)
+  const second = validateWorkbench(first.value)
+  assert.equal(second.ok, true, JSON.stringify(second.errors))
+  assert.deepEqual(second.value, first.value, 'normalization is idempotent')
+})

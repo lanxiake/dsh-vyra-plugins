@@ -45,7 +45,10 @@ const MAX_DESCRIPTION = 200
 const MAX_CAPABILITIES = 400
 const MAX_ENTRY_ID = 80
 
-const MEMBER_ROLES = new Set(['workbench', 'domain', 'tool'])
+// `member` is the default: nothing was declared, which the market shows as a plain plugin.
+// It is accepted on input as well as produced on output, so a validated template can be
+// validated again unchanged.
+const MEMBER_ROLES = new Set(['workbench', 'domain', 'tool', 'member'])
 
 const isRecord = (value) => typeof value === 'object' && value !== null && !Array.isArray(value)
 
