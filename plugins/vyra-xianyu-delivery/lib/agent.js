@@ -139,6 +139,11 @@ export function createDshAgent({ agents, getAgents, sessionTitle, config = {}, l
           const schemas = agentCtx.tools.schemas?.() || []
           const present = new Set(schemas.map((tool) => tool?.name).filter(Boolean))
           const allow = [...new Set([...allowedTools, REPLY_TOOL])].filter((name) => present.has(name))
+          // 回复工具必须真的在场上：被 restrict 掉的话 Agent 永远交不出回复，
+          // 表现就是「客服收到了消息却不回」。
+          if (!allow.includes(REPLY_TOOL)) {
+            logger(`reply tool ${REPLY_TOOL} missing from agent ctx; schemas=${schemas.length}`)
+          }
           if (allow.length > 0) agentCtx.tools.restrict({ allow })
         } catch (err) {
           logger(`tools restrict failed: ${err?.message || err}`)
@@ -238,7 +243,14 @@ export function createDshAgent({ agents, getAgents, sessionTitle, config = {}, l
       return { text: null, error: String(err?.message || err) }
     }
 
-    return { text: slot.text || null, error: slot.text ? '' : 'empty-reply' }
+    return {
+      text: slot.text || null,
+      error: slot.text ? '' : 'empty-reply',
+      detail: slot.text
+        ? ''
+        // 空回复时把现场信息带出去，便于判断是模型没调工具、还是被限制/超时。
+        : `route=${modelChoice ? `${modelChoice.provider}:${modelChoice.model}` : 'none'} allowedTools=${Array.isArray(allowedTools) ? allowedTools.length : 'all'} session=${sessionId} slotHadText=${Boolean(replySlots.get(sessionId)?.text)}`,
+    }
   }
 
   return {

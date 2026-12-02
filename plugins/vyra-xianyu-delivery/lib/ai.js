@@ -203,8 +203,30 @@ export function createAi({ config = {}, store, agent, logger = () => {}, toolNam
         title,
         model: modelChoice,
       })
-      if (!result.text) return { reason: result.error || 'agent-empty' }
-      out = result.text
+      if (!result.text) {
+        // Agent 这条路没交出回复时的兜底：直接用文本模型答一次。
+        // 客服宁可答得不完美，也不能对买家完全沉默（现场：Agent 返回空，买家等了半天没人理）。
+        logger(`agent reply empty (${result.error || 'empty-reply'}); falling back to text model`)
+        try {
+          const system = built.sections.map((section) => section.text).join('\n\n')
+          const fallback = await apiReply(`${system}\n\n${built.user}`)
+          if (fallback) {
+            out = fallback
+          }
+        } catch (err) {
+          logger(`fallback reply failed: ${err?.message || err}`)
+        }
+        if (!out) {
+          return {
+            reason: result.error || 'agent-empty',
+            detail: result.detail || '',
+            modelRoute: modelChoice || null,
+            toolCount: built.allowedTools?.length || 0,
+          }
+        }
+      } else {
+        out = result.text
+      }
     } else {
       const system = built.sections.map((section) => section.text).join('\n\n')
       out = await apiReply(`${system}\n\n${built.user}`)

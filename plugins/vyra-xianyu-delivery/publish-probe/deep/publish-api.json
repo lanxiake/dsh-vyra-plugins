@@ -1,0 +1,120 @@
+{
+  "structure": {
+    "textareas": [],
+    "inputs": [
+      {
+        "tag": "input",
+        "type": "text",
+        "placeholder": "0.00",
+        "name": "",
+        "cls": "ant-input css-d5i8y5",
+        "text": "",
+        "visible": true
+      },
+      {
+        "tag": "input",
+        "type": "text",
+        "placeholder": "0.00",
+        "name": "",
+        "cls": "ant-input css-d5i8y5",
+        "text": "",
+        "visible": true
+      },
+      {
+        "tag": "input",
+        "type": "radio",
+        "placeholder": "",
+        "name": "",
+        "cls": "ant-radio-input",
+        "text": "",
+        "visible": true
+      },
+      {
+        "tag": "input",
+        "type": "radio",
+        "placeholder": "",
+        "name": "",
+        "cls": "ant-radio-input",
+        "text": "",
+        "visible": true
+      },
+      {
+        "tag": "input",
+        "type": "radio",
+        "placeholder": "",
+        "name": "",
+        "cls": "ant-radio-input",
+        "text": "",
+        "visible": true
+      },
+      {
+        "tag": "input",
+        "type": "radio",
+        "placeholder": "",
+        "name": "",
+        "cls": "ant-radio-input",
+        "text": "",
+        "visible": true
+      }
+    ],
+    "buttons": [
+      {
+        "tag": "button",
+        "type": "button",
+        "placeholder": "",
+        "name": "",
+        "cls": "ant-switch ant-switch-small css-d5i8y5",
+        "text": "",
+        "visible": true
+      },
+      {
+        "tag": "button",
+        "type": "",
+        "placeholder": "",
+        "name": "",
+        "cls": "publish-button--KBpTVopQ",
+        "text": "发布",
+        "visible": true
+      }
+    ],
+    "contenteditables": [
+      {
+        "tag": "div",
+        "type": "",
+        "placeholder": "",
+        "name": "",
+        "cls": "editor--MtHPS94K ",
+        "text": "",
+        "visible": true
+      }
+    ]
+  },
+  "captures": [
+    {
+      "kind": "request",
+      "api": "mtop.idle.pc.idleitem.prepublish.check",
+      "method": "POST",
+      "url": "https://h5api.m.goofish.com/h5/mtop.idle.pc.idleitem.prepublish.check/1.0/?jsv=2.7.2&appKey=34839810&t=1796022687644&sign=adbe6e14e52650a88e56e97d6a4759be&v=1.0&type=originaljson&accountSite=xianyu&dataType=json&timeout=20000&api=mtop.idle.pc.idleitem.prepublish.check&sessionOption=AutoLoginOnly&spm_cnt=a21ybx.publish.0.0",
+      "body": "data=%7B%7D"
+    },
+    {
+      "kind": "request",
+      "api": "mtop.idle.pc.idleitem.preget",
+      "method": "POST",
+      "url": "https://h5api.m.goofish.com/h5/mtop.idle.pc.idleitem.preget/1.0/?jsv=2.7.2&appKey=34839810&t=1796022687742&sign=0bd46de371ccab1e95d563a718436fd8&v=1.0&type=originaljson&accountSite=xianyu&dataType=json&timeout=20000&api=mtop.idle.pc.idleitem.preget&sessionOption=AutoLoginOnly&spm_cnt=a21ybx.publish.0.0",
+      "body": "data=%7B%7D"
+    },
+    {
+      "kind": "response",
+      "api": "mtop.idle.pc.idleitem.prepublish.check",
+      "status": 200,
+      "body": "{\"api\":\"mtop.idle.pc.idleitem.prepublish.check\",\"data\":{\"limited\":false},\"ret\":[\"SUCCESS::调用成功\"],\"v\":\"1.0\"}"
+    },
+    {
+      "kind": "response",
+      "api": "mtop.idle.pc.idleitem.preget",
+      "status": 200,
+      "body": "{\"api\":\"mtop.idle.pc.idleitem.preget\",\"data\":{\"commissionConfig\":{\"commissionTipUrl\":\"https://h5.m.goofish.com/wow/moyu/moyu-project/doc/pages/8b7AzFnc5pp2?spm=a2170.45773737.0.0\",\"commissionTips\":\"闲鱼卖家服务费包含：\\n\\n1.基础软件服务费：按每一笔订单实际成交金额*0.6%收取，最高收取60元；\\n2.软件服务费：向达到收费门槛后的成交订单收取，具体收费标准和优惠政策请参照平台规则。\\n\",\"commissionTitle\":\"预估基础软件服务费 (0.6%)\",\"defaultCommissionTitle\":\"基础软件服务费\",\"defaultRightCommissionTitle\":\"成交额 (含运费) *0.6%\",\"hitSimpleStyle\":false,\"maxCommission\":\"60\",\"percent\":\"0.006\",\"tipUrl\":\"https://h5.m.goofish.com/wow/moyu/moyu-project/merchant-pro/pages/fish-seller-service-fee-rule?kun=true&opaque=false&sourceId=publish\"},\"supportSkuOrInventory\":false,\"violationInfo\":{\"hasViolation\":false}},\"ret\":[\"SUCCESS::调用成功\"],\"v\":\"1.0\"}"
+    }
+  ]
+}

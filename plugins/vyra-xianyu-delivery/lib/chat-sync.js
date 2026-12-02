@@ -88,12 +88,17 @@ export function createChatSync({ store, im, cli, account = () => '', log = () =>
       // worker 在「只用 HTTP 兜底」时会标 partial：那几条都是系统通知会话，
       // 不能当成完整全量，否则会把真实买家会话挡在外面。
       const partial = Boolean(data && data.partial)
+      // worker 在 IM 分页接口失败时会降级到「HTTP + WS 补帧」，并带 degraded 标记。
+      // 这不是失败，但会话列表可能不如 IM 版全，要让界面能提示一句。
+      const degraded = Boolean(data && data.degraded)
       return {
         sessions: got,
         // 空列表 + 被标记流控 = 不完整；否则按「返回数 < 请求数」判断是否到底。
         complete: got.length < fetchNum && !flagged && !partial,
         flowControlled: flagged,
         partial,
+        degraded,
+        fallbackReason: String((data && data.fallback_reason) || ''),
         imError: String((data && data.im_error) || ''),
       }
     }
@@ -213,10 +218,12 @@ export function createChatSync({ store, im, cli, account = () => '', log = () =>
       }
     }
 
-    const { sessions, complete, flowControlled } = await fetchSessions({ limit })
+    const { sessions, complete, flowControlled, degraded, fallbackReason } = await fetchSessions({ limit })
     const stats = {
       total: sessions.length, scanned: 0, messages: 0, replied: 0,
       full: needsFullSync(), complete: Boolean(complete), flowControlled: Boolean(flowControlled),
+      // 降级标记：消息通道本身没问题，但会话列表走了备用路径，可能不全。
+      degraded: Boolean(degraded), fallbackReason: String(fallbackReason || ''),
     }
     if (!sessions.length) {
       // 什么都没拿到：只有明确「平台说到底了但确实是空」才记完成，否则保持原状。

@@ -61,19 +61,23 @@ test('channels and notifications are recorded', () => {
 
 test('card sources upsert per item and spec', () => {
   const s = createStore(file)
-  s.upsertCardSource({ itemId: 'I1', specValue: '安装包', path: 'a/b.zip' })
-  s.upsertCardSource({ itemId: 'I1', specValue: '安装包', path: 'a/c.zip' })
-  assert.equal(s.listCardSources().length, 1)
-  assert.equal(s.getCardSource('I1', '安装包').path, 'a/c.zip')
+  // 必须绑定账号：未绑定（退出登录）时所有账号级数据一律不可见。
+  const ACC = 'unbTest'
+  s.upsertCardSource({ accountId: ACC, itemId: 'I1', specValue: '安装包', path: 'a/b.zip' })
+  s.upsertCardSource({ accountId: ACC, itemId: 'I1', specValue: '安装包', path: 'a/c.zip' })
+  assert.equal(s.listCardSources(ACC).length, 1)
+  assert.equal(s.getCardSource('I1', '安装包', ACC).path, 'a/c.zip')
 })
 
 // 长会话打开时应该显示「最近的」n 条，而不是最旧的 n 条。
 test('messagesAscending returns the most recent n in ascending order', () => {
   const s = createStore(file)
+  const ACC = 'unbAscending'
   const base = Date.now()
   for (let i = 0; i < 12; i += 1) {
-    s.upsertMessage({ cid: 'C-LONG', messageId: `L${String(i).padStart(2, '0')}`, text: `m${i}`, createdAt: base + i * 1000 })
+    s.upsertMessage({ cid: 'C-LONG', messageId: `L${String(i).padStart(2, '0')}`, accountId: ACC, text: `m${i}`, createdAt: base + i * 1000 })
   }
-  const rows = s.messagesAscending('C-LONG', 5)
+  // 必须带账号：未绑定账号时一律返回空（退出登录后聊天正文不可见）。
+  const rows = s.messagesAscending('C-LONG', 5, ACC)
   assert.deepEqual(rows.map((r) => r.message_id), ['L07', 'L08', 'L09', 'L10', 'L11'])
 })

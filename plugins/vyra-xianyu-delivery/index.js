@@ -78,7 +78,17 @@ export function apply(ctx, config = {}) {
     }
   }
   const guard = createGuard({ minIntervalMs: cfg.sendIntervalMs })
-  const account = () => String(authCache.unb || selfUserId || '')
+  // 数据可见性的唯一口径：
+  //   logged_out → ''（什么都看不到）
+  //   expired    → 仍返回 unb（本地数据可看，只是不能刷新）
+  //   其余       → authCache.unb / selfUserId
+  // 空串在 db.js 里被当成「未绑定」，读查询一律返回空，所以退出后不会串到别的账号。
+  const account = () => {
+    if (authCache.state === 'logged_out') return ''
+    return String(authCache.unb || selfUserId || '')
+  }
+  /** 当前能不能打闲鱼接口：过期/退出/说不清都不打，避免每轮都撞一轮错误。 */
+  const canReachPlatform = () => !authCache.loading && authCache.valid === true
   // 网盘只读 CLI 能力；发货内容由它确定性生成，不经过大模型。
   const netdisk = createNetdisk({ provider: String(cfg.netdisk?.provider || 'quark'), timeoutMs: Number(cfg.netdisk?.timeoutMs) || 60000 })
   const links = createLinkService({ store, netdisk, account, logger: log })
@@ -212,8 +222,14 @@ export function apply(ctx, config = {}) {
     ],
   })
   let selfUserId = ''
-  let authCache = { loading: true, unb: '', tracknick: '', valid: false, checkedAt: 0 }
+  /** 登录态。state 与 valid 必须始终一致，避免各处只读 valid 而漏掉过期态。 */
+  const emptyAuth = () => ({
+    loading: true, unb: '', tracknick: '', valid: false, state: 'unknown', checkedAt: 0, error: '',
+  })
+  let authCache = emptyAuth()
   const eventCooldown = new Map()
+  // 最近一次会话列表降级的情况（IM 分页接口失败、走 HTTP+WS 补帧），面板用它提示「可能不全」。
+  let lastChatDegraded = null
   // 最近的消息处理记录，面板用它诊断「发了消息为什么没回」。
   const eventLog = []
   function recordEvent(entry) {
@@ -351,7 +367,7 @@ export function apply(ctx, config = {}) {
     await copyFile(join(accountsDir, `${unb}.json`), activeCookie)
     // IM token 是按账号缓存的，换账号后必须丢掉，否则会拿旧账号的 token。
     await rm(join(cliHome, 'im_token.json'), { force: true })
-    authCache = { loading: true, unb: '', tracknick: '', valid: false, checkedAt: 0 }
+    authCache = emptyAuth()
     // 去重表在 SQLite 里，按账号隔离由 cid/order 自身保证，这里只清内存冷却。
     eventCooldown.clear()
     await dshAgent.disposeAll()
@@ -366,30 +382,46 @@ export function apply(ctx, config = {}) {
     await rm(activeCookie, { force: true })
     await rm(join(cliHome, 'cookies.json.lock'), { force: true })
     await rm(join(cliHome, 'im_token.json'), { force: true })
-    authCache = { loading: false, unb: '', tracknick: '', valid: false, checkedAt: 0, error: '已退出登录' }
+    // state: 'logged_out' 让 account() 返回 ''，db.js 据此对所有账号级数据返回空——
+    // 退出登录后订单/卡券/会话/发货记录一律不可见。数据本身不删，重新登录即可恢复。
+    authCache = {
+      loading: false, valid: false, state: 'logged_out',
+      unb: '', tracknick: '', checkedAt: Date.now(), error: '已退出登录',
+    }
     selfUserId = ''
     eventCooldown.clear()
     await dshAgent.disposeAll()
     // 没 cookie 时重启只会让 serve 反复报「未登录」；直接停掉，等下次扫码登录再拉起。
     try { im.dispose() } catch { /* 已停止 */ }
-    log('已退出登录：活动 cookie 与 IM token 已清除，已归档账号保留（切换即重新登录）')
+    log('已退出登录：活动 cookie 与 IM token 已清除；本地历史仍保留，重新扫码登录即可恢复')
     return { ok: true }
   }
 
   // 登录态缓存 30 秒：面板每 5 秒刷新一次，不能每次都拉起 worker。
-  async function authSnapshot() {
-    if (!authCache.loading && Date.now() - authCache.checkedAt < 30000) return authCache
+  // state 四态：ok / expired / never / unknown（logged_out 由 logout 显式写入）。
+  // 之前 worker 的 status() 写死 valid:true，这里跟着永远「已登录」——过期根本不可见。
+  // force=true 用于「登录状态刚被外部改变」的时刻（扫码成功、切账号、退出），必须越过缓存。
+  async function authSnapshot({ force = false } = {}) {
+    if (!force && !authCache.loading && Date.now() - authCache.checkedAt < 30000) return authCache
     authCache = { ...authCache, loading: true }
     try {
       const s = await cli.status()
+      const state = String(s?.state || (s?.valid ? 'ok' : 'never'))
       selfUserId = String(s?.unb || selfUserId)
       authCache = {
-        loading: false, valid: Boolean(s?.valid), unb: String(s?.unb || ''),
-        tracknick: String(s?.tracknick || ''), checkedAt: Date.now(),
+        loading: false,
+        valid: state === 'ok',
+        state,
+        unb: String(s?.unb || ''),
+        tracknick: String(s?.tracknick || ''),
+        checkedAt: Date.now(),
+        error: state === 'expired'
+          ? '登录已过期，请重新扫码登录'
+          : (state === 'never' ? '未登录' : ''),
       }
     } catch (err) {
       authCache = {
-        loading: false, valid: false, unb: '', tracknick: '',
+        loading: false, valid: false, state: 'unknown', unb: '', tracknick: '',
         error: String(err?.message || err), checkedAt: Date.now(),
       }
     }
@@ -431,8 +463,9 @@ export function apply(ctx, config = {}) {
         if (msg.event === 'qr') loginState = { state: 'waiting', qr: msg.image }
         else if (msg.event === 'done') {
           loginState = { state: 'done', unb: msg.unb }
-          // 扫码成功后把这个账号归档，之后可以在面板里直接切换回来。
-          void authSnapshot().then((a) => archiveCurrent(msg.unb, a.tracknick))
+          // 必须 force：扫码前缓存里是 expired，不越过缓存就会把过期态继续喂给界面，
+          // 用户表现为「扫了码还是显示过期」，归档拿到的也是旧昵称。
+          void authSnapshot({ force: true }).then((a) => archiveCurrent(msg.unb, a.tracknick))
           // 登录自愈：旧 cookie 的 IM 连接已经作废，必须重连后再补扫一轮。
           void catchUpAfterLogin(msg.unb)
         } else if (msg.event === 'error') loginState = { state: 'error', message: msg.message }
@@ -471,7 +504,7 @@ export function apply(ctx, config = {}) {
   async function catchUpAfterLogin(unb = '') {
     const summary = { at: new Date().toLocaleString(), unb: String(unb || ''), sessions: 0, replied: 0, orders: 0, pending: 0 }
     try {
-      authCache = { loading: true, unb: '', tracknick: '', valid: false, checkedAt: 0 }
+      authCache = emptyAuth()
       await restartIm()
       // 重连成功后再读一次登录态，拿到 unb 用于区分自己发的消息。
       await authSnapshot()
@@ -698,13 +731,19 @@ export function apply(ctx, config = {}) {
   })
 
   async function pollChats({ force = false } = {}) {
-    // 未登录时不轮询：没有 cookie 时任何 IM 调用都只会报错。
-    if (authCache.loading === false && authCache.valid === false) return { scanned: 0, replied: 0, total: 0 }
+    // 登录失效/已退出时不轮询：没有有效 cookie 时任何 IM 调用都只会报错。
+    // （以前只判 valid===false，但 worker 永远回 valid:true，这条从没生效过。）
+    if (!canReachPlatform()) return { scanned: 0, replied: 0, total: 0 }
     try {
       // 分页保持保守（60）：fetch-num 越大越容易被闲鱼流控。
       const stats = await chatSync.sync({ reply: true, limit: 60, historyLimit: 30, force })
       if (stats.flowControlled) log('chat poll: 被流控，本轮跳过，冷却后重试')
-      else if (stats.full) log(`chat full sync: ${stats.total} sessions`)
+      else if (stats.degraded) {
+        // 会话列表走了备用路径：不报错（仍能拿到买家会话），但要让人知道可能不全。
+        log(`chat poll: 会话列表降级（${String(stats.fallbackReason || '').slice(0, 80)}），本轮 ${stats.total} 个会话`)
+        lastChatDegraded = { at: new Date().toISOString(), reason: String(stats.fallbackReason || ''), total: stats.total }
+      } else if (stats.full) log(`chat full sync: ${stats.total} sessions`)
+      if (!stats.degraded) lastChatDegraded = null
       return stats
     } catch (err) {
       log(`chat poll failed: ${err?.message || err}`)
@@ -713,7 +752,13 @@ export function apply(ctx, config = {}) {
   }
 
   /** 面板读库：会话列表与消息都从 SQLite 拿，秒开且不占 IM 连接。 */  function listChatsFromDb(limit = 200) {
-    return { sessions: store.listChatsFromDb(account(), Number(limit) || 200), source: 'db' }
+    return {
+      sessions: store.listChatsFromDb(account(), Number(limit) || 200),
+      source: 'db',
+      // 会话列表走了备用通道时告诉前端：消息可能不全，别让人以为是丢消息。
+      degraded: Boolean(lastChatDegraded),
+      degradedReason: String(lastChatDegraded?.reason || ''),
+    }
   }
 
   // 装插件即装技能：把 builtin-skills 同步到 ~/.dsh/skills/，让外部 Agent / CLI 也能发现。
@@ -862,7 +907,7 @@ export function apply(ctx, config = {}) {
     const arm = () => {
       timer = setTimeout(async () => {
         try {
-          if (authCache.loading === false && authCache.valid === false) {
+          if (!canReachPlatform()) {
             arm()
             return
           }
@@ -1003,7 +1048,9 @@ export function apply(ctx, config = {}) {
         return { ok: true, ...result }
       }
       case 'auth':
-        return authSnapshot()
+        // force=true 越过 30 秒缓存：扫码刚完成/刚退出时，缓存还是旧值，
+        // 不越过就会出现「扫码成功了但面板还显示过期」。
+        return authSnapshot({ force: Boolean(body && body.force) })
       case 'accounts':
         return accountList()
       case 'switchAccount':
@@ -1041,10 +1088,12 @@ export function apply(ctx, config = {}) {
       case 'history': {
         const cid = String(body.cid || '')
         const limit = Number(body.limit) || 200
+        // 退出登录后连本地正文也不给：否则拿着旧 cid 就能读出上一个账号的聊天。
+        if (!account()) return { messages: [], source: 'db' }
         // 实时推送只镜像了「最近几条」，所以库里有缓存不代表完整。
         // 打开会话时：缓存足够多就直接回；缓存偏少（或用户点刷新）就拉远程补全，
         // 否则买家会以为这个会话只有 6 条历史。
-        const cached = store.messagesAscending(cid, limit)
+        const cached = store.messagesAscending(cid, limit, account())
         const needsFull = body.refresh || cached.length < Math.min(limit, 20)
         if (!needsFull) {
           return { messages: cached.map((m) => ({ ...m, fromDb: true })), source: 'db' }
@@ -1136,6 +1185,8 @@ export function apply(ctx, config = {}) {
         const cards = store.listCards(account()).filter((c) => c.enabled === 1)
         return {
           loggedIn: Boolean(authCache.valid),
+          authState: String(authCache.state || ''),
+          authError: String(authCache.error || ''),
           account: String(authCache.tracknick || authCache.unb || ''),
           serviceCount: services.length,
           boundCount: bound.length,
@@ -1422,6 +1473,14 @@ export function apply(ctx, config = {}) {
         const task = store.listPendingTasks('open', 500).find((t) => t.id === Number(body.id))
         if (!task) throw new Error('待人工记录不存在')
         if (task.order_no) {
+          // 已经发过货的订单绝不能被重置成可重发——那会让买家收到两份卡券。
+          if (!store.canRetryOrder(task.order_no)) {
+            store.resolvePendingTask(Number(body.id), 'resolved')
+            return {
+              ok: true, message: '该订单已发出过内容，不重新生成；已关闭这条待人工记录',
+              skipped: 'already_delivered',
+            }
+          }
           store.finishOrder(task.order_no, 'blocked', { failReason: 'generate_retry', delivered: 0 })
         }
         store.resolvePendingTask(Number(body.id), 'resolved')
@@ -1429,6 +1488,46 @@ export function apply(ctx, config = {}) {
       }
       case 'catchUp':
         return catchUpAfterLogin(String(body.unb || ''))
+      // 试运行：用真实会话跑一遍 AI 回复链路，但不发送。
+      // 客服「发消息没人理」时，这是唯一能看到具体失败原因（no-service / agent-unavailable …）的入口。
+      case 'aiDryRun': {
+        const cid = String(body.cid || '')
+        let itemId = String(body.itemId || '')
+        let question = String(body.text || '')
+        let history = []
+        if (cid) {
+          // 必须带账号：messagesAscending 在未绑定账号时返回空（隐私守卫），
+          // 不传的话历史恒为空，AI 拿不到上下文就不会回复。
+          history = store.messagesAscending(cid, 30, account()).map((m) => {
+            let parsed = {}
+            try { parsed = JSON.parse(m.raw || '{}') } catch { parsed = {} }
+            return {
+              send_user_id: m.send_user_id,
+              send_user_name: m.send_user_name,
+              message: { ...parsed, contentType: parsed.contentType ?? m.content_type },
+              created_at: m.created_at,
+            }
+          })
+          if (!question) question = latestBuyerText(history, { self: selfUserId, notBefore: 0 })?.text || ''
+          if (!itemId) itemId = String(store.getChatMeta(cid)?.item_id || '') || findItemId(history)
+        }
+        if (!question) return { ok: false, reason: 'empty-question' }
+        if (!itemId) return { ok: false, reason: 'no-item-context' }
+        const result = await ai.reply({
+          cid: cid || 'dry-run', itemId, text: question, history, selfUserId,
+          accountId: account(), buyerNick: String(body.buyerNick || 'dry-run'),
+        })
+        return {
+          ok: Boolean(result?.text),
+          reason: result?.reason || '',
+          detail: result?.detail || '',
+          itemId,
+          question,
+          historyCount: history.length,
+          answer: result?.text || '',
+          missingSkills: result?.missingSkills || [],
+        }
+      }
       // ---- 内置技能安装 ----
       case 'skillsStatus': {
         const raw = store.getSetting('skills.installed')

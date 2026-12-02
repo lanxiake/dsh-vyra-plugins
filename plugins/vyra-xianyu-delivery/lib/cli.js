@@ -104,7 +104,16 @@ export function createCli({
     items: (limit = 50) => run('items', { limit }),
     chats: (fetchNum = 200) => run('chats', { fetchNum }),
     userInfo: (cid, owner = false) => run('user-info', { cid, owner }),
-    itemDetail: (itemId) => run('item-detail', { itemId }),
+    // 订单/商品详情：自动发货链路要读订单信息判断该发什么，缺了会直接抛
+    // 「cli.orderDetail is not a function」（现场 2026-12-02）。
     orderDetail: (orderId) => run('order-detail', { orderId }),
+    itemDetail: (itemId) => run('item-detail', { itemId }),
+    // 登录态续期：有 headful 选项，失败时由调用方决定是否回退。
+    refresh: (headful = false) => run('refresh', { headful }),
+    publishItem: ({ title, desc, images, price, originalPrice, delivery, postPrice, locationJson }) =>
+      run('publish', {
+        title, desc, images, price,
+        originalPrice, delivery, postPrice, locationJson,
+      }),
   }
 }

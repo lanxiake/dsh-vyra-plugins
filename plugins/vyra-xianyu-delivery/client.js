@@ -11,7 +11,23 @@ window.__ModuleLoader__.load({
     const RPC = '/api/xianyu-delivery/rpc'
 
     const S = {
-      page: { padding: '22px 26px', height: '100%', overflow: 'auto', font: 'inherit', color: 'inherit' },
+      // 页面根容器：必须和宿主主窗口严格同高，既不超长也不变短。
+      //  - boxSizing: border-box —— 否则 height:100% + 上下 padding 会高出父级 44px，右侧多出滚动条
+      //  - minHeight: 0 —— flex 子项默认 min-height:auto，内容一多就撑破容器
+      //  - flex column —— 头部/标签固定，内容区自己滚，页面整体不滚
+      page: {
+        display: 'flex', flexDirection: 'column',
+        padding: '18px 24px', height: '100%', minHeight: 0, boxSizing: 'border-box',
+        overflow: 'hidden', font: 'inherit', color: 'inherit',
+      },
+      // 可滚动的页面主体（各 tab 的内容放在这里，只有它滚动）。
+      // 用 grid 而不是 flex：flex column 会把超长内容压缩到容器高度（scrollHeight 顶不上去，
+      // 于是滚不动）；grid 的子项按内容撑开，overflow 才有意义。
+      // 聊天页要占满高度，所以给它一个「至少撑满」的行。
+      body: {
+        flex: 1, minHeight: 0, display: 'grid', gridTemplateRows: 'minmax(0, 1fr)',
+        overflowY: 'auto', overflowX: 'hidden',
+      },
       head: { display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '14px' },
       title: { fontSize: '20px', fontWeight: 700, margin: 0, letterSpacing: '-0.01em' },
       tabs: { display: 'flex', gap: '8px', marginBottom: '18px', flexWrap: 'wrap' },
@@ -877,17 +893,62 @@ window.__ModuleLoader__.load({
       )
     }
 
+    // 消息正文容器。两种数据形状都要支持：
+    //   IM 直出 → { message: { contentType, text: {text} }, ... }
+    //   读本地库 → { raw: '{"contentType":1,...}', text: '正文', content_type: 1, ... }
+    // 只认前者会让「从库里读的历史」整片变成 [暂不支持]（2026-12-01 现场症状）。
+    function normalizeMessage(m) {
+      if (m && m.message && typeof m.message === 'object') return m.message
+      if (!m) return {}
+      // 数据库行：优先解 raw（信息最全），失败再退回列字段。
+      if (typeof m.raw === 'string' && m.raw) {
+        try {
+          const parsed = JSON.parse(m.raw)
+          if (parsed && typeof parsed === 'object') {
+            // 老版本只把正文写进了 text 列，raw 里可能是空壳，用列值兜住。
+            if (!parsed.text || (!parsed.text.text && !parsed.text.content)) {
+              const col = String(m.text || '')
+              if (col) parsed.text = { ...(parsed.text || {}), text: col }
+            }
+            if (parsed.contentType === undefined && m.content_type !== undefined) {
+              parsed.contentType = Number(m.content_type) || 0
+            }
+            return parsed
+          }
+        } catch {
+          // raw 坏了就退到列字段
+        }
+      }
+      const col = String(m.text || '')
+      return col
+        ? { contentType: Number(m.content_type) || 1, text: { text: col } }
+        : { contentType: Number(m.content_type) || 0 }
+    }
+
     function MessageContent({ message, mine }) {
       const c = message || {}
       const bubble = {
         padding: '8px 12px', borderRadius: '12px', fontSize: '13px', lineHeight: 1.5, whiteSpace: 'pre-wrap', wordBreak: 'break-word',
         background: mine ? '#0f9d6e' : 'rgba(127,127,127,.13)', color: mine ? '#fff' : 'inherit',
       }
-      if (c.text && c.text.text) return h('div', { style: bubble }, c.text.text)
+      // 平台文案里混着 HTML（<a size=13 href=...>），按纯文本显示。
+      const plain = (s) => String(s || '').replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim()
+      const centered = (text) => h('div', { style: { textAlign: 'center', fontSize: '12px', opacity: 0.55 } }, text)
+
+      // 文字：正常是 text.text；空壳（撤回/已删除）是 text.content === ''。
+      if (c.text && (c.text.text || c.text.content)) return h('div', { style: bubble }, String(c.text.text || c.text.content))
       if (c.tip && c.tip.tip) {
-        // 系统提示里带 HTML 片段（<a size=13 data-intent=...>），按纯文本显示。
-        const plain = String(c.tip.tip).replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim()
-        return h('div', { style: { fontSize: '12px', opacity: 0.6, textAlign: 'center', padding: '4px 0' } }, plain)
+        return h('div', { style: { fontSize: '12px', opacity: 0.6, textAlign: 'center', padding: '4px 0' } }, plain(c.tip.tip))
+      }
+      // 文本卡片（6）：正文在 textCard.content，标题在 textCard.title，都是 HTML 片段。
+      if (c.textCard) {
+        const body = plain(c.textCard.content)
+        const title = plain(c.textCard.title)
+        if (body || title) {
+          return h('div', {
+            style: { border: '1px solid rgba(127,127,127,.25)', borderRadius: '10px', padding: '9px 11px', background: 'rgba(127,127,127,.06)', fontSize: '12px', lineHeight: 1.6, maxWidth: '320px' },
+          }, title ? h('div', { style: { fontWeight: 600, marginBottom: '3px' } }, title) : null, body || null)
+        }
       }
       if (c.dxCard) {
         const main = (c.dxCard.item && c.dxCard.item.main) || {}
@@ -912,16 +973,28 @@ window.__ModuleLoader__.load({
               },
             }, btn) : null))
       }
-      const img = (c.image && (c.image.picUrl || c.image.url)) || c.picUrl || c.imageUrl
-      if (img) return h('img', { src: img, alt: '图片', style: { maxWidth: '220px', borderRadius: '10px', display: 'block' } })
-      // 交易/评价类系统消息（25）：闲鱼把它们塞在 contentType=25 里，没有 text 字段。
-      if (Number(c.contentType) === 25 || c.tip) {
-        const tip = (c.tip && c.tip.tip) || ''
-        if (tip) return h('div', { style: { ...bubble, opacity: 0.7, fontSize: '12px' } }, tip)
-        return h('div', { style: { textAlign: 'center', fontSize: '12px', opacity: 0.55 } }, '[交易提醒]')
+      // 图片：真实结构是 { image: { pics: [{ url, width, height }] } }，
+      // 旧代码只认 image.picUrl / image.url，于是所有图片都被判成「暂不支持」。
+      const picList = Array.isArray(c.image && c.image.pics) ? c.image.pics : []
+      const picUrls = picList.map((p) => (p && p.url) || '').filter(Boolean)
+      const single = (c.image && (c.image.picUrl || c.image.url)) || c.picUrl || c.imageUrl
+      const urls = picUrls.length ? picUrls : (single ? [single] : [])
+      if (urls.length) {
+        return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '6px' } },
+          urls.slice(0, 9).map((u, i) => h('img', {
+            key: i, src: u, alt: '图片', loading: 'lazy',
+            style: { maxWidth: '220px', borderRadius: '10px', display: 'block' },
+          })))
       }
-      if (Number(c.contentType) === 26) return h('div', { style: { textAlign: 'center', fontSize: '12px', opacity: 0.55 } }, '[订单卡片]')
-      if (Number(c.contentType) === 14) return h('div', { style: { textAlign: 'center', fontSize: '12px', opacity: 0.55 } }, '[提示]')
+      // 表情（5）/ 语音等：没正文但有类型，给一个中性说明而不是类型号。
+      const ct = Number(c.contentType)
+      if (ct === 5) return h('div', { style: bubble }, '[表情]')
+      // 交易/评价类系统消息（25）
+      if (ct === 25) return centered('[交易提醒]')
+      if (ct === 26) return centered('[订单卡片]')
+      if (ct === 14) return centered('[提示]')
+      // 正文为空的文字消息（平台对撤回/已删除会回空壳）：别把类型号甩给用户。
+      if (ct === 1) return h('div', { style: { ...bubble, opacity: 0.6, fontStyle: 'italic' } }, '[消息内容为空或已撤回]')
       // 兜底：带上类型号，方便以后定位是哪种消息没渲染。
       return h('div', { style: { ...bubble, opacity: 0.6 } },
         c.contentType ? `[暂不支持的消息类型 ${c.contentType}]` : '[暂不支持的消息类型]')
@@ -987,7 +1060,7 @@ window.__ModuleLoader__.load({
                 messages.length === 0 ? h('div', { style: S.empty }, '没有可显示的消息') : null,
                 messages.map((m) => {
                   const mine = String(m.send_user_id) === String(selfUserId)
-                  const c = m.message || {}
+                  const c = normalizeMessage(m)
                   const isTip = Boolean(c.tip && c.tip.tip) && !(c.text && c.text.text)
                   const key = m.message_id || `${m.created_at}-${Object.keys(c).join('')}`
                   if (isTip) {
@@ -1791,6 +1864,7 @@ window.__ModuleLoader__.load({
       const [draft, setDraft] = useState(EMPTY_CARD)
       const [loginOpen, setLoginOpen] = useState(false)
       const [login, setLogin] = useState({ state: 'idle' })
+      const [chatDegraded, setChatDegraded] = useState(false)
       const [steps, setSteps] = useState(null)
 
       const refresh = useCallback(async (opts = {}) => {
@@ -1804,7 +1878,8 @@ window.__ModuleLoader__.load({
             safe(rpc({ op: 'cards' })),
             safe(rpc({ op: 'itemLinks' })),
             // 只有首次和用户手动刷新才去读登录态；登录态要拉起 worker，很慢。
-            opts.skipAuth ? Promise.resolve(null) : safe(rpc({ op: 'auth' })),
+            // forceAuth：登录状态刚被改变（扫码成功/退出/切账号），必须越过后端 30 秒缓存。
+            opts.skipAuth ? Promise.resolve(null) : safe(rpc({ op: 'auth', force: Boolean(opts.forceAuth) })),
             safe(rpc({ op: 'settings' })),
             safe(rpc({ op: 'accounts' })),
             safe(rpc({ op: 'services' })),
@@ -2072,12 +2147,20 @@ window.__ModuleLoader__.load({
         setNotice('')
         try {
           await rpc({ op: 'logout' }, 30000)
-          setAuth({ loading: false, valid: false, unb: '', tracknick: '' })
+          setAuth({ loading: false, valid: false, state: 'logged_out', unb: '', tracknick: '' })
+          // 退出后所有账号级数据必须立刻从界面消失（后端已返回空，这里同步清一下，
+          // 免得刷新完成前旧列表还挂在屏幕上）。
           setChats([])
           setActiveChat(null)
           setChatMessages([])
+          setOrders([])
+          setRemoteOrders([])
+          setDeliveries([])
+          setCards([])
+          setItems([])
+          setShopItems([])
           await refresh()
-          setNotice('已退出登录')
+          setNotice('已退出登录：本地数据已隐藏（未删除），重新扫码登录即可恢复')
         } catch (err) {
           setError(String(err.message || err))
         } finally {
@@ -2101,6 +2184,13 @@ window.__ModuleLoader__.load({
         try {
           const data = await rpc({ op: 'chats', fetchNum: 200, refresh }, refresh ? 120000 : 15000)
           const next = (data && data.sessions) || []
+          // 会话列表降级（IM 分页接口不可用、走备用通道）时提示一句：
+          // 用户看到「手机发了消息插件没显示」时，至少知道是通道问题而不是消息丢了。
+          if (data && data.degraded) {
+            setChatDegraded(true)
+          } else {
+            setChatDegraded(false)
+          }
           // 增量合并：没变化的会话复用原对象，避免整表重渲染和闪烁。
           setChats((prev) => {
             const old = new Map(prev.map((c) => [c.session_id, c]))
@@ -2283,7 +2373,9 @@ window.__ModuleLoader__.load({
             const st = await rpc({ op: 'login-status' })
             setLogin(st)
             if (st.state === 'done') {
-              await refresh()
+              // 扫码成功必须强制重读登录态：否则后端缓存里还是扫码前的 expired，
+              // 弹层关了但顶上依然显示「登录已过期」，用户会以为没登上。
+              await refresh({ forceAuth: true })
               setTimeout(() => {
                 setLoginOpen(false)
                 setLogin({ state: 'idle' })
@@ -2296,11 +2388,47 @@ window.__ModuleLoader__.load({
         return () => clearInterval(timer)
       }, [loginOpen, refresh])
 
+      // 登录态四态：用户需要一眼看出「能刷新」还是「只能看本地」。
+      const authState = (auth && auth.state) || (auth && auth.valid ? 'ok' : 'never')
       const authLine = auth
-        ? (auth.valid
+        ? (authState === 'ok'
           ? `已登录 ${auth.tracknick || auth.unb}${auth.tracknick && auth.unb ? `（unb ${auth.unb}）` : ''}`
-          : (auth.error ? `未登录：${auth.error}` : '未登录'))
+          : (authState === 'expired'
+            ? `登录已过期（${auth.tracknick || auth.unb}）· 本地数据仍可查看，刷新需要重新扫码`
+            : (authState === 'logged_out'
+              ? '已退出登录 · 本地数据已隐藏，重新登录即可恢复'
+              : (authState === 'unknown'
+                ? `登录态无法确认：${auth.error || '网络异常'}` : '未登录'))))
         : '正在读取登录态…'
+
+      // 只要还可能存在登录痕迹（有账号、有过 unb），就给「退出」入口。
+      // 但真的退出过一次（logged_out）就不需要再显示，否则点它没意义。
+      const canLogout = Boolean(auth) && authState !== 'logged_out'
+        && (authState === 'expired' || authState === 'unknown' || Boolean(auth.valid)
+          || Boolean(auth.unb) || accounts.length > 0)
+
+      // 过期/未登录时给一条显眼的横幅，把「重新扫码」放到伸手可及的地方。
+      const needLogin = auth && auth.valid !== true && authState !== 'unknown'
+      const loginBanner = needLogin
+        ? h('div', {
+          style: {
+            display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap',
+            padding: '10px 14px', borderRadius: '10px', marginBottom: '12px',
+            border: '1px solid rgba(220,38,38,.45)', background: 'rgba(220,38,38,.08)',
+          },
+        },
+          h('span', { style: { fontSize: '13px', fontWeight: 600, color: '#dc2626' } },
+            authState === 'expired'
+              ? '登录已过期：可以继续查看本地历史数据，但无法刷新、无法发货、无法回复。'
+              : (authState === 'logged_out'
+                ? '已退出登录：本地数据已全部隐藏（数据仍然保留，未删除）。'
+                : '还没有登录闲鱼账号。')),
+          h('span', { style: { flex: 1 } }),
+          h('button', {
+            style: { ...S.btn, background: '#dc2626', color: '#fff', border: 'none', fontWeight: 600 },
+            onClick: openLogin,
+          }, '重新扫码登录'))
+        : null
 
       const meta = status
         ? `${authLine} · 轮询 ${status.config.pollSeconds}s · AI 客服 ${status.ai ? '开' : '关'} · 可用卡密 ${status.cards} 张`
@@ -2368,9 +2496,12 @@ window.__ModuleLoader__.load({
             onClick: () => setTab('migrate'),
           }, '导入导出'),
           h('button', { style: S.btn, onClick: openLogin }, '扫码登录'),
-          (auth && auth.valid)
+          // 退出按钮只在登录态可用时才出现 → 过期后没有任何退出入口，用户被卡死。
+          // 只要「还有账号数据 / cookie 存在」就给退出：过期、未知都算。
+          canLogout
             ? h('button', {
               style: { ...S.btn, color: '#dc2626', borderColor: 'rgba(220,38,38,.4)' },
+              title: authState === 'expired' ? '当前登录已过期，退出可以清空本地展示' : '退出登录',
               onClick: doLogout, disabled: busy === 'logout',
             }, busy === 'logout' ? '退出中…' : '退出')
             : null,
@@ -2380,21 +2511,33 @@ window.__ModuleLoader__.load({
             onClick: runTick, disabled: !!busy,
           }, busy === 'tick' ? '处理中…' : '立即处理一轮')),
         h('div', { style: { ...S.muted, marginBottom: '14px', padding: '8px 12px', borderRadius: '8px', background: 'rgba(127,127,127,.08)', display: 'flex', alignItems: 'center', flexWrap: 'wrap' } }, meta, watchChip),
+        loginBanner,
         error ? h('div', { style: S.err }, error) : null,
         notice ? h('div', { style: { ...S.muted, marginBottom: '10px' } }, notice) : null,
-        h('div', { style: S.tabs },
+        h('div', { style: { ...S.tabs, flex: 'none' } },
           ['chat', 'orders', 'cards', 'items', 'services', 'netdisk', 'notify', 'pending', 'deliveries'].map((k) =>
             h('div', { key: k, style: S.tab(tab === k), onClick: () => setTab(k) },
               {
                 chat: '聊天', orders: '订单', cards: '卡券', items: '商品',
                 services: '客服', netdisk: '网盘', notify: '通知', pending: '待人工', deliveries: '发货记录',
               }[k]))),
-        tab === 'start' ? h(StartTab, {
-          steps, shopItems, busy, notice,
-          onLogin: openLogin,
-          onGo: setTab,
-          onQuickSetup: quickSetup,
-        }) : null,
+        // 只有这块滚动：头部、横幅、标签栏固定不动，窗口怎么缩放都对齐。
+        h('div', { style: S.body },
+          // 会话列表降级提示：不阻断使用，但要让用户知道「可能不全」。
+          tab === 'chat' && chatDegraded
+            ? h('div', {
+              style: {
+                flex: 'none', marginBottom: '8px', padding: '7px 12px', borderRadius: '8px', fontSize: '12px',
+                border: '1px solid rgba(217,119,6,.4)', background: 'rgba(217,119,6,.08)', color: '#b45309',
+              },
+            }, '会话列表正在走备用通道，可能不全。点上方「刷新」重试；若长期如此，检查是否有其它客户端占着闲鱼登录。')
+            : null,
+          tab === 'start' ? h(StartTab, {
+            steps, shopItems, busy, notice,
+            onLogin: openLogin,
+            onGo: setTab,
+            onQuickSetup: quickSetup,
+          }) : null,
         tab === 'chat' ? h(ChatTab, {
           chats, activeChat, messages: chatMessages, replyText, setReplyText,
           onPick: loadChat, onSend: sendReply,
@@ -2431,7 +2574,9 @@ window.__ModuleLoader__.load({
         tab === 'netdisk' ? h(NetdiskTab, { onNotice: setNotice }) : null,
         tab === 'notify' ? h(NotifyTab, { onNotice: setNotice }) : null,
         tab === 'pending' ? h(PendingTab, { onNotice: setNotice }) : null,
-        tab === 'migrate' ? h(MigrateTab, { onNotice: setNotice, onImported: refresh }) : null,
+        tab === 'migrate' ? h(MigrateTab, { onNotice: setNotice, onImported: refresh }) : null
+        ),
+        // 弹窗放在滚动区之外：otherwise 会被 body 的 overflow 裁掉。
         loginOpen ? h(LoginDialog, { login, onClose: closeLogin }) : null,
         orderDetailId ? h(OrderDetailDialog, { orderId: orderDetailId, onClose: () => setOrderDetailId(null) }) : null,
         itemDetailItem ? h(ItemDetailDialog, { item: itemDetailItem, onClose: () => setItemDetailItem(null) }) : null,

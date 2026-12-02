@@ -206,11 +206,88 @@ def send(cid: str, toid: str, text: str, item_id: str = "") -> dict[str, Any]:
     return cli_send(cid, toid, text=text, item_id=item_id)
 
 
+# 判定为「登录已失效」的错误码/文案。命中这些才敢让用户去重新扫码。
+_EXPIRED_MARKERS = (
+    "FAIL_SYS_SESSION_EXPIRED", "FAIL_SYS_TOKEN_EXOIRED", "FAIL_SYS_TOKEN_EMPTY",
+    "FAIL_SYS_USER_VALIDATE", "SESSION_EXPIRED", "TOKEN_EXOIRED", "TOKEN_EMPTY",
+    "AuthRequired", "请先登录", "未登录", "令牌过期", "登录已过期",
+)
+
+
+def _probe_login(session: Any, timeout: float = 8.0) -> dict[str, Any]:
+    """打一次很轻的 mtop 接口判断 cookie 是否仍然有效。
+
+    返回 {ok, expired, reason}：
+      ok=True         → 登录有效
+      expired=True    → 平台明确说登录失效（该重新扫码）
+      ok/expired 都 False → 说不清（网络/超时/业务码），不要让用户重扫
+
+    用 loginuser.get：goofish-cli 自己判定登录态就是这个接口，返回 SUCCESS 即有效。
+    早前用 user.query(sessionId:0) 会撞 FAIL_BIZ_SESSION_NOT_FOUND（「会话不存在」），
+    那是业务码不是登录失效，被误判成「登录态无法确认」。
+    """
+    from goofish_cli.core.mtop import call
+
+    box: dict[str, Any] = {}
+
+    def _run() -> None:
+        try:
+            raw = call(
+                session,
+                api="mtop.taobao.idlemessage.pc.loginuser.get",
+                data={},
+                version="1.0",
+                spm_cnt="a21ybx.im.0.0",
+                _auto_refresh=False,
+            )
+            ret = (raw or {}).get("ret") or []
+            ok = any(str(v).partition("::")[0] == "SUCCESS" for v in ret)
+            box["ok"] = ok
+            if not ok:
+                box["error"] = " | ".join(str(v) for v in ret) or "loginuser.get 未返回 SUCCESS"
+        except Exception as exc:  # noqa: BLE001 — 交给调用方分类
+            box["error"] = exc
+
+    worker = threading.Thread(target=_run, daemon=True)
+    worker.start()
+    worker.join(timeout)
+    if worker.is_alive():
+        return {"ok": False, "expired": False, "reason": f"登录态探测超时（{int(timeout)}s）"}
+    if box.get("ok"):
+        return {"ok": True, "expired": False, "reason": ""}
+    text = str(box.get("error") or "")
+    expired = any(marker in text for marker in _EXPIRED_MARKERS)
+    return {"ok": False, "expired": expired, "reason": text[:300]}
+
+
 def status() -> dict[str, Any]:
+    """登录态四态：ok / expired / never / unknown。
+
+    以前这里写死 valid: True——只要 cookies.json 能解析就报「已登录」，
+    哪怕 cookie 早被平台作废，面板因此永远显示已登录、看不到过期。
+    现在真的打一次接口验一下；但网络故障绝不能当成过期。
+    """
     from goofish_cli.core import Session
 
-    session = Session.load()
-    return {"unb": session.unb, "tracknick": session.tracknick, "valid": True}
+    try:
+        session = Session.load()
+    except Exception as e:  # noqa: BLE001 — AuthRequiredError 等：没有可用 cookie
+        return {
+            "unb": "", "tracknick": "", "valid": False, "state": "never",
+            "reason": str(e)[:200],
+        }
+
+    unb = str(getattr(session, "unb", "") or "")
+    tracknick = str(getattr(session, "tracknick", "") or "")
+    probe = _probe_login(session)
+    state = "ok" if probe["ok"] else ("expired" if probe["expired"] else "unknown")
+    return {
+        "unb": unb,
+        "tracknick": tracknick,
+        "valid": state == "ok",
+        "state": state,
+        "reason": probe["reason"],
+    }
 
 
 def items(limit: int = 50) -> dict[str, Any]:
@@ -325,16 +402,30 @@ async def _list_conversations(limit: int = 200) -> list[dict[str, Any]]:
 
 
 def chats(fetch_num: int = 200) -> dict[str, Any]:
-    """全量会话列表：先走 IM 分页接口，失败回退到 goofish-cli 的 HTTP 版本。"""
+    """全量会话列表：先走 IM 分页接口，失败回退到 HTTP + WS 补帧。
+
+    回退**必须带 watch_secs > 0**：watch_secs=0 时 list_chats 只回 HTTP baseline
+    的几条系统会话（闲鱼精选/卖家小助手/通知/交易消息），真实买家会话一条都没有。
+    现场症状就是「手机发了消息，插件里连会话都看不到」。
+    """
+    fallback_reason = ""
     try:
         rows = asyncio.run(_list_conversations(int(fetch_num)))
         if rows:
-            return {"sessions": rows, "total": len(rows)}
-    except Exception:  # noqa: BLE001 — 回退到有界版本
-        pass
+            return {"sessions": rows, "total": len(rows), "degraded": False}
+        fallback_reason = "IM 分页接口返回空列表"
+    except Exception as e:  # noqa: BLE001 — 回退到有界版本，但要把原因带上去
+        fallback_reason = f"{type(e).__name__}: {str(e)[:200]}"
+        # 走 stderr：stdout 是 JSON 契约，不能混日志。
+        print(f"[chats] IM 分页接口失败，回退到 HTTP+WS 补帧：{fallback_reason}", file=sys.stderr)
+
     from goofish_cli.commands.message.list_chats import list_chats
 
-    return list_chats(fetch_num=int(fetch_num), watch_secs=0)
+    result = list_chats(fetch_num=int(fetch_num), watch_secs=8)
+    if isinstance(result, dict):
+        result["degraded"] = True
+        result["fallback_reason"] = fallback_reason
+    return result
 
 
 async def _refresh_session_once(headless: bool) -> dict[str, Any]:
@@ -812,6 +903,65 @@ def _is_flow_control(exc: Any) -> bool:
     )
 
 
+def _conversation_row(conv: dict[str, Any], self_unb: str) -> dict[str, Any] | None:
+    """把一条 userConvs 条目解析成插件内部统一的会话结构。
+
+    CLI 的 chats() 与 serve 的 _chats() 共用这一份：以前各写一份，
+    修一处另一处照旧出问题（2026-12-01 只修了 CLI，插件实际走的 serve 没受益）。
+    解析不出有效 peer 时返回 None。
+    """
+    single = conv.get("singleChatConversation") or {}
+    cid = str(single.get("cid") or "").split("@")[0]
+    if not cid:
+        return None
+    first = str(single.get("pairFirst") or "").split("@")[0]
+    second = str(single.get("pairSecond") or "").split("@")[0]
+    peer = second if first == self_unb else first
+    if not peer or peer == "0":
+        return None
+
+    ext = single.get("extension") or {}
+    if isinstance(ext, str):
+        try:
+            ext = json.loads(ext)
+        except (ValueError, TypeError):
+            ext = {}
+    last = (conv.get("lastMessage") or {}).get("message") or {}
+    last_ext = last.get("extension") or {}
+    if isinstance(last_ext, str):
+        try:
+            last_ext = json.loads(last_ext)
+        except (ValueError, TypeError):
+            last_ext = {}
+    sender = str((last_ext or {}).get("senderUserId") or "").split("@")[0]
+    nick = str((last_ext or {}).get("reminderTitle") or "")
+    squad = str((ext or {}).get(f"squadName_{peer}") or "") if isinstance(ext, dict) else ""
+    peer_nick = (nick if sender == peer and nick else "") or squad
+
+    content = last.get("content") or {}
+    custom = content.get("custom") or {}
+    text = str(custom.get("summary") or "")
+    if not text and custom.get("data"):
+        try:
+            payload = json.loads(base64.b64decode(custom["data"]))
+            text_obj = payload.get("text") or {}
+            text = text_obj.get("text", "") if isinstance(text_obj, dict) else str(text_obj)
+        except (ValueError, TypeError, UnicodeDecodeError):
+            text = ""
+
+    return {
+        "session_id": cid,
+        "peer_user_id": peer,
+        "peer_nick": peer_nick,
+        "last_msg": text[:60],
+        "ts": int(conv.get("modifyTime") or 0) or None,
+        "unread": int(conv.get("redPoint") or 0),
+        "item_id": str((ext or {}).get("itemId") or "") if isinstance(ext, dict) else "",
+        "item_title": str((ext or {}).get("itemTitle") or "") if isinstance(ext, dict) else "",
+        "source": "im",
+    }
+
+
 async def _serve() -> None:
     from goofish_cli.core import Session
     from goofish_cli.core.errors import GoofishError
@@ -901,53 +1051,9 @@ async def _serve() -> None:
                 items = body.get("userConvs") or []
                 for raw in items:
                     conv = raw.get("singleChatUserConversation") or raw
-                    single = conv.get("singleChatConversation") or {}
-                    cid = str(single.get("cid") or "").split("@")[0]
-                    if not cid:
-                        continue
-                    first = str(single.get("pairFirst") or "").split("@")[0]
-                    second = str(single.get("pairSecond") or "").split("@")[0]
-                    peer = second if first == session.unb else first
-                    if not peer or peer == "0":
-                        continue
-                    ext = single.get("extension") or {}
-                    if isinstance(ext, str):
-                        try:
-                            ext = json.loads(ext)
-                        except (ValueError, TypeError):
-                            ext = {}
-                    last = (conv.get("lastMessage") or {}).get("message") or {}
-                    last_ext = last.get("extension") or {}
-                    if isinstance(last_ext, str):
-                        try:
-                            last_ext = json.loads(last_ext)
-                        except (ValueError, TypeError):
-                            last_ext = {}
-                    sender = str((last_ext or {}).get("senderUserId") or "").split("@")[0]
-                    nick = str((last_ext or {}).get("reminderTitle") or "")
-                    squad = str((ext or {}).get(f"squadName_{peer}") or "") if isinstance(ext, dict) else ""
-                    peer_nick = (nick if sender == peer and nick else "") or squad
-                    content = last.get("content") or {}
-                    custom = content.get("custom") or {}
-                    text = str(custom.get("summary") or "")
-                    if not text and custom.get("data"):
-                        try:
-                            payload = json.loads(base64.b64decode(custom["data"]))
-                            text_obj = payload.get("text") or {}
-                            text = text_obj.get("text", "") if isinstance(text_obj, dict) else str(text_obj)
-                        except (ValueError, TypeError, UnicodeDecodeError):
-                            text = ""
-                    out.append({
-                        "session_id": cid,
-                        "peer_user_id": peer,
-                        "peer_nick": peer_nick,
-                        "last_msg": text[:60],
-                        "ts": int(conv.get("modifyTime") or 0) or None,
-                        "unread": int(conv.get("redPoint") or 0),
-                        "item_id": str((ext or {}).get("itemId") or "") if isinstance(ext, dict) else "",
-                        "item_title": str((ext or {}).get("itemTitle") or "") if isinstance(ext, dict) else "",
-                        "source": "im",
-                    })
+                    row = _conversation_row(conv, session.unb)
+                    if row is not None:
+                        out.append(row)
                 if body.get("hasMore") not in (1, "1", True) or not items:
                     break
                 nxt = body.get("nextCursor")
@@ -1135,6 +1241,35 @@ async def _launch_browser(pw: Any, headless: bool = False) -> Any:
     raise RuntimeError("没有可用的浏览器：请安装 Edge，或运行 playwright install chromium")
 
 
+def _cookie_value_map(cookies: list[dict[str, Any]]) -> dict[str, str]:
+    """cookie 列表 → {name: value}，只保留有值的。"""
+    return {c["name"]: c["value"] for c in cookies if c.get("name") and c.get("value")}
+
+
+def _login_cookies_ready(
+    cookies: list[dict[str, Any]],
+    baseline: dict[str, str] | None = None,
+) -> tuple[bool, str]:
+    """判断这批 cookie 是否已构成有效登录态。
+
+    实测游客访问登录页时：cookie2 ✔、_m_h5_tk ✔、unb ✘、lgc ✘。
+    所以 cookie2/_m_h5_tk 游客也有，**只有 unb 是登录后才出现的**，主判据用 unb。
+    不能把 lgc 当必需：闲鱼不保证下发它，加了会导致「扫了码窗口也不关」。
+    """
+    now = _cookie_value_map(cookies)
+    unb = now.get("unb", "")
+    if not unb:
+        return False, "尚未登录（没有 unb）"
+    if baseline:
+        old_unb = baseline.get("unb", "")
+        if old_unb and unb == old_unb:
+            return False, "unb 未变化（扫码尚未在手机上确认）"
+    missing = [k for k in ("_m_h5_tk", "cookie2") if not now.get(k)]
+    if missing:
+        return False, f"缺少登录 cookie {','.join(missing)}"
+    return True, ""
+
+
 async def _login_qr(timeout: int = 180) -> None:
     """扫码登录：把二维码以 PNG base64 打到 stdout，成功后写回 cookies.json。
 
@@ -1145,7 +1280,7 @@ async def _login_qr(timeout: int = 180) -> None:
     """
     from playwright.async_api import async_playwright
 
-    from goofish_cli.core.qr_login import HOME_URL, _find_passport_frame, _has_all_login_cookies
+    from goofish_cli.core.qr_login import HOME_URL, _find_passport_frame
     from goofish_cli.core.session import resolve_cookie_path, write_cookies_json
 
     async with async_playwright() as pw:
@@ -1173,10 +1308,19 @@ async def _login_qr(timeout: int = 180) -> None:
                 "image": "data:image/png;base64," + base64.b64encode(png).decode("ascii"),
             })
 
+            # 进登录页那一刻就存在的 cookie 是游客态，之后才下发的是登录态。
+            # 实测游客也有 cookie2 / _m_h5_tk，只有 unb 是登录后才出现的，
+            # 所以判定要落到 unb 上；不能用 lgc（闲鱼不保证下发，会导致窗口永不关闭）。
+            baseline = _cookie_value_map(await context.cookies())
+
             deadline = time.monotonic() + timeout
+            last_reason = "等待扫码"
             while time.monotonic() < deadline:
                 cookies = await context.cookies()
-                if _has_all_login_cookies(cookies):
+                ok, reason = _login_cookies_ready(cookies, baseline)
+                if not ok:
+                    last_reason = reason
+                if ok:
                     records = [
                         {
                             "name": c["name"],
@@ -1192,7 +1336,10 @@ async def _login_qr(timeout: int = 180) -> None:
                     _emit({"event": "done", "unb": unb})
                     return
                 await asyncio.sleep(1)
-            _emit({"event": "error", "message": f"{timeout}s 内未完成扫码"})
+            _emit({
+                "event": "error",
+                "message": f"{timeout}s 内未完成扫码（最后状态：{last_reason}）",
+            })
         finally:
             # 扫码完成后一定要把浏览器窗口关掉：先 context 再 browser，
             # 各限时 8 秒，避免 Playwright 在 Windows 上卡住留下窗口。
@@ -1217,8 +1364,155 @@ COMMANDS = {
     "user-info": lambda a: user_info(a["cid"], bool(a.get("owner"))),
     "item-detail": lambda a: item_detail(a["itemId"]),
     "order-detail": lambda a: order_detail(a["orderId"]),
+    "publish": lambda a: publish(
+        a["title"], a["desc"], a.get("images", []),
+        float(a.get("price", 0)),
+        a.get("originalPrice"), a.get("delivery", "无需邮寄"),
+        float(a.get("postPrice", 0)), a.get("locationJson", ""),
+    ),
     "refresh": lambda a: refresh_session(bool(a.get("headful"))),
 }
+
+
+def publish(
+    title: str,
+    desc: str,
+    images: list[str],
+    price: float,
+    original_price: float | None = None,
+    delivery: str = "无需邮寄",
+    post_price: float = 0,
+    location_json: str = "",
+) -> dict[str, Any]:
+    """发布闲鱼商品（网页端 mtop.idle.pc.idleitem.publish）。"""
+    from goofish_cli.commands.category.recommend import recommend
+    from goofish_cli.commands.location.default import default as get_default_location
+    from goofish_cli.commands.media.upload import upload, validate_image_receipt
+    from goofish_cli.core import Session, write_operation
+    from goofish_cli.core.mtop import call
+
+    if not title.strip() or not desc.strip():
+        raise ValueError("标题和描述不能为空")
+    if not images:
+        raise ValueError("至少需要一张图片")
+
+    session = Session.load()
+
+    # 1. 上传图片
+    infos = []
+    for path in images:
+        receipt = upload(path)
+        infos.append(validate_image_receipt(receipt) if validate_image_receipt else receipt)
+
+    # 2. 推荐分类
+    cat = recommend(title, json.dumps(infos))
+
+    # 3. 默认地址
+    loc = None
+    if location_json:
+        try:
+            loc = json.loads(location_json)
+        except (ValueError, TypeError):
+            loc = None
+    if loc is None:
+        loc = get_default_location()
+
+    # 4. 构建发布数据
+    image_do_list = []
+    for idx, img in enumerate(infos):
+        image_do_list.append({
+            "extraInfo": {"isH": "false", "isT": "false", "raw": "false"},
+            "isQrCode": False,
+            "url": img["url"],
+            "heightSize": img["height"],
+            "widthSize": img["width"],
+            "major": idx == 0,
+            "type": 0,
+            "status": "done",
+        })
+
+    post_fee = {
+        "canFreeShipping": False,
+        "supportFreight": False,
+        "onlyTakeSelf": False,
+    }
+    if delivery == "包邮":
+        post_fee["canFreeShipping"] = True
+        post_fee["supportFreight"] = True
+    elif delivery == "按距离计费":
+        post_fee["supportFreight"] = True
+        post_fee["templateId"] = "-100"
+    elif delivery == "一口价":
+        post_fee["supportFreight"] = True
+        post_fee["postPriceInCent"] = int(post_price * 100)
+        post_fee["templateId"] = "0"
+    elif delivery == "无需邮寄":
+        post_fee["supportFreight"] = True
+        post_fee["templateId"] = "0"
+
+    price_dto = {}
+    if price > 0:
+        price_dto["priceInCent"] = str(int(price * 100))
+    if original_price and original_price > 0:
+        price_dto["origPriceInCent"] = str(int(original_price * 100))
+
+    first = loc.get("selected") or (loc.get("all") or [{}])[0] if isinstance(loc, dict) else {}
+    item_addr = {
+        "area": first.get("area", ""),
+        "city": first.get("city", ""),
+        "divisionId": first.get("divisionId", ""),
+        "gps": f"{first.get('longitude', '')},{first.get('latitude', '')}",
+        "poiId": first.get("poiId", ""),
+        "poiName": first.get("poi", ""),
+        "prov": first.get("prov", ""),
+    }
+
+    data = {
+        "freebies": False,
+        "itemTypeStr": "b",
+        "quantity": "1",
+        "simpleItem": "true",
+        "imageInfoDOList": image_do_list,
+        "itemTextDTO": {"desc": desc, "title": title, "titleDescSeparate": True},
+        "itemLabelExtList": [],
+        "itemPriceDTO": price_dto,
+        "userRightsProtocols": [],
+        "itemPostFeeDTO": post_fee,
+        "itemAddrDTO": item_addr,
+        "defaultPrice": price <= 0,
+        "itemCatDTO": {
+            "catId": cat["cat_id"],
+            "catName": cat["cat_name"],
+            "channelCatId": cat["channel_cat_id"],
+            "tbCatId": cat.get("tb_cat_id", ""),
+        },
+        "uniqueCode": cat.get("unique_code", str(int(time.time() * 1000))),
+        "sourceId": "pcMainPublish",
+        "bizcode": "pcMainPublish",
+        "publishScene": "pcMainPublish",
+    }
+
+    with write_operation(session, "item.write"):
+        raw = call(
+            session,
+            api="mtop.idle.pc.idleitem.publish",
+            data=data,
+            version="1.0",
+            spm_cnt="a21ybx.publish.0.0",
+        )
+
+    result = raw.get("data", {}) if isinstance(raw, dict) else {}
+    item_id = result.get("itemId")
+    if not item_id:
+        raise ValueError(f"发布失败：未返回 itemId，响应={raw}")
+
+    return {
+        "item_id": str(item_id),
+        "title": title,
+        "price": price,
+        "cat_name": cat["cat_name"],
+        "redirect_url": result.get("redirectUrl", ""),
+    }
 
 
 def main() -> None:

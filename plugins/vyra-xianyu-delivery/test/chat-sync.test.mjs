@@ -182,7 +182,8 @@ test('messages are not duplicated on repeated syncs', async () => {
   })
   await sync.sync({ force: true })
   await sync.sync({ force: true })
-  assert.equal(store.messagesAscending('C-BUYER', 100).length, 1)
+  // messagesAscending 现在要求账号（退出登录时不返回任何正文），这里用 mk 里的 A1。
+  assert.equal(store.messagesAscending('C-BUYER', 100, 'A1').length, 1)
 })
 
 // ---- 2026-11-30：昵称被每轮同步刷空 ----

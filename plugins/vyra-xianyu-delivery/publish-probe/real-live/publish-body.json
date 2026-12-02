@@ -1,0 +1,76 @@
+{
+  "freebies": false,
+  "itemTypeStr": "b",
+  "quantity": "1",
+  "simpleItem": "true",
+  "imageInfoDOList": [
+    {
+      "extraInfo": {
+        "isH": "false",
+        "isT": "false",
+        "raw": "false"
+      },
+      "isQrCode": false,
+      "url": "https://img.alicdn.com/imgextra/i3/O1CN01ddPYK72WQaF1chua_!!2221917494599-0-fleamarket.jpg",
+      "heightSize": 800,
+      "widthSize": 800,
+      "major": true,
+      "type": 0,
+      "status": "done"
+    }
+  ],
+  "itemTextDTO": {
+    "desc": "蓝色大肥鱼表情包合集 超可爱聊天表情 电子素材 拍下自动发货",
+    "title": "蓝色大肥鱼表情包合集 超可爱聊天表情 电子素材 拍下自动发货",
+    "titleDescSeparate": false
+  },
+  "itemLabelExtList": [
+    {
+      "channelCateName": "电子资料",
+      "valueId": null,
+      "channelCateId": "202036301",
+      "valueName": null,
+      "tbCatId": null,
+      "subPropertyId": null,
+      "labelType": "common",
+      "subValueId": null,
+      "labelId": null,
+      "propertyName": "分类",
+      "isUserClick": "0",
+      "isUserCancel": null,
+      "from": "newPublishChoice",
+      "propertyId": "-10000",
+      "labelFrom": "newPublish",
+      "text": "电子资料",
+      "properties": "-10000##分类:202036301##电子资料"
+    }
+  ],
+  "itemPriceDTO": {
+    "priceInCent": "99"
+  },
+  "userRightsProtocols": [],
+  "itemPostFeeDTO": {
+    "canFreeShipping": true,
+    "supportFreight": true,
+    "onlyTakeSelf": false
+  },
+  "itemAddrDTO": {
+    "area": "龙泉驿区",
+    "city": "成都",
+    "divisionId": 510112,
+    "gps": "30.627274,104.212754",
+    "poiId": "B0FFI99KIO",
+    "poiName": "青龙湖小学",
+    "prov": "四川"
+  },
+  "defaultPrice": false,
+  "itemCatDTO": {
+    "catId": "50023914",
+    "catName": "电子资料",
+    "channelCatId": "202036301"
+  },
+  "uniqueCode": "1796022927923899",
+  "sourceId": "pcMainPublish",
+  "bizcode": "pcMainPublish",
+  "publishScene": "pcMainPublish"
+}

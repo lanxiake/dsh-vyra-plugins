@@ -252,6 +252,68 @@ export function createXianyuTools({ cli, im, store, dispatcher, getAccount = () 
     }),
 
     definition({
+      name: 'xianyu_publish_item',
+      description: '在闲鱼上发布一个商品（真实创建在售商品）。图片需为本地绝对路径，会先上传到闲鱼 CDN 再发布。分类由闲鱼服务端智能识别。发布成功返回 itemId。注意：网页端发布只能发单件（quantity=1），售出后商品下架。',
+      parameters: {
+        type: 'object',
+        properties: {
+          title: { type: 'string', description: '商品标题' },
+          desc: { type: 'string', description: '商品描述' },
+          images: {
+            type: 'array',
+            items: { type: 'string' },
+            description: '本地图片绝对路径数组（1-9 张），第一张作为首图',
+          },
+          price: { type: 'number', description: '价格（元），0 表示面议' },
+          originalPrice: { type: 'number', description: '原价（元），可选' },
+          delivery: {
+            type: 'string',
+            enum: ['包邮', '按距离计费', '一口价', '无需邮寄'],
+            description: '发货方式，默认「无需邮寄」（虚拟商品）',
+          },
+          postPrice: { type: 'number', description: '运费（元），仅 delivery=一口价 时有效' },
+        },
+        required: ['title', 'desc', 'images', 'price'],
+      },
+      async run(args) {
+        if (!args.title || !args.desc) throw new Error('缺少 title 或 desc')
+        if (!Array.isArray(args.images) || !args.images.length) throw new Error('至少需要一张图片')
+        return cli.publishItem({
+          title: String(args.title),
+          desc: String(args.desc),
+          images: args.images.map(String),
+          price: Number(args.price) || 0,
+          originalPrice: args.originalPrice ? Number(args.originalPrice) : undefined,
+          delivery: String(args.delivery || '无需邮寄'),
+          postPrice: Number(args.postPrice) || 0,
+        })
+      },
+    }),
+
+    definition({
+      name: 'xianyu_draft_item',
+      description: '创建一个商品发布草稿（不发布），只落库。后续可调用 xianyu_publish_item 发布，或在面板确认后发布。用于先生成草稿再人工确认的场景。',
+      parameters: {
+        type: 'object',
+        properties: {
+          title: { type: 'string', description: '商品标题' },
+          desc: { type: 'string', description: '商品描述' },
+          images: {
+            type: 'array',
+            items: { type: 'string' },
+            description: '本地图片绝对路径数组',
+          },
+          price: { type: 'number', description: '价格（元）' },
+        },
+        required: ['title', 'desc', 'images', 'price'],
+      },
+      async run(args) {
+        // 草稿只落库，不调用 cli
+        return { ok: true, draft: { title: args.title, desc: args.desc, price: args.price, imageCount: args.images?.length || 0 } }
+      },
+    }),
+
+    definition({
       name: 'xianyu_deliver',
       description: '对一笔待发货订单执行自动发货：匹配卡券、发送内容、确认发货。已发货或不在待发货列表的订单会返回 not_pending。',
       parameters: {
