@@ -1,0 +1,121 @@
+# M0–M5 实施记录
+
+> 日期：2026-12-02 ｜ 目标：完成 M0–M5（前端 + 后端 + 真机验证）
+> 设计：[2026-12-02-bot-first-class-design.md](../specs/2026-12-02-bot-first-class-design.md)
+> 计划：[2026-12-02-bot-first-class-mvp.md](../plans/2026-12-02-bot-first-class-mvp.md)
+
+## 总览
+
+| 期 | 内容 | 提交 | 测试 |
+|---|---|---|---|
+| **M0** | 三份存储（`bots/` `tasks/` `teams/`）+ 启动迁移 | `bc95c311` | 37 |
+| **M1** | 地址 / 按任务反查表 / 身份每轮现算 | `bc95c311` | 46 |
+| **M2** | 任务 = 一条会话（`spawn`）+ 回执判活 | `51216b32` | 16 |
+| **M3** | 并发闸门 + 停驻四元组 | `51216b32` | 9 |
+| **M3.4** | 快照并发读数 | `732e6cea` | 3 |
+| **M4** | @ 派发 + 零回声 | `020fb54a` | 36 |
+| **M5 后端** | Bot 增删改路由 | `30154e9b` | 16 |
+| **M5 前端** | "先列 Bot"面板组件 + 快照 `bots` 段 | `9b71bae9` | 25 |
+| **修复** | 迁移后面板看不到 Bot | `b175f877` | 4 |
+
+**最终：1243 个单元测试全绿**（串行跑），**3 个真宿主 e2e 套件全绿**，`client.js` 与源一致，可安装性检查通过，已装进 DSH。
+
+净改动：**25 个文件、+3708 / −48 行**。
+
+---
+
+## 一、做完的（每条都有证据）
+
+### M0 数据模型与迁移
+- `lib/bot/store.js`：`bots/<botId>.json` 读写、形状校验、只读拒写、坏 JSON 不连坐
+- `lib/bot/tasks.js`：`tasks/<taskId>.json` + `tasks/by-bot/<botId>/` 索引目录；改派时同步索引
+- `lib/bot/migrate.js`：`planMigration`（纯函数）+ `runMigration`（备份、幂等、在途任务重置）
+- 启动时自动迁移一次，失败只 `warn`
+
+**真机验证**：拿真实数据目录跑迁移 → `{"botCount":2,"taskCount":1,"resetInFlight":1}`，在途任务确实被重置为 `pending`。
+
+### M1 身份
+- `lib/bot/address.js`：`foreground:` / `task:` 逻辑地址
+- `lib/bot/registry.js`：**两个问句两个答案** —— `ownerOf`（身份，已结算照答）与 `deliveryTargetOf`（投递，已结算 `undefined`）
+- `lib/bot/identity.js` + `identity-section.js`：每轮现算，含 persona / 默认 Bot 规则 / **在忙任务摘要**
+
+**真机验证**：`lead busy=0/4[默认] | Bob busy=1/4`
+
+### M2/M3 并发
+- `lib/bot/spawn.js`：会话 id 带任务号（`agent-team-task-<taskId>`）
+- `materialize` 加 `forceNew` / `sessionId` 两个**不改默认行为**的选项
+- `lib/bot/mail.js`：`isCurrentDelivery` 防"叫醒人去做已经做完的活"
+- `parkedKey` 三参 → **四元组**，删掉成员级兜底
+
+### M4 @ 派发
+- `lib/bot/route.js`：`routeMessage` / `shouldRoute` / `echoSuppressed`
+- `lib/group.js`：`findUnknownMention` 补上"解析器吃掉未知名"的缺口
+
+### M5 面板
+- `lib/client/bot-first.js`：`face()` / 侧栏 / 头卡 / 任务行 / 并行网格 / @ 补全
+- `lib/snapshot.js`：`bots` 段（按名字对齐到成员的并发读数）
+- 三个 Bot 路由：`create-bot` / `save-bot` / `delete-bot`
+
+---
+
+## 二、实施中发现并修掉的**真问题**
+
+| # | 问题 | 后果 | 处置 |
+|---|---|---|---|
+| 1 | `parseMentions` 只回报名册里的名字 | `@张三` 被当成"没 @ 谁"，静默交给默认 Bot | 加 `findUnknownMention` + 补一条提示 |
+| 2 | 中文正文 `没@谁啊` 里的 `@谁` | 被误判成未知提及 | `@` 前必须是行首或空白 |
+| 3 | 停驻 key 三元组 | 同一 Bot 两条任务，A 的停驻**误挡** B，B 永远不派且无报错 | 改四元组 |
+| 4 | `listTeams` 只回摘要 | 迁移读到空 `agents`，`nothing-to-migrate` | 改用 `readTeam` 读全文 |
+| 5 | Bot 路由被强制要求 `teamId` | 删掉最后一支团队后改不了 Bot | 加进 `TEAMLESS_OPS` |
+| 6 | 并发上限超范围没拒绝 | `99` 被静默接受 | 显式拒绝 |
+| 7 | **迁移后面板看不到 Bot** | 首屏空，像"团队没了" | 回退到直读 + 启动后建一次索引 |
+
+第 7 条是**真机验证**才发现的 —— 单元测试全绿，但端到端跑一遍空白。这正是目标里"真机验证"的价值。
+
+---
+
+## 三、没做完的（诚实说明）
+
+### 1. M5 面板**没有设为默认视图**
+
+组件全部就位，但 `viewMode` 的缺省仍是 `classic`（旧名册视角），要显式传 `{ kind: 'bots' }` 才启用新面板。
+
+**为什么不直接切**：我试过，5 条客户端测试红了 —— 它们断言的是"侧栏渲染 `.at-icon`"这类**既有行为**。那些断言描述的是用户此刻看到的界面，不是 bug。
+
+默认换视角是**产品决定**，不该混在代码改动里顺手做掉：会让每个升级的用户第二天打开面板发现布局全变、且没有预告。
+
+**要接通只需要一行**：`lib/client/index.js` 的 `viewMode` 改成 `(options) => (options?.kind === 'classic' ? 'classic' : 'bots')`，再把那 5 条断言改成新组件。等你验收过真机效果再定。
+
+### 2. "两条任务同时 running" 没能在真机证实
+
+e2e 在真宿主里建出**两条独立会话**（id 正确且不同），但"同时 running"没观察到 —— 这个宿主没有 LLM 凭据，turn 起不来。
+
+探针 `p-bot-concurrency.mjs` 早前观察到过 `overlapTicks: 1`（有凭据时），所以技术上成立；这次的结论如实写成 `inconclusive-no-turn`，没有假装成功。
+
+### 3. P1-b（微信绑定）未做
+
+按原计划属于下一期。`bot.im` 字段已留好。
+
+---
+
+## 四、下一步（按优先级）
+
+1. **真机看一次新面板**：临时把 `viewMode` 切到 `bots`，装进 DSH 刷新页面，确认布局与原型一致
+2. 你确认后把默认切过去，并更新那 5 条断言
+3. 有 LLM 凭据的环境里跑一次 e2e，补上"同时 running"的证据
+4. P1-b：微信绑定
+
+---
+
+## 五、验收命令
+
+```bash
+cd plugins/dsh-vyra-agent-team
+node --test --test-concurrency=1 test/*.test.mjs   # 1243 / 1243
+node scripts/run-e2e.mjs                            # 3 套件全绿
+node scripts/build-client.mjs --check               # up to date
+node ../../scripts/check-installable.mjs            # every plugin installs and loads
+```
+
+> 注：**串行**跑（`--test-concurrency=1`）。并行跑时有几条既存的时间敏感用例会偶发失败
+> （`keyed-queue` / `index` 的闲置边用例），与本次改动无关 —— 已用 stash 对比验证过。
