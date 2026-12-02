@@ -1440,11 +1440,15 @@ function canWake(rt, record) {
  *    取 id 最小的" —— 直接用它，一个**手上什么都没排**的成员闲置时就会去抓一条无主任务、
  *    给它建一条指向自己的 work。群逻辑不该替用户分配工作，所以这里显式只看指名给他的。
  *
- * ## 只补一条
+ * ## 补到名额满（并发模型，设计 §3.4f / 评审 H-2）
  *
- * 一次闲置边**最多**补一条 work。队列里还有别的任务时，它们要等这个成员把这一条做完、
- * 下一次闲置边再来。**不要**把 `onMemberIdle` 写成循环 —— 那会在一次事件里开出一串活，
- * 而这个成员一次只跑一轮。
+ * 单任务时"一次闲置边最多补一条"是对的（成员只能跑一轮）。并发之后它变成**饿死**：
+ * 上限 4、队列里 4 条指名的活，却只补 1 条，剩下 3 条要等三次闲置边 —— 而闲置边不是定时
+ * 发的，它由"上一轮跑完"触发。于是"上限 4"永远只跑 1 条。
+ *
+ * 现在**循环补到名额满**。上界就是名额本身（{@link concurrencyLimitOf}），所以
+ * 老注释担心的"一次事件开出一串活"仍然被守住，只是上界从 1 变成 Bot 的配置。
+ * 老装配没有 `rt.botOf` → 名额算 1 → 与改造前逐字一致。
  *
  * **不叫醒**：调用它的是"闲置边"，成员此刻本来就是空闲的；建完 work 之后请调用方
  * `scheduler.kickAgent(teamId, agentId)`。
@@ -1477,6 +1481,7 @@ export async function onMemberIdle(rt, teamId, agentId) {
   let workId = null
   let cancelled = null
   let promoted = null
+  let blockedNote = null
   let reconciled = []
   try {
     await rt.mutateTeam(teamId, async (fresh) => {
@@ -1496,32 +1501,50 @@ export async function onMemberIdle(rt, teamId, agentId) {
       // ② 判忙：只有"真的占着它"的 work 才算忙（I1）。
       const open = typeof db.listOpenWorks === 'function' ? await db.listOpenWorks(teamId) : []
       const held = open.filter((work) => work.to === agentId && workHolds(fresh, work))
-      if (held.length > 0) {
-        cancelled = { reason: 'busy', detail: `名下有 ${held.length} 条还在跑的 work（${held[0].id}）` }
+      // ★ 并发闸门（设计 §3.4f / 评审 H-2）：名额按 **Bot** 算，不再是"有活就不接"。
+      //   上限从 `rt.botOf` 读；老装配没给这个入口 → 1 条，与改造前逐字一致。
+      const limit = concurrencyLimitOf(rt, teamId, agentId)
+      if (held.length >= limit) {
+        cancelled = { reason: 'busy', detail: `名下已满 ${held.length}/${limit}（${held[0].id}）` }
         return
       }
-      // ③ 只补**指名给这个成员**的任务（M1：不吃 `pickTask` 的无主退路）。
-      const target = pickQueuedFor(fresh, agentId)
-      if (target === null) {
+      // ③ 补单：循环到名额满为止（设计 §3.4f）。
+      //   **名额就是上界** —— 这里不是无界循环，`held.length + promoted.length` 一顶到
+      //   `limit` 就停。老注释担心的"一次事件开出一串活"仍然被守住，只是上界从"1"变成"Bot 的配置"。
+      const promotedIds = []
+      let blockedBy = null
+      while (held.length + promotedIds.length < limit) {
+        const target = pickQueuedFor(fresh, agentId, { exclude: [...promotedIds, ...(blockedBy === null ? [] : [blockedBy.taskId])] })
+        if (target === null) break
+        if (isRecord(target.outgoing) && typeof target.outgoing.workId === 'string') {
+          // 已经挂着 work（调度器还没派出去）：不要建第二条（不变量 ②）。
+          // 记下来、跳过它看下一条 —— 不能因为排在最前面那条挂住了就整队不通。
+          blockedBy = blockedBy ?? { taskId: target.id, workId: target.outgoing.workId }
+          continue
+        }
+        const workIdNow = await db.createWork({
+          teamId,
+          kind: 'group_post',
+          from: 'user',
+          to: agentId,
+          priority: 0,
+          payload: { text: typeof target.subject === 'string' ? target.subject : '', taskId: target.id, by: 'user', origin: 'group' },
+        })
+        fresh.tasks[target.id].outgoing = { workId: workIdNow }
+        fresh.tasks[target.id].updatedAt = nowOf(rt)
+        workId = workId === null ? workIdNow : workId
+        promotedIds.push(target.id)
+      }
+      if (promotedIds.length === 0) {
+        if (blockedBy !== null) {
+          cancelled = { reason: 'already-has-work', taskId: blockedBy.taskId, workId: blockedBy.workId }
+          return
+        }
         cancelled = { reason: 'nothing-queued' }
         return
       }
-      if (isRecord(target.outgoing) && typeof target.outgoing.workId === 'string') {
-        // 已经挂着 work（调度器还没派出去）：不要建第二条（不变量 ②）。
-        cancelled = { reason: 'already-has-work', taskId: target.id, workId: target.outgoing.workId }
-        return
-      }
-      workId = await db.createWork({
-        teamId,
-        kind: 'group_post',
-        from: 'user',
-        to: agentId,
-        priority: 0,
-        payload: { text: typeof target.subject === 'string' ? target.subject : '', taskId: target.id, by: 'user', origin: 'group' },
-      })
-      fresh.tasks[target.id].outgoing = { workId }
-      fresh.tasks[target.id].updatedAt = nowOf(rt)
-      promoted = target.id
+      promoted = promotedIds
+      if (blockedBy !== null) blockedNote = blockedBy
     })
   } catch (error) {
     const detail = String(error?.message ?? error)
@@ -1546,7 +1569,7 @@ export async function onMemberIdle(rt, teamId, agentId) {
   }
 
   await noteEvent(rt, teamId, { kind: 'dispatch', task: promoted, work: workId, from: 'user', to: agentId, queued: true })
-  return { ok: true, reason: 'queued-promoted', taskId: promoted, workId, reconciled }
+  return { ok: true, reason: 'queued-promoted', taskId: promoted[0] ?? null, promoted: promoted.length, workId, reconciled, ...(blockedNote === null ? {} : { blockedBy: blockedNote }) }
 }
 
 /**
@@ -1559,13 +1582,44 @@ export async function onMemberIdle(rt, teamId, agentId) {
  * @param {string} agentId
  * @returns {object | null}
  */
-function pickQueuedFor(team, agentId) {
+function pickQueuedFor(team, agentId, options = {}) {
+  const exclude = new Set(Array.isArray(options.exclude) ? options.exclude : [])
   const tasks = isRecord(team?.tasks) ? team.tasks : {}
   const mine = Object.values(tasks)
     .filter((task) => isRecord(task) && task.status === 'pending' && task.assignee === agentId)
+    .filter((task) => !exclude.has(task.id))
     .filter((task) => unsatisfiedDependencies(team, task).length === 0)
     .sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0))
   return mine[0] ?? null
+}
+
+/**
+ * 这个成员一次闲置边最多能补几条 work（设计 §3.4f / 评审 H-2）。
+ *
+ * ## 为什么从 `rt.botOf` 读，而不是在 `group.js` 里读 `bots/`
+ *
+ * 补单发生在**团队锁内**（`rt.mutateTeam` 的回调里）。锁内再去读 `bots/` 是第二次 IO，
+ * 而且是另一个目录的锁 —— 两把锁互相等是最难查的一类挂死。`rt.botOf` 由装配层给，
+ * 它读一次内存快照就够。
+ *
+ * ## 老装配上没有这个入口
+ *
+ * 返回 1 —— 与改造前"一次只补一条"逐字一致。这一步不能让老装配**更快**或**更慢**，
+ * 只能让它**不变**。
+ *
+ * @returns {number} 正整数上限
+ */
+function concurrencyLimitOf(rt, teamId, agentId) {
+  let bot
+  try {
+    bot = typeof rt?.botOf === 'function' ? rt.botOf(teamId, agentId) : undefined
+  } catch {
+    bot = undefined
+  }
+  if (!isRecord(bot)) return 1
+  const wanted = bot.maxConcurrentTasks
+  if (!Number.isInteger(wanted) || wanted < 1) return 1
+  return Math.min(wanted, 16)
 }
 
 /** 闲置边回调的返回（Task 18 用它决定要不要 kick，也用它显示"为什么没动"）。 */

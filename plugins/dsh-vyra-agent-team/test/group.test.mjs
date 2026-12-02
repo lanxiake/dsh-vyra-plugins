@@ -317,7 +317,7 @@ async function deliverOnce(db, { workId, key }) {
  * （那是调度器的活），所以任何一次 `__deliver` 调用都说明它越界了 —— `postToGroup`
  * 的 zero-echo 用例正是靠这一点把"偷偷调了一次投递"变成一声巨响。
  */
-function makeRt({ root, db, agents = fakeAgents(), warn } = {}) {
+function makeRt({ root, db, agents = fakeAgents(), warn, botOf } = {}) {
   const calls = { deliver: 0 }
   const warns = []
   // 工作目录**每个用例一个**（就是这次的数据根）。先写成模块级的同一个常量时，
@@ -336,6 +336,7 @@ function makeRt({ root, db, agents = fakeAgents(), warn } = {}) {
     writeTeam: (teamId, team) => writeTeam(root, teamId, team),
     mutateTeam: (teamId, fn) => mutateTeam(root, teamId, fn),
     canWrite: async () => true,
+    botOf,
     now: () => 1_800_000_000_000,
     warn: (message) => {
       warns.push(String(message))
@@ -1164,6 +1165,93 @@ describe('★ 同一成员已有未结算 work 时：排队，不跳过（任务
         assert.equal(task.status, 'pending')
         assert.equal(task.outgoing, undefined, '排队的任务还没有 work（有 work 就会被派）')
       }
+    } finally {
+      db.close()
+    }
+  })
+})
+
+// ===========================================================================
+// 7b. 并发：一次闲置边补到名额满（设计 §3.4f / 评审 H-2）
+// ===========================================================================
+
+/**
+ * 这一组在防什么
+ *
+ * 单任务模型下"一次闲置边最多补一条"是对的（成员只能跑一轮）。并发模型下它变成**饿死**：
+ * 上限 4、队列里有 4 条指名的活，却只在第一次闲置补 1 条，剩下 3 条要等三次闲置边 —— 而
+ * 闲置边不是定时发的，它由"上一轮跑完"触发。于是"上限 4"永远只跑 1 条，用户看到的是
+ * "我设了 4，它却一次只干一件"。
+ *
+ * 设计要求改成"循环补到名额满"，同时**保留"名额即上界"的防护**（不能一次开出一串）。
+ * 所以这三条同时钉住：**补满**、**不超上限**、**老装配不变**。
+ */
+describe('★ 并发：`onMemberIdle` 补到名额满，但不超上限（§3.4f）', () => {
+  /** 让 Alice 有活体会话 —— 否则 `canWake` 判 absent，补单在更早一步就返回了。 */
+  const liveSetup = (team) => {
+    team.agents[ALICE].sessionId = SESSION[ALICE]
+    team.agents[ALICE].status = 'idle'
+  }
+
+  /** 造 `count` 条指名给 Alice 的排队任务。用 `__addTask` 保证形状合规。 */
+  const queueTasks = async (root, prefix, count) => {
+    await mutateTeam(root, TEAM, (team) => {
+      for (let i = 0; i < count; i += 1) {
+        const added = __addTask(team, { id: `${prefix}${i + 1}`, subject: `排队 ${i + 1}`, assignee: ALICE })
+        assert.equal(added.ok, true, JSON.stringify(added))
+      }
+    })
+  }
+
+  test('上限 3、队列 5 条 → 一次闲置补 3 条，剩下 2 条仍排队', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam({ setup: liveSetup })
+    try {
+      const agents = fakeAgents()
+      agents.register(SESSION[ALICE], 'idle')
+      await queueTasks(root, 'k_0000000', 5)
+      const { rt } = makeRt({ root, db, agents, botOf: () => ({ id: 'b_x', maxConcurrentTasks: 3 }) })
+      console.log('DBG', typeof rt.db, typeof db, Object.keys(rt).length)
+
+      const outcome = await onMemberIdle(rt, TEAM, ALICE)
+
+      assert.equal(outcome.ok, true, JSON.stringify(outcome))
+      assert.equal(outcome.reason, 'queued-promoted')
+      assert.equal(outcome.promoted, 3, '★ 一次补到名额满：3 条，不是 1 条')
+      const works = await db.listOpenWorks(TEAM)
+      assert.equal(works.filter((work) => work.to === ALICE).length, 3, '账上正好 3 条 work')
+      const team = await readTeam(root, TEAM)
+      const stillQueued = Object.values(team.tasks).filter((task) => task.status === 'pending' && task.outgoing === undefined)
+      assert.equal(stillQueued.length, 2, '超过名额的 2 条仍排队（不建 work、不占会话）')
+    } finally {
+      db.close()
+    }
+  })
+
+  test('上限 1 → 只补 1 条（显式配置照办）', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam({ setup: liveSetup })
+    try {
+      const agents = fakeAgents()
+      agents.register(SESSION[ALICE], 'idle')
+      await queueTasks(root, 'k_0000010', 3)
+      const { rt } = makeRt({ root, db, agents, botOf: () => ({ id: 'b_x', maxConcurrentTasks: 1 }) })
+
+      const outcome = await onMemberIdle(rt, TEAM, ALICE)
+      assert.equal(outcome.promoted, 1, '上限 1 → 补 1 条')
+    } finally {
+      db.close()
+    }
+  })
+
+  test('没有 `rt.botOf`（老装配）→ 退回补 1 条，行为逐字不变', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam({ setup: liveSetup })
+    try {
+      const agents = fakeAgents()
+      agents.register(SESSION[ALICE], 'idle')
+      await queueTasks(root, 'k_0000020', 3)
+      const { rt } = makeRt({ root, db, agents })
+
+      const outcome = await onMemberIdle(rt, TEAM, ALICE)
+      assert.equal(outcome.promoted, 1, '★ 老装配不受影响：仍然只补 1 条')
     } finally {
       db.close()
     }
