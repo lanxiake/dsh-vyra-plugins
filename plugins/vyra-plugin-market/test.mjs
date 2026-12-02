@@ -9,8 +9,14 @@
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import assert from 'node:assert/strict'
+import { planInstall, planSwitch } from './workbench/plan.mjs'
+import { readState as apiReadState, summarize as apiSummarize, toOrders as apiToOrders } from './workbench/api.mjs'
+import { deriveFromMembers } from './workbench/derive.mjs'
+import { isWorkbenchId, recordBundleName, SCHEMA as WORKBENCH_SCHEMA, SERVICE_PACKAGE, API_PREFIX, WHEN_PLATFORMS } from './workbench/config.mjs'
+// The shared rule's normalizer, imported here so the inlined copy can be held to it.
 
 const root = resolve(import.meta.dirname)
+const repoRoot = resolve(root, '..', '..')
 const source = readFileSync(join(root, 'client.js'), 'utf8')
 
 /** Load the bundle under a stubbed module loader and return its exports. */
@@ -48,6 +54,12 @@ const {
   pageCacheKey, cachedPage, rememberPage, pageCache,
   parseRepoRef, specPath, buildBundleIndex, alignUpdateSpec,
   searchTerms, hasCjk, descriptionSource, dshSoScore, compareVersions,
+  planInstall: bundlePlanInstall, planSwitch: bundlePlanSwitch,
+  deriveFromMembers: bundleDeriveFromMembers, isWorkbenchId: bundleIsWorkbenchId,
+  recordBundleName: bundleRecordBundleName,
+  WORKBENCH_SCHEMA: bundleWorkbenchSchema, SERVICE_PACKAGE: bundleServicePackage,
+  API_PREFIX: bundleApiPrefix, WHEN_PLATFORMS: bundleWhenPlatforms,
+  wbReadState, wbSummarize, wbToOrders,
   AGENT_HINTS, QUEUE_AUTO_OPEN, ZH, EN,
 } = __internal
 
@@ -660,6 +672,206 @@ assert.equal(region.snapshot().active, 'domestic')
     'https://github.com/lanxiake/repo.git#810f146',
     '没有目录段时不敢断言同一插件，保持原样',
   )
+}
+
+// --- the inlined workbench layer is the module's behaviour --------------------
+{
+  // `client.js` cannot import `workbench/*.mjs` (the Host evaluates the bundle
+  // as a string), so the pure layer is inlined there. It is still one layer, not
+  // two: every export is compared with the module this file imports, on the same
+  // inputs, so a copy that drifts fails here instead of in a user's profile.
+  const pure = globalThis.__vyraWorkbenchPure__
+  assert.equal(typeof pure, 'object', 'the bundle publishes the workbench pure layer')
+
+  const installs = [
+    {
+      template: {
+        id: 'creator',
+        members: [
+          { name: 'have', required: true, enabled: true },
+          { name: 'fetch', enabled: true },
+          { name: 'off', enabled: false },
+          { name: 'old-os', enabled: true, when: { platforms: ['win32'] } },
+          // Absent *and* platform-conditional: the one combination that has a
+          // deferral to compare. On an unknown platform the row keeps `install`
+          // and lands in `deferred`, so a mirror that forgot either the field
+          // or the list diverges here.
+          { name: 'win-new', enabled: true, when: { platforms: ['win32'] } },
+          { name: 'ghost', required: true, enabled: true },
+          { name: 'may-miss', required: false, enabled: true },
+        ],
+      },
+      bundles: new Map([
+        ['have', { name: 'have', installed: true, version: '1.0.0', enabled: false }],
+        ['off', { name: 'off', installed: false }],
+        ['old-os', { name: 'old-os', installed: true }],
+        ['win-new', { name: 'win-new', installed: false }],
+      ]),
+    },
+    { template: { id: 'empty', members: [] }, bundles: new Map() },
+  ]
+  for (const input of installs) {
+    for (const platform of ['win32', 'linux', 'wsl', undefined]) {
+      assert.deepEqual(
+        pure.planInstall(input.template, input.bundles, platform),
+        planInstall(input.template, input.bundles, platform),
+        `planInstall agrees for ${input.template.id} on ${platform ?? '(unknown)'}`,
+      )
+    }
+  }
+
+  const switchCases = [
+    [
+      { id: 'new', members: [{ name: 'shared', enabled: true }, { name: 'b', enabled: true }, { name: 'off', enabled: false }] },
+      { id: 'old', members: [{ name: 'a', enabled: true }, { name: 'shared', enabled: true }, { name: 'idle', enabled: false }] },
+      new Map([['shared', { name: 'shared', enabled: true }], ['b', { name: 'b', enabled: false }]]),
+    ],
+    [
+      { id: 'new', members: [{ name: 'b', enabled: true }] },
+      { id: 'old', members: [{ name: 'market', enabled: true }] },
+      new Map([['market', { name: 'market', enabled: true, readOnlyReason: 'management-required' }]]),
+    ],
+    [{ id: 'first', members: [{ name: 'a', enabled: true }] }, undefined, new Map()],
+  ]
+  for (const [target, current, bundlesForSwitch] of switchCases) {
+    assert.deepEqual(
+      pure.planSwitch(target, current, bundlesForSwitch),
+      planSwitch(target, current, bundlesForSwitch),
+      `planSwitch agrees for ${target.id}`,
+    )
+  }
+
+  const members = [{ name: 'one' }, { name: 'two' }, { name: 'absent' }, { name: '' }]
+  const packages = new Map([
+    ['one', { dsh: { workbench: {
+      nav: [{ id: 'one.home', label: { zh: '主页' } }, { id: '' }, { label: { zh: '无 id' } }],
+      actions: [{ id: 'one.go', command: 'one.go' }],
+      capabilities: { zh: '能做一。' },
+    } } }],
+    ['two', { dsh: { workbench: { capabilities: { zh: '能做二。' } } } }],
+    ['absent', null],
+  ])
+  assert.deepEqual(pure.deriveFromMembers(members, packages), deriveFromMembers(members, packages), 'deriveFromMembers agrees')
+
+  for (const id of ['my-writer', 'starter', '../evil', 'a', 'A', '', 'x'.repeat(41), undefined, 7]) {
+    assert.equal(pure.isWorkbenchId(id), isWorkbenchId(id), `isWorkbenchId agrees for ${JSON.stringify(id)}`)
+  }
+  assert.equal(pure.recordBundleName('my-writer'), recordBundleName('my-writer'), 'recordBundleName agrees')
+  // The member normalizer is now part of the inlined surface: the page's own
+  // write path (`workbenchDefinition`) folds a name list and an object list with
+  // it, and the service folds the same two with the same function.
+  const EXPECTED_KEY = [
+    [['a', 'b']],
+    [[{ name: 'a', title: { zh: '甲' }, enabled: false, when: { platforms: ['win32'] } }]],
+    [['a', { name: 'b', role: 'tool' }]],
+    [[]],
+    [undefined],
+  ]
+  const EXPECTED_NORMALIZED = [
+    [
+      { name: 'a', required: false, enabled: true, role: 'member' },
+      { name: 'b', required: false, enabled: true, role: 'member' },
+    ],
+    { name: 'a', title: { zh: '甲' }, required: false, enabled: false, role: 'member', when: { platforms: ['win32'] } },
+    [
+      { name: 'a', required: false, enabled: true, role: 'member' },
+      { name: 'b', required: false, enabled: true, role: 'tool' },
+    ],
+    [],
+    [],
+  ].map((one) => (one === undefined ? [] : Array.isArray(one) ? one : [one]))
+  for (const input of EXPECTED_KEY) {
+    assert.deepEqual(pure.normalizeMembers(input), EXPECTED_NORMALIZED[EXPECTED_KEY.indexOf(input)], `normalizeMembers agrees for ${JSON.stringify(input).slice(0, 120)}`)
+  }
+  assert.equal(pure.SCHEMA, WORKBENCH_SCHEMA, 'the schema marker agrees')
+  assert.equal(pure.SERVICE_PACKAGE, SERVICE_PACKAGE, 'the service package name agrees')
+  assert.equal(pure.API_PREFIX, API_PREFIX, 'the route prefix agrees')
+  assert.deepEqual(pure.WHEN_PLATFORMS, WHEN_PLATFORMS, 'the platform list agrees with the inlined copy')
+
+  // The three readers of the service's JSON are inlined the same way and were
+  // the one part of the layer with no comparison: the plan functions above are
+  // checked, `readState`/`summarize`/`toOrders` are not, so a page could parse a
+  // service answer differently from the module the tests are written against.
+  const apiCases = [
+    // GET /state
+    { call: 'readState', args: [undefined] },
+    { call: 'readState', args: [{ error: { code: 'not-found', message: 'no route' } }] },
+    { call: 'readState', args: [{ version: 1, active: 'w1', workbenches: ['w1', 'w2'], history: [{ action: 'activate' }], unreadable: [] }] },
+    { call: 'readState', args: [{ version: 1, active: null }] },
+    { call: 'readState', args: [null] },
+    { call: 'readState', args: ['not an object'] },
+    // GET /workbenches
+    { call: 'summarize', args: [{
+      schema: 'vyra.workbench/1', id: 'w1', title: { en: 'Creator', zh: '创作者' }, dirty: true,
+      members: [{ name: 'a', enabled: true }, { name: 'b', enabled: false }, { name: 'c' }],
+      updatedAt: '2026-12-01T00:00:00Z', origin: { kind: 'template', templateId: 'creator' },
+      lastEdit: { by: 'agent', at: '2026-12-01T21:04:00Z' },
+    }] },
+    { call: 'summarize', args: [{ id: 'w2', title: { en: 'Only English' }, members: [] }] },
+    { call: 'summarize', args: [{ id: 'w3', title: 'plain string', lastEdit: null }] },
+    { call: 'summarize', args: [{ id: 'w4', members: [{ name: 'a' }], active: true, dirty: false }] },
+    { call: 'summarize', args: [undefined] },
+    // planInstall -> the orders the queue runs
+    { call: 'toOrders', args: [planInstall(installs[0].template, installs[0].bundles, 'win32')] },
+    { call: 'toOrders', args: [planInstall(installs[0].template, installs[0].bundles, 'linux')] },
+    { call: 'toOrders', args: [planInstall(installs[1].template, installs[1].bundles, 'win32')] },
+    { call: 'toOrders', args: [undefined] },
+    { call: 'toOrders', args: [{ rows: [{ name: 'here', state: 'have' }, { name: 'other', state: 'platform-skip' }, { name: 'ghost', state: 'not-in-index' }] }] },
+  ]
+  const apiNames = {
+    readState: [wbReadState, pure.readState, apiReadState],
+    summarize: [wbSummarize, pure.summarize, apiSummarize],
+    toOrders: [wbToOrders, pure.toOrders, apiToOrders],
+  }
+  for (const [name, [exported, inlined, module]] of Object.entries(apiNames)) {
+    assert.equal(typeof exported, 'function', `the bundle publishes ${name}`)
+    assert.equal(exported, inlined, `__internal hands the tab the inlined ${name}`)
+    for (const { call, args } of apiCases.filter((each) => each.call === name)) {
+      assert.deepEqual(
+        inlined(...args),
+        module(...args),
+        `${call} agrees for ${JSON.stringify(args).slice(0, 120)}`,
+      )
+    }
+  }
+
+  // The tab reads the layer through `__internal`, so that surface must be the
+  // same functions the comparison above just checked.
+  assert.equal(bundlePlanInstall, pure.planInstall, '__internal hands the tab planInstall')
+  assert.equal(bundlePlanSwitch, pure.planSwitch, '__internal hands the tab planSwitch')
+  assert.equal(bundleDeriveFromMembers, pure.deriveFromMembers, '__internal hands the tab deriveFromMembers')
+  assert.equal(bundleIsWorkbenchId, pure.isWorkbenchId, '__internal hands the tab isWorkbenchId')
+  assert.equal(bundleRecordBundleName, pure.recordBundleName, '__internal hands the tab recordBundleName')
+  assert.equal(bundleWorkbenchSchema, WORKBENCH_SCHEMA, '__internal reports the schema marker')
+  assert.equal(bundleServicePackage, SERVICE_PACKAGE, '__internal reports the service package name')
+  assert.equal(bundleApiPrefix, API_PREFIX, '__internal reports the route prefix')
+  assert.deepEqual(bundleWhenPlatforms, WHEN_PLATFORMS, '__internal reports the platform list')
+}
+
+// --- the inlined workbench layer is generated, and is the modules' text --------
+{
+  // The bundle cannot import `workbench/*.mjs`, so `scripts/workbench-client.mjs`
+  // renders those modules into `client.js` between two markers. The comparison
+  // above proves the page *behaves* like the modules on the cases it lists; this
+  // one proves the page *is* the modules' text, so a change to a branch no test
+  // case reaches still cannot be left behind. The renderer lives in the
+  // repository's `scripts/`; a standalone copy of this package keeps a generated
+  // block that was already compared when it was built.
+  // The renderer ships beside the bundle (`workbench/client-inline.mjs`), so this
+  // comparison runs in an installed copy as well as in the repository.
+  const render = await import('./workbench/client-inline.mjs')
+  {
+    const markers = [render.INLINE_BEGIN, render.INLINE_END]
+    for (const marker of markers) {
+      assert.equal(source.includes(marker), true, `client.js carries ${marker}`)
+    }
+    const committed = source.slice(source.indexOf(markers[0]), source.indexOf(markers[1]) + markers[1].length)
+    assert.equal(
+      committed,
+      render.renderClientInline(repoRoot),
+      'the inlined workbench layer is stale — run `node scripts/build-index.mjs`',
+    )
+  }
 }
 
 console.log('dsh-vyra-plugin-market: all checks passed')

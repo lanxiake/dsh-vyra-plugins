@@ -16,6 +16,8 @@ import assert from 'node:assert/strict'
 
 // The tab now loads a stats overlay in the background. A headless check must
 // not reach the network (or wait for its 30s timeout); every read fails fast.
+// `mount()` swaps this for the workbench service's own stand-in, so that the
+// only HTTP a workbench check sees is the HTTP it asked for.
 globalThis.fetch = () => Promise.reject(new Error('offline in render check'))
 
 const root = resolve(import.meta.dirname)
@@ -159,6 +161,54 @@ function makePage(entries) {
 /** One successful Host answer, for the `answers` overrides below. */
 const okAnswer = (value) => Promise.resolve({ ok: true, value })
 
+/** Whether a path below the workbench service prefix is one this page reads. */
+const WORKBENCH_GETS = new Set(['/state', '/workbenches', '/templates'])
+
+/**
+ * Stand in for the `dsh-vyra-workbench` service's HTTP surface.
+ *
+ * The Workbench view reaches the service only over `fetch(API_PREFIX + …)`, so
+ * this answers those URLs the way the Host route answers them. An answer with
+ * no `service` is the uninstalled case: the route does not exist, the request
+ * refuses, and the page has to degrade — it never calls into the market's own
+ * Remote for this, which is what proves the two halves stay apart.
+ *
+ * The shelf also reads the market index the page itself opened, because that
+ * is where a degraded page still finds its templates; `index` answers it.
+ */
+function makeWorkbenchService(service, index) {
+  const seen = []
+  const fetch = async (url, options = {}) => {
+    const parsed = new URL(String(url), 'https://example.invalid')
+    seen.push({ url: parsed.pathname, method: String(options.method ?? 'GET').toUpperCase() })
+    // Nothing arrives from the network unless a check asks for it: every
+    // request fails, and a check that wants an answer supplies one. A service
+    // that only exists after 「装上」 supplies `goesLive`, and answers nothing
+    // until the Host reports the install — which is what a 404 looks like.
+    const live = typeof service?.goesLive === 'function' ? service.goesLive() : service !== undefined
+    if (parsed.pathname.startsWith('/vyra-workbench/api/') && !live) throw new TypeError('Failed to fetch')
+    if (!live && index === undefined) throw new TypeError('Failed to fetch')
+    const state = service?.state ?? {
+      version: 1,
+      active: null,
+      workbenches: (service?.workbenches ?? []).map((workbench) => workbench.id),
+      history: [],
+    }
+    const body = parsed.pathname.endsWith('/index.json') ? index
+      : !live ? { ok: false }
+        : parsed.pathname.endsWith('/state') ? state
+          : parsed.pathname === '/vyra-workbench/api/workbenches' ? (service.workbenches ?? [])
+            : parsed.pathname === '/vyra-workbench/api/templates' ? (service.templates ?? [])
+              // `GET /workbenches/<id>` answers the stored document itself, as
+              // the Host does; an id it does not store is the Host's 404.
+              : parsed.pathname.includes('/workbenches/')
+                ? (service.workbenches ?? []).find((workbench) => workbench.id === parsed.pathname.split('/').pop())
+                : { ok: true }
+    return { ok: true, status: 200, json: async () => body }
+  }
+  return { fetch, seen }
+}
+
 /** A Host Remote that records every call and answers from mutable state.
  *  `state.answers` may override any method's answer, to drive a failure path. */
 function makeRemote(state) {
@@ -224,16 +274,35 @@ function makeStorage(seeded) {
 }
 
 /** Mount the tab, settle its reads, and return the drawn tree with its Remote. */
-async function mount({ sources = [{ url: 'https://example.invalid/index.json' }], entries = [entry('alpha'), entry('beta')], bundles = [], answers = {}, seeded = true, slot = 'plugins.tab', surface } = {}) {
+async function mount({ sources = [{ url: 'https://example.invalid/index.json' }], entries = [entry('alpha'), entry('beta')], bundles = [], answers = {}, seeded = true, slot = 'plugins.tab', surface, page, service, boot } = {}) {
   globalThis.localStorage = makeStorage(seeded)
+  // The boot payload is how the page learns the Host's platform; a check that
+  // leaves it out is a browser whose payload carried none, and one that passes
+  // `boot` is a session that knows where it runs.
+  if (boot === undefined) delete globalThis.__DSH_BOOT__
+  else globalThis.__DSH_BOOT__ = boot
+  const listing = page ?? makePage(entries)
+  const workbenchService = makeWorkbenchService(service, listing)
+  globalThis.fetch = workbenchService.fetch
   const react = makeReact()
   const bundle = loadBundle(react)
+  // The install queue is one process-wide runner shared by every mount, and
+  // this file loads the bundle once. A check that leaves an order running (or
+  // a failure behind it) would otherwise decide what the next check sees, so
+  // each mount starts from an empty queue.
+  bundle.__internal.runner.update({
+    queue: [], current: null, running: null, outcome: null, failures: new Map(),
+    completed: 0, total: 0, cancel: false, canceling: false, cancelNotice: null, canceledQueue: 0,
+  })
   assert.deepEqual(
     bundle.inject,
     ['slots', 'locale', 'remote', 'remote.pluginMarket', 'remote.pluginManager'],
     'the bundle declares every service it reads',
   )
-  const remote = makeRemote({ sources, bundles, page: makePage(entries), answers })
+  const remote = makeRemote({ sources, bundles, page: listing, answers })
+  // Every workbench read and write goes through this one transport, so a check
+  // answers exactly the HTTP it means to and nothing reaches the network.
+  bundle.__internal.workbenchRecords.use(workbenchService.fetch)
   let Component = null
   bundle.apply({
     effect: (fn) => fn(),
@@ -270,7 +339,7 @@ async function mount({ sources = [{ url: 'https://example.invalid/index.json' }]
     return tree
   }
   tree = await render(8)
-  return { tree, remote, settle: () => render(3) }
+  return { tree, remote, settle: () => render(3), serviceCalls: workbenchService.seen, runner: bundle.__internal.runner }
 }
 
 // --- cross-source search queries every configured source ---------------------
@@ -896,6 +965,406 @@ await (async () => {
   assert.ok(drawn.includes('restartNeeded'), `the bar still says a restart is needed, got: ${drawn}`)
   assert.ok(drawn.includes('restartManualHint'), 'and states the manual steps')
   assert.ok(!drawn.includes('restartNow'), 'without a dead button beside them')
+}
+
+// --- the workbench tab: shelf, plan, my workbenches, degraded ---------------
+//
+// The Workbench view talks to the `dsh-vyra-workbench` service over HTTP and
+// to nothing else, so these checks answer `/vyra-workbench/api/*` themselves:
+// a `service` answer makes the requests succeed, `undefined` makes every one of
+// them fail, which is exactly what an uninstalled service does.
+{
+  const indexUrl = 'https://example.invalid/index.json'
+  const createUrl = 'https://example.invalid/index-github.json'
+  /** The market's own index, plus the one the index also carries by name. */
+  const withWorkbenches = (templates) => ({
+    ...makePage([entry('alpha'), entry('beta')]),
+    workbenches: templates,
+  })
+  /** A template in the schema's own shape. */
+  const template = (id, title, members, overrides = {}) => ({
+    schema: 'vyra.workbench/1',
+    id,
+    title: { en: title, zh: title },
+    description: { en: `${title} description` },
+    audience: { roles: ['creator'] },
+    members,
+    ...overrides,
+  })
+  /** A stored workbench, in the shape the service lists. */
+  const stored = (id, title, members, overrides = {}) => ({
+    schema: 'vyra.workbench/1',
+    id,
+    title: { en: title, zh: title },
+    members,
+    ...overrides,
+  })
+  /** One bundle as `listBundles()` reports it. */
+  const bundle = (name, extra = {}) => ({
+    name, version: '1.0.0', installed: true, enabled: true, removable: true, rows: [], overrides: [], ...extra,
+  })
+  /**
+   * Let the queue's own promise turns run, then settle the effects around them.
+   *
+   * `settle` drains effects only, so an order the page queued would still be
+   * waiting in a microtask when an assertion ran. A real timer boundary drains
+   * both; the checks use that instead of guessing a turn count.
+   */
+  const drainQueue = async (settle) => {
+    for (let turn = 0; turn < 4; turn += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      await settle()
+    }
+  }
+  /**
+   * One KPI's number, read by its label.
+   *
+   * `t` echoes the key, so each `.vpm-wb-kpi` draws `<b>value</b><span>key</span>`.
+   * Naming the KPI by its label is what keeps this honest: a number read by
+   * position would still pass after the tiles were reordered.
+   */
+  const kpiValue = (tree, key) => {
+    const tile = findAll(tree, (node) => String(node.props?.className ?? '').split(' ').includes('vpm-wb-kpi')
+      && texts(node).join(' | ').includes(key))[0]
+    assert.ok(tile !== undefined, `the plan draws a ${key} tile`)
+    return Number(texts(tile)[0])
+  }
+  /** Mount the market with the Workbench segment already pressed. */
+  const openWorkbench = async (options) => {
+    // The profile is the Host's, not the service's: a member is installed
+    // exactly when `listBundles()` says so, and a check that forgot this would
+    // plan every member as an install.
+    const bundles = options.bundles ?? options.service?.bundles ?? []
+    const mounted = await mount({
+      sources: [{ url: indexUrl }],
+      ...options,
+      bundles,
+      page: withWorkbenches(options.templates ?? []),
+    })
+    const tab = findAll(mounted.tree, (node) => node.type === 'button' && texts(node).join('') === 'viewWorkbench')[0]
+    assert.ok(tab !== undefined, 'the market offers a Workbench segment')
+    tab.props.onClick()
+    return { ...mounted, tree: await mounted.settle() }
+  }  // 1. Without the service the shelf still draws every template, and says why
+  //    the rest of the page is missing.
+  {
+    const { tree } = await openWorkbench({
+      service: undefined,
+      templates: [
+        template('creator', 'Creator Studio', [{ name: 'alpha', required: true }, { name: 'beta' }]),
+        template('shop', 'Shop Desk', [{ name: 'beta' }], { audience: { roles: ['shop'] } }),
+      ],
+    })
+    const drawn = texts(tree).join(' | ')
+    assert.ok(drawn.includes('Creator Studio'), `the shelf names every template without the service, got: ${drawn}`)
+    assert.ok(drawn.includes('Shop Desk'), 'the second template is on the shelf too')
+    assert.ok(drawn.includes('wbServiceMissing'), 'the degraded banner explains what is missing')
+  }
+  // 2. Pressing a template's plan button draws the plan, with its KPI row.
+  {
+    const { tree, settle } = await openWorkbench({
+      service: { bundles: [bundle('alpha')], workbenches: [] },
+      templates: [template('creator', 'Creator Studio', [{ name: 'alpha', required: true }, { name: 'beta' }])],
+    })
+    const planButton = buttonByText(tree, 'wbPlanInstall')
+    assert.ok(planButton !== undefined, 'a template card offers the install plan')
+    planButton.props.onClick()
+    const plan = await settle()
+    const drawn = texts(plan).join(' | ')
+    assert.ok(drawn.includes('wbKpiDownload'), `the plan shows how much it will download, got: ${drawn}`)
+    assert.ok(drawn.includes('wbKpiHave'), 'and how much it already has')
+    assert.equal(findAll(plan, (node) => node.props?.className === 'vpm-wb-kpi').length, 4, 'four KPIs, in the prototype\'s order')
+  }
+  // 3. The plan's primary button hands the member that needs a download to the
+  //    market's own queue — once, by name — and never re-installs the member
+  //    the profile already has.
+  {
+    const { tree, remote, settle, runner } = await openWorkbench({
+      // `alpha` is installed; `beta` is a package the profile knows but has
+      // not installed — the one row that genuinely needs a download.
+      bundles: [bundle('alpha'), bundle('beta', { installed: false })],
+      service: { bundles: [bundle('alpha')], workbenches: [] },
+      templates: [template('creator', 'Creator Studio', [{ name: 'alpha', required: true }, { name: 'beta' }])],
+    })
+    // The queue is the market's one process-wide queue; a check that queued
+    // before this one would otherwise decide whether this install runs now.
+    runner.update({ queue: [], current: null, running: null, outcome: null, failures: new Map(), completed: 0, total: 0, cancel: false, canceling: false })
+    // Read the orders where the market records them: the queue is filled and
+    // then drained inside one synchronous gap, and the pump's post-install
+    // repair calls the same Host method again, so the call log alone cannot
+    // tell a plan's order from the queue's own bookkeeping.
+    const queued = []
+    const takeover = runner.subscribe((state) => {
+      for (const order of state.queue) if (!queued.some((seen) => seen.entry.name === order.entry.name)) queued.push(order)
+    })
+    buttonByText(tree, 'wbPlanInstall').props.onClick()
+    const plan = await settle()
+    buttonByText(plan, 'wbApply').props.onClick()
+    await drainQueue(settle)
+    takeover()
+    assert.deepEqual(
+      queued.map((order) => [order.action, order.entry.name, order.version.install.spec]),
+      [['install', 'beta', 'beta@1.0.0']],
+      `the plan queues one order, for the member that needs a download (was ${JSON.stringify(remote.calls.filter(([name]) => name === 'installBundle'))})`,
+    )
+  }
+  // 3b. A member the profile already has is never planned, let alone queued,
+  //    as an install — even from a template that lists it.
+  {
+    const { tree, remote, settle, runner } = await openWorkbench({
+      bundles: [bundle('alpha')],
+      service: { bundles: [bundle('alpha')], workbenches: [] },
+      templates: [template('only-alpha', 'Only Alpha', [{ name: 'alpha', required: true }])],
+    })
+    runner.update({ queue: [], current: null, running: null, outcome: null, failures: new Map(), completed: 0, total: 0, cancel: false, canceling: false })
+    // A queued order is observed the same way: nothing may reach the queue.
+    const queued = []
+    const takeover = runner.subscribe((state) => { for (const order of state.queue) queued.push(order) })
+    buttonByText(tree, 'wbPlanInstall').props.onClick()
+    const plan = await settle()
+    assert.ok(texts(plan).join(' | ').includes('wbPlanHaveOn'), 'the row reads as already present')
+    buttonByText(plan, 'wbApply').props.onClick()
+    await drainQueue(settle)
+    takeover()
+    assert.deepEqual(queued, [], 'an installed member is never queued as an install')
+  }
+  // 3c. 「装上」 says the service is ready only when it really is.
+  //
+  // The install answer is not proof: `installBundle` resolving says the Host
+  // accepted the request, and the plugin it installed still has to answer. A
+  // page that trusts the answer alone shows a green "ready" note under the red
+  // banner, which is the one thing a person acts on — so the path probes
+  // `/state` after installing and keeps the banner until that probe answers.
+  {
+    // The happy branch: the service starts absent, the Host reports the
+    // install, and the routes begin answering — the note says ready and the
+    // banner goes away.
+    let installed = false
+    const { tree, settle } = await openWorkbench({
+      service: { goesLive: () => installed, bundles: [], workbenches: [] },
+      templates: [template('creator', 'Creator Studio', [{ name: 'alpha', required: true }])],
+    })
+    assert.ok(texts(tree).join(' | ').includes('wbServiceMissing'), 'the degraded page says the service is missing')
+    buttonByText(tree, 'wbServiceInstall').props.onClick()
+    installed = true
+    await drainQueue(settle)
+    const ready = await settle()
+    const drawn = texts(ready).join(' | ')
+    assert.ok(drawn.includes('wbServiceReady'), `a live service is reported ready, got: ${drawn}`)
+    assert.ok(!drawn.includes('wbServiceMissing'), 'and the missing banner is gone')
+    assert.ok(!drawn.includes('wbServiceInstallFailed'), 'with no failure note beside it')
+  }
+  {
+    // The failing branch: the Host answers the install, but the service still
+    // does not respond. Nothing is claimed ready, the banner stays, and the
+    // reason is on screen.
+    const { tree, settle } = await openWorkbench({
+      service: { goesLive: () => false, bundles: [], workbenches: [] },
+      templates: [template('creator', 'Creator Studio', [{ name: 'alpha', required: true }])],
+    })
+    buttonByText(tree, 'wbServiceInstall').props.onClick()
+    await drainQueue(settle)
+    const after = await settle()
+    const drawn = texts(after).join(' | ')
+    assert.ok(!drawn.includes('wbServiceReady'), `a service that never answers is not called ready, got: ${drawn}`)
+    assert.ok(drawn.includes('wbServiceMissing'), 'the banner stays up')
+    assert.ok(drawn.includes('wbServiceSilent') || drawn.includes('wbServiceInstallFailed'),
+      `and the failure is stated, not swallowed, got: ${drawn}`)
+  }
+  // 3d. A member that is installed but switched off is labelled "will enable",
+  //    and the plan actually enables it. The label and the order must agree:
+  //    a row that says 「将启用」 while only an install is queued leaves the
+  //    member disabled and the label a lie.
+  {
+    const { tree, remote, settle, runner } = await openWorkbench({
+      // `alpha` is installed and running; `beta` is installed but disabled, so
+      // the plan promises to switch it on.
+      bundles: [bundle('alpha'), bundle('beta', { installed: true, enabled: false })],
+      service: { bundles: [bundle('alpha')], workbenches: [] },
+      templates: [template('creator', 'Creator Studio', [{ name: 'alpha', required: true }, { name: 'beta' }])],
+    })
+    runner.update({ queue: [], current: null, running: null, outcome: null, failures: new Map(), completed: 0, total: 0, cancel: false, canceling: false })
+    buttonByText(tree, 'wbPlanInstall').props.onClick()
+    const plan = await settle()
+    const rowOf = (name) => findAll(plan, (node) => String(node.props?.className ?? '').split(' ').includes(`vpm-wb-member-${name}`))[0]
+    const betaRow = rowOf('beta')
+    assert.ok(betaRow !== undefined, 'beta is a plan row')
+    assert.ok(texts(betaRow).join(' | ').includes('wbPlanWillEnable'),
+      `an installed-but-disabled member says it will be enabled, got: ${texts(betaRow).join(' | ')}`)
+    assert.ok(!texts(betaRow).join(' | ').includes('wbPlanHaveOn'),
+      'and is not also called already enabled')
+    // The KPI has to mean what its label says: 「应用时启用」 counts what pressing
+    // install will actually change. `alpha` is installed and already running, so
+    // the only member this plan switches on is `beta` — counting `alpha` too
+    // would promise to enable something the button never touches.
+    assert.equal(kpiValue(plan, 'wbKpiHave'), 2, 'both members are already installed, so both count as installed')
+    assert.equal(kpiValue(plan, 'wbKpiEnable'), 1, 'only the member the button will switch on counts as enabled-on-apply')
+    const queued = []
+    const takeover = runner.subscribe((state) => {
+      for (const order of [...state.queue, ...(state.current === null ? [] : [state.current.order])]) {
+        if (!queued.some((seen) => seen.entry.name === order.entry.name)) queued.push(order)
+      }
+    })
+    buttonByText(plan, 'wbApply').props.onClick()
+    await drainQueue(settle)
+    takeover()
+    assert.deepEqual(
+      queued.map((order) => [order.action, order.entry.name]).sort(),
+      [['enable', 'beta']],
+      `the plan enables what it promised to enable (queued ${JSON.stringify(queued.map((o) => [o.action, o.entry?.name]))})`,
+    )
+    assert.ok(remote.calls.some(([name, bundleName, enabled]) => name === 'setBundleEnabled' && bundleName === 'beta' && enabled === true),
+      'and the Host is actually asked to enable it')
+  }
+  // 3e. An unknown platform is deferred — not installed, not silently skipped.
+  //
+  // The page cannot read `process.platform`; it gets the Host's platform from the
+  // boot payload. A member with a `when.platforms` rule used to be labelled
+  // 「本平台不支持」, a claim the page has no fact for; keeping it `install` was the
+  // opposite error, because on a page without a boot payload that installs a
+  // member the template explicitly scoped to another OS. The row keeps its place
+  // in the plan — the person sees the member exists — and is deferred until the
+  // platform is known.
+  {
+    const { tree, remote, settle, runner } = await openWorkbench({
+      // No `__DSH_BOOT__` in the stub: the platform is unknown here, exactly as
+      // it is in a browser whose boot payload did not carry one.
+      bundles: [bundle('alpha'), bundle('beta', { installed: false }), bundle('gamma', { installed: false })],
+      service: { bundles: [bundle('alpha')], workbenches: [] },
+      templates: [template('creator', 'Creator Studio', [
+        { name: 'alpha', required: true },
+        // Conditional: deferred while the platform is unreadable.
+        { name: 'beta', when: { platforms: ['win32'] } },
+        // Unconditional: ordered like any other absent member.
+        { name: 'gamma' },
+      ])],
+    })
+    runner.update({ queue: [], current: null, running: null, outcome: null, failures: new Map(), completed: 0, total: 0, cancel: false, canceling: false })
+    buttonByText(tree, 'wbPlanInstall').props.onClick()
+    const plan = await settle()
+    const betaRow = findAll(plan, (node) => String(node.props?.className ?? '').split(' ').includes('vpm-wb-member-beta'))[0]
+    assert.ok(betaRow !== undefined, 'beta is still a plan row')
+    const drawn = texts(betaRow).join(' | ')
+    assert.ok(!drawn.includes('wbPlanSkip'), `an unreadable platform is not called unsupported, got: ${drawn}`)
+    assert.ok(drawn.includes('wbPlanDeferred'), `the row says the platform is unknown and it waits, got: ${drawn}`)
+    assert.ok(!drawn.includes('wbPlanDownload'), 'and does not promise to download it')
+    // The component fills its own placeholders (`fillTemplate`), so the drawn
+    // note is the expanded sentence, not a key: count and name have to survive
+    // that filling to be readable at all.
+    const note = findAll(plan, (node) => String(node.props?.className ?? '').split(' ').includes('vpm-wb-note')
+      && texts(node).join(' ').includes('wbPlanDeferredNote'))[0]
+    assert.ok(note !== undefined, 'the plan states what it is holding back')
+    const noteText = texts(note).join(' ')
+    assert.ok(/\b1\b/.test(noteText), `the note counts one deferred member, got: ${noteText}`)
+    assert.ok(noteText.includes('beta'), `and names it, got: ${noteText}`)
+    const queued = []
+    const takeover = runner.subscribe((state) => {
+      for (const order of state.queue) if (!queued.some((seen) => seen.entry.name === order.entry.name)) queued.push(order)
+    })
+    buttonByText(plan, 'wbApply').props.onClick()
+    await drainQueue(settle)
+    takeover()
+    assert.deepEqual(
+      queued.map((order) => order.entry.name),
+      ['gamma'],
+      `only the unconditional member is ordered (queued ${JSON.stringify(queued.map((o) => o.entry?.name))})`,
+    )
+    assert.ok(!remote.calls.some(([name, spec]) => name === 'installBundle' && String(spec).startsWith('beta')),
+      'the deferred member is never sent to the Host')
+  }
+  // 3f. With a platform in hand, the same template orders the member it names.
+  {
+    const { tree, remote, settle, runner } = await openWorkbench({
+      bundles: [bundle('alpha'), bundle('beta', { installed: false })],
+      service: { bundles: [bundle('alpha')], workbenches: [] },
+      templates: [template('creator', 'Creator Studio', [
+        { name: 'alpha', required: true },
+        { name: 'beta', when: { platforms: ['win32'] } },
+      ])],
+      // The boot payload is what carries the Host's platform, so the check gives
+      // the page the same thing a real session gives it.
+      boot: { platform: 'win32' },
+    })
+    runner.update({ queue: [], current: null, running: null, outcome: null, failures: new Map(), completed: 0, total: 0, cancel: false, canceling: false })
+    buttonByText(tree, 'wbPlanInstall').props.onClick()
+    const plan = await settle()
+    const betaRow = findAll(plan, (node) => String(node.props?.className ?? '').split(' ').includes('vpm-wb-member-beta'))[0]
+    assert.ok(texts(betaRow).join(' | ').includes('wbPlanDownload'), 'a matching member is a download again')
+    assert.ok(!texts(plan).join(' | ').includes('wbPlanDeferredNote'), 'and nothing is held back')
+    const queued = []
+    const takeover = runner.subscribe((state) => {
+      for (const order of state.queue) if (!queued.some((seen) => seen.entry.name === order.entry.name)) queued.push(order)
+    })
+    buttonByText(plan, 'wbApply').props.onClick()
+    await drainQueue(settle)
+    takeover()
+    assert.deepEqual(queued.map((order) => order.entry.name), ['beta'], 'the known-platform member is ordered')
+    void remote
+  }
+  // 4. My workbenches: the active one is marked, and a changed one says who.
+  {
+    const { tree } = await openWorkbench({
+      service: {
+        bundles: [bundle('alpha')],
+        state: { version: 1, active: 'my-creator', workbenches: ['my-creator', 'my-writer'], history: [] },
+        workbenches: [
+          stored('my-creator', 'Creator Studio', [{ name: 'alpha', required: true, enabled: true }]),
+          stored('my-writer', 'Writer Desk', [{ name: 'alpha', enabled: true }], {
+            dirty: true, lastEdit: { by: 'agent', at: '2026-12-01T21:04:00Z' },
+          }),
+        ],
+      },
+      templates: [],
+    })
+    const cards = findAll(tree, (node) => node.type === 'li' && String(node.props?.className ?? '').includes('vpm-wb-mine-card'))
+    assert.equal(cards.length, 2, 'every stored workbench is a card')
+    const cardFor = (title) => cards.find((card) => {
+      const heading = findAll(card, (node) => node.props?.className === 'vpm-card-title')[0]
+      return heading !== undefined && texts(heading).join('') === title
+    })
+    const current = cardFor('Creator Studio')
+    const changed = cardFor('Writer Desk')
+    assert.ok(current !== undefined && changed !== undefined, 'both workbenches are drawn')
+    assert.equal(findAll(current, (node) => texts(node).join('') === 'wbCurrent').length, 1, 'the active workbench is marked')
+    assert.equal(findAll(changed, (node) => texts(node).join('') === 'wbCurrent').length, 0, 'the inactive one is not')
+    assert.ok(texts(changed).join(' | ').includes('wbAgentChanged'), 'a workbench an Agent changed says so')
+    assert.ok(!texts(current).join(' | ').includes('wbAgentChanged'), 'an untouched one does not')
+  }
+  // 5. Switching shows its plan first, and that plan only stops the members the
+  //    old workbench alone lists.
+  {
+    const { tree, settle } = await openWorkbench({
+      service: {
+        bundles: [bundle('alpha'), bundle('beta'), bundle('gamma')],
+        state: { version: 1, active: 'my-creator', workbenches: ['my-creator', 'my-writer'], history: [] },
+        workbenches: [
+          stored('my-creator', 'Creator Studio', [
+            { name: 'alpha', enabled: true }, { name: 'beta', enabled: true }, { name: 'gamma', enabled: true },
+          ]),
+          stored('my-writer', 'Writer Desk', [{ name: 'alpha', enabled: true }, { name: 'delta', enabled: true }]),
+        ],
+      },
+      templates: [],
+    })
+    const card = findAll(tree, (node) => node.type === 'li' && String(node.props?.className ?? '').includes('vpm-wb-mine-card')
+      && texts(node).join(' | ').includes('Writer Desk'))[0]
+    assert.ok(card !== undefined, 'the inactive workbench is drawn')
+    buttonByText(card, 'wbSwitch').props.onClick()
+    const plan = await settle()
+    const rows = findAll(plan, (node) => String(node.props?.className ?? '').split(' ').includes('vpm-wb-row'))
+    const rowFor = (name) => rows.find((row) => String(row.props?.className ?? '').split(' ').includes(`vpm-wb-member-${name}`))
+    // `alpha` is on both workbenches, so the switch leaves it running: it is
+    // neither started again nor stopped, and the plan does not list it at all.
+    assert.equal(rowFor('alpha'), undefined, 'a member both workbenches share is not in the switch plan')
+    // The target's own new member comes on; the current workbench's member
+    // that the target does not list goes off.
+    const delta = rowFor('delta')
+    assert.ok(delta !== undefined, 'delta is listed in the switch plan')
+    assert.ok(texts(delta).join(' | ').includes('wbPlanDownload'), `delta is planned to start, got: ${texts(delta).join(' | ')}`)
+    const gamma = rowFor('gamma')
+    assert.ok(gamma !== undefined, 'gamma is listed in the switch plan')
+    assert.ok(texts(gamma).join(' | ').includes('wbPlanHaveOff'), `gamma is planned to stop, got: ${texts(gamma).join(' | ')}`)
+  }
 }
 
 console.log('dsh-vyra-plugin-market: render checks passed')
