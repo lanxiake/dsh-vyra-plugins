@@ -366,7 +366,7 @@ body{
 </div>
 
 <div class="toolbar">
-  <label>屏 <select id="screen"><option value="roster">团队名册</option><option value="flow">关系图</option><option value="ai">AI 建成员</option><option value="editor">手动编辑（新建）</option><option value="edit-existing">手动编辑（已有）</option><option value="drawer">成员详情</option><option value="tasks">任务板</option><option value="taskflow">任务流程</option><option value="chat">群聊</option><option value="empty">空态</option><option value="loading">加载中</option></select></label>
+  <label>屏 <select id="screen"><option value="roster">团队名册</option><option value="flow">关系图</option><option value="ai">AI 建成员</option><option value="ai-edit">AI 改成员</option><option value="editor">手动编辑（新建）</option><option value="edit-existing">手动编辑（已有）</option><option value="drawer">成员详情</option><option value="tasks">任务板</option><option value="task-new">新建任务</option><option value="taskflow">任务流程</option><option value="chat">群聊</option><option value="empty">空态</option><option value="loading">加载中</option></select></label>
   <label>主题 <select id="theme"><option value="dark">深色</option><option value="light">浅色</option></select></label>
   <label>语言 <select id="lang"><option value="zh">中文</option><option value="en">English</option></select></label>
   <span class="tip">原型工具条，不进产品</span>
@@ -618,6 +618,35 @@ const I18N = {
     'loading.title': '正在读取团队…', 'loading.body': '第一次快照还没回来。',
     'toast.created': '已添加成员「{name}」', 'toast.saved': '已保存「{name}」', 'toast.removed': '已把「{name}」移出团队', 'toast.aiStarted': '已在新会话里开始起草',
 
+    /* ---- AI 编辑 / 维护成员 ---- */
+    'maintain.title': '用 AI 维护团队', 'maintain.open': '✨ AI 维护',
+    'maintain.desc': '改名、调能力、补人设、删掉不要的成员、重排任务——一句话说清要改什么，模型起草，你先看差异再应用。',
+    'maintain.editTitle': '用 AI 改「{name}」', 'maintain.goal': '想怎么改？',
+    'maintain.goalPlaceholder': '例如：把它改成只读，不许改文件；再把思考强度调到 high',
+    'maintain.step1': '打开一个新会话，把当前这个成员的全部字段交给模型',
+    'maintain.step2': '模型只按你说的改，其它字段保持不变',
+    'maintain.step3': '改完先给你看一份差异（哪个字段、原来什么、现在什么）',
+    'maintain.foot': '只有你点「应用」才会写进团队。点取消什么都没改。',
+    'maintain.ex1': '改成只读，不许改文件', 'maintain.ex2': '把它的技能都去掉，能力只要文件', 'maintain.ex3': '人设再严格一点，必须有测试才能说完成',
+
+    /* ---- 新建任务 ---- */
+    'taskForm.title': '新建任务', 'taskForm.subject': '要做什么',
+    'taskForm.subjectPlaceholder': '一句话说清这一件事，例如：补上快照路由的 ETag 与 304',
+    'taskForm.description': '更细的说明（可选）',
+    'taskForm.descriptionPlaceholder': '验收标准、边界、参考资料……成员会读到',
+    'taskForm.assignee': '派给谁',
+    'taskForm.assigneeAny': '不指定，让领队自己分',
+    'taskForm.deps': '等谁做完才开始（可选）',
+    'taskForm.depsNone': '没有依赖',
+    'taskForm.priority': '优先级',
+    'taskForm.priorityNormal': '普通', 'taskForm.priorityHigh': '急',
+    'taskForm.submit': '创建任务',
+    'taskForm.aiHint': '不知道怎么说？让它自己在群里拆：',
+    'taskForm.aiLink': '丢给领队',
+    'taskForm.needSubject': '写一句要做什么',
+    'toast.taskCreated': '已创建任务，派给「{name}」', 'toast.taskCreatedAny': '已创建任务，等领队分配',
+    'taskForm.aiDrafted': '已让领队去拆（切到群聊看看）',
+
     /* ---- 视图切换 ---- */
     'view.roster': '名册', 'view.flow': '关系图',
     'flow.legendTask': '派活', 'flow.legendAsk': '提问/回报', 'flow.legendIdle': '直属',
@@ -698,6 +727,32 @@ const I18N = {
     'loading.title': 'Reading the team…', 'loading.body': 'The first snapshot has not arrived.',
     'toast.created': 'Added member "{name}"', 'toast.saved': 'Saved "{name}"', 'toast.removed': 'Removed "{name}" from the team', 'toast.aiStarted': 'Drafting in a new session',
 
+    'maintain.title': 'Maintain the team with AI', 'maintain.open': '✨ AI maintain',
+    'maintain.desc': 'Rename, retune capabilities, rewrite a persona, drop a member, re-plan tasks - say what should change, the model drafts it, you review the diff before it is applied.',
+    'maintain.editTitle': 'Let AI edit "{name}"', 'maintain.goal': 'What should change?',
+    'maintain.goalPlaceholder': 'e.g. make it read-only, it must never edit files; and set reasoning effort to high',
+    'maintain.step1': 'A new session opens with every field of this member handed to the model',
+    'maintain.step2': 'The model changes only what you asked for and leaves the rest alone',
+    'maintain.step3': 'You get a diff first (which field, what it was, what it becomes)',
+    'maintain.foot': 'Nothing is written until you click Apply. Cancel changes nothing.',
+    'maintain.ex1': 'make it read-only, it must never edit files', 'maintain.ex2': 'drop all its skills, keep only the files capability', 'maintain.ex3': 'make the persona stricter: no "done" without tests',
+
+    'taskForm.title': 'New task', 'taskForm.subject': 'What needs doing',
+    'taskForm.subjectPlaceholder': 'One line, e.g. add the ETag and 304 to the snapshot route',
+    'taskForm.description': 'More detail (optional)',
+    'taskForm.descriptionPlaceholder': 'Acceptance criteria, limits, references... the member reads this',
+    'taskForm.assignee': 'Assign to',
+    'taskForm.assigneeAny': 'Let the Lead decide',
+    'taskForm.deps': 'Wait for (optional)',
+    'taskForm.depsNone': 'no dependencies',
+    'taskForm.priority': 'Priority',
+    'taskForm.priorityNormal': 'normal', 'taskForm.priorityHigh': 'urgent',
+    'taskForm.submit': 'Create task',
+    'taskForm.aiHint': 'Not sure how to phrase it? Let the team split it up:', 'taskForm.aiLink': 'hand it to the Lead',
+    'taskForm.needSubject': 'Say what needs doing',
+    'toast.taskCreated': 'Task created and handed to "{name}"', 'toast.taskCreatedAny': 'Task created; the Lead will assign it',
+    'taskForm.aiDrafted': 'Asked the Lead to split it up (see the chat)',
+
     'view.roster': 'Roster', 'view.flow': 'Diagram',
     'flow.legendTask': 'delegation', 'flow.legendAsk': 'question / report', 'flow.legendIdle': 'reports to',
     'flow.lead': 'Lead', 'flow.click': 'click a node for details',
@@ -724,7 +779,7 @@ const I18N = {
   },
 };
 
-const state = { screen: 'roster', lang: 'zh', drawer: null, tab: 'profile', nav: 'basics', toast: null, ai: false, draft: null, view: 'roster', taskId: 'k_a1' };
+const state = { screen: 'roster', lang: 'zh', drawer: null, tab: 'profile', nav: 'basics', toast: null, ai: false, draft: null, view: 'roster', taskId: 'k_a1', taskDraft: null };
 const t = (k, p) => {
   const s = (I18N[state.lang] && I18N[state.lang][k]) || I18N.zh[k] || ('{' + k + '}');
   return p ? s.replace(/\{(\w+)\}/g, (w, n) => (p[n] === undefined ? w : String(p[n]))) : s;
@@ -832,6 +887,14 @@ function rosterScreen() {
         <p>${esc(t('entry.manual.desc'))}</p>
         <span class="btn sm" style="align-self:flex-start;pointer-events:none">${esc(t('entry.manual.cta'))}</span>
       </div>
+      <div class="entry-card" data-act="open-ai-maintain" role="button" tabindex="0" style="grid-column:1/-1;flex-direction:row;align-items:center;gap:14px">
+        <span style="font-size:20px">🛠</span>
+        <span style="flex:1;min-width:0">
+          <b style="display:block">${esc(t('maintain.title'))}</b>
+          <p style="margin:2px 0 0">${esc(t('maintain.desc'))}</p>
+        </span>
+        <span class="btn sm" style="pointer-events:none">${esc(t('maintain.open'))}</span>
+      </div>
     </div>
 
     <div class="section-label">${esc(t('section.members'))} <span class="count">${AGENTS.length}</span>
@@ -846,7 +909,7 @@ function rosterScreen() {
       : `<div class="members">${AGENTS.map(memberCard).join('')}</div>`}
 
     <div class="section-label">${esc(t('section.tasks'))} <span class="count">${TASKS.length}</span>
-      <span style="flex:1"></span><button class="btn sm" data-act="goto-tasks">${esc(t('task.add'))}</button></div>
+      <span style="flex:1"></span><button class="btn sm primary" data-act="open-task-new">${esc(t('task.add'))}</button></div>
     <div class="tasks">${TASKS.slice(0, 4).map(taskRow).join('')}</div>
   </div></div>`;
 }
@@ -867,25 +930,32 @@ function taskRow(k) {
    =========================================================================== */
 function aiDialog(mode) {
   const editing = mode === 'edit';
+  // 编辑态：带上"要改谁"，并换掉三个步骤的说明（不是新起草，是在现有字段上改）。
+  const who = editing && state.draft && state.draft.id ? agentOf(state.draft.id) : null;
+  const title = editing ? (who ? t('maintain.editTitle', { name: who.name }) : t('maintain.title')) : t('ai.title');
+  const steps = editing
+    ? [t('maintain.step1'), t('maintain.step2'), t('maintain.step3')]
+    : [t('ai.step1'), t('ai.step2'), t('ai.step3')];
+  const examples = editing
+    ? [['1', t('maintain.ex1')], ['2', t('maintain.ex2')], ['3', t('maintain.ex3')]]
+    : [['1', t('ex1')], ['2', t('ex2')], ['3', t('ex3')]];
   return `<div class="veil" data-act="close-ai"></div>
-  <div class="ai-dialog" role="dialog" aria-label="${esc(t(editing ? 'ai.editTitle' : 'ai.title'))}">
-    <div class="ai-dialog-head"><b>${esc(t(editing ? 'ai.editTitle' : 'ai.title'))}</b>
+  <div class="ai-dialog" role="dialog" aria-label="${esc(title)}">
+    <div class="ai-dialog-head"><b>${esc(title)}</b>
       <span style="flex:1"></span>
       <button class="btn ghost sm icon" data-act="close-ai" aria-label="close">✕</button></div>
     <div class="ai-dialog-body">
       <div class="field" style="margin:0">
-        <label>${esc(t('ai.goal'))}</label>
-        <textarea class="area" rows="3" placeholder="${esc(t('ai.goalPlaceholder'))}">${esc(editing ? '把它改成只读：不许改文件，只出审查意见' : '')}</textarea>
+        <label>${esc(editing ? t('maintain.goal') : t('ai.goal'))}</label>
+        <textarea class="area" rows="3" placeholder="${esc(editing ? t('maintain.goalPlaceholder') : t('ai.goalPlaceholder'))}">${esc(editing ? '把它改成只读：不许改文件，只出审查意见' : '')}</textarea>
       </div>
-      ${editing ? '' : `<div class="examples"><span class="hint" style="width:100%">${esc(t('ai.examples'))}</span>
-        <button class="example" data-ex="1">${esc(t('ex1'))}</button>
-        <button class="example" data-ex="2">${esc(t('ex2'))}</button>
-        <button class="example" data-ex="3">${esc(t('ex3'))}</button></div>`}
+      <div class="examples"><span class="hint" style="width:100%">${esc(t('ai.examples'))}</span>
+        ${examples.map(([k, label]) => `<button class="example" data-ex="${k}">${esc(label)}</button>`).join('')}</div>
       <div class="sub-block">
         <b>${esc(t('ai.what'))}</b>
-        <ul><li>${esc(t('ai.step1'))}</li><li>${esc(t('ai.step2'))}</li><li>${esc(t('ai.step3'))}</li></ul>
+        <ul>${steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>
       </div>
-      <div class="hint">${esc(t('ai.foot'))}</div>
+      <div class="hint">${esc(t(editing ? 'maintain.foot' : 'ai.foot'))}</div>
     </div>
     <div class="ai-dialog-foot"><span class="spacer"></span>
       <button class="btn ghost" data-act="close-ai">${esc(t('ai.cancel'))}</button>
@@ -894,7 +964,63 @@ function aiDialog(mode) {
 }
 
 /* ===========================================================================
-   §5 屏 3/4 · 手动编辑器（抽屉）。三个状态：新建 / 编辑 / 由模板预填。
+   §4b 屏 2b · 新建任务。上一条评审说"没看懂怎么创建任务"——所以这里**同时**给
+   两条路：自己填（结构化表单），或者一句话丢给领队去拆。两者入口都露出来。
+   =========================================================================== */
+function taskDialog() {
+  const d = state.taskDraft;
+  const agents = AGENTS.filter((a) => a.status !== 'removed' && a.status !== 'gone');
+  const deps = TASKS.filter((k) => k.state !== 'cancelled' && k.state !== 'completed');
+  return `<div class="veil" data-act="close-task"></div>
+  <div class="ai-dialog" role="dialog" aria-label="${esc(t('taskForm.title'))}" style="top:10%">
+    <div class="ai-dialog-head"><b>${esc(t('taskForm.title'))}</b>
+      <span style="flex:1"></span>
+      <button class="btn ghost sm icon" data-act="close-task" aria-label="close">✕</button></div>
+    <div class="ai-dialog-body">
+      <div class="field" style="margin:0">
+        <label>${esc(t('taskForm.subject'))} ${d.error ? `<small style="color:var(--st-err)">${esc(t('taskForm.needSubject'))}</small>` : ''}</label>
+        <input class="input ${d.error ? 'bad' : ''}" data-tf="subject" value="${esc(d.subject)}" placeholder="${esc(t('taskForm.subjectPlaceholder'))}" autofocus>
+      </div>
+      <div class="field" style="margin:0">
+        <label>${esc(t('taskForm.description'))}</label>
+        <textarea class="area" rows="2" data-tf="description" placeholder="${esc(t('taskForm.descriptionPlaceholder'))}">${esc(d.description)}</textarea>
+      </div>
+      <div class="row">
+        <div class="field" style="margin:0">
+          <label>${esc(t('taskForm.assignee'))}</label>
+          <select class="select" data-tf="assignee">
+            <option value="">${esc(t('taskForm.assigneeAny'))}</option>
+            ${agents.map((a) => `<option value="${a.id}" ${d.assignee === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field" style="margin:0">
+          <label>${esc(t('taskForm.priority'))}</label>
+          <select class="select" data-tf="priority">
+            <option value="0" ${d.priority === '0' ? 'selected' : ''}>${esc(t('taskForm.priorityNormal'))}</option>
+            <option value="1" ${d.priority === '1' ? 'selected' : ''}>${esc(t('taskForm.priorityHigh'))}</option>
+          </select>
+        </div>
+      </div>
+      <div class="field" style="margin:0">
+        <label>${esc(t('taskForm.deps'))}</label>
+        <div class="chips-pick">
+          ${deps.map((k) => `<button class="pick ${d.deps.includes(k.id) ? 'on' : ''}" data-dep="${k.id}">${esc(k.subject.slice(0, 18))}${k.subject.length > 18 ? '…' : ''}</button>`).join('') || `<span class="hint">${esc(t('taskForm.depsNone'))}</span>`}
+        </div>
+      </div>
+      <div class="divider" style="margin:4px 0"></div>
+      <div class="hint">${esc(t('taskForm.aiHint'))} <button class="example" data-act="task-hand-lead" style="margin-left:4px">${esc(t('taskForm.aiLink'))}</button></div>
+    </div>
+    <div class="ai-dialog-foot">
+      <span class="spacer"></span>
+      <button class="btn ghost" data-act="close-task">${esc(t('edit.cancel'))}</button>
+      <button class="btn primary" data-act="task-create">${esc(t('taskForm.submit'))}</button>
+    </div>
+  </div>`;
+}
+
+/* ===========================================================================
+   §4c 屏 2c · 用 AI 改一个成员（或维护整个团队）。与 AI 建成员同一个对话框，
+   只是文案带上了"当前成员"和"看差异再应用"。
    =========================================================================== */
 function draftFromTemplate(tpl) {
   return {
@@ -1091,7 +1217,7 @@ function profileDrawer(a) {
 function tasksScreen() {
   return `<div class="at-scroll"><div class="at-wrap">
     <div class="at-head"><div><h2>${esc(t('section.tasks'))}</h2><p>${esc(t('app.sub'))}</p></div>
-      <div class="at-head-actions"><button class="btn primary">${esc(t('task.add'))}</button></div></div>
+      <div class="at-head-actions"><button class="btn primary" data-act="open-task-new">${esc(t('task.add'))}</button></div></div>
     <div class="tasks">${TASKS.map(taskRow).join('')}</div>
   </div></div>`;
 }
@@ -1342,6 +1468,7 @@ function render() {
 
   let overlay = '';
   if (state.ai) overlay += aiDialog(state.aiMode || 'create');
+  if (state.taskDraft) overlay += taskDialog();
   if (state.draft) overlay += editorDrawer(state.draft);
   else if (state.drawer) overlay += profileDrawer(agentOf(state.drawer));
 
@@ -1356,7 +1483,7 @@ function toast(kind, text) {
 }
 
 document.addEventListener('click', (event) => {
-  const el = event.target.closest('[data-act],[data-nav],[data-cap],[data-tool],[data-skill],[data-tpl],[data-tab],[data-agent],[data-ex],[data-view],[data-task],[data-mention]');
+  const el = event.target.closest('[data-act],[data-nav],[data-cap],[data-tool],[data-skill],[data-tpl],[data-tab],[data-agent],[data-ex],[data-view],[data-task],[data-mention],[data-dep]');
   if (!el) return;
   const act = el.getAttribute('data-act');
 
@@ -1380,8 +1507,16 @@ document.addEventListener('click', (event) => {
   if (el.hasAttribute('data-tab')) { state.tab = el.getAttribute('data-tab'); render(); return; }
   if (el.hasAttribute('data-ex')) {
     const ta = document.querySelector('.ai-dialog textarea');
-    const map = { 1: t('ex1'), 2: t('ex2'), 3: t('ex3') };
+    // 编辑态举的是"怎么改"的例子，新建态举的是"要什么样的人"的例子。
+    const map = state.aiMode === 'edit'
+      ? { 1: t('maintain.ex1'), 2: t('maintain.ex2'), 3: t('maintain.ex3') }
+      : { 1: t('ex1'), 2: t('ex2'), 3: t('ex3') };
     if (ta) ta.value = map[el.getAttribute('data-ex')];
+    return;
+  }
+  if (el.hasAttribute('data-dep')) {
+    const id = el.getAttribute('data-dep'); const d = state.taskDraft;
+    if (d) { d.deps = d.deps.includes(id) ? d.deps.filter((x) => x !== id) : d.deps.concat([id]); render(); }
     return;
   }
   if (el.hasAttribute('data-tpl')) {
@@ -1409,7 +1544,36 @@ document.addEventListener('click', (event) => {
 
   switch (act) {
     case 'open-ai': state.ai = true; state.aiMode = 'create'; render(); return;
+    case 'open-ai-maintain': state.ai = true; state.aiMode = 'edit'; state.draft = null; render(); return;
     case 'open-ai-edit': state.aiMode = 'edit'; state.ai = true; render(); return;
+    case 'open-task-new':
+      state.taskDraft = { subject: '', description: '', assignee: '', priority: '0', deps: [], error: false };
+      render();
+      return;
+    case 'close-task': state.taskDraft = null; render(); return;
+    case 'task-create': {
+      const d = state.taskDraft;
+      if (!d.subject.trim()) { d.error = true; render(); return; }
+      const id = 'k_' + Math.random().toString(16).slice(2, 6);
+      TASKS.unshift({ id, subject: d.subject.trim(), state: 'open', badge: 'open', assignee: d.assignee || null, deps: d.deps.slice() });
+      const who = d.assignee ? agentOf(d.assignee) : null;
+      state.taskDraft = null;
+      render();
+      toast('ok', who ? t('toast.taskCreated', { name: who.name }) : t('toast.taskCreatedAny'));
+      return;
+    }
+    case 'task-hand-lead': {
+      // 第二条路：一句话丢进群聊，让领队自己拆。原型里就是把它当一条用户消息。
+      const d = state.taskDraft;
+      if (d && d.subject.trim()) CHAT.push({ kind: 'me', text: d.subject.trim() });
+      state.taskDraft = null;
+      state.screen = 'chat'; document.getElementById('screen').value = 'chat';
+      render();
+      const log = document.querySelector('.chat-log');
+      if (log) log.scrollTop = log.scrollHeight;
+      toast('ok', t('taskForm.aiDrafted'));
+      return;
+    }
     case 'close-ai': state.ai = false; render(); return;
     case 'ai-start':
       state.ai = false;
@@ -1477,19 +1641,34 @@ document.addEventListener('click', (event) => {
 
 document.addEventListener('input', (event) => {
   const f = event.target.getAttribute && event.target.getAttribute('data-f');
-  if (!f || !state.draft) return;
+  if (!f || !state.draft) {
+    // 任务表单同理：只更新值，不重渲染（重渲染会把焦点弄丢）。
+    const tf = event.target.getAttribute && event.target.getAttribute('data-tf');
+    if (tf && state.taskDraft) {
+      state.taskDraft[tf] = event.target.value;
+      if (tf === 'subject') state.taskDraft.error = false;
+    }
+    return;
+  }
   state.draft[f] = event.target.value;
   if (f === 'name') state.draft.errors = {};
   // 只改值不重渲染：重渲染会丢焦点。
 });
 
+document.addEventListener('change', (event) => {
+  const tf = event.target.getAttribute && event.target.getAttribute('data-tf');
+  if (tf && state.taskDraft) state.taskDraft[tf] = event.target.value;
+});
+
 document.getElementById('screen').addEventListener('change', (e) => {
   const v = e.target.value;
-  state.screen = v; state.ai = false; state.draft = null; state.drawer = null;
+  state.screen = v; state.ai = false; state.draft = null; state.drawer = null; state.taskDraft = null;
   if (v === 'ai') { state.screen = 'roster'; state.ai = true; state.aiMode = 'create'; }
   if (v === 'editor') { state.screen = 'roster'; state.draft = draftFromTemplate(TEMPLATES[1]); state.nav = 'basics'; }
   if (v === 'edit-existing') { state.screen = 'roster'; state.draft = draftFromAgent(agentOf('a_77b1c0e3')); state.nav = 'basics'; }
   if (v === 'drawer') { state.screen = 'roster'; state.drawer = 'a_c10e2fb4'; state.tab = 'profile'; }
+  if (v === 'ai-edit') { state.screen = 'roster'; state.draft = null; state.ai = true; state.aiMode = 'edit'; }
+  if (v === 'task-new') { state.screen = 'tasks'; state.taskDraft = { subject: '', description: '', assignee: '', priority: '0', deps: [], error: false }; }
   if (v === 'flow') { state.screen = 'roster'; state.view = 'flow'; }
   if (v === 'roster') { state.view = 'roster'; }
   if (v === 'taskflow') { state.taskId = 'k_a1'; }

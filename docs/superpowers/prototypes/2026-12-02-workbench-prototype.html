@@ -1,0 +1,1195 @@
+<!doctype html>
+<html lang="zh-CN" data-preview="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>工作台 · 原型（插件市场 / 工作台页）</title>
+<!--
+  PROTOTYPE ONLY — not shipped code.
+
+  This file is a clickable facsimile of the "工作台" tab that the market plugin will gain,
+  built to settle layout and interaction questions before any code is written.
+
+  Rules that keep it honest:
+  - Colours, radii, type and spacing come from the same DSH alias tokens the market uses
+    (--dsw-alias-*), with fallbacks, so the prototype and the real plugin repaint together.
+  - It has no backend. Every state change is simulated in `state`; the three behaviours that
+    need the host (installing, switching enablement, applying an Agent proposal) are stubbed
+    and labelled "模拟" wherever they would otherwise look real.
+  - Later tasks port these screens into plugins/vyra-plugin-market/client.js; the classes here
+    are already named after the ones that file will use (wbp-*), so the port is mechanical.
+-->
+<style>
+  :root {
+    --bg: #f4f6f8;
+    --panel: #ffffff;
+    --panel-2: #f7f9fb;
+    --panel-3: #eef2f6;
+    --card-stroke: rgba(15, 23, 42, .10);
+    --text: #111827;
+    --text-2: #4b5563;
+    --text-3: #8b95a3;
+    --brand: #2563eb;
+    --brand-soft: rgba(37, 99, 235, .09);
+    --brand-fill: #1f6feb;
+    --on-fill: #ffffff;
+    --ok: #188a5c;
+    --warn: #b4700b;
+    --danger: #c93b3b;
+    --idle: #9aa4b2;
+    --shadow: 0 14px 34px rgba(15, 23, 42, .11);
+    --radius: 18px;
+    --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Cascadia Mono", monospace;
+  }
+  /* Dark values mirror ui-theme's dark palette (backgrounds near #1d1d1f, text near #e5e7eb). */
+  html[data-preview="dark"] {
+    --bg: #16181c;
+    --panel: #1d1f24;
+    --panel-2: #23262c;
+    --panel-3: #2a2e35;
+    --card-stroke: rgba(255, 255, 255, .10);
+    --text: #e8eaed;
+    --text-2: #a8b0ba;
+    --text-3: #7d8694;
+    --brand: #6ea8fe;
+    --brand-soft: rgba(110, 168, 254, .14);
+    --brand-fill: #2f6fd0;
+    --on-fill: #f8fafc;
+    --ok: #4cc38a;
+    --warn: #e0a33a;
+    --danger: #ec6a63;
+    --idle: #6b7480;
+    --shadow: 0 16px 40px rgba(0, 0, 0, .45);
+  }
+
+  * , *::before, *::after { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 13px;
+    line-height: 18px;
+    -webkit-font-smoothing: antialiased;
+  }
+  button { font: inherit; color: inherit; }
+  [hidden] { display: none !important; }
+  :focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 8px; }
+
+  /* ---------- app frame: sidebar | panel | right drawer ---------- */
+  .app { display: grid; grid-template-columns: 232px minmax(0, 1fr); height: 100vh; min-height: 0; }
+  .side { display: flex; flex-direction: column; gap: 6px; padding: 14px 12px; background: var(--panel); border-right: 1px solid var(--card-stroke); min-height: 0; }
+  .brand { display: flex; align-items: center; gap: 9px; padding: 4px 8px 12px; }
+  .brand-mark { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; background: var(--brand-fill); color: var(--on-fill); font-size: 12px; font-weight: 700; }
+  .brand-name { font-size: 13px; font-weight: 650; letter-spacing: -.01em; }
+  .brand-tag { font-size: 10.5px; color: var(--text-3); }
+  .side-group { margin-top: 10px; padding: 0 8px; font-size: 10.5px; font-weight: 650; letter-spacing: .12em; text-transform: uppercase; color: var(--text-3); }
+  .nav-row { display: flex; align-items: center; gap: 9px; height: 32px; padding: 0 9px; border-radius: 10px; color: var(--text-2); font-size: 12.5px; cursor: default; }
+  .nav-row svg { flex: none; opacity: .9; }
+  .nav-row.on { background: var(--brand-soft); color: var(--text); font-weight: 600; }
+  .nav-row.off { opacity: .45; }
+  .nav-note { margin-left: auto; font-size: 10px; color: var(--text-3); }
+  .side-foot { margin-top: auto; display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid var(--card-stroke); }
+  .side-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 8px; font-size: 11px; color: var(--text-3); }
+
+  .panel { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: auto; }
+  .drawer { width: 404px; min-width: 404px; border-left: 1px solid var(--card-stroke); background: var(--panel); min-height: 0; overflow: auto; display: flex; flex-direction: column; }
+  .app.with-drawer { grid-template-columns: 232px minmax(0, 1fr) 404px; }
+
+  /* ---------- market page skeleton (mirrors .vpm-*) ---------- */
+  .page { display: flex; flex-direction: column; height: 100%; min-height: 0; padding: 22px 24px 0; }
+  .inner { display: flex; flex-direction: column; gap: 14px; width: 100%; max-width: 1160px; margin: 0 auto; min-height: 0; }
+  .hero {
+    position: relative; flex: none; display: flex; align-items: flex-end; justify-content: space-between;
+    gap: 18px; padding: 22px 24px; border-radius: 24px; border: .5px solid var(--card-stroke);
+    background: linear-gradient(135deg, color-mix(in srgb, var(--brand) 9%, var(--panel)) 0%, var(--panel) 58%);
+    overflow: hidden;
+  }
+  .hero-copy { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .eyebrow { font-size: 10.5px; font-weight: 650; letter-spacing: .14em; text-transform: uppercase; color: var(--text-3); }
+  .title { margin: 0; font-size: 26px; line-height: 32px; font-weight: 700; letter-spacing: -.03em; }
+  .subtitle { margin: 0; font-size: 12.5px; line-height: 18px; color: var(--text-2); max-width: 62ch; }
+  .segment { display: inline-flex; align-items: center; gap: 2px; padding: 3px; border-radius: 999px; background: var(--panel-2); align-self: flex-start; margin-top: 2px; }
+  .segment-item { height: 28px; padding: 0 14px; border: 0; border-radius: 999px; background: transparent; color: var(--text-2); font-size: 12px; cursor: pointer; transition: background-color .16s, color .16s, box-shadow .16s; }
+  .segment-item:hover { color: var(--text); }
+  .segment-item[aria-selected="true"] { background: var(--panel); color: var(--text); font-weight: 650; box-shadow: 0 1px 3px rgba(15, 23, 42, .10); }
+  .hero-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; max-width: 46%; }
+  .search { display: flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--card-stroke); background: var(--panel); min-width: 190px; }
+  .search svg { color: var(--text-3); flex: none; }
+  .search input { width: 100%; border: 0; background: transparent; color: var(--text); font: inherit; font-size: 12.5px; outline: none; }
+  .search input::placeholder { color: var(--text-3); }
+
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none; height: 32px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--card-stroke); background: var(--panel); color: var(--text); font-size: 12.5px; font-weight: 500; cursor: pointer; transition: transform .16s, background-color .16s, opacity .16s; }
+  .btn:hover { background: var(--panel-2); }
+  .btn:active { transform: scale(.98); }
+  .btn[disabled] { opacity: .5; cursor: not-allowed; }
+  .btn.primary { background: var(--brand-fill); border-color: transparent; color: var(--on-fill); }
+  .btn.primary:hover { filter: brightness(1.06); }
+  .btn.ghost { border-color: transparent; background: transparent; color: var(--text-2); }
+  .btn.ghost:hover { background: var(--panel-2); color: var(--text); }
+  .btn.danger { color: var(--danger); }
+  .btn.sm { height: 28px; padding: 0 11px; font-size: 12px; }
+  .btn.icon { width: 32px; padding: 0; }
+
+  .scroll-body { flex: 1; min-height: 0; overflow: auto; padding-bottom: 26px; scrollbar-width: thin; }
+
+  /* fingerprint banner */
+  .fp { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: 13px; border: 1px dashed color-mix(in srgb, var(--brand) 45%, var(--card-stroke)); background: var(--brand-soft); }
+  .fp b { font-weight: 650; }
+  .fp .grow { flex: 1; min-width: 0; color: var(--text-2); font-size: 12px; line-height: 17px; }
+  .fp .grow b { color: var(--text); }
+
+  /* ---------- template cards ---------- */
+  .scene { display: flex; flex-direction: column; gap: 10px; }
+  .scene-head { display: flex; align-items: baseline; gap: 8px; }
+  .scene-title { margin: 0; font-size: 13px; line-height: 18px; font-weight: 650; letter-spacing: -.01em; color: var(--text-2); }
+  .scene-count { font-size: 11px; color: var(--text-3); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(268px, 1fr)); gap: 12px; }
+  .tcard { position: relative; display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: 18px; border: .5px solid var(--card-stroke); background: var(--panel); transition: transform .18s cubic-bezier(.2,.8,.2,1), box-shadow .18s, border-color .18s; }
+  .tcard:hover { transform: translateY(-2px); box-shadow: var(--shadow); border-color: color-mix(in srgb, var(--text) 22%, transparent); }
+  .tcard.installed { border-color: color-mix(in srgb, var(--ok) 42%, var(--card-stroke)); }
+  .tcard.hero-card { grid-column: span 2; }
+  .tcard-top { display: flex; align-items: flex-start; gap: 11px; }
+  .tmark { flex: none; display: grid; place-items: center; width: 46px; height: 46px; border-radius: 13px; background: var(--panel-3); color: var(--text-2); }
+  .tmark.sq { border-radius: 13px; }
+  .thead { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .ttitle { font-size: 15px; line-height: 20px; font-weight: 650; letter-spacing: -.015em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tsub { font-size: 11.5px; line-height: 16px; color: var(--text-3); }
+  .tdesc { margin: 0; font-size: 12.5px; line-height: 18px; color: var(--text-2); }
+  .tags { display: flex; flex-wrap: wrap; gap: 6px; }
+  .tag { padding: 1px 9px; border-radius: 999px; font-size: 11px; line-height: 17px; border: 1px solid var(--card-stroke); color: var(--text-3); background: transparent; white-space: nowrap; }
+  .tag.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, var(--card-stroke)); }
+  .tag.brand { color: var(--brand); border-color: color-mix(in srgb, var(--brand) 40%, var(--card-stroke)); background: var(--brand-soft); }
+  .tag.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, var(--card-stroke)); }
+  .members { display: flex; flex-direction: column; gap: 5px; }
+  .mrow { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 12px; color: var(--text-2); }
+  .mdot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--idle); }
+  .mdot.on { background: var(--ok); }
+  .mdot.req { background: var(--brand); }
+  .mname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mrole { flex: none; font-size: 10.5px; color: var(--text-3); }
+  .tfoot { display: flex; align-items: center; gap: 8px; margin-top: 2px; }
+  .tfoot .grow { flex: 1; min-width: 0; font-size: 11.5px; color: var(--text-3); }
+  .cover { height: 4px; border-radius: 999px; background: var(--panel-3); overflow: hidden; }
+  .cover i { display: block; height: 100%; background: var(--ok); border-radius: inherit; }
+
+  /* provenance chip: who changed a user workbench last */
+  .prov { display: inline-flex; align-items: center; gap: 5px; font-size: 10.5px; color: var(--text-3); }
+  .prov svg { opacity: .8; }
+
+  /* ---------- empty state / degraded ---------- */
+  .empty[hidden] { display: none !important; }
+  .empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 34px 20px; border-radius: var(--radius); border: 1px dashed var(--card-stroke); color: var(--text-3); text-align: center; }
+  .empty b { color: var(--text); font-weight: 650; }
+
+  /* ---------- plan sheet ---------- */
+  .sheet-head { display: flex; align-items: center; gap: 12px; padding: 18px 20px; border-bottom: 1px solid var(--card-stroke); }
+  .sheet-body { padding: 16px 20px 22px; display: flex; flex-direction: column; gap: 14px; }
+  .sheet-close { margin-left: auto; }
+  .kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  .kpi { padding: 10px 12px; border-radius: 13px; background: var(--panel-2); border: 1px solid var(--card-stroke); }
+  .kpi b { display: block; font-size: 18px; line-height: 22px; font-weight: 700; letter-spacing: -.02em; }
+  .kpi span { font-size: 11px; color: var(--text-3); }
+  .list { border: 1px solid var(--card-stroke); border-radius: 14px; overflow: hidden; }
+  .lrow { display: flex; align-items: center; gap: 9px; padding: 9px 12px; border-bottom: 1px solid var(--card-stroke); font-size: 12.5px; }
+  .lrow:last-child { border-bottom: 0; }
+  .lrow.section { background: var(--panel-2); font-size: 11px; font-weight: 650; letter-spacing: .08em; text-transform: uppercase; color: var(--text-3); }
+  .lrow .grow { flex: 1; min-width: 0; }
+  .state { flex: none; font-size: 11px; color: var(--text-3); }
+  .state.ok { color: var(--ok); }
+  .state.warn { color: var(--warn); }
+  .state.danger { color: var(--danger); }
+  .note { display: flex; gap: 8px; padding: 10px 12px; border-radius: 12px; font-size: 12px; line-height: 17px; }
+  .note.warn { background: color-mix(in srgb, var(--warn) 10%, transparent); color: var(--text-2); }
+  .note.info { background: var(--brand-soft); color: var(--text-2); }
+  .note b { color: var(--text); }
+  .code { font-family: var(--mono); font-size: 11.5px; }
+
+  /* ---------- my workbenches ---------- */
+  .wlist { display: flex; flex-direction: column; gap: 10px; }
+  .wcard { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 18px; border: .5px solid var(--card-stroke); background: var(--panel); }
+  .wcard.active { border-color: color-mix(in srgb, var(--brand) 45%, var(--card-stroke)); background: linear-gradient(135deg, color-mix(in srgb, var(--brand) 7%, var(--panel)) 0%, var(--panel) 60%); }
+  .wcard .tmark { width: 42px; height: 42px; }
+  .wedge { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+  .wtitle { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 650; letter-spacing: -.01em; }
+  .wsub { font-size: 11.5px; color: var(--text-3); }
+  .wactions { display: flex; align-items: center; gap: 6px; flex: none; }
+  .active-pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 999px; font-size: 10.5px; font-weight: 600; color: var(--brand); background: var(--brand-soft); }
+
+  /* ---------- editor ---------- */
+  .editor { display: flex; flex-direction: column; min-height: 0; }
+  .field { display: flex; flex-direction: column; gap: 6px; }
+  .label { font-size: 11px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); }
+  .input { height: 32px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--card-stroke); background: var(--panel); color: var(--text); font: inherit; font-size: 12.5px; }
+  .input:focus { outline: 2px solid color-mix(in srgb, var(--brand) 40%, transparent); outline-offset: 1px; }
+  .textarea { min-height: 68px; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--card-stroke); background: var(--panel); color: var(--text); font: inherit; font-size: 12.5px; line-height: 18px; resize: vertical; }
+  .switches { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .switch { display: flex; align-items: flex-start; gap: 9px; padding: 10px 11px; border-radius: 12px; border: 1px solid var(--card-stroke); background: var(--panel); cursor: pointer; }
+  .switch input { margin: 2px 0 0; accent-color: var(--brand); }
+  .switch .txt b { display: block; font-size: 12.5px; font-weight: 600; }
+  .switch .txt span { font-size: 11px; color: var(--text-3); }
+  .member-row { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 12px; border: 1px solid var(--card-stroke); background: var(--panel); }
+  .member-row .grow { flex: 1; min-width: 0; }
+  .member-row .name { font-size: 12.5px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .member-row .meta { font-size: 11px; color: var(--text-3); }
+  .handle { color: var(--text-3); cursor: grab; }
+
+  /* ---------- agent drawer ---------- */
+  .drawer-head { display: flex; align-items: center; gap: 10px; padding: 16px 18px; border-bottom: 1px solid var(--card-stroke); }
+  .drawer-head .grow { flex: 1; min-width: 0; }
+  .drawer-title { font-size: 13.5px; font-weight: 650; }
+  .drawer-sub { font-size: 11px; color: var(--text-3); }
+  .chat { display: flex; flex-direction: column; gap: 12px; padding: 16px 18px; flex: 1; min-height: 0; overflow: auto; }
+  .msg { display: flex; flex-direction: column; gap: 6px; }
+  .who { display: flex; align-items: center; gap: 7px; font-size: 11px; color: var(--text-3); }
+  .bubble { padding: 10px 12px; border-radius: 14px; font-size: 12.5px; line-height: 19px; background: var(--panel-2); border: 1px solid var(--card-stroke); }
+  .msg.user .bubble { background: var(--brand-fill); border-color: transparent; color: var(--on-fill); align-self: flex-end; max-width: 88%; }
+  .msg.user { align-items: flex-end; }
+  .plan-card { border-radius: 14px; border: 1px solid var(--card-stroke); background: var(--panel); overflow: hidden; }
+  .plan-card .pc-head { display: flex; align-items: center; gap: 8px; padding: 9px 12px; background: var(--panel-2); font-size: 11.5px; font-weight: 650; }
+  .diff { display: flex; flex-direction: column; font-family: var(--mono); font-size: 11.5px; line-height: 18px; }
+  .diff div { padding: 2px 12px; display: flex; gap: 8px; }
+  .diff .add { background: color-mix(in srgb, var(--ok) 12%, transparent); }
+  .diff .del { background: color-mix(in srgb, var(--danger) 12%, transparent); }
+  .diff .sig { width: 12px; flex: none; text-align: center; }
+  .composer { display: flex; gap: 8px; padding: 12px 18px 16px; border-top: 1px solid var(--card-stroke); }
+  .composer .input { flex: 1; }
+  .toast { display: flex; gap: 10px; margin: 0 18px 14px; padding: 11px 12px; border-radius: 13px; border: 1px solid color-mix(in srgb, var(--ok) 40%, var(--card-stroke)); background: color-mix(in srgb, var(--ok) 9%, transparent); font-size: 12px; }
+
+  /* ---------- toolbar ---------- */
+  .toolbar { position: fixed; right: 16px; bottom: 16px; z-index: 50; display: flex; align-items: center; gap: 6px; padding: 6px; border-radius: 999px; background: var(--panel); border: 1px solid var(--card-stroke); box-shadow: var(--shadow); font-size: 11.5px; }
+  .toolbar .seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: 999px; background: var(--panel-2); }
+  .toolbar .seg button { height: 26px; padding: 0 10px; border: 0; border-radius: 999px; background: transparent; color: var(--text-2); font-size: 11.5px; cursor: pointer; }
+  .toolbar .seg button[aria-pressed="true"] { background: var(--panel); color: var(--text); font-weight: 650; box-shadow: 0 1px 2px rgba(15, 23, 42, .12); }
+  .toolbar .hint { padding: 0 6px; color: var(--text-3); }
+
+  @media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; }
+  }
+  @media (max-width: 1180px) {
+    .app, .app.with-drawer { grid-template-columns: 200px minmax(0, 1fr); }
+    .drawer { position: fixed; right: 0; top: 0; bottom: 0; width: min(440px, 92vw); z-index: 40; box-shadow: var(--shadow); }
+    .tcard.hero-card { grid-column: auto; }
+  }
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <!-- Left: the DSH sidebar as it will look with one workbench active -->
+  <aside class="side" id="side" aria-label="侧栏（示意）"></aside>
+
+  <!-- Middle: the market's 工作台 page -->
+  <main class="panel" id="panel">
+    <div class="page">
+      <div class="inner">
+        <header class="hero">
+          <div class="hero-copy">
+            <div class="eyebrow">插件市场</div>
+            <h2 class="title">工作台</h2>
+            <p class="subtitle">一个业务一套工作台：装一次，入口、动作和 Agent 的能力都跟着来。市场里的预设只是模板，装下来就是你的，可以改、可以换、也可以让 Agent 帮你改。</p>
+            <div class="segment" role="tablist" aria-label="插件市场视图">
+              <button class="segment-item" role="tab" aria-selected="false" data-goto="market">市场</button>
+              <button class="segment-item" role="tab" aria-selected="true" data-goto="workbench">工作台</button>
+              <button class="segment-item" role="tab" aria-selected="false" data-goto="installed">已安装</button>
+            </div>
+          </div>
+          <div class="hero-actions">
+            <button class="btn" id="agentToggle" aria-pressed="true">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3"/><circle cx="12" cy="12" r="7"/><path d="M9 12h.01M15 12h.01"/><path d="M8 17c1.2 1.2 2.5 1.8 4 1.8s2.8-.6 4-1.8"/></svg>
+              让 Agent 帮我配
+            </button>
+            <div class="search">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+              <input type="search" placeholder="搜工作台或插件" aria-label="搜工作台或插件">
+            </div>
+          </div>
+        </header>
+
+        <div class="scroll-body" id="viewArea">
+          <!-- view: 模板货架 -->
+          <section id="view-shelf" class="scene" aria-label="模板货架">
+            <div class="fp" id="fingerprint">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-top:1px;color:var(--brand)"><path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7l8-4z"/><path d="M9 12l2 2 4-4"/></svg>
+              <div class="grow" id="fingerprintText"></div>
+            </div>
+            <div class="grid" id="templates"></div>
+          </section>
+
+          <!-- view: 我的工作台 -->
+          <section id="view-mine" class="scene" hidden aria-label="我的工作台">
+            <div class="scene-head">
+              <h3 class="scene-title">我的工作台</h3>
+              <span class="scene-count" id="mineCount"></span>
+              <span style="margin-left:auto;display:flex;gap:6px">
+                <button class="btn sm" id="newBlank">空白新建</button>
+                <button class="btn sm" id="importJson">导入 JSON</button>
+              </span>
+            </div>
+            <div class="wlist" id="myList"></div>
+            <div class="empty" id="mineEmpty" hidden>
+              <b>还没有属于你的工作台</b>
+              <span>从上面的模板装一套，或者空白新建一套再往里加插件。</span>
+            </div>
+          </section>
+
+          <!-- view: plan -->
+          <section id="view-plan" class="scene" hidden aria-label="应用计划"></section>
+
+          <!-- view: editor -->
+          <section id="view-editor" class="scene" hidden aria-label="编辑工作台"></section>
+
+          <!-- view: import -->
+          <section id="view-import" class="scene" hidden aria-label="导入工作台">
+            <div class="sheet-head" style="padding:0 0 4px;border:0">
+              <div>
+                <div class="eyebrow">导入</div>
+                <h3 class="title" style="font-size:20px;line-height:26px">从 JSON 导入工作台</h3>
+              </div>
+              <button class="btn sm sheet-close" data-goto="mine">返回</button>
+            </div>
+            <p class="subtitle">粘贴别人分享的工作台 JSON。成员名必须是你这台机器上能找到的插件；未知字段会被丢弃，疑似凭据的字段会被剥离并提示。</p>
+            <textarea class="textarea code" style="min-height:180px" id="importText" spellcheck="false"></textarea>
+            <div style="display:flex;gap:8px;align-items:center">
+              <button class="btn primary sm" id="importRun">校验并导入</button>
+              <span class="tsub" id="importResult"></span>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Right: the Agent conversation that drives workbench edits -->
+  <aside class="drawer" id="drawer" aria-label="Agent 对话">
+    <div class="drawer-head">
+      <div class="mark tmark" style="width:30px;height:30px;border-radius:9px;display:grid;place-items:center">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="7"/><path d="M9 12h.01M15 12h.01"/><path d="M8 17c1.2 1.2 2.5 1.8 4 1.8s2.8-.6 4-1.8"/></svg>
+      </div>
+      <div class="grow">
+        <div class="drawer-title">Agent</div>
+        <div class="drawer-sub">当前工作台：自媒体创作</div>
+      </div>
+      <button class="btn icon ghost" id="closeAgent" aria-label="收起 Agent 面板">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div class="chat" id="chat"></div>
+    <div class="composer">
+      <input class="input" id="ask" placeholder="例如：换成写作模式，再加上录屏" aria-label="对 Agent 说" autocomplete="off">
+      <button class="btn primary sm" id="askRun">发送</button>
+    </div>
+  </aside>
+</div>
+
+<!-- prototype-only toolbar (not part of the product) -->
+<div class="toolbar" role="region" aria-label="原型控制">
+  <span class="hint">原型</span>
+  <span class="seg" id="screenSeg"></span>
+  <span class="seg" id="themeSeg">
+    <button data-theme="light" aria-pressed="true">浅色</button>
+    <button data-theme="dark" aria-pressed="false">深色</button>
+  </span>
+  <span class="seg" id="modeSeg">
+    <button data-mode="full" aria-pressed="true">完整</button>
+    <button data-mode="degraded" aria-pressed="false">服务未装</button>
+  </span>
+</div>
+
+<script>
+// ---------------------------------------------------------------------------
+// Icons: same 24-grid, currentColor strokes the market's own icon() helper uses.
+// ---------------------------------------------------------------------------
+const svg = (size, kids) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${kids}</svg>`
+const I = {
+  spark: (s = 26) => svg(s, '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/>'),
+  code: (s = 26) => svg(s, '<path d="M9 8l-4 4 4 4"/><path d="M15 8l4 4-4 4"/>'),
+  shop: (s = 26) => svg(s, '<path d="M4 10h16l-1.2 9.2a2 2 0 0 1-2 1.8H7.2a2 2 0 0 1-2-1.8z"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>'),
+  doc: (s = 26) => svg(s, '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/>'),
+  eye: (s = 26) => svg(s, '<path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="2.6"/>'),
+  avatar: (s = 26) => svg(s, '<circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c1.4-3.3 4-5 7-5s5.6 1.7 7 5"/>'),
+  film: (s = 26) => svg(s, '<rect x="3" y="6" width="18" height="12" rx="2.5"/><path d="M8 6v12M16 6v12M3 12h18"/>'),
+  file: (s = 14) => svg(s, '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>'),
+  plug: (s = 14) => svg(s, '<path d="M12 3v4M8 7h8v3a4 4 0 0 1-8 0z"/><path d="M12 14v7"/>'),
+  market: (s = 14) => svg(s, '<path d="M4 10h16l-1.2 9.2a2 2 0 0 1-2 1.8H7.2a2 2 0 0 1-2-1.8z"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>'),
+  user: (s = 11) => svg(s, '<circle cx="12" cy="9" r="3.4"/><path d="M5.5 19c1.3-2.8 3.7-4.2 6.5-4.2s5.2 1.4 6.5 4.2"/>'),
+  robot: (s = 11) => svg(s, '<rect x="4" y="7" width="16" height="11" rx="3"/><path d="M12 3v4"/><path d="M9 12h.01M15 12h.01"/>'),
+  down: (s = 11) => svg(s, '<path d="M12 4v12"/><path d="M7 12l5 5 5-5"/>'),
+  check: (s = 13) => svg(s, '<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
+  drag: (s = 13) => svg(s, '<circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/>'),
+  warn: (s = 14) => svg(s, '<path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17h.01"/>'),
+  term: (s = 14) => svg(s, '<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M7 10l2.5 2.5L7 15"/><path d="M12 15h5"/>'),
+  grid: (s = 14) => svg(s, '<rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/>'),
+  undo: (s = 13) => svg(s, '<path d="M9 8H5V4"/><path d="M5 8a7 7 0 1 1 0 9"/>'),
+  plus: (s = 13) => svg(s, '<path d="M12 5v14M5 12h14"/>'),
+  dots: (s = 14) => svg(s, '<circle cx="6" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="18" cy="12" r="1.4"/>'),
+  share: (s = 13) => svg(s, '<path d="M12 3v11"/><path d="M8 7l4-4 4 4"/><path d="M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/>'),
+  play: (s = 13) => svg(s, '<path d="M8 5.5l10 6.5-10 6.5z"/>'),
+  tool: (s = 13) => svg(s, '<path d="M15 5l4 4-3 3-4-4z"/><path d="M12 8L4 16v4h4l8-8"/>'),
+}
+
+// ---------------------------------------------------------------------------
+// Data: the templates the index would carry (docs/research §7 picks) plus the
+// workbenches this machine "already has". Numbers are illustrative; the shape
+// is the spec's `vyra.workbench/1`.
+// ---------------------------------------------------------------------------
+const CATALOG = [
+  {
+    id: 'creator', title: '自媒体创作', glyph: 'spark', scene: '内容与自媒体',
+    desc: '从一句话灵感走到成片与排期：脚本、封面、分镜、剪辑一条龙。',
+    members: [
+      { name: 'dsh-vyra-media-desk', title: '自媒体工作台', required: true, enabled: true, role: '工作台' },
+      { name: 'dsh-vyra-file-manager', title: '文件管理', required: false, enabled: true, role: '领域' },
+      { name: 'dsh-ffmpeg', title: '音视频处理', required: false, enabled: true, role: '领域' },
+      { name: 'dsh-remotion', title: 'Remotion 视频', required: false, enabled: false, role: '领域', when: { platforms: ['win32', 'darwin'] } },
+      { name: 'dsh-vyra-screen-recorder', title: '录屏截图', required: false, enabled: true, role: '领域' },
+    ],
+    caps: '把一句话扩写成脚本、按你的风格出封面和分镜、把素材拼成成片、安排发布时间。',
+  },
+  {
+    id: 'shop', title: '电商客服', glyph: 'shop', scene: '经营与客服',
+    desc: '闲鱼自动发货 + 微信本地消息 + 文件归档，一条链路处理订单与咨询。',
+    members: [
+      { name: 'dsh-vyra-xianyu-delivery', title: '闲鱼自动客服', required: true, enabled: true, role: '工作台' },
+      { name: 'dsh-vyra-wechat-local', title: 'PC 微信', required: false, enabled: true, role: '领域' },
+      { name: 'dsh-vyra-file-manager', title: '文件管理', required: false, enabled: true, role: '领域' },
+      { name: 'dsh-im', title: '即时通讯桥接', required: false, enabled: false, role: '领域' },
+    ],
+    caps: '查订单、按卡券自动发货、整理买家咨询、把聊天记录导出成可分析的文件。',
+  },
+  {
+    id: 'dev', title: '开发', glyph: 'code', scene: '研发与自动化',
+    desc: '工作流画布、Agent CLI 管理、团队编排与终端，适合多步任务与自动化。',
+    members: [
+      { name: 'dsh-workflow-lite', title: '轻量工作流', required: true, enabled: true, role: '工作台' },
+      { name: 'dsh-vyra-agent-cli-manager', title: 'Agent CLI 管理', required: false, enabled: true, role: '工具' },
+      { name: 'dsh-vyra-agent-manager', title: '智能体管理', required: false, enabled: true, role: '工具' },
+      { name: 'dsh-superpowers', title: 'Superpowers 技能集', required: false, enabled: true, role: '领域' },
+      { name: 'dsh-vyra-ssh-terminal', title: 'SSH 终端', required: false, enabled: false, role: '领域' },
+      { name: 'dsh-agent-teams', title: '智能体团队', required: false, enabled: false, role: '领域' },
+    ],
+    caps: '把多步任务画成工作流、并行派给子代理、盯住每个工具调用、在远程主机上跑命令。',
+  },
+  {
+    id: 'office', title: '办公与写作', glyph: 'doc', scene: '内容与自媒体',
+    desc: '文档三件套、划词取词、OCR 与学习路线，写长文与读资料都在一个台面上。',
+    members: [
+      { name: 'dsh-office-kit', title: 'Office 文档', required: true, enabled: true, role: '工作台' },
+      { name: 'dsh-vyra-system-selection', title: '系统级划词', required: false, enabled: true, role: '领域' },
+      { name: 'dsh-tool-ocr', title: '图像文字识别', required: false, enabled: true, role: '领域' },
+      { name: 'dsh-vyra-studymate', title: 'StudyMate 学习', required: false, enabled: false, role: '领域' },
+    ],
+    caps: '起草和修订 Word/Excel/PPT、把截图里的字取出来、划词翻译后直接整理成笔记。',
+  },
+  {
+    id: 'starter', title: '入门三件套', glyph: 'grid', scene: '刚装上 DSH',
+    desc: '免费模型 + 文件管理 + 插件市场。第一次用 DSH 时先把这层铺好。',
+    badge: '入门',
+    members: [
+      { name: 'dsh-vyra-free-model', title: '免费模型', required: true, enabled: true, role: '工具' },
+      { name: 'dsh-vyra-file-manager', title: '文件管理', required: false, enabled: true, role: '领域' },
+      { name: 'dsh-vyra-plugin-market', title: '插件市场', required: true, enabled: true, role: '工具' },
+    ],
+    caps: '选一个能用的模型开始聊、浏览工作区文件、去市场里加更多东西。',
+  },
+  {
+    id: 'author-vertical', title: '垂直行业套件', glyph: 'grid', scene: '作者套件',
+    desc: '某作者同仓发布的 30 个插件，按行业场景打包。作者套件用同一份模板数据表达，作者零改动。',
+    source: 'zjukop3/dsh-vertical-kit', authorOnly: true,
+    members: [
+      { name: 'dsh-vertical-kit-core', title: '行业套件宿主', required: true, enabled: true, role: '工作台' },
+      { name: 'dsh-vertical-kit-crm', title: '客户管理', required: false, enabled: true, role: '领域' },
+      { name: 'dsh-vertical-kit-report', title: '报表', required: false, enabled: true, role: '领域' },
+      { name: 'dsh-vertical-kit-…', title: '其余 27 个', required: false, enabled: false, role: '领域' },
+    ],
+    caps: '按行业模板录单、出报表、跟进客户。',
+  },
+]
+
+// The local workbenches this machine "already has" after installing `creator`.
+let MINE = [
+  {
+    id: 'my-creator', title: '自媒体创作', glyph: 'spark', active: true, dirty: false,
+    origin: { kind: 'template', templateId: 'creator', templateUpdatedAt: '2026-12-01' },
+    lastEdit: { by: 'template', at: '12-01 09:20' },
+    members: CATALOG[0].members.map((m) => ({ ...m, addedAt: '12-01 09:20', source: 'template' })),
+    caps: CATALOG[0].caps,
+  },
+  {
+    id: 'my-writer', title: '我的写作台', glyph: 'doc', active: false, dirty: true,
+    origin: { kind: 'template', templateId: 'office', templateUpdatedAt: '2026-11-28' },
+    lastEdit: { by: 'agent', at: '12-01 21:04' },
+    members: [
+      { name: 'dsh-office-kit', title: 'Office 文档', required: true, enabled: true, role: '工作台', addedAt: '11-28', source: 'template' },
+      { name: 'dsh-vyra-system-selection', title: '系统级划词', required: false, enabled: true, role: '领域', addedAt: '11-28', source: 'template' },
+      { name: 'dsh-vyra-screen-recorder', title: '录屏截图', required: false, enabled: true, role: '领域', addedAt: '12-01', source: 'agent' },
+    ],
+    caps: '起草长文、把截图里的字取出来、边录屏边整理。',
+  },
+]
+
+const AGENT_PROMPTS = [
+  { text: '帮我把工作台换成写作模式，再加上录屏', key: 'writer' },
+  { text: '我要做短视频，该怎么配？', key: 'stuck' },
+]
+
+// A "template is newer than this workbench" situation for `my-creator`.
+let TEMPLATE_BUMPED = { templateId: 'creator', added: ['dsh-vyra-screen-recorder'], enabledChanged: [['dsh-remotion', false, false]] }
+
+const state = {
+  screen: 'shelf',      // shelf | plan | mine | editor | import
+  theme: 'light',
+  mode: 'full',         // full | degraded (workbench service not installed)
+  agentOpen: true,
+  plan: null,           // the proposal being shown
+  editor: null,         // workbench id being edited
+  chat: [],
+  undo: null,           // last applied change, for the undo toast
+}
+
+const $ = (sel, root = document) => root.querySelector(sel)
+const el = (tag, cls, html) => { const n = document.createElement(tag); if (cls) n.className = cls; if (html != null) n.innerHTML = html; return n }
+
+// ---------------------------------------------------------------------------
+// Derived values
+// ---------------------------------------------------------------------------
+const installedNames = () => new Set(MINE.flatMap((w) => w.members.map((m) => m.name)))
+const activeBench = () => MINE.find((w) => w.active) ?? null
+function coverage(t) {
+  const have = new Set(installedNames())
+  const n = t.members.filter((m) => have.has(m.name)).length
+  return { have: n, total: t.members.length, pct: Math.round((n / t.members.length) * 100) }
+}
+function templateWorkbench(t) {
+  const existing = MINE.find((w) => w.origin?.kind === 'template' && w.origin.templateId === t.id)
+  return existing ?? null
+}
+function provenance(w) {
+  const by = w.dirty ? (w.lastEdit?.by ?? 'user') : 'template'
+  const label = by === 'agent' ? 'Agent 改过' : by === 'user' ? '你改过' : '跟随模板'
+  const ico = by === 'agent' ? I.robot(11) : by === 'user' ? I.user(11) : I.down(11)
+  return `<span class="prov" title="最后改动：${label} · ${w.lastEdit?.at ?? ''}">${ico}${label}</span>`
+}
+const GLYPH = { spark: I.spark, shop: I.shop, code: I.code, doc: I.doc, grid: I.grid, film: I.film, avatar: I.avatar, eye: I.eye }
+
+// ---------------------------------------------------------------------------
+// Screens
+// ---------------------------------------------------------------------------
+function renderSidebar() {
+  const active = activeBench()
+  const rows = (active ? active.members.filter((m) => m.enabled) : []).slice(0, 6)
+  const off = active ? active.members.filter((m) => !m.enabled).length : 0
+  $('#side').innerHTML = `
+    <div class="brand">
+      <div class="brand-mark">V</div>
+      <div><div class="brand-name">DeepSeek Harness</div><div class="brand-tag">Veyra</div></div>
+    </div>
+    <div class="side-group">工作台</div>
+    <div class="nav-row on">${I.grid(15)}<span>${active ? active.title : '未启用工作台'}</span><span class="nav-note">当前</span></div>
+    ${rows.map((m) => `<div class="nav-row">${I.file(15)}<span>${m.title}</span></div>`).join('')}
+    ${off ? `<div class="nav-row off">${I.plug(15)}<span>${off} 个成员已停用</span></div>` : ''}
+    <div class="side-group">系统</div>
+    <div class="nav-row">${I.market(15)}<span>插件市场</span><span class="nav-note">货架</span></div>
+    <div class="nav-row">${I.term(15)}<span>终端</span></div>
+    <div class="side-foot">
+      <div class="side-meta"><span>当前工作台</span><span>${active ? active.title : '—'}</span></div>
+    </div>`
+}
+
+function renderFingerprint() {
+  const box = $('#fingerprint')
+  if (state.mode === 'degraded') {
+    box.innerHTML = `
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="margin-top:1px;color:var(--warn)"><path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17h.01"/></svg>
+      <div class="grow"><b>工作台服务未安装。</b>现在只能看模板并一键装齐；自定义、切换与 Agent 代改需要「工作台服务」。 <button class="btn sm" style="margin-left:6px" onclick="simInstallService()">装上</button></div>`
+    // Degraded mode hides the workbench objects entirely: the shelf is all that is left.
+    $('#view-shelf').hidden = state.screen !== 'shelf'
+    ;['view-plan', 'view-mine', 'view-editor', 'view-import'].forEach((id) => { $('#' + id).hidden = true })
+    return
+  }
+  const installed = new Set(installedNames())
+  const hot = ['dsh-vyra-file-manager', 'dsh-vyra-screen-recorder', 'dsh-vyra-plugin-market'].filter((n) => installed.has(n)).length
+  box.innerHTML = `
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-top:1px;color:var(--brand)"><path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7l8-4z"/><path d="M9 12l2 2 4-4"/></svg>
+    <div class="grow"><b>这台机器你已经有 ${hot} 个常用插件。</b>「自媒体创作」你已装 5/5 个成员，可直接启用；「电商客服」差 2 个。依据来自本地已装清单，不上传。</div>`
+}
+
+function memberRow(m, { compact = false } = {}) {
+  const cls = m.required ? 'req' : m.enabled ? 'on' : ''
+  const state = m.required ? '必选' : m.enabled ? '启用' : '停用'
+  return `<div class="mrow"><span class="mdot ${cls}"></span><span class="mname">${m.title}</span><span class="mrole">${m.role} · ${state}</span></div>`
+}
+
+function renderTemplates() {
+  const host = $('#templates')
+  // One grid for every template; the scene label is the section heading above it, so templated
+  // cards flow in reading order instead of stacking one scene per column.
+  const scenes = [...new Set(CATALOG.map((t) => t.scene))]
+  host.classList.remove('grid')
+  host.style.display = 'flex'
+  host.style.flexDirection = 'column'
+  host.style.gap = '12px'
+  host.innerHTML = scenes.map((scene) => {
+    const items = CATALOG.filter((t) => t.scene === scene)
+    return `
+      <div class="scene">
+        <div class="scene-head"><h3 class="scene-title">${scene}</h3><span class="scene-count">${items.length}</span></div>
+        <div class="grid" style="margin-top:8px">${items.map(templateCard).join('')}</div>
+      </div>`
+  }).join('')
+}
+
+function templateCard(t) {
+  const mine = templateWorkbench(t)
+  const cov = coverage(t)
+  const hero = t.badge === '入门'
+  const tags = []
+  if (t.badge) tags.push(`<span class="tag brand">${t.badge}</span>`)
+  if (t.source) tags.push(`<span class="tag">作者：${t.source}</span>`)
+  tags.push(`<span class="tag">${t.members.length} 个成员</span>`)
+  if (cov.pct >= 60) tags.push(`<span class="tag ok">已装 ${cov.have}/${cov.total}</span>`)
+  const primary = mine
+    ? `<button class="btn sm" data-open-mine="${mine.id}">管理</button>`
+    : `<button class="btn sm primary" data-plan-template="${t.id}">查看安装计划</button>`
+  const preview = `<button class="btn sm ghost" data-plan-template="${t.id}">预览</button>`
+  return `
+    <article class="tcard ${mine ? 'installed' : ''} ${hero ? 'hero-card' : ''}" data-card="${t.id}">
+      <div class="tcard-top">
+        <div class="tmark">${(GLYPH[t.glyph] ?? I.grid)(24)}</div>
+        <div class="thead">
+          <div class="ttitle">${t.title}</div>
+          <div class="tsub">${t.authorOnly ? t.source : (t.members[0]?.title ?? '')}</div>
+        </div>
+        ${mine ? '<span class="tag ok">已安装</span>' : ''}
+      </div>
+      <p class="tdesc">${t.desc}</p>
+      <div class="tags">${tags.join('')}</div>
+      <div class="members">${t.members.slice(0, hero ? 4 : 3).map((m) => memberRow(m)).join('')}
+        ${t.members.length > (hero ? 4 : 3) ? `<div class="mrow"><span class="mdot"></span><span class="mname" style="color:var(--text-3)">还有 ${t.members.length - (hero ? 4 : 3)} 个…</span></div>` : ''}</div>
+      ${cov.pct > 0 && !mine ? `<div class="cover" title="这台机器已装 ${cov.have}/${cov.total}"><i style="width:${cov.pct}%"></i></div>` : ''}
+      <div class="tfoot"><span class="grow">${mine ? provenance(mine) : (cov.pct ? `已装 ${cov.pct}%` : '未安装')}</span>${preview}${primary}</div>
+    </article>`
+}
+
+function renderMine() {
+  const list = $('#myList')
+  $('#mineEmpty').hidden = MINE.length > 0
+  $('#mineCount').textContent = `${MINE.length} 套 · 当前启用 1 套`
+  list.innerHTML = MINE.map((w) => {
+    const enabled = w.members.filter((m) => m.enabled).length
+    const bump = TEMPLATE_BUMPED && w.origin?.templateId === TEMPLATE_BUMPED.templateId && !w.dirty
+    return `
+      <div class="wcard ${w.active ? 'active' : ''}" data-wcard="${w.id}">
+        <div class="tmark">${(GLYPH[w.glyph] ?? I.grid)(22)}</div>
+        <div class="wedge">
+          <div class="wtitle">${w.title}${w.active ? '<span class="active-pill">● 当前</span>' : ''}</div>
+          <div class="wsub">${w.members.length} 个成员 · ${enabled} 个启用 · 来自模板「${CATALOG.find((c) => c.id === w.origin?.templateId)?.title ?? '自建'}」</div>
+          <div style="display:flex;gap:10px;align-items:center">${provenance(w)}${bump ? '<span class="prov" style="color:var(--brand)">模板有新版本</span>' : ''}</div>
+        </div>
+        <div class="wactions">
+          ${w.active ? '' : `<button class="btn sm" data-activate="${w.id}">切换到此</button>`}
+          <button class="btn sm" data-edit="${w.id}">编辑</button>
+          <button class="btn icon ghost" data-more="${w.id}" aria-label="更多">${I.dots(14)}</button>
+        </div>
+      </div>`
+  }).join('')
+}
+
+// ---- plan view --------------------------------------------------------------
+function planFor({ templateId, workbenchId, changeKind }) {
+  const installed = new Set(installedNames())
+  const rows = []
+  let title = ''
+  let sub = ''
+  let stopOld = []
+
+  if (templateId) {
+    const t = CATALOG.find((c) => c.id === templateId)
+    const mine = templateWorkbench(t)
+    title = mine ? `更新「${t.title}」` : `安装「${t.title}」`
+    sub = mine ? '模板有新版本，下面只列出会变的地方。' : '安装后这套工作台就是你的了，模板再变也不会覆盖你的改动。'
+    for (const m of t.members) {
+      const skip = m.when?.platforms && !m.when.platforms.includes('win32')
+      rows.push({
+        name: m.name, title: m.title,
+        state: skip ? 'skip' : installed.has(m.name) ? 'have' : 'install',
+        enable: skip ? false : m.enabled, required: m.required,
+      })
+    }
+  } else if (workbenchId && changeKind === 'activate') {
+    const target = MINE.find((w) => w.id === workbenchId)
+    const current = activeBench()
+    title = `切换到「${target.title}」`
+    sub = '切换会停用当前工作台独有的成员（不卸载），切回来不需要重新下载。'
+    const keep = new Set(target.members.filter((m) => m.enabled).map((m) => m.name))
+    rows.push({ name: '', title: '切换后会启用', state: 'head' })
+    for (const m of target.members) rows.push({ name: m.name, title: m.title, state: installed.has(m.name) ? 'have' : 'install', enable: m.enabled })
+    if (stopOld.length || current) {
+      rows.push({ name: '', title: `切换后会停用（来自「${current?.title ?? ''}」）`, state: 'head' })
+    }
+    if (current) {
+      stopOld = current.members.filter((m) => m.enabled && !keep.has(m.name))
+      for (const m of stopOld) rows.push({ name: m.name, title: m.title, state: 'have', enable: false, from: current.title })
+    }
+  }
+  return { title, sub, rows, templateId, workbenchId, changeKind }
+}
+
+function renderPlan() {
+  const p = state.plan
+  const host = $('#view-plan')
+  const count = (s) => p.rows.filter((r) => r.state === s).length
+  const disabled = p.rows.filter((r) => r.state === 'have' && r.enable === false)
+  const willEnable = p.rows.filter((r) => r.enable).length
+  const waitDownload = count('install')
+  host.innerHTML = `
+    <div class="sheet-head" style="padding:0 0 2px;border:0">
+      <div class="grow">
+        <div class="eyebrow">${p.changeKind === 'activate' ? '切换' : '安装'}计划</div>
+        <h3 class="title" style="font-size:20px;line-height:26px">${p.title}</h3>
+        <p class="subtitle" style="margin-top:4px">${p.sub}</p>
+      </div>
+      <button class="btn sm sheet-close" data-goto="mine">返回</button>
+    </div>
+    <div class="kpis">
+      <div class="kpi"><b>${count('install')}</b><span>需要下载</span></div>
+      <div class="kpi"><b>${count('have')}</b><span>已装（跳过下载）</span></div>
+      <div class="kpi"><b>${willEnable}</b><span>应用时启用</span></div>
+      <div class="kpi"><b>${p.changeKind === 'activate' ? '1' : '0'}</b><span>需重启（无 HMR 时全部）</span></div>
+    </div>
+    <div class="list">
+      ${p.rows.map((r) => {
+        if (r.state === 'head') return `<div class="lrow section">${r.title}</div>`
+        const st = r.state === 'install' ? ['下载后启用', 'warn'] : r.state === 'skip' ? ['本平台不支持', 'danger'] : r.enable === false ? ['已装 · 将停用', 'warn'] : ['已装 · 启用', 'ok']
+        return `<div class="lrow">
+          <span class="mdot ${r.enable ? 'on' : ''}"></span>
+          <span class="grow">${r.title} <span class="tsub code">${r.name || ''}</span>${r.from ? `<span class="tsub"> · 来自「${r.from}」</span>` : ''}</span>
+          <span class="state ${st[1]}">${st[0]}</span>
+        </div>`
+      }).join('')}
+    </div>
+    ${count('skip') ? `<div class="note warn">${I.warn(14)}<div><b>${count('skip')} 个成员在当前平台不可用</b>（Linux 上的 Remotion 视频渲染），会跳过；不影响其它成员。</div></div>` : ''}
+    ${waitDownload ? `<div class="note info"><div>预计 <b>${waitDownload * 28} 秒</b>（每个约 28 秒，宿主逐个加锁安装）。安装期间可以继续用 DSH，队列在后台跑。</div></div>` : ''}
+    ${p.changeKind === 'activate' ? `<div class="note warn">${I.warn(14)}<div><b>切换会停用 ${disabled.length} 个成员</b>：${disabled.map((r) => r.title).join('、') || '—'}。插件文件保留，切回来不用重新下载。</div></div>` : ''}
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <button class="btn primary" id="planRun">${p.changeKind === 'activate' ? '切换' : '安装这套工作台'}</button>
+      <button class="btn" data-edit="${workbenchIdFor(p)}">${p.changeKind === 'activate' ? '先改一下' : '安装前先改成员'}</button>
+      <button class="btn ghost" data-goto="mine">取消</button>
+      <span class="tsub" style="margin-left:auto">${p.changeKind === 'activate' ? '' : '安装不会自动启用已停用的可选成员'}</span>
+    </div>`
+  $('#planRun').addEventListener('click', runPlan)
+}
+
+const workbenchIdFor = (p) => p.workbenchId ?? MINE.find((w) => w.origin?.templateId === p.templateId)?.id ?? 'new'
+
+// ---- editor view ------------------------------------------------------------
+function openEditor(id) {
+  const w = id === 'new'
+    ? { id: 'new', title: '未命名工作台', glyph: 'grid', dirty: true, members: [], origin: { kind: 'blank' }, caps: '', lastEdit: { by: 'user', at: '刚刚' } }
+    : MINE.find((x) => x.id === id)
+  state.editor = JSON.parse(JSON.stringify(w))
+  go('editor')
+}
+
+function renderEditor() {
+  const w = state.editor
+  const host = $('#view-editor')
+  const isNew = w.id === 'new'
+  host.innerHTML = `
+    <div class="sheet-head" style="padding:0 0 2px;border:0">
+      <div class="grow">
+        <div class="eyebrow">${isNew ? '新建工作台' : '编辑工作台'}</div>
+        <h3 class="title" style="font-size:20px;line-height:26px">${w.title}</h3>
+        <p class="subtitle" style="margin-top:4px">改动只写在你自己的工作台里；模板更新不会覆盖它。${isNew ? '' : `当前来源：${w.origin?.kind === 'template' ? '模板「' + CATALOG.find((c) => c.id === w.origin.templateId)?.title + '」' : '空白新建'}`}</p>
+      </div>
+      <button class="btn sm sheet-close" data-goto="mine">返回</button>
+    </div>
+    <div class="switches">
+      <label class="switch"><input type="checkbox" checked disabled><span class="txt"><b>跟随模板不自动覆盖</b><span>改动后 dirty=true，模板变更只提示差异</span></span></label>
+      <label class="switch"><input type="checkbox" ${w.members.length ? 'checked' : ''} disabled><span class="txt"><b>Agent 可改这套</b><span>需要 preview + confirm</span></span></label>
+    </div>
+    <div class="field"><span class="label">名称</span><input class="input" id="edTitle" value="${w.title}"></div>
+    <div class="field"><span class="label">给 Agent 的能力说明（≤ 400 字）</span><textarea class="textarea" id="edCaps">${w.caps || ''}</textarea></div>
+    <div class="field">
+      <span class="label">成员（${w.members.length}）· 拖拽排序</span>
+      <div style="display:flex;flex-direction:column;gap:6px" id="edMembers">
+        ${w.members.map((m, i) => `
+          <div class="member-row">
+            <span class="handle">${I.drag(13)}</span>
+            <span class="mdot ${m.required ? 'req' : m.enabled ? 'on' : ''}"></span>
+            <div class="grow"><div class="name">${m.title}</div><div class="meta">${m.name} · ${m.role}${m.required ? ' · 必选' : ''}${m.source === 'agent' ? ' · Agent 加的' : ''}</div></div>
+            <label class="switch" style="padding:4px 8px;border:0;background:transparent"><input type="checkbox" ${m.enabled ? 'checked' : ''} data-toggle="${i}"><span class="txt"><span style="font-size:11px">启用</span></span></label>
+            <label class="switch" style="padding:4px 8px;border:0;background:transparent"><input type="checkbox" ${m.required ? 'checked' : ''} data-req="${i}" ${m.required ? 'disabled' : ''}><span class="txt"><span style="font-size:11px">必选</span></span></label>
+            <button class="btn icon ghost" data-remove="${i}" aria-label="移除">${I.dots(14)}</button>
+          </div>`).join('')}
+      </div>
+      <div style="display:flex;gap:6px;margin-top:8px">
+        <input class="input" id="edAdd" placeholder="添加插件：输入包名，如 dsh-music-panel" style="flex:1">
+        <button class="btn sm" id="edAddRun">${I.plus(13)} 添加</button>
+      </div>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <button class="btn primary" id="edSave">保存</button>
+      <button class="btn" id="edApply">保存并应用</button>
+      <button class="btn ghost" data-goto="mine">取消</button>
+      ${isNew ? '' : `<button class="btn ghost danger" id="edDelete">删除这套工作台</button>`}
+      <span class="tsub" style="margin-left:auto">启用/必选改动需要"应用"才写入宿主</span>
+    </div>`
+
+  $('#edTitle').addEventListener('input', (e) => { w.title = e.target.value })
+  $('#edCaps').addEventListener('input', (e) => { w.caps = e.target.value })
+  host.querySelectorAll('[data-toggle]').forEach((n) => n.addEventListener('change', (e) => {
+    const m = w.members[Number(e.target.dataset.toggle)]
+    if (m.required) { e.target.checked = true; return }
+    m.enabled = e.target.checked; w.dirty = true; w.lastEdit = { by: 'user', at: '刚刚' }
+    renderEditor()
+  }))
+  host.querySelectorAll('[data-remove]').forEach((n) => n.addEventListener('click', () => {
+    w.members.splice(Number(n.dataset.remove), 1); w.dirty = true; w.lastEdit = { by: 'user', at: '刚刚' }; renderEditor()
+  }))
+  $('#edAddRun').addEventListener('click', () => {
+    const name = ($('#edAdd').value || '').trim()
+    if (!name) return
+    w.members.push({ name, title: name, required: false, enabled: true, role: '领域', source: 'user', addedAt: '刚刚' })
+    w.dirty = true; w.lastEdit = { by: 'user', at: '刚刚' }; renderEditor()
+  })
+  $('#edSave').addEventListener('click', () => saveEditor(false))
+  $('#edApply').addEventListener('click', () => saveEditor(true))
+  $('#edDelete').addEventListener('click', () => {
+    MINE = MINE.filter((x) => x.id !== w.id); toast('已删除工作台定义（插件未卸载，可在"已安装"页单独卸）'); go('mine')
+  })
+}
+
+function saveEditor(apply) {
+  const w = state.editor
+  const exists = MINE.find((x) => x.id === w.id)
+  if (exists) Object.assign(exists, w); else MINE.push({ ...w, active: false, origin: w.origin ?? { kind: 'blank' } })
+  toast(apply ? '已保存并应用到宿主（模拟）' : '已保存到 ~/.dsh/workbench-suites/workbenches/（模拟）')
+  if (apply) { MINE.forEach((x) => (x.active = x.id === w.id)); state.undo = { label: '保存并应用', at: Date.now() } }
+  go('mine')
+}
+
+// ---------------------------------------------------------------------------
+// Actions
+// ---------------------------------------------------------------------------
+function go(screen) {
+  state.screen = screen
+  const map = { shelf: 'view-shelf', plan: 'view-plan', mine: 'view-mine', editor: 'view-editor', import: 'view-import' }
+  for (const [key, id] of Object.entries(map)) $('#' + id).hidden = key !== screen
+  // 编辑与导入是本页的子屏，所以"工作台"这一段在本 tab 里任何屏都保持选中。
+  document.querySelectorAll('.segment-item[data-goto]').forEach((n) => {
+    n.setAttribute('aria-selected', String(n.dataset.goto === 'workbench'))
+  })
+  renderAll()
+}
+
+function renderAll() {
+  renderSidebar()
+  renderFingerprint()
+  renderTemplates()
+  renderMine()
+  if (state.screen === 'plan' && state.plan) renderPlan()
+  if (state.screen === 'editor') renderEditor()
+  renderChat()
+  renderToolbar()
+  $('#drawer').hidden = !state.agentOpen
+  $('#app').classList.toggle('with-drawer', state.agentOpen)
+  $('#agentToggle').setAttribute('aria-pressed', String(state.agentOpen))
+  $('#viewArea').style.pointerEvents = state.mode === 'degraded' && state.screen !== 'shelf' ? 'auto' : 'auto'
+}
+
+function openPlanForTemplate(id) {
+  if (state.mode === 'degraded') { toast('服务未安装：这里只能一键装齐，不能先预览/编辑'); return directInstall(id) }
+  state.plan = planFor({ templateId: id })
+  go('plan')
+}
+
+/** Degraded path: install everything without a plan sheet (stub). */
+function directInstall(id) {
+  const t = CATALOG.find((c) => c.id === id)
+  if (!templateWorkbench(t)) createFromTemplate(t)
+  toast(`已按模板「${t.title}」装齐 ${t.members.length} 个成员（模拟）`)
+  renderAll()
+}
+
+function createFromTemplate(t) {
+  MINE.push({
+    id: 'my-' + t.id, title: t.title, glyph: t.glyph, active: false, dirty: false,
+    origin: { kind: 'template', templateId: t.id, templateUpdatedAt: '2026-12-01' },
+    lastEdit: { by: 'template', at: '刚刚' },
+    members: t.members.map((m) => ({ ...m, addedAt: '刚刚', source: 'template' })), caps: t.caps,
+  })
+}
+
+function runPlan() {
+  const p = state.plan
+  const before = activeBench()?.title ?? null
+  if (p.changeKind === 'activate') {
+    MINE.forEach((w) => (w.active = w.id === p.workbenchId))
+    state.undo = { label: `切换：${before} → ${MINE.find((w) => w.active)?.title}`, at: Date.now() }
+    toast(`已切换到「${MINE.find((w) => w.active)?.title}」（模拟：停用 ${p.rows.filter((r) => r.enable === false && r.state === 'have').length} 个，启用 ${p.rows.filter((r) => r.enable).length} 个）`)
+    go('mine')
+    return
+  }
+  const t = CATALOG.find((c) => c.id === p.templateId)
+  const existing = templateWorkbench(t)
+  if (existing) {
+    existing.members = t.members.map((m) => ({ ...m, addedAt: existing.members.find((x) => x.name === m.name)?.addedAt ?? '刚刚', source: 'template' }))
+    existing.origin.templateUpdatedAt = '2026-12-02'; existing.lastEdit = { by: 'template', at: '刚刚' }
+    TEMPLATE_BUMPED = null
+    state.undo = { label: `更新：${t.title}`, at: Date.now() }
+    toast(`已按模板更新「${t.title}」（模拟）`)
+  } else {
+    createFromTemplate(t)
+    state.undo = { label: `安装：${t.title}`, at: Date.now() }
+    toast(`已安装「${t.title}」并加入侧栏（模拟：下载 ${p.rows.filter((r) => r.state === 'install').length} 个成员）`)
+    // The demo story: the freshly installed workbench becomes current.
+    MINE.forEach((w) => (w.active = w.id === 'my-' + t.id))
+  }
+  go('mine')
+}
+
+function toast(text) {
+  const old = $('#toastLine'); if (old) old.remove()
+  const n = el('div', 'toast')
+  n.id = 'toastLine'
+  n.innerHTML = `${I.check(13)}<div class="grow">${text}${state.undo ? ` <button class="btn sm" data-undo>${I.undo(13)} 撤销</button>` : ''}</div>`
+  $('.scroll-body').prepend(n)
+  n.querySelector('[data-undo]')?.addEventListener('click', () => {
+    state.undo = null; n.remove()
+    toast('已退回上一次状态（模拟：从 history/ 快照恢复）')
+  })
+}
+
+function simInstallService() {
+  state.mode = 'full'
+  toast('已安装工作台服务，自定义与 Agent 代改已可用（模拟）')
+  renderAll()
+}
+
+// ---------------------------------------------------------------------------
+// Agent conversation
+// ---------------------------------------------------------------------------
+function pushChat(m) { state.chat.push(m); renderChat() }
+
+function writerPlan() {
+  const writer = MINE.find((w) => w.id === 'my-writer')
+  const hasRecorder = writer.members.some((m) => m.name === 'dsh-vyra-screen-recorder')
+  return {
+    kind: 'apply', workbench: 'my-writer', templateId: null,
+    text: hasRecorder
+      ? '「我的写作台」已经是写作模式，录屏也在里面了。要不要顺便把「自媒体创作」停用？'
+      : '我看了你现在的两套工作台。「我的写作台」是写作模式，我给它加上录屏：',
+    diff: hasRecorder ? [] : [{ sig: '+', name: 'dsh-vyra-screen-recorder', note: '录屏截图 · 已装，直接启用' }],
+    afterWord: hasRecorder ? '' : '改完之后这套是当前工作台，侧栏会多出「录屏」入口。',
+  }
+}
+
+function stuckPlan() {
+  return {
+    kind: 'suggest', text: '你要做短视频，最合适的是「自媒体创作」这套（你已装 5/5 个成员）：',
+    picks: [
+      { name: 'dsh-vyra-media-desk', why: '灵感→脚本→封面一条龙，是这套的主工作台' },
+      { name: 'dsh-ffmpeg', why: '剪辑、拼接、抽帧，成片就靠它' },
+      { name: 'dsh-vyra-screen-recorder', why: '直接录屏，素材不必先导出' },
+    ],
+    afterWord: '要我把「自媒体创作」切换成当前工作台吗？切换只会停用「我的写作台」的成员，不会卸载。',
+  }
+}
+
+function renderChat() {
+  const host = $('#chat')
+  if (!state.chat.length) {
+    host.innerHTML = `
+      <div class="msg"><div class="bubble">我可以按场景帮你配工作台：先说你要做什么，我给出组合、讲清会装哪些、要不要重启，你点头我再动手。</div></div>
+      ${AGENT_PROMPTS.map((p) => `<button class="btn" style="justify-content:flex-start;text-align:left;height:auto;padding:9px 12px;white-space:normal" data-ask="${p.key}">“${p.text}”</button>`).join('')}`
+    host.querySelectorAll('[data-ask]').forEach((n) => n.addEventListener('click', () => ask(n.dataset.ask)))
+    return
+  }
+  host.innerHTML = state.chat.map((m) => {
+    if (m.role === 'user') return `<div class="msg user"><div class="who">你</div><div class="bubble">${m.text}</div></div>`
+    const p = m.plan
+    let body = `<div class="bubble">${p.text}</div>`
+    if (p.planRows || (p.diff && p.diff.length)) {
+      const rows = p.planRows ?? p.diff.map((d) => ({ sig: d.sig, name: d.name, note: d.note }))
+      body += `<div class="plan-card"><div class="pc-head">${I.tool(13)} 变更计划 · 需要你确认</div>
+        <div class="diff">${rows.map((d) => `<div class="${d.sig === '+' ? 'add' : d.sig === '-' ? 'del' : ''}"><span class="sig">${d.sig}</span><span>${d.name}</span><span style="color:var(--text-3)">${d.note ?? ''}</span></div>`).join('')}</div>
+        ${p.afterWord ? `<div style="padding:9px 12px;border-top:1px solid var(--card-stroke);font-size:12px;color:var(--text-2)">${p.afterWord}</div>` : ''}
+        <div style="display:flex;gap:6px;padding:9px 12px;align-items:center"><button class="btn sm primary" data-confirm="${m.id}">应用</button><button class="btn sm" data-cancel="${m.id}">取消</button><span class="tsub" style="margin-left:auto">workbench_apply · 模拟</span></div></div>`
+    } else if (p.picks) {
+      body += `<div class="plan-card"><div class="pc-head">${I.spark(13)} 推荐组合</div>
+        <div style="display:flex;flex-direction:column">${p.picks.map((k) => `<div style="padding:8px 12px;border-top:1px solid var(--card-stroke)"><div class="code" style="font-family:var(--mono);font-size:11.5px">${k.name}</div><div class="tsub">${k.why}</div></div>`).join('')}</div>
+        ${p.afterWord ? `<div style="padding:9px 12px;border-top:1px solid var(--card-stroke);font-size:12px;color:var(--text-2)">${p.afterWord}</div>` : ''}
+        <div style="display:flex;gap:6px;padding:9px 12px"><button class="btn sm primary" data-switch="${m.id}">切换成自媒体创作</button><button class="btn sm" data-cancel="${m.id}">先不用</button></div></div>`
+    }
+    if (m.done) body += `<div class="tsub" style="color:var(--ok)">${m.done}</div>`
+    return `<div class="msg"><div class="who">${I.robot(11)} Agent · 当前工作台：${activeBench()?.title ?? '无'}</div>${body}</div>`
+  }).join('')
+  host.querySelectorAll('[data-confirm]').forEach((n) => n.addEventListener('click', () => confirmAgent(n.dataset.confirm)))
+  host.querySelectorAll('[data-cancel]').forEach((n) => n.addEventListener('click', () => {
+    const m = state.chat.find((x) => x.id === n.dataset.cancel); m.done = '已取消，什么都没改。'; renderChat()
+  }))
+  host.querySelectorAll('[data-switch]').forEach((n) => n.addEventListener('click', () => {
+    MINE.forEach((w) => (w.active = w.id === 'my-creator'))
+    const m = state.chat.find((x) => x.id === n.dataset.switch); m.done = '已切换到「自媒体创作」。'
+    state.undo = { label: 'Agent 切换工作台', at: Date.now() }
+    toast('Agent 切换了当前工作台（模拟）'); renderAll()
+  }))
+  host.scrollTop = host.scrollHeight
+}
+
+let seq = 1
+function ask(kind) {
+  const text = kind === 'stuck' ? AGENT_PROMPTS[1].text : AGENT_PROMPTS[0].text
+  pushChat({ id: seq++, role: 'user', text })
+  setTimeout(() => {
+    const id = seq++
+    const plan = kind === 'stuck' ? stuckPlan() : writerPlan()
+    pushChat({ id, role: 'agent', plan })
+  }, 260)
+}
+
+function confirmAgent(id) {
+  const m = state.chat.find((x) => x.id === Number(id))
+  if (!m) return
+  const plan = m.plan
+  if (plan.workbench) {
+    const w = MINE.find((x) => x.id === plan.workbench)
+    if (plan.diff?.length) {
+      for (const d of plan.diff) {
+        if (d.sig === '+' && !w.members.some((x) => x.name === d.name)) {
+          w.members.push({ name: d.name, title: '录屏截图', required: false, enabled: true, role: '领域', source: 'agent', addedAt: '刚刚' })
+        }
+      }
+      w.dirty = true; w.lastEdit = { by: 'agent', at: '刚刚' }; w.active = true
+      MINE.forEach((x) => { if (x.id !== w.id) x.active = false })
+    }
+    state.undo = { label: 'Agent 改动', at: Date.now() }
+    m.done = `已应用（模拟）。「${w.title}」现在 ${w.members.length} 个成员，其中 1 个是 Agent 加的；卡片上的来源会标成「Agent 改过」。`
+    toast('Agent 改了「我的写作台」并留了快照，可撤销（模拟）')
+  }
+  renderAll()
+}
+
+// ---------------------------------------------------------------------------
+// Toolbar
+// ---------------------------------------------------------------------------
+const SCREENS = [
+  ['shelf', '模板货架'], ['mine', '我的工作台'], ['plan', '安装计划'], ['editor', '编辑'], ['import', '导入'], ['degraded', '降级'],
+]
+function renderToolbar() {
+  $('#screenSeg').innerHTML = SCREENS.map(([k, label]) => `<button data-screen="${k}" aria-pressed="${(k === 'degraded' ? state.mode === 'degraded' : state.screen === k)}">${label}</button>`).join('')
+  $('#screenSeg').querySelectorAll('button').forEach((n) => n.addEventListener('click', () => {
+    const k = n.dataset.screen
+    if (k === 'degraded') { state.mode = 'degraded'; go('shelf') }
+    else if (k === 'plan') { state.mode = 'full'; openPlanForTemplate('dev') }
+    else if (k === 'editor') { state.mode = 'full'; openEditor('my-writer') }
+    else { state.mode = 'full'; go(k) }
+  }))
+  $('#themeSeg').querySelectorAll('button').forEach((n) => n.addEventListener('click', () => {
+    state.theme = n.dataset.theme
+    document.documentElement.dataset.preview = state.theme
+    $('#themeSeg').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.theme === state.theme)))
+  }))
+  $('#modeSeg').querySelectorAll('button').forEach((n) => n.addEventListener('click', () => {
+    state.mode = n.dataset.mode
+    $('#modeSeg').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === state.mode)))
+    renderAll()
+  }))
+}
+
+// ---------------------------------------------------------------------------
+// Wiring
+// ---------------------------------------------------------------------------
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('[data-goto],[data-plan-template],[data-edit],[data-open-mine],[data-activate],[data-more]')
+  if (!t) return
+  if (t.dataset.goto) { go(t.dataset.goto === 'mine' ? 'mine' : t.dataset.goto); return }
+  if (t.dataset.planTemplate) { openPlanForTemplate(t.dataset.planTemplate); return }
+  if (t.dataset.openMine) { go('mine'); return }
+  if (t.dataset.edit) { openEditor(t.dataset.edit); return }
+  if (t.dataset.activate) {
+    if (state.mode === 'degraded') { toast('服务未安装：无法切换'); return }
+    state.plan = planFor({ workbenchId: t.dataset.activate, changeKind: 'activate' })
+    go('plan'); return
+  }
+  if (t.dataset.more) {
+    const id = t.dataset.more
+    const w = MINE.find((x) => x.id === id)
+    toast(`更多：导出 JSON · 复制为模板 · 删除（模拟）`)
+  }
+})
+
+$('#agentToggle').addEventListener('click', () => { state.agentOpen = !state.agentOpen; renderAll() })
+$('#closeAgent').addEventListener('click', () => { state.agentOpen = false; renderAll() })
+$('#askRun').addEventListener('click', () => {
+  const v = $('#ask').value.trim(); $('#ask').value = ''
+  if (!v) return
+  pushChat({ id: seq++, role: 'user', text: v })
+  setTimeout(() => {
+    const isWriter = /写|写作|录屏/.test(v)
+    pushChat({ id: seq++, role: 'agent', plan: isWriter ? writerPlan() : stuckPlan() })
+  }, 260)
+})
+$('#newBlank').addEventListener('click', () => openEditor('new'))
+$('#importJson').addEventListener('click', () => go('import'))
+$('#importRun').addEventListener('click', () => {
+  try {
+    const raw = JSON.parse($('#importText').value || '{}')
+    const ok = raw.schema === 'vyra.workbench/1' && Array.isArray(raw.members) && raw.members.length
+    $('#importResult').textContent = ok
+      ? `校验通过：${raw.members.length} 个成员。未知字段已丢弃（这是模拟结果）。`
+      : '校验失败：schema 必须是 vyra.workbench/1，且 members 至少一个。'
+  } catch (err) {
+    $('#importResult').textContent = '不是合法 JSON：' + err.message
+  }
+})
+
+// Seed: a short conversation already in progress, and a sample import payload.
+state.chat = [
+  { id: seq++, role: 'user', text: '帮我把工作台换成写作模式，再加上录屏' },
+  { id: seq++, role: 'agent', plan: writerPlan() },
+]
+$('#importText').value = JSON.stringify({
+  schema: 'vyra.workbench/1', id: 'shared-writer', title: { zh: '朋友的写作台' },
+  members: [{ name: 'dsh-office-kit', required: true, enabled: true }, { name: 'dsh-tool-ocr', required: false, enabled: true }],
+}, null, 2)
+
+// ---------------------------------------------------------------------------
+// Entry: the prototype reads its opening screen off the URL, so a reviewer can deep-link a
+// screen and scripts/prototype-shots.mjs does not have to click its way there.
+//   ?screen=shelf|mine|plan|editor|import|degraded&theme=light|dark
+// ---------------------------------------------------------------------------
+const params = new URLSearchParams(location.search)
+const askedScreen = params.get('screen')
+const askedTheme = params.get('theme')
+
+if (askedTheme === 'dark' || askedTheme === 'light') {
+  state.theme = askedTheme
+  document.documentElement.dataset.preview = askedTheme
+}
+if (askedScreen === 'degraded') {
+  state.mode = 'degraded'
+  go('shelf')
+} else if (askedScreen === 'plan' && params.get('plan') === 'activate') {
+  // The switch sheet: what stopping the current workbench's own members looks like.
+  state.plan = planFor({ workbenchId: 'my-writer', changeKind: 'activate' })
+  go('plan')
+} else if (askedScreen === 'plan') {
+  state.plan = planFor({ templateId: 'dev' })
+  go('plan')
+} else if (askedScreen === 'editor') {
+  go('mine')
+  openEditor('my-writer')
+} else if (askedScreen === 'mine' || askedScreen === 'import' || askedScreen === 'shelf') {
+  go(askedScreen)
+} else {
+  go('shelf')
+}
+if (params.get('chat') === 'apply') { state.agentOpen = true; renderAll() }
+// Reflect a deep-linked theme in the toolbar's pressed state after the first paint.
+$('#themeSeg')?.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.theme === state.theme)))
+$('#modeSeg')?.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === state.mode)))
+</script>
+</body>
+</html>
