@@ -76,3 +76,42 @@ test('a validated template validates again unchanged', () => {
   assert.equal(second.ok, true, JSON.stringify(second.errors))
   assert.deepEqual(second.value, first.value, 'normalization is idempotent')
 })
+
+test('a non-array list field is reported, never thrown on', () => {
+  // `nav`, `actions` and `members` arrive from untrusted JSON (an import, a
+  // hand-edited index), so every shape must come back as `{ ok: false }` — a
+  // thrown TypeError would surface in the importer as a server error.
+  for (const [field, error] of [
+    ['nav', 'nav: must be an array'],
+    ['actions', 'actions: must be an array'],
+    ['members', 'members: must be an array'],
+  ]) {
+    for (const broken of [{ [field]: 'oops' }, { [field]: 42 }, { [field]: { 0: 'oops' } }]) {
+      let result
+      assert.doesNotThrow(() => { result = validateWorkbench({ ...base, ...broken }) }, `${field}: ${JSON.stringify(broken[field])}`)
+      assert.equal(result.ok, false, `${field}: ${JSON.stringify(broken[field])}`)
+      assert.ok(result.errors.includes(error), `${field}: ${JSON.stringify(result.errors)}`)
+    }
+  }
+  // Top-level shapes that are not objects at all are refused the same way.
+  for (const broken of [undefined, null, 'oops', 42, []]) {
+    assert.doesNotThrow(() => validateWorkbench(broken))
+    assert.equal(validateWorkbench(broken).ok, false)
+  }
+})
+
+test('updatedAt must be a string timestamp', () => {
+  const result = validateWorkbench({ ...base, updatedAt: 12345 })
+  assert.equal(result.ok, false)
+  assert.ok(result.errors.includes('updatedAt: must be an ISO 8601 timestamp'), JSON.stringify(result.errors))
+  const kept = validateWorkbench({ ...base, updatedAt: '2026-12-02T00:00:00Z' })
+  assert.equal(kept.ok, true)
+  assert.equal(kept.value.updatedAt, '2026-12-02T00:00:00Z')
+})
+
+test('an unknown role error names every accepted value', () => {
+  const result = validateWorkbench({ ...base, members: [{ name: 'a', role: 'bogus' }] })
+  assert.deepEqual(result.errors, [
+    'members[0].role: unknown role "bogus" (workbench | domain | tool | member)',
+  ])
+})

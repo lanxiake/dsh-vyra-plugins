@@ -56,18 +56,20 @@ const isRecord = (value) => typeof value === 'object' && value !== null && !Arra
 const isText = (value) => typeof value === 'string'
 
 /**
- * Check one locale map of short display text.
- * @param value - the candidate map.
+ * Check a localized map of display text.
+ * @param value - the candidate map; `undefined` is not an error (the field is
+ * dropped from the result).
  * @param path - JSON path used in the error message.
  * @param max - per-language character cap.
  * @param errors - the list to append to.
- * @returns the normalized map, or undefined when it is not a usable map.
+ * @returns a `[map]` tuple holding the normalized copy — `[]` when `value` is
+ * not usable, so the caller decides what a failure means instead of receiving
+ * `undefined` that only the error list disambiguates.
  */
 function readTextMap(value, path, max, errors) {
-  if (value === undefined) return {}
   if (!isRecord(value)) {
     errors.push(`${path}: must be an object of language → text`)
-    return undefined
+    return []
   }
   for (const [language, text] of Object.entries(value)) {
     if (!isText(text)) {
@@ -76,7 +78,7 @@ function readTextMap(value, path, max, errors) {
       errors.push(`${path}.${language}: exceeds ${max} characters`)
     }
   }
-  return { ...value }
+  return [{ ...value }]
 }
 
 /**
@@ -84,9 +86,15 @@ function readTextMap(value, path, max, errors) {
  * @param value - the candidate entry.
  * @param path - JSON path used in the error message.
  * @param errors - the list to append to.
- * @returns the normalized entry, or undefined when it is unusable.
+ * @returns the normalized entry, or an empty tuple when it is unusable.
  */
 function readEntry(value, path, errors) {
+  const result = readEntryOrDrop(value, path, errors)
+  return result === undefined ? [] : [result]
+}
+
+/** The `readEntry` body; `undefined` means "drop this entry". */
+function readEntryOrDrop(value, path, errors) {
   if (!isRecord(value) || !isText(value.id)) {
     errors.push(`${path}.id: must be a string`)
     return undefined
@@ -98,8 +106,13 @@ function readEntry(value, path, errors) {
   }
   // A label is optional (the panel's own title is used when it is missing), but
   // display text of unknown shape would be rendered as `[object Object]`.
-  if (value.label !== undefined) readTextMap(value.label, `${path}.label`, MAX_TITLE, errors)
-  return { ...value }
+  const label = value.label === undefined ? undefined : readTextMap(value.label, `${path}.label`, MAX_TITLE, errors)[0]
+  return {
+    id: value.id,
+    ...(label === undefined ? {} : { label }),
+    ...(value.workbench === undefined ? {} : { workbench: value.workbench }),
+    ...(value.command === undefined ? {} : { command: value.command }),
+  }
 }
 
 /**
@@ -107,9 +120,15 @@ function readEntry(value, path, errors) {
  * @param value - the candidate member.
  * @param path - JSON path used in the error message.
  * @param errors - the list to append to.
- * @returns the normalized member, or undefined when it cannot be repaired.
+ * @returns the normalized member, or an empty tuple when it cannot be read.
  */
 function readMember(value, path, errors) {
+  const result = readMemberOrDrop(value, path, errors)
+  return result === undefined ? [] : [result]
+}
+
+/** The `readMember` body; `undefined` means "drop this member". */
+function readMemberOrDrop(value, path, errors) {
   if (!isRecord(value)) {
     errors.push(`${path}: must be an object`)
     return undefined
@@ -119,14 +138,14 @@ function readMember(value, path, errors) {
     errors.push(`${path}.name: must be a non-empty package name`)
     return undefined
   }
-  if (value.title !== undefined) readTextMap(value.title, `${path}.title`, MAX_TITLE, errors)
+  const title = value.title === undefined ? undefined : readTextMap(value.title, `${path}.title`, MAX_TITLE, errors)[0]
   for (const flag of ['required', 'enabled']) {
     if (value[flag] !== undefined && typeof value[flag] !== 'boolean') {
       errors.push(`${path}.${flag}: must be true or false`)
     }
   }
   if (value.role !== undefined && !MEMBER_ROLES.has(value.role)) {
-    errors.push(`${path}.role: unknown role "${value.role}" (workbench | domain | tool)`)
+    errors.push(`${path}.role: unknown role "${value.role}" (${[...MEMBER_ROLES].join(' | ')})`)
   }
   if (value.when !== undefined) {
     if (!isRecord(value.when)) {
@@ -145,17 +164,34 @@ function readMember(value, path, errors) {
     }
   }
 
-  const member = {
+  return {
     name,
-    ...(value.title === undefined ? {} : { title: { ...value.title } }),
+    ...(title === undefined ? {} : { title }),
     required: value.required ?? false,
     enabled: value.enabled ?? true,
-    // `member` is not one of the spec's `workbench | domain | tool` roles: it
-    // means "nothing was declared", which the market shows as a plain plugin.
     role: value.role ?? 'member',
     ...(value.when === undefined ? {} : { when: { ...value.when } }),
   }
-  return member
+}
+
+/**
+ * Read an optional list field as a checked array, dropping entries that could
+ * not be read. The shape check runs before any iteration: these lists arrive
+ * from untrusted JSON (an import), and a throw here would surface as a server
+ * error instead of a reported problem.
+ * @param value - the candidate list (`undefined` when absent).
+ * @param path - JSON path used in the error message.
+ * @param errors - the list to append to.
+ * @param read - checks one entry and returns it, or nothing to drop it.
+ * @returns the checked entries; empty when the field is absent or unusable.
+ */
+function readList(value, path, errors, read) {
+  if (value === undefined) return []
+  if (!Array.isArray(value)) {
+    errors.push(`${path}: must be an array`)
+    return []
+  }
+  return value.flatMap((entry, index) => read(entry, `${path}[${index}]`, errors))
 }
 
 /**
@@ -185,7 +221,7 @@ export function validateWorkbench(value) {
   if (value.source !== undefined && (!isText(value.source) || value.source.trim() === '')) {
     errors.push('source: must be a non-empty string')
   }
-  if (value.updatedAt !== undefined && Number.isNaN(Date.parse(value.updatedAt))) {
+  if (value.updatedAt !== undefined && (!isText(value.updatedAt) || Number.isNaN(Date.parse(value.updatedAt)))) {
     errors.push('updatedAt: must be an ISO 8601 timestamp')
   }
   if (value.audience !== undefined) {
@@ -197,35 +233,36 @@ export function validateWorkbench(value) {
     }
   }
 
-  const title = readTextMap(value.title, 'title', MAX_TITLE, errors)
-  const description = readTextMap(value.description, 'description', MAX_DESCRIPTION, errors)
+  // Each text map is read once, with its failure mode stated here rather than
+  // inferred from the error list: absent → `{}`, present but unusable → `{}`
+  // (the error is already recorded), usable → the checked copy.
+  const textMap = (raw, name, max) => (raw === undefined ? {} : (readTextMap(raw, name, max, errors)[0] ?? {}))
+  const title = textMap(value.title, 'title', MAX_TITLE)
+  const description = textMap(value.description, 'description', MAX_DESCRIPTION)
   const capabilities = value.capabilities === undefined
     ? undefined
-    : readTextMap(value.capabilities, 'capabilities', MAX_CAPABILITIES, errors)
+    : readTextMap(value.capabilities, 'capabilities', MAX_CAPABILITIES, errors)[0]
 
-  const nav = (value.nav ?? []).map((entry, index) => readEntry(entry, `nav[${index}]`, errors))
-  const actions = (value.actions ?? []).map((entry, index) => readEntry(entry, `actions[${index}]`, errors))
-  if (!Array.isArray(value.nav ?? [])) errors.push('nav: must be an array')
-  if (!Array.isArray(value.actions ?? [])) errors.push('actions: must be an array')
+  const nav = readList(value.nav, 'nav', errors, readEntry)
+  const actions = readList(value.actions, 'actions', errors, readEntry)
 
-  const rawMembers = Array.isArray(value.members) ? value.members : []
-  if (!Array.isArray(value.members)) {
-    errors.push('members: must be an array')
-  } else if (rawMembers.length === 0) {
-    errors.push('members: must list at least 1 member')
-  } else if (rawMembers.length > MAX_MEMBERS) {
-    errors.push(`members: exceeds ${MAX_MEMBERS} members`)
+  // A dropped member already recorded its own reason, so the list reader adds
+  // none; the length checks below then speak for themselves.
+  const rawMembers = readList(value.members, 'members', errors, readMember)
+  if (Array.isArray(value.members)) {
+    if (value.members.length === 0) {
+      errors.push('members: must list at least 1 member')
+    } else if (value.members.length > MAX_MEMBERS) {
+      errors.push(`members: exceeds ${MAX_MEMBERS} members`)
+    }
   }
   const seen = new Set()
-  const members = rawMembers.map((member, index) => {
-    const read = readMember(member, `members[${index}]`, errors)
-    if (read === undefined) return undefined
-    if (seen.has(read.name)) {
-      errors.push(`members[${index}].name: duplicate member ${JSON.stringify(read.name)}`)
+  for (const [index, member] of rawMembers.entries()) {
+    if (seen.has(member.name)) {
+      errors.push(`members[${index}].name: duplicate member ${JSON.stringify(member.name)}`)
     }
-    seen.add(read.name)
-    return read
-  })
+    seen.add(member.name)
+  }
 
   if (errors.length > 0) return { ok: false, errors }
 
@@ -239,7 +276,7 @@ export function validateWorkbench(value) {
       ...(value.icon === undefined ? {} : { icon: value.icon }),
       ...(value.audience === undefined ? {} : { audience: structuredClone(value.audience) }),
       ...(value.source === undefined ? {} : { source: value.source }),
-      members,
+      members: rawMembers,
       ...(nav.length === 0 ? {} : { nav }),
       ...(actions.length === 0 ? {} : { actions }),
       ...(capabilities === undefined ? {} : { capabilities }),
