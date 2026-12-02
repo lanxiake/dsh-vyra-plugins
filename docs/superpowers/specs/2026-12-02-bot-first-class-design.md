@@ -768,3 +768,373 @@ node scripts/build-client.mjs --check
 | `lib/state/team.js` 的 `agents[*].sessionId` | 保留字段但不作为身份判据（降级为"团队里有哪些 Bot"） |
 
 **不删**：任务状态机、依赖与环检测、单写者锁、快照与路由骨架、`mentions.js`、群聊零回声。
+
+## 附录 A · 整体架构
+
+### A.1 分层
+
+```
+┌─────────────────────────────────────────────────────────────────────────┐
+│ DSH 宿主                                                                 │
+│  agents.create({setup})   systemPrompt.section()   tools.register()      │
+│  ctx.get('connection')    agent/status 事件         turn/* 事件           │
+└───────────────▲──────────────────▲──────────────────────▲───────────────┘
+                │                  │                      │
+┌───────────────┴──────────────────┴──────────────────────┴───────────────┐
+│ 装配层 index.js（1352 行）                                                 │
+│  rt 对象：把宿主服务收成一份纯依赖，所有模块只认 rt                          │
+└───────────────▲──────────────────────────────────────────────────────────┘
+                │
+   ┌────────────┴───────────┬──────────────────┬──────────────────┐
+┌──┴──────────┐   ┌─────────┴────────┐  ┌──────┴───────┐  ┌───────┴──────┐
+│ 身份层       │   │ 调度层            │  │ 存储层        │  │ 界面层        │
+│ bot/        │   │ scheduler.js     │  │ state/*.js   │  │ client/*     │
+│  identity   │   │  tasks.js        │  │  bots/       │  │  index       │
+│  address    │   │  delivery.js     │  │  tasks/      │  │  data        │
+│  registry   │   │  members/*       │  │  teams/      │  │  panel       │
+│  store      │   │  group.js        │  │  work.sqlite │  │  face()      │
+└─────────────┘   └──────────────────┘  └──────────────┘  └──────────────┘
+       ▲                  ▲                     ▲                 ▲
+   ┌───┴──────────────────┴─────────────────────┴─────────────────┴───┐
+   │ 工具面 tools/  lead.js（5 个）  member.js（3 个）                   │
+   │ HTTP 面 web-routes.js（11 个 op）                                  │
+   └───────────────────────────────────────────────────────────────────┘
+```
+
+### A.2 模块职责与依赖方向
+
+**依赖只能向下**：`client → web-routes → snapshot → state → 文件系统`，
+`tools → scheduler/tasks/delivery`，`bot → state`。
+
+| 模块 | 现状行数 | 职责 | 本期改动 |
+|---|---|---|---|
+| `index.js` | 1352 | 装配 `rt`、挂钩子、串模块 | 加 identity section |
+| `lib/bot/` | **新增** | Bot 实体、身份、地址、反查 | 全部新增 |
+| `lib/scheduler.js` | 1001 | 选任务、派单、停驻 | 并发闸门、parked key |
+| `lib/tasks.js` | 512 | 状态机、依赖、环检测（**纯函数**） | 基本不动 |
+| `lib/delivery.js` | 393 | followup/steer 投递 | 结算投到前台 |
+| `lib/state/team.js` | 589 | 名册读写与校验 | agents 降级 |
+| `lib/web-routes.js` | 1714 | HTTP 面 11 个 op | 加 bot CRUD |
+| `lib/snapshot.js` | 806 | 面板快照（服务端组装） | 加 bots/health |
+| `lib/client/*` | ~2200 | 界面 | 整体重做 |
+
+### A.3 数据流：一条消息的三条出路
+
+```
+用户消息
+   │
+   ├─▶ 1. 身份解析   registry.whoOwns(sessionId)   → 我是哪个 Bot
+   │       └─▶ identityFor() → systemPrompt.section → 模型看到身份
+   │
+   ├─▶ 2. 路由派发   routeMessage(text, current, mentions)
+   │       └─▶ @ 谁给谁 / 当前 / 默认
+   │
+   └─▶ 3. 调度执行   kick(botId) → claimTicket → 新建会话 → followup
+```
+
+### A.4 关键参考代码路径
+
+**本仓库（要改的）**
+
+| 内容 | 路径 | 说明 |
+|---|---|---|
+| 身份注入参考 | `lib/session/assemble-hook.js` | 上一轮的钩子，本期改写成 identity section |
+| 派单闸门 | `lib/scheduler.js:308-360` | `claimTicket` 第 ④ 步要换 |
+| 停驻记号 | `lib/scheduler.js:180-195` | `parkedKey` 加 taskId |
+| 会话索引 | `index.js:748-764` | `locate` 换 registry |
+| 写入口 | `index.js` 的 `writeTeam` / `mutateTeam` | 已加索引失效 |
+| 工具注册 | `lib/tools/index.js:200-300` | `installToolsFor` |
+| 能力目录 | `lib/members/capabilities.js:49-80` | 扩到 13 项 |
+
+**外部参考（只读，不复制代码）**
+
+| 内容 | 路径 | 学什么 |
+|---|---|---|
+| 身份每轮现算 | `ds-bot/src/host/prompt.js:64-104` | section + `text: ctx => identityFor(ctx.agent.id)` |
+| 任务=会话 | `ds-bot/src/host/bot-tasks.js:1-7` | `never swapped into bot.sessionId` |
+| 逻辑地址 | `ds-bot/src/host/threads.js:160-218` | `foreground:`/`task:` + 硬不变量 |
+| 任务启动 | `ds-bot/src/host/bot-tasks.js:1124-1140` | 只禁止嵌套，不限并发 |
+| 会话创建 | `ds-bot/src/host/parts.js:4914-5040` | `(bot.tasks ??= []).push(stored)` |
+| 结算回报 | `ds-bot/src/host/bot-tasks.js:940-983` | `reportAddress = { foreground: true }` |
+| 任务类型 | `dsh-agent-teams/lib/types.js:11-22` | 六类任务 + 评审裁决 |
+| 质量门 | `dsh-agent-teams/lib/quality-gates.js:1-45` | 评审轮次上限、修复次数 |
+| 产物字节身份 | `dsh-agent-teams/lib/artifacts.js:1-30` | 评审记录它看的是哪个版本 |
+| 信箱过期 | `dsh-agent-teams/lib/mailbox.js:7-20` | `isCurrentMail` 丢弃过期回执 |
+| 进度摘要 | `dsh-agent-teams/lib/client/activity-model.js:104-145` | 一条横幅说清"在忙什么" |
+| 并行网格 | `dsh-agent-teams/lib/client/activity-model.js:129-134` | 无依赖时切网格布局 |
+
+---
+
+## 附录 B · 核心业务流程图
+
+### B.1 你不 @ 时，一句话怎么走
+
+```
+用户说 "把这些串起来"
+        │
+        ▼
+┌───────────────────┐
+│ 这条会话属于谁？    │  registry.whoOwns(sessionId)
+└────────┬──────────┘
+   ┌─────┴──────┬──────────────┐
+   ▼            ▼              ▼
+ 前台任务      任务会话        不认识
+   │            │              │
+   │            │       routeMessage：有当前→它
+   │            │       否则→默认 Bot
+   ▼            ▼              │
+┌──────────────────────────────┴─────┐
+│ identityOfSession() 每轮现算        │
+│  - Bot 名 / 角色 / persona          │
+│  - 当前任务（若是 task 会话）        │
+│  - **其它在忙的任务摘要**            │
+└────────────────┬───────────────────┘
+                 ▼
+        模型看到身份，决定怎么做
+```
+
+### B.2 派一条活（并发闸门）
+
+```
+Lead 调 team_delegate(to="Bob", goal="…")
+        │
+        ▼
+┌────────────────────────────────────┐
+│ mutateTeam 单写者锁                 │
+│ ① 团队 halted?          → 拒绝      │
+│ ② Bob 不存在/removed?   → 拒绝      │
+│ ③ 会绕环? (wouldCycle)  → 拒绝      │
+│ ④ 有孤儿 claimed 且本进程没见过?    │
+│      → 冷恢复它，返回                │
+│ ⑤ activeTasksOf(Bob) >= 上限?       │
+│      → **排队，不建会话**            │
+│ ⑥ 否则：                            │
+│      - 新建会话（不复用！I-1）       │
+│      - task.sessionId = 新会话       │
+│      - status=claimed, attempt+1    │
+│      - 新 attemptId                 │
+└───────────────┬────────────────────┘
+                ▼
+        投递 followup（锁外）
+      ┌─────────┴─────────┐
+      ▼                   ▼
+    成功                失败
+ acknowledged        回滚：→pending
+                      attempt-1
+                      会话保留待复用
+```
+
+### B.3 任务跑完，结果回到你
+
+```
+Bob 在任务会话里调 team_update(status="completed")
+        │
+        ▼
+┌──────────────────────────────────┐
+│ 1. attemptId 是当前代？  → 否则 stale│
+│ 2. 状态机允许？          → 否则拒绝  │
+│ 3. task.status = completed        │
+│ 4. 释放并发名额                    │
+└───────────────┬──────────────────┘
+                ▼
+┌──────────────────────────────────┐
+│ 结算投递到 **Bot 的前台会话**       │
+│ bot.foregroundSessionId           │
+│ （按 Bot 找，不按旧 sessionId）     │
+└───────────────┬──────────────────┘
+                ▼
+   你的主对话出现一条
+   "k_b1「拆出 token 校验」完成了：…"
+   —— 不用翻任务会话
+```
+
+### B.4 会话搬家
+
+```
+任务会话 session-A 满了 → compaction → session-B
+        │
+        ▼
+task.segments.push({ sessionId:'session-A', endedAt: now })
+task.sessionId = 'session-B'
+        │
+        ▼
+registry 重建：
+  taskOwners[session-B] = { taskId, botId }
+  pastOwners[session-A] = { taskId, botId }
+
+往 session-A 发消息 → 活跃时答 task:k_b1
+任务结算后 → 两条都答 undefined（I-3）
+```
+
+### B.5 并发满时的排队与解释
+
+```
+用户：再看看文档
+        │
+        ▼
+Bob 已 4/4
+        │
+        ▼
+新建 task k_b5, status=pending
+**不建会话**（省资源）
+快照 queuedTasks +1
+        │
+        ▼
+面板立刻显示：
+  侧栏  Bob  4/4 在跑 · 排队 1
+  头卡  ▓▓▓▓ 4/4 在跑 [排队 1]
+  任务  k_b5  尚未分配会话（排队）
+        ← 这就是"为什么没动"的答案
+
+某条结算 → 名额释放 → kick → k_b5 被派，建会话
+```
+
+---
+
+## 附录 C · 反思：原型与设计还缺什么
+
+> 对照两个参考插件逐项比对后，下面六项是**真实缺口**（不是"锦上添花"）。
+> 每项标注：缺了会怎样、参考哪份代码、本期做不做。
+
+### C.1 任务没有「类型」，因此没有质量门（**最重要**）
+
+**现状**：我们的 `task.kind` 只有 `chat | task` 两种，纯粹是"这条会话干嘛用的"。
+**参考**：`dsh-agent-teams/lib/types.js:11-19`
+
+```js
+const TASK_KINDS = ['requirements', 'implementation', 'verification',
+                    'review', 'repair', 'integration']
+```
+
+以及 `quality-gates.js:13-20`：
+
+```js
+const DEFAULT_REVIEW_POLICY = {
+  requirementsMinRounds: 1, requirementsMaxRounds: 4,
+  codeMaxRounds: 3, maxRepairAttempts: 2,
+}
+const WRITE_KINDS = ['implementation', 'repair']       // 只有这两类能写文件
+```
+
+**缺了会怎样**：Bot 之间派活只能靠自述"我做完了"。没有一个可核查的"评审 → 修复 → 复审"回路，
+`completed` 只是**它说自己完了**，不是**真的过了**。
+
+**本期处置**：**只加 `workKind` 字段，不实现门禁逻辑**。
+
+```js
+// task 上加一个字段（可选，缺省 'work'）
+workKind: 'work' | 'requirements' | 'implementation' | 'verification'
+        | 'review' | 'repair' | 'integration'
+```
+
+理由：字段现在加进去，将来做门禁不用迁数据；而门禁本身是一期独立工作（涉及评审裁决、
+findings、轮次上限），塞进 MVP 会让本期失焦。
+
+### C.2 派活回执可能是"过期"的（**会咬人**）
+
+**现状**：我们投递用 `followup`，但没有"这条回执现在还成立吗"的判断。
+**参考**：`dsh-agent-teams/lib/mailbox.js:7-20` 的 `isCurrentMail`：
+
+```js
+export function isCurrentMail(team, message) {
+  if (message.discardedAt !== undefined) return false
+  if (message.sourceAttemptId !== undefined && !team.tasks.some(task =>
+      task.id === message.sourceTaskId && task.attemptId === message.sourceAttemptId))
+    return false                                   // ← 这次尝试已经换了代
+  if (message.attemptId === undefined) return true
+  return team.tasks.some(task => task.id === message.taskId
+    && task.attemptId === message.attemptId
+    && task.status !== 'completed' && task.status !== 'failed')
+}
+```
+
+**缺了会怎样**：任务已经结算、甚至已经改派给别人了，队列里还躺着一封"给你的活"。
+Bot 被叫醒后发现这活不是自己的，要么白跑一轮，要么**重复做了别人的活**。
+并发越多，这个窗口越大。
+
+**本期处置**：**要做，放进 MVP-2**。投递前（或 Bot 取信时）判一次"这封还成立吗"。
+
+```js
+// lib/bot/mail.js —— 极简版
+export function isCurrentDelivery(task, { attemptId }) {
+  if (task === undefined) return false
+  if (task.attemptId !== attemptId) return false   // 换过代
+  return task.status === 'claimed' || task.status === 'in_progress'
+}
+```
+
+### C.3 UI 没有「一眼看全」的进度摘要
+
+**现状**：原型的 Bot 头卡显示 `2/4 在跑`，但没说清**在跑什么**。
+**参考**：`dsh-agent-teams/lib/client/activity-model.js:114-127`：
+
+```js
+export function teamProgressSummary(team, separator) {
+  const workingMembers = team.members.filter(m => m.activity === 'working')
+  const runningTasks = team.tasks.filter(t => t.status === 'claimed' || t.status === 'in_progress')
+  const labels = runningTasks.map(t => t.subject).filter(Boolean)
+  if (workingMembers.length > 0 || labels.length > 0)
+    return { working: Math.max(workingMembers.length, labels.length),
+             detail: labels.slice(0, 2).join(separator) }
+  ...
+}
+```
+
+**缺了会怎样**：侧栏 4 个 Bot 都写着 `2/4 在跑`，你不知道它们在忙什么，只能一个个点进去。
+
+**本期处置**：**要做，放进 MVP-5**。侧栏每行加一句"在跑 2 条：拆 token、补测试"（最多 2 条 + 省略号）。
+
+### C.4 无依赖的任务不该画成 DAG
+
+**现状**：原型"任务"视图一律按依赖深度分列。
+**参考**：`activity-model.js:129-134`：
+
+```js
+export function usesParallelTaskGrid(tasks) {
+  const taskIds = new Set(tasks.map(t => t.id))
+  return tasks.every(t => t.dependencies.every(d => !taskIds.has(d)))
+}
+```
+
+**缺了会怎样**：一个 Bot 同时跑 5 条互不依赖的任务时，DAG 全堆在第 0 列，长得很怪，
+而且看不出"它们是并行的"。
+
+**本期处置**：**要做，放进 MVP-5**。无依赖 → 铺满宽度的网格（每格标并发读数）。
+
+### C.5 没有「这段产物属于哪次评审」的身份
+
+**参考**：`dsh-agent-teams/lib/artifacts.js:1-18`：
+
+> *"a quality verdict must record which revision it judged (issue #161), so delivery
+> can refuse to advertise bytes no review ever saw"*
+
+**缺了会怎样**：现在还不咬人（我们没有评审）。但一旦做 C.1 的门禁，**必须有**——
+否则"评审通过"到底是通过了哪个版本说不清。
+
+**本期处置**：**不做**。在 C.1 的门禁那一期一起做。
+
+### C.6 Bot 之间的信箱没有过期机制
+
+**现状**：`team_ask` 产生的子任务，回执进 Lead 的会话。
+**参考**：同上 `mailbox.js`，以及 `mailboxContent()` 里给回执带上
+`[Source task X, attempt_id Y, status=Z]` 的溯源头。
+
+**缺了会怎样**：多 Bot 并发时，回执穿错人的概率上升。
+
+**本期处置**：**部分做**——C.2 的 `isCurrentDelivery` 已经覆盖大部分；溯源头在 MVP-2 一起加。
+
+---
+
+### 反思结论：本期做什么
+
+| 项 | 处置 | 落在 |
+|---|---|---|
+| C.1 任务类型 | **只加字段**，不实现门禁 | MVP-1（数据模型） |
+| C.2 回执过期 | **做** | MVP-2 |
+| C.3 进度摘要 | **做** | MVP-5 |
+| C.4 并行网格 | **做** | MVP-5 |
+| C.5 产物身份 | 不做（等门禁那一期） | — |
+| C.6 信箱溯源 | **部分做**（溯源头） | MVP-2 |
+
+**为什么 C.1 只加字段**：门禁（评审裁决 + findings + 轮次上限）是另一个完整子系统，
+`dsh-agent-teams` 用 1832 行实现它。塞进"Bot 一等公民"这一期，会让本期既做不完也验不了。

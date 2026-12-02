@@ -25,6 +25,25 @@
 **数字人为什么不算在 MVP 内**：它不影响数据模型，只换 `face()` 的实现。
 本期把 `face()` 做成唯一入口、尺寸做成令牌，就已经把路铺好了（设计 §5B）。
 
+### 对照两个参考插件后的增补（设计附录 C）
+
+| 发现 | 处置 | 期 |
+|---|---|---|
+| 任务没有类型 → 没有质量门 | **只加 `workKind` 字段**，门禁留给独立一期 | MVP-2 |
+| 派活回执可能已过期（会重复做别人的活） | **做**：`isCurrentDelivery` + 溯源头 | MVP-2 |
+| 侧栏只说"N/M"不说在忙什么 | **做**：进度摘要 | MVP-5 |
+| 无依赖任务画成 DAG 很丑 | **做**：并行网格 | MVP-5 |
+| 产物没有版本身份 | 不做（等门禁那一期） | — |
+
+**没有采纳的**（并说明理由）：
+
+| 参考实现 | 为什么不采纳 |
+|---|---|
+| `quality-gates.js`（1832 行：审查裁决 / findings / 修复轮次） | 是独立子系统，塞进来本期做不完也验不了 |
+| `artifacts.js`（文件字节哈希） | 只服务于质量门，本期没有评审就没有意义 |
+| `StagingPlanEditor`（暂存计划编辑器） | 我们的 Lead 直接在会话里派活，不需要暂存区 |
+| `lineage.js`（迁移血缘） | 我们的 Bot 不 fork，没有血缘链 |
+
 ---
 
 ## MVP-1：Bot 实体与身份
@@ -146,9 +165,46 @@ ctx.effect(() => {
 
 ## MVP-2：任务 = 会话
 
+### T2.0 回执不过期（半小时）
+
+**来源**：反思 C.2 —— `dsh-agent-teams/lib/mailbox.js:7-20` 的 `isCurrentMail`。
+
+**新建** `lib/bot/mail.js`：
+
+```js
+export function isCurrentDelivery(task, { attemptId }) {
+  if (task === undefined) return false
+  if (task.attemptId !== attemptId) return false          // 换过代
+  return task.status === 'claimed' || task.status === 'in_progress'
+}
+```
+
+投递内容带上溯源头（与 DS-BOT 的 `[Source task X, attempt_id Y]` 同义）：
+
+```
+[任务 k_b1，第 1 代 att_91c]
+拆出 token 校验模块：……
+```
+
+**为什么放在 MVP-2 而不是更晚**：并发一开，这个窗口立刻出现。
+已结算 / 已换代的任务还躺在队列里，Bot 被叫醒会**重复做别人的活**。
+
+**验收**：`test/bot-mail.test.mjs`
+- 同代 + `in_progress` → 成立
+- 换代 → 不成立
+- 已 `completed` → 不成立（**这条是核心**）
+- 任务不存在 → 不成立
+
 ### T2.1 任务存储（1 小时）
 
 **新建** `lib/bot/tasks.js`：任务文件读写 + `activeTasksOf(botId)`（复数）
+
+数据里带 `workKind`（反思 C.1，本期只存不判）：
+
+```js
+workKind: 'work'   // 'work' | 'requirements' | 'implementation' | 'verification'
+                   //         | 'review' | 'repair' | 'integration'
+```
 
 **验收**：`test/bot-tasks.test.mjs` —— 一 Bot 三条任务，`activeTasksOf` 返回 2（1 条已结算）。
 
@@ -302,6 +358,43 @@ Bot 头卡（形象 / 角色 / 并发条）+ 它的全部任务。
 输入 `@` 列出 Bot，带并发读数；底部固定"不 @ 时默认 Bot 回话"。
 
 **验收**：输入 `@B` → 列表只剩 Bob；点选后输入框变成 `@Bob `。
+
+### T5.5 侧栏进度摘要（1 小时）
+
+**来源**：反思 C.3 —— `activity-model.js:114-127` 的 `teamProgressSummary`。
+
+侧栏每个 Bot 行不能只写 `2/4 在跑`，还要说**在跑什么**：
+
+```
+Bob   2/4 在跑
+      拆 token 校验、补测试
+```
+
+最多 2 条，多了用 `…`。空着的时候不显示第二行（避免布局跳动）。
+
+**为什么值得做**：4 个 Bot 都写 `2/4`，你不知道该点谁。
+
+**验收**：`test/client-panel.test.mjs`
+- 2 条在跑 → 显示两条标题，用 `、` 连接
+- 3 条在跑 → 只显示前两条 + `…`
+- 0 条在跑 → 不出现第二行
+
+### T5.6 无依赖时用并行网格（1 小时）
+
+**来源**：反思 C.4 —— `activity-model.js:129-134` 的 `usesParallelTaskGrid`。
+
+```js
+export function usesParallelTaskGrid(tasks) {
+  const ids = new Set(tasks.map(t => t.id))
+  return tasks.every(t => t.dependencies.every(d => !ids.has(d)))
+}
+```
+
+全部无依赖 → 铺满宽度的网格（每格显示 Bot 名 + 并发读数）；有依赖 → 保持列式 DAG。
+
+**为什么**：一个 Bot 同时跑 5 条互不依赖的任务，全堆在第 0 列既丑又看不出"并行"。
+
+**验收**：`test/client-tasks.test.mjs` —— 5 条无依赖 → 网格类名；1 条有依赖 → DAG 类名。
 
 ---
 
