@@ -1583,8 +1583,15 @@ export function Component() {
     /** 表格里那一行的「导出」：只勾它一个，**立刻**按当前设置把它交给 Host。 */
     exportOne: (talker) => {
       if (typeof talker !== 'string' || !talker) return
+      // ⚠️ 2026-12-02 修：这里原来直接 `submit([talker])`，**跳过了格式选择弹窗**。
+      //
+      // 而 `confirmOpen` 这个状态**从来没有地方设成 true**——
+      // 于是"点导出"既不弹窗、也（在 `active` 没就绪时）什么都不发生。
+      //
+      // 正确的是：勾上这一行 → 打开确认弹窗（时间范围 / 保存路径 / 格式 / 媒体勾选都在里面）
+      // → 用户在弹窗里点「开始导出」才真的提交（`confirm` 走 `submit(picked)`）。
       setPicked([talker])
-      void submit([talker])
+      setPage((previous) => ({ ...settle(previous, INITIAL_PAGE), confirmOpen: true, rejected: null }))
     },
     filter: (value) => setPage((previous) => ({ ...settle(previous, INITIAL_PAGE), filter: String(value ?? '') })),
     /**
