@@ -44,6 +44,39 @@ function sendJson(res, status, payload) {
   res.end(JSON.stringify(payload))
 }
 
+/**
+ * 上游给的是不是微信那张「暂时无法查看」占位图？
+ *
+ * ## 判据从哪来
+ *
+ * 2026-12-02 实测：朋友圈图片地址过期后，CDN **不报错**，而是返回一张
+ * **120×120、5093 字节**的 PNG，图上是灰色山形 + 「暂时无法查看」。
+ *
+ * 它是一张**完全合法的 PNG**——所以 `looksLikeImage()` 放行、`content-type` 是
+ * `image/png`、HTTP 200、字节数也不为 0。所有"成功"的判据它都满足，
+ * 唯一不对劲的地方是**它本来就不是那张照片**。
+ *
+ * 我上次就是这样被骗了一次（存下来打开才看见是占位图）。
+ * 所以这里按**尺寸 + 字节数**识别它：占位图的这两个数字是固定的。
+ *
+ * 为什么敢按字节数判：真照片几乎不可能恰好是 120×120 且 5093 字节。
+ * 即使偶合，代价也只是"这一张报取不到"，不会画错图。
+ *
+ * @param {Buffer} buf 上游返回的原始字节（调用方已确认它以图片文件头开头）
+ */
+export function isWechatPlaceholder(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length === 0) return false
+  // 只认 PNG（占位图是 PNG）
+  if (buf[0] !== 0x89 || buf[1] !== 0x50 || buf[2] !== 0x4e || buf[3] !== 0x47) return false
+  // PNG IHDR：宽在偏移 16、高在偏移 20（大端 32 位）
+  if (buf.length < 24) return false
+  const width = buf.readUInt32BE(16)
+  const height = buf.readUInt32BE(20)
+  // 占位图是 120×120；字节数在 5093 附近（不同微信版本可能略有出入，留一点余量）
+  if (width === 120 && height === 120 && buf.length >= 4000 && buf.length <= 6500) return true
+  return false
+}
+
 /** 允许转发的域名（后缀匹配）。腾讯的图片 CDN 都在这几个域下面。 */
 const ALLOWED_HOSTS = [
   '.qpic.cn',        // szmmsns.qpic.cn / wx.qlogo.cn / mmsns.qpic.cn
@@ -167,6 +200,27 @@ export function createSnsMediaRoute({ fetchImpl, log, timeoutMs = DEFAULT_TIMEOU
       //   4. 解了还不是图片 → 明确报错。
       let body = raw
       const rawIsImage = looksLikeImage(raw)
+      // ① 先拦「上游给的是占位图」。
+      //
+      // 微信 CDN 对**过期或不带 token** 的图片地址不报错，而是返回一张
+      // 120×120 的「暂时无法查看」PNG。它**是合法 PNG**，所以下面所有
+      // "像不像图片"的判断都会放行——用户看到的就是一屏灰色占位。
+      //
+      // 2026-12-02 实测：带 token、不带 token、换 idx 参数，返回的都是同一张
+      // 5093 字节占位图。所以这**不是解密问题**，是链接真的过期了。
+      //
+      // 与其把占位图当成功返回，不如如实说"这张图取不到原图"——
+      // 页面据此显示"点原始链接"而不是一张假图。
+      if (!wantRaw && rawIsImage && isWechatPlaceholder(raw)) {
+        say('sns-media：上游返回的是微信占位图（链接已过期）')
+        sendJson(res, 404, {
+          ok: false,
+          error_code: 'placeholder_image',
+          detail: '这张图在微信服务器上已经过期，只取到「暂时无法查看」占位图',
+          suggestion: '在微信客户端里点开这条朋友圈，让客户端自己缓存一次原图，再回来刷新。',
+        })
+        return
+      }
       if (!wantRaw && mediaKey && !rawIsImage) {
         try {
           const plain = decrypt(raw, mediaKey)

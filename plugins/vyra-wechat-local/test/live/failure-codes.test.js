@@ -52,6 +52,10 @@ const PRODUCED = {
     // 解密相关的两个是第二轮加的：朋友圈的字节是 ISAAC64 加密的，
     // 「解不开」与「取不到」是两件不同的事，用户该看到的下一步也不同。
     'decrypt_failed', 'decrypt_required',
+    // 朋友圈图片**上游只给回微信那张「暂时无法查看」占位图**（链接过期，2026-12-02）。
+    // 它是一张合法 PNG，所有「成功」判据都满足，所以必须单独一个码——
+    // 页面才能说「这张图取不到原图」，而不是画一块灰。
+    'placeholder_image',
     'voice_unavailable', 'asr_unavailable'],
   导出: ['export_write_failed', 'export_format', 'export_empty', 'export_failed'],
   备份: ['backup_corrupt', 'backup_account_mismatch', 'backup_version', 'backup_path_escape', 'backup_task_missing', 'backup_write_failed'],

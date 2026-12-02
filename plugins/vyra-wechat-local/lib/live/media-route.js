@@ -45,6 +45,14 @@ export const STATUS_BY_CODE = {
   image_missing: 404,
   video_missing: 404,
   target_not_found: 404,
+  /**
+   * 朋友圈图片**上游只给回微信那张「暂时无法查看」占位图**（链接已过期）。
+   *
+   * 2026-12-02 实测：带 token、不带 token、换 idx 参数，返回的都是同一张
+   * 120×120 / 5093 字节 PNG。它是一张合法图片，所以状态码看着像成功——
+   * 这条错误码就是用来把"成功"和"真的取到了照片"区分开。
+   */
+  placeholder_image: 404,
   not_running: 503,
   stopped: 503,
   exited: 503,

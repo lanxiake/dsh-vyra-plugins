@@ -1,4 +1,4 @@
-﻿/* 寰俊 Live 闈㈡澘鐨勬牱寮忋€? *
+/* 寰俊 Live 闈㈡澘鐨勬牱寮忋€? *
  * 姣忎釜绫诲悕閮戒互 `wl-` 寮€澶达細鎻掍欢鏍峰紡娉ㄥ叆鍒板涓诲悓涓€涓?document 閲岋紝鐭被鍚嶄細鎾炶溅銆? *
  * ## 涓ゅ眰浠ょ墝
  *
@@ -13926,4 +13926,111 @@ video.wl-viewer-media {
   .wl-button:hover:not(:disabled) {
     transform: none;
   }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * 聊天分析图表配色 —— 照 WeFlow 源码（app/src/pages/AnalyticsPage.tsx）
+ *
+ * ## 之前为什么「差别这么大」
+ *
+ * 我一直用主题的品牌色当图表主色（偏蓝）。WeFlow 用的是**微信绿**：
+ *
+ *     16a37f    主色（品牌、柱状图、折线、环形图主段）
+ *     07c160    发送（微信绿）
+ *     1989fa    接收（微信蓝）
+ *     ef4444    危险 / 尖峰（单日比例 ≥ 200%）
+ *     f59e0b    警告 / 高位（单日比例 ≥ 150%）
+ *     3b82f6    信息
+ *     e5e5e5    分隔线
+ *     333 / 666 / 999   三级文字
+ *
+ * 两个页面看起来不像同一种东西，**主色不同是第一位的**。
+ *
+ * ## 还是零字面色值
+ *
+ * 那些十六进制不能写进 CSS（深色主题下会崩）。这里用 color-mix 从**主题令牌**合成，
+ * 色相都落在微信绿 / 蓝那一片：
+ *
+ *     微信绿 ≈ 成功色与品牌色对半混（青绿档）
+ *     微信蓝 ≈ 品牌色本身（主题品牌色本就偏蓝）
+ *
+ * 合成结果与源码色值接近但不逐位相同——**浅色主题下观感一致**，深色主题自动适配。
+ * 这是本仓库与 WeFlow 的既定差异（WeFlow 是单主题 Electron 应用，我们跟随 DSH 主题）。
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+.wl-root {
+  /* 图表主色：微信绿。成功色与品牌色对半混，得到青绿那一档。 */
+  --wl-chart-primary: color-mix(in srgb, var(--dsw-alias-state-success-primary) 55%, var(--dsw-alias-brand-primary));
+  /* 主色 10% 淡底（WeFlow 的 primary-light）。 */
+  --wl-chart-primary-light: color-mix(in srgb, var(--wl-chart-primary) 10%, transparent);
+  /* 发送 / 接收：两个语义色，与微信客户端一致。 */
+  --wl-chart-sent: var(--wl-chart-primary);
+  --wl-chart-received: var(--dsw-alias-brand-primary);
+  /* 数值分档：常规 → 高位 → 尖峰（WeFlow 的 normal / high / spike）。 */
+  --wl-chart-normal: var(--wl-chart-primary);
+  --wl-chart-high: var(--dsw-alias-state-warn-primary);
+  --wl-chart-spike: var(--dsw-alias-state-error-primary);
+  /* 坐标轴与网格：极淡的分隔线。 */
+  --wl-chart-axis: color-mix(in srgb, var(--dsw-alias-label-primary) 12%, transparent);
+  --wl-chart-grid: color-mix(in srgb, var(--dsw-alias-label-primary) 8%, transparent);
+}
+
+/* ── 折线图的面积：主色 10%（WeFlow 的 areaStyle: primaryLight）────── */
+.wl-analytics-block .wl-chart-area {
+  fill: var(--wl-chart-primary-light);
+  opacity: 1;
+}
+
+/* ── 折线：主色实线、2px（WeFlow 的 lineStyle: { width: 2 }）───────── */
+.wl-analytics-block .wl-chart-line-path {
+  stroke: var(--wl-chart-primary);
+  stroke-width: 2;
+}
+
+/* ── 柱子：主色、顶上 4px 圆角（WeFlow 的 borderRadius: [4,4,0,0]）─── */
+.wl-analytics-block .wl-chart-bar-rect {
+  fill: var(--wl-chart-primary);
+  opacity: 1;
+}
+
+/* ── 坐标轴文字：中间档文字色（WeFlow 的 mutedText）────────────────── */
+.wl-chart-axis {
+  color: color-mix(in srgb, var(--dsw-alias-label-secondary) 85%, transparent);
+  font-size: 12px;
+}
+
+/* ── 环形图中心的数字：主字色、700（WeFlow 的数字用 700）───────────── */
+.wl-chart-donut .wl-chart-donut-value {
+  fill: var(--dsw-alias-label-primary);
+  font-weight: 700;
+}
+
+/* ── 图例：名称用次要色、数值用主字色 ──────────────────────────────── */
+.wl-chart-legend-name {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+}
+
+.wl-chart-legend-value {
+  color: var(--dsw-alias-label-primary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── 发送 / 接收：用语义色标出来（WeFlow 用「微信绿」标发送、「微信蓝」标接收）── */
+.wl-analytics-ratio-mine {
+  background: var(--wl-chart-sent);
+}
+
+.wl-analytics-ratio-theirs {
+  background: var(--wl-chart-received);
+}
+
+/* ── 排行条：统一用图表主色 ──────────────────────────────────────────
+ *
+ * 我上一版给排行每一行换一个色相（「名次即颜色」），那是我自己的发明。
+ * WeFlow 的柱状图只用一种主色——颜色在这里表示「同一类数据的不同大小」，
+ * 换成六色反而让人以为每一行是不同类别。 */
+.wl-analytics-rank-fill {
+  background: var(--wl-chart-primary);
 }

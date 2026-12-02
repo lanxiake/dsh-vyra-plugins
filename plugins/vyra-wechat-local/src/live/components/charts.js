@@ -28,24 +28,24 @@ const DONUT_SIZE = 160
 /**
  * 图表系列的颜色轮转。
  *
- * ## 2026-12-02 修正
+ * ## 照 WeFlow 源码（2026-12-02）
  *
- * 原来后两档写的是 `--dsw-alias-label-secondary` / `-tertiary`——那是**文字色**。
- * 拿它当填充色画出来的是一整块接近黑的实心区域：用户截图里"一周里哪几天话多"
- * 那条黑带、折线图那条黑线，就是这么来的。文字色在深色主题下还会变成浅灰，
- * 于是同一张图在不同主题下深浅颠倒。
+ * `wechat-assistant/app/src/pages/AnalyticsPage.tsx` 里的 `getChartTheme()` 给了
+ * 一套明确的色值：主色是**微信绿**，发送用微信绿、接收用微信蓝。
+ * 之前我用的是主题的品牌色（偏蓝），所以两边的图表看起来不像同一种东西。
  *
- * 现在六档全部来自 `--wl-accent-1..6`（品牌色 + 三个状态色派生，
- * 见 styles.css 开头的令牌区）。它们是**为图表与标签准备的**，
- * 在浅色与深色主题下都保持各自的可辨识度。
+ * 这里不写死那些十六进制（深色主题下会崩），改用 `--wl-chart-*` 令牌——
+ * 它们在 styles.css 里由主题令牌用 color-mix 合成，色相落在微信绿/蓝那一片。
+ *
+ * 顺序与 WeFlow 的使用顺序一致：主色 → 接收蓝 → 高位橙 → 尖峰红。
  */
 const SERIES_COLORS = [
-  'var(--wl-accent-1)',
-  'var(--wl-accent-2)',
-  'var(--wl-accent-3)',
-  'var(--wl-accent-4)',
-  'var(--wl-accent-5)',
-  'var(--wl-accent-6)',
+  'var(--wl-chart-primary)',      // 微信绿：主序列、柱、折线
+  'var(--wl-chart-received)',     // 蓝色：接收 / 第二序列
+  'var(--wl-chart-high)',         // 橙：高位
+  'var(--wl-chart-spike)',        // 红：尖峰
+  'var(--wl-chart-primary)',      // 第 5 项起循环回主色（WeFlow 的柱图只有一种色）
+  'var(--wl-chart-received)',
 ]
 
 /**
