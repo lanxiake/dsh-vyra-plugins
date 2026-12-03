@@ -522,7 +522,19 @@ export function createRoutes({ root, templates, now, log, bindHost } = {}) {
         bindHost,
       })
       if (!admitted.ok) {
-        return sendJson(res, 403, failure(CODES.forbidden, 'request refused by the workbench fence'))
+        // The refusal names the headers that produced it. A user sees only the
+        // message, and the shapes a desktop client can send are not guessable
+        // from outside (a custom scheme, an opaque origin, a fetch label); the
+        // header values are what tells them apart, and they leak nothing that
+        // the caller did not send.
+        const why = [
+          `origin=${JSON.stringify(req.headers.origin ?? null)}`,
+          `host=${JSON.stringify(req.headers.host ?? null)}`,
+          `sec-fetch-site=${JSON.stringify(req.headers['sec-fetch-site'] ?? null)}`,
+          `referer=${JSON.stringify(req.headers.referer ?? null)}`,
+        ].join(' ')
+        log?.(`fence refused ${method} ${path ?? req.url}: ${why}`)
+        return sendJson(res, 403, failure(CODES.forbidden, `request refused by the workbench fence (${why})`))
       }
 
       const matched = path === undefined ? undefined : route(method, path)
