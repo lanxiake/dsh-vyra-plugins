@@ -450,6 +450,15 @@ function messageOf(value) {
 const CHAT_TAIL = 60
 
 /**
+ * 快照里每个 Bot 最多带多少条任务。
+ *
+ * 名册本身不设上限（那是历史记录），但快照是 1 Hz 轮询的热路径：
+ * 一个跑久了的 Bot 能有几百条任务，全量传过去会把带宽与渲染一起拖垮。
+ * 面板一次只看最近 5 条（可翻页），200 足够翻 40 页。
+ */
+const TASKS_PER_BOT_CAP = 200
+
+/**
  * 事件账本尾部 → 群聊视图能直接渲染的行。
  *
  * 只留 `kind` / `by` / `text` / `at` / `task` / `from` / `to`：账本里还有一堆内部字段，
@@ -526,7 +535,15 @@ function botsOf(rt, members, tasks = []) {
       // 只给前端画任务行要用的字段：标题、状态、状态色、会话、依赖。
       // 不整个 `task` 丢过去 —— 那份东西带着 description/result/evidence，
       // 一个 Bot 十条任务就会让 1 Hz 的快照膨胀好几倍。
-      tasks: mine.map((task) => ({
+      //
+      // ★ 每个 Bot 最多带 `TASKS_PER_BOT_CAP` 条：名册本身不设上限（那是历史记录），
+      //   但快照是 1 Hz 轮询的热路径，一个跑了几个月的 Bot 能有几百条任务，
+      //   全量传过去会把带宽和渲染都拖垮。取**最近**的那些（按 createdAt 倒序）。
+      tasks: mine
+        .slice()
+        .sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0))
+        .slice(0, TASKS_PER_BOT_CAP)
+        .map((task) => ({
         id: task.id,
         subject: task.subject,
         status: task.status,
