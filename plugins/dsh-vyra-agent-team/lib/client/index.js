@@ -1190,7 +1190,16 @@ export function apply(ctx, options) {
       () => overviewCards(inputs.bots, { pageOf: cardPage, locale: language, h }),
       [inputs.bots, cardPage, language],
     )
-    // 候选跟着输入框真值走：打了 @Le 就只剩 Lead，打完 "@Lead " 就自然收起。
+    // 右侧对话当前对应的对象：群聊（null）或某个成员。
+  // 「群聊页」默认是群聊；在群聊页里点了某个成员就成了和他的单聊。
+  //
+  // ★ 必须在 `mention` **之前**声明：下面的 useMemo 会读它（判"是不是私聊"）。
+  //   放在后面会撞上 `const` 的暂时性死区 —— 真机踩过：整个面板 ReferenceError。
+  const chatTarget = ui.chatBotId ?? null
+  const chatBot = chatTarget === null
+    ? null
+    : (inputs.bots.find((bot) => bot?.id === chatTarget) ?? null)
+  // 候选跟着输入框真值走：打了 @Le 就只剩 Lead，打完 "@Lead " 就自然收起。
   // ★ @ 补全**只在群聊里**（用户 2026-12-03：私聊没有 @ 成员这回事 ——
   //   私聊本来就是一对一的，再点名没有意义）。
   const mention = options.useMemo(() => (chatTarget !== null
@@ -1198,12 +1207,6 @@ export function apply(ctx, options) {
     : mentionPopup({
       bots: inputs.bots, text: chatDraft, caret: chatCaret, locale: language, h, active: mentionIndex,
     })), [inputs.bots, language, chatDraft, chatCaret, mentionIndex, chatTarget])
-  // 右侧对话当前对应的对象：群聊（null）或某个成员。
-  // 「群聊页」默认是群聊；在群聊页里点了某个成员就成了和他的单聊。
-  const chatTarget = ui.chatBotId ?? null
-  const chatBot = chatTarget === null
-    ? null
-    : (inputs.bots.find((bot) => bot?.id === chatTarget) ?? null)
   const sideRows = options.useMemo(
     () => chatSidebar({ bots: inputs.bots, teamName: snapshot.snap?.team?.name, botId: chatTarget, locale: language, h }),
     [inputs.bots, snapshot.snap, chatTarget, language],
