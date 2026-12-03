@@ -2500,6 +2500,8 @@ window.__ModuleLoader__.load({
       wbUndoPending: '刚改过「{title}」',
       wbFailed: '工作台操作失败：{reason}',
       wbServiceMissing: '工作台服务未安装。现在只能看模板并一键装齐；自定义、切换与 Agent 代改需要「工作台服务」。',
+      wbServiceRefused: '工作台服务在运行，但拒绝了这次请求：{reason}。这通常是页面的来源与服务不匹配（例如桌面端用 dsh-app:// 打开）；把这条消息发给维护者即可。',
+      wbRefusedShort: '被工作台网关拒绝',
       wbServiceInstall: '装上',
       wbServiceInstalling: '正在安装…',
       wbServiceReady: '工作台服务已就绪',
@@ -2769,6 +2771,8 @@ window.__ModuleLoader__.load({
       wbUndoPending: 'Just changed "{title}"',
       wbFailed: 'Workbench action failed: {reason}',
       wbServiceMissing: 'The workbench service is not installed. For now you can browse templates and install one in a single step; customising, switching and Agent edits need it.',
+      wbServiceRefused: 'The workbench service is running but refused this request: {reason}. That usually means the page origin does not match the service (for example the desktop client page served at dsh-app://); report this message.',
+      wbRefusedShort: 'refused by the workbench fence',
       wbServiceInstall: 'Install it',
       wbServiceInstalling: 'Installing…',
       wbServiceReady: 'The workbench service is ready',
@@ -4358,6 +4362,7 @@ window.__ModuleLoader__.load({
               templates: served.templates,
               templatesBase: served.baseUrl,
               available: read.available,
+              refused: read.refused === undefined ? null : read.refused,
               state: read.available ? read : null,
               mine: workbenches.ok && Array.isArray(workbenches.value)
               // The list says what a workbench *is*; which one is current is a
@@ -6786,16 +6791,21 @@ window.__ModuleLoader__.load({
             className: 'vpm-btn small', disabled: reading,
             onClick: () => { void readAll() },
           }, t(reading ? 'wbLoading' : 'wbRefresh'))),
-        // The banner is keyed on `available`, the one bit `readState` answers:
-        // it appears exactly when the service did not answer, and disappears as
-        // soon as one read does.
-        available ? null : h('div', { key: 'missing', className: 'vpm-wb-banner', role: 'alert' },
+        // The banner is keyed on an available service, and it says which of the
+        // two reasons produced it: a service that is absent (offer the install)
+        // or one that refused this page (offer the reason, since installing
+        // again cannot fix a fence). Offering the install for a refusal is what
+        // trapped a user in a reinstall loop on 2026-12-03.
+        available || records?.refused ? null : h('div', { key: 'missing', className: 'vpm-wb-banner', role: 'alert' },
           h('span', { className: 'vpm-wb-banner-mark' }, h(BoxIcon, { size: 15 })),
           h('span', { className: 'vpm-wb-banner-text' }, t('wbServiceMissing')),
           h('button', {
             className: 'vpm-btn small primary', disabled: installingService,
             onClick: () => { void installService() },
           }, t(installingService ? 'wbServiceInstalling' : 'wbServiceInstall'))),
+        records?.refused && !available ? h('div', { key: 'refused', className: 'vpm-wb-banner', role: 'alert' },
+          h('span', { className: 'vpm-wb-banner-mark' }, h(BoxIcon, { size: 15 })),
+          h('span', { className: 'vpm-wb-banner-text' }, t('wbServiceRefused', { reason: records.refused }))) : null,
         reading && records === null ? h('div', { className: 'vpm-state' },
           h('span', { className: 'vpm-spin' }),
           h('p', { className: 'vpm-state-title' }, t('wbLoading'))) : null,
