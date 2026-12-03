@@ -73,6 +73,17 @@ export const BOT_FIRST_LOCALE_KEYS = Object.freeze([
   'bots.summary.running', 'bots.summary.queued', 'bots.summary.sep', 'bots.summary.ellipsis',
   'bots.view.home', 'bots.view.tasks', 'bots.view.chat', 'bots.view.settings',
   'bots.imBound', 'bots.imNone',
+  // 设置抽屉（原型 §4）
+  'bots.editor.titleNew', 'bots.editor.titleEdit', 'bots.editor.name', 'bots.editor.namePlaceholder',
+  'bots.editor.role', 'bots.editor.rolePlaceholder', 'bots.editor.persona', 'bots.editor.limit',
+  'bots.editor.face', 'bots.editor.faceHint', 'bots.editor.newHint', 'bots.editor.errName',
+  'bots.editor.errNameLong', 'bots.editor.errLimit', 'bots.editor.empty', 'bots.editor.cancel',
+  'bots.editor.create', 'bots.editor.save', 'bots.editor.saving', 'bots.editor.close',
+  'bots.face.initial', 'bots.face.image', 'bots.face.frames', 'bots.face.soon',
+  'bots.face.planTitle', 'bots.face.planBody', 'bots.face.gotIt',
+  // 侧栏视图区与页脚
+  'bots.views.title', 'bots.foot.default', 'bots.foot.rule', 'bots.foot.none',
+  'bots.chat.empty', 'bots.chat.placeholder',
   'bots.tasks.title', 'bots.tasks.empty', 'bots.task.session', 'bots.task.noSession', 'bots.task.blockedBy',
   'bots.home.note',
   'bots.limit.title', 'bots.limit.hint', 'bots.limit.bad', 'bots.limit.empty',
@@ -161,26 +172,36 @@ export function faceStateOf(bot) {
 }
 
 /**
- * 造一个元素描述（与 `React.createElement` 的返回同形：`{ type, props }`）。
+ * 造一个元素。
  *
- * 本文件**不 import React**（浏览器包里 React 只能由宿主 `require('react')` 给），
- * 所以 `face()` 自己拼这个最小形状；`index.js` 把它交给 `h(type, props, …children)`
- * 渲染时 React 认得 `props.children`。
+ * ## ⚠️ 必须用宿主给的真 `React.createElement`（真机事故，2026-12-03）
+ *
+ * 这里以前**手搓** `{ type, props }` 就当元素返回，注释写着"React 认得这个形状"。
+ * **React 不认。** 真元素带着 `$$typeof: Symbol.for('react.element')` 标记，手搓的普通对象
+ * 没有，React 会把它当成"非法子节点"并在渲染时抛：
+ *
+ *   Error #31: object with keys {type, props}
+ *   slot entry crashed in 'sidebar.panellist'
+ *
+ * 后果是整个侧栏条目崩溃 —— **左侧菜单里那一行直接消失**（不是空白，是整条不见）。
+ *
+ * 为什么单元测试全绿：测试里的 `h` 是替身（`{ type, props, children }`），形状与手搓的
+ * 一模一样，所以测试证明不了"React 真的能渲染它"。只有真机才能暴露。
+ *
+ * 所以现在**优先用调用方传进来的 `h`**（宿主注入的 `React.createElement`），
+ * 拿不到才退回旧形状（保住测试替身与无 React 环境的可用性）。
  *
  * @param {string} type
  * @param {Record<string, unknown>} props
  * @param {Array<unknown>} [children]
- * @returns {{ type: string, props: Record<string, unknown> }}
+ * @param {Function} [h] - 宿主的 `React.createElement`
+ * @returns {unknown} 真 React 元素（有 `h` 时）或 `{ type, props }` 形状
  */
 function el(type, props, children, h) {
   const rest = children === undefined ? [] : children.filter((child) => child !== null && child !== undefined)
-  // ★ 宿主给了 `h` 就必须用它产出**真 React 元素**。
-  //
-  //   手搓 `{ type, props }` 在 React 18 里会抛 Minified React error #31
-  //   （"object with keys {type, props}"），整个插槽当场崩掉 —— 真机踩过两次。
-  //   `h` 缺省时才退回旧形状（Node 侧单元测试与 SSR 没有 React）。
   if (typeof h === 'function') {
-    return h(type, props ?? {}, rest.length === 0 ? undefined : rest)
+    // `createElement(type, props, ...children)`：展开传，React 会自己处理数组 children 的 key。
+    return h(type, props, ...rest)
   }
   return { type, props: { ...props, children: rest.length === 1 ? rest[0] : rest } }
 }
@@ -195,9 +216,11 @@ function el(type, props, children, h) {
  *   换数字人时只改令牌。
  * @param {'idle'|'working'|'queued'|'error'|'speaking'} [state] - 缺省时按 {@link faceStateOf}
  *   从 `bot.tasks` 推。
- * @returns {{ type: string, props: Record<string, unknown> }} 与 `h()` 同形的元素。
+ * @param {Function} [h] - 宿主的 `React.createElement`。**真机必须传**，否则返回的是形状像
+ *   元素、但没有 `$$typeof` 标记的普通对象，React 渲染时会抛 Error #31 并让整条侧栏消失。
+ * @returns {unknown} 真 React 元素（传了 `h`）或 `{ type, props }` 形状（没传，仅供测试替身）
  */
-export function face(bot, size = 'sm', state) {
+export function face(bot, size = 'sm', state, h) {
   const entry = isObject(bot) ? bot : {}
   const tick = FACE_SIZES.includes(size) ? size : 'sm'
   const look = state === undefined || state === null || !FACE_STATES.includes(state) ? faceStateOf(entry) : state
@@ -215,7 +238,7 @@ export function face(bot, size = 'sm', state) {
   const children = []
 
   if (kind === 'image' && strOf(faceData.src) !== '') {
-    children.push(el('img', { className: 'at-face-media', src: faceData.src, alt: name, loading: 'lazy' }))
+    children.push(el('img', { className: 'at-face-media', src: faceData.src, alt: name, loading: 'lazy' }, undefined, h))
   } else if (kind === 'frames' && isObject(faceData.frames)) {
     // 2D 立绘 + 状态帧：帧地址作为**内联** `background-image` 直接铺在当前元素上（按状态挑帧），
     // 不经过 CSS 变量 —— 样式表里因此不出现插件自定义令牌的读取（宿主令牌白名单只认 `--dsw-*`）。
@@ -227,7 +250,7 @@ export function face(bot, size = 'sm', state) {
     if (src !== '') style.backgroundImage = `url(${JSON.stringify(src)})`
   } else {
     // `initial`（缺省）：画首字母。**唯一**允许从名字取首字母的地方。
-    children.push(el('span', { className: 'at-face-initial' }, [name.slice(0, 1).toUpperCase()]))
+    children.push(el('span', { className: 'at-face-initial' }, [name.slice(0, 1).toUpperCase()], h))
   }
 
   const props = {
@@ -238,7 +261,7 @@ export function face(bot, size = 'sm', state) {
     title: name,
   }
   if (kind === 'frames') props['data-state'] = look
-  return el('span', props, children)
+  return el('span', props, children, h)
 }
 
 /* ==========================================================================
@@ -342,7 +365,7 @@ export function botNavRow(bot, options = {}) {
     role: strOf(entry.role),
     isDefault: entry.isDefault === true,
     selected: id !== '' && id === (options.selectedId ?? null),
-    face: face(entry, 'sm'),
+    face: face(entry, 'sm', undefined, options.h),
     readout,
     // 侧栏显示的读数：`2/4 在跑`（与服务端 `activeTasks` / `maxConcurrentTasks` 同一口径）。
     readoutText: t('bots.readout', { n: readout.running, m: readout.limit }),
@@ -351,6 +374,14 @@ export function botNavRow(bot, options = {}) {
     queuedText: readout.queued > 0 ? t('bots.queued', { n: readout.queued }) : '',
     summary,
     imBound: entry.im !== null && isObject(entry.im),
+    /**
+     * 状态点（原型侧栏第二行开头那一个）：`working` / `queued` / `error` / `idle`。
+     *
+     * 原型里它是**唯一**区分"这个 Bot 到底在不在干活"的视觉线索 —— 只写 `0/4 在跑` 时，
+     * 空闲和在跑在灰底上一模一样。判据与 `face()` 的状态环同源（{@link faceStateOf}），
+     * 所以侧栏的点和头卡的形象环永远说同一件事。
+     */
+    state: readout.state,
   }
 }
 
@@ -365,14 +396,20 @@ export const VIEW_IDS = Object.freeze(['home', 'tasks', 'chat', 'settings'])
  */
 export function viewEntries(selected, options = {}) {
   const t = makeT(options.locale, options.tables)
-  const icons = Object.freeze({ home: '◱', tasks: '⛓', chat: '💬', settings: '⚙' })
-  return VIEW_IDS.map((id) => ({
-    kind: 'view',
-    id,
-    icon: icons[id],
-    label: t(`bots.view.${id}`),
-    selected: id === selected,
-  }))
+  // 图标由 `icons.js` 给（内联 SVG，不用 emoji —— 理由见那个模块的注释）。
+  // 调用方选了哪个图标族不改变这里的形状：仍然返回一个可渲染的节点。
+  const icons = VIEW_ICONS
+  return VIEW_IDS.map((id) => {
+    const draw = icons[id]
+    return {
+      kind: 'view',
+      id,
+      // 没有 `h`（纯函数测试）时给 `null`：渲染层据此跳过图标，而不是塞一个字符串。
+      icon: typeof options.h === 'function' && typeof draw === 'function' ? draw(options.h) : null,
+      label: t(`bots.view.${id}`),
+      selected: id === selected,
+    }
+  })
 }
 
 /**
@@ -424,7 +461,7 @@ const TASK_LABEL = Object.freeze({
 /** 状态 → 徽标色调（`at-badge--*` 的取值）。 */
 const TASK_TONE = Object.freeze({
   running: 'working',
-  claimed: 'claimed',
+  /* 与 TASK_LABEL 同序，insert-cancelable-states */  claimed: 'claimed',
   open: 'pending',
   blocked: 'blocked',
   completed: 'completed',
@@ -452,6 +489,14 @@ export function taskStateOf(task) {
 }
 
 /**
+ * 能"停止"的状态：**还在等、还在跑、被依赖卡住**这三种停下都有意义。
+ *
+ * 已完成 / 已失败 / 已取消的再停一次没有意义，服务端也会回 `not-cancellable`，
+ * 所以按钮只在这三种状态下出现（判据只在这里写一次，渲染层读结果）。
+ */
+export const CANCELABLE_STATES = Object.freeze(['running', 'claimed', 'open', 'blocked'])
+
+/**
  * 一条任务行（一个 Bot 多条）。
  *
  * **排队中的任务显示"尚未分配会话"**：排队**不建会话**（设计 §B.5），把它说出来能证明
@@ -471,6 +516,9 @@ export function botTaskRow(task, options = {}) {
   const sessionId = strOf(entry.sessionId) !== '' ? entry.sessionId : null
   const dependencies = listOf(entry.dependencies).filter((dep) => typeof dep === 'string')
   const waiting = key === 'open' || key === 'blocked'
+  // 只有"还在跑或还没跑完"的任务能停：已完成/已失败/已取消的状态再停一次没有意义，
+  // 服务端也会回 not-cancellable。这里给出**唯一**判据，渲染层只读这个布尔。
+  const cancellable = CANCELABLE_STATES.includes(key)
   return {
     kind: 'task',
     id: strOf(entry.id),
@@ -481,11 +529,20 @@ export function botTaskRow(task, options = {}) {
     classes: [`at-badge at-badge--${TASK_TONE[key] ?? 'unknown'}`],
     sessionId,
     // 会话一句话：有 id 就报 id；排队中的那条**必须**说"尚未分配会话"。
-    sessionText: sessionId !== null ? t('bots.task.session', { id: sessionId }) : t('bots.task.noSession'),
+    // 元信息那句话：chat 优先说清它是什么，其余按会话 / 排队说（原型 §taskRow 的 `why`）。
+    sessionText: strOf(entry.kind) === 'chat'
+      ? t('bots.task.chatReason')
+      : (sessionId !== null ? t('bots.task.session', { id: sessionId }) : t('bots.task.noSession')),
     hasSession: sessionId !== null,
     waiting,
     pendingSession: !waiting && sessionId === null,
     dependencies,
+    // ★ 来源：`chat` = 用户在群里说的一句话，不是派活。
+    //   原型 §taskRow 靠它显示「主对话」徽标与「主对话（不 @ 时进来）」。
+    isChat: strOf(entry.kind) === 'chat',
+    chatBadgeText: strOf(entry.kind) === 'chat' ? t('bots.task.chatBadge') : '',
+
+    cancellable,
     blockedByText: dependencies.length > 0 ? t('bots.task.blockedBy', { ids: dependencies.join('、') }) : '',
   }
 }
@@ -514,7 +571,7 @@ export function botHeader(bot, options = {}) {
     isDefault: entry.isDefault === true,
     defaultLabel: entry.isDefault === true ? t('bots.default') : '',
     persona: strOf(entry.persona),
-    face: face(entry, 'lg'),
+    face: face(entry, 'lg', undefined, options.h),
     readout,
     percent,
     readoutText: t('bots.readout', { n: readout.running, m: readout.limit }),
@@ -522,6 +579,9 @@ export function botHeader(bot, options = {}) {
     full: readout.full,
     meterClass: `at-meter${readout.full ? ' at-meter--full' : ''}`,
     imText: isObject(entry.im) ? t('bots.imBound', { channel: strOf(entry.im.channel) || '—' }) : t('bots.imNone'),
+    // 顶栏「模型 · 并发上限 N」的模型段：服务端已经拼好 `provider/model`，
+    // 客户端不再拼一次（两处拼法迟早不一致）。
+    model: strOf(entry.model),
   }
 }
 
@@ -683,6 +743,68 @@ export function mentionQueryOf(text, caret) {
 }
 
 /**
+ * 聊天输入框的按键 → 一个**纯动作**，渲染层只负责执行。
+ *
+ * 抽成纯函数是因为键盘行为最容易在真机上悄悄坏掉（React 里 `event.key` 与
+ * `event.nativeEvent` 都有值，但取值时机不同），而这里可以脱离浏览器测个透。
+ *
+ * 返回值 `action` 取值：
+ * - `mention-prev` / `mention-next`：候选没开时返回 `null`，让 ↑↓ 老老实实待在输入框里
+ * - `mention-pick`：把 `mention.items[index]` 插进文本
+ * - `mention-close`：Esc，只关候选、不清输入
+ * - `send`：候选没开时回车才发送（候选开着时回车是"选中"，绝不两件事一起做）
+ * - `null`：不认识的键，交回浏览器
+ *
+ * @param {{ key: string, shiftKey?: boolean, isComposing?: boolean, keyCode?: number }} event
+ * @param {{ open: boolean, items?: unknown[], active?: number }} mention
+ * @returns {{ action: 'mention-prev'|'mention-next'|'mention-pick'|'mention-close'|'send', index?: number, item?: object } | null}
+ */
+export function chatKeyAction(event, mention) {
+  const key = strOf(event?.key)
+  // 输入法组字期间的回车/上下是给候选词用的，不能抢。
+  if (event?.isComposing === true || intOf(event?.keyCode) === 229) return null
+  const open = mention?.open === true
+  const count = listOf(mention?.items).length
+  const active = intOf(mention?.active) ?? 0
+
+  if (key === 'Escape' && open) return { action: 'mention-close' }
+  if (open && count > 0) {
+    if (key === 'ArrowDown') return { action: 'mention-next', index: (active + 1) % count }
+    if (key === 'ArrowUp') return { action: 'mention-prev', index: (active - 1 + count) % count }
+    if (key === 'Enter' && event?.shiftKey !== true) {
+      const item = listOf(mention.items).filter(isObject)[active]
+      return item === undefined ? null : { action: 'mention-pick', index: active, item }
+    }
+  }
+  if (key === 'Enter' && event?.shiftKey !== true) return { action: 'send' }
+  return null
+}
+
+/**
+ * 把一个候选插进输入框：把**这个词**替换成 `insert`，光标落在它后面。
+ *
+ * @param {string} text - 输入框全文。
+ * @param {number} at - `@` 的位置（`mentionPopup` 给的 `at`）。
+ * @param {number} caret - 当前光标（`@` 之后已打的那段就是被替换的范围）。
+ * @param {string} insert - 候选的 `insert`（形如 `Lead `）。
+ * @returns {{ text: string, caret: number }}
+ */
+export function insertMention(text, at, caret, insert) {
+  const full = typeof text === 'string' ? text : ''
+  const start = intOf(at) ?? -1
+  const end = intOf(caret) ?? full.length
+  const word = typeof insert === 'string' ? insert : ''
+  if (start < 0 || start > full.length || end < start) {
+    return { text: full + word, caret: full.length + word.length }
+  }
+  // 只替换 `@` **之后**打的那段：`@` 本身是用户打的，留着。
+  const from = Math.min(start + 1, full.length)
+  const stop = Math.max(from, end)
+  const next = full.slice(0, from) + word + full.slice(stop)
+  return { text: next, caret: from + word.length }
+}
+
+/**
  * @ 补全的候选列表。
  *
  * 每个候选都带**并发读数**（`2/4`）—— 你点名前就知道它忙不忙（设计 §5A.5）。底部那行提示
@@ -700,7 +822,7 @@ export function mentionPopup(input = {}) {
   const t = makeT(input.locale, input.tables)
   const hint = t('bots.mention.hint')
   const query = mentionQueryOf(input.text, input.caret)
-  if (query === null) return { open: false, fragment: '', at: -1, items: [], hint }
+  if (query === null) return { open: false, fragment: '', at: -1, items: [], hint, active: -1 }
   const needle = query.fragment.toLowerCase()
   const items = listOf(input.bots).filter(isObject)
     .filter((bot) => strOf(bot.name).toLowerCase().startsWith(needle))
@@ -712,12 +834,309 @@ export function mentionPopup(input = {}) {
         name: row.name,
         role: row.role,
         isDefault: row.isDefault,
-        face: face(bot, 'xs'),
+        face: face(bot, 'xs', undefined, input.h),
         // 默认 Bot 显示"默认"，其余显示并发读数 —— 一行里只放最有用的那一个徽标。
         badge: row.isDefault ? t('bots.default') : row.readoutText,
         readout: row.readout,
+        // **不带 `@`**：`at` 指向那个 `@`，替换范围从它之后开始，`@` 本身要留着。
         insert: `${row.name} `,
       }
     })
-  return { open: items.length > 0, fragment: query.fragment, at: query.at, items, hint }
+  // `active` 是键盘高亮的候选序号：夹在 `[0, items.length-1]` 里，
+  // 候选变短时（用户多打了一个字）不会指到已经不存在的那一行。
+  const wanted = intOf(input.active) ?? 0
+  const active = items.length === 0 ? -1 : Math.min(Math.max(wanted, 0), items.length - 1)
+  return { open: items.length > 0, fragment: query.fragment, at: query.at, items, hint, active }
+}
+
+/* ==========================================================================
+ * Bot 设置（新建 / 编辑）：表单状态与校验（原型 §4 openBotEditor）
+ * ========================================================================== */
+
+/**
+ * 抽屉里那张表单的**纯函数**部分：初值、逐字段校验、提交体。
+ *
+ * ## 为什么表单逻辑单独抽出来
+ *
+ * 抽屉的渲染与 `call()` 都在 `index.js`（要 React、要数据通道）；但"名字空不空"、
+ * "并发上限超没超范围"、"提交时该发哪些字段"是纯判断，可以脱离 React 测。
+ * 真机已经证明过"只在替身 React 里测"不够，所以凡是能抽成纯函数的就抽出来，
+ * 至少让这一半有可靠的用例。
+ *
+ * ## 与原型的三条一致点
+ *
+ * 1. **超范围标红但不夹紧**（设计 §5A.6）：`concurrentLimitField` 原样保留用户输入；
+ * 2. **名字必填**，且是 `@` 的名字 —— 空名字提交会被服务端拒（`invalid`），这里先拦住；
+ * 3. **形象位**现在只有 `initial` 可用；`image` / `frames` 是给数字人/宠物留的位置，
+ *    选了它们**不阻止保存**（数据里存得下），只是界面提示"即将支持"。
+ *
+ * @param {object | null} bot - 被编辑的 Bot；`null` 表示新建。
+ * @param {object} limits - `resolveConcurrentLimits()` 的结果。
+ * @param {object} [options]
+ * @returns {{ isNew: boolean, name: string, role: string, persona: string, limitInput: string, faceKind: string }}
+ */
+export function botEditorDraft(bot, limits, options = {}) {
+  void options
+  const entry = isObject(bot) ? bot : null
+  const bounds = isObject(limits) && intOf(limits.min) !== null
+    ? limits
+    : { ...FALLBACK_LIMITS, source: 'fallback' }
+  const configured = entry !== null && Number.isInteger(entry.maxConcurrentTasks) ? entry.maxConcurrentTasks : null
+  return {
+    isNew: entry === null,
+    name: entry === null ? '' : strOf(entry.name),
+    role: entry === null ? '' : strOf(entry.role),
+    persona: entry === null ? '' : strOf(entry.persona),
+    limitInput: String(configured !== null && configured >= 1 ? configured : bounds.default),
+    faceKind: entry !== null && isObject(entry.face) && FACE_KINDS.includes(entry.face.kind) ? entry.face.kind : 'initial',
+  }
+}
+
+/**
+ * 校验一份草稿，返回**逐字段**的问题（空对象 = 可以提交）。
+ *
+ * 每个键都对应表单里的一个字段，这样渲染层能把红框打在对的那个框上，而不是笼统报一句
+ * "表单有问题"。
+ *
+ * @param {{ name: string, limitInput: string }} draft
+ * @param {object} limits
+ * @param {object} [options]
+ * @returns {Record<string, string>} `{ name?: string, limit?: string }`
+ */
+export function botEditorErrors(draft, limits, options = {}) {
+  const t = makeT(options.locale, options.tables)
+  const errors = {}
+  const name = strOf(draft?.name)
+  if (name.trim() === '') errors.name = t('bots.editor.errName')
+  if (new String(name).length > 40) errors.name = t('bots.editor.errNameLong')
+
+  const field = concurrentLimitField(draft?.limitInput, limits, options)
+  // `concurrentLimitField` 已经把"范围 + 实际值"写进 `hint` 了，直接用它 ——
+  // 自己再拼一句会让两处文案分叉（真机已经踩过：我假设有 `field.min`，实际是 `field.limits.min`）。
+  if (field.bad === true) errors.limit = field.hint
+  return errors
+}
+
+/**
+ * 草稿 → `create-bot` / `save-bot` 的请求体。
+ *
+ * **只发服务端认的字段**：多发的键会被 `assertBotShape` 之外的逻辑忽略，但少发一个
+ * （比如漏了 `maxConcurrentTasks`）就会让"改并发上限"静默不生效。
+ *
+ * @param {{ isNew: boolean, name: string, role: string, persona: string, limitInput: string }} draft
+ * @param {object} limits
+ * @param {{ botId?: string }} [extra]
+ * @returns {object}
+ */
+export function botEditorBody(draft, limits, extra = {}) {
+  const field = concurrentLimitField(draft?.limitInput, limits)
+  const body = {
+    name: strOf(draft?.name).trim(),
+    role: strOf(draft?.role).trim(),
+    persona: strOf(draft?.persona),
+    maxConcurrentTasks: Number.isInteger(field.parsed) ? field.parsed : (isObject(limits) ? limits.default : FALLBACK_LIMITS.default),
+  }
+  if (draft?.isNew !== true && strOf(extra.botId) !== '') body.botId = extra.botId
+  return body
+}
+
+/**
+ * 形象位可选项（原型里那三个卡片）。
+ *
+ * `ready: false` 的两项**不是禁用**：点了会弹一段"形象位已经留好"的说明，
+ * 并把选择留在 `initial`。禁用按钮会让人以为"这个功能不存在"，而实际上接口都留好了。
+ *
+ * @param {object} [options]
+ * @returns {Array<{ kind: string, label: string, icon: string, ready: boolean }>}
+ */
+export function faceOptions(options = {}) {
+  const t = makeT(options.locale, options.tables)
+  // 图标同 `viewEntries`：内联 SVG，没有 `h` 时给 `null`（渲染层跳过）。
+  const draw = (kind) => (typeof options.h === 'function' && typeof FACE_ICONS[kind] === 'function'
+    ? FACE_ICONS[kind](options.h)
+    : null)
+  return [
+    { kind: 'initial', label: t('bots.face.initial'), icon: draw('initial'), ready: true },
+    { kind: 'image', label: t('bots.face.image'), icon: draw('image'), ready: false },
+    { kind: 'frames', label: t('bots.face.frames'), icon: draw('frames'), ready: false },
+  ]
+}
+
+/* ==========================================================================
+ * 群聊视图 / 任务视图：把快照与事件转成可渲染的行（原型 §5 / §6）
+ * ========================================================================== */
+
+/**
+ * 群聊消息行。输入是事件账本的尾部（`tailEvents` 的产物），输出是气泡行。
+ *
+ * ## 只认三种事件
+ *
+ * | 事件 `kind` | 显示成 |
+ * |---|---|
+ * | `group` | 发言人说的话 |
+ * | `dispatch` | 系统行：「X 把活派给了 Y」 |
+ * | `pass` | 不显示（`[PASS]` 是"我没什么要说"，不是一条消息） |
+ *
+ * 其余事件（`task-update`、`settle`…）都不进群聊 —— 群聊是**人看的地方**，
+ * 内部状态噪声放进去会把它变成日志流。
+ *
+ * @param {unknown[]} events - 事件数组（正序）。
+ * @param {{ bots?: unknown[] }} [options] - 用来把 `by` 的 id 换成名字与形象。
+ * @returns {Array<{ id: string, kind: 'say' | 'system', who: string, text: string, at: number | null, face: unknown }>}
+ */
+export function chatMessages(events, options = {}) {
+  const bots = listOf(options.bots).filter(isObject)
+  const nameOf = (id) => {
+    const bot = bots.find((item) => item?.id === id || item?.botId === id)
+    return bot !== undefined && strOf(bot.name) !== '' ? bot.name : (strOf(id) === '' ? '?' : id)
+  }
+  // 用户本人发的话：`by` 为 `user`（服务端账本的约定）。
+  // 微信群的心智模型就是「自己说的在右边」，所以这里必须能分辨。
+  const SELF_IDS = new Set(['user', 'me', 'self'])
+  const out = []
+  for (const event of listOf(events)) {
+    if (!isObject(event)) continue
+    const kind = strOf(event.kind)
+    const at = intOf(event.at) ?? intOf(event.ts)
+    if (kind === 'group') {
+      const text = strOf(event.text)
+      // 只有空白的正文也算空：气泡里显示一行空格等于一条看不见的消息。
+      if (text.trim() === '') continue
+      out.push({
+        id: `${strOf(event.by)}-${at ?? out.length}`,
+        kind: 'say',
+        who: nameOf(event.by),
+        // 自己说的 → 右侧气泡；别人说的 → 左边带头像。
+        own: SELF_IDS.has(strOf(event.by)),
+        text,
+        at,
+        face: SELF_IDS.has(strOf(event.by))
+          ? null
+          : face({ id: strOf(event.by), name: nameOf(event.by) }, 'xs', undefined, options.h),
+      })
+    } else if (kind === 'dispatch') {
+      out.push({
+        id: `d-${strOf(event.task)}-${at ?? out.length}`,
+        kind: 'system',
+        who: '',
+        text: strOf(event.text) !== '' ? strOf(event.text) : `${nameOf(event.from)} → ${nameOf(event.to)}`,
+        at,
+        face: null,
+      })
+    }
+  }
+  return out
+}
+
+/**
+ * 任务视图：把**所有** Bot 的任务按 Bot 分组（原型 §6）。
+ *
+ * 与概览页的任务区不同：概览只看**当前选中的那个 Bot**，这里一眼看全团队 ——
+ * 原型把它作为独立视图，正是因为它回答的是"整个团队现在在干什么"。
+ *
+ * 空组**不出现**（没有任务的 Bot 不占一行），但全部为空时返回空数组，
+ * 由渲染层给一句整体空态。
+ *
+ * @param {unknown[]} bots - 快照的 `bots`。
+ * @param {object} [options]
+ * @returns {Array<{ bot: object, face: unknown, readoutText: string, tasks: Array<object> }>}
+ */
+export function taskGroups(bots, options = {}) {
+  const t = makeT(options.locale, options.tables)
+  const groups = []
+  for (const bot of listOf(bots).filter(isObject)) {
+    const tasks = listOf(bot.tasks).filter(isObject)
+    if (tasks.length === 0) continue
+    const readout = botReadout(bot)
+    groups.push({
+      bot,
+      face: face(bot, 'xs', undefined, options.h),
+      readoutText: t('bots.readout', { n: readout.running, m: readout.limit }),
+      tasks,
+    })
+  }
+  return groups
+}
+
+/* ==========================================================================
+ * 主界面：左侧「团队 + 成员」、右侧「对话」（2026-12-03 重做）
+ * ========================================================================== */
+
+/**
+ * 左侧那条栏要列的东西：顶部是团队名，下面第一项是**团队群聊**，再下面是每个成员。
+ *
+ * ## 为什么群聊与成员排在一起
+ *
+ * 用户的心智模型是"我可以跟这群人说话，也可以单独找某个人"—— 对应到界面就是
+ * **点哪一行 = 跟谁说话**。把它做成两个不同的入口（一个页签 + 一个列表）会逼用户
+ * 先理解"模式"，而这恰恰是他不知道该怎么用的原因。
+ *
+ * @param {object} input
+ * @param {unknown} [input.bots]
+ * @param {string} [input.teamName]
+ * @param {string | null} [input.botId] - 当前在跟谁说话；`null` = 群聊。
+ * @param {string} [input.locale]
+ * @param {object} [input.tables]
+ * @param {Function} [input.h]
+ * @returns {{ teamName: string, rows: object[] }}
+ */
+export function chatSidebar(input = {}) {
+  const t = makeT(input.locale, input.tables)
+  const bots = listOf(input.bots).filter(isObject)
+  const rows = [{
+    kind: 'group',
+    id: 'group',
+    name: t('bots.chat.groupName'),
+    sub: t('bots.chat.groupSub', { n: bots.length }),
+    isGroup: true,
+    selected: (input.botId ?? null) === null,
+    face: null,
+    state: 'idle',
+    readoutText: '',
+  }]
+  for (const bot of bots) {
+    const row = botNavRow(bot, { locale: input.locale, tables: input.tables, selectedId: input.botId ?? null, h: input.h })
+    rows.push({
+      ...row,
+      kind: 'bot',
+      sub: row.role !== '' ? row.role : row.readoutText,
+      isGroup: false,
+      // 群聊行被选中时，成员行一律不高亮（二者互斥）。
+      selected: (input.botId ?? null) !== null && row.id === input.botId,
+    })
+  }
+  return { teamName: strOf(input.teamName), rows }
+}
+
+/**
+ * 这条消息该不该出现在**当前**对话里。
+ *
+ * - 群聊（`botId === null`）：全都要
+ * - 单聊：只留这个 Bot 说的 + 系统行（派活记录对他也有意义）
+ *
+ * @param {{ kind: string, whoId?: string }} message
+ * @param {string | null} botId
+ * @returns {boolean}
+ */
+export function messageVisibleIn(message, botId) {
+  if (botId === null || botId === undefined || botId === '') return true
+  if (message?.kind === 'system') return true
+  return message?.whoId === botId
+}
+
+/**
+ * 单聊时补上 @ 前缀：服务端只认"发到群里"，点名靠正文里的 @。
+ *
+ * 幂等：正文里已经有 `@名字` 就不再补一次（用户自己打了也不会变成两个 @）。
+ *
+ * @param {string} text
+ * @param {string | null} botName
+ * @returns {string}
+ */
+export function directMessageText(text, botName) {
+  const body = typeof text === 'string' ? text : ''
+  const name = strOf(botName)
+  if (name === '') return body
+  if (body.includes(`@${name}`)) return body
+  return `@${name} ${body}`
 }
