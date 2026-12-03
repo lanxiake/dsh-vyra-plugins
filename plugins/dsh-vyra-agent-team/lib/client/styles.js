@@ -370,6 +370,28 @@ export const CSS = [
   '.at-badge--xs{font-size:9px;line-height:15px;padding:0 4px}',
   '.at-tmetachat{color:var(--dsw-alias-state-business-primary)}',
   '.at-msgme{width:26px;height:26px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font-size:11px;font-weight:600;border:1px solid var(--dsw-alias-border-l1)}',
+  '.at-cards{display:flex;flex-direction:column;gap:12px;min-height:0;overflow:auto}',
+  '.at-botcard{display:flex;flex-direction:column}',
+  '.at-cardhead{display:flex;align-items:flex-start;gap:10px;padding:12px 13px 10px}',
+  '.at-cardid{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}',
+  '.at-cardname{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:650;color:var(--dsw-alias-label-primary)}',
+  '.at-cardpersona{font-size:11.5px;line-height:1.55;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}',
+  '.at-cardright{flex:none;display:flex;flex-direction:column;gap:2px;align-items:flex-end}',
+  '.at-cardreadout{display:flex;align-items:center;gap:5px;font-size:11px;color:var(--dsw-alias-label-secondary);white-space:nowrap}',
+  '.at-cardim{font-size:10.5px;color:var(--dsw-alias-label-tertiary)}',
+  '.at-cardbar{display:flex;align-items:center;gap:8px;padding:0 13px 8px;border-bottom:1px solid var(--dsw-alias-border-l1)}',
+  '.at-cardtitle{flex:1;font-size:11.5px;font-weight:600;color:var(--dsw-alias-label-secondary);text-align:left}',
+  '.at-pager{display:flex;align-items:center;gap:4px;flex:none}',
+  '.at-pagernum{font-size:10.5px;color:var(--dsw-alias-label-tertiary);min-width:34px;text-align:center}',
+  '.at-board{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;padding:10px 13px 12px;align-items:start}',
+  '.at-board--empty{display:flex;align-items:center;gap:8px;justify-content:flex-start}',
+  '.at-boardempty{font-size:11.5px;color:var(--dsw-alias-label-tertiary)}',
+  '.at-boardcol{display:flex;flex-direction:column;gap:4px;min-width:0;padding:8px 9px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-2)}',
+  '.at-boardcoltop{display:flex;align-items:center;gap:4px;flex-wrap:wrap}',
+  '.at-boardcoltitle{font-size:11.5px;line-height:1.45;font-weight:600;color:var(--dsw-alias-label-primary);overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}',
+  '.at-boardcolmeta{font-size:10.5px;line-height:1.45;color:var(--dsw-alias-label-tertiary);overflow-wrap:anywhere}',
+  '.at-boardcolstop{align-self:flex-start;margin-top:2px}',
+  
 ].join('\n')
 
 /** `<style>` 元素上的 id（方便人肉排查；**不**是 `data-plugin`，那个由宿主写）。 */

@@ -89,7 +89,7 @@ test('★ M5/T5.0：3 个 Bot → 恰好 3 行，每行有形象 + 名字 + `N/M
     bot('b2', '祁安', { activeTasks: 4, maxConcurrentTasks: 4 }),
     bot('b3', '小满', { activeTasks: 0, queuedTasks: 0 }),
   ]
-  const view = renderSidebar({ bots, selectedBotId: 'b1', view: 'tasks' })
+  const view = renderSidebar({ bots, selectedBotId: 'b1', view: 'chat' })
 
   // 3 个 Bot = 3 行，顺序与快照一致（侧栏不重排：用户按位置找 Bot）。
   assert.equal(view.bots.length, 3)
@@ -116,10 +116,12 @@ test('★ M5/T5.0：3 个 Bot → 恰好 3 行，每行有形象 + 名字 + `N/M
   // 选中态只落在点开的那个 Bot 上。
   assert.deepEqual(view.bots.map((row) => row.selected), [true, false, false])
 
-  // 行**下面**是视图入口（概览 / 任务 / 群聊 / 设置），当前视图高亮。
+  // 行**下面**是视图入口（概览 / 群聊 / 设置）。
+  // 「任务」已合并进「概览」（2026-12-03：两页内容大部分重复）。
   assert.deepEqual(view.views.map((entry) => entry.id), [...VIEW_IDS])
-  assert.deepEqual(view.views.map((entry) => entry.selected), [false, true, false, false])
-  assert.equal(view.views[1].label, '任务')
+  assert.deepEqual(view.views.map((entry) => entry.id), ['home', 'chat', 'settings'], '没有 tasks 了')
+  assert.deepEqual(view.views.map((entry) => entry.selected), [false, true, false], '群聊高亮')
+  assert.equal(view.views[1].label, '群聊')
 })
 
 test('★ M5/T5.0：一个 Bot 都没有 → 空态，并且文案说的是"点 + 新建"', { timeout: 5000 }, () => {
@@ -129,8 +131,8 @@ test('★ M5/T5.0：一个 Bot 都没有 → 空态，并且文案说的是"点 
     assert.equal(view.empty, true)
     assert.match(view.emptyText, /还没有 Bot/u)
     assert.match(view.emptyText, /新建/u)
-    // 视图入口仍然在：没有 Bot 也要能进"设置"。
-    assert.equal(view.views.length, 4)
+    // 视图入口仍然在：没有 Bot 也要能进"设置"。（任务已合并进概览 → 只剩 3 个）
+    assert.equal(view.views.length, 3)
   }
 })
 

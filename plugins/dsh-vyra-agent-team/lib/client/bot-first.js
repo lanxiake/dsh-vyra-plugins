@@ -385,8 +385,11 @@ export function botNavRow(bot, options = {}) {
   }
 }
 
-/** "设置" / "群聊" / "任务" 三个视图入口（设计 §5A.2：Bot 行下面是视图入口）。 */
-export const VIEW_IDS = Object.freeze(['home', 'tasks', 'chat', 'settings'])
+/**
+ * 视图入口。**「任务」已合并进「概览」**（2026-12-03 用户要求）：
+ * 两页内容大部分重复，概览现在一屏列出所有 Bot 的卡片、每张卡里带自己的任务。
+ */
+export const VIEW_IDS = Object.freeze(['home', 'chat', 'settings'])
 
 /**
  * 视图入口（侧栏下半段）。

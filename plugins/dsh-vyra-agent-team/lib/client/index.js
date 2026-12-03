@@ -62,6 +62,8 @@
  */
 
 import { createTeamClient } from './data.js'
+import { botCard } from './bot-card.js'
+import { overviewCards } from './overview.js'
 import { IconChat, IconPhone, IconPlus, IconTeam } from './icons.js'
 import { renderPanel } from './panel.js'
 import { LOCALE_KEYS, badgeClass } from './panel.js'
@@ -1112,6 +1114,8 @@ export function apply(ctx, options) {
     // 设置抽屉的草稿与提交中标记（`ui.editor` 只管开不开，内容在本地 —— 敲字不该惊动侧栏）
     const [editorDraft, setEditorDraft] = options.useState(() => null)
     const [editorBusy, setEditorBusy] = options.useState(() => false)
+    // 概览里每张卡的当前页码（botId → page）。翻一张卡不影响其他卡。
+    const [cardPage, setCardPage] = options.useState(() => ({}))
     // 群聊输入框的草稿（同样的理由：敲字不该惊动侧栏与轮询）
     const [chatDraft, setChatDraft] = options.useState(() => '')
   // 真实光标位置：@ 补全要靠它判断"@ 后面打了什么"，不能假设光标在末尾。
@@ -1181,6 +1185,11 @@ export function apply(ctx, options) {
       [draftValue, inputs.limits, language],
     )
     const header = options.useMemo(() => (selected === null ? null : botHeader(selected, { locale: language, h })), [selected, language])
+    // 概览的卡片：每个 Bot 一张，卡里带自己的任务（已分页）。
+    const cardPages = options.useMemo(
+      () => overviewCards(inputs.bots, { pageOf: cardPage, locale: language, h }),
+      [inputs.bots, cardPage, language],
+    )
     // 候选跟着输入框真值走：打了 @Le 就只剩 Lead，打完 "@Lead " 就自然收起。
   const mention = options.useMemo(() => mentionPopup({
     bots: inputs.bots, text: chatDraft, caret: chatCaret, locale: language, h, active: mentionIndex,
@@ -1516,57 +1525,17 @@ export function apply(ctx, options) {
         h('p', { className: 'at-guide-rule' }, t('bots.guide.rule')),
       ])
         : null,
-      // 这个 Bot 的任务：一个 Bot 多条并列（不是"一条会话"）。
-      // 只在「概览」与「任务」视图里出现（群聊 / 设置各看各的）。
-      ui.view === 'home' || ui.view === 'tasks'
-        ? h('div', { key: 'tasks', className: 'at-section' }, [
-        h('h3', { className: 'at-section-title' }, t('bots.tasks.title', { n: tasks.length })),
-        h('span', { key: 'hint', className: 'at-cardhint' }, t('bots.tasks.sessionHint')),
-        tasks.length === 0
-          ? h('div', { key: 'noTasks', className: 'at-emptytasks' }, [
-          h('p', { className: 'at-emptytasks-title' }, t('bots.tasks.empty')),
-          h('p', { className: 'at-emptytasks-hint' }, t('bots.tasks.emptyHint')),
-          h('button', {
-            type: 'button',
-            className: 'at-btn at-btn--primary',
-            'data-testid': 'at-empty-goto-chat',
-            onClick: () => uiSelect({ view: 'chat' }),
-          }, t('bots.tasks.emptyCta')),
-        ])
-          // 任务行（原型 §概览 taskRow）：**双栏** —— 左边标题 + 元信息，右边状态标签 + 停止。
-          : h('div', { className: layout.className }, layout.cells.map((cell) => h('div', {
-            key: cell.id,
-            className: 'at-trow',
-            'data-depth': String(cell.depth),
-          }, [
-            h('div', { key: 'l', className: 'at-trowleft' }, [
-              h('div', { key: 's', className: 'at-tsub' }, [
-                cell.subject === '' ? cell.id : cell.subject,
-                // 原型：主对话在这条任务标题旁挂一个小徽标，一眼和真任务分开。
-                cell.isChat === true
-                  ? h('span', { key: 'chat', className: 'at-badge at-badge--biz at-badge--xs' }, cell.chatBadgeText)
-                  : null,
-              ].filter((part) => part !== null)),
-              h('div', { key: 'm', className: 'at-tmeta' }, [
-                h('code', { key: 'id' }, cell.id),
-                h('span', { key: 'why', className: cell.isChat === true ? 'at-tmetachat' : undefined }, cell.sessionText),
-                cell.blockedByText === '' ? null : h('span', { key: 'dep' }, cell.blockedByText),
-              ].filter((part) => part !== null)),
-            ]),
-            h('div', { key: 'r', className: 'at-tact' }, [
-              h('span', { className: 'at-badge at-badge--' + cell.tone }, cell.label),
-              cell.cancellable === true
-                ? h('button', {
-                  key: 'stop',
-                  type: 'button',
-                  className: 'at-btn at-btn--ghost at-btn--sm',
-                  'data-testid': 'at-stop-task-' + cell.id,
-                  onClick: () => options.onAction?.({ id: 'cancel-task', taskId: cell.id }),
-                }, t('bots.task.stop'))
-                : null,
-            ].filter((part) => part !== null)),
-          ]))),
-        ])
+      // ★ 概览 = **每个 Bot 一张卡**（用户 2026-12-03 要求，任务页已合并进来）。
+      //
+      //   原来的「概览（只看选中 Bot）+ 任务（跨 Bot 分组）」两页内容大部分重复，
+      //   现在一屏看完所有 Bot 和它们各自的任务。
+      ui.view === 'home'
+        ? h('div', { key: 'cards', className: 'at-cards' }, cardPages.map((card) => botCard(h, card, {
+          t,
+          onPage: (botId, page) => setCardPage((prev) => ({ ...prev, [botId]: page })),
+          onStop: (taskId) => run('cancel-task', { taskId }),
+          onGoChat: () => uiSelect({ view: 'chat' }),
+        })))
         : null,
       ui.view === 'home'
         ? h('div', { key: 'botnote', className: 'at-notice at-notice--info' }, [
@@ -1619,35 +1588,6 @@ export function apply(ctx, options) {
           }, t('form.submit')),
         ]),
         ])
-        : null,
-      // ---- 第三批：任务视图（跨 Bot 分组）与群聊视图 ----
-      // 任务视图：一眼看全团队在干什么（概览只看当前选中的 Bot）。
-      ui.view === 'tasks'
-        ? (() => {
-          const groups = taskGroups(inputs.bots, { locale: language, h })
-          if (groups.length === 0) {
-            return h('div', { key: 'taskgroups', className: 'at-section' }, [
-              h('p', { className: 'at-sideempty' }, t('bots.tasks.empty')),
-            ])
-          }
-          return h('div', { key: 'taskgroups', className: 'at-section' }, groups.map((group) => h('div', {
-            key: String(group.bot?.id ?? ''),
-            className: 'at-group',
-          }, [
-            h('div', { key: 'gh', className: 'at-grouphead' }, [
-              group.face,
-              h('span', { key: 'n', className: 'at-botname' }, String(group.bot?.name ?? '')),
-              h('span', { key: 'r', className: 'at-botsub' }, group.readoutText),
-            ]),
-            ...group.tasks.map((task) => h('div', {
-              key: String(task?.id ?? ''),
-              className: 'at-taskcell at-taskcell--flat',
-            }, [
-              h('span', { key: 'b', className: 'at-badge at-badge--' + String(task?.state ?? 'waiting') }, String(task?.state ?? task?.status ?? '')),
-              h('span', { key: 't', className: 'at-tasktitle' }, String(task?.subject ?? task?.id ?? '')),
-            ])),
-          ])))
-        })()
         : null,
       // 群聊视图：消息列表 + 输入框 + @ 补全（原型 §5）。
       ui.view === 'chat'
