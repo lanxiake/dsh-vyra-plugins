@@ -33,14 +33,25 @@ test('★ 左侧：没有任何 Bot 时群聊行仍在（不是空白栏）', ()
   assert.equal(rows[0].isGroup, true)
 })
 
-test('★ 单聊过滤：只留这个 Bot 说的和系统行', () => {
+test('★ 单聊过滤：只留这个 Bot 说的 + 发给他的系统行', () => {
   const messages = [
     { kind: 'say', whoId: 'b1', text: 'a' },
     { kind: 'say', whoId: 'b2', text: 'b' },
-    { kind: 'system', text: 'c' },
+    // 系统行现在**按目标过滤**（用户 2026-12-03：群聊与私聊历史不互通）
+    { kind: 'system', toId: 'b1', text: 'c' },
+    { kind: 'system', toId: 'b2', text: 'd' },
   ]
   assert.deepEqual(messages.filter((m) => messageVisibleIn(m, 'b1')).map((m) => m.text), ['a', 'c'])
-  assert.deepEqual(messages.filter((m) => messageVisibleIn(m, 'b2')).map((m) => m.text), ['b', 'c'])
+  assert.deepEqual(messages.filter((m) => messageVisibleIn(m, 'b2')).map((m) => m.text), ['b', 'd'])
+})
+
+test('★ 单聊过滤：不属于这个人的系统行与别人的发言都不进来', () => {
+  const messages = [
+    { kind: 'system', toId: 'b2', text: '别人的派活' },
+    { kind: 'say', whoId: 'b2', text: '别人说的话' },
+    { kind: 'say', whoId: 'b1', text: '我的话' },
+  ]
+  assert.deepEqual(messages.filter((m) => messageVisibleIn(m, 'b1')).map((m) => m.text), ['我的话'])
 })
 
 test('★ 单聊过滤：群聊模式全都要', () => {

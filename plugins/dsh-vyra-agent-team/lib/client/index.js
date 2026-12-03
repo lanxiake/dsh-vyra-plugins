@@ -1378,82 +1378,6 @@ export function apply(ctx, options) {
       ])
     })()
 
-    /**
-     * 底栏：Bot 列表 + 运行状态 + 新建。
-     *
-     * 用户的要求（原话）："侧栏和其他菜单一样只显示图标和名称即可，上面的添加和运行状态
-     * 可以放置在输入框下面的窗口底部展示，也方便用户查看和点击"。
-     *
-     * 所以这里把原来塞在宿主侧栏里的那一坨搬进面板：
-     * - 每个 Bot 一行：`face(sm)` + 名字 + 状态点 + `N/M 在跑` + 排队数；
-     * - 点一行 = 选中它（主面板的头卡与任务跟着换）；
-     * - 右边一个「+」= 新建抽屉。
-     *
-     * 放在最底部（`margin-top:auto`），因为面板是 flex 列 —— 无论上面内容多高，
-     * 它都贴着窗口底边，正好在输入框下方那条位置。
-     */
-    const botDockVnode = (() => {
-      if (inputs.bots.length === 0) {
-        return h('div', { key: 'dock', className: 'at-botdock at-botdock--empty' }, [
-          h('span', { key: 't', className: 'at-sideempty' }, t('bots.empty')),
-          h('button', {
-            key: 'add',
-            type: 'button',
-            className: 'at-sideadd',
-            title: t('bots.add'),
-            'aria-label': t('bots.add'),
-            onClick: () => uiSelect({ editor: 'new' }),
-          }, IconPlus(h, { size: '13px' })),
-        ])
-      }
-      return h('div', { key: 'dock', className: 'at-botdock' }, [
-        h('div', { key: 'head', className: 'at-botdockhead' }, [
-          h('span', { key: 't', className: 'at-botdocktitle' }, t('bots.sidebar.title')),
-          // 主操作要有文字、要够大：图标按钮 20px 谁也不知道那是"新建"。
-          h('button', {
-            key: 'add',
-            type: 'button',
-            className: 'at-btn at-btn--ghost at-btn--sm at-botdockadd',
-            'data-testid': 'at-new-bot',
-            title: t('bots.add'),
-            onClick: () => uiSelect({ editor: 'new' }),
-          }, [IconPlus(h, { size: '13px' }), h('span', { key: 'l' }, t('bots.add'))]),
-        ]),
-        h('div', { key: 'rows', className: 'at-botnav at-botnav--dock' }, rows.map((row) => h('button', {
-          key: String(row.bot?.id ?? row.readout.readoutText),
-          type: 'button',
-          className: 'at-botrow' + (row.selected === true ? ' at-botrow--on' : ''),
-          // 无障碍名要能一句话读完：名字 + 是不是默认 + 忙闲。
-          'aria-label': [
-            String(row.bot?.name ?? ''),
-            row.readout.isDefault ? t('bots.default') : '',
-            row.readout.readoutText,
-          ].filter((part) => part !== '').join(' · '),
-          'aria-current': row.selected === true ? 'true' : undefined,
-          onClick: () => { uiSelect({ botId: row.bot?.id, view: 'home' }); setLimitDraft(null) },
-        }, [
-          row.face,
-          h('span', { key: 'txt', className: 'at-botname' }, [
-            h('span', { className: 'at-botnametext' }, String(row.bot?.name ?? '')),
-            row.readout.isDefault ? h('span', { key: 'def', className: 'at-badge' }, t('bots.default')) : null,
-          ]),
-          h('span', { key: 'read', className: 'at-botsub' }, [
-            h('span', { key: 'dot', className: 'at-dot at-dot--' + String(row.state ?? 'idle'), 'aria-hidden': 'true' }),
-            row.readout.readoutText,
-            row.readout.queued > 0 ? h('span', { key: 'q' }, t('bots.queued', { n: row.readout.queued })) : null,
-            row.readout.imBound === true ? h('span', { key: 'im', className: 'at-imchip', title: t('bots.imBound') }, IconPhone(h)) : null,
-          ]),
-          row.summary.visible ? h('span', { key: 'sum', className: 'at-botsum' }, row.summary.text) : null,
-        ]))),
-        // 页脚：说清"不 @ 任何人时谁回话"—— 默认 Bot 这个概念的**唯一**解释处。
-        h('div', { key: 'foot', className: 'at-sidefoot' }, [
-          h('div', {}, t('bots.foot.default', {
-            name: (inputs.bots.find((bot) => bot?.isDefault === true) ?? inputs.bots[0])?.name ?? t('bots.foot.none'),
-          })),
-          h('div', {}, t('bots.foot.rule')),
-        ]),
-      ])
-    })()
 
     if (header === null) {
       return h('section', { className: 'at-panel at-panel--bots' }, [
@@ -1478,30 +1402,8 @@ export function apply(ctx, options) {
         h('span', { key: 'icon', 'aria-hidden': 'true' }, view.icon),
         h('span', { key: 'label' }, view.label),
       ]))),
-      // 头卡（原型 §概览）：头像 | 名字+角色标签+默认标签 / 人设整段 | 并发条 + IM 行。
-      h('div', { key: 'head', className: 'at-card' }, [
-        h('div', { key: 'hb', className: 'at-bothead' }, [
-          header.face,
-          h('div', { key: 'id', className: 'at-botheadid' }, [
-            h('div', { key: 't', className: 'at-bothtitle' }, [
-              h('span', { key: 'n' }, header.name),
-              header.role === '' ? null : h('span', { key: 'r', className: 'at-badge' }, header.role),
-              header.isDefault ? h('span', { key: 'd', className: 'at-badge at-badge--biz' }, header.defaultLabel) : null,
-            ].filter((part) => part !== null)),
-            header.persona === '' ? null : h('div', { key: 'p', className: 'at-botpersona' }, header.persona),
-          ].filter((part) => part !== null)),
-          h('div', { key: 'right', className: 'at-botheadright' }, [
-            h('div', { key: 'meter', className: 'at-meterbar' }, [
-              h('span', { className: 'at-meter' + (header.full ? ' at-meter--full' : '') }, [
-                h('i', { style: { width: `${header.percent}%` } }),
-              ]),
-              h('span', {}, header.readoutText),
-              header.queuedText === '' ? null : h('span', { className: 'at-badge at-badge--warn' }, header.queuedText),
-            ]),
-            h('div', { key: 'im', className: 'at-botim' }, header.imText),
-          ]),
-        ]),
-      ]),
+      // ★ 顶部头卡已移除（用户 2026-12-03：和下面的 Bot 卡片重复）。
+      //   概览里每张卡自己带名字 / 角色 / 人设 / 并发读数，这里再来一块就是冗余。
       // 用法引导：只在「概览」里出现，说得**具体到能照着做**（点哪里、打什么）。
       ui.view === 'home' && guideOpen
         ? h('div', { key: 'guide', className: 'at-guide' }, [
@@ -1529,6 +1431,18 @@ export function apply(ctx, options) {
       //
       //   原来的「概览（只看选中 Bot）+ 任务（跨 Bot 分组）」两页内容大部分重复，
       //   现在一屏看完所有 Bot 和它们各自的任务。
+      ui.view === 'home'
+        ? h('div', { key: 'cards0', className: 'at-cardshead' }, [
+          h('span', { key: 't', className: 'at-cardstitle' }, t('bots.cards.title', { n: cardPages.length })),
+          h('button', {
+            key: 'add',
+            type: 'button',
+            className: 'at-btn at-btn--ghost at-btn--sm',
+            'data-testid': 'at-new-bot',
+            onClick: () => uiSelect({ editor: 'new' }),
+          }, [IconPlus(h, { size: '13px' }), h('span', { key: 'l' }, t('bots.add'))]),
+        ])
+        : null,
       ui.view === 'home'
         ? h('div', { key: 'cards', className: 'at-cards' }, cardPages.map((card) => botCard(h, card, {
           t,
@@ -1724,8 +1638,8 @@ export function apply(ctx, options) {
       // ---- Bot 设置抽屉（原型 §4 `openBotEditor`）--------------------------------------
       // 新建与编辑同一张表：`ui.editor` 为 `{ mode: 'new' | 'edit' }` 时打开。
       editorVnode,
-      // ---- 底栏：Bot 列表 + 运行状态 + 新建（用户要求放在输入框下方，离操作更近）----
-      botDockVnode,
+      // ★ 底部「我的 Bots」已移除（用户 2026-12-03：概览里每张卡就是 Bot，底部再列一遍重复）。
+      //   新建 Bot 的入口移到概览页顶部（见 cards 区）。
     ])
   }
 

@@ -72,7 +72,7 @@ export function botCard(h, page, ctx) {
       : null,
   ].filter((part) => part !== null))
 
-  // 五列看板：每列一个任务，列内可上下扩展（列本身是 flex column）。
+  // 任务列表：**一行一个**（用户 2026-12-03 更正：不是一列一个）。
   const board = page.columns.length === 0
     ? h('div', { key: 'empty', className: 'at-board at-board--empty' }, [
       h('span', { key: 'e', className: 'at-boardempty' }, t('bots.card.noTasks')),
@@ -84,28 +84,38 @@ export function botCard(h, page, ctx) {
         onClick: () => ctx.onGoChat?.(),
       }, t('bots.card.noTasksCta')),
     ])
-    : h('div', { key: 'board', className: 'at-board' }, page.columns.map((cell) => h('div', {
+    : h('div', { key: 'board', className: 'at-trows' }, page.columns.map((cell) => h('div', {
       key: cell.id,
-      className: 'at-boardcol',
+      className: 'at-trow',
     }, [
-      h('div', { key: 'top', className: 'at-boardcoltop' }, [
+      // 左：标题 + 元信息
+      h('div', { key: 'l', className: 'at-trowleft' }, [
+        h('div', { key: 's', className: 'at-tsub' }, [
+          cell.subject === '' ? cell.id : cell.subject,
+          cell.isChat === true
+            ? h('span', { key: 'chat', className: 'at-badge at-badge--biz at-badge--xs' }, cell.chatBadgeText)
+            : null,
+        ].filter((part) => part !== null)),
+        h('div', { key: 'm', className: 'at-tmeta' }, [
+          h('code', { key: 'id' }, cell.id),
+          h('span', { key: 'why', className: cell.isChat === true ? 'at-tmetachat' : undefined }, cell.sessionText),
+          cell.blockedByText === '' ? null : h('span', { key: 'dep' }, cell.blockedByText),
+        ].filter((part) => part !== null)),
+      ]),
+      // 右：状态标签 + 停止
+      h('div', { key: 'r', className: 'at-tact' }, [
         h('span', { className: 'at-badge at-badge--' + cell.tone + ' at-badge--xs' }, cell.label),
-        cell.isChat === true
-          ? h('span', { key: 'chat', className: 'at-badge at-badge--biz at-badge--xs' }, cell.chatBadgeText)
+        cell.cancellable === true
+          ? h('button', {
+            key: 'stop',
+            type: 'button',
+            className: 'at-btn at-btn--ghost at-btn--sm',
+            'data-testid': 'at-stop-task-' + cell.id,
+            onClick: () => ctx.onStop?.(cell.id),
+          }, t('bots.task.stop'))
           : null,
       ].filter((part) => part !== null)),
-      h('div', { key: 's', className: 'at-boardcoltitle' }, cell.subject === '' ? cell.id : cell.subject),
-      h('div', { key: 'm', className: 'at-boardcolmeta' }, cell.sessionText),
-      cell.cancellable === true
-        ? h('button', {
-          key: 'stop',
-          type: 'button',
-          className: 'at-btn at-btn--ghost at-btn--sm at-boardcolstop',
-          'data-testid': 'at-stop-task-' + cell.id,
-          onClick: () => ctx.onStop?.(cell.id),
-        }, t('bots.task.stop'))
-        : null,
-    ].filter((part) => part !== null))))
+    ])))
 
   return h('div', { key: page.id, className: 'at-card at-botcard' }, [header, bar, board])
 }

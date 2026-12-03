@@ -996,6 +996,15 @@ export function chatMessages(events, options = {}) {
   // 用户本人发的话：`by` 为 `user`（服务端账本的约定）。
   // 微信群的心智模型就是「自己说的在右边」，所以这里必须能分辨。
   const SELF_IDS = new Set(['user', 'me', 'self'])
+  // 正文里 @ 了谁（按名字反查 botId）。私聊窗口靠它判断"这句话是不是给我的"。
+  const mentionedIds = (text) => {
+    const hits = []
+    for (const bot of bots) {
+      const name = strOf(bot.name)
+      if (name !== '' && text.includes('@' + name)) hits.push(strOf(bot.id))
+    }
+    return hits
+  }
   const out = []
   for (const event of listOf(events)) {
     if (!isObject(event)) continue
@@ -1011,6 +1020,9 @@ export function chatMessages(events, options = {}) {
         who: nameOf(event.by),
         // 自己说的 → 右侧气泡；别人说的 → 左边带头像。
         own: SELF_IDS.has(strOf(event.by)),
+        // ★ 归属：谁说的 + 这条给了谁。私聊窗口只看这两项。
+        whoId: SELF_IDS.has(strOf(event.by)) ? null : strOf(event.by),
+        toId: SELF_IDS.has(strOf(event.by)) ? mentionedIds(text)[0] ?? null : null,
         text,
         at,
         face: SELF_IDS.has(strOf(event.by))
@@ -1022,6 +1034,8 @@ export function chatMessages(events, options = {}) {
         id: `d-${strOf(event.task)}-${at ?? out.length}`,
         kind: 'system',
         who: '',
+        // ★ 归属：这条派活的目标是谁。私聊窗口只显示发给自己的那些。
+        toId: strOf(event.to) === '' ? null : strOf(event.to),
         text: strOf(event.text) !== '' ? strOf(event.text) : `${nameOf(event.from)} → ${nameOf(event.to)}`,
         at,
         face: null,
@@ -1146,9 +1160,22 @@ export function chatSidebar(input = {}) {
  * @returns {boolean}
  */
 export function messageVisibleIn(message, botId) {
+  // 群聊：全都要。
   if (botId === null || botId === undefined || botId === '') return true
-  if (message?.kind === 'system') return true
-  return message?.whoId === botId
+  if (message === null || typeof message !== 'object') return false
+
+  // ★ 私聊是**独立窗口**（用户 2026-12-03 要求：群聊与私聊的历史不互通）。
+  //
+  //   一条消息进不进私聊，取决于它**是不是同时被派给了这个人**：
+  //   - 他说的（`whoId === botId`）→ 进；
+  //   - 用户 @ 了他 的那条 → 进（`toId === botId`）；
+  //   - 派活记录（system）→ 只有目标是这个人才进；
+  //   - 其他（别人的发言、广播、无关的派活）→ **不进**。
+  //
+  //   之前这里让所有 system 一律通过，于是私聊窗口里混进了整个团队的派活流水。
+  if (message.kind === 'system') return message.toId === botId || message.taskTo === botId
+  if (message.own === true) return message.toId === botId
+  return message.whoId === botId
 }
 
 /**

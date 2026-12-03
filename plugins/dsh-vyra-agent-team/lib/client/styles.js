@@ -391,12 +391,16 @@ export const CSS = [
   '.at-boardcoltitle{font-size:11.5px;line-height:1.45;font-weight:600;color:var(--dsw-alias-label-primary);overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}',
   '.at-boardcolmeta{font-size:10.5px;line-height:1.45;color:var(--dsw-alias-label-tertiary);overflow-wrap:anywhere}',
   '.at-boardcolstop{align-self:flex-start;margin-top:2px}',
-  '.at-msg--own{grid-template-columns:26px minmax(0,1fr);direction:rtl}',
-  '.at-msg--own>*{direction:ltr}',
-  '.at-msg--own .at-msgavatar{grid-column:1;justify-self:end}',
+  '.at-msg--own{grid-template-columns:minmax(0,1fr) 26px}',
+  '.at-msg--own>.at-msgavatar{grid-column:2;justify-self:end}',
+  '.at-msg--own .at-msgbody{grid-column:1;align-items:flex-end;text-align:right}',
   '.at-msg--own .at-msgbody{grid-column:2;align-items:flex-end;text-align:right}',
   '.at-msg--own .at-msgbubble{background:var(--dsw-alias-state-business-primary);color:var(--dsw-alias-label-primary);border-bottom-right-radius:2px}',
   '.at-chatsec{padding:10px 6px 4px;font-size:10.5px;font-weight:600;letter-spacing:.03em;color:var(--dsw-alias-label-tertiary);text-transform:none}',
+  '.at-cardshead{display:flex;align-items:center;gap:8px;flex:none;padding:0 2px 2px}',
+  '.at-cardshead .at-btn{margin-left:auto;display:inline-flex;align-items:center;gap:4px}',
+  '.at-cardstitle{font-size:11px;font-weight:600;letter-spacing:.02em;color:var(--dsw-alias-label-tertiary)}',
+  '.at-trows{display:flex;flex-direction:column}',
   
 ].join('\n')
 
