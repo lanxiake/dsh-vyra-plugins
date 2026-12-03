@@ -1086,29 +1086,53 @@ export function taskGroups(bots, options = {}) {
 export function chatSidebar(input = {}) {
   const t = makeT(input.locale, input.tables)
   const bots = listOf(input.bots).filter(isObject)
-  const rows = [{
+  const botId = typeof input.botId === 'string' && input.botId !== '' ? input.botId : null
+
+  // ① 团队群聊：**每个团队一条**（用户要求：多一个团队就多一个群聊会话）。
+  //    现在数据里通常只有一支，但结构按多团队留好了位置。
+  const teams = listOf(input.teams).filter(isObject)
+  const groupRows = (teams.length === 0
+    // 拿不到团队列表时退化成一条"当前团队"，不要整块消失。
+    ? [{ id: 'current', name: strOf(input.teamName) }]
+    : teams
+  ).map((team) => ({
     kind: 'group',
-    id: 'group',
-    name: t('bots.chat.groupName'),
+    id: 'group:' + strOf(team.id),
+    teamId: strOf(team.id),
+    name: strOf(team.name) === '' ? t('bots.chat.teamFallback') : team.name,
     sub: t('bots.chat.groupSub', { n: bots.length }),
     isGroup: true,
-    selected: (input.botId ?? null) === null,
+    selected: botId === null,
     face: null,
     state: 'idle',
     readoutText: '',
-  }]
-  for (const bot of bots) {
-    const row = botNavRow(bot, { locale: input.locale, tables: input.tables, selectedId: input.botId ?? null, h: input.h })
-    rows.push({
+  }))
+
+  // ② 私聊：每人一条（用户要求：群聊下面列各个 Bot 的私聊）。
+  const dmRows = bots.map((bot) => {
+    const row = botNavRow(bot, { locale: input.locale, tables: input.tables, selectedId: botId, h: input.h })
+    return {
       ...row,
       kind: 'bot',
       sub: row.role !== '' ? row.role : row.readoutText,
       isGroup: false,
-      // 群聊行被选中时，成员行一律不高亮（二者互斥）。
-      selected: (input.botId ?? null) !== null && row.id === input.botId,
-    })
+      // 群聊行被选中时，私聊行一律不高亮（二者互斥）。
+      selected: botId !== null && row.id === botId,
+    }
+  })
+
+  return {
+    teamName: strOf(input.teamName),
+    // 顶部那句「N 个团队」。
+    teamCountText: t('bots.chat.teamCount', { n: Math.max(1, teams.length) }),
+    groupTitle: t('bots.chat.groupSection'),
+    dmTitle: t('bots.chat.dmSection'),
+    // 分段保留：渲染层要分两块画，不能混成一个列表。
+    groups: groupRows,
+    dms: dmRows,
+    // 兼容旧调用方：拼起来的顺序仍然是"群聊在前、私下在后"。
+    rows: [...groupRows, ...dmRows],
   }
-  return { teamName: strOf(input.teamName), rows }
 }
 
 /**

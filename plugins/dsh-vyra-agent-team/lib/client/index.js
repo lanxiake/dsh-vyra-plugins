@@ -1596,25 +1596,44 @@ export function apply(ctx, options) {
           // 单聊只留这个 Bot 说的 + 系统行；群聊全都要。
           const messages = all.filter((message) => messageVisibleIn(message, chatTarget))
           return h('div', { key: 'chat', className: 'at-chatpane' }, [
-            // ---- 左栏：团队名 + 群聊 + 每个成员（点谁 = 跟谁说话）----
+            // ---- 左栏：团队数 → 团队群聊（每团队一条）→ 私聊（每人一条）----
             h('div', { key: 'side', className: 'at-chatside' }, [
-              h('div', { key: 'team', className: 'at-chatsideteam' },
-                sideRows.teamName === '' ? t('bots.chat.teamFallback') : sideRows.teamName),
-              h('div', { key: 'rows', className: 'at-chatsiderows' }, sideRows.rows.map((row) => h('button', {
+              // 顶部：多少个团队（用户要求）。
+              h('div', { key: 'tc', className: 'at-chatsideteam' }, sideRows.teamCountText),
+              // ① 团队群聊
+              h('div', { key: 'gh', className: 'at-chatsec' }, sideRows.groupTitle),
+              h('div', { key: 'groups', className: 'at-chatsiderows' }, sideRows.groups.map((row) => h('button', {
                 key: row.id,
                 type: 'button',
                 className: 'at-chatsiderow' + (row.selected === true ? ' at-chatsiderow--on' : ''),
                 'aria-current': row.selected === true ? 'true' : undefined,
-                // 群聊 → chatBotId=null；成员 → chatBotId=他的 id。
-                onClick: () => uiSelect({ chatBotId: row.isGroup === true ? null : row.id, botId: row.isGroup === true ? null : row.id }),
+                'data-testid': 'at-chat-group',
+                onClick: () => uiSelect({ chatBotId: null, botId: null }),
               }, [
-                row.isGroup === true ? IconChat(h, { size: '15px' }) : row.face,
+                IconChat(h, { size: '15px' }),
                 h('span', { key: 'b', className: 'at-chatsiderowbody' }, [
                   h('span', { key: 'n', className: 'at-chatsiderowname' }, row.name),
                   h('span', { key: 's', className: 'at-chatsiderowsub' }, row.sub),
                 ]),
-                row.full === true ? h('span', { key: 'f', className: 'at-badge at-badge--warn' }, t('bots.full')) : null,
               ]))),
+              // ② 私聊
+              h('div', { key: 'dh', className: 'at-chatsec' }, sideRows.dmTitle),
+              h('div', { key: 'dms', className: 'at-chatsiderows' }, sideRows.dms.map((row) => h('button', {
+                key: row.id,
+                type: 'button',
+                className: 'at-chatsiderow' + (row.selected === true ? ' at-chatsiderow--on' : ''),
+                'aria-current': row.selected === true ? 'true' : undefined,
+                'data-testid': 'at-chat-dm',
+                // 点某人 = 和他的私聊。
+                onClick: () => uiSelect({ chatBotId: row.id, botId: row.id }),
+              }, [
+                row.face,
+                h('span', { key: 'b', className: 'at-chatsiderowbody' }, [
+                  h('span', { key: 'n', className: 'at-chatsiderowname' }, row.name),
+                  h('span', { key: 's', className: 'at-chatsiderowsub' }, row.sub),
+                ]),
+                row.full === true ? h('span', { key: 'f', className: 'at-badge at-badge--warn at-badge--xs' }, t('bots.full')) : null,
+              ].filter((part) => part !== null)))),
             ]),
             // ---- 右栏：消息 + 输入框 + @ 补全 ----
             h('div', { key: 'main', className: 'at-chatmain' }, [
@@ -1634,9 +1653,14 @@ export function apply(ctx, options) {
                 : h('div', { key: 'list', className: 'at-chatlist' }, messages.map((message) => (
                   message.kind === 'system'
                     ? h('p', { key: message.id, className: 'at-chatsys' }, message.text)
-                    : h('div', { key: message.id, className: 'at-msg' }, [
+                    // ★ 左右分边（用户 2026-12-03 要求）：**Bot 在左，用户在右**。
+                    //   `.at-msg--own` 负责镜像：grid 列顺序反过来 + 气泡自己那侧收角。
+                    : h('div', {
+                      key: message.id,
+                      className: 'at-msg' + (message.own === true ? ' at-msg--own' : ''),
+                    }, [
                       h('div', { key: 'a', className: 'at-msgavatar' }, message.own === true
-                        ? h('span', { className: 'at-msgme' }, '我')
+                        ? h('span', { className: 'at-msgme' }, t('bots.chat.meShort'))
                         : message.face),
                       h('div', { key: 'b', className: 'at-msgbody' }, [
                         h('div', { key: 'w', className: 'at-msgwho' }, message.own === true ? t('bots.chat.me') : message.who),
