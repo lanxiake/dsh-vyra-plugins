@@ -509,7 +509,18 @@ export function createRoutes({ root, templates, now, log, bindHost } = {}) {
 
       // The fence runs before any routing answer is written, so a refused
       // request learns nothing about which paths exist.
-      const admitted = fenceAllows({ method, origin: req.headers.origin, host: req.headers.host, bindHost })
+      const admitted = fenceAllows({
+        method,
+        origin: req.headers.origin,
+        host: req.headers.host,
+        // The desktop client's page is not an http origin, so the scheme labels
+        // the request itself: `sec-fetch-site` separates its own pages from a
+        // cross-site initiator, and `referer` (which a page cannot set) tells an
+        // opaque `Origin: null` from the same-client case.
+        secFetchSite: req.headers['sec-fetch-site'],
+        referer: req.headers.referer,
+        bindHost,
+      })
       if (!admitted.ok) {
         return sendJson(res, 403, failure(CODES.forbidden, 'request refused by the workbench fence'))
       }
