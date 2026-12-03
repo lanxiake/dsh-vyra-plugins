@@ -2756,6 +2756,109 @@ body[data-ds-dark-theme] .smb-figure__frame > svg { filter: brightness(.85); }
       return [widths, resize];
     }
 
+    /* ── 离开再回来：上次停在哪一屏、哪一课、哪两栏开着（ADR-0015）─────────────
+       面板是 `main` 里一条 keyed 占位：学生切到别的菜单，理解成**卸载**而不是藏起来。
+       于是 `view` / `slug` / `nodeId` 这些 useState 全回到初值，再点「学习」一定是
+       主页第一屏——「接着上次」那张卡虽然还在，但它只落到 `continue_node`，
+       回不到学生离开时停下的那一课。
+
+       所以这三样和左右栏的开合一起存进浏览器本地偏好（与栏宽、动效档同一类东西，
+       不写进学习工作区）：键名跟着 `studymate.panes.v1` 的命名走。
+
+       两处要一起成立：
+         · **收下时先验**（`restoreView`）：科目 / 节点可能已被删掉或改名。存下来的 id
+           对不上今天的 payload 时逐级退回（课 → 科目 → 主页），绝不拿一个失效的 id
+           去渲染一棵找不到它的树。
+         · **左栏默认开着**：第一眼看正文就要有目录。但存过收起的、学生自己收起的，
+           下次仍旧收起——记忆值压过默认值。 */
+
+    const VIEW_KEY = 'studymate.view.v1';
+    const SCROLL_KEY = 'studymate.scroll.v1';
+    const VIEW_LEVELS = ['home', 'subject', 'lesson'];
+    const VIEW_TABS = ['题目', '问答'];
+
+    /** 读成一对象：没存过 / 无痕里抛 / 坏值一律当空，别让偏好读不了把阅读端带崩。 */
+    function readStoredJson(key) {
+      try {
+        const raw = JSON.parse(window.localStorage.getItem(key) || 'null');
+        return (raw && typeof raw === 'object') ? raw : {};
+      } catch (error) { return {}; }
+    }
+
+    /**
+     * 读成 `{ view, slug, nodeId, left, right, asked, tab }`：没存过 / 无痕里抛 / 坏值一律
+     * 读成「空」，别让偏好读不了把阅读端带崩。缺的字段一律归一成 `null`（不是 undefined）——
+     * 调用方靠 `=== null` 判「没有记忆值，走默认」，undefined 会把那条判断漏过去。
+     */
+    function readViewState() {
+      const raw = readStoredJson(VIEW_KEY);
+      return {
+        view: typeof raw.view === 'string' ? raw.view : null,
+        slug: typeof raw.slug === 'string' ? raw.slug : '',
+        nodeId: typeof raw.nodeId === 'string' ? raw.nodeId : '',
+        left: typeof raw.left === 'boolean' ? raw.left : null,
+        right: typeof raw.right === 'boolean' ? raw.right : null,
+        asked: raw.asked === 'left' || raw.asked === 'right' ? raw.asked : null,
+        tab: typeof raw.tab === 'string' ? raw.tab : null,
+      };
+    }
+
+    /** 写回整份（这几样总是一起变，拆成几个键反而容易读出新旧混搭的一份）。 */
+    function writeViewState(state) {
+      try {
+        window.localStorage.setItem(VIEW_KEY, JSON.stringify({
+          view: state.view, slug: state.slug || '', nodeId: state.nodeId || '',
+          left: state.left, right: state.right, asked: state.asked || null, tab: state.tab,
+        }));
+      } catch (error) { /* 存不下就算了：下次开在主页 */ }
+    }
+
+    /**
+     * 存下来的「在哪一屏」→ 这次**真的能落到**的那一屏。
+     *
+     * 逐级退：课（slug + nodeId 都在）→ 科目（slug 还在）→ 主页。没存过就是主页。
+     * 层级名不认识时只有 `view` 退回主页——`left` / `right` / `tab` 是**跨层级**的偏好
+     * （左栏开不开与在哪一屏无关），所以照旧留着。
+     *
+     * `left` / `right` 只认布尔：存过没有？没有就是 null，交给调用方走默认值。
+     */
+    function restoreView(saved, subjects) {
+      const fallback = { view: 'home', slug: '', nodeId: '', left: null, right: null, asked: null, tab: null };
+      const source = saved || {};
+      const list = subjects || [];
+      const bool = (value) => (typeof value === 'boolean' ? value : null);
+      const base = { left: bool(source.left), right: bool(source.right), asked: source.asked || null };
+      // 存下来的 tab 只认两个认识的名字：不认识就当没存过（默认「题目」）
+      if (VIEW_TABS.indexOf(source.tab) >= 0) base.tab = source.tab;
+      // 层级名不认识（老版本写进去的 / 坏值）：位置无从还原，但栏的偏好照旧带走
+      if (VIEW_LEVELS.indexOf(source.view) < 0) return Object.assign(fallback, base);
+
+      const subject = list.find((one) => one && one.slug === source.slug) || null;
+      if (source.view === 'home') return Object.assign(fallback, base, { view: 'home' });
+      if (!subject) return Object.assign(fallback, base);   // 这门科目没了：回主页，而不是落在一屏空壳上
+      if (source.view === 'subject') return Object.assign(fallback, base, { view: 'subject', slug: subject.slug });
+      const node = (subject.nodes || []).find((one) => one && one.id === source.nodeId) || null;
+      if (!node) return Object.assign(fallback, base, { view: 'subject', slug: subject.slug });
+      return Object.assign(fallback, base, { view: 'lesson', slug: subject.slug, nodeId: node.id });
+    }
+
+    /** 单栏那两级的滚动位置：按 `home` / 科目 slug 各记一条，回来时还在原处。 */
+    function readStoredScroll(key) {
+      const value = readStoredJson(SCROLL_KEY)[key];
+      return (typeof value === 'number' && isFinite(value) && value > 0) ? value : 0;
+    }
+
+    function writeStoredScroll(key, top) {
+      if (!key) return;
+      const value = Math.max(0, Math.round(top || 0));
+      try {
+        const table = readStoredJson(SCROLL_KEY);
+        if (table[key] === value) return;      // 没动过就别写盘
+        table[key] = value;
+        window.localStorage.setItem(SCROLL_KEY, JSON.stringify(table));
+      } catch (error) { /* 存不下就算了 */ }
+    }
+
     /**
      * 按当前画布算三栏（ADR-0011：右栏先拿、左栏先让、中栏永远保底 MIN_CENTER）。
      * `rails` 是两条窄轨的实际总宽（量出来的），`asked` 是学生最近要的那一栏。
@@ -2883,14 +2986,18 @@ body[data-ds-dark-theme] .smb-figure__frame > svg { filter: brightness(.85); }
       }, h('i', null));
     }
 
-    /** 左栏的节点树：按依赖层分组（与科目主页那张路线图同一套分层）。 */
-    function NodeTree({ subject, node, onLesson }) {
+    /**
+     * 左栏的节点树：按依赖层分组（与科目主页那张路线图同一套分层）。
+     * `captureScroll` 把 `.smb-left__body` 这个滚动区交给调用方——它自己的滚动位置
+     * 也要活过「切菜单再回来」（ADR-0015），但重置与恢复由 LessonNav 统一做。
+     */
+    function NodeTree({ subject, node, onLesson, captureScroll }) {
       const byLevel = [];
       for (const item of subject.nodes) {
         if (!byLevel[item.level]) byLevel[item.level] = [];
         byLevel[item.level].push(item);
       }
-      return h('div', null, byLevel.map((nodes, level) => {
+      return h('div', { ref: captureScroll }, byLevel.map((nodes, level) => {
         if (!nodes) return null;
         return h('div.smb-level', { key: level },
           h('div.smb-level__label', null, '第 ' + (level + 1) + ' 层'),
@@ -2917,7 +3024,7 @@ body[data-ds-dark-theme] .smb-figure__frame > svg { filter: brightness(.85); }
     }
 
     /** 左栏本体：节点树 + 四个附件折叠块（规格 §4.1）。只在课件阅读页出现。 */
-    function LessonNav({ subject, node, onLesson }) {
+    function LessonNav({ subject, node, onLesson, captureScroll }) {
       const terms = (subject.glossary || []).reduce((n, group) => n + group.terms.length, 0);
       const resources = (subject.reference || []).length
         + String(subject.resources_md || '').split('\n').filter((line) => line.trim().startsWith('- ')).length;
@@ -2933,7 +3040,7 @@ body[data-ds-dark-theme] .smb-figure__frame > svg { filter: brightness(.85); }
           h('span.smb-meta', null, total + ' 节点')),
         h('div.smb-left__body', null,
           h('div.smb-left__title', null, h('b', null, '节点')),
-          h(NodeTree, { subject, node, onLesson }),
+          h(NodeTree, { subject, node, onLesson, captureScroll }),
           h('div.smb-left__title', { style: { marginTop: 12 } }, h('b', null, '附在科目上的东西')),
           h(Fold, { title: '术语表', count: terms, open: fold.glossary, onToggle: () => toggle('glossary') },
             h(GlossaryBody, { groups: subject.glossary || [] })),
@@ -2969,15 +3076,16 @@ body[data-ds-dark-theme] .smb-figure__frame > svg { filter: brightness(.85); }
 
     /**
      * 第三级 · 课件阅读页（**三栏**）。规格 §4.1：
-     * 左导航 / 中正文 / 右检查器，左右栏**默认收起**——读正文时不该被抢宽度，
-     * 收起时各留一条窄轨，点一下就滑出来；正文里的题目标记直接展开右栏并定位。
+     * 左导航 / 中正文 / 右检查器。收起时各留一条窄轨，点一下就滑出来；
+     * 正文里的题目标记直接展开右栏并定位。
+     *
+     * 两栏的开合、右栏 tab、以及「最近要的那一栏」**住在 StudyMateApp**（ADR-0015）：
+     * 它们要跟着「上次停在哪一屏」一起存下来，而这一个组件在切菜单/换课时会被卸载重挂。
+     * 默认值也在那里给：左栏首次进入是**开着**的（第一眼看正文就要有目录），
+     * 右栏仍旧收起（读正文不该被抢宽度）。
      */
-    function LessonPage({ subject, node, lesson, attempts, record, labRuns, onLabRun, onLesson, onQuote, quote, onQuoteClear, widths, onResizePane, hostKit }) {
-      const [wantLeft, setWantLeft] = useState(false);
-      const [wantRight, setWantRight] = useState(false);
-      // 学生最近要的那一栏：画布只够让一栏降级成抽屉时，这个位归它（见 planPanes）
-      const [asked, setAsked] = useState(null);
-      const [tab, setTab] = useState('题目');
+    function LessonPage({ subject, node, lesson, attempts, record, labRuns, onLabRun, onLesson, onQuote, quote, onQuoteClear, widths, onResizePane, hostKit, panes }) {
+      const { wantLeft, setWantLeft, wantRight, setWantRight, asked, setAsked, tab, setTab } = panes;
       const [focus, setFocus] = useState(null);
       const frameRef = useRef(null);
       // 正文滚动区的位置与「读到哪一节」都归它管（切视图回来要回到原位，见 #76）
@@ -3091,6 +3199,29 @@ body[data-ds-dark-theme] .smb-figure__frame > svg { filter: brightness(.85); }
         },
       });
       const askOpen = rightOpen && tab === '问答';
+
+      /**
+       * 左栏那棵树滚到哪儿了：与单栏两级同一个键表（`studymate.scroll.v1`），
+       * 键是 `left:<slug>`——切菜单回来、换课再回来，树还停在刚才那一段（ADR-0015）。
+       * 只在挂载时回填一次；之后以学生的滚动为准（停手 200ms 落盘）。
+       */
+      const captureLeftScroll = useCallback((el) => {
+        if (!el) return undefined;
+        const key = 'left:' + subject.slug;
+        const start = readStoredScroll(key);
+        if (start > 0) el.scrollTop = start;
+        let timer = 0;
+        const onScroll = () => {
+          if (timer) clearTimeout(timer);
+          timer = setTimeout(() => { timer = 0; writeStoredScroll(key, el.scrollTop); }, 200);
+        };
+        el.addEventListener('scroll', onScroll, { passive: true });
+        return () => {
+          el.removeEventListener('scroll', onScroll);
+          if (timer) clearTimeout(timer);
+          writeStoredScroll(key, el.scrollTop);   // 收起这一栏 / 换课时会卸载，补写一次
+        };
+      }, [subject.slug]);
       // 引用跟着它来的那一课走。状态**不因换视图/换课被清**（清除只有两处，见最外层那份
       // state 的注释），但只有回到那一课的课件页才拿到面板上：别的课的引用混进这一课的提问，
       // 送出去的锚点与 `node` 就对不上了——那比没有引用更坏。
@@ -3111,7 +3242,7 @@ body[data-ds-dark-theme] .smb-figure__frame > svg { filter: brightness(.85); }
         : null;
 
       // 两条栏的内容先取出来：同一份要挨着两种形态用（并排的一栏 / 盖在正文上的抽屉）
-      const nav = h(LessonNav, { subject, node, onLesson });
+      const nav = h(LessonNav, { subject, node, onLesson, captureScroll: captureLeftScroll });
       const inspector = h(Inspector, {
         tab, onTab: (name) => { setAsked('right'); setTab(name); }, node, subject, groups, total, answered,
         attempts, record, labRuns, onLabRun, focus, quote: liveQuote, onQuoteClear, hostKit,
@@ -4203,9 +4334,19 @@ body[data-ds-dark-theme] .smb-figure__frame > svg { filter: brightness(.85); }
       const [paneWidths, resizePane] = usePaneWidths();
       // 动效档同属浏览器本地偏好，也住最外层（规格 §4.4）
       const [motion, pickMotion] = useMotion();
+      // 上次停在哪一屏：开局按本地偏好放（ADR-0015）。**不放 useState 的初值**——
+      // 那会儿 `subjects` 还没读回来，没法验证科目 / 节点还在不在（见下面的恢复 effect）。
       const [view, setView] = useState('home');
       const [slug, setSlug] = useState('');
       const [nodeId, setNodeId] = useState('');
+      // 左右两栏的开合与「最近要的那一栏」。学生离开时开着就还开着；没有记忆时
+      // 左栏默认**打开**（第一眼看正文就要有目录），右栏仍旧收起（读正文不该被抢宽度）。
+      const [wantLeft, setWantLeft] = useState(true);
+      const [wantRight, setWantRight] = useState(false);
+      const [asked, setAsked] = useState(null);
+      const [paneTab, setPaneTab] = useState('题目');
+      // 恢复只做一次：之后学生自己点了哪儿就是哪儿，重读 payload 不许把他拽回上一屏
+      const restoredRef = useRef(false);
       // 学生在正文里划出来的那一段（#92）。住在这里而不是 LessonPage 里：切 tab、点别处都会让
       // 面板重新挂载，引用必须比面板活得久。形状是**捕获那一下冻好的** `{ text, anchor }`，
       // 不是一个跟着实时选区跑的字符串。清除只有两处：学生点引用上的「删掉」，或提交成功——
@@ -4402,21 +4543,80 @@ body[data-ds-dark-theme] .smb-figure__frame > svg { filter: brightness(.85); }
         setAttempts((prev) => mergeNodeAttempts(prev, node.id, attemptsFromPayload(node), library.readSeq));
       }, [node && node.id, node && node.attempts && node.attempts.version]);
 
-      // 上屏后回到顶部——**只有单栏那两级**（主页 / 科目主页）：三级是「每一级一屏」，
+      // 上屏后滚到哪——**只有单栏那两级**（主页 / 科目主页）：三级是「每一级一屏」，
       // 从课件退回科目主页还停在正文中间会很怪。课件页**不走这里**：它有独立的滚动区，
       // 归 `useReadingPosition` 管，切视图回来要回到原位（#76）。
-      // 只在层级真的换了才归零：数据静默重读（`view`/`slug`/`nodeId` 没变）不该把位置打回顶部。
+      // 只在层级真的换了才动：数据静默重读（`view`/`slug`/`nodeId` 没变）不该把位置打回顶部。
+      //
+      // 换了层级之后：这一级存过位置就滚回去（ADR-0015：切菜单回来还在原处），没存过才是顶部。
       const scroller = useRef(null);
       const whereRef = useRef(null);
+      // 上屏时已经替学生滚过了：这一帧不许再被当成「学生自己滚到 0」写进偏好，
+      // 否则一次「回到主页 → 往下翻」就会被这次归零冲掉。
+      const scrollSettledRef = useRef(false);
       useEffect(() => {
         const where = view + '\u0000' + slug + '\u0000' + nodeId;
         if (whereRef.current === where) return;
         whereRef.current = where;
-        if (scroller.current) scroller.current.scrollTop = 0;
+        const el = scroller.current;
+        if (!el) return;
+        // 课件页不套这条滚动区（三栏壳里的正文自己管位置），只有单栏那两级要回原位
+        const key = view === 'subject' ? slug : (view === 'home' ? 'home' : '');
+        const top = key ? readStoredScroll(key) : 0;
+        el.scrollTop = top;
+        scrollSettledRef.current = top > 0;
         // 这里**以前清的是引用**（`setQuote(null)`）。换视图/换课不该清：清除只有「学生点删掉」
         // 与「提交成功」两处（#92）。引用自带来源锚点，别的课的面板拿不到它（LessonPage 按
         // `anchor.lesson` 守一道），所以留着不会串课——学生回那一课，引用还在。
       }, [view, slug, nodeId]);
+
+      /** 单栏那两级的滚动位置：停手 200ms 后落盘（滚动事件一次会来几十个，逐个写会卡）。 */
+      useEffect(() => {
+        const el = scroller.current;
+        if (!el) return undefined;
+        const key = view === 'subject' ? slug : (view === 'home' ? 'home' : '');
+        if (!key) return undefined;
+        scrollSettledRef.current = false;
+        let timer = 0;
+        const onScroll = () => {
+          if (timer) clearTimeout(timer);
+          timer = setTimeout(() => { timer = 0; scrollSettledRef.current = true; writeStoredScroll(key, el.scrollTop); }, 200);
+        };
+        // 换视图的那一帧刚落完 scrollTop，浏览器紧接着发一次 scroll——那一下不是学生滚的
+        const settle = setTimeout(() => { scrollSettledRef.current = true; }, 250);
+        el.addEventListener('scroll', onScroll, { passive: true });
+        return () => {
+          el.removeEventListener('scroll', onScroll);
+          clearTimeout(settle);
+          if (timer) { clearTimeout(timer); timer = 0; }
+          if (scrollSettledRef.current) writeStoredScroll(key, el.scrollTop);   // 切走那一刻补写一次
+          scrollSettledRef.current = false;
+        };
+      }, [view, slug]);
+
+      /* 恢复上一次停下的地方（ADR-0015）：等 payload 回来、科目 / 节点验过之后**只做一次**。
+         之后学生自己点了哪儿就是哪儿——静默重读不该把他拽回上一屏。 */
+      useEffect(() => {
+        if (restoredRef.current || library.status !== 'ready') return;
+        restoredRef.current = true;
+        const back = restoreView(readViewState(), subjects);
+        setView(back.view);
+        if (back.slug) setSlug(back.slug);
+        setNodeId(back.nodeId);
+        if (back.left !== null) setWantLeft(back.left);
+        if (back.right !== null) setWantRight(back.right);
+        setAsked(back.asked);
+        if (back.tab) setPaneTab(back.tab);
+      }, [library.status, subjects]);
+
+      // 记下来：下一次点「学习」就落回这一屏（切菜单是卸载，不是藏起来）
+      useEffect(() => {
+        if (!restoredRef.current) return;   // 还没恢复就先别写，免得把学生的记忆盖成主页
+        writeViewState({
+          view, slug, nodeId,
+          left: wantLeft, right: wantRight, asked, tab: paneTab,
+        });
+      }, [view, slug, nodeId, wantLeft, wantRight, asked, paneTab]);
 
       const goHome = () => setView('home');
       const goSubject = (next) => { setSlug(next.slug); setNodeId(''); setView('subject'); };
@@ -4445,7 +4645,8 @@ body[data-ds-dark-theme] .smb-figure__frame > svg { filter: brightness(.85); }
       return h('div.smb-root', { 'data-motion': motion },
         h(TopBar, { view, subject, node, onHome: goHome, onSubject: goSubject, onSearch: () => setPaletteOpen(true), motion, onMotion: pickMotion }),
         // 壳分层级（规格 §4.1）：主页与科目主页**单栏**（这条 .smb-scroll 就是唯一滚动区），
-        // 课件阅读页**三栏**，左右栏由 LessonPage 自己管、默认收起——所以它不套 .smb-scroll。
+        // 课件阅读页**三栏**（左右栏由 LessonPage 画，开合状态住在这上面，见 ADR-0015），
+        // 所以它不套 .smb-scroll。
         reading
           ? h(LessonPage, {
             subject, node, lesson, attempts, record,
@@ -4453,6 +4654,7 @@ body[data-ds-dark-theme] .smb-figure__frame > svg { filter: brightness(.85); }
             onLesson: goLesson, onQuote: setQuote, quote,
             onQuoteClear: clearQuote,
             widths: paneWidths, onResizePane: resizePane, hostKit,
+            panes: { wantLeft, setWantLeft, wantRight, setWantRight, asked, setAsked, tab: paneTab, setTab: setPaneTab },
           })
           : h('div.smb-scroll', { ref: scroller },
             view === 'lesson' && subject && node
@@ -5337,6 +5539,13 @@ body[data-ds-dark-theme] .smb-figure__frame > svg { filter: brightness(.85); }
         // 不给链接」都在 test_client_related.mjs 里钉；真浏览器里点一下那条在
         // browser/related_links_test.mjs。
         relatedTarget, relatedIsExternal, relatedItemNode, Block,
+        // ADR-0015：切菜单再回来要落回原处。`restoreView` 是**收下时的验证**——失效的科目 /
+        // 节点必须逐级退回（课 → 科目 → 主页），套件把各种失效组合喂进去逐条钉
+        // （scripts/tests/test_client_restore.mjs）。读写那两个在 Node 里没有 localStorage，
+        // 套件自己塞一个假的 window 进去再调。
+        restoreView, readViewState, writeViewState, readStoredScroll, writeStoredScroll,
+        VIEW_KEY, SCROLL_KEY,
+        NodeTree, LessonNav, LessonPage,
       });
     }
 

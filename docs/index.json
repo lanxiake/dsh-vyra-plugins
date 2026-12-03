@@ -2846,6 +2846,16 @@
       },
       "versions": [
         {
+          "version": "2.3.0",
+          "publishTimestamp": 0,
+          "source": {
+            "type": "git",
+            "url": "https://gitcode.com/qq_42997950111111111111111sfq/dsh-vyra-plugins.git",
+            "commit": "PENDING",
+            "path": "plugins/vyra-studymate"
+          }
+        },
+        {
           "version": "2.2.1",
           "publishTimestamp": 1795679988,
           "source": {

@@ -2965,6 +2965,22 @@ export const manifest: MarketManifest = {
       },
       icon: STUDYMATE_ICON,
       versions: {
+        // 2.3.0 remembers where you were: switching menus unmounts the panel, so
+        // the level, subject, lesson, pane state, right-tab and scroll offsets
+        // are kept in local storage and replayed on the next open (verified
+        // against the live library first, stepping back lesson -> subject ->
+        // home when an id is gone). The left contents pane now opens by
+        // default on entering a lesson, still yielding to a remembered
+        // collapse. See ADR-0015.
+        '2.3.0': {
+          publishTimestamp: 0,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'PENDING',
+            path: 'plugins/vyra-studymate',
+          },
+        },
         '2.2.1': {
           publishTimestamp: 1795679988,
           source: {
