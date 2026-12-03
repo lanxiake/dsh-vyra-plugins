@@ -89,6 +89,7 @@
  * @module dsh-vyra-agent-team/members/materialize
  */
 import { createHash, randomUUID } from 'node:crypto'
+import { mkdir } from 'node:fs/promises'
 
 import { IDENTITY_SECTION } from '../constants.js'
 import { createKeyedQueue } from '../keyed-queue.js'
@@ -803,6 +804,28 @@ async function materializeNow(rt, teamId, agentId, options = {}) {
     // `restrictUnknownTools` 的 `ok === false` = 用户写的 deny 仍有名字对模型可见。
     // Task 9 契约第二条：**记进 `runtimeSetup` 并告警，而不是当作成功**。这里两者都做。
     outcome.denyOk = denied.ok !== false
+  }
+
+  // ★ 工作区目录**必须真的存在**（真机踩过：Agent 一条消息都不回）。
+  //
+  //   `workspacePathOf` 的契约是"同步、不落盘"，注释里写着"目录由宿主的会话创建过程
+  //   按需建立"—— 但宿主**并不会**建它。于是 `agents.create({ meta: { cwd } })` 拿到一个
+  //   不存在的 cwd，物化在宿主内部失败：session 建不出来、`activity` 永远是 `unknown`、
+  //   群里发的话只能排队或丢弃。表现就是"发了消息没人回"，而账本上看不出任何错误。
+  //
+  //   在这里 mkdir -p：幂等，已存在就是 no-op。
+  if (typeof workspacePath === 'string' && workspacePath !== '') {
+    try {
+      await mkdir(workspacePath, { recursive: true })
+    } catch (error) {
+      // 建不出来就照实失败，不要带着一个假 cwd 去 create —— 那会得到一个"看起来在跑、
+      // 其实永远不动"的 Agent，比直接报错难查得多。
+      return failed(
+        writeFailure(error),
+        `无法创建团队工作区 ${workspacePath}：${messageOf(error)}`,
+        { cause: error },
+      )
+    }
   }
 
   let handle
