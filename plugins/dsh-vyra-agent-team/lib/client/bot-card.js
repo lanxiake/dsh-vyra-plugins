@@ -88,9 +88,11 @@ export function botCard(h, page, ctx) {
       key: cell.id,
       className: 'at-trow',
     }, [
-      // 左：标题 + 元信息
+      // 左：序号 + 标题 + 元信息
       h('div', { key: 'l', className: 'at-trowleft' }, [
         h('div', { key: 's', className: 'at-tsub' }, [
+          // ★ 序号（用户要求）：这一页里的第几条，翻页后从 1 重新数。
+          h('span', { key: 'seq', className: 'at-tseq' }, String(cell.seq ?? '')),
           cell.subject === '' ? cell.id : cell.subject,
           cell.isChat === true
             ? h('span', { key: 'chat', className: 'at-badge at-badge--biz at-badge--xs' }, cell.chatBadgeText)

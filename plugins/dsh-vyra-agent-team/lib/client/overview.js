@@ -82,8 +82,13 @@ export function overviewCards(bots, input = {}) {
       pages: paged.pages,
       hasPrev: paged.hasPrev,
       hasNext: paged.hasNext,
-      // 看板列：每列一个任务，列内可以上下再放东西（用户要的"五列竖向看板"）。
-      columns: paged.items.map((task) => botTaskRow(task, input)),
+      // 看板列：每列一个任务，带**序号**（用户 2026-06-03：概览团队任务面板要加序号）。
+      // 序号是本页内的位置（1 起），翻页后重新从 1 数 —— 它回答"这页第几条"，
+      // 而不是"这个团队历史第几条"。
+      columns: paged.items.map((task, index) => ({
+        ...botTaskRow(task, input),
+        seq: index + 1,
+      })),
       // 标题用 Bot 名 + 任务数（用户明确要求，不再写"这个 Bot 的任务"）。
       titleText: `${header.name} 的任务 (${paged.total})`,
     })

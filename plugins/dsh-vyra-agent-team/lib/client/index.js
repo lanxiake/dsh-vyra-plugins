@@ -1116,6 +1116,12 @@ export function apply(ctx, options) {
     const [editorBusy, setEditorBusy] = options.useState(() => false)
     // 概览里每张卡的当前页码（botId → page）。翻一张卡不影响其他卡。
     const [cardPage, setCardPage] = options.useState(() => ({}))
+    // 清空聊天历史的进行中状态（防连点）。
+    const [clearingChat, setClearingChat] = options.useState(() => false)
+    // 服务端有没有 `clear-chat`：`list-teams` 的 capabilities 里出现它才显示按钮。
+    // 这样后端一上线 op，按钮**自动出现**，前端不用改动。
+    const canClearChat = Array.isArray(snapshot.snap?.capabilities)
+      && snapshot.snap.capabilities.includes('clear-chat')
     // 群聊输入框的草稿（同样的理由：敲字不该惊动侧栏与轮询）
     const [chatDraft, setChatDraft] = options.useState(() => '')
   // 真实光标位置：@ 补全要靠它判断"@ 后面打了什么"，不能假设光标在末尾。
@@ -1227,6 +1233,39 @@ export function apply(ctx, options) {
     if (node !== null && node !== undefined && typeof node.setSelectionRange === 'function') {
       options.setTimer?.(() => node.setSelectionRange(next.caret, next.caret), 0)
     }
+  }
+
+  /**
+   * 清空当前对话窗口的历史（用户要求：群聊中删除历史会话）。
+   *
+   * 走服务端的 `clear-chat`（真删事件账本里的那些行）：
+   * - 群聊：清掉这个团队的群历史；
+   * - 私聊：只清掉**和这个人**的那部分（`botId` 传过去，服务端按归属过滤）。
+   *
+   * 后端还没实现这个 op 时，`data.client.call` 会回 `unknown-op` —— 这里把它
+   * **原样报给用户**，而不是假装成功（那会让用户以为删掉了，其实还在）。
+   */
+  const clearChat = () => {
+    if (clearingChat === true) return
+    const teamId = snapshot.teamId
+    if (typeof teamId !== 'string' || teamId === '') return
+    setClearingChat(true)
+    void (async () => {
+      try {
+        const payload = chatTarget === null ? { teamId } : { teamId, botId: chatTarget }
+        const result = await data.client.call('clear-chat', payload)
+        if (result.ok !== true) {
+          const reason = result.error?.message ?? ''
+          data.reportError?.({
+            message: reason === '' ? t('error.network') : t('bots.chat.clearFailed') + '：' + reason,
+          })
+          return
+        }
+        await data.client.bump(teamId)
+      } finally {
+        setClearingChat(false)
+      }
+    })()
   }
 
   const sendChat = () => {
@@ -1558,9 +1597,26 @@ export function apply(ctx, options) {
             ]),
             // ---- 右栏：消息 + 输入框 + @ 补全 ----
             h('div', { key: 'main', className: 'at-chatmain' }, [
-              h('div', { key: 'title', className: 'at-chattitle' }, chatBot === null
-                ? t('bots.chat.groupName')
-                : t('bots.chat.directTitle', { name: String(chatBot.name ?? '') })),
+              h('div', { key: 'title', className: 'at-chattitle' }, [
+                h('span', { key: 't' }, chatBot === null
+                  ? t('bots.chat.groupName')
+                  : t('bots.chat.directTitle', { name: String(chatBot.name ?? '') })),
+                // ★ 清空历史（用户要求：群聊中删除历史会话）。
+                //
+                //   ⚠️ 服务端 `clear-chat` op 尚未实现（后端由别的 Agent 接手）。
+                //   服务端就绪前**不显示**这个按钮：宁可暂时没有入口，也不给一个点了必然
+                //   失败的按钮 —— 那比没有更糟。`canClearChat` 由装配层在 op 存在时置 true。
+                canClearChat === true
+                  ? h('button', {
+                    key: 'clear',
+                    type: 'button',
+                    className: 'at-btn at-btn--ghost at-btn--sm at-chatclear',
+                    'data-testid': 'at-chat-clear',
+                    disabled: clearingChat === true,
+                    onClick: () => clearChat(),
+                  }, clearingChat === true ? t('bots.chat.clearing') : t('bots.chat.clear'))
+                  : null,
+              ].filter((part) => part !== null)),
               messages.length === 0
                 ? h('div', { key: 'empty', className: 'at-chatguide' }, [
                   h('div', { key: 't', className: 'at-chatguide-title' }, t('bots.chat.guideTitle')),
@@ -1568,8 +1624,22 @@ export function apply(ctx, options) {
                     ? t('bots.chat.guideSub')
                     : t('bots.chat.guideDirect', { name: String(chatBot.name ?? '') })),
                   h('div', { key: 'tryh', className: 'at-chatguide-trytitle' }, t('bots.chat.tryTitle')),
-                  h('ul', { key: 'try', className: 'at-chatguide-list' }, [1, 2, 3].map((n) =>
-                    h('li', { key: String(n) }, t('bots.chat.try' + n)))),
+                  // ★ 三条用例**可点击**：点一下填进输入框（用户要求：不自动发送，让用户改完再发）。
+                  h('ul', { key: 'try', className: 'at-chatguide-list' }, [1, 2, 3].map((n) => h('li', {
+                    key: String(n),
+                  }, h('button', {
+                    type: 'button',
+                    className: 'at-tryitem',
+                    'data-testid': 'at-chat-try-' + n,
+                    onClick: () => {
+                      setChatDraft(t('bots.chat.try' + n))
+                      setChatCaret(t('bots.chat.try' + n).length)
+                      setMentionClosed(false)
+                      // 填完把焦点交还输入框，用户可以直接接着改 / 回车发送。
+                      const node = chatInputRef.current
+                      if (node !== null && node !== undefined && typeof node.focus === 'function') node.focus()
+                    },
+                  }, t('bots.chat.try' + n))))),
                 ])
                 : h('div', { key: 'list', className: 'at-chatlist' }, messages.map((message) => (
                   message.kind === 'system'

@@ -288,7 +288,6 @@ export const CSS = [
   '.at-chatsiderowname{font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
   '.at-chatsiderowsub{font-size:11px;color:var(--dsw-alias-label-tertiary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
   '.at-chatmain{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0;padding-left:14px}',
-  '.at-chattitle{font-size:13px;font-weight:650;color:var(--dsw-alias-label-primary);padding:0 0 10px;flex:none}',
   '.at-chatlist{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:12px;padding:14px}',
   '.at-msg{display:grid;grid-template-columns:26px minmax(0,1fr);gap:10px;align-items:start}',
   '.at-msgavatar{grid-column:1}',
@@ -401,6 +400,11 @@ export const CSS = [
   '.at-cardshead .at-btn{margin-left:auto;display:inline-flex;align-items:center;gap:4px}',
   '.at-cardstitle{font-size:11px;font-weight:600;letter-spacing:.02em;color:var(--dsw-alias-label-tertiary)}',
   '.at-trows{display:flex;flex-direction:column}',
+  '.at-chattitle>span:first-child{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+  '.at-chatclear{flex:none}',
+  '.at-tseq{flex:none;min-width:16px;font-size:10.5px;font-weight:600;color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums}',
+  '.at-tryitem{display:block;width:100%;text-align:left;border:0;background:transparent;color:inherit;font:inherit;font-size:12.5px;line-height:1.6;padding:0;cursor:pointer}',
+  '.at-tryitem:hover{color:var(--dsw-alias-label-primary)}',
   
 ].join('\n')
 
