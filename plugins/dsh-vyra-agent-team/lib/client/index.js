@@ -1191,9 +1191,13 @@ export function apply(ctx, options) {
       [inputs.bots, cardPage, language],
     )
     // 候选跟着输入框真值走：打了 @Le 就只剩 Lead，打完 "@Lead " 就自然收起。
-  const mention = options.useMemo(() => mentionPopup({
-    bots: inputs.bots, text: chatDraft, caret: chatCaret, locale: language, h, active: mentionIndex,
-  }), [inputs.bots, language, chatDraft, chatCaret, mentionIndex])
+  // ★ @ 补全**只在群聊里**（用户 2026-12-03：私聊没有 @ 成员这回事 ——
+  //   私聊本来就是一对一的，再点名没有意义）。
+  const mention = options.useMemo(() => (chatTarget !== null
+    ? { open: false, fragment: '', at: -1, items: [], hint: '', active: -1 }
+    : mentionPopup({
+      bots: inputs.bots, text: chatDraft, caret: chatCaret, locale: language, h, active: mentionIndex,
+    })), [inputs.bots, language, chatDraft, chatCaret, mentionIndex, chatTarget])
   // 右侧对话当前对应的对象：群聊（null）或某个成员。
   // 「群聊页」默认是群聊；在群聊页里点了某个成员就成了和他的单聊。
   const chatTarget = ui.chatBotId ?? null
@@ -1582,6 +1586,19 @@ export function apply(ctx, options) {
                       ]),
                     ])
                 ))),
+              mentionOpen
+                ? h('div', { key: 'mention', className: 'at-mentionpop' }, [
+                  ...mention.items.map((item, index) => h('button', {
+                    // 高亮与键盘共用一个来源（mention.active），"看到的"就是"回车会选的"。
+                    className: 'at-mentionitem' + (index === mention.active ? ' at-mentionitem--on' : ''),
+                    onMouseEnter: () => setMentionIndex(index),
+                    key: item.id,
+                    type: 'button',
+                    onClick: () => applyMention(item),
+                  }, [item.face, h('span', {}, item.name), h('span', { className: 'at-badge' }, item.badge)])),
+                  h('p', { className: 'at-mentionhint' }, mention.hint),
+                ])
+                : null,
               h('div', { key: 'compose', className: 'at-chatcompose' }, [
                 h('input', {
                   type: 'text',
@@ -1618,19 +1635,6 @@ export function apply(ctx, options) {
                   onClick: () => sendChat(),
                 }, t('bots.chat.send')),
               ]),
-              mentionOpen
-                ? h('div', { key: 'mention', className: 'at-mentionpop' }, [
-                  ...mention.items.map((item, index) => h('button', {
-                    // 高亮与键盘共用一个来源（mention.active），"看到的"就是"回车会选的"。
-                    className: 'at-mentionitem' + (index === mention.active ? ' at-mentionitem--on' : ''),
-                    onMouseEnter: () => setMentionIndex(index),
-                    key: item.id,
-                    type: 'button',
-                    onClick: () => applyMention(item),
-                  }, [item.face, h('span', {}, item.name), h('span', { className: 'at-badge' }, item.badge)])),
-                  h('p', { className: 'at-mentionhint' }, mention.hint),
-                ])
-                : null,
             ]),
           ])
         })()
