@@ -2973,11 +2973,11 @@ export const manifest: MarketManifest = {
         // default on entering a lesson, still yielding to a remembered
         // collapse. See ADR-0015.
         '2.3.0': {
-          publishTimestamp: 0,
+          publishTimestamp: 1796314992,
           source: {
             type: 'git',
             url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
-            commit: 'PENDING',
+            commit: 'b555bf23bfe13c88a259e770a9e14b24cc50c1ad',
             path: 'plugins/vyra-studymate',
           },
         },

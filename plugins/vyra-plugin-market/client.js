@@ -2457,6 +2457,8 @@ window.__ModuleLoader__.load({
       // Wired in stage B, where the editor, undo and import/export land; the
       // brief fixes their text now so a later task cannot invent its own words.
       wbUndo: '撤销',
+      wbDeleteTitle: '删除「{title}」的定义',
+      wbDeleteSub: '只删除这套工作台的成员与启用状态，不会卸载任何插件。',
       wbEdit: '编辑',
       wbNewBlank: '空白新建',
       wbImport: '导入 JSON',
@@ -2728,6 +2730,8 @@ window.__ModuleLoader__.load({
       wbSwitch: 'Switch',
       // Wired in stage B, where the editor, undo and import/export land.
       wbUndo: 'Undo',
+      wbDeleteTitle: 'Delete the definition of "{title}"',
+      wbDeleteSub: 'Removes this workbench\'s members and enabled set. No plugin is uninstalled.',
       wbEdit: 'Edit',
       wbNewBlank: 'New blank',
       wbImport: 'Import JSON',
@@ -6427,7 +6431,16 @@ window.__ModuleLoader__.load({
                   busy !== null ? null : h('button', {
                     key: 'export', className: 'vpm-btn small',
                     onClick: () => { void exportWorkbench(row.id) },
-                  }, t('wbExport')))))
+                  }, t('wbExport')),
+                  // Deleting removes the definition only — the plugins it
+                  // installed stay (the service's DELETE says so). Two presses:
+                  // the first arms, any other press disarms.
+                  busy !== null ? null : h('button', {
+                    key: 'delete',
+                    className: `vpm-btn small${deleteArmed === row.id ? ' primary' : ''}`,
+                    title: deleteArmed === row.id ? t('wbDeleteArmed') : t('wbDelete'),
+                    onClick: () => { void pressDelete(row.id) },
+                  }, deleteArmed === row.id ? t('wbDeleteArmed') : t('wbDelete')))))
           })))
 
       const kpis = (values) => h('div', { className: 'vpm-wb-kpis', key: 'kpis' },

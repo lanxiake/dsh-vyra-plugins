@@ -1329,6 +1329,47 @@ await (async () => {
     assert.equal(findAll(changed, (node) => texts(node).join('') === 'wbCurrent').length, 0, 'the inactive one is not')
     assert.ok(texts(changed).join(' | ').includes('wbAgentChanged'), 'a workbench an Agent changed says so')
     assert.ok(!texts(current).join(' | ').includes('wbAgentChanged'), 'an untouched one does not')
+    // Every card carries its three actions, and deleting is the two-press kind.
+    // `pressDelete` shipped with no button to reach it; this is that button.
+    const labelsOf = (card) => findAll(card, (node) => node.type === 'button').map((node) => texts(node).join(''))
+    for (const card of [current, changed]) {
+      const labels = labelsOf(card)
+      assert.ok(labels.includes('wbEdit'), `edit is offered, got ${labels.join('/')}`)
+      assert.ok(labels.includes('wbExport'), `export is offered, got ${labels.join('/')}`)
+      assert.ok(labels.includes('wbDelete'), `delete is offered, got ${labels.join('/')}`)
+    }
+  }
+  // 4b. The first press on delete only arms it; the second sends the DELETE.
+  //     Arming sends nothing, so a stray click cannot lose a workbench.
+  {
+    const mounted = await openWorkbench({
+      service: {
+        bundles: [],
+        state: { version: 1, active: null, workbenches: ['my-writer'], history: [] },
+        workbenches: [stored('my-writer', 'Writer Desk', [{ name: 'alpha', enabled: true }])],
+        templates: [],
+      },
+    })
+    // `settle()` re-renders and RETURNS the new tree; the one captured at mount
+    // is a snapshot, so every read below goes through it.
+    let tree = mounted.tree
+    const press = async () => {
+      const deleteButton = findAll(tree, (node) => node.type === 'button'
+        && ['wbDelete', 'wbDeleteArmed'].includes(texts(node).join('')))[0]
+      deleteButton.props.onClick()
+      tree = await mounted.settle()
+      return deleteButton
+    }
+    const deleteButton = () => findAll(tree, (node) => node.type === 'button'
+      && ['wbDelete', 'wbDeleteArmed'].includes(texts(node).join('')))[0]
+    const deletes = () => mounted.serviceCalls.filter((call) => call.method === 'DELETE')
+    assert.ok(deleteButton() !== undefined, 'the card offers delete')
+    assert.equal(texts(deleteButton()).join(''), 'wbDelete', 'it starts unarmed')
+    await press()
+    assert.equal(texts(deleteButton()).join(''), 'wbDeleteArmed', 'the first press arms it')
+    assert.equal(deletes().length, 0, 'arming sends nothing')
+    await press()
+    assert.equal(deletes().length, 1, 'the second press deletes exactly once')
   }
   // 5. Switching shows its plan first, and that plan only stops the members the
   //    old workbench alone lists.
