@@ -2847,11 +2847,11 @@
       "versions": [
         {
           "version": "2.3.0",
-          "publishTimestamp": 0,
+          "publishTimestamp": 1796314992,
           "source": {
             "type": "git",
             "url": "https://github.com/lanxiake/dsh-vyra-plugins.git",
-            "commit": "PENDING",
+            "commit": "3029a89894ef16fd7b20723ffcbc0a4ea4521cec",
             "path": "plugins/vyra-studymate"
           }
         },

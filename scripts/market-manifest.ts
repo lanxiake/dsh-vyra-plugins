@@ -2977,7 +2977,7 @@ export const manifest: MarketManifest = {
           source: {
             type: 'git',
             url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
-            commit: 'b555bf23bfe13c88a259e770a9e14b24cc50c1ad',
+            commit: '3029a89894ef16fd7b20723ffcbc0a4ea4521cec',
             path: 'plugins/vyra-studymate',
           },
         },
