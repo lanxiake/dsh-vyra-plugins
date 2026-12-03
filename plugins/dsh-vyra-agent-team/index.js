@@ -343,6 +343,8 @@ function makeGet(ctx) {
  * @returns {object} `rt`（形状见模块注释 §2）。
  */
 export function apply(ctx, config = {}) {
+
+
   const warn = makeWarn(ctx)
   const info = makeInfo(ctx)
   const get = makeGet(ctx)
@@ -1120,11 +1122,24 @@ export function apply(ctx, config = {}) {
       warn(`Bot 身份段未装上（${identityReport.reason}）：模型不知道自己是谁，但团队仍可运行`)
     }
     // ★ M0：启动时把老数据迁到 Bot 模型。永不抛，失败了也只是"暂时按旧模型显示"。
-    void migrateOnStartup(root, warn).catch(() => undefined)
+    //
+    // ⚠️ **必须等写权落定之后再迁**（真机踩到的：面板一片"还没有 Bot"）：
+    //   迁移要写 `bots/`，而 `writeBot` 的门禁是 `isHeld(root)` —— 它看的是 `state.lock`。
+    //   这一行原本和下面的 `ensureWriteAccess('startup')` **并发发起**，两者没有顺序关系；
+    //   迁移先跑到 `writeBot` 时锁文件里写的还是别人的/还没有，于是直接抛 `read-only`，
+    //   异常被 `catch` 吞成一行 warn，**数据永远迁不成**，面板就一直是空态。
+    //
+    //   先 `await` 拿写权，再迁；拿不到写权（另一个窗口确实持锁）就跳过迁移 —— 那是
+    //   正确的：那个窗口自己会迁。本窗口在定时重试拿到写权后不再补迁移，因为那时
+    //   `bots/` 已由对方写好，`runMigration` 会自己返回 `already-migrated`。
+    void ensureWriteAccess('startup')
+      .catch(() => undefined)
+      .then(() => migrateOnStartup(root, warn))
+      .catch(() => undefined)
       // 迁完之后立刻建一次索引：面板首屏就能看到 Bot，而不是等某个会话创建才触发
       .then(() => rebuildSessionIndex().catch(() => undefined))
-    // 启动时的那次 acquire 不阻塞 apply（它要读盘）：在 effect 里发起，结论写进 writeState。
-    void ensureWriteAccess('startup').catch(() => undefined)
+    // 启动时的那次 acquire 不阻塞 apply（它要读盘）：上面那一串已经把它发起过了，
+    // 迁移排在它后面。这里不再重复发起第二次 —— 两次 acquire 会互相排队，多一次没有意义。
     // 定时重试（§3 的第二条路）。测试可以注入 `config.setInterval` 拿一个可手摇的替身。
     const every = hooks.setInterval ?? setInterval
     timer = every(() => {

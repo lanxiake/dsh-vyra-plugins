@@ -42,6 +42,7 @@
  * @module dsh-vyra-agent-team/client/bot-first
  */
 
+import { FACE_ICONS, VIEW_ICONS } from './icons.js'
 import { translator } from './locales.js'
 
 /** `face()` 认得的尺寸（缺省与未知值都落到 `sm`）。 */
@@ -171,8 +172,16 @@ export function faceStateOf(bot) {
  * @param {Array<unknown>} [children]
  * @returns {{ type: string, props: Record<string, unknown> }}
  */
-function el(type, props, children) {
+function el(type, props, children, h) {
   const rest = children === undefined ? [] : children.filter((child) => child !== null && child !== undefined)
+  // ★ 宿主给了 `h` 就必须用它产出**真 React 元素**。
+  //
+  //   手搓 `{ type, props }` 在 React 18 里会抛 Minified React error #31
+  //   （"object with keys {type, props}"），整个插槽当场崩掉 —— 真机踩过两次。
+  //   `h` 缺省时才退回旧形状（Node 侧单元测试与 SSR 没有 React）。
+  if (typeof h === 'function') {
+    return h(type, props ?? {}, rest.length === 0 ? undefined : rest)
+  }
   return { type, props: { ...props, children: rest.length === 1 ? rest[0] : rest } }
 }
 

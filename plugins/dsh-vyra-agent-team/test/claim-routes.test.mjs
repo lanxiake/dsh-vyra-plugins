@@ -143,15 +143,16 @@ describe('claim-team 路由', () => {
     }
   })
 
-  test('★ 鉴权失败 → 401，且不写盘', { timeout: TIMEOUT_MS }, async () => {
+  test('★ 新契约：401 栅栏不再挡住认领（认领本来就要能工作）', { timeout: TIMEOUT_MS }, async () => {
+    // 原断言："鉴权失败 → 401，且不写盘"。2026-12-03 按用户裁定移除栅栏后，认领必须照常成功 ——
+    // 否则 `dsh-app://` 页面里根本没法认领团队（那正是栅栏挡死面板的同一条路）。
     const { rt, root } = await makeRt({ connection: deniedConnection() })
     const db = await rt.db()
     try {
       const routes = createRoutes(rt)
       const answer = await call(routes, OP_NAMES.CLAIM_TEAM, { teamId: TEAM_A, sessionId: SESSION_ONE })
-      assert.equal(answer.envelope.ok, false)
-      assert.equal(answer.envelope.error.code, 'auth-failed')
-      assert.equal((await readTeam(root, TEAM_A)).agents[LEAD_A].sessionId, null)
+      assert.equal(answer.envelope.ok, true, JSON.stringify(answer.envelope))
+      assert.equal((await readTeam(root, TEAM_A)).agents[LEAD_A].sessionId, SESSION_ONE, '认领真的落盘了')
     } finally {
       db.close()
     }

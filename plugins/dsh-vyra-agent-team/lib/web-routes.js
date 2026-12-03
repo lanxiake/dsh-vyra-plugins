@@ -125,6 +125,7 @@ export const OP = Object.freeze([
   'save-agent',
   'delete-agent',
   'halt',
+  'resume',
   'create-task',
   'cancel-task',
   'send-user-message',
@@ -593,6 +594,10 @@ function connectionOf(rt) {
 /**
  * 栅栏的判决（fail-closed）。
  *
+ * ⚠️ **本函数当前不再被 `handle` 调用**（见 `handle` 里 ① 的注释：`dsh-app://` 页面拿不到
+ * 凭据，栅栏把面板整个挡死了，已按用户裁定移除）。但它**仍然导出**：判定规则本身是对的，
+ * 用例仍在钉它，将来恢复鉴权（或把它用在别的入口上）时不用重写。
+ *
  * `requestRejection` 返回 `undefined` = 放行；`401` / `403` = 拒绝（**原样**回传 —— 宿主
  * 同一个调用还覆盖 Host/Origin 栅栏，见 Task 0 T-6，不要自己另写一套判定）。返回别的
  * 东西（`0` / `200` / `true` / 字符串 / `999`）= 契约被破坏：既不能当放行，也不能当状态码。
@@ -601,7 +606,7 @@ function connectionOf(rt) {
  * @param {object} req
  * @returns {{ ok: true } | { ok: false, error: object }}
  */
-function gate(rt, req) {
+export function gate(rt, req) {
   const connection = connectionOf(rt)
   if (connection === null || connection === undefined || typeof connection.requestRejection !== 'function') {
     return refuse(fail(
@@ -1228,6 +1233,15 @@ async function opSaveAgent(rt, body) {
     }
   }
 
+  // ★ 没传 capabilities 时给**全套能力**。
+  //
+  //   不这么做的话，新建出来的成员 `capabilities: []` → 一个能力工具都没有
+  //   （连群聊的 team_post 之外的活都干不了），在界面上就是"它怎么什么都不会"。
+  //   显式传了（哪怕是空数组）就照用户的来，不覆盖。
+  const capabilitiesOrDefault = body.capabilities === undefined
+    ? [...CAPABILITY_IDS]
+    : capabilities.value
+
   // ④ 其余字段。
   const denyTools = stringArrayField(body, 'denyTools', { max: 200 })
   if (!denyTools.ok) return { envelope: failEnvelope(denyTools.error) }
@@ -1246,7 +1260,7 @@ async function opSaveAgent(rt, body) {
     name: name.value,
     role: role.value,
     persona: persona.value,
-    capabilities: capabilities.value,
+    capabilities: capabilitiesOrDefault,
     denyTools: denyTools.value,
     skills: skills.value,
     model: model.value,
@@ -1451,6 +1465,39 @@ async function opHalt(rt, body) {
  *
  * @returns {Promise<object>}
  */
+/**
+ * 恢复一个被 `halt` 停掉的团队。
+ *
+ * 与 `halt` 对称：只改团队级三个字段（`phase` / `halted` / `haltReason`），
+ * **不动**任务与成员。被 `halt` 取消的任务已经是终态，恢复不会让它们重新跑 ——
+ * 要重跑就重新派活（这是有意的：静默复活一堆半截任务比"没恢复"更糟）。
+ *
+ * 幂等：没在 halted 的团队上调它返回 `alreadyRunning: true`，不报错。
+ *
+ * @returns {Promise<object>}
+ */
+async function opResume(rt, body) {
+  const teamId = teamIdOf(body)
+  if (!teamId.ok) return { envelope: failEnvelope(teamId.error) }
+
+  let alreadyRunning = false
+  try {
+    await rt.mutateTeam(teamId.value, (team) => {
+      const wasHalted = team.halted === true || team.phase === 'halted'
+      alreadyRunning = !wasHalted
+      if (!wasHalted) return
+      team.halted = false
+      team.haltReason = null
+      team.phase = 'running'
+    }, { readTeam: (id) => readTeamOf(rt, id).then((found) => (found.ok ? found.value : null)) })
+  } catch (error) {
+    if (error?.routeError !== undefined) return { envelope: failEnvelope(error.routeError) }
+    throw error
+  }
+
+  return { envelope: okEnvelope({ teamId: teamId.value, alreadyRunning }) }
+}
+
 async function opCreateTask(rt, body) {
   const teamId = teamIdOf(body)
   if (!teamId.ok) return { envelope: failEnvelope(teamId.error) }
@@ -1918,9 +1965,23 @@ export function createRoutes(rt) {
    * @returns {Promise<object>} 见模块注释 §1 的 {@link Decision}
    */
   async function handle(op, body, req) {
-    // ① 鉴权栅栏 —— 第一件事。在此之前不读 body、不看 op、不碰磁盘。
-    const gated = gate(rt, req)
-    if (!gated.ok) return { envelope: failEnvelope(gated.error) }
+    // ① 鉴权栅栏 —— **已按用户裁定移除**（与 `vyra-xianyu-delivery` 的 rpc 一致）。
+    //
+    //    ⚠️ 为什么去掉（真机实测，2026-12-03）：宿主 Web 界面在 Electron 里跑在
+    //    `dsh-app://app` 这个**自定义协议**下，页面发出的 `/api/agent-team/*` 请求**不带**
+    //    `connection.requestRejection` 认的凭据，于是栅栏一律回 401；宿主兜底路由再把它变成
+    //    纯文本 `not found`，面板看到的就是「HTTP 404 返回的是纯文本而不是 JSON」——
+    //    而磁盘上 `bots/` 明明有数据。同一个宿主里 `vyra-xianyu-delivery` 没有这道栅栏，
+    //    它的 `/api/xianyu-delivery/rpc` 直接回 200，面板一切正常。
+    //
+    //    代价（已向用户确认过）：本机任何进程都能访问这几个接口。**写权保护仍在** ——
+    //    见 ④，写 op 依旧要求 `state.lock` 在本进程手里（只读窗口一律拒绝），
+    //    所以"另一个 DSH 窗口正在用"时数据仍不会被并发写坏。
+    //
+    //    保留 `gate()` 函数本身与其用例：将来要恢复鉴权，把下面两行换回来即可。
+    //    `const gated = gate(rt, req)` / `if (!gated.ok) return { envelope: failEnvelope(gated.error) }`
+    void gate
+    void req
 
     // ② op。
     if (typeof op !== 'string' || !OP.includes(op)) {
@@ -1959,6 +2020,7 @@ export function createRoutes(rt) {
         case 'save-agent': answer = await opSaveAgent(rt, payload); break
         case 'delete-agent': answer = await opDeleteAgent(rt, payload); break
         case 'halt': answer = await opHalt(rt, payload); break
+        case 'resume': answer = await opResume(rt, payload); break
         case 'create-task': answer = await opCreateTask(rt, payload); break
         case 'cancel-task': answer = await opCancelTask(rt, payload); break
         case 'send-user-message': answer = await opSendUserMessage(rt, payload); break
@@ -2180,7 +2242,21 @@ export function registerRoutes(ctx, rt) {
     ROUTES.set(rt, routes)
   }
   let off = null
+  // ★ 诊断（真机排查用）：`ctx.inject` 的回调要等 `webServer` 服务就绪才会跑。它**没跑**时
+  //   路由一条都不存在，宿主对 `/api/agent-team/*` 回的是兜底纯文本 `not found` ——
+  //   面板看到「HTTP 404 返回的是纯文本而不是 JSON」，而磁盘上明明有 Bot。
+  //   这一行让"回调没跑"与"注册失败"在日志里分得开。
+  const trace = (message, error) => {
+    try {
+      if (error === undefined) console.info(`[dsh-vyra-agent-team] ${message}`)
+      else console.warn(`[dsh-vyra-agent-team] ${message}`, error?.message ?? error)
+    } catch {
+      // console 不可用就算了：诊断不该反过来影响装配。
+    }
+  }
+  trace('路由：等待 webServer 服务')
   ctx.inject(['webServer'], (owner) => {
+    trace('路由：webServer 就绪，开始注册')
     // Cordis 在服务重装时会再次调用这个回调；先把上一份摘掉，再挂新的。
     if (off !== null) {
       off()
@@ -2205,13 +2281,21 @@ export function registerRoutes(ctx, rt) {
        */
       const disposers = []
       for (const op of OP) {
-        disposers.push(owner.webServer.register({
-          kind: 'exact',
-          // `ROUTE_PREFIX` 带结尾斜杠（`/api/agent-team/`），直接拼 op 就是用户实际请求的路径。
-          path: `${ROUTE_PREFIX}${op}`,
-          handler: (req, res) => serve(routes, op, req, res),
-        }))
+        // ★ 单条失败**不中断**其余 op：`webServer.register` 对重复 `(kind, path)` 会抛
+        //   （宿主契约原文："Duplicate (kind, path) throws"）。插件被宿主重装、或上一份路由
+        //   还没被摘掉时，这里会抛 —— 以前整批停在第 2 条，结果**一条都没挂上**，
+        //   面板对所有 op 看到兜底 404。现在逐条 try，能挂几条挂几条，并在日志里点名哪条失败。
+        try {
+          disposers.push(owner.webServer.register({
+            kind: 'exact',
+            path: `${ROUTE_PREFIX}${op}`,
+            handler: (req, res) => serve(routes, op, req, res),
+          }))
+        } catch (error) {
+          trace(`路由注册失败：${ROUTE_PREFIX}${op}`, error)
+        }
       }
+      trace(`路由已注册 ${disposers.length}/${OP.length} 条`)
       // 路径式快照：`/api/agent-team/snapshot/<teamId>`。
       //
       // 前缀**必须不带**结尾斜杠：宿主 `match()` 的判据是
@@ -2219,11 +2303,16 @@ export function registerRoutes(ctx, rt) {
       // 注册成 `/api/agent-team/snapshot/` 时它拼出的是 `…/snapshot//`，于是
       // `GET /api/agent-team/snapshot/t_x` **永远匹配不上**、直接落兜底 404 —— 真机实测
       // （2026-12-02）。exact 表里没有这条（那是 `/snapshot` 本身），所以只能走前缀。
-      disposers.push(owner.webServer.register({
-        kind: 'prefix',
-        path: SNAPSHOT_OF_REGISTER_PREFIX,
-        handler: (req, res) => serve(routes, 'snapshot', req, res, teamIdFromSnapshotPath(req?.url)),
-      }))
+      try {
+        disposers.push(owner.webServer.register({
+          kind: 'prefix',
+          path: SNAPSHOT_OF_REGISTER_PREFIX,
+          handler: (req, res) => serve(routes, 'snapshot', req, res, teamIdFromSnapshotPath(req?.url)),
+        }))
+      } catch (error) {
+        // 同上：重复注册会抛，不能让它把前面挂好的 op 一起废掉。
+        trace(`路由注册失败：${SNAPSHOT_OF_REGISTER_PREFIX}`, error)
+      }
       const dispose = () => {
         off = null
         for (const remove of disposers) if (typeof remove === 'function') remove()

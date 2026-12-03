@@ -461,7 +461,8 @@ describe('广播：`@all` / `@所有人` 答给所有非 Lead 成员（并且与
       assert.equal(result.broadcast, 1, '广播要标出来（UI 与测试按它分支）')
       assert.equal(result.routing, ROUTING.BROADCAST)
       for (const agentId of result.answeredBy) {
-        assert.equal((await tasksOf(root, agentId)).length, 1, `${agentId} 拿到一条任务`)
+        assert.equal((await tasksOf(root, agentId)).length, 1, `${agentId} 拿到一条 chat 记录`)
+        assert.equal((await tasksOf(root, agentId))[0].kind, 'chat', '用户发言记成 chat，不是派活')
       }
       assert.equal((await tasksOf(root, LEAD)).length, 0, '★ 广播不把 Lead 排进应答者（它在 admin-first 上，会与用户直接说话的那一路重复）')
       assert.equal((await tasksOf(root, CAROL)).length, 0, 'removed 的成员不再接话')
@@ -558,6 +559,7 @@ describe('零回声：成员说的话里带 @Name，也绝不产生新 work', ()
           await scheduler.dispatchTo(TEAM, ALICE).catch(() => undefined)
         }
         assert.ok(calls.deliver > 0, '对照组：调度器的投递臂是活的（否则这条用例什么都没证明）')
+        assert.ok(db.__countRows('work') > 0, '对照组：账本上确实有 work 被投递')
         const deliveredBefore = calls.deliver
         const worksBefore = db.__countRows('work')
         const tasksBefore = Object.keys((await onDisk(root)).tasks).length
@@ -839,7 +841,7 @@ describe('★ 同一成员已有未结算 work 时：排队，不跳过（任务
       assert.ok(second.notices.some((item) => item.code === 'queued'), '★ 排队也要有一条人话，用户才知道它为什么不马上动')
 
       const tasks = await tasksOf(root, ALICE)
-      assert.equal(tasks.length, 2, '名册上有两条任务（一条派出去、一条排队等）')
+      assert.equal(tasks.length, 2, '两条 chat 记录都在名册里（第二条排队等 work）')
       const works = await openWorksTo(db, ALICE)
       assert.equal(works.length, 1, '★ 账本上该成员只有一条 work —— 不变量 ②（同一成员同时最多一条未结算 work）')
     } finally {
@@ -908,8 +910,13 @@ describe('★ 同一成员已有未结算 work 时：排队，不跳过（任务
       try {
         await say(rt, TEAM, '@Alice 第一条')
         await say(rt, TEAM, '@Alice 第二条')
-        const first = (await tasksOf(root, ALICE)).find((task) => task.outgoing !== undefined)
-        const second = (await tasksOf(root, ALICE)).find((task) => task.outgoing === undefined)
+        // 用户发言现在会建一条 **kind: chat** 的记录（不是派活），但调度器只派挂着任务的 work，
+        // 所以任务仍然存在：有 outgoing 的那条在跑，没有的那条在排队。
+        const aliceWorks = (await db.listOpenWorks(TEAM)).filter((work) => work.to === ALICE)
+        assert.equal(aliceWorks.length, 1, '前置：Alice 手上有且只有一条未结算的 work（第二条在排队）')
+        const allTasks = await tasksOf(root, ALICE)
+        const first = allTasks.find((task) => task.outgoing !== undefined)
+        const second = allTasks.find((task) => task.outgoing === undefined)
         assert.ok(first && second, '前置：一条有 work、一条排队')
         // 钉住"哪一条先在跑"：给排队的那条挂一条永不完成的依赖，`pickTask` 先跳过它
         // （不是放弃），第一轮必然挑到有 work 的那条。理由与上一条集成用例相同。
@@ -1157,7 +1164,7 @@ describe('★ 同一成员已有未结算 work 时：排队，不跳过（任务
       await say(rt, TEAM, '@Alice 丙')
       assert.equal((await openWorksTo(db, ALICE)).length, 1, '三条消息 → 一条 work（排队的是任务，不是 work）')
       const tasks = await tasksOf(root, ALICE)
-      assert.equal(tasks.length, 3, '三条任务都在名册里等着')
+      assert.equal(tasks.length, 3, '三条 chat 记录都在名册里等着')
       // "排队"的判据是**没有 work**，不是"后建的" —— `pickTask` 按 id 字典序挑，先建的后派是常态。
       const queued = tasks.filter((task) => task.id !== first.id)
       assert.equal(queued.length, 2)
@@ -1330,7 +1337,7 @@ describe('零依赖与 Lead 的边界：无 @ → 只有 Lead 答；Lead 已 rem
       assert.deepEqual(result.answeredBy, [LEAD])
       assert.equal(result.routing, ROUTING.ADMIN)
       const tasks = await tasksOf(root, LEAD)
-      assert.equal(tasks.length, 1, 'Lead 拿到一条任务')
+      assert.equal(tasks.length, 1, 'Lead 拿到一条 chat 记录')
       assert.equal(tasks[0].subject, '大家把登录重构一下，先评估工作量', '任务标题就是用户那句话')
       assert.equal((await openWorksTo(db, LEAD)).length, 1, 'Lead 有一条 work')
       assert.equal((await tasksOf(root, ALICE)).length, 0, '没有 @ 时不打扰成员')
@@ -1476,7 +1483,7 @@ describe('幂等：同一个键只回答一次（Task 17 的 500 重试语义）
       const { rt } = makeRt({ root, db })
       await say(rt, TEAM, '@Alice 甲', { idempotencyKey: 'a' })
       await say(rt, TEAM, '@Alice 乙', { idempotencyKey: 'b' })
-      assert.equal(Object.keys((await onDisk(root)).tasks).length, 2, '两个键 → 两条任务')
+      assert.equal(Object.keys((await onDisk(root)).tasks).length, 2, '两个键 → 两条 chat 记录')
     } finally {
       db.close()
     }

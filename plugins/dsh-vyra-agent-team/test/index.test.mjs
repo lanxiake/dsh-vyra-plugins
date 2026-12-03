@@ -1175,20 +1175,25 @@ test('缺 agents 不拒载：rt.agents 是 undefined，装配照常', { timeout:
   }
 })
 
-test('缺 connection 时路由仍挂上（每请求 503 是路由自己的 fail-closed）', { timeout: TIMEOUT_MS }, async () => {
+test('缺 connection 时路由仍挂上，且照常可用（2026-12-03 起不再 503）', { timeout: TIMEOUT_MS }, async () => {
   const { ctx, rt } = await boot({ before: seedTeam })
   try {
     assert.notEqual(rt.routes, null, '没有 connection 不该让路由装不起来')
     assert.deepEqual(ctx.injected[0], ['webServer'], 'webServer 只能经内层 ctx.inject 注册')
     const answer = await rt.routes.handle('list-teams', {}, { method: 'POST', headers: {}, url: '/api/agent-team/' })
-    const status = rt.routes.respond(answer).status
-    assert.equal(status, 503, '没有 connection → 503，不是免鉴权')
+    const response = rt.routes.respond(answer)
+    // 以前这里断言 503（"没有 connection → 503，不是免鉴权"）。栅栏移除之后，
+    // 缺 connection 不再是错误：鉴权不参与，路由照常答业务。
+    assert.equal(response.status, 200, '没有 connection 也能读团队列表')
+    assert.equal(JSON.parse(response.body).ok, true)
   } finally {
     await ctx.disposeAll()
   }
 })
 
-test('有一个合法的 connection：路由按 401/放行 工作（ok:false 不阻止挂路由，Task 17 §11.4）', { timeout: TIMEOUT_MS }, async () => {
+test('有一个合法的 connection：401 栅栏不再把请求挡成 401（同一请求一律放行业务）', { timeout: TIMEOUT_MS }, async () => {
+  // 原用例叫「路由按 401/放行 工作」，断言 `requestRejection: () => 401` 时回 401。
+  // 真机证明那正是面板空转的根源（`dsh-app://` 页面拿不到凭据）。现在同一个栅栏下必须放行。
   const services = {
     connection: {
       requestRejection: () => 401,
@@ -1198,14 +1203,8 @@ test('有一个合法的 connection：路由按 401/放行 工作（ok:false 不
   try {
     const req = { method: 'POST', headers: {}, url: '/api/agent-team/' }
     const denied = rt.routes.respond(await rt.routes.handle('list-teams', {}, req))
-    assert.equal(denied.status, 401, 'requestRejection 的 401 必须原样带回')
-
-    // 放行：list-teams 真的走业务（真名册）
-    const open = { ...services.connection, requestRejection: () => undefined }
-    ctx.services.connection = open
-    const ok = rt.routes.respond(await rt.routes.handle('list-teams', {}, req))
-    assert.equal(ok.status, 200)
-    const body = JSON.parse(ok.body)
+    assert.equal(denied.status, 200, '401 栅栏不再拦：应直接走业务')
+    const body = JSON.parse(denied.body)
     assert.equal(body.ok, true)
     assert.equal(body.value.writable, true, '本窗口已持写权 → writable:true')
   } finally {

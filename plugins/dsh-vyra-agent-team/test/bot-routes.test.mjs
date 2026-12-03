@@ -295,15 +295,21 @@ describe('delete-bot', () => {
   })
 })
 
-describe('鉴权栅栏', () => {
-  test('★ 没登录 → 401，三个 op 都挡住', { timeout: TIMEOUT_MS }, async () => {
+describe('鉴权栅栏（2026-12-03 起**不再**拦截请求）', () => {
+  test('★ 401 栅栏不再挡住 Bot 的三个 op（这正是面板能用的前提）', { timeout: TIMEOUT_MS }, async () => {
+    // 原来这条断言"没登录 → 401，三个 op 都挡住"。真机实测证明那是面板空转的直接原因：
+    // `dsh-app://` 页面发出的请求拿不到 `connection.requestRejection` 认的凭据，
+    // 于是 Bot 面板的每个 op 都被挡成 401、再被宿主转成 404 文本。
+    // 按用户裁定移除栅栏之后，这里改成正面验证 —— 同一个"会拒绝一切"的栅栏下，op 必须照常工作。
     const denied = fakeConnection({ code: 'auth-failed', message: '没有登录凭据', status: 401 })
     const rt = await makeRt({ connection: denied })
-    for (const op of [OP_NAMES.CREATE_BOT, OP_NAMES.SAVE_BOT, OP_NAMES.DELETE_BOT]) {
-      const envelope = await call(rt, op, { botId: 'b_00000001', name: 'X' })
-      assert.equal(envelope.ok, false, op)
-      assert.equal(envelope.error.code, 'auth-failed', op)
-    }
-    assert.equal((await listBots(rt.root)).bots.length, 0)
+    const created = await call(rt, OP_NAMES.CREATE_BOT, { name: '栅栏不再拦' })
+    assert.equal(created.ok, true, JSON.stringify(created))
+    const botId = created.value.botId
+    const saved = await call(rt, OP_NAMES.SAVE_BOT, { botId, name: '改个名' })
+    assert.equal(saved.ok, true, JSON.stringify(saved))
+    const removed = await call(rt, OP_NAMES.DELETE_BOT, { botId })
+    assert.equal(removed.ok, true, JSON.stringify(removed))
+    assert.equal((await listBots(rt.root)).bots.length, 0, '删干净了')
   })
 })

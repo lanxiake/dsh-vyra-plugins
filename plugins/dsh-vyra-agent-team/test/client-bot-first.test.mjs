@@ -308,7 +308,7 @@ test('★ M5/T5.1：一个任务都没有时给空态，而不是空白', { time
   const home = renderBotHome(bot('b1', '阿岚'))
   assert.equal(home.tasks.length, 0)
   assert.equal(home.emptyTasks, true)
-  assert.match(home.emptyTasksText, /还没有任何任务/u)
+  assert.match(home.emptyTasksText, /没有任务/u)
   // 头卡照画（一个没活的 Bot 仍然是一个 Bot）。
   assert.equal(home.header.name, '阿岚')
 })

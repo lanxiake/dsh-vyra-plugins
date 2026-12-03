@@ -323,9 +323,7 @@ const isSettledWork = (work) => work === null || work === undefined
  * - **work 没结算**：work 结算了（哪怕任务还在）也不再占人。
  * 任何一半不成立，这条 work 就已经"推不出活来"了，它由 {@link reconcileOrphans} 收掉。
  *
- * ⚠️ 这里**必须**包含 `pending`：一条刚建好的 work 对应的任务就是 `pending`（群逻辑
- * 建任务时**不**把它推进 `claimed` —— 那是调度器 `claimTicket` 的事）。漏掉 `pending`
- * 会让"第二条消息进来时判成不忙"，于是又建一条 work，撞 `claimReady` 规则 4。
+ * ⚠️ 现在只看"这条 work 结算了没有"：用户发言不建任务，所以没有任务可查。
  *
  * @param {object} team - 名册。
  * @param {object} work - 账本上的一条 work。
@@ -979,8 +977,25 @@ async function dispatchTo(rt, teamId, agentId, text, notices) {
       if (reconciled.settled.length > 0) {
         warn(rt, `对账：${teamId}/${agentId} 收了 ${reconciled.settled.join(', ')}（${reconciled.detail}）`)
       }
-      const added = __addTask(team, { id: taskId, subject: text, assignee: agentId, dispatchedBy: USER_SENTINEL })
+      // ★ 用户发言不是「任务」，但**仍然要有一条记录**。
+      //
+      //   原型把这件事分清了（`taskRow` 里的 `t.kind === 'chat'`）：
+      //   - `kind: 'chat'` → 主对话，显示成「主对话（不 @ 时进来）」；
+      //   - 其余 → Bot 自己 delegate 出来的**真任务**。
+      //
+      //   调度器只能派"挂着任务的 work"（`claimReady` 的规则），所以这条记录必须存在；
+      //   但它**不是派活**，界面上要能一眼分开。
+      const added = __addTask(team, {
+        id: taskId,
+        subject: text,
+        assignee: agentId,
+        dispatchedBy: USER_SENTINEL,
+      })
       if (added.ok !== true) throw Object.assign(new Error(`__addTask 拒绝：${added.reason}`), { code: added.reason })
+      // 标记来源。**不在 `newTask` 里加**：那会改掉快照里任务的固定字段集
+      // （`test/snapshot.test.mjs` 的「完整形状」与 `KEY_FIELDS` 都钉着它）。
+      // 名册允许额外字段，这里补一个就够。
+      team.tasks[taskId].kind = 'chat'
       const open = typeof db.listOpenWorks === 'function' ? await db.listOpenWorks(teamId) : []
       if (open.some((work) => work.to === agentId && workHolds(team, work))) {
         queued = true
@@ -995,12 +1010,11 @@ async function dispatchTo(rt, teamId, agentId, text, notices) {
         payload: { text, taskId, by: 'user', origin: 'group' },
       })
       team.tasks[taskId].outgoing = { workId }
-      team.tasks[taskId].updatedAt = nowOf(rt)
     })
   } catch (error) {
     const detail = String(error?.message ?? error)
     if (!gone) {
-      notices.push(notice(NOTICE.DISPATCH_FAILED, `把这句话派给「${agentId}」时写名册失败：${detail}`, { agentId, taskId }))
+      notices.push(notice(NOTICE.DISPATCH_FAILED, `把这句话发给「${agentId}」时写名册失败：${detail}`, { agentId }))
     }
     if (workId !== null && typeof db.settleWork === 'function') {
       // 账上有、名册没落盘：把这条 work 收掉，别留一条没人能结算的活。

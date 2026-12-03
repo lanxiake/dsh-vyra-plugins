@@ -446,6 +446,31 @@ function messageOf(value) {
  * @param {object[]} members - 已算好的成员列表（含 `busyCount` / `queuedCount` / `maxConcurrentTasks`）
  * @returns {object[]}
  */
+/** 群聊一次最多带多少条（够看，又不会让 1 Hz 的快照变重）。 */
+const CHAT_TAIL = 60
+
+/**
+ * 事件账本尾部 → 群聊视图能直接渲染的行。
+ *
+ * 只留 `kind` / `by` / `text` / `at` / `task` / `from` / `to`：账本里还有一堆内部字段，
+ * 整条丢给前端既浪费带宽，也会把内部状态漏进 UI。
+ *
+ * @param {Array<object>} events - 事件账本（正序）。
+ * @returns {Array<object>}
+ */
+function chatTailOf(events) {
+  const list = Array.isArray(events) ? events : []
+  return list.slice(-CHAT_TAIL).map((event) => ({
+    kind: event?.kind ?? event?.type ?? '',
+    by: event?.by ?? event?.from ?? '',
+    text: typeof event?.text === 'string' ? event.text : '',
+    at: typeof event?.at === 'number' ? event.at : (typeof event?.t === 'number' ? event.t : null),
+    task: event?.task ?? null,
+    from: event?.from ?? null,
+    to: event?.to ?? null,
+  }))
+}
+
 function botsOf(rt, members, tasks = []) {
   // 优先用**同步**的那条（`rt.botsSnapshot`）：快照是 1 Hz 轮询的热路径，不能为它 await 一次目录读。
   //
@@ -507,6 +532,9 @@ function botsOf(rt, members, tasks = []) {
         status: task.status,
         state: task.state,
         badge: task.badge,
+        // ★ 任务的来源：`chat` = 用户在群里说的一句话（不是派活）。
+        //   原型靠它把这一行标成「主对话」，和 Bot 自己派出来的真任务分开。
+        kind: task.kind === 'chat' ? 'chat' : 'task',
         assignee: task.assignee,
         dependencies: task.dependencies,
         depth: task.depth,
@@ -1208,6 +1236,11 @@ async function runSnapshot(rt, teamId) {
     // "depth 全为 0"（正常 DAG 里多个根任务也是全 0）。
     cycleTaskIds: cycles,
     messageCount: events.length,
+    // ★ 群聊视图的数据源：事件账本的**尾部**。
+    //
+    //   整本账可能有几万条，而界面一次只显示最近这些 —— 全量传过去会让 1 Hz 的
+    //   快照把带宽和渲染都拖垮。尾部足够：群聊天生是"看最近的"。
+    chat: chatTailOf(events),
     inbox,
     // `coalesced` 由外层 `snapshot()` 填（这一份是不是从在途共享里拿到的）。
   }

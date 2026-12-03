@@ -137,6 +137,7 @@ export const CLIENT_OPS = Object.freeze([
   'save-agent',
   'delete-agent',
   'halt',
+  'resume',
   'create-task',
   'cancel-task',
   'send-user-message',
@@ -480,7 +481,10 @@ export function createTeamClient(options = {}) {
         method: 'GET',
         headers,
         cache: 'no-store',
-        credentials: 'same-origin',
+        // ★ **不要**加 `credentials: 'same-origin'`。在 Electron 的 `dsh-app://` 自定义协议页里
+        //   它会让请求被协议处理器拒掉（真机现象：`GET dsh-app://app/api/agent-team/... 404`,
+        //   控制台 `net::ERR_ABORTED`），面板永远拿不到数据、只能显示空态。
+        //   同仓库工作正常的插件（`vyra-xianyu-delivery` 的 rpc）也不带这个字段。
       })
     } catch (cause) {
       if (cause?.name === 'AbortError') throw cause
@@ -798,7 +802,7 @@ export function createTeamClient(options = {}) {
         headers: { 'content-type': 'application/json', accept: 'application/json' },
         body: JSON.stringify(body),
         cache: 'no-store',
-        credentials: 'same-origin',
+        // ★ 同 `fetchSnapshot`：`credentials: 'same-origin'` 在 `dsh-app://` 下会被协议处理器拒掉。
       })
     } catch (cause) {
       return { ok: false, error: failure('network', `连不上宿主：${messageOf(cause)}`, { cause }), call: request }

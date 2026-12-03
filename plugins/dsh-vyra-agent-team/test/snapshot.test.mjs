@@ -1044,8 +1044,9 @@ test('Snapshot 的完整形状：每个成员的每个字段都在，类型也�
   const snap = await snapshot(makeRt({ root, agents: idleAgents() }), TEAM)
 
   assert.deepEqual(Object.keys(snap).sort(), [
-    'agents', 'bots', 'coalesced', 'cycleTaskIds', 'inbox', 'limits', 'messageCount', 'schemaVersion', 'tasks', 'team',
+    'agents', 'bots', 'chat', 'coalesced', 'cycleTaskIds', 'inbox', 'limits', 'messageCount', 'schemaVersion', 'tasks', 'team',
   ])
+  assert.ok(Array.isArray(snap.chat), '★ chat 必须是数组（群聊视图的数据源）')
   assert.ok(Array.isArray(snap.bots), '★ M5：bots 必须是数组（没有 Bot 时是空数组，不是 undefined）')
   assert.deepEqual(Object.keys(snap.limits).sort(), ['maxConcurrentPerBot'], '★ limits 是并发上限的真相源（§5.3）')
   assert.deepEqual(Object.keys(snap.team).sort(), ['halted', 'id', 'name', 'phase'])
