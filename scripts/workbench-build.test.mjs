@@ -199,3 +199,15 @@ test('validateWorkbench keeps the fields the index republishes and normalizes me
   assert.equal(icon, undefined)
   assert.equal(validateWorkbench({ ...withoutIcon, id: 'x' }).ok, false, 'the id rule still applies')
 })
+
+test('the index orders versions newest first, multi-digit segments included', async () => {
+  // The published list used to show `0.11.1` above `0.11.10`: `localeCompare`
+  // with `numeric: true` only compares two numeric *strings* digit by digit,
+  // so it answers "greater" for '0.11.9' against '0.11.10'. Versions are now
+  // compared segment by segment, which is what a reader expects.
+  const { compareVersions } = await import('./build-index.mjs')
+  const sorted = ['0.9.4', '0.11.10', '0.11.9', '0.1.31-vyra.1', '0.1.30'].sort(compareVersions)
+  assert.deepEqual(sorted, ['0.11.10', '0.11.9', '0.9.4', '0.1.31-vyra.1', '0.1.30'])
+  assert.ok(compareVersions('1.0.0', '0.99.99') < 0, 'a major bump leads')
+  assert.equal(compareVersions('2.0.0', '2.0.0'), 0)
+})

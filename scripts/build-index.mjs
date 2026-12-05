@@ -80,6 +80,38 @@ function localized(text) {
   return text.zh === undefined ? text.en : { en: text.en, zh: text.zh }
 }
 
+/**
+ * Order two versions newest first, for the `versions` array.
+ *
+ * `String.prototype.localeCompare` cannot do this: its `numeric` option only
+ * compares two numeric *strings* digit by digit, so `'0.11.9'.localeCompare(
+ * '0.11.10', undefined, { numeric: true })` answers `1` — the published list
+ * showed `0.11.1` above `0.11.10`. Each dot/hyphen segment is compared on its
+ * own instead, numerically when both sides are digits and lexically (so a
+ * pre-release sorts below its release) when they are not.
+ *
+ * @param left - one SemVer string
+ * @param right - the other
+ * @returns negative when `left` is newer, so a plain `.sort()` puts newest first
+ */
+export function compareVersions(left, right) {
+  const a = String(left).split(/[.+-]/u)
+  const b = String(right).split(/[.+-]/u)
+  for (let i = 0; i < Math.max(a.length, b.length); i += 1) {
+    const x = a[i] ?? '0'
+    const y = b[i] ?? '0'
+    if (x === y) continue
+    const nx = /^\d+$/u.test(x) ? Number(x) : null
+    const ny = /^\d+$/u.test(y) ? Number(y) : null
+    if (nx !== null && ny !== null) return ny - nx
+    // A numeric segment is a release; a labelled one is a pre-release of it.
+    if (nx !== null) return -1
+    if (ny !== null) return 1
+    return y.localeCompare(x)
+  }
+  return 0
+}
+
 /** Project one version's install source. */
 function source(install) {
   return install.type === 'npm'
@@ -122,7 +154,7 @@ function plugin(entry, stats) {
         // the field, so it is omitted rather than written empty.
         ...(entry.engines?.dsh === undefined ? {} : { engines: { dsh: entry.engines.dsh } }),
       }))
-      .sort((left, right) => right.version.localeCompare(left.version, undefined, { numeric: true })),
+      .sort((left, right) => compareVersions(left.version, right.version)),
     ...(hasMetadata
       ? {
         metadata: {

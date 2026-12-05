@@ -878,6 +878,17 @@ export const manifest: MarketManifest = {
       },
       icon: FREE_THEME_ICON,
       versions: {
+        // 0.1.2 adds tests for the art recipe branches, the CLI surface and the
+        // colour presets that shipped without coverage.
+        '0.1.2': {
+          publishTimestamp: 1796454000,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '40be138d3184e83a1e1fc62f932a32f90e5b7b0b',
+            path: 'plugins/vyra-free-theme',
+          },
+        },
         '0.1.1': {
           publishTimestamp: 1795679994,
           source: {
@@ -917,6 +928,22 @@ export const manifest: MarketManifest = {
       icon: WECHAT_LOCAL_ICON,
       engines: { dsh: '>=0.2.2-rc.1 <0.3.0' },
       versions: {
+        // 0.9.4 adds the export settings page (its own op, wired through
+        // paths.js and rpc.js), and repairs two bugs found while verifying: the
+        // resources page still called openTheater(null) after the viewer moved to
+        // an in-page overlay, so closing it or jumping to a chat threw
+        // ReferenceError, and the resources smoke test still asserted a per-page
+        // account dropdown the user asked to remove (switching lives in the top
+        // right account menu).
+        '0.9.4': {
+          publishTimestamp: 1796454000,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'cd768cc998315a71f28876e7b4ac890e83a80efd',
+            path: 'plugins/vyra-wechat-local',
+          },
+        },
         // 0.9.3 aligns every page with WeFlow: top 6 / bottom 5 horizontal nav
         // with a collapse-DSH-sidebar control, profile batch generation, chat
         // avatars and the WeFlow search box, and a full conversational AI Agent.
@@ -1216,6 +1243,25 @@ export const manifest: MarketManifest = {
       },
       icon: XIANYU_DELIVERY_ICON,
       versions: {
+        // 0.11.10 stops two independent causes of "scanned the QR code and it
+        // still says the login expired": a stale worker no longer writes
+        // cookies.json over a newer login (_persist_cookies compares (unb,
+        // cookie2) and writes with a file-digest CAS), the QR flow waits for the
+        // session to settle and probes loginuser.get before writing (done
+        // carries verified), automatic refresh is suspended while a scan is in
+        // flight, and a token-layer expiry is reported as unknown and re-read
+        // once instead of as an expired login. The chat list also derives
+        // nicknames from trusted fields, never shows a buyer id, and self-heals
+        // dirty category or system names.
+        '0.11.10': {
+          publishTimestamp: 1796454000,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'd1444404415ad53e88e33e4465c263fd63bb03f1',
+            path: 'plugins/vyra-xianyu-delivery',
+          },
+        },
         // 0.11.0 makes logout actually log out (no browser auto-bootstrap), keeps
         // the chat list from collapsing to system conversations under flow
         // control, adds import/export for cards+services+netdisk paths+delivery
@@ -2440,6 +2486,16 @@ export const manifest: MarketManifest = {
       },
       icon: VYRA_FREE_MODEL_ICON,
       versions: {
+        // 0.6.6 adds the QQ group section to the README.
+        '0.6.6': {
+          publishTimestamp: 1796454000,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '015cc49f2337bc82381afca8547315ccf1982105',
+            path: 'plugins/vyra-free-model',
+          },
+        },
         '0.1.0': {
           publishTimestamp: 1795416000,
           source: {
@@ -3395,6 +3451,18 @@ export const manifest: MarketManifest = {
       },
       icon: DSH_CONSOLE_ICON,
       versions: {
+        // 0.4.1 reworks the console client action list and confirmations and
+        // refreshes the zh/en wording; the bridge and client suites cover the
+        // new paths.
+        '0.4.1': {
+          publishTimestamp: 1796454000,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '7751352fc4a2986de82d5be1922d8e6878097c01',
+            path: 'plugins/vyra-dsh-console',
+          },
+        },
         '0.1.2': {
           publishTimestamp: 1795679986,
           source: {
@@ -3703,6 +3771,38 @@ export const manifest: MarketManifest = {
         category: 'media',
         keywords: ['video', 'remotion', 'react', 'animation', 'mp4', '视频', '剪辑'],
       },
+    },    {
+      name: 'dsh-vyra-agent-team',
+      title: {
+        en: 'Agent Team',
+        zh: '智能体团队',
+      },
+      description: {
+        en: 'A lead plus a standing roster of members on one panel: command with @, hand out work in parallel, and watch the real run state of every member and task. Bots are managed from the panel with their own model settings, and a team keeps its bots in sync across sessions.',
+        zh: '一个 Lead 加一队常驻成员的团队面板：用 @ 指挥、并行派活，每个成员与任务的真实运行状态都看得见。机器人在面板里管理，可逐个配置模型；跨会话时团队会把自己的机器人同步回来。',
+      },
+      author: 'lanxiake',
+      homepage: 'https://github.com/lanxiake/dsh-vyra-plugins#readme',
+      repository: {
+        url: 'https://github.com/lanxiake/dsh-vyra-plugins',
+        directory: 'plugins/dsh-vyra-agent-team',
+      },
+      versions: {
+        '0.1.0': {
+          publishTimestamp: 1796454000,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '1985f1be4590258a06e0844fe5a75101d3d5df0b',
+            path: 'plugins/dsh-vyra-agent-team',
+          },
+        },
+      },
+      metadata: {
+        category: 'agent-runtime',
+        keywords: ['agent', 'team', 'multi-agent', 'bot', 'lead', 'member'],
+      },
     },
+
   ],
 }

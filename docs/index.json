@@ -773,6 +773,16 @@
       },
       "versions": [
         {
+          "version": "0.1.2",
+          "publishTimestamp": 1796454000,
+          "source": {
+            "type": "git",
+            "url": "https://gitcode.com/qq_42997950111111111111111sfq/dsh-vyra-plugins.git",
+            "commit": "40be138d3184e83a1e1fc62f932a32f90e5b7b0b",
+            "path": "plugins/vyra-free-theme"
+          }
+        },
+        {
           "version": "0.1.1",
           "publishTimestamp": 1795679994,
           "source": {
@@ -812,6 +822,19 @@
         "directory": "plugins/vyra-wechat-local"
       },
       "versions": [
+        {
+          "version": "0.9.4",
+          "publishTimestamp": 1796454000,
+          "source": {
+            "type": "git",
+            "url": "https://gitcode.com/qq_42997950111111111111111sfq/dsh-vyra-plugins.git",
+            "commit": "cd768cc998315a71f28876e7b4ac890e83a80efd",
+            "path": "plugins/vyra-wechat-local"
+          },
+          "engines": {
+            "dsh": ">=0.2.2-rc.1 <0.3.0"
+          }
+        },
         {
           "version": "0.9.3",
           "publishTimestamp": 1795968210,
@@ -1141,6 +1164,16 @@
         "directory": "plugins/vyra-xianyu-delivery"
       },
       "versions": [
+        {
+          "version": "0.11.10",
+          "publishTimestamp": 1796454000,
+          "source": {
+            "type": "git",
+            "url": "https://gitcode.com/qq_42997950111111111111111sfq/dsh-vyra-plugins.git",
+            "commit": "d1444404415ad53e88e33e4465c263fd63bb03f1",
+            "path": "plugins/vyra-xianyu-delivery"
+          }
+        },
         {
           "version": "0.11.1",
           "publishTimestamp": 1796004039,
@@ -2309,6 +2342,16 @@
       },
       "versions": [
         {
+          "version": "0.6.6",
+          "publishTimestamp": 1796454000,
+          "source": {
+            "type": "git",
+            "url": "https://gitcode.com/qq_42997950111111111111111sfq/dsh-vyra-plugins.git",
+            "commit": "015cc49f2337bc82381afca8547315ccf1982105",
+            "path": "plugins/vyra-free-model"
+          }
+        },
+        {
           "version": "0.6.5",
           "publishTimestamp": 1796572800,
           "source": {
@@ -2851,7 +2894,7 @@
           "source": {
             "type": "git",
             "url": "https://gitcode.com/qq_42997950111111111111111sfq/dsh-vyra-plugins.git",
-            "commit": "b555bf23bfe13c88a259e770a9e14b24cc50c1ad",
+            "commit": "3029a89894ef16fd7b20723ffcbc0a4ea4521cec",
             "path": "plugins/vyra-studymate"
           }
         },
@@ -3280,6 +3323,16 @@
       },
       "versions": [
         {
+          "version": "0.4.1",
+          "publishTimestamp": 1796454000,
+          "source": {
+            "type": "git",
+            "url": "https://gitcode.com/qq_42997950111111111111111sfq/dsh-vyra-plugins.git",
+            "commit": "7751352fc4a2986de82d5be1922d8e6878097c01",
+            "path": "plugins/vyra-dsh-console"
+          }
+        },
+        {
           "version": "0.4.0",
           "publishTimestamp": 1795741200,
           "source": {
@@ -3602,6 +3655,46 @@
           "stars": 40,
           "downloads": 18857
         }
+      }
+    },
+    {
+      "name": "dsh-vyra-agent-team",
+      "title": {
+        "en": "Agent Team",
+        "zh": "智能体团队"
+      },
+      "description": {
+        "en": "A lead plus a standing roster of members on one panel: command with @, hand out work in parallel, and watch the real run state of every member and task. Bots are managed from the panel with their own model settings, and a team keeps its bots in sync across sessions.",
+        "zh": "一个 Lead 加一队常驻成员的团队面板：用 @ 指挥、并行派活，每个成员与任务的真实运行状态都看得见。机器人在面板里管理，可逐个配置模型；跨会话时团队会把自己的机器人同步回来。"
+      },
+      "author": "lanxiake",
+      "homepage": "https://github.com/lanxiake/dsh-vyra-plugins#readme",
+      "repository": {
+        "url": "https://github.com/lanxiake/dsh-vyra-plugins",
+        "directory": "plugins/dsh-vyra-agent-team"
+      },
+      "versions": [
+        {
+          "version": "0.1.0",
+          "publishTimestamp": 1796454000,
+          "source": {
+            "type": "git",
+            "url": "https://gitcode.com/qq_42997950111111111111111sfq/dsh-vyra-plugins.git",
+            "commit": "1985f1be4590258a06e0844fe5a75101d3d5df0b",
+            "path": "plugins/dsh-vyra-agent-team"
+          }
+        }
+      ],
+      "metadata": {
+        "category": "agent-runtime",
+        "keywords": [
+          "agent",
+          "team",
+          "multi-agent",
+          "bot",
+          "lead",
+          "member"
+        ]
       }
     }
   ],
