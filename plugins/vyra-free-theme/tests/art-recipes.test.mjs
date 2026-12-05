@@ -1,11 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, existsSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, existsSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ANIMATED_RECIPES, ART_RECIPES, renderArt } from "../src/shared/art-recipes.js";
 import { decodePng, imageStats } from "../src/shared/png-stats.js";
-import { run } from "../cli/vft.mjs";
+import { run, resolvePaths } from "../cli/vft.mjs";
 import { scoreTheme } from "../src/shared/personalization/color-score.js";
 import { normalizeTheme } from "../src/shared/personalization/theme-model.js";
 
@@ -49,7 +49,41 @@ test("an unknown recipe fails loudly", () => {
 
 test("vft wallpaper art writes the asset, sets the wallpaper and records pixel stats", async () => {
   const home = mkdtempSync(join(tmpdir(), "vft-art-"));
-  await vft(home, "theme", "create", "--from", "mono", "--id", "mine");
+  /* Seed a user theme to create from. The bundled `mono` preset this used to
+     copy from was retired on request, so the fixture lives here instead. The
+     path comes from the CLI's own resolver because the data directory is
+     profile-dependent. */
+  const seedDir = join(resolvePaths({ dshHome: home }).userThemesDir, "sample");
+  mkdirSync(seedDir, { recursive: true });
+  writeFileSync(join(seedDir, "theme.json"), JSON.stringify({
+    schema: 1,
+    id: "sample",
+    version: "0.1.0",
+    name: { zh: "样本", en: "Sample" },
+    /* Contrast-correct colours: the scoring gate rejects a palette whose brand
+       sits too close to the base, and a failing seed would break these tests
+       for reasons unrelated to art generation. */
+    colors: {
+      light: {
+        "--dsw-alias-bg-base": "#FAF8F4",
+        "--dsw-alias-bg-layer-1": "#FFFFFF",
+        "--dsw-alias-bg-layer-2": "#EFEAE1",
+        "--dsw-alias-bg-layer-3": "#DDD5C7",
+        "--dsw-alias-label-primary": "#1B1916",
+        "--dsw-alias-brand-primary": "#7A4B12",
+      },
+      dark: {
+        "--dsw-alias-bg-base": "#121110",
+        "--dsw-alias-bg-layer-1": "#1C1A18",
+        "--dsw-alias-bg-layer-2": "#292520",
+        "--dsw-alias-bg-layer-3": "#3A342C",
+        "--dsw-alias-label-primary": "#F7F3EC",
+        "--dsw-alias-brand-primary": "#E9B96A",
+      },
+    },
+    translucency: { web: 40, desktop: 66 },
+  }, null, 2));
+  await vft(home, "theme", "create", "--from", "sample", "--id", "mine");
   const generated = await vft(home, "wallpaper", "art", "mine", "--recipe", "starfield", "--size", "square", "--seed", "11", "--json");
   assert.equal(generated.exitCode, 0, JSON.stringify(generated.payload));
   const themeDir = join(home, "dsh-vyra-free-theme", "themes", "mine");

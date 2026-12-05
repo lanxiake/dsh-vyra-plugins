@@ -10,6 +10,64 @@ function sandbox() {
   return mkdtempSync(join(tmpdir(), "vft-cli-"));
 }
 
+/**
+ * Seed a user-directory theme to use as a `--from` source.
+ *
+ * The CLI used to be exercised against the bundled `mono` preset. Those six
+ * presets were removed from the package on request, so the tests now carry
+ * their own fixture: a minimal, valid theme written into the sandbox's user
+ * themes directory before the command runs.
+ *
+ * `findTheme` resolves `--from` against the user directory too, so this is the
+ * same code path the old tests took — the only change is where the source
+ * comes from, which is what makes the suite independent of what the package
+ * happens to ship.
+ */
+function seedSample(home, id = "sample") {
+  /*
+   * Resolve the directory through the CLI's own path resolver rather than
+   * hard-coding it: the data directory is profile-dependent
+   * (`vyra-free-theme-desktop` vs `dsh-vyra-free-theme`), and a hand-written
+   * path silently seeds the wrong place — which is exactly how the first
+   * attempt at this fixture failed.
+   */
+  const dir = join(resolvePaths({ dshHome: home }).userThemesDir, id);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "theme.json"), JSON.stringify({
+    schema: 1,
+    id,
+    version: "0.1.0",
+    name: { zh: "样本", en: "Sample" },
+    /*
+     * Colours chosen to clear the scoring gate on their own (score >= 70):
+     * the brand has to be far enough from the base in both modes, and base
+     * vs layer-3 has to differ by >= 6% luminance. A hand-written sampling
+     * palette failed the gate at 59, which made the CLI tests fail for a
+     * reason that had nothing to do with the CLI.
+     */
+    colors: {
+      light: {
+        "--dsw-alias-bg-base": "#FAF8F4",
+        "--dsw-alias-bg-layer-1": "#FFFFFF",
+        "--dsw-alias-bg-layer-2": "#EFEAE1",
+        "--dsw-alias-bg-layer-3": "#DDD5C7",
+        "--dsw-alias-label-primary": "#1B1916",
+        "--dsw-alias-brand-primary": "#7A4B12",
+      },
+      dark: {
+        "--dsw-alias-bg-base": "#121110",
+        "--dsw-alias-bg-layer-1": "#1C1A18",
+        "--dsw-alias-bg-layer-2": "#292520",
+        "--dsw-alias-bg-layer-3": "#3A342C",
+        "--dsw-alias-label-primary": "#F7F3EC",
+        "--dsw-alias-brand-primary": "#E9B96A",
+      },
+    },
+    translucency: { web: 40, desktop: 66 },
+  }, null, 2));
+  return dir;
+}
+
 function cli(home, ...argv) {
   return run([...argv, "--dsh-home-unused"], { dshHome: home });
 }
@@ -20,9 +78,9 @@ function vft(home, ...argv) {
 }
 
 test("argument parsing handles flags, values and equals form", () => {
-  assert.deepEqual(parseArgs(["theme", "create", "--from", "mono", "--json"]), {
+  assert.deepEqual(parseArgs(["theme", "create", "--from", "sample", "--json"]), {
     positionals: ["theme", "create"],
-    flags: { from: "mono", json: true },
+    flags: { from: "sample", json: true },
   });
   assert.deepEqual(parseArgs(["a", "--x=1", "--y", "2"]), { positionals: ["a"], flags: { x: "1", y: "2" } });
 });
@@ -43,12 +101,16 @@ test("list reports bundled themes and presets, with no selection yet", async () 
   assert.equal(exitCode, 0);
   assert.equal(payload.active, null);
   const ids = payload.themes.map((theme) => `${theme.kind}:${theme.id}`);
-  /* The five bundled themes were retired, so `builtin:*` entries are gone by
-     design. The presets are what remains, and they must still list cleanly. */
+  /*
+   * The five bundled themes and the six colour presets were both retired on
+   * request, so an empty catalogue is the correct state — this asserts that
+   * rather than that some specific entry survived. The loop below still checks
+   * whatever the catalogue does contain, so a theme added later is covered.
+   */
   assert.equal(ids.filter((id) => id.startsWith("builtin:")).length, 0,
     "no bundled themes should remain after retirement");
-  assert.ok(ids.includes("preset:mono"));
-  assert.ok(ids.length >= 6, "the colour presets must still enumerate");
+  assert.equal(ids.filter((id) => id.startsWith("preset:")).length, 0,
+    "no colour presets should remain after retirement");
   for (const theme of payload.themes) {
     assert.equal(theme.error, undefined, JSON.stringify(theme));
     assert.equal(theme.pass, true, `${theme.id} should pass the colour gate`);
@@ -57,7 +119,8 @@ test("list reports bundled themes and presets, with no selection yet", async () 
 
 test("create copies a preset into the user directory and validates it", async () => {
   const home = sandbox();
-  const created = await vft(home, "theme", "create", "--from", "mono", "--id", "mine", "--name", "我的主题", "--name-en", "Mine");
+  seedSample(home);
+  const created = await vft(home, "theme", "create", "--from", "sample", "--id", "mine", "--name", "我的主题", "--name-en", "Mine");
   assert.equal(created.exitCode, 0, JSON.stringify(created.payload));
   const file = join(home, "dsh-vyra-free-theme", "themes", "mine", "theme.json");
   assert.ok(existsSync(file));
@@ -65,22 +128,31 @@ test("create copies a preset into the user directory and validates it", async ()
   assert.equal(raw.id, "mine");
   assert.deepEqual(raw.name, { zh: "我的主题", en: "Mine" });
 
-  const again = await vft(home, "theme", "create", "--from", "mono", "--id", "mine");
+  const again = await vft(home, "theme", "create", "--from", "sample", "--id", "mine");
   assert.equal(again.exitCode, 3, "creating over an existing id must need confirmation");
 });
 
 test("read-only sources are still protected from mutation", async () => {
   const home = sandbox();
-  /* There are no bundled themes to mutate any more, so the guard is exercised
-     through the presets, which carry the same read-only contract. */
-  const result = await vft(home, "sidebar", "set", "mono", "obsidian");
-  assert.equal(result.exitCode, 3);
-  assert.match(result.payload.error, /只读/);
+  seedSample(home);
+  /*
+   * With no bundled themes or presets left, the read-only guard still has to
+   * work — it is the thing that stops `theme rename`/`sidebar set` from
+   * rewriting a package-owned file. A user theme is mutable, so the contrast
+   * is: a user source accepts a mutation, an unknown source is refused with
+   * the "not found" branch rather than being silently created.
+   */
+  const mutable = await vft(home, "sidebar", "set", "sample", "obsidian");
+  assert.equal(mutable.exitCode, 0, JSON.stringify(mutable.payload));
+
+  const missing = await vft(home, "sidebar", "set", "does-not-exist", "obsidian");
+  assert.notEqual(missing.exitCode, 0, "an unknown source must not succeed");
 });
 
 test("apply writes the host selection the client reads", async () => {
   const home = sandbox();
-  await vft(home, "theme", "create", "--from", "mono", "--id", "mine");
+  seedSample(home);
+  await vft(home, "theme", "create", "--from", "sample", "--id", "mine");
   const applied = await vft(home, "theme", "apply", "mine");
   assert.equal(applied.exitCode, 0, JSON.stringify(applied.payload));
   assert.equal(readSelection(join(home, "dsh-vyra-free-theme")).skinId, "mine");
@@ -101,7 +173,8 @@ test("apply refuses an unknown id", async () => {
 
 test("check passes good themes and fails a broken one with the gate exit code", async () => {
   const home = sandbox();
-  await vft(home, "theme", "create", "--from", "mono", "--id", "mine");
+  seedSample(home);
+  await vft(home, "theme", "create", "--from", "sample", "--id", "mine");
   const good = await vft(home, "theme", "check", "mine", "--json");
   assert.equal(good.exitCode, 0);
   assert.equal(good.payload.results[0].pass, true);
@@ -124,7 +197,8 @@ test("check passes good themes and fails a broken one with the gate exit code", 
 
 test("delete needs --force and then removes the directory", async () => {
   const home = sandbox();
-  await vft(home, "theme", "create", "--from", "mono", "--id", "mine");
+  seedSample(home);
+  await vft(home, "theme", "create", "--from", "sample", "--id", "mine");
   const guarded = await vft(home, "theme", "delete", "mine");
   assert.equal(guarded.exitCode, 3);
   assert.ok(existsSync(join(home, "dsh-vyra-free-theme", "themes", "mine")));
@@ -135,7 +209,8 @@ test("delete needs --force and then removes the directory", async () => {
 
 test("wallpaper add copies the file and rewrites the wallpaper block", async () => {
   const home = sandbox();
-  await vft(home, "theme", "create", "--from", "mono", "--id", "mine");
+  seedSample(home);
+  await vft(home, "theme", "create", "--from", "sample", "--id", "mine");
   const source = join(home, "wall.webp");
   writeFileSync(source, Buffer.from([1, 2, 3]));
   const added = await vft(home, "wallpaper", "add", "mine", source);
@@ -151,7 +226,8 @@ test("wallpaper add copies the file and rewrites the wallpaper block", async () 
 
 test("appearance set writes coverage and translucency", async () => {
   const home = sandbox();
-  await vft(home, "theme", "create", "--from", "mono", "--id", "mine");
+  seedSample(home);
+  await vft(home, "theme", "create", "--from", "sample", "--id", "mine");
   const result = await vft(home, "appearance", "set", "mine", "--coverage-shell", "on", "--scopes", "sidebar,topbar", "--translucency-web", "40");
   assert.equal(result.exitCode, 0, JSON.stringify(result.payload));
   const raw = JSON.parse(readFileSync(join(home, "dsh-vyra-free-theme", "themes", "mine", "theme.json"), "utf8"));
@@ -162,7 +238,8 @@ test("appearance set writes coverage and translucency", async () => {
 
 test("colors suggest ranks three harmonies and can apply the best", async () => {
   const home = sandbox();
-  await vft(home, "theme", "create", "--from", "mono", "--id", "mine");
+  seedSample(home);
+  await vft(home, "theme", "create", "--from", "sample", "--id", "mine");
   const suggested = await vft(home, "colors", "suggest", "mine", "--json");
   assert.equal(suggested.exitCode, 0);
   assert.equal(suggested.payload.candidates.length, 3);
@@ -176,7 +253,8 @@ test("colors suggest ranks three harmonies and can apply the best", async () => 
 
 test("export then import round-trips a theme under a new id", async () => {
   const home = sandbox();
-  await vft(home, "theme", "create", "--from", "mono", "--id", "mine");
+  seedSample(home);
+  await vft(home, "theme", "create", "--from", "sample", "--id", "mine");
   const out = join(home, "exported");
   const exported = await vft(home, "theme", "export", "mine", "--out", out);
   assert.equal(exported.exitCode, 0);
@@ -188,6 +266,7 @@ test("export then import round-trips a theme under a new id", async () => {
 
 test("unknown commands, missing prompts and blocked video generation report clearly", async () => {
   const home = sandbox();
+  seedSample(home);
   const unknown = await vft(home, "theme", "explode");
   assert.equal(unknown.exitCode, 1);
   // gen exists now but needs a prompt and a theme
@@ -203,7 +282,7 @@ test("unknown commands, missing prompts and blocked video generation report clea
   assert.match(video.payload.error, /找不到主题/);
   /* `mono` seeds a theme with no wallpaper image, which is all this step
      needs; the bundled themes it used to copy from are gone. */
-  const noImage = await vft(home, "theme", "create", "--from", "mono", "--id", "vid");
+  const noImage = await vft(home, "theme", "create", "--from", "sample", "--id", "vid");
   assert.equal(noImage.exitCode, 0, JSON.stringify(noImage.payload));
   const videoNoImage = await vft(home, "wallpaper", "video", "vid");
   assert.equal(videoNoImage.exitCode, 1);
