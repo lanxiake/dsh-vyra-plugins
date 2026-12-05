@@ -1038,13 +1038,17 @@ window.__ModuleLoader__.load({
         btn('末页', maxPage, page >= maxPage))
     }
 
-    // 会话显示名：昵称算不出来时不要甩一串 userId 给用户看。
+    // 会话显示名：后端已经算好 label（真实昵称 / 系统会话类型名 / 「闲鱼买家」）。
+    // 前端不再用「买家 + userId 后四位」兜底——现场看到的「买家 1500」「买家 9」
+    // 就是那串兜底，用户根本认不出是谁。
     function peerLabel(c) {
+      const label = String((c && c.label) || '').trim()
+      if (label) return label
       const nick = String((c && c.peer_nick) || '').trim()
       if (nick) return nick
-      const uid = String((c && c.peer_user_id) || '')
-      if (uid) return `买家 ${uid.slice(-4)}`
-      return '未知会话'
+      const type = Number((c && c.session_type) || 0)
+      if (type !== 0 && type !== 1) return '系统通知'
+      return '闲鱼买家'
     }
 
     function ChatTab(props) {
@@ -1074,7 +1078,7 @@ window.__ModuleLoader__.load({
                   background: active ? 'rgba(15,157,110,.10)' : 'transparent',
                 },
               },
-                h(Avatar, { name: c.peer_nick || c.peer_user_id, src: avatars[c.session_id] }),
+                h(Avatar, { name: peerLabel(c), src: avatars[c.session_id] }),
                 h('div', { style: { flex: 1, minWidth: 0 } },
                   h('div', { style: { display: 'flex', justifyContent: 'space-between', gap: '8px' } },
                     h('span', { style: { fontSize: '13px', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, peerLabel(c)),
@@ -1089,9 +1093,9 @@ window.__ModuleLoader__.load({
             ? h('div', { style: { ...S.empty, padding: '60px 0' } }, '选择左侧会话查看聊天记录')
             : [
               h('div', { key: 'head', style: { flex: 'none', display: 'flex', alignItems: 'center', gap: '10px', padding: '10px 14px', borderBottom: '1px solid rgba(127,127,127,.18)' } },
-                h(Avatar, { name: activeChat.peer_nick || activeChat.peer_user_id, src: avatars[activeChat.session_id], size: 28 }),
+                h(Avatar, { name: peerLabel(activeChat), src: avatars[activeChat.session_id], size: 28 }),
                 h('div', { style: { flex: 1, minWidth: 0 } },
-                  h('div', { style: { fontWeight: 600, fontSize: '14px' } }, activeChat.peer_nick || activeChat.peer_user_id),
+                  h('div', { style: { fontWeight: 600, fontSize: '14px' } }, peerLabel(activeChat)),
                   activeChat.item_title ? h('div', { style: { ...S.muted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, activeChat.item_title) : null),
                 h('span', { style: { ...S.muted, flex: 'none' } }, fmtTime(activeChat.ts))),
               h('div', { key: 'body', ref: bodyRef, style: { flex: 1, minHeight: 0, overflow: 'auto', padding: '14px', display: 'flex', flexDirection: 'column', gap: '10px' } },
@@ -1171,7 +1175,13 @@ window.__ModuleLoader__.load({
       if (login.state === 'waiting' && login.qr) {
         body = h('img', { style: S.qr, src: login.qr, alt: '闲鱼登录二维码' })
       } else if (login.state === 'done') {
-        body = h('div', { style: { padding: '40px 0', color: '#2ea043' } }, '登录成功')
+        body = login.verified === false
+          // 扫码成功但平台还没认下这份 session：如实告诉用户，别让他以为已经登上了。
+          ? h('div', { style: { padding: '16px 0', color: '#b45309', fontSize: '13px', lineHeight: 1.6 } },
+            h('div', { style: { fontWeight: 600 } }, '已扫码，但登录态还没生效'),
+            h('div', { style: { marginTop: 6, opacity: 0.85 } },
+              login.warning || '平台暂未下发有效登录态。插件会自动重试；若一直显示「登录已过期」，请再扫一次。'))
+          : h('div', { style: { padding: '40px 0', color: '#2ea043' } }, '登录成功')
       } else if (login.state === 'error') {
         body = h('div', { style: { padding: '20px 0', color: '#d9534f', fontSize: '13px' } }, login.message || '登录失败')
       } else {
@@ -2431,19 +2441,27 @@ window.__ModuleLoader__.load({
       }, [tab])
 
       useEffect(() => {
-        if (!loginOpen) return
+        if (!loginOpen) return undefined
+        let settled = false
         const timer = setInterval(async () => {
+          if (settled) return
           try {
             const st = await rpc({ op: 'login-status' })
             setLogin(st)
-            if (st.state === 'done') {
+            if (st.state === 'done' || st.state === 'error') {
+              // 只会收尾一次：以前 done 之后定时器还在跑，每秒都强制重读登录态
+              // （每次都拉起 worker），网络差的时候能把面板拖住。
+              settled = true
               // 扫码成功必须强制重读登录态：否则后端缓存里还是扫码前的 expired，
               // 弹层关了但顶上依然显示「登录已过期」，用户会以为没登上。
               await refresh({ forceAuth: true })
-              setTimeout(() => {
-                setLoginOpen(false)
-                setLogin({ state: 'idle' })
-              }, 1200)
+              if (st.state === 'done' && st.verified !== false) {
+                setTimeout(() => {
+                  setLoginOpen(false)
+                  setLogin({ state: 'idle' })
+                }, 1200)
+              }
+              // verified === false：留在弹层里把原因说清楚，用户自己关。
             }
           } catch {
             // 轮询失败不打扰用户

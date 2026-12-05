@@ -6,7 +6,7 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { fileURLToPath } from 'node:url'
-import { statSync } from 'node:fs'
+import { rmSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
@@ -35,6 +35,10 @@ export function createCli({
 } = {}) {
   // 自动刷新失败后进入冷却，避免每轮轮询都重新拉起浏览器。
   let refreshBlockedUntil = 0
+  // 扫码登录进行中：这期间绝不能再自动刷新。
+  // 刷新会用「旧 cookie」重开浏览器并把 cookie 写回文件——正好把刚扫到的新登录
+  // 覆盖回旧态（2026-12-03 现场：扫完码还显示登录已过期）。
+  let refreshSuspended = false
 
   async function run(op, args, retried = false) {
     const argv = [...prefix, op, JSON.stringify(args ?? {})]
@@ -63,18 +67,27 @@ export function createCli({
     } catch (err) {
       const msg = String(err?.message || err)
       // _m_h5_tk 只有约十分钟有效期；过期时先免密刷新一次再重试原命令。
-      // 但没登录 / 刚刷新失败过就不再尝试：否则每次轮询都会弹一个扫码浏览器。
+      // 但没登录 / 刚刷新失败过 / 正在扫码登录时都不再尝试：否则会弹浏览器，
+      // 甚至把刚扫码拿到的登录态写回成旧的。
       if (!retried && /FAIL_SYS_TOKEN_EXOIRED|FAIL_SYS_TOKEN_EMPTY|FAIL_SYS_SESSION_EXPIRED|令牌过期/i.test(msg)) {
         if (!hasCookies()) throw err
+        if (refreshSuspended) throw err
         if (Date.now() < refreshBlockedUntil) throw err
         let refreshed = false
+        let superseded = false
         try {
           await run('refresh', { headful: false }, true)
           refreshed = true
-        } catch {
-          // 刷新失败：冷却十分钟，期间直接用原始错误返回。
-          refreshBlockedUntil = Date.now() + REFRESH_COOLDOWN_MS
+        } catch (refreshErr) {
+          // 「刷新期间有人扫码登录了」不是失败：盘上那份已经比我们手里新。
+          // 不记冷却，直接用新 cookie 重试原命令。
+          superseded = /已被新的扫码替换|登录态已被替换/.test(String(refreshErr?.message || refreshErr))
+          if (!superseded) {
+            // 刷新失败：冷却十分钟，期间直接用原始错误返回。
+            refreshBlockedUntil = Date.now() + REFRESH_COOLDOWN_MS
+          }
         }
+        if (superseded) return run(op, args, true)
         if (!refreshed) throw err
         return run(op, args, true)
       }
@@ -115,5 +128,23 @@ export function createCli({
         title, desc, images, price,
         originalPrice, delivery, postPrice, locationJson,
       }),
+
+    /**
+     * 扫码登录期间把自动刷新彻底关掉。
+     * 刷新要开 Playwright、用旧 cookie 换 session 再写回 cookies.json；
+     * 它和扫码登录抢同一个文件，谁后写谁生效——旧会话后写就是「扫了也白扫」。
+     */
+    setLoginInFlight(active) {
+      refreshSuspended = Boolean(active)
+      if (!active) return
+      // 刷新失败留下的冷却文件也顺带清掉，否则登录后第一次续期会被判成冷却中。
+      try {
+        rmSync(join(homedir(), '.goofish-cli', 'refresh-state.json'), { force: true })
+      } catch {
+        // 清不掉不影响登录
+      }
+    },
+    /** 面板/测试用：现在是否处于「禁止自动刷新」状态。 */
+    isRefreshSuspended: () => refreshSuspended,
   }
 }

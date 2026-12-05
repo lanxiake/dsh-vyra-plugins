@@ -10,6 +10,7 @@ import { createCli, defaultPrefix } from './lib/cli.js'
  import { createIm } from './lib/im.js'
 import { findItemId, findOrderId, latestBuyerText } from './lib/conversation.js'
 import { createChatSync } from './lib/chat-sync.js'
+import { chatLabel } from './lib/chat-meta.js'
 import { mergeTargets, buildTargetPayload } from './lib/im-targets.js'
 import { installBuiltinSkills, uninstallBuiltinSkills } from './lib/skills-install.js'
 
@@ -417,7 +418,18 @@ export function apply(ctx, config = {}) {
     if (!force && !authCache.loading && Date.now() - authCache.checkedAt < 30000) return authCache
     authCache = { ...authCache, loading: true }
     try {
-      const s = await cli.status()
+      let s = await cli.status()
+      // token 层过期（_m_h5_tk 十分钟一换）是「可以原地续」的，不该让用户重新扫码。
+      // 另一条命令重新读一遍 cookie 文件时通常已经拿到轮换后的 token，所以再问一次；
+      // 还不行就归到 unknown（面板提示「无法确认」，不给错误的重新扫码指引）。
+      if (s?.token_expired && String(s?.state || '') !== 'ok') {
+        try {
+          const again = await cli.status()
+          if (again?.valid) s = again
+        } catch {
+          // 第二次也失败就按第一次的结论走
+        }
+      }
       const state = String(s?.state || (s?.valid ? 'ok' : 'never'))
       selfUserId = String(s?.unb || selfUserId)
       authCache = {
@@ -429,7 +441,9 @@ export function apply(ctx, config = {}) {
         checkedAt: Date.now(),
         error: state === 'expired'
           ? '登录已过期，请重新扫码登录'
-          : (state === 'never' ? '未登录' : ''),
+          : (state === 'never'
+            ? '未登录'
+            : (state === 'unknown' ? String(s?.reason || '登录态无法确认').slice(0, 200) : '')),
       }
     } catch (err) {
       authCache = {
@@ -445,8 +459,13 @@ export function apply(ctx, config = {}) {
   let loginState = { state: 'idle' }
 
   function startLogin(timeoutSeconds = 180) {
+    // 上一次登录已经结束（done/error）：再点「扫码登录」应该重新开一次流程，
+    // 而不是把上次的 done 回放给面板（那会让弹层立刻关掉、看不到二维码）。
     if (loginProc) return loginState
     loginState = { state: 'starting' }
+    // 扫码期间禁止自动刷新：刷新会用旧 cookie 重开浏览器并写回 cookies.json，
+    // 和扫码登录抢同一个文件，旧会话后写就把新登录覆盖掉了。
+    cli.setLoginInFlight?.(true)
     const prefix = cfg.cliPrefix ?? defaultPrefix()
     let child
     try {
@@ -463,6 +482,7 @@ export function apply(ctx, config = {}) {
         },
       })
     } catch (err) {
+      cli.setLoginInFlight?.(false)
       loginState = { state: 'error', message: String(err?.message || err) }
       return loginState
     }
@@ -474,10 +494,20 @@ export function apply(ctx, config = {}) {
         const msg = JSON.parse(line)
         if (msg.event === 'qr') loginState = { state: 'waiting', qr: msg.image }
         else if (msg.event === 'done') {
-          loginState = { state: 'done', unb: msg.unb }
+          // verified=false 表示扫码成功但登录态还没被平台认下来（session 没落定）。
+          // 这种必须让用户看见，否则又变成「扫完码还是过期」的静默失败。
+          loginState = {
+            state: 'done',
+            unb: msg.unb,
+            verified: msg.verified !== false,
+            warning: msg.verified === false
+              ? `扫码成功，但登录态还没生效：${String(msg.reason || '平台未下发有效 session').slice(0, 120)}`
+              : '',
+          }
+          if (msg.verified === false) log(`login not verified: ${msg.reason || ''}`)
           // 必须 force：扫码前缓存里是 expired，不越过缓存就会把过期态继续喂给界面，
           // 用户表现为「扫了码还是显示过期」，归档拿到的也是旧昵称。
-          void authSnapshot({ force: true }).then((a) => archiveCurrent(msg.unb, a.tracknick))
+          void authSnapshot({ force: true }).then((a) => archiveCurrent(msg.unb, a.tracknick || msg.tracknick))
           // 登录自愈：旧 cookie 的 IM 连接已经作废，必须重连后再补扫一轮。
           void catchUpAfterLogin(msg.unb)
         } else if (msg.event === 'error') loginState = { state: 'error', message: msg.message }
@@ -492,6 +522,8 @@ export function apply(ctx, config = {}) {
       if (!['done', 'error'].includes(loginState.state)) {
         loginState = { state: 'error', message: stderr.trim() || '登录进程意外退出' }
       }
+      // 登录（无论成败）结束：允许自动刷新重新接管。
+      cli.setLoginInFlight?.(false)
       loginProc = null
     })
     return loginState
@@ -502,6 +534,7 @@ export function apply(ctx, config = {}) {
       loginProc.kill()
       loginProc = null
     }
+    cli.setLoginInFlight?.(false)
     loginState = { state: 'idle' }
     return loginState
   }
@@ -509,7 +542,7 @@ export function apply(ctx, config = {}) {
   ctx.effect(() => () => cancelLogin(), 'xianyu-delivery.login')
 
   /**
-   * 扫码成功后的自愈：重连 IM → 清旧水位 → 补扫未读会话 → 补发待发货订单。
+   * 扫码成功后的自愈：确认登录态 → 重连 IM → 补扫未读会话 → 补发待发货订单。
    * 以前登录后不重连，旧 cookie 的连接形同失效；水位又只在内存里，
    * 重启后历史消息会被整片跳过（2026-11-27 那次就是这样）。
    */
@@ -517,15 +550,24 @@ export function apply(ctx, config = {}) {
     const summary = { at: new Date().toLocaleString(), unb: String(unb || ''), sessions: 0, replied: 0, orders: 0, pending: 0 }
     try {
       authCache = emptyAuth()
+      // 1. 先落定登录态：面板这一刻就要看到结果，不能等 IM 重连（可能要十几秒）。
+      await authSnapshot({ force: true })
+      // 2. IM token 是按 unb 缓存的，扫码后旧 token 已经对不上这个 session，
+      //    不删就会拿着旧 token 去 /reg，长连接一直失败（表现为「能看不能回」）。
+      try { await rm(join(cliHome, 'im_token.json'), { force: true }) } catch { /* 没有就算了 */ }
       await restartIm()
-      // 重连成功后再读一次登录态，拿到 unb 用于区分自己发的消息。
-      await authSnapshot()
       try {
         const chats = await pollChats({ force: true })
         summary.sessions = Number(chats?.scanned) || 0
         summary.replied = Number(chats?.replied) || 0
       } catch (err) {
         log(`catch-up chats failed: ${err?.message || err}`)
+      }
+      // 3. 顺手把没有昵称的会话补上真实名字（新登录后 token 才可用）。
+      try {
+        summary.named = await enrichChatNicks({ limit: 12 })
+      } catch (err) {
+        log(`catch-up nick enrich failed: ${err?.message || err}`)
       }
       try {
         const ticked = await dispatcher.tick()
@@ -804,6 +846,8 @@ export function apply(ctx, config = {}) {
         lastChatDegraded = { at: new Date().toISOString(), reason: String(stats.fallbackReason || ''), total: stats.total }
       } else if (stats.full) log(`chat full sync: ${stats.total} sessions`)
       if (!stats.degraded) lastChatDegraded = null
+      // 顺手补几条没有真名的会话（限流保护在 enrichChatNicks 里）。
+      if (stats.total) void enrichChatNicks({ limit: 3 }).catch(() => {})
       return stats
     } catch (err) {
       log(`chat poll failed: ${err?.message || err}`)
@@ -811,14 +855,52 @@ export function apply(ctx, config = {}) {
     }
   }
 
-  /** 面板读库：会话列表与消息都从 SQLite 拿，秒开且不占 IM 连接。 */  function listChatsFromDb(limit = 200) {
+  /** 面板读库：会话列表与消息都从 SQLite 拿，秒开且不占 IM 连接。 */
+  function listChatsFromDb(limit = 200) {
+    const rows = store.listChatsFromDb(account(), Number(limit) || 200)
     return {
-      sessions: store.listChatsFromDb(account(), Number(limit) || 200),
+      // label 是给人看的名字：真实昵称 / 系统会话的类型名 / 「闲鱼买家」。
+      // 以前前端拿 peer_nick 兜底成「买家 1500」，那是一串谁都认不出的 ID。
+      sessions: rows.map((row) => ({ ...row, label: chatLabel(row) })),
       source: 'db',
       // 会话列表走了备用通道时告诉前端：消息可能不全，别让人以为是丢消息。
       degraded: Boolean(lastChatDegraded),
       degradedReason: String(lastChatDegraded?.reason || ''),
     }
+  }
+
+  // 会话昵称补全：库里没有可信名字时，用 IM 的 user.query 取真实昵称。
+  // 同一个会话 30 分钟最多问一次——闲鱼对 user.query 也有限流，
+  // 登录刚恢复时一次问一堆会直接把自己问进冷却。
+  const nickTriedAt = new Map()
+  async function enrichChatNicks({ limit = 6 } = {}) {
+    if (!canReachPlatform()) return 0
+    const max = Math.max(1, Number(limit) || 6)
+    let fixed = 0
+    let rows = []
+    try {
+      rows = chatSync.needNick(max * 3)
+    } catch (err) {
+      log(`列出待补昵称的会话失败：${err?.message || err}`)
+      return 0
+    }
+    const now = Date.now()
+    for (const row of rows) {
+      if (fixed >= max) break
+      const cid = String(row.session_id || '')
+      if (!cid) continue
+      if (now - Number(nickTriedAt.get(cid) || 0) < 30 * 60 * 1000) continue
+      nickTriedAt.set(cid, now)
+      try {
+        const info = await cli.userInfo(cid)
+        if (chatSync.setNick(cid, info?.nick)) fixed += 1
+      } catch (err) {
+        log(`补昵称失败 ${cid}：${err?.message || err}`)
+      }
+      await new Promise((resolve) => setTimeout(resolve, 800))
+    }
+    if (fixed) log(`会话昵称补全：${fixed} 条`)
+    return fixed
   }
 
   // 装插件即装技能：把 builtin-skills 同步到 ~/.dsh/skills/，让外部 Agent / CLI 也能发现。
@@ -841,13 +923,14 @@ export function apply(ctx, config = {}) {
     }
   }, 'xianyu-delivery.skills-install')
 
-  // 一次性修复历史脏数据：平台曾把系统文案写进 peer_nick（如「快给ta一个评价吧～」），
-  // 导致聊天列表显示错误昵称。用已存消息重建，只跑一次。
+  // 一次性修复历史脏数据：平台曾把系统文案/商品类目写进 peer_nick（「快给ta一个评价吧～」
+  // 「软件/网站开发」），导致聊天列表显示错误昵称。用已存消息重建，每个版本只跑一次
+  // （v2 = 2026-12-03：把类目名、以及只挂在订单卡片上的真名一起修掉）。
   ctx.effect(() => {
-    if (store.getSetting('chats.metaRepaired') === 'v1') return
+    if (store.getSetting('chats.metaRepaired') === 'v2') return
     try {
       const fixed = chatSync.repair()
-      store.setSetting('chats.metaRepaired', 'v1')
+      store.setSetting('chats.metaRepaired', 'v2')
       log(`会话昵称修复完成：${fixed} 条`)
     } catch (err) {
       log(`会话昵称修复失败：${err?.message || err}`)
@@ -860,6 +943,12 @@ export function apply(ctx, config = {}) {
       await chatSync.sync({ reply: false, limit: 60, historyLimit: 50, force: true })
     } catch (err) {
       log(`manual chat refresh failed: ${err?.message || err}`)
+    }
+    // 手动刷新是用户明确要求「让我看看最新样子」：顺手把缺名字的会话补上。
+    try {
+      await enrichChatNicks({ limit: 6 })
+    } catch (err) {
+      log(`manual nick enrich failed: ${err?.message || err}`)
     }
     return listChatsFromDb(limit)
   }
@@ -1142,8 +1231,20 @@ export function apply(ctx, config = {}) {
       case 'chats':
         // 面板列表只读库，秒开；要拉新数据走 refreshChats。
         return body.refresh ? refreshChats(Number(body.fetchNum) || 200) : listChatsFromDb(Number(body.fetchNum) || 200)
-      case 'userInfo':
-        return cli.userInfo(String(body.cid || ''), Boolean(body.owner))
+      case 'userInfo': {
+        const cid = String(body.cid || '')
+        const info = await cli.userInfo(cid, Boolean(body.owner))
+        // user.query 的 nick 是平台认为的真人昵称：顺手补进库，
+        // 面板下一次读库就能把「买家 1234」换成真名字。
+        if (!body.owner && info?.nick) {
+          try {
+            chatSync.setNick(cid, info.nick)
+          } catch (err) {
+            log(`保存昵称失败：${err?.message || err}`)
+          }
+        }
+        return info
+      }
       case 'itemDetail':
         return cli.itemDetail(String(body.itemId || ''))
       case 'orderDetail':

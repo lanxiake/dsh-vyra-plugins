@@ -240,6 +240,45 @@ test('a system-copy platform preview never overwrites a good preview', async () 
   assert.equal(store.getChatMeta('C-BUYER').last_msg, '老板在吗')
 })
 
+// ---- 2026-12-03：面板里出现「买家 1500」「买家 9」，以及类目名当昵称 ----
+
+test('a polluted category name is cleared instead of being kept forever', async () => {
+  // 现场：多个不同买家都叫「软件/网站开发」——那是平台塞进会话扩展的商品类目。
+  // 脏名字必须清掉，让 user.query / 消息反查有机会补回真名。
+  const { store, sync } = mk({
+    sessions: [buyer({ peer_nick: '软件/网站开发', item_title: 'vx聊天记录导出' })],
+    history: { 'C-BUYER': [] },
+  })
+  store.upsertChatMeta({
+    cid: 'C-BUYER', accountId: 'A1', peerNick: '软件/网站开发', peerUserId: 'B1',
+    ts: 900, sessionType: 1, itemTitle: 'vx聊天记录导出',
+  })
+  await sync.sync()
+  assert.equal(store.getChatMeta('C-BUYER').peer_nick, '')
+})
+
+test('needNick only asks for real buyer sessions that still lack a name', () => {
+  const { store, sync } = mk({ sessions: [], history: {} })
+  store.upsertChatMeta({ cid: 'C1', accountId: 'A1', peerNick: '', peerUserId: '2216', sessionType: 0, ts: 3 })
+  store.upsertChatMeta({ cid: 'C2', accountId: 'A1', peerNick: '', peerUserId: '1500', sessionType: 25, ts: 2 })
+  store.upsertChatMeta({ cid: 'C3', accountId: 'A1', peerNick: '飞跃彼得堡', peerUserId: '2217', sessionType: 0, ts: 1 })
+  store.upsertChatMeta({ cid: 'C4', accountId: 'A1', peerNick: '', peerUserId: '-1', sessionType: 0, ts: 1 })
+  assert.deepEqual(sync.needNick(10).map((row) => row.session_id), ['C1'])
+})
+
+test('setNick stores the name from user.query and refuses junk', () => {
+  const { store, sync } = mk({ sessions: [], history: {} })
+  store.upsertChatMeta({ cid: 'C1', accountId: 'A1', peerNick: '', peerUserId: '2216', sessionType: 0, ts: 1, itemTitle: 'vx聊天记录导出' })
+  assert.equal(sync.setNick('C1', '飞跃彼得堡'), true)
+  assert.equal(store.getChatMeta('C1').peer_nick, '飞跃彼得堡')
+  // 同一个名字不用重复写
+  assert.equal(sync.setNick('C1', '飞跃彼得堡'), false)
+  // 类目/商品标题一律不收
+  assert.equal(sync.setNick('C1', '软件/网站开发'), false)
+  assert.equal(sync.setNick('C1', 'vx聊天记录导出'), false)
+  assert.equal(store.getChatMeta('C1').peer_nick, '飞跃彼得堡')
+})
+
 // ---- 2026-12-02：插件重启后买家消息进不了 Agent ----
 
 test('a session whose last text is from the buyer is re-scanned even when ts is unchanged', async () => {

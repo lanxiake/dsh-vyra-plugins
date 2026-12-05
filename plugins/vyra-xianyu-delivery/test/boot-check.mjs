@@ -71,11 +71,15 @@ async function rpc(body) {
   return JSON.parse(payload)
 }
 
-for (const op of ['status', 'cards', 'settings', 'events', 'services', 'itemLinks']) {
+for (const op of ['status', 'cards', 'settings', 'events', 'services', 'itemLinks', 'chats']) {
   const out = await rpc({ op })
   if (!out.ok) throw new Error(`${op} failed: ${out.error}`)
   console.log(`ok ${op}`)
 }
+
+// 会话列表从库读：空库也要回一个数组，且每行都带 label（前端只认 label）。
+const chatsOut = await rpc({ op: 'chats' })
+if (!Array.isArray(chatsOut.data.sessions)) throw new Error('chats.sessions 必须是数组')
 
 const status = await rpc({ op: 'status' })
 if (typeof status.data.watch !== 'boolean') throw new Error('status.watch 缺失')

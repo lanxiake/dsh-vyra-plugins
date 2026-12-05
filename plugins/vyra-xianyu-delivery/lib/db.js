@@ -967,10 +967,12 @@ export function createStore(file) {
         })
         if (!messages.length) continue
         const next = derive({ cid: row.cid, selfId: row.account_id, messages, row }) || {}
-        // 算不出昵称时清空（前端用 userId 兜底），避免「快给ta一个评价吧～」留在列表里。
-        // 但系统会话本身就叫「闲鱼精选」「通知消息」，那是真名，要保留。
+        // 昵称以 derive 的结论为准（空串也是明确结论：算不出来就清掉，前端用类型名/中性名兜底）。
+        // derive 没给结论时才退回「系统会话本身的名字」——那是真名，要保留。
         const isSystemSession = Number(row.session_type) !== 0 && Number(row.session_type) !== 1
-        const nextNick = next.peerNick || (isSystemSession ? (row.peer_nick || '') : '')
+        const nextNick = next.peerNick !== undefined && next.peerNick !== null
+          ? String(next.peerNick)
+          : (isSystemSession ? (row.peer_nick || '') : '')
         const nextPreview = next.preview || '[无文本消息]'
         const changed = nextNick !== (row.peer_nick || '') || nextPreview !== row.last_msg
         if (!changed) continue
