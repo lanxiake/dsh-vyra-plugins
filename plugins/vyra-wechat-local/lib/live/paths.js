@@ -6,6 +6,9 @@
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { safeSegment } from './segment.js'
+// 导出根现在由用户配置（`export-settings.json`）。这个 import 不成环：
+// `export-settings.js` 自己拼 profile 路径，不 import 本文件（见那边的注释）。
+import { readExportSettings } from './export-settings.js'
 
 /** DSH 的 profile 目录；`DSH_PROFILE_DIR` 覆盖时以它为准。 */
 export function profileDir() {
@@ -56,18 +59,25 @@ export function liveAiRoot() {
 }
 
 /**
- * 导出与报告落盘的根目录：`~/Documents/微信 Live/`（设计文档 §5.8 定稿）。
+ * 导出与报告落盘的根目录。
  *
- * 为什么**不在** profile 里：这里的东西是**用户要拿走的**——导出的聊天记录、年度报告长图，
- * 都要能在资源管理器里翻到、发给别人。放进 `~/.dsh/` 那种隐藏目录里，用户就得先知道
- * 它藏在哪。profile 里的（`live-cache` / `live-ui.json`）是插件自己用的中间状态，不在此列。
+ * ## 现在是**用户可配置的**（2026-12-02 改）
  *
- * 全插件**只此一处**定这个位置：`export-file.js`（长图落盘）与 `lib/live/export.js`
- * （导出页）都调它，谁都不自己拼。只给测试用 `DSH_PROFILE_DIR` 之类覆盖是覆盖不了的——
- * 它们各自接受一个 `root` 参数（只给测试），生产路径永远走这里。
+ * 用户要求导出页的"导出路径"可改。设置存在
+ * `<profile>/wechat-local/export-settings.json`（见 `export-settings.js`），
+ * 这里读它；没设过就是默认的 `~/Documents/微信 Live/`。
+ *
+ * 为什么仍然**只此一处**：`export-file.js`（长图落盘）、`lib/live/export.js`
+ * （导出页）、`backup.js`（归档）都调它，谁都不自己拼路径——这样"改路径"
+ * 只需要改这一个函数，不会漏掉某个出口。
+ *
+ * 读设置**永不抛**（`readExportSettings` 内部兜底），所以这里不会因为
+ * 设置文件坏了而让导出功能整个不可用。
+ *
+ * 测试仍然走 `root` 参数覆盖（各调用点自己接受 `root`），不影响下面这一句。
  */
 export function liveExportRoot() {
-  return join(homedir(), 'Documents', '微信 Live')
+  return readExportSettings().root || join(homedir(), 'Documents', '微信 Live')
 }
 
 // 中和规则本身在叶子模块 `segment.js`（`cache.js`、`backup.js` 也都用它）。这里转发一份，

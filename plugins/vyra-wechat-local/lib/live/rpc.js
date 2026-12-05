@@ -570,6 +570,36 @@ export function createLiveRpc({ sidecar, callJson, log, cache, agentBridge, aiSt
      * `args: { account, since, until }` → `{ talkerTypes, scanned }`，
      *   `talkerTypes` = `{ talker: { count, mine, theirs, system, byType } }`。
      */
+    /**
+     * 导出设置：**导出根目录 + 目录结构**（用户 2026-12-02 要求可改）。
+     *
+     * `args: {}` → `{ root, layout, rootSource, layouts }`
+     *   `layouts` 是三种目录结构的 `[{ id, label, hint }]`，让页面不必自己写死一份。
+     */
+    'export.settings.get': async () => {
+      const { readExportSettings, LAYOUTS } = await import('./export-settings.js')
+      const settings = readExportSettings()
+      return { ...settings, layouts: LAYOUTS }
+    },
+
+    /**
+     * 存导出设置。`args: { root?, layout? }`——只改传了的字段。
+     *
+     * 校验失败**抛** `bad_args`（不是静默回默认值）：用户刚输入了一个错的路径，
+     * 必须当场告诉他哪里不对。
+     */
+    'export.settings.set': async (args) => {
+      const mod = await import('./export-settings.js')
+      const current = mod.readExportSettings()
+      const next = {
+        root: typeof args?.root === 'string' ? args.root : current.root,
+        layout: typeof args?.layout === 'string' ? args.layout : current.layout,
+      }
+      const written = mod.writeExportSettings(next)
+      if (!written.ok) throw new Error(written.why)
+      return { ...written.settings, layouts: mod.LAYOUTS }
+    },
+
     'export.typeCounts': async (args) => {
       if (typeof callJson !== 'function') {
         throw new Error('微信侧车还没就绪：导出页的类型计数需要侧车')

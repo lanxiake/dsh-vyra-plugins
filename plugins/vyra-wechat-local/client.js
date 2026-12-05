@@ -6825,7 +6825,7 @@ var current = null;
 function theaterContent() {
   return current;
 }
-function openTheater2(node) {
+function openTheater(node) {
   current = node ?? null;
   for (const listener of listeners2) listener(current);
 }
@@ -6836,7 +6836,7 @@ function subscribeTheater(listener) {
   };
 }
 function onKeyDown(event) {
-  if (event.key === "Escape") openTheater2(null);
+  if (event.key === "Escape") openTheater(null);
 }
 function LiveTheater({ panelOnly = false } = {}) {
   const [node, setNode] = useState(() => current);
@@ -6848,7 +6848,7 @@ function LiveTheater({ panelOnly = false } = {}) {
   }, [node]);
   if (node === null) return null;
   const body = typeof node === "function" ? h(node) : node;
-  const close = () => openTheater2(null);
+  const close = () => openTheater(null);
   return h(
     "div",
     {
@@ -7338,7 +7338,7 @@ function Component3() {
   const full = rawFull === true && state.status === "ready" && state.view !== null;
   useEffect(() => {
     if (!full) return void 0;
-    openTheater2(h(FullReport, {
+    openTheater(h(FullReport, {
       view: state.view,
       kind: state.kind,
       summary,
@@ -7346,7 +7346,7 @@ function Component3() {
       onExport: () => void doExport(),
       busy: exportState.busy
     }));
-    return () => openTheater2(null);
+    return () => openTheater(null);
   }, [full, state.kind, state.view?.year, state.view?.talker, exportState.busy]);
   const stage = pageStage2({ ...state, account: active, accountStatus: account.status, accountError: account.error });
   const body = state.kind === "dual" ? h(DualBody, { view: state.view, summary, onExport: () => void doExport(), busy: exportState.busy }) : h(AnnualBody, { view: state.view, onExport: () => void doExport(), busy: exportState.busy });
@@ -15494,7 +15494,6 @@ function Component10() {
   }, []);
   const openViewer = useCallback((item) => setViewer({ key: item.key }), []);
   const closeViewer = useCallback(() => {
-    openTheater(null);
     setViewer({ key: null });
   }, []);
   const toggleMark = useCallback((item) => {
@@ -15505,7 +15504,6 @@ function Component10() {
     });
   }, []);
   const jumpToChat = useCallback((item) => {
-    openTheater(null);
     setViewer({ key: null });
     if (!goTo("chat", { talker: item.talker, name: item.name })) {
       setDelete({ key: null, error: null, notice: "\u4E3B\u9762\u677F\u8FD8\u6CA1\u51C6\u5907\u597D\uFF0C\u5207\u4E0D\u8FC7\u53BB\uFF1B\u7A0D\u7B49\u4E00\u4E0B\u518D\u70B9\u3002" });
@@ -18777,7 +18775,7 @@ var plugin = {
    * 拿到的是另一个模块实例——替换它的 `openTheater` 只会替换一个没人用的副本。
    * 「点全屏真的摆上台、离开这一页真的收台」因此只能从产物里证。
    */
-  theater: { openTheater: openTheater2, theaterContent },
+  theater: { openTheater, theaterContent },
   /**
    * 测试钩子：侧栏开关那一条链路（`settings-wiring.js` + `open-live.js`）。
    *

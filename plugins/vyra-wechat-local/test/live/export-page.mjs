@@ -40,7 +40,19 @@ await harness.load()
 const { internals, answers, styleTags } = harness
 const opCalls = harness.opCalls
 
-// ---- 夹具 --------------------------------------------------------------------------
+// ---- 夹具 -------------------------------------------------
+
+/** 导出设置（`export.settings.get` 的应答）。路径栏的初始值来自它。 */
+const EXPORT_SETTINGS = {
+  root: '/home/me/Documents/微信 Live',
+  layout: 'type',
+  rootSource: 'default',
+  layouts: [
+    { id: 'type', label: 'A（类型分目录）' },
+    { id: 'session', label: 'B（文本根目录 + 媒体按会话）' },
+    { id: 'by-session', label: 'C（按会话分目录）' },
+  ],
+}
 
 const ACCOUNTS = { active: 'wxid_me', accounts: [{ wxid: 'wxid_me', running: true }] }
 
@@ -103,6 +115,10 @@ async function showExport(setup = {}) {
     'sessions.list': SESSIONS,
     'contacts.list': CONTACTS,
     'export.list': { tasks: [] },
+    // 2026-12-02 新增的两个 op：导出设置与按会话分类型计数。
+    // 桩里必须给应答——没有的话那次 effect 会抛，后面 `export.list` 就读不到了。
+    'export.settings.get': EXPORT_SETTINGS,
+    'export.typeCounts': { talkerTypes: {}, total: null, scanned: {} },
     'export.preview': PREVIEW,
     'export.start': { taskId: 'export-1', formats: [], formatsUnsupported: ['xlsx'] },
     'export.cancel': { task: task({ state: 'cancelled' }) },

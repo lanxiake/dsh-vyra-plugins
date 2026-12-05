@@ -808,12 +808,11 @@ const deleteCalls = () => calls.filter((call) => call.live && call.op === 'media
   assert.equal(sent.until - sent.since, 86_400 - 1, '闭区间：一整天恰好 86399 秒的跨度')
 }
 
-// 16) 换号（复审 C6）：上一号的条目**一条都不许**留在屏幕上。
+// 16) 换号（复审 C6）：页面里**没有**换号下拉框。
 //
-// ⚠️ 桩证不了这一半：状态写入**到不了下一轮**（见文件头），而「上一号的结果」正是在
-// effect 里写进去的——桩里点一下下拉框，屏幕上那条不是「上一号留下的」，而是「这一轮刚用
-// 老账号重算出来的」，两者在桩里长得一样。所以这里**不假装证了它**，只证桩证得了的那一件：
-// 两个号时下拉框在、点它会把新账号交给页面（后面的行为归真机验收）。
+// 用户第二轮反馈要求「每一个 TAB 页面都有切换账号的选项，需要移除」，换号的唯一入口搬到
+// 顶栏右上角的账号菜单（`shell/app.js` 的 `AccountMenu`）。所以这里证的是相反的一件：
+// 多个号时资源页自己也不再画 `wl-account-select`——下拉框只属于顶栏，不属于页面。
 //
 // 判定的那一段（纯函数）在 `resources.test.js` 的 `itemsForAccount` 用例里逐条钉死：
 // 账号对不上、或不知道是哪个号查的，一条都不画。
@@ -827,17 +826,6 @@ const deleteCalls = () => calls.filter((call) => call.live && call.op === 'media
     },
   })
   const select = elements(page, (node) => node.props?.id === 'wl-account-select')[0]
-  assert.ok(select, '两个号时顶上要有账号下拉框')
-  assert.equal(select.props.value, 'wxid_me')
-  const before = mediaCalls().length
-  select.props.onChange({ target: { value: 'wxid_other' } })
-  const after = await settle()
-  const next = elements(after.page, (node) => node.props?.id === 'wl-account-select')[0]
-  assert.ok(next, '换号之后账号行还在')
-  assert.equal(
-    mediaCalls().slice(before).every((call) => call.args.account === 'wxid_other'),
-    true,
-    `换号之后新发出的查询必须带新账号：${JSON.stringify(mediaCalls().slice(before).map((c) => c.args.account))}`,
-  )
+  assert.equal(select, undefined, '换号入口只在顶栏，页面里不该再有下拉框')
 }
 console.log('resources-page ok')
