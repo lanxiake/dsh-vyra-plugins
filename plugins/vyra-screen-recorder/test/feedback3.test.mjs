@@ -22,15 +22,19 @@ test('截图不再有「隐藏 DSH 界面」', () => {
 })
 
 test('选区之外压暗，选区本身保持原亮度', () => {
-  // 遮罩必须先画、并且把选区抠出来，否则整图一起变暗。
-  const dim = /ctx\.fillStyle = 'rgba\(0,0,0,\.45\)'\s*\n\s*ctx\.fillRect\(0, 0, disp\.w, disp\.h\)\s*\n\s*ctx\.clearRect\(sel\.x, sel\.y, sel\.w, sel\.h\)/.exec(source)
-  assert.ok(dim, '缺少"整屏压暗 + 抠出选区"的绘制')
+  // 遮罩先用四条边压暗选区外面，选区那一块不动——整图变暗是错的。
+  const dimAt = source.indexOf('ctx.fillStyle = \'rgba(0,0,0,\' + DIM_ALPHA + \')\'')
+  assert.ok(dimAt > 0, '缺少"压暗选区之外"的绘制')
+  const dimBlock = source.slice(dimAt, dimAt + 500)
+  assert.match(dimBlock, /ctx\.fillRect\(0, 0, sel\.x, disp\.h\)/, '左侧没有压暗')
+  assert.match(dimBlock, /ctx\.fillRect\(sel\.x \+ sel\.w, 0/, '右侧没有压暗')
+  assert.match(dimBlock, /ctx\.fillRect\(sel\.x, 0, sel\.w, sel\.y\)/, '上方没有压暗')
+  assert.match(dimBlock, /ctx\.fillRect\(sel\.x, sel\.y \+ sel\.h, sel\.w/, '下方没有压暗')
   // 标注要在遮罩之后画，否则笔画会被压暗。
-  const dimAt = source.indexOf("ctx.fillStyle = 'rgba(0,0,0,.45)'")
   const strokeAt = source.indexOf('for (const stroke of strokes) drawStroke(ctx, stroke)')
-  assert.ok(dimAt > 0 && strokeAt > dimAt, '标注必须在遮罩之后绘制')
+  assert.ok(strokeAt > dimAt, '标注必须在遮罩之后绘制')
   // 标注阶段也要保持压暗。
-  assert.match(source, /if \(sel && !isRegion\) \{[\s\S]{0,120}rgba\(0,0,0,\.45\)/, '标注阶段不再压暗')
+  assert.match(source, /if \(sel && !isRegion\) \{[\s\S]{0,160}DIM_ALPHA/, '标注阶段不再压暗')
 })
 
 test('设置页渲染出各张卡片', () => {
@@ -49,6 +53,6 @@ test('设置页出现时主动回到顶部', () => {
 
 test('构建产物包含本轮改动', () => {
   assert.ok(!built.includes('hideDshOnShot'), '构建产物仍含隐藏 DSH 配置')
-  assert.ok(built.includes('rgba(0,0,0,.45)'), '构建产物缺少选区压暗')
+  assert.ok(built.includes("ctx.fillStyle = 'rgba(0,0,0,' + DIM_ALPHA + ')'"), '构建产物缺少选区压暗')
   assert.ok(built.includes("scrollIntoView({ block: 'start' })"), '构建产物缺少回顶部')
 })

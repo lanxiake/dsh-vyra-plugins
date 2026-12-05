@@ -3412,16 +3412,18 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
     const S = {
       record: L('录屏', 'Record screen'),
       stop: L('停止录屏', 'Stop recording'),
+      stopLabel: L('停止', 'Stop'),
+      stopWithShortcut: (combo) => L('停止录屏（', 'Stop recording (') + combo + L('）', ')'),
       screenshot: L('截图', 'Screenshot'),
       pickerTitle: L('选择要录制的内容', 'Choose what to record'),
       desktop: L('整个桌面', 'Entire desktop'),
       monitors: L('显示器', 'Displays'),
       windows: L('窗口', 'Windows'),
       custom: L('自定义区域…', 'Custom region…'),
-      customHint: L('拖框选择要录制的区域', 'Drag to choose a region'),
-      customHintShot: L('拖框选择要截图的区域', 'Drag to choose a region to capture'),
+      customHint: L('在屏幕上框选要录制的区域', 'Box the area to record on screen'),
+      customHintShot: L('在屏幕上框选要截图的区域', 'Box the area to capture on screen'),
       shotPickerTitle: L('选择要截图的内容', 'Choose what to capture'),
-      shotPickerHint: L('选好后在截图上拖框；单击选整块', 'Pick one, then drag on the capture; click for the whole area'),
+      shotPickerHint: L('整个桌面 / 显示器 / 窗口直接截；自定义区域在屏幕上拖框', 'Desktop, display and window capture straight away; a custom region is boxed on screen'),
       primary: L('主屏', 'Primary'),
       systemAudio: L('系统声音', 'System audio'),
       microphone: L('麦克风', 'Microphone'),
@@ -3431,10 +3433,10 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
       recording: L('录制中', 'Recording'),
       encoding: L('正在编码…', 'Encoding…'),
       openingFolder: L('打开文件夹', 'Open folder'),
-      shotHint: L('拖框选择截图区域，单击选整屏；Esc 取消', 'Drag to select; click for full screen; Esc cancels'),
-      regionHint: L('拖框选择要录制的区域；Esc 取消', 'Drag to choose the recording region; Esc cancels'),
+      shotHint: L('拖动框选；拖把手调大小，拖框内移动；单击整屏；Esc 取消', 'Drag to select; drag a handle to resize; drag inside to move; click for full screen; Esc cancels'),
+      regionHint: L('拖动框选要录制的区域；拖把手调大小；Esc 取消', 'Drag to choose the recording region; drag a handle to resize; Esc cancels'),
       useShot: L('用这张', 'Use this'),
-      recordRegion: L('录制这块区域', 'Record this region'),
+      recordRegion: L('开始录制', 'Start recording'),
       cancel: L('取消', 'Cancel'),
       reselect: L('重选区域', 'Reselect'),
       undo: L('撤销', 'Undo'),
@@ -3758,37 +3760,54 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
     /**
      * 打开源选择框。
      *
-     * @param {'record'|'shot'} mode - record 选完直接开录；shot 选完进截图浮层，
-     *   让用户再拖框（「像录制屏幕一样先决定内容」）。
+     * 截图模式下**不预先抓屏**：选完「全屏」直接抓、选完「自定义区域」再抓
+     * 一张底图用来框选。以前是一打开选择框就抓一张，用户选完还得在截图里再
+     * 框一次，等于把「选内容」重复了两遍。
+     *
+     * @param {'record'|'shot'} mode - record 选完按源开录；shot 选完按源截图。
      */
     async function openPicker(mode) {
       if (state.phase !== 'idle' || captureBusy) return
       captureBusy = true
       setState({ toast: null })
       try {
-        const [sources, shot] = await Promise.all([
-          apiJson('/sources'),
-          fetchShot('?ts=' + Date.now()),
-        ])
-        const url = URL.createObjectURL(shot.blob)
-        const image = await loadImage(url)
-        setState({
-          phase: 'picking',
-          picker: {
-            mode: mode === 'shot' ? 'shot' : 'record',
-            loading: false,
-            error: '',
-            sources,
-            shotUrl: url,
-            shotW: image.naturalWidth,
-            shotH: image.naturalHeight,
-          },
-        })
+        const sources = await apiJson('/sources')
+        const picker = {
+          mode: mode === 'shot' ? 'shot' : 'record',
+          loading: false,
+          error: '',
+          sources,
+          shotUrl: '',
+          shotW: 0,
+          shotH: 0,
+        }
+        setState({ phase: 'picking', picker })
+        // 录制模式下底图只用来显示缩略图，后台补上即可，不挡用户点击。
+        if (mode !== 'shot') void attachPickerBackdrop(picker)
       } catch (error) {
         toast(L('无法打开录制源：', 'Cannot open recording sources: ') + friendly(error), { kind: 'error' })
       } finally {
         captureBusy = false
       }
+    }
+
+    /** 给源选择框补一张底图（缩略图用）；失败就只显示占位图标。 */
+    async function attachPickerBackdrop(picker) {
+      try {
+        const shot = await fetchShot('?ts=' + Date.now())
+        const url = URL.createObjectURL(shot.blob)
+        const image = await loadImage(url)
+        const current = state.picker
+        if (current !== picker) { URL.revokeObjectURL(url); return }
+        setState({
+          picker: {
+            ...current,
+            shotUrl: url,
+            shotW: image.naturalWidth,
+            shotH: image.naturalHeight,
+          },
+        })
+      } catch { /* 缩略图没有也能选源 */ }
     }
 
     function closePicker() {
@@ -3939,7 +3958,7 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
         if (agentRun === null || agentRun.id !== job.id) {
           if (agentRun) await stopMic(agentRun.mic)
           agentRun = { id: job.id, mic: null, micStartedAt: Date.now(), encoding: false, startingMic: true }
-          setState({ agentRecording: { id: job.id, startedAt: job.startedAt || Date.now() } })
+          setState({ agentRecording: { id: job.id, startedAt: job.startedAt || Date.now(), silent: job.silent === true } })
           const mic = job.includeMic === false ? null : await startMic()
           if (agentRun !== null && agentRun.id === job.id) {
             agentRun.mic = mic
@@ -4031,7 +4050,6 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
             imageW: image.naturalWidth,
             imageH: image.naturalHeight,
             virtual: null,
-            crop: null,
             options: null,
           },
         })
@@ -4042,61 +4060,109 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
       }
     }
 
-    function openRegionShot(picker, options) {
-      if (!picker || !picker.shotUrl) return
-      setState({
-        phase: 'idle',
-        picker: null,
-        toast: null,
-        shot: {
-          mode: 'region',
-          url: picker.shotUrl,
-          imageW: picker.shotW,
-          imageH: picker.shotH,
-          virtual: picker.sources.virtual,
-          options,
-        },
-      })
+    /**
+     * 进框选浮层：抓一张底图铺满窗口，用户先框好区域再决定录还是截。
+     *
+     * 抓图发生在浮层之前，所以底图里没有选择框本身；用户看到的就是当前屏幕，
+     * 框哪儿录哪儿 / 截哪儿。
+     *
+     * 录屏**永远**走这里，包括「整个桌面 / 显示器 / 窗口」：这几个源只是把
+     * 框选初始选区预先摆好（整屏 / 那块屏幕 / 那个窗口），用户还能拖把手
+     * 缩到其中一块，点「开始录制」才开录——不再"选完就开始录"，录到的是
+     * 用户还没看见的那块屏幕。
+     *
+     * @param {object|null} picker - 源选择框状态（含虚拟桌面矩形）；快捷键路径为 null。
+     * @param {'shot'|'region'} mode - shot 框完直接截图；region 框完开录。
+     * @param {object} options - 录制选项（系统声音 / 麦克风），截图忽略。
+     * @param {{x?: number, y?: number, w?: number, h?: number}} preset - 预先摆好的选区（虚拟桌面坐标）。
+     */
+    async function openRegionCapture(picker, mode, options, preset) {
+      if (captureBusy) return
+      captureBusy = true
+      try {
+        closePicker()
+        const virtual = (picker && picker.sources && picker.sources.virtual) || null
+        const shot = await fetchShot('?ts=' + Date.now())
+        const url = URL.createObjectURL(shot.blob)
+        const image = await loadImage(url)
+        setState({
+          phase: 'idle',
+          picker: null,
+          toast: null,
+          shot: {
+            mode: mode === 'region' ? 'region' : 'shot',
+            url,
+            imageW: image.naturalWidth,
+            imageH: image.naturalHeight,
+            virtual,
+            // 预先摆好的选区：浮层打开时直接落在这里，而不是整屏。
+            preset: preset || null,
+            options: options || null,
+          },
+        })
+      } catch (error) {
+        toast(L('截图失败：', 'Screenshot failed: ') + friendly(error), { kind: 'error' })
+      } finally {
+        captureBusy = false
+      }
     }
 
     /**
-     * 截图：按选中的源进入截图浮层。
+     * 录屏：选中的源只是「初始选区」，一律先进框选浮层，点了「开始录制」才录。
      *
-     * 底图仍是整张虚拟桌面（抓一次就够），但把「可选范围」收窄到用户选的
-     * 显示器 / 窗口 / 自定义区域：浮层只显示这一块，拖框也只能在这一块里。
-     * 这样和录屏的操作一致——先决定内容，再圈细节。
+     * @param {object} picker - 源选择框状态。
+     * @param {{type: string, x?: number, y?: number, w?: number, h?: number, hwnd?: number}} choice - 用户选的源。
+     * @param {object} thumbnailRect - 该源在虚拟桌面上的坐标（显示器 / 窗口）。
+     * @param {object} options - 录制选项（系统声音 / 麦克风）。
+     */
+    async function prepareRecording(picker, choice, thumbnailRect, options) {
+      const virtual = (picker && picker.sources && picker.sources.virtual) || null
+      // 每个源对应的初始选区：整屏、那块显示器、那个窗口（窗口可能只露出
+      // 一部分，裁到屏幕范围内）。
+      let preset = null
+      if (choice && choice.type === 'window' && thumbnailRect) {
+        preset = { x: thumbnailRect.x, y: thumbnailRect.y, w: thumbnailRect.w, h: thumbnailRect.h }
+      } else if (choice && choice.type !== 'desktop' && thumbnailRect) {
+        preset = { x: thumbnailRect.x, y: thumbnailRect.y, w: thumbnailRect.w, h: thumbnailRect.h }
+      } else if (virtual) {
+        preset = { x: virtual.x, y: virtual.y, w: virtual.w, h: virtual.h }
+      }
+      await openRegionCapture(picker, 'region', options, preset)
+    }
+
+    /**
+     * 截图：按选中的源直接出图。
      *
-     * @param {object} picker - 源选择框状态（含底图 URL 与虚拟桌面矩形）。
+     *   - 整个桌面 / 显示器 / 窗口：抓一块就走，和系统截图一样，不再停下来
+     *     等人拖框（用户已经选过要截什么了）；
+     *   - 自定义区域：抓一张底图进框选浮层，在屏幕上拖框，支持拖把手缩放。
+     *
+     * @param {object} picker - 源选择框状态。
      * @param {{type: string, x?: number, y?: number, w?: number, h?: number}} choice - 用户选的源。
-     * @param {object} thumbnailRect - 该源在虚拟桌面上的矩形。
+     * @param {object} thumbnailRect - 该源在虚拟桌面上的坐标（显示器 / 窗口）。
      * @param {object} options - 保留字段（截图不用音频设置）。
      */
-    function openShotOverlay(picker, choice, thumbnailRect, options) {
-      if (!picker || !picker.shotUrl) return
-      const virtual = picker.sources.virtual
-      const bounds = (choice && choice.type !== 'desktop' && thumbnailRect)
-        ? { x: thumbnailRect.x, y: thumbnailRect.y, w: thumbnailRect.w, h: thumbnailRect.h }
-        : { x: virtual.x, y: virtual.y, w: virtual.w, h: virtual.h }
-      setState({
-        phase: 'idle',
-        picker: null,
-        toast: null,
-        shot: {
-          mode: 'shot',
-          url: picker.shotUrl,
-          imageW: picker.shotW,
-          imageH: picker.shotH,
-          virtual,
-          // 底图里这块裁剪区（虚拟桌面坐标系）。
-          crop: bounds,
-          sourceLabel: choice && choice.type === 'window'
-            ? (choice.title || L('窗口', 'Window'))
-            : choice && choice.type === 'monitor'
-              ? (choice.name || L('显示器', 'Display'))
-              : L('整个桌面', 'Entire desktop'),
-        options: options || null,
-        },
-      })
+    async function captureSourceNow(picker, choice, thumbnailRect, options) {
+      if (!choice || choice.type === 'region') {
+        await openRegionCapture(picker, 'shot', options)
+        return
+      }
+      if (captureBusy) return
+      captureBusy = true
+      try {
+        closePicker()
+        const virtual = picker.sources.virtual
+        const bounds = choice.type === 'desktop' || !thumbnailRect
+          ? { x: virtual.x, y: virtual.y, w: virtual.w, h: virtual.h }
+          : { x: thumbnailRect.x, y: thumbnailRect.y, w: thumbnailRect.w, h: thumbnailRect.h }
+        const region = [bounds.x, bounds.y, Math.max(1, bounds.w), Math.max(1, bounds.h)].join(',')
+        const shot = await fetchShot('?ts=' + Date.now() + '&region=' + encodeURIComponent(region))
+        await saveScreenshot(shot.blob, '截图-' + stamp() + '.jpg')
+      } catch (error) {
+        toast(L('截图失败：', 'Screenshot failed: ') + friendly(error), { kind: 'error' })
+      } finally {
+        captureBusy = false
+      }
     }
 
     // -------------------------------------------------------------- encoding
@@ -4981,15 +5047,16 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
 
       const virtual = picker.sources.virtual
       const options = { includeSystemAudio: systemAudio, includeMic: microphone }
-      // 截图模式：选中的源决定截图浮层里能框多大范围。选完不直接开录，
-      // 而是带着这个源的虚拟坐标进浮层，让用户继续拖框。
+      // 截图：选中的源就是最终内容——整个桌面 / 显示器 / 窗口直接抓走，
+      // 自定义区域进浮层拖框。
+      // 录屏：**一律先框选**，选中的源只决定浮层里初始选区摆在哪。
       const isShot = picker.mode === 'shot'
       const chooseSource = (choice, thumbnailRect) => {
         if (isShot) {
-          openShotOverlay(picker, choice, thumbnailRect, options)
+          void captureSourceNow(picker, choice, thumbnailRect, options)
           return
         }
-        void startRecording(choice, options)
+        void prepareRecording(picker, choice, thumbnailRect, options)
       }
       const row = (key, choice, name, detail, thumbnailRect) => {
         const selected = key === lastKey
@@ -5036,7 +5103,7 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
             h('button', {
               type: 'button',
               className: 'vsr-row vsr-row-custom',
-              onClick: () => openRegionShot(picker, options),
+              onClick: () => { void openRegionCapture(picker, isShot ? 'shot' : 'region', options) },
             },
             h('span', { className: 'vsr-custom-icon' }, '⌗'),
             h('span', { className: 'vsr-row-text' },
@@ -5053,6 +5120,99 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
     }
 
     // ------------------------------------------------------------ screenshot
+    // 截图浮层 = 屏幕上的框选器：底图就是抓到的那一帧，铺满整个窗口，拖动框选、
+    // 拖动 8 个把手放大缩小、拖选区内部移动。
+    //
+    // 这里用的是「全屏铺满」而不是「居中显示缩小的图片」：框选本来就该在原位置
+    // 进行，用户拖的就是屏幕上看到的那一块；铺满之后屏幕坐标到原图像素的换算
+    // 也只是两个比例而已。
+
+    /** 选框外压暗的浓度：既要看得出选区，也要能看到选区外的内容决定往哪拖。 */
+    const DIM_ALPHA = 0.35
+    /** 拖动把手在屏幕上的边长（CSS 像素）；它是覆盖层上的绝对尺寸，不随图片缩放。 */
+    const HANDLE_SIZE = 10
+    /** 把手命中范围比可视尺寸大：鼠标对准 10px 的小方块太费劲。 */
+    const HANDLE_HIT = 14
+    /** 拖出来的框小于这个尺寸就当作「单击」，回到整屏。 */
+    const MIN_SELECT = 8
+
+    /** 八个把手：坐标轴上的方向 x / y ∈ {-1, 0, 1}。 */
+    const HANDLES = [
+      { key: 'nw', x: -1, y: -1 }, { key: 'n', x: 0, y: -1 }, { key: 'ne', x: 1, y: -1 },
+      { key: 'e', x: 1, y: 0 }, { key: 'se', x: 1, y: 1 }, { key: 's', x: 0, y: 1 },
+      { key: 'sw', x: -1, y: 1 }, { key: 'w', x: -1, y: 0 },
+    ]
+
+    function handleRect(sel, handle) {
+      const centerX = sel.x + sel.w / 2 + handle.x * sel.w / 2
+      const centerY = sel.y + sel.h / 2 + handle.y * sel.h / 2
+      return {
+        left: centerX - HANDLE_SIZE / 2,
+        top: centerY - HANDLE_SIZE / 2,
+        width: HANDLE_SIZE,
+        height: HANDLE_SIZE,
+      }
+    }
+
+    /**
+     * 光标落在选区的哪里：把手 → 四条边 → 选区内部 → 外面。
+     *
+     * @param {{x: number, y: number}} point - 画布内的显示坐标。
+     * @param {{x: number, y: number, w: number, h: number}} sel - 当前选区。
+     * @returns {string} 把手 key、'n'/'s'/'e'/'w' 边、'move' 或 ''。
+     */
+    function hitSelection(point, sel) {
+      if (!sel || sel.w <= 0 || sel.h <= 0) return ''
+      const reach = HANDLE_HIT / 2
+      const edgeX = sel.w <= HANDLE_HIT * 4
+      const edgeY = sel.h <= HANDLE_HIT * 4
+      for (const handle of HANDLES) {
+        // 框小到把手互相重叠时只留角上的，免得点哪个都分不清。
+        if (edgeX && handle.x === 0) continue
+        if (edgeY && handle.y === 0) continue
+        const rect = handleRect(sel, handle)
+        const cx = rect.left + HANDLE_SIZE / 2
+        const cy = rect.top + HANDLE_SIZE / 2
+        if (Math.abs(point.x - cx) <= reach && Math.abs(point.y - cy) <= reach) return handle.key
+      }
+      const insideX = point.x >= sel.x - reach && point.x <= sel.x + sel.w + reach
+      const insideY = point.y >= sel.y - reach && point.y <= sel.y + sel.h + reach
+      if (!edgeX && insideX && Math.abs(point.y - sel.y) <= reach) return 'n'
+      if (!edgeX && insideX && Math.abs(point.y - (sel.y + sel.h)) <= reach) return 's'
+      if (!edgeY && insideY && Math.abs(point.x - sel.x) <= reach) return 'w'
+      if (!edgeY && insideY && Math.abs(point.x - (sel.x + sel.w)) <= reach) return 'e'
+      if (point.x > sel.x && point.x < sel.x + sel.w && point.y > sel.y && point.y < sel.y + sel.h) return 'move'
+      return ''
+    }
+
+    const CURSOR_FOR = {
+      nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize',
+      n: 'ns-resize', s: 'ns-resize', e: 'ew-resize', w: 'ew-resize',
+      move: 'move', '': 'crosshair',
+    }
+
+    /** 把一个拖动的把手换算成「新的矩形」：被拖的那个角/边跟着走，对边钉住。 */
+    function resizeSelection(origin, handle, point, bounds) {
+      let left = origin.x
+      let top = origin.y
+      let right = origin.x + origin.w
+      let bottom = origin.y + origin.h
+      if (handle === 'move') {
+        const width = origin.w
+        const height = origin.h
+        const x = Math.min(Math.max(bounds.x, origin.x + point.x - origin.grabX), bounds.x + bounds.w - width)
+        const y = Math.min(Math.max(bounds.y, origin.y + point.y - origin.grabY), bounds.y + bounds.h - height)
+        return { x, y, w: width, h: height }
+      }
+      const vertical = handle.startsWith('n') ? 'n' : handle.startsWith('s') ? 's' : ''
+      const horizontal = handle.includes('w') ? 'w' : handle.includes('e') ? 'e' : ''
+      if (vertical === 'n') top = Math.min(point.y, bottom - 1)
+      if (vertical === 's') bottom = Math.max(point.y, top + 1)
+      if (horizontal === 'w') left = Math.min(point.x, right - 1)
+      if (horizontal === 'e') right = Math.max(point.x, left + 1)
+      return { x: left, y: top, w: right - left, h: bottom - top }
+    }
+
     function ScreenshotOverlay(props) {
       const { shot } = props
       const isRegion = shot.mode === 'region'
@@ -5066,14 +5226,14 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
       const [draft, setDraft] = useState(null)
       const [textInput, setTextInput] = useState(null)
       const [imageUrl, setImageUrl] = useState(shot.url)
+      // 光标当前落在选区的哪个位置：决定鼠标样式，也决定按下之后是画标注还是缩放选区。
+      const [hover, setHover] = useState('')
       // 取字与复制：和 QQ / 微信截图一样，在标注工具条上一键取字、一键复制。
       const [extract, setExtract] = useState(null) // { status: 'loading'|'ready'|'error', text, lines, engine, error }
       const [panelOpen, setPanelOpen] = useState(true)
       const [copying, setCopying] = useState(null) // 'image' | 'file' | 'text'
-      const [cursorPos, setCursorPos] = useState(null)
       const extractRef = useRef(null)
       const selAtExtract = useRef('')
-      const generatedUrls = useRef([])
       const wrapRef = useRef(null)
       const canvasRef = useRef(null)
       const dragRef = useRef(null)
@@ -5081,38 +5241,26 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
       const draftRef = useRef(null)
       const imageW = shot.imageW
       const imageH = shot.imageH
-      // 选源后截图：只在所选源的矩形里拖框。crop 是底图上的裁剪区
-      // （虚拟桌面坐标），换算成显示坐标后作为拖框的边界与初始全局选区。
-      const crop = useMemo(() => {
-        const box = shot.crop
-        if (!box || !shot.virtual) return null
-        const kx = imageW / shot.virtual.w
-        const ky = imageH / shot.virtual.h
-        return {
-          x: (box.x - shot.virtual.x) * kx,
-          y: (box.y - shot.virtual.y) * ky,
-          w: Math.max(1, box.w * kx),
-          h: Math.max(1, box.h * ky),
-        }
-      }, [shot.crop, shot.virtual, imageW, imageH])
 
+      /**
+       * 浮层显示区：铺满整个窗口，图片按比例拉伸到窗口大小。
+       *
+       * 下面所有选区坐标都是这个显示区里的 CSS 像素；换算回原图像素只要乘
+       * imageW / disp.w（y 方向同理），导出和 OCR 都走这一个换算。
+       */
       const disp = useMemo(() => {
-        const maxW = Math.max(200, window.innerWidth * 0.92)
-        const maxH = Math.max(160, window.innerHeight * 0.76)
-        // 有裁剪区时按裁剪区缩放，浮层只展示所选源那一块。
-        const boxW = crop ? crop.w : imageW
-        const boxH = crop ? crop.h : imageH
-        const scale = Math.min(maxW / boxW, maxH / boxH, 1)
-        return { w: Math.max(1, Math.round(imageW * scale)), h: Math.max(1, Math.round(imageH * scale)) }
-      }, [imageW, imageH, viewport, crop])
-      // 浮层显示区（相对裁剪区左上角的偏移），没有 crop 时就是整张图。
-      const viewBox = crop
-        ? { x: crop.x * (disp.w / imageW), y: crop.y * (disp.h / imageH), w: crop.w * (disp.w / imageW), h: crop.h * (disp.h / imageH) }
-        : { x: 0, y: 0, w: disp.w, h: disp.h }
+        const ratio = window.devicePixelRatio || 1
+        return {
+          w: Math.max(1, Math.floor((window.innerWidth || 1280) * ratio) / ratio),
+          h: Math.max(1, Math.floor((window.innerHeight || 800) * ratio) / ratio),
+        }
+      }, [viewport])
+      // 拖框的边界：就是整个显示区。
+      const viewBox = { x: 0, y: 0, w: disp.w, h: disp.h }
       const toOrig = point => ({ x: point.x * imageW / disp.w, y: point.y * imageH / disp.h })
       const toDisp = point => ({ x: point.x * disp.w / imageW, y: point.y * disp.h / imageH })
 
-      /** 把拖框点限制在 viewBox 内（选源截图时只在那一块里选）。 */
+      /** 把拖框点限制在显示区内。 */
       const clampToView = point => ({
         x: Math.min(viewBox.x + viewBox.w, Math.max(viewBox.x, point.x)),
         y: Math.min(viewBox.y + viewBox.h, Math.max(viewBox.y, point.y)),
@@ -5126,14 +5274,34 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
       useEffect(() => {
         setImageUrl(shot.url)
       }, [shot.url])
-      useEffect(() => () => {
-        for (const url of generatedUrls.current) { try { URL.revokeObjectURL(url) } catch { /* ignore */ } }
-      }, [])
       useEffect(() => {
         const old = document.body.style.overflow
         document.body.style.overflow = 'hidden'
         return () => { document.body.style.overflow = old }
       }, [])
+      // 先把整块屏幕框好交给用户，或者落在选中的显示器 / 窗口上：一进来就有
+      // 一条能直接缩放的选区，想框哪儿拖哪儿，想调大小拉把手。preset 是虚拟
+      // 桌面坐标，这里换成显示区坐标再夹进屏幕。
+      useEffect(() => {
+        const full = { x: 0, y: 0, w: disp.w, h: disp.h }
+        const preset = shot.preset
+        const virtual = shot.virtual
+        if (!preset || !virtual || !(preset.w > 0) || !(preset.h > 0)) {
+          setSelection(full)
+          return
+        }
+        const kx = disp.w / virtual.w
+        const ky = disp.h / virtual.h
+        const x = Math.max(0, (preset.x - virtual.x) * kx)
+        const y = Math.max(0, (preset.y - virtual.y) * ky)
+        const right = Math.min(disp.w, (preset.x - virtual.x + preset.w) * kx)
+        const bottom = Math.min(disp.h, (preset.y - virtual.y + preset.h) * ky)
+        if (right - x < MIN_SELECT || bottom - y < MIN_SELECT) {
+          setSelection(full)
+          return
+        }
+        setSelection({ x, y, w: right - x, h: bottom - y })
+      }, [disp.w, disp.h, shot.preset, shot.virtual])
 
       function drawStroke(ctx, stroke) {
         if (!stroke || !stroke.points || stroke.points.length === 0) return
@@ -5185,13 +5353,16 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
         const ctx = canvas.getContext('2d')
         ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
         ctx.clearRect(0, 0, disp.w, disp.h)
-        // 先压暗整张图，再把选区抠亮——选区和外面一眼就能分开。
-        // 必须画在最底层：先铺遮罩再画标注，否则标注会被遮罩压暗。
+        // 先用四条边压暗选区外面，再把选区抠亮——选区和外面一眼就能分开，
+        // 也不用逐像素画整屏遮罩。必须画在最底层：先铺遮罩再画标注，
+        // 否则标注会被遮罩压暗。
         if (sel && !isRegion) {
           ctx.save()
-          ctx.fillStyle = 'rgba(0,0,0,.45)'
-          ctx.fillRect(0, 0, disp.w, disp.h)
-          ctx.clearRect(sel.x, sel.y, sel.w, sel.h)
+          ctx.fillStyle = 'rgba(0,0,0,' + DIM_ALPHA + ')'
+          ctx.fillRect(0, 0, sel.x, disp.h)
+          ctx.fillRect(sel.x + sel.w, 0, Math.max(0, disp.w - sel.x - sel.w), disp.h)
+          ctx.fillRect(sel.x, 0, sel.w, sel.y)
+          ctx.fillRect(sel.x, sel.y + sel.h, sel.w, Math.max(0, disp.h - sel.y - sel.h))
           ctx.restore()
         }
         if (sel && (phase === 'annotate' || isRegion)) {
@@ -5203,14 +5374,30 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
           if (draft) drawStroke(ctx, draft)
           ctx.restore()
         }
-        // 选区的边框：选区阶段用虚线，确定后换成实线（表示已经可以编辑）。
+        // 选区的边框：选区阶段用高亮虚线，确定后换成实线（表示已经可以编辑）。
         if (sel && !isRegion) {
           ctx.save()
-          ctx.strokeStyle = phase === 'select' ? 'rgba(255,255,255,.95)' : 'rgba(74,163,255,.95)'
+          ctx.strokeStyle = phase === 'select' ? 'rgba(74,163,255,.95)' : 'rgba(74,163,255,.95)'
           ctx.lineWidth = 1
           if (phase === 'select') ctx.setLineDash([5, 4])
-          ctx.strokeRect(sel.x + 0.5, sel.y + 0.5, sel.w, sel.h)
+          ctx.strokeRect(sel.x + 0.5, sel.y + 0.5, Math.max(0, sel.w - 1), Math.max(0, sel.h - 1))
           ctx.setLineDash([])
+          ctx.restore()
+        }
+        // 选区阶段的缩放把手：八个小白方块，拖哪个哪个角/边跟着动。
+        // 区域录制也用同一套——框过一次还想微调时不用从头再拖。
+        if (sel && (phase === 'select' || isRegion)) {
+          ctx.save()
+          for (const handle of HANDLES) {
+            if (sel.w <= HANDLE_HIT * 4 && handle.x === 0) continue
+            if (sel.h <= HANDLE_HIT * 4 && handle.y === 0) continue
+            const rect = handleRect(sel, handle)
+            ctx.fillStyle = '#ffffff'
+            ctx.strokeStyle = 'rgba(22,119,255,.95)'
+            ctx.lineWidth = 1
+            ctx.fillRect(rect.left, rect.top, rect.width, rect.height)
+            ctx.strokeRect(rect.left + 0.5, rect.top + 0.5, rect.width - 1, rect.height - 1)
+          }
           ctx.restore()
         }
         // 取字结果的行框：半透明蓝底 + 细边，和 QQ / 微信截图取字后的选区一致。
@@ -5238,17 +5425,33 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
         const rect = wrapRef.current.getBoundingClientRect()
         return { x: event.clientX - rect.left, y: event.clientY - rect.top }
       }
+
+      function setSelection(next) {
+        selRef.current = next
+        setSel(next)
+      }
+
       function onDown(event) {
         if (event.button !== 0 || textInput) return
         const point = localPoint(event)
+        // 优先用这一下自己算出来的部位：鼠标从别处移进来立刻按下时 hover 还没跟上。
+        const zone = (phase === 'select' ? '' : hover) || hitSelection(point, selRef.current)
+        // 点在把手、边或选区内部：缩放 / 移动选区。标注阶段的笔只在选区内部落笔，
+        // 所以两种操作不会抢同一个点位。
+        if (zone !== '') {
+          const origin = selRef.current
+          if (origin) {
+            event.preventDefault()
+            const extra = zone === 'move'
+              ? { grabX: point.x - origin.x, grabY: point.y - origin.y }
+              : {}
+            dragRef.current = { zone, origin: { ...origin, ...extra } }
+            return
+          }
+        }
         if (phase === 'select') {
-          // 选源截图时，落点必须在所选源的范围里，否则忽略这一下。
-          if (crop && (point.x < viewBox.x || point.y < viewBox.y
-            || point.x > viewBox.x + viewBox.w || point.y > viewBox.y + viewBox.h)) return
-          dragRef.current = { start: point }
-          const next = { x: point.x, y: point.y, w: 0, h: 0 }
-          selRef.current = next
-          setSel(next)
+          dragRef.current = { zone: 'new', start: point }
+          setSelection({ x: point.x, y: point.y, w: 0, h: 0 })
           return
         }
         if (isRegion) return
@@ -5259,25 +5462,32 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
         }
         const origin = toOrig(point)
         const next = { type: tool, color, width: lineWidth, size: Math.max(16, lineWidth * 6), points: [origin] }
-        dragRef.current = { start: point }
+        dragRef.current = { zone: 'draw', start: point }
         draftRef.current = next
         setDraft(next)
       }
       function onMove(event) {
+        const point = localPoint(event)
         const drag = dragRef.current
-        if (!drag) return
-        const point = clampToView(localPoint(event))
-        if (phase === 'select') {
-          const x = Math.min(drag.start.x, point.x)
-          const y = Math.min(drag.start.y, point.y)
-          const next = { x, y, w: Math.abs(point.x - drag.start.x), h: Math.abs(point.y - drag.start.y) }
-          selRef.current = next
-          setSel(next)
+        if (!drag) {
+          const zone = hitSelection(point, selRef.current)
+          if (zone !== hover) setHover(zone)
+          return
+        }
+        const bounded = clampToView(point)
+        if (drag.zone === 'new') {
+          const x = Math.min(drag.start.x, bounded.x)
+          const y = Math.min(drag.start.y, bounded.y)
+          setSelection({ x, y, w: Math.abs(bounded.x - drag.start.x), h: Math.abs(bounded.y - drag.start.y) })
+          return
+        }
+        if (drag.zone !== 'draw') {
+          setSelection(resizeSelection(drag.origin, drag.zone, bounded, viewBox))
           return
         }
         const current = draftRef.current
         if (!current) return
-        const origin = toOrig(point)
+        const origin = toOrig(bounded)
         const next = current.type === 'pen'
           ? { ...current, points: [...current.points, origin] }
           : { ...current, points: [current.points[0], origin] }
@@ -5288,15 +5498,15 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
         const drag = dragRef.current
         dragRef.current = null
         if (!drag) return
-        if (phase === 'select') {
-          const current = selRef.current
-          if (!current || current.w < 8 || current.h < 8) {
-            // 单击（没拖出框）：选中所选源的全部范围，而不是整个屏幕。
-            const full = { x: viewBox.x, y: viewBox.y, w: viewBox.w, h: viewBox.h }
-            selRef.current = full
-            setSel(full)
+        if (drag.zone !== 'draw') {
+          if (drag.zone === 'new' && phase === 'select') {
+            const current = selRef.current
+            if (!current || current.w < MIN_SELECT || current.h < MIN_SELECT) {
+              // 单击（没拖出框）：整屏。
+              setSelection({ x: 0, y: 0, w: disp.w, h: disp.h })
+            }
+            setPhase(annotatePhaseFor())
           }
-          if (!isRegion) setPhase('annotate')
           return
         }
         const current = draftRef.current
@@ -5306,6 +5516,16 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
           setDraft(null)
         }
       }
+      function onLeave() {
+        if (!dragRef.current) setHover('')
+        onUp()
+      }
+
+      /** 拖动结束后进哪个阶段：区域录制停在框选阶段，普通截图进标注。 */
+      function annotatePhaseFor() {
+        return isRegion ? 'select' : 'annotate'
+      }
+
       function commitText() {
         if (!textInput) return
         const value = textInput.value.trim()
@@ -5391,7 +5611,7 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
         })
       }
 
-      /** 导出成 JPEG（挂附件/存盘用）：和以前一样，但复用 renderRegion。 */
+      /** 导出成 JPEG（存盘/复制用）：和以前一样，但复用 renderRegion。 */
       function exportShot() {
         if (!sel) return
         renderRegion().then(canvas => {
@@ -5478,12 +5698,19 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
         setPanelOpen(false)
       }
 
-      function confirmRegion() {
-        if (!sel) return
+      /**
+       * 选区 → 录制源。
+       *
+       * 选区坐标是显示区里的 CSS 像素，底图原图又是物理像素：先把选区换成
+       * 原图像素，再按「原图 ↔ 虚拟桌面」的比例换成虚拟桌面物理坐标——录制
+       * 那一路（GDI）用的就是这套坐标。
+       */
+      function regionFromSelection() {
+        if (!sel) return null
         const scaleX = imageW / disp.w
         const scaleY = imageH / disp.h
         const virtual = shot.virtual || { x: 0, y: 0, w: imageW, h: imageH }
-        const region = {
+        return {
           type: 'region',
           x: Math.round(virtual.x + sel.x * scaleX * (virtual.w / imageW)),
           y: Math.round(virtual.y + sel.y * scaleY * (virtual.h / imageH)),
@@ -5491,6 +5718,11 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
           h: Math.max(16, Math.round(sel.h * scaleY * (virtual.h / imageH))),
           name: '自定义区域',
         }
+      }
+
+      function confirmRegion() {
+        const region = regionFromSelection()
+        if (!region) return
         const options = shot.options || {}
         closeShot()
         void startRecording(region, options)
@@ -5500,6 +5732,12 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
         if (isRegion) { confirmRegion(); return }
         if (!sel) return
         exportShot()
+      }
+
+      /** 「重选」：回到框选阶段并先清掉选区，让用户从空白开始拖。 */
+      function reselect() {
+        setPhase('select')
+        setSelection(null)
       }
 
       useEffect(() => {
@@ -5557,100 +5795,117 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
       // 要用就点「文」或按取字快捷键。
 
       const colors = ['#e5484d', '#f5a623', '#2ea44f', '#1677ff', '#ffffff', '#111111']
-      return h('div', { className: 'vsr-overlay vsr-overlay-shot' },
+      const cursor = CURSOR_FOR[hover] || 'crosshair'
+      // 选区尺寸（按底图像素算，取整给用户看）：拖动时实时更新，
+      // 用户不用截图之后再拿尺子量。
+      const sizeLabel = sel
+        ? Math.max(0, Math.round(sel.w * imageW / disp.w)) + ' × ' + Math.max(0, Math.round(sel.h * imageH / disp.h))
+        : ''
+      return h('div', { className: 'vsr-overlay vsr-overlay-shot vsr-overlay-capture' },
         h('div', { className: 'vsr-shot-stage' },
-          h('div', { ref: wrapRef, className: 'vsr-shot-wrap', style: { width: disp.w, height: disp.h }, onMouseDown: onDown, onMouseMove: onMove, onMouseUp: onUp, onMouseLeave: onUp },
-            h('img', { src: imageUrl, className: 'vsr-shot-image', draggable: false, width: disp.w, height: disp.h, alt: '' }),
-            h('canvas', { ref: canvasRef, className: 'vsr-shot-canvas' }),
-            textInput ? h('input', {
-              className: 'vsr-text-input',
-              style: { left: textInput.x, top: textInput.y },
-              autoFocus: true,
-              value: textInput.value,
-              onChange: event => setTextInput({ ...textInput, value: event.target.value }),
-              onKeyDown: event => {
-                if (event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); commitText() }
-                if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setTextInput(null) }
-              },
-              onBlur: commitText,
-            }) : null),
-          h('div', { className: 'vsr-shot-topbar' },
-            h('span', null, isRegion ? S.regionHint : S.shotHint),
-            ),
-          phase === 'annotate' && !isRegion ? h('div', { className: 'vsr-toolbar-floating' },
-            h('div', { className: 'vsr-toolgroup' },
-              ...[['pen', '✎', S.pen], ['rect', '▭', S.rect], ['arrow', '↗', S.arrow], ['text', 'T', S.text]].map(([key, glyph, label]) =>
-                h('div', { key, className: 'vsr-tip-host' },
-                  h('button', { type: 'button', className: 'vsr-tool' + (tool === key ? ' vsr-tool-active' : ''), 'aria-label': label, onClick: () => setTool(key) }, glyph),
-                  h(Tip, { label }))),
-              h('span', { className: 'vsr-sep' }),
-              ...colors.map(value => h('button', { key: value, type: 'button', className: 'vsr-swatch' + (color === value ? ' vsr-swatch-active' : ''), style: { background: value }, title: value, onClick: () => setColor(value) })),
-              h('span', { className: 'vsr-sep' }),
-              ...[2, 3, 5].map(value => h('button', { key: value, type: 'button', className: 'vsr-tool' + (lineWidth === value ? ' vsr-tool-active' : ''), title: String(value), onClick: () => setLineWidth(value) }, h('span', { className: 'vsr-width-dot', style: { width: value + 2, height: value + 2 } }))),
-              h('span', { className: 'vsr-sep' }),
-              h('div', { className: 'vsr-tip-host' },
-                h('button', { type: 'button', className: 'vsr-tool', 'aria-label': S.reselect, onClick: () => { setPhase('select'); setSel(null) } }, '⟲'),
-                h(Tip, { label: S.reselect })),
-              h('div', { className: 'vsr-tip-host' },
-                h('button', { type: 'button', className: 'vsr-tool', 'aria-label': S.undo, onClick: () => setStrokes(current => current.slice(0, -1)) }, '↶'),
-                h(Tip, { label: S.undo })),
-              h('div', { className: 'vsr-tip-host' },
-                h('button', { type: 'button', className: 'vsr-tool', 'aria-label': S.clear, onClick: () => setStrokes([]) }, '🗑'),
-                h(Tip, { label: S.clear }))),
-            // 取字与复制：和 QQ / 微信截图一样的一排操作，不带「用这张」那么大的视觉权重。
-            // 浮层里的提示只写按钮名称，不标快捷键——这一排按钮太密，
-            // 键帽一放上去就把提示撑宽、盖住相邻按钮。
-            h('div', { className: 'vsr-toolgroup' },
-              h('div', { className: 'vsr-tip-host' },
-                h('button', {
-                  type: 'button',
-                  className: 'vsr-tool vsr-tool-text' + (extract && extract.status === 'ready' ? ' vsr-tool-on' : ''),
-                  'aria-label': S.extractText,
-                  onClick: () => { void extractText() },
-                }, '文'),
-                h(Tip, { label: S.extractText })),
-              h('div', { className: 'vsr-tip-host' },
-                h('button', {
-                  type: 'button',
-                  className: 'vsr-tool vsr-tool-text',
-                  'aria-label': S.copyImage,
-                  disabled: Boolean(copying),
-                  onClick: () => { void copyImage('image') },
-                }, '⧉'),
-                h(Tip, { label: S.copyImage })),
-              h('div', { className: 'vsr-tip-host' },
-                h('button', {
-                  type: 'button',
-                  className: 'vsr-tool vsr-tool-text',
-                  'aria-label': S.copyFile,
-                  disabled: Boolean(copying),
-                  onClick: () => { void copyImage('files') },
-                }, '⤓'),
-                h(Tip, { label: S.copyFile }))),
-            h('div', { className: 'vsr-toolgroup' },
-              h('div', { className: 'vsr-tip-host' },
-                h('button', { type: 'button', className: 'vsr-btn-text', onClick: closeShot }, S.cancel),
-                h(Tip, { label: S.cancel })),
-              h('div', { className: 'vsr-tip-host' },
-                h('button', { type: 'button', className: 'vsr-btn-primary', onClick: confirmCurrent }, S.useShot),
-                h(Tip, { label: S.useShot })))) : null,
-          phase === 'select' && isRegion ? h('div', { className: 'vsr-toolbar-floating' },
-            h('div', { className: 'vsr-toolgroup' },
+          h('div', {
+            ref: wrapRef,
+            className: 'vsr-shot-wrap' + (phase === 'select' ? ' vsr-shot-wrap-selecting' : ''),
+            style: { width: disp.w, height: disp.h, cursor },
+            onMouseDown: onDown,
+            onMouseMove: onMove,
+            onMouseUp: onUp,
+            onMouseLeave: onLeave,
+          },
+          h('img', { src: imageUrl, className: 'vsr-shot-image', draggable: false, width: disp.w, height: disp.h, alt: '' }),
+          h('canvas', { ref: canvasRef, className: 'vsr-shot-canvas' }),
+          textInput ? h('input', {
+            className: 'vsr-text-input',
+            style: { left: textInput.x, top: textInput.y },
+            autoFocus: true,
+            value: textInput.value,
+            onChange: event => setTextInput({ ...textInput, value: event.target.value }),
+            onKeyDown: event => {
+              if (event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); commitText() }
+              if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setTextInput(null) }
+            },
+            onBlur: commitText,
+          }) : null),
+        h('div', { className: 'vsr-shot-topbar' },
+          h('span', null, isRegion ? S.regionHint : S.shotHint),
+          sizeLabel ? h('span', { className: 'vsr-shot-size' }, sizeLabel) : null,
+          ),
+        phase === 'annotate' && !isRegion ? h('div', { className: 'vsr-toolbar-floating' },
+          h('div', { className: 'vsr-toolgroup' },
+            ...[['pen', '✎', S.pen], ['rect', '▭', S.rect], ['arrow', '↗', S.arrow], ['text', 'T', S.text]].map(([key, glyph, label]) =>
+              h('div', { key, className: 'vsr-tip-host' },
+                h('button', { type: 'button', className: 'vsr-tool' + (tool === key ? ' vsr-tool-active' : ''), 'aria-label': label, onClick: () => setTool(key) }, glyph),
+                h(Tip, { label }))),
+            h('span', { className: 'vsr-sep' }),
+            ...colors.map(value => h('button', { key: value, type: 'button', className: 'vsr-swatch' + (color === value ? ' vsr-swatch-active' : ''), style: { background: value }, title: value, onClick: () => setColor(value) })),
+            h('span', { className: 'vsr-sep' }),
+            ...[2, 3, 5].map(value => h('button', { key: value, type: 'button', className: 'vsr-tool' + (lineWidth === value ? ' vsr-tool-active' : ''), title: String(value), onClick: () => setLineWidth(value) }, h('span', { className: 'vsr-width-dot', style: { width: value + 2, height: value + 2 } }))),
+            h('span', { className: 'vsr-sep' }),
+            h('div', { className: 'vsr-tip-host' },
+              h('button', { type: 'button', className: 'vsr-tool', 'aria-label': S.reselect, onClick: reselect }, '⟲'),
+              h(Tip, { label: S.reselect })),
+            h('div', { className: 'vsr-tip-host' },
+              h('button', { type: 'button', className: 'vsr-tool', 'aria-label': S.undo, onClick: () => setStrokes(current => current.slice(0, -1)) }, '↶'),
+              h(Tip, { label: S.undo })),
+            h('div', { className: 'vsr-tip-host' },
+              h('button', { type: 'button', className: 'vsr-tool', 'aria-label': S.clear, onClick: () => setStrokes([]) }, '🗑'),
+              h(Tip, { label: S.clear }))),
+          // 取字与复制：和 QQ / 微信截图一样的一排操作，不带「用这张」那么大的视觉权重。
+          // 浮层里的提示只写按钮名称，不标快捷键——这一排按钮太密，
+          // 键帽一放上去就把提示撑宽、盖住相邻按钮。
+          h('div', { className: 'vsr-toolgroup' },
+            h('div', { className: 'vsr-tip-host' },
+              h('button', {
+                type: 'button',
+                className: 'vsr-tool vsr-tool-text' + (extract && extract.status === 'ready' ? ' vsr-tool-on' : ''),
+                'aria-label': S.extractText,
+                onClick: () => { void extractText() },
+              }, '文'),
+              h(Tip, { label: S.extractText })),
+            h('div', { className: 'vsr-tip-host' },
+              h('button', {
+                type: 'button',
+                className: 'vsr-tool vsr-tool-text',
+                'aria-label': S.copyImage,
+                disabled: Boolean(copying),
+                onClick: () => { void copyImage('image') },
+              }, '⧉'),
+              h(Tip, { label: S.copyImage })),
+            h('div', { className: 'vsr-tip-host' },
+              h('button', {
+                type: 'button',
+                className: 'vsr-tool vsr-tool-text',
+                'aria-label': S.copyFile,
+                disabled: Boolean(copying),
+                onClick: () => { void copyImage('files') },
+              }, '⤓'),
+              h(Tip, { label: S.copyFile }))),
+          h('div', { className: 'vsr-toolgroup' },
+            h('div', { className: 'vsr-tip-host' },
               h('button', { type: 'button', className: 'vsr-btn-text', onClick: closeShot }, S.cancel),
-              h('button', { type: 'button', className: 'vsr-btn-primary', disabled: !sel, onClick: confirmCurrent }, S.recordRegion))) : null,
-          // 文字面板：和 QQ / 微信的取字一样，识别结果直接可选中、可一键复制。
-          phase === 'annotate' && !isRegion && extract && panelOpen
-            ? h(TextPanel, {
-              extract,
-              shortcut: shortcuts.text,
-              onCopy: () => { void copyText() },
-              onClose: finishTextPanel,
-              onRetry: () => { extractRef.current = null; void extractText() },
-            })
-            : null,
-          phase === 'annotate' && !isRegion && extract && extract.status === 'ready' && !panelOpen
-            ? h('button', { type: 'button', className: 'vsr-panel-reopen', onClick: () => setPanelOpen(true) }, '文 ' + S.showTextPanel)
-            : null))
+              h(Tip, { label: S.cancel })),
+            h('div', { className: 'vsr-tip-host' },
+              h('button', { type: 'button', className: 'vsr-btn-primary', onClick: confirmCurrent }, S.useShot),
+              h(Tip, { label: S.useShot })))) : null,
+        phase === 'select' ? h('div', { className: 'vsr-toolbar-floating' },
+          h('div', { className: 'vsr-toolgroup' },
+            h('button', { type: 'button', className: 'vsr-btn-text', onClick: closeShot }, S.cancel),
+            sel ? h('button', { type: 'button', className: 'vsr-btn-text', onClick: reselect }, S.reselect) : null,
+            h('button', { type: 'button', className: 'vsr-btn-primary', disabled: !sel, onClick: confirmCurrent },
+              isRegion ? S.recordRegion : S.useShot))) : null,
+        // 文字面板：和 QQ / 微信的取字一样，识别结果直接可选中、可一键复制。
+        phase === 'annotate' && !isRegion && extract && panelOpen
+          ? h(TextPanel, {
+            extract,
+            shortcut: shortcuts.text,
+            onCopy: () => { void copyText() },
+            onClose: finishTextPanel,
+            onRetry: () => { extractRef.current = null; void extractText() },
+          })
+          : null,
+        phase === 'annotate' && !isRegion && extract && extract.status === 'ready' && !panelOpen
+          ? h('button', { type: 'button', className: 'vsr-panel-reopen', onClick: () => setPanelOpen(true) }, '文 ' + S.showTextPanel)
+          : null))
     }
 
     /**
@@ -5691,13 +5946,34 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
     }
 
     // ------------------------------------------------------------- overlays
+    /**
+     * 录制中的悬浮条：红点 + 计时 + 一个「停止」按钮。
+     *
+     * 它挂在 `shell.overlay` 上、用 position:fixed 浮在页面最上层，所以用户
+     * 不必回到会话输入框去找工具条——屏幕上随时点得到「停止」。
+     *
+     * 录屏抓的是整块屏幕像素，这条浮在顶部的窄条可能被拍进画面；用户嫌碍眼
+     * 时按 Esc 或快捷键一样能停（见 apply 里的快捷键处理）。
+     */
     function RecordingPill(props) {
       const now = useNow(true)
       const seconds = Math.max(0, Math.floor((now - props.recording.startedAt) / 1000))
-      return h('div', { className: 'vsr-rec-pill vsr-rec-pill-floating' },
+      const combo = formatCombo(props.shortcut || '')
+      return h('div', { className: 'vsr-rec-pill vsr-rec-pill-floating', role: 'status' },
         h('span', { className: 'vsr-dot' }),
-        h('span', null, S.recording + ' ' + formatDuration(seconds)),
-        h('button', { type: 'button', className: 'vsr-link vsr-link-light', onClick: () => { void stopRecording() } }, S.stop))
+        h('span', { className: 'vsr-rec-pill-time' }, S.recording + ' ' + formatDuration(seconds)),
+        h('button', {
+          type: 'button',
+          // 停止按钮要能一眼点中：红色实心圆角块 + 「停止」两个字。
+          className: 'vsr-rec-stop',
+          title: combo ? S.stopWithShortcut(combo) : S.stop,
+          'aria-label': S.stop,
+          // 浮层是给「顺手点一下」准备的：按下就吃掉事件，别让宿主当成别的操作。
+          onMouseDown: event => { event.preventDefault(); event.stopPropagation() },
+          onClick: event => { event.stopPropagation(); void stopRecording() },
+        },
+          h('span', { className: 'vsr-rec-stop-icon', 'aria-hidden': 'true' }),
+          S.stopLabel))
     }
 
     function AgentPill(props) {
@@ -5726,8 +6002,15 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
     function RootOverlay() {
       const snapshot = useStore()
       const children = []
-      if (snapshot.phase === 'recording' && snapshot.recording) children.push(h(RecordingPill, { key: 'rec', recording: snapshot.recording }))
-      if (snapshot.agentRecording) children.push(h(AgentPill, { key: 'agent', agent: snapshot.agentRecording }))
+      // 录制中：屏幕上给一条带「停止」按钮的悬浮条。用户不必回到会话输入框，
+      // 也不用记快捷键，屏幕上随时点得到。
+      if (snapshot.phase === 'recording' && snapshot.recording) {
+        const shortcuts = (snapshot.settings || DEFAULT_SETTINGS).shortcuts || DEFAULT_SETTINGS.shortcuts
+        children.push(h(RecordingPill, { key: 'rec', recording: snapshot.recording, shortcut: shortcuts.record }))
+      }
+      // A silent recording draws no pill: this overlay is in the page, and a
+      // screen-reading capture would put it in the video.
+      if (snapshot.agentRecording && snapshot.agentRecording.silent !== true) children.push(h(AgentPill, { key: 'agent', agent: snapshot.agentRecording }))
       // starting 阶段不出任何浮层：启动抓帧和截图都不能把本插件的提示拍进画面。
       if (snapshot.phase === 'encoding' && snapshot.progress) children.push(h(ProgressCard, { key: 'enc', stage: snapshot.progress.stage, ratio: snapshot.progress.ratio }))
       if (snapshot.picker) children.push(h(Picker, { key: 'picker', picker: snapshot.picker }))
@@ -5761,7 +6044,15 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
   .vsr-tip-body { background: rgba(32,32,36,.94); }
 }
 .vsr-rec-pill { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px; border-radius: 12px; background: rgba(229,72,77,.12); color: #e5484d; font-size: 12px; font-variant-numeric: tabular-nums; }
-.vsr-rec-pill-floating { position: fixed; top: 18px; left: 50%; transform: translateX(-50%); z-index: 2147483001; height: 32px; padding: 0 12px; gap: 8px; background: rgba(20,20,22,.88); color: #fff; box-shadow: 0 8px 24px rgba(0,0,0,.35); backdrop-filter: blur(8px); }
+/* 录制中的悬浮条：浮在页面最上层，里面有一个点一下就停的「停止」按钮。
+   z-index 压在截图浮层之上，但低于工具条提示，免得提示被它盖住。 */
+.vsr-rec-pill-floating { position: fixed; top: 18px; left: 50%; transform: translateX(-50%); z-index: 2147483050; height: 32px; padding: 0 6px 0 12px; gap: 8px; background: rgba(20,20,22,.88); color: #fff; box-shadow: 0 8px 24px rgba(0,0,0,.35); backdrop-filter: blur(8px); pointer-events: auto; font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; }
+.vsr-rec-pill-time { font-variant-numeric: tabular-nums; }
+.vsr-rec-stop { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 10px 0 8px; border: 0; border-radius: 11px; background: #e5484d; color: #fff; font: inherit; font-size: 12px; cursor: pointer; }
+.vsr-rec-stop:hover { background: #f25c61; }
+.vsr-rec-stop:active { transform: translateY(1px); }
+.vsr-rec-stop:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+.vsr-rec-stop-icon { width: 8px; height: 8px; border-radius: 2px; background: currentColor; }
 .vsr-dot { width: 8px; height: 8px; border-radius: 50%; background: #e5484d; box-shadow: 0 0 0 0 rgba(229,72,77,.6); animation: vsr-pulse 1.4s infinite; }
 @keyframes vsr-pulse { 0% { box-shadow: 0 0 0 0 rgba(229,72,77,.6); } 70% { box-shadow: 0 0 0 7px rgba(229,72,77,0); } 100% { box-shadow: 0 0 0 0 rgba(229,72,77,0); } }
 /* 抓屏的那一帧，本插件的浮层/提示一律不可见，避免被拍进图里。
@@ -5770,6 +6061,10 @@ html.vsr-capturing .vsr-overlay,
 html.vsr-capturing .vsr-progress,
 html.vsr-capturing .vsr-toast { visibility: hidden !important; }
 .vsr-overlay { position: fixed; inset: 0; z-index: 2147483000; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.55); backdrop-filter: blur(3px); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif; }
+/* 截图 / 框选浮层：底图铺满整个窗口，所以浮层本身不能有遮罩和模糊，
+   否则用户框到的颜色和最后截出来的颜色对不上。 */
+.vsr-overlay-capture { background: #000; backdrop-filter: none; overflow: hidden; }
+.vsr-overlay-capture .vsr-shot-stage { position: absolute; inset: 0; display: block; }
 .vsr-modal { width: 420px; max-width: calc(100vw - 32px); max-height: 82vh; display: flex; flex-direction: column; background: var(--dsw-alias-bg-layer-1, #fff); color: var(--dsw-alias-label-primary, #1f2329); border-radius: 14px; box-shadow: 0 24px 80px rgba(0,0,0,.38); overflow: hidden; }
 .vsr-modal-narrow { width: 360px; }
 .vsr-modal-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px 10px; font-size: 14px; }
@@ -5796,12 +6091,17 @@ html.vsr-capturing .vsr-toast { visibility: hidden !important; }
 .vsr-link-light { color: #8fc2ff; }
 .vsr-error { padding: 10px 16px 16px; color: #e5484d; font-size: 13px; line-height: 1.5; }
 .vsr-muted { color: var(--dsw-alias-label-secondary, #8a8f98); font-size: 13px; }
-.vsr-overlay-shot { background: rgba(0,0,0,.62); }
+.vsr-overlay-shot { background: #000; }
 .vsr-shot-stage { display: flex; flex-direction: column; align-items: center; gap: 12px; }
-.vsr-shot-wrap { position: relative; cursor: crosshair; box-shadow: 0 20px 70px rgba(0,0,0,.45); border-radius: 2px; overflow: hidden; }
+/* 铺满窗口的底图画布：图片按窗口大小拉伸，选区、把手、标注都画在上面那层 canvas。
+   不再有圆角和阴影——它是整块屏幕的一部分，不是一张浮在中间的卡片。 */
+.vsr-shot-wrap { position: relative; cursor: crosshair; overflow: hidden; }
+/* 框选阶段框外已经压暗了，拖框时图片本身的亮度保持不变，所见即所得。 */
 .vsr-shot-image { display: block; user-select: none; pointer-events: none; }
 .vsr-shot-canvas { position: absolute; inset: 0; }
-.vsr-shot-topbar { display: flex; align-items: center; gap: 14px; color: #fff; font-size: 12px; opacity: .9; }
+/* 顶部提示条浮在画面最上方居中：不占画布空间，也不挡拖框（pointer-events:none）。 */
+.vsr-shot-topbar { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; max-width: calc(100vw - 40px); padding: 5px 12px; border-radius: 999px; background: rgba(20,20,22,.82); color: #fff; font-size: 12px; white-space: nowrap; pointer-events: none; backdrop-filter: blur(8px); }
+.vsr-shot-size { padding-left: 10px; border-left: 1px solid rgba(255,255,255,.22); color: #8fc2ff; font-variant-numeric: tabular-nums; }
 .vsr-text-input { position: absolute; z-index: 2; min-width: 80px; padding: 2px 4px; border: 1px dashed #fff; background: rgba(0,0,0,.35); color: #fff; font: 600 16px -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; outline: none; }
 .vsr-toolbar-floating { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 12px; background: rgba(24,24,27,.94); color: #fff; box-shadow: 0 16px 48px rgba(0,0,0,.45); backdrop-filter: blur(10px); z-index: 2147483200; }
 /* 工具条永远压在文字面板之上：面板再怎么长，也不能盖住按钮的点击区。
@@ -5947,12 +6247,20 @@ html.vsr-capturing .vsr-toast { visibility: hidden !important; }
         const onShortcut = event => {
           if (event.repeat) return
           if (state.picker || state.shot) return
+          const settings = state.settings || DEFAULT_SETTINGS
+          // 录制中按 Esc 停止：和悬浮条上的「停止」一样，不必回输入框。
+          // 只有真的在录、且焦点不在会吞 Esc 的输入区时才接管（见 isTypingTarget）。
+          if (event.key === 'Escape' && state.phase === 'recording' && !state.agentRecording) {
+            event.preventDefault()
+            event.stopPropagation()
+            void stopRecording()
+            return
+          }
           // 只有「真的在往输入场地写文字」时才让位给浏览器：
           // 多行输入框 / 文本域 / 可编辑区。单行的搜索框、下拉框不拦，
           // 否则用户打完字再按截图快捷键会毫无反应（录屏有按钮入口，
           // 截图没有，表现就是「截图快捷键坏了」）。
           if (isTypingTarget(event.target) && !isShortcutCombo(event)) return
-          const settings = state.settings || DEFAULT_SETTINGS
           if (matchesShortcut(event, settings.shortcuts.screenshot)) {
             if (state.phase !== 'idle') return
             event.preventDefault()
@@ -5993,7 +6301,11 @@ html.vsr-capturing .vsr-toast { visibility: hidden !important; }
 
     exports.apply = apply
     exports.inject = ['slots']
-    exports.__test = { getState, setState, attachFile, findComposerFileInput }
+    exports.__test = {
+      getState, setState, attachFile, findComposerFileInput,
+      // 框选浮层的几何：命中判断与缩放换算（测试直接调用，避免只断言源码文本）。
+      hitSelection, resizeSelection, handleRect, HANDLES,
+    }
     return module.exports
   },
 })
