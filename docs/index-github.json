@@ -1894,6 +1894,16 @@
       },
       "versions": [
         {
+          "version": "0.7.8",
+          "publishTimestamp": 1796458800,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/lanxiake/dsh-vyra-plugins.git",
+            "commit": "75c307fd0fa3d00f24c77a91dd7875e7ff5e8135",
+            "path": "plugins/vyra-plugin-market"
+          }
+        },
+        {
           "version": "0.7.7",
           "publishTimestamp": 1795922553,
           "source": {

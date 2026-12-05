@@ -2008,6 +2008,22 @@ export const manifest: MarketManifest = {
       },
       icon: PLUGIN_MARKET_ICON,
       versions: {
+        // 0.7.8 points the two jsDelivr fallbacks at a fixed commit instead of
+        // @master. Measured on 2026-12-05: @master still served the previous
+        // index (30 plugins, xianyu 0.11.1, no dsh-vyra-agent-team) while the
+        // same file addressed by commit served the new one (31 plugins, xianyu
+        // 0.11.10). jsDelivr snapshots a moving ref for up to seven days, so a
+        // freshly published index read as yesterday's release through that
+        // fallback; a commit URL is immutable and never snaps.
+        '0.7.8': {
+          publishTimestamp: 1796458800,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '75c307fd0fa3d00f24c77a91dd7875e7ff5e8135',
+            path: 'plugins/vyra-plugin-market',
+          },
+        },
         // 0.7.7 makes an update survive a mirror: the Host compares the target
         // spec's whole repository identity (host, owner and directory) with the
         // installed copy's, so a plugin installed from GitCode could never be
