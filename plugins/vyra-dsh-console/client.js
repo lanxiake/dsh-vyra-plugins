@@ -1,7 +1,11 @@
 // DSH console, Client half. Theme, layout and locale are Client-realm services,
 // so this half is the only place they can be called. It answers the Host's
-// appearance requests over the drain loop, and it registers the management
-// panel a person uses to do the same operations by clicking.
+// appearance requests over the drain loop, and implements the `ui.*` operations
+// that read and press the live page.
+//
+// It registers NO interface seat — no sidebar entry, no main panel, no settings
+// section. The plugin is the Agent's hand on the harness, and every preference
+// it could show already has an owner elsewhere; see `bindPanelContext`.
 //
 // The id below MUST equal the package name: the module system matches startup
 // rows by package name, and a mismatch means this half never mounts.
@@ -18,6 +22,19 @@ window.__ModuleLoader__.load({
     const SERVICES = ['theme', 'layout', 'locale']
 
     /**
+     * The services this bundle OPTIONALLY reaches for.
+     *
+     * Declared alongside `SERVICES` rather than omitted, because Cordis gates a
+     * property read on the inject list: a context that does not declare `slots`
+     * THROWS on `ctx.slots` ("cannot get property \"slots\" without inject")
+     * instead of answering `undefined`, and `slots.inject` itself requires it.
+     * The bridge still treats each of these as optional in practice — `applyOp`
+     * reports an absent one as `unavailable` — so naming them here grants the
+     * access without making any of them a precondition for mounting.
+     */
+    const OPTIONAL_SERVICES = ['slots', 'shortcuts', 'sidebarRight', 'sidebarRightTabs']
+
+    /**
      * The panel's locale namespace.
      *
      * Distinct from the package name on purpose: the namespace keys the
@@ -26,18 +43,6 @@ window.__ModuleLoader__.load({
      * make the second `register` throw on the duplicate (ns, locale) pair.
      */
     const NS = 'dsh-vyra-dsh-console'
-
-    /** The two slot names, and the id/key both are registered under. */
-    const PANEL_ID = 'dsh-vyra-dsh-console'
-
-    /**
-     * Where the panel sits in the sidebar.
-     *
-     * `dsh-vyra-agent-manager` registers order 5, and two entries at the same order
-     * render in an order that depends on registration timing — which is not
-     * stable across reloads. Six follows it and leaves room above.
-     */
-    const PANEL_ORDER = 6
 
     /**
      * The Host endpoint this half drains.
@@ -1833,7 +1838,7 @@ window.__ModuleLoader__.load({
       'status.error': '失败',
       'status.unavailable': '当前不可用',
       'boundary.title': '面板没能渲染出来',
-      'boundary.hint': '错误已经写进浏览器控制台（F12）。上面的「重试」会重新渲染；侧栏的其他入口不受影响。',
+      'boundary.hint': '错误已经写进浏览器控制台（F12）。上面的「重试」会重新渲染；设置里的其他页面不受影响。',
       'tab.overview': '总览',
       'tab.appearance': '外观',
       'tab.models': '模型',
@@ -1939,7 +1944,7 @@ window.__ModuleLoader__.load({
       'status.error': 'Failed',
       'status.unavailable': 'Not available now',
       'boundary.title': 'The panel could not render',
-      'boundary.hint': 'The error is in the browser console (F12). Retry above re-renders it; every other sidebar entry still works.',
+      'boundary.hint': 'The error is in the browser console (F12). Retry above re-renders it; every other settings page still works.',
       'tab.overview': 'Overview',
       'tab.appearance': 'Appearance',
       'tab.models': 'Models',
@@ -2920,71 +2925,55 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * Register the sidebar entry and the main panel.
+     * Bind the translator and the services accessor, without registering ANY
+     * interface seat.
      *
-     * Both go through `slots.inject`, never a one-shot `ctx.slots` read: the
-     * renderer mounts its registry during its own init, so at this moment
-     * `ctx.slots` may not exist yet, and `inject` is Cordis' "run this once the
-     * service is here" — the same pattern the Host side uses for `webServer`
-     * and `dsh-vyra-agent-manager` uses for both slots.
+     * This plugin is the Agent's hand on the harness, not a page a person opens
+     * to configure something: every preference it could show — theme, language,
+     * model, plugin switches — already has an owner (ui-theme, locale,
+     * free-model, plugin-manager), and its own panel would only be a second
+     * front end for operations those plugins already expose. It therefore takes
+     * NO slot at all: no sidebar entry, no main panel, no settings section.
+     *
+     * `apply`'s drain loop is what actually matters and does not depend on this,
+     * but the panel module still closes over `t` and `localeApi`, and the
+     * `__internal` seams the suite drives are built on that same binding. Doing
+     * it unconditionally keeps those two properties true whether or not a given
+     * composition has a slot registry — and costs nothing when it has none,
+     * because binding a translator registers no seat.
+     *
+     * The dictionaries are registered inside an effect so their removal is tied
+     * to the context's lifetime: the locale service throws on a duplicate
+     * (ns, locale), so a second mount would fail if this never released them.
      */
-    function registerPanel(ctx) {
-      const slots = ctx.slots
-      // Presence is not enough. A half-mounted registry — no `inject`, or no
-      // `register` — would otherwise escape as a TypeError out of `apply` and
-      // take the drain loop with it, which is strictly worse than no panel.
-      if (typeof slots?.inject !== 'function' || typeof slots?.register !== 'function') return
+    function bindPanelContext(ctx) {
+      // `locale` is in this bundle's required inject list, so a real Cordis
+      // context always has it. A half-mounted one — a service disposed mid-mount,
+      // or a minimal embedding — must not take the MOUNT down with it: the
+      // dictionary registration and the translator bind would throw here, and
+      // `apply` would fail before the drain loop is ever useful. The fallback
+      // translator answers the raw key, which is exactly what the `let t`
+      // initializer above already promises.
+      const locale = ctx.locale
+      if (locale !== null && locale !== undefined) {
+        ctx.effect(() => locale.register(NS, { zh: ZH, en: EN }), 'dsh-vyra-dsh-console: dictionaries')
+        localeApi = locale
+        t = typeof locale.bind === 'function' ? locale.bind(NS) : (key) => key
+      }
 
-      // The dictionaries first: the sidebar label and the panel both read `t`,
-      // and registering them inside an effect ties their removal to the
-      // context's lifetime — the locale service throws on a duplicate
-      // (ns, locale), so a second mount would fail if this never released them.
-      ctx.effect(() => ctx.locale.register(NS, { zh: ZH, en: EN }), 'dsh-vyra-dsh-console: dictionaries')
-      localeApi = ctx.locale
-      t = ctx.locale.bind(NS)
-
-      // The bag the panel's appearance controls hand to `applyOp`, built fresh
-      // on every request. `ctx.theme` and friends are read HERE, at call time —
-      // never captured into an object when the panel is built. A service can be
-      // disposed and remounted while the panel is open, and a captured bag would
-      // then keep writing into the dead one: every appearance control failing
-      // after a theme reload, which is the exact failure the drain loop's own
-      // comment records for its services.
+      // The bag the appearance controls hand to `applyOp`, built fresh on every
+      // request. `ctx.theme` and friends are read HERE, at call time — never
+      // captured into an object when the panel is built. A service can be
+      // disposed and remounted while a request is in flight, and a captured bag
+      // would then keep writing into the dead one: every appearance action
+      // failing after a theme reload, which is the exact failure the drain loop's
+      // own comment records for its services.
       //
-      // This accessor is why the panel does not need the global it used to read
+      // This accessor is why this code does not need the global it used to read
       // (`globalThis.__vcServices`, which nothing ever assigned — so every
-      // appearance control reached `applyOp` with an empty bag and reported
+      // appearance action reached `applyOp` with an empty bag and reported
       // "the theme service is unavailable").
-      const services = () => ({ theme: ctx.theme, layout: ctx.layout, locale: ctx.locale })
-      // Kept where the tests (and a future caller) can reach it, because the
-      // property that matters — "reads the context per call" — is only
-      // observable by calling it, and the panel's own click handlers need a
-      // renderer to reach.
-      panelServices = services
-
-      slots.inject('sidebar.panellist', () => {
-        const panel = loadPanel(services)
-        return slots.register({
-          name: 'sidebar.panellist',
-          id: PANEL_ID,
-          order: PANEL_ORDER,
-          // Read at call time: the shell asks for the label on every render, and
-          // a language switch must be reflected without re-registering.
-          label: () => t('app.title'),
-        }, panel.PanelIcon)
-      })
-
-      slots.inject('main', () => {
-        const panel = loadPanel(services)
-        return slots.register({ name: 'main', key: PANEL_ID }, (props) => {
-          // The element is built here rather than inside the panel module, so
-          // the module never needs the `h` binding itself. `props` is passed
-          // through untouched: the shell hands a panel the store and the
-          // injected face, and a component that reconstructed its own props
-          // would silently drop both.
-          return panelModule.h(panel.Panel, props || {})
-        })
-      })
+      panelServices = () => ({ theme: ctx.theme, layout: ctx.layout, locale: ctx.locale })
     }
 
     return {
@@ -2995,7 +2984,10 @@ window.__ModuleLoader__.load({
         createPanel,
         panelServices: () => panelServices,
       },
-      inject: SERVICES,
+      // `OPTIONAL_SERVICES` is declared so the property reads below are legal;
+      // a missing one is still reported per-op as `unavailable`, never as a
+      // reason to refuse mounting.
+      inject: [...SERVICES, ...OPTIONAL_SERVICES],
       apply(ctx) {
         // The drain loop: the Host queues appearance requests, this half is the
         // only thing that can answer them, and this effect is the wire between
@@ -3035,14 +3027,32 @@ window.__ModuleLoader__.load({
             // absent makes the affected op report `unavailable` rather than throw,
             // which is why they are spread from the live context instead of
             // asserted here.
+            //
+            // Each is optional in the INJECT sense too: a service this context
+            // does not declare makes the property READ throw in Cordis, so the
+            // `?? ctx.x` fallback would raise before it was reached. `reach()`
+            // is the reflective read that answers `undefined` instead.
+            const optional = (name) => {
+              try {
+                const viaGet = ctx.get?.(name)
+                if (viaGet !== undefined) return viaGet
+              } catch {
+                // Not reflectable; fall through to the property.
+              }
+              try {
+                return ctx[name]
+              } catch {
+                return undefined
+              }
+            }
             const services = {
               theme: ctx.theme,
               layout: ctx.layout,
               locale: ctx.locale,
-              slots: ctx.get?.('slots') ?? ctx.slots,
-              shortcuts: ctx.get?.('shortcuts') ?? ctx.shortcuts,
-              sidebarRight: ctx.get?.('sidebarRight') ?? ctx.sidebarRight,
-              sidebarRightTabs: ctx.get?.('sidebarRightTabs') ?? ctx.sidebarRightTabs,
+              slots: optional('slots'),
+              shortcuts: optional('shortcuts'),
+              sidebarRight: optional('sidebarRight'),
+              sidebarRightTabs: optional('sidebarRightTabs'),
             }
             // `op` is passed through UNTOUCHED. It arrives over HTTP and is
             // untrusted, and `applyOp` refuses a non-string op precisely so that
@@ -3147,19 +3157,11 @@ window.__ModuleLoader__.load({
           }
         }, 'dsh-vyra-dsh-console: appearance bridge')
 
-        // The panel. Registered AFTER the bridge, and that ordering is not
-        // cosmetic: everything below is inside the same `try`, and a slot
-        // registry that is absent or half-mounted must not take the drain loop
-        // down with it — the bridge is what makes every appearance action work
-        // at all, the panel is the convenience.
-        try {
-          registerPanel(ctx)
-        } catch (err) {
-          // A panel that cannot register is a lost convenience, not a lost
-          // plugin. Reported rather than swallowed, so it is visible in the
-          // console instead of as an entry that simply never appears.
-          try { console.warn('[dsh-vyra-dsh-console] panel not registered:', err) } catch { /* no console */ }
-        }
+        // Bind the translator and the services accessor. This takes no slot:
+        // the plugin registers no interface seat at all (see
+        // `bindPanelContext`), so there is no "panel" step to fail and nothing
+        // to report. The bridge above is the whole of what a page needs to run.
+        bindPanelContext(ctx)
       },
     }
   },

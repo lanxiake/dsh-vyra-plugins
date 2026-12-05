@@ -4,7 +4,7 @@
 //
 //   node --test plugins/vyra-dsh-console/test/bridge.test.mjs
 //
-// `fetch` is stubbed throughout — these are unit tests of the loop, and a real
+// `fetch` is stubbed throughout 鈥?these are unit tests of the loop, and a real
 // request would need a bound port and a running Host to say anything more.
 // The loop is driven through the same `apply(ctx)` seam the module loader uses.
 import { strict as assert } from 'node:assert'
@@ -39,8 +39,7 @@ function scanForUndefined(value, path = '$') {
 /**
  * Load the browser bundle the way the module loader does.
  *
- * A fresh evaluation per call, so one test's `apply()` cannot leak an effect —
- * or a fetch stub — into another's.
+ * A fresh evaluation per call, so one test's `apply()` cannot leak an effect 鈥? * or a fetch stub 鈥?into another's.
  */
 function loadBundle() {
   let exports
@@ -75,6 +74,12 @@ function spyServices() {
       locale: {
         getLocale: () => ({ active: 'zh', locales: [], revision: 1 }),
         setLocale: (id) => calls.push(['setLocale', id]),
+        // `apply` binds a translator on EVERY mount (`bindPanelContext`), so
+        // the locale service carries the dictionary half too. It records
+        // nothing: these tests observe service CALLS, and binding a translator
+        // changes no appearance state.
+        register: () => () => {},
+        bind: () => (key) => key,
       },
     },
   }
@@ -130,7 +135,7 @@ function stubFetch(queue, { onPost } = {}) {
  *
  * This indirection is the whole point. `JSON.stringify` silently drops an
  * `undefined` value, so a test that only inspected the POSTed TEXT could never
- * see a hole the reply had — the exact blindness that let the Task 5 Critical
+ * see a hole the reply had 鈥?the exact blindness that let the Task 5 Critical
  * through. The captured object is walked with `Reflect.ownKeys` instead, before
  * serialization has erased the evidence.
  */
@@ -154,8 +159,7 @@ async function captureSerialized(body) {
  *
  * This matters more than tidiness: the drain loop is a `while` that only ends
  * when its effect is disposed. A test that asserted before calling `stop()` left
- * the loop running, and the suite then hung instead of reporting the failure —
- * which hides the very assertion that failed. `afterEach` therefore disposes
+ * the loop running, and the suite then hung instead of reporting the failure 鈥? * which hides the very assertion that failed. `afterEach` therefore disposes
  * whatever a test left behind, whether it passed or threw.
  */
 const startedBridges = []
@@ -180,12 +184,16 @@ test.afterEach(() => {
  * The bridge is registered for automatic disposal, so a failing assertion
  * cannot leave the loop running.
  */
-function startBridge({ exports, services, stub, servicesAtCall } = {}) {
+function startBridge({ exports, services, stub, servicesAtCall, omitLocale } = {}) {
   const disposers = []
   const ctx = {
     theme: services.theme,
     layout: services.layout,
-    locale: services.locale,
+    // `omitLocale` models the "a missing service is reported, not a no-op"
+    // profile. `apply` still binds a translator unconditionally, so the
+    // dictionary half is supplied whenever a locale service is present 鈥?the
+    // omission under test is the SERVICE, not its bind shape.
+    locale: omitLocale ? undefined : services.locale,
     effect: (fn, label) => {
       const disposer = fn()
       disposers.push({ label, disposer })
@@ -269,8 +277,8 @@ test('the loop requests the documented endpoint with no-store', async () => {
 })
 
 test('the endpoint path the Client polls is the one the Host registers', async () => {
-  // The two halves are separate modules — the browser bundle cannot import the
-  // Host constant — so the path is necessarily written twice. Rather than trust
+  // The two halves are separate modules 鈥?the browser bundle cannot import the
+  // Host constant 鈥?so the path is necessarily written twice. Rather than trust
   // the two spellings to stay equal, read the Host's own constant and compare.
   const hostSource = readFileSync(join(root, 'index.js'), 'utf8')
   const hostPath = /const RPC_PATH = '([^']+)'/.exec(hostSource)?.[1]
@@ -318,8 +326,7 @@ test('a success with no value omits the value key rather than sending undefined'
   // The channel's reply contract is `{ id, ok, value|error }`, and `respond()`
   // reads `reply.value === undefined` as "nothing to report". Sending
   // `value: undefined` would be dropped by JSON.stringify anyway, but building
-  // an object with a hole is the defect this repo has already been bitten by —
-  // so the loop must omit the key.
+  // an object with a hole is the defect this repo has already been bitten by 鈥?  // so the loop must omit the key.
   const exports = loadBundle()
   const { services } = spyServices()
   const stub = stubFetch([{ ok: true, requests: [{ id: '5', op: 'appearance.toggleSidebar', args: {} }] }])
@@ -344,7 +351,10 @@ test('an op that fails is reported as an error with its reason', async () => {
   const services = { theme: { setTheme: () => { throw new Error('theme "nope" is not registered') } } }
   const stub = stubFetch([{ ok: true, requests: [{ id: '9', op: 'appearance.setTheme', args: { id: 'nope' } }] }])
   await withFetchStub(stub, async () => {
-    const bridge = startBridge({ exports, services, stub })
+    // `theme` is present and throws its own precise message; the locale service
+    // is absent, which `omitLocale` models (binding a translator happens on
+    // every mount, so the omission under test is the SERVICE, not its shape).
+    const bridge = startBridge({ exports, services, stub, omitLocale: true })
     await settle()
     assert.equal(stub.posts.length, 1)
     assert.equal(stub.posts[0].ok, false, 'a failed op must not be reported as applied')
@@ -403,7 +413,7 @@ test('a missing op is refused rather than treated as an empty string', async () 
 
 test('a request whose id is missing is still answered', async () => {
   // `respond()` stringifies the id, so an absent one becomes the literal
-  // "undefined" and settles nothing — but the loop's job is to report what it
+  // "undefined" and settles nothing 鈥?but the loop's job is to report what it
   // did, and the Host decides whether the reply lands. Swallowing it here would
   // be the silent-drop failure again.
   const exports = loadBundle()
@@ -427,7 +437,7 @@ test('a failed fetch does not kill the loop', async () => {
   // the loop, appearance actions would be unavailable until the page reloaded.
   //
   // The recovery is behind the loop's error backoff, so this waits real time
-  // rather than draining microtasks — the backoff IS the behaviour under test.
+  // rather than draining microtasks 鈥?the backoff IS the behaviour under test.
   const exports = loadBundle()
   const { services, calls } = spyServices()
   let attempts = 0
@@ -437,7 +447,7 @@ test('a failed fetch does not kill the loop', async () => {
     if (options?.method === 'POST') return inner(url, options)
     attempts += 1
     if (attempts === 1) throw new Error('ECONNREFUSED')
-    // The request is served once, then the queue is empty — a real Host drains
+    // The request is served once, then the queue is empty 鈥?a real Host drains
     // what it hands over, so replaying it would only measure the stub.
     if (attempts === 2) return jsonResponse({ ok: true, requests: [{ id: '1', op: 'appearance.toggleSidebar', args: {} }] })
     return jsonResponse({ ok: true, requests: [] })
@@ -464,7 +474,7 @@ test('a malformed response does not throw out of the loop', async () => {
     polls += 1
     if (polls === 1) return jsonResponse(undefined, { raw: 'not json at all' })
     if (polls === 2) return jsonResponse({ ok: true, requests: null })
-    // Served once, then empty — a real Host drains what it hands over, so a
+    // Served once, then empty 鈥?a real Host drains what it hands over, so a
     // stub that replayed the request forever would be measuring itself.
     if (polls === 3) return jsonResponse({ ok: true, requests: [{ id: '1', op: 'appearance.toggleSidebar', args: {} }] })
     return jsonResponse({ ok: true, requests: [] })
@@ -502,7 +512,7 @@ test('every poll is bounded by a timeout signal', async () => {
 
 test('the reply built for the Host carries no undefined-valued key, checked before serialization', async () => {
   // The own-key walk, on the object itself. `JSON.stringify` would drop a hole
-  // and the POSTed text would look identical to a correct omission — so the
+  // and the POSTed text would look identical to a correct omission 鈥?so the
   // captured pre-serialization object is what gets walked, for both the success
   // and the refusal branch (each writes a different optional key).
   const cases = [
@@ -557,7 +567,7 @@ test('the loop never stringifies the op, so applyOp decides its type', async () 
 test('a partial batch is answered for the requests before the failure point', async () => {
   // The invariant in one place: what the loop drained is what the Host must see
   // answered, so a successful request followed by a failing one yields one
-  // success reply and one refusal — never one reply for two requests.
+  // success reply and one refusal 鈥?never one reply for two requests.
   const exports = loadBundle()
   const services = { theme: { setTheme: () => { throw new Error('theme "x" is not registered') } } }
   const stub = stubFetch([{ ok: true, requests: [
@@ -565,9 +575,8 @@ test('a partial batch is answered for the requests before the failure point', as
     { id: 'b', op: 'appearance.setTheme', args: { id: 'x' } },
   ] }])
   await withFetchStub(stub, async () => {
-    // `layout` is absent, so both actually refuse — the point is that BOTH are
-    // answered, in order, with their own reasons.
-    const bridge = startBridge({ exports, services, stub })
+    // `layout` is absent, so both actually refuse 鈥?the point is that BOTH are
+    const bridge = startBridge({ exports, services, stub, omitLocale: true })
     await waitFor(() => stub.posts.length >= 2)
     assert.deepEqual(stub.posts.map((p) => p.id), ['a', 'b'])
     assert.deepEqual(stub.posts.map((p) => p.ok), [false, false])
@@ -597,8 +606,8 @@ test('a requests field that is present but not an array dispatches nothing', asy
   // The shape guard, isolated from `null`. `null`/`undefined` are the easy cases
   // (a `?? []` fallback covers them identically); the guard earns its place on a
   // TRUTHY non-array, where the two implementations genuinely diverge:
-  //   - `requests: 42`   — iterating a number throws out of the poll;
-  //   - `requests: "op"` — a string iterates as its CHARACTERS, so the loop would
+  //   - `requests: 42`   鈥?iterating a number throws out of the poll;
+  //   - `requests: "op"` 鈥?a string iterates as its CHARACTERS, so the loop would
   //                        answer one request per character, each with an
   //                        `undefined` op, instead of none.
   // The POST COUNT is the assertion that separates them: a guarded loop answers
@@ -609,9 +618,8 @@ test('a requests field that is present but not an array dispatches nothing', asy
     const exports = loadBundle()
     const { services, calls } = spyServices()
     // The malformed batch is served on the FIRST poll, the one real request on
-    // the next, and nothing after that. A counter would be brittle — the two
-    // implementations consume a different number of polls before recovering —
-    // so the phase is advanced by the stub itself.
+    // the next, and nothing after that. A counter would be brittle 鈥?the two
+    // implementations consume a different number of polls before recovering 鈥?    // so the phase is advanced by the stub itself.
     let phase = 0
     const stub = stubFetch([])
     const inner = stub.fetch
@@ -642,7 +650,7 @@ test('a requests field that is present but not an array dispatches nothing', asy
 
 test('a failed POST does not stop the remaining answers or the loop', async () => {
   // Every drained request must be answered, and one failed POST must not abort
-  // the batch — the remaining requests would otherwise be silently dropped.
+  // the batch 鈥?the remaining requests would otherwise be silently dropped.
   const exports = loadBundle()
   const { services, calls } = spyServices()
   let posts = 0
@@ -734,7 +742,7 @@ test('the loop backs off briefly after an error instead of hammering', async () 
 test('a platform without AbortSignal.timeout still polls, unbounded rather than throwing', async () => {
   // `AbortSignal.timeout` is recent enough that an older embedded browser may
   // lack it. A bare call would throw inside `poll()`, so EVERY poll would fail
-  // and the bridge would be permanently dead — a worse outcome than the
+  // and the bridge would be permanently dead 鈥?a worse outcome than the
   // unbounded poll it was guarding. The fallback must be a plain poll.
   const realTimeout = AbortSignal.timeout
   const exports = loadBundle()
@@ -783,7 +791,7 @@ test('a platform whose AbortSignal.timeout throws is survived, not fatal', async
 test('the services are read at call time, not captured when the effect was installed', async () => {
   // The seam the old inert effect documented: a Client service can be disposed
   // and remounted, and a bag captured at `apply()` time would keep dispatching
-  // into the dead one — every appearance action failing after a theme reload.
+  // into the dead one 鈥?every appearance action failing after a theme reload.
   //
   // The stub hands out one request per poll and then parks, so the service can
   // be swapped between two requests without the loop racing ahead of the test.
@@ -822,7 +830,7 @@ test('a missing service is reported as an error rather than a silent no-op', asy
   const exports = loadBundle()
   const stub = stubFetch([{ ok: true, requests: [{ id: '1', op: 'appearance.setTheme', args: { id: 'dark' } }] }])
   await withFetchStub(stub, async () => {
-    const bridge = startBridge({ exports, services: {}, stub })
+    const bridge = startBridge({ exports, services: {}, stub, omitLocale: true })
     await settle()
     assert.equal(stub.posts.length, 1)
     assert.equal(stub.posts[0].ok, false)
@@ -835,7 +843,7 @@ test('a missing service is reported as an error rather than a silent no-op', asy
 // The effect contract itself.
 // ---------------------------------------------------------------------------
 
-test('apply installs exactly one effect and returns a real disposer', async () => {
+test('apply installs the bridge and the dictionaries, and both return a real disposer', async () => {
   const exports = loadBundle()
   const { services } = spyServices()
   const stub = stubFetch([{ ok: true, requests: [] }])
@@ -850,10 +858,17 @@ test('apply installs exactly one effect and returns a real disposer', async () =
     }
     exports.apply(ctx)
     await settle(2)
-    assert.equal(disposers.length, 1, 'exactly one effect is installed')
-    assert.match(labels[0], /dsh-vyra-dsh-console/)
-    assert.equal(typeof disposers[0], 'function', 'the effect must return a cleanup')
-    assert.doesNotThrow(() => disposers[0]())
+    // Two effects, both real: the drain loop (the only path for appearance/ui)
+    // and the dictionary registration (whose disposal is what lets a second
+    // mount register the same namespace). The console takes no SLOT, so no
+    // interface seat contributes a third.
+    assert.equal(disposers.length, 2, 'the bridge and the dictionaries are the only effects')
+    assert.match(labels[0], /appearance bridge/u)
+    assert.match(labels[1], /dictionaries/u)
+    for (const dispose of disposers) {
+      assert.equal(typeof dispose, 'function', 'each effect must return a cleanup')
+      assert.doesNotThrow(() => dispose())
+    }
   })
 })
 
@@ -875,7 +890,7 @@ test('apply calls no Client service at install time', async () => {
 test('a dispose during a poll stops the loop rather than draining one more batch', async () => {
   // Disposal racing an in-flight poll is the ordinary unmount case. The loop
   // must re-check before applying, or it would dispatch ops and POST answers
-  // after the panel is gone — mutating a UI the user has left.
+  // after the panel is gone 鈥?mutating a UI the user has left.
   const exports = loadBundle()
   const { services, calls } = spyServices()
   let release
@@ -904,7 +919,7 @@ test('a dispose during a poll stops the loop rather than draining one more batch
 //
 // Found on the first real desktop run: `ui.list` answered `{"status":"ok"}` and
 // nothing else. The loop forwarded `outcome.value`, but the appearance ops are
-// the ones shaped `{ status, value? }` — the ui ops answer a whole envelope at
+// the ones shaped `{ status, value? }` 鈥?the ui ops answer a whole envelope at
 // the top level, so their payload was discarded on the wire. `ui.open` failed the
 // same way, losing the `verified` flag that is the only evidence it happened.
 // ---------------------------------------------------------------------------
@@ -925,12 +940,12 @@ test('a ui op reply carries its whole payload, not just a value field', async ()
         slots: {
           entries: (key) => (key === 'settings.section'
             ? [
-                { options: { id: 'general', order: 0, label: '常规' }, registrant: 'ui-settings-general' },
-                { options: { id: 'dsh-vyra-free-model', order: 36, label: '免费模型' }, registrant: 'dsh-vyra-free-model' },
+                { options: { id: 'general', order: 0, label: '甯歌' }, registrant: 'ui-settings-general' },
+                { options: { id: 'dsh-vyra-free-model', order: 36, label: '鍏嶈垂妯″瀷' }, registrant: 'dsh-vyra-free-model' },
               ]
             : []),
         },
-        shortcuts: { catalog: { getSnapshot: () => [{ id: 'settings.open', label: '设置', aria: 'Control+Comma', keys: ['Ctrl', ','] }] } },
+        shortcuts: { catalog: { getSnapshot: () => [{ id: 'settings.open', label: '璁剧疆', aria: 'Control+Comma', keys: ['Ctrl', ','] }] } },
       },
     })
     await settle()
