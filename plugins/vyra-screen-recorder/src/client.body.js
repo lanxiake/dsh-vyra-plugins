@@ -1360,6 +1360,11 @@ window.__ModuleLoader__.load({
     function drawCursorFrame(ctx, image, cursorSamples, t, view, rippleClicks, rippleStyle, cursorScale, width, height) {
       const point = cursorAtAt(cursorSamples, t)
       if (point === null) return
+      // 录制区域之外的光标不画：区域录制时鼠标常常停在框外，把半截光标
+      // 贴在画面边缘比不画更怪。
+      if (point.cx * width < -CURSOR_BASE_PX * cursorScale || point.cy * height < -CURSOR_BASE_PX * cursorScale
+        || point.cx * width > width + CURSOR_BASE_PX * cursorScale
+        || point.cy * height > height + CURSOR_BASE_PX * cursorScale) return
       const x = point.cx * width * view.scale + view.x
       const y = point.cy * height * view.scale + view.y
 

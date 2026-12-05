@@ -233,3 +233,20 @@ test('导出：首帧相机直接落位，不从 1 倍飞过去', async () => {
   const firstScale = record.transforms[0].scale
   assert.ok(firstScale >= 1, '首帧倍数 ' + firstScale)
 })
+
+test('导出：录制区域外的光标不画（区域录制时鼠标常在框外）', async () => {
+  const { T, record } = load()
+  const data = manifest({ width: 400, height: 300 })
+  data.mouse.samples = [
+    // 归一化坐标明显在画面外：cx=-0.5 意味着鼠标在录制框左侧外面
+    { t: 100, cx: -0.5, cy: 0.4, k: 'move' },
+  ]
+  await T.encodeRecording(data, null, { mic: null }, 'webm')
+  assert.equal(record.draws.filter((draw) => draw.kind === 'cursor').length, 0)
+
+  const inside = manifest({ width: 400, height: 300 })
+  inside.mouse.samples = [{ t: 100, cx: 0.5, cy: 0.5, k: 'move' }]
+  const second = load()
+  await second.T.encodeRecording(inside, null, { mic: null }, 'webm')
+  assert.ok(second.record.draws.some((draw) => draw.kind === 'cursor'))
+})
