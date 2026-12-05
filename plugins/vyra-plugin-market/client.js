@@ -601,15 +601,23 @@ window.__ModuleLoader__.load({
       // 号。GitHub Pages 由 Actions 在索引变更后自动重新部署，所以即时生效的它
       // 排第一——它同时决定自动模式写进 profile 的那条索引。
       HOME_SOURCE,
-      'https://fastly.jsdelivr.net/gh/lanxiake/dsh-vyra-plugins@master/docs/index.json',
-      // ghproxy 长期不稳：2026-11 实测三次 HEAD 请求全部 15s 超时。它排第一时
-      // 自动模式会让刚装好的市场指向一个打不开的地址，所以只留末尾作手动兜底。
+      // jsDelivr 的分支引用改成**固定 commit**：`@master` 是移动引用，它会把旧
+      // 快照一并缓存下来（2026-12-05 实测：`@master` 仍回 30 个插件的旧版，
+      // 同一份文件用 `@a7c4e635` 立刻是 31 个插件的新版）。固定 SHA 不可变，
+      // jsDelivr 对不可变 URL 不做那套「分支快照」缓存，读到的永远是发布那一刻
+      // 的内容。发布新索引后把这个 SHA 换成新的索引提交（`git log -1
+      // --format=%H -- docs/index.json`）；换之前它只是比 Pages 旧一点，不会坏。
+      'https://fastly.jsdelivr.net/gh/lanxiake/dsh-vyra-plugins@a7c4e635/docs/index.json',
+      // ghproxy 长期不稳：2026-11 实测三次 HEAD 请求全部 15s 超时（2026-12-05
+      // 复测：`stats.json` 25s 超时）。它排第一时自动模式会让刚装好的市场指向
+      // 一个打不开的地址，所以只留末尾作手动兜底。
       'https://ghproxy.net/https://raw.githubusercontent.com/lanxiake/dsh-vyra-plugins/master/docs/index.json',
     ]
     const VEYRA_OVERSEAS = [
       'https://lanxiake.github.io/dsh-vyra-plugins/index-github.json',
       'https://raw.githubusercontent.com/lanxiake/dsh-vyra-plugins/master/docs/index-github.json',
-      'https://fastly.jsdelivr.net/gh/lanxiake/dsh-vyra-plugins@master/docs/index-github.json',
+      // 同 VEYRA_DOMESTIC：固定 commit 而不是 `@master`。
+      'https://fastly.jsdelivr.net/gh/lanxiake/dsh-vyra-plugins@a7c4e635/docs/index-github.json',
     ]
     const VEYRA_SOURCES = [...VEYRA_DOMESTIC, ...VEYRA_OVERSEAS]
 
