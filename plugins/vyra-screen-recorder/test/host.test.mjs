@@ -221,3 +221,23 @@ test('readMouse 在没有文件时返回 available:false，不抛错', async () 
     await rm(dir, { recursive: true, force: true })
   }
 })
+
+test('wgcArgsFor：窗口 / 区域 / 桌面各自给出对的命令行', () => {
+  const dir = path.join('C:', 'tmp', 'session')
+  const base = ['30', '65', '1920', '600', path.join(dir, 'frames.stop')]
+  assert.deepEqual(__test.wgcArgsFor({ type: 'window', hwnd: 1234 }, dir, 30, 65, 1920, 600), ['1234', dir, ...base])
+  assert.deepEqual(__test.wgcArgsFor({ type: 'region', x: 10, y: 20, w: 800, h: 600 }, dir, 30, 65, 1920, 600),
+    ['region', '10', '20', '800', '600', dir, ...base])
+  assert.deepEqual(__test.wgcArgsFor({ type: 'desktop' }, dir, 30, 65, 1920, 600), ['desktop', dir, ...base])
+})
+
+test('VSR_NO_WGC=1 时强制走 GDI', () => {
+  const before = process.env.VSR_NO_WGC
+  process.env.VSR_NO_WGC = '1'
+  try {
+    assert.equal(__test.wgcRecorderPath(), undefined)
+  } finally {
+    if (before === undefined) delete process.env.VSR_NO_WGC
+    else process.env.VSR_NO_WGC = before
+  }
+})

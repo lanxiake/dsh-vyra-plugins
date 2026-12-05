@@ -339,6 +339,8 @@ function runPowerShell(script, args) {
  * @returns the executable path, or undefined when this install has none.
  */
 function wgcRecorderPath() {
+  // 调试/排障开关：设了 VSR_NO_WGC 就强制走 GDI，方便对比两种采集路径。
+  if (process.env.VSR_NO_WGC === '1') return undefined
   const candidates = [
     path.join(ROOT, 'native', 'wgcrec', 'bin', 'Release', 'net8.0-windows10.0.19041.0', 'wgcrec.exe'),
     path.join(ROOT, 'native', 'wgcrec', 'bin', 'Release', 'net8.0-windows10.0.19041.0', 'publish', 'wgcrec.exe'),
@@ -350,27 +352,55 @@ function wgcRecorderPath() {
 }
 
 /**
+ * wgcrec 的命令行。抽成纯函数是为了让测试能断言"哪种源走哪种参数"，
+ * 而不必真的起一个进程。
+ *
+ * @returns {string[]|null} null 表示这个源不归 wgcrec 管。
+ */
+function wgcArgsFor(source, dir, fps, quality, maxEdge, maxSeconds) {
+  const stopFile = path.join(dir, 'frames.stop')
+  if (source.type === 'window') {
+    return [String(source.hwnd), dir, String(fps), String(quality), String(maxEdge), String(maxSeconds), stopFile]
+  }
+  if (source.type === 'region') {
+    return ['region', String(source.x), String(source.y), String(source.w), String(source.h),
+      dir, String(fps), String(quality), String(maxEdge), String(maxSeconds), stopFile]
+  }
+  return ['desktop', dir, String(fps), String(quality), String(maxEdge), String(maxSeconds), stopFile]
+}
+
+/**
  * Start frame capture for one session.
  *
- * A window source goes through `wgcrec` when it is available, because that is
- * the only path that records the window rather than the screen rectangle it
- * occupies. Everything else — a region, a monitor, a desktop capture — keeps the
- * GDI path, which is what those sources mean.
+ * `wgcrec` is preferred for every source when it is available:
  *
- * @returns `{ child, how }` — the process and which path was taken.
+ * - a window source is only correct through WGC (it records the window's own
+ *   surface, not the screen rectangle it happens to occupy);
+ * - desktop / region sources go through WGC too, because GDI's `CopyFromScreen`
+ *   blits the desktop at ~25 fps at 1440p and that caps the whole pipeline;
+ *   WGC hands over the composited surface on the GPU and measured ~31 fps.
+ *
+ * The GDI path stays as the fallback: older Windows, no .NET runtime, a region
+ * that spans two monitors (WGC captures one monitor at a time, wgcrec exits 4).
+ *
+ * @returns `{ child, how, mode }` — the process and which path was taken.
  */
 function startFrames(session, { dir, source, fps, quality, maxEdge, maxSeconds }) {
-  const stopFile = path.join(dir, 'frames.stop')
-  const wgc = source.type === 'window' ? wgcRecorderPath() : undefined
+  const wgc = wgcRecorderPath()
   if (wgc !== undefined) {
     return {
-      child: spawn(wgc, [
-        String(source.hwnd), dir, String(fps), String(quality),
-        String(maxEdge), String(maxSeconds), stopFile,
-      ], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }),
+      child: spawn(wgc, wgcArgsFor(source, dir, fps, quality, maxEdge, maxSeconds), {
+        windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
+      }),
       how: 'wgc',
     }
   }
+  return { child: startGdiFrames(session, { dir, source, fps, quality, maxEdge, maxSeconds }), how: 'gdi' }
+}
+
+/** The GDI fallback: one PowerShell process, same output contract. */
+function startGdiFrames(session, { dir, source, fps, quality, maxEdge, maxSeconds }) {
+  const stopFile = path.join(dir, 'frames.stop')
   const args = [
     '-OutDir', dir,
     '-Fps', String(fps),
@@ -381,7 +411,7 @@ function startFrames(session, { dir, source, fps, quality, maxEdge, maxSeconds }
   ]
   if (source.type === 'window') args.push('-Hwnd', String(source.hwnd))
   else if (source.type === 'region') args.push('-Region', [source.x, source.y, source.w, source.h].join(','))
-  return { child: runPowerShell('frames.ps1', args), how: 'gdi' }
+  return runPowerShell('frames.ps1', args)
 }
 
 /** 收集子进程 stdout 的整行文本。 */
@@ -565,6 +595,17 @@ function waitExit(child, timeoutMs) {
     }, timeoutMs)
     child.once('exit', () => { clearTimeout(timer); resolve(true) })
   })
+}
+
+/** 回退前清掉一次失败采集留下的文件，免得 readMeta/readFrames 读到半成品。 */
+async function clearCaptureArtifacts(dir) {
+  let files = []
+  try { files = await readdir(dir) } catch { return }
+  for (const file of files) {
+    if (file.endsWith('.jpg') || file === 'frames.jsonl' || file === 'meta.json' || file === 'done.json' || file === 'error.log') {
+      await rm(path.join(dir, file), { force: true }).catch(() => {})
+    }
+  }
 }
 
 async function readMeta(dir) {
@@ -1167,18 +1208,39 @@ async function startSession(payload) {
     }
   }
 
+  let started = null
   try {
-    const started = startFrames(session, { dir, source, fps, quality, maxEdge, maxSeconds })
-    const frames = started.child
-    session.framesChild = frames
+    started = startFrames(session, { dir, source, fps, quality, maxEdge, maxSeconds })
+    session.framesChild = started.child
     session.capture = started.how
-    lineReader(frames, line => { if (line.startsWith('DONE') || line.startsWith('ERROR')) log('frames', line) })
-    await waitReady(frames, '录屏', 20000)
+    lineReader(started.child, line => { if (line.startsWith('DONE') || line.startsWith('ERROR')) log('frames', line) })
+    // WGC 起不来（老系统、多显示器区域）多半在 1-2 秒内就以非零码退出，
+    // 不必等满 20 秒；GDI 有 PowerShell 冷启动，给足时间。
+    await waitReady(started.child, '录屏', started.how === 'wgc' ? 10000 : 20000)
   } catch (error) {
-    if (session.audioChild) { try { session.audioChild.kill() } catch { /* ignore */ } }
-    if (session.mouseChild) { try { session.mouseChild.kill() } catch { /* ignore */ } }
-    await rm(dir, { recursive: true, force: true }).catch(() => {})
-    throw error
+    if (started !== null && started.how === 'wgc') {
+      // WGC 失败不终止录制：清掉半成品，退回 GDI。多显示器区域跨屏就是这样。
+      log('WGC 采集不可用，回退 GDI：', error && error.message)
+      try { started.child.kill() } catch { /* ignore */ }
+      await clearCaptureArtifacts(dir)
+      try {
+        const gdi = { child: startGdiFrames(session, { dir, source, fps, quality, maxEdge, maxSeconds }), how: 'gdi' }
+        session.framesChild = gdi.child
+        session.capture = 'gdi'
+        lineReader(gdi.child, line => { if (line.startsWith('DONE') || line.startsWith('ERROR')) log('frames', line) })
+        await waitReady(gdi.child, '录屏', 20000)
+      } catch (fallbackError) {
+        if (session.audioChild) { try { session.audioChild.kill() } catch { /* ignore */ } }
+        if (session.mouseChild) { try { session.mouseChild.kill() } catch { /* ignore */ } }
+        await rm(dir, { recursive: true, force: true }).catch(() => {})
+        throw fallbackError
+      }
+    } else {
+      if (session.audioChild) { try { session.audioChild.kill() } catch { /* ignore */ } }
+      if (session.mouseChild) { try { session.mouseChild.kill() } catch { /* ignore */ } }
+      await rm(dir, { recursive: true, force: true }).catch(() => {})
+      throw error
+    }
   }
 
   if (mouseReadyPromise !== null) {
@@ -1237,6 +1299,7 @@ async function stopSession() {
     width: meta ? meta.width : 0,
     height: meta ? meta.height : 0,
     fps: session.fps,
+    capture: session.capture || 'gdi',
     durationMs,
     frames,
     audio,
@@ -2074,6 +2137,7 @@ export const __test = {
   safeName, normalizeSource, clamp, readFrames, countFrames, readMouse,
   normalizeSettings, recordingsDir, screenshotsDir,
   startSession, stopSession, discardSession,
+  wgcArgsFor, wgcRecorderPath,
   captureShotFast, startShotServer, stopShotServer,
   parseShortcut, formatShortcut, resolveOcrEngine, splitPatchRows, parseEngineRows,
   pickOcrEngine, runOcr, ocrEngines, winrtLanguages, allowedTarget, clipboardDir,
