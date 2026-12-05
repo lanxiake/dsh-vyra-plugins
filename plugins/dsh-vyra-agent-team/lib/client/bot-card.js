@@ -24,8 +24,9 @@
  */
 export function botCard(h, page, ctx) {
   const t = ctx.t
+  // 数组字面量当 children 时每一项都要有 key（否则 React 每次渲染都会 warn，真机实测）。
   const header = h('div', { key: 'h', className: 'at-cardhead' }, [
-    page.face,
+    h('span', { key: 'face', className: 'at-cardface' }, page.face),
     h('div', { key: 'id', className: 'at-cardid' }, [
       h('div', { key: 't', className: 'at-cardname' }, [
         h('span', { key: 'n' }, page.name),
@@ -36,20 +37,85 @@ export function botCard(h, page, ctx) {
         ? null
         : h('div', { key: 'p', className: 'at-cardpersona' }, page.persona),
     ].filter((part) => part !== null)),
-    // 右边：并发读数 + 排队 + IM。向右对齐，与左边那组信息形成对照。
+    // 右边：并发读数 + 排队 + IM + **管理入口**。
     h('div', { key: 'r', className: 'at-cardright' }, [
       h('div', { key: 'm', className: 'at-cardreadout' }, [
         page.readoutText,
         page.queuedText === '' ? null : h('span', { key: 'q', className: 'at-badge at-badge--warn at-badge--xs' }, page.queuedText),
       ].filter((part) => part !== null)),
       h('div', { key: 'im', className: 'at-cardim' }, page.imText),
+      ctx.readOnly === true ? null : h('div', { key: 'acts', className: 'at-cardacts' }, [
+        h('button', {
+          key: 'pv',
+          type: 'button',
+          className: 'at-btn at-btn--ghost at-btn--sm',
+          'data-testid': 'at-card-preview-' + page.id,
+          onClick: () => ctx.onPreview?.(page.id),
+        }, t('bots.manager.preview')),
+        h('button', {
+          key: 'ed',
+          type: 'button',
+          className: 'at-btn at-btn--ghost at-btn--sm',
+          'data-testid': 'at-card-edit-' + page.id,
+          onClick: () => ctx.onEdit?.(page.id),
+        }, t('bots.manager.edit')),
+      ]),
     ]),
   ])
 
-  // 标题栏：「Bot 名 的任务 (N)」+ 右侧分页。**整体左对齐**。
+  /**
+   * 正在处理那一行（用户 2026-12-04）：这个 Bot 手上还有没有「没答完的那句话」。
+   * 点它直接进这个 Bot 的私聊 —— 那里有同一份状态条，还看得到上下文。
+   */
+  const activity = page.activity === null || page.activity === undefined
+    ? null
+    : h('button', {
+      key: 'activity',
+      type: 'button',
+      className: 'at-activity at-activity--card at-activity--' + String(page.activity.state ?? 'running'),
+      'data-testid': 'at-card-activity-' + page.id,
+      onClick: () => ctx.onActivity?.(page.id),
+    }, [
+      // 顺序（用户 2026-12-04）：头像 → 状态文字 → 计时 → 转圈图标最后。
+      h('span', { key: 'name', className: 'at-activityname' }, page.activity.face),
+      h('span', { key: 't', className: 'at-activitytext' }, page.activity.text),
+      page.activity.detail === '' ? null : h('span', { key: 'd', className: 'at-activitytime' }, page.activity.detail),
+      page.activity.state === 'error'
+        ? null
+        : h('span', { key: 'dots', className: 'at-activitydots', 'aria-hidden': 'true' }, [
+          h('i', { key: '1' }), h('i', { key: '2' }), h('i', { key: '3' }),
+        ]),
+    ].filter((part) => part !== null))
+
+  /** 收起态那一行：条数 + 状态分布（用户要的是"只展示任务条数和状态"）。 */
+  const summary = h('div', { key: 'summary', className: 'at-cardsummary' }, [
+    h('span', { key: 'n', className: 'at-cardsummaryn' }, t('bots.card.status', { n: page.taskTotal })),
+    ...page.badges.map((badge) => h('span', {
+      key: badge.state,
+      className: 'at-badge at-badge--' + badge.tone + ' at-badge--xs',
+    }, badge.label)),
+  ])
+
+  /**
+   * 标题栏：「Bot 名 的任务 (N)」+ 右侧分页。**整体左对齐**。
+   *
+   * ★ 用户 2026-12-03：有任务的 Bot **默认收起**任务列表，只留条数与状态，
+   *   界面才干净统一。所以这一栏同时是一个「展开 / 收起」开关。
+   */
   const bar = h('div', { key: 'bar', className: 'at-cardbar' }, [
-    h('span', { key: 'title', className: 'at-cardtitle' }, page.titleText),
-    page.pages > 1
+    h('button', {
+      key: 'toggle',
+      type: 'button',
+      className: 'at-cardtoggle',
+      'aria-expanded': page.expanded === true ? 'true' : 'false',
+      'data-testid': 'at-card-toggle-' + page.id,
+      onClick: () => ctx.onToggle?.(page.id),
+      disabled: page.taskTotal === 0,
+    }, [
+      h('span', { key: 'caret', className: 'at-cardcaret', 'aria-hidden': 'true' }, page.expanded === true ? '▾' : '▸'),
+      h('span', { key: 'title', className: 'at-cardtitle' }, page.titleText),
+    ]),
+    page.pages > 1 && page.expanded === true
       ? h('div', { key: 'pager', className: 'at-pager' }, [
         h('button', {
           key: 'prev',
@@ -71,6 +137,12 @@ export function botCard(h, page, ctx) {
       ])
       : null,
   ].filter((part) => part !== null))
+
+  // 收起时：只给一行状态汇总（多少条、在跑几条、失败几条），不铺任务行。
+  // 「正在处理」那一行放在最上面 —— 它是"此刻在做什么"，比历史更该先看到。
+  if (page.expanded !== true) {
+    return h('div', { key: page.id, className: 'at-card at-botcard' }, [header, activity, bar, summary].filter((part) => part !== null))
+  }
 
   // 任务列表：**一行一个**（用户 2026-12-03 更正：不是一列一个）。
   const board = page.columns.length === 0
@@ -94,20 +166,26 @@ export function botCard(h, page, ctx) {
           // ★ 序号（用户要求）：这一页里的第几条，翻页后从 1 重新数。
           h('span', { key: 'seq', className: 'at-tseq' }, String(cell.seq ?? '')),
           cell.subject === '' ? cell.id : cell.subject,
-          cell.isChat === true
-            ? h('span', { key: 'chat', className: 'at-badge at-badge--biz at-badge--xs' }, cell.chatBadgeText)
-            : null,
         ].filter((part) => part !== null)),
+        // ★ 元信息只放**不重复**的那一项（用户 2026-12-03：主对话的信息重复了三遍）。
+        //
+        //   原来这里是「任务 id + 会话/主对话说明」，而标题旁还挂了一个「主对话」徽标 ——
+        //   同一件事说了三遍。现在：
+        //   - 主对话：标题已经说明它是什么，元信息只留任务 id（不再重复"主对话"）；
+        //   - 普通任务：留「会话 id」或「尚未分配会话」这一条真正有用的状态。
         h('div', { key: 'm', className: 'at-tmeta' }, [
           h('code', { key: 'id' }, cell.id),
-          h('span', { key: 'why', className: cell.isChat === true ? 'at-tmetachat' : undefined }, cell.sessionText),
+          cell.isChat === true
+            ? null
+            : h('span', { key: 'why' }, cell.sessionText),
           cell.blockedByText === '' ? null : h('span', { key: 'dep' }, cell.blockedByText),
+          cell.failureText === '' ? null : h('span', { key: 'fail', className: 'at-tfail' }, cell.failureText),
         ].filter((part) => part !== null)),
       ]),
       // 右：状态标签 + 停止
       h('div', { key: 'r', className: 'at-tact' }, [
-        h('span', { className: 'at-badge at-badge--' + cell.tone + ' at-badge--xs' }, cell.label),
-        cell.cancellable === true
+        h('span', { key: 'status', className: 'at-badge at-badge--' + cell.tone + ' at-badge--xs' }, cell.label),
+        cell.cancellable === true && ctx.readOnly !== true
           ? h('button', {
             key: 'stop',
             type: 'button',
@@ -119,5 +197,5 @@ export function botCard(h, page, ctx) {
       ].filter((part) => part !== null)),
     ])))
 
-  return h('div', { key: page.id, className: 'at-card at-botcard' }, [header, bar, board])
+  return h('div', { key: page.id, className: 'at-card at-botcard' }, [header, activity, bar, board].filter((part) => part !== null))
 }

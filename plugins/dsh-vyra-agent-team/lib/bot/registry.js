@@ -31,6 +31,8 @@ const ACTIVE_STATUSES = new Set(['claimed', 'in_progress'])
 
 const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 const filled = (value) => typeof value === 'string' && value.trim() !== ''
+/** 名册成员 id → Bot id（迁移的对应规则；已是 `b_` 的原样）。 */
+const botIdOf = (agentId) => (typeof agentId === 'string' && agentId.startsWith('a_') ? `b_${agentId.slice(2)}` : agentId)
 
 /**
  * 造一个空的注册表。
@@ -77,6 +79,20 @@ export function createRegistry() {
         : Object.keys(isRecord(team.agents) ? team.agents : {})
       for (const botId of members) {
         if (filled(botId)) botTeam.set(botId, team.id)
+      }
+      // ★ 名册上的 `agents[*].sessionId` 也是**前台会话**的证据（迁移前后都是）。
+      //
+      //   以前这里只认 `bots[*].foregroundSessionId`，于是"名册已指向 session、Bot 文件还
+      //   没写"那段窗口里 `ownerOf` 答不出"我是谁"，身份段为空 —— 模型不知道自己是哪个 Bot。
+      //   名册是派单的权威，它指向的会话必须能被反查。
+      for (const [agentId, record] of Object.entries(isRecord(team.agents) ? team.agents : {})) {
+        if (!isRecord(record) || record.status === 'removed' || !filled(record.sessionId)) continue
+        const botId = botIdOf(agentId)
+        if (filled(botId) && !chatOwners.has(record.sessionId)) {
+          chatOwners.set(record.sessionId, botId)
+          if (!foreground.has(botId)) foreground.set(botId, record.sessionId)
+          if (!botTeam.has(botId)) botTeam.set(botId, team.id)
+        }
       }
     }
 

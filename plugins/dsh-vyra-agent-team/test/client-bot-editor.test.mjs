@@ -51,12 +51,32 @@ test('★ 合法表单 → 没有错误', () => {
 })
 
 test('★ 提交体：只发服务端认的字段，编辑时带 botId、新建时不带', () => {
-  const draft = { isNew: false, name: ' Lead ', role: ' 队长 ', persona: '你是队长。', limitInput: '6' }
+  const draft = { isNew: false, name: ' Lead ', role: ' 队长 ', persona: '你是队长。', instructions: '回答简短。', limitInput: '6' }
   const body = botEditorBody(draft, LIMITS, { botId: 'b_x' })
-  assert.deepEqual(body, { name: 'Lead', role: '队长', persona: '你是队长。', maxConcurrentTasks: 6, botId: 'b_x' })
+  assert.deepEqual(body, {
+    name: 'Lead',
+    role: '队长',
+    persona: '你是队长。',
+    instructions: '回答简短。',
+    // 显式发 `model: null` = 跟随宿主。每次都发，用户才能把单独指定过的模型改回跟随。
+    model: null,
+    maxConcurrentTasks: 6,
+    botId: 'b_x',
+  })
 
   const created = botEditorBody({ ...draft, isNew: true }, LIMITS, { botId: '' })
   assert.equal(Object.hasOwn(created, 'botId'), false, '新建不该带 botId')
+})
+
+test('★ 提交体：选了具体模型 → 发 `provider/model` 字符串；空串 → null（跟随宿主）', () => {
+  const base = { isNew: true, name: 'X', role: '', persona: '', instructions: '', limitInput: '4' }
+  assert.equal(botEditorBody({ ...base, model: 'deepseek/chat' }, LIMITS).model, 'deepseek/chat')
+  assert.equal(botEditorBody({ ...base, model: '' }, LIMITS).model, null)
+})
+
+test('★ 草稿：Bot 记录里的 `provider/model` 原样进 `model`；没有就是空串（跟随宿主）', () => {
+  assert.equal(botEditorDraft({ name: 'X', model: 'deepseek/chat' }, LIMITS).model, 'deepseek/chat')
+  assert.equal(botEditorDraft({ name: 'X' }, LIMITS).model, '')
 })
 
 test('★ 提交体：并发上限非法时回落到默认值，不把 NaN 发出去', () => {

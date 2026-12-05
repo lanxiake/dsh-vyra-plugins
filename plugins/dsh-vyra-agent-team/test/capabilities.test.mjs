@@ -862,3 +862,52 @@ test('restrictUnknownTools is idempotent: the same names are denied once', () =>
   assert.deepEqual(restrictedNames, ['a_tool'])
   assert.deepEqual(second, { denied: [], failed: [], unrestrictable: [], unknown: [], ok: true })
 })
+
+// ---------------------------------------------------------------------------
+// 2026-12-04：能力工具挂在 **agent preset 作用域**里，读时必须带上 scope
+// ---------------------------------------------------------------------------
+
+test('★ applyCapabilities 把 scope 交给 schemas() 与 resolveTool()（缺了就是九个工具全 no-definition）', () => {
+  const scope = { id: 'agent-scope' }
+  const calls = []
+  // 模拟真宿主：不带 scope 只能看到部署级全局（这里故意一个都没有）；带 scope 才有 fs 工具。
+  const agentTools = [{ name: 'read' }, { name: 'write' }]
+  const definition = (name) => ({
+    name,
+    description: name,
+    parameters: { type: 'object', properties: {} },
+    output: { schema: { type: 'object' }, render: () => [] },
+  })
+  const ctx = {
+    tools: {
+      registered: [],
+      register(def) { this.registered.push(def.name); return () => {} },
+      schemas(scopeArg) { calls.push(['schemas', scopeArg]); return scopeArg === scope ? agentTools : [] },
+    },
+  }
+  const result = applyCapabilities(ctx, ['files'], {
+    scope,
+    resolveTool: (name, scopeArg) => {
+      calls.push(['resolve', name, scopeArg])
+      return scopeArg === scope ? definition(name) : undefined
+    },
+  })
+  assert.deepEqual(result.failed, [], '带上 scope 之后不该再有 no-definition')
+  // 这个作用域本来就服务 `read` / `write`（宿主会拒重复注册）→ 跳过；其余三个新注册。
+  assert.deepEqual(ctx.tools.registered, ['edit', 'glob', 'grep'])
+  assert.deepEqual(result.skipped.map((entry) => entry.name), ['read', 'write'])
+  assert.ok(calls.every((call) => call[call.length - 1] === scope), `每次读取都要带同一个 scope：${JSON.stringify(calls)}`)
+})
+
+test('★ 不带 scope 时维持旧行为（全局视图）：fs 工具读不到 → 记 no-definition，不崩', () => {
+  const ctx = {
+    tools: {
+      registered: [],
+      register(def) { this.registered.push(def.name); return () => {} },
+      schemas() { return [] },
+    },
+  }
+  const result = applyCapabilities(ctx, ['files'], { resolveTool: () => undefined })
+  assert.equal(result.ok, false)
+  assert.ok(result.failed.every((entry) => entry.reason === 'no-definition'))
+})

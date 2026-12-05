@@ -289,3 +289,33 @@ describe('参数与查找', () => {
     assert.equal(await findClaim(rt, SESSION_TWO), null)
   })
 })
+
+// ---------------------------------------------------------------------------
+// 2026-12-04：认领 / 解绑要同步维护 Lead 会话镜像（执行层守卫读它）
+// ---------------------------------------------------------------------------
+
+describe('Lead 会话镜像', () => {
+  test('★ 认领把会话写进 rt.leadSessions；解绑把它摘掉', { timeout: 5000 }, async () => {
+    const { rt } = await makeRt()
+    rt.leadSessions = new Map()
+
+    const claimed = await claimSession(rt, { sessionId: SESSION_ONE, teamId: TEAM_A })
+    assert.equal(claimed.ok, true, JSON.stringify(claimed))
+    assert.equal(rt.leadSessions.has(SESSION_ONE), true, '认领之后守卫要认得出这条会话')
+    assert.equal(rt.leadSessions.get(SESSION_ONE), TEAM_A)
+
+    const released = await releaseSession(rt, { sessionId: SESSION_ONE })
+    assert.equal(released.ok, true, JSON.stringify(released))
+    assert.equal(rt.leadSessions.has(SESSION_ONE), false, '解绑之后不能再被当成 Lead')
+  })
+
+  test('★ 换绑（takeover）时旧会话从镜像里摘掉，只留新的', { timeout: 5000 }, async () => {
+    const { rt } = await makeRt()
+    rt.leadSessions = new Map()
+    await claimSession(rt, { sessionId: SESSION_ONE, teamId: TEAM_A })
+    const taken = await claimSession(rt, { sessionId: SESSION_TWO, teamId: TEAM_A, takeover: true })
+    assert.equal(taken.ok, true, JSON.stringify(taken))
+    assert.equal(rt.leadSessions.has(SESSION_TWO), true)
+    assert.equal(rt.leadSessions.has(SESSION_ONE), false, '被接管的那条会话不再是 Lead')
+  })
+})

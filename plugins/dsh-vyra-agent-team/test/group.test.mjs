@@ -380,12 +380,12 @@ describe('whoAnswers：admin-first —— 没有 @ 只有 Lead 答，@ 了谁就
     assert.deepEqual(whoAnswers(roster(), ['Alice']).answers, [ALICE])
   })
 
-  test('多个 @：去重、保持用户写的顺序、排除 removed、排除 Lead 自己', { timeout: TIMEOUT_MS }, () => {
+  test('多个 @：去重、保持用户写的顺序、排除 removed；**Lead 被点名也答**（2026-12-04）', { timeout: TIMEOUT_MS }, () => {
     const verdict = whoAnswers(roster(), ['Bob', 'Alice', 'Bob', 'Carol', 'Lead'])
-    assert.deepEqual(verdict.answers, [BOB, ALICE], '去重 + 保序 + 排除 removed(Carol) + 排除 Lead')
+    assert.deepEqual(verdict.answers, [BOB, ALICE, LEAD], '去重 + 保序 + 排除 removed(Carol)；Lead 点名就答')
     const codes = verdict.notices.map((notice) => notice.code).sort()
-    assert.deepEqual(codes, ['agent-removed', 'lead-is-not-a-target'], '两个被排除的名字都要有原因')
-    assert.deepEqual(verdict.ignored, ['Carol', 'Lead'], '被排除的名字留下来（顺序按用户写的）')
+    assert.deepEqual(codes, ['agent-removed'], '只有 removed 需要给原因')
+    assert.deepEqual(verdict.ignored, ['Carol'], '被排除的名字留下来（顺序按用户写的）')
   })
 
   test('★ 只 @ 了 Lead：Lead 答（admin-first 的"Lead 自己"这一路不能被排除掉）', { timeout: TIMEOUT_MS }, () => {
@@ -395,12 +395,11 @@ describe('whoAnswers：admin-first —— 没有 @ 只有 Lead 答，@ 了谁就
     assert.deepEqual(verdict.ignored, [])
   })
 
-  test('同一批 @ 里既有 Lead 又有别人：Lead 让位，但不算"被忽略"', { timeout: TIMEOUT_MS }, () => {
+  test('★ 同一批 @ 里既有 Lead 又有别人：**两个都答**（用户 2026-12-04）', { timeout: TIMEOUT_MS }, () => {
     const verdict = whoAnswers(roster(), ['Lead', 'Bob'])
-    assert.deepEqual(verdict.answers, [BOB], '★ Lead 已在 admin-first 上，不再重复建活')
-    assert.deepEqual(verdict.ignored, ['Lead'])
-    assert.equal(verdict.notices[0].code, 'lead-is-not-a-target')
-    assert.match(verdict.notices[0].message, /Lead/)
+    assert.deepEqual(verdict.answers, [LEAD, BOB], '点名了就得到：Lead 不再让位，顺序按用户写的')
+    assert.deepEqual(verdict.ignored, [])
+    assert.deepEqual(verdict.notices, [], '没有谁被排除，也就不需要"被排除"的解释')
   })
 
   test('未知名字 → 回退给 Lead，并且原因在返回值里（用户能看见）', { timeout: TIMEOUT_MS }, () => {
@@ -1697,4 +1696,86 @@ describe('事件账本：用户消息写 user 事件，每个应答者的派活�
       db.close()
     }
   })
+})
+
+// ===========================================================================
+// 7c. 已经答完、却没人收尾的主对话（真机 e2e 复现的"Bot 不理我了"）
+// ===========================================================================
+
+/**
+ * 这一组在防什么
+ *
+ * 用户在群里说话 → 建一条 `kind: 'chat'` 的任务 → Bot 靠 `team_post` 回话。**回话不等于
+ * 收尾**：收尾要另调 `team_update`，真实模型经常只做前者。于是任务永远 `in_progress`、
+ * work 永远 `running`，这个 Bot 的并发名额被越占越满 —— 几轮之后新消息全部排队，用户看到的
+ * 是"Bot 突然不理我了"（多 Bot e2e 实测：第二条消息在 20 秒里没有一次被处理）。
+ */
+describe('★ 闲置边收掉"已经答完、却没 team_update"的主对话', () => {
+  /** 造一条"正在跑"的主对话：任务 in_progress、work running、信箱已清空。 */
+  async function runningChat(db, root, text) {
+    const { rt } = makeRt({ root, db })
+    await say(rt, TEAM, `@Alice ${text}`)
+    const task = (await tasksOf(root, ALICE)).find((item) => item.subject.includes(text))
+    assert.ok(task !== undefined, '前置：主对话任务建出来了')
+    const workId = task.outgoing?.workId
+    assert.equal(typeof workId, 'string', '前置：它有 work')
+    await mutateTeam(root, TEAM, (team) => { team.tasks[task.id].status = 'in_progress' })
+    const claimed = await db.claimReady({ teamId: TEAM })
+    assert.equal(claimed?.id, workId, '前置：work 被领走（running）')
+    for (const row of await db.pendingInbox(workId)) await db.markInboxDelivered(row.id)
+    assert.deepEqual(await db.pendingInbox(workId), [], '前置：信箱已空')
+    return { rt, task, workId }
+  }
+
+  test('★ 发过言 + 信箱空 → 任务 completed、work done、结果就是那句发言', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam()
+    try {
+      const { rt, task, workId } = await runningChat(db, root, '汇报一下')
+      await postToGroup(rt, TEAM, ALICE, '这是 Alice 的回答。')
+      const outcome = await onMemberIdle(rt, TEAM, ALICE)
+      // 收尾之后没有排队任务：这一轮闲置边的正常答案是"没什么可补"。
+      assert.equal(outcome.ok, false)
+      assert.equal(outcome.reason, 'nothing-queued')
+
+      const fresh = await readTeam(root, TEAM)
+      assert.equal(fresh.tasks[task.id].status, 'completed', '★ 答完的主对话必须收尾')
+      assert.equal(fresh.tasks[task.id].attemptId, null, '令牌要清空（与 team_update 的收尾同形）')
+      assert.equal(fresh.tasks[task.id].result?.summary, '这是 Alice 的回答。', '结果就是用户看到的那句')
+      assert.equal(fresh.tasks[task.id].result?.autoSettled, true)
+      assert.equal((await db.getWork(workId)).status, 'done')
+    } finally {
+      db.close()
+    }
+  })
+
+  test('没发过言 → **不**收尾（不能替模型猜一个答案）', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam()
+    try {
+      const { rt, task } = await runningChat(db, root, '还没答')
+      const outcome = await onMemberIdle(rt, TEAM, ALICE)
+      assert.equal(outcome.reason, 'busy', '它手上那条还在跑，按忙处理')
+      const fresh = await readTeam(root, TEAM)
+      assert.equal(fresh.tasks[task.id].status, 'in_progress', '★ 没有发言就还是进行中')
+    } finally {
+      db.close()
+    }
+  })
+
+  test('信箱里还有没投出去的信 → **不**收尾（下一轮还要接着跑）', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam()
+    try {
+      const { rt, task, workId } = await runningChat(db, root, '还有下一轮')
+      await postToGroup(rt, TEAM, ALICE, '先说一句。')
+      // 给这条 work 追加一封没投的信：它的下一轮还没跑，不能判"答完了"。
+      await db.appendInbox(workId, 'request', { text: '再补一件事' })
+      const outcome = await onMemberIdle(rt, TEAM, ALICE)
+      assert.equal(outcome.reason, 'busy')
+      const fresh = await readTeam(root, TEAM)
+      assert.equal(fresh.tasks[task.id].status, 'in_progress', '★ 还有下一轮就还没答完')
+      assert.equal((await db.getWork(workId)).status, 'running')
+    } finally {
+      db.close()
+    }
+  })
+
 })

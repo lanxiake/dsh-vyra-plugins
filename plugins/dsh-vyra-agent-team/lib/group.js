@@ -110,9 +110,9 @@
 import { resolveAudience } from './mentions.js'
 import { newTaskId } from './ids.js'
 import { activityDetailOf, mayWake } from './members/presence.js'
-import { appendEvent } from './state/events.js'
+import { appendEvent, readEvents } from './state/events.js'
 import { __addTask } from './state/team.js'
-import { unsatisfiedDependencies } from './tasks.js'
+import { unsatisfiedDependencies, statusFromTasks } from './tasks.js'
 
 /**
  * 一条群消息的长度上限。超过就拒绝而不是截断（见模块注释第 6 节）。
@@ -573,19 +573,22 @@ export function whoAnswers(team, mentions, { broadcast = false } = {}) {
     }
   }
 
-  // —— ② 有 @：被 @ 的人答。Lead 只在"没有别人"时才接（见模块注释 2-(a)）。
+  // —— ② 有 @：**被 @ 的每一个人都答**，Lead 也不例外。
+  //
+  //   ★ 用户 2026-12-04：`@架构师 @Lead 现在手上有什么活？` 只有第一个（架构师）回话。
+  //     旧规则是"Lead 和别人一起被 @ 时让位"（它自称在 admin-first 这条路上），可用户
+  //     **明确点名**了它 —— 那就不该沉默。`@Lead` 单独出现时本来就答，混在别人中间
+  //     反而被吞掉，是最违反直觉的一种。
+  //
+  //   admin-first（不 @ 任何人时由 Lead 接）不变；变的只有"点名了就得到"。
   const others = requested.filter((id) => id !== team?.leadId)
   if (others.length > 0) {
+    const answers = []
     for (const id of requested) {
-      if (id !== team?.leadId) continue
-      if (!ignored.includes(leadName)) ignored.push(leadName)
-      notices.push(notice(
-        NOTICE.LEAD_IS_NOT_A_TARGET,
-        `「${leadName}」是队长，而这条消息里还有别的成员被叫到：它不再单独接一条活（它本来就在 admin-first 这一路上）。`,
-        { agentId: id },
-      ))
+      // 保序：用户写的顺序就是回答顺序（`team_ask` 的既有约定）。
+      if (!answers.includes(id)) answers.push(id)
     }
-    return { answers: others, notices, ignored, routing: ROUTING.MENTION, refusal: null, fallbackReason: null }
+    return { answers, notices, ignored, routing: ROUTING.MENTION, refusal: null, fallbackReason: null }
   }
   // 只 @ 了 Lead：这就是 admin-first 的正路，不是"被排除"。
   //
@@ -716,6 +719,25 @@ function nowOf(rt) {
 /** 告警（缺省静默：群里每个动作都告警会刷屏，装配层应接日志）。 */
 function warn(rtt, message) {
   if (typeof rtt?.warn === 'function') rtt.warn(`agent-team: ${message}`)
+}
+
+/**
+ * 记一条运行日志（`rt.log` 缺失时静默）。
+ *
+ * 群聊是用户唯一能看见的通道，所以这里打点最密：**收到什么、判给谁、有没有排队、
+ * 为什么被拒**。用户报"发了没回复"时，这四行就能定位到具体是哪一步断的。
+ *
+ * @param {object} rt
+ * @param {'error'|'warn'|'info'|'debug'} level
+ * @param {string} event
+ * @param {object} [context]
+ */
+function logAt(rt, level, event, context) {
+  try {
+    if (rt?.log && typeof rt.log.log === 'function') rt.log.log(level, event, context)
+  } catch {
+    // 日志失败不影响群聊。
+  }
 }
 
 /**
@@ -888,6 +910,99 @@ const USER_SENTINEL = null
  * @param {string} agentId
  * @returns {Promise<{ settled: string[], detail: string }>} 收了哪些 work。
  */
+/**
+ * 收掉"用户已经看到回答、却没有 `team_update` 收尾"的主对话任务。
+ *
+ * 只动 `kind === 'chat'`（用户直说的那一类）：派出去的活有明确产出，不能靠猜。
+ * 判据三条同时成立：
+ *
+ *   1. 任务 `in_progress`，且有对应的 work；
+ *   2. work 只在 `running`（已被领走、投递过），信箱已空（没有下一轮要跑）；
+ *   3. 这个成员**在这个团队里发过言**（账本里有 `group` 事件，且时间不早于任务创建）。
+ *
+ * 三条都成立时：work → `done`、任务 → `completed`（结果的 summary 用它的最后一句发言）。
+ * 任何一步失败都**不抛** —— 收尾失败不该让闲置边挂掉；下一轮还会再试。
+ *
+ * @param {object} db
+ * @param {object} rt
+ * @param {string} teamId
+ * @param {object} team 名册（会被就地修改）
+ * @param {string} agentId
+ * @returns {Promise<string[]>} 被收掉的任务 id
+ */
+async function settleAnsweredChatTasks(db, rt, teamId, team, agentId) {
+  if (typeof db?.getWork !== 'function' || typeof db?.settleWork !== 'function') return []
+  const tasks = isRecord(team?.tasks) ? team.tasks : {}
+  const done = []
+  for (const task of Object.values(tasks)) {
+    if (!isRecord(task) || task.assignee !== agentId) continue
+    if (task.kind !== 'chat' || task.status !== 'in_progress') continue
+    const workId = isRecord(task.outgoing) && typeof task.outgoing.workId === 'string' ? task.outgoing.workId : null
+    if (workId === null) continue
+    let work
+    try {
+      work = await db.getWork(workId)
+    } catch {
+      continue
+    }
+    if (work === null || work.status !== 'running') continue
+    let pending = []
+    try {
+      pending = typeof db.pendingInbox === 'function' ? await db.pendingInbox(workId) : []
+    } catch {
+      continue
+    }
+    if (pending.length > 0) continue
+    const said = await lastGroupLineOf(rt, teamId, agentId, task.createdAt)
+    if (said === null) continue
+    const at = nowOf(rt)
+    try {
+      await db.settleWork(workId, { status: 'done', summary: said })
+    } catch {
+      continue
+    }
+    task.status = 'completed'
+    task.result = { summary: said, at, by: agentId, autoSettled: true }
+    task.attemptId = null
+    task.updatedAt = at
+    // ★ 收尾之后成员状态要跟着回落（用户 2026-12-04：架构师没活却报"正在干活"）。
+    //   主对话是最常见的一条"模型只 team_post、不 team_update"的路 —— 这一支不写，
+    //   那个成员的 `status` 就永远停在派单时写下的 `working`。
+    //   按名下任务回算（并发 > 1 时可能还有别的活在跑），与 `team_update` 的收尾同一个判据。
+    const record = isRecord(team?.agents?.[agentId]) ? team.agents[agentId] : undefined
+    if (record !== undefined && record.status !== 'removed') {
+      const next = statusFromTasks(team, agentId)
+      if (record.status !== next) team.agents[agentId] = { ...record, status: next }
+    }
+    done.push(task.id)
+  }
+  return done
+}
+
+/**
+ * 这个成员在团队里**最近一句**发言（时间不早于 `since`）；没有就 `null`。
+ *
+ * 读的是事件账本 —— 群发言是用户唯一看得见的东西，它也是"这一轮答完了"的证据。
+ *
+ * @param {string} teamId
+ * @param {string} agentId
+ * @param {number} since
+ * @returns {Promise<string | null>}
+ */
+async function lastGroupLineOf(rt, teamId, agentId, since) {
+  try {
+    const root = typeof rt?.root === 'string' ? rt.root : ''
+    if (root === '') return null
+    const events = await readEvents(root, teamId)
+    const last = [...events].reverse().find((event) =>
+      event?.kind === 'group' && event?.by === agentId && (typeof since !== 'number' || event?.t >= since))
+    const text = last === undefined ? '' : String(last.text ?? '').trim()
+    return text === '' ? null : text
+  } catch {
+    return null
+  }
+}
+
 async function reconcileOrphans(db, teamId, team, agentId) {
   const settled = []
   if (typeof db.settleWork !== 'function' || typeof db.listOpenWorks !== 'function') {
@@ -963,6 +1078,16 @@ async function dispatchTo(rt, teamId, agentId, text, notices) {
   //    `claimReady` 规则 4 会挡住第二条，那条 work 就成了没人收的孤儿。锁内判、锁内建，
   //    结论与动作之间没有窗口。
   const taskId = newTaskId()
+  // 这个成员名下已有几条开放的主对话（`kind: 'chat'`、未终态）。
+  //
+  // ★ 主对话共用一条会话，所以并发上限对它**只能是 1**（用户 2026-12-04：日常对话不要
+  //   每次都新建会话）。以前判忙用的是 work 级的口径 —— 一条 work 结算了就算"不忙"，于是
+  //   用户连发两句话会投两次、模型同时看见两条指令（真机 e2e 复现过）。判据换成"名下还有
+  //   没答完的主对话就排队"，队列里那两句按顺序、在同一条会话里一句一句被答。
+  const openChatsIn = (team) => (isRecord(team?.tasks) ? Object.values(team.tasks) : [])
+    .filter((task) => isRecord(task) && task.assignee === agentId && task.kind === 'chat'
+      && (task.status === 'pending' || task.status === 'claimed' || task.status === 'in_progress'))
+    .length
   let workId = null
   let gone = false
   let queued = false
@@ -996,6 +1121,11 @@ async function dispatchTo(rt, teamId, agentId, text, notices) {
       // （`test/snapshot.test.mjs` 的「完整形状」与 `KEY_FIELDS` 都钉着它）。
       // 名册允许额外字段，这里补一个就够。
       team.tasks[taskId].kind = 'chat'
+      // 这条刚建出来的主对话本身也算一条（它总要被派出去）—— 所以判据是"> 1"。
+      if (openChatsIn(team) > 1) {
+        queued = true
+        return
+      }
       const open = typeof db.listOpenWorks === 'function' ? await db.listOpenWorks(teamId) : []
       if (open.some((work) => work.to === agentId && workHolds(team, work))) {
         queued = true
@@ -1205,6 +1335,16 @@ export async function onUserMessage(rt, teamId, text, turn, options = {}) {
     : null
 
   const verdict = whoAnswers(team, audience.agents, { broadcast: audience.everyone })
+  logAt(rt, 'info', 'group.message', {
+    team: teamId,
+    text,
+    mentions: audience.agents,
+    broadcast: audience.everyone === true,
+    answers: verdict.answers,
+    routing: verdict.routing,
+    refusal: verdict.refusal ?? null,
+    unknownMention: unknownMention ?? null,
+  })
   const notices = [...verdict.notices]
   if (unknownMention !== null) {
     notices.push({
@@ -1239,11 +1379,16 @@ export async function onUserMessage(rt, teamId, text, turn, options = {}) {
   const answered = []
   for (const agentId of verdict.answers) {
     const outcome = await dispatchTo(rt, teamId, agentId, text, notices)
-    if (!outcome.ok) continue
+    if (!outcome.ok) {
+      logAt(rt, 'error', 'group.dispatch-failed', { team: teamId, agent: agentId, detail: outcome.detail ?? null })
+      continue
+    }
     answered.push(agentId)
     taskIds[agentId] = outcome.taskId
     if (outcome.workId !== null) workIds[agentId] = outcome.workId
     if (outcome.queued) {
+      // 用户看到"排队中"时，真正的原因在这里：这个成员手上还有一条没跑完的 work。
+      logAt(rt, 'warn', 'group.queued', { team: teamId, agent: agentId, task: outcome.taskId })
       queued[agentId] = 1
       notices.push(notice(
         NOTICE.QUEUED,
@@ -1393,6 +1538,8 @@ export async function postToGroup(rt, teamId, agentId, text) {
   }
 
   const pass = isPass(text)
+  // 成员在群里说的话是"用户能看到的唯一回复"，所以每一条都记（正文按 logBodies 截断）。
+  logAt(rt, 'info', 'group.post', { team: teamId, agent: agentId, pass, text })
   const written = pass
     ? await noteEvent(rt, teamId, { kind: 'pass', by: agentId })
     : await noteEvent(rt, teamId, { kind: 'group', by: agentId, text })
@@ -1509,17 +1656,44 @@ export async function onMemberIdle(rt, teamId, agentId) {
         cancelled = { reason: blockedNow.reason }
         return
       }
+      // ⓪ ★ 收掉"已经答完、却没人收尾"的主对话任务。
+      //
+      //   用户在群里说话 → 建一条 `kind: 'chat'` 的任务 → Bot 回话。**回话的方式是
+      //   `team_post`**，而收尾要另调 `team_update`；真实模型经常只做前者。于是那条任务
+      //   永远停在 `in_progress`、它的 work 永远 `running`，这个 Bot 的并发名额被越占越满，
+      //   几轮之后所有新消息都只能排队 —— 用户看到的就是"Bot 不理我了"（真机 e2e 复现）。
+      //
+      //   判据只有一条：**它已经在这个团队里发过言**（`group` 事件里有它的正文），
+      //   且这一单的信箱已经空了。满足就当作"这一轮对话答完了"收尾，并把回答写进结果。
+      await settleAnsweredChatTasks(db, rt, teamId, fresh, agentId)
       // ① 对账：先把自己名下推不出活来的 work 收掉（I1）。
       const swept = await reconcileOrphans(db, teamId, fresh, agentId)
       reconciled = swept.settled
       // ② 判忙：只有"真的占着它"的 work 才算忙（I1）。
       const open = typeof db.listOpenWorks === 'function' ? await db.listOpenWorks(teamId) : []
       const held = open.filter((work) => work.to === agentId && workHolds(fresh, work))
+      // ★ 主对话共用一条会话（用户 2026-12-04）：**同一时刻只放一条** `kind: 'chat'`。
+      //
+      //   并发名额（`limit`）是给**任务**的：真任务各有一条自己的会话，可以并行。主对话
+      //   只有一条会话，两条同时投进去，模型会在同一轮里看到两句指令（而且两句都在
+      //   "自己"的会话里，它分不清哪句是回答哪句的）。
+      //
+      //   队列里等待的那句不丢：它的任务仍在 `pending`，这一轮答完之后的下一条闲置边
+      //   会把它补上（下面的 `pickQueuedFor` 按 id 升序挑，顺序即用户说话的先后）。
+      const chatHeld = held.some((work) => {
+        const owner = Object.values(isRecord(fresh?.tasks) ? fresh.tasks : {})
+          .find((task) => isRecord(task) && isRecord(task.outgoing) && task.outgoing.workId === work.id)
+        return isRecord(owner) && owner.kind === 'chat'
+      })
       // ★ 并发闸门（设计 §3.4f / 评审 H-2）：名额按 **Bot** 算，不再是"有活就不接"。
       //   上限从 `rt.botOf` 读；老装配没给这个入口 → 1 条，与改造前逐字一致。
       const limit = concurrencyLimitOf(rt, teamId, agentId)
       if (held.length >= limit) {
         cancelled = { reason: 'busy', detail: `名下已满 ${held.length}/${limit}（${held[0].id}）` }
+        return
+      }
+      if (chatHeld) {
+        cancelled = { reason: 'busy', detail: '主对话那条还没答完：下一条闲置边再放下一句' }
         return
       }
       // ③ 补单：循环到名额满为止（设计 §3.4f）。
@@ -1582,6 +1756,7 @@ export async function onMemberIdle(rt, teamId, agentId) {
     return { ok: false, ...cancelled, reconciled }
   }
 
+  logAt(rt, 'info', 'group.idle-promoted', { team: teamId, agent: agentId, tasks: promoted, work: workId })
   await noteEvent(rt, teamId, { kind: 'dispatch', task: promoted, work: workId, from: 'user', to: agentId, queued: true })
   return { ok: true, reason: 'queued-promoted', taskId: promoted[0] ?? null, promoted: promoted.length, workId, reconciled, ...(blockedNote === null ? {} : { blockedBy: blockedNote }) }
 }

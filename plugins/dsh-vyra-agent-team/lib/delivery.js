@@ -250,7 +250,38 @@ export function renderDispatch({ fromName, toName, workRef, goal }) {
     : `它的结果会自动回来并关闭这个 work；不要等待或轮询。\n`
       + `你把所有事情都交出去之后，结束你的轮次——每完成一个子任务都会把你带回来。`
 
-  return [head, `来自：${wrap(from)}　交给：${wrap(to)}　工作：${ref ?? '（无编号）'}`, tail, '', body].join('\n')
+  // ★ 用户只能从**群事件**看到你：直接回复（模型自己的回答）不会出现在面板上。
+  //   真机症状是"发了没反应"，而模型其实已经回答了。所以这句话必须随每一单派出去，
+  //   不能只写在 persona 里（群聊派活走的是这条消息，persona 不一定被读到）。
+  const replyRule = '用户只能看到你发到群里的消息：回答用户时调用 team_post(text=你的回答)。'
+    + 'team_update 只用来上报任务状态与结论。'
+
+  return [head, `来自：${wrap(from)}　交给：${wrap(to)}　工作：${ref ?? '（无编号）'}`, replyRule, tail, '', body].join('\n')
+}
+
+/**
+ * 私聊 / 主对话的一轮派活（`kind: 'chat'`）。
+ *
+ * 与 {@link renderDispatch} 的区别是**它不是在派活**：用户就是在跟这个 Bot 说话，
+ * 期待一条回答。所以文案不能写"做完之后在你的回答里写清楚结果"（用户看不见回答），
+ * 必须直说"回答用 `team_post` 发出去"。
+ *
+ * 结构仍带"不要等待或轮询"：这条消息本身仍占着一条 work，收尾靠 `team_update`。
+ *
+ * @param {{ fromName: string, goal: string }} input
+ * @returns {string}
+ */
+export function renderDirectReply({ fromName, goal }) {
+  const from = required(fromName, 'fromName')
+  const body = required(goal, 'goal')
+  return [
+    `「${from}」在群里对你说：`,
+    '',
+    body,
+    '',
+    '直接回答用户，但你的普通回复用户看不见：调用 team_post(text=你的回答) 把回答发到群里。',
+    '回答完把这条对话任务标成 completed（team_update）。不要等待或轮询。',
+  ].join('\n')
 }
 
 /**
@@ -313,13 +344,29 @@ export function renderControl({ what, reason }) {
  * @param {object} input
  * @returns {{ id: string, role: 'user', content: Array<{type: 'text', text: string}>, source: object }}
  */
-export function deliveryMessage({ text, key, workId, kind, fromName, toName, workRef }) {
+export function deliveryMessage({ text, key, workId, kind, fromName, toName, workRef, sourceKind, sourceForm, senderSessionId }) {
   return {
     id: randomUUID(),
     role: 'user',
     content: [{ type: 'text', text }],
     source: {
-      kind: MESSAGE_SOURCE_KIND,
+      // ★ 用户说的话 → `kind: 'user'`（用户 2026-12-04：会话里看不到自己输入的消息）。
+      //
+      //   宿主会话界面按 `source.kind` 决定这一条是"用户说的"还是"上下文"：
+      //   `dsh-client-ui-trajectory` 的 `user/message` 分支里 `source.kind !== 'user'` 一律
+      //   归成 `context`（默认不展开）—— 我们从前恒写 `'agent-team'`，于是用户自己的那句话
+      //   在会话里**整条消失**，只剩模型的回复。
+      //
+      //   所以主对话（`kind === 'chat'`，就是用户在群里说的那句）带 `'user'`；Lead→成员的
+      //   派活仍带 `'agent-team'`（那是团队成员之间的转述，不是用户本人说的）。
+      kind: typeof sourceKind === 'string' && sourceKind !== '' ? sourceKind : MESSAGE_SOURCE_KIND,
+      // ★ 宿主认识的**展示形态**（用户 2026-12-05：会话里要看到 Agent 发来的消息与任务）。
+      //
+      //   `form: 'relay'` + `senderSessionId` 是宿主 `dsh-client-ui-chat` 的
+      //   `RelayBody`（"来自某某会话的转述"）认的两个字段；不给它们时，未知 `kind`
+      //   一律落成**不展开的 context**，用户就等于看不见这条派活。
+      ...(typeof sourceForm === 'string' && sourceForm !== '' ? { form: sourceForm } : {}),
+      ...(typeof senderSessionId === 'string' && senderSessionId !== '' ? { senderSessionId } : {}),
       // 我们自己账上的键 —— **不是**给宿主去重用的（宿主根本不读它，见模块注释）。
       idempotencyKey: key,
       workId,
@@ -421,9 +468,11 @@ async function releaseQuietly(db, ids, { delivered }) {
  * @param {string} [input.fromName] - 写进 `source.senderName`（只用于对账与 UI）。
  * @param {string} [input.toName] - 写进 `source.recipientName`。
  * @param {string} [input.workRef] - 写进 `source.workRef`。
+ * @param {string} [input.sourceForm] - 写进 `source.form`（`relay` = Agent 之间的转述）。
+ * @param {string} [input.senderSessionId] - 写进 `source.senderSessionId`（发送方会话）。
  * @returns {Promise<object>} 见模块注释的"结果形状"。
  */
-export async function deliver(rt, { db, workId, kind, text, key, agent, fromName, toName, workRef }) {
+export async function deliver(rt, { db, workId, kind, text, key, agent, fromName, toName, workRef, sourceKind, sourceForm, senderSessionId }) {
   // ① 参数。全部在碰账之前：一个被拒绝的请求不许留下 60 秒的租约。
   if (db === null || typeof db !== 'object' || typeof db.pendingInbox !== 'function') {
     return failed(DELIVERY_FAILURE.BAD_INPUT, { detail: 'db 必须是 state/db.js 的 openDb 返回值' })
@@ -479,7 +528,7 @@ export async function deliver(rt, { db, workId, kind, text, key, agent, fromName
   }[kind])
   let message
   try {
-    message = deliveryMessage({ text, key: uniqueKey, workId, kind, fromName, toName, workRef })
+    message = deliveryMessage({ text, key: uniqueKey, workId, kind, fromName, toName, workRef, sourceKind, sourceForm, senderSessionId })
     call(message)
   } catch (error) {
     const released = await releaseQuietly(db, ids, { delivered: false })

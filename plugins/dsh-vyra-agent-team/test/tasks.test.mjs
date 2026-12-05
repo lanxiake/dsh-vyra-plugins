@@ -32,6 +32,7 @@ import {
   TRANSITIONS,
   ownedOpenTask,
   pickTask,
+  statusFromTasks,
   transitionError,
   unsatisfiedDependencies,
   visualState,
@@ -948,4 +949,39 @@ test('TRANSITIONS 与规格表逐行一致（数据面；行为面见上面逐�
   for (const [from, allowed] of SPEC_TRANSITIONS) {
     assert.deepEqual([...TRANSITIONS[from]].sort(), [...allowed].sort(), `${from} 的出边与规格不一致`)
   }
+})
+
+// ---------------------------------------------------------------------------
+// 9. statusFromTasks：成员状态按名下任务回算（用户 2026-12-04）
+// ---------------------------------------------------------------------------
+
+test('★ statusFromTasks：名下没有开放的活 → idle；有一条 claimed / in_progress → working', () => {
+  const idleTeam = teamOf([
+    withStatus(task('k_00000001', { assignee: 'a_alice' }), 'completed'),
+    withStatus(task('k_00000002', { assignee: 'a_alice' }), 'failed'),
+  ])
+  assert.equal(statusFromTasks(idleTeam, 'a_alice'), 'idle', '终态任务不占人')
+
+  const claimed = teamOf([withStatus(task('k_00000003', { assignee: 'a_alice' }), 'claimed')])
+  assert.equal(statusFromTasks(claimed, 'a_alice'), 'working')
+
+  const running = teamOf([withStatus(task('k_00000004', { assignee: 'a_alice' }), 'in_progress')])
+  assert.equal(statusFromTasks(running, 'a_alice'), 'working')
+
+  // pending 不算：它还没被派到这个人手上跑（与 `ownedOpenTask` 同口径）。
+  const pending = teamOf([withStatus(task('k_00000005', { assignee: 'a_alice' }), 'pending')])
+  assert.equal(statusFromTasks(pending, 'a_alice'), 'idle')
+})
+
+test('★ statusFromTasks：只看**名下**的活 —— 别人的在跑不关他的事', () => {
+  const team = teamOf([withStatus(task('k_00000006', { assignee: 'a_bob' }), 'in_progress')])
+  assert.equal(statusFromTasks(team, 'a_alice'), 'idle')
+  assert.equal(statusFromTasks(team, 'a_bob'), 'working')
+})
+
+test('statusFromTasks：畸形输入不抛错（坏名册不该把收尾路径打崩）', () => {
+  for (const value of [null, undefined, 42, 'x', [], { tasks: 'nope' }, { tasks: { k: null } }]) {
+    assert.equal(statusFromTasks(value, 'a_alice'), 'idle')
+  }
+  assert.equal(statusFromTasks(teamOf([]), ''), 'idle', '空 id 不指到任何人')
 })

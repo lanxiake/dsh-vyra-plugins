@@ -1236,7 +1236,9 @@ test('环（端到端）：自环也报 inCycle（`dependencies` 指向自己）
   assert.equal(snap.tasks[0].state, 'blocked')
 })
 
-test('环（端到端）：500 条任务的大环 + 长尾，snapshot() 在预算内返回且环全部标出', { timeout: TIMEOUT_MS }, async () => {
+// 全长写 500 个任务文件、再读一遍；`node --test` 会并发跑多个测试文件，磁盘被抢时
+// 5 秒的用例超时会被误报成"环算不完"（预算断言在内层，仍然有效）。
+test('环（端到端）：500 条任务的大环 + 长尾，snapshot() 在预算内返回且环全部标出', { timeout: 60_000 }, async () => {
   // 审查报告里"整文件崩"的那类数据（大环）。这里从**入口**跑一遍，并用挂钟预算断言它
   // 一定返回 —— 超时机制管不到同步循环，只有这条断言管得到。
   const { root } = await makeTeam()
@@ -1509,5 +1511,57 @@ describe('快照下发并发上限 limits', () => {
     assert.equal(limits.default, DEFAULT_MAX_CONCURRENT, 'default 直接来自 store 的常量')
     assert.equal(limits.max, HARD_CAP_CONCURRENT, 'max 直接来自 store 的常量')
     assert.equal(limits.min, 1, '下限 1：0 条任务的 Bot 没有意义')
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 面板「Bot 管理 / 预览」要读的字段必须由服务端给出（真机渲染发现的"永远显示（无）"）
+// ---------------------------------------------------------------------------
+
+describe('★ 快照 bots：面板真正读的字段都在', () => {
+  test('instructions / model / im / teamIds / foregroundSessionId 都要有值', { timeout: TIMEOUT_MS }, async () => {
+    const { root } = await makeTeam()
+    const rt = makeRt({ root, agents: idleAgents() })
+    rt.botsSnapshot = () => ({
+      bots: [{
+        id: 'b_00000001',
+        name: 'Lead',
+        role: '队长',
+        persona: '你是队长。',
+        instructions: '回答简短。',
+        isDefault: true,
+        model: { provider: 'deepseek', model: 'chat' },
+        im: { channel: 'wechat' },
+        teamIds: ['t_00000001'],
+        foregroundSessionId: 'agent-team-x',
+        maxConcurrentTasks: 4,
+      }],
+    })
+    const snap = await snapshot(rt, TEAM)
+    const bot = snap.bots[0]
+    assert.equal(bot.instructions, '回答简短。', '面板预览的「工作说明」读它')
+    assert.equal(bot.model, 'deepseek/chat', '面板预览的「模型」读它')
+    assert.deepEqual(bot.im, { channel: 'wechat' })
+    assert.deepEqual(bot.teamIds, ['t_00000001'])
+    assert.equal(bot.foregroundSessionId, 'agent-team-x')
+  })
+
+  test('★ Bot 名下每条任务都带 sessionId（以前一条都没有，全显示"尚未分配会话"）', { timeout: TIMEOUT_MS }, async () => {
+    const { root } = await makeTeam({
+      setup: (team) => {
+        const added = __addTask(team, { id: 'k_00000021', subject: '在跑的活', assignee: ALICE })
+        assert.equal(added.ok, true)
+        team.tasks.k_00000021.status = 'in_progress'
+        team.tasks.k_00000021.sessionId = 'agent-team-task-1'
+        const queued = __addTask(team, { id: 'k_00000022', subject: '排队的活', assignee: ALICE })
+        assert.equal(queued.ok, true)
+      },
+    })
+    const rt = makeRt({ root, agents: idleAgents() })
+    rt.botsSnapshot = () => ({ bots: [{ id: 'b_00000002', name: 'Alice', isDefault: false }] })
+    const snap = await snapshot(rt, TEAM)
+    const tasks = snap.bots[0].tasks
+    assert.equal(tasks.find((task) => task.id === 'k_00000021')?.sessionId, 'agent-team-task-1', '★ 正在跑的任务要给出会话 id')
+    assert.equal(tasks.find((task) => task.id === 'k_00000022')?.sessionId, null, '还没派的任务是 null，不是缺字段')
   })
 })

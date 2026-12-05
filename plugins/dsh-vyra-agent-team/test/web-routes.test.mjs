@@ -52,7 +52,7 @@ import {
   readTeam,
   writeTeam,
 } from '../lib/state/team.js'
-import { checkRuntime, createRoutes, gate, registerRoutes, OP, OP_NAMES, ROUTE_PATH, SNAPSHOT_OF_REGISTER_PREFIX, SNAPSHOT_PATH, ROUTE_ERROR } from '../lib/web-routes.js'
+import { checkRuntime, createRoutes, ensureSeedTeam, gate, registerRoutes, OP, OP_NAMES, ROUTE_PATH, SNAPSHOT_OF_REGISTER_PREFIX, SNAPSHOT_PATH, ROUTE_ERROR } from '../lib/web-routes.js'
 
 /** 单条用例的超时（毫秒）：够慢的机器也跑得完，但挂起立刻可见。 */
 const TIMEOUT_MS = 5000
@@ -130,13 +130,15 @@ after(async () => {
  * 成员**不带 `sessionId`**（还没物化）：这样群派活与建任务不会被"活体说它正在跑"
  * 挡住 —— 那是调度器的用例要测的事。
  *
- * @param {{ members?: string[], setup?: (team: object) => void }} [options]
+ * @param {{ members?: string[], setup?: (team: object) => void, empty?: boolean }} [options]
  * @returns {Promise<{ root: string, db: object }>}
  */
-async function makeTeam({ members = ['Alice', 'Bob', 'Carol'], setup } = {}) {
+async function makeTeam({ members = ['Alice', 'Bob', 'Carol'], setup, empty = false } = {}) {
   const root = await tempRoot()
   const held = await acquire(root, { jitter: 0 })
   assert.equal(held.readOnly, false, '测试前置条件：本进程应拿到写权')
+  // `empty`：只要一个拿了写权的空数据根（默认团队名的用例要用它跑 ensureSeedTeam）。
+  if (empty === true) return { root, db: await openLedger(root) }
 
   const team = emptyTeam({ id: TEAM, name: '重构前端', leadId: LEAD, workspaceId: 'ws_x', createdAt: 1_733_011_200_000 })
   team.phase = 'running'
@@ -592,6 +594,8 @@ describe('op 表与未知 op', () => {
       'snapshot', 'list-teams', 'create-team', 'claim-team', 'release-team',
       'create-bot', 'save-bot', 'delete-bot',
       'save-agent', 'delete-agent', 'halt', 'resume', 'create-task', 'cancel-task', 'send-user-message',
+      'team-workspace', 'log-tail',
+      'model-catalog', 'save-default-model',
     ])
     assert.equal(Object.isFrozen(OP), true)
     assert.equal(ROUTE_PATH, '/api/agent-team/')
@@ -1889,5 +1893,103 @@ describe('registerRoutes：经 ctx.inject([webServer]) 注册快照与 op 路由
     assert.ok(report.missing.includes('readTeam'))
     assert.ok(report.missing.some((name) => /root/.test(name)), `missing=${JSON.stringify(report.missing)}`)
     assert.equal(checkRuntime(null).ok, false)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 2026-12-04：默认团队改名（插件开发团队 → 智能团队）
+// ---------------------------------------------------------------------------
+
+describe('默认团队名', () => {
+  test('★ 没有任何团队 → 建出来的叫「智能团队」，工作区目录按团队 id 分', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam({ empty: true })
+    const { rt } = makeRt({ root, db })
+    rt.ensureWorkspaceOf = async () => null
+    const made = await ensureSeedTeam(rt)
+    assert.equal(made.created, true, JSON.stringify(made))
+    const team = await readTeam(root, made.teamId)
+    assert.equal(team.name, '智能团队')
+    assert.equal(team.workspaceId, made.teamId, '工作区与团队一一对应')
+  })
+
+  test('★ 已有的旧默认队（只有一支）→ 改名为「智能团队」，成员与任务原样保留', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam({ empty: true })
+    const teamId = 't_0000000b'
+    const team = emptyTeam({ id: teamId, name: '插件开发团队', leadId: 'a_0000000b', workspaceId: teamId, createdAt: 1 })
+    team.phase = 'running'
+    assert.equal(__addAgent(team, { id: 'a_0000000b', name: 'Lead', isLead: true, persona: '你是队长。' }).ok, true)
+    await writeTeam(root, teamId, team)
+    const { rt } = makeRt({ root, db })
+    const result = await ensureSeedTeam(rt)
+    assert.equal(result.reason, 'exists')
+    const after = await readTeam(root, teamId)
+    assert.equal(after.name, '智能团队')
+    assert.deepEqual(Object.keys(after.agents), ['a_0000000b'], '成员不动')
+  })
+
+  test('旧名字的团队不止一支 → 一支都不改（那可能是用户自己建的）', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam({ empty: true })
+    for (const [id, lead] of [['t_0000000b', 'a_0000000b'], ['t_0000000c', 'a_0000000c']]) {
+      const team = emptyTeam({ id, name: '插件开发团队', leadId: lead, workspaceId: id, createdAt: 1 })
+      team.phase = 'running'
+      assert.equal(__addAgent(team, { id: lead, name: 'Lead', isLead: true, persona: '你是队长。' }).ok, true)
+      await writeTeam(root, id, team)
+    }
+    const { rt } = makeRt({ root, db })
+    await ensureSeedTeam(rt)
+    for (const id of ['t_0000000b', 't_0000000c']) {
+      assert.equal((await readTeam(root, id)).name, '插件开发团队')
+    }
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 2026-12-04：取消正在跑的任务 = 真的停下（中止会话 + 结算 work）
+// ---------------------------------------------------------------------------
+
+describe('cancel-task：真的停', () => {
+  test('★ 取消 in_progress 任务 → 中断那条会话，并把 work 结算成 stopped', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam({ setup: (team) => {
+      assert.equal(__addTask(team, { id: 'k_00000002', subject: '正在跑', assignee: ALICE }).ok, true)
+      team.tasks.k_00000002.status = 'in_progress'
+      team.tasks.k_00000002.sessionId = 'session-e2e-run'
+      team.tasks.k_00000002.attemptId = 'att_0002'
+    } })
+    const workId = await db.createWork({ teamId: TEAM, kind: 'delegation', from: LEAD, to: ALICE, priority: 0, payload: { text: '正在跑' } })
+    await mutateTeam(root, TEAM, (team) => { team.tasks.k_00000002.outgoing = { workId } })
+    const cancelled = []
+    const agents = {
+      get: (sessionId) => (sessionId === 'session-e2e-run'
+        ? { agent: { id: sessionId, cancel: (cause) => cancelled.push(cause) } }
+        : undefined),
+    }
+    const { rt } = makeRt({ root, db, agents })
+    rt.get = (name) => (name === 'agents' ? agents : undefined)
+    const envelope = unwrap(await createRoutes(rt).handle('cancel-task', { teamId: TEAM, taskId: 'k_00000002' }, req(undefined)))
+
+    assert.equal(envelope.ok, true, JSON.stringify(envelope))
+    assert.equal(envelope.value.status, 'cancelled')
+    assert.equal(envelope.value.stoppedSession, true, '要中断那条会话，而不只是改状态')
+    assert.deepEqual(cancelled, [{ kind: 'user' }])
+    assert.equal(envelope.value.settledWork, true, 'work 要结算，否则名额永远占着')
+    assert.equal((await db.getWork(workId))?.status, 'stopped')
+
+    const team = await readTeam(root, TEAM)
+    assert.equal(team.tasks.k_00000002.status, 'cancelled')
+    assert.equal(team.tasks.k_00000002.attemptId, null, '令牌作废：迟到的 team_update 不许改回终态')
+    assert.equal(team.tasks.k_00000002.failure, null)
+  })
+
+  test('★ 会话已经不在 / 没有 work → 取消照样成功（只是没有可停的东西）', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam({ setup: (team) => {
+      assert.equal(__addTask(team, { id: 'k_00000003', subject: '排队中', assignee: ALICE }).ok, true)
+    } })
+    const { rt } = makeRt({ root, db })
+    rt.get = () => undefined
+    const envelope = unwrap(await createRoutes(rt).handle('cancel-task', { teamId: TEAM, taskId: 'k_00000003' }, req(undefined)))
+    assert.equal(envelope.ok, true, JSON.stringify(envelope))
+    assert.equal(envelope.value.status, 'cancelled')
+    assert.equal(envelope.value.stoppedSession, false)
+    assert.equal(envelope.value.settledWork, false)
   })
 })

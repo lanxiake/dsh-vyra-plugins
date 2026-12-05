@@ -199,10 +199,10 @@ function alreadyRegisteredDetail(name) {
  * @param {string} name
  * @returns {boolean}
  */
-function viewServes(tools, name) {
+function viewServes(tools, name, scope) {
   if (typeof tools.schemas !== 'function') return false
   try {
-    return schemaNames(tools.schemas()).includes(name)
+    return schemaNames(tools.schemas(scope)).includes(name)
   } catch {
     return false
   }
@@ -220,7 +220,7 @@ function viewServes(tools, name) {
  *   `served` is the set `schemas()` reported at read time, or `null` when the scope
  *   cannot enumerate — the same answer the later `alreadyServes` check would give.
  */
-function readCtx(agentCtx) {
+function readCtx(agentCtx, scope) {
   let tools
   try {
     tools = agentCtx?.tools
@@ -233,7 +233,13 @@ function readCtx(agentCtx) {
   let served = null
   if (typeof tools.schemas === 'function') {
     try {
-      served = new Set(schemaNames(tools.schemas()))
+      // ★ `schemas(scope)`：**必须带上这个 Agent 的 scope**。
+      //
+      //   不带 scope 读到的是"部署级全局视图"。真机上 `read` / `write` / `edit` / `glob`
+      //   / `grep` / `web_*` / `skill` / `todo_write` 是挂在 **agent preset 作用域**里的，
+      //   全局视图里没有它们 —— 于是 `preexisting` 是空的、`resolveTool` 也答undefined，
+      //   九个工具全被判 `no-definition`（用户 2026-12-04 的日志）。
+      served = new Set(schemaNames(tools.schemas(scope)))
     } catch {
       served = null
     }
@@ -380,7 +386,7 @@ function isKnownOwnScope(ledger, ownNames, name) {
  */
 export function applyCapabilities(agentCtx, capabilityIds, options = {}) {
   const catalog = resolveCatalog(capabilityIds)
-  const { tools, served } = readCtx(agentCtx)
+  const { tools, served } = readCtx(agentCtx, options?.scope)
   const resolveTool = definitionLookup(options ?? {})
   const platform = options?.platform ?? process.platform
   const ledger = ledgerFor(agentCtx, tools)
@@ -403,7 +409,7 @@ export function applyCapabilities(agentCtx, capabilityIds, options = {}) {
       // global). The host would refuse a duplicate and the tool IS available either way,
       // so ask before registering: the result says "already registered" instead of
       // turning a working tool into a failure.
-      const alreadyServed = placedAny ? viewServes(tools, name) : preexisting.has(name)
+      const alreadyServed = placedAny ? viewServes(tools, name, options?.scope) : preexisting.has(name)
       if (alreadyServed) {
         ledger.applied.add(name)
         // NOT own-scope: a visible name may be an inherited global (see `OWN_SCOPE`).
@@ -412,7 +418,9 @@ export function applyCapabilities(agentCtx, capabilityIds, options = {}) {
       }
       let definition
       try {
-        definition = resolveTool(name)
+        // 第二个实参是作用域键：真实提供方（宿主的 `tools.get(name, scope)`）必须靠它
+        // 才能看见挂在该 Agent 作用域里的工具（fs / web / skill / todo）。
+        definition = resolveTool(name, options?.scope)
       } catch (error) {
         result.failed.push({ name, reason: FAIL_REASON.RESOLVE_FAILED, detail: messageOf(error) })
         continue
@@ -540,7 +548,7 @@ export function restrictUnknownTools(agentCtx, denyNames, options = {}) {
   const readView = typeof tools?.schemas === 'function'
     ? () => {
         try {
-          return new Set(schemaNames(tools.schemas()))
+          return new Set(schemaNames(tools.schemas(options?.scope)))
         } catch {
           return null
         }

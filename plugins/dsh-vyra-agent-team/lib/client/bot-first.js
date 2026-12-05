@@ -64,6 +64,15 @@ export const FACE_KINDS = Object.freeze(['initial', 'image', 'frames'])
 export const SUMMARY_MAX = 2
 
 /**
+ * 同一条任务的两次 `dispatch` 事件在这个时间窗内算**同一件事**（见 {@link chatMessages}）。
+ *
+ * `group.js` 与 `scheduler.js` 会为同一次派活各写一条：前者在排队时、后者在投递成功时。
+ * 两条都在账本里（一条证明任务建出来了，一条证明信投出去了），界面上却只能画一行。
+ * 一次投递在秒级完成，30 秒足够宽；真正的重派（`attempt` 变了）会晚得多，不该被吞。
+ */
+export const DISPATCH_DEDUPE_MS = 30_000
+
+/**
  * 本模块用到的**全部**文案键。与 `panel.js` 的 `LOCALE_KEYS` 同一个用途：用例逐条核对 zh/en
  * 都有值。加一个 `t()` 却忘了加进这里，那条用例就抓不到 —— 所以这份表也是"文案面"的清单。
  * @type {ReadonlyArray<string>}
@@ -85,7 +94,10 @@ export const BOT_FIRST_LOCALE_KEYS = Object.freeze([
   'bots.views.title', 'bots.foot.default', 'bots.foot.rule', 'bots.foot.none',
   'bots.chat.empty', 'bots.chat.placeholder',
   'bots.tasks.title', 'bots.tasks.empty', 'bots.task.session', 'bots.task.noSession', 'bots.task.blockedBy',
-  'bots.home.note',
+  'bots.task.failedReason', 'bots.task.failedReasonCode',
+  'bots.activity.working', 'bots.activity.queued', 'bots.activity.elapsed', 'bots.activity.waiting',
+  'bots.activity.failed',
+  'bots.home.note', 'bots.model.follow',
   'bots.limit.title', 'bots.limit.hint', 'bots.limit.bad', 'bots.limit.empty',
   'bots.mention.hint',
   // 任务徽标的词与 `panel.js` 共用（同一个视觉词表，不另起一套）。
@@ -388,8 +400,11 @@ export function botNavRow(bot, options = {}) {
 /**
  * 视图入口。**「任务」已合并进「概览」**（2026-12-03 用户要求）：
  * 两页内容大部分重复，概览现在一屏列出所有 Bot 的卡片、每张卡里带自己的任务。
+ *
+ * 「Bot 管理」是 2026-12-03 新增：创建 / 编辑 / 预览 / 删除是另一类动作，
+ * 混在概览的任务看板里会让"看状态"与"改配置"互相挡路。
  */
-export const VIEW_IDS = Object.freeze(['home', 'chat', 'settings'])
+export const VIEW_IDS = Object.freeze(['home', 'bots', 'chat', 'settings', 'diag'])
 
 /**
  * 视图入口（侧栏下半段）。
@@ -461,8 +476,8 @@ const TASK_LABEL = Object.freeze({
   cancelled: 'cancelled',
 })
 
-/** 状态 → 徽标色调（`at-badge--*` 的取值）。 */
-const TASK_TONE = Object.freeze({
+/** 状态 → 徽标色调（`at-badge--*` 的取值）。导出给 `overview.js` 的收起态汇总用。 */
+export const TASK_TONE = Object.freeze({
   running: 'working',
   /* 与 TASK_LABEL 同序，insert-cancelable-states */  claimed: 'claimed',
   open: 'pending',
@@ -547,7 +562,133 @@ export function botTaskRow(task, options = {}) {
 
     cancellable,
     blockedByText: dependencies.length > 0 ? t('bots.task.blockedBy', { ids: dependencies.join('、') }) : '',
+    /**
+     * 失败原因（用户 2026-12-04：进行中的任务失败了要**报错**）。
+     *
+     * 任务因模型报错被自动收尾时，`failure.message` 是宿主的原话（例如
+     * `agent "…" has no provider/model`）。面板把它显示出来，用户才知道"为什么它没回话"，
+     * 而不是只看到一个红标签。其它路径写的 `failure` 没有 `message` 时退回原因码。
+     */
+    failureText: failureTextOf(entry, t),
   }
+}
+
+/**
+ * 一条日志行的时间：本地 `HH:MM:SS.mmm`（用户 2026-12-04：诊断页要能确认"问题出在什么时候"）。
+ *
+ * 只给时分秒 + 毫秒：诊断页按时间倒序看最近几百行，日期通常同一天；真跨天时日志文件里
+ * 仍有完整 ISO 时间。给不出时间就返回 `—`，不显示 `NaN`。
+ *
+ * @param {unknown} ts
+ * @returns {string}
+ */
+export function formatLogTime(ts) {
+  const value = typeof ts === 'number' && Number.isFinite(ts) ? ts : null
+  if (value === null) return '—'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return '—'
+  const pad = (n, width = 2) => String(n).padStart(width, '0')
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}.${pad(date.getMilliseconds(), 3)}`
+}
+
+/** 「还在处理」的任务状态：这些状态下的 `chat` 任务就是"用户的话还没被答完"。 */
+const ACTIVITY_STATES = new Set(['pending', 'claimed', 'in_progress'])
+
+/**
+ * 这一个 Bot 的"正在处理"状态（用户 2026-12-04：像 DSH 的子 Agent 对话一样，在消息里
+ * 展示 Agent 处理状态）。
+ *
+ * @param {unknown} bot - 快照里的一个 Bot。
+ * @param {object} input
+ * @param {number} [input.now] - 当前时间（用于"已处理 N 秒"；调用方给，便于测试）。
+ * @param {string} [input.locale]
+ * @param {object} [input.tables]
+ * @returns {object | null} 没有正在处理的活就是 `null`（渲染层不画空状态条）。
+ */
+export function botActivity(bot, input = {}) {
+  if (!isObject(bot)) return null
+  const t = makeT(input.locale, input.tables)
+  const now = typeof input.now === 'number' && Number.isFinite(input.now) ? input.now : Date.now()
+  // ★ 快照把「日常对话」与「任务」分开了（2026-12-04）：对话在 `bot.conversations`。
+  //   老快照没有这个字段时退回 `bot.tasks` 里筛 `kind: 'chat'`（向后兼容）。
+  const pool = Array.isArray(bot.conversations)
+    ? listOf(bot.conversations).filter(isObject)
+    : listOf(bot.tasks).filter(isObject).filter((task) => strOf(task.kind) === 'chat')
+  const chats = pool
+  if (chats.length === 0) return null
+  // 最近的一条主对话决定"现在是什么状态"：用户看的是"我最后那句话怎么样了"。
+  const latest = chats.reduce((best, task) => {
+    const at = intOf(task.createdAt)
+    const bestAt = intOf(best.createdAt)
+    if (at === null) return best
+    if (bestAt === null) return task
+    return at >= bestAt ? task : best
+  }, chats[0])
+  const status = strOf(latest.status)
+  const startedAt = intOf(latest.createdAt)
+  const elapsed = startedAt === null ? null : Math.max(0, Math.round((now - startedAt) / 1000))
+  const faceEl = face(bot, 'xs', undefined, input.h)
+
+  // ★ 失败也要说出来（用户 2026-12-04：对话里已经报错了，还显示"正在处理"）。
+  //   最近那条主对话是 `failed` → 状态条换成红色的一句原因，而不是继续转圈。
+  if (status === 'failed') {
+    // `cancelled` 不是失败：用户自己停的，不该标红。
+    const reason = failureTextOf(latest, t)
+    return {
+      id: strOf(bot.id),
+      name: strOf(bot.name),
+      state: 'error',
+      running: false,
+      count: chats.filter((task) => ACTIVITY_STATES.has(strOf(task.status))).length,
+      startedAt,
+      elapsed,
+      text: t('bots.activity.failed', { name: strOf(bot.name) }),
+      detail: reason,
+      face: faceEl,
+    }
+  }
+
+  const open = chats.filter((task) => ACTIVITY_STATES.has(strOf(task.status)))
+  if (open.length === 0) return null
+  // 最早的那条开放任务决定"从什么时候开始等"。
+  const since = open.reduce((earliest, task) => {
+    const at = intOf(task.createdAt)
+    if (at === null) return earliest
+    return earliest === null || at < earliest ? at : earliest
+  }, null)
+  const waited = since === null ? null : Math.max(0, Math.round((now - since) / 1000))
+  const running = open.some((task) => strOf(task.status) === 'in_progress' || strOf(task.status) === 'claimed')
+  return {
+    id: strOf(bot.id),
+    name: strOf(bot.name),
+    state: running ? 'running' : 'queued',
+    running,
+    count: open.length,
+    startedAt: since,
+    elapsed: waited,
+    text: running
+      ? t('bots.activity.working', { name: strOf(bot.name) })
+      : t('bots.activity.queued', { name: strOf(bot.name) }),
+    detail: waited === null
+      ? ''
+      : (running ? t('bots.activity.elapsed', { s: waited }) : t('bots.activity.waiting', { s: waited })),
+    face: faceEl,
+  }
+}
+
+/**
+ * 一条任务的失败说明（没有失败就是空串）。
+ * @param {object} task
+ * @param {(key: string, params?: object) => string} t
+ * @returns {string}
+ */
+function failureTextOf(task, t) {
+  const failure = isObject(task?.failure) ? task.failure : null
+  if (failure === null) return ''
+  const message = strOf(failure.message).trim()
+  if (message !== '') return message
+  const code = strOf(failure.code).trim()
+  return code === '' ? t('bots.task.failedReason') : t('bots.task.failedReasonCode', { code })
 }
 
 /**
@@ -583,8 +724,9 @@ export function botHeader(bot, options = {}) {
     meterClass: `at-meter${readout.full ? ' at-meter--full' : ''}`,
     imText: isObject(entry.im) ? t('bots.imBound', { channel: strOf(entry.im.channel) || '—' }) : t('bots.imNone'),
     // 顶栏「模型 · 并发上限 N」的模型段：服务端已经拼好 `provider/model`，
-    // 客户端不再拼一次（两处拼法迟早不一致）。
+    // 客户端不再拼一次（两处拼法迟早不一致）。空串 = 跟随宿主，显示成人话。
     model: strOf(entry.model),
+    modelText: strOf(entry.model) === '' ? t('bots.model.follow') : strOf(entry.model),
   }
 }
 
@@ -890,6 +1032,10 @@ export function botEditorDraft(bot, limits, options = {}) {
     name: entry === null ? '' : strOf(entry.name),
     role: entry === null ? '' : strOf(entry.role),
     persona: entry === null ? '' : strOf(entry.persona),
+    instructions: entry === null ? '' : strOf(entry.instructions),
+    // 空串 = 跟随宿主（Bot 记录里 `model: null`）。服务端快照已经把 `{provider, model}`
+    // 拼成 `provider/model`，这里不再拆。
+    model: entry === null ? '' : strOf(entry.model),
     limitInput: String(configured !== null && configured >= 1 ? configured : bounds.default),
     faceKind: entry !== null && isObject(entry.face) && FACE_KINDS.includes(entry.face.kind) ? entry.face.kind : 'initial',
   }
@@ -937,6 +1083,10 @@ export function botEditorBody(draft, limits, extra = {}) {
     name: strOf(draft?.name).trim(),
     role: strOf(draft?.role).trim(),
     persona: strOf(draft?.persona),
+    instructions: strOf(draft?.instructions),
+    // `''` → `null`：空串在记录里就是 null，服务端按「跟随宿主」处理。
+    // 显式发这个字段，用户才能把"单独指定过模型"的 Bot 改回跟随。
+    model: strOf(draft?.model).trim() === '' ? null : strOf(draft?.model).trim(),
     maxConcurrentTasks: Number.isInteger(field.parsed) ? field.parsed : (isObject(limits) ? limits.default : FALLBACK_LIMITS.default),
   }
   if (draft?.isNew !== true && strOf(extra.botId) !== '') body.botId = extra.botId
@@ -989,9 +1139,28 @@ export function faceOptions(options = {}) {
  */
 export function chatMessages(events, options = {}) {
   const bots = listOf(options.bots).filter(isObject)
+  /**
+   * 账本里的 id → 界面上的 Bot。
+   *
+   * ⚠️ 两套命名同时存在：名册成员是 `a_xxx`，Bot 文件是 `b_xxx`。群聊事件写的是
+   * **名册 id**（`group.js` 的 `by` / `dispatch.to`），而快照 `bots` 给的是 **Bot id**。
+   * 以前只按原字符串比，于是"Lead 说的每一句话"在私聊窗口里都找不到主人 —— 私聊永远空白。
+   */
+  const botOf = (id) => {
+    if (strOf(id) === '') return undefined
+    const direct = bots.find((item) => item?.id === id || item?.botId === id)
+    if (direct !== undefined) return direct
+    const alias = strOf(id).startsWith('a_') ? `b_${strOf(id).slice(2)}` : `a_${strOf(id)}`
+    return bots.find((item) => item?.id === alias || item?.botId === alias)
+  }
+  /** 任意一侧的 id → 界面统一使用的 Bot id（认不出就原样返回）。 */
+  const ownerId = (id) => {
+    const bot = botOf(id)
+    return bot !== undefined ? strOf(bot.id) : strOf(id)
+  }
   const nameOf = (id) => {
-    const bot = bots.find((item) => item?.id === id || item?.botId === id)
-    return bot !== undefined && strOf(bot.name) !== '' ? bot.name : (strOf(id) === '' ? '?' : id)
+    const bot = botOf(id)
+    return bot !== undefined && strOf(bot.name) !== '' ? bot.name : (strOf(id) === '' ? '?' : strOf(id))
   }
   // 用户本人发的话：`by` 为 `user`（服务端账本的约定）。
   // 微信群的心智模型就是「自己说的在右边」，所以这里必须能分辨。
@@ -1010,7 +1179,26 @@ export function chatMessages(events, options = {}) {
     if (!isObject(event)) continue
     const kind = strOf(event.kind)
     const at = intOf(event.at) ?? intOf(event.ts)
-    if (kind === 'group') {
+    // ★ 用户自己说的话（账本 `kind: 'user'`，`by: 'user'`）必须出现在群里。
+    //
+    //   以前只认 `group` / `dispatch`，于是用户发出的每一句都不见了 —— 他打了一句"你好"，
+    //   界面上只有一条"X → Y"的系统行，看起来像消息被吞了。这是"发了没反应"最直接的成因之一。
+    if (kind === 'user') {
+      const text = strOf(event.text)
+      if (text.trim() === '') continue
+      const toId = mentionedIds(text)[0] ?? null
+      out.push({
+        id: `u-${at ?? out.length}`,
+        kind: 'say',
+        who: 'user',
+        own: true,
+        whoId: null,
+        toId,
+        text,
+        at,
+        face: null,
+      })
+    } else if (kind === 'group') {
       const text = strOf(event.text)
       // 只有空白的正文也算空：气泡里显示一行空格等于一条看不见的消息。
       if (text.trim() === '') continue
@@ -1021,28 +1209,78 @@ export function chatMessages(events, options = {}) {
         // 自己说的 → 右侧气泡；别人说的 → 左边带头像。
         own: SELF_IDS.has(strOf(event.by)),
         // ★ 归属：谁说的 + 这条给了谁。私聊窗口只看这两项。
-        whoId: SELF_IDS.has(strOf(event.by)) ? null : strOf(event.by),
+        whoId: SELF_IDS.has(strOf(event.by)) ? null : ownerId(event.by),
         toId: SELF_IDS.has(strOf(event.by)) ? mentionedIds(text)[0] ?? null : null,
         text,
         at,
         face: SELF_IDS.has(strOf(event.by))
           ? null
-          : face({ id: strOf(event.by), name: nameOf(event.by) }, 'xs', undefined, options.h),
+          : face({ id: ownerId(event.by), name: nameOf(event.by) }, 'xs', undefined, options.h),
       })
     } else if (kind === 'dispatch') {
-      out.push({
-        id: `d-${strOf(event.task)}-${at ?? out.length}`,
+      /**
+       * ★ 日常对话不画「已交给 X」系统行（用户 2026-12-04）。
+       *
+       * 用户那句话本身已经是一个气泡；紧跟着一行"已交给 Lead"只是把一个**内部状态**
+       * （"这条 work 建出来了/投进去了"）画进了聊天。用户的日常对话用的是同一个会话，
+       * 和 DSH 里直接说话一样 —— 不该每句话后面都跟一条系统日志。
+       *
+       * **只对主对话成立**：`kind: 'chat'` 是用户在群里直说的那一句。Lead 把活派给成员
+       * （`kind: 'task'`）时仍要留一行 —— 那是用户唯一能看见"这件事交给了谁"的地方。
+       *
+       * 判断依据：主对话的 `dispatch` 永远 `from: 'user'`（`group.js` 写），或 `from`
+       * 为空（`scheduler.js` 在投递成功时补的那一条，`ticket.fromAgentId === null`）。
+       * Agent 之间的派活两个字段都不为空。
+       */
+      const fromAgent = strOf(event.from)
+      if (SELF_IDS.has(fromAgent) || fromAgent === '') continue
+      const taskKey = strOf(event.task)
+      const at0 = at ?? out.length
+      const previous = taskKey === ''
+        ? undefined
+        : findLastDispatch(out, taskKey, at0)
+      const line = {
+        id: `d-${taskKey}-${at0}`,
         kind: 'system',
         who: '',
         // ★ 归属：这条派活的目标是谁。私聊窗口只显示发给自己的那些。
-        toId: strOf(event.to) === '' ? null : strOf(event.to),
+        toId: strOf(event.to) === '' ? null : ownerId(event.to),
         text: strOf(event.text) !== '' ? strOf(event.text) : `${nameOf(event.from)} → ${nameOf(event.to)}`,
+        // ★ 任务目标也带上归一化后的 id：`messageVisibleIn` 的 system 分支会看它。
+        taskTo: strOf(event.to) === '' ? null : ownerId(event.to),
+        taskId: taskKey === '' ? null : taskKey,
         at,
         face: null,
-      })
+      }
+      if (previous !== undefined) {
+        // 后到的这一条是同一件事的"更新"：就地替换，不追加。
+        out[out.indexOf(previous)] = line
+        continue
+      }
+      out.push(line)
     }
   }
   return out
+}
+
+/**
+ * 往回找同一件事的上一条系统行，**只认时间窗内的**（见 {@link chatMessages} 的 dispatch 分支）。
+ *
+ * 手写倒序循环而不是 `Array#findLast`：客户端 bundle 要在宿主的 Electron 里跑，而那个
+ * 环境不保证有 ES2023 的 `findLast`（`lib/` 里任何一处用了它，宿主旧一点就整块渲染失败）。
+ *
+ * @param {object[]} rows
+ * @param {string} taskKey
+ * @param {number} at
+ * @returns {object | undefined}
+ */
+function findLastDispatch(rows, taskKey, at) {
+  for (let index = rows.length - 1; index >= 0; index -= 1) {
+    const row = rows[index]
+    if (row.kind !== 'system' || row.taskId !== taskKey) continue
+    return at - (row.at ?? 0) <= DISPATCH_DEDUPE_MS ? row : undefined
+  }
+  return undefined
 }
 
 /**

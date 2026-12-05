@@ -63,11 +63,13 @@
 
 import { createTeamClient } from './data.js'
 import { botCard } from './bot-card.js'
-import { overviewCards } from './overview.js'
+import { managerCards, previewModel, renderBotManager, renderBotPreview } from './bot-manager.js'
+import { groupCards, overviewCards } from './overview.js'
 import { IconChat, IconPhone, IconPlus, IconTeam } from './icons.js'
 import { renderPanel } from './panel.js'
 import { LOCALE_KEYS, badgeClass } from './panel.js'
 import {
+  botActivity,
   botHeader,
   botProgressSummary,
   concurrentLimitField,
@@ -78,6 +80,7 @@ import {
   face,
   faceOptions,
   faceStateOf,
+  formatLogTime,
   mentionPopup,
   chatKeyAction,
   chatSidebar,
@@ -91,6 +94,7 @@ import {
   viewEntries,
 } from './bot-first.js'
 import { LOCALES, NS, dictionaryOf, normalizeLocale, translator } from './locales.js'
+import { botModelChoices, defaultDraftOf, renderModelSettings } from './model-settings.js'
 import { installStyles } from './styles.js'
 import { CAPABILITY_IDS } from '../members/capabilities.js'
 
@@ -333,7 +337,7 @@ export function renderForm(h, form, t, onChange, onSubmit, onCancel) {
     const isBad = bad === name
     return h('label', { key: `f-${name}`, className: `at-field${isBad ? ' at-field--bad' : ''}` },
       h('span', { className: 'at-field-label' }, label),
-      h('input', {
+      h('input', { key: 'input',
         type: 'text',
         value: values[name] ?? '',
         'data-testid': `at-form-${name}`,
@@ -657,7 +661,17 @@ export function apply(ctx, options) {
    *
    * @type {{ botId: string | null, view: string }}
    */
-  let uiState = { botId: null, view: 'home', editor: null, chatBotId: null }
+  let uiState = {
+    botId: null,
+    view: 'home',
+    /** `null` | `'new'` | `'edit'`。 */
+    editor: null,
+    /** 正在编辑 / 预览的 Bot（`editor === 'edit'` 与预览抽屉用它）。 */
+    editorBotId: null,
+    /** 预览抽屉的 Bot id；`null` = 关。 */
+    previewBotId: null,
+    chatBotId: null,
+  }
   const uiListeners = new Set()
   const uiSnapshot = () => ({ ...uiState })
   const uiSubscribe = (listener) => {
@@ -666,7 +680,11 @@ export function apply(ctx, options) {
   }
   const uiSelect = (patch) => {
     const next = { ...uiState, ...patch }
-    if (next.botId === uiState.botId && next.view === uiState.view && next.chatBotId === uiState.chatBotId) return
+    // ★ 判"变没变"必须覆盖**全部**字段。以前只比 `botId/view/chatBotId`，于是
+    //   `uiSelect({ editor: 'new' })` 在视图不变时被当成 no-op —— 点「+ 新建 Bot」
+    //   一点反应都没有（真机症状：按钮像坏了）。抽屉与预览也是靠这两个字段开的。
+    const changed = Object.keys(next).some((key) => next[key] !== uiState[key])
+    if (!changed) return
     uiState = next
     for (const listener of [...uiListeners]) {
       try {
@@ -1091,7 +1109,7 @@ export function apply(ctx, options) {
       ])),
       // 页脚：说清"不 @ 任何人时谁回话"—— 这是默认 Bot 这个概念的**唯一**解释处。
       h('div', { key: 'foot', className: 'at-sidefoot' }, [
-        h('div', {}, t('bots.foot.default', {
+        h('div', { key: 'dflt' }, t('bots.foot.default', {
           name: (inputs.bots.find((bot) => bot?.isDefault === true) ?? inputs.bots[0])?.name ?? t('bots.foot.none'),
         })),
         h('div', {}, t('bots.foot.rule')),
@@ -1109,11 +1127,49 @@ export function apply(ctx, options) {
     // 选中哪个 Bot / 看哪个视图：与侧栏**共享**（同一个 `uiState`），否则点侧栏的视图入口，
     // 主面板不知道 —— 原型里这两块是同一棵树，这里用外部 store 补上。
     const [ui, setUi] = options.useState(() => uiSnapshot())
+    /**
+     * "现在"。与 `TeamPanel` 同一条理由：**必须是 state**。快照没变时面板不会重渲染，
+     * 聊天里「正在处理 N 秒」就会停在最后一次渲染的秒数上；每秒推进一次才如实。
+     *
+     * ⚠️ 这是 `BotPanel` **自己的** state。`TeamPanel` 里也有一个同名变量，但它在另一个
+     * 函数作用域里，这里读不到 —— 曾直接引用它，真机上就是
+     * `ReferenceError: now is not defined`，整块面板崩进错误边界。
+     */
+    const [now, setNow] = options.useState(() => Date.now())
     // 并发上限的草稿留在本地：用户敲到一半的快照到达不该冲掉它。
     const [limitDraft, setLimitDraft] = options.useState(() => null)
     // 设置抽屉的草稿与提交中标记（`ui.editor` 只管开不开，内容在本地 —— 敲字不该惊动侧栏）
     const [editorDraft, setEditorDraft] = options.useState(() => null)
     const [editorBusy, setEditorBusy] = options.useState(() => false)
+    // 模型目录、默认模型草稿与保存状态（「跟随宿主」的页面）。目录**按需拉取**：
+    // 只有打开编辑器或设置页才读一次，正常看概览/群聊不多付一次请求。
+    const [modelCatalog, setModelCatalog] = options.useState(() => null)
+    const [modelLoading, setModelLoading] = options.useState(() => false)
+    const [modelBusy, setModelBusy] = options.useState(() => false)
+    const [modelNote, setModelNote] = options.useState(() => '')
+    const [modelDraft, setModelDraft] = options.useState(() => null)
+    const loadModelCatalog = () => {
+      if (modelLoading === true) return
+      setModelLoading(true)
+      void (async () => {
+        const result = await data.client.call('model-catalog', {})
+        setModelLoading(false)
+        if (result.ok !== true) {
+          data.reportError?.(result.error ?? { message: t('error.network') })
+          return
+        }
+        setModelCatalog(result.value ?? {})
+        setModelDraft((current) => current ?? defaultDraftOf(result.value))
+      })()
+    }
+    options.useEffect(() => {
+      if ((ui.view === 'settings' || ui.editor !== null) && modelCatalog === null && modelLoading !== true) loadModelCatalog()
+    }, [ui.view, ui.editor, modelCatalog, modelLoading])
+    // 删除是**两段式**（第一次点变成「确认删除？」，4 秒内再点才真删），与 agent-manager 一致：
+    // 一次误点不该把整个 Bot 连同它的历史带走。
+    const [pendingDelete, setPendingDelete] = options.useState(() => null)
+    // 概览里每张卡是否展开任务列表（用户 2026-12-03：默认收起）。展开一张不影响其他卡。
+    const [cardExpanded, setCardExpanded] = options.useState(() => ({}))
     // 概览里每张卡的当前页码（botId → page）。翻一张卡不影响其他卡。
     const [cardPage, setCardPage] = options.useState(() => ({}))
     // 清空聊天历史的进行中状态（防连点）。
@@ -1148,10 +1204,18 @@ export function apply(ctx, options) {
         if (alive.current === true) setUi(next)
       })
       void data.start()
+      // 秒针：聊天里的「正在处理 N 秒」要靠它增长（快照没变时面板不会重渲染）。
+      const tick = options.setIntervalMs ?? 1000
+      const timer = typeof options.setTimer === 'function'
+        ? options.setTimer(() => {
+          if (alive.current === true) setNow(Date.now())
+        }, tick)
+        : null
       return () => {
         alive.current = false
         unsubscribe()
         unsubscribeUi()
+        if (timer !== null && typeof options.clearTimer === 'function') options.clearTimer(timer)
         void data.stop()
       }
     }, [])
@@ -1165,6 +1229,14 @@ export function apply(ctx, options) {
 
     const t = options.useMemo(() => translator(normalizeLocale(language), LOCALES), [language])
     const inputs = options.useMemo(() => botInputsOf(snapshot.snap, ui), [snapshot.snap, ui])
+    /**
+     * 只读窗口：**所有写按钮都要藏起来**。
+     *
+     * 判据是 `list-teams` 给的 `writable`（与写请求的 409 用同一个服务端判据）。以前主面板
+     * 完全没读它 —— 只读窗口里「新建 / 编辑 / 删除 / 停止」全都照常显示，点了才回 409，
+     * 用户看到的是"点了没反应"。
+     */
+    const readOnly = snapshot.writable === false
     // 选中的 Bot：点了用点的那一个，没点过用第一个（侧栏第一行与主面板一致）。
     const selected = options.useMemo(
       () => inputs.bots.find((bot) => bot?.id === inputs.botId) ?? inputs.bots[0] ?? null,
@@ -1193,8 +1265,14 @@ export function apply(ctx, options) {
     const header = options.useMemo(() => (selected === null ? null : botHeader(selected, { locale: language, h })), [selected, language])
     // 概览的卡片：每个 Bot 一张，卡里带自己的任务（已分页）。
     const cardPages = options.useMemo(
-      () => overviewCards(inputs.bots, { pageOf: cardPage, locale: language, h }),
-      [inputs.bots, cardPage, language],
+      // `now` 传进去：卡片上的「正在处理 N 秒」与聊天里那条用同一个时刻（同一秒不会两个数）。
+      () => overviewCards(inputs.bots, { pageOf: cardPage, expandedOf: cardExpanded, locale: language, h, now }),
+      [inputs.bots, cardPage, cardExpanded, language, now],
+    )
+    // 按「队长 / 队员」分组（用户 2026-12-03）。
+    const cardGroups = options.useMemo(
+      () => groupCards(cardPages, { locale: language }),
+      [cardPages, language],
     )
     // 右侧对话当前对应的对象：群聊（null）或某个成员。
   // 「群聊页」默认是群聊；在群聊页里点了某个成员就成了和他的单聊。
@@ -1299,6 +1377,148 @@ export function apply(ctx, options) {
   }
 
     /**
+     * 一个写 op 的公共出口：`call` →（成功）`bump` 立刻重读一次。
+     *
+     * ★ 为什么必须有：概览卡的「停止」按钮曾经引用 `run`，但那个 `run` 是 **TeamPanel**
+     * （经典视图）里的局部函数 —— 这个组件里根本不存在，真机上是
+     * `Uncaught ReferenceError: run is not defined`，点了停止什么也不发生。
+     * 与 `now` 是同一个错误：跨组件的局部变量不能"借"。
+     */
+    const run = (op, body) => {
+      const teamId = snapshot.teamId
+      if (typeof teamId !== 'string' || teamId === '') return
+      void (async () => {
+        const result = await data.client.call(op, { teamId, ...body })
+        if (result.ok !== true) {
+          data.reportError?.(result.error ?? { message: t('error.network') })
+          return
+        }
+        await data.client.bump(teamId)
+      })()
+    }
+
+    /**
+     * 打开编辑器 / 预览 / 删除。三者都按 **botId**，不依赖"当前选中的那个"——
+     * Bot 管理页里每张卡都能被独立操作。
+     */
+    const openEditor = (botId) => {
+      setEditorDraft(null)
+      uiSelect({ editor: 'edit', editorBotId: typeof botId === 'string' && botId !== '' ? botId : null })
+    }
+    const openPreview = (botId) => {
+      if (typeof botId === 'string' && botId !== '') uiSelect({ previewBotId: botId })
+    }
+    const removeBot = (botId) => {
+      if (typeof botId !== 'string' || botId === '') return
+      if (pendingDelete !== botId) {
+        setPendingDelete(botId)
+        options.setTimer?.(() => setPendingDelete((current) => (current === botId ? null : current)), 4_000)
+        return
+      }
+      setPendingDelete(null)
+      void (async () => {
+        const teamId = snapshot.teamId
+        const result = await data.client.call('delete-bot', typeof teamId === 'string' && teamId !== '' ? { teamId, botId } : { botId })
+        if (result.ok !== true) {
+          data.reportError?.(result.error ?? { message: t('error.network') })
+          return
+        }
+        if (ui.previewBotId === botId) uiSelect({ previewBotId: null })
+        if (ui.botId === botId || ui.chatBotId === botId) uiSelect({ botId: null, chatBotId: null })
+        if (typeof teamId === 'string' && teamId !== '') await data.client.bump(teamId)
+      })()
+    }
+
+    const managerVnode = ui.view === 'bots'
+      ? renderBotManager(h, managerCards(inputs.bots, { locale: language, h }), {
+        t,
+        pendingDelete,
+        onCreate: () => {
+          setEditorDraft(null)
+          uiSelect({ editor: 'new', editorBotId: null })
+        },
+        onEdit: openEditor,
+        onPreview: openPreview,
+        onChat: (botId) => uiSelect({ view: 'chat', chatBotId: botId, botId }),
+        onDelete: removeBot,
+      })
+      : null
+
+    const previewVnode = (() => {
+      const id = ui.previewBotId
+      if (typeof id !== 'string' || id === '') return null
+      const model = previewModel(inputs.bots.find((bot) => bot?.id === id), { locale: language, h })
+      if (model === null) return null
+      return renderBotPreview(h, model, {
+        t,
+        onClose: () => uiSelect({ previewBotId: null }),
+        onEdit: () => {
+          uiSelect({ previewBotId: null })
+          openEditor(id)
+        },
+      })
+    })()
+
+    /**
+     * 诊断视图：运行日志尾部。
+     *
+     * 数据走 `log-tail` op（只读）。**只在切到诊断页时才拉**，不参与 1 Hz 轮询 ——
+     * 日志是排查用的，不该让正常使用多付带宽。
+     */
+    const [diagRows, setDiagRows] = options.useState(() => null)
+    const [diagBusy, setDiagBusy] = options.useState(() => false)
+    const loadDiag = () => {
+      setDiagBusy(true)
+      void (async () => {
+        const result = await data.client.call('log-tail', { lines: 200 })
+        setDiagBusy(false)
+        if (result.ok !== true) {
+          data.reportError?.(result.error ?? { message: t('bots.diag.failed') })
+          return
+        }
+        setDiagRows(Array.isArray(result.value?.rows) ? result.value.rows : [])
+      })()
+    }
+    options.useEffect(() => {
+      if (ui.view === 'diag' && diagRows === null) loadDiag()
+    }, [ui.view])
+
+    const diagVnode = ui.view === 'diag'
+      ? h('div', { key: 'diag', className: 'at-diag' }, [
+        h('div', { key: 'h', className: 'at-diaghead' }, [
+          h('span', { key: 't', className: 'at-diagtitle' }, t('bots.diag.title')),
+          h('span', { key: 'hint', className: 'at-diaghint' }, t('bots.diag.hint')),
+          h('button', {
+            key: 'r',
+            type: 'button',
+            className: 'at-btn at-btn--ghost at-btn--sm',
+            disabled: diagBusy === true,
+            'data-testid': 'at-diag-refresh',
+            onClick: loadDiag,
+          }, t('bots.diag.refresh')),
+        ]),
+        diagRows === null
+          ? h('p', { key: 'loading', className: 'at-body' }, t('bots.diag.empty'))
+          : diagRows.length === 0
+            ? h('p', { key: 'empty', className: 'at-body' }, t('bots.diag.empty'))
+            : h('div', { key: 'rows', className: 'at-diagrows' }, diagRows.slice().reverse().map((row, index) => h('div', {
+              key: `${row?.ts ?? 0}-${index}`,
+              className: 'at-diagrow at-diagrow--' + String(row?.lvl ?? 'info'),
+            }, [
+              // 时间（用户 2026-12-04：要能确认"问题出在什么时候"）。本地时间 + 毫秒，
+              // 窄面板里也放得下；`ts` 缺失时显示 `—` 而不是空一格。
+              h('span', { key: 'ts', className: 'at-diagts' }, formatLogTime(row?.ts)),
+              h('span', { key: 'lvl', className: 'at-diaglvl' }, String(row?.lvl ?? '')),
+              h('span', { key: 'ev', className: 'at-diagev' }, String(row?.ev ?? '')),
+              h('span', { key: 'ctx', className: 'at-diagctx' }, Object.entries(row ?? {})
+                .filter(([field]) => !['ts', 'pid', 'lvl', 'ev'].includes(field))
+                .map(([field, value]) => `${field}=${typeof value === 'string' ? value : JSON.stringify(value)}`)
+                .join(' ')),
+            ]))),
+      ])
+      : null
+
+    /**
      * Bot 设置抽屉（原型 §4）。`ui.editor` 为 null 时整块不出现。
      *
      * 与原型的三处对齐：
@@ -1310,7 +1530,11 @@ export function apply(ctx, options) {
       const mode = ui.editor
       if (mode === null || mode === undefined) return null
       const isNew = mode === 'new'
-      const draft = editorDraft ?? botEditorDraft(isNew ? null : selected, inputs.limits, { locale: language })
+      // ★ 编辑目标可以是**任意一张卡**（Bot 管理页点的那个），不只是当前选中的 Bot。
+      const target = ui.editorBotId === null || ui.editorBotId === undefined
+        ? selected
+        : (inputs.bots.find((bot) => bot?.id === ui.editorBotId) ?? selected)
+      const draft = editorDraft ?? botEditorDraft(isNew ? null : target, inputs.limits, { locale: language })
       const errors = botEditorErrors(draft, inputs.limits, { locale: language })
       const field = concurrentLimitField(draft.limitInput, inputs.limits, { locale: language })
       const canSave = Object.keys(errors).length === 0 && editorBusy !== true
@@ -1318,14 +1542,14 @@ export function apply(ctx, options) {
       const close = () => {
         setEditorDraft(null)
         setEditorBusy(false)
-        uiSelect({ editor: null })
+        uiSelect({ editor: null, editorBotId: null })
       }
       const submit = () => {
         if (!canSave) return
         void (async () => {
           setEditorBusy(true)
           const teamId = snapshot.teamId
-          const body = botEditorBody(draft, inputs.limits, { botId: isNew ? '' : selected?.id })
+          const body = botEditorBody(draft, inputs.limits, { botId: isNew ? '' : target?.id })
           const op = isNew ? 'create-bot' : 'save-bot'
           const result = await data.client.call(op, typeof teamId === 'string' && teamId !== '' ? { teamId, ...body } : body)
           setEditorBusy(false)
@@ -1333,7 +1557,7 @@ export function apply(ctx, options) {
             data.reportError?.(result.error ?? { message: t('error.network') })
             return
           }
-          const createdId = typeof result.value?.botId === 'string' ? result.value.botId : selected?.id
+          const createdId = typeof result.value?.botId === 'string' ? result.value.botId : target?.id
           close()
           if (typeof teamId === 'string' && teamId !== '') await data.client.bump(teamId)
           if (typeof createdId === 'string' && createdId !== '') uiSelect({ botId: createdId })
@@ -1345,19 +1569,19 @@ export function apply(ctx, options) {
         // 它把 aside 当作"脱离文档流的侧栏"这一危险结构的标记。抽屉只是个右栏，div 即可。
         h('div', {
           key: 'drawer',
-          className: 'at-drawer',
+          className: 'at-dialog',
           onClick: (event) => event?.stopPropagation?.(),
         }, [
-          h('div', { key: 'h', className: 'at-drawer-h' }, [
+          h('div', { key: 'h', className: 'at-dialog-h' }, [
             h('h3', {}, isNew ? t('bots.editor.titleNew') : t('bots.editor.titleEdit', { name: draft.name })),
             h('button', { key: 'x', type: 'button', className: 'at-btn at-btn--sm at-btn--ghost', onClick: close }, t('bots.editor.close')),
           ]),
-          h('div', { key: 'b', className: 'at-drawer-b' }, [
+          h('div', { key: 'b', className: 'at-dialog-b' }, [
             isNew
               ? h('div', { key: 'hint', className: 'at-notice' }, t('bots.editor.newHint'))
               : null,
             h('label', { key: 'name', className: errors.name === undefined ? 'at-field' : 'at-field at-field--bad' }, [
-              h('span', { className: 'at-field-label' }, t('bots.editor.name')),
+              h('span', { key: 'l', className: 'at-field-label' }, t('bots.editor.name')),
               h('input', {
                 type: 'text',
                 value: draft.name,
@@ -1367,7 +1591,7 @@ export function apply(ctx, options) {
             ]),
             errors.name === undefined ? null : h('p', { key: 'nameErr', className: 'at-field-error' }, errors.name),
             h('label', { key: 'role', className: 'at-field' }, [
-              h('span', { className: 'at-field-label' }, t('bots.editor.role')),
+              h('span', { key: 'l', className: 'at-field-label' }, t('bots.editor.role')),
               h('input', {
                 type: 'text',
                 value: draft.role,
@@ -1376,15 +1600,39 @@ export function apply(ctx, options) {
               }),
             ]),
             h('label', { key: 'persona', className: 'at-field' }, [
-              h('span', { className: 'at-field-label' }, t('bots.editor.persona')),
+              h('span', { key: 'l', className: 'at-field-label' }, t('bots.editor.persona')),
               h('textarea', {
                 rows: 4,
                 value: draft.persona,
+                placeholder: t('bots.editor.personaPlaceholder'),
                 onChange: (event) => setDraft({ persona: event.target.value }),
               }),
             ]),
+            h('label', { key: 'instructions', className: 'at-field' }, [
+              h('span', { key: 'l', className: 'at-field-label' }, t('bots.editor.instructions')),
+              h('textarea', {
+                rows: 3,
+                value: draft.instructions,
+                placeholder: t('bots.editor.instructionsPlaceholder'),
+                onChange: (event) => setDraft({ instructions: event.target.value }),
+              }),
+            ]),
+            h('p', { key: 'instructionsHint', className: 'at-field-label' }, t('bots.editor.instructionsHint')),
+            h('label', { key: 'model', className: 'at-field' }, [
+              h('span', { key: 'l', className: 'at-field-label' }, t('bots.editor.model')),
+              h('select', {
+                key: 's',
+                value: draft.model,
+                'data-testid': 'at-editor-model',
+                onChange: (event) => setDraft({ model: event.target.value }),
+              }, botModelChoices(modelCatalog, draft.model, { locale: language }).map((choice) => h('option', {
+                key: choice.value,
+                value: choice.value,
+              }, choice.label))),
+            ]),
+            h('p', { key: 'modelHint', className: 'at-field-label' }, t('bots.editor.modelHint')),
             h('label', { key: 'limit', className: field.bad ? 'at-field at-field--bad' : 'at-field' }, [
-              h('span', { className: 'at-field-label' }, t('bots.editor.limit')),
+              h('span', { key: 'l', className: 'at-field-label' }, t('bots.editor.limit')),
               h('input', {
                 type: 'number',
                 min: String(inputs.limits.min),
@@ -1410,7 +1658,7 @@ export function apply(ctx, options) {
               h('p', { className: 'at-field-label' }, t('bots.editor.faceHint')),
             ]),
           ]),
-          h('div', { key: 'f', className: 'at-drawer-f' }, [
+          h('div', { key: 'f', className: 'at-dialog-f' }, [
             h('button', { key: 'c', type: 'button', className: 'at-btn at-btn--sm at-btn--ghost', onClick: close }, t('bots.editor.cancel')),
             h('button', {
               key: 's',
@@ -1426,12 +1674,35 @@ export function apply(ctx, options) {
 
 
     if (header === null) {
+      // ★ 一个 Bot 都没有时**也要能建**。以前这里只回一句空态，把「+ 新建 Bot」一起挡掉了：
+      //   全新安装的用户第一屏就是死胡同。
       return h('section', { className: 'at-panel at-panel--bots' }, [
+        h('div', { key: 'stack', className: 'at-stack' }, [
+        h('div', { key: 'views', className: 'at-viewtabs at-viewtabs--top', role: 'tablist' }, (
+          viewEntries('bots', { locale: language })
+        ).map((view) => h('button', {
+          key: view.id,
+          type: 'button',
+          role: 'tab',
+          className: 'at-viewtab' + (view.id === 'bots' ? ' at-viewtab--on' : ''),
+          'aria-selected': view.id === 'bots' ? 'true' : 'false',
+          onClick: () => uiSelect({ view: view.id }),
+        }, [
+          h('span', { key: 'icon', 'aria-hidden': 'true' }, view.icon),
+          h('span', { key: 'label' }, view.label),
+        ]))),
+        renderBotManager(h, [], {
+          t,
+          onCreate: () => uiSelect({ editor: 'new', editorBotId: null }),
+        }),
         h('p', { key: 'empty', className: 'at-body' }, t('bots.empty')),
+        ]),
+        editorVnode,
       ])
     }
 
     return h('section', { className: 'at-panel at-panel--bots' }, [
+      h('div', { key: 'stack', className: 'at-stack' }, [
       // ★ 视图 tab（概览 / 任务 / 群聊 / 设置）——**在主面板里**，不在左侧全局菜单里。
       //   左侧菜单是 DSH 的宿主导航（插件、插件市场、Agent 管理…），插件不该往里塞自己的
       //   二级导航：那会让宿主菜单变长，而且用户点它时人已经在这个面板里了。
@@ -1454,7 +1725,7 @@ export function apply(ctx, options) {
       ui.view === 'home' && guideOpen
         ? h('div', { key: 'guide', className: 'at-guide' }, [
         h('div', { key: 'h', className: 'at-guide-head' }, [
-        h('span', { className: 'at-guide-title' }, t('bots.guide.title')),
+        h('span', { key: 'title', className: 'at-guide-title' }, t('bots.guide.title')),
         h('button', {
           type: 'button',
           className: 'at-btn at-btn--ghost at-btn--sm',
@@ -1467,10 +1738,10 @@ export function apply(ctx, options) {
           },
         }, t('bots.guide.dismiss')),
         ].filter(Boolean)),
-        h('p', { className: 'at-guide-lead' }, t('bots.guide.lead')),
-        h('ol', { className: 'at-guide-steps' }, [1, 2, 3].map((n) =>
+        h('p', { key: 'lead', className: 'at-guide-lead' }, t('bots.guide.lead')),
+        h('ol', { key: 'steps', className: 'at-guide-steps' }, [1, 2, 3].map((n) =>
           h('li', { key: String(n) }, t('bots.guide.step' + n)))),
-        h('p', { className: 'at-guide-rule' }, t('bots.guide.rule')),
+        h('p', { key: 'rule', className: 'at-guide-rule' }, t('bots.guide.rule')),
       ])
         : null,
       // ★ 概览 = **每个 Bot 一张卡**（用户 2026-12-03 要求，任务页已合并进来）。
@@ -1480,23 +1751,42 @@ export function apply(ctx, options) {
       ui.view === 'home'
         ? h('div', { key: 'cards0', className: 'at-cardshead' }, [
           h('span', { key: 't', className: 'at-cardstitle' }, t('bots.cards.title', { n: cardPages.length })),
-          h('button', {
+          readOnly ? null : h('button', {
             key: 'add',
             type: 'button',
             className: 'at-btn at-btn--ghost at-btn--sm',
             'data-testid': 'at-new-bot',
-            onClick: () => uiSelect({ editor: 'new' }),
-          }, [IconPlus(h, { size: '13px' }), h('span', { key: 'l' }, t('bots.add'))]),
+            onClick: () => uiSelect({ editor: 'new', editorBotId: null }),
+          }, [h('span', { key: 'i', 'aria-hidden': 'true', className: 'at-btnicon' }, IconPlus(h, { size: '13px' })), h('span', { key: 'l' }, t('bots.add'))]),
         ])
         : null,
       ui.view === 'home'
-        ? h('div', { key: 'cards', className: 'at-cards' }, cardPages.map((card) => botCard(h, card, {
-          t,
-          onPage: (botId, page) => setCardPage((prev) => ({ ...prev, [botId]: page })),
-          onStop: (taskId) => run('cancel-task', { taskId }),
-          onGoChat: () => uiSelect({ view: 'chat' }),
-        })))
+        ? h('div', { key: 'cards', className: 'at-cards' }, cardGroups.map((group) => h('section', {
+          key: group.group,
+          className: 'at-cardgroup',
+          'data-group': group.group,
+        }, [
+          h('h3', { key: 'h', className: 'at-cardgrouptitle' }, group.title),
+          h('div', { key: 'g', className: 'at-cardsgrid' }, group.cards.map((card) => botCard(h, card, {
+            t,
+            readOnly,
+            onPage: (botId, page) => setCardPage((prev) => ({ ...prev, [botId]: page })),
+            onToggle: (botId) => setCardExpanded((prev) => ({ ...prev, [botId]: prev[botId] !== true })),
+            // 概览卡上的「正在处理」：点一下直接进这个 Bot 的私聊看它做到哪一步。
+            onActivity: (botId) => uiSelect({ view: 'chat', chatBotId: botId, botId }),
+            onStop: (taskId) => run('cancel-task', { taskId }),
+            onGoChat: () => uiSelect({ view: 'chat' }),
+            onEdit: openEditor,
+            onPreview: openPreview,
+          }))),
+        ])))
         : null,
+      // 诊断：直接渲染运行日志尾部。用户报"发了没回复"时，这是唯一能自己看的地方
+      // （控制台日志在宿主里看不到，文件日志要人去翻盘）。
+      ui.view === 'diag' ? diagVnode : null,
+      // ★ Bot 管理：创建 / 编辑 / 预览 / 删除 / 单聊。与概览分开，因为"看状态"与"改配置"
+        //   挤在一页里，按钮会把任务看板挤得没地方。
+      managerVnode,
       ui.view === 'home'
         ? h('div', { key: 'botnote', className: 'at-notice at-notice--info' }, [
           h('span', { key: 'i', 'aria-hidden': 'true' }, 'i'),
@@ -1507,13 +1797,54 @@ export function apply(ctx, options) {
           ]),
         ])
         : null,
+      // 默认模型：所有「跟随宿主」的 Bot 实际跑的模型。改的是宿主设置（`agentDefaultModel`），
+      // 不是某个 Bot —— 所以放在设置页最上面，与下面的"这个 Bot 的并发上限"分开。
+      ui.view === 'settings'
+        ? renderModelSettings(h, {
+          catalog: modelCatalog,
+          draft: modelDraft,
+          loading: modelCatalog === null || modelLoading === true,
+          busy: modelBusy,
+          note: modelNote,
+        }, {
+          t,
+          locale: language,
+          onPick: (provider, model) => setModelDraft((current) => {
+            const providerRow = modelCatalog?.providers?.find?.((row) => row?.id === provider)
+            const first = Array.isArray(providerRow?.models) ? providerRow.models[0]?.id : ''
+            return { provider, model: model === '' ? (first ?? '') : model }
+          }),
+          onSave: (provider, model) => {
+            if (provider === '' || model === '') return
+            setModelBusy(true)
+            setModelNote('')
+            void (async () => {
+              const result = await data.client.call('save-default-model', { provider, model })
+              setModelBusy(false)
+              if (result.ok !== true) {
+                data.reportError?.(result.error ?? { message: t('error.network') })
+                return
+              }
+              // 宿主回读了才算真正生效；没回读时说清楚"可能要重启"。
+              setModelCatalog((current) => ({
+                ...(current ?? {}),
+                defaultSelection: result.value?.defaultSelection ?? { provider, model },
+              }))
+              setModelNote(result.value?.applied === true ? t('bots.model.saved') : (result.value?.message ?? t('bots.model.pending')))
+            })()
+          },
+        })
+        : null,
       // 并发上限：**标红 + 说清范围与实际值，绝不静默夹紧**（改的是草稿，不是快照）。
       // 只在「设置」视图里出现 —— 它是配置，不该混在概览里。
       ui.view === 'settings'
         ? h('div', { key: 'limit', className: 'at-form' }, [
-        h('h3', { className: 'at-form-title' }, t('bots.limit.title')),
-        h('label', { className: limit.fieldClass }, [
-          h('span', { className: 'at-field-label' }, t('bots.limit.title')),
+        // 标题要说清"改的是谁"：以前只写「并发任务上限」，而下面的字段标签又写了一遍同一句，
+        // 用户看到两个一样的标题、也看不出改的是哪个 Bot（真机截图）。
+        h('h3', { key: 't', className: 'at-form-title' }, t('bots.limit.heading', { name: header.name })),
+        // 标题已经写了字段名与是哪个 Bot；字段标签只说明单位，避免同一句出现两次。
+        h('label', { key: 'f', className: limit.fieldClass }, [
+          h('span', { key: 'l', className: 'at-field-label' }, t('bots.limit.unit')),
           h('input', {
             type: 'number',
             min: String(inputs.limits.min),
@@ -1555,6 +1886,15 @@ export function apply(ctx, options) {
           const all = chatMessages(snapshot.snap?.chat, { bots: inputs.bots, h })
           // 单聊只留这个 Bot 说的 + 系统行；群聊全都要。
           const messages = all.filter((message) => messageVisibleIn(message, chatTarget))
+          /**
+           * 「谁正在处理」状态条（用户 2026-12-04：像 DSH 子 Agent 对话一样，在对话里看到
+           * Agent 的处理状态）。数据来自快照里开放的 `chat` 任务 —— 也就是"我这句话还没答完"。
+           * 单聊只显示那个 Bot 的；群聊显示所有还欠着回复的。
+           */
+          const activityRows = (Array.isArray(inputs.bots) ? inputs.bots : [])
+            .map((bot) => botActivity(bot, { locale: language, h, now }))
+            .filter((row) => row !== null)
+            .filter((row) => chatTarget === null || chatTarget === undefined || row.id === chatTarget)
           return h('div', { key: 'chat', className: 'at-chatpane' }, [
             // ---- 左栏：团队数 → 团队群聊（每团队一条）→ 私聊（每人一条）----
             h('div', { key: 'side', className: 'at-chatside' }, [
@@ -1570,7 +1910,7 @@ export function apply(ctx, options) {
                 'data-testid': 'at-chat-group',
                 onClick: () => uiSelect({ chatBotId: null, botId: null }),
               }, [
-                IconChat(h, { size: '15px' }),
+                h('span', { key: 'icon', 'aria-hidden': 'true', className: 'at-btnicon' }, IconChat(h, { size: '15px' })),
                 h('span', { key: 'b', className: 'at-chatsiderowbody' }, [
                   h('span', { key: 'n', className: 'at-chatsiderowname' }, row.name),
                   h('span', { key: 's', className: 'at-chatsiderowsub' }, row.sub),
@@ -1651,14 +1991,31 @@ export function apply(ctx, options) {
                       className: 'at-msg' + (message.own === true ? ' at-msg--own' : ''),
                     }, [
                       h('div', { key: 'a', className: 'at-msgavatar' }, message.own === true
-                        ? h('span', { className: 'at-msgme' }, t('bots.chat.meShort'))
-                        : message.face),
+                        ? h('span', { key: 'me', className: 'at-msgme' }, t('bots.chat.meShort'))
+                        : h('span', { key: 'face', className: 'at-cardface' }, message.face)),
                       h('div', { key: 'b', className: 'at-msgbody' }, [
-                        h('div', { key: 'w', className: 'at-msgwho' }, message.own === true ? t('bots.chat.me') : message.who),
+                        // 自己的消息：头像上已经写了「我」，再挂一行「我」就是同一个字并排出现
+                        // 两次（真机渲染实测）。只留头像。
+                        message.own === true ? null : h('div', { key: 'w', className: 'at-msgwho' }, message.who),
                         h('div', { key: 't', className: 'at-msgbubble' }, message.text),
                       ]),
                     ])
-                ))),
+                )).concat(activityRows.map((row) => h('div', {
+                  // 状态条不是消息：它不占「谁说了什么」，只在对话尾部说明"还在处理"。
+                  key: 'activity-' + row.id,
+                  className: 'at-activity at-activity--' + String(row.state ?? 'running'),
+                  'data-testid': 'at-chat-activity-' + row.id,
+                }, [
+                  // 顺序（用户 2026-12-04）：头像 → 名字/状态 → 计时 → **转圈图标最后**。
+                  h('span', { key: 'name', className: 'at-activityname' }, row.face),
+                  h('span', { key: 't', className: 'at-activitytext' }, row.text),
+                  row.detail === '' ? null : h('span', { key: 'd', className: 'at-activitytime' }, row.detail),
+                  row.state === 'error' || row.state === 'done'
+                    ? null
+                    : h('span', { key: 'dots', className: 'at-activitydots', 'aria-hidden': 'true' }, [
+                      h('i', { key: '1' }), h('i', { key: '2' }), h('i', { key: '3' }),
+                    ]),
+                ].filter((part) => part !== null))))),
               mentionOpen
                 ? h('div', { key: 'mention', className: 'at-mentionpop' }, [
                   ...mention.items.map((item, index) => h('button', {
@@ -1674,6 +2031,7 @@ export function apply(ctx, options) {
                 : null,
               h('div', { key: 'compose', className: 'at-chatcompose' }, [
                 h('input', {
+                  key: 'input',
                   type: 'text',
                   ref: chatInputRef,
                   value: chatDraft,
@@ -1712,11 +2070,14 @@ export function apply(ctx, options) {
           ])
         })()
         : null,
-      // ---- Bot 设置抽屉（原型 §4 `openBotEditor`）--------------------------------------
-      // 新建与编辑同一张表：`ui.editor` 为 `{ mode: 'new' | 'edit' }` 时打开。
-      editorVnode,
       // ★ 底部「我的 Bots」已移除（用户 2026-12-03：概览里每张卡就是 Bot，底部再列一遍重复）。
       //   新建 Bot 的入口移到概览页顶部（见 cards 区）。
+      ]),
+      // ---- Bot 设置弹窗（原型 §4 `openBotEditor`）--------------------------------------
+      // 新建与编辑同一张表：`ui.editor` 为 `{ mode: 'new' | 'edit' }` 时打开。
+      // 弹窗与内容叠在同一个 grid 格子里（`at-scrim`），所以它放最外层、与内容共存。
+      editorVnode,
+      previewVnode,
     ])
   }
 

@@ -63,8 +63,8 @@ test('★ 概览：每个 Bot 一张卡，标题是「Bot 名 + 任务数」', (
   ]
   const cards = overviewCards(bots)
   assert.equal(cards.length, 2, '两个 Bot → 两张卡')
-  assert.equal(cards[0].titleText, 'Lead 的任务 (7)')
-  assert.equal(cards[1].titleText, 'Bob 的任务 (2)')
+  assert.equal(cards[0].titleText, 'Lead 的任务（7）')
+  assert.equal(cards[1].titleText, 'Bob 的任务（2）')
   assert.equal(cards[0].taskTotal, 7)
   assert.equal(cards[0].pages, 2, '7 条 / 每页 5 → 2 页')
   assert.equal(cards[0].columns.length, 5, '第一页 5 列')
@@ -83,7 +83,7 @@ test('★ 概览：页码按 Bot 独立（翻 Lead 不影响 Bob）', () => {
 test('★ 概览：没有任务的 Bot 也给一张卡（显示 0，不是整卡消失）', () => {
   const cards = overviewCards([{ id: 'b1', name: 'Lead', tasks: [] }])
   assert.equal(cards.length, 1)
-  assert.equal(cards[0].titleText, 'Lead 的任务 (0)')
+  assert.equal(cards[0].titleText, 'Lead 的任务（0）')
   assert.deepEqual(cards[0].columns, [])
 })
 
@@ -97,4 +97,17 @@ test('★ 概览：列是真正的任务行（带 isChat 标记）', () => {
   const cells = overviewCards(bots)[0].columns
   assert.equal(cells.length, 1)
   assert.equal(cells[0].isChat, true, 'chat 记录要能被标出来')
+})
+test('★ 概览卡带「正在处理」：只有开放的 chat 任务才算（用户 2026-12-04）', { timeout: 5000 }, () => {
+  const bots = [
+    { id: 'b1', name: 'Lead', tasks: [{ id: 'k1', kind: 'chat', status: 'in_progress', createdAt: 1000 }] },
+    { id: 'b2', name: 'Bob', tasks: [{ id: 'k2', kind: 'task', status: 'in_progress' }] },
+    { id: 'b3', name: 'Eve', tasks: [] },
+  ]
+  const cards = overviewCards(bots, { now: 4000, locale: 'zh' })
+  assert.equal(cards[0].activity?.running, true)
+  assert.match(cards[0].activity.text, /Lead 正在处理/u)
+  assert.equal(cards[0].activity.elapsed, 3)
+  assert.equal(cards[1].activity, null, '自己派的活不代表"我那句话还没答"')
+  assert.equal(cards[2].activity, null)
 })

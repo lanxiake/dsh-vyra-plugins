@@ -5,7 +5,8 @@
  * 而这些都能脱离 React 测干净。
  */
 
-import { botHeader, botTaskRow } from './bot-first.js'
+import { botActivity, botHeader, botTaskRow, makeT } from './bot-first.js'
+import { TASK_TONE } from './bot-first.js'
 
 /** 一页显示几个任务（用户要求：默认展示前 5 个）。 */
 export const TASKS_PER_PAGE = 5
@@ -58,8 +59,11 @@ export function paginateTasks(tasks, page, size = TASKS_PER_PAGE) {
  * @returns {Array<object>}
  */
 export function overviewCards(bots, input = {}) {
+  const t = makeT(input.locale, input.tables)
   const rows = (Array.isArray(bots) ? bots : []).filter((bot) => bot !== null && typeof bot === 'object')
   const pageOf = input.pageOf !== null && typeof input.pageOf === 'object' ? input.pageOf : {}
+  /** botId → 是否展开任务列表（用户 2026-12-03：默认收起，只显示条数与状态）。 */
+  const expandedOf = input.expandedOf !== null && typeof input.expandedOf === 'object' ? input.expandedOf : {}
   const out = []
   for (const bot of rows) {
     const header = botHeader(bot, input)
@@ -90,8 +94,56 @@ export function overviewCards(bots, input = {}) {
         seq: index + 1,
       })),
       // 标题用 Bot 名 + 任务数（用户明确要求，不再写"这个 Bot 的任务"）。
-      titleText: `${header.name} 的任务 (${paged.total})`,
+      // 走文案表：写死中文会让英文界面里出现一句中文。
+      titleText: t('bots.cardtasks.title', { name: header.name, n: paged.total }),
+      // ★ 角色分组（用户 2026-12-03）：概览按「队长 / 队员」分开展示，默认**收起**任务列表，
+      //   只留"任务 N + 状态"。展开状态由调用方按 id 记（`expandedOf`），不在这里存。
+      isLead: bot.isLead === true,
+      expanded: expandedOf[header.id] === true,
+      /**
+       * 「正在处理」状态（用户 2026-12-04：像 DSH 子 Agent 对话那样，能看到 Agent 在做什么）。
+       * 与聊天里的状态条同一个来源（`botActivity`），概览卡上只画一行摘要，点它进私聊。
+       */
+      activity: botActivity(bot, input),
+      /**
+       * 收起态那一行的状态分布：按状态汇总，**不**逐条列（用户要"只展示条数和状态"）。
+       * 顺序固定，界面上不会因为任务顺序变化而跳动。
+       */
+      badges: ['running', 'claimed', 'open', 'blocked', 'failed', 'completed', 'cancelled']
+        .map((state) => {
+          const count = paged.items.filter((task) => botTaskRow(task, input).state === state).length
+          return count === 0 ? null : {
+            state,
+            count,
+            label: t('task.' + state) + ' ' + count,
+            tone: TASK_TONE[state] ?? 'unknown',
+          }
+        })
+        .filter((badge) => badge !== null),
     })
   }
   return out
+}
+
+/**
+ * 把卡片按「队长 / 队员」分成两组。
+ *
+ * 队长优先（它是默认应答者），队员按原来的顺序。**空组不出现** —— 一个都没有队长时
+ * 不该留一个空标题占位。
+ *
+ * @param {object[]} cards - `overviewCards()` 的结果。
+ * @param {object} [options]
+ * @param {string} [options.locale]
+ * @param {object} [options.tables]
+ * @returns {Array<{ group: 'lead' | 'member', title: string, cards: object[] }>}
+ */
+export function groupCards(cards, options = {}) {
+  const t = makeT(options.locale, options.tables)
+  const list = Array.isArray(cards) ? cards : []
+  const lead = list.filter((card) => card?.isLead === true)
+  const members = list.filter((card) => card?.isLead !== true)
+  const groups = []
+  if (lead.length > 0) groups.push({ group: 'lead', title: t('bots.group.lead'), cards: lead })
+  if (members.length > 0) groups.push({ group: 'member', title: t('bots.group.member'), cards: members })
+  return groups
 }

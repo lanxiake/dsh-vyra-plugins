@@ -42,9 +42,9 @@
 import { renderReply } from '../delivery.js'
 import { PASS_TOKEN, postToGroup } from '../group.js'
 import { newTaskId } from '../ids.js'
-import { appendEvent } from '../state/events.js'
+import { appendEvent, readEvents } from '../state/events.js'
 import { __addTask } from '../state/team.js'
-import { transitionError } from '../tasks.js'
+import { transitionError, statusFromTasks } from '../tasks.js'
 
 /**
  * 稳定原因码（工具结果的 `code`）。调用方按码分支，**不要**匹配文案。
@@ -414,6 +414,20 @@ function teamUpdateTool(rt) {
             // 故意不带令牌（`attemptId: null`），所以它不会反过来给旧令牌续命。
             if (TERMINAL_STATUS.has(nextStatus)) current.attemptId = null
           }
+          // ★ 成员状态跟着名下任务走（用户 2026-12-04：架构师没活却报"正在干活"）。
+          //
+          //   `status` 曾经只在派单时写成 `working`，**没有任何路径写回 `idle`**：
+          //   `settleAndReply` 结算了 work、任务也进了终态，成员却挂着 `working` ——
+          //   Lead 的 `team_list` 据此回答"他正在干活"，而事实是他手上一件事都没有。
+          //
+          //   这里不直接写 `idle`，而是**按名下任务回算**：并发 > 1 时，这个人可能刚
+          //   交掉一条、另一条还在跑 —— 一刀切成 `idle` 会让 `team_list` 反过来撒谎。
+          //   判据与派单闸门同源（`statusFromTasks`），不引进第二套"在不在忙"的定义。
+          const member = isRecord(fresh?.agents?.[agentId]) ? fresh.agents[agentId] : undefined
+          if (member !== undefined && member.status !== 'removed') {
+            const next = statusFromTasks(fresh, agentId)
+            if (member.status !== next) fresh.agents[agentId] = { ...member, status: next }
+          }
           applied = current.status
         })
       } catch (error2) {
@@ -653,7 +667,46 @@ async function settleAndReply(rt, { teamId, taskId, agentId, status, summary }) 
 
   // ② 回递 Lead。**零回声**：直接 `agent.followup`，不经 `onUserMessage`、不建 work、不发群消息。
   const reply = await replyToLead(rt, { team, taskId, agentId, status, summary, workId })
-  return { work, reply }
+
+  // ③ ★ 主对话（`kind: 'chat'`）的结论**必须进群**。
+  //
+  //   用户是在群里说的话，他看的地方也是群。模型即使忘了调 `team_post`（常见），
+  //   `team_update` 的 summary 也已经是他给出的回答 —— 这里把它补发进群，用户才不会
+  //   "发了没反应"。模型自己已经发过同一句时不重复（按最近一条群事件比正文）。
+  let posted = false
+  if (task?.kind === 'chat' && typeof summary === 'string' && summary.trim() !== '') {
+    // 模型自己已经 `team_post` 过同一句时不重复（`postChatResult` 里按最近一条群事件比正文）。
+    posted = await postChatResult(rt, { teamId, agentId, text: summary })
+  }
+  return { work, reply, posted }
+}
+
+/**
+ * 把主对话的结论补发进群，**同一条不重复**。
+ *
+ * @param {object} rt
+ * @param {{ teamId: string, agentId: string, text: string }} input
+ * @returns {Promise<boolean>} 真的写了一条事件？
+ */
+async function postChatResult(rt, { teamId, agentId, text }) {
+  const body = String(text).trim()
+  if (body === '') return false
+  const root = typeof rt?.root === 'string' ? rt.root : ''
+  if (root !== '') {
+    try {
+      const events = await readEvents(root, teamId)
+      const last = [...events].reverse().find((event) => event?.kind === 'group' && event?.by === agentId)
+      if (last !== undefined && String(last.text ?? '').trim() === body) return false
+    } catch {
+      // 读不出账本就照常发 —— 重复一句比丢掉回答轻。
+    }
+  }
+  try {
+    const result = await postToGroup(rt, teamId, agentId, body)
+    return result?.ok === true
+  } catch {
+    return false
+  }
 }
 
 /**
@@ -879,7 +932,12 @@ function teamPostTool(rt) {
         code: MEMBER_TOOL_CODE.OK,
         kind: outcome.kind,
         by: agentId,
-        token: pass ? PASS_TOKEN : undefined,
+        // ★ **不要**写 `token: undefined`。宿主的工具结果要过"lossless JSON"校验：
+        //   一个值为 `undefined` 的键会把整条结果判成非法，模型收到的是
+        //   `tool "team_post" returned invalid output: value is not lossless JSON`，
+        //   于是它在同一轮里反复重试、反复发言（真机 e2e 实测：一次对话刷出上千条群消息）。
+        //   只有沉默时才带 token。
+        ...(pass ? { token: PASS_TOKEN } : {}),
         message: pass
           ? '沉默已记录（群里不会出现这条消息）。'
           : `已在群里发言（${raw.length} 字）。正文里的 @ 不会叫醒任何人。`,

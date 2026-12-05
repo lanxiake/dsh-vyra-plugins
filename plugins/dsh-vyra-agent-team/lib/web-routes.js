@@ -93,6 +93,8 @@
  * @module dsh-vyra-agent-team/web-routes
  */
 import { createHash } from 'node:crypto'
+import { mkdir, readdir, stat } from 'node:fs/promises'
+import { join } from 'node:path'
 
 import { ROUTE_PREFIX, TERMINAL_TASK_STATUS } from './constants.js'
 import { MAX_TEXT, createGroupChannel } from './group.js'
@@ -100,6 +102,7 @@ import { AGENT_ID_PREFIX, TASK_ID_PREFIX, TEAM_ID_PREFIX, isValidId, newAgentId,
 import { CAPABILITY_IDS, isCapabilityId } from './members/capabilities.js'
 import { DEFAULT_MAX_CONCURRENT, HARD_CAP_CONCURRENT, newBot } from './bot/store.js'
 import { linkBotToTeam } from './bot/migrate.js'
+import { bridgeBotToTeam, defaultPersonaFor, ensureBotsForTeam, removeBotFromTeams } from './bot/team-sync.js'
 import { activeTasksOf } from './bot/tasks.js'
 import { nameProblem } from './mentions.js'
 import { claimSession, releaseSession } from './session/claim.js'
@@ -129,6 +132,13 @@ export const OP = Object.freeze([
   'create-task',
   'cancel-task',
   'send-user-message',
+  // ★ 团队工作区：只读列出目录（会话产物落在这里）。
+  'team-workspace',
+  // 运行日志（只读）：面板「诊断」用，也是排查"发了没回复"的第一手材料。
+  'log-tail',
+  // 模型目录与默认模型（只读 / 写）。Bot 的"跟随宿主"就是读默认模型那一对。
+  'model-catalog',
+  'save-default-model',
 ])
 
 /**
@@ -143,7 +153,7 @@ export const OP_NAMES = Object.freeze(
 )
 
 /** 只读 op：不需要写权。 */
-const READ_OPS = new Set(['snapshot', 'list-teams'])
+const READ_OPS = new Set(['snapshot', 'list-teams', 'team-workspace', 'log-tail', 'model-catalog'])
 
 /** 不需要 `teamId` 的 op（其余都必须给，路由层统一先查一次形状）。 */
 // ★ Bot 的 op 全部是"无需 teamId"：Bot 是 **profile 级**实体（`bots/<botId>.json`），
@@ -151,6 +161,10 @@ const READ_OPS = new Set(['snapshot', 'list-teams'])
 const TEAMLESS_OPS = new Set([
   'list-teams', 'create-team', 'claim-team', 'release-team',
   'create-bot', 'save-bot', 'delete-bot',
+  // 日志是全局的（不分团队）：出问题时往往是"连团队都没建出来"，那时也得看得到日志。
+  'log-tail',
+  // 模型目录与默认模型也是**宿主级**的（不分团队）。
+  'model-catalog', 'save-default-model',
 ])
 
 /**
@@ -300,6 +314,59 @@ const CHANNELS = new WeakMap()
  */
 const LEAD_PERSONA = '你是这支团队的领队。用户会直接和你说话；需要分工时用团队工具把活派给成员，'
   + '并把结论汇总回群里。成员报回来的结果由你判断是否足够。'
+
+/**
+ * 首次启动时建的那支「智能团队」的成员（用户 2026-12-03 指定；团队名 2026-12-04 改为「智能团队」）。
+ *
+ * 四个角色对应插件从需求到上线的四段，各自配**够用但不越权**的能力：
+ *
+ * | 成员 | 能力 | 为什么是这几项 |
+ * |---|---|---|
+ * | 需求澄清与原型设计 | files, web, todo, skills | 要读现有代码/prompt、查资料、拆条目；**不需要写文件** |
+ * | 技术设计与开发计划 | files, web, todo, skills | 同上，产出设计文档与计划 |
+ * | 插件开发 coder | files, shell, jobs, todo, skills | 唯一需要真正改文件、跑命令、看后台任务的人 |
+ * | 代码审核与测试验证 | files, shell, web, todo, skills | 要读改动、跑测试（shell）、查资料 |
+ *
+ * `skills` 都带上：技能目录是"能查到就多了方法"，没有也不会出错。
+ *
+ * 名字里不带空格/特殊字符 —— 它同时是 `@` 的键（`mentions.nameProblem` 要求）。
+ */
+export const PLUGIN_TEAM_NAME = '智能团队'
+
+export const PLUGIN_TEAM_MEMBERS = Object.freeze([
+  Object.freeze({
+    name: '需求官',
+    role: '需求澄清与原型设计',
+    capabilities: ['files', 'web', 'todo', 'skills'],
+    persona: '你是需求官，负责把用户模糊的想法问清楚并落成可验证的需求。'
+      + '先复述你理解的目标与边界，列出必须弄清的问题，再给出原型/交互草图（文字或结构化描述均可）。'
+      + '不要写实现代码；产出交给领队或被指派的开发。',
+  }),
+  Object.freeze({
+    name: '架构师',
+    role: '技术设计与开发实施计划',
+    capabilities: ['files', 'web', 'todo', 'skills'],
+    persona: '你是架构师，负责把需求变成技术设计与可执行的开发计划。'
+      + '读现有代码确认约束，给出模块划分、数据流、接口与风险，再把工作拆成有先后依赖的具体步骤。'
+      + '不要直接改文件；计划要给到"谁做什么、怎么验证"。',
+  }),
+  Object.freeze({
+    name: '开发',
+    role: '插件开发 coder',
+    capabilities: ['files', 'shell', 'jobs', 'todo', 'skills'],
+    persona: '你是开发，负责按设计与计划真正写出代码。'
+      + '动手前先读相关文件确认现状，改完自己跑一遍能跑的检查；不要臆造 API。'
+      + '遇到设计没覆盖的点，说明你的选择与理由，而不是沉默改需求。',
+  }),
+  Object.freeze({
+    name: '审核',
+    role: '代码审核与测试验证',
+    capabilities: ['files', 'shell', 'web', 'todo', 'skills'],
+    persona: '你是审核，负责独立检查产出是否真的可用。'
+      + '先读改动本身，再跑测试/构建等可执行验证，逐条给出结论与证据（命令输出、失败用例、复现步骤）。'
+      + '发现问题时说清"什么条件下会错"，不要只给结论。',
+  }),
+])
 
 // ---------------------------------------------------------------------------
 // 错误对象与信封
@@ -1022,25 +1089,72 @@ async function opCreateBot(rt, body) {
     return { envelope: failEnvelope(fail(ROUTE_ERROR.INVALID, `已经有叫「${name.value.trim()}」的 Bot 了`, { field: 'name' })) }
   }
 
+  // ★ 先查团队名册里有没有同名成员：有的话这个 Bot 建了也进不了群聊（`@名字` 会撞）
+  const teamId = stringField(body, 'teamId', { max: MAX_NAME_LENGTH })
+  if (teamId.ok && teamId.value !== '') {
+    let team
+    try {
+      team = await readTeamOf(rt, teamId.value)
+    } catch (error) {
+      return { envelope: failEnvelope(botWriteFailure(error)) }
+    }
+    if (!team.ok) return { envelope: failEnvelope(team.error) }
+    const clash = Object.values(team.value.agents !== null && typeof team.value.agents === 'object' ? team.value.agents : {})
+      .find((member) => member !== null && typeof member === 'object' && member.status !== 'removed' && member.name === name.value.trim())
+    if (clash !== undefined) {
+      return {
+        envelope: failEnvelope(fail(
+          ROUTE_ERROR.INVALID,
+          `这个团队里已经有叫「${name.value.trim()}」的成员了：换一个名字，或先删掉那个成员`,
+          { field: 'name' },
+        )),
+      }
+    }
+  }
+
   const botId = newAgentId().replace(/^a_/u, 'b_')
   const bot = newBot({ id: botId, name: name.value.trim(), role: role.value ?? '', persona: persona.value ?? '' })
+  // ★ 人设不能空：`materialize` 会以 `empty-persona` 拒绝一个没有身份的成员（用户看到的是
+  //   "Bot 建出来了但从不回话"）。面板没填时给一句能用的默认，而不是把空串存进去。
+  if (typeof bot.persona !== 'string' || bot.persona.trim() === '') bot.persona = defaultPersonaFor(bot.name, bot.role)
   const concurrency = readConcurrency(body)
   // ★ 超范围**直接拒绝**，不静默夹紧：夹紧会让用户以为"我设的 99 生效了"（设计 §5A.6）
   if (!concurrency.ok) return { envelope: failEnvelope(concurrency.error) }
   bot.maxConcurrentTasks = concurrency.value
   if (body?.isDefault === true) bot.isDefault = true
+  // ★ 模型默认「跟随宿主」：`bot.model` 留 null，由 `materialize` 在派单时读宿主的
+  //   `agentDefaultModel`。以前这里把当时的宿主默认**抄**进记录，看起来"配好了"，
+  //   代价是宿主以后换默认模型，这些 Bot 全被钉死在旧模型上。
+  //   （物化那一侧仍会回落并写进 `runtimeSetup`，面板能看到实际用的模型。）
+  if (body?.model !== undefined) {
+    const chosen = readModelChoice(body.model)
+    if (!chosen.ok) return { envelope: failEnvelope(chosen.error) }
+    bot.model = chosen.value
+  }
 
   try {
     await writeBotOf(rt, botId, bot)
   } catch (error) {
     return { envelope: failEnvelope(botWriteFailure(error)) }
   }
-  // ★ 归属双向可查（M0-0.3）：新建的 Bot 也要让团队文件的 `botIds` 认得它，并把 `teamIds`
-  //   写回 Bot。只写一边的话，`registry` 定位前台会话会"迁移来的 Bot 找得到、新建的找不到"。
-  //   失败不拦：归属是方便，不是权威（权威是团队 `agents[]` 里有没有这个人）。
-  const teamId = stringField(body, 'teamId', { max: MAX_NAME_LENGTH })
+  // ★ 归属双向可查（M0-0.3）+ **名册补位**（本次修复的核心）：
+  //   只在 `bots/` 里建、不写 `teams/agents` 的话，面板列得出它、群聊却永远 @ 不到它。
+  //   两边都写成功才算建好；名册写不进去就把刚建的 Bot 删掉，不留一个"看起来存在"的空壳。
   if (teamId.ok && teamId.value !== '') {
-    await linkBotToTeam(rt.root, { teamId: teamId.value, botId })
+    const linked = await bridgeBotToTeam(rt, teamId.value, bot)
+    if (linked.ok !== true) {
+      try {
+        await deleteBotOf(rt, botId)
+      } catch {
+        // 删不掉也照样把原因告诉用户。
+      }
+      if (linked.reason === 'name-taken') {
+        return {
+          envelope: failEnvelope(fail(ROUTE_ERROR.INVALID, `这个团队里已经有叫「${bot.name}」的成员了`, { field: 'name' })),
+        }
+      }
+      return { envelope: failEnvelope(fail(ROUTE_ERROR.INTERNAL, `Bot 写不进团队名册（${linked.reason}），已回滚`)) }
+    }
   }
   return { envelope: okEnvelope({ botId, bot }) }
 }
@@ -1078,19 +1192,38 @@ async function opSaveBot(rt, body) {
       next[field] = value.value ?? ''
     }
   }
+  // 人设清空 → 用默认，不让它变成"永远不回话的 Bot"。
+  if (typeof next.persona !== 'string' || next.persona.trim() === '') {
+    next.persona = defaultPersonaFor(next.name, next.role)
+  }
   if (body?.maxConcurrentTasks !== undefined) {
     const concurrency = readConcurrency(body)
     if (!concurrency.ok) return { envelope: failEnvelope(concurrency.error) }
     next.maxConcurrentTasks = concurrency.value
   }
   if (body?.isDefault !== undefined) next.isDefault = body.isDefault === true
+  // 模型：显式给值才改（`null` / `''` = 跟随宿主）。
+  if (body?.model !== undefined) {
+    const chosen = readModelChoice(body.model)
+    if (!chosen.ok) return { envelope: failEnvelope(chosen.error) }
+    next.model = chosen.value
+  }
 
   try {
     await writeBotOf(rt, botId.value, next)
   } catch (error) {
     return { envelope: failEnvelope(botWriteFailure(error)) }
   }
-  return { envelope: okEnvelope({ botId: botId.value, bot: next }) }
+  // ★ 改名字 / 角色 / 人设之后**同步进团队名册**，否则群里还按旧名字 @ 人。
+  const teamIds = Array.isArray(current.teamIds) ? current.teamIds : []
+  const linked = []
+  const syncFailed = []
+  for (const id of teamIds) {
+    const bridged = await bridgeBotToTeam(rt, id, next)
+    if (bridged.ok === true) linked.push(id)
+    else syncFailed.push({ teamId: id, reason: bridged.reason ?? 'unknown' })
+  }
+  return { envelope: okEnvelope({ botId: botId.value, bot: next, linked, syncFailed }) }
 }
 
 /**
@@ -1112,6 +1245,33 @@ async function opDeleteBot(rt, body) {
   } catch {
     active = []
   }
+  // ★ 也要看**名册上的任务**。
+  //
+  //   群聊派出来的"主对话"任务只写 `teams/<id>.json`（`group.js` 的 `dispatchTo`），不在
+  //   `tasks/` 目录里。只看 `tasks/` 的话，一个正开着单据聊天的 Bot 会被判成"空闲"并删掉 ——
+  //   那条会话 / work 就永远没人认领了（真机 e2e 实测）。
+  try {
+    const agentId = botId.value.startsWith('b_') ? `a_${botId.value.slice(2)}` : botId.value
+    const listed = await rt.listTeams()
+    for (const summary of Array.isArray(listed?.teams) ? listed.teams : []) {
+      let team
+      try {
+        team = await readTeamOf(rt, summary.id)
+      } catch {
+        continue
+      }
+      if (!team.ok) continue
+      for (const task of Object.values(team.value.tasks ?? {})) {
+        if (task?.assignee !== agentId) continue
+        if (task.status !== 'pending' && task.status !== 'claimed' && task.status !== 'in_progress') continue
+        // 名册上的任务可能与 `tasks/` 里的是同一条：按 id 去重。
+        if (active.some((item) => item.id === task.id)) continue
+        active.push({ id: task.id, status: task.status })
+      }
+    }
+  } catch {
+    // 名册读不出来：不因此拦住删除（那会让"数据有点坏"变成"永远删不掉"），下面的删除会揭示。
+  }
   if (active.length > 0) {
     return {
       envelope: failEnvelope(fail(
@@ -1122,9 +1282,20 @@ async function opDeleteBot(rt, body) {
     }
   }
 
+  let knownTeamIds = []
+  try {
+    const current = await readBotOf(rt, botId.value)
+    knownTeamIds = Array.isArray(current.teamIds) ? current.teamIds : []
+  } catch {
+    knownTeamIds = []
+  }
+
   try {
     const removed = await deleteBotOf(rt, botId.value)
-    return { envelope: okEnvelope({ botId: botId.value, removed }) }
+    // ★ 名册里也标 `removed`：只删 `bots/` 的话，群聊里 `@它` 仍然派得出活，
+    //   但那个会话已经没有身份了 —— 用户 @ 了一个"看起来不存在"的人却还有回应。
+    const unlinked = await removeBotFromTeams(rt, botId.value, knownTeamIds)
+    return { envelope: okEnvelope({ botId: botId.value, removed, teams: unlinked.teams }) }
   } catch (error) {
     return { envelope: failEnvelope(botWriteFailure(error)) }
   }
@@ -1149,6 +1320,35 @@ function readConcurrency(body) {
     }
   }
   return { ok: true, value: raw }
+}
+
+/**
+ * 宿主当前的默认模型选择（`agentDefaultModel.currentSelection()`）；拿不到就是 `null`。
+ *
+ * 与 `materialize` 的回落是**同一件事的两面**：物化那一侧保证"没配也能跑"，
+ * 这一侧保证"新建出来的 Bot 记录里写着它实际会用的模型"，面板才不会显示「模型（无）」。
+ *
+ * @param {object} rt
+ * @returns {{ provider: string, model: string } | null}
+ */
+function defaultModelOf(rt) {
+  let service
+  try {
+    service = typeof rt?.get === 'function' ? rt.get('agentDefaultModel') : undefined
+  } catch {
+    return null
+  }
+  if (service === null || service === undefined || typeof service.currentSelection !== 'function') return null
+  let picked
+  try {
+    picked = service.currentSelection()
+  } catch {
+    return null
+  }
+  const provider = typeof picked?.provider === 'string' ? picked.provider.trim() : ''
+  const model = typeof picked?.model === 'string' ? picked.model.trim() : ''
+  if (provider === '' || model === '') return null
+  return { provider, model }
 }
 
 /** Bot 存储的异常 → 路由错误。 */
@@ -1601,6 +1801,372 @@ function newTaskIdSafe(team) {
  *
  * @returns {Promise<object>}
  */
+/**
+ * 团队工作区：这个团队的会话产物落在哪、里面有什么。
+ *
+ * ## 为什么需要这个 op
+ *
+ * 用户问的是"会话的历史记录和任务执行这些在哪里看"。任务与群聊历史在**面板里**看
+ * （`snapshot` 的 `tasks` / `chat`）；而模型在工作区里**真的写了什么文件**，只能在目录里看。
+ * 没有这个入口，"工作区"就只是一个没人知道在哪的路径。
+ *
+ * ## 只读
+ *
+ * 只列目录、不写不删。`exists:false` 时顺带**建一次**目录（幂等）：面板第一次打开就该
+ * 看到它，而不是等到有人派活。仍属于 `READ_OPS`（读操作），因为它不改任何业务数据。
+ *
+ * @returns {Promise<object>}
+ */
+  /**
+   * 运行日志尾部（只读）。
+   *
+   * 面板上有一块「诊断」直接渲染它，用户报"发了没回复"时不用再翻文件。
+   *
+   * @param {object} rt
+   * @param {{ lines?: number, level?: string, event?: string }} body
+   * @returns {Promise<object>}
+   */
+  async function opLogTail(rt, body) {
+    if (typeof rt.readLog !== 'function') {
+      return { envelope: okEnvelope({ rows: [], path: null, reason: 'no-log' }) }
+    }
+    const lines = Number.isInteger(body?.lines) && body.lines > 0 ? Math.min(body.lines, 500) : 100
+    let rows = []
+    try {
+      rows = await rt.readLog({ lines, level: typeof body?.level === 'string' ? body.level : undefined, event: typeof body?.event === 'string' ? body.event : undefined })
+    } catch {
+      rows = []
+    }
+    return { envelope: okEnvelope({ rows, path: rt.log?.path ?? null }) }
+  }
+
+  /**
+   * 一次写 op 的结果（成功与拒绝都记）。
+   *
+   * 为什么连成功也记：用户报"点了没反应"时，第一个要回答的问题是**请求到底到没到、回没回**。
+   * 控制台日志会被宿主吞掉，文件日志不会。
+   *
+   * @param {object} rt
+   * @param {string} op
+   * @param {object} payload
+   * @param {object|undefined} envelope
+   */
+  function logRoute(rt, op, payload, envelope) {
+    try {
+      if (!rt?.log || typeof rt.log.log !== 'function') return
+      const teamId = typeof payload?.teamId === 'string' ? payload.teamId : null
+      if (envelope?.ok === true) {
+        rt.log.log('info', 'route.ok', { op, team: teamId, keys: Object.keys(envelope.value ?? {}) })
+        return
+      }
+      rt.log.log('warn', 'route.refused', {
+        op,
+        team: teamId,
+        code: envelope?.error?.code ?? null,
+        status: envelope?.error?.status ?? null,
+        reason: envelope?.error?.reason ?? null,
+        message: envelope?.error?.message ?? null,
+      })
+    } catch {
+      // 日志失败不影响路由。
+    }
+  }
+
+async function opTeamWorkspace(rt, body) {
+  const teamId = teamIdOf(body)
+  if (!teamId.ok) return { envelope: failEnvelope(teamId.error) }
+  const found = await readTeamOf(rt, teamId.value)
+  if (!found.ok) return { envelope: failEnvelope(found.error) }
+
+  const pathOf = typeof rt.workspacePathOf === 'function' ? rt.workspacePathOf : null
+  if (pathOf === null) {
+    return { envelope: okEnvelope({ teamId: teamId.value, path: null, exists: false, entries: [], reason: 'no-workspace-path' }) }
+  }
+  const path = pathOf(teamId.value)
+  if (typeof path !== 'string' || path === '') {
+    return { envelope: okEnvelope({ teamId: teamId.value, path: null, exists: false, entries: [], reason: 'no-workspace-path' }) }
+  }
+  let created = false
+  try {
+    await mkdir(path, { recursive: true })
+    created = true
+  } catch {
+    // 建不出来就照实说"目录不在"，不编一个空列表冒充"里面什么都没有"。
+  }
+
+  let entries = []
+  let exists = false
+  try {
+    const names = await readdir(path)
+    exists = true
+    // 只给名字与类型；内容由用户自己去目录里看（这个 op 不读文件正文）。
+    for (const name of names.sort()) {
+      let isDirectory = false
+      try {
+        isDirectory = (await stat(join(path, name))).isDirectory()
+      } catch {
+        continue
+      }
+      entries.push({ name, kind: isDirectory ? 'dir' : 'file' })
+    }
+  } catch {
+    exists = created
+  }
+  return { envelope: okEnvelope({ teamId: teamId.value, path, exists, created, entries, truncated: entries.length > 500 }) }
+}
+
+// ---------------------------------------------------------------------------
+// 模型：目录（只读） + 默认模型（写）
+// ---------------------------------------------------------------------------
+//
+// 「跟随宿主」= Bot 的 `model` 为 null，派单时由 `materialize` 回落读
+// `agentDefaultModel.currentSelection()`。所以面板要能回答两件事：
+//   1. 宿主现在的默认模型是什么（`model-catalog`）；
+//   2. 宿主能选哪些模型（同一个 op 的 `providers`）。
+// 页面本身不缓存选择：宿主才是事实，我们只做它的编辑面。
+
+/** 模型字段的长度上限（provider / model 各自）。够长，又不至于让一条 body 撑爆磁盘。 */
+const MAX_MODEL_PART = 128
+
+/** 普通对象（不是数组、不是 null）。路由内部多处要判形状。 */
+const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
+
+/**
+ * 读一个模型选择：`null`（跟随宿主）或 `{ provider, model }`。
+ *
+ * 三种输入都收：
+ * - `null` / `''` / 缺省 → `null`；
+ * - `{ provider, model }`；
+ * - `'provider/model'`（字符串，按**第一个** `/` 切 —— provider 不含 `/`，model 可以）。
+ *
+ * @param {unknown} value
+ * @returns {{ ok: true, value: object | null } | { ok: false, error: object }}
+ */
+function readModelChoice(value) {
+  if (value === undefined || value === null) return { ok: true, value: null }
+  if (typeof value === 'string') {
+    const text = value.trim()
+    if (text === '') return { ok: true, value: null }
+    const cut = text.indexOf('/')
+    if (cut <= 0 || cut === text.length - 1) {
+      return { ok: false, error: invalid('模型要写成 provider/model（例如 deepseek/chat）', 'model') }
+    }
+    return readModelPart(text.slice(0, cut), text.slice(cut + 1))
+  }
+  if (typeof value === 'object' && !Array.isArray(value)) {
+    return readModelPart(value.provider, value.model)
+  }
+  return { ok: false, error: invalid('模型字段要是 null、{ provider, model } 或 "provider/model"', 'model') }
+}
+
+/**
+ * @param {unknown} provider
+ * @param {unknown} model
+ * @returns {{ ok: true, value: { provider: string, model: string } } | { ok: false, error: object }}
+ */
+function readModelPart(provider, model) {
+  const p = typeof provider === 'string' ? provider.trim() : ''
+  const m = typeof model === 'string' ? model.trim() : ''
+  if (p === '' || m === '') {
+    return { ok: false, error: invalid('模型要同时给 provider 与 model（选「跟随宿主」则不要传 model）', 'model') }
+  }
+  if (p.length > MAX_MODEL_PART || m.length > MAX_MODEL_PART) {
+    return { ok: false, error: invalid(`provider / model 各自不能超过 ${MAX_MODEL_PART} 个字符`, 'model') }
+  }
+  return { ok: true, value: { provider: p, model: m } }
+}
+
+/**
+ * 宿主能选哪些模型 + 当前默认。
+ *
+ * ## 为什么不能假设一定有目录
+ *
+ * provider 是**别的插件**注册到 `llm` 服务里的。精简装配 / 刚启动 / 某个 provider 插件
+ * 没装，`listProviders()` 就是空数组 —— 这时页面要能正常打开并说"还没有可用模型"，
+ * 而不是 500。所以每个 provider 的 `listModels` 都单独 try，失败就跳过它。
+ *
+ * @param {object} rt
+ * @returns {Promise<object>}
+ */
+async function opModelCatalog(rt) {
+  let service
+  try {
+    service = typeof rt?.get === 'function' ? rt.get('llm') : undefined
+  } catch {
+    service = undefined
+  }
+  const providers = []
+  if (service !== null && service !== undefined && typeof service.listProviders === 'function') {
+    let listed = []
+    try {
+      listed = service.listProviders() ?? []
+    } catch {
+      listed = []
+    }
+    for (const provider of Array.isArray(listed) ? listed : []) {
+      const id = typeof provider?.id === 'string' ? provider.id.trim() : ''
+      if (id === '') continue
+      let models = []
+      if (typeof service.listModels === 'function') {
+        try {
+          models = (await service.listModels(id)) ?? []
+        } catch {
+          models = []
+        }
+      }
+      const rows = (Array.isArray(models) ? models : [])
+        .filter((model) => typeof model?.id === 'string' && model.id.trim() !== '')
+        .map((model) => ({ id: model.id, name: typeof model.name === 'string' && model.name !== '' ? model.name : model.id }))
+      providers.push({
+        id,
+        name: typeof provider?.name === 'string' && provider.name !== '' ? provider.name : id,
+        models: rows,
+      })
+    }
+  }
+
+  // 哪些 provider 需要用户自己配（没有 key / baseUrl）。拿不到就当"都不可配"，
+  // 而不是猜一个列表出来 —— 猜错会让页面把不可配的 provider 标成"去配置"。
+  let configurable = []
+  if (service !== null && service !== undefined && typeof service.listConfigurableProviders === 'function') {
+    try {
+      const listed = service.listConfigurableProviders() ?? []
+      configurable = (Array.isArray(listed) ? listed : [])
+        .map((entry) => (typeof entry === 'string' ? entry : entry?.id))
+        .filter((id) => typeof id === 'string' && id !== '')
+    } catch {
+      configurable = []
+    }
+  }
+
+  return { envelope: okEnvelope({ defaultSelection: defaultModelOf(rt), providers, configurable }) }
+}
+
+/**
+ * 保存宿主的默认模型（"跟随宿主"读的就是它）。
+ *
+ * 只认 `{ provider, model, reasoningEffort? }`。保存后**回读一次**：`saveSelection` 在
+ * 没有 `configEditor` 的宿主里会静默返回，只回一个 200 等于骗用户"改好了"。
+ *
+ * @param {object} rt
+ * @param {object} body
+ * @returns {Promise<object>}
+ */
+async function opSaveDefaultModel(rt, body) {
+  const provider = stringField(body, 'provider', { max: MAX_MODEL_PART, required: true })
+  if (!provider.ok) return { envelope: failEnvelope(provider.error) }
+  const model = stringField(body, 'model', { max: MAX_MODEL_PART, required: true })
+  if (!model.ok) return { envelope: failEnvelope(model.error) }
+  const effort = stringField(body, 'reasoningEffort', { max: MAX_MODEL_PART })
+
+  let service
+  try {
+    service = typeof rt?.get === 'function' ? rt.get('agentDefaultModel') : undefined
+  } catch {
+    service = undefined
+  }
+  if (service === null || service === undefined || typeof service.saveSelection !== 'function') {
+    return { envelope: failEnvelope(fail(ROUTE_ERROR.INTERNAL, '宿主没有提供默认模型服务（agentDefaultModel），无法保存')) }
+  }
+
+  const selection = { provider: provider.value.trim(), model: model.value.trim() }
+  if (effort.ok && typeof effort.value === 'string' && effort.value.trim() !== '') selection.reasoningEffort = effort.value.trim()
+
+  try {
+    await service.saveSelection(selection)
+  } catch (error) {
+    return { envelope: failEnvelope(fail(ROUTE_ERROR.INTERNAL, `默认模型没保存成功：${String(error?.message ?? error)}`)) }
+  }
+
+  const after = defaultModelOf(rt)
+  const applied = after !== null && after.provider === selection.provider && after.model === selection.model
+  /**
+   * 把**已经活着**的会话也切过去。
+   *
+   * 为什么需要这一步：物化只在"建会话"时读默认模型。用户改了默认之后，已经在跑的
+   * 「跟随宿主」Bot 仍然停在旧模型上 —— 面板写着新默认，实际回话却是旧模型，这种不一致
+   * 比不支持切换更糟。
+   *
+   * 只动 `model: null`（= 跟随宿主）的成员：单独配过模型的 Bot 不受影响。
+   * 全部 best-effort：一条失败只记进 `liveFailed`，不让整个保存失败（选择已经写进宿主了）。
+   */
+  const live = await repointFollowingSessions(rt, selection)
+  return {
+    envelope: okEnvelope({
+      defaultSelection: after,
+      requested: selection,
+      applied,
+      liveUpdated: live.updated.length,
+      liveFailed: live.failed,
+      // 宿主可能把选择落盘到别处（重启后才生效）：这时 applied 为 false 但不算失败。
+      message: applied ? null : '宿主没有立刻回读到这个选择：可能要在下一次启动后才生效',
+    }),
+  }
+}
+
+/**
+ * 把「跟随宿主」的成员会话切到新的默认模型。
+ *
+ * 数据来源是**名册**（`teams/*.json` 的 `agents[*]`），因为 `model: null` 这个事实只在
+ * 那里；Bot 文件是它的镜像。
+ *
+ * @param {object} rt
+ * @param {{ provider: string, model: string, reasoningEffort?: string }} selection
+ * @returns {Promise<{ updated: string[], failed: Array<{ sessionId: string, message: string }> }>}
+ */
+async function repointFollowingSessions(rt, selection) {
+  const updated = []
+  const failed = []
+  let controller
+  try {
+    controller = typeof rt?.get === 'function' ? rt.get('sessionController') : undefined
+  } catch {
+    controller = undefined
+  }
+  // 宿主没有会话控制器（精简装配 / 老宿主）：不是错误，只是不能立刻切换。
+  if (controller === null || controller === undefined || typeof controller.selectModel !== 'function') {
+    return { updated, failed }
+  }
+
+  const sessionIds = new Set()
+  let teams = []
+  try {
+    const listed = typeof rt.listTeams === 'function' ? await rt.listTeams() : { teams: [] }
+    teams = Array.isArray(listed?.teams) ? listed.teams : []
+  } catch {
+    teams = []
+  }
+  for (const summary of teams) {
+    let team
+    try {
+      team = await rt.readTeam(summary.id)
+    } catch {
+      continue
+    }
+    for (const record of Object.values(isRecord(team?.agents) ? team.agents : {})) {
+      if (!isRecord(record) || record.status === 'removed') continue
+      // `model` 为空 = 跟随宿主。显式配了模型的成员**不动**（那是它自己的选择）。
+      if (isRecord(record.model)) continue
+      if (typeof record.sessionId === 'string' && record.sessionId !== '') sessionIds.add(record.sessionId)
+    }
+  }
+
+  for (const sessionId of sessionIds) {
+    try {
+      await controller.selectModel({
+        sessionId,
+        provider: selection.provider,
+        model: selection.model,
+        ...(typeof selection.reasoningEffort === 'string' ? { reasoningEffort: selection.reasoningEffort } : {}),
+      })
+      updated.push(sessionId)
+    } catch (error) {
+      failed.push({ sessionId, message: String(error?.message ?? error) })
+    }
+  }
+  return { updated, failed }
+}
+
 async function opCancelTask(rt, body) {
   const teamId = teamIdOf(body)
   if (!teamId.ok) return { envelope: failEnvelope(teamId.error) }
@@ -1624,6 +2190,8 @@ async function opCancelTask(rt, body) {
     }
   }
   const before = task.status
+  /** 这一单的会话与 work：取消之后要**真的停下**它，而不只是改名字。 */
+  let live
   const written = await mutateOf(rt, teamId.value, (fresh) => {
     const record = fresh.tasks?.[taskId.value]
     if (record === undefined) {
@@ -1635,12 +2203,87 @@ async function opCancelTask(rt, body) {
         status: 409,
       })
     }
+    live = {
+      sessionId: typeof record.sessionId === 'string' && record.sessionId !== '' ? record.sessionId : null,
+      workId: isRecord(record.outgoing) && typeof record.outgoing.workId === 'string' ? record.outgoing.workId : null,
+      agentId: typeof record.assignee === 'string' ? record.assignee : null,
+    }
     record.status = 'cancelled'
+    // 令牌作废：迟到的 `team_update` 不许把一条被取消的任务改回 completed。
+    record.attemptId = null
+    record.failure = null
     record.updatedAt = nowOf(rt)
     return true
   })
   if (!written.ok) return { envelope: failEnvelope(written.error) }
-  return { envelope: okEnvelope({ teamId: teamId.value, taskId: taskId.value, status: 'cancelled', from: before }) }
+
+  /**
+   * ★ 「停止」要**真的停**（用户 2026-12-04：点了停止，任务还在跑）。
+   *
+   * 只把名册状态改成 `cancelled` 是不够的：
+   * - 会话里的那一轮还在跑，模型照样会继续说话、继续调工具；
+   * - work 还挂在 `running`，会一直占着这个 Bot 的并发名额（下一条消息只能排队）。
+   *
+   * 所以这里两件事都做，且都是 best-effort：停不下/收不掉只记日志，取消本身仍然成功
+   * （名册已经是终态，对账与守卫都会拒绝后续的 `team_update`）。
+   */
+  const stopped = await stopLiveTask(rt, live)
+  return {
+    envelope: okEnvelope({
+      teamId: teamId.value,
+      taskId: taskId.value,
+      status: 'cancelled',
+      from: before,
+      stoppedSession: stopped.session,
+      settledWork: stopped.work,
+    }),
+  }
+}
+
+/**
+ * 停掉一条正在跑的任务：中断那条会话的当前轮次，并把它的 work 结算成 `stopped`。
+ *
+ * @param {object} rt
+ * @param {{ sessionId: string | null, workId: string | null, agentId: string | null } | null} live
+ * @returns {Promise<{ session: boolean, work: boolean }>}
+ */
+async function stopLiveTask(rt, live) {
+  const result = { session: false, work: false }
+  if (live === null || live === undefined) return result
+
+  // ① 中断会话。宿主 `agent.cancel(cause)` 清空 next-turn / next-step 并 abort 当前轮。
+  if (typeof live.sessionId === 'string' && live.sessionId !== '') {
+    try {
+      const registry = typeof rt?.get === 'function' ? rt.get('agents') : undefined
+      const found = typeof registry?.get === 'function' ? registry.get(live.sessionId) : undefined
+      const agent = found?.agent ?? found
+      if (agent !== null && agent !== undefined && typeof agent.cancel === 'function') {
+        agent.cancel({ kind: 'user' })
+        result.session = true
+      }
+    } catch (error) {
+      if (typeof rt.warn === 'function') rt.warn(`agent-team: 停会话 ${live.sessionId} 失败（任务已取消，但那一轮可能还在跑）：${String(error?.message ?? error)}`)
+    }
+  }
+
+  // ② 结算 work。不结算的话它会永远 `running`，那个 Bot 的名额就再也放不出来。
+  if (typeof live.workId === 'string' && live.workId !== '') {
+    try {
+      const db = typeof rt.db === 'function' ? await rt.db() : rt.db
+      if (db !== null && db !== undefined && typeof db.settleWork === 'function') {
+        const current = typeof db.getWork === 'function' ? await db.getWork(live.workId) : null
+        const terminal = current !== null && isRecord(current)
+          && ['done', 'failed', 'stopped'].includes(current.status)
+        if (!terminal) {
+          await db.settleWork(live.workId, { status: 'stopped', summary: '用户取消了这条任务' })
+          result.work = true
+        }
+      }
+    } catch (error) {
+      if (typeof rt.warn === 'function') rt.warn(`agent-team: 结算 work ${live.workId} 失败（它会一直占着名额，等对账）：${String(error?.message ?? error)}`)
+    }
+  }
+  return result
 }
 
 // ---------------------------------------------------------------------------
@@ -2024,11 +2667,16 @@ export function createRoutes(rt) {
         case 'create-task': answer = await opCreateTask(rt, payload); break
         case 'cancel-task': answer = await opCancelTask(rt, payload); break
         case 'send-user-message': answer = await opSendUserMessage(rt, payload); break
+        case 'team-workspace': answer = await opTeamWorkspace(rt, payload); break
+        case 'log-tail': answer = await opLogTail(rt, payload); break
+        case 'model-catalog': answer = await opModelCatalog(rt); break
+        case 'save-default-model': answer = await opSaveDefaultModel(rt, payload); break
         default: return { envelope: failEnvelope(fail(ROUTE_ERROR.UNKNOWN_OP, `未知操作 ${describe(op)}`)) }
       }
       // 落盘成功之后**只发起** kick（Task 14 §8）：`kick` 返回的 promise 被刻意丢弃。
       const envelope = answer?.envelope
       if (envelope?.ok === true && KICK_AFTER.has(op)) kick(rt, payload.teamId ?? envelope.value?.teamId)
+      logRoute(rt, op, payload, envelope)
       return answer
     } catch (error) {
       if (typeof rt.warn === 'function') rt.warn(`agent-team: ${op} 失败：${String(error?.message ?? error)}`)
@@ -2105,9 +2753,15 @@ export async function ensureSeedTeam(rt, options = {}) {
     return { created: false, reason: `list-failed: ${String(error?.message ?? error)}` }
   }
   const known = Array.isArray(listed?.teams) ? listed.teams : []
-  if (known.length > 0) return { created: false, reason: 'exists' }
+  if (known.length > 0) {
+    // ★ 老数据里这支默认队叫「插件开发团队」；用户 2026-12-04 把它定为「智能团队」。
+    //   只改**我们自己建的那一支**（名字逐字等于旧默认名、且只有一支），读写走 rt 的
+    //   事务入口；改不动就保持原样（改名不是启动的必要条件）。
+    await renameLegacySeedTeam(rt, known)
+    return { created: false, reason: 'exists' }
+  }
 
-  const name = typeof options.name === 'string' && options.name.trim() !== '' ? options.name.trim() : '默认团队'
+  const name = typeof options.name === 'string' && options.name.trim() !== '' ? options.name.trim() : PLUGIN_TEAM_NAME
   const taken = new Set(known.map((team) => team.id))
   for (let attempt = 0; attempt < 8; attempt += 1) {
     const teamId = newTeamId()
@@ -2117,20 +2771,102 @@ export async function ensureSeedTeam(rt, options = {}) {
       id: teamId,
       name,
       leadId,
-      workspaceId: 'default',
+      // ★ 每支团队一个**自己的**工作区目录。
+      //
+      //   以前这里恒写 `'default'`，而 `workspacePath()` 把它拼成 `<root>/workspaces/default`
+      //   —— 所有团队共用一个 cwd，且那个目录**从来没有被创建过**（`materialize` 里虽然
+      //   mkdir 了，但只在派单时才跑到）。用户看到的后果是：会话没有地方落文件，
+      //   "工作区里有什么"无从查起。
+      workspaceId: teamId,
       createdAt: nowOf(rt),
     })
     team.phase = 'running'
-    const added = __addAgent(team, { id: leadId, name: 'Lead', role: '队长', isLead: true, persona: LEAD_PERSONA })
+    /**
+     * 种子团队的成员**不写死模型**：记录的 `model: null` 就是「跟随宿主」。
+     *
+     * 以前这里把当时的宿主默认抄进每个成员，面板的「模型」一栏才不至于显示"无"；代价是
+     * 用户在宿主里换了默认模型，这支队永远停在旧的上面。现在面板把空值显示成「跟随宿主」，
+     * 物化在派单时再读一次默认（`materialize` 的回落），两边语义一致。
+     */
+    const added = __addAgent(team, {
+      id: leadId,
+      name: 'Lead',
+      role: '队长',
+      isLead: true,
+      persona: LEAD_PERSONA,
+    })
     if (added.ok !== true) return { created: false, reason: 'lead-refused' }
+    // ★ 默认团队带一支**插件开发小队**（用户 2026-12-03 指定）。
+    //
+    //   以前只建一个光杆 Lead：用户第一屏看到的是一支没有人的团队，"派活"无从谈起。
+    //   四个角色各带自己的能力声明（见 PLUGIN_TEAM_MEMBERS）；能力真正落到会话上靠
+    //   `materialize` 的 `applyCapabilities`，那是派单时才发生的，这里只写名册。
+    for (const member of PLUGIN_TEAM_MEMBERS) {
+      const spec = {
+        id: newAgentId(),
+        name: member.name,
+        role: member.role,
+        persona: member.persona,
+        capabilities: [...member.capabilities],
+      }
+      // 名字撞了就换一个能认出来的后缀，**不**跳过这个人（少一个人比名字难看更糟）。
+      let outcome = __addAgent(team, spec)
+      for (let n = 2; outcome.ok !== true && n <= 5; n += 1) {
+        outcome = __addAgent(team, { ...spec, id: newAgentId(), name: `${member.name}${n}` })
+      }
+      if (outcome.ok !== true) {
+        // 一个成员加不进去不该让整支团队建不出来：记在 detailless 结果里，Lead 仍在。
+        warnLine(rt, `种子团队的成员「${member.name}」没能加进名册：${outcome.reason}`)
+      }
+    }
     try {
       await rt.writeTeam(teamId, team)
     } catch (error) {
       return { created: false, reason: `write-failed: ${String(error?.message ?? error)}` }
     }
-    return { created: true, teamId, leadId }
+    // 团队刚建好就要有 Bot 文件：否则面板列不出这个 Lead，群聊 @ 它也解析不到。
+    await ensureBotsForTeam(rt, teamId)
+    return { created: true, teamId, leadId, memberCount: Object.keys(team.agents).length }
   }
   return { created: false, reason: 'id-collision' }
+}
+
+/**
+ * 把旧的默认团队名（「插件开发团队」）改成现在的「智能团队」。
+ *
+ * 只动**唯一一支**名字逐字等于旧名的团队；同名的不止一支时不动（那可能是用户自己建
+ * 的，改名是在改用户数据）。失败只 warn。
+ *
+ * @param {object} rt
+ * @param {Array<{ id?: string, name?: string }>} known
+ */
+async function renameLegacySeedTeam(rt, known) {
+  const LEGACY = '插件开发团队'
+  const hits = known.filter((team) => team?.name === LEGACY && typeof team?.id === 'string')
+  if (hits.length !== 1) return
+  const teamId = hits[0].id
+  try {
+    if (typeof rt.mutateTeam === 'function') {
+      await rt.mutateTeam(teamId, (team) => {
+        if (team?.name === LEGACY) team.name = PLUGIN_TEAM_NAME
+      })
+    } else if (typeof rt.writeTeam === 'function' && typeof rt.readTeam === 'function') {
+      const team = await rt.readTeam(teamId)
+      if (team?.name !== LEGACY) return
+      await rt.writeTeam(teamId, { ...team, name: PLUGIN_TEAM_NAME })
+    }
+  } catch (error) {
+    warnLine(rt, `旧默认团队没能改名成「${PLUGIN_TEAM_NAME}」（不影响使用）：${String(error?.message ?? error)}`)
+  }
+}
+
+/**
+ * 种子阶段的一条告警（`rt.warn` 缺失时静默 —— 建团队本身照常成功）。
+ * @param {object} rt
+ * @param {string} message
+ */
+function warnLine(rt, message) {
+  if (typeof rt?.warn === 'function') rt.warn(`agent-team: ${message}`)
 }
 
 /**
@@ -2165,17 +2901,26 @@ export async function createTeamForClaim(rt, request = {}) {
   // 没给名字就起一个能看懂的：`团队 3`（取"现有团队数 + 1"，撞了就顺延）。
   let name = wanted === '' ? defaultTeamName(known) : wanted
   const nameDuplicate = wanted !== '' && known.some((team) => team.name === name)
-  const workspaceId = typeof request?.workspaceId === 'string' && request.workspaceId.trim() !== ''
+  /** 调用方点名了工作区就用它；没点名就**在建出 teamId 之后**用 teamId（一团队一目录）。 */
+  const wantedWorkspace = typeof request?.workspaceId === 'string' && request.workspaceId.trim() !== ''
     ? request.workspaceId.trim()
-    : 'default'
+    : ''
 
   for (let attempt = 0; attempt < 8; attempt += 1) {
     const teamId = newTeamId()
     if (taken.has(teamId)) continue
     const leadId = newAgentId()
+    const workspaceId = wantedWorkspace === '' ? teamId : wantedWorkspace
     const team = emptyTeam({ id: teamId, name, leadId, workspaceId, createdAt: nowOf(rt) })
     team.phase = 'running'
-    const added = __addAgent(team, { id: leadId, name: 'Lead', role: '队长', isLead: true, persona: LEAD_PERSONA })
+    // 与 `ensureSeedTeam` 同一条：领队的 `model` 也留空 = 跟随宿主。
+    const added = __addAgent(team, {
+      id: leadId,
+      name: 'Lead',
+      role: '队长',
+      isLead: true,
+      persona: LEAD_PERSONA,
+    })
     if (added.ok !== true) {
       return { ok: false, code: ROUTE_ERROR.INTERNAL, message: '建团队时领队没能加进名册' }
     }
@@ -2183,6 +2928,17 @@ export async function createTeamForClaim(rt, request = {}) {
       await rt.writeTeam(teamId, team)
     } catch (error) {
       return { ok: false, code: (error?.code === 'read-only' ? ROUTE_ERROR.READ_ONLY : ROUTE_ERROR.INTERNAL), message: String(error?.message ?? error) }
+    }
+    // 与 `ensureSeedTeam` 同一条：新团队的 Lead 立刻有 Bot 文件（面板 / @ 都依赖它）。
+    await ensureBotsForTeam(rt, teamId)
+    // ★ 工作区：目录建出来 + **登记进宿主的 workspaceRegistry**（用户 2026-12-04：
+    //   会话要在宿主的 Workspace 里看得到）。幂等；失败不影响建团队。
+    if (typeof rt.ensureWorkspaceOf === 'function') {
+      try {
+        await rt.ensureWorkspaceOf(teamId)
+      } catch (error) {
+        if (typeof rt.warn === 'function') rt.warn(`团队工作区没建起来：${String(error?.message ?? error)}`)
+      }
     }
     return { ok: true, teamId, leadId, name, workspaceId, nameDuplicate }
   }

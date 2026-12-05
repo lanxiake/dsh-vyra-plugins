@@ -466,6 +466,8 @@ test('t01 真会话一轮里调通 team_post（D1 回归）', { timeout: 180_000
   await queueTask(frame, seeded.teamId, { from: seeded.leadId, to: alice, subject: '在群里打个招呼' })
 
   const dispatched = await rt.scheduler.dispatchTo(seeded.teamId, alice, { byAgentId: seeded.leadId })
+
+
   const took = await until(async () => {
     const { events } = await readEventsDetailed(sandbox, seeded.teamId)
     return events.some(event => event.kind === 'group')

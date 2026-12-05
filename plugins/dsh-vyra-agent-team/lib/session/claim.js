@@ -73,6 +73,38 @@ async function readTeamSafe(rt, teamId) {
   }
 }
 
+
+/**
+ * 认领 / 解绑之后同步 **Lead 会话镜像**（`rt.leadSessions`）。
+ *
+ * ★ 为什么这里也要写：执行层守卫（`tools.guard`）是**同步**调用的，只能读这份内存镜像。
+ * 名册改了而镜像没改，用户就会看到"我刚认领成 Lead，`team_list` 却说我不是 Lead"
+ * —— 真机症状正是 Lead 回答"我这边看不到任何成员"。
+ *
+ * 镜像形状是 `Map<sessionId, teamId>`；老装配可能给的是 `Set` / 函数，这里只处理 Map
+ * 和 Set（函数形态由装配层自己维护，不在这里覆盖）。
+ *
+ * @param {object} rt
+ * @param {{ sessionId: string, teamId: string, add: boolean }} input
+ */
+function syncLeadMirror(rt, { sessionId, teamId, add }) {
+  if (typeof sessionId !== 'string' || sessionId === '') return
+  const mirror = rt?.leadSessions
+  try {
+    if (mirror instanceof Map) {
+      if (add) mirror.set(sessionId, teamId)
+      else mirror.delete(sessionId)
+      return
+    }
+    if (mirror instanceof Set) {
+      if (add) mirror.add(sessionId)
+      else mirror.delete(sessionId)
+    }
+  } catch {
+    // 镜像只是缓存；写不进去不影响名册（下一次重建索引会重算）。
+  }
+}
+
 /**
  * 这条会话现在属于哪支团队 —— **只读，不写盘**。
  *
@@ -192,6 +224,8 @@ export async function claimSession(rt, request) {
         return
       }
       lead.sessionId = sessionId
+      // 执行层守卫读的同步镜像也要跟上（否则认领完 Lead 仍然被拒）。
+      syncLeadMirror(rt, { sessionId, teamId, add: true })
       // 账本：**不是判据**（判据是 `lead.sessionId`），只记"谁在什么时候认领的"。
       if (!isRecord(team.claimedSessions)) team.claimedSessions = {}
       team.claimedSessions[sessionId] = { at: now, by: CLAIMED_BY }
@@ -199,6 +233,8 @@ export async function claimSession(rt, request) {
       if (holder !== null && isRecord(team.claimedSessions) && Object.hasOwn(team.claimedSessions, holder)) {
         delete team.claimedSessions[holder]
       }
+      // 被接管（或换绑前）的那条旧会话不再是 Lead：镜像里要摘掉。
+      if (holder !== null && holder !== sessionId) syncLeadMirror(rt, { sessionId: holder, teamId, add: false })
       outcome = { ok: true, code: CLAIM_REASON.OK, teamId, leadId, reused: false, previousSessionId: holder }
     })
   } catch (error) {
@@ -257,6 +293,8 @@ export async function releaseSession(rt, request) {
       for (const record of Object.values(isRecord(fresh.agents) ? fresh.agents : {})) {
         if (!isRecord(record) || record.sessionId !== sessionId) continue
         record.sessionId = null
+        // 解绑之后这条会话不再是任何团队的 Lead：从同步镜像里摘掉。
+        syncLeadMirror(rt, { sessionId, teamId: fresh?.id ?? team.id ?? '', add: false })
         wasClaimed = true
       }
       if (isRecord(fresh.claimedSessions) && Object.hasOwn(fresh.claimedSessions, sessionId)) {

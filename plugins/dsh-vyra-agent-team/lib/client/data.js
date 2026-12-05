@@ -141,6 +141,13 @@ export const CLIENT_OPS = Object.freeze([
   'create-task',
   'cancel-task',
   'send-user-message',
+  // 团队工作区（只读）：面板用它回答"会话产物落在哪、里面有什么"。
+  'team-workspace',
+  // 运行日志尾部（只读）：面板「诊断」用。
+  'log-tail',
+  // 模型目录（只读）与宿主默认模型（写）：「跟随宿主」的 Bot 实际就跑在它上面。
+  'model-catalog',
+  'save-default-model',
   // Bot 的增删改（M2 之后宿主 `web-routes.js` 的 op 表里已经有了）。客户端这份副本必须跟上：
   // 「先列 Bot」的侧栏要新建 Bot、设置抽屉要把 `maxConcurrentTasks` 存回去，两者都走这三个 op。
   // `test/client-data.test.mjs` 的那条"没漂移"用例就是让两边对齐的唯一闸门。

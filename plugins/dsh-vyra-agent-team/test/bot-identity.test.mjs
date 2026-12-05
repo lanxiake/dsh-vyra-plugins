@@ -155,3 +155,8 @@ describe('identity：常量与纯函数性', () => {
 function escapeRegExp(value) {
   return String(value).replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')
 }
+test('★ 身份段写清回答通道：直接回复用户看不见，要 team_post', () => {
+  const text = identityFor({ bot })
+  assert.match(text, /team_post/u)
+  assert.match(text, /NOT visible/u)
+})

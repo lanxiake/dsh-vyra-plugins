@@ -51,6 +51,22 @@ const SUBJECT_MAX = 60
 export const DEFAULT_BOT_RULE =
   'You are the default Bot: when the user addresses the team without naming anyone, you answer.'
 
+/**
+ * 回答用户的**唯一可见通道**。
+ *
+ * ## 为什么必须写进身份段
+ *
+ * 模型在自己的会话里说的每一句话，**用户都看不见**：面板读的是群事件账本，只有
+ * `team_post` 会往账本里写一条 `group` 事件。真机症状就是"发出去没人回"——
+ * 模型其实回了，只是回在了自己的会话里。
+ *
+ * 所以这条不是可选的礼貌提示，是"怎么被看见"的操作说明。派活消息里也有一份
+ * （`delivery.renderDispatch`），两处都在，因为模型看到的上下文来自两条不同的路。
+ */
+export const REPLY_RULE =
+  'Your plain replies are NOT visible to the user. To answer in the chat, call team_post with your text. '
+  + 'Use team_update only to report this task\'s status/summary.'
+
 /** 在忙清单的开场白：说清"这是清单，不是对话"。 */
 const BUSY_HINT =
   'These are separate tasks, each with its own conversation that you cannot read from here. '
@@ -91,6 +107,7 @@ export function identityFor({ bot, task, busyTasks = [] } = {}) {
   if (filled(bot.persona)) lines.push('', bot.persona.trim())
   if (filled(bot.instructions)) lines.push('', bot.instructions.trim())
   if (bot.isDefault === true) lines.push('', DEFAULT_BOT_RULE)
+  lines.push('', '# How to answer', REPLY_RULE)
 
   if (filled(task?.id) && task?.kind === 'task') {
     lines.push('', taskSection(task))
@@ -120,5 +137,23 @@ function taskSection(task) {
     '# This conversation',
     `This session carries task ${task.id}「${oneLine(task.subject, SUBJECT_MAX)}」.`,
     'Finish it, report with team_update, then end your turn. Your result goes back to the user automatically.',
+  ].join('\n')
+}
+
+/**
+ * 主对话（用户在群聊里直接对它说的话）那一段。
+ *
+ * 这是"和 Bot 说话"的会话：用户期待的是**回复**，不是一个被结算的任务。所以：
+ * 用 `team_post` 回答（用户看得见的那条路），再把这一轮当主对话任务收掉。
+ *
+ * @param {{ id: string, subject?: unknown }} task
+ * @returns {string}
+ */
+function chatSection(task) {
+  return [
+    '# This conversation',
+    `The user said「${oneLine(task.subject, SUBJECT_MAX)}」.`,
+    'Answer them with team_post (that is the only place they can see it), then call team_update '
+    + 'with status "completed" so this turn is settled.',
   ].join('\n')
 }

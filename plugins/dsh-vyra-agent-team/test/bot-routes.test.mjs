@@ -17,8 +17,9 @@ import { after, describe, test } from 'node:test'
 
 import { deleteBot, listBots, newBot, readBot, writeBot } from '../lib/bot/store.js'
 import { newTask, writeTask } from '../lib/bot/tasks.js'
-import { readTeam, writeTeam } from '../lib/state/team.js'
+
 import { acquire, release } from '../lib/state/lock.js'
+import { __addAgent, __addTask, listTeams, mutateTeam, readTeam, writeTeam } from '../lib/state/team.js'
 import { createRoutes, OP_NAMES } from '../lib/web-routes.js'
 
 const TIMEOUT_MS = 5000
@@ -67,6 +68,8 @@ async function makeRt({ connection = fakeConnection(), writable = true } = {}) {
     // 注意 `rt.` 上的是**绑定过 root** 的版本（只收 teamId），与 `state/team.js` 的两参签名不同。
     readTeam: (teamId) => readTeam(root, teamId),
     writeTeam: (teamId, team) => writeTeam(root, teamId, team),
+    // 生产装配有它（`index.js` 的 `listTeams`）。`delete-bot` 要扫全部团队名册里的在跑任务。
+    listTeams: () => listTeams(root),
     now: () => 1_800_000_000_000,
     warn: () => undefined,
   }
@@ -287,11 +290,229 @@ describe('delete-bot', () => {
     assert.equal((await listBots(rt.root)).bots.length, 1, '★ 拒绝时 Bot 仍在')
   })
 
+  test('★ 名册上只有任务（`tasks/` 里没有）也不能删：群聊派出来的主对话只写名册', { timeout: TIMEOUT_MS }, async () => {
+    // 真机 e2e 发现：`activeTasksOf` 只读 `tasks/` 目录，而 `group.js` 的派单只写
+    // `teams/<id>.json`。结果一个正开着单据聊天的 Bot 被判成"空闲"直接删掉，
+    // 那条会话 / work 就永远没人认领了。
+    const rt = await makeRt()
+    const teamId = await seedTeam(rt)
+    const created = await call(rt, OP_NAMES.CREATE_BOT, { name: 'Bob', teamId })
+    const botId = created.value.botId
+    const agentId = `a_${botId.slice(2)}`
+    await mutateTeam(rt.root, teamId, (team) => {
+      const added = __addTask(team, { id: 'k_0000000a', subject: '正在聊', assignee: agentId })
+      assert.equal(added.ok, true, JSON.stringify(added))
+      added.task.status = 'in_progress'
+      added.task.kind = 'chat'
+      added.task.outgoing = { workId: 'w_0000000a' }
+    })
+
+    const envelope = await call(rt, OP_NAMES.DELETE_BOT, { botId })
+    assert.equal(envelope.ok, false, '★ 名册里在跑的任务也必须挡住删除')
+    assert.equal(envelope.error.status, 409)
+  })
+
   test('删不存在的 Bot → 幂等成功（removed: false）', { timeout: TIMEOUT_MS }, async () => {
     const rt = await makeRt()
     const envelope = await call(rt, OP_NAMES.DELETE_BOT, { botId: 'b_0000dead' })
     assert.equal(envelope.ok, true, JSON.stringify(envelope))
     assert.equal(envelope.value.removed, false)
+  })
+})
+
+describe('模型：每个 Bot 的「跟随宿主」与宿主的默认模型', () => {
+  /**
+   * bot-routes 的 `makeRt` 没有把额外服务挂进 `services`。
+   * 这里在 `call` 之前直接换 `rt.get`：`createRoutes` 捕获的是 rt 对象，
+   * op 在执行时才调 `rt.get('llm')`，所以后换有效（也让"没有服务"这类用例一行就能造）。
+   */
+  function withModelServices(rt, { llm, defaults } = {}) {
+    const base = rt.get
+    rt.get = (name) => {
+      if (name === 'llm') return llm
+      if (name === 'agentDefaultModel') return defaults
+      return base(name)
+    }
+    return rt
+  }
+
+  const fakeLlm = () => ({
+    listProviders: () => [{ id: 'deepseek', name: 'DeepSeek' }, { id: 'empty' }],
+    listModels: async (provider) => (provider === 'deepseek'
+      ? [{ id: 'chat', name: 'Chat' }, { id: 'reasoner', name: 'Reasoner' }]
+      : []),
+    listConfigurableProviders: () => ['deepseek'],
+  })
+
+  function fakeDefaults(initial = { provider: 'cli-claude', model: 'default' }) {
+    let current = { ...initial }
+    const saved = []
+    return {
+      saved,
+      currentSelection: () => ({ ...current }),
+      saveSelection: async (next) => {
+        current = { provider: next.provider, model: next.model }
+        saved.push({ ...next })
+      },
+    }
+  }
+
+  test('★ model-catalog：默认选择 + 每个 provider 的模型（空 provider 也列出来）', { timeout: TIMEOUT_MS }, async () => {
+    const rt = withModelServices(await makeRt(), { llm: fakeLlm(), defaults: fakeDefaults() })
+    const envelope = await call(rt, OP_NAMES.MODEL_CATALOG, {})
+    assert.equal(envelope.ok, true, JSON.stringify(envelope))
+    assert.deepEqual(envelope.value.defaultSelection, { provider: 'cli-claude', model: 'default' })
+    const byId = new Map(envelope.value.providers.map((provider) => [provider.id, provider]))
+    assert.deepEqual([...byId.keys()], ['deepseek', 'empty'])
+    assert.deepEqual(byId.get('deepseek').models.map((model) => model.id), ['chat', 'reasoner'])
+    assert.deepEqual(byId.get('empty').models, [])
+    assert.deepEqual(envelope.value.configurable, ['deepseek'])
+  })
+
+  test('★ model-catalog：宿主没有 llm / agentDefaultModel 也不炸（空目录 + 空默认）', { timeout: TIMEOUT_MS }, async () => {
+    const rt = await makeRt()
+    const envelope = await call(rt, OP_NAMES.MODEL_CATALOG, {})
+    assert.equal(envelope.ok, true, JSON.stringify(envelope))
+    assert.deepEqual(envelope.value.providers, [])
+    assert.equal(envelope.value.defaultSelection, null)
+    assert.deepEqual(envelope.value.configurable, [])
+  })
+
+  test('★ model-catalog：某个 provider 的 listModels 抛错 → 跳过它，其余照常', { timeout: TIMEOUT_MS }, async () => {
+    const llm = {
+      listProviders: () => [{ id: 'bad' }, { id: 'good' }],
+      listModels: async (provider) => {
+        if (provider === 'bad') throw new Error('炸了')
+        return [{ id: 'm1' }]
+      },
+    }
+    const rt = withModelServices(await makeRt(), { llm, defaults: fakeDefaults() })
+    const envelope = await call(rt, OP_NAMES.MODEL_CATALOG, {})
+    assert.equal(envelope.ok, true)
+    const byId = new Map(envelope.value.providers.map((provider) => [provider.id, provider]))
+    assert.deepEqual(byId.get('bad').models, [])
+    assert.deepEqual(byId.get('good').models, [{ id: 'm1', name: 'm1' }])
+  })
+
+  test('★ save-default-model：写进 agentDefaultModel，回读确认 applied', { timeout: TIMEOUT_MS }, async () => {
+    const defaults = fakeDefaults()
+    const rt = withModelServices(await makeRt(), { llm: fakeLlm(), defaults })
+    const envelope = await call(rt, OP_NAMES.SAVE_DEFAULT_MODEL, { provider: 'deepseek', model: 'reasoner' })
+    assert.equal(envelope.ok, true, JSON.stringify(envelope))
+    assert.deepEqual(defaults.saved, [{ provider: 'deepseek', model: 'reasoner' }])
+    assert.deepEqual(envelope.value.defaultSelection, { provider: 'deepseek', model: 'reasoner' })
+    assert.equal(envelope.value.applied, true)
+  })
+
+  test('★ save-default-model：宿主没提供默认模型服务 → internal（不假装保存成功）', { timeout: TIMEOUT_MS }, async () => {
+    const rt = await makeRt()
+    const envelope = await call(rt, OP_NAMES.SAVE_DEFAULT_MODEL, { provider: 'p', model: 'm' })
+    assert.equal(envelope.ok, false)
+    assert.equal(envelope.error.code, 'internal')
+  })
+
+  test('save-default-model：provider / model 为空或超长 → invalid', { timeout: TIMEOUT_MS }, async () => {
+    const rt = withModelServices(await makeRt(), { llm: fakeLlm(), defaults: fakeDefaults() })
+    for (const body of [{ model: 'm' }, { provider: 'p' }, { provider: ' ', model: 'm' }, { provider: 'p', model: 'x'.repeat(200) }]) {
+      const envelope = await call(rt, OP_NAMES.SAVE_DEFAULT_MODEL, body)
+      assert.equal(envelope.ok, false, JSON.stringify(body))
+      assert.equal(envelope.error.code, 'invalid')
+    }
+  })
+
+  test('★ save-default-model：把「跟随宿主」的已建会话也切过去，单独配过模型的成员不动', { timeout: TIMEOUT_MS }, async () => {
+    const rt = withModelServices(await makeRt(), { llm: fakeLlm(), defaults: fakeDefaults() })
+    const teamId = await seedTeam(rt)
+    // 名册上两个成员：一个跟随（model:null）、一个单独配了模型。
+    await mutateTeam(rt.root, teamId, (team) => {
+      __addAgent(team, { id: 'a_00000001', name: '跟随', persona: '你是跟随。' })
+      __addAgent(team, { id: 'a_00000002', name: '单独', persona: '你是单独。' })
+      team.agents.a_00000001.sessionId = 's_follow'
+      team.agents.a_00000002.sessionId = 's_own'
+      team.agents.a_00000002.model = { provider: 'x', model: 'y' }
+    })
+    const selected = []
+    rt.get = ((base) => (name) => {
+      if (name === 'sessionController') {
+        return { selectModel: async (body) => { selected.push(body) } }
+      }
+      return base(name)
+    })(rt.get)
+
+    const envelope = await call(rt, OP_NAMES.SAVE_DEFAULT_MODEL, { provider: 'deepseek', model: 'reasoner' })
+    assert.equal(envelope.ok, true, JSON.stringify(envelope))
+    assert.equal(envelope.value.liveUpdated, 1, '只切「跟随宿主」的那条会话')
+    assert.deepEqual(selected, [{ sessionId: 's_follow', provider: 'deepseek', model: 'reasoner' }])
+  })
+
+  test('★ save-default-model：已有会话切换失败只是记在 liveFailed，保存本身仍然成功', { timeout: TIMEOUT_MS }, async () => {
+    const rt = withModelServices(await makeRt(), { llm: fakeLlm(), defaults: fakeDefaults() })
+    const teamId = await seedTeam(rt)
+    await mutateTeam(rt.root, teamId, (team) => {
+      __addAgent(team, { id: 'a_00000001', name: '跟随', persona: '你是跟随。' })
+      team.agents.a_00000001.sessionId = 's_follow'
+    })
+    rt.get = ((base) => (name) => {
+      if (name === 'sessionController') {
+        return { selectModel: async () => { throw new Error('会话已经不在') } }
+      }
+      return base(name)
+    })(rt.get)
+
+    const envelope = await call(rt, OP_NAMES.SAVE_DEFAULT_MODEL, { provider: 'deepseek', model: 'chat' })
+    assert.equal(envelope.ok, true, '选择已经写进宿主，不能因为一条老会话失败就报错')
+    assert.equal(envelope.value.liveUpdated, 0)
+    assert.equal(envelope.value.liveFailed.length, 1)
+    assert.match(envelope.value.liveFailed[0].message, /不在/u)
+  })
+
+  test('★ save-default-model：宿主没有 sessionController 也不炸（只是不切活的会话）', { timeout: TIMEOUT_MS }, async () => {
+    const rt = withModelServices(await makeRt(), { llm: fakeLlm(), defaults: fakeDefaults() })
+    const envelope = await call(rt, OP_NAMES.SAVE_DEFAULT_MODEL, { provider: 'deepseek', model: 'chat' })
+    assert.equal(envelope.ok, true)
+    assert.equal(envelope.value.liveUpdated, 0)
+    assert.deepEqual(envelope.value.liveFailed, [])
+  })
+
+  test('★ create-bot：不传 model → 记录里是 null（跟随宿主，而不是抄一份当时的默认）', { timeout: TIMEOUT_MS }, async () => {
+    const rt = withModelServices(await makeRt(), { llm: fakeLlm(), defaults: fakeDefaults() })
+    const envelope = await call(rt, OP_NAMES.CREATE_BOT, { name: '跟随者' })
+    assert.equal(envelope.ok, true, JSON.stringify(envelope))
+    const bot = await readBot(rt.root, envelope.value.botId)
+    assert.equal(bot.model, null, 'null 才是跟随宿主；写死一份默认会让它永远停在旧模型')
+  })
+
+  test('★ create-bot：传 `provider/model` → 存成 { provider, model }', { timeout: TIMEOUT_MS }, async () => {
+    const rt = await makeRt()
+    const envelope = await call(rt, OP_NAMES.CREATE_BOT, { name: '专配', model: 'deepseek/chat' })
+    assert.equal(envelope.ok, true, JSON.stringify(envelope))
+    const bot = await readBot(rt.root, envelope.value.botId)
+    assert.deepEqual(bot.model, { provider: 'deepseek', model: 'chat' })
+  })
+
+  test('★ create-bot / save-bot：坏模型写法 → invalid，且不改记录', { timeout: TIMEOUT_MS }, async () => {
+    const rt = await makeRt()
+    const bad = await call(rt, OP_NAMES.CREATE_BOT, { name: '坏模型', model: 'deepseek' })
+    assert.equal(bad.ok, false)
+    assert.equal(bad.error.code, 'invalid')
+
+    const created = await call(rt, OP_NAMES.CREATE_BOT, { name: '好模型', model: 'deepseek/chat' })
+    const botId = created.value.botId
+    const saved = await call(rt, OP_NAMES.SAVE_BOT, { botId, model: { provider: '', model: 'chat' } })
+    assert.equal(saved.ok, false)
+    assert.equal(saved.error.code, 'invalid')
+    const bot = await readBot(rt.root, botId)
+    assert.deepEqual(bot.model, { provider: 'deepseek', model: 'chat' }, '被拒的请求不落盘')
+  })
+
+  test('★ save-bot：model: null → 改回「跟随宿主」', { timeout: TIMEOUT_MS }, async () => {
+    const rt = await makeRt()
+    const created = await call(rt, OP_NAMES.CREATE_BOT, { name: '改回跟随', model: 'deepseek/chat' })
+    const botId = created.value.botId
+    const saved = await call(rt, OP_NAMES.SAVE_BOT, { botId, model: null })
+    assert.equal(saved.ok, true, JSON.stringify(saved))
+    const bot = await readBot(rt.root, botId)
+    assert.equal(bot.model, null)
   })
 })
 

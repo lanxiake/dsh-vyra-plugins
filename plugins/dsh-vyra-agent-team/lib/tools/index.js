@@ -100,12 +100,14 @@ const INSTALLED = new WeakMap()
  * @param {object} agentCtx
  * @returns {string[] | undefined}
  */
-function restrictableNamesOf(agentCtx) {
+function restrictableNamesOf(agentCtx, scope) {
   const tools = agentCtx?.tools
   if (typeof tools?.view !== 'function') return undefined
   try {
-    // `agentCtx.ctx` 是这个会话的 Cordis ctx；没有它就退成全局视图。
-    const view = tools.view(agentCtx.ctx)
+    // ★ `view(scope)` 的 scope 是**作用域键**（宿主 `setup(agentCtx, agent)` 的第二个参数），
+    //   不是那个 ctx 对象：`scopeOf(ctx)` 才是键。以前传 ctx 对象，`chainLayers` 认不出来，
+    //   只剩全局层 —— `pwsh` 之外的工具全被当成"不可限制"。
+    const view = tools.view(typeof scope === 'object' && scope !== null ? scope : agentCtx.ctx)
     const names = view?.restrictableNames
     if (names === undefined || names === null) return undefined
     const list = names instanceof Set ? [...names] : Array.isArray(names) ? names : null
@@ -176,7 +178,12 @@ function makeGuard(rt) {
   return function guardTool(execution) {
     const name = typeof execution?.name === 'string' ? execution.name : ''
     if (!LEAD_ONLY_TOOL_NAMES.includes(name)) return undefined
-    const sessionId = execution?.agent?.id ?? execution?.agent?.session?.id
+    // `execution.agent` 在宿主里是 Agent 对象（`agent.id`），但替身 / 老路径可能直接给
+    // 一个 id 字符串。两种都认 —— 认不出来就 fail-closed，而不是悄悄放行。
+    const raw = execution?.agent
+    const sessionId = typeof raw === 'string'
+      ? raw
+      : (raw?.id ?? raw?.session?.id)
     if (isLeadSessionSync(rt, sessionId) === true) return undefined
     return `${name} 只给 Lead 用：这个会话不是 Lead（或者是成员 / 身份认不出来）。`
       + '成员用 team_update 上报、team_post 发言、team_ask 问人。'
@@ -201,7 +208,7 @@ function makeGuard(rt) {
  *   warnings: string[],
  * }}
  */
-export function installToolsFor(agentCtx, role, rt) {
+export function installToolsFor(agentCtx, role, rt, scope) {
   if (agentCtx === null || typeof agentCtx !== 'object') throw new TypeError('installToolsFor 需要 agentCtx')
   if (rt === null || typeof rt !== 'object') throw new TypeError('installToolsFor 需要 rt')
   const wanted = ROLE_TOOLS[role]
@@ -249,11 +256,14 @@ export function installToolsFor(agentCtx, role, rt) {
   let denyApplied = []
   if (deny.length > 0) {
     try {
-      const restrictable = restrictableNamesOf(agentCtx)
+      const restrictable = restrictableNamesOf(agentCtx, scope)
       // 只有"宿主是的认可遮"的名字才送进去；一个都没有时**一次都不调**（避免整批失败）。
       const toSend = restrictable === undefined ? deny : deny.filter((name) => restrictable.includes(name))
       if (toSend.length > 0) {
-        const result = restrictUnknownTools(agentCtx, toSend, { knownNames: restrictable })
+        const result = restrictUnknownTools(agentCtx, toSend, {
+          knownNames: restrictable,
+          ...(typeof scope === 'object' && scope !== null ? { scope } : {}),
+        })
         denyResult = {
           denied: [...result.denied],
           unrestrictable: [...result.unrestrictable],

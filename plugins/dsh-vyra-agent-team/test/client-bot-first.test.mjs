@@ -30,6 +30,7 @@ import {
   FALLBACK_LIMITS,
   SUMMARY_MAX,
   VIEW_IDS,
+  botActivity,
   botHeader,
   botNavRow,
   botProgressSummary,
@@ -38,6 +39,7 @@ import {
   concurrentLimitField,
   face,
   faceStateOf,
+  formatLogTime,
   hueOf,
   mentionPopup,
   mentionQueryOf,
@@ -116,12 +118,13 @@ test('★ M5/T5.0：3 个 Bot → 恰好 3 行，每行有形象 + 名字 + `N/M
   // 选中态只落在点开的那个 Bot 上。
   assert.deepEqual(view.bots.map((row) => row.selected), [true, false, false])
 
-  // 行**下面**是视图入口（概览 / 群聊 / 设置）。
-  // 「任务」已合并进「概览」（2026-12-03：两页内容大部分重复）。
+  // 行**下面**是视图入口（概览 / Bot 管理 / 群聊 / 设置）。
+  // 「任务」已合并进「概览」（2026-12-03：两页内容大部分重复）；
+  // 「Bot 管理」单独成页（创建 / 编辑 / 预览 / 删除是另一类动作）。
   assert.deepEqual(view.views.map((entry) => entry.id), [...VIEW_IDS])
-  assert.deepEqual(view.views.map((entry) => entry.id), ['home', 'chat', 'settings'], '没有 tasks 了')
-  assert.deepEqual(view.views.map((entry) => entry.selected), [false, true, false], '群聊高亮')
-  assert.equal(view.views[1].label, '群聊')
+  assert.deepEqual(view.views.map((entry) => entry.id), ['home', 'bots', 'chat', 'settings', 'diag'], '没有 tasks 了；诊断排最后')
+  assert.deepEqual(view.views.map((entry) => entry.selected), [false, false, true, false, false], '群聊高亮')
+  assert.equal(view.views[2].label, '群聊')
 })
 
 test('★ M5/T5.0：一个 Bot 都没有 → 空态，并且文案说的是"点 + 新建"', { timeout: 5000 }, () => {
@@ -131,8 +134,8 @@ test('★ M5/T5.0：一个 Bot 都没有 → 空态，并且文案说的是"点 
     assert.equal(view.empty, true)
     assert.match(view.emptyText, /还没有 Bot/u)
     assert.match(view.emptyText, /新建/u)
-    // 视图入口仍然在：没有 Bot 也要能进"设置"。（任务已合并进概览 → 只剩 3 个）
-    assert.equal(view.views.length, 3)
+    // 视图入口仍然在：没有 Bot 也要能进"设置"。
+    assert.equal(view.views.length, 5)
   }
 })
 
@@ -510,6 +513,17 @@ test('★ M5：本模块用到的文案键 zh/en 全有值，且键集不漏', {
     assert.notEqual(zh[key].length, 0, `zh[${key}] 是空的`)
     assert.notEqual(en[key].length, 0, `en[${key}] 是空的`)
   }
+  // 「模型」相关的键由 `model-settings.js` 与编辑器共用：它们也必须两边都有值。
+  for (const key of [
+    'bots.editor.model', 'bots.editor.modelHint',
+    'bots.model.follow', 'bots.model.missing', 'bots.model.heading', 'bots.model.hint',
+    'bots.model.provider', 'bots.model.model', 'bots.model.loading', 'bots.model.emptyTitle',
+    'bots.model.emptyBody', 'bots.model.noModels', 'bots.model.save', 'bots.model.saving',
+    'bots.model.saved', 'bots.model.pending',
+  ]) {
+    assert.equal(typeof zh[key], 'string', `zh 缺 ${key}`)
+    assert.equal(typeof en[key], 'string', `en 缺 ${key}`)
+  }
   // `face()` / 侧栏 / 摘要 / 表单 / 补全都用这些键，且只在表里取（没漏登记）。
   const source = read('lib/client/bot-first.js')
   const used = [...new Set([...source.matchAll(/'(bots\.[a-z.]+)'/gu)].map((match) => match[1]))]
@@ -551,4 +565,115 @@ test('★ M5：丑陋输入不让面板挂掉（快照是 JSON，字段缺失是
   }
   // 数字 id / 名字也要能画（快照里 id 可能是数字）。
   assert.doesNotThrow(() => face({ id: 1, name: 2 }))
+})
+
+// ---------------------------------------------------------------------------
+// 失败原因（用户 2026-12-04：进行中的任务失败了要自己停止并报错）
+// ---------------------------------------------------------------------------
+
+test('★ 失败任务带上原因：宿主的原话优先，其次原因码，没有就不显示', { timeout: 5000 }, () => {
+  const withMessage = botTaskRow(
+    { id: 'k_1', subject: '查会话', status: 'failed', failure: { code: 'turn-error', message: 'agent "x" has no provider/model' } },
+    { locale: 'zh' },
+  )
+  assert.equal(withMessage.failureText, 'agent "x" has no provider/model', '面板要显示宿主的原话')
+  assert.equal(withMessage.tone, 'failed')
+
+  const codeOnly = botTaskRow({ id: 'k_2', status: 'failed', failure: { code: 'session-gone' } }, { locale: 'zh' })
+  assert.match(codeOnly.failureText, /session-gone/u, '没有 message 时退回原因码，不显示一片空白')
+
+  const reasonless = botTaskRow({ id: 'k_3', status: 'failed', failure: {} }, { locale: 'zh' })
+  assert.notEqual(reasonless.failureText, '', '失败但没有原因时也要说一句人话')
+
+  // 不是失败的任务一个字都不加（否则每条排队中的任务都挂一行"失败"）。
+  for (const status of ['pending', 'claimed', 'in_progress', 'completed', 'cancelled']) {
+    assert.equal(botTaskRow({ id: 'k_4', status }, { locale: 'zh' }).failureText, '', status)
+  }
+  assert.equal(botTaskRow({ id: 'k_5', status: 'failed', failure: 'nope' }, { locale: 'zh' }).failureText, '')
+})
+
+// ---------------------------------------------------------------------------
+// 对话里的「Agent 处理状态」（用户 2026-12-04：像 DSH 子 Agent 对话一样）
+// ---------------------------------------------------------------------------
+
+test('★ botActivity：开放的 chat 任务 → 状态条（处理中 / 排队中 + 已处理秒数）', { timeout: 5000 }, () => {
+  const running = botActivity(
+    { id: 'b_lead', name: 'Lead', tasks: [{ id: 'k1', kind: 'chat', status: 'in_progress', createdAt: 100_000 }] },
+    { now: 106_000, locale: 'zh' },
+  )
+  assert.ok(running !== null)
+  assert.equal(running.running, true)
+  assert.equal(running.elapsed, 6)
+  assert.match(running.text, /Lead 正在处理/u)
+  assert.match(running.detail, /6 秒/u)
+
+  const queued = botActivity(
+    { id: 'b_bob', name: 'Bob', tasks: [{ id: 'k2', kind: 'chat', status: 'pending', createdAt: 100_000 }] },
+    { now: 103_000, locale: 'zh' },
+  )
+  assert.equal(queued.running, false)
+  assert.match(queued.text, /排队/u)
+
+  // 只认 chat：自己派的活（kind: task）不该让用户以为"我那句话还没答"。
+  assert.equal(botActivity({ id: 'b', name: 'B', tasks: [{ kind: 'task', status: 'in_progress' }] }, { now: 1 }), null)
+  // 终态不显示。
+  assert.equal(botActivity({ id: 'b', name: 'B', tasks: [{ kind: 'chat', status: 'completed' }] }, { now: 1 }), null)
+  // 没有 createdAt 时不给一个假的"N 秒"。
+  const noTime = botActivity({ id: 'b', name: 'B', tasks: [{ kind: 'chat', status: 'in_progress' }] }, { now: 1 })
+  assert.equal(noTime.elapsed, null)
+  assert.equal(noTime.detail, '')
+  // 丑输入不抛。
+  for (const value of [null, undefined, 42, 'x', [], { tasks: 'nope' }]) {
+    assert.doesNotThrow(() => botActivity(value, { now: 1 }))
+  }
+})
+
+test('★ formatLogTime：本地 HH:MM:SS.mmm；给不出时间就是「—」，不是 NaN', { timeout: 5000 }, () => {
+  const at = new Date(2026, 11, 4, 9, 5, 7, 42).getTime()
+  assert.equal(formatLogTime(at), '09:05:07.042')
+  for (const bad of [undefined, null, 'x', NaN, Infinity, {}]) {
+    assert.equal(formatLogTime(bad), '—')
+  }
+})
+
+test('★ botActivity：最近一条主对话失败 → 状态条变成「处理失败 + 原因」，不再显示正在处理', { timeout: 5000 }, () => {
+  const bot = {
+    id: 'b_lead',
+    name: 'Lead',
+    tasks: [
+      { id: 'k1', kind: 'chat', status: 'completed', createdAt: 1000 },
+      { id: 'k2', kind: 'chat', status: 'failed', createdAt: 2000, failure: { code: 'turn-error', message: 'agent "x" has no provider/model' } },
+    ],
+  }
+  const row = botActivity(bot, { now: 5000, locale: 'zh' })
+  assert.ok(row !== null)
+  assert.equal(row.state, 'error')
+  assert.equal(row.running, false)
+  assert.match(row.text, /处理失败/u)
+  assert.equal(row.detail, 'agent "x" has no provider/model', '原因要显示出来')
+  assert.equal(row.count, 0, '没有还在跑的主对话')
+})
+
+test('★ botActivity：失败的是**旧**任务、最新那条已完成 → 不显示错误条', { timeout: 5000 }, () => {
+  const bot = {
+    id: 'b_lead', name: 'Lead',
+    tasks: [
+      { id: 'k1', kind: 'chat', status: 'failed', createdAt: 1000, failure: { message: 'boom' } },
+      { id: 'k2', kind: 'chat', status: 'completed', createdAt: 2000 },
+    ],
+  }
+  assert.equal(botActivity(bot, { now: 5000, locale: 'zh' }), null)
+})
+
+test('★ botActivity 优先读 `bot.conversations`（日常对话与任务分开，2026-12-04）', { timeout: 5000 }, () => {
+  const bot = {
+    id: 'b_1', name: 'Lead',
+    tasks: [{ id: 'k_task', kind: 'task', status: 'in_progress', createdAt: 1000 }],
+    conversations: [{ id: 'k_chat', kind: 'chat', status: 'in_progress', createdAt: 2000 }],
+  }
+  const row = botActivity(bot, { now: 5000, locale: 'zh' })
+  assert.ok(row !== null)
+  assert.equal(row.state, 'running')
+  assert.equal(row.count, 1, '只数对话，不把真任务算进来')
+  assert.equal(row.elapsed, 3)
 })

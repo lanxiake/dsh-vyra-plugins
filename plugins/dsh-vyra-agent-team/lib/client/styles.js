@@ -174,6 +174,8 @@ export const CSS = [
   '.at-field--bad input,.at-field--bad textarea,.at-field--bad select{border-color:var(--dsw-alias-state-error-primary)}',
   '.at-field-error{margin:0;font-size:12px;line-height:1.5;color:var(--dsw-alias-state-error-primary)}',
   '.at-form-actions{display:flex;justify-content:flex-end;gap:6px}',
+  // 模型设置：provider / model 两个下拉并排；窄面板时自动折成一列。
+  '.at-modelfields{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:6px}',
   '.at-chips{display:flex;flex-wrap:wrap;gap:4px}',
   '.at-chip{display:inline-flex;align-items:center;gap:4px;padding:1px 6px;border-radius:var(--dsw-radius-sm);border:1px solid var(--dsw-alias-border-l2);font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary);cursor:pointer}',
   '.at-chip input{accent-color:var(--dsw-alias-state-business-primary);margin:0}',
@@ -183,7 +185,15 @@ export const CSS = [
   // ============================================================================
   // ---- 形象位：唯一的渲染入口（`face()`）。尺寸由 `avatarRule()` 从 AVATAR_TOKENS 生成 ----
   // 换数字人/宠物时只改 AVATAR_TOKENS 与 `.at-face--frames`，`face()` 与所有调用处都不用动。
-  '.at-panel--bots{display:flex;flex-direction:column;gap:10px;height:100%;min-height:0;padding:12px 16px;box-sizing:border-box;overflow:hidden;color:var(--dsw-alias-label-primary)}',
+  // `position:relative` 是抽屉的定位锚：抽屉要盖在内容上（右栏），而不是被挤到卡片下面。
+  // 宿主的面板槽父级是 `static`，所以 fixed 会跑出面板、盖住整个窗口（见模块注释），
+  // 这里用面板自身当包含块。
+  // `display:grid` + 单格：让**内容**与**弹窗遮罩**叠在同一个格子里（弹窗盖在内容上），
+  // 又不需要 `position:absolute`（宿主面板槽父级是 static，绝对定位会盖住整个窗口）。
+  // 内容那一层自己用 flex 列布局。
+  '.at-panel--bots{display:grid;grid-template-areas:"stack";height:100%;min-height:0;padding:12px 16px;box-sizing:border-box;overflow:hidden;color:var(--dsw-alias-label-primary)}',
+  '.at-panel--bots>*{grid-area:stack;min-height:0}',
+  '.at-panel--bots>.at-stack{display:flex;flex-direction:column;gap:10px;min-height:0;overflow:hidden}',
   '.at-panel--bots .at-bots{display:flex;flex-direction:column;gap:12px;flex:1;min-height:0;overflow:auto}',
   // 底色由 `face()` 按 `hueOf(bot.id)` 算成内联 `background`，这里只给缺省兜底。
   '.at-face{flex:none;display:inline-grid;place-items:center;border-radius:50%;overflow:hidden;',
@@ -206,6 +216,8 @@ export const CSS = [
   // 2D 立绘 + 状态帧：帧地址由 `face()` 内联成 `background-image`，这里只放共用的贴合方式。
   '.at-face--frames{background-size:cover;background-position:center top;color:transparent}',
   '@keyframes at-breathe{0%,100%{opacity:1}50%{opacity:.62}}',
+  // 「正在处理」的三个点：与形象位的呼吸动画同一套节奏，降低动效时整段停掉。
+  '@keyframes at-pulse{0%,100%{opacity:.35}50%{opacity:1}}',
 
   // ---- Bot 行（侧栏 / @ 补全共用）：形象 | 名字 + 读数 | 徽标 ------------------------------
   '.at-botnav{display:flex;flex-direction:column;gap:2px;flex:none}',
@@ -261,7 +273,11 @@ export const CSS = [
   // 不做浮层：槽位父级是 static，`position:absolute/fixed` 在本文件里是明文禁止的（用例 §2）。
   // 把它放在输入框**上方**、限高 + 滚动，视觉上是"浮出"，但一点定位都不需要。
   '.at-composer{flex:none;display:flex;flex-direction:column;gap:6px}',
-  '.at-mentionpop{order:-1;display:flex;flex-direction:column;max-height:200px;overflow-y:auto;overflow-x:hidden;',
+  // ★ **不要 `order:-1`**（用户 2026-12-04：打 `@` 看不到候选）。
+  //   候选是 `.at-chatmain` 的直接子元素，`order:-1` 会把它排到**标题之上**——用户
+  //   在底部输入框里打字，候选却出现在面板最上面，看起来就是"没有弹窗"。
+  //   按 DOM 顺序渲染（消息列表之后、输入框之前）才是"就在输入框上方"。
+  '.at-mentionpop{display:flex;flex-direction:column;max-height:200px;overflow-y:auto;overflow-x:hidden;',
   '  border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-1)}',
   '.at-mentionpop button{display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:8px;align-items:center;',
   '  width:100%;padding:7px 10px;border:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}',
@@ -271,7 +287,7 @@ export const CSS = [
   // ---- 降低动效：系统的 `prefers-reduced-motion` 一开，形象位与圆点都不动 ----------------
   // 这是 `face()` 第三条硬约束的落点：`face()` 只挂类名、不写动画，动画全部集中在这里。
   '@media (prefers-reduced-motion:reduce){',
-  '  .at-face,.at-face--working,.at-dot{animation:none!important;transition:none!important}',
+  '  .at-face,.at-face--working,.at-dot,.at-activitydots i,.at-activitytext{animation:none!important;transition:none!important}',
   '}',
   // ---- 小屏：窄于 720px 时网格折成单列、标题不再强制一行 ---------------------------------
   // 用容器宽度语义的媒体查询在宿主里最稳（槽位宽度≈视口宽度减去侧栏）。
@@ -328,12 +344,18 @@ export const CSS = [
   '.at-guide-lead{margin:0;font-size:12px;line-height:1.7;color:var(--dsw-alias-label-secondary)}',
   '.at-guide-steps{margin:0;padding-left:18px;font-size:12px;line-height:1.9;color:var(--dsw-alias-label-secondary)}',
   '.at-guide-rule{margin:0;font-size:11px;line-height:1.6;color:var(--dsw-alias-label-tertiary)}',
-  '.at-scrim{display:flex;justify-content:flex-end;flex:none;min-height:0}',
-  '.at-drawer{width:min(420px,100%);max-height:100%;display:flex;flex-direction:column;min-height:0;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-1)}',
-  '.at-drawer-h{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 16px;border-bottom:1px solid var(--dsw-alias-border-l1)}',
-  '.at-drawer-h h3{margin:0;font-size:15px;font-weight:650}',
-  '.at-drawer-b{flex:1;min-height:0;overflow:auto;padding:14px 16px;display:flex;flex-direction:column;gap:12px}',
-  '.at-drawer-f{display:flex;justify-content:flex-end;gap:8px;padding:12px 16px;border-top:1px solid var(--dsw-alias-border-l1)}',
+  // 弹窗（用户 2026-12-03：大屏上侧边抽屉不好看，改成居中弹窗）。
+  //
+  // ⚠️ 这里**不用** `position:fixed/absolute`：宿主的面板槽父级是 `static`，fixed 会相对
+  // 视口铺满、盖住宿主标题栏与左侧菜单（模块注释第 1 条纪律，`test/client-styles` 的 ★28
+  // 专门钉着）。弹窗靠**布局**居中：scrim 是面板内的 grid 容器，`place-items:center`
+  // 让对话框居中，尺寸用 `min()` 限宽、`max-height:100%` 限高。
+  '.at-scrim{display:grid;place-items:center;min-height:0;padding:16px;box-sizing:border-box;overflow:auto;background:rgba(16,18,24,.22);border-radius:8px}',
+  '.at-dialog{width:min(640px,100%);max-height:100%;display:flex;flex-direction:column;min-height:0;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-layer-1);box-shadow:0 12px 32px rgba(16,18,24,.16)}',
+  '.at-dialog-h{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:16px 20px;border-bottom:1px solid var(--dsw-alias-border-l1)}',
+  '.at-dialog-h h3{margin:0;font-size:16px;font-weight:650}',
+  '.at-dialog-b{flex:1;min-height:0;overflow:auto;padding:16px 20px;display:flex;flex-direction:column;gap:12px}',
+  '.at-dialog-f{display:flex;justify-content:flex-end;gap:8px;padding:14px 20px;border-top:1px solid var(--dsw-alias-border-l1)}',
   '.at-facepick{display:flex;gap:8px}',
   '.at-facepick-item{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 6px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;cursor:pointer}',
   '.at-facepick-item:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}',
@@ -369,8 +391,68 @@ export const CSS = [
   '.at-badge--xs{font-size:9px;line-height:15px;padding:0 4px}',
   '.at-tmetachat{color:var(--dsw-alias-state-business-primary)}',
   '.at-msgme{width:26px;height:26px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font-size:11px;font-weight:600;border:1px solid var(--dsw-alias-border-l1)}',
-  '.at-cards{display:flex;flex-direction:column;gap:12px;min-height:0;overflow:auto}',
-  '.at-botcard{display:flex;flex-direction:column}',
+  // flex:1 + min-height:0 是**必须**的：面板是 `overflow:hidden` 的列布局，卡片区不给 flex:1
+  // 就只能按内容撑开，超出部分被父级裁掉且**滚不动**（真机长任务列表的下场）。
+  // 概览：外层是**纵向**的分组容器（队长 / 队员），每组里才是卡片网格。
+  '.at-cards{display:flex;flex-direction:column;gap:14px;flex:1;min-height:0;overflow:auto;padding-right:2px}',
+  '.at-cardgroup{display:flex;flex-direction:column;gap:8px}',
+  '.at-cardgrouptitle{margin:0;padding:0 2px;font-size:11px;font-weight:600;letter-spacing:.04em;color:var(--dsw-alias-label-tertiary);text-transform:uppercase}',
+  '.at-cardsgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:12px;align-content:start}',
+  // 卡片标题栏是"展开 / 收起"开关（用户 2026-12-03：有任务的 Bot 默认收起）。
+  '.at-cardtoggle{display:flex;align-items:center;gap:6px;width:100%;padding:0;border:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}',
+  '.at-cardtoggle:disabled{cursor:default}',
+  '.at-cardcaret{flex:none;width:12px;font-size:10px;color:var(--dsw-alias-label-tertiary)}',
+  '.at-cardsummary{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:0 13px 10px}',
+  '.at-cardsummaryn{font-size:11.5px;color:var(--dsw-alias-label-secondary)}',
+  // 诊断视图：日志尾部（等宽字体，便于对齐事件名与上下文）。
+  '.at-diag{display:flex;flex-direction:column;gap:8px;flex:1;min-height:0;overflow:hidden}',
+  '.at-diaghead{display:flex;flex:none;align-items:center;gap:8px;flex-wrap:wrap}',
+  '.at-diagtitle{font-size:13px;font-weight:600}',
+  '.at-diaghint{flex:1;min-width:0;font-size:11.5px;color:var(--dsw-alias-label-tertiary)}',
+  '.at-diagrows{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:1px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md);padding:6px 8px;background:var(--dsw-alias-bg-layer-2)}',
+  // 四列：时间 / 级别 / 事件 / 正文。时间用等宽数字，行与行之间能扫读对齐。
+  '.at-diagrow{display:grid;grid-template-columns:84px 52px 190px minmax(0,1fr);gap:8px;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11px;line-height:1.6;padding:1px 0}',
+  '.at-diagts{color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums;white-space:nowrap}',
+  '.at-diaglvl{font-weight:600;text-transform:uppercase;color:var(--dsw-alias-label-tertiary)}',
+  '.at-diagrow--error .at-diaglvl{color:var(--dsw-alias-state-error-primary)}',
+  '.at-diagrow--warn .at-diaglvl{color:var(--dsw-alias-state-warn-primary)}',
+  '.at-diagev{color:var(--dsw-alias-label-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+  '.at-diagctx{color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}',
+  '.at-botcard{display:flex;flex-direction:column;min-width:0}',
+  /* Bot 管理：卡片网格 + 预览抽屉（2026-12-03） */
+  // 同理：Bot 管理页也要能滚（几十个 Bot 时一屏放不下）。
+  '.at-manager{display:flex;flex-direction:column;gap:10px;flex:1;min-height:0;overflow:auto;padding-right:2px}',
+  '.at-mgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px}',
+  '.at-mcard{display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-1)}',
+  '.at-mcardtop{display:flex;align-items:center;gap:10px}',
+  '.at-mcardid{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}',
+  '.at-mcardname{display:flex;align-items:center;gap:6px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+  '.at-mcardrole{font-size:12px;color:var(--dsw-alias-label-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+  '.at-mcardread{font-size:12px;color:var(--dsw-alias-label-secondary);white-space:nowrap}',
+  '.at-mcardread--full{color:var(--dsw-alias-state-warn-primary)}',
+  '.at-mcardpersona{font-size:12px;line-height:1.5;color:var(--dsw-alias-label-secondary);margin:0;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}',
+  '.at-mcardmeta{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px;color:var(--dsw-alias-label-secondary)}',
+  '.at-mcardactions{display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end;border-top:1px solid var(--dsw-alias-border-l1);padding-top:8px}',
+  // 整张卡可点 = 预览（用户 2026-12-04）。键盘可达（tabIndex=0 + Enter/Space），
+  // 焦点态用宿主令牌描边，不发明新颜色。
+  '.at-mcard--clickable{cursor:pointer}',
+  '.at-mcard--clickable:hover{border-color:var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2)}',
+  '.at-mcard--clickable:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}',
+  '.at-cardacts{display:flex;gap:4px;margin-top:4px}',
+  // 只为了让形象元素在数组里拿到 key；`display:contents` 保证它不参与布局。
+  '.at-cardface{display:contents}',
+  '.at-btn--danger{color:var(--dsw-alias-state-error-primary,#c0392b)}',
+  '.at-preview{width:min(700px,100%)}',
+  '.at-previewhero{display:flex;align-items:center;gap:12px;margin-bottom:12px}',
+  '.at-previewid{display:flex;flex-direction:column;gap:2px}',
+  '.at-previewname{font-size:16px;font-weight:600}',
+  '.at-previewrole{font-size:12px;color:var(--dsw-alias-label-secondary)}',
+  '.at-psection{display:flex;flex-direction:column;gap:6px;margin:10px 0}',
+  '.at-psection h4{margin:0;font-size:13px}',
+  '.at-prow{display:flex;gap:8px;font-size:12px;line-height:1.6}',
+  '.at-prowlabel{color:var(--dsw-alias-label-secondary);flex:none;min-width:72px}',
+  '.at-prowvalue{word-break:break-all}',
+  '.at-previewtext{margin:0;font-size:13px;line-height:1.6;white-space:pre-wrap}',
   '.at-cardhead{display:flex;align-items:flex-start;gap:10px;padding:12px 13px 10px}',
   '.at-cardid{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}',
   '.at-cardname{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:650;color:var(--dsw-alias-label-primary)}',
@@ -392,10 +474,27 @@ export const CSS = [
   '.at-boardcolstop{align-self:flex-start;margin-top:2px}',
   '.at-msg--own{grid-template-columns:minmax(0,1fr) 26px}',
   '.at-msg--own>.at-msgavatar{grid-column:2;justify-self:end}',
+  // ★ 身体必须在**第 1 列**（宽度是 minmax(0,1fr)）。下面那行曾经把 grid-column 又改成 2，
+  //   而第 2 列是 26px 的头像列 —— 自己发的每条消息都被压成"一行一个字"竖排（真机截图实测）。
   '.at-msg--own .at-msgbody{grid-column:1;align-items:flex-end;text-align:right}',
-  '.at-msg--own .at-msgbody{grid-column:2;align-items:flex-end;text-align:right}',
   '.at-msg--own .at-msgbubble{background:var(--dsw-alias-state-business-primary);color:var(--dsw-alias-label-primary);border-bottom-right-radius:2px}',
   '.at-chatsec{padding:10px 6px 4px;font-size:10.5px;font-weight:600;letter-spacing:.03em;color:var(--dsw-alias-label-tertiary);text-transform:none}',
+  // 「正在处理」状态条：不是消息，是对话尾部的活状态（像子 Agent 的 running 行）。
+  '.at-activity{display:flex;align-items:center;gap:6px;padding:4px 2px;font-size:12px;color:var(--dsw-alias-label-secondary)}',
+  '.at-activitydots{display:inline-flex;gap:2px}',
+  '.at-activitydots i{width:4px;height:4px;border-radius:50%;background:var(--dsw-alias-label-tertiary);animation:at-pulse 1.2s infinite ease-in-out}',
+  '.at-activitydots i:nth-child(2){animation-delay:.15s}',
+  '.at-activitydots i:nth-child(3){animation-delay:.3s}',
+  // 处理中的文字也轻微呼吸（与 DSH 主对话「深度求索中…」同一个视觉语言：动的是文字，
+  // 不是整块面板）。只在 running 态挂：排队中的文字不动，用户一眼能分出两者。
+  // 降低动效时由下面 `@media (prefers-reduced-motion:reduce)` 一起停掉。
+  '.at-activity--running .at-activitytext{animation:at-breathe 1.6s infinite ease-in-out}',
+  // 名字那一格只放形象（首字母圆），所以它是个 18px 的方块，不是一个文本容器。
+  '.at-activityname{display:inline-flex;flex:none;width:18px;height:18px}',
+  '.at-activitytext{color:var(--dsw-alias-label-primary)}',
+  '.at-activitytime{color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums}',
+  // 失败态：整句标红（转圈图标不出现），与任务行的 `.at-tfail` 同一套颜色。
+  '.at-activity--error .at-activitytext,.at-activity--error .at-activitytime{color:var(--dsw-alias-state-error-primary)}',
   '.at-cardshead{display:flex;align-items:center;gap:8px;flex:none;padding:0 2px 2px}',
   '.at-cardshead .at-btn{margin-left:auto;display:inline-flex;align-items:center;gap:4px}',
   '.at-cardstitle{font-size:11px;font-weight:600;letter-spacing:.02em;color:var(--dsw-alias-label-tertiary)}',
@@ -403,8 +502,14 @@ export const CSS = [
   '.at-chattitle>span:first-child{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
   '.at-chatclear{flex:none}',
   '.at-tseq{flex:none;min-width:16px;font-size:10.5px;font-weight:600;color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums}',
+  // 失败原因：与元信息同一行，但要能一眼看出这是"错误"，且长消息能折行不撑破卡片。
+  '.at-tfail{color:var(--dsw-alias-state-error-primary);overflow-wrap:anywhere}',
+  // 概览卡上的「正在处理」一行：整行可点（进这个 Bot 的私聊），不抢卡片的展开/翻页。
+  '.at-activity--card{width:100%;margin:0;border:0;background:transparent;color:inherit;font:inherit;cursor:pointer;border-radius:var(--dsw-radius-sm);padding:2px 4px}',
+  '.at-activity--card:hover{background:var(--dsw-alias-bg-layer-2)}',
   '.at-tryitem{display:block;width:100%;text-align:left;border:0;background:transparent;color:inherit;font:inherit;font-size:12.5px;line-height:1.6;padding:0;cursor:pointer}',
   '.at-tryitem:hover{color:var(--dsw-alias-label-primary)}',
+  '@media (max-width:760px){.at-cardsgrid{grid-template-columns:1fr}}',
   
 ].join('\n')
 

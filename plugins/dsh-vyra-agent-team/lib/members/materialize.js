@@ -92,6 +92,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
 
 import { IDENTITY_SECTION } from '../constants.js'
+import { REPLY_RULE } from '../bot/identity.js'
 import { createKeyedQueue } from '../keyed-queue.js'
 import { applyCapabilities, CAPABILITIES, restrictUnknownTools, toolsFor } from './capabilities.js'
 // Task 21：**按角色**注册团队工具（Lead 4+3 / 成员 3 + 执行层 guard）。
@@ -273,13 +274,53 @@ function messageOf(error) {
 function installLeadMirror(rt, team) {
   const lead = isRecord(team?.agents) ? team.agents[team?.leadId] : undefined
   const sessionId = isRecord(lead) && filled(lead.sessionId) ? String(lead.sessionId) : null
-  const existing = rt.leadSessions
-  if (existing instanceof Set) {
-    existing.clear()
-    if (sessionId !== null) existing.add(sessionId)
-    return
-  }
-  rt.leadSessions = new Set(sessionId === null ? [] : [sessionId])
+  const mirror = ensureLeadMirror(rt)
+  const teamId = filled(team?.id) ? String(team.id) : null
+  // 一个团队同一时刻只有一条 Lead 会话：先删掉这个团队的旧值，再写新的。
+  if (teamId !== null) for (const [id, owner] of mirror) if (owner === teamId) mirror.delete(id)
+  if (sessionId !== null) mirror.set(sessionId, teamId ?? '')
+}
+
+/**
+ * 取（必要时建）Lead 会话镜像。
+ *
+ * ⚠️ 必须是 **Map**（`sessionId → teamId`），不能只是 Set：守卫问的是"这条会话是不是
+ * Lead"，而 `Set.has` 只能答"是不是某个 Lead 会话"。用 Map 还能在重物化时把同一团队的
+ * **旧**会话删掉（否则退役的 Lead 会话仍然能调 Lead 工具）。
+ *
+ * @param {object} rt
+ * @returns {Map<string, string>}
+ */
+function ensureLeadMirror(rt) {
+  let mirror = rt.leadSessions
+  if (mirror instanceof Map) return mirror
+  // 兼容旧装配：把 Set / 函数换掉，统一成 Map。
+  mirror = new Map()
+  rt.leadSessions = mirror
+  return mirror
+}
+
+/**
+ * 物化**落盘之后**再写一次镜像。
+ *
+ * ★ 为什么必须补这一笔：创建会话那一刻，名册上这个成员的 `sessionId` 还是 `null`
+ * （会话 id 是 create 之后才有的），所以 `installLeadMirror` 在 setup 里读到的是**空的**。
+ * 结果 Lead 第一次物化后，`leadSessions` 里没有它自己的会话 → 执行层守卫对
+ * `team_list` / `team_delegate` 一律拒绝。真机症状：Lead 说"我这边看不到任何成员"
+ * （2026-12-04）。
+ *
+ * @param {object} rt
+ * @param {object} team 落盘时的名册（含 `leadId`）
+ * @param {string} agentId
+ * @param {string} sessionId
+ */
+function recordLeadSession(rt, team, agentId, sessionId) {
+  if (!isRecord(team) || !filled(agentId) || !filled(sessionId)) return
+  if (team.leadId !== agentId) return
+  const mirror = ensureLeadMirror(rt)
+  const teamId = filled(team.id) ? String(team.id) : ''
+  for (const [id, owner] of mirror) if (owner === teamId) mirror.delete(id)
+  mirror.set(String(sessionId), teamId)
 }
 
 /**
@@ -678,9 +719,61 @@ const materializeQueue = createKeyedQueue()
  * {@link materialize} 的本体（此刻同一团队没有别的物化在路上）。
  * @returns {Promise<object>}
  */
+/**
+ * 为一次**新建**会话造一个全局唯一的 sessionId。
+ *
+ * ## 为什么不能让宿主自己 mint（真机踩到的 P0）
+ *
+ * 宿主在调用方不指定 id 时会用内建的 `session-N` 计数器（真机日志：
+ * `物化失败（create-failed）：session "session-1" already exists`）。计数器在进程重启后
+ * 从头开始，而磁盘上上一次运行建出来的 `session-1` 还在 —— 于是第二个团队（或重启之后
+ * 第一次）物化必然撞名，派单回滚，表现就是"在面板里说话，Bot 永远不回"。
+ *
+ * 所以新建一律由**我们**起名。形状与 `bot/spawn.js` 的 `agent-team-task-<taskId>` 同族，
+ * 便于在会话列表里认出来；内容只需唯一，不承载语义。
+ *
+ * @param {string} teamId
+ * @param {string} agentId
+ * @returns {string}
+ */
+export function freshSessionIdFor(teamId, agentId) {
+  const tail = randomUUID().replace(/-/gu, '').slice(0, 12)
+  return `agent-team-${String(teamId)}-${String(agentId)}-${Date.now().toString(36)}-${tail}`
+}
+
+/**
+ * 记一条运行日志（`rt.log` 缺失时静默）。
+ * @param {object} rt
+ * @param {'error'|'warn'|'info'|'debug'} level
+ * @param {string} event
+ * @param {object} [context]
+ */
+function logAt(rt, level, event, context) {
+  try {
+    if (rt?.log && typeof rt.log.log === 'function') rt.log.log(level, event, context)
+  } catch {
+    // 日志失败不影响物化。
+  }
+}
+
 async function materializeNow(rt, teamId, agentId, options = {}) {
   const forceNew = options.forceNew === true
-  const preferredSessionId = typeof options.sessionId === 'string' && options.sessionId !== '' ? options.sessionId : null
+  /**
+   * ★ 只为**一条任务**建会话时不要改成员的前台会话（用户 2026-12-04）。
+   *
+   * 前台会话是"日常对话那一条"：用户和这个 Bot 说话永远落在同一条会话里（用户明确要求
+   * 日常对话不要每次都新建会话）。`spawnTaskSession` 走的是 `forceNew`，它的会话属于
+   * **一条任务**；如果 `commit` 照旧把 `agents[agentId].sessionId` 改成任务会话，
+   * 用户的下一句日常对话就会漂到上一单的上下文里。
+   *
+   * `keepSession` 让落盘只更新 `runtimeSetup`（这次用哪份定义建的），不动
+   * `agents[agentId].sessionId`；任务会话 id 由调用方写进 `task.sessionId`。
+   */
+  const keepSession = options.keepSession === true
+  // ★ 调用方给了就用调用方的；没给也**不让宿主 mint** —— 见 {@link freshSessionIdFor}。
+  const preferredSessionId = typeof options.sessionId === 'string' && options.sessionId !== ''
+    ? options.sessionId
+    : freshSessionIdFor(teamId, agentId)
   // ② 读名册，并做"能不能物化"的三项判定 —— 全在建会话之前。
   let team
   try {
@@ -694,6 +787,35 @@ async function materializeNow(rt, teamId, agentId, options = {}) {
   }
   const prepared = prepare(agent, rt.platform)
   if (prepared.failed !== undefined) return prepared.failed
+  /**
+   * ★ Bot 没配模型时，回落到**宿主的默认模型**。
+   *
+   * ## 为什么必须这么做
+   *
+   * 真机实测：新建的 Bot `model: null`，物化照样成功（会话建出来了、消息也投进去了），
+   * 但那一轮一启动就 `turn/end { kind: 'error', message: 'agent "…" has no provider/model' }`
+   * —— 会话日志里的原话。用户看到的是「发了消息没有任何回复」，而我们的日志里
+   * `dispatch.delivered` 是成功的：**投递成功 ≠ 模型能跑**。
+   *
+   * 宿主提供了 `agentDefaultModel.currentSelection()`（`dsh-agent-default-model` 服务），
+   * 用户的常规会话用的就是它。Bot 既然也是"用户的常驻 Agent"，没有理由不继承这个选择。
+   *
+   * 只回落到**选择器给出的完整一对**（provider + model 都有）：
+   * 缺一个就等于没配，硬塞进去只会在宿主侧变成另一个更难的报错。
+   */
+  const defaultModel = missingModel(agent) ? resolveDefaultModel(rt) : null
+  if (defaultModel !== null) {
+    prepared.agentOptions = {
+      ...prepared.agentOptions,
+      provider: defaultModel.provider,
+      model: defaultModel.model,
+      ...(typeof defaultModel.reasoningEffort === 'string' && prepared.agentOptions.reasoningEffort === undefined
+        ? { reasoningEffort: defaultModel.reasoningEffort }
+        : {}),
+    }
+    prepared.warnings = [...prepared.warnings, `Bot 没有配置模型：已回落到宿主的默认模型 ${defaultModel.provider}/${defaultModel.model}`]
+    prepared.usedDefaultModel = defaultModel
+  }
 
   // ③ 活着的、定义没变的会话 → 复用。
   //
@@ -709,6 +831,7 @@ async function materializeNow(rt, teamId, agentId, options = {}) {
         degraded.push(DEGRADED.NO_LIVE_REGISTRY)
         warnings.push('复用的会话没有活体证据（宿主没有 agents.get）：名册说它在，本窗口无法确认。')
       }
+      logAt(rt, 'debug', 'materialize.reused', { team: teamId, agent: agentId, session: agent.sessionId, verified: live.verified })
       return {
         ok: true,
         sessionId: agent.sessionId,
@@ -724,6 +847,7 @@ async function materializeNow(rt, teamId, agentId, options = {}) {
     // N-2：`unavailable`（查询失败）与 `absent`（确实不在）是两件事。前者不要静默当作
     // "会话死了"去重建 —— 重建会丢掉一个可能还活着的会话的上下文，而且用户会莫名其妙。
     if (live.reason === 'unavailable') {
+      logAt(rt, 'error', 'materialize.live-unknown', { team: teamId, agent: agentId, session: agent.sessionId })
       return failed(
         MATERIALIZE_FAILURE.LIVE_UNKNOWN,
         `无法确认会话 ${String(agent.sessionId)} 是否还活着：${messageOf(live.error)}`,
@@ -747,24 +871,72 @@ async function materializeNow(rt, teamId, agentId, options = {}) {
 
   // ⑤ 建会话。setup 里发生的一切由 `outcome` 带回来 —— setup 可能在 await 之后才跑完，
   //    所以在 create resolve 之前不能假设它做过任何事。
-  const outcome = { persona: agent.persona, capabilityIds: prepared.capabilityIds }
+  const outcome = {
+    persona: agent.persona,
+    capabilityIds: prepared.capabilityIds,
+    // 实际交给宿主的 agentOptions（含"回落到默认模型"那一份）——
+    // `runtimeSetupOf` 用它落盘，别让面板看到一个空的 `{}` 而模型跑在别的 provider 上。
+    agentOptions: { ...prepared.agentOptions },
+  }
   const workspacePath = typeof rt.workspacePathOf === 'function' ? rt.workspacePathOf(teamId) : undefined
 
   /** setup 的全部内容：人格段、能力目录、团队工具、deny。 */
-  const compose = agentCtx => {
+  // ★ 第二个形参是宿主交回的 **agent**（作用域键）：`setup?.(agent.ctx, agent)`。
+  //   它必须一路传到能力工具的解析里（`definitionOptions` 的 `scope`），否则在 preset
+  //   作用域里注册的工具（read/write/edit/glob/grep/web_*/skill/todo_write）一个都找不到。
+  const compose = async (agentCtx, liveAgent) => {
     outcome.composed = true
+    // ① ★ 先把宿主预设挂到这个会话上（**成员能不能用文件工具就靠这一步**）。
+    //
+    //   真机上 `read` / `write` / `edit` / `glob` / `grep` / `web_*` / `skill` / `todo_write`
+    //   全部挂在 **agent preset 作用域**里（客户端开一条会话时先选预设，`dsh-agent-preset-registry`
+    //   在那一刻把整棵 preset 挂上去）。而 `agents.create()` **不会**自动绑定任何预设 ——
+    //   `CreateAgentOptions.meta.agentPreset` 只是写进会话头的一个字段，registry 不读它来挂载。
+    //
+    //   后果（2026-12-05 真机复现）：成员声明了 `capabilities: ['files']`，但
+    //   `tools.get('read', agent)` 恒为 `undefined`，九个工具全部 `no-definition`，
+    //   模型在群里回"我这个会话没有文件工具"。
+    //
+    //   所以这里在 setup 里显式挂一次：`agentPresets.mount(agentCtx, 默认预设)`。它把整棵
+    //   preset（含 fs / web / skill / todo 工具、人格前缀、指令文件）挂进**这个 Agent 的
+    //   作用域**，之后 `applyCapabilities` 的 `resolveTool(name, scope)` 才查得到定义。
+    //   挂不上不影响物化：能力目录会按 `no-definition` 逐条记下来，团队工具照常可装。
+    await mountAgentPreset(rt, agentCtx, outcome, options.preset)
     // 人格段：`text` 是函数，每次装配读的是**这一次**的定义（规格 §4.2 / §9.3：
     // 提示词前缀不在团队生命周期里改写，所以只有新会话才看得到新人格）。
     agentCtx.systemPrompt.section({
       name: IDENTITY_SECTION,
       order: IDENTITY_ORDER,
-      text: () => outcome.persona,
+      text: () => (outcome.persona.trim() === ''
+        ? REPLY_RULE
+        : `${outcome.persona.trim()}\n\n${REPLY_RULE}`),
     })
     // 能力目录：按目录在**这个 scope** 里注册（"删行"而非"deny"，规格 §3.5）。
-    const applied = applyCapabilities(agentCtx, outcome.capabilityIds, definitionOptions(rt, agent))
-    outcome.registeredTools = [...applied.registered]
-    outcome.skippedTools = applied.skipped.map(entry => ({ name: entry.name, reason: entry.reason }))
-    outcome.failedTools = applied.failed.map(entry => ({ name: entry.name, reason: entry.reason, detail: entry.detail }))
+    //
+    // ⚠️ **必须包起来**。`applyCapabilities` 在 `agentCtx.tools` 形状不对时**会抛**
+    //   （`no-tools-service` / `context-unavailable`），而这个函数处在宿主
+    //   `agents.create({ setup })` 的调用链上 —— 抛出去就是整个物化失败、会话建不出来，
+    //   用户看到的是"Bot 建了但不回话"。能力装不上 **不等于** 这个 Bot 不能干活：
+    //   人格段与团队工具都已经挂好了。所以降级成 `capability-tools` 并如实记原因。
+    let applied
+    try {
+      applied = applyCapabilities(agentCtx, outcome.capabilityIds, definitionOptions(rt, agent, liveAgent))
+    } catch (error) {
+      outcome.applyError = messageOf(error)
+      outcome.applyOk = false
+      outcome.registeredTools = []
+      outcome.skippedTools = []
+      outcome.failedTools = []
+      applied = null
+      if (typeof rt.warn === 'function') {
+        rt.warn(`agent-team: 成员「${agent?.name ?? agentId}」的能力目录没装上（${messageOf(error)}）；它只有团队工具`)
+      }
+    }
+    if (applied !== null) {
+      outcome.registeredTools = [...applied.registered]
+      outcome.skippedTools = applied.skipped.map(entry => ({ name: entry.name, reason: entry.reason }))
+      outcome.failedTools = applied.failed.map(entry => ({ name: entry.name, reason: entry.reason, detail: entry.detail }))
+    }
     // `applyCapabilities` 的 `ok` 是"声明了的工具是否全部落地" —— Task 9 契约明写它可用来
     // fail-closed。这里不拒绝物化（人格挂上了、成员能干活），但**必须读它**：`ok: false`
     // 意味着工具面比声明的小，我们已经把逐工具原因记进 `failedTools` 并降级，现在再记一笔
@@ -789,12 +961,15 @@ async function materializeNow(rt, teamId, agentId, options = {}) {
       if (typeof rt.warn === 'function') rt.warn(`agent-team: 写 Lead 会话镜像失败（执行层守卫会 fail-closed）：${messageOf(error)}`)
     }
     try {
-      outcome.teamTools = installToolsFor(agentCtx, agent?.id === team.leadId ? 'lead' : 'member', rt)
+      outcome.teamTools = installToolsFor(agentCtx, agent?.id === team.leadId ? 'lead' : 'member', rt, liveAgent)
     } catch (error) {
       outcome.teamTools = { installed: false, registered: [], deny: [], denyApplied: [], guard: 'unavailable', warnings: [messageOf(error)] }
     }
     // deny：遮得住的遮，遮不住的照实记（Task 9 的契约表）。
-    const denied = restrictUnknownTools(agentCtx, prepared.denyNames, warnLogger(rt))
+    const denied = restrictUnknownTools(agentCtx, prepared.denyNames, {
+      ...warnLogger(rt),
+      ...(typeof liveAgent === 'object' && liveAgent !== null ? { scope: liveAgent } : {}),
+    })
     outcome.deny = {
       denied: [...denied.denied],
       unrestrictable: [...denied.unrestrictable],
@@ -847,6 +1022,7 @@ async function materializeNow(rt, teamId, agentId, options = {}) {
     const partial = outcome.composed === true
       ? '（会话已在 setup 之前建出；宿主在 setup 失败时自行回滚它，但本模块拿不到 handle，无法代为交还）'
       : ''
+    logAt(rt, 'error', 'materialize.create-failed', { team: teamId, agent: agentId, detail: messageOf(error) })
     return failed(MATERIALIZE_FAILURE.CREATE_FAILED, `${messageOf(error)}${partial}`, { cause: error })
   }
   const sessionId = sessionIdOf(handle)
@@ -869,7 +1045,23 @@ async function materializeNow(rt, teamId, agentId, options = {}) {
   //    落盘用的是**新建时拿到的** handle（不是从 `agents.get` 重新取的对象）：那个对象上
   //    有 `dispose`，复用分支与说明都用它的 `agent`。§4.5 的"以 `agents.get` 为准"说的是
   //    **拿不到 create 的实例时**的兜底，不是每次都重新取 —— 重新取会丢掉 `dispose`。
-  const written = await commit(rt, { teamId, agentId, agent, sessionId, outcome, prepared })
+  const written = await commit(rt, { teamId, agentId, agent, sessionId, outcome, prepared, keepSession })
+  logAt(rt, written.error === null ? 'info' : 'error', 'materialize.commit', {
+    team: teamId,
+    agent: agentId,
+    session: sessionId,
+    reused: false,
+    error: written.error === null ? null : messageOf(written.error),
+    registeredTools: outcome.registeredTools?.length ?? 0,
+    failedTools: outcome.failedTools?.length ?? 0,
+    // ★ 逐工具原因要能看见（只记个数等于没说）：`glob` / `pwsh` 这类在本宿主没有定义的，
+    //   面板上只会表现为"这个 Bot 不会用工具"，而这行日志直接给出原因码。
+    failed: (outcome.failedTools ?? []).map((entry) => `${entry.name}:${entry.reason}`),
+    capabilityError: outcome.applyError ?? null,
+    toolSource: outcome.toolSource ?? null,
+    model: prepared.usedDefaultModel ?? null,
+    degraded: outcome.degraded ?? [],
+  })
   if (written.error !== null) {
     await disposeHandle(handle)
     // N-6：成员在物化期间被删掉，不是"写坏了" —— 用独立的原因码，且会话已经交还。
@@ -878,13 +1070,26 @@ async function materializeNow(rt, teamId, agentId, options = {}) {
       : writeFailure(written.error)
     return failed(reason, messageOf(written.error), { cause: written.error })
   }
+  // ★ 落盘之后补写 Lead 镜像（理由见 `recordLeadSession`）：setup 那一刻名册里还没有
+  //   sessionId，光靠 setup 里的那一次写入等于**没写**，Lead 的 `team_list` 会被守卫拒。
+  //   `keepSession` 时这条会话**不是** Lead 的前台会话，不该进镜像（那会让任务会话拿到
+  //   Lead 身份）；Lead 的身份由它的前台会话承担。
+  if (!keepSession) {
+    try {
+      recordLeadSession(rt, written.team ?? team, agentId, sessionId)
+    } catch (error) {
+      if (typeof rt.warn === 'function') rt.warn(`agent-team: 写 Lead 会话镜像失败（执行层守卫会 fail-closed）：${messageOf(error)}`)
+    }
+  }
 
   // ⑦ 旧会话那条说明（规格 §4.3）：**落盘成功之后**才发，而且只发给"名册里原来指向、
   //    现在仍然活着"的那条会话。create 失败时走不到这里，所以不会出现"说要重启、其实没重启"。
   const degraded = [...new Set([...prepared.degraded, ...degradedOf(outcome)])]
   const warnings = [...prepared.warnings]
   const previous = written.previousSessionId
-  if (previous !== null && previous !== sessionId) {
+  // `keepSession` 时名册上的 `sessionId` 根本没变（任务会话只刷新 `runtimeSetup`），
+  // 所以"旧会话"不存在 —— 不能说"你的会话换到别处去了"，那是假消息。
+  if (!keepSession && previous !== null && previous !== sessionId) {
     const old = liveHandle(rt, previous, agent.name)
     if (old.handle !== null) {
       const delivered = deliverNote(rt, old, sessionId)
@@ -960,6 +1165,56 @@ async function materializeNow(rt, teamId, agentId, options = {}) {
  *   warnings: string[],
  * }}
  */
+/**
+ * 这个成员记录里**没有**可用的模型配置（`provider` 与 `model` 至少要有一个缺）。
+ *
+ * @param {object} agent
+ * @returns {boolean}
+ */
+function missingModel(agent) {
+  const model = agent?.model
+  const source = isRecord(model) ? model : {}
+  const provider = typeof source.provider === 'string' ? source.provider.trim() : ''
+  const modelId = typeof source.model === 'string' ? source.model.trim() : ''
+  return provider === '' || modelId === ''
+}
+
+/**
+ * 宿主的默认模型选择（`agentDefaultModel.currentSelection()`）。
+ *
+ * 服务可能不在（老宿主 / 精简装配），`currentSelection` 也可能抛 —— 一律返回 `null`，
+ * 调用方按"没有默认模型"处理（那就不加 agentOptions，让宿主的报错原样露出来）。
+ *
+ * @param {object} rt
+ * @returns {{ provider: string, model: string, reasoningEffort?: string } | null}
+ */
+function resolveDefaultModel(rt) {
+  let service
+  try {
+    service = typeof rt?.get === 'function' ? rt.get('agentDefaultModel') : rt?.agentDefaultModel
+  } catch {
+    return null
+  }
+  if (service === null || service === undefined || typeof service.currentSelection !== 'function') return null
+  let picked
+  try {
+    picked = service.currentSelection()
+  } catch {
+    return null
+  }
+  if (!isRecord(picked)) return null
+  const provider = typeof picked.provider === 'string' ? picked.provider.trim() : ''
+  const model = typeof picked.model === 'string' ? picked.model.trim() : ''
+  if (provider === '' || model === '') return null
+  return {
+    provider,
+    model,
+    ...(typeof picked.reasoningEffort === 'string' && picked.reasoningEffort !== ''
+      ? { reasoningEffort: picked.reasoningEffort }
+      : {}),
+  }
+}
+
 function prepare(agent, platform) {
   // 1. 身份（Review Focus #1）。判据见 `hasIdentityContent`：不可见字符不算身份。
   if (!hasIdentityContent(agent.persona)) {
@@ -1091,7 +1346,7 @@ async function probeWritable(rt, teamId, team, agentId, agent) {
  *
  * @returns {Promise<{ error: object | null, transactional: boolean, previousSessionId: string | null, raced: boolean }>}
  */
-async function commit(rt, { teamId, agentId, agent, sessionId, outcome, prepared }) {
+async function commit(rt, { teamId, agentId, agent, sessionId, outcome, prepared, keepSession = false }) {
   const apply = (team) => {
     const current = team?.agents?.[agentId]
     // 成员在 create 的几百毫秒里被删掉了：不复活它（早先版本 `?? agent` 会把别人刚删的
@@ -1103,8 +1358,12 @@ async function commit(rt, { teamId, agentId, agent, sessionId, outcome, prepared
       || personaHash(current) !== personaHash(agent)
       || declaredCapabilityIds(current).join('\u0000') !== declaredCapabilityIds(agent).join('\u0000')
     const previousSessionId = filled(current.sessionId) ? String(current.sessionId) : null
-    const patch = runtimeSetupOf(outcome, current, sessionId, raced, prepared.degraded)
-    team.agents[agentId] = { ...current, sessionId, runtimeSetup: patch }
+    const patch = runtimeSetupOf(outcome, current, sessionId, raced, prepared.degraded, prepared.usedDefaultModel)
+    // ★ `keepSession`：这是**一条任务**的会话，不是这个成员的前台会话（见 `materializeNow`）。
+    //   只刷新"用哪份定义建的"那一格，`sessionId` 原样留给日常对话。
+    team.agents[agentId] = keepSession
+      ? { ...current, runtimeSetup: patch }
+      : { ...current, sessionId, runtimeSetup: patch }
     return { error: null, previousSessionId, raced }
   }
 
@@ -1149,10 +1408,75 @@ function hasDefinitionProvider(rt) {
   return typeof rt?.resolveTool === 'function' || (rt?.tools !== undefined && rt?.tools !== null)
 }
 
+/**
+ * 把宿主的**默认 agent preset** 挂到这个会话的作用域上。
+ *
+ * ## 为什么必须做（2026-12-05 真机复现）
+ *
+ * 真机 profile 里 `read` / `write` / `edit` / `glob` / `grep` / `web_*` / `skill` /
+ * `todo_write` 都不在部署级全局层，而在 **agent preset 作用域**。客户端开一条会话时
+ * 先选预设，`dsh-agent-preset-registry` 把整棵 preset 挂到那条会话的 scope 上；而本插件用
+ * `agents.create()` 建成员时**从来不挂预设** —— `meta.agentPreset` 只是写进会话头的字符串，
+ * registry 不读它。结果就是：成员声明了 `capabilities: ['files']`，一个文件工具都解析不到
+ * （`failedTools` 九条 `no-definition`），模型只能回"我没有文件工具"。
+ *
+ * ## 为什么不直接读 `rt.agentPresets` 的 `defaultId` 再 `mount`
+ *
+ * registry 的 `default` 是**配置里的静态值**（`standard`），而用户实际选中的预设可能是
+ * 另一个（`selectedDefault`，桌面 profile 里是 `cordis`）。会话头里的 `agentPreset` 才是
+ * "这条会话该用哪套"的权威 —— 但 readings 它需要它在创建时就传进 `meta`。
+ * 所以顺序是：调用方（`index.js` 的 `spawnTaskSession` / `materialize` 路径）把想要的
+ * 预设名放进 `options.preset`，这里挂它；没给时退到 registry 的 `defaultId`。
+ *
+ * ## 失败不拦
+ *
+ * 挂载失败（宿主没有 registry、预设不存在、挂载器抛错）**不**让物化失败：能力目录会按
+ * `no-definition` 逐条记进 `failedTools`，团队工具照常装。把原因记进 `outcome` 以便排查。
+ *
+ * @param {object} rt
+ * @param {object} agentCtx `setup` 收到的会话作用域 ctx
+ * @param {object} outcome 物化结果累加器（写入 `preset` 一格）
+ * @param {string} [wanted] 调用方指定的预设 id
+ * @returns {Promise<void>}
+ */
+async function mountAgentPreset(rt, agentCtx, outcome, wanted) {
+  if (agentCtx === null || typeof agentCtx !== 'object') return
+  let registry
+  try {
+    registry = typeof rt?.get === 'function' ? rt.get('agentPresets') : undefined
+  } catch {
+    registry = undefined
+  }
+  if (registry === null || registry === undefined || typeof registry.mount !== 'function') {
+    outcome.preset = { mounted: false, reason: 'no-registry' }
+    return
+  }
+  const id = typeof wanted === 'string' && wanted !== '' ? wanted : registry.defaultId
+  if (typeof id !== 'string' || id === '') {
+    outcome.preset = { mounted: false, reason: 'no-default' }
+    return
+  }
+  try {
+    const mounted = await registry.mount(agentCtx, id)
+    outcome.preset = { mounted: true, id: typeof mounted?.id === 'string' ? mounted.id : id }
+  } catch (error) {
+    outcome.preset = { mounted: false, id, reason: messageOf(error) }
+    if (typeof rt.warn === 'function') {
+      rt.warn(`agent-team: 会话没能挂上预设「${id}」（${messageOf(error)}），能力工具可能解析不到`)
+    }
+  }
+}
+
 /** `setup` 交给 `applyCapabilities` 的选项：定义提供方与平台，原样转发。 */
-function definitionOptions(rt, agent) {
+function definitionOptions(rt, agent, scope) {
   return {
-    ...(typeof rt?.resolveTool === 'function' ? { resolveTool: rt.resolveTool } : {}),
+    // `scope` 是**这个 Agent 的作用域键**（宿主 `setup(agentCtx, agent)` 的第二个参数）。
+    // 解析与列举都必须带它：真机上 fs / web / skill / todo 这些工具挂在 agent preset
+    // 作用域里，不带 scope 只能看到部署级全局（只有 `pwsh`），其余全被判 no-definition。
+    ...(typeof scope === 'object' && scope !== null ? { scope } : {}),
+    ...(typeof rt?.resolveTool === 'function'
+      ? { resolveTool: (name) => rt.resolveTool(name, scope) }
+      : {}),
     ...(rt?.tools === undefined || rt?.tools === null ? {} : { tools: rt.tools }),
     ...(typeof rt?.platform === 'string' ? { platform: rt.platform } : {}),
     skillDirs: normalizedNames(agent?.skills),
@@ -1275,7 +1599,10 @@ function deliverNote(rt, live, newSessionId) {
 /** 这一次物化降级成了什么样（`runtimeSetup.degraded` 的来源，也是结果的 `degraded`）。 */
 function degradedOf(outcome) {
   const degraded = []
+  // ① 逐工具失败（声明了没装上的）。
   if ((outcome?.failedTools ?? []).length > 0) degraded.push(DEGRADED.CAPABILITY_TOOLS)
+  // ② 整段能力目录就没跑起来（`applyCapabilities` 抛错，见 setup 里的 try/catch）。
+  if (typeof outcome?.applyError === 'string' && outcome.applyError !== '') degraded.push(DEGRADED.CAPABILITY_TOOLS)
   if ((outcome?.deny?.unknown ?? []).length > 0) degraded.push(DEGRADED.UNKNOWN_TOOLS)
   return degraded
 }
@@ -1298,17 +1625,35 @@ function degradedOf(outcome) {
  *
  * @returns {object}
  */
-function runtimeSetupOf(outcome, current, sessionId, raced, preparedDegraded = []) {
+function runtimeSetupOf(outcome, current, sessionId, raced, preparedDegraded = [], usedDefaultModel = null) {
+  /**
+   * ★ 记的是**实际传给宿主的那份**，不是从名册重算的一份。
+   *
+   * 名册里 `model: null` 时我们会回落到宿主的默认模型（见 `resolveDefaultModel`），
+   * 那份只活在 `prepared.agentOptions` 里。以前这一格用 `agentOptionsOf(current)` 重算，
+   * 回落**永远不显示** —— 面板看到 `agentOptions: {}`，而模型其实跑在 cli-claude 上。
+   */
+  const effectiveOptions = { ...agentOptionsOf(current).options, ...(isRecord(outcome?.agentOptions) ? outcome.agentOptions : {}) }
   const setup = {
     personaHash: personaHash(current),
     capabilityIds: declaredCapabilityIds(current),
     identitySection: IDENTITY_SECTION,
     sessionId,
-    agentOptions: agentOptionsOf(current).options,
+    agentOptions: effectiveOptions,
+    // 记下"这份模型是从宿主的默认值回落的"，排查时一眼能看出不是用户显式配的。
+    ...(usedDefaultModel === null ? {} : { defaultModel: usedDefaultModel }),
     toolSource: outcome.toolSource,
+    // 这个会话挂的是哪个 agent preset（`read` / `write` / `web_*` 这些工具挂在哪一层，
+    // 排查"能力工具为什么没装上"时第一眼看它）。挂载失败的原因也在这里。
+    ...(isRecord(outcome.preset) ? { preset: { ...outcome.preset } } : {}),
     registeredTools: [...(outcome.registeredTools ?? [])],
     skippedTools: [...(outcome.skippedTools ?? [])],
     failedTools: [...(outcome.failedTools ?? [])],
+    // ★ 能力目录**整段**没跑起来时的原因（`applyCapabilities` 抛错）。有它才算"查得出
+    //   为什么这个成员一个能力工具都没有"—— 以前那种情况只表现为 `degraded` 里一个标记。
+    ...(typeof outcome.applyError === 'string' && outcome.applyError !== ''
+      ? { capabilityError: outcome.applyError }
+      : {}),
     deny: { ...(outcome.deny ?? {}) },
     // ★ Task 21：这个会话的工具面（角色、装了哪几个、guard 接没接上、deny 结果）。
     //   面板与排查都要它 —— "成员到底有没有 team_delegate" 必须能查，而不是靠猜。

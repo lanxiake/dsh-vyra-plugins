@@ -37,6 +37,7 @@ import {
   DELIVERY_WARN,
   MESSAGE_SOURCE_KIND,
   deliver,
+  deliveryMessage,
   renderControl,
   renderDispatch,
   renderReply,
@@ -717,4 +718,49 @@ describe('幂等降级：宿主不去重，所以账必须是唯一的判据', (
       db.close()
     }
   })
+})
+
+test('★ 派活消息里必须带"回答要发到群里"的说明（否则模型的话用户看不见）', () => {
+  const text = renderDispatch({ fromName: 'Lead', toName: 'Alice', workRef: '#W1', goal: '改接口' })
+  assert.match(text, /team_post/u)
+  assert.match(text, /用户只能看到你发到群里的消息/u)
+  // 原有结构不变：工作编号、禁令、正文仍各在其位。
+  assert.match(text, /#W1[\s\S]*team_post[\s\S]*不要等待或轮询[\s\S]*改接口$/u)
+})
+
+// ---------------------------------------------------------------------------
+// 2026-12-04：主对话在宿主会话里要显示成「用户说的」
+// ---------------------------------------------------------------------------
+
+test('★ deliveryMessage：`sourceKind: "user"` → source.kind 是 user（宿主的会话界面只认它）', () => {
+  const user = deliveryMessage({ text: '你好', key: 'k#1', workId: 'w_1', kind: 'followup', sourceKind: 'user' })
+  assert.equal(user.source.kind, 'user')
+  assert.equal(user.source.idempotencyKey, 'k#1')
+
+  // 派活（Lead → 成员）仍是插件自己的来源标记：那是团队内部转述，不是用户本人。
+  const relay = deliveryMessage({ text: '干活', key: 'k#2', workId: 'w_2', kind: 'followup' })
+  assert.equal(relay.source.kind, 'agent-team')
+  assert.equal(deliveryMessage({ text: 'x', key: 'k#3', workId: 'w_3', kind: 'followup', sourceKind: '' }).source.kind, 'agent-team')
+})
+
+// ---------------------------------------------------------------------------
+// 2026-12-05：Agent 发来的消息/任务也要在会话里看得见（宿主只认 `form: 'relay'`）
+// ---------------------------------------------------------------------------
+
+test('★ deliveryMessage：Agent 之间的派活带 form="relay" 与 senderSessionId', () => {
+  const row = deliveryMessage({
+    text: '把接口改完',
+    key: 'k#1',
+    workId: 'w_1',
+    kind: 'followup',
+    fromName: 'Lead',
+    sourceForm: 'relay',
+    senderSessionId: 'session-lead',
+  })
+  assert.equal(row.source.form, 'relay', '★ 宿主 RelayBody 只认这个字段')
+  assert.equal(row.source.senderSessionId, 'session-lead', '界面靠它显示「来自 <会话>」')
+  // 未知 kind 且没有 form 的，界面会折成不展开的 context —— 用户就看不见这条派活。
+  const bare = deliveryMessage({ text: 'x', key: 'k#2', workId: 'w_2', kind: 'followup' })
+  assert.equal('form' in bare.source, false)
+  assert.equal('senderSessionId' in bare.source, false)
 })

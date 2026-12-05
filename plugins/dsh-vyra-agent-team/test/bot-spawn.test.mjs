@@ -164,3 +164,49 @@ describe('mail：溯源头', () => {
     assert.equal(header.includes('att_'), false)
   })
 })
+// ===========================================================================
+// 会话名字 = Agent 名 + 任务名（用户 2026-12-04）
+// ===========================================================================
+
+describe('spawn：任务会话的名字 = Agent 名 + 任务名', () => {
+  test('★ 会话 id 里带可读的名字哈希，且能反查任务号', () => {
+    const id = taskSessionIdFor('k_00000001', { agentName: '架构师', subject: '拆接口' })
+    assert.match(id, /^agent-team-task-k_00000001-[0-9a-f]{8}$/u, `实际 ${id}`)
+    assert.equal(taskIdFromSessionId(id), 'k_00000001')
+  })
+
+  test('★ 同一个名字 → 同一个 id（重试不会每试一次就建一条新会话）', () => {
+    const label = { agentName: '架构师', subject: '拆接口' }
+    assert.equal(taskSessionIdFor('k_1', label), taskSessionIdFor('k_1', { ...label }))
+  })
+
+  test('★ 名字不同 → 哈希不同（两个人领同一条活，会话名不该一样）', () => {
+    const a = taskSessionIdFor('k_1', { agentName: '架构师', subject: '拆接口' })
+    const b = taskSessionIdFor('k_1', { agentName: '开发', subject: '拆接口' })
+    assert.notEqual(a, b)
+  })
+
+  test('没给名字 → 老形状（不带哈希），反查照样成立', () => {
+    assert.equal(taskSessionIdFor('k_1'), `${SESSION_PREFIX}k_1`)
+    assert.equal(taskIdFromSessionId(`${SESSION_PREFIX}k_1`), 'k_1')
+  })
+
+  test('spawnTaskSession 把 agentName / subject 带进会话名，并要求 keepSession', { timeout: TIMEOUT_MS }, async () => {
+    const captured = []
+    const rt = fakeRt()
+    const result = await spawnTaskSession(rt, {
+      teamId: 't_1',
+      agentId: 'a_00000001',
+      agentName: '架构师',
+      task: { id: 'k_a', subject: '拆接口' },
+      __materialize: (_t, _a, options) => {
+        captured.push(options)
+        return { ok: true, sessionId: options.sessionId, handle: { agent: { id: options.sessionId } } }
+      },
+    })
+    assert.equal(result.ok, true, JSON.stringify(result))
+    assert.match(captured[0].sessionId, /^agent-team-task-k_a-[0-9a-f]{8}$/u, '名字进了会话 id')
+    assert.equal(captured[0].keepSession, true, '★ 任务会话不许覆盖成员的前台会话')
+    assert.equal(result.handle?.agent?.id, captured[0].sessionId, 'create 交回的 handle 原样带回来')
+  })
+})

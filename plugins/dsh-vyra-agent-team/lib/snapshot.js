@@ -469,7 +469,14 @@ const TASKS_PER_BOT_CAP = 200
  */
 function chatTailOf(events) {
   const list = Array.isArray(events) ? events : []
-  return list.slice(-CHAT_TAIL).map((event) => ({
+  // ★ 先按"群聊会显示的事件"过滤，再取尾部。以前先 `slice(-60)` 再进前端过滤：
+  //   一个活跃团队里 task-update / settle 这类内部事件足以把 60 条挤满，用户看到的是
+  //   "群里没消息"——其实是被内部事件顶掉了。`messageCount` 仍然数全部事件，不在这里改。
+  const visible = list.filter((event) => {
+    const kind = event?.kind ?? event?.type
+    return kind === 'user' || kind === 'group' || kind === 'dispatch' || kind === 'pass'
+  })
+  return visible.slice(-CHAT_TAIL).map((event) => ({
     kind: event?.kind ?? event?.type ?? '',
     by: event?.by ?? event?.from ?? '',
     text: typeof event?.text === 'string' ? event.text : '',
@@ -521,17 +528,50 @@ function botsOf(rt, members, tasks = []) {
     const mine = member === undefined
       ? []
       : tasks.filter((task) => task.assignee === member.id)
+    // ★ 面板的「Bot 管理 / 预览」要展示的字段必须**由服务端给出**。
+    //
+    //   以前这里只给 id/name/role/persona 与读数，面板却去读 `model` / `im` /
+    //   `teamIds` / `foregroundSessionId` / `instructions` —— 那些字段在快照里**不存在**，
+    //   于是预览里"模型 / IM / 前台会话 / 所属团队 / 工作说明"永远是「（无）」（真机渲染实测）。
+    //   现在按面板真正读的清单补齐；会话 id 取名册成员上的那个（它才是当前在用的）。
+    const model = isRecord(bot.model)
+      ? [bot.model.provider, bot.model.model].filter((part) => typeof part === 'string' && part !== '').join('/')
+      : ''
     return {
       id: bot.id,
       name: bot.name,
       role: typeof bot.role === 'string' ? bot.role : '',
       persona: typeof bot.persona === 'string' ? bot.persona : '',
+      instructions: typeof bot.instructions === 'string' ? bot.instructions : '',
       isDefault: bot.isDefault === true,
+      /**
+       * ★ 这个 Bot 是不是团队的**队长**（用户 2026-12-03：概览要按队长 / 队员分组）。
+       *
+       * 判据是"名册里那个人 `isLead`"——按**名字**对齐（与并发读数同一条判据，
+       * 因为 `b_xxx` 与 `a_xxx` 是两套 id）。对齐不上时退回 `bot.isDefault`
+       * （种子团队里 Lead 两者都为真）。
+       */
+      isLead: member?.isLead === true,
       maxConcurrentTasks: maxConcurrentTasksOf(bot),
       busyCount: member?.busyCount ?? 0,
       queuedCount: member?.queuedCount ?? 0,
       activity: member?.activity ?? ACTIVITY.UNKNOWN,
       face: bot.face ?? { kind: 'initial' },
+      /** 模型 `provider/model`（没配置就是空串）。面板预览直接显示。 */
+      model,
+      /** IM 绑定（与 `botHeader` 的 `imText` 读的同一个形状）。 */
+      im: isRecord(bot.im) ? { channel: typeof bot.im.channel === 'string' ? bot.im.channel : '' } : null,
+      /** 所属团队。 */
+      teamIds: Array.isArray(bot.teamIds) ? bot.teamIds.filter((id) => typeof id === 'string') : [],
+      /**
+       * 前台会话：**名册成员上的那个**优先。
+       *
+       * `bot.foregroundSessionId` 是物化时写回 Bot 文件的值，可能比名册慢一拍；而"这个 Bot
+       * 现在用哪条会话说话"的权威是名册（派单也读它）。
+       */
+      foregroundSessionId: (typeof member?.sessionId === 'string' && member.sessionId !== '')
+        ? member.sessionId
+        : (typeof bot.foregroundSessionId === 'string' ? bot.foregroundSessionId : ''),
       // 只给前端画任务行要用的字段：标题、状态、状态色、会话、依赖。
       // 不整个 `task` 丢过去 —— 那份东西带着 description/result/evidence，
       // 一个 Bot 十条任务就会让 1 Hz 的快照膨胀好几倍。
@@ -539,7 +579,17 @@ function botsOf(rt, members, tasks = []) {
       // ★ 每个 Bot 最多带 `TASKS_PER_BOT_CAP` 条：名册本身不设上限（那是历史记录），
       //   但快照是 1 Hz 轮询的热路径，一个跑了几个月的 Bot 能有几百条任务，
       //   全量传过去会把带宽和渲染都拖垮。取**最近**的那些（按 createdAt 倒序）。
+      /**
+       * ★ 日常对话不是任务（用户 2026-12-04：「用户日常的询问和对话，不应该加入到 BOT 的任务列表」）。
+       *
+       * 名册里 `kind: 'chat'` 的那些是"用户在群里说的一句话"——它确实会建一条 work 用来
+       * 投递，但它是**对话**，不该出现在任务看板、任务条数与进度里。这里把它单独放
+       * `conversations`，`tasks` 只留真正的派活。
+       *
+       * 两个数组都按 `TASKS_PER_BOT_CAP` 截断：快照是 1 Hz 热路径。
+       */
       tasks: mine
+        .filter((task) => task.kind !== 'chat')
         .slice()
         .sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0))
         .slice(0, TASKS_PER_BOT_CAP)
@@ -549,14 +599,36 @@ function botsOf(rt, members, tasks = []) {
         status: task.status,
         state: task.state,
         badge: task.badge,
+        // ★ 任务自己的会话。少了它，面板每一行都显示「尚未分配会话」—— 包括正在跑的
+        //   （真机渲染实测：进行中的任务写着"尚未分配会话"，与"排队中"完全分不开）。
+        sessionId: typeof task.sessionId === 'string' && task.sessionId !== '' ? task.sessionId : null,
         // ★ 任务的来源：`chat` = 用户在群里说的一句话（不是派活）。
         //   原型靠它把这一行标成「主对话」，和 Bot 自己派出来的真任务分开。
         kind: task.kind === 'chat' ? 'chat' : 'task',
+        // 创建时间给聊天里的"正在处理 N 秒"用（面板不该自己编一个开始时间）。
+        createdAt: Number.isFinite(task.createdAt) ? task.createdAt : null,
         assignee: task.assignee,
         dependencies: task.dependencies,
         depth: task.depth,
         inCycle: task.inCycle,
       })),
+      /** 日常对话（同一形状，只是不混进任务）。聊天状态条与「正在处理」读它。 */
+      conversations: mine
+        .filter((task) => task.kind === 'chat')
+        .slice()
+        .sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0))
+        .slice(0, TASKS_PER_BOT_CAP)
+        .map((task) => ({
+          id: task.id,
+          subject: task.subject,
+          status: task.status,
+          state: task.state,
+          badge: task.badge,
+          sessionId: typeof task.sessionId === 'string' && task.sessionId !== '' ? task.sessionId : null,
+          kind: 'chat',
+          createdAt: Number.isFinite(task.createdAt) ? task.createdAt : null,
+          assignee: task.assignee,
+        })),
     }
   })
 }
@@ -1190,7 +1262,10 @@ async function runSnapshot(rt, teamId) {
     const record = team.agents[id]
     const activity = activityOf(agents, record.sessionId)
     const owned = tasks.filter((task) => task.assignee === id)
-    const { total, completed, failed, cancelled, progress } = progressOf(owned)
+    // ★ 计数/进度只看**真任务**：日常对话不是任务（用户 2026-12-04）。
+    //   并发读数仍然按全部 work 算 —— 对话也真的占名额。
+    const work = owned.filter((task) => task.kind !== 'chat')
+    const { total, completed, failed, cancelled, progress } = progressOf(work)
     // ★ M3：并发读数（服务端算，客户端不自己推 —— 评审 M-2 的同一条纪律）。
     //
     //   `busyCount` = 占名额的状态（`claimed` / `in_progress`），与 `tasks.js` 的
@@ -1201,10 +1276,10 @@ async function runSnapshot(rt, teamId) {
     return {
       ...record,
       activity,
-      badge: agentBadge({ activity, status: record.status, taskStates: owned.map((task) => task.state) }),
+      badge: agentBadge({ activity, status: record.status, taskStates: work.map((task) => task.state) }),
       progress,
       counts: { total, completed, failed, cancelled },
-      currentTask: currentTaskOf(owned),
+      currentTask: currentTaskOf(work),
       unread: unread === null ? null : (unread.get(id) ?? 0),
       // —— M3：并发的三个读数（面板直接显示，不重算）——
       busyCount,

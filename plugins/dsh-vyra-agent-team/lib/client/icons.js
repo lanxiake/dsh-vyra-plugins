@@ -25,9 +25,12 @@ const BASE = Object.freeze({
   viewBox: '0 0 24 24',
   fill: 'none',
   stroke: 'currentColor',
-  'stroke-width': 1.6,
-  'stroke-linecap': 'round',
-  'stroke-linejoin': 'round',
+  // ★ 用 React 的驼峰属性名。写成 `stroke-width` 在 React 里是**非法 DOM 属性**：
+  //   React 19 会逐条 warn（真机渲染实测一次面板刷出三条），而且在部分版本里不会落到
+  //   真实 DOM 上 —— 线条会失去描边粗细。驼峰写法两种环境都对。
+  strokeWidth: 1.6,
+  strokeLinecap: 'round',
+  strokeLinejoin: 'round',
   'aria-hidden': 'true',
   focusable: 'false',
 })
@@ -117,12 +120,20 @@ export const IconLayers = (h, props) => icon(h, [
   ['path', { d: 'm3.5 16.5 8.5 4.5 8.5-4.5' }],
 ], props)
 
+/** 诊断（心跳 / 折线）：一眼"这段时间有没有在动"。 */
+export const IconPulse = (h, props) => icon(h, [
+  ['path', { d: 'M3 12h4l2.5-6 4 12 2.5-6h5' }],
+], props)
+
 /** 视图 id → 图标。 */
 export const VIEW_ICONS = Object.freeze({
   home: IconHome,
+  // 「Bot 管理」复用团队/成员图标：它管的就是这一组常驻 Bot。
+  bots: IconTeam,
   tasks: IconTasks,
   chat: IconChat,
   settings: IconSettings,
+  diag: IconPulse,
 })
 
 /** 形象位 kind → 图标。 */

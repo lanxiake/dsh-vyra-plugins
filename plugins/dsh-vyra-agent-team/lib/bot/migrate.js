@@ -47,6 +47,18 @@ const filled = (value) => typeof value === 'string' && value.trim() !== ''
  * @param {string} agentId
  * @returns {string}
  */
+/**
+ * 这个会话 id 像不像**本插件**建的（`agent-team-…`）。
+ *
+ * 迁移时用来挡掉宿主早期的临时会话号（`session-1` 这类）—— 见 `planMigration` 里的注释。
+ *
+ * @param {unknown} sessionId
+ * @returns {boolean}
+ */
+function isOwnSessionId(sessionId) {
+  return typeof sessionId === 'string' && sessionId.startsWith('agent-team-')
+}
+
 function toBotId(agentId) {
   if (typeof agentId !== 'string' || agentId === '') return ''
   return agentId.startsWith('a_') ? `b_${agentId.slice(2)}` : `b_${agentId}`
@@ -85,9 +97,19 @@ export function planMigration(team) {
     bot.reasoningEffort = record.reasoningEffort ?? null
     bot.maxConcurrentTasks = DEFAULT_CONCURRENT
     bot.teamIds = teamId === '' ? [] : [teamId]
-    // ★ 老成员的会话变"前台会话"。注意：它同时可能是在途任务正在用的会话，
-    //   所以在途任务一律重置（见下），不会出现"一条会话挂两个身份"。
-    bot.foregroundSessionId = filled(record.sessionId) ? record.sessionId : null
+    /**
+     * ★ 老成员的会话变"前台会话"。注意：它同时可能是在途任务正在用的会话，
+     *   所以在途任务一律重置（见下），不会出现"一条会话挂两个身份"。
+     *
+     * ⚠️ **只认我们起的名字**。老数据里出现过 `session-1` 这种值（真机实测：迁移把宿主
+     * 早期的临时会话号原样搬了过来），它在新进程里**根本不存在**；照搬到前台会话上会得到
+     * "名字册说它有会话、其实那条会话不在"，于是 `mayWake` 说能派、物化却撞
+     * `session "session-1" already exists`，任务永远停在排队。
+     * 认不出来的 id 一律置空 —— 下一次派单会**建一条新的**，比带着假 id 一路错下去好。
+     */
+    bot.foregroundSessionId = filled(record.sessionId) && isOwnSessionId(record.sessionId)
+      ? record.sessionId
+      : null
     bots.push(bot)
   }
 

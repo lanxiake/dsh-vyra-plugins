@@ -19,6 +19,12 @@ const suites = [
   join(here, '..', 'test', 'e2e-p0.mjs'),
   join(here, '..', 'test', 'e2e-crud.mjs'),
   join(here, '..', 'test', 'e2e-session-lead.mjs'),
+  // 多 Bot 全链路：建 Bot / 群聊对话 / @ 指定 / 并行 / 取消 / halt+resume / 异常路径。
+  join(here, '..', 'test', 'e2e-multi-bot.mjs'),
+  // 模型配置页的 op（目录 / 默认模型 / 新建 Bot 仍是「跟随宿主」）。
+  join(here, '..', 'test', 'e2e-model-settings.mjs'),
+  // 能力工具在真宿主里的作用域（成员拿不拿得到 read / write / grep…）。
+  join(here, '..', 'test', 'e2e-tool-scope.mjs'),
 ]
 
 let status = 0

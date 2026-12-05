@@ -569,7 +569,8 @@ function teamListTool(rt) {
   return {
     name: 'team_list',
     description:
-      '列出团队里的 Agent：名字、角色、活体状态、名下未完成的任务。派活之前用它确认名字（team_delegate 的 to 必须是这里列出的名字或 id）。',
+      '列出**这支团队**里的 Agent：名字、角色、活体状态、名下未完成的任务。派活之前用它确认名字（team_delegate 的 to 必须是这里列出的名字或 id）。'
+      + '注意：宿主自带的 `list_agents` 只列 DSH 子 Agent（通常只有你自己），**团队同事要看这里**。',
     parameters: { type: 'object', properties: {}, additionalProperties: false },
     output: {
       schema: {
@@ -589,8 +590,17 @@ function teamListTool(rt) {
         const head = `团队「${value.team.name}」（${value.team.id}）${value.team.halted ? '［已停止］' : ''}`
         const lines = value.agents.map((row) => {
           const marks = [row.isLead ? 'Lead' : null, row.removed ? '已离队' : null].filter(Boolean).join('，')
-          const open = row.openTasks === 0 ? '没有未完成的任务' : `${row.openTasks} 条未完成（${row.openTaskIds.join(', ')}）`
-          return `- ${row.name}（${row.id}）${marks === '' ? '' : `［${marks}］`}：${row.activity}／${row.status}，${open}`
+          const titles = Array.isArray(row.openSubjects) ? row.openSubjects.filter((item) => typeof item === 'string' && item !== '') : []
+          // ★ 空闲就说空闲，别把 `idle／idle` 这种内部枚举原样丢给模型（用户 2026-12-04：
+          //   Lead 读懂 `working／working` 之后回答"他正在干活"，而那个人手上一件事都没有）。
+          //   两个字段本来是同义重复：`activity` 是活体、`status` 是名册，空闲时都没信息量。
+          const state = row.openTasks === 0 && (row.activity === 'idle' || row.activity === 'unknown') && row.status !== 'working'
+            ? '目前空闲'
+            : `${row.activity}／${row.status}`
+          const open = row.openTasks === 0
+            ? '没有未完成的任务'
+            : `${row.openTasks} 条未完成${titles.length === 0 ? '' : `（${titles.join('；')}）`}`
+          return `- ${row.name}（${row.id}）${marks === '' ? '' : `［${marks}］`}：${state}，${open}`
         })
         return renderText([head, ...lines].join('\n'))
       },
@@ -639,6 +649,12 @@ function teamListTool(rt) {
           removed: record.status === 'removed',
           openTasks: open.length,
           openTaskIds: open.map((task) => task.id),
+          // ★ 名下的真任务标题（用户 2026-12-04：Lead 要答"他在干什么"，只给 id 它只能猜）。
+          //   只给前三条：`team_list` 的结果整段进模型上下文，一个人 20 条任务会把上下文撑坏。
+          openSubjects: open
+            .filter((task) => task.kind !== 'chat')
+            .slice(0, 3)
+            .map((task) => (typeof task.subject === 'string' ? task.subject.slice(0, 60) : '')),
         }
       })
       return {
