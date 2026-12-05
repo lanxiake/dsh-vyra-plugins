@@ -18,7 +18,7 @@ import { SessionTimeline } from './timeline.js'
 import { useDragDrop } from './drag.js'
 import {
   CARD_MAX, CARD_MIN, DAY, PAGE_SIZE, TYPE_CHIPS, TYPE_LABEL, apiUrl, compareItems,
-  folderOf, folderSegments, formatBytes, mediaSrc, mentionToken,
+  findItemByPath, folderOf, folderSegments, formatBytes, mediaSrc, mentionToken,
   parseFileAddress, postJson, readPrefs, sessionFileAddress, typeLabel, writePrefs,
 } from './helpers.js'
 
@@ -440,7 +440,29 @@ export function LibraryBody(props) {
 
   const overlayItems = useMemo(() => filtered.slice(0, Math.max(limit, PAGE_SIZE)), [filtered, limit])
   const overlayIdSafe = overlayId !== null && items.some(item => item.id === overlayId) ? overlayId : null
-  const overlayItem = overlayIdSafe === null ? undefined : filtered.find(item => item.id === overlayIdSafe)
+  // The overlay resolves from every scanned item, not the filtered view: a chat
+  // card opens a file the current filters may hide, and that must still play.
+  const overlayItem = overlayIdSafe === null ? undefined : items.find(item => item.id === overlayIdSafe)
+
+  // `openTab('media', { params: { file } })` is how a chat file card asks the
+  // panel to preview one binary file. The param arrives as an absolute Host
+  // path; every navigation re-delivers it with a higher revision, and one
+  // revision is handled once so a later reload cannot reopen a closed overlay.
+  const requestedFile = typeof tab?.navigation?.params?.file === 'string' ? tab.navigation.params.file : ''
+  const requestRevision = tab?.navigation?.revision ?? 0
+  const handledRequest = useRef('')
+  useEffect(() => {
+    if (requestedFile === '' || items.length === 0) return
+    const request = `${requestRevision}:${requestedFile}`
+    if (handledRequest.current === request) return
+    handledRequest.current = request
+    const target = findItemByPath(items, state.root, requestedFile)
+    if (target === undefined) {
+      setNotice('这个文件不在当前工作区，无法预览')
+      return
+    }
+    setOverlayId(target.id)
+  }, [requestedFile, requestRevision, items, state.root])
 
   const activeFilterCount = types.length + (folder ? 1 : 0) + (time !== 'all' ? 1 : 0) + (size !== 'all' ? 1 : 0)
   const localItems = state.items
@@ -761,6 +783,11 @@ export function LibraryBody(props) {
   const segments = folderSegments(folder)
   const mediaOverlayItems = useMemo(() => overlayItems.filter(item => MEDIA_KINDS.has(item.kind)), [overlayItems])
   const mediaOverlayIndex = overlayItem === undefined ? 0 : Math.max(0, mediaOverlayItems.findIndex(item => item.id === overlayItem.id))
+  // A file opened from a chat card may sit outside the current filters; play
+  // just that one instead of pointing the gallery at a list it is not in.
+  const overlaySlides = overlayItem !== undefined && mediaOverlayIndex === 0 && mediaOverlayItems[0]?.id !== overlayItem.id
+    ? [overlayItem]
+    : mediaOverlayItems
 
   return h('div', { className: `vms-root${dragDrop.dragging === null ? '' : ' vms-dragging'}` },
     h('header', { className: 'vms-head' },
@@ -1017,8 +1044,8 @@ export function LibraryBody(props) {
     }),
     overlayItem !== undefined && (MEDIA_KINDS.has(overlayItem.kind)
       ? h(MediaOverlay, {
-        items: mediaOverlayItems.length > 0 ? mediaOverlayItems : [overlayItem],
-        initialIndex: mediaOverlayIndex,
+        items: overlaySlides.length > 0 ? overlaySlides : [overlayItem],
+        initialIndex: overlaySlides === mediaOverlayItems ? mediaOverlayIndex : 0,
         sessionId,
         meta,
         Lightbox,
@@ -1045,7 +1072,11 @@ export function LibraryBody(props) {
 export function MediaTab(props) {
   const { sessionId, useTabInfo, openLibrary } = props
   const { tab } = useTabInfo()
-  const parsed = parseFileAddress(tab.contentId)
+  const requested = parseFileAddress(tab.contentId)
+  // An `absolute` address names a Host path rather than a workspace-relative
+  // one; both go to the routes as-is and the Host proves the target stays
+  // inside this Session's workspace.
+  const parsed = requested === undefined ? undefined : { path: requested.path }
   const [notice, setNotice] = useState('')
   const [menu, setMenu] = useState(null)
   const [renameDialog, setRenameDialog] = useState(null)

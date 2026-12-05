@@ -7,7 +7,6 @@
  * its turn and falls back to the files whose mtime lies inside the turn's time
  * window, so an unrecorded summary never blanks the timeline.
  */
-import { spawn } from 'node:child_process'
 import { stat } from 'node:fs/promises'
 import { joinWorkspacePath, targetPathOf } from './paths.js'
 import { scanMediaCached } from './scan.js'
@@ -254,21 +253,4 @@ async function statTimestamps(entries, { fs, workspaceRoot, signal }) {
   }
   await Promise.all(Array.from({ length: Math.min(24, entries.length) }, worker))
   return results.sort((left, right) => left.mtimeMs - right.mtimeMs)
-}
-
-/** Open a folder in the platform file manager. */
-export function openInFileManager(absolutePath) {
-  const launch = (command, args, verbatim = false) => {
-    const child = spawn(command, args, {
-      detached: true,
-      stdio: 'ignore',
-      windowsHide: true,
-      windowsVerbatimArguments: verbatim,
-    })
-    child.on('error', () => {})
-    child.unref()
-  }
-  if (process.platform === 'win32') launch('explorer.exe', [absolutePath])
-  else if (process.platform === 'darwin') launch('open', [absolutePath])
-  else launch('xdg-open', [absolutePath])
 }
