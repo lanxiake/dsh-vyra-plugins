@@ -228,7 +228,13 @@ internal static class Program
                     string file = string.Format("f{0:d6}.jpg", index);
                     lastBytes = ReadPixels(converted, sourceWidth, sourceHeight);
                     SaveJpeg(lastBytes, Path.Combine(outDir, file), sourceWidth, sourceHeight, outWidth, outHeight, quality);
-                    if (baseTicks < 0) baseTicks = stopwatch.ElapsedMilliseconds;
+                    if (baseTicks < 0)
+                    {
+                        baseTicks = stopwatch.ElapsedMilliseconds;
+                        // The first frame defines t=0 of the video timeline. Pin the wall
+                        // clock here so the cursor telemetry sidecar lines up with it.
+                        PatchFirstFrameWallClock(outDir, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+                    }
                     long frameTicks = stopwatch.ElapsedMilliseconds - baseTicks;
                     writer.WriteLine("{\"i\":" + index + ",\"t\":" + frameTicks + ",\"file\":\"" + file + "\"}");
                     index++;
@@ -341,12 +347,24 @@ internal static class Program
 
     static void WriteMeta(string outDir, int width, int height, int sourceWidth, int sourceHeight, int fps, long hwnd)
     {
+        // firstWallMs 由第一帧落盘时再补写：它钉的是视频时间轴的原点，
+        // 光标遥测有自己的 t0Wall，两者相减才对得上。
         string json = "{\"width\":" + width + ",\"height\":" + height
             + ",\"sourceWidth\":" + sourceWidth + ",\"sourceHeight\":" + sourceHeight
             + ",\"fps\":" + fps + ",\"hwnd\":" + hwnd
             + ",\"source\":\"wgc\""
-            + ",\"startedAt\":" + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + "}";
+            + ",\"startedAt\":" + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+            + ",\"firstWallMs\":0}";
         File.WriteAllText(Path.Combine(outDir, "meta.json"), json);
+    }
+
+    /// <summary>Rewrite meta.json with the wall-clock instant of the first frame.</summary>
+    static void PatchFirstFrameWallClock(string outDir, long firstWallMs)
+    {
+        string path = Path.Combine(outDir, "meta.json");
+        string json = File.ReadAllText(path);
+        json = json.Replace("\"firstWallMs\":0", "\"firstWallMs\":" + firstWallMs);
+        File.WriteAllText(path, json);
     }
 
     static void WriteDone(string outDir, int frames, long elapsedMs, string error)

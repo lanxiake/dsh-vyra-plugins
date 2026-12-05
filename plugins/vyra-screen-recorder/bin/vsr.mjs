@@ -23,12 +23,22 @@ const DEFAULT_SETTINGS = {
   videoDir: '',
   shotDir: '',
   format: 'mp4',
-  fps: 8,
+  fps: 24,
+  outputFps: 30,
   quality: 65,
   maxEdge: 1920,
   maxSeconds: 600,
   includeSystemAudio: true,
   includeMic: true,
+  includeCursor: true,
+  effects: {
+    cursor: 'on',
+    cursorScale: 1,
+    clickRipple: 'single',
+    clickSound: true,
+    autoZoom: 'click',
+    zoomStrength: 1,
+  },
   hideDshOnShot: false,
   shortcuts: { screenshot: 'Ctrl+Alt+S', record: 'Ctrl+Alt+R' },
 }
@@ -73,7 +83,8 @@ const HELP = `dsh-vyra-screen-recorder ${VERSION}
   vsr sources [--json]
   vsr files   [--json]
   vsr record  [--duration <秒>] [--out <文件>] [--format mp4|webm] [--source desktop|monitor:<n>|window:<hwnd>|region:x,y,w,h]
-              [--fps 4-12] [--quality 40-90] [--max-edge N] [--no-audio] [--no-mic] [--json]
+              [--fps 4-30] [--quality 40-90] [--max-edge N] [--no-audio] [--no-mic]
+              [--no-cursor] [--no-zoom] [--json]
   vsr --help | --version
 
 说明：
@@ -265,6 +276,12 @@ async function record(argv) {
     maxEdge: clampInt(options['max-edge'], 320, 2560, settings.maxEdge),
     includeSystemAudio: options['no-audio'] ? false : settings.includeSystemAudio !== false,
     includeMic: options['no-mic'] ? false : settings.includeMic !== false,
+    includeCursor: options['no-cursor'] ? false : settings.includeCursor !== false,
+    // CLI 没有特效编辑器，直接把设置里的默认效果带过去；--no-zoom 是给"要干净素材"的场景。
+    effects: {
+      ...(settings.effects || {}),
+      autoZoom: options['no-zoom'] ? 'off' : ((settings.effects && settings.effects.autoZoom) || 'click'),
+    },
     out: outFile,
     createdAt: Date.now(),
   }

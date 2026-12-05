@@ -115,7 +115,7 @@ test('五张设置卡片都在根节点的子树里', () => {
   })
 
   assert.ok(cards.length >= 4, '卡片数量不对，只渲染出 ' + cards.length + ' 张：' + titles.join(' / '))
-  for (const expected of ['存储位置', '录制', '快捷键', '文字识别', '文件']) {
+  for (const expected of ['存储位置', '录制', '画面效果', '快捷键', '文字识别', '文件']) {
     assert.ok(titles.includes(expected), '缺少卡片：' + expected + '（实际：' + titles.join(' / ') + '）')
   }
 })

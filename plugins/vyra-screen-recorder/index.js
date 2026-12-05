@@ -105,13 +105,26 @@ const DEFAULT_SETTINGS = {
   videoDir: '',
   shotDir: '',
   format: 'mp4',
-  fps: 8,
+  // 采集帧率的「请求值」。GDI 抓 1080p 实测约 9.6 fps、原生分辨率约 18 fps，
+  // 所以 30 是上限而不是承诺：跑不到时frames.ps1 会按能力掉帧，导出端再用
+  // outputFps 把镜头运动补到 30——画面里的镜头是顺的，底层内容跟着采集率走。
+  fps: 24,
+  outputFps: 30,
   quality: 65,
   maxEdge: 1920,
   maxSeconds: 600,
   includeSystemAudio: true,
   includeMic: true,
+  includeCursor: true,
   hideDshOnShot: false,
+  effects: {
+    cursor: 'on',
+    cursorScale: 1,
+    clickRipple: 'single',
+    clickSound: true,
+    autoZoom: 'click',
+    zoomStrength: 1,
+  },
   shortcuts: {
     screenshot: 'Ctrl+Alt+S',
     record: 'Ctrl+Alt+R',
@@ -189,18 +202,30 @@ function normalizeSettings(raw) {
   const dir = absoluteDir(value.dir)
   const shortcuts = value.shortcuts && typeof value.shortcuts === 'object' ? value.shortcuts : {}
   const ocr = value.ocr && typeof value.ocr === 'object' ? value.ocr : {}
+  const effects = value.effects && typeof value.effects === 'object' ? value.effects : {}
+  const oneOf = (input, allowed, fallback) => (allowed.includes(input) ? input : fallback)
   return {
     dir,
     videoDir: absoluteDir(value.videoDir),
     shotDir: absoluteDir(value.shotDir),
     format: value.format === 'webm' ? 'webm' : 'mp4',
     fps: clamp(value.fps, 4, MAX_FPS, DEFAULT_SETTINGS.fps),
+    outputFps: clamp(value.outputFps, 4, MAX_FPS, DEFAULT_SETTINGS.outputFps),
     quality: clamp(value.quality, 40, 90, DEFAULT_SETTINGS.quality),
     maxEdge: clamp(value.maxEdge, 320, 2560, DEFAULT_SETTINGS.maxEdge),
     maxSeconds: clamp(value.maxSeconds, 10, MAX_SECONDS, DEFAULT_SETTINGS.maxSeconds),
     includeSystemAudio: value.includeSystemAudio !== false,
     includeMic: value.includeMic !== false,
+    includeCursor: value.includeCursor !== false,
     hideDshOnShot: value.hideDshOnShot === true,
+    effects: {
+      cursor: oneOf(effects.cursor, ['on', 'off'], DEFAULT_SETTINGS.effects.cursor),
+      cursorScale: clamp(effects.cursorScale, 0.5, 2, DEFAULT_SETTINGS.effects.cursorScale),
+      clickRipple: oneOf(effects.clickRipple, ['none', 'single', 'double', 'solid'], DEFAULT_SETTINGS.effects.clickRipple),
+      clickSound: effects.clickSound !== false,
+      autoZoom: oneOf(effects.autoZoom, ['off', 'click'], DEFAULT_SETTINGS.effects.autoZoom),
+      zoomStrength: clamp(effects.zoomStrength, 0.5, 1.5, DEFAULT_SETTINGS.effects.zoomStrength),
+    },
     shortcuts: {
       screenshot: normalizeShortcut(shortcuts.screenshot, DEFAULT_SETTINGS.shortcuts.screenshot),
       record: normalizeShortcut(shortcuts.record, DEFAULT_SETTINGS.shortcuts.record),
@@ -572,6 +597,45 @@ async function countFrames(dir) {
   } catch { return 0 }
 }
 
+/**
+ * 读光标遥测。
+ *
+ * 文件首行是 header（t0Wall / rect / hz），其余是样本。写盘是流式的，
+ * 强杀进程时最后一行可能是半行 —— 和 readFrames 一样，解析失败就丢掉那一行，
+ * 不让一条坏记录毁掉整段遥测。
+ *
+ * @returns {{available:boolean, t0Wall?:number, rect?:number[], samples?:Array}}
+ */
+async function readMouse(dir) {
+  let text = ''
+  try { text = await readFile(path.join(dir, 'mouse.jsonl'), 'utf8') } catch { return { available: false } }
+  let header = null
+  const samples = []
+  for (const line of text.split('\n')) {
+    const trimmed = line.trim()
+    if (!trimmed) continue
+    let row
+    try { row = JSON.parse(trimmed) } catch { continue }
+    if (header === null) {
+      if (row && Number.isFinite(row.t0Wall)) header = row
+      continue
+    }
+    if (!Number.isFinite(row.t) || !Number.isFinite(row.cx) || !Number.isFinite(row.cy)) continue
+    const sample = { t: Math.round(row.t), cx: row.cx, cy: row.cy, k: row.k === 'down' || row.k === 'up' ? row.k : 'move' }
+    if (typeof row.b === 'string') sample.b = row.b
+    if (row.dbl === true) sample.dbl = true
+    samples.push(sample)
+  }
+  if (header === null) return { available: false }
+  return {
+    available: samples.length > 0,
+    t0Wall: header.t0Wall,
+    rect: Array.isArray(header.rect) ? header.rect : null,
+    hz: Number.isFinite(header.hz) ? header.hz : 60,
+    samples,
+  }
+}
+
 // ------------------------------------------------------------------- OCR
 // 截图浮层的「提取文字」不自己另开一套 OCR 配置：它读 dsh-tool-ocr 在
 // profile patch 里配的引擎（command 型）或直接用系统自带的
@@ -915,6 +979,7 @@ async function beginAgentJob(request) {
     maxEdge: request.maxEdge !== undefined ? request.maxEdge : settings.maxEdge,
     maxSeconds: duration,
     includeSystemAudio: request.includeSystemAudio !== false,
+    includeCursor: request.includeCursor !== undefined ? request.includeCursor !== false : settings.includeCursor !== false,
   })
   agentJob = {
     id: request.id,
@@ -932,6 +997,8 @@ async function beginAgentJob(request) {
     duration,
     format,
     includeMic: request.includeMic !== false,
+    // 效果不是宿主的行为，而是浏览器编码时才用；跟着 job 状态一起下发。
+    effects: request.effects || settings.effects || null,
     out: request.out,
   })
   agentJob.timer = setTimeout(() => { void finishAgentJob() }, duration * 1000)
@@ -1027,11 +1094,12 @@ async function startSession(payload) {
   if (process.platform !== 'win32') throw new Error('目前只支持 Windows')
 
   const source = normalizeSource(payload && payload.source)
-  const fps = clamp(payload && payload.fps, 4, MAX_FPS, 8)
+  const fps = clamp(payload && payload.fps, 4, MAX_FPS, DEFAULT_SETTINGS.fps)
   const quality = clamp(payload && payload.quality, 40, 90, 65)
   const maxEdge = clamp(payload && payload.maxEdge, 0, 2560, 1920)
   const maxSeconds = clamp(payload && payload.maxSeconds, 2, MAX_SECONDS, MAX_SECONDS)
   const includeSystemAudio = !(payload && payload.includeSystemAudio === false)
+  const includeCursor = !(payload && payload.includeCursor === false)
 
   const dir = await mkdtemp(path.join(tmpdir(), SESSION_PREFIX))
   const sessionId = path.basename(dir)
@@ -1044,6 +1112,8 @@ async function startSession(payload) {
     audioReadyAt: 0,
     framesChild: null,
     audioChild: null,
+    mouseChild: null,
+    mouseAvailable: false,
     stopped: false,
     manifest: null,
   }
@@ -1067,6 +1137,36 @@ async function startSession(payload) {
     }
   }
 
+  // 光标遥测先于帧采集启动：PowerShell 冷启动 + 编译 C# 要 1 秒以上，若等帧
+  // 采集就绪后再起，视频开头会有一秒多没有光标。这里只 spawn、不 await，
+  // 让它和 frames.ps1 并行启动，等帧就绪后再收它的 READY。
+  // 矩形来源：区域/显示器在 source 里就有；窗口让 mouse.ps1 自己查 WindowBounds；
+  // 全桌面交给它回退到虚拟桌面尺寸。
+  let mouseReadyPromise = null
+  if (includeCursor) {
+    try {
+      const args = ['-Out', path.join(dir, 'mouse.jsonl'), '-Hz', '60', '-StopFile', path.join(dir, 'mouse.stop')]
+      if (source.type === 'region') {
+        args.push('-X', String(source.x), '-Y', String(source.y), '-W', String(source.w), '-H', String(source.h))
+      } else if (source.type === 'window') {
+        args.push('-Hwnd', String(source.hwnd))
+      }
+      const mouse = runPowerShell('mouse.ps1', args)
+      session.mouseChild = mouse
+      lineReader(mouse, line => { if (line.startsWith('DONE') || line.startsWith('ERROR')) log('mouse', line) })
+      mouseReadyPromise = waitReady(mouse, '光标遥测', 15000).catch(error => {
+        // 采集不到光标不是录制失败：导出退化成"无光标、无缩放"，照常出片。
+        log('光标遥测不可用：', error && error.message)
+        if (session.mouseChild) { try { session.mouseChild.kill() } catch { /* ignore */ } }
+        session.mouseChild = null
+        return null
+      })
+    } catch (error) {
+      log('光标遥测不可用：', error && error.message)
+      session.mouseChild = null
+    }
+  }
+
   try {
     const started = startFrames(session, { dir, source, fps, quality, maxEdge, maxSeconds })
     const frames = started.child
@@ -1076,8 +1176,14 @@ async function startSession(payload) {
     await waitReady(frames, '录屏', 20000)
   } catch (error) {
     if (session.audioChild) { try { session.audioChild.kill() } catch { /* ignore */ } }
+    if (session.mouseChild) { try { session.mouseChild.kill() } catch { /* ignore */ } }
     await rm(dir, { recursive: true, force: true }).catch(() => {})
     throw error
+  }
+
+  if (mouseReadyPromise !== null) {
+    await mouseReadyPromise
+    session.mouseAvailable = session.mouseChild !== null
   }
 
   session.startedAt = Date.now()
@@ -1102,14 +1208,17 @@ async function stopSession() {
   if (!session.stopped) {
     await writeFile(path.join(session.dir, 'frames.stop'), '1').catch(() => {})
     await writeFile(path.join(session.dir, 'audio.stop'), '1').catch(() => {})
+    await writeFile(path.join(session.dir, 'mouse.stop'), '1').catch(() => {})
     await waitExit(session.framesChild, 15000)
     await waitExit(session.audioChild, 15000)
+    await waitExit(session.mouseChild, 15000)
     session.stopped = true
   }
 
   const meta = await readMeta(session.dir)
   const frames = await readFrames(session.dir)
   if (frames.length === 0) throw new Error('没有录到画面')
+  const mouse = await readMouse(session.dir)
 
   let audio = null
   const audioFile = path.join(session.dir, 'audio.wav')
@@ -1131,6 +1240,10 @@ async function stopSession() {
     durationMs,
     frames,
     audio,
+    // 光标不烤进帧，导出时在这里补：t0Wall 与 firstWallMs 的差把遥测时间轴
+    // 换算到视频时间轴（帧 t=0 就是 firstWallMs 那一刻）。
+    firstWallMs: meta && Number.isFinite(meta.firstWallMs) ? meta.firstWallMs : 0,
+    mouse: mouse.available ? mouse : { available: false },
   }
   session.manifest = manifest
   return manifest
@@ -1143,8 +1256,10 @@ async function discardSession() {
   if (!session.stopped) {
     await writeFile(path.join(session.dir, 'frames.stop'), '1').catch(() => {})
     await writeFile(path.join(session.dir, 'audio.stop'), '1').catch(() => {})
+    await writeFile(path.join(session.dir, 'mouse.stop'), '1').catch(() => {})
     await waitExit(session.framesChild, 3000)
     await waitExit(session.audioChild, 3000)
+    await waitExit(session.mouseChild, 3000)
   }
   await rm(session.dir, { recursive: true, force: true }).catch(() => {})
   return { ok: true, discarded: true }
@@ -1956,8 +2071,9 @@ export function apply(ctx) {
 }
 
 export const __test = {
-  safeName, normalizeSource, clamp, readFrames, countFrames,
+  safeName, normalizeSource, clamp, readFrames, countFrames, readMouse,
   normalizeSettings, recordingsDir, screenshotsDir,
+  startSession, stopSession, discardSession,
   captureShotFast, startShotServer, stopShotServer,
   parseShortcut, formatShortcut, resolveOcrEngine, splitPatchRows, parseEngineRows,
   pickOcrEngine, runOcr, ocrEngines, winrtLanguages, allowedTarget, clipboardDir,

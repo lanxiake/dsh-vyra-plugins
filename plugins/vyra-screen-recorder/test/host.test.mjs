@@ -161,3 +161,63 @@ test('/agent/stop does not require an id to be well formed', async () => {
   assert.equal(res.status, 200)
   assert.equal(res.json.stopped, false)
 })
+
+test('normalizeSettings 给 effects 补默认值，并拒绝越界值', () => {
+  const defaults = normalizeSettings({})
+  assert.equal(defaults.fps, 24)
+  assert.equal(defaults.outputFps, 30)
+  assert.equal(defaults.includeCursor, true)
+  assert.deepEqual(defaults.effects, {
+    cursor: 'on',
+    cursorScale: 1,
+    clickRipple: 'single',
+    clickSound: true,
+    autoZoom: 'click',
+    zoomStrength: 1,
+  })
+
+  const junk = normalizeSettings({
+    effects: { cursor: 'maybe', cursorScale: 9, clickRipple: 'boom', autoZoom: 'yes', zoomStrength: 0.1 },
+  })
+  assert.equal(junk.effects.cursor, 'on')
+  assert.equal(junk.effects.cursorScale, 2)
+  assert.equal(junk.effects.clickRipple, 'single')
+  assert.equal(junk.effects.autoZoom, 'click')
+  assert.equal(junk.effects.zoomStrength, 0.5)
+})
+
+test('readMouse 解析 header 与样本，坏行不影响整段', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'vsr-mouse-'))
+  try {
+    const lines = [
+      '{"v":1,"t0Wall":1000,"rect":[0,0,1920,1080],"hz":60}',
+      '{"t":0,"cx":0.25,"cy":0.5,"k":"move"}',
+      '{"t":42,"cx":0.25,"cy":0.5,"k":"down","b":"left","dbl":true}',
+      '{"t":98,"cx":0.25,"cy":0.5,"k":"up","b":"left"}',
+      '{"t":300,"cx":0.3',              // 被强杀时的半行
+      '{"done":true,"elapsedMs":400}',
+    ]
+    await writeFile(path.join(dir, 'mouse.jsonl'), lines.join('\n'))
+
+    const mouse = await __test.readMouse(dir)
+    assert.equal(mouse.available, true)
+    assert.equal(mouse.t0Wall, 1000)
+    assert.deepEqual([...mouse.rect], [0, 0, 1920, 1080])
+    assert.deepEqual([...mouse.samples].map(s => [s.t, s.k, s.b || '', s.dbl || false]), [
+      [0, 'move', '', false],
+      [42, 'down', 'left', true],
+      [98, 'up', 'left', false],
+    ])
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('readMouse 在没有文件时返回 available:false，不抛错', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'vsr-mouse-empty-'))
+  try {
+    assert.deepEqual(await __test.readMouse(dir), { available: false })
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
