@@ -106,6 +106,47 @@ test('dispatch threads the published console table into resolution', async () =>
   assert.equal((await forgiving.dispatch('console.plugin.list', {})).proxied, 'console.plugin.list')
 })
 
+test('the confirmation gate does not mask a malformed call', async () => {
+  // Regression for the 2026-12-06 boundary test: `jobs.kill` with no id
+  // answered `confirm-required`, telling the caller to "re-run with confirm:
+  // true" — advice that is useless, because confirming only produces the
+  // parameter error on the second try. Argument validation must come first.
+  let reached = 0
+  const pilot = createPilot({}, {
+    jobs: async () => { reached += 1; return { status: 'error', reason: 'jobs.kill needs a job id' } },
+  }, { confirmDestructive: true })
+
+  const malformed = await pilot.dispatch('jobs.kill', {})
+  assert.equal(malformed.status, 'error')
+  assert.match(malformed.reason, /job id/)
+  assert.equal(reached, 1, 'the handler decides, not the gate')
+
+  // With a real id the gate applies as before.
+  const gated = await pilot.dispatch('jobs.kill', { id: 'j1' })
+  assert.equal(gated.status, 'confirm-required')
+  assert.equal(reached, 1, 'the gate stops it before the handler')
+
+  const confirmed = await pilot.dispatch('jobs.kill', { id: 'j1', confirm: true })
+  assert.equal(confirmed.status, 'error')
+  assert.equal(reached, 2)
+})
+
+test('plugin.remove is gated on its own target field', async () => {
+  // `plugin.remove` addresses a bundle by `name`, not `id`; a gate that looked
+  // for the wrong field would either mask the error or skip the gate.
+  const pilot = createPilot({}, {
+    consoleProxy: async () => ({ status: 'ok' }),
+  }, {
+    confirmDestructive: true,
+    consoleDestructiveOf: () => new Set(['plugin.remove']),
+  })
+  const noName = await pilot.dispatch('console.plugin.remove', {})
+  assert.equal(noName.status, 'confirm-required', 'console.* carries no target field, so the gate applies')
+  const withName = await pilot.dispatch('console.plugin.remove', { name: 'x' })
+  assert.equal(withName.status, 'confirm-required')
+  assert.equal((await pilot.dispatch('console.plugin.remove', { name: 'x', confirm: true })).status, 'ok')
+})
+
 test('a proxied destructive action keeps the confirmation gate', async () => {
   // Regression for the 2026-12-06 real-client gate test: `console.*` carried a
   // static `destructive: false`, so `console.plugin.remove` ran with no

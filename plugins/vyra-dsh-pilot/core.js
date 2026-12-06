@@ -72,7 +72,7 @@ export const ACTIONS = Object.freeze({
   // -- jobs ------------------------------------------------------------------
   'jobs.list': { domain: 'jobs', mutating: false, destructive: false, requiresClient: false },
   'jobs.read': { domain: 'jobs', mutating: false, destructive: false, requiresClient: false },
-  'jobs.kill': { domain: 'jobs', mutating: true, destructive: true, requiresClient: false },
+  'jobs.kill': { domain: 'jobs', mutating: true, destructive: true, requiresClient: false, target: 'id' },
   // -- host lifecycle ----------------------------------------------------------
   // Relaunch is a process restart. On a desktop-shell-hosted instance it is
   // refused with guidance (the official channel is the user's own restart);
@@ -234,6 +234,27 @@ export function createPilot(ctx, handlers = {}, options = {}) {
       || (typeof requested === 'string' && set.has(requested))
   }
 
+  /**
+   * Whether the arguments NAME the thing the action operates on.
+   *
+   * The confirmation gate asks "re-run with confirm: true" — advice that is
+   * useless when the call is also malformed, because confirming it would only
+   * produce the parameter error on the second try. A gate on a call that
+   * cannot possibly run is a misleading answer, so argument validation has to
+   * come first (found by the 2026-12-06 boundary test: `jobs.kill` with no id
+   * answered `confirm-required` instead of `needs a job id`).
+   *
+   * Returning false here does NOT skip the gate; it defers to the domain
+   * handler, whose own validation reports the missing argument with a message
+   * that names the field.
+   */
+  function namesItsTarget(spec, args) {
+    const target = spec.target
+    if (typeof target !== 'string' || target === '') return true
+    const value = args?.[target]
+    return typeof value === 'string' && value !== ''
+  }
+
   async function dispatch(action, args = {}) {
     // OWN properties only: `Object.hasOwn` guards the prototype-chain hazard
     // for both tables, so "toString" is an unknown action rather than a
@@ -252,7 +273,7 @@ export function createPilot(ctx, handlers = {}, options = {}) {
     const destructive = spec.destructive === 'from-console'
       ? consoleActionIsDestructive(proxied, action)
       : spec.destructive === true
-    if (destructive && options.confirmDestructive && args.confirm !== true) {
+    if (destructive && options.confirmDestructive && args.confirm !== true && namesItsTarget(spec, args)) {
       return {
         status: 'confirm-required',
         action,

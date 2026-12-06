@@ -381,6 +381,54 @@ test('model.select persists the selection and reports the stored value', async (
   assert.equal(result.current.model, 'm')
 })
 
+test('model.select refuses a provider the catalog does not have', async () => {
+  // Regression for the 2026-12-06 console write test: saveSelection persists
+  // whatever it is given, so a typo used to be STORED as the profile default
+  // and reported back as the new current — the profile then pointed at a route
+  // that cannot answer. The failure surfaced later as "the agent does not
+  // respond", far from the call that caused it.
+  const saved = []
+  const ctx = ctxWith({
+    agentDefaultModel: {
+      currentSelection: () => ({ provider: 'good', model: 'm1' }),
+      saveSelection: async (next) => { saved.push(next) },
+    },
+    llm: {
+      listProviders: () => [
+        { id: 'good', name: 'Good', models: [{ id: 'm1' }, { id: 'm2' }] },
+        { id: 'other', name: 'Other', models: [] },
+      ],
+    },
+  })
+  const console_ = createConsole(ctx, { model: modelDomain })
+
+  const badProvider = await console_.dispatch('model.select', { provider: 'nope', model: 'm1' })
+  assert.equal(badProvider.status, 'error')
+  assert.match(badProvider.reason, /no provider "nope"/)
+  assert.deepEqual(badProvider.known, ['good', 'other'])
+  assert.deepEqual(saved, [], 'nothing may be persisted for an unknown provider')
+
+  const badModel = await console_.dispatch('model.select', { provider: 'good', model: 'nope' })
+  assert.equal(badModel.status, 'error')
+  assert.match(badModel.reason, /has no model "nope"/)
+  assert.deepEqual(badModel.known, ['m1', 'm2'])
+  assert.deepEqual(saved, [], 'nothing may be persisted for an unknown model')
+
+  // A provider with no inline model list cannot be checked and is accepted.
+  const unchecked = await console_.dispatch('model.select', { provider: 'other', model: 'anything' })
+  assert.equal(unchecked.status, 'ok')
+  assert.deepEqual(saved, [{ provider: 'other', model: 'anything' }])
+
+  // With no `llm` service at all there is no catalog: the write proceeds.
+  const noCatalog = createConsole(ctxWith({
+    agentDefaultModel: {
+      currentSelection: () => ({ provider: 'x', model: 'y' }),
+      saveSelection: async (next) => { saved.push(next) },
+    },
+  }), { model: modelDomain })
+  assert.equal((await noCatalog.dispatch('model.select', { provider: 'x', model: 'y' })).status, 'ok')
+})
+
 test('settings.set rejects a patch that is not an object', async () => {
   const console_ = createConsole(bareCtx(), { settings: settingsDomain })
   const result = await console_.dispatch('settings.set', { ns: 'x', patch: 'nope' })
@@ -870,6 +918,48 @@ test('plugin.setEnabled rejects a call that names both an entry and a bundle', a
   assert.equal(result.status, 'error')
   assert.match(result.reason, /both|ambiguous/i)
   assert.deepEqual(calls, [], 'an ambiguous call must not reach either setter')
+})
+
+test('plugin.setEnabled reports a refusal as an error, not as ok', async () => {
+  // Regression for the 2026-12-06 console write test: `change()` reports a
+  // REFUSAL and a success the same way (`changed: false` plus an `error`), so
+  // wrapping every result in `status: 'ok'` claimed success for operations
+  // that never happened. A call with an unknown entryId answered ok while its
+  // payload said `application: 'failed', error.code: 'unknown-plugin'`.
+  const ctx = ctxWith({ pluginManager: {
+    setPluginEnabled: async () => ({
+      changed: false,
+      application: 'failed',
+      stage: 'enable',
+      target: 'no-such-entry',
+      error: { code: 'unknown-plugin', message: 'no such plugin' },
+    }),
+  } })
+  const console_ = createConsole(ctx, { plugin: pluginDomain })
+  const result = await console_.dispatch('plugin.setEnabled', { id: 'no-such-entry', enabled: true })
+  assert.equal(result.status, 'error', 'a refused change must not be reported as ok')
+  assert.equal(result.code, 'unknown-plugin')
+  assert.match(result.reason, /unknown-plugin|no such plugin/)
+  assert.equal(result.changed, false)
+
+  // A REAL change stays ok and carries its warnings through untouched.
+  const warned = createConsole(ctxWith({ pluginManager: {
+    setPluginEnabled: async () => changeResult({
+      application: 'restart-required',
+      warnings: ['a restart is needed'],
+      error: undefined,
+    }),
+  } }), { plugin: pluginDomain })
+  const changed = await warned.dispatch('plugin.setEnabled', { id: 'e1', enabled: false })
+  assert.equal(changed.status, 'ok')
+  assert.deepEqual(changed.warnings, ['a restart is needed'])
+  assert.equal(changed.restartReason, undefined, 'an absent field is omitted, never undefined')
+
+  // A genuine no-op (nothing to change, no error) is still a success.
+  const noop = createConsole(ctxWith({ pluginManager: {
+    setPluginEnabled: async () => ({ changed: false, application: 'noop', stage: 'enable', target: 'e1' }),
+  } }), { plugin: pluginDomain })
+  assert.equal((await noop.dispatch('plugin.setEnabled', { id: 'e1', enabled: true })).status, 'ok')
 })
 
 test('plugin.install requires a spec and forwards it', async () => {
