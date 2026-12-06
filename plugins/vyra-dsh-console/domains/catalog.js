@@ -88,8 +88,41 @@ export async function catalogDomain(ctx, { action, args }) {
       // tool pipeline's snapshot rejects. The whole result is therefore
       // forwarded under one key, cleaned deeply, with `ok` also lifted to the
       // top level so a caller can branch without descending.
-      const probe = await service.probe(args.name, present({ timeoutMs: args.timeoutMs }))
-      return { status: 'ok', name: args.name, ok: probe.ok, probe: presentDeep(probe) }
+      // A probe of a server the manager does not know THROWS
+      // (`mcp-manager: unknown server "…"`) rather than returning the union's
+      // failure variant. Letting it escape made the answer an un-attributed
+      // `{ ok: false, error }` with no `status` and no `action`, which the
+      // pilot's walkthrough read as "no status at all".
+      let probe
+      try {
+        probe = await service.probe(args.name, present({ timeoutMs: args.timeoutMs }))
+      } catch (error) {
+        return present({
+          status: 'error',
+          action,
+          name: args.name,
+          ok: false,
+          reason: String(error?.message ?? error),
+        })
+      }
+      // `status` describes whether the CALL succeeded, and a probe that ran and
+      // reported failure DID succeed as a call — its own verdict is `ok`. Both
+      // are reported so a caller can branch either way, and `action` is carried
+      // like every other result (its absence made the answer unattributable:
+      // `{ ok: false, error }` with no action and no status).
+      //
+      // The service may ALSO answer with a bare `{ ok: false, error }` for a
+      // server it does not know (rather than the union's `{ ok, stage,
+      // message }`); both are forwarded, and `error` is cleaned like the rest.
+      const cleaned = presentDeep(probe)
+      return present({
+        status: 'ok',
+        action,
+        name: args.name,
+        ok: probe?.ok === true,
+        probe: cleaned,
+        error: typeof probe?.error === 'string' ? probe.error : undefined,
+      })
     }
     default:
       return { status: 'error', action, reason: `catalog domain has no action "${action}"` }

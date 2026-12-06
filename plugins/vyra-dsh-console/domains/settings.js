@@ -112,12 +112,43 @@ function guardDescriptors(service) {
  *   {@link guardDescriptors} so that its `secrets` field is actually present.
  * @returns `null` when the write may proceed, otherwise the refusal body.
  */
+/**
+ * Whether a descriptor's `secrets` field actually marks secret material.
+ *
+ * Two shapes are real:
+ *   - the host's, an ARRAY of `{ path, set }` positions (empty when none);
+ *   - a hand-built descriptor's, an object map (empty when none).
+ *
+ * An EMPTY value of either shape means "no secret fields", which is the
+ * common case — `describe({ redactSecrets: true })` always attaches the field.
+ * Treating mere presence as dangerous locked every namespace (see the caller).
+ */
+function holdsSecrets(secrets) {
+  if (secrets === undefined || secrets === null) return false
+  if (Array.isArray(secrets)) return secrets.length > 0
+  if (typeof secrets === 'object') return Object.keys(secrets).length > 0
+  return false
+}
+
 export async function refuseAuthorityNamespace(ctx, ns, descriptor) {
   // The credential outcome, and the one signal a descriptor carries on its own:
   // `secrets` marks fields holding secret material, which is what
   // `credentials.set` is refused for. Checked before the package lookup because
   // it needs no entry information.
-  if (descriptor !== undefined && descriptor.secrets !== undefined) {
+  //
+  // ⚠ `secrets` is ALWAYS PRESENT when `describe({ redactSecrets: true })` is
+  // used — `@deepseek-ai/dsh-settings` returns `{ secrets: redacted.secrets }`
+  // unconditionally, and that array is EMPTY for a namespace with no
+  // `role('secret')` field. Testing `!== undefined` therefore refused EVERY
+  // namespace, including pure UI ones like `ui-conversation`, and nobody could
+  // write any setting at all (found by the 2026-12-06 settings write test: a
+  // no-op patch to a plain UI namespace came back "holds credential
+  // material"). The real signal is a NON-EMPTY list.
+  //
+  // Both shapes are honoured: the host returns an ARRAY of `{ path, set }`
+  // positions, while a hand-built descriptor may carry an object map. Empty is
+  // the only safe "no secrets" answer for either.
+  if (descriptor !== undefined && holdsSecrets(descriptor.secrets)) {
     return {
       reason: 'That namespace holds credential material, which is reserved for the user.',
       alternative: 'Ask the user to enter it in Settings.',
@@ -137,7 +168,26 @@ export async function refuseAuthorityNamespace(ctx, ns, descriptor) {
     return UNJUDGEABLE
   }
 
-  const entry = Array.isArray(entries) ? entries.find((candidate) => candidate?.entryId === ns) : undefined
+  // Two id SPACES meet here and they do not use the same spelling:
+  //
+  //   `settings.describe()` reports `ns` as the Loader entry's OWN id
+  //   (`agent-loop`), while `pluginManager.listPlugins()` reports it
+  //   namespaced under the including entry (`include:agent-loop`) — the
+  //   `include` plugin is what mounts them.
+  //
+  // Comparing the two literally never matched, so EVERY host namespace was
+  // reported "belongs to an entry this profile does not report" and no setting
+  // could be written through this surface (found by the 2026-12-06 settings
+  // write test, after the empty-`secrets` bug was fixed). Match either
+  // spelling: the bare id, or the `<include-entry>:` prefixed form.
+  const entry = Array.isArray(entries)
+    ? entries.find((candidate) => {
+      const id = candidate?.entryId
+      if (typeof id !== 'string') return false
+      if (id === ns) return true
+      return typeof id === 'string' && id.endsWith(`:${ns}`)
+    })
+    : undefined
   // An entry the manager does not list is one whose package cannot be checked;
   // the namespace passed `describe()`, so it exists — refusing is the safe read.
   if (!entry) return UNJUDGEABLE

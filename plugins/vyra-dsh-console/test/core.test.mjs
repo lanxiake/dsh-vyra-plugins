@@ -626,6 +626,74 @@ test('settings.set refuses a namespace whose descriptor carries secrets', async 
     'the authority guard must describe with redactSecrets: true, or `secrets` is never present')
 })
 
+test('a namespace whose secrets list is EMPTY may be written', async () => {
+  // Regression for the 2026-12-06 settings write test. The host ALWAYS attaches
+  // `secrets` when `describe({ redactSecrets: true })` is used — it is an empty
+  // ARRAY for a namespace with no `role('secret')` field. Testing mere presence
+  // refused every namespace, so no setting could be written at all: a no-op
+  // patch to the plain UI namespace `ui-conversation` came back "holds
+  // credential material".
+  const writes = []
+  const { service } = describeHonouringRedaction([
+    { ns: 'ui-conversation', autoGenerate: false, schema: {}, value: {}, revision: 0, applies: 'live', secrets: [] },
+    { ns: 'llm-deepseek', autoGenerate: true, schema: {}, value: {}, revision: 0, applies: 'live', secrets: [{ path: ['apiKey'], set: true }] },
+  ])
+  const ctx = ctxWith({
+    settings: { describe: service.describe, update: async (ns, patch) => { writes.push([ns, patch]) } },
+    pluginManager: {
+      listPlugins: async () => [
+        { entryId: 'ui-conversation', moduleName: '@deepseek-ai/dsh-client-ui-conversation' },
+        { entryId: 'llm-deepseek', moduleName: '@deepseek-ai/dsh-llm-deepseek' },
+      ],
+      listBundles: async () => [],
+    },
+  })
+  const console_ = createConsole(ctx, { settings: settingsDomain })
+
+  const plain = await console_.dispatch('settings.set', { ns: 'ui-conversation', patch: { busyEnter: 'steer' } })
+  assert.equal(plain.status, 'ok', 'an empty secrets list must not block the write')
+  assert.deepEqual(writes, [['ui-conversation', { busyEnter: 'steer' }]])
+
+  // The one that DOES hold a secret is still refused.
+  const secret = await console_.dispatch('settings.set', { ns: 'llm-deepseek', patch: { apiKey: 'x' } })
+  assert.equal(secret.status, 'forbidden')
+  assert.deepEqual(writes, [['ui-conversation', { busyEnter: 'steer' }]], 'the secret write never happened')
+})
+
+test('a namespace is matched under its include-prefixed entry id', async () => {
+  // Regression for the 2026-12-06 settings write test. Two id spaces meet here:
+  // `settings.describe()` reports the entry's OWN id (`agent-loop`) while
+  // `pluginManager.listPlugins()` reports it namespaced under the including
+  // entry (`include:agent-loop`). Comparing them literally never matched, so
+  // every host namespace was refused as "belongs to an entry this profile does
+  // not report" and nothing could be written.
+  const writes = []
+  const { service } = describeHonouringRedaction([
+    { ns: 'agent-loop', autoGenerate: false, schema: {}, value: {}, revision: 0, applies: 'live', secrets: [] },
+  ])
+  const ctx = ctxWith({
+    settings: { describe: service.describe, update: async (ns, patch) => { writes.push([ns, patch]) } },
+    pluginManager: {
+      // The host's real shape: the entry is mounted BY `include`.
+      listPlugins: async () => [{ entryId: 'include:agent-loop', moduleName: '@deepseek-ai/dsh-agent-loop' }],
+      listBundles: async () => [],
+    },
+  })
+  const console_ = createConsole(ctx, { settings: settingsDomain })
+  const result = await console_.dispatch('settings.set', { ns: 'agent-loop', patch: { maxSteps: 5 } })
+  assert.equal(result.status, 'ok', 'the bare ns must match its prefixed entry id')
+  assert.deepEqual(writes, [['agent-loop', { maxSteps: 5 }]])
+
+  // A namespace no entry reports is STILL refused — the relaxation is about
+  // spelling, not about trusting unknown entries.
+  const unknown = createConsole(ctxWith({
+    settings: { describe: () => [{ ns: 'mystery', autoGenerate: false, schema: {}, value: {}, revision: 0, applies: 'live', secrets: [] }], update: async () => { writes.push(['mystery', {}]) } },
+    pluginManager: { listPlugins: async () => [{ entryId: 'include:agent-loop', moduleName: '@deepseek-ai/dsh-agent-loop' }], listBundles: async () => [] },
+  }), { settings: settingsDomain })
+  assert.equal((await unknown.dispatch('settings.set', { ns: 'mystery', patch: {} })).status, 'forbidden')
+  assert.deepEqual(writes, [['agent-loop', { maxSteps: 5 }]], 'the unknown write never happened')
+})
+
 test('the guard reads secrets, which a bare describe() never returns', async () => {
   // Pins the host contract the branch depends on: without the option the field
   // is absent, so a guard calling `describe()` would let the write through.
