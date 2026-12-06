@@ -39,26 +39,32 @@ check('清洗规则与 agent 相同（只留字母数字下划线横线）', () 
 })
 
 console.log('=== 2. 前端有跳转入口 ===')
-check('声明 uiWorkspace 注入', () => {
-  assert(/inject: \['slots', 'uiWorkspace'\]/.test(CLIENT), '没注入 uiWorkspace，ctx.get 拿不到')
+check('用懒注入取 uiWorkspace（不能只在 apply 里取一次）', () => {
+  // 客户端服务是懒挂载的：apply 阶段 ctx.get('uiWorkspace') 往往是空的，
+  // 必须交给槽位的 inject，由宿主在渲染前调用。这是踩过的坑。
+  assert(/inject: \(\) => \(\{ workspace: workspaceOf \}\)/.test(CLIENT),
+    '没有用槽位 inject 懒取 workspace')
+  assert(/const workspaceOf = \(\) =>/.test(CLIENT), '缺少 workspaceOf 闭包')
 })
 check('通过官方 openSession 跳转', () => {
   assert(/ctx\.get\('uiWorkspace'\)/.test(CLIENT), '没取 uiWorkspace')
-  assert(/ws\.openSession\(id\)/.test(CLIENT), '没调 openSession')
+  assert(/\.openSession\(id\)/.test(CLIENT), '没调 openSession')
 })
 check('服务缺失时返回 false 而不是抛异常', () => {
-  const fn = CLIENT.slice(CLIENT.indexOf('const openDshSession ='), CLIENT.indexOf('const openDshSession =') + 600)
+  const fn = CLIENT.slice(CLIENT.indexOf('const openDshSession ='), CLIENT.indexOf('const openDshSession =') + 700)
   assert(/try\s*\{/.test(fn), '没有 try 包裹')
   assert(/return false/.test(fn), '失败时没有 return false')
 })
 check('空 id 直接拒绝，不会打开空会话', () => {
-  const fn = CLIENT.slice(CLIENT.indexOf('const openDshSession ='), CLIENT.indexOf('const openDshSession =') + 600)
+  const fn = CLIENT.slice(CLIENT.indexOf('const openDshSession ='), CLIENT.indexOf('const openDshSession =') + 700)
   assert(/if \(!id\) return false/.test(fn), '空 id 未拦截')
 })
 
 console.log('=== 3. props 一路透传到按钮 ===')
-check('apply 把 openDshSession 交给主组件', () => {
-  assert(/h\(XianyuDelivery, \{ \.\.\.props, openDshSession \}\)/.test(CLIENT), '主组件没拿到')
+check('主组件拿到能用的 openDshSession（优先用注入的 workspace）', () => {
+  assert(/const ui = props\.workspace && props\.workspace\(\)/.test(CLIENT),
+    '没有优先使用宿主注入的 workspace')
+  assert(/openDshSession: \(sessionId\) =>/.test(CLIENT), '主组件没拿到 openDshSession')
 })
 check('主组件透传给 ChatTab', () => {
   assert(/openDshSession: props\.openDshSession/.test(CLIENT), 'ChatTab 没拿到')

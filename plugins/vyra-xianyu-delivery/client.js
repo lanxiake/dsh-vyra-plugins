@@ -2973,17 +2973,29 @@ window.__ModuleLoader__.load({
     return {
       // uiWorkspace 用于「打开 DSH 会话」；它是客户端服务，宿主一定提供，
       // 但仍用 ctx.get 做存在性判断，避免宿主精简时整个插件起不来。
-      inject: ['slots', 'uiWorkspace'],
+      inject: ['slots'],
       apply(ctx) {
         // 「打开 DSH 会话」要真正切到那条对话，靠官方的 uiWorkspace.openSession。
-        // 服务是可选注入：早就不在/宿主精简掉时，按钮退化成不可用而不是报错。
+        //
+        // 注意服务怎么拿：客户端服务是**懒挂载**的（workspace UI 可能比这个面板后
+        // 挂上），所以不能在 apply 里一次性 ctx.get 了事——那时它往往是空的。
+        // 正确做法是把取服务写成闭包，作为槽位的 inject 交给宿主，由宿主在渲染前
+        // 调用，拿到的才是当前真实可用的实例。
+        /** 交给宿主在渲染前懒取；拿不到时返回 null，组件据此禁用按钮。 */
+        const workspaceOf = () => {
+          try {
+            return (typeof ctx.get === 'function' ? ctx.get('uiWorkspace') : null) || ctx.uiWorkspace || null
+          } catch {
+            return null
+          }
+        }
         const openDshSession = (sessionId) => {
           const id = String(sessionId || '').trim()
           if (!id) return false
           try {
-            // ctx.get 在精简宿主/测试替身里可能不存在，先把两种取法都试一遍，
-            // 拿不到就退化成「不可用」，绝不让它把整个面板拖崩。
-            const ws = (typeof ctx.get === 'function' ? ctx.get('uiWorkspace') : null) || ctx.uiWorkspace
+            // 先用作注入进来的 workspace()（宿主渲染前取的，最可靠），
+            // 再退回直接 ctx.get——apply 阶段它往往还没挂上。
+            const ws = workspaceOf()
             if (ws?.openSession) {
               ws.openSession(id)
               return true
@@ -3000,9 +3012,28 @@ window.__ModuleLoader__.load({
         ctx.slots.inject('main', () =>
           // 包装一层只是为了塞 openDshSession；props 可能为空（精简宿主/test 替身
           // 会无参调用组件），所以给个默认对象，别让展开直接把面板打崩。
-          ctx.slots.register({ name: 'main', key: 'xianyu-delivery' }, (props = {}) =>
-            h(XianyuDelivery, { ...props, openDshSession }))
-        )
+          // inject 让宿主在渲染前懒取 uiWorkspace——它在 apply 阶段通常还没挂上。
+          ctx.slots.register({
+            name: 'main',
+            key: 'xianyu-delivery',
+            inject: () => ({ workspace: workspaceOf }),
+          }, (props = {}) => {
+            // workspace 是宿主按 inject 懒取后塞进来的 getter；优先用它，
+            // 因为那才是「渲染这一刻」真实可用的实例。
+            const merged = {
+              ...props,
+              openDshSession: (sessionId) => {
+                const id = String(sessionId || '').trim()
+                if (!id) return false
+                try {
+                  const ui = props.workspace && props.workspace()
+                  if (ui?.openSession) { ui.openSession(id); return true }
+                } catch { /* 退回下面的 openDshSession */ }
+                return openDshSession(id)
+              },
+            }
+            return h(XianyuDelivery, merged)
+          }))
       },
     }
   },

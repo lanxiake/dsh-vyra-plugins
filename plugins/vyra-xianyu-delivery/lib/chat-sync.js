@@ -181,7 +181,16 @@ export function createChatSync({ store, im, cli, account = () => '', log = () =>
       const existingNick = isJunkNick(existing?.peer_nick, existing?.item_title || itemTitle)
         ? ''
         : String(existing?.peer_nick || '')
-      const peerNick = usableNick || existingNick
+      // 谁优先：**库里已有的通名优先于平台给的打码名**。
+      //
+      // 平台会话列表返回的是脱敏淘宝昵称（「历***蛋」），完整昵称只有在消息
+      // 记录里才拿得到，我们已经落库了。以前写成 usableNick || existingNick，
+      // 每次同步都用打码名把手里的真名盖回去——修好一次掉一次，
+      // 用户看到的就是「会话名一直是历***蛋」。
+      const hasMask = (n) => String(n || '').includes('*')
+      const peerNick = (existingNick && !hasMask(existingNick))
+        ? existingNick
+        : (usableNick || existingNick)
       // 平台给的 last_msg 也可能是噪音文案（和 peer_nick 同源），那种就不要覆盖已有预览。
       // 这里用「预览噪音」判定而不是昵称判定：订单状态这类文案当预览正好。
       const platformPreview = String(s.last_msg || '').trim()
