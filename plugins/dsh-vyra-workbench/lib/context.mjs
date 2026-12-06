@@ -157,5 +157,42 @@ export function registerWorkbench(ctx, { store, root, templates, platform }) {
     }, 'systemPrompt')
   }
 
+  // The agent skill, contributed at runtime rather than dropped into the user's
+  // DSH home: it lives exactly as long as this plugin, so uninstalling leaves
+  // nothing behind and a read-only DSH_HOME costs nothing. Same pattern as
+  // `dsh-vyra-dsh-console` (`skills.register`, not a file on disk).
+  //
+  // Optional by construction: a composition without the skills registry still
+  // gets the tools and the prompt section, and only the documentation is absent.
+  // `readSkillBody` answers undefined when the file is missing, and the file is
+  // listed in package.json's `files`, so an installed copy always has it.
+  const skill = readSkillBody()
+  if (skill !== undefined && typeof ctx.inject === 'function') {
+    guard(() => {
+      ctx.inject(['skills'], (owner) => {
+        owner.effect(() => owner.skills.register({
+          name: 'workbench',
+          description: 'Use when the user asks to switch, install, edit or inspect a DSH workbench (工作台) — "换成写作模式"、"加上录屏"、"我现在在哪套工作台里"。Call workbench_list first, workbench_preview before any change, and workbench_apply only with confirm.',
+          content: skill,
+        }), 'dsh-vyra-workbench: skill')
+      })
+    }, 'skills')
+  }
+
   return tools
+}
+
+/**
+ * The bundled skill's text, or undefined when the package copy is missing.
+ *
+ * Read through `import.meta.url` so it resolves beside this module wherever the
+ * package was installed; a package that skipped `skills/` simply gets no skill.
+ * @returns the SKILL.md body, or undefined.
+ */
+function readSkillBody() {
+  try {
+    return readFileSync(new URL('../skills/workbench/SKILL.md', import.meta.url), 'utf8')
+  } catch {
+    return undefined
+  }
 }

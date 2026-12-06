@@ -34,6 +34,12 @@ const ANY_INTERFACE = new Set(['0.0.0.0', '::', '[::]'])
 /** The ports a browser omits because the scheme already implies them. */
 const DEFAULT_PORTS = new Set(['', '80', '443'])
 
+/**
+ * The desktop client's own scheme. Its pages are the only callers that are not
+ * an http origin, and are admitted only against a loopback Host (see below).
+ */
+const DESKTOP_SCHEME = /^dsh-app:\/\//iu
+
 /** The refusal. `forbidden` is the only code this fence produces. */
 const FORBIDDEN = Object.freeze({ ok: false, code: 'forbidden' })
 
@@ -120,7 +126,7 @@ function sameAuthority(target, bound) {
  *   `host` to name the same authority.
  * @returns `{ ok: true }`, or `{ ok: false, code: 'forbidden' }`.
  */
-export function fenceAllows({ method, origin, host, bindHost } = {}) {
+export function fenceAllows({ method, origin, host, bindHost, secFetchSite, referer } = {}) {
   const target = parseAuthority(host)
   const bound = parseAuthority(typeof bindHost === 'function' ? bindHost() : bindHost)
 
@@ -134,10 +140,35 @@ export function fenceAllows({ method, origin, host, bindHost } = {}) {
     return { ...FORBIDDEN }
   }
 
+  // A page the Host itself serves without an http origin: the desktop client's
+  // `dsh-app://app` scheme. It names no network peer, so what proves the caller
+  // is this machine's own page is the loopback socket it reached — the label
+  // alone proves nothing and is refused on any other Host.
+  const onLoopback = target !== undefined && isLoopbackHostname(target.hostname)
+
+  // Rule: a `cross-site` browser label is a refusal for reads as well as writes.
+  // Chromium sets it for a request a page on another site initiated, and no
+  // Origin-based rule below ever sees that case when the scheme sends no Origin.
+  if (String(secFetchSite ?? '').toLowerCase() === 'cross-site') return { ...FORBIDDEN }
+
   // Rules 2 and 3.
   const write = WRITE_METHODS.has(String(method ?? '').toUpperCase())
   const label = typeof origin === 'string' ? origin.trim() : ''
   if (label === '') return write ? { ...FORBIDDEN } : { ok: true }
+  if (label.toLowerCase() === 'null') {
+    // An opaque origin: a sandboxed frame, a `data:` document, or the desktop
+    // page. Only the desktop page is ours, and only when the label's Referer (a
+    // header a page cannot set itself) shows the custom scheme, or the browser
+    // labelled the request as its own page's.
+    const sameDocument = String(secFetchSite ?? '').toLowerCase() === 'same-origin'
+    const fromDesktopPage = /^dsh-app:\/\//iu.test(String(referer ?? ''))
+    if (onLoopback && (sameDocument || fromDesktopPage)) return { ok: true }
+    return { ...FORBIDDEN }
+  }
+  if (DESKTOP_SCHEME.test(label)) {
+    // The desktop page's own origin. Admitted only on a loopback Host (see above).
+    return onLoopback ? { ok: true } : { ...FORBIDDEN }
+  }
   const source = parseAuthority(label)
   // Same-origin is the same authority after normalising the default port.
   if (source === undefined || target === undefined || comparable(source) !== comparable(target)) {

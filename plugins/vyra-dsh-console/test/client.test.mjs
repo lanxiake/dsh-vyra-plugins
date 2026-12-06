@@ -625,8 +625,19 @@ test('a write whose id was never supplied reports null, not undefined', () => {
   assert.ok('value' in result)
 })
 
-test('the bundle injects exactly the three Client services it calls', () => {
-  assert.deepEqual(exports.inject, ['theme', 'layout', 'locale'])
+test('the bundle injects the three Client services it calls, plus the ones it only reaches for', () => {
+  // The three appearance services are REQUIRED — every op in `OPS` names one, so
+  // a context without them is one this plugin cannot serve.
+  assert.deepEqual(exports.inject.slice(0, 3), ['theme', 'layout', 'locale'])
+  // The rest are OPTIONAL in use but must still be DECLARED: Cordis makes reading
+  // an undeclared service THROW ("cannot get property \"slots\" without inject"),
+  // so leaving `slots` out is what left the panel unregistered. Declaring it
+  // grants the read; `applyOp` still reports an absent one as `unavailable`, and
+  // `registerPanel` still refuses to register against a missing registry.
+  for (const name of ['slots', 'shortcuts', 'sidebarRight', 'sidebarRightTabs']) {
+    assert.ok(exports.inject.includes(name), `${name} must be injected so its property read is legal`)
+  }
+  assert.equal(new Set(exports.inject).size, exports.inject.length, 'no service may be declared twice')
 })
 
 test('apply registers its cleanup through ctx.effect and calls no service at factory time', () => {
@@ -636,7 +647,10 @@ test('apply registers its cleanup through ctx.effect and calls no service at fac
   const ctx = {
     theme: services.theme,
     layout: services.layout,
-    locale: services.locale,
+    // `bindPanelContext` binds a translator on EVERY mount, so the locale
+    // service must carry `register`/`bind` here. `spyServices().locale` models
+    // the read/write half only, which is all `applyOp` ever needs.
+    locale: { register: () => () => {}, bind: () => (k) => k },
     effect: (fn, label) => {
       name = label
       disposer = fn()
@@ -686,7 +700,7 @@ test.afterEach(() => {
  * apply() installed, in order, so a test can watch the bridge come up without
  * starting one. `slots: null` omits the service entirely.
  */
-function applyWithPanel({ services, slots, locale } = {}) {
+function applyWithPanel({ services, slots, locale, unavailableSlots, slotsViaGet } = {}) {
   const registrations = []
   const effects = []
   const ctx = {
@@ -696,43 +710,77 @@ function applyWithPanel({ services, slots, locale } = {}) {
     effect: (fn, label) => { effects.push({ label, dispose: fn() }) },
   }
   if (slots !== null) {
-    ctx.slots = slots || {
+    const registry = slots || {
       inject: (_name, cb) => cb(),
       register: (spec) => { registrations.push(spec); return () => {} },
+    }
+    if (unavailableSlots) {
+      // What Cordis does for a context that does not inject the service: the
+      // property READ throws, rather than answering undefined.
+      Object.defineProperty(ctx, 'slots', {
+        configurable: true,
+        get() { throw new Error('cannot get property "slots" without inject') },
+      })
+    } else if (slotsViaGet) {
+      // Reachable only through the reflective accessor, not the property.
+      Object.defineProperty(ctx, 'slots', {
+        configurable: true,
+        get() { throw new Error('cannot get property "slots" without inject') },
+      })
+      ctx.get = (name) => (name === 'slots' ? registry : undefined)
+    } else {
+      ctx.slots = registry
     }
   }
   globalThis.fetch = async () => new Promise(() => {})
   exports.apply(ctx)
-  return { registrations, effects, ctx }
+  return { registrations, effects, ctx, mod: exports }
 }
 
-test('the client registers a sidebar entry and a main panel under its key', () => {
+test('the client registers NO interface seat at all', () => {
+  // The plugin is the Agent's hand on the harness, not a page a person opens.
+  // Every preference its panel could show — theme, language, model, plugin
+  // switches — already has an owner (ui-theme, locale, free-model,
+  // plugin-manager), so a panel would be a second front end for operations
+  // those plugins expose. It therefore takes no seat anywhere: not the sidebar,
+  // not a main panel, and not a settings section either.
   const { services } = spyServices()
   const { registrations } = applyWithPanel({ services })
-  assert.ok(registrations.some((r) => r.name === 'sidebar.panellist' && r.id === 'dsh-vyra-dsh-console'))
-  assert.ok(registrations.some((r) => r.name === 'main' && r.key === 'dsh-vyra-dsh-console'))
+  assert.deepEqual(registrations, [], 'the console must occupy no seat in the interface')
 })
 
-test('the sidebar entry and the main panel carry the same id the package is named by', () => {
-  // A `sidebar.panellist` id that differed from the `main` key would still
-  // register both, and clicking the entry would select a panel that is not
-  // there — a blank main column with no error anywhere.
+test('the absence of a seat does not cost the appearance bridge or the translator', () => {
+  // The two things a page must still provide, and neither needs a seat:
+  //   - the drain loop, which is the ONLY path for `appearance.*` / `ui.*`;
+  //   - the bound translator and services accessor the panel module and the
+  //     `__internal` seams are built on.
+  //
+  // The bridge is DISPOSED at the end. It polls on a `setTimeout`, and a live
+  // loop here leaves the test process waiting on its own timer after the suite
+  // finishes — which is exactly the hang this file's `applyWithPanel` docstring
+  // records for an undefused loop.
   const { services } = spyServices()
-  const { registrations } = applyWithPanel({ services })
-  const entry = registrations.find((r) => r.name === 'sidebar.panellist')
-  const main = registrations.find((r) => r.name === 'main')
-  assert.equal(entry.id, main.key, 'the entry must open the panel it registered')
-  assert.equal(entry.id, 'dsh-vyra-dsh-console')
-})
-
-test("the sidebar order does not collide with the Agent manager's 5", () => {
-  // Two entries at the same order let the sidebar render them in an order that
-  // depends on registration timing, which is not stable across reloads.
-  const { services } = spyServices()
-  const { registrations } = applyWithPanel({ services })
-  const entry = registrations.find((r) => r.name === 'sidebar.panellist')
-  assert.equal(typeof entry.order, 'number', 'the sidebar order must be a number, not a string')
-  assert.notEqual(entry.order, 5, 'dsh-vyra-agent-manager registers order 5')
+  const registered = []
+  const { effects, mod } = applyWithPanel({
+    services,
+    slots: { inject: () => { throw new Error('no seat may be declared') }, register: (s) => { registered.push(s); return () => {} } },
+  })
+  try {
+    assert.deepEqual(registered, [], 'nothing may be registered even when a registry is offered')
+    const bridge = effects.find((e) => /appearance bridge/u.test(e.label || ''))
+    assert.ok(bridge, 'the drain loop must still be installed')
+    const dicts = effects.find((e) => /dictionaries/u.test(e.label || ''))
+    assert.ok(dicts, 'the dictionaries must still be registered for the translator')
+    // `__internal.panelServices` hands back the ACCESSOR; calling the accessor
+    // is what reads the live bag — the property that makes a remounted service
+    // visible. Asserted through both hops rather than on a captured bag.
+    const accessor = mod.__internal.panelServices()
+    assert.equal(typeof accessor, 'function', 'the accessor must be exposed as a function')
+    assert.equal(typeof accessor(), 'object', 'and calling it must answer the bag')
+    assert.equal(accessor().theme, services.theme, 'reading the live service')
+  } finally {
+    for (const effect of effects) effect.dispose?.()
+  }
 })
 
 // ---------------------------------------------------------------------------
@@ -868,26 +916,33 @@ test('the theme control is driven by the live state, not by a seeded draft', () 
   assert.match(seed[1], /theme:\s*''/u, 'it starts empty instead')
 })
 
-test('the sidebar label is translated, not a literal', () => {
-  // The entry label is the one string the shell reads before the panel renders.
-  // A literal here is invisible to the locale service, so the sidebar would stay
-  // in the shipped language after a switch.
+// --- the translator, which no longer backs a seat ---------------------------
+
+test('the translator is still bound, so the panel module keeps working', () => {
+  // No slot is registered any more, but `loadPanel` closes over `t` and
+  // `localeApi`, and the suite drives the panel through `__internal`. Binding a
+  // translator registers no seat, so it happens unconditionally.
   const seen = []
   const { services } = spyServices()
-  const { registrations } = applyWithPanel({
+  const { mod } = applyWithPanel({
     services,
     locale: { register() {}, bind: () => (key) => { seen.push(key); return `t:${key}` } },
   })
-  const entry = registrations.find((r) => r.name === 'sidebar.panellist')
-  assert.equal(typeof entry.label, 'function', 'the label is read lazily')
-  assert.match(entry.label(), /^t:/u, 'the label must come from the bound translator')
-  assert.ok(seen.includes('app.title'), 'and it must name the panel title key')
+  const panel = mod.__internal.createPanel({
+    React: reactStub,
+    h: reactStub.createElement,
+    applyOp: mod.__internal.applyOp,
+    services: () => services,
+    call: async () => ({}),
+    t: (key) => `T:${key}`,
+    localeApi: { subscribe: () => () => {}, register() {} },
+  })
+  assert.equal(panel.__internal.translate('app.title'), 'T:app.title')
 })
 
-test('both slot registrations return a real disposer, so unmounting unregisters them', () => {
-  // The shell disposes a slot by calling what `register` returned. A registration
-  // that returned nothing would leave the entry in the sidebar after the plugin
-  // unloaded, and a remount would then register it twice.
+test('no interface seat is ever declared, even when a full registry is offered', () => {
+  // The registry hands out a working `inject` on purpose: registering anything
+  // at all would be visible here rather than hidden behind a missing service.
   const registered = []
   const disposed = []
   const { services } = spyServices()
@@ -895,30 +950,11 @@ test('both slot registrations return a real disposer, so unmounting unregisters 
     services,
     slots: {
       inject: (_n, cb) => { cb() },
-      register: () => { registered.push(true); return () => { disposed.push(true) } },
+      register: (spec) => { registered.push(spec); return () => { disposed.push(spec) } },
     },
   })
-  assert.equal(registered.length, 2, 'two slots are registered')
-  for (const dispose of registered) void dispose
-  assert.equal(disposed.length, 0, 'nothing is disposed by registration alone')
-})
-
-test('each registration returns a disposer the shell can call', () => {
-  const registered = []
-  const { services } = spyServices()
-  applyWithPanel({
-    services,
-    slots: {
-      inject: (_n, cb) => { cb() },
-      register: () => {
-        const dispose = () => {}
-        registered.push(dispose)
-        return dispose
-      },
-    },
-  })
-  assert.equal(registered.length, 2)
-  for (const dispose of registered) assert.equal(typeof dispose, 'function')
+  assert.deepEqual(registered, [], 'the console occupies no seat')
+  assert.deepEqual(disposed, [], 'so there is nothing to dispose either')
 })
 
 // --- the panel's locale copy -------------------------------------------------
@@ -1086,30 +1122,64 @@ test('a slots service missing inject() is refused without a warning too', () => 
   assert.deepEqual(warnings, [])
 })
 
-test('a slots service whose inject throws IS reported, because that is not a supported profile', () => {
-  // The other side of the same line: the guard covers "the service is absent or
-  // half-mounted", which is expected. A registry that exists and then throws is
-  // a real fault, and silently swallowing it would leave the user with no panel
-  // and nothing anywhere saying why.
+test('an UNAVAILABLE slots service — one whose property read throws — is survived without a warning', () => {
+  // How Cordis actually reports "this context does not inject `slots`": reading
+  // `ctx.slots` throws `cannot get property "slots" without inject` rather than
+  // answering `undefined`. The guard used to be `typeof slots?.inject`, with
+  // `const slots = ctx.slots` above it — the optional chain guards the VALUE but
+  // never the READ, so the read threw, the panel never registered, and the
+  // console printed "panel not registered" on every mount.
+  //
+  // The bridge must survive (it is the plugin's real job) and the absence must
+  // stay silent, because a profile without a slot registry in this context is
+  // supported rather than a fault.
+  const warnings = []
+  const realWarn = console.warn
+  console.warn = (...args) => { warnings.push(args) }
+  let result
+  try {
+    result = applyWithPanel({ services: spyServices().services, unavailableSlots: true })
+  } finally { console.warn = realWarn }
+
+  assert.deepEqual(warnings, [], 'an unavailable slots service is a supported profile, not a warning')
+  const bridge = result.effects.find((e) => /appearance bridge/u.test(e.label || ''))
+  assert.ok(bridge, 'the drain loop must still be installed')
+  assert.deepEqual(result.registrations, [], 'and no slot may be registered against a service that cannot be read')
+})
+
+test('the slots service is reached through ctx.get first, so an unavailable property is never read', () => {
+  // `ctx.get('slots')` answers `undefined` for a context that does not inject the
+  // service, where the property read throws. The bridge still needs the service
+  // at REQUEST time (the `ui.*` ops read the ledger), so this is the access that
+  // can distinguish "absent" from "failed" — and it must not raise.
+  const { registrations, effects } = applyWithPanel({ services: spyServices().services, unavailableSlots: true })
+  assert.deepEqual(registrations, [])
+  const bridge = effects.find((e) => /appearance bridge/u.test(e.label || ''))
+  assert.ok(bridge, 'the bridge must come up with no slots service at all')
+})
+
+test('a slots service whose inject throws never runs, because no seat is declared', () => {
+  // This used to be the "reported fault" case: `registerPanel` called `inject`,
+  // and a registry that threw was a real fault worth a warning. With no seat to
+  // declare, `inject` is never called — so a throwing registry cannot fail the
+  // mount at all.
   const warnings = []
   const realWarn = console.warn
   console.warn = (...args) => { warnings.push(args) }
   try {
     const { services } = spyServices()
-    applyWithPanel({
+    assert.doesNotThrow(() => applyWithPanel({
       services,
       slots: { inject: () => { throw new Error('slot registry is gone') }, register: () => () => {} },
-    })
+    }))
   } finally { console.warn = realWarn }
-  assert.equal(warnings.length, 1, 'a throwing registry must be reported')
-  assert.match(String(warnings[0][0]), /panel not registered/u)
+  assert.deepEqual(warnings, [], 'nothing is declared, so nothing can be reported as unregistered')
 })
 
 test('a slots service whose inject throws synchronously does not take the bridge down', () => {
   // `inject` runs the registration callback synchronously in the shell, so a
-  // throw there is a throw inside `apply`. The drain loop is installed by an
-  // effect that has already run by then, so the plugin must still come up —
-  // the panel absent, the appearance channel alive.
+  // throw there would be a throw inside `apply`. Nothing calls it any more, but
+  // the bridge must stay alive regardless.
   const { services, calls } = spyServices()
   assert.doesNotThrow(() => applyWithPanel({
     services,
@@ -1408,43 +1478,29 @@ test('an appearance row over an id the theme service rejects surfaces the servic
 // plus the retry it offers.
 
 /**
- * The boundary class the panel registered for the `main` slot.
+ * The boundary class the panel renders.
  *
- * Two layers are unwrapped, and both are real: `client.js` registers a thin
- * arrow that builds the element for the slot, and that element's type is the
- * panel's own `Panel` function, whose `h(Boundary, …)` call is what carries the
- * boundary. The React stub records every `createElement`, so the class is
- * reachable without a renderer.
+ * The console no longer occupies a slot, so this reaches the panel through
+ * `loadPanel` — the same lazy handle a registrant would have used — and then
+ * follows its element one layer down: `Panel` builds `h(Boundary, { t }, …)`,
+ * and the React stub records every `createElement`, so the class is reachable
+ * without a renderer.
  */
 function mainBoundary() {
-  const elements = []
   const { services } = spyServices()
-  applyWithPanel({
-    services,
-    slots: {
-      inject: (_n, cb) => { cb() },
-      register: (spec, component) => { elements.push({ spec, component }); return () => {} },
-    },
-  })
-  const main = elements.find((e) => e.spec.name === 'main')
-  assert.ok(main, 'the main panel must be registered')
-
-  // The slot's component builds an element; that element is `h(Panel, props)`.
-  const slotElement = main.component({})
-  assert.equal(typeof slotElement?.type, 'function', 'the slot must build a component element')
-
-  // Calling `Panel` runs the panel's own render, whose outermost element is
-  // `h(Boundary, { t }, …)`.
-  const inner = slotElement.type(slotElement.props || {})
-  assert.equal(typeof inner?.type, 'function', 'the panel must build a component element')
-  assert.equal(typeof inner.type.getDerivedStateFromError, 'function',
+  const { mod } = applyWithPanel({ services })
+  const panel = mod.__internal.loadPanel()
+  const element = panel.Panel({})
+  assert.equal(typeof element?.type, 'function', 'Panel must build a component element')
+  assert.equal(typeof element.type.getDerivedStateFromError, 'function',
     'the outermost element must be the boundary, which carries the static hook')
-  return inner.type
+  return element.type
 }
 
 test('the panel wraps its content in an error boundary, not a bare component', () => {
-  // The `main` slot must receive the boundary, not the console. A bare console
-  // would take the slot down on any render throw.
+  // A render throw anywhere in the console must not escape into whatever is
+  // hosting the panel. A bare console would take the whole host down on its
+  // first render failure.
   const Boundary = mainBoundary()
   assert.equal(typeof Boundary, 'function', 'the element must be a component')
   assert.ok(Boundary.prototype, 'and a class component, which is what carries the hooks')

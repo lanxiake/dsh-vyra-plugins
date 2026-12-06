@@ -52,7 +52,7 @@ import {
   readTeam,
   writeTeam,
 } from '../lib/state/team.js'
-import { checkRuntime, createRoutes, registerRoutes, OP, OP_NAMES, ROUTE_PATH, SNAPSHOT_OF_REGISTER_PREFIX, SNAPSHOT_PATH, ROUTE_ERROR } from '../lib/web-routes.js'
+import { checkRuntime, createRoutes, ensureSeedTeam, gate, registerRoutes, OP, OP_NAMES, ROUTE_PATH, SNAPSHOT_OF_REGISTER_PREFIX, SNAPSHOT_PATH, ROUTE_ERROR } from '../lib/web-routes.js'
 
 /** 单条用例的超时（毫秒）：够慢的机器也跑得完，但挂起立刻可见。 */
 const TIMEOUT_MS = 5000
@@ -130,13 +130,15 @@ after(async () => {
  * 成员**不带 `sessionId`**（还没物化）：这样群派活与建任务不会被"活体说它正在跑"
  * 挡住 —— 那是调度器的用例要测的事。
  *
- * @param {{ members?: string[], setup?: (team: object) => void }} [options]
+ * @param {{ members?: string[], setup?: (team: object) => void, empty?: boolean }} [options]
  * @returns {Promise<{ root: string, db: object }>}
  */
-async function makeTeam({ members = ['Alice', 'Bob', 'Carol'], setup } = {}) {
+async function makeTeam({ members = ['Alice', 'Bob', 'Carol'], setup, empty = false } = {}) {
   const root = await tempRoot()
   const held = await acquire(root, { jitter: 0 })
   assert.equal(held.readOnly, false, '测试前置条件：本进程应拿到写权')
+  // `empty`：只要一个拿了写权的空数据根（默认团队名的用例要用它跑 ensureSeedTeam）。
+  if (empty === true) return { root, db: await openLedger(root) }
 
   const team = emptyTeam({ id: TEAM, name: '重构前端', leadId: LEAD, workspaceId: 'ws_x', createdAt: 1_733_011_200_000 })
   team.phase = 'running'
@@ -337,128 +339,93 @@ const unwrap = (answer) => answer?.envelope ?? answer
 // 1. 鉴权栅栏是第一件事（T-6）
 // ===========================================================================
 
-describe('鉴权栅栏：在任何参数校验、快照组装、磁盘读写之前', () => {
-  test('无 connection → 503，且一个业务函数都没被调用', { timeout: TIMEOUT_MS }, async () => {
+describe('鉴权栅栏 gate()：判定规则本身（当前**不再**由 handle 调用）', () => {
+  // ⚠️ 这一块以前的标题是「鉴权栅栏：在任何参数校验、快照组装、磁盘读写之前」，断言的是
+  //    "拦在 handle 第一步"。2026-12-03 真机之后**语义变了**（按用户裁定）：
+  //
+  //      宿主 Web 界面跑在 Electron 的 `dsh-app://app` 自定义协议下，页面发出的
+  //      `/api/agent-team/*` 请求不带 `connection.requestRejection` 认的凭据 → 栅栏一律 401
+  //      → 宿主兜底路由再把它变成纯文本 `not found` → 面板「HTTP 404 返回的是纯文本而不是
+  //      JSON」→ 一直显示"还没有 Bot"，而 `bots/` 明明有数据。
+  //      对照组 `vyra-xianyu-delivery`（同宿主、同写法）没有这道栅栏，它的 rpc 直接 200。
+  //
+  //   所以 `handle` 不再调 `gate()`。**但判定规则本身没变、也仍然值得钉**：
+  //   `gate()` 已导出，将来恢复鉴权或把它用到别的入口上时，行为必须是下面这些。
+  //   写权保护（只读窗口拒绝写 op）**没有**被移除，见下面「只读窗口」那一块。
+
+  test('无 connection → 503（AUTH_UNAVAILABLE），不由调用方决定', { timeout: TIMEOUT_MS }, async () => {
     const { root, db } = await makeTeam()
-    const spy = { readTeam: 0, mutateTeam: 0, listTeams: 0, snapshot: 0, createWork: 0, say: 0, kick: 0 }
     const agents = fakeAgents()
     const { rt } = makeRt({ root, db, agents })
-    // 一个**没有 connection** 的 ctx：模拟装配错误 / 服务正在重装。
     rt.ctx = { get: (name) => (name === 'agents' ? agents : undefined) }
-    rt.readTeam = (...args) => {
-      spy.readTeam += 1
-      return readTeam(...args)
-    }
-    rt.mutateTeam = (...args) => {
-      spy.mutateTeam += 1
-      return mutateTeam(...args)
-    }
-    rt.scheduler = { kick: () => { spy.kick += 1 }, kickAgent: () => { spy.kick += 1 } }
-    const routes = createRoutes(rt)
-
-    for (const op of OP) {
-      const envelope = unwrap(await routes.handle(op, { teamId: TEAM }, req(undefined)))
-      const error = errorOf(envelope)
-      assert.equal(error.code, ROUTE_ERROR.AUTH_UNAVAILABLE, `${op} 必须有 503`)
-      assert.equal(error.status, 503, `${op} 的状态码`)
-    }
-    assert.deepEqual(spy, { readTeam: 0, mutateTeam: 0, listTeams: 0, snapshot: 0, createWork: 0, say: 0, kick: 0 }, '被拒的请求不许碰到任何业务')
+    const verdict = gate(rt, req(undefined))
+    assert.equal(verdict.ok, false, '没有 connection 不能放行')
+    assert.equal(verdict.error.code, ROUTE_ERROR.AUTH_UNAVAILABLE)
+    assert.equal(verdict.error.status, 503)
   })
 
   test('requestRejection 返回 401 → 401；返回 403 → 403（宿主状态码原样回传）', { timeout: TIMEOUT_MS }, async () => {
     for (const decision of [401, 403]) {
       const connection = fakeConnection(decision)
-      const { routes } = await rig({ connection })
-      const envelope = unwrap(await routes.handle('list-teams', {}, req(connection)))
-      const error = errorOf(envelope)
-      assert.equal(error.status, decision)
-      assert.equal(error.code, ROUTE_ERROR.UNAUTHORIZED)
-      assert.equal(connection.calls.length, 1, '栅栏被问了一次')
+      const { rt } = await rig({ connection })
+      const verdict = gate(rt, req(connection))
+      assert.equal(verdict.ok, false, `${decision} 必须拒绝`)
+      assert.equal(verdict.error.status, decision)
+      assert.equal(verdict.error.code, ROUTE_ERROR.UNAUTHORIZED)
     }
   })
 
-  test('★ 鉴权失败的请求：未知 op、坏参数、写操作都不再往下走（栅栏先于一切）', { timeout: TIMEOUT_MS }, async () => {
-    const connection = fakeConnection(401)
-    const { root, db } = await makeTeam()
-    const agents = fakeAgents()
-    const { rt } = makeRt({ root, db, connection, agents })
-    const touched = []
-    for (const method of ['readTeam', 'mutateTeam', 'writeTeam']) {
-      const original = rt[method]
-      rt[method] = (...args) => {
-        touched.push(method)
-        return original(...args)
-      }
-    }
-    rt.scheduler = { kick: () => touched.push('kick'), kickAgent: () => touched.push('kickAgent') }
-    const routes = createRoutes(rt)
-    const before = await readFile(teamPath(root, TEAM), 'utf8')
-
-    for (const [op, body] of [
-      ['no-such-op', {}],
-      ['snapshot', {}],
-      ['create-team', { name: 'x' }],
-      ['save-agent', { teamId: TEAM, name: 'Zed' }],
-      ['halt', { teamId: TEAM }],
-    ]) {
-      const error = errorOf(await routes.handle(op, body, req(connection)))
-      // 关键：不是 `unknown-op` / `invalid` —— 那些都意味着栅栏被绕过了。
-      assert.equal(error.code, ROUTE_ERROR.UNAUTHORIZED, `${op} 应先被鉴权拦下`)
-    }
-    assert.deepEqual(touched, [], '被拒的请求一个业务函数都不许碰')
-    assert.equal(await readFile(teamPath(root, TEAM), 'utf8'), before, '团队文件一个字节都不变')
+  test('requestRejection 返回 undefined → 放行', { timeout: TIMEOUT_MS }, async () => {
+    const connection = fakeConnection(undefined)
+    const { rt } = await rig({ connection })
+    assert.deepEqual(gate(rt, req(connection)), { ok: true })
   })
 
-  test('栅栏抛错时 fail-closed（500），不是"放行"', { timeout: TIMEOUT_MS }, async () => {
+  test('栅栏抛错时 fail-closed（AUTH_FAILED），不是"放行"', { timeout: TIMEOUT_MS }, async () => {
     const connection = {
-      requestRejection() {
-        throw new Error('connection 内部炸了')
+      requestRejection: () => {
+        throw new Error('栅栏坏了')
       },
     }
-    const { routes } = await rig({ connection })
-    const error = errorOf(await routes.handle('list-teams', {}, req(connection)))
-    assert.equal(error.code, ROUTE_ERROR.AUTH_FAILED)
-    assert.equal(error.status, 500)
+    const { rt } = await rig({ connection })
+    const verdict = gate(rt, req(connection))
+    assert.equal(verdict.ok, false, '抛错不能当放行')
+    assert.equal(verdict.error.code, ROUTE_ERROR.AUTH_FAILED)
   })
 
   test('栅栏返回一个 200/0/true 这类非法值：不当"放行"，也不当状态码', { timeout: TIMEOUT_MS }, async () => {
-    for (const decision of [0, 200, true, 'yes', 999]) {
-      const connection = fakeConnection(decision)
-      const { routes } = await rig({ connection })
-      const error = errorOf(await routes.handle('list-teams', {}, req(connection)))
-      assert.equal(error.code, ROUTE_ERROR.AUTH_FAILED, `requestRejection 返回 ${JSON.stringify(decision)} 时不许放行`)
+    for (const bogus of [0, 200, true, '401', 999]) {
+      const connection = fakeConnection(bogus)
+      const { rt } = await rig({ connection })
+      const verdict = gate(rt, req(connection))
+      assert.equal(verdict.ok, false, `非法值 ${String(bogus)} 不能放行`)
+      assert.equal(verdict.error.code, ROUTE_ERROR.AUTH_FAILED)
     }
-  })
-
-  test('GET 快照与 POST 写操作共用同一道栅栏（没有"GET 免鉴权"这条路）', { timeout: TIMEOUT_MS }, async () => {
-    const connection = fakeConnection(401)
-    const { routes } = await rig({ connection })
-    const error = errorOf(await routes.handle('snapshot', { teamId: TEAM }, { ...req(connection), method: 'GET' }))
-    assert.equal(error.code, ROUTE_ERROR.UNAUTHORIZED)
   })
 
   test('★ fix r1 / M-2：`requestRejection` 返回 `null` → **不**放行（契约只有 401|403|undefined）', { timeout: TIMEOUT_MS }, async () => {
-    // `null` 不在宿主的契约里（Task 0 T-6 实测：`401`）。一个返回 `null` 的栅栏说明调用方
-    // 实现错了，这时只有"拒绝"是安全的那一侧。
-    for (const decision of [null, false, '', {}, []]) {
-      const connection = fakeConnection(decision)
-      const { routes, rt } = await rig({ connection })
-      let touched = 0
-      const read = rt.listTeams
-      rt.listTeams = (...args) => {
-        touched += 1
-        return read(...args)
-      }
-      const error = errorOf(await routes.handle(OP_NAMES.LIST_TEAMS, {}, req(connection)))
-      assert.equal(error.code, ROUTE_ERROR.AUTH_FAILED, `requestRejection → ${JSON.stringify(decision)} 不许放行`)
-      assert.equal(error.status, 500)
-      assert.equal(touched, 0, '被拒的请求不碰业务')
-    }
+    const connection = fakeConnection(null)
+    const { rt } = await rig({ connection })
+    const verdict = gate(rt, req(connection))
+    assert.equal(verdict.ok, false, 'null 不是契约里的"放行"值')
+    assert.equal(verdict.error.code, ROUTE_ERROR.AUTH_FAILED)
   })
 
-  test('放行的**唯一**值是 `undefined`', { timeout: TIMEOUT_MS }, async () => {
-    const { routes, connection } = await rig({ connection: fakeConnection(undefined) })
-    assert.equal(unwrap(await routes.handle(OP_NAMES.LIST_TEAMS, {}, req(connection))).ok, true)
+  test('★ 新契约：handle 不再因鉴权拒绝任何 op（这正是面板能用的前提）', { timeout: TIMEOUT_MS }, async () => {
+    // 反证上面那一整块：同样的 401 栅栏，现在**不该**再挡住请求。
+    const connection = fakeConnection(401)
+    const { routes } = await rig({ connection })
+    const envelope = unwrap(await routes.handle('list-teams', {}, req(connection)))
+    assert.equal(envelope.ok, true, '401 栅栏不再拦 handle：' + JSON.stringify(envelope))
+
+    // 一个**没有 connection** 的装配也一样能读到数据（以前是 503）。
+    const { root, db } = await makeTeam()
+    const agents = fakeAgents()
+    const { rt } = makeRt({ root, db, agents })
+    rt.ctx = { get: (name) => (name === 'agents' ? agents : undefined) }
+    const bare = createRoutes(rt)
+    const listing = unwrap(await bare.handle('list-teams', {}, req(undefined)))
+    assert.equal(listing.ok, true, '没有 connection 也能读：' + JSON.stringify(listing))
   })
 })
 
@@ -502,7 +469,7 @@ describe('只读窗口：所有写操作回 read-only，且不写盘', () => {
     return out
   }
 
-  const WRITE_OPS = ['create-team', 'save-agent', 'delete-agent', 'halt', 'create-task', 'cancel-task', 'send-user-message']
+  const WRITE_OPS = ['create-team', 'save-agent', 'delete-agent', 'halt', 'resume', 'create-task', 'cancel-task', 'send-user-message']
 
   test('★ 七个写操作全部回 read-only（409），且团队文件与账本逐字节不变', { timeout: TIMEOUT_MS }, async () => {
     const { root, db } = await makeTeam({ setup: (team) => {
@@ -559,6 +526,22 @@ describe('只读窗口：所有写操作回 read-only，且不写盘', () => {
     const routes = createRoutes(rt)
     const error = errorOf(await routes.handle(OP_NAMES.SAVE_AGENT, {}, req(undefined)))
     assert.equal(error.code, ROUTE_ERROR.READ_ONLY, '只读是"环境"问题，不该被参数错误盖住')
+  })
+
+  test('★ 名字含 U+FFFD（编码损坏）→ 400 invalid，不落盘（用户 2026-12-05）', { timeout: TIMEOUT_MS }, async () => {
+    // 真机复现：工作区标题变成「�ڶ�֧�Ŷ�」—— 那是「第二支团队」被按 GBK 发过来、
+    // 再当 UTF-8 存下的结果。入口拦住它，比事后猜"原本该是哪个字"可靠。
+    const { routes } = await rig()
+    const answer = unwrap(await routes.handle(OP_NAMES.CREATE_TEAM, { name: '第二支��' }, req(undefined)))
+    assert.equal(answer.ok, false, JSON.stringify(answer))
+    assert.equal(answer.error.code, ROUTE_ERROR.INVALID)
+    assert.match(String(answer.error.message), /UTF-8/u)
+  })
+
+  test('★ 合法中文名照常通过（对照：不是"非 ASCII 一律拒"）', { timeout: TIMEOUT_MS }, async () => {
+    const { routes } = await rig()
+    const answer = unwrap(await routes.handle(OP_NAMES.CREATE_TEAM, { name: '智能团队' }, req(undefined)))
+    assert.equal(answer.ok, true, JSON.stringify(answer))
   })
 
   test('写权在这个进程手里时，写操作照常放行（对照：不是"一律拒绝"）', { timeout: TIMEOUT_MS }, async () => {
@@ -624,8 +607,11 @@ describe('op 表与未知 op', () => {
 
   test('OP 是冻结的 op 表；路由导出面完整', { timeout: TIMEOUT_MS }, () => {
     assert.deepEqual([...OP], [
-      'snapshot', 'list-teams', 'create-team', 'save-agent', 'delete-agent',
-      'halt', 'create-task', 'cancel-task', 'send-user-message',
+      'snapshot', 'list-teams', 'create-team', 'claim-team', 'release-team',
+      'create-bot', 'save-bot', 'delete-bot',
+      'save-agent', 'delete-agent', 'halt', 'resume', 'create-task', 'cancel-task', 'send-user-message',
+      'team-workspace', 'log-tail',
+      'model-catalog', 'save-default-model',
     ])
     assert.equal(Object.isFrozen(OP), true)
     assert.equal(ROUTE_PATH, '/api/agent-team/')
@@ -1114,7 +1100,7 @@ describe('halt / create-task / cancel-task', () => {
         const halt = tools.leadTools(rt).find((def) => def.name === 'team_halt')
         const leadSession = (await onDisk(root)).agents[LEAD].sessionId
         assert.equal(typeof leadSession, 'string', '前置：Lead 的会话已挂到名册上')
-        const result = await halt.execute({ reason: '停' }, { agent: { id: leadSession } })
+        const result = await halt.execute({ reason: '停', confirm: true }, { agent: { id: leadSession } })
         assert.equal(result.ok, true, JSON.stringify(result))
       } else {
         const { rt } = makeRt({ root, db, connection: fakeConnection() })
@@ -1589,7 +1575,9 @@ async function listen(routes) {
 }
 
 describe('真 HTTP 服务器：线上看到的状态码、头与空 body', () => {
-  test('★ 鉴权拒绝走真线：401 + 空的 JSON 头 + 无业务', { timeout: TIMEOUT_MS }, async () => {
+  test('★ 新契约：401 栅栏走真线也不再拒绝（这正是面板能用的前提）', { timeout: TIMEOUT_MS }, async () => {
+    // 原来的断言是"401 + 空 JSON 头 + 无业务"。2026-12-03 移除栅栏之后，同一个请求必须通 ——
+    // 真机就是卡在这里：`dsh-app://` 页面发不出凭据，栅栏把它挡成 401，宿主再转成 404 文本。
     const connection = fakeConnection(401)
     const { routes } = await rig({ connection })
     const host = await listen(routes)
@@ -1599,10 +1587,10 @@ describe('真 HTTP 服务器：线上看到的状态码、头与空 body', () =>
         headers: { 'content-type': 'application/json' },
         body: '{}',
       })
-      assert.equal(response.status, 401)
-      const text = await response.text()
-      assert.equal(JSON.parse(text).error.code, ROUTE_ERROR.UNAUTHORIZED)
-      assert.equal(connection.calls.length, 1)
+      assert.equal(response.status, 200, '栅栏不再拦：应从 200 返回团队列表')
+      const body = JSON.parse(await response.text())
+      assert.equal(Array.isArray(body.value.teams), true, '拿到了团队列表')
+      assert.equal(connection.calls.length, 0, '栅栏一次都没被调用')
     } finally {
       await host.close()
     }
@@ -1794,7 +1782,9 @@ describe('registerRoutes：经 ctx.inject([webServer]) 注册快照与 op 路由
     assert.equal(written.status, 200)
     assert.equal(written.headers['content-type'], 'application/json; charset=utf-8')
     assert.equal(JSON.parse(written.body).value.teams.length, 1)
-    assert.equal(connection.calls.length, 1)
+    // ★ 2026-12-03 起 `handle` **不再**调鉴权栅栏（`dsh-app://` 页面拿不到凭据，栅栏会把
+    //   面板整个挡死）。所以这里从"栅栏被调用 1 次"改成"一次都没被调用" —— 这才是现在的契约。
+    assert.equal(connection.calls.length, 0, 'handle 不再调 requestRejection')
   })
 
   /**
@@ -1873,19 +1863,19 @@ describe('registerRoutes：经 ctx.inject([webServer]) 注册快照与 op 路由
     assert.equal(JSON.parse(bad.written.body).error.code, ROUTE_ERROR.INVALID)
   })
 
-  test('M-8：handler 也过鉴权栅栏（路径式快照被拒 → 401，不碰业务）', { timeout: TIMEOUT_MS }, async () => {
+  test('M-8（新契约）：路径式快照**不再**被 401 栅栏挡住，照常返回数据', { timeout: TIMEOUT_MS }, async () => {
+    // 原用例断言"401 栅栏 → 401、不碰业务"。2026-12-03 按用户裁定移除栅栏之后，
+    // `dsh-app://` 页面（正是发不出凭据的那个环境）必须能取到快照 —— 这条改成正面验证它。
     const { root, db } = await makeTeam()
+    // 刻意给一个**会拒绝一切**的栅栏：现在它不该再起作用。
     const connection = fakeConnection(401)
-    const { rt } = makeRt({ root, db, connection })
-    const ctx = fakeCtx()
-    registerRoutes(ctx, rt)
-    ctx.injectCallback(ctx)
-    const handler = ctx.registered.find((entry) => entry.path === SNAPSHOT_OF_REGISTER_PREFIX).handler
+    const { handler, rt } = await routeOf('prefix', SNAPSHOT_OF_REGISTER_PREFIX, { root, db, connection })
+    void rt
     const { request, response, written } = exchange({ url: `${SNAPSHOT_OF_REGISTER_PREFIX}/${TEAM}` })
     await handler(request, response)
-    assert.equal(written.status, 401, written.body)
-    assert.equal(JSON.parse(written.body).error.code, ROUTE_ERROR.UNAUTHORIZED)
-    assert.equal(connection.calls.length, 1)
+    assert.equal(written.status, 200, written.body)
+    assert.equal(Array.isArray(JSON.parse(written.body).agents), true, '快照拿到了名册')
+    assert.equal(connection.calls.length, 0, '栅栏一次都没被调用')
   })
 
   test('★ fix r1 / M-4：`checkRuntime` 不把 `writeTeam` 算作硬缺；缺了只让 create-team 回 internal', { timeout: TIMEOUT_MS }, async () => {
@@ -1919,5 +1909,103 @@ describe('registerRoutes：经 ctx.inject([webServer]) 注册快照与 op 路由
     assert.ok(report.missing.includes('readTeam'))
     assert.ok(report.missing.some((name) => /root/.test(name)), `missing=${JSON.stringify(report.missing)}`)
     assert.equal(checkRuntime(null).ok, false)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 2026-12-04：默认团队改名（插件开发团队 → 智能团队）
+// ---------------------------------------------------------------------------
+
+describe('默认团队名', () => {
+  test('★ 没有任何团队 → 建出来的叫「智能团队」，工作区目录按团队 id 分', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam({ empty: true })
+    const { rt } = makeRt({ root, db })
+    rt.ensureWorkspaceOf = async () => null
+    const made = await ensureSeedTeam(rt)
+    assert.equal(made.created, true, JSON.stringify(made))
+    const team = await readTeam(root, made.teamId)
+    assert.equal(team.name, '智能团队')
+    assert.equal(team.workspaceId, made.teamId, '工作区与团队一一对应')
+  })
+
+  test('★ 已有的旧默认队（只有一支）→ 改名为「智能团队」，成员与任务原样保留', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam({ empty: true })
+    const teamId = 't_0000000b'
+    const team = emptyTeam({ id: teamId, name: '插件开发团队', leadId: 'a_0000000b', workspaceId: teamId, createdAt: 1 })
+    team.phase = 'running'
+    assert.equal(__addAgent(team, { id: 'a_0000000b', name: 'Lead', isLead: true, persona: '你是队长。' }).ok, true)
+    await writeTeam(root, teamId, team)
+    const { rt } = makeRt({ root, db })
+    const result = await ensureSeedTeam(rt)
+    assert.equal(result.reason, 'exists')
+    const after = await readTeam(root, teamId)
+    assert.equal(after.name, '智能团队')
+    assert.deepEqual(Object.keys(after.agents), ['a_0000000b'], '成员不动')
+  })
+
+  test('旧名字的团队不止一支 → 一支都不改（那可能是用户自己建的）', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam({ empty: true })
+    for (const [id, lead] of [['t_0000000b', 'a_0000000b'], ['t_0000000c', 'a_0000000c']]) {
+      const team = emptyTeam({ id, name: '插件开发团队', leadId: lead, workspaceId: id, createdAt: 1 })
+      team.phase = 'running'
+      assert.equal(__addAgent(team, { id: lead, name: 'Lead', isLead: true, persona: '你是队长。' }).ok, true)
+      await writeTeam(root, id, team)
+    }
+    const { rt } = makeRt({ root, db })
+    await ensureSeedTeam(rt)
+    for (const id of ['t_0000000b', 't_0000000c']) {
+      assert.equal((await readTeam(root, id)).name, '插件开发团队')
+    }
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 2026-12-04：取消正在跑的任务 = 真的停下（中止会话 + 结算 work）
+// ---------------------------------------------------------------------------
+
+describe('cancel-task：真的停', () => {
+  test('★ 取消 in_progress 任务 → 中断那条会话，并把 work 结算成 stopped', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam({ setup: (team) => {
+      assert.equal(__addTask(team, { id: 'k_00000002', subject: '正在跑', assignee: ALICE }).ok, true)
+      team.tasks.k_00000002.status = 'in_progress'
+      team.tasks.k_00000002.sessionId = 'session-e2e-run'
+      team.tasks.k_00000002.attemptId = 'att_0002'
+    } })
+    const workId = await db.createWork({ teamId: TEAM, kind: 'delegation', from: LEAD, to: ALICE, priority: 0, payload: { text: '正在跑' } })
+    await mutateTeam(root, TEAM, (team) => { team.tasks.k_00000002.outgoing = { workId } })
+    const cancelled = []
+    const agents = {
+      get: (sessionId) => (sessionId === 'session-e2e-run'
+        ? { agent: { id: sessionId, cancel: (cause) => cancelled.push(cause) } }
+        : undefined),
+    }
+    const { rt } = makeRt({ root, db, agents })
+    rt.get = (name) => (name === 'agents' ? agents : undefined)
+    const envelope = unwrap(await createRoutes(rt).handle('cancel-task', { teamId: TEAM, taskId: 'k_00000002' }, req(undefined)))
+
+    assert.equal(envelope.ok, true, JSON.stringify(envelope))
+    assert.equal(envelope.value.status, 'cancelled')
+    assert.equal(envelope.value.stoppedSession, true, '要中断那条会话，而不只是改状态')
+    assert.deepEqual(cancelled, [{ kind: 'user' }])
+    assert.equal(envelope.value.settledWork, true, 'work 要结算，否则名额永远占着')
+    assert.equal((await db.getWork(workId))?.status, 'stopped')
+
+    const team = await readTeam(root, TEAM)
+    assert.equal(team.tasks.k_00000002.status, 'cancelled')
+    assert.equal(team.tasks.k_00000002.attemptId, null, '令牌作废：迟到的 team_update 不许改回终态')
+    assert.equal(team.tasks.k_00000002.failure, null)
+  })
+
+  test('★ 会话已经不在 / 没有 work → 取消照样成功（只是没有可停的东西）', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam({ setup: (team) => {
+      assert.equal(__addTask(team, { id: 'k_00000003', subject: '排队中', assignee: ALICE }).ok, true)
+    } })
+    const { rt } = makeRt({ root, db })
+    rt.get = () => undefined
+    const envelope = unwrap(await createRoutes(rt).handle('cancel-task', { teamId: TEAM, taskId: 'k_00000003' }, req(undefined)))
+    assert.equal(envelope.ok, true, JSON.stringify(envelope))
+    assert.equal(envelope.value.status, 'cancelled')
+    assert.equal(envelope.value.stoppedSession, false)
+    assert.equal(envelope.value.settledWork, false)
   })
 })

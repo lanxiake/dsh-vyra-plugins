@@ -12,13 +12,18 @@
 //
 // 面板只读库（lib/db.js 的 chats/messages），不再为每次切页去开 IM 连接。
 
-import { derivePreview, derivePeerNick, looksLikeSystemName } from './chat-meta.js'
+import {
+  derivePreview, derivePeerNick, isJunkNick, isPlausibleNick, looksLikeNoisePreview,
+} from './chat-meta.js'
 
 const NOISE_SESSION_TYPES = new Set([6, 23, 25, 62]) // 互动消息/热门活动/精选/交易消息
+// 平台侧的会话：推广号、机器人、系统通知一律不当买家处理。
+const SYSTEM_SESSION_PATTERNS = [
+  /闲鱼无忧卖/, /闲鱼小助手/, /卖家小助手/, /客服小蜜/, /官方客服/,
+  /通知消息/, /闲鱼精选/, /热门活动/, /互动消息/, /交易消息/, /系统消息/,
+  /安全中心/, /芝麻信用/, /阿里旺旺/, /消息助手/,
+]
 const DAY = 86400000
-
-/** 平台字段里出现这类文案时不能当昵称用。 */
-const isSystemNick = (name) => looksLikeSystemName(name)
 
 /** 闲鱼流控 / 限流的表现（可能出现在 message 里，也可能只在 stderr 里）。 */
 const FLOW_CONTROL = /flow\s*control|流控|too\s*many\s*request|请求过于频繁|rate\s*limit/i
@@ -28,13 +33,44 @@ export function isFlowControlError(err) {
   return FLOW_CONTROL.test(text)
 }
 
-/** 系统会话（公众号、活动、通知）不参与「未读补扫」，否则会淹没真实买家。 */
+/**
+ * 系统会话（公众号、活动、通知、平台推广号）一律不参与回复，也不挂工作区。
+ *
+ * 以前只挡了通知消息/闲鱼精选这类固定名字，像「闲鱼无忧卖」这种平台推广号
+ * 仍会走进回复链路——它没有商品、没有订单，却被当成买家去作答。
+ * 这里把「平台侧会话」整体归入噪音，宁可漏判也不误回。
+ */
 export function isNoiseSession(session) {
   if (!session) return true
   const type = Number(session.session_type)
   if (NOISE_SESSION_TYPES.has(type)) return true
-  const nick = String(session.peer_nick || '')
-  return /通知消息|闲鱼精选|卖家小助手|热门活动|互动消息|交易消息/.test(nick)
+  const nick = String(session.peer_nick || '').trim()
+  // 昵称暂时为空不代表是系统会话（很多真实买家首登时没有昵称，
+  // 昵称要等 user.query 补全）。留给 isJunkNick 去判，这里不据此定性。
+  if (!nick) return false
+  return SYSTEM_SESSION_PATTERNS.some((re) => re.test(nick))
+}
+
+/**
+ * 库里这个会话最后一条「有内容的文本」是买家发的，且没人回过 → 有待回复。
+ * 只看纯文本：卡片/提示不触发回复。
+ */
+export function hasUnansweredBuyer(store, cid, selfId = '') {
+  try {
+    const rows = store.messagesAscending(cid, 6, selfId)
+    for (let i = rows.length - 1; i >= 0; i -= 1) {
+      const row = rows[i]
+      const type = Number(row.content_type ?? 0)
+      const text = String(row.text || '').trim()
+      if (type !== 1 || !text) continue // 跳过卡片/提示
+      const from = String(row.send_user_id || '')
+      const self = String(selfId || '')
+      return Boolean(from) && from !== self
+    }
+  } catch {
+    // 读库失败就当没有待回复，交给下一轮
+  }
+  return false
 }
 
 export function createChatSync({ store, im, cli, account = () => '', log = () => {}, handleConversation = null }) {
@@ -88,12 +124,17 @@ export function createChatSync({ store, im, cli, account = () => '', log = () =>
       // worker 在「只用 HTTP 兜底」时会标 partial：那几条都是系统通知会话，
       // 不能当成完整全量，否则会把真实买家会话挡在外面。
       const partial = Boolean(data && data.partial)
+      // worker 在 IM 分页接口失败时会降级到「HTTP + WS 补帧」，并带 degraded 标记。
+      // 这不是失败，但会话列表可能不如 IM 版全，要让界面能提示一句。
+      const degraded = Boolean(data && data.degraded)
       return {
         sessions: got,
         // 空列表 + 被标记流控 = 不完整；否则按「返回数 < 请求数」判断是否到底。
         complete: got.length < fetchNum && !flagged && !partial,
         flowControlled: flagged,
         partial,
+        degraded,
+        fallbackReason: String((data && data.fallback_reason) || ''),
         imError: String((data && data.im_error) || ''),
       }
     }
@@ -127,26 +168,30 @@ export function createChatSync({ store, im, cli, account = () => '', log = () =>
     for (const s of sessions) {
       const cid = String(s.session_id || '')
       if (!cid) continue
-      // 平台有时把系统提示文案塞进 peer_nick（如「快给ta一个评价吧～」）。
-      // 拿不到可信昵称时保留库里已有的（可能是上一轮从消息反查出来的），
-      // 否则每轮同步都会把正确昵称刷成空字符串。
+      // 平台有时把系统提示文案塞进 peer_nick（如「快给ta一个评价吧～」），
+      // 或者塞商品类目（「软件/网站开发」）。那种名字一个都不能留：
+      // 拿不到可信昵称就写空，交给消息反查 / user.query 补，面板用类型名兜底。
       const platformNick = String(s.peer_nick || '').trim()
-      const usableNick = platformNick && !isSystemNick(platformNick) ? platformNick : ''
-      const existing = usableNick ? null : store.getChatMeta(cid)
-      const peerNick = usableNick || String(existing?.peer_nick || '')
-      // 平台给的 last_msg 也可能是系统文案（和 peer_nick 同源），那种就不要覆盖已有预览。
+      const itemTitle = String(s.item_title || '')
+      const usableNick = isJunkNick(platformNick, itemTitle) ? '' : platformNick
+      const existing = store.getChatMeta(cid)
+      const existingNick = isJunkNick(existing?.peer_nick, existing?.item_title || itemTitle)
+        ? ''
+        : String(existing?.peer_nick || '')
+      const peerNick = usableNick || existingNick
+      // 平台给的 last_msg 也可能是噪音文案（和 peer_nick 同源），那种就不要覆盖已有预览。
+      // 这里用「预览噪音」判定而不是昵称判定：订单状态这类文案当预览正好。
       const platformPreview = String(s.last_msg || '').trim()
-      const existingMeta = existing || store.getChatMeta(cid)
-      const usablePreview = platformPreview && !isSystemNick(platformPreview)
+      const usablePreview = platformPreview && !looksLikeNoisePreview(platformPreview)
         ? platformPreview
-        : String(existingMeta?.last_msg || '')
+        : String(existing?.last_msg || '')
       store.upsertChatMeta({
         cid,
         accountId: accountId(),
         peerNick,
         peerUserId: String(s.peer_user_id || ''),
         itemId: String(s.item_id || ''),
-        itemTitle: String(s.item_title || ''),
+        itemTitle,
         sessionType: Number(s.session_type) || 0,
         unread: Number(s.unread) || 0,
         ts: Number(s.ts) || 0,
@@ -158,18 +203,20 @@ export function createChatSync({ store, im, cli, account = () => '', log = () =>
   /** 拿到消息后补全昵称与预览：平台字段不可信时以消息为准。 */
   function refreshMetaFromMessages(cid, history, session = {}) {
     const selfId = accountId()
-    const derived = derivePeerNick(history, selfId)
-    const preview = derivePreview(history, session.last_msg || '')
     const current = store.getChatMeta(cid) || {}
-    // 消息里也没找到名字时，保留已有的（可能来自平台或上一轮反查），不要清空。
-    const nextNick = derived || String(current.peer_nick || '')
+    const itemTitle = String(session.item_title || current.item_title || '')
+    const derived = derivePeerNick(history, selfId, { itemTitle })
+    const preview = derivePreview(history, session.last_msg || '')
+    // 消息里也没找到名字时，只在库里那份不是垃圾时才保留，脏名字必须清掉。
+    const keptNick = isJunkNick(current.peer_nick, itemTitle) ? '' : String(current.peer_nick || '')
+    const nextNick = derived || keptNick
     store.upsertChatMeta({
       cid,
       accountId: accountId(),
       peerNick: nextNick,
       peerUserId: String(session.peer_user_id || current.peer_user_id || ''),
       itemId: String(session.item_id || current.item_id || ''),
-      itemTitle: String(session.item_title || current.item_title || ''),
+      itemTitle,
       sessionType: Number(session.session_type ?? current.session_type ?? 0),
       unread: Number(session.unread ?? current.unread ?? 0),
       ts: Number(session.ts || current.ts || 0),
@@ -213,10 +260,12 @@ export function createChatSync({ store, im, cli, account = () => '', log = () =>
       }
     }
 
-    const { sessions, complete, flowControlled } = await fetchSessions({ limit })
+    const { sessions, complete, flowControlled, degraded, fallbackReason } = await fetchSessions({ limit })
     const stats = {
       total: sessions.length, scanned: 0, messages: 0, replied: 0,
       full: needsFullSync(), complete: Boolean(complete), flowControlled: Boolean(flowControlled),
+      // 降级标记：消息通道本身没问题，但会话列表走了备用路径，可能不全。
+      degraded: Boolean(degraded), fallbackReason: String(fallbackReason || ''),
     }
     if (!sessions.length) {
       // 什么都没拿到：只有明确「平台说到底了但确实是空」才记完成，否则保持原状。
@@ -235,8 +284,14 @@ export function createChatSync({ store, im, cli, account = () => '', log = () =>
       const seen = Number(state?.last_ts || 0)
       const isNew = !seen || (ts && ts > seen)
       const hasUnread = Number(s.unread) > 0
-      if (!force && !isNew && !hasUnread) continue
-      if (isNoiseSession(s) && !reply) continue
+      // 系统会话（推广号/通知/机器人）一律跳过：不回、不入库、不上面板。
+      // 以前只在「不回复」的那一轮跳过，手动刷新时仍会写进 chat_meta，
+      // 于是「闲鱼无忧卖」这类平台号一直挂在会话列表里。
+      if (isNoiseSession(s)) continue
+      // 「库里最后一条是买家发的、且没处理过」也要补：插件重启后 ts 没变，
+      // 只靠 isNew 会永久漏掉重启期间进线的消息（2026-12-02 事故）。
+      const pendingReply = reply && hasUnansweredBuyer(store, cid, accountId())
+      if (!force && !isNew && !hasUnread && !pendingReply) continue
       targets.push(s)
     }
 
@@ -314,11 +369,47 @@ export function createChatSync({ store, im, cli, account = () => '', log = () =>
     needsFullSync,
     /** 用已存消息重建昵称/预览（修复历史脏数据，只跑一次）。 */
     repair() {
-      return store.repairChatMeta(({ selfId, messages }) => ({
-        peerNick: derivePeerNick(messages, selfId),
-        // 预览算不出人话时给一个中性占位，不能把系统文案「快给ta一个评价吧～」留在列表里。
-        preview: derivePreview(messages, '') || '[无文本消息]',
-      }))
+      return store.repairChatMeta(({ selfId, messages, row }) => {
+        const itemTitle = String(row?.item_title || '')
+        const derived = derivePeerNick(messages, selfId, { itemTitle })
+        // 消息里也找不到真名时：库里那份只要不是「垃圾」（系统文案/类目/商品标题）就留着，
+        // 否则「鱼卖卖」这种官方号名字会被一次修复清成空。
+        const kept = isJunkNick(row?.peer_nick, itemTitle) ? '' : String(row?.peer_nick || '')
+        return {
+          peerNick: derived || kept,
+          // 预览算不出人话时给一个中性占位，不能把系统文案「快给ta一个评价吧～」留在列表里。
+          preview: derivePreview(messages, '') || '[无文本消息]',
+        }
+      })
+    },
+    /** 单个会话补昵称：来自 user.query 的真实昵称。 */
+    setNick(cid, nick) {
+      const current = store.getChatMeta(cid)
+      if (!current) return false
+      const text = String(nick || '').trim()
+      if (isJunkNick(text, current.item_title)) return false
+      if (String(current.peer_nick || '') === text) return false
+      store.upsertChatMeta({
+        cid,
+        accountId: String(current.account_id || ''),
+        peerNick: text,
+        peerUserId: String(current.peer_user_id || ''),
+        itemId: String(current.item_id || ''),
+        itemTitle: String(current.item_title || ''),
+        sessionType: Number(current.session_type || 0),
+        unread: Number(current.unread || 0),
+        ts: Number(current.ts || 0),
+        lastMsg: String(current.last_msg || ''),
+      })
+      return true
+    },
+    /** 需要补昵称的会话：名字是垃圾/空、且不是系统会话。 */
+    needNick(limit = 6) {
+      return store.listChatsFromDb(accountId(), 200)
+        .filter((row) => isJunkNick(row.peer_nick, row.item_title))
+        .filter((row) => Number(row.session_type || 0) === 0 || Number(row.session_type) === 1)
+        .filter((row) => String(row.peer_user_id || '') && String(row.peer_user_id) !== '-1')
+        .slice(0, Number(limit) || 6)
     },
     isCooling: () => Date.now() < cooldownUntil,
     cooldownUntil: () => cooldownUntil,

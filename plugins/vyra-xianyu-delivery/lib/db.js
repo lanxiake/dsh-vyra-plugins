@@ -4,8 +4,52 @@ import { DatabaseSync } from 'node:sqlite'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 
-const SCHEMA = `
-CREATE TABLE IF NOT EXISTS cards (
+/**
+ * 「退出登录」用的哨兵账号：任何真实 unb 都不会等于它，所以按它查询必然 0 行。
+ *
+ * 这里刻意不复用空串 `''`——空串在库里是**历史迁移遗留的共享行**的 account_id，
+ * 而旧 SQL 写的是 `account_id = ? OR account_id = ''`：传 '' 就等于通配符，
+ * 退出后仍然把所有账号的订单/卡券/会话整片读出来（用户实测可见 4 条旧订单）。
+ * 用哨兵把「退出态」和「共享行」两种语义彻底分开。
+ */
+export const NO_ACCOUNT = '\u0000logged-out'
+
+/**
+ * 是否已经绑定到某个真实账号。
+ *
+ * 空串在库里代表「历史迁移遗留的共享行」，同时又是「还没识别出账号」的默认值——
+ * 两种语义重叠，旧 SQL 用 `account_id = ? OR account_id = ''` 把它当成通配符，
+ * 于是退出登录后（account() 返回 ''）仍能读到所有账号的订单。这里把判断收成一个
+ * 显式问题：**绑定上了吗？** 没绑定就不给数据。
+ */
+const bound = (accountId) => String(accountId ?? '').trim() !== ''
+
+/**
+ * 通用分页查询。表名和排序只走内部白名单（不接受外部输入），
+ * 过滤条件通过参数绑定，避免拼接注入。
+ * @returns {{ rows: any[], total: number, page: number, pageSize: number }}
+ */
+const PAGED_TABLES = new Set(['orders', 'deliveries', 'cards', 'items'])
+function makePager(db) {
+  return ({ table, orderBy, page = 1, pageSize = 20, filter = null, accountId = '' }) => {
+    if (!PAGED_TABLES.has(table)) throw new Error(`不支持分页的表：${table}`)
+    const size = Math.min(Math.max(Number(pageSize) || 20, 1), 200)
+    const current = Math.max(Number(page) || 1, 1)
+    const where = []
+    const values = []
+    if (filter) filter(where, values)
+    const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : ''
+    const total = Number(db.prepare(`SELECT COUNT(*) AS n FROM ${table} ${whereSql}`).get(...values)?.n || 0)
+    // 页号越界时夹到最后一页，避免前端停在空白页。
+    const maxPage = Math.max(Math.ceil(total / size), 1)
+    const safePage = Math.min(current, maxPage)
+    const rows = db.prepare(`SELECT * FROM ${table} ${whereSql} ORDER BY ${orderBy} LIMIT ? OFFSET ?`)
+      .all(...values, size, (safePage - 1) * size)
+    return { rows, total, page: safePage, pageSize: size, maxPage, accountId }
+  }
+}
+
+const SCHEMA = `CREATE TABLE IF NOT EXISTS cards (
   id            INTEGER PRIMARY KEY AUTOINCREMENT,
   account_id    TEXT NOT NULL DEFAULT '',
   item_id       TEXT NOT NULL DEFAULT '',
@@ -135,6 +179,15 @@ CREATE TABLE IF NOT EXISTS chat_meta (
 );
 CREATE INDEX IF NOT EXISTS ix_chat_meta_ts ON chat_meta(ts);
 
+-- 订单详情缓存：点开订单时先读库秒开，平台的原始 components 结构存这里。
+-- 聊天正文走 chat_messages，订单详情同理不该每次都去拉接口。
+CREATE TABLE IF NOT EXISTS order_detail_cache (
+  order_no   TEXT PRIMARY KEY,
+  account_id TEXT NOT NULL DEFAULT '',
+  payload    TEXT NOT NULL DEFAULT '{}',
+  updated_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+
 -- 待人工队列：生成失败、发送失败、补发、可疑发货。
 CREATE TABLE IF NOT EXISTS pending_tasks (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -172,6 +225,8 @@ CREATE TABLE IF NOT EXISTS share_ledger (
 CREATE INDEX IF NOT EXISTS ix_share_item ON share_ledger(item_id, provider);
 
 -- 商品（+规格）到网盘路径的映射。
+-- 唯一键带上 provider：同一个商品可以同时在夸克和百度各配一条路径，
+-- 发货时由 Agent 按买家意愿选（默认夸克，买家问百度就给百度）。
 CREATE TABLE IF NOT EXISTS card_sources (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
   account_id  TEXT NOT NULL DEFAULT '',
@@ -185,7 +240,7 @@ CREATE TABLE IF NOT EXISTS card_sources (
   last_check  TEXT NOT NULL DEFAULT '',
   check_error TEXT NOT NULL DEFAULT '',
   updated_at  TEXT NOT NULL DEFAULT (datetime('now','localtime')),
-  UNIQUE (item_id, spec_value, account_id)
+  UNIQUE (item_id, spec_value, provider, account_id)
 );
 
 -- 通知出口（dsh-im 的 bot + 目标）。
@@ -212,8 +267,32 @@ CREATE TABLE IF NOT EXISTS notify_events (
   created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
   sent_at    TEXT NOT NULL DEFAULT ''
 );
-CREATE INDEX IF NOT EXISTS ix_notify_state ON notify_events(state, created_at);
+CREATE TABLE IF NOT EXISTS item_drafts (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  account_id     TEXT NOT NULL DEFAULT '',
+  title          TEXT NOT NULL DEFAULT '',
+  desc           TEXT NOT NULL DEFAULT '',
+  images         TEXT NOT NULL DEFAULT '[]',
+  price          TEXT NOT NULL DEFAULT '0',
+  original_price TEXT NOT NULL DEFAULT '',
+  delivery       TEXT NOT NULL DEFAULT '无需邮寄',
+  post_price     TEXT NOT NULL DEFAULT '0',
+  cat_id         TEXT NOT NULL DEFAULT '',
+  cat_name       TEXT NOT NULL DEFAULT '',
+  channel_cat_id TEXT NOT NULL DEFAULT '',
+  tb_cat_id      TEXT NOT NULL DEFAULT '',
+  unique_code    TEXT NOT NULL DEFAULT '',
+  location_json  TEXT NOT NULL DEFAULT '{}',
+  image_receipts TEXT NOT NULL DEFAULT '[]',
+  status         TEXT NOT NULL DEFAULT 'draft',
+  item_id        TEXT NOT NULL DEFAULT '',
+  error          TEXT NOT NULL DEFAULT '',
+  created_at     TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+  updated_at     TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+CREATE INDEX IF NOT EXISTS ix_item_drafts_status ON item_drafts(status, updated_at);
 `
+
 
 function splitBlocks(content) {
   return String(content ?? '')
@@ -293,11 +372,66 @@ function migrateServices(db) {
   db.prepare('UPDATE items SET service_id = ? WHERE service_id = 0 AND skills <> \'\'').run(serviceId)
 }
 
+/**
+ * 0.x 里 card_sources 的唯一键是 (item_id, spec_value, account_id)。
+ * 支持双网盘后改成 (item_id, spec_value, provider, account_id)，但
+ * `CREATE TABLE IF NOT EXISTS` 对已存在的表不会改结构——老库仍是旧约束，
+ * 而 upsert 用的是新的 ON CONFLICT，SQLite 会直接报
+ * "ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint"，
+ * 整个 createStore 失败、插件起不来（现场就是这么炸的）。
+ *
+ * 所以这里检测实际约束：不含 provider 就重建表并原样保留数据。
+ */
+function migrateCardSources(db) {
+  const cols = db.prepare('PRAGMA table_info(card_sources)').all()
+  if (!cols.length) return // 表还没建，交给 SCHEMA
+  const ddl = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='card_sources'").get()
+  const sql = String(ddl?.sql || '')
+  // 唯一键里已经带 provider 就不用动
+  if (/UNIQUE\s*\(\s*item_id\s*,\s*spec_value\s*,\s*provider/i.test(sql)) return
+
+  db.exec('BEGIN')
+  try {
+    db.exec('ALTER TABLE card_sources RENAME TO card_sources_old')
+    db.exec(`CREATE TABLE card_sources (
+      id          INTEGER PRIMARY KEY AUTOINCREMENT,
+      account_id  TEXT NOT NULL DEFAULT '',
+      item_id     TEXT NOT NULL DEFAULT '',
+      spec_value  TEXT NOT NULL DEFAULT '',
+      provider    TEXT NOT NULL DEFAULT 'quark',
+      path        TEXT NOT NULL DEFAULT '',
+      fid         TEXT NOT NULL DEFAULT '',
+      strategy    TEXT NOT NULL DEFAULT 'reuse',
+      expire_days INTEGER NOT NULL DEFAULT 7,
+      last_check  TEXT NOT NULL DEFAULT '',
+      check_error TEXT NOT NULL DEFAULT '',
+      updated_at  TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+      UNIQUE (item_id, spec_value, provider, account_id)
+    )`)
+    // 老数据原样搬过来；provider 老库已有这列，缺列时兜底为 quark。
+    const oldCols = db.prepare('PRAGMA table_info(card_sources_old)').all().map((c) => c.name)
+    const providerExpr = oldCols.includes('provider') ? "COALESCE(NULLIF(provider,''), 'quark')" : "'quark'"
+    db.exec(`INSERT INTO card_sources
+      (account_id, item_id, spec_value, provider, path, fid, strategy, expire_days, last_check, check_error, updated_at)
+      SELECT account_id, item_id, spec_value, ${providerExpr}, path, fid, strategy, expire_days,
+             COALESCE(last_check,''), COALESCE(check_error,''), COALESCE(updated_at, datetime('now','localtime'))
+      FROM card_sources_old`)
+    db.exec('DROP TABLE card_sources_old')
+    db.exec('COMMIT')
+  } catch (err) {
+    try { db.exec('ROLLBACK') } catch { /* ignore */ }
+    throw err
+  }
+}
+
 export function createStore(file) {
   mkdirSync(dirname(file), { recursive: true })
   const db = new DatabaseSync(file)
   db.exec('PRAGMA journal_mode = WAL')
   db.exec(SCHEMA)
+  // 必须在建 prepared statement 之前跑：老库的唯一键不含 provider 时，
+  // 下面的 upsertSource 会因 ON CONFLICT 不匹配而直接抛错，整个插件起不来。
+  migrateCardSources(db)
   ensureColumn(db, 'cards', 'spec_name', "TEXT NOT NULL DEFAULT ''")
   ensureColumn(db, 'cards', 'spec_value', "TEXT NOT NULL DEFAULT ''")
   ensureColumn(db, 'cards', 'template', "TEXT NOT NULL DEFAULT ''")
@@ -344,6 +478,9 @@ export function createStore(file) {
       throw err
     }
   }
+
+  // 分页器（表名走白名单，条件全部参数绑定）
+  const pageQuery = makePager(db)
 
   const q = {
     order: db.prepare('SELECT * FROM orders WHERE order_no = ?'),
@@ -493,6 +630,22 @@ export function createStore(file) {
        ON CONFLICT(kind, ref) DO UPDATE SET action = excluded.action`,
     ),
     pruneHandled: db.prepare("DELETE FROM handled_events WHERE handled_at < datetime('now','localtime',?)"),
+    // 「标了已处理、却从没回过」的幽灵标记：那条买家消息之后再没有一条自己发的消息。
+    // 只认 buy 方消息（send_user_id <> self），自己的消息被标记不算漏回。
+    ghostHandled: db.prepare(
+      `SELECT h.kind, h.ref, h.cid, h.handled_at, m.text, m.created_at
+       FROM handled_events h
+       JOIN chat_messages m ON m.message_id = h.ref AND m.cid = h.cid
+       WHERE h.kind = 'message'
+         AND m.send_user_id IS NOT NULL AND m.send_user_id <> ''
+         AND m.send_user_id <> ?
+         AND NOT EXISTS (
+           SELECT 1 FROM chat_messages r
+           WHERE r.cid = h.cid AND r.created_at > m.created_at AND r.send_user_id = ?
+         )
+       ORDER BY m.created_at DESC LIMIT ?`,
+    ),
+    unmarkHandled: db.prepare('DELETE FROM handled_events WHERE kind = ? AND ref = ?'),
 
     chatState: db.prepare('SELECT * FROM chat_state WHERE cid = ?'),
     upsertChatMeta: db.prepare(
@@ -561,14 +714,20 @@ export function createStore(file) {
     pruneNotify: db.prepare("DELETE FROM notify_events WHERE created_at < datetime('now','localtime',?)"),
 
     getSource: db.prepare(
-      `SELECT * FROM card_sources WHERE item_id = ? AND spec_value = ? AND (account_id = ? OR account_id = '')
+      `SELECT * FROM card_sources WHERE item_id = ? AND spec_value = ? AND provider = ?
+         AND (account_id = ? OR account_id = '')
        ORDER BY account_id DESC LIMIT 1`,
+    ),
+    // 同一 (商品,规格) 下的所有网盘来源：夸克、百度各一条时都会返回。
+    listSourcesForItem: db.prepare(
+      `SELECT * FROM card_sources WHERE item_id = ? AND (account_id = ? OR account_id = '')
+       ORDER BY CASE WHEN spec_value = ? THEN 0 ELSE 1 END, provider, id`,
     ),
     upsertSource: db.prepare(
       `INSERT INTO card_sources (account_id, item_id, spec_value, provider, path, fid, strategy, expire_days)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(item_id, spec_value, account_id) DO UPDATE SET
-         provider = excluded.provider, path = excluded.path, fid = excluded.fid,
+       ON CONFLICT(item_id, spec_value, provider, account_id) DO UPDATE SET
+         path = excluded.path, fid = excluded.fid,
          strategy = excluded.strategy, expire_days = excluded.expire_days,
          updated_at = datetime('now','localtime')`,
     ),
@@ -592,10 +751,19 @@ export function createStore(file) {
       if (existing) {
         // 什么都没发出去（无卡券/卡密耗尽/生成失败）的订单，补好卡券后允许重试。
         // 旧版本把卡密耗尽记成了 send_failed，这里一并兼容：只要 delivered = 0 就安全。
-        const retryable = /^(no_card|card_exhausted|generate_)/.test(existing.fail_reason || '')
+        // 关键：delivered > 0 的订单永远不许重试——否则 retryPending 把已发货订单写成
+        // blocked+delivered:0 之后，这里会把它当新单，同一张卡券再发给已经收到的买家。
+        //
+        // 白名单放宽到「所有没发出去的原因」：以前只认 no_card|card_exhausted|generate_，
+        // 于是 path_required、invalid_content、service_auto_deliver_off、sensitive、
+        // zero_amount、refund 这些同样 delivered=0 的拦截，会在补好配置后永久卡在 blocked，
+        // 轮询每轮都因为 created=false 静默跳过（现场：补好网盘路径后订单再也不发货）。
+        const alreadyShipped = Number(existing.delivered) > 0
+        const retryable = /^(no_card|card_exhausted|ambiguous_card|generate_|invalid_content|verify_|path_|auth_|send_|service_auto_deliver_off|sensitive|zero_amount|refund)/.test(existing.fail_reason || '')
         const nothingSent = existing.state === 'blocked'
-          || (existing.state === 'send_failed' && !existing.delivered)
-        if (retryable && nothingSent) {
+          || existing.state === 'send_failed'
+          || (existing.state === 'processing' && !existing.delivered)
+        if (retryable && nothingSent && !alreadyShipped) {
           q.resetOrder.run(meta.order_no)
           return { created: true, order: q.order.get(meta.order_no) }
         }
@@ -618,18 +786,62 @@ export function createStore(file) {
       q.updateOrder.run(state, failReason, delivered, orderNo)
     },
 
-    pendingConfirm: (accountId = '') => q.pendingConfirm.all(String(accountId)),
-    recentOrders: (limit = 50, accountId = '') => q.recentOrders.all(String(accountId), limit),
-    // 面板「账号级」读取：当前账号还没识别出来（''）时不要返回空表，否则登录态刷新前
-    // 订单/卡券会整片消失。只有明确给了账号才做隔离。
-    recentOrdersFor: (accountId = '', limit = 50) => (accountId
+    /**
+     * 这一单还能不能「重新生成 / 重试」。
+     *
+     * 判据只有一条：**一份都没发出去**。已经 delivered > 0 的订单再走重试，
+     * 买家就会收到第二份卡券——重试按钮、待人工补发、beginOrder 都应先问这一句。
+     */
+    canRetryOrder(orderNo) {
+      const row = q.order.get(String(orderNo))
+      if (!row) return true
+      return Number(row.delivered || 0) === 0
+    },
+
+    pendingConfirm: (accountId = '') => (bound(accountId) ? q.pendingConfirm.all(String(accountId)) : []),
+    // 账号为空 = 退出登录态：一律返回空，绝不回退成「看全部」。
+    // 旧注释说「空时不要返回空表，否则登录态刷新前订单会整片消失」——那正是通配符的来源，
+    // 代价是退出后能看到别人的全部订单。现在由 loginState 区分三态，刷新前短暂为空是可接受的。
+    recentOrders: (limit = 50, accountId = '') => (bound(accountId)
       ? q.recentOrders.all(String(accountId), limit)
-      : db.prepare('SELECT * FROM orders ORDER BY updated_at DESC LIMIT ?').all(limit)),
-    recentDeliveries: (limit = 100, accountId = '') => q.recentDeliveries.all(String(accountId), limit),
+      : []),
+
+    // ---- 分页：只给面板用，返回 { rows, total, page, pageSize } ----
+    pageOrders: (page = 1, pageSize = 20, accountId = '') => pageQuery({
+      table: 'orders',
+      orderBy: 'updated_at DESC',
+      page,
+      pageSize,
+      accountId,
+      filter: (ident, values) => {
+        ident.push('(account_id = ?)')
+        values.push(String(accountId))
+      },
+    }),
+    pageDeliveries: (page = 1, pageSize = 20, accountId = '') => pageQuery({
+      table: 'deliveries',
+      orderBy: 'created_at DESC, id DESC',
+      page,
+      pageSize,
+      accountId,
+      filter: (ident, values) => {
+        ident.push('(account_id = ?)')
+        values.push(String(accountId))
+      },
+    }),
+    /** 已绑定账号时按账号隔离；未绑定（登录态未就绪）时只读共享行，不跨账号。 */
+    recentOrdersFor: (accountId = '', limit = 50) => (bound(accountId)
+      ? q.recentOrders.all(String(accountId), limit)
+      : q.recentOrders.all(NO_ACCOUNT, limit)),
+    recentDeliveries: (limit = 100, accountId = '') => (bound(accountId)
+      ? q.recentDeliveries.all(String(accountId), limit)
+      : []),
 
     // 商品必须唯一匹配一张卡券；0 张或多张都算配置错误，宁可不发。
     // 规格精确匹配优先，匹配不到再退回该商品的无规格通用卡券。
     matchCard(itemId, specName = '', specValue = '', accountId = '') {
+      // 发卡券必须绑定账号：没有账号就无从判断该用谁的内容。
+      if (!bound(accountId)) return { error: 'no_card', count: 0 }
       const rows = q.matchCard.all(String(itemId), String(accountId), String(specName), String(specValue))
       if (rows.length) {
         const exact = rows.filter((r) => r.spec_name === specName && r.spec_value === specValue)
@@ -698,7 +910,7 @@ export function createStore(file) {
       ).lastInsertRowid
     },
 
-    listCards: (accountId = '') => q.listCards.all(String(accountId)).map((card) => {
+    listCards: (accountId = '') => (bound(accountId) ? q.listCards.all(String(accountId)) : []).map((card) => {
       const remaining = splitBlocks(card.content).length
       const used = q.usedForCard.get(card.id).n
       // 复用型没有「消耗」概念：库存按 1 条算，剩余也按 1 条展示。
@@ -710,12 +922,28 @@ export function createStore(file) {
         remaining: reusable ? (remaining ? 1 : 0) : remaining,
       }
     }),
-    availableCards: (accountId = '') => q.countCards.get(String(accountId)).n,
+    availableCards: (accountId = '') => (bound(accountId) ? q.countCards.get(String(accountId)).n : 0),
 
-    getItem: (itemId, accountId = '') => q.getItem.get(String(itemId), String(accountId)) ?? null,
+    getItem: (itemId, accountId = '') => (bound(accountId)
+      ? q.getItem.get(String(itemId), String(accountId)) ?? null
+      : null),
     lastItemForBuyer: (buyerId, accountId = '') => {
+      if (!bound(accountId)) return ''
       const row = q.lastItemForBuyer.get(String(buyerId), String(accountId))
       return row ? row.item_id : ''
+    },
+    /**
+     * 这位买家真实下过单的商品（最近一单在前）。
+     * 用来校验会话绑定的商品是否可信：买家没买过的商品不该拿来作答。
+     */
+    itemsForBuyer: (buyerId, accountId = '') => {
+      if (!bound(accountId) || !buyerId) return []
+      return db.prepare(
+        `SELECT item_id FROM orders
+         WHERE buyer_id = ? AND (account_id = ? OR account_id = '')
+           AND item_id IS NOT NULL AND item_id <> ''
+         GROUP BY item_id ORDER BY MAX(updated_at) DESC`,
+      ).all(String(buyerId), String(accountId)).map((r) => String(r.item_id))
     },
     setItem({ itemId, accountId = '', title = '', knowledge = '', skills = '', aiEnabled = 0, netdiskPath = null, netdiskProvider = null }) {
       q.upsertItem.run(String(itemId), String(accountId), title, knowledge, skills, aiEnabled ? 1 : 0)
@@ -725,7 +953,7 @@ export function createStore(file) {
           .run(String(netdiskPath), String(netdiskProvider || 'quark'), String(itemId), String(accountId))
       }
     },
-    listItems: (accountId = '') => q.listItems.all(String(accountId)),
+    listItems: (accountId = '') => (bound(accountId) ? q.listItems.all(String(accountId)) : []),
 
     listServices: () => q.listServices.all(),
     getService(id) {
@@ -781,8 +1009,17 @@ export function createStore(file) {
       )
     },
     messages: (cid, limit = 50) => q.messages.all(String(cid), Number(limit)),
-    /** 面板从旧到新展示，库里按时间正序返回。 */
-    messagesAscending: (cid, limit = 200) => q.messagesAsc.all(String(cid), Number(limit)),
+    /** 面板从旧到新展示，库里按时间正序返回。未绑定账号（退出登录）时返回空。 */
+    /**
+     * 面板从旧到新展示，库里按时间正序返回。
+     * 必须带 accountId：未绑定账号时返回空（退出登录后看不到聊天正文）。
+     * 内部调用（AI 上下文、试运行）也必须把 account() 传进来，否则会静默拿到空历史。
+     */
+    messagesAscending: (cid, limit = 200, accountId = '') => {
+      if (!bound(accountId)) return []
+      return q.messagesAsc.all(String(cid), Number(limit))
+        .filter((m) => String(m.account_id || '') === '' || String(m.account_id) === String(accountId))
+    },
     hasMessage: (cid, messageId) => Boolean(q.hasMessage.get(String(cid), String(messageId))),
 
     // ---- 会话元信息（面板列表读这个，不再每次开 IM 连接）----
@@ -796,6 +1033,7 @@ export function createStore(file) {
       )
     },
     listChatsFromDb(accountId = '', limit = 200) {
+      if (!bound(accountId)) return []
       const rows = q.listChatMeta.all(String(accountId), Number(limit))
       return rows.map((r) => ({
         session_id: r.cid,
@@ -836,10 +1074,12 @@ export function createStore(file) {
         })
         if (!messages.length) continue
         const next = derive({ cid: row.cid, selfId: row.account_id, messages, row }) || {}
-        // 算不出昵称时清空（前端用 userId 兜底），避免「快给ta一个评价吧～」留在列表里。
-        // 但系统会话本身就叫「闲鱼精选」「通知消息」，那是真名，要保留。
+        // 昵称以 derive 的结论为准（空串也是明确结论：算不出来就清掉，前端用类型名/中性名兜底）。
+        // derive 没给结论时才退回「系统会话本身的名字」——那是真名，要保留。
         const isSystemSession = Number(row.session_type) !== 0 && Number(row.session_type) !== 1
-        const nextNick = next.peerNick || (isSystemSession ? (row.peer_nick || '') : '')
+        const nextNick = next.peerNick !== undefined && next.peerNick !== null
+          ? String(next.peerNick)
+          : (isSystemSession ? (row.peer_nick || '') : '')
         const nextPreview = next.preview || '[无文本消息]'
         const changed = nextNick !== (row.peer_nick || '') || nextPreview !== row.last_msg
         if (!changed) continue
@@ -864,6 +1104,44 @@ export function createStore(file) {
     isHandled: (kind, ref) => Boolean(q.handled.get(String(kind), String(ref))),
     pruneHandled(days = 30) {
       return q.pruneHandled.run(`-${Number(days)} days`).changes
+    },
+
+    /**
+     * 找出「标了已处理、但那条消息之后再没发过一条自己的消息」的幽灵标记。
+     *
+     * 旧逻辑是先 markHandled 再尝试回复，回复链路一失败（模型报错/流控/发送失败），
+     * 这条买家消息就永远不会再被处理。这里把这些标记列出来，供一次性迁移清除，
+     * 让轮询重新扫到它们——买家等了一天的问话才有机会补回。
+     * 返回 [{ kind, ref, cid, handled_at, text }]。
+     */
+    ghostHandledMessages(selfId = '', limit = 500) {
+      const self = String(selfId || '')
+      if (!self) return []
+      const rows = q.ghostHandled.all(self, Number(limit)) || []
+      return rows
+    },
+    /** 删除指定 kind/ref 的已处理标记，返回删除条数。 */
+    unmarkHandled(kind, ref) {
+      return q.unmarkHandled.run(String(kind), String(ref)).changes
+    },
+
+    /**
+     * 订单详情缓存：面板点开订单时先读这里，秒开；没有缓存时再去拉平台并回写。
+     * 只缓存展示用的原始 payload，不含任何登录态。
+     */
+    getOrderDetailCache(orderNo) {
+      return db.prepare('SELECT order_no, payload, updated_at FROM order_detail_cache WHERE order_no = ?')
+        .get(String(orderNo)) ?? null
+    },
+    saveOrderDetailCache({ orderNo, accountId = '', payload = '{}' }) {
+      db.prepare(
+        `INSERT INTO order_detail_cache (order_no, account_id, payload, updated_at)
+         VALUES (?, ?, ?, datetime('now','localtime'))
+         ON CONFLICT(order_no) DO UPDATE SET
+           account_id = excluded.account_id,
+           payload = excluded.payload,
+           updated_at = datetime('now','localtime')`,
+      ).run(String(orderNo), String(accountId), String(payload))
     },
 
     getChatState(cid) {
@@ -936,14 +1214,20 @@ export function createStore(file) {
     },
     recentNotify: (limit = 100) => q.recentNotify.all(Number(limit)),
     unsentNotifyCount: () => Number(q.unsentNotify.get().n ?? 0),
+    /** 通知日志按天清理。index.js 用 `store.pruneNotify?.(90)` 调用——不导出就永不清理。 */
+    pruneNotify(days = 90) {
+      return q.pruneNotify.run(`-${Number(days)} days`).changes
+    },
     lastSentAtOfKind(kind) {
       const row = q.lastSentOfKind.get(String(kind))
       return row ? String(row.sent_at) : ''
     },
 
     // ---- 商品网盘路径 ----
-    getCardSource: (itemId, specValue = '', accountId = '') =>
-      q.getSource.get(String(itemId), String(specValue ?? ''), String(accountId ?? '')) ?? null,
+    // provider 现在参与唯一键：同一商品可同时存在夸克和百度两条记录，
+    // 所以取值时必须指定是哪一家，省略则默认夸克。
+    getCardSource: (itemId, specValue = '', accountId = '', provider = 'quark') =>
+      q.getSource.get(String(itemId), String(specValue ?? ''), String(provider || 'quark'), String(accountId ?? '')) ?? null,
     upsertCardSource({
       accountId = '', itemId = '', specValue = '', provider = 'quark',
       path = '', fid = '', strategy = 'reuse', expireDays = 7,
@@ -952,9 +1236,37 @@ export function createStore(file) {
         String(accountId), String(itemId), String(specValue ?? ''), String(provider),
         String(path), String(fid ?? ''), String(strategy), Number(expireDays) || 7,
       )
-      return q.getSource.get(String(itemId), String(specValue ?? ''), String(accountId ?? '')) ?? null
+      return q.getSource.get(String(itemId), String(specValue ?? ''), String(provider), String(accountId ?? '')) ?? null
     },
-    listCardSources: (accountId = '') => q.listSources.all(String(accountId)),
+    listCardSources: (accountId = '') => (bound(accountId) ? q.listSources.all(String(accountId)) : []),
+    /**
+     * 按 (商品, 规格) 查已登记的网盘来源。
+     * generate 型卡券的 source_id 掉了（历史数据/导入没回填）时用它兜底，
+     * 否则路径就在 card_sources 里，发货却一直报 path_required。
+     *
+     * 规格匹配顺序跟 matchCard 一致：先按订单上的真实规格精确找，
+     * 找不到再退回该商品的「无规格通用来源」——大多数商品只登记了一条
+     * spec_value 为空的总路径，直接用规格查会永远查不到。
+     */
+    getCardSourceBySpec: (itemId, specValue = '', accountId = '', provider = 'quark') => {
+      if (!bound(accountId)) return null
+      const spec = String(specValue ?? '')
+      const prov = String(provider || 'quark')
+      if (spec) {
+        const exact = q.getSource.get(String(itemId), spec, prov, String(accountId))
+        if (exact) return exact
+      }
+      return q.getSource.get(String(itemId), '', prov, String(accountId)) ?? null
+    },
+    /**
+     * 这个商品可用的全部网盘来源（夸克、百度各一条时都会返回）。
+     * Agent 需要看到「有哪些网盘、各自路径是什么」才能自己决定发哪个。
+     */
+    listCardSourcesForItem: (itemId, accountId = '', specValue = '') => (
+      bound(accountId)
+        ? q.listSourcesForItem.all(String(itemId), String(accountId), String(specValue ?? ''))
+        : []
+    ),
     getCardSourceById(id) {
       return db.prepare('SELECT * FROM card_sources WHERE id = ?').get(Number(id)) ?? null
     },
@@ -971,6 +1283,15 @@ export function createStore(file) {
      */
     exportBundle({ accountId = '' } = {}) {
       const acc = String(accountId)
+      // 退出登录后不许导出：这里直接查 q.*（绕过 bound 守卫），必须自己拦。
+      // 否则拿着导出按钮就能把卡券里的网盘链接和提取码整包带走。
+      if (!bound(acc)) {
+        return {
+          version: 1, kind: 'xianyu-delivery-config',
+          exportedAt: new Date().toISOString(), account: '',
+          services: [], items: [], cards: [], sources: [], deliveries: [],
+        }
+      }
       const sources = q.listSources.all(acc).map((s) => ({
         item_id: s.item_id, spec_value: s.spec_value, provider: s.provider,
         path: s.path, strategy: s.strategy, expire_days: s.expire_days,
@@ -1017,6 +1338,36 @@ export function createStore(file) {
     },
 
     /**
+     * 把 generate 型卡券接到它该用的那条网盘来源上。
+     * 条件：卡券 mode='generate' 且 source_id 还空着 → 按 (商品, 规格) 找来源，
+     * 规格没对上再退回该商品的「通用」来源。只补齐空值，不覆盖已经填好的 source_id，
+     * 所以重复调用是安全的。
+     */
+    backfillCardSources(accountId = '') {
+      if (!bound(accountId)) return 0
+      const acc = String(accountId)
+      const cards = db.prepare(
+        `SELECT id, item_id, spec_name, spec_value FROM cards
+         WHERE mode = 'generate' AND (source_id IS NULL OR source_id = 0)
+           AND (account_id = ? OR account_id = '')`,
+      ).all(acc)
+      const upd = db.prepare('UPDATE cards SET source_id = ? WHERE id = ?')
+      let fixed = 0
+      for (const c of cards) {
+        const spec = String(c.spec_value ?? '')
+        // 优先夸克（默认发货网盘），没有夸克再退到百度。
+        const hit = (spec ? q.getSource.get(String(c.item_id), spec, 'quark', acc) : null)
+          || q.getSource.get(String(c.item_id), '', 'quark', acc)
+          || (spec ? q.getSource.get(String(c.item_id), spec, 'baidu', acc) : null)
+          || q.getSource.get(String(c.item_id), '', 'baidu', acc)
+          || null
+        if (!hit?.id) continue
+        fixed += Number(upd.run(Number(hit.id), Number(c.id)).changes) || 0
+      }
+      return fixed
+    },
+
+    /**
      * 导入配置。默认 merge（按名字/键去重，不覆盖已有）；replace 会先清掉当前账号的
      * 卡券、网盘路径、服务绑定，再写入。客服按「名字」复用/新建，商品重映射 service_id，
      * 卡券按 source_path 重建 source_id。返回各类写入了多少条。
@@ -1045,11 +1396,12 @@ export function createStore(file) {
           nameToId.set(s.name, Number(info.lastInsertRowid))
           servicesAdded += 1
         }
-        // 2) 网盘路径：按 (item, spec) upsert；已存在只更新、不计新增。
+        // 2) 网盘路径：按 (item, spec, provider) upsert；已存在只更新、不计新增。
         let sourcesAdded = 0
         for (const src of bundle.sources || []) {
           if (!src.item_id) continue
-          const existed = Boolean(q.getSource.get(String(src.item_id), String(src.spec_value ?? ''), acc))
+          const prov = String(src.provider ?? 'quark')
+          const existed = Boolean(q.getSource.get(String(src.item_id), String(src.spec_value ?? ''), prov, acc))
           if (!existed) sourcesAdded += 1
           q.upsertSource.run(
             acc, String(src.item_id), String(src.spec_value ?? ''), String(src.provider ?? 'quark'),

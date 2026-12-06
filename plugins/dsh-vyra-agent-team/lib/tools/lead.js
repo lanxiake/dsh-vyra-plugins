@@ -48,6 +48,7 @@
 import { renderDispatch } from '../delivery.js'
 import { newTaskId } from '../ids.js'
 import { PASS_TOKEN } from '../group.js'
+import { CLAIM_REASON, claimSession, releaseSession } from '../session/claim.js'
 import { appendEvent } from '../state/events.js'
 import { __addTask } from '../state/team.js'
 import { haltTeam, wouldCycle } from '../tasks.js'
@@ -88,6 +89,17 @@ export const LEAD_TOOL_CODE = Object.freeze({
   LEDGER_UNAVAILABLE: 'ledger-unavailable',
   WRITE_FAILED: 'write-failed',
   INTERNAL: 'internal',
+  /**
+   * 改动类操作缺二次确认（用户裁定：停团队 / 删成员 / 改人设都要 `confirm`）。
+   * 调用方该做的是**把要发生的事写成一句话问用户**，得到明确同意后再带 `confirm: true` 重调。
+   */
+  NEEDS_CONFIRM: 'needs-confirm',
+  /** `team_lead` 认领被拒：会话已经在驱动另一支团队（"不能跨团队"）。 */
+  SESSION_BUSY: 'session-busy',
+  /** `team_lead` 认领被拒：Lead 位置被另一条会话占着，需要 `takeover: true`。 */
+  SESSION_TAKEN: 'session-taken',
+  /** 只读窗口（另一个 DSH 窗口持着写权）。 */
+  READ_ONLY: 'read-only',
 })
 
 /**
@@ -330,6 +342,225 @@ async function noteEvent(rt, teamId, event) {
 }
 
 // ---------------------------------------------------------------------------
+// team_lead（认领当前会话）
+// ---------------------------------------------------------------------------
+
+/**
+ * 从 `exec` 里取**这个会话自己的** agent 作用域 ctx（宿主 `Agent.ctx`）。
+ *
+ * ## 为什么这是唯一能"当场"装工具的地方
+ *
+ * 宿主的工具注册是**按 scope** 的：`agent.ctx.tools.register(def)` 注册到那条会话自己的
+ * 作用域，会话释放时自动回收（`dsh-agent/src/runtime-types.ts:202-203`）。普通会话的
+ * 钩子（`system-prompt/assemble`）每轮都能拿到 `context.agent`，但它是**异步**的、
+ * 而且注册进去的定义**下一轮**才进工具表。认领那一刻用户就在等结果，所以这里直接装。
+ *
+ * 拿不到（老宿主 / 形状变了）不是错误：认领仍然成功，只是工具面要等下一轮的钩子兜底，
+ * 结果里如实写 `toolsInstalled: false` + `toolsNote`。
+ *
+ * @param {unknown} exec
+ * @returns {{ tools: object } | null}
+ */
+function agentScopeOf(exec) {
+  const ctx = exec?.agent?.ctx
+  if (ctx === null || typeof ctx !== 'object') return null
+  const tools = ctx.tools
+  if (tools === null || typeof tools !== 'object' || typeof tools.register !== 'function') return null
+  return { tools }
+}
+
+/** `team_lead` 定义。 */
+function teamLeadTool(rt) {
+  return {
+    name: 'team_lead',
+    description:
+      '让**当前这个会话**成为某支团队的 Lead：之后你会看到并使用 team_list / team_delegate / '
+      + 'team_status / team_halt / team_update / team_post / team_ask。'
+      + '一个会话同一时刻只能驱动一支团队；要换团队先带 release: true 释放。'
+      + '用户说"用团队做 X"、"建个团队"时用它。',
+    parameters: {
+      type: 'object',
+      properties: {
+        teamId: { type: 'string', description: '要驱动的团队 id（见团队的 id，形如 t_xxxxxxxx）；省略则挑一支还没有会话的团队' },
+        release: { type: 'boolean', description: '为 true 时改为**释放**当前会话（不再驱动任何团队）' },
+        takeover: { type: 'boolean', description: 'Lead 位置被另一个会话占着时，为 true 才改绑（会让那个会话失去身份）' },
+      },
+      additionalProperties: false,
+    },
+    output: {
+      schema: {
+        type: 'object',
+        properties: {
+          ok: { type: 'boolean' },
+          code: { type: 'string' },
+          message: { type: 'string' },
+          teamId: {},
+          leadId: { type: 'string' },
+          reused: { type: 'boolean' },
+          released: { type: 'boolean' },
+          toolsInstalled: { type: 'boolean' },
+          toolsNote: { type: 'string' },
+        },
+        required: ['ok'],
+      },
+      render: (args, value) => {
+        void args
+        return renderText(value?.message ?? value)
+      },
+    },
+    async execute(args, exec) {
+      const sessionId = sessionIdOf(exec)
+      if (sessionId === null) {
+        return refusal(LEAD_TOOL_CODE.UNKNOWN_SESSION, '这个调用没有会话 id：认领需要知道"是哪条会话"。')
+      }
+
+      // ① 释放。
+      if (args?.release === true) {
+        const released = await releaseSession(rt, { sessionId, now: nowOf(rt) })
+        if (released.ok !== true) return mapClaimRefusal(released)
+        return {
+          ok: true,
+          code: LEAD_TOOL_CODE.OK,
+          released: true,
+          teamId: released.teamId,
+          wasClaimed: released.wasClaimed,
+          message: released.wasClaimed
+            ? `已经释放：这个会话不再驱动任何团队了（原团队 ${released.teamId}）。`
+            : '这个会话本来就没有驱动任何团队，什么都没改。',
+        }
+      }
+
+      // ② 选团队。没给 teamId 时：优先挑"Lead 还没有会话"的那一支 —— 这正是面板建完团队后
+      //    最自然的下一步；全都被占了就新建一支，而不是把用户挡在门外。
+      let teamId = typeof args?.teamId === 'string' && args.teamId.trim() !== '' ? args.teamId.trim() : ''
+      let created = null
+      if (teamId === '') {
+        const picked = await pickClaimableTeam(rt)
+        if (picked.teamId !== null) teamId = picked.teamId
+        else {
+          const made = await createTeamForSession(rt)
+          if (made.ok !== true) return made
+          teamId = made.teamId
+          created = made
+        }
+      }
+
+      // ③ 认领。
+      const claimed = await claimSession(rt, { sessionId, teamId, takeover: args?.takeover === true, now: nowOf(rt) })
+      if (claimed.ok !== true) return mapClaimRefusal(claimed)
+
+      // ④ 当场装工具（拿不到就交给下一轮的钩子兜底，并如实说明）。
+      const scope = agentScopeOf(exec)
+      let toolsInstalled = false
+      let toolsNote = ''
+      if (scope === null) {
+        toolsNote = '认领成功了，但宿主没有交出 agent.ctx（或它的 tools.register 不可用）：'
+          + '工具会在下一轮由 system-prompt 钩子补上。'
+      } else {
+        try {
+          // 延迟导入：`tools/index.js` 本来就 import 本模块（它要 `leadTools`），静态互相引用
+          // 在 ESM 下靠"函数提升"才勉强能跑 —— 换成动态导入，环从结构上就不存在。
+          const { installToolsFor } = await import('./index.js')
+          const report = installToolsFor({ ...scope, ctx: exec?.agent?.ctx?.ctx ?? exec?.agent?.ctx }, 'lead', rt)
+          toolsInstalled = report.installed === true
+          if (!toolsInstalled) toolsNote = `认领成功了，但工具没装上：${(report.warnings ?? []).join('；')}`
+        } catch (error) {
+          toolsNote = `认领成功了，但装工具时出错（下一轮钩子会再试）：${String(error?.message ?? error)}`
+        }
+      }
+
+      const teamName = created?.name ?? claimed.teamId
+      return {
+        ok: true,
+        code: LEAD_TOOL_CODE.OK,
+        teamId: claimed.teamId,
+        leadId: claimed.leadId,
+        reused: claimed.reused === true,
+        created: created !== null,
+        toolsInstalled,
+        ...(toolsNote === '' ? {} : { toolsNote }),
+        message: [
+          claimed.reused === true
+            ? `这个会话已经是团队「${teamName}」的 Lead 了。`
+            : created !== null
+              ? `建好了团队「${created.name}」（${claimed.teamId}），这个会话就是它的 Lead。`
+              : `这个会话现在是团队「${teamName}」的 Lead 了。`,
+          toolsInstalled
+            ? '现在你可以用 team_list 看成员、用 team_delegate 派活。'
+            : '工具会在下一轮出现；如果一直看不到，说明宿主没有把 agent 作用域的工具面交给插件。',
+        ].join(''),
+      }
+    },
+  }
+}
+
+/**
+ * 挑一支"Lead 还没有会话"的团队。全都绑着就回 `teamId: null`（调用方新建）。
+ * @returns {Promise<{ teamId: string | null, name: string | null }>}
+ */
+async function pickClaimableTeam(rt) {
+  const summaries = typeof rt.teams === 'function' ? await rt.teams().catch(() => []) : []
+  for (const summary of Array.isArray(summaries) ? summaries : []) {
+    if (typeof summary?.id !== 'string') continue
+    if (summary.halted === true || summary.phase === 'halted') continue
+    let team
+    try {
+      team = await rt.readTeam(summary.id)
+    } catch {
+      continue
+    }
+    const lead = isRecord(team?.agents) ? team.agents[team.leadId] : undefined
+    const bound = isRecord(lead) && filled(lead.sessionId)
+    if (!bound) return { teamId: summary.id, name: typeof team.name === 'string' ? team.name : summary.id }
+  }
+  return { teamId: null, name: null }
+}
+
+/**
+ * 新建一支团队（Lead 还没有会话）。走 `web-routes.js` 的 `createTeam` —— 与面板**同一份**
+ * 实现，免得"会话里建的团队"和"面板上建的团队"长得不一样。
+ * @returns {Promise<{ ok: true, teamId: string, leadId: string, name: string } | { ok: false, code: string, message: string }>}
+ */
+async function createTeamForSession(rt) {
+  const { createTeamForClaim } = await import('../web-routes.js')
+  if (typeof createTeamForClaim !== 'function') {
+    return refusal(LEAD_TOOL_CODE.INTERNAL, '这个版本没有提供"自动建团队"的入口：请先在面板上建一支团队，再带 teamId 认领。')
+  }
+  const made = await createTeamForClaim(rt, { name: undefined })
+  if (made.ok !== true) {
+    return refusal(LEAD_TOOL_CODE.INTERNAL, `自动建团队失败：${made.message ?? made.code}`)
+  }
+  return made
+}
+
+/**
+ * 认领模块的拒绝 → 工具码。
+ *
+ * 两个模块的分工是"认领管名册、工具管说话"，所以码表要显式对上；`session-busy` /
+ * `session-taken` 在两边**同名**（模型看到的是同一个词），其余按语义映射。
+ * @returns {object}
+ */
+function mapClaimRefusal(result) {
+  const code = result?.code
+  if (code === CLAIM_REASON.SESSION_BUSY) {
+    return refusal(LEAD_TOOL_CODE.SESSION_BUSY, String(result?.message ?? '这个会话已经在驱动另一支团队了。'), { teamId: result?.teamId })
+  }
+  if (code === CLAIM_REASON.SESSION_TAKEN) {
+    return refusal(LEAD_TOOL_CODE.SESSION_TAKEN, String(result?.message ?? 'Lead 位置已被另一个会话占着。'), { holder: result?.holder })
+  }
+  if (code === CLAIM_REASON.READ_ONLY) {
+    return refusal(LEAD_TOOL_CODE.READ_ONLY, String(result?.message ?? '本窗口只读。'))
+  }
+  if (code === CLAIM_REASON.TEAM_NOT_FOUND) {
+    return refusal(LEAD_TOOL_CODE.TEAM_NOT_FOUND, String(result?.message ?? '没有这支团队。'), { teamId: result?.teamId })
+  }
+  if (code === CLAIM_REASON.INVALID) {
+    return refusal(LEAD_TOOL_CODE.INTERNAL, String(result?.message ?? '认领参数不对。'))
+  }
+  return refusal(LEAD_TOOL_CODE.WRITE_FAILED, String(result?.message ?? `认领失败（${code}）。`))
+}
+
+// ---------------------------------------------------------------------------
 // team_list
 // ---------------------------------------------------------------------------
 
@@ -338,7 +569,8 @@ function teamListTool(rt) {
   return {
     name: 'team_list',
     description:
-      '列出团队里的 Agent：名字、角色、活体状态、名下未完成的任务。派活之前用它确认名字（team_delegate 的 to 必须是这里列出的名字或 id）。',
+      '列出**这支团队**里的 Agent：名字、角色、活体状态、名下未完成的任务。派活之前用它确认名字（team_delegate 的 to 必须是这里列出的名字或 id）。'
+      + '注意：宿主自带的 `list_agents` 只列 DSH 子 Agent（通常只有你自己），**团队同事要看这里**。',
     parameters: { type: 'object', properties: {}, additionalProperties: false },
     output: {
       schema: {
@@ -358,8 +590,17 @@ function teamListTool(rt) {
         const head = `团队「${value.team.name}」（${value.team.id}）${value.team.halted ? '［已停止］' : ''}`
         const lines = value.agents.map((row) => {
           const marks = [row.isLead ? 'Lead' : null, row.removed ? '已离队' : null].filter(Boolean).join('，')
-          const open = row.openTasks === 0 ? '没有未完成的任务' : `${row.openTasks} 条未完成（${row.openTaskIds.join(', ')}）`
-          return `- ${row.name}（${row.id}）${marks === '' ? '' : `［${marks}］`}：${row.activity}／${row.status}，${open}`
+          const titles = Array.isArray(row.openSubjects) ? row.openSubjects.filter((item) => typeof item === 'string' && item !== '') : []
+          // ★ 空闲就说空闲，别把 `idle／idle` 这种内部枚举原样丢给模型（用户 2026-12-04：
+          //   Lead 读懂 `working／working` 之后回答"他正在干活"，而那个人手上一件事都没有）。
+          //   两个字段本来是同义重复：`activity` 是活体、`status` 是名册，空闲时都没信息量。
+          const state = row.openTasks === 0 && (row.activity === 'idle' || row.activity === 'unknown') && row.status !== 'working'
+            ? '目前空闲'
+            : `${row.activity}／${row.status}`
+          const open = row.openTasks === 0
+            ? '没有未完成的任务'
+            : `${row.openTasks} 条未完成${titles.length === 0 ? '' : `（${titles.join('；')}）`}`
+          return `- ${row.name}（${row.id}）${marks === '' ? '' : `［${marks}］`}：${state}，${open}`
         })
         return renderText([head, ...lines].join('\n'))
       },
@@ -408,6 +649,12 @@ function teamListTool(rt) {
           removed: record.status === 'removed',
           openTasks: open.length,
           openTaskIds: open.map((task) => task.id),
+          // ★ 名下的真任务标题（用户 2026-12-04：Lead 要答"他在干什么"，只给 id 它只能猜）。
+          //   只给前三条：`team_list` 的结果整段进模型上下文，一个人 20 条任务会把上下文撑坏。
+          openSubjects: open
+            .filter((task) => task.kind !== 'chat')
+            .slice(0, 3)
+            .map((task) => (typeof task.subject === 'string' ? task.subject.slice(0, 60) : '')),
         }
       })
       return {
@@ -537,6 +784,8 @@ function teamDelegateTool(rt) {
       let workId = null
       let gone = null
       let queued = false
+      /** 判忙那一刻的"在跑 / 名额"（P2 / M4：文案要说名额，不是"手上有活"）。 */
+      let busyAtDispatch = { active: 0, limit: 1 }
       try {
         await rt.mutateTeam(teamId, async (fresh) => {
           const inLock = teamRefusal(fresh)
@@ -552,6 +801,13 @@ function teamDelegateTool(rt) {
           // ① 忙 → 只落任务（排队）。
           const open = typeof db.listOpenWorks === 'function' ? await db.listOpenWorks(teamId) : []
           const busy = open.some((work) => work.to === target.id && workHolds(fresh, work))
+          if (busy) {
+            const bot = typeof rt?.botOf === 'function' ? rt.botOf(teamId, target.id) : undefined
+            const limit = Number.isInteger(bot?.maxConcurrentTasks) && bot.maxConcurrentTasks >= 1
+              ? bot.maxConcurrentTasks
+              : 1
+            busyAtDispatch = { active: open.filter((work) => work.to === target.id && workHolds(fresh, work)).length, limit }
+          }
           // ② 不忙才问环（此时"目标名下没有我派的未结束活"，镜像论元不会被自己的边命中）。
           if (!busy && delegationWouldCycle(fresh, fromAgentId, target.id)) {
             gone = refusal(
@@ -618,8 +874,10 @@ function teamDelegateTool(rt) {
           to: target.name,
           delivered: false,
           message:
-            `${target.name} 手上还有一条没结束的活，这条已经排进它的队列（工作 ${taskRef}）。`
-            + '它下一轮结束时会看到；不要等待或轮询。\n'
+            // ★ 文案说**名额**，不是"手上有活"（P2 / M4）：并发放开之后，"忙"的含义
+            //   从"手上有一条"变成了"名额用满"。模型看到 "4/4 条在跑" 才知道该等多久。
+            `${target.name} 手上 ${busyAtDispatch.active}/${busyAtDispatch.limit} 条在跑，这条已排进队列（工作 ${taskRef}）。`
+            + '他空出名额就会看到；不要等待或轮询。\n'
             + '你把所有事情都交出去之后，结束你的轮次——每完成一个子任务都会把你带回来。',
         }
       }
@@ -811,6 +1069,7 @@ function teamStatusTool(rt) {
         tasks: { type: 'boolean', description: '为 true 时额外返回一页任务明细（标题截断）' },
         limit: { type: 'integer', description: `一页几条（默认且最多 ${STATUS_PAGE_LIMIT}）` },
         offset: { type: 'integer', description: '从第几条开始（默认 0）' },
+        agent: { type: 'string', description: '只看这一个人（名字或 agent id）。答"他在干什么"时用它，不用拉整个团队' },
       },
       additionalProperties: false,
     },
@@ -866,11 +1125,32 @@ function teamStatusTool(rt) {
         return refusal(LEAD_TOOL_CODE.TEAM_NOT_FOUND, `读不出团队 ${teamId} 的快照：${String(error?.message ?? error)}。`, { teamId })
       }
 
-      const tasks = Array.isArray(snap.tasks) ? snap.tasks : []
+      /**
+       * ★ `agent` 过滤（P2 / M2）：只看一个人。
+       *
+       * 用户问"架构师手上三条进度如何"时，拉整个团队的任务明细既慢又吵。按人过滤之后
+       * 返回的就是他那几条。**认不出这个名字就拒绝**，不静默返回全团队 —— 那会让模型
+       * 以为"这些就是他名下的"。
+       */
+      const wantedAgent = typeof args?.agent === 'string' ? args.agent.trim() : ''
+      let filterAgentId = null
+      if (wantedAgent !== '') {
+        const target = resolveAgent(await rt.readTeam(teamId).catch(() => null), wantedAgent)
+        if (target === undefined) {
+          const names = (Array.isArray(snap.agents) ? snap.agents : []).map((row) => row.name).join(', ')
+          return refusal(LEAD_TOOL_CODE.UNKNOWN_AGENT, `没有叫「${wantedAgent}」的 Agent。团队里有：${names || '（没有活着的成员）'}。`, { agent: wantedAgent })
+        }
+        filterAgentId = target.id
+      }
+
+      const allTasks = Array.isArray(snap.tasks) ? snap.tasks : []
+      const tasks = filterAgentId === null ? allTasks : allTasks.filter((task) => task.assignee === filterAgentId)
       const counts = { total: tasks.length }
       for (const status of TASK_STATUSES) counts[status] = tasks.filter((task) => task.status === status).length
 
-      const rows = (Array.isArray(snap.agents) ? snap.agents : []).map((agent) => ({
+      const rows = (Array.isArray(snap.agents) ? snap.agents : [])
+        .filter((agent) => filterAgentId === null || agent.id === filterAgentId)
+        .map((agent) => ({
         id: agent.id,
         name: agent.name,
         isLead: agent.isLead === true,
@@ -890,6 +1170,7 @@ function teamStatusTool(rt) {
         haltReason: null,
         summary: { agents: rows.length, tasks: counts, messageCount: snap.messageCount, inbox: snap.inbox },
         agents: rows,
+        ...(filterAgentId === null ? {} : { filteredAgent: filterAgentId }),
       }
 
       // 分页（显式要才给）。标题截断是为了"一格一行、一眼能读"。
@@ -944,10 +1225,15 @@ function teamHaltTool(rt) {
     name: 'team_halt',
     description:
       '停掉团队（单向）。未完成的任务会被标成 cancelled，之后不再接受任何派活。'
+      + '**改动不可逆，所以必须带 confirm: true** —— 在拿到用户明确同意之前不要带它：'
+      + '先把"要停掉哪支团队、会取消多少条任务"说给用户听，得到同意再调。'
       + '只在该做的事都做完、或者用户明确要求停的时候用。',
     parameters: {
       type: 'object',
-      properties: { reason: { type: 'string', description: '为什么停（用户会看到；再停一次时不给则会保留上一次的理由）' } },
+      properties: {
+        reason: { type: 'string', description: '为什么停（用户会看到；再停一次时不给则会保留上一次的理由）' },
+        confirm: { type: 'boolean', description: '必须显式为 true：这是不可逆操作，模型要先把影响说给用户听' },
+      },
       additionalProperties: false,
     },
     output: {
@@ -970,6 +1256,17 @@ function teamHaltTool(rt) {
     },
     async execute(args, exec) {
       const reason = typeof args?.reason === 'string' ? args.reason.trim() : ''
+      // ★ 二次确认（用户裁定）：停团队是不可逆的，缺了 `confirm: true` 就在**读名册之前**拒绝。
+      //   判据用 `=== true`（严格布尔）：`"true"` 这种字符串不算确认 —— 模型偶尔会把布尔写成
+      //   字符串，那正好是"还没真的想清楚"的形状。
+      if (args?.confirm !== true) {
+        return refusal(
+          LEAD_TOOL_CODE.NEEDS_CONFIRM,
+          '停团队是不可逆的（未完成的任务会被标成 cancelled，且没有 resume）：'
+            + '先把"要停掉哪支团队、会取消多少条任务"告诉用户，得到明确同意后再带 confirm: true 重新调用。',
+          { needsConfirm: 'halt' },
+        )
+      }
       const located = await locateCaller(rt, exec)
       if (located.refusal !== null) return located.refusal
       const denied = requireLead(located.where)
@@ -1030,7 +1327,11 @@ function teamHaltTool(rt) {
 // ---------------------------------------------------------------------------
 
 /**
- * Lead 的 4 个工具定义（完整定义：`parameters` + `output.schema` + `output.render` + `execute`）。
+ * Lead 的全部工具定义（完整定义：`parameters` + `output.schema` + `output.render` + `execute`）。
+ *
+ * 现在是 **5 个**：`team_lead` 在前（它是进入团队的唯一门），后面是原来的 4 个。
+ * `team_lead` 单独放第一位的第二个理由：模型的工具选择是从上往下读描述，第一个看到的
+ * 应该是"怎么进来"，而不是"进来之后能做什么"。
  *
  * 定义是**每次调用现造的**：它们闭包住 `rt`，而 `rt` 是每个装配一份的。注册由
  * `lib/tools/index.js` 的 `installToolsFor` 负责（Task 21）。
@@ -1040,7 +1341,7 @@ function teamHaltTool(rt) {
  */
 export function leadTools(rt) {
   if (rt === null || typeof rt !== 'object') throw new TypeError('leadTools 需要 rt 对象')
-  return [teamListTool(rt), teamDelegateTool(rt), teamStatusTool(rt), teamHaltTool(rt)]
+  return [teamLeadTool(rt), teamListTool(rt), teamDelegateTool(rt), teamStatusTool(rt), teamHaltTool(rt)]
 }
 
 /**

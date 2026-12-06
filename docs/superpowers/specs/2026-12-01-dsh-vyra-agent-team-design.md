@@ -184,6 +184,7 @@ $DSH_HOME/agent-team/
     "k_1": {
       "id": "k_1",
       "parentTaskId": null,
+      "dispatchedBy": "a_1",
       "subject": "把 auth 模块拆出来",
       "description": "……",
       "status": "pending" | "claimed" | "in_progress" | "completed" | "failed" | "cancelled",
@@ -465,6 +466,8 @@ waiting  → running | done | failed | stopped
 **MVP 做单层，但数据模型按可嵌套设计**：
 
 - `task.parentTaskId` 字段 MVP 就留（值为 `null`）。
+- **P0 的循环检测需要第二条边 `task.dispatchedBy`**（派活人的 agent id，P0 起就有值）。只留 `parentTaskId` 是不够的：P0 它是恒 `null` 的，光靠它连"Lead→Alice→Lead"都检不出来——而 AgentTeams 的 `wouldCycle` 恰好能检，正是因为它同时走 `parentTaskId` 和请求的发送方。两条边各自必要，`wouldCycle` 两条都走。
+
 - `call` 表天生支持多级（`parent_work_id` 链）。
 - **循环检测从 P0 就做**：派活前沿 `parent_work_id` 向上走，若目标 agent 已在链上 → 拒绝并告知模型。`[S]` ds-bot 报告 §4："循环检测有两层（`upstreamOf`、`detectWaitCycle`）。**缺一个就会出现 A→B→A 的活锁**。"
 

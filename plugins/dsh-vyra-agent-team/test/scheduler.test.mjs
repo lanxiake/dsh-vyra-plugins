@@ -51,7 +51,7 @@ import {
   readTeam,
   writeTeam,
 } from '../lib/state/team.js'
-import { ownedOpenTask, pickTask, wouldCycle } from '../lib/tasks.js'
+import { openTasksOf, ownedOpenTask, pickTask, wouldCycle } from '../lib/tasks.js'
 
 /** 单条用例的超时（毫秒）：够慢的机器也跑得完，但挂起立刻可见。 */
 const TIMEOUT_MS = 5000
@@ -197,6 +197,10 @@ function fakeAgents() {
       if (record === undefined) throw new Error(`fakeAgents: ${sessionId} 不在活体注册表里`)
       record.status = status
     },
+    /** 直接登记一条会话（任意 id，用于"任务会话"这类非固定夹具）。 */
+    register(sessionId, status = 'idle') {
+      live.set(sessionId, { id: sessionId, status })
+    },
     drop(sessionId) {
       live.delete(sessionId)
     },
@@ -276,7 +280,7 @@ function recorder(script) {
 // rt（Task 18 装配契约的子集 + 两个测试接缝）
 // ---------------------------------------------------------------------------
 
-function makeRt({ root, db, agents: agentsOption, deliver: deliverScript, materialize: materializeScript } = {}) {
+function makeRt({ root, db, agents: agentsOption, deliver: deliverScript, materialize: materializeScript, limit = null } = {}) {
   const agents = agentsOption === undefined ? fakeAgents() : agentsOption
   const delivered = recorder()
   const materialized = recorder()
@@ -318,6 +322,11 @@ function makeRt({ root, db, agents: agentsOption, deliver: deliverScript, materi
       degraded: [],
       warnings: [],
     }
+  }
+
+  // ★ 并发名额（P2 / M1）：给了才挂 `botOf`；不给 → 调度器回落成 1（老装配语义）。
+  if (limit !== null) {
+    rt.botOf = () => ({ id: 'b_00000001', maxConcurrentTasks: limit })
   }
 
   rt.__deliver = async (_rt, request) => {
@@ -512,7 +521,11 @@ describe('Review Focus #3：两个 idle 边并发到达同一个 Agent —— �
     }
   })
 
-  test('第二单是被 `ownedOpenTask` 挡住的（不是 `pickTask` 又挑了另一条）', { timeout: TIMEOUT_MS }, async () => {
+  test('第二单被**并发名额**挡住（不是 `pickTask` 又挑了另一条）', { timeout: TIMEOUT_MS }, async () => {
+    // ★ P2 / M1 之后闸门换成了"名额"：这个夹具没有 `rt.botOf`，所以名额回落成 1
+    //   （老装配与改造前逐字一致）。它测的仍然是"第 2 条派不出去"，但**原因码**从
+    //   原来的 `owned-open-task` 变成了 `concurrency-limit` —— 这个区别很重要：
+    //   前者意味着"这个人手上有活"，后者意味着"名额用完了，加名额就能跑"。
     const { root } = await makeTeam()
     const db = await openLedger(root)
     try {
@@ -525,9 +538,12 @@ describe('Review Focus #3：两个 idle 边并发到达同一个 Agent —— �
 
       assert.equal(second.ok, false)
       assert.equal(second.reason, DISPATCH_REASON.BUSY, '有未结束的活 → busy（与 idle 分开：排查方向不同）')
+      assert.equal(second.blockedBy, 'concurrency-limit', '★ 挡它的是名额，不是"手上有活"')
+      assert.equal(second.active, 1)
+      assert.equal(second.limit, 1, '没有 rt.botOf → 名额回落 1')
       const disk = await onDisk(root)
       assert.equal(pickTask(disk, ALICE)?.id, 'k_00000002', '对照：选择器本身还能挑出第二条（它只回答"挑哪条"）')
-      assert.equal(ownedOpenTask(disk, ALICE)?.id, 'k_00000001', '闸门回答"他手上还有活"')
+      assert.equal(openTasksOf(disk, ALICE).length, 1, '闸门回答"他手上有几条"')
     } finally {
       db.close()
     }
@@ -898,8 +914,9 @@ describe('停驻记号：`(agentId, attemptId)` 二元组是 sticky 的（§7.4 
       assert.equal(delivered.count, 1, '★ 同一代再闲置：不再恢复（记号是 sticky 的）')
       assert.equal((await taskOnDisk(root, 'k_00000001')).attemptId, restored, '代数没被再换一次')
       assert.ok(
-        scheduler.__stats().parked.includes(parkedKey(TEAM, ALICE, restored)),
-        '记号表里记着这一代（`(团队, 成员, 令牌)` 三元组里的令牌就是它）',
+        // ★ M3：key 是四元组 `(团队, Bot, 任务, 令牌)`
+        scheduler.__stats().parked.includes(parkedKey(TEAM, ALICE, 'k_00000001', restored)),
+        '记号表里记着这一代（`(团队, Bot, 任务, 令牌)` 四元组里的令牌就是它）',
       )
     } finally {
       db.close()
@@ -1759,7 +1776,8 @@ describe('`stopping` 的裁定（P0：本模块只读不写）+ 停驻记号可�
 
         const stats = scheduler.__stats()
         const [key] = stats.parked
-        assert.match(key, new RegExp(`^${TEAM}\u0000${ALICE}\u0000att_[0-9a-f]{8}$`), '停驻记号以 (团队, 成员, 令牌) 交出')
+        // ★ M3：停驻记号是四元组 `(团队, Bot, 任务, 令牌)` —— 并发下必须按任务分离
+        assert.match(key, new RegExp(`^${TEAM}\u0000${ALICE}\u0000k_00000001\u0000att_[0-9a-f]{8}$`), '停驻记号以 (团队, Bot, 任务, 令牌) 交出')
         assert.equal(stats.disposed, false)
         assert.equal(stats.failures, 0, '这条路径上没有泵级失败')
         assert.equal(typeof stats.pending, 'number')
@@ -1913,3 +1931,246 @@ describe('★ 派活消息自带本代的 taskId 与 attemptId：成员拿它就
   })
 })
 
+
+// ===========================================================================
+// P2 / M1：一个 Bot 并行多条任务
+// ===========================================================================
+
+describe('★ P2/M1 并发：名额按 Bot 算，不是"手上有活就 busy"', () => {
+  test('★ 上限 4：连派 3 次全部 delivered，三条任务同时 in_progress', { timeout: TIMEOUT_MS }, async () => {
+    const { root } = await makeTeam()
+    const db = await openLedger(root)
+    try {
+      await addTask(root, db, { id: 'k_00000001', subject: '甲' })
+      await addTask(root, db, { id: 'k_00000002', subject: '乙' })
+      await addTask(root, db, { id: 'k_00000003', subject: '丙' })
+      const { rt, delivered } = makeRt({ root, db, limit: 4 })
+
+      const outcomes = []
+      for (let i = 0; i < 3; i += 1) outcomes.push(await dispatch(rt, ALICE))
+
+      assert.deepEqual(outcomes.map((item) => item.ok), [true, true, true], JSON.stringify(outcomes))
+      assert.equal(delivered.count, 3, '★ 三次投递都发生了（不是只派第一单）')
+      const disk = await onDisk(root)
+      const running = Object.values(disk.tasks).filter((task) => task.status === 'in_progress')
+      assert.equal(running.length, 3, '★ 三条任务同时 in_progress')
+      assert.equal(openTasksOf(disk, ALICE).length, 3, '闸门读数也是 3')
+    } finally {
+      db.close()
+    }
+  })
+
+  test('★ 上限 4、已有 4 条 → 第 5 条 busy/concurrency-limit，且**不建会话**', { timeout: TIMEOUT_MS }, async () => {
+    const { root } = await makeTeam()
+    const db = await openLedger(root)
+    try {
+      for (let i = 1; i <= 5; i += 1) {
+        await addTask(root, db, { id: `k_0000000${i}`, subject: `活 ${i}` })
+      }
+      const { rt, materialized, delivered } = makeRt({ root, db, limit: 4 })
+      for (let i = 0; i < 4; i += 1) assert.equal((await dispatch(rt, ALICE)).ok, true)
+
+      const third = await dispatch(rt, ALICE)
+      assert.equal(third.ok, false)
+      assert.equal(third.reason, DISPATCH_REASON.BUSY)
+      assert.equal(third.blockedBy, 'concurrency-limit')
+      assert.equal(third.active, 4)
+      assert.equal(third.limit, 4)
+      assert.equal(delivered.count, 4, '第 5 条没有被投递')
+      assert.equal(materialized.count, 4, '★ 第 5 条连会话都没建（名额满时不该浪费一次物化）')
+      const disk = await onDisk(root)
+      assert.equal(disk.tasks.k_00000005.status, 'pending', '第 5 条留在 pending 排队')
+    } finally {
+      db.close()
+    }
+  })
+
+  test('★ 一条完成之后，排队的那条被派出去（名额释放即可再派）', { timeout: TIMEOUT_MS }, async () => {
+    const { root } = await makeTeam()
+    const db = await openLedger(root)
+    try {
+      await addTask(root, db, { id: 'k_00000001', subject: '甲' })
+      await addTask(root, db, { id: 'k_00000002', subject: '乙' })
+      const { rt } = makeRt({ root, db, limit: 1 })
+      assert.equal((await dispatch(rt, ALICE)).ok, true)
+      assert.equal((await dispatch(rt, ALICE)).blockedBy, 'concurrency-limit')
+
+      // 结算第一条：**任务与 work 都要收**（真实路径 `team_update` 的
+      // `settleAndReply` 两件事一起做）。只改任务状态会让 work 继续 `running`，
+      // 于是 `agentRunning` 仍然是 1 —— 名额没有真的空出来。
+      const firstWork = (await taskOnDisk(root, 'k_00000001')).outgoing.workId
+      await mutateTeam(root, TEAM, (team) => {
+        team.tasks.k_00000001.status = 'completed'
+      })
+      await db.settleWork(firstWork, { status: 'done', summary: '做完' })
+      const second = await dispatch(rt, ALICE)
+      assert.equal(second.ok, true, '★ 名额空出来就能派')
+      assert.equal((await onDisk(root)).tasks.k_00000002.status, 'in_progress')
+    } finally {
+      db.close()
+    }
+  })
+
+  test('★ 账号上限制 1（Bot 配置）→ 第 2 条 busy，与改造前一致', { timeout: TIMEOUT_MS }, async () => {
+    const { root } = await makeTeam()
+    const db = await openLedger(root)
+    try {
+      await addTask(root, db, { id: 'k_00000001', subject: '甲' })
+      await addTask(root, db, { id: 'k_00000002', subject: '乙' })
+      const { rt, delivered } = makeRt({ root, db, limit: 1 })
+      assert.equal((await dispatch(rt, ALICE)).ok, true)
+      const second = await dispatch(rt, ALICE)
+      assert.equal(second.blockedBy, 'concurrency-limit')
+      assert.equal(second.limit, 1)
+      assert.equal(delivered.count, 1)
+    } finally {
+      db.close()
+    }
+  })
+
+  test('★ 账本也放行：不同目标的 work 都能被领（limitOf 生效）', { timeout: TIMEOUT_MS }, async () => {
+    // 这一条钉的是 M1 里**最容易漏**的一半：只改调度器不改账本，第 2 条会在
+    // `claimReady` 被 "agentRunning > 0" 挡掉，`claimWork` 返回 null → 回滚成 pending。
+    const { root } = await makeTeam()
+    const db = await openLedger(root)
+    try {
+      await addTask(root, db, { id: 'k_00000001', subject: '甲' })
+      await addTask(root, db, { id: 'k_00000002', subject: '乙' })
+      const { rt } = makeRt({ root, db, limit: 2 })
+      assert.equal((await dispatch(rt, ALICE)).ok, true)
+      const second = await dispatch(rt, ALICE)
+      assert.equal(second.ok, true, '★ 账本必须放行同一个成员的第二条 work')
+      assert.equal(second.reason, DISPATCH_REASON.DELIVERED)
+    } finally {
+      db.close()
+    }
+  })
+})
+
+// ===========================================================================
+// P2 / M1b：前台会话在跑时，独立任务会话仍然能派
+// ===========================================================================
+
+describe('★ P2/M1b：闲聊时也能派任务（不同会话不互相阻塞）', () => {
+  test('★ 前台会话 running + 能开独立任务会话 → 任务照样派出去', { timeout: TIMEOUT_MS }, async () => {
+    const { root } = await makeTeam()
+    await materializedAgents(root)
+    const db = await openLedger(root)
+    try {
+      await addTask(root, db, { id: 'k_00000001', subject: '做事' })
+      const agents = fakeAgents()
+      // 前台会话正在跑（用户在跟它闲聊）。
+      agents.setStatus(SESSION[ALICE], 'running')
+      const { rt, delivered } = makeRt({ root, db, agents, limit: 4 })
+      rt.spawnTaskSession = async () => ({ ok: true, sessionId: 'agent-team-task-k_00000001-x' })
+
+      const outcome = await dispatch(rt, ALICE)
+      assert.equal(outcome.ok, true, `★ 前台在忙不该挡住独立会话的任务：${JSON.stringify(outcome)}`)
+      assert.equal(delivered.count, 1)
+    } finally {
+      db.close()
+    }
+  })
+
+  test('★ 前台会话 running + **老装配**（不能开独立会话）→ 仍然 blocked（与改造前一致）', { timeout: TIMEOUT_MS }, async () => {
+    const { root } = await makeTeam()
+    // ★ 必须先物化：`makeTeam` 不写 `sessionId`，而 `mayWake` 要看**前台会话**的活体。
+    //   没有会话时它的答案是 `absent`（可派），那测不到 `working` 这一档。
+    await materializedAgents(root)
+    const db = await openLedger(root)
+    try {
+      await addTask(root, db, { id: 'k_00000001', subject: '做事' })
+      const agents = fakeAgents()
+      agents.setStatus(SESSION[ALICE], 'running')
+      const { rt, delivered } = makeRt({ root, db, agents, limit: 4 })
+
+      const outcome = await dispatch(rt, ALICE)
+      assert.equal(outcome.ok, false)
+      assert.equal(outcome.reason, DISPATCH_REASON.BLOCKED)
+      assert.equal(outcome.wakeReason, 'working')
+      assert.equal(delivered.count, 0)
+    } finally {
+      db.close()
+    }
+  })
+
+  test('★ 其余七档不放宽：查询失败 → 仍然 blocked（不能因为没证据就派单）', { timeout: TIMEOUT_MS }, async () => {
+    const { root } = await makeTeam()
+    await materializedAgents(root)
+    const db = await openLedger(root)
+    try {
+      await addTask(root, db, { id: 'k_00000001', subject: '做事' })
+      const agents = {
+        get() { throw new Error('registry down') },
+      }
+      const { rt, delivered } = makeRt({ root, db, agents, limit: 4 })
+      rt.spawnTaskSession = async () => ({ ok: true, sessionId: 's_task' })
+
+      const outcome = await dispatch(rt, ALICE)
+      assert.equal(outcome.ok, false)
+      assert.equal(outcome.reason, DISPATCH_REASON.BLOCKED)
+      assert.equal(outcome.wakeReason, 'query-failed', '★ 只有 working 这一档放宽')
+      assert.equal(delivered.count, 0)
+    } finally {
+      db.close()
+    }
+  })
+})
+
+// ===========================================================================
+// P2 / M1b（修正）：前台在忙时，**主对话**必须被挡住（否则两条消息挤一条会话）
+// ===========================================================================
+
+describe('★ M1b 的边界：前台在跑时 chat 单子不能放进来', () => {
+  test('★ 前台 running + 挑到一条 kind=chat 的任务 → blocked / working', { timeout: TIMEOUT_MS }, async () => {
+    const { root } = await makeTeam()
+    await materializedAgents(root)
+    const db = await openLedger(root)
+    try {
+      const id = await addTask(root, db, { id: 'k_00000001', subject: '陪我聊' })
+      // 标成主对话（群里用户直接说的那句）。
+      await patchTask(root, id, { kind: 'chat' })
+      const agents = fakeAgents()
+      agents.setStatus(SESSION[ALICE], 'running')
+      const { rt, delivered } = makeRt({ root, db, agents, limit: 4 })
+      rt.spawnTaskSession = async () => ({ ok: true, sessionId: 's_task' })
+
+      const outcome = await dispatch(rt, ALICE)
+      assert.equal(outcome.ok, false, JSON.stringify(outcome))
+      assert.equal(outcome.reason, DISPATCH_REASON.BLOCKED)
+      assert.equal(outcome.wakeReason, 'working', '★ 主对话复用前台会话，不能塞第二轮')
+      assert.equal(delivered.count, 0)
+      assert.equal((await taskOnDisk(root, id)).status, 'pending', '任务原样留在 pending')
+    } finally {
+      db.close()
+    }
+  })
+
+  test('★ 前台 running + 冷恢复（已有独立会话）→ 放行（它用的是那条任务会话）', { timeout: TIMEOUT_MS }, async () => {
+    const { root } = await makeTeam()
+    await materializedAgents(root)
+    const db = await openLedger(root)
+    try {
+      const id = await addTask(root, db, { id: 'k_00000001', subject: '恢复我' })
+      // 一条 claimed 的孤儿 + 它自己的会话（本进程没见过那一代）。
+      await patchTask(root, id, {
+        status: 'claimed',
+        assignee: ALICE,
+        attempt: 1,
+        attemptId: 'att_000000aa',
+        sessionId: 'agent-team-task-k_00000001-existing',
+      })
+      const agents = fakeAgents()
+      agents.setStatus(SESSION[ALICE], 'running')
+      // 那条任务会话在活体表里（复用得到）。
+      agents.register('agent-team-task-k_00000001-existing', 'idle')
+      const { rt } = makeRt({ root, db, agents, limit: 4 })
+      rt.spawnTaskSession = async () => ({ ok: true, sessionId: 's_task' })
+
+      const outcome = await dispatch(rt, ALICE)
+      assert.equal(outcome.ok, true, `★ 冷恢复用的是任务自己的会话：${JSON.stringify(outcome)}`)
+    } finally {
+      db.close()
+    }
+  })
+})

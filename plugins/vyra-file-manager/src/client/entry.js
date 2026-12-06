@@ -12,6 +12,7 @@ import extraCss from './extra.css'
 import pluginCss from './styles.css'
 import { LibraryBody, MediaTab } from './library.js'
 import { ComposerBridge } from './composer.js'
+import { installChangedFilePreview } from './chat-preview.js'
 import { installDefaultTab } from './default-tab.js'
 import { AUDIO_ID, AUDIO_EXT, LIBRARY_ID, LIBRARY_KIND, VIDEO_EXT, VIDEO_ID, parseFileAddress, readPrefs } from './helpers.js'
 
@@ -105,6 +106,13 @@ const plugin = {
     ctx.effect(() => ctx.slots.inject('conversation.input.left', () => ctx.slots.register({
       name: 'conversation.input.left', id: 'dsh-vyra-file-manager.composer-bridge',
     }, ComposerBridge)), 'dsh-vyra-file-manager: composer bridge')
+
+    // A changed image/video/sound has no text comparison to show, so a click on
+    // it opens this panel's preview instead of the turn's review tab.
+    ctx.effect(() => installChangedFilePreview({
+      sidebar: ctx.sidebarRight,
+      libraryKind: LIBRARY_KIND,
+    }), 'dsh-vyra-file-manager: changed-file preview routing')
 
     // A Session's right Sidebar starts on the guide page; swap it for this panel
     // unless `vyra-agent-cli-manager` already owns that slot.

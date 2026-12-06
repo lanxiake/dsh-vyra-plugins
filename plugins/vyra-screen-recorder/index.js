@@ -35,7 +35,7 @@
  */
 import { spawn } from 'node:child_process'
 import { createReadStream } from 'node:fs'
-import { mkdtemp, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, readdir, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
@@ -105,13 +105,26 @@ const DEFAULT_SETTINGS = {
   videoDir: '',
   shotDir: '',
   format: 'mp4',
-  fps: 8,
+  // 采集帧率的「请求值」。GDI 抓 1080p 实测约 9.6 fps、原生分辨率约 18 fps，
+  // 所以 30 是上限而不是承诺：跑不到时frames.ps1 会按能力掉帧，导出端再用
+  // outputFps 把镜头运动补到 30——画面里的镜头是顺的，底层内容跟着采集率走。
+  fps: 24,
+  outputFps: 30,
   quality: 65,
   maxEdge: 1920,
   maxSeconds: 600,
   includeSystemAudio: true,
   includeMic: true,
+  includeCursor: true,
   hideDshOnShot: false,
+  effects: {
+    cursor: 'on',
+    cursorScale: 1,
+    clickRipple: 'single',
+    clickSound: true,
+    autoZoom: 'click',
+    zoomStrength: 1,
+  },
   shortcuts: {
     screenshot: 'Ctrl+Alt+S',
     record: 'Ctrl+Alt+R',
@@ -189,18 +202,30 @@ function normalizeSettings(raw) {
   const dir = absoluteDir(value.dir)
   const shortcuts = value.shortcuts && typeof value.shortcuts === 'object' ? value.shortcuts : {}
   const ocr = value.ocr && typeof value.ocr === 'object' ? value.ocr : {}
+  const effects = value.effects && typeof value.effects === 'object' ? value.effects : {}
+  const oneOf = (input, allowed, fallback) => (allowed.includes(input) ? input : fallback)
   return {
     dir,
     videoDir: absoluteDir(value.videoDir),
     shotDir: absoluteDir(value.shotDir),
     format: value.format === 'webm' ? 'webm' : 'mp4',
     fps: clamp(value.fps, 4, MAX_FPS, DEFAULT_SETTINGS.fps),
+    outputFps: clamp(value.outputFps, 4, MAX_FPS, DEFAULT_SETTINGS.outputFps),
     quality: clamp(value.quality, 40, 90, DEFAULT_SETTINGS.quality),
     maxEdge: clamp(value.maxEdge, 320, 2560, DEFAULT_SETTINGS.maxEdge),
     maxSeconds: clamp(value.maxSeconds, 10, MAX_SECONDS, DEFAULT_SETTINGS.maxSeconds),
     includeSystemAudio: value.includeSystemAudio !== false,
     includeMic: value.includeMic !== false,
+    includeCursor: value.includeCursor !== false,
     hideDshOnShot: value.hideDshOnShot === true,
+    effects: {
+      cursor: oneOf(effects.cursor, ['on', 'off'], DEFAULT_SETTINGS.effects.cursor),
+      cursorScale: clamp(effects.cursorScale, 0.5, 2, DEFAULT_SETTINGS.effects.cursorScale),
+      clickRipple: oneOf(effects.clickRipple, ['none', 'single', 'double', 'solid'], DEFAULT_SETTINGS.effects.clickRipple),
+      clickSound: effects.clickSound !== false,
+      autoZoom: oneOf(effects.autoZoom, ['off', 'click'], DEFAULT_SETTINGS.effects.autoZoom),
+      zoomStrength: clamp(effects.zoomStrength, 0.5, 1.5, DEFAULT_SETTINGS.effects.zoomStrength),
+    },
     shortcuts: {
       screenshot: normalizeShortcut(shortcuts.screenshot, DEFAULT_SETTINGS.shortcuts.screenshot),
       record: normalizeShortcut(shortcuts.record, DEFAULT_SETTINGS.shortcuts.record),
@@ -314,6 +339,8 @@ function runPowerShell(script, args) {
  * @returns the executable path, or undefined when this install has none.
  */
 function wgcRecorderPath() {
+  // 调试/排障开关：设了 VSR_NO_WGC 就强制走 GDI，方便对比两种采集路径。
+  if (process.env.VSR_NO_WGC === '1') return undefined
   const candidates = [
     path.join(ROOT, 'native', 'wgcrec', 'bin', 'Release', 'net8.0-windows10.0.19041.0', 'wgcrec.exe'),
     path.join(ROOT, 'native', 'wgcrec', 'bin', 'Release', 'net8.0-windows10.0.19041.0', 'publish', 'wgcrec.exe'),
@@ -325,27 +352,55 @@ function wgcRecorderPath() {
 }
 
 /**
+ * wgcrec 的命令行。抽成纯函数是为了让测试能断言"哪种源走哪种参数"，
+ * 而不必真的起一个进程。
+ *
+ * @returns {string[]|null} null 表示这个源不归 wgcrec 管。
+ */
+function wgcArgsFor(source, dir, fps, quality, maxEdge, maxSeconds) {
+  const stopFile = path.join(dir, 'frames.stop')
+  if (source.type === 'window') {
+    return [String(source.hwnd), dir, String(fps), String(quality), String(maxEdge), String(maxSeconds), stopFile]
+  }
+  if (source.type === 'region') {
+    return ['region', String(source.x), String(source.y), String(source.w), String(source.h),
+      dir, String(fps), String(quality), String(maxEdge), String(maxSeconds), stopFile]
+  }
+  return ['desktop', dir, String(fps), String(quality), String(maxEdge), String(maxSeconds), stopFile]
+}
+
+/**
  * Start frame capture for one session.
  *
- * A window source goes through `wgcrec` when it is available, because that is
- * the only path that records the window rather than the screen rectangle it
- * occupies. Everything else — a region, a monitor, a desktop capture — keeps the
- * GDI path, which is what those sources mean.
+ * `wgcrec` is preferred for every source when it is available:
  *
- * @returns `{ child, how }` — the process and which path was taken.
+ * - a window source is only correct through WGC (it records the window's own
+ *   surface, not the screen rectangle it happens to occupy);
+ * - desktop / region sources go through WGC too, because GDI's `CopyFromScreen`
+ *   blits the desktop at ~25 fps at 1440p and that caps the whole pipeline;
+ *   WGC hands over the composited surface on the GPU and measured ~31 fps.
+ *
+ * The GDI path stays as the fallback: older Windows, no .NET runtime, a region
+ * that spans two monitors (WGC captures one monitor at a time, wgcrec exits 4).
+ *
+ * @returns `{ child, how, mode }` — the process and which path was taken.
  */
 function startFrames(session, { dir, source, fps, quality, maxEdge, maxSeconds }) {
-  const stopFile = path.join(dir, 'frames.stop')
-  const wgc = source.type === 'window' ? wgcRecorderPath() : undefined
+  const wgc = wgcRecorderPath()
   if (wgc !== undefined) {
     return {
-      child: spawn(wgc, [
-        String(source.hwnd), dir, String(fps), String(quality),
-        String(maxEdge), String(maxSeconds), stopFile,
-      ], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }),
+      child: spawn(wgc, wgcArgsFor(source, dir, fps, quality, maxEdge, maxSeconds), {
+        windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
+      }),
       how: 'wgc',
     }
   }
+  return { child: startGdiFrames(session, { dir, source, fps, quality, maxEdge, maxSeconds }), how: 'gdi' }
+}
+
+/** The GDI fallback: one PowerShell process, same output contract. */
+function startGdiFrames(session, { dir, source, fps, quality, maxEdge, maxSeconds }) {
+  const stopFile = path.join(dir, 'frames.stop')
   const args = [
     '-OutDir', dir,
     '-Fps', String(fps),
@@ -356,7 +411,7 @@ function startFrames(session, { dir, source, fps, quality, maxEdge, maxSeconds }
   ]
   if (source.type === 'window') args.push('-Hwnd', String(source.hwnd))
   else if (source.type === 'region') args.push('-Region', [source.x, source.y, source.w, source.h].join(','))
-  return { child: runPowerShell('frames.ps1', args), how: 'gdi' }
+  return runPowerShell('frames.ps1', args)
 }
 
 /** 收集子进程 stdout 的整行文本。 */
@@ -542,6 +597,17 @@ function waitExit(child, timeoutMs) {
   })
 }
 
+/** 回退前清掉一次失败采集留下的文件，免得 readMeta/readFrames 读到半成品。 */
+async function clearCaptureArtifacts(dir) {
+  let files = []
+  try { files = await readdir(dir) } catch { return }
+  for (const file of files) {
+    if (file.endsWith('.jpg') || file === 'frames.jsonl' || file === 'meta.json' || file === 'done.json' || file === 'error.log') {
+      await rm(path.join(dir, file), { force: true }).catch(() => {})
+    }
+  }
+}
+
 async function readMeta(dir) {
   const file = path.join(dir, 'meta.json')
   for (let attempt = 0; attempt < 20; attempt++) {
@@ -570,6 +636,45 @@ async function countFrames(dir) {
     const files = await readdir(dir)
     return files.filter(file => file.endsWith('.jpg')).length
   } catch { return 0 }
+}
+
+/**
+ * 读光标遥测。
+ *
+ * 文件首行是 header（t0Wall / rect / hz），其余是样本。写盘是流式的，
+ * 强杀进程时最后一行可能是半行 —— 和 readFrames 一样，解析失败就丢掉那一行，
+ * 不让一条坏记录毁掉整段遥测。
+ *
+ * @returns {{available:boolean, t0Wall?:number, rect?:number[], samples?:Array}}
+ */
+async function readMouse(dir) {
+  let text = ''
+  try { text = await readFile(path.join(dir, 'mouse.jsonl'), 'utf8') } catch { return { available: false } }
+  let header = null
+  const samples = []
+  for (const line of text.split('\n')) {
+    const trimmed = line.trim()
+    if (!trimmed) continue
+    let row
+    try { row = JSON.parse(trimmed) } catch { continue }
+    if (header === null) {
+      if (row && Number.isFinite(row.t0Wall)) header = row
+      continue
+    }
+    if (!Number.isFinite(row.t) || !Number.isFinite(row.cx) || !Number.isFinite(row.cy)) continue
+    const sample = { t: Math.round(row.t), cx: row.cx, cy: row.cy, k: row.k === 'down' || row.k === 'up' ? row.k : 'move' }
+    if (typeof row.b === 'string') sample.b = row.b
+    if (row.dbl === true) sample.dbl = true
+    samples.push(sample)
+  }
+  if (header === null) return { available: false }
+  return {
+    available: samples.length > 0,
+    t0Wall: header.t0Wall,
+    rect: Array.isArray(header.rect) ? header.rect : null,
+    hz: Number.isFinite(header.hz) ? header.hz : 60,
+    samples,
+  }
 }
 
 // ------------------------------------------------------------------- OCR
@@ -872,10 +977,23 @@ function agentDir() {
   return path.join(dshHome(), 'dsh-vyra-screen-recorder', 'agent')
 }
 
+/** 原子写的临时文件序号：同进程并发写时用来区分临时文件名。 */
+let writeJsonCounter = 0
+
 async function writeJsonAtomic(file, value) {
-  const temporary = file + '.tmp-' + process.pid
-  await writeFile(temporary, JSON.stringify(value))
-  await rename(temporary, file)
+  // 临时名必须每次唯一：只带 pid 时，同一进程里两次并发写会撞同一个临时
+  // 文件，先完成的那个把文件 rename 走，后一个就 ENOENT——这正是 CLI 偶尔
+  // 报 "rename ... .tmp-<pid> ENOENT" 的原因。加一个单调计数即可。
+  writeJsonCounter = (writeJsonCounter + 1) | 0
+  const temporary = file + '.tmp-' + process.pid + '-' + writeJsonCounter
+  try {
+    await writeFile(temporary, JSON.stringify(value))
+    await rename(temporary, file)
+  } catch (error) {
+    // 失败就清掉自己的临时文件，别在目录里留垃圾。
+    try { await unlink(temporary) } catch { /* already gone */ }
+    throw error
+  }
 }
 
 async function writeAgentState(id, value) {
@@ -915,6 +1033,7 @@ async function beginAgentJob(request) {
     maxEdge: request.maxEdge !== undefined ? request.maxEdge : settings.maxEdge,
     maxSeconds: duration,
     includeSystemAudio: request.includeSystemAudio !== false,
+    includeCursor: request.includeCursor !== undefined ? request.includeCursor !== false : settings.includeCursor !== false,
   })
   agentJob = {
     id: request.id,
@@ -932,6 +1051,8 @@ async function beginAgentJob(request) {
     duration,
     format,
     includeMic: request.includeMic !== false,
+    // 效果不是宿主的行为，而是浏览器编码时才用；跟着 job 状态一起下发。
+    effects: request.effects || settings.effects || null,
     out: request.out,
   })
   agentJob.timer = setTimeout(() => { void finishAgentJob() }, duration * 1000)
@@ -1018,6 +1139,36 @@ function normalizeSource(source) {
   return { type: 'desktop' }
 }
 
+/**
+ * The screen rectangle an agent recording actually captures.
+ *
+ * `region`/`monitor` sources already carry it. A `desktop` source does not, and
+ * a `window` source carries only a handle — but the browser half needs a
+ * rectangle to place the recording pill inside the captured picture so it can
+ * erase it while encoding. Returning null means "cannot tell", and the client
+ * then simply leaves the picture alone rather than erasing the wrong area.
+ *
+ * @returns {{x:number,y:number,w:number,h:number}|null}
+ */
+function agentCaptureRect(source) {
+  const value = source && typeof source === 'object' ? source : null
+  if (value === null) return null
+  const w = Math.round(Number(value.w))
+  const h = Math.round(Number(value.h))
+  if (Number.isFinite(w) && Number.isFinite(h) && w > 0 && h > 0) {
+    return {
+      x: Math.round(Number(value.x) || 0),
+      y: Math.round(Number(value.y) || 0),
+      w,
+      h,
+    }
+  }
+  // Desktop and window captures read the whole desktop rectangle from the
+  // frame itself; the client falls back to the frame size in that case.
+  if (value.type === 'desktop' || value.type === undefined) return { x: 0, y: 0, w: 0, h: 0 }
+  return null
+}
+
 async function startSession(payload) {
   if (agentJob !== null) throw new Error('Agent 正在录屏或编码')
   if (recording !== null) {
@@ -1027,11 +1178,12 @@ async function startSession(payload) {
   if (process.platform !== 'win32') throw new Error('目前只支持 Windows')
 
   const source = normalizeSource(payload && payload.source)
-  const fps = clamp(payload && payload.fps, 4, MAX_FPS, 8)
+  const fps = clamp(payload && payload.fps, 4, MAX_FPS, DEFAULT_SETTINGS.fps)
   const quality = clamp(payload && payload.quality, 40, 90, 65)
   const maxEdge = clamp(payload && payload.maxEdge, 0, 2560, 1920)
   const maxSeconds = clamp(payload && payload.maxSeconds, 2, MAX_SECONDS, MAX_SECONDS)
   const includeSystemAudio = !(payload && payload.includeSystemAudio === false)
+  const includeCursor = !(payload && payload.includeCursor === false)
 
   const dir = await mkdtemp(path.join(tmpdir(), SESSION_PREFIX))
   const sessionId = path.basename(dir)
@@ -1044,6 +1196,8 @@ async function startSession(payload) {
     audioReadyAt: 0,
     framesChild: null,
     audioChild: null,
+    mouseChild: null,
+    mouseAvailable: false,
     stopped: false,
     manifest: null,
   }
@@ -1067,17 +1221,74 @@ async function startSession(payload) {
     }
   }
 
+  // 光标遥测先于帧采集启动：PowerShell 冷启动 + 编译 C# 要 1 秒以上，若等帧
+  // 采集就绪后再起，视频开头会有一秒多没有光标。这里只 spawn、不 await，
+  // 让它和 frames.ps1 并行启动，等帧就绪后再收它的 READY。
+  // 矩形来源：区域/显示器在 source 里就有；窗口让 mouse.ps1 自己查 WindowBounds；
+  // 全桌面交给它回退到虚拟桌面尺寸。
+  let mouseReadyPromise = null
+  if (includeCursor) {
+    try {
+      const args = ['-Out', path.join(dir, 'mouse.jsonl'), '-Hz', '60', '-StopFile', path.join(dir, 'mouse.stop')]
+      if (source.type === 'region') {
+        args.push('-X', String(source.x), '-Y', String(source.y), '-W', String(source.w), '-H', String(source.h))
+      } else if (source.type === 'window') {
+        args.push('-Hwnd', String(source.hwnd))
+      }
+      const mouse = runPowerShell('mouse.ps1', args)
+      session.mouseChild = mouse
+      lineReader(mouse, line => { if (line.startsWith('DONE') || line.startsWith('ERROR')) log('mouse', line) })
+      mouseReadyPromise = waitReady(mouse, '光标遥测', 15000).catch(error => {
+        // 采集不到光标不是录制失败：导出退化成"无光标、无缩放"，照常出片。
+        log('光标遥测不可用：', error && error.message)
+        if (session.mouseChild) { try { session.mouseChild.kill() } catch { /* ignore */ } }
+        session.mouseChild = null
+        return null
+      })
+    } catch (error) {
+      log('光标遥测不可用：', error && error.message)
+      session.mouseChild = null
+    }
+  }
+
+  let started = null
   try {
-    const started = startFrames(session, { dir, source, fps, quality, maxEdge, maxSeconds })
-    const frames = started.child
-    session.framesChild = frames
+    started = startFrames(session, { dir, source, fps, quality, maxEdge, maxSeconds })
+    session.framesChild = started.child
     session.capture = started.how
-    lineReader(frames, line => { if (line.startsWith('DONE') || line.startsWith('ERROR')) log('frames', line) })
-    await waitReady(frames, '录屏', 20000)
+    lineReader(started.child, line => { if (line.startsWith('DONE') || line.startsWith('ERROR')) log('frames', line) })
+    // WGC 起不来（老系统、多显示器区域）多半在 1-2 秒内就以非零码退出，
+    // 不必等满 20 秒；GDI 有 PowerShell 冷启动，给足时间。
+    await waitReady(started.child, '录屏', started.how === 'wgc' ? 10000 : 20000)
   } catch (error) {
-    if (session.audioChild) { try { session.audioChild.kill() } catch { /* ignore */ } }
-    await rm(dir, { recursive: true, force: true }).catch(() => {})
-    throw error
+    if (started !== null && started.how === 'wgc') {
+      // WGC 失败不终止录制：清掉半成品，退回 GDI。多显示器区域跨屏就是这样。
+      log('WGC 采集不可用，回退 GDI：', error && error.message)
+      try { started.child.kill() } catch { /* ignore */ }
+      await clearCaptureArtifacts(dir)
+      try {
+        const gdi = { child: startGdiFrames(session, { dir, source, fps, quality, maxEdge, maxSeconds }), how: 'gdi' }
+        session.framesChild = gdi.child
+        session.capture = 'gdi'
+        lineReader(gdi.child, line => { if (line.startsWith('DONE') || line.startsWith('ERROR')) log('frames', line) })
+        await waitReady(gdi.child, '录屏', 20000)
+      } catch (fallbackError) {
+        if (session.audioChild) { try { session.audioChild.kill() } catch { /* ignore */ } }
+        if (session.mouseChild) { try { session.mouseChild.kill() } catch { /* ignore */ } }
+        await rm(dir, { recursive: true, force: true }).catch(() => {})
+        throw fallbackError
+      }
+    } else {
+      if (session.audioChild) { try { session.audioChild.kill() } catch { /* ignore */ } }
+      if (session.mouseChild) { try { session.mouseChild.kill() } catch { /* ignore */ } }
+      await rm(dir, { recursive: true, force: true }).catch(() => {})
+      throw error
+    }
+  }
+
+  if (mouseReadyPromise !== null) {
+    await mouseReadyPromise
+    session.mouseAvailable = session.mouseChild !== null
   }
 
   session.startedAt = Date.now()
@@ -1102,14 +1313,17 @@ async function stopSession() {
   if (!session.stopped) {
     await writeFile(path.join(session.dir, 'frames.stop'), '1').catch(() => {})
     await writeFile(path.join(session.dir, 'audio.stop'), '1').catch(() => {})
+    await writeFile(path.join(session.dir, 'mouse.stop'), '1').catch(() => {})
     await waitExit(session.framesChild, 15000)
     await waitExit(session.audioChild, 15000)
+    await waitExit(session.mouseChild, 15000)
     session.stopped = true
   }
 
   const meta = await readMeta(session.dir)
   const frames = await readFrames(session.dir)
   if (frames.length === 0) throw new Error('没有录到画面')
+  const mouse = await readMouse(session.dir)
 
   let audio = null
   const audioFile = path.join(session.dir, 'audio.wav')
@@ -1128,9 +1342,14 @@ async function stopSession() {
     width: meta ? meta.width : 0,
     height: meta ? meta.height : 0,
     fps: session.fps,
+    capture: session.capture || 'gdi',
     durationMs,
     frames,
     audio,
+    // 光标不烤进帧，导出时在这里补：t0Wall 与 firstWallMs 的差把遥测时间轴
+    // 换算到视频时间轴（帧 t=0 就是 firstWallMs 那一刻）。
+    firstWallMs: meta && Number.isFinite(meta.firstWallMs) ? meta.firstWallMs : 0,
+    mouse: mouse.available ? mouse : { available: false },
   }
   session.manifest = manifest
   return manifest
@@ -1143,8 +1362,10 @@ async function discardSession() {
   if (!session.stopped) {
     await writeFile(path.join(session.dir, 'frames.stop'), '1').catch(() => {})
     await writeFile(path.join(session.dir, 'audio.stop'), '1').catch(() => {})
+    await writeFile(path.join(session.dir, 'mouse.stop'), '1').catch(() => {})
     await waitExit(session.framesChild, 3000)
     await waitExit(session.audioChild, 3000)
+    await waitExit(session.mouseChild, 3000)
   }
   await rm(session.dir, { recursive: true, force: true }).catch(() => {})
   return { ok: true, discarded: true }
@@ -1763,6 +1984,11 @@ async function handleAgentStatus(req, res) {
       // take is of the window it meant rather than of whatever happened to be
       // in that screen rectangle.
       source: agentJob.request.source ?? null,
+      // The same source resolved to a real screen rectangle. A `desktop` source
+      // carries no w/h of its own, and the browser half needs a rectangle to
+      // work out where the recording pill landed in the captured picture (so it
+      // can erase it on encode). Without this the agent take keeps the pill.
+      captureRect: agentCaptureRect(agentJob.request.source),
       title: agentJob.request.source && agentJob.request.source.title ? agentJob.request.source.title : null,
       frameCount: agentJob.manifest && agentJob.manifest.frames ? agentJob.manifest.frames.length : null,
       out: agentJob.request.out,
@@ -1956,8 +2182,10 @@ export function apply(ctx) {
 }
 
 export const __test = {
-  safeName, normalizeSource, clamp, readFrames, countFrames,
+  safeName, normalizeSource, clamp, readFrames, countFrames, readMouse,
   normalizeSettings, recordingsDir, screenshotsDir,
+  startSession, stopSession, discardSession,
+  wgcArgsFor, wgcRecorderPath,
   captureShotFast, startShotServer, stopShotServer,
   parseShortcut, formatShortcut, resolveOcrEngine, splitPatchRows, parseEngineRows,
   pickOcrEngine, runOcr, ocrEngines, winrtLanguages, allowedTarget, clipboardDir,

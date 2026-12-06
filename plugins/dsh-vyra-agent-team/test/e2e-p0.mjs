@@ -466,6 +466,8 @@ test('t01 真会话一轮里调通 team_post（D1 回归）', { timeout: 180_000
   await queueTask(frame, seeded.teamId, { from: seeded.leadId, to: alice, subject: '在群里打个招呼' })
 
   const dispatched = await rt.scheduler.dispatchTo(seeded.teamId, alice, { byAgentId: seeded.leadId })
+
+
   const took = await until(async () => {
     const { events } = await readEventsDetailed(sandbox, seeded.teamId)
     return events.some(event => event.kind === 'group')
@@ -617,6 +619,9 @@ test('t03 A-2 两个成员并行：各自拿到独立的活，任务不重复派
   const openWorks = await db.listOpenWorks(seeded.teamId)
   const roster = await team.readTeam(sandbox, seeded.teamId)
   const snap = await snapshot(rt, seeded.teamId)
+  // ★ 真机判据：快照必须带 limits（设计 §5.3）。前端拿不到它就只能吃自己的硬编码兜底，
+  //   于是"把默认值改一处"变成"改两处，而且界面上看不出改错了"。
+  assert.deepEqual(snap.limits?.maxConcurrentPerBot, { default: 4, min: 1, max: 16 }, '真宿主快照要带并发上限')
   const perMember = members.map((member) => {
     const agent = snap.agents.find(entry => entry.id === member.id)
     return {

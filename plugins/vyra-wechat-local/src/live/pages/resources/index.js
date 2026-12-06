@@ -9,7 +9,7 @@
 //   │                     + 会话筛选（WeFlow 的「联系人」下拉框）
 //   ├── 一句话说明        共几条（**只在数确实完整时才说「共 N」**）+ 完整性 + 「N 张还没下载」
 //   ├── MediaBody         网格 / 列表 / 四种空态（`components/resources-grid.js`）
-//   └── MediaViewer       整屏查看器（`openTheater`）：上一张 / 下一张 / 信息 / 跳到原会话 / 删除
+//   └── MediaViewer       整屏查看器（页内浮层，不再挂 `openTheater`）：上一张 / 下一张 / 信息 / 跳到原会话 / 删除
 //
 // ## 为什么是「流」而不是「按会话分组的库」
 //
@@ -327,7 +327,6 @@ export function Component() {
   const openViewer = useCallback((item) => setViewer({ key: item.key }), [])
 
   const closeViewer = useCallback(() => {
-    openTheater(null)
     setViewer({ key: null })
   }, [])
 
@@ -341,7 +340,6 @@ export function Component() {
 
   const jumpToChat = useCallback((item) => {
     // 一次性目标：聊天页挂载时取走（与通讯录页的「看聊天」同一条路）。
-    openTheater(null)
     setViewer({ key: null })
     if (!goTo('chat', { talker: item.talker, name: item.name })) {
       // 跳转失败借用的是 `deleteState` 这个槽（页面顶上那一行提示），但**不能**写成一块

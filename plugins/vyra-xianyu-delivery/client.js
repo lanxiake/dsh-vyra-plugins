@@ -11,7 +11,23 @@ window.__ModuleLoader__.load({
     const RPC = '/api/xianyu-delivery/rpc'
 
     const S = {
-      page: { padding: '22px 26px', height: '100%', overflow: 'auto', font: 'inherit', color: 'inherit' },
+      // 页面根容器：必须和宿主主窗口严格同高，既不超长也不变短。
+      //  - boxSizing: border-box —— 否则 height:100% + 上下 padding 会高出父级 44px，右侧多出滚动条
+      //  - minHeight: 0 —— flex 子项默认 min-height:auto，内容一多就撑破容器
+      //  - flex column —— 头部/标签固定，内容区自己滚，页面整体不滚
+      page: {
+        display: 'flex', flexDirection: 'column',
+        padding: '18px 24px', height: '100%', minHeight: 0, boxSizing: 'border-box',
+        overflow: 'hidden', font: 'inherit', color: 'inherit',
+      },
+      // 可滚动的页面主体（各 tab 的内容放在这里，只有它滚动）。
+      // 用 grid 而不是 flex：flex column 会把超长内容压缩到容器高度（scrollHeight 顶不上去，
+      // 于是滚不动）；grid 的子项按内容撑开，overflow 才有意义。
+      // 聊天页要占满高度，所以给它一个「至少撑满」的行。
+      body: {
+        flex: 1, minHeight: 0, display: 'grid', gridTemplateRows: 'minmax(0, 1fr)',
+        overflowY: 'auto', overflowX: 'hidden',
+      },
       head: { display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '14px' },
       title: { fontSize: '20px', fontWeight: 700, margin: 0, letterSpacing: '-0.01em' },
       tabs: { display: 'flex', gap: '8px', marginBottom: '18px', flexWrap: 'wrap' },
@@ -141,7 +157,7 @@ window.__ModuleLoader__.load({
     const DEFAULT_DELIVER_TEMPLATE = '{card}\n有效期 7 天，过期联系我补。'
 
     function OrdersTab(props) {
-      const { orders, localOrders, onRefresh, loading, onDetail } = props
+      const { orders, localOrders, onRefresh, loading, onDetail, pager, onPage } = props
       const list = orders.length ? orders : localOrders
       const when = (o) => o.updated_at || o.created_at || ''
 
@@ -199,7 +215,10 @@ window.__ModuleLoader__.load({
                 h('span', { style: { fontSize: '12px', opacity: 0.7 } }, when(o))
               )
             )
-          )
+          ),
+          pager && pager.maxPage > 1
+            ? h(Pager, { page: pager.page, maxPage: pager.maxPage, total: pager.total, unit: '单', onChange: onPage })
+            : null
       )
     }
 
@@ -415,7 +434,7 @@ window.__ModuleLoader__.load({
     }
 
     function DeliveriesTab(props) {
-      const { deliveries, onDetail } = props
+      const { deliveries, onDetail, pager, onPage } = props
       const note = h('div', { style: { ...S.muted, marginBottom: '10px', padding: '8px 12px', borderRadius: '8px', background: 'rgba(127,127,127,.06)' } },
         '这里只显示插件自动发货发出的消息；你在闲鱼 App 里手动发出的消息不在其中。点任意一行看订单详情。')
       if (!deliveries.length) return h('div', null, note, h('div', { style: S.empty }, '暂无发货记录'))
@@ -441,46 +460,63 @@ window.__ModuleLoader__.load({
               h('span', { style: { ...S.mono, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, d.content),
               h('span', { style: { fontSize: '12px', opacity: 0.8 } }, d.created_at)
             )
+          ),
+          pager && pager.maxPage > 1
+            ? h(Pager, { page: pager.page, maxPage: pager.maxPage, total: pager.total, unit: '条', onChange: onPage })
+            : null
           )
-        )
       )
     }
 
     function ItemsTab(props) {
       const { items, shopItems, services = [], onDetail, onConfigure, loading } = props
       const linked = new Map(items.map((it) => [it.item_id, it]))
+      // 商品当页页: 在售商品当页页每页12个
+      const ITEM_PAGE_SIZE = 12
+      const [itemPage, setItemPage] = useState(1)
+      const itemTotal = (shopItems || []).length
+      const itemMaxPage = Math.max(Math.ceil(itemTotal / ITEM_PAGE_SIZE), 1)
+      const safeItemPage = Math.min(itemPage, itemMaxPage)
+      const pagedItems = (shopItems || []).slice(
+        (safeItemPage - 1) * ITEM_PAGE_SIZE,
+        safeItemPage * ITEM_PAGE_SIZE,
+      )
       return h('div', null,
         h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' } },
-          h('span', { style: S.muted }, `在售商品 ${shopItems.length} 个`),
+          h('span', { style: S.muted }, `在售商品 ${itemTotal} 个`),
           loading ? h('span', { style: S.muted }, '读取中…') : null),
-        shopItems.length === 0
+        itemTotal === 0
           ? h('div', { style: S.empty }, '暂无在售商品')
-          : h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '12px' } },
-            shopItems.map((it) => {
-              const cfg = linked.get(it.item_id)
-              const svc = cfg && cfg.service_id ? services.find((x) => x.id === cfg.service_id) : null
-              return h('div', {
-                key: it.item_id,
-                style: { border: '1px solid rgba(127,127,127,.22)', borderRadius: '12px', overflow: 'hidden', background: 'rgba(127,127,127,.04)', cursor: 'pointer' },
-                onClick: () => onDetail(it),
-              },
-                h('div', { style: { aspectRatio: '1 / 1', background: 'rgba(127,127,127,.12)', overflow: 'hidden' } },
-                  it.image_url
-                    ? h('img', { src: it.image_url, alt: it.title, loading: 'lazy', style: { width: '100%', height: '100%', objectFit: 'cover', display: 'block' } })
-                    : h('div', { style: { height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', opacity: 0.4 } }, '无图')),
-                h('div', { style: { padding: '10px 12px' } },
-                  h('div', { style: { fontSize: '13px', fontWeight: 600, lineHeight: 1.35, height: '2.7em', overflow: 'hidden' } }, it.title || '(无标题)'),
-                  h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '8px' } },
-                    h('span', { style: { color: '#ff5000', fontWeight: 700, fontSize: '15px' } }, it.price || ''),
-                    h('span', { style: { fontSize: '12px', opacity: 0.6 } }, it.status || '')),
-                  h('div', { style: { display: 'flex', gap: '6px', marginTop: '8px', alignItems: 'center' } },
-                    h('span', { style: S.tag(svc && svc.enabled ? 'completed' : '') },
-              svc ? svc.name : '未绑客服'),
-                    h('button', {
-                      style: { marginLeft: 'auto', ...S.btn, padding: '3px 10px', fontSize: '12px' },
-                      onClick: (e) => { e.stopPropagation(); onConfigure(it) },
-                    }, '绑定客服'))))
-            }))
+          : h('div', null,
+            h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '12px' } },
+              pagedItems.map((it) => {
+                const cfg = linked.get(it.item_id)
+                const svc = cfg && cfg.service_id ? services.find((x) => x.id === cfg.service_id) : null
+                return h('div', {
+                  key: it.item_id,
+                  style: { border: '1px solid rgba(127,127,127,.22)', borderRadius: '12px', overflow: 'hidden', background: 'rgba(127,127,127,.04)', cursor: 'pointer' },
+                  onClick: () => onDetail(it),
+                },
+                  h('div', { style: { aspectRatio: '1 / 1', background: 'rgba(127,127,127,.12)', overflow: 'hidden' } },
+                    it.image_url
+                      ? h('img', { src: it.image_url, alt: it.title, loading: 'lazy', style: { width: '100%', height: '100%', objectFit: 'cover', display: 'block' } })
+                      : h('div', { style: { height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', opacity: 0.4 } }, '无图')),
+                  h('div', { style: { padding: '10px 12px' } },
+                    h('div', { style: { fontSize: '13px', fontWeight: 600, lineHeight: 1.35, height: '2.7em', overflow: 'hidden' } }, it.title || '(无标题)'),
+                    h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '8px' } },
+                      h('span', { style: { color: '#ff5000', fontWeight: 700, fontSize: '15px' } }, it.price || ''),
+                      h('span', { style: { fontSize: '12px', opacity: 0.6 } }, it.status || '')),
+                    h('div', { style: { display: 'flex', gap: '6px', marginTop: '8px', alignItems: 'center' } },
+                      h('span', { style: S.tag(svc && svc.enabled ? 'completed' : '') },
+                svc ? svc.name : '未绑客服'),
+                      h('button', {
+                        style: { marginLeft: 'auto', ...S.btn, padding: '3px 10px', fontSize: '12px' },
+                        onClick: (e) => { e.stopPropagation(); onConfigure(it) },
+                      }, '绑定客服'))))
+              })),
+            itemMaxPage > 1
+              ? h(Pager, { page: safeItemPage, maxPage: itemMaxPage, total: itemTotal, unit: '个', onChange: setItemPage })
+              : null)
       )
     }
 
@@ -597,13 +633,16 @@ window.__ModuleLoader__.load({
     }
     function OrderDetailDialog({ orderId, onClose }) {
       const [state, setState] = useState({ loading: true, error: '', data: null })
-      useEffect(() => {
+      const load = (refresh) => {
         let alive = true
-        rpc({ op: 'orderDetail', orderId }, 60000)
+        setState((s) => ({ loading: true, error: '', data: s.data }))
+        rpc({ op: 'orderDetail', orderId, refresh: Boolean(refresh) }, 60000)
           .then((data) => { if (alive) setState({ loading: false, error: '', data }) })
           .catch((err) => { if (alive) setState({ loading: false, error: String(err.message || err), data: null }) })
         return () => { alive = false }
-      }, [orderId])
+      }
+      // 和后端一致：先读库秒开；库里没有才去拉平台（后端会自动回写缓存）。
+      useEffect(() => load(false), [orderId])
 
       const d = state.data || {}
       const comps = d.components || []
@@ -628,9 +667,11 @@ window.__ModuleLoader__.load({
         },
           h('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '12px' } },
             h('h3', { style: { ...S.title, fontSize: '16px', flex: 1 } }, '订单详情'),
+            // 平时显示的是库里的缓存；这个按钮才是「重新拉平台」。
+            h('button', { style: S.btn, disabled: state.loading, onClick: () => load(true) }, '刷新平台数据'),
             h('button', { style: S.btn, onClick: onClose }, '关闭')),
           h('div', { style: { overflow: 'auto', flex: 1 } },
-            state.loading ? h('div', { style: S.empty }, '读取中…')
+            state.loading && !state.data ? h('div', { style: S.empty }, '读取中…')
               : state.error ? h('div', { style: { color: '#dc2626', fontSize: '13px' } }, state.error)
                 : [
                   card(h('div', { style: { display: 'flex', gap: '16px', alignItems: 'center' } },
@@ -877,17 +918,62 @@ window.__ModuleLoader__.load({
       )
     }
 
+    // 消息正文容器。两种数据形状都要支持：
+    //   IM 直出 → { message: { contentType, text: {text} }, ... }
+    //   读本地库 → { raw: '{"contentType":1,...}', text: '正文', content_type: 1, ... }
+    // 只认前者会让「从库里读的历史」整片变成 [暂不支持]（2026-12-01 现场症状）。
+    function normalizeMessage(m) {
+      if (m && m.message && typeof m.message === 'object') return m.message
+      if (!m) return {}
+      // 数据库行：优先解 raw（信息最全），失败再退回列字段。
+      if (typeof m.raw === 'string' && m.raw) {
+        try {
+          const parsed = JSON.parse(m.raw)
+          if (parsed && typeof parsed === 'object') {
+            // 老版本只把正文写进了 text 列，raw 里可能是空壳，用列值兜住。
+            if (!parsed.text || (!parsed.text.text && !parsed.text.content)) {
+              const col = String(m.text || '')
+              if (col) parsed.text = { ...(parsed.text || {}), text: col }
+            }
+            if (parsed.contentType === undefined && m.content_type !== undefined) {
+              parsed.contentType = Number(m.content_type) || 0
+            }
+            return parsed
+          }
+        } catch {
+          // raw 坏了就退到列字段
+        }
+      }
+      const col = String(m.text || '')
+      return col
+        ? { contentType: Number(m.content_type) || 1, text: { text: col } }
+        : { contentType: Number(m.content_type) || 0 }
+    }
+
     function MessageContent({ message, mine }) {
       const c = message || {}
       const bubble = {
         padding: '8px 12px', borderRadius: '12px', fontSize: '13px', lineHeight: 1.5, whiteSpace: 'pre-wrap', wordBreak: 'break-word',
         background: mine ? '#0f9d6e' : 'rgba(127,127,127,.13)', color: mine ? '#fff' : 'inherit',
       }
-      if (c.text && c.text.text) return h('div', { style: bubble }, c.text.text)
+      // 平台文案里混着 HTML（<a size=13 href=...>），按纯文本显示。
+      const plain = (s) => String(s || '').replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim()
+      const centered = (text) => h('div', { style: { textAlign: 'center', fontSize: '12px', opacity: 0.55 } }, text)
+
+      // 文字：正常是 text.text；空壳（撤回/已删除）是 text.content === ''。
+      if (c.text && (c.text.text || c.text.content)) return h('div', { style: bubble }, String(c.text.text || c.text.content))
       if (c.tip && c.tip.tip) {
-        // 系统提示里带 HTML 片段（<a size=13 data-intent=...>），按纯文本显示。
-        const plain = String(c.tip.tip).replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim()
-        return h('div', { style: { fontSize: '12px', opacity: 0.6, textAlign: 'center', padding: '4px 0' } }, plain)
+        return h('div', { style: { fontSize: '12px', opacity: 0.6, textAlign: 'center', padding: '4px 0' } }, plain(c.tip.tip))
+      }
+      // 文本卡片（6）：正文在 textCard.content，标题在 textCard.title，都是 HTML 片段。
+      if (c.textCard) {
+        const body = plain(c.textCard.content)
+        const title = plain(c.textCard.title)
+        if (body || title) {
+          return h('div', {
+            style: { border: '1px solid rgba(127,127,127,.25)', borderRadius: '10px', padding: '9px 11px', background: 'rgba(127,127,127,.06)', fontSize: '12px', lineHeight: 1.6, maxWidth: '320px' },
+          }, title ? h('div', { style: { fontWeight: 600, marginBottom: '3px' } }, title) : null, body || null)
+        }
       }
       if (c.dxCard) {
         const main = (c.dxCard.item && c.dxCard.item.main) || {}
@@ -912,28 +998,62 @@ window.__ModuleLoader__.load({
               },
             }, btn) : null))
       }
-      const img = (c.image && (c.image.picUrl || c.image.url)) || c.picUrl || c.imageUrl
-      if (img) return h('img', { src: img, alt: '图片', style: { maxWidth: '220px', borderRadius: '10px', display: 'block' } })
-      // 交易/评价类系统消息（25）：闲鱼把它们塞在 contentType=25 里，没有 text 字段。
-      if (Number(c.contentType) === 25 || c.tip) {
-        const tip = (c.tip && c.tip.tip) || ''
-        if (tip) return h('div', { style: { ...bubble, opacity: 0.7, fontSize: '12px' } }, tip)
-        return h('div', { style: { textAlign: 'center', fontSize: '12px', opacity: 0.55 } }, '[交易提醒]')
+      // 图片：真实结构是 { image: { pics: [{ url, width, height }] } }，
+      // 旧代码只认 image.picUrl / image.url，于是所有图片都被判成「暂不支持」。
+      const picList = Array.isArray(c.image && c.image.pics) ? c.image.pics : []
+      const picUrls = picList.map((p) => (p && p.url) || '').filter(Boolean)
+      const single = (c.image && (c.image.picUrl || c.image.url)) || c.picUrl || c.imageUrl
+      const urls = picUrls.length ? picUrls : (single ? [single] : [])
+      if (urls.length) {
+        return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '6px' } },
+          urls.slice(0, 9).map((u, i) => h('img', {
+            key: i, src: u, alt: '图片', loading: 'lazy',
+            style: { maxWidth: '220px', borderRadius: '10px', display: 'block' },
+          })))
       }
-      if (Number(c.contentType) === 26) return h('div', { style: { textAlign: 'center', fontSize: '12px', opacity: 0.55 } }, '[订单卡片]')
-      if (Number(c.contentType) === 14) return h('div', { style: { textAlign: 'center', fontSize: '12px', opacity: 0.55 } }, '[提示]')
+      // 表情（5）/ 语音等：没正文但有类型，给一个中性说明而不是类型号。
+      const ct = Number(c.contentType)
+      if (ct === 5) return h('div', { style: bubble }, '[表情]')
+      // 交易/评价类系统消息（25）
+      if (ct === 25) return centered('[交易提醒]')
+      if (ct === 26) return centered('[订单卡片]')
+      if (ct === 14) return centered('[提示]')
+      // 正文为空的文字消息（平台对撤回/已删除会回空壳）：别把类型号甩给用户。
+      if (ct === 1) return h('div', { style: { ...bubble, opacity: 0.6, fontStyle: 'italic' } }, '[消息内容为空或已撤回]')
       // 兜底：带上类型号，方便以后定位是哪种消息没渲染。
       return h('div', { style: { ...bubble, opacity: 0.6 } },
         c.contentType ? `[暂不支持的消息类型 ${c.contentType}]` : '[暂不支持的消息类型]')
     }
 
-    // 会话显示名：昵称算不出来时不要甩一串 userId 给用户看。
+    // 分物条：订单/发货记录/商品 都用
+    function Pager(props) {
+      const { page = 1, maxPage = 1, total = 0, onChange } = props
+      const unit = props.unit || '条'
+      if (maxPage <= 1) return h('div', { style: { ...S.muted, fontSize: '12px', marginTop: '8px' } }, `共 ${total} ${unit}`)
+      const btn = (label, target, disabled) => h('button', {
+        style: { ...S.btn, padding: '3px 10px', fontSize: '12px', opacity: disabled ? 0.4 : 1 },
+        disabled,
+        onClick: () => !disabled && onChange(target),
+      }, label)
+      return h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', marginTop: '10px', fontSize: '12px' } },
+        h('span', { style: S.muted }, `共 ${total} ${unit} · 第 ${page}/${maxPage} 页`),
+        btn('首页', 1, page <= 1),
+        btn('上第页', page - 1, page <= 1),
+        btn('下第页', page + 1, page >= maxPage),
+        btn('末页', maxPage, page >= maxPage))
+    }
+
+    // 会话显示名：后端已经算好 label（真实昵称 / 系统会话类型名 / 「闲鱼买家」）。
+    // 前端不再用「买家 + userId 后四位」兜底——现场看到的「买家 1500」「买家 9」
+    // 就是那串兜底，用户根本认不出是谁。
     function peerLabel(c) {
+      const label = String((c && c.label) || '').trim()
+      if (label) return label
       const nick = String((c && c.peer_nick) || '').trim()
       if (nick) return nick
-      const uid = String((c && c.peer_user_id) || '')
-      if (uid) return `买家 ${uid.slice(-4)}`
-      return '未知会话'
+      const type = Number((c && c.session_type) || 0)
+      if (type !== 0 && type !== 1) return '系统通知'
+      return '闲鱼买家'
     }
 
     function ChatTab(props) {
@@ -963,7 +1083,7 @@ window.__ModuleLoader__.load({
                   background: active ? 'rgba(15,157,110,.10)' : 'transparent',
                 },
               },
-                h(Avatar, { name: c.peer_nick || c.peer_user_id, src: avatars[c.session_id] }),
+                h(Avatar, { name: peerLabel(c), src: avatars[c.session_id] }),
                 h('div', { style: { flex: 1, minWidth: 0 } },
                   h('div', { style: { display: 'flex', justifyContent: 'space-between', gap: '8px' } },
                     h('span', { style: { fontSize: '13px', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, peerLabel(c)),
@@ -978,16 +1098,16 @@ window.__ModuleLoader__.load({
             ? h('div', { style: { ...S.empty, padding: '60px 0' } }, '选择左侧会话查看聊天记录')
             : [
               h('div', { key: 'head', style: { flex: 'none', display: 'flex', alignItems: 'center', gap: '10px', padding: '10px 14px', borderBottom: '1px solid rgba(127,127,127,.18)' } },
-                h(Avatar, { name: activeChat.peer_nick || activeChat.peer_user_id, src: avatars[activeChat.session_id], size: 28 }),
+                h(Avatar, { name: peerLabel(activeChat), src: avatars[activeChat.session_id], size: 28 }),
                 h('div', { style: { flex: 1, minWidth: 0 } },
-                  h('div', { style: { fontWeight: 600, fontSize: '14px' } }, activeChat.peer_nick || activeChat.peer_user_id),
+                  h('div', { style: { fontWeight: 600, fontSize: '14px' } }, peerLabel(activeChat)),
                   activeChat.item_title ? h('div', { style: { ...S.muted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, activeChat.item_title) : null),
                 h('span', { style: { ...S.muted, flex: 'none' } }, fmtTime(activeChat.ts))),
               h('div', { key: 'body', ref: bodyRef, style: { flex: 1, minHeight: 0, overflow: 'auto', padding: '14px', display: 'flex', flexDirection: 'column', gap: '10px' } },
                 messages.length === 0 ? h('div', { style: S.empty }, '没有可显示的消息') : null,
                 messages.map((m) => {
                   const mine = String(m.send_user_id) === String(selfUserId)
-                  const c = m.message || {}
+                  const c = normalizeMessage(m)
                   const isTip = Boolean(c.tip && c.tip.tip) && !(c.text && c.text.text)
                   const key = m.message_id || `${m.created_at}-${Object.keys(c).join('')}`
                   if (isTip) {
@@ -1060,7 +1180,13 @@ window.__ModuleLoader__.load({
       if (login.state === 'waiting' && login.qr) {
         body = h('img', { style: S.qr, src: login.qr, alt: '闲鱼登录二维码' })
       } else if (login.state === 'done') {
-        body = h('div', { style: { padding: '40px 0', color: '#2ea043' } }, '登录成功')
+        body = login.verified === false
+          // 扫码成功但平台还没认下这份 session：如实告诉用户，别让他以为已经登上了。
+          ? h('div', { style: { padding: '16px 0', color: '#b45309', fontSize: '13px', lineHeight: 1.6 } },
+            h('div', { style: { fontWeight: 600 } }, '已扫码，但登录态还没生效'),
+            h('div', { style: { marginTop: 6, opacity: 0.85 } },
+              login.warning || '平台暂未下发有效登录态。插件会自动重试；若一直显示「登录已过期」，请再扫一次。'))
+          : h('div', { style: { padding: '40px 0', color: '#2ea043' } }, '登录成功')
       } else if (login.state === 'error') {
         body = h('div', { style: { padding: '20px 0', color: '#d9534f', fontSize: '13px' } }, login.message || '登录失败')
       } else {
@@ -1208,6 +1334,9 @@ window.__ModuleLoader__.load({
       const [sources, setSources] = useState([])
       const [draft, setDraft] = useState({ itemId: '', specValue: '', path: '', strategy: 'reuse', expireDays: 7 })
       const [tested, setTested] = useState(null)
+      // 当前在面板上查看/登录的是哪家网盘；切换只影响「看哪一家」，
+      // 发货用哪家由每条网盘来源自己决定。
+      const [activeProvider, setActiveProvider] = useState('')
 
       // 三个请求必须分开容错：netdiskStatus 要跑 CLI（可能很慢或失败），
       // 它一挂就整体 reject，会导致「保存成功但列表不刷新」。
@@ -1220,7 +1349,7 @@ window.__ModuleLoader__.load({
         }
       }, [])
 
-      const load = useCallback(async () => {
+      const load = useCallback(async (provider) => {
         void loadSources()
         try {
           const items = await rpc({ op: 'shopItems', limit: 50 }, 60000).catch(() => ({ items: [] }))
@@ -1229,14 +1358,15 @@ window.__ModuleLoader__.load({
           // 商品下拉拉不到不影响下面的表格
         }
         try {
-          const st = await rpc({ op: 'netdiskStatus' }, 120000)
+          const st = await rpc({ op: 'netdiskStatus', provider: provider || undefined }, 120000)
           setStatus(st)
+          if (st?.provider) setActiveProvider(st.provider)
         } catch (err) {
           setLocal(String(err.message || err))
         }
       }, [loadSources])
 
-      useEffect(() => { void load() }, [load])
+      useEffect(() => { void load(activeProvider || undefined) }, [load])
 
       const auth = (status && status.auth) || {}
       const authorized = auth.state === 'authorized'
@@ -1247,10 +1377,32 @@ window.__ModuleLoader__.load({
         if (!authCode.trim()) { setLocal('请粘贴授权码'); return }
         setBusy('auth'); setLocal('')
         try {
-          await rpc({ op: 'netdiskAuth', authCode: authCode.trim() }, 180000)
+          await rpc({ op: 'netdiskAuth', provider: activeProvider || undefined, authCode: authCode.trim() }, 180000)
           setAuthCode('')
-          await load()
+          await load(activeProvider || undefined)
           if (onNotice) onNotice('授权成功')
+        } catch (err) {
+          setLocal(`授权失败：${err.message || err}`)
+        } finally { setBusy('') }
+      }
+
+      /**
+       * 百度授权：交给 bdpan login 自己唤起浏览器。
+       * 不传 authCode；后端会等授权完成再返回。整个过程可能要几分钟，
+       * 所以按钮上要说明「等待浏览器授权」，别让人以为卡死了。
+       */
+      async function doLogin() {
+        setBusy('auth'); setLocal('')
+        try {
+          const out = await rpc({ op: 'netdiskAuth', provider: 'baidu' }, 200000)
+          await load(activeProvider || 'baidu')
+          const st = await rpc({ op: 'netdiskStatus', provider: 'baidu' }, 120000).catch(() => null)
+          if (st?.auth?.state === 'ok') {
+            setLocal('百度网盘授权成功')
+            if (onNotice) onNotice('百度网盘授权成功')
+          } else {
+            setLocal(`授权未完成：${(st && st.auth && st.auth.hint) || (out && out.output) || '请在浏览器里完成登录后点「刷新状态」'}`)
+          }
         } catch (err) {
           setLocal(`授权失败：${err.message || err}`)
         } finally { setBusy('') }
@@ -1292,9 +1444,40 @@ window.__ModuleLoader__.load({
       }
 
       return h('div', null,
+        // 网盘切换：夸克 / 百度各自独立登录，切换只决定「当前在配置哪一家」。
+        // 每个商品配在哪家网盘下，发货时就从那家取链接。
+        h('div', { style: { ...panel, padding: '12px 14px' } },
+          h('div', { style: { display: 'flex', alignItems: 'center', gap: '10px' } },
+            h('div', { style: { fontWeight: 600, marginRight: '4px' } }, '网盘'),
+            ((status && status.providers) || [{ id: 'quark', label: '夸克网盘', state: 'unknown' }, { id: 'baidu', label: '百度网盘', state: 'unknown' }])
+              .map((pv) => h('button', {
+                key: pv.id,
+                style: {
+                  ...S.btn,
+                  ...(activeProvider === pv.id ? { background: '#2563eb', color: '#fff', borderColor: '#2563eb' } : {}),
+                },
+                disabled: !!busy,
+                onClick: async () => {
+                  setBusy('switch')
+                  try {
+                    await rpc({ op: 'selectNetdisk', provider: pv.id }, 30000)
+                    setActiveProvider(pv.id)
+                    await load(pv.id)
+                    setLocal(`已切换到${pv.label}`)
+                  } catch (err) {
+                    setLocal(String(err.message || err))
+                  } finally {
+                    setBusy('')
+                  }
+                },
+              }, `${pv.label}${pv.ok ? ' ✓' : ''}`)),
+            h('div', { style: { flex: 1 } }),
+            h('button', { style: S.btn, disabled: !!busy, onClick: () => load(activeProvider || undefined) }, '刷新状态')),
+          h('div', { style: { ...tiny, marginTop: '6px' } },
+            '两个网盘可以同时配置：同一商品在两家各存一条路径，发货时按该商品配置的网盘取链接。')),
         h('div', { style: panel },
           h('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '10px' } },
-            h('div', { style: { fontWeight: 600, flex: 1 } }, '夸克网盘'),
+            h('div', { style: { fontWeight: 600, flex: 1 } }, (status && status.label) || '网盘'),
             h('span', { style: S.tag(authorized ? 'completed' : (status && status.probe && status.probe.ok ? 'warn' : 'err')) },
               authorized ? '已授权' : (status && status.probe && status.probe.ok ? '工具就绪，未授权' : '未安装')),
             status && status.probe && status.probe.version
@@ -1326,15 +1509,25 @@ window.__ModuleLoader__.load({
               ? h('div', { style: { ...tiny, marginTop: '2px', color: '#d97706' } }, '还没找到授权凭证：粘贴授权码即可')
               : null),
           authorized
-            ? h('div', { style: tiny }, `账号：${auth.account || '已授权'} · 发货时按下面的路径直查 fid，不会用关键词搜索。`)
-            : h('div', null,
-              h('label', { style: S.label }, '授权码（夸克网盘 Skill 里获取，形如 CAC-…）'),
-              h('div', { style: { display: 'flex', gap: '8px' } },
-                h('input', { style: S.input, value: authCode, placeholder: '粘贴授权码', onChange: (e) => setAuthCode(e.target.value) }),
+            ? h('div', { style: tiny }, `账号：${auth.account || '已授权'} · 发货时按下面的路径直查，不会用关键词搜索。`)
+            : (activeProvider === 'baidu'
+              // 百度：点按钮唤起浏览器授权，不需要填授权码。
+              ? h('div', null,
+                h('div', { style: { ...tiny, marginBottom: '8px' } },
+                  '点下面的按钮会在浏览器打开百度网盘授权页。登录并同意后回到这里点「刷新状态」。'),
                 h('button', {
-                  style: { ...S.btn, background: '#0f9d6e', color: '#fff', border: 'none', fontWeight: 600, whiteSpace: 'nowrap' },
-                  disabled: !!busy, onClick: doAuth,
-                }, busy === 'auth' ? '授权中…' : '保存并自检'))),
+                  style: { ...S.btn, background: '#0f9d6e', color: '#fff', border: 'none', fontWeight: 600 },
+                  disabled: !!busy,
+                  onClick: doLogin,
+                }, busy === 'auth' ? '等待浏览器授权…（最长 3 分钟）' : '去百度网盘授权登录'))
+              : h('div', null,
+                h('label', { style: S.label }, '授权码（夸克网盘 Skill 里获取，形如 CAC-…）'),
+                h('div', { style: { display: 'flex', gap: '8px' } },
+                  h('input', { style: S.input, value: authCode, placeholder: '粘贴授权码', onChange: (e) => setAuthCode(e.target.value) }),
+                  h('button', {
+                    style: { ...S.btn, background: '#0f9d6e', color: '#fff', border: 'none', fontWeight: 600, whiteSpace: 'nowrap' },
+                    disabled: !!busy, onClick: doAuth,
+                  }, busy === 'auth' ? '授权中…' : '保存并自检')))),
           h('div', { style: { display: 'flex', gap: '8px', marginTop: '10px' } },
             h('button', { style: S.btn, disabled: !!busy, onClick: () => { setBusy('reload'); load().finally(() => setBusy('')) } }, '刷新状态'))),
 
@@ -1753,16 +1946,49 @@ window.__ModuleLoader__.load({
         local ? h('div', { style: { ...tiny, marginTop: '4px' } }, local) : null)
     }
 
+    // 面板切页回来会整组件重挂载，state 全丢。把「最近一次成功结果」按账号存在
+    // localStorage 里，下一次挂载先拿它当初始值画出来，再静默换成真实数据。
+    // 只做展示用缓存：读它不触发任何平台请求，失效了也只是短暂显示旧值。
+    const SNAPSHOT_KEY = 'dsh.xianyu.snapshot.v1'
+    function readSnapshot(unb = '') {
+      try {
+        const raw = localStorage.getItem(SNAPSHOT_KEY)
+        if (!raw) return {}
+        const all = JSON.parse(raw)
+        const key = String(unb || all.__last || '')
+        const snap = (all.__byAccount || {})[key] || {}
+        return snap && typeof snap === 'object' ? snap : {}
+      } catch {
+        return {}
+      }
+    }
+    function writeSnapshot(unb, patch) {
+      try {
+        const raw = localStorage.getItem(SNAPSHOT_KEY)
+        const all = raw ? (JSON.parse(raw) || {}) : {}
+        const byAccount = all.__byAccount || {}
+        const key = String(unb || all.__last || '')
+        byAccount[key] = { ...(byAccount[key] || {}), ...patch }
+        localStorage.setItem(SNAPSHOT_KEY, JSON.stringify({ __byAccount: byAccount, __last: key }))
+      } catch {
+        // 存不下（隐私模式/配额满）只影响「重进时先显示旧值」，不影响功能
+      }
+    }
+
     function XianyuDelivery() {
       const [tab, setTab] = useState('start')
       const autoJumped = useRef(false)
-      const [status, setStatus] = useState(null)
-      const [orders, setOrders] = useState([])
-      const [deliveries, setDeliveries] = useState([])
-      const [cards, setCards] = useState([])
-      const [items, setItems] = useState([])
+      // 面板每次切页回来都会重新挂载组件，所有 state 归零。
+      // 用一份「最近一次成功的结果」做初始值，回到页面就能先画出上次的样子，
+      // 再由后台静默更新——不再出现「正在读取登录态…」的空窗，也就不会看起来像重新登录。
+      const seed = readSnapshot()
+      const [status, setStatus] = useState(seed.status || null)
+      const [orders, setOrders] = useState(seed.orders || [])
+      const [deliveries, setDeliveries] = useState(seed.deliveries || [])
+      const [cards, setCards] = useState(seed.cards || [])
+      const [items, setItems] = useState(seed.items || [])
       const [itemDraft, setItemDraft] = useState({ itemId: '', title: '', skills: '' })
-      const [auth, setAuth] = useState(null)
+      const [auth, setAuth] = useState(seed.auth || null)
       const [settings, setSettings] = useState(null)
       const [skillList, setSkillList] = useState([])
       const [agentList, setAgentList] = useState([])
@@ -1791,6 +2017,7 @@ window.__ModuleLoader__.load({
       const [draft, setDraft] = useState(EMPTY_CARD)
       const [loginOpen, setLoginOpen] = useState(false)
       const [login, setLogin] = useState({ state: 'idle' })
+      const [chatDegraded, setChatDegraded] = useState(false)
       const [steps, setSteps] = useState(null)
 
       const refresh = useCallback(async (opts = {}) => {
@@ -1804,7 +2031,8 @@ window.__ModuleLoader__.load({
             safe(rpc({ op: 'cards' })),
             safe(rpc({ op: 'itemLinks' })),
             // 只有首次和用户手动刷新才去读登录态；登录态要拉起 worker，很慢。
-            opts.skipAuth ? Promise.resolve(null) : safe(rpc({ op: 'auth' })),
+            // forceAuth：登录状态刚被改变（扫码成功/退出/切账号），必须越过后端 30 秒缓存。
+            opts.skipAuth ? Promise.resolve(null) : safe(rpc({ op: 'auth', force: Boolean(opts.forceAuth) })),
             safe(rpc({ op: 'settings' })),
             safe(rpc({ op: 'accounts' })),
             safe(rpc({ op: 'services' })),
@@ -1821,6 +2049,16 @@ window.__ModuleLoader__.load({
           if (ac && !ac.__error && Array.isArray(ac)) setAccounts(ac)
           if (sv && !sv.__error && Array.isArray(sv)) setServices(sv)
           if (ev && !ev.__error && Array.isArray(ev)) setEvents(ev)
+          // 只把「这一轮真正拿到」的字段写进快照，失败字段保留上次的值。
+          const unbKey = (au && !au.__error && au.unb) ? String(au.unb) : ''
+          writeSnapshot(unbKey, {
+            ...(st && !st.__error ? { status: st } : {}),
+            ...(od && !od.__error ? { orders: od } : {}),
+            ...(dl && !dl.__error ? { deliveries: dl } : {}),
+            ...(cd && !cd.__error ? { cards: cd } : {}),
+            ...(il && !il.__error ? { items: il } : {}),
+            ...(au && !au.__error ? { auth: au } : {}),
+          })
           if (ck && !ck.__error) {
             setSteps(ck)
             // 配置齐全的人自动进聊天页，不用每次落在引导页。
@@ -1836,10 +2074,22 @@ window.__ModuleLoader__.load({
       }, [])
 
       useEffect(() => {
-        // 首屏完整拉一次（含登录态），之后每 5 秒只做轻量刷新：状态/订单/卡券/清单，跳过登录态。
-        refresh()
+        // 首屏：先秒开。
+        //   1) 有本地快照 → 先用快照渲染（登录态/订单/卡券/清单都是上次的真实结果），
+        //      不显示「正在读取登录态…」，也就不像重新登录；
+        //   2) 登录态校验放后台：它要拉起 worker，冷启动可能要十几秒，
+        //      让它阻塞首屏正是「重进一次像重新登录」的根源；
+        //   3) 剩下每 5 秒只做轻量刷新（跳过登录态）。
+        refresh({ skipAuth: true })
+        const verifyTimer = setTimeout(() => {
+          // 后台校验一次真实登录态并静默替换；失败也不清空已有画面。
+          void refresh({ forceAuth: true })
+        }, 300)
         const timer = setInterval(() => { void refresh({ skipAuth: true }) }, 5000)
-        return () => clearInterval(timer)
+        return () => {
+          clearTimeout(verifyTimer)
+          clearInterval(timer)
+        }
       }, [refresh])
 
       async function quickSetup({ itemId, content, mode }) {
@@ -2072,12 +2322,20 @@ window.__ModuleLoader__.load({
         setNotice('')
         try {
           await rpc({ op: 'logout' }, 30000)
-          setAuth({ loading: false, valid: false, unb: '', tracknick: '' })
+          setAuth({ loading: false, valid: false, state: 'logged_out', unb: '', tracknick: '' })
+          // 退出后所有账号级数据必须立刻从界面消失（后端已返回空，这里同步清一下，
+          // 免得刷新完成前旧列表还挂在屏幕上）。
           setChats([])
           setActiveChat(null)
           setChatMessages([])
+          setOrders([])
+          setRemoteOrders([])
+          setDeliveries([])
+          setCards([])
+          setItems([])
+          setShopItems([])
           await refresh()
-          setNotice('已退出登录')
+          setNotice('已退出登录：本地数据已隐藏（未删除），重新扫码登录即可恢复')
         } catch (err) {
           setError(String(err.message || err))
         } finally {
@@ -2101,6 +2359,13 @@ window.__ModuleLoader__.load({
         try {
           const data = await rpc({ op: 'chats', fetchNum: 200, refresh }, refresh ? 120000 : 15000)
           const next = (data && data.sessions) || []
+          // 会话列表降级（IM 分页接口不可用、走备用通道）时提示一句：
+          // 用户看到「手机发了消息插件没显示」时，至少知道是通道问题而不是消息丢了。
+          if (data && data.degraded) {
+            setChatDegraded(true)
+          } else {
+            setChatDegraded(false)
+          }
           // 增量合并：没变化的会话复用原对象，避免整表重渲染和闪烁。
           setChats((prev) => {
             const old = new Map(prev.map((c) => [c.session_id, c]))
@@ -2259,10 +2524,36 @@ window.__ModuleLoader__.load({
         }
       }
 
+      // 订单分页：以库为准（远程列表只补平台状态），翻页不会漏数据。
+      const [orderPaged, setOrderPaged] = useState(null)
+      const loadOrderPage = useCallback(async (page) => {
+        try {
+          const data = await rpc({ op: 'orders', page, pageSize: 20 }, 30000)
+          if (data && Array.isArray(data.rows)) setOrderPaged(data)
+        } catch (err) {
+          setError(String(err.message || err))
+        }
+      }, [])
       useEffect(() => {
         if (tab !== 'orders') return undefined
-        // 先用本地库秒开（orders 已经是库里的订单），再异步打闲鱼接口补全。
+        void loadOrderPage(1)
         if (remoteOrders.length === 0 && !remoteOrdersLoading) void loadRemoteOrders()
+        return undefined
+      }, [tab])
+
+      // 发货记录同样分页：数据量会随发货增长。
+      const [deliveryPaged, setDeliveryPaged] = useState(null)
+      const loadDeliveryPage = useCallback(async (page) => {
+        try {
+          const data = await rpc({ op: 'deliveries', page, pageSize: 20 }, 30000)
+          if (data && Array.isArray(data.rows)) setDeliveryPaged(data)
+        } catch (err) {
+          setError(String(err.message || err))
+        }
+      }, [])
+      useEffect(() => {
+        if (tab !== 'deliveries') return undefined
+        void loadDeliveryPage(1)
         return undefined
       }, [tab])
 
@@ -2277,17 +2568,27 @@ window.__ModuleLoader__.load({
       }, [tab])
 
       useEffect(() => {
-        if (!loginOpen) return
+        if (!loginOpen) return undefined
+        let settled = false
         const timer = setInterval(async () => {
+          if (settled) return
           try {
             const st = await rpc({ op: 'login-status' })
             setLogin(st)
-            if (st.state === 'done') {
-              await refresh()
-              setTimeout(() => {
-                setLoginOpen(false)
-                setLogin({ state: 'idle' })
-              }, 1200)
+            if (st.state === 'done' || st.state === 'error') {
+              // 只会收尾一次：以前 done 之后定时器还在跑，每秒都强制重读登录态
+              // （每次都拉起 worker），网络差的时候能把面板拖住。
+              settled = true
+              // 扫码成功必须强制重读登录态：否则后端缓存里还是扫码前的 expired，
+              // 弹层关了但顶上依然显示「登录已过期」，用户会以为没登上。
+              await refresh({ forceAuth: true })
+              if (st.state === 'done' && st.verified !== false) {
+                setTimeout(() => {
+                  setLoginOpen(false)
+                  setLogin({ state: 'idle' })
+                }, 1200)
+              }
+              // verified === false：留在弹层里把原因说清楚，用户自己关。
             }
           } catch {
             // 轮询失败不打扰用户
@@ -2296,11 +2597,49 @@ window.__ModuleLoader__.load({
         return () => clearInterval(timer)
       }, [loginOpen, refresh])
 
+      // 登录态四态：用户需要一眼看出「能刷新」还是「只能看本地」。
+      // 没有 auth 时只在这台机器上真的没有快照时才说「正在读取」；
+      // 有快照却还没拿到新结果，就先按快照显示，别一闪而过像重新登录。
+      const authState = (auth && auth.state) || (auth && auth.valid ? 'ok' : 'never')
       const authLine = auth
-        ? (auth.valid
+        ? (authState === 'ok'
           ? `已登录 ${auth.tracknick || auth.unb}${auth.tracknick && auth.unb ? `（unb ${auth.unb}）` : ''}`
-          : (auth.error ? `未登录：${auth.error}` : '未登录'))
+          : (authState === 'expired'
+            ? `登录已过期（${auth.tracknick || auth.unb}）· 本地数据仍可查看，刷新需要重新扫码`
+            : (authState === 'logged_out'
+              ? '已退出登录 · 本地数据已隐藏，重新登录即可恢复'
+              : (authState === 'unknown'
+                ? `登录态无法确认：${auth.error || '网络异常'}` : '未登录'))))
         : '正在读取登录态…'
+
+      // 只要还可能存在登录痕迹（有账号、有过 unb），就给「退出」入口。
+      // 但真的退出过一次（logged_out）就不需要再显示，否则点它没意义。
+      const canLogout = Boolean(auth) && authState !== 'logged_out'
+        && (authState === 'expired' || authState === 'unknown' || Boolean(auth.valid)
+          || Boolean(auth.unb) || accounts.length > 0)
+
+      // 过期/未登录时给一条显眼的横幅，把「重新扫码」放到伸手可及的地方。
+      const needLogin = auth && auth.valid !== true && authState !== 'unknown'
+      const loginBanner = needLogin
+        ? h('div', {
+          style: {
+            display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap',
+            padding: '10px 14px', borderRadius: '10px', marginBottom: '12px',
+            border: '1px solid rgba(220,38,38,.45)', background: 'rgba(220,38,38,.08)',
+          },
+        },
+          h('span', { style: { fontSize: '13px', fontWeight: 600, color: '#dc2626' } },
+            authState === 'expired'
+              ? '登录已过期：可以继续查看本地历史数据，但无法刷新、无法发货、无法回复。'
+              : (authState === 'logged_out'
+                ? '已退出登录：本地数据已全部隐藏（数据仍然保留，未删除）。'
+                : '还没有登录闲鱼账号。')),
+          h('span', { style: { flex: 1 } }),
+          h('button', {
+            style: { ...S.btn, background: '#dc2626', color: '#fff', border: 'none', fontWeight: 600 },
+            onClick: openLogin,
+          }, '重新扫码登录'))
+        : null
 
       const meta = status
         ? `${authLine} · 轮询 ${status.config.pollSeconds}s · AI 客服 ${status.ai ? '开' : '关'} · 可用卡密 ${status.cards} 张`
@@ -2368,9 +2707,12 @@ window.__ModuleLoader__.load({
             onClick: () => setTab('migrate'),
           }, '导入导出'),
           h('button', { style: S.btn, onClick: openLogin }, '扫码登录'),
-          (auth && auth.valid)
+          // 退出按钮只在登录态可用时才出现 → 过期后没有任何退出入口，用户被卡死。
+          // 只要「还有账号数据 / cookie 存在」就给退出：过期、未知都算。
+          canLogout
             ? h('button', {
               style: { ...S.btn, color: '#dc2626', borderColor: 'rgba(220,38,38,.4)' },
+              title: authState === 'expired' ? '当前登录已过期，退出可以清空本地展示' : '退出登录',
               onClick: doLogout, disabled: busy === 'logout',
             }, busy === 'logout' ? '退出中…' : '退出')
             : null,
@@ -2380,21 +2722,33 @@ window.__ModuleLoader__.load({
             onClick: runTick, disabled: !!busy,
           }, busy === 'tick' ? '处理中…' : '立即处理一轮')),
         h('div', { style: { ...S.muted, marginBottom: '14px', padding: '8px 12px', borderRadius: '8px', background: 'rgba(127,127,127,.08)', display: 'flex', alignItems: 'center', flexWrap: 'wrap' } }, meta, watchChip),
+        loginBanner,
         error ? h('div', { style: S.err }, error) : null,
         notice ? h('div', { style: { ...S.muted, marginBottom: '10px' } }, notice) : null,
-        h('div', { style: S.tabs },
+        h('div', { style: { ...S.tabs, flex: 'none' } },
           ['chat', 'orders', 'cards', 'items', 'services', 'netdisk', 'notify', 'pending', 'deliveries'].map((k) =>
             h('div', { key: k, style: S.tab(tab === k), onClick: () => setTab(k) },
               {
                 chat: '聊天', orders: '订单', cards: '卡券', items: '商品',
                 services: '客服', netdisk: '网盘', notify: '通知', pending: '待人工', deliveries: '发货记录',
               }[k]))),
-        tab === 'start' ? h(StartTab, {
-          steps, shopItems, busy, notice,
-          onLogin: openLogin,
-          onGo: setTab,
-          onQuickSetup: quickSetup,
-        }) : null,
+        // 只有这块滚动：头部、横幅、标签栏固定不动，窗口怎么缩放都对齐。
+        h('div', { style: S.body },
+          // 会话列表降级提示：不阻断使用，但要让用户知道「可能不全」。
+          tab === 'chat' && chatDegraded
+            ? h('div', {
+              style: {
+                flex: 'none', marginBottom: '8px', padding: '7px 12px', borderRadius: '8px', fontSize: '12px',
+                border: '1px solid rgba(217,119,6,.4)', background: 'rgba(217,119,6,.08)', color: '#b45309',
+              },
+            }, '会话列表正在走备用通道，可能不全。点上方「刷新」重试；若长期如此，检查是否有其它客户端占着闲鱼登录。')
+            : null,
+          tab === 'start' ? h(StartTab, {
+            steps, shopItems, busy, notice,
+            onLogin: openLogin,
+            onGo: setTab,
+            onQuickSetup: quickSetup,
+          }) : null,
         tab === 'chat' ? h(ChatTab, {
           chats, activeChat, messages: chatMessages, replyText, setReplyText,
           onPick: loadChat, onSend: sendReply,
@@ -2403,7 +2757,10 @@ window.__ModuleLoader__.load({
           selfUserId: (auth && auth.unb) || '', avatars, events,
         }) : null,
         tab === 'orders' ? h(OrdersTab, {
-          orders: remoteOrders, localOrders: orders,
+          orders: remoteOrders,
+          localOrders: orderPaged && orderPaged.rows ? orderPaged.rows : orders,
+          pager: orderPaged,
+          onPage: loadOrderPage,
           onRefresh: loadRemoteOrders, loading: remoteOrdersLoading,
           onDetail: openOrderDetail,
         }) : null,
@@ -2427,11 +2784,18 @@ window.__ModuleLoader__.load({
           onEdit: (s) => setServiceDialog({ service: s }),
           onDelete: removeService,
         }) : null,
-        tab === 'deliveries' ? h(DeliveriesTab, { deliveries, onDetail: (o) => setOrderDetailId(o.order_no) }) : null,
+        tab === 'deliveries' ? h(DeliveriesTab, {
+          deliveries: deliveryPaged && deliveryPaged.rows ? deliveryPaged.rows : deliveries,
+          pager: deliveryPaged,
+          onPage: loadDeliveryPage,
+          onDetail: (o) => setOrderDetailId(o.order_no),
+        }) : null,
         tab === 'netdisk' ? h(NetdiskTab, { onNotice: setNotice }) : null,
         tab === 'notify' ? h(NotifyTab, { onNotice: setNotice }) : null,
         tab === 'pending' ? h(PendingTab, { onNotice: setNotice }) : null,
-        tab === 'migrate' ? h(MigrateTab, { onNotice: setNotice, onImported: refresh }) : null,
+        tab === 'migrate' ? h(MigrateTab, { onNotice: setNotice, onImported: refresh }) : null
+        ),
+        // 弹窗放在滚动区之外：otherwise 会被 body 的 overflow 裁掉。
         loginOpen ? h(LoginDialog, { login, onClose: closeLogin }) : null,
         orderDetailId ? h(OrderDetailDialog, { orderId: orderDetailId, onClose: () => setOrderDetailId(null) }) : null,
         itemDetailItem ? h(ItemDetailDialog, { item: itemDetailItem, onClose: () => setItemDetailItem(null) }) : null,

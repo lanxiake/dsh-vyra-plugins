@@ -127,6 +127,10 @@ export function createDispatcher({
    * 生成型：必须由 links 从网盘路径生成，失败抛带 code 的 Error。
    */
   async function generateContent(card, order) {
+    // 只有 generate 型才需要网盘路径。
+    // 注意这里必须**先判 mode，再判 path**：以前是反过来的，
+    // 结果任何「没填网盘路径」的商品（比如纯卡密、表情包素材包）都会在
+    // 生成这一步被 path_required 拦下，明明卡券内容（pool 里的卡密）早就配好了。
     if (card.mode !== 'generate') {
       const content = store.consumeCard(card.id)
       if (content == null) throw Object.assign(new Error('card_exhausted'), { code: 'card_exhausted' })
@@ -134,14 +138,22 @@ export function createDispatcher({
     }
     if (!links) throw Object.assign(new Error('generate_unavailable'), { code: 'generate_unavailable' })
     const source = card.source_id ? store.getCardSourceById?.(card.source_id) : null
-    const path = String(card.source_path || source?.path || '').trim()
+    // 网盘页保存的是 card_sources（按商品+规格），并不会回填 cards.source_id，
+    // 所以 generate 卡券的 source_id 天然是 0。必须能按 (商品, 规格) 找回那条路径，
+    // 否则网盘面板显示「已配置」，发货却永远 path_required。
+    const fallbackSource = source || store.getCardSourceBySpec?.(order.item_id, order.spec_value || '', account()) || null
+    const path = String(card.source_path || fallbackSource?.path || '').trim()
     if (!path) throw Object.assign(new Error('path_required'), { code: 'path_required' })
+    // 用哪家网盘由这条来源自己说了算：同一商品可以同时配夸克和百度，
+    // 配在哪家就从哪家取链接，不要统一落到默认网盘上。
+    const provider = String(card.source_provider || fallbackSource?.provider || '').trim()
     const out = await links.obtain({
       itemId: order.item_id,
       specValue: order.spec_value || '',
       path,
-      strategy: card.strategy || source?.strategy || 'reuse',
-      expireDays: Number(card.expire_days || source?.expire_days || 7),
+      provider,
+      strategy: card.strategy || fallbackSource?.strategy || 'reuse',
+      expireDays: Number(card.expire_days || fallbackSource?.expire_days || 7),
       orderNo: order.order_no,
     })
     return out.text
@@ -204,9 +216,13 @@ export function createDispatcher({
       content = await generateContent(card, order)
     } catch (err) {
       const code = err?.code || 'generate_failed'
+      // code 和 message 经常是同一个词（path_required 抛的 Error.message 也是
+      // 'path_required'），直接拼会得到 `path_required:path_required` 这种没有信息量的
+      // 原因，面板上根本看不出到底缺什么。相同就不重复拼接。
+      const detail = String(err?.message || err || '')
       const reason = code === 'card_exhausted'
         ? 'card_exhausted'
-        : `${RETRYABLE.test(code) ? code : 'generate_failed'}:${err?.message || err}`
+        : (RETRYABLE.test(code) ? code : 'generate_failed') + (detail && detail !== code ? `:${detail}` : '')
       return fail(order, reason, 0, { itemTitle: item?.title })
     }
 

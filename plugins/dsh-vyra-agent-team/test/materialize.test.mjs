@@ -10,7 +10,7 @@
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { after, test } from 'node:test'
+import { after, describe, test } from 'node:test'
 
 import { IDENTITY_SECTION } from '../lib/constants.js'
 import { CAPABILITIES, FAIL_REASON, SKIP_REASON, toolsFor } from '../lib/members/capabilities.js'
@@ -411,7 +411,10 @@ test('首次物化：agents.create 收到 §4.2 的形状，setup 挂上 agent-t
   assert.equal(sections[0].name, IDENTITY_SECTION)
   assert.equal(sections[0].order, 10100)
   assert.equal(IDENTITY_SECTION, 'agent-team:identity')
-  assert.equal(sections[0].text(), '你负责把 auth 模块拆出来，先读再改。')
+  // 静态人格段 = persona + 回答通道说明（没这句话，模型不知道自己说的话用户看不见）。
+  const identityText = sections[0].text()
+  assert.ok(identityText.startsWith('你负责把 auth 模块拆出来，先读再改。'), identityText)
+  assert.match(identityText, /team_post/u)
 })
 
 test('首次物化：sessionId 与 runtimeSetup 真的写到了磁盘（不是只改内存）', async () => {
@@ -523,7 +526,7 @@ test('改 persona：新建会话、旧会话收到恰好一条说明，名册指
   assert.equal(second.reused, false)
   assert.equal(second.sessionId, SESSION_2)
   assert.equal(agents.calls.length, 2, '定义变了必须新建会话（§4.3）')
-  assert.equal(agents.calls[1].ctx.systemPrompt.sections[0].text(), '你现在负责前端。')
+  assert.ok(agents.calls[1].ctx.systemPrompt.sections[0].text().startsWith('你现在负责前端。'))
 
   assert.equal(agents.followups.length, 1, '旧会话必须收到恰好一条说明')
   const [note] = agents.followups
@@ -1150,4 +1153,168 @@ test('目录常量与物化约定一致：IDENTITY_ORDER 是 10100，能力 id �
     assert.equal(typeof capability.id, 'string')
     assert.ok(capability.tools.length > 0, `${capability.id} 必须至少给一个工具`)
   }
+})
+
+// ---------------------------------------------------------------------------
+// Bot 没配模型 → 回落到宿主默认模型（真机："发了消息没有任何回复"的根因）
+// ---------------------------------------------------------------------------
+
+const TIMEOUT_MS = 5000
+
+describe('★ 默认模型回落', () => {
+  /** 宿主的默认模型服务替身（形状与 `dsh-agent-default-model` 一致）。 */
+  const defaultModelService = { currentSelection: () => ({ provider: 'cli-claude', model: 'default', reasoningEffort: 'high' }) }
+
+  test('Bot model 为 null 且宿主有默认模型 → agentOptions 带上它', { timeout: TIMEOUT_MS }, async () => {
+    const agents = fakeAgents()
+    const { rt, root } = await setupTeam({ agents })
+    // 名册里把模型清空（模拟"面板新建的 Bot 没配模型"）。
+    await editAgent(root, { model: null })
+    const withDefault = {
+      ...rt,
+      get: (name) => (name === 'agentDefaultModel' ? defaultModelService : (name === 'agents' ? agents : undefined)),
+    }
+
+    const result = await materialize(withDefault, TEAM, MEMBER)
+    assert.equal(result.ok, true, JSON.stringify(result))
+
+    const sent = agents.calls[0].options.agentOptions
+    assert.equal(sent.provider, 'cli-claude', '★ 没配模型时必须用宿主的默认 provider')
+    assert.equal(sent.model, 'default')
+    assert.equal(sent.reasoningEffort, 'high', '默认模型带 effort 时一起带上')
+    assert.ok(
+      (result.warnings ?? []).some((line) => line.includes('默认模型')),
+      '★ 回落这件事要写进 warnings（用户得知道模型不是自己配的）',
+    )
+
+    const disk = await onDisk(root)
+    assert.deepEqual(disk.agents[MEMBER].runtimeSetup.agentOptions, sent, 'runtimeSetup 记的是**实际传出去**的那份')
+    assert.equal(disk.agents[MEMBER].runtimeSetup.defaultModel?.provider, 'cli-claude', '标出来这是回落的')
+  })
+
+  test('Bot 自己配了模型 → 不回落，也不带 defaultModel 标记', { timeout: TIMEOUT_MS }, async () => {
+    const agents = fakeAgents()
+    const { rt, root } = await setupTeam({ agents, agent: { model: { provider: 'deepseek', model: 'chat' } } })
+    const withDefault = {
+      ...rt,
+      get: (name) => (name === 'agentDefaultModel' ? { currentSelection: () => ({ provider: 'other', model: 'x' }) } : (name === 'agents' ? agents : undefined)),
+    }
+    const result = await materialize(withDefault, TEAM, MEMBER)
+    assert.equal(result.ok, true, JSON.stringify(result))
+    const sent = agents.calls[0].options.agentOptions
+    assert.equal(sent.provider, 'deepseek', '用的是 Bot 自己的 provider')
+    const disk = await onDisk(root)
+    assert.equal(disk.agents[MEMBER].runtimeSetup.defaultModel, undefined, '不是回落来的，不打标记')
+  })
+
+  test('宿主没有默认模型服务 → 不编一个，照常建会话', { timeout: TIMEOUT_MS }, async () => {
+    const agents = fakeAgents()
+    const { rt, root } = await setupTeam({ agents })
+    await editAgent(root, { model: null })
+    const result = await materialize(rt, TEAM, MEMBER)
+    assert.equal(result.ok, true, '★ 服务缺失不等于物化失败（让宿主的报错原样露出来）')
+    assert.deepEqual(agents.calls[0].options.agentOptions ?? {}, {}, '不塞任何假 provider')
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 2026-12-04：Lead 会话镜像必须**落盘之后**再写（否则 Lead 的 team_list 被守卫拒）
+// ---------------------------------------------------------------------------
+
+test('★ 物化 Lead：落盘后把**新会话 id**写进 rt.leadSessions（真机曾是空的 → Lead 说"看不到成员"）', { timeout: TIMEOUT_MS }, async () => {
+  const agents = fakeAgents()
+  const { rt } = await setupTeam({ agents, tools: true })
+  const result = await materialize(rt, TEAM, LEAD)
+  assert.equal(result.ok, true, JSON.stringify(result))
+
+  assert.ok(rt.leadSessions !== undefined && rt.leadSessions !== null, 'rt.leadSessions 必须被建出来')
+  const has = rt.leadSessions instanceof Map
+    ? rt.leadSessions.has(result.sessionId)
+    : rt.leadSessions instanceof Set
+      ? rt.leadSessions.has(result.sessionId)
+      : rt.leadSessions(result.sessionId) === true
+  assert.equal(has, true, `镜像里应当有 Lead 的新会话 ${result.sessionId}：${JSON.stringify([...rt.leadSessions ?? []])}`)
+  // 名册里的那条也要指向它（镜像不是凭空多一个 id）。
+  const roster = await rt.readTeam(TEAM)
+  assert.equal(roster.agents[LEAD].sessionId, result.sessionId)
+})
+
+test('★ 物化成员**不**动 Lead 镜像（只有 Lead 的会话能调 Lead 工具）', { timeout: TIMEOUT_MS }, async () => {
+  const agents = fakeAgents()
+  const { rt } = await setupTeam({ agents, tools: true })
+  await materialize(rt, TEAM, LEAD)
+  const leadId = rt.leadSessions instanceof Map ? [...rt.leadSessions.keys()][0] : [...(rt.leadSessions ?? [])][0]
+  const member = await materialize(rt, TEAM, MEMBER)
+  assert.equal(member.ok, true, JSON.stringify(member))
+  const hasMember = rt.leadSessions instanceof Map
+    ? rt.leadSessions.has(member.sessionId)
+    : rt.leadSessions instanceof Set
+      ? rt.leadSessions.has(member.sessionId)
+      : rt.leadSessions(member.sessionId) === true
+  assert.equal(hasMember, false, '成员的会话不能进 Lead 镜像')
+  const stillLead = rt.leadSessions instanceof Map
+    ? rt.leadSessions.has(leadId)
+    : rt.leadSessions instanceof Set
+      ? rt.leadSessions.has(leadId)
+      : rt.leadSessions(leadId) === true
+  assert.equal(stillLead, true, 'Lead 的会话仍然在镜像里')
+})
+
+// ---------------------------------------------------------------------------
+// agent preset：真机的 read/write 挂在预设作用域里，物化时必须挂上（2026-12-05）
+// ---------------------------------------------------------------------------
+
+test('★ setup 里会挂宿主默认 agent preset（read/write 只存在于预设作用域）', async () => {
+  const agents = fakeAgents()
+  const mounted = []
+  const { root, rt } = await setupTeam({ agents })
+  rt.get = (name) => (name === 'agentPresets'
+    ? { defaultId: 'standard', mount: async (agentCtx, id) => { mounted.push({ agentCtx, id }); return { id } } }
+    : undefined)
+
+  const result = await materialize(rt, TEAM, MEMBER)
+  assert.equal(result.ok, true, JSON.stringify(result))
+  assert.equal(mounted.length, 1, '★ 每个会话都要挂一次预设')
+  assert.equal(mounted[0].id, 'standard', '没指定时用 registry 的 defaultId')
+  assert.equal(typeof mounted[0].agentCtx, 'object', '挂到 setup 收到的那个作用域上')
+  // 结论落盘：排查"能力工具为什么没装上"第一眼看它。
+  assert.deepEqual((await onDisk(root)).agents[MEMBER].runtimeSetup.preset, { mounted: true, id: 'standard' })
+})
+
+test('★ options.preset 优先于 registry.defaultId', async () => {
+  const agents = fakeAgents()
+  const { rt } = await setupTeam({ agents })
+  const seen = []
+  rt.get = (name) => (name === 'agentPresets'
+    ? { defaultId: 'standard', mount: async (_ctx, id) => { seen.push(id); return { id } } }
+    : undefined)
+
+  const result = await materialize(rt, TEAM, MEMBER, { preset: 'programming' })
+  assert.equal(result.ok, true, JSON.stringify(result))
+  assert.deepEqual(seen, ['programming'])
+})
+
+test('★ 没有预设服务时物化照常成功（不因缺 registry 就失败）', async () => {
+  const agents = fakeAgents()
+  const { rt } = await setupTeam({ agents })
+  rt.get = () => undefined
+  const result = await materialize(rt, TEAM, MEMBER)
+  assert.equal(result.ok, true, JSON.stringify(result))
+})
+
+test('★ 预设挂载抛错：物化不失败，原因记进 runtimeSetup.preset 并告警', async () => {
+  const agents = fakeAgents()
+  const { root, rt } = await setupTeam({ agents })
+  rt.get = (name) => (name === 'agentPresets'
+    ? { defaultId: 'standard', mount: async () => { throw new Error('preset boom') } }
+    : undefined)
+  const warns = []
+  rt.warn = (message) => warns.push(String(message))
+
+  const result = await materialize(rt, TEAM, MEMBER)
+  assert.equal(result.ok, true, '挂不上预设不等于会话建不出来')
+  const preset = (await onDisk(root)).agents[MEMBER].runtimeSetup.preset
+  assert.equal(preset.mounted, false)
+  assert.match(String(preset.reason), /preset boom/)
+  assert.match(warns.join(' '), /预设/)
 })

@@ -14140,3 +14140,340 @@ video.wl-viewer-media {
 .wl-xp-table-row .wl-xp-pick-name {
   max-width: 320px;
 }
+/* ═══════════════════════════════════════════════════════════════════════════
+ * 导出页：导出路径 + 目录结构工具栏
+ *
+ * 用户 2026-12-02 给的截图第一条：
+ *     导出路径 [C:\...\Downloads] 📁   |   目录结构 [A][B][C]
+ *
+ * ## 这一批**只写新类名**（`.wl-xp-pathbar-*` / `.wl-xp-layouts`）
+ *
+ * 上一轮我为了对齐截图去改 `.wl-xp-bar`，结果那是**底部提交栏**，
+ * 一改就把整个页面挤歪了（已回退）。所以这次一个新类名都不蹭别人的。
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+/* 整条工具栏：一行排开，换行时也保持对齐。 */
+.wl-xp-pathbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 12px;
+  background: var(--dsw-alias-bg-base);
+}
+
+/* "导出路径" / "目录结构" 这两个小标签：次要色，不抢输入框。 */
+.wl-xp-pathbar-label {
+  flex: none;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+/* 路径输入框：吃掉中间的空间，最少 240px（再窄就换行，不挤成一团）。 */
+.wl-xp-pathbar-input {
+  flex: 1 1 240px;
+  min-width: 200px;
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 4%, var(--dsw-alias-bg-base));
+  color: var(--dsw-alias-label-primary);
+  font-family: inherit;
+  font-size: 13px;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+/* 聚焦：底色变白 + 一圈淡主色描边（与全站输入框一致的手感）。 */
+.wl-xp-pathbar-input:focus {
+  border-color: color-mix(in srgb, var(--dsw-alias-brand-primary) 45%, transparent);
+  background: var(--dsw-alias-bg-base);
+  outline: none;
+}
+
+/* 打开目录 / 保存：两个小方按钮。 */
+.wl-xp-pathbar-open,
+.wl-xp-pathbar-save {
+  flex: none;
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.wl-xp-pathbar-open:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--dsw-alias-label-primary) 28%, transparent);
+  color: var(--dsw-alias-label-primary);
+}
+
+/* 有改动时才出现的「保存」：用主色实心，是全条最该点的那个。 */
+.wl-xp-pathbar-save {
+  border-color: transparent;
+  background: var(--dsw-alias-brand-primary);
+  color: var(--dsw-alias-bg-base);
+  font-weight: 600;
+}
+
+.wl-xp-pathbar-save:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* 保存结果那几个小字：成功绿 / 失败红 / 提示次要色。 */
+.wl-xp-pathbar-note {
+  flex: none;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.wl-xp-pathbar-note[data-tone='ok'] {
+  color: var(--dsw-alias-state-success-primary);
+}
+
+.wl-xp-pathbar-note[data-tone='error'] {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.wl-xp-pathbar-note[data-tone='muted'] {
+  color: var(--wl-text-3);
+}
+
+/* 目录结构三档：与页签同一套分段控件手感。 */
+.wl-xp-layouts {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 5%, var(--dsw-alias-bg-base));
+}
+
+.wl-xp-layouts .wl-chip {
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.wl-xp-layouts .wl-chip[aria-pressed='true'] {
+  background: var(--dsw-alias-bg-base);
+  color: var(--dsw-alias-label-primary);
+  font-weight: 600;
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--dsw-alias-label-primary) 12%, transparent);
+}
+
+.wl-xp-layouts .wl-chip:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+/* ═══════════════════════════════════════════════════════════════════════════
+ * 导出页表格：头像与名字靠左对齐（用户 2026-12-02）
+ *
+ * 截图里那一格是「头像 + 名字 + wxid」竖排/横排的一块。
+ * 它被 `flex: 1 1 auto` 撑满中间所有空间，如果中途有 `justify-content: center`
+ * 或 `text-align: center` 落到这一格上，整块就会飘到中间去。
+ *
+ * 这里把这一格的三层都钉成靠左：
+ *
+ *   .wl-xp-pick        外层（头像 + 文字块）
+ *   .wl-xp-pick-row    再往里的那一行
+ *   .wl-xp-pick-main   文字块（名字 / id 两行）
+ *
+ * 数字列仍然居中（`.wl-xp-cell-type` 那几条不动）——
+ * 表头删掉之后，数字靠居中更好对位。
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+.wl-xp-table-row .wl-xp-pick,
+.wl-xp-table-row .wl-xp-pick-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  text-align: left;
+  min-width: 0;
+}
+
+/* 文字块：两行都从左边起。 */
+.wl-xp-table-row .wl-xp-pick-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  text-align: left;
+}
+
+/* 名字与 wxid 各自也不许居中。 */
+.wl-xp-table-row .wl-xp-pick-name,
+.wl-xp-table-row .wl-xp-pick-last {
+  text-align: left;
+}
+
+/* 头像钉在最左边，且不被压缩。 */
+.wl-xp-table-row .wl-xp-pick > :first-child {
+  flex: none;
+  margin-left: 0;
+}
+
+/* 列表里那些「会话 / 联系人」同款的单独一行（`PickList` 用的也是 `.wl-xp-pick`），
+ * 同样靠左——两处不该长得不一样。 */
+.wl-xp-list .wl-xp-pick {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  text-align: left;
+}
+/* ═══════════════════════════════════════════════════════════════════════════
+ * 导出页：工具栏一行 + 头像与名字并排（用户 2026-12-02）
+ *
+ * ## ① 会话那一格：头像与「名字 + 最近消息」**并排**，不竖排
+ *
+ * 结构是：
+ *
+ *     .wl-xp-pick            ← 一行 flex
+ *       Avatar               ← 头像
+ *       .wl-xp-pick-main     ← flex column：名字 / wxid 两行
+ *
+ * 所以「名字 + id」在 main 里面仍是两行（那是**两行文字**），
+ * 但**头像与文字块本身是并排**的。上一轮我加 `align-items: flex-start` 时
+ * 只动了 main 内部，没有把两者排成一行——这里明确写出来。
+ *
+ * ## ② 工具栏一行：不换行
+ *
+ * `.wl-xp-table-head` 原来是 `flex-wrap: wrap`，窗口一窄就把
+ * 「页签 / 搜索 / 勾选」拆成两三行。用户要求它们**在一行里**：
+ * 页签、已选、批量、自动化、搜索全部横排，超出部分横向滚动而不是换行。
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ── ① 头像 + 文字块 并排 ────────────────────────────────────────── */
+.wl-xp-table-row .wl-xp-pick,
+.wl-xp-list .wl-xp-pick {
+  display: flex;
+  flex-direction: row;      /* 明确：横向排列 */
+  align-items: center;      /* 头像与两行文字垂直居中 */
+  justify-content: flex-start;
+  gap: 10px;
+  text-align: left;
+  min-width: 0;
+}
+
+/* 文字块保持竖排（名字 / id 是两行），但从左边起。 */
+.wl-xp-table-row .wl-xp-pick-main,
+.wl-xp-list .wl-xp-pick-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  min-width: 0;
+  text-align: left;
+}
+
+/* 头像不压缩、不换行。 */
+.wl-xp-table-row .wl-xp-pick > :first-child,
+.wl-xp-list .wl-xp-pick > :first-child {
+  flex: none;
+}
+
+/* 名字这一行：名字 + 类型标签 也是并排的（标签跟在名字后面，不另起一行）。 */
+.wl-xp-table-row .wl-xp-pick-main > :first-child,
+.wl-xp-list .wl-xp-pick-main > :first-child {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* ── ② 工具栏一行：不换行 ────────────────────────────────────────── */
+.wl-xp-table-head {
+  display: flex;
+  flex-wrap: nowrap;        /* 关键：不换行 */
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  /* 一行装不下时**横向滚动**，而不是把内容挤成两三行或压扁。 */
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+/* 页签那一组也不许换行。 */
+.wl-xp-table-head .wl-xp-tabs {
+  display: flex;
+  flex-wrap: nowrap;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+
+/* 页签里的每一项都不许被压扁。 */
+.wl-xp-table-head .wl-xp-tabs .wl-chip {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* 搜索框：吃掉剩余空间，但有下限——窄到 160px 就不再缩（其余项会横向滚）。 */
+.wl-xp-table-head .wl-xp-search {
+  display: flex;
+  flex: 1 1 200px;
+  min-width: 160px;
+  align-items: center;
+  margin-left: auto;        /* 推到右边：左边是页签，右边是搜索 */
+}
+
+.wl-xp-table-head .wl-xp-search .wl-select {
+  width: 100%;
+  min-width: 0;
+}
+
+/* 表头里的按钮（"勾上这一屏"之类）也不许换行、不许压扁。 */
+.wl-xp-table-head > .wl-chip {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* ── ③ 列宽与顺序：会话 / 总消息数 / 最近时间 / 5 个媒体列 / 操作 ──
+ *
+ * 用户列的字段顺序（2026-12-02）：
+ *   会话/联系人 · 总消息数 · 最新消息时间 · 表情包 · 语音 · 图片 · 视频 · 文件 · 操作
+ *
+ * 表头已经按用户要求删掉，这一条只钉**行内每一格的最小宽度**，
+ * 保证名字列不会被数字列挤没。 */
+.wl-xp-table-row .wl-xp-pick {
+  flex: 1 1 auto;
+  min-width: 200px;         /* 会话那一列的下限 */
+}
+
+.wl-xp-table-row .wl-xp-cell-messages {
+  flex: 0 0 auto;
+  min-width: 72px;
+  text-align: right;
+}
+
+.wl-xp-table-row .wl-xp-cell-range {
+  flex: 0 0 auto;
+  min-width: 96px;
+  text-align: right;
+}
+
+.wl-xp-table-row .wl-xp-cell-type {
+  flex: 0 0 auto;
+  min-width: 48px;
+  text-align: center;
+}
+
+/* 最后那个「导出」按钮固定在最右。 */
+.wl-xp-table-row > button:last-child {
+  flex: none;
+  margin-left: 8px;
+}

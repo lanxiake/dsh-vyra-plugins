@@ -445,6 +445,37 @@ export function ownedOpenTask(team, agentId) {
 }
 
 /**
+ * 这个人名下**占名额的**全部任务（`claimed` / `in_progress`），按 `(createdAt, id)` 升序。
+ *
+ * 与 {@link ownedOpenTask} 的区别只有一处：**返回全部**而不是第一条。
+ *
+ * ## 为什么两个都留
+ *
+ * `ownedOpenTask` 回答的是"他手上还有没有活"（Review Focus #3 的单条闸），
+ * 本函数回答的是"他手上有几条活"（并发闸门要拿它和 `maxConcurrentTasks` 比）。
+ *
+ * 并发一期（P2 / M1）把调度器的判据从前者换成后者，但**不删前者**：
+ * - `test/tasks.test.mjs` 有 25 处引用它，删掉要动一大批用例；
+ * - 它是"单条模式"的语义，老装配（没有 `rt.botOf`）仍然要用。
+ *
+ * ## 口径
+ *
+ * 只认 `claimed` / `in_progress`（`OPEN_TASK_STATUS`）—— **`pending` 不算**：
+ * 它还没建会话、没占名额，只影响"排队数"。这与 `group.js` 的 `workHolds`（多认 `pending`）
+ * 是**两种语义**，不要合并成一个常量（计划 §T1.1 的老坑）。
+ *
+ * @param {unknown} team - 团队（读 `team.tasks`）。
+ * @param {string} agentId - 谁在问。
+ * @returns {Array<Record<string, unknown>>} 空数组 = 手上没有占名额的活。
+ */
+export function openTasksOf(team, agentId) {
+  if (!isAgentId(agentId)) return []
+  return taskList(team)
+    .filter((item) => item.assignee === agentId && OPEN_TASK_STATUS.includes(item.status))
+    .sort(compareTaskAge)
+}
+
+/**
  * 这条任务在面板上该亮什么灯（规格 §6.2 的派生规则 / §10.3 的任务徽标）。
  *
  * | 持久状态 | 视觉状态 |
@@ -704,6 +735,34 @@ export async function haltTeam({ mutate, db, teamId, reason, readTeam, warn }) {
     }
   }
   return { cancelled, worksStopped, cancelledTaskIds }
+}
+
+/**
+ * 从名下的任务**回算**一个成员该有的持久 `status`（`idle` / `working`）。
+ *
+ * ## 为什么需要它（用户 2026-12-04）
+ *
+ * `agents[x].status` 只在派单事务里写成 `working`，之后**没有任何收尾路径把它写回
+ * `idle`**：`team_update` 明确不碰成员状态（那是"迟到错误不许改写任何人"的纪律）、
+ * 主对话的自动收尾（`group.js` 的 `settleAnsweredChatTasks`）也只改任务。于是模型只要
+ * 有一次没按协议收尾，那个成员的 `status` 就永远是 `working`，Lead 的 `team_list` 据此
+ * 回答"架构师正在干活"—— 而它的任务其实早就 `completed` 了（真机上就是这样）。
+ *
+ * 判据与派单闸门**同源**：一个成员"在干活" ⟺ 名下还有 `claimed` / `in_progress` 的任务
+ * （{@link ownedOpenTask} 用的也是这两个状态）。用名下的任务回算，比再维护一个计数器可靠：
+ * 任务状态是全仓唯一有收尾路径的那份数据。
+ *
+ * **只降不升**：已经 `in_progress` 的任务还在、而 `status` 被别处写成 `idle` 时，本函数
+ * 会把它改回 `working` —— 这是同一个判据的两端，不是两套规则。
+ *
+ * 不适用 `removed`：被删的成员不该被"复活"成 `idle`，由调用方跳过。
+ *
+ * @param {unknown} team - 团队（读 `team.tasks`）。
+ * @param {string} agentId - 名册里的成员 id。
+ * @returns {'idle' | 'working'} 该有的状态。
+ */
+export function statusFromTasks(team, agentId) {
+  return ownedOpenTask(team, agentId) === undefined ? 'idle' : 'working'
 }
 
 /** halt 期间"还算开着"的任务状态（终态一概不动）。 */

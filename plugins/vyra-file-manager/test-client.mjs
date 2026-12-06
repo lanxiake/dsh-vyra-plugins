@@ -86,7 +86,11 @@ test('client bundle loads and registers the library plus media tabs', () => {
 
   const sessionAddress = 'dsh-resource://file/session/s-1/%E4%BD%9C%E5%93%81/a.mp4'
   assert.equal(video.canOpen(sessionAddress), true)
-  assert.equal(video.canOpen('dsh-resource://file/absolute/C:/a.mp4'), false)
+  // An `absolute` address names a Host path (a chat card hands one over), so a
+  // media tab can open it too; the Host proves it is inside the workspace.
+  assert.equal(video.canOpen('dsh-resource://file/absolute/C:/a.mp4'), true)
+  assert.equal(video.canOpen('dsh-resource://file/session/s-1/a.txt'), true)
+  assert.equal(video.title('dsh-resource://file/absolute/C:/x/clip.mp4'), 'clip.mp4')
   assert.equal(video.title(sessionAddress), 'a.mp4')
 
   assert.deepEqual(bodies.map(body => body.spec.key ?? body.spec.id).sort(), [
@@ -115,6 +119,7 @@ test('library and media tab render without undeclared references', () => {
       kind: 'media',
       visible: true,
       contentId: 'dsh-resource://file/session/s-1/clip.mp4',
+      navigation: { params: {}, revision: 1 },
       actions: { openResource() {} },
     },
   })
@@ -469,4 +474,79 @@ test('a seek is deferred while dragging and applied on release', async () => {
   assert.equal(seekIntent({ dragging: false, value: 90 }), 'seek')
   // A malformed value never seeks.
   assert.equal(seekIntent({ dragging: false, value: Number.NaN }), 'ignore')
+})
+
+test('a chat file card sends media clicks to the panel preview', async () => {
+  const { changedFilePathOf, installChangedFilePreview } = await import('./src/client/chat-preview.js')
+  const { parseFileAddress, findItemByPath, toWorkspaceRelative } = await import('./src/client/helpers.js')
+
+  // `absolute` file addresses (a chat card hands Host paths over) parse too.
+  assert.deepEqual(parseFileAddress('dsh-resource://file/absolute/C:/work/a%20b.png'), {
+    scope: 'absolute', sessionId: undefined, path: 'C:/work/a b.png',
+  })
+  assert.deepEqual(parseFileAddress('dsh-resource://file/session/s-1/docs/a.png'), {
+    scope: 'session', sessionId: 's-1', path: 'docs/a.png',
+  })
+  assert.equal(parseFileAddress('dsh-resource://file/absolute/'), undefined)
+
+  const items = [{ id: 'docs/a.png', relativePath: 'docs/a.png' }]
+  assert.equal(findItemByPath(items, 'C:\\work', 'C:\\work\\docs\\a.png'), items[0])
+  assert.equal(findItemByPath(items, 'C:\\work', 'docs/a.png'), items[0])
+  assert.equal(findItemByPath(items, 'C:\\work', 'C:\\other\\a.png'), undefined)
+  assert.equal(toWorkspaceRelative('/home/me/work', '/home/me/work/shot.mp4'), 'shot.mp4')
+
+  // The card publishes its path through `aria-describedby` → hidden span.
+  const label = { textContent: ' C:/work/shots/a.png ' }
+  const button = {
+    getAttribute: name => name === 'aria-describedby' ? 'row-1' : null,
+  }
+  const target = {
+    closest: selector => selector === '[data-changed-files]' ? {} : selector === 'button' ? button : null,
+    ownerDocument: { getElementById: id => id === 'row-1' ? label : null },
+  }
+  assert.equal(changedFilePathOf(target), 'C:/work/shots/a.png')
+
+  const calls = []
+  const doc = {
+    addEventListener(type, handler, capture) { calls.push({ type, capture, handler }) },
+    removeEventListener() {},
+  }
+  const opened = []
+  const sidebar = {
+    mounted: { getSnapshot: () => 'session-1' },
+    openTab(kind, options) { opened.push({ kind, options }) },
+  }
+  const dispose = installChangedFilePreview({ sidebar, libraryKind: 'media', document: doc })
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].type, 'click')
+  assert.equal(calls[0].capture, true)
+
+  const event = {
+    button: 0, defaultPrevented: false,
+    preventDefault() { this.defaultPrevented = true },
+    stopPropagation() { this.stopped = true },
+    target,
+  }
+  calls[0].handler(event)
+  assert.equal(event.defaultPrevented, true)
+  assert.equal(event.stopped, true)
+  assert.deepEqual(opened, [{ kind: 'media', options: { params: { file: 'C:/work/shots/a.png' } } }])
+
+  // A non-media row keeps the card's own review: nothing is intercepted.
+  label.textContent = 'C:/work/notes.md'
+  const markdownEvent = { ...event, defaultPrevented: false, stopped: false, target }
+  calls[0].handler(markdownEvent)
+  assert.equal(markdownEvent.defaultPrevented, false)
+  assert.equal(markdownEvent.stopped, false)
+  assert.equal(opened.length, 1)
+
+  // Without a mounted Sidebar the click is left alone rather than swallowed.
+  const unmounted = { ...sidebar, mounted: { getSnapshot: () => undefined } }
+  const dispose2 = installChangedFilePreview({ sidebar: unmounted, libraryKind: 'media', document: doc })
+  label.textContent = 'C:/work/shots/a.png'
+  const orphan = { ...markdownEvent, defaultPrevented: false, stopped: false, target }
+  calls[1].handler(orphan)
+  assert.equal(orphan.defaultPrevented, false)
+  dispose()
+  dispose2()
 })

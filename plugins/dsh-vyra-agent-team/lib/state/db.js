@@ -530,19 +530,50 @@ export async function openDb(root, { now: clock = Date.now, file } = {}) {
    * **另一个连接**（另一个进程 / 另一个 DatabaseSync）同时进来；跨连接的互斥由
    * SQLite 的写锁给出（`BEGIN IMMEDIATE` 撞上就是 `database is locked`）。
    *
-   * @param {object} input - `{ teamId, excludeAgentIds }`。
+   * @param {object} input - `{ teamId, excludeAgentIds, limitOf }`。
+   *   `limitOf(agentId) => number | null`：该目标**同时**能挂几条 `running` work。
+   *   不给 / 返回 `null` → **1 条**（与改造前逐字一致）。P2 的并发一期由调度器按
+   *   Bot 的 `maxConcurrentTasks` 传进来。
    * @returns {Promise<object|null>}
    */
-  async function claimReady({ teamId, excludeAgentIds = [] } = {}) {
+  async function claimReady({ teamId, excludeAgentIds = [], limitOf = null } = {}) {
     requireAgent(teamId, 'teamId')
     if (!Array.isArray(excludeAgentIds)) throw fail('invalid_argument', 'excludeAgentIds 必须是数组')
+    if (limitOf !== null && typeof limitOf !== 'function') {
+      throw fail('invalid_argument', 'limitOf 必须是函数或 null')
+    }
     const excluded = new Set(excludeAgentIds)
+
+    /**
+     * 这个目标现在还能不能再挂一条 `running`。
+     *
+     * ★ 默认上限是 **1**，不是"不限"（P2 / M1 的关键取舍）。
+     *
+     * 账本**不知道** Bot 的配置（`maxConcurrentTasks` 在 `bots/<botId>.json` 里，另一套
+     * 存储）。让它猜一个上限，等于把两套配置的一致性押在一次隐式约定上。所以：
+     * 调用方明确传 `limitOf` 才放开；不传就维持"一个成员一次只跑一轮"的旧契约 ——
+     * `test/db.test.mjs` 有一条用例钉的正是这个默认。
+     */
+    const limitFor = (agentId) => {
+      if (typeof limitOf !== 'function') return 1
+      let wanted
+      try {
+        wanted = limitOf(agentId)
+      } catch {
+        // 上限读不出来：按最保守的 1 处理（宁可少派一条，也不要一次开出一串）。
+        return 1
+      }
+      if (wanted === null || wanted === undefined) return 1
+      if (!Number.isInteger(wanted) || wanted < 1) return 1
+      return wanted
+    }
 
     return transaction(() => {
       const candidates = stmt.listCandidates.all(teamId)
       for (const row of candidates) {
         if (excluded.has(row.to_agent)) continue
-        if (stmt.agentRunning.get(teamId, row.to_agent).n > 0) continue
+        const running = stmt.agentRunning.get(teamId, row.to_agent).n
+        if (running >= limitFor(row.to_agent)) continue
         const at = now()
         const { changes } = stmt.markRunning.run(at, row.id)
         if (changes !== 1) continue // 理论上到不了：事务里没人能改它

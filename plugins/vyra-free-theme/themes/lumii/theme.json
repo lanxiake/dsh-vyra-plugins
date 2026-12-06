@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "id": "lumii",
+  "version": "0.1.0",
+  "author": "lanxiake",
+  "name": { "zh": "Lumii", "en": "Lumii" },
+  "brand": {
+    "title": { "zh": "Lumii", "en": "Lumii" },
+    "slogans": { "zh": "天亮了，今天开场。", "en": "The light is up. So is the day." }
+  },
+  "colors": {
+    "light": {
+      "--dsw-alias-bg-base": "#F5F1E8",
+      "--dsw-alias-bg-layer-1": "#FFFDF7",
+      "--dsw-alias-bg-layer-2": "#FAF6EC",
+      "--dsw-alias-bg-layer-3": "#ECE5D6",
+      "--dsw-alias-bg-module-platform": "#FFFDF7",
+      "--dsw-specific-sidebar-fill": "#FAF6EC",
+      "--dsw-alias-brand-primary": "#B8863B",
+      "--dsw-alias-label-primary": "#2F2A22",
+      "--dsw-alias-label-secondary": "rgba(92, 83, 70, 0.86)",
+      "--dsw-alias-border-l1": "rgba(93, 78, 55, 0.14)"
+    },
+    "dark": {
+      "--dsw-alias-bg-base": "#121110",
+      "--dsw-alias-bg-layer-1": "#1C1A18",
+      "--dsw-alias-bg-layer-2": "#252220",
+      "--dsw-alias-bg-layer-3": "#332E29",
+      "--dsw-alias-bg-module-platform": "#1C1A18",
+      "--dsw-specific-sidebar-fill": "#181614",
+      "--dsw-alias-brand-primary": "#E9B96A",
+      "--dsw-alias-label-primary": "#F7F3EC",
+      "--dsw-alias-label-secondary": "rgba(247, 243, 236, 0.78)",
+      "--dsw-alias-border-l1": "rgba(233, 185, 106, 0.18)"
+    }
+  },
+  "shape": {
+    "--dsw-alias-radius-lg": "12px"
+  },
+  "translucency": { "web": 55, "desktop": 72 },
+  "sidebar": { "pack": "frost" },
+  "coverage": { "shell": true, "scopes": ["sidebar"] }
+}

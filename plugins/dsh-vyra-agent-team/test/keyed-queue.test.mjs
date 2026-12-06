@@ -108,15 +108,20 @@ test('队尾清理时机：插队者不得越过已在排队的任务', async ()
 })
 
 test('后入队的任务在前一个结束前不会开始执行', async () => {
+  // 用**闸门**而不是 `sleep(20)`：`node --test` 会并发跑多个文件，机器一忙，
+  // "睡 5ms 时它一定还没开始"就变成了赌时序（实测偶发红）。
   const q = createKeyedQueue()
   let started = 0
-  const blocking = q.run('a', async () => { started += 1; await sleep(20); return 'first' })
+  let release
+  const gate = new Promise((resolve) => { release = resolve })
+  const blocking = q.run('a', async () => { started += 1; await gate; return 'first' })
   const queued = q.run('a', async () => { started += 1; return 'second' })
 
-  await sleep(5)
+  await sleep(0)
   assert.equal(started, 1, '排队中的任务不应提前开始')
   assert.equal(await settleState(queued), 'pending', '排队中的 promise 不应提前结算')
 
+  release()
   assert.equal(await blocking, 'first')
   assert.equal(await queued, 'second')
   assert.equal(started, 2)

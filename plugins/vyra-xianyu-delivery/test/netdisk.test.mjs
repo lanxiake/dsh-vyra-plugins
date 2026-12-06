@@ -86,11 +86,27 @@ test('timeout surfaces as netdisk_timeout', async () => {
   await assert.rejects(() => q.resolve('weflow.zip'), /netdisk_timeout/)
 })
 
-test('baidu is a declared placeholder', async () => {
-  const { createNetdisk } = await import('../lib/netdisk/index.js')
-  const b = createNetdisk({ provider: 'baidu' })
-  assert.equal(b.unsupported, true)
-  await assert.rejects(() => b.resolve('x'), /not_configured/)
+// 百度网盘已接入官方 bdpan CLI，不再是被动的占位实现。
+test('baidu provider exposes the same surface as quark', async () => {
+  const { createProvider, PROVIDERS } = await import('../lib/netdisk/index.js')
+  assert.deepEqual(PROVIDERS, ['quark', 'baidu'])
+  const b = createProvider('baidu')
+  assert.equal(b.id, 'baidu')
+  assert.equal(b.label, '百度网盘')
+  assert.equal(b.unsupported, undefined)
+  for (const m of ['probe', 'authState', 'login', 'list', 'resolve', 'share', 'verify', 'info']) {
+    assert.equal(typeof b[m], 'function', `baidu 缺少 ${m}`)
+  }
+  // resolve 是纯路径规范化，不依赖 CLI 是否安装
+  const target = await b.resolve('素材/大肥鱼.zip')
+  assert.equal(target.path, '素材/大肥鱼.zip')
+})
+
+test('provider factory rejects unknown providers safely', async () => {
+  const { createProvider } = await import('../lib/netdisk/index.js')
+  const p = createProvider('nosuch')
+  assert.equal(p.unsupported, true)
+  await assert.rejects(() => p.resolve('x'), /unsupported/)
 })
 
 // 内置技能必须和真实 CLI 一致：以前写着 `quark share`，Agent 照着调只会到处找命令。

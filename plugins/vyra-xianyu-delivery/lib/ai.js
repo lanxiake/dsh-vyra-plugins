@@ -12,8 +12,23 @@ import { homedir } from 'node:os'
 
 const REPLY_TOOL = 'send_buyer_reply'
 
-export function stripFrontmatter(md) {
-  const text = String(md || '')
+/**
+ * 会话名：【客服名】买家昵称
+ *
+ * 规则：
+ *   - 买家昵称优先，完整保留，不截断
+ *   - 没昵称时才退回「买家」或后四位，绝不用一长串数字 ID 当名字
+ *   - 客服名为空就只写买家昵称
+ */
+export function sessionTitleFor(service, buyerNick, buyerId = '') {
+  const nick = String(buyerNick || '').replace(/\s+/g, ' ').trim()
+  const tail = String(buyerId || '').replace(/\D/g, '').slice(-4)
+  const who = nick || (tail ? `买家${tail}` : '买家')
+  const name = String(service?.name || '').trim()
+  return name ? `【${name}】${who}` : who
+}
+
+export function stripFrontmatter(md) {  const text = String(md || '')
   if (!text.startsWith('---')) return text.trim()
   const end = text.indexOf('\n---', 3)
   return end === -1 ? text.trim() : text.slice(end + 4).trim()
@@ -110,6 +125,9 @@ export function createAi({ config = {}, store, agent, logger = () => {}, toolNam
         '- 需要补充商品细节时调用 xianyu_get_item 查价格、描述和图片，别凭印象回答。',
         '- 想发图片时，把 `![](图片URL)` 写进回复里，插件会拆成图片消息单独发。',
         '- 只能用公网可访问的图片地址（例如 xianyu_get_item 返回的图片 URL），不要编造链接。',
+        '- 网盘：一个商品可能同时配了夸克和百度。默认发夸克；买家明确提出要百度网盘时再发百度。',
+        '  用 xianyu_list_netdisk_sources 看这个商品配了哪些网盘，用 xianyu_netdisk_link 取指定网盘的链接。',
+        '  不要自己拼链接，也不要把两家的链接混着说。',
       ].join('\n'),
     })
     if (itemId) {
@@ -134,6 +152,12 @@ export function createAi({ config = {}, store, agent, logger = () => {}, toolNam
   }
 
   async function apiReply(prompt) {
+    // 直连兜底需要 baseUrl/apiKey/model 三件套。没配就别假装能兜：
+    // 以前这里照发一条空 body 的请求，永远失败，而外层还以为「兜底试过了」。
+    if (!apiReady) {
+      logger('apiReply skipped: baseUrl/apiKey/model 未配置（走 dsh 模式时属正常）')
+      return null
+    }
     let res
     try {
       res = await fetch(`${String(ai.baseUrl).replace(/\/$/, '')}/chat/completions`, {
@@ -182,8 +206,9 @@ export function createAi({ config = {}, store, agent, logger = () => {}, toolNam
     if ((counts.get(cid) || 0) >= maxRepliesPerChat) return { reason: 'max-replies' }
 
     const built = await buildPrompt({ text, itemId, history, selfUserId, accountId, item, service })
-    const short = (value) => String(value || '').replace(/\s+/g, ' ').trim().slice(0, 10)
-    const title = `[${service.name}] ${short(item?.title || itemId)}-${short(buyerNick || '买家')}`
+    // 会话名统一成【客服名】买家昵称——买家要看的是「谁在跟我说话」，
+    // 不是商品名；昵称不截断，且不能用 ID 顶替（ID 对买家毫无意义）。
+    const title = sessionTitleFor(service, buyerNick, cid)
     // 客服可以单独指定模型，格式 provider:model。
     const [routeProvider, ...routeModel] = String(service.model || '').split(':')
     const modelChoice = routeProvider && routeModel.length
@@ -203,8 +228,30 @@ export function createAi({ config = {}, store, agent, logger = () => {}, toolNam
         title,
         model: modelChoice,
       })
-      if (!result.text) return { reason: result.error || 'agent-empty' }
-      out = result.text
+      if (!result.text) {
+        // Agent 这条路没交出回复时的兜底：直接用文本模型答一次。
+        // 客服宁可答得不完美，也不能对买家完全沉默（现场：Agent 返回空，买家等了半天没人理）。
+        logger(`agent reply empty (${result.error || 'empty-reply'}); falling back to text model`)
+        try {
+          const system = built.sections.map((section) => section.text).join('\n\n')
+          const fallback = await apiReply(`${system}\n\n${built.user}`)
+          if (fallback) {
+            out = fallback
+          }
+        } catch (err) {
+          logger(`fallback reply failed: ${err?.message || err}`)
+        }
+        if (!out) {
+          return {
+            reason: result.error || 'agent-empty',
+            detail: result.detail || '',
+            modelRoute: modelChoice || null,
+            toolCount: built.allowedTools?.length || 0,
+          }
+        }
+      } else {
+        out = result.text
+      }
     } else {
       const system = built.sections.map((section) => section.text).join('\n\n')
       out = await apiReply(`${system}\n\n${built.user}`)

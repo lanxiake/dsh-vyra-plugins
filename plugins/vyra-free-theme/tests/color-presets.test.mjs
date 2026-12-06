@@ -24,9 +24,14 @@ function load(dir, id) {
   return JSON.parse(readFileSync(join(dir, id, "theme.json"), "utf8"));
 }
 
-test("the six built-in colour presets are valid and clear the colour gate", () => {
+test("whatever presets ship must be valid and clear the colour gate", () => {
   const presetIds = ids(PRESETS_DIR);
-  assert.equal(presetIds.length, 6, `expected six presets, found ${presetIds.join(", ")}`);
+  /*
+   * The six bundled presets (cyber-neon / macos-glass / mono / morandi /
+   * paper / warm-organic) were removed on request, so this no longer asserts a
+   * count. The loop stays so any preset added later is still held to the same
+   * contract; an empty directory simply has nothing to check.
+   */
   for (const id of presetIds) {
     const result = normalizeTheme(load(PRESETS_DIR, id));
     assert.equal(result.ok, true, `${id}: ${JSON.stringify(result.issues)}`);
@@ -47,12 +52,38 @@ test("every bundled theme clears the same gate", () => {
   }
 });
 
-test("a preset can seed a new theme without re-deriving its colours", () => {
-  const preset = normalizeTheme(load(PRESETS_DIR, "mono")).theme;
+test("a preset palette can seed a new theme without re-deriving its colours", () => {
+  /*
+   * The six bundled presets were retired, so the source palette is inlined.
+   * The behaviour under test is unchanged: whatever `vft theme create --from`
+   * copies — colours, translucency, coverage — must still produce a theme that
+   * clears the gate without re-running the palette derivation.
+   */
+  const preset = normalizeTheme({
+    schema: 1,
+    id: "seed-source",
+    name: { zh: "种子源", en: "Seed source" },
+    colors: {
+      light: {
+        "--dsw-alias-bg-base": "#F7F5F1",
+        "--dsw-alias-bg-layer-1": "#FFFFFF",
+        "--dsw-alias-label-primary": "#1F1D1A",
+        "--dsw-alias-brand-primary": "#5C5346",
+      },
+      dark: {
+        "--dsw-alias-bg-base": "#0E0D0C",
+        "--dsw-alias-bg-layer-1": "#191817",
+        "--dsw-alias-label-primary": "#F5F2ED",
+        "--dsw-alias-brand-primary": "#C7BCA9",
+      },
+    },
+    translucency: { web: 40, desktop: 70 },
+  }).theme;
+
   const derived = normalizeTheme({
     schema: 1,
-    id: "mono-copy",
-    name: { zh: "极简副本", en: "Mono copy" },
+    id: "preset-copy",
+    name: { zh: "预设副本", en: "Preset copy" },
     colors: preset.colors,
     translucency: preset.translucency,
     coverage: preset.coverage,

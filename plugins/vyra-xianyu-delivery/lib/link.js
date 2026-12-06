@@ -15,8 +15,31 @@ function fail(code, message) {
   return err
 }
 
-export function createLinkService({ store, netdisk, account = () => '', logger = () => {}, verify = true }) {
+export function createLinkService({ store, netdisk, resolveNetdisk, account = () => '', logger = () => {}, verify = true }) {
   const accountId = () => String(account() || '')
+
+  /**
+   * 取这一单要用的网盘实例。
+   * 传入 provider 时按它取（夸克/百度各自一套）；没传就用默认的那个。
+   * resolveNetdisk 由调用方注入，保证同一份 provider 配置只实例化一次。
+   */
+  const pick = (provider) => {
+    const want = String(provider || '').trim()
+    if (!want) return netdisk
+    if (typeof resolveNetdisk === 'function') {
+      try {
+        const got = resolveNetdisk(want)
+        if (got) return got
+      } catch (err) {
+        logger(`resolve netdisk ${want} failed: ${err?.message || err}`)
+      }
+    }
+    // 没有工厂就只接受「和默认一致」的情况，避免拿错网盘去分享。
+    if (netdisk?.id === want) return netdisk
+    const err = new Error(`unsupported:${want}`)
+    err.code = 'unsupported'
+    throw err
+  }
 
   async function build(text, share, expireDays) {
     return {
@@ -33,14 +56,15 @@ export function createLinkService({ store, netdisk, account = () => '', logger =
      *           strategy?: 'reuse'|'fresh', expireDays?: number, orderNo?: string }} args
      * @returns {Promise<{ text: string, share: object }>}
      */
-    async obtain({ itemId, specValue = '', path, strategy = 'reuse', expireDays = 7, orderNo = '' }) {
+    async obtain({ itemId, specValue = '', path, strategy = 'reuse', expireDays = 7, orderNo = '', provider = '' }) {
       const days = Number(expireDays) || 7
+      const nd = pick(provider)
       if (!String(path || '').trim()) throw fail('path_required')
 
       if (strategy === 'reuse') {
-        const cached = store.lastShare({ itemId: String(itemId), provider: netdisk.id || 'quark' })
+        const cached = store.lastShare({ itemId: String(itemId), provider: nd.id || 'quark' })
         if (cached) {
-          logger(`reuse share ${cached.share_url} for ${itemId}`)
+          logger(`reuse share ${cached.share_url} for ${itemId} (${nd.id})`)
           return build('', {
             share_url: cached.share_url,
             passcode: cached.passcode,
@@ -49,15 +73,16 @@ export function createLinkService({ store, netdisk, account = () => '', logger =
         }
       }
 
-      const target = await netdisk.resolve(String(path).replace(/\\/g, '/'))
-      const share = await netdisk.share({
+      const target = await nd.resolve(String(path).replace(/\\/g, '/'))
+      const share = await nd.share({
         fid: target.fid,
+        path: target.path,
         title: String(itemId || 'Xianyu'),
         expireDays: days,
       })
 
       if (verify) {
-        const check = await netdisk.verify({ shareUrl: share.share_url, passcode: share.passcode })
+        const check = await nd.verify({ shareUrl: share.share_url, passcode: share.passcode })
         if (!check?.ok) {
           throw fail('verify_failed', check?.error || `status_${check?.status ?? 0}`)
         }
@@ -65,7 +90,7 @@ export function createLinkService({ store, netdisk, account = () => '', logger =
 
       store.addShare({
         accountId: accountId(),
-        provider: netdisk.id || 'quark',
+        provider: nd.id || 'quark',
         itemId: String(itemId || ''),
         specValue: String(specValue || ''),
         sourcePath: String(path),

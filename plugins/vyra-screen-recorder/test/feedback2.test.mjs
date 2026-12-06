@@ -48,9 +48,11 @@ test('取字不再自动触发', () => {
 })
 
 test('选区结束后进入标注，画布可编辑', () => {
-  // onUp 在 select 阶段结束时必须切到 annotate。
+  // onUp 在 select 阶段结束时必须切到 annotate（区域录制则停在框选阶段）。
+  // 第四轮起松开鼠标先看拖的是「新框」还是把手，只有新框才换阶段。
   const onUp = functionBody('onUp')
-  assert.match(onUp, /if \(!isRegion\) setPhase\('annotate'\)/, '松手后没有进入标注阶段')
+  assert.match(onUp, /if \(drag\.zone === 'new' && phase === 'select'\)/, '松手后没有进入标注阶段')
+  assert.match(functionBody('annotatePhaseFor'), /isRegion \? 'select' : 'annotate'/, '区域录制应停在框选阶段')
   // 标注阶段落笔要有 draft，且工具条提供画笔/矩形/箭头/文字。
   for (const tool of ['pen', 'rect', 'arrow', 'text']) {
     assert.ok(source.includes("['" + tool + "'"), '缺少标注工具：' + tool)

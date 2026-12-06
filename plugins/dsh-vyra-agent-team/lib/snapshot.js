@@ -178,6 +178,7 @@
 import { createHash } from 'node:crypto'
 
 import { ACTIVITY, activityOf } from './members/presence.js'
+import { DEFAULT_MAX_CONCURRENT, HARD_CAP_CONCURRENT, maxConcurrentTasksOf } from './bot/store.js'
 import { readEventsDetailed } from './state/events.js'
 import { INVALID_TEAM, SCHEMA_TOO_NEW, TEAM_NOT_FOUND, UNSAFE_ID, readTeam } from './state/team.js'
 import { visualState } from './tasks.js'
@@ -190,6 +191,16 @@ import { visualState } from './tasks.js'
  * @type {number}
  */
 export const SNAPSHOT_SCHEMA = 1
+
+/**
+ * 算并发读数时"占名额"的状态。
+ *
+ * 与 `lib/bot/tasks.js` 的 `ACTIVE_STATUSES` 同口径：`pending` **不**算 —— 它还没建会话
+ * （设计 §D.3）。这里独立写一份而不是 import，是因为 `snapshot.js` 不该依赖任务存储
+ * （它会引入 fs）；两处的一致性由 `test/snapshot.test.mjs` 的并发读数用例钉住。
+ * @type {ReadonlySet<string>}
+ */
+const ACTIVE_FOR_CONCURRENCY = new Set(['claimed', 'in_progress'])
 
 /**
  * 任务徽标的全部取值。
@@ -421,6 +432,229 @@ function messageOf(value) {
  * @param {object} rt - 运行时。
  * @returns {unknown} `agents` 服务，或 `undefined`。
  */
+/**
+ * 快照里的 `bots` 段。
+ *
+ * **为什么按 name 对齐而不是按 id**：`bots/<botId>` 与 `teams/*.json` 的 `agents[a_xxx]`
+ * 是两套 id（迁移时 `a_x → b_x`，但没有硬性保证）。面板要显示"这个 Bot 现在忙不忙"，
+ * 而忙闲读数在 `members` 上（它按 `agents` 算）。用 **名字** 对齐是唯一在迁移前后都成立
+ * 的判据；对不上就让读数为 0，不猜。
+ *
+ * 读不到 Bot 列表时回 `[]`：那是"还没有 Bot"，面板显示空态，不是错误。
+ *
+ * @param {object} rt
+ * @param {object[]} members - 已算好的成员列表（含 `busyCount` / `queuedCount` / `maxConcurrentTasks`）
+ * @returns {object[]}
+ */
+/** 群聊一次最多带多少条（够看，又不会让 1 Hz 的快照变重）。 */
+const CHAT_TAIL = 60
+
+/**
+ * 快照里每个 Bot 最多带多少条任务。
+ *
+ * 名册本身不设上限（那是历史记录），但快照是 1 Hz 轮询的热路径：
+ * 一个跑久了的 Bot 能有几百条任务，全量传过去会把带宽与渲染一起拖垮。
+ * 面板一次只看最近 5 条（可翻页），200 足够翻 40 页。
+ */
+const TASKS_PER_BOT_CAP = 200
+
+/**
+ * 事件账本尾部 → 群聊视图能直接渲染的行。
+ *
+ * 只留 `kind` / `by` / `text` / `at` / `task` / `from` / `to`：账本里还有一堆内部字段，
+ * 整条丢给前端既浪费带宽，也会把内部状态漏进 UI。
+ *
+ * @param {Array<object>} events - 事件账本（正序）。
+ * @returns {Array<object>}
+ */
+function chatTailOf(events) {
+  const list = Array.isArray(events) ? events : []
+  // ★ 先按"群聊会显示的事件"过滤，再取尾部。以前先 `slice(-60)` 再进前端过滤：
+  //   一个活跃团队里 task-update / settle 这类内部事件足以把 60 条挤满，用户看到的是
+  //   "群里没消息"——其实是被内部事件顶掉了。`messageCount` 仍然数全部事件，不在这里改。
+  const visible = list.filter((event) => {
+    const kind = event?.kind ?? event?.type
+    return kind === 'user' || kind === 'group' || kind === 'dispatch' || kind === 'pass'
+  })
+  return visible.slice(-CHAT_TAIL).map((event) => ({
+    kind: event?.kind ?? event?.type ?? '',
+    by: event?.by ?? event?.from ?? '',
+    text: typeof event?.text === 'string' ? event.text : '',
+    at: typeof event?.at === 'number' ? event.at : (typeof event?.t === 'number' ? event.t : null),
+    task: event?.task ?? null,
+    from: event?.from ?? null,
+    to: event?.to ?? null,
+  }))
+}
+
+function botsOf(rt, members, tasks = []) {
+  // 优先用**同步**的那条（`rt.botsSnapshot`）：快照是 1 Hz 轮询的热路径，不能为它 await 一次目录读。
+  //
+  // 但 `botsSnapshot` 只有装配层给得出（它缓存了最近一次建索引时读到的 Bot）。
+  // 拿不到同步源时**不要直接放弃** —— 那会让"Bot 明明存在、面板却空着"（真机实测踩到过）。
+  // 退一步用 `rt.listBots()`；它若回 Promise，就作为一条**已 resolve** 的值处理不了，
+  // 这时返回 `null` 表示"这一轮不知道"，调用方据此决定是否保留上一轮的结果。
+  const sync = typeof rt?.botsSnapshot === 'function' ? rt.botsSnapshot : null
+  let listed
+  if (sync !== null) {
+    try {
+      listed = sync.call(rt)
+    } catch {
+      listed = null
+    }
+  }
+  if (listed === null || listed === undefined) {
+    const read = rt?.listBots
+    if (typeof read !== 'function') return []
+    try {
+      listed = read.call(rt)
+    } catch {
+      return []
+    }
+  }
+  // 异步源：这一轮不带 bots（下一轮再说）。**不返回空数组**，让调用方区分"没有 Bot"与"还没读到"。
+  if (listed !== null && typeof listed?.then === 'function') return null
+  const bots = Array.isArray(listed?.bots) ? listed.bots : []
+  return bots.map((bot) => {
+    const member = members.find((item) => item.name === bot.name)
+    // ★ 这个 Bot **自己的**任务（M5"一个 Bot 多条"的展示来源）。
+    //
+    // 前端 `BotPanel` 里有一行 `Array.isArray(selected?.tasks) ? selected.tasks : []` ——
+    // 少了这个字段它就是恒空数组，"一个 Bot 在跑几条"在真机上永远显示成"还没有任务"。
+    //
+    // 归属判据用**成员名**而不是 id：名册 `a_xxx` 与 Bot `b_xxx` 是两套命名，而 `members`
+    // 本来就是按名字对齐过来的（同一个 `member` 变量），沿用同一条判据才不会出现
+    // "并发读数按名字对上了、任务却按 id 对不上"。
+    const mine = member === undefined
+      ? []
+      : tasks.filter((task) => task.assignee === member.id)
+    // ★ 面板的「Bot 管理 / 预览」要展示的字段必须**由服务端给出**。
+    //
+    //   以前这里只给 id/name/role/persona 与读数，面板却去读 `model` / `im` /
+    //   `teamIds` / `foregroundSessionId` / `instructions` —— 那些字段在快照里**不存在**，
+    //   于是预览里"模型 / IM / 前台会话 / 所属团队 / 工作说明"永远是「（无）」（真机渲染实测）。
+    //   现在按面板真正读的清单补齐；会话 id 取名册成员上的那个（它才是当前在用的）。
+    const model = isRecord(bot.model)
+      ? [bot.model.provider, bot.model.model].filter((part) => typeof part === 'string' && part !== '').join('/')
+      : ''
+    return {
+      id: bot.id,
+      name: bot.name,
+      role: typeof bot.role === 'string' ? bot.role : '',
+      persona: typeof bot.persona === 'string' ? bot.persona : '',
+      instructions: typeof bot.instructions === 'string' ? bot.instructions : '',
+      isDefault: bot.isDefault === true,
+      /**
+       * ★ 这个 Bot 是不是团队的**队长**（用户 2026-12-03：概览要按队长 / 队员分组）。
+       *
+       * 判据是"名册里那个人 `isLead`"——按**名字**对齐（与并发读数同一条判据，
+       * 因为 `b_xxx` 与 `a_xxx` 是两套 id）。对齐不上时退回 `bot.isDefault`
+       * （种子团队里 Lead 两者都为真）。
+       */
+      isLead: member?.isLead === true,
+      /**
+       * ★ 能力 / 技能 / 屏蔽工具（用户 2026-12-05）。
+       *
+       * 面板的「编辑 Bot」抽屉用它回显勾选状态。缺这三个字段时抽屉里永远是**全不勾**，
+       * 用户以为"没配过"，一保存就把原有能力清空了 —— 那是比"看不到"更糟的静默数据丢失。
+       */
+      capabilities: Array.isArray(bot.capabilities) ? bot.capabilities.filter((id) => typeof id === 'string') : [],
+      skills: Array.isArray(bot.skills) ? bot.skills.filter((name) => typeof name === 'string') : [],
+      denyTools: Array.isArray(bot.denyTools) ? bot.denyTools.filter((name) => typeof name === 'string') : [],
+      maxConcurrentTasks: maxConcurrentTasksOf(bot),
+      /**
+       * ★ `busyCount` / `queuedCount` 与 `activeTasks` / `queuedTasks` 是**同一份数据
+       * 的两个名字**（用户 2026-12-05 查出来的）。
+       *
+       * 客户端 `botReadout()` 读的是 `activeTasks` / `queuedTasks`（`bot-first.js:296-297`），
+       * 而服务端一直只产出 `busyCount` / `queuedCount` —— 两套名字对不上，`derived` 判据
+       * 恒为 `false`，面板上的「N/M 在跑」退回**前端自己数任务列表**。
+       *
+       * 现在两个名字都给：老读者（`test/snapshot.test.mjs` 有四条断言读 `busyCount`）继续有效，
+       * 新读者拿到的是服务端算好的数。`maxConcurrentTasks` 两个名字本来就有，不用补。
+       */
+      busyCount: member?.busyCount ?? 0,
+      queuedCount: member?.queuedCount ?? 0,
+      activeTasks: member?.busyCount ?? 0,
+      queuedTasks: member?.queuedCount ?? 0,
+      activity: member?.activity ?? ACTIVITY.UNKNOWN,
+      face: bot.face ?? { kind: 'initial' },
+      /** 模型 `provider/model`（没配置就是空串）。面板预览直接显示。 */
+      model,
+      /** IM 绑定（与 `botHeader` 的 `imText` 读的同一个形状）。 */
+      im: isRecord(bot.im) ? { channel: typeof bot.im.channel === 'string' ? bot.im.channel : '' } : null,
+      /** 所属团队。 */
+      teamIds: Array.isArray(bot.teamIds) ? bot.teamIds.filter((id) => typeof id === 'string') : [],
+      /**
+       * 前台会话：**名册成员上的那个**优先。
+       *
+       * `bot.foregroundSessionId` 是物化时写回 Bot 文件的值，可能比名册慢一拍；而"这个 Bot
+       * 现在用哪条会话说话"的权威是名册（派单也读它）。
+       */
+      foregroundSessionId: (typeof member?.sessionId === 'string' && member.sessionId !== '')
+        ? member.sessionId
+        : (typeof bot.foregroundSessionId === 'string' ? bot.foregroundSessionId : ''),
+      // 只给前端画任务行要用的字段：标题、状态、状态色、会话、依赖。
+      // 不整个 `task` 丢过去 —— 那份东西带着 description/result/evidence，
+      // 一个 Bot 十条任务就会让 1 Hz 的快照膨胀好几倍。
+      //
+      // ★ 每个 Bot 最多带 `TASKS_PER_BOT_CAP` 条：名册本身不设上限（那是历史记录），
+      //   但快照是 1 Hz 轮询的热路径，一个跑了几个月的 Bot 能有几百条任务，
+      //   全量传过去会把带宽和渲染都拖垮。取**最近**的那些（按 createdAt 倒序）。
+      /**
+       * ★ 日常对话不是任务（用户 2026-12-04：「用户日常的询问和对话，不应该加入到 BOT 的任务列表」）。
+       *
+       * 名册里 `kind: 'chat'` 的那些是"用户在群里说的一句话"——它确实会建一条 work 用来
+       * 投递，但它是**对话**，不该出现在任务看板、任务条数与进度里。这里把它单独放
+       * `conversations`，`tasks` 只留真正的派活。
+       *
+       * 两个数组都按 `TASKS_PER_BOT_CAP` 截断：快照是 1 Hz 热路径。
+       */
+      tasks: mine
+        .filter((task) => task.kind !== 'chat')
+        .slice()
+        .sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0))
+        .slice(0, TASKS_PER_BOT_CAP)
+        .map((task) => ({
+        id: task.id,
+        subject: task.subject,
+        status: task.status,
+        state: task.state,
+        badge: task.badge,
+        // ★ 任务自己的会话。少了它，面板每一行都显示「尚未分配会话」—— 包括正在跑的
+        //   （真机渲染实测：进行中的任务写着"尚未分配会话"，与"排队中"完全分不开）。
+        sessionId: typeof task.sessionId === 'string' && task.sessionId !== '' ? task.sessionId : null,
+        // ★ 任务的来源：`chat` = 用户在群里说的一句话（不是派活）。
+        //   原型靠它把这一行标成「主对话」，和 Bot 自己派出来的真任务分开。
+        kind: task.kind === 'chat' ? 'chat' : 'task',
+        // 创建时间给聊天里的"正在处理 N 秒"用（面板不该自己编一个开始时间）。
+        createdAt: Number.isFinite(task.createdAt) ? task.createdAt : null,
+        assignee: task.assignee,
+        dependencies: task.dependencies,
+        depth: task.depth,
+        inCycle: task.inCycle,
+      })),
+      /** 日常对话（同一形状，只是不混进任务）。聊天状态条与「正在处理」读它。 */
+      conversations: mine
+        .filter((task) => task.kind === 'chat')
+        .slice()
+        .sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0))
+        .slice(0, TASKS_PER_BOT_CAP)
+        .map((task) => ({
+          id: task.id,
+          subject: task.subject,
+          status: task.status,
+          state: task.state,
+          badge: task.badge,
+          sessionId: typeof task.sessionId === 'string' && task.sessionId !== '' ? task.sessionId : null,
+          kind: 'chat',
+          createdAt: Number.isFinite(task.createdAt) ? task.createdAt : null,
+          assignee: task.assignee,
+        })),
+    }
+  })
+}
+
 function liveServiceOf(rt) {
   if (!isRecord(rt) || typeof rt.get !== 'function') return undefined
   try {
@@ -1050,20 +1284,60 @@ async function runSnapshot(rt, teamId) {
     const record = team.agents[id]
     const activity = activityOf(agents, record.sessionId)
     const owned = tasks.filter((task) => task.assignee === id)
-    const { total, completed, failed, cancelled, progress } = progressOf(owned)
+    // ★ 计数/进度只看**真任务**：日常对话不是任务（用户 2026-12-04）。
+    //   并发读数仍然按全部 work 算 —— 对话也真的占名额。
+    const work = owned.filter((task) => task.kind !== 'chat')
+    const { total, completed, failed, cancelled, progress } = progressOf(work)
+    // ★ M3：并发读数（服务端算，客户端不自己推 —— 评审 M-2 的同一条纪律）。
+    //
+    //   `busyCount` = 占名额的状态（`claimed` / `in_progress`），与 `tasks.js` 的
+    //   `ACTIVE_STATUSES` 同口径：`pending` 没建会话，不算。
+    //   `limit` 默认 4，非法值回落（`store.maxConcurrentTasksOf` 的同一套规则）。
+    const busyCount = owned.filter((task) => ACTIVE_FOR_CONCURRENCY.has(task.status)).length
+    const maxConcurrentTasks = maxConcurrentTasksOf(record)
     return {
       ...record,
       activity,
-      badge: agentBadge({ activity, status: record.status, taskStates: owned.map((task) => task.state) }),
+      badge: agentBadge({ activity, status: record.status, taskStates: work.map((task) => task.state) }),
       progress,
       counts: { total, completed, failed, cancelled },
-      currentTask: currentTaskOf(owned),
+      currentTask: currentTaskOf(work),
       unread: unread === null ? null : (unread.get(id) ?? 0),
+      // —— M3：并发的三个读数（面板直接显示，不重算）——
+      busyCount,
+      maxConcurrentTasks,
+      queuedCount: owned.filter((task) => task.status === 'pending').length,
     }
   })
 
   return {
     schemaVersion: SNAPSHOT_SCHEMA,
+    /**
+     * ★ M5：Bot 列表（"先列 Bot"那一侧的全部数据）。
+     *
+     * 从 `rt.listBots()` 读，读不到就 `[]` —— 空数组是"还没有 Bot"，不是错误：
+     * 迁移完成后 `bots/` 一定有东西；迁移之前它为空，面板应显示空态而不是报错。
+     *
+     * 每个 Bot 带上它的并发读数（由 name 对齐到 `members` 里的同一个人）。
+     */
+    bots: botsOf(rt, members, tasks) ?? [],
+    /**
+     * ★ 并发上限的**唯一**真相源（设计 §5.1 / §5.3）。
+     *
+     * 前端不硬编码这三个数字：它从这份快照读，所以"把默认值从 4 改成 6"只需要改
+     * `store.js` 里的常量一处，面板、校验提示、`@` 补全的读数会一起跟着变。
+     *
+     * 值直接来自 `store.js` 的 `DEFAULT_MAX_CONCURRENT` / `HARD_CAP_CONCURRENT` ——
+     * **不另抄一份数字**。抄一份的话两边迟早会漂，而漂了之后界面上标红的范围与后端
+     * 真正接受的范就不一致了（那是最难查的一类 bug：前端说"合法"，后端回 400）。
+     */
+    limits: {
+      maxConcurrentPerBot: {
+        default: DEFAULT_MAX_CONCURRENT,
+        min: 1,
+        max: HARD_CAP_CONCURRENT,
+      },
+    },
     team: {
       id: typeof team.id === 'string' ? team.id : '',
       name: typeof team.name === 'string' ? team.name : '',
@@ -1076,6 +1350,11 @@ async function runSnapshot(rt, teamId) {
     // "depth 全为 0"（正常 DAG 里多个根任务也是全 0）。
     cycleTaskIds: cycles,
     messageCount: events.length,
+    // ★ 群聊视图的数据源：事件账本的**尾部**。
+    //
+    //   整本账可能有几万条，而界面一次只显示最近这些 —— 全量传过去会让 1 Hz 的
+    //   快照把带宽和渲染都拖垮。尾部足够：群聊天生是"看最近的"。
+    chat: chatTailOf(events),
     inbox,
     // `coalesced` 由外层 `snapshot()` 填（这一份是不是从在途共享里拿到的）。
   }

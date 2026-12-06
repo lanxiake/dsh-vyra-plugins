@@ -10,6 +10,7 @@ import { createCli, defaultPrefix } from './lib/cli.js'
  import { createIm } from './lib/im.js'
 import { findItemId, findOrderId, latestBuyerText } from './lib/conversation.js'
 import { createChatSync } from './lib/chat-sync.js'
+import { chatLabel } from './lib/chat-meta.js'
 import { mergeTargets, buildTargetPayload } from './lib/im-targets.js'
 import { installBuiltinSkills, uninstallBuiltinSkills } from './lib/skills-install.js'
 
@@ -23,10 +24,10 @@ try {
 import { createGuard } from './lib/guard.js'
 import { createDispatcher } from './lib/dispatch.js'
 import { createLinkService } from './lib/link.js'
-import { createNetdisk } from './lib/netdisk/index.js'
+import { createProvider, PROVIDERS as NETDISK_PROVIDERS, PROVIDER_LABELS } from './lib/netdisk/index.js'
 import { createNotifier, KIND_TEXT } from './lib/notify.js'
 import { createAi, stripFrontmatter } from './lib/ai.js'
-import { createDshAgent } from './lib/agent.js'
+import { createDshAgent, readAgentDiag, clearAgentDiag } from './lib/agent.js'
 import { createXianyuTools } from './lib/tools.js'
 
 export const name = 'dsh-vyra-xianyu-delivery'
@@ -78,10 +79,40 @@ export function apply(ctx, config = {}) {
     }
   }
   const guard = createGuard({ minIntervalMs: cfg.sendIntervalMs })
-  const account = () => String(authCache.unb || selfUserId || '')
+  // 数据可见性的唯一口径：
+  //   logged_out → ''（什么都看不到）
+  //   expired    → 仍返回 unb（本地数据可看，只是不能刷新）
+  //   其余       → authCache.unb / selfUserId
+  // 空串在 db.js 里被当成「未绑定」，读查询一律返回空，所以退出后不会串到别的账号。
+  const account = () => {
+    if (authCache.state === 'logged_out') return ''
+    return String(authCache.unb || selfUserId || '')
+  }
+  /** 当前能不能打闲鱼接口：过期/退出/说不清都不打，避免每轮都撞一轮错误。 */
+  const canReachPlatform = () => !authCache.loading && authCache.valid === true
   // 网盘只读 CLI 能力；发货内容由它确定性生成，不经过大模型。
-  const netdisk = createNetdisk({ provider: String(cfg.netdisk?.provider || 'quark'), timeoutMs: Number(cfg.netdisk?.timeoutMs) || 60000 })
-  const links = createLinkService({ store, netdisk, account, logger: log })
+  // 网盘实例按需创建并缓存：面板切换网盘、发货按商品选网盘，都用同一个工厂。
+  // 以前只造一个实例，等于整个插件只能用一个网盘。
+  const netdiskConfig = { timeoutMs: Number(cfg.netdisk?.timeoutMs) || 60000 }
+  const netdiskCache = new Map()
+  const resolveNetdisk = (provider) => {
+    const id = String(provider || cfg.netdisk?.provider || 'quark')
+    if (netdiskCache.has(id)) return netdiskCache.get(id)
+    const inst = createProvider(id, { ...netdiskConfig, provider: id })
+    netdiskCache.set(id, inst)
+    return inst
+  }
+  // 默认网盘：面板当前选中的那个（见 selectNetdisk），否则用配置里的。
+  let defaultProvider = String(store.getSetting('netdisk.default') || cfg.netdisk?.provider || 'quark')
+  const currentNetdisk = () => resolveNetdisk(defaultProvider)
+  const netdisk = new Proxy({}, {
+    get(_t, prop) {
+      const inst = currentNetdisk()
+      const value = inst[prop]
+      return typeof value === 'function' ? value.bind(inst) : value
+    },
+  })
+  const links = createLinkService({ store, netdisk, resolveNetdisk, account, logger: log })
   // 通知出口来自 dsh-im（ctx.get('dshIm')）；没装就没出口，事件会留在面板的未送达计数里。
   const notifier = createNotifier({ store, getDshIm: () => (typeof ctx.get === 'function' ? ctx.get('dshIm') : undefined), logger: log })
   const dispatcher = createDispatcher({
@@ -91,7 +122,7 @@ export function apply(ctx, config = {}) {
     notify: (kind, payload) => { void notifier.emit(kind, payload).catch((err) => log(`notify failed: ${err?.message || err}`)) },
   })
   // 把闲鱼能力注册成主 Agent 可调用的工具。
-  const xianyuTools = createXianyuTools({ cli, im, store, dispatcher, getAccount: account })
+  const xianyuTools = createXianyuTools({ cli, im, store, dispatcher, getAccount: account, links })
   ctx.effect(() => {
     const disposers = xianyuTools.map((def) => ctx.tools.register(def))
     return () => { for (const dispose of disposers) dispose() }
@@ -128,6 +159,8 @@ export function apply(ctx, config = {}) {
   // DSH 侧栏的分组来自 workspaceRegistry：只放 meta.cwd 不注册工作区，
   // 会话会先出现在「未分组」再消失。这里注册一个「闲鱼客服」工作区并挂会话。
   let csWorkspaceHandle = null
+  // 工作区没就绪时挂失败的会话，留在这一轮补挂，避免掉进「未分组」。
+  const pendingAttach = new Set()
   let csWorkspacePromise = null
   function ensureCsWorkspace() {
     if (csWorkspaceHandle) return Promise.resolve(csWorkspaceHandle)
@@ -183,10 +216,40 @@ export function apply(ctx, config = {}) {
         return null
       }
     },
+    // 校验模型是否仍存在于 provider 目录：模型下线后旧会话会一直报 UNKNOWN_MODEL。
+    isKnownModel: (choice) => {
+      try {
+        if (!choice?.provider || !choice?.model) return true
+        const llm = getService('llm')
+        const list = llm?.models?.(choice.provider) || llm?.listModels?.(choice.provider) || null
+        if (!Array.isArray(list) || !list.length) return true // 读不到就当作可用，别误伤
+        return list.some((m) => String(m?.id || m?.model || m) === String(choice.model))
+      } catch {
+        return true
+      }
+    },
     // 建完/续写完把会话挂到「闲鱼客服」工作区，侧栏才会分组显示。
+    // 工作区在插件启动后常要几秒才注册好，以前失败就静默放弃，
+    // 会话于是掉进「未分组」。现在失败会重试，并把待挂载的会话记下来，
+    // 由每轮轮询补挂，保证最终一定归到「闲鱼客服」下。
     attachSession: async (sessionId) => {
-      const ws = await ensureCsWorkspace().catch(() => null)
-      if (ws?.attachSession) await ws.attachSession(sessionId)
+      if (!sessionId) return false
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const ws = await ensureCsWorkspace().catch(() => null)
+        if (ws?.attachSession) {
+          try {
+            await ws.attachSession(sessionId)
+            pendingAttach.delete(sessionId)
+            return true
+          } catch (err) {
+            log(`attach ${sessionId} failed (attempt ${attempt + 1}): ${err?.message || err}`)
+          }
+        }
+        await new Promise((r) => setTimeout(r, 800 * (attempt + 1)))
+      }
+      pendingAttach.add(sessionId)
+      log(`attach ${sessionId} deferred: 工作区还没就绪，下一轮补挂`)
+      return false
     },
     // 官方改名接口：sessionController.rename({ sessionId, title })。
     renameSession: async (sessionId, title) => {
@@ -212,8 +275,14 @@ export function apply(ctx, config = {}) {
     ],
   })
   let selfUserId = ''
-  let authCache = { loading: true, unb: '', tracknick: '', valid: false, checkedAt: 0 }
+  /** 登录态。state 与 valid 必须始终一致，避免各处只读 valid 而漏掉过期态。 */
+  const emptyAuth = () => ({
+    loading: true, unb: '', tracknick: '', valid: false, state: 'unknown', checkedAt: 0, error: '',
+  })
+  let authCache = emptyAuth()
   const eventCooldown = new Map()
+  // 最近一次会话列表降级的情况（IM 分页接口失败、走 HTTP+WS 补帧），面板用它提示「可能不全」。
+  let lastChatDegraded = null
   // 最近的消息处理记录，面板用它诊断「发了消息为什么没回」。
   const eventLog = []
   function recordEvent(entry) {
@@ -351,7 +420,7 @@ export function apply(ctx, config = {}) {
     await copyFile(join(accountsDir, `${unb}.json`), activeCookie)
     // IM token 是按账号缓存的，换账号后必须丢掉，否则会拿旧账号的 token。
     await rm(join(cliHome, 'im_token.json'), { force: true })
-    authCache = { loading: true, unb: '', tracknick: '', valid: false, checkedAt: 0 }
+    authCache = emptyAuth()
     // 去重表在 SQLite 里，按账号隔离由 cid/order 自身保证，这里只清内存冷却。
     eventCooldown.clear()
     await dshAgent.disposeAll()
@@ -366,30 +435,59 @@ export function apply(ctx, config = {}) {
     await rm(activeCookie, { force: true })
     await rm(join(cliHome, 'cookies.json.lock'), { force: true })
     await rm(join(cliHome, 'im_token.json'), { force: true })
-    authCache = { loading: false, unb: '', tracknick: '', valid: false, checkedAt: 0, error: '已退出登录' }
+    // state: 'logged_out' 让 account() 返回 ''，db.js 据此对所有账号级数据返回空——
+    // 退出登录后订单/卡券/会话/发货记录一律不可见。数据本身不删，重新登录即可恢复。
+    authCache = {
+      loading: false, valid: false, state: 'logged_out',
+      unb: '', tracknick: '', checkedAt: Date.now(), error: '已退出登录',
+    }
     selfUserId = ''
     eventCooldown.clear()
     await dshAgent.disposeAll()
     // 没 cookie 时重启只会让 serve 反复报「未登录」；直接停掉，等下次扫码登录再拉起。
     try { im.dispose() } catch { /* 已停止 */ }
-    log('已退出登录：活动 cookie 与 IM token 已清除，已归档账号保留（切换即重新登录）')
+    log('已退出登录：活动 cookie 与 IM token 已清除；本地历史仍保留，重新扫码登录即可恢复')
     return { ok: true }
   }
 
   // 登录态缓存 30 秒：面板每 5 秒刷新一次，不能每次都拉起 worker。
-  async function authSnapshot() {
-    if (!authCache.loading && Date.now() - authCache.checkedAt < 30000) return authCache
+  // state 四态：ok / expired / never / unknown（logged_out 由 logout 显式写入）。
+  // 之前 worker 的 status() 写死 valid:true，这里跟着永远「已登录」——过期根本不可见。
+  // force=true 用于「登录状态刚被外部改变」的时刻（扫码成功、切账号、退出），必须越过缓存。
+  async function authSnapshot({ force = false } = {}) {
+    if (!force && !authCache.loading && Date.now() - authCache.checkedAt < 30000) return authCache
     authCache = { ...authCache, loading: true }
     try {
-      const s = await cli.status()
+      let s = await cli.status()
+      // token 层过期（_m_h5_tk 十分钟一换）是「可以原地续」的，不该让用户重新扫码。
+      // 另一条命令重新读一遍 cookie 文件时通常已经拿到轮换后的 token，所以再问一次；
+      // 还不行就归到 unknown（面板提示「无法确认」，不给错误的重新扫码指引）。
+      if (s?.token_expired && String(s?.state || '') !== 'ok') {
+        try {
+          const again = await cli.status()
+          if (again?.valid) s = again
+        } catch {
+          // 第二次也失败就按第一次的结论走
+        }
+      }
+      const state = String(s?.state || (s?.valid ? 'ok' : 'never'))
       selfUserId = String(s?.unb || selfUserId)
       authCache = {
-        loading: false, valid: Boolean(s?.valid), unb: String(s?.unb || ''),
-        tracknick: String(s?.tracknick || ''), checkedAt: Date.now(),
+        loading: false,
+        valid: state === 'ok',
+        state,
+        unb: String(s?.unb || ''),
+        tracknick: String(s?.tracknick || ''),
+        checkedAt: Date.now(),
+        error: state === 'expired'
+          ? '登录已过期，请重新扫码登录'
+          : (state === 'never'
+            ? '未登录'
+            : (state === 'unknown' ? String(s?.reason || '登录态无法确认').slice(0, 200) : '')),
       }
     } catch (err) {
       authCache = {
-        loading: false, valid: false, unb: '', tracknick: '',
+        loading: false, valid: false, state: 'unknown', unb: '', tracknick: '',
         error: String(err?.message || err), checkedAt: Date.now(),
       }
     }
@@ -401,8 +499,13 @@ export function apply(ctx, config = {}) {
   let loginState = { state: 'idle' }
 
   function startLogin(timeoutSeconds = 180) {
+    // 上一次登录已经结束（done/error）：再点「扫码登录」应该重新开一次流程，
+    // 而不是把上次的 done 回放给面板（那会让弹层立刻关掉、看不到二维码）。
     if (loginProc) return loginState
     loginState = { state: 'starting' }
+    // 扫码期间禁止自动刷新：刷新会用旧 cookie 重开浏览器并写回 cookies.json，
+    // 和扫码登录抢同一个文件，旧会话后写就把新登录覆盖掉了。
+    cli.setLoginInFlight?.(true)
     const prefix = cfg.cliPrefix ?? defaultPrefix()
     let child
     try {
@@ -419,6 +522,7 @@ export function apply(ctx, config = {}) {
         },
       })
     } catch (err) {
+      cli.setLoginInFlight?.(false)
       loginState = { state: 'error', message: String(err?.message || err) }
       return loginState
     }
@@ -430,9 +534,20 @@ export function apply(ctx, config = {}) {
         const msg = JSON.parse(line)
         if (msg.event === 'qr') loginState = { state: 'waiting', qr: msg.image }
         else if (msg.event === 'done') {
-          loginState = { state: 'done', unb: msg.unb }
-          // 扫码成功后把这个账号归档，之后可以在面板里直接切换回来。
-          void authSnapshot().then((a) => archiveCurrent(msg.unb, a.tracknick))
+          // verified=false 表示扫码成功但登录态还没被平台认下来（session 没落定）。
+          // 这种必须让用户看见，否则又变成「扫完码还是过期」的静默失败。
+          loginState = {
+            state: 'done',
+            unb: msg.unb,
+            verified: msg.verified !== false,
+            warning: msg.verified === false
+              ? `扫码成功，但登录态还没生效：${String(msg.reason || '平台未下发有效 session').slice(0, 120)}`
+              : '',
+          }
+          if (msg.verified === false) log(`login not verified: ${msg.reason || ''}`)
+          // 必须 force：扫码前缓存里是 expired，不越过缓存就会把过期态继续喂给界面，
+          // 用户表现为「扫了码还是显示过期」，归档拿到的也是旧昵称。
+          void authSnapshot({ force: true }).then((a) => archiveCurrent(msg.unb, a.tracknick || msg.tracknick))
           // 登录自愈：旧 cookie 的 IM 连接已经作废，必须重连后再补扫一轮。
           void catchUpAfterLogin(msg.unb)
         } else if (msg.event === 'error') loginState = { state: 'error', message: msg.message }
@@ -447,6 +562,8 @@ export function apply(ctx, config = {}) {
       if (!['done', 'error'].includes(loginState.state)) {
         loginState = { state: 'error', message: stderr.trim() || '登录进程意外退出' }
       }
+      // 登录（无论成败）结束：允许自动刷新重新接管。
+      cli.setLoginInFlight?.(false)
       loginProc = null
     })
     return loginState
@@ -457,6 +574,7 @@ export function apply(ctx, config = {}) {
       loginProc.kill()
       loginProc = null
     }
+    cli.setLoginInFlight?.(false)
     loginState = { state: 'idle' }
     return loginState
   }
@@ -464,23 +582,32 @@ export function apply(ctx, config = {}) {
   ctx.effect(() => () => cancelLogin(), 'xianyu-delivery.login')
 
   /**
-   * 扫码成功后的自愈：重连 IM → 清旧水位 → 补扫未读会话 → 补发待发货订单。
+   * 扫码成功后的自愈：确认登录态 → 重连 IM → 补扫未读会话 → 补发待发货订单。
    * 以前登录后不重连，旧 cookie 的连接形同失效；水位又只在内存里，
    * 重启后历史消息会被整片跳过（2026-11-27 那次就是这样）。
    */
   async function catchUpAfterLogin(unb = '') {
     const summary = { at: new Date().toLocaleString(), unb: String(unb || ''), sessions: 0, replied: 0, orders: 0, pending: 0 }
     try {
-      authCache = { loading: true, unb: '', tracknick: '', valid: false, checkedAt: 0 }
+      authCache = emptyAuth()
+      // 1. 先落定登录态：面板这一刻就要看到结果，不能等 IM 重连（可能要十几秒）。
+      await authSnapshot({ force: true })
+      // 2. IM token 是按 unb 缓存的，扫码后旧 token 已经对不上这个 session，
+      //    不删就会拿着旧 token 去 /reg，长连接一直失败（表现为「能看不能回」）。
+      try { await rm(join(cliHome, 'im_token.json'), { force: true }) } catch { /* 没有就算了 */ }
       await restartIm()
-      // 重连成功后再读一次登录态，拿到 unb 用于区分自己发的消息。
-      await authSnapshot()
       try {
         const chats = await pollChats({ force: true })
         summary.sessions = Number(chats?.scanned) || 0
         summary.replied = Number(chats?.replied) || 0
       } catch (err) {
         log(`catch-up chats failed: ${err?.message || err}`)
+      }
+      // 3. 顺手把没有昵称的会话补上真实名字（新登录后 token 才可用）。
+      try {
+        summary.named = await enrichChatNicks({ limit: 12 })
+      } catch (err) {
+        log(`catch-up nick enrich failed: ${err?.message || err}`)
       }
       try {
         const ticked = await dispatcher.tick()
@@ -507,6 +634,91 @@ export function apply(ctx, config = {}) {
   // 插件启动时刻：比它早的消息只当作上下文，不触发自动回复。
   const pluginStartedAt = Date.now()
 
+  /**
+   * 发送成功后把这条消息补进本地库。
+   * 之前发完只返回 ok，库里的历史要等下一轮同步才有——表现就是
+   * 「Agent 回复了，聊天记录里看不到，重新登录才出现」。
+   * 这里先本地写入（保证立即可见），再尽力拉一次远端历史对齐（拿到真实 message_id）。
+   */
+  async function recordOutbound(cid, toid, itemId, text) {
+    const c = String(cid || '0')
+    if (c && c !== '0' && text) {
+      try {
+        store.upsertMessage({
+          cid: c,
+          messageId: `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          accountId: account(),
+          sendUserId: selfUserId || account(),
+          sendUserName: authCache.tracknick || '我',
+          contentType: 1,
+          text: String(text),
+          createdAt: Date.now(),
+          raw: JSON.stringify({ contentType: 1, text: { text: String(text) }, local: true }),
+        })
+      } catch (err) {
+        log(`记录本地发送失败：${err?.message || err}`)
+      }
+    }
+    // 再拉一次远端历史：把真实的 message_id 和平台时间补齐（合并，不覆盖已有）。
+    try {
+      if (c && c !== '0') {
+        const history = await im.history(c, 30)
+        if (Array.isArray(history) && history.length) {
+          chatSync.saveMessages(c, history)
+          store.setChatState(c, { accountId: account(), lastTs: Date.now() })
+        }
+      }
+    } catch (err) {
+      // 拉不到不影响已经写入的本地记录
+      log(`发送后同步历史失败：${err?.message || err}`)
+    }
+    void toid
+    void itemId
+  }
+
+  /**
+   * 严格校验：会话声明的商品必须是这位买家真实接触过的商品。
+   *
+   * 历史数据里 item_id 会被写坏（比如买家买的是 A，会话却绑在 B 上），
+   * 结果就是「用 A 的话术回答 B 的咨询」。这里按证据强弱判定：
+   *   1. 买家有订单 → 只能在他自己的订单商品里选；会话声明的那个不在其中就采用最近一单
+   *   2. 买家无订单 → 看会话历史里有没有该商品的卡片；都没有才接受传进来的值
+   * 宁可退回「买家最近一单」，也不要拿一个他根本没买过的商品去作答。
+   */
+  function pickVerifiedItemId(cid, declaredItemId, buyerId, history) {
+    const declared = String(declaredItemId || '').trim()
+    let ordered = []
+    try {
+      ordered = String(buyerId || '') ? store.itemsForBuyer(String(buyerId), account()) : []
+    } catch {
+      ordered = []
+    }
+    if (ordered.length) {
+      // 有订单就等于有了硬证据：只认他买过的商品。
+      if (declared && ordered.includes(declared)) return { itemId: declared, source: 'declared+order' }
+      const fallback = ordered[0]
+      if (declared && fallback !== declared) {
+        log(`会话 ${cid} 的 item_id=${declared} 与买家 ${buyerId} 的订单(${fallback}) 不符，以订单为准`)
+      }
+      return { itemId: fallback, source: 'order' }
+    }
+    if (declared) {
+      // 没订单时，会话自己带的 item_id 就是唯一可信来源。
+      // 绝不能拿历史卡片去覆盖它——历史里出现的商品卡片往往是平台推广、
+      // 别人的分享或旧对话残留，用它作答就会把回复发到不相干的语境里。
+      return { itemId: declared, source: 'declared' }
+    }
+    // 既没有订单、会话也没绑定商品：**不猜**。
+    // 历史卡片不足以构成「这位买家在问这个商品」的证据（现场：一个从没下过单的
+    // 会话，仅凭历史里出现过商品链接，就被拿来作答并发错了会话）。
+    // 宁可不回，也不能张冠李戴。
+    const fromHistory = findItemId(history)
+    if (fromHistory) {
+      log(`会话 ${cid} 无订单且未绑定商品，历史卡片(${fromHistory}) 不作为作答依据`)
+    }
+    return { itemId: '', source: 'none' }
+  }
+
   async function replyToBuyer(cid, question, history, meta = {}) {
     // 会话对应的商品：会话自带的 itemId 最准，其次买家最近的订单，最后看历史卡片。
     let itemId = String(meta.itemId || '').trim()
@@ -518,6 +730,12 @@ export function apply(ctx, config = {}) {
       }
     }
     if (!itemId) itemId = findItemId(history)
+    // 拿到候选后过一遍严格校验：不能拿买家没买过的商品去作答。
+    const verified = pickVerifiedItemId(cid, itemId, meta.send_user_id, history)
+    itemId = verified.itemId
+    if (verified.source && verified.source !== 'declared') {
+      recordEvent({ cid, kind: 'item-context', itemId, action: `item-from:${verified.source}` })
+    }
 
     // 闲鱼 IM 要求首次发消息必须带 itemId，否则拒绝建立会话。
     // 没商品上下文的会话（买家从聊天列表而不是商品页发起）无法回复。
@@ -547,8 +765,13 @@ export function apply(ctx, config = {}) {
     }
 
     try {
-      await im.sendRich({ toid: String(meta.send_user_id), itemId, text: answer })
+      // 必须带 cid：这是「回到哪个会话」的唯一凭据。
+      // 只给 toid+itemId 时，worker 会走 create_chat 新建会话，
+      // 平台若按 (买家,商品) 命中了别的会话，回复就落到了不相干的地方。
+      await im.sendRich({ cid: String(cid), toid: String(meta.send_user_id), itemId, text: answer })
       guard.recordSuccess?.()
+      // 发完立刻落库，否则聊天记录要等下一轮同步才看得到。
+      await recordOutbound(cid, String(meta.send_user_id), itemId, answer)
       log(`ai replied to ${meta.send_user_name || meta.send_user_id}`)
       recordEvent({
         cid, kind: 'text', itemId,
@@ -674,7 +897,11 @@ export function apply(ctx, config = {}) {
       // 不 return：同一轮里买家可能还问了话，下面继续走回复。
     }
 
-    const latest = latestBuyerText(history, { self: selfUserId, notBefore: pluginStartedAt })
+    // 不再用「插件启动时刻」过滤消息。
+    // 之前用 notBefore: pluginStartedAt，只要插件重启过，重启前收到的买家消息
+    // 就会被全部丢弃——2026-12-02 一天重启 6 次，买家提问全部石沉大海。
+    // 真正的去重靠 handled_events（同一 message_id 只处理一次），不需要按时间截断。
+    const latest = latestBuyerText(history, { self: selfUserId })
     if (!latest || !latest.text) return
     // 去重改持久化：同一个 message_id 只处理一次，重启也不会重答。
     if (latest.id && store.isHandled('message', latest.id)) return
@@ -682,10 +909,14 @@ export function apply(ctx, config = {}) {
       recordEvent({ cid, kind: 'text', action: 'skip-ai-disabled', text: latest.text.slice(0, 40) })
       return
     }
-    if (latest.id) store.markHandled('message', latest.id, { cid, action: 'seen' })
-    await replyToBuyer(cid, latest.text, history, {
+    // 关键：**发出去之后**才标记已处理。
+    // 以前是先 markHandled 再尝试回复，只要这一轮失败（模型报错、被流控、发送失败），
+    // 这条买家消息就永久变成「已处理」，之后再也不会被扫到——买家眼里就是「老客户发消息没人理」。
+    // 现场数据：17 条标记里 10 条一条回复都没发出去。
+    const replied = await replyToBuyer(cid, latest.text, history, {
       ...meta, send_user_id: latest.userId, send_user_name: latest.nick,
     })
+    if (replied && latest.id) store.markHandled('message', latest.id, { cid, action: 'replied' })
   }
 
   // 轮询会话：首次全量、之后增量，全部落库（见 lib/chat-sync.js）。
@@ -697,14 +928,30 @@ export function apply(ctx, config = {}) {
     handleConversation,
   })
 
+  /**
+   * 只管入库、绝不回复的闸门。
+   * 试运行 / 手动刷新期间打开它，后台轮询就只同步消息，不会替 AI 发话。
+   * 之前没有这道闸，试运行期间轮询照样在回复，结果测试消息真的发给了买家。
+   */
+  let replySuspended = false
+
   async function pollChats({ force = false } = {}) {
-    // 未登录时不轮询：没有 cookie 时任何 IM 调用都只会报错。
-    if (authCache.loading === false && authCache.valid === false) return { scanned: 0, replied: 0, total: 0 }
+    // 登录失效/已退出时不轮询：没有有效 cookie 时任何 IM 调用都只会报错。
+    // （以前只判 valid===false，但 worker 永远回 valid:true，这条从没生效过。）
+    if (!canReachPlatform()) return { scanned: 0, replied: 0, total: 0 }
     try {
       // 分页保持保守（60）：fetch-num 越大越容易被闲鱼流控。
-      const stats = await chatSync.sync({ reply: true, limit: 60, historyLimit: 30, force })
+      // reply 受闸门控制：试运行/手动刷新期间只入库不回复。
+      const stats = await chatSync.sync({ reply: !replySuspended, limit: 60, historyLimit: 30, force })
       if (stats.flowControlled) log('chat poll: 被流控，本轮跳过，冷却后重试')
-      else if (stats.full) log(`chat full sync: ${stats.total} sessions`)
+      else if (stats.degraded) {
+        // 会话列表走了备用路径：不报错（仍能拿到买家会话），但要让人知道可能不全。
+        log(`chat poll: 会话列表降级（${String(stats.fallbackReason || '').slice(0, 80)}），本轮 ${stats.total} 个会话`)
+        lastChatDegraded = { at: new Date().toISOString(), reason: String(stats.fallbackReason || ''), total: stats.total }
+      } else if (stats.full) log(`chat full sync: ${stats.total} sessions`)
+      if (!stats.degraded) lastChatDegraded = null
+      // 顺手补几条没有真名的会话（限流保护在 enrichChatNicks 里）。
+      if (stats.total) void enrichChatNicks({ limit: 3 }).catch(() => {})
       return stats
     } catch (err) {
       log(`chat poll failed: ${err?.message || err}`)
@@ -712,8 +959,52 @@ export function apply(ctx, config = {}) {
     }
   }
 
-  /** 面板读库：会话列表与消息都从 SQLite 拿，秒开且不占 IM 连接。 */  function listChatsFromDb(limit = 200) {
-    return { sessions: store.listChatsFromDb(account(), Number(limit) || 200), source: 'db' }
+  /** 面板读库：会话列表与消息都从 SQLite 拿，秒开且不占 IM 连接。 */
+  function listChatsFromDb(limit = 200) {
+    const rows = store.listChatsFromDb(account(), Number(limit) || 200)
+    return {
+      // label 是给人看的名字：真实昵称 / 系统会话的类型名 / 「闲鱼买家」。
+      // 以前前端拿 peer_nick 兜底成「买家 1500」，那是一串谁都认不出的 ID。
+      sessions: rows.map((row) => ({ ...row, label: chatLabel(row) })),
+      source: 'db',
+      // 会话列表走了备用通道时告诉前端：消息可能不全，别让人以为是丢消息。
+      degraded: Boolean(lastChatDegraded),
+      degradedReason: String(lastChatDegraded?.reason || ''),
+    }
+  }
+
+  // 会话昵称补全：库里没有可信名字时，用 IM 的 user.query 取真实昵称。
+  // 同一个会话 30 分钟最多问一次——闲鱼对 user.query 也有限流，
+  // 登录刚恢复时一次问一堆会直接把自己问进冷却。
+  const nickTriedAt = new Map()
+  async function enrichChatNicks({ limit = 6 } = {}) {
+    if (!canReachPlatform()) return 0
+    const max = Math.max(1, Number(limit) || 6)
+    let fixed = 0
+    let rows = []
+    try {
+      rows = chatSync.needNick(max * 3)
+    } catch (err) {
+      log(`列出待补昵称的会话失败：${err?.message || err}`)
+      return 0
+    }
+    const now = Date.now()
+    for (const row of rows) {
+      if (fixed >= max) break
+      const cid = String(row.session_id || '')
+      if (!cid) continue
+      if (now - Number(nickTriedAt.get(cid) || 0) < 30 * 60 * 1000) continue
+      nickTriedAt.set(cid, now)
+      try {
+        const info = await cli.userInfo(cid)
+        if (chatSync.setNick(cid, info?.nick)) fixed += 1
+      } catch (err) {
+        log(`补昵称失败 ${cid}：${err?.message || err}`)
+      }
+      await new Promise((resolve) => setTimeout(resolve, 800))
+    }
+    if (fixed) log(`会话昵称补全：${fixed} 条`)
+    return fixed
   }
 
   // 装插件即装技能：把 builtin-skills 同步到 ~/.dsh/skills/，让外部 Agent / CLI 也能发现。
@@ -736,25 +1027,129 @@ export function apply(ctx, config = {}) {
     }
   }, 'xianyu-delivery.skills-install')
 
-  // 一次性修复历史脏数据：平台曾把系统文案写进 peer_nick（如「快给ta一个评价吧～」），
-  // 导致聊天列表显示错误昵称。用已存消息重建，只跑一次。
+  // 一次性清掉 `ai.enabled` 这条历史脏键：它曾经能独立于配置生效，现在配置是唯一真源，
+  // 留着只会让面板/排障误以为是「面板开着但配置关着」的矛盾状态。
   ctx.effect(() => {
-    if (store.getSetting('chats.metaRepaired') === 'v1') return
+    if (store.getSetting('ai.enabled.retired') === '1') return
+    try {
+      const stale = store.getSetting('ai.enabled')
+      if (stale !== '') {
+        log(`清理历史脏键 ai.enabled='${stale}'（已忽略；AI 开关以配置 ai.enabled=${cfg.ai?.enabled === true} 为准）`)
+      }
+      store.setSetting('ai.enabled', '')
+      store.setSetting('ai.enabled.retired', '1')
+    } catch (err) {
+      log(`清理 ai.enabled 失败：${err?.message || err}`)
+    }
+  }, 'xianyu-delivery.settings-migrate')
+
+  // 一次性把 generate 卡券接到网盘来源上：老版本保存网盘路径时不回填 cards.source_id，
+  // 于是面板写着「已配置」、发货永远 path_required。这里补一次，之后每次保存也会自动补。
+  ctx.effect(() => {
+    if (store.getSetting('cards.sourceLinked') === 'v1') return
+    try {
+      const linked = store.backfillCardSources?.(account()) || 0
+      store.setSetting('cards.sourceLinked', 'v1')
+      if (linked) log(`已把 ${linked} 张 generate 卡券关联到网盘路径（此前发货会报 path_required）`)
+    } catch (err) {
+      log(`卡券网盘关联修复失败：${err?.message || err}`)
+    }
+  }, 'xianyu-delivery.card-source-link')
+
+  // 一次性修复「幽灵已处理」：旧逻辑先 markHandled 再尝试回复，回复一失败这条买家消息
+  // 就永久判死，之后再也不会被扫描到（老客户发消息没人理就是这么来的）。
+  // 这里把「标了已处理、但自己从来没回过」的标记删掉，让轮询重新扫到它们去补回答。
+  ctx.effect(() => {
+    if (store.getSetting('chats.ghostFix') === 'v1') return
+    try {
+      const ghosts = store.ghostHandledMessages?.(selfUserId) || []
+      let cleared = 0
+      for (const g of ghosts) {
+        if (!g?.kind || !g?.ref) continue
+        cleared += Number(store.unmarkHandled(g.kind, g.ref)) || 0
+      }
+      store.setSetting('chats.ghostFix', 'v1')
+      if (cleared) {
+        log(`已释放 ${cleared} 条「标了处理但从没回过」的买家消息，下一轮轮询会重新回答`)
+      }
+    } catch (err) {
+      log(`幽灵已处理清理失败：${err?.message || err}`)
+    }
+  }, 'xianyu-delivery.ghost-handled-fix')
+
+  // 一次性修复历史脏数据：平台曾把系统文案/商品类目写进 peer_nick（「快给ta一个评价吧～」
+  // 「软件/网站开发」），导致聊天列表显示错误昵称。用已存消息重建，每个版本只跑一次
+  // （v2 = 2026-12-03：把类目名、以及只挂在订单卡片上的真名一起修掉）。
+  ctx.effect(() => {
+    if (store.getSetting('chats.metaRepaired') === 'v2') return
     try {
       const fixed = chatSync.repair()
-      store.setSetting('chats.metaRepaired', 'v1')
+      store.setSetting('chats.metaRepaired', 'v2')
       log(`会话昵称修复完成：${fixed} 条`)
     } catch (err) {
       log(`会话昵称修复失败：${err?.message || err}`)
     }
   }, 'xianyu-delivery.chat-repair')
 
+  /**
+   * 只生成、不发送的演练。调用期间 replySuspended=true，
+   * 后台 pollChats 也会跳过回复，避免「演练顺手把消息发出去」。
+   */
+  async function runAiDryRun(body = {}) {
+    const cid = String(body.cid || '')
+    let itemId = String(body.itemId || '')
+    let question = String(body.text || '')
+    let history = []
+    if (cid) {
+      history = store.messagesAscending(cid, 30, account()).map((m) => {
+        let parsed = {}
+        try { parsed = JSON.parse(m.raw || '{}') } catch { parsed = {} }
+        return {
+          send_user_id: m.send_user_id,
+          send_user_name: m.send_user_name,
+          message: { ...parsed, contentType: parsed.contentType ?? m.content_type },
+          created_at: m.created_at,
+        }
+      })
+      if (!question) question = latestBuyerText(history, { self: selfUserId, notBefore: 0 })?.text || ''
+      if (!itemId) {
+        const verified = pickVerifiedItemId(cid, String(store.getChatMeta(cid)?.item_id || ''), '', history)
+        itemId = verified.itemId
+      }
+    }
+    if (!question) return { ok: false, reason: 'empty-question' }
+    if (!itemId) return { ok: false, reason: 'no-item-context' }
+    const result = await ai.reply({
+      cid: cid || 'dry-run', itemId, text: question, history, selfUserId,
+      accountId: account(), buyerNick: String(body.buyerNick || 'dry-run'),
+    })
+    return {
+      ok: Boolean(result?.text),
+      reason: result?.reason || '',
+      detail: result?.detail || '',
+      itemId,
+      question,
+      historyCount: history.length,
+      answer: result?.text || '',
+      missingSkills: result?.missingSkills || [],
+    }
+  }
+
   /** 面板「刷新」按钮：触发一次增量同步，把新消息写进库后再读。 */
   async function refreshChats(limit = 200) {
     try {
+      // reply: false —— 手动刷新只同步入库，绝不代替 AI 发消息。
+      // 以前这里用的参数让刷新顺带回复，测试期间就出现过「只是想看看最新数据，
+      // 结果真的给买家发了消息」。
       await chatSync.sync({ reply: false, limit: 60, historyLimit: 50, force: true })
     } catch (err) {
       log(`manual chat refresh failed: ${err?.message || err}`)
+    }
+    // 手动刷新是用户明确要求「让我看看最新样子」：顺手把缺名字的会话补上。
+    try {
+      await enrichChatNicks({ limit: 6 })
+    } catch (err) {
+      log(`manual nick enrich failed: ${err?.message || err}`)
     }
     return listChatsFromDb(limit)
   }
@@ -862,7 +1257,7 @@ export function apply(ctx, config = {}) {
     const arm = () => {
       timer = setTimeout(async () => {
         try {
-          if (authCache.loading === false && authCache.valid === false) {
+          if (!canReachPlatform()) {
             arm()
             return
           }
@@ -922,14 +1317,17 @@ export function apply(ctx, config = {}) {
     return raw
   }
 
-  async function dispatch(body) {
+  const dispatch = async (body) => {
     switch (String(body.op || '')) {
       case 'status':
         return status()
       case 'orders':
-        return store.recentOrders(Number(body.limit) || 50, account())
+        // 带 page 就走分页（返回 { rows, total, page, pageSize }），否则保持旧的数组返回。
+        return body.page ? store.pageOrders(Number(body.page), Number(body.pageSize) || 20, account())
+          : store.recentOrders(Number(body.limit) || 50, account())
       case 'deliveries':
-        return store.recentDeliveries(Number(body.limit) || 100, account())
+        return body.page ? store.pageDeliveries(Number(body.page), Number(body.pageSize) || 20, account())
+          : store.recentDeliveries(Number(body.limit) || 100, account())
       case 'cards':
         return store.listCards(account())
       case 'updateCard':
@@ -989,6 +1387,13 @@ export function apply(ctx, config = {}) {
         return { ok: true }
       case 'ai-status':
         return { enabled: ai.enabled, model: cfg.ai?.model || '', watch: Boolean(im.ready) && watchEnabled }
+      // 排查用：读回 agent 每一轮真正走过的岔路（句柄形状、是否有 ctx/followup、
+      // 回复工具是否在场上、槽位长度）。这些是运行时真实值，不是推断。
+      case 'agentDiag':
+        return { entries: readAgentDiag(Number(body.limit) || 50) }
+      case 'agentDiagClear':
+        clearAgentDiag()
+        return { ok: true }
       case 'exportConfig':
         // 导出当前账号的可搬迁配置（卡券/客服/网盘路径/商品绑定/发货记录）。
         return store.exportBundle({ accountId: account() })
@@ -999,11 +1404,16 @@ export function apply(ctx, config = {}) {
           accountId: account(),
           mode: body.mode === 'replace' ? 'replace' : 'merge',
         })
+        // 导入进来的 generate 卡券同样要接上网盘来源，否则「导入成功但要发货就报 path_required」。
+        const linked = store.backfillCardSources?.(account()) || 0
+        if (linked) log(`导入后已关联 ${linked} 张 generate 卡券到网盘路径`)
         log(`import config: ${JSON.stringify(result)}`)
-        return { ok: true, ...result }
+        return { ok: true, ...result, linkedCards: linked }
       }
       case 'auth':
-        return authSnapshot()
+        // force=true 越过 30 秒缓存：扫码刚完成/刚退出时，缓存还是旧值，
+        // 不越过就会出现「扫码成功了但面板还显示过期」。
+        return authSnapshot({ force: Boolean(body && body.force) })
       case 'accounts':
         return accountList()
       case 'switchAccount':
@@ -1032,19 +1442,58 @@ export function apply(ctx, config = {}) {
       case 'chats':
         // 面板列表只读库，秒开；要拉新数据走 refreshChats。
         return body.refresh ? refreshChats(Number(body.fetchNum) || 200) : listChatsFromDb(Number(body.fetchNum) || 200)
-      case 'userInfo':
-        return cli.userInfo(String(body.cid || ''), Boolean(body.owner))
+      case 'userInfo': {
+        const cid = String(body.cid || '')
+        const info = await cli.userInfo(cid, Boolean(body.owner))
+        // user.query 的 nick 是平台认为的真人昵称：顺手补进库，
+        // 面板下一次读库就能把「买家 1234」换成真名字。
+        if (!body.owner && info?.nick) {
+          try {
+            chatSync.setNick(cid, info.nick)
+          } catch (err) {
+            log(`保存昵称失败：${err?.message || err}`)
+          }
+        }
+        return info
+      }
       case 'itemDetail':
         return cli.itemDetail(String(body.itemId || ''))
-      case 'orderDetail':
-        return cli.orderDetail(String(body.orderId || ''))
+      case 'orderDetail': {
+        const orderNo = String(body.orderId || '')
+        // 和聊天一样：点开先读库，秒开。
+        // 平台原始 components 结构只在需要时才拉，而且拿到后落库缓存一份，
+        // 下次再点同一个订单直接命中本地，不再打接口。
+        const local = store.getOrder(orderNo)
+        const cachedRow = store.getOrderDetailCache?.(orderNo) || null
+        if (!body.refresh && cachedRow?.payload) {
+          try {
+            return { ...JSON.parse(cachedRow.payload), source: 'db', local }
+          } catch {
+            // 缓存坏了就当没缓存，落到下面去拉
+          }
+        }
+        // 没有缓存、或用户点了「刷新平台数据」才走接口。
+        const fresh = await cli.orderDetail(orderNo)
+        try {
+          store.saveOrderDetailCache?.({
+            orderNo,
+            accountId: account(),
+            payload: JSON.stringify(fresh || {}),
+          })
+        } catch (err) {
+          log(`订单详情缓存失败：${err?.message || err}`)
+        }
+        return { ...(fresh || {}), source: 'platform', local }
+      }
       case 'history': {
         const cid = String(body.cid || '')
         const limit = Number(body.limit) || 200
+        // 退出登录后连本地正文也不给：否则拿着旧 cid 就能读出上一个账号的聊天。
+        if (!account()) return { messages: [], source: 'db' }
         // 实时推送只镜像了「最近几条」，所以库里有缓存不代表完整。
         // 打开会话时：缓存足够多就直接回；缓存偏少（或用户点刷新）就拉远程补全，
         // 否则买家会以为这个会话只有 6 条历史。
-        const cached = store.messagesAscending(cid, limit)
+        const cached = store.messagesAscending(cid, limit, account())
         const needsFull = body.refresh || cached.length < Math.min(limit, 20)
         if (!needsFull) {
           return { messages: cached.map((m) => ({ ...m, fromDb: true })), source: 'db' }
@@ -1061,14 +1510,17 @@ export function apply(ctx, config = {}) {
         }
         return { messages: cached.map((m) => ({ ...m, fromDb: true })), source: 'db', stale: true }
       }
-      case 'sendMessage':
-        await cli.send({
+      case 'sendMessage': {
+        const res = await cli.send({
           cid: String(body.cid || '0'),
           toid: String(body.toid || ''),
           itemId: String(body.itemId || ''),
           text: String(body.text || ''),
         })
-        return { ok: true }
+        // 手动回复也要立刻出现在聊天记录里，不用等下一轮同步或重新登录。
+        await recordOutbound(String(body.cid || '0'), String(body.toid || ''), String(body.itemId || ''), String(body.text || ''))
+        return { ok: true, result: res }
+      }
       case 'skills':
         return listSkills()
       case 'agents':
@@ -1136,6 +1588,8 @@ export function apply(ctx, config = {}) {
         const cards = store.listCards(account()).filter((c) => c.enabled === 1)
         return {
           loggedIn: Boolean(authCache.valid),
+          authState: String(authCache.state || ''),
+          authError: String(authCache.error || ''),
           account: String(authCache.tracknick || authCache.unb || ''),
           serviceCount: services.length,
           boundCount: bound.length,
@@ -1192,30 +1646,63 @@ export function apply(ctx, config = {}) {
           agentPreset: store.getSetting('ai.agentPreset') || String(cfg.ai?.agentPreset || '') || 'builtin',
           aiEnabled: ai.enabled,
           aiMode: String(cfg.ai?.mode || (dshAgent.available ? 'dsh' : 'api')),
+          // ai.enabled 已统一以配置为唯一真源：面板要能把「配置文件说关」这件事说出来，
+          // 否则买家消息会被静默跳过，而面板上看到的仍是旧状态。
+          aiConfigured: cfg.ai?.enabled === true,
+          aiEnvReady: Boolean(dshAgent.available) || Boolean(cfg.ai?.baseUrl && cfg.ai?.apiKey && cfg.ai?.model),
           agentAvailable: dshAgent.available,
           builtin: dshAgent.builtin,
           tools: xianyuTools.map((tool) => ({ name: tool.name, description: tool.description })),
         }
-      case 'setSetting':
+      case 'setSetting': {
+        // `ai.enabled` 曾经同时存在「config 里写死」和「DB 里可改」两套真源，
+        // 结果 DB 留了 '1'、config 是 false，代码只读 cfg → 回复链路按关走，
+        // 面板却显示已开启。现在配置是唯一真源，这条键只做清理写入，不再被读取。
         store.setSetting(String(body.key || ''), String(body.value ?? ''))
-        return { ok: true }
+        return {
+          ok: true,
+          ...(String(body.key || '') === 'ai.enabled'
+            ? { applied: false, note: 'AI 开关以插件配置 ai.enabled 为准；这里只记录到库中，不改变实际行为' }
+            : {}),
+        }
+      }
 
       // ---- 网盘 ----
       case 'netdiskStatus': {
+        // 面板要能一次看到「两个网盘各自登录到哪一步」，所以这里把所有
+        // provider 的状态都跑一遍，并把当前选中的那个标出来。
+        const wanted = String(body.provider || defaultProvider || 'quark')
+        const inst = resolveNetdisk(wanted)
         const [probe, auth] = await Promise.all([
-          netdisk.probe().catch((err) => ({ ok: false, error: String(err?.message || err) })),
-          netdisk.authState().catch((err) => ({ state: 'unknown', hint: String(err?.message || err) })),
+          inst.probe().catch((err) => ({ ok: false, error: String(err?.message || err) })),
+          inst.authState().catch((err) => ({ state: 'unknown', hint: String(err?.message || err) })),
         ])
+        const providers = []
+        for (const pid of NETDISK_PROVIDERS) {
+          let state = 'unknown'
+          let ok = false
+          try {
+            const p = resolveNetdisk(pid)
+            const a = await p.authState()
+            state = String(a?.state || 'unknown')
+            ok = state === 'ok'
+          } catch (err) {
+            state = `error:${String(err?.message || err).slice(0, 60)}`
+          }
+          providers.push({ id: pid, label: PROVIDER_LABELS[pid] || pid, state, ok, selected: pid === inst.id })
+        }
         return {
-          provider: netdisk.id,
-          label: netdisk.label || (netdisk.id === 'quark' ? '夸克网盘' : netdisk.id),
-          unsupported: Boolean(netdisk.unsupported),
+          provider: inst.id,
+          label: inst.label || PROVIDER_LABELS[inst.id] || inst.id,
+          defaultProvider: inst.id,
+          providers,
+          unsupported: Boolean(inst.unsupported),
           probe,
           auth,
           // 凭证按 CLI 进程的 cwd 解析，面板要把「到底连的是哪个位置」显示清楚。
           credentials: (() => {
             try {
-              const info = netdisk.info?.()
+              const info = inst.info?.()
               return info?.credentials || []
             } catch {
               return []
@@ -1224,8 +1711,19 @@ export function apply(ctx, config = {}) {
           sources: store.listCardSources(account()),
         }
       }
-      case 'netdiskAuth':
-        return netdisk.login({ authCode: String(body.authCode || '') })
+      // 切换当前使用的网盘（面板网盘菜单里的那个下拉）。
+      case 'selectNetdisk': {
+        const pid = String(body.provider || '')
+        if (!NETDISK_PROVIDERS.includes(pid)) throw new Error(`未知网盘：${pid}`)
+        defaultProvider = pid
+        store.setSetting('netdisk.default', pid)
+        return { ok: true, provider: pid, label: PROVIDER_LABELS[pid] || pid }
+      }
+      case 'netdiskAuth': {
+        // 按 provider 授权：面板在哪个网盘页点登录，就登哪个。
+        const inst = resolveNetdisk(String(body.provider || defaultProvider))
+        return inst.login({ authCode: String(body.authCode || '') })
+      }
       case 'netdiskBrowse': {
         // 目录浏览只用来帮用户填路径；里面的「关键词搜索」结果永远不进发货内容。
         const parentFid = String(body.parentFid || '0')
@@ -1274,7 +1772,11 @@ export function apply(ctx, config = {}) {
           strategy: body.strategy === 'fresh' ? 'fresh' : 'reuse',
           expireDays: Number(body.expireDays) || 7,
         })
-        return row
+        // 网盘页只写 card_sources，不会回填 cards.source_id；不在这里补上，
+        // 面板会显示「已配置」，发货却一直 path_required。
+        const linked = store.backfillCardSources?.(account()) || 0
+        if (linked) log(`网盘路径已关联 ${linked} 张 generate 卡券`)
+        return { ...row, linkedCards: linked }
       }
       case 'setItemNetdisk':
         store.setItem({
@@ -1422,6 +1924,14 @@ export function apply(ctx, config = {}) {
         const task = store.listPendingTasks('open', 500).find((t) => t.id === Number(body.id))
         if (!task) throw new Error('待人工记录不存在')
         if (task.order_no) {
+          // 已经发过货的订单绝不能被重置成可重发——那会让买家收到两份卡券。
+          if (!store.canRetryOrder(task.order_no)) {
+            store.resolvePendingTask(Number(body.id), 'resolved')
+            return {
+              ok: true, message: '该订单已发出过内容，不重新生成；已关闭这条待人工记录',
+              skipped: 'already_delivered',
+            }
+          }
           store.finishOrder(task.order_no, 'blocked', { failReason: 'generate_retry', delivered: 0 })
         }
         store.resolvePendingTask(Number(body.id), 'resolved')
@@ -1429,6 +1939,20 @@ export function apply(ctx, config = {}) {
       }
       case 'catchUp':
         return catchUpAfterLogin(String(body.unb || ''))
+      // 试运行：用真实会话跑一遍 AI 回复链路，但不发送。
+      // 客服「发消息没人理」时，这是唯一能看到具体失败原因（no-service / agent-unavailable …）的入口。
+      case 'aiDryRun': {
+        // 这是一次「只生成不发送」的演练：全程不得触达任何会发消息的路径。
+        // 之前出过事故——dry-run 期间后台 pollChats 照样在跑并真的回复了买家，
+        // 原因就是它和轮询共用 reply 开关。这里用实例级的闸门彻底断掉。
+        const previous = replySuspended
+        replySuspended = true
+        try {
+          return await runAiDryRun(body)
+        } finally {
+          replySuspended = previous
+        }
+      }
       // ---- 内置技能安装 ----
       case 'skillsStatus': {
         const raw = store.getSetting('skills.installed')

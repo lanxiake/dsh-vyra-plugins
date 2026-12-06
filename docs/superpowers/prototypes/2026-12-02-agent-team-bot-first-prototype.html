@@ -1,0 +1,676 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Agent 团队 · Bot 一等公民原型</title>
+<!--
+  可点的假页面，没有后端。数据写死在 §0。
+
+  这一版按"Bot 是常驻身份、任务是会话"重做，与上一版（fusion）的差别：
+
+    上一版：名册 / 编辑器视角 —— 一个成员一张卡，配置能力、看关系图
+    这一版：**和 Bot 相处**的视角 —— 你打开的是 Bot，不是某个会话
+
+  三个必须让评审看见的东西：
+    1. 一个 Bot 卡下面是它的 N 条任务，同时跑，各有一条会话
+    2. 不 @ 时默认 Bot 回话；@Bob 找 Bob
+    3. 每个 Bot 有形象位（数字人 / 宠物）：现在是占位圆，未来换成模型
+       —— 形象位从第一版就留出来，换的时候不用改布局
+-->
+<style>
+:root{
+  --brand:#4d6bfe;
+  --bg-base:#fff; --bg-layer-1:#fff; --bg-layer-2:#f5f6f8; --bg-overlay:#fff;
+  --border-l1:#e6e8ec; --border-l2:#d3d7de;
+  --label-primary:#17181c; --label-secondary:#5c6270; --label-tertiary:#8b91a0;
+  --st-ok:#12a150; --st-warn:#d97706; --st-err:#dc2626; --st-idle:#8b91a0; --st-biz:#4d6bfe;
+  --radius-sm:6px; --radius-md:10px; --radius-lg:14px;
+  --shadow-1:0 1px 2px rgba(16,20,32,.06); --shadow-2:0 10px 30px rgba(16,20,32,.14);
+  --mono:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;
+  /* 形象位尺寸：一处定义，全局复用，换数字人时只改这里 */
+  --avatar-xs:20px; --avatar-sm:26px; --avatar-md:40px; --avatar-lg:64px; --avatar-xl:96px;
+}
+html[data-theme="dark"]{
+  --bg-base:#17181c; --bg-layer-1:#1e2026; --bg-layer-2:#262930; --bg-overlay:#22242b;
+  --border-l1:#2f333c; --border-l2:#3d424e;
+  --label-primary:#eceef3; --label-secondary:#a7adbb; --label-tertiary:#767d8c;
+  --st-ok:#3ecf7f; --st-warn:#f0a02e; --st-err:#f8625a; --st-idle:#767d8c; --st-biz:#7b93ff;
+  --shadow-1:0 1px 2px rgba(0,0,0,.5); --shadow-2:0 14px 40px rgba(0,0,0,.55);
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg-base);color:var(--label-primary);overflow:hidden;
+  font:13px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+.win{display:grid;grid-template-columns:224px minmax(0,1fr);height:100vh}
+.side{border-right:1px solid var(--border-l1);background:var(--bg-layer-2);display:flex;flex-direction:column;min-height:0;overflow:auto}
+.side-h{padding:14px 14px 8px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--label-tertiary);font-weight:600;display:flex;align-items:center;gap:8px}
+.side-h button{margin-left:auto;border:1px solid var(--border-l1);background:var(--bg-base);color:var(--label-secondary);
+  border-radius:6px;width:22px;height:22px;line-height:1;cursor:pointer;font:inherit}
+.botnav{display:flex;flex-direction:column;gap:2px;padding:0 8px}
+.botnav button{display:grid;grid-template-columns:var(--avatar-sm) minmax(0,1fr) auto;gap:9px;align-items:center;
+  padding:7px 8px;border:0;border-radius:9px;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.botnav button:hover{background:var(--bg-layer-1)}
+.botnav button[aria-current="true"]{background:var(--bg-layer-1);box-shadow:inset 0 0 0 1px var(--border-l1)}
+.botnav .nm{font-weight:600;display:flex;align-items:center;gap:6px;min-width:0}
+.botnav .nm span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.botnav .sub{font-size:11px;color:var(--label-tertiary);display:flex;gap:6px;align-items:center}
+.side-sep{height:1px;background:var(--border-l1);margin:10px 14px}
+.side-foot{margin-top:auto;padding:10px 14px;font-size:11px;color:var(--label-tertiary)}
+.viewtabs{display:flex;flex-direction:column;gap:2px;padding:0 8px}
+.viewtabs button{display:flex;align-items:center;gap:9px;padding:6px 8px;border:0;border-radius:8px;background:transparent;
+  color:var(--label-secondary);font:inherit;text-align:left;cursor:pointer}
+.viewtabs button:hover{background:var(--bg-layer-1);color:var(--label-primary)}
+.viewtabs button[aria-current="true"]{color:var(--label-primary);font-weight:600;background:var(--bg-layer-1)}
+
+.main{min-width:0;display:flex;flex-direction:column;height:100vh;overflow:hidden}
+.top{display:flex;align-items:center;gap:12px;padding:11px 20px;border-bottom:1px solid var(--border-l1);background:var(--bg-layer-1)}
+.top .grow{flex:1}
+.scroll{flex:1;min-height:0;overflow:auto;padding:18px 20px 80px}
+.wrap{max-width:1180px;margin:0 auto}
+
+/* 形象位：唯一的渲染入口 —— 未来换数字人只改这里 */
+.face{display:grid;place-items:center;border-radius:50%;color:#fff;font-weight:700;flex:none;
+  overflow:hidden;position:relative;background:linear-gradient(140deg,hsl(var(--h) 62% 52%),hsl(calc(var(--h) + 40) 62% 42%))}
+.face.xs{width:var(--avatar-xs);height:var(--avatar-xs);font-size:10px}
+.face.sm{width:var(--avatar-sm);height:var(--avatar-sm);font-size:11px}
+.face.md{width:var(--avatar-md);height:var(--avatar-md);font-size:15px}
+.face.lg{width:var(--avatar-lg);height:var(--avatar-lg);font-size:22px}
+.face.xl{width:var(--avatar-xl);height:var(--avatar-xl);font-size:34px}
+.face img,.face video,.face canvas{width:100%;height:100%;object-fit:cover;display:block}
+/* 形象状态环（状态来自已有数据：working / queued / error / idle） */
+.face--working{box-shadow:0 0 0 2px color-mix(in srgb, var(--st-biz) 60%, transparent)}
+.face--working::after{content:"";position:absolute;inset:-3px;border-radius:50%;
+  border:2px solid var(--st-biz);opacity:.5;animation:breathe 2s ease-in-out infinite}
+.face--queued::after{content:"";position:absolute;inset:-3px;border-radius:50%;
+  border:2px dashed var(--st-warn);opacity:.6}
+.face--error{box-shadow:0 0 0 2px var(--st-err)}
+.face--error::after{content:"";position:absolute;inset:-3px;border-radius:50%;
+  border:2px solid var(--st-err);opacity:.45}
+/* 数字人/宠物的状态帧：用 CSS 变量切背景 */
+.face[data-state]{background-size:cover;background-position:center top;color:transparent}
+.face[data-state="idle"]{background-image:var(--img-idle)}
+.face[data-state="working"]{background-image:var(--img-working,-webkit-var(--img-idle))}
+.face[data-state="queued"]{background-image:var(--img-idle)}
+.face[data-state="error"]{background-image:var(--img-idle);filter:grayscale(.5)}
+@media (prefers-reduced-motion: reduce){
+  .face::after{animation:none!important}
+}
+@keyframes breathe{0%,100%{opacity:.2;transform:scale(1)}50%{opacity:.65;transform:scale(1.06)}}
+.dot{width:7px;height:7px;border-radius:50%;display:inline-block;flex:none}
+.dot.working{background:var(--st-biz);animation:pulse 1.6s infinite}
+.dot.idle{background:var(--st-idle)}
+.dot.queue{background:var(--st-warn)}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
+
+.card{border:1px solid var(--border-l1);border-radius:var(--radius-md);background:var(--bg-layer-1);box-shadow:var(--shadow-1)}
+.card-h{display:flex;align-items:center;gap:8px;padding:10px 13px;border-bottom:1px solid var(--border-l1)}
+.card-h h3{margin:0;font-size:13px;font-weight:600}
+.card-b{padding:13px}
+.btn{border:1px solid var(--border-l1);background:var(--bg-base);color:var(--label-primary);padding:5px 11px;border-radius:8px;font:inherit;cursor:pointer}
+.btn:hover{border-color:var(--border-l2)}
+.btn.primary{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:600}
+.btn.ghost{background:transparent;border-color:transparent;color:var(--label-secondary)}
+.btn.sm{padding:3px 8px;font-size:12px}
+.tag{font-size:11px;padding:1px 7px;border-radius:20px;background:var(--bg-layer-2);color:var(--label-secondary);white-space:nowrap}
+.tag.ok{background:rgba(18,161,80,.14);color:var(--st-ok)}
+.tag.warn{background:rgba(217,119,6,.15);color:var(--st-warn)}
+.tag.err{background:rgba(220,38,38,.14);color:var(--st-err)}
+.tag.biz{background:rgba(77,107,254,.14);color:var(--brand)}
+.grid{display:grid;gap:13px}
+.g2{grid-template-columns:1fr 1fr}
+@media(max-width:1000px){.g2{grid-template-columns:1fr}}
+
+/* Bot 头卡（打开一个 Bot 时最上面那块） */
+.bothead{display:grid;grid-template-columns:var(--avatar-lg) minmax(0,1fr) auto;gap:14px;align-items:center;padding:16px}
+.bothead .t{font-size:16px;font-weight:650;display:flex;align-items:center;gap:8px}
+.bothead .d{font-size:12px;color:var(--label-secondary);margin-top:2px}
+.meterbar{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--label-secondary)}
+.meter{width:74px;height:6px;border-radius:4px;background:var(--bg-layer-2);overflow:hidden}
+.meter i{display:block;height:100%;background:var(--st-biz)}
+.meter.full i{background:var(--st-warn)}
+
+/* 任务行 */
+.trow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;padding:10px 13px;border-bottom:1px solid var(--border-l1);cursor:pointer}
+.trow:hover{background:var(--bg-layer-2)}
+.trow:last-child{border-bottom:0}
+.tsub{display:flex;align-items:center;gap:7px;font-weight:600;font-size:12.5px}
+.tsub .id{font-family:var(--mono);font-size:11px;color:var(--label-tertiary);font-weight:400}
+.tmeta{font-size:11px;color:var(--label-tertiary);margin-top:3px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.tmeta code{font-size:10px}
+.tact{display:flex;gap:5px;align-items:center}
+
+/* 群聊：@ 补全 */
+.chat{display:flex;flex-direction:column;height:100%}
+.msgs{flex:1;overflow:auto;padding:14px;display:flex;flex-direction:column;gap:12px}
+.msg{display:grid;grid-template-columns:var(--avatar-sm) minmax(0,1fr);gap:10px}
+.msg .who{display:flex;align-items:center;gap:7px;font-size:11px;color:var(--label-tertiary);margin-bottom:2px}
+.bubble{background:var(--bg-layer-2);border-radius:10px;padding:8px 11px;display:inline-block;max-width:100%;white-space:pre-wrap;font-size:12.5px}
+.msg.me .bubble{background:rgba(77,107,254,.12)}
+.mention{color:var(--brand);font-weight:600;background:rgba(77,107,254,.12);padding:0 4px;border-radius:4px}
+.composer{border-top:1px solid var(--border-l1);padding:10px 12px 46px;position:relative;background:var(--bg-layer-1)}
+.composer input{width:100%;border:1px solid var(--border-l1);border-radius:9px;padding:9px 12px;background:var(--bg-base);color:inherit;font:inherit}
+.mentionpop{position:absolute;left:12px;right:12px;bottom:calc(100% - 4px);border:1px solid var(--border-l2);border-radius:10px;
+  background:var(--bg-overlay);box-shadow:var(--shadow-2);overflow:hidden;z-index:20}
+.mentionpop button{display:grid;grid-template-columns:var(--avatar-xs) minmax(0,1fr) auto;gap:8px;align-items:center;width:100%;
+  padding:7px 10px;border:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.mentionpop button:hover,.mentionpop button.on{background:var(--bg-layer-2)}
+.mentionpop .hint{padding:6px 10px;font-size:10px;color:var(--label-tertiary);border-top:1px solid var(--border-l1)}
+
+/* 抽屉 */
+.scrim{position:fixed;inset:0;background:rgba(0,0,0,.35);opacity:0;pointer-events:none;transition:opacity .18s;z-index:40}
+.scrim.on{opacity:1;pointer-events:auto}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(620px,94vw);background:var(--bg-overlay);border-left:1px solid var(--border-l1);
+  box-shadow:var(--shadow-2);transform:translateX(102%);transition:transform .2s;z-index:41;display:flex;flex-direction:column}
+.drawer.on{transform:none}
+.drawer-h{display:flex;align-items:center;gap:10px;padding:12px 15px;border-bottom:1px solid var(--border-l1)}
+.drawer-h h3{margin:0;font-size:14px}
+.drawer-b{flex:1;overflow:auto;padding:15px}
+.drawer-f{padding:11px 15px;border-top:1px solid var(--border-l1);display:flex;gap:8px;justify-content:flex-end;background:var(--bg-layer-2)}
+
+.field{margin-bottom:13px}
+.field label{display:block;font-size:11px;color:var(--label-tertiary);margin-bottom:4px}
+.field input[type=text],.field input[type=number],.field textarea{width:100%;border:1px solid var(--border-l1);border-radius:8px;
+  padding:7px 10px;background:var(--bg-base);color:inherit;font:inherit}
+.field textarea{min-height:64px;resize:vertical}
+.field .hint{font-size:11px;color:var(--label-tertiary);margin-top:4px}
+.field.bad input{border-color:var(--st-err)}
+.field.bad .hint{color:var(--st-err)}
+
+/* 形象位选择 */
+.faces{display:flex;gap:10px;flex-wrap:wrap}
+.facepick{border:2px solid var(--border-l1);border-radius:12px;padding:10px;background:var(--bg-base);cursor:pointer;
+  display:flex;flex-direction:column;align-items:center;gap:6px;min-width:88px}
+.facepick[aria-pressed="true"]{border-color:var(--brand)}
+.facepick .lb{font-size:11px;color:var(--label-secondary)}
+.facepick .im{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font-size:18px;background:var(--bg-layer-2)}
+.soon{font-size:10px;padding:1px 6px;border-radius:4px;background:var(--bg-layer-2);color:var(--label-tertiary)}
+
+.notice{display:flex;gap:9px;padding:10px 12px;border-radius:10px;border:1px solid;font-size:12px;margin-bottom:13px}
+.notice.info{border-color:rgba(77,107,254,.4);background:rgba(77,107,254,.07)}
+.notice.warn{border-color:rgba(217,119,6,.45);background:rgba(217,119,6,.08)}
+
+.hud{position:fixed;left:236px;bottom:11px;display:flex;gap:6px;align-items:center;background:var(--bg-overlay);
+  border:1px solid var(--border-l2);border-radius:24px;padding:5px 8px;box-shadow:var(--shadow-2);z-index:60;font-size:11px;opacity:.9}
+.hud:hover{opacity:1}
+.hud select,.hud button{border:1px solid var(--border-l1);background:var(--bg-base);color:inherit;border-radius:16px;padding:3px 9px;font:inherit;cursor:pointer}
+.hud .sep{width:1px;height:16px;background:var(--border-l1)}
+</style>
+</head>
+<body>
+<div class="win">
+  <aside class="side" id="side"></aside>
+  <main class="main">
+    <div class="top" id="top"></div>
+    <div class="scroll" id="scroll"><div class="wrap" id="view"></div></div>
+  </main>
+</div>
+<div class="scrim" id="scrim"></div>
+<aside class="drawer" id="drawer">
+  <div class="drawer-h"><h3 id="dTitle">—</h3><span style="flex:1"></span><button class="btn ghost sm" id="dClose">关闭</button></div>
+  <div class="drawer-b" id="dBody"></div>
+  <div class="drawer-f" id="dFoot"></div>
+</aside>
+<div class="hud">
+  <select id="hudView"></select><span class="sep"></span>
+  <button id="hudTheme">深/浅</button>
+  <span class="sep"></span><span style="color:var(--label-tertiary)">原型 · 假数据</span>
+</div>
+
+<script>
+/* ===========================================================================
+   0. DATA
+   =========================================================================== */
+const LIMITS = { default: 4, min: 1, max: 16 };   // 服务端给，前端不硬编码
+
+const BOTS = [
+  { id: 'b_lead', name: 'lead', role: '队长', isDefault: true, max: 4, model: 'deepseek-chat',
+    persona: '你是 lead，用户的常驻助手。先问清方向，再动手。', face: 'initial', live: true, im: null },
+  { id: 'b_bob', name: 'Bob', role: '后端', isDefault: false, max: 4, model: 'deepseek-chat',
+    persona: '你负责后端实现，写完要跑测试。', face: 'initial', live: true, im: { channel: 'wechat', target: '文件传输助手' } },
+  { id: 'b_carol', name: 'Carol', role: '测试', isDefault: false, max: 2, model: 'deepseek-chat',
+    persona: '你负责测试与回归。', face: 'initial', live: false, im: null },
+  { id: 'b_rev', name: 'Reviewer', role: '代码审查', isDefault: false, max: 1, model: 'deepseek-chat',
+    persona: '你只审查、不改代码。', face: 'initial', live: false, im: null },
+];
+
+const TASKS = [
+  { id: 'k_a1', botId: 'b_lead', kind: 'chat', subject: '和用户的主对话', status: 'running',
+    sessionId: 'session-lead-fore', startedAt: '10:02' },
+  { id: 'k_b1', botId: 'b_bob', kind: 'task', subject: '拆出 token 校验模块', status: 'running',
+    sessionId: 'session-bob-t1', startedAt: '10:12', steps: 3, deps: [] },
+  { id: 'k_b2', botId: 'b_bob', kind: 'task', subject: '补 auth 的集成测试', status: 'running',
+    sessionId: 'session-bob-t2', startedAt: '10:14', steps: 1, deps: [] },
+  { id: 'k_b3', botId: 'b_bob', kind: 'task', subject: '更新文档示例', status: 'pending',
+    sessionId: null, deps: [] },
+  { id: 'k_c1', botId: 'b_carol', kind: 'task', subject: '跑通全量回归', status: 'pending',
+    sessionId: null, deps: ['k_b1', 'k_b2'], blocked: true },
+  { id: 'k_r1', botId: 'b_rev', kind: 'task', subject: '审查 token 模块', status: 'completed',
+    sessionId: 'session-rev-t1', startedAt: '09:40', endedAt: '09:52' },
+];
+
+const CHAT = [
+  { who: 'user', text: '你好！我是新加入的 Bot，名叫 lead。\n\n你现在最想让我先专注哪方面的事？' },
+  { who: 'user', text: '把登录模块重构一下', me: true },
+  { botId: 'b_lead', text: '好，我拆成三步：Bob 拆 token 校验、Carol 补测试、Dora 跑回归（等前两步）。我把活派出去就结束这一轮。',
+    steps: ['team_delegate → Bob', 'team_delegate → Carol'] },
+  { botId: 'b_bob', text: '收到，开始拆 token 校验。', steps: ['read src/auth/session.ts'] },
+  { botId: 'b_carol', pending: true, text: '', steps: ['正在等 k_b1、k_b2 完成…'] },
+];
+
+const STATE = { bot: 'b_lead', view: 'home', drawer: null, mention: false };
+
+/* ===========================================================================
+   1. 工具
+   =========================================================================== */
+const $ = (s) => document.querySelector(s);
+const el = (tag, cls, html) => { const n = document.createElement(tag); if (cls) n.className = cls; if (html != null) n.innerHTML = html; return n; };
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const hueOf = (id) => { let h = 0; for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) % 360; return h; };
+const botOf = (id) => BOTS.find((b) => b.id === id);
+const activeOf = (botId) => TASKS.filter((t) => t.botId === botId && (t.status === 'running' || t.status === 'pending'));
+const runningOf = (botId) => TASKS.filter((t) => t.botId === botId && t.status === 'running');
+
+/**
+ * 形象位：**唯一的渲染入口**。
+ *
+ * 现在画首字母圆；将来 bot.face 变成 { kind:'avatar3d' | 'pet' | 'image', src } 时，
+ * 只改这一个函数，全站所有出现 Bot 的地方（侧栏/头卡/聊天/任务行）一起变。
+ */
+function face(bot, size = 'sm', state) {
+  const st = state ?? faceStateOf(bot);
+  const n = el('span', 'face ' + size + ' face--' + st);
+  n.style.setProperty('--h', hueOf(bot.id));
+  n.setAttribute('role', 'img');
+  n.setAttribute('aria-label', bot.name);
+  // 数据里的 face.kind；现在只有 'initial'
+  const kind = bot.face?.kind ?? 'initial';
+  if (kind === 'image') {
+    const im = new Image(); im.src = bot.face.src; im.alt = bot.name; n.appendChild(im);
+  } else if (kind === 'frames') {
+    // 2D 立绘 + 状态帧：用 CSS 变量切换背景图
+    n.dataset.state = st;
+    for (const [k, v] of Object.entries(bot.face.frames ?? {})) n.style.setProperty(`--img-${k}`, `url(${v})`);
+  } else {
+    n.textContent = (bot.name || '?')[0].toUpperCase();
+  }
+  return n;
+}
+
+/**
+ * 形象状态 —— 判据全部来自**已有数据**，不需要新字段。
+ *   有 in_progress → working
+ *   只有 pending   → queued
+ *   最近失败       → error
+ *   其余           → idle
+ */
+function faceStateOf(bot) {
+  const mine = TASKS.filter((t) => t.botId === bot.id);
+  if (mine.some((t) => t.status === 'failed')) return 'error';
+  if (mine.some((t) => t.status === 'running')) return 'working';
+  if (mine.some((t) => t.status === 'pending')) return 'queued';
+  return 'idle';
+}
+
+/* ===========================================================================
+   2. 侧栏：先列 Bot，再列视图
+   =========================================================================== */
+const VIEWS = { home: { label: '概览', icon: '◱' }, tasks: { label: '任务', icon: '⛓' }, chat: { label: '群聊', icon: '💬' } };
+
+function renderSide() {
+  const side = $('#side'); side.innerHTML = '';
+
+  const h = el('div', 'side-h', '我的 Bots');
+  const add = el('button', null, '+'); add.title = '新建 Bot';
+  add.onclick = () => openBotEditor(null);
+  h.appendChild(add); side.appendChild(h);
+
+  const nav = el('div', 'botnav');
+  for (const bot of BOTS) {
+    const active = activeOf(bot.id);
+    const running = active.filter((t) => t.status === 'running').length;
+    const b = el('button');
+    b.setAttribute('aria-current', String(STATE.bot === bot.id && STATE.view !== 'chat'));
+    b.append(face(bot, 'sm'));
+    const mid = el('div', null, `<div class="nm"><span>${esc(bot.name)}</span>
+      ${bot.isDefault ? '<span class="tag biz" style="font-size:9px;padding:0 5px">默认</span>' : ''}</div>
+      <div class="sub">${running > 0 ? `<span class="dot working"></span>${running}/${bot.max} 在跑`
+        : active.length > 0 ? `<span class="dot queue"></span>排队 ${active.length}` : '<span class="dot idle"></span>空闲'}
+        ${bot.im ? ' · <span title="已绑定 IM">📱</span>' : ''}</div>`);
+    b.appendChild(mid);
+    b.appendChild(el('span', 'tag' + (running >= bot.max ? ' warn' : ''), running >= bot.max ? '满' : ''));
+    b.onclick = () => { STATE.bot = bot.id; STATE.view = 'home'; closeDrawer(); paint(); };
+    nav.appendChild(b);
+  }
+  side.appendChild(nav);
+
+  side.appendChild(el('div', 'side-sep'));
+  side.appendChild(el('div', 'side-h', '视图'));
+  const tabs = el('div', 'viewtabs');
+  for (const [k, v] of Object.entries(VIEWS)) {
+    const b = el('button', null, `<span>${v.icon}</span><span>${v.label}</span>`);
+    b.setAttribute('aria-current', String(STATE.view === k));
+    b.onclick = () => { STATE.view = k; closeDrawer(); paint(); };
+    tabs.appendChild(b);
+  }
+  side.appendChild(tabs);
+
+  side.appendChild(el('div', 'side-foot', `默认 Bot：<b style="color:var(--label-secondary)">${esc((BOTS.find((x) => x.isDefault) || {}).name || '无')}</b><br>不 @ 任何人时由它回话`));
+}
+
+function renderTop() {
+  const top = $('#top'); top.innerHTML = '';
+  const bot = botOf(STATE.bot);
+  if (STATE.view === 'chat') {
+    top.append(face(botOf((BOTS.find((b) => b.isDefault) || BOTS[0]).id), 'sm'));
+    top.appendChild(el('div', null, `<b>团队群聊</b> <span style="color:var(--label-tertiary);font-size:11px">不 @ 时由默认 Bot 回话</span>`));
+  } else {
+    top.append(face(bot, 'md'));
+    top.appendChild(el('div', null, `<div style="font-weight:650">${esc(bot.name)} <span class="tag">${esc(bot.role)}</span></div>
+      <div style="font-size:11px;color:var(--label-tertiary)">${esc(bot.model)} · 并发上限 ${bot.max}${bot.im ? ` · 已绑 ${bot.im.channel}` : ''}</div>`));
+  }
+  top.appendChild(el('span', 'grow'));
+  const edit = el('button', 'btn sm', '设置');
+  edit.onclick = () => openBotEditor(bot);
+  top.appendChild(edit);
+}
+
+/* ===========================================================================
+   3. 视图
+   =========================================================================== */
+function paint() {
+  renderSide(); renderTop();
+  const v = $('#view'); v.innerHTML = '';
+  $('#scroll').style.display = STATE.view === 'chat' ? 'none' : 'block';
+  if (STATE.view === 'chat') { renderChat(); return; }
+  ({ home: viewHome, tasks: viewTasks })[STATE.view](v);
+}
+
+/* ---- 概览：这个 Bot 正在做什么（核心屏） ---- */
+function viewHome(root) {
+  const bot = botOf(STATE.bot);
+  const mine = TASKS.filter((t) => t.botId === bot.id);
+  const running = mine.filter((t) => t.status === 'running');
+  const queued = mine.filter((t) => t.status === 'pending');
+
+  // Bot 头卡
+  const head = el('div', 'card');
+  const hb = el('div', 'bothead');
+  hb.append(face(bot, 'lg'));
+  hb.appendChild(el('div', null, `
+    <div class="t">${esc(bot.name)} <span class="tag">${esc(bot.role)}</span>
+      ${bot.isDefault ? '<span class="tag biz">默认 Bot</span>' : ''}</div>
+    <div class="d">${esc(bot.persona)}</div>`));
+  const right = el('div', null, '');
+  // 并发显示：N/M —— 这条解释"为什么派了活没动"
+  const pct = bot.max === 0 ? 0 : Math.round((running.length / bot.max) * 100);
+  right.appendChild(el('div', 'meterbar', `
+    <div class="meter ${running.length >= bot.max ? 'full' : ''}"><i style="width:${pct}%"></i></div>
+    <span>${running.length}/${bot.max} 在跑</span>
+    ${queued.length > 0 ? `<span class="tag warn">排队 ${queued.length}</span>` : ''}`));
+  const imRow = el('div', null, `<div style="font-size:11px;color:var(--label-tertiary);margin-top:6px;text-align:right">
+    ${bot.im ? `已绑定 ${esc(bot.im.channel)} · ${esc(bot.im.target)}` : '未绑定 IM'}</div>`);
+  right.appendChild(imRow);
+  hb.appendChild(right);
+  head.appendChild(hb);
+  root.appendChild(head);
+
+  // 任务列表（一个 Bot 多条，各自的会话）
+  const card = el('div', 'card'); card.style.marginTop = '13px';
+  card.appendChild(el('div', 'card-h', `<h3>这个 Bot 的任务</h3>
+    <span style="flex:1"></span><span style="font-size:11px;color:var(--label-tertiary)">每条任务一条独立会话，上下文互不可见</span>`));
+  if (mine.length === 0) {
+    card.appendChild(el('div', 'card-b', '<div style="font-size:12px;color:var(--label-tertiary)">这个 Bot 还没有任何任务。</div>'));
+  }
+  for (const t of mine) card.appendChild(taskRow(t, bot));
+  root.appendChild(card);
+
+  // 说明：为什么上下文不共享
+  const note = el('div', 'notice info', `<span>ℹ</span><div>
+    <b>你看的是「${esc(bot.name)}」这个 Bot，不是某一条会话。</b><br>
+    <span style="color:var(--label-tertiary)">它同时跑 ${running.length} 条任务，每条有自己的会话和上下文；任务之间互相看不到对方说过什么。
+    它知道自己在忙什么（身份里有「进行中的其它任务」清单），但不知道那些对话的细节。</span></div>`);
+  note.style.marginTop = '13px';
+  root.appendChild(note);
+}
+
+function taskRow(t, bot) {
+  const r = el('div', 'trow');
+  const stateTag = { running: 'biz', pending: 'warn', completed: 'ok', failed: 'err', cancelled: '' }[t.status];
+  const label = { running: '执行中', pending: '排队中', completed: '已完成', failed: '失败', cancelled: '已取消' }[t.status];
+  const why = t.blocked ? `等 ${t.deps.join('、')} 完成`
+    : t.kind === 'chat' ? '主对话（不 @ 时进来）'
+    : t.sessionId ? `会话 ${t.sessionId}` : '尚未分配会话（排队）';
+  const left = el('div', null, `<div class="tsub">${esc(t.subject)}
+      ${t.kind === 'chat' ? '<span class="tag biz" style="font-size:9px">主对话</span>' : ''}</div>
+    <div class="tmeta"><span class="id" style="font-family:var(--mono)">${t.id}</span>${esc(why)}
+      ${t.steps ? `· 已跑 ${t.steps} 步` : ''}</div>`);
+  const right = el('div', 'tact', `<span class="tag ${stateTag}">${label}</span>`);
+  if (t.status === 'running') {
+    const b = el('button', 'btn sm ghost', '停止'); b.onclick = (e) => { e.stopPropagation(); }; right.appendChild(b);
+  }
+  r.append(left, right);
+  r.onclick = () => openTask(t, bot);
+  return r;
+}
+
+/* ---- 任务视图：全部 Bot 的任务按状态 ---- */
+function viewTasks(root) {
+  root.appendChild(el('div', null, `<h2 style="margin:0 0 4px;font-size:16px">任务</h2>
+    <div style="font-size:12px;color:var(--label-tertiary);margin-bottom:13px">按 Bot 分组。同一条 Bot 的多条任务并行，各占一条会话。</div>`));
+  for (const bot of BOTS) {
+    const mine = TASKS.filter((t) => t.botId === bot.id);
+    if (mine.length === 0) continue;
+    const card = el('div', 'card'); card.style.marginBottom = '11px';
+    const hd = el('div', 'card-h');
+    hd.append(face(bot, 'xs'));
+    hd.appendChild(el('h3', null, esc(bot.name)));
+    hd.appendChild(el('span', 'tag', `${mine.filter((t) => t.status === 'running').length}/${bot.max} 在跑`));
+    card.appendChild(hd);
+    for (const t of mine) card.appendChild(taskRow(t, bot));
+    root.appendChild(card);
+  }
+}
+
+/* ---- 群聊：@ 派发 ---- */
+function renderChat() {
+  const main = $('.main');
+  let shell = document.getElementById('chatShell');
+  if (shell === null) {
+    shell = el('section', 'chat'); shell.id = 'chatShell';
+    shell.style.flex = '1'; shell.style.minHeight = '0';
+    main.appendChild(shell);
+  }
+  shell.innerHTML = '';
+  const msgs = el('div', 'msgs');
+  msgs.id = 'chatMsgs';
+  for (const m of CHAT) msgs.appendChild(chatRow(m));
+  shell.appendChild(msgs);
+
+  const comp = el('div', 'composer');
+  const input = el('input');
+  input.id = 'chatInput';
+  input.placeholder = '对团队说点什么，输入 @ 可以点名某个 Bot…';
+  input.oninput = onChatInput;
+  comp.appendChild(input);
+  const pop = el('div', 'mentionpop');
+  pop.style.display = 'none';
+  comp.appendChild(pop);
+  shell.appendChild(comp);
+  setTimeout(() => input.focus(), 0);
+}
+
+function chatRow(m) {
+  const row = el('div', 'msg' + (m.me ? ' me' : ''));
+  if (m.me) {
+    const f = el('span', 'face sm'); f.style.setProperty('--h', 220); f.textContent = '你';
+    row.append(f);
+  } else if (m.who === 'user') {
+    const f = el('span', 'face sm'); f.style.setProperty('--h', 200); f.textContent = 'U';
+    row.append(f);
+  } else {
+    row.append(face(botOf(m.botId), 'sm'));
+  }
+  const body = el('div');
+  const name = m.me ? '你' : m.who === 'user' ? '用户' : esc(botOf(m.botId)?.name || '?');
+  body.appendChild(el('div', 'who', name));
+  body.appendChild(el('div', 'bubble', m.pending ? '<span style="color:var(--label-tertiary)">正在跑…</span>' : highlightMentions(m.text)));
+  if (m.steps) body.appendChild(el('div', null, `<div style="font-family:var(--mono);font-size:10px;color:var(--label-tertiary);margin-top:5px">${m.steps.map((s) => '▸ ' + esc(s)).join('<br>')}</div>`));
+  row.appendChild(body);
+  return row;
+}
+
+function highlightMentions(text) {
+  return esc(text).replace(/@([A-Za-z0-9_\u4e00-\u9fa5]+)/g, '<span class="mention">@$1</span>');
+}
+
+function onChatInput(e) {
+  const input = e.target;
+  const pop = $('.mentionpop');
+  const q = input.value;
+  const at = q.lastIndexOf('@');
+  if (at < 0 || /\s/.test(q.slice(at + 1))) { pop.style.display = 'none'; return; }
+  const frag = q.slice(at + 1).toLowerCase();
+  const hits = BOTS.filter((b) => b.name.toLowerCase().startsWith(frag));
+  if (hits.length === 0) { pop.style.display = 'none'; return; }
+  pop.style.display = 'block';
+  pop.innerHTML = '';
+  hits.forEach((b, i) => {
+    const btn = el('button', i === 0 ? 'on' : null);
+    btn.append(face(b, 'xs'));
+    btn.appendChild(el('div', null, `<b>${esc(b.name)}</b> <span style="color:var(--label-tertiary);font-size:11px">${esc(b.role)}</span>`));
+    btn.appendChild(el('span', 'tag', b.isDefault ? '默认' : `${runningOf(b.id).length}/${b.max}`));
+    btn.onclick = () => { input.value = q.slice(0, at + 1) + b.name + ' '; pop.style.display = 'none'; input.focus(); };
+    pop.appendChild(btn);
+  });
+  pop.appendChild(el('div', 'hint', '不 @ 任何人时，由默认 Bot 回话'));
+}
+
+/* ===========================================================================
+   4. 抽屉
+   =========================================================================== */
+function openDrawer(title, body, actions) {
+  $('#dTitle').textContent = title;
+  const b = $('#dBody'); b.innerHTML = ''; b.appendChild(typeof body === 'string' ? el('div', null, body) : body);
+  const f = $('#dFoot'); f.innerHTML = '';
+  for (const a of actions) { const n = el('button', 'btn ' + (a.cls || ''), esc(a.label)); n.onclick = a.run; f.appendChild(n); }
+  $('#scrim').classList.add('on'); $('#drawer').classList.add('on');
+}
+function closeDrawer() { $('#scrim').classList.remove('on'); $('#drawer').classList.remove('on'); }
+$('#scrim').onclick = closeDrawer; $('#dClose').onclick = closeDrawer;
+
+/** Bot 设置：并发上限 + 形象位（未来数字人/宠物） */
+function openBotEditor(bot) {
+  const isNew = bot === null;
+  const b = bot ?? { id: 'b_new', name: '', role: '', persona: '', max: LIMITS.default, model: 'deepseek-chat', face: 'initial', im: null };
+  const body = el('div');
+
+  body.appendChild(el('div', null, `
+    <div class="field"><label>名字（也是 @ 的名字）</label>
+      <input type="text" id="fName" value="${esc(b.name)}" placeholder="比如 lead"></div>
+    <div class="field"><label>角色</label>
+      <input type="text" id="fRole" value="${esc(b.role)}" placeholder="比如 后端"></div>
+    <div class="field"><label>人设</label>
+      <textarea id="fPersona">${esc(b.persona)}</textarea></div>`));
+
+  // ★ 并发上限：1–16，超范围标红但不夹紧
+  body.appendChild(el('div', 'field', `<label>并发任务上限</label>
+    <input type="number" id="fMax" min="${LIMITS.min}" max="${LIMITS.max}" value="${b.max}" style="max-width:120px">
+    <div class="hint" id="maxHint">同时最多跑几个任务（${LIMITS.min}–${LIMITS.max}）。超出的会排队，任务列表里看得见。</div>`));
+
+  // ★ 形象位：现在只有首字母，数字人/宠物是预留位
+  const facesBox = el('div', 'field', `<label>形象</label>`);
+  const row = el('div', 'faces');
+  const opts = [
+    { k: 'initial', label: '首字母', icon: 'A', ready: true },
+    { k: 'avatar3d', label: '数字人', icon: '🧑‍🎤', ready: false },
+    { k: 'pet', label: '宠物', icon: '🐱', ready: false },
+  ];
+  for (const o of opts) {
+    const p = el('div', 'facepick');
+    p.setAttribute('aria-pressed', String((b.face ?? 'initial') === o.k));
+    p.appendChild(el('div', 'im', o.icon));
+    p.appendChild(el('div', 'lb', esc(o.label)));
+    if (!o.ready) p.appendChild(el('span', 'soon', '即将支持'));
+    p.onclick = () => {
+      if (!o.ready) { openDrawer('数字人与宠物', avatarPlan(), [{ label: '知道了', cls: 'primary', run: () => openBotEditor(bot) }]); return; }
+      for (const c of row.children) c.setAttribute('aria-pressed', 'false');
+      p.setAttribute('aria-pressed', 'true');
+    };
+    row.appendChild(p);
+  }
+  facesBox.appendChild(row);
+  facesBox.appendChild(el('div', 'hint', '形象会出现在侧栏、Bot 头卡、群聊和每条任务上 —— 现在先留好位置。'));
+  body.appendChild(facesBox);
+
+  // 校验：超范围标红，不偷偷夹紧
+  setTimeout(() => {
+    const input = document.getElementById('fMax');
+    const hint = document.getElementById('maxHint');
+    const field = input.closest('.field');
+    input.oninput = () => {
+      const n = Number(input.value);
+      const bad = !Number.isInteger(n) || n < LIMITS.min || n > LIMITS.max;
+      field.classList.toggle('bad', bad);
+      hint.textContent = bad
+        ? `请填 ${LIMITS.min}–${LIMITS.max} 之间的整数（现在是 ${input.value || '空'}）。超出的任务会排队，不需要填很大的数。`
+        : `同时最多跑几个任务（${LIMITS.min}–${LIMITS.max}）。超出的会排队，任务列表里看得见。`;
+    };
+  }, 0);
+
+  if (isNew) body.insertAdjacentElement('afterbegin', el('div', 'notice info', '<span>💡</span><div>新 Bot 还没有会话：第一次和它说话、或者第一次派活给它时，才会创建。<b>它不会占用你当前的会话。</b></div>'));
+
+  openDrawer(isNew ? '新建 Bot' : `${b.name} 的设置`, body, [
+    { label: '取消', cls: 'ghost', run: closeDrawer },
+    { label: isNew ? '创建' : '保存', cls: 'primary', run: closeDrawer },
+  ]);
+}
+
+function avatarPlan() {
+  return `<div class="notice info"><span>🎭</span><div><b>形象位已经留好，接入是一期独立的工作。</b></div></div>
+  <div style="font-size:12px;line-height:1.7">
+  <b>已经准备好的</b>
+  <ul style="margin:6px 0 12px;padding-left:18px">
+    <li>所有出现 Bot 的地方都走同一个 <code>face()</code> 渲染入口，换形状只改一处</li>
+    <li>尺寸是设计令牌（<code>--avatar-xs</code> … <code>--avatar-xl</code>），布局不写死像素</li>
+    <li>数据里已有 <code>bot.face = { kind, src }</code> 的位置，现在是 <code>initial</code></li>
+  </ul>
+  <b>接入数字人/宠物要做的</b>
+  <ul style="margin:6px 0 12px;padding-left:18px">
+    <li>选型：2D 立绘（图片 + 状态帧）/ Live2D / 3D 模型（glTF）</li>
+    <li>状态映射：空闲 / 说话中 / 工作中 / 排队 / 出错 → 各自的动画</li>
+    <li>性能：侧栏每个 Bot 都挂模型会吃 GPU —— 建议只有<b>详情页</b>用重资源，列表用小尺寸静态图</li>
+    <li>降低动效：跟随系统 <code>prefers-reduced-motion</code></li>
+  </ul>
+  <b>建议顺序</b>：先做「静态立绘 + 3 帧状态」—— 成本最低，效果已经明显；数字人留到后面单独一期。
+  </div>`;
+}
+
+function openTask(t, bot) {
+  const body = el('div', null, `
+    <div class="card"><div class="card-b" style="display:grid;grid-template-columns:repeat(2,1fr);gap:10px;font-size:12px">
+      <div><div style="color:var(--label-tertiary);font-size:11px">Bot</div><div style="font-weight:600;display:flex;gap:6px;align-items:center"></div></div>
+      <div><div style="color:var(--label-tertiary);font-size:11px">状态</div><div style="font-weight:600">${esc(t.status)}</div></div>
+      <div><div style="color:var(--label-tertiary);font-size:11px">会话</div><div style="font-weight:600;font-family:var(--mono);font-size:11px">${esc(t.sessionId || '未分配（排队中）')}</div></div>
+      <div><div style="color:var(--label-tertiary);font-size:11px">类型</div><div style="font-weight:600">${t.kind === 'chat' ? '主对话' : '派出的任务'}</div></div>
+    </div></div>
+    <div class="notice info" style="margin-top:13px"><span>🔒</span><div>
+      <b>这条任务的会话只属于它自己。</b>同一个 Bot 的其它任务看不到这里的对话。
+      ${t.kind === 'chat' ? '这是主对话：不带 @ 的话都会进这里。' : '任务完成后，结果会自动回到 Bot 的主对话。'}</div></div>`);
+  body.querySelector('.card-b > div > div:nth-child(2)').appendChild(face(bot, 'xs'));
+  body.querySelector('.card-b > div > div:nth-child(2)').appendChild(el('span', null, esc(bot.name)));
+  openDrawer(`${t.id} · ${t.subject}`, body, [{ label: '关闭', cls: 'ghost', run: closeDrawer }]);
+}
+
+/* ===========================================================================
+   5. HUD
+   =========================================================================== */
+const hudView = $('#hudView');
+for (const [k, v] of Object.entries(VIEWS)) { const o = el('option', null, v.label); o.value = k; hudView.appendChild(o); }
+hudView.onchange = () => { STATE.view = hudView.value === 'chat' ? 'chat' : hudView.value; closeDrawer(); paint(); };
+$('#hudTheme').onclick = () => { const h = document.documentElement; h.dataset.theme = h.dataset.theme === 'dark' ? 'light' : 'dark'; };
+
+paint();
+</script>
+</body>
+</html>

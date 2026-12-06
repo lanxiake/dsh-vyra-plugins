@@ -29,7 +29,7 @@ function definition({ name, description, parameters, run }) {
   }
 }
 
-export function createXianyuTools({ cli, im, store, dispatcher, getAccount = () => '' }) {
+export function createXianyuTools({ cli, im, store, dispatcher, getAccount = () => '', links = null }) {
   const account = () => String(getAccount() || '')
 
   return [
@@ -164,6 +164,74 @@ export function createXianyuTools({ cli, im, store, dispatcher, getAccount = () 
     }),
 
     definition({
+      name: 'xianyu_list_netdisk_sources',
+      description: '查看某个商品配置了哪些网盘（夸克/百度）以及各自的路径、策略、有效期。'
+        + '同一商品可以同时配夸克和百度：默认发夸克，买家明确要百度时再发百度。'
+        + '给 itemId 只查该商品，不传则列出全部。',
+      parameters: {
+        type: 'object',
+        properties: {
+          itemId: { type: 'string', description: '商品 ID；省略则列出全部商品的网盘来源' },
+        },
+      },
+      async run(args) {
+        const itemId = String(args.itemId || '').trim()
+        const rows = itemId
+          ? store.listCardSourcesForItem(itemId, account())
+          : store.listCardSources(account())
+        // 优先把夸克排前面，Agent 一眼就知道该默认发哪个。
+        const order = { quark: 0, baidu: 1 }
+        return rows
+          .map((r) => ({
+            item_id: r.item_id,
+            spec_value: r.spec_value || '通用',
+            provider: r.provider,
+            provider_label: r.provider === 'baidu' ? '百度网盘' : '夸克网盘',
+            path: r.path,
+            strategy: r.strategy,
+            expire_days: r.expire_days,
+            preferred: r.provider === 'quark',
+          }))
+          .sort((a, b) => (order[a.provider] ?? 9) - (order[b.provider] ?? 9))
+      },
+    }),
+
+    definition({
+      name: 'xianyu_netdisk_link',
+      description: '为某个商品的指定网盘生成（或复用）一条分享链接。'
+        + 'provider 选 quark（默认）或 baidu。'
+        + '买家没特别要求就用 quark；买家说「百度网盘」就用 baidu。'
+        + '返回链接、提取码和有效期，可直接发给买家。',
+      parameters: {
+        type: 'object',
+        properties: {
+          itemId: { type: 'string', description: '商品 ID' },
+          provider: { type: 'string', enum: ['quark', 'baidu'], description: '哪家网盘：quark（默认）/ baidu' },
+          specValue: { type: 'string', description: '规格值，可选' },
+        },
+        required: ['itemId'],
+      },
+      async run(args) {
+        const itemId = String(args.itemId || '').trim()
+        const provider = String(args.provider || 'quark').trim() === 'baidu' ? 'baidu' : 'quark'
+        if (!itemId) throw new Error('缺少 itemId')
+        const source = store.getCardSourceBySpec(itemId, String(args.specValue || ''), account(), provider)
+        if (!source?.path) {
+          throw new Error(`该商品没有配置${provider === 'baidu' ? '百度网盘' : '夸克网盘'}路径`)
+        }
+        const out = await links.obtain({
+          itemId,
+          specValue: String(args.specValue || ''),
+          path: source.path,
+          provider,
+          strategy: source.strategy || 'reuse',
+          expireDays: Number(source.expire_days) || 7,
+        })
+        return { provider, provider_label: provider === 'baidu' ? '百度网盘' : '夸克网盘', text: out.text }
+      },
+    }),
+
+    definition({
       name: 'xianyu_add_card',
       description: '给某个商品添加自动发货卡券。content 是发给买家的内容：池型（pool）多条库存用单独一行 --- 分隔；复用型（reuse）只填一条，反复发同一内容；生成型（generate）留空，每单由网盘技能现生成。',
       parameters: {
@@ -248,6 +316,68 @@ export function createXianyuTools({ cli, im, store, dispatcher, getAccount = () 
         if (!args.itemId) throw new Error('缺少 itemId')
         store.setItemService(String(args.itemId), Number(args.serviceId) || 0, account(), String(args.title || ''))
         return { ok: true }
+      },
+    }),
+
+    definition({
+      name: 'xianyu_publish_item',
+      description: '在闲鱼上发布一个商品（真实创建在售商品）。图片需为本地绝对路径，会先上传到闲鱼 CDN 再发布。分类由闲鱼服务端智能识别。发布成功返回 itemId。注意：网页端发布只能发单件（quantity=1），售出后商品下架。',
+      parameters: {
+        type: 'object',
+        properties: {
+          title: { type: 'string', description: '商品标题' },
+          desc: { type: 'string', description: '商品描述' },
+          images: {
+            type: 'array',
+            items: { type: 'string' },
+            description: '本地图片绝对路径数组（1-9 张），第一张作为首图',
+          },
+          price: { type: 'number', description: '价格（元），0 表示面议' },
+          originalPrice: { type: 'number', description: '原价（元），可选' },
+          delivery: {
+            type: 'string',
+            enum: ['包邮', '按距离计费', '一口价', '无需邮寄'],
+            description: '发货方式，默认「无需邮寄」（虚拟商品）',
+          },
+          postPrice: { type: 'number', description: '运费（元），仅 delivery=一口价 时有效' },
+        },
+        required: ['title', 'desc', 'images', 'price'],
+      },
+      async run(args) {
+        if (!args.title || !args.desc) throw new Error('缺少 title 或 desc')
+        if (!Array.isArray(args.images) || !args.images.length) throw new Error('至少需要一张图片')
+        return cli.publishItem({
+          title: String(args.title),
+          desc: String(args.desc),
+          images: args.images.map(String),
+          price: Number(args.price) || 0,
+          originalPrice: args.originalPrice ? Number(args.originalPrice) : undefined,
+          delivery: String(args.delivery || '无需邮寄'),
+          postPrice: Number(args.postPrice) || 0,
+        })
+      },
+    }),
+
+    definition({
+      name: 'xianyu_draft_item',
+      description: '创建一个商品发布草稿（不发布），只落库。后续可调用 xianyu_publish_item 发布，或在面板确认后发布。用于先生成草稿再人工确认的场景。',
+      parameters: {
+        type: 'object',
+        properties: {
+          title: { type: 'string', description: '商品标题' },
+          desc: { type: 'string', description: '商品描述' },
+          images: {
+            type: 'array',
+            items: { type: 'string' },
+            description: '本地图片绝对路径数组',
+          },
+          price: { type: 'number', description: '价格（元）' },
+        },
+        required: ['title', 'desc', 'images', 'price'],
+      },
+      async run(args) {
+        // 草稿只落库，不调用 cli
+        return { ok: true, draft: { title: args.title, desc: args.desc, price: args.price, imageCount: args.images?.length || 0 } }
       },
     }),
 

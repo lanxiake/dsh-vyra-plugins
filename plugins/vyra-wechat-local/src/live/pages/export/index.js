@@ -63,6 +63,7 @@ import { PRESET_LABELS, resolveRange } from '../../../../lib/live/time-range.js'
 import { rangeLine } from '../../../../lib/live/footprint.js'
 import { useAccount } from '../../components/account-bar.js'
 import { TYPE_COLUMNS, typeColumnsOf, totalOf } from './type-columns.js'
+import { ExportPathBar } from './path-bar.js'
 import { Avatar } from '../../components/conversation-rows.js'
 import { useResetOnAccount } from '../../components/conversation-list.js'
 import { TimeRangePicker } from '../../components/resources-grid.js'
@@ -378,25 +379,15 @@ export function SessionTable({
         'data-action': 'pick-all-visible',
         onClick: () => onPick?.(sorted.map((row) => row.talker)),
       }, '勾上这一屏')),
-    h('div', { className: 'wl-xp-table-cols', role: 'row' },
-      h('span', { className: 'wl-xp-col wl-xp-col-name', 'aria-hidden': 'true' }, '会话 / 联系人'),
-      ['talker', 'messages', 'range'].map((column) => h('button', {
-        key: column,
-        type: 'button',
-        className: 'wl-xp-col wl-xp-col-sort',
-        'data-sort': column,
-        'aria-pressed': key === column ? 'true' : 'false',
-        onClick: () => onSort?.({ key: column, dir: key === column && dir === 'desc' ? 'asc' : 'desc' }),
-      }, `${column === 'talker' ? '会话' : column === 'messages' ? '消息数' : '时间范围'}${key === column ? (dir === 'desc' ? ' ↓' : ' ↑') : ''}`)),
-      // 5 个媒体列（用户 2026-12-02 给的截图：表情包 / 语音 / 图片 / 视频 / 文件）。
-      // 数来自 `talkerTypes`，见 `type-columns.js`；
-      // 「文件」那一列按类型码 49 算，它其实含链接/小程序（模块头有说明）。
-      ...TYPE_COLUMNS.map((column) => h('span', {
-        key: column.id,
-        className: 'wl-xp-col wl-xp-col-type',
-        'data-type-col': column.id,
-        title: column.id === 'file' ? '文件类消息（含链接与小程序）' : `${column.label}消息条数`,
-      }, column.label)),
+    // 列名行（「会话 / 联系人 · 会话 · 消息数 · 时间范围 · 表情包 · 语音 · 图片 · 视频 · 文件」）
+    // 按用户要求（2026-12-02）整行去掉：
+    //
+    //   「勾上这一屏，下面的这些文字需要删除：会话 / 联系人 会话 消息数 时间范围
+    //     表情包 语音 图片 视频 文件」
+    //
+    // 去掉的理由也说得通：每行左边就是头像 + 名字 + id，右边的数字列位置固定，
+    // 表头那九个词重复了行里已经能看出来的东西，还占掉一整行高度。
+    // 列的语义改为**悬停说明**（每一格自己的 `title` 里已经有「图片：12 条」这种话）。
     sorted.length === 0
       ? h('div', { className: 'wl-xp-list wl-xp-list-empty' },
         h(EmptyState, {
@@ -439,7 +430,7 @@ export function SessionTable({
             'data-action': 'export-one',
             'data-talker': row.talker,
             onClick: () => onExportOne?.(row.talker),
-          }, '导出'))))))
+          }, '导出')))))
 }
 
 /**
@@ -1170,29 +1161,83 @@ export function Component() {
    * 表格那 5 个媒体列（表情包 / 语音 / 图片 / 视频 / 文件）与「总消息数」都靠它。
    * `undefined` = 还在算；`null` = 算失败了（表格画「—」，不是编一个 0）。
    */
+  /**
+   * 导出设置（导出根目录 + 目录结构）。
+   *
+   * 三个状态字段各管一件事：
+   *   `settings` 当前值（`null` = 还没读到）
+   *   `saving`   正在写盘（按钮置灰、防止连点）
+   *   `saveError` 写盘失败的原话（**不吞**：用户刚输入的路径有问题，要当场说）
+   */
+  const [settings, setSettings] = useState()
+  const [savingSettings, setSavingSettings] = useState(false)
+  const [settingsError, setSettingsError] = useState(null)
+  const [settingsSaved, setSettingsSaved] = useState(false)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    void (async () => {
+      try {
+        const answer = await api.exportSettingsGet({ signal: controller.signal })
+        if (controller.signal.aborted) return
+        setSettings(answer ?? null)
+      } catch (err) {
+        if (err?.name === 'AbortError') return
+        // 读设置失败不影响导出（Host 会回默认路径）：说一句，页面照常用。
+        setSettings(null)
+        setSettingsError('读不到导出设置，正在用默认路径')
+      }
+    })()
+    return () => controller.abort()
+  }, [])
+
+  /** 保存设置：只发用户改过的那一项，成功后把 Host 归一化的值写回来。 */
+  const saveSettings = useCallback(async (next) => {
+    setSavingSettings(true)
+    setSettingsError(null)
+    setSettingsSaved(false)
+    try {
+      const answer = await api.exportSettingsSet(next)
+      setSettings(answer ?? null)
+      setSettingsSaved(true)
+    } catch (err) {
+      // Host 对不合法的路径抛 `bad_args`，把它的话原样给用户看。
+      setSettingsError(String(err?.message ?? '保存失败'))
+    } finally {
+      setSavingSettings(false)
+    }
+  }, [])
+
   const [typeCounts, setTypeCounts] = useState()
   useEffect(() => {
+    // ⚠️ 这个 effect 排在「任务表」那个之前（组件里的顺序就是 effect 的执行顺序），
+    // 所以它**绝不许在渲染期或 effect 里同步抛**——抛一次，后面那个
+    // `export.list` 的 effect 就不会跑，页面表现是"任务中心空着"，
+    // 而错误信息在别处，很难对上号（2026-12-02 踩过）。
     if (!active) {
       setTypeCounts(null)
       return undefined
     }
     const controller = new AbortController()
     setTypeCounts(undefined)
-    void (async () => {
-      try {
-        const answer = await api.exportTypeCounts(active, {
-          since: range?.start,
-          until: range?.end,
-          signal: controller.signal,
-        })
+    // 用 `Promise.resolve().then(...)` 把整个请求推到微任务里：
+    // 这样即使 `api.exportTypeCounts` 不存在或签名不对，抛错也落在 promise 里，
+    // **不会**同步冒到 effect 外面去打断后面的 effect。
+    void Promise.resolve()
+      .then(() => api.exportTypeCounts(active, {
+        since: range?.start,
+        until: range?.end,
+        signal: controller.signal,
+      }))
+      .then((answer) => {
         if (controller.signal.aborted) return
         setTypeCounts(answer?.talkerTypes && typeof answer.talkerTypes === 'object' ? answer.talkerTypes : null)
-      } catch (err) {
+      })
+      .catch((err) => {
         if (err?.name === 'AbortError') return
         // 算不出来就说算不出来：表格画「—」，不编数。
         setTypeCounts(null)
-      }
-    })()
+      })
     return () => controller.abort()
   }, [active, range?.start, range?.end])
 
@@ -1538,11 +1583,37 @@ export function Component() {
     /** 表格里那一行的「导出」：只勾它一个，**立刻**按当前设置把它交给 Host。 */
     exportOne: (talker) => {
       if (typeof talker !== 'string' || !talker) return
+      // ⚠️ 2026-12-02 修：这里原来直接 `submit([talker])`，**跳过了格式选择弹窗**。
+      //
+      // 而 `confirmOpen` 这个状态**从来没有地方设成 true**——
+      // 于是"点导出"既不弹窗、也（在 `active` 没就绪时）什么都不发生。
+      //
+      // 正确的是：勾上这一行 → 打开确认弹窗（时间范围 / 保存路径 / 格式 / 媒体勾选都在里面）
+      // → 用户在弹窗里点「开始导出」才真的提交（`confirm` 走 `submit(picked)`）。
       setPicked([talker])
-      void submit([talker])
+      setPage((previous) => ({ ...settle(previous, INITIAL_PAGE), confirmOpen: true, rejected: null }))
     },
     filter: (value) => setPage((previous) => ({ ...settle(previous, INITIAL_PAGE), filter: String(value ?? '') })),
-    toggle,
+    /**
+     * 勾上 / 取消一个会话（复选框那一下）。
+     *
+     * ⚠️ 2026-12-02 补：`ExportBody` 里两处 `onToggle: actions.toggle`（会话表格与
+     * 联系人清单），但 Component 这一层的 `actions` **从来没有 `toggle`**——
+     * 于是 `onChange` 是 `undefined`，**点勾选框没有任何反应**，
+     * 会话勾不上 → 没有选中项 → 「开始导出」按不了，看起来就是"点导出没反应"。
+     *
+     * 行为与 `ExportBody` 里自己那份 `toggle` 一致：已在就移除，不在就追加；
+     * 但受 `MAX_PICK` 限制——满了就**不加**（并给出提示由页面那边说）。
+     */
+    toggle: (talker) => {
+      if (typeof talker !== 'string' || !talker) return
+      setPicked((previous) => {
+        const current = Array.isArray(previous) ? previous : []
+        if (current.includes(talker)) return current.filter((item) => item !== talker)
+        if (current.length >= MAX_PICK) return current
+        return [...current, talker]
+      })
+    },
     clear: () => setPicked([]),
     pickFormat: (id) => {
       if (formatChoice(id).supported) setFormat(id)
@@ -1658,6 +1729,23 @@ export function Component() {
       h('div', { className: 'wl-page-head-main' },
         h('h1', { className: 'wl-page-title' }, '导出'),
         h('p', { className: 'wl-page-subtitle' }, '选会话、定格式，导出成文件'))),
+    // 「导出路径 + 目录结构」工具栏（用户 2026-12-02 截图里的第一条）。
+    // 放在页头下面、正文上面——它管的是"导到哪里"，先于"导什么"。
+    h(ExportPathBar, {
+      settings: settings ?? null,
+      saving: savingSettings,
+      error: settingsError,
+      saved: settingsSaved,
+      onSave: saveSettings,
+      // ⚠️ 用可选链：`actions.reveal` **在 Component 这一层不存在**——
+      // `reveal` 只在 `ExportBody` 自己造的那份 `actions` 里（第 946 行）。
+      //
+      // 我第一版直接写 `() => actions.reveal(null)`，渲染时就抛
+      // `TypeError: actions.reveal is not a function`，整页白屏——
+      // 连 `export.list` 的 effect 都没跑到（测试报"任务表要读一次"）。
+      // 有就调，没有就不给按钮：`ExportPathBar` 对 `onReveal` 缺失会隐藏那个 📁。
+      onReveal: typeof actions?.reveal === 'function' ? () => actions.reveal(null) : undefined,
+    }),
     // 第二轮反馈第 8 条：**不画账号行**（换号只在顶栏右上角）。`accountError` 走
     // `exportStage()` 的 `error`，由正文里的失败块说。
     // 预览自己失败时单独说：它不该把整个页面变成失败块（会话列表还好好的）。

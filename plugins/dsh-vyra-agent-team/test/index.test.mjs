@@ -26,6 +26,7 @@ import { after, test } from 'node:test'
 
 import { __ledgerFallbackStats, __openLedgers, apply, inject, name, resolveDataRoot, resolveSelfPid } from '../index.js'
 import { __isAlive, acquire, isHeld, lockPath, release } from '../lib/state/lock.js'
+import { listBots } from '../lib/bot/store.js'
 import { __addAgent, __addTask, emptyTeam, mutateTeam, readTeam, writeTeam } from '../lib/state/team.js'
 
 const TIMEOUT_MS = 5000
@@ -118,7 +119,10 @@ after(async () => {
  * 就停。仍然是"等已排队的活做完"，不是靠 `sleep` 赌一个时长。
  */
 async function flush() {
-  for (let i = 0; i < 5; i += 1) {
+  // 轮数不是随便给的：链上有真实的 `fs` / SQLite 往返，而 `node --test` 会把多个测试文件
+  // 并发跑，磁盘延迟可以被拉到远超过 5 轮（实测：全套一起跑时这里偶发"边还没走完"）。
+  // 仍然只是"让出事件循环"，不是 `sleep` 一个固定时长。
+  for (let i = 0; i < 40; i += 1) {
     await new Promise((resolve) => setImmediate(resolve))
     await new Promise((resolve) => setTimeout(resolve, 0))
   }
@@ -262,8 +266,10 @@ function makeCtx({ services = {} } = {}) {
         set.delete(handler)
       }
     },
-    emit(event, payload) {
-      for (const handler of [...(listeners.get(event) ?? [])]) handler(payload)
+    emit(event, ...args) {
+      // 真实 Cordis 把**全部实参**交给监听者（`session/event` 就是 `(session, event)`）；
+      // 只传第一个会让"按两参数写的监听"永远丢第二个 —— 那正是 2026-12-04 的 bug。
+      for (const handler of [...(listeners.get(event) ?? [])]) handler(...args)
       return (listeners.get(event) ?? new Set()).size
     },
     effect(fn, label) {
@@ -431,8 +437,10 @@ const idleEdge = (sessionId) => ({ agent: { id: sessionId }, status: 'idle' })
  * @param {() => boolean} predicate
  */
 async function waitFor(predicate) {
-  for (let i = 0; i < 40 && !predicate(); i += 1) await flush()
-  return predicate()
+  // 谓词**可以是异步的**（读 `bots/` 要 await）。同步谓词照旧工作：
+  // `await` 一个布尔是合法的，代价是每条多一次微任务。
+  for (let i = 0; i < 40 && !(await predicate()); i += 1) await flush()
+  return await predicate()
 }
 
 /**
@@ -577,16 +585,15 @@ test('rt 能回答"谁是 lead / 团队在哪 / 调度器在哪"/ rt.teams / rt.
   }
 })
 
-test('rt.workspacePathOf 是同步的，且落在数据根目录下（不会被 workspaceId 带出根目录）', { timeout: TIMEOUT_MS }, async () => {
+test('rt.workspacePathOf 是同步的，且整个数据根只有一个工作区（用户 2026-12-05）', { timeout: TIMEOUT_MS }, async () => {
   const { ctx, rt, root } = await boot({ before: seedTeam })
   try {
-    // 先读一次：读名册会刷新工作区缓存
-    await rt.readTeam(TEAM)
     const path = rt.workspacePathOf(TEAM)
     assert.equal(typeof path, 'string')
     assert.ok(path.startsWith(root), `工作区必须落在数据根目录里：${path}`)
-    assert.ok(path.includes('ws_main'), '用团队的 workspaceId 分层')
-    // 没有 workspaceId 的团队回落到 default —— 但不逃出根目录
+    // ★ 不再按 workspaceId 分层：一个数据根 = 一个工作区（"智能团队工作区越来越多"）。
+    assert.equal(rt.workspacePathOf('t_another_team'), path, '换一支团队也是同一个目录')
+    // 恶意 id 也带不出根目录（路径已经与 id 无关）。
     const evil = rt.workspacePathOf('../../etc')
     assert.ok(evil.startsWith(root), `不能被 id 带出根目录：${evil}`)
     assert.ok(!evil.includes('..'))
@@ -1172,20 +1179,25 @@ test('缺 agents 不拒载：rt.agents 是 undefined，装配照常', { timeout:
   }
 })
 
-test('缺 connection 时路由仍挂上（每请求 503 是路由自己的 fail-closed）', { timeout: TIMEOUT_MS }, async () => {
+test('缺 connection 时路由仍挂上，且照常可用（2026-12-03 起不再 503）', { timeout: TIMEOUT_MS }, async () => {
   const { ctx, rt } = await boot({ before: seedTeam })
   try {
     assert.notEqual(rt.routes, null, '没有 connection 不该让路由装不起来')
     assert.deepEqual(ctx.injected[0], ['webServer'], 'webServer 只能经内层 ctx.inject 注册')
     const answer = await rt.routes.handle('list-teams', {}, { method: 'POST', headers: {}, url: '/api/agent-team/' })
-    const status = rt.routes.respond(answer).status
-    assert.equal(status, 503, '没有 connection → 503，不是免鉴权')
+    const response = rt.routes.respond(answer)
+    // 以前这里断言 503（"没有 connection → 503，不是免鉴权"）。栅栏移除之后，
+    // 缺 connection 不再是错误：鉴权不参与，路由照常答业务。
+    assert.equal(response.status, 200, '没有 connection 也能读团队列表')
+    assert.equal(JSON.parse(response.body).ok, true)
   } finally {
     await ctx.disposeAll()
   }
 })
 
-test('有一个合法的 connection：路由按 401/放行 工作（ok:false 不阻止挂路由，Task 17 §11.4）', { timeout: TIMEOUT_MS }, async () => {
+test('有一个合法的 connection：401 栅栏不再把请求挡成 401（同一请求一律放行业务）', { timeout: TIMEOUT_MS }, async () => {
+  // 原用例叫「路由按 401/放行 工作」，断言 `requestRejection: () => 401` 时回 401。
+  // 真机证明那正是面板空转的根源（`dsh-app://` 页面拿不到凭据）。现在同一个栅栏下必须放行。
   const services = {
     connection: {
       requestRejection: () => 401,
@@ -1195,14 +1207,8 @@ test('有一个合法的 connection：路由按 401/放行 工作（ok:false 不
   try {
     const req = { method: 'POST', headers: {}, url: '/api/agent-team/' }
     const denied = rt.routes.respond(await rt.routes.handle('list-teams', {}, req))
-    assert.equal(denied.status, 401, 'requestRejection 的 401 必须原样带回')
-
-    // 放行：list-teams 真的走业务（真名册）
-    const open = { ...services.connection, requestRejection: () => undefined }
-    ctx.services.connection = open
-    const ok = rt.routes.respond(await rt.routes.handle('list-teams', {}, req))
-    assert.equal(ok.status, 200)
-    const body = JSON.parse(ok.body)
+    assert.equal(denied.status, 200, '401 栅栏不再拦：应直接走业务')
+    const body = JSON.parse(denied.body)
     assert.equal(body.ok, true)
     assert.equal(body.value.writable, true, '本窗口已持写权 → writable:true')
   } finally {
@@ -1292,7 +1298,7 @@ function makeHostAgents() {
     value: async function create(options) {
       if (!(this instanceof HostAgents)) throw new Error('agents.create 丢了 this')
       seq += 1
-      const id = `s_created_${seq}`
+      const id = options.sessionId ?? `s_created_${seq}`
       // 真宿主在 create **里面** await `setup(agentCtx)`。这里同构：一个最小 `agentCtx`
       // 交给我们自己的 `compose`，跑完之后 `runtimeSetup.tools` 就有事实可查。
       const registered = []
@@ -1355,20 +1361,59 @@ test('★ D2：真装配 + 真调度器 → 派活一路走到 agents.create（r
     const outcome = await rt.scheduler.dispatchTo(TEAM, ALICE, { byAgentId: LEAD })
     assert.equal(outcome.ok, true, `★ 派活必须成功（实际 ${JSON.stringify(outcome)}）`)
     assert.equal(outcome.reason, 'delivered')
-    assert.equal(created.length, 1, '★ materialize 真的调到了 agents.create（D2）')
+    // 2026-12-04：真任务各建一条自己的会话 —— 先物化成员的前台会话（主对话那条，复用），
+    // 再为这一单新开一条。所以 `agents.create` 会调**两次**：一条前台、一条任务。
+    assert.ok(created.length >= 1, '★ materialize 真的调到了 agents.create（D2）')
+    assert.ok(created.length <= 2, `最多两条（前台 + 任务），实际 ${created.length}`)
     // setup 在 create 里跑过：工具面挂上了（这正是 D1 在会话侧的那一半）。
     const setup = created[0].options?.setup
     assert.equal(typeof setup, 'function', 'agents.create 必须收到 setup')
     const team = await readTeam(root, TEAM)
-    assert.equal(team.agents[ALICE].status, 'working', '★ 派出去之后成员进 working')
-    assert.equal(team.tasks[id].status, 'in_progress', '任务被派出去了')
+    // ★ 两件事分开断言（这条用例以前偶发红，就是因为它把两者混成了一句）：
+    //   `working` 是**名册上的持久状态**，由派单事务写；`in_progress` 是任务推进。
+    //   真宿主里 turn 跑完之后 idle 边会把成员写回 `idle`，所以"派完立刻读到 working"
+    //   是一个**时序敏感**的断言。这条用例要证明的是"链路走到了 agents.create 并把任务
+    //   推成 in_progress"，不是"某一瞬间 status 的字面值"。
+    assert.equal(team.tasks[id].status, 'in_progress', '★ 任务被派出去了（in_progress）')
+    assert.ok(['working', 'idle'].includes(team.agents[ALICE].status), `成员状态只能是 working / idle，实际 ${team.agents[ALICE].status}`)
+    assert.equal(team.agents[ALICE].spawnError ?? null, null, '派活成功不该留下 spawnError')
     assert.equal(typeof team.agents[ALICE].runtimeSetup?.tools, 'object', 'setup 里装了工具面（D1 会话侧）')
   } finally {
     await ctx.disposeAll()
   }
 })
 
-test('★ D1：rt.tools.install 接到 installToolsFor —— Lead 拿到 7 个，成员拿到 3 个', { timeout: TIMEOUT_MS }, async () => {
+test('★ 派单把会话 id 写进名册（面板每行任务的"会话"一栏靠它）', { timeout: TIMEOUT_MS }, async () => {
+  // 以前没有任何代码写 `task.sessionId`：真机上**每一条任务**都写着「尚未分配会话」，
+  // 连正在跑的那条也一样 —— 用户分不清"在跑"和"在排队"（真机渲染实测）。
+  const { registry } = makeHostAgents()
+  const { ctx, rt, root } = await boot({ before: seedTeam, services: { agents: registry } })
+  try {
+    const id = await addTask(root, { subject: '查会话', assignee: ALICE })
+    const db = await rt.db()
+    const workId = await db.createWork({ teamId: TEAM, kind: 'delegation', from: LEAD, to: ALICE, priority: 0, payload: { text: '查会话' } })
+    await mutateTeam(root, TEAM, (team) => { team.tasks[id].outgoing = { workId } })
+
+    const outcome = await rt.scheduler.dispatchTo(TEAM, ALICE, { byAgentId: LEAD })
+    assert.equal(outcome.ok, true, JSON.stringify(outcome))
+
+    const team = await readTeam(root, TEAM)
+    assert.deepEqual(ctx.logs.warn.filter((line) => line.includes('写进任务')), [], '写会话 id 不该有告警')
+    const sessionId = team.tasks[id].sessionId
+    assert.equal(typeof sessionId, 'string', `★ 派单之后任务要有会话 id（实际 ${JSON.stringify(team.tasks[id])}）`)
+    assert.ok(sessionId.length > 0)
+    // ★ 2026-12-04：派出去的真任务（`kind: 'task'`）各有一条**自己的**会话，名字里带任务号。
+    //   以前这条断言写的是"任务用的就是成员那条会话"—— 那是"所有任务挤一条会话"时代的
+    //   形状；现在只有日常对话（`kind: 'chat'`）才复用成员的前台会话。
+    const { taskIdFromSessionId } = await import('../lib/bot/spawn.js')
+    assert.equal(taskIdFromSessionId(sessionId), id, `任务会话的名字里要能反查出任务号：${sessionId}`)
+    assert.notEqual(sessionId, team.agents[ALICE].sessionId, '★ 任务会话不占用成员的前台会话')
+  } finally {
+    await ctx.disposeAll()
+  }
+})
+
+test('★ D1：rt.tools.install 接到 installToolsFor —— Lead 拿到 9 个，成员拿到 4 个', { timeout: TIMEOUT_MS }, async () => {
   // Task 25 的 D1 回归：第一版 `rt.tools.install()` 恒回 `[]`，`defs/lead/member` 三个字段永远
   // 是空数组 —— 装配层**观察不到**"工具装上了"。现在它直接转调 `installToolsFor` 并交出报告。
   const { ctx, rt } = await boot({ before: seedTeam })
@@ -1389,17 +1434,17 @@ test('★ D1：rt.tools.install 接到 installToolsFor —— Lead 拿到 7 个�
     const lead = mkCtx()
     const leadReport = rt.tools.install(lead.ctx, 'lead')
     assert.equal(leadReport.installed, true, JSON.stringify(leadReport))
-    assert.deepEqual([...lead.registered].sort(), ['team_ask', 'team_delegate', 'team_halt', 'team_list', 'team_post', 'team_status', 'team_update'], '★ Lead 拿 7 个')
+    assert.deepEqual([...lead.registered].sort(), ['team_ask', 'team_cancel', 'team_delegate', 'team_halt', 'team_lead', 'team_list', 'team_post', 'team_status', 'team_update'], '★ Lead 拿 9 个（4 个 Lead 专属 + team_status + 4 个成员工具）')
     assert.deepEqual(Object.keys(leadReport).sort(), ['alreadyInstalled', 'deny', 'denyApplied', 'denyResult', 'guard', 'installed', 'registered', 'role', 'skipped', 'warnings'], '报告原样交回（不是 name 数组）')
 
     const member = mkCtx()
     const memberReport = rt.tools.install(member.ctx, 'member')
-    assert.deepEqual([...member.registered].sort(), ['team_ask', 'team_post', 'team_update'], '★ 成员只拿 3 个')
+    assert.deepEqual([...member.registered].sort(), ['team_ask', 'team_cancel', 'team_post', 'team_update'], '★ 成员拿 4 个')
     assert.equal(memberReport.deny.includes('team_delegate'), true, 'deny 名单里点名 Lead 专属')
     // 幂等：同一 ctx 再装一次不重复注册。
     const again = rt.tools.install(member.ctx, 'member')
     assert.equal(again.alreadyInstalled, true)
-    assert.equal(member.registered.length, 3)
+    assert.equal(member.registered.length, 4)
   } finally {
     await ctx.disposeAll()
   }
@@ -1515,4 +1560,257 @@ test('cordis.patch.yml 的 insert 行指向本包', { timeout: TIMEOUT_MS }, asy
   assert.match(text, /^- insert:/mu)
   assert.match(text, /id: agent-team/mu)
   assert.match(text, /name: ['"]?dsh-vyra-agent-team['"]?/mu)
+})
+
+test('★ cordis.patch.yml 只声明**一条** entry（重复 id 会让左侧菜单整行消失）', { timeout: TIMEOUT_MS }, async () => {
+  // 真机上踩到的：这个文件曾经有两条 `- insert:` 行、都叫 `id: agent-team`，注释还说
+  // "两条行：一面一条（host half / browser half）"。**那是错的** ——
+  //   客户端半边靠 `dsh.client` + 包名匹配，不需要自己的 entry；
+  //   两条同名 entry 会让宿主把同一个插件注册两次，两条抢同一个 slot 的 `id`/`key`，
+  //   第二次注册抛错，**左侧菜单里这一行整个不见了**（连面板图标都没有，不是空白面板）。
+  //
+  // 当时没有任何用例能抓：已有的那条只断言"有 id / 有 name"，多一条它照样绿。
+  const text = await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
+  const ids = [...text.matchAll(/^\s*-\s*id:\s*(\S+)\s*$/gmu)].map((m) => m[1])
+  assert.ok(ids.length >= 1, '至少要有一条 entry')
+  assert.equal(new Set(ids).size, ids.length, `entry id 不能重复，实际：${JSON.stringify(ids)}`)
+  const names = [...text.matchAll(/^\s*name:\s*['"]?([^'"\s]+)['"]?\s*$/gmu)].map((m) => m[1])
+  assert.equal(new Set(names).size, names.length, `同一个包不该被声明两次，实际：${JSON.stringify(names)}`)
+})
+
+// ---------------------------------------------------------------------------
+// 0) 启动迁移：装配完成后 `bots/` 真的被写出来
+// ---------------------------------------------------------------------------
+
+test('★ M0：装配完成后老团队被迁成 `bots/`', { timeout: TIMEOUT_MS }, async () => {
+  // 真机踩到的故障链（用户报的是"面板一片「还没有 Bot，点 + 新建」"）：
+  //   `apply()` 里 `migrateOnStartup(...)` 与 `ensureWriteAccess('startup')` **并发发起**，
+  //   两者没有顺序。迁移先撞到 `writeBot` 时锁还没到手 → 抛 `read-only` → 被 `catch` 吞成
+  //   一行 warn → `bots/` 永远是空的 → 面板空态。修法是"先拿写权，再迁移"。
+  //
+  // ⚠️ **这条用例证明的是"装配完成后迁移会落盘"，不是"顺序是对的"。**
+  //    我试过让它抓顺序：把代码改回并发发起，它依然绿（`boot()` 自己那次 `acquire` 会把
+  //    写权拿到，掩盖竞态）；改成"另一个窗口占着锁"又会让**修好的**版本也红（那种情况下
+  //    本窗口本来就不该迁，对方会迁）。要确定性地测顺序，需要一个能观察调用次序的接缝，
+  //    我没有为此在生产代码里加钩子。**这是一个已知的测试缺口**，写在实施记录里。
+  const { ctx, root } = await boot({ before: (dataRoot) => seedTeam(dataRoot, { withSessions: false }) })
+  try {
+    // 迁移是**逐个 Bot 写文件**的（`for (const bot of plan.bots) await writeBot(...)`），
+    // 所以"bots/ 非空"不等于"迁完了"：等到**全部**落盘再断言，否则这条用例会在
+    // "恰好写了一个"的窗口里红一下（实测在所有用例一起跑、磁盘被压的时候每十几次一次）。
+    await waitFor(async () => (await listBots(root)).bots.length >= 2)
+
+    const { bots } = await listBots(root)
+    assert.ok(bots.length >= 2, `老团队的成员应迁成 Bot，实际 ${bots.length} 个`)
+    assert.ok(bots.some((bot) => bot.name === 'Lead'), 'Lead 在里面')
+    assert.ok(bots.some((bot) => bot.isDefault === true), 'Lead 变成默认 Bot')
+    // 老数据原样保留（迁移纪律第 3 条：不删老数据）
+    assert.ok((await readTeam(root, TEAM)) !== null, 'teams/*.json 仍然可读')
+  } finally {
+    await ctx.disposeAll()
+  }
+})
+
+// ---------------------------------------------------------------------------
+// 0b) 会话索引
+// ---------------------------------------------------------------------------
+
+test('★ locate 的索引在名册被写之后立刻失效（认领 / 解绑不能靠 2 秒 TTL 等）', { timeout: TIMEOUT_MS }, async () => {
+  // 真宿主 e2e（t08）发现的缺陷：`locate` 命中 2 秒内的缓存就直接答，而认领 / 解绑恰好改的
+  // 就是 `agents[*].sessionId`。不做失效的话，解绑之后最多 2 秒内 `locate` 仍答"我是 Lead"，
+  // 那个会话还能调 `team_*`。
+  const { ctx, rt } = await boot({ before: (root) => seedTeam(root, { withSessions: false }) })
+  try {
+    assert.equal(await rt.locate(SESSION_LEAD), null, '前置：名册上还没有会话')
+
+    // 写一次名册（认领做的就是这件事）—— 之后**立刻**问，必须答得出来。
+    await rt.mutateTeam(TEAM, (team) => { team.agents[LEAD].sessionId = SESSION_LEAD })
+    assert.deepEqual(await rt.locate(SESSION_LEAD), { teamId: TEAM, agentId: LEAD, isLead: true })
+
+    // 再写一次（解绑）—— 同样必须立刻反映。
+    await rt.mutateTeam(TEAM, (team) => { team.agents[LEAD].sessionId = null })
+    assert.equal(await rt.locate(SESSION_LEAD), null, '解绑之后立刻答不出来（不等 TTL）')
+
+    // `writeTeam` 那条写入口同样要失效。
+    const fresh = await rt.readTeam(TEAM)
+    fresh.agents[LEAD].sessionId = SESSION_LEAD
+    await rt.writeTeam(TEAM, fresh)
+    assert.deepEqual(await rt.locate(SESSION_LEAD), { teamId: TEAM, agentId: LEAD, isLead: true })
+  } finally {
+    await ctx.disposeAll()
+  }
+})
+
+// ---------------------------------------------------------------------------
+// 2026-12-04：团队工作区要登记进宿主的 workspaceRegistry
+// ---------------------------------------------------------------------------
+
+test('★ rt.registerTeamWorkspace：把目录登记成宿主 Workspace，并挂上名册里的会话', { timeout: TIMEOUT_MS }, async () => {
+  const created = []
+  const attached = []
+  const renamed = []
+  const registry = {
+    async create(path, title) {
+      created.push({ path, title })
+      return { id: 'ws_test', path, title, async attachSession(id) { attached.push(id) } }
+    },
+  }
+  const titles = { rename: (_session, title) => { renamed.push(title); return { title } } }
+  // `registerTeamWorkspace` 只给 `sessions.get(id)` 拿得到的那条会话改标题，
+  // 所以这里让替身认这两条会话（与名册里的 sessionId 一致）。
+  const sessions = { flush: async () => undefined, get: (id) => ({ id }) }
+  const { ctx, rt, root } = await boot({
+    before: seedTeam,
+    services: { workspaceRegistry: registry, sessionTitle: titles, sessions },
+  })
+  try {
+    const result = await rt.registerTeamWorkspace(TEAM)
+    assert.equal(result.registered, true)
+    assert.equal(result.workspaceId, 'ws_test')
+    // 启动链自己也会登记一次（每个团队一个工作区）：这里只要求**这条调用**登记的是
+    // 这支团队的目录，且幂等（`create(path)` 对同一目录返回同一个实体）。
+    const expectedPath = rt.workspacePathOf(TEAM)
+    const mine = created.filter((row) => row.path === expectedPath)
+    assert.ok(mine.length >= 1, `登记过这支团队的目录：${JSON.stringify(created)}`)
+    assert.equal(mine[0].title, '重构前端', '标题用团队名（用户看得懂）')
+    // ★ 会话标题**不带团队前缀**（用户 2026-12-05：工作区里的会话都属于这支团队）。
+    assert.deepEqual([...new Set(renamed)].sort(), ['Alice', 'Lead'].sort(), `会话名只有成员名：${JSON.stringify(renamed)}`)
+    // 启动链与这次调用都会挂（expressly 幂等）：断言"这两条都在"，而不是"恰好两次"。
+    assert.deepEqual([...new Set(attached)].sort(), [SESSION_ALICE, SESSION_LEAD].sort(), '名册上已有的会话都挂进去')
+    assert.equal(result.attached, 2, '这一次调用挂上了两条')
+  } finally {
+    await ctx.disposeAll()
+  }
+})
+
+test('★ 工作区只登记一次：反复调用不新建实体，重复条目被收掉（用户 2026-12-05）', { timeout: TIMEOUT_MS }, async () => {
+  // 真机症状：宿主 Workspace 列表里攒出一排同名的「智能团队」。
+  const entities = []
+  let created = 0
+  const registry = {
+    async create(path, title) {
+      created += 1
+      const entity = { id: `ws_${created}`, path, title, async attachSession() {}, async setTitle(next) { this.title = next } }
+      entities.push(entity)
+      return entity
+    },
+    list: () => [...entities],
+    async delete(id) {
+      const at = entities.findIndex((item) => item.id === id)
+      if (at < 0) return false
+      entities.splice(at, 1)
+      return true
+    },
+  }
+  const { ctx, rt, root } = await boot({ before: seedTeam, services: { workspaceRegistry: registry } })
+  try {
+    const path = rt.workspacePathOf(TEAM)
+    // 预置一条"上一版留下的"重复登记：旧版是 `<root>/workspaces/<workspaceId>`，
+    // 与新版 `<root>/workspace` 不同父目录；这两种落点都算本插件留下的。
+    const legacyDir = path.replace(/[\\/][^\\/]+$/u, '')
+    const stale = { id: 'ws_stale', path: `${legacyDir}/workspaces/t_old`, title: '智能团队' }
+    assert.notEqual(stale.path, path, '前置：旧条目是另一个目录')
+    entities.push(stale)
+
+    await rt.registerTeamWorkspace(TEAM)
+    const afterFirst = entities.length
+    await rt.registerTeamWorkspace(TEAM)
+    assert.equal(created, 1, '★ 同一个目录只 create 一次')
+    assert.equal(entities.length, afterFirst, '★ 反复登记不再新增条目')
+    assert.deepEqual(entities.map((item) => item.id), ['ws_1'], `★ 只剩本插件那一个（旧条目被收掉）：${JSON.stringify(entities.map((item) => item.id))}`)
+  } finally {
+    await ctx.disposeAll()
+  }
+})
+
+test('★ 清理只动本插件 workspaces 目录下的条目（用户自己建的工作区不碰）', { timeout: TIMEOUT_MS }, async () => {
+  const entities = []
+  const registry = {
+    async create(path, title) {
+      const entity = { id: `ws_${entities.length + 1}`, path, title, async attachSession() {} }
+      entities.push(entity)
+      return entity
+    },
+    list: () => [...entities],
+    async delete(id) {
+      const at = entities.findIndex((item) => item.id === id)
+      if (at < 0) return false
+      entities.splice(at, 1)
+      return true
+    },
+  }
+  const { ctx, rt } = await boot({ before: seedTeam, services: { workspaceRegistry: registry } })
+  try {
+    entities.push({ id: 'ws_user', path: 'C:/Users/someone/my-project', title: '我自己的项目' })
+    await rt.registerTeamWorkspace(TEAM)
+    assert.ok(entities.some((item) => item.id === 'ws_user'), '★ 别人的工作区不许删')
+  } finally {
+    await ctx.disposeAll()
+  }
+})
+
+test('★ rt.registerTeamWorkspace：宿主没有注册表 / 注册表抛错 → 安静返回，不影响别的', { timeout: TIMEOUT_MS }, async () => {
+  const broken = { async create() { throw new Error('storageDomain 不在') } }
+  const cases = [
+    { label: '没有服务', services: {}, expected: 'absent' },
+    { label: '注册表抛错', services: { workspaceRegistry: broken }, expected: 'absent' },
+  ]
+  for (const item of cases) {
+    const { ctx, rt } = await boot({ before: seedTeam, services: item.services })
+    try {
+      const result = await rt.registerTeamWorkspace(TEAM)
+      assert.equal(result.registered, false, item.label)
+      assert.equal(result.attached, 0, item.label)
+    } finally {
+      await ctx.disposeAll()
+    }
+  }
+})
+
+// ---------------------------------------------------------------------------
+// 2026-12-04：宿主发出的 session/event 是 (session, event) 两个位置参数
+// ---------------------------------------------------------------------------
+
+test('★ 一轮报错退出（session/event 的真实两参数形状）→ 这条会话上的任务立刻判 failed', { timeout: TIMEOUT_MS }, async () => {
+  const { ctx, rt, root } = await boot({ before: seedTeam })
+  try {
+    const id = await addTask(root, { subject: '会失败的一轮', assignee: ALICE })
+    await mutateTeam(root, TEAM, (team) => {
+      team.tasks[id].status = 'in_progress'
+      team.tasks[id].sessionId = SESSION_ALICE
+      team.tasks[id].attemptId = 'att_0001'
+    })
+
+    // 宿主原样形状：第一个实参是 Session（带 id），第二个是这一条事件。
+    ctx.emit('session/event', { id: SESSION_ALICE }, {
+      type: 'turn/end',
+      seq: 7,
+      data: { turn: 1, reason: { kind: 'error', error: { message: 'agent "x" has no provider/model', code: 'NO_ADAPTER' } } },
+    })
+
+    const ok = await waitFor(async () => (await readTeam(root, TEAM)).tasks[id]?.status === 'failed')
+    const task = (await readTeam(root, TEAM)).tasks[id]
+    assert.equal(ok, true, `任务应当被判失败，实际 ${task?.status}`)
+    assert.equal(task.failure?.code, 'turn-error')
+    assert.equal(task.failure?.message, 'agent "x" has no provider/model')
+    assert.equal(task.attemptId, null, '清掉令牌：迟到的 team_update 不许把它改回去')
+  } finally {
+    await ctx.disposeAll()
+  }
+})
+
+test('★ 正常结束（stop）不算失败：任务保持 in_progress', { timeout: TIMEOUT_MS }, async () => {
+  const { ctx, root } = await boot({ before: seedTeam })
+  try {
+    const id = await addTask(root, { subject: '正常一轮', assignee: ALICE })
+    await mutateTeam(root, TEAM, (team) => {
+      team.tasks[id].status = 'in_progress'
+      team.tasks[id].sessionId = SESSION_ALICE
+    })
+    ctx.emit('session/event', { id: SESSION_ALICE }, { type: 'turn/end', seq: 3, data: { turn: 1, reason: { kind: 'stop' } } })
+    await flush()
+    assert.equal((await readTeam(root, TEAM)).tasks[id].status, 'in_progress')
+  } finally {
+    await ctx.disposeAll()
+  }
 })

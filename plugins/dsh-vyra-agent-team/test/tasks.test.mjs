@@ -30,8 +30,10 @@ import { TERMINAL_TASK_STATUS, TASK_STATUS, VISUAL_TASK_STATE } from '../lib/con
 import { assertTeamShape, newTask } from '../lib/state/team.js'
 import {
   TRANSITIONS,
+  openTasksOf,
   ownedOpenTask,
   pickTask,
+  statusFromTasks,
   transitionError,
   unsatisfiedDependencies,
   visualState,
@@ -948,4 +950,81 @@ test('TRANSITIONS 与规格表逐行一致（数据面；行为面见上面逐�
   for (const [from, allowed] of SPEC_TRANSITIONS) {
     assert.deepEqual([...TRANSITIONS[from]].sort(), [...allowed].sort(), `${from} 的出边与规格不一致`)
   }
+})
+
+// ---------------------------------------------------------------------------
+// 9. statusFromTasks：成员状态按名下任务回算（用户 2026-12-04）
+// ---------------------------------------------------------------------------
+
+test('★ statusFromTasks：名下没有开放的活 → idle；有一条 claimed / in_progress → working', () => {
+  const idleTeam = teamOf([
+    withStatus(task('k_00000001', { assignee: 'a_alice' }), 'completed'),
+    withStatus(task('k_00000002', { assignee: 'a_alice' }), 'failed'),
+  ])
+  assert.equal(statusFromTasks(idleTeam, 'a_alice'), 'idle', '终态任务不占人')
+
+  const claimed = teamOf([withStatus(task('k_00000003', { assignee: 'a_alice' }), 'claimed')])
+  assert.equal(statusFromTasks(claimed, 'a_alice'), 'working')
+
+  const running = teamOf([withStatus(task('k_00000004', { assignee: 'a_alice' }), 'in_progress')])
+  assert.equal(statusFromTasks(running, 'a_alice'), 'working')
+
+  // pending 不算：它还没被派到这个人手上跑（与 `ownedOpenTask` 同口径）。
+  const pending = teamOf([withStatus(task('k_00000005', { assignee: 'a_alice' }), 'pending')])
+  assert.equal(statusFromTasks(pending, 'a_alice'), 'idle')
+})
+
+test('★ statusFromTasks：只看**名下**的活 —— 别人的在跑不关他的事', () => {
+  const team = teamOf([withStatus(task('k_00000006', { assignee: 'a_bob' }), 'in_progress')])
+  assert.equal(statusFromTasks(team, 'a_alice'), 'idle')
+  assert.equal(statusFromTasks(team, 'a_bob'), 'working')
+})
+
+test('statusFromTasks：畸形输入不抛错（坏名册不该把收尾路径打崩）', () => {
+  for (const value of [null, undefined, 42, 'x', [], { tasks: 'nope' }, { tasks: { k: null } }]) {
+    assert.equal(statusFromTasks(value, 'a_alice'), 'idle')
+  }
+  assert.equal(statusFromTasks(teamOf([]), ''), 'idle', '空 id 不指到任何人')
+})
+
+
+// ---------------------------------------------------------------------------
+// 10. openTasksOf：并发闸门要问"有几条"（P2 / M1）
+// ---------------------------------------------------------------------------
+
+test('★ openTasksOf：返回名下**全部**占名额的任务，按 createdAt 升序', () => {
+  const team = teamOf([
+    withStatus(task('k_00000002', { assignee: 'a_alice', createdAt: 20 }), 'in_progress'),
+    withStatus(task('k_00000001', { assignee: 'a_alice', createdAt: 10 }), 'claimed'),
+    withStatus(task('k_00000003', { assignee: 'a_alice', createdAt: 30 }), 'in_progress'),
+    withStatus(task('k_00000004', { assignee: 'a_alice', createdAt: 5 }), 'completed'),
+    withStatus(task('k_00000005', { assignee: 'a_alice', createdAt: 6 }), 'pending'),
+    withStatus(task('k_00000006', { assignee: 'a_bob', createdAt: 7 }), 'in_progress'),
+  ])
+  const open = openTasksOf(team, 'a_alice')
+  assert.deepEqual(open.map((item) => item.id), ['k_00000001', 'k_00000002', 'k_00000003'], '只认 claimed / in_progress，按时间升序')
+  assert.equal(openTasksOf(team, 'a_bob').length, 1)
+  assert.equal(openTasksOf(team, 'a_nobody').length, 0)
+})
+
+test('★ openTasksOf 与 ownedOpenTask 口径一致：前者是后者的全量版', () => {
+  const team = teamOf([
+    withStatus(task('k_00000001', { assignee: 'a_alice', createdAt: 10 }), 'claimed'),
+    withStatus(task('k_00000002', { assignee: 'a_alice', createdAt: 20 }), 'in_progress'),
+  ])
+  const all = openTasksOf(team, 'a_alice')
+  assert.equal(all.length, 2)
+  assert.equal(ownedOpenTask(team, 'a_alice')?.id, all[0].id, '第一条就是 ownedOpenTask 的答案')
+})
+
+test('openTasksOf：pending 不占名额（它还没建会话）', () => {
+  const team = teamOf([withStatus(task('k_00000001', { assignee: 'a_alice' }), 'pending')])
+  assert.deepEqual(openTasksOf(team, 'a_alice'), [], '★ pending 不算在跑')
+})
+
+test('openTasksOf：畸形输入不抛（坏名册不该让派单崩）', () => {
+  for (const value of [null, undefined, 42, 'x', [], { tasks: 'nope' }, { tasks: { k: null } }]) {
+    assert.deepEqual(openTasksOf(value, 'a_alice'), [])
+  }
+  assert.deepEqual(openTasksOf(teamOf([]), ''), [])
 })

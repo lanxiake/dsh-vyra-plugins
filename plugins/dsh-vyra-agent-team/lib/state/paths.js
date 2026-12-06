@@ -25,6 +25,9 @@ import { join } from 'node:path'
 /** `<root>` 下面的子目录名，集中在这里免得各模块各写一份字面量。 */
 const TEAMS_DIR = 'teams'
 const EVENTS_DIR = 'events'
+const BOTS_DIR = 'bots'
+const TASKS_DIR = 'tasks'
+const TASKS_BY_BOT_DIR = 'by-bot'
 const LOCK_FILE = 'state.lock'
 const WORK_DB_FILE = 'work.sqlite'
 
@@ -108,4 +111,91 @@ export function lockPath(root) {
  */
 export function workDbPath(root) {
   return join(root, WORK_DB_FILE)
+}
+
+// ---------------------------------------------------------------------------
+// M0：Bot 与任务（设计 2026-12-02-bot-first-class §2.1）
+// ---------------------------------------------------------------------------
+//
+// 为什么 Bot 与任务要各占一个目录、各占一个文件：
+//   - Bot 是 **profile 级**实体，不随团队存亡（团队删了 Bot 还在）；
+//   - 任务会持续增长，塞进 `teams/<teamId>.json` 会让那个"小而热"的文件变成"大而热"，
+//     而它每写一次都是全量重写。
+
+/**
+ * 拒绝会把路径带出数据目录的 id（Bot / 任务共用同一套判据）。
+ *
+ * @param {unknown} id - Bot id 或任务 id。
+ * @param {string} what - 出错信息里点名的东西（`"Bot id"` / `"任务 id"`）。
+ * @returns {string} 原样的 id。
+ * @throws 类型不是非空字符串、或含分隔符/`:`/NUL/`..` 时。
+ */
+function requireSafeId(id, what) {
+  if (typeof id !== 'string' || id === '') {
+    throw new TypeError(`${what} 必须是非空字符串：${JSON.stringify(id)}`)
+  }
+  if (UNSAFE_IN_TEAM_ID.test(id)) {
+    throw new TypeError(`${what} 不能含路径分隔符、".."、":" 或 NUL：${JSON.stringify(id)}`)
+  }
+  return id
+}
+
+/**
+ * @param {string} root - {@link dataRoot} 的返回值。
+ * @returns {string} `bots/` 目录（每个 Bot 一个文件）。
+ */
+export function botsDir(root) {
+  return join(root, BOTS_DIR)
+}
+
+/**
+ * @param {string} root - {@link dataRoot} 的返回值。
+ * @param {string} botId - Bot id。
+ * @returns {string} `bots/<botId>.json`。
+ */
+export function botPath(root, botId) {
+  return join(botsDir(root), `${requireSafeId(botId, 'Bot id')}.json`)
+}
+
+/**
+ * @param {string} root - {@link dataRoot} 的返回值。
+ * @returns {string} `tasks/` 目录（每条任务一个文件）。
+ */
+export function tasksDir(root) {
+  return join(root, TASKS_DIR)
+}
+
+/**
+ * @param {string} root - {@link dataRoot} 的返回值。
+ * @param {string} taskId - 任务 id。
+ * @returns {string} `tasks/<taskId>.json`。
+ */
+export function taskPath(root, taskId) {
+  return join(tasksDir(root), `${requireSafeId(taskId, '任务 id')}.json`)
+}
+
+/**
+ * 按 Bot 归集的索引目录。
+ *
+ * 为什么要有它：`activeTasksOfBot` 是**同步**调用（被 agent/status 边与每次工具调用打到），
+ * 不能每次都把所有任务文件读一遍。索引目录让"这个 Bot 名下有哪几条任务"变成一次目录列举，
+ * 再把具体任务读出来即可 —— 复杂度从 O(全部任务) 降到 O(这个 Bot 的任务)。
+ * 索引本身只存**文件名**，真相仍是 `tasks/<taskId>.json`。
+ *
+ * @param {string} root - {@link dataRoot} 的返回值。
+ * @param {string} botId - Bot id。
+ * @returns {string} `tasks/by-bot/<botId>/`。
+ */
+export function tasksByBotDir(root, botId) {
+  return join(tasksDir(root), TASKS_BY_BOT_DIR, requireSafeId(botId, 'Bot id'))
+}
+
+/**
+ * @param {string} root - {@link dataRoot} 的返回值。
+ * @param {string} botId - Bot id。
+ * @param {string} taskId - 任务 id。
+ * @returns {string} `tasks/by-bot/<botId>/<taskId>.json`（索引条目，内容为 `{}` 的占位）。
+ */
+export function taskIndexPath(root, botId, taskId) {
+  return join(tasksByBotDir(root, botId), `${requireSafeId(taskId, '任务 id')}.json`)
 }

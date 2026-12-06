@@ -389,6 +389,10 @@ after(() => {
  * @param {string} [language]
  */
 function bootBundle(server = {}, language = 'zh') {
+  // ★ 第三参 `applyOptions`：M5 之后**缺省视图是 `bots`**（先列 Bot）。
+  //   这个文件里的用例断言的几乎全是**经典名册视角**的行为（`.at-icon`、`.at-panel--team`、
+  //   `list-teams` 轮询……），它们是"旧面板仍然能用"的证据，不该因为默认换了就删掉。
+  //   所以缺省显式传 `{ view: 'classic' }`；要测 Bot 视角的用例自己传 `{ view: 'bots' }`。
   // The host's `window.fetch` is the scripted server: that is how `client.js` gets its fetchImpl.
   const bundle = loadBundle({ fetch: server.fetchImpl })
   const client = createClientCtx(language)
@@ -400,10 +404,17 @@ function bootBundle(server = {}, language = 'zh') {
   // `client.js` passes its own React bridge; only the timers are overridable, and the bundle does
   // not expose them  - the panel's polling is exercised through the scripted fetch instead.
   //
+  // ★ `server.view`：视图选择走 `apply` 第二参上的**独立字段** `view` —— 那个参数**本身是 React
+  //   桥**（`h`/`useState`/`fetchImpl`…），所以不能拿 `{ view }` 去顶它：桥没了，组件连渲染都渲染
+  //   不出来（真机上 `options.h` 是 undefined，`Panel()` 直接抛）。正确写法是**在桥上挂一个** `view`。
+  //
+  //   这个文件里绝大多数用例断言的是**经典名册视角**的既有行为（`.at-icon`、`.at-panel--team`、
+  //   `list-teams` 轮询……），所以默认请求 `'classic'`；要测 Bot 视角的用例传 `{ view: 'bots' }`。
+  //
   // `apply()` returns `undefined` on purpose (task 30: cordis reads a plugin's return value as an
   // effect, and a plain `{ Panel, PanelIcon }` is `TypeError: Invalid effect`). The pair it built is
   // reachable from the entry the bundle loaded, which the registry is now holding.
-  const returned = exports.apply(client.ctx)
+  const returned = exports.apply(client.ctx, Object.assign(createReactStub(), { view: server.view ?? 'classic' }))
   const index = bundle.sandbox.window.__DSH_TEAM_CLIENT__?.['index.js']
   const components = {
     Panel: client.mainOccupant('agent-team'),
@@ -576,6 +587,7 @@ test('★ 27: the sidebar label follows the host language, through ctx.locale.bi
 test('★ 27: apply() twice on one ctx declares each slot once (the host calls create() repeatedly)', { timeout: 5000 }, async () => {
   const { client, exports, components } = bootBundle()
   const first = client.entriesOf('main')[0].component
+  // 第二次 apply 走的是幂等提前返回，不需要再给参数
   const second = exports.apply(client.ctx)
   assert.deepEqual(client.injectedTwice, [], 'the second apply() did not inject a second declaration')
   assert.equal(client.injections.length, 2, 'exactly the first apply() two injections: ' + client.injections.join(', '))
@@ -595,6 +607,7 @@ test('★ 27: a missing service is a THROW, not a silent skip (the host records 
   const exports = bundle.factory(() => react)
   const attempt = (ctx) => {
     try {
+      // 这条测的是"缺服务必须抛"，与视图选择无关
       exports.apply(ctx)
       return null
     } catch (error) {
@@ -968,6 +981,131 @@ test('renderPanel: the task list is built from `inCycle` / `badge`, and long evi
   const byId = new Map(rows.tasks.map((task) => [task.id, task]))
   assert.equal(byId.get('k_root').inCycle, false, 'depth 0 is not a cycle')
   assert.equal(byId.get('k_loop').inCycle, true, 'a depth-4 task can be on a cycle, and the server says so')
+})
+
+// ---------------------------------------------------------------------------
+// 增删改（P0 CRUD）：表单是**结构化**的，不是一堆散落的手写节点
+// ---------------------------------------------------------------------------
+
+/** 一个最小的 `h()`：形状与 React 元素一致（`{ type, props }`），够用例走树用。 */
+function hOf(type, props, ...children) {
+  return { type, props: { ...(props ?? {}), children: children.flat().filter((child) => child !== null && child !== undefined) }, children: children.flat() }
+}
+
+/** 深度优先找一个 `data-testid` 命中的节点。 */
+function findTestId(node, testId) {
+  if (node === null || typeof node !== 'object') return null
+  if (node.props?.['data-testid'] === testId) return node
+  for (const child of node.children ?? []) {
+    const hit = findTestId(child, testId)
+    if (hit !== null) return hit
+  }
+  return null
+}
+
+test('★ CRUD: the team view offers add/edit/remove for members and add/cancel for tasks', { timeout: 5000 }, async () => {
+  const index = await loadModule('lib/client/index.js')
+  const t = locales.translator('zh', locales)
+  const view = panel.renderPanel({ snap: snapOf(), locale: 'zh' })
+  const tree = index.renderTree(hOf, view, { t, readOnly: false })
+
+  assert.ok(findTestId(tree, 'at-add-agent') !== null, 'the member section has an add button')
+  assert.ok(findTestId(tree, 'at-add-task') !== null, 'the task section has an add button')
+
+  const agentIds = (view.agents ?? []).map((agent) => agent.id)
+  assert.ok(agentIds.length > 0, 'the fixture has at least one member')
+  for (const id of agentIds) {
+    assert.ok(findTestId(tree, `at-edit-agent-${id}`) !== null, `member ${id} can be edited`)
+  }
+
+  // 领队不能被移除（后端也拒绝）：按钮要么不存在，要么是 disabled 的同义表达 —— 这里要求不存在。
+  const lead = (view.agents ?? []).find((agent) => agent.isLead === true)
+  assert.ok(lead, 'the fixture has a lead')
+  assert.equal(findTestId(tree, `at-remove-agent-${lead.id}`), null, 'the Lead has no remove button')
+
+  // 只读窗口一个写动作都不给。
+  const readOnlyTree = index.renderTree(hOf, view, { t, readOnly: true })
+  assert.equal(findTestId(readOnlyTree, 'at-add-agent'), null, 'read-only: no add button')
+  assert.equal(findTestId(readOnlyTree, `at-edit-agent-${agentIds[0]}`), null, 'read-only: no edit button')
+})
+
+test('★ CRUD: renderForm is a real form — labelled fields, a submit, and a cancel', { timeout: 5000 }, async () => {
+  const index = await loadModule('lib/client/index.js')
+  const t = locales.translator('zh', locales)
+  const changed = []
+  const submitted = []
+  let cancelled = 0
+
+  const agentForm = {
+    kind: 'agent',
+    editing: null,
+    error: null,
+    values: { name: '', role: '', persona: '', capabilities: [] },
+    capabilityOptions: ['tools', 'coding'],
+  }
+  const tree = index.renderForm(hOf, agentForm, t, (patch) => changed.push(patch), () => submitted.push(1), () => { cancelled += 1 })
+
+  assert.equal(tree.type, 'form', 'it is a <form>, so Enter submits and the browser gives us the semantics')
+  assert.ok(findTestId(tree, 'at-form-name') !== null)
+  assert.ok(findTestId(tree, 'at-form-role') !== null)
+  assert.ok(findTestId(tree, 'at-form-persona') !== null)
+  assert.ok(findTestId(tree, 'at-form-cap-tools') !== null, 'capabilities are checkboxes, not free text')
+  assert.ok(findTestId(tree, 'at-form-submit') !== null)
+  assert.ok(findTestId(tree, 'at-form-cancel') !== null)
+
+  // 输入冒泡：受控输入 + onChange → 面板的草稿状态。
+  findTestId(tree, 'at-form-name').props.onChange({ target: { value: '阿远' } })
+  assert.deepEqual(changed, [{ name: '阿远' }])
+  // 能力勾选是**切换**：已经在的值再点一次要去掉。
+  findTestId(tree, 'at-form-cap-tools').props.onChange()
+  assert.deepEqual(changed[1], { capabilities: ['tools'] })
+
+  // 回车提交走同一条 onSubmit；原生提交被 preventDefault 拦下（否则整页刷新）。
+  let prevented = 0
+  tree.props.onSubmit({ preventDefault: () => { prevented += 1 } })
+  assert.equal(prevented, 1, 'native submit is prevented')
+  assert.equal(submitted.length, 1)
+  findTestId(tree, 'at-form-name').props.onKeyDown({ key: 'Enter' })
+  assert.equal(submitted.length, 2, 'Enter in a text field submits')
+  findTestId(tree, 'at-form-cancel').props.onClick()
+  assert.equal(cancelled, 1)
+
+  // 任务表单：指派是下拉，第一项是"不指派"，其余是成员。
+  const taskTree = index.renderForm(hOf, {
+    kind: 'task',
+    editing: null,
+    error: null,
+    values: { subject: '', description: '', assignee: '' },
+    agents: [{ id: 'a_1', name: '一号' }],
+  }, t, () => {}, () => {}, () => {})
+  assert.ok(findTestId(taskTree, 'at-form-subject') !== null)
+  const assignee = findTestId(taskTree, 'at-form-assignee')
+  assert.ok(assignee !== null, 'the task form can pick an assignee')
+  // `findTestId` 返回的是**命中节点自己**，`<select>` 的 option 在它的 props.children 里。
+  const options = [assignee.props.children].flat().filter((child) => child !== null && child !== undefined)
+  assert.equal(options.length, 2, 'unassigned + one member')
+  assert.equal(options[0].props.value, '', 'the first option is "leave it to the Lead"')
+
+  // 服务端的拒绝按 `field` 标到对应输入框上，文案原样显示。
+  const badTree = index.renderForm(hOf, {
+    kind: 'agent',
+    editing: { id: 'a_1' },
+    error: { field: 'name', message: '这个名字刚刚被别的成员占用了' },
+    values: { name: 'dup', role: '', persona: '', capabilities: [] },
+    capabilityOptions: [],
+  }, t, () => {}, () => {}, () => {})
+  assert.match(findTestId(badTree, 'at-form-error').props.children.join(''), /占用了/u)
+  // 红框标在**包裹**该字段的那一层 `<label class="at-field--bad">` 上（输入框本身没有类名）。
+  const nameLabel = findTestId(badTree, 'at-form-name').props.parent ?? null
+  assert.equal(nameLabel, null, 'the input carries no parent back-pointer; walk up instead')
+  let marked = false
+  const walk = (node) => {
+    if (node === null || typeof node !== 'object') return
+    if (node.props?.className?.includes('at-field--bad') === true) marked = true
+    for (const child of node.children ?? []) walk(child)
+  }
+  walk(badTree)
+  assert.equal(marked, true, 'the rejected field is marked')
 })
 
 // ---------------------------------------------------------------------------

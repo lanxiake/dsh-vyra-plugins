@@ -10,7 +10,7 @@ const tools = createXianyuTools({
   getAccount: () => 'acc',
 })
 
-assert.equal(tools.length, 12, '工具数量应为 12（10 个闲鱼能力 + 绑定客服 + 保存客服）')
+assert.equal(tools.length, 14, '工具数量应为 14（10 个闲鱼能力 + 绑定客服 + 保存客服 + 发布/草稿）')
 
 const names = new Set()
 for (const tool of tools) {
@@ -35,6 +35,10 @@ for (const required of [
   'xianyu_list_cards',
   'xianyu_add_card',
   'xianyu_deliver',
+  'xianyu_bind_item',
+  'xianyu_save_service',
+  'xianyu_publish_item',
+  'xianyu_draft_item',
 ]) {
   assert.ok(names.has(required), `缺少工具：${required}`)
 }

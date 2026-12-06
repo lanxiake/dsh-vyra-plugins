@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 
 import { createConsole, present } from './core.js'
+import { publishDispatcher } from './publish.js'
 import { createChannel } from './channel.js'
 import { createConsoleTool } from './tool.js'
 import { consoleDomain } from './domains/console.js'
@@ -581,6 +582,15 @@ export function apply(ctx, config) {
     },
     { confirmDestructive: confirmDestructiveFrom(config) },
   )
+  // The dispatcher, published on the context for other plugins to proxy.
+  //
+  // `dsh-vyra-dsh-pilot` forwards `console.*` actions here instead of keeping
+  // a second copy of the ACTIONS table (a copy drifts the first time one side
+  // is edited). The function is the SAME `dispatch` the panel and the
+  // `dsh_console` tool call, so FORBIDDEN, the confirmation gate and every
+  // domain handler behave identically no matter which side asked.
+  publishDispatcher(ctx, console_)
+
   ctx.tools.register(createConsoleTool(console_))
   ctx.logger?.info?.(`dsh-vyra-dsh-console: ${console_.listActions().length} actions`)
 

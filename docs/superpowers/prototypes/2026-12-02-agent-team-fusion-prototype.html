@@ -1,0 +1,764 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Agent 团队 · P1 融合原型</title>
+<!--
+  可点的假页面，不是产品代码，也没有后端。数据全部写死在 §0 DATA。
+
+  这一版只做一件事：把三份来源各自的强项**放在同一屏里**，让评审看见融合后的形状。
+
+    来源 A · AGENT 管理  → 能力目录（分组 / 风险等级 / 工具明细）与「用户描述 → 草案 → 逐项确认」
+    来源 B · DS-BOT      → 调度健康（在途 / 停驻 / 卡住 / 预算）+ 每一步的时间线
+    来源 C · AGENT 团队  → 任务的视觉状态、依赖、阻塞原因、执行流程
+
+  与上一版（2026-12-02-agent-team-members-prototype.html）的区别：那版是**名册/编辑器**视角，
+  这版是**运行态**视角——蹲在团队旁边看它跑起来没有、卡在哪、钱花在哪。
+-->
+<style>
+:root{
+  --brand:#4d6bfe;
+  --bg-base:#ffffff; --bg-layer-1:#ffffff; --bg-layer-2:#f5f6f8; --bg-overlay:#ffffff;
+  --border-l1:#e6e8ec; --border-l2:#d3d7de;
+  --label-primary:#17181c; --label-secondary:#5c6270; --label-tertiary:#8b91a0;
+  --st-ok:#12a150; --st-warn:#d97706; --st-err:#dc2626; --st-idle:#8b91a0; --st-biz:#4d6bfe;
+  --radius-sm:6px; --radius-md:10px; --radius-lg:14px;
+  --shadow-1:0 1px 2px rgba(16,20,32,.06); --shadow-2:0 10px 30px rgba(16,20,32,.14);
+  --mono:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;
+}
+html[data-theme="dark"]{
+  --bg-base:#17181c; --bg-layer-1:#1e2026; --bg-layer-2:#262930; --bg-overlay:#22242b;
+  --border-l1:#2f333c; --border-l2:#3d424e;
+  --label-primary:#eceef3; --label-secondary:#a7adbb; --label-tertiary:#767d8c;
+  --st-ok:#3ecf7f; --st-warn:#f0a02e; --st-err:#f8625a; --st-idle:#767d8c; --st-biz:#7b93ff;
+  --shadow-1:0 1px 2px rgba(0,0,0,.5); --shadow-2:0 14px 40px rgba(0,0,0,.55);
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg-base);color:var(--label-primary);overflow:hidden;
+  font:13px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+.win{display:grid;grid-template-columns:196px minmax(0,1fr);height:100vh}
+.side{border-right:1px solid var(--border-l1);background:var(--bg-layer-2);padding:10px;display:flex;flex-direction:column;gap:2px;overflow:auto}
+.side h1{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--label-tertiary);margin:6px 6px 8px;font-weight:600}
+.side button{display:flex;align-items:center;gap:8px;padding:7px 9px;border:0;border-radius:8px;background:transparent;
+  color:var(--label-secondary);font:inherit;text-align:left;cursor:pointer}
+.side button:hover{background:var(--bg-layer-1);color:var(--label-primary)}
+.side button[aria-current="true"]{background:var(--bg-layer-1);color:var(--label-primary);box-shadow:inset 0 0 0 1px var(--border-l1);font-weight:600}
+.side .spacer{flex:1}
+.side .badge{margin-left:auto;font-size:11px;padding:0 6px;border-radius:9px;background:var(--st-err);color:#fff}
+.main{min-width:0;display:flex;flex-direction:column;height:100vh;overflow:hidden}
+.scroll{flex:1;min-height:0;overflow:auto;padding:20px 24px 90px}
+.wrap{max-width:1240px;margin:0 auto}
+
+/* 顶栏 */
+.top{display:flex;align-items:center;gap:12px;padding:12px 24px;border-bottom:1px solid var(--border-l1);background:var(--bg-layer-1)}
+.team-pick{display:flex;align-items:center;gap:8px;padding:5px 10px;border:1px solid var(--border-l1);border-radius:8px;background:var(--bg-base);cursor:pointer;font:inherit;color:inherit}
+.team-pick b{font-weight:600}
+.phase{font-size:11px;padding:2px 8px;border-radius:20px;background:rgba(18,161,80,.14);color:var(--st-ok);font-weight:600}
+.phase.warn{background:rgba(217,119,6,.15);color:var(--st-warn)}
+.top .grow{flex:1}
+.btn{border:1px solid var(--border-l1);background:var(--bg-base);color:var(--label-primary);padding:6px 12px;border-radius:8px;font:inherit;cursor:pointer}
+.btn:hover{border-color:var(--border-l2)}
+.btn.primary{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:600}
+.btn.ghost{background:transparent}
+.btn.sm{padding:3px 9px;font-size:12px}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+
+/* 卡片 */
+.card{border:1px solid var(--border-l1);border-radius:var(--radius-md);background:var(--bg-layer-1);box-shadow:var(--shadow-1)}
+.card-h{display:flex;align-items:center;gap:8px;padding:11px 14px;border-bottom:1px solid var(--border-l1)}
+.card-h h3{margin:0;font-size:13px;font-weight:600}
+.card-h .src{margin-left:auto;font-size:11px;color:var(--label-tertiary)}
+.card-b{padding:14px}
+.grid{display:grid;gap:14px}
+.g2{grid-template-columns:1fr 1fr}
+.g3{grid-template-columns:repeat(3,1fr)}
+@media(max-width:1080px){.g2,.g3{grid-template-columns:1fr}}
+
+/* 来源标记：这是原型评审用的，进产品时会变成 tooltip */
+.src-tag{font-size:10px;padding:1px 6px;border-radius:4px;font-weight:600;letter-spacing:.02em}
+.src-AM{background:rgba(77,107,254,.14);color:var(--brand)}
+.src-DB{background:rgba(18,161,80,.14);color:var(--st-ok)}
+.src-AT{background:rgba(217,119,6,.15);color:var(--st-warn)}
+
+/* 指标 */
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+@media(max-width:1080px){.kpis{grid-template-columns:repeat(2,1fr)}}
+.kpi{padding:12px 14px;border:1px solid var(--border-l1);border-radius:var(--radius-md);background:var(--bg-layer-1)}
+.kpi .k{font-size:11px;color:var(--label-tertiary);display:flex;align-items:center;gap:6px}
+.kpi .v{font-size:22px;font-weight:650;margin-top:4px;font-variant-numeric:tabular-nums}
+.kpi .s{font-size:11px;color:var(--label-secondary);margin-top:2px}
+.v.ok{color:var(--st-ok)} .v.warn{color:var(--st-warn)} .v.err{color:var(--st-err)}
+
+/* 成员行 */
+.mrow{display:grid;grid-template-columns:26px 1fr auto;gap:10px;align-items:center;padding:9px 14px;border-bottom:1px solid var(--border-l1)}
+.mrow:last-child{border-bottom:0}
+.av{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;color:#fff}
+.dot{width:7px;height:7px;border-radius:50%;display:inline-block}
+.dot.working{background:var(--st-biz);box-shadow:0 0 0 3px rgba(77,107,254,.18);animation:pulse 1.6s infinite}
+.dot.idle{background:var(--st-idle)}
+.dot.blocked{background:var(--st-warn)}
+.dot.fail{background:var(--st-err)}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.45}}
+.mname{display:flex;align-items:center;gap:7px;font-weight:600}
+.mmeta{font-size:11px;color:var(--label-tertiary);margin-top:1px}
+.tag{font-size:11px;padding:1px 7px;border-radius:20px;background:var(--bg-layer-2);color:var(--label-secondary);white-space:nowrap}
+.tag.ok{background:rgba(18,161,80,.14);color:var(--st-ok)}
+.tag.warn{background:rgba(217,119,6,.15);color:var(--st-warn)}
+.tag.err{background:rgba(220,38,38,.14);color:var(--st-err)}
+.tag.biz{background:rgba(77,107,254,.14);color:var(--brand)}
+
+/* 任务行 */
+.trow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;padding:10px 14px;border-bottom:1px solid var(--border-l1);cursor:pointer}
+.trow:hover{background:var(--bg-layer-2)}
+.trow:last-child{border-bottom:0}
+.tsub{display:flex;align-items:center;gap:8px;font-weight:600}
+.tsub .id{font-family:var(--mono);font-size:11px;color:var(--label-tertiary);font-weight:400}
+.twhy{font-size:11px;color:var(--label-tertiary);margin-top:3px}
+.tact{display:flex;gap:6px;align-items:center}
+
+/* 调度健康条 */
+.health{display:flex;gap:10px;flex-wrap:wrap;padding:10px 14px;border-bottom:1px solid var(--border-l1);background:var(--bg-layer-2);font-size:12px}
+.hitem{display:flex;align-items:center;gap:6px;padding:2px 9px;border-radius:20px;background:var(--bg-base);border:1px solid var(--border-l1)}
+.hitem b{font-variant-numeric:tabular-nums}
+
+/* DAG */
+.dag{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;align-items:start}
+.dcol{display:flex;flex-direction:column;gap:10px}
+.dcol h4{margin:0;font-size:10px;color:var(--label-tertiary);text-transform:uppercase;letter-spacing:.08em;font-weight:600}
+.node{border:1px solid var(--border-l1);border-radius:10px;padding:9px 11px;background:var(--bg-layer-1);position:relative;cursor:pointer}
+.node:hover{border-color:var(--border-l2)}
+.node.done{border-color:rgba(18,161,80,.45);background:rgba(18,161,80,.07)}
+.node.running{border-color:rgba(77,107,254,.5);background:rgba(77,107,254,.07)}
+.node.blocked{border-color:rgba(217,119,6,.5);background:rgba(217,119,6,.07)}
+.node .nt{font-weight:600;font-size:12px;line-height:1.35}
+.node .nm{font-size:11px;color:var(--label-tertiary);margin-top:3px}
+.node .ln{position:absolute;right:-12px;top:50%;width:12px;height:1px;background:var(--border-l2)}
+
+/* 时间线（DS-BOT 每一步） */
+.tl{padding:4px 0}
+.tl-row{display:grid;grid-template-columns:78px 16px minmax(0,1fr);gap:10px;padding:6px 0}
+.tl-t{font-family:var(--mono);font-size:11px;color:var(--label-tertiary);text-align:right;padding-top:1px}
+.tl-spine{position:relative;display:flex;justify-content:center}
+.tl-spine::before{content:"";position:absolute;top:0;bottom:-12px;width:1px;background:var(--border-l1)}
+.tl-row:last-child .tl-spine::before{display:none}
+.tl-dot{width:7px;height:7px;border-radius:50%;background:var(--border-l2);margin-top:5px;position:relative;z-index:1}
+.tl-row.ok .tl-dot{background:var(--st-ok)} .tl-row.run .tl-dot{background:var(--st-biz);animation:pulse 1.6s infinite}
+.tl-row.err .tl-dot{background:var(--st-err)} .tl-row.warn .tl-dot{background:var(--st-warn)}
+.tl-what{font-size:12px}
+.tl-what b{font-weight:600}
+.tl-tools{margin-top:4px;display:flex;flex-wrap:wrap;gap:5px}
+.tool{font-family:var(--mono);font-size:10px;padding:1px 6px;border-radius:4px;background:var(--bg-layer-2);color:var(--label-secondary);border:1px solid var(--border-l1)}
+.tl-data{margin-top:5px;font-family:var(--mono);font-size:10px;color:var(--label-tertiary)}
+.tl-data span{margin-right:10px}
+
+/* 能力目录 */
+.capgroup{margin-bottom:12px}
+.capgroup h4{margin:0 0 6px;font-size:11px;color:var(--label-tertiary);letter-spacing:.04em;font-weight:600}
+.cap{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:start;padding:8px 10px;border:1px solid var(--border-l1);border-radius:8px;margin-bottom:6px;background:var(--bg-base)}
+.cap.on{border-color:rgba(77,107,254,.45)}
+.sw{width:34px;height:19px;border-radius:20px;background:var(--border-l2);position:relative;cursor:pointer;flex:none;transition:background .15s;margin-top:2px}
+.sw::after{content:"";position:absolute;width:15px;height:15px;border-radius:50%;background:#fff;top:2px;left:2px;transition:left .15s}
+.sw.on{background:var(--brand)} .sw.on::after{left:17px}
+.cap .t{font-weight:600;font-size:12px}
+.cap .d{font-size:11px;color:var(--label-tertiary);margin-top:2px}
+.cap .tools{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}
+.risk{font-size:10px;padding:1px 6px;border-radius:4px;font-weight:600;white-space:nowrap}
+.risk.write{background:rgba(217,119,6,.15);color:var(--st-warn)}
+.risk.exec{background:rgba(220,38,38,.13);color:var(--st-err)}
+.risk.admin{background:rgba(150,60,220,.15);color:#a855f7}
+.risk.none{background:var(--bg-layer-2);color:var(--label-tertiary)}
+
+/* AI 草案 */
+.ai{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.ai-box{border:1px dashed var(--border-l2);border-radius:10px;padding:12px;background:var(--bg-layer-2)}
+.ai-box label{font-size:11px;color:var(--label-tertiary);display:block;margin-bottom:5px}
+.ai-box textarea{width:100%;min-height:56px;resize:vertical;border:1px solid var(--border-l1);border-radius:8px;padding:8px 10px;
+  background:var(--bg-base);color:inherit;font:inherit}
+.draft{border:1px solid var(--border-l1);border-radius:10px;overflow:hidden}
+.draft-row{display:grid;grid-template-columns:96px minmax(0,1fr);gap:10px;padding:8px 12px;border-bottom:1px solid var(--border-l1);font-size:12px}
+.draft-row:last-child{border-bottom:0}
+.draft-row .k{color:var(--label-tertiary)}
+.draft-row .v{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+.draft-foot{padding:10px 12px;border-top:1px solid var(--border-l1);background:var(--bg-layer-2);display:flex;gap:8px;align-items:center;font-size:12px;color:var(--label-secondary)}
+
+/* 群聊 */
+.chat{display:flex;flex-direction:column;height:100%}
+.msgs{flex:1;overflow:auto;padding:12px 14px;display:flex;flex-direction:column;gap:11px}
+.msg{display:grid;grid-template-columns:26px minmax(0,1fr);gap:9px}
+.msg .body{min-width:0}
+.msg .who{display:flex;align-items:center;gap:7px;font-size:11px;color:var(--label-tertiary);margin-bottom:2px}
+.msg .txt{font-size:12.5px;line-height:1.5;white-space:pre-wrap}
+.bubble{background:var(--bg-layer-2);border-radius:10px;padding:8px 11px;display:inline-block;max-width:100%}
+.msg.me .bubble{background:rgba(77,107,254,.12)}
+.msg.pending .bubble{border:1px dashed var(--border-l2);background:transparent}
+.steps{margin-top:6px;font-family:var(--mono);font-size:10px;color:var(--label-tertiary);line-height:1.7}
+.composer{border-top:1px solid var(--border-l1);padding:10px 12px;display:flex;gap:8px;align-items:center;background:var(--bg-layer-1)}
+.composer input{flex:1;border:1px solid var(--border-l1);border-radius:8px;padding:8px 11px;background:var(--bg-base);color:inherit;font:inherit}
+
+/* 抽屉 */
+.scrim{position:fixed;inset:0;background:rgba(0,0,0,.35);opacity:0;pointer-events:none;transition:opacity .18s;z-index:40}
+.scrim.on{opacity:1;pointer-events:auto}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(640px,94vw);background:var(--bg-overlay);border-left:1px solid var(--border-l1);
+  box-shadow:var(--shadow-2);transform:translateX(102%);transition:transform .2s;z-index:41;display:flex;flex-direction:column}
+.drawer.on{transform:none}
+.drawer-h{display:flex;align-items:center;gap:10px;padding:13px 16px;border-bottom:1px solid var(--border-l1)}
+.drawer-h h3{margin:0;font-size:14px}
+.drawer-b{flex:1;overflow:auto;padding:16px}
+.drawer-f{padding:12px 16px;border-top:1px solid var(--border-l1);display:flex;gap:8px;justify-content:flex-end;background:var(--bg-layer-2)}
+
+/* 空态/降级 */
+.notice{display:flex;gap:10px;align-items:flex-start;padding:11px 13px;border-radius:10px;border:1px solid;font-size:12px;margin-bottom:14px}
+.notice.warn{border-color:rgba(217,119,6,.45);background:rgba(217,119,6,.08)}
+.notice.info{border-color:rgba(77,107,254,.4);background:rgba(77,107,254,.07)}
+.notice b{font-weight:600}
+
+/* 原型工具条（不进产品） */
+.hud{position:fixed;left:216px;bottom:12px;display:flex;gap:6px;align-items:center;
+  background:var(--bg-overlay);border:1px solid var(--border-l2);border-radius:24px;padding:5px 8px;box-shadow:var(--shadow-2);z-index:60;font-size:11px;opacity:.92}
+.hud:hover{opacity:1}
+.hud select,.hud button{border:1px solid var(--border-l1);background:var(--bg-base);color:inherit;border-radius:16px;padding:3px 10px;font:inherit;cursor:pointer}
+.hud .sep{width:1px;height:18px;background:var(--border-l1)}
+.hide{display:none!important}
+</style>
+</head>
+<body>
+<div class="win">
+  <aside class="side" id="side"></aside>
+  <main class="main">
+    <div class="top" id="top"></div>
+    <div class="scroll"><div class="wrap" id="view"></div></div>
+  </main>
+</div>
+
+<div class="scrim" id="scrim"></div>
+<aside class="drawer" id="drawer">
+  <div class="drawer-h"><h3 id="dTitle">—</h3><span class="grow" style="flex:1"></span>
+    <button class="btn ghost sm" id="dClose">关闭</button></div>
+  <div class="drawer-b" id="dBody"></div>
+  <div class="drawer-f" id="dFoot"></div>
+</aside>
+
+<div class="hud">
+  <select id="hudView"></select>
+  <span class="sep"></span>
+  <button id="hudTheme">深/浅</button>
+  <button id="hudLang">中/EN</button>
+  <span class="sep"></span>
+  <span style="color:var(--label-tertiary)">原型 · 假数据</span>
+</div>
+
+<script>
+/* ===========================================================================
+   0. DATA —— 全部写死。标了 $src 的字段是为了让你看见"这个数字来自哪份资产"。
+   =========================================================================== */
+const DATA = {
+  team: { id: 't_a41f7c22', name: '重构登录模块', phase: 'running', halted: false, readOnly: false, leadSession: 'session-我们的会话' },
+
+  // 来源 C：任务的视觉状态（规格 §6.2 的派生状态）
+  tasks: [
+    { id: 'k_1', subject: '梳理现有 auth 调用点', assignee: 'a_alice', state: 'completed', depth: 0, deps: [], startedAt: '10:02', endedAt: '10:11', steps: 7, works: 'done' },
+    { id: 'k_2', subject: '拆出 token 校验模块', assignee: 'a_bob', state: 'running', depth: 1, deps: ['k_1'], startedAt: '10:12', steps: 5, works: 'running' },
+    { id: 'k_3', subject: '补 auth 的集成测试', assignee: 'a_carol', state: 'running', depth: 1, deps: ['k_1'], startedAt: '10:13', steps: 3, works: 'running' },
+    { id: 'k_4', subject: '更新文档里的示例代码', assignee: 'a_alice', state: 'open', depth: 1, deps: ['k_1'], works: 'none' },
+    { id: 'k_5', subject: '迁移到新模块并删旧代码', assignee: null, state: 'blocked', depth: 2, deps: ['k_2', 'k_3'], works: 'none' },
+    { id: 'k_6', subject: '跑通全量回归', assignee: 'a_db', state: 'blocked', depth: 3, deps: ['k_5'], works: 'none' },
+    { id: 'k_7', subject: '给 CI 加一条冒烟', assignee: 'a_bob', state: 'failed', depth: 1, deps: ['k_1'], failure: '缺少 CI_TOKEN 凭据', works: 'stopped' },
+  ],
+
+  // 来源 C：成员（activity 是活体，status 是持久）
+  agents: [
+    { id: 'a_lead', name: 'Lead', role: '队长', isLead: true, activity: 'idle', badge: '待派工', caps: 12, session: 'session-lead-8f21', current: null },
+    { id: 'a_alice', name: 'Alice', role: '前端', activity: 'idle', badge: '已交付', caps: 6, session: 'session-alice-31c0', current: null },
+    { id: 'a_bob', name: 'Bob', role: '后端', activity: 'working', badge: '工作中', caps: 8, session: 'session-bob-77aa', current: 'k_2' },
+    { id: 'a_carol', name: 'Carol', role: '测试', activity: 'working', badge: '工作中', caps: 5, session: 'session-carol-9021', current: 'k_3' },
+    { id: 'a_db', name: 'Dora', role: '数据库', activity: 'idle', badge: '等待', caps: 4, session: 'session-dora-4e10', current: null },
+  ],
+
+  // 来源 B：调度健康（DS-BOT 的账：在途 / 停驻 / 卡住）
+  health: {
+    inFlight: 2, parked: 1, stuck: 1, retries: 3,
+    budget: { tokens: 184_300, limit: 400_000 },
+    lastKick: '10:13:02',
+  },
+
+  // 来源 B：一条任务的全部步骤（时间线）
+  timeline: {
+    k_2: [
+      { t: '10:12:01', kind: 'ok', what: '<b>Lead</b> 派给 <b>Bob</b>', tools: ['team_delegate'], data: { work: 'w_8f2a', task: 'k_2', attempt: '1' } },
+      { t: '10:12:01', kind: 'ok', what: '落盘 <code>claimed</code> → 令牌 <code>att_91c</code>', tools: [], data: { dispatchedBy: 'a_lead' } },
+      { t: '10:12:03', kind: 'ok', what: '投递 <code>followup</code>（new turn）', tools: [], data: { idem: 'att_91c', delivered: 'yes' } },
+      { t: '10:12:04', kind: 'ok', what: '<b>Bob</b> 开始跑，第 1 步', tools: [] },
+      { t: '10:12:19', kind: 'ok', what: '调工具 <code>read</code>', tools: ['read'], data: { file: 'src/auth/session.ts' } },
+      { t: '10:12:41', kind: 'ok', what: '调工具 <code>grep</code>', tools: ['grep'], data: { pattern: 'verifyToken' } },
+      { t: '10:13:02', kind: 'warn', what: '空闲边到了但 <b>attempt 停驻</b>（本进程见过 idle）→ 不派新活，等它自己结算', tools: [], data: { parked: 'att_91c' } },
+      { t: '10:13:20', kind: 'ok', what: '调工具 <code>write</code>', tools: ['write'], data: { file: 'src/auth/token.ts' } },
+      { t: '10:13:44', kind: 'run', what: '正在跑第 3 步（等模型）', tools: [] },
+    ],
+    k_7: [
+      { t: '10:15:00', kind: 'ok', what: '派给 <b>Bob</b>', tools: ['team_delegate'] },
+      { t: '10:15:12', kind: 'err', what: '工具 <code>pwsh</code> 失败：缺少 <code>CI_TOKEN</code>', tools: ['pwsh'], data: { exit: '1' } },
+      { t: '10:15:14', kind: 'ok', what: '自动重试第 2 次', tools: [], data: { attempt: '2', backoff: '800ms' } },
+      { t: '10:15:30', kind: 'err', what: '再次失败（同一原因）', tools: ['pwsh'] },
+      { t: '10:15:31', kind: 'err', what: '判定为 <code>blocked-user</code>：只有用户能修（补凭据），任务置 <code>failed</code>', tools: [] },
+    ],
+  },
+
+  // 来源 A：能力目录（分组 / 风险 / 工具明细）
+  capabilities: [
+    { group: '文件与命令', items: [
+      { id: 'files', label: '文件读写与搜索', desc: '读取、创建、编辑文件，按文件名和内容搜索。', risk: 'write', tools: ['read','write','edit','glob','grep'], on: true },
+      { id: 'shell', label: 'PowerShell 命令', desc: '在本机运行命令与脚本，可后台运行。', risk: 'exec', tools: ['pwsh'], on: true },
+      { id: 'jobs', label: '后台任务', desc: '查看、等待、终止后台运行的任务。', risk: 'none', tools: ['job_list','job_output','job_kill'], on: true },
+    ]},
+    { group: '网络与信息', items: [
+      { id: 'web', label: '联网搜索与网页读取', desc: '搜索互联网并读取网页内容。', risk: 'none', tools: ['web_search','web_fetch'], on: true },
+      { id: 'skills', label: '技能', desc: '可按需加载已安装的技能（SKILL.md）。', risk: 'none', tools: ['skill'], on: true },
+    ]},
+    { group: '协作与自动化', items: [
+      { id: 'delegation', label: '子 Agent 与工作流', desc: '派生子 Agent 并行处理，运行编排脚本；team_* 会与它互相遮蔽。', risk: 'exec', tools: ['subagent','subagent_fork','workflow'], on: false },
+      { id: 'schedule', label: '定时任务', desc: '创建、查看、修改定时提醒与计划任务。', risk: 'none', tools: ['schedule_create','schedule_list'], on: false },
+      { id: 'goal', label: '长期目标', desc: '创建持续推进的目标，多轮自动继续。', risk: 'none', tools: ['create_goal','update_goal'], on: false },
+    ]},
+    { group: '会话与交互', items: [
+      { id: 'todo', label: '任务清单', desc: '拆分多步骤工作并展示进度。', risk: 'none', tools: ['todo_write'], on: true },
+      { id: 'ask-user', label: '向用户提问', desc: '遇到需要用户决定的事项时弹出选择题（成员会话里建议关闭）。', risk: 'none', tools: ['ask_user_question'], on: false },
+      { id: 'present', label: '交付文件', desc: '把文档、图片等作为成果展示给用户。', risk: 'none', tools: ['present'], on: true },
+    ]},
+    { group: '扩展', items: [
+      { id: 'plugin-manager', label: '插件管理', desc: '安装、启用、移除插件，会改动整个 profile。', risk: 'admin', tools: ['plugin_manager'], on: false },
+    ]},
+  ],
+
+  // 来源 A：AI 起草 → 草案（用户一句话）
+  draft: {
+    prompt: '再来一个专门审代码的，只让它读和搜，别让它改文件',
+    rows: [
+      { k: '名字', v: ['Reviewer'] },
+      { k: '角色', v: ['代码审查'] },
+      { k: '人设', v: ['你负责审查，只给意见，不改代码。'], multi: true },
+      { k: '能力', v: ['文件读写与搜索'], note: '只勾读与搜，写入类工具已自动关闭' },
+      { k: '模型', v: ['deepseek-chat', '思考强度 medium'] },
+      { k: '派给它的活', v: ['（暂不创建任务）'] },
+    ],
+    unchanged: '另外 3 个字段不变（工具屏蔽、技能、排序）；AI 没有提出改动。',
+  },
+
+  chat: [
+    { who: 'me', name: '你', text: '把登录模块重构一下吧，先梳理调用点再拆 token 校验。' },
+    { who: 'Lead', text: '好，我拆成 5 条：\n① Alice 梳理调用点\n② Bob 拆 token 校验\n③ Carol 补集成测试\n④ Dora 跑回归（等 ②③）\n我把活都派出去之后就结束这一轮。', steps: ['team_list', 'team_delegate ×3'] },
+    { who: 'Alice', text: '调用点梳理完了：一共 14 处，其中 3 处在测试里。清单已写进 docs/auth-callers.md。' },
+    { who: 'Bob', pending: true, text: '', steps: ['read src/auth/session.ts', 'grep verifyToken', 'write src/auth/token.ts', '正在等模型…'] },
+    { who: 'system', text: 'Bob 的空闲边被停驻（attempt att_91c 还在本进程里跑过）→ 不补派新活。' },
+  ],
+};
+
+/* ===========================================================================
+   1. 小工具
+   =========================================================================== */
+const $ = (s) => document.querySelector(s);
+const el = (tag, cls, html) => { const n = document.createElement(tag); if (cls) n.className = cls; if (html != null) n.innerHTML = html; return n; };
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const hueOf = (id) => { let h = 0; for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) % 360; return h; };
+const avatar = (name, id) => {
+  const n = el('span', 'av', esc((name || '?')[0]));
+  n.style.background = `hsl(${hueOf(id)} 62% 46%)`;
+  return n;
+};
+
+const STATE = { view: 'dashboard', drawer: null, lang: 'zh' };
+
+/* ===========================================================================
+   2. 视图
+   =========================================================================== */
+const VIEWS = {
+  dashboard: { label: '运行看板', icon: '◱' },
+  tasks: { label: '任务与依赖', icon: '⛓' },
+  caps: { label: '能力与成员', icon: '⌘' },
+  chat: { label: '团队群聊', icon: '💬' },
+};
+
+function renderSide() {
+  const side = $('#side'); side.innerHTML = '';
+  side.appendChild(el('h1', null, 'Agent 团队'));
+  for (const [key, v] of Object.entries(VIEWS)) {
+    const b = el('button', null, `<span>${v.icon}</span><span>${v.label}</span>`);
+    b.setAttribute('aria-current', String(STATE.view === key));
+    b.onclick = () => { STATE.view = key; closeDrawer(); paint(); };
+    side.appendChild(b);
+  }
+  const b = el('button', null, `<span>⚠</span><span>需要你</span><span class="badge">2</span>`);
+  b.onclick = () => { openDrawer('需要你处理', needsYouBody(), []); };
+  side.appendChild(b);
+  side.appendChild(el('div', 'spacer'));
+  side.appendChild(el('div', null, `<div style="padding:8px;font-size:11px;color:var(--label-tertiary);line-height:1.6">
+    驱动这个团队的会话<br><code style="font-size:10px">${esc(DATA.team.leadSession)}</code><br>
+    <span style="color:var(--st-ok)">● 当前绑定</span></div>`));
+}
+
+function renderTop() {
+  const top = $('#top'); top.innerHTML = '';
+  const pick = el('button', 'team-pick', `<span>👥</span><b>${esc(DATA.team.name)}</b><span style="color:var(--label-tertiary)">▾</span>`);
+  pick.onclick = () => openDrawer('团队管理', teamsBody(), []);
+  top.appendChild(pick);
+  top.appendChild(el('span', 'phase', '运行中'));
+  top.appendChild(el('span', 'grow'));
+  top.appendChild(el('span', null, `<span class="src-tag src-DB">DS-BOT</span> 上次调度 ${DATA.health.lastKick}`));
+  const more = el('button', 'btn sm', '团队管理');
+  more.onclick = () => openDrawer('团队管理', teamsBody(), []);
+  top.appendChild(more);
+}
+
+function paint() {
+  renderSide(); renderTop();
+  const v = $('#view'); v.innerHTML = '';
+  ({ dashboard: viewDashboard, tasks: viewTasks, caps: viewCaps, chat: viewChat })[STATE.view](v);
+}
+
+/* ---- 运行看板：来源 B 的调度健康 + 来源 C 的成员状态 ---- */
+function viewDashboard(root) {
+  // KPI
+  const kpis = el('div', 'kpis');
+  const k = (label, value, sub, cls, src) => {
+    const d = el('div', 'kpi', `<div class="k"><span>${label}</span><span class="src-tag src-${src}">${src === 'DB' ? 'DS-BOT' : 'AGENT 团队'}</span></div>
+      <div class="v ${cls}">${value}</div><div class="s">${sub}</div>`);
+    return d;
+  };
+  const working = DATA.agents.filter((a) => a.activity === 'working').length;
+  kpis.append(
+    k('正在干活的成员', `${working} / ${DATA.agents.length}`, '活体状态来自 agents.get()', '', 'C'),
+    k('在途 work', DATA.health.inFlight, `停驻 ${DATA.health.parked} · 卡住 ${DATA.health.stuck}`, '', 'DB'),
+    k('本会话 token', DATA.health.budget.tokens.toLocaleString(), `上限 ${DATA.health.budget.limit.toLocaleString()}（46%）`, 'warn', 'DB'),
+    k('需要你处理', '2', '缺凭据 1 · 待指派 1', 'err', 'C'),
+  );
+  root.appendChild(kpis);
+
+  // 降级横幅（来源 C 的转义：说清为什么、怎么办）
+  const n1 = el('div', 'notice warn', `<span>⏸</span><div><b>Dora 被阻塞</b>，不是它坏了：它在等 ②③ 两条任务完成（依赖 <code>k_2</code>、<code>k_3</code>）。<br>
+    <span style="color:var(--label-tertiary)">这是依赖造成的等待，不是调度失败 —— 两类等待在这里必须分开显示。</span></div>`);
+  const n2 = el('div', 'notice info', `<span>🔑</span><div><b>Bob 有一条任务失败</b>：缺少 <code>CI_TOKEN</code> 凭据，自动重试 3 次后判定「只有用户能修」。<br>
+    <span style="color:var(--label-tertiary)">补上凭据后点「重做」，不会重复跑已经成功的那部分。</span>
+    <div style="margin-top:8px"><button class="btn sm primary" onclick="redo('k_7')">重做 k_7</button></div></div>`);
+  const wrap = el('div', 'grid'); wrap.style.marginTop = '14px';
+  wrap.append(n1, n2);
+  root.appendChild(wrap);
+
+  // 主体：成员 + 任务
+  const grid = el('div', 'grid g2'); grid.style.marginTop = '14px';
+
+  const members = el('div', 'card');
+  members.appendChild(el('div', 'card-h', `<h3>成员</h3><span class="src">来源 C · 活体优先</span><span class="grow" style="flex:1"></span><button class="btn sm ghost" onclick="go('caps')">能力 →</button>`));
+  const mbody = el('div', null, '');
+  for (const a of DATA.agents) {
+    const r = el('div', 'mrow');
+    r.append(avatar(a.name, a.id));
+    const mid = el('div', null, `<div class="mname"><span class="dot ${a.activity}"></span>${esc(a.name)}
+      ${a.isLead ? '<span class="tag biz">Lead</span>' : ''}<span class="tag">${esc(a.role)}</span></div>
+      <div class="mmeta">${a.current ? `在做 ${a.current}` : '手上没有在跑的任务'} · ${a.caps} 项能力 · <code style="font-size:10px">${esc(a.session)}</code></div>`);
+    r.append(mid);
+    const badgeCls = a.badge === '工作中' ? 'biz' : a.badge === '已交付' ? 'ok' : a.badge === '等待' ? 'warn' : '';
+    r.append(el('span', 'tag ' + badgeCls, esc(a.badge)));
+    r.onclick = () => openMember(a);
+    mbody.appendChild(r);
+  }
+  members.appendChild(mbody);
+  grid.appendChild(members);
+
+  const taskCard = el('div', 'card');
+  taskCard.appendChild(el('div', 'card-h', `<h3>任务</h3><span class="src">来源 C · 视觉状态</span><span style="flex:1"></span><button class="btn sm ghost" onclick="go('tasks')">依赖图 →</button>`));
+  for (const t of DATA.tasks.slice(0, 6)) taskCard.appendChild(taskRow(t));
+  grid.appendChild(taskCard);
+  root.appendChild(grid);
+}
+
+function taskRow(t) {
+  const r = el('div', 'trow');
+  const stateCls = { completed: 'ok', running: 'biz', open: '', blocked: 'warn', failed: 'err', cancelled: '' }[t.state] || '';
+  const stateLabel = { completed: '已完成', running: '执行中', open: '待领取', blocked: '被阻塞', failed: '失败' }[t.state] || t.state;
+  const left = el('div', null, `<div class="tsub"><span class="id">${t.id}</span>${esc(t.subject)}
+    ${t.assignee ? '' : '<span class="tag warn">无主</span>'}</div>
+    <div class="twhy">${whyOf(t)}</div>`);
+  const right = el('div', 'tact', `<span class="tag ${stateCls}">${stateLabel}</span>`);
+  for (const act of actionsOf(t)) {
+    const b = el('button', 'btn sm ghost', act.label);
+    b.onclick = (e) => { e.stopPropagation(); act.run(); };
+    right.appendChild(b);
+  }
+  r.append(left, right);
+  r.onclick = () => openTask(t);
+  return r;
+}
+
+function whyOf(t) {
+  if (t.state === 'blocked') return `等 ${t.deps.join('、')} 完成（依赖深度 ${t.depth}）`;
+  if (t.state === 'failed') return t.failure || '失败';
+  if (t.state === 'running') return `已跑 ${t.steps} 步 · work ${t.works}`;
+  if (t.state === 'completed') return `${t.startedAt} → ${t.endedAt} · ${t.steps} 步`;
+  if (t.state === 'open' && !t.assignee) return '还没有人领';
+  return `等 ${t.deps.join('、') || '无依赖'}`;
+}
+
+function actionsOf(t) {
+  switch (t.state) {
+    case 'open': return [{ label: '领了我做', run: () => {} }, { label: '改派', run: () => {} }];
+    case 'blocked': return [{ label: '改派', run: () => {} }, { label: '取消', run: () => {} }];
+    case 'running': return [{ label: '改派', run: () => {} }, { label: '取消', run: () => {} }];
+    case 'failed': return [{ label: '重做', run: () => redo(t.id) }];
+    default: return [];
+  }
+}
+window.redo = (id) => openDrawer('重做 ' + id, `<p style="font-size:12px;color:var(--label-secondary)">重做会作废旧令牌 <code>att_91c</code>，并把它需要的前置结果继续复用。这一步是安全的：已经成功的那部分不会被再跑一遍。</p>`, [
+  { label: '取消', cls: 'ghost', run: closeDrawer },
+  { label: '确认重做', cls: 'primary', run: closeDrawer },
+]);
+
+/* ---- 任务与依赖：来源 C 的 DAG ---- */
+function viewTasks(root) {
+  const head = el('div', null, `<h2 style="margin:0 0 4px;font-size:16px">任务与依赖</h2>
+    <div style="font-size:12px;color:var(--label-tertiary);margin-bottom:14px">列 = 依赖深度。没有依赖的列会自动折叠成网格（成员多时）。</div>`);
+  root.appendChild(head);
+  const cols = new Map();
+  for (const t of DATA.tasks) { if (!cols.has(t.depth)) cols.set(t.depth, []); cols.get(t.depth).push(t); }
+  const dag = el('div', 'dag');
+  const names = ['无依赖', '第 1 层', '第 2 层', '第 3 层'];
+  for (const [depth, list] of [...cols.entries()].sort((a, b) => a[0] - b[0])) {
+    const col = el('div', 'dcol');
+    col.appendChild(el('h4', null, names[depth] || `第 ${depth} 层`));
+    for (const t of list) {
+      const cls = { completed: 'done', running: 'running', blocked: 'blocked' }[t.state] || '';
+      const n = el('div', 'node ' + cls, `<div class="nt">${esc(t.subject)}</div>
+        <div class="nm">${t.id} · ${t.assignee ? esc((DATA.agents.find(a => a.id === t.assignee) || {}).name || '') : '无主'} · ${t.state}</div>`);
+      n.onclick = () => openTask(t);
+      col.appendChild(n);
+    }
+    dag.appendChild(col);
+  }
+  root.appendChild(dag);
+}
+
+/* ---- 能力与成员：来源 A 的能力目录 + AI 草案 ---- */
+function viewCaps(root) {
+  root.appendChild(el('div', null, `<h2 style="margin:0 0 4px;font-size:16px">能力与成员</h2>
+    <div style="font-size:12px;color:var(--label-tertiary);margin-bottom:14px">
+      能力目录来自 <b>AGENT 管理</b>：按组呈现、每项标风险等级、展开能看见具体工具。成员卡沿用本插件。</div>`));
+
+  const grid = el('div', 'grid g2');
+  // 左：能力目录
+  const capCard = el('div', 'card');
+  capCard.appendChild(el('div', 'card-h', `<h3>能力目录</h3><span class="src-tag src-AM">AGENT 管理</span>
+    <span class="src">12 项 · 5 组</span>`));
+  const capBody = el('div', 'card-b');
+  for (const g of DATA.capabilities) {
+    const box = el('div', 'capgroup');
+    box.appendChild(el('h4', null, esc(g.group)));
+    for (const c of g.items) {
+      const row = el('div', 'cap' + (c.on ? ' on' : ''));
+      const sw = el('div', 'sw' + (c.on ? ' on' : ''));
+      sw.onclick = () => { sw.classList.toggle('on'); row.classList.toggle('on'); };
+      const mid = el('div', null, `<div class="t">${esc(c.label)}</div><div class="d">${esc(c.desc)}</div>
+        <div class="tools">${c.tools.map((t) => `<span class="tool">${esc(t)}</span>`).join('')}</div>`);
+      row.append(sw, mid, el('span', 'risk ' + c.risk, c.risk === 'none' ? '无风险' : c.risk === 'write' ? '会写文件' : c.risk === 'exec' ? '会执行' : '管理员'));
+      box.appendChild(row);
+    }
+    capBody.appendChild(box);
+  }
+  capCard.appendChild(capBody);
+  grid.appendChild(capCard);
+
+  // 右：AI 一句话 → 草案
+  const aiCard = el('div', 'card');
+  aiCard.appendChild(el('div', 'card-h', `<h3>用一句话加个人</h3><span class="src-tag src-AM">AGENT 管理</span>
+    <span class="src">模型起草，你确认</span>`));
+  const b = el('div', 'card-b');
+  b.appendChild(el('div', 'ai-box', `<label>你想要什么样的成员？</label>
+    <textarea id="aiPrompt">${esc(DATA.draft.prompt)}</textarea>
+    <div style="margin-top:8px;display:flex;gap:8px;align-items:center">
+      <button class="btn primary sm" onclick="runDraft()">起草</button>
+      <span style="font-size:11px;color:var(--label-tertiary)">不会直接写入：先给草案，你点「应用」才算数。</span></div>`));
+  const d = el('div', 'draft'); d.id = 'draftBox'; d.style.marginTop = '12px';
+  d.innerHTML = draftHtml();
+  b.appendChild(d);
+  aiCard.appendChild(b);
+  grid.appendChild(aiCard);
+  root.appendChild(grid);
+}
+
+function draftHtml() {
+  return `<div class="card-h" style="border-top:0"><h3 style="font-size:12px">草案 · Reviewer</h3><span class="src">只改你提到的</span></div>`
+    + DATA.draft.rows.map((r) => `<div class="draft-row"><div class="k">${esc(r.k)}</div><div class="v">
+        ${r.v.map((x) => `<span class="tag">${esc(x)}</span>`).join('')}
+        ${r.note ? `<div style="width:100%;font-size:11px;color:var(--label-tertiary)">${esc(r.note)}</div>` : ''}
+      </div></div>`).join('')
+    + `<div class="draft-foot">${esc(DATA.draft.unchanged)}</div>`
+    + `<div class="draft-foot" style="border-top:0;justify-content:flex-end">
+        <button class="btn sm ghost">放弃</button>
+        <button class="btn sm primary" onclick="applyDraft()">应用到团队</button></div>`;
+}
+window.runDraft = () => { /* 原型：草案已经在那儿了 */ };
+window.applyDraft = () => openDrawer('已加入 Reviewer', '<p style="font-size:12px">Reviewer 已写进名册；它还没有会话，第一次派活时才会物化。</p>', [{ label: '好', cls: 'primary', run: closeDrawer }]);
+
+/* ---- 群聊：来源 B 的"正在跑的那一轮" ---- */
+function viewChat(root) {
+  const card = el('div', 'card'); card.style.height = 'calc(100vh - 150px)'; card.style.display = 'flex'; card.style.flexDirection = 'column';
+  card.appendChild(el('div', 'card-h', `<h3>${esc(DATA.team.name)}</h3><span class="src-tag src-DB">DS-BOT</span>
+    <span class="src">一轮 / 一个 slot / [PASS] 沉默 / @ 唤醒 / 零回声</span>`));
+  const chat = el('div', 'chat');
+  const msgs = el('div', 'msgs');
+  for (const m of DATA.chat) {
+    if (m.who === 'system') {
+      msgs.appendChild(el('div', null, `<div style="font-size:11px;color:var(--label-tertiary);padding-left:34px">— ${m.text} —</div>`));
+      continue;
+    }
+    const row = el('div', 'msg ' + (m.who === 'me' ? 'me' : '') + (m.pending ? ' pending' : ''));
+    row.append(m.who === 'me' ? avatar('你', 'me') : avatar(m.who, m.who));
+    const body = el('div', 'body');
+    body.appendChild(el('div', 'who', m.who === 'me' ? '你' : `${esc(m.who)} <button class="btn sm ghost" style="padding:0 5px;font-size:10px">↩ 引用</button>`));
+    body.appendChild(el('div', 'txt', m.pending ? `<div class="bubble"><span style="color:var(--label-tertiary)">正在跑…</span></div>` : `<div class="bubble">${esc(m.text)}</div>`));
+    if (m.steps) body.appendChild(el('div', 'steps', m.steps.map((s) => `▸ ${esc(s)}`).join('<br>')));
+    row.appendChild(body);
+    msgs.appendChild(row);
+  }
+  chat.appendChild(msgs);
+  const comp = el('div', 'composer', `<input placeholder="对团队说点什么，输入 @ 可以指定成员…"><button class="btn sm">附件</button><button class="btn primary sm">发送</button>`);
+  chat.appendChild(comp);
+  card.appendChild(chat);
+  root.appendChild(card);
+}
+
+/* ===========================================================================
+   3. 抽屉
+   =========================================================================== */
+function openDrawer(title, bodyHtml, actions) {
+  $('#dTitle').textContent = title;
+  const b = $('#dBody'); b.innerHTML = ''; b.appendChild(typeof bodyHtml === 'string' ? el('div', null, bodyHtml) : bodyHtml);
+  const f = $('#dFoot'); f.innerHTML = '';
+  for (const a of actions) {
+    const btn = el('button', 'btn ' + (a.cls || ''), esc(a.label));
+    btn.onclick = a.run;
+    f.appendChild(btn);
+  }
+  $('#scrim').classList.add('on'); $('#drawer').classList.add('on');
+}
+function closeDrawer() { $('#scrim').classList.remove('on'); $('#drawer').classList.remove('on'); }
+$('#scrim').onclick = closeDrawer;
+$('#dClose').onclick = closeDrawer;
+
+function openMember(a) {
+  const body = el('div', null, `
+    <div style="display:flex;gap:10px;align-items:center;margin-bottom:14px"></div>
+    <div class="grid g2" style="margin-top:4px">
+      <div class="card"><div class="card-b">
+        <div style="font-size:11px;color:var(--label-tertiary)">活体</div>
+        <div style="font-size:14px;font-weight:600;margin-top:2px">${a.activity === 'working' ? '工作中' : '空闲'}</div>
+        <div style="font-size:11px;color:var(--label-tertiary);margin-top:8px">会话</div>
+        <div style="font-family:var(--mono);font-size:11px">${esc(a.session)}</div>
+      </div></div>
+      <div class="card"><div class="card-b">
+        <div style="font-size:11px;color:var(--label-tertiary)">手上</div>
+        <div style="font-size:14px;font-weight:600;margin-top:2px">${a.current || '没有'}</div>
+        <div style="font-size:11px;color:var(--label-tertiary);margin-top:8px">能力</div>
+        <div>${a.caps} 项 · <a href="#" onclick="go('caps');return false" style="color:var(--brand)">去改</a></div>
+      </div></div>
+    </div>
+    <div class="card" style="margin-top:14px"><div class="card-h"><h3>派活历史</h3><span class="src-tag src-AT">AGENT 团队</span></div>
+      <div class="card-b" style="font-size:12px;color:var(--label-secondary)">
+        这个成员最近收到的活会列在这里（任务 id、派出人、结算时间）。关系图里的边就是它的聚合。
+      </div></div>`);
+  const head = body.firstElementChild;
+  head.append(avatar(a.name, a.id));
+  const hwrap = el('div', null, `<div style="font-weight:600">${esc(a.name)} <span class="tag">${esc(a.role)}</span></div>
+    <div style="font-size:11px;color:var(--label-tertiary)">${a.id}</div>`);
+  head.append(hwrap);
+  openDrawer(a.name, body, [
+    { label: '叫醒', cls: 'ghost', run: () => { closeDrawer(); } },
+    { label: '移交并移出', cls: 'ghost', run: () => openDrawer('移交并移出 ' + a.name,
+        `<p style="font-size:12px">先把它手上未完成的任务转给别人，再标记为离队 —— 直接删人会让任务悬空。</p>`,
+        [{ label: '取消', cls: 'ghost', run: openMember.bind(null, a) }, { label: '选择接手人', cls: 'primary', run: closeDrawer }]) },
+    { label: '编辑', cls: 'primary', run: closeDrawer },
+  ]);
+}
+
+function openTask(t) {
+  const body = el('div');
+  // 概要（来源 C）
+  const summary = el('div', 'card', `<div class="card-b" style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;font-size:12px">
+    <div><div style="color:var(--label-tertiary);font-size:11px">负责人</div><div style="font-weight:600">${t.assignee ? esc((DATA.agents.find(a => a.id === t.assignee) || {}).name || t.assignee) : '无主'}</div></div>
+    <div><div style="color:var(--label-tertiary);font-size:11px">状态</div><div style="font-weight:600">${t.state}</div></div>
+    <div><div style="color:var(--label-tertiary);font-size:11px">依赖</div><div style="font-weight:600">${t.deps.length ? esc(t.deps.join(', ')) : '无'}</div></div>
+    <div><div style="color:var(--label-tertiary);font-size:11px">work</div><div style="font-weight:600">${esc(t.works)}</div></div>
+  </div>`);
+  body.appendChild(summary);
+
+  const tl = DATA.timeline[t.id];
+  const card = el('div', 'card'); card.style.marginTop = '14px';
+  card.appendChild(el('div', 'card-h', `<h3>执行流程</h3><span class="src-tag src-DB">DS-BOT · 每一步</span><span style="flex:1"></span><span class="src">调度事件 + 工具调用</span>`));
+  const tb = el('div', 'card-b');
+  if (!tl) {
+    tb.appendChild(el('div', null, `<div style="font-size:12px;color:var(--label-tertiary)">这条任务还没跑起来，所以还没有步骤。
+      ${t.state === 'blocked' ? '它卡在依赖上：' + esc(t.deps.join('、')) + ' 完成后会自动被派。' : ''}</div>`));
+  } else {
+    const tlc = el('div', 'tl');
+    for (const step of tl) {
+      const r = el('div', 'tl-row ' + step.kind);
+      r.append(el('div', 'tl-t', step.t));
+      r.append(el('div', 'tl-spine', '<span class="tl-dot"></span>'));
+      const what = el('div', 'tl-what', step.what);
+      if (step.tools && step.tools.length) what.appendChild(el('div', 'tl-tools', step.tools.map((x) => `<span class="tool">${esc(x)}</span>`).join('')));
+      if (step.data) what.appendChild(el('div', 'tl-data', Object.entries(step.data).map(([k, v]) => `<span>${esc(k)}=${esc(v)}</span>`).join('')));
+      r.append(what);
+      tlc.appendChild(r);
+    }
+    tb.appendChild(tlc);
+  }
+  card.appendChild(tb);
+  body.appendChild(card);
+
+  openDrawer(`${t.id} · ${t.subject}`, body, actionsOf(t).map((a) => ({ label: a.label, cls: 'ghost', run: a.run })));
+}
+
+function needsYouBody() {
+  return `<div class="notice warn"><span>🔑</span><div><b>Bob</b> 的任务 <code>k_7</code> 缺凭据，重试 3 次后停下。</div></div>
+    <div class="notice info"><span>👤</span><div><b>k_5</b> 迁移任务还没有负责人，它依赖的两条完成后会自动可领。</div></div>
+    <div style="font-size:12px;color:var(--label-tertiary);margin-top:8px">
+      这里只放「只有你能解决」的事。依赖等待、调度重试不进来 —— 那是团队的内部节奏。</div>`;
+}
+
+function teamsBody() {
+  const rows = [DATA.team, { id: 't_9b21de04', name: '数据迁移', phase: 'halted', members: 3, tasks: 4 }];
+  return `<div style="display:flex;flex-direction:column;gap:8px">
+    ${rows.map((t) => `<div class="card"><div class="card-b" style="display:flex;align-items:center;gap:10px">
+      <div style="flex:1"><div style="font-weight:600">${esc(t.name)} ${t.id === DATA.team.id ? '<span class="tag biz">当前</span>' : ''}</div>
+      <div style="font-size:11px;color:var(--label-tertiary)">${t.id} · ${t.phase === 'halted' ? '已暂停' : '运行中'}</div></div>
+      ${t.id === DATA.team.id ? '<button class="btn sm ghost">改名</button>' : '<button class="btn sm">切换</button>'}
+    </div></div>`).join('')}
+    <button class="btn sm primary" style="align-self:flex-start">＋ 新建团队</button>
+    <div style="font-size:11px;color:var(--label-tertiary);margin-top:4px">新建的团队自带一个 Lead；它还没有会话，第一次用的时候由你当前所在的会话认领。</div>
+  </div>`;
+}
+
+window.go = (v) => { STATE.view = v; closeDrawer(); paint(); };
+window.openTaskById = (id) => openTask(DATA.tasks.find((t) => t.id === id));
+
+/* ===========================================================================
+   4. HUD + 启动
+   =========================================================================== */
+const hudView = $('#hudView');
+for (const [k, v] of Object.entries(VIEWS)) {
+  const o = el('option', null, v.label); o.value = k; hudView.appendChild(o);
+}
+hudView.onchange = () => { STATE.view = hudView.value; closeDrawer(); paint(); };
+$('#hudTheme').onclick = () => {
+  const html = document.documentElement;
+  html.dataset.theme = html.dataset.theme === 'dark' ? 'light' : 'dark';
+};
+$('#hudLang').onclick = () => {
+  STATE.lang = STATE.lang === 'zh' ? 'en' : 'zh';
+  $('#hudLang').textContent = STATE.lang === 'zh' ? '中/EN' : 'EN/中';
+  // 原型里只切按钮文字，说明真实实现读 locale/*.json
+};
+
+paint();
+</script>
+</body>
+</html>

@@ -10,6 +10,25 @@ const REPLY_TOOL = 'send_buyer_reply'
 /** 插件自带的客服 agent：不依赖 Agent Manager 里的 preset。 */
 export const BUILTIN_AGENT = 'builtin'
 
+// 排查用的环形诊断缓冲：把「每一轮到底走了哪条岔路」记下来，
+// 通过 RPC `agentDiag` 读回，不用去翻宿主日志。
+const DIAG_LIMIT = 200
+const diag = []
+function noteDiag(entry) {
+  try {
+    diag.push({ at: new Date().toISOString(), ...entry })
+    if (diag.length > DIAG_LIMIT) diag.splice(0, diag.length - DIAG_LIMIT)
+  } catch {
+    // 诊断本身绝不能影响发货/回复
+  }
+}
+export function readAgentDiag(limit = 50) {
+  return diag.slice(-Math.max(1, Number(limit) || 50))
+}
+export function clearAgentDiag() {
+  diag.length = 0
+}
+
 function userMessage(text) {
   return {
     id: randomUUID(),
@@ -67,6 +86,20 @@ export function createDshAgent({ agents, getAgents, sessionTitle, config = {}, l
         // 默认模型读不到就交给 create 报错
       }
     }
+    // 旧会话 resume 会沿用创建时的模型；模型下线后每轮都报
+    // UNKNOWN_MODEL / "has no configured model"。校验一次，失效就改用当前默认模型。
+    const routeLabel = agentOptions ? `${agentOptions.provider}:${agentOptions.model}` : 'none'
+    if (agentOptions && typeof isKnownModel === 'function' && !isKnownModel(agentOptions)) {
+      logger(`model ${routeLabel} is no longer available; falling back to the current default`)
+      const sessionIdForDrop = `xianyu-${String(sessionKey || 'chat').replace(/[^0-9a-zA-Z_-]/g, '') || 'chat'}`
+      liveHandles.delete(sessionIdForDrop)
+      try {
+        const sel = getDefaultModel?.()
+        if (sel?.provider && sel?.model) agentOptions = { provider: sel.provider, model: sel.model }
+      } catch {
+        // 保持原样，让 create 把真实原因报出来
+      }
+    }
     // 分层系统提示：每段单独注册，便于定位到底哪段没生效。
     const blocks = Array.isArray(sections) && sections.length
       ? sections.map((section) => ({ ...section, text: String(section?.text || "") })).filter((section) => section.text.trim())
@@ -81,14 +114,36 @@ export function createDshAgent({ agents, getAgents, sessionTitle, config = {}, l
     const slot = replySlots.get(sessionId) ?? { text: '' }
     slot.text = ''
     replySlots.set(sessionId, slot)
+    // setup 里真实发生的注册结果，供诊断读取（不再靠 schemas() 猜）。
+    let registeredReplyTool = false
+    let registeredCount = -1
+    let scopeResolved = false
     const setup = (agentCtx) => {
       const state = preparedScopes.get(agentCtx)
       if (state) {
         systemDelivered = state.system
+        registeredReplyTool = Boolean(state.replyToolRegistered)
+        // 关键：同一个 ctx 之前装过工具，但**每次都要重新 restrict**。
+        // 以前在这里直接 return，导致复用/恢复的旧会话第二轮起就不再限制工具，
+        // 模型在有全套工具的会话里经常不调 send_buyer_reply，表现为「老客户问了不回」。
+        if (Array.isArray(state.allow) && state.allow.length) {
+          try {
+            agentCtx.tools.restrict({ allow: state.allow })
+          } catch (err) {
+            logger(`tools restrict (cached scope) failed: ${err?.message || err}`)
+          }
+        }
         return
       }
-      const next = { system: false }
+      const next = { system: false, allow: null }
       preparedScopes.set(agentCtx, next)
+      // 逐项记录 setup 的真实结果：哪一步成功、哪一步抛错、抛的什么。
+      noteDiag({
+        stage: 'setup-begin',
+        hasSystemPromptService: Boolean(agentCtx?.systemPrompt?.section),
+        hasToolsService: Boolean(agentCtx?.tools?.register),
+        blocks: blocks.length,
+      })
       // 每段单独注册成 section，顺序稳定、互不覆盖。
       if (blocks.length) {
         try {
@@ -103,10 +158,12 @@ export function createDshAgent({ agents, getAgents, sessionTitle, config = {}, l
           systemDelivered = true
         } catch (err) {
           // 拿不到 systemPrompt 服务就退回把提示塞进用户消息，别让技能凭空消失。
+          noteDiag({ stage: 'setup-system-failed', error: String(err?.message || err) })
           logger(`system prompt section failed, falling back to user message: ${err?.message || err}`)
         }
       }
-      agentCtx.tools.register({
+      try {
+        agentCtx.tools.register({
         name: REPLY_TOOL,
         description: '把最终要发给买家的回复原样交出来。必须调用且只调用一次。',
         parameters: {
@@ -128,10 +185,26 @@ export function createDshAgent({ agents, getAgents, sessionTitle, config = {}, l
           presentationMeta: () => ({ expandable: false }),
         },
         execute: async (args) => {
-          slot.text = String(args?.text || '').trim()
+          // 必须按 sessionId 现取当前槽位，不能捕获上面的 slot 变量。
+          // 每轮 askOnce 都会 replySlots.get(sessionId) 拿到（并清空）同一个对象，
+          // 但 setup 只在首次建立 ctx 时执行；闭包若绑死第一次的对象，
+          // 之后某轮若因重建/重试换了槽，工具写进的就不是上层正在等的那个槽——
+          // 表现为「工具确实被调用了，但 slotHadText 仍是 false」。
+          const target = replySlots.get(sessionId) || slot
+          target.text = String(args?.text || '').trim()
           return { ok: true }
         },
       })
+        // 记在 scope 上：注册确实发生在这个 ctx，后续轮次直接读这个事实，
+        // 不再靠 schemas() 猜（它不传 scope 时看不到 scoped 工具）。
+        next.replyToolRegistered = true
+        registeredReplyTool = true
+        noteDiag({ stage: 'setup-registered', ok: true })
+      } catch (err) {
+        // 注册失败必须让人看见：工具不在场上，模型永远交不出回复。
+        noteDiag({ stage: 'setup-register-failed', error: String(err?.message || err) })
+        logger(`reply tool register failed: ${err?.message || err}`)
+      }
 
       // 真正限制可用工具，而不是只在 prompt 里列名字。
       if (Array.isArray(allowedTools) && allowedTools.length > 0) {
@@ -139,7 +212,16 @@ export function createDshAgent({ agents, getAgents, sessionTitle, config = {}, l
           const schemas = agentCtx.tools.schemas?.() || []
           const present = new Set(schemas.map((tool) => tool?.name).filter(Boolean))
           const allow = [...new Set([...allowedTools, REPLY_TOOL])].filter((name) => present.has(name))
-          if (allow.length > 0) agentCtx.tools.restrict({ allow })
+          // 回复工具必须真的在场上：被 restrict 掉的话 Agent 永远交不出回复，
+          // 表现就是「客服收到了消息却不回」。
+          if (!allow.includes(REPLY_TOOL)) {
+            logger(`reply tool ${REPLY_TOOL} missing from agent ctx; schemas=${schemas.length}`)
+          }
+          if (allow.length > 0) {
+            agentCtx.tools.restrict({ allow })
+            // 记下来：同一 ctx 再次进来时（复用/恢复的旧会话）要重新 restrict。
+            next.allow = allow
+          }
         } catch (err) {
           logger(`tools restrict failed: ${err?.message || err}`)
         }
@@ -157,6 +239,15 @@ export function createDshAgent({ agents, getAgents, sessionTitle, config = {}, l
       setup,
     }
 
+    // DSH 各接口返回的句柄形状并不统一：
+    //   resume()/create() → { agent, dispose }   （resumeWith 里 `const { agent } = await agents.resume(...)`）
+    //   get()             → 可能直接就是 agent，也可能没有 ctx
+    // 统一解包，避免 "handle.agent.followup is not a function" 这类炸在调用处的问题。
+    const unwrap = (value) => {
+      if (!value) return null
+      return value.agent ?? value
+    }
+
     const agentsNow = liveAgents()
     // 同一会话复用同一个 handle：每轮结束不 dispose，否则下一轮只能重建，
     // 一旦 resume 失败就会掉进带时间戳的「临时会话」。
@@ -165,19 +256,59 @@ export function createDshAgent({ agents, getAgents, sessionTitle, config = {}, l
       const live = agentsNow.get?.(sessionId)
       if (live) {
         // DSH 自己已经在跑这个会话：补上本轮需要的 scoped 贡献即可。
-        try {
-          setup(live.ctx)
-        } catch (err) {
-          logger(`re-install setup on live agent failed: ${err?.message || err}`)
+        const liveAgent = unwrap(live)
+        const liveCtx = liveAgent?.ctx ?? live?.ctx
+        if (liveCtx) {
+          try {
+            setup(liveCtx)
+          } catch (err) {
+            logger(`re-install setup on live agent failed: ${err?.message || err}`)
+          }
         }
-        handle = { agent: live, dispose: async () => {} }
+        // 必须确认回复工具真的在场上。残留的 live agent 可能来自
+        // 「setup 从没执行过」的旧上下文（进程重启/热重载后 ctx 变了），
+        // 这种会话模型手里没有任何工具，只会回一段普通文本、永远不调 send_buyer_reply。
+        let usable = Boolean(liveCtx) && typeof liveAgent?.followup === 'function'
+        if (usable) {
+          try {
+            const names = (liveCtx.tools?.schemas?.() || []).map((t) => t?.name).filter(Boolean)
+            if (names.length && !names.includes(REPLY_TOOL) && Array.isArray(allowedTools) && allowedTools.length) {
+              usable = false
+            }
+          } catch {
+            // 读不到 schema 就当能用，交给空回复重试兜底
+          }
+        }
+        if (!usable) {
+          logger(`live agent ${sessionId} is not reusable (ctx/followup/${REPLY_TOOL}); rebuilding this session`)
+          handle = await agentsNow.create({ ...createOptions, sessionId: `${sessionId}-r${Date.now()}` })
+        } else {
+          handle = { agent: liveAgent, dispose: async () => {} }
+        }
       } else {
         try {
           // 已有该买家的会话就续写，保持一段连续对话。
           handle = await agentsNow.resume({ resumeSessionId: sessionId, ...createOptions })
+          noteDiag({
+            stage: 'resume-ok',
+            sessionId,
+            shape: handle && typeof handle === 'object' ? Object.keys(handle).slice(0, 12) : String(handle),
+            hasAgentField: Boolean(handle?.agent),
+            hasCtxOnHandle: Boolean(handle?.ctx),
+            hasFollowupOnHandle: typeof handle?.followup === 'function',
+          })
         } catch (resumeErr) {
+          noteDiag({ stage: 'resume-failed', sessionId, error: String(resumeErr?.message || resumeErr) })
           try {
             handle = await agentsNow.create({ sessionId, ...createOptions })
+            noteDiag({
+              stage: 'create-ok',
+              sessionId,
+              shape: handle && typeof handle === 'object' ? Object.keys(handle).slice(0, 12) : String(handle),
+              hasAgentField: Boolean(handle?.agent),
+              hasCtxOnHandle: Boolean(handle?.ctx),
+              hasFollowupOnHandle: typeof handle?.followup === 'function',
+            })
           } catch (err) {
             // 会话可能正被占用：退回到一次性会话，别让买家等着。
             logger(`create ${sessionId} failed, falling back to a fresh id: ${err?.message || err} (resume: ${resumeErr?.message || resumeErr})`)
@@ -222,14 +353,34 @@ export function createDshAgent({ agents, getAgents, sessionTitle, config = {}, l
     try {
       // 系统段没装进去时把同样的内容补在用户消息前面，技能不会丢。
       const userText = systemDelivered || !systemText ? prompt : `${systemText}\n\n${prompt}`
-      handle.agent.followup(userMessage(userText))
+      const active = unwrap(handle)
+      // 记录这一轮真正拿到手的 agent 形状：排查「到底是接口变了还是我取错了」。
+      noteDiag({
+        stage: 'send',
+        sessionId,
+        handleKeys: handle && typeof handle === 'object' ? Object.keys(handle).slice(0, 12) : String(handle),
+        hasAgentField: Boolean(handle && handle.agent),
+        hasCtx: Boolean(active?.ctx),
+        hasFollowup: typeof active?.followup === 'function',
+        systemDelivered,
+        promptChars: userText.length,
+        toolSchemaCount: registeredCount,
+        hasReplyTool: registeredReplyTool,
+        scopeResolved: scopeResolved,
+      })
+      if (typeof active?.followup !== 'function') {
+        throw new Error(`agent handle for ${sessionId} has no followup()`)
+      }
+      active.followup(userMessage(userText))
       await Promise.race([
-        handle.agent.whenIdle(),
+        active.whenIdle(),
         new Promise((_, reject) => {
           setTimeout(() => reject(new Error(`agent timeout after ${timeoutMs}ms`)), timeoutMs).unref?.()
         }),
       ])
+      noteDiag({ stage: 'idle', sessionId, slotTextChars: String(slot.text || '').length })
     } catch (err) {
+      noteDiag({ stage: 'send-error', sessionId, error: String(err?.message || err) })
       logger(`agent ask failed: ${err?.message || err}`)
       // handle 可能已经被 DSH 卸载：丢掉缓存，下一轮重新 resume/create。
       if (/(disposed|inactive|not live|inactive context)/i.test(String(err?.message || err))) {
@@ -238,7 +389,56 @@ export function createDshAgent({ agents, getAgents, sessionTitle, config = {}, l
       return { text: null, error: String(err?.message || err) }
     }
 
-    return { text: slot.text || null, error: slot.text ? '' : 'empty-reply' }
+    // 空回复不能算「本轮处理完」：这一轮没交出回复，就不该把买家消息记为已处理。
+    // 以前只返回 empty-reply，上层 AI 的兜底又依赖 api 模式（没配 baseUrl 就是空），
+    // 结果老客户问题永远没人回。这里直接重试一次：丢掉这个绑定，用全新会话再来一遍。
+    if (!slot.text) {
+      logger(`agent returned no reply (session ${sessionId}); retrying with a fresh session`)
+      liveHandles.delete(sessionId)
+      try {
+        const freshHandle = await agentsNow.create({
+          ...createOptions,
+          sessionId: `${sessionId}-r${Date.now()}`,
+        })
+        const freshAgent = unwrap(freshHandle)
+        const freshSlot = replySlots.get(sessionId) ?? { text: '' }
+        replySlots.set(sessionId, freshSlot)
+        try {
+          // setup 必须作用在解包后的 agent.ctx 上，否则工具注册到了不存在的地方。
+          if (freshAgent?.ctx) setup(freshAgent.ctx)
+          const userText = systemDelivered || !systemText ? prompt : `${systemText}\n\n${prompt}`
+          if (typeof freshAgent?.followup !== 'function') {
+            throw new Error('create() returned a handle without followup()')
+          }
+          freshAgent.followup(userMessage(userText))
+          await Promise.race([
+            freshAgent.whenIdle(),
+            new Promise((_, reject) => {
+              setTimeout(() => reject(new Error(`agent retry timeout after ${timeoutMs}ms`)), timeoutMs).unref?.()
+            }),
+          ])
+        } finally {
+          // 一次性会话用完即弃，别留在缓存里占位。
+          await Promise.resolve(freshHandle?.dispose?.() ?? freshAgent?.dispose?.()).catch(() => {})
+        }
+        if (freshSlot.text) {
+          logger(`retry succeeded for session ${sessionId}`)
+          return { text: freshSlot.text, error: '', detail: '' }
+        }
+      } catch (err) {
+        logger(`agent retry failed: ${err?.message || err}`)
+      }
+    }
+
+    const modelChoiceSafe = model && model.provider && model.model ? `${model.provider}:${model.model}` : 'none'
+    return {
+      text: slot.text || null,
+      error: slot.text ? '' : 'empty-reply',
+      detail: slot.text
+        ? ''
+        // 空回复时把现场信息带出去，便于判断是模型没调工具、还是被限制/超时。
+        : `route=${modelChoiceSafe} allowedTools=${Array.isArray(allowedTools) ? allowedTools.length : 'all'} session=${sessionId} slotHadText=${Boolean(replySlots.get(sessionId)?.text)}`,
+    }
   }
 
   return {

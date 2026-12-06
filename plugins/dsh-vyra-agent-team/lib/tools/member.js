@@ -41,10 +41,11 @@
  */
 import { renderReply } from '../delivery.js'
 import { PASS_TOKEN, postToGroup } from '../group.js'
+import { stopLiveTask } from '../session/stop.js'
 import { newTaskId } from '../ids.js'
-import { appendEvent } from '../state/events.js'
+import { appendEvent, readEvents } from '../state/events.js'
 import { __addTask } from '../state/team.js'
-import { transitionError } from '../tasks.js'
+import { transitionError, statusFromTasks } from '../tasks.js'
 
 /**
  * 稳定原因码（工具结果的 `code`）。调用方按码分支，**不要**匹配文案。
@@ -414,6 +415,20 @@ function teamUpdateTool(rt) {
             // 故意不带令牌（`attemptId: null`），所以它不会反过来给旧令牌续命。
             if (TERMINAL_STATUS.has(nextStatus)) current.attemptId = null
           }
+          // ★ 成员状态跟着名下任务走（用户 2026-12-04：架构师没活却报"正在干活"）。
+          //
+          //   `status` 曾经只在派单时写成 `working`，**没有任何路径写回 `idle`**：
+          //   `settleAndReply` 结算了 work、任务也进了终态，成员却挂着 `working` ——
+          //   Lead 的 `team_list` 据此回答"他正在干活"，而事实是他手上一件事都没有。
+          //
+          //   这里不直接写 `idle`，而是**按名下任务回算**：并发 > 1 时，这个人可能刚
+          //   交掉一条、另一条还在跑 —— 一刀切成 `idle` 会让 `team_list` 反过来撒谎。
+          //   判据与派单闸门同源（`statusFromTasks`），不引进第二套"在不在忙"的定义。
+          const member = isRecord(fresh?.agents?.[agentId]) ? fresh.agents[agentId] : undefined
+          if (member !== undefined && member.status !== 'removed') {
+            const next = statusFromTasks(fresh, agentId)
+            if (member.status !== next) fresh.agents[agentId] = { ...member, status: next }
+          }
           applied = current.status
         })
       } catch (error2) {
@@ -653,7 +668,100 @@ async function settleAndReply(rt, { teamId, taskId, agentId, status, summary }) 
 
   // ② 回递 Lead。**零回声**：直接 `agent.followup`，不经 `onUserMessage`、不建 work、不发群消息。
   const reply = await replyToLead(rt, { team, taskId, agentId, status, summary, workId })
-  return { work, reply }
+
+  // ③ ★ 主对话（`kind: 'chat'`）的结论**必须进群**。
+  //
+  //   用户是在群里说的话，他看的地方也是群。模型即使忘了调 `team_post`（常见），
+  //   `team_update` 的 summary 也已经是他给出的回答 —— 这里把它补发进群，用户才不会
+  //   "发了没反应"。模型自己已经发过同一句时不重复（按最近一条群事件比正文）。
+  let posted = false
+  if (task?.kind === 'chat' && typeof summary === 'string' && summary.trim() !== '') {
+    // 模型自己已经 `team_post` 过同一句时不重复（`postChatResult` 里按最近一条群事件比正文）。
+    posted = await postChatResult(rt, { teamId, agentId, text: summary })
+  }
+  return { work, reply, posted }
+}
+
+/**
+ * 把主对话的结论补发进群，**同一条不重复**。
+ *
+ * @param {object} rt
+ * @param {{ teamId: string, agentId: string, text: string }} input
+ * @returns {Promise<boolean>} 真的写了一条事件？
+ */
+async function postChatResult(rt, { teamId, agentId, text }) {
+  const body = String(text).trim()
+  if (body === '') return false
+  const root = typeof rt?.root === 'string' ? rt.root : ''
+  if (root !== '') {
+    try {
+      const events = await readEvents(root, teamId)
+      const last = [...events].reverse().find((event) => event?.kind === 'group' && event?.by === agentId)
+      if (last !== undefined && String(last.text ?? '').trim() === body) return false
+    } catch {
+      // 读不出账本就照常发 —— 重复一句比丢掉回答轻。
+    }
+  }
+  try {
+    const result = await postToGroup(rt, teamId, agentId, body)
+    return result?.ok === true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * 用注册表问"这个代理此刻的前台会话是哪条"（M2-2.3）。
+ *
+ * ## 为什么要试两种 id
+ *
+ * 名册里的成员 id 是 `a_xxx`（团队 `agents` 的键），注册表里的 Bot id 是 `b_xxx`（`bots/`
+ * 文件名）。迁移时两者一一对应但**不是同一个字符串**，而 `deliveryTargetOf` 只认 Bot id ——
+ * 直接拿 `a_xxx` 去问会静默拿到 `undefined`，然后退回陈旧的 `sessionId`，白改一场。
+ *
+ * ## 为什么读不出来就当没有
+ *
+ * 注册表可能还没建过索引（宿主刚起来、`bots/` 为空的老数据）。那时这里返回 `undefined`，
+ * 调用方退回名册 —— **老行为原样保留**，不会因为新代码路径就投不出去。
+ *
+ * @param {object} rt
+ * @param {string} agentId - 名册里的成员 id（`a_xxx`）
+ * @returns {string | undefined}
+ */
+function foregroundSessionViaRegistry(rt, agentId) {
+  if (typeof agentId !== 'string' || agentId === '') return undefined
+  let reg
+  try {
+    reg = typeof rt?.registry === 'function' ? rt.registry() : rt?.registry
+  } catch {
+    return undefined
+  }
+  if (reg === null || typeof reg?.deliveryTargetOf !== 'function') return undefined
+  for (const botId of botIdCandidatesOf(agentId)) {
+    try {
+      const sessionId = reg.deliveryTargetOf({ kind: 'foreground', botId })
+      if (typeof sessionId === 'string' && sessionId !== '') return sessionId
+    } catch {
+      // 换下一个候选；两个都炸就等于注册表答不上来，退回名册。
+    }
+  }
+  return undefined
+}
+
+/**
+ * 名册 id → 可能的 Bot id 列表（按优先级）。
+ *
+ * `a_xxx` ↔ `b_xxx` 是迁移时的对应关系；不是 `a_` 开头的（比如已经是 `b_`）原样也试一次，
+ * 让这个方法在两种命名共存的过渡期都能用。
+ *
+ * @param {string} agentId
+ * @returns {string[]}
+ */
+function botIdCandidatesOf(agentId) {
+  const list = []
+  if (agentId.startsWith('a_')) list.push(`b_${agentId.slice(2)}`)
+  list.push(agentId)
+  return list
 }
 
 /**
@@ -674,7 +782,7 @@ async function settleAndReply(rt, { teamId, taskId, agentId, status, summary }) 
  *
  * @returns {Promise<{ delivered: boolean, reason: string, to?: string, detail?: string }>}
  */
-async function replyToLead(rt, { team, taskId, agentId, status, summary, workId }) {
+export async function replyToLead(rt, { team, taskId, agentId, status, summary, workId }) {
   if (workId === null) return { delivered: false, reason: REPLY_REASON.NO_WORK }
   // 回给派活人：边上的 `dispatchedBy`。找不到就用 Lead。
   const dispatcher = isRecord(team?.tasks?.[taskId]) && typeof team.tasks[taskId].dispatchedBy === 'string'
@@ -683,7 +791,12 @@ async function replyToLead(rt, { team, taskId, agentId, status, summary, workId 
   const target = dispatcher ?? team?.leadId ?? null
   if (target === null || target === agentId) return { delivered: false, reason: REPLY_REASON.NO_TARGET }
   const targetRecord = isRecord(team?.agents) ? team.agents[target] : undefined
-  const sessionId = typeof targetRecord?.sessionId === 'string' ? targetRecord.sessionId : null
+  // ★ 先问注册表（M2-2.3）：`deliveryTargetOf({kind:'foreground'})` 是**按 Bot 当前前台会话**
+  //   算的，会话搬家之后它立刻指向新会话；而名册里的 `sessionId` 是上一次物化时写下的快照，
+  //   搬完家到下次物化之间是陈旧的 —— 那段时间用名册投递会「投进一条已经不在人眼前的话」。
+  //   注册表答不出来（没建索引 / 这个 id 不是 Bot）才退回名册，并以连续时兼容。
+  const viaRegistry = foregroundSessionViaRegistry(rt, target)
+  const sessionId = viaRegistry ?? (typeof targetRecord?.sessionId === 'string' ? targetRecord.sessionId : null)
   if (sessionId === null) return { delivered: false, reason: REPLY_REASON.NO_SESSION, to: target }
 
   const agents = rt.agents
@@ -820,7 +933,12 @@ function teamPostTool(rt) {
         code: MEMBER_TOOL_CODE.OK,
         kind: outcome.kind,
         by: agentId,
-        token: pass ? PASS_TOKEN : undefined,
+        // ★ **不要**写 `token: undefined`。宿主的工具结果要过"lossless JSON"校验：
+        //   一个值为 `undefined` 的键会把整条结果判成非法，模型收到的是
+        //   `tool "team_post" returned invalid output: value is not lossless JSON`，
+        //   于是它在同一轮里反复重试、反复发言（真机 e2e 实测：一次对话刷出上千条群消息）。
+        //   只有沉默时才带 token。
+        ...(pass ? { token: PASS_TOKEN } : {}),
         message: pass
           ? '沉默已记录（群里不会出现这条消息）。'
           : `已在群里发言（${raw.length} 字）。正文里的 @ 不会叫醒任何人。`,
@@ -1051,9 +1169,175 @@ function teamAskTool(rt) {
  * @param {object} rt
  * @returns {Array<{ name: string, description: string, parameters: object, output: object, execute: Function }>}
  */
+/**
+ * `team_cancel` 定义（P2 / M3）。
+ *
+ * ## 与 `team_update({status:'cancelled'})` 的分工
+ *
+ * | | `team_update({status:'cancelled'})` | `team_cancel` |
+ * |---|---|---|
+ * | 对象 | **当前这一代**（必须带对令牌） | **任意一条自己名下的**任务（不必带令牌） |
+ * | 前提 | 任务处于 `claimed`/`in_progress` | 任意未终态 |
+ * | 用途 | 模型自己决定不干了 | 用户/Lead 要求停某一条 |
+ *
+ * ## 为什么不必带 `attempt_id`
+ *
+ * 取消是**方向安全**的动作（只会让活停下来，不会让它继续），而令牌只出现在**那一条**任务
+ * 的会话上下文里。要求令牌会让"我发现 a 跑偏了，但 a 的令牌不在我这个会话里"变成死局 ——
+ * 而用户问的正是"在 B 里让 A 停掉第 3 条"。
+ *
+ * 代价用**归属校验**补上：只能取消 `assignee === 调用者` 的任务。别人的任务一律拒绝。
+ */
+function teamCancelTool(rt) {
+  return {
+    name: 'team_cancel',
+    description:
+      '把一条**你名下**的任务标记为取消，并真的中断它的会话（释放并发名额）。'
+      + '只能取消归你名下的；取消别人的会被拒 —— 用 team_ask 让他自己取消，或让 Lead 处理。'
+      + '任务结束后仍可重复调用（幂等，不会重复结算）。',
+    parameters: {
+      type: 'object',
+      properties: {
+        task_id: { type: 'string', description: '要取消的任务 id（team_list / team_status / 身份段里能看到）' },
+        reason: { type: 'string', description: '为什么取消（会写进任务失败原因，给 Lead 看）' },
+      },
+      required: ['task_id'],
+      additionalProperties: false,
+    },
+    output: {
+      schema: {
+        type: 'object',
+        properties: {
+          ok: { type: 'boolean' },
+          code: { type: 'string' },
+          message: { type: 'string' },
+          taskId: { type: 'string' },
+          status: { type: 'string' },
+          alreadyTerminal: { type: 'boolean' },
+          stoppedSession: { type: 'boolean' },
+          settledWork: { type: 'boolean' },
+        },
+        required: ['ok'],
+      },
+      render: (args, value) => {
+        void args
+        return renderText(value?.message ?? value)
+      },
+    },
+    async execute(args, exec) {
+      const taskId = typeof args?.task_id === 'string' ? args.task_id.trim() : ''
+      if (taskId === '') return refusal(MEMBER_TOOL_CODE.UNKNOWN_TASK, 'task_id 缺失：要取消哪一条？')
+      const reason = typeof args?.reason === 'string' ? args.reason.trim() : ''
+
+      const located = await locateCaller(rt, exec)
+      if (located.refusal !== null) return located.refusal
+      const { teamId, agentId } = located.where
+
+      const team = await rt.readTeam(teamId).catch((error) => ({ __error: error }))
+      if (isRecord(team?.__error)) {
+        return refusal(MEMBER_TOOL_CODE.UNKNOWN_TASK, `读不出团队 ${teamId}：${String(team.__error?.message ?? team.__error)}。`, { teamId })
+      }
+      const task = isRecord(team?.tasks) ? team.tasks[taskId] : undefined
+      if (!isRecord(task)) return refusal(MEMBER_TOOL_CODE.UNKNOWN_TASK, `名册里没有任务 ${taskId}。`, { taskId })
+
+      // ① 归属。先判这一条：别人的活，说什么都不该由你来停。
+      if (task.assignee !== agentId) {
+        return refusal(
+          MEMBER_TOOL_CODE.NOT_ASSIGNEE,
+          `任务 ${taskId} 不在你名下（它属于 ${task.assignee === null || task.assignee === undefined ? '无主' : task.assignee}）。`
+            + '取消别人的任务请用 team_ask 让他自己停，或者让 Lead 处理。',
+          { taskId },
+        )
+      }
+
+      // ② 已经终态：幂等返回成功。`cancelled` 重复取消不该报错（用户连点两次是常态）。
+      if (TERMINAL_STATUS.has(task.status)) {
+        return {
+          ok: true,
+          code: MEMBER_TOOL_CODE.OK,
+          taskId,
+          status: task.status,
+          alreadyTerminal: true,
+          stoppedSession: false,
+          settledWork: false,
+          message: `任务 ${taskId} 已经是「${task.status}」，不需要再取消。`,
+        }
+      }
+
+      // ③ 落盘：改成 `cancelled`，清掉令牌（迟到的 `team_update` 不许把它改回去）。
+      let live = null
+      try {
+        await rt.mutateTeam(teamId, (fresh) => {
+          const record = isRecord(fresh?.tasks) ? fresh.tasks[taskId] : undefined
+          if (!isRecord(record)) return
+          // 锁内复核归属与终态：锁外的判断可能已经过期。
+          if (record.assignee !== agentId || TERMINAL_STATUS.has(record.status)) return
+          live = {
+            sessionId: typeof record.sessionId === 'string' && record.sessionId !== '' ? record.sessionId : null,
+            workId: isRecord(record.outgoing) && typeof record.outgoing.workId === 'string' ? record.outgoing.workId : null,
+            agentId,
+          }
+          record.status = 'cancelled'
+          record.attemptId = null
+          record.failure = {
+            code: 'cancelled',
+            message: reason === '' ? '成员取消了这条任务' : reason,
+            at: nowOf(rt),
+            by: agentId,
+          }
+          record.updatedAt = nowOf(rt)
+        })
+      } catch (error) {
+        return refusal(MEMBER_TOOL_CODE.WRITE_FAILED, `取消失败（写名册被拒）：${String(error?.message ?? error)}。`, { taskId })
+      }
+
+      if (live === null) {
+        // 锁内发现已经终态 / 归属变了：重读一次给出准确答案。
+        const fresh = await rt.readTeam(teamId).catch(() => null)
+        const now = isRecord(fresh?.tasks) ? fresh.tasks[taskId] : undefined
+        return {
+          ok: true,
+          code: MEMBER_TOOL_CODE.OK,
+          taskId,
+          status: isRecord(now) ? now.status : 'cancelled',
+          alreadyTerminal: isRecord(now) && TERMINAL_STATUS.has(now.status),
+          stoppedSession: false,
+          settledWork: false,
+          message: `任务 ${taskId} 现在不是可以取消的状态（可能刚被结算）。`,
+        }
+      }
+
+      // ④ 真的停：中断会话 + 结算 work（与面板的「停止」同一个实现）。
+      const stopped = await stopLiveTask(rt, live, { summary: reason === '' ? '成员取消了这条任务' : reason })
+      const eventWarning = await noteEvent(rt, teamId, {
+        kind: 'task-update',
+        task: taskId,
+        by: agentId,
+        status: 'cancelled',
+        ...(reason === '' ? {} : { note: reason }),
+      })
+
+      return {
+        ok: true,
+        code: MEMBER_TOOL_CODE.OK,
+        taskId,
+        status: 'cancelled',
+        alreadyTerminal: false,
+        stoppedSession: stopped.session,
+        settledWork: stopped.work,
+        message: `已取消任务 ${taskId}`
+          + (stopped.session ? '，那一轮会话已中断' : '（这条任务没有在跑的会话）')
+          + (stopped.work ? '，并发名额已释放' : '') + '。'
+          + (reason === '' ? '' : `原因：${reason}。`),
+        ...(eventWarning === null ? {} : { warnings: [eventWarning] }),
+      }
+    },
+  }
+}
+
 export function memberTools(rt) {
   if (rt === null || typeof rt !== 'object') throw new TypeError('memberTools 需要 rt 对象')
-  return [teamUpdateTool(rt), teamPostTool(rt), teamAskTool(rt)]
+  return [teamUpdateTool(rt), teamPostTool(rt), teamAskTool(rt), teamCancelTool(rt)]
 }
 
 export { PASS_TOKEN }

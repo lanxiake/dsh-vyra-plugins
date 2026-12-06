@@ -21,7 +21,7 @@
  * @module vyra-plugins/workbench-client
  */
 
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 /**
@@ -134,7 +134,10 @@ export function writeClientInline(root) {
   if (start === -1 || end === -1) throw new Error('client.js: the inline markers are missing')
   const next = `${source.slice(0, start)}${renderClientInline(root)}${source.slice(end + INLINE_END.length)}`
   if (next === source) return { written: false, file }
-  // The comparison fixture (shipped beside the market package) has the renderer
-  // but no backend; refuse to write there rather than silently no-op.
-  return { written: false, file, next }
+  // Write the rendered text back. The module used to answer `{ written: false, next }`
+  // here — a calling script took it for "nothing to do" and the stale block it had
+  // just detected was never repaired, which is exactly the failure the bundle's own
+  // stale-block message tells the reader to fix with this function.
+  writeFileSync(file, next)
+  return { written: true, file }
 }

@@ -165,11 +165,22 @@
  *
  * @module dsh-vyra-agent-team/index
  */
-import { readFileSync } from 'node:fs'
+import { readFileSync, rmSync } from 'node:fs'
+import { mkdir } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 
 import { createGroup } from './lib/group.js'
+import { createRegistry } from './lib/bot/registry.js'
+import { createIdentityResolver, installIdentitySection } from './lib/bot/identity-section.js'
+import { migrateOnStartup } from './lib/bot/migrate.js'
+import { clearStaleSessions, syncTeamBotLinks } from './lib/bot/team-sync.js'
+import { deleteBot, listBots, readBot, writeBot } from './lib/bot/store.js'
+import { listTasks } from './lib/bot/tasks.js'
+import { spawnTaskSession } from './lib/bot/spawn.js'
 import { createScheduler, keysDoNotCollide } from './lib/scheduler.js'
+import { failOpenTasksOf, failedTurnsOf, turnFailureOf } from './lib/turn-failure.js'
+import { createAssembleHook } from './lib/session/assemble-hook.js'
+import { createLog, readLogTail } from './lib/log.js'
 import { openDb } from './lib/state/db.js'
 import { acquire, isHeld } from './lib/state/lock.js'
 import { dataRoot as defaultDataRoot } from './lib/state/paths.js'
@@ -337,11 +348,34 @@ function makeGet(ctx) {
  * @returns {object} `rt`（形状见模块注释 §2）。
  */
 export function apply(ctx, config = {}) {
+
+
   const warn = makeWarn(ctx)
   const info = makeInfo(ctx)
   const get = makeGet(ctx)
   const now = typeof config.now === 'function' ? config.now : () => Date.now()
   const root = resolveDataRoot(config, warn)
+  /**
+   * ★ `config.resetData: true`：**清空这个数据根再启动**（用户 2026-12-03 要求"重新初始化"）。
+   *
+   * 只删本插件自己的数据目录内容（`teams/` `bots/` `tasks/` `events/` `workspaces/`
+   * `work.sqlite*`），**不碰** `$DSH_HOME` 下别的东西。删完照常往下走，于是首次启动那条
+   * 链路会重新建出「插件开发团队」与它的工作区。
+   *
+   * 为什么放在这里而不是路由里：重置必须在**打开账本之前**发生，否则 SQLite 句柄会让
+   * `work.sqlite` 删不掉（Windows 上必然失败）。顺手把 `state.lock` 留着 —— 它是本窗口
+   * 的写权凭据，删了要重新抢。
+   */
+  if (config?.resetData === true) {
+    for (const entry of ['teams', 'bots', 'tasks', 'events', 'workspaces', 'work.sqlite', 'work.sqlite-shm', 'work.sqlite-wal']) {
+      try {
+        rmSync(join(root, entry), { recursive: true, force: true })
+      } catch (error) {
+        warn(`重置数据时删不掉 ${entry}：${String(error?.message ?? error)}`)
+      }
+    }
+    info('已按 config.resetData 清空团队数据，将重新初始化')
+  }
   /**
    * 团队 id → `workspaceId` 的缓存。唯一读者是 `rt.workspacePathOf`（**同步**契约，见下），
    * 唯一写者是 `rt.readTeam`（每读一次刷新一次）与 `rt.teams()`。
@@ -588,8 +622,24 @@ export function apply(ctx, config = {}) {
    * @type {Map<string, { teamId: string, agentId: string, isLead: boolean }>}
    */
   const sessionIndex = new Map()
+  /**
+   * M1：Bot 注册表（`session → task → Bot` 三层反查）。
+   *
+   * `sessionIndex` 是给旧调用方看的**扁平投影**；这张表才是新身份判据的真相。
+   * 两者都由 {@link rebuildSessionIndex} 一次建出来。
+   */
+  const registry = createRegistry()
+  /** 最近一次建索引时读到的 Bot / 任务（给快照与身份段用，免二次读盘）。 */
+  let sessionIndexBots = []
+  let sessionIndexTasks = []
   /** 上一次重建 `sessionIndex` 的时间（`rt.now()`）；`NaN` 表示还没建过。 */
   let sessionIndexAt = Number.NaN
+  /** 重建的串行队列（见 {@link rebuildSessionIndex}）。 */
+  let rebuildChain = Promise.resolve()
+  /** 索引代次：每次失效 +1，重建提交前核对（见 {@link rebuildSessionIndex}）。 */
+  let indexGeneration = 0
+  /** 最近一次**成功提交**时对应的代次（见 {@link markIndexGeneration}）。 */
+  let committedGeneration = -1
   /**
    * 索引寿命（毫秒）。`config.sessionIndexTtlMs` 是测试接缝。
    *
@@ -601,43 +651,462 @@ export function apply(ctx, config = {}) {
   const SESSION_INDEX_TTL_MS = typeof ttl === 'number' && Number.isFinite(ttl) && ttl >= 0 ? Math.trunc(ttl) : 2_000
 
   /**
+   * 让 `locate` 的会话索引失效：本窗口**自己**改了名册之后必须调它。
+   *
+   * 索引的寿命是 `SESSION_INDEX_TTL_MS`（默认 2 秒），而"谁属于哪支团队"恰好在最短的
+   * 时间尺度上变（认领 / 解绑 / 物化都会改 `agents[*].sessionId`）。只靠 TTL 的后果是
+   * 真实可见的：解绑之后最多 2 秒内 `locate` 仍答"我是 Lead"，那个会话就还能调 `team_*`
+   * （真宿主 e2e 实测，2026-12-02）。
+   *
+   * 只清本窗口的缓存，不重读盘：下一次 `locate` 未命中会自己重建。
+   */
+  function invalidateSessionIndex() {
+    sessionIndex.clear()
+    sessionIndexAt = Number.NaN
+    // 让**正在读盘**的那次重建作废（见 `rebuildSessionIndex` 的第 2 层保护）。
+    indexGeneration += 1
+    // 清空之后这份索引**不是任何一代**的结果：`locate` 据此判定"别信它"。
+    committedGeneration = -1
+    markIndexGeneration()
+  }
+
+  /**
    * 重建 `sessionId → 成员` 的索引（代价 = 读每个团队一次，见 `rt.locate` 的注释）。
+   *
+   * ## M1：走 Bot 注册表（设计 2026-12-02-bot-first-class §3.2 / 计划 T1.5）
+   *
+   * 旧实现只扫 `teams[*].agents[*].sessionId`，有两个问题：
+   *
+   * 1. **一 Bot 多条任务时答不出是哪条**（`agents[*].sessionId` 是单值）；
+   * 2. **会话搬家就失效**（`agents[*].sessionId` 换成新的，旧会话认不出人）。
+   *
+   * 现在把 `bots/` 与 `tasks/` 也读进来交给 {@link createRegistry}，它按
+   * `session → task → Bot` 三层建索引。**返回形状保持不变**（`{ teamId, agentId, isLead }`），
+   * 因为 `lead.js:305` 与 `member.js` 依赖它 —— 换形状是一次不必要的破坏性改动。
+   *
+   * 迁移还没发生时 `bots/` 与 `tasks/` 都是空的，注册表仍然只靠 `teams[*].agents` 答得出来，
+   * 所以**升级到一半也不会失忆**。
+   *
    * @returns {Promise<Map<string, { teamId: string, agentId: string, isLead: boolean }>>}
    */
   async function rebuildSessionIndex() {
-    sessionIndex.clear()
-    sessionIndexAt = Number.NaN
+    // ★ 两层保护，缺一层都不够：
+    //
+    //   1. **串行**：重建是异步的（要读全部团队），调用方不止一个（每条 `locate` 未命中、
+    //      启动链、写后失效）。两份重建交错会互相覆盖，于是排队。
+    //   2. **代次守卫**：排队**挡不住写**。一次重建在 `await readTeam` 期间，名册可能被
+    //      `mutateTeam` 改掉（认领 / 物化 / 解绑）—— 那份重建读到的是**旧**名册，提交时
+    //      会把刚写下的 `sessionId` 从索引里抹掉。真机表现："刚物化的会话认不出人"，
+    //      而且只在"写刚好落在读与提交之间"时出现（实测 20 次红 6 次）。
+    //      所以重建开始时记一代号，提交前确认代号没变；变了就重读，最多 3 轮。
+    const run = rebuildChain.then(async () => {
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const generation = indexGeneration
+        const committed = await rebuildIndexNow(generation)
+        if (committed) break
+      }
+      // 三轮都没抢到（写一直在进来）：**不要**把这份内容标成当前代 —— 它可能已经被写操作
+      // 清空了，标了就等于骗 `locate` 说"这是最新的"。留给下一跳重试。
+      markIndexGeneration()
+      return sessionIndex
+    })
+    rebuildChain = run.then(() => undefined, () => undefined)
+    return run
+  }
+
+  /**
+   * {@link rebuildSessionIndex} 的本体（此刻没有别的重建在路上）。
+   * @param {number} generation - 开始读盘时的代次；提交前要核对。
+   * @returns {Promise<boolean>} 真的提交了？（false = 期间名册被写过，结果已作废）
+   */
+  async function rebuildIndexNow(generation) {
+    // ⚠️ **不要**在这里把 `sessionIndexAt` 置成 NaN。它一旦变成 NaN，`locate` 的快路径
+    //    立刻失效 —— 而这时索引里还是**上一份完整的内容**。把"过期"提前到"读盘开始"那一刻，
+    //    只会让并发读者多付一次重建，还可能读到被别的写操作清空后的空表。
+    //    时间戳只在**提交**时更新（见函数末尾）。
     // 先 `listTeams` 拿到"目录里有哪些团队"，再逐个读名册 —— 只读目录不行：`listTeams` 的
     // 摘要里没有 `agents`。**再读一次完整名册**而不是用摘要：摘要可能比某个团队的新写入晚
     // 一拍（它在别的团队写完之前就读了目录），用摘要当"团队还在"的判据会让新团队漏掉。
     const listed = await listTeams(root)
+    const teams = []
     for (const summary of Array.isArray(listed?.teams) ? listed.teams : []) {
       try {
         const team = await readTeam(root, summary.id)
         if (typeof team?.workspaceId === 'string') teamWorkspaceCache.set(team.id, team.workspaceId)
-        for (const record of Object.values(team?.agents ?? {})) {
-          if (typeof record?.sessionId === 'string' && record.sessionId !== '') {
-            sessionIndex.set(record.sessionId, { teamId: team.id, agentId: record.id, isLead: record.id === team.leadId })
-          }
-        }
+        teams.push(team)
       } catch {
         // 一个团队读坏了不该让"我是谁"整体答不出来。
       }
     }
+
+    // ① 旧路径：团队名册里的 `agents[*].sessionId`（迁移之前只有这个）
+    const next = new Map()
+    for (const team of teams) {
+      for (const record of Object.values(team?.agents ?? {})) {
+        if (typeof record?.sessionId === 'string' && record.sessionId !== '') {
+          next.set(record.sessionId, { teamId: team.id, agentId: record.id, isLead: record.id === team.leadId })
+        }
+      }
+    }
+
+    // ② 新路径：Bot 注册表（Bot 的前台会话 + 每条任务的会话 + 它们的搬家历史）
+    let bots = []
+    let tasks = []
+    try {
+      bots = (await listBots(root)).bots
+    } catch {
+      bots = []
+    }
+    try {
+      tasks = (await listTasks(root)).tasks
+    } catch {
+      tasks = []
+    }
+    // ★ 名册上的任务（`teams/*.json` 的 `tasks`）也要进注册表。
+    //
+    //   群聊派出来的"主对话"任务只写名册，不写 `tasks/`（见 `group.js` 的 `dispatchTo`）。
+    //   不把它们并进来，那些会话的 `ownerOf` 永远答不出"我是哪个 Bot"，身份段为空、
+    //   结果也回不到正确的前台会话。
+    const rosterTasks = []
+    for (const team of teams) {
+      for (const [taskId, task] of Object.entries(isRecord(team?.tasks) ? team.tasks : {})) {
+        if (!isRecord(task)) continue
+        rosterTasks.push({
+          ...task,
+          id: typeof task.id === 'string' && task.id !== '' ? task.id : taskId,
+          teamId: team.id,
+          botId: botOfAgentId(task.assignee),
+        })
+      }
+    }
+    if (generation !== indexGeneration) return false
+    registry.index({ teams, bots, tasks: [...tasks, ...rosterTasks] })
+    /**
+     * Lead 会话镜像（执行层守卫是**同步**的，只能读内存里的一份）。
+     *
+     * 启动与每次重建索引时从名册重算：宿主重启之后进程内的东西全没了，不重算的话
+     * 守卫会把真正的 Lead 当成"认不出来"→ 拒绝 `team_list` / `team_delegate`
+     * （真机症状：Lead 说"我这边看不到任何成员"）。
+     */
+    rt.leadSessions = new Map()
+    for (const team of teams) syncLeadMirrorFromTeam(rt, team)
+    sessionIndexBots = bots
+    sessionIndexTasks = tasks
+    // ★ **不要**用注册表覆盖旧路径的结果。
+    //
+    // 旧调用方（`lead.js:305` / `member.js`）拿到的 `agentId` 必须是**名册里的 agent id**
+    // （`a_xxx`），而注册表给的是 `botId`（`b_xxx`）。覆盖会让 `team_list` 之类判成
+    // `unknown-agent`（本文件的 `真群逻辑` 那条用例就抓到了）。
+    //
+    // 两条路分工：
+    //   - 旧路径 = `teams[*].agents[*].sessionId`（迁移之前唯一有数据的路）
+    //   - 新路径 = `bots[*]` 的前台会话 + `tasks[*]` 的任务会话（迁移之后的权威）
+    // 两者**并集**，新路径只在旧路径答不出来时补位，且补位时给的是老名册里对应的 `a_xxx`。
+    for (const bot of bots) {
+      const legacyAgentId = oldAgentIdOf(bot.id)
+      const team = teams.find((item) => Object.hasOwn(item.agents ?? {}, legacyAgentId))
+      if (team === undefined) continue
+      const isLead = legacyAgentId === team.leadId
+      if (typeof bot.foregroundSessionId === 'string' && bot.foregroundSessionId !== '') {
+        next.set(bot.foregroundSessionId, { teamId: team.id, agentId: legacyAgentId, isLead })
+      }
+    }
+    /**
+     * ★ **名册里的任务会话**也要进索引（用户 2026-12-04 的任务各一条会话）。
+     *
+     * 派单事务只把 `task.sessionId` 写进 `teams/*.json`（不写 `tasks/` 目录），而上面
+     * 那个循环只遍历 `listTasks()` 读出来的文件。不补这一段，任务会话上的每一次工具调用
+     * 都会 `rt.locate → null`：`team_post` / `team_update` 一律回 `unknown-session`，
+     * 模型说的话一个字都到不了用户眼前（真宿主 e2e 实测）。
+     *
+     * 只补旧路径答不出来的那些（旧路径的答案优先，免得改变既有语义）。
+     */
+    for (const task of rosterTasks) {
+      if (typeof task.sessionId !== 'string' || task.sessionId === '') continue
+      if (next.has(task.sessionId)) continue
+      const assignee = typeof task.assignee === 'string' && task.assignee !== '' ? task.assignee : null
+      if (assignee === null) continue
+      const owner = teamOfId(teams, task.teamId)
+      next.set(task.sessionId, { teamId: task.teamId, agentId: assignee, isLead: owner !== undefined && assignee === owner.leadId })
+    }
+    for (const task of tasks) {
+      if (typeof task.sessionId !== 'string' || task.sessionId === '') continue
+      const team = teams.find((item) => item.id === task.teamId)
+      if (team === undefined) continue
+      const legacyAgentId = oldAgentIdOf(task.botId)
+      // 只补旧路径答不出来的那些（旧路径的答案优先，免得改变既有语义）
+      if (next.has(task.sessionId)) continue
+      next.set(task.sessionId, { teamId: team.id, agentId: legacyAgentId, isLead: legacyAgentId === team.leadId })
+    }
+
+    // 读完之后**同步**替换内容（中间没有 await）：读者要么看到旧的一整份，要么看到新的一整份。
+    sessionIndex.clear()
+    for (const [key, value] of next) sessionIndex.set(key, value)
     sessionIndexAt = now()
-    return sessionIndex
+    committedGeneration = generation
+    markIndexGeneration()
+    return true
   }
+
+  /**
+   * 在 `sessionIndex` 上打一个**非枚举**的 `generation` 标记。
+   *
+   * 为什么不另开一个返回值：`locate` 之外还有几个调用方直接拿 `sessionIndex` 当 Map 用
+   * （`liveServiceOf` 那类诊断），改返回形状会波及它们。挂在 Map 对象上的一个非枚举属性
+   * 对所有 Map 操作都不可见，只在"这份内容是哪一代"这个问题上可见。
+   */
+  function markIndexGeneration() {
+    try {
+      Object.defineProperty(sessionIndex, 'generation', {
+        value: committedGeneration, enumerable: false, configurable: true, writable: true,
+      })
+    } catch {
+      // 打不上标记就退回"只看内容"（下面的兜底分支）。
+    }
+  }
+
+  /**
+   * 这个团队的 Lead 在新模型里是哪个 Bot。
+   * @param {object[]} bots
+   * @param {object} team
+   * @returns {string | null}
+   */
+  function botLeadOf(bots, team) {
+    const fromTeam = typeof team?.leadBotId === 'string' ? team.leadBotId : null
+    if (fromTeam !== null) return fromTeam
+    const mapped = oldAgentIdOf(team?.leadId)
+    return bots.some((bot) => bot.id === mapped) ? mapped : (typeof team?.leadId === 'string' ? mapped : null)
+  }
+
+  /**
+   * `b_00000001` → `a_00000001`（老名册里成员还是用 `a_` 前缀）。
+   * @param {unknown} botId
+   * @returns {string}
+   */
+  function teamOfId(list, teamId) {
+    return list.find((item) => item.id === teamId)
+  }
+
+  function oldAgentIdOf(botId) {
+    return typeof botId === 'string' && botId.startsWith('b_') ? `a_${botId.slice(2)}` : String(botId ?? '')
+  }
+
+  /** 名册成员 id → Bot id（`a_` 与 `b_` 是同一号的两套前缀）。 */
+  function botOfAgentId(agentId) {
+    return typeof agentId === 'string' && agentId.startsWith('a_') ? `b_${agentId.slice(2)}` : (agentId ?? null)
+  }
+
+  /** 判普通对象（与各模块同名小工具一致，避免跨模块 import 私有 helper）。 */
+  const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
+
+  /**
+   * 绕过索引、**直接读盘**回答"这条会话是谁"。
+   *
+   * 只在 {@link rt.locate} 的索引快/慢路径都答不出来时调用。为什么不能只信索引：重建在
+   * "三轮都没抢到写"的情况下会照常打上当前代次标记，指针指向的内容却可能已经被写操作
+   * 清空 —— 那一瞬间 `index.get()` 答 `undefined`，与"名册里确实没有这个会话"无法区分。
+   *
+   * @param {string} sessionId
+   * @returns {Promise<{ teamId: string, agentId: string, isLead: boolean } | null>}
+   */
+  async function locateByRosterRead(sessionId) {
+    const teams = []
+    try {
+      const listed = await listTeams(root)
+      for (const summary of Array.isArray(listed?.teams) ? listed.teams : []) {
+        try {
+          teams.push(await readTeam(root, summary.id))
+        } catch {
+          // 一个团队读坏了不该让"我是谁"整体答不出来。
+        }
+      }
+    } catch {
+      return null
+    }
+    // ① 名册里的会话（迁移之前唯一有数据的路）
+    for (const team of teams) {
+      for (const record of Object.values(isRecord(team?.agents) ? team.agents : {})) {
+        if (record?.sessionId !== sessionId) continue
+        return { teamId: team.id, agentId: record.id, isLead: record.id === team.leadId }
+      }
+    }
+    // ② Bot 的前台会话（新路径：`bots/<botId>.json`）
+    try {
+      const listed = await listBots(root)
+      for (const bot of Array.isArray(listed?.bots) ? listed.bots : []) {
+        if (bot?.foregroundSessionId !== sessionId) continue
+        const legacyAgentId = oldAgentIdOf(bot.id)
+        const team = teams.find((item) => Object.hasOwn(isRecord(item?.agents) ? item.agents : {}, legacyAgentId))
+        if (team === undefined) continue
+        return { teamId: team.id, agentId: legacyAgentId, isLead: legacyAgentId === team.leadId }
+      }
+    } catch {
+      // 列 Bot 失败就当没有；名册那一路已经答过一遍了。
+    }
+    return null
+  }
+
+  /**
+   * 启动期的串行链：拿写权 → 迁老数据 → 补 Bot → 清假会话 → 建索引 → 建种子团队。
+   *
+   * 单独立出来是因为**两条代码路径**要排同一个队：路由装配那一块排 `seed()`，
+   * 事件接线那一块排迁移。没有它，`seed()` 会先于"拿写权"跑，首次启动建不出团队。
+   * @type {Promise<unknown>}
+   */
+  let startupChain = Promise.resolve()
+
+  /**
+   * 运行日志（结构化 NDJSON，落在 `<root>/logs/agent-team.log`）。
+   *
+   * 关键链路（派单 / 投递 / 群聊 / 物化 / 启动）都会在这里留一行，`rt.log` 给各模块用。
+   * 关闭方式：`config.log: false`。
+   */
+  const log = createLog({
+    root,
+    enabled: config?.log !== false,
+    level: typeof config?.logLevel === 'string' ? config.logLevel : 'info',
+    bodies: config?.logBodies === true,
+    onError: (message) => warn(message),
+    now,
+  })
+  log.log('info', 'boot.start', {
+    version: null,
+    root,
+    resetData: config?.resetData === true,
+    logLevel: log.level,
+  })
 
   const rt = {
     ctx,
     get,
     root,
+    /**
+     * ★ 工具定义提供方：`name → 完整定义`（宿主 `tools` 服务按名查）。
+     *
+     * ## 为什么这是「能力目录」能不能生效的那一半
+     *
+     * `materialize` 在 `setup(agentCtx)` 里调 `applyCapabilities(...)`，它**按名字**要一份
+     * 完整定义（`{ name, description, parameters, output: { schema, render }, execute }`），
+     * 然后 `agentCtx.tools.register(def)` 注册进这个 Agent 的作用域 —— 这正是规格 §3.5
+     * "删行而非 deny"的实现。
+     *
+     * 在此之前 `rt` **没有**这个入口（也没有 `tools` 定义容器），于是
+     * `definitionLookup` 恒回 `undefined`：成员声明 `capabilities: ['files']` 之后
+     * `registered: []`、`degraded: ['capability-tools']`，模型能看到的只有三个
+     * `team_*` —— 真宿主 e2e 实测 `offeredToModel: ["team_ask","team_post","team_update"]`。
+     * 也就是说"给成员配了文件读写"这件事从来没有生效过。
+     *
+     * ## 为什么读宿主 `tools.get(name)` 是对的
+     *
+     * 宿主的工具定义本来就装在 `tools` 服务里（`dsh-tool-fs` 等插件把 `read`/`write` 注册到
+     * 全局层）。`get(name)` 交回的就是注册时的那个**完整定义**（含 `execute`），不是投影过的
+     * schema，可以直接 `register` 到子作用域。这也正是 ds-bot `shareBotTools` 的做法
+     * （`tools.js:1836-1946`）：共享定义、按 scope 注册。
+     *
+     * 每次调用**现取** `ctx.get('tools')`：服务会在 fiber 重启窗口里变成 `undefined`
+     * （与 `agents` 同一条理由），缓存成对象会把"还没就绪"变成"永远没就绪"。
+     *
+     * @param {string} name 工具名（`read` / `write` / `pwsh` / `web_search` …）
+     * @returns {unknown} 完整定义；服务不在 / 没有这个名字时 `undefined`（调用方按
+     *   `no-definition` 记一笔，**不**猜一个假工具出来）
+     */
+    resolveTool(name, scope) {
+      if (typeof name !== 'string' || name === '') return undefined
+      const service = typeof get === 'function' ? get('tools') : undefined
+      if (service === null || service === undefined) return undefined
+      try {
+        // ★ 第二个实参是**作用域键**（宿主 `tools.get(name, scope)`）。
+        //
+        //   不带它读到的是"部署级全局视图"：真机上 `pwsh` 在全局，而 `read` / `write` /
+        //   `edit` / `glob` / `grep` / `web_*` / `skill` / `todo_write` 挂在 **agent preset
+        //   作用域**里 —— 于是九个工具全部答不出定义，成员只剩团队工具（真机日志：
+        //   `failed=["read:no-definition", …]`）。
+        if (typeof service.get === 'function') return service.get(name, scope)
+        // 老/替换实现可能只给 definitions()（数组）：按名字找一次，仍然只交手完整定义。
+        if (typeof service.definitions === 'function') {
+          return service.definitions().find((definition) => definition?.name === name)
+        }
+        return undefined
+      } catch {
+        // 服务在但查不动：当作"没有这个定义"，由 `applyCapabilities` 记 `resolve-failed`。
+        return undefined
+      }
+    },
     version: packageVersion(warn),
     platform: process.platform,
     installError: null,
 
     // —— 数据面 ——
     dataRoot: async () => root,
+    // ★ M5：Bot 的增删改（路由层用它，面板的"我的 Bots"再经 HTTP 调路由）。
+    //   写成功之后让身份索引失效：Bot 改了名/加了团队，`ownerOf` 的答案就可能变了。
+    listBots: async () => {
+      try {
+        return await listBots(root)
+      } catch (error) {
+        warn(`列 Bot 失败：${String(error?.message ?? error)}`)
+        return { bots: [], skipped: [] }
+      }
+    },
+    /**
+     * ★ M5：**同步**版 Bot 列表，给快照用。
+     *
+     * 快照是 1 Hz 轮询的热路径，不能为它加一次 `await` 读目录；这里读的是
+     * {@link rebuildSessionIndex} 最近一次建索引时已经读进来的那份（`sessionIndexBots`）。
+     * 代价是慢一拍（最多一个索引寿命），换来的是轮询里零额外 IO。
+     */
+    botsSnapshot: () => ({ bots: sessionIndexBots }),
+    /**
+     * ★ M3：「这个成员对应的 Bot 是什么」—— **同步**。
+     *
+     * `group.js` 的补单要在**团队锁内**决定"这一轮最多补几条"，那里不能 `await` 读盘，
+     * 更不能去摸第二个目录（两把锁互相等是最难查的挂死）。所以这里读的是最近一次建索引
+     * 已经读进来的那份 `sessionIndexBots`：代价是慢一拍，换来的是锁内零 IO。
+     *
+     * 名册 id（`a_xxx`）与 Bot id（`b_xxx`）是两套命名，所以两种都试 —— 与
+     * `lib/tools/member.js` 的 `botIdCandidatesOf` 同一个道理。
+     *
+     * @param {string} teamId
+     * @param {string} agentId - 名册里的成员 id
+     * @returns {object | undefined} 找不到就 undefined（调用方按"名额 1"处理）
+     */
+    botOf: (teamId, agentId) => {
+      void teamId
+      if (typeof agentId !== 'string' || agentId === '') return undefined
+      const bots = Array.isArray(sessionIndexBots) ? sessionIndexBots : []
+      const candidates = agentId.startsWith('a_') ? [`b_${agentId.slice(2)}`, agentId] : [agentId]
+      for (const botId of candidates) {
+        const bot = bots.find((entry) => entry?.id === botId)
+        if (bot !== undefined) return bot
+      }
+      return undefined
+    },
+    readBot: (botId) => readBot(root, botId),
+    writeBot: async (botId, bot) => {
+      const result = await writeBot(root, botId, bot)
+      invalidateSessionIndex()
+      // ★ 快照的同步源必须跟着写一起变。`botsSnapshot()` 读的是 `sessionIndexBots`，
+      //   而它平时只在 `rebuildSessionIndex`（最多 2 秒 TTL）里刷新 —— 面板建完 Bot
+      //   立刻 `bump` 时如果索引还没重建，概览上就少一张卡（真机表现为"新建了不出现"）。
+      //   一次列目录很便宜，放在写操作之后做，换来"写进去立刻看得见"。
+      try {
+        sessionIndexBots = (await listBots(root)).bots
+      } catch {
+        // 读不回来就维持旧缓存，下一轮索引会补。
+      }
+      return result
+    },
+    deleteBot: async (botId) => {
+      const result = await deleteBot(root, botId)
+      invalidateSessionIndex()
+      try {
+        sessionIndexBots = (await listBots(root)).bots
+        sessionIndexTasks = sessionIndexTasks.filter((task) => task?.botId !== botId)
+      } catch {
+        // 同上。
+      }
+      return result
+    },
     // 账本关掉之后回 `null`：派活一律 `ledger-unavailable`（不派、不崩），而不是把
     // `statement has been finalized` 抛给一个正在卸载的调用方（fix round 1 / I-3）。
     db: async () => {
@@ -653,11 +1122,36 @@ export function apply(ctx, config = {}) {
     // —— 写面：与 `writeTeam` **同一个** pid 判据，不一致就明说（fix round 1 / I-1）——
     writeTeam: async (teamId, team) => {
       await assertWriteIdentity(teamId, 'write')
-      return writeTeam(root, teamId, team)
+      const result = await writeTeam(root, teamId, team)
+      // ★ 写成功之后让 `locate` 的索引失效：名册变了，"我是谁"的答案就可能变了。
+      //   不做这一步的话，认领 / 解绑之后最多 2 秒内 `locate` 仍答旧值 —— 真宿主 e2e 实测：
+      //   解绑之后 `locate` 还答"我是 Lead"，于是一个已经放开团队的会话仍能调 `team_*`。
+      invalidateSessionIndex()
+      return result
     },
     mutateTeam: async (teamId, fn) => {
       await assertWriteIdentity(teamId, 'mutate')
-      return mutateTeam(root, teamId, fn)
+      // ★ 包一层 `fn`：事务里的那份 `team` 就是**改完之后**的名册，零额外 IO 就能把
+      //   Lead 会话镜像同步到最新（执行层守卫是同步的，只能读这份内存镜像）。
+      //
+      //   为什么必须在这里兜底：认领 / 解绑 / 物化都会写 `agents[*].sessionId`，
+      //   漏掉任何一处，守卫就会把真正的 Lead 判成"不是 Lead"——真机症状是
+      //   Lead 回答"我这边看不到任何成员"（2026-12-04）。
+      let seen = null
+      let result
+      try {
+        result = await mutateTeam(root, teamId, (team) => {
+          seen = team
+          return fn(team)
+        })
+      } catch (error) {
+        // 事务失败 = 名册没落盘，**不能**拿内存里那份改了一半的对象去更新镜像。
+        throw error
+      }
+      if (seen !== null) syncLeadMirrorFromTeam(rt, seen)
+      // 同上：事务里可能改了 `agents[*].sessionId`（认领 / 解绑 / 物化都在改它）。
+      invalidateSessionIndex()
+      return result
     },
     listTeams: () => listTeams(root),
 
@@ -705,6 +1199,19 @@ export function apply(ctx, config = {}) {
     // —— 落盘 ——
     warn,
     now,
+    /**
+     * 运行日志（见 `lib/log.js`）。子记录器：`rt.log.child({ team: id })`。
+     *
+     * 用法约定：事件名用 `域.动作`（`dispatch.claim` / `deliver.ok` / `group.say`），
+     * 上下文只放**一层扁平值**（`team` / `agent` / `task` / `work` / `reason` / `ms`）。
+     */
+    log,
+    /**
+     * 读日志尾部（面板诊断 / 我自查用）。
+     * @param {{ lines?: number, level?: string, event?: string }} [options]
+     * @returns {Promise<object[]>}
+     */
+    readLog: (options) => readLogTail(root, options),
 
     // —— 给 Task 19/20/21 的问询面（模块注释 §2） ——
     teams: async () => {
@@ -751,11 +1258,66 @@ export function apply(ctx, config = {}) {
       //
       // 命中即答；**未命中就当场重建索引再答一次**：新会话（刚物化出来的成员）的边如果被
       // "2 秒前的旧索引"挡回去，用户看到的就是"派了没动"。重建的代价只在真正的新会话上付。
+      //
+      // ⚠️ 快路径只在**索引是当前代**的才走。一次 `mutateTeam` 会 `clear()` 索引并 ++代次；
+      // 如果这里只看"时间戳还新鲜"，就会从一份**被清空的**索引里查，得到 `null` ——
+      // 静默答"这个人不存在"，而名册上明明有。这就是那条偶发红的根因。
+      /**
+       * 快路径的判据是"**自上次建索引以来，名册没被本窗口写过**"，而不只是"时间还新鲜"。
+       *
+       * `invalidateSessionIndex()` 在每次 `mutateTeam` / `writeTeam` 之后都会 `clear()` 索引并
+       * ++代次 —— 那一刻索引里**一条都没有**。如果这里仍然只看时间戳，就会从空表里查，
+       * 得到 `null`，静默答"这个会话不属于任何团队"，而名册上明明写着它属于谁。
+       * 所以两条同时成立才走快路径：时间新鲜 + 索引就是当前代。
+       */
       const fresh = Number.isFinite(sessionIndexAt) && now() - sessionIndexAt <= SESSION_INDEX_TTL_MS
+        && sessionIndex.generation === indexGeneration
+        // ★ 代次标记**不等于**内容是新读的：三轮都没抢到写时，`rebuildSessionIndex` 仍会给
+        //   一份**旧内容**打上当前代次（它不能把"过期"当"没有"）。这种索引的命中不可信。
+        && committedGeneration === indexGeneration
       let hit = fresh ? sessionIndex.get(sessionId) : undefined
+      // ★ **索引过期就没有"没有"这个答案**：时间戳过期或代次不符时，就算查到了也要重建一次
+      //   再确认。否则一份旧的空表会让 `locate` 直接答 `null` —— 而名册上明明写着这个人。
+      if (!fresh) hit = undefined
       if (hit === undefined) {
-        const index = await rebuildSessionIndex()
-        hit = index.get(sessionId)
+        /**
+         * 重建 → 再查 → 还不中就重来，最多 3 轮。
+         *
+         * 判据有**两条**，缺一不可：
+         *
+         * 1. **代次变了**（读盘期间有人 `mutateTeam`）→ 那一次结果作废，重来；
+         * 2. **索引是空的但名册读得出来** → 说明这次重建撞上了"写操作刚清空索引、代次还没轮到
+         *    它"的窗口；这时 `get` 返回 `undefined` 不代表"名册里没有这个人"。
+         *
+         * 第 2 条是被一次真实偶发逼出来的（单独跑 10 次红 2 次）：只比代次时，
+         * 一次在清理窗口里完成的重建会把空索引当成"正确答案"，`locate` 于是答 `null` ——
+         * 用户看到的是"刚认领的会话认不出我是谁"。
+         */
+        let trustedAnswer = false
+        for (let attempt = 0; attempt < 3 && hit === undefined; attempt += 1) {
+          const index = await rebuildSessionIndex()
+          // 只认"**这一次**调用确实提交成功"的内容。三轮都没抢到写时，索引指针指向的是
+          // 上一份（可能已被清空 / 已过期）的内容，`get` 的答案不能当结论。
+          const trusted = committedGeneration === indexGeneration
+          if (trusted) {
+            hit = index.get(sessionId)
+            trustedAnswer = true
+          }
+          // 其它情况（读盘期间有人写、三轮都没抢到）一律重来。
+          if (hit !== undefined || trusted) break
+        }
+        /**
+         * 三轮都没拿到可信的索引 → **直接读一次名册**，不信任手里的旧内容。
+         *
+         * 只在"连一次可信重建都抢不到"时才走到这里（写操作一直插队）：那时
+         * `index.generation === indexGeneration` 并不能证明内容是新读的 ——
+         * `rebuildSessionIndex` 三轮都没抢到时会照常打当前代次标记并交回旧内容。
+         * 触发窗口极窄，但真机上的表现与"刚建好的会话认不出自己是谁"完全一样。
+         *
+         * 不放在**普通未命中**上：那会把每个不属于本插件的会话（用户自己的会话）都变成
+         * 一次全量读盘，而"重建后仍然查不到"本来就是缓存未命中的正常答案。
+         */
+        if (hit === undefined && !trustedAnswer) hit = await locateByRosterRead(sessionId) ?? undefined
       }
       // 未命中 → 重建。**重建失败也要答"不知道"**，不能让异常沿着事件回调冒到宿主。
       if (hit === undefined) return null
@@ -771,7 +1333,83 @@ export function apply(ctx, config = {}) {
    * 这里只能读缓存：`teamWorkspaceCache` 由装配期与每次 `readTeam` 之后的刷新填。缓存为空
    * 时回落到 `<root>/workspaces/default` —— 不猜团队在哪个盘上。
    */
-  rt.workspacePathOf = (teamId) => workspacePath(root, teamId, teamWorkspaceCache.get(teamId))
+  rt.workspacePathOf = (teamId) => {
+    void teamId
+    return sharedWorkspacePath(root)
+  }
+  /**
+   * 把一个团队的工作区目录**真的建出来**（幂等，失败只 warn）。
+   *
+   * @param {string} teamId
+   * @returns {Promise<string | null>} 目录路径；建不出来时 `null`
+   */
+  rt.ensureWorkspaceOf = async (teamId) => {
+    if (typeof teamId !== 'string' || teamId === '') return null
+    const path = rt.workspacePathOf(teamId)
+    try {
+      await mkdir(path, { recursive: true })
+    } catch (error) {
+      warn(`建不出团队工作区 ${path}：${String(error?.message ?? error)}`)
+      return null
+    }
+    // ★ 把目录**登记成宿主的 Workspace**（用户 2026-12-04：会话要在宿主的 Workspace 里
+    //   看得到，参考 DS-BOT）。
+    //
+    //   只建目录是不够的：宿主的 Workspace 列表读的是 `workspaceRegistry`，它只认自己
+    //   登记过的目录。不登记的话，团队会话在宿主侧"没有家"—— 用户在 Workspace 面板里
+    //   看不到它们，也就找不到会话历史。
+    await registerTeamWorkspace(rt, teamId, path)
+    return path
+  }
+  /**
+   * 把一个团队工作区登记进宿主的 `workspaceRegistry`，并把这支团队**已经物化**的会话
+   * 挂进去（幂等；宿主没提供注册表时安静跳过）。
+   *
+   * 失败一律不抛：工作区登记是"让用户能在宿主里找到会话"的方便，不该让派单/启动失败。
+   *
+   * @param {object} rt
+   * @param {string} teamId
+   * @param {string} path - 已经存在的目录。
+   * @returns {Promise<{ registered: boolean, workspaceId: string | null, attached: number }>}
+   */
+  rt.registerTeamWorkspace = (teamId, path) => registerTeamWorkspace(rt, teamId, path ?? rt.workspacePathOf(teamId))
+  /**
+   * ★ 真任务各建一条会话（用户 2026-12-04）：调度器在 `kind: 'task'` 的派单里调它。
+   *
+   * 只有装配层给了这个入口，调度器才走"每条任务一条会话"那条路；没给（单测、老装配）
+   * 就退回复用前台会话 —— 派单形状与改造前逐字一致。
+   *
+   * ## 为什么先物化一次成员的前台会话
+   *
+   * 主对话**永远**落在成员的前台会话里，而「成员是谁 / 我该怎么回话」的身份链
+   * （`rt.locate`、执行层守卫的 Lead 镜像、`team_update` 回递给 Lead）全部按
+   * `agents[x].sessionId` 建索引。一个从没被主对话叫醒过的成员 `sessionId` 是 `null` ——
+   * 它的任务会话建出来了，可它自己的身份还是一片空白：`team_update` 在那条任务会话里
+   * 会答 `unknown-session`，结果回不到任何人手上。
+   *
+   * `materialize` 是幂等的（有活会话就复用），所以这一步对已经物化过的成员没有代价。
+   *
+   * ## 工作区
+   *
+   * 任务会话要进团队工作区，否则用户在 Workspace 里看不到它。`registerTeamWorkspace`
+   * 自己幂等，读名册时会把 `task.sessionId` 一并挂上 —— 这里只是"再登记一次"。
+   *
+   * 失败一律不抛：派活本身由调度器按返回值决定退回前台会话。
+   */
+  rt.spawnTaskSession = async (input) => {
+    const { materialize } = await import('./lib/members/materialize.js')
+    const member = await materialize(rt, input.teamId, input.agentId)
+    if (member?.ok !== true) {
+      return { ok: false, code: String(member?.reason ?? 'member-session-failed'), message: String(member?.detail ?? '成员的前台会话没建出来') }
+    }
+    const spawned = await spawnTaskSession(rt, input)
+    if (spawned.ok !== true) return spawned
+    // 任务会话要进团队工作区：`registerTeamWorkspace` 是幂等的，读名册时会把
+    // `task.sessionId` 一并挂上（见那个函数的会话收集）。这里只负责"再登记一次"，
+    // 让刚建出来的会话尽快出现在宿主的工作区列表里。
+    void Promise.resolve(rt.registerTeamWorkspace(input.teamId)).catch(() => undefined)
+    return spawned
+  }
 
   // ── ⑤ 模块装配（顺序即依赖方向） ───────────────────────────────────────────────
   let scheduler = null
@@ -829,18 +1467,58 @@ export function apply(ctx, config = {}) {
      * 幂等由 `ensureSeedTeam` 内部保证（`listTeams()` 非空就什么都不做）。失败**不抛**：
      * 建不出团队不该让整个插件装不上，只是面板第一屏是空态。
      */
+    /**
+     * ★ 建种子团队**之前必须先拿到写权**。
+     *
+     * `ensureSeedTeam` 要 `writeTeam`，而 `writeTeam` 的门禁是 `isHeld(root)` —— 锁还没到手时
+     * 一律抛 `read-only`。这个函数原来被 `ctx.setTimeout(seed, 0)` 直接排上，而
+     * `ensureWriteAccess('startup')` 是另一条并发链路：两条没有先后，首次启动时 seed 常常
+     * 先跑、撞上"锁还没写"，失败被 catch 成一行 warn —— **团队根本没建出来**，面板空态。
+     * （真机复现：不预先持有写权时 `seededByStartup:false`。）
+     *
+     * 所以这里自己先 `ensureWriteAccess` 再建。拿不到写权也不放弃：交给重试定时器那次
+     * 会再走一遍（`ensureSeedTeam` 是幂等的，已有团队就什么都不做）。
+     */
     const seed = () => {
-      ensureSeedTeam(rt)
-        .then((result) => {
+      void ensureWriteAccess('seed')
+        .catch(() => undefined)
+        .then(() => ensureSeedTeam(rt))
+        .then(async (result) => {
+          log.log('info', 'boot.seed', {
+            created: result.created === true,
+            team: result.teamId ?? null,
+            members: result.memberCount ?? null,
+            reason: result.reason ?? null,
+          })
           if (result.created === true) rt.logger?.info?.('[dsh-vyra-agent-team] 已建最小团队 ' + result.teamId)
           else if (result.reason !== 'exists') warn('最小团队没建起来：' + String(result.reason))
+          // ★ 工作区目录只建**一个**（用户 2026-12-05：智能团队工作区越来越多，只需要一个）。
+          //   以前是"每支团队一个目录"，而且启动时逐支团队各登记一次 —— 反复建团队 /
+          //   重启就会在宿主 Workspace 列表里攒出一排同名条目。
+          //   现在只有 `<root>/workspace`，登记一次即可（`ensureWorkspaceOf` 幂等）。
+          const listed = await rt.listTeams().catch(() => null)
+          const firstTeam = (Array.isArray(listed?.teams) ? listed.teams : [])
+            .map((summary) => summary.id)
+            .find((id) => typeof id === 'string' && id !== '')
+          if (firstTeam !== undefined) {
+            try {
+              await rt.ensureWorkspaceOf(firstTeam)
+            } catch (error) {
+              warn(`智能团队工作区没建起来：${String(error?.message ?? error)}`)
+            }
+          }
         })
         .catch((error) => warn('最小团队没建起来：' + String(error?.message ?? error)))
     }
     // 走宿主定时器（`ctx.setTimeout` 是 cordis 的 effect 作用域定时器，卸载时自动清）；
     // 拿不到就立刻做，别因此丢功能。
-    if (typeof ctx.setTimeout === 'function') ctx.setTimeout(() => seed(), 0)
-    else seed()
+    //
+    // 排到**启动迁移链之后**：`seed()` 自己会先拿写权，但和迁移链并发发起时两边会互相排队
+    // （`ensureWriteAccess` 是串行的），谁先谁后没有意义，还多付一次重试。串起来顺序更清楚：
+    // 拿写权 → 迁老数据 → 清假会话 → 建种子团队。
+    startupChain = startupChain.then(() => seed())
+    if (typeof ctx.setTimeout === 'function') ctx.setTimeout(() => { void startupChain }, 0)
+    else void startupChain
   } catch (error) {
     rt.routes = null
     rt.installError = { where: 'routes', message: String(error?.message ?? error) }
@@ -910,13 +1588,155 @@ export function apply(ctx, config = {}) {
   let timer = null
   /** `agent/status` 监听解绑函数（由 {@link subscribeStatus} 给出，**总会**是可调用的）。 */
   let offStatus = () => undefined
+  /** `system-prompt/assemble` 监听解绑函数（同上）。 */
+  let offAssemble = () => undefined
+  /** `session/event` 监听解绑函数。 */
+  let offSession = () => undefined
+  /**
+   * 每个会话已处理到哪个 `seq`。
+   *
+   * 宿主每次发布都推**完整快照**（`surfaceManager.log` 是整条 log），不做去重就会把同一条
+   * `turn/end` 处理几十遍。按会话记已是上限，得到"只处理新事件"。
+   * @type {Map<string, number>}
+   */
+  const seenTurnSeq = new Map()
+  /** 正在处理的会话（防止同一轮的两次推送并发收尾同一条任务）。 */
+  const failingSessions = new Set()
+
+  /**
+   * 一轮**报错退出** → 把这条会话上的开放任务判失败并释放名额。
+   *
+   * 没有这一步，模型一旦启动就报错（真机：Bot 没配模型），任务会永远停在 `in_progress`、
+   * work 永远 `running` —— 那个 Bot 的名额被永久占住，用户下一句话只能排队。
+   *
+   * @param {object} event - `session/event` 的第一个参数。
+   */
+  /**
+   * `session/event` 的**真实载荷是 `(session, event)` 两个位置参数**（实测宿主
+   * `dsh-session/lib/index.js`：`invokeContainedSessionObservers(..., 'session/event', entry.id, [this, event], ...)`）。
+   *
+   * 这里同时兼容两种形状：
+   * - 宿主现行：`(session, event)` —— `event` 是**单条** `{ type, seq, data }`；
+   * - 旧/替身：一个整快照 `{ surfaceManager: { log: [...] } }`。
+   *
+   * 以前只按第一种参数读"`event.surfaceManager.log`"，于是每次都是 `undefined`：
+   * 轮次报错永远收不到，任务停在 `in_progress`、名额不释放（用户 2026-12-04 的
+   * "报错了还显示正在处理"）。
+   */
+  function onSessionEvent(session, event) {
+    if (disposed) return
+    const sessionId = sessionIdOfEvent(session) ?? sessionIdOfEvent(event)
+    if (sessionId === null || failingSessions.has(sessionId)) return
+    // 现行形状：单条事件。旧形状：整快照。两种都交给 `turnFailureOf` 判。
+    const failures = event === undefined
+      ? failedTurnsOf(session, seenTurnSeq, sessionId)
+      : [turnFailureOf(event)].filter((failure) => failure !== null)
+    if (failures.length === 0) return
+    failingSessions.add(sessionId)
+    void (async () => {
+      try {
+        const where = await rt.locate(sessionId)
+        if (where === null) return
+        for (const failure of failures) {
+          const outcome = await failOpenTasksOf(rt, {
+            teamId: where.teamId,
+            agentId: where.agentId,
+            sessionId,
+            message: failure.message,
+            code: failure.code,
+          })
+          if (outcome.failed.length === 0) continue
+          log.log('error', 'turn.failed', {
+            team: where.teamId,
+            agent: where.agentId,
+            session: sessionId,
+            turn: failure.turn,
+            tasks: outcome.failed,
+            code: failure.code,
+            message: failure.message,
+          })
+          // 名额释放了就叫醒一次：可能还有排队任务等着派。
+          kickWithoutAwait(scheduler, where.teamId, where.agentId, kickHook)
+        }
+      } catch (error) {
+        warn(`处理轮次失败时出错（不影响其它链路）：${String(error?.message ?? error)}`)
+      } finally {
+        failingSessions.delete(sessionId)
+      }
+    })()
+  }
 
   ctx.effect(() => {
     // 订阅**先挂上**（而不是等到 apply 末尾）：边随时可能到达，`disposed` 一置位就一律不处理。
     // 这是**本 effect 的第一个副作用**，所以 `ctx.effect` 的回调先返回时监听已经在位。
     offStatus = subscribeStatus(ctx, onAgentStatus, warn)
-    // 启动时的那次 acquire 不阻塞 apply（它要读盘）：在 effect 里发起，结论写进 writeState。
-    void ensureWriteAccess('startup').catch(() => undefined)
+    // ★ P1：「普通会话 = 团队 Lead」的**兜底**注入点。认领那一刻 `team_lead` 已经当场装上了
+    //   工具；这里管的是它没覆盖到的那几条路（宿主没交 agent.ctx、插件重载、会话在另一个
+    //   窗口认领过）—— 每轮装配时按 `rt.locate` 补一次，幂等、出错不打断装配。
+    offAssemble = subscribeAssemble(ctx, createAssembleHook(rt), warn)
+    // ★ 轮次失败 → 任务失败（用户 2026-12-04：进行中的任务失败了要自己停止并报错）。
+    offSession = subscribeSessionEvent(ctx, onSessionEvent, warn)
+
+    // ★ M1：Bot 身份段。每轮按 `context.agent.id` 现算"我是哪个 Bot"。
+    //   与上面那个 assemble 钩子是**两件事**：钩子管"把工具补上"，这一段管"知道自己是谁"。
+    const identityReport = installIdentitySection(
+      ctx,
+      createIdentityResolver({
+        registry: () => registry,
+        // 用最近一次建索引时读到的快照：身份段每轮都会被调到，不能每轮重读盘
+        bots: () => sessionIndexBots,
+        tasks: () => sessionIndexTasks,
+      }),
+      warn,
+    )
+    if (identityReport.installed !== true) {
+      warn(`Bot 身份段未装上（${identityReport.reason}）：模型不知道自己是谁，但团队仍可运行`)
+    }
+    // ★ M0：启动时把老数据迁到 Bot 模型。永不抛，失败了也只是"暂时按旧模型显示"。
+    //
+    // ⚠️ **必须等写权落定之后再迁**（真机踩到的：面板一片"还没有 Bot"）：
+    //   迁移要写 `bots/`，而 `writeBot` 的门禁是 `isHeld(root)` —— 它看的是 `state.lock`。
+    //   这一行原本和下面的 `ensureWriteAccess('startup')` **并发发起**，两者没有顺序关系；
+    //   迁移先跑到 `writeBot` 时锁文件里写的还是别人的/还没有，于是直接抛 `read-only`，
+    //   异常被 `catch` 吞成一行 warn，**数据永远迁不成**，面板就一直是空态。
+    //
+    //   先 `await` 拿写权，再迁；拿不到写权（另一个窗口确实持锁）就跳过迁移 —— 那是
+    //   正确的：那个窗口自己会迁。本窗口在定时重试拿到写权后不再补迁移，因为那时
+    //   `bots/` 已由对方写好，`runMigration` 会自己返回 `already-migrated`。
+    /**
+     * 启动链：拿写权 → 迁老数据 → 补齐 Bot → 清假会话 → 建索引。
+     *
+     * `startupChain` 同时是"种子团队"那一步的排队点（见下面的 `seed()`）：两条链共用它，
+     * 保证"建团队"永远发生在"拿写权"之后。
+     */
+    startupChain = ensureWriteAccess('startup')
+      .catch(() => undefined)
+      .then((state) => {
+        log.log('info', 'boot.write-access', { readOnly: state?.readOnly !== false, reason: state?.reason ?? null })
+      })
+      .then(() => migrateOnStartup(root, warn))
+      .catch(() => undefined)
+      // ★ 反向补齐 Bot：迁移只覆盖"有 `bots/`/`tasks/` 目录"的路径，而真机上更常见的是
+      //   "名册里有人、bots/ 里没有它"（群聊 @ 得到、面板列不出来）。这一步把两者收敛。
+      .then(() => syncTeamBotLinks(rt, { warn }).catch(() => ({ created: [], skipped: [] })))
+      // ★ 清掉不可信的会话 id（`session-1` 这类迁移遗留）。不清的话，那条记录会让
+      //   派单永远在"物化失败 → 回滚"之间打转，用户看到"发了消息一直排队"。
+      .then(() => clearStaleSessions(rt, { warn }).catch(() => ({ cleared: [] })))
+      .then((cleared) => {
+        if (Array.isArray(cleared?.cleared) && cleared.cleared.length > 0) {
+          log.log('warn', 'boot.stale-sessions-cleared', { cleared: cleared.cleared })
+        }
+      })
+      .then((sync) => {
+        if (Array.isArray(sync?.created) && sync.created.length > 0) {
+          info(`按团队名册补齐了 ${sync.created.length} 个 Bot：${sync.created.join(', ')}`)
+        }
+      })
+      // 迁完之后立刻建一次索引：面板首屏就能看到 Bot，而不是等某个会话创建才触发
+      .then(() => rebuildSessionIndex().catch(() => undefined))
+      .catch(() => undefined)
+    // 启动时的那次 acquire 不阻塞 apply（它要读盘）：上面那一串已经把它发起过了，
+    // 迁移排在它后面。这里不再重复发起第二次 —— 两次 acquire 会互相排队，多一次没有意义。
     // 定时重试（§3 的第二条路）。测试可以注入 `config.setInterval` 拿一个可手摇的替身。
     const every = hooks.setInterval ?? setInterval
     timer = every(() => {
@@ -966,6 +1786,10 @@ export function apply(ctx, config = {}) {
     // ② 再解绑监听。
     offStatus()
     offStatus = () => undefined
+    offAssemble()
+    offAssemble = () => undefined
+    offSession()
+    offSession = () => undefined
     // ③ 账本：有界等待在途边跑完（最多 `UNLOAD_GRACE_MS`），再等 `openDb` 落定，最后关。
     //    **不** dispose 任何会话（规格 §4.5）：会话的生命周期归宿主。
     return closeLedgerAfterInFlight()
@@ -1127,6 +1951,31 @@ function hostAgentsView(registry) {
 }
 
 /**
+ * 用一份**名册**刷新 Lead 会话镜像（`rt.leadSessions`：`sessionId → teamId`）。
+ *
+ * 执行层守卫（`tools.guard`）是宿主**同步**调的，只能读内存里这份 Map；而"谁是 Lead"
+ * 的权威是名册。任何一次名册写入（认领 / 解绑 / 物化 / 手工改）之后都必须同步它，
+ * 否则守卫会把真正的 Lead 判成"不是 Lead"——真机症状是 Lead 回答"我这边看不到任何成员"。
+ *
+ * 幂等：先把这支团队的旧条目删掉，再写新的。名册里 Lead 没有 `sessionId` 时只删不写。
+ *
+ * @param {object} rt
+ * @param {object} team
+ * @returns {void}
+ */
+function syncLeadMirrorFromTeam(rt, team) {
+  if (team === null || typeof team !== 'object') return
+  const teamId = typeof team.id === 'string' ? team.id : ''
+  if (teamId === '') return
+  if (!(rt.leadSessions instanceof Map)) rt.leadSessions = new Map()
+  const mirror = rt.leadSessions
+  for (const [sessionId, owner] of mirror) if (owner === teamId) mirror.delete(sessionId)
+  const lead = team.agents !== null && typeof team.agents === 'object' ? team.agents[team.leadId] : undefined
+  const sessionId = lead !== null && typeof lead === 'object' ? lead.sessionId : null
+  if (typeof sessionId === 'string' && sessionId !== '') mirror.set(sessionId, teamId)
+}
+
+/**
  * 定时重试的间隔：默认 {@link WRITE_RETRY_MS}，夹在 [1s, 1h]。
  * @param {unknown} value - `config.writeRetryMs`
  * @returns {number}
@@ -1219,6 +2068,53 @@ function kickWithoutAwait(scheduler, teamId, agentId, kick) {
  * @param {(message: string) => void} warn
  * @returns {() => void}
  */
+/**
+ * 从 `session/event` 的载荷里取会话 id。
+ *
+ * 实测形状：`{ surfaceManager: { log: [...] }, header: { id } }`，另外几种可能的兜底
+ * （`payload.sessionId` / `payload.agent.id`）也认 —— 宿主换形状时不该整条链路静默失效。
+ *
+ * @param {unknown} event
+ * @returns {string | null}
+ */
+function sessionIdOfEvent(event) {
+  if (event === null || typeof event !== 'object') return null
+  for (const candidate of [event.sessionId, event?.id, event?.header?.id, event?.agent?.id, event?.session?.id]) {
+    if (typeof candidate === 'string' && candidate !== '') return candidate
+  }
+  return null
+}
+
+/**
+ * 订阅 `session/event`，**总是**返回一个可调用的解绑函数（形状与 {@link subscribeStatus} 一致）。
+ *
+ * @param {object} ctx
+ * @param {(event: unknown) => void} handler
+ * @param {(message: string) => void} warn
+ * @returns {() => void}
+ */
+function subscribeSessionEvent(ctx, handler, warn) {
+  let off = null
+  try {
+    if (typeof ctx?.on === 'function') {
+      const returned = ctx.on('session/event', handler)
+      if (typeof returned === 'function') off = returned
+    }
+  } catch (error) {
+    warn(`订阅 session/event 失败（轮次失败不会自动收尾任务）：${String(error?.message ?? error)}`)
+  }
+  return () => {
+    if (off !== null) {
+      try {
+        off()
+      } catch {
+        // 已经解绑过了。
+      }
+      off = null
+    }
+  }
+}
+
 function subscribeStatus(ctx, handler, warn) {
   let off = null
   try {
@@ -1241,6 +2137,48 @@ function subscribeStatus(ctx, handler, warn) {
     }
     try {
       if (typeof ctx?.off === 'function') ctx.off('agent/status', handler)
+    } catch {
+      // 同上。
+    }
+  }
+}
+
+/**
+ * 订阅 `system-prompt/assemble`，**总是**返回一个可调用的解绑函数。
+ *
+ * 与 {@link subscribeStatus} 同一套"两种取消方式都接住"的做法：Cordis 的 `ctx.on` 返回
+ * disposer；个别宿主版本要在 `ctx.off` 上再问一次。
+ *
+ * 订阅失败只是"兜底那条路没有"，主路径（`team_lead` 当场注册）不受影响 —— 所以 `warn`
+ * 一行就够，不拒载。
+ *
+ * @param {object} ctx
+ * @param {Function} handler `(assembly, context, next) => Promise<assembly>`
+ * @param {(message: string) => void} warn
+ * @returns {() => void}
+ */
+function subscribeAssemble(ctx, handler, warn) {
+  let off = null
+  try {
+    if (typeof ctx?.on === 'function') {
+      const returned = ctx.on('system-prompt/assemble', handler)
+      if (typeof returned === 'function') off = returned
+    }
+  } catch (error) {
+    warn(`订阅 system-prompt/assemble 失败（认领过的会话要靠 team_lead 当场装工具）：${String(error?.message ?? error)}`)
+  }
+  return () => {
+    if (off !== null) {
+      try {
+        off()
+      } catch {
+        // 已经解绑过了。
+      }
+      off = null
+      return
+    }
+    try {
+      if (typeof ctx?.off === 'function') ctx.off('system-prompt/assemble', handler)
     } catch {
       // 同上。
     }
@@ -1275,23 +2213,285 @@ function openLedger(root, warn) {
 /**
  * 团队工作区目录（物化的 `meta.cwd`）。
  *
- * P0 的约定：`<root>/workspaces/<workspaceId>`。团队记录里的 `workspaceId` 是**工作区 id
- * 不是路径**（`web-routes.js` 的 `create-team` 缺省给 `'default'`），把它落成数据根目录
- * 下面的一层目录，至少保证"两个团队不共用一个 cwd"，且一定在 `$DSH_HOME` 里（不会因为
- * 用户给了一个离谱的 `workspaceId` 就把会话的根目录指到磁盘别处）。
+ * 约定：`<root>/workspaces/<workspaceId>`，而 `workspaceId` 缺省就是**团队 id**
+ * （`create-team` / `ensureSeedTeam` 都这么写）。于是"一个团队一个目录"，两支团队不会
+ * 共用一个 cwd。
  *
- * 同步、不落盘：`rt.workspacePathOf` 的契约是同步取值（`materialize` 直接把它塞进
- * `meta.cwd`）。目录由宿主的会话创建过程按需建立。
+ * ## 为什么目录由**我们**建，而不是指望宿主
+ *
+ * `workspacePathOf` 的契约是同步取值（`materialize` 直接塞进 `meta.cwd`），写不成目录。
+ * 早先的注释写着"目录由宿主的会话创建过程按需建立"——**宿主并不会建它**，于是
+ * `agents.create({ meta: { cwd } })` 拿到一个不存在的 cwd，物化在宿主内部失败
+ * （`materialize` 里为此专门 mkdir 过，但那只在派单时才跑到）。
+ *
+ * 用户要的是"会话的历史与产物落在哪看得见"。所以除了 `materialize` 的那次兜底，
+ * 装配期与建团队之后也各建一次（幂等）。
  *
  * @param {string} root
  * @param {string} teamId
  * @param {string} [workspaceId]
  * @returns {string}
  */
-function workspacePath(root, teamId, workspaceId) {
-  const segment = safeSegment(typeof workspaceId === 'string' && workspaceId !== '' ? workspaceId : teamId)
-  return join(root, 'workspaces', segment)
+/**
+ * 把团队工作区登记进宿主，并把名册上已有的会话挂到它下面。
+ *
+ * 为什么要两件事一起做：宿主的 `workspaceRegistry.create(path, title)` 只登记目录；
+ * 会话要出现在这个 Workspace 的会话列表里，还得 `entity.attachSession(sessionId)` ——
+ * 而 `attachSession` 会用会话头里的 `cwd` 校验（我们的会话头 `meta.cwd` 正是这个目录，
+ * 所以能过）。
+ *
+ * 全程 best-effort：注册表不在（精简装配 / probe 宿主）就返回 `registered:false`，不报错。
+ *
+ * @param {object} rt
+ * @param {string} teamId
+ * @param {string} path
+ * @returns {Promise<{ registered: boolean, workspaceId: string | null, attached: number }>}
+ */
+/**
+ * 把宿主 Workspace 列表里**本插件留下的重复条目**收掉，只留 `keepPath` 那一个。
+ *
+ * 用户 2026-12-05：「智能团队工作区越来越多了，只需要一个即可」。
+ *
+ * 以前每个团队、每次重建都 `registry.create()` 一次，而 `create()` 只要路径没登记过就
+ * 新建一条 —— 于是同一个数据根下攒出一排同名「智能团队」。
+ *
+ * 判据只有两条，都很保守（**只删自己造成的**）：
+ *
+ * 1. 路径在本插件的 `workspaces/` 目录下面（`<dataRoot>/workspaces/...`）——
+ *    用户自己建的、别的插件建的工作区一律不碰；
+ * 2. 不是 `keepPath` 那一个。
+ *
+ * 只删**登记**，不删目录与会话日志（宿主 `delete()` 的契约就是"保留目录与日志"）。
+ * 全流程 best-effort：注册表没有 `list` / `delete` 就什么都不做。
+ *
+ * @param {object} rt
+ * @param {string} keepPath 要保留的那一个（本插件的唯一工作区）
+ * @returns {Promise<number>} 收掉了多少条
+ */
+async function pruneDuplicateWorkspaces(rt, keepPath) {
+  let registry
+  try {
+    registry = typeof rt?.get === 'function' ? rt.get('workspaceRegistry') : undefined
+  } catch {
+    return 0
+  }
+  if (registry === null || registry === undefined) return 0
+  if (typeof registry.list !== 'function' || typeof registry.delete !== 'function') return 0
+  let entities = []
+  try {
+    entities = registry.list() ?? []
+  } catch {
+    return 0
+  }
+  const base = workspaceRootOf(keepPath)
+  if (base === null) return 0
+  // 旧版按团队分目录（`<root>/workspaces/<workspaceId>`），新版只有一个 `<root>/workspace`。
+  // 两代目录不在同一个父目录下，所以"重复"的判据要同时认这两种落点。
+  // 旧落点**只认** `<root>/workspaces` 这一个目录 —— 不能放宽到整个数据根，
+  // 那会把用户自己建在数据根下的工作区一起删掉。
+  const legacyBase = join(base, 'workspaces')
+  let removed = 0
+  for (const entity of entities) {
+    const candidate = typeof entity?.path === 'string' ? entity.path : ''
+    if (candidate === '' || samePath(candidate, keepPath)) continue
+    if (!isUnder(candidate, legacyBase)) continue
+    try {
+      const id = typeof entity?.id === 'string' ? entity.id : ''
+      if (id === '') continue
+      if (await registry.delete(id)) removed += 1
+    } catch {
+      // 删不掉（另一个窗口在写、或者宿主换了形状）：这一条留着，下一轮再试。
+    }
+  }
+  if (removed > 0 && typeof rt.warn === 'function') {
+    rt.warn(`agent-team: 收掉了 ${removed} 条重复的「智能团队」工作区登记（目录与会话日志保留）`)
+  }
+  return removed
 }
+
+/** `<root>/workspaces/<x>` → `<root>/workspaces`（保留路径的上一级）。 */
+function workspaceRootOf(keepPath) {
+  if (typeof keepPath !== 'string' || keepPath === '') return null
+  const normalized = keepPath.replace(/\\/gu, '/').replace(/\/+$/u, '')
+  const cut = normalized.lastIndexOf('/')
+  return cut <= 0 ? null : normalized.slice(0, cut)
+}
+
+/** `child` 是否在 `parent` 目录下面（Windows 大小写不敏感）。 */
+function isUnder(child, parent) {
+  const a = child.replace(/\\/gu, '/').replace(/\/+$/u, '')
+  const b = parent.replace(/\\/gu, '/').replace(/\/+$/u, '')
+  const left = process.platform === 'win32' ? a.toLowerCase() : a
+  const right = process.platform === 'win32' ? b.toLowerCase() : b
+  return left === right || left.startsWith(`${right}/`)
+}
+
+async function registerTeamWorkspace(rt, teamId, path) {
+  const none = { registered: false, workspaceId: null, attached: 0 }
+  if (typeof teamId !== 'string' || teamId === '' || typeof path !== 'string' || path === '') return none
+  let registry
+  try {
+    registry = typeof rt?.get === 'function' ? rt.get('workspaceRegistry') : undefined
+  } catch {
+    registry = undefined
+  }
+  if (registry === null || registry === undefined || typeof registry.create !== 'function') return none
+
+  let title = '智能团队'
+  const named = []
+  const agentSessions = []
+  try {
+    const team = await rt.readTeam(teamId)
+    if (typeof team?.name === 'string' && team.name.trim() !== '') title = team.name.trim()
+    const nameOfAgent = (agentId) => {
+      const record = team?.agents?.[agentId]
+      return record !== null && typeof record === 'object' && typeof record.name === 'string' ? record.name : ''
+    }
+    for (const record of Object.values(team?.agents ?? {})) {
+      if (record === null || typeof record !== 'object') continue
+      if (typeof record.sessionId !== 'string' || record.sessionId === '') continue
+      agentSessions.push(record.sessionId)
+      // ★ 会话名**不带团队前缀**（用户 2026-12-05：工作区里的会话都属于这支团队，
+      //   前缀只是噪音）。成员会话就叫成员名。
+      named.push({ sessionId: record.sessionId, name: typeof record.name === 'string' ? record.name : '' })
+    }
+    // 任务会话也挂进来：名字 = 「Agent · 任务」，同样不带团队前缀。
+    for (const task of Object.values(team?.tasks ?? {})) {
+      if (task === null || typeof task !== 'object') continue
+      if (typeof task.sessionId !== 'string' || task.sessionId === '') continue
+      if (task.kind === 'chat') continue
+      agentSessions.push(task.sessionId)
+      const agentName = nameOfAgent(task.assignee)
+      const subject = typeof task.subject === 'string' ? task.subject.replace(/\s+/gu, ' ').trim() : ''
+      named.push({
+        sessionId: task.sessionId,
+        name: agentName === '' ? subject : (subject === '' ? agentName : `${agentName} · ${subject.slice(0, 40)}`),
+      })
+    }
+  } catch {
+    agentSessions.length = 0
+    named.length = 0
+  }
+
+  // ★ 一个目录只登记**一次**。先问注册表"这个路径是不是已经有工作区"，有就复用它。
+  //   反复 `create()` 会让宿主列表里出现一整排同名条目（真机实测，用户 2026-12-05）。
+  //   `resolveByPath` 只查本进程已加载的实体，所以还需要 `list()` 兜底一次。
+  let entity = null
+  try {
+    if (typeof registry.resolveByPath === 'function') {
+      entity = await registry.resolveByPath(path) ?? null
+    }
+    if ((entity === null || entity === undefined) && typeof registry.list === 'function') {
+      entity = (registry.list() ?? []).find((item) => samePath(item?.path, path)) ?? null
+    }
+  } catch {
+    entity = null
+  }
+  if (entity === null || entity === undefined) {
+    try {
+      entity = await registry.create(path, title)
+    } catch {
+      return none
+    }
+  }
+  if (entity === null || entity === undefined) return none
+  // 标题与团队名保持一致（不改路径、不新建实体）。
+  /**
+   * 标题与团队名保持一致；**并且**把已经坏掉的标题修回来。
+   *
+   * 真机复现（用户 2026-12-05）：工作区列表里有一条标题是 `�ڶ�֧�Ŷ�` —— 那是「第二支团队」
+   * 被以 GBK 发过来、再按 UTF-8 存下来的结果。入口已经拦住了新的（`stringField` 拒绝
+   * U+FFFD），但**已经写进去的**不会自己好：`pruneDuplicateWorkspaces` 只删重复条目，
+   * 不修标题。
+   *
+   * 判据只有一条：标题里含 U+FFFD，或者当前标题与团队名不一致。
+   * - 含 U+FFFD → 一定是坏的，改写；
+   * - 不一致 → 用户改过团队名，跟着改（原来就是这个行为）。
+   */
+  if (typeof entity.setTitle === 'function' && typeof entity.title === 'string' && entity.title !== title) {
+    const brokenTitle = entity.title.includes('�')
+    void Promise.resolve(entity.setTitle(title)).catch(() => undefined)
+    if (brokenTitle && typeof rt.warn === 'function') {
+      rt.warn(`agent-team: 工作区标题是编码损坏的（${JSON.stringify(entity.title)}），已改写为「${title}」`)
+    }
+  }
+
+  let attached = 0
+  if (typeof entity.attachSession === 'function') {
+    for (const sessionId of agentSessions) {
+      try {
+        await entity.attachSession(sessionId)
+        attached += 1
+      } catch {
+        // 会话头里没有 cwd / 目录还对不上 / 会话已经被归档：一条挂不上不影响别的。
+      }
+    }
+  }
+  // 会话标题：**只写成员名 / 「Agent · 任务」**，不再加「团队 · 」前缀（用户 2026-12-05）。
+  // 失败无所谓（会话还没活 / 服务形状不同都跳过）。
+  let titles
+  try {
+    titles = typeof rt?.get === 'function' ? rt.get('sessionTitle') : undefined
+  } catch {
+    titles = undefined
+  }
+  if (titles !== null && titles !== undefined && typeof titles.rename === 'function') {
+    let sessions
+    try {
+      sessions = typeof rt?.get === 'function' ? rt.get('sessions') : undefined
+    } catch {
+      sessions = undefined
+    }
+    for (const row of named) {
+      if (row.name === '') continue
+      try {
+        const session = typeof sessions?.get === 'function' ? sessions.get(row.sessionId) : undefined
+        if (session === undefined || session === null) continue
+        await titles.rename(session, row.name)
+      } catch {
+        // 标题只是展示：会话还没活 / 服务形状不同都跳过。
+      }
+    }
+  }
+  // 登记完之后收掉本插件留下的重复条目（用户 2026-12-05：工作区只要一个）。
+  // 放在这里而不是调用方：两条入口（启动链、建团队、任务会话）都会经过它。
+  await pruneDuplicateWorkspaces(rt, path)
+  return { registered: true, workspaceId: typeof entity.id === 'string' ? entity.id : null, attached }
+}
+
+/** 两个路径是不是同一个（Windows 大小写不敏感；只做展示级比较，不碰磁盘）。 */
+function samePath(left, right) {
+  if (typeof left !== 'string' || typeof right !== 'string') return false
+  const normalize = (value) => value.replace(/\\/gu, '/').replace(/\/+$/u, '')
+  const a = normalize(left)
+  const b = normalize(right)
+  return process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b
+}
+
+/**
+ * 本插件**唯一的**工作区目录（用户 2026-12-05：智能团队工作区越来越多，只要一个）。
+ *
+ * ## 为什么不再按团队分目录
+ *
+ * 以前是 `<root>/workspaces/<workspaceId>`，每个团队一个目录，并且每建一支团队就往宿主的
+ * Workspace 列表里登记一条 —— 于是"智能团队"会随着建团队 / 重建团队一直变多（真机实测：
+ * 同一个数据根下攒出好几条同名的「智能团队」）。
+ *
+ * 用户的心智模型是"智能团队是一个地方"：一个数据根 = 一个工作区。团队成员与任务会话的
+ * `cwd` 都落在这里，`registerTeamWorkspace` 也只登记这一个目录。
+ *
+ * 老数据不用迁移：名册上的 `workspaceId` 仍原样保留（它只是 id），目录换成这一个即可 ——
+ * 旧目录里如果有用户文件，仍然在磁盘上，不会被删。
+ *
+ * @param {string} root 插件数据根（`$DSH_HOME/agent-team`）
+ * @returns {string} 绝对路径
+ */
+function sharedWorkspacePath(root) {
+  return join(root, WORKSPACE_DIR)
+}
+
+/** 工作区目录名（唯一的那个）。 */
+const WORKSPACE_DIR = 'workspace'
 
 /** 把任意 id 变成一个安全的目录名（去掉路径分隔符、冒号、NUL、`..`）。 */
 function safeSegment(value) {

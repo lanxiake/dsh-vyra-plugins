@@ -66,7 +66,16 @@ const scenarios = {
     37: [{ loggedIn: true, account: 'a', serviceCount: 1, boundCount: 1, cardCount: 1, imReady: true }, () => {}],
   },
   orders: { 1: ['orders', () => {}] },
-  chat: { 1: ['chat', () => {}], 14: [[{ session_id: 'c1', peer_nick: '买家', peer_user_id: '1', last_msg: '你好', ts: Date.now() }], () => {}] },
+  chat: {
+    1: ['chat', () => {}],
+    14: [[
+      // 有后端算好的 label 就用 label
+      { session_id: 'c1', label: '飞跃彼得堡', peer_nick: '飞跃彼得堡', peer_user_id: '2216', last_msg: '你好', ts: Date.now() },
+      // 老数据没有 label：不能退化成「买家 1500」
+      { session_id: 'c2', peer_nick: '', peer_user_id: '1500', session_type: 25, last_msg: '评价', ts: Date.now() - 1000 },
+      { session_id: 'c3', peer_nick: '', peer_user_id: '1234', session_type: 0, last_msg: '在吗', ts: Date.now() - 2000 },
+    ], () => {}],
+  },
   cards: { 1: ['cards', () => {}] },
   items: {
     1: ['items', () => {}],

@@ -601,15 +601,23 @@ window.__ModuleLoader__.load({
       // 号。GitHub Pages 由 Actions 在索引变更后自动重新部署，所以即时生效的它
       // 排第一——它同时决定自动模式写进 profile 的那条索引。
       HOME_SOURCE,
-      'https://fastly.jsdelivr.net/gh/lanxiake/dsh-vyra-plugins@master/docs/index.json',
-      // ghproxy 长期不稳：2026-11 实测三次 HEAD 请求全部 15s 超时。它排第一时
-      // 自动模式会让刚装好的市场指向一个打不开的地址，所以只留末尾作手动兜底。
+      // jsDelivr 的分支引用改成**固定 commit**：`@master` 是移动引用，它会把旧
+      // 快照一并缓存下来（2026-12-05 实测：`@master` 仍回 30 个插件的旧版，
+      // 同一份文件用 `@a7c4e635` 立刻是 31 个插件的新版）。固定 SHA 不可变，
+      // jsDelivr 对不可变 URL 不做那套「分支快照」缓存，读到的永远是发布那一刻
+      // 的内容。发布新索引后把这个 SHA 换成新的索引提交（`git log -1
+      // --format=%H -- docs/index.json`）；换之前它只是比 Pages 旧一点，不会坏。
+      'https://fastly.jsdelivr.net/gh/lanxiake/dsh-vyra-plugins@a7c4e635/docs/index.json',
+      // ghproxy 长期不稳：2026-11 实测三次 HEAD 请求全部 15s 超时（2026-12-05
+      // 复测：`stats.json` 25s 超时）。它排第一时自动模式会让刚装好的市场指向
+      // 一个打不开的地址，所以只留末尾作手动兜底。
       'https://ghproxy.net/https://raw.githubusercontent.com/lanxiake/dsh-vyra-plugins/master/docs/index.json',
     ]
     const VEYRA_OVERSEAS = [
       'https://lanxiake.github.io/dsh-vyra-plugins/index-github.json',
       'https://raw.githubusercontent.com/lanxiake/dsh-vyra-plugins/master/docs/index-github.json',
-      'https://fastly.jsdelivr.net/gh/lanxiake/dsh-vyra-plugins@master/docs/index-github.json',
+      // 同 VEYRA_DOMESTIC：固定 commit 而不是 `@master`。
+      'https://fastly.jsdelivr.net/gh/lanxiake/dsh-vyra-plugins@a7c4e635/docs/index-github.json',
     ]
     const VEYRA_SOURCES = [...VEYRA_DOMESTIC, ...VEYRA_OVERSEAS]
 
@@ -2457,6 +2465,8 @@ window.__ModuleLoader__.load({
       // Wired in stage B, where the editor, undo and import/export land; the
       // brief fixes their text now so a later task cannot invent its own words.
       wbUndo: '撤销',
+      wbDeleteTitle: '删除「{title}」的定义',
+      wbDeleteSub: '只删除这套工作台的成员与启用状态，不会卸载任何插件。',
       wbEdit: '编辑',
       wbNewBlank: '空白新建',
       wbImport: '导入 JSON',
@@ -2500,6 +2510,8 @@ window.__ModuleLoader__.load({
       wbUndoPending: '刚改过「{title}」',
       wbFailed: '工作台操作失败：{reason}',
       wbServiceMissing: '工作台服务未安装。现在只能看模板并一键装齐；自定义、切换与 Agent 代改需要「工作台服务」。',
+      wbServiceRefused: '工作台服务在运行，但拒绝了这次请求：{reason}。这通常是页面的来源与服务不匹配（例如桌面端用 dsh-app:// 打开）；把这条消息发给维护者即可。',
+      wbRefusedShort: '被工作台网关拒绝',
       wbServiceInstall: '装上',
       wbServiceInstalling: '正在安装…',
       wbServiceReady: '工作台服务已就绪',
@@ -2726,6 +2738,8 @@ window.__ModuleLoader__.load({
       wbSwitch: 'Switch',
       // Wired in stage B, where the editor, undo and import/export land.
       wbUndo: 'Undo',
+      wbDeleteTitle: 'Delete the definition of "{title}"',
+      wbDeleteSub: 'Removes this workbench\'s members and enabled set. No plugin is uninstalled.',
       wbEdit: 'Edit',
       wbNewBlank: 'New blank',
       wbImport: 'Import JSON',
@@ -2769,6 +2783,8 @@ window.__ModuleLoader__.load({
       wbUndoPending: 'Just changed "{title}"',
       wbFailed: 'Workbench action failed: {reason}',
       wbServiceMissing: 'The workbench service is not installed. For now you can browse templates and install one in a single step; customising, switching and Agent edits need it.',
+      wbServiceRefused: 'The workbench service is running but refused this request: {reason}. That usually means the page origin does not match the service (for example the desktop client page served at dsh-app://); report this message.',
+      wbRefusedShort: 'refused by the workbench fence',
       wbServiceInstall: 'Install it',
       wbServiceInstalling: 'Installing…',
       wbServiceReady: 'The workbench service is ready',
@@ -4358,6 +4374,7 @@ window.__ModuleLoader__.load({
               templates: served.templates,
               templatesBase: served.baseUrl,
               available: read.available,
+              refused: read.refused === undefined ? null : read.refused,
               state: read.available ? read : null,
               mine: workbenches.ok && Array.isArray(workbenches.value)
               // The list says what a workbench *is*; which one is current is a
@@ -6422,7 +6439,16 @@ window.__ModuleLoader__.load({
                   busy !== null ? null : h('button', {
                     key: 'export', className: 'vpm-btn small',
                     onClick: () => { void exportWorkbench(row.id) },
-                  }, t('wbExport')))))
+                  }, t('wbExport')),
+                  // Deleting removes the definition only — the plugins it
+                  // installed stay (the service's DELETE says so). Two presses:
+                  // the first arms, any other press disarms.
+                  busy !== null ? null : h('button', {
+                    key: 'delete',
+                    className: `vpm-btn small${deleteArmed === row.id ? ' primary' : ''}`,
+                    title: deleteArmed === row.id ? t('wbDeleteArmed') : t('wbDelete'),
+                    onClick: () => { void pressDelete(row.id) },
+                  }, deleteArmed === row.id ? t('wbDeleteArmed') : t('wbDelete')))))
           })))
 
       const kpis = (values) => h('div', { className: 'vpm-wb-kpis', key: 'kpis' },
@@ -6786,16 +6812,21 @@ window.__ModuleLoader__.load({
             className: 'vpm-btn small', disabled: reading,
             onClick: () => { void readAll() },
           }, t(reading ? 'wbLoading' : 'wbRefresh'))),
-        // The banner is keyed on `available`, the one bit `readState` answers:
-        // it appears exactly when the service did not answer, and disappears as
-        // soon as one read does.
-        available ? null : h('div', { key: 'missing', className: 'vpm-wb-banner', role: 'alert' },
+        // The banner is keyed on an available service, and it says which of the
+        // two reasons produced it: a service that is absent (offer the install)
+        // or one that refused this page (offer the reason, since installing
+        // again cannot fix a fence). Offering the install for a refusal is what
+        // trapped a user in a reinstall loop on 2026-12-03.
+        available || records?.refused ? null : h('div', { key: 'missing', className: 'vpm-wb-banner', role: 'alert' },
           h('span', { className: 'vpm-wb-banner-mark' }, h(BoxIcon, { size: 15 })),
           h('span', { className: 'vpm-wb-banner-text' }, t('wbServiceMissing')),
           h('button', {
             className: 'vpm-btn small primary', disabled: installingService,
             onClick: () => { void installService() },
           }, t(installingService ? 'wbServiceInstalling' : 'wbServiceInstall'))),
+        records?.refused && !available ? h('div', { key: 'refused', className: 'vpm-wb-banner', role: 'alert' },
+          h('span', { className: 'vpm-wb-banner-mark' }, h(BoxIcon, { size: 15 })),
+          h('span', { className: 'vpm-wb-banner-text' }, t('wbServiceRefused', { reason: records.refused }))) : null,
         reading && records === null ? h('div', { className: 'vpm-state' },
           h('span', { className: 'vpm-spin' }),
           h('p', { className: 'vpm-state-title' }, t('wbLoading'))) : null,

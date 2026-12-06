@@ -85,3 +85,82 @@ test('an unknown bindHost constrains nothing', () => {
   assert.deepEqual(fenceAllows({ method: 'PUT', host: 'anything.test:1' }), { ok: false, code: 'forbidden' })
   assert.deepEqual(fenceAllows({ method: 'PUT', host: 'anything.test:1', origin: 'http://anything.test:1' }), { ok: true })
 })
+
+// --- the page DSH actually serves -------------------------------------------
+//
+// The desktop client renders this plugin inside Electron's `dsh-app://app`
+// custom scheme, not at an http origin. A probe against a live desktop host
+// (2026-12-03) found every request that page makes refused: the write carried
+// `Origin: dsh-app://app`, which no http authority can ever equal, and the shelf's
+// own read carried the same or a `Sec-Fetch-Site` header and answered 403 too —
+// which the page reports as "the service is not installed", so the user is told
+// to install a service that is already running.
+//
+// The rule below admits those two shapes, and only them, and only while the Host
+// the request addressed is loopback: a custom scheme or an opaque origin names no
+// network peer, so what proves the caller is this machine's own page is the
+// socket it reached, not the string in `Origin`.
+
+test('the desktop page (dsh-app://app) may read and write on a loopback host', () => {
+  for (const method of ['GET', 'POST', 'PUT', 'DELETE']) {
+    assert.deepEqual(
+      fenceAllows({ method, host: '127.0.0.1:60739', origin: 'dsh-app://app' }),
+      { ok: true },
+      `${method} from the desktop page`,
+    )
+  }
+  assert.deepEqual(fenceAllows({ method: 'PUT', host: 'localhost:60739', origin: 'dsh-app://app' }), { ok: true })
+  assert.deepEqual(fenceAllows({ method: 'PUT', host: '[::1]:60739', origin: 'dsh-app://app' }), { ok: true })
+})
+
+test('the desktop page is still refused when it addresses a non-loopback host', () => {
+  // The same request against a LAN listener is not this machine's own page
+  // talking to itself any more: some other client could set the header.
+  assert.deepEqual(
+    fenceAllows({ method: 'PUT', host: '192.168.1.5:60739', origin: 'dsh-app://app', bindHost: '192.168.1.5' }),
+    { ok: false, code: 'forbidden' },
+  )
+  assert.deepEqual(
+    fenceAllows({ method: 'GET', host: 'example.test:60739', origin: 'dsh-app://app', bindHost: '0.0.0.0' }),
+    { ok: false, code: 'forbidden' },
+  )
+})
+
+test('an opaque origin (Origin: null) is refused — a sandboxed frame sends it too', () => {
+  for (const method of ['GET', 'POST']) {
+    assert.deepEqual(
+      fenceAllows({ method, host: '127.0.0.1:60739', origin: 'null' }),
+      { ok: false, code: 'forbidden' },
+      `${method} with an opaque origin`,
+    )
+  }
+})
+
+test('a same-origin Sec-Fetch-Site read needs no Origin; a write still does', () => {
+  // Some Electron/Chromium builds mark a custom-scheme request `same-origin`
+  // and send no Origin at all. Reads already allow a missing Origin; a write
+  // must not start doing so.
+  assert.deepEqual(
+    fenceAllows({ method: 'GET', host: '127.0.0.1:60739', origin: undefined, secFetchSite: 'same-origin' }),
+    { ok: true },
+  )
+  assert.deepEqual(
+    fenceAllows({ method: 'PUT', host: '127.0.0.1:60739', origin: undefined, secFetchSite: 'same-origin' }),
+    { ok: false, code: 'forbidden' },
+  )
+  // A `cross-site` label is a refusal even for a read.
+  assert.deepEqual(
+    fenceAllows({ method: 'GET', host: '127.0.0.1:60739', origin: undefined, secFetchSite: 'cross-site' }),
+    { ok: false, code: 'forbidden' },
+  )
+})
+
+test('a foreign origin is refused on loopback, whatever its scheme', () => {
+  for (const origin of ['https://evil.example', 'http://192.168.1.5:60739', 'chrome-extension://abcdef']) {
+    assert.deepEqual(
+      fenceAllows({ method: 'PUT', host: '127.0.0.1:60739', origin }),
+      { ok: false, code: 'forbidden' },
+      origin,
+    )
+  }
+})

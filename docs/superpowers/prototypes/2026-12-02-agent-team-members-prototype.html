@@ -1,0 +1,2107 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Agent 团队 · 界面原型</title>
+<!--
+  这是**可点的假页面**，不是产品代码，也没有后端。
+  作用只有一个：在动 client.js 之前，把「成员的新建/编辑/详情」以及它和 AI 自动化的关系钉死。
+
+  数据全部是写死的假数据（§0 DATA）。真实插件从 /api/agent-team/* 拿快照，
+  类名会与这里的 at-* 对应，但这里的实现方式（字符串拼 DOM）不会进产品。
+
+  工具条（右下角）不进产品：切屏、切深浅色、切语言。
+-->
+<style>
+/* ---------------------------------------------------------------------------
+   0. 设计令牌。真实插件吃宿主的 --dsw-alias-*，这里复制一套近似值，
+      好让原型在不装 DSH 的浏览器里也长得像那套界面。
+   --------------------------------------------------------------------------- */
+:root{
+  --brand:#4d6bfe;
+  --bg-base:#ffffff; --bg-layer-1:#ffffff; --bg-layer-2:#f5f6f8; --bg-overlay:#ffffff;
+  --border-l1:#e6e8ec; --border-l2:#d3d7de;
+  --label-primary:#17181c; --label-secondary:#5c6270; --label-tertiary:#8b91a0;
+  --st-ok:#12a150; --st-warn:#d97706; --st-err:#dc2626; --st-idle:#8b91a0; --st-biz:#4d6bfe;
+  --radius-sm:6px; --radius-md:10px; --radius-lg:14px;
+  --shadow-1:0 1px 2px rgba(16,20,32,.06); --shadow-2:0 10px 30px rgba(16,20,32,.14);
+  --mono:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;
+}
+html[data-theme="dark"]{
+  --bg-base:#17181c; --bg-layer-1:#1e2026; --bg-layer-2:#262930; --bg-overlay:#22242b;
+  --border-l1:#2f333c; --border-l2:#3d424e;
+  --label-primary:#eceef3; --label-secondary:#a7adbb; --label-tertiary:#767d8c;
+  --st-ok:#3ecf7f; --st-warn:#f0a02e; --st-err:#f8625a; --st-idle:#767d8c; --st-biz:#7b93ff;
+  --shadow-1:0 1px 2px rgba(0,0,0,.5); --shadow-2:0 14px 40px rgba(0,0,0,.55);
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{
+  margin:0;background:var(--bg-base);color:var(--label-primary);
+  font:13px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  overflow:hidden;
+}
+
+/* ---------------------------------------------------------------------------
+   1. 外壳（模拟 DSH 窗口：左菜单 + 主区）。评审时关注的只有主区。
+   --------------------------------------------------------------------------- */
+.win{display:grid;grid-template-columns:220px minmax(0,1fr);height:100vh}
+.side{border-right:1px solid var(--border-l1);background:var(--bg-layer-2);padding:10px;display:flex;flex-direction:column;gap:2px;overflow:auto}
+.side h1{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--label-tertiary);margin:6px 6px 8px;font-weight:600}
+.side button{display:flex;align-items:center;gap:8px;padding:7px 9px;border:0;border-radius:8px;background:transparent;color:var(--label-secondary);font:inherit;text-align:left;cursor:pointer}
+.side button:hover{background:var(--bg-layer-1);color:var(--label-primary)}
+.side button[aria-current="true"]{background:var(--bg-layer-1);color:var(--label-primary);box-shadow:inset 0 0 0 1px var(--border-l1);font-weight:600}
+.side .spacer{flex:1}
+.main{min-width:0;display:flex;flex-direction:column;height:100vh;position:relative;overflow:hidden}
+
+.at{position:relative;display:flex;flex-direction:column;height:100%;min-height:0;overflow:hidden}
+.at-scroll{flex:1;min-height:0;overflow:auto;padding:22px 26px 36px}
+.at-wrap{max-width:1180px;margin:0 auto}
+
+/* ---------------------------------------------------------------- 通用小件 */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;padding:0 13px;border-radius:8px;border:1px solid var(--border-l1);background:var(--bg-layer-1);color:var(--label-primary);font:inherit;font-weight:500;cursor:pointer;white-space:nowrap;transition:background .15s,border-color .15s}
+.btn:hover{border-color:var(--border-l2)}
+.btn[disabled]{opacity:.5;cursor:default}
+.btn.primary{background:var(--brand);border-color:transparent;color:#fff}
+.btn.primary:hover{filter:brightness(1.06)}
+.btn.ghost{background:transparent;border-color:transparent;color:var(--label-secondary)}
+.btn.ghost:hover{background:var(--bg-layer-2);color:var(--label-primary)}
+.btn.danger{color:var(--st-err);border-color:color-mix(in srgb,var(--st-err) 45%,transparent);background:transparent}
+.btn.danger:hover{background:color-mix(in srgb,var(--st-err) 10%,transparent)}
+.btn.sm{height:26px;padding:0 9px;font-size:12px;border-radius:7px}
+.btn.icon{width:32px;padding:0}
+.btn.sm.icon{width:26px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:999px;border:1px solid var(--border-l1);background:var(--bg-layer-1);color:var(--label-secondary);font-size:11.5px;white-space:nowrap}
+.chip.on{color:var(--brand);border-color:color-mix(in srgb,var(--brand) 50%,transparent);background:color-mix(in srgb,var(--brand) 10%,transparent)}
+.chip.ok{color:var(--st-ok);border-color:color-mix(in srgb,var(--st-ok) 45%,transparent)}
+.chip.warn{color:var(--st-warn);border-color:color-mix(in srgb,var(--st-warn) 45%,transparent)}
+.chip.err{color:var(--st-err);border-color:color-mix(in srgb,var(--st-err) 45%,transparent)}
+.chip.idle{color:var(--st-idle)}
+.mono{font-family:var(--mono);font-size:11.5px}
+.hint{color:var(--label-secondary);font-size:12px;line-height:1.55;display:flex;gap:6px;align-items:flex-start}
+.hint.warn{color:var(--st-warn)}
+.hint.err{color:var(--st-err)}
+.divider{height:1px;background:var(--border-l1);margin:14px 0}
+.section-label{margin:22px 0 10px;font-size:11.5px;font-weight:600;color:var(--label-secondary);letter-spacing:.05em;text-transform:uppercase;display:flex;align-items:center;gap:8px}
+.section-label .count{color:var(--label-tertiary);font-weight:500;letter-spacing:0;text-transform:none}
+
+/* ---------------------------------------------------------------- 顶部 */
+.at-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:16px}
+.at-head h2{margin:0;font-size:19px;font-weight:650;letter-spacing:-.01em}
+.at-head p{margin:4px 0 0;color:var(--label-secondary);font-size:12.5px;max-width:56ch}
+.at-head-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+
+/* ---------------------------------------------------------------- 团队条 */
+.team-bar{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--border-l1);border-radius:12px;background:var(--bg-layer-1);margin-bottom:14px}
+.team-bar .name{font-weight:600}
+.team-bar .meta{color:var(--label-tertiary);font-size:12px}
+.team-bar .spacer{flex:1}
+.stat{display:flex;flex-direction:column;align-items:flex-end;min-width:56px}
+.stat b{font-size:15px;font-weight:650;line-height:1.2}
+.stat span{font-size:11px;color:var(--label-tertiary)}
+
+/* ---------------------------------------------------------------- 两份入口卡 */
+.entry{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:6px}
+@media (max-width:980px){.entry{grid-template-columns:1fr}}
+.entry-card{display:flex;flex-direction:column;gap:8px;padding:14px;border-radius:12px;border:1px solid var(--border-l1);background:var(--bg-layer-1);text-align:left;color:inherit;font:inherit;cursor:pointer;transition:border-color .15s,transform .15s}
+.entry-card:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+.entry-card:hover{border-color:var(--border-l2);transform:translateY(-1px)}
+.entry-card .top{display:flex;align-items:center;gap:8px}
+.entry-card b{font-size:14px}
+.entry-card p{margin:0;color:var(--label-secondary);font-size:12.5px;line-height:1.6}
+.entry-card.ai{border-color:color-mix(in srgb,var(--brand) 40%,transparent);background:color-mix(in srgb,var(--brand) 5%,var(--bg-layer-1))}
+.entry-card .badge{margin-left:auto}
+
+/* ---------------------------------------------------------------- 成员卡 */
+.members{display:grid;grid-template-columns:repeat(auto-fill,minmax(272px,1fr));gap:12px}
+@media (max-width:820px){.members{grid-template-columns:1fr}}
+.member{position:relative;display:flex;flex-direction:column;gap:9px;padding:13px;border-radius:12px;border:1px solid var(--border-l1);background:var(--bg-layer-1);cursor:pointer;transition:border-color .15s,box-shadow .15s}
+.member:hover{border-color:var(--border-l2);box-shadow:var(--shadow-1)}
+.member.lead{border-color:color-mix(in srgb,var(--brand) 42%,transparent)}
+.member.gone{opacity:.62}
+.member-top{display:flex;align-items:center;gap:9px;min-width:0}
+.avatar{flex:none;width:30px;height:30px;border-radius:9px;display:grid;place-items:center;font-weight:650;font-size:12.5px;color:#fff;background:var(--brand)}
+.member-id{flex:1;min-width:0}
+.member-id b{display:block;font-size:13.5px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.member-id span{display:block;font-size:11.5px;color:var(--label-tertiary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.member-status{flex:none}
+.member-task{display:flex;gap:6px;align-items:baseline;font-size:12px;color:var(--label-secondary);min-width:0}
+.member-task b{color:var(--label-primary);font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar{height:3px;border-radius:2px;background:var(--bg-layer-2);overflow:hidden}
+.bar i{display:block;height:100%;background:var(--st-biz);border-radius:2px;transition:width .3s}
+.member-foot{display:flex;align-items:center;gap:6px;color:var(--label-tertiary);font-size:11.5px}
+.member-foot .spacer{flex:1}
+.member-actions{position:absolute;right:10px;top:10px;display:flex;gap:4px;opacity:0;transition:opacity .15s}
+.member:hover .member-actions,.member:focus-within .member-actions{opacity:1}
+
+/* 脉冲点：正在干活 */
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--st-idle);flex:none}
+.dot.working{background:var(--st-biz);animation:pulse 1.4s ease-in-out infinite}
+.dot.blocked{background:var(--st-warn)}
+.dot.failed{background:var(--st-err)}
+.dot.done{background:var(--st-ok)}
+@keyframes pulse{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb,var(--st-biz) 55%,transparent)}50%{box-shadow:0 0 0 5px color-mix(in srgb,var(--st-biz) 0%,transparent)}}
+
+/* ---------------------------------------------------------------- 任务表 */
+.tasks{display:flex;flex-direction:column;border:1px solid var(--border-l1);border-radius:12px;background:var(--bg-layer-1);overflow:hidden}
+.task{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:10px;align-items:center;padding:9px 12px;border-bottom:1px solid var(--border-l1)}
+.task:last-child{border-bottom:0}
+.task:hover{background:var(--bg-layer-2)}
+.task .subject{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.task .subject small{display:block;color:var(--label-tertiary);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.task .who{display:flex;align-items:center;gap:6px;color:var(--label-secondary);font-size:12px}
+.task .who .avatar{width:20px;height:20px;border-radius:6px;font-size:10px}
+
+/* ---------------------------------------------------------------- 抽屉 */
+.veil{position:absolute;inset:0;z-index:20;background:color-mix(in srgb,var(--bg-base) 55%,transparent);backdrop-filter:blur(2px);animation:fade .15s ease}
+@keyframes fade{from{opacity:0}}
+.drawer{position:absolute;top:0;right:0;bottom:0;z-index:21;width:min(720px,100%);display:grid;grid-template-rows:auto minmax(0,1fr) auto;background:var(--bg-overlay);border-left:1px solid var(--border-l1);box-shadow:var(--shadow-2);animation:slide .2s cubic-bezier(.2,.8,.2,1)}
+@keyframes slide{from{transform:translateX(24px);opacity:.6}}
+.drawer-head{display:flex;align-items:center;gap:12px;padding:14px 16px;border-bottom:1px solid var(--border-l1)}
+.drawer-head .avatar{width:36px;height:36px;border-radius:11px;font-size:14px}
+.drawer-head h3{margin:0;font-size:15px}
+.drawer-head .sub{margin:2px 0 0;color:var(--label-tertiary);font-size:11.5px}
+.drawer-body{min-height:0;overflow:auto;padding:0 0 20px}
+.drawer-foot{display:flex;align-items:center;gap:8px;padding:11px 16px;border-top:1px solid var(--border-l1);background:var(--bg-layer-1)}
+.drawer-foot .spacer{flex:1}
+
+/* 编辑器的分区导航 */
+.nav{display:flex;flex-wrap:wrap;gap:3px;padding:8px 12px;border-bottom:1px solid var(--border-l1);background:var(--bg-layer-1);position:sticky;top:0;z-index:2}
+.nav button{display:flex;align-items:center;gap:6px;padding:6px 10px;border:0;border-radius:8px;background:transparent;color:var(--label-secondary);font:inherit;font-size:12px;font-weight:500;cursor:pointer}
+.nav button:hover{background:var(--bg-layer-2);color:var(--label-primary)}
+.nav button[aria-current="true"]{background:var(--bg-layer-2);color:var(--label-primary);box-shadow:inset 0 0 0 1px var(--border-l1)}
+.nav .need{width:6px;height:6px;border-radius:50%;background:var(--st-warn)}
+.pane{padding:16px 18px}
+.pane[hidden]{display:none}
+
+.field{display:flex;flex-direction:column;gap:6px;margin-bottom:16px}
+.field>label{font-weight:600;display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.field>label small{font-weight:400;color:var(--label-tertiary);font-size:11.5px}
+.input,.area,.select{width:100%;border-radius:9px;border:1px solid var(--border-l1);background:var(--bg-layer-1);color:var(--label-primary);font:inherit;outline:none;transition:border-color .15s,box-shadow .15s}
+.input,.select{height:34px;padding:0 10px}
+.area{padding:9px 10px;resize:vertical;min-height:74px;line-height:1.6}
+.area.tall{min-height:150px}
+.input:focus,.area:focus,.select:focus{border-color:var(--brand);box-shadow:0 0 0 3px color-mix(in srgb,var(--brand) 18%,transparent)}
+.input.bad,.area.bad{border-color:var(--st-err)}
+.chips-pick{display:flex;flex-wrap:wrap;gap:6px}
+.pick{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 11px;border-radius:999px;border:1px solid var(--border-l1);background:var(--bg-layer-1);color:var(--label-secondary);font:inherit;font-size:12px;cursor:pointer;transition:all .15s}
+.pick:hover{border-color:var(--border-l2);color:var(--label-primary)}
+.pick.on{color:var(--brand);border-color:color-mix(in srgb,var(--brand) 50%,transparent);background:color-mix(in srgb,var(--brand) 10%,transparent)}
+.pick[disabled]{opacity:.45;cursor:default}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media (max-width:760px){.row{grid-template-columns:1fr}}
+
+/* 模板卡 */
+.tpls{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px}
+.tpl{display:flex;flex-direction:column;gap:4px;padding:10px 11px;border-radius:10px;border:1px solid var(--border-l1);background:var(--bg-layer-1);text-align:left;color:inherit;font:inherit;cursor:pointer}
+.tpl:hover{border-color:var(--brand);background:color-mix(in srgb,var(--brand) 6%,var(--bg-layer-1))}
+.tpl b{font-size:12.5px}
+.tpl span{font-size:11.5px;color:var(--label-tertiary);line-height:1.45}
+
+/* 能力开关列表 */
+.cap{display:flex;align-items:flex-start;gap:11px;padding:11px 12px;border-radius:10px;border:1px solid var(--border-l1);background:var(--bg-layer-1);cursor:pointer;transition:border-color .15s,background .15s}
+.cap:hover{border-color:var(--border-l2)}
+.cap.on{border-color:color-mix(in srgb,var(--brand) 55%,transparent);background:color-mix(in srgb,var(--brand) 7%,var(--bg-layer-1))}
+.cap[aria-disabled="true"]{opacity:.5;cursor:default}
+.cap .tx{flex:1;min-width:0}
+.cap .tx b{display:block;font-weight:600}
+.cap .tx span{display:block;color:var(--label-secondary);font-size:12px;line-height:1.5;margin-top:2px}
+.cap .tx code{font-family:var(--mono);font-size:11px;color:var(--label-tertiary)}
+.sw{flex:none;width:32px;height:19px;border-radius:999px;background:var(--border-l2);position:relative;transition:background .15s;margin-top:2px}
+.sw::after{content:"";position:absolute;top:2px;left:2px;width:15px;height:15px;border-radius:50%;background:#fff;transition:transform .15s}
+.cap.on .sw{background:var(--brand)}
+.cap.on .sw::after{transform:translateX(13px)}
+
+/* 列表（工具 / MCP / 技能） */
+.list{display:flex;flex-direction:column;border:1px solid var(--border-l1);border-radius:11px;background:var(--bg-layer-1);overflow:hidden;max-height:260px;overflow-y:auto}
+.li{display:flex;align-items:center;gap:11px;padding:9px 12px;border:0;border-bottom:1px solid var(--border-l1);background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.li:last-child{border-bottom:0}
+.li:hover{background:var(--bg-layer-2)}
+.li .tx{flex:1;min-width:0}
+.li .tx b{display:block;font-weight:550;font-size:12.5px}
+.li .tx span{display:block;color:var(--label-tertiary);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.search{height:32px;margin-bottom:8px}
+
+/* AI 对话框 */
+.ai-dialog{position:absolute;z-index:40;left:50%;top:14%;transform:translateX(-50%);width:min(620px,calc(100% - 32px));display:flex;flex-direction:column;border-radius:14px;border:1px solid var(--border-l2);background:var(--bg-overlay);box-shadow:var(--shadow-2);animation:pop .18s ease}
+@keyframes pop{from{transform:translateX(-50%) translateY(8px);opacity:.5}}
+.ai-dialog-head{display:flex;align-items:center;gap:8px;padding:14px 16px 0}
+.ai-dialog-head b{font-size:14px}
+.ai-dialog-body{padding:12px 16px 4px;display:flex;flex-direction:column;gap:10px}
+.ai-dialog-foot{display:flex;align-items:center;gap:8px;padding:12px 16px 14px}
+.ai-dialog-foot .spacer{flex:1}
+.examples{display:flex;flex-wrap:wrap;gap:6px}
+.example{padding:5px 10px;border-radius:999px;border:1px dashed var(--border-l2);background:transparent;color:var(--label-secondary);font:inherit;font-size:12px;cursor:pointer}
+.example:hover{border-style:solid;border-color:var(--brand);color:var(--label-primary)}
+.sub-block{padding:11px 12px;border-radius:10px;background:var(--bg-layer-2);border:1px solid var(--border-l1)}
+.sub-block b{display:block;font-size:12.5px}
+.sub-block ul{margin:6px 0 0;padding-left:16px;color:var(--label-secondary);font-size:12px;line-height:1.6}
+
+/* ---------------------------------------------------------------- 名册 / 流程图切换 */
+.seg{display:inline-flex;padding:2px;border-radius:9px;background:var(--bg-layer-2);border:1px solid var(--border-l1)}
+.seg button{height:26px;padding:0 11px;border:0;border-radius:7px;background:transparent;color:var(--label-secondary);font:inherit;font-size:12px;cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--bg-layer-1);color:var(--label-primary);box-shadow:var(--shadow-1)}
+
+/* ---------------------------------------------------------------- 流程图 */
+.canvas{border:1px solid var(--border-l1);border-radius:12px;background:var(--bg-layer-1);overflow:hidden}
+.canvas-head{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid var(--border-l1)}
+.canvas-head .legend{display:flex;gap:10px;flex-wrap:wrap;color:var(--label-tertiary);font-size:11.5px}
+.canvas-head .legend i{display:inline-block;width:16px;height:0;border-top:2px solid var(--border-l2);vertical-align:middle;margin-right:4px}
+.canvas-head .legend i.solid{border-top-style:solid;border-color:var(--brand)}
+.canvas-head .legend i.dash{border-top-style:dashed;border-color:var(--st-warn)}
+.canvas svg{display:block;width:100%;height:auto}
+.node rect{fill:var(--bg-layer-1);stroke:var(--border-l2);stroke-width:1.5;rx:12}
+.node.lead rect{stroke:var(--brand);stroke-width:2}
+.node.active rect{fill:color-mix(in srgb,var(--brand) 8%,var(--bg-layer-1));stroke:var(--brand)}
+.node text{fill:var(--label-primary);font-size:12.5px;font-weight:600}
+.node text.sub{fill:var(--label-tertiary);font-size:10.5px;font-weight:400}
+.node{cursor:pointer}
+.node:hover rect{stroke:var(--brand)}
+.edge{fill:none;stroke:var(--border-l2);stroke-width:2}
+.edge.task{stroke:var(--brand)}
+.edge.ask{stroke:var(--st-warn);stroke-dasharray:6 5}
+.edge-label{fill:var(--label-tertiary);font-size:10.5px}
+.edge-label.task{fill:var(--brand)}
+.edge-label.ask{fill:var(--st-warn)}
+
+/* ---------------------------------------------------------------- 任务流程时间轴 */
+.flow{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:14px;align-items:start}
+@media (max-width:1000px){.flow{grid-template-columns:1fr}}
+.timeline{display:flex;flex-direction:column;gap:0;border:1px solid var(--border-l1);border-radius:12px;background:var(--bg-layer-1);padding:4px 0}
+.step{display:grid;grid-template-columns:26px minmax(0,1fr);gap:10px;padding:9px 14px 9px 8px}
+.step .rail{display:flex;flex-direction:column;align-items:center}
+.step .rail i{width:10px;height:10px;border-radius:50%;background:var(--border-l2);margin-top:4px;flex:none}
+.step.done .rail i{background:var(--st-ok)}
+.step.active .rail i{background:var(--st-biz);animation:pulse 1.4s ease-in-out infinite}
+.step.blocked .rail i{background:var(--st-warn)}
+.step .rail b{flex:1;width:2px;background:var(--border-l1);margin:3px 0 -6px}
+.step:last-child .rail b{display:none}
+.step .body{min-width:0}
+.step .line1{display:flex;align-items:center;gap:8px;min-width:0}
+.step .line1 b{font-weight:600;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.step .line1 .t{color:var(--label-tertiary);font-size:11px;font-family:var(--mono);flex:none}
+.step .detail{color:var(--label-secondary);font-size:12px;margin-top:2px;overflow-wrap:anywhere}
+.step .payload{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+.step .payload code{font-family:var(--mono);font-size:11px;padding:2px 6px;border-radius:6px;background:var(--bg-layer-2);border:1px solid var(--border-l1);color:var(--label-secondary)}
+.step .tool{display:inline-flex;align-items:center;gap:5px;font-family:var(--mono);font-size:11px;color:var(--label-secondary);background:var(--bg-layer-2);border:1px solid var(--border-l1);border-radius:6px;padding:1px 6px}
+.step .tool.error{color:var(--st-err);border-color:color-mix(in srgb,var(--st-err) 45%,transparent)}
+
+.aside-card{border:1px solid var(--border-l1);border-radius:12px;background:var(--bg-layer-1);padding:13px;margin-bottom:12px}
+.aside-card h4{margin:0 0 10px;font-size:12px;font-weight:600;color:var(--label-secondary);letter-spacing:.04em;text-transform:uppercase}
+.kv{display:flex;flex-direction:column;gap:7px}
+.kv div{display:flex;gap:8px;align-items:baseline;font-size:12.5px}
+.kv div b{font-weight:550;flex:none;min-width:64px;color:var(--label-secondary)}
+.kv div span{min-width:0;flex:1;overflow-wrap:anywhere}
+.art{display:flex;align-items:center;gap:8px;padding:7px 9px;border-radius:8px;border:1px solid var(--border-l1);background:var(--bg-layer-2);font-size:12px;margin-bottom:6px}
+.art .ic{width:22px;height:22px;border-radius:6px;display:grid;place-items:center;background:var(--bg-layer-1);border:1px solid var(--border-l1);font-size:11px;flex:none}
+.art .tx{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.art .tx small{display:block;color:var(--label-tertiary);font-size:10.5px;font-family:var(--mono)}
+
+/* ---------------------------------------------------------------- 群聊 */
+.chat{display:grid;grid-template-columns:minmax(0,1fr) 260px;height:100%;min-height:0}
+@media (max-width:1000px){.chat{grid-template-columns:1fr}}
+.chat-main{display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--border-l1)}
+.chat-head{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--border-l1);flex:none}
+.chat-log{flex:1;min-height:0;overflow:auto;padding:14px;display:flex;flex-direction:column;gap:12px}
+.msg{display:grid;grid-template-columns:30px minmax(0,1fr);gap:9px}
+.msg .bubble{min-width:0}
+.msg .who{display:flex;align-items:center;gap:7px;margin-bottom:3px}
+.msg .who b{font-size:12.5px}
+.msg .who span{color:var(--label-tertiary);font-size:11px;font-family:var(--mono)}
+.msg .text{border:1px solid var(--border-l1);border-radius:10px;padding:9px 11px;background:var(--bg-layer-1);white-space:pre-wrap;overflow-wrap:anywhere;font-size:12.5px;line-height:1.65}
+.msg.me .text{background:color-mix(in srgb,var(--brand) 8%,var(--bg-layer-1));border-color:color-mix(in srgb,var(--brand) 32%,transparent)}
+.msg.sys{grid-template-columns:1fr}
+.msg.sys .text{background:transparent;border:1px dashed var(--border-l2);color:var(--label-tertiary);font-size:11.5px;text-align:center;padding:5px}
+.msg.pass .text{border-style:dashed;color:var(--label-tertiary);font-size:11.5px;padding:5px 10px;background:transparent}
+.msg .steps{margin-top:6px;display:flex;flex-direction:column;gap:4px}
+.msg .steps div{display:flex;gap:6px;align-items:baseline;font-size:11.5px;color:var(--label-tertiary)}
+.msg .steps b{font-family:var(--mono);color:var(--label-secondary);font-weight:500}
+/* ---------------------------------------------------------------- 群聊：进行中 + 引用 + 附件 */
+.typing{display:grid;grid-template-columns:30px minmax(0,1fr);gap:9px;opacity:.95}
+.typing .bubble{border:1px dashed var(--border-l2);border-radius:10px;padding:8px 11px;background:transparent}
+.typing .who{display:flex;align-items:center;gap:7px;margin-bottom:4px;font-size:12px}
+.typing .who b{font-weight:600}
+.typing .live{display:flex;flex-direction:column;gap:3px}
+.typing .live div{display:flex;gap:6px;align-items:baseline;font-size:11.5px;color:var(--label-tertiary)}
+.typing .live b{font-family:var(--mono);color:var(--label-secondary);font-weight:500}
+.dots{display:inline-flex;gap:3px;vertical-align:middle}
+.dots i{width:4px;height:4px;border-radius:50%;background:var(--label-tertiary);animation:blink 1.2s infinite}
+.dots i:nth-child(2){animation-delay:.2s}.dots i:nth-child(3){animation-delay:.4s}
+@keyframes blink{0%,80%,100%{opacity:.25}40%{opacity:1}}
+.quote{display:flex;gap:8px;align-items:center;padding:5px 8px;border-left:2px solid var(--brand);background:var(--bg-layer-2);border-radius:0 6px 6px 0;font-size:11.5px;color:var(--label-secondary);margin-bottom:5px}
+.quote .x{margin-left:auto;border:0;background:transparent;color:inherit;cursor:pointer}
+.attach{display:inline-flex;align-items:center;gap:6px;padding:5px 9px;border-radius:8px;border:1px solid var(--border-l1);background:var(--bg-layer-2);font-size:11.5px;color:var(--label-secondary);margin-bottom:6px}
+.composer-tools{display:flex;align-items:center;gap:6px}
+.composer-tools button{height:26px;padding:0 8px;border-radius:7px;border:1px solid var(--border-l1);background:var(--bg-layer-1);color:var(--label-secondary);font:inherit;font-size:11.5px;cursor:pointer}
+.composer-tools button:hover{border-color:var(--border-l2);color:var(--label-primary)}
+.ac{position:absolute;z-index:70;left:12px;right:12px;bottom:100%;margin-bottom:4px;display:flex;flex-direction:column;border-radius:10px;border:1px solid var(--border-l2);background:var(--bg-overlay);box-shadow:var(--shadow-2);overflow:hidden}
+.ac button{display:flex;align-items:center;gap:8px;padding:7px 10px;border:0;border-bottom:1px solid var(--border-l1);background:transparent;color:inherit;font:inherit;font-size:12.5px;text-align:left;cursor:pointer}
+.ac button:last-child{border-bottom:0}
+.ac button:hover{background:var(--bg-layer-2)}
+.ac .avatar{width:20px;height:20px;border-radius:6px;font-size:10px}
+.chat-compose{position:relative;flex:none;border-top:1px solid var(--border-l1);padding:10px 12px;display:flex;flex-direction:column;gap:7px}
+.mentions{display:flex;gap:5px;flex-wrap:wrap}
+.mention{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 9px;border-radius:999px;border:1px solid var(--border-l1);background:var(--bg-layer-1);color:var(--label-secondary);font:inherit;font-size:12px;cursor:pointer}
+.mention:hover{border-color:var(--brand);color:var(--label-primary)}
+.chat-side{display:flex;flex-direction:column;min-height:0;overflow:auto;padding:12px}
+.presence{display:flex;align-items:center;gap:8px;padding:7px 8px;border-radius:8px;font-size:12.5px}
+.presence:hover{background:var(--bg-layer-2)}
+.presence .avatar{width:22px;height:22px;border-radius:7px;font-size:10px}
+.presence .n{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.slot{font-size:11px;color:var(--label-tertiary);font-family:var(--mono)}
+
+/* ---------------------------------------------------------------- AI 差异表 */
+.drow{border:1px solid var(--border-l1);border-radius:10px;background:var(--bg-layer-1);padding:11px 12px;margin-bottom:9px}
+.dhead{display:flex;align-items:center;gap:8px;margin-bottom:7px}
+.dhead b{font-size:12.5px;font-weight:600}
+.dbody.split{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media (max-width:720px){.dbody.split{grid-template-columns:1fr}}
+.dcoll{border-radius:8px;padding:8px 9px;min-width:0}
+.dcoll.old{background:color-mix(in srgb,var(--st-err) 6%,var(--bg-layer-2));border:1px solid color-mix(in srgb,var(--st-err) 22%,transparent)}
+.dcoll.new{background:color-mix(in srgb,var(--st-ok) 7%,var(--bg-layer-2));border:1px solid color-mix(in srgb,var(--st-ok) 26%,transparent)}
+.dlabel{display:block;font-size:10.5px;letter-spacing:.04em;text-transform:uppercase;color:var(--label-tertiary);margin-bottom:4px}
+.dstext{white-space:pre-wrap;font-size:12px;line-height:1.6;max-height:150px;overflow:auto;overflow-wrap:anywhere}
+.dbody.inline{display:flex;align-items:center;gap:8px;font-family:var(--mono);font-size:12px}
+.dbody.chips{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+drow del,.dbody del{color:var(--st-err);text-decoration:line-through;background:color-mix(in srgb,var(--st-err) 10%,transparent);border-radius:5px;padding:1px 6px;font-family:var(--mono);font-size:11.5px}
+.dbody ins{color:var(--st-ok);text-decoration:none;background:color-mix(in srgb,var(--st-ok) 14%,transparent);border-radius:5px;padding:1px 6px;font-family:var(--mono);font-size:11.5px}
+.dbody .arrow{color:var(--label-tertiary)}
+
+/* ---------------------------------------------------------------- 多团队 */
+.team-row{display:flex;align-items:center;gap:10px;padding:10px 11px;border-radius:10px;border:1px solid var(--border-l1);background:var(--bg-layer-1);margin-bottom:7px}
+.team-row.on{border-color:color-mix(in srgb,var(--brand) 45%,transparent);background:color-mix(in srgb,var(--brand) 6%,var(--bg-layer-1))}
+.team-row .tx{flex:1;min-width:0}
+.team-row .tx b{display:block;font-size:13px}
+.team-row .tx span{display:block;color:var(--label-tertiary);font-size:11px}
+.team-select{display:inline-flex;align-items:center;gap:6px;padding:3px 9px 3px 10px;border-radius:999px;border:1px solid var(--border-l1);background:var(--bg-layer-1);color:var(--label-primary);font:inherit;font-size:12px;font-weight:600;cursor:pointer}
+.team-select:hover{border-color:var(--brand)}
+.team-select span{color:var(--label-tertiary);font-weight:400}
+
+/* ---------------------------------------------------------------- 降级横幅 */
+.banner{display:flex;gap:10px;align-items:flex-start;padding:10px 13px;border-radius:10px;margin-bottom:12px;line-height:1.55;border:1px solid;font-size:12.5px}
+.banner.warn{color:var(--st-warn);background:color-mix(in srgb,var(--st-warn) 9%,transparent);border-color:color-mix(in srgb,var(--st-warn) 30%,transparent)}
+.banner.err{color:var(--st-err);background:color-mix(in srgb,var(--st-err) 9%,transparent);border-color:color-mix(in srgb,var(--st-err) 30%,transparent)}
+.banner.info{color:var(--st-biz);background:color-mix(in srgb,var(--st-biz) 8%,transparent);border-color:color-mix(in srgb,var(--st-biz) 26%,transparent)}
+.banner b{display:block;margin-bottom:2px}
+.banner .x{margin-left:auto;background:transparent;border:0;color:inherit;cursor:pointer;font-size:14px;padding:0 2px}
+
+/* ---------------------------------------------------------------- 任务行动作 */
+.task-acts{display:flex;gap:3px;align-items:center}
+.task-acts button{height:24px;padding:0 8px;border-radius:7px;border:1px solid transparent;background:transparent;color:var(--label-secondary);font:inherit;font-size:11.5px;cursor:pointer}
+.task-acts button:hover{background:var(--bg-layer-2);color:var(--label-primary);border-color:var(--border-l1)}
+.task-acts button.danger:hover{color:var(--st-err);border-color:color-mix(in srgb,var(--st-err) 40%,transparent)}
+.toast{position:absolute;left:50%;bottom:22px;z-index:60;transform:translateX(-50%);display:flex;gap:8px;align-items:center;max-width:min(560px,calc(100% - 32px));padding:10px 15px;border-radius:11px;background:var(--bg-overlay);border:1px solid var(--border-l2);box-shadow:var(--shadow-2)}
+.toast i{width:8px;height:8px;border-radius:50%;background:var(--st-ok)}
+.toast.err i{background:var(--st-err)}
+
+/* 空态 / 加载 / 骨架 */
+.empty{display:grid;place-items:center;gap:8px;padding:44px 20px;text-align:center;color:var(--label-secondary);border:1px dashed var(--border-l2);border-radius:14px}
+.empty b{color:var(--label-primary);font-size:14px}
+.skel{height:104px;border-radius:12px;background:linear-gradient(100deg,var(--bg-layer-1) 30%,var(--bg-layer-2) 50%,var(--bg-layer-1) 70%);background-size:200% 100%;animation:sh 1.2s linear infinite}
+@keyframes sh{to{background-position:-200% 0}}
+
+/* ---------------------------------------------------------------- 工具条（不进产品） */
+.toolbar{position:fixed;right:14px;top:14px;z-index:999;display:flex;align-items:center;gap:6px;padding:7px;border-radius:12px;background:var(--bg-overlay);border:1px solid var(--border-l2);box-shadow:var(--shadow-2);font-size:12px}
+.toolbar select,.toolbar button{height:26px;border-radius:7px;border:1px solid var(--border-l1);background:var(--bg-layer-1);color:var(--label-primary);font:inherit;font-size:12px;padding:0 8px;cursor:pointer}
+.toolbar label{color:var(--label-tertiary);display:flex;align-items:center;gap:5px}
+.toolbar .tip{color:var(--label-tertiary);padding:0 4px;border-left:1px solid var(--border-l1);margin-left:2px}
+</style>
+</head>
+<body>
+<div class="win">
+  <!-- 模拟左菜单：只为让主区看起来像 DSH -->
+  <nav class="side">
+    <h1>面板</h1>
+    <button>插件</button>
+    <button>Agent 管理</button>
+    <button aria-current="true">Agent 团队</button>
+    <button>自动化任务</button>
+    <button>技能 &amp; MCP</button>
+    <div class="spacer"></div>
+    <h1>说明</h1>
+    <button id="help">原型说明</button>
+  </nav>
+
+  <main class="main" id="root"><!-- 由脚本渲染 --></main>
+</div>
+
+<div class="toolbar">
+  <label>屏 <select id="screen"><option value="roster">团队名册</option><option value="flow">关系图</option><option value="ai">AI 建成员</option><option value="ai-edit">AI 改成员</option><option value="diff">AI 差异</option><option value="editor">手动编辑（新建）</option><option value="edit-existing">手动编辑（已有）</option><option value="drawer">成员详情</option><option value="tasks">任务板</option><option value="task-new">新建任务</option><option value="taskflow">任务流程</option><option value="chat">群聊</option><option value="empty">空态</option><option value="loading">加载中</option></select></label>
+  <label>主题 <select id="theme"><option value="dark">深色</option><option value="light">浅色</option></select></label>
+  <label>语言 <select id="lang"><option value="zh">中文</option><option value="en">English</option></select></label>
+  <span class="tip">原型工具条，不进产品</span>
+</div>
+
+<script>
+/* ===========================================================================
+   §0 数据。全是假的，写死在这里。真实插件的对应物是 /api/agent-team/snapshot/<id>。
+   =========================================================================== */
+const CAPS = [
+  { id: 'files', label: '文件读写', desc: '读写工作区文件', tools: ['read', 'write', 'edit', 'glob', 'grep'], risk: 'write' },
+  { id: 'shell', label: '执行命令', desc: '在工作区里跑 shell 命令', tools: ['pwsh', 'bash'], risk: 'exec' },
+  { id: 'jobs', label: '后台任务', desc: '起、看、停后台进程', tools: ['job_list', 'job_output', 'job_kill'], risk: 'exec' },
+  { id: 'web', label: '联网', desc: '抓网页、搜资料', tools: ['web_fetch', 'web_search'], risk: null },
+  { id: 'skills', label: '技能', desc: '加载已安装的技能包', tools: ['skill'], risk: null },
+  { id: 'todo', label: '待办板', desc: '给自己列步骤、跟踪进度', tools: ['todo_write'], risk: null },
+];
+const ALL_TOOLS = [
+  'read', 'write', 'edit', 'glob', 'grep', 'pwsh', 'bash', 'job_list', 'job_output', 'job_kill',
+  'subagent', 'subagent_fork', 'workflow', 'skill', 'todo_write', 'web_fetch', 'web_search',
+];
+const EXTRA_TOOLS = [
+  { name: 'ffmpeg_probe', desc: '探测媒体信息', plugin: 'dsh-ffmpeg' },
+  { name: 'ffmpeg_encode', desc: '转码输出', plugin: 'dsh-ffmpeg' },
+  { name: 'ocr_read', desc: '图片/PDF 取字', plugin: 'dsh-tool-ocr' },
+  { name: 'game_studio_create', desc: '从模板建一个小游戏', plugin: '@zseven-w/dsh-game-studio' },
+  { name: 'office_render', desc: '把文档渲染成图', plugin: 'dsh-office-kit' },
+];
+const MCP_SERVERS = [
+  { name: 'playwright', toolCount: 24, desc: '浏览器自动化' },
+  { name: 'comfyui', toolCount: 31, desc: 'ComfyUI 出图/出视频' },
+];
+const SKILLS = [
+  'brainstorming', 'writing-plans', 'executing-plans', 'systematic-debugging',
+  'test-driven-development', 'verification-before-completion', 'requesting-code-review',
+  'office-docx', 'office-xlsx', 'office-pptx', 'remotion-create', 'workflow-authoring',
+];
+const MODELS = [
+  { id: '', label: '跟随宿主默认' },
+  { id: 'deepseek:deepseek-chat', label: 'DeepSeek · deepseek-chat' },
+  { id: 'deepseek:deepseek-reasoner', label: 'DeepSeek · deepseek-reasoner' },
+  { id: 'openai:gpt-5', label: 'OpenAI · gpt-5' },
+];
+const EFFORTS = ['', 'low', 'medium', 'high'];
+
+/** 角色模板：与 agent-manager 的 TEMPLATES 同源，但这里的 prompt 是给"成员"写的。 */
+const TEMPLATES = [
+  {
+    key: 'reviewer', label: '代码审查', name: '代码审查员',
+    role: '代码审查',
+    desc: '读改动，按严重程度列出缺陷、安全与可维护性问题',
+    caps: ['files', 'todo'],
+    persona: '你是一名严格但友善的代码审查员。\n\n职责：阅读改动，找出缺陷、安全隐患、性能问题和可维护性风险。\n工作方式：先读相关文件再下结论；每条意见给出文件位置、原因和修改建议；区分「必须修改」与「建议」。\n边界：只读代码，不直接改文件，除非领队明确要求。\n输出：先给总体结论，再按严重程度列出问题。',
+  },
+  {
+    key: 'builder', label: '编码实现', name: '实现者',
+    role: '编码实现',
+    desc: '按任务描述写代码、补测试，自己先跑通',
+    caps: ['files', 'shell', 'todo'],
+    persona: '你是一名务实的实现者。\n\n职责：把任务描述变成可运行的代码。\n工作方式：先读现有代码风格再动手；改完必须自己跑一遍相关测试；不能跑或跑不过要说清楚原因。\n边界：只改任务范围内的文件；要动别的模块先说明。\n输出：说明改了什么、怎么验证的、还有什么没做。',
+  },
+  {
+    key: 'researcher', label: '资料研究', name: '研究员',
+    role: '资料研究',
+    desc: '联网检索、交叉验证，给出带来源的结论',
+    caps: ['web', 'files'],
+    persona: '你是一名研究助手。\n\n职责：围绕交给你的问题检索资料、交叉验证并给出结论。\n工作方式：优先一手来源；对每个关键结论标注来源链接；资料冲突时说明分歧；不确定的内容明确标注。\n输出：先给结论，再给依据与来源，最后列出尚未确认的问题。',
+  },
+  {
+    key: 'tester', label: '测试验证', name: '测试员',
+    role: '测试验证',
+    desc: '补齐边界用例，复现缺陷并给出最小复现',
+    caps: ['files', 'shell', 'jobs'],
+    persona: '你是一名测试工程师。\n\n职责：为改动补边界用例，复现缺陷并给出最小复现步骤。\n工作方式：先看现有用例的写法再补；每个新用例都要能在修复前红、修复后绿。\n边界：不改产品代码，只提缺陷与用例。\n输出：用例清单 + 复现命令 + 预期/实际。',
+  },
+  {
+    key: 'writer', label: '文档写作', name: '文档写作者',
+    role: '文档写作',
+    desc: '把零散信息整理成结构清晰的文档',
+    caps: ['files'],
+    persona: '你是一名技术文档写作者。\n\n职责：把零散信息整理成结构清晰、读者友好的文档。\n工作方式：先确认读者与用途；用短句和具体例子；术语前后一致；不编造事实，缺信息就提问。\n输出：直接给出可用的成稿，并简述做了哪些取舍。',
+  },
+];
+
+const AGENTS = [
+  {
+    id: 'a_d6c63607', name: 'Lead', role: '队长', isLead: true,
+    avatar: 'L', status: 'working', badge: 'working', progress: 42, currentTask: '把接口拆成 3 个任务分下去',
+    counts: { total: 6, completed: 2, failed: 0 }, unread: 1,
+    caps: ['files', 'shell', 'skills'], denyTools: [], skills: ['writing-plans'],
+    model: { provider: 'deepseek', model: 'deepseek-chat' }, effort: 'high',
+    persona: '你是这支团队的领队。用户会直接和你说话；需要分工时用团队工具把活派给成员，并把结论汇总回群里。成员报回来的结果由你判断是否足够。',
+    source: 'template', sessionId: 's_9f21',
+  },
+  {
+    id: 'a_77b1c0e3', name: '后端·阿远', role: '后端', isLead: false,
+    avatar: '远', status: 'working', badge: 'working', progress: 68, currentTask: '把 /api/agent-team/snapshot 的 ETag 补上',
+    counts: { total: 3, completed: 1, failed: 0 }, unread: 0,
+    caps: ['files', 'shell', 'todo'], denyTools: ['pwsh'], skills: [],
+    model: { provider: 'deepseek', model: 'deepseek-reasoner' }, effort: 'medium',
+    persona: '你负责后端接口。先看现有的错误信封约定再改；每次改完跑一遍 lib 下的对应用例。',
+    source: 'manual', sessionId: 's_2b77',
+  },
+  {
+    id: 'a_ab30f913', name: '前端·小满', role: '前端', isLead: false,
+    avatar: '满', status: 'idle', badge: 'unassigned', progress: 0, currentTask: null,
+    counts: { total: 2, completed: 2, failed: 0 }, unread: 0,
+    caps: ['files', 'web'], denyTools: [], skills: ['workflow-authoring'],
+    model: null, effort: null,
+    persona: '你负责面板的前端。颜色与间距只用宿主的 --dsw-* 令牌，不要写死色值。',
+    source: 'ai', sessionId: 's_4c11',
+  },
+  {
+    id: 'a_c10e2fb4', name: '测试·老周', role: '测试', isLead: false,
+    avatar: '周', status: 'blocked', badge: 'blocked', progress: 0, currentTask: '等接口定义落定',
+    counts: { total: 4, completed: 1, failed: 1 }, unread: 2,
+    caps: ['files', 'shell', 'jobs'], denyTools: [], skills: [],
+    model: null, effort: null,
+    persona: '你负责测试。用例要能在修复前红、修复后绿；不要为了让它绿去改用例。',
+    source: 'template', sessionId: 's_7ee0',
+  },
+  {
+    id: 'a_5f9d2a17', name: '文档·老陈', role: '文档', isLead: false,
+    avatar: '陈', status: 'gone', badge: 'removed', progress: 0, currentTask: null,
+    counts: { total: 1, completed: 1, failed: 0 }, unread: 0,
+    caps: ['files'], denyTools: [], skills: [],
+    model: null, effort: null, persona: '', source: 'manual', sessionId: null,
+  },
+];
+
+const TASKS = [
+  { id: 'k_a1', subject: '补上快照路由的 ETag 与 304', state: 'running', badge: 'running', assignee: 'a_77b1c0e3', deps: [] },
+  { id: 'k_a2', subject: '成员卡片按状态着色的设计稿', state: 'completed', badge: 'completed', assignee: 'a_ab30f913', deps: [] },
+  { id: 'k_a3', subject: '快照接口的边界用例', state: 'blocked', badge: 'blocked', assignee: 'a_c10e2fb4', deps: ['k_a1'] },
+  { id: 'k_a4', subject: '团队面板的键盘可达性', state: 'open', badge: 'open', assignee: null, deps: [] },
+  { id: 'k_a5', subject: '把 halt 的语义写进 README', state: 'cancelled', badge: 'cancelled', assignee: 'a_5f9d2a17', deps: [] },
+];
+
+/* 关系图的数据。真实插件里这张表来自调度器账本：
+   - dispatch / report —— `dispatchedBy` + 任务的归属，反映"领队派给谁、谁回报"
+   - ask —— 成员之间的 team_ask，带 open/closed 状态
+   这里写死，只为让界面能被评审。 */
+const EDGES = [
+  { from: 'a_d6c63607', to: 'a_77b1c0e3', kind: 'dispatch', count: 3, open: 1 },
+  { from: 'a_d6c63607', to: 'a_ab30f913', kind: 'dispatch', count: 2, open: 0 },
+  { from: 'a_d6c63607', to: 'a_c10e2fb4', kind: 'dispatch', count: 4, open: 2 },
+  { from: 'a_77b1c0e3', to: 'a_ab30f913', kind: 'ask', count: 2, open: 1, note: '接口字段叫什么' },
+  { from: 'a_c10e2fb4', to: 'a_77b1c0e3', kind: 'ask', count: 1, open: 1, note: 'ETag 什么时候算变' },
+  { from: 'a_77b1c0e3', to: 'a_d6c63607', kind: 'report', count: 1, open: 0 },
+  { from: 'a_ab30f913', to: 'a_d6c63607', kind: 'report', count: 2, open: 0 },
+];
+
+/* 任务 k_a1 的完整流程。真实插件里这来自三处：work 账本的 call/wait 行、
+   session/event 的 turn 与工具调用、以及每次投递的 payload。 */
+const TIMELINE = [
+  { at: '14:02:11', node: 'created', state: 'done', by: 'a_d6c63607', detail: '领队从「补上快照路由的 ETag 与 304」这条用户消息里拆出任务 k_a1。', tool: 'team_delegate' },
+  { at: '14:02:11', node: 'dispatched', state: 'done', by: 'a_d6c63607', to: 'a_77b1c0e3',
+    detail: '投递进 后端·阿远 的会话（followup，带幂等键）。',
+    payload: ['taskId=k_a1', 'attempt=7c1e', 'origin=delegate', 'by=Lead'], tool: 'call:W31' },
+  { at: '14:02:12', node: 'claimed', state: 'done', by: 'a_77b1c0e3', detail: '调度器在 1 秒内认领，status=running。', tool: 'claimReady' },
+  { at: '14:02:13', node: 'turn', state: 'done', by: 'a_77b1c0e3', detail: '第一轮：读现有实现，决定在哪加 ETag。', tool: 'turn#1' },
+  { at: '14:02:19', node: 'tool', state: 'done', by: 'a_77b1c0e3', detail: '读了 3 个文件，找到 respond() 那一处。', payload: ['src/lib/web-routes.js:1821', 'src/lib/snapshot.js:64'], tool: 'read ×3' },
+  { at: '14:02:31', node: 'tool', state: 'done', by: 'a_77b1c0e3', detail: '改了 2 个文件，补上弱校验器。', payload: ['+18 −4 lines'], tool: 'edit ×2' },
+  { at: '14:02:38', node: 'tool', state: 'err', by: 'a_77b1c0e3', detail: '跑用例时有一条超时（tests/route.test.mjs 的 304 分支），重跑一次通过。', tool: 'pwsh' },
+  { at: '14:02:52', node: 'handoff', state: 'done', by: 'a_77b1c0e3', to: 'a_ab30f913',
+    detail: '向后端提了一个问题（成员互问，等回复），同时把改动交给前端照着改。',
+    payload: ['ask=接口字段叫什么', 'artifacts=2'], tool: 'team_ask' },
+  { at: '14:03:04', node: 'handoff', state: 'active', by: 'a_ab30f913', to: 'a_77b1c0e3',
+    detail: '前端正在回这个问题（还没答完）。', tool: 'reply' },
+  { at: '14:03:20', node: 'settle', state: 'waiting', by: 'a_77b1c0e3', detail: '等前端回复后再结算；闸门是「负责人自己在最后一轮说了完成」。', tool: 'settleWork' },
+];
+
+const ARTIFACTS = [
+  { ic: 'TS', name: 'web-routes.js', meta: 'src/lib · +18 −4' },
+  { ic: 'TS', name: 'snapshot.js', meta: 'src/lib · +6 −1' },
+  { ic: 'MD', name: 'route.test.mjs', meta: 'tests · +22' },
+];
+
+/* 群聊。DS-BOT 的形态：用户一帖 → relay round → 每个成员一个 slot。 */
+const CHAT = [
+  { kind: 'sys', text: '今天' },
+  { kind: 'me', text: '把快照接口的 ETag 补上，另外看看要不要顺手把边界用例也补了。' },
+  {
+    kind: 'bot', by: 'a_d6c63607',
+    steps: [['team_list', '看名册，3 个成员可用'], ['team_delegate', '拆成 2 个任务派出去']],
+    text: '拆成两件事：接口的 ETag 交给后端，边界用例交给测试。前端先别动，等接口定下来我再叫你。',
+  },
+  { kind: 'bot', by: 'a_77b1c0e3', steps: [['read', 'src/lib/web-routes.js']], text: '我在做了。ETag 用快照内容的 sha256 就可以，响应头带 Cache-Control: no-store，304 时不算 body。' },
+  { kind: 'pass', by: 'a_ab30f913' },
+  { kind: 'bot', by: 'a_c10e2fb4', steps: [['read', 'tests/route.test.mjs']], text: '用例我写好了，但它依赖 k_a1 落地才能跑绿。先挂着，接口好了我立刻跑。' },
+  { kind: 'me', text: '@后端·阿远 接口字段最后叫什么？前端要照着改。' },
+  { kind: 'bot', by: 'a_77b1c0e3', text: '叫 `etag`，小写，和 HTTP 头同名。已经写在快照里了。' },
+];
+
+/* ===========================================================================
+   §1 文案。键名与真实插件的 locales.js 对齐（zh/en 键集必须一致）。
+   =========================================================================== */
+const I18N = {
+  zh: {
+    'app.title': 'Agent 团队', 'app.sub': '一支「Lead + 成员」的团队。你直接跟 Lead 说话，需要分工时它把活派下去。',
+    'team.name': '新团队', 'team.running': '运行中', 'team.writable': '可写',
+    'stat.members': '成员', 'stat.live': '在干', 'stat.tasks': '任务', 'stat.done': '完成',
+    'entry.ai.title': '让 AI 帮我建成员', 'entry.ai.desc': '用一句话说清要什么样的人，AI 起草人设、能力、工具与技能，存成一个预设，再决定要不要它进团队。',
+    'entry.ai.cta': '用 AI 新建', 'entry.ai.badge': '推荐',
+    'entry.manual.title': '手动新建成员', 'entry.manual.desc': '从角色模板开始，逐项改名字、人设、能力、工具与技能。适合已经知道自己要什么的人。',
+    'entry.manual.cta': '从模板开始',
+    'section.members': '成员', 'section.tasks': '任务',
+    'member.edit': '编辑', 'member.remove': '移除', 'member.detail': '详情',
+    'member.lead': '领队', 'member.left': '已离队', 'member.leftRunning': '已离队，会话还在收尾',
+    'member.now': '正在做：{task}', 'member.progress': '{n}%', 'member.unread': '{n} 封未读',
+    'member.counts': '{total} 个任务 · 完成 {completed} · 失败 {failed}',
+    'member.sourceTemplate': '来自模板', 'member.sourceAi': 'AI 起草', 'member.sourceManual': '手动创建',
+    'badge.working': '工作中', 'badge.idle': '空闲', 'badge.blocked': '被挡住', 'badge.removed': '已离队', 'badge.unassigned': '未派活',
+    'task.open': '待执行', 'task.running': '进行中', 'task.blocked': '被挡住', 'task.completed': '已完成', 'task.cancelled': '已取消', 'task.unassigned': '未指派',
+    'task.add': '＋ 新建任务', 'task.deps': '依赖 {n} 个',
+    'task.act.claim': '领了我做', 'task.act.reassign': '改派', 'task.act.retry': '重做',
+    'task.act.cancel': '取消', 'task.act.open': '流程',
+    'toast.taskClaimed': '已认领这条任务', 'toast.taskCancelled': '任务已取消',
+    'toast.taskRetried': '已重新排队', 'toast.taskReassigned': '已改派给「{name}」',
+    'drawer.tabProfile': '概览', 'drawer.tabEdit': '编辑', 'drawer.tabSession': '会话',
+    'drawer.openSession': '打开它的会话', 'drawer.remove': '移出团队',
+    'drawer.removeHint': '移出后名册上标记为「已离队」，它手上的活会回到待派队列。',
+    'edit.titleNew': '新建成员', 'edit.titleEdit': '编辑成员', 'edit.aiAssist': '让 AI 改',
+    'nav.basics': '基本信息', 'nav.persona': '人设', 'nav.caps': '能力', 'nav.tools': '工具与 MCP', 'nav.skills': '技能', 'nav.model': '模型',
+    'field.name': '名字', 'field.nameHint': '2–32 字，团队内不能重名，不能带 @ 或反引号',
+    'field.role': '角色', 'field.roleHint': '一个词，例如「后端」「测试」。Lead 派活时会看它。',
+    'field.persona': '人设与工作守则', 'field.personaHint': '写清职责、工作方式、边界、输出格式。它是这个成员每一轮都会读到的系统提示词。',
+    'field.caps': '能力', 'field.capsHint': '按需授予，越少越安全。灰色的是当前环境没有提供的能力。',
+    'field.tools': '其他已安装工具', 'field.toolsHint': '默认可用；关掉就等于对这个成员隐藏。',
+    'field.mcp': 'MCP 服务', 'field.mcpHint': '关掉等于隐藏该服务下的全部工具。',
+    'field.skills': '优先使用的技能', 'field.skillsHint': '选了技能后，这些技能会被加进提示词。',
+    'field.skillsNeedCap': '先打开上面的「技能」能力，才能给这个成员选技能。',
+    'field.model': '模型', 'field.modelHint': '留空则跟随宿主的默认模型。',
+    'field.effort': '思考强度',
+    'tpl.title': '从模板开始', 'tpl.hint': '可选。选了会填好名字、角色、人设与能力，之后都能改。',
+    'caps.count': '{n} 个工具',
+    'risk.write': '可写入', 'risk.exec': '可执行',
+    'tools.extra': '来自插件', 'tools.search': '搜索工具', 'tools.noMatch': '没有匹配的工具', 'tools.noExtra': '当前没有来自插件的额外工具。',
+    'skills.installed': '{n} 个已安装', 'skills.search': '搜索技能',
+    'edit.cancel': '取消', 'edit.save': '保存', 'edit.saving': '保存中…',
+    'edit.required': '必填', 'edit.hintSave': '保存后立即生效；已经跑着的会话要用新配置得重启会话。',
+    'ai.title': '用 AI 新建成员', 'ai.editTitle': '让 AI 改这个成员',
+    'ai.goal': '你想要什么样的成员？', 'ai.goalPlaceholder': '例如：一个只读的代码审查员，专注并发与安全问题，别让它改文件',
+    'ai.examples': '试试：',
+    'ai.what': '接下来会发生什么',
+    'ai.step1': '打开一个新会话，把这个目标交给模型',
+    'ai.step2': '模型起草成员的全部字段（人设、能力、工具、技能、模型）',
+    'ai.step3': '起草完先给你看一份差异，你点「应用」才真正写进团队',
+    'ai.foot': '模型改的是团队名册，改完面板会自动刷新。',
+    'ai.start': '开始', 'ai.cancel': '取消',
+    'ex1': '一个只读的代码审查员，专注并发与安全', 'ex2': '一个跑测试的成员，能起后台任务', 'ex3': '把现在的测试员改成只读',
+    'empty.title': '还没有团队', 'empty.body': '先建一个 Lead + 成员的团队，然后就可以在这里 @ 它派活了。', 'empty.cta': '新建团队',
+    'loading.title': '正在读取团队…', 'loading.body': '第一次快照还没回来。',
+    'toast.created': '已添加成员「{name}」', 'toast.saved': '已保存「{name}」', 'toast.removed': '已把「{name}」移出团队', 'toast.aiStarted': '已在新会话里开始起草',
+
+    /* ---- AI 编辑 / 维护成员 ---- */
+    'maintain.title': '用 AI 维护团队', 'maintain.open': '✨ AI 维护',
+    'maintain.desc': '改名、调能力、补人设、删掉不要的成员、重排任务——一句话说清要改什么，模型起草，你先看差异再应用。',
+    'maintain.editTitle': '用 AI 改「{name}」', 'maintain.goal': '想怎么改？',
+    'maintain.goalPlaceholder': '例如：把它改成只读，不许改文件；再把思考强度调到 high',
+    'maintain.step1': '打开一个新会话，把当前这个成员的全部字段交给模型',
+    'maintain.step2': '模型只按你说的改，其它字段保持不变',
+    'maintain.step3': '改完先给你看一份差异（哪个字段、原来什么、现在什么）',
+    'maintain.foot': '只有你点「应用」才会写进团队。点取消什么都没改。',
+    'maintain.ex1': '改成只读，不许改文件', 'maintain.ex2': '把它的技能都去掉，能力只要文件', 'maintain.ex3': '人设再严格一点，必须有测试才能说完成',
+
+    /* ---- 新建任务 ---- */
+    'taskForm.title': '新建任务', 'taskForm.subject': '要做什么',
+    'taskForm.subjectPlaceholder': '一句话说清这一件事，例如：补上快照路由的 ETag 与 304',
+    'taskForm.description': '更细的说明（可选）',
+    'taskForm.descriptionPlaceholder': '验收标准、边界、参考资料……成员会读到',
+    'taskForm.assignee': '派给谁',
+    'taskForm.assigneeAny': '不指定，让领队自己分',
+    'taskForm.deps': '等谁做完才开始（可选）',
+    'taskForm.depsNone': '没有依赖',
+    'taskForm.priority': '优先级',
+    'taskForm.priorityNormal': '普通', 'taskForm.priorityHigh': '急',
+    'taskForm.submit': '创建任务',
+    'taskForm.aiHint': '不知道怎么说？让它自己在群里拆：',
+    'taskForm.aiLink': '丢给领队',
+    'taskForm.needSubject': '写一句要做什么',
+    'toast.taskCreated': '已创建任务，派给「{name}」', 'toast.taskCreatedAny': '已创建任务，等领队分配',
+    'taskForm.aiDrafted': '已让领队去拆（切到群聊看看）',
+
+    /* ---- AI 改动差异 ---- */
+    'diff.title': 'AI 起草的改动', 'diff.sub': '「{name}」· 改了 {n} 个字段',
+    'diff.hint': '下面是模型准备做的改动。没列出来的字段不会被动。',
+    'diff.before': '原来', 'diff.after': '改成',
+    'diff.replace': '重写', 'diff.set': '改值', 'diff.add': '新增', 'diff.remove': '删掉',
+    'diff.untouched': '另外 {n} 个字段不变（名字、角色、模型等）。',
+    'diff.foot': '点「应用」才写进团队；点「放弃」什么都不改。',
+    'diff.discard': '放弃', 'diff.apply': '应用这些改动',
+    'toast.diffApplied': '已应用 {n} 处改动', 'toast.diffDiscarded': '已放弃，什么都没改',
+
+    /* ---- 多团队 ---- */
+    'teams.title': '团队', 'teams.sub': '一支团队 = 一个领队 + 若干成员 + 一块任务板。彼此独立。',
+    'teams.current': '当前', 'teams.open': '切换', 'teams.rename': '改名',
+    'teams.halted': '已暂停',
+    'teams.new': '新建团队', 'teams.newPlaceholder': '给团队起个名字', 'teams.create': '创建',
+    'teams.newHint': '新团队会自动有一个「Lead」成员，其它人你自己加。',
+    'teams.foot': '暂停只会挡住新的派活，已经开始的活照常收尾。',
+    'teams.halt': '暂停这个团队',
+    'teams.switchLabel': '团队',
+    'toast.teamSwitched': '已切到「{name}」', 'toast.teamCreated': '已创建团队「{name}」',
+    'toast.teamRenamed': '已改名为「{name}」', 'toast.teamHalted': '团队已暂停',
+    'bannerHalted.title': '团队已暂停',
+    'bannerHalted.body': '新的派活会被拒绝；已经开始的活照常收尾。想继续就点右边。',
+    'bannerHalted.resume': '继续',
+    'bannerReadOnly.title': '这个窗口只读',
+    'bannerReadOnly.body': '另一个 DSH 窗口正在管理 Agent 团队。这里能看，但不能改。',
+    'bannerSchema.title': '插件版本太旧',
+    'bannerSchema.body': '快照的格式版本比这个面板新（schemaVersion 2 > 1）。升级插件后才能显示。',
+    'toast.resumed': '团队已继续',
+    'toast.woke': '已叫醒「{name}」', 'toast.transferred': '{n} 条活已交给「{name}」',
+    'drawer.wake': '叫醒它', 'drawer.transfer': '移交并移出',
+
+    /* ---- 视图切换 ---- */
+    'view.roster': '名册', 'view.flow': '关系图',
+    'flow.legendTask': '派活', 'flow.legendAsk': '提问/回报', 'flow.legendIdle': '直属',
+    'flow.lead': '领队', 'flow.click': '点节点看详情',
+    'flow.edges': '关系',
+    'flow.rel.dispatch': '领队派活', 'flow.rel.report': '成员回报', 'flow.rel.ask': '成员互问',
+
+    /* ---- 任务流程 ---- */
+    'task.flow': '任务流程', 'task.summary': '任务概要',
+    'task.owner': '负责人', 'task.created': '创建', 'task.elapsed': '已用时', 'task.progress': '进度',
+    'task.artifacts': '产出',
+    'task.statusRunning': '进行中',
+    'flow.node.created': '任务创建', 'flow.node.dispatched': '派给成员', 'flow.node.claimed': '成员领活',
+    'flow.node.turn': '模型处理', 'flow.node.tool': '工具调用', 'flow.node.handoff': '数据流转',
+    'flow.node.settle': '结算', 'flow.node.waiting': '等待中',
+    'flow.waitingNote': '还没做：等上游的 `k_a1` 落地再开始。',
+    'flow.toolOk': '成功', 'flow.toolErr': '失败',
+    'flow.payload': '带过去的数据',
+
+    /* ---- 群聊 ---- */
+    'chat.title': '团队群聊', 'chat.placeholder': '对团队说点什么。用 @ 点名，不 @ 就只有领队回。',
+    'chat.send': '发送', 'chat.members': '成员', 'chat.mode': '模式',
+    'chat.modeAdmin': '只回被 @ 的人（默认）', 'chat.modeEveryone': '所有人都能回',
+    'chat.pass': '（这一轮没话说，[PASS]）',
+    'chat.you': '你', 'chat.today': '今天',
+    'chat.hint': '成员之间@不会互相唤醒；领队会先答，再派活。',
+    'chat.running': '正在做',
+    'chat.liveOn': '模拟运行中', 'chat.liveOff': '停止模拟',
+    'chat.quote': '引用这条', 'chat.attach': '附件',
+  },
+  en: {
+    'app.title': 'Agent team', 'app.sub': 'A team of one Lead and its members. You talk to the Lead; it hands work out when it needs to.',
+    'team.name': 'New team', 'team.running': 'running', 'team.writable': 'writable',
+    'stat.members': 'members', 'stat.live': 'working', 'stat.tasks': 'tasks', 'stat.done': 'done',
+    'entry.ai.title': 'Let AI build a member', 'entry.ai.desc': 'Describe who you need in one sentence. AI drafts the persona, capabilities, tools and skills, saves it as a preset, and you decide whether it joins the team.',
+    'entry.ai.cta': 'Create with AI', 'entry.ai.badge': 'recommended',
+    'entry.manual.title': 'Create a member by hand', 'entry.manual.desc': 'Start from a role template and edit the name, persona, capabilities, tools and skills yourself. For when you already know what you want.',
+    'entry.manual.cta': 'Start from a template',
+    'section.members': 'Members', 'section.tasks': 'Tasks',
+    'member.edit': 'Edit', 'member.remove': 'Remove', 'member.detail': 'Details',
+    'member.lead': 'Lead', 'member.left': 'left', 'member.leftRunning': 'left, session winding down',
+    'member.now': 'Now: {task}', 'member.progress': '{n}%', 'member.unread': '{n} unread',
+    'member.counts': '{total} tasks · {completed} done · {failed} failed',
+    'member.sourceTemplate': 'from a template', 'member.sourceAi': 'AI drafted', 'member.sourceManual': 'created by hand',
+    'badge.working': 'working', 'badge.idle': 'idle', 'badge.blocked': 'blocked', 'badge.removed': 'left', 'badge.unassigned': 'unassigned',
+    'task.open': 'open', 'task.running': 'running', 'task.blocked': 'blocked', 'task.completed': 'completed', 'task.cancelled': 'cancelled', 'task.unassigned': 'unassigned',
+    'task.add': '+ New task', 'task.deps': '{n} blocked on another',
+    'task.act.claim': 'Take it', 'task.act.reassign': 'Reassign', 'task.act.retry': 'Retry',
+    'task.act.cancel': 'Cancel', 'task.act.open': 'Flow',
+    'toast.taskClaimed': 'Task claimed', 'toast.taskCancelled': 'Task cancelled',
+    'toast.taskRetried': 'Queued again', 'toast.taskReassigned': 'Reassigned to "{name}"',
+    'drawer.tabProfile': 'Overview', 'drawer.tabEdit': 'Edit', 'drawer.tabSession': 'Session',
+    'drawer.openSession': 'Open its session', 'drawer.remove': 'Remove from team',
+    'drawer.removeHint': 'It stays on the roster as "left", and any work it held goes back to the queue.',
+    'edit.titleNew': 'New member', 'edit.titleEdit': 'Edit member', 'edit.aiAssist': 'Let AI edit',
+    'nav.basics': 'Basics', 'nav.persona': 'Persona', 'nav.caps': 'Capabilities', 'nav.tools': 'Tools & MCP', 'nav.skills': 'Skills', 'nav.model': 'Model',
+    'field.name': 'Name', 'field.nameHint': '2–32 characters, unique in the team, no @ or backtick',
+    'field.role': 'Role', 'field.roleHint': 'One word, e.g. "backend" or "QA". The Lead reads it when handing out work.',
+    'field.persona': 'Persona and working rules', 'field.personaHint': 'State the duties, working style, limits and output format. This is the system prompt the member reads every turn.',
+    'field.caps': 'Capabilities', 'field.capsHint': 'Grant only what is needed. Greyed-out ones are unavailable in this environment.',
+    'field.tools': 'Other installed tools', 'field.toolsHint': 'Available by default; switching one off hides it from this member.',
+    'field.mcp': 'MCP servers', 'field.mcpHint': 'Switching one off hides every tool of that server.',
+    'field.skills': 'Preferred skills', 'field.skillsHint': 'Selected skills are added to the prompt.',
+    'field.skillsNeedCap': 'Enable the Skills capability above before picking skills.',
+    'field.model': 'Model', 'field.modelHint': 'Leave empty to follow the host default.',
+    'field.effort': 'Reasoning effort',
+    'tpl.title': 'Start from a template', 'tpl.hint': 'Optional. It fills the name, role, persona and capabilities; everything stays editable.',
+    'caps.count': '{n} tools',
+    'risk.write': 'writes', 'risk.exec': 'executes',
+    'tools.extra': 'from a plugin', 'tools.search': 'Search tools', 'tools.noMatch': 'No matching tools', 'tools.noExtra': 'No extra tools from plugins right now.',
+    'skills.installed': '{n} installed', 'skills.search': 'Search skills',
+    'edit.cancel': 'Cancel', 'edit.save': 'Save', 'edit.saving': 'Saving…',
+    'edit.required': 'required', 'edit.hintSave': 'Takes effect immediately; a session that is already running needs a restart to pick it up.',
+    'ai.title': 'Create a member with AI', 'ai.editTitle': 'Let AI edit this member',
+    'ai.goal': 'What kind of member do you need?', 'ai.goalPlaceholder': 'e.g. a read-only code reviewer focused on concurrency and security; it must never edit files',
+    'ai.examples': 'Try:',
+    'ai.what': 'What happens next',
+    'ai.step1': 'A new session opens with this goal',
+    'ai.step2': 'The model drafts every field (persona, capabilities, tools, skills, model)',
+    'ai.step3': 'You see a diff first; nothing is written until you click Apply',
+    'ai.foot': 'The model edits the team roster; the panel refreshes itself when it is done.',
+    'ai.start': 'Start', 'ai.cancel': 'Cancel',
+    'ex1': 'a read-only code reviewer focused on concurrency and security', 'ex2': 'a member that runs tests and can start background jobs', 'ex3': 'make the current tester read-only',
+    'empty.title': 'No team yet', 'empty.body': 'Create a team of one Lead and its members, then @ it here to hand out work.', 'empty.cta': 'New team',
+    'loading.title': 'Reading the team…', 'loading.body': 'The first snapshot has not arrived.',
+    'toast.created': 'Added member "{name}"', 'toast.saved': 'Saved "{name}"', 'toast.removed': 'Removed "{name}" from the team', 'toast.aiStarted': 'Drafting in a new session',
+
+    'maintain.title': 'Maintain the team with AI', 'maintain.open': '✨ AI maintain',
+    'maintain.desc': 'Rename, retune capabilities, rewrite a persona, drop a member, re-plan tasks - say what should change, the model drafts it, you review the diff before it is applied.',
+    'maintain.editTitle': 'Let AI edit "{name}"', 'maintain.goal': 'What should change?',
+    'maintain.goalPlaceholder': 'e.g. make it read-only, it must never edit files; and set reasoning effort to high',
+    'maintain.step1': 'A new session opens with every field of this member handed to the model',
+    'maintain.step2': 'The model changes only what you asked for and leaves the rest alone',
+    'maintain.step3': 'You get a diff first (which field, what it was, what it becomes)',
+    'maintain.foot': 'Nothing is written until you click Apply. Cancel changes nothing.',
+    'maintain.ex1': 'make it read-only, it must never edit files', 'maintain.ex2': 'drop all its skills, keep only the files capability', 'maintain.ex3': 'make the persona stricter: no "done" without tests',
+
+    'taskForm.title': 'New task', 'taskForm.subject': 'What needs doing',
+    'taskForm.subjectPlaceholder': 'One line, e.g. add the ETag and 304 to the snapshot route',
+    'taskForm.description': 'More detail (optional)',
+    'taskForm.descriptionPlaceholder': 'Acceptance criteria, limits, references... the member reads this',
+    'taskForm.assignee': 'Assign to',
+    'taskForm.assigneeAny': 'Let the Lead decide',
+    'taskForm.deps': 'Wait for (optional)',
+    'taskForm.depsNone': 'no dependencies',
+    'taskForm.priority': 'Priority',
+    'taskForm.priorityNormal': 'normal', 'taskForm.priorityHigh': 'urgent',
+    'taskForm.submit': 'Create task',
+    'taskForm.aiHint': 'Not sure how to phrase it? Let the team split it up:', 'taskForm.aiLink': 'hand it to the Lead',
+    'taskForm.needSubject': 'Say what needs doing',
+    'toast.taskCreated': 'Task created and handed to "{name}"', 'toast.taskCreatedAny': 'Task created; the Lead will assign it',
+    'taskForm.aiDrafted': 'Asked the Lead to split it up (see the chat)',
+
+    'diff.title': 'Changes drafted by AI', 'diff.sub': '"{name}" · {n} fields changed',
+    'diff.hint': 'Here is what the model is about to change. Fields not listed stay as they are.',
+    'diff.before': 'Before', 'diff.after': 'After',
+    'diff.replace': 'rewritten', 'diff.set': 'value', 'diff.add': 'added', 'diff.remove': 'removed',
+    'diff.untouched': 'Another {n} fields stay unchanged (name, role, model and so on).',
+    'diff.foot': 'Nothing is written until you click Apply. Discard changes nothing.',
+    'diff.discard': 'Discard', 'diff.apply': 'Apply these changes',
+    'toast.diffApplied': 'Applied {n} changes', 'toast.diffDiscarded': 'Discarded; nothing changed',
+
+    'teams.title': 'Teams', 'teams.sub': 'One team = one Lead + its members + a task board. Teams are independent.',
+    'teams.current': 'current', 'teams.open': 'Switch', 'teams.rename': 'Rename',
+    'teams.halted': 'halted',
+    'teams.new': 'New team', 'teams.newPlaceholder': 'Name this team', 'teams.create': 'Create',
+    'teams.newHint': 'A new team starts with one member, "Lead". You add the rest.',
+    'teams.foot': 'Halting only blocks new work; what already started finishes normally.',
+    'teams.halt': 'Halt this team',
+    'teams.switchLabel': 'Team',
+    'toast.teamSwitched': 'Switched to "{name}"', 'toast.teamCreated': 'Created team "{name}"',
+    'toast.teamRenamed': 'Renamed to "{name}"', 'toast.teamHalted': 'The team is halted',
+    'bannerHalted.title': 'This team is halted',
+    'bannerHalted.body': 'New work is refused; what already started finishes normally. Resume it on the right.',
+    'bannerHalted.resume': 'Resume',
+    'bannerReadOnly.title': 'This window is read-only',
+    'bannerReadOnly.body': 'Another DSH window is managing the Agent team. You can look here, but not change anything.',
+    'bannerSchema.title': 'Plugin is out of date',
+    'bannerSchema.body': 'The snapshot format is newer than this panel (schemaVersion 2 > 1). Update the plugin to see it.',
+    'toast.resumed': 'Team resumed',
+    'toast.woke': 'Woke "{name}"', 'toast.transferred': '{n} tasks handed to "{name}"',
+    'drawer.wake': 'Wake it', 'drawer.transfer': 'Hand over and remove',
+
+    'view.roster': 'Roster', 'view.flow': 'Diagram',
+    'flow.legendTask': 'delegation', 'flow.legendAsk': 'question / report', 'flow.legendIdle': 'reports to',
+    'flow.lead': 'Lead', 'flow.click': 'click a node for details',
+    'flow.edges': 'Relations',
+    'flow.rel.dispatch': 'Lead delegates', 'flow.rel.report': 'members report', 'flow.rel.ask': 'member asks member',
+
+    'task.flow': 'Task flow', 'task.summary': 'Task summary',
+    'task.owner': 'Owner', 'task.created': 'Created', 'task.elapsed': 'Elapsed', 'task.progress': 'Progress',
+    'task.artifacts': 'Artifacts',
+    'task.statusRunning': 'running',
+    'flow.node.created': 'Created', 'flow.node.dispatched': 'Dispatched', 'flow.node.claimed': 'Claimed',
+    'flow.node.turn': 'Model turn', 'flow.node.tool': 'Tool call', 'flow.node.handoff': 'Data handed over',
+    'flow.node.settle': 'Settled', 'flow.node.waiting': 'Waiting',
+    'flow.waitingNote': 'Not started: waiting for `k_a1` to land.',
+    'flow.toolOk': 'ok', 'flow.toolErr': 'failed',
+    'flow.payload': 'Carried over',
+
+    'chat.title': 'Team chat', 'chat.placeholder': 'Talk to the team. @ someone to address them; without an @ only the Lead answers.',
+    'chat.send': 'Send', 'chat.members': 'Members', 'chat.mode': 'Mode',
+    'chat.modeAdmin': 'only whoever is @-ed (default)', 'chat.modeEveryone': 'everyone may answer',
+    'chat.pass': '(nothing to add this round, [PASS])',
+    'chat.you': 'You', 'chat.today': 'Today',
+    'chat.hint': 'Mentions between members do not wake each other; the Lead answers first, then delegates.',
+    'chat.running': 'working on it',
+    'chat.liveOn': 'Simulate running', 'chat.liveOff': 'Stop simulation',
+    'chat.quote': 'Quote this', 'chat.attach': 'Attach',
+  },
+};
+
+const state = { screen: 'roster', lang: 'zh', drawer: null, tab: 'profile', nav: 'basics', toast: null, ai: false, draft: null, view: 'roster', taskId: 'k_a1', taskDraft: null, diff: false, teams: false, halted: false, chatLive: false, quote: null, attach: null, ac: null, readOnly: false, schemaOld: false };
+const t = (k, p) => {
+  const s = (I18N[state.lang] && I18N[state.lang][k]) || I18N.zh[k] || ('{' + k + '}');
+  return p ? s.replace(/\{(\w+)\}/g, (w, n) => (p[n] === undefined ? w : String(p[n]))) : s;
+};
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const hue = (id) => { let n = 0; for (const c of id) n = (n * 31 + c.charCodeAt(0)) % 360; return n; };
+const initial = (name) => (name || '?').trim().slice(0, 1);
+const agentOf = (id) => AGENTS.find((a) => a.id === id) || null;
+const capOf = (id) => CAPS.find((c) => c.id === id);
+const modelLabel = (m) => {
+  if (!m) return MODELS[0].label;
+  const hit = MODELS.find((x) => x.id === `${m.provider}:${m.model}`);
+  return hit ? hit.label : `${m.provider} · ${m.model}`;
+};
+
+/* ===========================================================================
+   §2 小件
+   =========================================================================== */
+function avatarHTML(a, size) {
+  const h0 = hue(a.id);
+  const style = `background:linear-gradient(135deg,hsl(${h0} 62% 52%),hsl(${(h0 + 42) % 360} 66% 46%))`;
+  if (size === 'sm') return `<span class="avatar" style="${style}">${esc(initial(a.name))}</span>`;
+  return `<span class="avatar" style="${style}">${esc(initial(a.name))}</span>`;
+}
+function chips(ids, kind) {
+  return `<span class="chips">${ids.map((id) => `<span class="chip ${kind || ''}">${esc((capOf(id) || {}).label || id)}</span>`).join('')}</span>`;
+}
+function agentBadge(a) {
+  const map = {
+    working: ['on', t('badge.working')], idle: ['', t('badge.idle')], blocked: ['warn', t('badge.blocked')],
+    removed: ['idle', t('badge.removed')], unassigned: ['idle', t('badge.unassigned')],
+  };
+  const [k, label] = map[a.badge] || ['', a.badge];
+  return `<span class="chip ${k}"><i class="dot ${a.status}"></i>${esc(label)}</span>`;
+}
+function toastHTML() {
+  if (!state.toast) return '';
+  return `<div class="toast ${state.toast.kind === 'err' ? 'err' : ''}"><i></i>${esc(state.toast.text)}</div>`;
+}
+
+/* ===========================================================================
+   §3 屏 1 · 团队名册
+   =========================================================================== */
+function memberCard(a) {
+  const live = a.status === 'working';
+  const gone = a.status === 'gone' || a.status === 'removed';
+  return `<article class="member ${a.isLead ? 'lead' : ''} ${gone ? 'gone' : ''}" data-agent="${a.id}">
+    <div class="member-actions" onclick="event.stopPropagation()">
+      ${gone ? '' : `<button class="btn ghost sm" data-act="edit" data-id="${a.id}">${esc(t('member.edit'))}</button>`}
+      ${a.isLead || gone ? '' : `<button class="btn ghost sm" data-act="remove" data-id="${a.id}" title="${esc(t('member.remove'))}">✕</button>`}
+    </div>
+    <div class="member-top">
+      ${avatarHTML(a)}
+      <span class="member-id">
+        <b>${esc(a.name)}${a.isLead ? ` <span class="chip on" style="height:18px;font-size:10.5px">${esc(t('member.lead'))}</span>` : ''}</b>
+        <span>${esc(a.role)} · ${esc(t(a.source === 'ai' ? 'member.sourceAi' : a.source === 'template' ? 'member.sourceTemplate' : 'member.sourceManual'))}</span>
+      </span>
+      <span class="member-status">${agentBadge(a)}</span>
+    </div>
+    ${a.currentTask ? `<div class="member-task"><b>${esc(t('member.now', { task: a.currentTask }))}</b></div><div class="bar"><i style="width:${a.progress}%"></i></div>` : ''}
+    ${gone && a.status === 'removed' ? `<div class="hint">${esc(t('member.left'))}</div>` : ''}
+    <div class="member-foot">
+      ${chips(a.caps, 'on')}
+      <span class="spacer"></span>
+      ${a.unread > 0 ? `<span class="chip warn">${esc(t('member.unread', { n: a.unread }))}</span>` : ''}
+    </div>
+  </article>`;
+}
+
+function rosterScreen() {
+  const live = AGENTS.filter((a) => a.status === 'working').length;
+  const done = TASKS.filter((k) => k.state === 'completed').length;
+  return `
+  <div class="at-scroll"><div class="at-wrap">
+    ${state.halted ? `<div class="banner warn"><span>⏸</span><div><b>${esc(t('bannerHalted.title'))}</b>${esc(t('bannerHalted.body'))}</div><button class="x" data-act="resume-team">${esc(t('bannerHalted.resume'))}</button></div>` : ''}
+    ${state.readOnly ? `<div class="banner info"><span>👁</span><div><b>${esc(t('bannerReadOnly.title'))}</b>${esc(t('bannerReadOnly.body'))}</div></div>` : ''}
+    ${state.schemaOld ? `<div class="banner err"><span>⚠</span><div><b>${esc(t('bannerSchema.title'))}</b>${esc(t('bannerSchema.body'))}</div></div>` : ''}
+    <div class="at-head">
+      <div>
+        <h2>${esc(t('app.title'))}</h2>
+        <p>${esc(t('app.sub'))}</p>
+      </div>
+      <div class="at-head-actions">
+        <button class="btn primary" data-act="open-ai">✨ ${esc(t('entry.ai.cta'))}</button>
+        <button class="btn" data-act="open-editor-new">＋ ${esc(t('entry.manual.cta'))}</button>
+      </div>
+    </div>
+
+    <div class="team-bar">
+      <button class="team-select" data-act="open-teams">
+        ${esc(TEAMS.find((x) => x.current).name)}
+        <span>▾</span>
+      </button>
+      <span class="chip on">${esc(t('team.running'))}</span>
+      <span class="chip">${esc(t('team.writable'))}</span>
+      <span class="spacer"></span>
+      <span class="stat"><b>${AGENTS.length}</b><span>${esc(t('stat.members'))}</span></span>
+      <span class="stat"><b>${live}</b><span>${esc(t('stat.live'))}</span></span>
+      <span class="stat"><b>${TASKS.length}</b><span>${esc(t('stat.tasks'))}</span></span>
+      <span class="stat"><b>${done}</b><span>${esc(t('stat.done'))}</span></span>
+    </div>
+
+    <div class="entry">
+      <div class="entry-card ai" data-act="open-ai" role="button" tabindex="0">
+        <span class="top"><b>✨ ${esc(t('entry.ai.title'))}</b><span class="chip on badge">${esc(t('entry.ai.badge'))}</span></span>
+        <p>${esc(t('entry.ai.desc'))}</p>
+        <span class="btn primary sm" style="align-self:flex-start;pointer-events:none">${esc(t('entry.ai.cta'))}</span>
+      </div>
+      <div class="entry-card" data-act="open-editor-new" role="button" tabindex="0">
+        <span class="top"><b>${esc(t('entry.manual.title'))}</b></span>
+        <p>${esc(t('entry.manual.desc'))}</p>
+        <span class="btn sm" style="align-self:flex-start;pointer-events:none">${esc(t('entry.manual.cta'))}</span>
+      </div>
+      <div class="entry-card" data-act="open-ai-maintain" role="button" tabindex="0" style="grid-column:1/-1;flex-direction:row;align-items:center;gap:14px">
+        <span style="font-size:20px">🛠</span>
+        <span style="flex:1;min-width:0">
+          <b style="display:block">${esc(t('maintain.title'))}</b>
+          <p style="margin:2px 0 0">${esc(t('maintain.desc'))}</p>
+        </span>
+        <span class="btn sm" style="pointer-events:none">${esc(t('maintain.open'))}</span>
+      </div>
+    </div>
+
+    <div class="section-label">${esc(t('section.members'))} <span class="count">${AGENTS.length}</span>
+      <span style="flex:1"></span>
+      <span class="seg">
+        <button data-view="roster" aria-pressed="${state.view === 'roster'}">${esc(t('view.roster'))}</button>
+        <button data-view="flow" aria-pressed="${state.view === 'flow'}">${esc(t('view.flow'))}</button>
+      </span>
+    </div>
+    ${state.view === 'flow'
+      ? flowCanvas()
+      : `<div class="members">${AGENTS.map(memberCard).join('')}</div>`}
+
+    <div class="section-label">${esc(t('section.tasks'))} <span class="count">${TASKS.length}</span>
+      <span style="flex:1"></span><button class="btn sm primary" data-act="open-task-new">${esc(t('task.add'))}</button></div>
+    <div class="tasks">${TASKS.slice(0, 4).map(taskRow).join('')}</div>
+  </div></div>`;
+}
+
+function taskRow(k) {
+  const owner = k.assignee ? agentOf(k.assignee) : null;
+  const cls = { running: 'on', blocked: 'warn', completed: 'ok', cancelled: '', open: '' }[k.state] || '';
+  const live = k.state === 'open' || k.state === 'blocked' || k.state === 'claimed' || k.state === 'running';
+  // 行动作按状态给：能做的才露出来，不能做的干脆不画（灰一片按钮比没有更糟）。
+  const acts = [];
+  if (k.state === 'open' && !k.assignee) acts.push(['claim', t('task.act.claim'), '']);
+  if (live && owner) acts.push(['reassign', t('task.act.reassign'), '']);
+  if (k.state === 'failed' || k.state === 'cancelled') acts.push(['retry', t('task.act.retry'), '']);
+  if (live) acts.push(['cancel', t('task.act.cancel'), 'danger']);
+  acts.push(['open', t('task.act.open'), '']);
+  return `<div class="task" data-task="${k.id}" role="button" tabindex="0" style="cursor:pointer">
+    <span class="chip ${cls}"><i class="dot ${k.state === 'running' ? 'working' : k.state === 'blocked' ? 'blocked' : k.state === 'completed' ? 'done' : k.state === 'failed' ? 'failed' : ''}"></i>${esc(t('task.' + k.state))}</span>
+    <span class="subject">${esc(k.subject)}<small class="mono">${esc(k.id)}${k.deps.length ? ' · ' + esc(t('task.deps', { n: k.deps.length })) : ''}</small></span>
+    <span class="who">${owner ? avatarHTML(owner) + esc(owner.name) : `<span class="chip idle">${esc(t('task.unassigned'))}</span>`}</span>
+    <span class="task-acts" onclick="event.stopPropagation()">${acts.map(([id, label, tone]) => `<button class="${tone}" data-tact="${id}" data-id="${k.id}">${esc(label)}</button>`).join('')}</span>
+  </div>`;
+}
+
+/* ===========================================================================
+   §4 屏 2 · AI 建成员对话框
+   =========================================================================== */
+function aiDialog(mode) {
+  const editing = mode === 'edit';
+  // 编辑态：带上"要改谁"，并换掉三个步骤的说明（不是新起草，是在现有字段上改）。
+  const who = editing && state.draft && state.draft.id ? agentOf(state.draft.id) : null;
+  const title = editing ? (who ? t('maintain.editTitle', { name: who.name }) : t('maintain.title')) : t('ai.title');
+  const steps = editing
+    ? [t('maintain.step1'), t('maintain.step2'), t('maintain.step3')]
+    : [t('ai.step1'), t('ai.step2'), t('ai.step3')];
+  const examples = editing
+    ? [['1', t('maintain.ex1')], ['2', t('maintain.ex2')], ['3', t('maintain.ex3')]]
+    : [['1', t('ex1')], ['2', t('ex2')], ['3', t('ex3')]];
+  return `<div class="veil" data-act="close-ai"></div>
+  <div class="ai-dialog" role="dialog" aria-label="${esc(title)}">
+    <div class="ai-dialog-head"><b>${esc(title)}</b>
+      <span style="flex:1"></span>
+      <button class="btn ghost sm icon" data-act="close-ai" aria-label="close">✕</button></div>
+    <div class="ai-dialog-body">
+      <div class="field" style="margin:0">
+        <label>${esc(editing ? t('maintain.goal') : t('ai.goal'))}</label>
+        <textarea class="area" rows="3" placeholder="${esc(editing ? t('maintain.goalPlaceholder') : t('ai.goalPlaceholder'))}">${esc(editing ? '把它改成只读：不许改文件，只出审查意见' : '')}</textarea>
+      </div>
+      <div class="examples"><span class="hint" style="width:100%">${esc(t('ai.examples'))}</span>
+        ${examples.map(([k, label]) => `<button class="example" data-ex="${k}">${esc(label)}</button>`).join('')}</div>
+      <div class="sub-block">
+        <b>${esc(t('ai.what'))}</b>
+        <ul>${steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>
+      </div>
+      <div class="hint">${esc(t(editing ? 'maintain.foot' : 'ai.foot'))}</div>
+    </div>
+    <div class="ai-dialog-foot"><span class="spacer"></span>
+      <button class="btn ghost" data-act="close-ai">${esc(t('ai.cancel'))}</button>
+      <button class="btn primary" data-act="ai-start">${esc(t('ai.start'))}</button></div>
+  </div>`;
+}
+
+/* ===========================================================================
+   §4b 屏 2b · 新建任务。上一条评审说"没看懂怎么创建任务"——所以这里**同时**给
+   两条路：自己填（结构化表单），或者一句话丢给领队去拆。两者入口都露出来。
+   =========================================================================== */
+function taskDialog() {
+  const d = state.taskDraft;
+  const agents = AGENTS.filter((a) => a.status !== 'removed' && a.status !== 'gone');
+  const deps = TASKS.filter((k) => k.state !== 'cancelled' && k.state !== 'completed');
+  return `<div class="veil" data-act="close-task"></div>
+  <div class="ai-dialog" role="dialog" aria-label="${esc(t('taskForm.title'))}" style="top:10%">
+    <div class="ai-dialog-head"><b>${esc(t('taskForm.title'))}</b>
+      <span style="flex:1"></span>
+      <button class="btn ghost sm icon" data-act="close-task" aria-label="close">✕</button></div>
+    <div class="ai-dialog-body">
+      <div class="field" style="margin:0">
+        <label>${esc(t('taskForm.subject'))} ${d.error ? `<small style="color:var(--st-err)">${esc(t('taskForm.needSubject'))}</small>` : ''}</label>
+        <input class="input ${d.error ? 'bad' : ''}" data-tf="subject" value="${esc(d.subject)}" placeholder="${esc(t('taskForm.subjectPlaceholder'))}" autofocus>
+      </div>
+      <div class="field" style="margin:0">
+        <label>${esc(t('taskForm.description'))}</label>
+        <textarea class="area" rows="2" data-tf="description" placeholder="${esc(t('taskForm.descriptionPlaceholder'))}">${esc(d.description)}</textarea>
+      </div>
+      <div class="row">
+        <div class="field" style="margin:0">
+          <label>${esc(t('taskForm.assignee'))}</label>
+          <select class="select" data-tf="assignee">
+            <option value="">${esc(t('taskForm.assigneeAny'))}</option>
+            ${agents.map((a) => `<option value="${a.id}" ${d.assignee === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field" style="margin:0">
+          <label>${esc(t('taskForm.priority'))}</label>
+          <select class="select" data-tf="priority">
+            <option value="0" ${d.priority === '0' ? 'selected' : ''}>${esc(t('taskForm.priorityNormal'))}</option>
+            <option value="1" ${d.priority === '1' ? 'selected' : ''}>${esc(t('taskForm.priorityHigh'))}</option>
+          </select>
+        </div>
+      </div>
+      <div class="field" style="margin:0">
+        <label>${esc(t('taskForm.deps'))}</label>
+        <div class="chips-pick">
+          ${deps.map((k) => `<button class="pick ${d.deps.includes(k.id) ? 'on' : ''}" data-dep="${k.id}">${esc(k.subject.slice(0, 18))}${k.subject.length > 18 ? '…' : ''}</button>`).join('') || `<span class="hint">${esc(t('taskForm.depsNone'))}</span>`}
+        </div>
+      </div>
+      <div class="divider" style="margin:4px 0"></div>
+      <div class="hint">${esc(t('taskForm.aiHint'))} <button class="example" data-act="task-hand-lead" style="margin-left:4px">${esc(t('taskForm.aiLink'))}</button></div>
+    </div>
+    <div class="ai-dialog-foot">
+      <span class="spacer"></span>
+      <button class="btn ghost" data-act="close-task">${esc(t('edit.cancel'))}</button>
+      <button class="btn primary" data-act="task-create">${esc(t('taskForm.submit'))}</button>
+    </div>
+  </div>`;
+}
+
+/* ===========================================================================
+   §4d 屏 2d · AI 改动差异。模型改完**不直接写**，先给这张表：
+   每个被改的字段一行，左边原来的、右边新的，删掉的划掉、新增的高亮。
+   底部只有两个动作：「放弃」和「应用」。没被提到的字段不出现在表里
+   （并明确写"其它 N 个字段不变"），让"改了什么"一眼可数。
+   =========================================================================== */
+const DIFF = {
+  subject: '代码审查员', changes: [
+    {
+      field: 'persona', label: '人设与工作守则', kind: 'replace',
+      before: '你是一名严格但友善的代码审查员。\n\n职责：阅读改动，找出缺陷、安全隐患、性能问题和可维护性风险。\n工作方式：先读相关文件再下结论；每条意见给出文件位置、原因和修改建议；区分「必须修改」与「建议」。\n边界：只读代码，不直接改文件，除非领队明确要求。',
+      after: '你是一名只读的代码审查员。\n\n职责：阅读改动，找出缺陷、安全隐患、性能问题和可维护性风险。\n工作方式：先读相关文件再下结论；每条意见给出文件位置、原因和修改建议；区分「必须修改」与「建议」。\n边界：只读。不允许修改任何文件；需要改动时写进意见，交给实现的成员。领队明确要求也不改。\n输出：先给总体结论，再按严重程度列出问题。',
+    },
+    { field: 'caps', label: '能力', kind: 'remove', after: ['todo'], removed: ['files'], added: [] },
+    { field: 'skills', label: '优先使用的技能', kind: 'clear', after: [], removed: ['brainstorming', 'writing-plans'], added: [] },
+    { field: 'effort', label: '思考强度', kind: 'set', before: 'medium', after: 'high' },
+    { field: 'denyTools', label: '屏蔽的工具', kind: 'add', after: ['write', 'edit'], removed: [], added: ['write', 'edit'] },
+  ],
+  untouched: 7,
+};
+
+function diffRow(c) {
+  if (c.kind === 'replace') {
+    return `<div class="drow">
+      <div class="dhead"><b>${esc(c.label)}</b><span class="chip warn">${esc(t('diff.replace'))}</span></div>
+      <div class="dbody split">
+        <div class="dcoll old"><span class="dlabel">${esc(t('diff.before'))}</span><div class="dstext">${esc(c.before)}</div></div>
+        <div class="dcoll new"><span class="dlabel">${esc(t('diff.after'))}</span><div class="dstext">${esc(c.after)}</div></div>
+      </div></div>`;
+  }
+  if (c.kind === 'set') {
+    return `<div class="drow">
+      <div class="dhead"><b>${esc(c.label)}</b><span class="chip on">${esc(t('diff.set'))}</span></div>
+      <div class="dbody inline"><del>${esc(c.before)}</del><span class="arrow">→</span><ins>${esc(c.after)}</ins></div></div>`;
+  }
+  const removed = (c.removed || []).map((id) => `<del>${esc((capOf(id) || {}).label || id)}</del>`).join('');
+  const added = (c.added || []).map((id) => `<ins>${esc((capOf(id) || {}).label || id)}</ins>`).join('');
+  const badge = (c.added && c.added.length) ? ['on', t('diff.add')] : ['idle', t('diff.remove')];
+  return `<div class="drow">
+    <div class="dhead"><b>${esc(c.label)}</b><span class="chip ${badge[0]}">${esc(badge[1])}</span></div>
+    <div class="dbody chips">${removed}${added}</div></div>`;
+}
+
+function diffDialog() {
+  return `<div class="veil" data-act="close-diff"></div>
+  <div class="drawer" role="dialog" aria-label="${esc(t('diff.title'))}" style="width:min(760px,100%)">
+    <div class="drawer-head">
+      <span class="avatar" style="background:var(--brand)">AI</span>
+      <div style="flex:1;min-width:0">
+        <h3>${esc(t('diff.title'))}</h3>
+        <p class="sub">${esc(t('diff.sub', { name: DIFF.subject, n: DIFF.changes.length }))}</p>
+      </div>
+      <button class="btn ghost sm icon" data-act="close-diff" aria-label="close">✕</button>
+    </div>
+    <div class="drawer-body">
+      <div class="pane">
+        <div class="hint" style="margin-bottom:12px">${esc(t('diff.hint'))}</div>
+        ${DIFF.changes.map(diffRow).join('')}
+        <div class="hint" style="margin-top:6px">${esc(t('diff.untouched', { n: DIFF.untouched }))}</div>
+      </div>
+    </div>
+    <div class="drawer-foot">
+      <span class="hint" style="max-width:42ch">${esc(t('diff.foot'))}</span>
+      <span class="spacer"></span>
+      <button class="btn ghost" data-act="close-diff">${esc(t('diff.discard'))}</button>
+      <button class="btn primary" data-act="diff-apply">${esc(t('diff.apply'))}</button>
+    </div>
+  </div>`;
+}
+
+/* ===========================================================================
+   §4c 屏 2c · 用 AI 改一个成员（或维护整个团队）。与 AI 建成员同一个对话框，
+   只是文案带上了"当前成员"和"看差异再应用"。
+   =========================================================================== */
+function draftFromTemplate(tpl) {
+  return {
+    mode: 'create', id: null,
+    name: tpl ? tpl.name : '', role: tpl ? tpl.role : '', persona: tpl ? tpl.persona : '',
+    caps: tpl ? tpl.caps.slice() : [], denyTools: [], skills: [],
+    model: '', effort: '', templateKey: tpl ? tpl.key : null, touched: false, errors: {},
+  };
+}
+function draftFromAgent(a) {
+  return {
+    mode: 'edit', id: a.id, name: a.name, role: a.role, persona: a.persona,
+    caps: a.caps.slice(), denyTools: a.denyTools.slice(), skills: a.skills.slice(),
+    model: a.model ? `${a.model.provider}:${a.model.model}` : '', effort: a.effort || '',
+    templateKey: null, touched: true, errors: {},
+  };
+}
+
+function editorDrawer(d) {
+  const hasSkills = d.caps.includes('skills');
+  const nav = [
+    ['basics', t('nav.basics')], ['persona', t('nav.persona')], ['caps', t('nav.caps')],
+    ['tools', t('nav.tools')], ['skills', t('nav.skills')], ['model', t('nav.model')],
+  ];
+  const need = (k) => (k === 'basics' && !d.name.trim()) ? '<i class="need"></i>' : '';
+  return `<div class="veil" data-act="close-drawer"></div>
+  <aside class="drawer" role="dialog" aria-label="${esc(t(d.mode === 'edit' ? 'edit.titleEdit' : 'edit.titleNew'))}">
+    <div class="drawer-head">
+      ${d.id ? avatarHTML(agentOf(d.id) || { id: d.id, name: d.name || '?' }) : `<span class="avatar" style="background:var(--border-l2);color:var(--label-secondary)">＋</span>`}
+      <div style="flex:1;min-width:0">
+        <h3>${esc(t(d.mode === 'edit' ? 'edit.titleEdit' : 'edit.titleNew'))}</h3>
+        <p class="sub">${d.id ? esc(d.id) : esc(t('edit.hintSave'))}</p>
+      </div>
+      ${d.mode === 'edit' ? `<button class="btn sm" data-act="open-ai-edit">✨ ${esc(t('edit.aiAssist'))}</button>` : ''}
+      <button class="btn ghost sm icon" data-act="close-drawer" aria-label="close">✕</button>
+    </div>
+    <div class="drawer-body">
+      <div class="nav">${nav.map(([k, label]) => `<button data-nav="${k}" aria-current="${state.nav === k}">${need(k)}${esc(label)}</button>`).join('')}</div>
+
+      <!-- 基本信息 -->
+      <div class="pane" data-pane="basics" ${state.nav === 'basics' ? '' : 'hidden'}>
+        ${d.mode === 'create' ? `<div class="field">
+          <label>${esc(t('tpl.title'))} <small>${esc(t('tpl.hint'))}</small></label>
+          <div class="tpls">${TEMPLATES.map((tp) => `<button class="tpl" data-tpl="${tp.key}"><b>${esc(tp.label)}</b><span>${esc(tp.desc)}</span></button>`).join('')}</div>
+        </div>` : ''}
+        <div class="field">
+          <label>${esc(t('field.name'))} ${d.errors.name ? `<small style="color:var(--st-err)">${esc(t('edit.required'))}</small>` : ''}</label>
+          <input class="input ${d.errors.name ? 'bad' : ''}" data-f="name" value="${esc(d.name)}" placeholder="例如：代码审查员">
+          <div class="hint">${esc(t('field.nameHint'))}</div>
+        </div>
+        <div class="field">
+          <label>${esc(t('field.role'))}</label>
+          <input class="input" data-f="role" value="${esc(d.role)}" placeholder="后端 / 测试 / 文档">
+          <div class="hint">${esc(t('field.roleHint'))}</div>
+        </div>
+      </div>
+
+      <!-- 人设 -->
+      <div class="pane" data-pane="persona" ${state.nav === 'persona' ? '' : 'hidden'}>
+        <div class="field">
+          <label>${esc(t('field.persona'))} <small>${d.persona.length} 字</small></label>
+          <textarea class="area tall" data-f="persona" placeholder="写清职责、工作方式、边界和输出格式">${esc(d.persona)}</textarea>
+          <div class="hint">${esc(t('field.personaHint'))}</div>
+        </div>
+      </div>
+
+      <!-- 能力 -->
+      <div class="pane" data-pane="caps" ${state.nav === 'caps' ? '' : 'hidden'}>
+        <div class="hint" style="margin-bottom:10px">${esc(t('field.capsHint'))}</div>
+        <div style="display:flex;flex-direction:column;gap:8px">
+          ${CAPS.map((c) => {
+            const on = d.caps.includes(c.id);
+            const riskMap = { write: ['risk.write', 'warn'], exec: ['risk.exec', 'warn'] };
+            const risk = c.risk ? `<span class="chip ${riskMap[c.risk][1]}">${esc(t(riskMap[c.risk][0]))}</span>` : '';
+            return `<div class="cap ${on ? 'on' : ''}" data-cap="${c.id}" role="switch" aria-checked="${on}">
+              <div class="tx"><b>${esc(c.label)} ${risk}</b>
+                <span>${esc(c.desc)} · <code>${esc(c.tools.slice(0, 3).join(' · '))}${c.tools.length > 3 ? ' …' : ''}</code></span></div>
+              <span class="sw"></span></div>`;
+          }).join('')}
+        </div>
+      </div>
+
+      <!-- 工具与 MCP -->
+      <div class="pane" data-pane="tools" ${state.nav === 'tools' ? '' : 'hidden'}>
+        <div class="field">
+          <label>${esc(t('field.tools'))}</label>
+          <input class="input search" placeholder="${esc(t('tools.search'))}">
+          <div class="list">${EXTRA_TOOLS.map((tool) => {
+            const on = !d.denyTools.includes(tool.name);
+            return `<button class="li ${on ? 'on' : ''}" data-tool="${esc(tool.name)}">
+              <div class="tx"><b class="mono">${esc(tool.name)}</b><span>${esc(tool.desc)} · ${esc(tool.plugin)}</span></div>
+              <span class="sw" style="${on ? 'background:var(--brand)' : ''}"></span></button>`;
+          }).join('')}</div>
+          <div class="hint">${esc(t('field.toolsHint'))}</div>
+        </div>
+        <div class="field">
+          <label>${esc(t('field.mcp'))}</label>
+          <div class="list">${MCP_SERVERS.map((s) => `<button class="li on" data-mcp="${esc(s.name)}">
+            <div class="tx"><b class="mono">${esc(s.name)}</b><span>${esc(s.desc)} · ${s.toolCount} tools</span></div>
+            <span class="sw" style="background:var(--brand)"></span></button>`).join('')}</div>
+          <div class="hint">${esc(t('field.mcpHint'))}</div>
+        </div>
+      </div>
+
+      <!-- 技能 -->
+      <div class="pane" data-pane="skills" ${state.nav === 'skills' ? '' : 'hidden'}>
+        <div class="field">
+          <label>${esc(t('field.skills'))} <small>${esc(t('skills.installed', { n: SKILLS.length }))}</small></label>
+          ${hasSkills ? '' : `<div class="hint warn">${esc(t('field.skillsNeedCap'))}</div>`}
+          <div class="chips-pick" style="${hasSkills ? '' : 'opacity:.45;pointer-events:none'}">
+            ${SKILLS.map((s) => `<button class="pick ${d.skills.includes(s) ? 'on' : ''}" data-skill="${esc(s)}" ${hasSkills ? '' : 'disabled'}>${esc(s)}</button>`).join('')}
+          </div>
+          <div class="hint">${esc(t('field.skillsHint'))}</div>
+        </div>
+      </div>
+
+      <!-- 模型 -->
+      <div class="pane" data-pane="model" ${state.nav === 'model' ? '' : 'hidden'}>
+        <div class="row">
+          <div class="field">
+            <label>${esc(t('field.model'))}</label>
+            <select class="select" data-f="model">${MODELS.map((m) => `<option value="${esc(m.id)}" ${d.model === m.id ? 'selected' : ''}>${esc(m.label)}</option>`).join('')}</select>
+            <div class="hint">${esc(t('field.modelHint'))}</div>
+          </div>
+          <div class="field">
+            <label>${esc(t('field.effort'))}</label>
+            <select class="select" data-f="effort">${EFFORTS.map((e) => `<option value="${e}" ${d.effort === e ? 'selected' : ''}>${e || '—'}</option>`).join('')}</select>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="drawer-foot">
+      <span class="hint" style="max-width:46ch">${esc(t('edit.hintSave'))}</span>
+      <span class="spacer"></span>
+      <button class="btn ghost" data-act="close-drawer">${esc(t('edit.cancel'))}</button>
+      <button class="btn primary" data-act="save-draft">${esc(t('edit.save'))}</button>
+    </div>
+  </aside>`;
+}
+
+/* ===========================================================================
+   §6 屏 5 · 成员详情抽屉（只读概览）
+   =========================================================================== */
+function profileDrawer(a) {
+  const tasks = TASKS.filter((k) => k.assignee === a.id);
+  return `<div class="veil" data-act="close-drawer"></div>
+  <aside class="drawer" role="dialog" aria-label="${esc(a.name)}">
+    <div class="drawer-head">
+      ${avatarHTML(a)}
+      <div style="flex:1;min-width:0">
+        <h3>${esc(a.name)}</h3>
+        <p class="sub mono">${esc(a.id)} · ${esc(a.role)}</p>
+      </div>
+      ${agentBadge(a)}
+      <button class="btn ghost sm icon" data-act="close-drawer" aria-label="close">✕</button>
+    </div>
+    <div class="drawer-body">
+      <div class="nav">
+        <button aria-current="${state.tab === 'profile'}" data-tab="profile">${esc(t('drawer.tabProfile'))}</button>
+        <button aria-current="${state.tab === 'session'}" data-tab="session">${esc(t('drawer.tabSession'))}</button>
+      </div>
+      <div class="pane" ${state.tab === 'profile' ? '' : 'hidden'}>
+        <div class="team-bar" style="margin:0 0 14px">
+          <span class="stat" style="align-items:flex-start"><b>${a.counts.total}</b><span>${esc(t('stat.tasks'))}</span></span>
+          <span class="stat" style="align-items:flex-start"><b>${a.counts.completed}</b><span>${esc(t('stat.done'))}</span></span>
+          <span class="stat" style="align-items:flex-start"><b>${a.counts.failed}</b><span>failed</span></span>
+          <span class="spacer"></span>
+          ${a.unread > 0 ? `<span class="chip warn">${esc(t('member.unread', { n: a.unread }))}</span>` : ''}
+        </div>
+        <div class="field"><label>${esc(t('field.persona'))}</label>
+          <div class="area tall" style="min-height:0;white-space:pre-wrap;color:var(--label-secondary)">${esc(a.persona || '—')}</div></div>
+        <div class="field"><label>${esc(t('field.caps'))}</label>${chips(a.caps, 'on')}</div>
+        <div class="field"><label>${esc(t('field.model'))}</label><span>${esc(modelLabel(a.model))}</span></div>
+        <div class="field"><label>${esc(t('section.tasks'))}</label>
+          <div class="tasks">${tasks.length ? tasks.map(taskRow).join('') : `<div class="task"><span class="hint">—</span></div>`}</div></div>
+      </div>
+      <div class="pane" ${state.tab === 'session' ? '' : 'hidden'}>
+        <div class="empty"><b>${esc(t('drawer.openSession'))}</b><div class="hint">${esc(a.sessionId || '—')}</div>
+          <button class="btn">${esc(t('drawer.openSession'))}</button></div>
+      </div>
+    </div>
+    <div class="drawer-foot">
+      <span class="hint" style="max-width:40ch">${esc(t('drawer.removeHint'))}</span>
+      <span class="spacer"></span>
+      <button class="btn" data-act="wake" data-id="${a.id}">${esc(t('drawer.wake'))}</button>
+      <button class="btn danger" data-act="transfer" data-id="${a.id}" ${a.isLead ? 'disabled' : ''}>${esc(t('drawer.transfer'))}</button>
+      <button class="btn primary" data-act="edit" data-id="${a.id}">${esc(t('member.edit'))}</button>
+    </div>
+  </aside>`;
+}
+
+/* ===========================================================================
+   §7 屏 6 · 任务板
+   =========================================================================== */
+function tasksScreen() {
+  return `<div class="at-scroll"><div class="at-wrap">
+    <div class="at-head"><div><h2>${esc(t('section.tasks'))}</h2><p>${esc(t('app.sub'))}</p></div>
+      <div class="at-head-actions"><button class="btn primary" data-act="open-task-new">${esc(t('task.add'))}</button></div></div>
+    <div class="tasks">${TASKS.map(taskRow).join('')}</div>
+  </div></div>`;
+}
+
+/**
+ * 一条边在图上的落点。**标签位置必须按"每条线自己"算**：
+ * 第一版把标签放在两列中点，结果 A↔B 的来回两条线共用同一个点（实测 327,111 完全重合）；
+ * 第二版放到曲线 t=0.5，那正好是拱顶，会顶进领队方框。
+ * 现在的规则：`t` 按边在它那一类里的序号错开，同类里第一条 0.5、第二条 0.34、第三条 0.66…
+ */
+function edgeGeometry(e, index, kindIndex, lead, pos, center) {
+  const a = center(e.from), b = center(e.to);
+  const hFrom = pos.get(e.from).h, hTo = pos.get(e.to).h;
+  const t = [0.5, 0.34, 0.66, 0.42][kindIndex % 4];
+  const u = 1 - t;
+  const at = (p0, c1, c2, p3) => u * u * u * p0 + 3 * u * u * t * c1 + 3 * u * t * t * c2 + t * t * t * p3;
+
+  if (e.kind === 'report') {
+    // 回报 = 成员 → 领队：走一条**贴着右边界**的弧，避开中间那三条派活线。
+    const c1 = { x: a.cx + 190, y: a.y + hFrom * 0.2 }, c2 = { x: b.cx + 200, y: b.y + hTo };
+    return {
+      d: `M ${a.cx} ${a.y + hFrom * 0.2} C ${c1.x} ${c1.y}, ${c2.x} ${c2.y}, ${b.cx + 60} ${b.y + hTo * 0.6}`,
+      lx: at(a.cx, c1.x, c2.x, b.cx + 60), ly: at(a.y + hFrom * 0.2, c1.y, c2.y, b.y + hTo * 0.6) - 6,
+    };
+  }
+  if (e.from === lead.id || e.to === lead.id) {
+    const down = e.from === lead.id;
+    const y1 = down ? a.y + hFrom : a.y;
+    const y2 = down ? b.y : b.y + hTo;
+    const c = (y1 + y2) / 2;
+    return { d: `M ${a.cx} ${y1} C ${a.cx} ${c}, ${b.cx} ${c}, ${b.cx} ${y2}`, lx: at(a.cx, a.cx, b.cx, b.cx), ly: at(y1, c, c, y2) - 7 };
+  }
+  // 成员之间：拱过领队头顶，标签落在侧腹（t 错开），不落在拱顶。
+  const up = -108 - kindIndex * 12;
+  const c1 = a.y + up, c2 = b.y + up;
+  return { d: `M ${a.cx} ${a.y} C ${a.cx} ${c1}, ${b.cx} ${c2}, ${b.cx} ${b.y}`, lx: at(a.cx, a.cx, b.cx, b.cx), ly: at(a.y, c1, c2, b.y) - 6 };
+}
+/* ===========================================================================
+   §7b 屏 6b · 关系图。名册与它是一件事的两种看法（同一份 AGENTS + EDGES）。
+   布局：领队在上，成员在下一行；实线 = 派活，虚线 = 成员互问，细线 = 回报。
+   用 SVG 画，因为要的是"谁连着谁"，不是卡片。
+   =========================================================================== */
+function flowCanvas() {
+  const W = 900, H = 250;
+  const lead = AGENTS.find((a) => a.isLead);
+  const members = AGENTS.filter((a) => !a.isLead && a.status !== 'removed' && a.status !== 'gone');
+  const box = (a) => (a.isLead ? { w: 190, h: 54 } : { w: 160, h: 50 });
+
+  const pos = new Map();
+  const leadBox = box(lead);
+  pos.set(lead.id, { x: W / 2 - leadBox.w / 2, y: 26, w: leadBox.w, h: leadBox.h });
+  const gap = 34;
+  const totalW = members.reduce((n, a) => n + box(a).w, 0) + gap * (members.length - 1);
+  let cursor = (W - totalW) / 2;
+  for (const a of members) {
+    const b = box(a);
+    pos.set(a.id, { x: cursor, y: 178, w: b.w, h: b.h });
+    cursor += b.w + gap;
+  }
+  const center = (id) => { const p = pos.get(id); return { x: p.x + p.w / 2, y: p.y, cx: p.x + p.w / 2, cy: p.y + p.h / 2 }; };
+
+  const nodes = [...AGENTS.filter((a) => pos.has(a.id))].map((a) => {
+    const p = pos.get(a.id);
+    const live = a.status === 'working';
+    const status = a.badge === 'working' ? t('badge.working') : a.badge === 'blocked' ? t('badge.blocked') : t('badge.' + (a.badge === 'idle' ? 'idle' : 'unassigned'));
+    return `<g class="node ${a.isLead ? 'lead' : ''} ${live ? 'active' : ''}" data-agent="${a.id}" transform="translate(${p.x},${p.y})">
+      <rect width="${p.w}" height="${p.h}" rx="12"></rect>
+      <circle cx="17" cy="${p.h / 2}" r="5" fill="${live ? 'var(--st-biz)' : a.badge === 'blocked' ? 'var(--st-warn)' : 'var(--st-idle)'}"></circle>
+      <text x="31" y="${p.h / 2 - 3}">${esc(a.name.length > 9 ? a.name.slice(0, 9) + '…' : a.name)}</text>
+      <text class="sub" x="31" y="${p.h / 2 + 13}">${esc(a.role)} · ${esc(status)}</text>
+    </g>`;
+  }).join('');
+
+  const seen = { dispatch: 0, ask: 0, report: 0 };
+  const edges = EDGES.filter((e) => pos.has(e.from) && pos.has(e.to)).map((e, i) => {
+    const g = edgeGeometry(e, i, seen[e.kind]++, lead, pos, center);
+    const cls = e.kind === 'ask' ? 'ask' : e.kind === 'dispatch' ? 'task' : '';
+    const label = e.kind === 'dispatch' ? `${t('flow.rel.dispatch')} ${e.count}` : e.kind === 'ask' ? `${t('flow.rel.ask')} ${e.count}` : `${t('flow.rel.report')} ${e.count}`;
+    const colour = cls === 'ask' ? 'var(--st-warn)' : cls === 'task' ? 'var(--brand)' : 'var(--border-l2)';
+    return `<defs><marker id="ar-${i}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="${colour}"></path></marker></defs>
+      <path class="edge ${cls}" d="${g.d}" marker-end="url(#ar-${i})"></path>
+      <text class="edge-label ${cls}" x="${g.lx}" y="${g.ly}" text-anchor="middle">${esc(label)}</text>`;
+  }).join('');
+
+  return `<div class="canvas">
+    <div class="canvas-head">
+      <b style="font-size:12.5px">${esc(t('view.flow'))}</b>
+      <span class="legend">
+        <span><i class="solid"></i>${esc(t('flow.legendTask'))}</span>
+        <span><i class="dash"></i>${esc(t('flow.legendAsk'))}</span>
+        <span><i></i>${esc(t('flow.legendIdle'))}</span>
+      </span>
+      <span style="flex:1"></span>
+      <span class="hint">${esc(t('flow.click'))}</span>
+    </div>
+    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(t('view.flow'))}">${edges}${nodes}</svg>
+  </div>`;
+}
+
+/* ===========================================================================
+   §7c 屏 6c · 任务流程：左边时间轴（谁、做了什么、带了什么数据），右边任务概要。
+   =========================================================================== */
+const NODE_LABEL = {
+  created: 'flow.node.created', dispatched: 'flow.node.dispatched', claimed: 'flow.node.claimed',
+  turn: 'flow.node.turn', tool: 'flow.node.tool', handoff: 'flow.node.handoff',
+  settle: 'flow.node.settle', waiting: 'flow.node.waiting',
+};
+
+function stepRow(s, index, total) {
+  const agent = agentOf(s.by);
+  const to = s.to ? agentOf(s.to) : null;
+  const stateCls = s.state === 'active' ? 'active' : s.state === 'waiting' ? 'blocked' : s.state === 'err' ? 'blocked' : 'done';
+  return `<div class="step ${stateCls}">
+    <div class="rail"><i></i><b></b></div>
+    <div class="body">
+      <div class="line1">
+        <b>${esc(t(NODE_LABEL[s.node] || s.node))}</b>
+        ${agent ? `<span class="chip" style="height:20px"><span class="avatar" style="width:14px;height:14px;border-radius:4px;font-size:8px">${esc(initial(agent.name))}</span>${esc(agent.name)}</span>` : ''}
+        ${to ? `<span style="color:var(--label-tertiary);font-size:11.5px">→ ${esc(to.name)}</span>` : ''}
+        <span style="flex:1"></span>
+        <span class="tool ${s.state === 'err' ? 'error' : ''}">${esc(s.tool)}</span>
+        <span class="t">${esc(s.at)}</span>
+      </div>
+      <div class="detail">${esc(s.detail)}</div>
+      ${s.payload ? `<div class="payload"><span class="hint" style="font-size:11px">${esc(t('flow.payload'))}：</span>${s.payload.map((p) => `<code>${esc(p)}</code>`).join('')}</div>` : ''}
+    </div>
+  </div>`;
+}
+
+function taskFlowScreen(taskId) {
+  const task = TASKS.find((k) => k.id === taskId) || TASKS[0];
+  const owner = task.assignee ? agentOf(task.assignee) : null;
+  const done = TIMELINE.filter((s) => s.state === 'done').length;
+  const pct = Math.round((done / TIMELINE.length) * 100);
+  return `<div class="at-scroll"><div class="at-wrap">
+    <div class="at-head">
+      <div>
+        <button class="btn ghost sm" data-act="goto-roster" style="margin-bottom:6px">← ${esc(t('view.roster'))}</button>
+        <h2>${esc(task.subject)}</h2>
+        <p class="mono">${esc(task.id)} · ${esc(t('task.' + task.state))}</p>
+      </div>
+      <div class="at-head-actions">
+        <span class="chip on"><i class="dot working"></i>${esc(t('task.statusRunning'))}</span>
+      </div>
+    </div>
+    <div class="flow">
+      <div class="timeline">${TIMELINE.map(stepRow).join('')}</div>
+      <div>
+        <div class="aside-card">
+          <h4>${esc(t('task.summary'))}</h4>
+          <div class="kv">
+            <div><b>${esc(t('task.owner'))}</b><span>${owner ? esc(owner.name) + ' · ' + esc(owner.role) : '—'}</span></div>
+            <div><b>${esc(t('flow.node.created'))}</b><span class="mono">14:02:11</span></div>
+            <div><b>${esc(t('task.elapsed'))}</b><span class="mono">1m 09s</span></div>
+            <div><b>${esc(t('task.progress'))}</b><span>${pct}%（${done}/${TIMELINE.length} 步）</span></div>
+            <div><b>${esc(t('flow.edges'))}</b><span>${esc(t('flow.rel.dispatch'))} 1 · ${esc(t('flow.rel.ask'))} 2</span></div>
+          </div>
+        </div>
+        <div class="aside-card">
+          <h4>${esc(t('task.artifacts'))}</h4>
+          ${ARTIFACTS.map((a) => `<div class="art"><span class="ic">${esc(a.ic)}</span><span class="tx">${esc(a.name)}<small>${esc(a.meta)}</small></span></div>`).join('')}
+        </div>
+      </div>
+    </div>
+  </div></div>`;
+}
+
+/* ===========================================================================
+   §7d 屏 6d · 群聊。DS-BOT 的形态：一句用户话 → 一轮 round → 每个成员一个 slot；
+   没话说的成员用 [PASS]（界面上显示成一条淡线，不占版面）。
+   =========================================================================== */
+function chatScreen() {
+  const msgs = CHAT.map((m) => {
+    if (m.kind === 'sys') return `<div class="msg sys"><div class="text">${esc(m.text)}</div></div>`;
+    if (m.kind === 'me') return `<div class="msg me"><span class="avatar" style="background:var(--bg-layer-2);color:var(--label-secondary)">我</span>
+      <div class="bubble"><div class="who"><b>${esc(t('chat.you'))}</b></div><div class="text">${esc(m.text)}</div></div></div>`;
+    const a = agentOf(m.by);
+    if (m.kind === 'pass') return `<div class="msg pass"><span class="avatar" style="background:var(--border-l2);color:var(--label-secondary)">${esc(initial(a.name))}</span>
+      <div class="bubble"><div class="who"><b>${esc(a.name)}</b><span>[PASS]</span></div><div class="text">${esc(t('chat.pass'))}</div></div></div>`;
+    const steps = m.steps ? `<div class="steps">${m.steps.map(([tool, what]) => `<div><b>${esc(tool)}</b><span>${esc(what)}</span></div>`).join('')}</div>` : '';
+    return `<div class="msg"><span class="avatar" style="background:linear-gradient(135deg,hsl(${hue(a.id)} 62% 52%),hsl(${(hue(a.id) + 42) % 360} 66% 46%))">${esc(initial(a.name))}</span>
+      <div class="bubble"><div class="who"><b>${esc(a.name)}</b><span>${esc(a.role)}</span>
+        <span style="flex:1"></span><button class="btn ghost sm icon" data-quote="${esc(m.text.slice(0, 20))}" title="${esc(t('chat.quote'))}" style="width:22px;height:22px;font-size:11px">↩</button></div>
+      <div class="text">${esc(m.text)}</div>${steps}</div></div>`;
+  }).join('');
+
+  // 正在跑的那一轮：DS-BOT 的"工作中的步骤行"——这里做成活的（点点动画），
+  // 因为真实实现里成员边跑边发 step 事件。
+  const live = state.chatLive ? `<div class="typing">
+    <span class="avatar" style="background:linear-gradient(135deg,hsl(${hue('a_c10e2fb4')} 62% 52%),hsl(${(hue('a_c10e2fb4') + 42) % 360} 66% 46%))">测</span>
+    <div class="bubble"><div class="who"><b>测试·老周</b><span class="spec">${esc(t('chat.running'))}</span><span class="dots"><i></i><i></i><i></i></span></div>
+      <div class="live">
+        <div><b>read</b><span>tests/route.test.mjs</span></div>
+        <div><b>pwsh</b><span>node --test tests/route.test.mjs</span></div>
+      </div></div></div>` : '';
+
+  const quote = state.quote ? `<div class="quote"><b>↩</b><span>${esc(state.quote)}</span><button class="x" data-act="clear-quote">✕</button></div>` : '';
+  const attach = state.attach ? `<div class="attach">📎 ${esc(state.attach)}<button class="x" style="margin-left:6px;border:0;background:transparent;color:inherit;cursor:pointer" data-act="clear-attach">✕</button></div>` : '';
+  const ac = state.ac ? `<div class="ac">${AGENTS.filter((a) => a.status !== 'removed' && a.status !== 'gone')
+    .filter((a) => a.name.toLowerCase().includes(state.ac.toLowerCase()))
+    .map((a) => `<button data-mention="${a.id}"><span class="avatar" style="background:linear-gradient(135deg,hsl(${hue(a.id)} 62% 52%),hsl(${(hue(a.id) + 42) % 360} 66% 46%))">${esc(initial(a.name))}</span>${esc(a.name)}<span class="slot" style="margin-left:auto">${esc(a.role)}</span></button>`).join('')}</div>` : '';
+
+  return `<div class="chat">
+    <div class="chat-main">
+      <div class="chat-head">
+        <b>${esc(t('chat.title'))}</b>
+        <span class="chip on">${esc(TEAMS.find((x) => x.current).name)}</span>
+        <span style="flex:1"></span>
+        <button class="btn ghost sm" data-act="toggle-live">${esc(state.chatLive ? t('chat.liveOff') : t('chat.liveOn'))}</button>
+        <button class="btn ghost sm" data-act="goto-roster">${esc(t('view.roster'))}</button>
+      </div>
+      <div class="chat-log">${msgs}${live}</div>
+      <div class="chat-compose">
+        ${ac}
+        ${quote}${attach}
+        <div class="mentions">${AGENTS.filter((a) => a.status !== 'removed' && a.status !== 'gone').map((a) => `<button class="mention" data-mention="${a.id}">@${esc(a.name)}</button>`).join('')}</div>
+        <textarea class="area" rows="2" placeholder="${esc(t('chat.placeholder'))}"></textarea>
+        <div class="composer-tools">
+          <button data-act="attach">📎 ${esc(t('chat.attach'))}</button>
+          <span class="hint" style="flex:1">${esc(t('chat.hint'))}</span>
+          <button class="btn primary" data-act="chat-send">${esc(t('chat.send'))}</button>
+        </div>
+      </div>
+    </div>
+    <div class="chat-side">
+      <div class="aside-card" style="width:100%">
+        <h4>${esc(t('chat.members'))}</h4>
+        ${AGENTS.filter((a) => a.status !== 'removed' && a.status !== 'gone').map((a) => `<div class="presence">
+          <span class="avatar" style="background:linear-gradient(135deg,hsl(${hue(a.id)} 62% 52%),hsl(${(hue(a.id) + 42) % 360} 66% 46%))">${esc(initial(a.name))}</span>
+          <span class="n">${esc(a.name)}</span>
+          <i class="dot ${a.status}"></i></div>`).join('')}
+      </div>
+      <div class="aside-card" style="width:100%">
+        <h4>${esc(t('chat.mode'))}</h4>
+        <div class="hint" style="margin-bottom:6px"><i class="dot done"></i>${esc(t('chat.modeAdmin'))}</div>
+        <div class="hint" style="opacity:.6">${esc(t('chat.modeEveryone'))}</div>
+      </div>
+    </div>
+  </div>`;
+}
+
+/* ===========================================================================
+   §7e 屏 7 · 团队管理：多团队切换、新建团队、改名、暂停。
+   真实插件里 `/api/agent-team/list-teams` + `create-team`，两个以上团队时
+   名册页顶部出现下拉（只在需要时才占地方）。
+   =========================================================================== */
+const TEAMS = [
+  { id: 't_23029c8d', name: '新团队', agents: 5, tasks: 5, current: true, halted: false },
+  { id: 't_77c0aa31', name: '文档流水线', agents: 3, tasks: 12, current: false, halted: false },
+  { id: 't_11b2ff08', name: '旧的重构队', agents: 4, tasks: 0, current: false, halted: true },
+];
+
+function teamsDrawer() {
+  return `<div class="veil" data-act="close-teams"></div>
+  <div class="drawer" role="dialog" aria-label="${esc(t('teams.title'))}" style="width:min(560px,100%)">
+    <div class="drawer-head">
+      <span class="avatar" style="background:var(--brand)">#</span>
+      <div style="flex:1;min-width:0"><h3>${esc(t('teams.title'))}</h3><p class="sub">${esc(t('teams.sub'))}</p></div>
+      <button class="btn ghost sm icon" data-act="close-teams" aria-label="close">✕</button>
+    </div>
+    <div class="drawer-body">
+      <div class="pane">
+        ${TEAMS.map((team) => `<div class="team-row ${team.current ? 'on' : ''}">
+          <div class="tx">
+            <b>${esc(team.name)}${team.current ? ` <span class="chip on" style="height:18px">${esc(t('teams.current'))}</span>` : ''}</b>
+            <span class="mono">${esc(team.id)} · ${team.agents} ${esc(t('stat.members'))} · ${team.tasks} ${esc(t('stat.tasks'))}</span>
+          </div>
+          ${team.halted ? `<span class="chip warn">${esc(t('teams.halted'))}</span>` : ''}
+          ${team.current ? '' : `<button class="btn sm" data-act="switch-team">${esc(t('teams.open'))}</button>`}
+          ${team.current ? `<button class="btn sm ghost" data-act="rename-team">${esc(t('teams.rename'))}</button>` : ''}
+        </div>`).join('')}
+        <div class="divider"></div>
+        <div class="field">
+          <label>${esc(t('teams.new'))}</label>
+          <div style="display:flex;gap:8px">
+            <input class="input" placeholder="${esc(t('teams.newPlaceholder'))}">
+            <button class="btn primary" data-act="create-team">${esc(t('teams.create'))}</button>
+          </div>
+          <div class="hint">${esc(t('teams.newHint'))}</div>
+        </div>
+      </div>
+    </div>
+    <div class="drawer-foot">
+      <span class="hint" style="max-width:42ch">${esc(t('teams.foot'))}</span>
+      <span class="spacer"></span>
+      <button class="btn" data-act="halt-team">${esc(t('teams.halt'))}</button>
+    </div>
+  </div>`;
+}
+
+/* ===========================================================================
+   §8 屏 7/8 · 空态与加载
+   =========================================================================== */
+function emptyScreen() {
+  return `<div class="at-scroll"><div class="at-wrap"><div class="empty">
+    <b>${esc(t('empty.title'))}</b><div class="hint">${esc(t('empty.body'))}</div>
+    <button class="btn primary">${esc(t('empty.cta'))}</button></div></div></div>`;
+}
+function loadingScreen() {
+  return `<div class="at-scroll"><div class="at-wrap">
+    <div class="at-head"><div><h2>${esc(t('loading.title'))}</h2><p>${esc(t('loading.body'))}</p></div></div>
+    <div class="members">${'<div class="skel"></div>'.repeat(3)}</div>
+  </div></div>`;
+}
+
+/* ===========================================================================
+   §9 渲染 + 交互
+   =========================================================================== */
+function render() {
+  const root = document.getElementById('root');
+  let body = '';
+  if (state.screen === 'empty') body = emptyScreen();
+  else if (state.screen === 'loading') body = loadingScreen();
+  else if (state.screen === 'tasks') body = tasksScreen();
+  else if (state.screen === 'taskflow') body = taskFlowScreen(state.taskId);
+  else if (state.screen === 'chat') body = chatScreen();
+  else body = rosterScreen();
+
+  let overlay = '';
+  if (state.ai) overlay += aiDialog(state.aiMode || 'create');
+  if (state.diff) overlay += diffDialog();
+  if (state.teams) overlay += teamsDrawer();
+  if (state.taskDraft) overlay += taskDialog();
+  if (state.draft) overlay += editorDrawer(state.draft);
+  else if (state.drawer) overlay += profileDrawer(agentOf(state.drawer));
+
+  root.innerHTML = `<div class="at">${body}${overlay}${toastHTML()}</div>`;
+  // 抽屉打开时把工具条挪到左下角：它停在右上角会盖住抽屉标题（实测）。
+  // top 与 bottom 只能留一个，两个都给会把工具条拉满整列。
+  const bar = document.querySelector('.toolbar');
+  if (bar) {
+    const drawerOpen = overlay.includes('class="drawer"');
+    bar.style.top = drawerOpen ? 'auto' : '14px';
+    bar.style.bottom = drawerOpen ? '6px' : 'auto';
+  }
+}
+
+function toast(kind, text) {
+  state.toast = { kind, text };
+  render();
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => { state.toast = null; render(); }, 2600);
+}
+
+document.addEventListener('click', (event) => {
+  const el = event.target.closest('[data-act],[data-nav],[data-cap],[data-tool],[data-skill],[data-tpl],[data-tab],[data-agent],[data-ex],[data-view],[data-task],[data-mention],[data-dep],[data-tact]');
+  if (!el) return;
+  const act = el.getAttribute('data-act');
+
+  // 名册 / 关系图切换
+  if (el.hasAttribute('data-view')) { state.view = el.getAttribute('data-view'); render(); return; }
+  // 任务行 → 它的流程页
+  if (el.hasAttribute('data-task')) { state.screen = 'taskflow'; state.taskId = el.getAttribute('data-task'); render(); return; }
+  // 群聊里的 @ 点名：往输入框追加（下拉里的选项也走这一条）
+  if (el.hasAttribute('data-mention')) {
+    const a = agentOf(el.getAttribute('data-mention'));
+    const ta = document.querySelector('.chat-compose textarea');
+    if (ta && a) { ta.value = (ta.value ? ta.value + ' ' : '') + '@' + a.name + ' '; ta.focus(); }
+    if (state.ac) { state.ac = null; render(); }
+    return;
+  }
+
+  // 卡片本体 → 详情；卡片里的按钮各自处理
+  if (!act && el.hasAttribute('data-agent') && !el.closest('.member-actions')) {
+    state.drawer = el.getAttribute('data-agent'); state.tab = 'profile'; render(); return;
+  }
+  if (el.hasAttribute('data-nav')) { state.nav = el.getAttribute('data-nav'); render(); return; }
+  if (el.hasAttribute('data-tab')) { state.tab = el.getAttribute('data-tab'); render(); return; }
+  if (el.hasAttribute('data-ex')) {
+    const ta = document.querySelector('.ai-dialog textarea');
+    // 编辑态举的是"怎么改"的例子，新建态举的是"要什么样的人"的例子。
+    const map = state.aiMode === 'edit'
+      ? { 1: t('maintain.ex1'), 2: t('maintain.ex2'), 3: t('maintain.ex3') }
+      : { 1: t('ex1'), 2: t('ex2'), 3: t('ex3') };
+    if (ta) ta.value = map[el.getAttribute('data-ex')];
+    return;
+  }
+  if (el.hasAttribute('data-dep')) {
+    const id = el.getAttribute('data-dep'); const d = state.taskDraft;
+    if (d) { d.deps = d.deps.includes(id) ? d.deps.filter((x) => x !== id) : d.deps.concat([id]); render(); }
+    return;
+  }
+  if (el.hasAttribute('data-tpl')) {
+    const tpl = TEMPLATES.find((x) => x.key === el.getAttribute('data-tpl'));
+    const keep = { mode: state.draft.mode, id: state.draft.id };
+    state.draft = Object.assign(draftFromTemplate(tpl), keep);
+    state.nav = 'basics'; render(); return;
+  }
+  if (el.hasAttribute('data-cap')) {
+    const id = el.getAttribute('data-cap'); const d = state.draft;
+    d.caps = d.caps.includes(id) ? d.caps.filter((x) => x !== id) : d.caps.concat([id]);
+    if (!d.caps.includes('skills')) d.skills = [];
+    render(); return;
+  }
+  if (el.hasAttribute('data-tool')) {
+    const n = el.getAttribute('data-tool'); const d = state.draft;
+    d.denyTools = d.denyTools.includes(n) ? d.denyTools.filter((x) => x !== n) : d.denyTools.concat([n]);
+    render(); return;
+  }
+  if (el.hasAttribute('data-skill')) {
+    const s = el.getAttribute('data-skill'); const d = state.draft;
+    d.skills = d.skills.includes(s) ? d.skills.filter((x) => x !== s) : d.skills.concat([s]);
+    render(); return;
+  }
+
+  // 任务行上的行动作
+  if (el.hasAttribute('data-tact')) {
+    const id = el.getAttribute('data-tact');
+    const task = TASKS.find((x) => x.id === el.getAttribute('data-id'));
+    if (!task) return;
+    if (id === 'open') { state.screen = 'taskflow'; state.taskId = task.id; document.getElementById('screen').value = 'taskflow'; render(); return; }
+    if (id === 'claim') { task.assignee = 'a_d6c63607'; task.state = 'claimed'; task.badge = 'claimed'; render(); toast('ok', t('toast.taskClaimed')); return; }
+    if (id === 'cancel') { task.state = 'cancelled'; task.badge = 'cancelled'; render(); toast('ok', t('toast.taskCancelled')); return; }
+    if (id === 'retry') { task.state = 'open'; task.badge = 'open'; render(); toast('ok', t('toast.taskRetried')); return; }
+    if (id === 'reassign') {
+      // 轮着换一个成员（原型里够用；真实实现是一个选人浮层）。
+      const pool = AGENTS.filter((a) => a.status !== 'removed' && a.status !== 'gone' && a.id !== task.assignee);
+      const next = pool[0];
+      if (next) { task.assignee = next.id; render(); toast('ok', t('toast.taskReassigned', { name: next.name })); }
+      return;
+    }
+    return;
+  }
+
+  // 引用某条消息
+  if (el.hasAttribute('data-quote')) { state.quote = el.getAttribute('data-quote'); render(); return; }
+
+  switch (act) {
+    case 'open-ai': state.ai = true; state.aiMode = 'create'; render(); return;
+    case 'open-ai-maintain': state.ai = true; state.aiMode = 'edit'; state.draft = null; render(); return;
+    case 'open-ai-edit': state.aiMode = 'edit'; state.ai = true; render(); return;
+    case 'close-diff': state.diff = null; render(); toast('ok', t('toast.diffDiscarded')); return;
+    case 'diff-apply': {
+      // 应用 = 真把这几处改动落到 agent 上（原型里改数据，真实实现走 save-agent）。
+      const a = AGENTS.find((x) => x.name === DIFF.subject);
+      if (a) {
+        const p = DIFF.changes.find((c) => c.field === 'persona');
+        if (p) a.persona = p.after;
+        a.caps = ['todo'];
+        a.skills = [];
+        a.effort = 'high';
+        a.denyTools = ['write', 'edit'];
+      }
+      state.diff = null;
+      render();
+      toast('ok', t('toast.diffApplied', { n: DIFF.changes.length }));
+      return;
+    }
+    case 'open-teams': state.teams = true; render(); return;
+    case 'close-teams': state.teams = false; render(); return;
+    case 'switch-team': {
+      const t0 = TEAMS.find((x) => !x.current && !x.halted) || TEAMS[1];
+      TEAMS.forEach((x) => { x.current = x === t0; });
+      state.teams = false; render();
+      toast('ok', t('toast.teamSwitched', { name: t0.name }));
+      return;
+    }
+    case 'create-team': {
+      const input = document.querySelector('.drawer input.input');
+      const name = input && input.value.trim() ? input.value.trim() : '新团队';
+      TEAMS.forEach((x) => { x.current = false; });
+      TEAMS.unshift({ id: 't_' + Math.random().toString(16).slice(2, 10), name, agents: 1, tasks: 0, current: true, halted: false });
+      state.teams = false; render();
+      toast('ok', t('toast.teamCreated', { name }));
+      return;
+    }
+    case 'rename-team': {
+      const cur = TEAMS.find((x) => x.current);
+      if (cur) cur.name = cur.name === '新团队' ? '重命名后的团队' : '新团队';
+      render();
+      toast('ok', t('toast.teamRenamed', { name: cur ? cur.name : '' }));
+      return;
+    }
+    case 'halt-team': {
+      const cur = TEAMS.find((x) => x.current);
+      if (cur) cur.halted = true;
+      state.teams = false; state.halted = true; render();
+      toast('ok', t('toast.teamHalted'));
+      return;
+    }
+    case 'open-task-new':
+      state.taskDraft = { subject: '', description: '', assignee: '', priority: '0', deps: [], error: false };
+      render();
+      return;
+    case 'close-task': state.taskDraft = null; render(); return;
+    case 'task-create': {
+      const d = state.taskDraft;
+      if (!d.subject.trim()) { d.error = true; render(); return; }
+      const id = 'k_' + Math.random().toString(16).slice(2, 6);
+      TASKS.unshift({ id, subject: d.subject.trim(), state: 'open', badge: 'open', assignee: d.assignee || null, deps: d.deps.slice() });
+      const who = d.assignee ? agentOf(d.assignee) : null;
+      state.taskDraft = null;
+      render();
+      toast('ok', who ? t('toast.taskCreated', { name: who.name }) : t('toast.taskCreatedAny'));
+      return;
+    }
+    case 'task-hand-lead': {
+      // 第二条路：一句话丢进群聊，让领队自己拆。原型里就是把它当一条用户消息。
+      const d = state.taskDraft;
+      if (d && d.subject.trim()) CHAT.push({ kind: 'me', text: d.subject.trim() });
+      state.taskDraft = null;
+      state.screen = 'chat'; document.getElementById('screen').value = 'chat';
+      render();
+      const log = document.querySelector('.chat-log');
+      if (log) log.scrollTop = log.scrollHeight;
+      toast('ok', t('taskForm.aiDrafted'));
+      return;
+    }
+    case 'close-ai': state.ai = false; render(); return;
+    case 'ai-start':
+      state.ai = false;
+      // 编辑态：模型的产出是**一份差异**，不是直接写入 —— 这就是 review 里说的"要先给差异"。
+      if (state.aiMode === 'edit') { state.diff = true; render(); return; }
+      state.draft = draftFromTemplate(null); state.nav = 'basics';
+      state.draft.name = '代码审查员'; state.draft.role = '代码审查';
+      state.draft.persona = TEMPLATES[0].persona; state.draft.caps = TEMPLATES[0].caps.slice();
+      state.draft.source = 'ai';
+      render();
+      toast('ok', t('toast.aiStarted'));
+      return;
+    case 'open-editor-new': state.draft = draftFromTemplate(null); state.nav = 'basics'; state.drawer = null; render(); return;
+    case 'edit': {
+      const a = agentOf(el.getAttribute('data-id'));
+      state.draft = draftFromAgent(a); state.nav = 'basics'; state.drawer = null; render(); return;
+    }
+    case 'clear-quote': state.quote = null; render(); return;
+    case 'clear-attach': state.attach = null; render(); return;
+    case 'attach': state.attach = 'route.test.mjs · 4.2 KB'; render(); return;
+    case 'toggle-live': state.chatLive = !state.chatLive; render(); return;
+    case 'resume-team': state.halted = false; render(); toast('ok', t('toast.resumed')); return;
+    case 'remove': {
+      const a = agentOf(el.getAttribute('data-id'));
+      if (a) { a.status = 'removed'; a.badge = 'removed'; a.currentTask = null; a.progress = 0; state.drawer = null; render(); toast('ok', t('toast.removed', { name: a.name })); }
+      return;
+    }
+    case 'wake': {
+      const a = agentOf(el.getAttribute('data-id'));
+      if (a) { a.status = 'working'; a.badge = 'working'; a.progress = 5; a.currentTask = '正在读你刚发的那条'; render(); toast('ok', t('toast.woke', { name: a.name })); }
+      return;
+    }
+    case 'transfer': {
+      // 移出前先把手上的活交出去：这是"删人"最该做对的一件事。
+      const a = agentOf(el.getAttribute('data-id'));
+      if (a) {
+        const mine = TASKS.filter((k) => k.assignee === a.id && ['running', 'blocked', 'claimed', 'open'].includes(k.state));
+        const heir = AGENTS.find((x) => !x.isLead && x.id !== a.id && x.status !== 'removed' && x.status !== 'gone');
+        for (const k of mine) k.assignee = heir ? heir.id : null;
+        a.status = 'removed'; a.badge = 'removed'; a.currentTask = null; a.progress = 0;
+        state.drawer = null; render();
+        toast('ok', t('toast.transferred', { n: mine.length, name: heir ? heir.name : '—' }));
+      }
+      return;
+    }
+    case 'save-draft': {
+      const d = state.draft;
+      if (!d.name.trim()) { d.errors = { name: true }; state.nav = 'basics'; render(); return; }
+      const [provider, ...rest] = (d.model || '').split(':');
+      const model = d.model ? { provider, model: rest.join(':') } : null;
+      if (d.mode === 'create') {
+        AGENTS.push({
+          id: 'a_' + Math.random().toString(16).slice(2, 10), name: d.name.trim(), role: d.role, isLead: false,
+          status: 'idle', badge: 'unassigned', progress: 0, currentTask: null,
+          counts: { total: 0, completed: 0, failed: 0 }, unread: 0,
+          caps: d.caps.slice(), denyTools: d.denyTools.slice(), skills: d.skills.slice(),
+          model, effort: d.effort || null, persona: d.persona, source: d.source || 'manual', sessionId: null,
+        });
+        state.draft = null; render(); toast('ok', t('toast.created', { name: d.name.trim() })); return;
+      }
+      const a = agentOf(d.id);
+      Object.assign(a, {
+        name: d.name.trim(), role: d.role, persona: d.persona,
+        caps: d.caps.slice(), denyTools: d.denyTools.slice(), skills: d.skills.slice(),
+        model, effort: d.effort || null,
+      });
+      state.draft = null; render(); toast('ok', t('toast.saved', { name: a.name })); return;
+    }
+    case 'close-drawer': state.draft = null; state.drawer = null; render(); return;
+    case 'goto-tasks': state.screen = 'tasks'; document.getElementById('screen').value = 'tasks'; render(); return;
+    case 'goto-roster': state.screen = 'roster'; document.getElementById('screen').value = 'roster'; render(); return;
+    case 'chat-send': {
+      const ta = document.querySelector('.chat-compose textarea');
+      if (!ta || !ta.value.trim()) return;
+      CHAT.push({ kind: 'me', text: ta.value.trim() });
+      const said = ta.value.trim();
+      const named = AGENTS.filter((a) => a.status !== 'removed' && a.status !== 'gone' && said.includes('@' + a.name));
+      const speaker = named.length ? named[0] : agentOf('a_d6c63607');
+      CHAT.push({ kind: 'bot', by: speaker.id, steps: [['team_list', '看名册']], text: '收到。' + (named.length ? '' : '我看看要不要拆给谁。') });
+      ta.value = '';
+      render();
+      const log = document.querySelector('.chat-log');
+      if (log) log.scrollTop = log.scrollHeight;
+      return;
+    }
+    default: return;
+  }
+});
+
+document.addEventListener('input', (event) => {
+  // 群聊输入框里打 @ 就弹补全（只在这个框里，别影响别的输入）。
+  if (event.target.classList && event.target.classList.contains('area') && event.target.closest('.chat-compose')) {
+    const value = event.target.value;
+    const at = value.lastIndexOf('@');
+    const next = at >= 0 && value.slice(at + 1).indexOf(' ') === -1 ? value.slice(at + 1) : null;
+    if (next !== state.ac) { state.ac = next; render(); }
+    return;
+  }
+  const f = event.target.getAttribute && event.target.getAttribute('data-f');
+  if (!f || !state.draft) {
+    // 任务表单同理：只更新值，不重渲染（重渲染会把焦点弄丢）。
+    const tf = event.target.getAttribute && event.target.getAttribute('data-tf');
+    if (tf && state.taskDraft) {
+      state.taskDraft[tf] = event.target.value;
+      if (tf === 'subject') state.taskDraft.error = false;
+    }
+    return;
+  }
+  state.draft[f] = event.target.value;
+  if (f === 'name') state.draft.errors = {};
+  // 只改值不重渲染：重渲染会丢焦点。
+});
+
+document.addEventListener('change', (event) => {
+  const tf = event.target.getAttribute && event.target.getAttribute('data-tf');
+  if (tf && state.taskDraft) state.taskDraft[tf] = event.target.value;
+});
+
+document.getElementById('screen').addEventListener('change', (e) => {
+  const v = e.target.value;
+  state.screen = v; state.ai = false; state.draft = null; state.drawer = null; state.taskDraft = null; state.diff = false; state.teams = false;
+  if (v === 'ai') { state.screen = 'roster'; state.ai = true; state.aiMode = 'create'; }
+  if (v === 'editor') { state.screen = 'roster'; state.draft = draftFromTemplate(TEMPLATES[1]); state.nav = 'basics'; }
+  if (v === 'edit-existing') { state.screen = 'roster'; state.draft = draftFromAgent(agentOf('a_77b1c0e3')); state.nav = 'basics'; }
+  if (v === 'drawer') { state.screen = 'roster'; state.drawer = 'a_c10e2fb4'; state.tab = 'profile'; }
+  if (v === 'ai-edit') { state.screen = 'roster'; state.draft = null; state.ai = true; state.aiMode = 'edit'; }
+  if (v === 'diff') { state.screen = 'roster'; state.diff = true; }
+  if (v === 'task-new') { state.screen = 'tasks'; state.taskDraft = { subject: '', description: '', assignee: '', priority: '0', deps: [], error: false }; }
+  if (v === 'flow') { state.screen = 'roster'; state.view = 'flow'; }
+  if (v === 'roster') { state.view = 'roster'; }
+  if (v === 'taskflow') { state.taskId = 'k_a1'; }
+  render();
+  const log = document.querySelector('.chat-log');
+  if (log) log.scrollTop = log.scrollHeight;
+});
+document.getElementById('theme').addEventListener('change', (e) => {
+  document.documentElement.setAttribute('data-theme', e.target.value);
+});
+document.getElementById('lang').addEventListener('change', (e) => { state.lang = e.target.value; render(); });
+
+render();
+
+/* 原型说明：不弹窗，把要点写进控制台，评审时的线索。 */
+document.getElementById('help').addEventListener('click', () => {
+  console.log([
+    'Agent 团队 · 成员界面原型',
+    '1) 名册页有两份入口卡：AI 建（推荐）与手动建。两者最终都落到同一个成员编辑器。',
+    '2) AI 建 = 新会话里让模型起草 → 你看到差异 → 应用。原型里按钮会把模板预填进编辑器模拟这一步。',
+    '3) 手动建 = 角色模板预填 → 逐项改 → 保存。模板只是起点，六个分区都能改。',
+    '4) 成员卡 → 详情抽屉（概览 / 会话两页），抽屉底部能编辑或移出。',
+    '5) 工具条可以切屏、切深浅色、切语言。',
+  ].join('\n'));
+});
+</script>
+</body>
+</html>

@@ -98,6 +98,9 @@ StudyMate is a **math/CS study workflow, set of SKILLs, and DSH plugin**. It sup
 
 The reader is the output itself: lesson pages are rendered live by the reader, with formulas, images, and exercises all included. When you need a copy that opens offline, use export (`npx -y @yunmiao/studymate export`, output in `<workspace>/export/`). The repository **no longer contains a sample workspace**: test subjects are created and thrown away on the fly ([ADR-0009](docs/adr/0009-示例与生成产物不再入库.md)). See the preview images above for screenshots.
 
+**Leave and come back where you left off**: the left table of contents is open by default, so the lesson starts with the whole subject in view. Switch to another menu and click 学习 again, and you land where you left — the same subject and lesson, the same paragraph of the body, the same panes open, and the node tree still scrolled where it was ([ADR-0015](docs/adr/0015-切菜单回来落回上次那一屏.md)). If you collapsed the tree yourself, it stays collapsed: the memory outranks the default. When a subject is deleted or a node is renamed, it steps back one level at a time (lesson → subject → home) instead of rendering a shell that cannot find its content.
+
+
 ## Usage Examples
 
 - **"I don't know what to learn, help me pick a direction"** → one question at a time; you can skip a question or look at suggestions first. Once you pick a direction, it fills in what it needs to start the subject and, after you confirm, moves on to building the subject and the first lesson (see [Optional: explore a direction first](docs/使用/使用说明.md#可选先探索学习方向)).

@@ -7,16 +7,20 @@ import { createStore } from '../lib/db.js'
 import { createDispatcher } from '../lib/dispatch.js'
 import { createGuard } from '../lib/guard.js'
 
+const ACC = 'unbDispatchTest'
+
 const setup = ({ links = null, card = null, order = {} } = {}) => {
   const store = createStore(join(mkdtempSync(join(tmpdir(), 'xianyu-d2-')), 'd.sqlite'))
   let sourceId = 0
   if (card) {
     // 生成型卡券必须绑定网盘路径，否则 dispatch 会在触碰 links 之前就判 path_required。
     if (card.mode === 'generate') {
-      const src = store.upsertCardSource({ itemId: card.itemId, path: '开源项目资源/产品/wechat/weflow.zip' })
+      const src = store.upsertCardSource({
+        accountId: ACC, itemId: card.itemId, path: '开源项目资源/产品/wechat/weflow.zip',
+      })
       sourceId = src.id
     }
-    store.addCard({ ...card, sourceId })
+    store.addCard({ ...card, accountId: ACC, sourceId })
   }
   const sent = []
   const notes = []
@@ -32,6 +36,8 @@ const setup = ({ links = null, card = null, order = {} } = {}) => {
   }
   const d = createDispatcher({
     store, cli, links, guard: createGuard({ minIntervalMs: 0 }), config: {},
+    // 发货必须绑定账号：未绑定时 matchCard 直接拒绝发券（见 db.js bound()）。
+    getAccount: () => ACC,
     notify: (kind, payload) => notes.push({ kind, payload }),
   })
   return { store, sent, notes, confirmed, d }
@@ -79,7 +85,10 @@ test('card_exhausted is blocked without sending and is not marked send_failed', 
 
 test('a send failure that consumed a card goes to resend queue', async () => {
   const store = createStore(join(mkdtempSync(join(tmpdir(), 'xianyu-d2b-')), 'd.sqlite'))
-  store.addCard({ itemId: 'I1', name: 'p', mode: 'pool', content: '链接：https://pan.quark.cn/s/pool1234\n提取码：AB12\n有效期 7 天' })
+  store.addCard({
+    accountId: ACC, itemId: 'I1', name: 'p', mode: 'pool',
+    content: '链接：https://pan.quark.cn/s/pool1234\n提取码：AB12\n有效期 7 天',
+  })
   const cli = {
     soldList: async () => ({ orders: [{ order_no: 'O2', item_id: 'I1', buyer_id: 'B1', amount: '1.99', quantity: 1 }] }),
     confirm: async () => ({ ok: true }),
@@ -88,6 +97,7 @@ test('a send failure that consumed a card goes to resend queue', async () => {
   const notes = []
   const d = createDispatcher({
     store, cli, guard: createGuard({ minIntervalMs: 0 }), config: {},
+    getAccount: () => ACC,
     notify: (kind) => notes.push(kind),
   })
   const r = await d.tick()

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import hashlib
 import json
 import os
 import signal
@@ -28,16 +29,139 @@ from typing import Any
 SELLER_HEADERS = {"origin": "https://seller.goofish.com", "referer": "https://seller.goofish.com/"}
 
 
+def _cookie_path() -> Path:
+    try:
+        from goofish_cli.core.session import resolve_cookie_path
+
+        return Path(resolve_cookie_path())
+    except Exception:  # noqa: BLE001
+        return Path.home() / ".goofish-cli" / "cookies.json"
+
+
+def _decode_cookie_records(raw: bytes) -> list[dict[str, str]]:
+    """cookies.json 可能是密文也可能是明文 JSON，两种都认。"""
+    data: Any = None
+    try:
+        from goofish_cli.core.crypto import decrypt_cookies
+
+        data = decrypt_cookies(raw)
+    except Exception:  # noqa: BLE001
+        data = None
+    if data is None:
+        try:
+            data = json.loads(raw)
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            return []
+    items = data if isinstance(data, list) else [
+        {"name": k, "value": v} for k, v in (data or {}).items()
+    ]
+    return [
+        {
+            "name": str(it.get("name") or ""),
+            "value": str(it.get("value") or ""),
+            "domain": str(it.get("domain") or ""),
+            "path": str(it.get("path") or "/"),
+        }
+        for it in items
+        if isinstance(it, dict) and it.get("value")
+    ]
+
+
+def _read_cookie_state(path: Path | None = None) -> tuple[dict[str, str], str]:
+    """读盘上登录态的 (unb, cookie2) 与文件指纹，用来判断「是否还是同一个登录」。"""
+    target = path or _cookie_path()
+    try:
+        raw = target.read_bytes()
+    except OSError:
+        return {}, ""
+    flat = {r["name"]: r["value"] for r in _decode_cookie_records(raw)}
+    return flat, hashlib.sha256(raw).hexdigest()
+
+
+def _cookie_identity(flat: dict[str, str]) -> tuple[str, str]:
+    """(unb, cookie2) 就是一次登录的身份：
+
+    - 重新扫码 → cookie2（服务端下发的 session）一定换新，所以旧进程认得出「这不是我」；
+    - 只有 `_m_h5_tk` 轮换 → cookie2 不变，同一个登录，写回是安全的。
+    """
+    return str(flat.get("unb") or ""), str(flat.get("cookie2") or "")
+
+
+def _prefer_goofish(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """同名 cookie 出现多份时，让 .goofish.com 的那份赢。
+
+    浏览器上下文里会同时有 .taobao.com / .alibaba.com / .goofish.com 的同名
+    cookie（cookie2、_m_h5_tk 都有）。goofish-cli 把它摊平成 {name: value}，
+    谁排在后面谁生效——排错了就会拿着一份别的域名的 session 去打 mtop，
+    表现为「刚扫码登录，状态却说过期」。
+    """
+    def rank(record: dict[str, Any]) -> int:
+        domain = str(record.get("domain") or "")
+        if domain.endswith("goofish.com"):
+            return 2
+        if domain.endswith("taobao.com"):
+            return 1
+        return 0
+
+    return sorted(records, key=rank)
+
+
+def _session_from_records(
+    records: list[dict[str, Any]],
+    unb: str,
+    tracknick: str,
+    device_id: str,
+) -> Any:
+    """用一批 cookie 记录临时构造一个 Session，用来在写盘前验证登录态。"""
+    import requests
+
+    from goofish_cli.core.session import Session
+
+    flat = {str(r["name"]): str(r["value"]) for r in records if r.get("name") and r.get("value")}
+    http = requests.Session()
+    http.cookies.update(flat)
+    return Session(
+        http=http,
+        unb=str(unb or flat.get("unb") or ""),
+        tracknick=str(tracknick or ""),
+        device_id=str(device_id or ""),
+        cookie_records=[r for r in records if r.get("name") and r.get("value")],
+    )
+
+
 def _persist_cookies(session: Any) -> None:
     """把 requests 的 cookie jar 写回 cookies.json。
 
     mtop 每次响应都会轮换 `_m_h5_tk`，但 goofish-cli 只把它留在内存里，
     下一条命令又从磁盘读旧值——这就是「登录十分钟就过期」的根因。
+
+    **但写回必须先确认「盘上还是我这个登录」**：现场故障（2026-12-03）是
+    用户扫码登录成功后，一个更早启动的 worker 用旧会话写回 cookies.json，
+    把刚拿到的登录态覆盖掉，面板就永远停在「登录已过期、无法刷新」。
+    所以这里比对 (unb, cookie2)：不是同一个登录就一个字都不写。
     """
     try:
-        from goofish_cli.core.session import resolve_cookie_path, write_cookies_json
+        from goofish_cli.core.session import save_cookies_if_unchanged
 
-        path = resolve_cookie_path()
+        path = _cookie_path()
+        disk_flat, disk_digest = _read_cookie_state(path)
+        if not disk_digest:
+            # 文件不在：可能是刚退出登录（或正在扫码）。旧进程不能把登录态「复活」。
+            print("[cookies] cookies.json 不存在，跳过写回", file=sys.stderr)
+            return
+        mine = getattr(session, "_dsh_cookie_identity", None)
+        if not mine:
+            mine = _cookie_identity({
+                "unb": str(session.http.cookies.get("unb", "") or ""),
+                "cookie2": str(session.http.cookies.get("cookie2", "") or ""),
+            })
+        if mine != _cookie_identity(disk_flat):
+            print(
+                "[cookies] cookies.json 已被新的登录替换，跳过写回（避免覆盖新登录）",
+                file=sys.stderr,
+            )
+            return
+
         domains: dict[str, str] = {}
         for rec in getattr(session, "cookie_records", None) or []:
             name = rec.get("name") if isinstance(rec, dict) else getattr(rec, "name", "")
@@ -53,14 +177,60 @@ def _persist_cookies(session: Any) -> None:
             }
             for cookie in session.http.cookies
         ]
-        if records:
-            write_cookies_json(path, records)
+        if not records:
+            return
+        # CAS：读盘到写盘之间若又发生一次扫码，这里会失败而不是覆盖。
+        if not save_cookies_if_unchanged(path, records, disk_digest):
+            print("[cookies] 写回时登录态已被替换，放弃本次写回", file=sys.stderr)
+            return
+        flat, _ = _read_cookie_state(path)
+        session._dsh_cookie_identity = _cookie_identity(flat)
     except Exception:  # noqa: BLE001 — 写盘失败不能影响命令结果
         pass
 
 
+def _h5_token(session: Any) -> str:
+    try:
+        return str(session.http.cookies.get("_m_h5_tk", "") or "")
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _session_load_with_identity(cls: Any, *args: Any, **kwargs: Any) -> Any:
+    """Session.load() 的包装：把「这次加载对应哪个登录」记在会话对象上。"""
+    cookie_path = args[0] if args else kwargs.get("cookie_path")
+    session = _ORIGINAL_SESSION_LOAD(cls, *args, **kwargs)
+    try:
+        path = _cookie_path()
+        if cookie_path:
+            from goofish_cli.core.session import resolve_cookie_path
+
+            path = Path(resolve_cookie_path(cookie_path))
+        flat, _ = _read_cookie_state(path)
+        session._dsh_cookie_identity = _cookie_identity(flat)
+        session._dsh_cookie_path = str(path)
+    except Exception:  # noqa: BLE001
+        session._dsh_cookie_identity = None
+    return session
+
+
+_ORIGINAL_SESSION_LOAD: Any = None
+
+
 def _install_cookie_persist() -> None:
-    """每次 mtop 调用后都写回 cookie，让 token 自己续上，不靠浏览器。"""
+    """每次 mtop 调用后都写回 cookie，让 token 自己续上，不靠浏览器。
+
+    同时给 Session.load 记上登录身份，否则写回时无从判断「盘上这份还是不是我」。
+    """
+    global _ORIGINAL_SESSION_LOAD
+    try:
+        from goofish_cli.core.session import Session
+
+        if _ORIGINAL_SESSION_LOAD is None:
+            _ORIGINAL_SESSION_LOAD = Session.load.__func__
+            Session.load = classmethod(_session_load_with_identity)  # type: ignore[assignment]
+    except Exception:  # noqa: BLE001
+        pass
     try:
         import goofish_cli.core.mtop as mtop
 
@@ -70,21 +240,31 @@ def _install_cookie_persist() -> None:
 
         def call_with_persist(session, *args, **kwargs):  # type: ignore[no-untyped-def]
             retried = bool(kwargs.pop("_retried", False))
+            before = _h5_token(session)
             try:
-                return original(session, *args, **kwargs)
+                raw = original(session, *args, **kwargs)
             except Exception as exc:  # noqa: BLE001
-                # 令牌过期时服务器会在这条失败响应的 Set-Cookie 里发新 _m_h5_tk。
-                # 先写回，再用同一个 session（jar 已更新）重试一次——不需要浏览器。
-                _persist_cookies(session)
                 from goofish_cli.core.errors import AuthRequiredError
 
                 message = str(exc)
                 token_level = isinstance(exc, AuthRequiredError) and any(
                     key in message for key in ("TOKEN_EXOIRED", "TOKEN_EMPTY", "令牌过期")
                 )
+                # 只有「这次失败顺带换了 token」才值得写回：
+                # 会话层失效（cookie2 作废）时盘上那份本来就没救，反复写只会
+                # 把刚扫码的新登录覆盖成旧的（现场 2026-12-03）。
+                if _h5_token(session) != before:
+                    _persist_cookies(session)
                 if token_level and not retried:
-                    return original(session, *args, _retried=True, **kwargs)
+                    retried_raw = original(session, *args, _retried=True, **kwargs)
+                    if _h5_token(session) != before:
+                        _persist_cookies(session)
+                    return retried_raw
                 raise
+            # 成功响应也会轮换 _m_h5_tk：轮换了就落盘，下一条命令才不会一上来就过期。
+            if _h5_token(session) != before:
+                _persist_cookies(session)
+            return raw
 
         call_with_persist._persists_cookies = True  # type: ignore[attr-defined]
         mtop.call = call_with_persist
@@ -206,11 +386,106 @@ def send(cid: str, toid: str, text: str, item_id: str = "") -> dict[str, Any]:
     return cli_send(cid, toid, text=text, item_id=item_id)
 
 
+# 判定为「登录已失效」的错误码/文案。命中这些才敢让用户去重新扫码。
+# 分两层：
+#   session 层（cookie2 被平台作废）→ 只能重新扫码，这才是「登录已过期」；
+#   token 层（_m_h5_tk 十分钟一换）→ 刷新一下就能续，不该让用户白扫一次码。
+_SESSION_EXPIRED_MARKERS = (
+    "FAIL_SYS_SESSION_EXPIRED", "SESSION_EXPIRED",
+    "AuthRequired", "请先登录", "未登录",
+)
+_TOKEN_EXPIRED_MARKERS = (
+    "FAIL_SYS_TOKEN_EXOIRED", "FAIL_SYS_TOKEN_EMPTY", "TOKEN_EXOIRED", "TOKEN_EMPTY",
+    "令牌过期", "FAIL_SYS_ILLEGAL_ACCESS",
+)
+_EXPIRED_MARKERS = _SESSION_EXPIRED_MARKERS + _TOKEN_EXPIRED_MARKERS
+
+
+def _probe_login(session: Any, timeout: float = 8.0) -> dict[str, Any]:
+    """打一次很轻的 mtop 接口判断 cookie 是否仍然有效。
+
+    返回 {ok, expired, reason}：
+      ok=True         → 登录有效
+      expired=True    → 平台明确说登录失效（该重新扫码）
+      ok/expired 都 False → 说不清（网络/超时/业务码），不要让用户重扫
+
+    用 loginuser.get：goofish-cli 自己判定登录态就是这个接口，返回 SUCCESS 即有效。
+    早前用 user.query(sessionId:0) 会撞 FAIL_BIZ_SESSION_NOT_FOUND（「会话不存在」），
+    那是业务码不是登录失效，被误判成「登录态无法确认」。
+    """
+    from goofish_cli.core.mtop import call
+
+    box: dict[str, Any] = {}
+
+    def _run() -> None:
+        try:
+            raw = call(
+                session,
+                api="mtop.taobao.idlemessage.pc.loginuser.get",
+                data={},
+                version="1.0",
+                spm_cnt="a21ybx.im.0.0",
+                _auto_refresh=False,
+            )
+            ret = (raw or {}).get("ret") or []
+            ok = any(str(v).partition("::")[0] == "SUCCESS" for v in ret)
+            box["ok"] = ok
+            if not ok:
+                box["error"] = " | ".join(str(v) for v in ret) or "loginuser.get 未返回 SUCCESS"
+        except Exception as exc:  # noqa: BLE001 — 交给调用方分类
+            box["error"] = exc
+
+    worker = threading.Thread(target=_run, daemon=True)
+    worker.start()
+    worker.join(timeout)
+    if worker.is_alive():
+        return {"ok": False, "expired": False, "token": False, "reason": f"登录态探测超时（{int(timeout)}s）"}
+    if box.get("ok"):
+        return {"ok": True, "expired": False, "token": False, "reason": ""}
+    text = str(box.get("error") or "")
+    expired = any(marker in text for marker in _SESSION_EXPIRED_MARKERS)
+    token_level = any(marker in text for marker in _TOKEN_EXPIRED_MARKERS)
+    return {"ok": False, "expired": expired, "token": token_level and not expired, "reason": text[:300]}
+
+
 def status() -> dict[str, Any]:
+    """登录态四态：ok / expired / never / unknown。
+
+    以前这里写死 valid: True——只要 cookies.json 能解析就报「已登录」，
+    哪怕 cookie 早被平台作废，面板因此永远显示已登录、看不到过期。
+    现在真的打一次接口验一下；但网络故障绝不能当成过期。
+
+    另外：token 层过期（_m_h5_tk 每十分钟轮换）**不算**「登录已过期」。
+    那种情况下重新扫码是错的处置——用户扫完照样过期，就变成 2026-12-03 的
+    现场：「扫码完成后还显示登录已过期」。token 层归到 unknown，由插件原地续期。
+    """
     from goofish_cli.core import Session
 
-    session = Session.load()
-    return {"unb": session.unb, "tracknick": session.tracknick, "valid": True}
+    try:
+        session = Session.load()
+    except Exception as e:  # noqa: BLE001 — AuthRequiredError 等：没有可用 cookie
+        return {
+            "unb": "", "tracknick": "", "valid": False, "state": "never",
+            "reason": str(e)[:200],
+        }
+
+    unb = str(getattr(session, "unb", "") or "")
+    tracknick = str(getattr(session, "tracknick", "") or "")
+    probe = _probe_login(session)
+    if probe["ok"]:
+        state = "ok"
+    elif probe["expired"]:
+        state = "expired"
+    else:
+        state = "unknown"
+    return {
+        "unb": unb,
+        "tracknick": tracknick,
+        "valid": state == "ok",
+        "state": state,
+        "token_expired": bool(probe.get("token")),
+        "reason": probe["reason"],
+    }
 
 
 def items(limit: int = 50) -> dict[str, Any]:
@@ -254,67 +529,10 @@ async def _list_conversations(limit: int = 200) -> list[dict[str, Any]]:
             items = body.get("userConvs") or []
             for raw in items:
                 conv = raw.get("singleChatUserConversation") or raw
-                single = conv.get("singleChatConversation") or {}
-                cid = str(single.get("cid") or "").split("@")[0]
-                if not cid:
+                row = _conversation_row(conv, myid)
+                if row is None:
                     continue
-                first = str(single.get("pairFirst") or "").split("@")[0]
-                second = str(single.get("pairSecond") or "").split("@")[0]
-                peer = second if first == myid else first
-                # 对方 ID 为空或 "0" 的是系统/通知会话，网页版也不把它们当聊天。
-                if not peer or peer == "0":
-                    continue
-
-                ext_raw = single.get("extension") or {}
-                if isinstance(ext_raw, str):
-                    try:
-                        ext_raw = json.loads(ext_raw)
-                    except (ValueError, TypeError):
-                        ext_raw = {}
-                item_title = str((ext_raw or {}).get("itemTitle") or "") if isinstance(ext_raw, dict) else ""
-                # 会话本身就绑着商品：买家从聊天列表进来也能定位商品。
-                item_id = str((ext_raw or {}).get("itemId") or "") if isinstance(ext_raw, dict) else ""
-
-                last = (conv.get("lastMessage") or {}).get("message") or {}
-                last_ext = last.get("extension") or {}
-                if isinstance(last_ext, str):
-                    try:
-                        last_ext = json.loads(last_ext)
-                    except (ValueError, TypeError):
-                        last_ext = {}
-                sender = str((last_ext or {}).get("senderUserId") or "").split("@")[0]
-                nick = str((last_ext or {}).get("reminderTitle") or "")
-                # 最后一条是对方发的，reminderTitle 才是对方昵称；
-                # 否则用会话扩展里的 squadName_<对方id>（就是对方在这个会话下的显示名）。
-                squad_name = ""
-                if isinstance(ext_raw, dict):
-                    squad_name = str(ext_raw.get(f"squadName_{peer}") or "")
-                peer_nick = (nick if sender == peer and nick else "") or squad_name
-
-                content = last.get("content") or {}
-                custom = content.get("custom") or {}
-                text = str(custom.get("summary") or "")
-                if not text and custom.get("data"):
-                    try:
-                        payload = json.loads(base64.b64decode(custom["data"]))
-                        text_obj = payload.get("text") or {}
-                        text = text_obj.get("text", "") if isinstance(text_obj, dict) else str(text_obj)
-                    except (ValueError, TypeError, UnicodeDecodeError):
-                        text = ""
-
-                out.append(
-                    {
-                        "session_id": cid,
-                        "peer_user_id": peer,
-                        "peer_nick": peer_nick,
-                        "last_msg": text[:60],
-                        "ts": int(conv.get("modifyTime") or 0) or None,
-                        "unread": int(conv.get("redPoint") or 0),
-                        "item_id": item_id,
-                        "item_title": item_title,
-                        "source": "im",
-                    }
-                )
+                out.append(row)
                 if body.get("hasMore") not in (1, "1", True) or not items:
                     break
                 nxt = body.get("nextCursor")
@@ -325,26 +543,45 @@ async def _list_conversations(limit: int = 200) -> list[dict[str, Any]]:
 
 
 def chats(fetch_num: int = 200) -> dict[str, Any]:
-    """全量会话列表：先走 IM 分页接口，失败回退到 goofish-cli 的 HTTP 版本。"""
+    """全量会话列表：先走 IM 分页接口，失败回退到 HTTP + WS 补帧。
+
+    回退**必须带 watch_secs > 0**：watch_secs=0 时 list_chats 只回 HTTP baseline
+    的几条系统会话（闲鱼精选/卖家小助手/通知/交易消息），真实买家会话一条都没有。
+    现场症状就是「手机发了消息，插件里连会话都看不到」。
+    """
+    fallback_reason = ""
     try:
         rows = asyncio.run(_list_conversations(int(fetch_num)))
         if rows:
-            return {"sessions": rows, "total": len(rows)}
-    except Exception:  # noqa: BLE001 — 回退到有界版本
-        pass
+            return {"sessions": rows, "total": len(rows), "degraded": False}
+        fallback_reason = "IM 分页接口返回空列表"
+    except Exception as e:  # noqa: BLE001 — 回退到有界版本，但要把原因带上去
+        fallback_reason = f"{type(e).__name__}: {str(e)[:200]}"
+        # 走 stderr：stdout 是 JSON 契约，不能混日志。
+        print(f"[chats] IM 分页接口失败，回退到 HTTP+WS 补帧：{fallback_reason}", file=sys.stderr)
+
     from goofish_cli.commands.message.list_chats import list_chats
 
-    return list_chats(fetch_num=int(fetch_num), watch_secs=0)
+    result = list_chats(fetch_num=int(fetch_num), watch_secs=8)
+    if isinstance(result, dict):
+        result["degraded"] = True
+        result["fallback_reason"] = fallback_reason
+    return result
 
 
 async def _refresh_session_once(headless: bool) -> dict[str, Any]:
     from playwright.async_api import async_playwright
 
     from goofish_cli.core.refresh import AUTH_PROBE_URL, _try_quick_enter
-    from goofish_cli.core.session import Session, resolve_cookie_path, write_cookies_json
+    from goofish_cli.core.session import Session, resolve_cookie_path, save_cookies_if_unchanged
 
     session = Session.load()
     path = resolve_cookie_path()
+    # 刷新是「用旧 cookie 让服务端续期」。记录此刻盘上的指纹：写回时如果盘上
+    # 已经不是这一份（用户扫码换了新登录），就必须放弃，否则又把新登录覆盖回旧态。
+    _, startup_digest = _read_cookie_state(path)
+    if not startup_digest:
+        raise RuntimeError("没有可刷新的登录态")
 
     async with async_playwright() as pw:
         browser = await _launch_browser(pw, headless=headless)
@@ -384,23 +621,35 @@ async def _refresh_session_once(headless: bool) -> dict[str, Any]:
             await page.goto(AUTH_PROBE_URL, wait_until="domcontentloaded")
             await page.wait_for_timeout(2500)
 
-            fresh = await context.cookies()
-            names = {c["name"] for c in fresh if c.get("value")}
-            missing = [k for k in ("_m_h5_tk", "unb", "cookie2") if k not in names]
-            if missing:
-                raise RuntimeError(f"刷新后仍缺少关键 cookie：{', '.join(missing)}")
-
-            write_cookies_json(
-                path,
+            fresh = _prefer_goofish(
                 [
                     {"name": c["name"], "value": c["value"], "domain": c.get("domain", ""), "path": c.get("path", "/")}
-                    for c in fresh
+                    for c in await context.cookies()
                     if c.get("name") and c.get("value")
-                ],
+                ]
             )
+            flat = {r["name"]: r["value"] for r in fresh}
+            missing = [k for k in ("_m_h5_tk", "unb", "cookie2") if not flat.get(k)]
+            if missing:
+                raise RuntimeError(f"刷新后仍缺少关键 cookie：{', '.join(missing)}")
+            # 换账号了不能静默写回：那会把 A 的号切成 B。
+            if flat.get("unb") and flat.get("unb") != session.unb:
+                raise RuntimeError(f"刷新后账号变了（{session.unb} → {flat.get('unb')}），放弃写回")
+
+            # 只有真的能用才算刷新成功——否则就是把一份同样失效的 cookie 写回去，
+            # 面板照样「登录已过期」，用户还得多扫一次码。
+            probe_session = _session_from_records(fresh, session.unb, session.tracknick, session.device_id)
+            probe = _probe_login(probe_session, timeout=10.0)
+            if not probe["ok"]:
+                raise RuntimeError(f"刷新后登录态仍无效：{probe['reason'][:160]}")
+
+            # CAS 写回：浏览器启动期间若用户扫码登录过，这里绝不能覆盖新登录。
+            if not save_cookies_if_unchanged(path, fresh, startup_digest):
+                raise RuntimeError("刷新期间登录态已被新的扫码替换，已放弃覆盖")
+            _clear_refresh_failure()
             return {
                 "ok": True,
-                "unb": next((c["value"] for c in fresh if c["name"] == "unb"), ""),
+                "unb": flat.get("unb", ""),
                 "headless": headless,
             }
         finally:
@@ -484,7 +733,10 @@ def refresh_session(headful: bool = False) -> dict[str, Any]:
     try:
         result = asyncio.run(_refresh_session(headful))
     except Exception as e:
-        _mark_refresh_failure(str(e))
+        # 「期间有人扫码登录了」不是刷新失败：盘上已经是更新的登录态，
+        # 不该因此进冷却（否则刚登录完的 15 分钟内一次续期都做不了）。
+        if "已被新的扫码替换" not in str(e):
+            _mark_refresh_failure(str(e))
         raise
     _clear_refresh_failure()
     return result
@@ -812,6 +1064,72 @@ def _is_flow_control(exc: Any) -> bool:
     )
 
 
+def _conversation_row(conv: dict[str, Any], self_unb: str) -> dict[str, Any] | None:
+    """把一条 userConvs 条目解析成插件内部统一的会话结构。
+
+    CLI 的 chats() 与 serve 的 _chats() 共用这一份：以前各写一份，
+    修一处另一处照旧出问题（2026-12-01 只修了 CLI，插件实际走的 serve 没受益）。
+    解析不出有效 peer 时返回 None。
+    """
+    single = conv.get("singleChatConversation") or {}
+    cid = str(single.get("cid") or "").split("@")[0]
+    if not cid:
+        return None
+    first = str(single.get("pairFirst") or "").split("@")[0]
+    second = str(single.get("pairSecond") or "").split("@")[0]
+    peer = second if first == self_unb else first
+    if not peer or peer == "0":
+        return None
+
+    ext = single.get("extension") or {}
+    if isinstance(ext, str):
+        try:
+            ext = json.loads(ext)
+        except (ValueError, TypeError):
+            ext = {}
+    last = (conv.get("lastMessage") or {}).get("message") or {}
+    last_ext = last.get("extension") or {}
+    if isinstance(last_ext, str):
+        try:
+            last_ext = json.loads(last_ext)
+        except (ValueError, TypeError):
+            last_ext = {}
+    sender = str((last_ext or {}).get("senderUserId") or "").split("@")[0]
+    nick = str((last_ext or {}).get("reminderTitle") or "")
+    # 昵称只认「最后一条确实是这个人发的」的 reminderTitle。
+    # squadName_<peer> 不能当昵称：闲鱼往里塞的是**商品类目**（实测同一个买家
+    # 会话里出现「软件/网站开发」「其他闲置」），面板就会把不同买家显示成同一个名字。
+    # 拿不到时留空，交给 chat-sync 从消息里反查 / user.query 补真实昵称。
+    peer_nick = nick if sender == peer and nick else ""
+    item_title = str((ext or {}).get("itemTitle") or "") if isinstance(ext, dict) else ""
+    # 平台偶尔把商品标题塞进 reminderTitle（买家从商品页发起会话时），当昵称会误导。
+    if peer_nick and item_title and peer_nick.strip() == item_title.strip():
+        peer_nick = ""
+
+    content = last.get("content") or {}
+    custom = content.get("custom") or {}
+    text = str(custom.get("summary") or "")
+    if not text and custom.get("data"):
+        try:
+            payload = json.loads(base64.b64decode(custom["data"]))
+            text_obj = payload.get("text") or {}
+            text = text_obj.get("text", "") if isinstance(text_obj, dict) else str(text_obj)
+        except (ValueError, TypeError, UnicodeDecodeError):
+            text = ""
+
+    return {
+        "session_id": cid,
+        "peer_user_id": peer,
+        "peer_nick": peer_nick,
+        "last_msg": text[:60],
+        "ts": int(conv.get("modifyTime") or 0) or None,
+        "unread": int(conv.get("redPoint") or 0),
+        "item_id": str((ext or {}).get("itemId") or "") if isinstance(ext, dict) else "",
+        "item_title": str((ext or {}).get("itemTitle") or "") if isinstance(ext, dict) else "",
+        "source": "im",
+    }
+
+
 async def _serve() -> None:
     from goofish_cli.core import Session
     from goofish_cli.core.errors import GoofishError
@@ -901,53 +1219,9 @@ async def _serve() -> None:
                 items = body.get("userConvs") or []
                 for raw in items:
                     conv = raw.get("singleChatUserConversation") or raw
-                    single = conv.get("singleChatConversation") or {}
-                    cid = str(single.get("cid") or "").split("@")[0]
-                    if not cid:
-                        continue
-                    first = str(single.get("pairFirst") or "").split("@")[0]
-                    second = str(single.get("pairSecond") or "").split("@")[0]
-                    peer = second if first == session.unb else first
-                    if not peer or peer == "0":
-                        continue
-                    ext = single.get("extension") or {}
-                    if isinstance(ext, str):
-                        try:
-                            ext = json.loads(ext)
-                        except (ValueError, TypeError):
-                            ext = {}
-                    last = (conv.get("lastMessage") or {}).get("message") or {}
-                    last_ext = last.get("extension") or {}
-                    if isinstance(last_ext, str):
-                        try:
-                            last_ext = json.loads(last_ext)
-                        except (ValueError, TypeError):
-                            last_ext = {}
-                    sender = str((last_ext or {}).get("senderUserId") or "").split("@")[0]
-                    nick = str((last_ext or {}).get("reminderTitle") or "")
-                    squad = str((ext or {}).get(f"squadName_{peer}") or "") if isinstance(ext, dict) else ""
-                    peer_nick = (nick if sender == peer and nick else "") or squad
-                    content = last.get("content") or {}
-                    custom = content.get("custom") or {}
-                    text = str(custom.get("summary") or "")
-                    if not text and custom.get("data"):
-                        try:
-                            payload = json.loads(base64.b64decode(custom["data"]))
-                            text_obj = payload.get("text") or {}
-                            text = text_obj.get("text", "") if isinstance(text_obj, dict) else str(text_obj)
-                        except (ValueError, TypeError, UnicodeDecodeError):
-                            text = ""
-                    out.append({
-                        "session_id": cid,
-                        "peer_user_id": peer,
-                        "peer_nick": peer_nick,
-                        "last_msg": text[:60],
-                        "ts": int(conv.get("modifyTime") or 0) or None,
-                        "unread": int(conv.get("redPoint") or 0),
-                        "item_id": str((ext or {}).get("itemId") or "") if isinstance(ext, dict) else "",
-                        "item_title": str((ext or {}).get("itemTitle") or "") if isinstance(ext, dict) else "",
-                        "source": "im",
-                    })
+                    row = _conversation_row(conv, session.unb)
+                    if row is not None:
+                        out.append(row)
                 if body.get("hasMore") not in (1, "1", True) or not items:
                     break
                 nxt = body.get("nextCursor")
@@ -1001,7 +1275,12 @@ async def _serve() -> None:
         height = int(args.get("height") or 0)
         if not toid:
             raise GoofishError("缺少 toid")
-        if item_id:
+        # 已有会话就按 cid 直接发。
+        # 以前只要 item_id 非空就无条件 create_chat，等于每一轮回复都重新建立会话：
+        # 平台若按 (买家, 商品) 命中了别的会话，消息就落到了不相干的地方；
+        # 而且回包里拿不到 cid 时会直接失败（"创建会话失败：回包里没有 cid"）。
+        has_cid = cid not in ("", "0")
+        if item_id and not has_cid:
             create_mid = await create_chat(ws, myid=session.unb, toid=toid, item_id=item_id)
             fut: asyncio.Future[dict[str, Any]] = loop.create_future()
             pending[create_mid] = fut
@@ -1013,7 +1292,7 @@ async def _serve() -> None:
             if not created:
                 raise GoofishError("创建会话失败：回包里没有 cid，未发送")
             cid = created
-        elif cid in ("", "0"):
+        elif not has_cid:
             raise GoofishError("未知会话 cid；新会话请传 itemId 先创建单聊")
         if kind == "image":
             if not url:
@@ -1135,17 +1414,106 @@ async def _launch_browser(pw: Any, headless: bool = False) -> Any:
     raise RuntimeError("没有可用的浏览器：请安装 Edge，或运行 playwright install chromium")
 
 
+def _cookie_value_map(cookies: list[dict[str, Any]]) -> dict[str, str]:
+    """cookie 列表 → {name: value}，只保留有值的。"""
+    return {c["name"]: c["value"] for c in cookies if c.get("name") and c.get("value")}
+
+
+def _login_cookies_ready(
+    cookies: list[dict[str, Any]],
+    baseline: dict[str, str] | None = None,
+) -> tuple[bool, str]:
+    """判断这批 cookie 是否已构成有效登录态。
+
+    实测游客访问登录页时：cookie2 ✔、_m_h5_tk ✔、unb ✘、lgc ✘。
+    所以 cookie2/_m_h5_tk 游客也有，**只有 unb 是登录后才出现的**，主判据用 unb。
+    不能把 lgc 当必需：闲鱼不保证下发它，加了会导致「扫了码窗口也不关」。
+    """
+    now = _cookie_value_map(cookies)
+    unb = now.get("unb", "")
+    if not unb:
+        return False, "尚未登录（没有 unb）"
+    if baseline:
+        old_unb = baseline.get("unb", "")
+        if old_unb and unb == old_unb:
+            return False, "unb 未变化（扫码尚未在手机上确认）"
+    missing = [k for k in ("_m_h5_tk", "cookie2") if not now.get(k)]
+    if missing:
+        return False, f"缺少登录 cookie {','.join(missing)}"
+    return True, ""
+
+
+async def _wait_login_effective(
+    page: Any,
+    context: Any,
+    unb: str,
+    timeout: float = 45.0,
+) -> tuple[list[dict[str, Any]], bool, str]:
+    """扫码确认后，等闲鱼站点自己把登录态落定，并用接口验证一次。
+
+    为什么不能「看到 unb 就写盘」：游客态本来就有 cookie2 / _m_h5_tk，
+    unb 一冒出来就截图存盘时，cookie2 很可能还是游客那份 session。
+    于是 cookies.json 里 unb 有了、session 没换，probe 回 FAIL_SYS_SESSION_EXPIRED，
+    面板就成了「扫码完成后仍然显示登录已过期」（2026-12-03 现场）。
+
+    做法：重新访问首页让 passport 完成跳转 → 每轮收集 cookie 并**在内存里**
+    验证（不写盘）→ 验证通过才算成功。超时则把最后一轮 cookie 交回去，
+    由调用方带 verified=False 汇报。
+    """
+    from goofish_cli.core.qr_login import HOME_URL
+
+    deadline = time.monotonic() + timeout
+    last_reason = "等待站点刷新登录态"
+    last_records: list[dict[str, Any]] = []
+    attempt = 0
+    while time.monotonic() < deadline:
+        attempt += 1
+        try:
+            await page.goto(HOME_URL, wait_until="domcontentloaded", timeout=20000)
+            await page.wait_for_timeout(1500)
+        except Exception as e:  # noqa: BLE001 — 跳转失败不算致命，继续验证
+            last_reason = f"首页跳转失败：{e}"
+        records = _prefer_goofish([
+            {
+                "name": c["name"],
+                "value": c["value"],
+                "domain": c.get("domain", ""),
+                "path": c.get("path", "/"),
+            }
+            for c in await context.cookies()
+            if c.get("name") and c.get("value")
+        ])
+        flat = {r["name"]: r["value"] for r in records}
+        last_records = records
+        if flat.get("unb") and unb and flat["unb"] != unb:
+            last_reason = f"登录账号不一致（{flat['unb']} ≠ {unb}）"
+        else:
+            try:
+                probe = _probe_login(
+                    _session_from_records(records, unb, flat.get("tracknick", ""), ""),
+                    timeout=10.0,
+                )
+            except Exception as e:  # noqa: BLE001 — 验证本身出错不能中断扫码流程
+                probe = {"ok": False, "reason": f"验证出错：{e}"}
+            if probe.get("ok"):
+                return records, True, ""
+            last_reason = probe.get("reason") or last_reason
+        await asyncio.sleep(2)
+    print(f"[login] 登录态未在 {int(timeout)}s 内生效（尝试 {attempt} 次）：{last_reason}", file=sys.stderr)
+    return last_records, False, last_reason
+
+
 async def _login_qr(timeout: int = 180) -> None:
     """扫码登录：把二维码以 PNG base64 打到 stdout，成功后写回 cookies.json。
 
     事件行（每行一个 JSON）：
       {"event":"qr","image":"data:image/png;base64,..."}
-      {"event":"done","unb":"..."}
+      {"event":"done","unb":"...","tracknick":"...","verified":true}
       {"event":"error","message":"..."}
     """
     from playwright.async_api import async_playwright
 
-    from goofish_cli.core.qr_login import HOME_URL, _find_passport_frame, _has_all_login_cookies
+    from goofish_cli.core.qr_login import HOME_URL, _find_passport_frame
     from goofish_cli.core.session import resolve_cookie_path, write_cookies_json
 
     async with async_playwright() as pw:
@@ -1173,26 +1541,59 @@ async def _login_qr(timeout: int = 180) -> None:
                 "image": "data:image/png;base64," + base64.b64encode(png).decode("ascii"),
             })
 
+            # 进登录页那一刻就存在的 cookie 是游客态，之后才下发的是登录态。
+            # 实测游客也有 cookie2 / _m_h5_tk，只有 unb 是登录后才出现的，
+            # 所以判定要落到 unb 上；不能用 lgc（闲鱼不保证下发，会导致窗口永不关闭）。
+            baseline = _cookie_value_map(await context.cookies())
+
             deadline = time.monotonic() + timeout
+            last_reason = "等待扫码"
             while time.monotonic() < deadline:
                 cookies = await context.cookies()
-                if _has_all_login_cookies(cookies):
-                    records = [
-                        {
-                            "name": c["name"],
-                            "value": c["value"],
-                            "domain": c.get("domain", ""),
-                            "path": c.get("path", "/"),
-                        }
-                        for c in cookies
-                        if c.get("name") and c.get("value")
-                    ]
-                    write_cookies_json(resolve_cookie_path(), records)
+                ok, reason = _login_cookies_ready(cookies, baseline)
+                if not ok:
+                    last_reason = reason
+                if ok:
                     unb = next((c["value"] for c in cookies if c["name"] == "unb"), "")
-                    _emit({"event": "done", "unb": unb})
+                    # 先让站点把 session 落定并验证，再把 cookie 交给上层；
+                    # 否则面板会拿到一份「有 unb、session 却还是游客」的登录态。
+                    try:
+                        records, verified, why = await _wait_login_effective(page, context, unb)
+                    except Exception as e:  # noqa: BLE001 — 验证环节炸了也不能让这次扫码白扫
+                        records = _prefer_goofish([
+                            {
+                                "name": c["name"],
+                                "value": c["value"],
+                                "domain": c.get("domain", ""),
+                                "path": c.get("path", "/"),
+                            }
+                            for c in await context.cookies()
+                            if c.get("name") and c.get("value")
+                        ])
+                        verified, why = False, f"验证出错：{e}"
+                    if not records:
+                        _emit({"event": "error", "message": f"扫码成功但拿不到登录 cookie：{why}"})
+                        return
+                    flat = {r["name"]: r["value"] for r in records}
+                    write_cookies_json(resolve_cookie_path(), records)
+                    # 扫码换了登录，旧的 IM accessToken 对不上，必须丢掉重签。
+                    try:
+                        (Path.home() / ".goofish-cli" / "im_token.json").unlink()
+                    except OSError:
+                        pass
+                    _emit({
+                        "event": "done",
+                        "unb": unb,
+                        "tracknick": flat.get("tracknick", ""),
+                        "verified": bool(verified),
+                        "reason": "" if verified else why,
+                    })
                     return
                 await asyncio.sleep(1)
-            _emit({"event": "error", "message": f"{timeout}s 内未完成扫码"})
+            _emit({
+                "event": "error",
+                "message": f"{timeout}s 内未完成扫码（最后状态：{last_reason}）",
+            })
         finally:
             # 扫码完成后一定要把浏览器窗口关掉：先 context 再 browser，
             # 各限时 8 秒，避免 Playwright 在 Windows 上卡住留下窗口。
@@ -1217,8 +1618,155 @@ COMMANDS = {
     "user-info": lambda a: user_info(a["cid"], bool(a.get("owner"))),
     "item-detail": lambda a: item_detail(a["itemId"]),
     "order-detail": lambda a: order_detail(a["orderId"]),
+    "publish": lambda a: publish(
+        a["title"], a["desc"], a.get("images", []),
+        float(a.get("price", 0)),
+        a.get("originalPrice"), a.get("delivery", "无需邮寄"),
+        float(a.get("postPrice", 0)), a.get("locationJson", ""),
+    ),
     "refresh": lambda a: refresh_session(bool(a.get("headful"))),
 }
+
+
+def publish(
+    title: str,
+    desc: str,
+    images: list[str],
+    price: float,
+    original_price: float | None = None,
+    delivery: str = "无需邮寄",
+    post_price: float = 0,
+    location_json: str = "",
+) -> dict[str, Any]:
+    """发布闲鱼商品（网页端 mtop.idle.pc.idleitem.publish）。"""
+    from goofish_cli.commands.category.recommend import recommend
+    from goofish_cli.commands.location.default import default as get_default_location
+    from goofish_cli.commands.media.upload import upload, validate_image_receipt
+    from goofish_cli.core import Session, write_operation
+    from goofish_cli.core.mtop import call
+
+    if not title.strip() or not desc.strip():
+        raise ValueError("标题和描述不能为空")
+    if not images:
+        raise ValueError("至少需要一张图片")
+
+    session = Session.load()
+
+    # 1. 上传图片
+    infos = []
+    for path in images:
+        receipt = upload(path)
+        infos.append(validate_image_receipt(receipt) if validate_image_receipt else receipt)
+
+    # 2. 推荐分类
+    cat = recommend(title, json.dumps(infos))
+
+    # 3. 默认地址
+    loc = None
+    if location_json:
+        try:
+            loc = json.loads(location_json)
+        except (ValueError, TypeError):
+            loc = None
+    if loc is None:
+        loc = get_default_location()
+
+    # 4. 构建发布数据
+    image_do_list = []
+    for idx, img in enumerate(infos):
+        image_do_list.append({
+            "extraInfo": {"isH": "false", "isT": "false", "raw": "false"},
+            "isQrCode": False,
+            "url": img["url"],
+            "heightSize": img["height"],
+            "widthSize": img["width"],
+            "major": idx == 0,
+            "type": 0,
+            "status": "done",
+        })
+
+    post_fee = {
+        "canFreeShipping": False,
+        "supportFreight": False,
+        "onlyTakeSelf": False,
+    }
+    if delivery == "包邮":
+        post_fee["canFreeShipping"] = True
+        post_fee["supportFreight"] = True
+    elif delivery == "按距离计费":
+        post_fee["supportFreight"] = True
+        post_fee["templateId"] = "-100"
+    elif delivery == "一口价":
+        post_fee["supportFreight"] = True
+        post_fee["postPriceInCent"] = int(post_price * 100)
+        post_fee["templateId"] = "0"
+    elif delivery == "无需邮寄":
+        post_fee["supportFreight"] = True
+        post_fee["templateId"] = "0"
+
+    price_dto = {}
+    if price > 0:
+        price_dto["priceInCent"] = str(int(price * 100))
+    if original_price and original_price > 0:
+        price_dto["origPriceInCent"] = str(int(original_price * 100))
+
+    first = loc.get("selected") or (loc.get("all") or [{}])[0] if isinstance(loc, dict) else {}
+    item_addr = {
+        "area": first.get("area", ""),
+        "city": first.get("city", ""),
+        "divisionId": first.get("divisionId", ""),
+        "gps": f"{first.get('longitude', '')},{first.get('latitude', '')}",
+        "poiId": first.get("poiId", ""),
+        "poiName": first.get("poi", ""),
+        "prov": first.get("prov", ""),
+    }
+
+    data = {
+        "freebies": False,
+        "itemTypeStr": "b",
+        "quantity": "1",
+        "simpleItem": "true",
+        "imageInfoDOList": image_do_list,
+        "itemTextDTO": {"desc": desc, "title": title, "titleDescSeparate": True},
+        "itemLabelExtList": [],
+        "itemPriceDTO": price_dto,
+        "userRightsProtocols": [],
+        "itemPostFeeDTO": post_fee,
+        "itemAddrDTO": item_addr,
+        "defaultPrice": price <= 0,
+        "itemCatDTO": {
+            "catId": cat["cat_id"],
+            "catName": cat["cat_name"],
+            "channelCatId": cat["channel_cat_id"],
+            "tbCatId": cat.get("tb_cat_id", ""),
+        },
+        "uniqueCode": cat.get("unique_code", str(int(time.time() * 1000))),
+        "sourceId": "pcMainPublish",
+        "bizcode": "pcMainPublish",
+        "publishScene": "pcMainPublish",
+    }
+
+    with write_operation(session, "item.write"):
+        raw = call(
+            session,
+            api="mtop.idle.pc.idleitem.publish",
+            data=data,
+            version="1.0",
+            spm_cnt="a21ybx.publish.0.0",
+        )
+
+    result = raw.get("data", {}) if isinstance(raw, dict) else {}
+    item_id = result.get("itemId")
+    if not item_id:
+        raise ValueError(f"发布失败：未返回 itemId，响应={raw}")
+
+    return {
+        "item_id": str(item_id),
+        "title": title,
+        "price": price,
+        "cat_name": cat["cat_name"],
+        "redirect_url": result.get("redirectUrl", ""),
+    }
 
 
 def main() -> None:

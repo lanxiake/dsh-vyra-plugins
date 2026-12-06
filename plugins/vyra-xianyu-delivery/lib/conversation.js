@@ -45,7 +45,9 @@ export function latestBuyerText(history, { self = '', notBefore = 0 } = {}) {
     if (!text) continue // 卡片 / 提示 / 图片
     if (digits(self) && digits(self) === digits(m.send_user_id)) return null
     const createdAt = Number(m.created_at)
-    if (notBefore && createdAt && createdAt < notBefore) return null
+    // 只有显式传了 notBefore 才按时间截断；且这里应当跳过这条而不是整轮放弃，
+    // 否则「最新一条稍旧」会让整段历史都取不到买家提问。
+    if (notBefore && createdAt && createdAt < notBefore) continue
     return {
       id: String(m.message_id || ''),
       text,

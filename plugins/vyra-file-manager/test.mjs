@@ -10,7 +10,7 @@ import { extractAssetRefs, inlineAssets } from './lib/html-inline.js'
 import { entityTagOf, parseRange } from './lib/range.js'
 import { scanMedia } from './lib/scan.js'
 import { serveMediaFile } from './lib/serve.js'
-import { batchFiles, copyFileInto, deleteFile, moveFile, readTextFile, renameFile, revealFile, statFiles } from './lib/file-ops.js'
+import { batchFiles, copyFileInto, deleteFile, explorerTarget, moveFile, openFileWithSystem, readTextFile, renameFile, revealFile, statFiles } from './lib/file-ops.js'
 import { copyPathsToClipboard, resolveClipboardPaths } from './lib/clipboard.js'
 import { handleList, handleSessionChanges, registerMediaRoutes } from './lib/routes.js'
 
@@ -62,9 +62,13 @@ test('revealFile opens the folder for a directory and selects a file', async () 
     await revealFile({ path: 'sub/a.txt', fs, workspaceRoot: root, launch })
     assert.equal(calls.length, 2)
     if (process.platform === 'win32') {
+      // Explorer receives the encoded file URL, the one spelling its own
+      // command-line parser reads back intact; a raw path loses `,`/`=` and
+      // quoting it whole made Explorer fall back to Documents.
+      const folder = `file:///${join(root, 'sub').replaceAll('\\', '/')}`
       assert.equal(calls[0].command, 'explorer.exe')
-      assert.deepEqual(calls[0].args, [join(root, 'sub')])
-      assert.deepEqual(calls[1].args, [`/select,${join(root, 'sub', 'a.txt')}`])
+      assert.deepEqual(calls[0].args, [folder])
+      assert.deepEqual(calls[1].args, [`/select,${folder}/a.txt`])
     } else {
       assert.deepEqual(calls[0].args, [join(root, 'sub')])
       assert.deepEqual(calls[1].args, [join(root, 'sub')])
@@ -74,6 +78,67 @@ test('revealFile opens the folder for a directory and selects a file', async () 
   }
 })
 
+test('absolute paths inside the workspace are accepted, outside are refused', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'vms-abs-'))
+  try {
+    await writeFile(join(root, 'a b,ß=c.txt'), 'x')
+    const fs = makeTestFs(root)
+    // The chat cards hand over absolute Host paths; the same containment proof
+    // applies, so widening the spelling must not widen the workspace.
+    const info = await statFiles({ paths: [join(root, 'a b,ß=c.txt')], fs, workspaceRoot: root })
+    assert.equal(info.length, 1)
+    assert.equal(info[0].path.replaceAll('\\', '/'), join(root, 'a b,ß=c.txt').replaceAll('\\', '/'))
+    const outside = await statFiles({ paths: [join(root, '..', 'elsewhere.txt')], fs, workspaceRoot: root })
+    assert.equal(outside[0].error, 'outside-workspace')
+    await assert.rejects(
+      revealFile({ path: join(root, '..'), fs, workspaceRoot: root, launch: () => {} }),
+      error => error.code === 'outside-workspace',
+    )
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('explorerTarget keeps the separators Explorer splits on and literal unicode', () => {
+  if (process.platform !== 'win32') return
+  // A comma or equals sign inside the path would end Explorer's argument and
+  // send it to Documents; a percent-encoded non-ASCII name does the same.
+  assert.equal(explorerTarget('C:\\a b\\c,d=e.txt'), 'file:///C:/a%20b/c%2Cd%3De.txt')
+  assert.equal(explorerTarget('C:\\作品\\封面.png'), 'file:///C:/作品/封面.png')
+  assert.equal(explorerTarget('C:\\plain.txt'), 'file:///C:/plain.txt')
+})
+
+test('revealFile of a file whose name carries separators still targets the file', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'vms-reveal2-'))
+  try {
+    await writeFile(join(root, 'a,b=c.txt'), 'x')
+    const calls = []
+    const launch = (command, args) => { calls.push({ command, args }) }
+    await revealFile({ path: 'a,b=c.txt', fs: makeTestFs(root), workspaceRoot: root, launch })
+    if (process.platform === 'win32') {
+      assert.deepEqual(calls[0].args, [`/select,file:///${join(root, 'a%2Cb%3Dc.txt').replaceAll('\\', '/')}`])
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('openFileWithSystem hands the encoded URL to Explorer', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'vms-open-'))
+  try {
+    await writeFile(join(root, 'clip.mp4'), 'x')
+    const calls = []
+    await openFileWithSystem({
+      path: 'clip.mp4', fs: makeTestFs(root), workspaceRoot: root,
+      launch: (command, args) => { calls.push({ command, args }) },
+    })
+    if (process.platform === 'win32') {
+      assert.deepEqual(calls[0], { command: 'explorer.exe', args: [`file:///${join(root, 'clip.mp4').replaceAll('\\', '/')}`] })
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
 
 test('file vocabulary', () => {
   assert.equal(extensionOf('a/b/c.MP4?x=1'), 'mp4')

@@ -1,14 +1,19 @@
-# Two rows: one per half.
+# One row. The host half and the browser half share it.
 #
-# 1. host half — the entry assembles every module under `index.js` (it needs
-#    `tools` / `systemPrompt` / `sessions` / `sessionController` / `workspaceRegistry`;
-#    `agents`, `connection` and `webServer` are taken lazily).
-# 2. browser half — the row the client loader matches by package name. A package that
-#    declares `dsh.client` (this one does, and ships `client.js`) **must** carry this row,
-#    or the host half loads and the sidebar panel is silently skipped. Every plugin in this
-#    repository with a client half (`vyra-free-theme`, `vyra-xianyu-delivery`,
-#    `vyra-wechat-local`, …) has both rows; `scripts/check-installable.mjs` only checks that
-#    a row names the package, so it cannot catch a missing second row. Task 26 B-0.
+# The entry assembles every module under `index.js` (it needs `tools` / `systemPrompt` /
+# `sessions` / `sessionController` / `workspaceRegistry`; `agents`, `connection` and
+# `webServer` are taken lazily). The client loader finds the browser half (`client.js`)
+# by **package name** from `dsh.client` in `package.json` — it does not need an entry
+# of its own.
+#
+# ⚠️ **不要为浏览器半边再加一条 `- insert:`**。这个文件曾经有两条行、都叫
+# `id: agent-team`（注释当时说"两条行：一面一条"）。那会让宿主把**同一个 entry 注册
+# 两次**（`plugin_manager` 的 rows 里因此出现两条同名 row），两条 entry 抢同一个 slot
+# 的 `id` / `key`，第二次注册在宿主里抛错 —— 真机现象是**左侧菜单里整行都不见了**
+# （不是面板空白，是入口本身消失）。
+#
+# 本仓库里同样带客户端半边的插件都只有一条行，可以对照：
+# `vyra-free-theme` / `vyra-xianyu-delivery` / `vyra-wechat-local`。
 #
 # Team data lives in `$DSH_HOME/agent-team/` unless `config.dataRoot` names another
 # directory, and the window that holds `state.lock` is the only writer:
@@ -21,6 +26,3 @@
     - id: agent-team
       name: 'dsh-vyra-agent-team'
       config: {}
-- insert:
-    - id: agent-team
-      name: 'dsh-vyra-agent-team'

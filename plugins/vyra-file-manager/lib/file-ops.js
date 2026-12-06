@@ -3,17 +3,20 @@
  * batched metadata, text snippets, rename, copy, delete-to-recycle-bin,
  * reveal-in-file-manager, open-with-system-app and small batch actions.
  *
- * Paths arrive as workspace-relative names. Every operation resolves through
+ * Paths arrive as workspace-relative names, and an absolute path is accepted
+ * when it resolves inside the workspace (a chat file address or card hands one
+ * over). Every operation resolves through
  * `ctx.fs` and proves containment first; mutations then use the Host process
  * filesystem so binary files and whole folders can be renamed, copied and
  * deleted — the `ctx.fs` move API only handles UTF-8 text. Consequently
  * mutations are local-backend only, the same limitation the scan already has.
  */
-import { spawn } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { constants } from 'node:fs'
 import { copyFile, cp, mkdir, rename, rm, stat } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path'
 import { homedir } from 'node:os'
+import { pathToFileURL } from 'node:url'
 import { containsTarget, dirnameOf, joinWorkspacePath, pathContains, targetPathOf } from './paths.js'
 import { extensionOf, isTextExtension, kindOf } from './media-types.js'
 import { invalidateScanCache } from './scan.js'
@@ -42,25 +45,27 @@ function samePath(left, right) {
 }
 
 /**
- * Resolve a workspace-relative entry and prove it stays inside the root.
+ * Resolve one entry and prove it stays inside the workspace root.
  * @param {object} fs - `ctx.fs`.
  * @param {string} workspaceRoot - Session workspace root.
- * @param {string} path - workspace-relative path.
+ * @param {string} path - workspace-relative path, or an absolute path inside it.
  * @param {AbortSignal} [signal] - request cancellation.
  * @param {{ target: object, path: string }} [root] - pre-resolved workspace root.
  * @returns {Promise<{ target: object, absolutePath: string, processPath: string, rootPath: string }>}
  */
 async function resolveInside(fs, workspaceRoot, path, signal, root) {
   if (typeof path !== 'string' || path === '' || path.includes('\0')) {
-    throw fail(400, 'bad-request', 'a workspace-relative path is required')
-  }
-  if (isAbsolute(path) || /^[A-Za-z]:[/\\]/u.test(path)) {
-    throw fail(400, 'bad-request', 'only workspace-relative paths are accepted')
+    throw fail(400, 'bad-request', 'a path is required')
   }
   if (typeof fs?.resolve !== 'function') throw fail(503, 'fs-unavailable', 'ctx.fs is unavailable on this Host')
 
+  // Callers reach here both with workspace-relative names (the panel's rows)
+  // and with absolute paths (a chat file address or card hands one over). An
+  // absolute path is accepted only after the same containment proof below, so
+  // this widens what names the workspace, never what leaves it.
+  const absolute = isAbsolute(path) || /^[A-Za-z]:[/\\]/u.test(path)
   const rootTarget = root?.target ?? await fs.resolve(workspaceRoot, { signal })
-  const target = await fs.resolve(joinWorkspacePath(workspaceRoot, path), { signal })
+  const target = await fs.resolve(absolute ? path : joinWorkspacePath(workspaceRoot, path), { signal })
   if (!containsTarget(fs, rootTarget, target)) {
     throw fail(403, 'outside-workspace', `"${path}" is outside the workspace`)
   }
@@ -130,6 +135,57 @@ function run(command, args, options = {}) {
 }
 
 /**
+ * Encode one Windows path the way Explorer's own parser reads it back.
+ *
+ * Explorer splits its command line at `,` and `=`, so a raw path loses
+ * everything after the first such character and the shell then opens some
+ * other place (often the user's Documents folder) without reporting it. A
+ * percent-encoded file URL with those two separators re-escaped is what DSH's
+ * own "open in file manager" hands Explorer, and it is the form that survives
+ * non-ASCII names: Explorer rejects percent-encoded non-ASCII in a URI and
+ * falls back to Documents, but resolves the literal characters. Node's
+ * non-ASCII escapes are therefore decoded back while its ASCII escapes stand.
+ * @param {string} windowsPath - absolute path for the Windows desktop.
+ * @returns {string} the target for an open, or the object of a `/select,` reveal.
+ */
+export function explorerTarget(windowsPath) {
+  const href = pathToFileURL(windowsPath, { windows: true }).href
+  return href
+    .replace(/(?:%[89A-F][0-9A-F])+/giu, escaped => decodeURIComponent(escaped))
+    .replaceAll(',', '%2C')
+    .replaceAll('=', '%3D')
+}
+
+/**
+ * Run Explorer to completion and accept its delegated-handoff exit code.
+ *
+ * Explorer exits 1 after handing the request to the desktop process already
+ * running, which is the normal success path for `explorer.exe /select,…`;
+ * treating that as a failure would report an error for a window that did open.
+ * @param {object} args - request inputs.
+ * @param {string[]} args.args - Explorer argv.
+ * @param {AbortSignal} [args.signal] - request cancellation.
+ * @returns {Promise<void>} resolves once Explorer took the request.
+ */
+function runExplorer({ args, signal }) {
+  return new Promise((resolvePromise, reject) => {
+    if (signal?.aborted === true) {
+      reject(fail(499, 'aborted', 'request aborted'))
+      return
+    }
+    // `windowsHide: false` matters: hiding the console also hides the folder
+    // window Explorer would have opened for this request.
+    execFile('explorer.exe', args, { encoding: 'utf8', windowsHide: false, timeout: 15_000, signal }, error => {
+      if (error === null) { resolvePromise(); return }
+      if (signal?.aborted === true) { reject(fail(499, 'aborted', 'request aborted')); return }
+      // Explorer's delegated handoff: the request reached the desktop process.
+      if (error.code === 1) { resolvePromise(); return }
+      reject(fail(500, 'spawn-failed', error.message ?? String(error)))
+    })
+  })
+}
+
+/**
  * Launch a detached process and report an immediate spawn failure.
  *
  * An `error` event (the executable is missing, the shell refused the argument)
@@ -156,6 +212,21 @@ function launchDetached(command, args, options = {}) {
     child.once('error', error => reject(fail(500, 'spawn-failed', error?.message ?? String(error))))
     child.once('spawn', () => { child.unref(); resolvePromise() })
   })
+}
+
+/**
+ * The native launcher every OS handoff uses: Explorer runs to completion with
+ * its window visible on Windows (see {@link runExplorer}), everything else is
+ * fire-and-forget.
+ * @param {string} command - executable name.
+ * @param {string[]} args - argv.
+ * @param {{ signal?: AbortSignal }} [options] - caller lifetime.
+ * @returns {Promise<void>} resolves once the request was accepted.
+ */
+function launchNative(command, args, options = {}) {
+  return process.platform === 'win32' && command === 'explorer.exe'
+    ? runExplorer({ args, signal: options.signal })
+    : launchDetached(command, args, options)
 }
 
 /** Stat one path, translating the usual errno codes. */
@@ -585,24 +656,29 @@ export async function batchFiles({ action, paths, toFolder = '', permanent = fal
 /**
  * Show a file or folder in the OS file manager.
  *
- * On Windows a file is selected inside Explorer (`/select,`); a folder is
- * opened itself. Every path comes from `console`-independent, flavour-aware
- * `dirnameOf`, so a Windows workspace never receives a mixed-separator value
- * that Explorer silently ignores.
+ * On Windows a file is selected inside Explorer (`/select,`) and a folder is
+ * opened itself; both receive the encoded file-URL form {@link explorerTarget}
+ * produces, which is the only spelling Explorer's own command-line parser
+ * reads back intact (spaces, commas and non-ASCII names included). The process
+ * runs to completion with its window visible and Explorer's delegated exit
+ * code 1 accepted, exactly the handoff DSH's own file-manager action performs —
+ * a detached hidden launcher is what silently produced no window before.
  * @param {object} args - request inputs.
  * @param {(command: string, args: string[]) => Promise<void>} [args.launch] - launcher seam.
+ * @param {AbortSignal} [args.signal] - request cancellation.
  * @returns {Promise<void>}
  */
-export async function revealFile({ path, fs, workspaceRoot, signal, launch = launchDetached }) {
+export async function revealFile({ path, fs, workspaceRoot, signal, launch = launchNative }) {
   const resolved = await resolveInside(fs, workspaceRoot, path, signal)
   const info = await statPath(resolved.processPath)
   const absolute = resolved.processPath
   if (process.platform === 'win32') {
-    await launch('explorer.exe', [info.isDirectory() ? absolute : `/select,${absolute}`])
+    const target = explorerTarget(absolute)
+    await launch('explorer.exe', [info.isDirectory() ? target : `/select,${target}`], { signal })
     return
   }
   const directory = info.isDirectory() ? absolute : dirnameOf(absolute)
-  await launch(process.platform === 'darwin' ? 'open' : 'xdg-open', [directory])
+  await launch(process.platform === 'darwin' ? 'open' : 'xdg-open', [directory], { signal })
 }
 
 /**
@@ -611,15 +687,15 @@ export async function revealFile({ path, fs, workspaceRoot, signal, launch = lau
  * @param {(command: string, args: string[]) => Promise<void>} [args.launch] - launcher seam.
  * @returns {Promise<void>}
  */
-export async function openFileWithSystem({ path, fs, workspaceRoot, signal, launch = launchDetached }) {
+export async function openFileWithSystem({ path, fs, workspaceRoot, signal, launch = launchNative }) {
   const resolved = await resolveInside(fs, workspaceRoot, path, signal)
   await statPath(resolved.processPath)
   if (process.platform === 'win32') {
-    await launch('explorer.exe', [resolved.processPath])
+    await launch('explorer.exe', [explorerTarget(resolved.processPath)], { signal })
   } else if (process.platform === 'darwin') {
-    await launch('open', [resolved.processPath])
+    await launch('open', [resolved.processPath], { signal })
   } else {
-    await launch('xdg-open', [resolved.processPath])
+    await launch('xdg-open', [resolved.processPath], { signal })
   }
 }
 

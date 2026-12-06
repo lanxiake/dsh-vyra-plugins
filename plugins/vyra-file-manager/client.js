@@ -6437,6 +6437,7 @@ var AUDIO_ID = "dsh-vyra-file-manager/audio";
 var LIBRARY_KIND = "media";
 var VIDEO_EXT = /* @__PURE__ */ new Set(["mp4", "m4v", "mov", "webm", "ogv", "mkv", "avi", "wmv", "flv"]);
 var AUDIO_EXT = /* @__PURE__ */ new Set(["mp3", "wav", "m4a", "aac", "flac", "ogg", "opus", "wma", "aiff", "aif"]);
+var IMAGE_EXT = /* @__PURE__ */ new Set(["png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "ico", "svg", "tif", "tiff"]);
 var TEXT_EXT = /* @__PURE__ */ new Set([
   "txt",
   "md",
@@ -6567,6 +6568,13 @@ function extensionOf(value) {
   const dot = base2.lastIndexOf(".");
   return dot <= 0 ? "" : base2.slice(dot + 1).toLowerCase();
 }
+function kindOfExtension(extension) {
+  const ext = String(extension ?? "").toLowerCase();
+  if (VIDEO_EXT.has(ext)) return "video";
+  if (IMAGE_EXT.has(ext)) return "image";
+  if (AUDIO_EXT.has(ext)) return "audio";
+  return void 0;
+}
 var TEXT_MIME_FALLBACK = /* @__PURE__ */ new Set([
   "application/json",
   "application/javascript",
@@ -6643,18 +6651,42 @@ function waveBars(seed, count, min = 22, max = 92) {
 }
 function parseFileAddress(address) {
   const clean = String(address).split(/[?#]/, 1)[0];
-  const prefix = "dsh-resource://file/session/";
+  const prefix = "dsh-resource://file/";
   if (!clean.startsWith(prefix)) return void 0;
-  const rest = clean.slice(prefix.length);
-  const slash = rest.indexOf("/");
-  if (slash <= 0) return void 0;
+  const parts = clean.slice(prefix.length).split("/");
   try {
-    const sessionId = decodeURIComponent(rest.slice(0, slash));
-    const path = rest.slice(slash + 1).split("/").map(decodeURIComponent).join("/");
-    return sessionId === "" || path === "" ? void 0 : { sessionId, path };
+    if (parts[0] === "absolute") {
+      const unc = parts[1] === "" && parts.length > 2;
+      const segments2 = (unc ? parts.slice(2) : parts.slice(1)).map(decodeURIComponent);
+      if (segments2.length === 0 || segments2[0] === "") return void 0;
+      const path2 = unc ? `//${segments2.join("/")}` : /^[A-Za-z]:$/u.test(segments2[0]) ? segments2.join("/") : `/${segments2.join("/")}`;
+      return { scope: "absolute", sessionId: void 0, path: path2 };
+    }
+    if (parts[0] !== "session") return void 0;
+    const [, sessionId, ...segments] = parts;
+    if (sessionId === void 0 || sessionId === "" || segments.length === 0) return void 0;
+    const path = segments.map(decodeURIComponent).join("/");
+    return { scope: "session", sessionId: decodeURIComponent(sessionId), path: path === "" ? void 0 : path };
   } catch {
     return void 0;
   }
+}
+function toWorkspaceRelative(root, filePath) {
+  const file = String(filePath ?? "").replaceAll("\\", "/");
+  if (root === void 0 || root === null || root === "") return file;
+  const base2 = String(root).replaceAll("\\", "/").replace(/\/+$/u, "");
+  if (base2 === "") return file;
+  if (file.startsWith(`${base2}/`)) return file.slice(base2.length + 1);
+  if (file.toLowerCase().startsWith(`${base2.toLowerCase()}/`)) return file.slice(base2.length + 1);
+  return file;
+}
+function findItemByPath(items, root, requested) {
+  const wanted = toWorkspaceRelative(root, requested).replace(/^\/+/u, "");
+  if (wanted === "") return void 0;
+  const exact = items.find((item) => item.relativePath === wanted);
+  if (exact !== void 0) return exact;
+  const lower = wanted.toLowerCase();
+  return items.find((item) => item.relativePath.toLowerCase() === lower);
 }
 function sessionFileAddress(sessionId, path) {
   const normalized = String(path).replaceAll("\\", "/").replace(/^(?:\.\/)+/, "");
@@ -25817,7 +25849,22 @@ function LibraryBody(props) {
   }, [needAllMeta, visiblePaths, ensureMeta]);
   const overlayItems = (0, import_react10.useMemo)(() => filtered.slice(0, Math.max(limit, PAGE_SIZE)), [filtered, limit]);
   const overlayIdSafe = overlayId !== null && items.some((item) => item.id === overlayId) ? overlayId : null;
-  const overlayItem = overlayIdSafe === null ? void 0 : filtered.find((item) => item.id === overlayIdSafe);
+  const overlayItem = overlayIdSafe === null ? void 0 : items.find((item) => item.id === overlayIdSafe);
+  const requestedFile = typeof tab?.navigation?.params?.file === "string" ? tab.navigation.params.file : "";
+  const requestRevision = tab?.navigation?.revision ?? 0;
+  const handledRequest = (0, import_react10.useRef)("");
+  (0, import_react10.useEffect)(() => {
+    if (requestedFile === "" || items.length === 0) return;
+    const request = `${requestRevision}:${requestedFile}`;
+    if (handledRequest.current === request) return;
+    handledRequest.current = request;
+    const target = findItemByPath(items, state.root, requestedFile);
+    if (target === void 0) {
+      setNotice("\u8FD9\u4E2A\u6587\u4EF6\u4E0D\u5728\u5F53\u524D\u5DE5\u4F5C\u533A\uFF0C\u65E0\u6CD5\u9884\u89C8");
+      return;
+    }
+    setOverlayId(target.id);
+  }, [requestedFile, requestRevision, items, state.root]);
   const activeFilterCount = types.length + (folder ? 1 : 0) + (time !== "all" ? 1 : 0) + (size !== "all" ? 1 : 0);
   const localItems = state.items;
   const sizeReady = localItems.length > 0 && localItems.every((item) => meta[item.id]?.size !== void 0);
@@ -26151,6 +26198,7 @@ function LibraryBody(props) {
   const segments = folderSegments(folder);
   const mediaOverlayItems = (0, import_react10.useMemo)(() => overlayItems.filter((item) => MEDIA_KINDS.has(item.kind)), [overlayItems]);
   const mediaOverlayIndex = overlayItem === void 0 ? 0 : Math.max(0, mediaOverlayItems.findIndex((item) => item.id === overlayItem.id));
+  const overlaySlides = overlayItem !== void 0 && mediaOverlayIndex === 0 && mediaOverlayItems[0]?.id !== overlayItem.id ? [overlayItem] : mediaOverlayItems;
   return h6(
     "div",
     { className: `vms-root${dragDrop.dragging === null ? "" : " vms-dragging"}` },
@@ -26571,8 +26619,8 @@ function LibraryBody(props) {
       onConfirm: () => submitBatchDelete(false)
     }),
     overlayItem !== void 0 && (MEDIA_KINDS.has(overlayItem.kind) ? h6(MediaOverlay, {
-      items: mediaOverlayItems.length > 0 ? mediaOverlayItems : [overlayItem],
-      initialIndex: mediaOverlayIndex,
+      items: overlaySlides.length > 0 ? overlaySlides : [overlayItem],
+      initialIndex: overlaySlides === mediaOverlayItems ? mediaOverlayIndex : 0,
       sessionId,
       meta,
       Lightbox,
@@ -26598,7 +26646,8 @@ function LibraryBody(props) {
 function MediaTab(props) {
   const { sessionId, useTabInfo, openLibrary } = props;
   const { tab } = useTabInfo();
-  const parsed = parseFileAddress(tab.contentId);
+  const requested = parseFileAddress(tab.contentId);
+  const parsed = requested === void 0 ? void 0 : { path: requested.path };
   const [notice, setNotice] = (0, import_react10.useState)("");
   const [menu, setMenu] = (0, import_react10.useState)(null);
   const [renameDialog, setRenameDialog] = (0, import_react10.useState)(null);
@@ -26732,6 +26781,49 @@ function MediaTab(props) {
   );
 }
 
+// src/client/chat-preview.js
+function isPreviewable(path) {
+  return kindOfExtension(extensionOf(path)) !== void 0;
+}
+function changedFilePathOf(target) {
+  if (typeof target?.closest !== "function") return void 0;
+  if (target.closest("[data-changed-files]") === null) return void 0;
+  const button = target.closest("button");
+  if (button === null) return void 0;
+  const describedBy = button.getAttribute("aria-describedby");
+  if (describedBy === null || describedBy === "") return void 0;
+  const label = target.ownerDocument?.getElementById?.(describedBy);
+  const path = typeof label?.textContent === "string" ? label.textContent.trim() : "";
+  return path === "" ? void 0 : path;
+}
+function sidebarIsMounted(sidebar) {
+  try {
+    const mounted = sidebar?.mounted?.getSnapshot?.();
+    return mounted !== void 0 && mounted !== null && mounted !== "";
+  } catch {
+    return false;
+  }
+}
+function installChangedFilePreview({ sidebar, libraryKind, document: doc = globalThis.document }) {
+  if (typeof doc?.addEventListener !== "function") return () => {
+  };
+  const onClick = (event) => {
+    if (event.defaultPrevented || event.button !== 0) return;
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const path = changedFilePathOf(event.target);
+    if (path === void 0 || !isPreviewable(path)) return;
+    if (!sidebarIsMounted(sidebar)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    try {
+      sidebar.openTab(libraryKind, { params: { file: path } });
+    } catch {
+    }
+  };
+  doc.addEventListener("click", onClick, true);
+  return () => doc.removeEventListener("click", onClick, true);
+}
+
 // src/client/default-tab.js
 var GUIDE_KIND = "guide";
 var RIVAL_KIND = "files";
@@ -26856,6 +26948,10 @@ var plugin = {
       name: "conversation.input.left",
       id: "dsh-vyra-file-manager.composer-bridge"
     }, ComposerBridge)), "dsh-vyra-file-manager: composer bridge");
+    ctx.effect(() => installChangedFilePreview({
+      sidebar: ctx.sidebarRight,
+      libraryKind: LIBRARY_KIND
+    }), "dsh-vyra-file-manager: changed-file preview routing");
     ctx.effect(() => installDefaultTab({
       sidebar: ctx.sidebarRight,
       kinds: registeredKinds,

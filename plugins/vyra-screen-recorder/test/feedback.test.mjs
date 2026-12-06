@@ -2,7 +2,7 @@
  * 针对用户反馈回归测试：
  *   1. 提示条默认隐藏、hover 才出现，且按钮保留原生 title
  *   2. 焦点在输入框时，带修饰键的截图快捷键仍然生效
- *   3. 截图先选源，再在所选源范围内拖框
+ *   3. 截图先选源：整个桌面 / 显示器 / 窗口选中即截，自定义区域在屏幕上框选
  *   4. 文字面板不遮挡工具条（z-index 层级 + 边界）
  *   5. 设置页卡片齐全
  */
@@ -62,12 +62,17 @@ test('截图入口先打开源选择框，而不是直接抓屏', () => {
   assert.doesNotMatch(take[1], /fetchShot\(/, '截图入口不应再直接抓屏')
 })
 
-test('截图选源后带 crop 进入浮层，且拖框被限制在所选范围内', () => {
-  assert.match(source, /function openShotOverlay\(/, '缺少 openShotOverlay')
-  assert.match(source, /crop: bounds/, '进入浮层时没有记录裁剪区')
+test('全屏 / 显示器 / 窗口选中就抓，自定义区域才进框选浮层', () => {
+  // 第四轮：选过的源就是最终内容，不再"先截图、再在截图里框一遍"。
+  const capture = /async function captureSourceNow\([\s\S]*?\n    \}/.exec(source)
+  assert.ok(capture, '缺少 captureSourceNow')
+  assert.match(capture[0], /region = \[bounds\.x, bounds\.y/, '没有按所选源的坐标抓图')
+  assert.match(capture[0], /saveScreenshot\(shot\.blob/, '整块源应当直接保存')
+  // 自定义区域仍然先进浮层框选，且拖框范围限制在显示区内。
   assert.match(source, /const clampToView = point =>/, '缺少拖框边界限制')
-  // 单击没拖出框时，选中的应是所选源的范围，不是整屏。
-  assert.match(source, /const full = \{ x: viewBox\.x, y: viewBox\.y, w: viewBox\.w, h: viewBox\.h \}/, '单击回退到整屏了，应回退到所选源')
+  assert.match(source, /openRegionCapture\(picker, isShot \? 'shot' : 'region', options\)/, '自定义区域没有进框选浮层')
+  // 框选浮层没有点过框时，单击即整屏。
+  assert.match(source, /setSelection\(\{ x: 0, y: 0, w: disp\.w, h: disp\.h \}\)/, '单击没有回退到整屏')
 })
 
 test('文字面板不会盖住工具条', () => {
@@ -97,5 +102,5 @@ test('设置页保留了原有卡片', () => {
 
 test('构建产物与源码一致且可解析', () => {
   assert.ok(built.includes('vsr-tip-body'), '构建产物缺少提示条样式')
-  assert.ok(built.includes('openShotOverlay'), '构建产物缺少截图选源逻辑')
+  assert.ok(built.includes('captureSourceNow'), '构建产物缺少按源直接截图逻辑')
 })

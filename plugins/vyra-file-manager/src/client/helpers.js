@@ -154,18 +154,61 @@ export function waveBars(seed, count, min = 22, max = 92) {
 
 export function parseFileAddress(address) {
   const clean = String(address).split(/[?#]/, 1)[0]
-  const prefix = 'dsh-resource://file/session/'
+  const prefix = 'dsh-resource://file/'
   if (!clean.startsWith(prefix)) return undefined
-  const rest = clean.slice(prefix.length)
-  const slash = rest.indexOf('/')
-  if (slash <= 0) return undefined
+  const parts = clean.slice(prefix.length).split('/')
   try {
-    const sessionId = decodeURIComponent(rest.slice(0, slash))
-    const path = rest.slice(slash + 1).split('/').map(decodeURIComponent).join('/')
-    return sessionId === '' || path === '' ? undefined : { sessionId, path }
+    if (parts[0] === 'absolute') {
+      // A file outside any Session's workspace names itself, e.g. a chat card
+      // handed a Host path. Bare `absolute/` with nothing behind it is not one.
+      const unc = parts[1] === '' && parts.length > 2
+      const segments = (unc ? parts.slice(2) : parts.slice(1)).map(decodeURIComponent)
+      if (segments.length === 0 || segments[0] === '') return undefined
+      const path = unc ? `//${segments.join('/')}`
+        : /^[A-Za-z]:$/u.test(segments[0]) ? segments.join('/') : `/${segments.join('/')}`
+      return { scope: 'absolute', sessionId: undefined, path }
+    }
+    if (parts[0] !== 'session') return undefined
+    const [, sessionId, ...segments] = parts
+    if (sessionId === undefined || sessionId === '' || segments.length === 0) return undefined
+    const path = segments.map(decodeURIComponent).join('/')
+    return { scope: 'session', sessionId: decodeURIComponent(sessionId), path: path === '' ? undefined : path }
   } catch {
     return undefined
   }
+}
+
+/**
+ * Strip the workspace root from an absolute path, in either separator spelling.
+ * @param {string} root - absolute workspace root.
+ * @param {string} filePath - absolute or already workspace-relative path.
+ * @returns {string} the workspace-relative path (unchanged when not rooted there).
+ */
+export function toWorkspaceRelative(root, filePath) {
+  const file = String(filePath ?? '').replaceAll('\\', '/')
+  if (root === undefined || root === null || root === '') return file
+  const base = String(root).replaceAll('\\', '/').replace(/\/+$/u, '')
+  if (base === '') return file
+  if (file.startsWith(`${base}/`)) return file.slice(base.length + 1)
+  // A Windows workspace compares case-insensitively; POSIX keeps exact spelling.
+  if (file.toLowerCase().startsWith(`${base.toLowerCase()}/`)) return file.slice(base.length + 1)
+  return file
+}
+
+/**
+ * Find the panel item a requested path names.
+ * @param {Array<{ relativePath: string }>} items - scanned entries.
+ * @param {string} root - absolute workspace root.
+ * @param {string} requested - absolute or workspace-relative path.
+ * @returns {object | undefined} the matching item.
+ */
+export function findItemByPath(items, root, requested) {
+  const wanted = toWorkspaceRelative(root, requested).replace(/^\/+/u, '')
+  if (wanted === '') return undefined
+  const exact = items.find(item => item.relativePath === wanted)
+  if (exact !== undefined) return exact
+  const lower = wanted.toLowerCase()
+  return items.find(item => item.relativePath.toLowerCase() === lower)
 }
 
 export function sessionFileAddress(sessionId, path) {

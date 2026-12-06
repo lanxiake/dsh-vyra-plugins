@@ -132,12 +132,28 @@ export const CLIENT_OPS = Object.freeze([
   'snapshot',
   'list-teams',
   'create-team',
+  'claim-team',
+  'release-team',
   'save-agent',
   'delete-agent',
   'halt',
+  'resume',
   'create-task',
   'cancel-task',
   'send-user-message',
+  // 团队工作区（只读）：面板用它回答"会话产物落在哪、里面有什么"。
+  'team-workspace',
+  // 运行日志尾部（只读）：面板「诊断」用。
+  'log-tail',
+  // 模型目录（只读）与宿主默认模型（写）：「跟随宿主」的 Bot 实际就跑在它上面。
+  'model-catalog',
+  'save-default-model',
+  // Bot 的增删改（M2 之后宿主 `web-routes.js` 的 op 表里已经有了）。客户端这份副本必须跟上：
+  // 「先列 Bot」的侧栏要新建 Bot、设置抽屉要把 `maxConcurrentTasks` 存回去，两者都走这三个 op。
+  // `test/client-data.test.mjs` 的那条"没漂移"用例就是让两边对齐的唯一闸门。
+  'create-bot',
+  'save-bot',
+  'delete-bot',
 ])
 
 /** 需要幂等键的 op（只有群发言）。 */
@@ -472,7 +488,10 @@ export function createTeamClient(options = {}) {
         method: 'GET',
         headers,
         cache: 'no-store',
-        credentials: 'same-origin',
+        // ★ **不要**加 `credentials: 'same-origin'`。在 Electron 的 `dsh-app://` 自定义协议页里
+        //   它会让请求被协议处理器拒掉（真机现象：`GET dsh-app://app/api/agent-team/... 404`,
+        //   控制台 `net::ERR_ABORTED`），面板永远拿不到数据、只能显示空态。
+        //   同仓库工作正常的插件（`vyra-xianyu-delivery` 的 rpc）也不带这个字段。
       })
     } catch (cause) {
       if (cause?.name === 'AbortError') throw cause
@@ -790,7 +809,7 @@ export function createTeamClient(options = {}) {
         headers: { 'content-type': 'application/json', accept: 'application/json' },
         body: JSON.stringify(body),
         cache: 'no-store',
-        credentials: 'same-origin',
+        // ★ 同 `fetchSnapshot`：`credentials: 'same-origin'` 在 `dsh-app://` 下会被协议处理器拒掉。
       })
     } catch (cause) {
       return { ok: false, error: failure('network', `连不上宿主：${messageOf(cause)}`, { cause }), call: request }

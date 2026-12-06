@@ -37,6 +37,7 @@ import { join } from 'node:path'
 import { after, describe, test } from 'node:test'
 
 import { VISUAL_TASK_STATE } from '../lib/constants.js'
+import { DEFAULT_MAX_CONCURRENT, HARD_CAP_CONCURRENT } from '../lib/bot/store.js'
 import {
   AGENT_BADGE,
   DEPTH_CAP,
@@ -1043,8 +1044,11 @@ test('Snapshot 的完整形状：每个成员的每个字段都在，类型也�
   const snap = await snapshot(makeRt({ root, agents: idleAgents() }), TEAM)
 
   assert.deepEqual(Object.keys(snap).sort(), [
-    'agents', 'coalesced', 'cycleTaskIds', 'inbox', 'messageCount', 'schemaVersion', 'tasks', 'team',
+    'agents', 'bots', 'chat', 'coalesced', 'cycleTaskIds', 'inbox', 'limits', 'messageCount', 'schemaVersion', 'tasks', 'team',
   ])
+  assert.ok(Array.isArray(snap.chat), '★ chat 必须是数组（群聊视图的数据源）')
+  assert.ok(Array.isArray(snap.bots), '★ M5：bots 必须是数组（没有 Bot 时是空数组，不是 undefined）')
+  assert.deepEqual(Object.keys(snap.limits).sort(), ['maxConcurrentPerBot'], '★ limits 是并发上限的真相源（§5.3）')
   assert.deepEqual(Object.keys(snap.team).sort(), ['halted', 'id', 'name', 'phase'])
   assert.ok(Array.isArray(snap.cycleTaskIds), 'cycleTaskIds 必须是数组（没有环时是空数组）')
   assert.equal(typeof snap.coalesced, 'boolean')
@@ -1232,7 +1236,9 @@ test('环（端到端）：自环也报 inCycle（`dependencies` 指向自己）
   assert.equal(snap.tasks[0].state, 'blocked')
 })
 
-test('环（端到端）：500 条任务的大环 + 长尾，snapshot() 在预算内返回且环全部标出', { timeout: TIMEOUT_MS }, async () => {
+// 全长写 500 个任务文件、再读一遍；`node --test` 会并发跑多个测试文件，磁盘被抢时
+// 5 秒的用例超时会被误报成"环算不完"（预算断言在内层，仍然有效）。
+test('环（端到端）：500 条任务的大环 + 长尾，snapshot() 在预算内返回且环全部标出', { timeout: 60_000 }, async () => {
   // 审查报告里"整文件崩"的那类数据（大环）。这里从**入口**跑一遍，并用挂钟预算断言它
   // 一定返回 —— 超时机制管不到同步循环，只有这条断言管得到。
   const { root } = await makeTeam()
@@ -1353,4 +1359,214 @@ test('同一 rt 上的并发快照共享一次计算：只有一份 coalesced=fa
   await assert.rejects(Promise.all([snapshot(failing, TEAM), snapshot(failing, TEAM)]))
   const recovered = await snapshot(makeRt({ root, agents: idleAgents() }), TEAM)
   assert.equal(recovered.coalesced, false, '一次失败之后在途表必须被清掉')
+})
+// ===========================================================================
+// M3：并发读数（服务端算，客户端不自己推）
+// ===========================================================================
+
+describe('M3 并发读数：busyCount / maxConcurrentTasks / queuedCount', () => {
+  test('★ pending 不占名额，claimed 与 in_progress 才算', { timeout: TIMEOUT_MS }, async () => {
+    const { root } = await makeTeam({
+      setup: (team) => {
+        // Alice 名下：1 条 in_progress + 1 条 claimed + 2 条 pending
+        __addTask(team, { id: 'k_00000001', subject: '在跑', assignee: ALICE })
+        team.tasks.k_00000001.status = 'in_progress'
+        __addTask(team, { id: 'k_00000002', subject: '投递中', assignee: ALICE })
+        team.tasks.k_00000002.status = 'claimed'
+        __addTask(team, { id: 'k_00000003', subject: '排队一', assignee: ALICE })
+        __addTask(team, { id: 'k_00000004', subject: '排队二', assignee: ALICE })
+      },
+    })
+    const snap = await snapshot(makeRt({ root, agents: idleAgents() }), TEAM)
+    const alice = snap.agents.find((agent) => agent.id === ALICE)
+    assert.equal(alice.busyCount, 2, '★ pending 不算：它还没建会话')
+    assert.equal(alice.queuedCount, 2)
+    assert.equal(alice.maxConcurrentTasks, 4, '缺省并发上限 4')
+  })
+
+  test('没有任务时三个读数都是 0 / 4', { timeout: TIMEOUT_MS }, async () => {
+    const { root } = await makeTeam()
+    const snap = await snapshot(makeRt({ root, agents: idleAgents() }), TEAM)
+    const alice = snap.agents.find((agent) => agent.id === ALICE)
+    assert.equal(alice.busyCount, 0)
+    assert.equal(alice.queuedCount, 0)
+    assert.equal(alice.maxConcurrentTasks, 4)
+  })
+
+  test('名册上的非法 maxConcurrentTasks 回落到 4（服务端兜底，不把坏值传给面板）', { timeout: TIMEOUT_MS }, async () => {
+    const { root } = await makeTeam({
+      setup: (team) => { team.agents[ALICE].maxConcurrentTasks = 0 },
+    })
+    const snap = await snapshot(makeRt({ root, agents: idleAgents() }), TEAM)
+    assert.equal(snap.agents.find((agent) => agent.id === ALICE).maxConcurrentTasks, 4)
+  })
+})
+// ===========================================================================
+// M5：快照的 bots 段（面板"先列 Bot"的数据源）
+// ===========================================================================
+
+describe('M5 bots ：面板读它来决定显示哪一组视图', () => {
+  test('没有 Bot 时是空数组（空态，不是错误）', { timeout: TIMEOUT_MS }, async () => {
+    const { root } = await makeTeam()
+    const snap = await snapshot(makeRt({ root, agents: idleAgents() }), TEAM)
+    assert.deepEqual(snap.bots, [])
+  })
+
+  test('★ 有 Bot 时按名字对齐到成员的并发读数', { timeout: TIMEOUT_MS }, async () => {
+    const { root } = await makeTeam({
+      setup: (team) => {
+        __addTask(team, { id: 'k_00000001', subject: '在跑', assignee: ALICE })
+        team.tasks.k_00000001.status = 'in_progress'
+      },
+    })
+    const rt = makeRt({ root, agents: idleAgents() })
+    // 装配层的同步读法：`botsSnapshot()`
+    rt.botsSnapshot = () => ({
+      bots: [{ id: 'b_00000002', name: 'Alice', role: '前端', persona: '你是 Alice。', isDefault: false }],
+    })
+    const snap = await snapshot(rt, TEAM)
+    assert.equal(snap.bots.length, 1)
+    const bot = snap.bots[0]
+    assert.equal(bot.name, 'Alice')
+    assert.equal(bot.busyCount, 1, '按名字对齐到成员在跑的任务数')
+    assert.equal(bot.maxConcurrentTasks, 4)
+    assert.equal(bot.isDefault, false)
+    // ★ 2026-12-05：`activeTasks` / `queuedTasks` 是客户端真正读的字段
+    //   （`bot-first.js` 的 `botReadout`）。以前服务端只给 `busyCount`，两套名字对不上，
+    //   面板的「N/M 在跑」一直是前端自己数出来的。
+    assert.equal(bot.activeTasks, bot.busyCount, '★ 同一个数字的两个名字')
+    assert.equal(bot.queuedTasks, bot.queuedCount)
+  })
+
+  test('★ 每个 Bot 带上**它自己的**任务（前端 BotPanel 读 `selected.tasks`）', { timeout: TIMEOUT_MS }, async () => {
+    // 真机踩到的：`botsOf()` 从来不附 `tasks`，而 `BotPanel` 里有一行
+    //   const tasks = Array.isArray(selected?.tasks) ? selected.tasks : []
+    // 于是它**永远拿到空数组** —— "一个 Bot 多条任务"这个 M5 的核心展示，
+    // 在真机上从来没出现过（面板永远写"还没有任务"）。
+    //
+    // 这条用例钉住两件事：① 有 tasks 字段；② 里面**只有这个 Bot 的**任务，
+    // 不是全团队的任务（否则两个 Bot 会互相看到对方的活）。
+    const { root } = await makeTeam({
+      setup: (team) => {
+        __addTask(team, { id: 'k_00000011', subject: 'Alice 的活', assignee: ALICE })
+        team.tasks.k_00000011.status = 'in_progress'
+        __addTask(team, { id: 'k_00000012', subject: 'Alice 排队的活', assignee: ALICE })
+        __addTask(team, { id: 'k_00000013', subject: 'Lead 的活', assignee: LEAD })
+      },
+    })
+    const rt = makeRt({ root, agents: idleAgents() })
+    rt.botsSnapshot = () => ({
+      bots: [
+        { id: 'b_00000002', name: 'Alice', isDefault: false },
+        { id: 'b_00000001', name: 'Lead', isDefault: true },
+      ],
+    })
+    const snap = await snapshot(rt, TEAM)
+    const alice = snap.bots.find((bot) => bot.name === 'Alice')
+    const lead = snap.bots.find((bot) => bot.name === 'Lead')
+    assert.ok(Array.isArray(alice.tasks), '★ 必须有 tasks 数组（否则前端恒为空）')
+    const aliceIds = alice.tasks.map((task) => task.id).sort()
+    assert.deepEqual(aliceIds, ['k_00000011', 'k_00000012'], '只含 Alice 的任务')
+    assert.deepEqual(lead.tasks.map((task) => task.id), ['k_00000013'], 'Lead 只看到自己的')
+    // 任务行要够前端画：标题 + 状态（`taskLayout` 与任务行都读这两个）
+    const running = alice.tasks.find((task) => task.id === 'k_00000011')
+    assert.equal(running.subject, 'Alice 的活')
+    assert.equal(running.status, 'in_progress')
+  })
+
+  test('对不上名字的 Bot 读数为 0（不猜）', { timeout: TIMEOUT_MS }, async () => {
+    const { root } = await makeTeam()
+    const rt = makeRt({ root, agents: idleAgents() })
+    rt.botsSnapshot = () => ({ bots: [{ id: 'b_ffffffff', name: 'Nobody', isDefault: false }] })
+    const snap = await snapshot(rt, TEAM)
+    assert.equal(snap.bots[0].busyCount, 0)
+  })
+
+  test('只给异步 listBots 时这一轮不带 bots（不给 1Hz 轮询加 IO）', { timeout: TIMEOUT_MS }, async () => {
+    const { root } = await makeTeam()
+    const rt = makeRt({ root, agents: idleAgents() })
+    rt.listBots = async () => ({ bots: [{ id: 'b_1', name: 'Alice' }] })
+    const snap = await snapshot(rt, TEAM)
+    assert.deepEqual(snap.bots, [])
+  })
+})
+
+// ---------------------------------------------------------------------------
+// limits：并发上限的**唯一**真相源（设计 §5.3 / §5.1）
+// ---------------------------------------------------------------------------
+
+describe('快照下发并发上限 limits', () => {
+  test('★ 快照带 limits.maxConcurrentPerBot，值与后端常量一致', { timeout: TIMEOUT_MS }, async () => {
+    // 为什么这条必须有：§5.1 说"前端不硬编码，从快照读 limits"，§5.3 说"默认值改了只需要改一处"。
+    // 而实际实现里 `lib/snapshot.js` 从来没给过这个字段 —— 客户端只能吃自己的 FALLBACK_LIMITS，
+    // 于是"改一处"变成"改两处还得记得改第二处"，而且没人会发现。这条用例把那份契约钉死。
+    const { root } = await makeTeam()
+    const rt = makeRt({ root, agents: idleAgents() })
+    const snap = await snapshot(rt, TEAM)
+    assert.ok(snap.limits !== undefined && snap.limits !== null, '快照要有 limits')
+    const limits = snap.limits.maxConcurrentPerBot
+    assert.deepEqual(limits, { default: 4, min: 1, max: 16 })
+  })
+
+  test('limits 与 `maxConcurrentTasksOf` 用的是同一组常量（不是另抄一份数字）', { timeout: TIMEOUT_MS }, async () => {
+    const { root } = await makeTeam()
+    const rt = makeRt({ root, agents: idleAgents() })
+    const snap = await snapshot(rt, TEAM)
+    const limits = snap.limits.maxConcurrentPerBot
+    assert.equal(limits.default, DEFAULT_MAX_CONCURRENT, 'default 直接来自 store 的常量')
+    assert.equal(limits.max, HARD_CAP_CONCURRENT, 'max 直接来自 store 的常量')
+    assert.equal(limits.min, 1, '下限 1：0 条任务的 Bot 没有意义')
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 面板「Bot 管理 / 预览」要读的字段必须由服务端给出（真机渲染发现的"永远显示（无）"）
+// ---------------------------------------------------------------------------
+
+describe('★ 快照 bots：面板真正读的字段都在', () => {
+  test('instructions / model / im / teamIds / foregroundSessionId 都要有值', { timeout: TIMEOUT_MS }, async () => {
+    const { root } = await makeTeam()
+    const rt = makeRt({ root, agents: idleAgents() })
+    rt.botsSnapshot = () => ({
+      bots: [{
+        id: 'b_00000001',
+        name: 'Lead',
+        role: '队长',
+        persona: '你是队长。',
+        instructions: '回答简短。',
+        isDefault: true,
+        model: { provider: 'deepseek', model: 'chat' },
+        im: { channel: 'wechat' },
+        teamIds: ['t_00000001'],
+        foregroundSessionId: 'agent-team-x',
+        maxConcurrentTasks: 4,
+      }],
+    })
+    const snap = await snapshot(rt, TEAM)
+    const bot = snap.bots[0]
+    assert.equal(bot.instructions, '回答简短。', '面板预览的「工作说明」读它')
+    assert.equal(bot.model, 'deepseek/chat', '面板预览的「模型」读它')
+    assert.deepEqual(bot.im, { channel: 'wechat' })
+    assert.deepEqual(bot.teamIds, ['t_00000001'])
+    assert.equal(bot.foregroundSessionId, 'agent-team-x')
+  })
+
+  test('★ Bot 名下每条任务都带 sessionId（以前一条都没有，全显示"尚未分配会话"）', { timeout: TIMEOUT_MS }, async () => {
+    const { root } = await makeTeam({
+      setup: (team) => {
+        const added = __addTask(team, { id: 'k_00000021', subject: '在跑的活', assignee: ALICE })
+        assert.equal(added.ok, true)
+        team.tasks.k_00000021.status = 'in_progress'
+        team.tasks.k_00000021.sessionId = 'agent-team-task-1'
+        const queued = __addTask(team, { id: 'k_00000022', subject: '排队的活', assignee: ALICE })
+        assert.equal(queued.ok, true)
+      },
+    })
+    const rt = makeRt({ root, agents: idleAgents() })
+    rt.botsSnapshot = () => ({ bots: [{ id: 'b_00000002', name: 'Alice', isDefault: false }] })
+    const snap = await snapshot(rt, TEAM)
+    const tasks = snap.bots[0].tasks
+    assert.equal(tasks.find((task) => task.id === 'k_00000021')?.sessionId, 'agent-team-task-1', '★ 正在跑的任务要给出会话 id')
+    assert.equal(tasks.find((task) => task.id === 'k_00000022')?.sessionId, null, '还没派的任务是 null，不是缺字段')
+  })
 })

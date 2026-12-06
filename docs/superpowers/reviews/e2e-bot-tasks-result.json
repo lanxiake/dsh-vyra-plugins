@@ -1,0 +1,19 @@
+{
+  "ranAt": "2026-12-05T13:26:22.953Z",
+  "steps": [
+    {
+      "step": "create",
+      "one": "agent-team-task-k_alpha01",
+      "two": "agent-team-task-k_beta0002"
+    },
+    {
+      "step": "sample",
+      "sentOne": true,
+      "sentTwo": true,
+      "ticks": 40,
+      "overlap": 0,
+      "sawAny": false
+    }
+  ],
+  "verdict": "inconclusive-no-turn"
+}
