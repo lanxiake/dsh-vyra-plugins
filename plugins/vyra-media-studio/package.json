@@ -1,0 +1,62 @@
+{
+  "name": "dsh-vyra-media-studio",
+  "version": "0.1.0",
+  "description": "DeepSeek Harness 插件。自媒体生产系统：线索→拆解→选题→交稿→发布→归因，以账号画像为源头，四类可复用资产沉淀经验。",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./dist/client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-runtime"
+      ]
+    }
+  },
+  "engines": {
+    "node": ">=20",
+    "dsh": ">=0.2.1-rc.5 <0.3.0"
+  },
+  "scripts": {
+    "build": "node scripts/build-client.mjs",
+    "test": "node --test \"test/*.test.mjs\""
+  },
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "dsh-plugin",
+    "media",
+    "content"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lanxiake/dsh-vyra-plugins.git",
+    "directory": "plugins/vyra-media-studio"
+  },
+  "homepage": "https://github.com/lanxiake/dsh-vyra-plugins/tree/master/plugins/vyra-media-studio#readme",
+  "bugs": {
+    "url": "https://github.com/lanxiake/dsh-vyra-plugins/issues"
+  },
+  "files": [
+    "index.js",
+    "lib",
+    "dist",
+    "client",
+    "scripts",
+    "cordis.patch.yml",
+    "locale",
+    "icon.svg",
+    "docs",
+    "README.md",
+    "LICENSE"
+  ]
+}

@@ -1,0 +1,92 @@
+{
+  "meta": {
+    "title": "自媒体工作台",
+    "description": "自媒体生产系统：线索 → 拆解 → 选题 → 交稿 → 发布 → 归因，以账号画像为源头，受众、角度、钩子、系列四类资产持续沉淀。"
+  },
+  "nav": {
+    "today": "今日",
+    "calendar": "排产",
+    "discover": "发现",
+    "teardown": "拆解",
+    "ideas": "选题",
+    "drafts": "工单",
+    "review": "复盘",
+    "assets": "资产库",
+    "account": "账号画像",
+    "trash": "回收站"
+  },
+  "section": {
+    "decide": "决策",
+    "input": "输入",
+    "output": "产出",
+    "settings": "资产与设置"
+  },
+  "action": {
+    "export": "导出",
+    "import": "导入",
+    "theme": "深浅",
+    "reset": "重置"
+  },
+  "empty": {
+    "noAccount": "还没有账号。先建一个，定位句三格缺一不可。",
+    "pickOne": "（选一个）",
+    "none": "暂时是空的"
+  },
+  "field": {
+    "who": "谁",
+    "situation": "在什么处境下",
+    "step": "我帮他把哪一步解决掉",
+    "redLines": "红线（逗号分隔）",
+    "pillar": "内容支柱",
+    "persona": "受众",
+    "audience": "人群描述",
+    "problem": "问题",
+    "angle": "切入角度",
+    "source": "来源",
+    "status": "状态",
+    "priority": "优先",
+    "series": "系列",
+    "name": "名字",
+    "role": "身份 / 岗位",
+    "words": "他会搜的原话（逗号分隔）",
+    "pains": "痛点（逗号分隔）",
+    "hook": "钩子",
+    "hookText": "钩子（≤25 字）",
+    "attention": "押什么",
+    "supports": "正文怎么接住",
+    "type": "类型",
+    "goal": "这个系列想达成什么"
+  },
+  "status": {
+    "todo": "待写",
+    "writing": "在写",
+    "published": "已发"
+  },
+  "angleType": {
+    "scene": "场景",
+    "compare": "对比",
+    "demo": "演示"
+  },
+  "attention": {
+    "situation": "处境认领",
+    "gap": "缺口牵引",
+    "verdict": "判断待验"
+  },
+  "asset": {
+    "persona": "受众",
+    "angle": "角度",
+    "hook": "钩子",
+    "series": "系列"
+  },
+  "button": {
+    "save": "保存",
+    "cancel": "取消",
+    "remove": "删",
+    "edit": "改",
+    "create": "＋ 新建",
+    "confirm": "确认"
+  },
+  "error": {
+    "noAccount": "先建一个账号"
+  }
+}

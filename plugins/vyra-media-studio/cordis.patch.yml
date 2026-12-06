@@ -1,0 +1,8 @@
+# The media-studio service row, inserted at the host plane.
+#
+# No config: the database lives at `~/.dsh/storages/media_studio.db` (or
+# `DSH_HOME`), and the routes this package contributes are registered by its own
+# `apply`. The row exists so the service is a real bundle a profile can enable.
+- insert:
+    - id: media-studio
+      name: 'dsh-vyra-media-studio'

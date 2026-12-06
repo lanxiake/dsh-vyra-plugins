@@ -3,397 +3,1128 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>自媒体生产工作台 · 原型</title>
+<title>自媒体生产系统 · 可交互原型</title>
 <style>
   :root {
-    --bg: #fbfbfd; --panel: #ffffff; --line: #e6e6ec; --text: #1d1d1f; --muted: #6e6e76;
-    --accent: #0a84ff; --soft: #f2f4f7; --ok: #2ea043; --warn: #b35900; --bad: #d1242f;
-    --radius: 12px; --shadow: 0 1px 2px rgba(0,0,0,.05), 0 8px 24px rgba(0,0,0,.06);
+    --bg:#fbfbfd; --panel:#fff; --line:#e6e6ec; --text:#1d1d1f; --muted:#6e6e76;
+    --accent:#0a84ff; --soft:#f2f4f7; --ok:#2ea043; --warn:#b35900; --bad:#d1242f;
+    --flow:#ff6b00; --radius:12px;
   }
-  @media (prefers-color-scheme: dark) {
-    body.dark-auto { --bg: #0f1013; --panel: #17181c; --line: #2a2c33; --text: #e9e9ee; --muted: #9a9aa4; --soft: #1d1f24; --accent: #4c9fff; }
-  }
-  body.dark { --bg: #0f1013; --panel: #17181c; --line: #2a2c33; --text: #e9e9ee; --muted: #9a9aa4; --soft: #1d1f24; --accent: #4c9fff; }
-  * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; }
-  body { background: var(--bg); color: var(--text); font: 14px/1.55 -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
-  .app { display: grid; grid-template-columns: 232px 1fr; height: 100vh; }
+  body.dark { --bg:#0f1013; --panel:#17181c; --line:#2a2c33; --text:#e9e9ee; --muted:#9a9aa4; --soft:#1d1f24; --accent:#4c9fff; --flow:#ff8c42; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; }
+  body { background:var(--bg); color:var(--text); font:14px/1.55 -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; overflow:hidden; }
+  button { font:inherit; }
+  .app { display:grid; grid-template-columns:228px 1fr; height:100vh; }
+  .side { border-right:1px solid var(--line); padding:13px 9px; display:flex; flex-direction:column; gap:10px; background:var(--panel); overflow:auto; }
+  .brand { display:flex; align-items:center; gap:9px; padding:0 8px 3px; }
+  .brand .dot { width:26px; height:26px; border-radius:8px; background:linear-gradient(135deg,#ff2d55,#ff9500); }
+  .brand b { font-size:15px; } .brand small { display:block; color:var(--muted); font-size:11px; font-weight:400; }
+  .flowmap { padding:8px 9px; border:1px dashed var(--line); border-radius:10px; font-size:11px; color:var(--muted); line-height:1.65; }
+  .flowmap b { color:var(--flow); }
+  .nav { display:flex; flex-direction:column; gap:1px; }
+  .nav button { all:unset; cursor:pointer; padding:6px 10px; border-radius:8px; display:flex; align-items:center; gap:7px; font-size:13px; }
+  .nav button:hover { background:var(--soft); }
+  .nav button.on { background:var(--soft); font-weight:600; }
+  .nav .badge { margin-left:auto; font-size:11px; color:var(--muted); font-variant-numeric:tabular-nums; }
+  .nav .stage { font-size:10px; color:var(--muted); padding:6px 10px 2px; letter-spacing:.05em; }
+  .acct { margin-top:auto; border-top:1px solid var(--line); padding:10px 8px 0; }
+  .acct .name { font-weight:600; font-size:13px; }
+  .acct .pos { color:var(--muted); font-size:11px; margin-top:3px; }
+  .acct .facts { margin-top:6px; font-size:11px; color:var(--muted); }
+  .acct .facts b { color:var(--flow); }
 
-  /* sidebar */
-  .side { border-right: 1px solid var(--line); padding: 18px 12px; display: flex; flex-direction: column; gap: 18px; background: var(--panel); }
-  .brand { display: flex; align-items: center; gap: 10px; padding: 0 8px; }
-  .brand .dot { width: 26px; height: 26px; border-radius: 8px; background: linear-gradient(135deg, #ff2d55, #ff9500); }
-  .brand b { font-size: 15px; }
-  .brand small { display: block; color: var(--muted); font-size: 11px; font-weight: 400; }
-  .nav { display: flex; flex-direction: column; gap: 2px; }
-  .nav button { all: unset; cursor: pointer; padding: 8px 10px; border-radius: 8px; color: var(--text); display: flex; align-items: center; gap: 8px; font-size: 13px; }
-  .nav button:hover { background: var(--soft); }
-  .nav button.on { background: var(--soft); font-weight: 600; }
-  .nav .badge { margin-left: auto; font-size: 11px; color: var(--muted); }
-  .acct { margin-top: auto; border-top: 1px solid var(--line); padding: 12px 8px 0; }
-  .acct .name { font-weight: 600; font-size: 13px; }
-  .acct .pos { color: var(--muted); font-size: 11px; margin-top: 4px; }
+  .main { overflow:auto; position:relative; }
+  .top { position:sticky; top:0; z-index:5; background:color-mix(in srgb,var(--bg) 92%,transparent); backdrop-filter:blur(12px); border-bottom:1px solid var(--line); padding:11px 22px; display:flex; align-items:center; gap:9px; }
+  .top h1 { font-size:16px; margin:0; } .top .sub { color:var(--muted); font-size:12px; }
+  .spacer { flex:1; }
+  .btn { all:unset; cursor:pointer; padding:5px 11px; border-radius:9px; border:1px solid var(--line); font-size:13px; background:var(--panel); white-space:nowrap; }
+  .btn:hover { background:var(--soft); }
+  .btn.primary { background:var(--accent); color:#fff; border-color:transparent; }
+  .btn.flow { background:var(--flow); color:#fff; border-color:transparent; }
+  .btn.danger { color:var(--bad); border-color:color-mix(in srgb,var(--bad) 35%,var(--line)); }
+  .btn.small { padding:3px 8px; font-size:12px; }
+  .btn:disabled { opacity:.45; cursor:not-allowed; }
+  .page { padding:17px 22px 60px; display:none; } .page.on { display:block; }
 
-  /* main */
-  .main { overflow: auto; }
-  .top { position: sticky; top: 0; z-index: 5; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(12px); border-bottom: 1px solid var(--line); padding: 14px 28px; display: flex; align-items: center; gap: 14px; }
-  .top h1 { font-size: 17px; margin: 0; }
-  .top .sub { color: var(--muted); font-size: 12px; }
-  .spacer { flex: 1; }
-  .btn { all: unset; cursor: pointer; padding: 7px 13px; border-radius: 9px; border: 1px solid var(--line); font-size: 13px; background: var(--panel); }
-  .btn:hover { background: var(--soft); }
-  .btn.primary { background: var(--accent); color: #fff; border-color: transparent; }
-  .btn.primary:hover { filter: brightness(1.06); }
-  .btn.ghost { border-color: transparent; color: var(--muted); }
+  .grid { display:grid; gap:12px; } .g3 { grid-template-columns:repeat(3,minmax(0,1fr)); } .g2 { grid-template-columns:repeat(2,minmax(0,1fr)); } .g4 { grid-template-columns:repeat(4,minmax(0,1fr)); }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); padding:13px; }
+  .card h3 { margin:0 0 9px; font-size:12px; color:var(--muted); font-weight:600; letter-spacing:.02em; display:flex; align-items:center; gap:7px; }
+  .kpi { font-size:24px; font-weight:650; letter-spacing:-.02em; }
+  .kpi small { font-size:12px; font-weight:400; color:var(--muted); margin-left:5px; }
 
-  .page { padding: 22px 28px 60px; display: none; }
-  .page.on { display: block; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th,td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--muted); font-weight:600; font-size:12px; background:var(--soft); position:sticky; top:0; z-index:1; }
+  tbody tr:hover td { background:color-mix(in srgb,var(--soft) 55%,transparent); }
+  tbody tr.sel td { background:color-mix(in srgb,var(--accent) 8%,transparent); }
+  .num { font-variant-numeric:tabular-nums; color:var(--muted); }
+  .acts { display:flex; gap:3px; justify-content:flex-end; flex-wrap:wrap; }
 
-  /* cards & grid */
-  .grid { display: grid; gap: 14px; }
-  .g3 { grid-template-columns: repeat(3, minmax(0,1fr)); }
-  .g2 { grid-template-columns: repeat(2, minmax(0,1fr)); }
-  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
-  .card h3 { margin: 0 0 10px; font-size: 13px; color: var(--muted); font-weight: 600; letter-spacing: .02em; }
-  .kpi { font-size: 28px; font-weight: 650; letter-spacing: -.02em; }
-  .kpi small { font-size: 12px; font-weight: 400; color: var(--muted); margin-left: 6px; }
+  .pill { display:inline-flex; align-items:center; gap:3px; padding:1px 7px; border-radius:999px; font-size:11px; border:1px solid var(--line); background:var(--soft); white-space:nowrap; }
+  .pill.ok { color:var(--ok); border-color:color-mix(in srgb,var(--ok) 35%,var(--line)); }
+  .pill.warn { color:var(--warn); border-color:color-mix(in srgb,var(--warn) 35%,var(--line)); }
+  .pill.bad { color:var(--bad); border-color:color-mix(in srgb,var(--bad) 35%,var(--line)); }
+  .pill.pub { color:var(--accent); border-color:color-mix(in srgb,var(--accent) 35%,var(--line)); }
+  .pill.flow { color:var(--flow); border-color:color-mix(in srgb,var(--flow) 40%,var(--line)); }
 
-  /* table */
-  table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
-  th { color: var(--muted); font-weight: 600; font-size: 12px; background: var(--soft); position: sticky; top: 0; }
-  tr:hover td { background: color-mix(in srgb, var(--soft) 60%, transparent); }
-  .num { font-variant-numeric: tabular-nums; color: var(--muted); }
+  .strip { display:flex; margin-bottom:12px; }
+  .step { flex:1; border:1px solid var(--line); background:var(--panel); padding:8px 10px; position:relative; cursor:pointer; }
+  .step:first-child { border-radius:10px 0 0 10px; } .step:last-child { border-radius:0 10px 10px 0; }
+  .step + .step { border-left:none; }
+  .step:hover { background:var(--soft); }
+  .step .t { font-size:13px; font-weight:600; } .step .d { font-size:11px; color:var(--muted); }
+  .step.hot { background:color-mix(in srgb,var(--flow) 9%,var(--panel)); border-color:color-mix(in srgb,var(--flow) 40%,var(--line)); }
+  .step.hot .t { color:var(--flow); }
+  .step .cnt { position:absolute; right:9px; top:7px; font-size:11px; color:var(--muted); font-variant-numeric:tabular-nums; }
 
-  .pill { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 999px; font-size: 11px; border: 1px solid var(--line); background: var(--soft); }
-  .pill.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 35%, var(--line)); }
-  .pill.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 35%, var(--line)); }
-  .pill.bad { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 35%, var(--line)); }
-  .pill.pub { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); }
+  .layers { display:grid; grid-template-columns:196px 1fr; gap:12px; }
+  .layer-list { display:flex; flex-direction:column; gap:5px; }
+  .layer-list button { all:unset; cursor:pointer; padding:7px 10px; border-radius:9px; border:1px solid var(--line); display:flex; gap:6px; align-items:center; font-size:13px; }
+  .layer-list button.on { border-color:var(--flow); background:color-mix(in srgb,var(--flow) 8%,var(--panel)); }
+  .layer-list .state { margin-left:auto; font-size:11px; }
+  .field { margin-bottom:11px; }
+  .field > label { display:block; font-size:12px; color:var(--muted); margin-bottom:3px; }
+  .field .hint { font-size:11px; color:var(--muted); margin-top:3px; }
+  .field .err { font-size:11px; color:var(--bad); margin-top:3px; }
+  input[type=text],input[type=number],input[type=date],textarea,select { width:100%; padding:6px 9px; border-radius:8px; border:1px solid var(--line); background:var(--bg); color:var(--text); font:inherit; }
+  textarea { min-height:58px; resize:vertical; }
+  .invalid { border-color:var(--bad) !important; }
+  .seg { display:inline-flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; flex-wrap:wrap; }
+  .seg button { all:unset; cursor:pointer; padding:4px 10px; font-size:12px; }
+  .seg button.on { background:var(--flow); color:#fff; }
+  .seg button:disabled { opacity:.4; cursor:not-allowed; }
 
-  /* teardown */
-  .layers { display: grid; grid-template-columns: 220px 1fr; gap: 16px; }
-  .layer-list { display: flex; flex-direction: column; gap: 6px; }
-  .layer-list button { all: unset; cursor: pointer; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); display: flex; gap: 8px; align-items: center; font-size: 13px; }
-  .layer-list button.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--panel)); }
-  .layer-list .state { margin-left: auto; font-size: 11px; }
-  .field { margin-bottom: 14px; }
-  .field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; }
-  .field .hint { font-size: 11px; color: var(--muted); margin-top: 4px; }
-  .field .hint.bad { color: var(--bad); }
-  input[type=text], textarea, select { width: 100%; padding: 8px 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font: inherit; }
-  textarea { min-height: 68px; resize: vertical; }
-  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
-  .seg button { all: unset; cursor: pointer; padding: 6px 12px; font-size: 12px; }
-  .seg button.on { background: var(--accent); color: #fff; }
+  .board { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:8px; }
+  .col { background:var(--soft); border:1px solid var(--line); border-radius:var(--radius); padding:7px; min-height:170px; }
+  .col h4 { margin:0 0 7px; font-size:12px; color:var(--muted); display:flex; justify-content:space-between; }
+  .ticket { background:var(--panel); border:1px solid var(--line); border-radius:9px; padding:7px; margin-bottom:5px; font-size:12px; cursor:pointer; }
+  .ticket:hover { border-color:var(--accent); }
+  .ticket b { display:block; font-size:12.5px; margin-bottom:2px; }
+  .ticket .meta { color:var(--muted); font-size:11px; }
 
-  /* kanban */
-  .board { display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); gap: 12px; }
-  .col { background: var(--soft); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px; min-height: 220px; }
-  .col h4 { margin: 0 0 10px; font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; }
-  .ticket { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin-bottom: 8px; font-size: 12px; }
-  .ticket b { display: block; font-size: 13px; margin-bottom: 4px; }
-  .ticket .meta { color: var(--muted); font-size: 11px; }
+  .funnel { display:flex; flex-direction:column; gap:5px; }
+  .bar { height:32px; border-radius:8px; background:color-mix(in srgb,var(--accent) 15%,var(--soft)); display:flex; align-items:center; padding:0 11px; font-size:12px; gap:9px; }
+  .bar b { font-variant-numeric:tabular-nums; }
+  .bar .ratio { margin-left:auto; color:var(--muted); }
+  .bar.drop { background:color-mix(in srgb,var(--bad) 16%,var(--soft)); }
+  .callout { border-left:3px solid var(--flow); background:color-mix(in srgb,var(--flow) 7%,var(--panel)); padding:9px 11px; border-radius:0 9px 9px 0; font-size:13px; }
 
-  /* funnel */
-  .funnel { display: flex; flex-direction: column; gap: 8px; }
-  .bar { height: 38px; border-radius: 8px; background: color-mix(in srgb, var(--accent) 18%, var(--soft)); display: flex; align-items: center; padding: 0 12px; font-size: 12px; gap: 10px; }
-  .bar b { font-variant-numeric: tabular-nums; }
-  .bar .ratio { margin-left: auto; color: var(--muted); }
-  .bar.drop { background: color-mix(in srgb, var(--bad) 16%, var(--soft)); }
-  .callout { border-left: 3px solid var(--accent); background: color-mix(in srgb, var(--accent) 7%, var(--panel)); padding: 12px 14px; border-radius: 0 10px 10px 0; font-size: 13px; }
+  .trace { font-size:11px; color:var(--muted); }
+  .muted { color:var(--muted); } .row { display:flex; gap:8px; align-items:center; } .stack { display:flex; flex-direction:column; gap:7px; }
+  .wb { border:1px solid var(--line); border-radius:9px; padding:8px; display:flex; gap:8px; align-items:flex-start; }
+  .wb .desc { font-size:12px; flex:1; } .wb .desc b { display:block; font-size:12.5px; }
+  .fact { border-left:2px solid var(--flow); padding:5px 9px; font-size:12.5px; background:color-mix(in srgb,var(--flow) 5%,transparent); border-radius:0 8px 8px 0; margin-bottom:6px; display:flex; gap:7px; align-items:flex-start; }
+  .fact .m { color:var(--muted); font-size:11px; }
+  .fact .body { flex:1; }
+  .empty { padding:20px; text-align:center; color:var(--muted); font-size:13px; }
+  .toolbar { display:flex; gap:7px; align-items:center; margin-bottom:9px; flex-wrap:wrap; }
+  .toolbar input[type=text] { width:220px; }
+  .toolbar select { width:auto; min-width:110px; }
+  .bulkbar { background:color-mix(in srgb,var(--accent) 10%,var(--panel)); border:1px solid color-mix(in srgb,var(--accent) 30%,var(--line)); border-radius:9px; padding:6px 10px; display:flex; gap:8px; align-items:center; margin-bottom:9px; font-size:12.5px; }
+  .cal { display:grid; grid-template-columns:repeat(7,1fr); gap:6px; }
+  .cal .day { background:var(--panel); border:1px solid var(--line); border-radius:9px; min-height:104px; padding:6px; font-size:11.5px; }
+  .cal .day.today { border-color:var(--flow); }
+  .cal .day h5 { margin:0 0 5px; font-size:11px; color:var(--muted); display:flex; justify-content:space-between; }
+  .cal .item { background:color-mix(in srgb,var(--accent) 12%,var(--panel)); border-radius:6px; padding:3px 5px; margin-bottom:3px; font-size:11px; cursor:pointer; }
+  .cal .item:hover { background:color-mix(in srgb,var(--accent) 22%,var(--panel)); }
+  .cal .item.flowy { background:color-mix(in srgb,var(--flow) 16%,var(--panel)); }
 
-  .muted { color: var(--muted); }
-  .row { display: flex; gap: 10px; align-items: center; }
-  .stack { display: flex; flex-direction: column; gap: 10px; }
-  .hidden { display: none !important; }
-  .toast { position: fixed; right: 20px; bottom: 20px; background: var(--text); color: var(--bg); padding: 10px 14px; border-radius: 10px; font-size: 13px; opacity: 0; transform: translateY(8px); transition: .2s; pointer-events: none; }
-  .toast.on { opacity: 1; transform: none; }
+  .mask { position:fixed; inset:0; background:rgba(0,0,0,.35); display:none; align-items:center; justify-content:center; z-index:50; padding:20px; }
+  .mask.on { display:flex; }
+  .modal { background:var(--panel); border-radius:14px; border:1px solid var(--line); width:min(680px,100%); max-height:88vh; display:flex; flex-direction:column; box-shadow:0 20px 60px rgba(0,0,0,.28); }
+  .modal header { padding:12px 15px; border-bottom:1px solid var(--line); display:flex; align-items:center; gap:9px; }
+  .modal header b { font-size:14px; }
+  .modal .body { padding:13px 15px; overflow:auto; }
+  .modal footer { padding:10px 15px; border-top:1px solid var(--line); display:flex; gap:7px; justify-content:flex-end; flex-wrap:wrap; }
+  .refs { background:var(--soft); border-radius:9px; padding:8px 10px; font-size:12px; }
+  .refs li { margin-left:15px; }
+  .toast { position:fixed; right:16px; bottom:16px; background:var(--text); color:var(--bg); padding:9px 13px; border-radius:9px; font-size:13px; opacity:0; transform:translateY(8px); transition:.2s; pointer-events:none; z-index:100; max-width:420px; }
+  .toast.on { opacity:1; transform:none; }
+  .toast.err { background:var(--bad); color:#fff; }
+  .chk { width:14px; height:14px; cursor:pointer; }
 </style>
 </head>
 <body>
 <div class="app">
   <aside class="side">
-    <div class="brand">
-      <div class="dot"></div>
-      <div><b>生产工作台</b><small>Media Studio</small></div>
-    </div>
+    <div class="brand"><div class="dot"></div><div><b>生产系统</b><small>Media Studio</small></div></div>
+    <div class="flowmap">主线：<b>发现 → 拆解 → 选题 → 交稿 → 发布 → 归因</b><br>资产：<b>受众 · 角度 · 钩子 · 事实</b></div>
     <nav class="nav" id="nav">
-      <button data-page="overview" class="on">◎ 概览</button>
-      <button data-page="ideas">☰ 选题 <span class="badge" id="badge-ideas">12</span></button>
-      <button data-page="teardown">◇ 拆解 <span class="badge" id="badge-teardown">3</span></button>
-      <button data-page="contents">▤ 工单 <span class="badge" id="badge-contents">5</span></button>
-      <button data-page="review">▥ 复盘</button>
+      <div class="stage">① 决策</div>
+      <button data-page="today">◎ 今日</button>
+      <button data-page="calendar">▦ 排产</button>
+      <div class="stage">② 输入</div>
+      <button data-page="discover">⌕ 发现<span class="badge" id="b-discover">0</span></button>
+      <button data-page="teardown">◇ 拆解<span class="badge" id="b-teardown">0</span></button>
+      <button data-page="ideas">☰ 选题<span class="badge" id="b-ideas">0</span></button>
+      <div class="stage">③ 产出</div>
+      <button data-page="drafts">▤ 工单<span class="badge" id="b-drafts">0</span></button>
+      <button data-page="review">▥ 复盘<span class="badge" id="b-review">0</span></button>
+      <div class="stage">④ 资产与设置</div>
+      <button data-page="assets">◆ 资产库<span class="badge" id="b-assets">0</span></button>
+      <button data-page="account">◈ 账号画像</button>
+      <button data-page="trash">⌫ 回收站<span class="badge" id="b-trash">0</span></button>
     </nav>
     <div class="acct">
-      <div class="name">我的 DSH 插件号</div>
-      <div class="pos">不懂技术的职场人，正被每周重复的表格活拖住时，我帮他先把那份表跑通</div>
+      <div class="name" id="acct-name">—</div>
+      <div class="pos" id="acct-pos">—</div>
+      <div class="facts">事实 <b id="acct-facts">0</b> 条 · 受众 <b id="acct-personas">0</b> 类</div>
     </div>
   </aside>
 
   <main class="main">
     <header class="top">
-      <div>
-        <h1 id="title">概览</h1>
-        <div class="sub" id="subtitle">本周 3 条待排 · 26 条措施</div>
-      </div>
+      <div><h1 id="title">今日</h1><div class="sub" id="subtitle">—</div></div>
       <div class="spacer"></div>
-      <button class="btn ghost" id="theme">切换深浅</button>
-      <button class="btn" onclick="toast('原型：新建选题走 R2 校验')">＋ 新选题</button>
-      <button class="btn primary" onclick="toast('原型：取材四问句表单')">取材</button>
+      <button class="btn small" onclick="exportData()">导出</button>
+      <button class="btn small" onclick="importData()">导入</button>
+      <button class="btn small" id="theme">深浅</button>
+      <button class="btn small" onclick="resetAll()">重置</button>
     </header>
-
-    <!-- 概览 -->
-    <section class="page on" id="page-overview">
-      <div class="grid g3" style="margin-bottom:14px">
-        <div class="card"><h3>待写选题</h3><div class="kpi">12<small>条 / 共 26</small></div><div class="muted" style="margin-top:6px">其中 4 条来源可追溯到拆解</div></div>
-        <div class="card"><h3>本周发布</h3><div class="kpi">2<small>条</small></div><div class="muted" style="margin-top:6px">下一条排期：周四 20:00</div></div>
-        <div class="card"><h3>最近一次复盘</h3><div class="kpi">卡在点击<small>改封面</small></div><div class="muted" style="margin-top:6px">曝光 1,240 → 点击 31（2.5%）</div></div>
-      </div>
-      <div class="grid g2">
-        <div class="card">
-          <h3>今日该做的三件事</h3>
-          <div class="stack">
-            <div class="row"><span class="pill warn">待写</span> #17 周报自动化：给同事的三步演示</div>
-            <div class="row"><span class="pill pub">待发</span> #14 我把每周两小时的表格活砍到 5 分钟</div>
-            <div class="row"><span class="pill">补数据</span> #11 发布 24 小时到了，还没抄完读数</div>
-          </div>
-        </div>
-        <div class="card">
-          <h3>断更与健康度</h3>
-          <div class="stack">
-            <div class="row"><span class="muted">最近一次新增选题</span><span class="spacer"></span><b>2 天前</b></div>
-            <div class="row"><span class="muted">空壳被拒次数</span><span class="spacer"></span><b>7 次</b></div>
-            <div class="row"><span class="muted">来源分布</span><span class="spacer"></span><span>拆解 9 · 取材 11 · 手动 6</span></div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- 选题 -->
-    <section class="page" id="page-ideas">
-      <div class="row" style="margin-bottom:12px">
-        <div class="seg" id="idea-filter">
-          <button class="on" data-f="all">全部</button>
-          <button data-f="todo">待写</button>
-          <button data-f="writing">在写</button>
-          <button data-f="published">已发</button>
-        </div>
-        <div class="spacer"></div>
-        <span class="muted" id="idea-count">26 条</span>
-      </div>
-      <div class="card" style="padding:0; overflow:auto; max-height: 64vh">
-        <table id="idea-table">
-          <thead><tr><th style="width:56px">编号</th><th>人群</th><th>问题</th><th style="width:180px">切入角度</th><th style="width:110px">来源</th><th style="width:76px">状态</th><th>备注</th></tr></thead>
-          <tbody></tbody>
-        </table>
-      </div>
-      <p class="muted" style="margin-top:10px; font-size:12px">三条校验：人群要含处境+岗位、问题要是一件具体的事、角度只能是 场景 / 对比 / 演示。三格不齐的条目会被拒收。</p>
-    </section>
-
-    <!-- 拆解 -->
-    <section class="page" id="page-teardown">
-      <div class="layers">
-        <div class="layer-list" id="layer-list">
-          <button class="on" data-layer="audience"><span>1</span>人群层 <span class="state pill ok">已填</span></button>
-          <button data-layer="hook"><span>2</span>钩子层 <span class="state pill ok">已填</span></button>
-          <button data-layer="structure"><span>3</span>结构层 <span class="state pill warn">待补</span></button>
-          <button data-layer="action"><span>4</span>动作层 <span class="state pill ok">已填</span></button>
-          <button data-layer="distribution"><span>5</span>分发层 <span class="state pill">未填</span></button>
-        </div>
-        <div class="card" id="layer-panel"></div>
-      </div>
-    </section>
-
-    <!-- 工单 -->
-    <section class="page" id="page-contents">
-      <div class="board" id="board"></div>
-      <p class="muted" style="margin-top:12px; font-size:12px">状态只允许逐级推进（灵感 → 大纲 → 草稿 → 待发 → 已发）；钩子必须写明正文用什么接住。</p>
-    </section>
-
-    <!-- 复盘 -->
-    <section class="page" id="page-review">
-      <div class="grid g2">
-        <div class="card">
-          <h3>这条内容的漏斗</h3>
-          <div class="funnel" id="funnel"></div>
-          <div class="callout" style="margin-top:14px" id="verdict"></div>
-        </div>
-        <div class="card">
-          <h3>两轮读数</h3>
-          <table>
-            <thead><tr><th>指标</th><th>首 1 小时</th><th>24 小时</th></tr></thead>
-            <tbody>
-              <tr><td>曝光</td><td class="num">1,240</td><td class="num">5,890</td></tr>
-              <tr><td>点击</td><td class="num">31</td><td class="num">212</td></tr>
-              <tr><td>完读</td><td class="num">8</td><td class="num">94</td></tr>
-              <tr><td>互动</td><td class="num">1</td><td class="num">11</td></tr>
-            </tbody>
-          </table>
-          <div style="margin-top:14px" class="stack">
-            <div class="row"><span class="muted">本轮改的变量</span><span class="spacer"></span><span class="pill">封面</span></div>
-            <div class="row"><span class="muted">当晚判断</span><span class="spacer"></span><span>觉得卡在点击</span></div>
-          </div>
-        </div>
-      </div>
-    </section>
+    <section class="page on" id="page-today"></section>
+    <section class="page" id="page-calendar"></section>
+    <section class="page" id="page-discover"></section>
+    <section class="page" id="page-teardown"></section>
+    <section class="page" id="page-ideas"></section>
+    <section class="page" id="page-drafts"></section>
+    <section class="page" id="page-review"></section>
+    <section class="page" id="page-assets"></section>
+    <section class="page" id="page-account"></section>
+    <section class="page" id="page-trash"></section>
   </main>
 </div>
+<div class="mask" id="mask"><div class="modal" id="modal"></div></div>
 <div class="toast" id="toast"></div>
 
 <script>
-  const $ = (s, r = document) => r.querySelector(s)
-  const $$ = (s, r = document) => [...r.querySelectorAll(s)]
+/* ================= 状态 ================= */
+const seed = () => ({
+  account: {
+    id:'acct-1', name:'我的 DSH 插件号',
+    who:'不懂技术的职场人', situation:'被每周重复的表格活拖住时', step:'先把那份表跑通',
+    redLines:['不写夸大承诺','不编用户案例','不硬塞联系方式'],
+    pillars:[{ id:'p1', name:'把重复活自动化', personaIds:['pe1','pe2'] },{ id:'p2', name:'一个人替代重复劳动', personaIds:['pe2'] }],
+    facts:[
+      { id:'f1', text:'处境开头的图文，完读率比产品介绍类高 2 倍', from:'归因 #5', times:3 },
+      { id:'f2', text:'封面把标题重写一遍 → 点击率掉一半', from:'归因 #3', times:2 },
+    ],
+  },
+  personas:[
+    { id:'pe1', name:'报表岗行政', role:'行政 / 运营', situation:'每周一早上要交周报，数据散在三个系统', words:['周报数据怎么自动汇总','每天手动粘贴表格太浪费时间'], pains:['表格式不统一','总在重复粘'], tone:'务实，不废话' },
+    { id:'pe2', name:'产品助理', role:'产品 / 项目助理', situation:'访谈记录散在十几个文档里要整理', words:['录音转文字后怎么整理'], pains:['找不到重点','整理要两小时'], tone:'想省时间，怕麻烦' },
+  ],
+  angles:[
+    { id:'an1', name:'处境开场→三步操作', type:'scene', hook:'每周一早上第一件事，是…', fits:['pe1'], uses:3 },
+    { id:'an2', name:'手做 vs 脚本跑一遍', type:'compare', hook:'同样一件事，我做了两遍', fits:['pe1','pe2'], uses:1 },
+    { id:'an3', name:'把一份乱的表丢进去', type:'demo', hook:'这份表我也不想动', fits:['pe2'], uses:0 },
+  ],
+  hooks:[
+    { id:'h1', text:'周报我做了个东西让它自己跑', attention:'situation', supports:'第一段直接说周一早上的处境', uses:2, best:{ ctr:0.058 } },
+    { id:'h2', text:'两小时的表，现在五分钟', attention:'gap', supports:'第二段立刻兑现', uses:1, best:{ ctr:0.041 } },
+    { id:'h3', text:'别再手工粘表了', attention:'verdict', supports:'下判断，逼读者验证', uses:1, best:{ ctr:0.033 } },
+  ],
+  discoveries:[
+    { id:'d1', platform:'小红书', title:'周报我做了个东西让它自己跑', excerpt:'每周一早上第一件事，是把三个系统里的数据一条条粘进表格……', engagement:3200, status:'torn', blocked:'', at:'3 天前' },
+    { id:'d2', platform:'小红书', title:'别再手工粘表了，试试这 3 步', excerpt:'以前我每周要花两小时做表，后来改成这三步……', engagement:1800, status:'new', blocked:'', at:'1 天前' },
+    { id:'d3', platform:'B站', title:'打工人效率工具合集（第 3 期）', excerpt:'这期聊聊怎么把重复劳动交给脚本……', engagement:5600, status:'new', blocked:'', at:'今天' },
+    { id:'d4', platform:'小红书', title:'（抓取失败）', excerpt:'', engagement:null, status:'blocked', blocked:'需要登录小红书', at:'今天' },
+  ],
+  teardowns:[{
+    id:'t1', discoveryId:'d2', title:'别再手工粘表了，试试这 3 步',
+    audience:{ sentence:'写给「每周一早上要交报表」的行政与运营岗，他要解决的是数据要一条条从三个系统里粘出来。', raw:'「周报数据怎么自动汇总」', personaId:'pe1' },
+    hook:{ cover:'周报我做了个东西让它自己跑', title:'每周两小时的表格活，现在五分钟', first:'每周一早上第一件事，是把三个系统里的数据一条条粘进表格。', gapSize:'right', real:'real', reasoning:'缺口指向一件具体的物：那个「东西」' },
+    structure:{ rows:[{from:'',to:'处境：周一早上粘数据'},{from:'那怎么办',to:'跑一次两分钟 → 欠下「怎么用」'},{from:'它怎么用',to:'三步操作 → 欠下「不会写代码怎么办」'},{from:'不会写代码怎么办',to:'不用代码的替代 → 欠下「出错怎么办」'}], sentence:'四段都在还上一段欠下的东西' },
+    action:{ takeaway:'一张五步检查清单', next:'把你这周的表格按这个顺序排一遍', credibility:'authority', sentence:'给得出具体的物' },
+    distribution:{ contentTag:'自动化处理重复表格', accountTag:'办公效率方向', signal:'completion', evidence:'评论区在追问细节', sentence:'靠完读率过关' },
+    done:true, model:{ id:'m1', skeleton:['处境','承诺','三步操作','兜底'], gapType:'缺口牵引', offer:'一张五步检查清单' },
+  }],
+  materials:[{ id:'mt1', took:'两小时', whoElse:'同事也在手工做', worst:'三个系统格式不统一', step:'把整理顺序写出来', personaId:'pe1', ideaIds:[] }],
+  ideas:[
+    { id:'i1', no:11, personaId:'pe1', audience:'每周要交周报的运营岗', problem:'每周一早上手动从三个后台粘数据、校对三遍', angleId:'an2', angle:'手做一遍 vs 脚本跑一遍', source:{ kind:'teardown', ref:'t1' }, structureRef:'m1', status:'published', priority:0, seriesId:'s1', notes:'' },
+    { id:'i2', no:12, personaId:'pe1', audience:'做行政的，月底汇总各部门报销单', problem:'收到一堆不同格式的表，要挨个对齐列', angleId:'an3', angle:'把一份乱的表丢进去', source:{ kind:'material', ref:'mt1' }, structureRef:null, status:'todo', priority:0, seriesId:null, notes:'' },
+    { id:'i3', no:13, personaId:'pe2', audience:'刚转岗做产品助理的', problem:'录音转出来的文字散在十来个文档里', angleId:'an1', angle:'周二下午整理访谈', source:{ kind:'manual' }, structureRef:null, status:'todo', priority:0, seriesId:null, notes:'' },
+    { id:'i4', no:14, personaId:'pe1', audience:'不懂技术的职场人', problem:'同一份表每周重排一次，格式全靠手工调', angleId:'an3', angle:'一份模板套三份来源', source:{ kind:'teardown', ref:'t1' }, structureRef:'m1', status:'writing', priority:0, seriesId:'s1', notes:'' },
+  ],
+  drafts:[
+    { id:'k1', ideaId:'i4', title:'两小时表格活砍到五分钟', hookIds:['h1'], status:'draft', deskId:'desk-88', body:'', versions:[], ab:[{ id:'v-a', name:'A 处境开场', which:'h1' },{ id:'v-b', name:'B 结果前置', which:'h2' }] },
+    { id:'k2', ideaId:'i3', title:'访谈记录散在十几个文档', hookIds:[], status:'idea', deskId:null, body:'', versions:[], ab:[] },
+  ],
+  publishes:[
+    { id:'pu1', draftId:'k1', url:'https://xhs/11', abId:'v-a', first:{ exposure:1240, clicks:31, completions:8, interactions:1 }, day:{ exposure:5890, clicks:212, completions:94, interactions:11 }, variable:'cover', scheduledAt:'2026-12-06', comments:[] },
+  ],
+  attributions:[], series:[{ id:'s1', name:'表格自动化系列', goal:'让行政岗意识到重复劳动可以消失' }],
+  trash:[],
+})
+let S = seed()
+const clone = x => JSON.parse(JSON.stringify(x))
 
-  /* nav */
-  const titles = { overview: ['概览', '本周 3 条待排 · 26 条措施'], ideas: ['选题池', '七列表 · 三格校验'], teardown: ['爆款拆解', '五层框架 · 落点句齐全才算拆完'], contents: ['内容工单', '从灵感到已发的状态机'], review: ['复盘', '两轮读数 · 漏斗归因'] }
-  $('#nav').addEventListener('click', (e) => {
-    const b = e.target.closest('button[data-page]'); if (!b) return
-    $$('#nav button').forEach((x) => x.classList.toggle('on', x === b))
-    const id = b.dataset.page
-    $$('.page').forEach((p) => p.classList.toggle('on', p.id === 'page-' + id))
-    $('#title').textContent = titles[id][0]; $('#subtitle').textContent = titles[id][1]
-    if (id === 'teardown') renderLayer(currentLayer)
-    if (id === 'review') renderReview()
-  })
+/* ================= 工具 ================= */
+const $ = (s, r = document) => r.querySelector(s)
+const $$ = (s, r = document) => [...r.querySelectorAll(s)]
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]))
+const uid = p => p + '-' + Math.random().toString(36).slice(2, 7)
+const byId = (arr, id) => (arr || []).find(x => x.id === id)
+let toastT
+function toast(m, err) { const el = $('#toast'); el.textContent = m; el.className = 'toast on' + (err ? ' err' : ''); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), 2400) }
 
-  $('#theme').onclick = () => document.body.classList.toggle('dark')
+const ST = { todo:['待写',''], writing:['在写','warn'], published:['已发','pub'] }
+const DST = [['idea','灵感'],['outline','大纲'],['draft','草稿'],['ready','待发'],['published','已发']]
+const ANGLE_T = { scene:'场景', compare:'对比', demo:'演示' }
+const ATT = { situation:'处境认领', gap:'缺口牵引', verdict:'判断待验' }
+const CRED = { reciprocity:'互惠', authority:'权威', social:'社会认同', other:'其它' }
+const SIG = { click:'点击率', completion:'完读率', engagement:'互动率' }
+const SENSITIVE = ['最','第一','绝对','保证','稳赚','必看','速成','永不','100%','根治']
+const serialize = (obj, fn) => JSON.stringify(obj, fn, 2)
 
-  let t
-  function toast(msg) {
-    const el = $('#toast'); el.textContent = msg; el.classList.add('on')
-    clearTimeout(t); t = setTimeout(() => el.classList.remove('on'), 2200)
-  }
+/* ================= 校验 ================= */
+const BAD_AUD = ['所有人','大家','职场人','年轻人','上班族','普通人']
+const BAD_PROB = ['效率低','效率不高','不会用','不会操作','很难','太麻烦']
+function validateIdea(d) {
+  const e = {}
+  if (!d.personaId) e.persona = '必须选一个受众（可在资产库新建）'
+  const a = (d.audience || '').trim()
+  if (a.length < 6) e.audience = '要写清是谁 + 什么处境，至少 6 个字'
+  else if (BAD_AUD.includes(a)) e.audience = `「${a}」换谁都能套，写具体些`
+  const p = (d.problem || '').trim()
+  if (p.length < 6) e.problem = '要是一件具体的事，至少 6 个字'
+  else if (BAD_PROB.includes(p)) e.problem = `「${p}」不是一件事，写他具体要干嘛`
+  if (!d.angleId && !(d.angle || '').trim()) e.angle = '选一个角度，或现场写一个'
+  return e
+}
+function checkSensitive(text) { const hit = SENSITIVE.filter(w => text.includes(w)); return hit }
 
-  /* ideas */
-  const ideas = [
-    { no: 11, audience: '每周要交周报的运营岗，手上三个系统导出的表', problem: '每周一早上手动从三个后台粘数据、校对三遍', angle: '对比：手做一遍 vs 脚本跑一遍', source: 'teardown:#2', status: 'published', note: '已发，卡在点击' },
-    { no: 12, audience: '做行政的，月底要汇总各部门报销单', problem: '收到一堆不同格式的表，要挨个对齐列', angle: '演示：把一份乱的表丢进去', source: 'material:m4', status: 'todo', note: '素材齐' },
-    { no: 13, audience: '刚转岗做产品助理的，要整理访谈记录', problem: '录音转出来的文字散在十来个文档里', angle: '场景：周二下午整理访谈', source: 'manual', status: 'todo', note: '' },
-    { no: 14, audience: '不懂技术的职场人，被重复表格活拖住', problem: '同一份表每周重排一次，格式全靠手工调', angle: '演示：一份模板套三份来源', source: 'teardown:#1', status: 'writing', note: '稿子已有初版' },
-    { no: 15, audience: '小团队里负责客服的，要整理用户反馈', problem: '微信群里零零散散的反馈没人归类', angle: '对比：三段话 vs 一张表', source: 'material:m2', status: 'todo', note: '' },
-    { no: 16, audience: '做财务的，每月要核三张表之间的差异', problem: '两个版本的数对不上，要逐行比对', angle: '演示：十分钟对完两个月', source: 'manual', status: 'todo', note: '待补素材' },
-    { no: 17, audience: '每周要写周报的产品岗', problem: '零散记录凑成一份汇报，光整理要两小时', angle: '对比：手写 vs 结构化模板', source: 'teardown:#2', status: 'todo', note: '结构模型：处境→承诺→三步' },
-    { no: 18, audience: '负责会议纪要的行政', problem: '会开完两小时没整理完纪要', angle: '场景：会刚结束的五分钟', source: 'material:m5', status: 'todo', note: '' }
+/* ================= 派生 ================= */
+const ideasOfTear = tId => S.ideas.filter(i => i.source.kind === 'teardown' && i.source.ref === tId)
+const ideasOfMat = mId => S.ideas.filter(i => i.source.kind === 'material' && i.source.ref === mId)
+const draftsOfIdea = iId => S.drafts.filter(k => k.ideaId === iId)
+const pubsOfDraft = kId => S.publishes.filter(p => p.draftId === kId)
+const attrOfPub = pId => S.attributions.find(a => a.publishId === pId)
+const personaOf = id => byId(S.personas, id)
+const personaName = id => personaOf(id)?.name || '（未指定）'
+function srcLabel(s) {
+  if (s.kind === 'teardown') { const t = byId(S.teardowns, s.ref); return t ? `拆解：${t.title.slice(0,9)}` : '拆解（已删除）' }
+  if (s.kind === 'material') { const m = byId(S.materials, s.ref); return m ? `取材：${m.worst.slice(0,9)}` : '取材（已删除）' }
+  return '手动'
+}
+const danglingOf = i => i.source.kind !== 'manual' && !(i.source.kind === 'teardown' ? byId(S.teardowns, i.source.ref) : byId(S.materials, i.source.ref))
+
+/* ================= 渲染调度 ================= */
+const TITLES = {
+  today:['今日','按优先级排好的事'], calendar:['排产','这一周哪几天发什么'],
+  discover:['发现','接 Agent Reach · 抓不到就说清楚'], teardown:['爆款拆解','五层框架 · 落点句齐全才算拆完'],
+  ideas:['选题池','受众 · 角度 · 来源都可追'], drafts:['内容工单','从灵感到已发 · 交给 media-desk'],
+  review:['复盘','漏斗归因 · 三条路径分开回写'], assets:['资产库','受众 / 角度 / 钩子 / 系列'],
+  account:['账号画像','全系统的源头 · 归因在这里长大'], trash:['回收站','删掉的都在这，可恢复'],
+}
+let PAGE = 'today'
+function go(id) { PAGE = id; $$('#nav button[data-page]').forEach(b => b.classList.toggle('on', b.dataset.page === id)); $$('.page').forEach(p => p.classList.toggle('on', p.id === 'page-' + id)); $('#title').textContent = TITLES[id][0]; $('#subtitle').textContent = TITLES[id][1]; renderAll() }
+function syncCounts() {
+  const set = (k, v) => { const el = $('#b-' + k); if (el) el.textContent = v }
+  set('discover', S.discoveries.filter(d => d.status === 'new').length)
+  set('teardown', S.teardowns.filter(t => !t.done).length)
+  set('ideas', S.ideas.filter(i => i.status === 'todo').length)
+  set('drafts', S.drafts.filter(k => k.status !== 'published').length)
+  set('review', S.publishes.filter(p => !p.day).length)
+  set('assets', S.personas.length + S.angles.length + S.hooks.length)
+  set('trash', S.trash.length)
+  $('#acct-name').textContent = S.account.name
+  $('#acct-pos').textContent = `${S.account.who}，${S.account.situation}，我帮他${S.account.step}`
+  $('#acct-facts').textContent = S.account.facts.length
+  $('#acct-personas').textContent = S.personas.length
+}
+function renderAll() {
+  syncCounts()
+  const map = { today:renderToday, calendar:renderCalendar, discover:renderDiscover, teardown:renderTeardown, ideas:renderIdeas, drafts:renderDrafts, review:renderReview, assets:renderAssets, account:renderAccount, trash:renderTrash }
+  map[PAGE]?.()
+}
+
+/* ================= 今日 ================= */
+function renderToday() {
+  const todo = S.ideas.filter(i => i.status === 'todo').sort((a,b)=>b.priority-a.priority||b.no-a.no)
+  const ready = S.drafts.filter(k => k.status === 'ready')
+  const needData = S.publishes.filter(p => !p.day)
+  const steps = [
+    ['discover','发现',S.discoveries.filter(d=>d.status==='new').length,'线索未拆'],
+    ['teardown','拆解',S.teardowns.filter(t=>!t.done).length,'五层未满'],
+    ['ideas','选题',todo.length,'待写'],
+    ['drafts','交稿',S.drafts.filter(k=>['idea','outline','draft'].includes(k.status)).length,'在写'],
+    ['review','发布',ready.length,'待发'],
+    ['review','归因',needData.length,'缺数据'],
   ]
-  function renderIdeas(filter = 'all') {
-    const rows = ideas.filter((i) => filter === 'all' || i.status === filter)
-    $('#idea-table tbody').innerHTML = rows.map((i) => `
-      <tr>
-        <td class="num">#${i.no}</td>
-        <td>${i.audience}</td>
-        <td>${i.problem}</td>
-        <td>${i.angle}</td>
-        <td class="muted">${i.source}</td>
-        <td>${statusPill(i.status)}</td>
-        <td class="muted">${i.note}</td>
-      </tr>`).join('')
-    $('#idea-count').textContent = rows.length + ' 条'
-    $('#badge-ideas').textContent = ideas.filter((i) => i.status === 'todo').length
+  const dangling = S.ideas.filter(danglingOf).length
+  $('#page-today').innerHTML = `
+    <div class="strip">${steps.map(([p,t,n,d])=>`<div class="step ${n?'hot':''}" onclick="go('${p}')"><div class="t">${t}</div><div class="d">${d}</div><div class="cnt">${n}</div></div>`).join('')}</div>
+    <div class="grid g3" style="margin-bottom:12px">
+      <div class="card"><h3>今天该写</h3>
+        ${todo[0]?`<div class="kpi">#${todo[0].no}<small>优先 ${todo[0].priority}</small></div><div class="muted" style="margin-top:4px">${esc(todo[0].problem)}</div>
+          <div class="row" style="margin-top:8px"><button class="btn small" onclick="go('ideas')">选题池</button><button class="btn small primary" onclick="draftFromIdea('${todo[0].id}')">→ 工单</button></div>`
+          :'<div class="empty">没有待写选题</div>'}</div>
+      <div class="card"><h3>今天该发</h3>
+        ${ready[0]?`<div class="kpi">#${byId(S.ideas,ready[0].ideaId)?.no??'—'}</div><div class="muted" style="margin-top:4px">${esc(ready[0].title)}</div>
+          <div class="row" style="margin-top:8px"><button class="btn small primary" onclick="openPublish('${ready[0].id}')">登记发布</button></div>`
+          :'<div class="empty">没有待发内容</div>'}</div>
+      <div class="card"><h3>该去抄数</h3>
+        ${needData[0]?`<div class="kpi">${needData.length}</div><div class="muted" style="margin-top:4px">条发布还缺 24 小时数据</div>
+          <div class="row" style="margin-top:8px"><button class="btn small primary" onclick="go('review')">去补数据</button></div>`
+          :'<div class="empty">数据都齐了</div>'}</div>
+    </div>
+    <div class="grid g2">
+      <div class="card"><h3>归因教给我的（已写进画像）</h3>
+        ${S.account.facts.slice(0,3).map(f=>`<div class="fact"><div class="body">${esc(f.text)}<div class="m">${esc(f.from)} · 成立 ${f.times} 次</div></div></div>`).join('')||'<div class="empty">还没有归因结论</div>'}
+        <button class="btn small" style="margin-top:5px" onclick="go('account')">看全部 →</button></div>
+      <div class="card"><h3>链路完整性</h3>
+        <div class="stack">
+          <div class="row"><span class="muted">选题总数 / 能追到来源</span><span class="spacer"></span><b>${S.ideas.filter(i=>i.source.kind!=='manual').length} / ${S.ideas.length}</b></div>
+          <div class="row"><span class="muted">发布 / 已归因</span><span class="spacer"></span><b>${S.attributions.length} / ${S.publishes.length}</b></div>
+          <div class="row"><span class="muted">悬空引用（删了来源）</span><span class="spacer"></span><b style="color:${dangling?'var(--bad)':'inherit'}">${dangling}</b></div>
+          <div class="row"><span class="muted">回收站</span><span class="spacer"></span><b>${S.trash.length}</b></div>
+        </div></div>
+    </div>`
+}
+
+/* ================= 排产 ================= */
+function startOfWeek(base) { const d = new Date(base); const w = (d.getDay() + 6) % 7; d.setDate(d.getDate() - w); d.setHours(0,0,0,0); return d }
+let WEEK_OFFSET = 0
+function renderCalendar() {
+  const base = new Date(2026, 11, 6); base.setDate(base.getDate() + WEEK_OFFSET * 7)
+  const start = startOfWeek(base)
+  const days = Array.from({ length: 7 }, (_, i) => { const d = new Date(start); d.setDate(d.getDate() + i); return d })
+  const ready = S.drafts.filter(k => k.status === 'ready')
+  const dayKey = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`
+  $('#page-calendar').innerHTML = `
+    <div class="toolbar">
+      <button class="btn small" onclick="WEEK_OFFSET--;renderCalendar()">← 上周</button>
+      <b>${dayKey(days[0])} ~ ${dayKey(days[6])}</b>
+      <button class="btn small" onclick="WEEK_OFFSET++;renderCalendar()">下周 →</button>
+      <div class="spacer"></div>
+      <span class="muted" style="font-size:12px">待排的 ${ready.length} 条：点「排到…」挑一天</span>
+    </div>
+    <div class="cal">
+      ${days.map((d, i) => {
+        const key = dayKey(d)
+        const items = S.publishes.filter(p => p.scheduledAt === key)
+        return `<div class="day ${i===6?'today':''}">
+          <h5><span>${['一','二','三','四','五','六','日'][i]} ${d.getDate()}</span><span class="muted">${key.slice(5)}</span></h5>
+          ${items.map(p => {
+            const k = byId(S.drafts, p.draftId)
+            const done = !!p.day
+            return `<div class="item ${done?'':'flowy'}" onclick="jumpToPublish('${p.id}')">${done?'✓':''} ${esc(k?.title?.slice(0,10) || '（已删）')}</div>`
+          }).join('')}
+        </div>`
+      }).join('')}
+    </div>
+    ${ready.length?`<div class="card" style="margin-top:11px"><h3>待排（${ready.length}）— 点某条选一天</h3>
+      <div class="row" style="flex-wrap:wrap;gap:6px">
+        ${ready.map(k=>`<span class="pill flow" style="cursor:pointer" onclick="pickDay('${k.id}')">${esc(k.title.slice(0,14))} → 选日期</span>`).join('')}
+      </div></div>`:''}
+    <p class="muted" style="margin-top:10px;font-size:12px">深色块是已排期/已发布的，点开去复盘页抄数。</p>`
+}
+function pickDay(draftId) {
+  const base = new Date(2026, 11, 6); base.setDate(base.getDate() + WEEK_OFFSET * 7)
+  const start = startOfWeek(base)
+  const days = Array.from({ length: 7 }, (_, i) => { const d = new Date(start); d.setDate(d.getDate() + i); return d })
+  const key = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`
+  modal('排到哪一天', `<div class="stack">${days.map((d,i)=>`<div class="wb" style="cursor:pointer" onclick="schedule('${draftId}','${key(d)}');closeModal()">
+    <div class="desc"><b>${['周一','周二','周三','周四','周五','周六','周日'][i]} ${key(d)}</b></div></div>`).join('')}</div>`)
+}
+function schedule(draftId, day) {
+  const k = byId(S.drafts, draftId)
+  const exist = S.publishes.find(p => p.draftId === draftId)
+  if (exist) { if (exist.scheduledAt === day) return toast('已经排在那天了'); exist.scheduledAt = day; toast(`已改到 ${day}`) }
+  else { S.publishes.push({ id: uid('pu'), draftId, url:'', abId:null, first:null, day:null, variable:'cover', scheduledAt: day, comments:[] }); k.status = 'ready'; toast(`已排到 ${day}`) }
+  renderCalendar(); syncCounts()
+}
+function jumpToPublish(pId) { go('review'); setTimeout(()=>toast('已定位到复盘页'),80) }
+
+/* ================= 发现 ================= */
+function renderDiscover() {
+  const q = (window._dq || '').toLowerCase()
+  const list = S.discoveries.filter(d => !q || d.title.toLowerCase().includes(q) || d.excerpt.toLowerCase().includes(q))
+  $('#page-discover').innerHTML = `
+    <div class="card" style="margin-bottom:11px">
+      <div class="row">
+        <input id="dw-q" type="text" placeholder="搜关键词，如「周报 自动化」" style="flex:1">
+        <button class="btn flow" onclick="searchDiscovery()">搜索</button>
+        <button class="btn" onclick="addDiscovery()">＋ 手动粘贴</button>
+      </div>
+      <p class="muted" style="font-size:11.5px;margin:7px 0 0">数据来自 Agent Reach。抓不到会明确说原因，也可以直接粘贴正文。</p>
+    </div>
+    <div class="card" style="padding:0;overflow:auto">
+      <table><thead><tr><th style="width:64px">平台</th><th>标题 / 摘要</th><th style="width:60px">互动</th><th style="width:88px">状态</th><th style="width:200px"></th></tr></thead>
+      <tbody>${list.map(d => {
+        const torn = S.teardowns.find(t => t.discoveryId === d.id)
+        const usedAsIdea = S.ideas.some(i => i.source.kind === 'discovery' && i.source.ref === d.id)
+        return `<tr><td>${esc(d.platform)}</td>
+          <td>${esc(d.title)}<div class="trace">${d.blocked?`<span style="color:var(--bad)">抓取失败：${esc(d.blocked)}</span>`:esc(d.excerpt||'')} · ${esc(d.at)}</div></td>
+          <td class="num">${d.engagement ?? '—'}</td>
+          <td>${d.status==='blocked'?'<span class="pill bad">blocked</span>':torn?`<span class="pill ${torn.done?'ok':'warn'}">${torn.done?'已拆解':'拆解中'}</span>`:'<span class="pill">未拆解</span>'}</td>
+          <td><div class="acts">
+            ${torn?`<button class="btn small" onclick="openTeardown('${torn.id}')">看拆解</button>`:`<button class="btn small flow" onclick="createTeardown('${d.id}')">开拆解</button>`}
+            <button class="btn small" onclick="ideaFromDiscovery('${d.id}')">直接变选题</button>
+            <button class="btn small" onclick="editDiscovery('${d.id}')">改</button>
+            <button class="btn small danger" onclick="delDiscovery('${d.id}')">删</button>
+          </div></td></tr>`
+      }).join('') || '<tr><td colspan="5"><div class="empty">还没有线索</div></td></tr>'}</tbody></table>
+    </div>`
+}
+function searchDiscovery() {
+  const q = $('#dw-q').value.trim()
+  if (!q) return toast('先写关键词', true)
+  const pool = [['小红书','周报这样整理上司都夸','我把每周整理流程写成三步……',2100],['小红书','打工人必备：三个自动化脚本','每天下班前省半小时……',4300],['B站','十分钟做一个自动化脚本','手把手从零开始……',1700]]
+  const pick = pool[Math.floor(Math.random()*pool.length)]
+  if (S.discoveries.some(d => d.title === pick[1])) return toast('这条已在库里，不重复入库')
+  S.discoveries.unshift({ id: uid('d'), platform: pick[0], title: pick[1], excerpt: pick[2], engagement: pick[3], status:'new', blocked:'', at:'刚刚' })
+  toast('搜到 1 条新线索（原型示例）'); renderAll()
+}
+function addDiscovery() {
+  modal('手动粘贴线索', `
+    <div class="field"><label>平台</label><input id="m-p" type="text" value="小红书"></div>
+    <div class="field"><label>标题</label><input id="m-ti" type="text"></div>
+    <div class="field"><label>正文 / 摘要</label><textarea id="m-ex"></textarea></div>`,
+    () => { const t = $('#m-ti').value.trim(); if (!t) return toast('标题必填', true)
+      S.discoveries.unshift({ id: uid('d'), platform: $('#m-p').value.trim()||'未知', title:t, excerpt:$('#m-ex').value.trim(), engagement:null, status:'new', blocked:'', at:'刚刚' })
+      toast('已入库'); renderAll() })
+}
+function editDiscovery(id) {
+  const d = byId(S.discoveries, id)
+  modal('编辑线索', `<div class="field"><label>标题</label><input id="m-ti" type="text" value="${esc(d.title)}"></div><div class="field"><label>摘要</label><textarea id="m-ex">${esc(d.excerpt)}</textarea></div>`,
+    () => { const t = $('#m-ti').value.trim(); if (!t) return toast('标题必填', true); d.title = t; d.excerpt = $('#m-ex').value.trim(); toast('已更新'); renderAll() })
+}
+function delDiscovery(id) {
+  const ts = S.teardowns.filter(t => t.discoveryId === id)
+  const ideas = ts.flatMap(t => ideasOfTear(t.id))
+  modal('删除线索', `<p>这条线索下有 <b>${ts.length}</b> 个拆解${ideas.length?`、<b>${ideas.length}</b> 条选题` : ''}。</p>
+    ${ideas.length?`<div class="refs">拆解会一起进回收站；选题保留，但来源会标红：<ul>${ideas.map(i=>`<li>#${i.no} ${esc(i.problem.slice(0,14))}</li>`).join('')}</ul></div>`:'<p>确定删除？</p>'}`,
+    () => { ts.forEach(t => trash('teardown', t)); S.teardowns = S.teardowns.filter(t => t.discoveryId !== id); trash('discovery', byId(S.discoveries,id)); S.discoveries = S.discoveries.filter(d => d.id !== id); TEAR_ID = S.teardowns[0]?.id || null; toast('已移入回收站'); renderAll() }, true)
+}
+function ideaFromDiscovery(dId) {
+  const d = byId(S.discoveries, dId)
+  const no = Math.max(0, ...S.ideas.map(i => i.no)) + 1
+  const idea = { id: uid('i'), no, personaId:'', audience:'', problem:d.title, angleId:null, angle:'', source:{ kind:'discovery', ref:dId }, structureRef:null, status:'todo', priority:0, seriesId:null, notes:'' }
+  S.ideas.push(idea); go('ideas'); setTimeout(() => editIdea(idea.id), 120)
+}
+
+/* ================= 拆解 ================= */
+let TEAR_ID = null, TEAR_LAYER = 'audience'
+function openTeardown(id) { TEAR_ID = id; TEAR_LAYER = 'audience'; go('teardown') }
+function createTeardown(dId) {
+  const d = byId(S.discoveries, dId)
+  const t = { id: uid('t'), discoveryId: dId, title: d.title,
+    audience:{ sentence:'', raw:'', personaId:'' },
+    hook:{ cover:'', title:'', first:'', gapSize:'right', real:'real', reasoning:'' },
+    structure:{ rows:[{from:'',to:''}], sentence:'' },
+    action:{ takeaway:'', next:'', credibility:'authority', sentence:'' },
+    distribution:{ contentTag:'', accountTag:'', signal:'completion', evidence:'', sentence:'' },
+    done:false, model:null }
+  S.teardowns.push(t); d.status = 'torn'; openTeardown(t.id); toast('已建拆解，开始填五层')
+}
+function renderTeardown() {
+  if (!S.teardowns.length) { $('#page-teardown').innerHTML = `<div class="card"><div class="empty">还没有拆解。去 <button class="btn small flow" onclick="go('discover')">发现</button> 挑一条线索开拆。</div></div>`; return }
+  if (!TEAR_ID || !byId(S.teardowns, TEAR_ID)) TEAR_ID = S.teardowns[0].id
+  const t = byId(S.teardowns, TEAR_ID)
+  const L = [['audience','1 人群层',!!(t.audience.sentence&&t.audience.raw)],['hook','2 钩子层',!!(t.hook.cover&&t.hook.title&&t.hook.first&&t.hook.reasoning)],['structure','3 结构层',!!(t.structure.rows.length>=2&&t.structure.sentence)],['action','4 动作层',!!(t.action.takeaway&&t.action.next&&t.action.sentence)],['distribution','5 分发层',!!(t.distribution.contentTag&&t.distribution.evidence&&t.distribution.sentence)]]
+  $('#page-teardown').innerHTML = `
+    <div class="row" style="margin-bottom:10px">
+      <select onchange="TEAR_ID=this.value;renderTeardown()" style="width:auto;min-width:250px">${S.teardowns.map(x=>`<option value="${x.id}" ${x.id===TEAR_ID?'selected':''}>${x.done?'✓ ':''}${esc(x.title)}</option>`).join('')}</select>
+      <span class="pill ${t.done?'ok':'warn'}">${t.done?'已完成':'未完成'}</span>
+      <div class="spacer"></div>
+      <button class="btn small danger" onclick="delTeardown('${t.id}')">删除</button>
+    </div>
+    <div class="layers">
+      <div class="layer-list">${L.map(([k,l,ok])=>`<button class="${TEAR_LAYER===k?'on':''}" onclick="TEAR_LAYER='${k}';renderTeardown()"><span>${l}</span><span class="state pill ${ok?'ok':''}">${ok?'已填':'待补'}</span></button>`).join('')}</div>
+      <div class="card">${layerForm(t, TEAR_LAYER)}</div>
+    </div>
+    ${t.done?modelPanel(t):''}`
+}
+const F = (l,id,v,h) => `<div class="field"><label>${l}</label><input id="${id}" type="text" value="${esc(v)}">${h?`<div class="hint">${h}</div>`:''}</div>`
+const TA = (l,id,v,h) => `<div class="field"><label>${l}</label><textarea id="${id}">${esc(v)}</textarea>${h?`<div class="hint">${h}</div>`:''}</div>`
+const SG = (l,id,opts,sel) => `<div class="field"><label>${l}</label><div class="seg" id="${id}">${opts.map(([v,t])=>`<button data-v="${v}" class="${v===sel?'on':''}">${t}</button>`).join('')}</div></div>`
+function layerForm(t, k) {
+  const save = `<div class="row" style="margin-top:11px"><button class="btn primary" onclick="saveLayer('${k}')">保存这一层</button><button class="btn flow" onclick="tryComplete()">完成拆解</button></div>`
+  const H = '<h3 style="color:var(--text);font-size:15px;margin-bottom:11px">'
+  if (k==='audience') return `${H}第 1 层 · 人群层</h3>
+    <div class="field"><label>这层人群对应哪个受众</label><select id="l-pe"><option value="">（未指定）</option>${S.personas.map(p=>`<option value="${p.id}" ${t.audience.personaId===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}</select></div>
+    ${TA('落点句（必填）','l-aud',t.audience.sentence,'判别：原封不动发给另一个人群还成立吗？')}
+    ${F('原话（必填）','l-raw',t.audience.raw,'只能靠证据：翻评论区')}${save}`
+  if (k==='hook') return `${H}第 2 层 · 钩子层</h3>
+    ${F('封面原文','l-cover',t.hook.cover,'照抄，一个字不改')}${F('标题原文','l-title',t.hook.title)}${F('正文第一行','l-first',t.hook.first)}
+    ${SG('真缺口 / 假缺口','l-real',[['real','真缺口'],['fake','假缺口']],t.hook.real)}
+    ${SG('缺口大小','l-gap',[['small','过小'],['right','合适'],['wide','过宽']],t.hook.gapSize)}
+    ${F('判断依据（必填）','l-why',t.hook.reasoning,'缺口里要有具体的物')}${save}`
+  if (k==='structure') return `${H}第 3 层 · 结构层</h3>
+    <div class="field"><label>逐段欠账表</label><table><thead><tr><th style="width:64px">段</th><th>兑现了什么</th><th>新欠下什么</th><th style="width:44px"></th></tr></thead><tbody>
+    ${t.structure.rows.map((r,i)=>`<tr><td class="muted">第 ${i+1} 段</td>
+      <td><input type="text" value="${esc(r.from)}" onchange="setRow(${i},'from',this.value)" placeholder="${i===0?'（开头无欠账）':''}"></td>
+      <td><input type="text" value="${esc(r.to)}" onchange="setRow(${i},'to',this.value)"></td>
+      <td><button class="btn small danger" onclick="delRow(${i})">删</button></td></tr>`).join('')}
+    </tbody></table><button class="btn small" style="margin-top:6px" onclick="addRow()">＋ 加一段</button></div>
+    ${F('这一节的小结','l-sent',t.structure.sentence)}${save}`
+  if (k==='action') return `${H}第 4 层 · 动作层</h3>
+    ${F('读者拿走的那件东西','l-take',t.action.takeaway,'具体到能指认')}${F('引导的下一步','l-next',t.action.next)}
+    ${SG('可信度来自','l-cred',Object.entries(CRED),t.action.credibility)}${F('小结','l-asent',t.action.sentence)}${save}`
+  return `${H}第 5 层 · 分发层</h3>
+    ${F('内容标签','l-ctag',t.distribution.contentTag)}${F('账号标签','l-atag',t.distribution.accountTag)}
+    ${SG('靠哪一层信号过关','l-sig',Object.entries(SIG),t.distribution.signal)}
+    ${F('依据（必填）','l-evid',t.distribution.evidence)}${F('小结','l-dsent',t.distribution.sentence)}${save}`
+}
+function setRow(i,k,v){ byId(S.teardowns,TEAR_ID).structure.rows[i][k]=v }
+function addRow(){ byId(S.teardowns,TEAR_ID).structure.rows.push({from:'',to:''}); renderTeardown() }
+function delRow(i){ byId(S.teardowns,TEAR_ID).structure.rows.splice(i,1); renderTeardown() }
+function saveLayer(k) {
+  const t = byId(S.teardowns, TEAR_ID); const v = id => ($('#'+id)?.value||'').trim()
+  if (k==='audience'){ t.audience.sentence=v('l-aud'); t.audience.raw=v('l-raw'); t.audience.personaId=$('#l-pe').value }
+  if (k==='hook'){ t.hook.cover=v('l-cover'); t.hook.title=v('l-title'); t.hook.first=v('l-first'); t.hook.reasoning=v('l-why'); t.hook.real=$('#l-real button.on')?.dataset.v||'real'; t.hook.gapSize=$('#l-gap button.on')?.dataset.v||'right' }
+  if (k==='structure') t.structure.sentence=v('l-sent')
+  if (k==='action'){ t.action.takeaway=v('l-take'); t.action.next=v('l-next'); t.action.sentence=v('l-asent'); t.action.credibility=$('#l-cred button.on')?.dataset.v||'authority' }
+  if (k==='distribution'){ t.distribution.contentTag=v('l-ctag'); t.distribution.accountTag=v('l-atag'); t.distribution.evidence=v('l-evid'); t.distribution.sentence=v('l-dsent'); t.distribution.signal=$('#l-sig button.on')?.dataset.v||'completion' }
+  toast('这一层已保存'); renderTeardown()
+}
+function tryComplete() {
+  const t = byId(S.teardowns, TEAR_ID); const miss = []
+  if (!t.audience.sentence) miss.push('人群层落点句')
+  if (!t.audience.raw) miss.push('人群层原话')
+  if (!t.hook.cover||!t.hook.title||!t.hook.first) miss.push('钩子层三行原文')
+  if (!t.hook.reasoning) miss.push('钩子判断依据')
+  if (t.structure.rows.length<2||!t.structure.sentence) miss.push('结构层段落与小结')
+  if (!t.action.takeaway||!t.action.next) miss.push('动作层的物与下一步')
+  if (!t.distribution.contentTag||!t.distribution.evidence) miss.push('分发层标签与依据')
+  if (miss.length) return toast('还差：'+miss.slice(0,2).join('、')+(miss.length>2?` 等 ${miss.length} 处`:''), true)
+  t.done = true
+  t.model = { id: uid('m'), skeleton: t.structure.rows.map((r,i)=> i===0?'处境':(r.from.slice(0,6)||`第${i+1}段`)), gapType: t.hook.real==='real'?'缺口牵引':'强行吊着', offer: t.action.takeaway }
+  toast('拆解完成，已生成结构模型'); renderTeardown()
+}
+function modelPanel(t) {
+  const refs = ideasOfTear(t.id)
+  return `<div class="card" style="margin-top:12px"><h3>产出：结构模型</h3>
+    <div class="row" style="flex-wrap:wrap;gap:5px">${t.model.skeleton.map((s,i)=>`<span class="pill flow">${i+1}. ${esc(s)}</span>`).join('')}</div>
+    <div class="muted" style="font-size:12px;margin-top:6px">缺口类型：${esc(t.model.gapType)} · 给出去的物：${esc(t.model.offer)}</div>
+    <div class="row" style="margin-top:9px"><button class="btn flow" onclick="ideasFromTeardown('${t.id}')">用它新建选题（可多选受众）</button>
+      <span class="muted" style="font-size:12px">已有 ${refs.length} 条选题引用</span></div></div>`
+}
+function ideasFromTeardown(tId) {
+  const t = byId(S.teardowns, tId)
+  modal('用结构模型生成选题', `
+    <p class="muted" style="font-size:12px;margin-top:0">选择一个或多个受众，每个受众生成一条选题（只换第 1 层与第 4 层）。</p>
+    ${S.personas.map(p=>`<label class="wb" style="cursor:pointer;margin-bottom:6px"><input type="checkbox" class="chk" value="${p.id}" ${t.audience.personaId===p.id?'checked':''}>
+      <div class="desc"><b>${esc(p.name)}</b><span class="muted">${esc(p.situation)}</span></div></label>`).join('')}`,
+    () => {
+      const picked = $$('#modal .chk').filter(c=>c.checked).map(c=>c.value)
+      if (!picked.length) return toast('至少选一个受众', true)
+      let no = Math.max(0, ...S.ideas.map(i=>i.no))
+      picked.forEach(pid => { no += 1; const p = personaOf(pid)
+        S.ideas.push({ id: uid('i'), no, personaId: pid, audience: `${p.role}：${p.situation.slice(0,18)}`, problem: t.action.takeaway, angleId:null, angle:'', source:{ kind:'teardown', ref:tId }, structureRef: t.model.id, status:'todo', priority:0, seriesId:null, notes:'' }) })
+      toast(`已生成 ${picked.length} 条选题`); go('ideas')
+    })
+}
+function delTeardown(id) {
+  const ideas = ideasOfTear(id)
+  modal('删除拆解', `<p>有 <b>${ideas.length}</b> 条选题引用了它。</p>
+    ${ideas.length?`<div class="refs">拆解进回收站；选题保留，来源会标红：<ul>${ideas.map(i=>`<li>#${i.no} ${esc(i.problem.slice(0,14))}</li>`).join('')}</ul></div>`:''}`,
+    () => { trash('teardown', byId(S.teardowns,id)); S.teardowns = S.teardowns.filter(t=>t.id!==id); TEAR_ID = S.teardowns[0]?.id||null; toast('已移入回收站'); renderAll() }, true)
+}
+
+/* ================= 选题 ================= */
+let IF = 'all', IQ = '', IP = 'all', SEL = new Set()
+function renderIdeas() {
+  let rows = S.ideas.filter(i => IF==='all' || i.status===IF)
+  if (IP !== 'all') rows = rows.filter(i => i.personaId === IP)
+  if (IQ) rows = rows.filter(i => (i.audience+i.problem+i.angle+i.notes).toLowerCase().includes(IQ.toLowerCase()))
+  rows.sort((a,b)=>b.priority-a.priority||b.no-a.no)
+  const selOn = SEL.size > 0
+  $('#page-ideas').innerHTML = `
+    <div class="toolbar">
+      <div class="seg" id="idea-filter">${[['all','全部'],['todo','待写'],['writing','在写'],['published','已发']].map(([v,t])=>`<button data-f="${v}" class="${IF===v?'on':''}">${t}</button>`).join('')}</div>
+      <input id="iq" type="text" placeholder="搜索人群/问题/角度" value="${esc(IQ)}" oninput="IQ=this.value;renderIdeas()">
+      <select onchange="IP=this.value;renderIdeas()"><option value="all">全部受众</option>${S.personas.map(p=>`<option value="${p.id}" ${IP===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}</select>
+      <div class="spacer"></div>
+      <span class="muted">${rows.length} 条</span>
+      <button class="btn small" onclick="materialForm()">取材</button>
+      <button class="btn small primary" onclick="newIdea()">＋ 新选题</button>
+    </div>
+    ${selOn?`<div class="bulkbar">已选 ${SEL.size} 条
+      <button class="btn small primary" onclick="bulkDraft()">批量转工单</button>
+      <button class="btn small" onclick="bulkStatus('writing')">标为在写</button>
+      <button class="btn small danger" onclick="bulkDelete()">批量删除</button>
+      <div class="spacer"></div><button class="btn small" onclick="SEL.clear();renderIdeas()">取消选择</button></div>`:''}
+    <div class="card" style="padding:0;overflow:auto;max-height:58vh">
+      <table><thead><tr>
+        <th style="width:30px"><input type="checkbox" class="chk" onchange="toggleAll(this.checked)"></th>
+        <th style="width:46px">编号</th><th style="width:42px">优先</th><th style="width:110px">受众</th><th>人群描述</th><th>问题</th>
+        <th style="width:130px">角度</th><th style="width:118px">来源</th><th style="width:60px">状态</th><th style="width:170px"></th>
+      </tr></thead><tbody>${rows.map(i => {
+        const dang = danglingOf(i)
+        return `<tr class="${SEL.has(i.id)?'sel':''}">
+          <td><input type="checkbox" class="chk" ${SEL.has(i.id)?'checked':''} onchange="toggleSel('${i.id}',this.checked)"></td>
+          <td class="num">#${i.no}</td>
+          <td>${i.priority?`<span class="pill flow">${i.priority>0?'+':''}${i.priority}</span>`:'<span class="muted">—</span>'}</td>
+          <td>${esc(personaName(i.personaId))}</td>
+          <td>${esc(i.audience)}</td><td>${esc(i.problem)}</td>
+          <td class="muted">${esc(i.angle || ANGLE_T[byId(S.angles,i.angleId)?.type] || '—')}</td>
+          <td><span class="${dang?'pill bad':'trace'}">${esc(srcLabel(i.source))}</span></td>
+          <td><span class="pill ${ST[i.status][1]}">${ST[i.status][0]}</span></td>
+          <td><div class="acts">
+            <button class="btn small" onclick="editIdea('${i.id}')">改</button>
+            ${i.status!=='published'?`<button class="btn small primary" onclick="draftFromIdea('${i.id}')">→ 工单</button>`:''}
+            <button class="btn small danger" onclick="delIdea('${i.id}')">删</button>
+          </div></td></tr>`
+      }).join('') || '<tr><td colspan="10"><div class="empty">没有选题</div></td></tr>'}</tbody></table>
+    </div>`
+  $('#idea-filter').addEventListener('click', e => { const b=e.target.closest('button'); if(!b) return; IF=b.dataset.f; renderIdeas() })
+}
+function toggleSel(id, on) { on ? SEL.add(id) : SEL.delete(id); renderIdeas() }
+function toggleAll(on) { $$('#page-ideas .chk').length; if (on) S.ideas.forEach(i=>SEL.add(i.id)); else SEL.clear(); renderIdeas() }
+function bulkDraft() {
+  let n = 0
+  SEL.forEach(id => { const i = byId(S.ideas,id); if (!i || draftsOfIdea(id).length || i.status==='published') return
+    S.drafts.push({ id: uid('k'), ideaId:id, title:i.problem, hookIds:[], status:'idea', deskId:null, body:'', versions:[], ab:[] }); i.status='writing'; n++ })
+  SEL.clear(); toast(`已转 ${n} 条工单`); renderAll()
+}
+function bulkStatus(st) { SEL.forEach(id => { const i=byId(S.ideas,id); if (i) i.status = st }); SEL.clear(); toast('已更新'); renderAll() }
+function bulkDelete() {
+  const list = [...SEL].map(id=>byId(S.ideas,id)).filter(Boolean)
+  const withKids = list.filter(i=>draftsOfIdea(i.id).length)
+  modal('批量删除', `<p>删除 ${list.length} 条选题。</p>${withKids.length?`<div class="refs">其中 ${withKids.length} 条下面有工单，会一起进回收站。</div>`:''}`,
+    () => { list.forEach(i => removeIdeaCascade(i)); SEL.clear(); toast('已移入回收站'); renderAll() }, true)
+}
+function removeIdeaCascade(i) {
+  draftsOfIdea(i.id).forEach(k => { pubsOfDraft(k.id).forEach(p => { S.attributions = S.attributions.filter(a=>a.publishId!==p.id); S.publishes = S.publishes.filter(x=>x.id!==p.id) }); trash('draft', k); S.drafts = S.drafts.filter(x=>x.id!==k.id) })
+  trash('idea', i); S.ideas = S.ideas.filter(x=>x.id!==i.id)
+}
+function ideaForm(d = {}) {
+  return `
+    <div class="field"><label>受众（必选）</label>
+      <select id="m-pe"><option value="">（选一个）</option>${S.personas.map(p=>`<option value="${p.id}" ${d.personaId===p.id?'selected':''}>${esc(p.name)} — ${esc(p.role)}</option>`).join('')}</select>
+      <div class="err hidden" id="e-pe"></div>
+      <div class="hint">没有合适的？去 <a href="#" onclick="closeModal();go('assets');return false" style="color:var(--accent)">资产库</a> 新建受众</div></div>
+    <div class="field"><label>人群描述（谁 + 什么处境）</label><input id="m-aud" type="text" value="${esc(d.audience||'')}" placeholder="如：每周一早上要交报表的行政"><div class="err hidden" id="e-aud"></div></div>
+    <div class="field"><label>问题（一件具体的事）</label><input id="m-prob" type="text" value="${esc(d.problem||'')}"><div class="err hidden" id="e-prob"></div></div>
+    <div class="field"><label>切入角度</label>
+      <select id="m-ang" onchange="onAnglePick(this.value)"><option value="">（选一个角度，或下面自己写）</option>${S.angles.map(a=>`<option value="${a.id}" ${d.angleId===a.id?'selected':''}>${ANGLE_T[a.type]} · ${esc(a.name)}</option>`).join('')}</select>
+      <input id="m-angletxt" type="text" style="margin-top:6px" value="${esc(d.angle||'')}" placeholder="具体角度">
+      <div class="err hidden" id="e-angle"></div></div>
+    <div class="field"><label>系列（可选）</label><select id="m-ser"><option value="">（无）</option>${S.series.map(s=>`<option value="${s.id}" ${d.seriesId===s.id?'selected':''}>${esc(s.name)}</option>`).join('')}</select></div>`
+}
+function onAnglePick(id) { const a = byId(S.angles,id); if (a) $('#m-angletxt').value = a.name }
+function readIdea() {
+  return { personaId: $('#m-pe')?.value || '', audience: $('#m-aud').value.trim(), problem: $('#m-prob').value.trim(), angleId: $('#m-ang').value || null, angle: $('#m-angletxt').value.trim(), seriesId: $('#m-ser')?.value || null }
+}
+function showErr(errs) {
+  for (const [k,id] of [['persona','e-pe'],['audience','e-aud'],['problem','e-prob'],['angle','e-angle']]) {
+    const el = $('#'+id); if (!el) continue
+    if (errs[k]) { el.textContent = errs[k]; el.classList.remove('hidden') } else el.classList.add('hidden')
   }
-  const statusPill = (s) => ({ todo: '<span class="pill">待写</span>', writing: '<span class="pill warn">在写</span>', published: '<span class="pill pub">已发</span>' }[s])
-  $('#idea-filter').addEventListener('click', (e) => {
-    const b = e.target.closest('button'); if (!b) return
-    $$('#idea-filter button').forEach((x) => x.classList.toggle('on', x === b))
-    renderIdeas(b.dataset.f)
+}
+function newIdea() {
+  modal('新建选题', ideaForm(), () => {
+    const d = readIdea(); const e = validateIdea(d)
+    if (Object.keys(e).length) { showErr(e); return false }
+    const no = Math.max(0,...S.ideas.map(i=>i.no)) + 1
+    S.ideas.push({ id: uid('i'), no, ...d, source:{ kind:'manual' }, structureRef:null, status:'todo', priority:0, notes:'' })
+    toast(`选题 #${no} 已创建`); renderAll()
   })
-  renderIdeas()
+}
+function editIdea(id) {
+  const i = byId(S.ideas,id)
+  modal(`编辑选题 #${i.no}`, ideaForm(i)+`
+    <div class="field"><label>来源</label><input type="text" value="${esc(srcLabel(i.source))}" disabled></div>
+    <div class="field"><label>状态</label><div class="seg" id="m-st">${Object.entries(ST).map(([v,[t]])=>`<button data-v="${v}" class="${i.status===v?'on':''}">${t}</button>`).join('')}</div></div>`,
+    () => {
+      const d = readIdea(); const e = validateIdea(d)
+      if (Object.keys(e).length) { showErr(e); return false }
+      Object.assign(i, d); i.status = $('#m-st button.on')?.dataset.v || i.status
+      toast('已更新'); renderAll()
+    })
+}
+function delIdea(id) {
+  const i = byId(S.ideas,id); const ks = draftsOfIdea(id); const pubs = ks.flatMap(k=>pubsOfDraft(k.id))
+  modal('删除选题', `<p>删除 #${i.no}？</p>${ks.length?`<div class="refs">有 <b>${ks.length}</b> 个工单${pubs.length?`、<b>${pubs.length}</b> 条发布`:''}，会一起进回收站。</div>`:''}`,
+    () => { removeIdeaCascade(i); toast('已移入回收站'); renderAll() }, true)
+}
+function draftFromIdea(id) {
+  const i = byId(S.ideas,id)
+  if (draftsOfIdea(id).length) return toast('这条选题已有工单')
+  S.drafts.push({ id: uid('k'), ideaId:id, title:i.problem, hookIds:[], status:'idea', deskId:null, body:'', versions:[], ab:[] })
+  i.status = 'writing'; toast('已派生工单'); go('drafts')
+}
 
-  /* teardown layers */
-  let currentLayer = 'audience'
-  const layerData = {
-    audience: { title: '第 1 层 · 人群层', fields: [
-      { label: '落点句（必填）', value: '这条内容写给「每周一早上要交报表」的行政与运营岗，他当时想解决的是「数据要一条条从三个系统里粘出来」。', hint: '判别：把这条内容原封不动发给另一个人群，还成立吗？成立就是写虚了。' },
-      { label: '原话（搜的时候会敲的词）', value: '「周报数据怎么自动汇总」「每天手动粘贴表格太浪费时间」', hint: '原话只能靠证据：翻评论区、翻同类内容的提问。' }
-    ] },
-    hook: { title: '第 2 层 · 钩子层', fields: [
-      { label: '封面原文（照抄，一个字不改）', value: '周报我做了个东西让它自己跑' },
-      { label: '标题原文', value: '每周两小时的表格活，现在五分钟' },
-      { label: '正文第一行', value: '每周一早上第一件事，是把三个系统里的数据一条条粘进表格。', hint: '缺口里有没有一个具体的东西——「七个小技巧」是数量，不是东西。' }
-    ], choice: { label: '真缺口 / 假缺口', options: ['真缺口', '假缺口'], selected: 0 }, choice2: { label: '缺口大小', options: ['合适', '过小', '过宽'], selected: 0 } },
-    structure: { title: '第 3 层 · 结构层', table: [
-      ['第 1 段', '（开头，没有欠账可还）', '处境：周一早上粘数据'],
-      ['第 2 段', '那怎么办', '我写了个小工具，跑一次两分钟 → 欠下「怎么用」'],
-      ['第 3 段', '它怎么用', '三步操作 → 欠下「我不会写代码怎么办」'],
-      ['第 4 段', '我不会写代码怎么办', '不用写代码的替代 → 欠下「出错怎么办」'],
-      ['第 5 段', '出错怎么办', '' ]
-    ], warn: '第 5 段右栏为空——这是收尾段，正常；若中间某段右栏连续两格为空，说明那段只是在重复。' },
-    action: { title: '第 4 层 · 动作层', fields: [
-      { label: '读者拿走的那件东西', value: '一张五步的检查清单，能直接照着自己的表格做一遍' },
-      { label: '引导的下一步', value: '「把你这周的表格按这个顺序排一遍」——此刻就做得完的小动作', hint: '承诺与一致：先请对方做极小的动作，比直接请个大动作容易。' }
-    ], choice: { label: '可信度来自', options: ['互惠', '权威', '社会认同', '其它'], selected: 1 } },
-    distribution: { title: '第 5 层 · 分发层', fields: [
-      { label: '内容标签', value: '职场人自动化处理重复表格' },
-      { label: '账号标签', value: '过往内容全是办公效率方向，粉丝是同一批岗位的人' }
-    ], choice: { label: '靠哪一层信号过关', options: ['点击率', '完读率', '互动率'], selected: 1 },
-       hint: '评论区在追问细节 → 完读率；评论区在说「我也这样」→ 互动率。' }
-  }
-  function renderLayer(name) {
-    const d = layerData[name]
-    let html = `<h3 style="color:var(--text);font-size:15px;margin-bottom:14px">${d.title}</h3>`
-    if (d.fields) for (const f of d.fields) {
-      html += `<div class="field"><label>${f.label}</label><input type="text" value="${f.value.replace(/"/g, '&quot;')}">${f.hint ? `<div class="hint">${f.hint}</div>` : ''}</div>`
-    }
-    if (d.table) {
-      html += `<div class="field"><label>逐段欠账表</label><table><thead><tr><th>这一段</th><th>兑现了上一段留下的什么</th><th>又新欠下了什么</th></tr></thead><tbody>`
-      for (const [a, b, c] of d.table) html += `<tr><td class="muted">${a}</td><td>${b}</td><td>${c}</td></tr>`
-      html += `</tbody></table><div class="hint">${d.warn}</div></div>`
-    }
-    for (const key of ['choice', 'choice2']) {
-      const c = d[key]
-      if (!c) continue
-      html += `<div class="field"><label>${c.label}</label><div class="seg">${c.options.map((o, i) => `<button class="${i === c.selected ? 'on' : ''}">${o}</button>`).join('')}</div></div>`
-    }
-    if (d.hint) html += `<div class="hint" style="margin-top:8px">${d.hint}</div>`
-    html += `<div class="row" style="margin-top:16px"><button class="btn primary" onclick="toast('原型：落点句校验通过，保存到拆解库')">保存这一层</button><button class="btn" onclick="toast('原型：转成选题 —— 只换第 1 层与第 4 层')">转成选题</button></div>`
-    $('#layer-panel').innerHTML = html
-    $$('#layer-list button').forEach((b) => b.classList.toggle('on', b.dataset.layer === name))
-    $$('#layer-panel .seg').forEach((seg) => seg.addEventListener('click', (e) => {
-      const b = e.target.closest('button'); if (!b) return
-      $$('button', seg).forEach((x) => x.classList.toggle('on', x === b))
-    }))
-  }
-  currentLayer = 'audience'
-  $('#layer-list').addEventListener('click', (e) => {
-    const b = e.target.closest('button'); if (!b) return
-    currentLayer = b.dataset.layer
-    renderLayer(currentLayer)
-  })
-  renderLayer(currentLayer)
+/* ================= 取材 ================= */
+function materialForm() {
+  modal('取材：四个问句', `
+    <p class="muted" style="font-size:12px;margin-top:0">回答四问，系统把它变成一条选题。</p>
+    <div class="field"><label>1. 这件事本来要花你多久？</label><input id="m-q1" type="text" placeholder="如：两小时"></div>
+    <div class="field"><label>2. 谁也在做这件事？</label><input id="m-q2" type="text" placeholder="如：同事也在手工做"></div>
+    <div class="field"><label>3. 哪儿最难受？</label><input id="m-q3" type="text" placeholder="如：三个系统格式不统一"></div>
+    <div class="field"><label>4. 哪一步最值得给人看？</label><input id="m-q4" type="text" placeholder="如：把整理顺序写出来"></div>
+    <div class="field"><label>对应受众</label><select id="m-qp"><option value="">（选一个）</option>${S.personas.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select></div>`,
+    () => {
+      const [q1,q2,q3,q4] = ['m-q1','m-q2','m-q3','m-q4'].map(id=>$('#'+id).value.trim())
+      if (!q2||!q3||!q4) return toast('第 2、3、4 问必填', true)
+      const m = { id: uid('mt'), took:q1, whoElse:q2, worst:q3, step:q4, personaId:$('#m-qp').value, ideaIds:[] }
+      S.materials.push(m)
+      const p = personaOf(m.personaId)
+      const no = Math.max(0,...S.ideas.map(i=>i.no)) + 1
+      S.ideas.push({ id: uid('i'), no, personaId:m.personaId, audience: p ? `${p.role}：${p.situation.slice(0,18)}` : m.whoElse, problem:m.worst, angleId:null, angle:m.step, source:{ kind:'material', ref:m.id }, structureRef:null, status:'todo', priority:0, seriesId:null, notes:'' })
+      toast(`已取材并生成选题 #${no}`); go('ideas')
+    })
+}
 
-  /* board */
-  const cols = [['idea', '灵感'], ['outline', '大纲'], ['draft', '草稿'], ['ready', '待发'], ['published', '已发']]
-  const tickets = {
-    idea: [['#13', '访谈记录散在十几个文档'], ['#18', '会议纪要两小时']],
-    outline: [['#17', '周报自动化三步演示']],
-    draft: [['#14', '两小时表格活砍到五分钟'], ['#16', '三张表的差异核对']],
-    ready: [['#12', '乱表对齐列']],
-    published: [['#11', '周报我做了个东西让它自己跑']]
-  }
-  $('#board').innerHTML = cols.map(([k, label]) => `
-    <div class="col"><h4>${label}<span>${tickets[k].length}</span></h4>
-      ${tickets[k].map(([no, t]) => `<div class="ticket"><b>${no} ${t}</b><div class="meta">${k === 'ready' ? '素材齐 · 周四 20:00' : k === 'published' ? '已发 · 24 小时数据已抄' : '缺钩子'}</div></div>`).join('')}
-    </div>`).join('')
+/* ================= 工单 ================= */
+function renderDrafts() {
+  $('#page-drafts').innerHTML = `<div class="board">${DST.map(([k,label]) => {
+    const arr = S.drafts.filter(d=>d.status===k)
+    return `<div class="col"><h4>${label}<span>${arr.length}</span></h4>${arr.map(d=>{
+      const idea = byId(S.ideas,d.ideaId)
+      return `<div class="ticket" onclick="openDraft('${d.id}')"><b>${esc(d.title)}</b><div class="meta">#${idea?.no??'?'} · ${d.hookIds.length?d.hookIds.length+' 钩子':'缺钩子'}${d.deskId?' · 已派':''}${d.ab.length?' · A/B':''}</div></div>`
+    }).join('')||'<div class="muted" style="font-size:12px;padding:5px">空</div>'}</div>`
+  }).join('')}</div>
+  <div class="card" style="margin-top:12px"><h3>交稿：写给 media-desk 的写作包</h3>
+  <p class="muted" style="font-size:12px;margin:0">点开工单可「派给 media-desk」并「回收产物」。派工带回链，回收幂等；media-desk 不可用时降级为本机编辑。</p></div>`
+}
+function openDraft(id) {
+  const d = byId(S.drafts,id); const idea = byId(S.ideas,d.ideaId)
+  const model = idea?.structureRef ? S.teardowns.map(t=>t.model).filter(Boolean).find(m=>m.id===idea.structureRef) : null
+  const idx = DST.findIndex(([k])=>k===d.status)
+  modal(`工单：${d.title}`, `
+    <div class="field"><label>标题</label><input id="k-title" type="text" value="${esc(d.title)}"></div>
+    <div class="field"><label>来源选题</label><input type="text" disabled value="#${idea?.no} ${esc(idea?.problem||'')}"></div>
+    ${model?`<div class="field"><label>结构模型</label><div class="row" style="flex-wrap:wrap">${model.skeleton.map((s,i)=>`<span class="pill flow">${i+1}. ${esc(s)}</span>`).join('')}</div></div>`:''}
+    <div class="field"><label>钩子（从库里挑，或现场加）</label>
+      ${d.hookIds.map(hid=>{const h=byId(S.hooks,hid);return h?`<div class="wb" style="margin-bottom:5px"><div class="desc"><b>${esc(h.text)}</b><span class="muted">${h.text.length} 字 · ${ATT[h.attention]} · 用过 ${h.uses} 次</span></div><button class="btn small danger" onclick="rmHook('${id}','${hid}')">移除</button></div>`:''}).join('')||'<div class="muted" style="font-size:12px">还没有钩子</div>'}
+      <select id="k-hooksel" style="margin-top:6px"><option value="">从钩子库选一条…</option>${S.hooks.filter(h=>!d.hookIds.includes(h.id)).map(h=>`<option value="${h.id}">${esc(h.text)}</option>`).join('')}</select>
+      <div class="row" style="margin-top:5px"><input id="k-hook" type="text" placeholder="或现场写一个（≤25 字）"><button class="btn small" onclick="addHook('${id}')">加</button></div>
+    </div>
+    <div class="field"><label>正文（回收后可见）</label><textarea id="k-body" placeholder="派给 media-desk 并回收后自动填入">${esc(d.body)}</textarea></div>
+    <div class="field"><label>状态</label><div class="seg" id="k-st">${DST.map(([v,t],i)=>`<button data-v="${v}" class="${d.status===v?'on':''}" ${i>idx+1?'disabled':''}>${t}</button>`).join('')}</div>
+      <div class="hint">只允许逐级推进${idx<DST.length-1?`，下一级是「${DST[idx+1][1]}」`:''}</div></div>
+    ${d.ab.length?`<div class="field"><label>A/B 版本</label>${d.ab.map(v=>`<div class="wb" style="margin-bottom:5px"><div class="desc"><b>${esc(v.name)}</b><span class="muted">用钩子：${esc(byId(S.hooks,v.which)?.text||'—')}</span></div><button class="btn small danger" onclick="rmAB('${id}','${v.id}')">删</button></div>`).join('')}</div>`:''}
+    <div class="field"><label>系列</label><select id="k-ser"><option value="">（无）</option>${S.series.map(s=>`<option value="${s.id}" ${idea?.seriesId===s.id?'selected':''}>${esc(s.name)}</option>`).join('')}</select>
+      <div class="hint">同系列的内容保持连续性和预期</div></div>
+    <div class="refs">${d.deskId?`已派给 media-desk（回链 ${esc(d.deskId)}）`:'尚未派给 media-desk'}</div>`,
+    () => {
+      const t = $('#k-title').value.trim(); if (!t) return toast('标题必填', true)
+      const next = $('#k-st button.on')?.dataset.v || d.status
+      if (next!==d.status && DST.findIndex(([k])=>k===next) > idx+1) return toast('不能跳级', true)
+      const sel = $('#k-hooksel').value
+      if (sel) d.hookIds.push(sel)
+      d.title = t; d.body = $('#k-body').value
+      const ser = $('#k-ser')?.value; if (idea && ser !== undefined) idea.seriesId = ser || null
+      if (next!==d.status) { d.status = next; const i2 = byId(S.ideas,d.ideaId); if (next==='published'&&i2) i2.status='published' }
+      toast('已保存'); renderAll()
+    }, false, { extra: [
+      `<button class="btn" onclick="dispatchDraft('${id}')">${d.deskId?'重新派工':'派给 media-desk →'}</button>`,
+      d.deskId?`<button class="btn flow" onclick="collectDraft('${id}')">回收产物</button>`:'',
+      d.status==='ready'?`<button class="btn primary" onclick="closeModal();openPublish('${id}')">登记发布 →</button>`:'',
+    ].filter(Boolean).join('') })
+}
+function addHook(id) {
+  const d = byId(S.drafts,id); const t = $('#k-hook').value.trim()
+  if (!t) { const sel = $('#k-hooksel').value; if (sel) { d.hookIds.push(sel); toast('已加入钩子'); closeModal(); openDraft(id); return } return toast('写个钩子或从库里选', true) }
+  if (t.length > 25) return toast(`钩子 ${t.length} 字，超过 25 字`, true)
+  const h = { id: uid('h'), text:t, attention:'gap', supports:'（待补）', uses:0, best:null }
+  S.hooks.push(h); d.hookIds.push(h.id); toast('钩子已加并入库'); closeModal(); openDraft(id)
+}
+function rmHook(did,hid) { const d=byId(S.drafts,did); d.hookIds=d.hookIds.filter(x=>x!==hid); closeModal(); openDraft(did) }
+function rmAB(did,vid) { const d=byId(S.drafts,did); d.ab=d.ab.filter(x=>x.id!==vid); toast('已删除该版本'); closeModal(); openDraft(did) }
+function dispatchDraft(id) {
+  const d = byId(S.drafts,id)
+  if (!d.hookIds.length) return toast('先给一个钩子再派工', true)
+  d.deskId = 'desk-' + Math.random().toString(36).slice(2,6)
+  d.hookIds.forEach(hid=>{ const h=byId(S.hooks,hid); if (h) h.uses++ })
+  toast(`已派给 media-desk（回链 ${d.deskId}）`); closeModal(); renderAll()
+}
+function collectDraft(id) {
+  const d = byId(S.drafts,id)
+  if (!d.deskId) return toast('还没派工', true)
+  d.body = d.body || '（media-desk 回收的正文）每周一早上第一件事，是把三个系统里的数据一条条粘进表格……'
+  d.versions.push({ at:'刚刚' })
+  if (d.status==='idea'||d.status==='outline') d.status='draft'
+  toast('已回收产物'); closeModal(); renderAll()
+}
 
-  /* review funnel */
-  function renderReview() {
-    const first = { exposure: 1240, clicks: 31, completions: 8, interactions: 1 }
-    const day = { exposure: 5890, clicks: 212, completions: 94, interactions: 11 }
-    const ctr = day.clicks / day.exposure
-    const cr = day.completions / day.clicks
-    const ir = day.interactions / day.completions
-    const steps = [
-      ['曝光', day.exposure, ''],
-      ['点击', day.clicks, `点击率 ${(ctr * 100).toFixed(1)}%`],
-      ['完读', day.completions, `完读率 ${(cr * 100).toFixed(1)}%`],
-      ['互动', day.interactions, `互动率 ${(ir * 100).toFixed(1)}%`]
-    ]
-    const worst = ctr < 0.05 ? 1 : cr < 0.35 ? 2 : 3
-    $('#funnel').innerHTML = steps.map(([label, v, ratio], i) => `
-      <div class="bar ${i === worst ? 'drop' : ''}"><span>${label}</span><b>${v.toLocaleString()}</b><span class="ratio">${ratio}${i === worst ? ' ← 掉得最狠' : ''}</span></div>`).join('')
-    $('#verdict').innerHTML = `<b>这条卡在点击</b>：点击率 3.6%，低于同账号平均 5.8%。<br><span class="muted">下一轮只改一处：封面与标题的配合，别再动正文结构。</span>`
-  }
-  renderReview()
+/* ================= 复盘 ================= */
+let PU_ID = null
+function rate(m){ return m?{ ctr:m.clicks/m.exposure, cr:m.completions/m.clicks, ir:m.interactions/m.completions }:null }
+function renderReview() {
+  if (!S.publishes.length) { $('#page-review').innerHTML = `<div class="card"><div class="empty">还没有发布记录。工单推进到「待发」后可登记发布。</div></div>`; return }
+  const p = byId(S.publishes, PU_ID) || S.publishes[0]; PU_ID = p.id
+  const m = p.day || p.first; const r = rate(m)
+  const attr = attrOfPub(p.id)
+  const worst = r ? (r.ctr<0.05?1:r.cr<0.35?2:3) : 0
+  const bar = (l,v,ratio,i)=>`<div class="bar ${i===worst?'drop':''}"><span>${l}</span><b>${v.toLocaleString()}</b><span class="ratio">${ratio}${i===worst?' ← 掉得最狠':''}</span></div>`
+  $('#page-review').innerHTML = `
+    <div class="row" style="margin-bottom:10px">
+      <select onchange="PU_ID=this.value;renderReview()" style="width:auto;min-width:260px">${S.publishes.map(x=>`<option value="${x.id}" ${x.id===p.id?'selected':''}>${esc(byId(S.drafts,x.draftId)?.title||'（已删）')}</option>`).join('')}</select>
+      <div class="spacer"></div>
+      <button class="btn small" onclick="editMetrics('${p.id}')">录入 / 改数据</button>
+      <button class="btn small danger" onclick="delPublish('${p.id}')">删除</button>
+    </div>
+    <div class="grid g2">
+      <div class="card"><h3>漏斗</h3><div class="funnel">
+        ${bar('曝光',m.exposure,'',0)}${bar('点击',m.clicks,r?`点击率 ${(r.ctr*100).toFixed(1)}%`:'',1)}
+        ${bar('完读',m.completions,r?`完读率 ${(r.cr*100).toFixed(1)}%`:'',2)}${bar('互动',m.interactions,r?`互动率 ${(r.ir*100).toFixed(1)}%`:'',3)}
+      </div>${r?`<div class="callout" style="margin-top:10px"><b>这条卡在${['','点击','完读','互动'][worst]}</b>：下一轮只改一处。</div>`:'<div class="callout" style="margin-top:10px">还没有 24 小时数据。</div>'}</div>
+      <div class="card"><h3>两轮读数</h3>
+        <table><thead><tr><th>指标</th><th>首 1 小时</th><th>24 小时</th></tr></thead><tbody>
+        ${['exposure','clicks','completions','interactions'].map((k,i)=>`<tr><td>${['曝光','点击','完读','互动'][i]}</td><td class="num">${p.first?.[k]??'—'}</td><td class="num">${p.day?.[k]??'<span class="muted">未填</span>'}</td></tr>`).join('')}
+        </tbody></table>
+        <div class="row" style="margin-top:9px"><span class="muted">A/B 版本</span><span class="spacer"></span><span>${esc(p.abId||'单版本')}</span></div>
+      </div>
+    </div>
+    ${commentPanel(p)}
+    ${attr?attrPanel(attr):writeBackPanel(p,r,worst)}`
+}
+function commentPanel(p) {
+  return `<div class="card" style="margin-top:12px"><h3>评论洞察 <button class="btn small" style="margin-left:auto" onclick="addComment('${p.id}')">＋ 录入评论</button></h3>
+    ${(p.comments||[]).map((c,i)=>`<div class="wb" style="margin-bottom:5px"><div class="desc">${esc(c.text)}<span class="muted"> · ${esc(c.kind)}</span></div>
+      <button class="btn small" onclick="ideaFromComment('${p.id}',${i})">→ 变成选题</button></div>`).join('') || '<div class="muted" style="font-size:12px">还没有录入评论。高赞评论和追问往往是最好的选题来源。</div>'}</div>`
+}
+function addComment(pId) {
+  modal('录入一条评论', `<div class="field"><label>评论原文</label><textarea id="m-c"></textarea></div>
+    <div class="field"><label>类型</label><div class="seg" id="m-ck"><button data-v="追问细节" class="on">追问细节</button><button data-v="说我也这样">说我也这样</button><button data-v="反对/质疑">反对/质疑</button></div></div>`,
+    () => { const t=$('#m-c').value.trim(); if(!t) return toast('写点内容', true); const p=byId(S.publishes,pId); p.comments=p.comments||[]; p.comments.push({ text:t, kind:$('#m-ck button.on')?.dataset.v||'追问细节' }); toast('已录入'); renderReview() })
+}
+function ideaFromComment(pId, i) {
+  const p = byId(S.publishes,pId); const c = p.comments[i]
+  const no = Math.max(0,...S.ideas.map(x=>x.no))+1
+  S.ideas.push({ id: uid('i'), no, personaId:'', audience:'', problem:c.text.slice(0,40), angleId:null, angle:'', source:{ kind:'comment', ref:pId }, status:'todo', priority:0, seriesId:null, notes:`来自 ${pId} 的评论` })
+  toast(`已生成选题 #${no}`); go('ideas'); setTimeout(()=>editIdea(S.ideas[S.ideas.length-1].id),120)
+}
+function writeBackPanel(p,r,worst) {
+  if (!r) return ''
+  return `<div class="card" style="margin-top:12px"><h3>归因：写回哪里（分开写，各看各的）</h3>
+    <div class="stack">
+      <div class="wb"><input type="checkbox" id="wb-ev" checked><div class="desc"><b>写回画像「已验证事实」</b>影响未来所有选题的评分<div class="trace">将新增：这条内容卡在${['','点击','完读','互动'][worst]}层</div></div></div>
+      <div class="wb"><input type="checkbox" id="wb-pri" checked><div class="desc"><b>写回选题优先级</b>影响眼前排产<div class="trace">同来源选题 ±2</div></div></div>
+      <div class="wb"><input type="checkbox" id="wb-none"><div class="desc"><b>只存档不写回</b>结论留在归因历史里</div></div>
+    </div>
+    <button class="btn primary" style="margin-top:10px" onclick="applyWB('${p.id}')">应用回写</button>
+    <p class="muted" style="font-size:11.5px;margin:7px 0 0">每次回写都记「目标 · 旧值 → 新值」，可逐条撤销。</p></div>`
+}
+function applyWB(pId) {
+  const p = byId(S.publishes,pId); const r = rate(p.day)
+  if ($('#wb-none')?.checked) { S.attributions.push({ id:uid('a'), publishId:pId, rates:r, writeBacks:[], archived:true }); toast('已存档，未写回'); return renderReview() }
+  const wbs = []
+  if ($('#wb-ev')?.checked) { const f={ id:uid('f'), text:`这条内容卡在点击层（点击率 ${(r.ctr*100).toFixed(1)}%）——封面与标题配合是短板`, from:'归因', times:1 }; S.account.facts.push(f); wbs.push({ target:'evidence', targetId:f.id, before:'（无）', after:f.text }) }
+  if ($('#wb-pri')?.checked) { const k=byId(S.drafts,p.draftId); const idea=byId(S.ideas,k?.ideaId)
+    const aff = idea && idea.source.kind!=='manual' ? S.ideas.filter(i=>i.source.kind===idea.source.kind && i.source.ref===idea.source.ref) : [idea].filter(Boolean)
+    aff.forEach(i=>{ const before=i.priority; i.priority+=2; wbs.push({ target:'priority', targetId:i.id, before, after:i.priority }) }) }
+  S.attributions.push({ id:uid('a'), publishId:pId, rates:r, writeBacks:wbs })
+  toast(`已写回 ${wbs.length} 处`); renderReview(); syncCounts()
+}
+function attrPanel(a) {
+  return `<div class="card" style="margin-top:12px"><h3>已归因 · 回写记录</h3>
+    ${a.archived?'<div class="muted" style="font-size:12px">这条只做了存档，没有写回任何地方。</div>':''}
+    <div class="stack">${a.writeBacks.map(w=>`<div class="wb"><div class="desc"><b>${w.target==='evidence'?'画像事实':'选题优先级'}</b><span class="trace">${w.target==='evidence'?esc(w.after):`旧值 ${w.before} → 新值 ${w.after}`}</span></div>
+      <button class="btn small danger" onclick="undoWB('${a.id}','${w.targetId}')">撤销</button></div>`).join('')}</div></div>`
+}
+function undoWB(aId,targetId) {
+  const a = byId(S.attributions,aId); const w = a.writeBacks.find(x=>x.targetId===targetId); if(!w) return
+  if (w.target==='evidence') S.account.facts = S.account.facts.filter(f=>f.id!==w.targetId)
+  else { const i=byId(S.ideas,w.targetId); if(i) i.priority=w.before }
+  a.writeBacks = a.writeBacks.filter(x=>x!==w); toast('已撤销'); renderReview(); syncCounts()
+}
+function editMetrics(pId) {
+  const p = byId(S.publishes,pId); const f=p.first||{}, d=p.day||{}
+  const B=(k,l,v)=>`<div class="field"><label>${l}</label><input id="m-${k}" type="number" value="${v??''}"></div>`
+  modal('录入两轮数据', `<h3 style="color:var(--text);font-size:13px;margin:0 0 7px">首 1 小时</h3>
+    <div class="grid g2">${B('fe','曝光',f.exposure)}${B('fc','点击',f.clicks)}${B('fk','完读',f.completions)}${B('fi','互动',f.interactions)}</div>
+    <h3 style="color:var(--text);font-size:13px;margin:11px 0 7px">24 小时</h3>
+    <div class="grid g2">${B('de','曝光',d.exposure)}${B('dc','点击',d.clicks)}${B('dk','完读',d.completions)}${B('di','互动',d.interactions)}</div>`,
+    () => { const n=id=>{const v=$('#'+id)?.value; return v===''||v==null?null:Number(v)}
+      const first={exposure:n('m-fe'),clicks:n('m-fc'),completions:n('m-fk'),interactions:n('m-fi')}
+      const day={exposure:n('m-de'),clicks:n('m-dc'),completions:n('m-dk'),interactions:n('m-di')}
+      p.first = first.exposure!=null?first:p.first; p.day = day.exposure!=null?day:null
+      toast('已保存'); renderReview(); syncCounts() })
+}
+function delPublish(pId) {
+  modal('删除发布记录','<p>归因记录会一起进回收站；已写回的画像事实与选题优先级不会自动回滚（需手动撤销）。</p>',
+    () => { S.attributions = S.attributions.filter(a=>a.publishId!==pId); trash('publish', byId(S.publishes,pId)); S.publishes = S.publishes.filter(p=>p.id!==pId); toast('已移入回收站'); renderReview(); syncCounts() }, true)
+}
+function openPublish(draftId) {
+  const d = byId(S.drafts,draftId)
+  const hit = checkSensitive(d.title + ' ' + (d.body||''))
+  if (hit.length) return toast(`发布前检查未通过：出现「${hit.join('、')}」`, true)
+  const p = { id: uid('pu'), draftId, url:'', abId: d.ab[0]?.id || null, first:null, day:null, variable:'cover', scheduledAt:new Date(2026,11,6).toISOString().slice(0,10), comments:[] }
+  S.publishes.push(p); d.status='published'
+  const i = byId(S.ideas,d.ideaId); if (i) i.status='published'
+  PU_ID = p.id; toast('已登记发布，24 小时后回来抄数'); renderAll(); setTimeout(()=>editMetrics(p.id),200)
+}
+
+/* ================= 资产库 ================= */
+let ASSET_TAB = 'persona'
+function renderAssets() {
+  const tabs = [['persona','受众'],['angle','角度'],['hook','钩子'],['series','系列']]
+  $('#page-assets').innerHTML = `
+    <div class="toolbar"><div class="seg" id="asset-tab">${tabs.map(([v,t])=>`<button data-v="${v}" class="${ASSET_TAB===v?'on':''}">${t}</button>`).join('')}</div>
+      <div class="spacer"></div>
+      <button class="btn small primary" onclick="addAsset()">＋ 新建</button></div>
+    <div class="card" style="padding:0;overflow:auto">${assetTable()}</div>`
+  $('#asset-tab').addEventListener('click', e=>{ const b=e.target.closest('button'); if(!b) return; ASSET_TAB=b.dataset.v; renderAssets() })
+}
+function assetTable() {
+  if (ASSET_TAB==='persona') return `<table><thead><tr><th>受众</th><th>身份</th><th>处境</th><th>原话</th><th style="width:70px">内容</th><th style="width:110px"></th></tr></thead><tbody>
+    ${S.personas.map(p=>`<tr><td><b>${esc(p.name)}</b></td><td>${esc(p.role)}</td><td>${esc(p.situation)}</td><td class="trace">${p.words.map(w=>`「${esc(w)}」`).join(' ')}</td>
+      <td class="num">${S.ideas.filter(i=>i.personaId===p.id).length}</td>
+      <td><div class="acts"><button class="btn small" onclick="editAsset('${p.id}')">改</button><button class="btn small danger" onclick="delAsset('${p.id}')">删</button></div></td></tr>`).join('')||'<tr><td colspan="6"><div class="empty">还没有受众</div></td></tr>'}</tbody></table>`
+  if (ASSET_TAB==='angle') return `<table><thead><tr><th>角度</th><th style="width:70px">类型</th><th>钩子模板</th><th>适配受众</th><th style="width:60px">用过</th><th style="width:110px"></th></tr></thead><tbody>
+    ${S.angles.map(a=>`<tr><td><b>${esc(a.name)}</b></td><td>${ANGLE_T[a.type]}</td><td class="trace">${esc(a.hook)}</td>
+      <td class="trace">${a.fits.map(f=>esc(personaName(f))).join(' / ')||'—'}</td><td class="num">${a.uses}</td>
+      <td><div class="acts"><button class="btn small" onclick="editAsset('${a.id}')">改</button><button class="btn small danger" onclick="delAsset('${a.id}')">删</button></div></td></tr>`).join('')||'<tr><td colspan="6"><div class="empty">还没有角度</div></td></tr>'}</tbody></table>`
+  if (ASSET_TAB==='hook') return `<table><thead><tr><th>钩子</th><th style="width:56px">字数</th><th style="width:90px">押什么</th><th>正文怎么接住</th><th style="width:60px">用过</th><th style="width:90px">最好点击率</th><th style="width:110px"></th></tr></thead><tbody>
+    ${S.hooks.map(h=>`<tr><td><b>${esc(h.text)}</b></td><td class="num">${h.text.length}</td><td>${ATT[h.attention]||'—'}</td><td class="trace">${esc(h.supports)}</td>
+      <td class="num">${h.uses}</td><td class="num">${h.best?((h.best.ctr*100).toFixed(1)+'%'):'—'}</td>
+      <td><div class="acts"><button class="btn small" onclick="editAsset('${h.id}')">改</button><button class="btn small danger" onclick="delAsset('${h.id}')">删</button></div></td></tr>`).join('')||'<tr><td colspan="7"><div class="empty">还没有钩子</div></td></tr>'}</tbody></table>`
+  return `<table><thead><tr><th>系列</th><th>目标</th><th style="width:80px">选题数</th><th style="width:110px"></th></tr></thead><tbody>
+    ${S.series.map(s=>`<tr><td><b>${esc(s.name)}</b></td><td class="trace">${esc(s.goal)}</td><td class="num">${S.ideas.filter(i=>i.seriesId===s.id).length}</td>
+      <td><div class="acts"><button class="btn small" onclick="editAsset('${s.id}')">改</button><button class="btn small danger" onclick="delAsset('${s.id}')">删</button></div></td></tr>`).join('')||'<tr><td colspan="4"><div class="empty">还没有系列</div></td></tr>'}</tbody></table>`
+}
+function addAsset() {
+  if (ASSET_TAB==='persona') modal('新建受众', `
+    <div class="field"><label>名称（一行标签）</label><input id="a-n" type="text" placeholder="如：报表岗行政"></div>
+    <div class="field"><label>身份 / 岗位</label><input id="a-r" type="text"></div>
+    <div class="field"><label>处境</label><input id="a-s" type="text"></div>
+    <div class="field"><label>他会搜的原话（逗号分隔）</label><input id="a-w" type="text"></div>
+    <div class="field"><label>痛点（逗号分隔）</label><input id="a-p" type="text"></div>`,
+    ()=>{ const n=$('#a-n').value.trim(), r=$('#a-r').value.trim(); if(!n||!r) return toast('名称与身份必填', true)
+      S.personas.push({ id:uid('pe'), name:n, role:r, situation:$('#a-s').value.trim(), words:$('#a-w').value.split(/[，,]/).map(x=>x.trim()).filter(Boolean), pains:$('#a-p').value.split(/[，,]/).map(x=>x.trim()).filter(Boolean), tone:'' })
+      toast('已新建受众'); renderAssets() })
+  if (ASSET_TAB==='angle') modal('新建角度', `
+    <div class="field"><label>名称</label><input id="a-n" type="text" placeholder="如：处境开场→三步操作"></div>
+    <div class="field"><label>类型</label><div class="seg" id="a-t">${Object.entries(ANGLE_T).map(([v,t],i)=>`<button data-v="${v}" class="${i===0?'on':''}">${t}</button>`).join('')}</div></div>
+    <div class="field"><label>钩子模板</label><input id="a-h" type="text"></div>
+    <div class="field"><label>适配受众</label><select id="a-f"><option value="">（不限）</option>${S.personas.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select></div>`,
+    ()=>{ const n=$('#a-n').value.trim(); if(!n) return toast('名称必填', true)
+      const f=$('#a-f').value; S.angles.push({ id:uid('an'), name:n, type:$('#a-t button.on')?.dataset.v||'scene', hook:$('#a-h').value.trim(), fits:f?[f]:[], uses:0 })
+      toast('已新建角度'); renderAssets() })
+  if (ASSET_TAB==='hook') modal('新建钩子', `
+    <div class="field"><label>钩子（≤25 字）</label><input id="a-n" type="text"></div>
+    <div class="field"><label>押什么</label><div class="seg" id="a-at">${Object.entries(ATT).map(([v,t],i)=>`<button data-v="${v}" class="${i===0?'on':''}">${t}</button>`).join('')}</div></div>
+    <div class="field"><label>正文怎么接住</label><input id="a-s" type="text"></div>`,
+    ()=>{ const t=$('#a-n').value.trim(); if(!t) return toast('写个钩子', true); if(t.length>25) return toast(`${t.length} 字，超过 25 字`, true)
+      S.hooks.push({ id:uid('h'), text:t, attention:$('#a-at button.on')?.dataset.v||'gap', supports:$('#a-s').value.trim(), uses:0, best:null })
+      toast('已新建钩子'); renderAssets() })
+  if (ASSET_TAB==='series') modal('新建系列', `
+    <div class="field"><label>系列名</label><input id="a-n" type="text"></div>
+    <div class="field"><label>这个系列想达成什么</label><input id="a-goal" type="text"></div>`,
+    ()=>{ const n=$('#a-n').value.trim(); if(!n) return toast('系列名必填', true); S.series.push({ id:uid('s'), name:n, goal:$('#a-goal').value.trim() }); toast('已新建'); renderAssets() })
+}
+function editAsset(id) {
+  const find = () => ['personas','angles','hooks','series'].map(k=>[k, byId(S[k],id)]).find(([,v])=>v)
+  const [, obj] = find(); if (!obj) return
+  if (obj.role !== undefined) return modal('编辑受众', `<div class="field"><label>名称</label><input id="a-n" type="text" value="${esc(obj.name)}"></div><div class="field"><label>身份</label><input id="a-r" type="text" value="${esc(obj.role)}"></div><div class="field"><label>处境</label><input id="a-s" type="text" value="${esc(obj.situation)}"></div><div class="field"><label>原话（逗号分隔）</label><input id="a-w" type="text" value="${esc(obj.words.join('，'))}"></div>`,
+    ()=>{ if(!$('#a-n').value.trim()||!$('#a-r').value.trim()) return toast('名称与身份必填', true)
+      obj.name=$('#a-n').value.trim(); obj.role=$('#a-r').value.trim(); obj.situation=$('#a-s').value.trim(); obj.words=$('#a-w').value.split(/[，,]/).map(x=>x.trim()).filter(Boolean); toast('已更新'); renderAssets() })
+  if (obj.type) return modal('编辑角度', `<div class="field"><label>名称</label><input id="a-n" type="text" value="${esc(obj.name)}"></div><div class="field"><label>钩子模板</label><input id="a-h" type="text" value="${esc(obj.hook)}"></div>`,
+    ()=>{ obj.name=$('#a-n').value.trim()||obj.name; obj.hook=$('#a-h').value.trim(); toast('已更新'); renderAssets() })
+  if (obj.attention) return modal('编辑钩子', `<div class="field"><label>钩子</label><input id="a-n" type="text" value="${esc(obj.text)}"></div><div class="field"><label>正文怎么接住</label><input id="a-s" type="text" value="${esc(obj.supports)}"></div>`,
+    ()=>{ const t=$('#a-n').value.trim(); if(!t) return toast('不能为空', true); if(t.length>25) return toast('超过 25 字', true); obj.text=t; obj.supports=$('#a-s').value.trim(); toast('已更新'); renderAssets() })
+  return modal('编辑系列', `<div class="field"><label>系列名</label><input id="a-n" type="text" value="${esc(obj.name)}"></div><div class="field"><label>目标</label><input id="a-goal" type="text" value="${esc(obj.goal)}"></div>`,
+    ()=>{ obj.name=$('#a-n').value.trim()||obj.name; obj.goal=$('#a-goal').value.trim(); toast('已更新'); renderAssets() })
+}
+function delAsset(id) {
+  const names = { personas:'受众', angles:'角度', hooks:'钩子', series:'系列' }
+  const key = ['personas','angles','hooks','series'].find(k=>byId(S[k],id)); if(!key) return
+  modal(`删除${names[key]}`, '<p>删除后，引用它的内容会失去关联（选题的受众/角度会变成未指定）。</p>', () => {
+    if (key==='personas') { S.ideas.forEach(i=>{ if(i.personaId===id) i.personaId='' }); S.account.pillars.forEach(p=>{ p.personaIds=(p.personaIds||[]).filter(x=>x!==id) }) }
+    if (key==='angles') S.ideas.forEach(i=>{ if(i.angleId===id) i.angleId=null })
+    if (key==='hooks') S.drafts.forEach(d=>{ d.hookIds=d.hookIds.filter(x=>x!==id) })
+    if (key==='series') S.ideas.forEach(i=>{ if(i.seriesId===id) i.seriesId=null })
+    S[key] = S[key].filter(x=>x.id!==id); toast('已删除'); renderAll()
+  }, true)
+}
+
+/* ================= 账号画像 ================= */
+function renderAccount() {
+  const a = S.account
+  $('#page-account').innerHTML = `
+    <div class="grid g2">
+      <div class="card"><h3>定位句（三格缺一不可）</h3>
+        <div class="field"><label>谁</label><input id="ac-who" type="text" value="${esc(a.who)}"></div>
+        <div class="field"><label>在什么处境下</label><input id="ac-sit" type="text" value="${esc(a.situation)}"></div>
+        <div class="field"><label>我帮他把哪一步解决掉</label><input id="ac-step" type="text" value="${esc(a.step)}"></div>
+        <div class="field"><label>红线（逗号分隔）</label><input id="ac-red" type="text" value="${esc(a.redLines.join('，'))}"></div>
+        <button class="btn primary" onclick="saveAccount()">保存画像</button></div>
+      <div class="card"><h3>内容支柱 <button class="btn small" style="margin-left:auto" onclick="addPillar()">＋</button></h3>
+        ${a.pillars.map(p=>`<div class="wb" style="margin-bottom:6px"><div class="desc"><b>${esc(p.name)}</b><span class="muted">受众：${(p.personaIds||[]).map(x=>esc(personaName(x))).join(' / ')||'—'}</span></div>
+          <button class="btn small danger" onclick="delPillar('${p.id}')">删</button></div>`).join('')||'<div class="empty">还没有支柱</div>'}</div>
+    </div>
+    <div class="card" style="margin-top:12px"><h3>已验证事实（归因会写进来） <button class="btn small" style="margin-left:auto" onclick="addFact()">＋ 手动添加</button></h3>
+      ${a.facts.map(f=>`<div class="fact"><div class="body">${esc(f.text)}<div class="m">${esc(f.from)} · 成立 ${f.times} 次</div></div><button class="btn small danger" onclick="delFact('${f.id}')">删</button></div>`).join('')||'<div class="empty">还没有事实</div>'}
+      <p class="muted" style="font-size:12px;margin:6px 0 0">系统不会自己往这里塞东西；要么你手写，要么归因后点「采纳」。</p></div>`
+}
+function saveAccount() {
+  const a = S.account; const who=$('#ac-who').value.trim(), sit=$('#ac-sit').value.trim(), step=$('#ac-step').value.trim()
+  if (!who||!sit||!step) return toast('定位句三格必须都填', true)
+  a.who=who; a.situation=sit; a.step=step
+  a.redLines = $('#ac-red').value.split(/[，,]/).map(x=>x.trim()).filter(Boolean)
+  if (!a.redLines.length) return toast('红线至少写一条', true)
+  toast('画像已保存'); renderAll()
+}
+function addPillar() {
+  modal('新增支柱', `<div class="field"><label>支柱名</label><input id="m-n" type="text"></div>
+    <div class="field"><label>服务哪些受众（多选）</label>${S.personas.map(p=>`<label class="wb" style="margin-bottom:5px;cursor:pointer"><input type="checkbox" class="chk" value="${p.id}"><div class="desc"><b>${esc(p.name)}</b></div></label>`).join('')}</div>`,
+    ()=>{ const n=$('#m-n').value.trim(); if(!n) return toast('写个支柱名', true)
+      const ids=$$('#modal .chk').filter(c=>c.checked).map(c=>c.value)
+      if (!ids.length) return toast('支柱会退化成栏目名，必须挂受众', true)
+      S.account.pillars.push({ id:uid('p'), name:n, personaIds:ids }); toast('已添加'); renderAll() })
+}
+function delPillar(id){ S.account.pillars=S.account.pillars.filter(p=>p.id!==id); toast('已删除'); renderAll() }
+function addFact(){ modal('手动添加事实', `<div class="field"><label>你验证过的结论</label><textarea id="m-t"></textarea></div>`,
+  ()=>{ const t=$('#m-t').value.trim(); if(t.length<4) return toast('写清楚一点', true); S.account.facts.push({ id:uid('f'), text:t, from:'手动添加', times:1 }); toast('已添加'); renderAll() }) }
+function delFact(id){ S.account.facts=S.account.facts.filter(f=>f.id!==id); toast('已删除'); renderAll() }
+
+/* ================= 回收站 ================= */
+function trash(kind, item) { if (!item) return; S.trash.unshift({ id: uid('tr'), kind, item: clone(item), at: new Date().toISOString().slice(0,16) }) }
+const KIND_CN = { discovery:'线索', teardown:'拆解', idea:'选题', draft:'工单', publish:'发布' }
+function renderTrash() {
+  $('#page-trash').innerHTML = `<div class="card" style="padding:0;overflow:auto">
+    <table><thead><tr><th style="width:70px">类型</th><th>内容</th><th style="width:120px">删除时间</th><th style="width:110px"></th></tr></thead><tbody>
+    ${S.trash.map(t=>`<tr><td>${KIND_CN[t.kind]||t.kind}</td><td>${esc(t.item.title||t.item.problem||t.item.no&&('#'+t.item.no)||'—')}</td><td class="trace">${esc(t.at)}</td>
+      <td><div class="acts"><button class="btn small" onclick="restore('${t.id}')">恢复</button><button class="btn small danger" onclick="purge('${t.id}')">彻底删除</button></div></td></tr>`).join('')||'<tr><td colspan="4"><div class="empty">回收站是空的</div></td></tr>'}
+    </tbody></table></div>`
+}
+function restore(id) {
+  const t = byId(S.trash,id); if (!t) return
+  if (t.kind==='teardown') S.teardowns.push(t.item)
+  if (t.kind==='discovery') S.discoveries.push(t.item)
+  if (t.kind==='idea') S.ideas.push(t.item)
+  if (t.kind==='draft') S.drafts.push(t.item)
+  if (t.kind==='publish') S.publishes.push(t.item)
+  S.trash = S.trash.filter(x=>x.id!==id); toast('已恢复'); renderAll()
+}
+function purge(id) { S.trash = S.trash.filter(x=>x.id!==id); toast('已彻底删除'); renderTrash(); syncCounts() }
+
+/* ================= 导入导出 ================= */
+function exportData() {
+  const blob = new Blob([serialize(S)], { type:'application/json' })
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'media-studio-export.json'; a.click()
+  toast('已导出 JSON')
+}
+function importData() {
+  modal('导入数据', `<div class="field"><label>粘贴之前导出的 JSON</label><textarea id="m-json" style="min-height:160px"></textarea></div>
+    <div class="hint">导入会覆盖当前全部数据。</div>`,
+    ()=>{ try { const o = JSON.parse($('#m-json').value); if (!o.account || !o.ideas) throw new Error('格式不对'); S = o; toast('已导入'); renderAll() } catch(e) { return toast('JSON 解析失败：'+e.message, true) } })
+}
+function resetAll() { modal('重置', '<p>会清空所有改动，恢复示例数据。</p>', () => { S = seed(); SEL.clear(); PU_ID=null; TEAR_ID=null; WEEK_OFFSET=0; toast('已重置'); renderAll() }, true) }
+
+/* ================= 模态 ================= */
+let MODAL_OK = null
+function modal(title, body, onOk, danger, opts = {}) {
+  $('#modal').innerHTML = `<header><b>${esc(title)}</b></header><div class="body">${body}</div>
+    <footer>${opts.extra||''}<button class="btn" onclick="closeModal()">取消</button>${onOk?`<button class="btn ${danger?'danger':'primary'}" id="m-ok">${danger?'确认':'保存'}</button>`:''}</footer>`
+  MODAL_OK = onOk
+  const ok = $('#m-ok'); if (ok) ok.onclick = () => { if (MODAL_OK && MODAL_OK() === false) return; closeModal() }
+  $$('#modal .seg').forEach(seg => seg.addEventListener('click', e => { const b=e.target.closest('button'); if(!b||b.disabled) return; $$('button',seg).forEach(x=>x.classList.toggle('on',x===b)) }))
+  $('#mask').classList.add('on')
+  const first = $('#modal input, #modal textarea'); if (first) first.focus()
+}
+function closeModal() { $('#mask').classList.remove('on'); $('#modal').innerHTML=''; MODAL_OK=null; renderAll() }
+$('#mask').addEventListener('click', e=>{ if(e.target.id==='mask') closeModal() })
+document.addEventListener('keydown', e=>{ if(e.key==='Escape') closeModal(); if((e.metaKey||e.ctrlKey)&&e.key==='Enter'&&$('#m-ok')) $('#m-ok').click() })
+$('#theme').onclick = () => document.body.classList.toggle('dark')
+$$('#nav button[data-page]').forEach(b=>b.addEventListener('click', ()=>go(b.dataset.page)))
+go('today')
 </script>
 </body>
 </html>

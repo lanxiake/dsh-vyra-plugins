@@ -1,0 +1,92 @@
+{
+  "meta": {
+    "title": "Media Studio",
+    "description": "A production system for one creator: lead → teardown → topic → draft → publish → attribution, sourced from the account profile and compounding four kinds of reusable asset."
+  },
+  "nav": {
+    "today": "Today",
+    "calendar": "Calendar",
+    "discover": "Discover",
+    "teardown": "Teardown",
+    "ideas": "Topics",
+    "drafts": "Drafts",
+    "review": "Review",
+    "assets": "Assets",
+    "account": "Profile",
+    "trash": "Trash"
+  },
+  "section": {
+    "decide": "Decide",
+    "input": "Input",
+    "output": "Output",
+    "settings": "Assets and settings"
+  },
+  "action": {
+    "export": "Export",
+    "import": "Import",
+    "theme": "Theme",
+    "reset": "Reset"
+  },
+  "empty": {
+    "noAccount": "No account yet. Create one — a positioning sentence needs all three parts.",
+    "pickOne": "(pick one)",
+    "none": "Nothing here yet"
+  },
+  "field": {
+    "who": "Who",
+    "situation": "In what situation",
+    "step": "Which step you solve for them",
+    "redLines": "Red lines (comma separated)",
+    "pillar": "Content pillar",
+    "persona": "Audience",
+    "audience": "Audience description",
+    "problem": "Problem",
+    "angle": "Angle",
+    "source": "Source",
+    "status": "Status",
+    "priority": "Priority",
+    "series": "Series",
+    "name": "Name",
+    "role": "Role",
+    "words": "Words they search for (comma separated)",
+    "pains": "Pains (comma separated)",
+    "hook": "Hook",
+    "hookText": "Hook (≤25 characters)",
+    "attention": "What it bets on",
+    "supports": "How the body pays it off",
+    "type": "Type",
+    "goal": "What this series should achieve"
+  },
+  "status": {
+    "todo": "To write",
+    "writing": "Writing",
+    "published": "Published"
+  },
+  "angleType": {
+    "scene": "Scene",
+    "compare": "Compare",
+    "demo": "Demo"
+  },
+  "attention": {
+    "situation": "Situation",
+    "gap": "Gap",
+    "verdict": "Verdict"
+  },
+  "asset": {
+    "persona": "Audience",
+    "angle": "Angle",
+    "hook": "Hook",
+    "series": "Series"
+  },
+  "button": {
+    "save": "Save",
+    "cancel": "Cancel",
+    "remove": "Delete",
+    "edit": "Edit",
+    "create": "＋ New",
+    "confirm": "Confirm"
+  },
+  "error": {
+    "noAccount": "Create an account first"
+  }
+}
