@@ -1,0 +1,10 @@
+{
+  "name": "relaunch while a turn is running",
+  "stopOnFail": false,
+  "steps": [
+    { "action": "session.create", "capture": "sid=sessionId", "label": "create a session" },
+    { "action": "session.prompt", "args": { "sessionId": "$sid", "content": "Write a very long essay about the history of clocks, at least 1500 words." }, "label": "start a long turn" },
+    { "action": "session.wait", "args": { "sessionId": "$sid", "timeoutMs": 1200 }, "label": "confirm it is still running" },
+    { "action": "host.relaunch", "label": "relaunch while that turn is in flight" }
+  ]
+}

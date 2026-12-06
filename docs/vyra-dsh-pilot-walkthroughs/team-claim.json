@@ -1,0 +1,188 @@
+{
+  "name": "team: claim/release, delete-agent, delete-bot, default model",
+  "stopOnFail": false,
+  "steps": [
+    {
+      "action": "session.create",
+      "capture": "sid=sessionId",
+      "label": "a real session to claim with"
+    },
+    {
+      "action": "team.op",
+      "args": {
+        "op": "create-team",
+        "body": {
+          "name": "认领实测团队 mxbvx62m"
+        }
+      },
+      "capture": "tid=value.teamId",
+      "label": "create team"
+    },
+    {
+      "action": "team.op",
+      "args": {
+        "op": "claim-team",
+        "body": {
+          "sessionId": "$sid",
+          "teamId": "$tid"
+        }
+      },
+      "label": "claim the team for that session (session becomes Lead)"
+    },
+    {
+      "action": "team.op",
+      "args": {
+        "op": "claim-team",
+        "body": {
+          "sessionId": "$sid",
+          "teamId": "$tid"
+        }
+      },
+      "label": "claiming twice is refused or idempotent",
+      "expect": "ok"
+    },
+    {
+      "action": "session.create",
+      "capture": "sid2=sessionId",
+      "label": "a second session"
+    },
+    {
+      "action": "team.op",
+      "args": {
+        "op": "claim-team",
+        "body": {
+          "sessionId": "$sid2",
+          "teamId": "$tid"
+        }
+      },
+      "label": "a second session cannot take an owned team",
+      "expect": "error"
+    },
+    {
+      "action": "team.op",
+      "args": {
+        "op": "snapshot",
+        "body": {
+          "teamId": "$tid"
+        }
+      },
+      "capture": "lead=value.agents.0.id",
+      "label": "pick an agent that IS the lead after takeover"
+    },
+    {
+      "action": "team.op",
+      "args": {
+        "op": "claim-team",
+        "body": {
+          "sessionId": "$sid2",
+          "teamId": "$tid",
+          "takeover": true
+        }
+      },
+      "label": "takeover succeeds",
+      "expect": "ok"
+    },
+    {
+      "action": "team.op",
+      "args": {
+        "op": "claim-team",
+        "body": {
+          "sessionId": "$sid",
+          "teamId": "t_00000000"
+        }
+      },
+      "label": "claim a team that does not exist",
+      "expect": "error"
+    },
+    {
+      "action": "team.op",
+      "args": {
+        "op": "release-team",
+        "body": {
+          "sessionId": "$sid2"
+        }
+      },
+      "label": "release it"
+    },
+    {
+      "action": "team.op",
+      "args": {
+        "op": "release-team",
+        "body": {
+          "sessionId": "$sid2"
+        }
+      },
+      "label": "releasing again is harmless",
+      "expect": "ok"
+    },
+    {
+      "action": "team.op",
+      "args": {
+        "op": "save-agent",
+        "body": {
+          "teamId": "$tid",
+          "name": "临时工",
+          "role": "temp"
+        }
+      },
+      "capture": "temp=value.agentId",
+      "label": "add a throwaway agent"
+    },
+    {
+      "action": "team.op",
+      "args": {
+        "op": "delete-agent",
+        "body": {
+          "teamId": "$tid",
+          "agentId": "$lead"
+        }
+      },
+      "label": "deleting the Lead is refused",
+      "expect": "error"
+    },
+    {
+      "action": "team.op",
+      "args": {
+        "op": "delete-agent",
+        "body": {
+          "teamId": "$tid",
+          "agentId": "$temp"
+        }
+      },
+      "label": "delete a normal agent"
+    },
+    {
+      "action": "team.op",
+      "args": {
+        "op": "delete-agent",
+        "body": {
+          "teamId": "$tid",
+          "agentId": "$temp"
+        }
+      },
+      "label": "deleting it twice is idempotent",
+      "expect": "ok"
+    },
+    {
+      "action": "team.op",
+      "args": {
+        "op": "save-default-model",
+        "body": {
+          "provider": "ydy-ds",
+          "model": "deepseek-v4.1-flash-1017"
+        }
+      },
+      "label": "save the default model"
+    },
+    {
+      "action": "team.op",
+      "args": {
+        "op": "delete-bot",
+        "body": {
+          "botId": "b_00000000"
+        }
+      },
+      "label": "deleting a bot that does not exist reports removed:false (idempotent)"
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "name": "pilot real-client end-to-end",
+  "stopOnFail": true,
+  "steps": [
+    { "action": "pilot.actions", "label": "the host lists its own actions" },
+    { "action": "host.status", "label": "host shape and restart channel" },
+    { "action": "session.create", "capture": "sid=sessionId", "label": "create a real session" },
+    { "action": "session.prompt", "args": { "sessionId": "$sid", "content": "Reply with exactly: PILOT-E2E-OK" }, "label": "send a real prompt" },
+    { "action": "session.wait", "args": { "sessionId": "$sid", "timeoutMs": 180000 }, "label": "wait for the turn to finish" },
+    { "action": "session.state", "args": { "sessionId": "$sid" }, "label": "read the session back" },
+    { "action": "console.map", "label": "console proxy reaches the console plugin" },
+    { "action": "jobs.list", "args": { "sessionId": "$sid" }, "label": "background jobs are scoped to the session" },
+    { "action": "sandbox.setMode", "expect": "forbidden", "label": "authority actions stay forbidden" }
+  ]
+}

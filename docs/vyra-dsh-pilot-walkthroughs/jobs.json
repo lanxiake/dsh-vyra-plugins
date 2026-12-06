@@ -1,0 +1,16 @@
+{
+  "name": "jobs gate + scope, confirmDestructive on",
+  "stopOnFail": false,
+  "steps": [
+    { "action": "session.create", "capture": "sid=sessionId", "label": "create a session" },
+    { "action": "jobs.list", "label": "caller-less list says why it cannot look", "expect": "unavailable" },
+    { "action": "session.prompt", "args": { "sessionId": "$sid", "content": "Use the pwsh tool with run_in_background:true to run `ping -n 60 127.0.0.1`, then reply with just: JOB-STARTED" }, "label": "start a background job" },
+    { "action": "session.wait", "args": { "sessionId": "$sid", "timeoutMs": 180000 }, "label": "wait for the turn" },
+    { "action": "jobs.list", "args": { "sessionId": "$sid" }, "capture": "jid=jobs.0.id", "label": "list THIS session's jobs" },
+    { "action": "jobs.read", "args": { "id": "$jid", "sessionId": "$sid" }, "label": "read its output" },
+    { "action": "jobs.kill", "args": { "id": "$jid", "sessionId": "$sid" }, "label": "kill without confirm is refused", "expect": "confirm-required" },
+    { "action": "jobs.read", "args": { "id": "$jid" }, "label": "reading WITHOUT the session id is refused as foreign", "expect": "error" },
+    { "action": "jobs.kill", "args": { "id": "$jid", "sessionId": "$sid", "confirm": true }, "label": "kill with confirm succeeds" },
+    { "action": "jobs.list", "args": { "sessionId": "$sid" }, "label": "the job is settled" }
+  ]
+}
