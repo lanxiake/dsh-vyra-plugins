@@ -16,6 +16,7 @@ import { fenceAllows, isLoopbackHostname } from '../lib/fence.js'
 import {
   API_PREFIX, MAX_BODY_BYTES, createHandler, failure, matchRoute, routeTable,
 } from '../lib/routes.js'
+import { routesFor } from '../lib/api.js'
 
 /** A request stub carrying the headers a test needs. */
 function request({ method = 'GET', url = '/', headers = {}, body = undefined }) {
@@ -215,5 +216,31 @@ describe('routes · the handler', () => {
 describe('routes · envelope', () => {
   it('shapes a failure the one way every caller parses', () => {
     assert.deepEqual(failure('forbidden', 'no'), { error: { code: 'forbidden', message: 'no' } })
+  })
+})
+describe('api 路 account scope', () => {
+  // The agent tools call a route handler with a body and no `query`. A
+  // dereference of `query` before the `??` turned every such write into a 500,
+  // which read from the outside as "the plugin is broken".
+  it('resolves the account from a body when no query was passed', async () => {
+    const calls = []
+    const service = {
+      activeAccountId: () => 'active-1',
+      ideas: {
+        create: (accountId) => {
+          calls.push(accountId)
+          return { ok: true }
+        },
+        list: (accountId) => {
+          calls.push(accountId)
+          return []
+        },
+      },
+    }
+    const routes = routesFor(service, {})
+    const route = routes.find(([m, p]) => m === 'POST' && p === '/ideas')
+    await route[2]({ body: { accountId: 'from-body', title: 'x' } })
+    await route[2]({ body: { title: 'y' }, query: undefined })
+    assert.deepEqual(calls, ['from-body', 'active-1'])
   })
 })

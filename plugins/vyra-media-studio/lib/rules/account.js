@@ -12,6 +12,11 @@ export const VAGUE_AUDIENCE = [
   '所有人', '大家', '人们', '用户', '职场人', '年轻人', '上班族', '普通人', '大众', 'everyone', 'users',
 ]
 
+/** Whether the audience names a category that fits anybody. */
+export function generalisedAudience(text) {
+  return VAGUE_AUDIENCE.includes(String(text ?? '').trim())
+}
+
 /**
  * Whether an audience description names someone specific.
  *
@@ -54,9 +59,23 @@ export function vagueProblemReason(text) {
  */
 export function validatePositioning(value) {
   const errors = {}
-  if (!String(value?.who ?? '').trim()) errors.who = '写清是谁'
-  if (!String(value?.situation ?? '').trim()) errors.situation = '写清他在什么处境下'
-  if (!String(value?.step ?? '').trim()) errors.step = '写清你帮他把哪一步解决掉'
+  const who = String(value?.who ?? '').trim()
+  const situation = String(value?.situation ?? '').trim()
+  const step = String(value?.step ?? '').trim()
+
+  if (!who) errors.who = '写清是谁'
+  else {
+    // A named role is legitimately short ("行政岗"), so this box is judged only
+    // on generalisation — the length floor is a prose test, not a title test.
+    if (generalisedAudience(who)) errors.who = `「${who}」换谁都能套，写上他的岗位或处境`
+  }
+
+  if (!situation) errors.situation = '写清他在什么处境下'
+  else if (VAGUE_PROBLEM.includes(situation)) errors.situation = `「${situation}」不是一件事，写他具体要干嘛`
+
+  if (!step) errors.step = '写清你帮他把哪一步解决掉'
+  else if (VAGUE_PROBLEM.includes(step)) errors.step = `「${step}」不是一件事，写他具体要干嘛`
+
   return { ok: Object.keys(errors).length === 0, errors }
 }
 

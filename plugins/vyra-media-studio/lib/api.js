@@ -32,7 +32,10 @@ function knownKind(kind) {
  * @returns {Array<[string, string, Function]>}
  */
 export function routesFor(service, reach) {
-  const accountOf = (query, body) => query.accountId ?? body?.accountId ?? service.activeAccountId()
+  // `query` is optional on this seam — a caller may pass only the body — so it
+  // must not be dereferenced before the `??`. This crashed every write route
+  // the agent tools drove, because they only ever supply a body.
+  const accountOf = (query, body) => query?.accountId ?? body?.accountId ?? service.activeAccountId()
 
   return [
     // ---------------------------------------------------------------- shell
