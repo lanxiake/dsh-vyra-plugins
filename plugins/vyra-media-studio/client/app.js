@@ -142,7 +142,7 @@ export function MediaStudioApp() {
     ))
   }
 
-  const [title, subtitle] = TITLES[page] ?? ['自媒体工作台', '']
+  const [title, subtitle] = TITLES[page] ?? ['内容决策', '']
 
   return h('div', { className: 'ms-root' },
     h(Styles),

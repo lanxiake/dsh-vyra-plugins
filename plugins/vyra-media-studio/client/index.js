@@ -41,7 +41,7 @@ export function apply(ctx) {
           name: 'sidebar.panellist',
           id: KEY,
           order: ORDER,
-          label: () => translate('自媒体工作台'),
+          label: () => translate('内容决策'),
         },
         Icon,
       ))

@@ -1,4 +1,6 @@
-# 自媒体生产系统 · 技术设计
+# 内容决策 · 技术设计
+
+> **面板名：内容决策**（`dsh-vyra-media-desk` 是「自媒体工作台」，负责生成；本插件负责决策）
 
 > 插件 `dsh-vyra-media-studio` · 配套 [requirements.md](requirements.md) · 可交互原型 [prototype/index.html](prototype/index.html)
 > 2026-12-06 · 所有宿主能力均已在本机安装版上核实

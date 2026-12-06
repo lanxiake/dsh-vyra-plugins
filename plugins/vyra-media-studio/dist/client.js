@@ -1646,7 +1646,7 @@ function MediaStudioApp() {
       )
     ));
   };
-  const [title, subtitle] = TITLES[page] ?? ["\u81EA\u5A92\u4F53\u5DE5\u4F5C\u53F0", ""];
+  const [title, subtitle] = TITLES[page] ?? ["\u5185\u5BB9\u51B3\u7B56", ""];
   return (0, import_react7.createElement)(
     "div",
     { className: "ms-root" },
@@ -1735,7 +1735,7 @@ function apply(ctx) {
           name: "sidebar.panellist",
           id: KEY,
           order: ORDER,
-          label: () => translate("\u81EA\u5A92\u4F53\u5DE5\u4F5C\u53F0")
+          label: () => translate("\u5185\u5BB9\u51B3\u7B56")
         },
         Icon
       ));
