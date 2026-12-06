@@ -199,6 +199,24 @@ export function routesFor(service, reach) {
       accountOf(undefined, body), params.id, { text: body?.text, kind: body?.kind },
     )],
     ['DELETE', '/publishes/:id', async ({ params, query }) => service.publishes.remove(accountOf(query), params.id)],
+
+    // ----------------------------------------------------------- attribution
+    ['GET', '/attributions', async ({ query }) => service.attributions.list(accountOf(query))],
+    ['GET', '/attributions/of/:publishId', async ({ params, query }) => service.attributions.ofPublish(
+      accountOf(query), params.publishId,
+    )],
+    ['GET', '/attributions/diagnose/:publishId', async ({ params, query }) => service.attributions.diagnosePublish(
+      accountOf(query), params.publishId,
+    )],
+    ['POST', '/attributions/:publishId/apply', async ({ params, body }) => service.attributions.apply(
+      accountOf(undefined, body), params.publishId, body ?? {},
+    )],
+    ['DELETE', '/attributions/:id/writebacks/:targetId', async ({ params, query }) => service.attributions.undoWriteBack(
+      accountOf(query), params.id, params.targetId,
+    )],
+    ['DELETE', '/attributions/:id', async ({ params, query }) => service.attributions.remove(
+      accountOf(query), params.id,
+    )],
   ]
 }
 

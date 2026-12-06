@@ -52,6 +52,8 @@ export function ReviewPage({ state, reload, toast, focus }) {
   const [drafts, setDrafts] = useState([])
   const [currentId, setCurrentId] = useState(null)
   const [gate, setGate] = useState(null)
+  const [diagnosis, setDiagnosis] = useState(null)
+  const [attribution, setAttribution] = useState(null)
   const [loading, setLoading] = useState(true)
   const [metricsOpen, setMetricsOpen] = useState(null)
 
@@ -88,6 +90,22 @@ export function ReviewPage({ state, reload, toast, focus }) {
     () => (current ? drafts.find((row) => row.id === current.draftId) ?? null : null),
     [current, drafts],
   )
+
+  // The diagnosis and the existing attribution follow the selection, so the
+  // write-back controls always describe the piece on screen.
+  useEffect(() => {
+    if (!current || !accountId) { setDiagnosis(null); setAttribution(null); return }
+    let live = true
+    Promise.all([
+      get(`/attributions/diagnose/${current.id}`, { accountId }),
+      get(`/attributions/of/${current.id}`, { accountId }),
+    ]).then(([diag, attr]) => {
+      if (!live) return
+      setDiagnosis(diag?.ok ? diag : null)
+      setAttribution(attr?.ok ? attr.item : null)
+    })
+    return () => { live = false }
+  }, [accountId, current?.id, current?.day24, current?.firstHour])
 
   const titleOf = (row) => drafts.find((entry) => entry.id === row.draftId)?.title ?? '（草稿已删）'
 
@@ -250,6 +268,111 @@ export function ReviewPage({ state, reload, toast, focus }) {
       onClose: () => setMetricsOpen(null),
       onSaved: async () => { setMetricsOpen(null); toast('已保存'); await load(); await reload() },
     }) : null,
+    current ? h(AttributionBlock, {
+      accountId,
+      publishId: current.id,
+      diagnosis,
+      attribution,
+      onChanged: async () => { await load(); await reload() },
+      toast,
+    }) : null,
+    current?.comments?.length ? h(Card, { title: '评论洞察' },
+      h('div', { className: 'ms-stack' }, current.comments.map((comment, index) => h('div', {
+        key: index,
+        className: 'ms-row',
+        style: { padding: '4px 0', borderBottom: '1px solid var(--dsw-alias-border-subtle, #e6e6ec)' },
+      },
+      h('div', { style: { flex: 1 } },
+        h('div', null, comment.text),
+        h('div', { className: 'ms-muted' }, comment.kind)),
+      ))),
+    ) : null,
+  )
+}
+
+/**
+ * The write-back controls.
+ *
+ * The three targets are separate checkboxes rather than one "save" button,
+ * because the whole point is that "I learned something" and "I will schedule
+ * differently" are different decisions that the user may want to make
+ * independently — and undo independently afterwards.
+ */
+function AttributionBlock({ accountId, publishId, diagnosis, attribution, onChanged, toast }) {
+  const [targets, setTargets] = useState(['evidence', 'priority'])
+  const [delta, setDelta] = useState('2')
+  const [busy, setBusy] = useState(false)
+
+  const toggle = (value) => setTargets((current) => (current.includes(value)
+    ? current.filter((entry) => entry !== value)
+    : [...current, value]))
+
+  const applyIt = async () => {
+    setBusy(true)
+    const answer = await post(`/attributions/${publishId}/apply`, {
+      accountId,
+      targets: targets.length === 0 ? ['none'] : targets,
+      priorityDelta: Number(delta) || 0,
+      conclusion: diagnosis?.suggestion,
+    })
+    setBusy(false)
+    if (!answer?.ok) return toast((answer?.errors ?? ['归因失败'])[0], true)
+    toast('已写回')
+    await onChanged()
+  }
+
+  const undoSelf = async (targetId) => {
+    const answer = await del(`/attributions/${attribution.id}/writebacks/${targetId}?accountId=${accountId}`)
+    if (!answer?.ok) return toast((answer?.errors ?? ['撤销失败'])[0], true)
+    toast('已撤销这一条')
+    await onChanged()
+  }
+
+  if (attribution) {
+    return h(Card, { title: '已归因 · 回写记录' },
+      attribution.archived
+        ? h('div', { className: 'ms-muted', style: { fontSize: 12 } }, '这条只做了存档，没有写回任何地方。')
+        : null,
+      h('div', { className: 'ms-stack' }, attribution.writeBacks.map((write) => h('div', {
+        key: write.targetId,
+        className: 'ms-row',
+        style: { padding: '5px 0', borderBottom: '1px solid var(--dsw-alias-border-subtle, #e6e6ec)' },
+      },
+      h('div', { style: { flex: 1 } },
+        h('div', null, write.target === 'evidence' ? '画像事实' : '选题优先级'),
+        h('div', { className: 'ms-muted' },
+          write.target === 'evidence'
+            ? `成立次数 ${write.before} → ${write.after}`
+            : `旧值 ${write.before} → 新值 ${write.after}`)),
+      h(Button, { small: true, variant: 'danger', onClick: () => undoSelf(write.targetId) }, '撤销'),
+      ))),
+      h('div', { className: 'ms-muted', style: { fontSize: 12, marginTop: 6 } },
+        `结论：${attribution.conclusion}`),
+    )
+  }
+
+  if (!diagnosis) return null
+
+  return h(Card, { title: '归因：写回哪里（分开写，各看各的）' },
+    h('div', { className: 'ms-muted', style: { fontSize: 12, marginBottom: 8 } },
+      `诊断：卡在${({ click: '点击', completion: '完读', engagement: '互动' })[diagnosis.verdict.layer]}层` +
+      `（基线来自${diagnosis.baseline.source === 'history' ? '历史均值' : '经验下界'}）· ${diagnosis.verdict.advice}`),
+    h('label', { style: { display: 'flex', gap: 8, padding: '4px 0', cursor: 'pointer' } },
+      h('input', { type: 'checkbox', checked: targets.includes('evidence'), onChange: () => toggle('evidence') }),
+      h('span', null, '写回画像「已验证事实」—— 影响未来所有选题的评分')),
+    h('label', { style: { display: 'flex', gap: 8, padding: '4px 0', cursor: 'pointer' } },
+      h('input', { type: 'checkbox', checked: targets.includes('priority'), onChange: () => toggle('priority') }),
+      h('span', null, '写回选题优先级 —— 影响眼前排产（同源选题一起动）')),
+    targets.includes('priority')
+      ? h('div', { className: 'ms-row', style: { margin: '4px 0 8px 24px' } },
+        h('span', { className: 'ms-muted' }, '增减'),
+        h('div', { style: { width: 80 } }, h(TextInput, { value: delta, onChange: setDelta })),
+        h('span', { className: 'ms-muted' }, targets.length ? '' : ''),
+      )
+      : null,
+    h('div', { className: 'ms-muted', style: { fontSize: 12, margin: '4px 0 8px' } },
+      targets.length === 0 ? '不勾任何一项 = 只存档，不写回任何地方。' : ''),
+    h(Button, { variant: 'primary', onClick: applyIt, disabled: busy }, busy ? '处理中…' : '应用回写'),
   )
 }
 

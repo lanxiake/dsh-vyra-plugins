@@ -1933,6 +1933,8 @@ function ReviewPage({ state, reload, toast, focus }) {
   const [drafts, setDrafts] = (0, import_react9.useState)([]);
   const [currentId, setCurrentId] = (0, import_react9.useState)(null);
   const [gate, setGate] = (0, import_react9.useState)(null);
+  const [diagnosis, setDiagnosis] = (0, import_react9.useState)(null);
+  const [attribution, setAttribution] = (0, import_react9.useState)(null);
   const [loading, setLoading] = (0, import_react9.useState)(true);
   const [metricsOpen, setMetricsOpen] = (0, import_react9.useState)(null);
   const load = (0, import_react9.useCallback)(async () => {
@@ -1968,6 +1970,25 @@ function ReviewPage({ state, reload, toast, focus }) {
     () => current ? drafts.find((row) => row.id === current.draftId) ?? null : null,
     [current, drafts]
   );
+  (0, import_react9.useEffect)(() => {
+    if (!current || !accountId) {
+      setDiagnosis(null);
+      setAttribution(null);
+      return;
+    }
+    let live = true;
+    Promise.all([
+      get(`/attributions/diagnose/${current.id}`, { accountId }),
+      get(`/attributions/of/${current.id}`, { accountId })
+    ]).then(([diag, attr]) => {
+      if (!live) return;
+      setDiagnosis(diag?.ok ? diag : null);
+      setAttribution(attr?.ok ? attr.item : null);
+    });
+    return () => {
+      live = false;
+    };
+  }, [accountId, current?.id, current?.day24, current?.firstHour]);
   const titleOf = (row) => drafts.find((entry) => entry.id === row.draftId)?.title ?? "\uFF08\u8349\u7A3F\u5DF2\u5220\uFF09";
   const runCheck = (0, import_react9.useCallback)(async () => {
     if (!current) return;
@@ -2182,7 +2203,127 @@ function ReviewPage({ state, reload, toast, focus }) {
         await load();
         await reload();
       }
-    }) : null
+    }) : null,
+    current ? (0, import_react9.createElement)(AttributionBlock, {
+      accountId,
+      publishId: current.id,
+      diagnosis,
+      attribution,
+      onChanged: async () => {
+        await load();
+        await reload();
+      },
+      toast
+    }) : null,
+    current?.comments?.length ? (0, import_react9.createElement)(
+      Card,
+      { title: "\u8BC4\u8BBA\u6D1E\u5BDF" },
+      (0, import_react9.createElement)("div", { className: "ms-stack" }, current.comments.map((comment, index) => (0, import_react9.createElement)(
+        "div",
+        {
+          key: index,
+          className: "ms-row",
+          style: { padding: "4px 0", borderBottom: "1px solid var(--dsw-alias-border-subtle, #e6e6ec)" }
+        },
+        (0, import_react9.createElement)(
+          "div",
+          { style: { flex: 1 } },
+          (0, import_react9.createElement)("div", null, comment.text),
+          (0, import_react9.createElement)("div", { className: "ms-muted" }, comment.kind)
+        )
+      )))
+    ) : null
+  );
+}
+function AttributionBlock({ accountId, publishId, diagnosis, attribution, onChanged, toast }) {
+  const [targets, setTargets] = (0, import_react9.useState)(["evidence", "priority"]);
+  const [delta, setDelta] = (0, import_react9.useState)("2");
+  const [busy, setBusy] = (0, import_react9.useState)(false);
+  const toggle = (value) => setTargets((current) => current.includes(value) ? current.filter((entry) => entry !== value) : [...current, value]);
+  const applyIt = async () => {
+    setBusy(true);
+    const answer = await post(`/attributions/${publishId}/apply`, {
+      accountId,
+      targets: targets.length === 0 ? ["none"] : targets,
+      priorityDelta: Number(delta) || 0,
+      conclusion: diagnosis?.suggestion
+    });
+    setBusy(false);
+    if (!answer?.ok) return toast((answer?.errors ?? ["\u5F52\u56E0\u5931\u8D25"])[0], true);
+    toast("\u5DF2\u5199\u56DE");
+    await onChanged();
+  };
+  const undoSelf = async (targetId) => {
+    const answer = await del(`/attributions/${attribution.id}/writebacks/${targetId}?accountId=${accountId}`);
+    if (!answer?.ok) return toast((answer?.errors ?? ["\u64A4\u9500\u5931\u8D25"])[0], true);
+    toast("\u5DF2\u64A4\u9500\u8FD9\u4E00\u6761");
+    await onChanged();
+  };
+  if (attribution) {
+    return (0, import_react9.createElement)(
+      Card,
+      { title: "\u5DF2\u5F52\u56E0 \xB7 \u56DE\u5199\u8BB0\u5F55" },
+      attribution.archived ? (0, import_react9.createElement)("div", { className: "ms-muted", style: { fontSize: 12 } }, "\u8FD9\u6761\u53EA\u505A\u4E86\u5B58\u6863\uFF0C\u6CA1\u6709\u5199\u56DE\u4EFB\u4F55\u5730\u65B9\u3002") : null,
+      (0, import_react9.createElement)("div", { className: "ms-stack" }, attribution.writeBacks.map((write) => (0, import_react9.createElement)(
+        "div",
+        {
+          key: write.targetId,
+          className: "ms-row",
+          style: { padding: "5px 0", borderBottom: "1px solid var(--dsw-alias-border-subtle, #e6e6ec)" }
+        },
+        (0, import_react9.createElement)(
+          "div",
+          { style: { flex: 1 } },
+          (0, import_react9.createElement)("div", null, write.target === "evidence" ? "\u753B\u50CF\u4E8B\u5B9E" : "\u9009\u9898\u4F18\u5148\u7EA7"),
+          (0, import_react9.createElement)(
+            "div",
+            { className: "ms-muted" },
+            write.target === "evidence" ? `\u6210\u7ACB\u6B21\u6570 ${write.before} \u2192 ${write.after}` : `\u65E7\u503C ${write.before} \u2192 \u65B0\u503C ${write.after}`
+          )
+        ),
+        (0, import_react9.createElement)(Button, { small: true, variant: "danger", onClick: () => undoSelf(write.targetId) }, "\u64A4\u9500")
+      ))),
+      (0, import_react9.createElement)(
+        "div",
+        { className: "ms-muted", style: { fontSize: 12, marginTop: 6 } },
+        `\u7ED3\u8BBA\uFF1A${attribution.conclusion}`
+      )
+    );
+  }
+  if (!diagnosis) return null;
+  return (0, import_react9.createElement)(
+    Card,
+    { title: "\u5F52\u56E0\uFF1A\u5199\u56DE\u54EA\u91CC\uFF08\u5206\u5F00\u5199\uFF0C\u5404\u770B\u5404\u7684\uFF09" },
+    (0, import_react9.createElement)(
+      "div",
+      { className: "ms-muted", style: { fontSize: 12, marginBottom: 8 } },
+      `\u8BCA\u65AD\uFF1A\u5361\u5728${{ click: "\u70B9\u51FB", completion: "\u5B8C\u8BFB", engagement: "\u4E92\u52A8" }[diagnosis.verdict.layer]}\u5C42\uFF08\u57FA\u7EBF\u6765\u81EA${diagnosis.baseline.source === "history" ? "\u5386\u53F2\u5747\u503C" : "\u7ECF\u9A8C\u4E0B\u754C"}\uFF09\xB7 ${diagnosis.verdict.advice}`
+    ),
+    (0, import_react9.createElement)(
+      "label",
+      { style: { display: "flex", gap: 8, padding: "4px 0", cursor: "pointer" } },
+      (0, import_react9.createElement)("input", { type: "checkbox", checked: targets.includes("evidence"), onChange: () => toggle("evidence") }),
+      (0, import_react9.createElement)("span", null, "\u5199\u56DE\u753B\u50CF\u300C\u5DF2\u9A8C\u8BC1\u4E8B\u5B9E\u300D\u2014\u2014 \u5F71\u54CD\u672A\u6765\u6240\u6709\u9009\u9898\u7684\u8BC4\u5206")
+    ),
+    (0, import_react9.createElement)(
+      "label",
+      { style: { display: "flex", gap: 8, padding: "4px 0", cursor: "pointer" } },
+      (0, import_react9.createElement)("input", { type: "checkbox", checked: targets.includes("priority"), onChange: () => toggle("priority") }),
+      (0, import_react9.createElement)("span", null, "\u5199\u56DE\u9009\u9898\u4F18\u5148\u7EA7 \u2014\u2014 \u5F71\u54CD\u773C\u524D\u6392\u4EA7\uFF08\u540C\u6E90\u9009\u9898\u4E00\u8D77\u52A8\uFF09")
+    ),
+    targets.includes("priority") ? (0, import_react9.createElement)(
+      "div",
+      { className: "ms-row", style: { margin: "4px 0 8px 24px" } },
+      (0, import_react9.createElement)("span", { className: "ms-muted" }, "\u589E\u51CF"),
+      (0, import_react9.createElement)("div", { style: { width: 80 } }, (0, import_react9.createElement)(TextInput, { value: delta, onChange: setDelta })),
+      (0, import_react9.createElement)("span", { className: "ms-muted" }, targets.length ? "" : "")
+    ) : null,
+    (0, import_react9.createElement)(
+      "div",
+      { className: "ms-muted", style: { fontSize: 12, margin: "4px 0 8px" } },
+      targets.length === 0 ? "\u4E0D\u52FE\u4EFB\u4F55\u4E00\u9879 = \u53EA\u5B58\u6863\uFF0C\u4E0D\u5199\u56DE\u4EFB\u4F55\u5730\u65B9\u3002" : ""
+    ),
+    (0, import_react9.createElement)(Button, { variant: "primary", onClick: applyIt, disabled: busy }, busy ? "\u5904\u7406\u4E2D\u2026" : "\u5E94\u7528\u56DE\u5199")
   );
 }
 function MetricsDialog({ accountId, publishId, round, initial, onClose, onSaved }) {
