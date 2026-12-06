@@ -2993,15 +2993,41 @@ window.__ModuleLoader__.load({
           const id = String(sessionId || '').trim()
           if (!id) return false
           try {
-            // 先用作注入进来的 workspace()（宿主渲染前取的，最可靠），
-            // 再退回直接 ctx.get——apply 阶段它往往还没挂上。
             const ws = workspaceOf()
             if (ws?.openSession) {
+              // 先确认这条 DSH 会话真的存在，否则 openSession 会打开一个空壳。
+              // 会话是「买家来消息时才创建」的：清空过工作区、或这条聊天还没
+              // 触发过 AGENT，目录里就没有它。这种情况要说清楚，不能假装跳转成功。
+              const exists = sessionExists(id)
+              if (exists === false) {
+                window.alert(
+                  '这条闲鱼会话还没有对应的 DSH 对话。\n\n'
+                  + 'DSH 对话是在买家来消息、AGENT 真正处理时才创建的。\n'
+                  + '这条聊天当前没有待处理消息，所以还没有可打开的会话。\n\n'
+                  + `会话 ID：${id}`,
+                )
+                return false
+              }
               ws.openSession(id)
               return true
             }
           } catch { /* 下面统一返回 false */ }
           return false
+        }
+
+        /**
+         * 该 sessionId 在宿主会话列表里是否存在。
+         * 返回 true/false；拿不到列表时返回 null（未知，交给调用方放行）。
+         */
+        const sessionExists = (id) => {
+          try {
+            const svc = (typeof ctx.get === 'function' ? ctx.get('sessions') : null) || ctx.sessions
+            const list = svc?.list?.getSnapshot?.()
+            if (!list || !Array.isArray(list.ids)) return null
+            return list.ids.includes(id)
+          } catch {
+            return null
+          }
         }
         ctx.slots.inject('sidebar.panellist', () =>
           ctx.slots.register(

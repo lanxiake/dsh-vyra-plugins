@@ -1453,6 +1453,31 @@ export function apply(ctx, config = {}) {
       // 回复工具是否在场上、槽位长度）。这些是运行时真实值，不是推断。
       case 'agentDiag':
         return { entries: readAgentDiag(Number(body.limit) || 50) }
+      // 模型诊断：AGENT 回空时最常问「到底拿到哪个模型了」。
+      // 以前只能靠 agentDiag 里的 route=none 猜，这里把每一层都摊开。
+      case 'modelDiag': {
+        const svc = getService('agentDefaultModel')
+        let selection = null
+        let err = ''
+        try {
+          selection = svc?.currentSelection?.() ?? null
+        } catch (e) {
+          err = String(e?.message || e)
+        }
+        const llm = getService('llm')
+        return {
+          hasService: Boolean(svc),
+          serviceType: typeof svc,
+          hasCurrentSelection: typeof svc?.currentSelection === 'function',
+          selection: selection ? { provider: selection.provider, model: selection.model } : null,
+          error: err,
+          hasLlm: Boolean(llm),
+          // 客服里空字符串表示「跟随宿主」，非空则是指定模型。
+          services: store.listServices().map((s) => ({
+            id: s.id, name: s.name, model: s.model || '(跟随宿主)',
+          })),
+        }
+      }
       case 'agentDiagClear':
         clearAgentDiag()
         return { ok: true }
