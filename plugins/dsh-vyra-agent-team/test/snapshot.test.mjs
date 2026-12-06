@@ -1431,6 +1431,11 @@ describe('M5 bots ：面板读它来决定显示哪一组视图', () => {
     assert.equal(bot.busyCount, 1, '按名字对齐到成员在跑的任务数')
     assert.equal(bot.maxConcurrentTasks, 4)
     assert.equal(bot.isDefault, false)
+    // ★ 2026-12-05：`activeTasks` / `queuedTasks` 是客户端真正读的字段
+    //   （`bot-first.js` 的 `botReadout`）。以前服务端只给 `busyCount`，两套名字对不上，
+    //   面板的「N/M 在跑」一直是前端自己数出来的。
+    assert.equal(bot.activeTasks, bot.busyCount, '★ 同一个数字的两个名字')
+    assert.equal(bot.queuedTasks, bot.queuedCount)
   })
 
   test('★ 每个 Bot 带上**它自己的**任务（前端 BotPanel 读 `selected.tasks`）', { timeout: TIMEOUT_MS }, async () => {

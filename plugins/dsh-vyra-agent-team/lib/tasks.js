@@ -445,6 +445,37 @@ export function ownedOpenTask(team, agentId) {
 }
 
 /**
+ * 这个人名下**占名额的**全部任务（`claimed` / `in_progress`），按 `(createdAt, id)` 升序。
+ *
+ * 与 {@link ownedOpenTask} 的区别只有一处：**返回全部**而不是第一条。
+ *
+ * ## 为什么两个都留
+ *
+ * `ownedOpenTask` 回答的是"他手上还有没有活"（Review Focus #3 的单条闸），
+ * 本函数回答的是"他手上有几条活"（并发闸门要拿它和 `maxConcurrentTasks` 比）。
+ *
+ * 并发一期（P2 / M1）把调度器的判据从前者换成后者，但**不删前者**：
+ * - `test/tasks.test.mjs` 有 25 处引用它，删掉要动一大批用例；
+ * - 它是"单条模式"的语义，老装配（没有 `rt.botOf`）仍然要用。
+ *
+ * ## 口径
+ *
+ * 只认 `claimed` / `in_progress`（`OPEN_TASK_STATUS`）—— **`pending` 不算**：
+ * 它还没建会话、没占名额，只影响"排队数"。这与 `group.js` 的 `workHolds`（多认 `pending`）
+ * 是**两种语义**，不要合并成一个常量（计划 §T1.1 的老坑）。
+ *
+ * @param {unknown} team - 团队（读 `team.tasks`）。
+ * @param {string} agentId - 谁在问。
+ * @returns {Array<Record<string, unknown>>} 空数组 = 手上没有占名额的活。
+ */
+export function openTasksOf(team, agentId) {
+  if (!isAgentId(agentId)) return []
+  return taskList(team)
+    .filter((item) => item.assignee === agentId && OPEN_TASK_STATUS.includes(item.status))
+    .sort(compareTaskAge)
+}
+
+/**
  * 这条任务在面板上该亮什么灯（规格 §6.2 的派生规则 / §10.3 的任务徽标）。
  *
  * | 持久状态 | 视觉状态 |

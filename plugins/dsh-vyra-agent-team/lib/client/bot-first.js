@@ -95,7 +95,7 @@ export const BOT_FIRST_LOCALE_KEYS = Object.freeze([
   'bots.chat.empty', 'bots.chat.placeholder',
   'bots.tasks.title', 'bots.tasks.empty', 'bots.task.session', 'bots.task.noSession', 'bots.task.blockedBy',
   'bots.task.failedReason', 'bots.task.failedReasonCode',
-  'bots.activity.working', 'bots.activity.queued', 'bots.activity.elapsed', 'bots.activity.waiting',
+  'bots.activity.working', 'bots.activity.runningN', 'bots.activity.queued', 'bots.activity.elapsed', 'bots.activity.waiting',
   'bots.activity.failed',
   'bots.home.note', 'bots.model.follow',
   'bots.limit.title', 'bots.limit.hint', 'bots.limit.bad', 'bots.limit.empty',
@@ -293,8 +293,18 @@ export function face(bot, size = 'sm', state, h) {
 export function botReadout(bot) {
   const entry = isObject(bot) ? bot : {}
   const tasks = listOf(entry.tasks).filter(isObject)
-  const derivedRunning = intOf(entry.activeTasks)
-  const derivedQueued = intOf(entry.queuedTasks)
+  /**
+   * ★ 两个名字都认（用户 2026-12-05）。
+   *
+   * 快照的正式字段是 `activeTasks` / `queuedTasks`（设计 §5.3）；`busyCount` / `queuedCount`
+   * 是服务端在 M0 之前一直产出的另外两个名字。两个都要认，否则：
+   * - 只认 `activeTasks` → 旧快照（或还没升级的宿主）退回前端自己数；
+   * - 只认 `busyCount` → 新快照的正式字段没人读，等于白加。
+   *
+   * 顺序固定：正式字段优先，旧名字兜底。
+   */
+  const derivedRunning = firstInt(entry.activeTasks, entry.busyCount)
+  const derivedQueued = firstInt(entry.queuedTasks, entry.queuedCount)
   const derived = derivedRunning !== null || derivedQueued !== null
   const running = derivedRunning ?? tasks.filter((task) => RUNNING_STATUSES.has(task.state) || RUNNING_STATUSES.has(task.status)).length
   const queued = derivedQueued ?? tasks.filter((task) => task.state === 'pending' || task.status === 'pending').length
@@ -309,6 +319,15 @@ export function botReadout(bot) {
     state: faceStateOf(entry),
     derived,
   }
+}
+
+/** 依次取第一个是整数的值；都不是整数时 `null`（不把 `undefined` 当 0）。 */
+function firstInt(...values) {
+  for (const value of values) {
+    const parsed = intOf(value)
+    if (parsed !== null) return parsed
+  }
+  return null
 }
 
 /**
@@ -377,7 +396,8 @@ export function botNavRow(bot, options = {}) {
     role: strOf(entry.role),
     isDefault: entry.isDefault === true,
     selected: id !== '' && id === (options.selectedId ?? null),
-    face: face(entry, 'sm', undefined, options.h),
+    // 会话列表里要当"头像"用（用户 2026-12-05），所以尺寸可配；侧栏底栏仍用 `sm`。
+    face: face(entry, FACE_SIZES.includes(options.faceSize) ? options.faceSize : 'sm', undefined, options.h),
     readout,
     // 侧栏显示的读数：`2/4 在跑`（与服务端 `activeTasks` / `maxConcurrentTasks` 同一口径）。
     readoutText: t('bots.readout', { n: readout.running, m: readout.limit }),
@@ -546,11 +566,15 @@ export function botTaskRow(task, options = {}) {
     tone: TASK_TONE[key] ?? 'unknown',
     classes: [`at-badge at-badge--${TASK_TONE[key] ?? 'unknown'}`],
     sessionId,
-    // 会话一句话：有 id 就报 id；排队中的那条**必须**说"尚未分配会话"。
-    // 元信息那句话：chat 优先说清它是什么，其余按会话 / 排队说（原型 §taskRow 的 `why`）。
+    // 会话一句话：有 id 就报 **短 id**；排队中的那条**必须**说"尚未分配会话"。
+    //
+    // ★ 为什么是短 id（P2 / M5）：任务会话 id 是
+    //   `agent-team-task-k_xxxxxxxx-1a2b3c4d`，四十多个字符，塞进任务行会把整行撑爆、
+    //   挤掉标题。用户要的是"看得出这个任务在哪条会话里"，不是读完整的 id ——
+    //   所以取末尾那段（区分度足够），完整 id 仍在 `sessionId` 字段里，工具与排查照常能用。
     sessionText: strOf(entry.kind) === 'chat'
       ? t('bots.task.chatReason')
-      : (sessionId !== null ? t('bots.task.session', { id: sessionId }) : t('bots.task.noSession')),
+      : (sessionId !== null ? t('bots.task.session', { id: shortSessionId(sessionId) }) : t('bots.task.noSession')),
     hasSession: sessionId !== null,
     waiting,
     pendingSession: !waiting && sessionId === null,
@@ -571,6 +595,38 @@ export function botTaskRow(task, options = {}) {
      */
     failureText: failureTextOf(entry, t),
   }
+}
+
+/**
+ * 会话 id 的**短写**：只给能区分的那一小段。
+ *
+ * | 完整 id | 短写 |
+ * |---|---|
+ * | `agent-team-task-k_1a2b3c4d-9f8e7d6c` | `k_1a2b3c4d` |
+ * | `agent-team-t_f1db549e-a_f37a89c1-mx8qadrn-2d7e3d401250` | `…d401250` |
+ *
+ * 判据是"能认出是哪条"，不是"能还原"。完整 id 仍在 `sessionId` 上，任何需要精确匹配的
+ * 地方（工具、日志、对账）都用完整值 —— 这里只服务于界面。
+ *
+ * @param {unknown} sessionId
+ * @returns {string}
+ */
+export function shortSessionId(sessionId) {
+  const id = strOf(sessionId)
+  if (id === '') return ''
+  // 任务会话：`agent-team-task-<任务号>-<哈希>` —— 任务号本身就足够区分。
+  const task = /^agent-team-task-(k_[0-9a-f]{8})/u.exec(id)
+  if (task !== null) return task[1]
+  /**
+   * 本插件起的会话 id 长这样：`agent-team-t_<团队>-a_<成员>-<时间>-<哈希>`。
+   * 只对**这种**做截短；其它（用户/宿主起的、测试夹具里的 `sess-1`）**原样返回** ——
+   * 截一个短 id 只会弄丢信息（`sess-1` 被截成 `sess` 就是用例抓到的）。
+   */
+  if (!id.startsWith('agent-team-')) return id
+  const parts = id.split('-')
+  // 取倒数第二段（时间是可读的那一段），它比末尾的随机哈希更好认。
+  const tail = parts.length > 2 ? parts[parts.length - 2] : ''
+  return tail === '' ? id : `…${tail}`
 }
 
 /**
@@ -658,6 +714,19 @@ export function botActivity(bot, input = {}) {
   }, null)
   const waited = since === null ? null : Math.max(0, Math.round((now - since) / 1000))
   const running = open.some((task) => strOf(task.status) === 'in_progress' || strOf(task.status) === 'claimed')
+  /**
+   * ★ 并发的那个 Bot 要说"正在处理 3 条"，不是"正在处理…"（P2 / M5）。
+   *
+   * 一个 Bot 只能跑一条时，"正在处理"是一个事实；能跑多条时它是**不够的**——用户要判断
+   * "它还接不接得下"，得知道手上有几条。这里用 `count`（开放的对话条数）。
+   *
+   * 只有一条时仍用原来的文案：加个 "1 条" 是噪音。
+   */
+  const runningText = running
+    ? (open.length > 1
+      ? t('bots.activity.runningN', { name: strOf(bot.name), n: open.length })
+      : t('bots.activity.working', { name: strOf(bot.name) }))
+    : t('bots.activity.queued', { name: strOf(bot.name) })
   return {
     id: strOf(bot.id),
     name: strOf(bot.name),
@@ -666,9 +735,7 @@ export function botActivity(bot, input = {}) {
     count: open.length,
     startedAt: since,
     elapsed: waited,
-    text: running
-      ? t('bots.activity.working', { name: strOf(bot.name) })
-      : t('bots.activity.queued', { name: strOf(bot.name) }),
+    text: runningText,
     detail: waited === null
       ? ''
       : (running ? t('bots.activity.elapsed', { s: waited }) : t('bots.activity.waiting', { s: waited })),
@@ -1038,6 +1105,16 @@ export function botEditorDraft(bot, limits, options = {}) {
     model: entry === null ? '' : strOf(entry.model),
     limitInput: String(configured !== null && configured >= 1 ? configured : bounds.default),
     faceKind: entry !== null && isObject(entry.face) && FACE_KINDS.includes(entry.face.kind) ? entry.face.kind : 'initial',
+    /**
+     * 能力 / 技能 / 屏蔽工具（用户 2026-12-05：不给 Bot 配这些，它和别的 Bot 没区别）。
+     *
+     * 前两个是**数组**（能力是勾选项、技能是名字），第三个是逗号分隔的输入框 —— 见
+     * `botEditorBody` 里怎么发。快照里 `bot.capabilities` / `bot.skills` 已经由服务端给全，
+     * 这里只是形状归一（缺失就是空数组，不是 undefined，免得 UI 里到处判空）。
+     */
+    capabilities: entry !== null && Array.isArray(entry.capabilities) ? [...entry.capabilities] : [],
+    skills: entry !== null && Array.isArray(entry.skills) ? [...entry.skills] : [],
+    denyToolsText: entry !== null && Array.isArray(entry.denyTools) ? entry.denyTools.join(', ') : '',
   }
 }
 
@@ -1089,6 +1166,21 @@ export function botEditorBody(draft, limits, extra = {}) {
     model: strOf(draft?.model).trim() === '' ? null : strOf(draft?.model).trim(),
     maxConcurrentTasks: Number.isInteger(field.parsed) ? field.parsed : (isObject(limits) ? limits.default : FALLBACK_LIMITS.default),
   }
+  /**
+   * ★ 能力 / 技能 / 屏蔽工具要**显式发**（用户 2026-12-05）。
+   *
+   * 以前这几个字段根本不在请求体里 —— 面板上"建 Bot"只能填名字 / 角色 / 人设，于是所有
+   * Bot 的能力都是空数组，跑起来当然"和其他 Bot 没区别"。
+   *
+   * 三个都**无条件发**（哪怕是空数组）：用户把能力全部取消勾选，就是要清空它，
+   * 不发等于"保持原样"，界面上看起来没生效。
+   */
+  body.capabilities = Array.isArray(draft?.capabilities) ? [...draft.capabilities] : []
+  body.skills = Array.isArray(draft?.skills) ? [...draft.skills] : []
+  body.denyTools = strOf(draft?.denyToolsText)
+    .split(/[,，]/u)
+    .map((item) => item.trim())
+    .filter((item) => item !== '')
   if (draft?.isNew !== true && strOf(extra.botId) !== '') body.botId = extra.botId
   return body
 }
@@ -1362,7 +1454,22 @@ export function chatSidebar(input = {}) {
 
   // ② 私聊：每人一条（用户要求：群聊下面列各个 Bot 的私聊）。
   const dmRows = bots.map((bot) => {
-    const row = botNavRow(bot, { locale: input.locale, tables: input.tables, selectedId: botId, h: input.h })
+    const row = botNavRow(bot, {
+      locale: input.locale,
+      tables: input.tables,
+      selectedId: botId,
+      h: input.h,
+      /**
+       * ★ 会话列表里的头像是**主体**（用户 2026-12-05：把 Agent 头像显示在会话前面）。
+       *
+       * 这里用 `md` 而不是侧栏底栏的 `sm`：在这个列表里头像就是"这个人"的唯一视觉标识，
+       * `sm` 只能看清颜色、看不清是谁。具体像素由样式表的尺寸令牌决定，这里只写令牌名。
+       *
+       * `state` 跟着 `face()` 的推导（`working` 有状态环、`queued` 是虚线环）—— 列表里
+       * 一眼能看出"谁正在干活"，不用点进去。
+       */
+      faceSize: 'md',
+    })
     return {
       ...row,
       kind: 'bot',

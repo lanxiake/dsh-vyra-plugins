@@ -176,3 +176,57 @@ node ../../scripts/check-installable.mjs            # every plugin installs and 
 
 > 注：**串行**跑（`--test-concurrency=1`）。并行跑时有几条既存的时间敏感用例会偶发失败
 > （`keyed-queue` / `index` 的闲置边用例），与本次改动无关 —— 已用 stash 对比验证过。
+---
+
+## 七、2026-12-04 追加：失败收尾 + 模型配置
+
+### 1. 进行中的任务失败 → 自己停、自己报错
+
+- **新模块** `lib/turn-failure.js`：从 `session/event` 的 `surfaceManager.log` 里挑
+  `turn/end` 且 `reason.kind === 'error'` 的那几轮（按会话 + `seq` 去重，宿主每次都推完整
+  快照）；`failOpenTasksOf` 把**这条会话上**的 `claimed` / `in_progress` 任务落成
+  `failed`（`failure: { code: 'turn-error', message, hostCode }`，清 `attemptId`），并在锁外
+  把对应 work 结算成 `failed`。
+- **装配**（`index.js`）：`session/event` 订阅 → `rt.locate` 反查团队/成员 → 收尾 → 记
+  `turn.failed` 日志 → 叫醒调度器（名额已释放，排队的活该动了）。
+- **面板**：任务行显示 `failure.message`（没有 message 时退回原因码），
+  见 `botTaskRow().failureText` 与 `.at-tfail`。
+- 真机验证：无默认模型的宿主里发一句话 → 任务从 `in_progress` 变 `failed/turn-error`
+  （message 是宿主的原话），下一条消息能立刻排队。
+
+### 2. 模型配置页（默认「跟随宿主」）
+
+- **两个新 op**（`lib/web-routes.js`）：
+  - `model-catalog`（只读）：`llm.listProviders()` × `listModels()` + 宿主当前默认
+    `agentDefaultModel.currentSelection()`；任一 provider 列举失败只跳过它。
+  - `save-default-model`（写）：写进宿主的 `agentDefaultModel.saveSelection()`，**回读一次**
+    判断 `applied`；并把名册里 `model: null`（跟随宿主）的**已建会话**也切到新模型，
+    单独配过模型的成员不动（失败只记进 `liveFailed`，不让保存失败）。
+- **Bot 自己的模型**：`create-bot` / `save-bot` 接受 `model: null | "provider/model" |
+  {provider, model}`；`null` = 跟随宿主。**新建不再抄当时的默认**（旧行为会把 Bot 钉死在
+  旧模型上），物化仍在派单时回落读默认，所以"没配也能跑"。
+- **种子团队**（`ensureSeedTeam` / `createTeamForClaim`）不再写死模型。
+- **面板**：
+  - 设置页新增「默认模型（宿主）」：provider / model 两个下拉，保存后显示「已保存 /
+    可能要重启」；目录为空时给空态说明而不是报错。
+  - Bot 编辑器新增「模型」下拉：第一项「跟随宿主」，其余是目录里的每个模型；
+    当前值不在目录里时**保留它**（否则打开编辑器再保存会把一个有效选择悄悄改掉）。
+  - Bot 管理卡 / 预览 / 头卡的「模型」一栏：空值显示「跟随宿主」。
+
+### 3. 顺带修掉的两个真问题
+
+- **`locate` 的索引可信度**：`rebuildSessionIndex` 在三轮都没抢到写时会照常打上当前代次
+  标记，却交回一份可能已被清空的旧内容；`locate` 只看代次就会把"索引里没有"当成"
+  名册里没有"。现在快路径与慢路径都要求 `committedGeneration === indexGeneration`，
+  并保留一条直接读名册的兜底。
+- **测试夹具的时序**：`test/index.test.mjs` 的 `flush()` 从 5 轮放宽到 40 轮
+  （仍是"让出事件循环"而非 sleep）。全套并行跑时磁盘延迟可被拉到超过 5 轮，
+  表现为闲置边用例偶发"边还没走完"。
+
+### 4. 验收
+
+- `npm test`：**1430 通过 / 0 失败**（含新增 `turn-failure`、`client-model-settings`、
+  `bot-routes` 的模型用例）。
+- `npm run test:e2e`：5 套件（7 / 1 / 1 / 10 / 3）全绿。新增 `e2e-model-settings.mjs`
+  在真宿主上验证：注册 provider → 目录列得出 → 保存默认 → 回读 applied →
+  新建 Bot 仍是 `model: null`。

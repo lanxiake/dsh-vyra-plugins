@@ -581,3 +581,14 @@ test('★ 「正在处理」的头像格是 18px 方块（不是文本容器）'
   assert.match(rule[1], /width:18px/u)
   assert.match(rule[1], /height:18px/u)
 })
+
+
+// ---------------------------------------------------------------------------
+// P2 / M5：并发读数可视化
+// ---------------------------------------------------------------------------
+
+test('★ 名额满时读数变 warn 色（`.at-cardreadout--full`）', { timeout: 5000 }, () => {
+  assert.match(styles.CSS, /\.at-cardreadout--full\{[^}]*state-warn-primary/u)
+  // 会话列表行按 md 头像留高度（`min-height`），否则头像会把行撑破或挤在一起。
+  assert.match(styles.CSS, /\.at-chatsiderow\{[^}]*min-height:/u)
+})

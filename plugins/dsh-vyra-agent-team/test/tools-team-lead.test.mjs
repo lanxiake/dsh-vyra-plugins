@@ -148,7 +148,7 @@ function toolByName(rt, name) {
 // ===========================================================================
 
 describe('team_lead：普通会话认领团队', () => {
-  test('★ 认领之后 locate 认得出，并且七个团队工具当场注册到 agent.ctx', { timeout: TIMEOUT_MS }, async () => {
+  test('★ 认领之后 locate 认得出，并且八个团队工具当场注册到 agent.ctx', { timeout: TIMEOUT_MS }, async () => {
     const { rt } = await makeRt()
     const agent = fakeAgent('session-normal-01')
     const result = await toolByName(rt, 'team_lead').execute({ teamId: TEAM_A }, { agent })
@@ -159,7 +159,7 @@ describe('team_lead：普通会话认领团队', () => {
 
     const names = [...agent.__ctx.__own.keys()].sort()
     assert.deepEqual(names, [
-      'team_ask', 'team_delegate', 'team_halt', 'team_lead', 'team_list',
+      'team_ask', 'team_cancel', 'team_delegate', 'team_halt', 'team_lead', 'team_list',
       'team_post', 'team_status', 'team_update',
     ])
   })

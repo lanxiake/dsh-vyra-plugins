@@ -36,6 +36,7 @@ import {
   botProgressSummary,
   botReadout,
   botTaskRow,
+  shortSessionId,
   concurrentLimitField,
   face,
   faceStateOf,
@@ -157,6 +158,29 @@ test('★ M5/T5.0：旧快照没有 `activeTasks` 字段时，按 bot.tasks 数�
   assert.equal(readout.running, 2)
   assert.equal(readout.queued, 1)
   assert.equal(readout.limit, 4, '没配上限时用兜底 4')
+})
+
+test('★ 2026-12-05：只给 `busyCount` 的旧快照也读得出数（不退回前端数任务）', { timeout: 5000 }, () => {
+  // 服务端在 M0 之前只产出 `busyCount` / `queuedCount`；新客户端必须认这两个老名字，
+  // 否则升级前的快照会让「N/M 在跑」偷偷退回"前端数列表长度"。
+  const legacyField = bot('old', '老字段', {
+    activeTasks: undefined,
+    queuedTasks: undefined,
+    busyCount: 3,
+    queuedCount: 2,
+    tasks: [],
+  })
+  const readout = botReadout(legacyField)
+  assert.equal(readout.derived, true, '★ 老字段也是服务端给的数，不能退回前端计数')
+  assert.equal(readout.running, 3)
+  assert.equal(readout.queued, 2)
+})
+
+test('★ `activeTasks` 优先于 `busyCount`（两个都在时以正式字段为准）', { timeout: 5000 }, () => {
+  const both = bot('b', '两个都有', { activeTasks: 1, busyCount: 9, queuedTasks: 0, queuedCount: 9 })
+  const readout = botReadout(both)
+  assert.equal(readout.running, 1, '正式字段优先')
+  assert.equal(readout.queued, 0)
 })
 
 // ===========================================================================
@@ -676,4 +700,42 @@ test('★ botActivity 优先读 `bot.conversations`（日常对话与任务分�
   assert.equal(row.state, 'running')
   assert.equal(row.count, 1, '只数对话，不把真任务算进来')
   assert.equal(row.elapsed, 3)
+})
+
+// ---------------------------------------------------------------------------
+// P2 / M5：并发读数的可视化（短会话 id / 满额徽标 / "正在处理 N 条"）
+// ---------------------------------------------------------------------------
+
+test('★ shortSessionId：本插件的长 id 截短，其它原样返回', { timeout: 5000 }, () => {
+  assert.equal(shortSessionId('agent-team-task-k_1a2b3c4d-9f8e7d6c'), 'k_1a2b3c4d', '任务会话给任务号')
+  assert.match(shortSessionId('agent-team-t_f1db549e-a_f37a89c1-mx8qadrn-2d7e3d401250'), /^…/u, '前台会话给末尾时间段')
+  assert.equal(shortSessionId('sess-1'), 'sess-1', '★ 不是本插件的 id 不截（截了只丢信息）')
+  assert.equal(shortSessionId(''), '')
+  assert.equal(shortSessionId(undefined), '')
+})
+
+test('★ botTaskRow：任务会话在界面上用短 id，完整 id 仍在 sessionId 上', { timeout: 5000 }, () => {
+  const row = botTaskRow({
+    id: 'k_1',
+    subject: '拆接口',
+    state: 'running',
+    sessionId: 'agent-team-task-k_1a2b3c4d-9f8e7d6c',
+  })
+  assert.equal(row.sessionText, '会话 k_1a2b3c4d', '★ 界面上是短的')
+  assert.equal(row.sessionId, 'agent-team-task-k_1a2b3c4d-9f8e7d6c', '★ 完整 id 原样保留（工具要用）')
+})
+
+test('★ botActivity：并发多条时说"正在处理 3 条"（单条仍是原来的文案）', { timeout: 5000 }, () => {
+  const bot = (n) => ({
+    id: 'b1',
+    name: 'Lead',
+    conversations: Array.from({ length: n }, (_, i) => ({ id: `k${i}`, kind: 'chat', status: 'in_progress', createdAt: 1000 })),
+  })
+  assert.match(botActivity(bot(1), { now: 2000, locale: 'zh' }).text, /正在处理…/u, '一条时不加数字')
+  assert.match(botActivity(bot(3), { now: 2000, locale: 'zh' }).text, /正在处理 3 条/u, '★ 三条时说清有几条')
+})
+
+test('★ botReadout：满额时 full=true（概览卡的「满」徽标读它）', { timeout: 5000 }, () => {
+  assert.equal(botReadout(bot('b1', 'X', { activeTasks: 4, maxConcurrentTasks: 4 })).full, true)
+  assert.equal(botReadout(bot('b1', 'X', { activeTasks: 3, maxConcurrentTasks: 4 })).full, false)
 })

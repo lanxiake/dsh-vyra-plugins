@@ -74,3 +74,32 @@ test('★ 单聊补 @：已经有 @ 就不再补一次', () => {
 test('★ 单聊补 @：群聊模式原样发送', () => {
   assert.equal(directMessageText('大家好', null), '大家好')
 })
+
+// ---------------------------------------------------------------------------
+// 2026-12-05：会话列表的 Agent 头像用 md 尺寸（用户要求"头像显示在会话前面"）
+// ---------------------------------------------------------------------------
+
+test('★ 会话列表里每个成员行都带头像，且是 md 尺寸（不是 16px 的小点）', () => {
+  const { rows } = chatSidebar({ bots })
+  const members = rows.filter((row) => row.isGroup !== true)
+  assert.equal(members.length, 2)
+  for (const row of members) {
+    assert.ok(row.face !== null && row.face !== undefined, `${row.name} 必须有头像元素`)
+    // `face()` 会把尺寸写进类名（`at-face--md`）。用 `h` 才能拿到带 className 的元素；
+    // 没有 `h` 时它给 `{ type, props }` 形状，同样能读。
+    const className = String(row.face?.props?.className ?? row.face?.className ?? '')
+    assert.match(className, /at-face--md/u, `★ ${row.name} 的头像应当是 md：${className}`)
+  }
+})
+
+test('★ 群聊行**没有**头像（它不是某个人，用图标）', () => {
+  const { rows } = chatSidebar({ bots })
+  assert.equal(rows[0].face, null)
+})
+
+test('★ 正在干活的成员，头像带 working 状态环（列表里一眼看出谁在忙）', () => {
+  const busy = [{ id: 'b1', name: 'Busy', tasks: [{ id: 'k1', kind: 'task', status: 'in_progress' }] }]
+  const { rows } = chatSidebar({ bots: busy })
+  const className = String(rows[1].face?.props?.className ?? rows[1].face?.className ?? '')
+  assert.match(className, /at-face--working/u, className)
+})

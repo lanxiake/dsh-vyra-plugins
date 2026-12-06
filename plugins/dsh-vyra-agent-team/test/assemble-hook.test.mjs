@@ -139,7 +139,7 @@ describe('system-prompt/assemble 钩子', () => {
     await runHook(hook, { agent })
     const names = [...agent.ctx.__own.keys()].sort()
     assert.deepEqual(names, [
-      'team_ask', 'team_delegate', 'team_halt', 'team_lead', 'team_list',
+      'team_ask', 'team_cancel', 'team_delegate', 'team_halt', 'team_lead', 'team_list',
       'team_post', 'team_status', 'team_update',
     ])
   })
@@ -150,21 +150,21 @@ describe('system-prompt/assemble 钩子', () => {
     const hook = createAssembleHook(rt)
     const agent = fakeAgent(SESSION_ONE)
     for (let round = 0; round < 3; round += 1) await runHook(hook, { agent })
-    assert.equal(agent.ctx.__own.size, 8)
+    assert.equal(agent.ctx.__own.size, 9)
   })
 
-  test('★ 成员会话：钩子不重复装（物化时已经装过 3 个）', { timeout: TIMEOUT_MS }, async () => {
+  test('★ 成员会话：钩子不重复装（物化时已经装过 4 个）', { timeout: TIMEOUT_MS }, async () => {
     const { rt } = await makeRt()
-    // 模拟"物化出来的成员会话"：名册上 Alice 的 sessionId，工具面已有 3 个成员工具。
+    // 模拟"物化出来的成员会话"：名册上 Alice 的 sessionId，工具面已有 4 个成员工具。
     await rt.mutateTeam(TEAM, (team) => { team.agents[ALICE].sessionId = SESSION_MEMBER })
     const agent = fakeAgent(SESSION_MEMBER)
-    for (const name of ['team_update', 'team_post', 'team_ask']) {
+    for (const name of ['team_update', 'team_post', 'team_ask', 'team_cancel']) {
       agent.ctx.tools.register({ name, description: '', parameters: {}, output: { schema: {}, render: () => [] }, execute: async () => ({ ok: true }) })
     }
     const hook = createAssembleHook(rt)
     await runHook(hook, { agent })
     // 成员会话**不该**长出 Lead 工具（那是隔离的第一层）。
-    assert.deepEqual([...agent.ctx.__own.keys()].sort(), ['team_ask', 'team_post', 'team_update'])
+    assert.deepEqual([...agent.ctx.__own.keys()].sort(), ['team_ask', 'team_cancel', 'team_post', 'team_update'])
   })
 
   test('★ 注册抛错时照常 next()：一个工具装不上不能把整轮对话弄死', { timeout: TIMEOUT_MS }, async () => {

@@ -528,6 +528,22 @@ describe('只读窗口：所有写操作回 read-only，且不写盘', () => {
     assert.equal(error.code, ROUTE_ERROR.READ_ONLY, '只读是"环境"问题，不该被参数错误盖住')
   })
 
+  test('★ 名字含 U+FFFD（编码损坏）→ 400 invalid，不落盘（用户 2026-12-05）', { timeout: TIMEOUT_MS }, async () => {
+    // 真机复现：工作区标题变成「�ڶ�֧�Ŷ�」—— 那是「第二支团队」被按 GBK 发过来、
+    // 再当 UTF-8 存下的结果。入口拦住它，比事后猜"原本该是哪个字"可靠。
+    const { routes } = await rig()
+    const answer = unwrap(await routes.handle(OP_NAMES.CREATE_TEAM, { name: '第二支��' }, req(undefined)))
+    assert.equal(answer.ok, false, JSON.stringify(answer))
+    assert.equal(answer.error.code, ROUTE_ERROR.INVALID)
+    assert.match(String(answer.error.message), /UTF-8/u)
+  })
+
+  test('★ 合法中文名照常通过（对照：不是"非 ASCII 一律拒"）', { timeout: TIMEOUT_MS }, async () => {
+    const { routes } = await rig()
+    const answer = unwrap(await routes.handle(OP_NAMES.CREATE_TEAM, { name: '智能团队' }, req(undefined)))
+    assert.equal(answer.ok, true, JSON.stringify(answer))
+  })
+
   test('写权在这个进程手里时，写操作照常放行（对照：不是"一律拒绝"）', { timeout: TIMEOUT_MS }, async () => {
     const { routes } = await rig()
     const envelope = unwrap(await routes.handle(OP_NAMES.CREATE_TEAM, { name: '新团队' }, req(undefined)))

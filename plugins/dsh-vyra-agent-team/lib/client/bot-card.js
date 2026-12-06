@@ -39,8 +39,24 @@ export function botCard(h, page, ctx) {
     ].filter((part) => part !== null)),
     // 右边：并发读数 + 排队 + IM + **管理入口**。
     h('div', { key: 'r', className: 'at-cardright' }, [
-      h('div', { key: 'm', className: 'at-cardreadout' }, [
+      /**
+       * 并发读数（P2 / M5）：`3/4 在跑` + 排队徽标 + **满额**徽标。
+       *
+       * 并发放开之后，这一行是用户判断"还能不能再派"的唯一入口：
+       *
+       * | 读数 | 含义 | 用户该做什么 |
+       * |---|---|---|
+       * | `2/4 在跑` | 还有名额 | 直接派 |
+       * | `4/4 在跑` +「满」 | 名额用满 | 等一轮，或调高上限 |
+       * | `排队 2` | 有两句话已经排上了 | 无需操作，它空了会自动接 |
+       *
+       * 数字全部来自服务端（`page.activeTasks` 等），前端不自己数。
+       */
+      h('div', { key: 'm', className: 'at-cardreadout' + (page.full === true ? ' at-cardreadout--full' : '') }, [
         page.readoutText,
+        page.full === true
+          ? h('span', { key: 'f', className: 'at-badge at-badge--warn at-badge--xs', 'data-testid': 'at-card-full-' + page.id }, t('bots.full'))
+          : null,
         page.queuedText === '' ? null : h('span', { key: 'q', className: 'at-badge at-badge--warn at-badge--xs' }, page.queuedText),
       ].filter((part) => part !== null)),
       h('div', { key: 'im', className: 'at-cardim' }, page.imText),

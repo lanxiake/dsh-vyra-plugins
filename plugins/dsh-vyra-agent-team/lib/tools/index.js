@@ -53,7 +53,7 @@ import { memberTools } from './member.js'
 export const LEAD_ONLY_TOOL_NAMES = Object.freeze(['team_lead', 'team_list', 'team_delegate', 'team_halt'])
 
 /** 成员工具的名字（三个角色都能拿）。 */
-export const MEMBER_TOOL_NAMES = Object.freeze(['team_update', 'team_post', 'team_ask'])
+export const MEMBER_TOOL_NAMES = Object.freeze(['team_update', 'team_post', 'team_ask', 'team_cancel'])
 
 /** Lead 拿的只读摘要（成员不拿）。 */
 export const LEAD_EXTRA_TOOL_NAMES = Object.freeze(['team_status'])

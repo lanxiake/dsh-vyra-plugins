@@ -2396,8 +2396,24 @@ async function registerTeamWorkspace(rt, teamId, path) {
   }
   if (entity === null || entity === undefined) return none
   // 标题与团队名保持一致（不改路径、不新建实体）。
+  /**
+   * 标题与团队名保持一致；**并且**把已经坏掉的标题修回来。
+   *
+   * 真机复现（用户 2026-12-05）：工作区列表里有一条标题是 `�ڶ�֧�Ŷ�` —— 那是「第二支团队」
+   * 被以 GBK 发过来、再按 UTF-8 存下来的结果。入口已经拦住了新的（`stringField` 拒绝
+   * U+FFFD），但**已经写进去的**不会自己好：`pruneDuplicateWorkspaces` 只删重复条目，
+   * 不修标题。
+   *
+   * 判据只有一条：标题里含 U+FFFD，或者当前标题与团队名不一致。
+   * - 含 U+FFFD → 一定是坏的，改写；
+   * - 不一致 → 用户改过团队名，跟着改（原来就是这个行为）。
+   */
   if (typeof entity.setTitle === 'function' && typeof entity.title === 'string' && entity.title !== title) {
+    const brokenTitle = entity.title.includes('�')
     void Promise.resolve(entity.setTitle(title)).catch(() => undefined)
+    if (brokenTitle && typeof rt.warn === 'function') {
+      rt.warn(`agent-team: 工作区标题是编码损坏的（${JSON.stringify(entity.title)}），已改写为「${title}」`)
+    }
   }
 
   let attached = 0

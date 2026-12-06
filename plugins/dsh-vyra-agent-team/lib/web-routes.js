@@ -108,6 +108,7 @@ import { nameProblem } from './mentions.js'
 import { claimSession, releaseSession } from './session/claim.js'
 import { snapshot, snapshotRevision } from './snapshot.js'
 import { isHeld } from './state/lock.js'
+import { stopLiveTask } from './session/stop.js'
 import { __addAgent, __addTask, emptyTeam, writeTeam } from './state/team.js'
 import { haltTeam, wouldCycle } from './tasks.js'
 
@@ -175,6 +176,8 @@ const TEAMLESS_OPS = new Set([
  */
 const KICK_AFTER = Object.freeze(new Set([
   'create-team',
+  'create-bot',
+  'save-bot',
   'save-agent',
   'delete-agent',
   'halt',
@@ -513,7 +516,29 @@ function stringField(body, name, { max, required = false } = {}) {
   if (max !== undefined && trimmed.length > max) {
     return refuse(invalid(`${name} 最长 ${max} 个字符（收到 ${trimmed.length} 个）`, name))
   }
+  /**
+   * ★ 拒绝**替换字符**（U+FFFD `�`）。
+   *
+   * 它只会在一种情况下出现在合法的 JSON 字符串里：调用方把**别的编码**（GBK / Latin-1）
+   * 当 UTF-8 解码后再发过来。JSON 本身是 UTF-8 的，所以到这里还能看到 `�`，就意味着
+   * 源头已经坏掉了 —— 存下去就是一个永远修不回来的乱码名字（真机复现：工作区标题
+   * 变成「�ڶ�֧�Ŷ�」，用户 2026-12-05 报的就是这个）。
+   *
+   * 拒在入口比"存下来再想办法修"好：名字是身份的一部分（`@` 的键、面板标题、工作区名）。
+   * 交给调用方重发一次正确编码的请求，成本远低于事后拿不准该还原成哪个字。
+   */
+  if (containsReplacementChar(trimmed)) {
+    return refuse(invalid(
+      `${name} 里有编码损坏的字符（U+FFFD）：请用 UTF-8 重新发送。`,
+      name,
+    ))
+  }
   return { ok: true, value: trimmed }
+}
+
+/** 字符串里有没有 U+FFFD（编码转换失败时留下的替换字符）。 */
+function containsReplacementChar(value) {
+  return typeof value === 'string' && value.includes('�')
 }
 
 /**
@@ -1131,6 +1156,10 @@ async function opCreateBot(rt, body) {
     if (!chosen.ok) return { envelope: failEnvelope(chosen.error) }
     bot.model = chosen.value
   }
+  // ★ 能力 / 技能 / 屏蔽工具（用户 2026-12-05：不给 Bot 配这些，它和别的 Bot 没区别）。
+  const picks = readBotPicks(body)
+  if (!picks.ok) return { envelope: failEnvelope(picks.error) }
+  Object.assign(bot, picks.value)
 
   try {
     await writeBotOf(rt, botId, bot)
@@ -1208,6 +1237,10 @@ async function opSaveBot(rt, body) {
     if (!chosen.ok) return { envelope: failEnvelope(chosen.error) }
     next.model = chosen.value
   }
+  // 能力 / 技能 / 屏蔽工具（用户 2026-12-05）。
+  const picks = readBotPicks(body)
+  if (!picks.ok) return { envelope: failEnvelope(picks.error) }
+  Object.assign(next, picks.value)
 
   try {
     await writeBotOf(rt, botId.value, next)
@@ -1224,6 +1257,46 @@ async function opSaveBot(rt, body) {
     else syncFailed.push({ teamId: id, reason: bridged.reason ?? 'unknown' })
   }
   return { envelope: okEnvelope({ botId: botId.value, bot: next, linked, syncFailed }) }
+}
+
+/**
+ * 读 Bot 的「能力 / 技能 / 屏蔽工具」三个可选字段（用户 2026-12-05）。
+ *
+ * 三个都是**字符串数组**，且只在请求里出现时才改（`undefined` 不动），这样
+ * `save-bot` 只改并发上限时不会把能力清空。
+ *
+ * 能力 id 必须是目录里有的（`CAPABILITY_IDS`）：打错一个 id 会让 `applyCapabilities`
+ * 抛 `unknown-capability`，用户看到的是"这个 Bot 建出来了但一个工具都没有"。所以在这里
+ * 就拒，并点名那个 id。
+ *
+ * @param {object} body
+ * @returns {{ ok: true, value: object } | { ok: false, error: object }}
+ */
+function readBotPicks(body) {
+  const out = {}
+  if (body?.capabilities !== undefined) {
+    const list = stringArrayField(body, 'capabilities', { max: CAPABILITY_IDS.length })
+    if (!list.ok) return list
+    const unknown = list.value.filter((id) => !isCapabilityId(id))
+    if (unknown.length > 0) {
+      return refuse(invalid(
+        `不认识的能力：${unknown.join(', ')}。可选的：${CAPABILITY_IDS.join(' / ')}`,
+        'capabilities',
+      ))
+    }
+    out.capabilities = [...new Set(list.value)]
+  }
+  if (body?.skills !== undefined) {
+    const list = stringArrayField(body, 'skills', { max: 64 })
+    if (!list.ok) return list
+    out.skills = [...new Set(list.value)]
+  }
+  if (body?.denyTools !== undefined) {
+    const list = stringArrayField(body, 'denyTools', { max: 128 })
+    if (!list.ok) return list
+    out.denyTools = [...new Set(list.value)]
+  }
+  return { ok: true, value: out }
 }
 
 /**
@@ -2238,52 +2311,6 @@ async function opCancelTask(rt, body) {
       settledWork: stopped.work,
     }),
   }
-}
-
-/**
- * 停掉一条正在跑的任务：中断那条会话的当前轮次，并把它的 work 结算成 `stopped`。
- *
- * @param {object} rt
- * @param {{ sessionId: string | null, workId: string | null, agentId: string | null } | null} live
- * @returns {Promise<{ session: boolean, work: boolean }>}
- */
-async function stopLiveTask(rt, live) {
-  const result = { session: false, work: false }
-  if (live === null || live === undefined) return result
-
-  // ① 中断会话。宿主 `agent.cancel(cause)` 清空 next-turn / next-step 并 abort 当前轮。
-  if (typeof live.sessionId === 'string' && live.sessionId !== '') {
-    try {
-      const registry = typeof rt?.get === 'function' ? rt.get('agents') : undefined
-      const found = typeof registry?.get === 'function' ? registry.get(live.sessionId) : undefined
-      const agent = found?.agent ?? found
-      if (agent !== null && agent !== undefined && typeof agent.cancel === 'function') {
-        agent.cancel({ kind: 'user' })
-        result.session = true
-      }
-    } catch (error) {
-      if (typeof rt.warn === 'function') rt.warn(`agent-team: 停会话 ${live.sessionId} 失败（任务已取消，但那一轮可能还在跑）：${String(error?.message ?? error)}`)
-    }
-  }
-
-  // ② 结算 work。不结算的话它会永远 `running`，那个 Bot 的名额就再也放不出来。
-  if (typeof live.workId === 'string' && live.workId !== '') {
-    try {
-      const db = typeof rt.db === 'function' ? await rt.db() : rt.db
-      if (db !== null && db !== undefined && typeof db.settleWork === 'function') {
-        const current = typeof db.getWork === 'function' ? await db.getWork(live.workId) : null
-        const terminal = current !== null && isRecord(current)
-          && ['done', 'failed', 'stopped'].includes(current.status)
-        if (!terminal) {
-          await db.settleWork(live.workId, { status: 'stopped', summary: '用户取消了这条任务' })
-          result.work = true
-        }
-      }
-    } catch (error) {
-      if (typeof rt.warn === 'function') rt.warn(`agent-team: 结算 work ${live.workId} 失败（它会一直占着名额，等对账）：${String(error?.message ?? error)}`)
-    }
-  }
-  return result
 }
 
 // ---------------------------------------------------------------------------

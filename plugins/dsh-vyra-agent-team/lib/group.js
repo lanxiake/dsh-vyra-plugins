@@ -911,10 +911,10 @@ const USER_SENTINEL = null
  * @returns {Promise<{ settled: string[], detail: string }>} 收了哪些 work。
  */
 /**
- * 收掉"用户已经看到回答、却没有 `team_update` 收尾"的主对话任务。
+ * 收掉"用户已经看到回答、却没有 `team_update` 收尾"的任务。
  *
- * 只动 `kind === 'chat'`（用户直说的那一类）：派出去的活有明确产出，不能靠猜。
- * 判据三条同时成立：
+ * 2026-12-05 起**主对话与真任务都收**：真机证明派出去的活同样会"说了话但没上报"，
+ * 而后果更严重（名额被永久占住，Bot 再也不接新活）。判据三条同时成立：
  *
  *   1. 任务 `in_progress`，且有对应的 work；
  *   2. work 只在 `running`（已被领走、投递过），信箱已空（没有下一轮要跑）；
@@ -936,7 +936,20 @@ async function settleAnsweredChatTasks(db, rt, teamId, team, agentId) {
   const done = []
   for (const task of Object.values(tasks)) {
     if (!isRecord(task) || task.assignee !== agentId) continue
-    if (task.kind !== 'chat' || task.status !== 'in_progress') continue
+    /**
+     * ★ 主对话**和真任务**都要收（2026-12-05 真机复现）。
+     *
+     * 原来这里只认 `kind === 'chat'`，理由是"派出去的活有明确产出，不能靠猜"。真机证明了
+     * 这个假设不成立：三个工人被派活、各自在群里发了「我是工人。」（任务的全部产出），
+     * 但**都没有调 `team_update`** —— 它们的 work 永远 `running`、任务永远 `in_progress`，
+     * 并发名额被永久占住。用户看到的是"派出去的活永远不结束，Bot 再也不接新活"。
+     *
+     * 收尾判据没有放宽，反而更严：**必须在这个团队里发过言、且信箱已空**。
+     * 一个从没说过话的任务不会被收（那是"还在跑"）；信箱里还有下一轮也不会被收。
+     *
+     * 结果用它的最后一句发言——那正是用户已经看到的那句，不是我编的。
+     */
+    if (task.status !== 'in_progress') continue
     const workId = isRecord(task.outgoing) && typeof task.outgoing.workId === 'string' ? task.outgoing.workId : null
     if (workId === null) continue
     let work
@@ -953,6 +966,17 @@ async function settleAnsweredChatTasks(db, rt, teamId, team, agentId) {
       continue
     }
     if (pending.length > 0) continue
+    /**
+     * 判据是"信箱空 + 发过言"，**不用时间比**（2026-12-05 的取舍）。
+     *
+     * 试过"发言必须晚于最后一次投递"，两个方向都不成立：
+     * - 投递与发言常常落在**同一毫秒**（`>=` 会把"投递前那一句"也算进去）；
+     * - 改成 `>` 之后同毫秒的组合**永远收不掉** —— 那让整条修复失效。
+     *
+     * 真正要防的是"先说一句开始干活、然后继续调工具"。这个场景里模型**还会再发言**
+     * （工具结果回来之后），所以"最后一次发言"仍是它真正说完的那句 —— 不需要时间护栏。
+     * 信箱非空时也照样不收（下一轮还没跑）。
+     */
     const said = await lastGroupLineOf(rt, teamId, agentId, task.createdAt)
     if (said === null) continue
     const at = nowOf(rt)

@@ -25,6 +25,8 @@ const suites = [
   join(here, '..', 'test', 'e2e-model-settings.mjs'),
   // 能力工具在真宿主里的作用域（成员拿不拿得到 read / write / grep…）。
   join(here, '..', 'test', 'e2e-tool-scope.mjs'),
+  // P2 并发：一个 Bot 同时跑 3 条任务 / 问进度 / 取消第 3 条。
+  join(here, '..', 'test', 'e2e-multi-task.mjs'),
 ]
 
 let status = 0

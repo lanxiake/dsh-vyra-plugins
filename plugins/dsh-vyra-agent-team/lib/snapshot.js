@@ -552,9 +552,31 @@ function botsOf(rt, members, tasks = []) {
        * （种子团队里 Lead 两者都为真）。
        */
       isLead: member?.isLead === true,
+      /**
+       * ★ 能力 / 技能 / 屏蔽工具（用户 2026-12-05）。
+       *
+       * 面板的「编辑 Bot」抽屉用它回显勾选状态。缺这三个字段时抽屉里永远是**全不勾**，
+       * 用户以为"没配过"，一保存就把原有能力清空了 —— 那是比"看不到"更糟的静默数据丢失。
+       */
+      capabilities: Array.isArray(bot.capabilities) ? bot.capabilities.filter((id) => typeof id === 'string') : [],
+      skills: Array.isArray(bot.skills) ? bot.skills.filter((name) => typeof name === 'string') : [],
+      denyTools: Array.isArray(bot.denyTools) ? bot.denyTools.filter((name) => typeof name === 'string') : [],
       maxConcurrentTasks: maxConcurrentTasksOf(bot),
+      /**
+       * ★ `busyCount` / `queuedCount` 与 `activeTasks` / `queuedTasks` 是**同一份数据
+       * 的两个名字**（用户 2026-12-05 查出来的）。
+       *
+       * 客户端 `botReadout()` 读的是 `activeTasks` / `queuedTasks`（`bot-first.js:296-297`），
+       * 而服务端一直只产出 `busyCount` / `queuedCount` —— 两套名字对不上，`derived` 判据
+       * 恒为 `false`，面板上的「N/M 在跑」退回**前端自己数任务列表**。
+       *
+       * 现在两个名字都给：老读者（`test/snapshot.test.mjs` 有四条断言读 `busyCount`）继续有效，
+       * 新读者拿到的是服务端算好的数。`maxConcurrentTasks` 两个名字本来就有，不用补。
+       */
       busyCount: member?.busyCount ?? 0,
       queuedCount: member?.queuedCount ?? 0,
+      activeTasks: member?.busyCount ?? 0,
+      queuedTasks: member?.queuedCount ?? 0,
       activity: member?.activity ?? ACTIVITY.UNKNOWN,
       face: bot.face ?? { kind: 'initial' },
       /** 模型 `provider/model`（没配置就是空串）。面板预览直接显示。 */

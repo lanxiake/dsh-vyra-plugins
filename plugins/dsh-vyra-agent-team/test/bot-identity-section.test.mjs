@@ -14,6 +14,7 @@ import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 
 import { createIdentityResolver, installIdentitySection } from '../lib/bot/identity-section.js'
+import { ageTextOf, identityFor } from '../lib/bot/identity.js'
 import { createRegistry } from '../lib/bot/registry.js'
 
 const TIMEOUT_MS = 5000
@@ -174,4 +175,43 @@ describe('installIdentitySection：装配', () => {
     assert.equal(result.reason, 'no-service')
     assert.equal(warns.length, 1)
   })
+})
+// ---------------------------------------------------------------------------
+// P2 / M2：身份段带上"谁派的 + 多久没动"
+// ---------------------------------------------------------------------------
+
+test('★ 手上的活带派活人名字与"多久没动"（P2/M2）', { timeout: 5000 }, () => {
+  const now = 1_700_000_000_000
+  const text = identityFor({
+    bot: { name: '架构师', role: '技术设计' },
+    task: { id: 'k_now', kind: 'chat' },
+    busyTasks: [
+      { id: 'k_a', subject: '拆接口', status: 'in_progress', dispatchedBy: 'Lead', updatedAt: now - 5 * 60_000 },
+      { id: 'k_b', subject: '补测试', status: 'claimed', dispatchedBy: 'a_00000001', updatedAt: now - 3 * 3600_000 },
+    ],
+    now,
+  })
+  assert.match(text, /k_a「拆接口」（in_progress，由 Lead 派，5 分钟前）/u)
+  assert.match(text, /k_b「补测试」（claimed，由 a_00000001 派，3 小时前）/u, '名字对不上就退回 id，不编')
+})
+
+test('★ 缺 dispatchedBy / updatedAt 时整段省略，不显示 undefined 或 NaN', { timeout: 5000 }, () => {
+  const text = identityFor({
+    bot: { name: '架构师' },
+    task: { id: 'k_now', kind: 'chat' },
+    busyTasks: [{ id: 'k_c', subject: '查日志', status: 'in_progress' }],
+    now: 1_700_000_000_000,
+  })
+  assert.match(text, /k_c「查日志」（in_progress）/u)
+  assert.doesNotMatch(text, /undefined|NaN/u)
+})
+
+test('★ ageTextOf：分钟 / 小时 / 天；给不出就空串', { timeout: 5000 }, () => {
+  const now = 1_700_000_000_000
+  assert.equal(ageTextOf(now - 30_000, now), '', '不到 1 分钟不显示（刚动过）')
+  assert.equal(ageTextOf(now - 5 * 60_000, now), '5 分钟前')
+  assert.equal(ageTextOf(now - 3 * 3600_000, now), '3 小时前')
+  assert.equal(ageTextOf(now - 3 * 86_400_000, now), '3 天前')
+  for (const bad of [undefined, null, 'x', NaN, Infinity]) assert.equal(ageTextOf(bad, now), '')
+  assert.equal(ageTextOf(now + 1000, now), '', '未来时间不给负值')
 })

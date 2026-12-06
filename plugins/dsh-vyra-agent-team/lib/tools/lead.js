@@ -784,6 +784,8 @@ function teamDelegateTool(rt) {
       let workId = null
       let gone = null
       let queued = false
+      /** 判忙那一刻的"在跑 / 名额"（P2 / M4：文案要说名额，不是"手上有活"）。 */
+      let busyAtDispatch = { active: 0, limit: 1 }
       try {
         await rt.mutateTeam(teamId, async (fresh) => {
           const inLock = teamRefusal(fresh)
@@ -799,6 +801,13 @@ function teamDelegateTool(rt) {
           // ① 忙 → 只落任务（排队）。
           const open = typeof db.listOpenWorks === 'function' ? await db.listOpenWorks(teamId) : []
           const busy = open.some((work) => work.to === target.id && workHolds(fresh, work))
+          if (busy) {
+            const bot = typeof rt?.botOf === 'function' ? rt.botOf(teamId, target.id) : undefined
+            const limit = Number.isInteger(bot?.maxConcurrentTasks) && bot.maxConcurrentTasks >= 1
+              ? bot.maxConcurrentTasks
+              : 1
+            busyAtDispatch = { active: open.filter((work) => work.to === target.id && workHolds(fresh, work)).length, limit }
+          }
           // ② 不忙才问环（此时"目标名下没有我派的未结束活"，镜像论元不会被自己的边命中）。
           if (!busy && delegationWouldCycle(fresh, fromAgentId, target.id)) {
             gone = refusal(
@@ -865,8 +874,10 @@ function teamDelegateTool(rt) {
           to: target.name,
           delivered: false,
           message:
-            `${target.name} 手上还有一条没结束的活，这条已经排进它的队列（工作 ${taskRef}）。`
-            + '它下一轮结束时会看到；不要等待或轮询。\n'
+            // ★ 文案说**名额**，不是"手上有活"（P2 / M4）：并发放开之后，"忙"的含义
+            //   从"手上有一条"变成了"名额用满"。模型看到 "4/4 条在跑" 才知道该等多久。
+            `${target.name} 手上 ${busyAtDispatch.active}/${busyAtDispatch.limit} 条在跑，这条已排进队列（工作 ${taskRef}）。`
+            + '他空出名额就会看到；不要等待或轮询。\n'
             + '你把所有事情都交出去之后，结束你的轮次——每完成一个子任务都会把你带回来。',
         }
       }
@@ -1058,6 +1069,7 @@ function teamStatusTool(rt) {
         tasks: { type: 'boolean', description: '为 true 时额外返回一页任务明细（标题截断）' },
         limit: { type: 'integer', description: `一页几条（默认且最多 ${STATUS_PAGE_LIMIT}）` },
         offset: { type: 'integer', description: '从第几条开始（默认 0）' },
+        agent: { type: 'string', description: '只看这一个人（名字或 agent id）。答"他在干什么"时用它，不用拉整个团队' },
       },
       additionalProperties: false,
     },
@@ -1113,11 +1125,32 @@ function teamStatusTool(rt) {
         return refusal(LEAD_TOOL_CODE.TEAM_NOT_FOUND, `读不出团队 ${teamId} 的快照：${String(error?.message ?? error)}。`, { teamId })
       }
 
-      const tasks = Array.isArray(snap.tasks) ? snap.tasks : []
+      /**
+       * ★ `agent` 过滤（P2 / M2）：只看一个人。
+       *
+       * 用户问"架构师手上三条进度如何"时，拉整个团队的任务明细既慢又吵。按人过滤之后
+       * 返回的就是他那几条。**认不出这个名字就拒绝**，不静默返回全团队 —— 那会让模型
+       * 以为"这些就是他名下的"。
+       */
+      const wantedAgent = typeof args?.agent === 'string' ? args.agent.trim() : ''
+      let filterAgentId = null
+      if (wantedAgent !== '') {
+        const target = resolveAgent(await rt.readTeam(teamId).catch(() => null), wantedAgent)
+        if (target === undefined) {
+          const names = (Array.isArray(snap.agents) ? snap.agents : []).map((row) => row.name).join(', ')
+          return refusal(LEAD_TOOL_CODE.UNKNOWN_AGENT, `没有叫「${wantedAgent}」的 Agent。团队里有：${names || '（没有活着的成员）'}。`, { agent: wantedAgent })
+        }
+        filterAgentId = target.id
+      }
+
+      const allTasks = Array.isArray(snap.tasks) ? snap.tasks : []
+      const tasks = filterAgentId === null ? allTasks : allTasks.filter((task) => task.assignee === filterAgentId)
       const counts = { total: tasks.length }
       for (const status of TASK_STATUSES) counts[status] = tasks.filter((task) => task.status === status).length
 
-      const rows = (Array.isArray(snap.agents) ? snap.agents : []).map((agent) => ({
+      const rows = (Array.isArray(snap.agents) ? snap.agents : [])
+        .filter((agent) => filterAgentId === null || agent.id === filterAgentId)
+        .map((agent) => ({
         id: agent.id,
         name: agent.name,
         isLead: agent.isLead === true,
@@ -1137,6 +1170,7 @@ function teamStatusTool(rt) {
         haltReason: null,
         summary: { agents: rows.length, tasks: counts, messageCount: snap.messageCount, inbox: snap.inbox },
         agents: rows,
+        ...(filterAgentId === null ? {} : { filteredAgent: filterAgentId }),
       }
 
       // 分页（显式要才给）。标题截断是为了"一格一行、一眼能读"。

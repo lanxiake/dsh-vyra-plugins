@@ -1761,6 +1761,46 @@ describe('★ 闲置边收掉"已经答完、却没 team_update"的主对话', (
     }
   })
 
+  /**
+   * ★ 真任务（kind: 'task'）也要收（2026-12-05 真机复现）。
+   *
+   * 三个工人被派活、各自在群里发了「我是工人。」，但都没调 `team_update` —— 它们的 work
+   * 永远 `running`、任务永远 `in_progress`，并发名额被永久占住。
+   */
+  test('★ 真任务（kind=task）说完话没上报 → 同样收尾，释放名额', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam()
+    try {
+      const { rt, task, workId } = await runningChat(db, root, '派出去的活')
+      // 把它标成真任务（不是主对话）。
+      await mutateTeam(root, TEAM, (team) => { team.tasks[task.id].kind = 'task' })
+      await postToGroup(rt, TEAM, ALICE, '我是工人甲。')
+      const outcome = await onMemberIdle(rt, TEAM, ALICE)
+      assert.equal(outcome.ok, false)
+      const fresh = await readTeam(root, TEAM)
+      assert.equal(fresh.tasks[task.id].status, 'completed', '★ 真任务答完也要收尾')
+      assert.equal((await db.getWork(workId)).status, 'done')
+      assert.equal((await agentOnDisk(root, ALICE)).status, 'idle', '★ 名额释放，他可以接新活')
+    } finally {
+      db.close()
+    }
+  })
+
+  test('★ 信箱里还有信时，即使说过话也不收（下一轮还没跑完）', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam()
+    try {
+      const { rt, task, workId } = await runningChat(db, root, '还有下一轮')
+      await mutateTeam(root, TEAM, (team) => { team.tasks[task.id].kind = 'task' })
+      await postToGroup(rt, TEAM, ALICE, '我先说一句。')
+      // 追加一封没投的信：它的下一轮还没跑。
+      await db.appendInbox(workId, 'request', { text: '再补一件事' })
+      await onMemberIdle(rt, TEAM, ALICE)
+      const after = await readTeam(root, TEAM)
+      assert.equal(after.tasks[task.id].status, 'in_progress', '★ 信箱非空 → 还不能收')
+    } finally {
+      db.close()
+    }
+  })
+
   test('信箱里还有没投出去的信 → **不**收尾（下一轮还要接着跑）', { timeout: TIMEOUT_MS }, async () => {
     const { root, db } = await makeTeam()
     try {

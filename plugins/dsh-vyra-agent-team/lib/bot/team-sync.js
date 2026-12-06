@@ -133,9 +133,27 @@ export async function bridgeBotToTeam(rt, teamId, bot) {
         const added = __addAgent(fresh, { ...fields, isLead: fresh.leadId === agentId || bot.isDefault === true })
         if (added.ok !== true) throw Object.assign(new Error(`名册拒绝新增 ${agentId}：${added.reason}`), { code: added.reason })
       } else if (current.status !== 'removed') {
-        // 只覆盖"用户可编辑"的字段；`sessionId` / `status` / `runtimeSetup` 是运行态，不能碰。
+        /**
+         * 只覆盖"用户可编辑"的字段；`sessionId` / `status` / `runtimeSetup` 是运行态，不能碰。
+         *
+         * ★ 能力 / 技能 / 屏蔽工具也要比（用户 2026-12-05）。
+         *
+         * 以前这里只比 name/role/persona/model —— 用户在面板上勾了「文件读写」，Bot 文件
+         * 改了、名册没改，而 `materialize` 读的是**名册**，于是"勾了也不生效"，而且
+         * `needsRematerialize` 拿名册的旧 `capabilityIds` 比，永远判"没变"，连重建都不触发。
+         *
+         * 比较用集合（排序后拼串）：声明顺序不是定义的一部分，拖一下勾选顺序不该算改动。
+         */
+        const sameList = (left, right) => {
+          const a = [...new Set(Array.isArray(left) ? left : [])].sort()
+          const b = [...new Set(Array.isArray(right) ? right : [])].sort()
+          return a.length === b.length && a.every((item, index) => item === b[index])
+        }
         if (current.name !== fields.name || current.role !== fields.role || current.persona !== fields.persona
-          || current.model !== fields.model || current.reasoningEffort !== fields.reasoningEffort) {
+          || current.model !== fields.model || current.reasoningEffort !== fields.reasoningEffort
+          || !sameList(current.capabilities, fields.capabilities)
+          || !sameList(current.skills, fields.skills)
+          || !sameList(current.denyTools, fields.denyTools)) {
           fresh.agents[agentId] = {
             ...current,
             name: fields.name,
@@ -143,6 +161,9 @@ export async function bridgeBotToTeam(rt, teamId, bot) {
             persona: fields.persona,
             model: fields.model,
             reasoningEffort: fields.reasoningEffort,
+            capabilities: [...fields.capabilities],
+            skills: [...fields.skills],
+            denyTools: [...fields.denyTools],
           }
         }
       } else {

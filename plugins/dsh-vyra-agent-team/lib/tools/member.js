@@ -41,6 +41,7 @@
  */
 import { renderReply } from '../delivery.js'
 import { PASS_TOKEN, postToGroup } from '../group.js'
+import { stopLiveTask } from '../session/stop.js'
 import { newTaskId } from '../ids.js'
 import { appendEvent, readEvents } from '../state/events.js'
 import { __addTask } from '../state/team.js'
@@ -1168,9 +1169,175 @@ function teamAskTool(rt) {
  * @param {object} rt
  * @returns {Array<{ name: string, description: string, parameters: object, output: object, execute: Function }>}
  */
+/**
+ * `team_cancel` 定义（P2 / M3）。
+ *
+ * ## 与 `team_update({status:'cancelled'})` 的分工
+ *
+ * | | `team_update({status:'cancelled'})` | `team_cancel` |
+ * |---|---|---|
+ * | 对象 | **当前这一代**（必须带对令牌） | **任意一条自己名下的**任务（不必带令牌） |
+ * | 前提 | 任务处于 `claimed`/`in_progress` | 任意未终态 |
+ * | 用途 | 模型自己决定不干了 | 用户/Lead 要求停某一条 |
+ *
+ * ## 为什么不必带 `attempt_id`
+ *
+ * 取消是**方向安全**的动作（只会让活停下来，不会让它继续），而令牌只出现在**那一条**任务
+ * 的会话上下文里。要求令牌会让"我发现 a 跑偏了，但 a 的令牌不在我这个会话里"变成死局 ——
+ * 而用户问的正是"在 B 里让 A 停掉第 3 条"。
+ *
+ * 代价用**归属校验**补上：只能取消 `assignee === 调用者` 的任务。别人的任务一律拒绝。
+ */
+function teamCancelTool(rt) {
+  return {
+    name: 'team_cancel',
+    description:
+      '把一条**你名下**的任务标记为取消，并真的中断它的会话（释放并发名额）。'
+      + '只能取消归你名下的；取消别人的会被拒 —— 用 team_ask 让他自己取消，或让 Lead 处理。'
+      + '任务结束后仍可重复调用（幂等，不会重复结算）。',
+    parameters: {
+      type: 'object',
+      properties: {
+        task_id: { type: 'string', description: '要取消的任务 id（team_list / team_status / 身份段里能看到）' },
+        reason: { type: 'string', description: '为什么取消（会写进任务失败原因，给 Lead 看）' },
+      },
+      required: ['task_id'],
+      additionalProperties: false,
+    },
+    output: {
+      schema: {
+        type: 'object',
+        properties: {
+          ok: { type: 'boolean' },
+          code: { type: 'string' },
+          message: { type: 'string' },
+          taskId: { type: 'string' },
+          status: { type: 'string' },
+          alreadyTerminal: { type: 'boolean' },
+          stoppedSession: { type: 'boolean' },
+          settledWork: { type: 'boolean' },
+        },
+        required: ['ok'],
+      },
+      render: (args, value) => {
+        void args
+        return renderText(value?.message ?? value)
+      },
+    },
+    async execute(args, exec) {
+      const taskId = typeof args?.task_id === 'string' ? args.task_id.trim() : ''
+      if (taskId === '') return refusal(MEMBER_TOOL_CODE.UNKNOWN_TASK, 'task_id 缺失：要取消哪一条？')
+      const reason = typeof args?.reason === 'string' ? args.reason.trim() : ''
+
+      const located = await locateCaller(rt, exec)
+      if (located.refusal !== null) return located.refusal
+      const { teamId, agentId } = located.where
+
+      const team = await rt.readTeam(teamId).catch((error) => ({ __error: error }))
+      if (isRecord(team?.__error)) {
+        return refusal(MEMBER_TOOL_CODE.UNKNOWN_TASK, `读不出团队 ${teamId}：${String(team.__error?.message ?? team.__error)}。`, { teamId })
+      }
+      const task = isRecord(team?.tasks) ? team.tasks[taskId] : undefined
+      if (!isRecord(task)) return refusal(MEMBER_TOOL_CODE.UNKNOWN_TASK, `名册里没有任务 ${taskId}。`, { taskId })
+
+      // ① 归属。先判这一条：别人的活，说什么都不该由你来停。
+      if (task.assignee !== agentId) {
+        return refusal(
+          MEMBER_TOOL_CODE.NOT_ASSIGNEE,
+          `任务 ${taskId} 不在你名下（它属于 ${task.assignee === null || task.assignee === undefined ? '无主' : task.assignee}）。`
+            + '取消别人的任务请用 team_ask 让他自己停，或者让 Lead 处理。',
+          { taskId },
+        )
+      }
+
+      // ② 已经终态：幂等返回成功。`cancelled` 重复取消不该报错（用户连点两次是常态）。
+      if (TERMINAL_STATUS.has(task.status)) {
+        return {
+          ok: true,
+          code: MEMBER_TOOL_CODE.OK,
+          taskId,
+          status: task.status,
+          alreadyTerminal: true,
+          stoppedSession: false,
+          settledWork: false,
+          message: `任务 ${taskId} 已经是「${task.status}」，不需要再取消。`,
+        }
+      }
+
+      // ③ 落盘：改成 `cancelled`，清掉令牌（迟到的 `team_update` 不许把它改回去）。
+      let live = null
+      try {
+        await rt.mutateTeam(teamId, (fresh) => {
+          const record = isRecord(fresh?.tasks) ? fresh.tasks[taskId] : undefined
+          if (!isRecord(record)) return
+          // 锁内复核归属与终态：锁外的判断可能已经过期。
+          if (record.assignee !== agentId || TERMINAL_STATUS.has(record.status)) return
+          live = {
+            sessionId: typeof record.sessionId === 'string' && record.sessionId !== '' ? record.sessionId : null,
+            workId: isRecord(record.outgoing) && typeof record.outgoing.workId === 'string' ? record.outgoing.workId : null,
+            agentId,
+          }
+          record.status = 'cancelled'
+          record.attemptId = null
+          record.failure = {
+            code: 'cancelled',
+            message: reason === '' ? '成员取消了这条任务' : reason,
+            at: nowOf(rt),
+            by: agentId,
+          }
+          record.updatedAt = nowOf(rt)
+        })
+      } catch (error) {
+        return refusal(MEMBER_TOOL_CODE.WRITE_FAILED, `取消失败（写名册被拒）：${String(error?.message ?? error)}。`, { taskId })
+      }
+
+      if (live === null) {
+        // 锁内发现已经终态 / 归属变了：重读一次给出准确答案。
+        const fresh = await rt.readTeam(teamId).catch(() => null)
+        const now = isRecord(fresh?.tasks) ? fresh.tasks[taskId] : undefined
+        return {
+          ok: true,
+          code: MEMBER_TOOL_CODE.OK,
+          taskId,
+          status: isRecord(now) ? now.status : 'cancelled',
+          alreadyTerminal: isRecord(now) && TERMINAL_STATUS.has(now.status),
+          stoppedSession: false,
+          settledWork: false,
+          message: `任务 ${taskId} 现在不是可以取消的状态（可能刚被结算）。`,
+        }
+      }
+
+      // ④ 真的停：中断会话 + 结算 work（与面板的「停止」同一个实现）。
+      const stopped = await stopLiveTask(rt, live, { summary: reason === '' ? '成员取消了这条任务' : reason })
+      const eventWarning = await noteEvent(rt, teamId, {
+        kind: 'task-update',
+        task: taskId,
+        by: agentId,
+        status: 'cancelled',
+        ...(reason === '' ? {} : { note: reason }),
+      })
+
+      return {
+        ok: true,
+        code: MEMBER_TOOL_CODE.OK,
+        taskId,
+        status: 'cancelled',
+        alreadyTerminal: false,
+        stoppedSession: stopped.session,
+        settledWork: stopped.work,
+        message: `已取消任务 ${taskId}`
+          + (stopped.session ? '，那一轮会话已中断' : '（这条任务没有在跑的会话）')
+          + (stopped.work ? '，并发名额已释放' : '') + '。'
+          + (reason === '' ? '' : `原因：${reason}。`),
+        ...(eventWarning === null ? {} : { warnings: [eventWarning] }),
+      }
+    },
+  }
+}
+
 export function memberTools(rt) {
   if (rt === null || typeof rt !== 'object') throw new TypeError('memberTools 需要 rt 对象')
-  return [teamUpdateTool(rt), teamPostTool(rt), teamAskTool(rt)]
+  return [teamUpdateTool(rt), teamPostTool(rt), teamAskTool(rt), teamCancelTool(rt)]
 }
 
 export { PASS_TOKEN }

@@ -1618,6 +1618,63 @@ export function apply(ctx, options) {
               }),
             ]),
             h('p', { key: 'instructionsHint', className: 'at-field-label' }, t('bots.editor.instructionsHint')),
+            /**
+             * ★ 能力（用户 2026-12-05）：勾选式，id 来自能力目录。
+             *
+             * 不给 Bot 配能力，它跑起来只有三个 `team_*` 工具 —— 和别的 Bot 没有任何区别。
+             * 这里列的是**服务端认的**那套 id（`CAPABILITY_IDS`），打错一个就会被
+             * `save-bot` 拒（报 `unknown`），所以不用手打。
+             */
+            h('div', { key: 'capabilities', className: 'at-field' }, [
+              h('span', { className: 'at-field-label' }, t('bots.editor.capabilities')),
+              h('div', { key: 'chips', className: 'at-chips' }, CAPABILITY_IDS.map((id) => {
+                const picked = Array.isArray(draft.capabilities) && draft.capabilities.includes(id)
+                return h('label', {
+                  key: id,
+                  className: 'at-chip' + (picked ? ' at-chip--on' : ''),
+                }, [
+                  h('input', {
+                    key: 'c',
+                    type: 'checkbox',
+                    checked: picked,
+                    'data-testid': 'at-editor-cap-' + id,
+                    onChange: () => {
+                      const current = Array.isArray(draft.capabilities) ? draft.capabilities : []
+                      setDraft({
+                        capabilities: picked ? current.filter((item) => item !== id) : [...current, id],
+                      })
+                    },
+                  }),
+                  h('span', { key: 'l' }, id),
+                ])
+              })),
+              h('p', { key: 'hint', className: 'at-field-label' }, t('bots.editor.capabilitiesHint')),
+            ]),
+            h('label', { key: 'skills', className: 'at-field' }, [
+              h('span', { key: 'l', className: 'at-field-label' }, t('bots.editor.skills')),
+              h('input', {
+                type: 'text',
+                value: Array.isArray(draft.skills) ? draft.skills.join(', ') : '',
+                placeholder: t('bots.editor.skillsPlaceholder'),
+                'data-testid': 'at-editor-skills',
+                onChange: (event) => setDraft({
+                  skills: String(event.target.value ?? '')
+                    .split(/[,，]/u)
+                    .map((item) => item.trim())
+                    .filter((item) => item !== ''),
+                }),
+              }),
+            ]),
+            h('label', { key: 'deny', className: 'at-field' }, [
+              h('span', { key: 'l', className: 'at-field-label' }, t('bots.editor.denyTools')),
+              h('input', {
+                type: 'text',
+                value: draft.denyToolsText ?? '',
+                placeholder: t('bots.editor.denyToolsPlaceholder'),
+                'data-testid': 'at-editor-deny',
+                onChange: (event) => setDraft({ denyToolsText: String(event.target.value ?? '') }),
+              }),
+            ]),
             h('label', { key: 'model', className: 'at-field' }, [
               h('span', { key: 'l', className: 'at-field-label' }, t('bots.editor.model')),
               h('select', {
@@ -1957,6 +2014,25 @@ export function apply(ctx, options) {
                   }, clearingChat === true ? t('bots.chat.clearing') : t('bots.chat.clear'))
                   : null,
               ].filter((part) => part !== null)),
+              // ★ @ 候选列表放在**顶部**（用户 2026-12-05：@ 时把 Agent 列表放在上面）。
+              //
+              //   以前它在输入框正上方，长对话时会被消息列表挤到很下面、还要往下找。
+              //   用户要的是"一打 @，候选就在上面看得到"。所以渲染在标题下面 —— 那是
+              //   `chatmain` 里最靠顶的位置，且**不覆盖**消息列表（它是流内元素，不是浮层，
+              //   所以不会挡住正在看的消息）。
+              mentionOpen
+                ? h('div', { key: 'mention', className: 'at-mentionpop at-mentionpop--top' }, [
+                  ...mention.items.map((item, index) => h('button', {
+                    // 高亮与键盘共用一个来源（mention.active），"看到的"就是"回车会选的"。
+                    className: 'at-mentionitem' + (index === mention.active ? ' at-mentionitem--on' : ''),
+                    onMouseEnter: () => setMentionIndex(index),
+                    key: item.id,
+                    type: 'button',
+                    onClick: () => applyMention(item),
+                  }, [item.face, h('span', {}, item.name), h('span', { className: 'at-badge' }, item.badge)])),
+                  h('p', { className: 'at-mentionhint' }, mention.hint),
+                ])
+                : null,
               messages.length === 0
                 ? h('div', { key: 'empty', className: 'at-chatguide' }, [
                   h('div', { key: 't', className: 'at-chatguide-title' }, t('bots.chat.guideTitle')),
@@ -2016,19 +2092,6 @@ export function apply(ctx, options) {
                       h('i', { key: '1' }), h('i', { key: '2' }), h('i', { key: '3' }),
                     ]),
                 ].filter((part) => part !== null))))),
-              mentionOpen
-                ? h('div', { key: 'mention', className: 'at-mentionpop' }, [
-                  ...mention.items.map((item, index) => h('button', {
-                    // 高亮与键盘共用一个来源（mention.active），"看到的"就是"回车会选的"。
-                    className: 'at-mentionitem' + (index === mention.active ? ' at-mentionitem--on' : ''),
-                    onMouseEnter: () => setMentionIndex(index),
-                    key: item.id,
-                    type: 'button',
-                    onClick: () => applyMention(item),
-                  }, [item.face, h('span', {}, item.name), h('span', { className: 'at-badge' }, item.badge)])),
-                  h('p', { className: 'at-mentionhint' }, mention.hint),
-                ])
-                : null,
               h('div', { key: 'compose', className: 'at-chatcompose' }, [
                 h('input', {
                   key: 'input',

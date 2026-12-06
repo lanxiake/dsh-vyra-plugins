@@ -534,3 +534,64 @@ describe('鉴权栅栏（2026-12-03 起**不再**拦截请求）', () => {
     assert.equal((await listBots(rt.root)).bots.length, 0, '删干净了')
   })
 })
+// ---------------------------------------------------------------------------
+// P2（用户 2026-12-05）：Bot 的能力 / 技能 / 屏蔽工具要能被创建与编辑
+// ---------------------------------------------------------------------------
+
+describe('Bot 的能力 / 技能 / 屏蔽工具', () => {
+  test('★ create-bot 带 capabilities / skills / denyTools → 真的落盘', { timeout: TIMEOUT_MS }, async () => {
+    const rt = await makeRt()
+    const envelope = await call(rt, OP_NAMES.CREATE_BOT, {
+      name: '架构师',
+      persona: '你是架构师。',
+      capabilities: ['files', 'web'],
+      skills: ['superpowers'],
+      denyTools: ['write'],
+    })
+    assert.equal(envelope.ok, true, JSON.stringify(envelope))
+    const bot = await readBot(rt.root, envelope.value.botId)
+    assert.deepEqual(bot.capabilities, ['files', 'web'], '★ 能力写进 Bot 文件')
+    assert.deepEqual(bot.skills, ['superpowers'])
+    assert.deepEqual(bot.denyTools, ['write'])
+  })
+
+  test('★ save-bot 改能力 → Bot 文件更新，且**同步进名册**（否则勾了也不生效）', { timeout: TIMEOUT_MS }, async () => {
+    const rt = await makeRt()
+    const teamId = await seedTeam(rt)
+    const created = await call(rt, OP_NAMES.CREATE_BOT, { name: '开发', teamId, persona: '你是开发。' })
+    assert.equal(created.ok, true, JSON.stringify(created))
+    const botId = created.value.botId
+
+    const saved = await call(rt, OP_NAMES.SAVE_BOT, { botId, capabilities: ['files', 'shell'] })
+    assert.equal(saved.ok, true, JSON.stringify(saved))
+    const bot = await readBot(rt.root, botId)
+    assert.deepEqual(bot.capabilities, ['files', 'shell'])
+
+    // ★ 名册那一份必须跟着变：`materialize` 读的是名册，不是 Bot 文件。
+    const teamRaw = JSON.parse(await readFile(join(rt.root, 'teams', `${teamId}.json`), 'utf8'))
+    const member = Object.values(teamRaw.agents).find((row) => row.id === `a_${botId.slice(2)}`)
+    assert.ok(member !== undefined, '名册里应当有这个人')
+    assert.deepEqual(member.capabilities, ['files', 'shell'], '★ 能力要同步进名册')
+  })
+
+  test('★ 不认识的能力 id → invalid，且不改记录', { timeout: TIMEOUT_MS }, async () => {
+    const rt = await makeRt()
+    const created = await call(rt, OP_NAMES.CREATE_BOT, { name: '审核', persona: '你是审核。' })
+    const botId = created.value.botId
+    const before = await readBot(rt.root, botId)
+
+    const saved = await call(rt, OP_NAMES.SAVE_BOT, { botId, capabilities: ['files', 'nope'] })
+    assert.equal(saved.ok, false, JSON.stringify(saved))
+    assert.match(String(saved.error?.message), /nope/u)
+    assert.deepEqual((await readBot(rt.root, botId)).capabilities, before.capabilities, '被拒时不动记录')
+  })
+
+  test('★ save-bot 只改并发上限时，不会把能力清空', { timeout: TIMEOUT_MS }, async () => {
+    const rt = await makeRt()
+    const created = await call(rt, OP_NAMES.CREATE_BOT, { name: '需求官', persona: '你是需求官。', capabilities: ['files'] })
+    const botId = created.value.botId
+    const saved = await call(rt, OP_NAMES.SAVE_BOT, { botId, maxConcurrentTasks: 6 })
+    assert.equal(saved.ok, true, JSON.stringify(saved))
+    assert.deepEqual((await readBot(rt.root, botId)).capabilities, ['files'], '★ 没出现的字段保持原样')
+  })
+})

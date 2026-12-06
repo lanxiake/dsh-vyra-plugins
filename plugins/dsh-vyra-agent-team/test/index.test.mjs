@@ -1413,7 +1413,7 @@ test('★ 派单把会话 id 写进名册（面板每行任务的"会话"一栏�
   }
 })
 
-test('★ D1：rt.tools.install 接到 installToolsFor —— Lead 拿到 8 个，成员拿到 3 个', { timeout: TIMEOUT_MS }, async () => {
+test('★ D1：rt.tools.install 接到 installToolsFor —— Lead 拿到 9 个，成员拿到 4 个', { timeout: TIMEOUT_MS }, async () => {
   // Task 25 的 D1 回归：第一版 `rt.tools.install()` 恒回 `[]`，`defs/lead/member` 三个字段永远
   // 是空数组 —— 装配层**观察不到**"工具装上了"。现在它直接转调 `installToolsFor` 并交出报告。
   const { ctx, rt } = await boot({ before: seedTeam })
@@ -1434,17 +1434,17 @@ test('★ D1：rt.tools.install 接到 installToolsFor —— Lead 拿到 8 个�
     const lead = mkCtx()
     const leadReport = rt.tools.install(lead.ctx, 'lead')
     assert.equal(leadReport.installed, true, JSON.stringify(leadReport))
-    assert.deepEqual([...lead.registered].sort(), ['team_ask', 'team_delegate', 'team_halt', 'team_lead', 'team_list', 'team_post', 'team_status', 'team_update'], '★ Lead 拿 8 个（4 个 Lead 专属 + team_status + 3 个成员工具）')
+    assert.deepEqual([...lead.registered].sort(), ['team_ask', 'team_cancel', 'team_delegate', 'team_halt', 'team_lead', 'team_list', 'team_post', 'team_status', 'team_update'], '★ Lead 拿 9 个（4 个 Lead 专属 + team_status + 4 个成员工具）')
     assert.deepEqual(Object.keys(leadReport).sort(), ['alreadyInstalled', 'deny', 'denyApplied', 'denyResult', 'guard', 'installed', 'registered', 'role', 'skipped', 'warnings'], '报告原样交回（不是 name 数组）')
 
     const member = mkCtx()
     const memberReport = rt.tools.install(member.ctx, 'member')
-    assert.deepEqual([...member.registered].sort(), ['team_ask', 'team_post', 'team_update'], '★ 成员只拿 3 个')
+    assert.deepEqual([...member.registered].sort(), ['team_ask', 'team_cancel', 'team_post', 'team_update'], '★ 成员拿 4 个')
     assert.equal(memberReport.deny.includes('team_delegate'), true, 'deny 名单里点名 Lead 专属')
     // 幂等：同一 ctx 再装一次不重复注册。
     const again = rt.tools.install(member.ctx, 'member')
     assert.equal(again.alreadyInstalled, true)
-    assert.equal(member.registered.length, 3)
+    assert.equal(member.registered.length, 4)
   } finally {
     await ctx.disposeAll()
   }

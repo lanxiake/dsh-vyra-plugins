@@ -1169,3 +1169,48 @@ describe('★ team_delegate 把 outgoing.workId 写到名册上（钥匙是产�
     }
   })
 })
+
+
+// ---------------------------------------------------------------------------
+// P2 / M2：team_status 按人过滤
+// ---------------------------------------------------------------------------
+
+describe('★ team_status({agent})：只看一个人（P2/M2）', () => {
+  test('★ 按名字过滤：只返回他的任务与他的那一行', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam()
+    try {
+      await mutateTeam(root, TEAM, (team) => {
+        assert.equal(__addTask(team, { id: 'k_00000091', subject: 'Alice 的活', assignee: ALICE }).ok, true)
+        assert.equal(__addTask(team, { id: 'k_00000092', subject: 'Bob 的活', assignee: BOB }).ok, true)
+        team.tasks.k_00000091.status = 'in_progress'
+        team.tasks.k_00000092.status = 'in_progress'
+        for (const id of [LEAD, ALICE, BOB, CAROL]) team.agents[id].sessionId = SESSION[id]
+      })
+      const { rt } = makeRt({ root, db })
+      const { result } = await call(leadTools(rt), 'team_status', { agent: 'Alice', tasks: true })
+      assert.equal(result.ok, true, JSON.stringify(result))
+      assert.equal(result.agents.length, 1, '只返回她那一行')
+      assert.equal(result.agents[0].name, 'Alice')
+      assert.deepEqual(result.tasks.map((task) => task.id), ['k_00000091'], '★ 只有她的任务')
+      assert.equal(result.filteredAgent, ALICE)
+    } finally {
+      db.close()
+    }
+  })
+
+  test('★ 认不出的名字 → 明确拒绝（不静默返回全团队）', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam()
+    try {
+      await mutateTeam(root, TEAM, (team) => {
+        for (const id of [LEAD, ALICE, BOB, CAROL]) team.agents[id].sessionId = SESSION[id]
+      })
+      const { rt } = makeRt({ root, db })
+      const { result } = await call(leadTools(rt), 'team_status', { agent: '张三' })
+      assert.equal(result.ok, false)
+      assert.equal(result.code, 'unknown-agent')
+      assert.match(result.message, /没有叫「张三」/u)
+    } finally {
+      db.close()
+    }
+  })
+})

@@ -283,6 +283,9 @@ export const CSS = [
   '  width:100%;padding:7px 10px;border:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}',
   '.at-mentionpop button:hover{background:var(--dsw-alias-bg-layer-2)}',
   '.at-mentionhint{padding:6px 10px;font-size:10px;line-height:1.5;color:var(--dsw-alias-label-tertiary);border-top:1px solid var(--dsw-alias-border-l1)}',
+  // ★ 顶部变体（用户 2026-12-05）：贴在标题下面、消息列表上面，`flex:none` 不参与
+  //   消息区的伸缩；给一点下边距与消息区分开。不动画、不浮层（不挡消息）。
+  '.at-mentionpop--top{margin:8px 0 4px;flex:none}',
 
   // ---- 降低动效：系统的 `prefers-reduced-motion` 一开，形象位与圆点都不动 ----------------
   // 这是 `face()` 第三条硬约束的落点：`face()` 只挂类名、不写动画，动画全部集中在这里。
@@ -297,7 +300,9 @@ export const CSS = [
   '.at-chatside{flex:none;width:196px;display:flex;flex-direction:column;gap:2px;border-right:1px solid var(--dsw-alias-border-l1);padding-right:10px;min-height:0;overflow:auto}',
   '.at-chatsideteam{font-size:11px;font-weight:600;letter-spacing:.02em;color:var(--dsw-alias-label-tertiary);padding:2px 6px 8px}',
   '.at-chatsiderows{display:flex;flex-direction:column;gap:1px}',
-  '.at-chatsiderow{display:flex;align-items:center;gap:8px;padding:7px;border:1px solid transparent;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;text-align:left;cursor:pointer}',
+  // 行高按 `md` 头像（32px）留：`min-height` 让"头像 + 两行文字"不挤在一起，
+  // 也让只有一行文字的群聊行高度一致（列表不抖）。
+  '.at-chatsiderow{display:flex;align-items:center;gap:9px;min-height:44px;padding:6px 7px;border:1px solid transparent;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;text-align:left;cursor:pointer}',
   '.at-chatsiderow:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}',
   '.at-chatsiderow--on{background:var(--dsw-alias-bg-layer-2);border-color:var(--dsw-alias-border-l1);color:var(--dsw-alias-label-primary)}',
   '.at-chatsiderowbody{display:flex;flex-direction:column;min-width:0;flex:1}',
@@ -459,6 +464,8 @@ export const CSS = [
   '.at-cardpersona{font-size:11.5px;line-height:1.55;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}',
   '.at-cardright{flex:none;display:flex;flex-direction:column;gap:2px;align-items:flex-end}',
   '.at-cardreadout{display:flex;align-items:center;gap:5px;font-size:11px;color:var(--dsw-alias-label-secondary);white-space:nowrap}',
+  // 名额用满：读数变 warn 色（「4/4 在跑」一眼能看出"再派就得排队了"）。
+  '.at-cardreadout--full{color:var(--dsw-alias-state-warn-primary)}',
   '.at-cardim{font-size:10.5px;color:var(--dsw-alias-label-tertiary)}',
   '.at-cardbar{display:flex;align-items:center;gap:8px;padding:0 13px 8px;border-bottom:1px solid var(--dsw-alias-border-l1)}',
   '.at-cardtitle{flex:1;font-size:11.5px;font-weight:600;color:var(--dsw-alias-label-secondary);text-align:left}',
