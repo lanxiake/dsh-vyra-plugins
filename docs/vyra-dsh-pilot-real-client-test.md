@@ -64,10 +64,10 @@ model:      deepseek-v4.1-flash-1017
 
 ---
 
-## 三、这轮测试抓出并修掉的 13 个真 bug
+## 三、这轮测试抓出并修掉的 17 个真 bug
 
 > 全部是**只有真机才暴露**的：单测用的是 stub，stub 不会像真宿主那样抛错/返回裸文档。
-> 其中四个（10–13）属于最隐蔽的一类：**返回 `status: 'ok'`，但实际什么都没做成**。
+> 其中 4 个（10–13）与 16 属于最隐蔽的一类：**返回 `status: 'ok'`，但实际什么都没做成**。
 
 ### 1. standalone 实例被误判成 desktop-shell（`domains/host.js`）
 官方启动器 `dsh.cmd` 用的是**同一个 Electron 二进制**、**同一个 app.asar**、
@@ -216,12 +216,12 @@ task.status                       → completed
 ### 单元测试
 
 ```
-vyra-dsh-pilot        74 项全绿
-vyra-dsh-console     133 项 core + 117 项 client
-dsh-vyra-agent-team 1556 项全绿
+vyra-dsh-pilot        75 项全绿
+vyra-dsh-console     135 项 core + 117 项 client
+dsh-vyra-agent-team 1628 项全绿
 ```
 
-### 真机走查：12 个场景、155 步、0 失败
+### 真机走查：15 个场景、183 步
 
 | 走查 | 步数 | 覆盖 |
 |---|---|---|
@@ -232,17 +232,27 @@ dsh-vyra-agent-team 1556 项全绿
 | `jobs.json` | 10 | 作用域、read、确认门、跨会话拒绝 |
 | `boundaries.json` | 23 | 非法参数、三会话并发、四个权限动作、超时 |
 | `console-ops.json` | 14 | model/settings/skill/mcp 目录、插件启停、未知动作 |
+| `settings-paging.json` | 17 | settings 读写、非法 patch、mcp、分页（afterSeq/throughSeq…） |
 | `appearance.json` | 9 | 主题、側栏、locale（含错误形状） |
 | `ui-full.json` | 12 | 真浏览器开设置/点击/关闭、坏 ref、坏 verb |
 | `team-lifecycle.json` | 13 | 建队、派活、幂等键、halt、halt 后拒绝 |
 | `team-advanced.json` | 13 | 多 agent、bot、halt/resume、不存在团队 |
+| `team-claim.json` | 17 | 认领/抢占/释放、删 Lead 被拒、删成员幂等、默认模型 |
 | `team-e2e.json` | 8 | 群消息 → 真干活 → completed |
+| `relaunch-busy.json` | 4 | **带运行中回合**重启（单独跑） |
 
 每个 bug 都补了**会失败的回归测试**，测试名里写清了「是哪天的真机测试抓到的」，
 免得以后有人把它当冗余删掉。
 
-**并发是真的并发**：三个会话同时发 ONL/TWO/THREE，各自拿到对应回复，
+**并发是真的并发**：三个会话同时发 ONE/TWO/THREE，各自拿到对应回复，
 没有串台；1ms 超时在空闲会话上立即返回，不卡。
+
+**带活重启也验过**：`relaunch-busy.json` 在一条长回合正在跑时触发
+`host.relaunch`，端口重新绑定、新进程接管，旧的在途回合随进程结束。
+
+> ⚠️ `relaunch-busy.json` 要**单独跑在最后**：重启会轮换启动密钥，同一批里
+> 后面的走查会全部 401。这不是缺陷，是密钥确实换了（新密钥由插件写进发现
+> 文件，CLI 自动取用）。
 
 ---
 
@@ -271,6 +281,38 @@ payload 里却写着 `application: 'failed'`、`error.code: 'unknown-plugin'`。
 `target` 字段声明动作操作的对象（`jobs.kill` → `id`）；参数缺失时把判断交回
 domain，由它报出指名道姓的参数错误。
 
+### 14. pilot RPC 对匿名请求敞开（`pilot/index.js`）
+只查了 Host 头是不是 loopback，就认为「本机可信」。实测：本机任何进程匿名
+POST 一次，拿回 **490 KB 会话数据**；而同一个宿主上的 agent-team 接口对同样的
+匿名请求回 401。同一个宿主里两个插件对「谁能读用户的会话」给出两种答案。
+现在走宿主自己的鉴权栅栏 `connection.requestRejection(req)`，fail-CLOSED：
+只有 `undefined` 放行，401/403 原样回传，**服务缺失回 503**（装配错误不等于
+可信），抛错回 500，契约外的值也一律拒绝。`connection` 每请求解析不缓存。
+
+### 15. agent-team 在 apply 阶段抛 ReferenceError（`agent-team/index.js`）
+`idleTimer` 的声明落在 `onAgentStatus` 的函数体里，而赋值与清理在
+`ctx.effect`（apply 作用域）里——那里读到的 `idleTimer` 根本不存在，插件一
+set up 就抛 `ReferenceError: idleTimer is not defined`。**真机现象是团队面板
+全空、所有 `/api/agent-team/*` 不可用**，最初被我误判成鉴权 401，重启后才在
+启动日志里看到真正的异常。声明移到 apply 作用域。
+
+### 16. settings 写入被自己的两处判定全锁死（`console/domains/settings.js`）
+两处独立缺陷叠加，任一处都足以让**所有** settings 写入失败：
+
+- `describe({ redactSecrets: true })` **总是**回传 `secrets` 字段，没有 secret
+  的命名空间拿到**空数组**；判据写成 `!== undefined`，于是连 `ui-conversation`
+  这种纯 UI 设置都被判成「holds credential material」。正确信号是**非空**。
+- `settings.describe()` 报的 `ns` 是 entry 自己的 id（`agent-loop`），而
+  `pluginManager.listPlugins()` 报的是挂在 `include` 下的带前缀形式
+  （`include:agent-loop`）。`candidate.entryId === ns` 永远不成立，于是每个
+  宿主命名空间都被判成「belongs to an entry this profile does not report」。
+  改成两种拼法都认；**枚举不到的条目依然拒绝**。
+
+### 17. `mcp.probe` 探测未知服务器时抛异常（`console/domains/catalog.js`）
+`service.probe()` 对不认识的 server 直接抛错，逃出 domain 后变成一条
+`{ ok: false, error }`——没有 `status`、没有 `action`，调用方既无法判断成败也
+无法归属。现在就地 catch，回报 `status:'error'` 并带 `action` 与 `name`。
+
 ---
 
 ## 七、诚实的边界
@@ -282,5 +324,11 @@ domain，由它报出指名道姓的参数错误。
 - `session.fork` 在**没有已完成回合**时拒绝（`session/fork-unavailable`）——宿主的正确业务拒绝。
 - `confirmDestructive` 默认 **关**；本 profile 里显式打开，专门用来证明门会 fire。
 - 团队**写操作**需要独占数据根：与桌面版共用时会回 409 `read-only`，这是宿主的互斥保护。
+- **pilot RPC 现在要凭据**：端点走宿主鉴权栅栏，匿名请求回 401。凭据来自
+  `dsh web` 打印的 `?token=`，或 `$DSH_PILOT_TOKEN`，或发现文件里插件写下的
+  token（重启后自动更新），或上次换来的 cookie 缓存。
+- `relaunch-busy.json` 会轮换启动密钥，**必须单独跑在最后**。
+- 浏览器是否连着会改变 `appearance.*` / `ui.*` 的结果（`unavailable` vs `ok`），
+  这两个走查因此不写死期望；UI 的深验独立在 `appearance.json` 与 `ui-full.json`。
 - 桌面壳托管的实例上 `host.relaunch` **仍然拒绝**并给出官方指引——这条边界没动。
 - 测试用的是独立的 `web` profile 和独立团队数据根；`desktop` profile 一行没改。
