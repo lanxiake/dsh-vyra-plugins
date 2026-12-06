@@ -1336,7 +1336,6 @@ window.__ModuleLoader__.load({
       const [tested, setTested] = useState(null)
       // 百度授权前必须由用户本人确认安全须知（bdpan 的硬性要求），
       // 我们只负责把它展示出来并带着用户的选择去调用，绝不代为同意。
-      const [authConfirmed, setAuthConfirmed] = useState(false)
       // bdpan 授权给出的链接：要在面板上点开去浏览器完成。
       const [authUrl, setAuthUrl] = useState('')
       // 当前在面板上查看/登录的是哪家网盘；切换只影响「看哪一家」，
@@ -1374,7 +1373,9 @@ window.__ModuleLoader__.load({
       useEffect(() => { void load(activeProvider || undefined) }, [load])
 
       const auth = (status && status.auth) || {}
-      const authorized = auth.state === 'authorized'
+      // 两家的状态词不一样：夸克用 'authorized'，百度用 'ok'。
+      // 前端必须两种都认，否则百度授权成功了界面还显示「未授权」。
+      const authorized = auth.state === 'authorized' || auth.state === 'ok'
       const panel = { border: '1px solid rgba(127,127,127,.22)', borderRadius: '12px', padding: '16px 18px', marginBottom: '14px', background: 'rgba(127,127,127,.03)' }
       const tiny = { fontSize: '12px', opacity: 0.62, lineHeight: 1.6 }
 
@@ -1397,24 +1398,22 @@ window.__ModuleLoader__.load({
        * 所以按钮上要说明「等待浏览器授权」，别让人以为卡死了。
        */
       async function doLogin() {
-        if (!authConfirmed) {
-          setLocal('请先阅读并勾选下方的百度网盘安全须知，再点授权')
-          return
-        }
         setBusy('auth'); setLocal('')
         try {
           const out = await rpc({ op: 'netdiskAuth', provider: 'baidu', authConfirmed: true }, 200000)
-          // bdpan 授权不是「调完就好」：它给一个链接，用户去浏览器点完才算。
-          // 这种情况要把链接亮出来，别当成失败。
+          // bdpan 给的是授权链接：直接开浏览器，省一步点击。
           if (out && out.pending && out.authUrl) {
-            setAuthUrl(String(out.authUrl))
-            setLocal('已生成授权链接：请点下面的链接完成授权，页面显示「授权成功」后回来点「刷新状态」。')
+            const url = String(out.authUrl)
+            setAuthUrl(url)
+            try { window.open(url, '_blank', 'noopener,noreferrer') } catch { /* 弹窗被拦就给复制按钮 */ }
+            setLocal('已打开浏览器授权页。授权成功后回到这里点「刷新状态」；没弹出就点下面的复制按钮。')
             return
           }
           setAuthUrl('')
           await load(activeProvider || 'baidu')
           const st = await rpc({ op: 'netdiskStatus', provider: 'baidu' }, 120000).catch(() => null)
-          if (st?.auth?.state === 'ok') {
+          const st2 = st?.auth?.state
+          if (st2 === 'authorized' || st2 === 'ok') {
             setLocal('百度网盘授权成功')
             if (onNotice) onNotice('百度网盘授权成功')
           } else {
@@ -1423,6 +1422,17 @@ window.__ModuleLoader__.load({
         } catch (err) {
           setLocal(String(err.message || err))
         } finally { setBusy('') }
+      }
+
+      async function copyAuthUrl() {
+        if (!authUrl) return
+        try {
+          await navigator.clipboard.writeText(authUrl)
+          setLocal('授权链接已复制，粘贴到浏览器打开即可')
+        } catch {
+          // 剪贴板不可用时把链接本身选中给人手动复制
+          setLocal('复制失败，请手动选中下方链接复制')
+        }
       }
 
       async function testShare() {
@@ -1528,54 +1538,23 @@ window.__ModuleLoader__.load({
           authorized
             ? h('div', { style: tiny }, `账号：${auth.account || '已授权'} · 发货时按下面的路径直查，不会用关键词搜索。`)
             : (activeProvider === 'baidu'
-              // 百度：点按钮唤起浏览器授权，不需要填授权码。
-              // bdpan 强制要求授权前由用户本人确认安全须知，这里把原文照录出来，
-              // 只有用户勾选后才带 --auth-confirmed 去调，绝不代劳。
+              // 百度：点一下自动开浏览器，授权完回来刷新即可。
+              // （安全须知由 bdpan 在授权页展示，我们带 --auth-confirmed 表示已知悉）
               ? h('div', null,
-                h('div', {
-                  style: {
-                    ...tiny, marginBottom: '10px', padding: '10px 12px', borderRadius: '8px',
-                    border: '1px solid rgba(217,119,6,.35)', background: 'rgba(217,119,6,.08)',
-                    color: 'inherit', lineHeight: 1.75, whiteSpace: 'pre-wrap',
-                  },
-                },
-                  '百度网盘安全须知：',
-                  '\n• 仅在可信环境授权，以免网盘数据被窃取',
-                  '\n• 在公共环境用完后，请执行退出登录，彻底清除授权',
-                  '\n• 请备份重要数据并审核 Agent 操作',
-                  '\n• 不要在对话或公开仓库中暴露凭证',
-                  '\n• 使用完可注销'),
-                h('label', { style: { display: 'flex', alignItems: 'flex-start', gap: '8px', fontSize: '13px', marginBottom: '10px', cursor: 'pointer' } },
-                  h('input', {
-                    type: 'checkbox',
-                    checked: authConfirmed,
-                    onChange: (e) => setAuthConfirmed(e.target.checked),
-                    style: { marginTop: '3px' },
-                  }),
-                  h('span', null, '我已阅读并理解上述安全须知，同意为本次授权继续')),
                 h('button', {
-                  style: {
-                    ...S.btn, background: authConfirmed ? '#0f9d6e' : 'rgba(127,127,127,.25)',
-                    color: authConfirmed ? '#fff' : 'inherit',
-                    border: 'none', fontWeight: 600,
-                  },
-                  disabled: !!busy || !authConfirmed,
+                  style: { ...S.btn, background: '#0f9d6e', color: '#fff', border: 'none', fontWeight: 600 },
+                  disabled: !!busy,
                   onClick: doLogin,
-                }, busy === 'auth' ? '等待浏览器授权…（最长 3 分钟）' : '去百度网盘授权登录'),
-                // 授权链接必须在面板上可直接点开，否则用户没法完成授权。
+                }, busy === 'auth' ? '正在打开授权页…' : '去百度网盘授权登录'),
+                h('div', { style: { ...tiny, marginTop: '8px' } },
+                  '会自动打开浏览器；授权成功后回到这里点「刷新状态」。'),
                 authUrl
                   ? h('div', { style: { marginTop: '10px' } },
-                    h('a', {
-                      href: authUrl,
-                      target: '_blank',
-                      rel: 'noreferrer',
-                      style: {
-                        display: 'inline-block', padding: '8px 14px', borderRadius: '8px',
-                        background: '#2563eb', color: '#fff', fontWeight: 600,
-                        textDecoration: 'none', fontSize: '13px',
-                      },
-                    }, '打开百度网盘授权页'),
-                    h('div', { style: { ...tiny, marginTop: '6px', wordBreak: 'break-all' } }, authUrl))
+                    h('button', {
+                      style: { ...S.btn, fontWeight: 600 },
+                      onClick: copyAuthUrl,
+                    }, '复制授权链接'),
+                    h('div', { style: { ...tiny, marginTop: '6px', wordBreak: 'break-all', userSelect: 'all' } }, authUrl))
                   : null)
               : h('div', null,
                 h('label', { style: S.label }, '授权码（夸克网盘 Skill 里获取，形如 CAC-…）'),

@@ -109,7 +109,9 @@ export function createBaidu({ command, timeoutMs = 120000 } = {}) {
         const parsed = parseJson(r.stdout)
         if (parsed && parsed.authenticated === true) {
           return {
-            state: 'ok',
+            // 状态词与夸克保持一致用 'authorized'：面板只认这一套，
+            // 两家各说各话就会出现「授权成功却显示未授权」。
+            state: 'authorized',
             account: String(parsed.username || parsed.name || ''),
             vip: parsed.vip_type ?? null,
             expiresAt: parsed.expires_at || '',

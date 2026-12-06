@@ -1685,7 +1685,8 @@ export function apply(ctx, config = {}) {
             const p = resolveNetdisk(pid)
             const a = await p.authState()
             state = String(a?.state || 'unknown')
-            ok = state === 'ok'
+            // 夸克与百度统一用 'authorized'；'ok' 是历史写法，两个都认。
+            ok = state === 'authorized' || state === 'ok'
           } catch (err) {
             state = `error:${String(err?.message || err).slice(0, 60)}`
           }
