@@ -250,15 +250,81 @@ export function substitute(value, captures) {
 }
 
 /**
+ * Which value a `capture` stores, and under what name.
+ *
+ * Two answer conventions exist and both are real: the console plugin answers
+ * `{ status, value }` (one payload under `value`), while this plugin's own
+ * session/team/host actions spread their fields at the top level
+ * (`{ status, action, sessionId, agentPreset }`). Reading only `value` made
+ * `{ "action": "session.create", "capture": "sid" }` store nothing, so the
+ * next step died with `unknown capture "$sid"` — the bug the 2026-12-06
+ * real-client test caught. Guessing a field out of a several-field envelope
+ * would be worse (it silently captures the wrong one), so the caller says
+ * which:
+ *
+ *   capture: "sid"               → stores `value` as `sid` if the answer has
+ *                                  a `value` key (the console convention),
+ *                                  otherwise stores the field `sid`
+ *   capture: "sid=sessionId"     → stores the answer's `sessionId` as `sid`
+ *   capture: "sessionId"         → stores `sessionId` as `sessionId`
+ *   capture: "tid=value.teams.0.id"
+ *                                → a dotted path digs into nested answers, and
+ *                                  `0` indexes an array (the team surface
+ *                                  answers `{ value: { teams: [...] } }`)
+ *
+ * `null` means "this step has nothing to store", which stays a local failure
+ * rather than silently sending the literal `$name` to the host.
+ *
+ * @returns `{ name, value }` or `null`.
+ */
+export function captureValue(answer, capture) {
+  if (answer === null || typeof answer !== 'object') return null
+  const text = typeof capture === 'string' ? capture.trim() : ''
+  if (text === '') return null
+  const eq = text.indexOf('=')
+  const name = eq === -1 ? text : text.slice(0, eq).trim()
+  const field = eq === -1 ? text : text.slice(eq + 1).trim()
+  if (name === '' || field === '') return null
+
+  // The console convention: a bare name that names nothing in particular,
+  // answered by a `{ status, value }` envelope.
+  if (eq === -1 && Object.hasOwn(answer, 'value') && answer.value !== undefined && !dig(answer, field).found) {
+    return { name, value: answer.value }
+  }
+  const dug = dig(answer, field)
+  return dug.found && dug.value !== undefined ? { name, value: dug.value } : null
+}
+
+/** Walk a dotted path (`a.b.0.c`) through an answer. */
+function dig(root, path) {
+  let current = root
+  for (const segment of path.split('.')) {
+    if (current === null || current === undefined) return { found: false }
+    if (Array.isArray(current)) {
+      const index = Number(segment)
+      if (!Number.isInteger(index) || index < 0 || index >= current.length) return { found: false }
+      current = current[index]
+      continue
+    }
+    if (typeof current !== 'object' || !Object.hasOwn(current, segment)) return { found: false }
+    current = current[segment]
+  }
+  return { found: true, value: current }
+}
+
+/**
  * Execute a replayable walkthrough.
  *
  * A steps document is `{ name?, steps: Step[] }` where each step is
  *
  *   { action: string, args?: object, confirm?: boolean,
  *     label?: string, expect?: 'ok' | 'error' | 'forbidden' | 'refused' | 'unavailable' | 'confirm-required',
- *     capture?: string,           // store `value` under this name for later $captures
+ *     capture?: string,           // "name" or "name=field", see captureValue()
  *     sleepMs?: number,           // pause after this step
  *     stopOnFail?: boolean }      // default true
+ *
+ * `capture` names what to keep and, when the answer carries several fields,
+ * which one: `"sid=sessionId"` stores the answer's `sessionId` as `$sid`.
  *
  * `$capture` placeholders inside `args` are substituted from earlier steps, so
  * a walkthrough can create a session and then prompt it.
@@ -322,9 +388,12 @@ export async function runSteps(document, options, deps = {}) {
       elapsedMs,
       value,
     }
-    if (typeof step.capture === 'string' && step.capture !== '' && value?.value !== undefined) {
-      captures[step.capture] = value.value
-      record.captured = step.capture
+    if (typeof step.capture === 'string' && step.capture !== '') {
+      const captured = captureValue(value, step.capture)
+      if (captured !== null) {
+        captures[captured.name] = captured.value
+        record.captured = captured.name
+      }
     }
     results.push(record)
     if (!passed && step.stopOnFail !== false) failed = true

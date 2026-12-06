@@ -19,6 +19,7 @@
     "index.js",
     "core.js",
     "channel.js",
+    "publish.js",
     "tool.js",
     "domains/*.js",
     "client.js",

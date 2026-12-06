@@ -1,4 +1,4 @@
-import { present } from './core.js'
+import { present } from '../core.js'
 
 /**
  * The pilot's own self description: the actions this plugin registers, the

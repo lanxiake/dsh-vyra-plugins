@@ -1,0 +1,132 @@
+# vyra-dsh-pilot — 真实客户端测试记录
+
+**日期**：2026-12-06
+**被测对象**：`vyra-pilot` CLI + `dsh_pilot` 工具 + `vyra-dsh-console` 代理 + Agent 团队
+**宿主**：真实 standalone `dsh web` 实例（`--profile web --port 45991`），非 mock
+**模型**：`ydy-ds` / `deepseek-v4.1-flash-1017`
+
+---
+
+## 一、测试环境是怎么搭的
+
+桌面版 `desktop` profile **完全没动**。另起一个独立的 `web` profile：
+
+```sh
+dsh plugin --profile web add link:<repo>/plugins/vyra-dsh-pilot
+dsh plugin --profile web add link:<repo>/plugins/vyra-dsh-console
+dsh plugin --profile web add link:<repo>/plugins/dsh-vyra-agent-team
+dsh --profile web --no-open --port 45991
+```
+
+启动后插件自己落盘发现文件，CLI 无需知道端口：
+
+```json
+// $DSH_HOME/pilot/endpoint.json
+{ "origin": "http://127.0.0.1:45991", "pid": 20880,
+  "rpcPath": "/api/vyra-pilot/rpc", "plugin": "dsh-vyra-dsh-pilot" }
+```
+
+---
+
+## 二、真实链路跑通的东西
+
+`vyra-pilot run smoke.json` —— **9/9 通过**：
+
+| # | 动作 | 证明了什么 |
+|---|---|---|
+| 1 | `pilot.actions` | 宿主能自述动作表 |
+| 2 | `host.status` | 形态判定 + 重启通道 |
+| 3 | `session.create` | **真的建出会话** |
+| 4 | `session.prompt` | **真的把消息投进 Agent 信箱** |
+| 5 | `session.wait` | **等到真实回合结束**，拿到模型回复 |
+| 6 | `session.state` | 读回会话状态 |
+| 7 | `console.map` | 代理到 console 插件成功 |
+| 8 | `jobs.list` | 后台任务可读 |
+| 9 | `sandbox.setMode` | 权限动作**永久拒绝** |
+
+**模型真的回了话**（不是 mock）：
+
+```
+模型说的：  "PILOT-E2E-OK"
+会话：      session-d40eb01f-875e-4af3-9b0a-7644f99e0ee4
+provider:   ydy-ds
+model:      deepseek-v4.1-flash-1017
+```
+
+`vyra-pilot run coverage.json` —— **14/14 通过**：console 代理（plugin/model/settings 目录）、
+团队列表 + 快照、会话列表、后台任务、权限拒绝、未知动作报错不崩。
+
+`host.relaunch` —— **真实进程外重启**：
+
+```
+重启前 PID 28456  →  重启后 PID 10856（同端口 45991 重新监听，发现文件被新进程重写）
+```
+
+---
+
+## 三、这轮测试抓出并修掉的 7 个真 bug
+
+> 全部是**只有真机才暴露**的：单测用的是 stub，stub 不会像真宿主那样抛错/返回裸文档。
+
+### 1. standalone 实例被误判成 desktop-shell（`domains/host.js`）
+官方启动器 `dsh.cmd` 用的是**同一个 Electron 二进制**、**同一个 app.asar**、
+也设 `ELECTRON_RUN_AS_NODE=1` —— 五条「打包版特征」全中，于是独立实例被判成
+「被桌面壳托管」，`host.relaunch` **拒绝了自己**。
+
+真正的判据是**入口模块**：`dsh-desktop-host/lib/index.js` 是壳自己的引导（托管），
+`lib/cli.js` 是启动器的 CLI 入口（自立）。只有认得出 `cli.js` 才推翻那五条，
+认不出就保守判托管——**拒绝重启可以补救，杀掉壳托管的宿主不行**。
+
+### 2. `capture` 只认 `value`，会话 id 抓不到（`cli.mjs`）
+`session.create` 在**顶层**返回 `{ status, sessionId, agentPreset }`，
+而 capture 只读 `value` 键 → 存了个空 → 下一步 `unknown capture "$sid"`。
+改成 `capture: "sid=sessionId"` 显式指定字段，并支持点号深路径
+（`tid=value.teams.0.id`，团队接口是嵌套的）。**不猜**：多个字段时猜错等于静默存错。
+
+### 3. `session.prompt` 直接崩（`domains/session.js`）
+Remote gateway 的实现无条件调 `signal.throwIfAborted()`，传 `undefined` 就
+`Cannot read properties of undefined`。改为每次调用给一个**永不 abort** 的真实
+`AbortSignal`（调用方本身有超时兜底）。
+
+### 4. console 代理永远 `unavailable`（`publish.js` + pilot `index.js`）
+原来在 `ctx` 上挂 `__consoleDispatcher`。但 Cordis 的 `ctx.extend()` 返回的是
+**子上下文**（`Object.create(parent)`），两个插件是**兄弟**，谁的 `ctx` 都不在
+对方原型链上；而且在活 fiber 上写未知属性会**抛错**，那个 `try{}catch{}` 把错吞了。
+改为 `globalThis[Symbol.for('vyra-dsh-console.dispatcher')]` 进程级发布。
+
+### 5. console 代理 30 个动作里 28 个调不通（`core.js`）
+console 插件的动作表**大多是裸名**（`plugin.list`、`ui.open`），只有 `console.map`/
+`console.actions` 自带 `console.` 前缀。原来把 `console.` 原样转发 → 只有 2/30 能用。
+改为：按 console 插件**自己发布的动作名表**决定转发哪种拼法。
+
+### 6. 团队接口永远「origin 未知」（pilot `index.js`）
+`owner.webServer.getOrigin()` 在 `inject` 回调里取不到值（`owner` 不是那个 use-site）。
+改为从**服务**取 `owner.get('webServer')`，`getOrigin()` 优先、`host:port` 兜底。
+
+### 7. `team.snapshot` 把 200 当成失败（`domains/team.js`）
+团队面上有**两种响应形状**：`snapshot` 回**裸文档**（带 ETag），其余 op 回
+`{ ok, value }` 信封。原来只认信封 → 裸文档被读成「没有 ok、没有 error」→
+`agent-team op failed (HTTP 200)`。
+
+---
+
+## 四、测试本身
+
+```
+vyra-dsh-pilot   70 项全绿（原 58，新增 12 项回归）
+vyra-dsh-console 131 项 core 全绿 + bridge/client 全绿
+```
+
+每个 bug 都补了**会失败的回归测试**，测试名里写清了「是哪天的真机测试抓到的」，
+免得以后有人把它当冗余删掉。
+
+---
+
+## 五、诚实的边界
+
+- `appearance.*` / `ui.*` 在没有浏览器页面时回 `unavailable`（**这是设计**，不是失败）；
+  有页面时才真正驱动 DOM。
+- `session.search` 在本 profile 是**关着的**（`session-query` 的 `openAt: "never"`），
+  返回的是宿主的真实报错，不是代理吞掉。
+- 桌面壳托管的实例上 `host.relaunch` **仍然拒绝**并给出官方指引——这条边界没动。
+- 测试用的是独立的 `web` profile；`desktop` profile 一行没改。

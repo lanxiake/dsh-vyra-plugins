@@ -28,6 +28,23 @@ import { present } from '../core.js'
  *   ③ the entry path goes through resources/app.asar
  *   ④ process.execPath is electron(.exe)
  *   ⑤ process.resourcesPath exists and execPath is not node
+ *
+ * ⚠ Those five are all true of the packaged `dsh` CLI too, so on their own
+ * they called a genuinely standalone instance "desktop-shell-hosted" — the
+ * bug the 2026-12-06 real-client test caught. The official launcher
+ * (`resources/runtime/cli/bin/dsh.cmd`) runs the SAME Electron binary with
+ * `ELECTRON_RUN_AS_NODE=1` and the SAME app.asar, and only the ENTRY MODULE
+ * differs:
+ *
+ *     desktop shell  →  …/dsh-desktop-host/lib/index.js   (hosted by the shell)
+ *     standalone     →  …/dsh-desktop-host/lib/cli.js     (owns its own port)
+ *
+ * So the entry module is decisive: when it names the desktop host's own
+ * bootstrap (`lib/index.js`, no `--expose-internals … cli.js`), this is
+ * hosted regardless of what the runtime flags say. When it names the
+ * launcher's `lib/cli.js`, the process booted itself from the command line
+ * and owns its lifecycle — the five signals above are then just "it is the
+ * packaged build", which is exactly what a standalone install looks like.
  */
 
 const DESKTOP_CLIENT_RESTART_NOTICE = [
@@ -59,6 +76,30 @@ export function detectHostShape(deps = {}) {
   if (resourcesText !== '' && !/^node(\.exe)?$/u.test(exeBase)) {
     reasons.push(`process.resourcesPath exists (${resourcesText}) and execPath is not node`)
   }
+
+  // The decisive signal: WHICH entry module booted this process.
+  // `…/dsh-desktop-host/lib/index.js` is the shell's own bootstrap (hosted);
+  // `…/dsh-desktop-host/lib/cli.js` is the official launcher's CLI entry
+  // (standalone — it chose its own port and owns its lifecycle). Only a
+  // recognised cli.js entry can neutralise the packaged-build signals above;
+  // an entry we do not recognise keeps the conservative "hosted" answer,
+  // because refusing a relaunch is recoverable and killing a shell-managed
+  // host is not.
+  //
+  // Matched against the ARGUMENTS ONLY (not execPath): execPath is the
+  // Electron binary in both shapes, so including it would let a stray
+  // "lib/cli.js" anywhere in the install path decide the answer. Node
+  // resolves argv[1] to the real path before we see it.
+  const entryText = argv.map((a) => String(a ?? '')).join(' ')
+  const entryModule = /dsh-desktop-host[\\/]lib[\\/](index|cli)\.js/iu.exec(entryText)?.[1]?.toLowerCase() ?? null
+  if (entryModule === 'cli' && !/dsh-desktop-host[\\/]lib[\\/]index\.js/iu.test(entryText)) {
+    return {
+      hosted: false,
+      kind: 'standalone',
+      reasons: [...reasons, 'entry module is the launcher CLI (lib/cli.js), so this process owns its port'],
+    }
+  }
+
   const hosted = reasons.length > 0
   return { hosted, kind: hosted ? 'desktop-shell' : 'standalone', reasons }
 }
@@ -123,6 +164,47 @@ export function planRelaunch({ binPath, args = [], port = null, cwd = null } = {
       pollMs: 250,
     },
   }
+}
+
+/**
+ * Reconstruct the argv that brought this instance up, with the port pinned.
+ *
+ * The relaunch re-executes the SAME entry module, so it needs the SAME
+ * arguments: `--profile web --no-open --port 45991` is what makes the new
+ * process serve the same profile on the same port. The first version of this
+ * domain passed `args: []`, so the relaunched process started with no profile
+ * and no port, never bound the listener, and the old process had already
+ * exited — the restart reported success while leaving nothing serving
+ * (found by the 2026-12-06 real-client relaunch test).
+ *
+ * `--port 0` is the one argument that must NOT be replayed literally: it asks
+ * the OS for a free port, so the new instance would come up somewhere else
+ * and the caller's URL would be dead. The requested port is replaced with the
+ * port this instance actually bound.
+ *
+ * @param argv the argument slice after the entry module (process.argv.slice(2))
+ * @param port the port to pin, or null to leave the arguments alone
+ */
+export function relaunchArgs(argv, port) {
+  const input = (Array.isArray(argv) ? argv : []).filter((a) => typeof a === 'string')
+  const numericPort = Number.isFinite(port) && port > 0 ? Math.floor(port) : null
+  const out = []
+  let sawPort = false
+  for (let index = 0; index < input.length; index += 1) {
+    const arg = input[index]
+    if (arg === '--port') {
+      sawPort = true
+      index += 1 // drop its value (whatever it was)
+      continue
+    }
+    if (arg.startsWith('--port=')) {
+      sawPort = true
+      continue
+    }
+    out.push(arg)
+  }
+  if (numericPort !== null && (sawPort || port !== undefined)) out.push('--port', String(numericPort))
+  return out
 }
 
 /**
@@ -195,7 +277,15 @@ export async function hostDomain(ctx, { action, args }, deps = {}) {
       ? webServer.port
       : (typeof origin === 'string' ? Number(new URL(origin).port) || null : null)
     const bin = resolveDshBin(deps.bin ?? {})
-    const planned = planRelaunch({ binPath: bin, port })
+    // Replay this instance's own arguments (profile, no-open, host, trusted
+    // hosts, TLS paths) with the port pinned to the one actually bound — see
+    // relaunchArgs(). An empty args list silently produced an instance that
+    // served nothing.
+    const replayArgs = relaunchArgs(
+      Array.isArray(deps.argv) ? deps.argv : process.argv.slice(2),
+      port,
+    )
+    const planned = planRelaunch({ binPath: bin, port, args: replayArgs })
     if (planned.ok !== true) {
       return { status: 'error', action, reason: planned.reason }
     }

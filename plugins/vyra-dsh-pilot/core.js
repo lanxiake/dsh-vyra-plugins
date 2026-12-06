@@ -124,19 +124,52 @@ export function presentDeep(value) {
 /**
  * Which registered action a request names.
  *
- * `console.*` is the one wildcard: it stands for "any action dsh-vyra-dsh-console
- * registers", so the pilot does not have to copy that plugin's table (a copy
- * would drift the first time someone edits one side). The console plugin's own
- * dispatch decides whether a proxied name exists, is forbidden there, or needs
- * confirmation — this side only forwards.
+ * Two families have to coexist under one wildcard:
+ *
+ *  - this plugin's OWN actions (`session.*`, `team.*`, `jobs.*`, `host.*`,
+ *    `pilot.*`) are matched literally;
+ *  - `vyra-dsh-console`'s actions are reached through `console.<name>`.
+ *
+ * ⚠ The console plugin's own table is mostly BARE names — `plugin.list`,
+ * `ui.open`, `settings.set` — and only two of its entries (`console.actions`,
+ * `console.map`) already start with `console.`. A proxy that forwarded the
+ * `console.`-prefixed spelling verbatim therefore reached 2 of 30 actions and
+ * answered `unknown action "console.plugin.list"` for the other 28 (found by
+ * the 2026-12-06 real-client coverage run).
+ *
+ * So the prefix is DECORATION, not part of the forwarded name: `console.` is
+ * stripped before forwarding. Two spellings are accepted because the console
+ * plugin's own two prefixed entries would otherwise be unreachable:
+ *
+ *   console.map          → forwards "console.map"  (stripping would miss it)
+ *   console.plugin.list  → forwards "plugin.list"
+ *
+ * Resolution order: an exact own match in this plugin's ACTIONS wins; then a
+ * `console.` prefix is stripped and, if what remains names an action the
+ * console plugin publishes, that bare name is forwarded; otherwise the
+ * `console.`-prefixed remainder is forwarded as-is, which is how
+ * `console.map`/`console.actions` keep working. The console plugin's own
+ * dispatcher is still the authority on whether a forwarded name exists.
+ *
+ * @param name the action name as the caller spelled it.
+ * @param consoleActions an optional Set of names the console plugin publishes;
+ *   when supplied, a bare name it contains is preferred over the prefixed one.
  */
-export function resolveAction(name) {
+export function resolveAction(name, consoleActions) {
   if (typeof name !== 'string' || name === '') return undefined
   if (Object.hasOwn(ACTIONS, name)) return { name, spec: ACTIONS[name] }
-  if (name.startsWith('console.')) {
-    return { name, spec: ACTIONS['console.*'], proxied: name }
+  if (!name.startsWith('console.')) return undefined
+  const remainder = name.slice('console.'.length)
+  if (remainder === '') return undefined
+  // When the console plugin publishes a table, prefer the spelling it actually
+  // registers: the bare `plugin.list` for most of them, and the full
+  // `console.map` for the two that already carry the prefix.
+  let forward = name
+  if (consoleActions instanceof Set) {
+    if (consoleActions.has(remainder)) forward = remainder
+    else if (consoleActions.has(name)) forward = name
   }
-  return undefined
+  return { name, spec: ACTIONS['console.*'], proxied: forward }
 }
 
 /**
@@ -149,6 +182,21 @@ export function resolveAction(name) {
  *   the caller re-runs it with `confirm: true`.
  */
 export function createPilot(ctx, handlers = {}, options = {}) {
+  /**
+   * The console plugin's published action names, or undefined when it is not
+   * mounted. Read per call (never captured) so the console plugin can attach
+   * or detach without this plugin re-applying, and so the lookup stays cheap.
+   */
+  function consoleActionNames() {
+    if (typeof options.consoleActionsOf !== 'function') return undefined
+    try {
+      const names = options.consoleActionsOf()
+      return names instanceof Set ? names : undefined
+    } catch {
+      return undefined
+    }
+  }
+
   async function dispatch(action, args = {}) {
     // OWN properties only: `Object.hasOwn` guards the prototype-chain hazard
     // for both tables, so "toString" is an unknown action rather than a
@@ -156,7 +204,7 @@ export function createPilot(ctx, handlers = {}, options = {}) {
     if (Object.hasOwn(FORBIDDEN, action)) {
       return { status: 'forbidden', action, ...FORBIDDEN[action] }
     }
-    const resolved = resolveAction(action)
+    const resolved = resolveAction(action, consoleActionNames())
     if (resolved === undefined) {
       return { status: 'error', action, reason: `unknown action "${action}"` }
     }

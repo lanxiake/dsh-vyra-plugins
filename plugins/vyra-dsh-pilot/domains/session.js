@@ -1,14 +1,14 @@
-import { present, presentDeep, requireService } from '../core.js'
+﻿import { present, presentDeep, requireService } from '../core.js'
 
 /**
- * Session driving over the host's own `sessionController` — the exact service
+ * Session driving over the host's own `sessionController` 鈥?the exact service
  * the Web UI's own conversation surface calls. An external program or the
  * agent using `session.*` operates a REAL conversation: created sessions show
  * up in the workspace, prompts wake the agent, waits observe real turn ends.
  *
  * Two services are involved and the split is deliberate:
  *
- *  - `sessionController` (Remote surface) — create / prompt / cancel / state /
+ *  - `sessionController` (Remote surface) 鈥?create / prompt / cancel / state /
  *    wait / events / fork / rename / selectModel / list / search. Its methods
  *    are what the browser client itself calls, so behaviour matches the UI
  *    exactly, including queueing semantics ('queue' vs 'steer').
@@ -36,7 +36,26 @@ function newRequestId() {
   return `pilot-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
 }
 
-/** Missing sessionId — the one argument most actions share. */
+/**
+ * The cancellation signal a `sessionController` method requires.
+ *
+ * The Remote gateway methods are declared `(request, signal)` and the
+ * implementation calls `signal.throwIfAborted()` unconditionally 鈥?a
+ * `undefined` signal throws `Cannot read properties of undefined (reading
+ * 'throwIfAborted')`, which is what the 2026-12-06 real-client test hit on
+ * `session.prompt`. (The in-process variant tolerates `undefined`; the
+ * gateway one does not, and the Web UI always passes a live signal from its
+ * own request scope.)
+ *
+ * The pilot has no browser to abort it, and every call is bounded by the
+ * caller's own timeout, so a never-aborted signal is the correct answer here:
+ * a fresh one per call, so one completed call cannot poison the next.
+ */
+function noneAborted() {
+  return new AbortController().signal
+}
+
+/** Missing sessionId 鈥?the one argument most actions share. */
 function needSessionId(action, args) {
   const id = args?.sessionId
   if (typeof id !== 'string' || id === '') {
@@ -68,7 +87,7 @@ export async function sessionDomain(ctx, { action, args }) {
 
   switch (action) {
     case 'session.list': {
-      const outcome = await call(action, () => controller.list({}, undefined))
+      const outcome = await call(action, () => controller.list({}, noneAborted()))
       if (outcome.failure) return outcome.failure
       const value = presentDeep(outcome.value)
       if (value === undefined) return { status: 'error', action, reason: 'session list was not representable' }
@@ -84,7 +103,7 @@ export async function sessionDomain(ctx, { action, args }) {
         sessionId: typeof args?.sessionId === 'string' ? args.sessionId : undefined,
         agentPreset: typeof args?.agentPreset === 'string' ? args.agentPreset : undefined,
       })
-      // `state: 'wait'` — a session nobody works in is useless for driving,
+      // `state: 'wait'` 鈥?a session nobody works in is useless for driving,
       // so a `wait: true` arg turns create into create-then-wait-for-idle and
       // returns both together. Without it, the plain acknowledgement.
       const outcome = await call(action, () => controller.create(request))
@@ -124,7 +143,7 @@ export async function sessionDomain(ctx, { action, args }) {
         content: parts,
         ...(typeof args?.clientTimeZone === 'string' ? { clientTimeZone: args.clientTimeZone } : {}),
       }
-      const outcome = await call(action, () => controller.prompt(request, undefined))
+      const outcome = await call(action, () => controller.prompt(request, noneAborted()))
       if (outcome.failure) return outcome.failure
       return { status: 'ok', action, accepted: true, mode, sessionId: has.sessionId }
     }
@@ -140,7 +159,7 @@ export async function sessionDomain(ctx, { action, args }) {
     case 'session.state': {
       const has = needSessionId(action, args)
       if (has.status) return has
-      const outcome = await call(action, () => controller.state({ sessionId: has.sessionId }, undefined))
+      const outcome = await call(action, () => controller.state({ sessionId: has.sessionId }, noneAborted()))
       if (outcome.failure) return outcome.failure
       const value = presentDeep(outcome.value)
       if (value === undefined) return { status: 'error', action, reason: 'session state was not representable' }
@@ -159,7 +178,7 @@ export async function sessionDomain(ctx, { action, args }) {
         afterSeq: typeof args?.afterSeq === 'number' ? args.afterSeq : undefined,
         maxMessages: typeof args?.maxMessages === 'number' ? args.maxMessages : undefined,
       })
-      const outcome = await call(action, () => controller.wait(request, undefined))
+      const outcome = await call(action, () => controller.wait(request, noneAborted()))
       if (outcome.failure) return outcome.failure
       const value = presentDeep(outcome.value)
       if (value === undefined) return { status: 'error', action, reason: 'session wait was not representable' }
@@ -175,7 +194,7 @@ export async function sessionDomain(ctx, { action, args }) {
         beforeSeq: typeof args?.beforeSeq === 'number' ? args.beforeSeq : undefined,
         maxMessages: typeof args?.maxMessages === 'number' ? args.maxMessages : undefined,
       })
-      const outcome = await call(action, () => controller.events(request, undefined))
+      const outcome = await call(action, () => controller.events(request, noneAborted()))
       if (outcome.failure) return outcome.failure
       const value = presentDeep(outcome.value)
       if (value === undefined) return { status: 'error', action, reason: 'session events were not representable' }
@@ -203,7 +222,7 @@ export async function sessionDomain(ctx, { action, args }) {
       if (typeof args?.query !== 'string' || args.query === '') {
         return { status: 'error', action, reason: 'session.search needs a query string' }
       }
-      const outcome = await call(action, () => controller.search({ query: args.query }, undefined))
+      const outcome = await call(action, () => controller.search({ query: args.query }, noneAborted()))
       if (outcome.failure) return outcome.failure
       const value = presentDeep(outcome.value)
       if (value === undefined) return { status: 'error', action, reason: 'session search was not representable' }

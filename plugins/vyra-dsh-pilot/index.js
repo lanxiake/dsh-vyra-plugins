@@ -43,6 +43,21 @@ const LONG_POLL_MS = 25000
 const RPC_PATH = '/api/vyra-pilot/rpc'
 
 /**
+ * Where vyra-dsh-console publishes its dispatcher (see that plugin's
+ * `publish.js`). A process-wide symbol rather than a property on `ctx`,
+ * because two plugins' contexts are siblings: neither is on the other's
+ * prototype chain, so an own property written by one is invisible to the
+ * other.
+ */
+const CONSOLE_DISPATCHER_KEY = Symbol.for('vyra-dsh-console.dispatcher')
+
+/**
+ * The action names vyra-dsh-console publishes (see that plugin's publish.js),
+ * so `console.<name>` resolves to the spelling the console plugin registers.
+ */
+const CONSOLE_ACTION_NAMES_KEY = Symbol.for('vyra-dsh-console.actionNames')
+
+/**
  * Where the discovery file lives: `$DSH_HOME/pilot/endpoint.json`.
  *
  * The CLI has no service container and cannot ask the web server its origin,
@@ -312,17 +327,38 @@ export function spawnDetached(command, args, options) {
   return child
 }
 
-export function apply(ctx, config) {
-  // `webServer` is reached through the context that has it in scope, so the
-  // origin is read after the listener bound its port.
-  const originOf = (owner) => {
-    try {
-      const value = owner?.webServer?.getOrigin?.()
-      return typeof value === 'string' ? value : undefined
-    } catch {
-      return undefined
+/**
+ * The live origin of this host's web listener, or undefined before it binds.
+ *
+ * Read from the `webServer` SERVICE (`ctx.get`), never from an own property
+ * of a context: a Cordis plugin context is a child of the loader's context,
+ * so `owner.webServer` resolves through the service resolver only when that
+ * exact context is the use-site — the `inject` callback's `owner` is not
+ * (the 2026-12-06 coverage run answered "the web server origin is not known
+ * yet" on a host whose listener was up and serving).
+ *
+ * `getOrigin()` is preferred; the port/host pair is the fallback for a
+ * `webServer` build that does not expose it.
+ */
+export function originOf(owner) {
+  try {
+    const server = owner?.get?.('webServer') ?? owner?.webServer
+    if (!server) return undefined
+    const origin = typeof server.getOrigin === 'function' ? server.getOrigin() : undefined
+    if (typeof origin === 'string' && origin !== '') return origin
+    if (typeof server.port === 'number' && server.port > 0) {
+      const host = typeof server.host === 'string' && server.host !== '' && server.host !== '0.0.0.0'
+        ? server.host
+        : '127.0.0.1'
+      return `http://${host}:${server.port}`
     }
+    return undefined
+  } catch {
+    return undefined
   }
+}
+
+export function apply(ctx, config) {
 
   const pilot = createPilot(
     ctx,
@@ -331,7 +367,11 @@ export function apply(ctx, config) {
         listActions: () => pilot.listActions(),
         forbidden: Object.entries(FORBIDDEN).map(([action, detail]) => ({ action, ...detail })),
         serviceProbes: [
-          { degraded: 'console-proxy: dsh-vyra-dsh-console is not active', check: (host) => typeof host.__consoleDispatcher === 'function' },
+          {
+            degraded: 'console-proxy: dsh-vyra-dsh-console is not active',
+            check: (host) => typeof globalThis[CONSOLE_DISPATCHER_KEY] === 'function'
+              || typeof host.__consoleDispatcher === 'function',
+          },
           { degraded: 'session: this profile has no sessionController service', check: (host) => host.get('sessionController') !== undefined },
           { degraded: 'team: this profile has no webServer service', check: (host) => host.get('webServer') !== undefined },
           { degraded: 'jobs: this profile has no jobs service', check: (host) => host.get('jobs') !== undefined },
@@ -341,9 +381,16 @@ export function apply(ctx, config) {
         // Read per call, never captured: the console plugin can attach and
         // detach (its row disabled, its bundle reloaded) without this plugin
         // re-applying, and a captured reference would be a stale dispatcher.
+        //
+        // Both shapes are checked because a sibling plugin's `ctx` is NOT on
+        // this one's prototype chain (Cordis `extend()` returns a child whose
+        // writes stay local), so the published registration on `globalThis` is
+        // the one that actually works; the own-property form is legacy.
         dispatcherOf: (host) => {
-          const dispatcher = host.__consoleDispatcher
-          return typeof dispatcher === 'function' ? dispatcher : undefined
+          const registered = globalThis[CONSOLE_DISPATCHER_KEY]
+          if (typeof registered === 'function') return registered
+          const legacy = host.__consoleDispatcher
+          return typeof legacy === 'function' ? legacy : undefined
         },
       }),
       session: sessionDomain,
@@ -359,9 +406,21 @@ export function apply(ctx, config) {
         exitDelayMs: 800,
       }),
     },
-    { confirmDestructive: confirmDestructiveFrom(config) },
+    {
+      confirmDestructive: confirmDestructiveFrom(config),
+      // Lets `resolveAction` pick the spelling the console plugin actually
+      // publishes: most of its 30 actions are bare (`plugin.list`), while
+      // `console.map`/`console.actions` already carry the prefix. Absent when
+      // the console plugin is not mounted, which falls back to forwarding the
+      // caller's spelling.
+      consoleActionsOf: () => {
+        const dispatcher = globalThis[CONSOLE_DISPATCHER_KEY]
+        if (typeof dispatcher !== 'function') return undefined
+        const names = globalThis[CONSOLE_ACTION_NAMES_KEY]
+        return names instanceof Set ? names : undefined
+      },
+    },
   )
-
   ctx.tools.register(createPilotTool(pilot))
   ctx.logger?.info?.(`dsh-vyra-dsh-pilot: ${pilot.listActions().length} action groups`)
 

@@ -73,22 +73,46 @@ async function teamPost(fetcher, origin, op, body) {
   return { parsed, httpStatus: response.status }
 }
 
-/** Adapt the team envelope `{ok, value|error}` into the pilot's status shape. */
+/**
+ * Adapt a team answer into the pilot's status shape.
+ *
+ * TWO response shapes exist on that surface, and both are real:
+ *
+ *  - `snapshot` answers the BARE snapshot document (plus an ETag header) —
+ *    it is the panel's polling entry point and the document IS the payload;
+ *  - every other op answers the envelope `{ ok, value }` / `{ ok, error }`.
+ *
+ * A responder that only understood the envelope read `snapshot`'s bare
+ * document as "no ok field, no error field" and reported
+ * `agent-team op failed (HTTP 200)` — the 2026-12-06 coverage run. So a 2xx
+ * answer without `ok` is treated as a successful bare payload, and the
+ * envelope rules apply only when `ok` is present.
+ */
 function fromEnvelope(action, parsed, httpStatus) {
-  if (parsed?.ok === true) {
-    return present({ status: 'ok', action, value: presentDeep(parsed.value) })
-  }
-  const error = parsed?.error ?? {}
-  const status = error.code === 'unauthorized' || error.code === 'auth-unavailable'
-    ? 'unavailable'
-    : error.code === 'read-only'
-      ? 'error'
+  if (parsed !== null && typeof parsed === 'object' && (parsed.ok === true || parsed.ok === false)) {
+    if (parsed.ok === true) {
+      return present({ status: 'ok', action, value: presentDeep(parsed.value) })
+    }
+    const error = parsed.error ?? {}
+    const status = error.code === 'unauthorized' || error.code === 'auth-unavailable'
+      ? 'unavailable'
       : 'error'
+    return present({
+      status,
+      action,
+      reason: typeof error.message === 'string' ? error.message : `agent-team op failed (HTTP ${httpStatus})`,
+      teamCode: error.code,
+      httpStatus,
+    })
+  }
+  // A bare payload: `snapshot` answers the document itself.
+  if (httpStatus >= 200 && httpStatus < 300) {
+    return present({ status: 'ok', action, value: presentDeep(parsed) })
+  }
   return present({
-    status,
+    status: 'error',
     action,
-    reason: typeof error.message === 'string' ? error.message : `agent-team op failed (HTTP ${httpStatus})`,
-    teamCode: error.code,
+    reason: `agent-team surface answered HTTP ${httpStatus} without an envelope`,
     httpStatus,
   })
 }

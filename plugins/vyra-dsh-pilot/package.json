@@ -2,14 +2,14 @@
   "name": "dsh-vyra-dsh-pilot",
   "version": "0.1.0",
   "type": "module",
-  "description": "DSH 遥控领航员：外部程序与 Agent 通过 CLI（vyra-pilot）和 loopback RPC 驱动真实 DSH——创建并发送会话、等待回合结果、读写整机控制台、调用 Agent 团队，以及安全地重启独立实例。",
+  "description": "Drive a real running DSH from outside: the vyra-pilot CLI and the dsh_pilot tool operate real Sessions, the console surface, agent teams, background jobs and a standalone relaunch. Loopback only, no token needed.",
   "main": "index.js",
   "bin": {
     "vyra-pilot": "./cli.mjs"
   },
   "exports": {
     ".": "./index.js",
-    "./core": "./core.js",
+    "./core": "./core.entry.js",
     "./cli": "./cli.mjs",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg",
@@ -21,13 +21,13 @@
     "tool.js",
     "domains/*.js",
     "cli.mjs",
-    "router.mjs",
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
     "README.md",
     "skills/SKILL.md",
-    "docs/DETAIL.md"
+    "docs/DETAIL.md",
+    "assets/qq-group.png"
   ],
   "dsh": {
     "bundle": {
@@ -51,6 +51,6 @@
     "directory": "plugins/vyra-dsh-pilot"
   },
   "scripts": {
-    "test": "node --test test/core.test.mjs test/domains.test.mjs test/host.test.mjs test/router.test.mjs test/replay.test.mjs test/cli.test.mjs"
+    "test": "node --test test/core.test.mjs test/domains.test.mjs test/host.test.mjs test/cli.test.mjs"
   }
 }

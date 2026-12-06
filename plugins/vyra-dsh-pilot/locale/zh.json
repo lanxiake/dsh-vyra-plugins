@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "DSH 遥控领航员",
+    "description": "从外部驱动真实的 DSH：vyra-pilot 命令行（actions / status / call / run）与 dsh_pilot 工具可以操作真实会话、控制台全量功能、Agent 团队、后台任务，并安全重启独立实例。仅限本机 loopback，无需令牌。"
+  }
+}
