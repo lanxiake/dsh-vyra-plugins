@@ -348,19 +348,36 @@ export function createChatSync({ store, im, cli, account = () => '', log = () =>
       if (saveMessages(cid, history)) stats.messages += 1
       // 用消息反查真实昵称与预览：平台在这两个字段上会说谎。
       if (history.length) refreshMetaFromMessages(cid, history, s)
-      // 只有真的拿到历史才推进这条会话的水位。
-      store.setChatState(cid, {
-        accountId: accountId(),
-        lastTs: Number(s.ts) || Date.now(),
-        lastMessageId: String(s.message_id || ''),
-      })
+      // 水位推进的时机很关键：**回复成功之后才推进**。
+      //
+      // 以前是「先推进水位、再尝试回复」。只要这一轮回复失败（模型空回复、
+      // 超时、被限流、发送失败），这条买家消息就永久落在水位线以下，
+      // 下一轮再也不会被扫到——买家眼里就是「发了消息没人理」。
+      // 现场：69971965440 在 19:53 发的「你好」就是这么丢的。
+      let advanced = false
+      const advance = () => {
+        if (advanced) return
+        advanced = true
+        store.setChatState(cid, {
+          accountId: accountId(),
+          lastTs: Number(s.ts) || Date.now(),
+          lastMessageId: String(s.message_id || ''),
+        })
+      }
       if (reply && typeof handleConversation === 'function' && !isNoiseSession(s)) {
         try {
           await handleConversation(cid, history, s)
           stats.replied += 1
+          advance()
         } catch (err) {
           log(`handle conversation ${cid} failed: ${err?.message || err}`)
+          // 处理失败**不推进水位**，下一轮还会再扫到同一条并重试。
+          // 但要知道这是有意为之：不推进才有重试机会；一旦推进就永久丢消息。
         }
+      } else {
+        // 这一轮不负责回复（reply=false 的手动刷新、或系统会话）：
+        // 只做镜像，水位照常推进，否则每轮都重复拉同一批历史。
+        advance()
       }
     }
 
