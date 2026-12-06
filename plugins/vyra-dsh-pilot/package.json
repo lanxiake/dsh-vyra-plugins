@@ -1,0 +1,56 @@
+{
+  "name": "dsh-vyra-dsh-pilot",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "DSH 遥控领航员：外部程序与 Agent 通过 CLI（vyra-pilot）和 loopback RPC 驱动真实 DSH——创建并发送会话、等待回合结果、读写整机控制台、调用 Agent 团队，以及安全地重启独立实例。",
+  "main": "index.js",
+  "bin": {
+    "vyra-pilot": "./cli.mjs"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./core": "./core.js",
+    "./cli": "./cli.mjs",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "core.js",
+    "tool.js",
+    "domains/*.js",
+    "cli.mjs",
+    "router.mjs",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "skills/SKILL.md",
+    "docs/DETAIL.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "pilot",
+    "remote-control",
+    "cli",
+    "automation",
+    "e2e"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lanxiake/dsh-vyra-plugins.git",
+    "directory": "plugins/vyra-dsh-pilot"
+  },
+  "scripts": {
+    "test": "node --test test/core.test.mjs test/domains.test.mjs test/host.test.mjs test/router.test.mjs test/replay.test.mjs test/cli.test.mjs"
+  }
+}
