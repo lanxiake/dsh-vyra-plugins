@@ -1,3 +1,4 @@
+window.__ModuleLoader__.load({id:"dsh-vyra-media-studio",factory:(require)=>{const module={exports:{}};const exports=module.exports;
 "use strict";
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -1726,25 +1727,17 @@ var ORDER = 6;
 function apply(ctx) {
   const translate = (value) => typeof ctx.i18n?.t === "function" ? ctx.i18n.t(value) : value;
   ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: KEY }, MediaStudioApp));
-  ctx.effect(() => {
-    let dispose;
-    const mount = () => {
-      dispose?.();
-      dispose = ctx.slots.inject("sidebar.panellist", () => ctx.slots.register(
-        {
-          name: "sidebar.panellist",
-          id: KEY,
-          order: ORDER,
-          label: () => translate("\u5185\u5BB9\u51B3\u7B56")
-        },
-        Icon
-      ));
-    };
-    mount();
-    return () => {
-      dispose?.();
-      dispose = void 0;
-    };
-  }, "dsh-vyra-media-studio: sidebar entry");
+  const dispose = ctx.slots.inject("sidebar.panellist", () => ctx.slots.register(
+    {
+      name: "sidebar.panellist",
+      id: KEY,
+      order: ORDER,
+      label: () => translate("\u5185\u5BB9\u51B3\u7B56")
+    },
+    Icon
+  ));
+  if (typeof dispose === "function") ctx.effect(() => dispose, "dsh-vyra-media-studio: sidebar entry");
 }
 var inject = ["slots"];
+
+return module.exports}})

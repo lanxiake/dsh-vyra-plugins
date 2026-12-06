@@ -32,26 +32,20 @@ export function apply(ctx) {
 
   ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: KEY }, MediaStudioApp))
 
-  ctx.effect(() => {
-    let dispose
-    const mount = () => {
-      dispose?.()
-      dispose = ctx.slots.inject('sidebar.panellist', () => ctx.slots.register(
-        {
-          name: 'sidebar.panellist',
-          id: KEY,
-          order: ORDER,
-          label: () => translate('内容决策'),
-        },
-        Icon,
-      ))
-    }
-    mount()
-    return () => {
-      dispose?.()
-      dispose = undefined
-    }
-  }, 'dsh-vyra-media-studio: sidebar entry')
+  // The side-bar entry is registered immediately and only its disposal is
+  // deferred: if the host ran the registration inside `ctx.effect`, a host that
+  // evaluates effects lazily would never show the entry at all.
+  const dispose = ctx.slots.inject('sidebar.panellist', () => ctx.slots.register(
+    {
+      name: 'sidebar.panellist',
+      id: KEY,
+      order: ORDER,
+      label: () => translate('内容决策'),
+    },
+    Icon,
+  ))
+
+  if (typeof dispose === 'function') ctx.effect(() => dispose, 'dsh-vyra-media-studio: sidebar entry')
 }
 
 /** The services this client half requires from the host. */
