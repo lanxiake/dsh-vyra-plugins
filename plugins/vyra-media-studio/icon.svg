@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="内容决策">
+  <defs>
+    <linearGradient id="ms-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ff6b3d"/>
+      <stop offset="1" stop-color="#ff9a2e"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#ms-bg)"/>
+  <!-- A page, because everything decided here becomes one -->
+  <rect x="16" y="15" width="32" height="34" rx="4.5" fill="none" stroke="#fff" stroke-width="2.6"/>
+  <!-- A rising step: the decision path, not the content itself -->
+  <path d="M23 40.5l6.5-7.5 5 4.5 6.5-9" fill="none" stroke="#fff" stroke-width="2.9" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- The line that says "this is a document you are deciding about" -->
+  <path d="M23 23.5h10" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" opacity="0.85"/>
+</svg>

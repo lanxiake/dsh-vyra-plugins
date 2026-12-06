@@ -1,4 +1,4 @@
-/**
+﻿/**
  * The host half of the media studio: one SQLite medium, one store, one service,
  * one route prefix.
  *
@@ -20,6 +20,7 @@ import { createService } from './lib/service.js'
 import { API_PREFIX, createHandler } from './lib/routes.js'
 import { buildRoutes } from './lib/api.js'
 import * as agentReach from './lib/bridge/agent-reach.js'
+import { buildToolDefs } from './lib/tool-defs.js'
 
 /** The plugin name, used for the log prefix and the route tag. */
 export const pluginName = 'media-studio'
@@ -88,15 +89,20 @@ function registerBackend(ctx, backend) {
  */
 async function start(ctx, config = {}) {
   const file = config.file || join(dshHome(), 'storages', 'media_studio.db')
-  // A trace is cheap, capped, and the only way to see a boot that happens
-  // inside the host process; it is on by default until the loader is proven.
-  const trace = config.trace === false ? () => {} : (step, extra) => {
+  /** 
+   * A boot trace, off unless asked for.
+   *
+   * It earned its place while the loader behaviour was being found out; now
+   * that boot is proven, writing a file into the user's storage directory on
+   * every start is noise. `config.trace: true` turns it back on.
+   */
+  const trace = config.trace === true ? (step, extra) => {
     try {
       appendFileSync(`${file}.trace`, `${new Date().toISOString()} ${step} ${extra ? JSON.stringify(extra) : ''}\n`)
     } catch {
       // Diagnostics must never break the boot they are tracing.
     }
-  }
+  } : () => {}
   trace('start', { file })
   const backend = createSqliteBackend({ file, durable: config.durable === true })
   const registration = registerBackend(ctx, backend)
@@ -124,12 +130,25 @@ async function start(ctx, config = {}) {
     handler,
   })
 
+  // The agent tools go through the same service the pages use, so a rule the
+  // form enforces is a rule the agent cannot step around.
+  const disposers = []
+  if (typeof ctx.tools?.register === 'function') {
+    for (const definition of buildToolDefs(service, agentReach)) {
+      const dispose = ctx.tools.register(definition)
+      if (typeof dispose === 'function') disposers.push(dispose)
+    }
+  } else {
+    ctx.logger?.info?.('media-studio: no tool registry on this host, skipping agent tools')
+  }
+
   ctx.effect(() => async () => {
     try {
       await registered?.()
     } catch {
       // The host may not return a disposer; closing the store is what matters.
     }
+    for (const dispose of disposers) { try { dispose() } catch { /* already gone */ } }
     await store.close()
     // The hub closes a backend it owns; when it refused the registration we do.
     if (registration.registered) registration.dispose?.()

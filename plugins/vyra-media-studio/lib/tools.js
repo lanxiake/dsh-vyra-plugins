@@ -1,0 +1,186 @@
+/**
+ * The tools an agent may use.
+ *
+ * Every tool goes through the same service functions the pages call, so an
+ * agent cannot write something a form would refuse. That is the whole design
+ * constraint here: if a rule matters, it lives in `lib/rules` or a service and
+ * both paths hit it.
+ *
+ * Each tool answers `{ ok, ... }` and never throws: a bad argument from a model
+ * is a turn to correct, not an error that pollutes the conversation.
+ *
+ * @module dsh-vyra-media-studio/lib/tools
+ */
+
+/** The tools this plugin contributes. */
+export const TOOL_NAMES = [
+  'media_studio_state',
+  'media_studio_assets',
+  'media_studio_discover',
+  'media_studio_teardown',
+  'media_studio_idea',
+  'media_studio_draft',
+  'media_studio_publish',
+  'media_studio_attribute',
+  'media_studio_today',
+]
+
+/**
+ * Build the tool implementations over one service.
+ *
+ * @param {object} service - from `createService`.
+ * @param {object} reach - the discovery adapter.
+ * @returns {Record<string, (args: object) => Promise<object>>}
+ */
+export function createTools(service, reach) {
+  /** The account a tool acts on when the model does not name one. */
+  const accountOf = (args) => args?.accountId ?? service.activeAccountId()
+
+  return {
+    /** A snapshot of the workspace: what exists, and where the work stands. */
+    async media_studio_state() {
+      return service.state()
+    },
+
+    /**
+     * Read or write the reusable assets.
+     * @param {{ action: string, kind?: string, accountId?: string, id?: string, value?: object }} args
+     */
+    async media_studio_assets(args = {}) {
+      const accountId = accountOf(args)
+      const kind = args.kind
+      if (args.action === 'list') return service.listAssets(kind, accountId)
+      if (args.action === 'save') return service.saveAsset(kind, { ...(args.value ?? {}), accountId, id: args.id })
+      if (args.action === 'delete') return service.deleteAsset(kind, args.id)
+      return { ok: false, errors: [`未知的 action：${args.action}`] }
+    },
+
+    /**
+     * Look outside, or store something the user pasted.
+     * @param {{ action: string, query?: string, channel?: string, url?: string, value?: object }} args
+     */
+    async media_studio_discover(args = {}) {
+      const accountId = accountOf(args)
+      if (args.action === 'probe') return { ok: true, ...(await reach.probe()) }
+      if (args.action === 'search') {
+        const found = await reach.search(args.channel ?? 'xiaohongshu', args.query)
+        if (!found.ok) return { ok: false, blocked: true, errors: [found.blocked] }
+        const saved = []
+        for (const lead of found.leads) {
+          const stored = await service.discoveries.upsert(accountId, {
+            title: lead.title, url: lead.url, excerpt: lead.excerpt, stats: lead.stats,
+            channel: 'agent-reach', platform: args.channel ?? '',
+          })
+          if (stored.ok) saved.push(stored.item)
+        }
+        return { ok: true, items: saved }
+      }
+      if (args.action === 'read') {
+        const page = await reach.read(args.url)
+        if (!page.ok) return { ok: false, blocked: true, errors: [page.blocked] }
+        return service.discoveries.upsert(accountId, {
+          title: page.title, url: args.url, body: page.body, excerpt: page.excerpt, author: page.author,
+          channel: 'agent-reach',
+        })
+      }
+      if (args.action === 'save') return service.discoveries.upsert(accountId, { ...(args.value ?? {}) })
+      if (args.action === 'list') return service.discoveries.list(accountId)
+      return { ok: false, errors: [`未知的 action：${args.action}`] }
+    },
+
+    /**
+     * Work through the five layers, or read one back.
+     * @param {{ action: string, id?: string, layer?: string, value?: object, personaIds?: string[] }} args
+     */
+    async media_studio_teardown(args = {}) {
+      const accountId = accountOf(args)
+      if (args.action === 'list') return service.teardowns.list(accountId)
+      if (args.action === 'get') return service.teardowns.get(accountId, args.id)
+      if (args.action === 'create') return service.teardowns.create(accountId, args.value ?? {})
+      if (args.action === 'saveLayer') return service.teardowns.saveLayer(accountId, args.id, args.layer, args.value ?? {})
+      if (args.action === 'complete') return service.teardowns.complete(accountId, args.id)
+      if (args.action === 'split') return service.ideas.splitFromTeardown(accountId, args.id, args.personaIds)
+      if (args.action === 'delete') return service.teardowns.remove(accountId, args.id)
+      return { ok: false, errors: [`未知的 action：${args.action}`] }
+    },
+
+    /**
+     * Manage the topic pool.
+     * @param {{ action: string, id?: string, value?: object, ids?: string[], status?: string, search?: string }} args
+     */
+    async media_studio_idea(args = {}) {
+      const accountId = accountOf(args)
+      if (args.action === 'list') return service.ideas.list(accountId, { status: args.status, search: args.search })
+      if (args.action === 'get') return service.ideas.get(accountId, args.id)
+      if (args.action === 'create') return service.ideas.create(accountId, args.value ?? {})
+      if (args.action === 'update') return service.ideas.update(accountId, args.id, args.value ?? {})
+      if (args.action === 'delete') return service.ideas.removeMany(accountId, args.ids ?? [args.id])
+      if (args.action === 'status') return service.ideas.setStatusMany(accountId, args.ids ?? [args.id], args.status)
+      return { ok: false, errors: [`未知的 action：${args.action}`] }
+    },
+
+    /**
+     * Move work forward, and hand it to the media desk.
+     * @param {{ action: string, id?: string, ideaId?: string, value?: object, to?: string }} args
+     */
+    async media_studio_draft(args = {}) {
+      const accountId = accountOf(args)
+      if (args.action === 'list') return service.drafts.list(accountId)
+      if (args.action === 'get') return service.drafts.get(accountId, args.id)
+      if (args.action === 'create') return service.drafts.createFromIdea(accountId, args.ideaId)
+      if (args.action === 'update') return service.drafts.update(accountId, args.id, args.value ?? {})
+      if (args.action === 'advance') return service.drafts.advance(accountId, args.id, args.to)
+      if (args.action === 'desk') return service.drafts.desk()
+      if (args.action === 'dispatch') return service.drafts.dispatchPlan(accountId, args.id)
+      if (args.action === 'collect') return service.drafts.collect(accountId, args.id)
+      if (args.action === 'delete') return service.drafts.remove(accountId, args.id)
+      return { ok: false, errors: [`未知的 action：${args.action}`] }
+    },
+
+    /**
+     * Check, schedule, publish, and record readings.
+     * @param {{ action: string, id?: string, draftId?: string, day?: string, value?: object, round?: string, metrics?: object }} args
+     */
+    async media_studio_publish(args = {}) {
+      const accountId = accountOf(args)
+      if (args.action === 'list') return service.publishes.list(accountId)
+      if (args.action === 'week') return service.publishes.week(accountId, args.day)
+      if (args.action === 'check') {
+        return service.publishes.check(accountId, args.draftId ?? args.id)
+      }
+      if (args.action === 'schedule') return service.publishes.schedule(accountId, args.draftId, args.day)
+      if (args.action === 'plan') return service.publishes.setPlan(accountId, args.id, args.value ?? {})
+      if (args.action === 'go') return service.publishes.publish(accountId, args.id, { url: args.value?.url })
+      if (args.action === 'metrics') {
+        return service.publishes.setMetrics(accountId, args.id, { round: args.round, metrics: args.metrics })
+      }
+      if (args.action === 'comment') {
+        return service.publishes.addComment(accountId, args.id, args.value ?? {})
+      }
+      if (args.action === 'delete') return service.publishes.remove(accountId, args.id)
+      return { ok: false, errors: [`未知的 action：${args.action}`] }
+    },
+
+    /**
+     * Diagnose and write back.
+     * @param {{ action: string, publishId?: string, targets?: string[], conclusion?: string, id?: string, targetId?: string }} args
+     */
+    async media_studio_attribute(args = {}) {
+      const accountId = accountOf(args)
+      if (args.action === 'diagnose') return service.attributions.diagnosePublish(accountId, args.publishId)
+      if (args.action === 'apply') {
+        return service.attributions.apply(accountId, args.publishId, {
+          targets: args.targets, conclusion: args.conclusion,
+        })
+      }
+      if (args.action === 'undo') return service.attributions.undoWriteBack(accountId, args.id, args.targetId)
+      if (args.action === 'list') return service.attributions.list(accountId)
+      return { ok: false, errors: [`未知的 action：${args.action}`] }
+    },
+
+    /** What the user should do right now. */
+    async media_studio_today(args = {}) {
+      return service.house.today(accountOf(args))
+    },
+  }
+}
