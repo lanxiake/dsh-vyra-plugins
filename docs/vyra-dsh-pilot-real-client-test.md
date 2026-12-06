@@ -64,7 +64,7 @@ model:      deepseek-v4.1-flash-1017
 
 ---
 
-## 三、这轮测试抓出并修掉的 7 个真 bug
+## 三、这轮测试抓出并修掉的 9 个真 bug
 
 > 全部是**只有真机才暴露**的：单测用的是 stub，stub 不会像真宿主那样抛错/返回裸文档。
 
@@ -108,13 +108,62 @@ console 插件的动作表**大多是裸名**（`plugin.list`、`ui.open`），�
 `{ ok, value }` 信封。原来只认信封 → 裸文档被读成「没有 ok、没有 error」→
 `agent-team op failed (HTTP 200)`。
 
+### 8. `jobs.*` 永远看不到真实任务（`domains/jobs.js`）
+`JobsLocal.list(caller)` 的判据是 `job.owner === undefined || job.owner.id === caller`。
+Agent 起的后台任务带 `owner: { kind: 'session', id: <sid> }`，所以**无参** `list()`
+只能看到「无主」任务——实际上一个都没有。真机上 Agent 明明跑着 `ping`，
+`jobs.list` 却回 `jobs: []`。
+
+现在 caller 从 `args.sessionId` 取；**无 caller 且列表为空时回 `unavailable` 并说明原因**
+——「看不到」和「没有」是两件事。`get`/`read`/`kill` 同样带 caller，
+跨会话访问按 `JOB_FOREIGN_SESSION` 明确报出，而不是含糊的「no such job」。
+
+### 9. `console.*` 通配符把确认门整个抹掉了（`core.js` + `console/publish.js`）
+通配符写的是 `destructive: false`，紧挨着的注释却说「plugin.remove 仍受确认门约束」
+—— **注释和代码互相矛盾，实际是门从未生效**。真机上
+`console.plugin.remove` 不带 `confirm` 直接执行了。
+
+破坏性与否是 console 插件**自己的答案**，不能在这里写死：改为
+`destructive: 'from-console'`，dispatch 每次向 console 发布的破坏性集合查询。
+查不到表时按「不破坏」处理（避免表缺失把所有代理动作冻住），
+同时查**转发名与原名两种拼法**，防止名字表缺失时门被绕过。
+
 ---
 
-## 四、测试本身
+## 四、真 UI 操作验证（Playwright + 真浏览器）
+
+这一项是**唯一可能藏真 bug 的地方**（DOM 选择器、ref 失效、时序）。
+
+用带 token 的 URL 在真 Chromium 里打开页面后：
+
+| 调用 | 结果 |
+|---|---|
+| `console.ui.list` | 由 `unavailable` 变为**真实页面状态**（可见性、设置分节列表） |
+| `console.ui.snapshot` | 返回**真实可操作元素**：ref/role/name/坐标（「新建会话」「插件」…） |
+| `console.ui.act`（click e4） | ok，**截图独立核对：页面真的跳到了「插件」页** |
+
+关键点：`ui.act` 回 `ok` 本身不算证据，截图才是。截图里左侧「插件」高亮、
+右侧标题「插件」、三个插件条目（`dsh-vyra-agent-team`、`DSH 控制台`、`DSH 遥控领航员`）都在。
+
+没有页面时 `ui.*` 仍回 `unavailable`（见下表），**两种状态都对**。
+
+---
+
+## 五、测试本身
 
 ```
-vyra-dsh-pilot   70 项全绿（原 58，新增 12 项回归）
-vyra-dsh-console 131 项 core 全绿 + bridge/client 全绿
+vyra-dsh-pilot   72 项全绿（新增 jobs 作用域 + 确认门回归）
+vyra-dsh-console 131 项 core 全绿 + bridge 33 项全绿
+dsh-vyra-agent-team 1556 项全绿
+```
+
+真机走查（全部 0 失败）：
+
+```
+smoke.json            9/9
+coverage.json        15/15
+session-actions.json 10/10
+jobs.json            10/10
 ```
 
 每个 bug 都补了**会失败的回归测试**，测试名里写清了「是哪天的真机测试抓到的」，
@@ -122,11 +171,13 @@ vyra-dsh-console 131 项 core 全绿 + bridge/client 全绿
 
 ---
 
-## 五、诚实的边界
+## 六、诚实的边界
 
 - `appearance.*` / `ui.*` 在没有浏览器页面时回 `unavailable`（**这是设计**，不是失败）；
-  有页面时才真正驱动 DOM。
+  有页面时才真正驱动 DOM —— 这一条已经用真浏览器双向验证过。
 - `session.search` 在本 profile 是**关着的**（`session-query` 的 `openAt: "never"`），
   返回的是宿主的真实报错，不是代理吞掉。
+- `session.fork` 在**没有已完成回合**时拒绝（`session/fork-unavailable`）——宿主的正确业务拒绝。
+- `confirmDestructive` 默认 **关**；本 profile 里显式打开，专门用来证明门会 fire。
 - 桌面壳托管的实例上 `host.relaunch` **仍然拒绝**并给出官方指引——这条边界没动。
 - 测试用的是独立的 `web` profile；`desktop` profile 一行没改。
