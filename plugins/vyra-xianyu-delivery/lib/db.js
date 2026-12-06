@@ -225,6 +225,8 @@ CREATE TABLE IF NOT EXISTS share_ledger (
 CREATE INDEX IF NOT EXISTS ix_share_item ON share_ledger(item_id, provider);
 
 -- 商品（+规格）到网盘路径的映射。
+-- 唯一键带上 provider：同一个商品可以同时在夸克和百度各配一条路径，
+-- 发货时由 Agent 按买家意愿选（默认夸克，买家问百度就给百度）。
 CREATE TABLE IF NOT EXISTS card_sources (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
   account_id  TEXT NOT NULL DEFAULT '',
@@ -238,7 +240,7 @@ CREATE TABLE IF NOT EXISTS card_sources (
   last_check  TEXT NOT NULL DEFAULT '',
   check_error TEXT NOT NULL DEFAULT '',
   updated_at  TEXT NOT NULL DEFAULT (datetime('now','localtime')),
-  UNIQUE (item_id, spec_value, account_id)
+  UNIQUE (item_id, spec_value, provider, account_id)
 );
 
 -- 通知出口（dsh-im 的 bot + 目标）。
@@ -657,14 +659,20 @@ export function createStore(file) {
     pruneNotify: db.prepare("DELETE FROM notify_events WHERE created_at < datetime('now','localtime',?)"),
 
     getSource: db.prepare(
-      `SELECT * FROM card_sources WHERE item_id = ? AND spec_value = ? AND (account_id = ? OR account_id = '')
+      `SELECT * FROM card_sources WHERE item_id = ? AND spec_value = ? AND provider = ?
+         AND (account_id = ? OR account_id = '')
        ORDER BY account_id DESC LIMIT 1`,
+    ),
+    // 同一 (商品,规格) 下的所有网盘来源：夸克、百度各一条时都会返回。
+    listSourcesForItem: db.prepare(
+      `SELECT * FROM card_sources WHERE item_id = ? AND (account_id = ? OR account_id = '')
+       ORDER BY CASE WHEN spec_value = ? THEN 0 ELSE 1 END, provider, id`,
     ),
     upsertSource: db.prepare(
       `INSERT INTO card_sources (account_id, item_id, spec_value, provider, path, fid, strategy, expire_days)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(item_id, spec_value, account_id) DO UPDATE SET
-         provider = excluded.provider, path = excluded.path, fid = excluded.fid,
+       ON CONFLICT(item_id, spec_value, provider, account_id) DO UPDATE SET
+         path = excluded.path, fid = excluded.fid,
          strategy = excluded.strategy, expire_days = excluded.expire_days,
          updated_at = datetime('now','localtime')`,
     ),
@@ -1161,8 +1169,10 @@ export function createStore(file) {
     },
 
     // ---- 商品网盘路径 ----
-    getCardSource: (itemId, specValue = '', accountId = '') =>
-      q.getSource.get(String(itemId), String(specValue ?? ''), String(accountId ?? '')) ?? null,
+    // provider 现在参与唯一键：同一商品可同时存在夸克和百度两条记录，
+    // 所以取值时必须指定是哪一家，省略则默认夸克。
+    getCardSource: (itemId, specValue = '', accountId = '', provider = 'quark') =>
+      q.getSource.get(String(itemId), String(specValue ?? ''), String(provider || 'quark'), String(accountId ?? '')) ?? null,
     upsertCardSource({
       accountId = '', itemId = '', specValue = '', provider = 'quark',
       path = '', fid = '', strategy = 'reuse', expireDays = 7,
@@ -1171,7 +1181,7 @@ export function createStore(file) {
         String(accountId), String(itemId), String(specValue ?? ''), String(provider),
         String(path), String(fid ?? ''), String(strategy), Number(expireDays) || 7,
       )
-      return q.getSource.get(String(itemId), String(specValue ?? ''), String(accountId ?? '')) ?? null
+      return q.getSource.get(String(itemId), String(specValue ?? ''), String(provider), String(accountId ?? '')) ?? null
     },
     listCardSources: (accountId = '') => (bound(accountId) ? q.listSources.all(String(accountId)) : []),
     /**
@@ -1183,15 +1193,25 @@ export function createStore(file) {
      * 找不到再退回该商品的「无规格通用来源」——大多数商品只登记了一条
      * spec_value 为空的总路径，直接用规格查会永远查不到。
      */
-    getCardSourceBySpec: (itemId, specValue = '', accountId = '') => {
+    getCardSourceBySpec: (itemId, specValue = '', accountId = '', provider = 'quark') => {
       if (!bound(accountId)) return null
       const spec = String(specValue ?? '')
+      const prov = String(provider || 'quark')
       if (spec) {
-        const exact = q.getSource.get(String(itemId), spec, String(accountId))
+        const exact = q.getSource.get(String(itemId), spec, prov, String(accountId))
         if (exact) return exact
       }
-      return q.getSource.get(String(itemId), '', String(accountId)) ?? null
+      return q.getSource.get(String(itemId), '', prov, String(accountId)) ?? null
     },
+    /**
+     * 这个商品可用的全部网盘来源（夸克、百度各一条时都会返回）。
+     * Agent 需要看到「有哪些网盘、各自路径是什么」才能自己决定发哪个。
+     */
+    listCardSourcesForItem: (itemId, accountId = '', specValue = '') => (
+      bound(accountId)
+        ? q.listSourcesForItem.all(String(itemId), String(accountId), String(specValue ?? ''))
+        : []
+    ),
     getCardSourceById(id) {
       return db.prepare('SELECT * FROM card_sources WHERE id = ?').get(Number(id)) ?? null
     },
@@ -1280,8 +1300,11 @@ export function createStore(file) {
       let fixed = 0
       for (const c of cards) {
         const spec = String(c.spec_value ?? '')
-        const hit = (spec ? q.getSource.get(String(c.item_id), spec, acc) : null)
-          || q.getSource.get(String(c.item_id), '', acc)
+        // 优先夸克（默认发货网盘），没有夸克再退到百度。
+        const hit = (spec ? q.getSource.get(String(c.item_id), spec, 'quark', acc) : null)
+          || q.getSource.get(String(c.item_id), '', 'quark', acc)
+          || (spec ? q.getSource.get(String(c.item_id), spec, 'baidu', acc) : null)
+          || q.getSource.get(String(c.item_id), '', 'baidu', acc)
           || null
         if (!hit?.id) continue
         fixed += Number(upd.run(Number(hit.id), Number(c.id)).changes) || 0
@@ -1318,11 +1341,12 @@ export function createStore(file) {
           nameToId.set(s.name, Number(info.lastInsertRowid))
           servicesAdded += 1
         }
-        // 2) 网盘路径：按 (item, spec) upsert；已存在只更新、不计新增。
+        // 2) 网盘路径：按 (item, spec, provider) upsert；已存在只更新、不计新增。
         let sourcesAdded = 0
         for (const src of bundle.sources || []) {
           if (!src.item_id) continue
-          const existed = Boolean(q.getSource.get(String(src.item_id), String(src.spec_value ?? ''), acc))
+          const prov = String(src.provider ?? 'quark')
+          const existed = Boolean(q.getSource.get(String(src.item_id), String(src.spec_value ?? ''), prov, acc))
           if (!existed) sourcesAdded += 1
           q.upsertSource.run(
             acc, String(src.item_id), String(src.spec_value ?? ''), String(src.provider ?? 'quark'),

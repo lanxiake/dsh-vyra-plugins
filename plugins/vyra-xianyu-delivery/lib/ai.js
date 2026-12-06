@@ -125,6 +125,9 @@ export function createAi({ config = {}, store, agent, logger = () => {}, toolNam
         '- 需要补充商品细节时调用 xianyu_get_item 查价格、描述和图片，别凭印象回答。',
         '- 想发图片时，把 `![](图片URL)` 写进回复里，插件会拆成图片消息单独发。',
         '- 只能用公网可访问的图片地址（例如 xianyu_get_item 返回的图片 URL），不要编造链接。',
+        '- 网盘：一个商品可能同时配了夸克和百度。默认发夸克；买家明确提出要百度网盘时再发百度。',
+        '  用 xianyu_list_netdisk_sources 看这个商品配了哪些网盘，用 xianyu_netdisk_link 取指定网盘的链接。',
+        '  不要自己拼链接，也不要把两家的链接混着说。',
       ].join('\n'),
     })
     if (itemId) {

@@ -29,7 +29,7 @@ function definition({ name, description, parameters, run }) {
   }
 }
 
-export function createXianyuTools({ cli, im, store, dispatcher, getAccount = () => '' }) {
+export function createXianyuTools({ cli, im, store, dispatcher, getAccount = () => '', links = null }) {
   const account = () => String(getAccount() || '')
 
   return [
@@ -160,6 +160,74 @@ export function createXianyuTools({ cli, im, store, dispatcher, getAccount = () 
       parameters: { type: 'object', properties: {} },
       async run() {
         return store.listCards(account())
+      },
+    }),
+
+    definition({
+      name: 'xianyu_list_netdisk_sources',
+      description: '查看某个商品配置了哪些网盘（夸克/百度）以及各自的路径、策略、有效期。'
+        + '同一商品可以同时配夸克和百度：默认发夸克，买家明确要百度时再发百度。'
+        + '给 itemId 只查该商品，不传则列出全部。',
+      parameters: {
+        type: 'object',
+        properties: {
+          itemId: { type: 'string', description: '商品 ID；省略则列出全部商品的网盘来源' },
+        },
+      },
+      async run(args) {
+        const itemId = String(args.itemId || '').trim()
+        const rows = itemId
+          ? store.listCardSourcesForItem(itemId, account())
+          : store.listCardSources(account())
+        // 优先把夸克排前面，Agent 一眼就知道该默认发哪个。
+        const order = { quark: 0, baidu: 1 }
+        return rows
+          .map((r) => ({
+            item_id: r.item_id,
+            spec_value: r.spec_value || '通用',
+            provider: r.provider,
+            provider_label: r.provider === 'baidu' ? '百度网盘' : '夸克网盘',
+            path: r.path,
+            strategy: r.strategy,
+            expire_days: r.expire_days,
+            preferred: r.provider === 'quark',
+          }))
+          .sort((a, b) => (order[a.provider] ?? 9) - (order[b.provider] ?? 9))
+      },
+    }),
+
+    definition({
+      name: 'xianyu_netdisk_link',
+      description: '为某个商品的指定网盘生成（或复用）一条分享链接。'
+        + 'provider 选 quark（默认）或 baidu。'
+        + '买家没特别要求就用 quark；买家说「百度网盘」就用 baidu。'
+        + '返回链接、提取码和有效期，可直接发给买家。',
+      parameters: {
+        type: 'object',
+        properties: {
+          itemId: { type: 'string', description: '商品 ID' },
+          provider: { type: 'string', enum: ['quark', 'baidu'], description: '哪家网盘：quark（默认）/ baidu' },
+          specValue: { type: 'string', description: '规格值，可选' },
+        },
+        required: ['itemId'],
+      },
+      async run(args) {
+        const itemId = String(args.itemId || '').trim()
+        const provider = String(args.provider || 'quark').trim() === 'baidu' ? 'baidu' : 'quark'
+        if (!itemId) throw new Error('缺少 itemId')
+        const source = store.getCardSourceBySpec(itemId, String(args.specValue || ''), account(), provider)
+        if (!source?.path) {
+          throw new Error(`该商品没有配置${provider === 'baidu' ? '百度网盘' : '夸克网盘'}路径`)
+        }
+        const out = await links.obtain({
+          itemId,
+          specValue: String(args.specValue || ''),
+          path: source.path,
+          provider,
+          strategy: source.strategy || 'reuse',
+          expireDays: Number(source.expire_days) || 7,
+        })
+        return { provider, provider_label: provider === 'baidu' ? '百度网盘' : '夸克网盘', text: out.text }
       },
     }),
 

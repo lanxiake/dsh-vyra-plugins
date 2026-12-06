@@ -122,7 +122,7 @@ export function apply(ctx, config = {}) {
     notify: (kind, payload) => { void notifier.emit(kind, payload).catch((err) => log(`notify failed: ${err?.message || err}`)) },
   })
   // 把闲鱼能力注册成主 Agent 可调用的工具。
-  const xianyuTools = createXianyuTools({ cli, im, store, dispatcher, getAccount: account })
+  const xianyuTools = createXianyuTools({ cli, im, store, dispatcher, getAccount: account, links })
   ctx.effect(() => {
     const disposers = xianyuTools.map((def) => ctx.tools.register(def))
     return () => { for (const dispose of disposers) dispose() }
