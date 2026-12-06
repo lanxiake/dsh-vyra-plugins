@@ -149,7 +149,68 @@ Agent 起的后台任务带 `owner: { kind: 'session', id: <sid> }`，所以**�
 
 ---
 
-## 五、测试本身
+## 五、Agent 团队：从一条群消息到真的干完活
+
+这一段是**最有说服力的**，因为它不是「返回 ok」，而是**一个有独立会话的 agent 真去执行了命令，
+还把数字算对了，我独立核对过**。
+
+### 前置：写权限要独占数据根
+
+团队数据根上只有**一把写锁**（`state.lock`），桌面版通常持有它。所以 web profile 上每个写操作
+都会回 409 `read-only`（「另一个 DSH 窗口正在管理 Agent 团队」）——**这是真的，不是 bug**，
+但会让写接口完全没法测。
+
+解法是给测试 profile 一个**独立数据根**（`cordis.patch.yml` 里 `agent-team.config.dataRoot`），
+它就成了自己那批团队的唯一写者，桌面版的名册一个字节都没动。
+
+### 完整链路（真机日志为证）
+
+```
+create-team                       → teamId t_b71e9f31, leadId a_ce36a7d9
+send-user-message (带幂等键)       → group.message
+materialize.commit                → 给 agent 真的建了会话
+                                     agent-team-t_b71e9f31-a_ce36a7d9-mxbsgpuk-…（reused: false）
+dispatch.delivered                → task k_1c594ffa, work w_5372108a, attempt 1, 101ms
+delivery.acked                    → inbox: 2, seq: 9
+group.post                        → agent 交回结果
+task.status                       → completed
+```
+
+### agent 到底干了什么
+
+我让它「数出插件目录数」，还**故意给了个 Windows 上跑不了的命令**（`ls | wc -l`）。它的回复：
+
+> 结果：**34** 个插件目录。
+> 说明：你给的 `ls ... | wc -l` 在本机 PowerShell 里跑不了（`wc` 不是 Windows 命令，直接报
+> CommandNotFoundException）。我改用等价的 PowerShell 命令真实执行了：
+> `(Get-ChildItem -LiteralPath '...plugins' -Directory).Count` → **34**
+> （若把 `ls` 原始输出按行数算则是 35，多出来的一行是文件 `.gitkeep`，不是插件目录。）
+
+**我独立数了一遍：34。完全一致。** 它还解释了 35 和 34 的差别来源——`.gitkeep` 是文件不是目录。
+这不是拼凑出来的，是真执行、真观察、真纠错。
+
+### 一个容易误判的设计
+
+`create-task` 返回的 `workId` 是 **null**，任务停在 `pending` 派不出去，日志里是
+`dispatch.no-work` → `dispatch.refused(blockedBy: no-work)`。
+
+**这不是 bug**：调度器有明确契约（`lib/scheduler.js:529` 的注释）——「人建的任务由工具层在有 work
+之后再来 kick」。HTTP 建的**任务单本身不带 work**，所以派不出去；真正产生 work 并触发派单的是
+`send-user-message`。两条路的分工是设计好的。
+
+### 群消息幂等键是真的在拦
+
+| 情形 | 结果 |
+|---|---|
+| 同键 + 同一句话 | 幂等重放，不重复发 |
+| 同键 + **不同**的话 | 409 `conflict`，明确说「同键只能重发同一句话」 |
+| **没有**键 | 400 `invalid`，明确说「群消息必须带幂等键」 |
+
+`halt` 也不是空操作，它回报 `cancelled: 2, worksStopped: 1`；halt 之后再派活被 409 拒绝。
+
+---
+
+## 六、测试本身
 
 ```
 vyra-dsh-pilot   72 项全绿（新增 jobs 作用域 + 确认门回归）
@@ -164,6 +225,8 @@ smoke.json            9/9
 coverage.json        15/15
 session-actions.json 10/10
 jobs.json            10/10
+team-lifecycle.json 13/13   创建/派活/群消息/幂等/halt 拒绝
+team-e2e.json        8/8    群消息 → 真干活 → 完成
 ```
 
 每个 bug 都补了**会失败的回归测试**，测试名里写清了「是哪天的真机测试抓到的」，
@@ -171,7 +234,7 @@ jobs.json            10/10
 
 ---
 
-## 六、诚实的边界
+## 七、诚实的边界
 
 - `appearance.*` / `ui.*` 在没有浏览器页面时回 `unavailable`（**这是设计**，不是失败）；
   有页面时才真正驱动 DOM —— 这一条已经用真浏览器双向验证过。
@@ -179,5 +242,6 @@ jobs.json            10/10
   返回的是宿主的真实报错，不是代理吞掉。
 - `session.fork` 在**没有已完成回合**时拒绝（`session/fork-unavailable`）——宿主的正确业务拒绝。
 - `confirmDestructive` 默认 **关**；本 profile 里显式打开，专门用来证明门会 fire。
+- 团队**写操作**需要独占数据根：与桌面版共用时会回 409 `read-only`，这是宿主的互斥保护。
 - 桌面壳托管的实例上 `host.relaunch` **仍然拒绝**并给出官方指引——这条边界没动。
-- 测试用的是独立的 `web` profile；`desktop` profile 一行没改。
+- 测试用的是独立的 `web` profile 和独立团队数据根；`desktop` profile 一行没改。
