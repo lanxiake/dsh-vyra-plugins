@@ -372,11 +372,66 @@ function migrateServices(db) {
   db.prepare('UPDATE items SET service_id = ? WHERE service_id = 0 AND skills <> \'\'').run(serviceId)
 }
 
+/**
+ * 0.x 里 card_sources 的唯一键是 (item_id, spec_value, account_id)。
+ * 支持双网盘后改成 (item_id, spec_value, provider, account_id)，但
+ * `CREATE TABLE IF NOT EXISTS` 对已存在的表不会改结构——老库仍是旧约束，
+ * 而 upsert 用的是新的 ON CONFLICT，SQLite 会直接报
+ * "ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint"，
+ * 整个 createStore 失败、插件起不来（现场就是这么炸的）。
+ *
+ * 所以这里检测实际约束：不含 provider 就重建表并原样保留数据。
+ */
+function migrateCardSources(db) {
+  const cols = db.prepare('PRAGMA table_info(card_sources)').all()
+  if (!cols.length) return // 表还没建，交给 SCHEMA
+  const ddl = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='card_sources'").get()
+  const sql = String(ddl?.sql || '')
+  // 唯一键里已经带 provider 就不用动
+  if (/UNIQUE\s*\(\s*item_id\s*,\s*spec_value\s*,\s*provider/i.test(sql)) return
+
+  db.exec('BEGIN')
+  try {
+    db.exec('ALTER TABLE card_sources RENAME TO card_sources_old')
+    db.exec(`CREATE TABLE card_sources (
+      id          INTEGER PRIMARY KEY AUTOINCREMENT,
+      account_id  TEXT NOT NULL DEFAULT '',
+      item_id     TEXT NOT NULL DEFAULT '',
+      spec_value  TEXT NOT NULL DEFAULT '',
+      provider    TEXT NOT NULL DEFAULT 'quark',
+      path        TEXT NOT NULL DEFAULT '',
+      fid         TEXT NOT NULL DEFAULT '',
+      strategy    TEXT NOT NULL DEFAULT 'reuse',
+      expire_days INTEGER NOT NULL DEFAULT 7,
+      last_check  TEXT NOT NULL DEFAULT '',
+      check_error TEXT NOT NULL DEFAULT '',
+      updated_at  TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+      UNIQUE (item_id, spec_value, provider, account_id)
+    )`)
+    // 老数据原样搬过来；provider 老库已有这列，缺列时兜底为 quark。
+    const oldCols = db.prepare('PRAGMA table_info(card_sources_old)').all().map((c) => c.name)
+    const providerExpr = oldCols.includes('provider') ? "COALESCE(NULLIF(provider,''), 'quark')" : "'quark'"
+    db.exec(`INSERT INTO card_sources
+      (account_id, item_id, spec_value, provider, path, fid, strategy, expire_days, last_check, check_error, updated_at)
+      SELECT account_id, item_id, spec_value, ${providerExpr}, path, fid, strategy, expire_days,
+             COALESCE(last_check,''), COALESCE(check_error,''), COALESCE(updated_at, datetime('now','localtime'))
+      FROM card_sources_old`)
+    db.exec('DROP TABLE card_sources_old')
+    db.exec('COMMIT')
+  } catch (err) {
+    try { db.exec('ROLLBACK') } catch { /* ignore */ }
+    throw err
+  }
+}
+
 export function createStore(file) {
   mkdirSync(dirname(file), { recursive: true })
   const db = new DatabaseSync(file)
   db.exec('PRAGMA journal_mode = WAL')
   db.exec(SCHEMA)
+  // 必须在建 prepared statement 之前跑：老库的唯一键不含 provider 时，
+  // 下面的 upsertSource 会因 ON CONFLICT 不匹配而直接抛错，整个插件起不来。
+  migrateCardSources(db)
   ensureColumn(db, 'cards', 'spec_name', "TEXT NOT NULL DEFAULT ''")
   ensureColumn(db, 'cards', 'spec_value', "TEXT NOT NULL DEFAULT ''")
   ensureColumn(db, 'cards', 'template', "TEXT NOT NULL DEFAULT ''")
