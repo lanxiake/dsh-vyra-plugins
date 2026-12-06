@@ -247,7 +247,7 @@ async function apiCookie(origin, options, deps) {
     ? options.token
     : (typeof process.env.DSH_PILOT_TOKEN === 'string' && process.env.DSH_PILOT_TOKEN !== ''
       ? process.env.DSH_PILOT_TOKEN
-      : undefined)
+      : discoveryToken(deps))
 
   // A cached cookie keyed by origin is reusable until the Host expires it.
   if (token === undefined && fs.existsSync(cachePath)) {
@@ -294,6 +294,27 @@ async function apiCookie(origin, options, deps) {
 /** Where a successful token exchange is cached. */
 function cookieCachePath() {
   return join(homedir(), '.dsh', 'pilot', 'cookie.json')
+}
+
+/**
+ * The launch token the plugin wrote into its discovery file, or undefined.
+ *
+ * This is what makes the CLI usable across a restart: a relaunch mints a NEW
+ * launch secret and the previous token stops working, so asking the user to
+ * copy it out of the terminal every time is not a workflow. The plugin writes
+ * it beside the origin; both live under `$DSH_HOME`, which is the user's own
+ * directory.
+ */
+function discoveryToken(deps = {}) {
+  const fs = deps.fs ?? { existsSync, readFileSync }
+  const path = deps.discoveryPath ?? discoveryPath()
+  try {
+    if (!fs.existsSync(path)) return undefined
+    const record = JSON.parse(fs.readFileSync(path, 'utf8'))
+    return typeof record?.token === 'string' && record.token !== '' ? record.token : undefined
+  } catch {
+    return undefined
+  }
 }
 }
 

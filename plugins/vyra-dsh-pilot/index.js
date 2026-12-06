@@ -426,6 +426,36 @@ export function originOf(owner) {
   }
 }
 
+/**
+ * Extract the launch token from the host's own authenticated URL, or undefined.
+ *
+ * `connection.authenticatedUrl(baseUrl)` returns the URL with `?token=…`
+ * appended — the same string `dsh web` prints. Reading it here lets the
+ * discovery file carry the token, so a CLI on this machine can authenticate
+ * after a restart without the user copying it out of the terminal (a relaunch
+ * rotates the secret and the old token stops working).
+ *
+ * Returns undefined rather than throwing when the service or the method is
+ * absent: the discovery file is still useful without a token, and the CLI
+ * reports the 401 with instructions.
+ */
+export function launchTokenOf(owner) {
+  try {
+    const connection = owner?.get?.('connection')
+    if (connection === null || connection === undefined || typeof connection.authenticatedUrl !== 'function') {
+      return undefined
+    }
+    const origin = originOf(owner)
+    if (typeof origin !== 'string' || origin === '') return undefined
+    const url = connection.authenticatedUrl(origin)
+    if (typeof url !== 'string') return undefined
+    const token = new URL(url).searchParams.get('token')
+    return typeof token === 'string' && token !== '' ? token : undefined
+  } catch {
+    return undefined
+  }
+}
+
 export function apply(ctx, config) {
 
   const pilot = createPilot(
@@ -529,6 +559,16 @@ export function apply(ctx, config) {
           startedAt: Date.now(),
           rpcPath: RPC_PATH,
           plugin: name,
+          // The launch token, so a CLI/agent on this machine can exchange it for
+          // a cookie WITHOUT the user copying it out of the terminal after every
+          // restart. The restart rotates the secret (the old token is refused),
+          // which made "just run vyra-pilot" impossible across a relaunch.
+          //
+          // This does not widen the boundary: the file lives under $DSH_HOME
+          // (the user's own directory) and the endpoint still applies the host
+          // auth fence, so possessing the token is equivalent to already running
+          // as this user — the same bar as reading the sessions directly.
+          token: launchTokenOf(owner),
         })
         if (!written) owner.logger?.warn?.(`${name}: could not write the discovery file at ${discoveryPath()}`)
       }
