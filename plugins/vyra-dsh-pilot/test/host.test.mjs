@@ -102,9 +102,32 @@ function pilotStub() {
   }
 }
 
+/**
+ * A host auth fence that admits everything.
+ *
+ * `createEndpoint` now asks the host's own fence (`connection.requestRejection`)
+ * and is FAIL-CLOSED: with no fence service it answers 503, because a missing
+ * fence is a wiring error rather than "this machine is trusted". These tests
+ * exercise the endpoint's own behaviour, so they inject an admitting fence —
+ * the fence's own verdicts are covered separately below.
+ */
+const OPEN_FENCE = { connection: { requestRejection: () => undefined } }
+
+/** A fence that rejects with one status, or throws, or breaks the contract. */
+function fenceWith(verdict) {
+  return {
+    connection: {
+      requestRejection: () => {
+        if (verdict instanceof Error) throw verdict
+        return verdict
+      },
+    },
+  }
+}
+
 test('endpoint dispatches, merging top-level confirm into args', async () => {
   const pilot = pilotStub()
-  const handler = createEndpoint(pilot)
+  const handler = createEndpoint(pilot, OPEN_FENCE)
   const { req, res, answer } = exchange({ action: 'jobs.kill', args: { id: 'j1' }, confirm: true })
   await handler(req, res)
   assert.equal(answer.status, 200)
@@ -112,7 +135,7 @@ test('endpoint dispatches, merging top-level confirm into args', async () => {
 })
 
 test('endpoint refuses non-POST, bad bodies and a missing action with 4xx JSON', async () => {
-  const handler = createEndpoint(pilotStub())
+  const handler = createEndpoint(pilotStub(), OPEN_FENCE)
   for (const [body, method, status] of [
     [undefined, 'GET', 405],
     [[1, 2], 'POST', 400],
@@ -127,7 +150,7 @@ test('endpoint refuses non-POST, bad bodies and a missing action with 4xx JSON',
 })
 
 test('endpoint answers a non-JSON body with 400 and a reason', async () => {
-  const handler = createEndpoint(pilotStub())
+  const handler = createEndpoint(pilotStub(), OPEN_FENCE)
   const chunks = [Buffer.from('{not json')]
   const req = { method: 'POST', headers: { host: '127.0.0.1:1' }, async *[Symbol.asyncIterator]() { yield* chunks } }
   const answer = { status: 0, text: '' }
@@ -139,11 +162,65 @@ test('endpoint answers a non-JSON body with 400 and a reason', async () => {
 
 test('endpoint refuses an untrusted host before any dispatch', async () => {
   const pilot = pilotStub()
-  const handler = createEndpoint(pilot)
+  const handler = createEndpoint(pilot, OPEN_FENCE)
   const { req, res, answer } = exchange({ action: 'session.list' }, { headers: { host: 'evil.example' } })
   await handler(req, res)
   assert.equal(answer.status, 403)
   assert.deepEqual(pilot.calls, [])
+})
+
+// --- the host auth fence ------------------------------------------------
+
+test('the endpoint applies the HOST auth fence, and is fail-closed', async () => {
+  // Regression for the 2026-12-06 deep test: the pilot endpoint only checked
+  // for a loopback Host header, so an ANONYMOUS request from any local process
+  // received 490 KB of session data — while the team surface on the same host
+  // answered 401 for the same request. Loopback is not authentication.
+  const pilot = pilotStub()
+
+  // ① An unauthenticated request is refused, and NOTHING is dispatched.
+  const denied = createEndpoint(pilot, fenceWith(401))
+  const first = exchange({ action: 'session.list' })
+  await denied(first.req, first.res)
+  assert.equal(first.answer.status, 401)
+  assert.deepEqual(pilot.calls, [], 'an unauthenticated call must not reach dispatch')
+
+  // ② A cross-origin request is refused with the fence's 403.
+  const forbidden = createEndpoint(pilot, fenceWith(403))
+  const second = exchange({ action: 'session.list' })
+  await forbidden(second.req, second.res)
+  assert.equal(second.answer.status, 403)
+  assert.deepEqual(pilot.calls, [])
+
+  // ③ A MISSING fence refuses with 503 — a wiring error is not trust.
+  const noFence = createEndpoint(pilot, {})
+  const third = exchange({ action: 'session.list' })
+  await noFence(third.req, third.res)
+  assert.equal(third.answer.status, 503)
+  assert.deepEqual(pilot.calls, [])
+
+  // ④ A fence that throws refuses, keeping its message.
+  const throwing = createEndpoint(pilot, fenceWith(new Error('fence exploded')))
+  const fourth = exchange({ action: 'session.list' })
+  await throwing(fourth.req, fourth.res)
+  assert.equal(fourth.answer.status, 500)
+  assert.match(fourth.answer.text, /fence exploded/)
+
+  // ⑤ A fence breaking its contract (200/true/null) refuses, never allows.
+  for (const bogus of [200, true, null, 'ok']) {
+    const broken = createEndpoint(pilot, fenceWith(bogus))
+    const probe = exchange({ action: 'session.list' })
+    await broken(probe.req, probe.res)
+    assert.equal(probe.answer.status, 500, `a fence returning ${JSON.stringify(bogus)} must refuse`)
+  }
+  assert.deepEqual(pilot.calls, [], 'no refused call may reach dispatch')
+
+  // ⑥ The admitting fence (undefined) is the ONLY way through.
+  const open = createEndpoint(pilot, OPEN_FENCE)
+  const ok = exchange({ action: 'session.list' })
+  await open(ok.req, ok.res)
+  assert.equal(ok.answer.status, 200)
+  assert.equal(pilot.calls.length, 1)
 })
 
 // --- host shape and relaunch -------------------------------------------

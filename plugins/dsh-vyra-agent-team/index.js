@@ -178,7 +178,10 @@ import { deleteBot, listBots, readBot, writeBot } from './lib/bot/store.js'
 import { listTasks } from './lib/bot/tasks.js'
 import { spawnTaskSession } from './lib/bot/spawn.js'
 import { createScheduler, keysDoNotCollide } from './lib/scheduler.js'
-import { failOpenTasksOf, failedTurnsOf, turnFailureOf } from './lib/turn-failure.js'
+import { clearMemberBlock, failOpenTasksOf, failedTurnsOf, healthyTurnOf, turnFailureOf } from './lib/turn-failure.js'
+import { createAckHandler } from './lib/ack-delivery.js'
+import { collectIdleCandidates, releaseIdleSessions } from './lib/idle-release.js'
+import { DEFAULT_IDLE_MS, pickReleasable } from './lib/idle-sessions.js'
 import { createAssembleHook } from './lib/session/assemble-hook.js'
 import { createLog, readLogTail } from './lib/log.js'
 import { openDb } from './lib/state/db.js'
@@ -632,6 +635,16 @@ export function apply(ctx, config = {}) {
   /** 最近一次建索引时读到的 Bot / 任务（给快照与身份段用，免二次读盘）。 */
   let sessionIndexBots = []
   let sessionIndexTasks = []
+  /**
+   * 本进程"确定读过/写过"的 Bot 记录（`botId → Bot`）。
+   *
+   * `rt.botOf` 的慢路径：索引是按 TTL 重建的，刚 `writeBot` 完的那一刻它是旧值。
+   * 并发名额（`concurrencyLimitOf`）与派活判断都吃这个值，差一拍就是"上限设了 4，
+   * 实际只跑 1 条"。写时更新比等索引刷新更可靠，而 Bot 记录只可能被我们自己的
+   * `writeBot` 改（别的窗口改会通过 `readBot` 回填）。
+   * @type {Map<string, object>}
+   */
+  const botsKnown = new Map()
   /** 上一次重建 `sessionIndex` 的时间（`rt.now()`）；`NaN` 表示还没建过。 */
   let sessionIndexAt = Number.NaN
   /** 重建的串行队列（见 {@link rebuildSessionIndex}）。 */
@@ -1057,34 +1070,62 @@ export function apply(ctx, config = {}) {
      */
     botsSnapshot: () => ({ bots: sessionIndexBots }),
     /**
-     * ★ M3：「这个成员对应的 Bot 是什么」—— **同步**。
+     * 成员 → Bot 记录（**同步**，锁内调用也不等 IO）。
      *
-     * `group.js` 的补单要在**团队锁内**决定"这一轮最多补几条"，那里不能 `await` 读盘，
-     * 更不能去摸第二个目录（两把锁互相等是最难查的挂死）。所以这里读的是最近一次建索引
-     * 已经读进来的那份 `sessionIndexBots`：代价是慢一拍，换来的是锁内零 IO。
+     * ## 两段来源，缺一不可
      *
-     * 名册 id（`a_xxx`）与 Bot id（`b_xxx`）是两套命名，所以两种都试 —— 与
-     * `lib/tools/member.js` 的 `botIdCandidatesOf` 同一个道理。
+     * 1. **内存索引**（`sessionIndexBots`）：快路径。每次 `locate` 重建索引时刷新，
+     *    TTL 2 秒。锁内零 IO 是这个接口存在的理由。
+     * 2. **这里自己维护的一份"读过的 Bot"缓存**：慢路径。刚 `writeBot` 完（新建 Bot、
+     *    改并发上限）而索引还没重建时，快路径给的是**旧值或空**。
+     *
+     * ## 为什么第 2 段必须存在（真机与 e2e 一起踩到的）
+     *
+     * `rt.botOf` 的消费方拿它当"唯一真相"用：`scheduler.js` 的 `concurrencyLimitOf`
+     * 决定这个成员能并行几条，`lead.js` 的 `team_delegate` 决定"派还是不派"。
+     * 缓存还没刷新时它们一律回落成 1 —— 于是刚把上限调成 4 的 Bot，第 2 条活就被判
+     * "忙"、第三条被判"忙"，全部停在 `pending`，界面表现是"一个 Bot 永远只干一件"。
+     *
+     * `e2e-multi-task` 的红就是这条（3 条任务只有 1 条在跑）。
+     *
+     * 所以 `writeBot` 成功之后把新记录写进这份缓存；`readBot` 成功之后也回填一份。
+     * 它是**写时更新**的（不是 TTL），因为 Bot 记录只可能被我们自己的 `writeBot` 改。
+     *
+     * 名册 id（`a_xxx`）与 Bot id（`b_xxx`）是两套命名，所以两种候选都试 ——
+     * 与 `lib/tools/member.js` 的 `botIdCandidatesOf` 同一个道理。
      *
      * @param {string} teamId
-     * @param {string} agentId - 名册里的成员 id
+     * @param {string} agentId
      * @returns {object | undefined} 找不到就 undefined（调用方按"名额 1"处理）
      */
     botOf: (teamId, agentId) => {
       void teamId
       if (typeof agentId !== 'string' || agentId === '') return undefined
-      const bots = Array.isArray(sessionIndexBots) ? sessionIndexBots : []
       const candidates = agentId.startsWith('a_') ? [`b_${agentId.slice(2)}`, agentId] : [agentId]
+      // ① 慢路径优先：这是本进程里最新一次"我们知道的那个 Bot 记录"。
+      for (const botId of candidates) {
+        const known = botsKnown.get(botId)
+        if (known !== undefined) return known
+      }
+      // ② 快路径：索引里那份（可能是 TTL 内的旧值，但至少是盘上真读过的）。
+      const bots = Array.isArray(sessionIndexBots) ? sessionIndexBots : []
       for (const botId of candidates) {
         const bot = bots.find((entry) => entry?.id === botId)
         if (bot !== undefined) return bot
       }
       return undefined
     },
-    readBot: (botId) => readBot(root, botId),
+    readBot: async (botId) => {
+      const bot = await readBot(root, botId)
+      if (bot !== null && typeof bot === 'object' && typeof bot.id === 'string') botsKnown.set(bot.id, bot)
+      return bot
+    },
     writeBot: async (botId, bot) => {
       const result = await writeBot(root, botId, bot)
       invalidateSessionIndex()
+      // ★ 让 `rt.botOf` 立刻看到新值（并发上限就在这条记录里）。不做这一步的话，
+      //   刚把上限调成 4 的 Bot 在索引刷新前仍按 1 判，第 2 条活直接进队列。
+      if (bot !== null && typeof bot === 'object' && typeof bot.id === 'string') botsKnown.set(bot.id, bot)
       // ★ 快照的同步源必须跟着写一起变。`botsSnapshot()` 读的是 `sessionIndexBots`，
       //   而它平时只在 `rebuildSessionIndex`（最多 2 秒 TTL）里刷新 —— 面板建完 Bot
       //   立刻 `bump` 时如果索引还没重建，概览上就少一张卡（真机表现为"新建了不出现"）。
@@ -1414,7 +1455,21 @@ export function apply(ctx, config = {}) {
   // ── ⑤ 模块装配（顺序即依赖方向） ───────────────────────────────────────────────
   let scheduler = null
   try {
+    /**
+     * ★ 把"开任务会话"的接缝交给调度器。
+     *
+     * 不传的话 `dispatchOnce` 一律回落到"复用成员的前台会话"（老装配语义）：一个 Bot
+     * 名下 3 条任务全投进**同一条**会话 —— 宿主要么把它们串成三轮（表现是"只跑了 1 条"），
+     * 要么并发塞进同一个 inbox。这正是 `e2e-multi-task` 长期红的原因：
+     *
+     *   works = [running, queued, queued]  三单都有 work，只有一条在跑
+     *
+     * `rt.spawnTaskSession` 已经在上面定义好了（它就是 receiver 里那一份），这里只是
+     * 把引用交过去。**注意顺序**：调度器创建必须晚于 `rt.spawnTaskSession` 的赋值。
+     */
     scheduler = createScheduler(rt)
+    // 兜底：装配顺序若被后人调换，`createScheduler` 里那份 `input.spawnSession` 是 undefined，
+    // 那就让调度器每次派单时**现取** `rt.spawnTaskSession`（见 scheduler.js 的 openSessionFor）。
     rt.scheduler = scheduler
     // 装配期自检（Task 14 §8-7）：串行通道 key 不能撞团队锁 key。用**真实**的团队 id 与成员
     // id 去试（拿固定的 't_00000000'/'a_00000000' 形状去试是恒真，等于没检）。机制本身要
@@ -1527,6 +1582,17 @@ export function apply(ctx, config = {}) {
 
   // ── ⑥ 事件接线 + 卸载 ─────────────────────────────────────────────────────────
   /**
+   * 闲置会话释放的定时器句柄（P2 / Q1）。
+   *
+   * ⚠️ **必须声明在 `apply` 作用域**，不能挨着它下面的 `onAgentStatus`。
+   * `onAgentStatus` 是**函数体**：写在那里面等于声明了一个局部变量，而真正的
+   * 赋值/清理在 `ctx.effect`（`apply` 作用域）里 —— 那里读到的 `idleTimer` 根本
+   * 不存在，于是插件在 `apply` 阶段直接抛
+   * `ReferenceError: idleTimer is not defined`，整个 agent-team 起不来（真机现象：
+   * 团队面板空、所有 `/api/agent-team/*` 回 401）。2026-12-06 深测踩到。
+   */
+  let idleTimer = null
+  /**
    * 一个 `agent/status` 边。
    *
    * 顺序不可换（Task 15 §9.1，以它为准而不是计划 Task 18 Step 1 第 3 条）：先 `onIdleEdge`
@@ -1590,8 +1656,10 @@ export function apply(ctx, config = {}) {
   let offStatus = () => undefined
   /** `system-prompt/assemble` 监听解绑函数（同上）。 */
   let offAssemble = () => undefined
-  /** `session/event` 监听解绑函数。 */
+  /** `session/event` 监听解绑函数（失败收尾）。 */
   let offSession = () => undefined
+  /** `session/event` 监听解绑函数（入模确认，P2）。 */
+  let offAck = () => undefined
   /**
    * 每个会话已处理到哪个 `seq`。
    *
@@ -1627,6 +1695,22 @@ export function apply(ctx, config = {}) {
     if (disposed) return
     const sessionId = sessionIdOfEvent(session) ?? sessionIdOfEvent(event)
     if (sessionId === null || failingSessions.has(sessionId)) return
+    // ★ P2 / 规格 §12.1 最后一行「用户修好即自愈」：一轮**正常结束**就说明凭据/模型/
+    //   余额至少现在是对的，把之前的 `blocked` / `paused` 标记清掉。
+    //   判据只看"真的跑完了"，不看用户点了什么 —— 按钮可以在没修好的时候被点。
+    const stopped = healthyTurnOf(event)
+    if (stopped) {
+      void (async () => {
+        try {
+          const where = await rt.locate(sessionId)
+          if (where === null) return
+          const cleared = await clearMemberBlock(rt, where)
+          if (cleared !== null) log.log('info', 'turn.recovered', { team: where.teamId, agent: where.agentId, was: cleared })
+        } catch {
+          // 清除失败不影响这一轮；下一次正常结束还会再试。
+        }
+      })()
+    }
     // 现行形状：单条事件。旧形状：整快照。两种都交给 `turnFailureOf` 判。
     const failures = event === undefined
       ? failedTurnsOf(session, seenTurnSeq, sessionId)
@@ -1654,9 +1738,15 @@ export function apply(ctx, config = {}) {
             tasks: outcome.failed,
             code: failure.code,
             message: failure.message,
+            failureClass: outcome.verdict?.class ?? null,
+            memberBlocked: outcome.memberBlocked === true,
+            memberPaused: outcome.memberPaused === true,
           })
           // 名额释放了就叫醒一次：可能还有排队任务等着派。
-          kickWithoutAwait(scheduler, where.teamId, where.agentId, kickHook)
+          // ★ 但**被封锁的成员不要叫醒** —— 调度器会拒（`blocked` 闸），叫醒只是空跑。
+          if (outcome.memberBlocked !== true) {
+            kickWithoutAwait(scheduler, where.teamId, where.agentId, kickHook)
+          }
         }
       } catch (error) {
         warn(`处理轮次失败时出错（不影响其它链路）：${String(error?.message ?? error)}`)
@@ -1676,6 +1766,24 @@ export function apply(ctx, config = {}) {
     offAssemble = subscribeAssemble(ctx, createAssembleHook(rt), warn)
     // ★ 轮次失败 → 任务失败（用户 2026-12-04：进行中的任务失败了要自己停止并报错）。
     offSession = subscribeSessionEvent(ctx, onSessionEvent, warn)
+
+    // ★ P2：**入模确认**（`acked_at`）。投递层能证明的最强事实是"宿主接受了"，而
+    //   "模型真的读到了"只有会话日志里的 `user/message` 能证明 —— 两者之间的窗口
+    //   正是重启对账误判的根源（见 `lib/ack-delivery.js` 头部）。
+    //   与上面那条订阅**分开挂**：一条的异常不该让另一条不工作（两条各自 try）。
+    offAck = subscribeSessionEvent(ctx, createAckHandler({
+      db: () => rt.db(),
+      sessionIdOf: (payload) => sessionIdOfEvent(payload),
+      onAcked: (info) => {
+        log.log(info.alreadyAcked === true ? 'debug' : 'info', 'delivery.acked', {
+          work: info.workId,
+          inbox: info.inboxId,
+          session: info.sessionId,
+          seq: info.seq,
+          ...(info.alreadyAcked === true ? { repeat: true } : {}),
+        })
+      },
+    }), warn)
 
     // ★ M1：Bot 身份段。每轮按 `context.agent.id` 现算"我是哪个 Bot"。
     //   与上面那个 assemble 钩子是**两件事**：钩子管"把工具补上"，这一段管"知道自己是谁"。
@@ -1747,6 +1855,35 @@ export function apply(ctx, config = {}) {
     }, retryMs)
     if (timer !== null && typeof timer.unref === 'function') timer.unref()
 
+    /**
+     * ★ P2 / Q1：**闲置任务会话释放**的定时器（与上面那个写权重试**分开**一条）。
+     *
+     * 为什么不搭在上面那条：那条只在"当前只读"时才动，写权在手时它是一个空转的 tick。
+     * 而释放会话恰恰只在**能写**（手里有写权）时才该做 —— 它是写名册的操作。
+     *
+     * 周期比阈值短得多（10 分钟扫一次、30 分钟才够格）：扫描很便宜（只读名册 + 任务目录），
+     * 而"够格"由 `idle-sessions.js` 判。测试可以注入 `config.setInterval` 手摇。
+     */
+    const sweepMs = Number.isFinite(config.sessionSweepMs) && config.sessionSweepMs >= 1000
+      ? config.sessionSweepMs
+      : 10 * 60 * 1000
+    // ★ 用独立的接缝：`config.setInterval` 已经被“写权重试”那条占用，而它的用例假设
+    //   那个替身**只有一个回调**（手摇一次就是一次写权重试）。把闲置扫描塞进同一个
+    //   替身会让那条用例手摇一次跑两件事，它就测不准了。
+    // ⚠️ 默认**不**挂：它是一个低频扫描，而宿主的生命周期里多一个定时器就多一份“
+    //   谁在哪一秒动了什么”的不确定性。所以只有配置里**显式给了**
+    //   `sessionSweepMs` 才挂；没给就完全不跑。这也让既有用例不受影响（它们
+    //   从来不会注入这个键）。
+    if (Number.isFinite(config.sessionSweepMs) && config.sessionSweepMs >= 1000) {
+      const everyIdle = typeof config.sessionSetInterval === 'function' ? config.sessionSetInterval : every
+      idleTimer = everyIdle(() => {
+        if (disposed) return
+        if (writeState.readOnly === true) return
+        void sweepIdleSessions().catch(() => undefined)
+      }, sweepMs)
+      if (idleTimer !== null && typeof idleTimer.unref === 'function') idleTimer.unref()
+    }
+
     // 卸载本体是 `releaseHostEntry`（与 `rt.dispose()` 同一个函数，Task 26 A-3）。
     return releaseHostEntry
   }, 'agent-team: host entry')
@@ -1775,6 +1912,14 @@ export function apply(ctx, config = {}) {
     if (timer !== null && typeof timer.clear === 'function') timer.clear()
     else if (timer !== null) clearInterval(timer)
     timer = null
+    if (idleTimer !== null) {
+      try {
+        clearInterval(idleTimer)
+      } catch {
+        // 已经清过了。
+      }
+      idleTimer = null
+    }
     // ① 先 dispose 调度器（Task 14 §8-4 的顺序）。
     if (scheduler !== null) {
       try {
@@ -1790,6 +1935,8 @@ export function apply(ctx, config = {}) {
     offAssemble = () => undefined
     offSession()
     offSession = () => undefined
+    offAck()
+    offAck = () => undefined
     // ③ 账本：有界等待在途边跑完（最多 `UNLOAD_GRACE_MS`），再等 `openDb` 落定，最后关。
     //    **不** dispose 任何会话（规格 §4.5）：会话的生命周期归宿主。
     return closeLedgerAfterInFlight()
@@ -2017,6 +2164,67 @@ async function settle(predicate, ms) {
  * @param {(root: string, teamId: string, agentId: string) => boolean} collide
  * @param {(message: string) => void} warn
  */
+/**
+ * 一轮对名册里的「闲置任务会话释放」（P2 / Q1、R4）。
+ *
+ * ## 为什么是「扫一遍全部团队」，而不是挂在某个事件上
+ *
+ * 因为"闲置"本身不产生事件 —— 没人发消息的那个时刻，任何东西都不会响。所以它只能是一个
+ * **低频扫描**（10 分钟一次，见装配处）。这与规格 §7.1「没有定时器」并不冲突：那一条说的是
+ * **派单调度**（不轮询就能派）；而"一个会话要不要收"本来就没有事件可依。这里只读名册与
+ * 任务目录，不触发任何派单。
+ *
+ * 三道闸都在判据里（`lib/idle-sessions.js`）：只收任务会话、只收没有开放 work 的、
+ * 只收超过阈值的。这里只负责"把结论落地"。
+ *
+ * @returns {Promise<{ released: string[], failed: Array<object>, detail: string }>}
+ */
+async function sweepIdleSessions() {
+  const released = []
+  const failed = []
+  if (typeof rt.readTeam !== 'function' || typeof rt.listTeams !== 'function') {
+    return { released, failed, detail: '读不到名册接口，跳过' }
+  }
+  let teams = []
+  try {
+    teams = (await rt.listTeams()).teams
+  } catch (error) {
+    return { released, failed, detail: `读团队列表失败：${String(error?.message ?? error)}` }
+  }
+  for (const summary of Array.isArray(teams) ? teams : []) {
+    const teamId = isRecord(summary) && typeof summary.id === 'string' ? summary.id : ''
+    if (teamId === '') continue
+    let team
+    try {
+      team = await rt.readTeam(teamId)
+    } catch {
+      continue
+    }
+    // 停掉的团队不扫：它不会再派活，但用户可能正在看那些会话。
+    if (team?.halted === true || team?.phase === 'halted') continue
+    let candidates = []
+    try {
+      candidates = await collectIdleCandidates({ rt, teamId, team, root: rt.root })
+    } catch (error) {
+      failed.push({ teamId, reason: `collect-failed: ${String(error?.message ?? error)}` })
+      continue
+    }
+    const idleMs = Number.isFinite(config.sessionIdleMs) && config.sessionIdleMs > 0
+      ? config.sessionIdleMs
+      : DEFAULT_IDLE_MS
+    const { release } = pickReleasable(candidates, { now: Date.now(), idleMs })
+    if (release.length === 0) continue
+    const outcome = await releaseIdleSessions({ rt, teamId, sessions: release })
+    released.push(...outcome.released)
+    for (const item of outcome.failed) failed.push({ teamId, ...item })
+  }
+  const detail = released.length === 0 && failed.length === 0
+    ? ''
+    : `释放 ${released.length} 条闲置任务会话${failed.length === 0 ? '' : `，${failed.length} 条没能释放`}`
+  if (detail !== '') log.log('info', 'sessions.swept', { released: released.length, failed: failed.length })
+  return { released, failed, detail }
+}
+
 async function selfCheckKeyCollision(rt, collide, warn) {
   try {
     const teams = await rt.teams()

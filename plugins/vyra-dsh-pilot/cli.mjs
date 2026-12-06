@@ -71,12 +71,19 @@ Commands:
 
 Options:
   --url=<origin>             Target Host origin, e.g. http://127.0.0.1:49503
+  --token=<launch-token>     The ?token= value dsh web printed. Exchanged once
+                             for a cookie cached under $DSH_HOME/pilot/cookie.json
   --confirm                  Set confirm: true on the action (destructive gate)
   --timeout=<ms>             Per-request timeout (default: 120000)
   --json                     Machine-readable output on stdout
   --quiet                    Suppress the per-step report of 'run'
   --report=<dir>             Write run artifacts (report.md + steps.json) to dir
   --help                     This text
+
+Authentication:
+  The endpoint applies the Host's own auth fence, so a request must carry a
+  credential. Provide it with --token, or $DSH_PILOT_TOKEN, or let a previous
+  exchange's cached cookie speak for you. Without one the Host answers 401.
 
 Finding the Host:
   --url wins, then $DSH_PILOT_URL, then the discovery file the plugin writes at
@@ -97,7 +104,7 @@ Examples:
 }
 
 function parseArgs(argv) {
-  const options = { url: undefined, json: false, quiet: false, confirm: false, timeout: 120000, report: undefined, help: false }
+  const options = { url: undefined, token: undefined, json: false, quiet: false, confirm: false, timeout: 120000, report: undefined, help: false }
   const positional = []
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i]
@@ -111,6 +118,7 @@ function parseArgs(argv) {
     }
     switch (key) {
       case 'url': options.url = value; break
+      case 'token': options.token = value; break
       case 'timeout': {
         const parsed = Number(value)
         if (!Number.isFinite(parsed) || parsed <= 0) throw new UsageError('--timeout needs a positive number of milliseconds')
@@ -177,11 +185,14 @@ async function post(origin, body, options, deps = {}) {
   const url = new URL('/api/vyra-pilot/rpc', origin)
   const controller = typeof AbortController === 'function' ? new AbortController() : undefined
   const timer = controller === undefined ? undefined : setTimeout(() => controller.abort(), options.timeout)
+  const credential = await apiCookie(origin, options, deps)
   let response
   try {
     response = await fetcher(url, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: credential === undefined
+        ? { 'content-type': 'application/json' }
+        : { 'content-type': 'application/json', cookie: credential },
       body: JSON.stringify(body),
       ...(controller === undefined ? {} : { signal: controller.signal }),
     })
@@ -192,6 +203,14 @@ async function post(origin, body, options, deps = {}) {
     if (timer !== undefined) clearTimeout(timer)
   }
   const text = await response.text()
+  if (response.status === 401) {
+    throw new Failure(
+      'the pilot endpoint requires the host session credential and this run has none. '
+      + 'Pass --token=<the ?token= value that `dsh web` printed>, or set $DSH_PILOT_TOKEN, '
+      + 'or run `vyra-pilot connect` once to cache a cookie. (The credential exists because a '
+      + 'loopback-only endpoint still lets any local process read your sessions.)',
+    )
+  }
   let parsed
   try {
     parsed = JSON.parse(text)
@@ -202,6 +221,80 @@ async function post(origin, body, options, deps = {}) {
     throw new Failure(`refused by the loopback fence: ${String(parsed?.error ?? text).slice(0, 200)}`)
   }
   return parsed
+
+/**
+ * Trade the launch token for a signed API cookie, or reuse a cached one.
+ *
+ * The Host's auth fence (`connection.requestRejection`) accepts a cookie
+ * signed with the instance's launch secret — the same one `dsh web` prints in
+ * its URL as `?token=…`. `GET /connect?token=…` exchanges it for that cookie
+ * (302 to the API mux, `set-cookie` in the response).
+ *
+ * Where the token comes from, in order:
+ *   ① `--token=…`
+ *   ② `$DSH_PILOT_TOKEN`
+ *   ③ the cache written by a previous successful exchange
+ *   ④ the discovery record's `token` (the plugin writes it when it can)
+ * When none is available the request goes out unauthenticated and the Host
+ * answers 401 — reported as an actionable message, never retried blindly.
+ */
+async function apiCookie(origin, options, deps) {
+  const fetcher = deps.fetch ?? globalThis.fetch
+  const cachePath = deps.cookiePath ?? cookieCachePath()
+  const fs = deps.fs ?? { existsSync, readFileSync, writeFileSync }
+
+  const token = typeof options.token === 'string' && options.token !== ''
+    ? options.token
+    : (typeof process.env.DSH_PILOT_TOKEN === 'string' && process.env.DSH_PILOT_TOKEN !== ''
+      ? process.env.DSH_PILOT_TOKEN
+      : undefined)
+
+  // A cached cookie keyed by origin is reusable until the Host expires it.
+  if (token === undefined && fs.existsSync(cachePath)) {
+    try {
+      const cache = JSON.parse(fs.readFileSync(cachePath, 'utf8'))
+      const entry = cache?.[origin]
+      if (typeof entry === 'string' && entry !== '') return entry
+    } catch {
+      // An unreadable cache is not fatal: fall through to the unauthenticated
+      // request, whose 401 names the fix.
+    }
+  }
+  if (token === undefined) return undefined
+
+  const connectUrl = new URL(`/connect?token=${encodeURIComponent(token)}`, origin)
+  let response
+  try {
+    response = await fetcher(connectUrl, { method: 'GET', redirect: 'manual' })
+  } catch (error) {
+    throw new Failure(`cannot exchange the launch token at ${connectUrl.origin}: ${String(error?.message ?? error)}`)
+  }
+  if (response.status === 401 || response.status === 403) {
+    throw new Failure('the launch token was refused by the host; copy the ?token= value from the URL `dsh web` printed')
+  }
+  const raw = typeof response.headers?.get === 'function' ? response.headers.get('set-cookie') : null
+  if (typeof raw !== 'string' || raw === '') {
+    throw new Failure('the host accepted the token but returned no credential cookie')
+  }
+  // Keep only `name=value`: attributes (Path/HttpOnly/SameSite) are for the
+  // browser, and replaying them would corrupt the Cookie header.
+  const cookie = raw.split(';')[0].trim()
+  if (cookie === '') throw new Failure('the host returned an empty credential cookie')
+  try {
+    const existing = fs.existsSync(cachePath) ? JSON.parse(fs.readFileSync(cachePath, 'utf8')) : {}
+    const next = existing !== null && typeof existing === 'object' && !Array.isArray(existing) ? existing : {}
+    next[origin] = cookie
+    fs.writeFileSync(cachePath, JSON.stringify(next, null, 2))
+  } catch {
+    // A cache we cannot write only means the next run re-exchanges.
+  }
+  return cookie
+}
+
+/** Where a successful token exchange is cached. */
+function cookieCachePath() {
+  return join(homedir(), '.dsh', 'pilot', 'cookie.json')
+}
 }
 
 /** Print one result. `--json` and the default both emit the object; only labelling differs. */

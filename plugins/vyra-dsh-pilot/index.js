@@ -279,6 +279,27 @@ export function createEndpoint(pilot, fence = {}) {
       res.end(refused)
       return
     }
+    // The host's OWN auth fence, exactly as dsh-vyra-agent-team applies it.
+    //
+    // Loopback-only is not the same as authenticated: any process on this
+    // machine — and any OTHER page the user has open — can reach
+    // 127.0.0.1:PORT. An anonymous call to this endpoint returned 490 KB of
+    // session data, while the team surface on the SAME host answered 401 for
+    // the same unauthenticated request (found by the 2026-12-06 deep test).
+    // Two plugins on one host must not disagree about who may read the user's
+    // conversations.
+    //
+    // Fail-closed, like the reference: no `connection` service, a throwing
+    // fence, or a value outside {undefined, 401, 403} all refuse. `undefined`
+    // is the ONLY放行 value.
+    if (fence.authorize !== false) {
+      const verdict = askHostFence(fence.connection, req)
+      if (verdict !== undefined) {
+        res.writeHead(verdict.status, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' })
+        res.end(verdict.reason)
+        return
+      }
+    }
     if (req.method !== 'POST') {
       send(res, 405, failure('the pilot RPC endpoint accepts POST {action, args}'))
       return
@@ -306,6 +327,47 @@ export function createEndpoint(pilot, fence = {}) {
     } catch (err) {
       send(res, 400, failure(String(err?.message || err)))
     }
+  }
+}
+
+/**
+ * Ask the host's auth fence about one request.
+ *
+ * @returns `undefined` to proceed, or `{ status, reason }` to refuse.
+ *
+ * Contract (the host's): `connection.requestRejection(req)` returns
+ * `undefined` to allow, or `401`/`403` to reject. Anything else is a broken
+ * fence and is treated as a refusal — this is a fail-CLOSED door, so an
+ * implementation bug must not read as "allowed".
+ *
+ * When the service is absent the request is refused with 503 rather than
+ * allowed: a missing fence is a wiring error, not "this machine is trusted".
+ */
+function askHostFence(connection, req) {
+  if (connection === null || connection === undefined || typeof connection.requestRejection !== 'function') {
+    return {
+      status: 503,
+      reason: 'the pilot endpoint is refusing requests because the host auth fence (connection) is unavailable',
+    }
+  }
+  let verdict
+  try {
+    verdict = connection.requestRejection(req)
+  } catch (error) {
+    return { status: 500, reason: `the host auth fence threw; refusing: ${String(error?.message ?? error)}` }
+  }
+  if (verdict === undefined) return undefined
+  if (verdict === 401 || verdict === 403) {
+    return {
+      status: verdict,
+      reason: verdict === 401
+        ? 'unauthorized: the pilot endpoint needs the host session credential'
+        : 'forbidden: cross-origin or otherwise disallowed request',
+    }
+  }
+  return {
+    status: 500,
+    reason: `the host auth fence returned ${String(verdict)}; only 401, 403 or undefined are valid`,
   }
 }
 
@@ -473,7 +535,20 @@ export function apply(ctx, config) {
       return owner.webServer.register({
         kind: 'exact',
         path: RPC_PATH,
-        handler: createEndpoint(pilot, { bindHost }),
+        handler: createEndpoint(pilot, {
+          bindHost,
+          // Resolved PER REQUEST, never captured: the connection service can
+          // be mounted after this effect runs, and a captured `undefined`
+          // would make the door refuse everything for the rest of the
+          // process. An accessor keeps the wiring honest.
+          get connection() {
+            try {
+              return owner.get?.('connection')
+            } catch {
+              return undefined
+            }
+          },
+        }),
       })
     }, 'dsh-vyra-dsh-pilot: rpc endpoint')
   })
