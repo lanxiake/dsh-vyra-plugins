@@ -879,13 +879,21 @@ export function apply(ctx, config = {}) {
     handleConversation,
   })
 
+  /**
+   * 只管入库、绝不回复的闸门。
+   * 试运行 / 手动刷新期间打开它，后台轮询就只同步消息，不会替 AI 发话。
+   * 之前没有这道闸，试运行期间轮询照样在回复，结果测试消息真的发给了买家。
+   */
+  let replySuspended = false
+
   async function pollChats({ force = false } = {}) {
     // 登录失效/已退出时不轮询：没有有效 cookie 时任何 IM 调用都只会报错。
     // （以前只判 valid===false，但 worker 永远回 valid:true，这条从没生效过。）
     if (!canReachPlatform()) return { scanned: 0, replied: 0, total: 0 }
     try {
       // 分页保持保守（60）：fetch-num 越大越容易被闲鱼流控。
-      const stats = await chatSync.sync({ reply: true, limit: 60, historyLimit: 30, force })
+      // reply 受闸门控制：试运行/手动刷新期间只入库不回复。
+      const stats = await chatSync.sync({ reply: !replySuspended, limit: 60, historyLimit: 30, force })
       if (stats.flowControlled) log('chat poll: 被流控，本轮跳过，冷却后重试')
       else if (stats.degraded) {
         // 会话列表走了备用路径：不报错（仍能拿到买家会话），但要让人知道可能不全。
