@@ -20,12 +20,31 @@ const REPLY_TOOL = 'send_buyer_reply'
  *   - 没昵称时才退回「买家」或后四位，绝不用一长串数字 ID 当名字
  *   - 客服名为空就只写买家昵称
  */
-export function sessionTitleFor(service, buyerNick, buyerId = '') {
+/**
+ * Agent 会话标题：【客服名】买家昵称 · 商品
+ *
+ * 为什么要带商品：同一个买家可能为不同商品各开一个会话（这是刻意的，
+ * 「一个商品 + 一个买家 = 一个固定会话」）。只写昵称的话侧栏里会出现
+ * 好几个一模一样的标题，根本分不清是哪个商品。
+ *
+ * @param {object} service  客服配置（用 name）
+ * @param {string} buyerNick 买家昵称（完整名，非打码名）
+ * @param {string} buyerId 买家 id（昵称缺失时取后四位兜底）
+ * @param {object} [extra]  { itemTitle, itemId }
+ */
+export function sessionTitleFor(service, buyerNick, buyerId = '', extra = {}) {
   const nick = String(buyerNick || '').replace(/\s+/g, ' ').trim()
   const tail = String(buyerId || '').replace(/\D/g, '').slice(-4)
   const who = nick || (tail ? `买家${tail}` : '买家')
   const name = String(service?.name || '').trim()
-  return name ? `【${name}】${who}` : who
+  const base = name ? `【${name}】${who}` : who
+  // 商品名可能很长，截一段避免标题撑爆侧栏；没有商品名就退回商品 id 尾号。
+  const rawTitle = String(extra?.itemTitle || '').replace(/\s+/g, ' ').trim()
+  const itemId = String(extra?.itemId || '').replace(/\D/g, '')
+  let item = rawTitle
+  if (!item && itemId) item = `商品${itemId.slice(-6)}`
+  if (item) item = item.length > 18 ? `${item.slice(0, 18)}…` : item
+  return item ? `${base} · ${item}` : base
 }
 
 export function stripFrontmatter(md) {  const text = String(md || '')
@@ -206,9 +225,13 @@ export function createAi({ config = {}, store, agent, logger = () => {}, toolNam
     if ((counts.get(cid) || 0) >= maxRepliesPerChat) return { reason: 'max-replies' }
 
     const built = await buildPrompt({ text, itemId, history, selfUserId, accountId, item, service })
-    // 会话名统一成【客服名】买家昵称——买家要看的是「谁在跟我说话」，
-    // 不是商品名；昵称不截断，且不能用 ID 顶替（ID 对买家毫无意义）。
-    const title = sessionTitleFor(service, buyerNick, cid)
+    // 会话名：【客服名】买家昵称 · 商品。
+    // 必须带商品：同一个买家会为不同商品各开一个会话（一个商品+一个买家=一个
+    // 固定会话），只写昵称的话侧栏里会并排好几个一模一样的标题，分不清是哪个。
+    const title = sessionTitleFor(service, buyerNick, cid, {
+      itemTitle: item?.title || '',
+      itemId,
+    })
     // 客服可以单独指定模型，格式 provider:model。
     const [routeProvider, ...routeModel] = String(service.model || '').split(':')
     const modelChoice = routeProvider && routeModel.length
