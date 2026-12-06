@@ -78,13 +78,18 @@ export function createDshAgent({ agents, getAgents, sessionTitle, config = {}, l
     // 否则运行时报 "agent has no provider/model"。优先级：
     // 客服指定的模型 → 插件配置 → DSH 当前默认模型。
     let agentOptions = route ?? (provider ? { provider, model } : null)
+    // 默认模型取不到时必须把原因记下来。以前只记 route=none，
+    // 查的时候完全看不出是「服务没有」还是「有服务但返回空」还是「抛异常」。
+    let defaultProbe = ''
     if (!agentOptions) {
       try {
         const sel = getDefaultModel?.()
+        defaultProbe = sel ? `sel=${JSON.stringify({ p: sel.provider, m: sel.model })}` : 'sel=null'
         if (sel?.provider && sel?.model) agentOptions = { provider: sel.provider, model: sel.model }
-      } catch {
-        // 默认模型读不到就交给 create 报错
+      } catch (e) {
+        defaultProbe = `throw=${String(e?.message || e).slice(0, 80)}`
       }
+      if (typeof noteDiag === 'function') noteDiag({ stage: 'route-resolve', defaultProbe, hasAgentOptions: Boolean(agentOptions) })
     }
     // 旧会话 resume 会沿用创建时的模型；模型下线后每轮都报
     // UNKNOWN_MODEL / "has no configured model"。校验一次，失效就改用当前默认模型。
@@ -430,14 +435,23 @@ export function createDshAgent({ agents, getAgents, sessionTitle, config = {}, l
       liveHandles.delete(sessionId)
     }
 
-    const modelChoiceSafe = model && model.provider && model.model ? `${model.provider}:${model.model}` : 'none'
+    // 记的是**真正生效**的模型，不是 ask() 的入参。
+    // 以前这里写的是 model（客服配置），客服留空「跟随宿主」时它恒为 null，
+    // 于是 detail 永远是 route=none——把人往「没配模型」上引，实际模型是好的。
+    // 入参只是「客服硬指定」的那一路，默认模型与回退都在 agentOptions 里。
+    const effective = (typeof agentOptions === 'object' && agentOptions?.provider && agentOptions?.model)
+      ? `${agentOptions.provider}:${agentOptions.model}`
+      : (model && model.provider && model.model ? `${model.provider}:${model.model}` : 'none')
+    const routeSource = model && model.provider && model.model
+      ? 'service'
+      : (effective === 'none' ? 'none' : 'default')
     return {
       text: slot.text || null,
       error: slot.text ? '' : 'empty-reply',
       detail: slot.text
         ? ''
         // 空回复时把现场信息带出去，便于判断是模型没调工具、还是被限制/超时。
-        : `route=${modelChoiceSafe} allowedTools=${Array.isArray(allowedTools) ? allowedTools.length : 'all'} session=${sessionId} slotHadText=${Boolean(replySlots.get(sessionId)?.text)}`,
+        : `route=${effective}(${routeSource}) probe=${defaultProbe || 'n/a'} allowedTools=${Array.isArray(allowedTools) ? allowedTools.length : 'all'} session=${sessionId} slotHadText=${Boolean(replySlots.get(sessionId)?.text)}`,
     }
   }
 
