@@ -82,14 +82,33 @@ test('resolveOrigin: a recorded pid that is gone marks the record stale', () => 
 
 // --- wire -----------------------------------------------------------------
 
+/**
+ * Dependencies that keep `post` off the real machine.
+ *
+ * `post` resolves the launch token through the CLI's dependency bundle:
+ * `--token` → `$DSH_PILOT_TOKEN` → the DISCOVERY FILE → the cookie cache. A test
+ * that passes only `fetch` therefore still reads the developer's real
+ * `$DSH_HOME/pilot/endpoint.json` — and once the plugin started writing the
+ * token there, these tests began trying to exchange the developer's real token
+ * over a fake fetch. Isolating the discovery path and the cookie cache is what
+ * makes case (c) a unit test rather than an accident of whose machine runs it.
+ */
+function isolated(overrides = {}) {
+  return {
+    discoveryPath: join(tmpdir(), 'vyra-pilot-no-such-endpoint.json'),
+    cookiePath: join(tmpdir(), 'vyra-pilot-no-such-cookie.json'),
+    ...overrides,
+  }
+}
+
 test('post: sends the pilot envelope and returns the parsed answer', async () => {
   const seen = []
-  const value = await post('http://127.0.0.1:1', { action: 'host.status', args: {} }, { timeout: 1000 }, {
+  const value = await post('http://127.0.0.1:1', { action: 'host.status', args: {} }, { timeout: 1000 }, isolated({
     fetch: async (url, init) => {
       seen.push({ url: String(url), body: JSON.parse(init.body) })
       return new Response(JSON.stringify({ status: 'ok' }), { status: 200 })
     },
-  })
+  }))
   assert.equal(value.status, 'ok')
   assert.equal(seen[0].url, 'http://127.0.0.1:1/api/vyra-pilot/rpc')
   assert.deepEqual(seen[0].body, { action: 'host.status', args: {} })
@@ -97,11 +116,11 @@ test('post: sends the pilot envelope and returns the parsed answer', async () =>
 
 test('post: a 403 names the fence, a non-JSON answer names the status', async () => {
   await assert.rejects(
-    post('http://127.0.0.1:1', { action: 'x' }, { timeout: 1000 }, { fetch: async () => new Response(JSON.stringify({ error: 'host "evil" is not loopback' }), { status: 403 }) }),
+    post('http://127.0.0.1:1', { action: 'x' }, { timeout: 1000 }, isolated({ fetch: async () => new Response(JSON.stringify({ error: 'host "evil" is not loopback' }), { status: 403 }) })),
     /loopback fence/,
   )
   await assert.rejects(
-    post('http://127.0.0.1:1', { action: 'x' }, { timeout: 1000 }, { fetch: async () => new Response('not json', { status: 500 }) }),
+    post('http://127.0.0.1:1', { action: 'x' }, { timeout: 1000 }, isolated({ fetch: async () => new Response('not json', { status: 500 }) })),
     /non-JSON/,
   )
 })

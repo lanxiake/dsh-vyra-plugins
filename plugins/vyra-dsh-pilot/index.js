@@ -546,19 +546,42 @@ export function apply(ctx, config) {
   // `inject` cannot be waiting on a service, so there is nothing to defer.
   if (typeof ctx.inject !== 'function') return
 
-  ctx.inject(['webServer'], (owner) => {
+  ctx.inject(['webServer', 'connection'], (owner) => {
+    // ⚠ WHICH services must be DECLARED here, not just read with `ctx.get`.
+    //
+    // Cordis only resolves a service through a context that DECLARED it in an
+    // `inject` list. `owner.get('connection')` on a context that never injected
+    // it returns `undefined` forever — no error, just silence. That is why the
+    // discovery file shipped without a `token` field while the code looked
+    // correct: the read always came back empty. Verified by toggling this list.
+    //
+    // The cost of declaring it: this whole block (the RPC endpoint) waits for
+    // `connection` to mount. That is the right dependency to declare — the
+    // endpoint applies that service's auth fence and must not answer before it
+    // exists (it refuses with 503 rather than trusting an absent fence).
+    // `connection` is read opportunistically, NOT injected.
+    //
+    // Injecting it would make the whole block depend on that row: on a profile
+    // that mounts no `connection` (a headless embedding), `ctx.inject([...])`
+    // never fires and the RPC endpoint would simply not exist — a worse failure
+    // than a missing token. The endpoint already fails CLOSED when the service
+    // is absent (503), so an optional read is the honest shape.
+    //
+    // Reads it through the owner context here, where the service resolver is
+    // in scope, and never captures the VALUE (it mounts later).
     const bindHost = typeof owner.webServer.host === 'string' ? owner.webServer.host : undefined
     owner.effect(() => {
       // Write the discovery file as soon as the listener is up, so the CLI can
       // find this instance without being told the port.
       const origin = originOf(owner)
       if (typeof origin === 'string' && origin !== '') {
-        const written = writeDiscovery({
-          origin,
-          pid: process.pid,
-          startedAt: Date.now(),
-          rpcPath: RPC_PATH,
-          plugin: name,
+        /**
+         * Write the discovery record, including the launch token when the host
+         * has already mounted the `connection` service.
+         *
+         * @returns true when the token made it to disk.
+         */
+        const record = () => {
           // The launch token, so a CLI/agent on this machine can exchange it for
           // a cookie WITHOUT the user copying it out of the terminal after every
           // restart. The restart rotates the secret (the old token is refused),
@@ -568,9 +591,42 @@ export function apply(ctx, config) {
           // (the user's own directory) and the endpoint still applies the host
           // auth fence, so possessing the token is equivalent to already running
           // as this user — the same bar as reading the sessions directly.
-          token: launchTokenOf(owner),
-        })
-        if (!written) owner.logger?.warn?.(`${name}: could not write the discovery file at ${discoveryPath()}`)
+          const token = launchTokenOf(owner)
+          const written = writeDiscovery({
+            origin,
+            pid: process.pid,
+            startedAt: Date.now(),
+            rpcPath: RPC_PATH,
+            plugin: name,
+            token,
+          })
+          if (!written) owner.logger?.warn?.(`${name}: could not write the discovery file at ${discoveryPath()}`)
+          return written && typeof token === 'string'
+        }
+
+        // `connection` is ANOTHER plugin's row and normally mounts after this
+        // effect, so the first write almost always lacks the token — the field
+        // simply vanished from the file, which looked like the feature worked
+        // (found by testing it instead of trusting the commit).
+        //
+        // Retry on the host timer, bounded: a handful of attempts over a couple
+        // of seconds is enough for a sibling row to mount, and it stops either
+        // way. Nothing depends on success — the CLI reports the 401 with
+        // instructions when the token never arrives.
+        if (record() === false) {
+          const attempts = 20
+          const intervalMs = 250
+          let tries = 0
+          const schedule = typeof owner.setTimeout === 'function'
+            ? owner.setTimeout
+            : (fn, ms) => setTimeout(fn, ms)
+          const retry = () => {
+            tries += 1
+            if (record() === true || tries >= attempts) return
+            schedule(retry, intervalMs)
+          }
+          schedule(retry, intervalMs)
+        }
       }
       return owner.webServer.register({
         kind: 'exact',

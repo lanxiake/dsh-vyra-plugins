@@ -10,7 +10,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { createEndpoint, fenceProblem, writeDiscovery, failure } from '../index.js'
+import { createEndpoint, fenceProblem, launchTokenOf, writeDiscovery, failure } from '../index.js'
 import { detectHostShape, planRelaunch, relaunchArgs, relaunchLauncherScript, resolveDshBin } from '../domains/host.js'
 
 // --- fence ---------------------------------------------------------------
@@ -311,6 +311,63 @@ test('host shape: an unrecognised packaged entry stays conservatively hosted', (
   })
   assert.equal(shape.hosted, true)
   assert.equal(shape.kind, 'desktop-shell')
+})
+
+test('launchTokenOf reads the host token off authenticatedUrl', () => {
+  // The discovery file carries this token so a CLI on this machine can
+  // authenticate without the user copying it out of the terminal after a
+  // restart (a relaunch rotates the secret).
+  //
+  // ⚠ This only works when `connection` is DECLARED in the plugin's
+  // `ctx.inject([...])` list: Cordis resolves a service only through a context
+  // that declared it, so `owner.get('connection')` returns `undefined` forever
+  // when it was not injected — no error, just silence. That is exactly how the
+  // first version shipped a discovery file with no `token` field while the code
+  // read correctly. The test below pins the resolver side; the inject list is
+  // asserted in index.test-adjacent checks because it is module wiring.
+  const owner = {
+    get: (key) => (key === 'connection'
+      ? { authenticatedUrl: (base) => `${base}?token=HOST-TOKEN` }
+      : undefined),
+    webServer: { getOrigin: () => 'http://127.0.0.1:49503', host: '127.0.0.1', port: 49503 },
+  }
+  assert.equal(launchTokenOf(owner), 'HOST-TOKEN')
+
+  // No service, no method, or a URL without a token all yield undefined rather
+  // than throwing: the endpoint still works, the CLI just reports the 401.
+  assert.equal(launchTokenOf({ get: () => undefined, webServer: owner.webServer }), undefined)
+  assert.equal(launchTokenOf({ get: () => ({}), webServer: owner.webServer }), undefined)
+  assert.equal(launchTokenOf({
+    get: () => ({ authenticatedUrl: () => 'http://127.0.0.1:1/' }),
+    webServer: owner.webServer,
+  }), undefined)
+  assert.equal(launchTokenOf({
+    get: () => ({ authenticatedUrl: () => { throw new Error('boom') } }),
+    webServer: owner.webServer,
+  }), undefined)
+})
+
+test('the endpoint module declares every service it resolves', () => {
+  // A structural guard for the same trap: list the services index.js happens
+  // to resolve through `get()` AND the ones it declares, so an undeclared read
+  // added later fails here instead of silently returning undefined at runtime.
+  const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+  const declared = new Set()
+  for (const match of source.matchAll(/ctx\.inject\(\s*\[([^\]]*)\]/gu)) {
+    for (const name of match[1].split(',')) {
+      const trimmed = name.trim().replace(/^['"]|['"]$/gu, '')
+      if (trimmed !== '') declared.add(trimmed)
+    }
+  }
+  // `get('x')` / `get?.('x')` calls on a CONTEXT (not on a plain object).
+  const resolved = new Set()
+  for (const match of source.matchAll(/\b(?:owner|ctx)\??\.get\??\.\(\s*['"]([a-zA-Z]+)['"]/gu)) {
+    resolved.add(match[1])
+  }
+  for (const name of resolved) {
+    if (name === 'skills') continue // injected in its own block above
+    assert.ok(declared.has(name), `index.js resolves "${name}" but never declares it in ctx.inject — Cordis will return undefined`)
+  }
 })
 
 test('planRelaunch refuses an empty bin and otherwise builds a bounded plan', () => {
