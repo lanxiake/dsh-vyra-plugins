@@ -221,7 +221,15 @@ export function createHandler({ routes, bindHost, log }) {
       })
       sendJson(res, 200, result ?? { ok: true })
     } catch (error) {
-      log?.('media-studio route failed', error)
+      // The caller only ever sees a stack-free envelope, so this line is the
+      // sole record of what actually broke. Keep both sinks: the host logger
+      // for the operator, and stderr so a dev run shows it immediately.
+      log?.('route failed ' + req.method + ' ' + req.url + ': ' + (error?.message ?? error), error)
+      try {
+        process.stderr.write('[media-studio] route failed ' + req.method + ' ' + req.url + ': ' + String(error?.stack ?? error) + '\n')
+      } catch {
+        // A closed stderr must not mask the real error.
+      }
       sendJson(res, 500, failure('internal', '内部错误'))
     }
   }

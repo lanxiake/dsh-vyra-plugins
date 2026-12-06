@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Walk the whole workflow against the running DSH host — not a stub.
  *
  * Every call here crosses the real fence, the real SQLite backend and the
@@ -94,7 +94,7 @@ refused('缺红线被拒', noRedLine, '红线')
 step('2 画像与支柱')
 const persona1 = ok(
   '建画像：接私活的后端',
-  await call('POST', '/api/media-studio/assets/personas', {
+  await call('POST', '/api/media-studio/assets/persona', {
     accountId,
     name: '接私活的后端',
     pain: '投了十家没一家回，怀疑自己写得太差',
@@ -104,7 +104,7 @@ const persona1 = ok(
 )
 const persona2 = ok(
   '建画像：做副业的设计',
-  await call('POST', '/api/media-studio/assets/personas', {
+  await call('POST', '/api/media-studio/assets/persona', {
     accountId,
     name: '做副业的设计',
     pain: '作品散落在各处，凑不成一个链接',
@@ -116,41 +116,32 @@ const p1 = persona1.persona?.id ?? persona1.item?.id
 const p2 = persona2.persona?.id ?? persona2.item?.id
 check('两个画像都有 id', Boolean(p1 && p2), `${p1} / ${p2}`)
 
-const loosePillar = await call('POST', '/api/media-studio/assets/pillars', {
-  accountId,
-  name: '随便聊聊',
+const loosePillar = await call('PATCH', `/api/media-studio/accounts/${accountId}`, {
+  pillars: [{ name: '随便聊聊' }],
 })
 refused('不挂受众的支柱被拒', loosePillar, '受众')
 
-const pillar1 = ok(
-  '建支柱：接单经验 → 接私活的后端',
-  await call('POST', '/api/media-studio/assets/pillars', {
-    accountId,
-    name: '接单经验',
-    personaIds: [p1],
+// Pillars are not a generic asset kind — they live on the account, so they are
+// written by patching it. One patch carries all three, which also exercises
+// "a later patch does not drop what an earlier one set".
+const withPillars = ok(
+  '建三条支柱（接单经验 / 作品集演示 / 踩坑记录）',
+  await call('PATCH', `/api/media-studio/accounts/${accountId}`, {
+    pillars: [
+      { name: '接单经验', personaIds: [p1] },
+      { name: '作品集演示', personaIds: [p2] },
+      { name: '踩坑记录', personaIds: [p1, p2] },
+    ],
   }),
 )
-const pillar2 = ok(
-  '建支柱：作品集演示 → 设计',
-  await call('POST', '/api/media-studio/assets/pillars', {
-    accountId,
-    name: '作品集演示',
-    personaIds: [p2],
-  }),
-)
-const pillar3 = ok(
-  '建支柱：踩坑记录 → 两边都挂',
-  await call('POST', '/api/media-studio/assets/pillars', {
-    accountId,
-    name: '踩坑记录',
-    personaIds: [p1, p2],
-  }),
-)
-const k1 = pillar1.pillar?.id ?? pillar1.item?.id
-const k2 = pillar2.pillar?.id ?? pillar2.item?.id
-const k3 = pillar3.pillar?.id ?? pillar3.item?.id
+const pillars = withPillars.account?.pillars ?? []
+check('支柱落库三条且都挂了受众', pillars.length === 3 && pillars.every((x) => x.personaIds?.length >= 1),
+  JSON.stringify(pillars.map((x) => [x.name, x.personaIds?.length])))
+const k1 = pillars[0]?.id
+const k2 = pillars[1]?.id
+const k3 = pillars[2]?.id
 
-const assetList = await call('GET', '/api/media-studio/assets/personas')
+const assetList = await call('GET', '/api/media-studio/assets/persona')
 check('画像可列出', Array.isArray(assetList.json?.items) && assetList.json.items.length >= 2, `count=${assetList.json?.items?.length}`)
 
 // ── 3. 发现与采集 ───────────────────────────────────────────────
