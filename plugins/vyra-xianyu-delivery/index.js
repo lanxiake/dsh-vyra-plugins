@@ -896,11 +896,16 @@ export function apply(ctx, config = {}) {
       const last = (history || []).reduce((acc, m) => (
         !acc || Number(m.created_at) > Number(acc.created_at) ? m : acc
       ), null)
+      // 昵称修正：会话列表接口返回的是平台脱敏后的淘宝昵称（如「历***蛋」），
+      // 完整昵称只在消息记录里。同一个 uid 在库里可能显示成两个「历***蛋」，
+      // 根本分不出是谁。这里用消息里出现过的完整昵称覆盖掉打码名。
+      const fullNick = pickFullNick(history, selfUserId)
       if (last) {
         store.upsertChatMeta({
           cid,
           accountId: account(),
-          peerNick: String(meta.peer_nick || meta.send_user_name || last.send_user_name || ''),
+          // 优先用消息里的完整昵称；退回到 meta 里的（可能已被平台打码）。
+          peerNick: String(fullNick || meta.peer_nick || meta.send_user_name || last.send_user_name || ''),
           peerUserId: String(meta.peer_user_id || last.send_user_id || ''),
           itemId: String(meta.item_id || ''),
           itemTitle: String(meta.item_title || ''),
@@ -965,6 +970,25 @@ export function apply(ctx, config = {}) {
   // 正在处理中的买家消息（按 message_id，退化到 cid）。
   // 事件推送与轮询是两条独立路径，靠它避免同一条消息被回复两次。
   const inFlightKeys = new Set()
+
+  /**
+   * 从一段历史里挑出买家的「完整昵称」。
+   *
+   * 会话列表接口给的是平台脱敏后的淘宝昵称（例如「历***蛋」），同一个 uid
+   * 可能在列表里出现成两个一模一样的打码名，根本分不清是谁。完整昵称只在
+   * 消息记录里，所以这里优先取不含 '*' 的那个，且只认买家自己发的
+   * （排除「交易消息」「等待你发货」这类系统占位名）。
+   */
+  function pickFullNick(history, selfId) {
+    const self = String(selfId || '')
+    const BAD = /^(交易消息|等待你发货|买家已拍下|快给ta|我已付款|你有一条新消息|我完成|对方|未知)/
+    const candidates = (history || [])
+      .filter((m) => String(m.send_user_id || '') !== self)
+      .map((m) => String(m.send_user_name || '').trim())
+      .filter((n) => n && !n.includes('*') && !BAD.test(n))
+    // 取最后一次出现的：昵称可能改过，最近的才是现名。
+    return candidates.length ? candidates[candidates.length - 1] : ''
+  }
 
   async function pollChats({ force = false } = {}) {
     // 登录失效/已退出时不轮询：没有有效 cookie 时任何 IM 调用都只会报错。
