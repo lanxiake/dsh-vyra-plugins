@@ -89,10 +89,28 @@ await check('工厂能造出夸克与百度', () => {
     }
   }
 })
-await check('百度未登录时不会被误判为已授权', async () => {
+await check('百度路径按 /apps/bdpan 相对解析', async () => {
+  const b = createProvider('baidu')
+  // 面板里可能填这几种写法，解析结果必须一致（都是相对 /apps/bdpan）。
+  const want = '开源项目资源/素材/x.zip'
+  for (const input of ['开源项目资源/素材/x.zip', '/开源项目资源/素材/x.zip', '/apps/bdpan/开源项目资源/素材/x.zip']) {
+    const t = await b.resolve(input)
+    eq(t.path, want, `${input} 解析错误`)
+  }
+})
+await check('百度授权状态能被正确识别（不依赖固定登录态）', async () => {
   const b = createProvider('baidu')
   const a = await b.authState()
-  eq(a.state, 'unauthorized', '当前应识别为未授权')
+  // 这台机器可能已授权也可能没有，两种都合法；关键是状态值必须落在已知集合里，
+  // 不能把「未登录」和「已登录」搞混（曾经把 whoami 的 exit 0 当已登录）。
+  const allowed = ['authorized', 'unauthorized', 'unknown']
+  assert(allowed.includes(a.state), `状态值不合法：${a.state}`)
+  // 再独立核一次 bdpan 自己的说法，两者必须一致。
+  const probe = await b.probe()
+  if (typeof probe?.authenticated === 'boolean') {
+    const expect = probe.authenticated ? 'authorized' : 'unauthorized'
+    eq(a.state, expect, 'authState 与 whoami.authenticated 不一致')
+  }
 })
 
 console.log('=== 4. 会话命名 ===')
