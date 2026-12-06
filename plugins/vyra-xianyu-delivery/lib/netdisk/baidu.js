@@ -88,9 +88,13 @@ export function createBaidu({ command, timeoutMs = 120000 } = {}) {
       if (!exe) return { ok: false, error: 'cli_not_installed', hint: '请先安装 bdpan' }
       try {
         const r = await run(['whoami', '--json'], { timeout: 20000 })
+        const parsed = parseJson(r.stdout)
+        // 工具装好就算 ok；是否已授权交给 authState 判断。
+        if (parsed && typeof parsed.authenticated === 'boolean') {
+          return { ok: true, authenticated: parsed.authenticated }
+        }
         const text = `${r.stdout}${r.stderr}`
-        if (/未登录|not\s*login/i.test(text)) return { ok: false, error: 'unauthorized' }
-        return { ok: r.code === 0, error: r.code === 0 ? '' : String(r.stderr || '').slice(0, 200) }
+        return { ok: r.code === 0, error: r.code === 0 ? '' : String(text).slice(0, 200) }
       } catch (err) {
         return { ok: false, error: String(err?.message || err) }
       }
@@ -100,13 +104,24 @@ export function createBaidu({ command, timeoutMs = 120000 } = {}) {
       if (!exe) return { state: 'unauthorized', hint: 'cli_not_installed' }
       try {
         const r = await run(['whoami', '--json'], { timeout: 20000 })
+        // whoami 未登录时**退出码仍是 0**，只能看 JSON 里的 authenticated 字段，
+        // 不能靠 exit code 或中文提示判断（否则会把未登录当成已登录）。
+        const parsed = parseJson(r.stdout)
+        if (parsed && parsed.authenticated === true) {
+          return {
+            state: 'ok',
+            account: String(parsed.username || parsed.name || ''),
+            vip: parsed.vip_type ?? null,
+            expiresAt: parsed.expires_at || '',
+          }
+        }
+        if (parsed && parsed.authenticated === false) {
+          return { state: 'unauthorized', hint: 'need_login' }
+        }
+        // 解析不到 JSON 时退回文本判断，宁可报未登录也不要误报已授权。
         const text = `${r.stdout}${r.stderr}`
         if (/未登录|not\s*login/i.test(text)) return { state: 'unauthorized', hint: 'need_login' }
-        if (r.code === 0) {
-          const parsed = parseJson(r.stdout)
-          return { state: 'ok', account: parsed?.username || parsed?.name || '' }
-        }
-        return { state: 'unknown', hint: String(r.stderr || '').slice(0, 200) }
+        return { state: 'unknown', hint: String(text).slice(0, 200) }
       } catch (err) {
         return { state: 'unknown', hint: String(err?.message || err) }
       }
