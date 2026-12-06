@@ -217,7 +217,38 @@ export function routesFor(service, reach) {
     ['DELETE', '/attributions/:id', async ({ params, query }) => service.attributions.remove(
       accountOf(query), params.id,
     )],
+
+    // ---------------------------------------------------------- housekeeping
+    ['GET', '/today', async ({ query }) => service.house.today(accountOf(query))],
+    ['GET', '/trash', async ({ query }) => service.house.listTrash(accountOf(query))],
+    ['POST', '/trash', async ({ body }) => {
+      const accountId = accountOf(undefined, body)
+      if (!TRASH_TABLE[body?.kind]) return { ok: false, errors: [`不能回收这种类型：${body?.kind}`] }
+      // `bin` looks the row up through the service that owns it, so a caller
+      // only has to name the kind and the id.
+      return service.house.bin(accountId, body.kind, body.id)
+    }],
+    ['POST', '/trash/:id/restore', async ({ params, body }) => service.house.restore(
+      accountOf(undefined, body), params.id,
+    )],
+    ['DELETE', '/trash/:id', async ({ params, query }) => service.house.purge(accountOf(query), params.id)],
+    ['DELETE', '/trash', async ({ query }) => service.house.emptyTrash(accountOf(query))],
+    ['GET', '/export', async () => {
+      const exported = service.house.exportAll()
+      return { ok: true, document: exported.document }
+    }],
+    ['POST', '/import', async ({ body }) => service.house.importAll(body?.document)],
   ]
+}
+
+/** Which table a trashed kind came from, for the delete-by-kind route. */
+const TRASH_TABLE = {
+  discovery: 'discoveries',
+  teardown: 'teardowns',
+  material: 'materials',
+  idea: 'ideas',
+  draft: 'drafts',
+  publish: 'publishes',
 }
 
 /** Today as `YYYY-MM-DD` in local time, which is what a schedule means. */

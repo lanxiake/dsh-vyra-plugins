@@ -1,4 +1,4 @@
-/**
+﻿/**
  * The studio shell: the side navigation, the header counts, and the page area.
  *
  * State lives here rather than in every page: one `state` fetch answers the
@@ -23,6 +23,8 @@ import { IdeasPage } from './pages/ideas.js'
 import { DraftsPage } from './pages/drafts.js'
 import { CalendarPage } from './pages/calendar.js'
 import { ReviewPage } from './pages/review.js'
+import { TodayPage } from './pages/today.js'
+import { TrashPage } from './pages/trash.js'
 
 /** The navigation, grouped the way the workflow runs. */
 const NAV = [
@@ -150,6 +152,12 @@ export function MediaStudioApp() {
     }
     if (page === 'review') {
       return h(ReviewPage, { state, reload, toast: toast.show, focus: focusId })
+    }
+    if (page === 'today') {
+      return h(TodayPage, { state, reload, toast: toast.show, go: setPage })
+    }
+    if (page === 'trash') {
+      return h(TrashPage, { state, reload, toast: toast.show })
     }
     const slice = PLACEHOLDER[page]
     return h('div', { className: 'ms-page' }, h('div', { className: 'ms-card' },

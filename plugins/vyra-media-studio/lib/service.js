@@ -19,6 +19,7 @@ import { createIdeaService } from './ideas.js'
 import { createDraftService } from './drafts.js'
 import { createPublishService } from './publish.js'
 import { createAttributionService } from './attribution.js'
+import { createHousekeepingService } from './housekeeping.js'
 
 /** Which table each asset kind lives in. */
 export const ASSET_TABLE = {
@@ -367,6 +368,7 @@ export function createService(store) {
     drafts: createDraftService(store),
     publishes: createPublishService(store),
     attributions: createAttributionService(store),
+    house: createHousekeepingService(store),
   }
 }
 
