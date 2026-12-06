@@ -45,9 +45,15 @@ export const ACTIONS = Object.freeze({
   // -- self description ----------------------------------------------------
   'pilot.actions': { domain: 'pilot', mutating: false, destructive: false, requiresClient: false },
   // -- console proxy: every vyra-dsh-console action, by name -----------------
-  // A mutating proxy is mutating; plugin.remove (destructive) stays behind the
-  // confirmation gate exactly as it is in the console plugin.
-  'console.*': { domain: 'consoleProxy', mutating: true, destructive: false, requiresClient: false },
+  // The wildcard cannot carry a static `destructive` flag: whether a proxied
+  // action is destructive is the CONSOLE plugin's own answer (`plugin.remove`
+  // is, `plugin.list` is not), and a copy of that table here would drift.
+  // `destructive: 'from-console'` makes dispatch ask the published table per
+  // call — see `consoleActionIsDestructive`. A static `false` here silently
+  // removed the confirmation gate from every proxied destructive action
+  // (found by the 2026-12-06 real-client gate test, where
+  // `console.plugin.remove` ran with no `confirm`).
+  'console.*': { domain: 'consoleProxy', mutating: true, destructive: 'from-console', requiresClient: false },
   // -- sessions: drive a real conversation like a user would -----------------
   'session.list': { domain: 'session', mutating: false, destructive: false, requiresClient: false },
   'session.create': { domain: 'session', mutating: true, destructive: false, requiresClient: false },
@@ -197,6 +203,37 @@ export function createPilot(ctx, handlers = {}, options = {}) {
     }
   }
 
+  /**
+   * Whether a proxied action is destructive, answered by the console plugin.
+   *
+   * The console plugin publishes its own action table, where `plugin.remove`
+   * is marked destructive. That table is the authority; this side only reads
+   * it. An action the table does not mark — or a host where the console
+   * plugin publishes no table at all — is treated as NOT destructive, which
+   * is the old behaviour and keeps a missing table from blocking work.
+   *
+   * BOTH spellings are checked. When the action-name table is unavailable the
+   * forwarder keeps the caller's `console.<name>` spelling, so looking only at
+   * the forwarded name would miss a real `plugin.remove` entry and silently
+   * drop the gate — the same class of failure this gate exists to prevent.
+   */
+  function consoleActionIsDestructive(forwarded, requested) {
+    if (typeof options.consoleDestructiveOf !== 'function') return false
+    let set
+    try {
+      set = options.consoleDestructiveOf()
+    } catch {
+      return false
+    }
+    if (!(set instanceof Set)) return false
+    const remainder = typeof requested === 'string' && requested.startsWith('console.')
+      ? requested.slice('console.'.length)
+      : undefined
+    return (typeof forwarded === 'string' && set.has(forwarded))
+      || (remainder !== undefined && remainder !== '' && set.has(remainder))
+      || (typeof requested === 'string' && set.has(requested))
+  }
+
   async function dispatch(action, args = {}) {
     // OWN properties only: `Object.hasOwn` guards the prototype-chain hazard
     // for both tables, so "toString" is an unknown action rather than a
@@ -212,7 +249,10 @@ export function createPilot(ctx, handlers = {}, options = {}) {
     // Authority is decided first: FORBIDDEN before ACTIONS, and the
     // confirmation gate after both, so no option makes a forbidden action
     // confirmable and no wildcard hides a destructive one.
-    if (spec.destructive && options.confirmDestructive && args.confirm !== true) {
+    const destructive = spec.destructive === 'from-console'
+      ? consoleActionIsDestructive(proxied, action)
+      : spec.destructive === true
+    if (destructive && options.confirmDestructive && args.confirm !== true) {
       return {
         status: 'confirm-required',
         action,

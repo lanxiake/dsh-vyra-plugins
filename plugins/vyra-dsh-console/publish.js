@@ -43,14 +43,32 @@ export const DISPATCHER_KEY = Symbol.for('vyra-dsh-console.dispatcher')
  */
 export const ACTION_NAMES_KEY = Symbol.for('vyra-dsh-console.actionNames')
 
+/**
+ * The DESTRUCTIVE action names, so a proxy can apply the confirmation gate.
+ *
+ * The pilot's `console.*` wildcard cannot decide this statically: whether a
+ * proxied action is irreversible is this plugin's answer (`plugin.remove` is,
+ * `plugin.list` is not). Publishing the set lets the proxy keep the gate
+ * without copying the table. Found missing by the 2026-12-06 real-client gate
+ * test, where `console.plugin.remove` ran with no `confirm: true`.
+ */
+export const DESTRUCTIVE_KEY = Symbol.for('vyra-dsh-console.destructive')
+
 export function publishDispatcher(ctx, console_) {
   if (console_ === null || typeof console_ !== 'object' || typeof console_.dispatch !== 'function') return false
   try {
     globalThis[DISPATCHER_KEY] = (action, args) => console_.dispatch(action, args)
     try {
       const names = typeof console_.listActions === 'function' ? console_.listActions() : []
-      const set = new Set(Array.isArray(names) ? names.map((entry) => (typeof entry === 'string' ? entry : entry?.name)).filter((n) => typeof n === 'string' && n !== '') : [])
+      const entries = Array.isArray(names) ? names.filter((entry) => entry !== null && typeof entry === 'object') : []
+      const set = new Set(entries.map((entry) => entry.name).filter((n) => typeof n === 'string' && n !== ''))
       if (set.size > 0) globalThis[ACTION_NAMES_KEY] = set
+      const destructive = new Set(
+        entries.filter((entry) => entry.destructive === true)
+          .map((entry) => entry.name)
+          .filter((n) => typeof n === 'string' && n !== ''),
+      )
+      globalThis[DESTRUCTIVE_KEY] = destructive
     } catch {
       // A console object without a usable table still proxies by name; the
       // pilot then forwards the caller's spelling, which is the old behaviour.

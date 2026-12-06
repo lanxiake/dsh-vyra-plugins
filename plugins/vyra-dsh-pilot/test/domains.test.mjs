@@ -278,3 +278,48 @@ test('jobs lists, reads one, and kills behind the confirmation gate', async () =
   assert.equal(kill.outcome, 'requested')
   assert.deepEqual(killed, [{ id: 'j1', reason: 'dsh-pilot request' }])
 })
+
+test('jobs are scoped by caller, and an empty caller-less list is not "no jobs"', async () => {
+  // Regression for the 2026-12-06 rel-client test: an agent's background job
+  // is created with `owner: { kind: 'session' }`, and JobsLocal.list(caller)
+  // keeps only `owner === undefined || owner.id === caller`. A caller-less
+  // list therefore saw NONE of them and reported `jobs: []` for a host with a
+  // live background job running.
+  const calls = []
+  const ctx = ctxWith({
+    jobs: {
+      list: (caller) => {
+        calls.push(caller)
+        // Only owned-by-s_1 jobs exist, exactly like the real service.
+        return caller === 's_1' ? [{ id: 'j1', status: 'running' }] : []
+      },
+      get: (id, caller) => {
+        if (caller !== 's_1') {
+          const error = new Error(`job ${id} belongs to another session`)
+          error.code = 'JOB_FOREIGN_SESSION'
+          throw error
+        }
+        return { id, status: 'running' }
+      },
+      read: () => ({ output: 'x' }),
+      kill: () => 'requested',
+    },
+  })
+
+  const scoped = await jobsDomain(ctx, { action: 'jobs.list', args: { sessionId: 's_1' } })
+  assert.equal(scoped.status, 'ok')
+  assert.equal(scoped.jobs.length, 1)
+  assert.deepEqual(calls, ['s_1'])
+
+  // A caller-less empty list says WHY it is empty instead of claiming "none".
+  const unscoped = await jobsDomain(ctx, { action: 'jobs.list', args: {} })
+  assert.equal(unscoped.status, 'unavailable')
+  assert.match(unscoped.reason, /owned by the session/)
+  assert.match(unscoped.fix, /sessionId/)
+
+  // A foreign job is named as such, not as "no such job".
+  const foreign = await jobsDomain(ctx, { action: 'jobs.read', args: { id: 'j1' } })
+  assert.equal(foreign.status, 'error')
+  assert.equal(foreign.code, 'JOB_FOREIGN_SESSION')
+  assert.match(foreign.reason, /belongs to another session/)
+})

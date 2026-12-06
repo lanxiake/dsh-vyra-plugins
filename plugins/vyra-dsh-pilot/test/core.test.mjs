@@ -106,6 +106,45 @@ test('dispatch threads the published console table into resolution', async () =>
   assert.equal((await forgiving.dispatch('console.plugin.list', {})).proxied, 'console.plugin.list')
 })
 
+test('a proxied destructive action keeps the confirmation gate', async () => {
+  // Regression for the 2026-12-06 real-client gate test: `console.*` carried a
+  // static `destructive: false`, so `console.plugin.remove` ran with no
+  // `confirm` and deleted whatever it was pointed at. The comment above the
+  // wildcard claimed the gate applied — the flag said otherwise.
+  const proxied = []
+  const handler = { consoleProxy: async (_c, { action }) => { proxied.push(action); return { status: 'ok', action } } }
+
+  // With the gate ON, a destructive proxied action must refuse until confirmed.
+  const gated = createPilot({}, handler, {
+    confirmDestructive: true,
+    consoleDestructiveOf: () => new Set(['plugin.remove']),
+  })
+  const refused = await gated.dispatch('console.plugin.remove', { name: 'x' })
+  assert.equal(refused.status, 'confirm-required')
+  assert.deepEqual(proxied, [], 'the proxy must not be reached before confirmation')
+
+  const confirmed = await gated.dispatch('console.plugin.remove', { name: 'x', confirm: true })
+  assert.equal(confirmed.status, 'ok')
+  assert.equal(proxied.length, 1, 'the proxy is reached exactly once, after confirmation')
+
+  // A NON-destructive proxied action is untouched by the gate.
+  const listed = await gated.dispatch('console.plugin.list', {})
+  assert.equal(listed.status, 'ok')
+
+  // With the gate OFF (the default), the same call runs — that is the
+  // documented opt-in behaviour, not a regression.
+  const ungated = createPilot({}, handler, {
+    confirmDestructive: false,
+    consoleDestructiveOf: () => new Set(['plugin.remove']),
+  })
+  assert.equal((await ungated.dispatch('console.plugin.remove', { name: 'x' })).status, 'ok')
+
+  // A host whose console plugin publishes no destructive set is not blocked:
+  // a missing table must not freeze every proxied action.
+  const noTable = createPilot({}, handler, { confirmDestructive: true })
+  assert.equal((await noTable.dispatch('console.plugin.remove', { name: 'x' })).status, 'ok')
+})
+
 test('a registered action with no handler is reported as a missing domain, not a crash', async () => {
   const pilot = createPilot({}, {})
   const answer = await pilot.dispatch('session.list', {})

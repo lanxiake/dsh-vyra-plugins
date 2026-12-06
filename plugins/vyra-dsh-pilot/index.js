@@ -58,6 +58,12 @@ const CONSOLE_DISPATCHER_KEY = Symbol.for('vyra-dsh-console.dispatcher')
 const CONSOLE_ACTION_NAMES_KEY = Symbol.for('vyra-dsh-console.actionNames')
 
 /**
+ * The action names vyra-dsh-console marks destructive, so the `console.*`
+ * wildcard can apply the confirmation gate to the ones that need it.
+ */
+const CONSOLE_DESTRUCTIVE_KEY = Symbol.for('vyra-dsh-console.destructive')
+
+/**
  * Where the discovery file lives: `$DSH_HOME/pilot/endpoint.json`.
  *
  * The CLI has no service container and cannot ask the web server its origin,
@@ -418,6 +424,12 @@ export function apply(ctx, config) {
         if (typeof dispatcher !== 'function') return undefined
         const names = globalThis[CONSOLE_ACTION_NAMES_KEY]
         return names instanceof Set ? names : undefined
+      },
+      // Which proxied actions are irreversible, straight from the console
+      // plugin's own table — `plugin.remove` is, `plugin.list` is not.
+      consoleDestructiveOf: () => {
+        const set = globalThis[CONSOLE_DESTRUCTIVE_KEY]
+        return set instanceof Set ? set : undefined
       },
     },
   )
