@@ -70,14 +70,19 @@ const ask = (agent, sessionKey) => agent.ask({
 })
 
 describe('agent session recovery', () => {
-  it('残留的 live 会话没有回复工具时，重建会话并交回复', async () => {
+  it('残留的 live 会话没有回复工具时，按同一 sessionId 重建并交回复', async () => {
     // 关键：这个 live agent 的 ctx 里一个工具都没有（旧上下文残留）。
-    const { agent, created } = buildHarness({ liveAgent: makeAgent({ tools: [] }) })
+    // get() 必须返回**同一个**对象——每次 new 一个会让 setup 注册到别的实例上，
+    // 那是测试桩的坑，不是产品行为。
+    const stale = makeAgent({ tools: [] })
+    const { agent, created } = buildHarness({ liveAgent: stale })
     const res = await ask(agent, 'buyer-1')
     assert.ok(res.text, `应当拿到回复，实际：${JSON.stringify(res)}`)
     assert.match(res.text, /1\.99/)
+    // 一个买家 + 一个商品 = 一个固定会话；重建必须复用同一 id。
     assert.equal(created.length, 1, '应当重建一次会话')
-    assert.match(created[0], /-r\d+$/, '重建会话要带一次性后缀')
+    assert.equal(created[0], 'xianyu-buyer-1', '重建必须复用同一 sessionId')
+    assert.doesNotMatch(String(created[0]), /-r\d+$/, '不许出现一次性会话后缀')
   })
 
   it('正常的 live 会话有回复工具时，不重建也不多发请求', async () => {
@@ -88,14 +93,12 @@ describe('agent session recovery', () => {
     assert.equal(created.length, 0, '健康的会话不该被重建')
   })
 
-  it('两种句柄形状（handle / handle.agent）都能完成重试', async () => {
-    // resume 返回 { agent }，create 返回可能就是 agent 本身；重试路径自动适配。
-    for (const wrap of [false, true]) {
-      const { agent } = buildHarness({ liveAgent: makeAgent({ tools: [] }) })
-      const original = agent.ask
-      void original
-      const res = await ask(agent, `buyer-wrap-${wrap}`)
-      assert.ok(res.text, `wrap=${wrap} 时重试应当成功：${JSON.stringify(res)}`)
+  it('多次调用始终落在同一个 sessionId 上', async () => {
+    const { agent, created } = buildHarness({ liveAgent: makeAgent({ tools: [] }) })
+    await ask(agent, 'buyer-3')
+    await ask(agent, 'buyer-3')
+    for (const id of created) {
+      assert.equal(id, 'xianyu-buyer-3', `会话 id 必须固定，实际出现：${id}`)
     }
   })
 })

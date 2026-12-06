@@ -117,7 +117,9 @@ export function createChatSync({ store, im, cli, account = () => '', log = () =>
    * worker 现在会把 flow_controlled / im_error 一并带回来，优先采信它。
    */
   async function fetchSessions({ limit = 60 } = {}) {
-    const fetchNum = Math.max(10, Math.min(Number(limit) || 60, 100))
+    // 实测（这台账号）：fetch-num=20 稳定成功；60/100 直接被闲鱼限流失败。
+    // 所以单页固定在 20，多要就翻页，而不是一次要一大坨。
+    const fetchNum = Math.max(10, Math.min(Number(limit) || 20, 20))
     const read = (data) => {
       const got = (data && data.sessions) || []
       const flagged = Boolean(data && data.flow_controlled)

@@ -255,35 +255,63 @@ export function createDshAgent({ agents, getAgents, sessionTitle, config = {}, l
     if (!handle) {
       const live = agentsNow.get?.(sessionId)
       if (live) {
-        // DSH 自己已经在跑这个会话：补上本轮需要的 scoped 贡献即可。
+        // DSH 自己已经在跑这个会话：先判断它能不能复用，再决定装不装 setup。
         const liveAgent = unwrap(live)
-        const liveCtx = liveAgent?.ctx ?? live?.ctx
-        if (liveCtx) {
+        // 先判断这个残留 agent 能不能直接用（**必须在 setup 之前判断**）。
+        // setup 会给它注册回复工具，一旦先 setup 再检查，这项检查就永远通过，
+        // 残留会话永远被判定可用——这正是「老客户一直不回」的成因之一。
+        const liveCtxPre = liveAgent?.ctx ?? live?.ctx
+        let usable = Boolean(liveCtxPre) && typeof liveAgent?.followup === 'function'
+        if (usable) {
           try {
-            setup(liveCtx)
+            const names = (liveCtxPre.tools?.schemas?.() || []).map((t) => t?.name).filter(Boolean)
+            // 只有「这个 ctx 明显是空壳」时才判不可用：一个工具都没有，
+            // 也没有我们需要的回复工具，说明它是重启前的残留上下文。
+            if (names.length === 0 && Array.isArray(allowedTools) && allowedTools.length) {
+              usable = false
+            }
+          } catch {
+            // 读不到 schema 就当能用
+          }
+        }
+        if (usable && liveCtxPre) {
+          try {
+            setup(liveCtxPre)
           } catch (err) {
             logger(`re-install setup on live agent failed: ${err?.message || err}`)
           }
         }
-        // 必须确认回复工具真的在场上。残留的 live agent 可能来自
-        // 「setup 从没执行过」的旧上下文（进程重启/热重载后 ctx 变了），
-        // 这种会话模型手里没有任何工具，只会回一段普通文本、永远不调 send_buyer_reply。
-        let usable = Boolean(liveCtx) && typeof liveAgent?.followup === 'function'
-        if (usable) {
-          try {
-            const names = (liveCtx.tools?.schemas?.() || []).map((t) => t?.name).filter(Boolean)
-            if (names.length && !names.includes(REPLY_TOOL) && Array.isArray(allowedTools) && allowedTools.length) {
-              usable = false
-            }
-          } catch {
-            // 读不到 schema 就当能用，交给空回复重试兜底
-          }
-        }
         if (!usable) {
-          logger(`live agent ${sessionId} is not reusable (ctx/followup/${REPLY_TOOL}); rebuilding this session`)
-          handle = await agentsNow.create({ ...createOptions, sessionId: `${sessionId}-r${Date.now()}` })
+          // 残留的 live agent 不可用就直接扔掉，让下面按**同一个 sessionId**
+          // resume/create 重建——绝不加时间戳另起一个会话。
+          // 一个买家+一个商品 = 一个固定会话，这是和闲鱼一致的语义。
+          logger(`live agent ${sessionId} is not reusable (ctx/followup/${REPLY_TOOL}); dropping cached handle`)
+          liveHandles.delete(sessionId)
         } else {
           handle = { agent: liveAgent, dispose: async () => {} }
+        }
+        if (!handle) {
+          try {
+            handle = await agentsNow.resume({ resumeSessionId: sessionId, ...createOptions })
+          } catch {
+            try {
+              handle = await agentsNow.create({ sessionId, ...createOptions })
+            } catch (err) {
+              logger(`create ${sessionId} failed after unusable live agent: ${err?.message || err}`)
+              return { text: null, error: String(err?.message || err) }
+            }
+          }
+          // resume/create 的 setup 由 DSH 异步执行，但重试路径拿到句柄后要立刻能发消息，
+          // 所以这里显式再装一次（幂等：同一个 ctx 只会注册一次工具并重新 restrict）。
+          const rebuilt = unwrap(handle)
+          if (rebuilt?.ctx) {
+            try {
+              setup(rebuilt.ctx)
+              logger(`rebuild ${sessionId}: reply tool re-installed`)
+            } catch (err) {
+              logger(`rebuild ${sessionId} setup failed: ${err?.message || err}`)
+            }
+          }
         }
       } else {
         try {
@@ -389,45 +417,17 @@ export function createDshAgent({ agents, getAgents, sessionTitle, config = {}, l
       return { text: null, error: String(err?.message || err) }
     }
 
-    // 空回复不能算「本轮处理完」：这一轮没交出回复，就不该把买家消息记为已处理。
-    // 以前只返回 empty-reply，上层 AI 的兜底又依赖 api 模式（没配 baseUrl 就是空），
-    // 结果老客户问题永远没人回。这里直接重试一次：丢掉这个绑定，用全新会话再来一遍。
+    // 空回复不再新建会话。
+    //
+    // 以前这里会 create 一个 `${sessionId}-r${时间戳}` 的一次性会话来重试，
+    // 结果一次失败就永久留下一个会话目录——现场单个买家最多堆到 46 份，
+    // 侧栏里「闲鱼客服」工作区被这些副本淹没，而且不会自愈。
+    //
+    // 现在：只丢掉内存里这个 handle，下一轮仍用**同一个 sessionId** 重来。
+    // 一个买家 + 一个商品 = 一个固定会话，和闲鱼本身的逻辑一致。
     if (!slot.text) {
-      logger(`agent returned no reply (session ${sessionId}); retrying with a fresh session`)
+      logger(`agent returned no reply (session ${sessionId}); will retry same session next round`)
       liveHandles.delete(sessionId)
-      try {
-        const freshHandle = await agentsNow.create({
-          ...createOptions,
-          sessionId: `${sessionId}-r${Date.now()}`,
-        })
-        const freshAgent = unwrap(freshHandle)
-        const freshSlot = replySlots.get(sessionId) ?? { text: '' }
-        replySlots.set(sessionId, freshSlot)
-        try {
-          // setup 必须作用在解包后的 agent.ctx 上，否则工具注册到了不存在的地方。
-          if (freshAgent?.ctx) setup(freshAgent.ctx)
-          const userText = systemDelivered || !systemText ? prompt : `${systemText}\n\n${prompt}`
-          if (typeof freshAgent?.followup !== 'function') {
-            throw new Error('create() returned a handle without followup()')
-          }
-          freshAgent.followup(userMessage(userText))
-          await Promise.race([
-            freshAgent.whenIdle(),
-            new Promise((_, reject) => {
-              setTimeout(() => reject(new Error(`agent retry timeout after ${timeoutMs}ms`)), timeoutMs).unref?.()
-            }),
-          ])
-        } finally {
-          // 一次性会话用完即弃，别留在缓存里占位。
-          await Promise.resolve(freshHandle?.dispose?.() ?? freshAgent?.dispose?.()).catch(() => {})
-        }
-        if (freshSlot.text) {
-          logger(`retry succeeded for session ${sessionId}`)
-          return { text: freshSlot.text, error: '', detail: '' }
-        }
-      } catch (err) {
-        logger(`agent retry failed: ${err?.message || err}`)
-      }
     }
 
     const modelChoiceSafe = model && model.provider && model.model ? `${model.provider}:${model.model}` : 'none'
