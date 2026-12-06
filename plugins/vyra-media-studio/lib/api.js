@@ -145,6 +145,32 @@ export function routesFor(service, reach) {
       if (body?.action === 'status') return service.ideas.setStatusMany(accountId, ids, body?.status)
       return { ok: false, errors: [`未知的批量操作 ${body?.action}`] }
     }],
+
+    // --------------------------------------------------------------- drafts
+    ['GET', '/drafts', async ({ query }) => service.drafts.list(accountOf(query))],
+    ['POST', '/drafts', async ({ body }) => service.drafts.createFromIdea(
+      accountOf(undefined, body), body?.ideaId,
+    )],
+    ['PATCH', '/drafts/:id', async ({ params, body }) => service.drafts.update(
+      accountOf(undefined, body), params.id, body ?? {},
+    )],
+    ['POST', '/drafts/:id/advance', async ({ params, body }) => service.drafts.advance(
+      accountOf(undefined, body), params.id, body?.to,
+    )],
+    ['DELETE', '/drafts/:id', async ({ params, query }) => service.drafts.remove(accountOf(query), params.id)],
+    ['GET', '/drafts/desk', async () => service.drafts.desk()],
+    ['POST', '/drafts/:id/dispatch', async ({ params, body }) => {
+      const accountId = accountOf(undefined, body)
+      const plan = service.drafts.dispatchPlan(accountId, params.id)
+      if (!plan.ok) return plan
+      // Remembering the handover is this plugin's own bookkeeping; the desk
+      // itself performs the write.
+      if (body?.markDispatched) await service.drafts.markDispatched(accountId, params.id)
+      return plan
+    }],
+    ['POST', '/drafts/:id/collect', async ({ params, body }) => service.drafts.collect(
+      accountOf(undefined, body), params.id,
+    )],
   ]
 }
 

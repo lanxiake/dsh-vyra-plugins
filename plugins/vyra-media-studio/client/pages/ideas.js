@@ -52,9 +52,9 @@ function sourceLabel(idea, teardowns, discoveries) {
 }
 
 /**
- * @param {{ state: object | null, reload: Function, toast: Function }} props
+ * @param {{ state: object | null, reload: Function, toast: Function, onDraft: Function }} props
  */
-export function IdeasPage({ state, reload, toast }) {
+export function IdeasPage({ state, reload, toast, onDraft }) {
   const accountId = state?.activeAccountId ?? null
   const [items, setItems] = useState([])
   const [personas, setPersonas] = useState([])
@@ -96,6 +96,16 @@ export function IdeasPage({ state, reload, toast }) {
     await load()
     await reload()
   }, [accountId, load, reload, selected, toast])
+
+  /** Turn a topic into a draft and go there. */
+  const makeDraft = useCallback(async (idea) => {
+    const answer = await post('/drafts', { accountId, ideaId: idea.id })
+    if (!answer?.ok) return toast((answer?.errors ?? ['建工单失败'])[0], true)
+    toast(answer.existing ? `选题 #${idea.no} 已经有工单了` : `已为 #${idea.no} 建好工单`)
+    await load()
+    await reload()
+    onDraft?.()
+  }, [accountId, load, onDraft, reload, toast])
 
   const removeOne = useCallback(async (idea) => {
     const answer = await del(`/ideas/${idea.id}?accountId=${accountId}`)
@@ -171,6 +181,7 @@ export function IdeasPage({ state, reload, toast }) {
               h('td', null, h(Pill, { tone: STATUS_TONE[idea.status] }, STATUS.find((entry) => entry.value === idea.status)?.label ?? idea.status)),
               h('td', null, h('div', { className: 'ms-actions' },
                 h(Button, { small: true, onClick: () => setEditing({ mode: 'edit', idea }) }, '改'),
+                h(Button, { small: true, onClick: () => makeDraft(idea) }, '→ 工单'),
                 h(Button, { small: true, variant: 'danger', onClick: () => removeOne(idea) }, '删'),
               )),
             ))),

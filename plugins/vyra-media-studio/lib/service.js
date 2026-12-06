@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Slice 1 operations: the account and the four kinds of reusable asset.
  *
  * Every write goes through here, so validation, reference cleanup, and the
@@ -16,6 +16,7 @@ import { assetUsage, personaUsage, referencesTo } from './rules/references.js'
 import { createDiscoveryService } from './discoveries.js'
 import { createTeardownService } from './teardowns.js'
 import { createIdeaService } from './ideas.js'
+import { createDraftService } from './drafts.js'
 
 /** Which table each asset kind lives in. */
 export const ASSET_TABLE = {
@@ -361,6 +362,7 @@ export function createService(store) {
     discoveries: createDiscoveryService(store),
     teardowns: createTeardownService(store),
     ideas: createIdeaService(store),
+    drafts: createDraftService(store),
   }
 }
 

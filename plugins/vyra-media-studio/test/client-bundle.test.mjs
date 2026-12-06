@@ -78,8 +78,13 @@ describe('client bundle · the loader contract', () => {
         register(options, component) { registered.push({ ...options, component }) },
       },
       effect(factory) { effects.push(factory); return () => {} },
-      i18n: { t: (value) => value },
     }
+    // A real client context throws at the property access of a service it was
+    // not told to inject. A plain object returns `undefined` instead and hides
+    // the failure, which is how `ctx.i18n?.t` reached the shipped bundle.
+    Object.defineProperty(ctx, 'i18n', {
+      get() { throw new Error('cannot get property "i18n" without inject') },
+    })
 
     exports.apply(ctx)
 
@@ -90,5 +95,6 @@ describe('client bundle · the loader contract', () => {
     assert.equal(registered[1].id, 'media-studio')
     // The label must not reuse the media-desk panel's name.
     assert.notEqual(registered[1].label(), '自媒体工作台')
+    assert.equal(typeof registered[1].label(), 'string', 'the caption is a literal, never a service read')
   })
 })

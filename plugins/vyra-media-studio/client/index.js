@@ -24,12 +24,18 @@ const KEY = 'media-studio'
 const ORDER = 6
 
 /**
+ * The side-bar caption. Literal, like the verified media-desk shape: a client
+ * half may not read a service it did not inject, and this package injects only
+ * `slots`. An optional-chain `ctx.i18n?.t` still throws at the property access
+ * itself, which aborted web boot while the required sidebar entry loaded.
+ */
+const LABEL = '内容决策'
+
+/**
  * Register the panel and its side-bar entry.
  * @param {object} ctx - the client context.
  */
 export function apply(ctx) {
-  const translate = (value) => (typeof ctx.i18n?.t === 'function' ? ctx.i18n.t(value) : value)
-
   ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: KEY }, MediaStudioApp))
 
   // The side-bar entry is registered immediately and only its disposal is
@@ -40,7 +46,7 @@ export function apply(ctx) {
       name: 'sidebar.panellist',
       id: KEY,
       order: ORDER,
-      label: () => translate('内容决策'),
+      label: () => LABEL,
     },
     Icon,
   ))
