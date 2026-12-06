@@ -1334,6 +1334,9 @@ window.__ModuleLoader__.load({
       const [sources, setSources] = useState([])
       const [draft, setDraft] = useState({ itemId: '', specValue: '', path: '', strategy: 'reuse', expireDays: 7 })
       const [tested, setTested] = useState(null)
+      // 当前在面板上查看/登录的是哪家网盘；切换只影响「看哪一家」，
+      // 发货用哪家由每条网盘来源自己决定。
+      const [activeProvider, setActiveProvider] = useState('')
 
       // 三个请求必须分开容错：netdiskStatus 要跑 CLI（可能很慢或失败），
       // 它一挂就整体 reject，会导致「保存成功但列表不刷新」。
@@ -1346,7 +1349,7 @@ window.__ModuleLoader__.load({
         }
       }, [])
 
-      const load = useCallback(async () => {
+      const load = useCallback(async (provider) => {
         void loadSources()
         try {
           const items = await rpc({ op: 'shopItems', limit: 50 }, 60000).catch(() => ({ items: [] }))
@@ -1355,14 +1358,15 @@ window.__ModuleLoader__.load({
           // 商品下拉拉不到不影响下面的表格
         }
         try {
-          const st = await rpc({ op: 'netdiskStatus' }, 120000)
+          const st = await rpc({ op: 'netdiskStatus', provider: provider || undefined }, 120000)
           setStatus(st)
+          if (st?.provider) setActiveProvider(st.provider)
         } catch (err) {
           setLocal(String(err.message || err))
         }
       }, [loadSources])
 
-      useEffect(() => { void load() }, [load])
+      useEffect(() => { void load(activeProvider || undefined) }, [load])
 
       const auth = (status && status.auth) || {}
       const authorized = auth.state === 'authorized'
@@ -1418,9 +1422,40 @@ window.__ModuleLoader__.load({
       }
 
       return h('div', null,
+        // 网盘切换：夸克 / 百度各自独立登录，切换只决定「当前在配置哪一家」。
+        // 每个商品配在哪家网盘下，发货时就从那家取链接。
+        h('div', { style: { ...panel, padding: '12px 14px' } },
+          h('div', { style: { display: 'flex', alignItems: 'center', gap: '10px' } },
+            h('div', { style: { fontWeight: 600, marginRight: '4px' } }, '网盘'),
+            ((status && status.providers) || [{ id: 'quark', label: '夸克网盘', state: 'unknown' }, { id: 'baidu', label: '百度网盘', state: 'unknown' }])
+              .map((pv) => h('button', {
+                key: pv.id,
+                style: {
+                  ...S.btn,
+                  ...(activeProvider === pv.id ? { background: '#2563eb', color: '#fff', borderColor: '#2563eb' } : {}),
+                },
+                disabled: !!busy,
+                onClick: async () => {
+                  setBusy('switch')
+                  try {
+                    await rpc({ op: 'selectNetdisk', provider: pv.id }, 30000)
+                    setActiveProvider(pv.id)
+                    await load(pv.id)
+                    setLocal(`已切换到${pv.label}`)
+                  } catch (err) {
+                    setLocal(String(err.message || err))
+                  } finally {
+                    setBusy('')
+                  }
+                },
+              }, `${pv.label}${pv.ok ? ' ✓' : ''}`)),
+            h('div', { style: { flex: 1 } }),
+            h('button', { style: S.btn, disabled: !!busy, onClick: () => load(activeProvider || undefined) }, '刷新状态')),
+          h('div', { style: { ...tiny, marginTop: '6px' } },
+            '两个网盘可以同时配置：同一商品在两家各存一条路径，发货时按该商品配置的网盘取链接。')),
         h('div', { style: panel },
           h('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '10px' } },
-            h('div', { style: { fontWeight: 600, flex: 1 } }, '夸克网盘'),
+            h('div', { style: { fontWeight: 600, flex: 1 } }, (status && status.label) || '网盘'),
             h('span', { style: S.tag(authorized ? 'completed' : (status && status.probe && status.probe.ok ? 'warn' : 'err')) },
               authorized ? '已授权' : (status && status.probe && status.probe.ok ? '工具就绪，未授权' : '未安装')),
             status && status.probe && status.probe.version
