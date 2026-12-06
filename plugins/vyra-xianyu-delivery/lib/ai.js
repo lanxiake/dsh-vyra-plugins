@@ -195,6 +195,39 @@ export function createAi({ config = {}, store, agent, logger = () => {}, toolNam
    * 凭据由宿主自己的 credentials 管理——插件不需要知道 apiKey，也不用直连 HTTP。
    * 代价是没有工具调用能力，所以卡片/网盘这些「查了再说」的事要靠预填的上下文。
    */
+  /**
+   * 把模型「描述工具调用」的残留洗干净。
+   *
+   * llm 直连通道没有工具，但系统提示里仍然列着 send_buyer_reply，模型会照着
+   * 格式把答案包成「**调用工具：** send_buyer_reply，参数为：{"content":"..."}」。
+   * 这段话原样发给买家就是事故现场。两道防线：
+   *   1. llmReply 的 system 追加「直接说话、不要提工具」
+   *   2. 这里兜底：认得出那种格式就把 content 抠出来；认不出就原样返回
+   */
+  function sanitizeModelReply(raw) {
+    let text = String(raw || '').trim()
+    if (!text) return ''
+    // 形如：**调用工具：** send_buyer_reply，参数为：{"content":"..."}
+    const m = text.match(/\{\s*"content"\s*:\s*"((?:[^"\\]|\\.)*)"\s*\}/)
+    if (m) {
+      try {
+        // 还原 JSON 转义（\n、\" 等）
+        text = JSON.parse(`"${m[1]}"`)
+      } catch {
+        text = m[1]
+      }
+    }
+    // 去掉可能残留的工具描述前缀与 markdown 强调
+    text = text
+      .replace(/^\*{0,2}\s*(调用工具|tool[_ ]?call|调用)\s*[:：]?\s*\*{0,2}\s*/i, '')
+      .replace(/\b(send_buyer_reply|xianyu_[a-z_]+)\b/g, '')
+      .replace(/参数为\s*[:：]?/g, '')
+      .replace(/\*\*/g, '')
+      .replace(/^\s*[,，:：-]+\s*/,'')
+      .trim()
+    return text
+  }
+
   async function llmReply(prompt, { system = '' } = {}) {
     const svc = typeof getLlm === 'function' ? getLlm() : null
     if (!svc?.stream) {
@@ -207,11 +240,15 @@ export function createAi({ config = {}, store, agent, logger = () => {}, toolNam
       return null
     }
     try {
+      // 这条路没有工具：必须明说「直接给买家说的话」，
+      // 否则模型会照着系统提示里的 send_buyer_reply 格式把答案包成工具调用。
+      const noToolNote = '你现在直接面向买家说话。不要输出工具名、JSON、函数调用或任何"调用工具"字样；'
+        + '只输出要发给买家的那段话本身。'
       const stream = svc.stream({
         provider: sel.provider,
         model: sel.model,
         messages: [{ role: 'user', content: [{ type: 'text', text: prompt }] }],
-        ...(system ? { system } : {}),
+        ...(system ? { system: `${system}\n\n${noToolNote}` } : { system: noToolNote }),
         temperature: Number(ai.temperature ?? 0.6),
         maxTokens: Number(ai.maxTokens ?? 600),
         signal: AbortSignal.timeout(Number(ai.timeoutMs) || 45000),
@@ -231,7 +268,9 @@ export function createAi({ config = {}, store, agent, logger = () => {}, toolNam
         logger(`llmReply failed: ${failure}`)
         return null
       }
-      return text.trim() || null
+      // 即便加了指令，模型仍可能包一层工具格式；这里兜底抠出正文。
+      const cleaned = sanitizeModelReply(text)
+      return cleaned || null
     } catch (err) {
       logger(`llmReply threw: ${err?.message || err}`)
       return null
