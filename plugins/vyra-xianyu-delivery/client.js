@@ -633,13 +633,16 @@ window.__ModuleLoader__.load({
     }
     function OrderDetailDialog({ orderId, onClose }) {
       const [state, setState] = useState({ loading: true, error: '', data: null })
-      useEffect(() => {
+      const load = (refresh) => {
         let alive = true
-        rpc({ op: 'orderDetail', orderId }, 60000)
+        setState((s) => ({ loading: true, error: '', data: s.data }))
+        rpc({ op: 'orderDetail', orderId, refresh: Boolean(refresh) }, 60000)
           .then((data) => { if (alive) setState({ loading: false, error: '', data }) })
           .catch((err) => { if (alive) setState({ loading: false, error: String(err.message || err), data: null }) })
         return () => { alive = false }
-      }, [orderId])
+      }
+      // 和后端一致：先读库秒开；库里没有才去拉平台（后端会自动回写缓存）。
+      useEffect(() => load(false), [orderId])
 
       const d = state.data || {}
       const comps = d.components || []
@@ -664,9 +667,11 @@ window.__ModuleLoader__.load({
         },
           h('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '12px' } },
             h('h3', { style: { ...S.title, fontSize: '16px', flex: 1 } }, '订单详情'),
+            // 平时显示的是库里的缓存；这个按钮才是「重新拉平台」。
+            h('button', { style: S.btn, disabled: state.loading, onClick: () => load(true) }, '刷新平台数据'),
             h('button', { style: S.btn, onClick: onClose }, '关闭')),
           h('div', { style: { overflow: 'auto', flex: 1 } },
-            state.loading ? h('div', { style: S.empty }, '读取中…')
+            state.loading && !state.data ? h('div', { style: S.empty }, '读取中…')
               : state.error ? h('div', { style: { color: '#dc2626', fontSize: '13px' } }, state.error)
                 : [
                   card(h('div', { style: { display: 'flex', gap: '16px', alignItems: 'center' } },
@@ -1874,16 +1879,49 @@ window.__ModuleLoader__.load({
         local ? h('div', { style: { ...tiny, marginTop: '4px' } }, local) : null)
     }
 
+    // 面板切页回来会整组件重挂载，state 全丢。把「最近一次成功结果」按账号存在
+    // localStorage 里，下一次挂载先拿它当初始值画出来，再静默换成真实数据。
+    // 只做展示用缓存：读它不触发任何平台请求，失效了也只是短暂显示旧值。
+    const SNAPSHOT_KEY = 'dsh.xianyu.snapshot.v1'
+    function readSnapshot(unb = '') {
+      try {
+        const raw = localStorage.getItem(SNAPSHOT_KEY)
+        if (!raw) return {}
+        const all = JSON.parse(raw)
+        const key = String(unb || all.__last || '')
+        const snap = (all.__byAccount || {})[key] || {}
+        return snap && typeof snap === 'object' ? snap : {}
+      } catch {
+        return {}
+      }
+    }
+    function writeSnapshot(unb, patch) {
+      try {
+        const raw = localStorage.getItem(SNAPSHOT_KEY)
+        const all = raw ? (JSON.parse(raw) || {}) : {}
+        const byAccount = all.__byAccount || {}
+        const key = String(unb || all.__last || '')
+        byAccount[key] = { ...(byAccount[key] || {}), ...patch }
+        localStorage.setItem(SNAPSHOT_KEY, JSON.stringify({ __byAccount: byAccount, __last: key }))
+      } catch {
+        // 存不下（隐私模式/配额满）只影响「重进时先显示旧值」，不影响功能
+      }
+    }
+
     function XianyuDelivery() {
       const [tab, setTab] = useState('start')
       const autoJumped = useRef(false)
-      const [status, setStatus] = useState(null)
-      const [orders, setOrders] = useState([])
-      const [deliveries, setDeliveries] = useState([])
-      const [cards, setCards] = useState([])
-      const [items, setItems] = useState([])
+      // 面板每次切页回来都会重新挂载组件，所有 state 归零。
+      // 用一份「最近一次成功的结果」做初始值，回到页面就能先画出上次的样子，
+      // 再由后台静默更新——不再出现「正在读取登录态…」的空窗，也就不会看起来像重新登录。
+      const seed = readSnapshot()
+      const [status, setStatus] = useState(seed.status || null)
+      const [orders, setOrders] = useState(seed.orders || [])
+      const [deliveries, setDeliveries] = useState(seed.deliveries || [])
+      const [cards, setCards] = useState(seed.cards || [])
+      const [items, setItems] = useState(seed.items || [])
       const [itemDraft, setItemDraft] = useState({ itemId: '', title: '', skills: '' })
-      const [auth, setAuth] = useState(null)
+      const [auth, setAuth] = useState(seed.auth || null)
       const [settings, setSettings] = useState(null)
       const [skillList, setSkillList] = useState([])
       const [agentList, setAgentList] = useState([])
@@ -1944,6 +1982,16 @@ window.__ModuleLoader__.load({
           if (ac && !ac.__error && Array.isArray(ac)) setAccounts(ac)
           if (sv && !sv.__error && Array.isArray(sv)) setServices(sv)
           if (ev && !ev.__error && Array.isArray(ev)) setEvents(ev)
+          // 只把「这一轮真正拿到」的字段写进快照，失败字段保留上次的值。
+          const unbKey = (au && !au.__error && au.unb) ? String(au.unb) : ''
+          writeSnapshot(unbKey, {
+            ...(st && !st.__error ? { status: st } : {}),
+            ...(od && !od.__error ? { orders: od } : {}),
+            ...(dl && !dl.__error ? { deliveries: dl } : {}),
+            ...(cd && !cd.__error ? { cards: cd } : {}),
+            ...(il && !il.__error ? { items: il } : {}),
+            ...(au && !au.__error ? { auth: au } : {}),
+          })
           if (ck && !ck.__error) {
             setSteps(ck)
             // 配置齐全的人自动进聊天页，不用每次落在引导页。
@@ -1959,10 +2007,22 @@ window.__ModuleLoader__.load({
       }, [])
 
       useEffect(() => {
-        // 首屏完整拉一次（含登录态），之后每 5 秒只做轻量刷新：状态/订单/卡券/清单，跳过登录态。
-        refresh()
+        // 首屏：先秒开。
+        //   1) 有本地快照 → 先用快照渲染（登录态/订单/卡券/清单都是上次的真实结果），
+        //      不显示「正在读取登录态…」，也就不像重新登录；
+        //   2) 登录态校验放后台：它要拉起 worker，冷启动可能要十几秒，
+        //      让它阻塞首屏正是「重进一次像重新登录」的根源；
+        //   3) 剩下每 5 秒只做轻量刷新（跳过登录态）。
+        refresh({ skipAuth: true })
+        const verifyTimer = setTimeout(() => {
+          // 后台校验一次真实登录态并静默替换；失败也不清空已有画面。
+          void refresh({ forceAuth: true })
+        }, 300)
         const timer = setInterval(() => { void refresh({ skipAuth: true }) }, 5000)
-        return () => clearInterval(timer)
+        return () => {
+          clearTimeout(verifyTimer)
+          clearInterval(timer)
+        }
       }, [refresh])
 
       async function quickSetup({ itemId, content, mode }) {
@@ -2471,6 +2531,8 @@ window.__ModuleLoader__.load({
       }, [loginOpen, refresh])
 
       // 登录态四态：用户需要一眼看出「能刷新」还是「只能看本地」。
+      // 没有 auth 时只在这台机器上真的没有快照时才说「正在读取」；
+      // 有快照却还没拿到新结果，就先按快照显示，别一闪而过像重新登录。
       const authState = (auth && auth.state) || (auth && auth.valid ? 'ok' : 'never')
       const authLine = auth
         ? (authState === 'ok'

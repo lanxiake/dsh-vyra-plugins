@@ -27,7 +27,7 @@ import { createLinkService } from './lib/link.js'
 import { createNetdisk } from './lib/netdisk/index.js'
 import { createNotifier, KIND_TEXT } from './lib/notify.js'
 import { createAi, stripFrontmatter } from './lib/ai.js'
-import { createDshAgent } from './lib/agent.js'
+import { createDshAgent, readAgentDiag, clearAgentDiag } from './lib/agent.js'
 import { createXianyuTools } from './lib/tools.js'
 
 export const name = 'dsh-vyra-xianyu-delivery'
@@ -636,6 +636,43 @@ export function apply(ctx, config = {}) {
     void itemId
   }
 
+  /**
+   * 严格校验：会话声明的商品必须是这位买家真实接触过的商品。
+   *
+   * 历史数据里 item_id 会被写坏（比如买家买的是 A，会话却绑在 B 上），
+   * 结果就是「用 A 的话术回答 B 的咨询」。这里按证据强弱判定：
+   *   1. 买家有订单 → 只能在他自己的订单商品里选；会话声明的那个不在其中就采用最近一单
+   *   2. 买家无订单 → 看会话历史里有没有该商品的卡片；都没有才接受传进来的值
+   * 宁可退回「买家最近一单」，也不要拿一个他根本没买过的商品去作答。
+   */
+  function pickVerifiedItemId(cid, declaredItemId, buyerId, history) {
+    const declared = String(declaredItemId || '').trim()
+    let ordered = []
+    try {
+      ordered = String(buyerId || '') ? store.itemsForBuyer(String(buyerId), account()) : []
+    } catch {
+      ordered = []
+    }
+    if (ordered.length) {
+      // 有订单就等于有了硬证据：只认他买过的商品。
+      if (declared && ordered.includes(declared)) return { itemId: declared, source: 'declared+order' }
+      const fallback = ordered[0]
+      if (declared && fallback !== declared) {
+        log(`会话 ${cid} 的 item_id=${declared} 与买家 ${buyerId} 的订单(${fallback}) 不符，以订单为准`)
+      }
+      return { itemId: fallback, source: 'order' }
+    }
+    if (declared) {
+      // 没订单的时候，至少要求历史里出现过这个商品，否则只能算猜测。
+      const fromHistory = findItemId(history)
+      if (!fromHistory || fromHistory === declared) return { itemId: declared, source: 'declared' }
+      log(`会话 ${cid} 的 item_id=${declared} 与历史卡片(${fromHistory}) 不符，以历史为准`)
+      return { itemId: fromHistory, source: 'history' }
+    }
+    const fromHistory = findItemId(history)
+    return fromHistory ? { itemId: fromHistory, source: 'history' } : { itemId: '', source: 'none' }
+  }
+
   async function replyToBuyer(cid, question, history, meta = {}) {
     // 会话对应的商品：会话自带的 itemId 最准，其次买家最近的订单，最后看历史卡片。
     let itemId = String(meta.itemId || '').trim()
@@ -647,6 +684,12 @@ export function apply(ctx, config = {}) {
       }
     }
     if (!itemId) itemId = findItemId(history)
+    // 拿到候选后过一遍严格校验：不能拿买家没买过的商品去作答。
+    const verified = pickVerifiedItemId(cid, itemId, meta.send_user_id, history)
+    itemId = verified.itemId
+    if (verified.source && verified.source !== 'declared') {
+      recordEvent({ cid, kind: 'item-context', itemId, action: `item-from:${verified.source}` })
+    }
 
     // 闲鱼 IM 要求首次发消息必须带 itemId，否则拒绝建立会话。
     // 没商品上下文的会话（买家从聊天列表而不是商品页发起）无法回复。
@@ -817,10 +860,14 @@ export function apply(ctx, config = {}) {
       recordEvent({ cid, kind: 'text', action: 'skip-ai-disabled', text: latest.text.slice(0, 40) })
       return
     }
-    if (latest.id) store.markHandled('message', latest.id, { cid, action: 'seen' })
-    await replyToBuyer(cid, latest.text, history, {
+    // 关键：**发出去之后**才标记已处理。
+    // 以前是先 markHandled 再尝试回复，只要这一轮失败（模型报错、被流控、发送失败），
+    // 这条买家消息就永久变成「已处理」，之后再也不会被扫到——买家眼里就是「老客户发消息没人理」。
+    // 现场数据：17 条标记里 10 条一条回复都没发出去。
+    const replied = await replyToBuyer(cid, latest.text, history, {
       ...meta, send_user_id: latest.userId, send_user_name: latest.nick,
     })
+    if (replied && latest.id) store.markHandled('message', latest.id, { cid, action: 'replied' })
   }
 
   // 轮询会话：首次全量、之后增量，全部落库（见 lib/chat-sync.js）。
@@ -923,6 +970,56 @@ export function apply(ctx, config = {}) {
     }
   }, 'xianyu-delivery.skills-install')
 
+  // 一次性清掉 `ai.enabled` 这条历史脏键：它曾经能独立于配置生效，现在配置是唯一真源，
+  // 留着只会让面板/排障误以为是「面板开着但配置关着」的矛盾状态。
+  ctx.effect(() => {
+    if (store.getSetting('ai.enabled.retired') === '1') return
+    try {
+      const stale = store.getSetting('ai.enabled')
+      if (stale !== '') {
+        log(`清理历史脏键 ai.enabled='${stale}'（已忽略；AI 开关以配置 ai.enabled=${cfg.ai?.enabled === true} 为准）`)
+      }
+      store.setSetting('ai.enabled', '')
+      store.setSetting('ai.enabled.retired', '1')
+    } catch (err) {
+      log(`清理 ai.enabled 失败：${err?.message || err}`)
+    }
+  }, 'xianyu-delivery.settings-migrate')
+
+  // 一次性把 generate 卡券接到网盘来源上：老版本保存网盘路径时不回填 cards.source_id，
+  // 于是面板写着「已配置」、发货永远 path_required。这里补一次，之后每次保存也会自动补。
+  ctx.effect(() => {
+    if (store.getSetting('cards.sourceLinked') === 'v1') return
+    try {
+      const linked = store.backfillCardSources?.(account()) || 0
+      store.setSetting('cards.sourceLinked', 'v1')
+      if (linked) log(`已把 ${linked} 张 generate 卡券关联到网盘路径（此前发货会报 path_required）`)
+    } catch (err) {
+      log(`卡券网盘关联修复失败：${err?.message || err}`)
+    }
+  }, 'xianyu-delivery.card-source-link')
+
+  // 一次性修复「幽灵已处理」：旧逻辑先 markHandled 再尝试回复，回复一失败这条买家消息
+  // 就永久判死，之后再也不会被扫描到（老客户发消息没人理就是这么来的）。
+  // 这里把「标了已处理、但自己从来没回过」的标记删掉，让轮询重新扫到它们去补回答。
+  ctx.effect(() => {
+    if (store.getSetting('chats.ghostFix') === 'v1') return
+    try {
+      const ghosts = store.ghostHandledMessages?.(selfUserId) || []
+      let cleared = 0
+      for (const g of ghosts) {
+        if (!g?.kind || !g?.ref) continue
+        cleared += Number(store.unmarkHandled(g.kind, g.ref)) || 0
+      }
+      store.setSetting('chats.ghostFix', 'v1')
+      if (cleared) {
+        log(`已释放 ${cleared} 条「标了处理但从没回过」的买家消息，下一轮轮询会重新回答`)
+      }
+    } catch (err) {
+      log(`幽灵已处理清理失败：${err?.message || err}`)
+    }
+  }, 'xianyu-delivery.ghost-handled-fix')
+
   // 一次性修复历史脏数据：平台曾把系统文案/商品类目写进 peer_nick（「快给ta一个评价吧～」
   // 「软件/网站开发」），导致聊天列表显示错误昵称。用已存消息重建，每个版本只跑一次
   // （v2 = 2026-12-03：把类目名、以及只挂在订单卡片上的真名一起修掉）。
@@ -937,9 +1034,56 @@ export function apply(ctx, config = {}) {
     }
   }, 'xianyu-delivery.chat-repair')
 
+  /**
+   * 只生成、不发送的演练。调用期间 replySuspended=true，
+   * 后台 pollChats 也会跳过回复，避免「演练顺手把消息发出去」。
+   */
+  async function runAiDryRun(body = {}) {
+    const cid = String(body.cid || '')
+    let itemId = String(body.itemId || '')
+    let question = String(body.text || '')
+    let history = []
+    if (cid) {
+      history = store.messagesAscending(cid, 30, account()).map((m) => {
+        let parsed = {}
+        try { parsed = JSON.parse(m.raw || '{}') } catch { parsed = {} }
+        return {
+          send_user_id: m.send_user_id,
+          send_user_name: m.send_user_name,
+          message: { ...parsed, contentType: parsed.contentType ?? m.content_type },
+          created_at: m.created_at,
+        }
+      })
+      if (!question) question = latestBuyerText(history, { self: selfUserId, notBefore: 0 })?.text || ''
+      if (!itemId) {
+        const verified = pickVerifiedItemId(cid, String(store.getChatMeta(cid)?.item_id || ''), '', history)
+        itemId = verified.itemId
+      }
+    }
+    if (!question) return { ok: false, reason: 'empty-question' }
+    if (!itemId) return { ok: false, reason: 'no-item-context' }
+    const result = await ai.reply({
+      cid: cid || 'dry-run', itemId, text: question, history, selfUserId,
+      accountId: account(), buyerNick: String(body.buyerNick || 'dry-run'),
+    })
+    return {
+      ok: Boolean(result?.text),
+      reason: result?.reason || '',
+      detail: result?.detail || '',
+      itemId,
+      question,
+      historyCount: history.length,
+      answer: result?.text || '',
+      missingSkills: result?.missingSkills || [],
+    }
+  }
+
   /** 面板「刷新」按钮：触发一次增量同步，把新消息写进库后再读。 */
   async function refreshChats(limit = 200) {
     try {
+      // reply: false —— 手动刷新只同步入库，绝不代替 AI 发消息。
+      // 以前这里用的参数让刷新顺带回复，测试期间就出现过「只是想看看最新数据，
+      // 结果真的给买家发了消息」。
       await chatSync.sync({ reply: false, limit: 60, historyLimit: 50, force: true })
     } catch (err) {
       log(`manual chat refresh failed: ${err?.message || err}`)
@@ -1116,7 +1260,7 @@ export function apply(ctx, config = {}) {
     return raw
   }
 
-  async function dispatch(body) {
+  const dispatch = async (body) => {
     switch (String(body.op || '')) {
       case 'status':
         return status()
@@ -1186,6 +1330,13 @@ export function apply(ctx, config = {}) {
         return { ok: true }
       case 'ai-status':
         return { enabled: ai.enabled, model: cfg.ai?.model || '', watch: Boolean(im.ready) && watchEnabled }
+      // 排查用：读回 agent 每一轮真正走过的岔路（句柄形状、是否有 ctx/followup、
+      // 回复工具是否在场上、槽位长度）。这些是运行时真实值，不是推断。
+      case 'agentDiag':
+        return { entries: readAgentDiag(Number(body.limit) || 50) }
+      case 'agentDiagClear':
+        clearAgentDiag()
+        return { ok: true }
       case 'exportConfig':
         // 导出当前账号的可搬迁配置（卡券/客服/网盘路径/商品绑定/发货记录）。
         return store.exportBundle({ accountId: account() })
@@ -1196,8 +1347,11 @@ export function apply(ctx, config = {}) {
           accountId: account(),
           mode: body.mode === 'replace' ? 'replace' : 'merge',
         })
+        // 导入进来的 generate 卡券同样要接上网盘来源，否则「导入成功但要发货就报 path_required」。
+        const linked = store.backfillCardSources?.(account()) || 0
+        if (linked) log(`导入后已关联 ${linked} 张 generate 卡券到网盘路径`)
         log(`import config: ${JSON.stringify(result)}`)
-        return { ok: true, ...result }
+        return { ok: true, ...result, linkedCards: linked }
       }
       case 'auth':
         // force=true 越过 30 秒缓存：扫码刚完成/刚退出时，缓存还是旧值，
@@ -1247,8 +1401,33 @@ export function apply(ctx, config = {}) {
       }
       case 'itemDetail':
         return cli.itemDetail(String(body.itemId || ''))
-      case 'orderDetail':
-        return cli.orderDetail(String(body.orderId || ''))
+      case 'orderDetail': {
+        const orderNo = String(body.orderId || '')
+        // 和聊天一样：点开先读库，秒开。
+        // 平台原始 components 结构只在需要时才拉，而且拿到后落库缓存一份，
+        // 下次再点同一个订单直接命中本地，不再打接口。
+        const local = store.getOrder(orderNo)
+        const cachedRow = store.getOrderDetailCache?.(orderNo) || null
+        if (!body.refresh && cachedRow?.payload) {
+          try {
+            return { ...JSON.parse(cachedRow.payload), source: 'db', local }
+          } catch {
+            // 缓存坏了就当没缓存，落到下面去拉
+          }
+        }
+        // 没有缓存、或用户点了「刷新平台数据」才走接口。
+        const fresh = await cli.orderDetail(orderNo)
+        try {
+          store.saveOrderDetailCache?.({
+            orderNo,
+            accountId: account(),
+            payload: JSON.stringify(fresh || {}),
+          })
+        } catch (err) {
+          log(`订单详情缓存失败：${err?.message || err}`)
+        }
+        return { ...(fresh || {}), source: 'platform', local }
+      }
       case 'history': {
         const cid = String(body.cid || '')
         const limit = Number(body.limit) || 200
@@ -1410,13 +1589,26 @@ export function apply(ctx, config = {}) {
           agentPreset: store.getSetting('ai.agentPreset') || String(cfg.ai?.agentPreset || '') || 'builtin',
           aiEnabled: ai.enabled,
           aiMode: String(cfg.ai?.mode || (dshAgent.available ? 'dsh' : 'api')),
+          // ai.enabled 已统一以配置为唯一真源：面板要能把「配置文件说关」这件事说出来，
+          // 否则买家消息会被静默跳过，而面板上看到的仍是旧状态。
+          aiConfigured: cfg.ai?.enabled === true,
+          aiEnvReady: Boolean(dshAgent.available) || Boolean(cfg.ai?.baseUrl && cfg.ai?.apiKey && cfg.ai?.model),
           agentAvailable: dshAgent.available,
           builtin: dshAgent.builtin,
           tools: xianyuTools.map((tool) => ({ name: tool.name, description: tool.description })),
         }
-      case 'setSetting':
+      case 'setSetting': {
+        // `ai.enabled` 曾经同时存在「config 里写死」和「DB 里可改」两套真源，
+        // 结果 DB 留了 '1'、config 是 false，代码只读 cfg → 回复链路按关走，
+        // 面板却显示已开启。现在配置是唯一真源，这条键只做清理写入，不再被读取。
         store.setSetting(String(body.key || ''), String(body.value ?? ''))
-        return { ok: true }
+        return {
+          ok: true,
+          ...(String(body.key || '') === 'ai.enabled'
+            ? { applied: false, note: 'AI 开关以插件配置 ai.enabled 为准；这里只记录到库中，不改变实际行为' }
+            : {}),
+        }
+      }
 
       // ---- 网盘 ----
       case 'netdiskStatus': {
@@ -1492,7 +1684,11 @@ export function apply(ctx, config = {}) {
           strategy: body.strategy === 'fresh' ? 'fresh' : 'reuse',
           expireDays: Number(body.expireDays) || 7,
         })
-        return row
+        // 网盘页只写 card_sources，不会回填 cards.source_id；不在这里补上，
+        // 面板会显示「已配置」，发货却一直 path_required。
+        const linked = store.backfillCardSources?.(account()) || 0
+        if (linked) log(`网盘路径已关联 ${linked} 张 generate 卡券`)
+        return { ...row, linkedCards: linked }
       }
       case 'setItemNetdisk':
         store.setItem({
@@ -1658,41 +1854,15 @@ export function apply(ctx, config = {}) {
       // 试运行：用真实会话跑一遍 AI 回复链路，但不发送。
       // 客服「发消息没人理」时，这是唯一能看到具体失败原因（no-service / agent-unavailable …）的入口。
       case 'aiDryRun': {
-        const cid = String(body.cid || '')
-        let itemId = String(body.itemId || '')
-        let question = String(body.text || '')
-        let history = []
-        if (cid) {
-          // 必须带账号：messagesAscending 在未绑定账号时返回空（隐私守卫），
-          // 不传的话历史恒为空，AI 拿不到上下文就不会回复。
-          history = store.messagesAscending(cid, 30, account()).map((m) => {
-            let parsed = {}
-            try { parsed = JSON.parse(m.raw || '{}') } catch { parsed = {} }
-            return {
-              send_user_id: m.send_user_id,
-              send_user_name: m.send_user_name,
-              message: { ...parsed, contentType: parsed.contentType ?? m.content_type },
-              created_at: m.created_at,
-            }
-          })
-          if (!question) question = latestBuyerText(history, { self: selfUserId, notBefore: 0 })?.text || ''
-          if (!itemId) itemId = String(store.getChatMeta(cid)?.item_id || '') || findItemId(history)
-        }
-        if (!question) return { ok: false, reason: 'empty-question' }
-        if (!itemId) return { ok: false, reason: 'no-item-context' }
-        const result = await ai.reply({
-          cid: cid || 'dry-run', itemId, text: question, history, selfUserId,
-          accountId: account(), buyerNick: String(body.buyerNick || 'dry-run'),
-        })
-        return {
-          ok: Boolean(result?.text),
-          reason: result?.reason || '',
-          detail: result?.detail || '',
-          itemId,
-          question,
-          historyCount: history.length,
-          answer: result?.text || '',
-          missingSkills: result?.missingSkills || [],
+        // 这是一次「只生成不发送」的演练：全程不得触达任何会发消息的路径。
+        // 之前出过事故——dry-run 期间后台 pollChats 照样在跑并真的回复了买家，
+        // 原因就是它和轮询共用 reply 开关。这里用实例级的闸门彻底断掉。
+        const previous = replySuspended
+        replySuspended = true
+        try {
+          return await runAiDryRun(body)
+        } finally {
+          replySuspended = previous
         }
       }
       // ---- 内置技能安装 ----

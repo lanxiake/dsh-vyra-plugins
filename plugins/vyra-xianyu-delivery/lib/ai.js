@@ -134,6 +134,12 @@ export function createAi({ config = {}, store, agent, logger = () => {}, toolNam
   }
 
   async function apiReply(prompt) {
+    // 直连兜底需要 baseUrl/apiKey/model 三件套。没配就别假装能兜：
+    // 以前这里照发一条空 body 的请求，永远失败，而外层还以为「兜底试过了」。
+    if (!apiReady) {
+      logger('apiReply skipped: baseUrl/apiKey/model 未配置（走 dsh 模式时属正常）')
+      return null
+    }
     let res
     try {
       res = await fetch(`${String(ai.baseUrl).replace(/\/$/, '')}/chat/completions`, {

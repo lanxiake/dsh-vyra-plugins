@@ -179,6 +179,15 @@ CREATE TABLE IF NOT EXISTS chat_meta (
 );
 CREATE INDEX IF NOT EXISTS ix_chat_meta_ts ON chat_meta(ts);
 
+-- 订单详情缓存：点开订单时先读库秒开，平台的原始 components 结构存这里。
+-- 聊天正文走 chat_messages，订单详情同理不该每次都去拉接口。
+CREATE TABLE IF NOT EXISTS order_detail_cache (
+  order_no   TEXT PRIMARY KEY,
+  account_id TEXT NOT NULL DEFAULT '',
+  payload    TEXT NOT NULL DEFAULT '{}',
+  updated_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+
 -- 待人工队列：生成失败、发送失败、补发、可疑发货。
 CREATE TABLE IF NOT EXISTS pending_tasks (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -564,6 +573,22 @@ export function createStore(file) {
        ON CONFLICT(kind, ref) DO UPDATE SET action = excluded.action`,
     ),
     pruneHandled: db.prepare("DELETE FROM handled_events WHERE handled_at < datetime('now','localtime',?)"),
+    // 「标了已处理、却从没回过」的幽灵标记：那条买家消息之后再没有一条自己发的消息。
+    // 只认 buy 方消息（send_user_id <> self），自己的消息被标记不算漏回。
+    ghostHandled: db.prepare(
+      `SELECT h.kind, h.ref, h.cid, h.handled_at, m.text, m.created_at
+       FROM handled_events h
+       JOIN chat_messages m ON m.message_id = h.ref AND m.cid = h.cid
+       WHERE h.kind = 'message'
+         AND m.send_user_id IS NOT NULL AND m.send_user_id <> ''
+         AND m.send_user_id <> ?
+         AND NOT EXISTS (
+           SELECT 1 FROM chat_messages r
+           WHERE r.cid = h.cid AND r.created_at > m.created_at AND r.send_user_id = ?
+         )
+       ORDER BY m.created_at DESC LIMIT ?`,
+    ),
+    unmarkHandled: db.prepare('DELETE FROM handled_events WHERE kind = ? AND ref = ?'),
 
     chatState: db.prepare('SELECT * FROM chat_state WHERE cid = ?'),
     upsertChatMeta: db.prepare(
@@ -665,10 +690,16 @@ export function createStore(file) {
         // 旧版本把卡密耗尽记成了 send_failed，这里一并兼容：只要 delivered = 0 就安全。
         // 关键：delivered > 0 的订单永远不许重试——否则 retryPending 把已发货订单写成
         // blocked+delivered:0 之后，这里会把它当新单，同一张卡券再发给已经收到的买家。
+        //
+        // 白名单放宽到「所有没发出去的原因」：以前只认 no_card|card_exhausted|generate_，
+        // 于是 path_required、invalid_content、service_auto_deliver_off、sensitive、
+        // zero_amount、refund 这些同样 delivered=0 的拦截，会在补好配置后永久卡在 blocked，
+        // 轮询每轮都因为 created=false 静默跳过（现场：补好网盘路径后订单再也不发货）。
         const alreadyShipped = Number(existing.delivered) > 0
-        const retryable = /^(no_card|card_exhausted|generate_)/.test(existing.fail_reason || '')
+        const retryable = /^(no_card|card_exhausted|ambiguous_card|generate_|invalid_content|verify_|path_|auth_|send_|service_auto_deliver_off|sensitive|zero_amount|refund)/.test(existing.fail_reason || '')
         const nothingSent = existing.state === 'blocked'
-          || (existing.state === 'send_failed' && !existing.delivered)
+          || existing.state === 'send_failed'
+          || (existing.state === 'processing' && !existing.delivered)
         if (retryable && nothingSent && !alreadyShipped) {
           q.resetOrder.run(meta.order_no)
           return { created: true, order: q.order.get(meta.order_no) }
@@ -838,6 +869,19 @@ export function createStore(file) {
       const row = q.lastItemForBuyer.get(String(buyerId), String(accountId))
       return row ? row.item_id : ''
     },
+    /**
+     * 这位买家真实下过单的商品（最近一单在前）。
+     * 用来校验会话绑定的商品是否可信：买家没买过的商品不该拿来作答。
+     */
+    itemsForBuyer: (buyerId, accountId = '') => {
+      if (!bound(accountId) || !buyerId) return []
+      return db.prepare(
+        `SELECT item_id FROM orders
+         WHERE buyer_id = ? AND (account_id = ? OR account_id = '')
+           AND item_id IS NOT NULL AND item_id <> ''
+         GROUP BY item_id ORDER BY MAX(updated_at) DESC`,
+      ).all(String(buyerId), String(accountId)).map((r) => String(r.item_id))
+    },
     setItem({ itemId, accountId = '', title = '', knowledge = '', skills = '', aiEnabled = 0, netdiskPath = null, netdiskProvider = null }) {
       q.upsertItem.run(String(itemId), String(accountId), title, knowledge, skills, aiEnabled ? 1 : 0)
       // 网盘路径是可选字段：传了才更新，没传保持原值。
@@ -999,6 +1043,44 @@ export function createStore(file) {
       return q.pruneHandled.run(`-${Number(days)} days`).changes
     },
 
+    /**
+     * 找出「标了已处理、但那条消息之后再没发过一条自己的消息」的幽灵标记。
+     *
+     * 旧逻辑是先 markHandled 再尝试回复，回复链路一失败（模型报错/流控/发送失败），
+     * 这条买家消息就永远不会再被处理。这里把这些标记列出来，供一次性迁移清除，
+     * 让轮询重新扫到它们——买家等了一天的问话才有机会补回。
+     * 返回 [{ kind, ref, cid, handled_at, text }]。
+     */
+    ghostHandledMessages(selfId = '', limit = 500) {
+      const self = String(selfId || '')
+      if (!self) return []
+      const rows = q.ghostHandled.all(self, Number(limit)) || []
+      return rows
+    },
+    /** 删除指定 kind/ref 的已处理标记，返回删除条数。 */
+    unmarkHandled(kind, ref) {
+      return q.unmarkHandled.run(String(kind), String(ref)).changes
+    },
+
+    /**
+     * 订单详情缓存：面板点开订单时先读这里，秒开；没有缓存时再去拉平台并回写。
+     * 只缓存展示用的原始 payload，不含任何登录态。
+     */
+    getOrderDetailCache(orderNo) {
+      return db.prepare('SELECT order_no, payload, updated_at FROM order_detail_cache WHERE order_no = ?')
+        .get(String(orderNo)) ?? null
+    },
+    saveOrderDetailCache({ orderNo, accountId = '', payload = '{}' }) {
+      db.prepare(
+        `INSERT INTO order_detail_cache (order_no, account_id, payload, updated_at)
+         VALUES (?, ?, ?, datetime('now','localtime'))
+         ON CONFLICT(order_no) DO UPDATE SET
+           account_id = excluded.account_id,
+           payload = excluded.payload,
+           updated_at = datetime('now','localtime')`,
+      ).run(String(orderNo), String(accountId), String(payload))
+    },
+
     getChatState(cid) {
       return q.chatState.get(String(cid)) ?? null
     },
@@ -1092,6 +1174,24 @@ export function createStore(file) {
       return q.getSource.get(String(itemId), String(specValue ?? ''), String(accountId ?? '')) ?? null
     },
     listCardSources: (accountId = '') => (bound(accountId) ? q.listSources.all(String(accountId)) : []),
+    /**
+     * 按 (商品, 规格) 查已登记的网盘来源。
+     * generate 型卡券的 source_id 掉了（历史数据/导入没回填）时用它兜底，
+     * 否则路径就在 card_sources 里，发货却一直报 path_required。
+     *
+     * 规格匹配顺序跟 matchCard 一致：先按订单上的真实规格精确找，
+     * 找不到再退回该商品的「无规格通用来源」——大多数商品只登记了一条
+     * spec_value 为空的总路径，直接用规格查会永远查不到。
+     */
+    getCardSourceBySpec: (itemId, specValue = '', accountId = '') => {
+      if (!bound(accountId)) return null
+      const spec = String(specValue ?? '')
+      if (spec) {
+        const exact = q.getSource.get(String(itemId), spec, String(accountId))
+        if (exact) return exact
+      }
+      return q.getSource.get(String(itemId), '', String(accountId)) ?? null
+    },
     getCardSourceById(id) {
       return db.prepare('SELECT * FROM card_sources WHERE id = ?').get(Number(id)) ?? null
     },
@@ -1160,6 +1260,33 @@ export function createStore(file) {
         exportedAt: new Date().toISOString(), account: acc,
         services, items, cards, sources, deliveries,
       }
+    },
+
+    /**
+     * 把 generate 型卡券接到它该用的那条网盘来源上。
+     * 条件：卡券 mode='generate' 且 source_id 还空着 → 按 (商品, 规格) 找来源，
+     * 规格没对上再退回该商品的「通用」来源。只补齐空值，不覆盖已经填好的 source_id，
+     * 所以重复调用是安全的。
+     */
+    backfillCardSources(accountId = '') {
+      if (!bound(accountId)) return 0
+      const acc = String(accountId)
+      const cards = db.prepare(
+        `SELECT id, item_id, spec_name, spec_value FROM cards
+         WHERE mode = 'generate' AND (source_id IS NULL OR source_id = 0)
+           AND (account_id = ? OR account_id = '')`,
+      ).all(acc)
+      const upd = db.prepare('UPDATE cards SET source_id = ? WHERE id = ?')
+      let fixed = 0
+      for (const c of cards) {
+        const spec = String(c.spec_value ?? '')
+        const hit = (spec ? q.getSource.get(String(c.item_id), spec, acc) : null)
+          || q.getSource.get(String(c.item_id), '', acc)
+          || null
+        if (!hit?.id) continue
+        fixed += Number(upd.run(Number(hit.id), Number(c.id)).changes) || 0
+      }
+      return fixed
     },
 
     /**

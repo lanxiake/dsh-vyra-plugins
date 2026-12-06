@@ -8,13 +8,17 @@
         blockZeroAmount: true
         sendIntervalMs: 60000
         chatPollSeconds: 15
-        watchEnabled: false   # 常驻监听会和 CLI 调用抢 IM 连接，默认靠轮询
+        # 常驻监听会和 CLI 调用抢 IM 连接，靠轮询即可；实际生效值以库里的 watch.enabled 为准。
+        watchEnabled: false
         ai:
-          enabled: false
+          # AI 客服开关的唯一真源。买家消息要不要回、要不要拉起 DSH agent 会话，
+          # 只看这里；以前库里还有一条 ai.enabled 能独立生效，两边打架时
+          # 「面板显示已开启、实际一条都不回」，那一套已经删掉了。
+          enabled: true
           mode: dsh            # dsh = 用 DSH 的 agent；api = 直连 OpenAI 兼容接口
           agentPreset: ''      # Agent Manager 里创建的 agent id；留空用默认
           provider: ''         # 留空用 profile 默认模型
-          model: ''
+          model: ''            # 建议显式指定，空着会跟随 profile 默认（见下方说明）
           skillsDir: ''        # 默认 ~/.dsh/skills
           cooldownSeconds: 8
           maxRepliesPerChat: 8
