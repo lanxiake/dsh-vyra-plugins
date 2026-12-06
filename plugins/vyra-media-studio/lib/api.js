@@ -113,6 +113,38 @@ export function routesFor(service, reach) {
       })
       return stored.ok ? { ok: true, item: stored.item } : stored
     }],
+
+    // ------------------------------------------------------------ teardowns
+    ['GET', '/teardowns', async ({ query }) => service.teardowns.list(accountOf(query))],
+    ['POST', '/teardowns', async ({ body }) => service.teardowns.create(accountOf(undefined, body), body ?? {})],
+    ['GET', '/teardowns/:id', async ({ params, query }) => service.teardowns.get(accountOf(query), params.id)],
+    ['PATCH', '/teardowns/:id/layers/:layer', async ({ params, body }) => service.teardowns.saveLayer(
+      accountOf(undefined, body), params.id, params.layer, body ?? {},
+    )],
+    ['POST', '/teardowns/:id/complete', async ({ params, body }) => service.teardowns.complete(
+      accountOf(undefined, body), params.id,
+    )],
+    ['DELETE', '/teardowns/:id', async ({ params, query }) => service.teardowns.remove(accountOf(query), params.id)],
+    ['POST', '/teardowns/:id/split', async ({ params, body }) => service.ideas.splitFromTeardown(
+      accountOf(undefined, body), params.id, body?.personaIds,
+    )],
+
+    // ---------------------------------------------------------------- ideas
+    ['GET', '/ideas', async ({ query }) => service.ideas.list(accountOf(query), {
+      status: query.status, personaId: query.personaId, search: query.search,
+    })],
+    ['POST', '/ideas', async ({ body }) => service.ideas.create(accountOf(undefined, body), body ?? {})],
+    ['PATCH', '/ideas/:id', async ({ params, body }) => service.ideas.update(
+      accountOf(undefined, body), params.id, body ?? {},
+    )],
+    ['DELETE', '/ideas/:id', async ({ params, query }) => service.ideas.removeMany(accountOf(query), [params.id])],
+    ['POST', '/ideas/bulk', async ({ body }) => {
+      const accountId = accountOf(undefined, body)
+      const ids = body?.ids ?? []
+      if (body?.action === 'delete') return service.ideas.removeMany(accountId, ids)
+      if (body?.action === 'status') return service.ideas.setStatusMany(accountId, ids, body?.status)
+      return { ok: false, errors: [`未知的批量操作 ${body?.action}`] }
+    }],
   ]
 }
 

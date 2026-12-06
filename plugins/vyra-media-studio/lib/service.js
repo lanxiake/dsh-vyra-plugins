@@ -14,6 +14,8 @@ import {
 } from './rules/account.js'
 import { assetUsage, personaUsage, referencesTo } from './rules/references.js'
 import { createDiscoveryService } from './discoveries.js'
+import { createTeardownService } from './teardowns.js'
+import { createIdeaService } from './ideas.js'
 
 /** Which table each asset kind lives in. */
 export const ASSET_TABLE = {
@@ -357,6 +359,8 @@ export function createService(store) {
     deleteAsset,
     previewDelete,
     discoveries: createDiscoveryService(store),
+    teardowns: createTeardownService(store),
+    ideas: createIdeaService(store),
   }
 }
 

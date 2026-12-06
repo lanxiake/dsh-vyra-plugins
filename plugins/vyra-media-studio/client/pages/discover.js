@@ -89,6 +89,19 @@ export function DiscoverPage({ state, reload, toast, onOpenTeardown }) {
     await load()
   }, [accountId, load, toast])
 
+  /**
+   * Open a teardown for this lead.
+   *
+   * The host half returns the existing teardown when one already exists for the
+   * lead, so clicking twice never creates a second one for the same piece.
+   */
+  const openTeardown = useCallback(async (item) => {
+    const answer = await post('/teardowns', { accountId, discoveryId: item.id })
+    if (!answer?.ok) return toast((answer?.errors ?? ['开拆解失败'])[0], true)
+    await load()
+    onOpenTeardown?.(answer.item)
+  }, [accountId, load, onOpenTeardown, toast])
+
   const remove = useCallback(async (item) => {
     const answer = await patch(`/discoveries/${item.id}`, { title: item.title })
     // Deleting a lead belongs to the trash slice; for now it is hidden rather
@@ -142,7 +155,7 @@ export function DiscoverPage({ state, reload, toast, onOpenTeardown }) {
               h('td', null, h('div', { className: 'ms-actions' },
                 item.url ? h(Button, { small: true, onClick: () => readOne(item), disabled: busy }, '读正文') : null,
                 item.status !== 'ignored'
-                  ? h(Button, { small: true, onClick: () => onOpenTeardown?.(item) }, '开拆解')
+                  ? h(Button, { small: true, onClick: () => openTeardown(item) }, '开拆解')
                   : null,
                 h(Button, { small: true, onClick: () => setStatus(item, 'ignored') }, '忽略'),
                 h(Button, { small: true, variant: 'danger', onClick: () => remove(item) }, '删'),

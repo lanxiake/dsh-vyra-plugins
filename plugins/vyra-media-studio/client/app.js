@@ -18,6 +18,8 @@ import { Button, Empty, Styles, useToast } from './ui/kit.js'
 import { AccountPage } from './pages/account.js'
 import { AssetsPage } from './pages/assets.js'
 import { DiscoverPage } from './pages/discover.js'
+import { TeardownPage } from './pages/teardown.js'
+import { IdeasPage } from './pages/ideas.js'
 
 /** The navigation, grouped the way the workflow runs. */
 const NAV = [
@@ -84,6 +86,8 @@ const TITLES = {
  */
 export function MediaStudioApp() {
   const [page, setPage] = useState('assets')
+  // A lead that asks to be torn down names the teardown that page should open.
+  const [focusId, setFocusId] = useState(null)
   const [state, setState] = useState(null)
   const [loading, setLoading] = useState(true)
   const toast = useToast()
@@ -121,8 +125,14 @@ export function MediaStudioApp() {
         state,
         reload,
         toast: toast.show,
-        onOpenTeardown: () => { setPage('teardown') },
+        onOpenTeardown: (teardown) => { setFocusId(teardown?.id ?? null); setPage('teardown') },
       })
+    }
+    if (page === 'teardown') {
+      return h(TeardownPage, { state, reload, toast: toast.show, focus: focusId })
+    }
+    if (page === 'ideas') {
+      return h(IdeasPage, { state, reload, toast: toast.show })
     }
     const slice = PLACEHOLDER[page]
     return h('div', { className: 'ms-page' }, h('div', { className: 'ms-card' },
