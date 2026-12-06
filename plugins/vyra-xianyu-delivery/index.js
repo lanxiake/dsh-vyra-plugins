@@ -1721,8 +1721,12 @@ export function apply(ctx, config = {}) {
       }
       case 'netdiskAuth': {
         // 按 provider 授权：面板在哪个网盘页点登录，就登哪个。
+        // authConfirmed 只由用户在面板上勾选安全须知后才为 true，绝不代替用户同意。
         const inst = resolveNetdisk(String(body.provider || defaultProvider))
-        return inst.login({ authCode: String(body.authCode || '') })
+        return inst.login({
+          authCode: String(body.authCode || ''),
+          authConfirmed: Boolean(body.authConfirmed),
+        })
       }
       case 'netdiskBrowse': {
         // 目录浏览只用来帮用户填路径；里面的「关键词搜索」结果永远不进发货内容。

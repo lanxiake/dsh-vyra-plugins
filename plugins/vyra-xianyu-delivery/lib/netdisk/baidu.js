@@ -127,12 +127,47 @@ export function createBaidu({ command, timeoutMs = 120000 } = {}) {
       }
     },
 
-    /** 登录：bdpan 自己弹授权页，这里只负责把它的提示转给面板。 */
-    async login() {
+    /**
+     * 登录：bdpan 自己弹授权页。
+     *
+     * bdpan 要求在授权前「明确确认安全须知」，否则回
+     * code=2 / status=confirmation_required。这个确认必须由用户本人做出，
+     * 所以只有面板上真的勾选了安全须知（authConfirmed=true）才加
+     * --auth-confirmed；没勾就原样把须知报给面板去展示，绝不代替用户同意。
+     */
+    async login({ authConfirmed = false } = {}) {
       if (!exe) throw netdiskError('cli_not_installed', '找不到 bdpan')
-      const r = await run(['login', '--json'], { timeout: 180000 })
+      const args = ['login', '--json']
+      if (authConfirmed) args.push('--auth-confirmed')
+      const r = await run(args, { timeout: 180000 })
+      const raw = `${r.stdout}${r.stderr}`.trim()
+      const parsed = parseJson(raw)
+
+      // 已确认后再调：bdpan 不回 0，而是给出授权链接让用户去浏览器点。
+      // 这不是失败，要把 auth_url 和 status 一起交给面板展示。
+      const status = String(parsed?.data?.status || '')
+      if (status === 'authorization_required') {
+        const authUrl = String(parsed?.data?.auth_url || '')
+        return {
+          ok: false,
+          pending: true,
+          status,
+          authUrl,
+          message: String(parsed?.data?.message || '请打开授权链接完成登录'),
+        }
+      }
+
       if (r.code !== 0) {
-        throw netdiskError('login_failed', String(r.stderr || r.stdout || '').slice(0, 300))
+        // 需要先确认安全须知：把原文和标记一起带出去，面板据此展示勾选框。
+        if (/confirmation_required/.test(raw)) {
+          const hint = parsed?.data?.message
+            || raw.match(/"message"\s*:\s*"([\s\S]*?)"\s*,?\s*"error"/)?.[1]
+            || raw
+          const err = netdiskError('confirmation_required', String(hint))
+          err.confirmationRequired = true
+          throw err
+        }
+        throw netdiskError('login_failed', raw.slice(0, 300))
       }
       return { ok: true, output: String(r.stdout || '').slice(0, 500) }
     },
