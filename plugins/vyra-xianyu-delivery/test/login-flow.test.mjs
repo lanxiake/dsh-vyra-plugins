@@ -17,6 +17,17 @@ const INDEX = readFileSync(fileURLToPath(new URL('../index.js', import.meta.url)
 const CLI = readFileSync(fileURLToPath(new URL('../lib/cli.js', import.meta.url)), 'utf8')
 const WORKER = readFileSync(fileURLToPath(new URL('../vendor/worker.py', import.meta.url)), 'utf8')
 
+/**
+ * 取出 Python 里一个顶层函数/类的源码片段（到下一个顶层定义为止）。
+ * 不要用「函数签名 + 固定空行数」去写死匹配——worker.py 加了类型标注或
+ * docstring 之后，那种正则就会静默变成空字符串，测试假失败。
+ */
+function slicePyFunc(src, startPattern) {
+  const i = src.search(startPattern)
+  if (i < 0) return ''
+  return src.slice(i).split(/\n(?=def |async def |class )/)[0]
+}
+
 test('扫码登录期间关掉自动刷新（否则会用旧 cookie 覆盖新登录）', () => {
   const start = INDEX.match(/function startLogin\(timeoutSeconds = 180\)\s*\{([\s\S]*?)\n  \}\n/)
   assert.ok(start, '找不到 startLogin')
@@ -55,9 +66,15 @@ test('token 层过期不算「登录已过期」，也不再让用户白扫一�
     /TOKEN_EXOIRED/,
     'token 过期不能算登录过期',
   )
-  const status = WORKER.match(/def status\(\)[\s\S]*?\n    \}\n/)?.[0] || ''
-  assert.match(status, /state = "unknown"/, 'token 层失效归到 unknown，交给原地续期')
-  assert.match(status, /token_expired/, '必须回报 token_expired 供上层重试')
+  // worker.py 的 status 带返回类型标注和长 docstring，不能用 `def status()` 死写；
+  // 按「从这个 def 到下一个顶层 def」整段取，才跟得上函数演进而不会假失败。
+  const statusStart = WORKER.search(/def status\(\)/)
+  const statusBody = statusStart >= 0
+    ? WORKER.slice(statusStart).split(/\n(?=def |async def |class )/)[0]
+    : ''
+  assert.ok(statusBody.length > 0, '找不到 worker.py 的 status()')
+  assert.match(statusBody, /state = "unknown"/, 'token 层失效归到 unknown，交给原地续期')
+  assert.match(statusBody, /token_expired/, '必须回报 token_expired 供上层重试')
   // index.js 侧：token 过期再问一次，别急着报过期
   assert.match(INDEX, /s\?\.token_expired/, 'index.js 必须识别 token_expired 并重试一次')
 })
@@ -77,7 +94,8 @@ test('扫码要等站点落定并验证，不能「看到 unb 就写盘」', () 
 })
 
 test('刷新既有校验也有 CAS，绝不覆盖新登录', () => {
-  const refresh = WORKER.match(/async def _refresh_session_once\(headless: bool\)[\s\S]*?\n\n\n/)?.[0] || ''
+  // 按「def 到下一个顶层 def」取函数体，别用死写的参数签名或空行数量。
+  const refresh = slicePyFunc(WORKER, /async def _refresh_session_once\(/)
   assert.ok(refresh, '找不到 _refresh_session_once')
   assert.match(refresh, /save_cookies_if_unchanged\(path, fresh, startup_digest\)/, '刷新写回必须带 CAS')
   assert.match(refresh, /probe\["ok"\]/, '刷新后必须验证，别把失效 cookie 写回去当成功')
@@ -85,7 +103,7 @@ test('刷新既有校验也有 CAS，绝不覆盖新登录', () => {
 })
 
 test('cookie 写回有登录身份守卫', () => {
-  const persist = WORKER.match(/def _persist_cookies\(session: Any\)[\s\S]*?\n\n\ndef /)?.[0] || ''
+  const persist = slicePyFunc(WORKER, /def _persist_cookies\(/)
   assert.ok(persist, '找不到 _persist_cookies')
   assert.match(persist, /_dsh_cookie_identity/, '写回前必须比对登录身份')
   assert.match(persist, /save_cookies_if_unchanged\(path, records, disk_digest\)/, '写回必须 CAS')
