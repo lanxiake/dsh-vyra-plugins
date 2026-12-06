@@ -1377,10 +1377,32 @@ window.__ModuleLoader__.load({
         if (!authCode.trim()) { setLocal('请粘贴授权码'); return }
         setBusy('auth'); setLocal('')
         try {
-          await rpc({ op: 'netdiskAuth', authCode: authCode.trim() }, 180000)
+          await rpc({ op: 'netdiskAuth', provider: activeProvider || undefined, authCode: authCode.trim() }, 180000)
           setAuthCode('')
-          await load()
+          await load(activeProvider || undefined)
           if (onNotice) onNotice('授权成功')
+        } catch (err) {
+          setLocal(`授权失败：${err.message || err}`)
+        } finally { setBusy('') }
+      }
+
+      /**
+       * 百度授权：交给 bdpan login 自己唤起浏览器。
+       * 不传 authCode；后端会等授权完成再返回。整个过程可能要几分钟，
+       * 所以按钮上要说明「等待浏览器授权」，别让人以为卡死了。
+       */
+      async function doLogin() {
+        setBusy('auth'); setLocal('')
+        try {
+          const out = await rpc({ op: 'netdiskAuth', provider: 'baidu' }, 200000)
+          await load(activeProvider || 'baidu')
+          const st = await rpc({ op: 'netdiskStatus', provider: 'baidu' }, 120000).catch(() => null)
+          if (st?.auth?.state === 'ok') {
+            setLocal('百度网盘授权成功')
+            if (onNotice) onNotice('百度网盘授权成功')
+          } else {
+            setLocal(`授权未完成：${(st && st.auth && st.auth.hint) || (out && out.output) || '请在浏览器里完成登录后点「刷新状态」'}`)
+          }
         } catch (err) {
           setLocal(`授权失败：${err.message || err}`)
         } finally { setBusy('') }
@@ -1487,15 +1509,25 @@ window.__ModuleLoader__.load({
               ? h('div', { style: { ...tiny, marginTop: '2px', color: '#d97706' } }, '还没找到授权凭证：粘贴授权码即可')
               : null),
           authorized
-            ? h('div', { style: tiny }, `账号：${auth.account || '已授权'} · 发货时按下面的路径直查 fid，不会用关键词搜索。`)
-            : h('div', null,
-              h('label', { style: S.label }, '授权码（夸克网盘 Skill 里获取，形如 CAC-…）'),
-              h('div', { style: { display: 'flex', gap: '8px' } },
-                h('input', { style: S.input, value: authCode, placeholder: '粘贴授权码', onChange: (e) => setAuthCode(e.target.value) }),
+            ? h('div', { style: tiny }, `账号：${auth.account || '已授权'} · 发货时按下面的路径直查，不会用关键词搜索。`)
+            : (activeProvider === 'baidu'
+              // 百度：点按钮唤起浏览器授权，不需要填授权码。
+              ? h('div', null,
+                h('div', { style: { ...tiny, marginBottom: '8px' } },
+                  '点下面的按钮会在浏览器打开百度网盘授权页。登录并同意后回到这里点「刷新状态」。'),
                 h('button', {
-                  style: { ...S.btn, background: '#0f9d6e', color: '#fff', border: 'none', fontWeight: 600, whiteSpace: 'nowrap' },
-                  disabled: !!busy, onClick: doAuth,
-                }, busy === 'auth' ? '授权中…' : '保存并自检'))),
+                  style: { ...S.btn, background: '#0f9d6e', color: '#fff', border: 'none', fontWeight: 600 },
+                  disabled: !!busy,
+                  onClick: doLogin,
+                }, busy === 'auth' ? '等待浏览器授权…（最长 3 分钟）' : '去百度网盘授权登录'))
+              : h('div', null,
+                h('label', { style: S.label }, '授权码（夸克网盘 Skill 里获取，形如 CAC-…）'),
+                h('div', { style: { display: 'flex', gap: '8px' } },
+                  h('input', { style: S.input, value: authCode, placeholder: '粘贴授权码', onChange: (e) => setAuthCode(e.target.value) }),
+                  h('button', {
+                    style: { ...S.btn, background: '#0f9d6e', color: '#fff', border: 'none', fontWeight: 600, whiteSpace: 'nowrap' },
+                    disabled: !!busy, onClick: doAuth,
+                  }, busy === 'auth' ? '授权中…' : '保存并自检')))),
           h('div', { style: { display: 'flex', gap: '8px', marginTop: '10px' } },
             h('button', { style: S.btn, disabled: !!busy, onClick: () => { setBusy('reload'); load().finally(() => setBusy('')) } }, '刷新状态'))),
 
