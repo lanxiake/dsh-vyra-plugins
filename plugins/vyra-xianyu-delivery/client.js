@@ -1057,7 +1057,7 @@ window.__ModuleLoader__.load({
     }
 
     function ChatTab(props) {
-      const { chats: rawChats, activeChat, messages, replyText, setReplyText, onPick, onSend, onRefresh, busy, selfUserId, avatars = {} } = props
+      const { chats: rawChats, activeChat, messages, replyText, setReplyText, onPick, onSend, onRefresh, busy, selfUserId, avatars = {}, openDshSession } = props
       const chats = [...rawChats].sort((a, b) => (b.ts || 0) - (a.ts || 0))
       const bodyRef = useRef(null)
       useEffect(() => {
@@ -1102,6 +1102,21 @@ window.__ModuleLoader__.load({
                 h('div', { style: { flex: 1, minWidth: 0 } },
                   h('div', { style: { fontWeight: 600, fontSize: '14px' } }, peerLabel(activeChat)),
                   activeChat.item_title ? h('div', { style: { ...S.muted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, activeChat.item_title) : null),
+                // 直接跳到这条买家会话在 DSH 里的对话，看完整上下文/继续追问。
+                activeChat.dshSessionId
+                  ? h('button', {
+                    style: { ...S.btn, flex: 'none', padding: '4px 10px', fontSize: '12px' },
+                    title: `在 DSH 中打开 ${activeChat.dshSessionId}`,
+                    onClick: () => {
+                      const ok = typeof openDshSession === 'function'
+                        && openDshSession(activeChat.dshSessionId)
+                      if (!ok) {
+                        // 服务不可用（宿主精简/版本不同）时说清楚，别让人以为点了没反应。
+                        window.alert('当前宿主不支持打开会话（缺少 uiWorkspace 服务）。\n会话 ID：' + activeChat.dshSessionId)
+                      }
+                    },
+                  }, '打开 DSH 会话')
+                  : null,
                 h('span', { style: { ...S.muted, flex: 'none' } }, fmtTime(activeChat.ts))),
               h('div', { key: 'body', ref: bodyRef, style: { flex: 1, minHeight: 0, overflow: 'auto', padding: '14px', display: 'flex', flexDirection: 'column', gap: '10px' } },
                 messages.length === 0 ? h('div', { style: S.empty }, '没有可显示的消息') : null,
@@ -2092,7 +2107,7 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function XianyuDelivery() {
+    function XianyuDelivery(props = {}) {
       const [tab, setTab] = useState('start')
       const autoJumped = useRef(false)
       // 面板每次切页回来都会重新挂载组件，所有 state 归零。
@@ -2872,6 +2887,8 @@ window.__ModuleLoader__.load({
           // 面板「刷新」= 真正去闲鱼拉一次增量；平时切页只读库。
           onRefresh: () => loadChats({ refresh: true }), busy,
           selfUserId: (auth && auth.unb) || '', avatars, events,
+          // 透传给 ChatTab 头部那个「打开 DSH 会话」按钮。
+          openDshSession: props.openDshSession,
         }) : null,
         tab === 'orders' ? h(OrdersTab, {
           orders: remoteOrders,
@@ -2954,8 +2971,26 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['slots'],
+      // uiWorkspace 用于「打开 DSH 会话」；它是客户端服务，宿主一定提供，
+      // 但仍用 ctx.get 做存在性判断，避免宿主精简时整个插件起不来。
+      inject: ['slots', 'uiWorkspace'],
       apply(ctx) {
+        // 「打开 DSH 会话」要真正切到那条对话，靠官方的 uiWorkspace.openSession。
+        // 服务是可选注入：早就不在/宿主精简掉时，按钮退化成不可用而不是报错。
+        const openDshSession = (sessionId) => {
+          const id = String(sessionId || '').trim()
+          if (!id) return false
+          try {
+            // ctx.get 在精简宿主/测试替身里可能不存在，先把两种取法都试一遍，
+            // 拿不到就退化成「不可用」，绝不让它把整个面板拖崩。
+            const ws = (typeof ctx.get === 'function' ? ctx.get('uiWorkspace') : null) || ctx.uiWorkspace
+            if (ws?.openSession) {
+              ws.openSession(id)
+              return true
+            }
+          } catch { /* 下面统一返回 false */ }
+          return false
+        }
         ctx.slots.inject('sidebar.panellist', () =>
           ctx.slots.register(
             { name: 'sidebar.panellist', id: 'xianyu-delivery', order: 60, label: () => '闲鱼客服' },
@@ -2963,7 +2998,10 @@ window.__ModuleLoader__.load({
           )
         )
         ctx.slots.inject('main', () =>
-          ctx.slots.register({ name: 'main', key: 'xianyu-delivery' }, XianyuDelivery)
+          // 包装一层只是为了塞 openDshSession；props 可能为空（精简宿主/test 替身
+          // 会无参调用组件），所以给个默认对象，别让展开直接把面板打崩。
+          ctx.slots.register({ name: 'main', key: 'xianyu-delivery' }, (props = {}) =>
+            h(XianyuDelivery, { ...props, openDshSession }))
         )
       },
     }

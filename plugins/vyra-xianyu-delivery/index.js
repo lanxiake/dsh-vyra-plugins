@@ -1020,7 +1020,14 @@ export function apply(ctx, config = {}) {
     return {
       // label 是给人看的名字：真实昵称 / 系统会话的类型名 / 「闲鱼买家」。
       // 以前前端拿 peer_nick 兜底成「买家 1500」，那是一串谁都认不出的 ID。
-      sessions: rows.map((row) => ({ ...row, label: chatLabel(row) })),
+      sessions: rows.map((row) => ({
+        ...row,
+        label: chatLabel(row),
+        // 该买家会话在 DSH 里对应的 sessionId（agent.js 的规则：xianyu-<cid>）。
+        // 前端靠它「打开 DSH 会话」，所以必须在列表里带出去，
+        // 不能让前端自己拼——拼错了点开就是另一个人的对话。
+        dshSessionId: `xianyu-${String(row.session_id || '').replace(/[^0-9a-zA-Z_-]/g, '') || 'chat'}`,
+      })),
       source: 'db',
       // 会话列表走了备用通道时告诉前端：消息可能不全，别让人以为是丢消息。
       degraded: Boolean(lastChatDegraded),
