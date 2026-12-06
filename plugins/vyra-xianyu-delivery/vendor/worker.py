@@ -1275,7 +1275,12 @@ async def _serve() -> None:
         height = int(args.get("height") or 0)
         if not toid:
             raise GoofishError("缺少 toid")
-        if item_id:
+        # 已有会话就按 cid 直接发。
+        # 以前只要 item_id 非空就无条件 create_chat，等于每一轮回复都重新建立会话：
+        # 平台若按 (买家, 商品) 命中了别的会话，消息就落到了不相干的地方；
+        # 而且回包里拿不到 cid 时会直接失败（"创建会话失败：回包里没有 cid"）。
+        has_cid = cid not in ("", "0")
+        if item_id and not has_cid:
             create_mid = await create_chat(ws, myid=session.unb, toid=toid, item_id=item_id)
             fut: asyncio.Future[dict[str, Any]] = loop.create_future()
             pending[create_mid] = fut
@@ -1287,7 +1292,7 @@ async def _serve() -> None:
             if not created:
                 raise GoofishError("创建会话失败：回包里没有 cid，未发送")
             cid = created
-        elif cid in ("", "0"):
+        elif not has_cid:
             raise GoofishError("未知会话 cid；新会话请传 itemId 先创建单聊")
         if kind == "image":
             if not url:

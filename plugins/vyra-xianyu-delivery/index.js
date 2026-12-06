@@ -663,14 +663,20 @@ export function apply(ctx, config = {}) {
       return { itemId: fallback, source: 'order' }
     }
     if (declared) {
-      // 没订单的时候，至少要求历史里出现过这个商品，否则只能算猜测。
-      const fromHistory = findItemId(history)
-      if (!fromHistory || fromHistory === declared) return { itemId: declared, source: 'declared' }
-      log(`会话 ${cid} 的 item_id=${declared} 与历史卡片(${fromHistory}) 不符，以历史为准`)
-      return { itemId: fromHistory, source: 'history' }
+      // 没订单时，会话自己带的 item_id 就是唯一可信来源。
+      // 绝不能拿历史卡片去覆盖它——历史里出现的商品卡片往往是平台推广、
+      // 别人的分享或旧对话残留，用它作答就会把回复发到不相干的语境里。
+      return { itemId: declared, source: 'declared' }
     }
+    // 既没有订单、会话也没绑定商品：**不猜**。
+    // 历史卡片不足以构成「这位买家在问这个商品」的证据（现场：一个从没下过单的
+    // 会话，仅凭历史里出现过商品链接，就被拿来作答并发错了会话）。
+    // 宁可不回，也不能张冠李戴。
     const fromHistory = findItemId(history)
-    return fromHistory ? { itemId: fromHistory, source: 'history' } : { itemId: '', source: 'none' }
+    if (fromHistory) {
+      log(`会话 ${cid} 无订单且未绑定商品，历史卡片(${fromHistory}) 不作为作答依据`)
+    }
+    return { itemId: '', source: 'none' }
   }
 
   async function replyToBuyer(cid, question, history, meta = {}) {
@@ -719,7 +725,10 @@ export function apply(ctx, config = {}) {
     }
 
     try {
-      await im.sendRich({ toid: String(meta.send_user_id), itemId, text: answer })
+      // 必须带 cid：这是「回到哪个会话」的唯一凭据。
+      // 只给 toid+itemId 时，worker 会走 create_chat 新建会话，
+      // 平台若按 (买家,商品) 命中了别的会话，回复就落到了不相干的地方。
+      await im.sendRich({ cid: String(cid), toid: String(meta.send_user_id), itemId, text: answer })
       guard.recordSuccess?.()
       // 发完立刻落库，否则聊天记录要等下一轮同步才看得到。
       await recordOutbound(cid, String(meta.send_user_id), itemId, answer)
