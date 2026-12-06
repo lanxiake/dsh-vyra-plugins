@@ -175,8 +175,19 @@ export function createBaidu({ command, timeoutMs = 120000 } = {}) {
     },
 
     async list(dirPath = '/') {
-      const r = await run(['ls', dirPath, '--json'], { timeout: 30000 })
-      if (r.code !== 0) throw netdiskError('list_failed', String(r.stderr || '').slice(0, 200))
+      // 授权范围只有 /apps/bdpan，绝对路径一律按相对它来解析。
+      const clean = String(dirPath || '/')
+        .replace(/^\/?apps\/bdpan\/?/i, '')
+        .replace(/^\/+/, '')
+      const target = clean || '/'
+      const r = await run(['ls', target, '--json'], { timeout: 30000 })
+      if (r.code !== 0) {
+        const rawAll = `${r.stderr || ''}${r.stdout || ''}`
+        if (/超出授权目录范围/.test(rawAll)) {
+          throw netdiskError('out_of_scope', `百度网盘只授权了 /apps/bdpan 目录：${target}`)
+        }
+        throw netdiskError('list_failed', String(r.stderr || r.stdout || '').slice(0, 200))
+      }
       const parsed = parseJson(r.stdout)
       const items = Array.isArray(parsed) ? parsed : (parsed?.list || parsed?.items || [])
       return items.map((it) => ({
@@ -188,13 +199,23 @@ export function createBaidu({ command, timeoutMs = 120000 } = {}) {
     },
 
     /**
-     * 百度没有「fid」概念，bdpan 的 share 直接吃路径。
-     * 所以 resolve 只做存在性/规范化，返回 path 作为后续 share 的输入。
+     * 百度拿不到 fid，share 直接吃路径。
+     *
+     * 两件事必须做对：
+     *   1. bdpan 授权只覆盖 /apps/bdpan 这一个目录（cp 的用法说明里写得很清楚：
+     *      「路径相对于网盘根目录 /apps/bdpan」）。超出范围的路径会被拒成
+     *      「路径超出授权目录范围」。
+     *   2. 用户从面板填的往往是相对路径（跟夸克一样写成 开源项目资源/xxx），
+     *      这里统一去掉前导斜杠，让 md 内相对 /apps/bdpan 解析。
      */
     async resolve(path) {
-      const clean = String(path || '').replace(/\\/g, '/').replace(/^\/+/, '')
+      const raw = String(path || '').trim().replace(/\\/g, '/')
+      if (!raw) throw netdiskError('path_required')
+      // 已经带 /apps/bdpan 前缀的，去掉前缀按相对路径交给 CLI。
+      const clean = raw
+        .replace(/^\/?apps\/bdpan\/?/i, '')
+        .replace(/^\/+/, '')
       if (!clean) throw netdiskError('path_required')
-      // 百度网盘的根是 /apps/bdpan 吗？官方 CLI 里路径就是相对于网盘根的。
       return { fid: clean, path: clean }
     },
 
@@ -216,6 +237,11 @@ export function createBaidu({ command, timeoutMs = 120000 } = {}) {
         // 先抠出真正的错误行，再翻译成人能看懂的话。
         const rawAll = `${r.stderr || ''}${r.stdout || ''}`
         const errLine = (rawAll.match(/Error:\s*([^\n\r]+)/)?.[1] || rawAll.split(/\r?\n/)[0] || '').trim()
+        if (/路径超出授权目录范围|超出授权/.test(rawAll)) {
+          throw netdiskError('out_of_scope',
+            `百度网盘只授权了 /apps/bdpan 目录，${target} 不在其中。`
+            + '请把文件放到 /apps/bdpan 下（或直接用 bdpan upload 上传）。')
+        }
         if (/目录不存在|文件不存在|errno=-9/.test(rawAll)) {
           throw netdiskError('path_not_found', `百度网盘里没有这个路径：${target}`)
         }
