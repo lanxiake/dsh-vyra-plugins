@@ -1436,13 +1436,32 @@ window.__ModuleLoader__.load({
       }
 
       async function testShare() {
-        if (!draft.path.trim()) { setLocal('先填写网盘路径，例如 开源项目资源/产品/wechat/weflow.zip'); return }
+        if (!draft.path.trim()) {
+          setLocal(activeProvider === 'baidu'
+            ? '先填写百度网盘路径，例如 /apps/bdpan/素材/大肥鱼.zip'
+            : '先填写网盘路径，例如 开源项目资源/产品/wechat/weflow.zip')
+          return
+        }
         setBusy('test'); setLocal(''); setTested(null)
         try {
-          const out = await rpc({ op: 'netdiskTestShare', path: draft.path.trim(), expireDays: Number(draft.expireDays) || 7 }, 180000)
+          // 必须带上当前网盘：否则在百度页点测试会去问夸克。
+          const out = await rpc({
+            op: 'netdiskTestShare',
+            provider: activeProvider || undefined,
+            path: draft.path.trim(),
+            expireDays: Number(draft.expireDays) || 7,
+          }, 180000)
           setTested(out)
         } catch (err) {
-          setLocal(`测试失败：${err.message || err}`)
+          const msg = String(err.message || err)
+          // 路径不存在是最常见的失败，直接给能照着做的提示。
+          if (/paths?_not_found|目录不存在|文件不存在|errno=-9/.test(msg)) {
+            setLocal(activeProvider === 'baidu'
+              ? `百度网盘里没有这个路径：${draft.path.trim()}\n请先把文件上传到网盘，路径以 /apps/bdpan/ 开头。`
+              : `网盘里没有这个路径：${draft.path.trim()}\n先在夸克网盘里确认文件位置。`)
+          } else {
+            setLocal(`测试失败：${msg}`)
+          }
         } finally { setBusy('') }
       }
 
@@ -1525,16 +1544,19 @@ window.__ModuleLoader__.load({
                   ? '找不到 node：设置环境变量 DSH_NODE_BINARY 指向 node.exe 后刷新。'
                   : `无法调用夸克 CLI：${status.probe.error || ''}`)
             : null,
-          status && status.probe && status.probe.ok
+          status && status.probe && status.probe.ok && activeProvider !== 'baidu'
             ? h('div', { style: { ...tiny, marginTop: '4px', wordBreak: 'break-all' } },
               `CLI：${status.probe.version} · ${status.probe.root}`)
             : null,
-          status && Array.isArray(status.credentials) && status.credentials.length
-            ? h('div', { style: { ...tiny, marginTop: '2px', wordBreak: 'break-all' } },
-              `凭证：${status.credentials.map((c) => `${c.agent}（${c.size} 字节）`).join('、')}`)
-            : (status && status.probe && status.probe.ok
-              ? h('div', { style: { ...tiny, marginTop: '2px', color: '#d97706' } }, '还没找到授权凭证：粘贴授权码即可')
-              : null),
+          // 凭证提示只对夸克有意义（它靠本地 CAC 凭证文件）；百度走 bdpan 自己的登录态。
+          activeProvider === 'baidu'
+            ? null
+            : (status && Array.isArray(status.credentials) && status.credentials.length
+              ? h('div', { style: { ...tiny, marginTop: '2px', wordBreak: 'break-all' } },
+                `凭证：${status.credentials.map((c) => `${c.agent}（${c.size} 字节）`).join('、')}`)
+              : (status && status.probe && status.probe.ok
+                ? h('div', { style: { ...tiny, marginTop: '2px', color: '#d97706' } }, '还没找到授权凭证：粘贴授权码即可')
+                : null)),
           authorized
             ? h('div', { style: tiny }, `账号：${auth.account || '已授权'} · 发货时按下面的路径直查，不会用关键词搜索。`)
             : (activeProvider === 'baidu'

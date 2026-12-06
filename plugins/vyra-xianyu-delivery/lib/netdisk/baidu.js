@@ -212,11 +212,17 @@ export function createBaidu({ command, timeoutMs = 120000 } = {}) {
       const url = parsed?.link || parsed?.url || parsed?.share_url
         || (text.match(/https?:\/\/pan\.baidu\.com\/s\/[A-Za-z0-9_-]+[^\s"']*/) || [])[0]
       if (r.code !== 0 || !url) {
-        const raw = String(r.stderr || r.stdout || '').trim().slice(0, 300)
-        if (/购买|付费|服务|purchase|not\s*purchased/i.test(raw)) {
-          throw netdiskError('share_service_required', raw)
+        // bdpan 出错时会把 Usage 帮助整段打到 stderr，直接透出等于给用户看噪音。
+        // 先抠出真正的错误行，再翻译成人能看懂的话。
+        const rawAll = `${r.stderr || ''}${r.stdout || ''}`
+        const errLine = (rawAll.match(/Error:\s*([^\n\r]+)/)?.[1] || rawAll.split(/\r?\n/)[0] || '').trim()
+        if (/目录不存在|文件不存在|errno=-9/.test(rawAll)) {
+          throw netdiskError('path_not_found', `百度网盘里没有这个路径：${target}`)
         }
-        throw netdiskError('share_failed', raw || '未拿到分享链接')
+        if (/confirmation_required/i.test(rawAll)) {
+          throw netdiskError('confirmation_required', '需要先完成百度网盘授权')
+        }
+        throw netdiskError('share_failed', errLine.slice(0, 200) || '未拿到分享链接')
       }
       const pwd = parsed?.pwd || parsed?.passcode || (url.match(/[?&]pwd=([A-Za-z0-9]+)/) || [])[1] || ''
       return { share_url: url, passcode: pwd, url_type: 2 }

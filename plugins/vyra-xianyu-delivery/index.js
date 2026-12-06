@@ -1740,10 +1740,12 @@ export function apply(ctx, config = {}) {
         const path = String(body.path || '').trim()
         if (!path) throw new Error('请先填写网盘路径')
         const expireDays = Number(body.expireDays) || 7
+        // 在哪个网盘页点测试就测哪个，不要一律落到默认网盘。
+        const provider = String(body.provider || defaultProvider || 'quark')
         const out = await links.obtain({
-          itemId: `test-${Date.now()}`, path, strategy: 'fresh', expireDays,
+          itemId: `test-${Date.now()}`, path, provider, strategy: 'fresh', expireDays,
         })
-        return { text: out.text, share: out.share }
+        return { text: out.text, share: out.share, provider }
       }
       case 'cardSources':
         return store.listCardSources(account())
