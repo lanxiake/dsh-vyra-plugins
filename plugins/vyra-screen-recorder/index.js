@@ -35,7 +35,7 @@
  */
 import { spawn } from 'node:child_process'
 import { createReadStream } from 'node:fs'
-import { mkdtemp, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, readdir, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
@@ -977,10 +977,23 @@ function agentDir() {
   return path.join(dshHome(), 'dsh-vyra-screen-recorder', 'agent')
 }
 
+/** 原子写的临时文件序号：同进程并发写时用来区分临时文件名。 */
+let writeJsonCounter = 0
+
 async function writeJsonAtomic(file, value) {
-  const temporary = file + '.tmp-' + process.pid
-  await writeFile(temporary, JSON.stringify(value))
-  await rename(temporary, file)
+  // 临时名必须每次唯一：只带 pid 时，同一进程里两次并发写会撞同一个临时
+  // 文件，先完成的那个把文件 rename 走，后一个就 ENOENT——这正是 CLI 偶尔
+  // 报 "rename ... .tmp-<pid> ENOENT" 的原因。加一个单调计数即可。
+  writeJsonCounter = (writeJsonCounter + 1) | 0
+  const temporary = file + '.tmp-' + process.pid + '-' + writeJsonCounter
+  try {
+    await writeFile(temporary, JSON.stringify(value))
+    await rename(temporary, file)
+  } catch (error) {
+    // 失败就清掉自己的临时文件，别在目录里留垃圾。
+    try { await unlink(temporary) } catch { /* already gone */ }
+    throw error
+  }
 }
 
 async function writeAgentState(id, value) {
@@ -1124,6 +1137,36 @@ function normalizeSource(source) {
   if (type === 'region') return { type: 'region', ...regionOf(value) }
   if (type === 'monitor') return { type: 'region', ...regionOf(value), name: String(value.name || '') }
   return { type: 'desktop' }
+}
+
+/**
+ * The screen rectangle an agent recording actually captures.
+ *
+ * `region`/`monitor` sources already carry it. A `desktop` source does not, and
+ * a `window` source carries only a handle — but the browser half needs a
+ * rectangle to place the recording pill inside the captured picture so it can
+ * erase it while encoding. Returning null means "cannot tell", and the client
+ * then simply leaves the picture alone rather than erasing the wrong area.
+ *
+ * @returns {{x:number,y:number,w:number,h:number}|null}
+ */
+function agentCaptureRect(source) {
+  const value = source && typeof source === 'object' ? source : null
+  if (value === null) return null
+  const w = Math.round(Number(value.w))
+  const h = Math.round(Number(value.h))
+  if (Number.isFinite(w) && Number.isFinite(h) && w > 0 && h > 0) {
+    return {
+      x: Math.round(Number(value.x) || 0),
+      y: Math.round(Number(value.y) || 0),
+      w,
+      h,
+    }
+  }
+  // Desktop and window captures read the whole desktop rectangle from the
+  // frame itself; the client falls back to the frame size in that case.
+  if (value.type === 'desktop' || value.type === undefined) return { x: 0, y: 0, w: 0, h: 0 }
+  return null
 }
 
 async function startSession(payload) {
@@ -1941,6 +1984,11 @@ async function handleAgentStatus(req, res) {
       // take is of the window it meant rather than of whatever happened to be
       // in that screen rectangle.
       source: agentJob.request.source ?? null,
+      // The same source resolved to a real screen rectangle. A `desktop` source
+      // carries no w/h of its own, and the browser half needs a rectangle to
+      // work out where the recording pill landed in the captured picture (so it
+      // can erase it on encode). Without this the agent take keeps the pill.
+      captureRect: agentCaptureRect(agentJob.request.source),
       title: agentJob.request.source && agentJob.request.source.title ? agentJob.request.source.title : null,
       frameCount: agentJob.manifest && agentJob.manifest.frames ? agentJob.manifest.frames.length : null,
       out: agentJob.request.out,

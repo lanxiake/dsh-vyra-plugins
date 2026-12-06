@@ -40,8 +40,9 @@ window.__ModuleLoader__.load({
       desktop: L('整个桌面', 'Entire desktop'),
       monitors: L('显示器', 'Displays'),
       windows: L('窗口', 'Windows'),
-      custom: L('自定义区域…', 'Custom region…'),
-      customHint: L('在屏幕上框选要录制的区域', 'Box the area to record on screen'),
+      custom: L('整个桌面（可框选区域）…', 'Entire desktop (or box a region)…'),
+      boxRegion: L('框选', 'Box a region'),
+      customHint: L('默认录整块屏幕；想只录一块就直接框', 'Records the whole screen; box a part if you only want that'),
       customHintShot: L('在屏幕上框选要截图的区域', 'Box the area to capture on screen'),
       shotPickerTitle: L('选择要截图的内容', 'Choose what to capture'),
       shotPickerHint: L('整个桌面 / 显示器 / 窗口直接截；自定义区域在屏幕上拖框', 'Desktop, display and window capture straight away; a custom region is boxed on screen'),
@@ -339,7 +340,11 @@ window.__ModuleLoader__.load({
     let timerHandle = null
     let pollHandle = null
     let finishing = false
+    // 正在收尾（已经把画面交给编码器）：再点停止不该重复走一遍。
+    let stopping = false
     let agentRun = null
+    // 用户已经点了 Agent 录制那条浮条的停止：别再重复请求。
+    let agentStopping = false
     let agentPollTimer = null
     // 截图/选源都必须先抓屏、后出界面：抓屏期间屏幕上不能出现任何本插件 UI，
     // 否则 GDI 会把加载提示、弹窗一起拍进图里，也拖慢到不像原生截图。
@@ -521,6 +526,11 @@ window.__ModuleLoader__.load({
           toast(L('系统声音不可用，已录制无声视频', 'System audio unavailable; recording without sound'), { kind: 'error' })
         }
         try { localStorage.setItem('vsr.lastSource', JSON.stringify(choice)) } catch { /* ignore */ }
+        // 录制区域在屏幕上的矩形 + 抓帧区域的左上角：两者相减，才知道计时条
+        // 落在成片画面的哪个像素上。抓帧（wgcrec / GDI）拍的就是这块区域，
+        // 编码时按同一坐标系把计时条那几块抹掉。
+        // pillBox 留到下一帧再量：这一刻浮条刚挂上去，布局还没落定。
+        const captureRef = { source: choice, dpr: window.devicePixelRatio || 1, monitor: result.capture || null }
         setState({
           phase: 'recording',
           progress: null,
@@ -529,8 +539,19 @@ window.__ModuleLoader__.load({
             startedAt: result.startedAt || Date.now(),
             hasAudio: result.hasAudio,
             mic,
+            capture: captureRef,
           },
         })
+        // 等浮条真正画出来再量它的位置，写回同一个 capture 对象。
+        const measureLater = () => {
+          const box = samplePillBox()
+          if (box) captureRef.pillBox = box
+          else setTimeout(() => {
+            const again = samplePillBox()
+            if (again) captureRef.pillBox = again
+          }, 300)
+        }
+        setTimeout(measureLater, 120)
         startPolling()
       } catch (error) {
         await stopMic(mic)
@@ -540,7 +561,12 @@ window.__ModuleLoader__.load({
     }
 
     async function stopRecording() {
+      // 只拦"已经不在录"的重复点击；从按下到真正开始收尾之间会重入一次
+      // （轮询先看到 recording=false 也会调这里），那一轮必须放行，否则
+      // 用户会看到停止按钮点了没反应、画面一直停在录制态。
       if (state.phase !== 'recording') return
+      if (stopping) return
+      stopping = true
       const recording = state.recording
       stopTimers()
       setState({ phase: 'encoding', progress: { stage: L('正在生成视频…', 'Encoding video…'), ratio: 0.02 } })
@@ -569,7 +595,29 @@ window.__ModuleLoader__.load({
         toast(L('录屏失败：', 'Recording failed: ') + friendly(error), { kind: 'error' })
         await fetch(PREFIX + '/record/discard', { method: 'POST' }).catch(() => {})
       } finally {
+        stopping = false
         setState({ phase: 'idle', recording: null, progress: null })
+      }
+    }
+
+    /**
+     * Stop an agent recording early, from the pill the user can see.
+     *
+     * The Host already has this path (`/agent/stop`); what was missing was a
+     * button: an agent take could only end by its own timer, so a person
+     * watching it had no way to say "that's enough".
+     */
+    async function stopAgentRecording(id) {
+      if (agentStopping) return
+      agentStopping = true
+      try {
+        const query = id ? '?id=' + encodeURIComponent(id) : ''
+        await apiJson('/agent/stop' + query, { method: 'POST' })
+        toast(L('正在结束 Agent 录制并保存…', 'Finishing the agent recording…'), { kind: 'success' })
+      } catch (error) {
+        toast(L('无法停止 Agent 录制：', 'Could not stop the agent recording: ') + friendly(error), { kind: 'error' })
+      } finally {
+        agentStopping = false
       }
     }
 
@@ -588,8 +636,16 @@ window.__ModuleLoader__.load({
       if (job.status === 'recording') {
         if (agentRun === null || agentRun.id !== job.id) {
           if (agentRun) await stopMic(agentRun.mic)
-          agentRun = { id: job.id, mic: null, micStartedAt: Date.now(), encoding: false, startingMic: true }
+          agentRun = { id: job.id, mic: null, micStartedAt: Date.now(), encoding: false, startingMic: true, rect: job.captureRect || null, dpr: window.devicePixelRatio || 1 }
           setState({ agentRecording: { id: job.id, startedAt: job.startedAt || Date.now(), silent: job.silent === true } })
+          // 和本地录制一样：趁浮条还在屏幕上，把它的位置记下来，编码时据此抹掉。
+          const measureAgentPill = (attempt) => {
+            if (agentRun === null || agentRun.id !== job.id) return
+            const box = samplePillBox()
+            if (box) { agentRun.pillBox = box; return }
+            if (attempt < 3) setTimeout(() => measureAgentPill(attempt + 1), 250)
+          }
+          setTimeout(() => measureAgentPill(0), 150)
           const mic = job.includeMic === false ? null : await startMic()
           if (agentRun !== null && agentRun.id === job.id) {
             agentRun.mic = mic
@@ -613,6 +669,10 @@ window.__ModuleLoader__.load({
           const encoded = await encodeRecording(job.manifest, micBlob, {
             mic: { startedAt: agentRun.micStartedAt },
             settings: job.effects ? { effects: job.effects } : null,
+            // Agent 录制同样是抓屏幕像素：把它的录制源带上，编码时才抹得掉
+            // 计时条（非 silent 时它会画出来）。少了这一段，agent 录出来的
+            // 视频就会带着那条浮条。
+            capture: { rect: agentRun.rect, dpr: agentRun.dpr || 1, pillBox: agentRun.pillBox || null },
           }, job.format || 'mp4')
           const response = await fetch(PREFIX + '/agent/save?id=' + encodeURIComponent(job.id) + '&format=' + encodeURIComponent(encoded.format), { method: 'POST', body: encoded.blob })
           const text = await response.text()
@@ -751,13 +811,20 @@ window.__ModuleLoader__.load({
      */
     async function prepareRecording(picker, choice, thumbnailRect, options) {
       const virtual = (picker && picker.sources && picker.sources.virtual) || null
-      // 每个源对应的初始选区：整屏、那块显示器、那个窗口（窗口可能只露出
-      // 一部分，裁到屏幕范围内）。
+      // 「整个桌面」和截图一样：选了就录，不再停下来让人再框一次——那一步
+      // 以前对每个源都要走，用户看到的就是"整屏和自定义区域没区别"。
       let preset = null
       if (choice && choice.type === 'window' && thumbnailRect) {
         preset = { x: thumbnailRect.x, y: thumbnailRect.y, w: thumbnailRect.w, h: thumbnailRect.h }
-      } else if (choice && choice.type !== 'desktop' && thumbnailRect) {
+      } else if (choice && choice.type === 'monitor' && thumbnailRect) {
         preset = { x: thumbnailRect.x, y: thumbnailRect.y, w: thumbnailRect.w, h: thumbnailRect.h }
+      } else if (choice && choice.type === 'desktop' && virtual) {
+        // 整屏：直接以虚拟桌面为录制区域开录，不必再框。
+        await startRecording(
+          { type: 'region', x: virtual.x, y: virtual.y, w: virtual.w, h: virtual.h },
+          options,
+        )
+        return
       } else if (virtual) {
         preset = { x: virtual.x, y: virtual.y, w: virtual.w, h: virtual.h }
       }
@@ -1403,6 +1470,172 @@ window.__ModuleLoader__.load({
       ctx.restore()
     }
 
+    /**
+     * 记下计时条现在在屏幕上的位置（CSS 像素矩形）。
+     *
+     * 录制一开始就叫一次：那时浮条已经挂上去了。编码阶段浮条已经卸载，
+     * 所以这个快照是唯一能知道"它当时在哪"的途径。
+     *
+     * @returns {{left:number,top:number,width:number,height:number}|null}
+     */
+    function samplePillBox() {
+      try {
+        const pill = typeof document !== 'undefined' ? document.querySelector('.vsr-rec-pill-floating') : null
+        if (!pill || typeof pill.getBoundingClientRect !== 'function') return null
+        const box = pill.getBoundingClientRect()
+        if (!box || box.width < 2 || box.height < 2) return null
+        return { left: box.left, top: box.top, width: box.width, height: box.height }
+      } catch { return null }
+    }
+
+    /**
+     * 录制计时条在成片画面里的矩形（画面像素坐标）。
+     *
+     * 抓帧拍的是屏幕上一块矩形（录制区域），画面尺寸是 manifest 的
+     * width/height；两者一比就是「屏幕像素 → 画面像素」的比例。计时条在屏幕
+     * 上的位置从 DOM 量出来，减掉录制区域的左上角，再乘这个比例。
+     *
+     * 量不到（元素不在、还没渲染、坐标退化）就返回空数组：抹除是锦上添花，
+     * 不能因为它把一次正常的录制搞失败。
+     *
+     * @returns {{x:number,y:number,w:number,h:number}[]}
+     */
+    function pillRectsFor(recording, manifest, width, height) {
+      const capture = (recording && recording.capture) || {}
+      // Agent 路径带来的是解析好的 captureRect（desktop 源自己不带 w/h）；
+      // 本地录制路径直接用源对象。两者形状相同，合并即可。都没有时按整屏
+      // 处理——抓帧拍的就是整块屏幕，这仍然能算出计时条的位置。
+      const source = capture.rect || capture.source || { type: 'desktop' }
+      // 计时条在录制期间的位置，录制开始时量好了。编码时它已经不在页面上
+      // （phase 变成 encoding，浮层被卸载），这里只能用快照。
+      const recorded = capture.pillBox
+      const pill = typeof document !== 'undefined' ? document.querySelector('.vsr-rec-pill-floating') : null
+      const box = recorded || (pill && typeof pill.getBoundingClientRect === 'function'
+        ? pill.getBoundingClientRect()
+        : null)
+      if (!box || box.width < 2 || box.height < 2) return []
+      // 录制区域：区域/显示器源带自己的矩形；`desktop` 源（包括 agent 录整屏）
+// 没有矩形，此时抓帧拍的就是整块屏幕，按「画面 = 屏幕」处理，比例取 1。
+      // 坐标算不出来时宁可少抹，也不要抹错地方。
+      const hasRect = Number.isFinite(source.w) && source.w > 0 && Number.isFinite(source.h) && source.h > 0
+      const originX = hasRect && Number.isFinite(source.x) ? source.x : 0
+      const originY = hasRect && Number.isFinite(source.y) ? source.y : 0
+      const dpr = Number.isFinite(capture.dpr) && capture.dpr > 0 ? capture.dpr : 1
+      // 没有矩形（整屏）：DOM 的 CSS 像素 × dpr 就是屏幕物理像素，画面尺寸
+      // 就是这块屏幕，所以比例直接用画面宽高除以它。
+      const screenW = hasRect ? source.w : (typeof window !== 'undefined' ? window.screen?.width * dpr : width)
+      const screenH = hasRect ? source.h : (typeof window !== 'undefined' ? window.screen?.height * dpr : height)
+      const scaleX = screenW > 0 ? width / screenW : 1
+      const scaleY = screenH > 0 ? height / screenH : 1
+      if (!Number.isFinite(scaleX) || !Number.isFinite(scaleY)) return []
+      const x = (box.left * dpr - originX) * scaleX
+      const y = (box.top * dpr - originY) * scaleY
+      const w = box.width * dpr * scaleX
+      const h = box.height * dpr * scaleY
+      // 计时条自己带 box-shadow + backdrop-filter：阴影和虚化会溢出元素边界
+      // 十几个像素，getBoundingClientRect 量不到它们。抹除范围必须外扩，
+      // 否则成片里会留下它四周那一圈淡淡的影子。
+      const pad = Math.max(14, Math.round(10 * dpr))
+      const px = x - pad
+      const py = y - pad
+      const pw = w + pad * 2
+      const ph = h + pad * 2
+      if (!Number.isFinite(px) || !Number.isFinite(py) || pw < 2 || ph < 2) return []
+      // 完全落在画面外就不用抹。
+      if (px + pw <= 0 || py + ph <= 0 || px >= width || py >= height) return []
+      return [{ x: px, y: py, w: pw, h: ph }]
+    }
+
+    /**
+     * 把画面里的若干矩形抹掉：从矩形正上方逐行取样，把那一行横向铺满盖住。
+     *
+     * 为什么不是填一块纯色：计时条浮在各种界面之上，背后可能是白色面板、
+     * 深色编辑器或者一张图，填纯色反而比留着它更显眼。
+     *
+     * 也不用「上方一行铺满」：顶端那一行常常正好是界面的白色标题栏，铺下来
+     * 就是一块刺眼的白斑。这里改成按行取样——第 i 行取矩形上方第 i 行、
+     * 紧贴矩形左边缘的那一段像素，横向拉平——背景是纯色时和原图一致，
+     * 是渐变时也跟着变，不会突然出现一块异色。
+     */
+    function eraseRegions(ctx, rects, bitmap, width, height) {
+      for (const rect of rects) {
+        const x = Math.max(0, Math.floor(rect.x))
+        const y = Math.max(0, Math.floor(rect.y))
+        const w = Math.min(width - x, Math.ceil(rect.w))
+        const h = Math.min(height - y, Math.ceil(rect.h))
+        if (w <= 0 || h <= 0) continue
+        ctx.save()
+        ctx.setTransform(1, 0, 0, 1, 0, 0)
+        ctx.imageSmoothingEnabled = false
+        try {
+          // 用矩形周围的"底色"整块填平，而不是逐行拉平：计时条自带
+          // box-shadow + backdrop-filter，会在它四周留下渐变，逐行取样会把
+          // 渐变也复制进去，反而画出新的痕迹。这里沿矩形四条边取一圈像素，
+          // 取出现次数最多的颜色作为底色——顶栏/内容区基本都是纯色，这一招
+          // 能把它抹得看不出接口。
+          // 只读矩形外扩一圈的小块，不整帧读——整帧 readback 会让编码慢一个数量级。
+          const gap = 6
+          const sx = Math.max(0, Math.floor(x - gap))
+          const sy = Math.max(0, Math.floor(y - gap))
+          const sw = Math.min(width - sx, Math.ceil(w + gap * 2))
+          const sh = Math.min(height - sy, Math.ceil(h + gap * 2))
+          const patch = ctx.getImageData?.(sx, sy, sw, sh)
+          // dominantAround 收到的是相对小块的原点，把矩形换算到小块坐标。
+          const fill = dominantAround(patch, Math.floor(x) - sx, Math.floor(y) - sy, w, h, sw, sh)
+          ctx.fillStyle = fill
+          ctx.fillRect(x, y, w, h)
+        } catch {
+          ctx.fillStyle = 'rgba(0,0,0,0.85)'
+          ctx.fillRect(x, y, w, h)
+        }
+        ctx.restore()
+      }
+    }
+
+    /**
+     * 取一个矩形四周最常见的颜色，用来填平它。
+     *
+     * 沿矩形四条边（各外扩几像素）采样，把颜色量化到 8 级一档再统计众数：
+     * 界面底色绝大多数是纯色，轻微的抗锯齿/阴影不会改变统计结果，但能让
+     * 填充色贴近真实背景，而不是硬编码的白或黑。
+     *
+     * @returns {string} CSS 颜色；取不到时退回半透明黑。
+     */
+    function dominantAround(patch, x, y, w, h, width, height) {
+      if (!patch || !patch.data) return 'rgba(0,0,0,0.85)'
+      const data = patch.data
+      const counts = new Map()
+      const step = 3
+      const add = (px, py) => {
+        if (px < 0 || py < 0 || px >= width || py >= height) return
+        const i = (py * width + px) * 4
+        // 量化到 8 一档，避免抗锯齿带来的零散值。
+        const r = data[i] & 0xf8
+        const g = data[i + 1] & 0xf8
+        const b = data[i + 2] & 0xf8
+        const key = r + ',' + g + ',' + b
+        counts.set(key, (counts.get(key) || 0) + 1)
+      }
+      // 上边和下边各取一条，左右两边各取一条；外扩 6px 躲开阴影本身。
+      const gap = 6
+      for (let cx = x; cx < x + w; cx += step) {
+        add(cx, y - gap)
+        add(cx, y + h + gap)
+      }
+      for (let cy = y; cy < y + h; cy += step) {
+        add(x - gap, cy)
+        add(x + w + gap, cy)
+      }
+      let best = null
+      let bestCount = -1
+      for (const [key, count] of counts) {
+        if (count > bestCount) { bestCount = count; best = key }
+      }
+      if (best === null) return 'rgba(0,0,0,0.85)'
+      const [r, g, b] = best.split(',').map(Number)
+      return 'rgb(' + r + ',' + g + ',' + b + ')'
+    }
+
     /** 点击音：880→440Hz 短扫频，40ms。用一个 generic AudioBuffer 生成，不依赖实时 AudioContext。 */
     function synthClickSoundInto(context) {
       const sampleRate = context.sampleRate || 48000
@@ -1461,6 +1694,13 @@ window.__ModuleLoader__.load({
         y: createSpringAxis(0.5),
       }
       const cursorImage = hasCursor ? await loadCursorImage('default') : null
+
+      // 录制计时条在成片里的位置（画面像素）。算不出来就退化成"不抹"，
+      // 绝不能让一条装饰性的浮条把整次录制弄失败。
+      let pillRects = []
+      try {
+        pillRects = pillRectsFor(recording, manifest, width, height)
+      } catch { pillRects = [] }
 
       const requested = format === 'webm' ? 'webm' : 'mp4'
       setState({ progress: { stage: L('正在混音…', 'Mixing audio…'), ratio: 0.05 } })
@@ -1546,6 +1786,12 @@ window.__ModuleLoader__.load({
           ctx.fillRect(0, 0, width, height)
           ctx.setTransform(view.scale, 0, 0, view.scale, view.x, view.y)
           ctx.drawImage(currentBitmap, 0, 0, width, height)
+          // 计时条是画在页面里的 DOM，抓帧拍的是屏幕像素，所以它一定会被拍进去。
+          // 它又不能藏：用户要靠那一条点「停止」。折中办法是在成片里把它抹掉——
+          // 按它在画面上的位置，用画面里紧挨着的像素把它盖住，画面上就干净了。
+          if (pillRects.length > 0) {
+            eraseRegions(ctx, pillRects, currentBitmap, width, height)
+          }
           ctx.setTransform(1, 0, 0, 1, 0, 0)
 
           if (hasCursor && cursorImage !== null) {
@@ -2322,19 +2568,38 @@ window.__ModuleLoader__.load({
         }
         void prepareRecording(picker, choice, thumbnailRect, options)
       }
-      const row = (key, choice, name, detail, thumbnailRect) => {
+      const row = (key, choice, name, detail, thumbnailRect, extra) => {
         const selected = key === lastKey
-        return h('button', {
+        const body = [
+          h(Thumb, { image, virtual, rect: thumbnailRect }),
+          h('span', { className: 'vsr-row-text' },
+            h('span', { className: 'vsr-row-name' }, name),
+            h('span', { className: 'vsr-row-detail' }, detail)),
+          // 次操作放在这一行自己的末尾：仍然是一个按钮（整行可点、键盘可达），
+          // 但视觉上它属于这一行，而不是下面另起一行。
+          extra || null,
+        ]
+        // 这一行本身用 div + role=button：行末还要放一个「框选」按钮，而
+// <button> 里再嵌 <button> 是非法 HTML，浏览器会把结构拆开。
+        return h('div', {
           key: key,
           ref: selected ? lastRef : null,
-          type: 'button',
+          role: 'button',
+          tabIndex: 0,
           className: 'vsr-row' + (selected ? ' vsr-row-last' : ''),
-          onClick: () => chooseSource(choice, thumbnailRect),
-        },
-        h(Thumb, { image, virtual, rect: thumbnailRect }),
-        h('span', { className: 'vsr-row-text' },
-          h('span', { className: 'vsr-row-name' }, name),
-          h('span', { className: 'vsr-row-detail' }, detail)))
+          onClick: event => {
+            // 点的是行末的「框选」次操作时，不要顺带把整屏开录了。
+            if (event && event.target && typeof event.target.closest === 'function'
+              && event.target.closest('.vsr-row-pick')) return
+            chooseSource(choice, thumbnailRect)
+          },
+          onKeyDown: event => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault()
+              chooseSource(choice, thumbnailRect)
+            }
+          },
+        }, body)
       }
 
       const desktopChoice = { type: 'desktop' }
@@ -2344,7 +2609,16 @@ window.__ModuleLoader__.load({
             h('strong', null, isShot ? S.shotPickerTitle : S.pickerTitle),
             h('button', { type: 'button', className: 'vsr-x', onClick: closePicker, 'aria-label': S.close }, '×')),
           h('div', { className: 'vsr-scroll' },
-            row('desktop', desktopChoice, S.desktop, virtual.w + ' × ' + virtual.h, { x: virtual.x, y: virtual.y, w: virtual.w, h: virtual.h }),
+            row('desktop', desktopChoice, S.desktop, virtual.w + ' × ' + virtual.h, { x: virtual.x, y: virtual.y, w: virtual.w, h: virtual.h },
+              h('button', {
+                type: 'button',
+                className: 'vsr-row-pick',
+                title: isShot ? S.customHintShot : S.customHint,
+                onClick: event => {
+                  event.stopPropagation()
+                  void openRegionCapture(picker, isShot ? 'shot' : 'region', options)
+                },
+              }, h('span', { className: 'vsr-custom-icon' }, '⌗'), S.boxRegion)),
             picker.sources.monitors.length > 0 ? h('div', { className: 'vsr-section' }, S.monitors) : null,
             ...picker.sources.monitors.map(monitor => row(
               'monitor:' + (monitor.name || monitor.x + ',' + monitor.y),
@@ -2364,15 +2638,10 @@ window.__ModuleLoader__.load({
               (win.process ? win.process + ' · ' : '') + win.w + ' × ' + win.h,
               win,
             )) : null,
-            h('button', {
-              type: 'button',
-              className: 'vsr-row vsr-row-custom',
-              onClick: () => { void openRegionCapture(picker, isShot ? 'shot' : 'region', options) },
-            },
-            h('span', { className: 'vsr-custom-icon' }, '⌗'),
-            h('span', { className: 'vsr-row-text' },
-              h('span', { className: 'vsr-row-name' }, S.custom),
-              h('span', { className: 'vsr-row-detail' }, isShot ? S.customHintShot : S.customHint)))),
+            // 不再单列一行「自定义区域」：它和「整个桌面」本来就是同一块屏幕，
+            // 并列摆着只会让人以为要先点这里才会进框选。框选改成整屏那一行上
+            // 的次操作，录屏时点「整个桌面」就直接开录。
+            null),
           h('div', { className: 'vsr-modal-foot vsr-picker-foot' },
             // 截图不需要音频开关，隐藏它们，只留提示。
             isShot
@@ -2620,7 +2889,11 @@ window.__ModuleLoader__.load({
         // 先用四条边压暗选区外面，再把选区抠亮——选区和外面一眼就能分开，
         // 也不用逐像素画整屏遮罩。必须画在最底层：先铺遮罩再画标注，
         // 否则标注会被遮罩压暗。
-        if (sel && !isRegion) {
+        //
+        // 录屏稿（isRegion）同样要压暗：以前这里排除了它，整个屏幕连选区
+        // 一起蒙上一层，用户根本看不出框到的是哪一块。现在两种模式同一条
+        // 规则——框里面是原色，框外面压暗。
+        if (sel) {
           ctx.save()
           ctx.fillStyle = 'rgba(0,0,0,' + DIM_ALPHA + ')'
           ctx.fillRect(0, 0, sel.x, disp.h)
@@ -2639,7 +2912,8 @@ window.__ModuleLoader__.load({
           ctx.restore()
         }
         // 选区的边框：选区阶段用高亮虚线，确定后换成实线（表示已经可以编辑）。
-        if (sel && !isRegion) {
+        // 录屏稿也要这条边——它和压暗一起才说得清"框住的到底是哪块"。
+        if (sel) {
           ctx.save()
           ctx.strokeStyle = phase === 'select' ? 'rgba(74,163,255,.95)' : 'rgba(74,163,255,.95)'
           ctx.lineWidth = 1
@@ -3243,9 +3517,19 @@ window.__ModuleLoader__.load({
     function AgentPill(props) {
       const now = useNow(true)
       const seconds = Math.max(0, Math.floor((now - props.agent.startedAt) / 1000))
-      return h('div', { className: 'vsr-rec-pill vsr-rec-pill-floating' },
+      return h('div', { className: 'vsr-rec-pill vsr-rec-pill-floating', role: 'status' },
         h('span', { className: 'vsr-dot' }),
-        h('span', null, L('Agent 正在录屏 ', 'Agent recording ') + formatDuration(seconds)))
+        h('span', { className: 'vsr-rec-pill-time' }, L('Agent 正在录屏 ', 'Agent recording ') + formatDuration(seconds)),
+        h('button', {
+          type: 'button',
+          className: 'vsr-rec-stop',
+          title: S.stop,
+          'aria-label': S.stop,
+          onMouseDown: event => { event.preventDefault(); event.stopPropagation() },
+          onClick: event => { event.stopPropagation(); void stopAgentRecording(props.agent.id) },
+        },
+          h('span', { className: 'vsr-rec-stop-icon', 'aria-hidden': 'true' }),
+          S.stopLabel))
     }
 
     function ProgressCard(props) {
@@ -3272,9 +3556,13 @@ window.__ModuleLoader__.load({
         const shortcuts = (snapshot.settings || DEFAULT_SETTINGS).shortcuts || DEFAULT_SETTINGS.shortcuts
         children.push(h(RecordingPill, { key: 'rec', recording: snapshot.recording, shortcut: shortcuts.record }))
       }
-      // A silent recording draws no pill: this overlay is in the page, and a
-      // screen-reading capture would put it in the video.
-      if (snapshot.agentRecording && snapshot.agentRecording.silent !== true) children.push(h(AgentPill, { key: 'agent', agent: snapshot.agentRecording }))
+      // Agent 录制也画一条带「停止」的浮条：以前它只在非 silent 时画一条不
+// 能点的提示，用户看得见却停不下来。现在能不能在成片里看见它由编码端负责
+// （pillRectsFor + eraseRegions 会把它抹掉），所以这一条可以放心画出来，
+// 而且必须能点——人总得有办法把正在跑的一路录制停下来。
+      if (snapshot.agentRecording) {
+        children.push(h(AgentPill, { key: 'agent', agent: snapshot.agentRecording }))
+      }
       // starting 阶段不出任何浮层：启动抓帧和截图都不能把本插件的提示拍进画面。
       if (snapshot.phase === 'encoding' && snapshot.progress) children.push(h(ProgressCard, { key: 'enc', stage: snapshot.progress.stage, ratio: snapshot.progress.ratio }))
       if (snapshot.picker) children.push(h(Picker, { key: 'picker', picker: snapshot.picker }))
@@ -3338,10 +3626,14 @@ html.vsr-capturing .vsr-toast { visibility: hidden !important; }
 .vsr-section { display: block; width: 100%; padding: 10px 6px 6px; font-size: 11px; letter-spacing: .04em; color: var(--dsw-alias-label-secondary, #8a8f98); text-align: left; background: transparent; border: 0; }
 .vsr-section-toggle { cursor: pointer; }
 .vsr-chevron { display: inline-block; width: 12px; font-size: 10px; }
-.vsr-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 8px; border: 1px solid transparent; border-radius: 10px; background: transparent; color: inherit; text-align: left; cursor: pointer; font: inherit; }
+.vsr-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 8px; border: 1px solid transparent; border-radius: 10px; background: transparent; color: inherit; text-align: left; cursor: pointer; font: inherit; box-sizing: border-box; }
+.vsr-row:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary, #1677ff); outline-offset: -2px; }
 .vsr-row:hover { background: var(--dsw-alias-bg-layer-2, rgba(0,0,0,.05)); }
 .vsr-row-last { border-color: var(--dsw-alias-brand-primary, #1677ff); background: color-mix(in srgb, var(--dsw-alias-brand-primary, #1677ff) 8%, transparent); }
 .vsr-row-custom { margin-top: 4px; }
+.vsr-row-pick { margin-left: auto; flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border: 1px solid var(--dsw-alias-border-l1, rgba(0,0,0,.18)); border-radius: 8px; background: transparent; color: var(--dsw-alias-label-secondary, #6b7280); font: inherit; font-size: 12px; cursor: pointer; }
+.vsr-row-pick:hover { background: var(--dsw-alias-bg-layer-2, rgba(0,0,0,.06)); color: var(--dsw-alias-label-primary, #111827); border-color: var(--dsw-alias-brand-primary, #1677ff); }
+.vsr-row-pick .vsr-custom-icon { width: auto; height: auto; border: 0; font-size: 13px; }
 .vsr-thumb { width: 72px; height: 44px; border-radius: 6px; background: #111; flex: none; }
 .vsr-custom-icon { display: flex; align-items: center; justify-content: center; width: 72px; height: 44px; flex: none; border-radius: 6px; border: 1px dashed var(--dsw-alias-border-l1, rgba(0,0,0,.25)); font-size: 20px; color: var(--dsw-alias-label-secondary, #8a8f98); }
 .vsr-row-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
