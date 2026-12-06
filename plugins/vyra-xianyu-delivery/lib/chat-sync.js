@@ -116,10 +116,11 @@ export function createChatSync({ store, im, cli, account = () => '', log = () =>
    * 不做翻页：fetch-num 越大越容易触发流控。
    * worker 现在会把 flow_controlled / im_error 一并带回来，优先采信它。
    */
-  async function fetchSessions({ limit = 60 } = {}) {
-    // 实测（这台账号）：fetch-num=20 稳定成功；60/100 直接被闲鱼限流失败。
-    // 所以单页固定在 20，多要就翻页，而不是一次要一大坨。
-    const fetchNum = Math.max(10, Math.min(Number(limit) || 20, 20))
+  async function fetchSessions({ limit = 50 } = {}) {
+    // 实测这台账号：50 稳定返回（能拿到全部 49 个会话）；60/100 会被限流失败。
+    // 之前一刀切降到 20 是错的——那会把第 20 名之后的会话整个挡在外面，
+    // 新买家很容易排不进来。
+    const fetchNum = Math.max(10, Math.min(Number(limit) || 50, 50))
     const read = (data) => {
       const got = (data && data.sessions) || []
       const flagged = Boolean(data && data.flow_controlled)

@@ -825,7 +825,16 @@ export function apply(ctx, config = {}) {
       } catch {
         // 历史拿不到也能回，只是少了上下文
       }
-      await replyToBuyer(cid, messageText, history, evt)
+      // 与轮询路径共用同一把锁，避免同一条买家消息被回两次。
+      const hit = latestBuyerText(history, { self: selfUserId })
+      const lockKey = hit?.id ? `msg:${hit.id}` : `cid:${cid}`
+      if (inFlightKeys.has(lockKey)) return
+      inFlightKeys.add(lockKey)
+      try {
+        await replyToBuyer(cid, messageText, history, evt)
+      } finally {
+        inFlightKeys.delete(lockKey)
+      }
       return
     }
 
@@ -846,6 +855,25 @@ export function apply(ctx, config = {}) {
   // 拉到的历史统一处理：有订单号就发货，否则回复最新一条买家提问。
   // 轮询和 watch 都走这里，保证两条路径行为一致。
   async function handleConversation(cid, history, meta = {}) {
+    // 同一个买家消息只允许一个处理流程在跑。
+    //
+    // 事件推送（watch → replyToBuyer）和轮询（pollChats → handleConversation）
+    // 是两条独立路径，它们可能在几秒内同时拿到同一条买家消息。
+    // 以前只有「发送成功后 markHandled」，两个流程都还没标记就都发出去了，
+    // 买家会连着收到两条一模一样的回复（现场 6 个会话全部重复 2 次）。
+    // 这里用内存锁把握手期挡住，shutdown 后靠 handled_events 兜底。
+    const pendingMsg = latestBuyerText(history, { self: selfUserId })
+    const lockKey = pendingMsg?.id ? `msg:${pendingMsg.id}` : `cid:${cid}`
+    if (inFlightKeys.has(lockKey)) return
+    inFlightKeys.add(lockKey)
+    try {
+      await handleConversationInner(cid, history, meta)
+    } finally {
+      inFlightKeys.delete(lockKey)
+    }
+  }
+
+  async function handleConversationInner(cid, history, meta = {}) {
     // 消息镜像落库：面板回放、断线补扫都靠它，重启后不丢上下文。
     try {
       for (const m of history || []) {
@@ -934,6 +962,9 @@ export function apply(ctx, config = {}) {
    * 之前没有这道闸，试运行期间轮询照样在回复，结果测试消息真的发给了买家。
    */
   let replySuspended = false
+  // 正在处理中的买家消息（按 message_id，退化到 cid）。
+  // 事件推送与轮询是两条独立路径，靠它避免同一条消息被回复两次。
+  const inFlightKeys = new Set()
 
   async function pollChats({ force = false } = {}) {
     // 登录失效/已退出时不轮询：没有有效 cookie 时任何 IM 调用都只会报错。
