@@ -53,8 +53,11 @@ export function stripFrontmatter(md) {  const text = String(md || '')
   return end === -1 ? text.trim() : text.slice(end + 4).trim()
 }
 
-export function createAi({ config = {}, store, agent, logger = () => {}, toolNames = [], skillRoots = null }) {
+export function createAi({ config = {}, store, agent, logger = () => {}, toolNames = [], skillRoots = null, getLlm = null, getDefaultModel = null }) {
   const ai = config.ai || {}
+  // 这两个是「直连 llm」这条路要用的：llm 服务自己管凭据，默认模型来自宿主选择。
+  // 都做成懒取闭包——插件 apply 时它们可能还没注册。
+  const defaultModel = () => (typeof getDefaultModel === 'function' ? getDefaultModel() : null)
   const skillsDir = String(ai.skillsDir || join(homedir(), '.dsh', 'skills'))
   // 技能可能在多个目录里（默认目录、市场、agents、claude、插件内置），
   // 只看一个目录会出现「配置了技能但 Agent 说没有」。
@@ -67,11 +70,22 @@ export function createAi({ config = {}, store, agent, logger = () => {}, toolNam
   // 不在构造时固化，agents 服务可能稍后才注册。
   const mode = String(ai.mode || '')
   const apiReady = Boolean(ai.baseUrl && ai.apiKey && ai.model)
+  // llm 直连通道是否可用：宿主有 llm 服务 + 能拿到默认模型。
+  // 它不需要用户配任何东西，是「agent 不可用」时最可靠的一条活路。
+  const llmReady = () => {
+    try {
+      const svc = typeof getLlm === 'function' ? getLlm() : null
+      const sel = defaultModel()
+      return Boolean(svc?.stream && sel?.provider && sel?.model)
+    } catch {
+      return false
+    }
+  }
 
   // 是否回复由商品绑定的客服配置决定；这里只检查运行环境是否具备。
   function isEnabled() {
     if (mode === 'api') return apiReady
-    return Boolean(agent?.available) || apiReady
+    return Boolean(agent?.available) || llmReady() || apiReady
   }
 
   const cooldowns = new Map()
@@ -170,6 +184,60 @@ export function createAi({ config = {}, store, agent, logger = () => {}, toolNam
     return { sections, user, allowedTools: allowed, missingSkills: missing }
   }
 
+  /**
+   * 直连 DSH 的 llm 服务回复：不经过 agent 循环。
+   *
+   * 为什么需要这条路：agent 循环里 `agent/pre-step` 会被钩子 reject，整轮直接
+   * `turn/end: blocked`（166 轮全是 blocked，模型一次都没被调用）。那条链路
+   * 依赖宿主内部事件，插件这边无法保证它一定放行。
+   *
+   * llm.stream 是更底层的入口：给了 provider/model 就直接走适配器发请求，
+   * 凭据由宿主自己的 credentials 管理——插件不需要知道 apiKey，也不用直连 HTTP。
+   * 代价是没有工具调用能力，所以卡片/网盘这些「查了再说」的事要靠预填的上下文。
+   */
+  async function llmReply(prompt, { system = '' } = {}) {
+    const svc = typeof getLlm === 'function' ? getLlm() : null
+    if (!svc?.stream) {
+      logger('llmReply skipped: 宿主没有 llm 服务')
+      return null
+    }
+    const sel = defaultModel()
+    if (!sel?.provider || !sel?.model) {
+      logger('llmReply skipped: 拿不到默认模型')
+      return null
+    }
+    try {
+      const stream = svc.stream({
+        provider: sel.provider,
+        model: sel.model,
+        messages: [{ role: 'user', content: [{ type: 'text', text: prompt }] }],
+        ...(system ? { system } : {}),
+        temperature: Number(ai.temperature ?? 0.6),
+        maxTokens: Number(ai.maxTokens ?? 600),
+        signal: AbortSignal.timeout(Number(ai.timeoutMs) || 45000),
+      })
+      let text = ''
+      let failure = ''
+      for await (const chunk of stream) {
+        if (chunk?.type === 'text-delta') text += String(chunk.text || '')
+        else if (chunk?.type === 'finish') {
+          const r = chunk.reason || {}
+          if (r.kind === 'error' || r.kind === 'aborted') {
+            failure = String(r.failure?.message || r.kind)
+          }
+        }
+      }
+      if (failure) {
+        logger(`llmReply failed: ${failure}`)
+        return null
+      }
+      return text.trim() || null
+    } catch (err) {
+      logger(`llmReply threw: ${err?.message || err}`)
+      return null
+    }
+  }
+
   async function apiReply(prompt) {
     // 直连兜底需要 baseUrl/apiKey/model 三件套。没配就别假装能兜：
     // 以前这里照发一条空 body 的请求，永远失败，而外层还以为「兜底试过了」。
@@ -252,17 +320,24 @@ export function createAi({ config = {}, store, agent, logger = () => {}, toolNam
         model: modelChoice,
       })
       if (!result.text) {
-        // Agent 这条路没交出回复时的兜底：直接用文本模型答一次。
-        // 客服宁可答得不完美，也不能对买家完全沉默（现场：Agent 返回空，买家等了半天没人理）。
-        logger(`agent reply empty (${result.error || 'empty-reply'}); falling back to text model`)
+        // Agent 这条路没交出回复时的兜底。**两条兜底，先 llm 再 HTTP**：
+        //   1. llmReply：走宿主的 llm 服务，凭据由宿主管，插件不用知道 apiKey
+        //   2. apiReply：直连 OpenAI 兼容接口，要求用户自己配 baseUrl/apiKey/model
+        // 客服宁可答得不完美，也不能对买家完全沉默——现场 Agent 返回空
+        // （turn/end: blocked），买家等了半天没人理。
+        logger(`agent reply empty (${result.error || 'empty-reply'}); falling back to llm service`)
+        const system = built.sections.map((section) => section.text).join('\n\n')
         try {
-          const system = built.sections.map((section) => section.text).join('\n\n')
-          const fallback = await apiReply(`${system}\n\n${built.user}`)
-          if (fallback) {
-            out = fallback
-          }
+          out = await llmReply(built.user, { system })
         } catch (err) {
-          logger(`fallback reply failed: ${err?.message || err}`)
+          logger(`llm fallback failed: ${err?.message || err}`)
+        }
+        if (!out) {
+          try {
+            out = await apiReply(`${system}\n\n${built.user}`)
+          } catch (err) {
+            logger(`api fallback failed: ${err?.message || err}`)
+          }
         }
         if (!out) {
           return {
@@ -276,9 +351,11 @@ export function createAi({ config = {}, store, agent, logger = () => {}, toolNam
         out = result.text
       }
     } else {
+      // 没有 agent：先试 llm 服务（无需任何配置），再退 HTTP 直连。
       const system = built.sections.map((section) => section.text).join('\n\n')
-      out = await apiReply(`${system}\n\n${built.user}`)
-      if (!out) return { reason: 'api-empty' }
+      out = await llmReply(built.user, { system })
+      if (!out) out = await apiReply(`${system}\n\n${built.user}`)
+      if (!out) return { reason: 'no-reply-channel', detail: 'llm 与 api 都没能产出回复' }
     }
 
     // 回复长度上限：超了截断，避免一屏刷满。

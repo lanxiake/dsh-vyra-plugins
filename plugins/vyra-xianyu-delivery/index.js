@@ -264,6 +264,16 @@ export function apply(ctx, config = {}) {
     store,
     agent: dshAgent,
     logger: log,
+    // 直连 llm 用：服务自己管凭据，插件不需要 apiKey。
+    // agent 循环被 pre-step 钩子拦下（turn/end: blocked）时靠它兜底答复。
+    getLlm: () => getService('llm'),
+    getDefaultModel: () => {
+      try {
+        return getService('agentDefaultModel')?.currentSelection?.() ?? null
+      } catch {
+        return null
+      }
+    },
     toolNames: xianyuTools.map((tool) => tool.name),
     // 和技能列表用同一组目录，避免「面板里能选、Agent 读不到」。
     skillRoots: [
