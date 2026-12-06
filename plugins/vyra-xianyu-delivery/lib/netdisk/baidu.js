@@ -1,0 +1,183 @@
+// 百度网盘：通过官方 bdpan CLI 实现，接口与 quark.js 保持一致。
+//
+// 与夸克的关键差异：
+//   - 命令是 bdpan.exe，路径由官方安装器决定（默认 %LOCALAPPDATA%\bdpan\bdpan.exe）
+//   - 没有「按 fid 分享」，share 直接接收**网盘路径**
+//   - share 是付费接口：未在开放平台购买服务时会直接报错，这里要如实透出
+//   - 认证状态用 `bdpan whoami` 判断
+//
+// 任何一步失败都抛带 code 的错误，由 dispatch 映射成 blocked + 待人工，
+// 绝不返回半截文案。
+import { spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+
+const DEFAULT_CANDIDATES = () => [
+  join(process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'), 'bdpan', 'bdpan.exe'),
+  join(process.env.LOCALAPPDATA || '', 'bdpan', 'bdpan.exe'),
+  'bdpan',
+]
+
+function netdiskError(code, message) {
+  const err = new Error(message ? `${code}:${message}` : code)
+  err.code = code
+  return err
+}
+
+function findBdpan(explicit) {
+  const candidates = explicit ? [explicit, ...DEFAULT_CANDIDATES()] : DEFAULT_CANDIDATES()
+  for (const c of candidates) {
+    if (!c) continue
+    if (c === 'bdpan') return c // 交给 PATH
+    if (existsSync(c)) return c
+  }
+  return null
+}
+
+export function createBaidu({ command, timeoutMs = 120000 } = {}) {
+  const exe = findBdpan(command)
+  const run = (args, { timeout = timeoutMs } = {}) => new Promise((resolve, reject) => {
+    if (!exe) return reject(netdiskError('cli_not_installed', '找不到 bdpan'))
+    let child
+    try {
+      child = spawn(exe, args, {
+        windowsHide: true,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        env: { ...process.env, NO_COLOR: '1', PYTHONIOENCODING: 'utf-8' },
+      })
+    } catch (err) {
+      return reject(netdiskError('spawn_failed', err?.message || String(err)))
+    }
+    let out = ''
+    let errOut = ''
+    const timer = setTimeout(() => {
+      try { child.kill() } catch { /* ignore */ }
+      reject(netdiskError('timeout', `bdpan ${args[0]} 超时`))
+    }, timeout)
+    child.stdout.on('data', (d) => { out += d.toString('utf8') })
+    child.stderr.on('data', (d) => { errOut += d.toString('utf8') })
+    child.on('error', (err) => {
+      clearTimeout(timer)
+      reject(netdiskError('spawn_failed', err?.message || String(err)))
+    })
+    child.on('close', (code) => {
+      clearTimeout(timer)
+      resolve({ code, stdout: out, stderr: errOut })
+    })
+  })
+
+  /** 尽量从输出里抠出 JSON；抠不到就返回 null。 */
+  const parseJson = (text) => {
+    const s = String(text || '')
+    const start = s.indexOf('{')
+    const arr = s.indexOf('[')
+    const from = start >= 0 && (arr < 0 || start < arr) ? start : arr
+    if (from < 0) return null
+    for (let end = s.length; end > from; end -= 1) {
+      try { return JSON.parse(s.slice(from, end)) } catch { /* 继续缩 */ }
+    }
+    return null
+  }
+
+  return {
+    id: 'baidu',
+    label: '百度网盘',
+
+    async probe() {
+      if (!exe) return { ok: false, error: 'cli_not_installed', hint: '请先安装 bdpan' }
+      try {
+        const r = await run(['whoami', '--json'], { timeout: 20000 })
+        const text = `${r.stdout}${r.stderr}`
+        if (/未登录|not\s*login/i.test(text)) return { ok: false, error: 'unauthorized' }
+        return { ok: r.code === 0, error: r.code === 0 ? '' : String(r.stderr || '').slice(0, 200) }
+      } catch (err) {
+        return { ok: false, error: String(err?.message || err) }
+      }
+    },
+
+    async authState() {
+      if (!exe) return { state: 'unauthorized', hint: 'cli_not_installed' }
+      try {
+        const r = await run(['whoami', '--json'], { timeout: 20000 })
+        const text = `${r.stdout}${r.stderr}`
+        if (/未登录|not\s*login/i.test(text)) return { state: 'unauthorized', hint: 'need_login' }
+        if (r.code === 0) {
+          const parsed = parseJson(r.stdout)
+          return { state: 'ok', account: parsed?.username || parsed?.name || '' }
+        }
+        return { state: 'unknown', hint: String(r.stderr || '').slice(0, 200) }
+      } catch (err) {
+        return { state: 'unknown', hint: String(err?.message || err) }
+      }
+    },
+
+    /** 登录：bdpan 自己弹授权页，这里只负责把它的提示转给面板。 */
+    async login() {
+      if (!exe) throw netdiskError('cli_not_installed', '找不到 bdpan')
+      const r = await run(['login', '--json'], { timeout: 180000 })
+      if (r.code !== 0) {
+        throw netdiskError('login_failed', String(r.stderr || r.stdout || '').slice(0, 300))
+      }
+      return { ok: true, output: String(r.stdout || '').slice(0, 500) }
+    },
+
+    async list(dirPath = '/') {
+      const r = await run(['ls', dirPath, '--json'], { timeout: 30000 })
+      if (r.code !== 0) throw netdiskError('list_failed', String(r.stderr || '').slice(0, 200))
+      const parsed = parseJson(r.stdout)
+      const items = Array.isArray(parsed) ? parsed : (parsed?.list || parsed?.items || [])
+      return items.map((it) => ({
+        name: String(it.name || it.server_filename || ''),
+        path: String(it.path || it.server_path || ''),
+        size: Number(it.size || 0),
+        isDir: Boolean(it.isdir ?? it.isDir ?? false),
+      }))
+    },
+
+    /**
+     * 百度没有「fid」概念，bdpan 的 share 直接吃路径。
+     * 所以 resolve 只做存在性/规范化，返回 path 作为后续 share 的输入。
+     */
+    async resolve(path) {
+      const clean = String(path || '').replace(/\\/g, '/').replace(/^\/+/, '')
+      if (!clean) throw netdiskError('path_required')
+      // 百度网盘的根是 /apps/bdpan 吗？官方 CLI 里路径就是相对于网盘根的。
+      return { fid: clean, path: clean }
+    },
+
+    /**
+     * 创建分享链接。官方文档（reference/bdpan-commands.md）里 share 是常规功能，
+     * 不在收费范围内；这里失败就按原始报错透出，不臆测原因。
+     */
+    async share({ fid, path, title = '', expireDays = 7 }) {
+      const target = String(path || fid || '')
+      if (!target) throw netdiskError('path_required')
+      const days = Number(expireDays) >= 0 ? Number(expireDays) : 7
+      const r = await run(['share', target, '-d', String(days), '--json'], { timeout: 60000 })
+      const text = `${r.stdout}`
+      const parsed = parseJson(text)
+      const url = parsed?.link || parsed?.url || parsed?.share_url
+        || (text.match(/https?:\/\/pan\.baidu\.com\/s\/[A-Za-z0-9_-]+[^\s"']*/) || [])[0]
+      if (r.code !== 0 || !url) {
+        const raw = String(r.stderr || r.stdout || '').trim().slice(0, 300)
+        if (/购买|付费|服务|purchase|not\s*purchased/i.test(raw)) {
+          throw netdiskError('share_service_required', raw)
+        }
+        throw netdiskError('share_failed', raw || '未拿到分享链接')
+      }
+      const pwd = parsed?.pwd || parsed?.passcode || (url.match(/[?&]pwd=([A-Za-z0-9]+)/) || [])[1] || ''
+      return { share_url: url, passcode: pwd, url_type: 2 }
+    },
+
+    async verify({ shareUrl }) {
+      // 百度不做主动抓取校验（会被风控），只做格式检查。
+      const ok = /^https?:\/\/pan\.baidu\.com\/s\//.test(String(shareUrl || ''))
+      return ok ? { ok: true, status: 200 } : { ok: false, status: 0, error: 'invalid_url' }
+    },
+
+    info() {
+      return { root: exe || '', cwd: exe || '', credentials: [], searched: DEFAULT_CANDIDATES() }
+    },
+  }
+}

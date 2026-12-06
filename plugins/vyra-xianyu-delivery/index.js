@@ -24,7 +24,7 @@ try {
 import { createGuard } from './lib/guard.js'
 import { createDispatcher } from './lib/dispatch.js'
 import { createLinkService } from './lib/link.js'
-import { createNetdisk } from './lib/netdisk/index.js'
+import { createProvider, PROVIDERS as NETDISK_PROVIDERS, PROVIDER_LABELS } from './lib/netdisk/index.js'
 import { createNotifier, KIND_TEXT } from './lib/notify.js'
 import { createAi, stripFrontmatter } from './lib/ai.js'
 import { createDshAgent, readAgentDiag, clearAgentDiag } from './lib/agent.js'
@@ -91,8 +91,28 @@ export function apply(ctx, config = {}) {
   /** 当前能不能打闲鱼接口：过期/退出/说不清都不打，避免每轮都撞一轮错误。 */
   const canReachPlatform = () => !authCache.loading && authCache.valid === true
   // 网盘只读 CLI 能力；发货内容由它确定性生成，不经过大模型。
-  const netdisk = createNetdisk({ provider: String(cfg.netdisk?.provider || 'quark'), timeoutMs: Number(cfg.netdisk?.timeoutMs) || 60000 })
-  const links = createLinkService({ store, netdisk, account, logger: log })
+  // 网盘实例按需创建并缓存：面板切换网盘、发货按商品选网盘，都用同一个工厂。
+  // 以前只造一个实例，等于整个插件只能用一个网盘。
+  const netdiskConfig = { timeoutMs: Number(cfg.netdisk?.timeoutMs) || 60000 }
+  const netdiskCache = new Map()
+  const resolveNetdisk = (provider) => {
+    const id = String(provider || cfg.netdisk?.provider || 'quark')
+    if (netdiskCache.has(id)) return netdiskCache.get(id)
+    const inst = createProvider(id, { ...netdiskConfig, provider: id })
+    netdiskCache.set(id, inst)
+    return inst
+  }
+  // 默认网盘：面板当前选中的那个（见 selectNetdisk），否则用配置里的。
+  let defaultProvider = String(store.getSetting('netdisk.default') || cfg.netdisk?.provider || 'quark')
+  const currentNetdisk = () => resolveNetdisk(defaultProvider)
+  const netdisk = new Proxy({}, {
+    get(_t, prop) {
+      const inst = currentNetdisk()
+      const value = inst[prop]
+      return typeof value === 'function' ? value.bind(inst) : value
+    },
+  })
+  const links = createLinkService({ store, netdisk, resolveNetdisk, account, logger: log })
   // 通知出口来自 dsh-im（ctx.get('dshIm')）；没装就没出口，事件会留在面板的未送达计数里。
   const notifier = createNotifier({ store, getDshIm: () => (typeof ctx.get === 'function' ? ctx.get('dshIm') : undefined), logger: log })
   const dispatcher = createDispatcher({
@@ -1649,20 +1669,40 @@ export function apply(ctx, config = {}) {
 
       // ---- 网盘 ----
       case 'netdiskStatus': {
+        // 面板要能一次看到「两个网盘各自登录到哪一步」，所以这里把所有
+        // provider 的状态都跑一遍，并把当前选中的那个标出来。
+        const wanted = String(body.provider || defaultProvider || 'quark')
+        const inst = resolveNetdisk(wanted)
         const [probe, auth] = await Promise.all([
-          netdisk.probe().catch((err) => ({ ok: false, error: String(err?.message || err) })),
-          netdisk.authState().catch((err) => ({ state: 'unknown', hint: String(err?.message || err) })),
+          inst.probe().catch((err) => ({ ok: false, error: String(err?.message || err) })),
+          inst.authState().catch((err) => ({ state: 'unknown', hint: String(err?.message || err) })),
         ])
+        const providers = []
+        for (const pid of NETDISK_PROVIDERS) {
+          let state = 'unknown'
+          let ok = false
+          try {
+            const p = resolveNetdisk(pid)
+            const a = await p.authState()
+            state = String(a?.state || 'unknown')
+            ok = state === 'ok'
+          } catch (err) {
+            state = `error:${String(err?.message || err).slice(0, 60)}`
+          }
+          providers.push({ id: pid, label: PROVIDER_LABELS[pid] || pid, state, ok, selected: pid === inst.id })
+        }
         return {
-          provider: netdisk.id,
-          label: netdisk.label || (netdisk.id === 'quark' ? '夸克网盘' : netdisk.id),
-          unsupported: Boolean(netdisk.unsupported),
+          provider: inst.id,
+          label: inst.label || PROVIDER_LABELS[inst.id] || inst.id,
+          defaultProvider: inst.id,
+          providers,
+          unsupported: Boolean(inst.unsupported),
           probe,
           auth,
           // 凭证按 CLI 进程的 cwd 解析，面板要把「到底连的是哪个位置」显示清楚。
           credentials: (() => {
             try {
-              const info = netdisk.info?.()
+              const info = inst.info?.()
               return info?.credentials || []
             } catch {
               return []
@@ -1671,8 +1711,19 @@ export function apply(ctx, config = {}) {
           sources: store.listCardSources(account()),
         }
       }
-      case 'netdiskAuth':
-        return netdisk.login({ authCode: String(body.authCode || '') })
+      // 切换当前使用的网盘（面板网盘菜单里的那个下拉）。
+      case 'selectNetdisk': {
+        const pid = String(body.provider || '')
+        if (!NETDISK_PROVIDERS.includes(pid)) throw new Error(`未知网盘：${pid}`)
+        defaultProvider = pid
+        store.setSetting('netdisk.default', pid)
+        return { ok: true, provider: pid, label: PROVIDER_LABELS[pid] || pid }
+      }
+      case 'netdiskAuth': {
+        // 按 provider 授权：面板在哪个网盘页点登录，就登哪个。
+        const inst = resolveNetdisk(String(body.provider || defaultProvider))
+        return inst.login({ authCode: String(body.authCode || '') })
+      }
       case 'netdiskBrowse': {
         // 目录浏览只用来帮用户填路径；里面的「关键词搜索」结果永远不进发货内容。
         const parentFid = String(body.parentFid || '0')

@@ -144,10 +144,14 @@ export function createDispatcher({
     const fallbackSource = source || store.getCardSourceBySpec?.(order.item_id, order.spec_value || '', account()) || null
     const path = String(card.source_path || fallbackSource?.path || '').trim()
     if (!path) throw Object.assign(new Error('path_required'), { code: 'path_required' })
+    // 用哪家网盘由这条来源自己说了算：同一商品可以同时配夸克和百度，
+    // 配在哪家就从哪家取链接，不要统一落到默认网盘上。
+    const provider = String(card.source_provider || fallbackSource?.provider || '').trim()
     const out = await links.obtain({
       itemId: order.item_id,
       specValue: order.spec_value || '',
       path,
+      provider,
       strategy: card.strategy || fallbackSource?.strategy || 'reuse',
       expireDays: Number(card.expire_days || fallbackSource?.expire_days || 7),
       orderNo: order.order_no,
