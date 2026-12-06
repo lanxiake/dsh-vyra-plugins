@@ -24,10 +24,10 @@ __export(index_exports, {
   inject: () => inject
 });
 module.exports = __toCommonJS(index_exports);
-var import_react6 = require("react");
+var import_react7 = require("react");
 
 // client/app.js
-var import_react4 = require("react");
+var import_react5 = require("react");
 
 // client/api.js
 var API_PREFIX = "/api/media-studio";
@@ -166,6 +166,18 @@ function TextArea({ value, onChange, placeholder, rows }) {
     onChange: (event) => onChange?.(event.target.value)
   });
 }
+function Select({ value, onChange, options, placeholder }) {
+  return (0, import_react.createElement)(
+    "select",
+    {
+      className: "ms-select",
+      value: value ?? "",
+      onChange: (event) => onChange?.(event.target.value)
+    },
+    placeholder !== void 0 ? (0, import_react.createElement)("option", { value: "" }, placeholder) : null,
+    options.map((option) => (0, import_react.createElement)("option", { key: option.value, value: option.value }, option.label))
+  );
+}
 function Segmented({ value, options, onChange, disabledBelow }) {
   return (0, import_react.createElement)("div", { className: "ms-seg" }, options.map((option, index) => (0, import_react.createElement)("button", {
     key: option.value,
@@ -180,6 +192,9 @@ function Button({ children, onClick, variant, small, disabled, type = "button" }
   if (variant) classes.push(`ms-${variant}`);
   if (small) classes.push("ms-small");
   return (0, import_react.createElement)("button", { type, className: classes.join(" "), onClick, disabled }, children);
+}
+function Pill({ children, tone }) {
+  return (0, import_react.createElement)("span", { className: `ms-pill${tone ? ` ms-${tone}` : ""}` }, children);
 }
 function Card({ title, actions, children }) {
   return (0, import_react.createElement)(
@@ -731,6 +746,186 @@ function AssetDialog({ kind, item, personas, accountId, onClose, onSaved, toast 
   );
 }
 
+// client/pages/discover.js
+var import_react4 = require("react");
+var CHANNELS = [
+  { value: "xiaohongshu", label: "\u5C0F\u7EA2\u4E66\uFF08\u9700\u767B\u5F55\uFF09" },
+  { value: "bilibili", label: "B\u7AD9" },
+  { value: "web", label: "\u7F51\u9875" }
+];
+var STATUS = {
+  new: { label: "\u672A\u62C6\u89E3", tone: "" },
+  torn: { label: "\u62C6\u89E3\u4E2D", tone: "warn" },
+  used: { label: "\u5DF2\u7528\u8FC7", tone: "ok" },
+  ignored: { label: "\u5DF2\u5FFD\u7565", tone: "" }
+};
+function DiscoverPage({ state, reload, toast, onOpenTeardown }) {
+  const accountId = state?.activeAccountId ?? null;
+  const [items, setItems] = (0, import_react4.useState)([]);
+  const [loading, setLoading] = (0, import_react4.useState)(true);
+  const [query, setQuery] = (0, import_react4.useState)("");
+  const [channel, setChannel] = (0, import_react4.useState)("xiaohongshu");
+  const [probe, setProbe] = (0, import_react4.useState)(null);
+  const [busy, setBusy] = (0, import_react4.useState)(false);
+  const [editing, setEditing] = (0, import_react4.useState)(null);
+  const load = (0, import_react4.useCallback)(async () => {
+    if (!accountId) {
+      setItems([]);
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    const answer = await get("/discoveries", { accountId });
+    if (answer?.ok) setItems(answer.items);
+    else if (answer?.errors) toast(answer.errors[0], true);
+    setLoading(false);
+  }, [accountId, toast]);
+  (0, import_react4.useEffect)(() => {
+    load();
+  }, [load]);
+  const checkReach = (0, import_react4.useCallback)(async () => {
+    const answer = await post("/discoveries/probe", {});
+    if (answer?.ok) setProbe(answer);
+  }, []);
+  (0, import_react4.useEffect)(() => {
+    checkReach();
+  }, [checkReach]);
+  const runSearch = (0, import_react4.useCallback)(async () => {
+    if (!query.trim()) return toast("\u5148\u5199\u4E00\u4E2A\u5173\u952E\u8BCD", true);
+    setBusy(true);
+    const answer = await post("/discoveries/search", { accountId, query, channel });
+    setBusy(false);
+    if (!answer?.ok) return toast((answer?.errors ?? ["\u641C\u7D22\u5931\u8D25"])[0], true);
+    toast(`\u641C\u5230 ${answer.items.length} \u6761\uFF0C\u65B0\u5165\u5E93 ${answer.items.filter((item) => item.status === "new").length} \u6761`);
+    await load();
+    await reload();
+  }, [accountId, channel, load, query, reload, toast]);
+  const readOne = (0, import_react4.useCallback)(async (item) => {
+    if (!item.url) return toast("\u8FD9\u6761\u6CA1\u6709\u94FE\u63A5\uFF0C\u8BF7\u76F4\u63A5\u7C98\u8D34\u6B63\u6587", true);
+    setBusy(true);
+    const answer = await post("/discoveries/read", { accountId, url: item.url, platform: item.platform });
+    setBusy(false);
+    if (!answer?.ok) return toast((answer?.errors ?? ["\u8BFB\u4E0D\u5230"])[0], true);
+    toast("\u5DF2\u8BFB\u5165\u6B63\u6587");
+    await load();
+  }, [accountId, load, toast]);
+  const setStatus = (0, import_react4.useCallback)(async (item, status) => {
+    const answer = await post(`/discoveries/${item.id}/status`, { accountId, status });
+    if (!answer?.ok) return toast("\u66F4\u65B0\u5931\u8D25", true);
+    await load();
+  }, [accountId, load, toast]);
+  const remove = (0, import_react4.useCallback)(async (item) => {
+    const answer = await patch(`/discoveries/${item.id}`, { title: item.title });
+    await setStatus(item, "ignored");
+  }, [setStatus]);
+  if (!accountId) return null;
+  return (0, import_react4.createElement)(
+    "div",
+    { className: "ms-page" },
+    (0, import_react4.createElement)(
+      Card,
+      { title: "\u4ECE\u8FD9\u91CC\u8BFB\u5916\u9762\u7684\u5185\u5BB9" },
+      (0, import_react4.createElement)(
+        "div",
+        { className: "ms-row", style: { marginBottom: 8 } },
+        (0, import_react4.createElement)(
+          "div",
+          { style: { width: 170 } },
+          (0, import_react4.createElement)(Select, { value: channel, onChange: setChannel, options: CHANNELS })
+        ),
+        (0, import_react4.createElement)(
+          "div",
+          { style: { flex: 1 } },
+          (0, import_react4.createElement)(TextInput, { value: query, onChange: setQuery, placeholder: "\u641C\u5173\u952E\u8BCD\uFF0C\u4F8B\u5982\u300C\u5468\u62A5 \u81EA\u52A8\u5316\u300D" })
+        ),
+        (0, import_react4.createElement)(Button, { variant: "primary", onClick: runSearch, disabled: busy }, busy ? "\u5904\u7406\u4E2D\u2026" : "\u641C\u7D22"),
+        (0, import_react4.createElement)(Button, { onClick: () => setEditing({ mode: "paste" }) }, "\uFF0B \u7C98\u8D34\u4E00\u6761")
+      ),
+      probe ? (0, import_react4.createElement)(
+        "div",
+        { className: "ms-muted" },
+        probe.installed ? `Agent Reach \u5DF2\u5C31\u7EEA${probe.channels?.length ? ` \xB7 \u53EF\u7528\u6E20\u9053\uFF1A${probe.channels.slice(0, 8).join(" / ")}` : ""}` : `\u6CA1\u6709\u68C0\u6D4B\u5230 Agent Reach \u2014\u2014 ${probe.hint ?? ""}\u3002\u88C5\u4E0A\u4E4B\u540E\u53EF\u4EE5\u81EA\u52A8\u641C\u7D22\u4E0E\u6293\u53D6\uFF0C\u73B0\u5728\u4E5F\u80FD\u624B\u52A8\u7C98\u8D34\u3002`
+      ) : (0, import_react4.createElement)("div", { className: "ms-muted" }, "\u6B63\u5728\u68C0\u67E5 Agent Reach\u2026")
+    ),
+    (0, import_react4.createElement)(
+      Card,
+      null,
+      loading ? (0, import_react4.createElement)(Empty, null, "\u8F7D\u5165\u4E2D\u2026") : items.length === 0 ? (0, import_react4.createElement)(Empty, null, "\u8FD8\u6CA1\u6709\u7EBF\u7D22\u3002\u641C\u4E00\u4E2A\u5173\u952E\u8BCD\uFF0C\u6216\u8005\u628A\u770B\u5230\u7684\u7206\u6B3E\u7C98\u8FDB\u6765\u3002") : (0, import_react4.createElement)(
+        "table",
+        { className: "ms-table" },
+        (0, import_react4.createElement)("thead", null, (0, import_react4.createElement)(
+          "tr",
+          null,
+          (0, import_react4.createElement)("th", { style: { width: 80 } }, "\u5E73\u53F0"),
+          (0, import_react4.createElement)("th", null, "\u6807\u9898 / \u6458\u8981"),
+          (0, import_react4.createElement)("th", { style: { width: 64 } }, "\u4E92\u52A8"),
+          (0, import_react4.createElement)("th", { style: { width: 80 } }, "\u72B6\u6001"),
+          (0, import_react4.createElement)("th", { style: { width: 220 } }, "")
+        )),
+        (0, import_react4.createElement)("tbody", null, items.map((item) => (0, import_react4.createElement)(
+          "tr",
+          { key: item.id },
+          (0, import_react4.createElement)("td", null, item.platform || "\u2014"),
+          (0, import_react4.createElement)(
+            "td",
+            null,
+            (0, import_react4.createElement)("div", null, item.title),
+            (0, import_react4.createElement)(
+              "div",
+              { className: "ms-muted" },
+              item.blockedReason ? (0, import_react4.createElement)("span", { style: { color: "var(--dsw-alias-danger-primary, #d1242f)" } }, `\u6293\u53D6\u5931\u8D25\uFF1A${item.blockedReason}`) : (item.excerpt || item.body || "").slice(0, 80) || "\u2014"
+            )
+          ),
+          (0, import_react4.createElement)("td", { className: "ms-cellnum" }, item.stats?.likes ? String(item.stats.likes) : "\u2014"),
+          (0, import_react4.createElement)("td", null, (0, import_react4.createElement)(Pill, { tone: STATUS[item.status]?.tone }, STATUS[item.status]?.label ?? item.status)),
+          (0, import_react4.createElement)("td", null, (0, import_react4.createElement)(
+            "div",
+            { className: "ms-actions" },
+            item.url ? (0, import_react4.createElement)(Button, { small: true, onClick: () => readOne(item), disabled: busy }, "\u8BFB\u6B63\u6587") : null,
+            item.status !== "ignored" ? (0, import_react4.createElement)(Button, { small: true, onClick: () => onOpenTeardown?.(item) }, "\u5F00\u62C6\u89E3") : null,
+            (0, import_react4.createElement)(Button, { small: true, onClick: () => setStatus(item, "ignored") }, "\u5FFD\u7565"),
+            (0, import_react4.createElement)(Button, { small: true, variant: "danger", onClick: () => remove(item) }, "\u5220")
+          ))
+        )))
+      )
+    ),
+    editing ? (0, import_react4.createElement)(PasteDialog, {
+      accountId,
+      onClose: () => setEditing(null),
+      onSaved: async () => {
+        setEditing(null);
+        toast("\u5DF2\u5165\u5E93");
+        await load();
+        await reload();
+      }
+    }) : null
+  );
+}
+function PasteDialog({ accountId, onClose, onSaved }) {
+  const [form, setForm] = (0, import_react4.useState)({ platform: "\u5C0F\u7EA2\u4E66", title: "", excerpt: "", url: "" });
+  const [error, setError] = (0, import_react4.useState)("");
+  const set = (key) => (value) => setForm((current) => ({ ...current, [key]: value }));
+  const submit = async () => {
+    if (!form.title.trim()) return setError("\u6807\u9898\u5FC5\u586B");
+    const answer = await post("/discoveries", { accountId, ...form });
+    if (!answer?.ok) return setError((answer?.errors ?? ["\u4FDD\u5B58\u5931\u8D25"]).join("\uFF1B"));
+    await onSaved();
+  };
+  return (0, import_react4.createElement)(
+    Dialog,
+    {
+      title: "\u7C98\u8D34\u4E00\u6761\u7EBF\u7D22",
+      onClose,
+      footer: [(0, import_react4.createElement)(Button, { key: "c", onClick: onClose }, "\u53D6\u6D88"), (0, import_react4.createElement)(Button, { key: "s", variant: "primary", onClick: submit }, "\u5165\u5E93")]
+    },
+    error ? (0, import_react4.createElement)("div", { className: "ms-field" }, (0, import_react4.createElement)("div", { className: "ms-error" }, error)) : null,
+    (0, import_react4.createElement)(Field, { label: "\u5E73\u53F0" }, (0, import_react4.createElement)(TextInput, { value: form.platform, onChange: set("platform") })),
+    (0, import_react4.createElement)(Field, { label: "\u6807\u9898" }, (0, import_react4.createElement)(TextInput, { value: form.title, onChange: set("title"), placeholder: "\u7167\u6284\u539F\u6807\u9898" })),
+    (0, import_react4.createElement)(Field, { label: "\u94FE\u63A5\uFF08\u53EF\u9009\uFF09" }, (0, import_react4.createElement)(TextInput, { value: form.url, onChange: set("url"), placeholder: "https://\u2026" })),
+    (0, import_react4.createElement)(Field, { label: "\u6B63\u6587 / \u6458\u8981" }, (0, import_react4.createElement)(TextArea, { value: form.excerpt, onChange: set("excerpt"), rows: 5 }))
+  );
+}
+
 // client/app.js
 var NAV = [
   {
@@ -787,17 +982,17 @@ var TITLES = {
   trash: ["\u56DE\u6536\u7AD9", "\u5220\u6389\u7684\u90FD\u5728\u8FD9\uFF0C\u53EF\u6062\u590D"]
 };
 function MediaStudioApp() {
-  const [page, setPage] = (0, import_react4.useState)("assets");
-  const [state, setState] = (0, import_react4.useState)(null);
-  const [loading, setLoading] = (0, import_react4.useState)(true);
+  const [page, setPage] = (0, import_react5.useState)("assets");
+  const [state, setState] = (0, import_react5.useState)(null);
+  const [loading, setLoading] = (0, import_react5.useState)(true);
   const toast = useToast();
-  const reload = (0, import_react4.useCallback)(async () => {
+  const reload = (0, import_react5.useCallback)(async () => {
     const next = await get("/state");
     if (next?.ok) setState(next);
     else if (next?.errors) toast.show(next.errors[0], true);
     setLoading(false);
   }, [toast]);
-  (0, import_react4.useEffect)(() => {
+  (0, import_react5.useEffect)(() => {
     reload();
   }, [reload]);
   const accountId = state?.activeAccountId ?? null;
@@ -805,29 +1000,39 @@ function MediaStudioApp() {
   const needsAccount = !loading && !accountId;
   const renderPage = () => {
     if (needsAccount) {
-      return (0, import_react4.createElement)("div", { className: "ms-page" }, (0, import_react4.createElement)(
+      return (0, import_react5.createElement)("div", { className: "ms-page" }, (0, import_react5.createElement)(
         "div",
         { className: "ms-card" },
-        (0, import_react4.createElement)(Empty, null, "\u8FD8\u6CA1\u6709\u8D26\u53F7\u3002\u5148\u5728\u300C\u8D26\u53F7\u753B\u50CF\u300D\u5EFA\u4E00\u4E2A \u2014\u2014 \u5B9A\u4F4D\u53E5\u4E09\u683C\u7F3A\u4E00\u4E0D\u53EF\u3002"),
-        (0, import_react4.createElement)(
+        (0, import_react5.createElement)(Empty, null, "\u8FD8\u6CA1\u6709\u8D26\u53F7\u3002\u5148\u5728\u300C\u8D26\u53F7\u753B\u50CF\u300D\u5EFA\u4E00\u4E2A \u2014\u2014 \u5B9A\u4F4D\u53E5\u4E09\u683C\u7F3A\u4E00\u4E0D\u53EF\u3002"),
+        (0, import_react5.createElement)(
           "div",
           { className: "ms-row", style: { justifyContent: "center" } },
-          (0, import_react4.createElement)(Button, { variant: "primary", onClick: () => setPage("account") }, "\u53BB\u5EFA\u8D26\u53F7")
+          (0, import_react5.createElement)(Button, { variant: "primary", onClick: () => setPage("account") }, "\u53BB\u5EFA\u8D26\u53F7")
         )
       ));
     }
     if (page === "account") {
-      return (0, import_react4.createElement)(AccountPage, { state, reload, toast: toast.show });
+      return (0, import_react5.createElement)(AccountPage, { state, reload, toast: toast.show });
     }
     if (page === "assets") {
-      return (0, import_react4.createElement)(AssetsPage, { state, reload, toast: toast.show });
+      return (0, import_react5.createElement)(AssetsPage, { state, reload, toast: toast.show });
+    }
+    if (page === "discover") {
+      return (0, import_react5.createElement)(DiscoverPage, {
+        state,
+        reload,
+        toast: toast.show,
+        onOpenTeardown: () => {
+          setPage("teardown");
+        }
+      });
     }
     const slice = PLACEHOLDER[page];
-    return (0, import_react4.createElement)("div", { className: "ms-page" }, (0, import_react4.createElement)(
+    return (0, import_react5.createElement)("div", { className: "ms-page" }, (0, import_react5.createElement)(
       "div",
       { className: "ms-card" },
-      (0, import_react4.createElement)(Empty, null, `\u8FD9\u4E00\u9875\u7531\u5207\u7247 ${slice} \u5B9E\u73B0\uFF0C\u8FD8\u6CA1\u8F6E\u5230\u5B83\u3002`),
-      (0, import_react4.createElement)(
+      (0, import_react5.createElement)(Empty, null, `\u8FD9\u4E00\u9875\u7531\u5207\u7247 ${slice} \u5B9E\u73B0\uFF0C\u8FD8\u6CA1\u8F6E\u5230\u5B83\u3002`),
+      (0, import_react5.createElement)(
         "div",
         { className: "ms-muted", style: { textAlign: "center" } },
         "\u5F53\u524D\u53EF\u7528\uFF1A\u8D26\u53F7\u753B\u50CF\u3001\u8D44\u4EA7\u5E93\u3002"
@@ -835,29 +1040,29 @@ function MediaStudioApp() {
     ));
   };
   const [title, subtitle] = TITLES[page] ?? ["\u81EA\u5A92\u4F53\u5DE5\u4F5C\u53F0", ""];
-  return (0, import_react4.createElement)(
+  return (0, import_react5.createElement)(
     "div",
     { className: "ms-root" },
-    (0, import_react4.createElement)(Styles),
-    (0, import_react4.createElement)(
+    (0, import_react5.createElement)(Styles),
+    (0, import_react5.createElement)(
       "div",
       { className: "ms-toolbar" },
-      (0, import_react4.createElement)("div", null, (0, import_react4.createElement)("h1", null, title), (0, import_react4.createElement)("div", { className: "ms-sub" }, subtitle)),
-      (0, import_react4.createElement)("span", { className: "ms-spacer" }),
-      state?.account ? (0, import_react4.createElement)("span", { className: "ms-muted" }, state.account.name) : null
+      (0, import_react5.createElement)("div", null, (0, import_react5.createElement)("h1", null, title), (0, import_react5.createElement)("div", { className: "ms-sub" }, subtitle)),
+      (0, import_react5.createElement)("span", { className: "ms-spacer" }),
+      state?.account ? (0, import_react5.createElement)("span", { className: "ms-muted" }, state.account.name) : null
     ),
-    (0, import_react4.createElement)(
+    (0, import_react5.createElement)(
       "div",
       { className: "ms-body", style: { display: "flex", gap: 14 } },
-      (0, import_react4.createElement)(
+      (0, import_react5.createElement)(
         "nav",
         { className: "ms-nav", style: { width: 150, flex: "0 0 auto" } },
-        NAV.map((group) => (0, import_react4.createElement)(
+        NAV.map((group) => (0, import_react5.createElement)(
           "div",
           { key: group.section, style: { marginBottom: 12 } },
-          (0, import_react4.createElement)("div", { className: "ms-muted", style: { padding: "4px 8px", fontSize: 11 } }, group.section),
+          (0, import_react5.createElement)("div", { className: "ms-muted", style: { padding: "4px 8px", fontSize: 11 } }, group.section),
           group.items.map(
-            (item) => (0, import_react4.createElement)(
+            (item) => (0, import_react5.createElement)(
               "button",
               {
                 key: item.id,
@@ -873,22 +1078,22 @@ function MediaStudioApp() {
                 },
                 onClick: () => setPage(item.id)
               },
-              (0, import_react4.createElement)("span", null, item.label),
-              item.count && counts[item.count] ? (0, import_react4.createElement)("span", { className: "ms-muted" }, String(counts[item.count])) : null
+              (0, import_react5.createElement)("span", null, item.label),
+              item.count && counts[item.count] ? (0, import_react5.createElement)("span", { className: "ms-muted" }, String(counts[item.count])) : null
             )
           )
         ))
       ),
-      (0, import_react4.createElement)("div", { style: { flex: 1, minWidth: 0 } }, loading ? (0, import_react4.createElement)(Empty, null, "\u8F7D\u5165\u4E2D\u2026") : renderPage())
+      (0, import_react5.createElement)("div", { style: { flex: 1, minWidth: 0 } }, loading ? (0, import_react5.createElement)(Empty, null, "\u8F7D\u5165\u4E2D\u2026") : renderPage())
     ),
     toast.node
   );
 }
 
 // client/ui/icon.js
-var import_react5 = require("react");
+var import_react6 = require("react");
 function Icon({ size = 18, className }) {
-  return (0, import_react5.createElement)(
+  return (0, import_react6.createElement)(
     "svg",
     {
       width: size,
@@ -902,9 +1107,9 @@ function Icon({ size = 18, className }) {
       className,
       "aria-hidden": true
     },
-    (0, import_react5.createElement)("rect", { x: 3.5, y: 4.5, width: 17, height: 15, rx: 2.5 }),
-    (0, import_react5.createElement)("path", { d: "M7.5 15.5l3.2-3.6 2.6 2.4 3.4-4.4" }),
-    (0, import_react5.createElement)("path", { d: "M7.5 8.5h5" })
+    (0, import_react6.createElement)("rect", { x: 3.5, y: 4.5, width: 17, height: 15, rx: 2.5 }),
+    (0, import_react6.createElement)("path", { d: "M7.5 15.5l3.2-3.6 2.6 2.4 3.4-4.4" }),
+    (0, import_react6.createElement)("path", { d: "M7.5 8.5h5" })
   );
 }
 

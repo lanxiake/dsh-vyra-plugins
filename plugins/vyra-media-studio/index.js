@@ -19,6 +19,7 @@ import { descriptor, openStore } from './lib/store.js'
 import { createService } from './lib/service.js'
 import { API_PREFIX, createHandler } from './lib/routes.js'
 import { buildRoutes } from './lib/api.js'
+import * as agentReach from './lib/bridge/agent-reach.js'
 
 /** The plugin name, used for the log prefix and the route tag. */
 export const pluginName = 'media-studio'
@@ -105,7 +106,7 @@ async function start(ctx, config = {}) {
 
   const bindHost = () => ctx.webServer?.bindHost
   const handler = createHandler({
-    routes: buildRoutes(service),
+    routes: buildRoutes(service, agentReach),
     bindHost,
     log: (message, error) => ctx.logger?.warn?.(message, error),
   })

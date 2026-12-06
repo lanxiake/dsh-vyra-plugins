@@ -23,10 +23,17 @@ function knownKind(kind) {
 
 /**
  * Build the route definitions for one service.
+ *
+ * `reach` is the discovery adapter; tests pass a stub so the routes can be
+ * exercised without the Agent Reach CLI being installed.
+ *
  * @param {object} service - from `createService`.
+ * @param {object} [reach] - the adapter (`probe`, `search`, `read`).
  * @returns {Array<[string, string, Function]>}
  */
-export function routesFor(service) {
+export function routesFor(service, reach) {
+  const accountOf = (query, body) => query.accountId ?? body?.accountId ?? service.activeAccountId()
+
   return [
     // ---------------------------------------------------------------- shell
     ['GET', '/state', () => service.state()],
@@ -59,15 +66,61 @@ export function routesFor(service) {
       return service.deleteAsset(params.kind, params.id)
     }],
 
-    // -------------------------------------------------------------- preview
+    // ------------------------------------------------------------- preview
     ['GET', '/preview/:table/:id', async ({ params }) => service.previewDelete(params.table, params.id)],
+
+    // ---------------------------------------------------------- discoveries
+    ['GET', '/discoveries', async ({ query }) => service.discoveries.list(accountOf(query), { status: query.status })],
+    ['POST', '/discoveries', async ({ body }) => service.discoveries.upsert(
+      accountOf(undefined, body), { ...(body ?? {}), channel: 'manual' },
+    )],
+    ['PATCH', '/discoveries/:id', async ({ params, body }) => service.discoveries.update(
+      accountOf(undefined, body), params.id, body ?? {},
+    )],
+    ['POST', '/discoveries/:id/status', async ({ params, body }) => service.discoveries.setStatus(
+      accountOf(undefined, body), params.id, body?.status,
+    )],
+
+    // The read path: ask the adapter, then keep either the content or the
+    // reason it was not available.
+    ['POST', '/discoveries/probe', async () => {
+      const answer = await reach.probe()
+      return { ok: true, ...answer }
+    }],
+    ['POST', '/discoveries/search', async ({ body }) => {
+      const accountId = accountOf(undefined, body)
+      const answer = await reach.search(body?.channel ?? 'xiaohongshu', body?.query)
+      if (!answer.ok) return { ok: false, errors: [answer.blocked], blocked: true }
+      const saved = []
+      for (const lead of answer.leads) {
+        const stored = await service.discoveries.upsert(accountId, {
+          title: lead.title, url: lead.url, excerpt: lead.excerpt ?? '', author: lead.author,
+          stats: lead.stats, channel: 'agent-reach', platform: body?.channel ?? '',
+        })
+        if (stored.ok) saved.push(stored.item)
+      }
+      return { ok: true, items: saved }
+    }],
+    ['POST', '/discoveries/read', async ({ body }) => {
+      const accountId = accountOf(undefined, body)
+      const answer = await reach.read(body?.url)
+      if (!answer.ok) {
+        return { ok: false, blocked: true, errors: [answer.blocked], reason: answer.blocked }
+      }
+      const stored = await service.discoveries.upsert(accountId, {
+        title: answer.title, url: body?.url, body: answer.body, excerpt: answer.excerpt,
+        author: answer.author, channel: 'agent-reach', platform: body?.platform ?? '',
+      })
+      return stored.ok ? { ok: true, item: stored.item } : stored
+    }],
   ]
 }
 
 /**
  * The route table bound to one service.
  * @param {object} service
+ * @param {object} [reach]
  */
-export function buildRoutes(service) {
-  return routeTable(routesFor(service))
+export function buildRoutes(service, reach) {
+  return routeTable(routesFor(service, reach))
 }

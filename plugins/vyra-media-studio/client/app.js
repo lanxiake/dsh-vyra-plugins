@@ -17,6 +17,7 @@ import { get } from './api.js'
 import { Button, Empty, Styles, useToast } from './ui/kit.js'
 import { AccountPage } from './pages/account.js'
 import { AssetsPage } from './pages/assets.js'
+import { DiscoverPage } from './pages/discover.js'
 
 /** The navigation, grouped the way the workflow runs. */
 const NAV = [
@@ -114,6 +115,14 @@ export function MediaStudioApp() {
     }
     if (page === 'assets') {
       return h(AssetsPage, { state, reload, toast: toast.show })
+    }
+    if (page === 'discover') {
+      return h(DiscoverPage, {
+        state,
+        reload,
+        toast: toast.show,
+        onOpenTeardown: () => { setPage('teardown') },
+      })
     }
     const slice = PLACEHOLDER[page]
     return h('div', { className: 'ms-page' }, h('div', { className: 'ms-card' },

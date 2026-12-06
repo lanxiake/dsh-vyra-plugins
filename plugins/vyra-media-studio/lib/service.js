@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Slice 1 operations: the account and the four kinds of reusable asset.
  *
  * Every write goes through here, so validation, reference cleanup, and the
@@ -13,6 +13,7 @@ import {
   validateAngle, validateAsset, validatePillars, validatePositioning, validateRedLines,
 } from './rules/account.js'
 import { assetUsage, personaUsage, referencesTo } from './rules/references.js'
+import { createDiscoveryService } from './discoveries.js'
 
 /** Which table each asset kind lives in. */
 export const ASSET_TABLE = {
@@ -355,6 +356,7 @@ export function createService(store) {
     saveAsset,
     deleteAsset,
     previewDelete,
+    discoveries: createDiscoveryService(store),
   }
 }
 
