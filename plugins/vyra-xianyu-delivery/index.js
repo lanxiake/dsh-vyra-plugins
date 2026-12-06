@@ -597,7 +597,7 @@ export function apply(ctx, config = {}) {
    * 重启后历史消息会被整片跳过（2026-11-27 那次就是这样）。
    */
   async function catchUpAfterLogin(unb = '') {
-    const summary = { at: new Date().toLocaleString(), unb: String(unb || ''), sessions: 0, replied: 0, orders: 0, pending: 0 }
+    const summary = { at: new Date().toLocaleString(), unb: String(unb || ''), sessions: 0, scanned: 0, replied: 0, orders: 0, pending: 0, errors: [] }
     try {
       authCache = emptyAuth()
       // 1. 先落定登录态：面板这一刻就要看到结果，不能等 IM 重连（可能要十几秒）。
@@ -609,7 +609,14 @@ export function apply(ctx, config = {}) {
       try {
         const chats = await pollChats({ force: true })
         summary.sessions = Number(chats?.scanned) || 0
+        summary.total = Number(chats?.total) || 0
         summary.replied = Number(chats?.replied) || 0
+        // 进了循环却没回复，说明 handleConversation 内部失败或判定无需回复。
+        // 把原因带出来，否则只能看到 replied=0 却不知道卡在哪。
+        if (Array.isArray(chats?.errors)) summary.errors = chats.errors.slice(0, 10)
+        if (Number(chats?.scanned) > 0 && !Number(chats?.replied)) {
+          summary.errors.push(`scanned=${chats.scanned} 但无一回复；replySuspended=${replySuspended}`)
+        }
       } catch (err) {
         log(`catch-up chats failed: ${err?.message || err}`)
       }

@@ -266,7 +266,7 @@ export function createChatSync({ store, im, cli, account = () => '', log = () =>
   async function sync({ limit = 60, historyLimit = 30, reply = false, force = false } = {}) {
     if (!force && Date.now() < cooldownUntil) {
       return {
-        total: 0, scanned: 0, messages: 0, replied: 0,
+        total: 0, scanned: 0, messages: 0, replied: 0, errors: [],
         cooling: true, complete: false,
         cooldownSeconds: Math.round((cooldownUntil - Date.now()) / 1000),
       }
@@ -275,6 +275,8 @@ export function createChatSync({ store, im, cli, account = () => '', log = () =>
     const { sessions, complete, flowControlled, degraded, fallbackReason } = await fetchSessions({ limit })
     const stats = {
       total: sessions.length, scanned: 0, messages: 0, replied: 0,
+      // 逐会话的失败原因：scanned>0 但 replied=0 时，光看数字查不出卡在哪。
+      errors: [],
       full: needsFullSync(), complete: Boolean(complete), flowControlled: Boolean(flowControlled),
       // 降级标记：消息通道本身没问题，但会话列表走了备用路径，可能不全。
       degraded: Boolean(degraded), fallbackReason: String(fallbackReason || ''),
@@ -373,6 +375,7 @@ export function createChatSync({ store, im, cli, account = () => '', log = () =>
           log(`handle conversation ${cid} failed: ${err?.message || err}`)
           // 处理失败**不推进水位**，下一轮还会再扫到同一条并重试。
           // 但要知道这是有意为之：不推进才有重试机会；一旦推进就永久丢消息。
+          stats.errors.push(`${cid}: ${String(err?.message || err).slice(0, 120)}`)
         }
       } else {
         // 这一轮不负责回复（reply=false 的手动刷新、或系统会话）：
