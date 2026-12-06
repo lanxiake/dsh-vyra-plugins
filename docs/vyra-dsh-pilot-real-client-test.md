@@ -64,9 +64,10 @@ model:      deepseek-v4.1-flash-1017
 
 ---
 
-## 三、这轮测试抓出并修掉的 9 个真 bug
+## 三、这轮测试抓出并修掉的 13 个真 bug
 
 > 全部是**只有真机才暴露**的：单测用的是 stub，stub 不会像真宿主那样抛错/返回裸文档。
+> 其中四个（10–13）属于最隐蔽的一类：**返回 `status: 'ok'`，但实际什么都没做成**。
 
 ### 1. standalone 实例被误判成 desktop-shell（`domains/host.js`）
 官方启动器 `dsh.cmd` 用的是**同一个 Electron 二进制**、**同一个 app.asar**、
@@ -212,25 +213,63 @@ task.status                       → completed
 
 ## 六、测试本身
 
+### 单元测试
+
 ```
-vyra-dsh-pilot   72 项全绿（新增 jobs 作用域 + 确认门回归）
-vyra-dsh-console 131 项 core 全绿 + bridge 33 项全绿
+vyra-dsh-pilot        74 项全绿
+vyra-dsh-console     133 项 core + 117 项 client
 dsh-vyra-agent-team 1556 项全绿
 ```
 
-真机走查（全部 0 失败）：
+### 真机走查：12 个场景、155 步、0 失败
 
-```
-smoke.json            9/9
-coverage.json        15/15
-session-actions.json 10/10
-jobs.json            10/10
-team-lifecycle.json 13/13   创建/派活/群消息/幂等/halt 拒绝
-team-e2e.json        8/8    群消息 → 真干活 → 完成
-```
+| 走查 | 步数 | 覆盖 |
+|---|---|---|
+| `smoke.json` | 9 | 端到端基本链路 |
+| `coverage.json` | 15 | console 目录、团队、jobs、权限 |
+| `session-actions.json` | 10 | rename/selectModel/prompt/wait/fork/cancel/events |
+| `session-advanced.json` | 19 | 双会话并发、fork 后继续、长回合取消、空标题、不存在会话 |
+| `jobs.json` | 10 | 作用域、read、确认门、跨会话拒绝 |
+| `boundaries.json` | 23 | 非法参数、三会话并发、四个权限动作、超时 |
+| `console-ops.json` | 14 | model/settings/skill/mcp 目录、插件启停、未知动作 |
+| `appearance.json` | 9 | 主题、側栏、locale（含错误形状） |
+| `ui-full.json` | 12 | 真浏览器开设置/点击/关闭、坏 ref、坏 verb |
+| `team-lifecycle.json` | 13 | 建队、派活、幂等键、halt、halt 后拒绝 |
+| `team-advanced.json` | 13 | 多 agent、bot、halt/resume、不存在团队 |
+| `team-e2e.json` | 8 | 群消息 → 真干活 → completed |
 
 每个 bug 都补了**会失败的回归测试**，测试名里写清了「是哪天的真机测试抓到的」，
 免得以后有人把它当冗余删掉。
+
+**并发是真的并发**：三个会话同时发 ONL/TWO/THREE，各自拿到对应回复，
+没有串台；1ms 超时在空闲会话上立即返回，不卡。
+
+---
+
+### 10. `model.select` 把打字错误持久化成默认模型（`console/domains/model.js`）
+`saveSelection()` 写什么存什么——它没有目录可比对。provider/model 写错时照样
+落盘并回显成新的 `current`，profile 从此指向一条答不出的路由，故障要到很久以后
+以「Agent 不回话」的形式冒出来。现在先用 `llm.listProviders()` 校验，不存在就
+报错并附 known 候选；没有 `llm` 服务时照旧放行（无从校验，不把选择全部冻住）。
+
+### 11. `plugin.setEnabled` / `install` / `remove` 把拒绝报成 ok（`console/domains/plugin.js`）
+`change()` 用同一种形状表达成功和拒绝：`changed: false` + 一个 `error` 对象。
+原来无条件包成 `status: 'ok'`，于是给不存在的 entryId 设 enabled 会回 ok，
+payload 里却写着 `application: 'failed'`、`error.code: 'unknown-plugin'`。
+新增 `changeStatus()`：没变更且有 error 就是 error，并带出 manager 自己的 code；
+真正变更了（哪怕带 warnings / restart-required）仍是 ok。
+
+### 12. `appearance.setLocale` 参数不对时把页面打崩（`console/client.js`）
+`locale.setLocale(id)` 内部读 `id.toLowerCase()`，外部调用传 `{ locale: 'en' }`
+时 `args.id` 是 undefined，直接抛
+`Cannot read properties of undefined (reading 'toLowerCase')`——**内部崩溃**，
+不是调用方能据以修正的参数错误。现在碰服务之前先校验 id 是非空字符串。
+
+### 13. 确认门压过了参数校验（`pilot/core.js`）
+`jobs.kill` 不带 id 时回 `confirm-required`——让你「再跑一次并加 confirm:true」，
+而那次只会得到缺参数的错误。门在参数校验之前是**误导**。`ACTIONS` 新增可选
+`target` 字段声明动作操作的对象（`jobs.kill` → `id`）；参数缺失时把判断交回
+domain，由它报出指名道姓的参数错误。
 
 ---
 
