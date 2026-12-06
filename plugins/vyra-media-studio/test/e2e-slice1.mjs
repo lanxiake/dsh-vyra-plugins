@@ -24,6 +24,7 @@ function makeContext() {
     routes,
     effects,
     logger: { info: () => {}, warn: () => {}, error: () => {} },
+    // No storage hub: this context proves the plugin also runs without one.
     storage: undefined,
     emit: () => {},
     effect(factory) { effects.push(factory); return () => {} },

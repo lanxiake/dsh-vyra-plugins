@@ -2,7 +2,7 @@
  * The host half of the media studio: one SQLite medium, one store, one service,
  * one route prefix.
  *
- * The medium is mounted on the host's storage hub when the hub accepts a new
+ * The medium is registered on the host's storage hub when the hub accepts a new
  * backend, so the storage layer sees this plugin's data exactly as it sees any
  * other domain's. When the hub does not offer `mount`, the backend is held here
  * instead — the store still talks to the same `KvUnit` interface, so nothing
@@ -35,12 +35,16 @@ function dshHome() {
 /**
  * The services this host half needs from the host.
  *
- * `webServer` is where the routes are registered. The storage hub is read
- * opportunistically through `ctx.storage`, which is why it is absent here: a
- * missing hub only changes where the backend is held, not whether the plugin
- * runs.
+ * Both are declared because cordis refuses to hand over a service it was not
+ * told about, and reading an undeclared one throws at access time rather than
+ * returning `undefined`. The storage hub is always present in a desktop profile
+ * — it is what the session and workspace domains already run on — so declaring
+ * it required costs nothing and keeps the mount attempt honest.
+ *
+ * The plugin degrades rather than breaks when the hub refuses a third-party
+ * backend: see `registerBackend`.
  */
-export const inject = ['webServer']
+export const inject = ['webServer', 'storage']
 
 /**
  * The plugin name the loader uses for this entry.
@@ -48,26 +52,29 @@ export const inject = ['webServer']
 export const name = 'dsh-vyra-media-studio'
 
 /**
- * Mount the backend on the host's storage hub when possible.
+ * Register the SQLite backend under the host's backend table.
  *
- * The hub's `mount` belongs to the host; a third-party plugin may or may not be
- * allowed to register a backend there. Both outcomes are normal, so neither one
- * is treated as a failure — the caller only needs to know whether it must close
- * the backend itself.
+ * The hub keeps named backends side by side (`storage.backend.register`), which
+ * is the right seam here: our medium is a backend, not a data form. Registering
+ * means the hub owns the lifetime and closes it on shutdown, so the caller only
+ * closes the backend itself when the registration was refused.
+ *
+ * `mount` is deliberately not used: it mounts a *data form* onto the hub, and
+ * this plugin brings none.
  *
  * @param {object} ctx - the Cordis context.
  * @param {object} backend - the SQLite backend.
- * @returns {{ mounted: boolean, unmount?: () => void }}
+ * @returns {{ registered: boolean, dispose?: () => void }}
  */
-function mountBackend(ctx, backend) {
-  const hub = ctx.storage
-  if (!hub || typeof hub.mount !== 'function') return { mounted: false }
+function registerBackend(ctx, backend) {
+  const registry = ctx.storage?.backend
+  if (!registry || typeof registry.register !== 'function') return { registered: false }
   try {
-    const unmount = hub.mount('sqlite', backend)
-    return { mounted: true, unmount: typeof unmount === 'function' ? unmount : undefined }
+    const dispose = registry.register('sqlite', backend)
+    return { registered: true, dispose: typeof dispose === 'function' ? dispose : undefined }
   } catch (error) {
-    ctx.logger?.info?.('media-studio: the storage hub refused a backend, holding it locally', error)
-    return { mounted: false }
+    ctx.logger?.info?.('media-studio: the storage hub refused the backend, holding it locally', error)
+    return { registered: false }
   }
 }
 
@@ -92,8 +99,8 @@ async function start(ctx, config = {}) {
   }
   trace('start', { file })
   const backend = createSqliteBackend({ file, durable: config.durable === true })
-  const mounting = mountBackend(ctx, backend)
-  trace('backend-created', { mounted: mounting.mounted })
+  const registration = registerBackend(ctx, backend)
+  trace('backend-created', { registered: registration.registered })
 
   const unit = await backend.kv.open(descriptor)
   trace('unit-opened')
@@ -124,14 +131,14 @@ async function start(ctx, config = {}) {
       // The host may not return a disposer; closing the store is what matters.
     }
     await store.close()
-    if (mounting.mounted) mounting.unmount?.()
-    // When the hub owns the backend it closes it; otherwise we do.
-    if (!mounting.mounted) await backend.close()
+    // The hub closes a backend it owns; when it refused the registration we do.
+    if (registration.registered) registration.dispose?.()
+    else await backend.close()
   })
 
-  ctx.logger?.info?.(`media-studio ready at ${file}${mounting.mounted ? ' (mounted on the storage hub)' : ''}`)
+  ctx.logger?.info?.(`media-studio ready at ${file}${registration.registered ? ' (registered on the storage hub)' : ''}`)
 
-  return { store, service, mounted: mounting.mounted, file }
+  return { store, service, registered: registration.registered, file }
 }
 
 /**
@@ -161,7 +168,7 @@ export function apply(ctx, config) {
 }
 
 export default {
-  inject: ['webServer'],
+  inject,
   name: 'dsh-vyra-media-studio',
   apply,
 }
