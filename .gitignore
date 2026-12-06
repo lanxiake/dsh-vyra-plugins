@@ -76,3 +76,22 @@ scripts/shot-glb.mjs
 scripts/verify-pose.mjs
 scripts/verify-whale-world-v2.mjs
 
+
+# Cloned reference skill repos used for read-only ��� (web-clone �����۵�)�������
+.skills-ref/
+
+
+
+# 本地运行时产物（缓存/任务/校验/worktree），不入库
+.cache/
+.tasks/
+.verify/
+.worktrees/
+wf2.tmp.json
+*-storyboard.png
+
+
+# 合并前备份与临时调试脚本，不入库
+*.pre-merge-backup
+report15fix.cjs
+wf2.tmp.json
