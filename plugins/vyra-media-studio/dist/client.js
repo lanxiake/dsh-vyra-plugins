@@ -10,9 +10,9 @@ var __export = (target, all) => {
 };
 var __copyProps = (to, from, except, desc) => {
   if (from && typeof from === "object" || typeof from === "function") {
-    for (let key of __getOwnPropNames(from))
-      if (!__hasOwnProp.call(to, key) && key !== except)
-        __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
+    for (let key2 of __getOwnPropNames(from))
+      if (!__hasOwnProp.call(to, key2) && key2 !== except)
+        __defProp(to, key2, { get: () => from[key2], enumerable: !(desc = __getOwnPropDesc(from, key2)) || desc.enumerable });
   }
   return to;
 };
@@ -25,18 +25,18 @@ __export(index_exports, {
   inject: () => inject
 });
 module.exports = __toCommonJS(index_exports);
-var import_react10 = require("react");
+var import_react12 = require("react");
 
 // client/app.js
-var import_react8 = require("react");
+var import_react10 = require("react");
 
 // client/api.js
 var API_PREFIX = "/api/media-studio";
 async function api(path, init = {}) {
   const method = init.method ?? "GET";
   const url = new URL(`${API_PREFIX}${path}`, window.location.origin);
-  for (const [key, value] of Object.entries(init.query ?? {})) {
-    if (value !== void 0 && value !== null && value !== "") url.searchParams.set(key, value);
+  for (const [key2, value] of Object.entries(init.query ?? {})) {
+    if (value !== void 0 && value !== null && value !== "") url.searchParams.set(key2, value);
   }
   const headers = { accept: "application/json" };
   const request = { method, headers, credentials: "same-origin" };
@@ -284,7 +284,7 @@ function AccountPage({ state, reload, toast }) {
       live = false;
     };
   }, [state?.activeAccountId, state?.counts?.personas]);
-  const set = (key) => (value) => setForm((current) => ({ ...current, [key]: value }));
+  const set = (key2) => (value) => setForm((current) => ({ ...current, [key2]: value }));
   const save = (0, import_react2.useCallback)(async () => {
     const payload = {
       name: form.name,
@@ -299,8 +299,8 @@ function AccountPage({ state, reload, toast }) {
     if (!answer?.ok) {
       const text = (answer?.errors ?? []).join("\uFF1B");
       const next = {};
-      for (const key of ["who", "situation", "step"]) {
-        if (text.includes(key)) next[key] = "\u8FD9\u4E00\u683C\u4E0D\u80FD\u7A7A";
+      for (const key2 of ["who", "situation", "step"]) {
+        if (text.includes(key2)) next[key2] = "\u8FD9\u4E00\u683C\u4E0D\u80FD\u7A7A";
       }
       setErrors(next);
       toast(text || "\u4FDD\u5B58\u5931\u8D25", true);
@@ -682,7 +682,7 @@ function columnsFor(kind, personaName) {
 function AssetDialog({ kind, item, personas, accountId, onClose, onSaved, toast }) {
   const [form, setForm] = (0, import_react3.useState)(() => toForm(kind, item));
   const [error, setError] = (0, import_react3.useState)("");
-  const set = (key) => (value) => setForm((current) => ({ ...current, [key]: value }));
+  const set = (key2) => (value) => setForm((current) => ({ ...current, [key2]: value }));
   const submit = async () => {
     const payload = { accountId, ...form };
     if (item?.id) payload.id = item.id;
@@ -911,7 +911,7 @@ function DiscoverPage({ state, reload, toast, onOpenTeardown }) {
 function PasteDialog({ accountId, onClose, onSaved }) {
   const [form, setForm] = (0, import_react4.useState)({ platform: "\u5C0F\u7EA2\u4E66", title: "", excerpt: "", url: "" });
   const [error, setError] = (0, import_react4.useState)("");
-  const set = (key) => (value) => setForm((current) => ({ ...current, [key]: value }));
+  const set = (key2) => (value) => setForm((current) => ({ ...current, [key2]: value }));
   const submit = async () => {
     if (!form.title.trim()) return setError("\u6807\u9898\u5FC5\u586B");
     const answer = await post("/discoveries", { accountId, ...form });
@@ -997,7 +997,7 @@ function TeardownPage({ state, reload, toast, focus }) {
     }
     setDraft(structuredClone(current.layers[layer]));
   }, [current?.id, current?.completedAt, layer]);
-  const setField = (key, value) => setDraft((existing) => ({ ...existing ?? {}, [key]: value }));
+  const setField = (key2, value) => setDraft((existing) => ({ ...existing ?? {}, [key2]: value }));
   const saveLayer = (0, import_react5.useCallback)(async () => {
     if (!current || !draft) return;
     const answer = await patch(`/teardowns/${current.id}/layers/${layer}`, { accountId, ...draft });
@@ -1172,8 +1172,8 @@ function renderLayer(layer, draft, setField, personas) {
   }
   if (layer === "structure") {
     const rows = draft.rows ?? [];
-    const setRow = (index, key, value) => {
-      const next = rows.map((row, position) => position === index ? { ...row, [key]: value } : row);
+    const setRow = (index, key2, value) => {
+      const next = rows.map((row, position) => position === index ? { ...row, [key2]: value } : row);
       setField("rows", next);
     };
     return (0, import_react5.createElement)(
@@ -1481,7 +1481,7 @@ function IdeaDialog({ accountId, idea, personas, onClose, onSaved }) {
     status: idea?.status ?? "todo"
   }));
   const [errors, setErrors] = (0, import_react6.useState)({});
-  const set = (key) => (value) => setForm((current) => ({ ...current, [key]: value }));
+  const set = (key2) => (value) => setForm((current) => ({ ...current, [key2]: value }));
   const submit = async () => {
     const payload = {
       accountId,
@@ -1789,6 +1789,432 @@ function DraftDialog({ accountId, draft, hooks, desk, onClose, onChanged, toast 
   );
 }
 
+// client/pages/calendar.js
+var import_react8 = require("react");
+var DAY_NAMES = ["\u4E00", "\u4E8C", "\u4E09", "\u56DB", "\u4E94", "\u516D", "\u65E5"];
+function mondayOf(date) {
+  const value = new Date(date);
+  const weekday = (value.getDay() + 6) % 7;
+  value.setDate(value.getDate() - weekday);
+  return key(value);
+}
+function key(date) {
+  const value = new Date(date);
+  return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, "0")}-${String(value.getDate()).padStart(2, "0")}`;
+}
+function shiftDay(day, delta) {
+  const value = /* @__PURE__ */ new Date(`${day}T00:00:00`);
+  value.setDate(value.getDate() + delta);
+  return key(value);
+}
+function CalendarPage({ state, reload, toast, onOpenReview }) {
+  const accountId = state?.activeAccountId ?? null;
+  const [startDay, setStartDay] = (0, import_react8.useState)(() => mondayOf(/* @__PURE__ */ new Date()));
+  const [week, setWeek] = (0, import_react8.useState)(null);
+  const [loading, setLoading] = (0, import_react8.useState)(true);
+  const load = (0, import_react8.useCallback)(async () => {
+    if (!accountId) return;
+    setLoading(true);
+    const answer = await get("/publishes/week", { accountId, startDay });
+    if (answer?.ok) setWeek(answer);
+    else if (answer?.errors) toast(answer.errors[0], true);
+    setLoading(false);
+  }, [accountId, startDay, toast]);
+  (0, import_react8.useEffect)(() => {
+    load();
+  }, [load]);
+  const schedule = (0, import_react8.useCallback)(async (draftId, day) => {
+    const answer = await post("/publishes/schedule", { accountId, draftId, day });
+    if (!answer?.ok) return toast((answer?.errors ?? ["\u6392\u671F\u5931\u8D25"])[0], true);
+    toast(`\u5DF2\u6392\u5230 ${day}`);
+    await load();
+    await reload();
+  }, [accountId, load, reload, toast]);
+  if (!accountId) return null;
+  return (0, import_react8.createElement)(
+    "div",
+    { className: "ms-page" },
+    (0, import_react8.createElement)(
+      "div",
+      { className: "ms-row", style: { marginBottom: 10 } },
+      (0, import_react8.createElement)(Button, { small: true, onClick: () => setStartDay(shiftDay(startDay, -7)) }, "\u2190 \u4E0A\u5468"),
+      (0, import_react8.createElement)("b", null, `${startDay} ~ ${shiftDay(startDay, 6)}`),
+      (0, import_react8.createElement)(Button, { small: true, onClick: () => setStartDay(shiftDay(startDay, 7)) }, "\u4E0B\u5468 \u2192"),
+      (0, import_react8.createElement)(Button, { small: true, onClick: () => setStartDay(mondayOf(/* @__PURE__ */ new Date())) }, "\u672C\u5468"),
+      (0, import_react8.createElement)("span", { className: "ms-spacer" }),
+      week ? (0, import_react8.createElement)("span", { className: "ms-muted" }, `\u5F85\u6392 ${week.ready.length} \u6761`) : null
+    ),
+    loading || !week ? (0, import_react8.createElement)(Card, null, (0, import_react8.createElement)(Empty, null, "\u8F7D\u5165\u4E2D\u2026")) : (0, import_react8.createElement)(
+      "div",
+      { style: { display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))", gap: 8 } },
+      week.days.map((day, index) => {
+        const rows = week.byDay[day] ?? [];
+        const isToday = day === key(/* @__PURE__ */ new Date());
+        return (0, import_react8.createElement)(
+          "div",
+          {
+            key: day,
+            style: {
+              border: `1px solid ${isToday ? "var(--dsw-alias-accent-primary, #0a84ff)" : "var(--dsw-alias-border-subtle, #e6e6ec)"}`,
+              borderRadius: 10,
+              padding: 8,
+              minHeight: 120
+            }
+          },
+          (0, import_react8.createElement)(
+            "div",
+            { className: "ms-muted", style: { fontSize: 11, marginBottom: 6, display: "flex", justifyContent: "space-between" } },
+            (0, import_react8.createElement)("span", null, `\u5468${DAY_NAMES[index]}`),
+            (0, import_react8.createElement)("span", null, day.slice(5))
+          ),
+          rows.length === 0 ? (0, import_react8.createElement)("div", { className: "ms-muted", style: { fontSize: 11 } }, "\u2014") : rows.map((row) => (0, import_react8.createElement)(
+            "div",
+            {
+              key: row.id,
+              onClick: () => onOpenReview?.(row.id),
+              style: {
+                background: row.publishedAt ? "var(--dsw-alias-bg-subtle, rgba(127,127,127,.12))" : "var(--dsw-alias-bg-base, transparent)",
+                border: "1px solid var(--dsw-alias-border-subtle, #e6e6ec)",
+                borderRadius: 7,
+                padding: 5,
+                marginBottom: 4,
+                fontSize: 11,
+                cursor: "pointer"
+              }
+            },
+            (0, import_react8.createElement)("div", null, row.publishedAt ? "\u2713 " : "", (row.draftTitle ?? "\uFF08\u8349\u7A3F\uFF09").slice(0, 14)),
+            row.funnel ? (0, import_react8.createElement)("div", { className: "ms-muted" }, `\u70B9\u51FB ${(row.funnel.ctr * 100).toFixed(1)}%`) : null
+          ))
+        );
+      })
+    ),
+    week && week.ready.length > 0 ? (0, import_react8.createElement)(
+      Card,
+      { title: `\u5F85\u6392\uFF08${week.ready.length}\uFF09\u2014 \u70B9\u4E00\u6761\u6311\u65E5\u671F` },
+      (0, import_react8.createElement)("div", { className: "ms-stack" }, week.ready.map((draft) => (0, import_react8.createElement)(
+        "div",
+        { key: draft.id, className: "ms-row" },
+        (0, import_react8.createElement)("span", { style: { flex: 1 } }, draft.title),
+        week.days.slice(0, 7).map((day, index) => (0, import_react8.createElement)(Button, {
+          key: day,
+          small: true,
+          onClick: () => schedule(draft.id, day)
+        }, `\u5468${DAY_NAMES[index]}`))
+      )))
+    ) : null
+  );
+}
+
+// client/pages/review.js
+var import_react9 = require("react");
+var STEPS = [
+  ["title", "\u6807\u9898"],
+  ["cover", "\u5C01\u9762"],
+  ["body", "\u6B63\u6587"],
+  ["tags", "\u6807\u7B7E\u4E0E\u8BDD\u9898"],
+  ["timing", "\u9996\u53D1\u65F6\u6BB5"],
+  ["after", "\u53D1\u5E03\u540E"]
+];
+var EFFECTS = [
+  { value: "pool", label: "\u4EBA\u7FA4\u5339\u914D" },
+  { value: "click", label: "\u70B9\u51FB" },
+  { value: "completion", label: "\u5B8C\u8BFB" },
+  { value: "boost", label: "\u52A0\u63A8" }
+];
+var METRICS = [
+  ["exposure", "\u66DD\u5149"],
+  ["clicks", "\u70B9\u51FB"],
+  ["completions", "\u5B8C\u8BFB"],
+  ["interactions", "\u4E92\u52A8"]
+];
+function ReviewPage({ state, reload, toast, focus }) {
+  const accountId = state?.activeAccountId ?? null;
+  const [items, setItems] = (0, import_react9.useState)([]);
+  const [drafts, setDrafts] = (0, import_react9.useState)([]);
+  const [currentId, setCurrentId] = (0, import_react9.useState)(null);
+  const [gate, setGate] = (0, import_react9.useState)(null);
+  const [loading, setLoading] = (0, import_react9.useState)(true);
+  const [metricsOpen, setMetricsOpen] = (0, import_react9.useState)(null);
+  const load = (0, import_react9.useCallback)(async () => {
+    if (!accountId) return;
+    setLoading(true);
+    const [list, draftList] = await Promise.all([
+      get("/publishes", { accountId }),
+      get("/drafts", { accountId })
+    ]);
+    if (list?.ok) {
+      setItems(list.items);
+      setCurrentId((current2) => {
+        if (current2 && list.items.some((row) => row.id === current2)) return current2;
+        if (focus && list.items.some((row) => row.id === focus)) return focus;
+        return list.items[0]?.id ?? null;
+      });
+      if (focus) {
+        const target = list.items.find((row) => row.id === focus);
+        if (target) {
+          const check = await post(`/publishes/${target.id}/check`, { accountId });
+          setGate(check);
+        }
+      }
+    }
+    if (draftList?.ok) setDrafts(draftList.items);
+    setLoading(false);
+  }, [accountId, focus]);
+  (0, import_react9.useEffect)(() => {
+    load();
+  }, [load]);
+  const current = (0, import_react9.useMemo)(() => items.find((row) => row.id === currentId) ?? null, [items, currentId]);
+  const draft = (0, import_react9.useMemo)(
+    () => current ? drafts.find((row) => row.id === current.draftId) ?? null : null,
+    [current, drafts]
+  );
+  const titleOf = (row) => drafts.find((entry) => entry.id === row.draftId)?.title ?? "\uFF08\u8349\u7A3F\u5DF2\u5220\uFF09";
+  const runCheck = (0, import_react9.useCallback)(async () => {
+    if (!current) return;
+    const answer = await post(`/publishes/${current.id}/check`, { accountId });
+    setGate(answer);
+    if (answer?.ok) toast("\u53D1\u5E03\u524D\u68C0\u67E5\u901A\u8FC7");
+    else toast("\u68C0\u67E5\u6CA1\u901A\u8FC7\uFF0C\u89C1\u4E0B\u9762\u5217\u51FA\u7684\u8BCD", true);
+  }, [accountId, current, toast]);
+  const savePlan = (0, import_react9.useCallback)(async (plan) => {
+    if (!current) return;
+    const answer = await patch(`/publishes/${current.id}`, { accountId, ...plan });
+    if (!answer?.ok) return toast((answer?.errors ?? ["\u4FDD\u5B58\u5931\u8D25"])[0], true);
+    toast("\u5DF2\u4FDD\u5B58");
+    await load();
+  }, [accountId, current, load, toast]);
+  const publish = (0, import_react9.useCallback)(async () => {
+    if (!current) return;
+    const answer = await post(`/publishes/${current.id}/go`, { accountId, url: current.url });
+    if (!answer?.ok) {
+      setGate(answer);
+      return toast((answer?.errors ?? ["\u53D1\u5E03\u5931\u8D25"])[0], true);
+    }
+    toast("\u5DF2\u767B\u8BB0\u53D1\u5E03");
+    await load();
+    await reload();
+  }, [accountId, current, load, reload, toast]);
+  const remove = (0, import_react9.useCallback)(async () => {
+    if (!current) return;
+    const answer = await del(`/publishes/${current.id}?accountId=${accountId}`);
+    if (!answer?.ok) return toast("\u5220\u9664\u5931\u8D25", true);
+    toast("\u5DF2\u5220\u9664");
+    setCurrentId(null);
+    await load();
+    await reload();
+  }, [accountId, current, load, reload, toast]);
+  if (!accountId) return null;
+  if (!loading && items.length === 0) {
+    return (0, import_react9.createElement)("div", { className: "ms-page" }, (0, import_react9.createElement)(
+      Card,
+      null,
+      (0, import_react9.createElement)(Empty, null, "\u8FD8\u6CA1\u6709\u53D1\u5E03\u8BB0\u5F55\u3002\u5DE5\u5355\u63A8\u8FDB\u5230\u300C\u5F85\u53D1\u300D\u540E\uFF0C\u5728\u300C\u6392\u4EA7\u300D\u91CC\u6311\u4E00\u5929\u3002")
+    ));
+  }
+  const funnel = current?.funnel;
+  return (0, import_react9.createElement)(
+    "div",
+    { className: "ms-page" },
+    (0, import_react9.createElement)(
+      "div",
+      { className: "ms-row", style: { marginBottom: 10 } },
+      (0, import_react9.createElement)("div", { style: { minWidth: 260 } }, (0, import_react9.createElement)(Select, {
+        value: currentId ?? "",
+        onChange: (id) => {
+          setCurrentId(id);
+          setGate(null);
+        },
+        options: items.map((row) => ({ value: row.id, label: titleOf(row).slice(0, 26) }))
+      })),
+      current?.publishedAt ? (0, import_react9.createElement)(Pill, { tone: "ok" }, "\u5DF2\u53D1\u5E03") : (0, import_react9.createElement)(Pill, { tone: "warn" }, "\u672A\u53D1\u5E03"),
+      (0, import_react9.createElement)("span", { className: "ms-spacer" }),
+      (0, import_react9.createElement)(Button, { small: true, variant: "danger", onClick: remove }, "\u5220\u9664")
+    ),
+    current ? (0, import_react9.createElement)(
+      "div",
+      { className: "ms-grid two" },
+      (0, import_react9.createElement)(
+        Card,
+        { title: "\u53D1\u5E03\u524D\u68C0\u67E5" },
+        (0, import_react9.createElement)(
+          "div",
+          { className: "ms-muted", style: { fontSize: 12, marginBottom: 8 } },
+          "\u68C0\u67E5\u6807\u9898\u4E0E\u6B63\u6587\u91CC\u7684\u7EDD\u5BF9\u5316\u3001\u4FDD\u8BC1\u3001\u5938\u5927\u8BF4\u6CD5\u3002"
+        ),
+        (0, import_react9.createElement)(Button, { onClick: runCheck }, "\u8DD1\u4E00\u6B21\u68C0\u67E5"),
+        gate ? gate.ok ? (0, import_react9.createElement)("div", { style: { marginTop: 8 } }, (0, import_react9.createElement)(Pill, { tone: "ok" }, "\u901A\u8FC7")) : (0, import_react9.createElement)(
+          "div",
+          { style: { marginTop: 8 } },
+          (0, import_react9.createElement)("div", { className: "ms-muted", style: { fontSize: 12, marginBottom: 4 } }, "\u8FD9\u4E9B\u8BCD\u4F1A\u88AB\u62E6\uFF1A"),
+          (0, import_react9.createElement)(
+            "div",
+            { className: "ms-row", style: { flexWrap: "wrap", gap: 6 } },
+            (gate.hits ?? []).map((hit) => (0, import_react9.createElement)(Pill, { key: hit.word, tone: "bad" }, `${hit.word}\uFF08${hit.category}\uFF09`))
+          )
+        ) : null
+      ),
+      (0, import_react9.createElement)(
+        Card,
+        { title: "\u4E24\u8F6E\u8BFB\u6570" },
+        (0, import_react9.createElement)(
+          "table",
+          { className: "ms-table" },
+          (0, import_react9.createElement)("thead", null, (0, import_react9.createElement)("tr", null, (0, import_react9.createElement)("th", null, "\u6307\u6807"), (0, import_react9.createElement)("th", null, "\u9996 1 \u5C0F\u65F6"), (0, import_react9.createElement)("th", null, "24 \u5C0F\u65F6"))),
+          (0, import_react9.createElement)("tbody", null, METRICS.map(([key2, label]) => (0, import_react9.createElement)(
+            "tr",
+            { key: key2 },
+            (0, import_react9.createElement)("td", null, label),
+            (0, import_react9.createElement)("td", { className: "ms-cellnum" }, current.firstHour ? String(current.firstHour[key2]) : "\u2014"),
+            (0, import_react9.createElement)("td", { className: "ms-cellnum" }, current.day24 ? String(current.day24[key2]) : "\u2014")
+          )))
+        ),
+        (0, import_react9.createElement)(
+          "div",
+          { className: "ms-row", style: { marginTop: 8 } },
+          (0, import_react9.createElement)(Button, { small: true, onClick: () => setMetricsOpen("firstHour") }, "\u5F55\u9996 1 \u5C0F\u65F6"),
+          (0, import_react9.createElement)(Button, { small: true, onClick: () => setMetricsOpen("day24") }, "\u5F55 24 \u5C0F\u65F6")
+        )
+      )
+    ) : null,
+    current ? (0, import_react9.createElement)(
+      Card,
+      { title: "\u6F0F\u6597" },
+      funnel ? (0, import_react9.createElement)(
+        "div",
+        { className: "ms-stack" },
+        ...[
+          ["\u66DD\u5149", current.day24?.exposure ?? current.firstHour?.exposure ?? 0, ""],
+          ["\u70B9\u51FB", current.day24?.clicks ?? current.firstHour?.clicks ?? 0, `${(funnel.ctr * 100).toFixed(1)}%`],
+          ["\u5B8C\u8BFB", current.day24?.completions ?? current.firstHour?.completions ?? 0, `${(funnel.completion * 100).toFixed(1)}%`],
+          ["\u4E92\u52A8", current.day24?.interactions ?? current.firstHour?.interactions ?? 0, `${(funnel.engagement * 100).toFixed(1)}%`]
+        ].map(([label, value, ratio]) => (0, import_react9.createElement)(
+          "div",
+          { key: label, className: "ms-row" },
+          (0, import_react9.createElement)("span", { style: { width: 48 } }, label),
+          (0, import_react9.createElement)("b", { className: "ms-cellnum" }, String(value)),
+          (0, import_react9.createElement)("span", { className: "ms-spacer" }),
+          (0, import_react9.createElement)("span", { className: "ms-muted" }, ratio)
+        ))
+      ) : (0, import_react9.createElement)("div", { className: "ms-muted", style: { fontSize: 12 } }, "\u8FD8\u6CA1\u6709\u8BFB\u6570\u3002")
+    ) : null,
+    current && !current.publishedAt ? (0, import_react9.createElement)(
+      Card,
+      { title: "\u767B\u8BB0\u53D1\u5E03" },
+      (0, import_react9.createElement)(
+        Field,
+        {
+          label: "\u6807\u7B7E\u4E09\u6863\uFF08\u4E3B\u9898 / \u95EE\u9898 / \u4EBA\u7FA4\uFF09",
+          hint: "\u6BCF\u4E00\u6863\u90FD\u8981\u6709\uFF1A\u53EA\u6253\u4E3B\u9898\u6807\u7B7E\uFF0C\u89E6\u8FBE\u4E0D\u5230\u6B63\u5728\u641C\u95EE\u9898\u7684\u4EBA"
+        },
+        (0, import_react9.createElement)(
+          "div",
+          { className: "ms-grid three" },
+          (0, import_react9.createElement)(TextInput, {
+            value: current.tags?.topic ?? "",
+            placeholder: "\u4E3B\u9898",
+            onChange: (value) => savePlan({ tags: { ...current.tags ?? {}, topic: value } })
+          }),
+          (0, import_react9.createElement)(TextInput, {
+            value: current.tags?.problem ?? "",
+            placeholder: "\u95EE\u9898\uFF08\u7528\u6237\u4F1A\u641C\u7684\u8BCD\uFF09",
+            onChange: (value) => savePlan({ tags: { ...current.tags ?? {}, problem: value } })
+          }),
+          (0, import_react9.createElement)(TextInput, {
+            value: current.tags?.audience ?? "",
+            placeholder: "\u4EBA\u7FA4",
+            onChange: (value) => savePlan({ tags: { ...current.tags ?? {}, audience: value } })
+          })
+        )
+      ),
+      (0, import_react9.createElement)(
+        Field,
+        { label: "\u53D1\u5E03\u94FE\u63A5" },
+        (0, import_react9.createElement)(TextInput, { value: current.url, placeholder: "https://\u2026", onChange: () => {
+        } })
+      ),
+      (0, import_react9.createElement)(Button, { variant: "primary", onClick: publish }, "\u767B\u8BB0\u53D1\u5E03")
+    ) : null,
+    current ? (0, import_react9.createElement)(
+      Card,
+      { title: "\u516D\u6B65\u6E05\u5355" },
+      (0, import_react9.createElement)("div", { className: "ms-stack" }, STEPS.map(([id, label]) => {
+        const step = (current.steps ?? []).find((row) => row.step === id) ?? { step: id, did: "", effect: "pool" };
+        return (0, import_react9.createElement)(
+          "div",
+          { key: id, className: "ms-row" },
+          (0, import_react9.createElement)("span", { style: { width: 80 } }, label),
+          (0, import_react9.createElement)(
+            "div",
+            { style: { flex: 1 } },
+            (0, import_react9.createElement)(TextInput, {
+              value: step.did,
+              placeholder: "\u8FD9\u4E00\u6B65\u505A\u4E86\u4EC0\u4E48",
+              onChange: (value) => {
+                const steps = STEPS.map(([each]) => (current.steps ?? []).find((row) => row.step === each) ?? { step: each, did: "", effect: "pool" });
+                savePlan({ steps: steps.map((row) => row.step === id ? { ...row, did: value } : row) });
+              }
+            })
+          ),
+          (0, import_react9.createElement)(
+            "div",
+            { style: { width: 110 } },
+            (0, import_react9.createElement)(Select, {
+              value: step.effect,
+              options: EFFECTS,
+              onChange: (value) => {
+                const steps = STEPS.map(([each]) => (current.steps ?? []).find((row) => row.step === each) ?? { step: each, did: "", effect: "pool" });
+                savePlan({ steps: steps.map((row) => row.step === id ? { ...row, effect: value } : row) });
+              }
+            })
+          )
+        );
+      }))
+    ) : null,
+    metricsOpen && current ? (0, import_react9.createElement)(MetricsDialog, {
+      accountId,
+      publishId: current.id,
+      round: metricsOpen,
+      initial: metricsOpen === "firstHour" ? current.firstHour : current.day24,
+      onClose: () => setMetricsOpen(null),
+      onSaved: async () => {
+        setMetricsOpen(null);
+        toast("\u5DF2\u4FDD\u5B58");
+        await load();
+        await reload();
+      }
+    }) : null
+  );
+}
+function MetricsDialog({ accountId, publishId, round, initial, onClose, onSaved }) {
+  const [values, setValues] = (0, import_react9.useState)(() => Object.fromEntries(METRICS.map(([key2]) => [key2, String(initial?.[key2] ?? "")])));
+  const [error, setError] = (0, import_react9.useState)("");
+  const submit = async () => {
+    const metrics = {};
+    for (const [key2] of METRICS) metrics[key2] = Number(values[key2] || 0);
+    const answer = await post(`/publishes/${publishId}/metrics`, { accountId, round, metrics });
+    if (!answer?.ok) return setError((answer?.errors ?? ["\u4FDD\u5B58\u5931\u8D25"]).join("\uFF1B"));
+    await onSaved();
+  };
+  return (0, import_react9.createElement)(
+    Dialog,
+    {
+      title: round === "firstHour" ? "\u5F55\u5165\u9996 1 \u5C0F\u65F6\u6570\u636E" : "\u5F55\u5165 24 \u5C0F\u65F6\u6570\u636E",
+      onClose,
+      footer: [(0, import_react9.createElement)(Button, { key: "c", onClick: onClose }, "\u53D6\u6D88"), (0, import_react9.createElement)(Button, { key: "s", variant: "primary", onClick: submit }, "\u4FDD\u5B58")]
+    },
+    error ? (0, import_react9.createElement)("div", { className: "ms-field" }, (0, import_react9.createElement)("div", { className: "ms-error" }, error)) : null,
+    (0, import_react9.createElement)("div", { className: "ms-grid two" }, METRICS.map(([key2, label]) => (0, import_react9.createElement)(
+      Field,
+      { key: key2, label },
+      (0, import_react9.createElement)(TextInput, {
+        value: values[key2],
+        onChange: (value) => setValues((current) => ({ ...current, [key2]: value }))
+      })
+    ))),
+    (0, import_react9.createElement)("div", { className: "ms-muted", style: { fontSize: 12 } }, "\u5B8C\u8BFB\u4E0D\u80FD\u5927\u4E8E\u70B9\u51FB\uFF0C\u70B9\u51FB\u4E0D\u80FD\u5927\u4E8E\u66DD\u5149\u3002")
+  );
+}
+
 // client/app.js
 var NAV = [
   {
@@ -1845,18 +2271,18 @@ var TITLES = {
   trash: ["\u56DE\u6536\u7AD9", "\u5220\u6389\u7684\u90FD\u5728\u8FD9\uFF0C\u53EF\u6062\u590D"]
 };
 function MediaStudioApp() {
-  const [page, setPage] = (0, import_react8.useState)("assets");
-  const [focusId, setFocusId] = (0, import_react8.useState)(null);
-  const [state, setState] = (0, import_react8.useState)(null);
-  const [loading, setLoading] = (0, import_react8.useState)(true);
+  const [page, setPage] = (0, import_react10.useState)("assets");
+  const [focusId, setFocusId] = (0, import_react10.useState)(null);
+  const [state, setState] = (0, import_react10.useState)(null);
+  const [loading, setLoading] = (0, import_react10.useState)(true);
   const toast = useToast();
-  const reload = (0, import_react8.useCallback)(async () => {
+  const reload = (0, import_react10.useCallback)(async () => {
     const next = await get("/state");
     if (next?.ok) setState(next);
     else if (next?.errors) toast.show(next.errors[0], true);
     setLoading(false);
   }, [toast]);
-  (0, import_react8.useEffect)(() => {
+  (0, import_react10.useEffect)(() => {
     reload();
   }, [reload]);
   const accountId = state?.activeAccountId ?? null;
@@ -1864,25 +2290,25 @@ function MediaStudioApp() {
   const needsAccount = !loading && !accountId;
   const renderPage = () => {
     if (needsAccount) {
-      return (0, import_react8.createElement)("div", { className: "ms-page" }, (0, import_react8.createElement)(
+      return (0, import_react10.createElement)("div", { className: "ms-page" }, (0, import_react10.createElement)(
         "div",
         { className: "ms-card" },
-        (0, import_react8.createElement)(Empty, null, "\u8FD8\u6CA1\u6709\u8D26\u53F7\u3002\u5148\u5728\u300C\u8D26\u53F7\u753B\u50CF\u300D\u5EFA\u4E00\u4E2A \u2014\u2014 \u5B9A\u4F4D\u53E5\u4E09\u683C\u7F3A\u4E00\u4E0D\u53EF\u3002"),
-        (0, import_react8.createElement)(
+        (0, import_react10.createElement)(Empty, null, "\u8FD8\u6CA1\u6709\u8D26\u53F7\u3002\u5148\u5728\u300C\u8D26\u53F7\u753B\u50CF\u300D\u5EFA\u4E00\u4E2A \u2014\u2014 \u5B9A\u4F4D\u53E5\u4E09\u683C\u7F3A\u4E00\u4E0D\u53EF\u3002"),
+        (0, import_react10.createElement)(
           "div",
           { className: "ms-row", style: { justifyContent: "center" } },
-          (0, import_react8.createElement)(Button, { variant: "primary", onClick: () => setPage("account") }, "\u53BB\u5EFA\u8D26\u53F7")
+          (0, import_react10.createElement)(Button, { variant: "primary", onClick: () => setPage("account") }, "\u53BB\u5EFA\u8D26\u53F7")
         )
       ));
     }
     if (page === "account") {
-      return (0, import_react8.createElement)(AccountPage, { state, reload, toast: toast.show });
+      return (0, import_react10.createElement)(AccountPage, { state, reload, toast: toast.show });
     }
     if (page === "assets") {
-      return (0, import_react8.createElement)(AssetsPage, { state, reload, toast: toast.show });
+      return (0, import_react10.createElement)(AssetsPage, { state, reload, toast: toast.show });
     }
     if (page === "discover") {
-      return (0, import_react8.createElement)(DiscoverPage, {
+      return (0, import_react10.createElement)(DiscoverPage, {
         state,
         reload,
         toast: toast.show,
@@ -1893,20 +2319,34 @@ function MediaStudioApp() {
       });
     }
     if (page === "teardown") {
-      return (0, import_react8.createElement)(TeardownPage, { state, reload, toast: toast.show, focus: focusId });
+      return (0, import_react10.createElement)(TeardownPage, { state, reload, toast: toast.show, focus: focusId });
     }
     if (page === "ideas") {
-      return (0, import_react8.createElement)(IdeasPage, { state, reload, toast: toast.show, onDraft: () => setPage("drafts") });
+      return (0, import_react10.createElement)(IdeasPage, { state, reload, toast: toast.show, onDraft: () => setPage("drafts") });
     }
     if (page === "drafts") {
-      return (0, import_react8.createElement)(DraftsPage, { state, reload, toast: toast.show });
+      return (0, import_react10.createElement)(DraftsPage, { state, reload, toast: toast.show });
+    }
+    if (page === "calendar") {
+      return (0, import_react10.createElement)(CalendarPage, {
+        state,
+        reload,
+        toast: toast.show,
+        onOpenReview: (publishId) => {
+          setFocusId(publishId);
+          setPage("review");
+        }
+      });
+    }
+    if (page === "review") {
+      return (0, import_react10.createElement)(ReviewPage, { state, reload, toast: toast.show, focus: focusId });
     }
     const slice = PLACEHOLDER[page];
-    return (0, import_react8.createElement)("div", { className: "ms-page" }, (0, import_react8.createElement)(
+    return (0, import_react10.createElement)("div", { className: "ms-page" }, (0, import_react10.createElement)(
       "div",
       { className: "ms-card" },
-      (0, import_react8.createElement)(Empty, null, `\u8FD9\u4E00\u9875\u7531\u5207\u7247 ${slice} \u5B9E\u73B0\uFF0C\u8FD8\u6CA1\u8F6E\u5230\u5B83\u3002`),
-      (0, import_react8.createElement)(
+      (0, import_react10.createElement)(Empty, null, `\u8FD9\u4E00\u9875\u7531\u5207\u7247 ${slice} \u5B9E\u73B0\uFF0C\u8FD8\u6CA1\u8F6E\u5230\u5B83\u3002`),
+      (0, import_react10.createElement)(
         "div",
         { className: "ms-muted", style: { textAlign: "center" } },
         "\u5F53\u524D\u53EF\u7528\uFF1A\u8D26\u53F7\u753B\u50CF\u3001\u8D44\u4EA7\u5E93\u3002"
@@ -1914,29 +2354,29 @@ function MediaStudioApp() {
     ));
   };
   const [title, subtitle] = TITLES[page] ?? ["\u5185\u5BB9\u51B3\u7B56", ""];
-  return (0, import_react8.createElement)(
+  return (0, import_react10.createElement)(
     "div",
     { className: "ms-root" },
-    (0, import_react8.createElement)(Styles),
-    (0, import_react8.createElement)(
+    (0, import_react10.createElement)(Styles),
+    (0, import_react10.createElement)(
       "div",
       { className: "ms-toolbar" },
-      (0, import_react8.createElement)("div", null, (0, import_react8.createElement)("h1", null, title), (0, import_react8.createElement)("div", { className: "ms-sub" }, subtitle)),
-      (0, import_react8.createElement)("span", { className: "ms-spacer" }),
-      state?.account ? (0, import_react8.createElement)("span", { className: "ms-muted" }, state.account.name) : null
+      (0, import_react10.createElement)("div", null, (0, import_react10.createElement)("h1", null, title), (0, import_react10.createElement)("div", { className: "ms-sub" }, subtitle)),
+      (0, import_react10.createElement)("span", { className: "ms-spacer" }),
+      state?.account ? (0, import_react10.createElement)("span", { className: "ms-muted" }, state.account.name) : null
     ),
-    (0, import_react8.createElement)(
+    (0, import_react10.createElement)(
       "div",
       { className: "ms-body", style: { display: "flex", gap: 14 } },
-      (0, import_react8.createElement)(
+      (0, import_react10.createElement)(
         "nav",
         { className: "ms-nav", style: { width: 150, flex: "0 0 auto" } },
-        NAV.map((group) => (0, import_react8.createElement)(
+        NAV.map((group) => (0, import_react10.createElement)(
           "div",
           { key: group.section, style: { marginBottom: 12 } },
-          (0, import_react8.createElement)("div", { className: "ms-muted", style: { padding: "4px 8px", fontSize: 11 } }, group.section),
+          (0, import_react10.createElement)("div", { className: "ms-muted", style: { padding: "4px 8px", fontSize: 11 } }, group.section),
           group.items.map(
-            (item) => (0, import_react8.createElement)(
+            (item) => (0, import_react10.createElement)(
               "button",
               {
                 key: item.id,
@@ -1952,22 +2392,22 @@ function MediaStudioApp() {
                 },
                 onClick: () => setPage(item.id)
               },
-              (0, import_react8.createElement)("span", null, item.label),
-              item.count && counts[item.count] ? (0, import_react8.createElement)("span", { className: "ms-muted" }, String(counts[item.count])) : null
+              (0, import_react10.createElement)("span", null, item.label),
+              item.count && counts[item.count] ? (0, import_react10.createElement)("span", { className: "ms-muted" }, String(counts[item.count])) : null
             )
           )
         ))
       ),
-      (0, import_react8.createElement)("div", { style: { flex: 1, minWidth: 0 } }, loading ? (0, import_react8.createElement)(Empty, null, "\u8F7D\u5165\u4E2D\u2026") : renderPage())
+      (0, import_react10.createElement)("div", { style: { flex: 1, minWidth: 0 } }, loading ? (0, import_react10.createElement)(Empty, null, "\u8F7D\u5165\u4E2D\u2026") : renderPage())
     ),
     toast.node
   );
 }
 
 // client/ui/icon.js
-var import_react9 = require("react");
+var import_react11 = require("react");
 function Icon({ size = 18, className }) {
-  return (0, import_react9.createElement)(
+  return (0, import_react11.createElement)(
     "svg",
     {
       width: size,
@@ -1981,9 +2421,9 @@ function Icon({ size = 18, className }) {
       className,
       "aria-hidden": true
     },
-    (0, import_react9.createElement)("rect", { x: 3.5, y: 4.5, width: 17, height: 15, rx: 2.5 }),
-    (0, import_react9.createElement)("path", { d: "M7.5 15.5l3.2-3.6 2.6 2.4 3.4-4.4" }),
-    (0, import_react9.createElement)("path", { d: "M7.5 8.5h5" })
+    (0, import_react11.createElement)("rect", { x: 3.5, y: 4.5, width: 17, height: 15, rx: 2.5 }),
+    (0, import_react11.createElement)("path", { d: "M7.5 15.5l3.2-3.6 2.6 2.4 3.4-4.4" }),
+    (0, import_react11.createElement)("path", { d: "M7.5 8.5h5" })
   );
 }
 

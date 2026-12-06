@@ -171,7 +171,41 @@ export function routesFor(service, reach) {
     ['POST', '/drafts/:id/collect', async ({ params, body }) => service.drafts.collect(
       accountOf(undefined, body), params.id,
     )],
+
+    // ------------------------------------------------------------ publishes
+    ['GET', '/publishes', async ({ query }) => service.publishes.list(accountOf(query))],
+    ['GET', '/publishes/week', async ({ query }) => service.publishes.week(
+      accountOf(query), query.startDay ?? todayKey(),
+    )],
+    ['POST', '/publishes/schedule', async ({ body }) => service.publishes.schedule(
+      accountOf(undefined, body), body?.draftId, body?.day,
+    )],
+    ['POST', '/publishes/:id/check', async ({ params, body }) => {
+      const accountId = accountOf(undefined, body)
+      const publish = service.publishes.list(accountId).items.find((row) => row.id === params.id)
+      if (!publish) return { ok: false, errors: ['发布记录不存在'] }
+      return service.publishes.check(accountId, publish.draftId)
+    }],
+    ['PATCH', '/publishes/:id', async ({ params, body }) => service.publishes.setPlan(
+      accountOf(undefined, body), params.id, body ?? {},
+    )],
+    ['POST', '/publishes/:id/go', async ({ params, body }) => service.publishes.publish(
+      accountOf(undefined, body), params.id, { url: body?.url },
+    )],
+    ['POST', '/publishes/:id/metrics', async ({ params, body }) => service.publishes.setMetrics(
+      accountOf(undefined, body), params.id, { round: body?.round, metrics: body?.metrics },
+    )],
+    ['POST', '/publishes/:id/comments', async ({ params, body }) => service.publishes.addComment(
+      accountOf(undefined, body), params.id, { text: body?.text, kind: body?.kind },
+    )],
+    ['DELETE', '/publishes/:id', async ({ params, query }) => service.publishes.remove(accountOf(query), params.id)],
   ]
+}
+
+/** Today as `YYYY-MM-DD` in local time, which is what a schedule means. */
+function todayKey() {
+  const now = new Date()
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
 }
 
 /**

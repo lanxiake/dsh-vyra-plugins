@@ -17,6 +17,7 @@ import { createDiscoveryService } from './discoveries.js'
 import { createTeardownService } from './teardowns.js'
 import { createIdeaService } from './ideas.js'
 import { createDraftService } from './drafts.js'
+import { createPublishService } from './publish.js'
 
 /** Which table each asset kind lives in. */
 export const ASSET_TABLE = {
@@ -363,6 +364,7 @@ export function createService(store) {
     teardowns: createTeardownService(store),
     ideas: createIdeaService(store),
     drafts: createDraftService(store),
+    publishes: createPublishService(store),
   }
 }
 
