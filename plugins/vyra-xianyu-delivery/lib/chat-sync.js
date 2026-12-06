@@ -17,6 +17,12 @@ import {
 } from './chat-meta.js'
 
 const NOISE_SESSION_TYPES = new Set([6, 23, 25, 62]) // 互动消息/热门活动/精选/交易消息
+// 平台侧的会话：推广号、机器人、系统通知一律不当买家处理。
+const SYSTEM_SESSION_PATTERNS = [
+  /闲鱼无忧卖/, /闲鱼小助手/, /卖家小助手/, /客服小蜜/, /官方客服/,
+  /通知消息/, /闲鱼精选/, /热门活动/, /互动消息/, /交易消息/, /系统消息/,
+  /安全中心/, /芝麻信用/, /阿里旺旺/, /消息助手/,
+]
 const DAY = 86400000
 
 /** 闲鱼流控 / 限流的表现（可能出现在 message 里，也可能只在 stderr 里）。 */
@@ -27,13 +33,22 @@ export function isFlowControlError(err) {
   return FLOW_CONTROL.test(text)
 }
 
-/** 系统会话（公众号、活动、通知）不参与「未读补扫」，否则会淹没真实买家。 */
+/**
+ * 系统会话（公众号、活动、通知、平台推广号）一律不参与回复，也不挂工作区。
+ *
+ * 以前只挡了通知消息/闲鱼精选这类固定名字，像「闲鱼无忧卖」这种平台推广号
+ * 仍会走进回复链路——它没有商品、没有订单，却被当成买家去作答。
+ * 这里把「平台侧会话」整体归入噪音，宁可漏判也不误回。
+ */
 export function isNoiseSession(session) {
   if (!session) return true
   const type = Number(session.session_type)
   if (NOISE_SESSION_TYPES.has(type)) return true
-  const nick = String(session.peer_nick || '')
-  return /通知消息|闲鱼精选|卖家小助手|热门活动|互动消息|交易消息/.test(nick)
+  const nick = String(session.peer_nick || '').trim()
+  // 昵称暂时为空不代表是系统会话（很多真实买家首登时没有昵称，
+  // 昵称要等 user.query 补全）。留给 isJunkNick 去判，这里不据此定性。
+  if (!nick) return false
+  return SYSTEM_SESSION_PATTERNS.some((re) => re.test(nick))
 }
 
 /**
@@ -269,11 +284,14 @@ export function createChatSync({ store, im, cli, account = () => '', log = () =>
       const seen = Number(state?.last_ts || 0)
       const isNew = !seen || (ts && ts > seen)
       const hasUnread = Number(s.unread) > 0
+      // 系统会话（推广号/通知/机器人）一律跳过：不回、不入库、不上面板。
+      // 以前只在「不回复」的那一轮跳过，手动刷新时仍会写进 chat_meta，
+      // 于是「闲鱼无忧卖」这类平台号一直挂在会话列表里。
+      if (isNoiseSession(s)) continue
       // 「库里最后一条是买家发的、且没处理过」也要补：插件重启后 ts 没变，
       // 只靠 isNew 会永久漏掉重启期间进线的消息（2026-12-02 事故）。
-      const pendingReply = reply && !isNoiseSession(s) && hasUnansweredBuyer(store, cid, accountId())
+      const pendingReply = reply && hasUnansweredBuyer(store, cid, accountId())
       if (!force && !isNew && !hasUnread && !pendingReply) continue
-      if (isNoiseSession(s) && !reply) continue
       targets.push(s)
     }
 

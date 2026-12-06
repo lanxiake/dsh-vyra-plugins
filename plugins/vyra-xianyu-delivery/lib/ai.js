@@ -12,8 +12,23 @@ import { homedir } from 'node:os'
 
 const REPLY_TOOL = 'send_buyer_reply'
 
-export function stripFrontmatter(md) {
-  const text = String(md || '')
+/**
+ * 会话名：【客服名】买家昵称
+ *
+ * 规则：
+ *   - 买家昵称优先，完整保留，不截断
+ *   - 没昵称时才退回「买家」或后四位，绝不用一长串数字 ID 当名字
+ *   - 客服名为空就只写买家昵称
+ */
+export function sessionTitleFor(service, buyerNick, buyerId = '') {
+  const nick = String(buyerNick || '').replace(/\s+/g, ' ').trim()
+  const tail = String(buyerId || '').replace(/\D/g, '').slice(-4)
+  const who = nick || (tail ? `买家${tail}` : '买家')
+  const name = String(service?.name || '').trim()
+  return name ? `【${name}】${who}` : who
+}
+
+export function stripFrontmatter(md) {  const text = String(md || '')
   if (!text.startsWith('---')) return text.trim()
   const end = text.indexOf('\n---', 3)
   return end === -1 ? text.trim() : text.slice(end + 4).trim()
@@ -188,8 +203,9 @@ export function createAi({ config = {}, store, agent, logger = () => {}, toolNam
     if ((counts.get(cid) || 0) >= maxRepliesPerChat) return { reason: 'max-replies' }
 
     const built = await buildPrompt({ text, itemId, history, selfUserId, accountId, item, service })
-    const short = (value) => String(value || '').replace(/\s+/g, ' ').trim().slice(0, 10)
-    const title = `[${service.name}] ${short(item?.title || itemId)}-${short(buyerNick || '买家')}`
+    // 会话名统一成【客服名】买家昵称——买家要看的是「谁在跟我说话」，
+    // 不是商品名；昵称不截断，且不能用 ID 顶替（ID 对买家毫无意义）。
+    const title = sessionTitleFor(service, buyerNick, cid)
     // 客服可以单独指定模型，格式 provider:model。
     const [routeProvider, ...routeModel] = String(service.model || '').split(':')
     const modelChoice = routeProvider && routeModel.length

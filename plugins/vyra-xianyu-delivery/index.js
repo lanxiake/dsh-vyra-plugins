@@ -139,6 +139,8 @@ export function apply(ctx, config = {}) {
   // DSH 侧栏的分组来自 workspaceRegistry：只放 meta.cwd 不注册工作区，
   // 会话会先出现在「未分组」再消失。这里注册一个「闲鱼客服」工作区并挂会话。
   let csWorkspaceHandle = null
+  // 工作区没就绪时挂失败的会话，留在这一轮补挂，避免掉进「未分组」。
+  const pendingAttach = new Set()
   let csWorkspacePromise = null
   function ensureCsWorkspace() {
     if (csWorkspaceHandle) return Promise.resolve(csWorkspaceHandle)
@@ -207,9 +209,27 @@ export function apply(ctx, config = {}) {
       }
     },
     // 建完/续写完把会话挂到「闲鱼客服」工作区，侧栏才会分组显示。
+    // 工作区在插件启动后常要几秒才注册好，以前失败就静默放弃，
+    // 会话于是掉进「未分组」。现在失败会重试，并把待挂载的会话记下来，
+    // 由每轮轮询补挂，保证最终一定归到「闲鱼客服」下。
     attachSession: async (sessionId) => {
-      const ws = await ensureCsWorkspace().catch(() => null)
-      if (ws?.attachSession) await ws.attachSession(sessionId)
+      if (!sessionId) return false
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const ws = await ensureCsWorkspace().catch(() => null)
+        if (ws?.attachSession) {
+          try {
+            await ws.attachSession(sessionId)
+            pendingAttach.delete(sessionId)
+            return true
+          } catch (err) {
+            log(`attach ${sessionId} failed (attempt ${attempt + 1}): ${err?.message || err}`)
+          }
+        }
+        await new Promise((r) => setTimeout(r, 800 * (attempt + 1)))
+      }
+      pendingAttach.add(sessionId)
+      log(`attach ${sessionId} deferred: 工作区还没就绪，下一轮补挂`)
+      return false
     },
     // 官方改名接口：sessionController.rename({ sessionId, title })。
     renameSession: async (sessionId, title) => {
