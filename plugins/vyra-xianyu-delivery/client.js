@@ -1468,10 +1468,12 @@ window.__ModuleLoader__.load({
       async function saveSource() {
         if (!draft.itemId) { setLocal('先选择商品'); return }
         if (!draft.path.trim()) { setLocal('先填写网盘路径'); return }
-        setBusy('save'); setLocal('')
+        const provider = activeProvider || 'quark'
+        setBusy('save'); setLocal('保存中…')
         try {
-          await rpc({
+          const saved = await rpc({
             op: 'setCardSource',
+            provider,
             itemId: draft.itemId,
             specValue: draft.specValue,
             path: draft.path.trim(),
@@ -1482,11 +1484,52 @@ window.__ModuleLoader__.load({
           await loadSources()
           setDraft({ itemId: '', specValue: '', path: '', strategy: 'reuse', expireDays: 7 })
           setTested(null)
-          if (onNotice) onNotice('网盘路径已保存，发货时会按它生成链接')
+          const label = provider === 'baidu' ? '百度网盘' : '夸克网盘'
+          // 明确回报写到了哪家：不提示的话用户以为没反应。
+          setLocal(`已保存到${label}：${saved?.path || draft.path.trim()}`)
+          if (onNotice) onNotice(`网盘路径已保存到${label}`)
           void load()
         } catch (err) {
           setLocal(`保存失败：${err.message || err}`)
         } finally { setBusy('') }
+      }
+
+      /** 删除一条网盘来源（精确到网盘，避免误删另一家的记录）。 */
+      async function deleteSource(src) {
+        const label = src.provider === 'baidu' ? '百度网盘' : '夸克网盘'
+        if (!window.confirm(`删除 ${label} 的这一条路径？\n\n${src.path}`)) return
+        setBusy('del')
+        try {
+          await rpc({
+            op: 'deleteCardSource',
+            provider: src.provider,
+            itemId: src.item_id,
+            specValue: src.spec_value || '',
+          }, 60000)
+          await loadSources()
+          setLocal(`已删除${label}的那条路径`)
+          void load()
+        } catch (err) {
+          setLocal(`删除失败：${err.message || err}`)
+        } finally { setBusy('') }
+      }
+
+      /** 把已有记录回填到表单，改完再点保存就是更新。 */
+      function editSource(src) {
+        setDraft({
+          itemId: src.item_id,
+          specValue: src.spec_value || '',
+          path: src.path || '',
+          strategy: src.strategy || 'reuse',
+          expireDays: Number(src.expire_days) || 7,
+        })
+        // 编辑时切到这条记录所属的网盘，避免保存时写回错的那家。
+        if (src.provider && src.provider !== activeProvider) {
+          void rpc({ op: 'selectNetdisk', provider: src.provider }, 30000)
+            .then(() => { setActiveProvider(src.provider); return load(src.provider) })
+            .catch(() => {})
+        }
+        setLocal('已填入表单，修改后点「保存路径」')
       }
 
       return h('div', null,
@@ -1641,20 +1684,36 @@ window.__ModuleLoader__.load({
             : null),
 
         h('div', { style: S.tableWrap },
-          h('div', { style: { ...S.row(6), ...S.th } },
-            h('span', null, '商品'), h('span', null, '规格'), h('span', null, '网盘路径'),
-            h('span', null, '策略'), h('span', null, '有效期'), h('span', null, '状态')),
+          h('div', { style: { ...S.row(7), ...S.th } },
+            h('span', null, '商品'), h('span', null, '规格'), h('span', null, '网盘'),
+            h('span', null, '网盘路径'), h('span', null, '策略'), h('span', null, '有效期'),
+            h('span', null, '操作')),
           sources.length === 0
             ? h('div', { style: S.empty }, '还没有配置任何商品的网盘路径')
-            : sources.map((s) => h('div', { key: s.id, style: S.row(6) },
-              h('span', null, s.item_id),
+            : sources.map((s) => h('div', { key: s.id, style: S.row(7) },
+              h('span', { title: s.item_id }, s.item_id),
               h('span', null, s.spec_value || '通用'),
+              // 网盘列必须显示：同一商品可能同时有夸克和百度两条，
+              // 不标出来根本分不清哪条是哪家。
+              h('span', { style: S.tag(s.provider === 'baidu' ? 'warn' : 'completed') },
+                s.provider === 'baidu' ? '百度' : '夸克'),
               h('span', { style: { ...S.mono, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, title: s.path }, s.path || '（空）'),
               h('span', null, s.strategy === 'fresh' ? '每单新链接' : '复用链接'),
               h('span', null, `${s.expire_days} 天`),
-              h('span', { style: S.tag(s.path ? 'completed' : 'err') }, s.path ? '已配置' : '路径为空')))),
+              h('div', { style: { display: 'flex', gap: '6px' } },
+                h('button', {
+                  style: { ...S.btn, padding: '3px 8px', fontSize: '12px', color: '#2563eb' },
+                  disabled: !!busy,
+                  onClick: () => editSource(s),
+                }, '编辑'),
+                h('button', {
+                  style: { ...S.btn, padding: '3px 8px', fontSize: '12px', color: '#dc2626' },
+                  disabled: !!busy,
+                  onClick: () => deleteSource(s),
+                }, busy === 'del' ? '…' : '删除'))))),
         h('div', { style: { ...tiny, marginTop: '10px' } },
-          '百度网盘暂未接入（当前显示为占位）。同一个商品配了规格路径时，多规格商品按规格精确匹配。'))
+          '同一商品可以同时配夸克和百度两条路径；发货默认发夸克，买家要百度时再发百度。'
+          + ' 百度网盘只授权了 /apps/bdpan 目录，路径按它相对填写。'))
     }
 
     // 通知页：选 dsh-im 已绑定的机器人 → 选目标 → 保存后收到失败推送。

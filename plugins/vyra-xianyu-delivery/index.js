@@ -1752,17 +1752,22 @@ export function apply(ctx, config = {}) {
       case 'setCardSource': {
         const itemId = String(body.itemId || '').trim()
         if (!itemId) throw new Error('请选择商品')
+        const specValue = String(body.specValue || '')
+        // 保存到哪家网盘由面板当前选中的那家决定，不能一律落到默认网盘，
+        // 否则在百度页保存会把百度路径写成夸克的记录。
+        const provider = String(body.provider || defaultProvider || 'quark')
+        const inst = resolveNetdisk(provider)
         const path = String(body.path || '').trim()
         // 保存前先解析一次：路径不存在就不让存，避免配置期看起来正常、发货时才失败。
         // 但路径没变时直接复用已解析的 fid，省掉几秒的 CLI 往返。
         let fid = ''
         if (path) {
-          const existing = store.getCardSource(itemId, String(body.specValue || ''), account())
+          const existing = store.getCardSource(itemId, specValue, account(), provider)
           if (existing && existing.path === path && existing.fid) {
             fid = existing.fid
           } else {
             try {
-              const hit = await netdisk.resolve(path)
+              const hit = await inst.resolve(path)
               fid = hit.fid
             } catch (err) {
               throw new Error(`网盘路径无法解析：${err?.message || err}`)
@@ -1772,8 +1777,8 @@ export function apply(ctx, config = {}) {
         const row = store.upsertCardSource({
           accountId: account(),
           itemId,
-          specValue: String(body.specValue || ''),
-          provider: String(body.provider || 'quark'),
+          specValue,
+          provider,
           path,
           fid,
           strategy: body.strategy === 'fresh' ? 'fresh' : 'reuse',
@@ -1783,7 +1788,15 @@ export function apply(ctx, config = {}) {
         // 面板会显示「已配置」，发货却一直 path_required。
         const linked = store.backfillCardSources?.(account()) || 0
         if (linked) log(`网盘路径已关联 ${linked} 张 generate 卡券`)
-        return { ...row, linkedCards: linked }
+        return { ...row, provider, linkedCards: linked }
+      }
+      // 删除一条网盘来源。按 (商品,规格,网盘) 定位，避免删错别人的记录。
+      case 'deleteCardSource': {
+        const itemId = String(body.itemId || '').trim()
+        const provider = String(body.provider || '').trim()
+        if (!itemId || !provider) throw new Error('缺少商品或网盘')
+        const removed = store.deleteCardSource(itemId, String(body.specValue || ''), account(), provider)
+        return { ok: true, removed }
       }
       case 'setItemNetdisk':
         store.setItem({

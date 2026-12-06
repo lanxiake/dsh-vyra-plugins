@@ -1267,6 +1267,18 @@ export function createStore(file) {
         ? q.listSourcesForItem.all(String(itemId), String(accountId), String(specValue ?? ''))
         : []
     ),
+    /**
+     * 删除一条网盘来源。按 (商品, 规格, 网盘) 定位——
+     * 同一商品可能同时有夸克和百度两条，必须精确到 provider 才不误删。
+     * 返回删除行数。
+     */
+    deleteCardSource(itemId, specValue = '', accountId = '', provider = 'quark') {
+      if (!bound(accountId)) return 0
+      return Number(db.prepare(
+        `DELETE FROM card_sources
+         WHERE item_id = ? AND spec_value = ? AND provider = ? AND (account_id = ? OR account_id = '')`,
+      ).run(String(itemId), String(specValue ?? ''), String(provider || 'quark'), String(accountId)).changes) || 0
+    },
     getCardSourceById(id) {
       return db.prepare('SELECT * FROM card_sources WHERE id = ?').get(Number(id)) ?? null
     },
