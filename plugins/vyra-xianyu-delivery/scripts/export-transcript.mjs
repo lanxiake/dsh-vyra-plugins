@@ -41,18 +41,36 @@ const chats = db.prepare(`
 const body = []
 for (const c of chats) {
   const raw = db.prepare(
-    'SELECT send_user_id, send_user_name, text, created_at FROM chat_messages WHERE cid = ? ORDER BY created_at ASC'
+    'SELECT message_id, send_user_id, send_user_name, text, created_at FROM chat_messages WHERE cid = ? ORDER BY created_at ASC'
   ).all(c.cid)
-  // 同一条内容在同一秒重复落库的，只留一条。
-  // 双路径（事件推送 + 轮询）并发时会各写一次，库里就有两条一模一样的记录。
-  const seen = new Set()
-  const msgs = []
-  for (const m of raw) {
-    const key = `${m.send_user_id}|${String(m.text || '').trim()}|${m.created_at}`
-    if (seen.has(key)) continue
-    seen.add(key)
-    msgs.push(m)
+  // 同一条消息会被落库两次：发送时用本地临时 id（local-…）写一次，
+  // 平台历史回读后按真实 id（<数字>.PNM）再写一次，时间差几十毫秒。
+  // 按「同一发送方 + 5 秒窗口」聚簇，每簇只留正文最完整的那条。
+  const WINDOW_MS = 5000
+  const sorted = [...raw].sort((a, b) => (Number(a.created_at) || 0) - (Number(b.created_at) || 0))
+  const clusters = []
+  for (const m of sorted) {
+    const at = Number(m.created_at) || 0
+    const from = String(m.send_user_id || '')
+    const body = String(m.text || '').trim()
+    const last = clusters[clusters.length - 1]
+    // 同一发送方 + 窗口内 + 正文相同（或其中一条是空）才算同一条的两次落库。
+    // 正文不同必须另起一簇，否则买家连发三句不同的话会被合成一条。
+    const sameBody = last && (body === '' || last.body === '' || body === last.body)
+    if (last && last.from === from && sameBody && at - last.to <= WINDOW_MS) {
+      last.items.push(m)
+      last.to = at
+      if (!last.body && body) last.body = body
+    } else {
+      clusters.push({ from, to: at, body, items: [m] })
+    }
   }
+  const score = (m) => {
+    const len = String(m.text || '').trim().length
+    const isLocal = String(m.message_id || '').startsWith('local-')
+    return len * 1000 + (isLocal ? 0 : 100) + (Number(m.created_at) || 0) / 1e13
+  }
+  const msgs = clusters.map((cl) => cl.items.reduce((a, b) => (score(b) > score(a) ? b : a)))
   if (!msgs.length) continue
   const rows = msgs.map((m) => {
     const mine = String(m.send_user_id) === SELF

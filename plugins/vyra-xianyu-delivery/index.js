@@ -1570,22 +1570,51 @@ export function apply(ctx, config = {}) {
         const cid = String(body.cid || '').trim()
         if (!cid) throw new Error('缺少 cid')
         const raw = store.messagesAscending(cid, 500, account())
-        // 同一条内容在同一秒重复落库的只留一条（双路径并发写）。
-        const seen = new Set()
-        const messages = []
-        for (const m of raw) {
-          const key = `${m.send_user_id}|${String(m.text || '').trim()}|${m.created_at}`
-          if (seen.has(key)) continue
-          seen.add(key)
-          messages.push({
-            send_user_id: String(m.send_user_id || ''),
-            send_user_name: String(m.send_user_name || ''),
-            text: String(m.text || ''),
-            content_type: Number(m.content_type) || 0,
-            created_at: Number(m.created_at) || 0,
-            mine: String(m.send_user_id || '') === String(selfUserId || ''),
-          })
+        /**
+         * 同一条消息会被落库两次：
+         *   发送时先用本地临时 id（local-<毫秒>-<随机>）写一次，正文是完整的；
+         *   平台历史回读后又按真实 id（<数字>.PNM）写一次，有时正文反而不全（空）。
+         * 两者 message_id 不同、created_at 差几十毫秒。
+         *
+         * 去重策略：把「同一发送方、时间相邻」的消息聚成一组，组内只留一条，
+         * **优先留正文最完整的那条**（正文长度优先，其次平台 id，最后取较新）。
+         * 不能只按正文分组——空正文和完整正文会变成两个不同的 key。
+         */
+        const WINDOW_MS = 5000
+        const sorted = [...raw].sort((a, b) => (Number(a.created_at) || 0) - (Number(b.created_at) || 0))
+        const clusters = []
+        for (const m of sorted) {
+          const at = Number(m.created_at) || 0
+          const from = String(m.send_user_id || '')
+          const body = String(m.text || '').trim()
+          const last = clusters[clusters.length - 1]
+          // 归到同一簇的条件：同一发送方 + 时间在窗口内 + **正文相同或是空的**。
+          // 正文不同必须另起一簇——买家连发三句不同的话，不能被合成一条；
+          // 而「空正文 + 有正文」是同一句的两次落库，必须合。
+          const sameBody = last && (body === '' || last.body === '' || body === last.body)
+          if (last && last.from === from && sameBody && at - last.to <= WINDOW_MS) {
+            last.items.push(m)
+            last.to = at
+            if (!last.body && body) last.body = body
+          } else {
+            clusters.push({ from, to: at, body, items: [m] })
+          }
         }
+        const score = (m) => {
+          const len = String(m.text || '').trim().length
+          const isLocal = String(m.message_id || '').startsWith('local-')
+          // 正文越长越好；平台 id 比本地临时 id 好；时间新的略优。
+          return len * 1000 + (isLocal ? 0 : 100) + (Number(m.created_at) || 0) / 1e13
+        }
+        const keep = clusters.map((c) => c.items.reduce((a, b) => (score(b) > score(a) ? b : a)))
+        const messages = keep.map((m) => ({
+          send_user_id: String(m.send_user_id || ''),
+          send_user_name: String(m.send_user_name || ''),
+          text: String(m.text || ''),
+          content_type: Number(m.content_type) || 0,
+          created_at: Number(m.created_at) || 0,
+          mine: String(m.send_user_id || '') === String(selfUserId || ''),
+        }))
         return { cid, messages }
       }
       case 'exportConfig':
