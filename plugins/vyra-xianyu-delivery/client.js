@@ -736,7 +736,7 @@ window.__ModuleLoader__.load({
     }
 
     function ServicesTab(props) {
-      const { services, items, onEdit, onCreate, onDelete } = props
+      const { services, items, onEdit, onCreate, onDelete, onViewChats } = props
       const countOf = (id) => items.filter((it) => it.service_id === id).length
       return h('div', null,
         h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' } },
@@ -758,9 +758,123 @@ window.__ModuleLoader__.load({
               h('div', { style: { ...S.muted, marginTop: '8px' } },
                 `技能 ${String(s.skills || '').split(/[,，\s]+/).filter(Boolean).length} · 商品 ${countOf(s.id)} · ${s.auto_deliver ? '自动发货' : '不自动发货'}`),
               h('div', { style: { display: 'flex', gap: '6px', marginTop: '12px' } },
+                // 点开看这个客服处理过的全部买家对话。
+                h('button', {
+                  style: { ...S.btn, color: '#0f9d6e', borderColor: 'rgba(15,157,110,.45)', fontWeight: 600 },
+                  onClick: () => props.onViewChats(s),
+                }, '对话记录'),
                 h('button', { style: S.btn, onClick: () => onEdit(s) }, '编辑'),
                 h('button', { style: { ...S.btn, color: '#dc2626', borderColor: 'rgba(220,38,38,.35)' }, onClick: () => onDelete(s) }, '删除')))))
       )
+    }
+
+    /**
+     * 某个客服的对话记录：左边列出它处理过的买家会话，右边看完整对话。
+     * 数据来自插件库（不依赖 DSH 会话），因为 agent 循环被拦截后 DSH 那边是空的。
+     */
+    function ServiceChatsDialog({ service, onClose }) {
+      const [data, setData] = useState(null)
+      const [active, setActive] = useState(null)
+      const [messages, setMessages] = useState([])
+      const [loading, setLoading] = useState(true)
+      const [err, setErr] = useState('')
+      const bodyRef = useRef(null)
+
+      useEffect(() => {
+        let alive = true
+        ;(async () => {
+          try {
+            const out = await rpc({ op: 'serviceChats', serviceId: service.id }, 60000)
+            if (!alive) return
+            setData(out)
+            if (out.chats && out.chats.length) setActive(out.chats[0])
+          } catch (e) {
+            if (alive) setErr(String(e.message || e))
+          } finally {
+            if (alive) setLoading(false)
+          }
+        })()
+        return () => { alive = false }
+      }, [service.id])
+
+      useEffect(() => {
+        if (!active) return
+        let alive = true
+        setMessages([])
+        ;(async () => {
+          try {
+            const out = await rpc({ op: 'serviceChatMessages', cid: active.session_id }, 60000)
+            if (alive) setMessages(out.messages || [])
+          } catch (e) {
+            if (alive) setErr(String(e.message || e))
+          }
+        })()
+        return () => { alive = false }
+      }, [active && active.session_id])
+
+      useEffect(() => {
+        const el = bodyRef.current
+        if (el) el.scrollTop = el.scrollHeight
+      }, [messages])
+
+      const chats = (data && data.chats) || []
+      return h('div', { style: S.mask, onClick: onClose },
+        h('div', {
+          style: { ...S.modal, width: 'min(1040px, 96vw)', height: 'min(760px, 88vh)', display: 'flex', flexDirection: 'column', textAlign: 'left' },
+          onClick: (e) => e.stopPropagation(),
+        },
+          h('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', padding: '12px 16px', borderBottom: '1px solid rgba(127,127,127,.18)' } },
+            h('div', { style: { flex: 1, minWidth: 0 } },
+              h('div', { style: { fontWeight: 700, fontSize: '15px' } }, `${service.name} · 对话记录`),
+              h('div', { style: { ...S.muted, marginTop: '2px' } },
+                loading ? '加载中…' : `商品 ${(data && data.items || []).length} 个 · 会话 ${chats.length} 个${data && data.awaiting ? ` · 待回复 ${data.awaiting}` : ''}`)),
+            h('button', { style: S.btn, onClick: onClose }, '关闭')),
+          err ? h('div', { style: { padding: '10px 16px', color: '#dc2626', fontSize: '13px' } }, err) : null,
+          h('div', { style: { flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: '300px 1fr' } },
+            // 左：会话列表
+            h('div', { style: { overflow: 'auto', borderRight: '1px solid rgba(127,127,127,.18)' } },
+              chats.length === 0 && !loading
+                ? h('div', { style: S.empty }, '这个客服还没有产生过对话')
+                : null,
+              chats.map((c) => {
+                const isActive = active && active.session_id === c.session_id
+                return h('div', {
+                  key: c.session_id,
+                  onClick: () => setActive(c),
+                  style: {
+                    padding: '10px 12px', cursor: 'pointer', borderBottom: '1px solid rgba(127,127,127,.1)',
+                    background: isActive ? 'rgba(15,157,110,.10)' : 'transparent',
+                  },
+                },
+                  h('div', { style: { display: 'flex', alignItems: 'center', gap: '6px' } },
+                    h('span', { style: { fontSize: '13px', fontWeight: 600, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, c.label),
+                    c.awaiting ? h('span', { style: { fontSize: '10px', padding: '1px 5px', borderRadius: '6px', background: 'rgba(220,38,38,.15)', color: '#dc2626', fontWeight: 600, flex: 'none' } }, '待回复') : null),
+                  h('div', { style: { fontSize: '12px', opacity: 0.6, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', marginTop: '2px' } }, c.last_msg || ''),
+                  h('div', { style: { fontSize: '11px', opacity: 0.45, marginTop: '2px' } }, `${c.msgCount} 条 · ${fmtTime(c.ts)}`))
+              })),
+            // 右：对话内容
+            h('div', { style: { display: 'flex', flexDirection: 'column', minHeight: 0 } },
+              active === null
+                ? h('div', { style: { ...S.empty, padding: '60px 0' } }, '选择左侧会话查看对话')
+                : [
+                  h('div', { key: 'h', style: { padding: '10px 14px', borderBottom: '1px solid rgba(127,127,127,.18)', fontWeight: 600, fontSize: '13px' } },
+                    `${active.label}${active.item_title ? ` · ${active.item_title}` : ''}`),
+                  h('div', { key: 'b', ref: bodyRef, style: { flex: 1, minHeight: 0, overflow: 'auto', padding: '14px', display: 'flex', flexDirection: 'column', gap: '10px' } },
+                    messages.length === 0
+                      ? h('div', { style: S.empty }, '没有对话内容')
+                      : messages.map((m, i) => h('div', {
+                        key: i,
+                        style: { display: 'flex', flexDirection: 'column', alignItems: m.mine ? 'flex-end' : 'flex-start' },
+                      },
+                        h('div', { style: { fontSize: '11px', opacity: 0.5, marginBottom: '3px' } },
+                          `${m.mine ? '我方（AI 客服）' : (m.send_user_name || '买家')} · ${fmtTime(m.created_at)}`),
+                        h('div', {
+                          style: {
+                            maxWidth: '78%', padding: '8px 12px', borderRadius: '12px', whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontSize: '13px',
+                            background: m.mine ? 'rgba(15,157,110,.14)' : 'rgba(127,127,127,.12)',
+                          },
+                        }, m.text || `（${m.content_type} 类消息）`)))),
+                ]))))
     }
 
     function ServiceDialog({ service, skills, toolNames = [], models = [], onSave, onDelete, onClose, busy }) {
@@ -2162,6 +2276,8 @@ window.__ModuleLoader__.load({
       const [editingCard, setEditingCard] = useState(null)
       const [events, setEvents] = useState([])
       const [serviceDialog, setServiceDialog] = useState(null)
+      // 客服页里点「对话记录」时，这个 state 装的是那个客服。
+      const [chatsOfService, setChatsOfService] = useState(null)
       const [bindItem, setBindItem] = useState(null)
       const [avatars, setAvatars] = useState({})
       const [selfAvatar, setSelfAvatar] = useState('')
@@ -2942,6 +3058,7 @@ window.__ModuleLoader__.load({
           onCreate: () => setServiceDialog({ service: null }),
           onEdit: (s) => setServiceDialog({ service: s }),
           onDelete: removeService,
+          onViewChats: (s) => setChatsOfService(s),
         }) : null,
         tab === 'deliveries' ? h(DeliveriesTab, {
           deliveries: deliveryPaged && deliveryPaged.rows ? deliveryPaged.rows : deliveries,
@@ -2974,6 +3091,11 @@ window.__ModuleLoader__.load({
           onSave: saveService,
           onDelete: removeService,
           onClose: () => setServiceDialog(null),
+        }) : null,
+        // 客服 →「对话记录」：看这个客服处理过的买家会话与完整对话。
+        chatsOfService ? h(ServiceChatsDialog, {
+          service: chatsOfService,
+          onClose: () => setChatsOfService(null),
         }) : null,
         bindItem ? h(BindServiceDialog, {
           item: bindItem,

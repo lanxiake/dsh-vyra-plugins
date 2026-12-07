@@ -1521,6 +1521,73 @@ export function apply(ctx, config = {}) {
       case 'agentDiagClear':
         clearAgentDiag()
         return { ok: true }
+      // 客服的对话记录：面板里点某个客服 →「对话记录」看它处理过的买家会话。
+      // 数据全在自己库里（chat_meta + chat_messages），不依赖 DSH 会话，
+      // 因为 agent 循环被 pre-step 拦掉后，DSH 那边其实没有对话内容。
+      case 'serviceChats': {
+        const serviceId = Number(body.serviceId) || 0
+        if (!serviceId) throw new Error('缺少 serviceId')
+        // 该客服接管的商品 → 这些商品的会话就是它处理过的。
+        const items = store.listItems(account()).filter((it) => Number(it.service_id) === serviceId)
+        const itemIds = new Set(items.map((it) => String(it.item_id)))
+        const all = store.listChatsFromDb(account(), 200)
+        const mine = all.filter((c) => itemIds.has(String(c.item_id || '')))
+        const rows = mine.map((c) => {
+          const cid = String(c.session_id || '')
+          let awaiting = false
+          let msgCount = 0
+          let lastAt = 0
+          try {
+            const msgs = store.messagesAscending(cid, 500, account())
+            msgCount = msgs.length
+            const last = msgs[msgs.length - 1]
+            if (last) {
+              lastAt = Number(last.created_at) || 0
+              awaiting = String(last.send_user_id || '') !== String(selfUserId || '')
+                && Number(last.content_type) === 1
+            }
+          } catch { /* 读不到就留空 */ }
+          return {
+            session_id: cid,
+            label: chatLabel(c),
+            item_id: String(c.item_id || ''),
+            item_title: String(c.item_title || ''),
+            last_msg: String(c.last_msg || ''),
+            ts: Number(c.ts) || lastAt,
+            msgCount,
+            awaiting,
+          }
+        }).sort((a, b) => (b.ts || 0) - (a.ts || 0))
+        return {
+          serviceId,
+          items: items.map((it) => ({ itemId: String(it.item_id), title: String(it.title || '') })),
+          chats: rows,
+          awaiting: rows.filter((r) => r.awaiting).length,
+        }
+      }
+      // 某个买家会话的完整对话（客服页里点开看）。
+      case 'serviceChatMessages': {
+        const cid = String(body.cid || '').trim()
+        if (!cid) throw new Error('缺少 cid')
+        const raw = store.messagesAscending(cid, 500, account())
+        // 同一条内容在同一秒重复落库的只留一条（双路径并发写）。
+        const seen = new Set()
+        const messages = []
+        for (const m of raw) {
+          const key = `${m.send_user_id}|${String(m.text || '').trim()}|${m.created_at}`
+          if (seen.has(key)) continue
+          seen.add(key)
+          messages.push({
+            send_user_id: String(m.send_user_id || ''),
+            send_user_name: String(m.send_user_name || ''),
+            text: String(m.text || ''),
+            content_type: Number(m.content_type) || 0,
+            created_at: Number(m.created_at) || 0,
+            mine: String(m.send_user_id || '') === String(selfUserId || ''),
+          })
+        }
+        return { cid, messages }
+      }
       case 'exportConfig':
         // 导出当前账号的可搬迁配置（卡券/客服/网盘路径/商品绑定/发货记录）。
         return store.exportBundle({ accountId: account() })
