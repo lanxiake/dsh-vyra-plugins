@@ -1059,6 +1059,15 @@ window.__ModuleLoader__.load({
     function ChatTab(props) {
       const { chats: rawChats, activeChat, messages, replyText, setReplyText, onPick, onSend, onRefresh, busy, selfUserId, avatars = {}, openDshSession } = props
       const chats = [...rawChats].sort((a, b) => (b.ts || 0) - (a.ts || 0))
+      // 「谁在等回复」是客服每天最关心的两件事之一（另一件是发货）。
+      // 默认把待回复的顶到最前：不然 49 个会话里翻找哪个买家还没人理，
+      // 太容易漏掉——现场就有买家等了几个小时没人回。
+      const [onlyAwaiting, setOnlyAwaiting] = useState(false)
+      const awaitingCount = chats.filter((c) => c.awaiting).length
+      const shownChats = onlyAwaiting ? chats.filter((c) => c.awaiting) : [...chats].sort((a, b) => {
+        if (Boolean(a.awaiting) !== Boolean(b.awaiting)) return a.awaiting ? -1 : 1
+        return (b.ts || 0) - (a.ts || 0)
+      })
       const bodyRef = useRef(null)
       useEffect(() => {
         const el = bodyRef.current
@@ -1068,11 +1077,23 @@ window.__ModuleLoader__.load({
         h('div', { style: { display: 'grid', gridTemplateColumns: '280px 1fr', gap: '14px', flex: 1, minHeight: 0 } },
         h('div', { style: { border: '1px solid rgba(127,127,127,.22)', borderRadius: '12px', overflow: 'hidden', display: 'flex', flexDirection: 'column', minHeight: 0 } },
           h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 12px', borderBottom: '1px solid rgba(127,127,127,.18)' } },
-            h('span', { style: { fontWeight: 600, fontSize: '13px' } }, `会话（${chats.length}）`),
-            h('button', { style: { ...S.btn, padding: '3px 10px', fontSize: '12px' }, onClick: onRefresh, disabled: busy === 'chats' }, busy === 'chats' ? '…' : '刷新')),
+            h('span', { style: { fontWeight: 600, fontSize: '13px' } }, `会话（${chats.length}）${awaitingCount ? ` · 待回复 ${awaitingCount}` : ''}`),
+            h('div', { style: { display: 'flex', gap: '6px' } },
+              // 一键只看待回复：客服最怕漏掉在等的买家。
+              h('button', {
+                style: {
+                  ...S.btn, padding: '3px 10px', fontSize: '12px',
+                  ...(onlyAwaiting ? { background: 'rgba(220,38,38,.12)', borderColor: 'rgba(220,38,38,.5)', color: '#dc2626' } : {}),
+                },
+                onClick: () => setOnlyAwaiting((v) => !v),
+              }, onlyAwaiting ? '显示全部' : `只看待回复${awaitingCount ? `(${awaitingCount})` : ''}`),
+              h('button', { style: { ...S.btn, padding: '3px 10px', fontSize: '12px' }, onClick: onRefresh, disabled: busy === 'chats' }, busy === 'chats' ? '…' : '刷新'))),
           h('div', { style: { overflow: 'auto', flex: 1 } },
             chats.length === 0 ? h('div', { style: S.empty }, '暂无会话') : null,
-            chats.map((c) => {
+            shownChats.length === 0 && chats.length > 0
+              ? h('div', { style: S.empty }, '没有待回复的会话（点「显示全部」看全部）')
+              : null,
+            shownChats.map((c) => {
               const active = activeChat && activeChat.session_id === c.session_id
               return h('div', {
                 key: c.session_id,
@@ -1087,6 +1108,10 @@ window.__ModuleLoader__.load({
                 h('div', { style: { flex: 1, minWidth: 0 } },
                   h('div', { style: { display: 'flex', justifyContent: 'space-between', gap: '8px' } },
                     h('span', { style: { fontSize: '13px', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, peerLabel(c)),
+                    // 待回复的给一个明确红点：光看时间戳分不出「谁在等」。
+                    c.awaiting ? h('span', {
+                      style: { flex: 'none', fontSize: '10px', padding: '1px 5px', borderRadius: '6px', background: 'rgba(220,38,38,.15)', color: '#dc2626', fontWeight: 600 },
+                    }, '待回复') : null,
                     h('span', { style: { fontSize: '11px', opacity: 0.55, flex: 'none' } }, fmtTime(c.ts))),
                   h('div', { style: { fontSize: '12px', opacity: 0.65, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', marginTop: '2px' } }, c.last_msg || ''),
                 ),
