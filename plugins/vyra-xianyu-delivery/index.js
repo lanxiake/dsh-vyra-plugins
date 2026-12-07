@@ -154,7 +154,11 @@ export function apply(ctx, config = {}) {
   }, 'xianyu-delivery.prune')
   // 闲鱼客服会话统一落在这个目录：DSH 侧栏按工作区分组，于是有了独立分组。
   const csWorkspace = join(homedir(), '.dsh', '闲鱼客服')
-  mkdir(csWorkspace, { recursive: true }).catch(() => {})
+  // 不再建立 DSH 会话后，这个工作区已经没有用处：对话统一在插件的
+  // 「客服 → 对话记录」里看。默认不再创建，也不再往那里挂会话。
+  // 需要它的旧部署可以设 ai.useDshWorkspace=true 恢复。
+  const useDshWorkspace = Boolean(cfg.ai?.useDshWorkspace)
+  if (useDshWorkspace) mkdir(csWorkspace, { recursive: true }).catch(() => {})
 
   // DSH 侧栏的分组来自 workspaceRegistry：只放 meta.cwd 不注册工作区，
   // 会话会先出现在「未分组」再消失。这里注册一个「闲鱼客服」工作区并挂会话。
@@ -181,7 +185,9 @@ export function apply(ctx, config = {}) {
   }
 
   // 工作区随服务就绪再注册，失败就等下一轮。
+  // 关掉 ai.useDshWorkspace 时整块跳过（默认关）：不再建闲鱼客服工作区。
   ctx.effect(() => {
+    if (!useDshWorkspace) return () => {}
     let stopped = false
     let timer = null
     const tryCreate = async () => {
@@ -207,7 +213,8 @@ export function apply(ctx, config = {}) {
     config: cfg,
     logger: log,
     getPreset: () => store.getSetting('ai.agentPreset') || String(cfg.ai?.agentPreset || ''),
-    workspaceCwd: csWorkspace,
+    // 不再建 DSH 会话时，连 cwd 也不需要指定（会话根本不会创建）。
+    workspaceCwd: useDshWorkspace ? csWorkspace : '',
     // 插件建的会话不会继承默认模型，从 DSH 的默认选择里取。
     getDefaultModel: () => {
       try {
@@ -234,6 +241,9 @@ export function apply(ctx, config = {}) {
     // 由每轮轮询补挂，保证最终一定归到「闲鱼客服」下。
     attachSession: async (sessionId) => {
       if (!sessionId) return false
+      // 不再用 DSH 工作区时直接返回 false：没有会话需要归类，
+      // 免得每轮白等 3 次重试、还往 pendingAttach 里堆东西。
+      if (!useDshWorkspace) return false
       for (let attempt = 0; attempt < 3; attempt += 1) {
         const ws = await ensureCsWorkspace().catch(() => null)
         if (ws?.attachSession) {
