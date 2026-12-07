@@ -201,8 +201,12 @@ export function createChatSync({ store, im, cli, account = () => '', log = () =>
         cid,
         accountId: accountId(),
         peerNick,
-        peerUserId: String(s.peer_user_id || ''),
-        itemId: String(s.item_id || ''),
+        // 平台这次没给就**保留已有的**，不要用空值覆盖。
+        // 以前是 String(s.peer_user_id || '')，平台某次返回空就把库里原本
+        // 正确的 buyer id / item_id 冲掉了——「大肥鱼表情包」那条会话的
+        // item_id 就是这么丢的，客服页因此查不到它的对话记录。
+        peerUserId: String(s.peer_user_id || existing?.peer_user_id || ''),
+        itemId: String(s.item_id || existing?.item_id || ''),
         itemTitle,
         sessionType: Number(s.session_type) || 0,
         unread: Number(s.unread) || 0,
