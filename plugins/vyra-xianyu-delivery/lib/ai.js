@@ -323,7 +323,7 @@ export function createAi({ config = {}, store, agent, logger = () => {}, toolNam
     return Date.now() - last < cooldownSeconds * 1000
   }
 
-  async function reply({ cid, itemId, text, history = [], selfUserId = '', accountId = '', buyerNick = '' }) {
+  async function reply({ cid, itemId, text, history = [], selfUserId = '', accountId = '', buyerNick = '', skipCooldown = false }) {
     if (!isEnabled()) return { reason: 'agent-unavailable' }
     // 商品绑定了客服就按商品走；买家还没下过单、或商品没绑定时，
     // 用第一个启用的客服兜底，避免「发你好没人理」。
@@ -333,8 +333,12 @@ export function createAi({ config = {}, store, agent, logger = () => {}, toolNam
       service = store.listServices().find((candidate) => candidate.enabled === 1) || null
     }
     if (!service) return { reason: 'no-service' }
-    if (coolingDown(cid)) return { reason: 'cooldown' }
-    if ((counts.get(cid) || 0) >= maxRepliesPerChat) return { reason: 'max-replies' }
+    // 冷却/次数上限是为了防刷屏，只在「真的对着买家说话」时该生效。
+    // 面板上的「测试」是人工点一次问一句，被冷却挡住只会让人以为坏了。
+    if (!skipCooldown) {
+      if (coolingDown(cid)) return { reason: 'cooldown' }
+      if ((counts.get(cid) || 0) >= maxRepliesPerChat) return { reason: 'max-replies' }
+    }
 
     const built = await buildPrompt({ text, itemId, history, selfUserId, accountId, item, service })
     // 会话名：【客服名】买家昵称 · 商品。

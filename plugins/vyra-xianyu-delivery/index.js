@@ -800,6 +800,9 @@ export function apply(ctx, config = {}) {
     const result = await ai.reply({
       cid, itemId, text: question, history, selfUserId,
       accountId: account(), buyerNick: String(meta.send_user_name || ''),
+      // 试运行是人工点一次问一句：不受冷却与次数上限限制，
+      // 否则连问两句第二句会返回 cooldown，看起来像坏了。
+      skipCooldown: true,
     })
     const answer = result?.text || ''
     if (!answer) {
