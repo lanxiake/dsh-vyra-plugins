@@ -71,3 +71,28 @@ test('the skill body exists and documents the entry points', () => {
   assert.match(body, /idempotencyKey/u, 'team messaging needs an idempotency key')
   assert.match(body, /sessionId/u, 'jobs are session-scoped')
 })
+
+test('the body warns about the traps found by walking it for real', () => {
+  // Each of these cost a real test run to discover. They are in the body so the
+  // NEXT agent does not have to rediscover them; this test is what keeps them
+  // from being edited away as noise.
+  const body = readFileSync(new URL('../skills/SKILL.md', import.meta.url), 'utf8')
+
+  // console.map returned 148 KB in one call (200+ plugin rows + full MCP tool
+  // catalog) — enough to blow a context window, and it answers nothing you
+  // asked. The body must steer to the narrow readers instead.
+  assert.match(body, /Do not call `console\.map` to orient/iu,
+    'the body must warn that console.map is a context bomb, not an entry point')
+  assert.match(body, /console\.plugin\.list/u, 'point at the narrow reader')
+
+  // ui.act works with a bare ref; requiring snapshotId made a working call look
+  // necessary when it is only for staleness protection.
+  assert.match(body, /snapshotId` is \*\*not\*\* required/iu,
+    'clarify that ui.act does not require snapshotId')
+  assert.match(body, /truncated/iu, 'mention paging when a snapshot is large')
+
+  // An agent answering "I have no work" can mean it has no tools and no model.
+  assert.match(body, /failedTools/u, 'name the field where missing tools show up')
+  assert.match(body, /has no provider\/model/u, 'name the model-binding failure')
+  assert.match(body, /desktop-shell/u, 'explain the refused-relaunch host shape')
+})

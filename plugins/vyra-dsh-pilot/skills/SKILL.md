@@ -22,6 +22,21 @@ That returns every action with `mutating` / `destructive` / `requiresClient`
 flags plus a `degraded` list naming any surface that is not mounted. Read it
 before acting — it is the authoritative answer for **this** profile.
 
+⚠ **Do not call `console.map` to orient.** It returns the ENTIRE harness
+inventory — ~200 plugin rows plus the full MCP tool catalog — measured at
+**148 KB** in one call. That is enough to blow a context window and it answers
+no question you actually had. Use the narrow readers instead:
+
+```
+console.plugin.list     → only the loader rows
+console.model.list      → providers + current model        (~2 KB)
+console.skill.list      → installed skills                 (~8 KB)
+console.settings.list   → namespaces with base/user layers (~4 KB)
+console.mcp.list        → MCP servers
+```
+
+`console.map` is a last resort for a full snapshot, not a starting point.
+
 For the CLI, resolve the executable first (see "Calling the CLI" below).
 
 ## What you can drive
@@ -57,12 +72,23 @@ model answered well.
 `ui.*` drives the real browser page and needs one to be open:
 
 ```
-console.ui.snapshot   → elements with ref / role / name / coordinates
-console.ui.act        { "action": "click", "ref": "e4" }
+console.ui.snapshot   → { snapshotId, elements: [{ ref, role, name, x, y, w, h }] }
+console.ui.act        { "action": "click", "ref": "e9" }
 ```
 
-`unavailable` means **no page is connected** — that is the honest answer, not a
-failure. `appearance.*` behaves the same way.
+- `snapshotId` is **not** required for `ui.act` — a plain `ref` works and the
+  answer reports `verified: true` with the element it resolved. Pass the
+  `snapshotId` only when you need to guarantee the ref came from a particular
+  snapshot (a long gap between reading and acting, while the page may have
+  changed underneath you).
+- A large page returns `truncated: true` with `next: { offset }`; page through
+  with `offset` rather than assuming you saw everything (522 elements on a busy
+  session sidebar is normal).
+- `unavailable` means **no page is connected** — that is the honest answer, not
+  a failure. `appearance.*` behaves the same way.
+
+Verify a click actually did something by re-reading `ui.state` rather than
+trusting the `ok`:
 
 ### Call an Agent Team
 
@@ -78,6 +104,20 @@ Two things bite here:
   message, reuse it only to retry.
 - **`create-task` alone does not dispatch.** A task ticket carries `workId:
   null` by contract; the message is what creates work and wakes the agent.
+
+### Check the team is actually healthy before trusting it
+
+`team.snapshot` is large (~30 KB with a real roster) but it is the only place
+two failure modes are visible. Read these fields:
+
+| Field | What a bad value means |
+|---|---|
+| `agents[].runtimeSetup.failedTools` | non-empty → those tools are **not available to that agent**. Namespaced capabilities (`files`, `web`, `skills`) resolve to tools like `read`/`write`/`grep`/`web_fetch`; if they fail with `no-definition`, the agent silently has no file or web tools even though its persona claims them. |
+| `agents[].runtimeSetup.degraded` | `capability-tools` / `no-capabilities` means the capability list could not be honoured. |
+| `tasks[].failure.code` | `turn-error` with "has no provider/model" means the member ran with no model bound — the task never had a chance. |
+
+An agent that answers "I have no work" may simply have **no tools and no
+model**. Do not read that as "the team is idle".
 
 ### Inspect background jobs
 
@@ -142,12 +182,25 @@ instance (`--url`).
 
 - `sandbox.setMode`, `permission.setPreset`, `approval.answer`,
   `credentials.set` are **forbidden for every caller**. Ask the user to change
-  them in the UI; no config makes them confirmable.
+  them in the UI; no config makes them confirmable. The refusal carries an
+  `alternative` telling you what to tell the user.
 - `jobs.kill` and `plugin.remove` are destructive. They run immediately unless
   the profile sets `confirmDestructive: true`, in which case pass
   `confirm: true` **only after the user agreed**.
 - `host.relaunch` refuses on a desktop-shell-hosted instance and returns the
   official guidance. It never kills or spawns there.
+
+### `host.status` tells you which mode you are in
+
+Read `kind` **before** planning anything that needs a restart:
+
+| `kind` | Meaning | `host.relaunch` |
+|---|---|---|
+| `standalone` | an instance that owns its own port (`dsh web` from a shell) | works — spawns a replacement |
+| `desktop-shell` | hosted by the desktop app (`lib/index.js`) | **refused** with the official restart guidance |
+
+The desktop app's own window is `desktop-shell`, so relaunching it from inside
+a turn is not possible — that is a design boundary, not a bug.
 - Settings namespaces that hold credential material are refused; so is any
   namespace the plugin inventory cannot attribute to an entry.
 
