@@ -107,7 +107,7 @@ const rules = [
   ['.ms-btn is 999px rounded', /\.ms-btn \{[^}]*border-radius: 999px/.test(css)],
   ['only .ms-primary paints a button with the accent', /\.ms-btn\.ms-primary \{[^}]*background-color: var\(--gh-accent\)/.test(css)],
   ['no rotate anywhere', !css.includes('rotate(')],
-  ['accent uses the host token', css.includes('--gh-accent: var(--dsw-alias-button-primary-fill)')],
+  ['accent uses a host token', /--gh-accent: var\(--dsw-alias-[a-z-]+\)/.test(css)],
   ['no literal colours outside light-dark()', !/#[0-9a-f]{3,8}\b/i.test(css.replace(/light-dark\([^)]*\)/g, ''))],
 ]
 

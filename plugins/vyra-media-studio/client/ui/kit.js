@@ -79,18 +79,20 @@ const STYLES = [
   '  --gh-line-strong: var(--dsw-alias-border-l4);',
 
   /* The filled pair.
-   This is verbatim what the sibling panel (`vyra-media-desk`) uses, and it is
-   the only combination verified to follow the host theme — that panel contains
-   no `prefers-color-scheme`, no `light-dark()`, and no theme detection at all.
-   It simply consumes the two tokens the host flips when the theme changes.
+   `button-primary-fill` is the host's BRAND colour: `brand-primary` resolves to
+   `neutral-bluish-1000`, which is near-black in light mode and near-white in
+   dark. The screenshot evidence was unambiguous — a solid black capsule on a
+   light page, and the same near-black block on a dark one. That is the host's
+   own primary button, but this panel reads it as "too black" in light and "too
+   bright" in dark, so it is the wrong choice for a content workspace where the
+   action should look inviting rather than like a system dialog.
 
-   `button-primary-fill` resolves to `brand-primary` (`neutral-bluish-1000`),
-   which reads as near-black in light mode and near-white in dark — that is the
-   host's own primary button, not a mistake. `label-primary-inverted` is its
-   guaranteed partner. Fetching either from anywhere else is what breaks it. */
-  '  --gh-accent: var(--dsw-alias-button-primary-fill);',
-  '  --gh-accent-hover: var(--dsw-alias-button-primary-hover);',
-  '  --gh-on-accent: var(--dsw-alias-label-primary-inverted);',
+   `link` is the one alias in this theme that is a real hue in both modes. It is
+   used as the accent, with `label-on-color` — the pair the host provides for
+   text on a coloured surface — as its label. */
+  '  --gh-accent: var(--dsw-alias-link);',
+  '  --gh-accent-hover: color-mix(in srgb, var(--dsw-alias-link) 85%, var(--dsw-alias-label-primary));',
+  '  --gh-on-accent: var(--dsw-alias-label-on-color);',
   '  --gh-link: var(--dsw-alias-link);',
 
   /* Semantic states.
