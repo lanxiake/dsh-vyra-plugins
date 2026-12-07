@@ -2,7 +2,7 @@
   "name": "dsh-vyra-dsh-pilot",
   "version": "0.1.0",
   "type": "module",
-  "description": "Drive a real running DSH from outside: the vyra-pilot CLI and the dsh_pilot tool operate real Sessions, the console surface, agent teams, background jobs and a standalone relaunch. Loopback only, no token needed.",
+  "description": "Drive a real running DSH from outside: the vyra-pilot CLI and the dsh_pilot tool operate real Sessions, the console surface, agent teams, background jobs and a standalone relaunch. Loopback only, authenticated by the host's own auth fence.",
   "main": "index.js",
   "bin": {
     "vyra-pilot": "./cli.mjs"
@@ -27,6 +27,7 @@
     "README.md",
     "skills/SKILL.md",
     "docs/DETAIL.md",
+    "docs/SKILL-REGISTRATION.md",
     "assets/qq-group.png"
   ],
   "dsh": {

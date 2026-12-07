@@ -224,13 +224,22 @@ function isLoopbackHostname(hostname) {
  *
  * This route is registered `exact`, and the web server consults the exact
  * table before the prefix table — so a POST here never reaches the `/api`
- * prefix handler and never passes `connection.admit()`. Without this check any
- * process that can reach the loopback listener could drive sessions, and a
- * page on another origin could do it through a DNS-rebound name.
+ * prefix handler and never passes `connection.admit()`. That is why this
+ * function exists at all.
  *
- * The user's decision (2026-12-06) is explicit: loopback only, NO token —
- * this is a single-user local machine. That is what this fence implements;
- * adding a credential later is a config change here, not a redesign.
+ * ⚠ This is only the ORIGIN fence: it decides that a request came from this
+ * machine and not from a rebound name. It is NOT authentication, and it is no
+ * longer the only gate — `askHostFence()` in `createEndpoint` additionally asks
+ * the host's own `connection.requestRejection`, so an anonymous local process
+ * cannot read sessions. (It could, until 2026-12-06: this fence alone answered
+ * 200 for an unauthenticated loopback POST and returned 490 KB of session
+ * data. Loopback is not identity.)
+ *
+ * The original 2026-12-06 decision here was "loopback only, no token". That
+ * decision was about not wanting a credential to manage on a single-user
+ * machine; it was not a decision to let any local process read the user's
+ * conversations. The host fence settles both: no credential is configured
+ * here, and the caller must already be this user.
  *
  * @returns a reason to refuse, or `undefined` to proceed.
  */
@@ -530,12 +539,38 @@ export function apply(ctx, config) {
 
   // The agent skill, contributed at runtime rather than dropped into the
   // user's DSH home: it lives exactly as long as this plugin.
+  //
+  // ⚠ `description` is ALL the model sees before deciding to load this skill —
+  // the body is not read until it does. It therefore has to answer "when would
+  // I want this?", not "what is this?" A description that only describes the
+  // mechanism ("drive DSH from outside") is discoverable only by an agent that
+  // already knew the plugin existed, which defeats the purpose.
+  //
+  // The name must be kebab-case (the registry's grammar), and runtime skills
+  // rank BELOW packaged ones — so this name must not collide with a skill that
+  // ships on disk.
+  //
+  // ⚠ `source` is REQUIRED and has NO default. `skills.register()` only
+  // defaults `invocation` and `provider`; when the skill is later loaded the
+  // registry validates the definition, which demands
+  // `typeof source === 'string'`. Omitting it produced the worst failure
+  // shape: the skill appeared in the catalog, and `skill(name)` then threw
+  // `loaded skill "vyra-dsh-pilot" source must be a string`. Listing it here is
+  // what makes the body loadable, not just visible.
   const skill = skillBody()
   if (skill !== undefined && typeof ctx.inject === 'function') {
     ctx.inject(['skills'], (owner) => {
       owner.effect(() => owner.skills.register({
         name: 'vyra-dsh-pilot',
-        description: 'Drive a real running DSH from outside: create and prompt sessions, wait for turn results, operate the console surface, call agent teams, inspect jobs and relaunch a standalone instance. Use when a task needs to operate DSH itself or script a repeatable walkthrough.',
+        description:
+          'Operate a running DeepSeek Harness from inside a turn: create and drive separate '
+          + 'sessions, drive the real Web UI (click, snapshot, open settings), change models/theme/'
+          + 'plugins/settings, work with Agent Teams (create, assign, message, halt), inspect or kill '
+          + 'background jobs, and restart a standalone instance. Also runs replayable steps.json '
+          + 'walkthroughs with per-step assertions. Use when a task needs a SEPARATE conversation, '
+          + 'needs to operate DSH itself rather than answer the user, needs to survive past your own '
+          + 'turn, or needs a repeatable end-to-end check of this installation.',
+        source: 'dsh-vyra-dsh-pilot',
         content: skill,
       }), 'dsh-vyra-dsh-pilot: pilot skill')
     })
