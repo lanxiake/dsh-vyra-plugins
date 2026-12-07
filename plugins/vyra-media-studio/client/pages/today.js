@@ -5,23 +5,46 @@
  * them. Its one opinion is that an account which has not published in a week is
  * worth saying out loud — that is the failure this product exists to catch.
  *
+ * The page is the studio's answer to "I opened the panel and I don't know what
+ * to do", so it leads with a picture of the whole loop rather than a list: the
+ * funnel shows where work is piling up, and the bottleneck is called out in
+ * words underneath it.
+ *
  * @module dsh-vyra-media-studio/client/pages/today
  */
 
 import { createElement as h, useCallback, useEffect, useState } from 'react'
 
 import { get } from '../api.js'
-import { Button, Card, Empty, Pill } from '../ui/kit.js'
+import { Bar, Button, Card, Dot, Empty, Pill, Stat } from '../ui/kit.js'
 
 /** The six steps, in the order the workflow runs. */
 const STEPS = [
-  { id: 'discover', label: '发现', hint: '线索未拆', page: 'discover' },
-  { id: 'teardown', label: '拆解', hint: '五层未满', page: 'teardown' },
-  { id: 'idea', label: '选题', hint: '待写', page: 'ideas' },
-  { id: 'draft', label: '交稿', hint: '在写', page: 'drafts' },
-  { id: 'publish', label: '发布', hint: '待发', page: 'calendar' },
-  { id: 'attribution', label: '归因', hint: '缺数据', page: 'review' },
+  { id: 'discover', label: '发现', hint: '线索未拆', page: 'discover', glyph: '⌕' },
+  { id: 'teardown', label: '拆解', hint: '五层未满', page: 'teardown', glyph: '❖' },
+  { id: 'idea', label: '选题', hint: '待写', page: 'ideas', glyph: '✦' },
+  { id: 'draft', label: '交稿', hint: '在写', page: 'drafts', glyph: '✎' },
+  { id: 'publish', label: '发布', hint: '待发', page: 'calendar', glyph: '▦' },
+  { id: 'attribution', label: '归因', hint: '缺数据', page: 'review', glyph: '◔' },
 ]
+
+/**
+ * Which step to point at.
+ *
+ * The rule is: the earliest step holding work wins. A backlog at 拆解 is more
+ * urgent than one at 归因, because the later steps cannot start without it — so
+ * naming the furthest-behind step is more useful than naming the biggest one.
+ *
+ * @param {Record<string, number>} steps
+ * @returns {{ step: object, count: number } | null}
+ */
+function bottleneckOf(steps) {
+  for (const step of STEPS) {
+    const count = steps?.[step.id] ?? 0
+    if (count > 0) return { step, count }
+  }
+  return null
+}
 
 /**
  * @param {{ state: object | null, reload: Function, toast: Function, go: Function }} props
@@ -43,66 +66,197 @@ export function TodayPage({ state, reload, toast, go }) {
   useEffect(() => { load() }, [load])
 
   if (!accountId) return null
-  if (loading || !summary) return h('div', { className: 'ms-page' }, h(Card, null, h(Empty, null, '载入中…')))
+  if (loading || !summary) {
+    return h('div', { className: 'ms-page' }, h(Card, null, h(Empty, null, '载入中…')))
+  }
+
+  const steps = summary.steps ?? {}
+  const total = STEPS.reduce((sum, step) => sum + (steps[step.id] ?? 0), 0)
+  const bottleneck = bottleneckOf(steps)
+
+  const staleBanner = summary.stale
+    ? h('div', {
+      className: 'ms-card',
+      style: {
+        display: 'flex', alignItems: 'center', gap: 12, padding: '13px 16px',
+        borderColor: 'color-mix(in srgb, var(--gh-warn) 40%, transparent)',
+        background: 'color-mix(in srgb, var(--gh-warn) 7%, transparent)',
+      },
+    },
+    h(Dot, { tone: 'warn' }),
+    h('div', { style: { flex: 1, minWidth: 0 } },
+      h('div', { style: { fontSize: 13, fontWeight: 600 } }, '该动手了'),
+      h('div', { className: 'ms-muted' }, summary.staleDays === null
+        ? '这个账号还一条都没发过。'
+        : `已经 ${summary.staleDays} 天没发内容了。`),
+    ),
+    h(Button, { variant: 'primary', onClick: () => go('ideas') }, '去选题'),
+    )
+    : null
+
+  // Six columns of 148px plus gaps is wider than the panel on a laptop, and a
+  // grid inside a flex column stretches its parent instead of wrapping — so the
+  // grid declares `min-width: 0` on itself and lets auto-fit do the wrapping.
+  const funnel = h('div', {
+    style: {
+      display: 'grid',
+      gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 136px), 1fr))',
+      gap: 10,
+      minWidth: 0,
+      width: '100%',
+    },
+  }, STEPS.map((step, index) => {
+    const count = steps[step.id] ?? 0
+    const isBottleneck = bottleneck?.step.id === step.id
+    const ratio = count / Math.max(1, total)
+    return h('button', {
+      key: step.id,
+      type: 'button',
+      onClick: () => go(step.page),
+      title: `${step.label}：${count} 条未完成`,
+      style: {
+        appearance: 'none',
+        cursor: 'pointer',
+        textAlign: 'left',
+        font: 'inherit',
+        color: 'inherit',
+        // These cards sit on the page surface, so they take their colours from
+        // the same role tokens the kit uses. Hard-coded light values here is how
+        // the panel ended up with cream cards on a black page: a page-level
+        // literal silently opts out of the theme.
+        // `transparent` first, then the themed value: if the themed declaration
+        // is ever invalid the button shows an outline instead of the browser's
+        // white default — the failure mode that made these cards glow on dark.
+        appearance: 'none',
+        backgroundColor: 'transparent',
+        backgroundImage: 'none',
+        cursor: 'pointer',
+        textAlign: 'left',
+        font: 'inherit',
+        color: 'var(--gh-brown)',
+        border: '1px solid ' + (isBottleneck ? 'var(--gh-warn)' : 'var(--gh-line)'),
+        background: isBottleneck
+          ? 'color-mix(in srgb, var(--gh-warn) 14%, var(--gh-surface))'
+          : 'var(--gh-surface)',
+        borderRadius: 'var(--gh-radius-card)',
+        padding: '20px 20px 18px',
+        minWidth: 0,
+        boxShadow: isBottleneck ? 'var(--gh-shadow-hover)' : 'var(--gh-shadow)',
+        // Flat on purpose. A tilt here made the row look misaligned rather than
+        // hand-placed; movement is reserved for hover, and it is a small lift.
+        transform: 'none',
+        transition: 'transform 620ms cubic-bezier(.4,0,.2,1), box-shadow 620ms cubic-bezier(.4,0,.2,1)',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 8,
+      },
+    },
+    // The step ordinal is deliberately absent. It used to sit beside the label
+    // and the count, so a step reading 1 item rendered as "发现11" and could be
+    // read as eleven — and the ordinal told the user nothing the order of the
+    // row does not already say.
+    h('div', { className: 'ms-row', style: { gap: 6, minWidth: 0 } },
+      h('span', { style: { color: 'var(--gh-ink-3)', fontSize: 13, flex: '0 0 auto' } }, step.glyph),
+      h('span', { className: 'ms-truncate', style: { fontSize: 13, fontWeight: 600, color: 'var(--gh-ink-2)' } }, step.label),
+    ),
+    h('div', {
+      style: {
+        fontSize: 26, fontWeight: 680, lineHeight: 1.05, letterSpacing: '-.02em',
+        fontVariantNumeric: 'tabular-nums',
+        color: isBottleneck ? 'var(--gh-warn)' : (count === 0 ? 'var(--gh-ink-3)' : 'var(--gh-brown)'),
+      },
+    }, String(count)),
+    h(Bar, { value: ratio, tone: isBottleneck ? 'warn' : count === 0 ? undefined : 'ok' }),
+    h('div', { style: { fontSize: 11, color: 'var(--gh-ink-3)' } }, step.hint),
+    )
+  }))
+
+  const writeCard = h(Card, { title: '今天该写' },
+    summary.write
+      ? h('div', { className: 'ms-stack' },
+        h('div', {
+          style: {
+            borderLeft: '3px solid var(--gh-accent)',
+            paddingLeft: 12,
+          },
+        },
+        h('div', { style: { fontSize: 15, fontWeight: 620, marginBottom: 3 } },
+          `#${summary.write.no} ${summary.write.title ?? ''}`.trim()),
+        h('div', { className: 'ms-muted' }, summary.write.problem),
+        ),
+        h('div', null, h(Button, { variant: 'primary', onClick: () => go('ideas') }, '去选题池')),
+      )
+      : h(Empty, { icon: '✦' }, '没有待写选题。去「发现」抓几条线索，或去资产库找角度。'))
+
+  const owedCard = h(Card, {
+    title: '该去抄数',
+    actions: summary.owedReadings.length > 0
+      ? h(Pill, { tone: 'warn' }, `${summary.owedReadings.length} 条欠着`)
+      : null,
+  },
+  summary.owedReadings.length === 0
+    ? h(Empty, { icon: '◔' }, '数据都齐了。')
+    : h('div', { className: 'ms-stack' }, summary.owedReadings.map((row) => h('div', {
+      key: row.id,
+      className: 'ms-row',
+      style: {
+        padding: '9px 11px', borderRadius: 10,
+        background: 'var(--gh-brown-06)',
+      },
+    },
+    h(Dot, { tone: 'warn' }),
+    h('span', { className: 'ms-truncate', style: { flex: 1 } }, '有一条发布还缺 24 小时数据'),
+    h(Button, { small: true, onClick: () => go('review') }, '去补'),
+    ))))
+
+  const factsBody = summary.facts.length === 0
+    ? h(Empty, { icon: '◔' }, '还没有归因结论。系统不会自己往画像里塞事实。')
+    : h('ul', { className: 'ms-timeline' }, summary.facts.map((fact) => h('li', { key: fact.id },
+      h('span', {
+        className: 'ms-tlmark',
+        style: {
+          background: 'color-mix(in srgb, var(--gh-accent) 12%, transparent)',
+          color: 'var(--gh-accent)',
+        },
+      }, String(fact.times)),
+      h('div', { className: 'ms-tlmain' },
+        h('div', { style: { fontSize: 13, lineHeight: 1.5 } }, fact.text),
+        h('div', { className: 'ms-muted', style: { marginTop: 3 } },
+          `${fact.origin === 'attribution' ? '来自归因' : '手动添加'} · 成立 ${fact.times} 次`),
+      ),
+    )))
 
   return h('div', { className: 'ms-page' },
-    summary.stale
-      ? h(Card, null,
-        h('div', { className: 'ms-row' },
-          h(Pill, { tone: 'warn' }, '该动手了'),
-          h('span', null, summary.staleDays === null
-            ? '这个账号还一条都没发过。'
-            : `已经 ${summary.staleDays} 天没发内容了。`),
-        ))
-      : null,
-
-    h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(6, minmax(0, 1fr))', gap: 8 } },
-      STEPS.map((step) => h('div', {
-        key: step.id,
-        onClick: () => go(step.page),
-        style: {
-          border: '1px solid var(--dsw-alias-border-subtle, #e6e6ec)',
-          borderRadius: 10,
-          padding: 10,
-          cursor: 'pointer',
-          background: summary.steps[step.id] > 0 ? 'var(--dsw-alias-bg-subtle, rgba(127,127,127,.07))' : 'transparent',
-        },
-      },
-      h('div', { style: { fontSize: 11, opacity: 0.6 } }, step.label),
-      h('div', { style: { fontSize: 22, fontWeight: 650 } }, String(summary.steps[step.id] ?? 0)),
-      h('div', { className: 'ms-muted', style: { fontSize: 11 } }, step.hint),
-      ))),
-
-    h('div', { className: 'ms-grid two' },
-      h(Card, { title: '今天该写' },
-        summary.write
-          ? h('div', null,
-            h('div', { style: { fontSize: 20, fontWeight: 650 } }, `#${summary.write.no}`),
-            h('div', { className: 'ms-muted', style: { margin: '4px 0 8px' } }, summary.write.problem),
-            h(Button, { small: true, onClick: () => go('ideas') }, '去选题池'),
-          )
-          : h(Empty, null, '没有待写选题。去发现或取材。')),
-      h(Card, { title: '该去抄数' },
-        summary.owedReadings.length === 0
-          ? h(Empty, null, '数据都齐了。')
-          : h('div', { className: 'ms-stack' }, summary.owedReadings.map((row) => h('div', {
-            key: row.id,
-            className: 'ms-row',
-          },
-          h('span', { style: { flex: 1 } }, '有一条发布还缺 24 小时数据'),
-          h(Button, { small: true, onClick: () => go('review') }, '去补'),
-          )))),
+    staleBanner,
+    h(Card, {
+      title: '这条流水线现在堵在哪',
+      actions: bottleneck
+        ? h(Pill, { tone: 'warn' }, `堵在「${bottleneck.step.label}」`)
+        : h(Pill, { tone: 'ok' }, '没有积压'),
+    },
+    h('div', { className: 'ms-grid three', style: { marginBottom: 16 } },
+      h(Stat, { label: '在制品', value: String(total), foot: '六步里还没走完的条目' }),
+      h(Stat, {
+        label: '最该动手的一步',
+        value: bottleneck ? bottleneck.step.label : '—',
+        foot: bottleneck ? `${bottleneck.count} 条卡在这里` : '这一轮已经跑完了',
+        tone: bottleneck ? 'warn' : undefined,
+      }),
+      h(Stat, {
+        label: '今天要写',
+        value: summary.write ? `#${summary.write.no}` : '—',
+        foot: summary.write ? '选题池里优先级最高的待写' : '选题池是空的',
+        tone: summary.write ? 'accent' : undefined,
+      }),
     ),
-
-    h(Card, { title: '归因教给我的' },
-      summary.facts.length === 0
-        ? h(Empty, null, '还没有归因结论。系统不会自己往画像里塞事实。')
-        : h('div', { className: 'ms-stack' }, summary.facts.map((fact) => h('div', {
-          key: fact.id,
-          style: { borderLeft: '2px solid var(--dsw-alias-accent-primary, #0a84ff)', paddingLeft: 10 },
-        },
-        h('div', null, fact.text),
-        h('div', { className: 'ms-muted', style: { fontSize: 11 } }, `${fact.origin === 'attribution' ? '来自归因' : '手动添加'} · 成立 ${fact.times} 次`),
-        )))),
+    funnel,
+    ),
+    h('div', { className: 'ms-grid two', style: { marginTop: 18 } }, writeCard, owedCard),
+    h(Card, {
+      title: '归因教给我的',
+      actions: summary.facts.length > 0
+        ? h('span', { className: 'ms-muted' }, `${summary.facts.length} 条`)
+        : null,
+    }, factsBody),
   )
 }

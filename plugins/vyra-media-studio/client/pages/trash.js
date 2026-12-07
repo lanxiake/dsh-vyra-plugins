@@ -1,4 +1,4 @@
-/**
+﻿/**
  * The recycle bin and the data exit.
  *
  * Both exist for the same reason: the user has put months into this workspace
@@ -12,7 +12,7 @@
 import { createElement as h, useCallback, useEffect, useState } from 'react'
 
 import { del, get, post } from '../api.js'
-import { Button, Card, Empty, Pill } from '../ui/kit.js'
+import { Button, Card, Empty, PageIntro, Pill } from '../ui/kit.js'
 
 /** What each trashed kind is called. */
 const KIND_LABEL = {
@@ -27,7 +27,7 @@ const KIND_LABEL = {
 /**
  * @param {{ state: object | null, reload: Function, toast: Function }} props
  */
-export function TrashPage({ state, reload, toast }) {
+export function TrashPage({ state, reload, toast , go }) {
   const accountId = state?.activeAccountId ?? null
   const [items, setItems] = useState([])
   const [loading, setLoading] = useState(true)
@@ -108,6 +108,10 @@ export function TrashPage({ state, reload, toast }) {
   if (!accountId) return null
 
   return h('div', { className: 'ms-page' },
+    h(PageIntro, {
+      purpose: '删掉的东西都在这。恢复用的是回收站自己的条目，原记录 id 早就不可用了。',
+      next: { label: '回今日', onClick: () => go?.('today') },
+    }),
     h(Card, { title: '数据' },
       h('div', { className: 'ms-row' },
         h(Button, { onClick: exportAll }, '导出全部数据'),

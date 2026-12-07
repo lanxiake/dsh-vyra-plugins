@@ -295,27 +295,39 @@ export function createPublishService(store) {
     return { ok: true, attributionRemoved: Boolean(attribution) }
   }
 
-  /** The week a page renders: every publish whose schedule falls inside it. */
-  function week(accountId, startDay) {
+  /**
+   * A stretch of days a page renders: every publish whose schedule falls inside.
+   *
+   * The span is a parameter rather than a constant because a week is enough to
+   * plan the next few posts but not enough to see a month's cadence, and that
+   * cadence is the thing this product exists to protect. Capped at 92 days so a
+   * caller cannot ask for a decade and get an unbounded payload.
+   */
+  function week(accountId, startDay, days = 7) {
     const start = new Date(`${startDay}T00:00:00`)
     if (Number.isNaN(start.getTime())) return fail('startDay 要写成 YYYY-MM-DD')
-    const days = []
-    for (let offset = 0; offset < 7; offset += 1) {
+    const span = Number(days)
+    if (!Number.isInteger(span) || span < 1 || span > 92) return fail('天数要在 1 到 92 之间')
+    const keys = []
+    for (let offset = 0; offset < span; offset += 1) {
       const day = new Date(start)
       day.setDate(start.getDate() + offset)
-      const key = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`
-      days.push(key)
+      keys.push(`${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`)
     }
     const rows = store.rows('publishes').filter((row) => row.accountId === accountId)
     const byDay = {}
-    for (const key of days) byDay[key] = []
+    for (const key of keys) byDay[key] = []
+    // A publish outside the window is not dropped silently: it is counted, so
+    // the page can say "还有 3 条在这段之外" instead of looking empty.
+    const outside = []
     for (const row of rows) {
       if (byDay[row.scheduledAt]) byDay[row.scheduledAt].push(withDerived(row))
+      else outside.push(withDerived(row))
     }
     const ready = store.rows('drafts')
       .filter((row) => row.accountId === accountId && row.status === 'ready')
       .filter((row) => !rows.some((publish) => publish.draftId === row.id))
-    return { ok: true, days, byDay, ready }
+    return { ok: true, days: keys, byDay, ready, outside }
   }
 
   return { list, check, schedule, setPlan, publish, setMetrics, addComment, remove, week }

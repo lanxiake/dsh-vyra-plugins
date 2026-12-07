@@ -1,4 +1,4 @@
-/**
+﻿/**
  * The draft board: one column per state, one drawer per draft.
  *
  * The drawer is where the handover to `dsh-vyra-media-desk` happens, and it
@@ -12,9 +12,7 @@
 import { createElement as h, useCallback, useEffect, useState } from 'react'
 
 import { del, get, patch, post } from '../api.js'
-import {
-  Button, Card, Dialog, Empty, Field, Pill, Select, TextInput,
-} from '../ui/kit.js'
+import { Button, Card, Dialog, Empty, Field, PageIntro, Pill, Select, TextInput } from '../ui/kit.js'
 
 /** The board columns, in order. */
 const COLUMNS = [
@@ -33,7 +31,7 @@ const ATTENTION = { situation: '处境认领', gap: '缺口牵引', verdict: '�
 /**
  * @param {{ state: object | null, reload: Function, toast: Function }} props
  */
-export function DraftsPage({ state, reload, toast }) {
+export function DraftsPage({ state, reload, toast , go }) {
   const accountId = state?.activeAccountId ?? null
   const [items, setItems] = useState([])
   const [hooks, setHooks] = useState([])
@@ -62,6 +60,10 @@ export function DraftsPage({ state, reload, toast }) {
   if (!accountId) return null
 
   return h('div', { className: 'ms-page' },
+    h(PageIntro, {
+      purpose: '一条内容从灵感到已发的工单。状态只能一步步往前走，跳到 待发 前必须有钩子。',
+      next: { label: '去排期', onClick: () => go?.('calendar') },
+    }),
     h('div', { className: 'ms-row', style: { marginBottom: 8 } },
       desk
         ? h('span', { className: 'ms-muted' },
@@ -79,7 +81,7 @@ export function DraftsPage({ state, reload, toast }) {
           const rows = items.filter((item) => item.status === column.id)
           return h('div', {
             key: column.id,
-            style: { background: 'var(--dsw-alias-bg-subtle, rgba(127,127,127,.08))', borderRadius: 12, padding: 8, minHeight: 180 },
+            style: { background: 'var(--gh-brown-06)', borderRadius: 12, padding: 8, minHeight: 180 },
           },
           h('div', { className: 'ms-row', style: { marginBottom: 8 } },
             h('b', { style: { fontSize: 12 } }, column.label),
@@ -93,7 +95,7 @@ export function DraftsPage({ state, reload, toast }) {
               onClick: () => setOpenId(item.id),
               style: {
                 background: 'var(--dsw-alias-bg-base, transparent)',
-                border: '1px solid var(--dsw-alias-border-subtle, #e6e6ec)',
+                border: '1px solid var(--gh-line-soft)',
                 borderRadius: 9,
                 padding: 8,
                 marginBottom: 6,
@@ -198,7 +200,7 @@ function DraftDialog({ accountId, draft, hooks, desk, onClose, onChanged, toast 
     h('div', { className: 'ms-stack' },
       draft.hooks.length === 0
         ? h('div', { className: 'ms-muted', style: { fontSize: 12 } }, '还没有钩子')
-        : draft.hooks.map((hook) => h('div', { key: hook.id, className: 'ms-row', style: { padding: '4px 0', borderBottom: '1px solid var(--dsw-alias-border-subtle, #e6e6ec)' } },
+        : draft.hooks.map((hook) => h('div', { key: hook.id, className: 'ms-row', style: { padding: '4px 0', borderBottom: '1px solid var(--gh-line-soft)' } },
           h('div', { style: { flex: 1 } },
             h('div', null, hook.text),
             h('div', { className: 'ms-muted' }, `${hook.text.length} 字 · ${ATTENTION[hook.attention] ?? ''}${hook.supports ? ` · ${hook.supports}` : ''}`),
@@ -239,7 +241,7 @@ function DraftDialog({ accountId, draft, hooks, desk, onClose, onChanged, toast 
           style: {
             whiteSpace: 'pre-wrap',
             fontSize: 12,
-            background: 'var(--dsw-alias-bg-subtle, rgba(127,127,127,.08))',
+            background: 'var(--gh-brown-06)',
             padding: 10,
             borderRadius: 8,
             maxHeight: 220,

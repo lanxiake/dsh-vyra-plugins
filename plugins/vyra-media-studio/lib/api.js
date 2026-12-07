@@ -178,7 +178,7 @@ export function routesFor(service, reach) {
     // ------------------------------------------------------------ publishes
     ['GET', '/publishes', async ({ query }) => service.publishes.list(accountOf(query))],
     ['GET', '/publishes/week', async ({ query }) => service.publishes.week(
-      accountOf(query), query.startDay ?? todayKey(),
+      accountOf(query), query.startDay ?? todayKey(), query.days ?? 7,
     )],
     ['POST', '/publishes/schedule', async ({ body }) => service.publishes.schedule(
       accountOf(undefined, body), body?.draftId, body?.day,

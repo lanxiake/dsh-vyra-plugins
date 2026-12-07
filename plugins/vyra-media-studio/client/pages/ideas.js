@@ -54,7 +54,7 @@ function sourceLabel(idea, teardowns, discoveries) {
 /**
  * @param {{ state: object | null, reload: Function, toast: Function, onDraft: Function }} props
  */
-export function IdeasPage({ state, reload, toast, onDraft }) {
+export function IdeasPage({ state, reload, toast, onDraft, go }) {
   const accountId = state?.activeAccountId ?? null
   const [items, setItems] = useState([])
   const [personas, setPersonas] = useState([])
@@ -134,7 +134,7 @@ export function IdeasPage({ state, reload, toast, onDraft }) {
         h(TextInput, { value: search, onChange: setSearch, placeholder: '搜索人群 / 问题 / 角度' })),
       h('Button', { variant: 'primary', onClick: () => setEditing({ mode: 'create' }) }, '＋ 新选题'),
     ),
-    selected.length > 0 ? h('div', { className: 'ms-row', style: { marginBottom: 8, padding: '6px 10px', borderRadius: 9, background: 'var(--dsw-alias-bg-subtle, rgba(127,127,127,.1))' } },
+    selected.length > 0 ? h('div', { className: 'ms-row', style: { marginBottom: 8, padding: '6px 10px', borderRadius: 9, background: 'var(--gh-brown-12)' } },
       h('span', null, `已选 ${selected.length} 条`),
       h('span', { className: 'ms-spacer' }),
       h(Button, { small: true, onClick: () => bulk('status', { status: 'writing' }) }, '标为在写'),

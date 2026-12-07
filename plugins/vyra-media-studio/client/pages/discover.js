@@ -1,4 +1,4 @@
-/**
+﻿/**
  * The discovery page: where outside content enters the workspace.
  *
  * The page is built around one rule the host half enforces and the UI must show:
@@ -13,7 +13,7 @@
 import { createElement as h, useCallback, useEffect, useState } from 'react'
 
 import { get, post, patch } from '../api.js'
-import { Button, Card, Dialog, Empty, Field, Pill, Select, TextInput, TextArea } from '../ui/kit.js'
+import { Button, Card, Dialog, Empty, Field, PageIntro, Pill, Select, TextArea, TextInput } from '../ui/kit.js'
 
 /** The channels this page offers up front. Others come from the probe. */
 const CHANNELS = [
@@ -33,7 +33,7 @@ const STATUS = {
 /**
  * @param {{ state: object | null, reload: Function, toast: Function, onOpenTeardown: Function }} props
  */
-export function DiscoverPage({ state, reload, toast, onOpenTeardown }) {
+export function DiscoverPage({ state, reload, toast, onOpenTeardown , go }) {
   const accountId = state?.activeAccountId ?? null
   const [items, setItems] = useState([])
   const [loading, setLoading] = useState(true)
@@ -112,6 +112,10 @@ export function DiscoverPage({ state, reload, toast, onOpenTeardown }) {
   if (!accountId) return null
 
   return h('div', { className: 'ms-page' },
+    h(PageIntro, {
+      purpose: '把看到的爆款和线索记下来。同一条链接只存一次，拆过的会被标记。',
+      next: { label: '去拆解', onClick: () => go?.('teardown') },
+    }),
     h(Card, { title: '从这里读外面的内容' },
       h('div', { className: 'ms-row', style: { marginBottom: 8 } },
         h('div', { style: { width: 170 } },
@@ -147,7 +151,7 @@ export function DiscoverPage({ state, reload, toast, onOpenTeardown }) {
                 h('div', null, item.title),
                 h('div', { className: 'ms-muted' },
                   item.blockedReason
-                    ? h('span', { style: { color: 'var(--dsw-alias-danger-primary, #d1242f)' } }, `抓取失败：${item.blockedReason}`)
+                    ? h('span', { style: { color: 'var(--gh-bad)' } }, `抓取失败：${item.blockedReason}`)
                     : (item.excerpt || item.body || '').slice(0, 80) || '—'),
               ),
               h('td', { className: 'ms-cellnum' }, item.stats?.likes ? String(item.stats.likes) : '—'),

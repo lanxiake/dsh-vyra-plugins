@@ -1,4 +1,4 @@
-/**
+﻿/**
  * The teardown page: five layers on the left, the open layer on the right.
  *
  * The navigation carries a completion dot per layer, because the useful
@@ -13,9 +13,7 @@
 import { createElement as h, useCallback, useEffect, useMemo, useState } from 'react'
 
 import { del, get, patch, post } from '../api.js'
-import {
-  Button, Card, Dialog, Empty, Field, Pill, Segmented, Select, TextArea, TextInput,
-} from '../ui/kit.js'
+import { Button, Card, Dialog, Empty, Field, PageIntro, Pill, Segmented, Select, TextArea, TextInput } from '../ui/kit.js'
 
 /** The five layers, in reader order. */
 const LAYERS = [
@@ -53,7 +51,7 @@ const GAP_REAL = [
 /**
  * @param {{ state: object | null, reload: Function, toast: Function, focus?: string }} props
  */
-export function TeardownPage({ state, reload, toast, focus }) {
+export function TeardownPage({ state, reload, toast, focus , go }) {
   const accountId = state?.activeAccountId ?? null
   const [items, setItems] = useState([])
   const [currentId, setCurrentId] = useState(null)
@@ -126,7 +124,11 @@ export function TeardownPage({ state, reload, toast, focus }) {
   if (!accountId) return null
 
   if (items.length === 0) {
-    return h('div', { className: 'ms-page' }, h(Card, null,
+    return h('div', { className: 'ms-page' },
+    h(PageIntro, {
+      purpose: '五层填满才算拆完：人群、钩子、结构、动作、分发。没填满的拆解不能拿来拆选题。',
+      next: { label: '去选题池', onClick: () => go?.('ideas') },
+    }), h(Card, null,
       h(Empty, null, '还没有拆解。去「发现」挑一条线索开拆，或者在这里新建一个。'),
     ))
   }
@@ -156,7 +158,7 @@ export function TeardownPage({ state, reload, toast, focus }) {
             className: 'ms-btn',
             style: {
               display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-              borderColor: layer === entry.id ? 'var(--dsw-alias-accent-primary, #0a84ff)' : undefined,
+              borderColor: layer === entry.id ? 'var(--gh-accent)' : undefined,
             },
             onClick: () => setLayer(entry.id),
           },

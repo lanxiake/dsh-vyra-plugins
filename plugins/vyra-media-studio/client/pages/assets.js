@@ -16,9 +16,7 @@
 import { createElement as h, useCallback, useEffect, useMemo, useState } from 'react'
 
 import { del, get, post } from '../api.js'
-import {
-  Button, Card, Dialog, Empty, Field, Pill, Segmented, Select, TextArea, TextInput,
-} from '../ui/kit.js'
+import { Button, Card, Dialog, Empty, Field, PageIntro, Pill, Segmented, Select, TextArea, TextInput } from '../ui/kit.js'
 
 /** The four kinds, in the order they are learned. */
 const KINDS = [
@@ -71,7 +69,7 @@ function toForm(kind, item) {
 /**
  * @param {{ state: object | null, reload: () => Promise<void>, toast: Function }} props
  */
-export function AssetsPage({ state, reload, toast }) {
+export function AssetsPage({ state, reload, toast , go }) {
   const [kind, setKind] = useState('persona')
   const [items, setItems] = useState([])
   const [loading, setLoading] = useState(true)
@@ -113,10 +111,15 @@ export function AssetsPage({ state, reload, toast }) {
   const label = KINDS.find((entry) => entry.id === kind).label
 
   return h('div', { className: 'ms-page' },
+    h(PageIntro, {
+      purpose: '受众、角度、钩子、系列 —— 这些是可复用的零件，选题时从这里取，不用每次重想。',
+      next: { label: '去选题', onClick: () => go?.('ideas') },
+    }),
     h('div', { className: 'ms-row', style: { marginBottom: 10 } },
       h('div', { className: 'ms-tabs' }, KINDS.map((entry) => h('button', {
         key: entry.id,
         type: 'button',
+        className: 'ms-tabs-item',
         'aria-selected': entry.id === kind,
         onClick: () => setKind(entry.id),
       }, entry.label))),

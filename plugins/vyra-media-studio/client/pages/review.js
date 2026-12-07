@@ -1,4 +1,4 @@
-/**
+﻿/**
  * The publish and review page.
  *
  * Two behaviours carry the weight here:
@@ -14,9 +14,7 @@
 import { createElement as h, useCallback, useEffect, useMemo, useState } from 'react'
 
 import { del, get, patch, post } from '../api.js'
-import {
-  Button, Card, Dialog, Empty, Field, Pill, Select, TextInput,
-} from '../ui/kit.js'
+import { Button, Card, Dialog, Empty, Field, PageIntro, Pill, Select, TextInput } from '../ui/kit.js'
 
 /** The six steps a publish record carries. */
 const STEPS = [
@@ -46,7 +44,7 @@ const METRICS = [
 /**
  * @param {{ state: object | null, reload: Function, toast: Function, focus?: string }} props
  */
-export function ReviewPage({ state, reload, toast, focus }) {
+export function ReviewPage({ state, reload, toast, focus , go }) {
   const accountId = state?.activeAccountId ?? null
   const [items, setItems] = useState([])
   const [drafts, setDrafts] = useState([])
@@ -150,7 +148,11 @@ export function ReviewPage({ state, reload, toast, focus }) {
   if (!accountId) return null
 
   if (!loading && items.length === 0) {
-    return h('div', { className: 'ms-page' }, h(Card, null,
+    return h('div', { className: 'ms-page' },
+    h(PageIntro, {
+      purpose: '录首小时和 24 小时两轮数据，看完播和点击偏离基线多少，再把结论写回画像或选题。',
+      next: { label: '回今日', onClick: () => go?.('today') },
+    }), h(Card, null,
       h(Empty, null, '还没有发布记录。工单推进到「待发」后，在「排产」里挑一天。'),
     ))
   }
@@ -280,7 +282,7 @@ export function ReviewPage({ state, reload, toast, focus }) {
       h('div', { className: 'ms-stack' }, current.comments.map((comment, index) => h('div', {
         key: index,
         className: 'ms-row',
-        style: { padding: '4px 0', borderBottom: '1px solid var(--dsw-alias-border-subtle, #e6e6ec)' },
+        style: { padding: '4px 0', borderBottom: '1px solid var(--gh-line-soft)' },
       },
       h('div', { style: { flex: 1 } },
         h('div', null, comment.text),
@@ -336,7 +338,7 @@ function AttributionBlock({ accountId, publishId, diagnosis, attribution, onChan
       h('div', { className: 'ms-stack' }, attribution.writeBacks.map((write) => h('div', {
         key: write.targetId,
         className: 'ms-row',
-        style: { padding: '5px 0', borderBottom: '1px solid var(--dsw-alias-border-subtle, #e6e6ec)' },
+        style: { padding: '5px 0', borderBottom: '1px solid var(--gh-line-soft)' },
       },
       h('div', { style: { flex: 1 } },
         h('div', null, write.target === 'evidence' ? '画像事实' : '选题优先级'),

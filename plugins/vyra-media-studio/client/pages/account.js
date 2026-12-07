@@ -1,4 +1,4 @@
-/**
+﻿/**
  * The account page: the one source every other page reads from.
  *
  * Three behaviours matter here, and each mirrors a rule the host enforces:
@@ -16,9 +16,7 @@
 import { createElement as h, useCallback, useEffect, useState } from 'react'
 
 import { del, get, patch, post } from '../api.js'
-import {
-  Button, Card, Dialog, Empty, Field, Pill, Select, TextArea, TextInput,
-} from '../ui/kit.js'
+import { Button, Card, Dialog, Empty, Field, PageIntro, Pill, Select, TextArea, TextInput } from '../ui/kit.js'
 
 /** Split a comma-separated list, the way the host half does. */
 function splitList(text) {
@@ -40,7 +38,7 @@ function blank(account) {
 /**
  * @param {{ state: object | null, reload: () => Promise<void>, toast: (text: string, bad?: boolean) => void }} props
  */
-export function AccountPage({ state, reload, toast }) {
+export function AccountPage({ state, reload, toast , go }) {
   const account = state?.account ?? null
   const [form, setForm] = useState(() => blank(account))
   const [errors, setErrors] = useState({})
@@ -120,6 +118,10 @@ export function AccountPage({ state, reload, toast }) {
 
   if (!account) {
     return h('div', { className: 'ms-page' },
+    h(PageIntro, {
+      purpose: '定位句三格是全系统的源头：谁、他卡在哪、你帮他解决哪一步。写不实，后面全部会空转。',
+      next: { label: '去资产库', onClick: () => go?.('assets') },
+    }),
       h(Card, { title: '建一个账号' },
         h('div', { className: 'ms-grid two' },
           h(Field, { label: '账号名字' }, h(TextInput, { value: form.name, onChange: set('name'), placeholder: '例如：我的 DSH 插件号' })),
@@ -175,7 +177,7 @@ export function AccountPage({ state, reload, toast }) {
       ? h(Empty, null, '还没有事实。系统不会自己往这里塞东西 —— 要么你手写，要么归因后采纳。')
       : account.facts.map((fact) => h('div', {
         key: fact.id,
-        style: { display: 'flex', gap: 8, alignItems: 'flex-start', padding: '6px 0', borderTop: '1px solid var(--dsw-alias-border-subtle, #e6e6ec)' },
+        style: { display: 'flex', gap: 8, alignItems: 'flex-start', padding: '6px 0', borderTop: '1px solid var(--gh-line-soft)' },
       },
       h('div', { style: { flex: 1 } },
         h('div', null, fact.text),
