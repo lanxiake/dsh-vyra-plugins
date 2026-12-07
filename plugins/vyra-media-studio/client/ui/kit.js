@@ -79,26 +79,19 @@ const STYLES = [
   '  --gh-line-strong: var(--dsw-alias-border-l4);',
 
   /* The filled pair.
-   NOT `button-primary-fill`. That token resolves to `brand-primary`, which is
-   `neutral-bluish-1000` — near-black in light mode, near-white in dark — with
-   an inverted label. Using it as "the accent colour" produced a solid black
-   button on a light page and a solid white one on a dark page, which is exactly
-   the pair of complaints this replaces.
+   This is verbatim what the sibling panel (`vyra-media-desk`) uses, and it is
+   the only combination verified to follow the host theme — that panel contains
+   no `prefers-color-scheme`, no `light-dark()`, and no theme detection at all.
+   It simply consumes the two tokens the host flips when the theme changes.
 
-   The accent is a **fixed hue that adapts by lightness**, not a borrowed
-   semantic token. Every filled control in this panel needs a colour that is
-   dark enough for white text in light mode and light enough for dark text in
-   dark mode; `light-dark()` keys off the `color-scheme` the host already sets
-   on the root, so it follows the theme with no token indirection to get wrong.
-
-   The two values are the same blue at two lightnesses, which keeps the accent
-   recognisably one colour across themes. */
-  '  --gh-accent: light-dark(#2f6feb, #4d93f8);',
-  '  --gh-accent-hover: light-dark(#1f5bd0, #6aa9fb);',
-  /* White on the light accent, near-black on the dark one: both pair to well
-     past 4.5:1 against the fills above. */
-  '  --gh-on-accent: light-dark(#ffffff, #0f1115);',
-  '  --gh-link: light-dark(#1f5bd0, #6aa9fb);',
+   `button-primary-fill` resolves to `brand-primary` (`neutral-bluish-1000`),
+   which reads as near-black in light mode and near-white in dark — that is the
+   host's own primary button, not a mistake. `label-primary-inverted` is its
+   guaranteed partner. Fetching either from anywhere else is what breaks it. */
+  '  --gh-accent: var(--dsw-alias-button-primary-fill);',
+  '  --gh-accent-hover: var(--dsw-alias-button-primary-hover);',
+  '  --gh-on-accent: var(--dsw-alias-label-primary-inverted);',
+  '  --gh-link: var(--dsw-alias-link);',
 
   /* Semantic states.
      One name per meaning, pointed at the host token that carries it. Earlier
@@ -130,12 +123,8 @@ const STYLES = [
   '.ms-root {',
   '  display: flex; flex-direction: column; height: 100%; min-height: 0; min-width: 0;',
   '  position: relative; overflow: hidden;',
-  /* `light-dark()` only switches when the used `color-scheme` lists both. The
-     host declares a single value on the root, which would pin the function to
-     its light branch in either theme. Declaring both here — on the panel root
-     only — lets the accent follow the rendered scheme without affecting the
-     rest of the app. */
-  '  color-scheme: light dark;',
+  /* No `color-scheme` override. The host owns it; declaring one here was part of
+     the confusion this file spent three rounds unlearning. */
   '  color: var(--gh-brown);',
   '  font-family: var(--gh-font); font-size: 15px; line-height: 1.75;',
   /* The sky: the one large blue area, graduating to cream at the horizon. */
