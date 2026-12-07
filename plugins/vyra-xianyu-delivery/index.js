@@ -1508,6 +1508,20 @@ export function apply(ctx, config = {}) {
       case 'exportConfig':
         // 导出当前账号的可搬迁配置（卡券/客服/网盘路径/商品绑定/发货记录）。
         return store.exportBundle({ accountId: account() })
+      // 把客服对话导出成单文件 HTML。
+      // DSH 的侧边栏渲染崩了（React #300）时，插件面板也可能打不开；
+      // 而对话数据在库里是完整的，缺的只是「能看」。这条路不依赖任何 UI。
+      case 'exportTranscript': {
+        const outPath = String(body.path || join(homedir(), '.dsh', 'xianyu-delivery', 'transcript.html'))
+        const { spawnSync } = await import('node:child_process')
+        const script = fileURLToPath(new URL('./scripts/export-transcript.mjs', import.meta.url))
+        const dbFile = join(homedir(), '.dsh', 'xianyu-delivery', 'data.sqlite')
+        const r = spawnSync(process.execPath, [script, dbFile, outPath], { timeout: 60000, windowsHide: true, encoding: 'utf8' })
+        if (r.status !== 0) {
+          throw new Error(`导出失败：${String(r.stderr || r.stdout || '').slice(0, 200)}`)
+        }
+        return { ok: true, path: outPath, output: String(r.stdout || '').trim() }
+      }
       case 'importConfig': {
         const bundle = body.bundle ?? body.data
         if (!bundle || typeof bundle !== 'object') throw new Error('导入内容为空或格式不对')
