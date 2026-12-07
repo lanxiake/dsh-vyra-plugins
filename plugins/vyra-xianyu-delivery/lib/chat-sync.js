@@ -290,6 +290,9 @@ export function createChatSync({ store, im, cli, account = () => '', log = () =>
     saveSessions(sessions)
 
     const targets = []
+    // 过滤原因计数：总数为 29 而 targets 为空时必须能看出是哪条规则挡的。
+    let noiseSkipped = 0
+    const sampleSkipped = []
     for (const s of sessions) {
       const cid = String(s.session_id || '')
       if (!cid) continue
@@ -301,11 +304,11 @@ export function createChatSync({ store, im, cli, account = () => '', log = () =>
       // 系统会话（推广号/通知/机器人）一律跳过：不回、不入库、不上面板。
       // 以前只在「不回复」的那一轮跳过，手动刷新时仍会写进 chat_meta，
       // 于是「闲鱼无忧卖」这类平台号一直挂在会话列表里。
-      if (isNoiseSession(s)) continue
+      if (isNoiseSession(s)) { noiseSkipped += 1; if (sampleSkipped.length < 3) sampleSkipped.push(`noise:${cid}:${String(s.peer_nick||'').slice(0,8)}:t${s.session_type}`); continue }
       // 「库里最后一条是买家发的、且没处理过」也要补：插件重启后 ts 没变，
       // 只靠 isNew 会永久漏掉重启期间进线的消息（2026-12-02 事故）。
       const pendingReply = reply && hasUnansweredBuyer(store, cid, accountId())
-      if (!force && !isNew && !hasUnread && !pendingReply) continue
+      if (!force && !isNew && !hasUnread && !pendingReply) { if (sampleSkipped.length < 3) sampleSkipped.push(`stale:${cid}:new=${isNew}:unread=${hasUnread}:pend=${pendingReply}`); continue }
       targets.push(s)
     }
 
@@ -329,10 +332,20 @@ export function createChatSync({ store, im, cli, account = () => '', log = () =>
       }
     }
 
+    // 记下 targets 的大小：total>0 而 scanned=0 时，唯一的解释就是这里为空。
+    // 之前只报 scanned，看不出是「拉不到」还是「被过滤光」，白查了好几轮。
+    stats.targetCount = targets.length
+    // 额外把「为什么被过滤」的计数带出去：41 个非噪音却 0 个 target，
+    // 只能是循环里的判定和预期不一致，必须有数字可对照。
+    stats.noiseCount = noiseSkipped
+    stats.debugSample = sampleSkipped.slice(0, 3)
+
     for (const s of targets) {
       const cid = String(s.session_id || '')
       stats.scanned += 1
       let history = []
+      // 记下来第一个真正要处理的会话，便于确认「targets 非空」这件事。
+      if (!stats.firstCid) stats.firstCid = cid
       try {
         await throttle()
         history = await im.history(cid, historyLimit)
