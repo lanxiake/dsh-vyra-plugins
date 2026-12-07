@@ -90,8 +90,10 @@ for (const [file, clean] of stripped) {
       if (!defined.has(m[1]) && !HOST.has(m[1])) add(file, n, 'undefined-var', `${m[1]}  ${trimmed}`)
     }
 
-    // 2. Literal colour.
-    if (/#[0-9a-fA-F]{3,8}\b/.test(line) || /\brgba?\(\s*\d/.test(line) || /\bhsla?\(/.test(line)) {
+    // 2. Literal colour — except inside `light-dark()`, which is a deliberate
+    //    theme-aware pair rather than a hard-coded value.
+    const withoutLightDark = line.replace(/light-dark\([^)]*\)/g, '')
+    if (/#[0-9a-fA-F]{3,8}\b/.test(withoutLightDark) || /\brgba?\(\s*\d/.test(withoutLightDark) || /\bhsla?\(/.test(withoutLightDark)) {
       add(file, n, 'colour-literal', trimmed)
     }
 

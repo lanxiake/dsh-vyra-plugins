@@ -206,6 +206,7 @@ export function MediaStudioApp() {
       h('div', { style: { flex: 1, minWidth: 0 } },
         loading ? h(Empty, null, '载入中…') : renderPage()),
     ),
+    // TEMPORARY DIAGNOSTIC — remove once the theme is confirmed.
     toast.node,
   )
 }

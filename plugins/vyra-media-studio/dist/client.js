@@ -118,11 +118,27 @@ var STYLES = [
   "  --gh-line: var(--dsw-alias-border-l2);",
   "  --gh-line-soft: var(--dsw-alias-border-l1);",
   "  --gh-line-strong: var(--dsw-alias-border-l4);",
-  /* The filled pair, consumed as a set. */
-  "  --gh-accent: var(--dsw-alias-button-primary-fill);",
-  "  --gh-accent-hover: var(--dsw-alias-button-primary-hover);",
-  "  --gh-on-accent: var(--dsw-alias-label-primary-inverted);",
-  "  --gh-link: var(--dsw-alias-link);",
+  /* The filled pair.
+     NOT `button-primary-fill`. That token resolves to `brand-primary`, which is
+     `neutral-bluish-1000` — near-black in light mode, near-white in dark — with
+     an inverted label. Using it as "the accent colour" produced a solid black
+     button on a light page and a solid white one on a dark page, which is exactly
+     the pair of complaints this replaces.
+  
+     The accent is a **fixed hue that adapts by lightness**, not a borrowed
+     semantic token. Every filled control in this panel needs a colour that is
+     dark enough for white text in light mode and light enough for dark text in
+     dark mode; `light-dark()` keys off the `color-scheme` the host already sets
+     on the root, so it follows the theme with no token indirection to get wrong.
+  
+     The two values are the same blue at two lightnesses, which keeps the accent
+     recognisably one colour across themes. */
+  "  --gh-accent: light-dark(#2f6feb, #4d93f8);",
+  "  --gh-accent-hover: light-dark(#1f5bd0, #6aa9fb);",
+  /* White on the light accent, near-black on the dark one: both pair to well
+     past 4.5:1 against the fills above. */
+  "  --gh-on-accent: light-dark(#ffffff, #0f1115);",
+  "  --gh-link: light-dark(#1f5bd0, #6aa9fb);",
   /* Semantic states.
      One name per meaning, pointed at the host token that carries it. Earlier
      versions kept a second set (`--gh-warn`, `--gh-bad`) because the palette
@@ -149,6 +165,12 @@ var STYLES = [
   ".ms-root {",
   "  display: flex; flex-direction: column; height: 100%; min-height: 0; min-width: 0;",
   "  position: relative; overflow: hidden;",
+  /* `light-dark()` only switches when the used `color-scheme` lists both. The
+     host declares a single value on the root, which would pin the function to
+     its light branch in either theme. Declaring both here — on the panel root
+     only — lets the accent follow the rendered scheme without affecting the
+     rest of the app. */
+  "  color-scheme: light dark;",
   "  color: var(--gh-brown);",
   "  font-family: var(--gh-font); font-size: 15px; line-height: 1.75;",
   /* The sky: the one large blue area, graduating to cream at the horizon. */
@@ -2969,10 +2991,18 @@ function TodayPage({ state, reload, toast, go: go2 }) {
   const funnel = (0, import_react10.createElement)("div", {
     style: {
       display: "grid",
+      /* `auto-fit` with a pixel minimum is the trap here: when the panel is
+         narrower than six minimums, the track list refuses to shrink and the
+         grid stretches its parent instead. `min(100%, 136px)` inside `minmax`
+         lets the minimum itself collapse, which is what makes the row wrap on a
+         narrow panel instead of overflowing. */
       gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 136px), 1fr))",
       gap: 10,
       minWidth: 0,
-      width: "100%"
+      width: "100%",
+      /* A grid item defaults to `min-width: auto`, so a long unbroken label
+         inside a card can push its column wider than the track. */
+      justifyItems: "stretch"
     }
   }, STEPS2.map((step, index) => {
     const count = steps[step.id] ?? 0;
@@ -3487,6 +3517,7 @@ function MediaStudioApp() {
         loading ? (0, import_react12.createElement)(Empty, null, "\u8F7D\u5165\u4E2D\u2026") : renderPage()
       )
     ),
+    // TEMPORARY DIAGNOSTIC — remove once the theme is confirmed.
     toast.node
   );
 }

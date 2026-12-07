@@ -100,10 +100,18 @@ export function TodayPage({ state, reload, toast, go }) {
   const funnel = h('div', {
     style: {
       display: 'grid',
+      /* `auto-fit` with a pixel minimum is the trap here: when the panel is
+         narrower than six minimums, the track list refuses to shrink and the
+         grid stretches its parent instead. `min(100%, 136px)` inside `minmax`
+         lets the minimum itself collapse, which is what makes the row wrap on a
+         narrow panel instead of overflowing. */
       gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 136px), 1fr))',
       gap: 10,
       minWidth: 0,
       width: '100%',
+      /* A grid item defaults to `min-width: auto`, so a long unbroken label
+         inside a card can push its column wider than the track. */
+      justifyItems: 'stretch',
     },
   }, STEPS.map((step, index) => {
     const count = steps[step.id] ?? 0
