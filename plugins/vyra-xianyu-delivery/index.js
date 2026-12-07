@@ -291,6 +291,13 @@ export function apply(ctx, config = {}) {
       join(homedir(), '.dsh', 'market', 'skills'),
       join(homedir(), '.agents', 'skills'),
       join(homedir(), '.claude', 'skills'),
+      // 额外目录：技能散落在各个项目仓库里时，不必复制进 ~/.dsh/skills。
+      // 逗号或分号分隔；支持 ~ 和 %ENV%。空项自动忽略。
+      ...String(cfg.ai?.extraSkillDirs || '')
+        .split(/[,;\n]/)
+        .map((s) => String(s || '').trim())
+        .filter(Boolean)
+        .map((s) => (s.startsWith('~') ? join(homedir(), s.slice(1)) : s)),
       fileURLToPath(new URL('./builtin-skills', import.meta.url)),
     ],
   })
@@ -332,6 +339,13 @@ export function apply(ctx, config = {}) {
       join(homedir(), '.dsh', 'market', 'skills'),
       join(homedir(), '.agents', 'skills'),
       join(homedir(), '.claude', 'skills'),
+      // 额外目录：技能散落在各项目仓库里时不必复制进 ~/.dsh/skills。
+      // 必须和 createAi 的 skillRoots 用同一份配置，否则「面板能选、Agent 读不到」。
+      ...String(cfg.ai?.extraSkillDirs || '')
+        .split(/[,;\n]/)
+        .map((s) => String(s || '').trim())
+        .filter(Boolean)
+        .map((s) => (s.startsWith('~') ? join(homedir(), s.slice(1)) : s)),
       // 插件自带的技能（网盘、客服流程），随包分发。
       fileURLToPath(new URL('./builtin-skills', import.meta.url)),
     ]

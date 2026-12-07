@@ -20,5 +20,8 @@
           provider: ''         # 留空用 profile 默认模型
           model: ''            # 建议显式指定，空着会跟随 profile 默认（见下方说明）
           skillsDir: ''        # 默认 ~/.dsh/skills
+          # 额外的技能目录，逗号分隔。技能散落在各项目仓库里时用这个，
+          # 不必复制进 ~/.dsh/skills（复制会两份不同步）。
+          extraSkillDirs: 'C:\myself\projects\my\open-source\wechat-assistant\.claude\skills'
           cooldownSeconds: 8
           maxRepliesPerChat: 8

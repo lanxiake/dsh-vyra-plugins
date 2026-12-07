@@ -59,11 +59,16 @@ export function createAi({ config = {}, store, agent, logger = () => {}, toolNam
   // 都做成懒取闭包——插件 apply 时它们可能还没注册。
   const defaultModel = () => (typeof getDefaultModel === 'function' ? getDefaultModel() : null)
   const skillsDir = String(ai.skillsDir || join(homedir(), '.dsh', 'skills'))
-  // 技能可能在多个目录里（默认目录、市场、agents、claude、插件内置），
+  // 技能可能在多个目录里（默认目录、市场、agents、claude、额外目录、插件内置），
   // 只看一个目录会出现「配置了技能但 Agent 说没有」。
+  const extraRoots = String(ai.extraSkillDirs || '')
+    .split(/[,;\n]/)
+    .map((s) => String(s || '').trim())
+    .filter(Boolean)
+    .map((s) => (s.startsWith('~') ? join(homedir(), s.slice(1)) : s))
   const roots = Array.isArray(skillRoots) && skillRoots.length
     ? skillRoots
-    : [skillsDir, join(homedir(), '.dsh', 'market', 'skills'), join(homedir(), '.agents', 'skills'), join(homedir(), '.claude', 'skills')]
+    : [skillsDir, join(homedir(), '.dsh', 'market', 'skills'), join(homedir(), '.agents', 'skills'), join(homedir(), '.claude', 'skills'), ...extraRoots]
   const cooldownSeconds = Number(ai.cooldownSeconds) || 8
   const maxRepliesPerChat = Number(ai.maxRepliesPerChat) || 8
   // 空 = auto：DSH agent 可用就用它，否则退回直连接口。
