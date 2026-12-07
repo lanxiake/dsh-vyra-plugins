@@ -37,15 +37,19 @@ check('返回 await 与条数，前端可直接展示', () => {
 check('有 serviceChatMessages op（看完整对话）', () => {
   assert(/case 'serviceChatMessages'/.test(INDEX), '缺少 serviceChatMessages')
 })
-check('消息去重（双路径并发写入的同一句）', () => {
+check('消息去重（同一条被落库两次）', () => {
   const i = INDEX.indexOf("case 'serviceChatMessages'")
-  const seg = INDEX.slice(i, i + 1200)
-  assert(/const seen = new Set\(\)/.test(seg), '没有去重')
-  assert(/m\.send_user_id\}\|\$\{String\(m\.text/.test(seg), '去重键不对')
+  // 截到下一个 case 为止，避免写死长度导致代码一长就漏检
+  const nextCase = INDEX.indexOf("case '", i + 10)
+  const seg = INDEX.slice(i, nextCase > i ? nextCase : i + 4000)
+  assert(/const clusters = \[\]/.test(seg), '没有聚簇去重')
+  assert(/const sameBody = last &&/.test(seg), '没有正文判定')
+  assert(/const score = \(m\) =>/.test(seg), '没有打分函数')
 })
 check('标出哪条是我方发的', () => {
   const i = INDEX.indexOf("case 'serviceChatMessages'")
-  const seg = INDEX.slice(i, i + 1400)
+  const nextCase = INDEX.indexOf("case '", i + 10)
+  const seg = INDEX.slice(i, nextCase > i ? nextCase : i + 4000)
   assert(/mine: String\(m\.send_user_id/.test(seg), '没有 mine 标记')
 })
 
