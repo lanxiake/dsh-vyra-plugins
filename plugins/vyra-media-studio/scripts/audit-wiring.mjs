@@ -1,0 +1,50 @@
+/**
+ * Prove the stylesheet actually reaches React, in the component the host mounts.
+ *
+ * Every previous check inspected CSS text. This one checks the wiring: does the
+ * app component render `<Styles/>`, and is that what `client.js` exports into
+ * the `main` slot? A perfectly correct stylesheet that nothing renders explains
+ * "the file is right but the page is wrong".
+ */
+import { readFileSync } from 'node:fs'
+
+const app = readFileSync('client/app.js', 'utf8')
+const entry = readFileSync('client/index.js', 'utf8')
+const kit = readFileSync('client/ui/kit.js', 'utf8')
+
+const checks = []
+
+// 1. Styles must be exported and render a <style> element containing STYLES.
+checks.push(['kit exports Styles', /export function Styles\s*\(/.test(kit)])
+checks.push(['Styles renders a style element', /h\('style',\s*null,\s*STYLES\)/.test(kit)])
+
+// 2. STYLES must be non-trivially long.
+const stylesLiteral = kit.slice(kit.indexOf('const STYLES ='), kit.indexOf('.join(', kit.indexOf('const STYLES =')))
+checks.push([`STYLES is built from many rules (${(stylesLiteral.match(/^\s*'/gm) ?? []).length} literals)`,
+  (stylesLiteral.match(/^\s*'/gm) ?? []).length > 100])
+
+// 3. The app component must import and render it.
+checks.push(['app imports Styles', /import\s*\{[^}]*Styles[^}]*\}\s*from\s*'\.\/ui\/kit\.js'/.test(app)])
+checks.push(['app renders <Styles/>', /h\(Styles\)/.test(app)])
+
+// 4. The root returned by the app must carry .ms-root AND contain Styles.
+const rootIdx = app.indexOf("className: 'ms-root'")
+const stylesIdx = app.indexOf('h(Styles)')
+checks.push(['Styles is inside the .ms-root element', rootIdx !== -1 && stylesIdx > rootIdx])
+
+// 5. The entry point must mount the app component into the main slot.
+checks.push(['index.js registers MediaStudioApp in main', /slots\.register\(\{\s*name:\s*'main'[\s\S]*\},\s*MediaStudioApp\)/.test(entry)])
+
+let failed = 0
+for (const [label, ok] of checks) {
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${label}`)
+  if (!ok) failed += 1
+}
+
+// Print the actual render head so the order is visible.
+const head = app.indexOf("h('div', { className: 'ms-root' }")
+console.log('\n── render head ──')
+console.log(app.slice(head, head + 200))
+
+console.log(failed === 0 ? '\nwiring ok' : `\n${failed} wiring problem(s)`)
+if (failed) process.exitCode = 1
