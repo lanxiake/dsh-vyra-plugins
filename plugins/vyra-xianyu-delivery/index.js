@@ -1057,15 +1057,15 @@ export function apply(ctx, config = {}) {
             awaiting = Boolean(last.send_user_id) && !lastFromMe && Number(last.content_type) === 1
           }
         } catch { /* 读不到就当未知 */ }
+        // 用户手动「忽略」过的会话不再算待回复（对话已收尾）。
+        const ignored = store.isHandled('ignore', cid)
+        if (ignored) awaiting = false
         return {
           ...row,
           label: chatLabel(row),
-          // 该买家会话在 DSH 里对应的 sessionId（agent.js 的规则：xianyu-<cid>）。
-          // 前端靠它「打开 DSH 会话」，所以必须在列表里带出去，
-          // 不能让前端自己拼——拼错了点开就是另一个人的对话。
-          dshSessionId: `xianyu-${String(row.session_id || '').replace(/[^0-9a-zA-Z_-]/g, '') || 'chat'}`,
           awaiting,
           lastFromMe,
+          ignored,
         }
       }),
       source: 'db',
@@ -1521,6 +1521,19 @@ export function apply(ctx, config = {}) {
       case 'agentDiagClear':
         clearAgentDiag()
         return { ok: true }
+      // 标记/取消忽略某个会话：对话收尾了（「谢谢」「好的」这种）不该一直算待回复。
+      // 用 handled_events 存（kind=ignore），不新增表也不动聊天记录。
+      case 'ignoreChat': {
+        const cid = String(body.cid || '').trim()
+        if (!cid) throw new Error('缺少 cid')
+        const ignore = body.ignore !== false
+        if (ignore) {
+          store.markHandled('ignore', cid, { cid, action: 'ignored' })
+        } else {
+          store.unmarkHandled('ignore', cid)
+        }
+        return { ok: true, cid, ignored: ignore }
+      }
       // 客服的对话记录：面板里点某个客服 →「对话记录」看它处理过的买家会话。
       // 数据全在自己库里（chat_meta + chat_messages），不依赖 DSH 会话，
       // 因为 agent 循环被 pre-step 拦掉后，DSH 那边其实没有对话内容。

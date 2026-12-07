@@ -158,7 +158,29 @@ window.__ModuleLoader__.load({
 
     function OrdersTab(props) {
       const { orders, localOrders, onRefresh, loading, onDetail, pager, onPage } = props
-      const list = orders.length ? orders : localOrders
+      // 以**本地库**为准，远端列表只用来补平台状态（status / 平台侧字段）。
+      //
+      // 以前是 `orders.length ? orders : localOrders`——远端只要返回几条，
+      // 就直接顶掉库里的全量，于是「先显示部分、刷新才出全部」。
+      // 远端接口本身也只给最近一页，它从来不是完整集合。
+      const byNo = new Map()
+      for (const o of (localOrders || [])) {
+        const k = String(o.order_no || o.id || '')
+        if (k) byNo.set(k, { ...o })
+      }
+      for (const o of (orders || [])) {
+        const k = String(o.order_no || o.id || '')
+        if (!k) continue
+        const base = byNo.get(k)
+        // 远端字段覆盖同名项（拿它的平台状态），但本地独有的字段（local_state、
+        // fail_reason、delivered…）必须保住。
+        byNo.set(k, base ? { ...base, ...o, local_state: base.local_state || o.local_state } : o)
+      }
+      const list = [...byNo.values()].sort((a, b) => {
+        const ta = Date.parse(String(a.updated_at || a.created_at || '').replace(' ', 'T')) || 0
+        const tb = Date.parse(String(b.updated_at || b.created_at || '').replace(' ', 'T')) || 0
+        return tb - ta
+      })
       const when = (o) => o.updated_at || o.created_at || ''
 
       // 平台已发货 / 交易成功，或插件已完成的订单，不再显示历史失败原因。
@@ -1171,7 +1193,7 @@ window.__ModuleLoader__.load({
     }
 
     function ChatTab(props) {
-      const { chats: rawChats, activeChat, messages, replyText, setReplyText, onPick, onSend, onRefresh, busy, selfUserId, avatars = {}, openDshSession } = props
+      const { chats: rawChats, activeChat, messages, replyText, setReplyText, onPick, onSend, onRefresh, busy, selfUserId, avatars = {} } = props
       const chats = [...rawChats].sort((a, b) => (b.ts || 0) - (a.ts || 0))
       // 「谁在等回复」是客服每天最关心的两件事之一（另一件是发货）。
       // 默认把待回复的顶到最前：不然 49 个会话里翻找哪个买家还没人理，
@@ -1182,6 +1204,15 @@ window.__ModuleLoader__.load({
         if (Boolean(a.awaiting) !== Boolean(b.awaiting)) return a.awaiting ? -1 : 1
         return (b.ts || 0) - (a.ts || 0)
       })
+      /** 标记/取消忽略：对话收尾（「谢谢」「好的」）后不该一直算待回复。 */
+      const toggleIgnore = async (c) => {
+        try {
+          await rpc({ op: 'ignoreChat', cid: c.session_id, ignore: !c.ignored }, 30000)
+          if (typeof props.onIgnoreChanged === 'function') await props.onIgnoreChanged()
+        } catch (e) {
+          window.alert(`操作失败：${e.message || e}`)
+        }
+      }
       const bodyRef = useRef(null)
       useEffect(() => {
         const el = bodyRef.current
@@ -1226,6 +1257,9 @@ window.__ModuleLoader__.load({
                     c.awaiting ? h('span', {
                       style: { flex: 'none', fontSize: '10px', padding: '1px 5px', borderRadius: '6px', background: 'rgba(220,38,38,.15)', color: '#dc2626', fontWeight: 600 },
                     }, '待回复') : null,
+                    c.ignored ? h('span', {
+                      style: { flex: 'none', fontSize: '10px', padding: '1px 5px', borderRadius: '6px', background: 'rgba(127,127,127,.15)', opacity: 0.7 },
+                    }, '已忽略') : null,
                     h('span', { style: { fontSize: '11px', opacity: 0.55, flex: 'none' } }, fmtTime(c.ts))),
                   h('div', { style: { fontSize: '12px', opacity: 0.65, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', marginTop: '2px' } }, c.last_msg || ''),
                 ),
@@ -1241,21 +1275,19 @@ window.__ModuleLoader__.load({
                 h('div', { style: { flex: 1, minWidth: 0 } },
                   h('div', { style: { fontWeight: 600, fontSize: '14px' } }, peerLabel(activeChat)),
                   activeChat.item_title ? h('div', { style: { ...S.muted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, activeChat.item_title) : null),
-                // 直接跳到这条买家会话在 DSH 里的对话，看完整上下文/继续追问。
-                activeChat.dshSessionId
-                  ? h('button', {
-                    style: { ...S.btn, flex: 'none', padding: '4px 10px', fontSize: '12px' },
-                    title: `在 DSH 中打开 ${activeChat.dshSessionId}`,
-                    onClick: () => {
-                      const ok = typeof openDshSession === 'function'
-                        && openDshSession(activeChat.dshSessionId)
-                      if (!ok) {
-                        // 服务不可用（宿主精简/版本不同）时说清楚，别让人以为点了没反应。
-                        window.alert('当前宿主不支持打开会话（缺少 uiWorkspace 服务）。\n会话 ID：' + activeChat.dshSessionId)
-                      }
-                    },
-                  }, '打开 DSH 会话')
-                  : null,
+                // 对话收尾了就忽略掉，别让它一直占着「待回复」。
+                // （原来这里是「打开 DSH 会话」按钮，已移除：回复不走 DSH 会话，
+                //   点开只会是个空壳，反而误导。）
+                h('button', {
+                  style: {
+                    ...S.btn, flex: 'none', padding: '4px 10px', fontSize: '12px',
+                    ...(activeChat.ignored
+                      ? { color: '#0f9d6e', borderColor: 'rgba(15,157,110,.45)' }
+                      : { color: '#d97706', borderColor: 'rgba(217,119,6,.4)' }),
+                  },
+                  title: activeChat.ignored ? '恢复为待回复状态' : '对话已收尾，不再标记为待回复',
+                  onClick: () => toggleIgnore(activeChat),
+                }, activeChat.ignored ? '取消忽略' : '标记忽略'),
                 h('span', { style: { ...S.muted, flex: 'none' } }, fmtTime(activeChat.ts))),
               h('div', { key: 'body', ref: bodyRef, style: { flex: 1, minHeight: 0, overflow: 'auto', padding: '14px', display: 'flex', flexDirection: 'column', gap: '10px' } },
                 messages.length === 0 ? h('div', { style: S.empty }, '没有可显示的消息') : null,
@@ -3028,8 +3060,8 @@ window.__ModuleLoader__.load({
           // 面板「刷新」= 真正去闲鱼拉一次增量；平时切页只读库。
           onRefresh: () => loadChats({ refresh: true }), busy,
           selfUserId: (auth && auth.unb) || '', avatars, events,
-          // 透传给 ChatTab 头部那个「打开 DSH 会话」按钮。
-          openDshSession: props.openDshSession,
+          // 透传给 ChatTab 头部的「标记忽略」按钮：改完要重拉列表。
+          onIgnoreChanged: () => loadChats({ refresh: false }),
         }) : null,
         tab === 'orders' ? h(OrdersTab, {
           orders: remoteOrders,
@@ -3118,64 +3150,9 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      // uiWorkspace 用于「打开 DSH 会话」；它是客户端服务，宿主一定提供，
-      // 但仍用 ctx.get 做存在性判断，避免宿主精简时整个插件起不来。
+      // 只依赖插槽：回复走 llm 直连，不再需要 DSH 的 uiWorkspace / 会话。
       inject: ['slots'],
       apply(ctx) {
-        // 「打开 DSH 会话」要真正切到那条对话，靠官方的 uiWorkspace.openSession。
-        //
-        // 注意服务怎么拿：客户端服务是**懒挂载**的（workspace UI 可能比这个面板后
-        // 挂上），所以不能在 apply 里一次性 ctx.get 了事——那时它往往是空的。
-        // 正确做法是把取服务写成闭包，作为槽位的 inject 交给宿主，由宿主在渲染前
-        // 调用，拿到的才是当前真实可用的实例。
-        /** 交给宿主在渲染前懒取；拿不到时返回 null，组件据此禁用按钮。 */
-        const workspaceOf = () => {
-          try {
-            return (typeof ctx.get === 'function' ? ctx.get('uiWorkspace') : null) || ctx.uiWorkspace || null
-          } catch {
-            return null
-          }
-        }
-        const openDshSession = (sessionId) => {
-          const id = String(sessionId || '').trim()
-          if (!id) return false
-          try {
-            const ws = workspaceOf()
-            if (ws?.openSession) {
-              // 先确认这条 DSH 会话真的存在，否则 openSession 会打开一个空壳。
-              // 会话是「买家来消息时才创建」的：清空过工作区、或这条聊天还没
-              // 触发过 AGENT，目录里就没有它。这种情况要说清楚，不能假装跳转成功。
-              const exists = sessionExists(id)
-              if (exists === false) {
-                window.alert(
-                  '这条闲鱼会话还没有对应的 DSH 对话。\n\n'
-                  + 'DSH 对话是在买家来消息、AGENT 真正处理时才创建的。\n'
-                  + '这条聊天当前没有待处理消息，所以还没有可打开的会话。\n\n'
-                  + `会话 ID：${id}`,
-                )
-                return false
-              }
-              ws.openSession(id)
-              return true
-            }
-          } catch { /* 下面统一返回 false */ }
-          return false
-        }
-
-        /**
-         * 该 sessionId 在宿主会话列表里是否存在。
-         * 返回 true/false；拿不到列表时返回 null（未知，交给调用方放行）。
-         */
-        const sessionExists = (id) => {
-          try {
-            const svc = (typeof ctx.get === 'function' ? ctx.get('sessions') : null) || ctx.sessions
-            const list = svc?.list?.getSnapshot?.()
-            if (!list || !Array.isArray(list.ids)) return null
-            return list.ids.includes(id)
-          } catch {
-            return null
-          }
-        }
         ctx.slots.inject('sidebar.panellist', () =>
           ctx.slots.register(
             { name: 'sidebar.panellist', id: 'xianyu-delivery', order: 60, label: () => '闲鱼客服' },
@@ -3183,30 +3160,10 @@ window.__ModuleLoader__.load({
           )
         )
         ctx.slots.inject('main', () =>
-          // 包装一层只是为了塞 openDshSession；props 可能为空（精简宿主/test 替身
-          // 会无参调用组件），所以给个默认对象，别让展开直接把面板打崩。
-          // inject 让宿主在渲染前懒取 uiWorkspace——它在 apply 阶段通常还没挂上。
-          ctx.slots.register({
-            name: 'main',
-            key: 'xianyu-delivery',
-            inject: () => ({ workspace: workspaceOf }),
-          }, (props = {}) => {
-            // workspace 是宿主按 inject 懒取后塞进来的 getter；优先用它，
-            // 因为那才是「渲染这一刻」真实可用的实例。
-            const merged = {
-              ...props,
-              openDshSession: (sessionId) => {
-                const id = String(sessionId || '').trim()
-                if (!id) return false
-                try {
-                  const ui = props.workspace && props.workspace()
-                  if (ui?.openSession) { ui.openSession(id); return true }
-                } catch { /* 退回下面的 openDshSession */ }
-                return openDshSession(id)
-              },
-            }
-            return h(XianyuDelivery, merged)
-          }))
+          // 包装只为给 props 一个默认值：精简宿主/test 替身会无参调用组件，
+          // 展开 undefined 会把整个面板打崩。
+          ctx.slots.register({ name: 'main', key: 'xianyu-delivery' },
+            (props = {}) => h(XianyuDelivery, props)))
       },
     }
   },
