@@ -768,10 +768,19 @@ export function createStore(file) {
       if (!orderNo) return false
       const acc = String(accountId || '')
       if (!bound(acc)) return false
+      // 平台同步来的订单，state 必须按平台状态推导，不能一律 pending。
+      //
+      // 现场：15 条平台订单（3 交易关闭 / 4 已发货 / 8 交易成功）全被写成
+      // state=pending，界面显示「pending」——但它们都不需要插件再发货了。
+      // pending 只该表示「平台确认已付款、等插件发货」。
+      const status = String(o.status || '')
+      const initialState = /交易关闭|已关闭|已取消|退款/.test(status) ? 'closed'
+        : /已发货|交易成功|已完成|已收货/.test(status) ? 'done'
+          : 'pending'
       db.prepare(`
         INSERT INTO orders (order_no, account_id, item_id, spec_name, spec_value,
                             buyer_id, buyer_nick, quantity, amount, state, status, source)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, 'platform')
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'platform')
         ON CONFLICT(order_no) DO UPDATE SET
           item_id    = CASE WHEN excluded.item_id    != '' THEN excluded.item_id    ELSE orders.item_id    END,
           spec_name  = CASE WHEN excluded.spec_name  != '' THEN excluded.spec_name  ELSE orders.spec_name  END,
@@ -780,13 +789,20 @@ export function createStore(file) {
           buyer_nick = CASE WHEN excluded.buyer_nick != '' THEN excluded.buyer_nick ELSE orders.buyer_nick END,
           quantity   = CASE WHEN excluded.quantity   > 0  THEN excluded.quantity   ELSE orders.quantity   END,
           amount     = CASE WHEN excluded.amount     != '' THEN excluded.amount     ELSE orders.amount     END,
-          status     = CASE WHEN excluded.status     != '' THEN excluded.status     ELSE orders.status     END
+          status     = CASE WHEN excluded.status     != '' THEN excluded.status     ELSE orders.status     END,
+          -- state 只允许从「还没有结论」推进到有结论，绝不能把插件已完成的退回。
+          -- 否则已完成订单会被平台状态覆盖成 closed/done，丢掉发货历史。
+          state      = CASE
+                         WHEN orders.state IN ('completed', 'blocked', 'send_failed', 'processing') THEN orders.state
+                         WHEN orders.source = 'platform' THEN excluded.state
+                         ELSE orders.state
+                       END
       `).run(
         orderNo, acc,
         String(o.item_id || ''), String(o.spec_name || ''), String(o.spec_value || ''),
         String(o.buyer_id || ''), String(o.buyer_nick || ''),
         Number(o.quantity) || 1, String(o.amount || ''),
-        String(o.status || ''),
+        initialState, status,
       )
       return true
     },

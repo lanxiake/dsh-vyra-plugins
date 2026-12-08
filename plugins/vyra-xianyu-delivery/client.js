@@ -202,8 +202,25 @@ window.__ModuleLoader__.load({
           return h('span', { style: S.tag('completed') },
             `${platform}${local && local !== 'completed' ? ` · 插件 ${local}` : ''}`)
         }
+        // 插件侧状态的中文说法。done/closed 是「平台同步来的、不需要插件发货」的
+// 终态，直接显示英文会让人以为还在排队。
+        const LOCAL_LABEL = {
+          pending: '待发货',
+          processing: '发货中',
+          completed: '已发货',
+          blocked: '发货受阻',
+          send_failed: '发送失败',
+          done: '无需发货',
+          closed: '已关闭',
+        }
+        const localLabelOf = (s) => LOCAL_LABEL[String(s || '')] || String(s || '')
+
         if (local) {
-          return h('span', { style: S.tag(local) }, `${local}${o.delivered ? ` ${o.delivered}张` : ''}`)
+          // done / closed 表示这条订单不需要插件再处理，用中性色；
+          // 其余（待发货/发货中/受阻）才用彩色强调。
+          const quiet = local === 'done' || local === 'closed'
+          return h('span', { style: S.tag(quiet ? '' : local) },
+            `${localLabelOf(local)}${o.delivered ? ` ${o.delivered}张` : ''}`)
         }
         return h('span', { style: S.tag(platform) }, platform || '未处理')
       }
