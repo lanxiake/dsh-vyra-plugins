@@ -1701,10 +1701,25 @@ export function apply(ctx, config = {}) {
         return cli.items(Number(body.limit) || 50)
       case 'remoteOrders': {
         const page = await cli.soldList(1, String(body.queryCode || 'ALL'))
+        const platform = page.orders || []
+        // 关键：把平台订单落库，而不是只在内存里合并展示。
+        // 以前每次进订单页现拉一遍、用完即弃，库里永远只有「插件处理过的」
+        // 那几条，看着像丢数据。
+        let synced = 0
+        for (const o of platform) {
+          try {
+            if (store.upsertPlatformOrder(o, account())) synced += 1
+          } catch (err) {
+            log(`upsert platform order ${o?.order_no} failed: ${err?.message || err}`)
+          }
+        }
+        if (synced) log(`平台订单已落库 ${synced} 条`)
+        // 落库后直接从库里读回来（这样本地独有的 local_state 之类天然带上）。
         const local = new Map(store.recentOrders(500, account()).map((o) => [o.order_no, o]))
         return {
           total: page.total,
-          orders: (page.orders || []).map((o) => {
+          synced,
+          orders: platform.map((o) => {
             const l = local.get(o.order_no)
             return {
               ...o,

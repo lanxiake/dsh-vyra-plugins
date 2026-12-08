@@ -437,6 +437,12 @@ export function createStore(file) {
   ensureColumn(db, 'cards', 'template', "TEXT NOT NULL DEFAULT ''")
   ensureColumn(db, 'orders', 'spec_name', "TEXT NOT NULL DEFAULT ''")
   ensureColumn(db, 'orders', 'spec_value', "TEXT NOT NULL DEFAULT ''")
+  // 平台侧字段：把平台订单也落库后，两张视图才对得上。
+  // 以前平台订单只在内存合并展示（remoteOrders 现拉现用），库里永远只有
+  // 「插件处理过的」那几条。
+  ensureColumn(db, 'orders', 'status', "TEXT NOT NULL DEFAULT ''")
+  ensureColumn(db, 'orders', 'buyer_nick', "TEXT NOT NULL DEFAULT ''")
+  ensureColumn(db, 'orders', 'source', "TEXT NOT NULL DEFAULT 'local'")
   ensureColumn(db, 'deliveries', 'account_id', "TEXT NOT NULL DEFAULT ''")
   // 卡券模式：pool = 每条用一次；reuse = 一条链接反复发（网盘分享）；
   // generate = 每单调用网盘技能生成新链接。
@@ -746,6 +752,45 @@ export function createStore(file) {
     getOrder: (orderNo) => q.order.get(orderNo) ?? null,
 
     // 返回 { created, order }。同一订单号只会有一列，并发/重复触发都靠主键兜住。
+    /**
+     * 把平台订单落库（幂等）。
+     *
+     * 为什么需要它：以前平台订单只在前端内存里合并展示，每次进页面现拉、
+     * 用完即弃，库里永远只有「插件处理过的」那几条，于是订单页看着像丢数据。
+     *
+     * 冲突策略很关键——平台只该补「平台侧字段」，绝不能覆盖插件的发货状态：
+     *   status / buyer_nick / quantity / amount / spec / item_id  ← 平台说了算
+     *   state / fail_reason / delivered / source                 ← 插件说了算，不覆盖
+     * 新插入的行 source='platform'，state='pending'（还没处理过）。
+     */
+    upsertPlatformOrder(o, accountId = '') {
+      const orderNo = String(o.order_no || '').trim()
+      if (!orderNo) return false
+      const acc = String(accountId || '')
+      if (!bound(acc)) return false
+      db.prepare(`
+        INSERT INTO orders (order_no, account_id, item_id, spec_name, spec_value,
+                            buyer_id, buyer_nick, quantity, amount, state, status, source)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, 'platform')
+        ON CONFLICT(order_no) DO UPDATE SET
+          item_id    = CASE WHEN excluded.item_id    != '' THEN excluded.item_id    ELSE orders.item_id    END,
+          spec_name  = CASE WHEN excluded.spec_name  != '' THEN excluded.spec_name  ELSE orders.spec_name  END,
+          spec_value = CASE WHEN excluded.spec_value != '' THEN excluded.spec_value ELSE orders.spec_value END,
+          buyer_id   = CASE WHEN excluded.buyer_id   != '' THEN excluded.buyer_id   ELSE orders.buyer_id   END,
+          buyer_nick = CASE WHEN excluded.buyer_nick != '' THEN excluded.buyer_nick ELSE orders.buyer_nick END,
+          quantity   = CASE WHEN excluded.quantity   > 0  THEN excluded.quantity   ELSE orders.quantity   END,
+          amount     = CASE WHEN excluded.amount     != '' THEN excluded.amount     ELSE orders.amount     END,
+          status     = CASE WHEN excluded.status     != '' THEN excluded.status     ELSE orders.status     END
+      `).run(
+        orderNo, acc,
+        String(o.item_id || ''), String(o.spec_name || ''), String(o.spec_value || ''),
+        String(o.buyer_id || ''), String(o.buyer_nick || ''),
+        Number(o.quantity) || 1, String(o.amount || ''),
+        String(o.status || ''),
+      )
+      return true
+    },
+
     beginOrder(meta) {
       const existing = q.order.get(meta.order_no)
       if (existing) {
