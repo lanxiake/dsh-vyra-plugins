@@ -1,6 +1,6 @@
 # Bot 一等公民 · MVP 实施计划
 
-> 日期：2026-12-02 ｜ 状态：**待批准**
+> 日期：2026-12-02 ｜ 状态：**M0–M5 已落地并全绿；P1-b（IM 绑定）与 P2（数字人）未开工**
 > 设计：[2026-12-02-bot-first-class-design.md](../specs/2026-12-02-bot-first-class-design.md)
 > 事实依据：[2026-12-02-dsbot-bot-task-session-model.md](../research/2026-12-02-dsbot-bot-task-session-model.md)
 > 纪律：**每期结束插件都是可运行的**，不做半成品；每期都跑全量验收。

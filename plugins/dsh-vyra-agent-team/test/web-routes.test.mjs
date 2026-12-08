@@ -41,6 +41,7 @@ import { createGroupChannel } from '../lib/group.js'
 import { createScheduler } from '../lib/scheduler.js'
 import { snapshot, snapshotRevision } from '../lib/snapshot.js'
 import { openDb } from '../lib/state/db.js'
+import { readEvents } from '../lib/state/events.js'
 import { acquire } from '../lib/state/lock.js'
 import { eventsPath, teamPath } from '../lib/state/paths.js'
 import {
@@ -609,7 +610,13 @@ describe('op 表与未知 op', () => {
     assert.deepEqual([...OP], [
       'snapshot', 'list-teams', 'create-team', 'claim-team', 'release-team',
       'create-bot', 'save-bot', 'delete-bot',
-      'save-agent', 'delete-agent', 'halt', 'resume', 'create-task', 'cancel-task', 'send-user-message',
+      'save-agent', 'delete-agent', 'halt', 'resume', 'archive-team', 'unarchive-team',
+      // P1 staging（§10.5）：计划审阅的三个用户动作。批准必须是**用户**的入口 ——
+      // 模型那边走 `team_approve` 工具，但 `canApprove` 会拒"模型自己批自己"。
+      'approve-plan', 'request-plan-feedback', 'discard-plan',
+      // P2 §12.1：用户手动清掉成员身上的 blocked / paused 标记。
+      'clear-member-block',
+      'create-task', 'cancel-task', 'send-user-message',
       'team-workspace', 'log-tail',
       'model-catalog', 'save-default-model',
     ])
@@ -1128,7 +1135,57 @@ describe('halt / create-task / cancel-task', () => {
     assert.equal(viaTool.statuses.k_00000003, 'completed')
   })
 
-  test('★ create-task：落盘一条 pending 任务；kick 已发起但不等它（不 await）', { timeout: TIMEOUT_MS }, async () => {
+  test('★★ create-task 必须顺带建 work：没有 work 的任务永远派不出去（2026-12-07 真机）', { timeout: TIMEOUT_MS }, async () => {
+    // 调度器 `claimTicket` 的第 ⑤ 道闸是 `taskHasWork(task)`：名册上没有
+    // `task.outgoing.workId` 就在落盘之前 `dispatch.no-work` 退出，任务永远停在 pending。
+    // 面板的「建任务」没有"工具层稍后补 work"这一步，所以 route 自己必须建。
+    //
+    // 我用自己的真实团队验证过这个缺口：四条任务全 pending、成员全 idle，
+    // 日志里只有 `dispatch.no-work`，界面上看起来"点了什么都没发生"。
+    const { root, db } = await makeTeam()
+    const { rt } = makeRt({ root, db, connection: fakeConnection() })
+    const routes = createRoutes(rt)
+    const envelope = unwrap(await routes.handle(OP_NAMES.CREATE_TASK, { teamId: TEAM, subject: '改接口', assignee: ALICE }, req(undefined)))
+    assert.equal(envelope.ok, true, JSON.stringify(envelope))
+    assert.equal(typeof envelope.value.workId, 'string', '★ 要把 workId 报回来')
+    assert.notEqual(envelope.value.workId, '', '★ 空串等于没建')
+
+    // 名册上必须挂着这条 work（调度器就读它）。
+    const task = (await onDisk(root)).tasks[envelope.value.taskId]
+    assert.equal(task.outgoing?.workId, envelope.value.workId, '★ outgoing.workId 是调度器的唯一依据')
+
+    // 账本上那条 work 必须**可领**：status=queued 且有待投递的信。
+    // 只建 work 不 appendInbox 的话，`ledgerProbe` 会判 claimable=false —— 同样派不出去。
+    const work = await db.getWork(envelope.value.workId)
+    assert.equal(work.status, 'queued', '新 work 是 queued')
+    assert.equal(work.to, ALICE, 'work 的投递目标是这个成员')
+    const pending = db.__inboxRows(envelope.value.workId)
+    assert.equal(pending.length >= 1, true, '★ 必须有一条待投递的信（否则 ledgerProbe 判不可领）')
+  })
+
+  test('★ create-task 没指派 → 不建 work（还没决定给谁，没信可投是对的）', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam()
+    const { rt } = makeRt({ root, db, connection: fakeConnection() })
+    const routes = createRoutes(rt)
+    const envelope = unwrap(await routes.handle(OP_NAMES.CREATE_TASK, { teamId: TEAM, subject: '还没想好给谁' }, req(undefined)))
+    assert.equal(envelope.ok, true, JSON.stringify(envelope))
+    assert.equal(envelope.value.workId, null, '★ 没有指派就没有 work')
+    const task = (await onDisk(root)).tasks[envelope.value.taskId]
+    assert.equal(task.outgoing, undefined, '名册上也不该挂 work 引用')
+  })
+
+  test('★ create-task：账本不可用时任务卡仍然建出来（不因为建不了 work 就失败）', { timeout: TIMEOUT_MS }, async () => {
+    // 任务卡本身是有意义的（用户能看见、能后来指派），所以 work 建不出来只降级。
+    const { root } = await makeTeam()
+    const { rt } = makeRt({ root, db: null, connection: fakeConnection() })
+    const routes = createRoutes(rt)
+    const envelope = unwrap(await routes.handle(OP_NAMES.CREATE_TASK, { teamId: TEAM, subject: '改接口', assignee: ALICE }, req(undefined)))
+    assert.equal(envelope.ok, true, JSON.stringify(envelope))
+    assert.equal(envelope.value.workId, null, '建不出 work 就如实回 null')
+    const task = (await onDisk(root)).tasks[envelope.value.taskId]
+    assert.equal(task.subject, '改接口', '任务卡照常落盘')
+  })
+    test('★ create-task：落盘一条 pending 任务；kick 已发起但不等它（不 await）', { timeout: TIMEOUT_MS }, async () => {
     const { root, db } = await makeTeam()
     const kicked = []
     const scheduler = {
@@ -1956,6 +2013,212 @@ describe('默认团队名', () => {
     for (const id of ['t_0000000b', 't_0000000c']) {
       assert.equal((await readTeam(root, id)).name, '插件开发团队')
     }
+  })
+})
+
+// ---------------------------------------------------------------------------
+// P1 staging（§10.5）：计划审阅的三个用户动作
+// ---------------------------------------------------------------------------
+
+describe('approve-plan / request-plan-feedback / discard-plan', () => {
+  /** 一支停在 staged、摆着一份待批计划的团队。 */
+  const stagedRig = async ({ humanSpokeAt } = {}) => {
+    const { root, db } = await makeTeam()
+    await mutateTeam(root, TEAM, (team) => {
+      team.phase = 'staged'
+      team.plan = {
+        // 状态串与 `lib/staging.js` 的 `PLAN_STATE` **逐字相同**（连字符，不是下划线）。
+        state: 'awaiting-approval',
+        stagedAt: 1000,
+        approvedAt: null,
+        discardedAt: null,
+        feedbackAt: null,
+        by: LEAD,
+        summary: '先出原型再实现',
+        members: [{ name: 'Alice', role: '实现', persona: '' }],
+        tasks: [{ subject: '出原型', assignee: ALICE, description: '' }],
+      }
+      // `seenTurns` 是"用户说过话"的唯一证据（`group.js` 的 `recordTurn` 写它）。
+      if (humanSpokeAt !== undefined) {
+        team.seenTurns = { 'rt:abc': { at: humanSpokeAt, result: { ok: true }, tasks: [] } }
+      }
+    })
+    const { rt } = makeRt({ root, db, connection: fakeConnection() })
+    rt.now = () => 5000
+    return { routes: createRoutes(rt), root }
+  }
+
+  test('★ 用户在计划之后说过话 → 批准成功，团队离开 staged，并给出 steer', { timeout: TIMEOUT_MS }, async () => {
+    const { routes, root } = await stagedRig({ humanSpokeAt: 4000 })
+    const envelope = unwrap(await routes.handle('approve-plan', { teamId: TEAM }, req(undefined)))
+    assert.equal(envelope.ok, true, JSON.stringify(envelope))
+    assert.equal(envelope.value.state, 'approved')
+    assert.equal(envelope.value.alreadyDone, false)
+    assert.notEqual(envelope.value.steer, '', '★ 批准之后要有一条给模型的控制消息（硬性规则 3）')
+
+    const team = await readTeam(root, TEAM)
+    assert.equal(team.plan.state, 'approved')
+    assert.equal(team.plan.approvedAt, 5000)
+    assert.equal(team.phase, 'running', '★ 批准 = 这道闸放行，团队必须离开 staged')
+  })
+
+  test('★ 用户还没在计划之后说话 → 拒绝（模型不能自己批自己）', { timeout: TIMEOUT_MS }, async () => {
+    // 只有一次**更早**的人类发言：那是"把需求说出来"那一句，不是"我批准这份计划"。
+    const { routes, root } = await stagedRig({ humanSpokeAt: 500 })
+    const error = errorOf(await routes.handle('approve-plan', { teamId: TEAM }, req(undefined)))
+    assert.equal(error.code, ROUTE_ERROR.CONFLICT)
+    assert.equal(error.reason, 'human-silent-since-plan')
+    assert.equal((await readTeam(root, TEAM)).plan.state, 'awaiting-approval', '拒绝不改盘')
+  })
+
+  test('★ 完全没有人类发言记录 → 也拒绝（不猜一个时间）', { timeout: TIMEOUT_MS }, async () => {
+    const { routes } = await stagedRig()
+    const error = errorOf(await routes.handle('approve-plan', { teamId: TEAM }, req(undefined)))
+    assert.equal(error.code, ROUTE_ERROR.CONFLICT)
+    // 与"有过发言但都在计划之前"是两个不同的原因：`no-human` 是"压根没有人类记录"，
+    // `human-silent-since-plan` 是"有，但都在计划摆出来之前"。两者都拒绝，理由要分得开 ——
+    // 前者说明 `seenTurns` 没写（装配问题），后者只要用户再说一句话就行。
+    assert.equal(error.reason, 'no-human')
+  })
+
+  test('★ 没有计划的团队 → 409 并说清楚该先做什么', { timeout: TIMEOUT_MS }, async () => {
+    const { routes } = await rig()
+    const error = errorOf(await routes.handle('approve-plan', { teamId: TEAM }, req(undefined)))
+    assert.equal(error.code, ROUTE_ERROR.CONFLICT)
+    assert.equal(error.reason, 'no-plan')
+    assert.match(error.message, /team_plan/u)
+  })
+
+  test('★ 要改 → 团队**留在** staged，状态变 awaiting-feedback', { timeout: TIMEOUT_MS }, async () => {
+    const { routes, root } = await stagedRig({ humanSpokeAt: 4000 })
+    const envelope = unwrap(await routes.handle('request-plan-feedback', { teamId: TEAM }, req(undefined)))
+    assert.equal(envelope.ok, true, JSON.stringify(envelope))
+    assert.equal(envelope.value.state, 'awaiting-feedback')
+    const team = await readTeam(root, TEAM)
+    assert.equal(team.phase, 'staged', '★ 要改不是放行：还在等领队重新提交')
+    assert.equal(team.plan.feedbackAt, 5000)
+  })
+
+  test('★ 放弃 → 离开 staged，状态变 discarded（成员与任务不删）', { timeout: TIMEOUT_MS }, async () => {
+    const { routes, root } = await stagedRig({ humanSpokeAt: 4000 })
+    const before = await readTeam(root, TEAM)
+    const envelope = unwrap(await routes.handle('discard-plan', { teamId: TEAM }, req(undefined)))
+    assert.equal(envelope.ok, true, JSON.stringify(envelope))
+    assert.equal(envelope.value.state, 'discarded')
+    const after = await readTeam(root, TEAM)
+    assert.equal(after.phase, 'running')
+    assert.equal(after.plan.discardedAt, 5000)
+    assert.deepEqual(Object.keys(after.agents), Object.keys(before.agents), '★ 放弃计划不是删团队')
+  })
+
+  test('★ 二次批准是幂等成功（alreadyDone:true），不重复给 steer', { timeout: TIMEOUT_MS }, async () => {
+    const { routes } = await stagedRig({ humanSpokeAt: 4000 })
+    assert.equal((await routes.handle('approve-plan', { teamId: TEAM }, req(undefined))).envelope.ok, true)
+    const again = unwrap(await routes.handle('approve-plan', { teamId: TEAM }, req(undefined)))
+    assert.equal(again.ok, true, JSON.stringify(again))
+    assert.equal(again.value.alreadyDone, true)
+    assert.equal(again.value.steer, '', '已经批准过就不再通知模型一次')
+  })
+
+  test('三个动作都过写权门禁：只读窗口一律 read-only', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam()
+    const { rt } = makeRt({ root, db, connection: fakeConnection() })
+    rt.isHeld = async () => false
+    const routes = createRoutes(rt)
+    for (const op of ['approve-plan', 'request-plan-feedback', 'discard-plan']) {
+      const error = errorOf(await routes.handle(op, { teamId: TEAM }, req(undefined)))
+      assert.equal(error.code, ROUTE_ERROR.READ_ONLY, op)
+    }
+  })
+})
+
+// ---------------------------------------------------------------------------
+// P2 §12.1：用户手动清掉 blocked / paused
+// ---------------------------------------------------------------------------
+
+describe('clear-member-block', () => {
+  const markedRig = async (mark) => {
+    const { root, db } = await makeTeam()
+    await mutateTeam(root, TEAM, (team) => {
+      team.agents[ALICE] = { ...team.agents[ALICE], ...mark }
+    })
+    const { rt } = makeRt({ root, db, connection: fakeConnection() })
+    rt.now = () => 7000
+    return { routes: createRoutes(rt), root }
+  }
+
+  test('★ blocked → 清掉，并把"清的是什么"报回来', { timeout: TIMEOUT_MS }, async () => {
+    const { routes, root } = await markedRig({ blocked: { reason: 'quota', message: '余额不足', at: 1000 } })
+    const envelope = unwrap(await routes.handle('clear-member-block', { teamId: TEAM, agentId: ALICE }, req(undefined)))
+    assert.equal(envelope.ok, true, JSON.stringify(envelope))
+    assert.deepEqual(envelope.value.cleared, ['blocked'])
+    assert.equal(envelope.value.alreadyClear, false)
+    assert.equal(envelope.value.reason, 'quota')
+    assert.equal(envelope.value.message, '余额不足', '原因要带回去，面板据此说"已解除：余额不足"')
+
+    const team = await readTeam(root, TEAM)
+    assert.equal(team.agents[ALICE].blocked, undefined, '★ 标记真的没了')
+  })
+
+  test('★ paused → 同样能清（两种标记走同一个入口）', { timeout: TIMEOUT_MS }, async () => {
+    const { routes, root } = await markedRig({ paused: { reason: 'runaway', message: '跑飞了', at: 1000 } })
+    const envelope = unwrap(await routes.handle('clear-member-block', { teamId: TEAM, agentId: ALICE }, req(undefined)))
+    assert.deepEqual(envelope.value.cleared, ['paused'])
+    const team = await readTeam(root, TEAM)
+    assert.equal(team.agents[ALICE].paused, undefined)
+  })
+
+  test('★ 两个都挂着 → 一次清掉两个（不让用户点两次）', { timeout: TIMEOUT_MS }, async () => {
+    const { routes, root } = await markedRig({
+      blocked: { reason: 'quota', message: '余额不足', at: 1000 },
+      paused: { reason: 'runaway', message: '跑飞了', at: 2000 },
+    })
+    const envelope = unwrap(await routes.handle('clear-member-block', { teamId: TEAM, agentId: ALICE }, req(undefined)))
+    assert.deepEqual(envelope.value.cleared, ['blocked', 'paused'])
+    const team = await readTeam(root, TEAM)
+    assert.equal(team.agents[ALICE].blocked, undefined)
+    assert.equal(team.agents[ALICE].paused, undefined)
+  })
+
+  test('★ 本来就没标记 → 幂等成功（连点两下不该报错）', { timeout: TIMEOUT_MS }, async () => {
+    const { routes } = await markedRig({})
+    const envelope = unwrap(await routes.handle('clear-member-block', { teamId: TEAM, agentId: ALICE }, req(undefined)))
+    assert.equal(envelope.ok, true)
+    assert.equal(envelope.value.alreadyClear, true)
+    assert.deepEqual(envelope.value.cleared, [])
+  })
+
+  test('★ 写一条 member-unblocked 事件：手动清与自动清在账本上分得开', { timeout: TIMEOUT_MS }, async () => {
+    const { routes, root } = await markedRig({ blocked: { reason: 'quota', message: '余额不足', at: 1000 } })
+    await routes.handle('clear-member-block', { teamId: TEAM, agentId: ALICE }, req(undefined))
+    const events = await readEvents(root, TEAM)
+    const hit = events.find((event) => event.kind === 'member-unblocked')
+    assert.ok(hit !== undefined, '★ 必须有这条事件，否则事后查不出"是用户点掉的"')
+    assert.deepEqual(hit.cleared, ['blocked'])
+    assert.equal(hit.by, 'user')
+    assert.equal(hit.reason, 'quota', '自动清不记原因，手动清要记 —— 那是"它之前为什么停的"的唯一证据')
+    assert.equal(hit.blockedAt, 1000, '保留原来的时间戳')
+  })
+
+  test('不存在的成员 → 404，不改盘', { timeout: TIMEOUT_MS }, async () => {
+    const { routes } = await markedRig({})
+    const error = errorOf(await routes.handle('clear-member-block', { teamId: TEAM, agentId: 'a_99999999' }, req(undefined)))
+    assert.equal(error.code, ROUTE_ERROR.NOT_FOUND)
+  })
+
+  test('缺 agentId → invalid', { timeout: TIMEOUT_MS }, async () => {
+    const { routes } = await markedRig({})
+    const error = errorOf(await routes.handle('clear-member-block', { teamId: TEAM }, req(undefined)))
+    assert.equal(error.code, ROUTE_ERROR.INVALID)
+  })
+
+  test('只读窗口 → read-only', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam()
+    const { rt } = makeRt({ root, db, connection: fakeConnection() })
+    rt.isHeld = async () => false
+    const routes = createRoutes(rt)
+    const error = errorOf(await routes.handle('clear-member-block', { teamId: TEAM, agentId: ALICE }, req(undefined)))
+    assert.equal(error.code, ROUTE_ERROR.READ_ONLY)
   })
 })
 

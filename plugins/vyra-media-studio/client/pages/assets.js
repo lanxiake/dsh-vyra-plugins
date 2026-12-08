@@ -112,7 +112,7 @@ export function AssetsPage({ state, reload, toast , go }) {
 
   return h('div', { className: 'ms-page' },
     h(PageIntro, {
-      purpose: '受众、角度、钩子、系列 —— 这些是可复用的零件，选题时从这里取，不用每次重想。',
+      purpose: '受众、角度、钩子、系列，都是能反复用的零件。做选题时从这儿拿，不用每次从头想。',
       next: { label: '去选题', onClick: () => go?.('ideas') },
     }),
     h('div', { className: 'ms-row', style: { marginBottom: 10 } },
@@ -158,8 +158,8 @@ export function AssetsPage({ state, reload, toast , go }) {
 
 /** What to say when a tab is empty, in the words of the rule it enforces. */
 function emptyHint(kind) {
-  if (kind === 'persona') return '还没有受众。受众要带他会搜的原话 —— 钩子是对着原话写的。'
-  if (kind === 'angle') return '还没有角度。角度是一个可复用的切入方式，比如「处境开场 → 三步操作」。'
+  if (kind === 'persona') return '还没有受众。受众要带上他会搜的那句话，钩子是对着它写的。'
+  if (kind === 'angle') return '还没有角度。角度就是能反复用的切入方式，比如「处境开场 → 三步操作」。'
   if (kind === 'hook') return '还没有钩子。钩子不超过 25 字，并要写清正文怎么接住它。'
   return '还没有系列。系列让连续几篇内容有一个共同目标。'
 }

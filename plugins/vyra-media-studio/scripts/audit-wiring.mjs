@@ -35,6 +35,18 @@ checks.push(['Styles is inside the .ms-root element', rootIdx !== -1 && stylesId
 // 5. The entry point must mount the app component into the main slot.
 checks.push(['index.js registers MediaStudioApp in main', /slots\.register\(\{\s*name:\s*'main'[\s\S]*\},\s*MediaStudioApp\)/.test(entry)])
 
+/* 6. The guide has to be reachable from the shell, not merely exist as a file.
+ *    A dialog nothing renders is the same as no dialog, and this is exactly the
+ *    kind of wiring this script exists to catch. */
+const guide = readFileSync('client/ui/guide.js', 'utf8')
+checks.push(['app imports GuideDialog', /import\s*\{[^}]*GuideDialog[^}]*\}\s*from\s*'\.\/ui\/guide\.js'/.test(app)])
+checks.push(['header renders the guide button', /variant:\s*'guide'/.test(app)])
+checks.push(['menu renders the guide entry', /className:\s*'ms-navguide'/.test(app)])
+checks.push(['guide is openable from the shell state', /guideOpen/.test(app)])
+checks.push(['GuideDialog renders a Dialog', /h\(Dialog,/.test(guide)])
+checks.push(['the guide names the six workflow pages', ['account', 'discover', 'teardown', 'ideas', 'drafts', 'review']
+  .every((page) => guide.includes(`page: '${page}'`))])
+
 let failed = 0
 for (const [label, ok] of checks) {
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${label}`)

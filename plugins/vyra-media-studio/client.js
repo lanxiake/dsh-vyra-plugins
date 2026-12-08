@@ -25,10 +25,10 @@ __export(index_exports, {
   inject: () => inject
 });
 module.exports = __toCommonJS(index_exports);
-var import_react14 = require("react");
+var import_react15 = require("react");
 
 // client/app.js
-var import_react12 = require("react");
+var import_react13 = require("react");
 
 // client/api.js
 var API_PREFIX = "/api/media-studio";
@@ -90,83 +90,131 @@ var STYLES = [
   "    U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122,",
   "    U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;",
   "}",
-  /* The role layer. Defined on the component root, not on `:root` (`<html>`),
-       because the host injects its own `--dsw-alias-*` values on an ancestor of
-       this subtree and a rule on `:root` would also be where a theme switch
-       writes. Declaring fallbacks there would let a missing token fall back to a
-       light colour *in dark mode*, which is exactly the bug this replaced.
+  /* The palette.
+       Every value below is a light pastel, and the dark block further down
+       restates the same names with their muted counterparts. Declaring both sets
+       here — rather than leaning on `light-dark()` or on the host's brand tokens
+       — is what makes the panel's own character independent of whichever brand
+       colour the host happens to ship.
   
-       So: no `#fff` fallbacks, no hard-coded light values. If the host has not
-       provided a token yet the property stays unset and inherits, which degrades
-       to the surrounding app instead of to a wrong theme. */
+       The host tokens are still used, but only for the two jobs they are genuinely
+       good at: a foreground that is the exact inverse of a filled surface
+       (`label-on-color`), and the semantic states. */
   ".ms-root {",
-  "  --gh-sky-top: color-mix(in srgb, var(--dsw-alias-accent-primary) 22%, var(--dsw-alias-bg-base));",
-  "  --gh-sky-mid: color-mix(in srgb, var(--dsw-alias-accent-primary) 9%, var(--dsw-alias-bg-base));",
-  "  --gh-sky-low: var(--dsw-alias-bg-base);",
-  "  --gh-cream: var(--dsw-alias-bg-layer-2);",
-  "  --gh-cream-deep: var(--dsw-alias-bg-layer-1);",
-  "  --gh-cream-lift: var(--dsw-alias-bg-elevated);",
-  "  --gh-brown: var(--dsw-alias-label-primary);",
+  /* Ground and raised surfaces. */
+  "  --gh-bg: var(--dsw-alias-bg-base);",
+  "  --gh-surface: var(--dsw-alias-bg-layer-2);",
+  /* The wash: the one step that genuinely differs between themes. */
+  "  --gh-wash: var(--dsw-alias-interactive-bg-hover);",
+  "  --gh-hover: var(--gh-sky-soft);",
+  /* Ink. Never pure black: `label-primary` is already near-black on light and
+     near-white on dark, which is exactly the contrast a pastel page needs. */
+  "  --gh-ink: var(--dsw-alias-label-primary);",
+  "  --gh-ink-strong: var(--dsw-alias-label-primary);",
   "  --gh-ink-2: var(--dsw-alias-label-secondary);",
   "  --gh-ink-3: var(--dsw-alias-label-tertiary);",
-  "  --gh-line: var(--dsw-alias-border-l2);",
-  "  --gh-line-soft: var(--dsw-alias-border-l1);",
-  /* Accents. `--gh-accent` is the token the host already guarantees to be legible
-     with inverted text on it, so a filled button uses that directly rather than
-     inventing a gradient that will be wrong in one of the two themes. */
-  "  --gh-accent: var(--dsw-alias-button-primary-fill);",
-  "  --gh-accent-hover: var(--dsw-alias-button-primary-hover);",
-  "  --gh-on-accent: var(--dsw-alias-label-primary-inverted);",
-  "  --gh-sage: color-mix(in srgb, var(--dsw-alias-accent-primary) 60%, var(--dsw-alias-bg-base));",
-  "  --gh-teal: color-mix(in srgb, var(--dsw-alias-accent-primary) 78%, var(--dsw-alias-bg-base));",
-  "  --gh-coral: var(--dsw-alias-warning-primary);",
-  "  --gh-rose: var(--dsw-alias-danger);",
-  "  --gh-ok: var(--dsw-alias-success-primary);",
-  "  --gh-sage-18: color-mix(in srgb, var(--gh-accent) 18%, transparent);",
-  "  --gh-sage-25: color-mix(in srgb, var(--gh-accent) 25%, transparent);",
-  "  --gh-sage-30: color-mix(in srgb, var(--gh-accent) 30%, transparent);",
-  "  --gh-brown-06: color-mix(in srgb, var(--gh-brown) 6%, transparent);",
-  "  --gh-brown-12: color-mix(in srgb, var(--gh-brown) 12%, transparent);",
-  '  --gh-font: var(--dsw-font-family, Quicksand), "Hiragino Maru Gothic ProN",',
-  '    "PingFang SC", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;',
-  "  --gh-slow: 620ms;",
-  "  --gh-ease: cubic-bezier(.4, .1, .2, 1);",
+  "  --gh-ink-4: var(--dsw-alias-label-caption);",
+  "  --gh-on-accent: var(--dsw-alias-label-on-color);",
+  /* Hairlines. Pastel tints rather than neutral grey, so a card edge belongs to
+     the same family as the tint behind it. */
+  "  --gh-line: var(--gh-lilac-soft);",
+  "  --gh-line-soft: var(--gh-sky-soft);",
+  "  --gh-line-strong: var(--gh-lilac);",
+  /* Accents. The link colour is the one alias that is a real hue in both modes,
+     so it stays the primary accent; the pastels below are the tints used for
+     surfaces. */
+  "  --gh-accent: var(--dsw-alias-link);",
+  /* The filled-control pair, used by every "selected" or "current" surface: the
+     navigation's active row, the tab strip, a pressed pill. In light mode this
+     is a light chip with near-black text; in dark mode a dark chip with
+     near-white text. Consume them together — that pairing is the whole point. */
+  "  --gh-fill: var(--dsw-alias-interactive-bg-active);",
+  "  --gh-on-fill: var(--dsw-alias-label-primary);",
+  /* Semantic states. One name per meaning, pointed at the host token that
+     carries it. */
+  "  --gh-warn: var(--dsw-alias-state-warn-primary);",
+  "  --gh-ok: var(--dsw-alias-state-success-primary);",
+  "  --gh-bad: var(--dsw-alias-state-error-primary);",
+  '  --gh-font: var(--dsw-font-family), "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;',
+  "  --gh-slow: 420ms;",
+  "  --gh-ease: cubic-bezier(.4, 0, .2, 1);",
+  "  --gh-float: -3px;",
   "  --gh-shadow: var(--dsw-elevation-soft);",
   "  --gh-shadow-hover: var(--dsw-elevation-prominent);",
-  "  --gh-radius-card: var(--dsw-radius-lg, 24px);",
-  "  --gh-radius-input: var(--dsw-radius-md, 16px);",
+  "  --gh-radius-card: var(--dsw-radius-lg);",
+  "  --gh-radius-input: var(--dsw-radius-md);",
+  "}",
+  /* ── the pastel palette, light ───────────────────────────────── */
+  /* Light, low-saturation, warm-neutral. Mint is the brand tint, sky and lilac
+     are the supporting pair, sand and blush carry the two sides of 受众/系列. */
+  ".ms-root {",
+  "  --gh-mint: color-mix(in srgb, var(--dsw-static-teal-500) 22%, var(--gh-surface));",
+  "  --gh-mint-soft: color-mix(in srgb, var(--dsw-static-teal-500) 9%, var(--gh-surface));",
+  "  --gh-sky: color-mix(in srgb, var(--dsw-static-blue-500) 20%, var(--gh-surface));",
+  "  --gh-sky-soft: color-mix(in srgb, var(--dsw-static-blue-500) 8%, var(--gh-surface));",
+  "  --gh-lilac: color-mix(in srgb, var(--dsw-static-violet-400) 24%, var(--gh-surface));",
+  "  --gh-lilac-soft: color-mix(in srgb, var(--dsw-static-violet-400) 10%, var(--gh-surface));",
+  "  --gh-sand: color-mix(in srgb, var(--dsw-static-amber-400) 22%, var(--gh-surface));",
+  "  --gh-sand-soft: color-mix(in srgb, var(--dsw-static-amber-400) 10%, var(--gh-surface));",
+  "  --gh-blush: color-mix(in srgb, var(--dsw-static-red-400) 16%, var(--gh-surface));",
+  "  --gh-blush-soft: color-mix(in srgb, var(--dsw-static-red-400) 7%, var(--gh-surface));",
+  "}",
+  /* In dark mode the same names become mutes: the tint is mixed INTO the dark
+     surface rather than into white, and the mix ratios drop so the panel does
+     not turn into coloured mud. */
+  "body[data-ds-dark-theme] .ms-root {",
+  "  --gh-mint: color-mix(in srgb, var(--dsw-static-teal-500) 26%, var(--gh-surface));",
+  "  --gh-mint-soft: color-mix(in srgb, var(--dsw-static-teal-500) 10%, var(--gh-surface));",
+  "  --gh-sky: color-mix(in srgb, var(--dsw-static-blue-400) 22%, var(--gh-surface));",
+  "  --gh-sky-soft: color-mix(in srgb, var(--dsw-static-blue-400) 9%, var(--gh-surface));",
+  "  --gh-lilac: color-mix(in srgb, var(--dsw-static-violet-400) 26%, var(--gh-surface));",
+  "  --gh-lilac-soft: color-mix(in srgb, var(--dsw-static-violet-400) 11%, var(--gh-surface));",
+  "  --gh-sand: color-mix(in srgb, var(--dsw-static-amber-400) 24%, var(--gh-surface));",
+  "  --gh-sand-soft: color-mix(in srgb, var(--dsw-static-amber-400) 10%, var(--gh-surface));",
+  "  --gh-blush: color-mix(in srgb, var(--dsw-static-red-400) 22%, var(--gh-surface));",
+  "  --gh-blush-soft: color-mix(in srgb, var(--dsw-static-red-400) 9%, var(--gh-surface));",
   "}",
   /* ── shell ─────────────────────────────────────────────────── */
   ".ms-root {",
   "  display: flex; flex-direction: column; height: 100%; min-height: 0; min-width: 0;",
   "  position: relative; overflow: hidden;",
-  "  color: var(--gh-brown);",
+  /* No `color-scheme` override. The host owns it. */
+  "  color: var(--gh-ink);",
   "  font-family: var(--gh-font); font-size: 15px; line-height: 1.75;",
-  /* The sky: the one large blue area, graduating to cream at the horizon. */
-  "  background: linear-gradient(180deg, var(--gh-sky-top) 0%, var(--gh-sky-mid) 38%, var(--gh-sky-low) 78%, var(--gh-sky-low) 100%);",
-  "  background-attachment: local;",
+  /* The backdrop: three pastel pools, one per corner, graduated into the base
+     surface. It is a single large `background-image` so it neither paints a
+     box nor captures pointer events. */
+  "  background-color: var(--gh-bg);",
+  "  background-image:",
+  "    radial-gradient(1100px 460px at 8% -8%, var(--gh-mint-soft), transparent 70%),",
+  "    radial-gradient(900px 420px at 92% -12%, var(--gh-lilac-soft), transparent 72%),",
+  "    radial-gradient(760px 380px at 50% 108%, var(--gh-sky-soft), transparent 76%);",
+  "  background-repeat: no-repeat;",
   "}",
-  /* Clouds: a few soft white masses in the upper third, deliberately uneven and
-     never overlapping into one slab. They drift, very slowly. */
-  ".ms-clouds { position: absolute; inset: 0 0 auto 0; height: 320px; pointer-events: none; z-index: 0; overflow: hidden; }",
+  /* Soft pastel blobs behind the header. They drift very slowly and never form
+     a slab: four uneven pools, each a wide radial gradient. */
+  ".ms-clouds { position: absolute; inset: 0 0 auto 0; height: 300px; pointer-events: none; z-index: 0; overflow: hidden; }",
   ".ms-clouds i {",
   "  position: absolute; display: block; border-radius: 50%;",
-  "  background: color-mix(in srgb, var(--gh-cream-lift) 62%, transparent); filter: blur(4px);",
+  "  background: var(--gh-blob-a, var(--gh-mint-soft));",
+  "  filter: blur(18px);",
+  "  animation: ms-drift 42s var(--gh-ease) infinite alternate;",
   "}",
-  ".ms-clouds i:nth-child(1) { width: 260px; height: 130px; left: 12%; top: 40px; opacity: .55; }",
-  ".ms-clouds i:nth-child(2) { width: 180px; height: 90px; left: 58%; top: 22px; opacity: .42; }",
-  ".ms-clouds i:nth-child(3) { width: 320px; height: 160px; left: 78%; top: 96px; opacity: .34; }",
-  ".ms-clouds i:nth-child(4) { width: 150px; height: 75px; left: 34%; top: 128px; opacity: .30; }",
+  ".ms-clouds i:nth-child(1) { width: 320px; height: 150px; left: 6%; top: 26px; opacity: .9; --gh-blob-a: var(--gh-mint-soft); }",
+  ".ms-clouds i:nth-child(2) { width: 230px; height: 110px; left: 46%; top: 12px; opacity: .75; --gh-blob-a: var(--gh-lilac-soft); animation-delay: -14s; }",
+  ".ms-clouds i:nth-child(3) { width: 380px; height: 170px; left: 72%; top: 64px; opacity: .7; --gh-blob-a: var(--gh-sky-soft); animation-delay: -8s; }",
+  ".ms-clouds i:nth-child(4) { width: 190px; height: 90px; left: 30%; top: 118px; opacity: .6; --gh-blob-a: var(--gh-sand-soft); animation-delay: -22s; }",
+  "@keyframes ms-drift { from { transform: translate3d(0, 0, 0) } to { transform: translate3d(18px, -10px, 0) } }",
   ".ms-toolbar {",
   "  display: flex; align-items: center; gap: 24px; flex-wrap: wrap; min-width: 0; flex: 0 0 auto;",
-  "  padding: 48px 24px 24px; position: relative; z-index: 1;",
+  "  padding: 40px 24px 20px; position: relative; z-index: 1;",
   "}",
   ".ms-toolbar h1 {",
-  "  font-size: 32px; font-weight: 600; line-height: 1.25; margin: 0;",
-  "  letter-spacing: -.01em; color: var(--gh-brown);",
+  "  font-size: 30px; font-weight: 650; line-height: 1.25; margin: 0;",
+  "  letter-spacing: -.01em; color: var(--gh-ink-strong);",
   "}",
   ".ms-toolbar .ms-sub {",
-  "  font-size: 15px; font-weight: 400; line-height: 1.75; opacity: .62; margin-top: 2px;",
+  "  font-size: 14px; font-weight: 400; line-height: 1.7; color: var(--gh-ink-2); margin-top: 2px;",
   "}",
   ".ms-spacer { flex: 1 1 auto; min-width: 8px; }",
   ".ms-body {",
@@ -186,49 +234,67 @@ var STYLES = [
   "@media (min-width: 1900px) { .ms-page { max-width: 1720px; } }",
   /* ── navigation ──────────────────────────────────────────────── */
   ".ms-nav {",
-  "  display: flex; flex-direction: column; gap: 4px; padding: 24px 8px;",
-  "  min-width: 0; width: 168px; position: sticky; top: 0; align-self: flex-start;",
+  "  display: flex; flex-direction: column; gap: 4px; padding: 18px 10px;",
+  "  min-width: 0; width: 176px; position: sticky; top: 0; align-self: flex-start;",
   "  border-radius: var(--gh-radius-card);",
-  "  background: color-mix(in srgb, var(--gh-cream-lift) 45%, transparent);",
-  "  backdrop-filter: blur(6px);",
+  "  background: color-mix(in srgb, var(--gh-surface) 72%, transparent);",
+  "  border: 1px solid var(--gh-line-soft);",
+  "  backdrop-filter: blur(8px);",
   "}",
-  "@media (min-width: 1600px) { .ms-nav { width: 200px; } }",
+  "@media (min-width: 1600px) { .ms-nav { width: 208px; } }",
   ".ms-nav .ms-navgroup {",
-  "  font-size: 13px; font-weight: 500; line-height: 1.5; letter-spacing: .08em;",
-  "  text-transform: uppercase; opacity: .5; padding: 16px 16px 6px;",
+  "  font-size: 12px; font-weight: 600; line-height: 1.5; letter-spacing: .08em;",
+  "  text-transform: uppercase; color: var(--gh-ink-3); padding: 14px 14px 6px;",
   "}",
-  ".ms-nav button {",
-  "  appearance: none; border: 0; background: transparent; color: var(--gh-brown);",
-  "  font-family: inherit; font-size: 15px; text-align: left; padding: 10px 16px;",
-  "  border-radius: 999px; cursor: pointer; display: flex; align-items: center;",
-  "  gap: 10px; min-width: 0; opacity: .72;",
-  "  transition: opacity var(--gh-slow) var(--gh-ease),",
-  "    background var(--gh-slow) var(--gh-ease),",
+  ".ms-nav button, .ms-nav .ms-nav-item {",
+  /* The user-agent button background is the failure mode here: a button whose
+     rules leave `background` unresolved paints the platform's grey box, which
+     on a light pastel page reads as a black-tinted block. Declaring the
+     transparent state first, then the theme-aware ones, keeps that from ever
+     happening. */
+  "  appearance: none; border: 0; background-color: transparent; color: var(--gh-ink-2);",
+  "  font-family: inherit; font-size: 15px; font-weight: 500; text-align: left;",
+  "  padding: 9px 14px; border-radius: 999px; cursor: pointer;",
+  "  display: flex; align-items: center; gap: 10px; min-width: 0; width: 100%;",
+  "  transition: background-color var(--gh-slow) var(--gh-ease),",
+  "    color var(--gh-slow) var(--gh-ease),",
   "    transform var(--gh-slow) var(--gh-ease);",
   "}",
-  ".ms-nav button:hover { opacity: 1; background: color-mix(in srgb, var(--gh-cream-lift) 78%, transparent); transform: translateX(3px); }",
-  '.ms-nav button[aria-current="true"] {',
-  "  opacity: 1; font-weight: 600;",
-  "  background: var(--gh-accent);",
-  "  color: var(--gh-on-accent); transform: rotate(.8deg);",
-  "  box-shadow: 0 8px 20px var(--gh-sage-30);",
+  ".ms-nav button:hover, .ms-nav .ms-nav-item:hover {",
+  "  background-color: var(--gh-hover); color: var(--gh-ink);",
   "}",
-  ".ms-nav button .ms-navicon { width: 18px; display: inline-flex; justify-content: center; opacity: .8; }",
+  /* Selected: the fill/label pair, never a bare fill. Light mode gives a pale
+     chip with near-black text; dark mode a dark chip with near-white text. */
+  '.ms-nav button[aria-current="true"], .ms-nav .ms-nav-item[aria-current="true"] {',
+  "  font-weight: 650;",
+  "  background-color: var(--gh-fill);",
+  "  color: var(--gh-on-fill);",
+  "}",
+  ".ms-nav button .ms-navicon { width: 18px; display: inline-flex; justify-content: center; color: inherit; }",
+  '.ms-nav button[aria-current="true"] .ms-navicon { color: var(--gh-accent); }',
   ".ms-nav button .ms-navcount {",
-  "  margin-left: auto; font-size: 13px; font-weight: 600;",
-  "  background: color-mix(in srgb, var(--gh-cream-lift) 80%, transparent); color: var(--gh-brown);",
-  "  border-radius: 999px; padding: 0 8px; min-width: 20px; text-align: center; line-height: 1.5;",
+  "  margin-left: auto; font-size: 12px; font-weight: 650; line-height: 1.6;",
+  "  background-color: var(--gh-sky-soft); color: var(--gh-ink);",
+  "  border-radius: 999px; padding: 0 8px; min-width: 20px; text-align: center;",
   "}",
-  '.ms-nav button[aria-current="true"] .ms-navcount { background: color-mix(in srgb, var(--gh-cream-lift) 92%, transparent); }',
+  '.ms-nav button[aria-current="true"] .ms-navcount {',
+  "  background-color: var(--gh-surface); color: var(--gh-ink);",
+  "}",
+  /* The guide entry sits apart from the workflow groups, at the foot. */
+  ".ms-nav .ms-navguide {",
+  "  margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--gh-line-soft);",
+  "}",
+  ".ms-nav .ms-navguide button { color: var(--gh-accent); font-weight: 600; }",
+  ".ms-nav .ms-navguide button:hover { background-color: var(--gh-sky-soft); color: var(--gh-accent); }",
   /* ── cards ─────────────────────────────────────────────────── */
-  /* Layering is done with blur and light, not with a hard shadow — a 3D-looking
-     drop shadow is the fastest way to break the painted illusion. */
+  /* Layering is done with a tinted surface, a hairline and a very soft shadow.
+     Hover is a small float — three pixels up — and nothing else. */
   ".ms-card {",
   "  position: relative;",
-  "  background: color-mix(in srgb, var(--gh-cream) 92%, var(--gh-cream-lift));",
+  "  background-color: color-mix(in srgb, var(--gh-surface) 94%, transparent);",
   "  border: 1px solid var(--gh-line);",
   "  border-radius: var(--gh-radius-card);",
-  "  padding: 32px;",
+  "  padding: 28px;",
   /* A flex-column parent gives children `min-width: auto`, so one wide row
      inside a card (a six-column grid, a long table) silently stretches the card
      and drags the whole page past the viewport. This is the rule that keeps the
@@ -237,7 +303,6 @@ var STYLES = [
   "  min-width: 0;",
   "  max-width: 100%;",
   "  overflow-wrap: anywhere;",
-  "  min-width: 0;",
   "  backdrop-filter: blur(10px);",
   "  box-shadow: var(--gh-shadow);",
   "  transition: transform var(--gh-slow) var(--gh-ease),",
@@ -245,16 +310,22 @@ var STYLES = [
   "    border-color var(--gh-slow) var(--gh-ease);",
   "}",
   ".ms-card:hover {",
-  "  transform: translateY(-6px) rotate(-.8deg) scale(1.01);",
+  "  transform: translateY(var(--gh-float));",
   "  box-shadow: var(--gh-shadow-hover);",
-  "  border-color: rgba(124, 185, 168, .45);",
+  "  border-color: var(--gh-line-strong);",
   "}",
-  ".ms-card.ms-flat { transform: none; }",
-  ".ms-card.ms-flat:hover { transform: translateY(-4px); }",
+  ".ms-card.ms-flat:hover { transform: translateY(var(--gh-float)); }",
   ".ms-card.ms-flush { padding: 0; overflow: hidden; }",
+  /* Three pastel variants, so a page can mark one card as belonging to a
+     different part of the loop without inventing a colour. */
+  ".ms-card.ms-mint { background-color: color-mix(in srgb, var(--gh-mint) 45%, var(--gh-surface)); border-color: var(--gh-mint); }",
+  ".ms-card.ms-sky { background-color: color-mix(in srgb, var(--gh-sky) 40%, var(--gh-surface)); border-color: var(--gh-sky); }",
+  ".ms-card.ms-lilac { background-color: color-mix(in srgb, var(--gh-lilac) 40%, var(--gh-surface)); border-color: var(--gh-lilac); }",
+  ".ms-card.ms-sand { background-color: color-mix(in srgb, var(--gh-sand) 42%, var(--gh-surface)); border-color: var(--gh-sand); }",
   ".ms-card > h3, .ms-cardhead {",
-  "  margin: 0 0 24px; font-size: 24px; font-weight: 600; line-height: 1.35;",
+  "  margin: 0 0 20px; font-size: 21px; font-weight: 650; line-height: 1.35;",
   "  display: flex; align-items: baseline; gap: 8px; min-width: 0;",
+  "  color: var(--gh-ink-strong);",
   "}",
   ".ms-cardhead .ms-spacer { flex: 1 1 auto; }",
   ".ms-grid { display: grid; gap: 24px; min-width: 0; }",
@@ -265,225 +336,295 @@ var STYLES = [
   ".ms-grid.flow { grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); }",
   ".ms-row { display: flex; align-items: center; gap: 16px; min-width: 0; flex-wrap: wrap; }",
   ".ms-stack { display: flex; flex-direction: column; gap: 16px; min-width: 0; }",
-  ".ms-muted { opacity: .6; font-size: 13px; }",
+  ".ms-muted { color: var(--gh-ink-2); font-size: 13px; }",
   ".ms-truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }",
   /* ── stats ─────────────────────────────────────────────────── */
   ".ms-stat { display: flex; flex-direction: column; gap: 4px; min-width: 0; }",
   ".ms-stat .ms-statlabel {",
-  "  font-size: 13px; font-weight: 500; line-height: 1.5; letter-spacing: .08em;",
-  "  text-transform: uppercase; opacity: .55;",
+  "  font-size: 12px; font-weight: 600; line-height: 1.5; letter-spacing: .06em;",
+  "  text-transform: uppercase; color: var(--gh-ink-3);",
   "}",
-  ".ms-stat .ms-statvalue { font-size: 48px; font-weight: 600; line-height: 1.15; letter-spacing: -.01em; }",
-  ".ms-stat .ms-statfoot { font-size: 13px; opacity: .6; }",
-  ".ms-stat.ms-accent .ms-statvalue { color: var(--gh-sage); }",
-  ".ms-stat.ms-warn .ms-statvalue { color: var(--gh-coral); }",
-  ".ms-stat.ms-bad .ms-statvalue { color: var(--gh-rose); }",
+  ".ms-stat .ms-statvalue { font-size: 42px; font-weight: 700; line-height: 1.15; letter-spacing: -.01em; color: var(--gh-ink-strong); }",
+  ".ms-stat .ms-statfoot { font-size: 12px; color: var(--gh-ink-3); }",
+  ".ms-stat.ms-accent .ms-statvalue { color: var(--gh-accent); }",
+  ".ms-stat.ms-warn .ms-statvalue { color: var(--gh-warn); }",
+  ".ms-stat.ms-bad .ms-statvalue { color: var(--gh-bad); }",
   /* ── progress ──────────────────────────────────────────────── */
   ".ms-bar {",
-  "  height: 10px; border-radius: 999px; overflow: hidden; min-width: 0;",
-  "  background: rgba(90, 74, 58, .10);",
+  "  height: 8px; border-radius: 999px; overflow: hidden; min-width: 0;",
+  "  background-color: var(--gh-wash);",
   "}",
   ".ms-bar > i {",
   "  display: block; height: 100%; border-radius: 999px;",
-  "  background: linear-gradient(90deg, var(--gh-teal), var(--gh-sage));",
+  "  background-color: var(--gh-accent);",
   "  transition: width var(--gh-slow) var(--gh-ease);",
   "}",
-  ".ms-bar.ms-ok > i { background: linear-gradient(90deg, var(--gh-teal), var(--gh-sage)); }",
-  ".ms-bar.ms-warn > i { background: linear-gradient(90deg, #f0c9a0, var(--gh-coral)); }",
-  ".ms-bar.ms-bad > i { background: linear-gradient(90deg, #d9a8ad, var(--gh-rose)); }",
+  ".ms-bar.ms-ok > i { background-color: color-mix(in srgb, var(--gh-ok) 70%, var(--gh-accent)); }",
+  ".ms-bar.ms-warn > i { background-color: var(--gh-warn); }",
+  ".ms-bar.ms-bad > i { background-color: var(--gh-bad); }",
   /* ── empty ─────────────────────────────────────────────────── */
-  ".ms-empty { padding: 48px 24px; text-align: center; font-size: 15px; opacity: .55; }",
-  ".ms-empty .ms-emptyicon { font-size: 40px; opacity: .35; margin-bottom: 8px; line-height: 1; }",
+  ".ms-empty { padding: 40px 24px; text-align: center; font-size: 14px; color: var(--gh-ink-2); }",
+  ".ms-empty .ms-emptyicon { font-size: 34px; color: var(--gh-line-strong); margin-bottom: 8px; line-height: 1; }",
   /* ── buttons ───────────────────────────────────────────────── */
+  /* Default is a quiet outlined button with a real surface behind it, not a
+     filled one and not a transparent one: `background-color` is always set to a
+     resolved value so the user-agent grey box can never show through. Only
+     `.ms-primary` fills. */
   ".ms-btn {",
   "  appearance: none; cursor: pointer; font-family: inherit;",
-  "  font-size: 15px; font-weight: 500; line-height: 1.5;",
-  "  padding: 16px 32px; border-radius: 999px;",
-  "  border: 2px solid var(--gh-sage-25);",
-  "  background: var(--gh-accent);",
-  "  color: var(--gh-on-accent);",
-  "  box-shadow: 0 8px 20px var(--gh-sage-30);",
-  "  transition: transform var(--gh-slow) var(--gh-ease),",
-  "    box-shadow var(--gh-slow) var(--gh-ease),",
-  "    filter var(--gh-slow) var(--gh-ease);",
+  "  font-size: 14px; font-weight: 600; line-height: 1.5;",
+  "  padding: 11px 24px; border-radius: 999px;",
+  "  border: 1px solid var(--gh-line);",
+  "  background-color: color-mix(in srgb, var(--gh-surface) 88%, var(--gh-mint-soft));",
+  "  color: var(--gh-ink);",
+  "  transition: background-color var(--gh-slow) var(--gh-ease),",
+  "    border-color var(--gh-slow) var(--gh-ease),",
+  "    color var(--gh-slow) var(--gh-ease),",
+  "    transform var(--gh-slow) var(--gh-ease),",
+  "    box-shadow var(--gh-slow) var(--gh-ease);",
   "  display: inline-flex; align-items: center; justify-content: center; gap: 8px;",
   "  min-width: 0;",
   "}",
   ".ms-btn:hover {",
-  "  transform: translateY(-4px) scale(1.01) rotate(.8deg);",
-  "  box-shadow: 0 16px 30px var(--gh-sage-30);",
-  "  filter: brightness(1.04);",
+  "  background-color: var(--gh-hover);",
+  "  border-color: var(--gh-line-strong);",
+  "  transform: translateY(-2px);",
+  "  box-shadow: var(--gh-shadow);",
   "}",
-  ".ms-btn:active { transform: scale(.98) rotate(0deg); }",
+  /* The one filled variant: the accent as a tint, with the theme ink on top. A
+     solid saturated fill was the black capsule this panel used to show in light
+     mode; a pastel fill with dark ink is warm and stays legible in both. */
+  ".ms-btn.ms-primary {",
+  "  background-color: var(--gh-mint);",
+  "  border-color: color-mix(in srgb, var(--gh-accent) 30%, transparent);",
+  "  color: var(--gh-ink-strong);",
+  "}",
+  ".ms-btn.ms-primary:hover {",
+  "  background-color: var(--gh-sky);",
+  "  border-color: color-mix(in srgb, var(--gh-accent) 55%, transparent);",
+  "}",
+  ".ms-btn:active { transform: translateY(0); box-shadow: none; }",
   ".ms-btn[disabled] {",
-  "  opacity: .45; cursor: not-allowed; transform: none; box-shadow: none;",
+  "  opacity: .5; cursor: not-allowed; transform: none; box-shadow: none;",
+  "  background-color: var(--gh-wash);",
   "}",
-  ".ms-btn:focus-visible { outline: 2px solid var(--gh-coral); outline-offset: 3px; }",
-  ".ms-btn.ms-small { font-size: 13px; padding: 8px 20px; box-shadow: 0 4px 12px var(--gh-sage-25); }",
-  /* Secondary actions are drawn in cream so they sit under the main action
-     without competing with it. */
+  ".ms-btn:focus-visible { outline: 2px solid var(--gh-accent); outline-offset: 3px; }",
+  ".ms-btn.ms-small { font-size: 13px; padding: 7px 16px; }",
+  /* A quieter still variant, for inline actions inside a row. */
   ".ms-btn.ms-ghost {",
-  "  background: color-mix(in srgb, var(--gh-cream-lift) 80%, transparent); color: var(--gh-brown);",
-  "  border-color: var(--gh-line); box-shadow: none;",
+  "  background-color: transparent; border-color: transparent; color: var(--gh-ink-2);",
   "}",
   ".ms-btn.ms-ghost:hover {",
-  "  background: color-mix(in srgb, var(--gh-cream-lift) 96%, transparent);",
-  "  box-shadow: 0 8px 20px var(--gh-brown-06);",
-  "  transform: translateY(-3px) scale(1.01) rotate(.8deg);",
+  "  background-color: var(--gh-hover); border-color: transparent; color: var(--gh-ink);",
+  "  transform: none; box-shadow: none;",
   "}",
   ".ms-btn.ms-danger {",
-  "  background: linear-gradient(180deg, #d9a8ad, var(--gh-rose));",
-  "  border-color: rgba(195, 141, 148, .35);",
-  "  box-shadow: 0 8px 20px rgba(195, 141, 148, .30);",
+  "  background-color: var(--gh-blush-soft); border-color: var(--gh-blush); color: var(--gh-bad);",
+  "}",
+  ".ms-btn.ms-danger:hover {",
+  "  background-color: var(--gh-blush); border-color: var(--gh-bad); color: var(--gh-bad);",
   "}",
   ".ms-btn.ms-block { width: 100%; }",
+  /* The guide button, in the header: a warm pastel chip. */
+  ".ms-btn.ms-guide {",
+  "  background-color: var(--gh-sand-soft);",
+  "  border-color: var(--gh-sand);",
+  "  color: var(--gh-ink);",
+  "}",
+  ".ms-btn.ms-guide:hover { background-color: var(--gh-sand); }",
+  ".ms-guideicon {",
+  "  display: inline-flex; align-items: center; justify-content: center;",
+  "  flex: 0 0 auto; width: 18px; height: 18px; border-radius: 999px;",
+  "  background-color: var(--gh-accent); color: var(--gh-on-accent);",
+  "  font-size: 12px; font-weight: 700; line-height: 1;",
+  "}",
   /* ── forms ─────────────────────────────────────────────────── */
-  ".ms-field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 24px; min-width: 0; }",
-  ".ms-field > label { font-size: 13px; font-weight: 500; line-height: 1.5; letter-spacing: .08em; opacity: .7; }",
-  ".ms-field .ms-hint { font-size: 13px; opacity: .55; line-height: 1.6; }",
-  ".ms-field .ms-error { font-size: 13px; color: var(--gh-rose); font-weight: 500; }",
+  ".ms-field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 20px; min-width: 0; }",
+  ".ms-field > label { font-size: 12px; font-weight: 600; line-height: 1.5; letter-spacing: .06em; color: var(--gh-ink-2); }",
+  ".ms-field .ms-hint { font-size: 12px; color: var(--gh-ink-3); line-height: 1.6; }",
+  ".ms-field .ms-error { font-size: 12px; color: var(--gh-bad); font-weight: 600; }",
   ".ms-input, .ms-select, .ms-textarea {",
   "  width: 100%; box-sizing: border-box; min-width: 0;",
-  "  font-family: inherit; font-size: 15px; line-height: 1.75; color: var(--gh-brown);",
-  "  padding: 16px 20px; border-radius: var(--gh-radius-input);",
-  "  border: 2px solid rgba(199, 190, 172, .42);",
-  "  background: color-mix(in srgb, var(--gh-cream-lift) 62%, transparent);",
-  "  transition: border-color 300ms var(--gh-ease), background 300ms var(--gh-ease);",
+  "  font-family: inherit; font-size: 15px; line-height: 1.7; color: var(--gh-ink);",
+  "  padding: 12px 16px; border-radius: var(--gh-radius-input);",
+  /* A real surface behind the field, so the selected row never sits on the UA
+     white box in dark mode. */
+  "  background-color: color-mix(in srgb, var(--gh-surface) 92%, transparent);",
+  "  border: 1px solid var(--gh-line);",
+  "  transition: border-color 240ms var(--gh-ease), background-color 240ms var(--gh-ease), box-shadow 240ms var(--gh-ease);",
   "}",
   ".ms-input:focus, .ms-select:focus, .ms-textarea:focus {",
-  "  outline: none; border-color: var(--gh-sage); background: color-mix(in srgb, var(--gh-cream-lift) 92%, transparent);",
+  "  outline: none; border-color: var(--gh-accent);",
+  "  background-color: var(--gh-surface);",
+  "  box-shadow: 0 0 0 3px color-mix(in srgb, var(--gh-accent) 16%, transparent);",
   "}",
   ".ms-select { cursor: pointer; }",
   ".ms-textarea { min-height: 110px; resize: vertical; }",
   ".ms-input.ms-invalid, .ms-select.ms-invalid, .ms-textarea.ms-invalid {",
-  "  border-color: var(--gh-rose);",
+  "  border-color: var(--gh-bad);",
   "}",
-  ".ms-input::placeholder, .ms-textarea::placeholder { color: rgba(90, 74, 58, .40); }",
+  ".ms-input::placeholder, .ms-textarea::placeholder { color: var(--gh-ink-4); }",
   /* ── pills and dots ────────────────────────────────────────── */
   ".ms-pill {",
   "  display: inline-flex; align-items: center; gap: 6px;",
-  "  font-size: 13px; font-weight: 500; line-height: 1.5;",
-  "  padding: 4px 14px; border-radius: 999px; white-space: nowrap;",
+  "  font-size: 12px; font-weight: 600; line-height: 1.6;",
+  "  padding: 3px 12px; border-radius: 999px; white-space: nowrap;",
   "  max-width: 100%; overflow: hidden; text-overflow: ellipsis;",
-  "  background: color-mix(in srgb, var(--gh-cream-lift) 70%, transparent); color: var(--gh-brown);",
-  "  border: 1px solid var(--gh-line);",
+  "  background-color: var(--gh-sky-soft); color: var(--gh-ink);",
+  "  border: 1px solid var(--gh-line-soft);",
   "}",
-  ".ms-pill.ms-ok { background: rgba(124, 185, 168, .20); border-color: rgba(124, 185, 168, .42); }",
-  ".ms-pill.ms-warn { background: rgba(232, 168, 124, .20); border-color: rgba(232, 168, 124, .45); }",
-  ".ms-pill.ms-bad { background: rgba(195, 141, 148, .20); border-color: rgba(195, 141, 148, .45); }",
-  ".ms-pill.ms-info { background: rgba(133, 205, 202, .22); border-color: rgba(133, 205, 202, .48); }",
-  ".ms-dot { width: 9px; height: 9px; border-radius: 999px; flex: 0 0 auto; background: var(--gh-line); }",
-  ".ms-dot.ms-ok { background: var(--gh-sage); }",
-  ".ms-dot.ms-warn { background: var(--gh-coral); }",
-  ".ms-dot.ms-bad { background: var(--gh-rose); }",
-  ".ms-dot.ms-info { background: var(--gh-teal); }",
+  ".ms-pill.ms-ok { background-color: color-mix(in srgb, var(--gh-ok) 14%, var(--gh-surface)); border-color: color-mix(in srgb, var(--gh-ok) 40%, transparent); }",
+  ".ms-pill.ms-warn { background-color: var(--gh-sand-soft); border-color: color-mix(in srgb, var(--gh-warn) 40%, transparent); }",
+  ".ms-pill.ms-bad { background-color: var(--gh-blush-soft); border-color: color-mix(in srgb, var(--gh-bad) 40%, transparent); }",
+  ".ms-pill.ms-info { background-color: var(--gh-lilac-soft); border-color: var(--gh-lilac); }",
+  ".ms-dot { width: 9px; height: 9px; border-radius: 999px; flex: 0 0 auto; background-color: var(--gh-line-strong); }",
+  ".ms-dot.ms-ok { background-color: var(--gh-ok); }",
+  ".ms-dot.ms-warn { background-color: var(--gh-warn); }",
+  ".ms-dot.ms-bad { background-color: var(--gh-bad); }",
+  ".ms-dot.ms-info { background-color: var(--gh-accent); }",
   /* ── table ─────────────────────────────────────────────────── */
   ".ms-tablewrap { overflow-x: auto; min-width: 0; }",
   ".ms-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 15px; }",
   ".ms-table th, .ms-table td {",
-  "  text-align: left; padding: 14px 16px; vertical-align: top;",
+  "  text-align: left; padding: 13px 16px; vertical-align: top;",
   "  border-bottom: 1px solid var(--gh-line-soft);",
   "}",
   ".ms-table th {",
-  "  font-size: 13px; font-weight: 500; line-height: 1.5; letter-spacing: .08em;",
-  "  text-transform: uppercase; opacity: .55; white-space: nowrap;",
+  "  font-size: 12px; font-weight: 600; line-height: 1.5; letter-spacing: .06em;",
+  "  text-transform: uppercase; color: var(--gh-ink-3); white-space: nowrap;",
   "}",
   ".ms-table tbody tr:last-child td { border-bottom: 0; }",
-  ".ms-table tbody tr { transition: background 300ms var(--gh-ease); }",
-  ".ms-table tbody tr:hover { background: var(--gh-brown-06); }",
-  ".ms-table td.ms-cellmain { font-weight: 600; max-width: 360px; }",
-  ".ms-cellnum { font-variant-numeric: tabular-nums; opacity: .6; }",
+  ".ms-table tbody tr { transition: background-color 240ms var(--gh-ease); }",
+  ".ms-table tbody tr:hover { background-color: var(--gh-sky-soft); }",
+  ".ms-table td.ms-cellmain { font-weight: 600; max-width: 360px; color: var(--gh-ink-strong); }",
+  ".ms-cellnum { font-variant-numeric: tabular-nums; color: var(--gh-ink-2); }",
   ".ms-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }",
   /* ── modal ─────────────────────────────────────────────────── */
   ".ms-mask {",
-  "  position: fixed; inset: 0; z-index: 60; background: rgba(90, 74, 58, .32);",
+  "  position: fixed; inset: 0; z-index: 60; background-color: var(--dsw-alias-bg-mask-1);",
   "  backdrop-filter: blur(3px);",
   "  display: flex; align-items: center; justify-content: center; padding: 24px;",
   "}",
   ".ms-modal {",
-  "  width: min(680px, 100%); max-height: 86vh; min-width: 0;",
+  "  width: min(720px, 100%); max-height: 86vh; min-width: 0;",
   "  display: flex; flex-direction: column;",
-  "  background: color-mix(in srgb, var(--gh-cream) 96%, var(--gh-cream-lift));",
+  "  background-color: var(--gh-surface);",
   "  border: 1px solid var(--gh-line); border-radius: var(--gh-radius-card);",
-  "  box-shadow: 0 24px 60px rgba(90, 74, 58, .18);",
-  "  animation: ms-rise 620ms var(--gh-ease);",
+  "  box-shadow: var(--gh-shadow-hover);",
+  "  animation: ms-rise 420ms var(--gh-ease);",
   "}",
-  "@keyframes ms-rise { from { transform: translateY(16px) scale(.98); opacity: 0 } }",
+  "@keyframes ms-rise { from { transform: translateY(10px); opacity: 0 } }",
   ".ms-modal header {",
-  "  padding: 24px 32px 16px; font-size: 24px; font-weight: 600; line-height: 1.35;",
+  "  padding: 24px 30px 12px; font-size: 22px; font-weight: 650; line-height: 1.35;",
+  "  display: flex; align-items: center; gap: 12px; color: var(--gh-ink-strong);",
   "}",
-  ".ms-modal .ms-modal-body { padding: 8px 32px 24px; overflow: auto; min-width: 0; }",
+  ".ms-modal .ms-modal-sub { padding: 0 30px 8px; color: var(--gh-ink-2); font-size: 14px; }",
+  ".ms-modal .ms-modal-body { padding: 8px 30px 24px; overflow: auto; min-width: 0; }",
   ".ms-modal footer {",
-  "  padding: 16px 32px 24px; display: flex; gap: 12px; justify-content: flex-end; flex-wrap: wrap;",
+  "  padding: 14px 30px 22px; display: flex; gap: 12px; justify-content: flex-end; flex-wrap: wrap;",
+  "  border-top: 1px solid var(--gh-line-soft);",
   "}",
   /* ── toast ─────────────────────────────────────────────────── */
   ".ms-toast {",
   "  position: fixed; right: 24px; bottom: 24px; z-index: 80; max-width: 420px;",
-  "  padding: 16px 24px; border-radius: 999px;",
-  "  background: color-mix(in srgb, var(--gh-cream) 98%, transparent); color: var(--gh-brown);",
+  "  padding: 13px 22px; border-radius: 999px;",
+  "  background-color: var(--gh-surface); color: var(--gh-ink);",
   "  border: 1px solid var(--gh-line);",
-  "  box-shadow: 0 12px 30px rgba(90, 74, 58, .12);",
-  "  font-size: 15px; animation: ms-rise 620ms var(--gh-ease);",
+  "  box-shadow: var(--gh-shadow-hover);",
+  "  font-size: 14px; animation: ms-rise 420ms var(--gh-ease);",
   "}",
-  ".ms-toast.ms-bad { color: var(--gh-rose); border-color: rgba(195, 141, 148, .5); }",
+  ".ms-toast.ms-bad { color: var(--gh-bad); border-color: var(--gh-bad); }",
   /* ── tabs ──────────────────────────────────────────────────── */
   ".ms-tabs {",
-  "  display: flex; gap: 8px; min-width: 0; flex-wrap: wrap;",
-  "  padding: 6px; border-radius: 999px; background: color-mix(in srgb, var(--gh-cream-lift) 55%, transparent);",
+  "  display: flex; gap: 6px; min-width: 0; flex-wrap: wrap;",
+  "  padding: 5px; border-radius: 999px;",
+  "  background-color: color-mix(in srgb, var(--gh-surface) 80%, transparent);",
+  "  border: 1px solid var(--gh-line-soft);",
   "}",
-  ".ms-tabs button {",
-  "  appearance: none; cursor: pointer; border: 0; background: transparent;",
-  "  color: var(--gh-brown); font-family: inherit; font-size: 15px; font-weight: 500;",
-  "  padding: 8px 20px; border-radius: 999px; opacity: .65;",
-  "  transition: background var(--gh-slow) var(--gh-ease), opacity var(--gh-slow) var(--gh-ease);",
+  ".ms-tabs button, .ms-tabs .ms-tabs-item {",
+  "  appearance: none; cursor: pointer; border: 0; background-color: transparent;",
+  "  color: var(--gh-ink-2); font-family: inherit; font-size: 14px; font-weight: 600;",
+  "  padding: 7px 18px; border-radius: 999px;",
+  "  transition: background-color var(--gh-slow) var(--gh-ease), color var(--gh-slow) var(--gh-ease);",
   "}",
-  ".ms-tabs button:hover { opacity: .9; }",
-  '.ms-tabs button[aria-selected="true"] {',
-  "  opacity: 1; font-weight: 600; background: color-mix(in srgb, var(--gh-cream-lift) 96%, transparent);",
-  "  box-shadow: 0 4px 12px var(--gh-brown-06);",
+  ".ms-tabs button:hover, .ms-tabs .ms-tabs-item:hover {",
+  "  background-color: var(--gh-hover); color: var(--gh-ink);",
   "}",
+  /* The selected tab uses the fill/label pair, exactly like the navigation. */
+  '.ms-tabs button[aria-selected="true"], .ms-tabs .ms-tabs-item[aria-selected="true"] {',
+  "  color: var(--gh-on-fill);",
+  "  background-color: var(--gh-fill);",
+  "}",
+  ".ms-tabs button[disabled] { opacity: .5; cursor: not-allowed; }",
   /* ── timeline ──────────────────────────────────────────────── */
   ".ms-timeline { display: flex; flex-direction: column; margin: 0; padding: 0; min-width: 0; }",
   ".ms-timeline li {",
-  "  display: flex; gap: 16px; padding: 16px 0; list-style: none; min-width: 0;",
+  "  display: flex; gap: 16px; padding: 14px 0; list-style: none; min-width: 0;",
   "  border-bottom: 1px solid var(--gh-line-soft);",
   "}",
   ".ms-timeline li:last-child { border-bottom: 0; }",
   ".ms-timeline .ms-tlmark {",
-  "  flex: 0 0 auto; width: 36px; height: 36px; border-radius: 999px;",
+  "  flex: 0 0 auto; width: 34px; height: 34px; border-radius: 999px;",
   "  display: flex; align-items: center; justify-content: center;",
-  "  font-size: 15px; font-weight: 600; color: var(--gh-on-accent);",
-  "  background: var(--gh-accent);",
-  "  box-shadow: 0 4px 12px var(--gh-sage-25);",
+  "  font-size: 14px; font-weight: 700; color: var(--gh-ink-strong);",
+  "  background-color: var(--gh-mint);",
   "}",
   ".ms-timeline .ms-tlmain { flex: 1 1 auto; min-width: 0; }",
   /* ── misc ──────────────────────────────────────────────────── */
   ".ms-divider { height: 0; border: 0; margin: 8px 0; border-top: 1px solid var(--gh-line-soft); }",
   ".ms-kbd {",
-  "  font-size: 12px; opacity: .6; padding: 2px 8px; border-radius: 999px;",
-  "  border: 1px solid var(--gh-line); background: color-mix(in srgb, var(--gh-cream-lift) 60%, transparent);",
+  "  font-size: 12px; color: var(--gh-ink-2); padding: 2px 8px; border-radius: 999px;",
+  "  border: 1px solid var(--gh-line); background-color: var(--gh-sky-soft);",
   "}",
   ".ms-intro {",
   "  display: flex; align-items: center; gap: 24px; min-width: 0;",
-  "  padding: 24px 32px; border-radius: var(--gh-radius-card);",
-  "  background: color-mix(in srgb, var(--gh-cream-lift) 40%, transparent); border: 1px solid var(--gh-line-soft);",
-  "  backdrop-filter: blur(6px);",
+  "  padding: 20px 26px; border-radius: var(--gh-radius-card);",
+  "  background-color: var(--gh-mint-soft); border: 1px solid var(--gh-mint);",
+  "  transition: transform var(--gh-slow) var(--gh-ease), box-shadow var(--gh-slow) var(--gh-ease);",
+  "}",
+  ".ms-intro:hover { transform: translateY(calc(var(--gh-float) / 2)); }",
+  /* ── the guide ─────────────────────────────────────────────── */
+  ".ms-guide { display: flex; flex-direction: column; gap: 14px; }",
+  ".ms-guide-step {",
+  "  display: flex; gap: 14px; align-items: flex-start; min-width: 0;",
+  "  padding: 14px 16px; border-radius: var(--gh-radius-input);",
+  "  background-color: var(--gh-surface); border: 1px solid var(--gh-line-soft);",
+  "  transition: transform var(--gh-slow) var(--gh-ease), border-color var(--gh-slow) var(--gh-ease);",
+  "}",
+  ".ms-guide-step:hover { transform: translateY(-2px); border-color: var(--gh-line-strong); }",
+  ".ms-guide-step .ms-guide-num {",
+  "  flex: 0 0 auto; width: 26px; height: 26px; border-radius: 999px;",
+  "  display: flex; align-items: center; justify-content: center;",
+  "  font-size: 13px; font-weight: 700; color: var(--gh-ink-strong);",
+  "  background-color: var(--gh-mint);",
+  "}",
+  '.ms-guide-step[data-tone="sky"] .ms-guide-num { background-color: var(--gh-sky); }',
+  '.ms-guide-step[data-tone="lilac"] .ms-guide-num { background-color: var(--gh-lilac); }',
+  '.ms-guide-step[data-tone="sand"] .ms-guide-num { background-color: var(--gh-sand); }',
+  '.ms-guide-step[data-tone="blush"] .ms-guide-num { background-color: var(--gh-blush); }',
+  ".ms-guide-step .ms-guide-title { font-size: 15px; font-weight: 650; color: var(--gh-ink-strong); }",
+  ".ms-guide-step .ms-guide-text { font-size: 14px; line-height: 1.7; color: var(--gh-ink-2); }",
+  ".ms-guide-rule {",
+  "  display: flex; gap: 10px; align-items: baseline; min-width: 0;",
+  "  font-size: 14px; line-height: 1.7; color: var(--gh-ink-2);",
+  "}",
+  ".ms-guide-rule b { color: var(--gh-ink-strong); font-weight: 650; }",
+  ".ms-guide-rule .ms-guide-bullet { color: var(--gh-accent); flex: 0 0 auto; }",
+  ".ms-guide-h {",
+  "  font-size: 13px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase;",
+  "  color: var(--gh-ink-3); margin: 6px 0 2px;",
   "}",
   /* ── motion preference ─────────────────────────────────────── */
   "@media (prefers-reduced-motion: reduce) {",
-  "  .ms-card, .ms-btn, .ms-modal, .ms-toast, .ms-nav button, .ms-bar > i, .ms-table tbody tr {",
+  "  .ms-card, .ms-btn, .ms-modal, .ms-toast, .ms-nav button, .ms-tabs button,",
+  "  .ms-bar > i, .ms-table tbody tr, .ms-intro, .ms-guide-step, .ms-clouds i {",
   "    animation: none !important;",
   "    transition: none !important;",
   "  }",
-  "  .ms-card:hover, .ms-btn:hover, .ms-btn:active, .ms-nav button:hover { transform: none !important; }",
+  "  .ms-card:hover, .ms-btn:hover, .ms-btn:active, .ms-nav button:hover,",
+  "  .ms-intro:hover, .ms-guide-step:hover, .ms-card.ms-flat:hover { transform: none !important; }",
   "}"
 ].join("\n");
-var LEANS = ["-.8deg", ".8deg", "-.5deg", ".6deg"];
-function hash(text) {
-  let sum = 0;
-  for (let i = 0; i < String(text).length; i += 1) sum += String(text).charCodeAt(i);
-  return sum % LEANS.length;
-}
 function CloudLayer() {
   return (0, import_react.createElement)(
     "div",
@@ -549,12 +690,13 @@ function Segmented({ value, options, onChange, disabledBelow }) {
     }, option.label))
   );
 }
-function Button({ children, onClick, variant, small, disabled, type = "button", block, title }) {
+function Button({ children, onClick, variant, small, disabled, type = "button", block, title, icon }) {
   const classes = ["ms-btn"];
   if (variant) classes.push(`ms-${variant}`);
   if (small) classes.push("ms-small");
   if (block) classes.push("ms-block");
-  return (0, import_react.createElement)("button", { type, className: classes.join(" "), onClick, disabled, title }, children);
+  const glyph = icon ? (0, import_react.createElement)("span", { className: "ms-guideicon", "aria-hidden": "true" }, icon) : null;
+  return (0, import_react.createElement)("button", { type, className: classes.join(" "), onClick, disabled, title }, glyph, children);
 }
 function Pill({ children, tone }) {
   return (0, import_react.createElement)("span", {
@@ -565,16 +707,13 @@ function Pill({ children, tone }) {
 function Dot({ tone }) {
   return (0, import_react.createElement)("span", { className: `ms-dot${tone ? ` ms-${tone}` : ""}` });
 }
-function Card({ title, actions, children, tilt, flush, className, style }) {
+function Card({ title, actions, children, flush, className, style, tone }) {
   const classes = ["ms-card"];
   if (flush) classes.push("ms-flush");
+  if (tone) classes.push(`ms-${tone}`);
   if (className) classes.push(className);
-  const lean = tilt === false ? "none" : typeof tilt === "string" ? LEANS[hash(tilt)] : "none";
   const head = title || actions ? (0, import_react.createElement)("div", { className: "ms-cardhead" }, title ?? null, (0, import_react.createElement)("span", { className: "ms-spacer" }), actions ?? null) : null;
-  return (0, import_react.createElement)("section", {
-    className: classes.join(" "),
-    style: lean === "none" ? style : { ...style ?? {}, "--gh-lean": lean }
-  }, head, children);
+  return (0, import_react.createElement)("section", { className: classes.join(" "), style }, head, children);
 }
 function Stat({ label, value, foot, tone }) {
   return (0, import_react.createElement)(
@@ -599,11 +738,11 @@ function PageIntro({ purpose, next, extra }) {
     { className: "ms-intro" },
     (0, import_react.createElement)(
       "div",
-      { style: { flex: 1, minWidth: 0 } },
-      (0, import_react.createElement)("div", { style: { fontSize: 15, lineHeight: 1.75 } }, purpose),
+      { style: { flex: 1, minWidth: 0, color: "var(--gh-ink-2)" } },
+      (0, import_react.createElement)("div", { style: { fontSize: 14, lineHeight: 1.75 } }, purpose),
       extra ?? null
     ),
-    next ? (0, import_react.createElement)(Button, { variant: "primary", onClick: next.onClick }, next.label) : null
+    next ? (0, import_react.createElement)(Button, { onClick: next.onClick }, next.label) : null
   );
 }
 function Empty({ children, icon }) {
@@ -614,7 +753,7 @@ function Empty({ children, icon }) {
     children
   );
 }
-function Dialog({ title, children, onClose, footer }) {
+function Dialog({ title, subtitle, children, onClose, footer, wide }) {
   const bodyRef = (0, import_react.useRef)(null);
   (0, import_react.useEffect)(() => {
     const onKeyDown = (event) => {
@@ -635,8 +774,14 @@ function Dialog({ title, children, onClose, footer }) {
     },
     (0, import_react.createElement)(
       "div",
-      { className: "ms-modal", role: "dialog", "aria-modal": true },
+      {
+        className: "ms-modal",
+        role: "dialog",
+        "aria-modal": true,
+        style: wide ? { width: "min(760px, 100%)" } : void 0
+      },
       (0, import_react.createElement)("header", null, title),
+      subtitle ? (0, import_react.createElement)("div", { className: "ms-modal-sub" }, subtitle) : null,
       (0, import_react.createElement)("div", { className: "ms-modal-body", ref: bodyRef }, children),
       footer ? (0, import_react.createElement)("footer", null, footer) : null
     )
@@ -657,8 +802,121 @@ function useToast() {
   return { show, node };
 }
 
-// client/pages/account.js
+// client/ui/guide.js
 var import_react2 = require("react");
+var STEPS = [
+  {
+    page: "account",
+    label: "\u8D26\u53F7\u753B\u50CF",
+    tone: "lilac",
+    text: "\u5148\u5199\u5B9A\u4F4D\u53E5\u4E09\u683C\uFF1A\u8C01\u3001\u4ED6\u5361\u5728\u54EA\u3001\u4F60\u5E2E\u4ED6\u89E3\u51B3\u54EA\u4E00\u6B65\u3002\u8FD9\u4E09\u683C\u5199\u865A\u4E86\uFF0C\u540E\u9762\u7684\u9009\u9898\u548C\u94A9\u5B50\u5168\u662F\u7A7A\u7684\u3002"
+  },
+  {
+    page: "discover",
+    label: "\u53D1\u73B0",
+    tone: "mint",
+    text: "\u5237\u5230\u7684\u7206\u6B3E\u3001\u770B\u7740\u50CF\u7EBF\u7D22\u7684\uFF0C\u90FD\u8BB0\u5728\u8FD9\u513F\u3002\u540C\u4E00\u6761\u94FE\u63A5\u53EA\u5B58\u4E00\u6B21\uFF0C\u62C6\u8FC7\u7684\u4F1A\u6807\u51FA\u6765\uFF0C\u7701\u5F97\u6765\u56DE\u62C6\u540C\u4E00\u6761\u3002"
+  },
+  {
+    page: "teardown",
+    label: "\u62C6\u89E3",
+    tone: "sky",
+    text: "\u4E94\u5C42\u586B\u6EE1\u624D\u7B97\u62C6\u5B8C\uFF1A\u4EBA\u7FA4\u3001\u94A9\u5B50\u3001\u7ED3\u6784\u3001\u52A8\u4F5C\u3001\u5206\u53D1\u3002\u7F3A\u4E00\u5C42\u5C31\u4E0D\u80FD\u62FF\u5B83\u751F\u9009\u9898\uFF0C\u9875\u9762\u4F1A\u8BF4\u7F3A\u54EA\u51E0\u5C42\u3002"
+  },
+  {
+    page: "ideas",
+    label: "\u9009\u9898",
+    tone: "sand",
+    text: "\u6BCF\u6761\u9009\u9898\u90FD\u8981\u80FD\u8FFD\u56DE\u53D7\u4F17\u3001\u89D2\u5EA6\u548C\u6765\u6E90\u3002\u5199\u300C\u804C\u573A\u4EBA\u300D\u300C\u6548\u7387\u4F4E\u300D\u8FD9\u79CD\u6362\u8C01\u90FD\u80FD\u5957\u7684\uFF0C\u4F1A\u88AB\u9000\u56DE\u6765\u3002"
+  },
+  {
+    page: "drafts",
+    label: "\u5DE5\u5355",
+    tone: "blush",
+    text: "\u4E00\u6761\u5185\u5BB9\u4ECE\u7075\u611F\u5230\u53D1\u51FA\u53BB\uFF0C\u5C31\u662F\u4E00\u5F20\u5DE5\u5355\u3002\u72B6\u6001\u53EA\u80FD\u4E00\u7EA7\u4E00\u7EA7\u5F80\u524D\u63A8\uFF0C\u60F3\u8D70\u5230\u300C\u5F85\u53D1\u300D\uFF0C\u624B\u91CC\u5F97\u5148\u6709\u94A9\u5B50\u3002"
+  },
+  {
+    page: "review",
+    label: "\u590D\u76D8",
+    tone: "lilac",
+    text: "\u5F55\u4E24\u8F6E\u6570\uFF1A\u9996\u5C0F\u65F6\u548C 24 \u5C0F\u65F6\u3002\u770B\u5B8C\u8BFB\u548C\u70B9\u51FB\u6BD4\u5E73\u65F6\u5DEE\u591A\u5C11\uFF0C\u518D\u628A\u7ED3\u8BBA\u5199\u56DE\u753B\u50CF\u6216\u9009\u9898\u3002"
+  }
+];
+var RULES = [
+  ["\u4E09\u683C\u7F3A\u4E00\u4E0D\u53EF", "\u5C11\u4E00\u9879\uFF0C\u8D26\u53F7\u5C31\u5EFA\u4E0D\u8D77\u6765\u3002"],
+  ["\u652F\u67F1\u5FC5\u987B\u6302\u53D7\u4F17", "\u4E0D\u6302\u53D7\u4F17\uFF0C\u5B83\u4F1A\u9000\u5316\u6210\u680F\u76EE\u540D\u3002"],
+  ["\u6CA1\u6709\u94A9\u5B50\u4E0D\u80FD\u6D3E\u5DE5", "\u6CA1\u94A9\u5B50\u7684\u5185\u5BB9\uFF0C\u6CA1\u4EBA\u6709\u7406\u7531\u70B9\u5F00\u3002"],
+  ["\u72B6\u6001\u53EA\u80FD\u9010\u7EA7\u63A8\u8FDB", "\u76F4\u63A5\u8DF3\u5230\u300C\u5DF2\u53D1\u300D\uFF0C\u7B49\u4E8E\u6CA1\u5199\u5C31\u53D1\u3002"],
+  ["\u5DE5\u5355\u5FC5\u987B\u7531\u9009\u9898\u6D3E\u751F", "\u51ED\u7A7A\u5EFA\u5DE5\u5355\uFF0C\u6BCF\u7BC7\u90FD\u8BF4\u4E0D\u6E05\u4E3A\u4EC0\u4E48\u5B58\u5728\u3002"],
+  ["\u753B\u50CF\u4E8B\u5B9E\u53EA\u80FD\u624B\u5199\u6216\u91C7\u7EB3", "\u5B83\u4E0D\u4F1A\u81EA\u5DF1\u5F80\u753B\u50CF\u91CC\u585E\u7ED3\u8BBA\uFF0C\u753B\u50CF\u624D\u53EF\u4FE1\u3002"]
+];
+function GuideDialog({ onClose, go: go2 }) {
+  const jump = (page) => {
+    onClose?.();
+    go2?.(page);
+  };
+  return (0, import_react2.createElement)(
+    Dialog,
+    {
+      title: "\u4F7F\u7528\u6307\u5F15",
+      subtitle: "\u5B83\u51B3\u5B9A\u5199\u4EC0\u4E48\uFF0C\u4E0D\u8D1F\u8D23\u5199\u3002\u751F\u6210\u3001\u5C01\u9762\u3001\u5206\u955C\u5728\u300C\u81EA\u5A92\u4F53\u5DE5\u4F5C\u53F0\u300D\u3002\u8FD9\u91CC\u7BA1\u4E24\u4EF6\u4E8B\uFF1A\u52A8\u624B\u4E4B\u524D\u628A\u8BDD\u8BB2\u6E05\u695A\uFF0C\u53D1\u5E03\u4E4B\u540E\u628A\u5B66\u5230\u7684\u7559\u4E0B\u6765\u3002",
+      onClose,
+      wide: true,
+      footer: (0, import_react2.createElement)(Button, { onClick: onClose }, "\u77E5\u9053\u4E86")
+    },
+    (0, import_react2.createElement)(
+      "div",
+      { className: "ms-guide" },
+      (0, import_react2.createElement)("div", { className: "ms-guide-h" }, "\u6574\u6761\u7EBF\u7684\u516D\u6B65"),
+      ...STEPS.map((step, index) => (0, import_react2.createElement)(
+        "div",
+        {
+          key: step.page,
+          className: "ms-guide-step",
+          "data-tone": step.tone
+        },
+        (0, import_react2.createElement)("span", { className: "ms-guide-num" }, String(index + 1)),
+        (0, import_react2.createElement)(
+          "div",
+          { style: { flex: 1, minWidth: 0 } },
+          (0, import_react2.createElement)(
+            "div",
+            { style: { display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" } },
+            (0, import_react2.createElement)("span", { className: "ms-guide-title" }, step.label),
+            (0, import_react2.createElement)("button", {
+              type: "button",
+              className: "ms-btn ms-ghost ms-small",
+              onClick: () => jump(step.page)
+            }, "\u6253\u5F00")
+          ),
+          (0, import_react2.createElement)("div", { className: "ms-guide-text" }, step.text)
+        )
+      )),
+      (0, import_react2.createElement)("div", { className: "ms-guide-h" }, "\u51E0\u6761\u4F1A\u62E6\u4F60\u7684\u786C\u89C4\u77E9"),
+      ...RULES.map(([title, text]) => (0, import_react2.createElement)(
+        "div",
+        { key: title, className: "ms-guide-rule" },
+        (0, import_react2.createElement)("span", { className: "ms-guide-bullet", "aria-hidden": "true" }, "\u2022"),
+        (0, import_react2.createElement)(
+          "span",
+          { style: { display: "inline-flex", gap: 6, flexWrap: "wrap", minWidth: 0 } },
+          (0, import_react2.createElement)("b", null, title),
+          (0, import_react2.createElement)("span", null, text)
+        )
+      )),
+      (0, import_react2.createElement)("div", { className: "ms-guide-h" }, "\u4E0D\u77E5\u9053\u4ECE\u54EA\u5F00\u59CB"),
+      (0, import_react2.createElement)(
+        "div",
+        { className: "ms-guide-rule" },
+        (0, import_react2.createElement)("span", { className: "ms-guide-bullet", "aria-hidden": "true" }, "\u2022"),
+        (0, import_react2.createElement)("span", null, "\u6253\u5F00\u5148\u70B9\u300C\u4ECA\u65E5\u300D\u3002\u54EA\u91CC\u5835\u7740\u3001\u4ECA\u5929\u8BE5\u5199\u54EA\u7BC7\uFF0C\u5B83\u90FD\u6446\u5728\u6700\u4E0A\u9762\u3002")
+      )
+    )
+  );
+}
+
+// client/pages/account.js
+var import_react3 = require("react");
 function splitList(text) {
   return String(text ?? "").split(/[，,]/u).map((part) => part.trim()).filter(Boolean);
 }
@@ -674,16 +932,16 @@ function blank(account) {
 }
 function AccountPage({ state, reload, toast, go: go2 }) {
   const account = state?.account ?? null;
-  const [form, setForm] = (0, import_react2.useState)(() => blank(account));
-  const [errors, setErrors] = (0, import_react2.useState)({});
-  const [pillarOpen, setPillarOpen] = (0, import_react2.useState)(false);
-  const [factText, setFactText] = (0, import_react2.useState)("");
-  (0, import_react2.useEffect)(() => {
+  const [form, setForm] = (0, import_react3.useState)(() => blank(account));
+  const [errors, setErrors] = (0, import_react3.useState)({});
+  const [pillarOpen, setPillarOpen] = (0, import_react3.useState)(false);
+  const [factText, setFactText] = (0, import_react3.useState)("");
+  (0, import_react3.useEffect)(() => {
     setForm(blank(account));
   }, [account?.id, account?.updatedAt]);
   const personas = state?.accounts ? [] : [];
-  const [personaList, setPersonaList] = (0, import_react2.useState)([]);
-  (0, import_react2.useEffect)(() => {
+  const [personaList, setPersonaList] = (0, import_react3.useState)([]);
+  (0, import_react3.useEffect)(() => {
     if (!state?.activeAccountId) return;
     let live = true;
     get("/assets/personas", { accountId: state.activeAccountId }).then((answer) => {
@@ -694,7 +952,7 @@ function AccountPage({ state, reload, toast, go: go2 }) {
     };
   }, [state?.activeAccountId, state?.counts?.personas]);
   const set = (key2) => (value) => setForm((current) => ({ ...current, [key2]: value }));
-  const save = (0, import_react2.useCallback)(async () => {
+  const save = (0, import_react3.useCallback)(async () => {
     const payload = {
       name: form.name,
       who: form.who,
@@ -719,7 +977,7 @@ function AccountPage({ state, reload, toast, go: go2 }) {
     toast(account?.id ? "\u753B\u50CF\u5DF2\u4FDD\u5B58" : "\u8D26\u53F7\u5DF2\u521B\u5EFA");
     await reload();
   }, [account?.id, form, reload, toast]);
-  const addFact = (0, import_react2.useCallback)(async () => {
+  const addFact = (0, import_react3.useCallback)(async () => {
     if (!account?.id) return;
     const answer = await post(`/accounts/${account.id}/facts`, { text: factText });
     if (!answer?.ok) return toast((answer?.errors ?? ["\u6DFB\u52A0\u5931\u8D25"]).join("\uFF1B"), true);
@@ -727,13 +985,13 @@ function AccountPage({ state, reload, toast, go: go2 }) {
     toast("\u5DF2\u6DFB\u52A0\u4E00\u6761\u4E8B\u5B9E");
     await reload();
   }, [account?.id, factText, reload, toast]);
-  const removeFact = (0, import_react2.useCallback)(async (factId) => {
+  const removeFact = (0, import_react3.useCallback)(async (factId) => {
     if (!account?.id) return;
     const answer = await del(`/accounts/${account.id}/facts/${factId}`);
     if (!answer?.ok) return toast("\u5220\u9664\u5931\u8D25", true);
     await reload();
   }, [account?.id, reload, toast]);
-  const removePillar = (0, import_react2.useCallback)(async (pillar) => {
+  const removePillar = (0, import_react3.useCallback)(async (pillar) => {
     if (!account?.id) return;
     const pillars = account.pillars.filter((entry) => entry.id !== pillar.id);
     const answer = await patch(`/accounts/${account.id}`, {
@@ -748,68 +1006,68 @@ function AccountPage({ state, reload, toast, go: go2 }) {
     await reload();
   }, [account, reload, toast]);
   if (!account) {
-    return (0, import_react2.createElement)(
+    return (0, import_react3.createElement)(
       "div",
       { className: "ms-page" },
-      (0, import_react2.createElement)(PageIntro, {
-        purpose: "\u5B9A\u4F4D\u53E5\u4E09\u683C\u662F\u5168\u7CFB\u7EDF\u7684\u6E90\u5934\uFF1A\u8C01\u3001\u4ED6\u5361\u5728\u54EA\u3001\u4F60\u5E2E\u4ED6\u89E3\u51B3\u54EA\u4E00\u6B65\u3002\u5199\u4E0D\u5B9E\uFF0C\u540E\u9762\u5168\u90E8\u4F1A\u7A7A\u8F6C\u3002",
+      (0, import_react3.createElement)(PageIntro, {
+        purpose: "\u4E09\u683C\u5F97\u5199\u5B9E\uFF1A\u8C01\u3001\u4ED6\u5361\u5728\u54EA\u3001\u4F60\u5E2E\u4ED6\u89E3\u51B3\u54EA\u4E00\u6B65\u3002\u5199\u865A\u4E86\uFF0C\u540E\u9762\u5168\u662F\u7A7A\u7684\u3002",
         next: { label: "\u53BB\u8D44\u4EA7\u5E93", onClick: () => go2?.("assets") }
       }),
-      (0, import_react2.createElement)(
+      (0, import_react3.createElement)(
         Card,
         { title: "\u5EFA\u4E00\u4E2A\u8D26\u53F7" },
-        (0, import_react2.createElement)(
+        (0, import_react3.createElement)(
           "div",
           { className: "ms-grid two" },
-          (0, import_react2.createElement)(Field, { label: "\u8D26\u53F7\u540D\u5B57" }, (0, import_react2.createElement)(TextInput, { value: form.name, onChange: set("name"), placeholder: "\u4F8B\u5982\uFF1A\u6211\u7684 DSH \u63D2\u4EF6\u53F7" })),
-          (0, import_react2.createElement)(Field, { label: "\u8BED\u6C14\uFF08\u53EF\u9009\uFF09" }, (0, import_react2.createElement)(TextInput, { value: form.tone, onChange: set("tone"), placeholder: "\u4F8B\u5982\uFF1A\u52A1\u5B9E\uFF0C\u4E0D\u5E9F\u8BDD" }))
+          (0, import_react3.createElement)(Field, { label: "\u8D26\u53F7\u540D\u5B57" }, (0, import_react3.createElement)(TextInput, { value: form.name, onChange: set("name"), placeholder: "\u4F8B\u5982\uFF1A\u6211\u7684 DSH \u63D2\u4EF6\u53F7" })),
+          (0, import_react3.createElement)(Field, { label: "\u8BED\u6C14\uFF08\u53EF\u9009\uFF09" }, (0, import_react3.createElement)(TextInput, { value: form.tone, onChange: set("tone"), placeholder: "\u4F8B\u5982\uFF1A\u52A1\u5B9E\uFF0C\u4E0D\u5E9F\u8BDD" }))
         ),
-        (0, import_react2.createElement)("div", { className: "ms-muted", style: { margin: "4px 0 8px" } }, "\u5B9A\u4F4D\u53E5\u4E09\u683C\uFF0C\u7F3A\u4E00\u4E0D\u53EF\uFF1A"),
-        (0, import_react2.createElement)(Field, { label: "\u8C01", error: errors.who }, (0, import_react2.createElement)(TextInput, { value: form.who, onChange: set("who"), invalid: !!errors.who, placeholder: "\u4E0D\u61C2\u6280\u672F\u7684\u804C\u573A\u4EBA" })),
-        (0, import_react2.createElement)(Field, { label: "\u5728\u4EC0\u4E48\u5904\u5883\u4E0B", error: errors.situation }, (0, import_react2.createElement)(TextInput, { value: form.situation, onChange: set("situation"), invalid: !!errors.situation, placeholder: "\u88AB\u6BCF\u5468\u91CD\u590D\u7684\u8868\u683C\u6D3B\u62D6\u4F4F\u65F6" })),
-        (0, import_react2.createElement)(Field, { label: "\u6211\u5E2E\u4ED6\u628A\u54EA\u4E00\u6B65\u89E3\u51B3\u6389", error: errors.step }, (0, import_react2.createElement)(TextInput, { value: form.step, onChange: set("step"), invalid: !!errors.step, placeholder: "\u5148\u628A\u90A3\u4EFD\u8868\u8DD1\u901A" })),
-        (0, import_react2.createElement)(
+        (0, import_react3.createElement)("div", { className: "ms-muted", style: { margin: "4px 0 8px" } }, "\u5B9A\u4F4D\u53E5\u4E09\u683C\uFF0C\u7F3A\u4E00\u4E0D\u53EF\uFF1A"),
+        (0, import_react3.createElement)(Field, { label: "\u8C01", error: errors.who }, (0, import_react3.createElement)(TextInput, { value: form.who, onChange: set("who"), invalid: !!errors.who, placeholder: "\u4E0D\u61C2\u6280\u672F\u7684\u804C\u573A\u4EBA" })),
+        (0, import_react3.createElement)(Field, { label: "\u5728\u4EC0\u4E48\u5904\u5883\u4E0B", error: errors.situation }, (0, import_react3.createElement)(TextInput, { value: form.situation, onChange: set("situation"), invalid: !!errors.situation, placeholder: "\u88AB\u6BCF\u5468\u91CD\u590D\u7684\u8868\u683C\u6D3B\u62D6\u4F4F\u65F6" })),
+        (0, import_react3.createElement)(Field, { label: "\u6211\u5E2E\u4ED6\u628A\u54EA\u4E00\u6B65\u89E3\u51B3\u6389", error: errors.step }, (0, import_react3.createElement)(TextInput, { value: form.step, onChange: set("step"), invalid: !!errors.step, placeholder: "\u5148\u628A\u90A3\u4EFD\u8868\u8DD1\u901A" })),
+        (0, import_react3.createElement)(
           Field,
           { label: "\u7EA2\u7EBF\uFF08\u9017\u53F7\u5206\u9694\uFF0C\u81F3\u5C11\u4E00\u6761\uFF09", hint: "\u8FD9\u662F\u4F60\u627F\u8BFA\u4E0D\u505A\u7684\u4E8B\uFF0C\u4F8B\u5982\u300C\u4E0D\u5199\u5938\u5927\u627F\u8BFA\u300D" },
-          (0, import_react2.createElement)(TextInput, { value: form.redLines, onChange: set("redLines"), placeholder: "\u4E0D\u5199\u5938\u5927\u627F\u8BFA\uFF0C\u4E0D\u7F16\u7528\u6237\u6848\u4F8B" })
+          (0, import_react3.createElement)(TextInput, { value: form.redLines, onChange: set("redLines"), placeholder: "\u4E0D\u5199\u5938\u5927\u627F\u8BFA\uFF0C\u4E0D\u7F16\u7528\u6237\u6848\u4F8B" })
         ),
-        (0, import_react2.createElement)(Button, { variant: "primary", onClick: save }, "\u521B\u5EFA\u8D26\u53F7")
+        (0, import_react3.createElement)(Button, { variant: "primary", onClick: save }, "\u521B\u5EFA\u8D26\u53F7")
       )
     );
   }
-  return (0, import_react2.createElement)(
+  return (0, import_react3.createElement)(
     "div",
     { className: "ms-page" },
-    (0, import_react2.createElement)(
+    (0, import_react3.createElement)(
       "div",
       { className: "ms-grid two" },
-      (0, import_react2.createElement)(
+      (0, import_react3.createElement)(
         Card,
         { title: "\u5B9A\u4F4D\u53E5\uFF08\u4E09\u683C\u7F3A\u4E00\u4E0D\u53EF\uFF09" },
-        (0, import_react2.createElement)(Field, { label: "\u8C01", error: errors.who }, (0, import_react2.createElement)(TextInput, { value: form.who, onChange: set("who"), invalid: !!errors.who })),
-        (0, import_react2.createElement)(Field, { label: "\u5728\u4EC0\u4E48\u5904\u5883\u4E0B", error: errors.situation }, (0, import_react2.createElement)(TextInput, { value: form.situation, onChange: set("situation"), invalid: !!errors.situation })),
-        (0, import_react2.createElement)(Field, { label: "\u6211\u5E2E\u4ED6\u628A\u54EA\u4E00\u6B65\u89E3\u51B3\u6389", error: errors.step }, (0, import_react2.createElement)(TextInput, { value: form.step, onChange: set("step"), invalid: !!errors.step })),
-        (0, import_react2.createElement)(Field, { label: "\u8D26\u53F7\u540D\u5B57" }, (0, import_react2.createElement)(TextInput, { value: form.name, onChange: set("name") })),
-        (0, import_react2.createElement)(Field, { label: "\u7EA2\u7EBF\uFF08\u9017\u53F7\u5206\u9694\uFF09" }, (0, import_react2.createElement)(TextInput, { value: form.redLines, onChange: set("redLines") })),
-        (0, import_react2.createElement)(Button, { variant: "primary", onClick: save }, "\u4FDD\u5B58\u753B\u50CF")
+        (0, import_react3.createElement)(Field, { label: "\u8C01", error: errors.who }, (0, import_react3.createElement)(TextInput, { value: form.who, onChange: set("who"), invalid: !!errors.who })),
+        (0, import_react3.createElement)(Field, { label: "\u5728\u4EC0\u4E48\u5904\u5883\u4E0B", error: errors.situation }, (0, import_react3.createElement)(TextInput, { value: form.situation, onChange: set("situation"), invalid: !!errors.situation })),
+        (0, import_react3.createElement)(Field, { label: "\u6211\u5E2E\u4ED6\u628A\u54EA\u4E00\u6B65\u89E3\u51B3\u6389", error: errors.step }, (0, import_react3.createElement)(TextInput, { value: form.step, onChange: set("step"), invalid: !!errors.step })),
+        (0, import_react3.createElement)(Field, { label: "\u8D26\u53F7\u540D\u5B57" }, (0, import_react3.createElement)(TextInput, { value: form.name, onChange: set("name") })),
+        (0, import_react3.createElement)(Field, { label: "\u7EA2\u7EBF\uFF08\u9017\u53F7\u5206\u9694\uFF09" }, (0, import_react3.createElement)(TextInput, { value: form.redLines, onChange: set("redLines") })),
+        (0, import_react3.createElement)(Button, { variant: "primary", onClick: save }, "\u4FDD\u5B58\u753B\u50CF")
       ),
-      (0, import_react2.createElement)(
+      (0, import_react3.createElement)(
         Card,
         {
           title: "\u5185\u5BB9\u652F\u67F1",
-          actions: (0, import_react2.createElement)(Button, { small: true, onClick: () => setPillarOpen(true) }, "\uFF0B \u652F\u67F1")
+          actions: (0, import_react3.createElement)(Button, { small: true, onClick: () => setPillarOpen(true) }, "\uFF0B \u652F\u67F1")
         },
-        account.pillars.length === 0 ? (0, import_react2.createElement)(Empty, null, "\u8FD8\u6CA1\u6709\u652F\u67F1\u3002\u652F\u67F1\u5FC5\u987B\u6302\u53D7\u4F17\uFF0C\u5426\u5219\u4F1A\u9000\u5316\u6210\u680F\u76EE\u540D\u3002") : account.pillars.map((pillar) => (0, import_react2.createElement)(
+        account.pillars.length === 0 ? (0, import_react3.createElement)(Empty, null, "\u8FD8\u6CA1\u6709\u652F\u67F1\u3002\u652F\u67F1\u5FC5\u987B\u6302\u53D7\u4F17\uFF0C\u5426\u5219\u4F1A\u9000\u5316\u6210\u680F\u76EE\u540D\u3002") : account.pillars.map((pillar) => (0, import_react3.createElement)(
           "div",
           { key: pillar.id, className: "ms-card", style: { marginBottom: 8, padding: 10 } },
-          (0, import_react2.createElement)(
+          (0, import_react3.createElement)(
             "div",
             { className: "ms-row" },
-            (0, import_react2.createElement)("b", null, pillar.name),
-            (0, import_react2.createElement)("span", { className: "ms-spacer" }),
-            (0, import_react2.createElement)(Button, { small: true, variant: "danger", onClick: () => removePillar(pillar) }, "\u5220")
+            (0, import_react3.createElement)("b", null, pillar.name),
+            (0, import_react3.createElement)("span", { className: "ms-spacer" }),
+            (0, import_react3.createElement)(Button, { small: true, variant: "danger", onClick: () => removePillar(pillar) }, "\u5220")
           ),
-          (0, import_react2.createElement)(
+          (0, import_react3.createElement)(
             "div",
             { className: "ms-muted", style: { marginTop: 4 } },
             "\u53D7\u4F17\uFF1A",
@@ -818,37 +1076,37 @@ function AccountPage({ state, reload, toast, go: go2 }) {
         ))
       )
     ),
-    (0, import_react2.createElement)(
+    (0, import_react3.createElement)(
       Card,
       {
         title: "\u5DF2\u9A8C\u8BC1\u4E8B\u5B9E\uFF08\u5F52\u56E0\u4F1A\u5199\u8FDB\u6765\uFF09"
       },
-      (0, import_react2.createElement)(
+      (0, import_react3.createElement)(
         "div",
         { className: "ms-row", style: { marginBottom: 10 } },
-        (0, import_react2.createElement)(
+        (0, import_react3.createElement)(
           "div",
           { style: { flex: 1 } },
-          (0, import_react2.createElement)(TextInput, { value: factText, onChange: setFactText, placeholder: "\u4E00\u6761\u4F60\u9A8C\u8BC1\u8FC7\u7684\u7ED3\u8BBA\uFF0C\u4F8B\u5982\uFF1A\u5904\u5883\u5F00\u5934\u7684\u5B8C\u8BFB\u7387\u66F4\u9AD8" })
+          (0, import_react3.createElement)(TextInput, { value: factText, onChange: setFactText, placeholder: "\u4E00\u6761\u4F60\u9A8C\u8BC1\u8FC7\u7684\u7ED3\u8BBA\uFF0C\u4F8B\u5982\uFF1A\u5904\u5883\u5F00\u5934\u7684\u5B8C\u8BFB\u7387\u66F4\u9AD8" })
         ),
-        (0, import_react2.createElement)(Button, { onClick: addFact }, "\u6DFB\u52A0")
+        (0, import_react3.createElement)(Button, { onClick: addFact }, "\u6DFB\u52A0")
       ),
-      account.facts.length === 0 ? (0, import_react2.createElement)(Empty, null, "\u8FD8\u6CA1\u6709\u4E8B\u5B9E\u3002\u7CFB\u7EDF\u4E0D\u4F1A\u81EA\u5DF1\u5F80\u8FD9\u91CC\u585E\u4E1C\u897F \u2014\u2014 \u8981\u4E48\u4F60\u624B\u5199\uFF0C\u8981\u4E48\u5F52\u56E0\u540E\u91C7\u7EB3\u3002") : account.facts.map((fact) => (0, import_react2.createElement)(
+      account.facts.length === 0 ? (0, import_react3.createElement)(Empty, null, "\u8FD8\u6CA1\u6709\u4E8B\u5B9E\u3002\u8FD9\u91CC\u7684\u4E1C\u897F\u53EA\u80FD\u662F\u4F60\u81EA\u5DF1\u5199\u8FDB\u6765\u7684\uFF0C\u6216\u8005\u5F52\u56E0\u4E4B\u540E\u4F60\u70B9\u91C7\u7EB3\u3002") : account.facts.map((fact) => (0, import_react3.createElement)(
         "div",
         {
           key: fact.id,
           style: { display: "flex", gap: 8, alignItems: "flex-start", padding: "6px 0", borderTop: "1px solid var(--gh-line-soft)" }
         },
-        (0, import_react2.createElement)(
+        (0, import_react3.createElement)(
           "div",
           { style: { flex: 1 } },
-          (0, import_react2.createElement)("div", null, fact.text),
-          (0, import_react2.createElement)("div", { className: "ms-muted" }, `${fact.origin === "attribution" ? "\u6765\u81EA\u5F52\u56E0" : "\u624B\u52A8\u6DFB\u52A0"} \xB7 \u6210\u7ACB ${fact.times} \u6B21`)
+          (0, import_react3.createElement)("div", null, fact.text),
+          (0, import_react3.createElement)("div", { className: "ms-muted" }, `${fact.origin === "attribution" ? "\u6765\u81EA\u5F52\u56E0" : "\u624B\u52A8\u6DFB\u52A0"} \xB7 \u6210\u7ACB ${fact.times} \u6B21`)
         ),
-        (0, import_react2.createElement)(Button, { small: true, variant: "danger", onClick: () => removeFact(fact.id) }, "\u5220")
+        (0, import_react3.createElement)(Button, { small: true, variant: "danger", onClick: () => removeFact(fact.id) }, "\u5220")
       ))
     ),
-    pillarOpen ? (0, import_react2.createElement)(PillarDialog, {
+    pillarOpen ? (0, import_react3.createElement)(PillarDialog, {
       accountId: account.id,
       account,
       personas: personaList,
@@ -863,9 +1121,9 @@ function AccountPage({ state, reload, toast, go: go2 }) {
   );
 }
 function PillarDialog({ accountId, account, personas, onClose, onSaved, toast }) {
-  const [name, setName] = (0, import_react2.useState)("");
-  const [picked, setPicked] = (0, import_react2.useState)([]);
-  const [error, setError] = (0, import_react2.useState)("");
+  const [name, setName] = (0, import_react3.useState)("");
+  const [picked, setPicked] = (0, import_react3.useState)([]);
+  const [error, setError] = (0, import_react3.useState)("");
   const submit = async () => {
     if (!name.trim()) return setError("\u7ED9\u652F\u67F1\u8D77\u4E2A\u540D\u5B57");
     if (picked.length === 0) return setError("\u652F\u67F1\u5FC5\u987B\u6302\u53D7\u4F17\uFF0C\u5426\u5219\u4F1A\u9000\u5316\u6210\u680F\u76EE\u540D");
@@ -884,38 +1142,38 @@ function PillarDialog({ accountId, account, personas, onClose, onSaved, toast })
     if (!answer?.ok) return setError((answer?.errors ?? ["\u4FDD\u5B58\u5931\u8D25"]).join("\uFF1B"));
     await onSaved();
   };
-  return (0, import_react2.createElement)(
+  return (0, import_react3.createElement)(
     Dialog,
     {
       title: "\u65B0\u589E\u652F\u67F1",
       onClose,
-      footer: [(0, import_react2.createElement)(Button, { key: "c", onClick: onClose }, "\u53D6\u6D88"), (0, import_react2.createElement)(Button, { key: "s", variant: "primary", onClick: submit }, "\u4FDD\u5B58")]
+      footer: [(0, import_react3.createElement)(Button, { key: "c", onClick: onClose }, "\u53D6\u6D88"), (0, import_react3.createElement)(Button, { key: "s", variant: "primary", onClick: submit }, "\u4FDD\u5B58")]
     },
-    (0, import_react2.createElement)(Field, { label: "\u652F\u67F1\u540D", error }, (0, import_react2.createElement)(TextInput, { value: name, onChange: setName, placeholder: "\u4F8B\u5982\uFF1A\u628A\u91CD\u590D\u6D3B\u81EA\u52A8\u5316" })),
-    (0, import_react2.createElement)("div", { className: "ms-muted", style: { margin: "6px 0" } }, "\u670D\u52A1\u54EA\u4E9B\u53D7\u4F17\uFF08\u81F3\u5C11\u4E00\u4E2A\uFF09\uFF1A"),
-    personas.length === 0 ? (0, import_react2.createElement)(Empty, null, "\u8FD8\u6CA1\u6709\u53D7\u4F17\u3002\u5148\u53BB\u300C\u8D44\u4EA7\u5E93\u300D\u5EFA\u4E00\u4E2A\u3002") : personas.map((persona) => (0, import_react2.createElement)(
+    (0, import_react3.createElement)(Field, { label: "\u652F\u67F1\u540D", error }, (0, import_react3.createElement)(TextInput, { value: name, onChange: setName, placeholder: "\u4F8B\u5982\uFF1A\u628A\u91CD\u590D\u6D3B\u81EA\u52A8\u5316" })),
+    (0, import_react3.createElement)("div", { className: "ms-muted", style: { margin: "6px 0" } }, "\u670D\u52A1\u54EA\u4E9B\u53D7\u4F17\uFF08\u81F3\u5C11\u4E00\u4E2A\uFF09\uFF1A"),
+    personas.length === 0 ? (0, import_react3.createElement)(Empty, null, "\u8FD8\u6CA1\u6709\u53D7\u4F17\u3002\u5148\u53BB\u300C\u8D44\u4EA7\u5E93\u300D\u5EFA\u4E00\u4E2A\u3002") : personas.map((persona) => (0, import_react3.createElement)(
       "label",
       {
         key: persona.id,
         style: { display: "flex", gap: 8, alignItems: "center", padding: "5px 0", cursor: "pointer" }
       },
-      (0, import_react2.createElement)("input", {
+      (0, import_react3.createElement)("input", {
         type: "checkbox",
         checked: picked.includes(persona.id),
         onChange: (event) => setPicked((current) => event.target.checked ? [...current, persona.id] : current.filter((id) => id !== persona.id))
       }),
-      (0, import_react2.createElement)(
+      (0, import_react3.createElement)(
         "div",
         null,
-        (0, import_react2.createElement)("b", null, persona.name),
-        (0, import_react2.createElement)("span", { className: "ms-muted" }, `\u3000${persona.role}`)
+        (0, import_react3.createElement)("b", null, persona.name),
+        (0, import_react3.createElement)("span", { className: "ms-muted" }, `\u3000${persona.role}`)
       )
     ))
   );
 }
 
 // client/pages/assets.js
-var import_react3 = require("react");
+var import_react4 = require("react");
 var KINDS = [
   { id: "persona", label: "\u53D7\u4F17" },
   { id: "angle", label: "\u89D2\u5EA6" },
@@ -958,13 +1216,13 @@ function toForm(kind, item) {
   return { name: item.name, goal: item.goal ?? "" };
 }
 function AssetsPage({ state, reload, toast, go: go2 }) {
-  const [kind, setKind] = (0, import_react3.useState)("persona");
-  const [items, setItems] = (0, import_react3.useState)([]);
-  const [loading, setLoading] = (0, import_react3.useState)(true);
-  const [editing, setEditing] = (0, import_react3.useState)(null);
-  const [personas, setPersonas] = (0, import_react3.useState)([]);
+  const [kind, setKind] = (0, import_react4.useState)("persona");
+  const [items, setItems] = (0, import_react4.useState)([]);
+  const [loading, setLoading] = (0, import_react4.useState)(true);
+  const [editing, setEditing] = (0, import_react4.useState)(null);
+  const [personas, setPersonas] = (0, import_react4.useState)([]);
   const accountId = state?.activeAccountId ?? null;
-  const load = (0, import_react3.useCallback)(async () => {
+  const load = (0, import_react4.useCallback)(async () => {
     if (!accountId) {
       setItems([]);
       setLoading(false);
@@ -980,14 +1238,14 @@ function AssetsPage({ state, reload, toast, go: go2 }) {
     if (audience?.ok) setPersonas(audience.items);
     setLoading(false);
   }, [accountId, kind, toast]);
-  (0, import_react3.useEffect)(() => {
+  (0, import_react4.useEffect)(() => {
     load();
   }, [load]);
-  const personaName = (0, import_react3.useMemo)(() => {
+  const personaName = (0, import_react4.useMemo)(() => {
     const map = new Map(personas.map((persona) => [persona.id, persona.name]));
     return (id) => map.get(id) ?? "\uFF08\u5DF2\u5220\u9664\uFF09";
   }, [personas]);
-  const remove = (0, import_react3.useCallback)(async (item) => {
+  const remove = (0, import_react4.useCallback)(async (item) => {
     const answer = await del(`/assets/${kind}/${item.id}`);
     if (!answer?.ok) return toast((answer?.errors ?? ["\u5220\u9664\u5931\u8D25"]).join("\uFF1B"), true);
     const usage = answer.usage ?? {};
@@ -997,50 +1255,51 @@ function AssetsPage({ state, reload, toast, go: go2 }) {
     await reload();
   }, [kind, load, reload, toast]);
   const label = KINDS.find((entry) => entry.id === kind).label;
-  return (0, import_react3.createElement)(
+  return (0, import_react4.createElement)(
     "div",
     { className: "ms-page" },
-    (0, import_react3.createElement)(PageIntro, {
-      purpose: "\u53D7\u4F17\u3001\u89D2\u5EA6\u3001\u94A9\u5B50\u3001\u7CFB\u5217 \u2014\u2014 \u8FD9\u4E9B\u662F\u53EF\u590D\u7528\u7684\u96F6\u4EF6\uFF0C\u9009\u9898\u65F6\u4ECE\u8FD9\u91CC\u53D6\uFF0C\u4E0D\u7528\u6BCF\u6B21\u91CD\u60F3\u3002",
+    (0, import_react4.createElement)(PageIntro, {
+      purpose: "\u53D7\u4F17\u3001\u89D2\u5EA6\u3001\u94A9\u5B50\u3001\u7CFB\u5217\uFF0C\u90FD\u662F\u80FD\u53CD\u590D\u7528\u7684\u96F6\u4EF6\u3002\u505A\u9009\u9898\u65F6\u4ECE\u8FD9\u513F\u62FF\uFF0C\u4E0D\u7528\u6BCF\u6B21\u4ECE\u5934\u60F3\u3002",
       next: { label: "\u53BB\u9009\u9898", onClick: () => go2?.("ideas") }
     }),
-    (0, import_react3.createElement)(
+    (0, import_react4.createElement)(
       "div",
       { className: "ms-row", style: { marginBottom: 10 } },
-      (0, import_react3.createElement)("div", { className: "ms-tabs" }, KINDS.map((entry) => (0, import_react3.createElement)("button", {
+      (0, import_react4.createElement)("div", { className: "ms-tabs" }, KINDS.map((entry) => (0, import_react4.createElement)("button", {
         key: entry.id,
         type: "button",
+        className: "ms-tabs-item",
         "aria-selected": entry.id === kind,
         onClick: () => setKind(entry.id)
       }, entry.label))),
-      (0, import_react3.createElement)("span", { className: "ms-spacer" }),
-      (0, import_react3.createElement)(Button, { variant: "primary", onClick: () => setEditing({ mode: "create" }) }, `\uFF0B \u65B0\u5EFA${label}`)
+      (0, import_react4.createElement)("span", { className: "ms-spacer" }),
+      (0, import_react4.createElement)(Button, { variant: "primary", onClick: () => setEditing({ mode: "create" }) }, `\uFF0B \u65B0\u5EFA${label}`)
     ),
-    (0, import_react3.createElement)(
+    (0, import_react4.createElement)(
       Card,
       null,
-      loading ? (0, import_react3.createElement)(Empty, null, "\u8F7D\u5165\u4E2D\u2026") : items.length === 0 ? (0, import_react3.createElement)(Empty, null, emptyHint(kind)) : (0, import_react3.createElement)(
+      loading ? (0, import_react4.createElement)(Empty, null, "\u8F7D\u5165\u4E2D\u2026") : items.length === 0 ? (0, import_react4.createElement)(Empty, null, emptyHint(kind)) : (0, import_react4.createElement)(
         "table",
         { className: "ms-table" },
-        (0, import_react3.createElement)("thead", null, (0, import_react3.createElement)("tr", null, columnsFor(kind, personaName).map((column) => (0, import_react3.createElement)("th", { key: column.key, style: column.style }, column.label)))),
-        (0, import_react3.createElement)("tbody", null, items.map((item) => (0, import_react3.createElement)(
+        (0, import_react4.createElement)("thead", null, (0, import_react4.createElement)("tr", null, columnsFor(kind, personaName).map((column) => (0, import_react4.createElement)("th", { key: column.key, style: column.style }, column.label)))),
+        (0, import_react4.createElement)("tbody", null, items.map((item) => (0, import_react4.createElement)(
           "tr",
           { key: item.id },
-          columnsFor(kind, personaName).map((column) => (0, import_react3.createElement)(
+          columnsFor(kind, personaName).map((column) => (0, import_react4.createElement)(
             "td",
             { key: column.key, className: column.numeric ? "ms-cellnum" : void 0 },
             column.render(item)
           )),
-          (0, import_react3.createElement)("td", null, (0, import_react3.createElement)(
+          (0, import_react4.createElement)("td", null, (0, import_react4.createElement)(
             "div",
             { className: "ms-actions" },
-            (0, import_react3.createElement)(Button, { small: true, onClick: () => setEditing({ mode: "edit", item }) }, "\u6539"),
-            (0, import_react3.createElement)(Button, { small: true, variant: "danger", onClick: () => remove(item) }, "\u5220")
+            (0, import_react4.createElement)(Button, { small: true, onClick: () => setEditing({ mode: "edit", item }) }, "\u6539"),
+            (0, import_react4.createElement)(Button, { small: true, variant: "danger", onClick: () => remove(item) }, "\u5220")
           ))
         )))
       )
     ),
-    editing ? (0, import_react3.createElement)(AssetDialog, {
+    editing ? (0, import_react4.createElement)(AssetDialog, {
       kind,
       item: editing.item,
       personas,
@@ -1057,48 +1316,48 @@ function AssetsPage({ state, reload, toast, go: go2 }) {
   );
 }
 function emptyHint(kind) {
-  if (kind === "persona") return "\u8FD8\u6CA1\u6709\u53D7\u4F17\u3002\u53D7\u4F17\u8981\u5E26\u4ED6\u4F1A\u641C\u7684\u539F\u8BDD \u2014\u2014 \u94A9\u5B50\u662F\u5BF9\u7740\u539F\u8BDD\u5199\u7684\u3002";
-  if (kind === "angle") return "\u8FD8\u6CA1\u6709\u89D2\u5EA6\u3002\u89D2\u5EA6\u662F\u4E00\u4E2A\u53EF\u590D\u7528\u7684\u5207\u5165\u65B9\u5F0F\uFF0C\u6BD4\u5982\u300C\u5904\u5883\u5F00\u573A \u2192 \u4E09\u6B65\u64CD\u4F5C\u300D\u3002";
+  if (kind === "persona") return "\u8FD8\u6CA1\u6709\u53D7\u4F17\u3002\u53D7\u4F17\u8981\u5E26\u4E0A\u4ED6\u4F1A\u641C\u7684\u90A3\u53E5\u8BDD\uFF0C\u94A9\u5B50\u662F\u5BF9\u7740\u5B83\u5199\u7684\u3002";
+  if (kind === "angle") return "\u8FD8\u6CA1\u6709\u89D2\u5EA6\u3002\u89D2\u5EA6\u5C31\u662F\u80FD\u53CD\u590D\u7528\u7684\u5207\u5165\u65B9\u5F0F\uFF0C\u6BD4\u5982\u300C\u5904\u5883\u5F00\u573A \u2192 \u4E09\u6B65\u64CD\u4F5C\u300D\u3002";
   if (kind === "hook") return "\u8FD8\u6CA1\u6709\u94A9\u5B50\u3002\u94A9\u5B50\u4E0D\u8D85\u8FC7 25 \u5B57\uFF0C\u5E76\u8981\u5199\u6E05\u6B63\u6587\u600E\u4E48\u63A5\u4F4F\u5B83\u3002";
   return "\u8FD8\u6CA1\u6709\u7CFB\u5217\u3002\u7CFB\u5217\u8BA9\u8FDE\u7EED\u51E0\u7BC7\u5185\u5BB9\u6709\u4E00\u4E2A\u5171\u540C\u76EE\u6807\u3002";
 }
 function columnsFor(kind, personaName) {
   if (kind === "persona") {
     return [
-      { key: "name", label: "\u53D7\u4F17", render: (item) => (0, import_react3.createElement)("b", null, item.name) },
+      { key: "name", label: "\u53D7\u4F17", render: (item) => (0, import_react4.createElement)("b", null, item.name) },
       { key: "role", label: "\u8EAB\u4EFD", render: (item) => item.role },
       { key: "situation", label: "\u5904\u5883", render: (item) => item.situation || "\u2014" },
-      { key: "words", label: "\u4ED6\u4F1A\u641C\u7684\u539F\u8BDD", render: (item) => (0, import_react3.createElement)("span", { className: "ms-muted" }, (item.words ?? []).map((word) => `\u300C${word}\u300D`).join(" ") || "\u2014") },
-      { key: "pains", label: "\u75DB\u70B9", render: (item) => (0, import_react3.createElement)("span", { className: "ms-muted" }, (item.pains ?? []).join("\u3001") || "\u2014") }
+      { key: "words", label: "\u4ED6\u4F1A\u641C\u7684\u539F\u8BDD", render: (item) => (0, import_react4.createElement)("span", { className: "ms-muted" }, (item.words ?? []).map((word) => `\u300C${word}\u300D`).join(" ") || "\u2014") },
+      { key: "pains", label: "\u75DB\u70B9", render: (item) => (0, import_react4.createElement)("span", { className: "ms-muted" }, (item.pains ?? []).join("\u3001") || "\u2014") }
     ];
   }
   if (kind === "angle") {
     return [
-      { key: "name", label: "\u89D2\u5EA6", render: (item) => (0, import_react3.createElement)("b", null, item.name) },
+      { key: "name", label: "\u89D2\u5EA6", render: (item) => (0, import_react4.createElement)("b", null, item.name) },
       { key: "type", label: "\u7C7B\u578B", render: (item) => ANGLE_TYPES.find((entry) => entry.value === item.type)?.label ?? item.type },
-      { key: "hook", label: "\u94A9\u5B50\u6A21\u677F", render: (item) => (0, import_react3.createElement)("span", { className: "ms-muted" }, item.hook || "\u2014") },
-      { key: "fits", label: "\u9002\u914D\u53D7\u4F17", render: (item) => (0, import_react3.createElement)("span", { className: "ms-muted" }, (item.fits ?? []).map(personaName).join(" / ") || "\u2014") },
+      { key: "hook", label: "\u94A9\u5B50\u6A21\u677F", render: (item) => (0, import_react4.createElement)("span", { className: "ms-muted" }, item.hook || "\u2014") },
+      { key: "fits", label: "\u9002\u914D\u53D7\u4F17", render: (item) => (0, import_react4.createElement)("span", { className: "ms-muted" }, (item.fits ?? []).map(personaName).join(" / ") || "\u2014") },
       { key: "uses", label: "\u7528\u8FC7", numeric: true, render: (item) => String(item.uses ?? 0) }
     ];
   }
   if (kind === "hook") {
     return [
-      { key: "text", label: "\u94A9\u5B50", render: (item) => (0, import_react3.createElement)("b", null, item.text) },
+      { key: "text", label: "\u94A9\u5B50", render: (item) => (0, import_react4.createElement)("b", null, item.text) },
       { key: "length", label: "\u5B57\u6570", numeric: true, render: (item) => String(item.text.length) },
       { key: "attention", label: "\u62BC\u4EC0\u4E48", render: (item) => ATTENTIONS.find((entry) => entry.value === item.attention)?.label ?? "\u2014" },
-      { key: "supports", label: "\u6B63\u6587\u600E\u4E48\u63A5\u4F4F", render: (item) => (0, import_react3.createElement)("span", { className: "ms-muted" }, item.supports || "\u2014") },
+      { key: "supports", label: "\u6B63\u6587\u600E\u4E48\u63A5\u4F4F", render: (item) => (0, import_react4.createElement)("span", { className: "ms-muted" }, item.supports || "\u2014") },
       { key: "uses", label: "\u7528\u8FC7", numeric: true, render: (item) => String(item.uses ?? 0) },
       { key: "best", label: "\u6700\u597D\u70B9\u51FB\u7387", numeric: true, render: (item) => item.best ? `${(item.best.ctr * 100).toFixed(1)}%` : "\u2014" }
     ];
   }
   return [
-    { key: "name", label: "\u7CFB\u5217", render: (item) => (0, import_react3.createElement)("b", null, item.name) },
-    { key: "goal", label: "\u76EE\u6807", render: (item) => (0, import_react3.createElement)("span", { className: "ms-muted" }, item.goal || "\u2014") }
+    { key: "name", label: "\u7CFB\u5217", render: (item) => (0, import_react4.createElement)("b", null, item.name) },
+    { key: "goal", label: "\u76EE\u6807", render: (item) => (0, import_react4.createElement)("span", { className: "ms-muted" }, item.goal || "\u2014") }
   ];
 }
 function AssetDialog({ kind, item, personas, accountId, onClose, onSaved, toast }) {
-  const [form, setForm] = (0, import_react3.useState)(() => toForm(kind, item));
-  const [error, setError] = (0, import_react3.useState)("");
+  const [form, setForm] = (0, import_react4.useState)(() => toForm(kind, item));
+  const [error, setError] = (0, import_react4.useState)("");
   const set = (key2) => (value) => setForm((current) => ({ ...current, [key2]: value }));
   const submit = async () => {
     const payload = { accountId, ...form };
@@ -1116,56 +1375,56 @@ function AssetDialog({ kind, item, personas, accountId, onClose, onSaved, toast 
     await onSaved();
   };
   const title = `${item ? "\u7F16\u8F91" : "\u65B0\u5EFA"}${KINDS.find((entry) => entry.id === kind).label}`;
-  return (0, import_react3.createElement)(
+  return (0, import_react4.createElement)(
     Dialog,
     {
       title,
       onClose,
-      footer: [(0, import_react3.createElement)(Button, { key: "c", onClick: onClose }, "\u53D6\u6D88"), (0, import_react3.createElement)(Button, { key: "s", variant: "primary", onClick: submit }, "\u4FDD\u5B58")]
+      footer: [(0, import_react4.createElement)(Button, { key: "c", onClick: onClose }, "\u53D6\u6D88"), (0, import_react4.createElement)(Button, { key: "s", variant: "primary", onClick: submit }, "\u4FDD\u5B58")]
     },
-    error ? (0, import_react3.createElement)("div", { className: "ms-field" }, (0, import_react3.createElement)("div", { className: "ms-error" }, error)) : null,
-    kind === "persona" ? (0, import_react3.createElement)(
+    error ? (0, import_react4.createElement)("div", { className: "ms-field" }, (0, import_react4.createElement)("div", { className: "ms-error" }, error)) : null,
+    kind === "persona" ? (0, import_react4.createElement)(
       "div",
       null,
-      (0, import_react3.createElement)(
+      (0, import_react4.createElement)(
         "div",
         { className: "ms-grid two" },
-        (0, import_react3.createElement)(Field, { label: "\u77ED\u540D\u5B57" }, (0, import_react3.createElement)(TextInput, { value: form.name, onChange: set("name"), placeholder: "\u62A5\u8868\u5C97\u884C\u653F" })),
-        (0, import_react3.createElement)(Field, { label: "\u8EAB\u4EFD / \u5C97\u4F4D" }, (0, import_react3.createElement)(TextInput, { value: form.role, onChange: set("role"), placeholder: "\u884C\u653F / \u8FD0\u8425" }))
+        (0, import_react4.createElement)(Field, { label: "\u77ED\u540D\u5B57" }, (0, import_react4.createElement)(TextInput, { value: form.name, onChange: set("name"), placeholder: "\u62A5\u8868\u5C97\u884C\u653F" })),
+        (0, import_react4.createElement)(Field, { label: "\u8EAB\u4EFD / \u5C97\u4F4D" }, (0, import_react4.createElement)(TextInput, { value: form.role, onChange: set("role"), placeholder: "\u884C\u653F / \u8FD0\u8425" }))
       ),
-      (0, import_react3.createElement)(Field, { label: "\u5904\u5883", hint: "\u4ED6\u5728\u4EC0\u4E48\u65F6\u5019\u3001\u88AB\u4EC0\u4E48\u62D6\u4F4F" }, (0, import_react3.createElement)(TextInput, { value: form.situation, onChange: set("situation"), placeholder: "\u6BCF\u5468\u4E00\u65E9\u4E0A\u8981\u4EA4\u5468\u62A5\uFF0C\u6570\u636E\u6563\u5728\u4E09\u4E2A\u7CFB\u7EDF" })),
-      (0, import_react3.createElement)(Field, { label: "\u4ED6\u4F1A\u641C\u7684\u539F\u8BDD\uFF08\u9017\u53F7\u5206\u9694\uFF09", hint: "\u7167\u6284\uFF0C\u4E0D\u8981\u6982\u62EC\u3002\u94A9\u5B50\u662F\u5BF9\u7740\u539F\u8BDD\u5199\u7684\u3002" }, (0, import_react3.createElement)(TextInput, { value: form.words, onChange: set("words"), placeholder: "\u5468\u62A5\u6570\u636E\u600E\u4E48\u81EA\u52A8\u6C47\u603B\uFF0C\u6BCF\u5929\u624B\u52A8\u7C98\u8D34\u8868\u683C\u592A\u6D6A\u8D39\u65F6\u95F4" })),
-      (0, import_react3.createElement)(Field, { label: "\u75DB\u70B9\uFF08\u9017\u53F7\u5206\u9694\uFF09" }, (0, import_react3.createElement)(TextInput, { value: form.pains, onChange: set("pains"), placeholder: "\u8868\u683C\u5F0F\u4E0D\u7EDF\u4E00\uFF0C\u603B\u5728\u91CD\u590D\u7C98" }))
+      (0, import_react4.createElement)(Field, { label: "\u5904\u5883", hint: "\u4ED6\u5728\u4EC0\u4E48\u65F6\u5019\u3001\u88AB\u4EC0\u4E48\u62D6\u4F4F" }, (0, import_react4.createElement)(TextInput, { value: form.situation, onChange: set("situation"), placeholder: "\u6BCF\u5468\u4E00\u65E9\u4E0A\u8981\u4EA4\u5468\u62A5\uFF0C\u6570\u636E\u6563\u5728\u4E09\u4E2A\u7CFB\u7EDF" })),
+      (0, import_react4.createElement)(Field, { label: "\u4ED6\u4F1A\u641C\u7684\u539F\u8BDD\uFF08\u9017\u53F7\u5206\u9694\uFF09", hint: "\u7167\u6284\uFF0C\u4E0D\u8981\u6982\u62EC\u3002\u94A9\u5B50\u662F\u5BF9\u7740\u539F\u8BDD\u5199\u7684\u3002" }, (0, import_react4.createElement)(TextInput, { value: form.words, onChange: set("words"), placeholder: "\u5468\u62A5\u6570\u636E\u600E\u4E48\u81EA\u52A8\u6C47\u603B\uFF0C\u6BCF\u5929\u624B\u52A8\u7C98\u8D34\u8868\u683C\u592A\u6D6A\u8D39\u65F6\u95F4" })),
+      (0, import_react4.createElement)(Field, { label: "\u75DB\u70B9\uFF08\u9017\u53F7\u5206\u9694\uFF09" }, (0, import_react4.createElement)(TextInput, { value: form.pains, onChange: set("pains"), placeholder: "\u8868\u683C\u5F0F\u4E0D\u7EDF\u4E00\uFF0C\u603B\u5728\u91CD\u590D\u7C98" }))
     ) : null,
-    kind === "angle" ? (0, import_react3.createElement)(
+    kind === "angle" ? (0, import_react4.createElement)(
       "div",
       null,
-      (0, import_react3.createElement)(Field, { label: "\u89D2\u5EA6\u540D\u5B57" }, (0, import_react3.createElement)(TextInput, { value: form.name, onChange: set("name"), placeholder: "\u5904\u5883\u5F00\u573A \u2192 \u4E09\u6B65\u64CD\u4F5C" })),
-      (0, import_react3.createElement)(Field, { label: "\u7C7B\u578B" }, (0, import_react3.createElement)(Segmented, { value: form.type, options: ANGLE_TYPES, onChange: set("type") })),
-      (0, import_react3.createElement)(Field, { label: "\u94A9\u5B50\u6A21\u677F\uFF08\u53EF\u9009\uFF09" }, (0, import_react3.createElement)(TextInput, { value: form.hook, onChange: set("hook"), placeholder: "\u6BCF\u5468\u4E00\u65E9\u4E0A\u7B2C\u4E00\u4EF6\u4E8B\uFF0C\u662F\u2026" }))
+      (0, import_react4.createElement)(Field, { label: "\u89D2\u5EA6\u540D\u5B57" }, (0, import_react4.createElement)(TextInput, { value: form.name, onChange: set("name"), placeholder: "\u5904\u5883\u5F00\u573A \u2192 \u4E09\u6B65\u64CD\u4F5C" })),
+      (0, import_react4.createElement)(Field, { label: "\u7C7B\u578B" }, (0, import_react4.createElement)(Segmented, { value: form.type, options: ANGLE_TYPES, onChange: set("type") })),
+      (0, import_react4.createElement)(Field, { label: "\u94A9\u5B50\u6A21\u677F\uFF08\u53EF\u9009\uFF09" }, (0, import_react4.createElement)(TextInput, { value: form.hook, onChange: set("hook"), placeholder: "\u6BCF\u5468\u4E00\u65E9\u4E0A\u7B2C\u4E00\u4EF6\u4E8B\uFF0C\u662F\u2026" }))
     ) : null,
-    kind === "hook" ? (0, import_react3.createElement)(
+    kind === "hook" ? (0, import_react4.createElement)(
       "div",
       null,
-      (0, import_react3.createElement)(
+      (0, import_react4.createElement)(
         Field,
         { label: `\u94A9\u5B50\uFF08\u2264${HOOK_MAX} \u5B57\uFF09`, hint: `${form.text.trim().length} \u5B57` },
-        (0, import_react3.createElement)(TextInput, { value: form.text, onChange: set("text"), placeholder: "\u5468\u62A5\u6211\u505A\u4E86\u4E2A\u4E1C\u897F\u8BA9\u5B83\u81EA\u5DF1\u8DD1" })
+        (0, import_react4.createElement)(TextInput, { value: form.text, onChange: set("text"), placeholder: "\u5468\u62A5\u6211\u505A\u4E86\u4E2A\u4E1C\u897F\u8BA9\u5B83\u81EA\u5DF1\u8DD1" })
       ),
-      (0, import_react3.createElement)(Field, { label: "\u62BC\u4EC0\u4E48" }, (0, import_react3.createElement)(Segmented, { value: form.attention, options: ATTENTIONS, onChange: set("attention") })),
-      (0, import_react3.createElement)(Field, { label: "\u6B63\u6587\u600E\u4E48\u63A5\u4F4F\u5B83" }, (0, import_react3.createElement)(TextInput, { value: form.supports, onChange: set("supports"), placeholder: "\u7B2C\u4E00\u6BB5\u76F4\u63A5\u8BF4\u5468\u4E00\u65E9\u4E0A\u7684\u5904\u5883" }))
+      (0, import_react4.createElement)(Field, { label: "\u62BC\u4EC0\u4E48" }, (0, import_react4.createElement)(Segmented, { value: form.attention, options: ATTENTIONS, onChange: set("attention") })),
+      (0, import_react4.createElement)(Field, { label: "\u6B63\u6587\u600E\u4E48\u63A5\u4F4F\u5B83" }, (0, import_react4.createElement)(TextInput, { value: form.supports, onChange: set("supports"), placeholder: "\u7B2C\u4E00\u6BB5\u76F4\u63A5\u8BF4\u5468\u4E00\u65E9\u4E0A\u7684\u5904\u5883" }))
     ) : null,
-    kind === "series" ? (0, import_react3.createElement)(
+    kind === "series" ? (0, import_react4.createElement)(
       "div",
       null,
-      (0, import_react3.createElement)(Field, { label: "\u7CFB\u5217\u540D" }, (0, import_react3.createElement)(TextInput, { value: form.name, onChange: set("name"), placeholder: "\u8868\u683C\u81EA\u52A8\u5316\u7CFB\u5217" })),
-      (0, import_react3.createElement)(Field, { label: "\u8FD9\u4E2A\u7CFB\u5217\u60F3\u8FBE\u6210\u4EC0\u4E48" }, (0, import_react3.createElement)(TextArea, { value: form.goal, onChange: set("goal"), placeholder: "\u8BA9\u884C\u653F\u5C97\u610F\u8BC6\u5230\u91CD\u590D\u52B3\u52A8\u53EF\u4EE5\u6D88\u5931" }))
+      (0, import_react4.createElement)(Field, { label: "\u7CFB\u5217\u540D" }, (0, import_react4.createElement)(TextInput, { value: form.name, onChange: set("name"), placeholder: "\u8868\u683C\u81EA\u52A8\u5316\u7CFB\u5217" })),
+      (0, import_react4.createElement)(Field, { label: "\u8FD9\u4E2A\u7CFB\u5217\u60F3\u8FBE\u6210\u4EC0\u4E48" }, (0, import_react4.createElement)(TextArea, { value: form.goal, onChange: set("goal"), placeholder: "\u8BA9\u884C\u653F\u5C97\u610F\u8BC6\u5230\u91CD\u590D\u52B3\u52A8\u53EF\u4EE5\u6D88\u5931" }))
     ) : null
   );
 }
 
 // client/pages/discover.js
-var import_react4 = require("react");
+var import_react5 = require("react");
 var CHANNELS = [
   { value: "xiaohongshu", label: "\u5C0F\u7EA2\u4E66\uFF08\u9700\u767B\u5F55\uFF09" },
   { value: "bilibili", label: "B\u7AD9" },
@@ -1179,14 +1438,14 @@ var STATUS = {
 };
 function DiscoverPage({ state, reload, toast, onOpenTeardown, go: go2 }) {
   const accountId = state?.activeAccountId ?? null;
-  const [items, setItems] = (0, import_react4.useState)([]);
-  const [loading, setLoading] = (0, import_react4.useState)(true);
-  const [query, setQuery] = (0, import_react4.useState)("");
-  const [channel, setChannel] = (0, import_react4.useState)("xiaohongshu");
-  const [probe, setProbe] = (0, import_react4.useState)(null);
-  const [busy, setBusy] = (0, import_react4.useState)(false);
-  const [editing, setEditing] = (0, import_react4.useState)(null);
-  const load = (0, import_react4.useCallback)(async () => {
+  const [items, setItems] = (0, import_react5.useState)([]);
+  const [loading, setLoading] = (0, import_react5.useState)(true);
+  const [query, setQuery] = (0, import_react5.useState)("");
+  const [channel, setChannel] = (0, import_react5.useState)("xiaohongshu");
+  const [probe, setProbe] = (0, import_react5.useState)(null);
+  const [busy, setBusy] = (0, import_react5.useState)(false);
+  const [editing, setEditing] = (0, import_react5.useState)(null);
+  const load = (0, import_react5.useCallback)(async () => {
     if (!accountId) {
       setItems([]);
       setLoading(false);
@@ -1198,17 +1457,17 @@ function DiscoverPage({ state, reload, toast, onOpenTeardown, go: go2 }) {
     else if (answer?.errors) toast(answer.errors[0], true);
     setLoading(false);
   }, [accountId, toast]);
-  (0, import_react4.useEffect)(() => {
+  (0, import_react5.useEffect)(() => {
     load();
   }, [load]);
-  const checkReach = (0, import_react4.useCallback)(async () => {
+  const checkReach = (0, import_react5.useCallback)(async () => {
     const answer = await post("/discoveries/probe", {});
     if (answer?.ok) setProbe(answer);
   }, []);
-  (0, import_react4.useEffect)(() => {
+  (0, import_react5.useEffect)(() => {
     checkReach();
   }, [checkReach]);
-  const runSearch = (0, import_react4.useCallback)(async () => {
+  const runSearch = (0, import_react5.useCallback)(async () => {
     if (!query.trim()) return toast("\u5148\u5199\u4E00\u4E2A\u5173\u952E\u8BCD", true);
     setBusy(true);
     const answer = await post("/discoveries/search", { accountId, query, channel });
@@ -1218,7 +1477,7 @@ function DiscoverPage({ state, reload, toast, onOpenTeardown, go: go2 }) {
     await load();
     await reload();
   }, [accountId, channel, load, query, reload, toast]);
-  const readOne = (0, import_react4.useCallback)(async (item) => {
+  const readOne = (0, import_react5.useCallback)(async (item) => {
     if (!item.url) return toast("\u8FD9\u6761\u6CA1\u6709\u94FE\u63A5\uFF0C\u8BF7\u76F4\u63A5\u7C98\u8D34\u6B63\u6587", true);
     setBusy(true);
     const answer = await post("/discoveries/read", { accountId, url: item.url, platform: item.platform });
@@ -1227,97 +1486,97 @@ function DiscoverPage({ state, reload, toast, onOpenTeardown, go: go2 }) {
     toast("\u5DF2\u8BFB\u5165\u6B63\u6587");
     await load();
   }, [accountId, load, toast]);
-  const setStatus = (0, import_react4.useCallback)(async (item, status) => {
+  const setStatus = (0, import_react5.useCallback)(async (item, status) => {
     const answer = await post(`/discoveries/${item.id}/status`, { accountId, status });
     if (!answer?.ok) return toast("\u66F4\u65B0\u5931\u8D25", true);
     await load();
   }, [accountId, load, toast]);
-  const openTeardown = (0, import_react4.useCallback)(async (item) => {
+  const openTeardown = (0, import_react5.useCallback)(async (item) => {
     const answer = await post("/teardowns", { accountId, discoveryId: item.id });
     if (!answer?.ok) return toast((answer?.errors ?? ["\u5F00\u62C6\u89E3\u5931\u8D25"])[0], true);
     await load();
     onOpenTeardown?.(answer.item);
   }, [accountId, load, onOpenTeardown, toast]);
-  const remove = (0, import_react4.useCallback)(async (item) => {
+  const remove = (0, import_react5.useCallback)(async (item) => {
     const answer = await patch(`/discoveries/${item.id}`, { title: item.title });
     await setStatus(item, "ignored");
   }, [setStatus]);
   if (!accountId) return null;
-  return (0, import_react4.createElement)(
+  return (0, import_react5.createElement)(
     "div",
     { className: "ms-page" },
-    (0, import_react4.createElement)(PageIntro, {
-      purpose: "\u628A\u770B\u5230\u7684\u7206\u6B3E\u548C\u7EBF\u7D22\u8BB0\u4E0B\u6765\u3002\u540C\u4E00\u6761\u94FE\u63A5\u53EA\u5B58\u4E00\u6B21\uFF0C\u62C6\u8FC7\u7684\u4F1A\u88AB\u6807\u8BB0\u3002",
+    (0, import_react5.createElement)(PageIntro, {
+      purpose: "\u5237\u5230\u7684\u7206\u6B3E\u3001\u770B\u7740\u50CF\u7EBF\u7D22\u7684\uFF0C\u90FD\u8BB0\u5728\u8FD9\u513F\u3002\u540C\u4E00\u6761\u94FE\u63A5\u53EA\u5B58\u4E00\u6B21\uFF0C\u62C6\u8FC7\u7684\u4F1A\u6807\u51FA\u6765\u3002",
       next: { label: "\u53BB\u62C6\u89E3", onClick: () => go2?.("teardown") }
     }),
-    (0, import_react4.createElement)(
+    (0, import_react5.createElement)(
       Card,
-      { title: "\u4ECE\u8FD9\u91CC\u8BFB\u5916\u9762\u7684\u5185\u5BB9" },
-      (0, import_react4.createElement)(
+      { title: "\u5230\u5916\u9762\u627E\u70B9\u4E1C\u897F\u56DE\u6765" },
+      (0, import_react5.createElement)(
         "div",
         { className: "ms-row", style: { marginBottom: 8 } },
-        (0, import_react4.createElement)(
+        (0, import_react5.createElement)(
           "div",
           { style: { width: 170 } },
-          (0, import_react4.createElement)(Select, { value: channel, onChange: setChannel, options: CHANNELS })
+          (0, import_react5.createElement)(Select, { value: channel, onChange: setChannel, options: CHANNELS })
         ),
-        (0, import_react4.createElement)(
+        (0, import_react5.createElement)(
           "div",
           { style: { flex: 1 } },
-          (0, import_react4.createElement)(TextInput, { value: query, onChange: setQuery, placeholder: "\u641C\u5173\u952E\u8BCD\uFF0C\u4F8B\u5982\u300C\u5468\u62A5 \u81EA\u52A8\u5316\u300D" })
+          (0, import_react5.createElement)(TextInput, { value: query, onChange: setQuery, placeholder: "\u641C\u5173\u952E\u8BCD\uFF0C\u4F8B\u5982\u300C\u5468\u62A5 \u81EA\u52A8\u5316\u300D" })
         ),
-        (0, import_react4.createElement)(Button, { variant: "primary", onClick: runSearch, disabled: busy }, busy ? "\u5904\u7406\u4E2D\u2026" : "\u641C\u7D22"),
-        (0, import_react4.createElement)(Button, { onClick: () => setEditing({ mode: "paste" }) }, "\uFF0B \u7C98\u8D34\u4E00\u6761")
+        (0, import_react5.createElement)(Button, { variant: "primary", onClick: runSearch, disabled: busy }, busy ? "\u5904\u7406\u4E2D\u2026" : "\u641C\u7D22"),
+        (0, import_react5.createElement)(Button, { onClick: () => setEditing({ mode: "paste" }) }, "\uFF0B \u7C98\u8D34\u4E00\u6761")
       ),
-      probe ? (0, import_react4.createElement)(
+      probe ? (0, import_react5.createElement)(
         "div",
         { className: "ms-muted" },
-        probe.installed ? `Agent Reach \u5DF2\u5C31\u7EEA${probe.channels?.length ? ` \xB7 \u53EF\u7528\u6E20\u9053\uFF1A${probe.channels.slice(0, 8).join(" / ")}` : ""}` : `\u6CA1\u6709\u68C0\u6D4B\u5230 Agent Reach \u2014\u2014 ${probe.hint ?? ""}\u3002\u88C5\u4E0A\u4E4B\u540E\u53EF\u4EE5\u81EA\u52A8\u641C\u7D22\u4E0E\u6293\u53D6\uFF0C\u73B0\u5728\u4E5F\u80FD\u624B\u52A8\u7C98\u8D34\u3002`
-      ) : (0, import_react4.createElement)("div", { className: "ms-muted" }, "\u6B63\u5728\u68C0\u67E5 Agent Reach\u2026")
+        probe.installed ? `Agent Reach \u5DF2\u5C31\u7EEA${probe.channels?.length ? ` \xB7 \u53EF\u7528\u6E20\u9053\uFF1A${probe.channels.slice(0, 8).join(" / ")}` : ""}` : `\u6CA1\u68C0\u6D4B\u5230 Agent Reach\u3002${probe.hint ?? ""}\u88C5\u4E0A\u4E4B\u540E\u80FD\u81EA\u52A8\u641C\u7D22\u548C\u6293\u53D6\uFF0C\u73B0\u5728\u624B\u52A8\u7C98\u8D34\u4E5F\u7167\u6837\u80FD\u7528\u3002`
+      ) : (0, import_react5.createElement)("div", { className: "ms-muted" }, "\u6B63\u5728\u68C0\u67E5 Agent Reach\u2026")
     ),
-    (0, import_react4.createElement)(
+    (0, import_react5.createElement)(
       Card,
       null,
-      loading ? (0, import_react4.createElement)(Empty, null, "\u8F7D\u5165\u4E2D\u2026") : items.length === 0 ? (0, import_react4.createElement)(Empty, null, "\u8FD8\u6CA1\u6709\u7EBF\u7D22\u3002\u641C\u4E00\u4E2A\u5173\u952E\u8BCD\uFF0C\u6216\u8005\u628A\u770B\u5230\u7684\u7206\u6B3E\u7C98\u8FDB\u6765\u3002") : (0, import_react4.createElement)(
+      loading ? (0, import_react5.createElement)(Empty, null, "\u8F7D\u5165\u4E2D\u2026") : items.length === 0 ? (0, import_react5.createElement)(Empty, null, "\u8FD8\u6CA1\u6709\u7EBF\u7D22\u3002\u641C\u4E00\u4E2A\u5173\u952E\u8BCD\uFF0C\u6216\u8005\u628A\u770B\u5230\u7684\u7206\u6B3E\u7C98\u8FDB\u6765\u3002") : (0, import_react5.createElement)(
         "table",
         { className: "ms-table" },
-        (0, import_react4.createElement)("thead", null, (0, import_react4.createElement)(
+        (0, import_react5.createElement)("thead", null, (0, import_react5.createElement)(
           "tr",
           null,
-          (0, import_react4.createElement)("th", { style: { width: 80 } }, "\u5E73\u53F0"),
-          (0, import_react4.createElement)("th", null, "\u6807\u9898 / \u6458\u8981"),
-          (0, import_react4.createElement)("th", { style: { width: 64 } }, "\u4E92\u52A8"),
-          (0, import_react4.createElement)("th", { style: { width: 80 } }, "\u72B6\u6001"),
-          (0, import_react4.createElement)("th", { style: { width: 220 } }, "")
+          (0, import_react5.createElement)("th", { style: { width: 80 } }, "\u5E73\u53F0"),
+          (0, import_react5.createElement)("th", null, "\u6807\u9898 / \u6458\u8981"),
+          (0, import_react5.createElement)("th", { style: { width: 64 } }, "\u4E92\u52A8"),
+          (0, import_react5.createElement)("th", { style: { width: 80 } }, "\u72B6\u6001"),
+          (0, import_react5.createElement)("th", { style: { width: 220 } }, "")
         )),
-        (0, import_react4.createElement)("tbody", null, items.map((item) => (0, import_react4.createElement)(
+        (0, import_react5.createElement)("tbody", null, items.map((item) => (0, import_react5.createElement)(
           "tr",
           { key: item.id },
-          (0, import_react4.createElement)("td", null, item.platform || "\u2014"),
-          (0, import_react4.createElement)(
+          (0, import_react5.createElement)("td", null, item.platform || "\u2014"),
+          (0, import_react5.createElement)(
             "td",
             null,
-            (0, import_react4.createElement)("div", null, item.title),
-            (0, import_react4.createElement)(
+            (0, import_react5.createElement)("div", null, item.title),
+            (0, import_react5.createElement)(
               "div",
               { className: "ms-muted" },
-              item.blockedReason ? (0, import_react4.createElement)("span", { style: { color: "var(--gh-rose)" } }, `\u6293\u53D6\u5931\u8D25\uFF1A${item.blockedReason}`) : (item.excerpt || item.body || "").slice(0, 80) || "\u2014"
+              item.blockedReason ? (0, import_react5.createElement)("span", { style: { color: "var(--gh-bad)" } }, `\u6293\u53D6\u5931\u8D25\uFF1A${item.blockedReason}`) : (item.excerpt || item.body || "").slice(0, 80) || "\u2014"
             )
           ),
-          (0, import_react4.createElement)("td", { className: "ms-cellnum" }, item.stats?.likes ? String(item.stats.likes) : "\u2014"),
-          (0, import_react4.createElement)("td", null, (0, import_react4.createElement)(Pill, { tone: STATUS[item.status]?.tone }, STATUS[item.status]?.label ?? item.status)),
-          (0, import_react4.createElement)("td", null, (0, import_react4.createElement)(
+          (0, import_react5.createElement)("td", { className: "ms-cellnum" }, item.stats?.likes ? String(item.stats.likes) : "\u2014"),
+          (0, import_react5.createElement)("td", null, (0, import_react5.createElement)(Pill, { tone: STATUS[item.status]?.tone }, STATUS[item.status]?.label ?? item.status)),
+          (0, import_react5.createElement)("td", null, (0, import_react5.createElement)(
             "div",
             { className: "ms-actions" },
-            item.url ? (0, import_react4.createElement)(Button, { small: true, onClick: () => readOne(item), disabled: busy }, "\u8BFB\u6B63\u6587") : null,
-            item.status !== "ignored" ? (0, import_react4.createElement)(Button, { small: true, onClick: () => openTeardown(item) }, "\u5F00\u62C6\u89E3") : null,
-            (0, import_react4.createElement)(Button, { small: true, onClick: () => setStatus(item, "ignored") }, "\u5FFD\u7565"),
-            (0, import_react4.createElement)(Button, { small: true, variant: "danger", onClick: () => remove(item) }, "\u5220")
+            item.url ? (0, import_react5.createElement)(Button, { small: true, onClick: () => readOne(item), disabled: busy }, "\u8BFB\u6B63\u6587") : null,
+            item.status !== "ignored" ? (0, import_react5.createElement)(Button, { small: true, onClick: () => openTeardown(item) }, "\u5F00\u62C6\u89E3") : null,
+            (0, import_react5.createElement)(Button, { small: true, onClick: () => setStatus(item, "ignored") }, "\u5FFD\u7565"),
+            (0, import_react5.createElement)(Button, { small: true, variant: "danger", onClick: () => remove(item) }, "\u5220")
           ))
         )))
       )
     ),
-    editing ? (0, import_react4.createElement)(PasteDialog, {
+    editing ? (0, import_react5.createElement)(PasteDialog, {
       accountId,
       onClose: () => setEditing(null),
       onSaved: async () => {
@@ -1330,8 +1589,8 @@ function DiscoverPage({ state, reload, toast, onOpenTeardown, go: go2 }) {
   );
 }
 function PasteDialog({ accountId, onClose, onSaved }) {
-  const [form, setForm] = (0, import_react4.useState)({ platform: "\u5C0F\u7EA2\u4E66", title: "", excerpt: "", url: "" });
-  const [error, setError] = (0, import_react4.useState)("");
+  const [form, setForm] = (0, import_react5.useState)({ platform: "\u5C0F\u7EA2\u4E66", title: "", excerpt: "", url: "" });
+  const [error, setError] = (0, import_react5.useState)("");
   const set = (key2) => (value) => setForm((current) => ({ ...current, [key2]: value }));
   const submit = async () => {
     if (!form.title.trim()) return setError("\u6807\u9898\u5FC5\u586B");
@@ -1339,23 +1598,23 @@ function PasteDialog({ accountId, onClose, onSaved }) {
     if (!answer?.ok) return setError((answer?.errors ?? ["\u4FDD\u5B58\u5931\u8D25"]).join("\uFF1B"));
     await onSaved();
   };
-  return (0, import_react4.createElement)(
+  return (0, import_react5.createElement)(
     Dialog,
     {
       title: "\u7C98\u8D34\u4E00\u6761\u7EBF\u7D22",
       onClose,
-      footer: [(0, import_react4.createElement)(Button, { key: "c", onClick: onClose }, "\u53D6\u6D88"), (0, import_react4.createElement)(Button, { key: "s", variant: "primary", onClick: submit }, "\u5165\u5E93")]
+      footer: [(0, import_react5.createElement)(Button, { key: "c", onClick: onClose }, "\u53D6\u6D88"), (0, import_react5.createElement)(Button, { key: "s", variant: "primary", onClick: submit }, "\u5165\u5E93")]
     },
-    error ? (0, import_react4.createElement)("div", { className: "ms-field" }, (0, import_react4.createElement)("div", { className: "ms-error" }, error)) : null,
-    (0, import_react4.createElement)(Field, { label: "\u5E73\u53F0" }, (0, import_react4.createElement)(TextInput, { value: form.platform, onChange: set("platform") })),
-    (0, import_react4.createElement)(Field, { label: "\u6807\u9898" }, (0, import_react4.createElement)(TextInput, { value: form.title, onChange: set("title"), placeholder: "\u7167\u6284\u539F\u6807\u9898" })),
-    (0, import_react4.createElement)(Field, { label: "\u94FE\u63A5\uFF08\u53EF\u9009\uFF09" }, (0, import_react4.createElement)(TextInput, { value: form.url, onChange: set("url"), placeholder: "https://\u2026" })),
-    (0, import_react4.createElement)(Field, { label: "\u6B63\u6587 / \u6458\u8981" }, (0, import_react4.createElement)(TextArea, { value: form.excerpt, onChange: set("excerpt"), rows: 5 }))
+    error ? (0, import_react5.createElement)("div", { className: "ms-field" }, (0, import_react5.createElement)("div", { className: "ms-error" }, error)) : null,
+    (0, import_react5.createElement)(Field, { label: "\u5E73\u53F0" }, (0, import_react5.createElement)(TextInput, { value: form.platform, onChange: set("platform") })),
+    (0, import_react5.createElement)(Field, { label: "\u6807\u9898" }, (0, import_react5.createElement)(TextInput, { value: form.title, onChange: set("title"), placeholder: "\u7167\u6284\u539F\u6807\u9898" })),
+    (0, import_react5.createElement)(Field, { label: "\u94FE\u63A5\uFF08\u53EF\u9009\uFF09" }, (0, import_react5.createElement)(TextInput, { value: form.url, onChange: set("url"), placeholder: "https://\u2026" })),
+    (0, import_react5.createElement)(Field, { label: "\u6B63\u6587 / \u6458\u8981" }, (0, import_react5.createElement)(TextArea, { value: form.excerpt, onChange: set("excerpt"), rows: 5 }))
   );
 }
 
 // client/pages/teardown.js
-var import_react5 = require("react");
+var import_react6 = require("react");
 var LAYERS = [
   { id: "audience", label: "1 \u4EBA\u7FA4\u5C42" },
   { id: "hook", label: "2 \u94A9\u5B50\u5C42" },
@@ -1385,13 +1644,13 @@ var GAP_REAL = [
 ];
 function TeardownPage({ state, reload, toast, focus, go: go2 }) {
   const accountId = state?.activeAccountId ?? null;
-  const [items, setItems] = (0, import_react5.useState)([]);
-  const [currentId, setCurrentId] = (0, import_react5.useState)(null);
-  const [layer, setLayer] = (0, import_react5.useState)("audience");
-  const [draft, setDraft] = (0, import_react5.useState)(null);
-  const [personas, setPersonas] = (0, import_react5.useState)([]);
-  const [splitOpen, setSplitOpen] = (0, import_react5.useState)(false);
-  const load = (0, import_react5.useCallback)(async () => {
+  const [items, setItems] = (0, import_react6.useState)([]);
+  const [currentId, setCurrentId] = (0, import_react6.useState)(null);
+  const [layer, setLayer] = (0, import_react6.useState)("audience");
+  const [draft, setDraft] = (0, import_react6.useState)(null);
+  const [personas, setPersonas] = (0, import_react6.useState)([]);
+  const [splitOpen, setSplitOpen] = (0, import_react6.useState)(false);
+  const load = (0, import_react6.useCallback)(async () => {
     if (!accountId) return;
     const [list, audience] = await Promise.all([
       get("/teardowns", { accountId }),
@@ -1407,11 +1666,11 @@ function TeardownPage({ state, reload, toast, focus, go: go2 }) {
     }
     if (audience?.ok) setPersonas(audience.items);
   }, [accountId, focus]);
-  (0, import_react5.useEffect)(() => {
+  (0, import_react6.useEffect)(() => {
     load();
   }, [load]);
-  const current = (0, import_react5.useMemo)(() => items.find((item) => item.id === currentId) ?? null, [items, currentId]);
-  (0, import_react5.useEffect)(() => {
+  const current = (0, import_react6.useMemo)(() => items.find((item) => item.id === currentId) ?? null, [items, currentId]);
+  (0, import_react6.useEffect)(() => {
     if (!current) {
       setDraft(null);
       return;
@@ -1419,14 +1678,14 @@ function TeardownPage({ state, reload, toast, focus, go: go2 }) {
     setDraft(structuredClone(current.layers[layer]));
   }, [current?.id, current?.completedAt, layer]);
   const setField = (key2, value) => setDraft((existing) => ({ ...existing ?? {}, [key2]: value }));
-  const saveLayer = (0, import_react5.useCallback)(async () => {
+  const saveLayer = (0, import_react6.useCallback)(async () => {
     if (!current || !draft) return;
     const answer = await patch(`/teardowns/${current.id}/layers/${layer}`, { accountId, ...draft });
     if (!answer?.ok) return toast((answer?.errors ?? ["\u4FDD\u5B58\u5931\u8D25"]).join("\uFF1B"), true);
     toast("\u8FD9\u4E00\u5C42\u5DF2\u4FDD\u5B58");
     await load();
   }, [accountId, current, draft, layer, load, toast]);
-  const complete = (0, import_react5.useCallback)(async () => {
+  const complete = (0, import_react6.useCallback)(async () => {
     if (!current) return;
     const answer = await post(`/teardowns/${current.id}/complete`, { accountId });
     if (!answer?.ok) {
@@ -1437,7 +1696,7 @@ function TeardownPage({ state, reload, toast, focus, go: go2 }) {
     await load();
     await reload();
   }, [accountId, current, load, reload, toast]);
-  const removeTeardown = (0, import_react5.useCallback)(async () => {
+  const removeTeardown = (0, import_react6.useCallback)(async () => {
     if (!current) return;
     const answer = await del(`/teardowns/${current.id}?accountId=${accountId}`);
     if (!answer?.ok) return toast("\u5220\u9664\u5931\u8D25", true);
@@ -1448,30 +1707,30 @@ function TeardownPage({ state, reload, toast, focus, go: go2 }) {
   }, [accountId, current, load, reload, toast]);
   if (!accountId) return null;
   if (items.length === 0) {
-    return (0, import_react5.createElement)(
+    return (0, import_react6.createElement)(
       "div",
       { className: "ms-page" },
-      (0, import_react5.createElement)(PageIntro, {
-        purpose: "\u4E94\u5C42\u586B\u6EE1\u624D\u7B97\u62C6\u5B8C\uFF1A\u4EBA\u7FA4\u3001\u94A9\u5B50\u3001\u7ED3\u6784\u3001\u52A8\u4F5C\u3001\u5206\u53D1\u3002\u6CA1\u586B\u6EE1\u7684\u62C6\u89E3\u4E0D\u80FD\u62FF\u6765\u62C6\u9009\u9898\u3002",
+      (0, import_react6.createElement)(PageIntro, {
+        purpose: "\u4E94\u5C42\u586B\u6EE1\u624D\u7B97\u62C6\u5B8C\uFF1A\u4EBA\u7FA4\u3001\u94A9\u5B50\u3001\u7ED3\u6784\u3001\u52A8\u4F5C\u3001\u5206\u53D1\u3002\u7F3A\u4E00\u5C42\u5C31\u4E0D\u80FD\u62FF\u5B83\u751F\u9009\u9898\u3002",
         next: { label: "\u53BB\u9009\u9898\u6C60", onClick: () => go2?.("ideas") }
       }),
-      (0, import_react5.createElement)(
+      (0, import_react6.createElement)(
         Card,
         null,
-        (0, import_react5.createElement)(Empty, null, "\u8FD8\u6CA1\u6709\u62C6\u89E3\u3002\u53BB\u300C\u53D1\u73B0\u300D\u6311\u4E00\u6761\u7EBF\u7D22\u5F00\u62C6\uFF0C\u6216\u8005\u5728\u8FD9\u91CC\u65B0\u5EFA\u4E00\u4E2A\u3002")
+        (0, import_react6.createElement)(Empty, null, "\u8FD8\u6CA1\u6709\u62C6\u89E3\u3002\u53BB\u300C\u53D1\u73B0\u300D\u6311\u4E00\u6761\u7EBF\u7D22\u5F00\u62C6\uFF0C\u6216\u8005\u5728\u8FD9\u91CC\u65B0\u5EFA\u4E00\u4E2A\u3002")
       )
     );
   }
-  return (0, import_react5.createElement)(
+  return (0, import_react6.createElement)(
     "div",
     { className: "ms-page" },
-    (0, import_react5.createElement)(
+    (0, import_react6.createElement)(
       "div",
       { className: "ms-row", style: { marginBottom: 10 } },
-      (0, import_react5.createElement)(
+      (0, import_react6.createElement)(
         "div",
         { style: { minWidth: 240 } },
-        (0, import_react5.createElement)(Select, {
+        (0, import_react6.createElement)(Select, {
           value: currentId ?? "",
           onChange: setCurrentId,
           options: items.map((item) => ({
@@ -1480,19 +1739,19 @@ function TeardownPage({ state, reload, toast, focus, go: go2 }) {
           }))
         })
       ),
-      current?.complete ? (0, import_react5.createElement)(Pill, { tone: "ok" }, "\u5DF2\u5B8C\u6210") : (0, import_react5.createElement)(Pill, { tone: "warn" }, "\u672A\u5B8C\u6210"),
-      (0, import_react5.createElement)("span", { className: "ms-spacer" }),
-      (0, import_react5.createElement)(Button, { small: true, variant: "danger", onClick: removeTeardown }, "\u5220\u9664")
+      current?.complete ? (0, import_react6.createElement)(Pill, { tone: "ok" }, "\u5DF2\u5B8C\u6210") : (0, import_react6.createElement)(Pill, { tone: "warn" }, "\u672A\u5B8C\u6210"),
+      (0, import_react6.createElement)("span", { className: "ms-spacer" }),
+      (0, import_react6.createElement)(Button, { small: true, variant: "danger", onClick: removeTeardown }, "\u5220\u9664")
     ),
-    current && draft ? (0, import_react5.createElement)(
+    current && draft ? (0, import_react6.createElement)(
       "div",
       { style: { display: "flex", gap: 12, alignItems: "flex-start" } },
-      (0, import_react5.createElement)(
+      (0, import_react6.createElement)(
         "div",
         { style: { width: 190, flex: "0 0 auto" } },
-        (0, import_react5.createElement)("div", { className: "ms-stack" }, LAYERS.map((entry) => {
+        (0, import_react6.createElement)("div", { className: "ms-stack" }, LAYERS.map((entry) => {
           const status = current.layerStatus?.[entry.id];
-          return (0, import_react5.createElement)(
+          return (0, import_react6.createElement)(
             "button",
             {
               key: entry.id,
@@ -1506,34 +1765,34 @@ function TeardownPage({ state, reload, toast, focus, go: go2 }) {
               },
               onClick: () => setLayer(entry.id)
             },
-            (0, import_react5.createElement)("span", null, entry.label),
-            (0, import_react5.createElement)(Pill, { tone: status?.complete ? "ok" : void 0 }, status?.complete ? "\u5DF2\u586B" : "\u5F85\u8865")
+            (0, import_react6.createElement)("span", null, entry.label),
+            (0, import_react6.createElement)(Pill, { tone: status?.complete ? "ok" : void 0 }, status?.complete ? "\u5DF2\u586B" : "\u5F85\u8865")
           );
         }))
       ),
-      (0, import_react5.createElement)(
+      (0, import_react6.createElement)(
         "div",
         { style: { flex: 1, minWidth: 0 } },
-        (0, import_react5.createElement)(
+        (0, import_react6.createElement)(
           Card,
           { title: LAYERS.find((entry) => entry.id === layer)?.label },
           renderLayer(layer, draft, setField, personas),
-          (0, import_react5.createElement)(
+          (0, import_react6.createElement)(
             "div",
             { className: "ms-row", style: { marginTop: 10 } },
-            (0, import_react5.createElement)(Button, { variant: "primary", onClick: saveLayer }, "\u4FDD\u5B58\u8FD9\u4E00\u5C42"),
-            (0, import_react5.createElement)(Button, { onClick: complete }, "\u5B8C\u6210\u62C6\u89E3")
+            (0, import_react6.createElement)(Button, { variant: "primary", onClick: saveLayer }, "\u4FDD\u5B58\u8FD9\u4E00\u5C42"),
+            (0, import_react6.createElement)(Button, { onClick: complete }, "\u5B8C\u6210\u62C6\u89E3")
           )
         ),
-        current.structureModel ? (0, import_react5.createElement)(
+        current.structureModel ? (0, import_react6.createElement)(
           Card,
-          { title: "\u4EA7\u51FA\uFF1A\u7ED3\u6784\u6A21\u578B", actions: (0, import_react5.createElement)(Button, { small: true, onClick: () => setSplitOpen(true) }, "\u7528\u5B83\u65B0\u5EFA\u9009\u9898") },
-          (0, import_react5.createElement)(
+          { title: "\u4EA7\u51FA\uFF1A\u7ED3\u6784\u6A21\u578B", actions: (0, import_react6.createElement)(Button, { small: true, onClick: () => setSplitOpen(true) }, "\u7528\u5B83\u65B0\u5EFA\u9009\u9898") },
+          (0, import_react6.createElement)(
             "div",
             { className: "ms-row", style: { flexWrap: "wrap", gap: 6 } },
-            current.structureModel.skeleton.map((step, index) => (0, import_react5.createElement)(Pill, { key: step + index }, `${index + 1}. ${step}`))
+            current.structureModel.skeleton.map((step, index) => (0, import_react6.createElement)(Pill, { key: step + index }, `${index + 1}. ${step}`))
           ),
-          (0, import_react5.createElement)(
+          (0, import_react6.createElement)(
             "div",
             { className: "ms-muted", style: { marginTop: 6 } },
             `\u7F3A\u53E3\u7C7B\u578B\uFF1A${current.structureModel.gapType} \xB7 \u7ED9\u51FA\u53BB\u7684\u7269\uFF1A${current.structureModel.offer}`
@@ -1541,7 +1800,7 @@ function TeardownPage({ state, reload, toast, focus, go: go2 }) {
         ) : null
       )
     ) : null,
-    splitOpen && current ? (0, import_react5.createElement)(SplitDialog, {
+    splitOpen && current ? (0, import_react6.createElement)(SplitDialog, {
       accountId,
       teardownId: current.id,
       personas,
@@ -1558,44 +1817,44 @@ function TeardownPage({ state, reload, toast, focus, go: go2 }) {
 }
 function renderLayer(layer, draft, setField, personas) {
   if (layer === "audience") {
-    return (0, import_react5.createElement)(
+    return (0, import_react6.createElement)(
       "div",
       null,
-      (0, import_react5.createElement)(
+      (0, import_react6.createElement)(
         Field,
         { label: "\u8FD9\u5C42\u4EBA\u7FA4\u5BF9\u5E94\u54EA\u4E2A\u53D7\u4F17" },
-        (0, import_react5.createElement)(Select, {
+        (0, import_react6.createElement)(Select, {
           value: draft.personaId ?? "",
           onChange: (value) => setField("personaId", value || void 0),
           placeholder: "\uFF08\u672A\u6307\u5B9A\uFF09",
           options: personas.map((persona) => ({ value: persona.id, label: persona.name }))
         })
       ),
-      (0, import_react5.createElement)(
+      (0, import_react6.createElement)(
         Field,
         { label: "\u843D\u70B9\u53E5", hint: "\u5224\u522B\u6807\u51C6\uFF1A\u628A\u8FD9\u6761\u5185\u5BB9\u539F\u5C01\u4E0D\u52A8\u53D1\u7ED9\u53E6\u4E00\u4E2A\u4EBA\u7FA4\uFF0C\u8FD8\u6210\u7ACB\u5417\uFF1F" },
-        (0, import_react5.createElement)(TextArea, { value: draft.sentence, onChange: (value) => setField("sentence", value) })
+        (0, import_react6.createElement)(TextArea, { value: draft.sentence, onChange: (value) => setField("sentence", value) })
       ),
-      (0, import_react5.createElement)(
+      (0, import_react6.createElement)(
         Field,
         { label: "\u539F\u8BDD\uFF08\u641C\u7684\u65F6\u5019\u4F1A\u6572\u7684\u8BCD\uFF09", hint: "\u539F\u8BDD\u53EA\u80FD\u9760\u8BC1\u636E\uFF1A\u7FFB\u8BC4\u8BBA\u533A\u3001\u7FFB\u540C\u7C7B\u5185\u5BB9\u7684\u63D0\u95EE" },
-        (0, import_react5.createElement)(TextInput, { value: draft.raw, onChange: (value) => setField("raw", value) })
+        (0, import_react6.createElement)(TextInput, { value: draft.raw, onChange: (value) => setField("raw", value) })
       )
     );
   }
   if (layer === "hook") {
-    return (0, import_react5.createElement)(
+    return (0, import_react6.createElement)(
       "div",
       null,
-      (0, import_react5.createElement)(Field, { label: "\u5C01\u9762\u539F\u6587" }, (0, import_react5.createElement)(TextInput, { value: draft.cover, onChange: (value) => setField("cover", value) })),
-      (0, import_react5.createElement)(Field, { label: "\u6807\u9898\u539F\u6587" }, (0, import_react5.createElement)(TextInput, { value: draft.title, onChange: (value) => setField("title", value) })),
-      (0, import_react5.createElement)(Field, { label: "\u6B63\u6587\u7B2C\u4E00\u884C" }, (0, import_react5.createElement)(TextInput, { value: draft.first, onChange: (value) => setField("first", value) })),
-      (0, import_react5.createElement)(Field, { label: "\u771F\u7F3A\u53E3 / \u5047\u7F3A\u53E3" }, (0, import_react5.createElement)(Segmented, { value: draft.real, options: GAP_REAL, onChange: (value) => setField("real", value) })),
-      (0, import_react5.createElement)(Field, { label: "\u7F3A\u53E3\u5927\u5C0F" }, (0, import_react5.createElement)(Segmented, { value: draft.gapSize, options: GAP_SIZE, onChange: (value) => setField("gapSize", value) })),
-      (0, import_react5.createElement)(
+      (0, import_react6.createElement)(Field, { label: "\u5C01\u9762\u539F\u6587" }, (0, import_react6.createElement)(TextInput, { value: draft.cover, onChange: (value) => setField("cover", value) })),
+      (0, import_react6.createElement)(Field, { label: "\u6807\u9898\u539F\u6587" }, (0, import_react6.createElement)(TextInput, { value: draft.title, onChange: (value) => setField("title", value) })),
+      (0, import_react6.createElement)(Field, { label: "\u6B63\u6587\u7B2C\u4E00\u884C" }, (0, import_react6.createElement)(TextInput, { value: draft.first, onChange: (value) => setField("first", value) })),
+      (0, import_react6.createElement)(Field, { label: "\u771F\u7F3A\u53E3 / \u5047\u7F3A\u53E3" }, (0, import_react6.createElement)(Segmented, { value: draft.real, options: GAP_REAL, onChange: (value) => setField("real", value) })),
+      (0, import_react6.createElement)(Field, { label: "\u7F3A\u53E3\u5927\u5C0F" }, (0, import_react6.createElement)(Segmented, { value: draft.gapSize, options: GAP_SIZE, onChange: (value) => setField("gapSize", value) })),
+      (0, import_react6.createElement)(
         Field,
         { label: "\u5224\u65AD\u4F9D\u636E\uFF08\u7F3A\u53E3\u91CC\u6709\u6CA1\u6709\u4E00\u4E2A\u5177\u4F53\u7684\u4E1C\u897F\uFF09" },
-        (0, import_react5.createElement)(TextInput, { value: draft.reasoning, onChange: (value) => setField("reasoning", value) })
+        (0, import_react6.createElement)(TextInput, { value: draft.reasoning, onChange: (value) => setField("reasoning", value) })
       )
     );
   }
@@ -1605,127 +1864,127 @@ function renderLayer(layer, draft, setField, personas) {
       const next = rows.map((row, position) => position === index ? { ...row, [key2]: value } : row);
       setField("rows", next);
     };
-    return (0, import_react5.createElement)(
+    return (0, import_react6.createElement)(
       "div",
       null,
-      (0, import_react5.createElement)(
+      (0, import_react6.createElement)(
         "div",
         { className: "ms-field" },
-        (0, import_react5.createElement)("label", null, "\u9010\u6BB5\u6B20\u8D26\u8868"),
-        (0, import_react5.createElement)(
+        (0, import_react6.createElement)("label", null, "\u9010\u6BB5\u6B20\u8D26\u8868"),
+        (0, import_react6.createElement)(
           "table",
           { className: "ms-table" },
-          (0, import_react5.createElement)("thead", null, (0, import_react5.createElement)(
+          (0, import_react6.createElement)("thead", null, (0, import_react6.createElement)(
             "tr",
             null,
-            (0, import_react5.createElement)("th", { style: { width: 64 } }, "\u6BB5"),
-            (0, import_react5.createElement)("th", null, "\u5151\u73B0\u4E86\u4E0A\u4E00\u6BB5\u7559\u4E0B\u7684\u4EC0\u4E48"),
-            (0, import_react5.createElement)("th", null, "\u53C8\u65B0\u6B20\u4E0B\u4E86\u4EC0\u4E48"),
-            (0, import_react5.createElement)("th", { style: { width: 48 } }, "")
+            (0, import_react6.createElement)("th", { style: { width: 64 } }, "\u6BB5"),
+            (0, import_react6.createElement)("th", null, "\u5151\u73B0\u4E86\u4E0A\u4E00\u6BB5\u7559\u4E0B\u7684\u4EC0\u4E48"),
+            (0, import_react6.createElement)("th", null, "\u53C8\u65B0\u6B20\u4E0B\u4E86\u4EC0\u4E48"),
+            (0, import_react6.createElement)("th", { style: { width: 48 } }, "")
           )),
-          (0, import_react5.createElement)("tbody", null, rows.map((row, index) => (0, import_react5.createElement)(
+          (0, import_react6.createElement)("tbody", null, rows.map((row, index) => (0, import_react6.createElement)(
             "tr",
             { key: index },
-            (0, import_react5.createElement)("td", { className: "ms-muted" }, `\u7B2C ${index + 1} \u6BB5`),
-            (0, import_react5.createElement)("td", null, (0, import_react5.createElement)(TextInput, {
+            (0, import_react6.createElement)("td", { className: "ms-muted" }, `\u7B2C ${index + 1} \u6BB5`),
+            (0, import_react6.createElement)("td", null, (0, import_react6.createElement)(TextInput, {
               value: row.from,
               onChange: (value) => setRow(index, "from", value),
               placeholder: index === 0 ? "\uFF08\u5F00\u5934\u65E0\u6B20\u8D26\uFF09" : ""
             })),
-            (0, import_react5.createElement)("td", null, (0, import_react5.createElement)(TextInput, { value: row.to, onChange: (value) => setRow(index, "to", value) })),
-            (0, import_react5.createElement)("td", null, (0, import_react5.createElement)(Button, {
+            (0, import_react6.createElement)("td", null, (0, import_react6.createElement)(TextInput, { value: row.to, onChange: (value) => setRow(index, "to", value) })),
+            (0, import_react6.createElement)("td", null, (0, import_react6.createElement)(Button, {
               small: true,
               variant: "danger",
               onClick: () => setField("rows", rows.filter((_, position) => position !== index))
             }, "\u5220"))
           )))
         ),
-        (0, import_react5.createElement)(Button, { small: true, onClick: () => setField("rows", [...rows, { from: "", to: "" }]) }, "\uFF0B \u52A0\u4E00\u6BB5"),
-        (0, import_react5.createElement)("div", { className: "ms-hint" }, "\u53F3\u680F\u8FDE\u7EED\u4E24\u683C\u4E3A\u7A7A\uFF0C\u8BF4\u660E\u90A3\u4E00\u6BB5\u53EA\u662F\u5728\u91CD\u590D\u3002")
+        (0, import_react6.createElement)(Button, { small: true, onClick: () => setField("rows", [...rows, { from: "", to: "" }]) }, "\uFF0B \u52A0\u4E00\u6BB5"),
+        (0, import_react6.createElement)("div", { className: "ms-hint" }, "\u53F3\u680F\u8FDE\u7EED\u4E24\u683C\u4E3A\u7A7A\uFF0C\u8BF4\u660E\u90A3\u4E00\u6BB5\u53EA\u662F\u5728\u91CD\u590D\u3002")
       ),
-      (0, import_react5.createElement)(Field, { label: "\u8FD9\u4E00\u8282\u7684\u5C0F\u7ED3" }, (0, import_react5.createElement)(TextInput, { value: draft.sentence, onChange: (value) => setField("sentence", value) }))
+      (0, import_react6.createElement)(Field, { label: "\u8FD9\u4E00\u8282\u7684\u5C0F\u7ED3" }, (0, import_react6.createElement)(TextInput, { value: draft.sentence, onChange: (value) => setField("sentence", value) }))
     );
   }
   if (layer === "action") {
-    return (0, import_react5.createElement)(
+    return (0, import_react6.createElement)(
       "div",
       null,
-      (0, import_react5.createElement)(
+      (0, import_react6.createElement)(
         Field,
         { label: "\u8BFB\u8005\u62FF\u8D70\u7684\u90A3\u4EF6\u4E1C\u897F", hint: "\u8981\u5177\u4F53\u5230\u80FD\u6307\u8BA4\uFF1A\u4E00\u4EFD\u6E05\u5355\u3001\u4E00\u4E2A\u987A\u5E8F\u3001\u4E00\u53E5\u80FD\u8F6C\u8FF0\u7684\u8BDD" },
-        (0, import_react5.createElement)(TextInput, { value: draft.takeaway, onChange: (value) => setField("takeaway", value) })
+        (0, import_react6.createElement)(TextInput, { value: draft.takeaway, onChange: (value) => setField("takeaway", value) })
       ),
-      (0, import_react5.createElement)(
+      (0, import_react6.createElement)(
         Field,
         { label: "\u5F15\u5BFC\u7684\u4E0B\u4E00\u6B65" },
-        (0, import_react5.createElement)(TextInput, { value: draft.next, onChange: (value) => setField("next", value) })
+        (0, import_react6.createElement)(TextInput, { value: draft.next, onChange: (value) => setField("next", value) })
       ),
-      (0, import_react5.createElement)(
+      (0, import_react6.createElement)(
         Field,
         { label: "\u53EF\u4FE1\u5EA6\u6765\u81EA" },
-        (0, import_react5.createElement)(Segmented, { value: draft.credibility, options: CREDIBILITY, onChange: (value) => setField("credibility", value) })
+        (0, import_react6.createElement)(Segmented, { value: draft.credibility, options: CREDIBILITY, onChange: (value) => setField("credibility", value) })
       ),
-      (0, import_react5.createElement)(Field, { label: "\u5C0F\u7ED3" }, (0, import_react5.createElement)(TextInput, { value: draft.sentence, onChange: (value) => setField("sentence", value) }))
+      (0, import_react6.createElement)(Field, { label: "\u5C0F\u7ED3" }, (0, import_react6.createElement)(TextInput, { value: draft.sentence, onChange: (value) => setField("sentence", value) }))
     );
   }
-  return (0, import_react5.createElement)(
+  return (0, import_react6.createElement)(
     "div",
     null,
-    (0, import_react5.createElement)(Field, { label: "\u5185\u5BB9\u6807\u7B7E" }, (0, import_react5.createElement)(TextInput, { value: draft.contentTag, onChange: (value) => setField("contentTag", value) })),
-    (0, import_react5.createElement)(Field, { label: "\u8D26\u53F7\u6807\u7B7E" }, (0, import_react5.createElement)(TextInput, { value: draft.accountTag, onChange: (value) => setField("accountTag", value) })),
-    (0, import_react5.createElement)(
+    (0, import_react6.createElement)(Field, { label: "\u5185\u5BB9\u6807\u7B7E" }, (0, import_react6.createElement)(TextInput, { value: draft.contentTag, onChange: (value) => setField("contentTag", value) })),
+    (0, import_react6.createElement)(Field, { label: "\u8D26\u53F7\u6807\u7B7E" }, (0, import_react6.createElement)(TextInput, { value: draft.accountTag, onChange: (value) => setField("accountTag", value) })),
+    (0, import_react6.createElement)(
       Field,
       { label: "\u9760\u54EA\u4E00\u5C42\u4FE1\u53F7\u8FC7\u5173" },
-      (0, import_react5.createElement)(Segmented, { value: draft.signal, options: SIGNALS, onChange: (value) => setField("signal", value) })
+      (0, import_react6.createElement)(Segmented, { value: draft.signal, options: SIGNALS, onChange: (value) => setField("signal", value) })
     ),
-    (0, import_react5.createElement)(
+    (0, import_react6.createElement)(
       Field,
       { label: "\u4F9D\u636E", hint: "\u8BC4\u8BBA\u533A\u5728\u8FFD\u95EE\u7EC6\u8282 \u2192 \u5B8C\u8BFB\u7387\uFF1B\u8BC4\u8BBA\u533A\u5728\u8BF4\u300C\u6211\u4E5F\u8FD9\u6837\u300D\u2192 \u4E92\u52A8\u7387" },
-      (0, import_react5.createElement)(TextInput, { value: draft.evidence, onChange: (value) => setField("evidence", value) })
+      (0, import_react6.createElement)(TextInput, { value: draft.evidence, onChange: (value) => setField("evidence", value) })
     ),
-    (0, import_react5.createElement)(Field, { label: "\u5C0F\u7ED3" }, (0, import_react5.createElement)(TextInput, { value: draft.sentence, onChange: (value) => setField("sentence", value) }))
+    (0, import_react6.createElement)(Field, { label: "\u5C0F\u7ED3" }, (0, import_react6.createElement)(TextInput, { value: draft.sentence, onChange: (value) => setField("sentence", value) }))
   );
 }
 function SplitDialog({ accountId, teardownId, personas, suggested, onClose, onDone }) {
-  const [picked, setPicked] = (0, import_react5.useState)(() => suggested ? [suggested] : []);
-  const [error, setError] = (0, import_react5.useState)("");
+  const [picked, setPicked] = (0, import_react6.useState)(() => suggested ? [suggested] : []);
+  const [error, setError] = (0, import_react6.useState)("");
   const submit = async () => {
     if (picked.length === 0) return setError("\u81F3\u5C11\u9009\u4E00\u4E2A\u53D7\u4F17");
     const answer = await post(`/teardowns/${teardownId}/split`, { accountId, personaIds: picked });
     if (!answer?.ok) return setError((answer?.errors ?? ["\u751F\u6210\u5931\u8D25"]).join("\uFF1B"));
     await onDone(answer.items.length);
   };
-  return (0, import_react5.createElement)(
+  return (0, import_react6.createElement)(
     Dialog,
     {
       title: "\u7528\u7ED3\u6784\u6A21\u578B\u751F\u6210\u9009\u9898",
       onClose,
-      footer: [(0, import_react5.createElement)(Button, { key: "c", onClick: onClose }, "\u53D6\u6D88"), (0, import_react5.createElement)(Button, { key: "s", variant: "primary", onClick: submit }, "\u751F\u6210")]
+      footer: [(0, import_react6.createElement)(Button, { key: "c", onClick: onClose }, "\u53D6\u6D88"), (0, import_react6.createElement)(Button, { key: "s", variant: "primary", onClick: submit }, "\u751F\u6210")]
     },
-    (0, import_react5.createElement)(
+    (0, import_react6.createElement)(
       "div",
       { className: "ms-muted", style: { marginBottom: 8 } },
-      "\u53EA\u6362\u7B2C 1 \u5C42\u4E0E\u7B2C 4 \u5C42\uFF1A\u6BCF\u4E2A\u53D7\u4F17\u751F\u6210\u4E00\u6761\u9009\u9898\uFF0C\u5171\u7528\u8FD9\u4E2A\u7ED3\u6784\u6A21\u578B\u3002"
+      "\u53EA\u6362\u7B2C 1 \u5C42\u548C\u7B2C 4 \u5C42\uFF1A\u6BCF\u4E2A\u53D7\u4F17\u751F\u6210\u4E00\u6761\u9009\u9898\uFF0C\u7ED3\u6784\u6A21\u578B\u8FD8\u662F\u540C\u4E00\u4E2A\u3002"
     ),
-    error ? (0, import_react5.createElement)("div", { className: "ms-error", style: { marginBottom: 8 } }, error) : null,
-    personas.length === 0 ? (0, import_react5.createElement)(Empty, null, "\u8FD8\u6CA1\u6709\u53D7\u4F17\uFF0C\u5148\u53BB\u8D44\u4EA7\u5E93\u5EFA\u4E00\u4E2A\u3002") : personas.map((persona) => (0, import_react5.createElement)(
+    error ? (0, import_react6.createElement)("div", { className: "ms-error", style: { marginBottom: 8 } }, error) : null,
+    personas.length === 0 ? (0, import_react6.createElement)(Empty, null, "\u8FD8\u6CA1\u6709\u53D7\u4F17\uFF0C\u5148\u53BB\u8D44\u4EA7\u5E93\u5EFA\u4E00\u4E2A\u3002") : personas.map((persona) => (0, import_react6.createElement)(
       "label",
       {
         key: persona.id,
         style: { display: "flex", gap: 8, alignItems: "center", padding: "5px 0", cursor: "pointer" }
       },
-      (0, import_react5.createElement)("input", {
+      (0, import_react6.createElement)("input", {
         type: "checkbox",
         checked: picked.includes(persona.id),
         onChange: (event) => setPicked((current) => event.target.checked ? [...current, persona.id] : current.filter((id) => id !== persona.id))
       }),
-      (0, import_react5.createElement)("div", null, (0, import_react5.createElement)("b", null, persona.name), (0, import_react5.createElement)("span", { className: "ms-muted" }, `\u3000${persona.situation ?? ""}`))
+      (0, import_react6.createElement)("div", null, (0, import_react6.createElement)("b", null, persona.name), (0, import_react6.createElement)("span", { className: "ms-muted" }, `\u3000${persona.situation ?? ""}`))
     ))
   );
 }
 
 // client/pages/ideas.js
-var import_react6 = require("react");
+var import_react7 = require("react");
 var STATUS2 = [
   { value: "todo", label: "\u5F85\u5199" },
   { value: "writing", label: "\u5728\u5199" },
@@ -1749,17 +2008,17 @@ function sourceLabel(idea, teardowns, discoveries) {
 }
 function IdeasPage({ state, reload, toast, onDraft, go: go2 }) {
   const accountId = state?.activeAccountId ?? null;
-  const [items, setItems] = (0, import_react6.useState)([]);
-  const [personas, setPersonas] = (0, import_react6.useState)([]);
-  const [teardowns, setTeardowns] = (0, import_react6.useState)([]);
-  const [discoveries, setDiscoveries] = (0, import_react6.useState)([]);
-  const [status, setStatus] = (0, import_react6.useState)("");
-  const [personaId, setPersonaId] = (0, import_react6.useState)("");
-  const [search, setSearch] = (0, import_react6.useState)("");
-  const [selected, setSelected] = (0, import_react6.useState)([]);
-  const [editing, setEditing] = (0, import_react6.useState)(null);
-  const [loading, setLoading] = (0, import_react6.useState)(true);
-  const load = (0, import_react6.useCallback)(async () => {
+  const [items, setItems] = (0, import_react7.useState)([]);
+  const [personas, setPersonas] = (0, import_react7.useState)([]);
+  const [teardowns, setTeardowns] = (0, import_react7.useState)([]);
+  const [discoveries, setDiscoveries] = (0, import_react7.useState)([]);
+  const [status, setStatus] = (0, import_react7.useState)("");
+  const [personaId, setPersonaId] = (0, import_react7.useState)("");
+  const [search, setSearch] = (0, import_react7.useState)("");
+  const [selected, setSelected] = (0, import_react7.useState)([]);
+  const [editing, setEditing] = (0, import_react7.useState)(null);
+  const [loading, setLoading] = (0, import_react7.useState)(true);
+  const load = (0, import_react7.useCallback)(async () => {
     if (!accountId) return;
     setLoading(true);
     const [list, audience, tears, leads] = await Promise.all([
@@ -1774,20 +2033,20 @@ function IdeasPage({ state, reload, toast, onDraft, go: go2 }) {
     if (leads?.ok) setDiscoveries(leads.items);
     setLoading(false);
   }, [accountId, status, personaId, search]);
-  (0, import_react6.useEffect)(() => {
+  (0, import_react7.useEffect)(() => {
     load();
   }, [load]);
   const toggle = (id, on) => setSelected((current) => on ? [...current, id] : current.filter((entry) => entry !== id));
   const allOn = items.length > 0 && selected.length === items.length;
-  const bulk = (0, import_react6.useCallback)(async (action, extra) => {
+  const bulk = (0, import_react7.useCallback)(async (action, extra) => {
     const answer = await post("/ideas/bulk", { accountId, action, ids: selected, ...extra });
-    if (!answer?.ok) return toast((answer?.errors ?? ["\u64CD\u4F5C\u5931\u8D25"]).join("\uFF1B"), true);
+    if (!answer?.ok) return toast((answer?.errors ?? ["\u8FD9\u51E0\u6761\u6CA1\u6539\u6210\uFF0C\u53EF\u4EE5\u7A0D\u540E\u518D\u8BD5\u4E00\u6B21"]).join("\uFF1B"), true);
     setSelected([]);
     toast(action === "delete" ? `\u5DF2\u5220\u9664 ${answer.removed?.length ?? 0} \u6761` : "\u5DF2\u66F4\u65B0");
     await load();
     await reload();
   }, [accountId, load, reload, selected, toast]);
-  const makeDraft = (0, import_react6.useCallback)(async (idea) => {
+  const makeDraft = (0, import_react7.useCallback)(async (idea) => {
     const answer = await post("/drafts", { accountId, ideaId: idea.id });
     if (!answer?.ok) return toast((answer?.errors ?? ["\u5EFA\u5DE5\u5355\u5931\u8D25"])[0], true);
     toast(answer.existing ? `\u9009\u9898 #${idea.no} \u5DF2\u7ECF\u6709\u5DE5\u5355\u4E86` : `\u5DF2\u4E3A #${idea.no} \u5EFA\u597D\u5DE5\u5355`);
@@ -1795,7 +2054,7 @@ function IdeasPage({ state, reload, toast, onDraft, go: go2 }) {
     await reload();
     onDraft?.();
   }, [accountId, load, onDraft, reload, toast]);
-  const removeOne = (0, import_react6.useCallback)(async (idea) => {
+  const removeOne = (0, import_react7.useCallback)(async (idea) => {
     const answer = await del(`/ideas/${idea.id}?accountId=${accountId}`);
     if (!answer?.ok) return toast("\u5220\u9664\u5931\u8D25", true);
     toast(`\u5DF2\u5220\u9664 #${idea.no}`);
@@ -1803,90 +2062,90 @@ function IdeasPage({ state, reload, toast, onDraft, go: go2 }) {
     await reload();
   }, [accountId, load, reload, toast]);
   if (!accountId) return null;
-  return (0, import_react6.createElement)(
+  return (0, import_react7.createElement)(
     "div",
     { className: "ms-page" },
-    (0, import_react6.createElement)(
+    (0, import_react7.createElement)(
       "div",
       { className: "ms-row", style: { marginBottom: 8, flexWrap: "wrap" } },
-      (0, import_react6.createElement)(Segmented, {
+      (0, import_react7.createElement)(Segmented, {
         value: status,
         onChange: setStatus,
         options: [{ value: "", label: "\u5168\u90E8" }, ...STATUS2]
       }),
-      (0, import_react6.createElement)("div", { style: { width: 150 } }, (0, import_react6.createElement)(Select, {
+      (0, import_react7.createElement)("div", { style: { width: 150 } }, (0, import_react7.createElement)(Select, {
         value: personaId,
         onChange: setPersonaId,
         placeholder: "\u5168\u90E8\u53D7\u4F17",
         options: personas.map((persona) => ({ value: persona.id, label: persona.name }))
       })),
-      (0, import_react6.createElement)(
+      (0, import_react7.createElement)(
         "div",
         { style: { flex: 1, minWidth: 160 } },
-        (0, import_react6.createElement)(TextInput, { value: search, onChange: setSearch, placeholder: "\u641C\u7D22\u4EBA\u7FA4 / \u95EE\u9898 / \u89D2\u5EA6" })
+        (0, import_react7.createElement)(TextInput, { value: search, onChange: setSearch, placeholder: "\u641C\u7D22\u4EBA\u7FA4 / \u95EE\u9898 / \u89D2\u5EA6" })
       ),
-      (0, import_react6.createElement)("Button", { variant: "primary", onClick: () => setEditing({ mode: "create" }) }, "\uFF0B \u65B0\u9009\u9898")
+      (0, import_react7.createElement)("Button", { variant: "primary", onClick: () => setEditing({ mode: "create" }) }, "\uFF0B \u65B0\u9009\u9898")
     ),
-    selected.length > 0 ? (0, import_react6.createElement)(
+    selected.length > 0 ? (0, import_react7.createElement)(
       "div",
-      { className: "ms-row", style: { marginBottom: 8, padding: "6px 10px", borderRadius: 9, background: "var(--gh-brown-12)" } },
-      (0, import_react6.createElement)("span", null, `\u5DF2\u9009 ${selected.length} \u6761`),
-      (0, import_react6.createElement)("span", { className: "ms-spacer" }),
-      (0, import_react6.createElement)(Button, { small: true, onClick: () => bulk("status", { status: "writing" }) }, "\u6807\u4E3A\u5728\u5199"),
-      (0, import_react6.createElement)(Button, { small: true, variant: "danger", onClick: () => bulk("delete") }, "\u6279\u91CF\u5220\u9664"),
-      (0, import_react6.createElement)(Button, { small: true, onClick: () => setSelected([]) }, "\u53D6\u6D88\u9009\u62E9")
+      { className: "ms-row", style: { marginBottom: 8, padding: "6px 10px", borderRadius: 9, background: "var(--gh-sky)" } },
+      (0, import_react7.createElement)("span", null, `\u5DF2\u9009 ${selected.length} \u6761`),
+      (0, import_react7.createElement)("span", { className: "ms-spacer" }),
+      (0, import_react7.createElement)(Button, { small: true, onClick: () => bulk("status", { status: "writing" }) }, "\u6807\u4E3A\u5728\u5199"),
+      (0, import_react7.createElement)(Button, { small: true, variant: "danger", onClick: () => bulk("delete") }, "\u6279\u91CF\u5220\u9664"),
+      (0, import_react7.createElement)(Button, { small: true, onClick: () => setSelected([]) }, "\u53D6\u6D88\u9009\u62E9")
     ) : null,
-    (0, import_react6.createElement)(
+    (0, import_react7.createElement)(
       Card,
       null,
-      loading ? (0, import_react6.createElement)(Empty, null, "\u8F7D\u5165\u4E2D\u2026") : items.length === 0 ? (0, import_react6.createElement)(Empty, null, "\u8FD8\u6CA1\u6709\u9009\u9898\u3002\u4ECE\u4E00\u4E2A\u62C6\u89E3\u751F\u6210\uFF0C\u6216\u8005\u76F4\u63A5\u65B0\u5EFA\u4E00\u6761\u3002") : (0, import_react6.createElement)(
+      loading ? (0, import_react7.createElement)(Empty, null, "\u8F7D\u5165\u4E2D\u2026") : items.length === 0 ? (0, import_react7.createElement)(Empty, null, "\u8FD8\u6CA1\u6709\u9009\u9898\u3002\u4ECE\u4E00\u4E2A\u62C6\u89E3\u751F\u6210\uFF0C\u6216\u8005\u76F4\u63A5\u65B0\u5EFA\u4E00\u6761\u3002") : (0, import_react7.createElement)(
         "table",
         { className: "ms-table" },
-        (0, import_react6.createElement)("thead", null, (0, import_react6.createElement)(
+        (0, import_react7.createElement)("thead", null, (0, import_react7.createElement)(
           "tr",
           null,
-          (0, import_react6.createElement)("th", { style: { width: 30 } }, (0, import_react6.createElement)("input", {
+          (0, import_react7.createElement)("th", { style: { width: 30 } }, (0, import_react7.createElement)("input", {
             type: "checkbox",
             checked: allOn,
             onChange: (event) => setSelected(event.target.checked ? items.map((item) => item.id) : [])
           })),
-          (0, import_react6.createElement)("th", { style: { width: 52 } }, "\u7F16\u53F7"),
-          (0, import_react6.createElement)("th", { style: { width: 44 } }, "\u4F18\u5148"),
-          (0, import_react6.createElement)("th", { style: { width: 100 } }, "\u53D7\u4F17"),
-          (0, import_react6.createElement)("th", null, "\u4EBA\u7FA4"),
-          (0, import_react6.createElement)("th", null, "\u95EE\u9898"),
-          (0, import_react6.createElement)("th", { style: { width: 130 } }, "\u89D2\u5EA6"),
-          (0, import_react6.createElement)("th", { style: { width: 120 } }, "\u6765\u6E90"),
-          (0, import_react6.createElement)("th", { style: { width: 62 } }, "\u72B6\u6001"),
-          (0, import_react6.createElement)("th", { style: { width: 120 } }, "")
+          (0, import_react7.createElement)("th", { style: { width: 52 } }, "\u7F16\u53F7"),
+          (0, import_react7.createElement)("th", { style: { width: 44 } }, "\u4F18\u5148"),
+          (0, import_react7.createElement)("th", { style: { width: 100 } }, "\u53D7\u4F17"),
+          (0, import_react7.createElement)("th", null, "\u4EBA\u7FA4"),
+          (0, import_react7.createElement)("th", null, "\u95EE\u9898"),
+          (0, import_react7.createElement)("th", { style: { width: 130 } }, "\u89D2\u5EA6"),
+          (0, import_react7.createElement)("th", { style: { width: 120 } }, "\u6765\u6E90"),
+          (0, import_react7.createElement)("th", { style: { width: 62 } }, "\u72B6\u6001"),
+          (0, import_react7.createElement)("th", { style: { width: 120 } }, "")
         )),
-        (0, import_react6.createElement)("tbody", null, items.map((idea) => (0, import_react6.createElement)(
+        (0, import_react7.createElement)("tbody", null, items.map((idea) => (0, import_react7.createElement)(
           "tr",
           { key: idea.id },
-          (0, import_react6.createElement)("td", null, (0, import_react6.createElement)("input", {
+          (0, import_react7.createElement)("td", null, (0, import_react7.createElement)("input", {
             type: "checkbox",
             checked: selected.includes(idea.id),
             onChange: (event) => toggle(idea.id, event.target.checked)
           })),
-          (0, import_react6.createElement)("td", { className: "ms-cellnum" }, `#${idea.no}`),
-          (0, import_react6.createElement)("td", null, idea.priority ? (0, import_react6.createElement)(Pill, { tone: "warn" }, `${idea.priority > 0 ? "+" : ""}${idea.priority}`) : (0, import_react6.createElement)("span", { className: "ms-muted" }, "\u2014")),
-          (0, import_react6.createElement)("td", null, idea.personaName || (0, import_react6.createElement)("span", { className: "ms-muted" }, "\u2014")),
-          (0, import_react6.createElement)("td", null, idea.audience),
-          (0, import_react6.createElement)("td", null, idea.problem),
-          (0, import_react6.createElement)("td", { className: "ms-muted" }, idea.angle || "\u2014"),
-          (0, import_react6.createElement)("td", null, idea.dangling ? (0, import_react6.createElement)(Pill, { tone: "bad" }, sourceLabel(idea, teardowns, discoveries)) : (0, import_react6.createElement)("span", { className: "ms-muted" }, sourceLabel(idea, teardowns, discoveries))),
-          (0, import_react6.createElement)("td", null, (0, import_react6.createElement)(Pill, { tone: STATUS_TONE[idea.status] }, STATUS2.find((entry) => entry.value === idea.status)?.label ?? idea.status)),
-          (0, import_react6.createElement)("td", null, (0, import_react6.createElement)(
+          (0, import_react7.createElement)("td", { className: "ms-cellnum" }, `#${idea.no}`),
+          (0, import_react7.createElement)("td", null, idea.priority ? (0, import_react7.createElement)(Pill, { tone: "warn" }, `${idea.priority > 0 ? "+" : ""}${idea.priority}`) : (0, import_react7.createElement)("span", { className: "ms-muted" }, "\u2014")),
+          (0, import_react7.createElement)("td", null, idea.personaName || (0, import_react7.createElement)("span", { className: "ms-muted" }, "\u2014")),
+          (0, import_react7.createElement)("td", null, idea.audience),
+          (0, import_react7.createElement)("td", null, idea.problem),
+          (0, import_react7.createElement)("td", { className: "ms-muted" }, idea.angle || "\u2014"),
+          (0, import_react7.createElement)("td", null, idea.dangling ? (0, import_react7.createElement)(Pill, { tone: "bad" }, sourceLabel(idea, teardowns, discoveries)) : (0, import_react7.createElement)("span", { className: "ms-muted" }, sourceLabel(idea, teardowns, discoveries))),
+          (0, import_react7.createElement)("td", null, (0, import_react7.createElement)(Pill, { tone: STATUS_TONE[idea.status] }, STATUS2.find((entry) => entry.value === idea.status)?.label ?? idea.status)),
+          (0, import_react7.createElement)("td", null, (0, import_react7.createElement)(
             "div",
             { className: "ms-actions" },
-            (0, import_react6.createElement)(Button, { small: true, onClick: () => setEditing({ mode: "edit", idea }) }, "\u6539"),
-            (0, import_react6.createElement)(Button, { small: true, onClick: () => makeDraft(idea) }, "\u2192 \u5DE5\u5355"),
-            (0, import_react6.createElement)(Button, { small: true, variant: "danger", onClick: () => removeOne(idea) }, "\u5220")
+            (0, import_react7.createElement)(Button, { small: true, onClick: () => setEditing({ mode: "edit", idea }) }, "\u6539"),
+            (0, import_react7.createElement)(Button, { small: true, onClick: () => makeDraft(idea) }, "\u2192 \u5DE5\u5355"),
+            (0, import_react7.createElement)(Button, { small: true, variant: "danger", onClick: () => removeOne(idea) }, "\u5220")
           ))
         )))
       )
     ),
-    editing ? (0, import_react6.createElement)(IdeaDialog, {
+    editing ? (0, import_react7.createElement)(IdeaDialog, {
       accountId,
       idea: editing.idea,
       personas,
@@ -1901,7 +2160,7 @@ function IdeasPage({ state, reload, toast, onDraft, go: go2 }) {
   );
 }
 function IdeaDialog({ accountId, idea, personas, onClose, onSaved }) {
-  const [form, setForm] = (0, import_react6.useState)(() => ({
+  const [form, setForm] = (0, import_react7.useState)(() => ({
     personaId: idea?.personaId ?? "",
     audience: idea?.audience ?? "",
     problem: idea?.problem ?? "",
@@ -1909,7 +2168,7 @@ function IdeaDialog({ accountId, idea, personas, onClose, onSaved }) {
     angleType: "scene",
     status: idea?.status ?? "todo"
   }));
-  const [errors, setErrors] = (0, import_react6.useState)({});
+  const [errors, setErrors] = (0, import_react7.useState)({});
   const set = (key2) => (value) => setForm((current) => ({ ...current, [key2]: value }));
   const submit = async () => {
     const payload = {
@@ -1928,44 +2187,44 @@ function IdeaDialog({ accountId, idea, personas, onClose, onSaved }) {
     }
     await onSaved();
   };
-  return (0, import_react6.createElement)(
+  return (0, import_react7.createElement)(
     Dialog,
     {
       title: idea ? `\u7F16\u8F91\u9009\u9898 #${idea.no}` : "\u65B0\u5EFA\u9009\u9898",
       onClose,
-      footer: [(0, import_react6.createElement)(Button, { key: "c", onClick: onClose }, "\u53D6\u6D88"), (0, import_react6.createElement)(Button, { key: "s", variant: "primary", onClick: submit }, "\u4FDD\u5B58")]
+      footer: [(0, import_react7.createElement)(Button, { key: "c", onClick: onClose }, "\u53D6\u6D88"), (0, import_react7.createElement)(Button, { key: "s", variant: "primary", onClick: submit }, "\u4FDD\u5B58")]
     },
-    (0, import_react6.createElement)(
+    (0, import_react7.createElement)(
       Field,
       { label: "\u53D7\u4F17\uFF08\u5FC5\u9009\uFF09", error: errors.persona },
-      (0, import_react6.createElement)(Select, {
+      (0, import_react7.createElement)(Select, {
         value: form.personaId,
         onChange: set("personaId"),
         placeholder: "\uFF08\u9009\u4E00\u4E2A\uFF09",
         options: personas.map((persona) => ({ value: persona.id, label: `${persona.name} \u2014 ${persona.role}` }))
       })
     ),
-    (0, import_react6.createElement)(
+    (0, import_react7.createElement)(
       Field,
       { label: "\u4EBA\u7FA4\u63CF\u8FF0\uFF08\u8C01 + \u4EC0\u4E48\u5904\u5883\uFF09", error: errors.audience },
-      (0, import_react6.createElement)(TextInput, { value: form.audience, onChange: set("audience"), invalid: !!errors.audience, placeholder: "\u6BCF\u5468\u4E00\u65E9\u4E0A\u8981\u4EA4\u62A5\u8868\u7684\u884C\u653F" })
+      (0, import_react7.createElement)(TextInput, { value: form.audience, onChange: set("audience"), invalid: !!errors.audience, placeholder: "\u6BCF\u5468\u4E00\u65E9\u4E0A\u8981\u4EA4\u62A5\u8868\u7684\u884C\u653F" })
     ),
-    (0, import_react6.createElement)(
+    (0, import_react7.createElement)(
       Field,
       { label: "\u95EE\u9898\uFF08\u4E00\u4EF6\u5177\u4F53\u7684\u4E8B\uFF09", error: errors.problem },
-      (0, import_react6.createElement)(TextInput, { value: form.problem, onChange: set("problem"), invalid: !!errors.problem, placeholder: "\u4E09\u4E2A\u540E\u53F0\u7684\u6570\u636E\u8981\u4E00\u6761\u6761\u7C98\u8FDB\u8868\u91CC" })
+      (0, import_react7.createElement)(TextInput, { value: form.problem, onChange: set("problem"), invalid: !!errors.problem, placeholder: "\u4E09\u4E2A\u540E\u53F0\u7684\u6570\u636E\u8981\u4E00\u6761\u6761\u7C98\u8FDB\u8868\u91CC" })
     ),
-    (0, import_react6.createElement)(
+    (0, import_react7.createElement)(
       Field,
       { label: "\u5207\u5165\u89D2\u5EA6", error: errors.angle },
-      (0, import_react6.createElement)(TextInput, { value: form.angle, onChange: set("angle"), invalid: !!errors.angle, placeholder: "\u624B\u505A\u4E00\u904D vs \u811A\u672C\u8DD1\u4E00\u904D" })
+      (0, import_react7.createElement)(TextInput, { value: form.angle, onChange: set("angle"), invalid: !!errors.angle, placeholder: "\u624B\u505A\u4E00\u904D vs \u811A\u672C\u8DD1\u4E00\u904D" })
     ),
-    idea ? (0, import_react6.createElement)(Field, { label: "\u72B6\u6001" }, (0, import_react6.createElement)(Segmented, { value: form.status, options: STATUS2, onChange: set("status") })) : null
+    idea ? (0, import_react7.createElement)(Field, { label: "\u72B6\u6001" }, (0, import_react7.createElement)(Segmented, { value: form.status, options: STATUS2, onChange: set("status") })) : null
   );
 }
 
 // client/pages/drafts.js
-var import_react7 = require("react");
+var import_react8 = require("react");
 var COLUMNS = [
   { id: "idea", label: "\u7075\u611F" },
   { id: "outline", label: "\u5927\u7EB2" },
@@ -1977,12 +2236,12 @@ var STATE_LABEL = Object.fromEntries(COLUMNS.map((column) => [column.id, column.
 var ATTENTION = { situation: "\u5904\u5883\u8BA4\u9886", gap: "\u7F3A\u53E3\u7275\u5F15", verdict: "\u5224\u65AD\u5F85\u9A8C" };
 function DraftsPage({ state, reload, toast, go: go2 }) {
   const accountId = state?.activeAccountId ?? null;
-  const [items, setItems] = (0, import_react7.useState)([]);
-  const [hooks, setHooks] = (0, import_react7.useState)([]);
-  const [desk, setDesk] = (0, import_react7.useState)(null);
-  const [openId, setOpenId] = (0, import_react7.useState)(null);
-  const [loading, setLoading] = (0, import_react7.useState)(true);
-  const load = (0, import_react7.useCallback)(async () => {
+  const [items, setItems] = (0, import_react8.useState)([]);
+  const [hooks, setHooks] = (0, import_react8.useState)([]);
+  const [desk, setDesk] = (0, import_react8.useState)(null);
+  const [openId, setOpenId] = (0, import_react8.useState)(null);
+  const [loading, setLoading] = (0, import_react8.useState)(true);
+  const load = (0, import_react8.useCallback)(async () => {
     if (!accountId) return;
     setLoading(true);
     const [list, hookList, deskStatus] = await Promise.all([
@@ -1995,48 +2254,48 @@ function DraftsPage({ state, reload, toast, go: go2 }) {
     if (deskStatus?.ok) setDesk(deskStatus);
     setLoading(false);
   }, [accountId]);
-  (0, import_react7.useEffect)(() => {
+  (0, import_react8.useEffect)(() => {
     load();
   }, [load]);
   const current = items.find((item) => item.id === openId) ?? null;
   if (!accountId) return null;
-  return (0, import_react7.createElement)(
+  return (0, import_react8.createElement)(
     "div",
     { className: "ms-page" },
-    (0, import_react7.createElement)(PageIntro, {
-      purpose: "\u4E00\u6761\u5185\u5BB9\u4ECE\u7075\u611F\u5230\u5DF2\u53D1\u7684\u5DE5\u5355\u3002\u72B6\u6001\u53EA\u80FD\u4E00\u6B65\u6B65\u5F80\u524D\u8D70\uFF0C\u8DF3\u5230 \u5F85\u53D1 \u524D\u5FC5\u987B\u6709\u94A9\u5B50\u3002",
+    (0, import_react8.createElement)(PageIntro, {
+      purpose: "\u4E00\u6761\u5185\u5BB9\u4ECE\u7075\u611F\u5230\u53D1\u51FA\u53BB\uFF0C\u5C31\u662F\u4E00\u5F20\u5DE5\u5355\u3002\u72B6\u6001\u53EA\u80FD\u4E00\u7EA7\u4E00\u7EA7\u5F80\u524D\u63A8\uFF0C\u60F3\u8D70\u5230\u300C\u5F85\u53D1\u300D\uFF0C\u624B\u91CC\u5F97\u5148\u6709\u94A9\u5B50\u3002",
       next: { label: "\u53BB\u6392\u671F", onClick: () => go2?.("calendar") }
     }),
-    (0, import_react7.createElement)(
+    (0, import_react8.createElement)(
       "div",
       { className: "ms-row", style: { marginBottom: 8 } },
-      desk ? (0, import_react7.createElement)(
+      desk ? (0, import_react8.createElement)(
         "span",
         { className: "ms-muted" },
-        desk.installed ? `\u81EA\u5A92\u4F53\u5DE5\u4F5C\u53F0\u5DF2\u5C31\u7EEA\uFF08${desk.items ?? 0} \u5F20\u7075\u611F\u5361\uFF09\u2014\u2014 \u6D3E\u5DE5\u540E\u53BB\u90A3\u8FB9\u751F\u6210\uFF0C\u56DE\u6765\u70B9\u56DE\u6536` : `\u81EA\u5A92\u4F53\u5DE5\u4F5C\u53F0\uFF1A${desk.reason ?? "\u672A\u5C31\u7EEA"}`
-      ) : (0, import_react7.createElement)("span", { className: "ms-muted" }, "\u6B63\u5728\u68C0\u67E5\u81EA\u5A92\u4F53\u5DE5\u4F5C\u53F0\u2026"),
-      (0, import_react7.createElement)("span", { className: "ms-spacer" }),
-      (0, import_react7.createElement)(Button, { small: true, onClick: load }, "\u5237\u65B0")
+        desk.installed ? `\u81EA\u5A92\u4F53\u5DE5\u4F5C\u53F0\u5DF2\u5C31\u7EEA\uFF08${desk.items ?? 0} \u5F20\u7075\u611F\u5361\uFF09\u3002\u6D3E\u5DE5\u540E\u53BB\u90A3\u8FB9\u751F\u6210\uFF0C\u56DE\u6765\u70B9\u56DE\u6536` : `\u81EA\u5A92\u4F53\u5DE5\u4F5C\u53F0\uFF1A${desk.reason ?? "\u672A\u5C31\u7EEA"}`
+      ) : (0, import_react8.createElement)("span", { className: "ms-muted" }, "\u6B63\u5728\u68C0\u67E5\u81EA\u5A92\u4F53\u5DE5\u4F5C\u53F0\u2026"),
+      (0, import_react8.createElement)("span", { className: "ms-spacer" }),
+      (0, import_react8.createElement)(Button, { small: true, onClick: load }, "\u5237\u65B0")
     ),
-    loading ? (0, import_react7.createElement)(Card, null, (0, import_react7.createElement)(Empty, null, "\u8F7D\u5165\u4E2D\u2026")) : (0, import_react7.createElement)(
+    loading ? (0, import_react8.createElement)(Card, null, (0, import_react8.createElement)(Empty, null, "\u8F7D\u5165\u4E2D\u2026")) : (0, import_react8.createElement)(
       "div",
       { style: { display: "grid", gridTemplateColumns: "repeat(5, minmax(0, 1fr))", gap: 10 } },
       COLUMNS.map((column) => {
         const rows = items.filter((item) => item.status === column.id);
-        return (0, import_react7.createElement)(
+        return (0, import_react8.createElement)(
           "div",
           {
             key: column.id,
-            style: { background: "var(--gh-brown-06)", borderRadius: 12, padding: 8, minHeight: 180 }
+            style: { background: "var(--gh-sky-soft)", borderRadius: 12, padding: 8, minHeight: 180 }
           },
-          (0, import_react7.createElement)(
+          (0, import_react8.createElement)(
             "div",
             { className: "ms-row", style: { marginBottom: 8 } },
-            (0, import_react7.createElement)("b", { style: { fontSize: 12 } }, column.label),
-            (0, import_react7.createElement)("span", { className: "ms-spacer" }),
-            (0, import_react7.createElement)("span", { className: "ms-muted" }, String(rows.length))
+            (0, import_react8.createElement)("b", { style: { fontSize: 12 } }, column.label),
+            (0, import_react8.createElement)("span", { className: "ms-spacer" }),
+            (0, import_react8.createElement)("span", { className: "ms-muted" }, String(rows.length))
           ),
-          rows.length === 0 ? (0, import_react7.createElement)("div", { className: "ms-muted", style: { fontSize: 12, padding: 4 } }, "\u7A7A") : rows.map((item) => (0, import_react7.createElement)(
+          rows.length === 0 ? (0, import_react8.createElement)("div", { className: "ms-muted", style: { fontSize: 12, padding: 4 } }, "\u7A7A") : rows.map((item) => (0, import_react8.createElement)(
             "div",
             {
               key: item.id,
@@ -2051,8 +2310,8 @@ function DraftsPage({ state, reload, toast, go: go2 }) {
                 fontSize: 12
               }
             },
-            (0, import_react7.createElement)("div", { style: { fontWeight: 600, marginBottom: 3 } }, item.title || "\uFF08\u65E0\u6807\u9898\uFF09"),
-            (0, import_react7.createElement)(
+            (0, import_react8.createElement)("div", { style: { fontWeight: 600, marginBottom: 3 } }, item.title || "\uFF08\u65E0\u6807\u9898\uFF09"),
+            (0, import_react8.createElement)(
               "div",
               { className: "ms-muted" },
               `#${item.idea?.no ?? "?"} \xB7 ${item.hooks.length ? `${item.hooks.length} \u4E2A\u94A9\u5B50` : "\u7F3A\u94A9\u5B50"}${item.deskId ? " \xB7 \u5DF2\u6D3E\u5DE5" : ""}`
@@ -2061,7 +2320,7 @@ function DraftsPage({ state, reload, toast, go: go2 }) {
         );
       })
     ),
-    current ? (0, import_react7.createElement)(DraftDialog, {
+    current ? (0, import_react8.createElement)(DraftDialog, {
       accountId,
       draft: current,
       hooks,
@@ -2076,10 +2335,10 @@ function DraftsPage({ state, reload, toast, go: go2 }) {
   );
 }
 function DraftDialog({ accountId, draft, hooks, desk, onClose, onChanged, toast }) {
-  const [title, setTitle] = (0, import_react7.useState)(draft.title);
-  const [body, setBody] = (0, import_react7.useState)(draft.body ?? "");
-  const [plan, setPlan] = (0, import_react7.useState)(null);
-  const [busy, setBusy] = (0, import_react7.useState)(false);
+  const [title, setTitle] = (0, import_react8.useState)(draft.title);
+  const [body, setBody] = (0, import_react8.useState)(draft.body ?? "");
+  const [plan, setPlan] = (0, import_react8.useState)(null);
+  const [busy, setBusy] = (0, import_react8.useState)(false);
   const save = async () => {
     const answer = await patch(`/drafts/${draft.id}`, { accountId, title, body });
     if (!answer?.ok) return toast((answer?.errors ?? ["\u4FDD\u5B58\u5931\u8D25"])[0], true);
@@ -2127,41 +2386,41 @@ function DraftDialog({ accountId, draft, hooks, desk, onClose, onChanged, toast 
     onClose();
     await onChanged();
   };
-  return (0, import_react7.createElement)(
+  return (0, import_react8.createElement)(
     Dialog,
     {
       title: `\u5DE5\u5355\uFF1A${draft.title || "\uFF08\u65E0\u6807\u9898\uFF09"}`,
       onClose,
       footer: [
-        (0, import_react7.createElement)(Button, { key: "d", variant: "danger", onClick: remove }, "\u5220\u9664"),
-        (0, import_react7.createElement)(Button, { key: "c", onClick: onClose }, "\u5173\u95ED"),
-        (0, import_react7.createElement)(Button, { key: "s", variant: "primary", onClick: save }, "\u4FDD\u5B58")
+        (0, import_react8.createElement)(Button, { key: "d", variant: "danger", onClick: remove }, "\u5220\u9664"),
+        (0, import_react8.createElement)(Button, { key: "c", onClick: onClose }, "\u5173\u95ED"),
+        (0, import_react8.createElement)(Button, { key: "s", variant: "primary", onClick: save }, "\u4FDD\u5B58")
       ]
     },
-    (0, import_react7.createElement)(Field, { label: "\u6807\u9898" }, (0, import_react7.createElement)(TextInput, { value: title, onChange: setTitle })),
-    (0, import_react7.createElement)(
+    (0, import_react8.createElement)(Field, { label: "\u6807\u9898" }, (0, import_react8.createElement)(TextInput, { value: title, onChange: setTitle })),
+    (0, import_react8.createElement)(
       "div",
       { className: "ms-muted", style: { fontSize: 12, marginBottom: 8 } },
       `\u6765\u6E90\u9009\u9898 #${draft.idea?.no ?? "?"} \xB7 \u5F53\u524D\u72B6\u6001\u300C${STATE_LABEL[draft.status]}\u300D`
     ),
-    (0, import_react7.createElement)(
+    (0, import_react8.createElement)(
       Field,
       { label: `\u94A9\u5B50\uFF08${draft.hooks.length}\uFF09`, hint: "\u6CA1\u6709\u94A9\u5B50\u4E0D\u80FD\u6D3E\u5DE5\uFF0C\u4E5F\u4E0D\u80FD\u5230\u5F85\u53D1" },
-      (0, import_react7.createElement)(
+      (0, import_react8.createElement)(
         "div",
         { className: "ms-stack" },
-        draft.hooks.length === 0 ? (0, import_react7.createElement)("div", { className: "ms-muted", style: { fontSize: 12 } }, "\u8FD8\u6CA1\u6709\u94A9\u5B50") : draft.hooks.map((hook) => (0, import_react7.createElement)(
+        draft.hooks.length === 0 ? (0, import_react8.createElement)("div", { className: "ms-muted", style: { fontSize: 12 } }, "\u8FD8\u6CA1\u6709\u94A9\u5B50") : draft.hooks.map((hook) => (0, import_react8.createElement)(
           "div",
           { key: hook.id, className: "ms-row", style: { padding: "4px 0", borderBottom: "1px solid var(--gh-line-soft)" } },
-          (0, import_react7.createElement)(
+          (0, import_react8.createElement)(
             "div",
             { style: { flex: 1 } },
-            (0, import_react7.createElement)("div", null, hook.text),
-            (0, import_react7.createElement)("div", { className: "ms-muted" }, `${hook.text.length} \u5B57 \xB7 ${ATTENTION[hook.attention] ?? ""}${hook.supports ? ` \xB7 ${hook.supports}` : ""}`)
+            (0, import_react8.createElement)("div", null, hook.text),
+            (0, import_react8.createElement)("div", { className: "ms-muted" }, `${hook.text.length} \u5B57 \xB7 ${ATTENTION[hook.attention] ?? ""}${hook.supports ? ` \xB7 ${hook.supports}` : ""}`)
           ),
-          (0, import_react7.createElement)(Button, { small: true, variant: "danger", onClick: () => removeHook(hook.id) }, "\u79FB\u9664")
+          (0, import_react8.createElement)(Button, { small: true, variant: "danger", onClick: () => removeHook(hook.id) }, "\u79FB\u9664")
         )),
-        (0, import_react7.createElement)("div", { style: { width: 260 } }, (0, import_react7.createElement)(Select, {
+        (0, import_react8.createElement)("div", { style: { width: 260 } }, (0, import_react8.createElement)(Select, {
           value: "",
           onChange: addHook,
           placeholder: "\u4ECE\u94A9\u5B50\u5E93\u6311\u4E00\u6761\u2026",
@@ -2169,39 +2428,39 @@ function DraftDialog({ accountId, draft, hooks, desk, onClose, onChanged, toast 
         }))
       )
     ),
-    (0, import_react7.createElement)(
+    (0, import_react8.createElement)(
       Field,
       { label: "\u6B63\u6587\uFF08\u56DE\u6536\u540E\u81EA\u52A8\u586B\u5165\uFF0C\u4E5F\u53EF\u4EE5\u624B\u5199\uFF09" },
-      (0, import_react7.createElement)("textarea", {
+      (0, import_react8.createElement)("textarea", {
         className: "ms-textarea",
         style: { minHeight: 120 },
         value: body,
         onChange: (event) => setBody(event.target.value)
       })
     ),
-    (0, import_react7.createElement)(
+    (0, import_react8.createElement)(
       Card,
       { title: "\u4EA4\u7A3F\u7ED9\u81EA\u5A92\u4F53\u5DE5\u4F5C\u53F0" },
-      desk?.installed ? (0, import_react7.createElement)("div", { className: "ms-muted", style: { fontSize: 12 } }, "\u5DE5\u4F5C\u53F0\u5DF2\u5C31\u7EEA\u3002\u6D3E\u5DE5\u4F1A\u751F\u6210\u4E00\u4EFD\u300C\u5199\u4F5C\u5305\u300D\uFF0C\u5E26\u56DE\u94FE\u6807\u7B7E\u3002") : (0, import_react7.createElement)("div", { className: "ms-muted", style: { fontSize: 12 } }, desk?.reason ?? "\u6B63\u5728\u68C0\u67E5\u2026"),
-      (0, import_react7.createElement)(
+      desk?.installed ? (0, import_react8.createElement)("div", { className: "ms-muted", style: { fontSize: 12 } }, "\u5DE5\u4F5C\u53F0\u5DF2\u7ECF\u8FDE\u4E0A\u4E86\u3002\u6D3E\u5DE5\u4F1A\u751F\u6210\u4E00\u4EFD\u300C\u5199\u4F5C\u5305\u300D\uFF0C\u56DE\u6765\u7684\u65F6\u5019\u5E26\u7740\u6807\u7B7E\uFF0C\u4F60\u70B9\u56DE\u6536\u5C31\u80FD\u8BFB\u56DE\u6210\u7A3F\u3002") : (0, import_react8.createElement)("div", { className: "ms-muted", style: { fontSize: 12 } }, desk?.reason ?? "\u6B63\u5728\u68C0\u67E5\u2026"),
+      (0, import_react8.createElement)(
         "div",
         { className: "ms-row", style: { marginTop: 8 } },
-        (0, import_react7.createElement)(Button, { onClick: prepareDispatch, disabled: busy }, busy ? "\u5904\u7406\u4E2D\u2026" : "\u51C6\u5907\u5199\u4F5C\u5305"),
-        (0, import_react7.createElement)(Button, { onClick: collect, disabled: busy }, "\u56DE\u6536\u4EA7\u7269")
+        (0, import_react8.createElement)(Button, { onClick: prepareDispatch, disabled: busy }, busy ? "\u5904\u7406\u4E2D\u2026" : "\u51C6\u5907\u5199\u4F5C\u5305"),
+        (0, import_react8.createElement)(Button, { onClick: collect, disabled: busy }, "\u56DE\u6536\u4EA7\u7269")
       ),
-      plan ? (0, import_react7.createElement)(
+      plan ? (0, import_react8.createElement)(
         "div",
         { style: { marginTop: 10 } },
-        (0, import_react7.createElement)(
+        (0, import_react8.createElement)(
           "div",
           { className: "ms-muted", style: { fontSize: 12, marginBottom: 4 } },
           `\u628A\u4E0B\u9762\u8FD9\u4EFD\u5185\u5BB9\u4EA4\u5230\u5DE5\u4F5C\u53F0\uFF08\u5E26\u6807\u7B7E ${plan.link}\uFF09\uFF1A`
         ),
-        (0, import_react7.createElement)("pre", {
+        (0, import_react8.createElement)("pre", {
           style: {
             whiteSpace: "pre-wrap",
             fontSize: 12,
-            background: "var(--gh-brown-06)",
+            background: "var(--gh-sky-soft)",
             padding: 10,
             borderRadius: 8,
             maxHeight: 220,
@@ -2210,10 +2469,10 @@ function DraftDialog({ accountId, draft, hooks, desk, onClose, onChanged, toast 
         }, JSON.stringify(plan.request, null, 2))
       ) : null
     ),
-    (0, import_react7.createElement)(
+    (0, import_react8.createElement)(
       "div",
       { className: "ms-row", style: { marginTop: 10 } },
-      (0, import_react7.createElement)(
+      (0, import_react8.createElement)(
         Button,
         { variant: "primary", onClick: advance, disabled: !draft.nextState },
         draft.nextState ? `\u63A8\u8FDB\u5230\u300C${STATE_LABEL[draft.nextState]}\u300D` : "\u5DF2\u662F\u6700\u540E\u4E00\u4E2A\u72B6\u6001"
@@ -2223,7 +2482,7 @@ function DraftDialog({ accountId, draft, hooks, desk, onClose, onChanged, toast 
 }
 
 // client/pages/calendar.js
-var import_react8 = require("react");
+var import_react9 = require("react");
 var DAY_NAMES = ["\u4E00", "\u4E8C", "\u4E09", "\u56DB", "\u4E94", "\u516D", "\u65E5"];
 function mondayOf(date) {
   const value = new Date(date);
@@ -2246,11 +2505,11 @@ function weekdayOf(day) {
 }
 function CalendarPage({ state, reload, toast, onOpenReview }) {
   const accountId = state?.activeAccountId ?? null;
-  const [span, setSpan] = (0, import_react8.useState)(30);
-  const [startDay, setStartDay] = (0, import_react8.useState)(() => shiftDay(mondayOf(/* @__PURE__ */ new Date()), 0));
-  const [window2, setWindow] = (0, import_react8.useState)(null);
-  const [loading, setLoading] = (0, import_react8.useState)(true);
-  const load = (0, import_react8.useCallback)(async () => {
+  const [span, setSpan] = (0, import_react9.useState)(30);
+  const [startDay, setStartDay] = (0, import_react9.useState)(() => shiftDay(mondayOf(/* @__PURE__ */ new Date()), 0));
+  const [window2, setWindow] = (0, import_react9.useState)(null);
+  const [loading, setLoading] = (0, import_react9.useState)(true);
+  const load = (0, import_react9.useCallback)(async () => {
     if (!accountId) return;
     setLoading(true);
     const answer = await get("/publishes/week", { accountId, startDay, days: span });
@@ -2258,10 +2517,10 @@ function CalendarPage({ state, reload, toast, onOpenReview }) {
     else if (answer?.errors) toast(answer.errors[0], true);
     setLoading(false);
   }, [accountId, startDay, span, toast]);
-  (0, import_react8.useEffect)(() => {
+  (0, import_react9.useEffect)(() => {
     load();
   }, [load]);
-  const schedule = (0, import_react8.useCallback)(async (draftId, day) => {
+  const schedule = (0, import_react9.useCallback)(async (draftId, day) => {
     const answer = await post("/publishes/schedule", { accountId, draftId, day });
     if (!answer?.ok) return toast((answer?.errors ?? ["\u6392\u671F\u5931\u8D25"])[0], true);
     toast(`\u5DF2\u6392\u5230 ${day}`);
@@ -2273,21 +2532,21 @@ function CalendarPage({ state, reload, toast, onOpenReview }) {
   const step = span;
   const published = window2 ? window2.days.reduce((sum, day) => sum + (window2.byDay[day] ?? []).filter((row) => row.publishedAt).length, 0) : 0;
   const scheduled = window2 ? window2.days.reduce((sum, day) => sum + (window2.byDay[day] ?? []).length, 0) : 0;
-  return (0, import_react8.createElement)(
+  return (0, import_react9.createElement)(
     "div",
     { className: "ms-page" },
-    (0, import_react8.createElement)(PageIntro, {
-      purpose: span === 30 ? "\u4E00\u4E2A\u6708\u7684\u6392\u671F\u4E00\u773C\u770B\u5B8C\uFF1A\u54EA\u51E0\u5929\u7A7A\u7740\u3001\u54EA\u51E0\u5929\u6324\u5728\u4E00\u8D77\uFF0C\u8282\u594F\u95EE\u9898\u4F1A\u81EA\u5DF1\u663E\u51FA\u6765\u3002\u70B9\u4EFB\u610F\u4E00\u6761\u53EF\u4EE5\u8FDB\u590D\u76D8\u3002" : "\u4E00\u5468\u7684\u8FD1\u8DDD\u79BB\u89C6\u56FE\uFF0C\u7528\u6765\u5FAE\u8C03\u63A5\u4E0B\u6765\u51E0\u5929\u3002",
+    (0, import_react9.createElement)(PageIntro, {
+      purpose: span === 30 ? "\u4E00\u4E2A\u6708\u644A\u5F00\u770B\u3002\u54EA\u51E0\u5929\u7A7A\u7740\u3001\u54EA\u51E0\u5929\u6324\u6210\u4E00\u56E2\uFF0C\u8282\u594F\u4E0A\u7684\u95EE\u9898\u81EA\u5DF1\u5C31\u9732\u51FA\u6765\u4E86\u3002\u70B9\u4EFB\u610F\u4E00\u6761\u8FDB\u590D\u76D8\u3002" : "\u4E00\u5468\u62C9\u8FD1\u4E86\u770B\uFF0C\u7528\u6765\u5FAE\u8C03\u63A5\u4E0B\u6765\u51E0\u5929\u3002",
       next: { label: "\u56DE\u4ECA\u65E5", onClick: () => go?.("today") }
     }),
-    (0, import_react8.createElement)(
+    (0, import_react9.createElement)(
       Card,
       {
         title: `${startDay} \u8D77 ${span} \u5929`,
-        actions: (0, import_react8.createElement)(
+        actions: (0, import_react9.createElement)(
           "div",
           { className: "ms-row", style: { gap: 8 } },
-          (0, import_react8.createElement)(Segmented, {
+          (0, import_react9.createElement)(Segmented, {
             value: String(span),
             options: [
               { value: "7", label: "\u4E00\u5468" },
@@ -2297,18 +2556,18 @@ function CalendarPage({ state, reload, toast, onOpenReview }) {
           })
         )
       },
-      (0, import_react8.createElement)(
+      (0, import_react9.createElement)(
         "div",
         { className: "ms-row", style: { marginBottom: 16, gap: 8 } },
-        (0, import_react8.createElement)(Button, { small: true, onClick: () => setStartDay(shiftDay(startDay, -step)) }, "\u2190 \u5F80\u524D"),
-        (0, import_react8.createElement)(Button, { small: true, onClick: () => setStartDay(mondayOf(/* @__PURE__ */ new Date())) }, "\u56DE\u5230\u672C\u5468"),
-        (0, import_react8.createElement)(Button, { small: true, onClick: () => setStartDay(shiftDay(startDay, step)) }, "\u5F80\u540E \u2192"),
-        (0, import_react8.createElement)("span", { className: "ms-spacer" }),
-        (0, import_react8.createElement)(Pill, null, `\u5DF2\u53D1 ${published}`),
-        (0, import_react8.createElement)(Pill, null, `\u5DF2\u6392 ${scheduled}`),
-        window2 && window2.ready.length > 0 ? (0, import_react8.createElement)(Pill, { tone: "warn" }, `\u5F85\u6392 ${window2.ready.length}`) : null
+        (0, import_react9.createElement)(Button, { small: true, onClick: () => setStartDay(shiftDay(startDay, -step)) }, "\u2190 \u5F80\u524D"),
+        (0, import_react9.createElement)(Button, { small: true, onClick: () => setStartDay(mondayOf(/* @__PURE__ */ new Date())) }, "\u56DE\u5230\u672C\u5468"),
+        (0, import_react9.createElement)(Button, { small: true, onClick: () => setStartDay(shiftDay(startDay, step)) }, "\u5F80\u540E \u2192"),
+        (0, import_react9.createElement)("span", { className: "ms-spacer" }),
+        (0, import_react9.createElement)(Pill, null, `\u5DF2\u53D1 ${published}`),
+        (0, import_react9.createElement)(Pill, null, `\u5DF2\u6392 ${scheduled}`),
+        window2 && window2.ready.length > 0 ? (0, import_react9.createElement)(Pill, { tone: "warn" }, `\u5F85\u6392 ${window2.ready.length}`) : null
       ),
-      loading || !window2 ? (0, import_react8.createElement)(Empty, null, "\u8F7D\u5165\u4E2D\u2026") : (0, import_react8.createElement)(
+      loading || !window2 ? (0, import_react9.createElement)(Empty, null, "\u8F7D\u5165\u4E2D\u2026") : (0, import_react9.createElement)(
         "div",
         {
           // A real calendar: seven weekday columns, with the first row padded by
@@ -2320,24 +2579,24 @@ function CalendarPage({ state, reload, toast, onOpenReview }) {
             minWidth: 0
           }
         },
-        DAY_NAMES.map((name) => (0, import_react8.createElement)("div", {
+        DAY_NAMES.map((name) => (0, import_react9.createElement)("div", {
           key: `head-${name}`,
           className: "ms-muted",
           style: {
-            fontFamily: "var(--ms-hand)",
+            fontFamily: "var(--gh-font)",
             fontSize: 18,
             letterSpacing: ".1em",
-            opacity: 0.45,
+            color: "var(--gh-ink-3)",
             textAlign: "center",
             paddingBottom: 4
           }
         }, name)),
-        Array.from({ length: weekdayOf(startDay) }, (_, index) => (0, import_react8.createElement)("div", { key: `pad-${index}` })),
+        Array.from({ length: weekdayOf(startDay) }, (_, index) => (0, import_react9.createElement)("div", { key: `pad-${index}` })),
         window2.days.map((day) => {
           const rows = window2.byDay[day] ?? [];
           const isToday = day === today;
           const isPast = day < today;
-          return (0, import_react8.createElement)(
+          return (0, import_react9.createElement)(
             "div",
             {
               key: day,
@@ -2345,13 +2604,15 @@ function CalendarPage({ state, reload, toast, onOpenReview }) {
                 minHeight: 92,
                 minWidth: 0,
                 padding: "6px 7px",
-                borderRadius: 2,
-                border: isToday ? "2px solid var(--ms-vermilion)" : "1.5px dashed var(--ms-pencil-40)",
-                background: isToday ? "color-mix(in srgb, var(--ms-vermilion) 7%, var(--ms-paper))" : isPast ? "var(--gh-brown-06)" : "transparent",
-                opacity: isPast && rows.length === 0 ? 0.55 : 1
+                borderRadius: "var(--gh-radius-input)",
+                // Leftovers from an earlier design language (`--ms-*`) resolved to
+                // nothing, so "today" had no highlight at all. Everything here now
+                // speaks the current role layer.
+                border: isToday ? "2px solid var(--gh-bad)" : "1px solid var(--gh-line)",
+                background: isToday ? "color-mix(in srgb, var(--gh-bad) 12%, var(--gh-surface))" : isPast ? "var(--gh-sky-soft)" : "var(--gh-surface)"
               }
             },
-            (0, import_react8.createElement)(
+            (0, import_react9.createElement)(
               "div",
               {
                 style: {
@@ -2362,18 +2623,18 @@ function CalendarPage({ state, reload, toast, onOpenReview }) {
                   minWidth: 0
                 }
               },
-              (0, import_react8.createElement)("span", {
+              (0, import_react9.createElement)("span", {
                 style: {
-                  fontFamily: "var(--ms-hand)",
+                  fontFamily: "var(--gh-font)",
                   fontSize: 18,
                   lineHeight: 1.2,
-                  color: isToday ? "var(--ms-vermilion)" : "inherit",
+                  color: isToday ? "var(--gh-bad)" : "inherit",
                   fontWeight: isToday ? 700 : 400
                 }
               }, day.slice(8)),
-              rows.length > 0 ? (0, import_react8.createElement)("span", { className: "ms-muted", style: { fontSize: 12 } }, String(rows.length)) : null
+              rows.length > 0 ? (0, import_react9.createElement)("span", { className: "ms-muted", style: { fontSize: 12 } }, String(rows.length)) : null
             ),
-            rows.length === 0 ? null : rows.map((row) => (0, import_react8.createElement)("div", {
+            rows.length === 0 ? null : rows.map((row) => (0, import_react9.createElement)("div", {
               key: row.id,
               onClick: () => onOpenReview?.(row.id),
               title: row.draftTitle ?? "",
@@ -2384,9 +2645,9 @@ function CalendarPage({ state, reload, toast, onOpenReview }) {
                 lineHeight: 1.35,
                 cursor: "pointer",
                 borderRadius: 2,
-                border: "1px solid " + (row.publishedAt ? "var(--ms-grass)" : "var(--ms-pencil-40)"),
-                color: row.publishedAt ? "var(--ms-grass)" : "inherit",
-                background: row.publishedAt ? "color-mix(in srgb, var(--ms-grass) 8%, transparent)" : "transparent",
+                border: "1px solid " + (row.publishedAt ? "var(--gh-ok)" : "var(--gh-line)"),
+                color: row.publishedAt ? "var(--gh-ok)" : "inherit",
+                background: row.publishedAt ? "color-mix(in srgb, var(--gh-ok) 8%, transparent)" : "transparent",
                 overflow: "hidden",
                 textOverflow: "ellipsis",
                 whiteSpace: "nowrap"
@@ -2396,25 +2657,25 @@ function CalendarPage({ state, reload, toast, onOpenReview }) {
         })
       )
     ),
-    window2 && window2.ready.length > 0 ? (0, import_react8.createElement)(
+    window2 && window2.ready.length > 0 ? (0, import_react9.createElement)(
       Card,
       {
         title: `\u5F85\u6392\uFF08${window2.ready.length}\uFF09`,
-        actions: (0, import_react8.createElement)("span", { className: "ms-muted" }, "\u70B9\u65E5\u671F\u5373\u6392")
+        actions: (0, import_react9.createElement)("span", { className: "ms-muted" }, "\u70B9\u65E5\u671F\u5373\u6392")
       },
-      (0, import_react8.createElement)("div", { className: "ms-stack" }, window2.ready.map((draft) => (0, import_react8.createElement)(
+      (0, import_react9.createElement)("div", { className: "ms-stack" }, window2.ready.map((draft) => (0, import_react9.createElement)(
         "div",
         {
           key: draft.id,
           style: { minWidth: 0 }
         },
-        (0, import_react8.createElement)("div", { className: "ms-truncate", style: { fontWeight: 700, marginBottom: 6 } }, draft.title),
-        (0, import_react8.createElement)(
+        (0, import_react9.createElement)("div", { className: "ms-truncate", style: { fontWeight: 700, marginBottom: 6 } }, draft.title),
+        (0, import_react9.createElement)(
           "div",
           { className: "ms-row", style: { gap: 4 } },
           // Only days from today on: scheduling into the past is never what anyone
           // means, and the server would accept it.
-          window2.days.filter((day) => day >= today).slice(0, 14).map((day) => (0, import_react8.createElement)(Button, {
+          window2.days.filter((day) => day >= today).slice(0, 14).map((day) => (0, import_react9.createElement)(Button, {
             key: day,
             small: true,
             onClick: () => schedule(draft.id, day)
@@ -2426,8 +2687,8 @@ function CalendarPage({ state, reload, toast, onOpenReview }) {
 }
 
 // client/pages/review.js
-var import_react9 = require("react");
-var STEPS = [
+var import_react10 = require("react");
+var STEPS2 = [
   ["title", "\u6807\u9898"],
   ["cover", "\u5C01\u9762"],
   ["body", "\u6B63\u6587"],
@@ -2449,15 +2710,15 @@ var METRICS = [
 ];
 function ReviewPage({ state, reload, toast, focus, go: go2 }) {
   const accountId = state?.activeAccountId ?? null;
-  const [items, setItems] = (0, import_react9.useState)([]);
-  const [drafts, setDrafts] = (0, import_react9.useState)([]);
-  const [currentId, setCurrentId] = (0, import_react9.useState)(null);
-  const [gate, setGate] = (0, import_react9.useState)(null);
-  const [diagnosis, setDiagnosis] = (0, import_react9.useState)(null);
-  const [attribution, setAttribution] = (0, import_react9.useState)(null);
-  const [loading, setLoading] = (0, import_react9.useState)(true);
-  const [metricsOpen, setMetricsOpen] = (0, import_react9.useState)(null);
-  const load = (0, import_react9.useCallback)(async () => {
+  const [items, setItems] = (0, import_react10.useState)([]);
+  const [drafts, setDrafts] = (0, import_react10.useState)([]);
+  const [currentId, setCurrentId] = (0, import_react10.useState)(null);
+  const [gate, setGate] = (0, import_react10.useState)(null);
+  const [diagnosis, setDiagnosis] = (0, import_react10.useState)(null);
+  const [attribution, setAttribution] = (0, import_react10.useState)(null);
+  const [loading, setLoading] = (0, import_react10.useState)(true);
+  const [metricsOpen, setMetricsOpen] = (0, import_react10.useState)(null);
+  const load = (0, import_react10.useCallback)(async () => {
     if (!accountId) return;
     setLoading(true);
     const [list, draftList] = await Promise.all([
@@ -2482,15 +2743,15 @@ function ReviewPage({ state, reload, toast, focus, go: go2 }) {
     if (draftList?.ok) setDrafts(draftList.items);
     setLoading(false);
   }, [accountId, focus]);
-  (0, import_react9.useEffect)(() => {
+  (0, import_react10.useEffect)(() => {
     load();
   }, [load]);
-  const current = (0, import_react9.useMemo)(() => items.find((row) => row.id === currentId) ?? null, [items, currentId]);
-  const draft = (0, import_react9.useMemo)(
+  const current = (0, import_react10.useMemo)(() => items.find((row) => row.id === currentId) ?? null, [items, currentId]);
+  const draft = (0, import_react10.useMemo)(
     () => current ? drafts.find((row) => row.id === current.draftId) ?? null : null,
     [current, drafts]
   );
-  (0, import_react9.useEffect)(() => {
+  (0, import_react10.useEffect)(() => {
     if (!current || !accountId) {
       setDiagnosis(null);
       setAttribution(null);
@@ -2510,21 +2771,21 @@ function ReviewPage({ state, reload, toast, focus, go: go2 }) {
     };
   }, [accountId, current?.id, current?.day24, current?.firstHour]);
   const titleOf = (row) => drafts.find((entry) => entry.id === row.draftId)?.title ?? "\uFF08\u8349\u7A3F\u5DF2\u5220\uFF09";
-  const runCheck = (0, import_react9.useCallback)(async () => {
+  const runCheck = (0, import_react10.useCallback)(async () => {
     if (!current) return;
     const answer = await post(`/publishes/${current.id}/check`, { accountId });
     setGate(answer);
     if (answer?.ok) toast("\u53D1\u5E03\u524D\u68C0\u67E5\u901A\u8FC7");
     else toast("\u68C0\u67E5\u6CA1\u901A\u8FC7\uFF0C\u89C1\u4E0B\u9762\u5217\u51FA\u7684\u8BCD", true);
   }, [accountId, current, toast]);
-  const savePlan = (0, import_react9.useCallback)(async (plan) => {
+  const savePlan = (0, import_react10.useCallback)(async (plan) => {
     if (!current) return;
     const answer = await patch(`/publishes/${current.id}`, { accountId, ...plan });
     if (!answer?.ok) return toast((answer?.errors ?? ["\u4FDD\u5B58\u5931\u8D25"])[0], true);
     toast("\u5DF2\u4FDD\u5B58");
     await load();
   }, [accountId, current, load, toast]);
-  const publish = (0, import_react9.useCallback)(async () => {
+  const publish = (0, import_react10.useCallback)(async () => {
     if (!current) return;
     const answer = await post(`/publishes/${current.id}/go`, { accountId, url: current.url });
     if (!answer?.ok) {
@@ -2535,7 +2796,7 @@ function ReviewPage({ state, reload, toast, focus, go: go2 }) {
     await load();
     await reload();
   }, [accountId, current, load, reload, toast]);
-  const remove = (0, import_react9.useCallback)(async () => {
+  const remove = (0, import_react10.useCallback)(async () => {
     if (!current) return;
     const answer = await del(`/publishes/${current.id}?accountId=${accountId}`);
     if (!answer?.ok) return toast("\u5220\u9664\u5931\u8D25", true);
@@ -2546,28 +2807,28 @@ function ReviewPage({ state, reload, toast, focus, go: go2 }) {
   }, [accountId, current, load, reload, toast]);
   if (!accountId) return null;
   if (!loading && items.length === 0) {
-    return (0, import_react9.createElement)(
+    return (0, import_react10.createElement)(
       "div",
       { className: "ms-page" },
-      (0, import_react9.createElement)(PageIntro, {
-        purpose: "\u5F55\u9996\u5C0F\u65F6\u548C 24 \u5C0F\u65F6\u4E24\u8F6E\u6570\u636E\uFF0C\u770B\u5B8C\u64AD\u548C\u70B9\u51FB\u504F\u79BB\u57FA\u7EBF\u591A\u5C11\uFF0C\u518D\u628A\u7ED3\u8BBA\u5199\u56DE\u753B\u50CF\u6216\u9009\u9898\u3002",
+      (0, import_react10.createElement)(PageIntro, {
+        purpose: "\u5F55\u4E24\u8F6E\u6570\uFF1A\u9996\u5C0F\u65F6\u548C 24 \u5C0F\u65F6\u3002\u770B\u5B8C\u8BFB\u548C\u70B9\u51FB\u6BD4\u5E73\u65F6\u5DEE\u591A\u5C11\uFF0C\u518D\u628A\u7ED3\u8BBA\u5199\u56DE\u753B\u50CF\u6216\u9009\u9898\u3002",
         next: { label: "\u56DE\u4ECA\u65E5", onClick: () => go2?.("today") }
       }),
-      (0, import_react9.createElement)(
+      (0, import_react10.createElement)(
         Card,
         null,
-        (0, import_react9.createElement)(Empty, null, "\u8FD8\u6CA1\u6709\u53D1\u5E03\u8BB0\u5F55\u3002\u5DE5\u5355\u63A8\u8FDB\u5230\u300C\u5F85\u53D1\u300D\u540E\uFF0C\u5728\u300C\u6392\u4EA7\u300D\u91CC\u6311\u4E00\u5929\u3002")
+        (0, import_react10.createElement)(Empty, null, "\u8FD8\u6CA1\u6709\u53D1\u5E03\u8BB0\u5F55\u3002\u5DE5\u5355\u63A8\u8FDB\u5230\u300C\u5F85\u53D1\u300D\u540E\uFF0C\u5728\u300C\u6392\u4EA7\u300D\u91CC\u6311\u4E00\u5929\u3002")
       )
     );
   }
   const funnel = current?.funnel;
-  return (0, import_react9.createElement)(
+  return (0, import_react10.createElement)(
     "div",
     { className: "ms-page" },
-    (0, import_react9.createElement)(
+    (0, import_react10.createElement)(
       "div",
       { className: "ms-row", style: { marginBottom: 10 } },
-      (0, import_react9.createElement)("div", { style: { minWidth: 260 } }, (0, import_react9.createElement)(Select, {
+      (0, import_react10.createElement)("div", { style: { minWidth: 260 } }, (0, import_react10.createElement)(Select, {
         value: currentId ?? "",
         onChange: (id) => {
           setCurrentId(id);
@@ -2575,60 +2836,60 @@ function ReviewPage({ state, reload, toast, focus, go: go2 }) {
         },
         options: items.map((row) => ({ value: row.id, label: titleOf(row).slice(0, 26) }))
       })),
-      current?.publishedAt ? (0, import_react9.createElement)(Pill, { tone: "ok" }, "\u5DF2\u53D1\u5E03") : (0, import_react9.createElement)(Pill, { tone: "warn" }, "\u672A\u53D1\u5E03"),
-      (0, import_react9.createElement)("span", { className: "ms-spacer" }),
-      (0, import_react9.createElement)(Button, { small: true, variant: "danger", onClick: remove }, "\u5220\u9664")
+      current?.publishedAt ? (0, import_react10.createElement)(Pill, { tone: "ok" }, "\u5DF2\u53D1\u5E03") : (0, import_react10.createElement)(Pill, { tone: "warn" }, "\u672A\u53D1\u5E03"),
+      (0, import_react10.createElement)("span", { className: "ms-spacer" }),
+      (0, import_react10.createElement)(Button, { small: true, variant: "danger", onClick: remove }, "\u5220\u9664")
     ),
-    current ? (0, import_react9.createElement)(
+    current ? (0, import_react10.createElement)(
       "div",
       { className: "ms-grid two" },
-      (0, import_react9.createElement)(
+      (0, import_react10.createElement)(
         Card,
         { title: "\u53D1\u5E03\u524D\u68C0\u67E5" },
-        (0, import_react9.createElement)(
+        (0, import_react10.createElement)(
           "div",
           { className: "ms-muted", style: { fontSize: 12, marginBottom: 8 } },
           "\u68C0\u67E5\u6807\u9898\u4E0E\u6B63\u6587\u91CC\u7684\u7EDD\u5BF9\u5316\u3001\u4FDD\u8BC1\u3001\u5938\u5927\u8BF4\u6CD5\u3002"
         ),
-        (0, import_react9.createElement)(Button, { onClick: runCheck }, "\u8DD1\u4E00\u6B21\u68C0\u67E5"),
-        gate ? gate.ok ? (0, import_react9.createElement)("div", { style: { marginTop: 8 } }, (0, import_react9.createElement)(Pill, { tone: "ok" }, "\u901A\u8FC7")) : (0, import_react9.createElement)(
+        (0, import_react10.createElement)(Button, { onClick: runCheck }, "\u8DD1\u4E00\u6B21\u68C0\u67E5"),
+        gate ? gate.ok ? (0, import_react10.createElement)("div", { style: { marginTop: 8 } }, (0, import_react10.createElement)(Pill, { tone: "ok" }, "\u901A\u8FC7")) : (0, import_react10.createElement)(
           "div",
           { style: { marginTop: 8 } },
-          (0, import_react9.createElement)("div", { className: "ms-muted", style: { fontSize: 12, marginBottom: 4 } }, "\u8FD9\u4E9B\u8BCD\u4F1A\u88AB\u62E6\uFF1A"),
-          (0, import_react9.createElement)(
+          (0, import_react10.createElement)("div", { className: "ms-muted", style: { fontSize: 12, marginBottom: 4 } }, "\u8FD9\u4E9B\u8BCD\u4F1A\u88AB\u62E6\uFF1A"),
+          (0, import_react10.createElement)(
             "div",
             { className: "ms-row", style: { flexWrap: "wrap", gap: 6 } },
-            (gate.hits ?? []).map((hit) => (0, import_react9.createElement)(Pill, { key: hit.word, tone: "bad" }, `${hit.word}\uFF08${hit.category}\uFF09`))
+            (gate.hits ?? []).map((hit) => (0, import_react10.createElement)(Pill, { key: hit.word, tone: "bad" }, `${hit.word}\uFF08${hit.category}\uFF09`))
           )
         ) : null
       ),
-      (0, import_react9.createElement)(
+      (0, import_react10.createElement)(
         Card,
         { title: "\u4E24\u8F6E\u8BFB\u6570" },
-        (0, import_react9.createElement)(
+        (0, import_react10.createElement)(
           "table",
           { className: "ms-table" },
-          (0, import_react9.createElement)("thead", null, (0, import_react9.createElement)("tr", null, (0, import_react9.createElement)("th", null, "\u6307\u6807"), (0, import_react9.createElement)("th", null, "\u9996 1 \u5C0F\u65F6"), (0, import_react9.createElement)("th", null, "24 \u5C0F\u65F6"))),
-          (0, import_react9.createElement)("tbody", null, METRICS.map(([key2, label]) => (0, import_react9.createElement)(
+          (0, import_react10.createElement)("thead", null, (0, import_react10.createElement)("tr", null, (0, import_react10.createElement)("th", null, "\u6307\u6807"), (0, import_react10.createElement)("th", null, "\u9996 1 \u5C0F\u65F6"), (0, import_react10.createElement)("th", null, "24 \u5C0F\u65F6"))),
+          (0, import_react10.createElement)("tbody", null, METRICS.map(([key2, label]) => (0, import_react10.createElement)(
             "tr",
             { key: key2 },
-            (0, import_react9.createElement)("td", null, label),
-            (0, import_react9.createElement)("td", { className: "ms-cellnum" }, current.firstHour ? String(current.firstHour[key2]) : "\u2014"),
-            (0, import_react9.createElement)("td", { className: "ms-cellnum" }, current.day24 ? String(current.day24[key2]) : "\u2014")
+            (0, import_react10.createElement)("td", null, label),
+            (0, import_react10.createElement)("td", { className: "ms-cellnum" }, current.firstHour ? String(current.firstHour[key2]) : "\u2014"),
+            (0, import_react10.createElement)("td", { className: "ms-cellnum" }, current.day24 ? String(current.day24[key2]) : "\u2014")
           )))
         ),
-        (0, import_react9.createElement)(
+        (0, import_react10.createElement)(
           "div",
           { className: "ms-row", style: { marginTop: 8 } },
-          (0, import_react9.createElement)(Button, { small: true, onClick: () => setMetricsOpen("firstHour") }, "\u5F55\u9996 1 \u5C0F\u65F6"),
-          (0, import_react9.createElement)(Button, { small: true, onClick: () => setMetricsOpen("day24") }, "\u5F55 24 \u5C0F\u65F6")
+          (0, import_react10.createElement)(Button, { small: true, onClick: () => setMetricsOpen("firstHour") }, "\u5F55\u9996 1 \u5C0F\u65F6"),
+          (0, import_react10.createElement)(Button, { small: true, onClick: () => setMetricsOpen("day24") }, "\u5F55 24 \u5C0F\u65F6")
         )
       )
     ) : null,
-    current ? (0, import_react9.createElement)(
+    current ? (0, import_react10.createElement)(
       Card,
       { title: "\u6F0F\u6597" },
-      funnel ? (0, import_react9.createElement)(
+      funnel ? (0, import_react10.createElement)(
         "div",
         { className: "ms-stack" },
         ...[
@@ -2636,82 +2897,82 @@ function ReviewPage({ state, reload, toast, focus, go: go2 }) {
           ["\u70B9\u51FB", current.day24?.clicks ?? current.firstHour?.clicks ?? 0, `${(funnel.ctr * 100).toFixed(1)}%`],
           ["\u5B8C\u8BFB", current.day24?.completions ?? current.firstHour?.completions ?? 0, `${(funnel.completion * 100).toFixed(1)}%`],
           ["\u4E92\u52A8", current.day24?.interactions ?? current.firstHour?.interactions ?? 0, `${(funnel.engagement * 100).toFixed(1)}%`]
-        ].map(([label, value, ratio]) => (0, import_react9.createElement)(
+        ].map(([label, value, ratio]) => (0, import_react10.createElement)(
           "div",
           { key: label, className: "ms-row" },
-          (0, import_react9.createElement)("span", { style: { width: 48 } }, label),
-          (0, import_react9.createElement)("b", { className: "ms-cellnum" }, String(value)),
-          (0, import_react9.createElement)("span", { className: "ms-spacer" }),
-          (0, import_react9.createElement)("span", { className: "ms-muted" }, ratio)
+          (0, import_react10.createElement)("span", { style: { width: 48 } }, label),
+          (0, import_react10.createElement)("b", { className: "ms-cellnum" }, String(value)),
+          (0, import_react10.createElement)("span", { className: "ms-spacer" }),
+          (0, import_react10.createElement)("span", { className: "ms-muted" }, ratio)
         ))
-      ) : (0, import_react9.createElement)("div", { className: "ms-muted", style: { fontSize: 12 } }, "\u8FD8\u6CA1\u6709\u8BFB\u6570\u3002")
+      ) : (0, import_react10.createElement)("div", { className: "ms-muted", style: { fontSize: 12 } }, "\u8FD8\u6CA1\u6709\u8BFB\u6570\u3002")
     ) : null,
-    current && !current.publishedAt ? (0, import_react9.createElement)(
+    current && !current.publishedAt ? (0, import_react10.createElement)(
       Card,
       { title: "\u767B\u8BB0\u53D1\u5E03" },
-      (0, import_react9.createElement)(
+      (0, import_react10.createElement)(
         Field,
         {
           label: "\u6807\u7B7E\u4E09\u6863\uFF08\u4E3B\u9898 / \u95EE\u9898 / \u4EBA\u7FA4\uFF09",
-          hint: "\u6BCF\u4E00\u6863\u90FD\u8981\u6709\uFF1A\u53EA\u6253\u4E3B\u9898\u6807\u7B7E\uFF0C\u89E6\u8FBE\u4E0D\u5230\u6B63\u5728\u641C\u95EE\u9898\u7684\u4EBA"
+          hint: "\u4E09\u6863\u90FD\u5F97\u586B\u3002\u53EA\u6253\u4E3B\u9898\u6807\u7B7E\uFF0C\u6B63\u5728\u641C\u95EE\u9898\u7684\u4EBA\u5C31\u627E\u4E0D\u5230\u4F60\u3002"
         },
-        (0, import_react9.createElement)(
+        (0, import_react10.createElement)(
           "div",
           { className: "ms-grid three" },
-          (0, import_react9.createElement)(TextInput, {
+          (0, import_react10.createElement)(TextInput, {
             value: current.tags?.topic ?? "",
             placeholder: "\u4E3B\u9898",
             onChange: (value) => savePlan({ tags: { ...current.tags ?? {}, topic: value } })
           }),
-          (0, import_react9.createElement)(TextInput, {
+          (0, import_react10.createElement)(TextInput, {
             value: current.tags?.problem ?? "",
             placeholder: "\u95EE\u9898\uFF08\u7528\u6237\u4F1A\u641C\u7684\u8BCD\uFF09",
             onChange: (value) => savePlan({ tags: { ...current.tags ?? {}, problem: value } })
           }),
-          (0, import_react9.createElement)(TextInput, {
+          (0, import_react10.createElement)(TextInput, {
             value: current.tags?.audience ?? "",
             placeholder: "\u4EBA\u7FA4",
             onChange: (value) => savePlan({ tags: { ...current.tags ?? {}, audience: value } })
           })
         )
       ),
-      (0, import_react9.createElement)(
+      (0, import_react10.createElement)(
         Field,
         { label: "\u53D1\u5E03\u94FE\u63A5" },
-        (0, import_react9.createElement)(TextInput, { value: current.url, placeholder: "https://\u2026", onChange: () => {
+        (0, import_react10.createElement)(TextInput, { value: current.url, placeholder: "https://\u2026", onChange: () => {
         } })
       ),
-      (0, import_react9.createElement)(Button, { variant: "primary", onClick: publish }, "\u767B\u8BB0\u53D1\u5E03")
+      (0, import_react10.createElement)(Button, { variant: "primary", onClick: publish }, "\u767B\u8BB0\u53D1\u5E03")
     ) : null,
-    current ? (0, import_react9.createElement)(
+    current ? (0, import_react10.createElement)(
       Card,
       { title: "\u516D\u6B65\u6E05\u5355" },
-      (0, import_react9.createElement)("div", { className: "ms-stack" }, STEPS.map(([id, label]) => {
+      (0, import_react10.createElement)("div", { className: "ms-stack" }, STEPS2.map(([id, label]) => {
         const step = (current.steps ?? []).find((row) => row.step === id) ?? { step: id, did: "", effect: "pool" };
-        return (0, import_react9.createElement)(
+        return (0, import_react10.createElement)(
           "div",
           { key: id, className: "ms-row" },
-          (0, import_react9.createElement)("span", { style: { width: 80 } }, label),
-          (0, import_react9.createElement)(
+          (0, import_react10.createElement)("span", { style: { width: 80 } }, label),
+          (0, import_react10.createElement)(
             "div",
             { style: { flex: 1 } },
-            (0, import_react9.createElement)(TextInput, {
+            (0, import_react10.createElement)(TextInput, {
               value: step.did,
               placeholder: "\u8FD9\u4E00\u6B65\u505A\u4E86\u4EC0\u4E48",
               onChange: (value) => {
-                const steps = STEPS.map(([each]) => (current.steps ?? []).find((row) => row.step === each) ?? { step: each, did: "", effect: "pool" });
+                const steps = STEPS2.map(([each]) => (current.steps ?? []).find((row) => row.step === each) ?? { step: each, did: "", effect: "pool" });
                 savePlan({ steps: steps.map((row) => row.step === id ? { ...row, did: value } : row) });
               }
             })
           ),
-          (0, import_react9.createElement)(
+          (0, import_react10.createElement)(
             "div",
             { style: { width: 110 } },
-            (0, import_react9.createElement)(Select, {
+            (0, import_react10.createElement)(Select, {
               value: step.effect,
               options: EFFECTS,
               onChange: (value) => {
-                const steps = STEPS.map(([each]) => (current.steps ?? []).find((row) => row.step === each) ?? { step: each, did: "", effect: "pool" });
+                const steps = STEPS2.map(([each]) => (current.steps ?? []).find((row) => row.step === each) ?? { step: each, did: "", effect: "pool" });
                 savePlan({ steps: steps.map((row) => row.step === id ? { ...row, effect: value } : row) });
               }
             })
@@ -2719,7 +2980,7 @@ function ReviewPage({ state, reload, toast, focus, go: go2 }) {
         );
       }))
     ) : null,
-    metricsOpen && current ? (0, import_react9.createElement)(MetricsDialog, {
+    metricsOpen && current ? (0, import_react10.createElement)(MetricsDialog, {
       accountId,
       publishId: current.id,
       round: metricsOpen,
@@ -2732,7 +2993,7 @@ function ReviewPage({ state, reload, toast, focus, go: go2 }) {
         await reload();
       }
     }) : null,
-    current ? (0, import_react9.createElement)(AttributionBlock, {
+    current ? (0, import_react10.createElement)(AttributionBlock, {
       accountId,
       publishId: current.id,
       diagnosis,
@@ -2743,30 +3004,30 @@ function ReviewPage({ state, reload, toast, focus, go: go2 }) {
       },
       toast
     }) : null,
-    current?.comments?.length ? (0, import_react9.createElement)(
+    current?.comments?.length ? (0, import_react10.createElement)(
       Card,
       { title: "\u8BC4\u8BBA\u6D1E\u5BDF" },
-      (0, import_react9.createElement)("div", { className: "ms-stack" }, current.comments.map((comment, index) => (0, import_react9.createElement)(
+      (0, import_react10.createElement)("div", { className: "ms-stack" }, current.comments.map((comment, index) => (0, import_react10.createElement)(
         "div",
         {
           key: index,
           className: "ms-row",
           style: { padding: "4px 0", borderBottom: "1px solid var(--gh-line-soft)" }
         },
-        (0, import_react9.createElement)(
+        (0, import_react10.createElement)(
           "div",
           { style: { flex: 1 } },
-          (0, import_react9.createElement)("div", null, comment.text),
-          (0, import_react9.createElement)("div", { className: "ms-muted" }, comment.kind)
+          (0, import_react10.createElement)("div", null, comment.text),
+          (0, import_react10.createElement)("div", { className: "ms-muted" }, comment.kind)
         )
       )))
     ) : null
   );
 }
 function AttributionBlock({ accountId, publishId, diagnosis, attribution, onChanged, toast }) {
-  const [targets, setTargets] = (0, import_react9.useState)(["evidence", "priority"]);
-  const [delta, setDelta] = (0, import_react9.useState)("2");
-  const [busy, setBusy] = (0, import_react9.useState)(false);
+  const [targets, setTargets] = (0, import_react10.useState)(["evidence", "priority"]);
+  const [delta, setDelta] = (0, import_react10.useState)("2");
+  const [busy, setBusy] = (0, import_react10.useState)(false);
   const toggle = (value) => setTargets((current) => current.includes(value) ? current.filter((entry) => entry !== value) : [...current, value]);
   const applyIt = async () => {
     setBusy(true);
@@ -2788,30 +3049,30 @@ function AttributionBlock({ accountId, publishId, diagnosis, attribution, onChan
     await onChanged();
   };
   if (attribution) {
-    return (0, import_react9.createElement)(
+    return (0, import_react10.createElement)(
       Card,
-      { title: "\u5DF2\u5F52\u56E0 \xB7 \u56DE\u5199\u8BB0\u5F55" },
-      attribution.archived ? (0, import_react9.createElement)("div", { className: "ms-muted", style: { fontSize: 12 } }, "\u8FD9\u6761\u53EA\u505A\u4E86\u5B58\u6863\uFF0C\u6CA1\u6709\u5199\u56DE\u4EFB\u4F55\u5730\u65B9\u3002") : null,
-      (0, import_react9.createElement)("div", { className: "ms-stack" }, attribution.writeBacks.map((write) => (0, import_react9.createElement)(
+      { title: "\u5DF2\u5F52\u56E0\uFF0C\u5199\u56DE\u4E86\u54EA\u513F" },
+      attribution.archived ? (0, import_react10.createElement)("div", { className: "ms-muted", style: { fontSize: 12 } }, "\u8FD9\u6761\u53EA\u5B58\u4E86\u6863\uFF0C\u54EA\u513F\u90FD\u6CA1\u5199\u56DE\u3002") : null,
+      (0, import_react10.createElement)("div", { className: "ms-stack" }, attribution.writeBacks.map((write) => (0, import_react10.createElement)(
         "div",
         {
           key: write.targetId,
           className: "ms-row",
           style: { padding: "5px 0", borderBottom: "1px solid var(--gh-line-soft)" }
         },
-        (0, import_react9.createElement)(
+        (0, import_react10.createElement)(
           "div",
           { style: { flex: 1 } },
-          (0, import_react9.createElement)("div", null, write.target === "evidence" ? "\u753B\u50CF\u4E8B\u5B9E" : "\u9009\u9898\u4F18\u5148\u7EA7"),
-          (0, import_react9.createElement)(
+          (0, import_react10.createElement)("div", null, write.target === "evidence" ? "\u753B\u50CF\u4E8B\u5B9E" : "\u9009\u9898\u4F18\u5148\u7EA7"),
+          (0, import_react10.createElement)(
             "div",
             { className: "ms-muted" },
             write.target === "evidence" ? `\u6210\u7ACB\u6B21\u6570 ${write.before} \u2192 ${write.after}` : `\u65E7\u503C ${write.before} \u2192 \u65B0\u503C ${write.after}`
           )
         ),
-        (0, import_react9.createElement)(Button, { small: true, variant: "danger", onClick: () => undoSelf(write.targetId) }, "\u64A4\u9500")
+        (0, import_react10.createElement)(Button, { small: true, variant: "danger", onClick: () => undoSelf(write.targetId) }, "\u64A4\u9500")
       ))),
-      (0, import_react9.createElement)(
+      (0, import_react10.createElement)(
         "div",
         { className: "ms-muted", style: { fontSize: 12, marginTop: 6 } },
         `\u7ED3\u8BBA\uFF1A${attribution.conclusion}`
@@ -2819,44 +3080,44 @@ function AttributionBlock({ accountId, publishId, diagnosis, attribution, onChan
     );
   }
   if (!diagnosis) return null;
-  return (0, import_react9.createElement)(
+  return (0, import_react10.createElement)(
     Card,
-    { title: "\u5F52\u56E0\uFF1A\u5199\u56DE\u54EA\u91CC\uFF08\u5206\u5F00\u5199\uFF0C\u5404\u770B\u5404\u7684\uFF09" },
-    (0, import_react9.createElement)(
+    { title: "\u5199\u56DE\u54EA\u91CC\uFF1F\u4E24\u9879\u5206\u5F00\u8BB0\uFF0C\u5404\u7BA1\u5404\u7684" },
+    (0, import_react10.createElement)(
       "div",
       { className: "ms-muted", style: { fontSize: 12, marginBottom: 8 } },
       `\u8BCA\u65AD\uFF1A\u5361\u5728${{ click: "\u70B9\u51FB", completion: "\u5B8C\u8BFB", engagement: "\u4E92\u52A8" }[diagnosis.verdict.layer]}\u5C42\uFF08\u57FA\u7EBF\u6765\u81EA${diagnosis.baseline.source === "history" ? "\u5386\u53F2\u5747\u503C" : "\u7ECF\u9A8C\u4E0B\u754C"}\uFF09\xB7 ${diagnosis.verdict.advice}`
     ),
-    (0, import_react9.createElement)(
+    (0, import_react10.createElement)(
       "label",
       { style: { display: "flex", gap: 8, padding: "4px 0", cursor: "pointer" } },
-      (0, import_react9.createElement)("input", { type: "checkbox", checked: targets.includes("evidence"), onChange: () => toggle("evidence") }),
-      (0, import_react9.createElement)("span", null, "\u5199\u56DE\u753B\u50CF\u300C\u5DF2\u9A8C\u8BC1\u4E8B\u5B9E\u300D\u2014\u2014 \u5F71\u54CD\u672A\u6765\u6240\u6709\u9009\u9898\u7684\u8BC4\u5206")
+      (0, import_react10.createElement)("input", { type: "checkbox", checked: targets.includes("evidence"), onChange: () => toggle("evidence") }),
+      (0, import_react10.createElement)("span", null, "\u5199\u56DE\u753B\u50CF\u7684\u300C\u5DF2\u9A8C\u8BC1\u4E8B\u5B9E\u300D\uFF0C\u4EE5\u540E\u7684\u9009\u9898\u8BC4\u5206\u90FD\u53D7\u5F71\u54CD")
     ),
-    (0, import_react9.createElement)(
+    (0, import_react10.createElement)(
       "label",
       { style: { display: "flex", gap: 8, padding: "4px 0", cursor: "pointer" } },
-      (0, import_react9.createElement)("input", { type: "checkbox", checked: targets.includes("priority"), onChange: () => toggle("priority") }),
-      (0, import_react9.createElement)("span", null, "\u5199\u56DE\u9009\u9898\u4F18\u5148\u7EA7 \u2014\u2014 \u5F71\u54CD\u773C\u524D\u6392\u4EA7\uFF08\u540C\u6E90\u9009\u9898\u4E00\u8D77\u52A8\uFF09")
+      (0, import_react10.createElement)("input", { type: "checkbox", checked: targets.includes("priority"), onChange: () => toggle("priority") }),
+      (0, import_react10.createElement)("span", null, "\u5199\u56DE\u9009\u9898\u4F18\u5148\u7EA7\uFF0C\u5F71\u54CD\u773C\u524D\u6392\u4EA7\uFF0C\u540C\u4E00\u6765\u6E90\u7684\u9009\u9898\u4F1A\u4E00\u8D77\u52A8")
     ),
-    targets.includes("priority") ? (0, import_react9.createElement)(
+    targets.includes("priority") ? (0, import_react10.createElement)(
       "div",
       { className: "ms-row", style: { margin: "4px 0 8px 24px" } },
-      (0, import_react9.createElement)("span", { className: "ms-muted" }, "\u589E\u51CF"),
-      (0, import_react9.createElement)("div", { style: { width: 80 } }, (0, import_react9.createElement)(TextInput, { value: delta, onChange: setDelta })),
-      (0, import_react9.createElement)("span", { className: "ms-muted" }, targets.length ? "" : "")
+      (0, import_react10.createElement)("span", { className: "ms-muted" }, "\u589E\u51CF"),
+      (0, import_react10.createElement)("div", { style: { width: 80 } }, (0, import_react10.createElement)(TextInput, { value: delta, onChange: setDelta })),
+      (0, import_react10.createElement)("span", { className: "ms-muted" }, targets.length ? "" : "")
     ) : null,
-    (0, import_react9.createElement)(
+    (0, import_react10.createElement)(
       "div",
       { className: "ms-muted", style: { fontSize: 12, margin: "4px 0 8px" } },
       targets.length === 0 ? "\u4E0D\u52FE\u4EFB\u4F55\u4E00\u9879 = \u53EA\u5B58\u6863\uFF0C\u4E0D\u5199\u56DE\u4EFB\u4F55\u5730\u65B9\u3002" : ""
     ),
-    (0, import_react9.createElement)(Button, { variant: "primary", onClick: applyIt, disabled: busy }, busy ? "\u5904\u7406\u4E2D\u2026" : "\u5E94\u7528\u56DE\u5199")
+    (0, import_react10.createElement)(Button, { variant: "primary", onClick: applyIt, disabled: busy }, busy ? "\u5904\u7406\u4E2D\u2026" : "\u5E94\u7528\u56DE\u5199")
   );
 }
 function MetricsDialog({ accountId, publishId, round, initial, onClose, onSaved }) {
-  const [values, setValues] = (0, import_react9.useState)(() => Object.fromEntries(METRICS.map(([key2]) => [key2, String(initial?.[key2] ?? "")])));
-  const [error, setError] = (0, import_react9.useState)("");
+  const [values, setValues] = (0, import_react10.useState)(() => Object.fromEntries(METRICS.map(([key2]) => [key2, String(initial?.[key2] ?? "")])));
+  const [error, setError] = (0, import_react10.useState)("");
   const submit = async () => {
     const metrics = {};
     for (const [key2] of METRICS) metrics[key2] = Number(values[key2] || 0);
@@ -2864,29 +3125,29 @@ function MetricsDialog({ accountId, publishId, round, initial, onClose, onSaved 
     if (!answer?.ok) return setError((answer?.errors ?? ["\u4FDD\u5B58\u5931\u8D25"]).join("\uFF1B"));
     await onSaved();
   };
-  return (0, import_react9.createElement)(
+  return (0, import_react10.createElement)(
     Dialog,
     {
       title: round === "firstHour" ? "\u5F55\u5165\u9996 1 \u5C0F\u65F6\u6570\u636E" : "\u5F55\u5165 24 \u5C0F\u65F6\u6570\u636E",
       onClose,
-      footer: [(0, import_react9.createElement)(Button, { key: "c", onClick: onClose }, "\u53D6\u6D88"), (0, import_react9.createElement)(Button, { key: "s", variant: "primary", onClick: submit }, "\u4FDD\u5B58")]
+      footer: [(0, import_react10.createElement)(Button, { key: "c", onClick: onClose }, "\u53D6\u6D88"), (0, import_react10.createElement)(Button, { key: "s", variant: "primary", onClick: submit }, "\u4FDD\u5B58")]
     },
-    error ? (0, import_react9.createElement)("div", { className: "ms-field" }, (0, import_react9.createElement)("div", { className: "ms-error" }, error)) : null,
-    (0, import_react9.createElement)("div", { className: "ms-grid two" }, METRICS.map(([key2, label]) => (0, import_react9.createElement)(
+    error ? (0, import_react10.createElement)("div", { className: "ms-field" }, (0, import_react10.createElement)("div", { className: "ms-error" }, error)) : null,
+    (0, import_react10.createElement)("div", { className: "ms-grid two" }, METRICS.map(([key2, label]) => (0, import_react10.createElement)(
       Field,
       { key: key2, label },
-      (0, import_react9.createElement)(TextInput, {
+      (0, import_react10.createElement)(TextInput, {
         value: values[key2],
         onChange: (value) => setValues((current) => ({ ...current, [key2]: value }))
       })
     ))),
-    (0, import_react9.createElement)("div", { className: "ms-muted", style: { fontSize: 12 } }, "\u5B8C\u8BFB\u4E0D\u80FD\u5927\u4E8E\u70B9\u51FB\uFF0C\u70B9\u51FB\u4E0D\u80FD\u5927\u4E8E\u66DD\u5149\u3002")
+    (0, import_react10.createElement)("div", { className: "ms-muted", style: { fontSize: 12 } }, "\u5B8C\u8BFB\u4E0D\u80FD\u5927\u4E8E\u70B9\u51FB\uFF0C\u70B9\u51FB\u4E0D\u80FD\u5927\u4E8E\u66DD\u5149\u3002")
   );
 }
 
 // client/pages/today.js
-var import_react10 = require("react");
-var STEPS2 = [
+var import_react11 = require("react");
+var STEPS3 = [
   { id: "discover", label: "\u53D1\u73B0", hint: "\u7EBF\u7D22\u672A\u62C6", page: "discover", glyph: "\u2315" },
   { id: "teardown", label: "\u62C6\u89E3", hint: "\u4E94\u5C42\u672A\u6EE1", page: "teardown", glyph: "\u2756" },
   { id: "idea", label: "\u9009\u9898", hint: "\u5F85\u5199", page: "ideas", glyph: "\u2726" },
@@ -2895,7 +3156,7 @@ var STEPS2 = [
   { id: "attribution", label: "\u5F52\u56E0", hint: "\u7F3A\u6570\u636E", page: "review", glyph: "\u25D4" }
 ];
 function bottleneckOf(steps) {
-  for (const step of STEPS2) {
+  for (const step of STEPS3) {
     const count = steps?.[step.id] ?? 0;
     if (count > 0) return { step, count };
   }
@@ -2903,9 +3164,9 @@ function bottleneckOf(steps) {
 }
 function TodayPage({ state, reload, toast, go: go2 }) {
   const accountId = state?.activeAccountId ?? null;
-  const [summary, setSummary] = (0, import_react10.useState)(null);
-  const [loading, setLoading] = (0, import_react10.useState)(true);
-  const load = (0, import_react10.useCallback)(async () => {
+  const [summary, setSummary] = (0, import_react11.useState)(null);
+  const [loading, setLoading] = (0, import_react11.useState)(true);
+  const load = (0, import_react11.useCallback)(async () => {
     if (!accountId) return;
     setLoading(true);
     const answer = await get("/today", { accountId });
@@ -2913,17 +3174,17 @@ function TodayPage({ state, reload, toast, go: go2 }) {
     else if (answer?.errors) toast(answer.errors[0], true);
     setLoading(false);
   }, [accountId, toast]);
-  (0, import_react10.useEffect)(() => {
+  (0, import_react11.useEffect)(() => {
     load();
   }, [load]);
   if (!accountId) return null;
   if (loading || !summary) {
-    return (0, import_react10.createElement)("div", { className: "ms-page" }, (0, import_react10.createElement)(Card, null, (0, import_react10.createElement)(Empty, null, "\u8F7D\u5165\u4E2D\u2026")));
+    return (0, import_react11.createElement)("div", { className: "ms-page" }, (0, import_react11.createElement)(Card, null, (0, import_react11.createElement)(Empty, null, "\u8F7D\u5165\u4E2D\u2026")));
   }
   const steps = summary.steps ?? {};
-  const total = STEPS2.reduce((sum, step) => sum + (steps[step.id] ?? 0), 0);
+  const total = STEPS3.reduce((sum, step) => sum + (steps[step.id] ?? 0), 0);
   const bottleneck = bottleneckOf(steps);
-  const staleBanner = summary.stale ? (0, import_react10.createElement)(
+  const staleBanner = summary.stale ? (0, import_react11.createElement)(
     "div",
     {
       className: "ms-card",
@@ -2932,32 +3193,40 @@ function TodayPage({ state, reload, toast, go: go2 }) {
         alignItems: "center",
         gap: 12,
         padding: "13px 16px",
-        borderColor: "color-mix(in srgb, var(--gh-coral) 40%, transparent)",
-        background: "color-mix(in srgb, var(--gh-coral) 7%, transparent)"
+        borderColor: "color-mix(in srgb, var(--gh-warn) 40%, transparent)",
+        background: "color-mix(in srgb, var(--gh-warn) 7%, transparent)"
       }
     },
-    (0, import_react10.createElement)(Dot, { tone: "warn" }),
-    (0, import_react10.createElement)(
+    (0, import_react11.createElement)(Dot, { tone: "warn" }),
+    (0, import_react11.createElement)(
       "div",
       { style: { flex: 1, minWidth: 0 } },
-      (0, import_react10.createElement)("div", { style: { fontSize: 13, fontWeight: 600 } }, "\u8BE5\u52A8\u624B\u4E86"),
-      (0, import_react10.createElement)("div", { className: "ms-muted" }, summary.staleDays === null ? "\u8FD9\u4E2A\u8D26\u53F7\u8FD8\u4E00\u6761\u90FD\u6CA1\u53D1\u8FC7\u3002" : `\u5DF2\u7ECF ${summary.staleDays} \u5929\u6CA1\u53D1\u5185\u5BB9\u4E86\u3002`)
+      (0, import_react11.createElement)("div", { style: { fontSize: 13, fontWeight: 600 } }, "\u6709\u4E00\u6761\u8BE5\u53D1\u4E86"),
+      (0, import_react11.createElement)("div", { className: "ms-muted" }, summary.staleDays === null ? "\u8FD9\u53F7\u8FD8\u4E00\u6761\u90FD\u6CA1\u53D1\u8FC7\u3002" : `\u5DF2\u7ECF ${summary.staleDays} \u5929\u6CA1\u53D1\u4E1C\u897F\u4E86\u3002`)
     ),
-    (0, import_react10.createElement)(Button, { variant: "primary", onClick: () => go2("ideas") }, "\u53BB\u9009\u9898")
+    (0, import_react11.createElement)(Button, { variant: "primary", onClick: () => go2("ideas") }, "\u53BB\u9009\u9898")
   ) : null;
-  const funnel = (0, import_react10.createElement)("div", {
+  const funnel = (0, import_react11.createElement)("div", {
     style: {
       display: "grid",
+      /* `auto-fit` with a pixel minimum is the trap here: when the panel is
+         narrower than six minimums, the track list refuses to shrink and the
+         grid stretches its parent instead. `min(100%, 136px)` inside `minmax`
+         lets the minimum itself collapse, which is what makes the row wrap on a
+         narrow panel instead of overflowing. */
       gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 136px), 1fr))",
       gap: 10,
       minWidth: 0,
-      width: "100%"
+      width: "100%",
+      /* A grid item defaults to `min-width: auto`, so a long unbroken label
+         inside a card can push its column wider than the track. */
+      justifyItems: "stretch"
     }
-  }, STEPS2.map((step, index) => {
+  }, STEPS3.map((step, index) => {
     const count = steps[step.id] ?? 0;
     const isBottleneck = bottleneck?.step.id === step.id;
     const ratio = count / Math.max(1, total);
-    return (0, import_react10.createElement)(
+    return (0, import_react11.createElement)(
       "button",
       {
         key: step.id,
@@ -2965,23 +3234,31 @@ function TodayPage({ state, reload, toast, go: go2 }) {
         onClick: () => go2(step.page),
         title: `${step.label}\uFF1A${count} \u6761\u672A\u5B8C\u6210`,
         style: {
-          appearance: "none",
-          cursor: "pointer",
-          textAlign: "left",
-          font: "inherit",
-          color: "inherit",
           // These cards sit on the page surface, so they take their colours from
           // the same role tokens the kit uses. Hard-coded light values here is how
           // the panel ended up with cream cards on a black page: a page-level
           // literal silently opts out of the theme.
-          border: "1px solid " + (isBottleneck ? "var(--gh-coral)" : "var(--gh-line)"),
-          background: isBottleneck ? "color-mix(in srgb, var(--gh-coral) 14%, var(--gh-cream))" : "var(--gh-cream)",
+          // `transparent` first, then the themed value: if the themed declaration
+          // is ever invalid the button shows an outline instead of the browser's
+          // white default — the failure mode that made these cards glow on dark.
+          appearance: "none",
+          backgroundColor: "transparent",
+          backgroundImage: "none",
+          cursor: "pointer",
+          textAlign: "left",
+          font: "inherit",
+          color: "var(--gh-ink)",
+          border: "1px solid " + (isBottleneck ? "var(--gh-warn)" : "var(--gh-line)"),
+          background: isBottleneck ? "color-mix(in srgb, var(--gh-warn) 14%, var(--gh-surface))" : "var(--gh-surface)",
           borderRadius: "var(--gh-radius-card)",
           padding: "20px 20px 18px",
           minWidth: 0,
           boxShadow: isBottleneck ? "var(--gh-shadow-hover)" : "var(--gh-shadow)",
-          transform: "rotate(" + (index % 2 === 0 ? "-.8deg" : ".8deg") + ")",
-          transition: "transform 620ms cubic-bezier(.4,.1,.2,1), box-shadow 620ms cubic-bezier(.4,.1,.2,1)",
+          // Flat on purpose. A tilt here made the row look misaligned rather than
+          // hand-placed; movement is reserved for hover, and it is a small float —
+          // never a sideways slide, which reads as the layout twitching.
+          transform: "none",
+          transition: "transform 420ms cubic-bezier(.4,0,.2,1), box-shadow 420ms cubic-bezier(.4,0,.2,1)",
           display: "flex",
           flexDirection: "column",
           gap: 8
@@ -2991,33 +3268,33 @@ function TodayPage({ state, reload, toast, go: go2 }) {
       // and the count, so a step reading 1 item rendered as "发现11" and could be
       // read as eleven — and the ordinal told the user nothing the order of the
       // row does not already say.
-      (0, import_react10.createElement)(
+      (0, import_react11.createElement)(
         "div",
         { className: "ms-row", style: { gap: 6, minWidth: 0 } },
-        (0, import_react10.createElement)("span", { style: { color: "var(--gh-ink-3)", fontSize: 13, flex: "0 0 auto" } }, step.glyph),
-        (0, import_react10.createElement)("span", { className: "ms-truncate", style: { fontSize: 13, fontWeight: 600, color: "var(--gh-ink-2)" } }, step.label)
+        (0, import_react11.createElement)("span", { style: { color: "var(--gh-ink-3)", fontSize: 13, flex: "0 0 auto" } }, step.glyph),
+        (0, import_react11.createElement)("span", { className: "ms-truncate", style: { fontSize: 13, fontWeight: 600, color: "var(--gh-ink-2)" } }, step.label)
       ),
-      (0, import_react10.createElement)("div", {
+      (0, import_react11.createElement)("div", {
         style: {
           fontSize: 26,
           fontWeight: 680,
           lineHeight: 1.05,
           letterSpacing: "-.02em",
           fontVariantNumeric: "tabular-nums",
-          color: isBottleneck ? "var(--gh-coral)" : count === 0 ? "var(--gh-ink-3)" : "var(--gh-brown)"
+          color: isBottleneck ? "var(--gh-warn)" : count === 0 ? "var(--gh-ink-3)" : "var(--gh-ink)"
         }
       }, String(count)),
-      (0, import_react10.createElement)(Bar, { value: ratio, tone: isBottleneck ? "warn" : count === 0 ? void 0 : "ok" }),
-      (0, import_react10.createElement)("div", { style: { fontSize: 11, color: "var(--gh-ink-3)" } }, step.hint)
+      (0, import_react11.createElement)(Bar, { value: ratio, tone: isBottleneck ? "warn" : count === 0 ? void 0 : "ok" }),
+      (0, import_react11.createElement)("div", { style: { fontSize: 11, color: "var(--gh-ink-3)" } }, step.hint)
     );
   }));
-  const writeCard = (0, import_react10.createElement)(
+  const writeCard = (0, import_react11.createElement)(
     Card,
     { title: "\u4ECA\u5929\u8BE5\u5199" },
-    summary.write ? (0, import_react10.createElement)(
+    summary.write ? (0, import_react11.createElement)(
       "div",
       { className: "ms-stack" },
-      (0, import_react10.createElement)(
+      (0, import_react11.createElement)(
         "div",
         {
           style: {
@@ -3025,23 +3302,23 @@ function TodayPage({ state, reload, toast, go: go2 }) {
             paddingLeft: 12
           }
         },
-        (0, import_react10.createElement)(
+        (0, import_react11.createElement)(
           "div",
           { style: { fontSize: 15, fontWeight: 620, marginBottom: 3 } },
           `#${summary.write.no} ${summary.write.title ?? ""}`.trim()
         ),
-        (0, import_react10.createElement)("div", { className: "ms-muted" }, summary.write.problem)
+        (0, import_react11.createElement)("div", { className: "ms-muted" }, summary.write.problem)
       ),
-      (0, import_react10.createElement)("div", null, (0, import_react10.createElement)(Button, { variant: "primary", onClick: () => go2("ideas") }, "\u53BB\u9009\u9898\u6C60"))
-    ) : (0, import_react10.createElement)(Empty, { icon: "\u2726" }, "\u6CA1\u6709\u5F85\u5199\u9009\u9898\u3002\u53BB\u300C\u53D1\u73B0\u300D\u6293\u51E0\u6761\u7EBF\u7D22\uFF0C\u6216\u53BB\u8D44\u4EA7\u5E93\u627E\u89D2\u5EA6\u3002")
+      (0, import_react11.createElement)("div", null, (0, import_react11.createElement)(Button, { variant: "primary", onClick: () => go2("ideas") }, "\u53BB\u9009\u9898\u6C60"))
+    ) : (0, import_react11.createElement)(Empty, { icon: "\u2726" }, "\u9009\u9898\u6C60\u662F\u7A7A\u7684\u3002\u53BB\u300C\u53D1\u73B0\u300D\u8BB0\u51E0\u6761\u7EBF\u7D22\uFF0C\u6216\u8005\u53BB\u8D44\u4EA7\u5E93\u7FFB\u4E2A\u89D2\u5EA6\u3002")
   );
-  const owedCard = (0, import_react10.createElement)(
+  const owedCard = (0, import_react11.createElement)(
     Card,
     {
       title: "\u8BE5\u53BB\u6284\u6570",
-      actions: summary.owedReadings.length > 0 ? (0, import_react10.createElement)(Pill, { tone: "warn" }, `${summary.owedReadings.length} \u6761\u6B20\u7740`) : null
+      actions: summary.owedReadings.length > 0 ? (0, import_react11.createElement)(Pill, { tone: "warn" }, `${summary.owedReadings.length} \u6761\u6B20\u7740`) : null
     },
-    summary.owedReadings.length === 0 ? (0, import_react10.createElement)(Empty, { icon: "\u25D4" }, "\u6570\u636E\u90FD\u9F50\u4E86\u3002") : (0, import_react10.createElement)("div", { className: "ms-stack" }, summary.owedReadings.map((row) => (0, import_react10.createElement)(
+    summary.owedReadings.length === 0 ? (0, import_react11.createElement)(Empty, { icon: "\u25D4" }, "\u6570\u90FD\u9F50\u4E86\u3002") : (0, import_react11.createElement)("div", { className: "ms-stack" }, summary.owedReadings.map((row) => (0, import_react11.createElement)(
       "div",
       {
         key: row.id,
@@ -3049,74 +3326,74 @@ function TodayPage({ state, reload, toast, go: go2 }) {
         style: {
           padding: "9px 11px",
           borderRadius: 10,
-          background: "var(--gh-brown-06)"
+          background: "var(--gh-sky-soft)"
         }
       },
-      (0, import_react10.createElement)(Dot, { tone: "warn" }),
-      (0, import_react10.createElement)("span", { className: "ms-truncate", style: { flex: 1 } }, "\u6709\u4E00\u6761\u53D1\u5E03\u8FD8\u7F3A 24 \u5C0F\u65F6\u6570\u636E"),
-      (0, import_react10.createElement)(Button, { small: true, onClick: () => go2("review") }, "\u53BB\u8865")
+      (0, import_react11.createElement)(Dot, { tone: "warn" }),
+      (0, import_react11.createElement)("span", { className: "ms-truncate", style: { flex: 1 } }, "\u6709\u4E00\u6761\u53D1\u5E03\u8FD8\u7F3A 24 \u5C0F\u65F6\u6570\u636E"),
+      (0, import_react11.createElement)(Button, { small: true, onClick: () => go2("review") }, "\u53BB\u8865")
     )))
   );
-  const factsBody = summary.facts.length === 0 ? (0, import_react10.createElement)(Empty, { icon: "\u25D4" }, "\u8FD8\u6CA1\u6709\u5F52\u56E0\u7ED3\u8BBA\u3002\u7CFB\u7EDF\u4E0D\u4F1A\u81EA\u5DF1\u5F80\u753B\u50CF\u91CC\u585E\u4E8B\u5B9E\u3002") : (0, import_react10.createElement)("ul", { className: "ms-timeline" }, summary.facts.map((fact) => (0, import_react10.createElement)(
+  const factsBody = summary.facts.length === 0 ? (0, import_react11.createElement)(Empty, { icon: "\u25D4" }, "\u8FD8\u6CA1\u6709\u7ED3\u8BBA\u3002\u8FD9\u91CC\u7684\u4E1C\u897F\u53EA\u80FD\u662F\u4F60\u81EA\u5DF1\u5199\u7684\uFF0C\u6216\u8005\u5F52\u56E0\u4E4B\u540E\u4F60\u70B9\u4E86\u91C7\u7EB3\u3002") : (0, import_react11.createElement)("ul", { className: "ms-timeline" }, summary.facts.map((fact) => (0, import_react11.createElement)(
     "li",
     { key: fact.id },
-    (0, import_react10.createElement)("span", {
+    (0, import_react11.createElement)("span", {
       className: "ms-tlmark",
       style: {
         background: "color-mix(in srgb, var(--gh-accent) 12%, transparent)",
         color: "var(--gh-accent)"
       }
     }, String(fact.times)),
-    (0, import_react10.createElement)(
+    (0, import_react11.createElement)(
       "div",
       { className: "ms-tlmain" },
-      (0, import_react10.createElement)("div", { style: { fontSize: 13, lineHeight: 1.5 } }, fact.text),
-      (0, import_react10.createElement)(
+      (0, import_react11.createElement)("div", { style: { fontSize: 13, lineHeight: 1.5 } }, fact.text),
+      (0, import_react11.createElement)(
         "div",
         { className: "ms-muted", style: { marginTop: 3 } },
         `${fact.origin === "attribution" ? "\u6765\u81EA\u5F52\u56E0" : "\u624B\u52A8\u6DFB\u52A0"} \xB7 \u6210\u7ACB ${fact.times} \u6B21`
       )
     )
   )));
-  return (0, import_react10.createElement)(
+  return (0, import_react11.createElement)(
     "div",
     { className: "ms-page" },
     staleBanner,
-    (0, import_react10.createElement)(
+    (0, import_react11.createElement)(
       Card,
       {
-        title: "\u8FD9\u6761\u6D41\u6C34\u7EBF\u73B0\u5728\u5835\u5728\u54EA",
-        actions: bottleneck ? (0, import_react10.createElement)(Pill, { tone: "warn" }, `\u5835\u5728\u300C${bottleneck.step.label}\u300D`) : (0, import_react10.createElement)(Pill, { tone: "ok" }, "\u6CA1\u6709\u79EF\u538B")
+        title: "\u73B0\u5728\u5835\u5728\u54EA",
+        actions: bottleneck ? (0, import_react11.createElement)(Pill, { tone: "warn" }, `\u5835\u5728\u300C${bottleneck.step.label}\u300D`) : (0, import_react11.createElement)(Pill, { tone: "ok" }, "\u6CA1\u6709\u79EF\u538B")
       },
-      (0, import_react10.createElement)(
+      (0, import_react11.createElement)(
         "div",
         { className: "ms-grid three", style: { marginBottom: 16 } },
-        (0, import_react10.createElement)(Stat, { label: "\u5728\u5236\u54C1", value: String(total), foot: "\u516D\u6B65\u91CC\u8FD8\u6CA1\u8D70\u5B8C\u7684\u6761\u76EE" }),
-        (0, import_react10.createElement)(Stat, {
+        (0, import_react11.createElement)(Stat, { label: "\u5728\u5236\u54C1", value: String(total), foot: "\u516D\u6B65\u91CC\u8FD8\u6CA1\u8D70\u5B8C\u7684" }),
+        (0, import_react11.createElement)(Stat, {
           label: "\u6700\u8BE5\u52A8\u624B\u7684\u4E00\u6B65",
           value: bottleneck ? bottleneck.step.label : "\u2014",
-          foot: bottleneck ? `${bottleneck.count} \u6761\u5361\u5728\u8FD9\u91CC` : "\u8FD9\u4E00\u8F6E\u5DF2\u7ECF\u8DD1\u5B8C\u4E86",
+          foot: bottleneck ? `${bottleneck.count} \u6761\u5361\u5728\u8FD9\u513F` : "\u8FD9\u4E00\u8F6E\u8DD1\u5B8C\u4E86",
           tone: bottleneck ? "warn" : void 0
         }),
-        (0, import_react10.createElement)(Stat, {
+        (0, import_react11.createElement)(Stat, {
           label: "\u4ECA\u5929\u8981\u5199",
           value: summary.write ? `#${summary.write.no}` : "\u2014",
-          foot: summary.write ? "\u9009\u9898\u6C60\u91CC\u4F18\u5148\u7EA7\u6700\u9AD8\u7684\u5F85\u5199" : "\u9009\u9898\u6C60\u662F\u7A7A\u7684",
+          foot: summary.write ? "\u9009\u9898\u6C60\u91CC\u4F18\u5148\u7EA7\u6700\u9AD8\u7684\u90A3\u6761" : "\u9009\u9898\u6C60\u662F\u7A7A\u7684",
           tone: summary.write ? "accent" : void 0
         })
       ),
       funnel
     ),
-    (0, import_react10.createElement)("div", { className: "ms-grid two", style: { marginTop: 18 } }, writeCard, owedCard),
-    (0, import_react10.createElement)(Card, {
+    (0, import_react11.createElement)("div", { className: "ms-grid two", style: { marginTop: 18 } }, writeCard, owedCard),
+    (0, import_react11.createElement)(Card, {
       title: "\u5F52\u56E0\u6559\u7ED9\u6211\u7684",
-      actions: summary.facts.length > 0 ? (0, import_react10.createElement)("span", { className: "ms-muted" }, `${summary.facts.length} \u6761`) : null
+      actions: summary.facts.length > 0 ? (0, import_react11.createElement)("span", { className: "ms-muted" }, `${summary.facts.length} \u6761`) : null
     }, factsBody)
   );
 }
 
 // client/pages/trash.js
-var import_react11 = require("react");
+var import_react12 = require("react");
 var KIND_LABEL = {
   discovery: "\u7EBF\u7D22",
   teardown: "\u62C6\u89E3",
@@ -3127,9 +3404,9 @@ var KIND_LABEL = {
 };
 function TrashPage({ state, reload, toast, go: go2 }) {
   const accountId = state?.activeAccountId ?? null;
-  const [items, setItems] = (0, import_react11.useState)([]);
-  const [loading, setLoading] = (0, import_react11.useState)(true);
-  const load = (0, import_react11.useCallback)(async () => {
+  const [items, setItems] = (0, import_react12.useState)([]);
+  const [loading, setLoading] = (0, import_react12.useState)(true);
+  const load = (0, import_react12.useCallback)(async () => {
     if (!accountId) return;
     setLoading(true);
     const answer = await get("/trash", { accountId });
@@ -3137,31 +3414,31 @@ function TrashPage({ state, reload, toast, go: go2 }) {
     else if (answer?.errors) toast(answer.errors[0], true);
     setLoading(false);
   }, [accountId, toast]);
-  (0, import_react11.useEffect)(() => {
+  (0, import_react12.useEffect)(() => {
     load();
   }, [load]);
-  const restore = (0, import_react11.useCallback)(async (entry) => {
+  const restore = (0, import_react12.useCallback)(async (entry) => {
     const answer = await post(`/trash/${entry.id}/restore`, { accountId });
     if (!answer?.ok) return toast((answer?.errors ?? ["\u6062\u590D\u5931\u8D25"])[0], true);
     toast("\u5DF2\u6062\u590D");
     await load();
     await reload();
   }, [accountId, load, reload, toast]);
-  const purge = (0, import_react11.useCallback)(async (entry) => {
+  const purge = (0, import_react12.useCallback)(async (entry) => {
     const answer = await del(`/trash/${entry.id}?accountId=${accountId}`);
     if (!answer?.ok) return toast("\u5220\u9664\u5931\u8D25", true);
     toast("\u5DF2\u5F7B\u5E95\u5220\u9664");
     await load();
     await reload();
   }, [accountId, load, reload, toast]);
-  const emptyAll = (0, import_react11.useCallback)(async () => {
+  const emptyAll = (0, import_react12.useCallback)(async () => {
     const answer = await del(`/trash?accountId=${accountId}`);
     if (!answer?.ok) return toast("\u6E05\u7A7A\u5931\u8D25", true);
     toast(`\u5DF2\u6E05\u7A7A ${answer.removed} \u6761`);
     await load();
     await reload();
   }, [accountId, load, reload, toast]);
-  const exportAll = (0, import_react11.useCallback)(async () => {
+  const exportAll = (0, import_react12.useCallback)(async () => {
     const answer = await get("/export");
     if (!answer?.ok) return toast("\u5BFC\u51FA\u5931\u8D25", true);
     const blob = new Blob([JSON.stringify(answer.document, null, 2)], { type: "application/json" });
@@ -3173,7 +3450,7 @@ function TrashPage({ state, reload, toast, go: go2 }) {
     URL.revokeObjectURL(url);
     toast("\u5DF2\u5BFC\u51FA");
   }, [toast]);
-  const importAll = (0, import_react11.useCallback)(() => {
+  const importAll = (0, import_react12.useCallback)(() => {
     const input = document.createElement("input");
     input.type = "file";
     input.accept = "application/json";
@@ -3196,60 +3473,60 @@ function TrashPage({ state, reload, toast, go: go2 }) {
     input.click();
   }, [load, reload, toast]);
   if (!accountId) return null;
-  return (0, import_react11.createElement)(
+  return (0, import_react12.createElement)(
     "div",
     { className: "ms-page" },
-    (0, import_react11.createElement)(PageIntro, {
-      purpose: "\u5220\u6389\u7684\u4E1C\u897F\u90FD\u5728\u8FD9\u3002\u6062\u590D\u7528\u7684\u662F\u56DE\u6536\u7AD9\u81EA\u5DF1\u7684\u6761\u76EE\uFF0C\u539F\u8BB0\u5F55 id \u65E9\u5C31\u4E0D\u53EF\u7528\u4E86\u3002",
+    (0, import_react12.createElement)(PageIntro, {
+      purpose: "\u5220\u6389\u7684\u90FD\u5728\u8FD9\u513F\u3002\u6062\u590D\u9760\u7684\u662F\u56DE\u6536\u7AD9\u81EA\u5DF1\u90A3\u4EFD\u526F\u672C\uFF0C\u539F\u6765\u90A3\u6761\u8BB0\u5F55\u65E9\u5C31\u4E0D\u5728\u4E86\u3002",
       next: { label: "\u56DE\u4ECA\u65E5", onClick: () => go2?.("today") }
     }),
-    (0, import_react11.createElement)(
+    (0, import_react12.createElement)(
       Card,
       { title: "\u6570\u636E" },
-      (0, import_react11.createElement)(
+      (0, import_react12.createElement)(
         "div",
         { className: "ms-row" },
-        (0, import_react11.createElement)(Button, { onClick: exportAll }, "\u5BFC\u51FA\u5168\u90E8\u6570\u636E"),
-        (0, import_react11.createElement)(Button, { onClick: importAll }, "\u4ECE\u6587\u4EF6\u5BFC\u5165"),
-        (0, import_react11.createElement)(
+        (0, import_react12.createElement)(Button, { onClick: exportAll }, "\u5BFC\u51FA\u5168\u90E8\u6570\u636E"),
+        (0, import_react12.createElement)(Button, { onClick: importAll }, "\u4ECE\u6587\u4EF6\u5BFC\u5165"),
+        (0, import_react12.createElement)(
           "span",
           { className: "ms-muted", style: { fontSize: 12 } },
           "\u5BFC\u51FA\u662F\u4E00\u4E2A JSON \u6587\u4EF6\uFF0C\u5BFC\u5165\u4F1A\u8986\u76D6\u5F53\u524D\u5168\u90E8\u6570\u636E\u3002"
         )
       )
     ),
-    (0, import_react11.createElement)(
+    (0, import_react12.createElement)(
       "div",
       { className: "ms-row", style: { marginBottom: 8 } },
-      (0, import_react11.createElement)("b", null, `\u56DE\u6536\u7AD9\uFF08${items.length}\uFF09`),
-      (0, import_react11.createElement)("span", { className: "ms-spacer" }),
-      items.length > 0 ? (0, import_react11.createElement)(Button, { small: true, variant: "danger", onClick: emptyAll }, "\u6E05\u7A7A\u56DE\u6536\u7AD9") : null
+      (0, import_react12.createElement)("b", null, `\u56DE\u6536\u7AD9\uFF08${items.length}\uFF09`),
+      (0, import_react12.createElement)("span", { className: "ms-spacer" }),
+      items.length > 0 ? (0, import_react12.createElement)(Button, { small: true, variant: "danger", onClick: emptyAll }, "\u6E05\u7A7A\u56DE\u6536\u7AD9") : null
     ),
-    loading ? (0, import_react11.createElement)(Card, null, (0, import_react11.createElement)(Empty, null, "\u8F7D\u5165\u4E2D\u2026")) : items.length === 0 ? (0, import_react11.createElement)(Card, null, (0, import_react11.createElement)(Empty, null, "\u56DE\u6536\u7AD9\u662F\u7A7A\u7684\u3002")) : (0, import_react11.createElement)(
+    loading ? (0, import_react12.createElement)(Card, null, (0, import_react12.createElement)(Empty, null, "\u8F7D\u5165\u4E2D\u2026")) : items.length === 0 ? (0, import_react12.createElement)(Card, null, (0, import_react12.createElement)(Empty, null, "\u56DE\u6536\u7AD9\u662F\u7A7A\u7684\u3002")) : (0, import_react12.createElement)(
       Card,
       null,
-      (0, import_react11.createElement)(
+      (0, import_react12.createElement)(
         "table",
         { className: "ms-table" },
-        (0, import_react11.createElement)("thead", null, (0, import_react11.createElement)(
+        (0, import_react12.createElement)("thead", null, (0, import_react12.createElement)(
           "tr",
           null,
-          (0, import_react11.createElement)("th", { style: { width: 70 } }, "\u7C7B\u578B"),
-          (0, import_react11.createElement)("th", null, "\u5185\u5BB9"),
-          (0, import_react11.createElement)("th", { style: { width: 150 } }, "\u5220\u9664\u65F6\u95F4"),
-          (0, import_react11.createElement)("th", { style: { width: 140 } }, "")
+          (0, import_react12.createElement)("th", { style: { width: 70 } }, "\u7C7B\u578B"),
+          (0, import_react12.createElement)("th", null, "\u5185\u5BB9"),
+          (0, import_react12.createElement)("th", { style: { width: 150 } }, "\u5220\u9664\u65F6\u95F4"),
+          (0, import_react12.createElement)("th", { style: { width: 140 } }, "")
         )),
-        (0, import_react11.createElement)("tbody", null, items.map((entry) => (0, import_react11.createElement)(
+        (0, import_react12.createElement)("tbody", null, items.map((entry) => (0, import_react12.createElement)(
           "tr",
           { key: entry.id },
-          (0, import_react11.createElement)("td", null, (0, import_react11.createElement)(Pill, null, KIND_LABEL[entry.kind] ?? entry.kind)),
-          (0, import_react11.createElement)("td", null, entry.item?.title || entry.item?.problem || entry.item?.name || "\u2014"),
-          (0, import_react11.createElement)("td", { className: "ms-muted" }, new Date(entry.at).toLocaleString()),
-          (0, import_react11.createElement)("td", null, (0, import_react11.createElement)(
+          (0, import_react12.createElement)("td", null, (0, import_react12.createElement)(Pill, null, KIND_LABEL[entry.kind] ?? entry.kind)),
+          (0, import_react12.createElement)("td", null, entry.item?.title || entry.item?.problem || entry.item?.name || "\u2014"),
+          (0, import_react12.createElement)("td", { className: "ms-muted" }, new Date(entry.at).toLocaleString()),
+          (0, import_react12.createElement)("td", null, (0, import_react12.createElement)(
             "div",
             { className: "ms-actions" },
-            (0, import_react11.createElement)(Button, { small: true, onClick: () => restore(entry) }, "\u6062\u590D"),
-            (0, import_react11.createElement)(Button, { small: true, variant: "danger", onClick: () => purge(entry) }, "\u5F7B\u5E95\u5220\u9664")
+            (0, import_react12.createElement)(Button, { small: true, onClick: () => restore(entry) }, "\u6062\u590D"),
+            (0, import_react12.createElement)(Button, { small: true, variant: "danger", onClick: () => purge(entry) }, "\u5F7B\u5E95\u5220\u9664")
           ))
         )))
       )
@@ -3291,63 +3568,64 @@ var NAV = [
   }
 ];
 var TITLES = {
-  today: ["\u4ECA\u65E5", "\u73B0\u5728\u6700\u8BE5\u505A\u7684\u90A3\u51E0\u4EF6"],
-  calendar: ["\u6392\u4EA7", "\u8FD9\u4E00\u5468\u54EA\u51E0\u5929\u53D1\u4EC0\u4E48"],
-  discover: ["\u53D1\u73B0", "\u7EBF\u7D22\u4ECE\u8FD9\u91CC\u8FDB\u6765"],
-  teardown: ["\u7206\u6B3E\u62C6\u89E3", "\u4E94\u5C42\u6846\u67B6 \xB7 \u586B\u6EE1\u624D\u7B97\u62C6\u5B8C"],
-  ideas: ["\u9009\u9898\u6C60", "\u53D7\u4F17 \xB7 \u89D2\u5EA6 \xB7 \u6765\u6E90\u90FD\u53EF\u8FFD"],
-  drafts: ["\u5185\u5BB9\u5DE5\u5355", "\u4ECE\u7075\u611F\u5230\u5DF2\u53D1"],
-  review: ["\u590D\u76D8", "\u6F0F\u6597\u5F52\u56E0 \xB7 \u5206\u5F00\u56DE\u5199"],
-  assets: ["\u8D44\u4EA7\u5E93", "\u53D7\u4F17 / \u89D2\u5EA6 / \u94A9\u5B50 / \u7CFB\u5217"],
-  account: ["\u8D26\u53F7\u753B\u50CF", "\u5168\u7CFB\u7EDF\u7684\u6E90\u5934"],
-  trash: ["\u56DE\u6536\u7AD9", "\u5220\u6389\u7684\u90FD\u5728\u8FD9\uFF0C\u53EF\u6062\u590D"]
+  today: ["\u4ECA\u65E5", "\u5148\u770B\u8FD9\u91CC\u3002\u54EA\u4E00\u6B65\u5835\u7740\uFF0C\u4ECA\u5929\u8BE5\u5199\u54EA\u7BC7\uFF0C\u90FD\u5728\u8FD9\u4E0A\u9762"],
+  calendar: ["\u6392\u4EA7", "\u8FD9\u4E00\u5468\u54EA\u5929\u53D1\u4EC0\u4E48\uFF0C\u7A7A\u7740\u7684\u548C\u6324\u5728\u4E00\u8D77\u7684\u90FD\u770B\u5F97\u89C1"],
+  discover: ["\u53D1\u73B0", "\u5237\u5230\u7684\u4E1C\u897F\u5148\u6254\u8FD9\u513F\uFF0C\u56DE\u5934\u518D\u6162\u6162\u62C6"],
+  teardown: ["\u7206\u6B3E\u62C6\u89E3", "\u4E94\u5C42\u586B\u6EE1\u4E86\u624D\u7B97\u62C6\u5B8C"],
+  ideas: ["\u9009\u9898\u6C60", "\u6BCF\u6761\u90FD\u8FFD\u5F97\u5230\u53D7\u4F17\u3001\u89D2\u5EA6\u548C\u6765\u6E90"],
+  drafts: ["\u5185\u5BB9\u5DE5\u5355", "\u4ECE\u7075\u611F\u5230\u5DF2\u7ECF\u53D1\u51FA\u53BB\u7684\uFF0C\u90FD\u5728\u8FD9\u5F20\u5355\u5B50\u4E0A"],
+  review: ["\u590D\u76D8", "\u6570\u636E\u56DE\u6765\u4E4B\u540E\uFF0C\u628A\u5B66\u5230\u7684\u5199\u56DE\u753B\u50CF\u548C\u9009\u9898"],
+  assets: ["\u8D44\u4EA7\u5E93", "\u80FD\u53CD\u590D\u7528\u7684\u96F6\u4EF6\u90FD\u653E\u8FD9\u513F\uFF0C\u4E0B\u6B21\u9009\u9898\u76F4\u63A5\u62FF"],
+  account: ["\u8D26\u53F7\u753B\u50CF", "\u540E\u9762\u6240\u6709\u5224\u65AD\uFF0C\u90FD\u662F\u4ECE\u8FD9\u91CC\u957F\u51FA\u6765\u7684"],
+  trash: ["\u56DE\u6536\u7AD9", "\u5220\u6389\u7684\u4E1C\u897F\u8FD8\u5728\u8FD9\uFF0C\u80FD\u635E\u56DE\u6765"]
 };
 function MediaStudioApp() {
-  const [page, setPage] = (0, import_react12.useState)("today");
-  const [focusId, setFocusId] = (0, import_react12.useState)(null);
-  const [state, setState] = (0, import_react12.useState)(null);
-  const [loading, setLoading] = (0, import_react12.useState)(true);
+  const [page, setPage] = (0, import_react13.useState)("today");
+  const [focusId, setFocusId] = (0, import_react13.useState)(null);
+  const [state, setState] = (0, import_react13.useState)(null);
+  const [loading, setLoading] = (0, import_react13.useState)(true);
+  const [guideOpen, setGuideOpen] = (0, import_react13.useState)(false);
   const toast = useToast();
-  const reload = (0, import_react12.useCallback)(async () => {
+  const reload = (0, import_react13.useCallback)(async () => {
     const next = await get("/state");
     if (next?.ok) setState(next);
     else if (next?.errors) toast.show(next.errors[0], true);
     setLoading(false);
   }, [toast]);
-  (0, import_react12.useEffect)(() => {
+  (0, import_react13.useEffect)(() => {
     reload();
   }, [reload]);
   const accountId = state?.activeAccountId ?? null;
   const counts = state?.counts ?? {};
   const needsAccount = !loading && !accountId;
-  const go2 = (0, import_react12.useCallback)((next) => {
+  const go2 = (0, import_react13.useCallback)((next) => {
     setFocusId(null);
     setPage(next);
   }, []);
   const renderPage = () => {
     if (needsAccount) {
-      return (0, import_react12.createElement)(
+      return (0, import_react13.createElement)(
         "div",
         { className: "ms-page" },
-        (0, import_react12.createElement)(
+        (0, import_react13.createElement)(
           "div",
           { className: "ms-card", style: { padding: "40px 24px", textAlign: "center" } },
-          (0, import_react12.createElement)("div", { style: { fontSize: 34, opacity: 0.35, marginBottom: 10 } }, "\u25C9"),
-          (0, import_react12.createElement)("div", { style: { fontSize: 15, fontWeight: 600, marginBottom: 6 } }, "\u8FD8\u6CA1\u6709\u8D26\u53F7"),
-          (0, import_react12.createElement)(
+          (0, import_react13.createElement)("div", { style: { fontSize: 34, color: "var(--gh-ink-3)", marginBottom: 10 } }, "\u25C9"),
+          (0, import_react13.createElement)("div", { style: { fontSize: 15, fontWeight: 600, marginBottom: 6 } }, "\u8FD8\u6CA1\u6709\u8D26\u53F7"),
+          (0, import_react13.createElement)(
             "div",
             { className: "ms-muted", style: { marginBottom: 18 } },
-            "\u5B9A\u4F4D\u53E5\u4E09\u683C\u5FC5\u987B\u5199\u5B9E\uFF1A\u8C01\u3001\u4ED6\u5361\u5728\u54EA\u3001\u4F60\u5E2E\u4ED6\u89E3\u51B3\u54EA\u4E00\u6B65\u3002"
+            "\u4E09\u683C\u5F97\u5199\u5B9E\uFF1A\u8C01\u3001\u4ED6\u5361\u5728\u54EA\u3001\u4F60\u5E2E\u4ED6\u89E3\u51B3\u54EA\u4E00\u6B65\u3002\u5199\u865A\u4E86\uFF0C\u540E\u9762\u5168\u662F\u7A7A\u7684\u3002"
           ),
-          (0, import_react12.createElement)(Button, { variant: "primary", onClick: () => setPage("account") }, "\u5EFA\u7ACB\u8D26\u53F7")
+          (0, import_react13.createElement)(Button, { variant: "primary", onClick: () => setPage("account") }, "\u5EFA\u7ACB\u8D26\u53F7")
         )
       );
     }
     const shared = { state, reload, toast: toast.show, go: go2 };
-    if (page === "account") return (0, import_react12.createElement)(AccountPage, shared);
-    if (page === "assets") return (0, import_react12.createElement)(AssetsPage, shared);
+    if (page === "account") return (0, import_react13.createElement)(AccountPage, shared);
+    if (page === "assets") return (0, import_react13.createElement)(AssetsPage, shared);
     if (page === "discover") {
-      return (0, import_react12.createElement)(DiscoverPage, {
+      return (0, import_react13.createElement)(DiscoverPage, {
         ...shared,
         onOpenTeardown: (teardown) => {
           setFocusId(teardown?.id ?? null);
@@ -3355,11 +3633,11 @@ function MediaStudioApp() {
         }
       });
     }
-    if (page === "teardown") return (0, import_react12.createElement)(TeardownPage, { ...shared, focus: focusId });
-    if (page === "ideas") return (0, import_react12.createElement)(IdeasPage, shared);
-    if (page === "drafts") return (0, import_react12.createElement)(DraftsPage, shared);
+    if (page === "teardown") return (0, import_react13.createElement)(TeardownPage, { ...shared, focus: focusId });
+    if (page === "ideas") return (0, import_react13.createElement)(IdeasPage, shared);
+    if (page === "drafts") return (0, import_react13.createElement)(DraftsPage, shared);
     if (page === "calendar") {
-      return (0, import_react12.createElement)(CalendarPage, {
+      return (0, import_react13.createElement)(CalendarPage, {
         ...shared,
         onOpenReview: (publishId) => {
           setFocusId(publishId);
@@ -3367,10 +3645,10 @@ function MediaStudioApp() {
         }
       });
     }
-    if (page === "review") return (0, import_react12.createElement)(ReviewPage, { ...shared, focus: focusId });
-    if (page === "today") return (0, import_react12.createElement)(TodayPage, shared);
-    if (page === "trash") return (0, import_react12.createElement)(TrashPage, shared);
-    return (0, import_react12.createElement)("div", { className: "ms-page" }, (0, import_react12.createElement)(Empty, null, "\u8FD9\u4E00\u9875\u8FD8\u6CA1\u6709\u5185\u5BB9\u3002"));
+    if (page === "review") return (0, import_react13.createElement)(ReviewPage, { ...shared, focus: focusId });
+    if (page === "today") return (0, import_react13.createElement)(TodayPage, shared);
+    if (page === "trash") return (0, import_react13.createElement)(TrashPage, shared);
+    return (0, import_react13.createElement)("div", { className: "ms-page" }, (0, import_react13.createElement)(Empty, null, "\u8FD9\u4E00\u9875\u8FD8\u662F\u7A7A\u7684\u3002"));
   };
   const [title, subtitle] = TITLES[page] ?? ["\u5185\u5BB9\u51B3\u7B56", ""];
   const waiting = [
@@ -3379,29 +3657,29 @@ function MediaStudioApp() {
     { key: "ideas", label: "\u9009\u9898" },
     { key: "drafts", label: "\u5DE5\u5355" }
   ].filter((entry) => counts[entry.key]);
-  return (0, import_react12.createElement)(
+  return (0, import_react13.createElement)(
     "div",
     { className: "ms-root" },
-    (0, import_react12.createElement)(Styles),
-    (0, import_react12.createElement)(CloudLayer),
-    (0, import_react12.createElement)(
+    (0, import_react13.createElement)(Styles),
+    (0, import_react13.createElement)(CloudLayer),
+    (0, import_react13.createElement)(
       "div",
       { className: "ms-toolbar" },
-      (0, import_react12.createElement)(
+      (0, import_react13.createElement)(
         "div",
         { style: { minWidth: 0 } },
-        (0, import_react12.createElement)("h1", null, title),
-        (0, import_react12.createElement)("div", { className: "ms-sub" }, subtitle)
+        (0, import_react13.createElement)("h1", null, title),
+        (0, import_react13.createElement)("div", { className: "ms-sub" }, subtitle)
       ),
-      (0, import_react12.createElement)("span", { className: "ms-spacer" }),
-      state?.account ? (0, import_react12.createElement)(
+      (0, import_react13.createElement)("span", { className: "ms-spacer" }),
+      state?.account ? (0, import_react13.createElement)(
         "div",
         { className: "ms-row", style: { gap: 10 } },
-        (0, import_react12.createElement)(
+        (0, import_react13.createElement)(
           "div",
           { className: "ms-row", style: { gap: 6 } },
-          (0, import_react12.createElement)(Dot, { tone: "ok" }),
-          (0, import_react12.createElement)("span", { style: {
+          (0, import_react13.createElement)(Dot, { tone: "ok" }),
+          (0, import_react13.createElement)("span", { style: {
             fontSize: 13,
             fontWeight: 550,
             maxWidth: 160,
@@ -3410,18 +3688,27 @@ function MediaStudioApp() {
             whiteSpace: "nowrap"
           } }, state.account.name)
         ),
-        waiting.length > 0 ? (0, import_react12.createElement)("span", { className: "ms-divider", style: { width: 1, height: 18 } }) : null,
-        (0, import_react12.createElement)("div", { className: "ms-row", style: { gap: 12 } }, waiting.map((entry) => (0, import_react12.createElement)("span", {
+        waiting.length > 0 ? (0, import_react13.createElement)("span", { className: "ms-divider", style: { width: 1, height: 18 } }) : null,
+        (0, import_react13.createElement)("div", { className: "ms-row", style: { gap: 12 } }, waiting.map((entry) => (0, import_react13.createElement)("span", {
           key: entry.key,
           className: "ms-muted",
           style: { display: "inline-flex", alignItems: "center", gap: 4, whiteSpace: "nowrap" }
-        }, (0, import_react12.createElement)(Dot, { tone: "info" }), `${entry.label} ${counts[entry.key]}`)))
-      ) : null
+        }, (0, import_react13.createElement)(Dot, { tone: "info" }), `${entry.label} ${counts[entry.key]}`)))
+      ) : null,
+      // The guide is a header action rather than a page: it has to be reachable
+      // before the user knows which page they are looking for.
+      (0, import_react13.createElement)(Button, {
+        variant: "guide",
+        small: true,
+        icon: "?",
+        onClick: () => setGuideOpen(true),
+        title: "\u6253\u5F00\u4F7F\u7528\u6307\u5F15"
+      }, "\u4F7F\u7528\u6307\u5F15")
     ),
-    (0, import_react12.createElement)(
+    (0, import_react13.createElement)(
       "div",
       { className: "ms-body", style: { display: "flex", gap: 24, alignItems: "flex-start" } },
-      (0, import_react12.createElement)(
+      (0, import_react13.createElement)(
         "nav",
         { className: "ms-nav", style: {
           flex: "0 0 auto",
@@ -3429,38 +3716,58 @@ function MediaStudioApp() {
           top: 0,
           alignSelf: "flex-start"
         } },
-        NAV.map((group) => (0, import_react12.createElement)(
+        NAV.map((group) => (0, import_react13.createElement)(
           "div",
           { key: group.section },
-          (0, import_react12.createElement)("div", { className: "ms-navgroup" }, group.section),
-          group.items.map((item) => (0, import_react12.createElement)(
+          (0, import_react13.createElement)("div", { className: "ms-navgroup" }, group.section),
+          group.items.map((item) => (0, import_react13.createElement)(
             "button",
             {
               key: item.id,
               type: "button",
+              className: "ms-nav-item",
               "aria-current": page === item.id ? "true" : "false",
               onClick: () => go2(item.id)
             },
-            (0, import_react12.createElement)("span", { className: "ms-navicon" }, item.glyph),
-            (0, import_react12.createElement)("span", { className: "ms-truncate" }, item.label),
-            item.count && counts[item.count] ? (0, import_react12.createElement)("span", { className: "ms-navcount" }, String(counts[item.count])) : null
+            (0, import_react13.createElement)("span", { className: "ms-navicon" }, item.glyph),
+            (0, import_react13.createElement)("span", { className: "ms-truncate" }, item.label),
+            item.count && counts[item.count] ? (0, import_react13.createElement)("span", { className: "ms-navcount" }, String(counts[item.count])) : null
           ))
-        ))
+        )),
+        // Pinned to the foot of the menu, outside the workflow groups: it is not
+        // one of the six steps, it is the explanation of them.
+        (0, import_react13.createElement)(
+          "div",
+          { className: "ms-navguide" },
+          (0, import_react13.createElement)(
+            "button",
+            {
+              type: "button",
+              className: "ms-nav-item",
+              "aria-current": "false",
+              onClick: () => setGuideOpen(true)
+            },
+            (0, import_react13.createElement)("span", { className: "ms-navicon" }, "?"),
+            (0, import_react13.createElement)("span", { className: "ms-truncate" }, "\u4F7F\u7528\u6307\u5F15")
+          )
+        )
       ),
-      (0, import_react12.createElement)(
+      (0, import_react13.createElement)(
         "div",
         { style: { flex: 1, minWidth: 0 } },
-        loading ? (0, import_react12.createElement)(Empty, null, "\u8F7D\u5165\u4E2D\u2026") : renderPage()
+        loading ? (0, import_react13.createElement)(Empty, null, "\u8F7D\u5165\u4E2D\u2026") : renderPage()
       )
     ),
+    guideOpen ? (0, import_react13.createElement)(GuideDialog, { onClose: () => setGuideOpen(false), go: go2 }) : null,
+    // TEMPORARY DIAGNOSTIC — remove once the theme is confirmed.
     toast.node
   );
 }
 
 // client/ui/icon.js
-var import_react13 = require("react");
+var import_react14 = require("react");
 function Icon({ size = 18, className }) {
-  return (0, import_react13.createElement)(
+  return (0, import_react14.createElement)(
     "svg",
     {
       width: size,
@@ -3474,9 +3781,9 @@ function Icon({ size = 18, className }) {
       className,
       "aria-hidden": true
     },
-    (0, import_react13.createElement)("rect", { x: 3.5, y: 4.5, width: 17, height: 15, rx: 2.5 }),
-    (0, import_react13.createElement)("path", { d: "M7.5 15.5l3.2-3.6 2.6 2.4 3.4-4.4" }),
-    (0, import_react13.createElement)("path", { d: "M7.5 8.5h5" })
+    (0, import_react14.createElement)("rect", { x: 3.5, y: 4.5, width: 17, height: 15, rx: 2.5 }),
+    (0, import_react14.createElement)("path", { d: "M7.5 15.5l3.2-3.6 2.6 2.4 3.4-4.4" }),
+    (0, import_react14.createElement)("path", { d: "M7.5 8.5h5" })
   );
 }
 

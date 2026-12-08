@@ -159,8 +159,8 @@ describe('team_lead：普通会话认领团队', () => {
 
     const names = [...agent.__ctx.__own.keys()].sort()
     assert.deepEqual(names, [
-      'team_ask', 'team_cancel', 'team_delegate', 'team_halt', 'team_lead', 'team_list',
-      'team_post', 'team_status', 'team_update',
+      'team_approve', 'team_ask', 'team_cancel', 'team_delegate', 'team_halt', 'team_lead', 'team_list',
+      'team_plan', 'team_post', 'team_resume', 'team_status', 'team_update',
     ])
   })
 

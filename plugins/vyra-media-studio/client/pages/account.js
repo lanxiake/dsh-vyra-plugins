@@ -119,7 +119,7 @@ export function AccountPage({ state, reload, toast , go }) {
   if (!account) {
     return h('div', { className: 'ms-page' },
     h(PageIntro, {
-      purpose: '定位句三格是全系统的源头：谁、他卡在哪、你帮他解决哪一步。写不实，后面全部会空转。',
+      purpose: '三格得写实：谁、他卡在哪、你帮他解决哪一步。写虚了，后面全是空的。',
       next: { label: '去资产库', onClick: () => go?.('assets') },
     }),
       h(Card, { title: '建一个账号' },
@@ -174,7 +174,7 @@ export function AccountPage({ state, reload, toast , go }) {
       h(Button, { onClick: addFact }, '添加'),
     ),
     account.facts.length === 0
-      ? h(Empty, null, '还没有事实。系统不会自己往这里塞东西 —— 要么你手写，要么归因后采纳。')
+      ? h(Empty, null, '还没有事实。这里的东西只能是你自己写进来的，或者归因之后你点采纳。')
       : account.facts.map((fact) => h('div', {
         key: fact.id,
         style: { display: 'flex', gap: 8, alignItems: 'flex-start', padding: '6px 0', borderTop: '1px solid var(--gh-line-soft)' },

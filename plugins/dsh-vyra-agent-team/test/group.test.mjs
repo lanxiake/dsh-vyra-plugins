@@ -1114,10 +1114,135 @@ describe('★ 同一成员已有未结算 work 时：排队，不跳过（任务
       const first = await say(rt, TEAM, '@Alice 第一条')
       await say(rt, TEAM, '@Alice 第二条')  // 第二条进队列（第一条占着）
       const promoted = await onIdleEdge(TEAM, ALICE)
-      // 第一条的 work 已经占着 Alice → 这一轮应当是 busy，什么都不补
-      assert.equal(promoted.action, IDLE_ACTION.NOTHING)
-      assert.equal(promoted.outcome.reason, 'busy')
+      /**
+       * ★ 这里曾经断言 `nothing`（"第一条的 work 已经占着 Alice，什么都不用做"）。
+       *
+       * 那是**死路**：`dispatchTo` 建了 work 之后如果那次派单失败（物化 / 投递 /
+       * `no-work`），`rollbackByToken` 会把 work 退回 `queued`、成员回 `idle`，之后**再没有
+       * 任何事件**（成员本来就是 idle，写 idle 不产生新边）。旧断言在这里回 `nothing`，
+       * 调度器没被叫醒，那条 work 就永远躺在队列里 —— 真机上就是
+       * 「Bot 明明空闲、任务却一直待派工」（e2e t04 实测复现，且不会自愈）。
+       *
+       * 调度器不是守护进程，它只在 `kickAgent` 时动作。所以正确契约是：名下挂着
+       * **`queued`** 的 work 时必须 `kick`。
+       */
+      assert.equal(promoted.action, IDLE_ACTION.KICK, '★ 名下挂着 queued 的 work → 必须叫醒调度器（否则永远不派）')
+      assert.equal(promoted.outcome.reason, 'work-queued')
+      assert.equal(promoted.outcome.promoted, 0, '没有新建 work（那条本来就在）')
+      assert.equal(typeof promoted.outcome.workId, 'string')
       assert.ok(first.ok)
+    } finally {
+      db.close()
+    }
+  })
+
+  test('★ work 已经被调度器领走（running）→ 不再 kick（不空跑）', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam()
+    try {
+      const { rt } = makeRt({ root, db })
+      await say(rt, TEAM, '@Alice 在跑的那条')
+      const task = (await tasksOf(root, ALICE))[0]
+      const workId = task.outgoing?.workId
+      assert.equal(typeof workId, 'string', '前置：有 work')
+      // 模拟调度器已经领走：work → running、任务 → in_progress。
+      await mutateTeam(root, TEAM, (team) => { team.tasks[task.id].status = 'in_progress' })
+      const claimed = await db.claimReady({ teamId: TEAM })
+      assert.equal(claimed?.id, workId, '前置：work 被领走')
+      const outcome = await onMemberIdle(rt, TEAM, ALICE)
+      assert.equal(outcome.ok, false, '★ 已经在跑的那条不该再叫醒（叫醒也只是空跑）')
+      assert.equal(outcome.reason, 'busy')
+    } finally {
+      db.close()
+    }
+  })
+
+  /**
+   * ★ 活锁闸（2026-12-07，`work-queued` 修复的配套）。
+   *
+   * `work-queued` 让"kick → 派不出去 → 闲置边 → 再 kick"变成可能。没有上限，那条 work
+   * 会无限转下去：每次都真的去建会话、去投递、打一行日志，而结果永远是「待派工」。
+   *
+   * 闸的语义是"最多白试 N 次，之后**不再自动重试**" —— 但必须是**看得见**的停：
+   * 悄悄停掉就是修复前那个"永远不自愈且没有原因"的坑。
+   */
+  test('★ 同一条 queued 的 work 白试到上限 → 不再自动重试，并且**告警说明原因**', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam()
+    try {
+      const { rt, warns } = makeRt({ root, db })
+      await say(rt, TEAM, '@Alice 派不出去的那条')
+      const task = (await tasksOf(root, ALICE))[0]
+
+      // 前 3 次：每次都说"叫醒一下"，一次比一次记着第几次。
+      for (let attempt = 1; attempt <= 3; attempt += 1) {
+        const outcome = await onMemberIdle(rt, TEAM, ALICE)
+        assert.equal(outcome.ok, true, `第 ${attempt} 次仍应当叫醒：${JSON.stringify(outcome)}`)
+        assert.equal(outcome.reason, 'work-queued')
+        assert.equal(outcome.attempt, attempt, '次数要能被看到（排查时要知道试过几次）')
+      }
+
+      // 第 4 次：到上限，不再叫醒（这一次是**第一次**放弃，所以要留那条带线索的 warn）。
+      const exhausted = await onMemberIdle(rt, TEAM, ALICE)
+      assert.equal(exhausted.ok, false, '★ 到上限就不该再 kick（否则无限转）')
+      assert.equal(exhausted.reason, 'kick-exhausted')
+      assert.equal(exhausted.workId, task.outgoing.workId)
+
+      // 装配层按 `blocked` 处理 → 用户看得见。
+      const edge = await createGroup(rt)(TEAM, ALICE)
+      assert.equal(edge.action, IDLE_ACTION.BLOCKED, '★ 放弃自动重试必须归类成 blocked（不是悄悄 nothing）')
+      assert.equal(edge.outcome.reason, 'kick-exhausted')
+      const said = warns.filter((message) => message.includes('不再自动重试') || message.includes('不再为它自动重试'))
+      assert.ok(said.length > 0, `★ 放弃必须告警：${JSON.stringify(warns.slice(-3))}`)
+      assert.ok(
+        said.some((message) => /dispatch\.no-work|dispatch\.delivery-failed|dispatch\.materialize-failed/u.test(message)),
+        `告警要告诉人去看哪几条日志（否则"不再重试"等于没有线索）：${JSON.stringify(said)}`,
+      )
+      // ★ 只告警一次：再来的闲置边不再刷同样的行（日志刷屏也是缺陷）。
+      const before = warns.length
+      await onMemberIdle(rt, TEAM, ALICE)
+      const repeated = warns.slice(before).filter((message) => message.includes('不再为它自动重试'))
+      assert.equal(repeated.length, 0, `★ 放弃只该告警一次，实际又刷了 ${repeated.length} 条`)
+    } finally {
+      db.close()
+    }
+  })
+
+  /**
+   * ★ 真实团队（架构审查）抓出来的**高危**缺陷，这条用例专钉它。
+   *
+   * 第一版在"白试超限"时直接 `return`，而那条卡死的 work 仍然躺在 `held` 里 ——
+   * 于是每次闲置边都在那里返回，后面的名额闸与补单循环**永远走不到**，该成员名下
+   * **所有其它排队任务**一起冻死。
+   *
+   * 那等于把"一条卡死"放大成"全队卡死"，恰好是要消灭的那个东西。
+   */
+  test('★ 一条 work 放弃自动重试后，同成员的第 2 条排队任务**仍然**要被补上', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam()
+    try {
+      const { rt } = makeRt({ root, db })
+      await say(rt, TEAM, '@Alice 那条会卡死的')
+      const stuck = (await tasksOf(root, ALICE))[0]
+      const stuckWork = stuck.outgoing.workId
+
+      // 先把它耗到超限（4 次）。
+      for (let i = 0; i < 4; i += 1) await onMemberIdle(rt, TEAM, ALICE)
+      assert.equal((await onMemberIdle(rt, TEAM, ALICE)).reason, 'kick-exhausted', '前置：已经放弃')
+
+      // 现在再给 Alice 排一条新任务（模拟"用户又发了一句话"）。
+      await say(rt, TEAM, '@Alice 第二条活')
+      const tasks = await tasksOf(root, ALICE)
+      const fresh = tasks.find((task) => task.id !== stuck.id)
+      assert.ok(fresh !== undefined, '前置：第二条任务建出来了')
+
+      // ★ 关键断言：这一轮闲置边必须**为第二条**做事，而不是被第一条的死活挡住。
+      const outcome = await onMemberIdle(rt, TEAM, ALICE)
+      assert.equal(outcome.ok, true, `★ 不能因为一条 work 卡死就冻住整个成员：${JSON.stringify(outcome)}`)
+      assert.equal(outcome.reason, 'queued-promoted', '★ 第二条活要被补上 work')
+      assert.equal(outcome.promoted, 1)
+      assert.equal(outcome.taskId, fresh.id)
+
+      // 而且**没有**为那条卡死的 work 再建第二条 work（不变量 ②）。
+      const after = await tasksOf(root, ALICE)
+      assert.equal(after.find((task) => task.id === stuck.id).outgoing.workId, stuckWork, '卡死那条的 work 没被换掉')
     } finally {
       db.close()
     }

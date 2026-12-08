@@ -525,7 +525,16 @@ test('★ 27: apply() itself registers BOTH slots, with the id/key pairing the h
   const { client, components } = bootBundle()
 
   // One injection per slot, each one a live declaration (inside ctx.effect).
-  assert.deepEqual([...client.injections].sort(), ['main', 'sidebar.panellist'], 'both slots injected: ' + client.injections.join(', '))
+  assert.deepEqual(
+    [...client.injections].sort(),
+    // **三个** slot：侧栏图标 + 主面板 + `shell.overlay` 活动浮层（设计 §10.1）。
+    //
+    // ⚠️ 普通会话的 `@` agent 类目**不在这里**：它不是 slot，而是宿主 `inputTriggers` 服务的
+    //    一个 source（第一版错做成了 `conversation.input.overlay` 上的浮层，用户实测
+    //    看不到 —— 宿主的 @ 菜单本来就是那套系统，见 `mention-source.js`）。
+    ['main', 'shell.overlay', 'sidebar.panellist'],
+    'three slots injected: ' + client.injections.join(', '),
+  )
   assert.deepEqual(client.injectedTwice, [], 'no slot is declared twice')
   assert.ok(client.effects.length >= 1, 'the declaration lives in ctx.effect, like the host slots.inject contract')
 
@@ -590,9 +599,10 @@ test('★ 27: apply() twice on one ctx declares each slot once (the host calls c
   // 第二次 apply 走的是幂等提前返回，不需要再给参数
   const second = exports.apply(client.ctx)
   assert.deepEqual(client.injectedTwice, [], 'the second apply() did not inject a second declaration')
-  assert.equal(client.injections.length, 2, 'exactly the first apply() two injections: ' + client.injections.join(', '))
+  assert.equal(client.injections.length, 3, 'exactly the first apply() three injections: ' + client.injections.join(', '))
   assert.equal(client.entriesOf('sidebar.panellist').length, 1, 'one sidebar row')
   assert.equal(client.entriesOf('main').length, 1, 'one main panel')
+  assert.equal(client.entriesOf('shell.overlay').length, 1, 'one activity floater')
   // The second call is a no-op that hands back nothing: cordis validates a plugin's return value as
   // an effect, so `{ Panel, PanelIcon }` would be `TypeError: Invalid effect` (task 30). The pair the
   // registry holds is the one `lib/client/index.js` built  -  reachable from the entry itself.
@@ -672,9 +682,10 @@ test('★ 27: the module-level apply() is idempotent on its own (two declaration
     useMemo: react.useMemo,
   })
   assert.deepEqual(client.injectedTwice, [], 'the second module-level apply() injected no second declaration')
-  assert.equal(client.injections.length, 2)
+  assert.equal(client.injections.length, 3)
   assert.equal(client.entriesOf('sidebar.panellist').length, 1)
   assert.equal(client.entriesOf('main').length, 1)
+  assert.equal(client.entriesOf('shell.overlay').length, 1)
   assert.equal(second, undefined, 'the second module-level apply() returns undefined too (cordis reads the return value as an effect)')
   assert.equal(first, undefined, 'and so does the first (the components live in the slot registry, not in the return value)')
   assert.equal(typeof client.entriesOf('main')[0].component, 'function', 'the registered component is still there')

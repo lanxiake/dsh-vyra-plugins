@@ -39,11 +39,18 @@ export const HEURISTIC_BASELINE = {
 /** Which funnel step each ratio belongs to. */
 const STEP_OF = { ctr: 'click', completion: 'completion', engagement: 'engagement' }
 
-/** What to say about each step when it is the one that hurt. */
+/**
+ * What to say about each step when it is the one that hurt.
+ *
+ * One change per round. Telling someone to fix three things at once guarantees
+ * they learn nothing from the next round: the ratios move and nobody can say
+ * which edit did it. The second sentence names what to leave alone, because
+ * the urge at this point is to rewrite everything.
+ */
 const ADVICE = {
-  click: '下一轮只改一处：钩子与封面。别再动正文结构。',
-  completion: '下一轮只改一处：开头的处境是不是不够具体。别再换话题。',
-  engagement: '下一轮只改一处：给出去的那个东西是不是不够具体、不够拿得走。',
+  click: '下一轮只改钩子和封面，正文结构先别动。',
+  completion: '下一轮只改开头那句处境，写得更具体一点。话题先别换。',
+  engagement: '下一轮想想你给出去的那样东西：够不够具体，能不能真的拿走。',
 }
 
 /**
@@ -95,7 +102,7 @@ export function diagnose(rates, baseline) {
       layer: step,
       ratio: worst.ratio,
       delta: worst.delta,
-      advice: '这一条在三层都没有明显落后，下一轮保持，别改。',
+      advice: '三层都没明显落后。下一轮照着这个写法再来一条，别改。',
       broke: false,
     }
   }

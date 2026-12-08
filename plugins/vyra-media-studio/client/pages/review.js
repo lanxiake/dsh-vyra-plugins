@@ -1,4 +1,4 @@
-﻿/**
+/**
  * The publish and review page.
  *
  * Two behaviours carry the weight here:
@@ -150,7 +150,7 @@ export function ReviewPage({ state, reload, toast, focus , go }) {
   if (!loading && items.length === 0) {
     return h('div', { className: 'ms-page' },
     h(PageIntro, {
-      purpose: '录首小时和 24 小时两轮数据，看完播和点击偏离基线多少，再把结论写回画像或选题。',
+      purpose: '录两轮数：首小时和 24 小时。看完读和点击比平时差多少，再把结论写回画像或选题。',
       next: { label: '回今日', onClick: () => go?.('today') },
     }), h(Card, null,
       h(Empty, null, '还没有发布记录。工单推进到「待发」后，在「排产」里挑一天。'),
@@ -217,7 +217,7 @@ export function ReviewPage({ state, reload, toast, focus , go }) {
     ) : null,
     current && !current.publishedAt ? h(Card, { title: '登记发布' },
       h(Field, { label: '标签三档（主题 / 问题 / 人群）',
-        hint: '每一档都要有：只打主题标签，触达不到正在搜问题的人' },
+        hint: '三档都得填。只打主题标签，正在搜问题的人就找不到你。' },
         h('div', { className: 'ms-grid three' },
           h(TextInput, {
             value: current.tags?.topic ?? '', placeholder: '主题',
@@ -331,9 +331,9 @@ function AttributionBlock({ accountId, publishId, diagnosis, attribution, onChan
   }
 
   if (attribution) {
-    return h(Card, { title: '已归因 · 回写记录' },
+    return h(Card, { title: '已归因，写回了哪儿' },
       attribution.archived
-        ? h('div', { className: 'ms-muted', style: { fontSize: 12 } }, '这条只做了存档，没有写回任何地方。')
+        ? h('div', { className: 'ms-muted', style: { fontSize: 12 } }, '这条只存了档，哪儿都没写回。')
         : null,
       h('div', { className: 'ms-stack' }, attribution.writeBacks.map((write) => h('div', {
         key: write.targetId,
@@ -355,16 +355,16 @@ function AttributionBlock({ accountId, publishId, diagnosis, attribution, onChan
 
   if (!diagnosis) return null
 
-  return h(Card, { title: '归因：写回哪里（分开写，各看各的）' },
+  return h(Card, { title: '写回哪里？两项分开记，各管各的' },
     h('div', { className: 'ms-muted', style: { fontSize: 12, marginBottom: 8 } },
       `诊断：卡在${({ click: '点击', completion: '完读', engagement: '互动' })[diagnosis.verdict.layer]}层` +
       `（基线来自${diagnosis.baseline.source === 'history' ? '历史均值' : '经验下界'}）· ${diagnosis.verdict.advice}`),
     h('label', { style: { display: 'flex', gap: 8, padding: '4px 0', cursor: 'pointer' } },
       h('input', { type: 'checkbox', checked: targets.includes('evidence'), onChange: () => toggle('evidence') }),
-      h('span', null, '写回画像「已验证事实」—— 影响未来所有选题的评分')),
+      h('span', null, '写回画像的「已验证事实」，以后的选题评分都受影响')),
     h('label', { style: { display: 'flex', gap: 8, padding: '4px 0', cursor: 'pointer' } },
       h('input', { type: 'checkbox', checked: targets.includes('priority'), onChange: () => toggle('priority') }),
-      h('span', null, '写回选题优先级 —— 影响眼前排产（同源选题一起动）')),
+      h('span', null, '写回选题优先级，影响眼前排产，同一来源的选题会一起动')),
     targets.includes('priority')
       ? h('div', { className: 'ms-row', style: { margin: '4px 0 8px 24px' } },
         h('span', { className: 'ms-muted' }, '增减'),

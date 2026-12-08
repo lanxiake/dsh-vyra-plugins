@@ -90,7 +90,7 @@ export function IdeasPage({ state, reload, toast, onDraft, go }) {
 
   const bulk = useCallback(async (action, extra) => {
     const answer = await post('/ideas/bulk', { accountId, action, ids: selected, ...extra })
-    if (!answer?.ok) return toast((answer?.errors ?? ['操作失败']).join('；'), true)
+    if (!answer?.ok) return toast((answer?.errors ?? ['这几条没改成，可以稍后再试一次']).join('；'), true)
     setSelected([])
     toast(action === 'delete' ? `已删除 ${answer.removed?.length ?? 0} 条` : '已更新')
     await load()
@@ -134,7 +134,7 @@ export function IdeasPage({ state, reload, toast, onDraft, go }) {
         h(TextInput, { value: search, onChange: setSearch, placeholder: '搜索人群 / 问题 / 角度' })),
       h('Button', { variant: 'primary', onClick: () => setEditing({ mode: 'create' }) }, '＋ 新选题'),
     ),
-    selected.length > 0 ? h('div', { className: 'ms-row', style: { marginBottom: 8, padding: '6px 10px', borderRadius: 9, background: 'var(--gh-brown-12)' } },
+    selected.length > 0 ? h('div', { className: 'ms-row', style: { marginBottom: 8, padding: '6px 10px', borderRadius: 9, background: 'var(--gh-sky)' } },
       h('span', null, `已选 ${selected.length} 条`),
       h('span', { className: 'ms-spacer' }),
       h(Button, { small: true, onClick: () => bulk('status', { status: 'writing' }) }, '标为在写'),

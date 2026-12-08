@@ -363,6 +363,23 @@ async function claimTicket(rt, teamId, agentId, isParked, byAgentId) {
     const cur = team?.agents?.[agentId]
     if (!isAgentRecord(cur) || cur.status === 'removed') return result(DISPATCH_REASON.AGENT_UNKNOWN)
 
+    /**
+     * ★ P2 / 规格 §12.1：**只有用户能修的错误**之后，这个成员不再接新活。
+     *
+     * 否则 `blocked` 就只是一个没人读的标记：任务照样被派进去、再失败一次、
+     * 再烧一次额度，用户看到的是"Bot 一直不回话"而不是"去设置里填 key"。
+     *
+     * 为什么是 `BLOCKED` 而不是 `AGENT_UNKNOWN`：成员还在名册里，它只是暂时不能干活。
+     * 面板要能把它画成"待修"，而不是"离队"。
+     */
+    if (isRecord(cur.blocked)) {
+      return result(DISPATCH_REASON.BLOCKED, {
+        wakeReason: 'blocked',
+        blocked: cur.blocked,
+        detail: `这个成员被标记为「待用户处理」：${String(cur.blocked.reason ?? '')}`,
+      })
+    }
+
     // ③ `mayWake`：唯一闸门。`stopping === true` 也在这里被拦下。
     //
     // 只有 `sessionId === null`（"还没建会话"）才走"物化之后再说"：物化会把会话 id 写回
@@ -485,7 +502,7 @@ async function claimTicket(rt, teamId, agentId, isParked, byAgentId) {
           taskId: alive[0]?.id ?? null,
         })
       }
-      task = pickTask(team, agentId)
+      task = pickTask(team, agentId, { skipWithoutWork: true })
       if (task === null) {
         // 名额还有，但没有可挑的任务：如果刚才判死了会话，如实报出来。
         if (ghostWorks.length > 0) {
@@ -535,7 +552,7 @@ async function claimTicket(rt, teamId, agentId, isParked, byAgentId) {
     //    已有的 `dispatchedBy`（人建的任务两者都没有 → 没边 → 不成环）。
     const existingFrom = filled(task.dispatchedBy) ? task.dispatchedBy : null
     const fromAgentId = filled(byAgentId) ? byAgentId : existingFrom
-    if (fromAgentId !== null && wouldCycle(team, fromAgentId, agentId)) {
+    if (fromAgentId !== null && cycleAfterAddingEdge(team, task, fromAgentId, agentId)) {
       // 不改任务：拒绝就只是拒绝。也不写 `spawnError` —— 成环不是故障，改数据或换人即可。
       return result(DISPATCH_REASON.CYCLE, { taskId: task.id, fromAgentId, toAgentId: agentId })
     }
@@ -1036,6 +1053,18 @@ export async function __dispatchTo(input) {
   }
   const store = input.store ?? { parked: new Map() }
   const root = await dataRootOf(rt)
+  /**
+   * 一次 `dispatchTo` = 一次 `dispatchOnce`（**一条**活）。
+   *
+   * 这里曾经试过"补到名额满"的循环，被 `scheduler.test.mjs` 的三条并发用例打回来：
+   * 那些用例按"连派 3 次、每次派一条"写的，循环会让第一次调用就吃掉后面两次的目标，
+   * `delivered` 的形状与调用方的意图不再一一对应。
+   *
+   * 而且**不需要**它：`team_delegate` 每派一条活就调一次 `dispatchTo`，派 3 条就是
+   * 3 次调用；`group.js` 的 `onMemberIdle` 那条路本来就有自己的补满循环。真正让
+   * "3 条只跑 1 条"的是别的东西 —— 判环（`cycleAfterAddingEdge`）与名额读取
+   * （`rt.botOf` 的写时更新），不是这里少了个循环。
+   */
   return memberQueue.run(memberQueueKey(root, teamId, agentId), () =>
     dispatchOnce({ rt, root, store, teamId, agentId, byAgentId, spawnSession: input.spawnSession }))
 }
@@ -1437,6 +1466,47 @@ async function dispatchOnce({ rt, root, store, teamId, agentId, byAgentId, spawn
     rolledBack: rolled.rolledBack,
     recovered: ticket.recovery !== null,
   })
+}
+
+/**
+ * 「**加上这一条边**」会不会成环（而不是「图里现在有没有环」）。
+ *
+ * `wouldCycle(team, from, to)` 问的是「从 `from` 出发的链上有没有 `to`」。它把**这一对
+ * 成员已有的边**也算进去：`Lead → Worker` 派过一次之后，Worker 名下那条任务写着
+ * `dispatchedBy: Lead`，于是从 `Lead` 出发走一步就撞上 `Worker` —— 明明加的正是这条边。
+ *
+ * 这在"一个成员同时只跑一轮"的时代看不到：第一单派完目标就 busy 了，`claimTicket` 的
+ * ④ 名额闸在 ⑥ 判环之前就把它挡住，第 2、3 条只会被记成"排队"，永远走不到判环。
+ * 并发放开之后（P2 / M1）它们真的会走到这里 —— `e2e-multi-task` 长期红就是这个：
+ * 3 条任务只跑了 1 条，另两条的 work 一直 `queued`。
+ *
+ * ## 为什么可以把「同一对成员的已有边」整批剔掉
+ *
+ * 加一条**与已有边完全相同**的边，不改变任何可达性：既然 `from→to` 已经在图里，这条边
+ * 能连通的节点本来就连通了。所以它**不可能**因此新造出环。真正要判的是"除了这条边之外，
+ * 从 `to` 能不能走回 `from`" —— 那才是新边闭合出的环。
+ *
+ * 剔完再问，`Alice → Bob` 之后 `Bob → Alice` 仍然是环（那是另一对方向，不在剔除之列），
+ * §G4 的用例照旧成立。
+ *
+ * @param {object} team
+ * @param {{ id: string }} task - 这次要派的任务（它自己也算同一条边）。
+ * @param {string} fromAgentId - 派活的人。
+ * @param {string} toAgentId - 接活的人。
+ * @returns {boolean} 加这条边会成环时为 `true`。
+ */
+function cycleAfterAddingEdge(team, task, fromAgentId, toAgentId) {
+  const tasks = isRecord(team?.tasks) ? team.tasks : {}
+  const without = {}
+  for (const [id, item] of Object.entries(tasks)) {
+    // ① 这次要派的那条任务自己：它的边还没落盘。
+    if (id === task?.id) continue
+    // ② 与它完全相同的边：重复添加不改变可达性，见上面的论证。
+    const sameEdge = isRecord(item) && item.assignee === toAgentId && item.dispatchedBy === fromAgentId
+    if (sameEdge) continue
+    without[id] = item
+  }
+  return wouldCycle({ ...team, tasks: without }, fromAgentId, toAgentId)
 }
 
 /**

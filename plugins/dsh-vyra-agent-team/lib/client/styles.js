@@ -145,6 +145,103 @@ export const CSS = [
   '.at-badge--working{color:var(--dsw-alias-state-business-primary);border-color:var(--dsw-alias-state-business-primary)}',
   '.at-badge--failed{color:var(--dsw-alias-state-error-primary);border-color:var(--dsw-alias-state-error-primary)}',
   '.at-badge--blocked{color:var(--dsw-alias-state-warn-primary);border-color:var(--dsw-alias-state-warn-primary)}',
+  // 待用户处理：用错误色而不是警告色 —— 它不是“可能会有问题”，而是“这个 Bot 不会再干活了”。
+  '.at-badge--needs-attention{color:var(--dsw-alias-state-error-primary);border-color:var(--dsw-alias-state-error-primary);font-weight:600}',
+  // ---- 关系图（P1 / 设计 §10.2）---------------------------------------------
+  // 容器可滚动：图可能比面板宽，但**不能让面板自己撑开**
+  '.at-graphwrap{flex:1;min-height:0;overflow:auto;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-layer-1)}',
+  '.at-graph{display:block}',
+  // 节点：三种形状各自可辨（领队圆角度更大、任务用虚线边框）
+  '.at-gnode rect{fill:var(--dsw-alias-bg-layer-2);stroke:var(--dsw-alias-border-l2);stroke-width:1}',
+  '.at-gnode--lead rect{stroke:var(--dsw-alias-state-business-primary);stroke-width:2}',
+  '.at-gnode--task rect{stroke-dasharray:4 3}',
+  '.at-gnode--clickable{cursor:pointer}',
+  '.at-gnode--clickable:hover rect{stroke:var(--dsw-alias-state-business-primary)}',
+  '.at-gnodetext{fill:var(--dsw-alias-label-primary);font-size:12px;font-weight:600}',
+  '.at-gnodesub{fill:var(--dsw-alias-label-tertiary);font-size:10px}',
+  // 三种边三种颜色：派活（业务蓝）/ 依赖（中性）/ 汇报（成功绿）
+  '.at-edge--dispatch{stroke:var(--dsw-alias-state-business-primary);stroke-width:1.5;fill:none}',
+  '.at-edge--dependency{stroke:var(--dsw-alias-border-l2);stroke-width:1.2;stroke-dasharray:5 4;fill:none}',
+  '.at-edge--report{stroke:var(--dsw-alias-state-success-primary);stroke-width:1.2;stroke-dasharray:2 3;fill:none}',
+  '.at-glegend{flex:none;display:flex;gap:12px;align-items:center;font-size:11px;color:var(--dsw-alias-label-secondary);padding:4px 0}',
+  '.at-glegend i{display:inline-block;width:18px;height:0;border-top-width:2px;border-top-style:solid;vertical-align:middle;margin-right:4px}',
+  '.at-glegend .at-edge--dispatch{border-top-color:var(--dsw-alias-state-business-primary)}',
+  '.at-glegend .at-edge--dependency{border-top-color:var(--dsw-alias-border-l2);border-top-style:dashed}',
+  '.at-glegend .at-edge--report{border-top-color:var(--dsw-alias-state-success-primary);border-top-style:dotted}',
+  '.at-graphnote{flex:none;font-size:11px;color:var(--dsw-alias-label-tertiary)}',
+  // ---- 历史团队（P1 / §11.3）：已归档的那几支 ------------------------------------------
+  // 与诊断页同构（头一行 + 可滚的行区），因为两者都是"只读清单"。
+  // 归档只是"挪走"，所以这里的行**没有**红色、没有删除动作，只有一个「拉回主列表」。
+  '.at-archive{display:flex;flex-direction:column;gap:8px;flex:1;min-height:0;overflow:hidden}',
+  '.at-archivehead{display:flex;flex:none;align-items:center;gap:8px}',
+  '.at-archivetitle{margin:0;font-size:13px;font-weight:600;color:var(--dsw-alias-label-primary)}',
+  '.at-archivecount{font-size:11px;color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums}',
+  '.at-archivehint{margin:0;flex:none;font-size:11px;line-height:1.6;color:var(--dsw-alias-label-tertiary)}',
+  '.at-archiverows{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:6px}',
+  '.at-archiverow{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-2)}',
+  '.at-archiverowbody{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}',
+  '.at-archiverowname{font-size:13px;font-weight:600;color:var(--dsw-alias-label-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+  '.at-archiverowwhen{font-size:11px;color:var(--dsw-alias-label-tertiary)}',
+  // ---- 计划审阅卡（P1 staging / §10.5）：概览页最上面的一道闸 --------------------------
+  // 它比普通卡片显眼一档（左侧一道 business 色竖条）：这是**唯一**一个"你不点它就不动"的地方。
+  '.at-plan{flex:none;display:flex;flex-direction:column;gap:8px;padding:12px 14px;border:1px solid var(--dsw-alias-state-business-primary);border-left-width:3px;border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-1)}',
+  '.at-planhead{display:flex;align-items:center;gap:8px;flex-wrap:wrap}',
+  '.at-plantitle{font-size:13px;font-weight:650;color:var(--dsw-alias-label-primary)}',
+  '.at-planstate{font-size:10.5px;line-height:16px;padding:0 5px;border-radius:var(--dsw-radius-sm);border:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-secondary)}',
+  '.at-planstate--awaiting_approval{border-color:var(--dsw-alias-state-business-primary);color:var(--dsw-alias-state-business-primary)}',
+  '.at-planstate--approved{border-color:var(--dsw-alias-state-success-primary);color:var(--dsw-alias-state-success-primary)}',
+  '.at-planstate--discarded{color:var(--dsw-alias-state-idle-primary)}',
+  '.at-planwaited{margin-left:auto;font-size:11px;color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums}',
+  '.at-plansum{margin:0;font-size:12.5px;line-height:1.7;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}',
+  '.at-plancols{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}',
+  '.at-plancol{display:flex;flex-direction:column;gap:4px;min-width:0}',
+  '.at-plancoltitle{margin:0;font-size:11px;font-weight:600;letter-spacing:.02em;color:var(--dsw-alias-label-tertiary)}',
+  '.at-planlist{margin:0;padding-left:16px;font-size:12px;line-height:1.8;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}',
+  '.at-planwho{color:var(--dsw-alias-label-tertiary)}',
+  '.at-plannone{margin:0;font-size:11.5px;color:var(--dsw-alias-label-tertiary)}',
+  '.at-plannote{margin:0;font-size:11px;line-height:1.6;color:var(--dsw-alias-label-tertiary)}',
+  '.at-planactions{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;border-top:1px solid var(--dsw-alias-border-l1);padding-top:8px}',
+  // ---- 「待你处理」横幅（P2 §12.1 / §5.3）：收起与展开都显示 -----------------------------
+  // 用 warn 色而不是 error：它不是"失败了"，是"卡住了，等你处理"。三种来源（blocked /
+  // paused / 待核实）共用一条样式 —— 用户要做的是同一件事，分成三条只是噪音。
+  '.at-attention{display:flex;align-items:flex-start;gap:8px;margin:0 13px 10px;padding:8px 10px;border:1px solid var(--dsw-alias-state-warn-primary);border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-layer-2)}',
+  '.at-attentionicon{flex:none;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;background:var(--dsw-alias-state-warn-primary);color:var(--dsw-alias-bg-layer-1);font-size:11px;font-weight:700;line-height:1}',
+  '.at-attentionbody{display:flex;flex-direction:column;gap:2px;min-width:0}',
+  '.at-attentiontext{font-size:12px;line-height:1.6;color:var(--dsw-alias-label-primary);overflow-wrap:anywhere}',
+  '.at-attentionnote{font-size:11px;line-height:1.6;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}',
+  '.at-attentionclear{margin-left:auto;flex:none;align-self:center}',
+  // ---- 活动浮层（P1 / §10.1 `shell.overlay`）----
+  // ⚠️ 根节点 `pointer-events:none` 是**必须的**：宿主的 `shell.overlay` 整层点击穿透，
+  //    但插件自己铺一层全屏 div 会把它盖住 —— 用户会点哪儿都没反应。本体再 `auto` 收回。
+  '.at-ov{position:fixed;z-index:60;pointer-events:none}',
+  '.at-ov--pill{right:16px;bottom:16px}',
+  '.at-ov--docked{right:16px;top:56px}',
+  '.at-ov--floating{inset:0}',
+  '.at-ovfloat{position:absolute}',
+  '.at-ovpanel{display:flex;flex-direction:column;gap:6px;width:248px;max-height:60vh;overflow:auto;padding:10px 12px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-1);box-shadow:0 8px 24px rgba(0,0,0,.16);pointer-events:auto}',
+  '.at-ovpill{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border:1px solid var(--dsw-alias-border-l1);border-radius:999px;background:var(--dsw-alias-bg-layer-1);box-shadow:0 4px 14px rgba(0,0,0,.14);cursor:pointer;pointer-events:auto;font-size:12px;color:var(--dsw-alias-label-primary)}',
+  '.at-ovpill--active{border-color:var(--dsw-alias-state-business-primary)}',
+  '.at-ovpill--error{border-color:var(--dsw-alias-state-error-primary);color:var(--dsw-alias-state-error-primary)}',
+  '.at-ovpill--idle{color:var(--dsw-alias-label-tertiary)}',
+  '.at-ovpilldot{width:6px;height:6px;border-radius:50%;background:var(--dsw-alias-state-business-primary);flex:none}',
+  '.at-ovpill--error .at-ovpilldot{background:var(--dsw-alias-state-error-primary)}',
+  '.at-ovpill--idle .at-ovpilldot{background:var(--dsw-alias-label-tertiary)}',
+  '.at-ovhead{display:flex;align-items:center;gap:6px;flex:none}',
+  '.at-ovtitle{font-size:12px;font-weight:650;color:var(--dsw-alias-label-primary);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+  '.at-ovcount{font-size:11px;color:var(--dsw-alias-label-tertiary);flex:none;font-variant-numeric:tabular-nums}',
+  '.at-ovrows{display:flex;flex-direction:column;gap:2px}',
+  '.at-ovrow{display:flex;align-items:center;gap:6px;padding:5px 6px;border:0;border-radius:var(--dsw-radius-sm);background:transparent;cursor:pointer;text-align:left;font-size:12px;color:var(--dsw-alias-label-primary)}',
+  '.at-ovrow:hover{background:var(--dsw-alias-bg-layer-2)}',
+  '.at-ovrowdot{width:5px;height:5px;border-radius:50%;background:var(--dsw-alias-state-business-primary);flex:none}',
+  '.at-ovrowname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+  '.at-ovrowstate{font-size:10.5px;color:var(--dsw-alias-label-tertiary);flex:none}',
+  '.at-ovempty{margin:0;font-size:11.5px;color:var(--dsw-alias-label-tertiary)}',
+  // ---- 普通会话的 @ agent 类目（用户 2026-12-07）----
+  // ⚠️ 这里**没有**样式。第一版我画过自己的下拉框（`.at-mention*`），后来发现宿主的
+  //    `@` 本来就是 `inputTriggers` 那套系统 —— 菜单、分组、键盘导航、引用 chip 全由
+  //    宿主渲染。我们只是往里加了一组 source，不需要任何 CSS。
+  //    （留着那段 CSS 反而有害：它会让人以为浮层还是我们画的。）
+
   '.at-badge--delivered,.at-badge--completed{color:var(--dsw-alias-state-success-primary);border-color:var(--dsw-alias-state-success-primary)}',
   '.at-badge--pending,.at-badge--claimed,.at-badge--open{color:var(--dsw-alias-label-primary);border-color:var(--dsw-alias-border-l2)}',
   '.at-badge--unassigned,.at-badge--unknown,.at-badge--removed{color:var(--dsw-alias-state-idle-primary);border-color:var(--dsw-alias-border-l1)}',

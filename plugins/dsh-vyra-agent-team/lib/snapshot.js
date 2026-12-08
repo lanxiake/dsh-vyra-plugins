@@ -218,6 +218,7 @@ export const TASK_BADGE = Object.freeze(['open', 'blocked', 'claimed', 'running'
  *
  * | # | 徽标 | 判定 |
  * |---|---|---|
+ * | ⓪ | `needs-attention` | 被标了 `blocked` / `paused`（P2 §12.1，由 `failure-class` 写） |
  * | ① | `working` | `activity === 'working'`（活体优先） |
  * | ② | `failed` | 名下任一任务 `status === 'failed'` |
  * | ③ | `blocked` | 名下任一任务 `state === 'blocked'` |
@@ -226,10 +227,24 @@ export const TASK_BADGE = Object.freeze(['open', 'blocked', 'claimed', 'running'
  * | ⑥ | `unassigned` | 名下无任务 |
  * | ⑦ | `removed` | `status === 'removed'` |
  *
- * ⚠️ ①–⑥ 的顺序是规格原文；⑦ 的位置见 {@link agentBadge} 的说明。
+ * ⚠️ ①–⑥ 的顺序是规格原文；⑦ 与 ⓪ 的位置见 {@link agentBadge} 的说明。
+ *
+ * ⚠️ `needs-attention` **必须在这个数组里**：它是"徽标的全部取值"这份契约的一部分，
+ * 而 `test/snapshot.test.mjs` 有一条用例断言 `agentBadge()` 的每个返回值都在里面。
+ * 漏了它，那条用例就会在一个"真的被标了 blocked"的成员上红 —— 而这个成员恰恰是
+ * 最该被看见的那一个。
  * @type {ReadonlyArray<string>}
  */
-export const AGENT_BADGE = Object.freeze(['working', 'failed', 'blocked', 'delivered', 'pending', 'unassigned', 'removed'])
+export const AGENT_BADGE = Object.freeze([
+  'needs-attention',
+  'working',
+  'failed',
+  'blocked',
+  'delivered',
+  'pending',
+  'unassigned',
+  'removed',
+])
 
 /**
  * `depth` 的硬上限（DAG 最多画这么多列）。
@@ -655,6 +670,106 @@ function botsOf(rt, members, tasks = []) {
   })
 }
 
+/**
+ * 账本里"投递成立、入模未证实"的那批信（P2 §5.3 的 `needs_verification`）。
+ *
+ * ## 为什么它必须进快照
+ *
+ * `reconcile.js` 早就把这个结论算出来了，但它**只写了一行日志**。对用户来说那等于不存在：
+ * 一条活投出去了、模型可能读到也可能没读到，而面板上什么也看不见 —— 用户看到的是
+ * "我发了消息，Bot 一直没回"，然后只能重启或重发（重发会让模型看两遍）。
+ *
+ * 现在按**成员**汇成一句话（"N 条投递无法确认"），面板拿它显示一个"待核实"标。
+ *
+ * ## fail-closed，且**不重投**
+ *
+ * 这里只**读**账本，一个字节都不写 —— 是否重投是用户的决定。`reconcile.js` 的注释写得很
+ * 清楚：宿主没有跨投递去重，自动重投会让模型看见两遍同一句话。
+ *
+ * ## 账本读不出来时不编数字
+ *
+ * 回 `null`（"不知道"），不是 `[]`（"一条都没有"）。两者在界面上长得不一样：前者不显示
+ * 这个标，后者显示"0"——而"0"是一句谎言。
+ *
+ * @param {object | null} db - 账本（可能没有）。
+ * @param {string} teamId
+ * @returns {Promise<Map<string, number> | null>} agent id → 待核实条数；读不到就 `null`。
+ */
+async function needsVerificationByAgent(db, teamId) {
+  if (db === null || typeof db.unackedInbox !== 'function') return null
+  let rows
+  try {
+    rows = await db.unackedInbox(teamId)
+  } catch {
+    return null
+  }
+  if (!Array.isArray(rows)) return null
+  const counts = new Map()
+  for (const row of rows) {
+    const to = typeof row?.to === 'string' ? row.to : null
+    if (to === null) continue
+    counts.set(to, (counts.get(to) ?? 0) + 1)
+  }
+  return counts
+}
+
+/**
+ * 团队上的 `plan`（staging / §10.5）→ 面板能直接画的形状。
+ *
+ * 两种读法都要认：`team.plan`（`team_plan` / `team_approve` 写的那份）与老位置的
+ * `team.planReview`（规格 §3.2 的字段名，P0 的团队文件里可能只有它）。前者优先 ——
+ * 它是现在真正被工具写入的那个。
+ *
+ * **只取展示用的几项**（成员/任务清单里的每一条也只留名字与标题）：计划是给人看的，
+ * 不是第二份名册。`null` 表示这个团队没有计划。
+ *
+ * @param {unknown} team
+ * @returns {object | null}
+ */
+function planOfTeam(team) {
+  const source = isRecord(team) ? team : {}
+  const plan = isRecord(source.plan) ? source.plan : null
+  if (plan === null) {
+    // 老字段：只有状态、没有清单。仍然报出来（界面说"有一份计划在等审阅"），
+    // 但不编造成员与任务。
+    if (typeof source.planReview !== 'string' || source.planReview === '') return null
+    return {
+      state: source.planReview,
+      stagedAt: null,
+      approvedAt: null,
+      discardedAt: null,
+      by: null,
+      summary: '',
+      members: [],
+      tasks: [],
+    }
+  }
+  const listOf = (value) => (Array.isArray(value) ? value.filter(isRecord) : [])
+  return {
+    state: typeof plan.state === 'string' ? plan.state : '',
+    stagedAt: Number.isFinite(plan.stagedAt) ? plan.stagedAt : null,
+    approvedAt: Number.isFinite(plan.approvedAt) ? plan.approvedAt : null,
+    discardedAt: Number.isFinite(plan.discardedAt) ? plan.discardedAt : null,
+    feedbackAt: Number.isFinite(plan.feedbackAt) ? plan.feedbackAt : null,
+    by: typeof plan.by === 'string' ? plan.by : null,
+    summary: typeof plan.summary === 'string' ? plan.summary : '',
+    members: listOf(plan.members).map((member) => ({
+      name: typeof member.name === 'string' ? member.name : '',
+      role: typeof member.role === 'string' ? member.role : '',
+    })),
+    tasks: listOf(plan.tasks).map((task) => ({
+      subject: typeof task.subject === 'string' ? task.subject : '',
+      assignee: typeof task.assignee === 'string' ? task.assignee : '',
+      description: typeof task.description === 'string' ? task.description : '',
+    })),
+  }
+}
+
+/**
+ * 组装一份团队快照（规格 §10.4）。
+ * @param {object} rt - 运行时。
+ * @returns {unknown} `rt.get('agents')` 的活体服务（可能没有）。
+ */
 function liveServiceOf(rt) {
   if (!isRecord(rt) || typeof rt.get !== 'function') return undefined
   try {
@@ -1018,6 +1133,12 @@ export function agentBadge(input) {
 
   // ⑦ 已离队（规格把它写在最后，这里显式提到最前 —— 理由见 JSDoc）。
   if (status === 'removed') return 'removed'
+  // ①′ 待用户处理：被标了 `blocked`（凭据/余额）或 `paused`（模型跑飞）。
+  //
+  //   为什么压过"工作中"与"有失败"：它不是"某条任务的结果"，而是**这个成员不会再接活**。
+  //   用户要知道的不是"哪条活失败了"，而是"这个 Bot 需要我去修东西"。
+  //   两个标记都由 `lib/failure-class.js` 写进 `agent.blocked` / `agent.paused`。
+  if (isRecord(input) && (isRecord(input.blocked) || isRecord(input.paused))) return 'needs-attention'
   // ① 工作中：只认活体的 'working'。`'unknown'` 不是 `'working'`（没有证据不等于在跑）。
   if (activity === ACTIVITY.WORKING) return 'working'
   // ② 有失败：压过"已交付"（一个成员既交付了一条又失败了一条，用户要知道后者）。
@@ -1108,11 +1229,14 @@ async function readEventsOf(rt, root, teamId) {
  *     // —— 活体层（注册表，不会落后但可能是 unknown） ——
  *     activity: 'working' | 'idle' | 'unknown',
  *     // —— 派生层（只由本模块算，客户端不要重算） ——
- *     badge: 'working'|'failed'|'blocked'|'delivered'|'pending'|'unassigned'|'removed',
+ *     badge: 'needs-attention'|'working'|'failed'|'blocked'|'delivered'|'pending'|'unassigned'|'removed',
+ *     blocked: { reason?: string, message?: string, at?: number } | null, // 要用户修的东西
+ *     paused:  { reason?: string, message?: string, at?: number } | null, // 模型跑飞，暂停了
  *     progress: number,           // 0–100 整数；名下没有任务时 0
  *     counts: { total: number, completed: number, failed: number, cancelled: number },
  *     currentTask: string | null, // 名下最早的 in_progress 任务；claimed 不算
  *     unread: number | null,      // 待投递信件数；账本不可用时 null
+ *     needsVerification: number | null, // 投出去但没法确认模型读到的条数；账本不可用时 null
  *   }],
  *   tasks: [{                     // 按 id 升序
  *     id: string, subject: string, description: string,
@@ -1260,6 +1384,9 @@ async function runSnapshot(rt, teamId) {
     unread = null
     inbox = 'unavailable'
   }
+  // ④′ 待核实（P2 §5.3）：每条成员身上有几条"投出去了但没法确认模型读到"的信。
+  // 与上一步分开 try：它读的是另一张表，一边读不到不该把另一边也拖成 unavailable。
+  const needsVerification = await needsVerificationByAgent(db, teamId)
 
   // ⑤ 派生。任务先算（成员要按名下任务的状态算徽标与进度）。
   const table = taskTableOf(isRecord(team) && isRecord(team.tasks) ? team.tasks : {})
@@ -1295,14 +1422,32 @@ async function runSnapshot(rt, teamId) {
     //   `limit` 默认 4，非法值回落（`store.maxConcurrentTasksOf` 的同一套规则）。
     const busyCount = owned.filter((task) => ACTIVE_FOR_CONCURRENCY.has(task.status)).length
     const maxConcurrentTasks = maxConcurrentTasksOf(record)
+    // ★ 两个"这个人需要你去修东西"的标记（P2 §12.1，由 `lib/failure-class.js` 写）。
+    //
+    //   它们以前**没有进快照**，于是 `agentBadge` 里那条 `needs-attention` 判据永远拿不到
+    //   输入 —— 徽标写了、用例也绿（用例直接喂 `agentBadge`），但真机上**永远不会亮**。
+    //   这是"函数测过、链路没通"的典型：判据对，数据没送到。
+    const blocked = isRecord(record.blocked) ? record.blocked : null
+    const paused = isRecord(record.paused) ? record.paused : null
     return {
       ...record,
       activity,
-      badge: agentBadge({ activity, status: record.status, taskStates: work.map((task) => task.state) }),
+      badge: agentBadge({ activity, status: record.status, taskStates: work.map((task) => task.state), blocked, paused }),
+      // 原样给面板：`badge` 说"要你处理"，这两个字段说**为什么要处理**。
+      // 没有它们，用户只看到一个红点、不知道该去改什么。`null` = 没有被标。
+      blocked,
+      paused,
       progress,
       counts: { total, completed, failed, cancelled },
       currentTask: currentTaskOf(work),
       unread: unread === null ? null : (unread.get(id) ?? 0),
+      /**
+       * 待核实条数（P2 §5.3）：这条成员身上有几条"投出去了、但没法确认模型读到"的信。
+       *
+       * `null` = 账本读不到（**不是** 0）—— 面板据此不显示这个标，而不是显示一个假的 0。
+       * 数字 > 0 时面板显示"待核实 N 条"，点进去能看到"不重投"的说明。
+       */
+      needsVerification: needsVerification === null ? null : (needsVerification.get(id) ?? 0),
       // —— M3：并发的三个读数（面板直接显示，不重算）——
       busyCount,
       maxConcurrentTasks,
@@ -1343,7 +1488,35 @@ async function runSnapshot(rt, teamId) {
       name: typeof team.name === 'string' ? team.name : '',
       phase: typeof team.phase === 'string' ? team.phase : 'running',
       halted: team.halted === true,
+      /**
+       * 谁是这个团队的 Lead（P1 关系图的"居中"判据、`shell.overlay` 的 owner-gate）。
+       *
+       * ⚠️ 以前**没有这个字段**：`graph-view.js` 的 `team.leadId` 永远是 `undefined`，
+       * 于是"Lead 居中"那条布局从未生效 —— 所有成员按名册顺序排在环上，看起来是对的，
+       * 只是 Lead 不一定在中间。这类"少一个字段，布局静默降级"的问题不会报错。
+       */
+      leadId: typeof team.leadId === 'string' ? team.leadId : null,
     },
+    /**
+     * 计划审阅（staging / §10.5）：`team_plan` 把分工摆出来，用户批了才开跑。
+     *
+     * **只给面板要展示的那几样**，不是把名册再发一遍：
+     *
+     * | 字段 | 用途 |
+     * |---|---|
+     * | `state` | `awaiting_approval` / `awaiting_feedback` / `approved` / `discarded` |
+     * | `stagedAt` | "等了你多久" |
+     * | `summary` | 一句话说明这份计划要干什么 |
+     * | `members` / `tasks` | 表单式的清单（名字 + 角色 / 标题 + 负责人） |
+     *
+     * `null` = 这个团队没有待审计划（不是"读不到"，那样客户端没法区分）。
+     * 已经批准 / 放弃的计划**仍然原样给** —— 界面据此说"已批准"，而不是把整块撤掉让人
+     * 以为计划没了。
+     *
+     * ⚠️ 不参与 `revision`（`KEY_FIELDS` 里没有它）：计划是**给人看的**，改一句说明
+     * 不该让整份快照的 ETag 变掉。真正改变调度的是 `team.phase`，那个在 `KEY_FIELDS` 里。
+     */
+    plan: planOfTeam(team),
     agents: members,
     tasks,
     // 环上的任务 id（升序）。客户端判"这个团队含环、DAG 面板要降级"就用它 —— 不要用

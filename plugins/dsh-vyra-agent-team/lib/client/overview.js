@@ -101,6 +101,45 @@ export function overviewCards(bots, input = {}) {
       isLead: bot.isLead === true,
       expanded: expandedOf[header.id] === true,
       /**
+       * 「待你处理」那一块（P2 §12.1 / §5.3）：被标 `blocked` / `paused`，或者有投递
+       * 无法确认（`needsVerification > 0`）。
+       *
+       * 三个来源合成**一条**横幅：用户要做的是同一件事 —— 去看一眼并决定怎么处理。
+       * 分成三条只会让屏幕上出现三个黄条、却都指向同一个动作。
+       *
+       * `null` = 没有任何要处理的（不占位）。`needsVerification === null`（账本读不到）
+       * **不算**"有待核实"：不知道的事情不能拿来催用户。
+       */
+      attention: (() => {
+        const blocked = bot.blocked !== null && typeof bot.blocked === 'object' ? bot.blocked : null
+        const paused = bot.paused !== null && typeof bot.paused === 'object' ? bot.paused : null
+        const unverified = Number.isInteger(bot.needsVerification) && bot.needsVerification > 0 ? bot.needsVerification : 0
+        if (blocked === null && paused === null && unverified === 0) return null
+        // 具体原因优先用服务端写的那句（它是给用户看的话）；没有就退回一句固定的。
+        const reason = typeof blocked?.message === 'string' && blocked.message !== ''
+          ? blocked.message
+          : typeof paused?.message === 'string' && paused.message !== ''
+            ? paused.message
+            : ''
+        const kind = blocked !== null ? 'blocked' : paused !== null ? 'paused' : 'unverified'
+        return {
+          kind,
+          message: reason,
+          // 有具体原因时那条就是标题；没有才用固定文案。
+          text: reason !== ''
+            ? reason
+            : kind === 'unverified'
+              ? t('bots.attention.unverified', { n: unverified })
+              : t('bots.attention.' + kind),
+          unverified,
+          // 待核实那一条要说清"不重投"：用户最可能的反应就是"那就再发一次"，而那会让
+          // 模型看见两遍同一句话。
+          note: unverified > 0 ? t('bots.attention.unverifiedNote', { n: unverified }) : '',
+          // 「我处理好了」的按钮文案。只有 blocked / paused 会用到（待核实不给按钮）。
+          clearLabel: t('bots.attention.clear'),
+        }
+      })(),
+      /**
        * 「正在处理」状态（用户 2026-12-04：像 DSH 子 Agent 对话那样，能看到 Agent 在做什么）。
        * 与聊天里的状态条同一个来源（`botActivity`），概览卡上只画一行摘要，点它进私聊。
        */

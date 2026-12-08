@@ -95,3 +95,13 @@ wf2.tmp.json
 *.pre-merge-backup
 report15fix.cjs
 wf2.tmp.json
+
+# Probe and screenshot artefacts: regenerated per run, machine-specific.
+.probe-shots/
+plugins/*/.probe/
+
+# Editor / merge-tool backups (*.orig / *.rej). One of these once slipped in as
+# plugins/dsh-vyra-agent-team/lib/group.js.orig -- a 109 KB stale copy that was
+# nearly committed as source.
+*.orig
+*.rej

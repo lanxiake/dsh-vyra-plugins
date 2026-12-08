@@ -3706,6 +3706,50 @@
           "member"
         ]
       }
+    },
+    {
+      "name": "dsh-vyra-dsh-pilot",
+      "title": {
+        "en": "DSH Pilot",
+        "zh": "DSH 遥控领航员"
+      },
+      "description": {
+        "en": "Drive a real, running DeepSeek Harness from outside the window: a vyra-pilot CLI plus a dsh_pilot tool that create and prompt sessions, operate the console surface, call agent teams, inspect jobs, and replay asserted walkthroughs. Ships an agent skill so the model discovers the capability on its own, and applies the host auth fence rather than trusting loopback alone.",
+        "zh": "从外部驱动真实运行的 DeepSeek Harness：vyra-pilot 命令行加 dsh_pilot 工具，可建会话并对话、操作整机控制台、调用 Agent 团队、查看后台任务，并把一串操作写成可回放的断言脚本。自带 Agent 技能，模型能自己发现这套能力；端点走宿主鉴权栅栏，而不是只凭「本机就是可信」。"
+      },
+      "author": "lanxiake",
+      "homepage": "https://github.com/lanxiake/dsh-vyra-plugins#readme",
+      "repository": {
+        "url": "https://github.com/lanxiake/dsh-vyra-plugins",
+        "directory": "plugins/vyra-dsh-pilot"
+      },
+      "versions": [
+        {
+          "version": "0.1.0",
+          "publishTimestamp": 1796637600,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/lanxiake/dsh-vyra-plugins.git",
+            "commit": "c336d9f580316c95d82184b6d03472168836e211",
+            "path": "plugins/vyra-dsh-pilot"
+          }
+        }
+      ],
+      "metadata": {
+        "category": "agent-runtime",
+        "keywords": [
+          "pilot",
+          "cli",
+          "rpc",
+          "automation",
+          "session",
+          "walkthrough",
+          "skill",
+          "遥控",
+          "自动化",
+          "测试"
+        ]
+      }
     }
   ],
   "workbenches": [

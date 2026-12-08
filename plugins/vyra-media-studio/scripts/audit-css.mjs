@@ -103,12 +103,17 @@ const rules = [
   ['braces balanced', open === close],
   ['no bare values leaking into selectors', junk.length === 0],
   ['.ms-btn present', selectors.includes('.ms-btn')],
-  ['.ms-btn is transparent', /\.ms-btn \{[^}]*background-color: transparent/.test(css)],
+  ['.ms-btn paints a surface of its own', /\.ms-btn \{[^}]*background-color: color-mix\(/.test(css)],
   ['.ms-btn is 999px rounded', /\.ms-btn \{[^}]*border-radius: 999px/.test(css)],
-  ['only .ms-primary paints a button with the accent', /\.ms-btn\.ms-primary \{[^}]*background-color: var\(--gh-accent\)/.test(css)],
+  ['only .ms-primary paints a button with a pastel', /\.ms-btn\.ms-primary \{[^}]*background-color: var\(--gh-mint\)/.test(css)],
   ['no rotate anywhere', !css.includes('rotate(')],
-  ['accent uses a host token', /--gh-accent: var\(--dsw-alias-[a-z-]+\)/.test(css)],
+  ['hover never slides sideways', !/hover[^{]*\{[^}]*translateX/.test(css)],
+  ['accent uses a host token', /--gh-accent: var\(--dsw-alias-[a-z0-9-]+\)/.test(css)],
+  ['the pastel palette is defined for light', /--gh-mint: color-mix\(/.test(css)],
+  ['the pastel palette is restated for dark', /body\[data-ds-dark-theme\] \.ms-root \{[^}]*--gh-mint:/.test(css)],
+  ['a selected row takes a fill AND its label', /\[aria-current="true"\][^{]*\{[^}]*(background-color: var\(--gh-fill\)[^}]*color: var\(--gh-on-fill\)|color: var\(--gh-on-fill\)[^}]*background-color: var\(--gh-fill\))/.test(css)],
   ['no literal colours outside light-dark()', !/#[0-9a-f]{3,8}\b/i.test(css.replace(/light-dark\([^)]*\)/g, ''))],
+  ['no debug placeholder left behind', !/magenta|\b255,\s*0,\s*255\b/.test(css)],
 ]
 
 let failed = 0

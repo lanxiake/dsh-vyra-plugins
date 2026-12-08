@@ -424,7 +424,8 @@ export function botNavRow(bot, options = {}) {
  * 「Bot 管理」是 2026-12-03 新增：创建 / 编辑 / 预览 / 删除是另一类动作，
  * 混在概览的任务看板里会让"看状态"与"改配置"互相挡路。
  */
-export const VIEW_IDS = Object.freeze(['home', 'bots', 'chat', 'settings', 'diag'])
+// P1 / §10.2：关系图是一个独立视图（与概览并列，不是它的一个展开面板）。
+export const VIEW_IDS = Object.freeze(['home', 'bots', 'graph', 'chat', 'settings', 'diag', 'archive'])
 
 /**
  * 视图入口（侧栏下半段）。

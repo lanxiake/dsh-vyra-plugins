@@ -154,6 +154,16 @@ export const CLIENT_OPS = Object.freeze([
   'create-bot',
   'save-bot',
   'delete-bot',
+  // P1：历史团队归档 / 拉回。归档**不删数据**，只是让 `list-teams` 的那一支进"历史"栏。
+  // 与宿主 `web-routes.js` 的 OP 表逐个对齐（同一道闸门，见上）。
+  'archive-team',
+  'unarchive-team',
+  // P1 staging：计划审阅的三个用户动作（批准 / 要改 / 放弃）。
+  'approve-plan',
+  'request-plan-feedback',
+  'discard-plan',
+  // P2 §12.1：用户修好之后手动清掉 blocked / paused 标记。
+  'clear-member-block',
 ])
 
 /** 需要幂等键的 op（只有群发言）。 */

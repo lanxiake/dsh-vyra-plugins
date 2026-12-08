@@ -107,12 +107,13 @@
  *
  * @module dsh-vyra-agent-team/group
  */
-import { resolveAudience } from './mentions.js'
+import { registerAgentIds, resolveAudience } from './mentions.js'
 import { newTaskId } from './ids.js'
 import { activityDetailOf, mayWake } from './members/presence.js'
 import { appendEvent, readEvents } from './state/events.js'
 import { __addTask } from './state/team.js'
 import { unsatisfiedDependencies, statusFromTasks } from './tasks.js'
+import { RECONCILE_VERDICT, reconcileWork } from './reconcile.js'
 
 /**
  * 一条群消息的长度上限。超过就拒绝而不是截断（见模块注释第 6 节）。
@@ -1056,6 +1057,96 @@ async function reconcileOrphans(db, teamId, team, agentId) {
 }
 
 /**
+ * 重启对账的**第二条**路：work 还"活着"（有任务指着它），但账上可能卡在一个假象里。
+ *
+ * `reconcileOrphans` 只收"推不出活来"的孤儿；它**不看时间戳**，所以「投递了但模型从没
+ * 读到」这一类它完全不知道 —— 那条 work 会永远 `running`，成员的名额被它永久占住。
+ *
+ * 这里按规格 §5.3 的三条判据逐条处置（实现在 `lib/reconcile.js`，纯函数、可单测）：
+ *
+ * | 账上 | 判 | 动作 |
+ * |---|---|---|
+ * | `acked_at` 有 + 会话活着 | `adopt_live` | **不动**（它真的在读/在跑） |
+ * | `acked_at` 有 + 会话没了/问不出 | `needs_verification` | 判失败，把名额还回来 |
+ * | `delivered_at` 有、`acked_at` 无 | `needs_verification` | **不重投**，只留痕 |
+ * | `claimed_at` 有、`delivered_at` 无 | `requeue` | 退回队列（这条信从没到过宿主） |
+ *
+ * ## 为什么只处理"有任务指着它、且任务还在跑"的那几条
+ *
+ * 已经结算的 work 由 `settleWork` 的幂等兜住；推不出活来的由 `reconcileOrphans` 收掉。
+ * 这里补的是中间那一档 —— 任务仍是 `in_progress`、work 仍是 `running`，但投递那一环
+ * 从来没成立。**只有这一档需要判**，也只该由这里判。
+ *
+ * @param {object} db - 账本。
+ * @param {string} teamId
+ * @param {object} team - 名册（用来找任务的 `sessionId` 与状态）。
+ * @param {string} agentId
+ * @param {object} rt - 只为读活体会话（`rt.agents.get`）。
+ * @returns {Promise<{ adopted: string[], requeued: string[], flagged: string[], detail: string }>}
+ */
+async function reconcileDeliveries(db, teamId, team, agentId, rt) {
+  const adopted = []
+  const requeued = []
+  const flagged = []
+  if (typeof db.listOpenWorks !== 'function' || typeof db.__inboxRows !== 'function') {
+    return { adopted, requeued, flagged, detail: '账本没有 listOpenWorks / __inboxRows，跳过投递对账' }
+  }
+  let open = []
+  try {
+    open = await db.listOpenWorks(teamId)
+  } catch (error) {
+    return { adopted, requeued, flagged, detail: `读 openWorks 失败：${String(error?.message ?? error)}` }
+  }
+  const tasks = isRecord(team?.tasks) ? team.tasks : {}
+
+  for (const work of open) {
+    if (!isRecord(work) || work.to !== agentId || isSettledWork(work)) continue
+    // 只处理"任务还在跑"的那一档：别的一律交给 reconcileOrphans 或 settleWork。
+    const owner = Object.values(tasks).find((task) => isRecord(task)
+      && isRecord(task.outgoing) && task.outgoing.workId === work.id)
+    if (owner === undefined || !['claimed', 'in_progress'].includes(owner.status)) continue
+
+    let rows = []
+    try {
+      rows = db.__inboxRows(work.id)
+    } catch {
+      continue
+    }
+    const verdict = reconcileWork({
+      work,
+      inboxRows: rows,
+      sessionId: typeof owner.sessionId === 'string' ? owner.sessionId : null,
+      // "问不出来"必须与"不在"区分开：`activityDetailOf` 的 `absent` 才是明确的"这一条会话没了"。
+      liveOf: (sessionId) => {
+        const live = typeof rt?.agents?.get === 'function' ? rt.agents.get(sessionId) : undefined
+        return live ?? null
+      },
+    })
+
+    if (verdict.verdict === RECONCILE_VERDICT.ADOPT_LIVE) {
+      adopted.push(work.id)
+      continue
+    }
+    if (verdict.verdict === RECONCILE_VERDICT.REQUEUE) {
+      try {
+        if (typeof db.yieldWork === 'function') await db.yieldWork(work.id, 'queued')
+        requeued.push(work.id)
+      } catch {
+        flagged.push(work.id)
+      }
+      continue
+    }
+    if (verdict.verdict === RECONCILE_VERDICT.NEEDS_VERIFICATION) flagged.push(work.id)
+  }
+
+  const bits = []
+  if (adopted.length > 0) bits.push(`接管 ${adopted.length} 条仍在跑的活`)
+  if (requeued.length > 0) bits.push(`退回队列 ${requeued.length} 条（投递从没成立）`)
+  if (flagged.length > 0) bits.push(`待核实 ${flagged.length} 条（投递成立、入模未证实，不重投）`)
+  return { adopted, requeued, flagged, detail: bits.join('；') }
+}
+
+/**
  * 给一个应答者建一条任务；必要时同时建一条 work。
  *
  * ## 为什么建 work 在 `mutateTeam` 的**回调里**
@@ -1337,10 +1428,19 @@ export async function onUserMessage(rt, teamId, text, turn, options = {}) {
 
   // ④ 判定。广播与 agents **一起取用**（Task 8 的裁定：只读 `parseMentions` 会让
   //    `@all` 静默地无人应答）。
-  const names = Object.values(isRecord(team?.agents) ? team.agents : {})
+  const roster = Object.values(isRecord(team?.agents) ? team.agents : {})
     .filter(isAgent)
+  const names = roster
     .map((record) => record.name)
     .filter((name) => typeof name === 'string')
+  // ★ 让解析器也认 `@agentId`（2026-12-07，「需求官」审查出来的静默失败面）。
+  //
+  //   引用 chip 的 `ref` 是 agentId；我们的 codec 把它序列化成 `@名字`（这条对），
+  //   但宿主某些路径（剪贴板 / 草稿恢复 / markdown 化）可能让正文里出现 `@a_6d1fcec1`。
+  //   只按名字匹配时那种正文会**静默回退给 Lead** —— 用户以为叫了架构师。
+  //
+  //   `names` 是这里现造的数组，所以把 id 表登记在**它**上面（解析时传的同一个容器）。
+  registerAgentIds(names, roster)
   const audience = resolveAudience(text, names)
 
   // ★ M4：@ 了一个名册里没有的人。
@@ -1668,6 +1768,12 @@ export async function onMemberIdle(rt, teamId, agentId) {
   let promoted = null
   let blockedNote = null
   let reconciled = []
+  /**
+   * "名下有 work 挂着、但那 work 还在 `queued`" —— 需要**叫醒一次**调度器。
+   * 在锁内判定（`needsKick` 的局部变量），锁外统一出口。
+   * @type {{ taskId: string | null, workId: string, attempt: number } | null}
+   */
+  let kick = null
   try {
     await rt.mutateTeam(teamId, async (fresh) => {
       const current = fresh?.agents?.[agentId]
@@ -1693,6 +1799,11 @@ export async function onMemberIdle(rt, teamId, agentId) {
       // ① 对账：先把自己名下推不出活来的 work 收掉（I1）。
       const swept = await reconcileOrphans(db, teamId, fresh, agentId)
       reconciled = swept.settled
+      // ①b 投递对账（P2 规格 §5.3）：adopt_live / requeue / needs_verification。
+      //     顺序在孤儿对账**之后**：先收掉"推不出活来"的那一批，剩下的才谈投递那一环。
+      //     `requeue` 只改**账本**（`db.yieldWork`），名册一个字节都不动，所以这里不需要重读。
+      const deliveries = await reconcileDeliveries(db, teamId, fresh, agentId, rt)
+      if (deliveries.detail !== '') warn(rt, `投递对账：${teamId}/${agentId} ${deliveries.detail}`)
       // ② 判忙：只有"真的占着它"的 work 才算忙（I1）。
       const open = typeof db.listOpenWorks === 'function' ? await db.listOpenWorks(teamId) : []
       const held = open.filter((work) => work.to === agentId && workHolds(fresh, work))
@@ -1704,16 +1815,78 @@ export async function onMemberIdle(rt, teamId, agentId) {
       //
       //   队列里等待的那句不丢：它的任务仍在 `pending`，这一轮答完之后的下一条闲置边
       //   会把它补上（下面的 `pickQueuedFor` 按 id 升序挑，顺序即用户说话的先后）。
-      const chatHeld = held.some((work) => {
+      // ★ 把名下挂着 work 的分成两类，它们对"名额"的意义**完全不同**：
+      //
+      //   | 类别 | 含义 | 占名额？ |
+      //   |---|---|---|
+      //   | `queued` | 建出来了、但**调度器还没领**（那次派单失败回滚了） | **不占** |
+      //   | `running` 等 | 已经在投 / 模型正在跑 | 占 |
+      //
+      //   旧代码把两者混在 `held` 里，于是 `held.length >= limit` 会被 `queued` 的 work
+      //   顶满 —— 一个明明空闲的 Bot 被判成"已满"。以前看不出来只是因为
+      //   `queuedWorks` 分支无条件先 return 了；那**不是正确**，是两层 bug 互相掩盖。
+      const queuedWorks = []
+      const holdingWorks = []
+      for (const work of held) {
+        const status = await workStatusOf(db, work.id)
+        if (status === 'queued') {
+          queuedWorks.push(work)
+        } else {
+          holdingWorks.push(work)
+          // 状态前进了（已经不在队列里）→ 它的"白试次数"清零（见 kickDecisionOf）。
+          forgetKick(rt, work.id)
+        }
+      }
+      /**
+       * 主对话是否**真的**在占着这条会话。
+       *
+       * ⚠️ 只数 `holdingWorks`（已经在投 / 在跑的那些）：`queued` 的 chat work **还没投出去**，
+       * 主对话根本没有"正在进行的一轮"。第一版用 `held` 判，于是刚 `say` 出来的那条 chat
+       * work（那时必然是 `queued`）被当成"主对话正在答" → 回 `busy` → 永远没人叫醒 → 死路。
+       */
+      const chatHeld = holdingWorks.some((work) => {
         const owner = Object.values(isRecord(fresh?.tasks) ? fresh.tasks : {})
           .find((task) => isRecord(task) && isRecord(task.outgoing) && task.outgoing.workId === work.id)
         return isRecord(owner) && owner.kind === 'chat'
       })
+      /**
+       * ★ 挑一条**还值得叫醒**的 queued work。
+       *
+       * 一条 queued 的 work 反复 kick 却还躺在队列里，说明它根本派不出去（物化一直失败 /
+       * 投递一直失败 / 那条 work 的信箱已经空了）。没有上限就是活锁："kick → 派不出去 →
+       * 闲置边 → 再 kick"，每次都真的去建会话、去投递、刷日志，结果永远是「待派工」。
+       *
+       * ⚠️ **超限的 work 只是"不再为它 kick"，绝不能让整个成员跟着停下**。
+       * 这是本轮真实团队审查抓出来的高危缺陷：第一版在超限时直接 `return`，而那条 work
+       * 仍然躺在 `held` 里，于是 —— 每次闲置边都在这里返回，后面的名额闸与补单循环
+       * **永远走不到**，该成员名下所有其它排队任务一起冻死。那就是把"一条卡死"放大成
+       * "全队卡死"，恰好是要消灭的那个东西。
+       *
+       * 所以：超限的 work 从 `holdingWorks` / `queuedWorks` 里**摘掉**，继续往下走。
+       */
+      let needsKick = null
+      let exhausted = null
+      for (const work of queuedWorks) {
+        const decision = kickDecisionOf(rt, work.id)
+        if (decision.kick) {
+          const owner = Object.values(isRecord(fresh?.tasks) ? fresh.tasks : {})
+            .find((task) => isRecord(task) && isRecord(task.outgoing) && task.outgoing.workId === work.id)
+          needsKick = {
+            taskId: isRecord(owner) && typeof owner.id === 'string' ? owner.id : null,
+            workId: work.id,
+            attempt: decision.attempt,
+          }
+          break
+        }
+        // 超限：记下来（只告警一次），但**继续看下一条**、并且不挡住补单。
+        exhausted = exhausted ?? { workId: work.id, attempts: decision.attempt, firstWarn: decision.firstWarn }
+      }
       // ★ 并发闸门（设计 §3.4f / 评审 H-2）：名额按 **Bot** 算，不再是"有活就不接"。
       //   上限从 `rt.botOf` 读；老装配没给这个入口 → 1 条，与改造前逐字一致。
+      //   ⚠️ 只数 `holdingWorks`：`queued` 的 work 还没被调度器领走，不占名额。
       const limit = concurrencyLimitOf(rt, teamId, agentId)
-      if (held.length >= limit) {
-        cancelled = { reason: 'busy', detail: `名下已满 ${held.length}/${limit}（${held[0].id}）` }
+      if (holdingWorks.length >= limit) {
+        cancelled = { reason: 'busy', detail: `名下已满 ${holdingWorks.length}/${limit}（${holdingWorks[0].id}）` }
         return
       }
       if (chatHeld) {
@@ -1725,7 +1898,7 @@ export async function onMemberIdle(rt, teamId, agentId) {
       //   `limit` 就停。老注释担心的"一次事件开出一串活"仍然被守住，只是上界从"1"变成"Bot 的配置"。
       const promotedIds = []
       let blockedBy = null
-      while (held.length + promotedIds.length < limit) {
+      while (holdingWorks.length + promotedIds.length < limit) {
         const target = pickQueuedFor(fresh, agentId, { exclude: [...promotedIds, ...(blockedBy === null ? [] : [blockedBy.taskId])] })
         if (target === null) break
         if (isRecord(target.outgoing) && typeof target.outgoing.workId === 'string') {
@@ -1747,8 +1920,15 @@ export async function onMemberIdle(rt, teamId, agentId) {
         workId = workId === null ? workIdNow : workId
         promotedIds.push(target.id)
       }
-      if (promotedIds.length === 0) {
+      if (promotedIds.length === 0 && needsKick === null) {
+        if (exhausted !== null) {
+          // 名下只有那条派不出去的 work：如实说出"我放弃了自动重试"，但**不假装成
+          // `already-has-work`**（那会让人以为它在正常跑）。
+          cancelled = { reason: 'kick-exhausted', workId: exhausted.workId, attempts: exhausted.attempts, firstWarn: exhausted.firstWarn }
+          return
+        }
         if (blockedBy !== null) {
+          // 走到这里说明这条 work **不是** `queued`（那在上面已经返回了）：它在跑，或在投。
           cancelled = { reason: 'already-has-work', taskId: blockedBy.taskId, workId: blockedBy.workId }
           return
         }
@@ -1757,6 +1937,8 @@ export async function onMemberIdle(rt, teamId, agentId) {
       }
       promoted = promotedIds
       if (blockedBy !== null) blockedNote = blockedBy
+      // 把"要叫醒"这件事带出锁外（锁内只判定，真正 kick 由装配层按 action 做）。
+      if (needsKick !== null) kick = needsKick
     })
   } catch (error) {
     const detail = String(error?.message ?? error)
@@ -1770,8 +1952,62 @@ export async function onMemberIdle(rt, teamId, agentId) {
     return { ok: false, reason: 'write-failed', detail }
   }
 
+  // ★「名下挂着还没被调度器领走的 work」：这不是"什么都不用做"，而是**必须叫醒一次**。
+  //
+  //   这是本模块最容易漏掉的一条死路，真机 e2e（t04）抓到的正是它：
+  //
+  //   1. 群里 `@Bob 一句话` → `dispatchTo` 建 work + 任务，然后 `kickAgent`；
+  //   2. 那次派单**失败**（物化 / 投递 / `no-work` 都行）→ `rollbackByToken` 把任务退回
+  //      `pending`、work 退回 `queued`、成员回 `idle`；
+  //   3. 之后**再也没有事件**：成员本来就是 `idle`，再写一次 `idle` 不产生新的状态边。
+  //
+  //   于是"下一次闲置边"就是最后一次机会。返回 `NOTHING`（"等调度器派"）是**错的**：
+  //   调度器不是守护进程，它只在被 `kickAgent` 叫醒时才动作 —— 没人叫醒就永远不派。
+  //   用户看到的是「Bot 明明空闲、任务却一直待派工」，而且**永远不会自己好**。
+  //
+  //   `ok: true` 是**故意**的：契约里 `ok: true` 只表示"调用方应当 kick"，不代表新建了 work
+  //   （`promoted: 0` 已经把这件事说清楚）。
+  if (kick !== null) {
+    logAt(rt, 'info', 'group.idle-kick-queued', {
+      team: teamId,
+      agent: agentId,
+      task: kick.taskId,
+      work: kick.workId,
+      attempt: kick.attempt,
+      // 顺手把这一轮对账收掉的东西记进来（以前只塞进返回值，日志里看不见）。
+      reconciled: reconciled.length === 0 ? 0 : reconciled.length,
+    })
+    return {
+      ok: true,
+      reason: 'work-queued',
+      taskId: kick.taskId,
+      workId: kick.workId,
+      promoted: 0,
+      attempt: kick.attempt,
+      reconciled,
+    }
+  }
+
   if (cancelled !== null) {
     if (reconciled.length > 0) warn(rt, `对账：${teamId}/${agentId} 收了 ${reconciled.join(', ')}`)
+    // ★ 放弃自动重试：**必须让人看得见**（悄悄停掉就是修复前那个"永远不自愈且没有原因"
+    //   的坑）。但只在这一条 work **第一次**超限时告警 —— 否则每条闲置边都刷一行。
+    if (cancelled.reason === 'kick-exhausted') {
+      if (cancelled.firstWarn === true) {
+        warn(rt, `agent-team: work ${cancelled.workId} 已经叫醒过 ${cancelled.attempts} 次仍派不出去，`
+          + `不再为它自动重试（团队 ${teamId} / 成员 ${agentId}）。去看日志里的 `
+          + 'dispatch.materialize-failed / dispatch.delivery-failed / dispatch.no-work 找原因。')
+      }
+      return {
+        ok: false,
+        reason: 'kick-exhausted',
+        workId: cancelled.workId,
+        taskId: null,
+        attempts: cancelled.attempts,
+        detail: `叫醒 ${cancelled.attempts} 次仍派不出去：这条 work 不再自动重试`,
+        reconciled,
+      }
+    }
     // 对账收到了东西、但这一轮没补成：如实告诉调用方"账清了、没补"，别把两件事混成
     // 一个 `nothing-queued` —— 排障时"收掉了 3 条孤儿 work"是很有用的信息。
     if (reconciled.length > 0 && cancelled.reason === 'nothing-queued') {
@@ -1783,6 +2019,115 @@ export async function onMemberIdle(rt, teamId, agentId) {
   logAt(rt, 'info', 'group.idle-promoted', { team: teamId, agent: agentId, tasks: promoted, work: workId })
   await noteEvent(rt, teamId, { kind: 'dispatch', task: promoted, work: workId, from: 'user', to: agentId, queued: true })
   return { ok: true, reason: 'queued-promoted', taskId: promoted[0] ?? null, promoted: promoted.length, workId, reconciled, ...(blockedNote === null ? {} : { blockedBy: blockedNote }) }
+}
+
+/**
+ * 同一条 `queued` 的 work 最多白试几次（见 {@link kickDecisionOf}）。
+ *
+ * 为什么是 3：真实的一次性抖动（并发建会话被拒、投递瞬断）一两次就过去了；超过 3 次仍
+ * 躺在队列里，基本就是**结构性**派不出去（模型没配 → 物化一直失败、work 的信箱空了 →
+ * 永远 `no-work`），继续自动重试只会刷日志。
+ */
+const KICK_ATTEMPTS = 3
+
+/**
+ * "白试次数"的表。
+ *
+ * ## 为什么是模块私有 Map，而不是挂在 `rt` 的 Symbol 上
+ *
+ * 第一版挂在 `rt[Symbol.for(...)]` 上。真实团队的架构审查指出两点：`Symbol.for` 是**全局
+ * 注册表**（别的装配也拿得到这张表），而且这张表**永不清理**。
+ *
+ * 现在改成模块私有 + 按 `root` 分片，并在两种情况下删条目：
+ * - work 的状态前进了（不在 `queued` 了 → {@link forgetKick}）；
+ * - 表超过 {@link KICK_TABLE_LIMIT} 条（长活进程的兜底）。
+ *
+ * 它不是业务判据（重启归零可以接受：重启本来会走一遍重启对账），所以不落盘、不进名册。
+ * @type {Map<string, Map<string, { attempt: number, warned: boolean }>>}
+ */
+const KICK_STATE = new Map()
+
+/** 这张表最多记多少条 work（超了从最早的开始丢，避免长活进程无界增长）。 */
+const KICK_TABLE_LIMIT = 512
+
+/** 取（或建）某个数据根的分片。 */
+function kickTableOf(rt) {
+  const root = typeof rt?.root === 'string' && rt.root !== '' ? rt.root : '(default)'
+  let table = KICK_STATE.get(root)
+  if (!(table instanceof Map)) {
+    table = new Map()
+    KICK_STATE.set(root, table)
+  }
+  // 无界兜底：Map 保持插入顺序，最早插入的那条就是"最久没动"的。
+  while (table.size > KICK_TABLE_LIMIT) {
+    const oldest = table.keys().next()
+    if (oldest.done === true) break
+    table.delete(oldest.value)
+  }
+  return table
+}
+
+/** 这条 work 的状态前进了：忘掉它的白试次数。 */
+function forgetKick(rt, workId) {
+  if (typeof workId !== 'string' || workId === '') return
+  kickTableOf(rt).delete(workId)
+}
+
+/**
+ * 这条 `queued` 的 work **现在该不该为它叫醒一次**。
+ *
+ * ## 计数什么时候加
+ *
+ * 真实团队的实现审查指出第一版的记账时机错了：它按"闲置边命中一次"就 +1，于是
+ * "一次派单成功前先来了 3 条闲置边"就会把预算吃光。这里的规则收窄成两条：
+ *
+ * 1. **状态前进了就清零**（由调用方的 {@link forgetKick} 做）；
+ * 2. 同一条 work 每次判定只 +1 —— 也就是"叫醒一次、它还没动，算一次白试"。
+ *
+ * 这样"叫醒 → work 变成 running → 下次它不在 queued 里 → 清零"是自洽的：只有**真的没动**
+ * 的才累积。
+ *
+ * ## 超限之后
+ *
+ * 返回 `kick: false` + `firstWarn: true`（只在**第一次**超限时为真）。调用方据此：
+ * - 不再为这条 work 叫醒；
+ * - 只告警一次（不是每条闲置边刷一行）；
+ * - **继续往下走**，绝不因此冻住这个成员的其它排队任务。
+ *
+ * @param {object} rt
+ * @param {string} workId
+ * @returns {{ kick: boolean, attempt: number, firstWarn: boolean }}
+ */
+function kickDecisionOf(rt, workId) {
+  if (typeof workId !== 'string' || workId === '') return { kick: false, attempt: 0, firstWarn: false }
+  const table = kickTableOf(rt)
+  const previous = table.get(workId)
+  const attempt = (previous?.attempt ?? 0) + 1
+  const exceeded = attempt > KICK_ATTEMPTS
+  const firstWarn = exceeded && previous?.warned !== true
+  table.set(workId, { attempt, warned: exceeded })
+  return { kick: !exceeded, attempt, firstWarn }
+}
+
+/**
+ * 一条 work 现在是什么状态（读不出来回 `null`）。
+ *
+ * 只用来回答一个问题："这条已经挂在任务上的 work，是不是还在队列里等人派？"
+ * 读不出来时**不当成 `queued`** —— 那会让每次闲置边都白 kick 一次。
+ *
+ * @param {object} db 账本
+ * @param {string} workId
+ * @returns {Promise<string | null>}
+ */
+async function workStatusOf(db, workId) {
+  if (typeof workId !== 'string' || workId === '') return null
+  try {
+    if (typeof db?.getWork !== 'function') return null
+    const work = await db.getWork(workId)
+    return isRecord(work) && typeof work.status === 'string' ? work.status : null
+  } catch {
+    return null
+  }
 }
 
 /**
@@ -1852,9 +2197,12 @@ export const IDLE_ACTION = Object.freeze({
  *
  * | `action` | `outcome.reason` | 装配层该做什么 |
  * |---|---|---|
- * | `kick` | `queued-promoted` | `scheduler.kickAgent(teamId, agentId)` |
+ * | `kick` | `queued-promoted` / **`work-queued`** | `scheduler.kickAgent(teamId, agentId)` |
  * | `nothing` | `nothing-queued` / `already-has-work` / `busy` / `reconciled` | 不动 |
- * | `blocked` | `blocked` / `team-halted` / `team-staged` / 故障类 | 显示给用户 / 告警 |
+ * | `blocked` | `blocked` / `team-halted` / `team-staged` / **`kick-exhausted`** / 故障类 | 显示给用户 / 告警 |
+ *
+ * `work-queued` 与 `queued-promoted` 都回 `kick`，但含义不同：前者**没有新建** work
+ * （那条本来就在队列里，只是没人叫醒过），后者新建了。`promoted` 字段区分它们。
  *
  * **不抛**：它是事件回调，一次失败不该把泵打崩。失败原因走 `warn`。
  *
@@ -1872,7 +2220,7 @@ export function createGroup(rt) {
         return { action: IDLE_ACTION.KICK, outcome }
       }
       const blocked = ['blocked', 'team-halted', 'team-staged', 'unknown-agent', 'team-not-found',
-        'ledger-unavailable', 'write-failed']
+        'ledger-unavailable', 'write-failed', 'kick-exhausted']
       const action = blocked.includes(outcome.reason) ? IDLE_ACTION.BLOCKED : IDLE_ACTION.NOTHING
       if (action === IDLE_ACTION.BLOCKED) {
         warn(rt, `闲置边 ${teamId}/${agentId}：${outcome.reason}${outcome.detail === undefined ? '' : `（${outcome.detail}）`}`)

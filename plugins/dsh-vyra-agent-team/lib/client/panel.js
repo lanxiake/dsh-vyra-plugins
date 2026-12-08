@@ -117,7 +117,8 @@ export function badgeClass(badge) {
  * @returns {string}
  */
 export function badgeKey(badge) {
-  const known = ['working', 'failed', 'blocked', 'delivered', 'pending', 'unassigned', 'removed']
+  // 与 `snapshot.js` 的 `AGENT_BADGE` 同一份：少一个就退化成“状态未知”。
+  const known = ['needs-attention', 'working', 'failed', 'blocked', 'delivered', 'pending', 'unassigned', 'removed']
   return `badge.${known.includes(badge) ? badge : 'unknown'}`
 }
 

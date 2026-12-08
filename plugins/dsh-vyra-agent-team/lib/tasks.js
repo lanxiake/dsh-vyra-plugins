@@ -396,17 +396,57 @@ export function unsatisfiedDependencies(team, task) {
  * @returns {Record<string, unknown> | null} 可派的任务（表里那个对象本身，不是拷贝），
  *   或 `null`。
  */
-export function pickTask(team, agentId) {
+export function pickTask(team, agentId, options = {}) {
   if (!isAgentId(agentId)) return null
+  /**
+   * ★ 跳过"账上没有 work"的任务（2026-12-07 真机：一条死卡把整个成员堵死）。
+   *
+   * ## 现场
+   *
+   * 团队里同时有一条**修复前建的**任务（`k_000eccc1`，没有 `outgoing.workId`）和一条
+   * 新任务（`k_fda069e7`，有 work）。两条都派给同一个成员。调度器每轮都 `pickTask` 挑中
+   * id 更小的那条死卡 → 第 ⑤ 道闸 `taskHasWork` 判 `no-work` → **整个 claim 退出**
+   * （不是"跳过它看下一条"）→ 有 work 的那条永远排不上去。
+   *
+   * 日志现场：同一个成员反复 `{"ev":"dispatch.no-work","task":"k_000eccc1"}`，
+   * 而 `k_fda069e7` 一次都没被领过。用户看到的是"任务永远 pending"。
+   *
+   * ## 判据只能在这里
+   *
+   * `taskHasWork` 的检查在 `scheduler.claimTicket` 里（落盘前），那里退出是**对的**
+   *（派一条没有信的空任务会让它被误标 `in_progress`）。所以"跳过它、继续找下一条"
+   * 只能在**选择阶段**做 —— 也就是这里。
+   *
+   * ## 可选性
+   *
+   * `options.skipWithoutWork` 由调用方给（调度器给 `true`）。默认 `false` 保持
+   * 既有语义不变：`pickTask` 的历史契约是"挑一条能派的任务"，而"有没有 work"
+   * 是调度器的知识，不该由这个纯函数自己猜。
+   *
+   * @param {object} team
+   * @param {string} agentId
+   * @param {{ skipWithoutWork?: boolean }} [options]
+   * @returns {object | null}
+   */
+  const skipWithoutWork = options?.skipWithoutWork === true
+  const hasWork = (item) => {
+    if (skipWithoutWork !== true) return true
+    return typeof item?.outgoing?.workId === 'string' && item.outgoing.workId !== ''
+  }
   const candidates = taskList(team)
     .filter((item) => item.status === 'pending')
     .filter((item) => unsatisfiedDependencies(team, item).length === 0)
+    // 过滤在**选择之前**：跳过死卡，让后面的活卡有机会被挑中。
+    .filter(hasWork)
 
   const mine = candidates.filter((item) => item.assignee === agentId).sort(byId)
   if (mine.length > 0) return mine[0]
   // 指名给我、但被依赖挡住时不再往无主的池子里找（规则 5）。
+  //
+  // ⚠️ 这里的判据要跟着 `skipWithoutWork` 一起走：否则"我名下有一条没 work 的死卡"
+  // 会命中 `blockedForMe`，把整个选择也堵死（那就等于没修）。
   const blockedForMe = taskList(team).some(
-    (item) => item.status === 'pending' && item.assignee === agentId,
+    (item) => item.status === 'pending' && item.assignee === agentId && hasWork(item),
   )
   if (blockedForMe) return null
 

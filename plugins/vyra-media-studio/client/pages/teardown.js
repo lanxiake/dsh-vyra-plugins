@@ -126,7 +126,7 @@ export function TeardownPage({ state, reload, toast, focus , go }) {
   if (items.length === 0) {
     return h('div', { className: 'ms-page' },
     h(PageIntro, {
-      purpose: '五层填满才算拆完：人群、钩子、结构、动作、分发。没填满的拆解不能拿来拆选题。',
+      purpose: '五层填满才算拆完：人群、钩子、结构、动作、分发。缺一层就不能拿它生选题。',
       next: { label: '去选题池', onClick: () => go?.('ideas') },
     }), h(Card, null,
       h(Empty, null, '还没有拆解。去「发现」挑一条线索开拆，或者在这里新建一个。'),
@@ -304,7 +304,7 @@ function SplitDialog({ accountId, teardownId, personas, suggested, onClose, onDo
     footer: [h(Button, { key: 'c', onClick: onClose }, '取消'), h(Button, { key: 's', variant: 'primary', onClick: submit }, '生成')],
   },
   h('div', { className: 'ms-muted', style: { marginBottom: 8 } },
-    '只换第 1 层与第 4 层：每个受众生成一条选题，共用这个结构模型。'),
+    '只换第 1 层和第 4 层：每个受众生成一条选题，结构模型还是同一个。'),
   error ? h('div', { className: 'ms-error', style: { marginBottom: 8 } }, error) : null,
   personas.length === 0
     ? h(Empty, null, '还没有受众，先去资产库建一个。')

@@ -44,9 +44,10 @@
     "build:client": "node scripts/build-client.mjs",
     "check:client": "node scripts/build-client.mjs --check",
     "check:installable": "node ../../scripts/check-installable.mjs",
+    "check:profiles": "node scripts/check-profiles.mjs",
     "test:unit": "node --test test/*.test.mjs",
     "test:e2e": "node scripts/run-e2e.mjs",
-    "test:all": "npm test && npm run test:e2e",
-    "test": "npm run check:installable && npm run check:client && npm run test:unit"
+    "test:all": "npm run test && npm run test:e2e",
+    "test": "npm run check:installable && npm run check:client && npm run check:profiles && npm run test:unit && npm run test:e2e"
   }
 }

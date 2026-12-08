@@ -1,4 +1,4 @@
-﻿/**
+/**
  * The draft board: one column per state, one drawer per draft.
  *
  * The drawer is where the handover to `dsh-vyra-media-desk` happens, and it
@@ -61,14 +61,14 @@ export function DraftsPage({ state, reload, toast , go }) {
 
   return h('div', { className: 'ms-page' },
     h(PageIntro, {
-      purpose: '一条内容从灵感到已发的工单。状态只能一步步往前走，跳到 待发 前必须有钩子。',
+      purpose: '一条内容从灵感到发出去，就是一张工单。状态只能一级一级往前推，想走到「待发」，手里得先有钩子。',
       next: { label: '去排期', onClick: () => go?.('calendar') },
     }),
     h('div', { className: 'ms-row', style: { marginBottom: 8 } },
       desk
         ? h('span', { className: 'ms-muted' },
           desk.installed
-            ? `自媒体工作台已就绪（${desk.items ?? 0} 张灵感卡）—— 派工后去那边生成，回来点回收`
+            ? `自媒体工作台已就绪（${desk.items ?? 0} 张灵感卡）。派工后去那边生成，回来点回收`
             : `自媒体工作台：${desk.reason ?? '未就绪'}`)
         : h('span', { className: 'ms-muted' }, '正在检查自媒体工作台…'),
       h('span', { className: 'ms-spacer' }),
@@ -81,7 +81,7 @@ export function DraftsPage({ state, reload, toast , go }) {
           const rows = items.filter((item) => item.status === column.id)
           return h('div', {
             key: column.id,
-            style: { background: 'var(--gh-brown-06)', borderRadius: 12, padding: 8, minHeight: 180 },
+            style: { background: 'var(--gh-sky-soft)', borderRadius: 12, padding: 8, minHeight: 180 },
           },
           h('div', { className: 'ms-row', style: { marginBottom: 8 } },
             h('b', { style: { fontSize: 12 } }, column.label),
@@ -227,7 +227,7 @@ function DraftDialog({ accountId, draft, hooks, desk, onClose, onChanged, toast 
 
   h(Card, { title: '交稿给自媒体工作台' },
     desk?.installed
-      ? h('div', { className: 'ms-muted', style: { fontSize: 12 } }, '工作台已就绪。派工会生成一份「写作包」，带回链标签。')
+      ? h('div', { className: 'ms-muted', style: { fontSize: 12 } }, '工作台已经连上了。派工会生成一份「写作包」，回来的时候带着标签，你点回收就能读回成稿。')
       : h('div', { className: 'ms-muted', style: { fontSize: 12 } }, desk?.reason ?? '正在检查…'),
     h('div', { className: 'ms-row', style: { marginTop: 8 } },
       h(Button, { onClick: prepareDispatch, disabled: busy }, busy ? '处理中…' : '准备写作包'),
@@ -241,7 +241,7 @@ function DraftDialog({ accountId, draft, hooks, desk, onClose, onChanged, toast 
           style: {
             whiteSpace: 'pre-wrap',
             fontSize: 12,
-            background: 'var(--gh-brown-06)',
+            background: 'var(--gh-sky-soft)',
             padding: 10,
             borderRadius: 8,
             maxHeight: 220,

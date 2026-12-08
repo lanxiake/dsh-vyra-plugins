@@ -178,7 +178,7 @@ import { deleteBot, listBots, readBot, writeBot } from './lib/bot/store.js'
 import { listTasks } from './lib/bot/tasks.js'
 import { spawnTaskSession } from './lib/bot/spawn.js'
 import { createScheduler, keysDoNotCollide } from './lib/scheduler.js'
-import { clearMemberBlock, failOpenTasksOf, failedTurnsOf, healthyTurnOf, turnFailureOf } from './lib/turn-failure.js'
+import { clearMemberBlock, failOpenTasksOf, failStalledTasks, failedTurnsOf, healthyTurnOf, stallOf, turnFailureOf, STALL_THRESHOLD_MS } from './lib/turn-failure.js'
 import { createAckHandler } from './lib/ack-delivery.js'
 import { collectIdleCandidates, releaseIdleSessions } from './lib/idle-release.js'
 import { DEFAULT_IDLE_MS, pickReleasable } from './lib/idle-sessions.js'
@@ -1593,6 +1593,13 @@ export function apply(ctx, config = {}) {
    */
   let idleTimer = null
   /**
+   * 停滞任务收尾的定时器句柄。
+   *
+   * 与 `idleTimer` 一样**必须声明在 `apply` 作用域**：写在 `ctx.effect` 的回调里会让
+   * 卸载那边读到 `undefined`（`idleTimer` 当初就是这么炸的，见上一段注释）。
+   */
+  let stallTimer = null
+  /**
    * 一个 `agent/status` 边。
    *
    * 顺序不可换（Task 15 §9.1，以它为准而不是计划 Task 18 Step 1 第 3 条）：先 `onIdleEdge`
@@ -1728,6 +1735,7 @@ export function apply(ctx, config = {}) {
             sessionId,
             message: failure.message,
             code: failure.code,
+            stack: failure.stack ?? null,
           })
           if (outcome.failed.length === 0) continue
           log.log('error', 'turn.failed', {
@@ -1741,6 +1749,8 @@ export function apply(ctx, config = {}) {
             failureClass: outcome.verdict?.class ?? null,
             memberBlocked: outcome.memberBlocked === true,
             memberPaused: outcome.memberPaused === true,
+            // ★ 栈进日志：`message` 只有一句"读 undefined 的 kind"，没有栈就无从定位。
+            ...(failure.stack === null || failure.stack === undefined ? {} : { stack: failure.stack }),
           })
           // 名额释放了就叫醒一次：可能还有排队任务等着派。
           // ★ 但**被封锁的成员不要叫醒** —— 调度器会拒（`blocked` 闸），叫醒只是空跑。
@@ -1879,9 +1889,52 @@ export function apply(ctx, config = {}) {
       idleTimer = everyIdle(() => {
         if (disposed) return
         if (writeState.readOnly === true) return
-        void sweepIdleSessions().catch(() => undefined)
+        // ★ 这里**只**做闲置会话释放：停滞收尾有它自己的定时器（上面那条），不共用。
+        //   把两件事塞进同一个回调会让测试注入的替身"手摇一次跑两件事"，
+        //   而那条写权重试的用例假设替身只有一个回调（真机踩过：它当场红）。
+        void sweepIdleSessions({ rt, config, log }).catch(() => undefined)
       }, sweepMs)
       if (idleTimer !== null && typeof idleTimer.unref === 'function') idleTimer.unref()
+    }
+
+    /**
+     * ★ 停滞任务收尾的定时器（`turn-failure.js` 的 `stallOf`）。
+     *
+     * 与下面那条"闲置会话释放"**分开**，因为它们的默认行为必须不同：
+     *
+     * | | 闲置会话释放 | 停滞收尾（这条） |
+     * |---|---|---|
+     * | 默认 | **不挂**（省一个定时器） | **要挂** |
+     * | 不挂的后果 | 会话攒着，只是不整洁 | 任务永远 `in_progress`、名额永远被占 |
+     *
+     * 停滞那一档防的是"**永远不会有事件**"：真机现场（2026-12-07）一条任务的信
+     * `deliveredAt`/`ackedAt` 都有，而会话日志只有一行 `session` 头 —— 那一轮从来没开跑，
+     * 连 `turn/end` 都没有。没有事件就没有回调，所以**只能**靠扫描兜住。
+     *
+     * 用户之前明确不喜欢"多一个定时器"，所以这里把代价压到最低：**每 5 分钟一次**，
+     * 每次只读名册与账本（不建会话、不投递），而且 `unref()` 过，不挡进程退出。
+     * 周期可以注入（`config.stallSweepMs`），用例用它手摇。
+     */
+    {
+      /**
+       * ⚠️ **不要**回落到 `every`（那个已经被"写权重试"占用、而且测试注入的替身假设
+       * "只有一个回调"）：拿它来挂停滞扫描会让"手摇一次定时器"跑两件事，那条写权重试的
+       * 用例当场红（`对方退出后定时器必须恢复写权`）。
+       *
+       * 所以这里的回落是**真实的 `setInterval`**，不是 `every`。代价是"没注入时真的挂一个
+       * 定时器"—— 那正是我们想要的（这一档不能是可选功能）。测试要手摇就给
+       * `config.stallSetInterval`，要验扫描本体就用 `rt.sweepStalled()`。
+       */
+      const everyStall = typeof config.stallSetInterval === 'function' ? config.stallSetInterval : setInterval
+      const stallSweepMs = Number.isFinite(config.stallSweepMs) && config.stallSweepMs >= 1000
+        ? config.stallSweepMs
+        : STALL_SWEEP_MS
+      stallTimer = everyStall(() => {
+        if (disposed) return
+        if (writeState.readOnly === true) return
+        void sweepStalledTasks({ rt, config, log, warn }).catch(() => undefined)
+      }, stallSweepMs)
+      if (stallTimer !== null && typeof stallTimer.unref === 'function') stallTimer.unref()
     }
 
     // 卸载本体是 `releaseHostEntry`（与 `rt.dispose()` 同一个函数，Task 26 A-3）。
@@ -1920,6 +1973,15 @@ export function apply(ctx, config = {}) {
       }
       idleTimer = null
     }
+    if (stallTimer !== null) {
+      try {
+        if (typeof stallTimer.clear === 'function') stallTimer.clear()
+        else clearInterval(stallTimer)
+      } catch {
+        // 已经清过了。
+      }
+      stallTimer = null
+    }
     // ① 先 dispose 调度器（Task 14 §8-4 的顺序）。
     if (scheduler !== null) {
       try {
@@ -1955,6 +2017,21 @@ export function apply(ctx, config = {}) {
    * @returns {Promise<void>}
    */
   rt.dispose = () => releaseHostEntry()
+
+  /**
+   * 手动跑一次停滞扫描（**测试接缝 + 运维出口**）。
+   *
+   * 为什么需要它，而不是让用例去手摇定时器：定时器回调的第一道守卫是
+   * `writeState.readOnly === true` 时直接 return（那个守卫是**对的** —— 只读窗口里不该写盘），
+   * 但用例里拿写权要依赖真实锁文件，于是"手摇一次"很容易变成空转：用例看起来测了，
+   * 其实什么都没测。那正是本轮修的那类"断言太松"。
+   *
+   * 这个出口把"扫描本身"与"定时器该不该跑"分开：用例直接验前者，后者由
+   * 「给不给 `stallSweepMs` 就挂不挂」那条覆盖。
+   *
+   * @returns {Promise<{ failed: string[], detail: string }>}
+   */
+  rt.sweepStalled = () => sweepStalledTasks({ rt, config, log, warn })
 
   return rt
 }
@@ -2179,7 +2256,131 @@ async function settle(predicate, ms) {
  *
  * @returns {Promise<{ released: string[], failed: Array<object>, detail: string }>}
  */
-async function sweepIdleSessions() {
+/**
+ * 停滞任务扫描的周期（默认 5 分钟）。
+ *
+ * 比判定阈值（`STALL_THRESHOLD_MS` = 10 分钟）短一半：最坏情况是"卡了 10 分钟 + 最多
+ * 5 分钟才被发现"，而不是"卡了 10 分钟 + 一个整周期"。扫描本身只读（名册 + 账本），
+ * 不建会话、不投递，代价远小于一次派单。
+ */
+const STALL_SWEEP_MS = 5 * 60 * 1000
+
+/**
+ * 判普通对象（模块作用域的扫描函数要用它；`apply` 里另有一份同名局部实现）。
+ *
+ * 为什么模块作用域还要一份：`sweepStalledTasks` / `sweepIdleSessions` 定义在 `apply`
+ * **外面**，看不到 `apply` 里的任何东西 —— 包括这个小工具。同名两份看起来冗余，但
+ * 共用一份就得把 `apply` 的局部实现挪到模块作用域，那会牵动几十个调用点的可见性。
+ */
+const isRecordAtModule = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
+
+/**
+ * 扫一遍所有团队，把**停滞**的开放任务收掉（`turn-failure.js` 的 `stallOf`）。
+ *
+ * ## 为什么必须是"扫描"，不能靠事件
+ *
+ * 这一档防的正是"**永远不会有事件**"：真机现场（2026-12-07）一条任务的信
+ * `deliveredAt` / `ackedAt` 都有，`work.status = running`，而会话日志只有一行 `session` 头
+ * —— 那一轮从来没开跑，连 `turn/end` 都没有。没有事件，就没有任何回调会被触发。
+ *
+ * ## 参数显式传进来（不是一个风格选择）
+ *
+ * 这个函数**定义在模块作用域**，而 `rt` / `config` / `log` 都在 `apply` 的闭包里。
+ * 直接引用它们会得到 `ReferenceError`，而调用点有 `.catch(() => undefined)` 兜着 ——
+ * 那会让"扫描从来没跑过"这件事**完全静默**。
+ *
+ * 旁边那个 `sweepIdleSessions` 正是这么坏的：它同样定义在模块作用域、同样直接引用
+ * `rt` / `config` / `log`，于是它自写出来起每一次调用都在抛 `ReferenceError`，被同一个
+ * `catch` 吞掉（`sessions.swept` 那行日志从来没出现过）。所以这里的每个依赖都**显式**
+ * 当参数传，不依赖闭包。
+ *
+ * @param {object} input
+ * @param {object} input.rt
+ * @param {object} input.config
+ * @param {{ log: Function }} input.log
+ * @param {Function} input.warn
+ * @returns {Promise<{ failed: string[], detail: string }>}
+ */
+async function sweepStalledTasks({ rt, config, log, warn }) {
+  const failed = []
+  if (typeof rt.readTeam !== 'function' || typeof rt.listTeams !== 'function') {
+    return { failed, detail: '读不到名册接口，跳过' }
+  }
+  let teams = []
+  try {
+    teams = (await rt.listTeams()).teams
+  } catch (error) {
+    return { failed, detail: `读团队列表失败：${String(error?.message ?? error)}` }
+  }
+  let db = null
+  try {
+    db = typeof rt.db === 'function' ? await rt.db() : rt.db
+  } catch {
+    db = null
+  }
+  if (db === null) return { failed, detail: '账本不可用，跳过' }
+  const thresholdMs = Number.isFinite(config.stallMs) && config.stallMs > 0
+    ? config.stallMs
+    : STALL_THRESHOLD_MS
+  const now = Date.now()
+
+  for (const summary of Array.isArray(teams) ? teams : []) {
+    const teamId = isRecordAtModule(summary) && typeof summary.id === 'string' ? summary.id : ''
+    if (teamId === '') continue
+    let team
+    try {
+      team = await rt.readTeam(teamId)
+    } catch {
+      continue
+    }
+    // 停掉的团队不扫：它的活不会自己跑完，但用户可能正在看那些会话（与闲置会话释放同判据）。
+    if (team?.halted === true || team?.phase === 'halted') continue
+    // 按成员归类要收的任务：`failStalledTasks` 一次处理一个成员（它要回算那个成员的状态）。
+    const byAgent = new Map()
+    for (const task of Object.values(isRecordAtModule(team?.tasks) ? team.tasks : {})) {
+      if (!isRecordAtModule(task) || typeof task.assignee !== 'string' || task.assignee === '') continue
+      const workId = isRecordAtModule(task.outgoing) && typeof task.outgoing.workId === 'string' ? task.outgoing.workId : null
+      if (workId === null) continue
+      let inbox = null
+      try {
+        const rows = typeof db.__inboxRows === 'function' ? db.__inboxRows(workId) : []
+        // 取**最年轻**那封：多条信时以最后一条的投递/确认时刻为准。
+        inbox = Array.isArray(rows) && rows.length > 0
+          ? rows.slice().sort((left, right) => (left.id ?? 0) - (right.id ?? 0)).at(-1)
+          : null
+      } catch {
+        inbox = null
+      }
+      const verdict = stallOf({ task, inbox, now, thresholdMs })
+      if (verdict.stalled !== true) continue
+      const bucket = byAgent.get(task.assignee) ?? { tasks: [], idleMs: 0 }
+      bucket.tasks.push(task)
+      bucket.idleMs = Math.max(bucket.idleMs, Number.isFinite(verdict.idleMs) ? verdict.idleMs : 0)
+      byAgent.set(task.assignee, bucket)
+    }
+    for (const [agentId, bucket] of byAgent) {
+      const outcome = await failStalledTasks(rt, { teamId, agentId, tasks: bucket.tasks, idleMs: bucket.idleMs })
+      if (outcome.failed.length === 0) {
+        if (outcome.skipped !== null) {
+          warn(`收停滞任务失败（${teamId}/${agentId}）：${outcome.skipped}`)
+        }
+        continue
+      }
+      failed.push(...outcome.failed)
+      log.log('error', 'turn.stalled', {
+        team: teamId,
+        agent: agentId,
+        tasks: outcome.failed,
+        idleMs: bucket.idleMs,
+        thresholdMs,
+      })
+    }
+  }
+  const detail = failed.length === 0 ? '' : `收掉 ${failed.length} 条停滞的任务`
+  return { failed, detail }
+}
+
+async function sweepIdleSessions({ rt, config, log }) {
   const released = []
   const failed = []
   if (typeof rt.readTeam !== 'function' || typeof rt.listTeams !== 'function') {
@@ -2192,7 +2393,7 @@ async function sweepIdleSessions() {
     return { released, failed, detail: `读团队列表失败：${String(error?.message ?? error)}` }
   }
   for (const summary of Array.isArray(teams) ? teams : []) {
-    const teamId = isRecord(summary) && typeof summary.id === 'string' ? summary.id : ''
+    const teamId = isRecordAtModule(summary) && typeof summary.id === 'string' ? summary.id : ''
     if (teamId === '') continue
     let team
     try {

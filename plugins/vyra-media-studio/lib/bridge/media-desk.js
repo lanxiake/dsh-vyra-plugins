@@ -127,6 +127,10 @@ export function writingPack({ account, persona, idea, hooks = [], structureModel
     lines.push('')
     lines.push(`【红线】${account.redLines.join('；')}`)
   }
+  // The pack is the last thing the writer reads before writing, so the one
+  // instruction about voice belongs at the end of it rather than in a manual.
+  lines.push('')
+  lines.push('【别写成说明书】开头第一句就说人话，别用「在当今」。少用破折号，一句话说完就用句号。')
   return lines.join('\n')
 }
 

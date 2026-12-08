@@ -266,12 +266,46 @@ test('★ 28: every var(--…) in the stylesheet names a token this host really 
 // 2. Layout discipline (the `.wl-root` lesson, encoded)
 // ---------------------------------------------------------------------------
 
+/**
+ * 把样式表里"两族宿主强制浮层"的规则剔掉，只留下面板自己的。
+ *
+ * 按 `}` 切块之后，每一块形如 `.prev{…}` 或 `…}.prev{…`，所以不能用 `^\.at-ov` 锚死在
+ * 块首 —— 要用"这一块里出现的**最后一个**选择器是不是浮层"来判断，或者干脆只剔除
+ * 那些**包含**浮层类名的块。
+ *
+ * @param {string} css
+ * @returns {string}
+ */
+function withoutHostFloats(css) {
+  return css
+    .split('}')
+    .map((chunk) => chunk.trim())
+    .filter((chunk) => chunk !== '')
+    .filter((chunk) => !/\.at-ov[\w-]*\s*\{/u.test(chunk))
+    .join('}')
+}
+
 test('★ 28: the panel never leaves the document flow (no absolute/fixed on the slot container)', { timeout: 5000 }, async () => {
   // The whole point of `.wl-root`'s regression: DSH panel slots sit in a STATIC parent, so an
   // absolutely positioned root covers the viewport and swallows the host chrome.
-  assert.doesNotMatch(styles.CSS, /position\s*:\s*(absolute|fixed)/iu, 'no absolute/fixed anywhere in the sheet')
+  //
+  // ⚠️ 这条禁令**只适用于"住在我自己那张卡里"的东西**。唯一的例外是 `shell.overlay`
+  // 的活动浮层 —— 它的 catalog 原话是 "Frame-wide floating layer, above every column"。
+  // 除 `.at-ov*` 之外，任何规则都不许脱离文档流。
+  //
+  // （`@` agent 类目**没有**样式：它走宿主 `inputTriggers`，菜单由宿主渲染。）
+  const ALLOWED = /\.at-ov[\w-]*\s*\{/u
+  const outside = styles.CSS
+    .split('}')
+    .map((chunk) => chunk.trim())
+    .filter((chunk) => chunk !== '')
+    .filter((chunk) => !ALLOWED.test(chunk))
+    .join('}')
+  assert.doesNotMatch(outside, /position\s*:\s*(absolute|fixed)/iu, 'no absolute/fixed outside the activity floater')
   // `sticky` is not needed by this panel either; allowing it invites the same class of bug.
-  assert.doesNotMatch(styles.CSS, /position\s*:\s*sticky/iu)
+  assert.doesNotMatch(outside, /position\s*:\s*sticky/iu)
+  // 活动浮层确实是 fixed（它是宿主给的独立层，不是被误放进主面板的）。
+  assert.match(styles.CSS, /\.at-ov\{[^}]*position:fixed/u, '★ 只有活动浮层是 fixed')
 
   const panelRule = /\.at-panel\{([^}]*)\}/u.exec(styles.CSS)
   assert.ok(panelRule !== null, '.at-panel has a rule')
@@ -419,7 +453,10 @@ test('★ 弹窗与内容叠在同一格（不再靠"只渲染一个面"绕开�
   assert.ok(panel !== null)
   assert.match(panel[1], /display:grid/u, '★ 单格叠放：内容与弹窗共存')
   assert.match(panel[1], /grid-template-areas/u)
-  assert.doesNotMatch(styles.CSS, /position\s*:\s*(absolute|fixed)/iu, '面板仍然不脱离文档流')
+  assert.doesNotMatch(panel[1], /position:/u, '主面板自己不脱离文档流')
+  // 面板内部仍然不脱离文档流（两个浮层是**别的槽**，见上一条用例）。
+  const outsideFloats = withoutHostFloats(styles.CSS)
+  assert.doesNotMatch(outsideFloats, /position\s*:\s*(absolute|fixed)/iu, '面板仍然不脱离文档流')
 
   const src = read('lib/client/index.js')
   assert.match(src, /className: 'at-stack'/u, '内容包在 at-stack 里')

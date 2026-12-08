@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Content Decisions",
-    "description": "A production system for one creator: lead → teardown → topic → draft → publish → attribution, sourced from the account profile and compounding four kinds of reusable asset."
+    "description": "A workbench for one person making content: lead, teardown, topic, draft, publish, review, in one line. Every judgement grows out of an account profile, and four kinds of asset get reused instead of rewritten."
   },
   "nav": {
     "today": "Today",
@@ -28,7 +28,7 @@
     "reset": "Reset"
   },
   "empty": {
-    "noAccount": "No account yet. Create one — a positioning sentence needs all three parts.",
+    "noAccount": "No account yet. Create one first. A positioning sentence needs all three parts.",
     "pickOne": "(pick one)",
     "none": "Nothing here yet"
   },

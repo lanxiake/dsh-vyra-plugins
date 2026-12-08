@@ -126,14 +126,49 @@ export const IconPulse = (h, props) => icon(h, [
 ], props)
 
 /** 视图 id → 图标。 */
+/** 关系图：三个节点 + 一条连线。与其它图标同一线宽与视圈。 */
+function IconGraph(h) {
+  return h('svg', {
+    key: 'i-graph',
+    viewBox: '0 0 16 16',
+    width: 16,
+    height: 16,
+    fill: 'none',
+    stroke: 'currentColor',
+    'stroke-width': 1.5,
+    'aria-hidden': 'true',
+  }, [
+    h('circle', { key: 'a', cx: 4, cy: 4, r: 2.2 }),
+    h('circle', { key: 'b', cx: 12, cy: 4, r: 2.2 }),
+    h('circle', { key: 'c', cx: 8, cy: 12.5, r: 2.2 }),
+    h('path', { key: 'e', d: 'M6.2 4h3.6M5 6l2 4M11 6l-2 4' }),
+  ])
+}
+
 export const VIEW_ICONS = Object.freeze({
   home: IconHome,
+  graph: IconGraph,
   // 「Bot 管理」复用团队/成员图标：它管的就是这一组常驻 Bot。
   bots: IconTeam,
   tasks: IconTasks,
   chat: IconChat,
   settings: IconSettings,
   diag: IconPulse,
+  // 历史团队：一个"归档盒"（盖子 + 盒身），与别的图标一线宽、同视圈。
+  archive: (h) => h('svg', {
+    key: 'i-archive',
+    viewBox: '0 0 16 16',
+    width: 16,
+    height: 16,
+    fill: 'none',
+    stroke: 'currentColor',
+    'stroke-width': 1.5,
+    'aria-hidden': 'true',
+  }, [
+    h('rect', { key: 'lid', x: 2.2, y: 3.2, width: 11.6, height: 3.2, rx: 1 }),
+    h('path', { key: 'box', d: 'M3.4 6.4v6.2a1 1 0 0 0 1 1h7.2a1 1 0 0 0 1-1V6.4' }),
+    h('path', { key: 'slot', d: 'M6.4 9.2h3.2' }),
+  ]),
 })
 
 /** 形象位 kind → 图标。 */

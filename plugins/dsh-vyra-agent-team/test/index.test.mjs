@@ -1413,7 +1413,7 @@ test('★ 派单把会话 id 写进名册（面板每行任务的"会话"一栏�
   }
 })
 
-test('★ D1：rt.tools.install 接到 installToolsFor —— Lead 拿到 9 个，成员拿到 4 个', { timeout: TIMEOUT_MS }, async () => {
+test('★ D1：rt.tools.install 接到 installToolsFor —— Lead 拿到 12 个，成员抿到 4 个', { timeout: TIMEOUT_MS }, async () => {
   // Task 25 的 D1 回归：第一版 `rt.tools.install()` 恒回 `[]`，`defs/lead/member` 三个字段永远
   // 是空数组 —— 装配层**观察不到**"工具装上了"。现在它直接转调 `installToolsFor` 并交出报告。
   const { ctx, rt } = await boot({ before: seedTeam })
@@ -1434,7 +1434,7 @@ test('★ D1：rt.tools.install 接到 installToolsFor —— Lead 拿到 9 个�
     const lead = mkCtx()
     const leadReport = rt.tools.install(lead.ctx, 'lead')
     assert.equal(leadReport.installed, true, JSON.stringify(leadReport))
-    assert.deepEqual([...lead.registered].sort(), ['team_ask', 'team_cancel', 'team_delegate', 'team_halt', 'team_lead', 'team_list', 'team_post', 'team_status', 'team_update'], '★ Lead 拿 9 个（4 个 Lead 专属 + team_status + 4 个成员工具）')
+    assert.deepEqual([...lead.registered].sort(), ['team_approve', 'team_ask', 'team_cancel', 'team_delegate', 'team_halt', 'team_lead', 'team_list', 'team_plan', 'team_post', 'team_resume', 'team_status', 'team_update'], '★ Lead 拿 9 个（4 个 Lead 专属 + team_status + 4 个成员工具）')
     assert.deepEqual(Object.keys(leadReport).sort(), ['alreadyInstalled', 'deny', 'denyApplied', 'denyResult', 'guard', 'installed', 'registered', 'role', 'skipped', 'warnings'], '报告原样交回（不是 name 数组）')
 
     const member = mkCtx()
@@ -1791,7 +1791,11 @@ test('★ 一轮报错退出（session/event 的真实两参数形状）→ 这�
     const ok = await waitFor(async () => (await readTeam(root, TEAM)).tasks[id]?.status === 'failed')
     const task = (await readTeam(root, TEAM)).tasks[id]
     assert.equal(ok, true, `任务应当被判失败，实际 ${task?.status}`)
-    assert.equal(task.failure?.code, 'turn-error')
+    // P2 / §12.1：这条 message 是“没配模型”，属于只有用户能修的那一类 → 分类码也一并记下。
+    assert.equal(task.failure?.code, 'needs-user', '★ 没配模型 = needs-user，不是笼统的 turn-error')
+    assert.equal(task.failure?.failureClass, 'needs-user')
+    const member = (await readTeam(root, TEAM)).agents?.['a_00000002']
+    assert.ok(member?.blocked !== undefined && member?.blocked !== null, '★ 这类错要把成员标成待修（不再灌新活）')
     assert.equal(task.failure?.message, 'agent "x" has no provider/model')
     assert.equal(task.attemptId, null, '清掉令牌：迟到的 team_update 不许把它改回去')
   } finally {
@@ -1810,6 +1814,108 @@ test('★ 正常结束（stop）不算失败：任务保持 in_progress', { time
     ctx.emit('session/event', { id: SESSION_ALICE }, { type: 'turn/end', seq: 3, data: { turn: 1, reason: { kind: 'stop' } } })
     await flush()
     assert.equal((await readTeam(root, TEAM)).tasks[id].status, 'in_progress')
+  } finally {
+    await ctx.disposeAll()
+  }
+})
+
+// ===========================================================================
+// P2 / Q1: 闲置任务会话释放 —— 配置显式开启才挂定时器
+// ===========================================================================
+
+test('★ 没给 sessionSweepMs → **不挂**定时器（既有用例不受影响）', { timeout: TIMEOUT_MS }, async () => {
+  const calls = { count: 0 }
+  const { ctx } = await boot({
+    before: seedTeam,
+    services: {},
+    config: {
+      sessionSetInterval: () => {
+        calls.count += 1
+        return { unref: () => undefined }
+      },
+    },
+  })
+  try {
+    assert.equal(calls.count, 0, '★ 没配就不该挂')
+  } finally {
+    await ctx.disposeAll()
+  }
+})
+
+test('★ 给了 sessionSweepMs → 挂上，且周期就是给的那个值', { timeout: TIMEOUT_MS }, async () => {
+  const seen = []
+  const { ctx } = await boot({
+    before: seedTeam,
+    services: {},
+    config: {
+      sessionSweepMs: 5000,
+      sessionSetInterval: (fn, ms) => {
+        seen.push({ fn, ms })
+        return { unref: () => undefined }
+      },
+    },
+  })
+  try {
+    assert.equal(seen.length, 1, '★ 应当恰好挂一条')
+    assert.equal(seen[0].ms, 5000, '★ 周期就是配置里那个')
+    assert.equal(typeof seen[0].fn, 'function')
+  } finally {
+    await ctx.disposeAll()
+  }
+})
+
+/**
+ * ★ 定时器的**回调真的跑得动**（2026-12-07，真机现场逼出来的）。
+ *
+ * 上一条只断言"挂上了"，于是它抓不住这个 bug：`sweepIdleSessions` / `sweepStalledTasks`
+ * 都**定义在模块作用域**，而它们引用 `rt` / `config` / `log` —— 那些是 `apply` 闭包里的
+ * 变量。直接引用它们会拿到 `ReferenceError: rt is not defined`，而调用点是
+ *
+ * ```js
+ * void sweepIdleSessions().catch(() => undefined)
+ * ```
+ *
+ * —— 异常被 `.catch` 静默吞掉。结果：**那个扫描从写出来起一次都没真正跑过**，
+ * 而且没有任何地方能看出来（`sessions.swept` 那行日志从来没出现过）。
+ *
+ * 判据用"扫描**进到函数体内**并读到了名册"：`sweepStalledTasks` 在拿到团队列表之后
+ * 一定会调 `rt.readTeam`。用一个计数探针包住 `rt.readTeam`，抛 `ReferenceError` 的
+ * 实现一次都到不了那里。
+ */
+test('★ 手摇定时器：两条扫描都真的进到函数体内（不是抛 ReferenceError 被 catch 吞掉）', { timeout: TIMEOUT_MS }, async () => {
+  const seen = { stall: [], idle: [] }
+  const { ctx, rt } = await boot({
+    before: seedTeam,
+    services: {},
+    config: {
+      stallSweepMs: 4000,
+      stallSetInterval: (fn) => {
+        seen.stall.push(fn)
+        return { unref: () => undefined, clear: () => undefined }
+      },
+      sessionSweepMs: 4000,
+      sessionSetInterval: (fn) => {
+        seen.idle.push(fn)
+        return { unref: () => undefined, clear: () => undefined }
+      },
+    },
+  })
+  try {
+    assert.equal(seen.stall.length, 1, '★ 停滞扫描必须挂上（它不能是可选功能：不挂就永远卡着）')
+    assert.equal(seen.idle.length, 1)
+
+    // ★ 定时器回调里的第一道守卫是"只读窗口不写盘"（那是对的），所以直接验扫描本体：
+    //   `rt.sweepStalled()` 是给用例/运维的同一份实现（见 index.js 里它的注释）。
+    let readTeamCalls = 0
+    const realReadTeam = rt.readTeam
+    rt.readTeam = async (...args) => {
+      readTeamCalls += 1
+      return realReadTeam.apply(rt, args)
+    }
+
+    const outcome = await rt.sweepStalled()
+    assert.ok(readTeamCalls > 0, '★ 停滞扫描必须真的跑到读名册那一步（到不了 = 抛了 ReferenceError 被吞掉）')
+    assert.equal(Array.isArray(outcome.failed), true, '返回值形状是契约')
   } finally {
     await ctx.disposeAll()
   }

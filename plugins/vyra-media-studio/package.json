@@ -27,7 +27,7 @@
   },
   "scripts": {
     "build": "node scripts/build-client.mjs",
-    "test": "node scripts/audit-css.mjs && node scripts/audit-structure.mjs && node scripts/audit-wiring.mjs && node scripts/audit-theme.mjs && node scripts/audit-tokens.mjs && node scripts/check-tokens.mjs && node scripts/check-buttons.mjs && node --test \"test/*.test.mjs\""
+    "test": "node scripts/audit-css.mjs && node scripts/audit-structure.mjs && node scripts/audit-wiring.mjs && node scripts/audit-theme.mjs && node scripts/audit-tokens.mjs && node scripts/check-tokens.mjs && node scripts/check-buttons.mjs && node scripts/audit-copy.mjs && node --test \"test/*.test.mjs\""
   },
   "keywords": [
     "dsh",

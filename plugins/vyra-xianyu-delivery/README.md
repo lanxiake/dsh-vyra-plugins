@@ -255,11 +255,24 @@ ai:
   provider: ''         # 留空用 profile 默认模型
   model: ''
   skillsDir: ''        # 默认 ~/.dsh/skills
+  extraSkillDirs: ''   # 额外技能目录，逗号/分号分隔（见下）
   cooldownSeconds: 8
   maxRepliesPerChat: 8
 ```
 
-技能扫描：`~/.dsh/skills`、`~/.dsh/market/skills`、`~/.agents/skills`、`~/.claude/skills`，以及插件自带的 `builtin-skills/`。
+技能扫描：`~/.dsh/skills`、`~/.dsh/market/skills`、`~/.agents/skills`、`~/.claude/skills`、
+`extraSkillDirs` 里列的目录，以及插件自带的 `builtin-skills/`。
+
+**`extraSkillDirs`** 用来扫散落在各个项目仓库里的技能，不必复制进 `~/.dsh/skills`：
+
+```yaml
+  extraSkillDirs: 'D:\work\my-skills, ~/notes/skills; %USERPROFILE%\shared\skills'
+```
+
+- 分隔符：逗号、分号、换行都行；空项自动忽略
+- 支持 `~`（展开成用户主目录）和 `%ENV%`（Windows 环境变量）
+- 面板「客服」页的技能列表**和 Agent 读技能用的是同一组目录** —— 所以这里加的目录里
+  的技能，勾选了就一定读得到，不会出现「面板能选、Agent 找不到」
 
 ### 内置技能
 

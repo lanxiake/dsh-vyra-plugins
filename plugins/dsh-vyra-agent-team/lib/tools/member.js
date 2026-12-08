@@ -108,9 +108,298 @@ const TERMINAL_WORK_STATUS = new Set(['done', 'failed', 'stopped'])
 /** "任务还开着"的三个状态（`group.js` 的 `OPEN_TASK_STATUS`：**含 `pending`**）。 */
 const OPEN_TASK_STATUS = new Set(['pending', 'claimed', 'in_progress'])
 
+/**
+ * 同一会话里"同一工具 + 同一参数"连续重复了几次（熔断的计数）。
+ *
+ * ## 为什么需要它（这是 2026-12-07 事故的最后一道闸）
+ *
+ * 宿主自己有重复调用告警（`Repeated tool call detected`），但它有两个缺口：
+ * ① 只提醒、不拦；② 第 3 次之后**告警本身也不再触发**。
+ * 于是"模型发不出不同参数"这件事没有任何东西能止住它 —— 那次跑了 135 步、198 秒，
+ * 直到人手动 abort。
+ *
+ * 这里按**会话 × 工具 × 参数指纹**计数，达到 {@link REPEAT_LIMIT} 就抛硬错误并要求
+ * 换路线。计数放在 `rt` 上的一个 WeakMap 里（不落盘：它是一个进程内的看门狗，
+ * 重启后重新计数是正确的）。
+ *
+ * ## 为什么按"连续"而不是"累计"
+ *
+ * 用户可能真的要对同一条任务追加两次同长度证据 —— 但那时中间会夹着别的调用。
+ * 只有**连续**同一参数才说明"模型卡住了"。
+ *
+ * @param {object} rt
+ * @param {string} sessionId
+ * @param {string} toolName
+ * @param {unknown} args
+ * @returns {{ count: number, tripped: boolean }}
+ */
+function noteRepeat(rt, sessionId, toolName, args) {
+  if (typeof sessionId !== 'string' || sessionId === '') return { count: 0, tripped: false }
+  if (rt === null || typeof rt !== 'object') return { count: 0, tripped: false }
+  // 每个 rt 一份表（Not a WeakMap 键：rt 可能是普通对象；用 Symbol 挂，避免与别处键冲突）。
+  const table = rt[REPEAT_STATE] ?? (rt[REPEAT_STATE] = new Map())
+  let fingerprint
+  try {
+    fingerprint = stableFingerprint(args)
+  } catch {
+    fingerprint = ''
+  }
+  const key = `${sessionId}\u0000${toolName}`
+  const previous = table.get(key)
+  const count = previous !== undefined && previous.fingerprint === fingerprint ? previous.count + 1 : 1
+  /**
+   * ★ 第二道闸：**窗口内同工具失败次数**（不要求逐字节相同）。
+   *
+   * 「开发」审查指出的漏洞：只按"连续同一参数"计数时，模型只要在 `task_id` / `note` 上
+   * 做一点点噪声扰动（多一个空格、换个 note 文案），熔断就形同虚设 —— 每次都是"新参数"，
+   * 计数永远回到 1。
+   *
+   * 所以除了「同一指纹连续 N 次」，再加「同一工具连续 N 次**都失败**」。
+   * 后者由调用方在失败时通过 {@link noteToolFailure} 记；成功则清零
+   * （成功的调用证明模型没卡住）。
+   */
+  const failures = previous !== undefined && Array.isArray(previous.failures) ? previous.failures : []
+  table.set(key, { fingerprint, count, failures })
+  return { count, tripped: count >= REPEAT_LIMIT, failures: failures.length }
+}
+
+/**
+ * 记一次"同一工具失败"（不看参数是否相同）。
+ *
+ * 这是熔断的**第二道闸**（见 {@link noteRepeat}）：它防的是"模型每次微调参数但都失败"
+ * 那种情况 —— 逐字节指纹判不出来，但"连续 N 次失败"判得出来。
+ *
+ * 成功时由 {@link clearToolFailures} 清零：一次成功就说明没卡住。
+ *
+ * @param {object} rt
+ * @param {string} sessionId
+ * @param {string} toolName
+ * @returns {{ failures: number, tripped: boolean }}
+ */
+function noteToolFailure(rt, sessionId, toolName) {
+  if (typeof sessionId !== 'string' || sessionId === '') return { failures: 0, tripped: false }
+  if (rt === null || typeof rt !== 'object') return { failures: 0, tripped: false }
+  const table = rt[REPEAT_STATE] ?? (rt[REPEAT_STATE] = new Map())
+  const key = `${sessionId}\u0000${toolName}`
+  const previous = table.get(key) ?? { fingerprint: '', count: 0, failures: [] }
+  const failures = [...(Array.isArray(previous.failures) ? previous.failures : []), nowOf(rt)]
+  // 只留最近 `FAILURE_WINDOW` 条：这个闸看的是"最近连续几次"，不是历史总量。
+  while (failures.length > FAILURE_WINDOW) failures.shift()
+  table.set(key, { ...previous, failures })
+  return { failures: failures.length, tripped: failures.length >= FAILURE_WINDOW }
+}
+
+/** 同一工具连续失败多少次算"卡住了"（比逐字节熔断宽一档：噪声扰动也算）。 */
+const FAILURE_WINDOW = 4
+
+/**
+ * 一次成功 → 清零失败计数。
+ *
+ * 不清的话，一次长会话里零散的正常失败（stale / terminal）会累积到窗口上限，
+ * 把一条**正常工作**的会话误熔断。
+ *
+ * @param {object} rt
+ * @param {string} sessionId
+ * @param {string} toolName
+ */
+function clearToolFailures(rt, sessionId, toolName) {
+  if (typeof sessionId !== 'string' || sessionId === '' || rt === null || typeof rt !== 'object') return
+  const table = rt[REPEAT_STATE]
+  if (table === undefined) return
+  const key = `${sessionId}\u0000${toolName}`
+  const previous = table.get(key)
+  if (previous === undefined) return
+  table.set(key, { ...previous, failures: [] })
+}
+
+/**
+ * 参数的稳定指纹：键排序后序列化。
+ *
+ * 为什么不用 `JSON.stringify(args)`：同一个参数集在不同轮次里键序可能不同
+ * （模型生成 JSON 的键序并不稳定），那样"逐字节相同"就判不出来，熔断会漏。
+ *
+ * @param {unknown} value
+ * @returns {string}
+ */
+function stableFingerprint(value) {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'null'
+  if (Array.isArray(value)) return `[${value.map(stableFingerprint).join(',')}]`
+  const keys = Object.keys(value).sort()
+  return `{${keys.map((key) => `${JSON.stringify(key)}:${stableFingerprint(value[key])}`).join(',')}}`
+}
+
+/**
+ * 连续同一参数多少次算"卡住了"。
+ *
+ * ## ⚠️ 内存计数在重启后归零（「开发」审查指出的高风险项，2026-12-07）
+ *
+ * 这个计数器挂在 `rt` 的 Symbol 上 —— **进程内**。重启就归零，于是长会话 / 多次重启时
+ * "132 次同样的调用"照样可能复发（每次重启又白送 3 次）。
+ *
+ * 所以 {@link noteRepeat} 之外还有一道**持久**闸：熔断一旦触发，就把
+ * `agent.blocked` 标在名册上（走 `lib/failure-class.js` 已有的那条路径），
+ * 重启后仍然拦着 —— 那种状态只有"下一轮健康 `turn/end`"或用户手动解除才会清掉。
+ */
+const REPEAT_LIMIT = 3
+
+/** 挂在 `rt` 上的熔断状态（Symbol 键，不与装配层别的字段抢名字）。 */
+const REPEAT_STATE = Symbol.for('dsh-vyra-agent-team.repeat-state')
+
+/**
+ * 熔断触发后**落盘**的那条阻塞标记的原因码。
+ *
+ * 用 `failure-class.js` 认得的 `needs-user` 族：它要求"人来处理"，正好对应
+ * "这个成员在打转，需要人看一眼"。
+ */
+const REPEAT_BLOCK_REASON = 'tool-loop'
+
+/**
+ * 熔断触发时把"这个成员在打转"**落盘**（跨重启的持久闸）。
+ *
+ * ## 为什么内存计数不够
+ *
+ * `noteRepeat` 的表挂在 `rt` 的 Symbol 上，进程内、重启即归零。于是"每次重启又白送
+ * 3 次同样的死循环"—— 长会话 / 频繁重启下，那次 132 次的事故照样可能复发。
+ *
+ * `agent.blocked` 是**名册上的持久标记**：`lib/failure-class.js` 的
+ * `shouldBlockMember` 认它，调度器据此不再给这个成员派活；面板的 `needs-attention`
+ * 徽标也会亮。清它只有两条路：下一轮健康 `turn/end`，或用户手动解除
+ *（`clear-member-block`）。这正是"需要人看一眼"该有的语义。
+ *
+ * ## 失败不挡熔断
+ *
+ * 写名册可能失败（只读窗口 / 锁冲突）。那时**仍然抛熔断错误**（主作用），
+ * 只留一行 warn —— 内存计数这一轮还是有效的，下次重启后才会失去保护。
+ *
+ * @param {object} rt
+ * @param {object} exec - 工具执行上下文（取会话 id 定位成员）
+ * @param {number} count
+ * @returns {Promise<void>}
+ */
+async function markRepeatBlocked(rt, exec, count) {
+  const sessionId = sessionIdOf(exec)
+  if (sessionId === null) return
+  if (typeof rt?.locate !== 'function' || typeof rt?.mutateTeam !== 'function') return
+  let where
+  try {
+    where = await rt.locate(sessionId)
+  } catch {
+    return
+  }
+  if (where === null || typeof where !== 'object' || !filled(where.teamId) || !filled(where.agentId)) return
+  try {
+    await rt.mutateTeam(where.teamId, (fresh) => {
+      const record = isRecord(fresh?.agents?.[where.agentId]) ? fresh.agents[where.agentId] : undefined
+      if (record === undefined || record.status === 'removed') return
+      // 已经有标记时**不覆盖**（保住最初那条原因 —— 它是排查的线索）。
+      if (isRecord(record.blocked)) return
+      fresh.agents[where.agentId] = {
+        ...record,
+        blocked: {
+          reason: REPEAT_BLOCK_REASON,
+          message: `连续 ${count} 次用完全相同的参数调用 team_update：模型很可能卡在工具参数上，`
+            + '需要人看一眼（通常是工具契约太松，或这次的任务描述让它无从下手）。',
+          at: nowOf(rt),
+          by: 'tool-loop-breaker',
+        },
+      }
+    })
+    logLine(rt, `熔断已落盘：成员 ${where.agentId} 标成 blocked（reason=${REPEAT_BLOCK_REASON}）`)
+  } catch (error) {
+    if (typeof rt?.warn === 'function') {
+      rt.warn(`agent-team: 熔断的持久标记写不进去（不影响本次熔断）：${String(error?.message ?? error)}`)
+    }
+  }
+}
+
+/**
+ * 一行工具级日志（用户 2026-12-07 第 2 条：「需要尽量打印运行日志，好进行排查和判断」）。
+ *
+ * ## 为什么死循环那次只能靠人肉解析 851KB 的 jsonl
+ *
+ * 因为**成功的调用不留痕、失败的调用只回给模型、日志里什么都没有**。排查的人只能看结果，
+ * 看不到"它在反复调同一个东西"。
+ *
+ * 现在每次 `team_update` 都至少留一行（工具名 + 参数 + 结果 + 连续重复次数）。一个正在打转
+ * 的会话会在日志里变成十几行一模一样的东西 —— 那是**最容易看懂**的信号。
+ *
+ * ## 为什么只是控制台，不写事件账本
+ *
+ * 事件账本是**业务历史**（群消息、任务变更），往里面塞调试日志会污染 `log-tail` 与快照的
+ * 事件流。控制台 + `rt.log` 是宿主本来就有的观察面，够了。
+ *
+ * @param {object} rt
+ * @param {string} message
+ */
+function logLine(rt, message) {
+  // ① 结构化通道优先（与 `group.js` 的 `logAt` 同一个出口）：`rt.log.log(level, event, ctx)`。
+  //    宿主日志面板按 level 过滤，结构化那条才能被正确归类。
+  try {
+    if (rt?.log && typeof rt.log.log === 'function') {
+      rt.log.log('info', message, { scope: 'tool', tool: 'team_update' })
+      return
+    }
+  } catch {
+    // 落到下面。
+  }
+  if (typeof rt?.log === 'function') {
+    try {
+      rt.log(`agent-team: ${message}`)
+      return
+    } catch {
+      // 落到下面的 warn。
+    }
+  }
+  if (typeof rt?.warn === 'function') {
+    try {
+      rt.warn(`agent-team: ${message}`)
+    } catch {
+      // 日志失败绝不冒泡 —— 它是观察工具，不是功能的一部分。
+    }
+  }
+}
+
 /** 判别式拒绝（不抛）。 */
 function refusal(code, message, extra = {}) {
   return { ok: false, code, message, ...extra }
+}
+
+/**
+ * **硬**拒绝：抛出去，让宿主把它变成 `isError: true` 的工具错误。
+ *
+ * ## 为什么需要它（2026-12-07 的真机事故）
+ *
+ * `refusal()` 返回的是 `{ ok: false, message }` —— 宿主认为「工具**成功执行**了，
+ * 结果里 `ok` 是 false」。模型收到的是 `isError: false` 的一条**普通文本**，于是它的
+ * 合理决策是"我少了个字段，补上再试一次"。
+ *
+ * 真机后果：一个 Lead 会话为了收尾一条问句任务，**132 次**重复 `team_update({task_id})`，
+ * 参数逐字节相同，198 秒后被用户手动 abort。模型每一轮 reasoning 都在写"这次一定带
+ * status"，但约束解码让它稳定输出最短合法 JSON —— 它**发不出**不同参数。
+ *
+ * 软错误 + 无熔断 = 一个稳定的死循环。所以凡是**「参数与意图明显不符、且重试同一个调用
+ * 必然同样失败」**的那一类，都必须用硬错误：让模型看到"这是一次失败"，走错误分支
+ * （换工具 / 换路线 / 止损），而不是"再试一次"。
+ *
+ * ## 判据（只有这几类用硬错误，其余仍走 `refusal`）
+ *
+ * | 情况 | 硬错误？ | 理由 |
+ * |---|---|---|
+ * | `task_id` / `status` / `note` 全给不全，什么也做不了 | **是** | 重试同一个参数必然同样失败 |
+ * | 参数本身合法、只是业务状态不许（stale / terminal / 不是你的活） | 否 | 模型读文案能改（换任务 / 等下一次派活） |
+ *
+ * @param {string} code
+ * @param {string} message
+ * @param {object} [extra]
+ * @returns {never}
+ */
+function hardRefusal(code, message, extra = {}) {
+  const error = new Error(message)
+  error.name = 'AgentTeamToolError'
+  // 宿主只看"抛没抛"，但把结构化字段挂上去便于日志与测试断言。
+  error.code = code
+  error.detail = { ok: false, code, message, ...extra }
+  throw error
 }
 
 /** 非空字符串。 */
@@ -257,7 +546,8 @@ function teamUpdateTool(rt) {
     description:
       '上报你手上这条活的进度。status 只能按 pending → claimed → in_progress → completed/failed 走'
       + '（不能从 claimed 直达 completed）。必须带上你收到的那枚 attempt_id（过期了就报不进去）。'
-      + '任务已经结束后，仍然可以用 note 追加一条证据（不会重新开工）。',
+      + '任务已经结束后，仍然可以用 note 追加一条证据（不会重新开工）。'
+      + '**status 与 note 至少给一个**，只给 task_id 会被直接拒绝。',
     parameters: {
       type: 'object',
       properties: {
@@ -268,6 +558,21 @@ function teamUpdateTool(rt) {
         error: { type: 'string', description: '失败时的原因' },
         note: { type: 'string', description: '追加一条证据 / 备注（任务结束后也能写）' },
       },
+      // ★ `task_id` 之外**必须**再给一个能落地的东西，否则这次调用什么也做不了。
+      //
+      //   曾经 `required` 只有 `task_id`，于是约束解码下模型稳定生成"最短合法参数" =
+      //   `{"task_id":"k_xxx"}`，而工具回一句软错误"既没有 status 也没有 note"。
+      //   真机后果（2026-12-07，会话 v4.jsonl）：一个 Lead 会话 135 步里 **132 步**在重复
+      //   这同一个调用，参数逐字节相同，198 秒后被用户手动 abort，任务卡永远停在 working。
+      //
+      //   约束解码（constrained decoding）会收敛到"满足 schema 的最短输出"，所以
+      //   **schema 是唯一可靠的约束点**：模型不必"想起来"带 status，schema 逼它带。
+      //   JSON Schema 没有 `oneOf required` 的干净写法来管"两个可选字段至少一个"，
+      //   所以用 `anyOf` 表达 —— 这是标准写法，且各家解码器都支持。
+      anyOf: [
+        { required: ['status'] },
+        { required: ['note'] },
+      ],
       required: ['task_id'],
       additionalProperties: false,
     },
@@ -290,6 +595,44 @@ function teamUpdateTool(rt) {
       },
     },
     async execute(args, exec) {
+      const sessionKey = sessionIdOf(exec)
+      // ★ 熔断（第一道）：同一会话、同一工具、同一参数连续第 N 次 → 硬错误 + 明确出口。
+      //   宿主自带的重复告警只提醒、不拦，而且第 3 次之后连提醒也没有（见 `noteRepeat`）。
+      const repeats = noteRepeat(rt, sessionKey, 'team_update', args)
+      // ★ 熔断（第二道）：同一工具**连续失败** N 次（不看参数是否相同）。
+      //   防的是"模型每次微调参数但都失败"—— 逐字节指纹判不出来，失败计数判得出来。
+      const failures = noteToolFailure(rt, sessionKey, 'team_update')
+      if (repeats.count > 1) {
+        // 每次重复都留痕：这是排查死循环**最直接**的那条线索（132 次同样的调用）。
+        // 这里还不知道 teamId（要 locate），所以事件留给后面的失败路径写；
+        // 控制台这一行不带 teamId 也够定位。
+        logLine(rt, `team_update 第 ${repeats.count} 次连续相同参数 task_id=${String(args?.task_id ?? '')}（连续失败 ${failures.failures} 次）`)
+      }
+      if (failures.tripped) {
+        logLine(rt, `team_update 熔断（失败窗口）：连续 ${failures.failures} 次失败，参数一直在变`)
+        await markRepeatBlocked(rt, exec, failures.failures)
+        hardRefusal(
+          MEMBER_TOOL_CODE.INVALID_TRANSITION,
+          `【已熔断】你已经连续 ${failures.failures} 次调用 team_update 都失败了（参数虽然不同，但没有一次成功）。`
+            + '继续试下去不会好转。请改用 team_post 把当前进展说明到群里并结束本回合；'
+            + '如果你判断这条任务本来就不需要改状态，直接结束即可。',
+          { failures: failures.failures },
+        )
+      }
+      if (repeats.tripped) {
+        logLine(rt, `team_update 熔断：连续 ${repeats.count} 次相同参数 task_id=${String(args?.task_id ?? '')}，已要求模型换路线`)
+        // ★ **落盘**再抛（「开发」审查的高风险项）：内存计数重启就归零，落盘的
+        //   `agent.blocked` 才跨重启。写失败不挡熔断本身 —— 抛错才是主作用。
+        await markRepeatBlocked(rt, exec, repeats.count)
+        hardRefusal(
+          MEMBER_TOOL_CODE.INVALID_TRANSITION,
+          `【已熔断】你连续第 ${repeats.count} 次用**完全相同的参数**调用 team_update，`
+            + '继续这样调用不会得到不同结果。请立刻改用 team_post 把当前进展说明到群里并结束本回合；'
+            + '如果这条任务本来就不需要改状态，直接结束即可。不要再调用 team_update。',
+          { repeats: repeats.count },
+        )
+      }
+
       const taskId = typeof args?.task_id === 'string' ? args.task_id.trim() : ''
       if (taskId === '') return refusal(MEMBER_TOOL_CODE.UNKNOWN_TASK, 'task_id 缺失：要上报哪一条？')
 
@@ -328,10 +671,21 @@ function teamUpdateTool(rt) {
       const appendOnly = status === '' && note !== ''
 
       if (status === '' && note === '') {
-        return refusal(
+        // ★ 硬错误（见 `hardRefusal` 的注释）。而且**把收到的参数原样回显** —— 模型
+        //   反复重试时的核心错觉是"我明明带了 status"。回显它实际收到的 JSON，模型
+        //   才可能意识到"我发出去的就是没有"，而不是继续相信自己带了。
+        //
+        // 回显必须**逐字**（`JSON.stringify` 收到的对象），不要做任何美化或补全：
+        //   一旦补上"缺 status"，就正好强化了那个错觉。
+        logLine(rt, `team_update 拒绝（缺 status/note）task_id=${taskId} 参数=${JSON.stringify(args ?? {})} 连续第 ${repeats.count} 次`)
+        hardRefusal(
           MEMBER_TOOL_CODE.INVALID_TRANSITION,
-          '既没有 status 也没有 note：要上报什么都写出来（status 改状态，note 追加一条证据）。',
-          { taskId },
+          `【参数不合格】你这次发来的参数是 ${JSON.stringify(args ?? {})}，只有 task_id，`
+            + '既没有 status 也没有 note —— 这样的调用什么也做不了。'
+            + '请重新调用一次，并在同一个 JSON 里**同时**写入 status（改状态）或 note（追加证据）之一。'
+            + '例：' + JSON.stringify({ task_id: taskId || 'k_xxx', attempt_id: '<你收到的令牌>', status: 'completed', summary: '一句话结论' })
+            + '。如果你已经连续两次发出同样的参数，说明你无法生成额外字段 —— 那时请改用 team_post 说明情况并结束本回合，不要继续重试。',
+          { taskId, received: args ?? {} },
         )
       }
 
@@ -459,6 +813,11 @@ function teamUpdateTool(rt) {
       const parts = []
       if (nextStatus !== null) parts.push(`任务 ${taskId} → ${nextStatus}`)
       if (note !== '') parts.push(`追加了第 ${evidenceCount} 条证据`)
+      // ★ 成功路径也留一行。死循环排查最缺的就是"它在反复调同一个东西"这个信号 ——
+      //   而那个信号只有把**每一次**调用都记下来才看得出来。
+      logLine(rt, `team_update 成功 task_id=${taskId} status=${nextStatus ?? '(无)'} note=${note === '' ? 0 : note.length}字 证据=${evidenceCount}`)
+      // 成功 → 清零"连续失败"计数（见 `clearToolFailures`：不清会把正常会话误熔断）。
+      clearToolFailures(rt, sessionKey, 'team_update')
 
       // ★ 进了终态就**必须**把这一单收干净：结算 work + 把结果交回派活人。
       //   第一版没有这一步 —— work 永远 `running`，成员被永久判成 busy，Lead 也永远看不到结果。

@@ -91,8 +91,8 @@ export function CalendarPage({ state, reload, toast, onOpenReview }) {
   return h('div', { className: 'ms-page' },
     h(PageIntro, {
       purpose: span === 30
-        ? '一个月的排期一眼看完：哪几天空着、哪几天挤在一起，节奏问题会自己显出来。点任意一条可以进复盘。'
-        : '一周的近距离视图，用来微调接下来几天。',
+        ? '一个月摊开看。哪几天空着、哪几天挤成一团，节奏上的问题自己就露出来了。点任意一条进复盘。'
+        : '一周拉近了看，用来微调接下来几天。',
       next: { label: '回今日', onClick: () => go?.('today') },
     }),
 
@@ -159,7 +159,7 @@ export function CalendarPage({ state, reload, toast, onOpenReview }) {
             border: isToday ? '2px solid var(--gh-bad)' : '1px solid var(--gh-line)',
             background: isToday
               ? 'color-mix(in srgb, var(--gh-bad) 12%, var(--gh-surface))'
-              : (isPast ? 'var(--gh-brown-06)' : 'var(--gh-surface)'),
+              : (isPast ? 'var(--gh-sky-soft)' : 'var(--gh-surface)'),
           },
         },
         h('div', {

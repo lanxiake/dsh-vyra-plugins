@@ -111,3 +111,80 @@ test('★ 概览卡带「正在处理」：只有开放的 chat 任务才算（�
   assert.equal(cards[1].activity, null, '自己派的活不代表"我那句话还没答"')
   assert.equal(cards[2].activity, null)
 })
+
+// ---------------------------------------------------------------------------
+// 「待你处理」横幅（P2 §12.1 失败分类 / §5.3 待核实）
+// ---------------------------------------------------------------------------
+//
+// 三个来源合成**一条**横幅：用户要做的是同一件事（去看一眼并决定怎么处理）。
+// 分成三条只会让屏幕上出现三个黄条、却都指向同一个动作。
+
+test('★ attention：没有被标 → null（不占位）', { timeout: 5000 }, () => {
+  const cards = overviewCards([{ id: 'b1', name: 'Lead', tasks: [] }], { locale: 'zh' })
+  assert.equal(cards[0].attention, null)
+})
+
+test('★ attention：blocked / paused 用服务端写的那句原因当标题', { timeout: 5000 }, () => {
+  const blocked = overviewCards([{
+    id: 'b1', name: 'Lead', tasks: [],
+    blocked: { reason: 'quota', message: '余额不足，请充值' },
+  }], { locale: 'zh' })
+  assert.equal(blocked[0].attention.kind, 'blocked')
+  assert.equal(blocked[0].attention.text, '余额不足，请充值', '★ 用服务端的原话，不另编一句')
+
+  const paused = overviewCards([{
+    id: 'b2', name: 'Bob', tasks: [],
+    paused: { reason: 'runaway', message: '模型自己循环了' },
+  }], { locale: 'zh' })
+  assert.equal(paused[0].attention.kind, 'paused')
+  assert.equal(paused[0].attention.text, '模型自己循环了')
+})
+
+test('★ attention：标记在但没写原因 → 退回一句固定文案（不留空横幅）', { timeout: 5000 }, () => {
+  const cards = overviewCards([{ id: 'b1', name: 'Lead', tasks: [], blocked: { reason: 'quota' } }], { locale: 'zh' })
+  assert.equal(cards[0].attention.kind, 'blocked')
+  assert.match(cards[0].attention.text, /被挡住/u)
+})
+
+test('★ attention：needsVerification > 0 → 有一句"别直接重发"的说明', { timeout: 5000 }, () => {
+  const cards = overviewCards([{ id: 'b1', name: 'Lead', tasks: [], needsVerification: 3 }], { locale: 'zh' })
+  assert.equal(cards[0].attention.kind, 'unverified')
+  assert.equal(cards[0].attention.unverified, 3)
+  assert.match(cards[0].attention.text, /3 条/u)
+  // ★ 用户最可能的反应就是"那我再发一次"，而这会让模型看见两遍同一句话。
+  assert.match(cards[0].attention.note, /不要直接重发/u)
+  assert.match(cards[0].attention.note, /两遍/u)
+})
+
+test('★ attention：needsVerification 是 null（账本读不到）→ 不催用户', { timeout: 5000 }, () => {
+  // `null` 是"不知道"，不是"有待核实"。拿不知道的事情催用户是最糟的一种误报。
+  const cards = overviewCards([{ id: 'b1', name: 'Lead', tasks: [], needsVerification: null }], { locale: 'zh' })
+  assert.equal(cards[0].attention, null)
+  // 0 同理（确认没有）。
+  const zero = overviewCards([{ id: 'b1', name: 'Lead', tasks: [], needsVerification: 0 }], { locale: 'zh' })
+  assert.equal(zero[0].attention, null)
+})
+
+test('★ attention：blocked 与待核实同时存在 → 合成一条，先报 blocked（那是根因）', { timeout: 5000 }, () => {
+  const cards = overviewCards([{
+    id: 'b1', name: 'Lead', tasks: [],
+    blocked: { reason: 'quota', message: '余额不足' },
+    needsVerification: 2,
+  }], { locale: 'zh' })
+  assert.equal(cards[0].attention.kind, 'blocked', '先让用户看到根因')
+  // 但待核实那条仍然要带上数字与"别重发"的说明 —— 两件事都要说。
+  assert.equal(cards[0].attention.unverified, 2)
+  assert.match(cards[0].attention.note, /不要直接重发/u)
+})
+
+test('★ attention：三种来源都带「我处理好了」的文案（按钮本身由卡片决定画不画）', { timeout: 5000 }, () => {
+  for (const bot of [
+    { id: 'b1', name: 'A', tasks: [], blocked: { reason: 'quota', message: 'x' } },
+    { id: 'b2', name: 'B', tasks: [], paused: { reason: 'runaway', message: 'y' } },
+    { id: 'b3', name: 'C', tasks: [], needsVerification: 1 },
+  ]) {
+    const card = overviewCards([bot], { locale: 'zh' })[0]
+    assert.equal(typeof card.attention.clearLabel, 'string')
+    assert.notEqual(card.attention.clearLabel, '', `${bot.id} 的按钮文案不能是空串`)
+  }
+})

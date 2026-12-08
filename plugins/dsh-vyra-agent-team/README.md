@@ -187,13 +187,33 @@ Lead 也有这 3 个成员工具（共 7 个）；成员**看不到** Lead 的 3
 | 快照回 `409` | 名册不是 JSON、版本更新、或形状不合法（`broken-json` / `schema-too-new` / `invalid-team`） | 看 `error.code`；名册坏到读不了时 `readTeam` 会留一份备份 |
 | 成员"什么都不会" | 它的 `capabilities` 是空的（`degraded: ['no-capabilities']`） | 在面板给它加能力 |
 | 面板上所有人 `unknown` | 刚重启宿主，旧会话不在新进程里 | 正常；派一次活（或等 idle 边）后活体层会重新有值 |
+| **任务一直"进行中"，那个 Bot 也一直"在干活"** | 两种情况：① 那一轮**报错退出**（有 `turn/end`）—— 实时收尾；② 那一轮**根本没开跑**（连 `turn/end` 都没有，会话日志只有一行 `session` 头）—— 靠停滞扫描收（每 5 分钟一次，超过 10 分钟无进展就判 `failed`，`failure.code = 'stalled'`） | 等最多 15 分钟它会自己变成 `failed` 并释放名额，然后重发那句话。要立刻查就用下面的诊断脚本 |
 | `DSH_PROBE=1` 的 e2e 在别的机器上跳过 | 找不到已安装的 DSH（`locate-host.mjs`） | 那是"跳过"，不是失败；装一版 DSH 再跑 |
+
+### 排查一个卡住的任务（三个只读脚本）
+
+```sh
+node scripts/inspect-ledger.mjs <teamId> <taskId>   # 任务 / work / 信箱三者的状态
+node scripts/peek-session.mjs <sessionId> [--tail N] # 那条会话日志的最后几行（含 turn/end 的栈）
+node scripts/team-review-deadlock.mjs --port <port> # 派一组"审查这次改动"的活给真实团队（加 --apply 才真派）
+node scripts/post-task-utf8.mjs --port <port> --team <id> --assignee <agentId> "标题" "正文"
+```
+
+`inspect-ledger` 能区分三种完全不同的故障：信箱里还有没投的信（投递没发生）、信都投了但
+`acked_at` 空（宿主接受了、模型没读到）、`acked_at` 有值却没进展（模型读到了没跑 —— 就是
+停滞扫描收的那一档）。
+
+⚠️ **别用 PowerShell 发中文正文**。`Invoke-WebRequest -Body <字符串>` 的默认编码不是
+UTF-8，中文会在**发出之前**就变成一串 `?`（实测 90 个字全变问号）。那种 `??` 看起来像
+插件破坏了编码，其实是调用方的问题。要发中文就用 `post-task-utf8.mjs`（它走 `fetch`，
+一定 UTF-8），或者自己 `JSON.stringify` 之后用 `[System.Text.Encoding]::UTF8.GetBytes()`
+转成字节再发。
 
 ---
 
 ## 开发：测试
 
-**一条命令跑全**（安装可检查 + 客户端 bundle 校验 + 全部单测），在插件目录里跑：
+**一条命令跑全**（安装可检查 + 客户端 bundle 校验 + profile 一致性 + 全部单测 + **真宿主 e2e**），在插件目录里跑：
 
 ```sh
 npm test
@@ -204,16 +224,28 @@ npm test
 ```sh
 node ../../scripts/check-installable.mjs   # 每个插件都能被装上（exports / files / 钩子）
 node scripts/build-client.mjs --check      # client.js 和 lib/client/** 同步（up to date）
+node scripts/check-profiles.mjs           # 装好的 profile 是源码的链接（改完不用重装）
 node --test test/*.test.mjs                # 全部单测
+node scripts/run-e2e.mjs                   # 真宿主端到端（8 个套件，每套上限 180s）
 ```
 
-**端到端（真宿主，需要本机已安装 DSH）**——**不**包含在 `npm test` 里，要单独跑：
+> **e2e 已经接进默认 gate**（2026-12-07，用户批准）。它一接进来就抓出了两个真 bug
+> （失败栈没留全、"挂 queued work 却不叫醒"的死路，见 `docs/superpowers/reviews/`），
+> 所以别再把它当成"可选的额外一步"。
+>
+> 代价是 `npm test` 从约 40 秒变成约 225 秒，并且需要本机装好 DSH —— **没装时那 8 个套件
+> 会 `⊘ skipped` 而不是红**（区别是"没条件验"与"验了不通过"）。只想跑快的那部分就
+> `DSH_SKIP_E2E=1 npm test`。
+
+**只跑 e2e**：
 
 ```sh
-npm run test:e2e     # 跨平台（scripts/run-e2e.mjs 会设 DSH_PROBE=1，并加 --test-force-exit）
+npm run test:e2e                      # 全部 8 个套件
+node scripts/run-e2e.mjs --only multi-bot   # 只跑名字里含 multi-bot 的
+DSH_SKIP_E2E=1 npm test               # 跳过 e2e
 ```
 
-直接跑也可以（POSIX shell；cmd/PowerShell 不认行内的 `VAR=值` 写法）：
+直接跑单个套件也可以（POSIX shell；cmd/PowerShell 不认行内的 `VAR=值` 写法）：
 
 ```sh
 DSH_PROBE=1 node --test --test-force-exit test/e2e-p0.mjs
@@ -224,7 +256,8 @@ DSH_PROBE=1 node --test --test-force-exit test/e2e-p0.mjs
 
 `npm run test:all` = 先 `npm test` 再 `test:e2e`。
 
-> ✅ `test:e2e` 现在 **7/7 全绿**（含 `t02` 的 A-1 闭环；`t06` 断言的临时 profile 契约见下）。
+> ✅ `test:e2e` 现在 **8/8 全绿**（`p0` / `crud` / `session-lead` / `multi-bot` /
+> `model-settings` / `tool-scope` / `multi-task` / `ack`）。
 > 以前这里写着"`t02` 是红的、`test:e2e` 会以非 0 退出"——那是 `db7700a` 之前的事实，已不成立。
 
 它会：

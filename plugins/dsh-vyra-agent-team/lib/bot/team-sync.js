@@ -179,7 +179,19 @@ export async function bridgeBotToTeam(rt, teamId, bot) {
   // Bot 侧补 `teamIds`（双向可查）。失败不拦：团队侧已经写进去了。
   if (!Array.isArray(bot.teamIds) || !bot.teamIds.includes(teamId)) {
     try {
-      await rt.writeBot(botId, { ...bot, teamIds: [...new Set([...(Array.isArray(bot.teamIds) ? bot.teamIds : []), teamId])] })
+      /**
+       * ★ 用**调用方给的那一份**（`bot`）作底，不要用刚读出来的旧记录。
+       *
+       * `bridgeBotToTeam(rt, teamId, bot)` 的第三个参数常常是调用方刚改过、还没落盘的一份
+       * （`e2e-multi-task` / 真机都是"`writeBot` 设完模型与并发上限 → 立刻 bridge"）。
+       * 如果这里用 `readBot` 读到的那份当底，`...bot` 展开的就是旧值，会把刚设好的
+       * `maxConcurrentTasks` 一起盖回去 —— 表现是"上限设了 4，调度器永远按 1 判"，
+       * 第二条活开始全部停在 `pending`。
+       */
+      const latest = await rt.readBot(botId).catch(() => null)
+      const base = latest !== null && typeof latest === 'object' ? latest : bot
+      const merged = { ...base, ...bot, teamIds: [...new Set([...(Array.isArray(bot.teamIds) ? bot.teamIds : []), teamId])] }
+      await rt.writeBot(botId, merged)
     } catch {
       // 归属是方便，不是权威。
     }

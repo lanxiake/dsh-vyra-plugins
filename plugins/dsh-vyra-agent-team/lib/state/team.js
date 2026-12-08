@@ -733,6 +733,28 @@ export async function mutateTeam(root, teamId, fn) {
  * }>}
  *   目录不存在时 `{ teams: [], skipped: [] }`。
  */
+/** 一个"普通的对象"（不是数组、不是 null）。本文件里判 JSON 记录只用它一处。 */
+const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
+
+/**
+ * 这支团队还有几条**真任务**没完成（主对话不算活）。
+ *
+ * 归档看的是“还有没有人要干的活”。把 `chat` 算进来会让每个聊过天的团队都归不了档。
+ *
+ * @param {object} team
+ * @returns {number}
+ */
+function openTaskCountOf(team) {
+  const tasks = isRecord(team?.tasks) ? team.tasks : {}
+  let count = 0
+  for (const task of Object.values(tasks)) {
+    if (!isRecord(task)) continue
+    if (task.kind === 'chat') continue
+    if (task.status === 'pending' || task.status === 'claimed' || task.status === 'in_progress') count += 1
+  }
+  return count
+}
+
 export async function listTeams(root) {
   const dir = join(root, 'teams')
   let names
@@ -770,7 +792,16 @@ export async function listTeams(root) {
     }
     try {
       const team = migrateTeam(raw)
-      teams.push({ ...summary, phase: typeof team.phase === 'string' ? team.phase : null, readOnly: false, reason: null })
+      teams.push({
+        ...summary,
+        phase: typeof team.phase === 'string' ? team.phase : null,
+        // P1：已归档的团队仍在列表里（面板要能把它拉回来），但带上时间戳。
+        archivedAt: Number.isFinite(team.archivedAt) ? team.archivedAt : null,
+        // P1：归档判据要用它。只数**真任务**（主对话不算活）。
+        openTaskCount: openTaskCountOf(team),
+        readOnly: false,
+        reason: null,
+      })
     } catch (error) {
       const reason = error?.code === SCHEMA_TOO_NEW ? SCHEMA_TOO_NEW : INVALID_TEAM
       // 更高版本写的团队是一个**可识别的**团队：留在列表里，标只读。

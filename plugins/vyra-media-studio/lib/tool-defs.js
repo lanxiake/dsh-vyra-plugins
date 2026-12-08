@@ -44,26 +44,26 @@ export function buildToolDefs(service, reach) {
     }
   }
 
-  const accountArg = str('账号 id；省略时用当前选中的账号')
+  const accountArg = str('账号 id。不传就用当前选中的那个')
 
   return [
     {
       name: 'media_studio_state',
-      description: '读「内容决策」工作区的现状：当前账号、各表条数、定位句。不知道从哪里开始时先调它。',
+      description: '看看「内容决策」工作区现在什么样：在用哪个账号、各张表里有多少条、定位句写的什么。不知从哪下手就先调它。',
       parameters: { type: 'object', properties: {}, additionalProperties: false },
       output: { schema: obj('工作区状态') },
       execute: wrap(() => tools.media_studio_state()),
     },
     {
       name: 'media_studio_assets',
-      description: '读或改四类可复用资产：受众（persona）、角度（angle）、钩子（hook）、系列（series）。'
-        + '受众要带「他会搜的原话」；钩子不超过 25 字。校验不过会返回具体哪一格不合格。',
+      description: '四类能反复用的资产：受众 persona、角度 angle、钩子 hook、系列 series，读、存、删都走这里。'
+        + '受众要带上他自己会搜的那句话，钩子别超过 25 字。哪一格没填对，会告诉你具体是哪一格。',
       parameters: {
         type: 'object',
         properties: {
           action: { type: 'string', enum: ['list', 'save', 'delete'], description: 'list 读，save 建或改，delete 删' },
           kind: { type: 'string', enum: ['persona', 'angle', 'hook', 'series'] },
-          id: str('要改或删的资产 id；save 时不传即为新建'),
+          id: str('要改或要删的资产 id。save 时不传就是新建一条'),
           accountId: accountArg,
           value: obj('资产字段：persona{name,role,situation,words,pains} / angle{name,type,hook} / hook{text,attention,supports} / series{name,goal}'),
         },
@@ -75,8 +75,8 @@ export function buildToolDefs(service, reach) {
     },
     {
       name: 'media_studio_discover',
-      description: '把外面看到的爆款或线索收进来。search 走 Agent Reach 搜关键词；read 读一条链接；'
-        + 'save 处理用户手动粘贴的内容。抓不到时会返回 blocked 和原因，不要当成成功。',
+      description: '把外面刷到的东西收进来。search 用 Agent Reach 搜关键词，read 读一条链接，'
+        + 'save 则是把用户手动粘过来的内容存下。真抓不到的时候会返回 blocked 和原因，别当成功处理。',
       parameters: {
         type: 'object',
         properties: {
@@ -95,17 +95,17 @@ export function buildToolDefs(service, reach) {
     },
     {
       name: 'media_studio_teardown',
-      description: '五层拆解一条内容：人群 / 钩子 / 结构 / 动作 / 分发。每层要有落点句，五层齐了才能 complete；'
-        + 'complete 会产出结构模型，之后可以用 split 按受众一次生成多条选题。'
-        + 'complete 失败时返回 missing，照着补。',
+      description: '把一条内容拆成五层：人群、钩子、结构、动作、分发。每层都得写落点句，五层齐了才能 complete。'
+        + 'complete 会吐出结构模型，拿到之后 split 能按受众一次生成好几条选题。'
+        + 'complete 没成功会告诉你 missing，缺什么补什么。',
       parameters: {
         type: 'object',
         properties: {
           action: { type: 'string', enum: ['list', 'get', 'create', 'saveLayer', 'complete', 'split', 'delete'] },
           id: str('拆解 id'),
           layer: { type: 'string', enum: ['audience', 'hook', 'structure', 'action', 'distribution'] },
-          value: obj('create 时 {title, discoveryId}；saveLayer 时是该层的字段'),
-          personaIds: strs('split 时要生成选题的受众 id 列表'),
+          value: obj('create 传 {title, discoveryId}；saveLayer 传这一层的字段'),
+          personaIds: strs('split 时按这些受众 id 生成选题'),
           accountId: accountArg,
         },
         required: ['action'],
@@ -116,8 +116,8 @@ export function buildToolDefs(service, reach) {
     },
     {
       name: 'media_studio_idea',
-      description: '选题池。新建选题必须给受众、人群描述、具体问题、角度 —— 写「职场人」「效率低」会被拒绝，'
-        + '并返回哪一格不合格。支持 list / create / update / delete / status。',
+      description: '选题池。新建一条选题要写清受众、人群、具体问题和角度。填「职场人」「效率低」这种会被退回来，'
+        + '并指出是哪一格不行。动作用 list、create、update、delete、status。',
       parameters: {
         type: 'object',
         properties: {
@@ -137,8 +137,8 @@ export function buildToolDefs(service, reach) {
     },
     {
       name: 'media_studio_draft',
-      description: '工单：由选题派生的内容工作项。状态只能逐级推进 idea→outline→draft→ready→published。'
-        + 'dispatch 返回交给「自媒体工作台」的写作包；collect 按标签把成稿读回来。没有钩子不能派工。',
+      description: '工单是从选题派生出来的一条内容。状态只能一级一级往前走：idea→outline→draft→ready→published。'
+        + 'dispatch 把写作包交给「自媒体工作台」，collect 再按标签把成稿读回来。没钩子不让派工。',
       parameters: {
         type: 'object',
         properties: {
@@ -157,8 +157,8 @@ export function buildToolDefs(service, reach) {
     },
     {
       name: 'media_studio_publish',
-      description: '发布：schedule 排期、plan 填六步与三档标签、go 登记发布（会跑敏感词检查）、'
-        + 'metrics 录两轮读数（完读不能大于点击，点击不能大于曝光）、comment 录评论洞察。',
+      description: '发布这一环：schedule 排期，plan 填六步清单和三档标签，go 登记发布（会先跑一遍敏感词检查），'
+        + 'metrics 录两轮数（完读不能超过点击，点击不能超过曝光），comment 记评论里看出来的东西。',
       parameters: {
         type: 'object',
         properties: {
@@ -182,19 +182,19 @@ export function buildToolDefs(service, reach) {
     },
     {
       name: 'media_studio_attribute',
-      description: '归因：diagnose 看这条卡在漏斗哪一层（和账号自己的基线比），'
-        + 'apply 把结论写回 —— targets 可选 evidence（画像事实，影响未来选题评分）'
-        + '和 priority（同源选题优先级，影响眼前排产），两个都不选就是只存档。'
-        + '每条回写可单独 undo。不要替用户决定写回哪个，先说结论让他选。',
+      description: '归因。diagnose 看这条卡在漏斗哪一层，比的是这个号自己的基线。'
+        + 'apply 把结论写回去，targets 可以选 evidence 写进画像事实（以后的选题评分都受影响），'
+        + '也可以选 priority 调同源选题的优先级（影响眼前排产），两个都不选就只是存个档。'
+        + '每条回写都能单独 undo。写回哪个别替用户定，先把结论说清楚让他挑。',
       parameters: {
         type: 'object',
         properties: {
           action: { type: 'string', enum: ['diagnose', 'apply', 'undo', 'list'] },
           publishId: str('要归因的发布记录 id'),
           targets: strs('apply 时选 evidence / priority；空数组表示只存档'),
-          conclusion: str('这回学到了什么；不给则用诊断建议'),
+          conclusion: str('这一轮学到了什么。不传就用诊断给出的建议'),
           id: str('undo 时的归因记录 id'),
-          targetId: str('undo 时要撤销的那一条回写的目标 id'),
+          targetId: str('undo 时要撤销哪一条回写，传它的目标 id'),
           accountId: accountArg,
         },
         required: ['action'],
@@ -205,8 +205,8 @@ export function buildToolDefs(service, reach) {
     },
     {
       name: 'media_studio_today',
-      description: '「今天该做什么」：六级流程各积压多少、该写哪条（按优先级）、哪条缺数据、'
-        + '以及账号是不是已经一周没发布了。不知道从哪开始，先调它。',
+      description: '今天该干嘛：六级流程各堵了多少、优先级最高的该写哪条、哪条还缺数，还有这号是不是一周没发了。'
+        + '不知从哪下手就先调它。',
       parameters: {
         type: 'object',
         properties: { accountId: accountArg },

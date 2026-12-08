@@ -109,7 +109,7 @@ export function TrashPage({ state, reload, toast , go }) {
 
   return h('div', { className: 'ms-page' },
     h(PageIntro, {
-      purpose: '删掉的东西都在这。恢复用的是回收站自己的条目，原记录 id 早就不可用了。',
+      purpose: '删掉的都在这儿。恢复靠的是回收站自己那份副本，原来那条记录早就不在了。',
       next: { label: '回今日', onClick: () => go?.('today') },
     }),
     h(Card, { title: '数据' },

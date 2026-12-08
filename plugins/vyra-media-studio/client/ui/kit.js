@@ -1,25 +1,27 @@
 /**
- * The design layer — Ghibli.
+ * The design layer — pastel on a clean surface.
  *
- * Scene art rather than UI chrome. The sky gradient, the cream cards, the
- * oversized radii and the slow 500–700ms easing all come from animation
- * background painting: the panel should feel like a place the work happens,
- * not a control surface.
+ * The panel should read as a quiet place the work happens, not a control
+ * surface. Two rules carry most of that:
  *
- * The rules that keep it from turning saccharine:
+ * - **A pastel palette, chosen per theme.** Every surface, accent and tint is a
+ *   light, low-saturation colour on the light theme and its muted counterpart
+ *   on the dark one. Both halves are plain colour stacks declared on the panel
+ *   root and switched by the host's own `body[data-ds-dark-theme]`, so light
+ *   and dark never borrow each other's values.
+ * - **A filled control takes its label from the same stack as its fill.** The
+ *   host's `--dsw-alias-interactive-bg-active` is a light chip in light mode and
+ *   a dark chip in dark mode, and `--dsw-alias-label-primary` is its exact
+ *   inverse. Pairing those two is what keeps the selected menu row dark-on-light
+ *   instead of the black pill on near-white it used to be.
  *
- * - Text is warm brown (#5a4a3a), never black — black punches a hole in the
- *   warmth and makes the whole picture look graded wrong.
- * - Nothing is saturated. Every colour is pulled toward earth except the sky,
- *   which is the one large area allowed to be blue.
- * - Motion is slow and organic: hover rotates and scales rather than sliding
- *   mechanically up and down, because being lifted and *looked at* is the
- *   gesture being imitated.
- * - Layering comes from blur and light, not from drop shadows. A shadow that
- *   looks like a 3D proxy is the fastest way to break the painting illusion.
+ * Motion is deliberately small: things *float* — a few pixels up on hover — and
+ * nothing rotates, scales or slides sideways. A tilt reads as a misalignment
+ * rather than as hand placement, and sideways drift reads as the layout
+ * twitching.
  *
- * The component contract (`Card`, `Button`, `Field`, …) is unchanged from the
- * previous design languages, so pages do not know what they are wearing.
+ * The component contract (`Card`, `Button`, `Field`, …) is unchanged, so pages
+ * do not know what they are wearing.
  *
  * @module dsh-vyra-media-studio/client/ui/kit
  */
@@ -47,115 +49,141 @@ const STYLES = [
   '    U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;',
   '}',
 
-  /* The role layer.
-     Every name below exists in the host's live computed style. Two earlier
-     attempts failed by referencing plausible tokens that do not exist —
-     `accent-primary`, `bg-elevated`, `warning-primary`, `danger`. A `var()`
-     naming a missing property drops the whole declaration, so the element
-     paints its user-agent default: bright blocks on dark, dark blocks on light.
+  /* The palette.
+     Every value below is a light pastel, and the dark block further down
+     restates the same names with their muted counterparts. Declaring both sets
+     here — rather than leaning on `light-dark()` or on the host's brand tokens
+     — is what makes the panel's own character independent of whichever brand
+     colour the host happens to ship.
 
-     Two facts shape the rules below:
-     1. `bg-base` and `bg-layer-1/2/3` are ALL `#fff` in light mode, so "one
-        layer up" is not a visible step. Depth must come from the
-        `interactive-bg-hover` wash and hairline borders, which do differ.
-     2. `button-primary-fill` resolves to `brand-primary`, which is BLACK in
-        light mode and white in dark, paired with its inverse label. The two
-        must be consumed together; taking a fill from one token and a label from
-        another is what inverted the panel visually. */
+     The host tokens are still used, but only for the two jobs they are genuinely
+     good at: a foreground that is the exact inverse of a filled surface
+     (`label-on-color`), and the semantic states. */
   '.ms-root {',
-  '  --gh-sky-top: color-mix(in srgb, var(--dsw-alias-link) 14%, var(--dsw-alias-bg-base));',
-  '  --gh-sky-mid: color-mix(in srgb, var(--dsw-alias-link) 6%, var(--dsw-alias-bg-base));',
-  '  --gh-sky-low: var(--dsw-alias-bg-base);',
-
+  /* Ground and raised surfaces. */
+  '  --gh-bg: var(--dsw-alias-bg-base);',
   '  --gh-surface: var(--dsw-alias-bg-layer-2);',
-  '  --gh-surface-raised: var(--dsw-alias-bg-layer-2);',
+  /* The wash: the one step that genuinely differs between themes. */
+  '  --gh-wash: var(--dsw-alias-interactive-bg-hover);',
+  '  --gh-hover: var(--gh-sky-soft);',
 
-  '  --gh-brown: var(--dsw-alias-label-primary);',
+  /* Ink. Never pure black: `label-primary` is already near-black on light and
+     near-white on dark, which is exactly the contrast a pastel page needs. */
+  '  --gh-ink: var(--dsw-alias-label-primary);',
+  '  --gh-ink-strong: var(--dsw-alias-label-primary);',
   '  --gh-ink-2: var(--dsw-alias-label-secondary);',
   '  --gh-ink-3: var(--dsw-alias-label-tertiary);',
   '  --gh-ink-4: var(--dsw-alias-label-caption);',
-  '  --gh-line: var(--dsw-alias-border-l2);',
-  '  --gh-line-soft: var(--dsw-alias-border-l1);',
-  '  --gh-line-strong: var(--dsw-alias-border-l4);',
-
-  /* The filled pair.
-   `button-primary-fill` is the host's BRAND colour: `brand-primary` resolves to
-   `neutral-bluish-1000`, which is near-black in light mode and near-white in
-   dark. The screenshot evidence was unambiguous — a solid black capsule on a
-   light page, and the same near-black block on a dark one. That is the host's
-   own primary button, but this panel reads it as "too black" in light and "too
-   bright" in dark, so it is the wrong choice for a content workspace where the
-   action should look inviting rather than like a system dialog.
-
-   `link` is the one alias in this theme that is a real hue in both modes. It is
-   used as the accent, with `label-on-color` — the pair the host provides for
-   text on a coloured surface — as its label. */
-  '  --gh-accent: var(--dsw-alias-link);',
-  '  --gh-accent-hover: color-mix(in srgb, var(--dsw-alias-link) 85%, var(--dsw-alias-label-primary));',
   '  --gh-on-accent: var(--dsw-alias-label-on-color);',
-  '  --gh-link: var(--dsw-alias-link);',
 
-  /* Semantic states.
-     One name per meaning, pointed at the host token that carries it. Earlier
-     versions kept a second set (`--gh-warn`, `--gh-bad`) because the palette
-     they came from had those names; the pages then used whichever one happened
-     to be in front of them, and `--gh-warn`/`--gh-bad` ended up defined but
-     unreachable. Keep exactly one vocabulary. */
+  /* Hairlines. Pastel tints rather than neutral grey, so a card edge belongs to
+     the same family as the tint behind it. */
+  '  --gh-line: var(--gh-lilac-soft);',
+  '  --gh-line-soft: var(--gh-sky-soft);',
+  '  --gh-line-strong: var(--gh-lilac);',
+
+  /* Accents. The link colour is the one alias that is a real hue in both modes,
+     so it stays the primary accent; the pastels below are the tints used for
+     surfaces. */
+  '  --gh-accent: var(--dsw-alias-link);',
+
+  /* The filled-control pair, used by every "selected" or "current" surface: the
+     navigation's active row, the tab strip, a pressed pill. In light mode this
+     is a light chip with near-black text; in dark mode a dark chip with
+     near-white text. Consume them together — that pairing is the whole point. */
+  '  --gh-fill: var(--dsw-alias-interactive-bg-active);',
+  '  --gh-on-fill: var(--dsw-alias-label-primary);',
+
+  /* Semantic states. One name per meaning, pointed at the host token that
+     carries it. */
   '  --gh-warn: var(--dsw-alias-state-warn-primary);',
   '  --gh-ok: var(--dsw-alias-state-success-primary);',
   '  --gh-bad: var(--dsw-alias-state-error-primary);',
 
-  '  --gh-accent-25: color-mix(in srgb, var(--gh-accent) 25%, transparent);',
-  '  --gh-brown-06: color-mix(in srgb, var(--gh-brown) 6%, transparent);',
-  '  --gh-brown-12: color-mix(in srgb, var(--gh-brown) 12%, transparent);',
-
-  /* The one surface step that genuinely differs between themes. */
-  '  --gh-wash: var(--dsw-alias-interactive-bg-hover);',
-
   '  --gh-font: var(--dsw-font-family), "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;',
-  '  --gh-slow: 620ms;',
+  '  --gh-slow: 420ms;',
   '  --gh-ease: cubic-bezier(.4, 0, .2, 1);',
+  '  --gh-float: -3px;',
   '  --gh-shadow: var(--dsw-elevation-soft);',
   '  --gh-shadow-hover: var(--dsw-elevation-prominent);',
   '  --gh-radius-card: var(--dsw-radius-lg);',
   '  --gh-radius-input: var(--dsw-radius-md);',
   '}',
 
+  /* ── the pastel palette, light ───────────────────────────────── */
+  /* Light, low-saturation, warm-neutral. Mint is the brand tint, sky and lilac
+     are the supporting pair, sand and blush carry the two sides of 受众/系列. */
+  '.ms-root {',
+  '  --gh-mint: color-mix(in srgb, var(--dsw-static-teal-500) 22%, var(--gh-surface));',
+  '  --gh-mint-soft: color-mix(in srgb, var(--dsw-static-teal-500) 9%, var(--gh-surface));',
+  '  --gh-sky: color-mix(in srgb, var(--dsw-static-blue-500) 20%, var(--gh-surface));',
+  '  --gh-sky-soft: color-mix(in srgb, var(--dsw-static-blue-500) 8%, var(--gh-surface));',
+  '  --gh-lilac: color-mix(in srgb, var(--dsw-static-violet-400) 24%, var(--gh-surface));',
+  '  --gh-lilac-soft: color-mix(in srgb, var(--dsw-static-violet-400) 10%, var(--gh-surface));',
+  '  --gh-sand: color-mix(in srgb, var(--dsw-static-amber-400) 22%, var(--gh-surface));',
+  '  --gh-sand-soft: color-mix(in srgb, var(--dsw-static-amber-400) 10%, var(--gh-surface));',
+  '  --gh-blush: color-mix(in srgb, var(--dsw-static-red-400) 16%, var(--gh-surface));',
+  '  --gh-blush-soft: color-mix(in srgb, var(--dsw-static-red-400) 7%, var(--gh-surface));',
+  '}',
+  /* In dark mode the same names become mutes: the tint is mixed INTO the dark
+     surface rather than into white, and the mix ratios drop so the panel does
+     not turn into coloured mud. */
+  'body[data-ds-dark-theme] .ms-root {',
+  '  --gh-mint: color-mix(in srgb, var(--dsw-static-teal-500) 26%, var(--gh-surface));',
+  '  --gh-mint-soft: color-mix(in srgb, var(--dsw-static-teal-500) 10%, var(--gh-surface));',
+  '  --gh-sky: color-mix(in srgb, var(--dsw-static-blue-400) 22%, var(--gh-surface));',
+  '  --gh-sky-soft: color-mix(in srgb, var(--dsw-static-blue-400) 9%, var(--gh-surface));',
+  '  --gh-lilac: color-mix(in srgb, var(--dsw-static-violet-400) 26%, var(--gh-surface));',
+  '  --gh-lilac-soft: color-mix(in srgb, var(--dsw-static-violet-400) 11%, var(--gh-surface));',
+  '  --gh-sand: color-mix(in srgb, var(--dsw-static-amber-400) 24%, var(--gh-surface));',
+  '  --gh-sand-soft: color-mix(in srgb, var(--dsw-static-amber-400) 10%, var(--gh-surface));',
+  '  --gh-blush: color-mix(in srgb, var(--dsw-static-red-400) 22%, var(--gh-surface));',
+  '  --gh-blush-soft: color-mix(in srgb, var(--dsw-static-red-400) 9%, var(--gh-surface));',
+  '}',
+
   /* ── shell ─────────────────────────────────────────────────── */
   '.ms-root {',
   '  display: flex; flex-direction: column; height: 100%; min-height: 0; min-width: 0;',
   '  position: relative; overflow: hidden;',
-  /* No `color-scheme` override. The host owns it; declaring one here was part of
-     the confusion this file spent three rounds unlearning. */
-  '  color: var(--gh-brown);',
+  /* No `color-scheme` override. The host owns it. */
+  '  color: var(--gh-ink);',
   '  font-family: var(--gh-font); font-size: 15px; line-height: 1.75;',
-  /* The sky: the one large blue area, graduating to cream at the horizon. */
-  '  background: linear-gradient(180deg, var(--gh-sky-top) 0%, var(--gh-sky-mid) 38%, var(--gh-sky-low) 78%, var(--gh-sky-low) 100%);',
-  '  background-attachment: local;',
+  /* The backdrop: three pastel pools, one per corner, graduated into the base
+     surface. It is a single large `background-image` so it neither paints a
+     box nor captures pointer events. */
+  '  background-color: var(--gh-bg);',
+  '  background-image:',
+  '    radial-gradient(1100px 460px at 8% -8%, var(--gh-mint-soft), transparent 70%),',
+  '    radial-gradient(900px 420px at 92% -12%, var(--gh-lilac-soft), transparent 72%),',
+  '    radial-gradient(760px 380px at 50% 108%, var(--gh-sky-soft), transparent 76%);',
+  '  background-repeat: no-repeat;',
   '}',
 
-  /* Clouds: a few soft white masses in the upper third, deliberately uneven and
-     never overlapping into one slab. They drift, very slowly. */
-  '.ms-clouds { position: absolute; inset: 0 0 auto 0; height: 320px; pointer-events: none; z-index: 0; overflow: hidden; }',
+  /* Soft pastel blobs behind the header. They drift very slowly and never form
+     a slab: four uneven pools, each a wide radial gradient. */
+  '.ms-clouds { position: absolute; inset: 0 0 auto 0; height: 300px; pointer-events: none; z-index: 0; overflow: hidden; }',
   '.ms-clouds i {',
   '  position: absolute; display: block; border-radius: 50%;',
-  '  background: color-mix(in srgb, var(--gh-surface-raised) 62%, transparent); filter: blur(4px);',
+  '  background: var(--gh-blob-a, var(--gh-mint-soft));',
+  '  filter: blur(18px);',
+  '  animation: ms-drift 42s var(--gh-ease) infinite alternate;',
   '}',
-  '.ms-clouds i:nth-child(1) { width: 260px; height: 130px; left: 12%; top: 40px; opacity: .55; }',
-  '.ms-clouds i:nth-child(2) { width: 180px; height: 90px; left: 58%; top: 22px; opacity: .42; }',
-  '.ms-clouds i:nth-child(3) { width: 320px; height: 160px; left: 78%; top: 96px; opacity: .34; }',
-  '.ms-clouds i:nth-child(4) { width: 150px; height: 75px; left: 34%; top: 128px; opacity: .30; }',
+  '.ms-clouds i:nth-child(1) { width: 320px; height: 150px; left: 6%; top: 26px; opacity: .9; --gh-blob-a: var(--gh-mint-soft); }',
+  '.ms-clouds i:nth-child(2) { width: 230px; height: 110px; left: 46%; top: 12px; opacity: .75; --gh-blob-a: var(--gh-lilac-soft); animation-delay: -14s; }',
+  '.ms-clouds i:nth-child(3) { width: 380px; height: 170px; left: 72%; top: 64px; opacity: .7; --gh-blob-a: var(--gh-sky-soft); animation-delay: -8s; }',
+  '.ms-clouds i:nth-child(4) { width: 190px; height: 90px; left: 30%; top: 118px; opacity: .6; --gh-blob-a: var(--gh-sand-soft); animation-delay: -22s; }',
+  '@keyframes ms-drift { from { transform: translate3d(0, 0, 0) } to { transform: translate3d(18px, -10px, 0) } }',
 
   '.ms-toolbar {',
   '  display: flex; align-items: center; gap: 24px; flex-wrap: wrap; min-width: 0; flex: 0 0 auto;',
-  '  padding: 48px 24px 24px; position: relative; z-index: 1;',
+  '  padding: 40px 24px 20px; position: relative; z-index: 1;',
   '}',
   '.ms-toolbar h1 {',
-  '  font-size: 32px; font-weight: 600; line-height: 1.25; margin: 0;',
-  '  letter-spacing: -.01em; color: var(--gh-brown);',
+  '  font-size: 30px; font-weight: 650; line-height: 1.25; margin: 0;',
+  '  letter-spacing: -.01em; color: var(--gh-ink-strong);',
   '}',
   '.ms-toolbar .ms-sub {',
-  '  font-size: 15px; font-weight: 400; line-height: 1.75; color: var(--gh-ink-2); margin-top: 2px;',
+  '  font-size: 14px; font-weight: 400; line-height: 1.7; color: var(--gh-ink-2); margin-top: 2px;',
   '}',
   '.ms-spacer { flex: 1 1 auto; min-width: 8px; }',
 
@@ -177,59 +205,68 @@ const STYLES = [
 
   /* ── navigation ──────────────────────────────────────────────── */
   '.ms-nav {',
-  '  display: flex; flex-direction: column; gap: 4px; padding: 24px 8px;',
-  '  min-width: 0; width: 168px; position: sticky; top: 0; align-self: flex-start;',
+  '  display: flex; flex-direction: column; gap: 4px; padding: 18px 10px;',
+  '  min-width: 0; width: 176px; position: sticky; top: 0; align-self: flex-start;',
   '  border-radius: var(--gh-radius-card);',
-  '  background: color-mix(in srgb, var(--gh-surface-raised) 45%, transparent);',
-  '  backdrop-filter: blur(6px);',
+  '  background: color-mix(in srgb, var(--gh-surface) 72%, transparent);',
+  '  border: 1px solid var(--gh-line-soft);',
+  '  backdrop-filter: blur(8px);',
   '}',
-  '@media (min-width: 1600px) { .ms-nav { width: 200px; } }',
+  '@media (min-width: 1600px) { .ms-nav { width: 208px; } }',
   '.ms-nav .ms-navgroup {',
-  '  font-size: 13px; font-weight: 500; line-height: 1.5; letter-spacing: .08em;',
-  '  text-transform: uppercase; color: var(--gh-ink-3); padding: 16px 16px 6px;',
+  '  font-size: 12px; font-weight: 600; line-height: 1.5; letter-spacing: .08em;',
+  '  text-transform: uppercase; color: var(--gh-ink-3); padding: 14px 14px 6px;',
   '}',
   '.ms-nav button, .ms-nav .ms-nav-item {',
-  '  appearance: none; border: 0; background: transparent; color: var(--gh-ink-2);',
-  '  font-family: inherit; font-size: 15px; text-align: left; padding: 10px 16px;',
-  '  border-radius: 999px; cursor: pointer; display: flex; align-items: center;',
-  '  gap: 10px; min-width: 0;',
+  /* The user-agent button background is the failure mode here: a button whose
+     rules leave `background` unresolved paints the platform's grey box, which
+     on a light pastel page reads as a black-tinted block. Declaring the
+     transparent state first, then the theme-aware ones, keeps that from ever
+     happening. */
+  '  appearance: none; border: 0; background-color: transparent; color: var(--gh-ink-2);',
+  '  font-family: inherit; font-size: 15px; font-weight: 500; text-align: left;',
+  '  padding: 9px 14px; border-radius: 999px; cursor: pointer;',
+  '  display: flex; align-items: center; gap: 10px; min-width: 0; width: 100%;',
   '  transition: background-color var(--gh-slow) var(--gh-ease),',
   '    color var(--gh-slow) var(--gh-ease),',
   '    transform var(--gh-slow) var(--gh-ease);',
   '}',
-  '.ms-tabs button, .ms-tabs .ms-tabs-item {',
-  '  appearance: none; cursor: pointer; border: 0; background: transparent;',
-  '  color: var(--gh-ink-2); font-family: inherit; font-size: 15px; font-weight: 500;',
-  '  padding: 8px 20px; border-radius: 999px;',
-  '  transition: background-color var(--gh-slow) var(--gh-ease), color var(--gh-slow) var(--gh-ease);',
+  '.ms-nav button:hover, .ms-nav .ms-nav-item:hover {',
+  '  background-color: var(--gh-hover); color: var(--gh-ink);',
   '}',
-  '.ms-nav button:hover { opacity: 1; background: color-mix(in srgb, var(--gh-surface-raised) 78%, transparent); transform: translateX(3px); }',
-  '.ms-nav button[aria-current="true"] {',
-  '  font-weight: 600;',
-  '  background-color: color-mix(in srgb, var(--gh-accent) 18%, transparent);',
-  '  color: var(--gh-brown);',
+  /* Selected: the fill/label pair, never a bare fill. Light mode gives a pale
+     chip with near-black text; dark mode a dark chip with near-white text. */
+  '.ms-nav button[aria-current="true"], .ms-nav .ms-nav-item[aria-current="true"] {',
+  '  font-weight: 650;',
+  '  background-color: var(--gh-fill);',
+  '  color: var(--gh-on-fill);',
   '}',
-  '.ms-nav button[aria-current="true"] {',
-  '  background: var(--gh-accent);',
-  '  color: var(--gh-on-accent);',
-  '}',
-  '.ms-nav button .ms-navicon { width: 18px; display: inline-flex; justify-content: center; opacity: .8; }',
+  '.ms-nav button .ms-navicon { width: 18px; display: inline-flex; justify-content: center; color: inherit; }',
+  '.ms-nav button[aria-current="true"] .ms-navicon { color: var(--gh-accent); }',
   '.ms-nav button .ms-navcount {',
-  '  margin-left: auto; font-size: 13px; font-weight: 600;',
-  '  background: color-mix(in srgb, var(--gh-surface-raised) 80%, transparent); color: var(--gh-brown);',
-  '  border-radius: 999px; padding: 0 8px; min-width: 20px; text-align: center; line-height: 1.5;',
+  '  margin-left: auto; font-size: 12px; font-weight: 650; line-height: 1.6;',
+  '  background-color: var(--gh-sky-soft); color: var(--gh-ink);',
+  '  border-radius: 999px; padding: 0 8px; min-width: 20px; text-align: center;',
   '}',
-  '.ms-nav button[aria-current="true"] .ms-navcount { background: color-mix(in srgb, var(--gh-surface-raised) 92%, transparent); }',
+  '.ms-nav button[aria-current="true"] .ms-navcount {',
+  '  background-color: var(--gh-surface); color: var(--gh-ink);',
+  '}',
+  /* The guide entry sits apart from the workflow groups, at the foot. */
+  '.ms-nav .ms-navguide {',
+  '  margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--gh-line-soft);',
+  '}',
+  '.ms-nav .ms-navguide button { color: var(--gh-accent); font-weight: 600; }',
+  '.ms-nav .ms-navguide button:hover { background-color: var(--gh-sky-soft); color: var(--gh-accent); }',
 
   /* ── cards ─────────────────────────────────────────────────── */
-  /* Layering is done with blur and light, not with a hard shadow — a 3D-looking
-     drop shadow is the fastest way to break the painted illusion. */
+  /* Layering is done with a tinted surface, a hairline and a very soft shadow.
+     Hover is a small float — three pixels up — and nothing else. */
   '.ms-card {',
   '  position: relative;',
-  '  background: color-mix(in srgb, var(--gh-surface) 92%, var(--gh-surface-raised));',
+  '  background-color: color-mix(in srgb, var(--gh-surface) 94%, transparent);',
   '  border: 1px solid var(--gh-line);',
   '  border-radius: var(--gh-radius-card);',
-  '  padding: 32px;',
+  '  padding: 28px;',
   /* A flex-column parent gives children `min-width: auto`, so one wide row
      inside a card (a six-column grid, a long table) silently stretches the card
      and drags the whole page past the viewport. This is the rule that keeps the
@@ -238,7 +275,6 @@ const STYLES = [
   '  min-width: 0;',
   '  max-width: 100%;',
   '  overflow-wrap: anywhere;',
-  '  min-width: 0;',
   '  backdrop-filter: blur(10px);',
   '  box-shadow: var(--gh-shadow);',
   '  transition: transform var(--gh-slow) var(--gh-ease),',
@@ -246,15 +282,22 @@ const STYLES = [
   '    border-color var(--gh-slow) var(--gh-ease);',
   '}',
   '.ms-card:hover {',
-  '  transform: translateY(-3px);',
+  '  transform: translateY(var(--gh-float));',
   '  box-shadow: var(--gh-shadow-hover);',
   '  border-color: var(--gh-line-strong);',
   '}',
-  '.ms-card.ms-flat:hover { transform: translateY(-3px); }',
+  '.ms-card.ms-flat:hover { transform: translateY(var(--gh-float)); }',
   '.ms-card.ms-flush { padding: 0; overflow: hidden; }',
+  /* Three pastel variants, so a page can mark one card as belonging to a
+     different part of the loop without inventing a colour. */
+  '.ms-card.ms-mint { background-color: color-mix(in srgb, var(--gh-mint) 45%, var(--gh-surface)); border-color: var(--gh-mint); }',
+  '.ms-card.ms-sky { background-color: color-mix(in srgb, var(--gh-sky) 40%, var(--gh-surface)); border-color: var(--gh-sky); }',
+  '.ms-card.ms-lilac { background-color: color-mix(in srgb, var(--gh-lilac) 40%, var(--gh-surface)); border-color: var(--gh-lilac); }',
+  '.ms-card.ms-sand { background-color: color-mix(in srgb, var(--gh-sand) 42%, var(--gh-surface)); border-color: var(--gh-sand); }',
   '.ms-card > h3, .ms-cardhead {',
-  '  margin: 0 0 24px; font-size: 24px; font-weight: 600; line-height: 1.35;',
+  '  margin: 0 0 20px; font-size: 21px; font-weight: 650; line-height: 1.35;',
   '  display: flex; align-items: baseline; gap: 8px; min-width: 0;',
+  '  color: var(--gh-ink-strong);',
   '}',
   '.ms-cardhead .ms-spacer { flex: 1 1 auto; }',
 
@@ -273,102 +316,126 @@ const STYLES = [
   /* ── stats ─────────────────────────────────────────────────── */
   '.ms-stat { display: flex; flex-direction: column; gap: 4px; min-width: 0; }',
   '.ms-stat .ms-statlabel {',
-  '  font-size: 13px; font-weight: 500; line-height: 1.5; letter-spacing: .08em;',
+  '  font-size: 12px; font-weight: 600; line-height: 1.5; letter-spacing: .06em;',
   '  text-transform: uppercase; color: var(--gh-ink-3);',
   '}',
-  '.ms-stat .ms-statvalue { font-size: 48px; font-weight: 600; line-height: 1.15; letter-spacing: -.01em; }',
-  '.ms-stat .ms-statfoot { font-size: 13px; color: var(--gh-ink-3); }',
-  '.ms-stat.ms-accent .ms-statvalue { color: var(--gh-link); }',
+  '.ms-stat .ms-statvalue { font-size: 42px; font-weight: 700; line-height: 1.15; letter-spacing: -.01em; color: var(--gh-ink-strong); }',
+  '.ms-stat .ms-statfoot { font-size: 12px; color: var(--gh-ink-3); }',
+  '.ms-stat.ms-accent .ms-statvalue { color: var(--gh-accent); }',
   '.ms-stat.ms-warn .ms-statvalue { color: var(--gh-warn); }',
   '.ms-stat.ms-bad .ms-statvalue { color: var(--gh-bad); }',
 
   /* ── progress ──────────────────────────────────────────────── */
   '.ms-bar {',
-  '  height: 10px; border-radius: 999px; overflow: hidden; min-width: 0;',
-  '  background: var(--gh-wash);',
+  '  height: 8px; border-radius: 999px; overflow: hidden; min-width: 0;',
+  '  background-color: var(--gh-wash);',
   '}',
   '.ms-bar > i {',
   '  display: block; height: 100%; border-radius: 999px;',
   '  background-color: var(--gh-accent);',
   '  transition: width var(--gh-slow) var(--gh-ease);',
   '}',
-  '.ms-bar.ms-ok > i { background-color: var(--gh-ok); }',
+  '.ms-bar.ms-ok > i { background-color: color-mix(in srgb, var(--gh-ok) 70%, var(--gh-accent)); }',
   '.ms-bar.ms-warn > i { background-color: var(--gh-warn); }',
   '.ms-bar.ms-bad > i { background-color: var(--gh-bad); }',
 
   /* ── empty ─────────────────────────────────────────────────── */
-  '.ms-empty { padding: 48px 24px; text-align: center; font-size: 15px; color: var(--gh-ink-2); }',
-  '.ms-empty .ms-emptyicon { font-size: 40px; color: var(--gh-ink-3); margin-bottom: 8px; line-height: 1; }',
+  '.ms-empty { padding: 40px 24px; text-align: center; font-size: 14px; color: var(--gh-ink-2); }',
+  '.ms-empty .ms-emptyicon { font-size: 34px; color: var(--gh-line-strong); margin-bottom: 8px; line-height: 1; }',
 
   /* ── buttons ───────────────────────────────────────────────── */
-  /* Default is a quiet outlined button, not a filled one. A filled default is
-     what turned every secondary action — the five layer pickers, "保存这一层"
-     — into a solid bright block. Only `.ms-primary` fills.
-     The background is declared as `transparent` first so that if the accent
-     token is ever missing the button degrades to an outline rather than to the
-     browser's white UA default. */
+  /* Default is a quiet outlined button with a real surface behind it, not a
+     filled one and not a transparent one: `background-color` is always set to a
+     resolved value so the user-agent grey box can never show through. Only
+     `.ms-primary` fills. */
   '.ms-btn {',
   '  appearance: none; cursor: pointer; font-family: inherit;',
-  '  font-size: 15px; font-weight: 500; line-height: 1.5;',
-  '  padding: 14px 28px; border-radius: 999px;',
+  '  font-size: 14px; font-weight: 600; line-height: 1.5;',
+  '  padding: 11px 24px; border-radius: 999px;',
   '  border: 1px solid var(--gh-line);',
-  '  background-color: transparent;',
-  '  color: var(--gh-brown);',
+  '  background-color: color-mix(in srgb, var(--gh-surface) 88%, var(--gh-mint-soft));',
+  '  color: var(--gh-ink);',
   '  transition: background-color var(--gh-slow) var(--gh-ease),',
   '    border-color var(--gh-slow) var(--gh-ease),',
   '    color var(--gh-slow) var(--gh-ease),',
-  '    transform var(--gh-slow) var(--gh-ease);',
+  '    transform var(--gh-slow) var(--gh-ease),',
+  '    box-shadow var(--gh-slow) var(--gh-ease);',
   '  display: inline-flex; align-items: center; justify-content: center; gap: 8px;',
   '  min-width: 0;',
   '}',
-  '.ms-btn:hover { background-color: var(--gh-wash); border-color: var(--gh-line-strong); }',
-  /* The one filled variant. */
-  '.ms-btn.ms-primary {',
-  '  background-color: var(--gh-accent);',
-  '  border-color: transparent;',
-  '  color: var(--gh-on-accent);',
-  '}',
-  '.ms-btn.ms-primary:hover { background-color: var(--gh-accent-hover); }',
   '.ms-btn:hover {',
+  '  background-color: var(--gh-hover);',
+  '  border-color: var(--gh-line-strong);',
   '  transform: translateY(-2px);',
+  '  box-shadow: var(--gh-shadow);',
   '}',
-  '.ms-btn:active { transform: translateY(0); }',
+  /* The one filled variant: the accent as a tint, with the theme ink on top. A
+     solid saturated fill was the black capsule this panel used to show in light
+     mode; a pastel fill with dark ink is warm and stays legible in both. */
+  '.ms-btn.ms-primary {',
+  '  background-color: var(--gh-mint);',
+  '  border-color: color-mix(in srgb, var(--gh-accent) 30%, transparent);',
+  '  color: var(--gh-ink-strong);',
+  '}',
+  '.ms-btn.ms-primary:hover {',
+  '  background-color: var(--gh-sky);',
+  '  border-color: color-mix(in srgb, var(--gh-accent) 55%, transparent);',
+  '}',
+  '.ms-btn:active { transform: translateY(0); box-shadow: none; }',
   '.ms-btn[disabled] {',
-  '  opacity: .45; cursor: not-allowed; transform: none;',
+  '  opacity: .5; cursor: not-allowed; transform: none; box-shadow: none;',
+  '  background-color: var(--gh-wash);',
   '}',
-  '.ms-btn:focus-visible { outline: 2px solid var(--gh-link); outline-offset: 3px; }',
-  '.ms-btn.ms-small { font-size: 13px; padding: 8px 18px; }',
+  '.ms-btn:focus-visible { outline: 2px solid var(--gh-accent); outline-offset: 3px; }',
+  '.ms-btn.ms-small { font-size: 13px; padding: 7px 16px; }',
   /* A quieter still variant, for inline actions inside a row. */
   '.ms-btn.ms-ghost {',
   '  background-color: transparent; border-color: transparent; color: var(--gh-ink-2);',
   '}',
   '.ms-btn.ms-ghost:hover {',
-  '  background-color: var(--gh-wash); border-color: transparent; color: var(--gh-brown);',
-  '  transform: none;',
+  '  background-color: var(--gh-hover); border-color: transparent; color: var(--gh-ink);',
+  '  transform: none; box-shadow: none;',
   '}',
   '.ms-btn.ms-danger {',
-  '  background-color: transparent; border-color: var(--gh-bad); color: var(--gh-bad);',
+  '  background-color: var(--gh-blush-soft); border-color: var(--gh-blush); color: var(--gh-bad);',
   '}',
-  '.ms-btn.ms-danger:hover { background-color: var(--gh-bad); color: var(--gh-on-accent); }',
+  '.ms-btn.ms-danger:hover {',
+  '  background-color: var(--gh-blush); border-color: var(--gh-bad); color: var(--gh-bad);',
+  '}',
   '.ms-btn.ms-block { width: 100%; }',
+  /* The guide button, in the header: a warm pastel chip. */
+  '.ms-btn.ms-guide {',
+  '  background-color: var(--gh-sand-soft);',
+  '  border-color: var(--gh-sand);',
+  '  color: var(--gh-ink);',
+  '}',
+  '.ms-btn.ms-guide:hover { background-color: var(--gh-sand); }',
+  '.ms-guideicon {',
+  '  display: inline-flex; align-items: center; justify-content: center;',
+  '  flex: 0 0 auto; width: 18px; height: 18px; border-radius: 999px;',
+  '  background-color: var(--gh-accent); color: var(--gh-on-accent);',
+  '  font-size: 12px; font-weight: 700; line-height: 1;',
+  '}',
 
   /* ── forms ─────────────────────────────────────────────────── */
-  '.ms-field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 24px; min-width: 0; }',
-  '.ms-field > label { font-size: 13px; font-weight: 500; line-height: 1.5; letter-spacing: .08em; color: var(--gh-ink-2); }',
-  '.ms-field .ms-hint { font-size: 13px; color: var(--gh-ink-3); line-height: 1.6; }',
-  '.ms-field .ms-error { font-size: 13px; color: var(--gh-bad); font-weight: 500; }',
+  '.ms-field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 20px; min-width: 0; }',
+  '.ms-field > label { font-size: 12px; font-weight: 600; line-height: 1.5; letter-spacing: .06em; color: var(--gh-ink-2); }',
+  '.ms-field .ms-hint { font-size: 12px; color: var(--gh-ink-3); line-height: 1.6; }',
+  '.ms-field .ms-error { font-size: 12px; color: var(--gh-bad); font-weight: 600; }',
   '.ms-input, .ms-select, .ms-textarea {',
   '  width: 100%; box-sizing: border-box; min-width: 0;',
-  '  font-family: inherit; font-size: 15px; line-height: 1.75; color: var(--gh-brown);',
-  '  padding: 14px 18px; border-radius: var(--gh-radius-input);',
-  /* No background declaration unless a real token backs it: an invalid one is
-     dropped wholesale and the field turns into a white UA box on dark. */
-  '  background-color: transparent;',
+  '  font-family: inherit; font-size: 15px; line-height: 1.7; color: var(--gh-ink);',
+  '  padding: 12px 16px; border-radius: var(--gh-radius-input);',
+  /* A real surface behind the field, so the selected row never sits on the UA
+     white box in dark mode. */
+  '  background-color: color-mix(in srgb, var(--gh-surface) 92%, transparent);',
   '  border: 1px solid var(--gh-line);',
-  '  transition: border-color 300ms var(--gh-ease), background-color 300ms var(--gh-ease);',
+  '  transition: border-color 240ms var(--gh-ease), background-color 240ms var(--gh-ease), box-shadow 240ms var(--gh-ease);',
   '}',
   '.ms-input:focus, .ms-select:focus, .ms-textarea:focus {',
-  '  outline: none; border-color: var(--gh-link); background-color: var(--gh-wash);',
+  '  outline: none; border-color: var(--gh-accent);',
+  '  background-color: var(--gh-surface);',
+  '  box-shadow: 0 0 0 3px color-mix(in srgb, var(--gh-accent) 16%, transparent);',
   '}',
   '.ms-select { cursor: pointer; }',
   '.ms-textarea { min-height: 110px; resize: vertical; }',
@@ -380,128 +447,170 @@ const STYLES = [
   /* ── pills and dots ────────────────────────────────────────── */
   '.ms-pill {',
   '  display: inline-flex; align-items: center; gap: 6px;',
-  '  font-size: 13px; font-weight: 500; line-height: 1.5;',
-  '  padding: 4px 14px; border-radius: 999px; white-space: nowrap;',
+  '  font-size: 12px; font-weight: 600; line-height: 1.6;',
+  '  padding: 3px 12px; border-radius: 999px; white-space: nowrap;',
   '  max-width: 100%; overflow: hidden; text-overflow: ellipsis;',
-  '  background-color: var(--gh-wash); color: var(--gh-brown);',
-  '  border: 1px solid var(--gh-line);',
+  '  background-color: var(--gh-sky-soft); color: var(--gh-ink);',
+  '  border: 1px solid var(--gh-line-soft);',
   '}',
-  '.ms-pill.ms-ok { background: color-mix(in srgb, var(--gh-ok) 16%, transparent); border-color: color-mix(in srgb, var(--gh-ok) 45%, transparent); }',
-  '.ms-pill.ms-warn { background: color-mix(in srgb, var(--gh-warn) 16%, transparent); border-color: color-mix(in srgb, var(--gh-warn) 45%, transparent); }',
-  '.ms-pill.ms-bad { background: color-mix(in srgb, var(--gh-bad) 16%, transparent); border-color: color-mix(in srgb, var(--gh-bad) 45%, transparent); }',
-  '.ms-pill.ms-info { background: color-mix(in srgb, var(--gh-link) 16%, transparent); border-color: color-mix(in srgb, var(--gh-link) 45%, transparent); }',
-  '.ms-dot { width: 9px; height: 9px; border-radius: 999px; flex: 0 0 auto; background: var(--gh-line); }',
-  '.ms-dot.ms-ok { background: var(--gh-link); }',
-  '.ms-dot.ms-warn { background: var(--gh-warn); }',
-  '.ms-dot.ms-bad { background: var(--gh-bad); }',
-  '.ms-dot.ms-info { background: var(--gh-link); }',
+  '.ms-pill.ms-ok { background-color: color-mix(in srgb, var(--gh-ok) 14%, var(--gh-surface)); border-color: color-mix(in srgb, var(--gh-ok) 40%, transparent); }',
+  '.ms-pill.ms-warn { background-color: var(--gh-sand-soft); border-color: color-mix(in srgb, var(--gh-warn) 40%, transparent); }',
+  '.ms-pill.ms-bad { background-color: var(--gh-blush-soft); border-color: color-mix(in srgb, var(--gh-bad) 40%, transparent); }',
+  '.ms-pill.ms-info { background-color: var(--gh-lilac-soft); border-color: var(--gh-lilac); }',
+  '.ms-dot { width: 9px; height: 9px; border-radius: 999px; flex: 0 0 auto; background-color: var(--gh-line-strong); }',
+  '.ms-dot.ms-ok { background-color: var(--gh-ok); }',
+  '.ms-dot.ms-warn { background-color: var(--gh-warn); }',
+  '.ms-dot.ms-bad { background-color: var(--gh-bad); }',
+  '.ms-dot.ms-info { background-color: var(--gh-accent); }',
 
   /* ── table ─────────────────────────────────────────────────── */
   '.ms-tablewrap { overflow-x: auto; min-width: 0; }',
   '.ms-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 15px; }',
   '.ms-table th, .ms-table td {',
-  '  text-align: left; padding: 14px 16px; vertical-align: top;',
+  '  text-align: left; padding: 13px 16px; vertical-align: top;',
   '  border-bottom: 1px solid var(--gh-line-soft);',
   '}',
   '.ms-table th {',
-  '  font-size: 13px; font-weight: 500; line-height: 1.5; letter-spacing: .08em;',
+  '  font-size: 12px; font-weight: 600; line-height: 1.5; letter-spacing: .06em;',
   '  text-transform: uppercase; color: var(--gh-ink-3); white-space: nowrap;',
   '}',
   '.ms-table tbody tr:last-child td { border-bottom: 0; }',
-  '.ms-table tbody tr { transition: background 300ms var(--gh-ease); }',
-  '.ms-table tbody tr:hover { background: var(--gh-brown-06); }',
-  '.ms-table td.ms-cellmain { font-weight: 600; max-width: 360px; }',
+  '.ms-table tbody tr { transition: background-color 240ms var(--gh-ease); }',
+  '.ms-table tbody tr:hover { background-color: var(--gh-sky-soft); }',
+  '.ms-table td.ms-cellmain { font-weight: 600; max-width: 360px; color: var(--gh-ink-strong); }',
   '.ms-cellnum { font-variant-numeric: tabular-nums; color: var(--gh-ink-2); }',
   '.ms-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }',
 
   /* ── modal ─────────────────────────────────────────────────── */
   '.ms-mask {',
-  '  position: fixed; inset: 0; z-index: 60; background: var(--dsw-alias-bg-mask-1);',
+  '  position: fixed; inset: 0; z-index: 60; background-color: var(--dsw-alias-bg-mask-1);',
   '  backdrop-filter: blur(3px);',
   '  display: flex; align-items: center; justify-content: center; padding: 24px;',
   '}',
   '.ms-modal {',
-  '  width: min(680px, 100%); max-height: 86vh; min-width: 0;',
+  '  width: min(720px, 100%); max-height: 86vh; min-width: 0;',
   '  display: flex; flex-direction: column;',
-  '  background: color-mix(in srgb, var(--gh-surface) 96%, var(--gh-surface-raised));',
+  '  background-color: var(--gh-surface);',
   '  border: 1px solid var(--gh-line); border-radius: var(--gh-radius-card);',
   '  box-shadow: var(--gh-shadow-hover);',
-  '  animation: ms-rise 620ms var(--gh-ease);',
+  '  animation: ms-rise 420ms var(--gh-ease);',
   '}',
-  '@keyframes ms-rise { from { transform: translateY(16px) scale(.98); opacity: 0 } }',
+  '@keyframes ms-rise { from { transform: translateY(10px); opacity: 0 } }',
   '.ms-modal header {',
-  '  padding: 24px 32px 16px; font-size: 24px; font-weight: 600; line-height: 1.35;',
+  '  padding: 24px 30px 12px; font-size: 22px; font-weight: 650; line-height: 1.35;',
+  '  display: flex; align-items: center; gap: 12px; color: var(--gh-ink-strong);',
   '}',
-  '.ms-modal .ms-modal-body { padding: 8px 32px 24px; overflow: auto; min-width: 0; }',
+  '.ms-modal .ms-modal-sub { padding: 0 30px 8px; color: var(--gh-ink-2); font-size: 14px; }',
+  '.ms-modal .ms-modal-body { padding: 8px 30px 24px; overflow: auto; min-width: 0; }',
   '.ms-modal footer {',
-  '  padding: 16px 32px 24px; display: flex; gap: 12px; justify-content: flex-end; flex-wrap: wrap;',
+  '  padding: 14px 30px 22px; display: flex; gap: 12px; justify-content: flex-end; flex-wrap: wrap;',
+  '  border-top: 1px solid var(--gh-line-soft);',
   '}',
 
   /* ── toast ─────────────────────────────────────────────────── */
   '.ms-toast {',
   '  position: fixed; right: 24px; bottom: 24px; z-index: 80; max-width: 420px;',
-  '  padding: 16px 24px; border-radius: 999px;',
-  '  background: color-mix(in srgb, var(--gh-surface) 98%, transparent); color: var(--gh-brown);',
+  '  padding: 13px 22px; border-radius: 999px;',
+  '  background-color: var(--gh-surface); color: var(--gh-ink);',
   '  border: 1px solid var(--gh-line);',
-  '  box-shadow: var(--gh-shadow);',
-  '  font-size: 15px; animation: ms-rise 620ms var(--gh-ease);',
+  '  box-shadow: var(--gh-shadow-hover);',
+  '  font-size: 14px; animation: ms-rise 420ms var(--gh-ease);',
   '}',
   '.ms-toast.ms-bad { color: var(--gh-bad); border-color: var(--gh-bad); }',
 
   /* ── tabs ──────────────────────────────────────────────────── */
   '.ms-tabs {',
-  '  display: flex; gap: 8px; min-width: 0; flex-wrap: wrap;',
-  '  padding: 6px; border-radius: 999px; background: color-mix(in srgb, var(--gh-surface-raised) 55%, transparent);',
+  '  display: flex; gap: 6px; min-width: 0; flex-wrap: wrap;',
+  '  padding: 5px; border-radius: 999px;',
+  '  background-color: color-mix(in srgb, var(--gh-surface) 80%, transparent);',
+  '  border: 1px solid var(--gh-line-soft);',
   '}',
-  '.ms-tabs button {',
-  '  appearance: none; cursor: pointer; border: 0; background: transparent;',
-  '  color: var(--gh-ink-2); font-family: inherit; font-size: 15px; font-weight: 500;',
-  '  padding: 8px 20px; border-radius: 999px;',
-  '  transition: background var(--gh-slow) var(--gh-ease), color var(--gh-slow) var(--gh-ease);',
+  '.ms-tabs button, .ms-tabs .ms-tabs-item {',
+  '  appearance: none; cursor: pointer; border: 0; background-color: transparent;',
+  '  color: var(--gh-ink-2); font-family: inherit; font-size: 14px; font-weight: 600;',
+  '  padding: 7px 18px; border-radius: 999px;',
+  '  transition: background-color var(--gh-slow) var(--gh-ease), color var(--gh-slow) var(--gh-ease);',
   '}',
-  '.ms-tabs button:hover, .ms-tabs .ms-tabs-item:hover { color: var(--gh-brown); }',
+  '.ms-tabs button:hover, .ms-tabs .ms-tabs-item:hover {',
+  '  background-color: var(--gh-hover); color: var(--gh-ink);',
+  '}',
+  /* The selected tab uses the fill/label pair, exactly like the navigation. */
   '.ms-tabs button[aria-selected="true"], .ms-tabs .ms-tabs-item[aria-selected="true"] {',
-  '  font-weight: 600; color: var(--gh-brown);',
-  '  background: var(--gh-wash);',
-  '  box-shadow: var(--gh-shadow);',
+  '  color: var(--gh-on-fill);',
+  '  background-color: var(--gh-fill);',
   '}',
+  '.ms-tabs button[disabled] { opacity: .5; cursor: not-allowed; }',
 
   /* ── timeline ──────────────────────────────────────────────── */
   '.ms-timeline { display: flex; flex-direction: column; margin: 0; padding: 0; min-width: 0; }',
   '.ms-timeline li {',
-  '  display: flex; gap: 16px; padding: 16px 0; list-style: none; min-width: 0;',
+  '  display: flex; gap: 16px; padding: 14px 0; list-style: none; min-width: 0;',
   '  border-bottom: 1px solid var(--gh-line-soft);',
   '}',
   '.ms-timeline li:last-child { border-bottom: 0; }',
   '.ms-timeline .ms-tlmark {',
-  '  flex: 0 0 auto; width: 36px; height: 36px; border-radius: 999px;',
+  '  flex: 0 0 auto; width: 34px; height: 34px; border-radius: 999px;',
   '  display: flex; align-items: center; justify-content: center;',
-  '  font-size: 15px; font-weight: 600; color: var(--gh-on-accent);',
-  '  background: var(--gh-accent);',
-  '  box-shadow: 0 4px 12px var(--gh-accent-25);',
+  '  font-size: 14px; font-weight: 700; color: var(--gh-ink-strong);',
+  '  background-color: var(--gh-mint);',
   '}',
   '.ms-timeline .ms-tlmain { flex: 1 1 auto; min-width: 0; }',
 
   /* ── misc ──────────────────────────────────────────────────── */
   '.ms-divider { height: 0; border: 0; margin: 8px 0; border-top: 1px solid var(--gh-line-soft); }',
   '.ms-kbd {',
-  '  font-size: 12px; opacity: .6; padding: 2px 8px; border-radius: 999px;',
-  '  border: 1px solid var(--gh-line); background: color-mix(in srgb, var(--gh-surface-raised) 60%, transparent);',
+  '  font-size: 12px; color: var(--gh-ink-2); padding: 2px 8px; border-radius: 999px;',
+  '  border: 1px solid var(--gh-line); background-color: var(--gh-sky-soft);',
   '}',
   '.ms-intro {',
   '  display: flex; align-items: center; gap: 24px; min-width: 0;',
-  '  padding: 24px 32px; border-radius: var(--gh-radius-card);',
-  '  background: color-mix(in srgb, var(--gh-surface-raised) 40%, transparent); border: 1px solid var(--gh-line-soft);',
-  '  backdrop-filter: blur(6px);',
+  '  padding: 20px 26px; border-radius: var(--gh-radius-card);',
+  '  background-color: var(--gh-mint-soft); border: 1px solid var(--gh-mint);',
+  '  transition: transform var(--gh-slow) var(--gh-ease), box-shadow var(--gh-slow) var(--gh-ease);',
+  '}',
+  '.ms-intro:hover { transform: translateY(calc(var(--gh-float) / 2)); }',
+
+  /* ── the guide ─────────────────────────────────────────────── */
+  '.ms-guide { display: flex; flex-direction: column; gap: 14px; }',
+  '.ms-guide-step {',
+  '  display: flex; gap: 14px; align-items: flex-start; min-width: 0;',
+  '  padding: 14px 16px; border-radius: var(--gh-radius-input);',
+  '  background-color: var(--gh-surface); border: 1px solid var(--gh-line-soft);',
+  '  transition: transform var(--gh-slow) var(--gh-ease), border-color var(--gh-slow) var(--gh-ease);',
+  '}',
+  '.ms-guide-step:hover { transform: translateY(-2px); border-color: var(--gh-line-strong); }',
+  '.ms-guide-step .ms-guide-num {',
+  '  flex: 0 0 auto; width: 26px; height: 26px; border-radius: 999px;',
+  '  display: flex; align-items: center; justify-content: center;',
+  '  font-size: 13px; font-weight: 700; color: var(--gh-ink-strong);',
+  '  background-color: var(--gh-mint);',
+  '}',
+  '.ms-guide-step[data-tone="sky"] .ms-guide-num { background-color: var(--gh-sky); }',
+  '.ms-guide-step[data-tone="lilac"] .ms-guide-num { background-color: var(--gh-lilac); }',
+  '.ms-guide-step[data-tone="sand"] .ms-guide-num { background-color: var(--gh-sand); }',
+  '.ms-guide-step[data-tone="blush"] .ms-guide-num { background-color: var(--gh-blush); }',
+  '.ms-guide-step .ms-guide-title { font-size: 15px; font-weight: 650; color: var(--gh-ink-strong); }',
+  '.ms-guide-step .ms-guide-text { font-size: 14px; line-height: 1.7; color: var(--gh-ink-2); }',
+  '.ms-guide-rule {',
+  '  display: flex; gap: 10px; align-items: baseline; min-width: 0;',
+  '  font-size: 14px; line-height: 1.7; color: var(--gh-ink-2);',
+  '}',
+  '.ms-guide-rule b { color: var(--gh-ink-strong); font-weight: 650; }',
+  '.ms-guide-rule .ms-guide-bullet { color: var(--gh-accent); flex: 0 0 auto; }',
+  '.ms-guide-h {',
+  '  font-size: 13px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase;',
+  '  color: var(--gh-ink-3); margin: 6px 0 2px;',
   '}',
 
   /* ── motion preference ─────────────────────────────────────── */
   '@media (prefers-reduced-motion: reduce) {',
-  '  .ms-card, .ms-btn, .ms-modal, .ms-toast, .ms-nav button, .ms-bar > i, .ms-table tbody tr {',
+  '  .ms-card, .ms-btn, .ms-modal, .ms-toast, .ms-nav button, .ms-tabs button,',
+  '  .ms-bar > i, .ms-table tbody tr, .ms-intro, .ms-guide-step, .ms-clouds i {',
   '    animation: none !important;',
   '    transition: none !important;',
   '  }',
-  '  .ms-card:hover, .ms-btn:hover, .ms-btn:active, .ms-nav button:hover { transform: none !important; }',
+  '  .ms-card:hover, .ms-btn:hover, .ms-btn:active, .ms-nav button:hover,',
+  '  .ms-intro:hover, .ms-guide-step:hover, .ms-card.ms-flat:hover { transform: none !important; }',
   '}',
 ].join('\n')
 
@@ -582,13 +691,20 @@ export function Tabs({ value, options, onChange }) {
     }, option.label)))
 }
 
-/** A button. */
-export function Button({ children, onClick, variant, small, disabled, type = 'button', block, title }) {
+/**
+ * A button.
+ *
+ * `variant` is one of `primary`, `ghost`, `danger`, `guide`. The header's guide
+ * button also passes an `icon` glyph, which renders in a small accent disc in
+ * front of the label.
+ */
+export function Button({ children, onClick, variant, small, disabled, type = 'button', block, title, icon }) {
   const classes = ['ms-btn']
   if (variant) classes.push(`ms-${variant}`)
   if (small) classes.push('ms-small')
   if (block) classes.push('ms-block')
-  return h('button', { type, className: classes.join(' '), onClick, disabled, title }, children)
+  const glyph = icon ? h('span', { className: 'ms-guideicon', 'aria-hidden': 'true' }, icon) : null
+  return h('button', { type, className: classes.join(' '), onClick, disabled, title }, glyph, children)
 }
 
 /** A soft status label. */
@@ -607,14 +723,15 @@ export function Dot({ tone }) {
 /**
  * A card.
  *
- * `tilt` is accepted and ignored: it dates from a sketch-style palette where
- * neighbours leaned at slightly different angles. Cards now sit flat and move
- * only on hover, because a tilted card in a grid reads as a misalignment rather
- * than as hand placement. The prop is kept so pages need not change.
+ * Cards sit flat and *float* on hover — a few pixels straight up, nothing else.
+ * `tone` optionally gives the card a pastel family (`mint`, `sky`, `lilac`,
+ * `sand`) so a page can mark which part of the loop a block belongs to without
+ * inventing a colour.
  */
-export function Card({ title, actions, children, flush, className, style }) {
+export function Card({ title, actions, children, flush, className, style, tone }) {
   const classes = ['ms-card']
   if (flush) classes.push('ms-flush')
+  if (tone) classes.push(`ms-${tone}`)
   if (className) classes.push(className)
   const head = title || actions
     ? h('div', { className: 'ms-cardhead' }, title ?? null, h('span', { className: 'ms-spacer' }), actions ?? null)
@@ -646,11 +763,11 @@ export function Bar({ value, tone }) {
  */
 export function PageIntro({ purpose, next, extra }) {
   return h('div', { className: 'ms-intro' },
-    h('div', { style: { flex: 1, minWidth: 0 } },
-      h('div', { style: { fontSize: 15, lineHeight: 1.75 } }, purpose),
+    h('div', { style: { flex: 1, minWidth: 0, color: 'var(--gh-ink-2)' } },
+      h('div', { style: { fontSize: 14, lineHeight: 1.75 } }, purpose),
       extra ?? null,
     ),
-    next ? h(Button, { variant: 'primary', onClick: next.onClick }, next.label) : null,
+    next ? h(Button, { onClick: next.onClick }, next.label) : null,
   )
 }
 
@@ -662,8 +779,13 @@ export function Empty({ children, icon }) {
   )
 }
 
-/** A modal, rising slowly into place rather than snapping open. */
-export function Dialog({ title, children, onClose, footer }) {
+/**
+ * A modal, rising a short distance into place rather than snapping open.
+ *
+ * `subtitle` is an optional second line under the title; `wide` widens the
+ * dialog for content that is a page rather than a form — the guide uses it.
+ */
+export function Dialog({ title, subtitle, children, onClose, footer, wide }) {
   const bodyRef = useRef(null)
 
   useEffect(() => {
@@ -678,10 +800,16 @@ export function Dialog({ title, children, onClose, footer }) {
     className: 'ms-mask',
     onMouseDown: (event) => { if (event.target === event.currentTarget) onClose?.() },
   },
-  h('div', { className: 'ms-modal', role: 'dialog', 'aria-modal': true },
-    h('header', null, title),
-    h('div', { className: 'ms-modal-body', ref: bodyRef }, children),
-    footer ? h('footer', null, footer) : null,
+  h('div', {
+    className: 'ms-modal',
+    role: 'dialog',
+    'aria-modal': true,
+    style: wide ? { width: 'min(760px, 100%)' } : undefined,
+  },
+  h('header', null, title),
+  subtitle ? h('div', { className: 'ms-modal-sub' }, subtitle) : null,
+  h('div', { className: 'ms-modal-body', ref: bodyRef }, children),
+  footer ? h('footer', null, footer) : null,
   ),
   )
 }

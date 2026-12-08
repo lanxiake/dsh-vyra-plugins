@@ -230,15 +230,17 @@ test('★ 29: apply() builds the modules, installs the stylesheet and registers 
   assert.equal(typeof moduleTable, 'object', 'apply() built the inlined module table')
   assert.deepEqual(
     Object.keys(moduleTable).sort(),
-    ['badges.js', 'bot-card.js', 'bot-first.js', 'bot-manager.js', 'capabilities.js', 'constants.js', 'data.js', 'icons.js', 'index.js', 'locales.js', 'model-settings.js', 'overview.js', 'panel.js', 'styles.js'],
+    ['archive-view.js', 'badges.js', 'bot-card.js', 'bot-first.js', 'bot-manager.js', 'capabilities.js', 'constants.js', 'data.js', 'graph-view.js', 'graph.js', 'icons.js', 'index.js', 'locales.js', 'mention-source.js', 'model-settings.js', 'overlay-model.js', 'overlay-view.js', 'overview.js', 'panel.js', 'plan-view.js', 'styles.js'],
     'every inlined module is in the table: ' + Object.keys(moduleTable ?? {}).join(', '),
   )
   assert.equal(typeof moduleTable['index.js'].apply, 'function', 'the entry module is in the table under index.js')
 
-  // The two slots the sidebar row / main outlet depend on.
-  assert.deepEqual([...client.injected].sort(), ['main', 'sidebar.panellist'])
+  // The slots the sidebar row / main outlet / activity floater depend on.
+  // ⚠️ `@` agent 类目**不是 slot** —— 它是宿主 `inputTriggers` 的一个 source（见 `mention-source.js`）。
+  assert.deepEqual([...client.injected].sort(), ['main', 'shell.overlay', 'sidebar.panellist'])
   assert.equal(client.entriesOf('sidebar.panellist').length, 1)
   assert.equal(client.entriesOf('main').length, 1)
+  assert.equal(client.entriesOf('shell.overlay').length, 1, '★ 活动浮层只登记一次（重复登记会在浮层里画两遍）')
   assert.equal(typeof client.entriesOf('sidebar.panellist')[0].component, 'function', 'the sidebar holds an icon component')
   assert.equal(typeof client.entriesOf('main')[0].component, 'function', 'the main outlet holds the panel component')
   assert.equal(client.entriesOf('main')[0].descriptor.key, client.entriesOf('sidebar.panellist')[0].descriptor.id)
@@ -257,8 +259,9 @@ test('★ 29: apply() builds the modules, installs the stylesheet and registers 
   // second style, and still nothing handed back (the guard returns before rebuilding anything).
   const again = entry.apply(client.ctx)
   assert.equal(again, undefined, 'the second apply() returns undefined too')
-  assert.deepEqual([...client.injected].sort(), ['main', 'sidebar.panellist'], 'the slots were declared once: ' + client.injected.join(', '))
+  assert.deepEqual([...client.injected].sort(), ['main', 'shell.overlay', 'sidebar.panellist'], 'the slots were declared once (three seats, not six): ' + client.injected.join(', '))
   assert.equal(client.entriesOf('main').length, 1, 'the main outlet still holds exactly one entry')
+  assert.equal(client.entriesOf('shell.overlay').length, 1, 'and the activity floater still holds exactly one')
   assert.equal(registration.appended.length, 1, 'no duplicate stylesheet')
 })
 

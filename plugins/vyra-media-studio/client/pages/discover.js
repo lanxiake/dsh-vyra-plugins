@@ -1,4 +1,4 @@
-﻿/**
+/**
  * The discovery page: where outside content enters the workspace.
  *
  * The page is built around one rule the host half enforces and the UI must show:
@@ -113,10 +113,10 @@ export function DiscoverPage({ state, reload, toast, onOpenTeardown , go }) {
 
   return h('div', { className: 'ms-page' },
     h(PageIntro, {
-      purpose: '把看到的爆款和线索记下来。同一条链接只存一次，拆过的会被标记。',
+      purpose: '刷到的爆款、看着像线索的，都记在这儿。同一条链接只存一次，拆过的会标出来。',
       next: { label: '去拆解', onClick: () => go?.('teardown') },
     }),
-    h(Card, { title: '从这里读外面的内容' },
+    h(Card, { title: '到外面找点东西回来' },
       h('div', { className: 'ms-row', style: { marginBottom: 8 } },
         h('div', { style: { width: 170 } },
           h(Select, { value: channel, onChange: setChannel, options: CHANNELS })),
@@ -129,7 +129,7 @@ export function DiscoverPage({ state, reload, toast, onOpenTeardown , go }) {
         ? h('div', { className: 'ms-muted' },
           probe.installed
             ? `Agent Reach 已就绪${probe.channels?.length ? ` · 可用渠道：${probe.channels.slice(0, 8).join(' / ')}` : ''}`
-            : `没有检测到 Agent Reach —— ${probe.hint ?? ''}。装上之后可以自动搜索与抓取，现在也能手动粘贴。`)
+            : `没检测到 Agent Reach。${probe.hint ?? ''}装上之后能自动搜索和抓取，现在手动粘贴也照样能用。`)
         : h('div', { className: 'ms-muted' }, '正在检查 Agent Reach…'),
     ),
     h(Card, null,

@@ -18,6 +18,7 @@ import { createElement as h, useCallback, useEffect, useState } from 'react'
 
 import { get } from './api.js'
 import { CloudLayer, Button, Dot, Empty, Styles, useToast } from './ui/kit.js'
+import { GuideDialog } from './ui/guide.js'
 
 import { AccountPage } from './pages/account.js'
 import { AssetsPage } from './pages/assets.js'
@@ -70,17 +71,24 @@ const NAV = [
   },
 ]
 
+/**
+ * The page heading and the line under it.
+ *
+ * The subtitle answers "what am I looking at, and what do I do with it" in
+ * plain speech. It used to be a string of labels joined by `·` ("受众 · 角度 ·
+ * 来源都可追"), which tells a reader the nouns but not the point.
+ */
 const TITLES = {
-  today: ['今日', '现在最该做的那几件'],
-  calendar: ['排产', '这一周哪几天发什么'],
-  discover: ['发现', '线索从这里进来'],
-  teardown: ['爆款拆解', '五层框架 · 填满才算拆完'],
-  ideas: ['选题池', '受众 · 角度 · 来源都可追'],
-  drafts: ['内容工单', '从灵感到已发'],
-  review: ['复盘', '漏斗归因 · 分开回写'],
-  assets: ['资产库', '受众 / 角度 / 钩子 / 系列'],
-  account: ['账号画像', '全系统的源头'],
-  trash: ['回收站', '删掉的都在这，可恢复'],
+  today: ['今日', '先看这里。哪一步堵着，今天该写哪篇，都在这上面'],
+  calendar: ['排产', '这一周哪天发什么，空着的和挤在一起的都看得见'],
+  discover: ['发现', '刷到的东西先扔这儿，回头再慢慢拆'],
+  teardown: ['爆款拆解', '五层填满了才算拆完'],
+  ideas: ['选题池', '每条都追得到受众、角度和来源'],
+  drafts: ['内容工单', '从灵感到已经发出去的，都在这张单子上'],
+  review: ['复盘', '数据回来之后，把学到的写回画像和选题'],
+  assets: ['资产库', '能反复用的零件都放这儿，下次选题直接拿'],
+  account: ['账号画像', '后面所有判断，都是从这里长出来的'],
+  trash: ['回收站', '删掉的东西还在这，能捞回来'],
 }
 
 /**
@@ -92,6 +100,7 @@ export function MediaStudioApp() {
   const [focusId, setFocusId] = useState(null)
   const [state, setState] = useState(null)
   const [loading, setLoading] = useState(true)
+  const [guideOpen, setGuideOpen] = useState(false)
   const toast = useToast()
 
   const reload = useCallback(async () => {
@@ -116,7 +125,7 @@ export function MediaStudioApp() {
           h('div', { style: { fontSize: 34, color: 'var(--gh-ink-3)', marginBottom: 10 } }, '◉'),
           h('div', { style: { fontSize: 15, fontWeight: 600, marginBottom: 6 } }, '还没有账号'),
           h('div', { className: 'ms-muted', style: { marginBottom: 18 } },
-            '定位句三格必须写实：谁、他卡在哪、你帮他解决哪一步。'),
+            '三格得写实：谁、他卡在哪、你帮他解决哪一步。写虚了，后面全是空的。'),
           h(Button, { variant: 'primary', onClick: () => setPage('account') }, '建立账号'),
         ),
       )
@@ -142,7 +151,7 @@ export function MediaStudioApp() {
     if (page === 'review') return h(ReviewPage, { ...shared, focus: focusId })
     if (page === 'today') return h(TodayPage, shared)
     if (page === 'trash') return h(TrashPage, shared)
-    return h('div', { className: 'ms-page' }, h(Empty, null, '这一页还没有内容。'))
+    return h('div', { className: 'ms-page' }, h(Empty, null, '这一页还是空的。'))
   }
 
   const [title, subtitle] = TITLES[page] ?? ['内容决策', '']
@@ -181,6 +190,15 @@ export function MediaStudioApp() {
           }, h(Dot, { tone: 'info' }), `${entry.label} ${counts[entry.key]}`))),
         )
         : null,
+      // The guide is a header action rather than a page: it has to be reachable
+      // before the user knows which page they are looking for.
+      h(Button, {
+        variant: 'guide',
+        small: true,
+        icon: '?',
+        onClick: () => setGuideOpen(true),
+        title: '打开使用指引',
+      }, '使用指引'),
     ),
     h('div', { className: 'ms-body', style: { display: 'flex', gap: 24, alignItems: 'flex-start' } },
       h('nav', { className: 'ms-nav', style: { flex: '0 0 auto',
@@ -202,10 +220,24 @@ export function MediaStudioApp() {
           : null,
         )),
       )),
+      // Pinned to the foot of the menu, outside the workflow groups: it is not
+      // one of the six steps, it is the explanation of them.
+      h('div', { className: 'ms-navguide' },
+        h('button', {
+          type: 'button',
+          className: 'ms-nav-item',
+          'aria-current': 'false',
+          onClick: () => setGuideOpen(true),
+        },
+        h('span', { className: 'ms-navicon' }, '?'),
+        h('span', { className: 'ms-truncate' }, '使用指引'),
+        ),
+      ),
       ),
       h('div', { style: { flex: 1, minWidth: 0 } },
         loading ? h(Empty, null, '载入中…') : renderPage()),
     ),
+    guideOpen ? h(GuideDialog, { onClose: () => setGuideOpen(false), go }) : null,
     // TEMPORARY DIAGNOSTIC — remove once the theme is confirmed.
     toast.node,
   )

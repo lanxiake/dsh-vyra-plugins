@@ -476,15 +476,50 @@ describe('派单事务全链路：pending → claimed → 物化 → 投递 → 
 
       const outcome = await dispatch(rt, ALICE)
 
+      // ⚠️ 2026-12-07 之后 `blockedBy` 是 `no-task` 而不是 `no-work`：
+      //    `pickTask` 现在会**跳过**没有 work 的任务（一条死卡不该堵住它后面的活卡，
+      //    真机现场：`k_000eccc1` 把 `k_fda069e7` 永远挡在 pending）。
+      //    跳到最后没有候选 → 调度器报"没有任务"。
+      //
+      //    **这条用例真正要守的东西没变**：没有信可投 → 一个字节都不许改。
       assert.equal(outcome.ok, false)
       assert.equal(outcome.reason, DISPATCH_REASON.IDLE)
-      assert.equal(outcome.blockedBy, 'no-work', '要说出挡住它的是"没有 work"，而不是"没有任务"')
-      assert.equal(delivered.count + materialized.count, 0, '没有信可投就一个都不做')
+      assert.equal(delivered.count + materialized.count, 0, '★ 没有信可投就一个都不做')
       const task = await taskOnDisk(root, taskId)
       assert.equal(task.status, 'pending', '★ 任务原样留在 pending')
       assert.equal(task.attempt, 0, '代数不动')
       assert.equal(task.attemptId, null, '不落令牌')
       assert.equal((await agentOnDisk(root, ALICE)).status, 'idle', '成员状态不动')
+    } finally {
+      db.close()
+    }
+  })
+
+  test('★★ 死卡（无 work）不再堵住同一个成员的活卡（2026-12-07 真机）', { timeout: TIMEOUT_MS }, async () => {
+    // 现场：`k_000eccc1`（修复前建的，没有 outgoing.workId）+ `k_fda069e7`（有 work），
+    // 都派给同一个成员。旧行为：每轮挑中 id 更小的死卡 → `no-work` → 整单退出 →
+    // 活卡永远排不上，日志里只有同一行 `dispatch.no-work`。
+    const { root } = await makeTeam()
+    const db = await openLedger(root)
+    try {
+      // id 小的那条**没有** work —— 它就是会堵路的那张死卡。
+      const dead = await addTask(root, db, { id: 'k_00000001', subject: '死卡', withWork: false })
+      const live = await addTask(root, db, { id: 'k_00000002', subject: '活卡', withWork: true })
+      const { rt, delivered } = makeRt({ root, db })
+
+      const outcome = await dispatch(rt, ALICE)
+
+      assert.equal(outcome.ok, true, `活卡应该被派出去：${JSON.stringify(outcome)}`)
+      assert.equal(outcome.taskId, live, '★ 派的是有 work 的那条，不是死卡')
+      assert.equal(delivered.count, 1, '真的投出去了')
+
+      // 死卡仍然原样留在 pending（跳过 ≠ 改它）。
+      const deadTask = await taskOnDisk(root, dead)
+      assert.equal(deadTask.status, 'pending', '★ 死卡一个字节都不改')
+      assert.equal(deadTask.attempt, 0)
+      // 活卡离开 pending。
+      const liveTask = await taskOnDisk(root, live)
+      assert.notEqual(liveTask.status, 'pending', '活卡开始跑了')
     } finally {
       db.close()
     }
@@ -2111,6 +2146,60 @@ describe('★ P2/M1b：闲聊时也能派任务（不同会话不互相阻塞）
       assert.equal(outcome.reason, DISPATCH_REASON.BLOCKED)
       assert.equal(outcome.wakeReason, 'query-failed', '★ 只有 working 这一档放宽')
       assert.equal(delivered.count, 0)
+    } finally {
+      db.close()
+    }
+  })
+})
+
+// ===========================================================================
+// P2 / §12.1：被标 blocked 的成员不再接活
+// ===========================================================================
+
+describe('★ blocked 成员：调度器必须拦住，而不是把活灌进去再失败一次', () => {
+  test('★ 成员带 blocked → dispatch 返 BLOCKED，且不投递', { timeout: TIMEOUT_MS }, async () => {
+    const { root } = await makeTeam()
+    const db = await openLedger(root)
+    try {
+      await addTask(root, db, { id: 'k_00000001', subject: '不该被派出去' })
+      await mutateTeam(root, TEAM, (team) => {
+        team.agents[ALICE] = {
+          ...team.agents[ALICE],
+          blocked: { reason: '需要填 key', message: 'missing api key', at: 1 },
+        }
+      })
+      const { rt, delivered } = makeRt({ root, db })
+      const outcome = await dispatch(rt, ALICE)
+      assert.equal(outcome.ok, false)
+      assert.equal(outcome.reason, DISPATCH_REASON.BLOCKED)
+      assert.equal(outcome.wakeReason, 'blocked', '★ 原因码要说得出是 blocked')
+      assert.equal(delivered.count, 0, '★ 一个字节都不该投')
+      assert.equal((await taskOnDisk(root, 'k_00000001')).status, 'pending', '★ 任务留在 pending，不被消耗')
+    } finally {
+      db.close()
+    }
+  })
+
+  test('★ blocked 被解除之后 → 照常派得出去', { timeout: TIMEOUT_MS }, async () => {
+    const { root } = await makeTeam()
+    const db = await openLedger(root)
+    try {
+      await addTask(root, db, { id: 'k_00000001', subject: '修好之后的活' })
+      await mutateTeam(root, TEAM, (team) => {
+        team.agents[ALICE] = { ...team.agents[ALICE], blocked: { reason: 'x', at: 1 } }
+      })
+      const { rt, delivered } = makeRt({ root, db })
+      assert.equal((await dispatch(rt, ALICE)).reason, DISPATCH_REASON.BLOCKED)
+
+      // 模拟自愈：清掉标记。
+      await mutateTeam(root, TEAM, (team) => {
+        const next = { ...team.agents[ALICE] }
+        delete next.blocked
+        team.agents[ALICE] = next
+      })
+      const after = await dispatch(rt, ALICE)
+      assert.equal(after.ok, true, `★ 解除之后要能派：${JSON.stringify(after)}`)
+      assert.equal(delivered.count, 1)
     } finally {
       db.close()
     }

@@ -50,7 +50,11 @@ import { memberTools } from './member.js'
  * 执行层那道 guard 也一起挡住）。
  * @type {ReadonlyArray<string>}
  */
-export const LEAD_ONLY_TOOL_NAMES = Object.freeze(['team_lead', 'team_list', 'team_delegate', 'team_halt'])
+export const LEAD_ONLY_TOOL_NAMES = Object.freeze([
+  'team_lead', 'team_list', 'team_delegate', 'team_halt', 'team_resume',
+  // P1 / §10.5（staging）：建计划与批准都只能由 Lead 做。
+  'team_plan', 'team_approve',
+])
 
 /** 成员工具的名字（三个角色都能拿）。 */
 export const MEMBER_TOOL_NAMES = Object.freeze(['team_update', 'team_post', 'team_ask', 'team_cancel'])

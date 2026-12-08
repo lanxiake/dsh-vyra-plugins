@@ -415,12 +415,35 @@ export async function openDb(root, { now: clock = Date.now, file } = {}) {
     releaseInbox: db.prepare('UPDATE inbox SET claimed_at = NULL WHERE id = ?'),
     deliverInbox: db.prepare('UPDATE inbox SET delivered_at = ? WHERE id = ?'),
     ackInbox: db.prepare('UPDATE inbox SET acked_at = ? WHERE id = ?'),
+    // 入模确认的反查：`user/message` 只带 `source.idempotencyKey`（= `<调用方 key>#<inboxId>`），
+    // 要由它找回**这一行 inbox**。先按 `work.delivery_key` 定位 work（那是逐字相等的那一列），
+    // 再用后缀认行 —— 不走「按 id 猜」是因为后缀 id 在不同 work 之间会重复。
+    workByDeliveryKey: db.prepare('SELECT * FROM work WHERE delivery_key = ?'),
+    inboxRow: db.prepare('SELECT * FROM inbox WHERE id = ?'),
     pendingInbox: db.prepare(`
       SELECT * FROM inbox
       WHERE work_id = ? AND delivered_at IS NULL AND (claimed_at IS NULL OR claimed_at + ? < ?)
       ORDER BY id ASC
     `),
     inboxRows: db.prepare('SELECT * FROM inbox WHERE work_id = ? ORDER BY id ASC'),
+    /**
+     * 「投递成立、但**从没入模**」的信：`delivered_at` 在、`acked_at` 空。
+     *
+     * 这是重启对账要用的那一列。`delivered_at` 只证明宿主接受了（进了 next-turn），
+     * 而进程可能死在这之后、`user/message` 落盘之前 —— 那条消息永远不会进模型上下文，
+     * 而账上看起来"已送达"。第三条判据 `acked_at` 就是为这一段存在的。
+     */
+    unackedInbox: db.prepare(`
+      SELECT i.id AS inbox_id, i.work_id, i.delivered_at, i.acked_at, i.payload,
+             w.team_id, w.to_agent, w.status AS work_status, w.kind AS work_kind
+      FROM inbox i JOIN work w ON w.id = i.work_id
+      WHERE w.team_id = ?
+        AND w.status IN ('queued', 'running', 'waiting')
+        AND i.delivered_at IS NOT NULL
+        AND i.acked_at IS NULL
+        AND i.kind = 'request'
+      ORDER BY i.delivered_at ASC
+    `),
   }
 
   /** @returns {string[]} 库里的表名（不含 `sqlite_*` 内部表）。 */
@@ -596,6 +619,52 @@ export async function openDb(root, { now: clock = Date.now, file } = {}) {
       const { changes } = stmt.setDeliveryKey.run(deliveryKey, now(), workId)
       if (changes !== 1) throw fail('not_found', `找不到 work ${workId}`)
     })
+  }
+
+  /**
+   * 按投递时的幂等键找回那条 work（入模确认用）。
+   *
+   * `work.delivery_key` 与宿主 `user/message` 的 `source.idempotencyKey` **逐字相等**，
+   * 所以这条路不靠猜：键对不上就是没有，回 `null`。
+   *
+   * @param {string} deliveryKey - `<调用方 key>#<inboxId>`。
+   * @returns {Promise<object | null>}
+   */
+  async function workByDeliveryKey(deliveryKey) {
+    if (typeof deliveryKey !== 'string' || deliveryKey === '') return null
+    const row = stmt.workByDeliveryKey.get(deliveryKey)
+    return row === undefined ? null : mapWork(row)
+  }
+
+  /**
+   * 按 id 读一行 inbox（入模确认要把键的后缀 `#<inboxId>` 认成具体那一行）。
+   * @param {number | string} id
+   * @returns {object | null}
+   */
+  async function inboxRow(id) {
+    const row = stmt.inboxRow.get(Number(id))
+    return row === undefined ? null : mapInbox(row)
+  }
+
+  /**
+   * 潜在重投的候选（重启对账用）：`delivered_at` 在、`acked_at` 空，且 work 还没结算。
+   *
+   * 只在 team 维度查：跨团队本就不该互相对账。
+   *
+   * @param {string} teamId
+   * @returns {Promise<Array<{ inboxId: number, workId: string, deliveredAt: number, workStatus: string, to: string, kind: string }>>}
+   */
+  async function unackedInbox(teamId) {
+    requireAgent(teamId, 'teamId')
+    return stmt.unackedInbox.all(teamId).map((row) => ({
+      inboxId: row.inbox_id,
+      workId: row.work_id,
+      deliveredAt: row.delivered_at,
+      ackedAt: row.acked_at ?? null,
+      workStatus: row.work_status,
+      workKind: row.work_kind,
+      to: row.to_agent,
+    }))
   }
 
   /**
@@ -780,6 +849,9 @@ export async function openDb(root, { now: clock = Date.now, file } = {}) {
     releaseInbox,
     markInboxDelivered,
     ackInbox,
+    workByDeliveryKey,
+    inboxRow,
+    unackedInbox,
     /** 关闭底层句柄。之后任何调用都会抛 `database is not open`。 */
     close: () => db.close(),
     // —— 接缝：只给测试表达「半条记录一条都不留」这类判据，业务代码用不到。 ——

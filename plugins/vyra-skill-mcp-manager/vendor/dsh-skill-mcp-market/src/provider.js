@@ -10,6 +10,14 @@ import { parseFrontmatter } from "./frontmatter.js";
 
 const PROVIDER_NAME = "market-filesystem";
 
+// The harness registry rejects a candidate whose name is not this slug form, and
+// it does so for the whole list: one such skill fails every skill read, which
+// surfaces as "本轮运行失败" on every turn. A market skill may carry a display
+// title as its frontmatter name, so such a candidate is renamed to its install
+// slug (the folder) instead of being handed to the registry unchanged.
+
+const SKILL_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
 function summaryFrom(text, fallbackName, path, source) {
   const { data } = parseFrontmatter(text);
   const name = String(data.name || fallbackName || "").trim();
@@ -23,7 +31,7 @@ function summaryFrom(text, fallbackName, path, source) {
 }
 
 /** Scan one root: `<root>/<name>/SKILL.md` and `<root>/<name>.md` (one level deep). */
-async function scanRoot(root, rank, source) {
+async function scanRoot(root, rank, source, log) {
   const out = [];
   if (!existsSync(root)) return out;
   let entries = [];
@@ -40,7 +48,18 @@ async function scanRoot(root, rank, source) {
     try {
       const text = await readFile(file, "utf8");
       const summary = summaryFrom(text, name, file, source);
-      if (!summary.name || !summary.description) continue;
+      if (!summary.description) continue;
+      if (!SKILL_NAME.test(summary.name)) {
+        // A name the registry would reject. The install slug is the folder, and a
+        // slug is what the harness accepts, so keep the skill under it instead of
+        // dropping a skill the user installed.
+        if (!SKILL_NAME.test(name)) {
+          log?.("warn", `dsh-market: skill ${file} skipped: frontmatter name ${JSON.stringify(summary.name)} and folder name ${JSON.stringify(name)} are both not lowercase slugs`);
+          continue;
+        }
+        log?.("warn", `dsh-market: skill ${file} listed as "${name}": frontmatter name ${JSON.stringify(summary.name)} is not a lowercase slug`);
+        summary.name = name;
+      }
       out.push({ ...summary, rank, locator: file });
     } catch {
       // unreadable skill: skip it, keep the rest
@@ -60,7 +79,7 @@ export function createMarketSkillProvider({ getDirs, getDisabled, log }) {
       const candidates = [];
       let rank = 100;
       for (const dir of dirs) {
-        const found = await scanRoot(dir, rank, "custom");
+        const found = await scanRoot(dir, rank, "custom", log);
         rank += 10;
         for (const candidate of found) {
           const keys = [candidate.name.toLowerCase(), String(candidate.path).split(/[\\/]/).slice(-2, -1)[0]?.toLowerCase()];

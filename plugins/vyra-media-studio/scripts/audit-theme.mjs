@@ -105,7 +105,11 @@ for (const [file, clean] of stripped) {
     }
 
     // 4. Fixed SVG paint.
-    if (/\b(fill|stroke)\s*[:=]\s*['"]?(?!none|currentColor)[a-z#]/i.test(line)) {
+    //    Only paint that names a colour is a problem. `fill: var(--gh-x)` and
+    //    `stroke: var(--gh-x)` follow the theme, so a `var(` value is allowed;
+    //    a property *named* `--gh-fill` / `--gh-on-fill` is not paint at all.
+    const paintSource = line.replace(/--[a-z0-9-]*fill[a-z0-9-]*\s*:/gi, '')
+    if (/\b(fill|stroke)\s*:\s*(?!var\(|none|currentColor)[a-z#]/i.test(paintSource)) {
       add(file, n, 'fixed-paint', trimmed)
     }
   })

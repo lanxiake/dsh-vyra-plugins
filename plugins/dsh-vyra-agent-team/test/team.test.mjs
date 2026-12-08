@@ -990,8 +990,10 @@ test('listTeams：正常团队按创建时间升序；坏文件进 skipped 而�
 
   const listed = await listTeams(root)
   assert.deepEqual(listed.teams, [
-    { id: 't_00000001', name: 'A', createdAt: 100, phase: 'staged', readOnly: false, reason: null },
-    { id: 't_00000002', name: 'B', createdAt: 200, phase: 'running', readOnly: false, reason: null },
+    // P1 起摘要多两个字段：`archivedAt`（历史团队靠它切栏）与 `openTaskCount`（归档判据）。
+    // 两个都是 `listTeams` 的**摘要**字段，不是从别处补的。
+    { id: 't_00000001', name: 'A', createdAt: 100, phase: 'staged', archivedAt: null, openTaskCount: 0, readOnly: false, reason: null },
+    { id: 't_00000002', name: 'B', createdAt: 200, phase: 'running', archivedAt: null, openTaskCount: 0, readOnly: false, reason: null },
   ])
   assert.deepEqual(listed.skipped, [
     { id: 'not-a-team', reason: 'bad-filename' },

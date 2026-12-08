@@ -113,6 +113,39 @@ export function botCard(h, page, ctx) {
   ])
 
   /**
+   * 「待你处理」那一条横幅（P2 §12.1 / §5.3）。
+   *
+   * 三个来源（blocked / paused / 待核实）在 `overviewCards` 里已经合成一条，这里只画。
+   * **收起与展开都显示**：这是"你不点它就不会自己好"的事，不该藏在展开之后。
+   *
+   * ⚠️ 只有 `blocked` / `paused` 有「解除」按钮。待核实那条**不能**一键清：它的正确处置
+   * 是"去确认模型到底处理了没有"，把标记抹掉只会让问题消失而不解决。
+   */
+  const attention = page.attention === null || page.attention === undefined
+    ? null
+    : h('div', {
+      key: 'attention',
+      className: 'at-attention at-attention--' + String(page.attention.kind),
+      'data-testid': 'at-card-attention-' + page.id,
+    }, [
+      h('span', { key: 'i', className: 'at-attentionicon', 'aria-hidden': 'true' }, '!'),
+      h('div', { key: 'b', className: 'at-attentionbody' }, [
+        h('span', { key: 't', className: 'at-attentiontext' }, page.attention.text),
+        // 待核实的那句"别直接重发"是本条横幅里最重要的一句 —— 用户的默认反应就是重发。
+        page.attention.note === '' ? null : h('span', { key: 'n', className: 'at-attentionnote' }, page.attention.note),
+      ].filter((part) => part !== null)),
+      page.attention.kind === 'unverified' || ctx.readOnly === true || typeof ctx.onClearBlock !== 'function'
+        ? null
+        : h('button', {
+          key: 'c',
+          type: 'button',
+          className: 'at-btn at-btn--ghost at-btn--sm at-attentionclear',
+          'data-testid': 'at-clear-block-' + page.id,
+          onClick: () => ctx.onClearBlock(page.id),
+        }, page.attention.clearLabel),
+    ].filter((part) => part !== null))
+
+  /**
    * 标题栏：「Bot 名 的任务 (N)」+ 右侧分页。**整体左对齐**。
    *
    * ★ 用户 2026-12-03：有任务的 Bot **默认收起**任务列表，只留条数与状态，
@@ -157,7 +190,7 @@ export function botCard(h, page, ctx) {
   // 收起时：只给一行状态汇总（多少条、在跑几条、失败几条），不铺任务行。
   // 「正在处理」那一行放在最上面 —— 它是"此刻在做什么"，比历史更该先看到。
   if (page.expanded !== true) {
-    return h('div', { key: page.id, className: 'at-card at-botcard' }, [header, activity, bar, summary].filter((part) => part !== null))
+    return h('div', { key: page.id, className: 'at-card at-botcard' }, [header, attention, activity, bar, summary].filter((part) => part !== null))
   }
 
   // 任务列表：**一行一个**（用户 2026-12-03 更正：不是一列一个）。
@@ -213,5 +246,5 @@ export function botCard(h, page, ctx) {
       ].filter((part) => part !== null)),
     ])))
 
-  return h('div', { key: page.id, className: 'at-card at-botcard' }, [header, activity, bar, board].filter((part) => part !== null))
+  return h('div', { key: page.id, className: 'at-card at-botcard' }, [header, attention, activity, bar, board].filter((part) => part !== null))
 }

@@ -45,11 +45,20 @@ test('removed is judged first, above every task-derived level', { timeout: 5000 
   // The order the panel iterates (`AGENT_BADGE_ORDER`) must agree with the order the judgment
   // applies: removed first, then the spec table, unassigned last.
   assert.equal(AGENT_BADGE_ORDER[0], 'removed', 'the order the panel walks starts with removed')
-  assert.deepEqual(AGENT_BADGE_ORDER.slice(1, 6), [...AGENT_BADGE].slice(0, 5), 'then the spec table order')
+  // `needs-attention`（blocked / paused）紧跟其后：人还在时它压过一切。
+  assert.equal(AGENT_BADGE_ORDER[1], 'needs-attention', 'then "needs your attention"')
+  assert.deepEqual(
+    AGENT_BADGE_ORDER.slice(2),
+    [...AGENT_BADGE].filter((badge) => badge !== 'removed' && badge !== 'needs-attention').slice(0, 6),
+    'then the spec table order',
+  )
   assert.equal(AGENT_BADGE.at(-1), 'removed', 'the spec table itself keeps removed last (documented departure)')
+  assert.equal(AGENT_BADGE[0], 'needs-attention', 'and needs-attention leads the table')
   // `agentBadge` must agree with the order list, level by level.
   const probes = [
     [{ activity: 'working', status: 'removed' }, [{ state: 'failed' }], 'removed'],
+    // 人还在、但被标了 blocked/paused → 要你去修东西，压过"工作中"与"有失败"。
+    [{ activity: 'working', status: 'working', blocked: { reason: 'quota' } }, [{ state: 'failed' }], 'needs-attention'],
     [{ activity: 'working', status: 'idle' }, [{ state: 'failed' }], 'working'],
     [{ activity: 'idle', status: 'idle' }, [{ state: 'failed' }, { state: 'blocked' }], 'failed'],
     [{ activity: 'idle', status: 'idle' }, [{ state: 'blocked' }, { state: 'completed' }], 'blocked'],

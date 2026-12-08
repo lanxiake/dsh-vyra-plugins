@@ -31,8 +31,8 @@ export function vagueAudienceReason(text) {
   const value = String(text ?? '').trim()
   // The generalisation check runs first: "职场人" is exactly the mistake worth
   // naming, and telling the user it is "too short" would bury the real reason.
-  if (VAGUE_AUDIENCE.includes(value)) return `「${value}」换谁都能套，写上他的岗位或处境`
-  if (value.length < 6) return '要写清是谁 + 什么处境，至少 6 个字'
+  if (VAGUE_AUDIENCE.includes(value)) return `「${value}」换谁都能套，写上他干什么、卡在什么时候`
+  if (value.length < 6) return '写清是谁、在什么处境下，至少 6 个字'
   return null
 }
 
@@ -46,8 +46,8 @@ export const VAGUE_PROBLEM = ['效率低', '效率不高', '不会用', '不会�
  */
 export function vagueProblemReason(text) {
   const value = String(text ?? '').trim()
-  if (VAGUE_PROBLEM.includes(value)) return `「${value}」不是一件事，写他具体要干嘛`
-  if (value.length < 6) return '要是一件具体的事，至少 6 个字'
+  if (VAGUE_PROBLEM.includes(value)) return `「${value}」不是一件事，写清楚他具体在干嘛`
+  if (value.length < 6) return '要写一件具体的事，至少 6 个字'
   return null
 }
 

@@ -123,9 +123,13 @@ test('★ M5/T5.0：3 个 Bot → 恰好 3 行，每行有形象 + 名字 + `N/M
   // 「任务」已合并进「概览」（2026-12-03：两页内容大部分重复）；
   // 「Bot 管理」单独成页（创建 / 编辑 / 预览 / 删除是另一类动作）。
   assert.deepEqual(view.views.map((entry) => entry.id), [...VIEW_IDS])
-  assert.deepEqual(view.views.map((entry) => entry.id), ['home', 'bots', 'chat', 'settings', 'diag'], '没有 tasks 了；诊断排最后')
-  assert.deepEqual(view.views.map((entry) => entry.selected), [false, false, true, false, false], '群聊高亮')
-  assert.equal(view.views[2].label, '群聊')
+  assert.deepEqual(
+    view.views.map((entry) => entry.id),
+    ['home', 'bots', 'graph', 'chat', 'settings', 'diag', 'archive'],
+    '没有 tasks 了；关系图排在 Bot 管理后；历史在最后（它是收件箱，不是日常页面）',
+  )
+  assert.deepEqual(view.views.map((entry) => entry.selected), [false, false, false, true, false, false, false], '群聊高亮')
+  assert.equal(view.views[3].label, '群聊')
 })
 
 test('★ M5/T5.0：一个 Bot 都没有 → 空态，并且文案说的是"点 + 新建"', { timeout: 5000 }, () => {
@@ -136,7 +140,7 @@ test('★ M5/T5.0：一个 Bot 都没有 → 空态，并且文案说的是"点 
     assert.match(view.emptyText, /还没有 Bot/u)
     assert.match(view.emptyText, /新建/u)
     // 视图入口仍然在：没有 Bot 也要能进"设置"。
-    assert.equal(view.views.length, 5)
+    assert.equal(view.views.length, 7, '概览 / Bot 管理 / 关系图 / 群聊 / 设置 / 诊断 / 历史')
   }
 })
 

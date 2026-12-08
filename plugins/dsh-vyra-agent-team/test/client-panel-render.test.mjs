@@ -195,7 +195,7 @@ test('★ 视图 tab 在每一个分支里都在，且当前视图只有一个�
   walk(tree, (node) => {
     if (node.props?.role === 'tab') tabs.push(node)
   })
-  assert.equal(tabs.length, 5, `五个视图入口：${tabs.length}`)
+  assert.equal(tabs.length, 7, `七个视图入口（关系图 + 历史）：${tabs.length}`)
   const on = tabs.filter((node) => String(node.props.className).includes('at-viewtab--on'))
   assert.equal(on.length, 1, '恰好一个高亮')
   assert.deepEqual(textsOf(on[0]), ['群聊'])
@@ -239,7 +239,7 @@ test('★ 每个按钮的 onClick 都能跑（真机曾是 Uncaught ReferenceErr
   // 渲染不抛 ≠ 点得动。`now` 那次是渲染期求值，`run` 这次是**点击时**才求值 ——
   // 只有真的调一遍处理函数才会暴露"引用了别的组件里的局部变量"。
   const handlers = []
-  for (const view of ['home', 'bots', 'chat', 'settings', 'diag']) {
+  for (const view of ['home', 'bots', 'chat', 'settings', 'diag', 'graph', 'archive']) {
     const tree = renderPanel({ view })
     const seen = new Set()
     walk(tree, (node) => {

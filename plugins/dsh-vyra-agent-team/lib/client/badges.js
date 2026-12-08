@@ -41,13 +41,35 @@
  * Agent 徽标的全部取值，顺序即规格 §10.3 的表序（"已离队"写在最后）。
  * @type {ReadonlyArray<string>}
  */
-export const AGENT_BADGE = Object.freeze(['working', 'failed', 'blocked', 'delivered', 'pending', 'unassigned', 'removed'])
+export const AGENT_BADGE = Object.freeze([
+  // `needs-attention` 与 `lib/snapshot.js` 的 `AGENT_BADGE` **逐项相同**：
+  // 它是"这个 Bot 需要你去修东西"（`blocked` / `paused`），服务端会真的产出它。
+  'needs-attention',
+  'working',
+  'failed',
+  'blocked',
+  'delivered',
+  'pending',
+  'unassigned',
+  'removed',
+])
 
 /**
  * 真正参与判定的顺序：**已离队提到最前**（Task 16 §3.4 的显式偏离），其余照表序。
+ *
+ * `needs-attention` 紧跟 `removed`：人还在的时候，"要你去修东西"压过其它一切状态。
  * @type {ReadonlyArray<string>}
  */
-export const AGENT_BADGE_ORDER = Object.freeze(['removed', 'working', 'failed', 'blocked', 'delivered', 'pending', 'unassigned'])
+export const AGENT_BADGE_ORDER = Object.freeze([
+  'removed',
+  'needs-attention',
+  'working',
+  'failed',
+  'blocked',
+  'delivered',
+  'pending',
+  'unassigned',
+])
 
 /**
  * 任务徽标（= 视觉状态）的全部取值，顺序即规格 §10.3 的那一行。
@@ -62,6 +84,8 @@ export const TASK_BADGE = Object.freeze(['open', 'blocked', 'claimed', 'running'
 /** 徽标配色键（`tone`）。面板把它们映射成 CSS 变量，不在这里写颜色。 */
 export const TONE = Object.freeze({
   removed: 'muted',
+  // 要你去修东西：warn 而不是 danger —— 它不是"失败了"，是"卡住了，等你处理"。
+  'needs-attention': 'warn',
   working: 'active',
   failed: 'danger',
   blocked: 'warn',
@@ -196,6 +220,9 @@ export function badgeFactsOf(agent, tasks) {
   return {
     activity: oneOf(['working', 'idle', 'unknown'], agent.activity, 'unknown'),
     removed: agent.status === 'removed',
+    // 与服务端同一条判据：`blocked` / `paused` 是"这个 Bot 需要你去修东西"。
+    needsAttention: isRecordValue(agent, 'blocked') !== null && isRecordValue(agent, 'blocked') !== undefined
+      || isRecordValue(agent, 'paused') !== null && isRecordValue(agent, 'paused') !== undefined,
     authoritative: typeof agent.badge === 'string' && AGENT_BADGE.includes(agent.badge),
     states,
   }
@@ -221,6 +248,9 @@ export function agentBadge(agent, tasks) {
   const { activity, removed, states } = facts
   // ⑦ 已离队（规格写在最后，这里提到最前 —— 理由见模块注释）。
   if (removed) return { id: 'removed', tone: TONE.removed, pending: null }
+  // ⓪ 要你去修东西（`blocked` / `paused`）：压过工作中与有失败 —— 用户要知道的不是
+  //    "哪条活失败了"，而是"这个 Bot 需要我去处理"。
+  if (facts.needsAttention === true) return { id: 'needs-attention', tone: TONE['needs-attention'], pending: null }
   // ① 工作中：只认活体的 `'working'`。`'unknown'` 不是 `'working'`（没有证据不等于在跑）。
   if (activity === 'working') return { id: 'working', tone: TONE.working, pending: null }
   // ② 有失败：压过"已交付"（既交付了一条又失败了一条，用户要知道后者）。
@@ -245,7 +275,7 @@ export function agentBadge(agent, tasks) {
  * 客户端在乐观更新时也调它 —— 两边跑的是同一张表、同一条短路，答案必然一致。区别只在于
  * 服务端**以自己算出的值为准写进快照**，客户端**只在有未落地的写操作时**用它。
  *
- * @param {{ activity?: unknown, status?: unknown, taskStates?: unknown }} input
+ * @param {{ activity?: unknown, status?: unknown, taskStates?: unknown, blocked?: unknown, paused?: unknown }} input
  * @returns {string} {@link AGENT_BADGE} 之一；畸形输入 → `'unassigned'`（服务端契约）。
  */
 export function agentBadgeValue(input) {
@@ -255,6 +285,8 @@ export function agentBadgeValue(input) {
     ? input.taskStates.map((state) => oneOf(TASK_BADGE, state, '')).filter((state) => state !== '')
     : []
   if (status === 'removed') return 'removed'
+  // ⚠️ 这一条必须与服务端 `lib/snapshot.js` 的 `agentBadge` **同序同判**：它是同一张表。
+  if (isObject(input) && (isObject(input.blocked) || isObject(input.paused))) return 'needs-attention'
   if (activity === 'working') return 'working'
   if (states.includes('failed')) return 'failed'
   if (states.includes('blocked')) return 'blocked'

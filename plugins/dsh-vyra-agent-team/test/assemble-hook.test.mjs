@@ -139,8 +139,8 @@ describe('system-prompt/assemble 钩子', () => {
     await runHook(hook, { agent })
     const names = [...agent.ctx.__own.keys()].sort()
     assert.deepEqual(names, [
-      'team_ask', 'team_cancel', 'team_delegate', 'team_halt', 'team_lead', 'team_list',
-      'team_post', 'team_status', 'team_update',
+      'team_approve', 'team_ask', 'team_cancel', 'team_delegate', 'team_halt', 'team_lead', 'team_list',
+      'team_plan', 'team_post', 'team_resume', 'team_status', 'team_update',
     ])
   })
 
@@ -150,7 +150,7 @@ describe('system-prompt/assemble 钩子', () => {
     const hook = createAssembleHook(rt)
     const agent = fakeAgent(SESSION_ONE)
     for (let round = 0; round < 3; round += 1) await runHook(hook, { agent })
-    assert.equal(agent.ctx.__own.size, 9)
+    assert.equal(agent.ctx.__own.size, 12)
   })
 
   test('★ 成员会话：钩子不重复装（物化时已经装过 4 个）', { timeout: TIMEOUT_MS }, async () => {

@@ -184,7 +184,7 @@ async function makeRt() {
 
 describe('导出面：名字表与 installToolsFor', () => {
   test('名字表：Lead 专属 4 个 + 成员 3 个（team_status 两边都有）', { timeout: TIMEOUT_MS }, async () => {
-    assert.deepEqual([...LEAD_ONLY_TOOL_NAMES], ['team_lead', 'team_list', 'team_delegate', 'team_halt'])
+    assert.deepEqual([...LEAD_ONLY_TOOL_NAMES], ['team_lead', 'team_list', 'team_delegate', 'team_halt', 'team_resume', 'team_plan', 'team_approve'])
     assert.deepEqual([...MEMBER_TOOL_NAMES], ['team_update', 'team_post', 'team_ask', 'team_cancel'])
     assert.equal(typeof installToolsFor, 'function')
   })
@@ -194,7 +194,7 @@ describe('导出面：名字表与 installToolsFor', () => {
     try {
       const lead = leadTools(rt).map((def) => def.name)
       const member = memberTools(rt).map((def) => def.name)
-      assert.deepEqual(lead, ['team_lead', 'team_list', 'team_delegate', 'team_status', 'team_halt'])
+      assert.deepEqual(lead, ['team_lead', 'team_list', 'team_delegate', 'team_status', 'team_halt', 'team_resume', 'team_plan', 'team_approve'])
       assert.deepEqual(member, ['team_update', 'team_post', 'team_ask', 'team_cancel'])
       assert.deepEqual([...LEAD_ONLY_TOOL_NAMES, 'team_status'].sort(), [...lead].sort(), 'Lead 5 = 专属 4 + team_status')
     } finally {
@@ -427,8 +427,8 @@ describe('★ installToolsFor 幂等：同一个 agentCtx 调两次不重复注�
       installToolsFor(agentCtx, 'member', rt)
       const promoted = installToolsFor(agentCtx, 'lead', rt)
       assert.equal(promoted.alreadyInstalled, false)
-      assert.deepEqual(promoted.registered.sort(), ['team_delegate', 'team_halt', 'team_lead', 'team_list', 'team_status'].sort(), '★ 补上了 5 个（4 个 Lead 专属 + team_status）')
-      assert.equal(agentCtx.__own.size, 9, '4 个成员 + 5 个 Lead')
+      assert.deepEqual(promoted.registered.sort(), ['team_approve', 'team_delegate', 'team_halt', 'team_lead', 'team_list', 'team_plan', 'team_resume', 'team_status'].sort(), '★ 补上了 6 个（5 个 Lead 专属 + team_status）')
+      assert.equal(agentCtx.__own.size, 12, '4 个成员 + 8 个 Lead')
     } finally {
       db.close()
     }
@@ -725,7 +725,7 @@ describe('★ A-1 installReport / runtimeSetup.tools 与 installToolsFor 的报�
       assert.deepEqual(report.denyResult, lead.denyResult, '四个桶也必须逐键相等（不是"有个对象就行"）')
       assert.equal(report.guard, lead.guard)
       assert.equal(member.role, 'member', '前置：第一次装的是成员')
-      assert.equal(report.names.length, 9, 'names 是并集：4 个成员 + 5 个 Lead')
+      assert.equal(report.names.length, 12, 'names 是并集：4 个成员 + 8 个 Lead')
     } finally {
       db.close()
     }

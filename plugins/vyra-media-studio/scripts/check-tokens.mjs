@@ -56,6 +56,17 @@ const HOST_TOKENS = new Set([
   '--dsw-radius-md',
   '--dsw-radius-sm',
   '--dsw-radius-xl',
+  /* The host's static palette. These are literally named colours, unlike the
+   * aliases above, and the panel mixes them INTO its surface to build its own
+   * pastel tints — the one way to get a light, low-saturation hue that follows
+   * the theme instead of hard-coding a hex. Values verified against
+   * `design-platform.css` in dsh-client-ui-theme. */
+  '--dsw-static-teal-500',
+  '--dsw-static-blue-400',
+  '--dsw-static-blue-500',
+  '--dsw-static-violet-400',
+  '--dsw-static-amber-400',
+  '--dsw-static-red-400',
 ])
 
 function collect(files) {

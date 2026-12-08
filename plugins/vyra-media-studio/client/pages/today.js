@@ -85,10 +85,10 @@ export function TodayPage({ state, reload, toast, go }) {
     },
     h(Dot, { tone: 'warn' }),
     h('div', { style: { flex: 1, minWidth: 0 } },
-      h('div', { style: { fontSize: 13, fontWeight: 600 } }, '该动手了'),
+      h('div', { style: { fontSize: 13, fontWeight: 600 } }, '有一条该发了'),
       h('div', { className: 'ms-muted' }, summary.staleDays === null
-        ? '这个账号还一条都没发过。'
-        : `已经 ${summary.staleDays} 天没发内容了。`),
+        ? '这号还一条都没发过。'
+        : `已经 ${summary.staleDays} 天没发东西了。`),
     ),
     h(Button, { variant: 'primary', onClick: () => go('ideas') }, '去选题'),
     )
@@ -123,11 +123,6 @@ export function TodayPage({ state, reload, toast, go }) {
       onClick: () => go(step.page),
       title: `${step.label}：${count} 条未完成`,
       style: {
-        appearance: 'none',
-        cursor: 'pointer',
-        textAlign: 'left',
-        font: 'inherit',
-        color: 'inherit',
         // These cards sit on the page surface, so they take their colours from
         // the same role tokens the kit uses. Hard-coded light values here is how
         // the panel ended up with cream cards on a black page: a page-level
@@ -141,7 +136,7 @@ export function TodayPage({ state, reload, toast, go }) {
         cursor: 'pointer',
         textAlign: 'left',
         font: 'inherit',
-        color: 'var(--gh-brown)',
+        color: 'var(--gh-ink)',
         border: '1px solid ' + (isBottleneck ? 'var(--gh-warn)' : 'var(--gh-line)'),
         background: isBottleneck
           ? 'color-mix(in srgb, var(--gh-warn) 14%, var(--gh-surface))'
@@ -151,9 +146,10 @@ export function TodayPage({ state, reload, toast, go }) {
         minWidth: 0,
         boxShadow: isBottleneck ? 'var(--gh-shadow-hover)' : 'var(--gh-shadow)',
         // Flat on purpose. A tilt here made the row look misaligned rather than
-        // hand-placed; movement is reserved for hover, and it is a small lift.
+        // hand-placed; movement is reserved for hover, and it is a small float —
+        // never a sideways slide, which reads as the layout twitching.
         transform: 'none',
-        transition: 'transform 620ms cubic-bezier(.4,0,.2,1), box-shadow 620ms cubic-bezier(.4,0,.2,1)',
+        transition: 'transform 420ms cubic-bezier(.4,0,.2,1), box-shadow 420ms cubic-bezier(.4,0,.2,1)',
         display: 'flex',
         flexDirection: 'column',
         gap: 8,
@@ -171,7 +167,7 @@ export function TodayPage({ state, reload, toast, go }) {
       style: {
         fontSize: 26, fontWeight: 680, lineHeight: 1.05, letterSpacing: '-.02em',
         fontVariantNumeric: 'tabular-nums',
-        color: isBottleneck ? 'var(--gh-warn)' : (count === 0 ? 'var(--gh-ink-3)' : 'var(--gh-brown)'),
+        color: isBottleneck ? 'var(--gh-warn)' : (count === 0 ? 'var(--gh-ink-3)' : 'var(--gh-ink)'),
       },
     }, String(count)),
     h(Bar, { value: ratio, tone: isBottleneck ? 'warn' : count === 0 ? undefined : 'ok' }),
@@ -194,7 +190,7 @@ export function TodayPage({ state, reload, toast, go }) {
         ),
         h('div', null, h(Button, { variant: 'primary', onClick: () => go('ideas') }, '去选题池')),
       )
-      : h(Empty, { icon: '✦' }, '没有待写选题。去「发现」抓几条线索，或去资产库找角度。'))
+      : h(Empty, { icon: '✦' }, '选题池是空的。去「发现」记几条线索，或者去资产库翻个角度。'))
 
   const owedCard = h(Card, {
     title: '该去抄数',
@@ -203,13 +199,13 @@ export function TodayPage({ state, reload, toast, go }) {
       : null,
   },
   summary.owedReadings.length === 0
-    ? h(Empty, { icon: '◔' }, '数据都齐了。')
+    ? h(Empty, { icon: '◔' }, '数都齐了。')
     : h('div', { className: 'ms-stack' }, summary.owedReadings.map((row) => h('div', {
       key: row.id,
       className: 'ms-row',
       style: {
         padding: '9px 11px', borderRadius: 10,
-        background: 'var(--gh-brown-06)',
+        background: 'var(--gh-sky-soft)',
       },
     },
     h(Dot, { tone: 'warn' }),
@@ -218,7 +214,7 @@ export function TodayPage({ state, reload, toast, go }) {
     ))))
 
   const factsBody = summary.facts.length === 0
-    ? h(Empty, { icon: '◔' }, '还没有归因结论。系统不会自己往画像里塞事实。')
+    ? h(Empty, { icon: '◔' }, '还没有结论。这里的东西只能是你自己写的，或者归因之后你点了采纳。')
     : h('ul', { className: 'ms-timeline' }, summary.facts.map((fact) => h('li', { key: fact.id },
       h('span', {
         className: 'ms-tlmark',
@@ -237,23 +233,23 @@ export function TodayPage({ state, reload, toast, go }) {
   return h('div', { className: 'ms-page' },
     staleBanner,
     h(Card, {
-      title: '这条流水线现在堵在哪',
+      title: '现在堵在哪',
       actions: bottleneck
         ? h(Pill, { tone: 'warn' }, `堵在「${bottleneck.step.label}」`)
         : h(Pill, { tone: 'ok' }, '没有积压'),
     },
     h('div', { className: 'ms-grid three', style: { marginBottom: 16 } },
-      h(Stat, { label: '在制品', value: String(total), foot: '六步里还没走完的条目' }),
+      h(Stat, { label: '在制品', value: String(total), foot: '六步里还没走完的' }),
       h(Stat, {
         label: '最该动手的一步',
         value: bottleneck ? bottleneck.step.label : '—',
-        foot: bottleneck ? `${bottleneck.count} 条卡在这里` : '这一轮已经跑完了',
+        foot: bottleneck ? `${bottleneck.count} 条卡在这儿` : '这一轮跑完了',
         tone: bottleneck ? 'warn' : undefined,
       }),
       h(Stat, {
         label: '今天要写',
         value: summary.write ? `#${summary.write.no}` : '—',
-        foot: summary.write ? '选题池里优先级最高的待写' : '选题池是空的',
+        foot: summary.write ? '选题池里优先级最高的那条' : '选题池是空的',
         tone: summary.write ? 'accent' : undefined,
       }),
     ),

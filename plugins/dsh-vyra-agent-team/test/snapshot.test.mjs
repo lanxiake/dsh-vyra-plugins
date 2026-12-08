@@ -251,13 +251,14 @@ test('Step 1-1：磁盘上有 2 个 agent、1 个任务 → 快照里都有，�
 
   const snap = await snapshot(makeRt({ root, agents: idleAgents() }), TEAM)
 
-  // 团队级：规格 §10.4 的五个字段，逐字对齐磁盘。
+  // 团队级：逐字对齐磁盘（`leadId` 是 P1 加的 —— 关系图与活动面板都要它）。
   const disk = await onDisk(root)
   assert.equal(snap.schemaVersion, SNAPSHOT_SCHEMA)
-  assert.deepEqual(snap.team, { id: disk.id, name: disk.name, phase: disk.phase, halted: disk.halted })
+  assert.deepEqual(snap.team, { id: disk.id, name: disk.name, phase: disk.phase, halted: disk.halted, leadId: disk.leadId })
   assert.equal(snap.team.name, '重构前端')
   assert.equal(snap.team.phase, 'running')
   assert.equal(snap.team.halted, false)
+  assert.equal(snap.team.leadId, disk.leadId, '★ Lead 是谁必须下发：关系图靠它居中，面板靠它认领会话')
 
   // 成员：名册里的三个全在，id 集合与磁盘一致。
   assert.deepEqual(snap.agents.map((agent) => agent.id).sort(), [ALICE, BOB, LEAD].sort())
@@ -853,6 +854,19 @@ describe('Agent 徽标：规格 §10.3 按顺序短路，先命中者胜', () =>
   /** 造一个 agentBadge 的输入（`activity` 与名下任务的 state 列表）。 */
   const state = (activity, states, status = 'idle') => ({ activity, status, taskStates: states })
 
+  test('★ P2：被标 blocked / paused → needs-attention（压过其它一切，除了离队）', { timeout: TIMEOUT_MS }, async () => {
+    // 用户要知道的不是“哪条活失败了”，而是“这个 Bot 需要我去修东西”。
+    // 所以它压过 working / failed / blocked / delivered / pending。
+    const blocked = { activity: 'working', status: 'working', taskStates: ['failed'], blocked: { reason: 'need key', at: 1 } }
+    assert.equal(agentBadge(blocked), 'needs-attention', '★ blocked 压过工作中与有失败')
+
+    const paused = { activity: 'idle', status: 'idle', taskStates: ['completed'], paused: { reason: 'runaway', at: 1 } }
+    assert.equal(agentBadge(paused), 'needs-attention', '★ paused 压过已交付')
+
+    // 但离队仍然压过它：人都不在了，不该叫用户去修他的 key。
+    assert.equal(agentBadge({ ...blocked, status: 'removed' }), 'removed', '★ 离队压过 needs-attention')
+  })
+
   test('七个徽标各自单独成立', { timeout: TIMEOUT_MS }, async () => {
     assert.equal(agentBadge(state('working', [])), 'working', '① 活体在跑')
     assert.equal(agentBadge(state('idle', ['failed'])), 'failed', '② 名下有失败')
@@ -894,10 +908,93 @@ describe('Agent 徽标：规格 §10.3 按顺序短路，先命中者胜', () =>
   })
 
   test('agentBadge 的返回值永远在 AGENT_BADGE 里，畸形输入也不抛错', { timeout: TIMEOUT_MS }, async () => {
-    assert.deepEqual([...AGENT_BADGE], ['working', 'failed', 'blocked', 'delivered', 'pending', 'unassigned', 'removed'])
+    assert.deepEqual(
+      [...AGENT_BADGE],
+      // `needs-attention` **必须**在表里：`agentBadge` 真的会返回它（见上一条用例），
+      // 而这条用例断言"返回值永远在表里"。表漏了它，这条就会在一个**最该被看见**的
+      // 成员（被标 blocked/paused 的那个）上红。
+      ['needs-attention', 'working', 'failed', 'blocked', 'delivered', 'pending', 'unassigned', 'removed'],
+    )
     for (const value of [null, undefined, 42, 'x', {}, { activity: 'weird' }, { activity: 'working', taskStates: 'x' }]) {
       assert.ok(AGENT_BADGE.includes(agentBadge(value)), `agentBadge(${JSON.stringify(value)}) 落到了 ${agentBadge(value)}`)
     }
+  })
+
+  test('★ P2 链路：名册上被标 blocked / paused → 快照里的 badge 真的是 needs-attention', { timeout: TIMEOUT_MS }, async () => {
+    // ⚠️ 这条是**链路**用例，不是判定用例（判定由上面那几条直接喂 `agentBadge` 的钉住）。
+    //
+    // 曾经的真 bug：`agentBadge` 读 `input.blocked` / `input.paused`，而 `runSnapshot`
+    // 调它时**只传了 activity / status / taskStates** —— 于是 `needs-attention` 在真机上
+    // 永远不可能亮。判定用例全绿，链路是断的。这类 bug 只有"从入口跑一遍"能抓到。
+    const { root } = await makeTeam({
+      // 默认夹具只有 Lead + Alice，所以要显式把 Bob 加进来。
+      agents: ['Alice', 'Bob'],
+      setup: (team) => {
+        // Alice 被标记"要用户去修"（凭据问题）；Bob 被标记"模型跑飞了"。
+        team.agents[ALICE].blocked = { reason: 'quota', message: '余额不足，请充值', at: 1000 }
+        team.agents[BOB].paused = { reason: 'runaway', message: '模型自己循环了', at: 2000 }
+      },
+    })
+    const snap = await snapshot(makeRt({ root, agents: idleAgents() }), TEAM)
+    const of = (id) => snap.agents.find((entry) => entry.id === id)
+
+    assert.equal(of(ALICE).badge, 'needs-attention', '★ 快照必须把 blocked 送进 agentBadge')
+    assert.equal(of(BOB).badge, 'needs-attention', '★ 快照必须把 paused 送进 agentBadge')
+
+    // 光有徽标不够：面板要说清**为什么要用户处理**，所以两个标记本身也要下发。
+    assert.equal(of(ALICE).blocked?.message, '余额不足，请充值', '★ 原因要能被面板显示')
+    assert.equal(of(ALICE).paused, null, '没有被 pause 的人这里是 null（不是缺字段）')
+    assert.equal(of(BOB).paused?.message, '模型自己循环了')
+    assert.equal(of(BOB).blocked, null)
+    // 没被标的成员照常走原来的判定。
+    assert.equal(of(LEAD).blocked, null)
+    assert.notEqual(of(LEAD).badge, 'needs-attention')
+  })
+
+  test('★ P2 链路：账本里"投递成立、入模未证实"的信 → 成员上的 needsVerification 条数', { timeout: TIMEOUT_MS }, async () => {
+    // ⚠️ 同样是**链路**用例，不是判定用例。`reconcile.js` 早就算出了这个结论，
+    // 但它只写了一行日志 —— 面板上什么也看不见。用户看到的只是"我发了，Bot 没回"。
+    const { root } = await makeTeam()
+    const db = await openDb(root)
+    // 两条发给 Alice 的 work：只标 delivered_at、不标 acked_at。
+    const first = await db.createWork({ teamId: TEAM, kind: 'delegation', from: LEAD, to: ALICE, payload: { text: '一' } })
+    const second = await db.createWork({ teamId: TEAM, kind: 'delegation', from: LEAD, to: ALICE, payload: { text: '二' } })
+    // 第三条发给 Lead，也待核实 —— 用来证明不是"全都算在一个人头上"。
+    const third = await db.createWork({ teamId: TEAM, kind: 'delegation', from: ALICE, to: LEAD, payload: { text: '三' } })
+    for (const workId of [first, second, third]) {
+      const rows = db.__inboxRows(workId)
+      await db.markInboxDelivered(rows[0].id)
+    }
+    // 第四条：投递 + 入模都被证实 —— 它**不该**被算成待核实。
+    const settled = await db.createWork({ teamId: TEAM, kind: 'delegation', from: LEAD, to: ALICE, payload: { text: '四' } })
+    const settledRow = db.__inboxRows(settled)[0]
+    await db.markInboxDelivered(settledRow.id)
+    await db.ackInbox(settledRow.id)
+
+    const snap = await snapshot(makeRt({ root, agents: idleAgents(), db }), TEAM)
+    const of = (id) => snap.agents.find((entry) => entry.id === id)
+    assert.equal(of(ALICE).needsVerification, 2, '★ Alice 有 2 条待核实（第 4 条已 acked，不算）')
+    assert.equal(of(LEAD).needsVerification, 1, '★ Lead 有 1 条 —— 按成员分开数，不是全队汇总')
+    db.close()
+  })
+
+  test('账本读不到时 needsVerification 是 null（"不知道"，不是 0）', { timeout: TIMEOUT_MS }, async () => {
+    const { root } = await makeTeam()
+    // 没给 rt.db：与 unread 同一条降级方向。
+    const snap = await snapshot(makeRt({ root, agents: idleAgents() }), TEAM)
+    assert.ok(snap.agents.every((agent) => agent.needsVerification === null), '读不到就是 null')
+    assert.ok(snap.agents.every((agent) => agent.unread === null), '与 unread 同步降级')
+
+    // 账本有、但 unackedInbox 抛错：同样 null，且**不**把整份快照拖垮。
+    const broken = {
+      async listOpenWorks() { return [] },
+      async pendingInbox() { return [] },
+      async unackedInbox() { throw new Error('库被锁住了') },
+      close() {},
+    }
+    const snap2 = await snapshot(makeRt({ root, agents: idleAgents(), db: broken }), TEAM)
+    assert.ok(snap2.agents.every((agent) => agent.needsVerification === null), '查询抛错 → null')
+    assert.equal(snap2.agents.length, 2, '名册照常返回，不因半边读不到而 500')
   })
 
   test('快照里的 badge 与手工喂磁盘数据算出来的完全一致（快照没有第二套判定）', { timeout: TIMEOUT_MS }, async () => {
@@ -1044,12 +1141,20 @@ test('Snapshot 的完整形状：每个成员的每个字段都在，类型也�
   const snap = await snapshot(makeRt({ root, agents: idleAgents() }), TEAM)
 
   assert.deepEqual(Object.keys(snap).sort(), [
-    'agents', 'bots', 'chat', 'coalesced', 'cycleTaskIds', 'inbox', 'limits', 'messageCount', 'schemaVersion', 'tasks', 'team',
+    // `plan` 是 P1 staging（§10.5）加进来的：`team_plan` 摆出分工，用户批了才开跑，
+    // 面板的「计划审阅」卡片只画它。没有计划时是 `null`（不是缺字段）。
+    'agents', 'bots', 'chat', 'coalesced', 'cycleTaskIds', 'inbox', 'limits', 'messageCount', 'plan', 'schemaVersion', 'tasks', 'team',
   ])
+  assert.equal(snap.plan, null, '没有计划时是 null —— 客户端据此不画那张卡')
   assert.ok(Array.isArray(snap.chat), '★ chat 必须是数组（群聊视图的数据源）')
   assert.ok(Array.isArray(snap.bots), '★ M5：bots 必须是数组（没有 Bot 时是空数组，不是 undefined）')
   assert.deepEqual(Object.keys(snap.limits).sort(), ['maxConcurrentPerBot'], '★ limits 是并发上限的真相源（§5.3）')
-  assert.deepEqual(Object.keys(snap.team).sort(), ['halted', 'id', 'name', 'phase'])
+  assert.deepEqual(
+    Object.keys(snap.team).sort(),
+    // `leadId` 是 P1 加的：关系图靠它把 Lead 放在中间，`shell.overlay` 的活动面板也靠它
+    // 判断"哪个团队属于这条会话"。没有它，两处都会静默降级（不报错，只是不对）。
+    ['halted', 'id', 'leadId', 'name', 'phase'],
+  )
   assert.ok(Array.isArray(snap.cycleTaskIds), 'cycleTaskIds 必须是数组（没有环时是空数组）')
   assert.equal(typeof snap.coalesced, 'boolean')
 
