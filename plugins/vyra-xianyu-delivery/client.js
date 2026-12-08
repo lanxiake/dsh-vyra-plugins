@@ -210,7 +210,11 @@ window.__ModuleLoader__.load({
 
       return h('div', null,
         h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px' } },
-          h('span', { style: S.muted }, orders.length ? `闲鱼订单 ${list.length} 单` : '本地发货订单'),
+          h('span', { style: S.muted },
+            // 说清楚数字从哪来：本地记录立刻有，平台订单要等接口回来。
+            // 否则用户只看到「先是几条、过一会儿变多」，以为是缓存没刷。
+            `订单 ${list.length} 条`
+            + (loading ? ' · 正在同步平台订单…' : (orders.length ? '（含平台订单）' : '（本地记录）'))),
           h('button', { style: S.btn, onClick: onRefresh, disabled: loading }, loading ? '读取中…' : '刷新')),
         (!loading && list.length === 0)
           ? h('div', { style: S.empty }, '暂无订单')
@@ -785,6 +789,11 @@ window.__ModuleLoader__.load({
                   style: { ...S.btn, color: '#0f9d6e', borderColor: 'rgba(15,157,110,.45)', fontWeight: 600 },
                   onClick: () => props.onViewChats(s),
                 }, '对话记录'),
+                // 试问答效果：只看回复质量，不发消息。
+                h('button', {
+                  style: { ...S.btn, color: '#2563eb', borderColor: 'rgba(37,99,235,.45)', fontWeight: 600 },
+                  onClick: () => props.onTest(s),
+                }, '测试'),
                 h('button', { style: S.btn, onClick: () => onEdit(s) }, '编辑'),
                 h('button', { style: { ...S.btn, color: '#dc2626', borderColor: 'rgba(220,38,38,.35)' }, onClick: () => onDelete(s) }, '删除')))))
       )
@@ -900,28 +909,19 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * 测试 AI 客服：选客服 + 选商品 + 输入买家问题，看它怎么答。
-     * 走 aiDryRun（只生成不发送），所以随便问，不会真的给买家发消息。
+     * 测试 AI 客服（弹窗）：从客服卡片点「测试」进入，锁定这个客服。
+     * 走 aiDryRun（只生成不发送），随便问，不会真的给买家发消息。
      */
-    function TestTab({ services, items, onNotice }) {
-      const [serviceId, setServiceId] = useState(services[0] ? String(services[0].id) : '')
-      const [itemId, setItemId] = useState(items[0] ? String(items[0].item_id) : '')
+    function TestDialog({ service, items, onNotice, onClose }) {
+      const serviceItems = items.filter((it) => String(it.service_id || '') === String(service.id))
+      const [itemId, setItemId] = useState(serviceItems[0] ? String(serviceItems[0].item_id) : '')
       const [question, setQuestion] = useState('这个多少钱')
       const [result, setResult] = useState(null)
       const [busy, setBusy] = useState(false)
       const [err, setErr] = useState('')
 
-      // 切换客服时，只保留该客服名下的商品（否则会拿别人的商品去问）
-      const serviceItems = items.filter((it) => String(it.service_id || '') === String(serviceId))
-      useEffect(() => {
-        if (!serviceItems.some((it) => String(it.item_id) === String(itemId))) {
-          setItemId(serviceItems[0] ? String(serviceItems[0].item_id) : '')
-        }
-      }, [serviceId])
-
       async function run() {
-        if (!serviceId) { setErr('先选一个客服'); return }
-        if (!itemId) { setErr('先选一个商品（客服按商品绑定）'); return }
+        if (!itemId) { setErr('这个客服还没绑定商品，先去商品页绑定'); return }
         if (!question.trim()) { setErr('先输入买家会问的话'); return }
         setBusy(true); setErr(''); setResult(null)
         try {
@@ -935,75 +935,69 @@ window.__ModuleLoader__.load({
         }
       }
 
-      return h('div', null,
-        h('div', { style: S.panel },
-          h('div', { style: { fontWeight: 600, marginBottom: '6px' } }, '测试 AI 客服'),
-          h('div', { style: { ...S.muted, marginBottom: '14px' } },
-            '在这里试问答效果。只生成、不会真的给买家发消息，也不会写进聊天记录。'),
+      return h('div', { style: S.mask, onClick: onClose },
+        h('div', {
+          style: { ...S.modal, width: 'min(820px, 94vw)', maxHeight: '86vh', display: 'flex', flexDirection: 'column', textAlign: 'left' },
+          onClick: (e) => e.stopPropagation(),
+        },
+          h('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', padding: '12px 16px', borderBottom: '1px solid rgba(127,127,127,.18)' } },
+            h('div', { style: { flex: 1, minWidth: 0 } },
+              h('div', { style: { fontWeight: 700, fontSize: '15px' } }, `测试 · ${service.name}`),
+              h('div', { style: { ...S.muted, marginTop: '2px' } },
+                `只生成不发送 · 模型 ${service.model || '跟随宿主'}`)),
+            h('button', { style: S.btn, onClick: onClose }, '关闭')),
 
-          h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '10px' } },
-            h('div', null,
-              h('label', { style: S.label }, '客服'),
-              h('select', {
-                style: S.input, value: serviceId,
-                onChange: (e) => setServiceId(e.target.value),
-              },
-                services.map((s) => h('option', { key: s.id, value: String(s.id) }, `${s.name}${s.model ? `（${s.model}）` : '（跟随宿主）'}`)))),
-            h('div', null,
-              h('label', { style: S.label }, '商品（决定用哪份资料/技能）'),
-              h('select', {
-                style: S.input, value: itemId,
-                onChange: (e) => setItemId(e.target.value),
-              },
-                serviceItems.length === 0
-                  ? h('option', { value: '' }, '（该客服还没有绑定商品）')
-                  : serviceItems.map((it) => h('option', { key: it.item_id, value: String(it.item_id) },
-                    `${String(it.title || '').slice(0, 30) || it.item_id} · ${it.item_id}`))))),
+          h('div', { style: { padding: '14px 16px', overflow: 'auto', flex: 1, minHeight: 0 } },
+            h('label', { style: S.label }, '商品（决定用哪份资料/技能）'),
+            h('select', {
+              style: S.input, value: itemId,
+              onChange: (e) => setItemId(e.target.value),
+            },
+              serviceItems.length === 0
+                ? h('option', { value: '' }, '（这个客服还没有绑定商品）')
+                : serviceItems.map((it) => h('option', { key: it.item_id, value: String(it.item_id) },
+                  `${String(it.title || '').slice(0, 30) || it.item_id} · ${it.item_id}`))),
 
-          h('label', { style: S.label }, '买家会问什么'),
-          h('textarea', {
-            style: { ...S.input, minHeight: '70px', resize: 'vertical' },
-            value: question,
-            onChange: (e) => setQuestion(e.target.value),
-            placeholder: '例如：这个多少钱？能便宜点吗？',
-          }),
-          h('div', { style: { display: 'flex', gap: '8px', marginTop: '12px', alignItems: 'center' } },
-            h('button', {
-              style: { ...S.btn, background: '#0f9d6e', color: '#fff', border: 'none', fontWeight: 600 },
-              disabled: busy,
-              onClick: run,
-            }, busy ? '生成中…' : '试回答'),
-            h('span', { style: S.muted }, '只生成不发送'))),
+            h('div', { style: { marginTop: '10px' } },
+              h('label', { style: S.label }, '买家会问什么'),
+              h('textarea', {
+                style: { ...S.input, minHeight: '64px', resize: 'vertical' },
+                value: question,
+                onChange: (e) => setQuestion(e.target.value),
+                placeholder: '例如：这个多少钱？能便宜点吗？',
+              })),
+            h('div', { style: { display: 'flex', gap: '8px', marginTop: '12px', alignItems: 'center' } },
+              h('button', {
+                style: { ...S.btn, background: '#0f9d6e', color: '#fff', border: 'none', fontWeight: 600 },
+                disabled: busy,
+                onClick: run,
+              }, busy ? '生成中…' : '试回答'),
+              h('span', { style: S.muted }, '不会真的发给买家')),
 
-        err ? h('div', { style: { ...S.panel, color: '#dc2626' } }, err) : null,
+            err ? h('div', { style: { marginTop: '12px', color: '#dc2626', fontSize: '13px' } }, err) : null,
 
-        result
-          ? h('div', { style: S.panel },
-            h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px' } },
-              h('span', { style: { fontWeight: 600 } }, '结果'),
-              h('span', { style: S.tag(result.ok ? 'completed' : 'err') }, result.ok ? '有回复' : '没回复'),
-              result.answer ? h('button', {
-                style: { ...S.btn, marginLeft: 'auto', padding: '3px 10px', fontSize: '12px' },
-                onClick: () => { navigator.clipboard?.writeText(result.answer).then(() => onNotice && onNotice('已复制')).catch(() => {}) },
-              }, '复制答复') : null),
-            result.answer
-              ? h('div', {
-                style: {
-                  whiteSpace: 'pre-wrap', wordBreak: 'break-word', padding: '10px 12px', borderRadius: '10px',
-                  background: 'rgba(15,157,110,.10)', fontSize: '13px', lineHeight: 1.7,
-                },
-              }, result.answer)
-              : h('div', { style: S.muted }, `没有产出回复：${result.reason || '未知原因'}`),
-            result.reason && result.answer
-              ? h('div', { style: { ...S.muted, marginTop: '8px' } }, `reason=${result.reason}`)
-              : null,
-            result.detail ? h('div', { style: { ...S.muted, marginTop: '6px', wordBreak: 'break-all' } }, result.detail) : null,
-            (result.missingSkills && result.missingSkills.length)
-              ? h('div', { style: { ...S.muted, marginTop: '6px', color: '#d97706' } }, `缺少技能：${result.missingSkills.join('、')}`)
-              : null,
-            h('div', { style: { ...S.muted, marginTop: '10px', fontSize: '12px' } },
-              `商品 ${result.itemId || '-'} · 带入历史 ${result.historyCount || 0} 条`))
-          : null)
+            result
+              ? h('div', { style: { marginTop: '14px', borderTop: '1px solid rgba(127,127,127,.18)', paddingTop: '12px' } },
+                h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' } },
+                  h('span', { style: { fontWeight: 600 } }, '结果'),
+                  h('span', { style: S.tag(result.ok ? 'completed' : 'err') }, result.ok ? '有回复' : '没回复'),
+                  result.answer ? h('button', {
+                    style: { ...S.btn, marginLeft: 'auto', padding: '3px 10px', fontSize: '12px' },
+                    onClick: () => { navigator.clipboard?.writeText(result.answer).then(() => onNotice && onNotice('已复制')).catch(() => {}) },
+                  }, '复制答复') : null),
+                result.answer
+                  ? h('div', {
+                    style: {
+                      whiteSpace: 'pre-wrap', wordBreak: 'break-word', padding: '10px 12px', borderRadius: '10px',
+                      background: 'rgba(15,157,110,.10)', fontSize: '13px', lineHeight: 1.7,
+                    },
+                  }, result.answer)
+                  : h('div', { style: S.muted }, `没有产出回复：${result.reason || '未知原因'}`),
+                result.detail ? h('div', { style: { ...S.muted, marginTop: '6px', wordBreak: 'break-all' } }, result.detail) : null,
+                (result.missingSkills && result.missingSkills.length)
+                  ? h('div', { style: { ...S.muted, marginTop: '6px', color: '#d97706' } }, `缺少技能：${result.missingSkills.join('、')}`)
+                  : null)
+              : null)))
     }
 
     function ServiceDialog({ service, skills, toolNames = [], models = [], onSave, onDelete, onClose, busy }) {
@@ -2417,6 +2411,8 @@ window.__ModuleLoader__.load({
       const [serviceDialog, setServiceDialog] = useState(null)
       // 客服页里点「对话记录」时，这个 state 装的是那个客服。
       const [chatsOfService, setChatsOfService] = useState(null)
+      // 客服页里点「测试」时，这个 state 装的是被测试的客服。
+      const [testOfService, setTestOfService] = useState(null)
       const [bindItem, setBindItem] = useState(null)
       const [avatars, setAvatars] = useState({})
       const [selfAvatar, setSelfAvatar] = useState('')
@@ -2949,7 +2945,10 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         if (tab !== 'orders') return undefined
         void loadOrderPage(1)
-        if (remoteOrders.length === 0 && !remoteOrdersLoading) void loadRemoteOrders()
+        // 进订单页就把平台订单拉回来（不设 remoteOrders.length 条件）。
+        // 以前只在「远端为空」时才拉，于是先渲染本地的几条、过一会儿才补齐，
+        // 形成「先露几条再变多」的闪烁。
+        void loadRemoteOrders()
         return undefined
       }, [tab])
 
@@ -3138,11 +3137,11 @@ window.__ModuleLoader__.load({
         error ? h('div', { style: S.err }, error) : null,
         notice ? h('div', { style: { ...S.muted, marginBottom: '10px' } }, notice) : null,
         h('div', { style: { ...S.tabs, flex: 'none' } },
-          ['chat', 'orders', 'cards', 'items', 'services', 'test', 'netdisk', 'notify', 'pending', 'deliveries'].map((k) =>
+          ['chat', 'orders', 'cards', 'items', 'services', 'netdisk', 'notify', 'pending', 'deliveries'].map((k) =>
             h('div', { key: k, style: S.tab(tab === k), onClick: () => setTab(k) },
               {
                 chat: '聊天', orders: '订单', cards: '卡券', items: '商品',
-                services: '客服', test: '测试', netdisk: '网盘', notify: '通知', pending: '待人工', deliveries: '发货记录',
+                services: '客服', netdisk: '网盘', notify: '通知', pending: '待人工', deliveries: '发货记录',
               }[k]))),
         // 只有这块滚动：头部、横幅、标签栏固定不动，窗口怎么缩放都对齐。
         h('div', { style: S.body },
@@ -3172,7 +3171,14 @@ window.__ModuleLoader__.load({
         }) : null,
         tab === 'orders' ? h(OrdersTab, {
           orders: remoteOrders,
-          localOrders: orderPaged && orderPaged.rows ? orderPaged.rows : orders,
+          // 关键：优先用**本地全量**（orders state 来自库里的 orders op），
+          // 分页数据只在翻页时才用。
+          // 以前写的是 `orderPaged?.rows : orders` —— 一进页先拿到 null 就退到
+          // remoteOrders（异步且不全），等 orderPaged 回来又只有第 1 页 20 条，
+          // 于是「先露几条、过一会儿才齐」。
+          localOrders: (orderPaged && orderPaged.page > 1 && Array.isArray(orderPaged.rows))
+            ? orderPaged.rows
+            : orders,
           pager: orderPaged,
           onPage: loadOrderPage,
           onRefresh: loadRemoteOrders, loading: remoteOrdersLoading,
@@ -3198,9 +3204,15 @@ window.__ModuleLoader__.load({
           onEdit: (s) => setServiceDialog({ service: s }),
           onDelete: removeService,
           onViewChats: (s) => setChatsOfService(s),
+          onTest: (s) => setTestOfService(s),
         }) : null,
-        // 测试 AI 客服：创建好客服/商品后，先在这里试问答效果。
-        tab === 'test' ? h(TestTab, { services, items, onNotice: setNotice }) : null,
+        // 测试 AI 客服改成弹窗（从客服卡片进入），不再占独立标签页。
+        tab === 'services' && testOfService ? h(TestDialog, {
+          service: testOfService,
+          items,
+          onNotice: setNotice,
+          onClose: () => setTestOfService(null),
+        }) : null,
         tab === 'deliveries' ? h(DeliveriesTab, {
           deliveries: deliveryPaged && deliveryPaged.rows ? deliveryPaged.rows : deliveries,
           pager: deliveryPaged,
