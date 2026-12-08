@@ -375,6 +375,15 @@ export const manifest: MarketManifest = {
       },
       icon: SKILL_MCP_ICON,
       versions: {
+        '1.5.1': {
+          publishTimestamp: 1796688000,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'b12c79108baab393fb307116974a3d48d94453f2',
+            path: 'plugins/vyra-skill-mcp-manager',
+          },
+        },
         '1.5.0': {
           publishTimestamp: 1796004039,
           source: {
@@ -878,6 +887,15 @@ export const manifest: MarketManifest = {
       },
       icon: FREE_THEME_ICON,
       versions: {
+        '0.2.0': {
+          publishTimestamp: 1796688000,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'b12c79108baab393fb307116974a3d48d94453f2',
+            path: 'plugins/vyra-free-theme',
+          },
+        },
         // 0.1.2 adds tests for the art recipe branches, the CLI surface and the
         // colour presets that shipped without coverage.
         '0.1.2': {
@@ -1243,6 +1261,15 @@ export const manifest: MarketManifest = {
       },
       icon: XIANYU_DELIVERY_ICON,
       versions: {
+        '0.11.11': {
+          publishTimestamp: 1796688000,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'b12c79108baab393fb307116974a3d48d94453f2',
+            path: 'plugins/vyra-xianyu-delivery',
+          },
+        },
         // 0.11.10 stops two independent causes of "scanned the QR code and it
         // still says the login expired": a stale worker no longer writes
         // cookies.json over a newer login (_persist_cookies compares (unb,
@@ -2702,6 +2729,15 @@ export const manifest: MarketManifest = {
       },
       icon: VYRA_SCREEN_RECORDER_ICON,
       versions: {
+        '0.5.1': {
+          publishTimestamp: 1796688000,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'b12c79108baab393fb307116974a3d48d94453f2',
+            path: 'plugins/vyra-screen-recorder',
+          },
+        },
         '0.1.0': {
           publishTimestamp: 1795910400,
           source: {
@@ -3110,6 +3146,15 @@ export const manifest: MarketManifest = {
       },
       engines: { dsh: '>=0.1.7-alpha.2 <0.2.0-0 || >=0.2.0-rc.1 <0.3.0-0 || >=0.2.1-0 <0.3.0-0' },
       versions: {
+        '2.14.3': {
+          publishTimestamp: 1796688000,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'b12c79108baab393fb307116974a3d48d94453f2',
+            path: 'plugins/dsh-expert-orchestrator',
+          },
+        },
         '2.14.2': {
           publishTimestamp: 1795337600,
           source: {
@@ -3189,6 +3234,15 @@ export const manifest: MarketManifest = {
       },
       icon: FILE_MANAGER_ICON,
       versions: {
+        '0.5.2': {
+          publishTimestamp: 1796688000,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'b12c79108baab393fb307116974a3d48d94453f2',
+            path: 'plugins/vyra-file-manager',
+          },
+        },
         // 0.5.1 carries three features that landed after 0.5.0 was cut without a
         // version bump, so no install could reach them: media thumbnails in the
         // timeline grid, filtering the timeline by file type, and a draggable
@@ -3449,6 +3503,39 @@ export const manifest: MarketManifest = {
         aliases: ['vyra-media-studio', 'dsh-vyra-media-studio'],
       },
     },
+
+    {
+      name: 'dsh-vyra-media-studio',
+      title: {
+        en: 'Media Studio',
+        zh: '内容工作室',
+      },
+      description: {
+        en: 'A content-decision workbench for a creator account: lead capture, breakdown, topic selection, drafting, publishing and attribution, all sourced from one account profile. Audience, angle, hook and series accumulate as four kinds of reusable assets instead of being re-invented per post, so the next topic starts from what already worked.',
+        zh: '面向创作者账号的内容决策工作台：线索→拆解→选题→交稿→发布→归因，全部以一份账号画像为源头。受众、角度、钩子、系列沉淀成四类可复用资产，而不是每篇重想一遍——下一个选题从"已经验证过的"开始。',
+      },
+      author: 'lanxiake',
+      homepage: 'https://github.com/lanxiake/dsh-vyra-plugins#readme',
+      repository: {
+        url: 'https://github.com/lanxiake/dsh-vyra-plugins',
+        directory: 'plugins/vyra-media-studio',
+      },
+      versions: {
+        '0.1.0': {
+          publishTimestamp: 1796688000,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'b12c79108baab393fb307116974a3d48d94453f2',
+            path: 'plugins/vyra-media-studio',
+          },
+        },
+      },
+      metadata: {
+        category: 'content',
+        keywords: ['media', 'content', 'topic', 'publishing', 'attribution', '内容', '选题', '创作'],
+      },
+    },
     {
       name: 'dsh-vyra-dsh-console',
       title: {
@@ -3467,6 +3554,15 @@ export const manifest: MarketManifest = {
       },
       icon: DSH_CONSOLE_ICON,
       versions: {
+        '0.4.2': {
+          publishTimestamp: 1796688000,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'b12c79108baab393fb307116974a3d48d94453f2',
+            path: 'plugins/vyra-dsh-console',
+          },
+        },
         // 0.4.1 reworks the console client action list and confirmations and
         // refreshes the zh/en wording; the bridge and client suites cover the
         // new paths.
@@ -3804,6 +3900,15 @@ export const manifest: MarketManifest = {
         directory: 'plugins/dsh-vyra-agent-team',
       },
       versions: {
+        '0.2.0': {
+          publishTimestamp: 1796688000,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'b12c79108baab393fb307116974a3d48d94453f2',
+            path: 'plugins/dsh-vyra-agent-team',
+          },
+        },
         '0.1.0': {
           publishTimestamp: 1796454000,
           source: {
