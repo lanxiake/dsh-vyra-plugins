@@ -36,23 +36,33 @@ check('用 ON CONFLICT 幂等', () => {
   const seg = DB.slice(i, i + 2200)
   assert(/ON CONFLICT\(order_no\) DO UPDATE SET/.test(seg), '不是幂等 upsert')
 })
-check('平台字段才更新，发货状态一律不动', () => {
+check('平台字段才更新，已处理的发货状态一律不动', () => {
   const i = DB.indexOf('upsertPlatformOrder(o, accountId')
-  const seg = DB.slice(i, i + 2200)
+  const seg = DB.slice(i, i + 2600)
   const setPart = seg.slice(seg.indexOf('DO UPDATE SET'), seg.indexOf('`).run('))
   // 允许更新的列
   for (const col of ['item_id', 'spec_name', 'spec_value', 'buyer_id', 'buyer_nick', 'quantity', 'amount', 'status']) {
     assert(new RegExp(`${col}\\s*=`).test(setPart), `平台字段 ${col} 没更新`)
   }
-  // 绝对不能出现在 SET 里的列
-  for (const col of ['state', 'delivered', 'fail_reason', 'source']) {
+  // state 在 SET 里，但必须是「受保护的条件更新」：
+  //   已处理的（completed/blocked/send_failed/processing）保住原值
+  //   只有还没结论的才允许被平台状态推进
+  assert(/state\s*=\s*CASE/.test(setPart), 'state 必须走条件更新，不能直接赋 excluded.state')
+  assert(/WHEN orders\.state IN \('completed', 'blocked', 'send_failed', 'processing'\) THEN orders\.state/.test(setPart),
+    '插件已处理的 state 没被保护')
+  // 这几个字段绝不能出现在 SET 里
+  for (const col of ['delivered', 'fail_reason', 'source']) {
     assert(!new RegExp(`(^|\\s)${col}\\s*=`).test(setPart), `${col} 被平台覆盖了（会导致重复发货/丢状态）`)
   }
 })
-check('新行 source=platform、state=pending', () => {
+check('新行 state 按平台状态推导，不是写死 pending', () => {
   const i = DB.indexOf('upsertPlatformOrder(o, accountId')
-  const seg = DB.slice(i, i + 1200)
-  assert(/'pending', \?/.test(seg), '新行 state 不是 pending')
+  // 截到方法结束（下一个同级方法声明）为止，别写死长度
+  const rest = DB.slice(i)
+  const end = rest.search(/\n {4}\w+\([^)]*\) \{/)
+  const seg = end > 0 ? rest.slice(0, end) : rest.slice(0, 3000)
+  assert(/const initialState = /.test(seg), '没有推导 initialState')
+  assert(/initialState, status,/.test(seg), 'INSERT 没用 initialState')
   assert(/'platform'\)/.test(seg), '新行 source 不是 platform')
 })
 
