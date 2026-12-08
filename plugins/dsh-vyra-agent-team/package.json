@@ -1,6 +1,6 @@
 {
   "name": "dsh-vyra-agent-team",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "description": "一个 Lead + N 个常驻成员的 Agent 团队：@ 指挥、并行派活，面板上看得到真实运行状态。",
   "exports": {
