@@ -109,7 +109,7 @@ export function IdeasPage({ state, reload, toast, onDraft, go }) {
 
   const removeOne = useCallback(async (idea) => {
     const answer = await del(`/ideas/${idea.id}?accountId=${accountId}`)
-    if (!answer?.ok) return toast('删除失败', true)
+    if (!answer?.ok) return toast((answer?.errors ?? ['删除失败'])[0], true)
     toast(`已删除 #${idea.no}`)
     await load()
     await reload()

@@ -97,7 +97,7 @@ export function AccountPage({ state, reload, toast , go }) {
   const removeFact = useCallback(async (factId) => {
     if (!account?.id) return
     const answer = await del(`/accounts/${account.id}/facts/${factId}`)
-    if (!answer?.ok) return toast('删除失败', true)
+    if (!answer?.ok) return toast((answer?.errors ?? ['删除失败'])[0], true)
     await reload()
   }, [account?.id, reload, toast])
 

@@ -211,11 +211,19 @@ export function createPanelChat({ controller, cwd, log = () => {} }) {
    */
   async function state(accountId) {
     const sessionId = await ensure(accountId)
+    // `events` is the one controller method addressed by an *address* rather
+    // than a bare `sessionId`: passing the id directly reaches the host as a
+    // request with no address and fails there. Every other method on this
+    // service (`create`, `prompt`, `cancel`, `state`, `wait`) is flat.
+    //
     // Window by records, not by messages: `maxMessages` counts messages, so a
     // single long turn (steps, tool calls, reasoning between two messages) would
     // make "1 message" pull thousands of records. `RECORD_WINDOW` is what the
     // response actually carries.
-    const page = await controller.events({ sessionId, maxMessages: RECORD_WINDOW }, live())
+    const page = await controller.events(
+      { address: { kind: 'session', sessionId }, maxMessages: RECORD_WINDOW },
+      live(),
+    )
     const records = page?.records ?? []
 
     let running = false

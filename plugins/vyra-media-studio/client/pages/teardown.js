@@ -114,7 +114,7 @@ export function TeardownPage({ state, reload, toast, focus , go }) {
   const removeTeardown = useCallback(async () => {
     if (!current) return
     const answer = await del(`/teardowns/${current.id}?accountId=${accountId}`)
-    if (!answer?.ok) return toast('删除失败', true)
+    if (!answer?.ok) return toast((answer?.errors ?? ['删除失败'])[0], true)
     toast(answer.cited?.length ? `已删除，${answer.cited.length} 条选题的来源会标红` : '已删除')
     setCurrentId(null)
     await load()

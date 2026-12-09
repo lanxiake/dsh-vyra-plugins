@@ -166,16 +166,31 @@ export function matchRoute(routes, method, pathname) {
  */
 export function createHandler({ routes, bindHost, log }) {
   return async function handle(req, res) {
-    const allowed = fenceAllows({
+    const seen = {
       method: req.method,
       origin: req.headers.origin,
       host: req.headers.host,
       bindHost,
       secFetchSite: req.headers['sec-fetch-site'],
       referer: req.headers.referer,
-    })
+    }
+    const allowed = fenceAllows(seen)
     if (!allowed.ok) {
-      sendJson(res, 403, failure('forbidden', '来源不被允许'))
+      // The refusal names what it actually saw. "来源不被允许" alone is
+      // unactionable: the only way to tell a stale page from a local client
+      // from a real cross-site attempt is the headers themselves, and they are
+      // already on the request. Only header values are echoed — no body, no
+      // credentials — and the caller that reaches this line is by definition
+      // not trusted, so showing it its own headers reveals nothing.
+      const detail = [
+        `${seen.method} ${req.url ?? '/'}`,
+        `origin=${typeof seen.origin === 'string' ? seen.origin : '(none)'}`,
+        `host=${typeof seen.host === 'string' ? seen.host : '(none)'}`,
+        `sec-fetch-site=${typeof seen.secFetchSite === 'string' ? seen.secFetchSite : '(none)'}`,
+        `bind=${typeof bindHost === 'function' ? bindHost() : String(bindHost ?? '(none)')}`,
+      ].join('; ')
+      log?.('media-studio: refused a request', detail)
+      sendJson(res, 403, { ...failure('forbidden', '来源不被允许'), detail })
       return
     }
 

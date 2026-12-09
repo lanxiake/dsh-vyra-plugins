@@ -62,6 +62,11 @@ const sessionController = {
   },
   async events(request) {
     calls.push(['events', request])
+    // The real service addresses a session through `address`, not `sessionId`.
+    // Accepting a bare id here is exactly how the first live run failed with
+    // "Cannot read properties of undefined (reading 'kind')", so the stand-in
+    // refuses it the same way the host does.
+    if (request?.address?.kind !== 'session') throw new Error("Cannot read properties of undefined (reading 'kind')")
     return { cursor: transcript.length, records: transcript.slice(), hasMore: false }
   },
   async list() {

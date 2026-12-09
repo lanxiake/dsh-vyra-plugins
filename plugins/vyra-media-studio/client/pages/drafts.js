@@ -154,7 +154,7 @@ function DraftDialog({ accountId, draft, hooks, desk, onClose, onChanged, toast 
 
   const removeHook = async (hookId) => {
     const answer = await patch(`/drafts/${draft.id}`, { accountId, removeHookId: hookId })
-    if (!answer?.ok) return toast('移除失败', true)
+    if (!answer?.ok) return toast((answer?.errors ?? ['移除失败'])[0], true)
     await onChanged()
   }
 
@@ -218,7 +218,7 @@ function DraftDialog({ accountId, draft, hooks, desk, onClose, onChanged, toast 
 
   const remove = async () => {
     const answer = await del(`/drafts/${draft.id}?accountId=${accountId}`)
-    if (!answer?.ok) return toast('删除失败', true)
+    if (!answer?.ok) return toast((answer?.errors ?? ['删除失败'])[0], true)
     toast('已删除，选题回到待写')
     onClose()
     await onChanged()

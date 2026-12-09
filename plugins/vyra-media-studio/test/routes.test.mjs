@@ -50,8 +50,59 @@ describe('fence · rules', () => {
     assert.equal(fenceAllows({ method: 'POST', origin: 'http://127.0.0.1:53801', host: '127.0.0.1:53801' }).ok, true)
   })
 
-  it('refuses a write with no Origin at all', () => {
-    assert.equal(fenceAllows({ method: 'POST', host: '127.0.0.1:53801' }).ok, false)
+  /* A write carrying no origin and no fetch metadata is a local process, and
+   * the fence admits it (see the dedicated cases below). This one pins that
+   * deliberate change: it used to be refused, and refusing it broke every write
+   * button in the plugin on the desktop shell. */
+  it('admits an unlabelled write to loopback', () => {
+    assert.equal(fenceAllows({ method: 'POST', host: '127.0.0.1:53801' }).ok, true)
+  })
+
+  /* The desktop shell and the CLI drive this server as local processes, not as
+   * a page: they send neither `Origin` nor `Sec-Fetch-Site`. Refusing them was
+   * the reason every write button in the plugin failed while every read worked.
+   * The relaxation is deliberately narrow — drop either signal and it is a
+   * browser again, and the write is refused. */
+  it('admits a write from a local client that labels nothing', () => {
+    assert.equal(fenceAllows({
+      method: 'DELETE', host: '127.0.0.1:53801', origin: undefined, secFetchSite: undefined,
+    }).ok, true)
+  })
+
+  it('still refuses a browser write that merely omitted its Origin', () => {
+    assert.equal(fenceAllows({
+      method: 'DELETE', host: '127.0.0.1:53801', secFetchSite: 'same-origin',
+    }).ok, false)
+  })
+
+  it('still refuses a labelled cross-site write', () => {
+    assert.equal(fenceAllows({
+      method: 'POST', host: '127.0.0.1:53801', secFetchSite: 'cross-site',
+    }).ok, false)
+  })
+
+  it('refuses an unlabelled write that is not addressed to loopback', () => {
+    assert.equal(fenceAllows({
+      method: 'POST', host: '192.168.1.7:53801', bindHost: '0.0.0.0',
+    }).ok, false)
+  })
+
+  /* The shell may serve the page at `localhost` while the request is addressed
+   * to `127.0.0.1`. Both are this machine over loopback, so the pair must pass;
+   * a genuinely different host must not. */
+  it('treats the loopback spellings as one origin', () => {
+    assert.equal(fenceAllows({
+      method: 'POST', origin: 'http://localhost:53801', host: '127.0.0.1:53801',
+    }).ok, true)
+    assert.equal(fenceAllows({
+      method: 'POST', origin: 'http://127.0.0.1:53801', host: 'localhost:53801',
+    }).ok, true)
+  })
+
+  it('remembers the port even between loopback spellings', () => {
+    assert.equal(fenceAllows({
+      method: 'POST', origin: 'http://localhost:53801', host: '127.0.0.1:53999',
+    }).ok, false)
   })
 
   it('refuses a write from another origin', () => {

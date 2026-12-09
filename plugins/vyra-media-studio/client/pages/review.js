@@ -138,7 +138,7 @@ export function ReviewPage({ state, reload, toast, focus , go }) {
   const remove = useCallback(async () => {
     if (!current) return
     const answer = await del(`/publishes/${current.id}?accountId=${accountId}`)
-    if (!answer?.ok) return toast('删除失败', true)
+    if (!answer?.ok) return toast((answer?.errors ?? ['删除失败'])[0], true)
     toast('已删除')
     setCurrentId(null)
     await load()

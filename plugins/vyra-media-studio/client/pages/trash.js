@@ -1,4 +1,4 @@
-﻿/**
+/**
  * The recycle bin and the data exit.
  *
  * Both exist for the same reason: the user has put months into this workspace
@@ -53,7 +53,7 @@ export function TrashPage({ state, reload, toast , go }) {
 
   const purge = useCallback(async (entry) => {
     const answer = await del(`/trash/${entry.id}?accountId=${accountId}`)
-    if (!answer?.ok) return toast('删除失败', true)
+    if (!answer?.ok) return toast((answer?.errors ?? ['删除失败'])[0], true)
     toast('已彻底删除')
     await load()
     await reload()

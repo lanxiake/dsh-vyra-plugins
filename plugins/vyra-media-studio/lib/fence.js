@@ -53,6 +53,29 @@ export function isLoopbackHostname(value) {
 }
 
 /**
+ * Whether a request came from something other than a web page.
+ *
+ * A browser labels every request it makes: `Sec-Fetch-Site` on every fetch and
+ * form submission, and `Origin` on every write. A local process driving the
+ * loopback server directly (the desktop shell, a CLI, a test) sends neither.
+ *
+ * This is the distinction that matters. The fence exists to stop a page on
+ * another origin from driving the studio; a caller that sends no fetch metadata
+ * is not that page, and refusing it only breaks the legitimate local client.
+ * The rule is deliberately narrow: loopback `Host` (proven below), **no**
+ * `Origin`, and **no** `Sec-Fetch-Site`. A browser that omits one still sends
+ * the other, so a hostile page cannot hide here.
+ *
+ * @param {{ origin?: unknown, secFetchSite?: unknown, target?: object }} input
+ * @returns {boolean}
+ */
+function isLocalClient({ origin, secFetchSite, target }) {
+  const labelled = typeof origin === 'string' && origin.trim() !== ''
+  const browser = typeof secFetchSite === 'string' && secFetchSite.trim() !== ''
+  return !labelled && !browser && target !== undefined && isLoopbackHostname(target.hostname)
+}
+
+/**
  * Split an authority into its parts.
  * @param {string} value - `host`, `host:port`, or a full `scheme://...` origin.
  * @returns {{ hostname: string, host: string, port: string } | undefined}
@@ -117,7 +140,13 @@ export function fenceAllows({ method, origin, host, bindHost, secFetchSite, refe
   // Rules 2 and 3.
   const write = WRITE_METHODS.has(String(method ?? '').toUpperCase())
   const label = typeof origin === 'string' ? origin.trim() : ''
-  if (label === '') return write ? { ...FORBIDDEN } : { ok: true }
+  if (label === '') {
+    if (!write) return { ok: true }
+    // A write with no origin is either a local client or a page that stripped
+    // its origin. Only a caller that also sent no fetch metadata is the former.
+    if (isLocalClient({ origin, secFetchSite, target })) return { ok: true }
+    return { ...FORBIDDEN }
+  }
   if (label.toLowerCase() === 'null') {
     // An opaque origin: a sandboxed frame, a `data:` document, or the desktop
     // page. Only the desktop page is ours, and the Referer proves it.
@@ -129,8 +158,19 @@ export function fenceAllows({ method, origin, host, bindHost, secFetchSite, refe
   if (DESKTOP_SCHEME.test(label)) return onLoopback ? { ok: true } : { ...FORBIDDEN }
 
   const source = parseAuthority(label)
-  if (source === undefined || target === undefined || comparable(source) !== comparable(target)) {
-    return { ...FORBIDDEN }
+  if (source === undefined || target === undefined) return { ...FORBIDDEN }
+
+  // Two spellings of this computer are this computer. `localhost` and
+  // `127.0.0.1` name the same machine over the same loopback interface, so a
+  // page served at one and a request addressed to the other is still
+  // same-origin in every sense that matters here. Comparing the port only
+  // keeps the check meaningful; it never widens the fence past loopback,
+  // because both sides must be loopback for this branch to apply.
+  if (isLoopbackHostname(source.hostname) && isLoopbackHostname(target.hostname)) {
+    const trim = (port) => (DEFAULT_PORTS.has(port) ? '' : port)
+    return trim(source.port) === trim(target.port) ? { ok: true } : { ...FORBIDDEN }
   }
+
+  if (comparable(source) !== comparable(target)) return { ...FORBIDDEN }
   return { ok: true }
 }
