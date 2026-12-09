@@ -141,6 +141,56 @@ test('★ 正文里没有 @ → 不派，且零开销放行', async () => {
   assert.equal(called, false)
 })
 
+// ---------------------------------------------------------------------------
+// 「排队」不是「已应答」—— 这一条来自真机白屏事故
+// ---------------------------------------------------------------------------
+
+test('★ 目标全忙只排了队 → 必须放行（否则用户消息消失、团队也没回话）', async () => {
+  /**
+   * 2026-12-09 真机（session-0de26d4e）：用户 `@Lead 你好`，而 Lead 手上有活。
+   *
+   * `say()` 返回的仍是 `ok: true`，只是多了一条排队通知：
+   *
+   *     { ok: true, reason: 'ok', answeredBy: ['a_f37a89c1'],
+   *       notices: [{ code: 'queued', message: '「Lead」手上还有一条活…' }],
+   *       queued: { a_f37a89c1: 1 } }
+   *
+   * 旧代码只看 `ok === true` 就 reject 整个 turn，宿主把 turn 标成 `blocked`：
+   *
+   *     {"type":"turn/start","seq":9,"data":{"turn":2}}
+   *     {"type":"turn/end","seq":11,"data":{"turn":2,"reason":{"kind":"blocked"}}}
+   *
+   * 用户看到的是**消息凭空消失、什么都没发生**。所以这里钉死：排队必须放行。
+   */
+  const queuedShapes = [
+    { ok: true, taskId: 'k_1', workId: null, queued: true },        // group.js 的排队返回
+    { ok: true, queued: { a_1: 1 } },                               // web-routes 的排队形态
+    { ok: true, notices: [{ code: 'queued', message: '手上还有活' }] }, // 带通知的形态
+  ]
+  for (const shape of queuedShapes) {
+    const outcome = await dispatchMentionedInStep(base({ say: async () => shape }))
+    assert.equal(outcome.handled, false,
+      `★ 排队不能拦 turn（${JSON.stringify(shape)}）`)
+    assert.equal(outcome.reason, 'queued')
+  }
+})
+
+test('★ 真的落地了（queued:false）→ 才拦这一轮', async () => {
+  const outcome = await dispatchMentionedInStep(base({
+    say: async () => ({ ok: true, taskId: 'k_1', workId: 'w_1', queued: false }),
+  }))
+  assert.equal(outcome.handled, true, '有活可干、已叫醒 → 拦住这一轮是对的')
+  assert.equal(outcome.reason, 'dispatched')
+})
+
+test('没有 queued 字段的旧返回形态仍按"落地"处理（向后兼容）', async () => {
+  // 面板/工具路径可能给出不带 queued 的简化返回，不该因此被当成排队。
+  const outcome = await dispatchMentionedInStep(base({
+    say: async () => ({ ok: true, taskIds: ['k_1'] }),
+  }))
+  assert.equal(outcome.handled, true)
+})
+
 test('★ 正常路径：派出去 → handled（调用方据此拦住这一轮）', async () => {
   const calls = []
   const outcome = await dispatchMentionedInStep(base({

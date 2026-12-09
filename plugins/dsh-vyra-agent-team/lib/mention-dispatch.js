@@ -330,12 +330,60 @@ export async function dispatchMentionedInStep({ rt, payload, say, teamOfSession,
     const dispatched = isRecord(outcome) ? outcome : { raw: outcome }
     log(`@ 派活：${names.join(', ')} → ${JSON.stringify(dispatched).slice(0, 200)}`)
     /**
-     * ⑤ **只在真的派出去之后**才拦住这一轮。
+     * ⑤ **只在真的被应答之后**才拦住这一轮。
      *
      * 派活失败（团队停了 / 名字不认识 / 没有成员可接）时**必须放行** —— 那句话得有个
      * 回答，否则用户打了字、屏幕上一个字都不出，他会以为输入丢了。
+     *
+     * ## ⚠️ `ok: true` 不等于"有人回答了"（2026-12-09 真机）
+     *
+     * 用户 `@Lead 你好`，而 Lead 手上有活，`say()` 返回的是：
+     *
+     *     { ok: true, reason: 'ok', answeredBy: ['a_f37a89c1'],
+     *       notices: [{ code: 'queued', message: '「Lead」手上还有一条活，这句话排进了它的队列' }],
+     *       queued: { a_f37a89c1: 1 } }
+     *
+     * 这是**排队**，不是应答：团队这一轮什么都不会说。旧代码只看 `ok === true` 就
+     * `reject` 整个 turn，宿主把 turn 标成 `blocked`。
+     *
+     * 真机会话日志（session-0de26d4e）：
+     *
+     *     {"type":"agent/inbox/spliced","seq":8,..."inserted":[{"text":"@Lead 你好"}]}
+     *     {"type":"turn/start","seq":9,"data":{"turn":2}}
+     *     {"type":"turn/end","seq":11,"data":{"turn":2,"reason":{"kind":"blocked"}}}
+     *
+     * 结果是**用户消息在界面完全消失，团队也没有任何回应** —— 用户看到的是
+     * "发了条消息，什么都没发生"，最容易理解成"插件坏了"。
+     *
+     * 所以判据要收紧到"**没人会因为排队而白屏**"：只要有 `queued` 之类的未落地通知，
+     * 就放行给当前会话回答（团队那边排着队，稍后仍会处理）。
      */
     const ok = dispatched.ok === true
+    /**
+     * 派发"落地"了吗？
+     *
+     * 落地 = 这句话真的被某个成员接走、会在本轮产生回应。判据取自 `group.js` 的真实返回：
+     *
+     *     // 有活可干、已叫醒
+     *     return { ok: true, taskId, workId, queued: false }
+     *     // 全员忙，只排队
+     *     if (workId === null) return { ok: true, taskId, workId: null, queued: true }
+     *
+     * 另外 `web-routes` 那条路径还会带 `queued: { <agentId>: n }` 与
+     * `notices: [{ code: 'queued', … }]`。三种形态都要认，因为调用方可能走其中任一条。
+     *
+     * 未落地时**不能拦 turn**：拦了宿主会把 turn 标 `blocked`，用户消息在界面上
+     * 直接消失、团队也没有任何立即回应。
+     */
+    const queuedMap = isRecord(dispatched.queued) ? dispatched.queued : null
+    const queuedSomeone = queuedMap !== null && Object.keys(queuedMap).length > 0
+    const queuedFlag = dispatched.queued === true
+    const queuedNotice = Array.isArray(dispatched.notices)
+      && dispatched.notices.some((notice) => String(notice?.code ?? '') === 'queued')
+    if (queuedFlag || queuedSomeone || queuedNotice) {
+      log('@ 派活：目标全忙，消息已排队；本轮放行给当前会话回答（否则用户看到的是白屏）')
+      return { handled: false, reason: 'queued', dispatched }
+    }
     return { handled: ok, reason: ok ? 'dispatched' : 'dispatch-refused', dispatched }
   } catch (error) {
     // 抛错也放行：让当前会话照常答，比"什么都不发生"好。
