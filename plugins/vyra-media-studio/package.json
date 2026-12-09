@@ -1,6 +1,6 @@
 {
   "name": "dsh-vyra-media-studio",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "DeepSeek Harness 插件。内容决策：线索→拆解→选题→交稿→发布→归因，以账号画像为源头，受众、角度、钩子、系列四类可复用资产持续沉淀。",
   "type": "module",
   "main": "index.js",
