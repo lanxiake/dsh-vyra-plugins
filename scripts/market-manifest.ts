@@ -3914,6 +3914,16 @@ export const manifest: MarketManifest = {
         directory: 'plugins/dsh-vyra-agent-team',
       },
       versions: {
+        '0.2.2': {
+          // 2026-12-09 00:00 UTC —— 修复 @ 派活从未生效（pickTeam 未定义）。
+          publishTimestamp: 1796774400,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '1a134b83a106209611c5dfe1954b6a1a68b6a4c1',
+            path: 'plugins/dsh-vyra-agent-team',
+          },
+        },
         '0.2.1': {
           // 2026-12-09 00:00 UTC —— 任务详情抽屉 / 用户消息定位 / 对话窗口化。
           publishTimestamp: 1796774400,
