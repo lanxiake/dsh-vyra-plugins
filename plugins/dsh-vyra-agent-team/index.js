@@ -1787,7 +1787,7 @@ export function apply(ctx, config = {}) {
     // ★ 2026-12-08：**普通会话里的 `@Agent` 真的派给团队**。
     //   以前只在面板群聊输入框里有效；普通会话里 `@` 只是把名字塞进 prompt，
     //   由当前会话的 Agent 自己答完。这条订阅是唯一的"消息进模型之前"的介入点。
-    offPreStep = subscribePreStep(ctx, rt, warn)
+    offPreStep = subscribePreStep(ctx, rt, warn, log)
 
     // ★ P2：**入模确认**（`acked_at`）。投递层能证明的最强事实是"宿主接受了"，而
     //   "模型真的读到了"只有会话日志里的 `user/message` 能证明 —— 两者之间的窗口
@@ -2617,8 +2617,45 @@ function subscribeStatus(ctx, handler, warn) {
  * @param {(message: string) => void} warn
  * @returns {() => void}
  */
-function subscribePreStep(ctx, rt, warn) {
+/**
+ * 订阅 `agent/pre-step`：**普通会话里的 `@Agent` 派给团队**（2026-12-08 用户报的真问题）。
+ *
+ * ## ⚠️ `log` 必须当参数传进来（2026-12-09 真机踩到的坑）
+ *
+ * 这个函数定义在**模块级**，而 `log`（`createLog` 的产物）是 `apply` 的局部变量。
+ * 直接写 `log.log(...)` 会抛 `ReferenceError: log is not defined` —— 而它被自己的
+ * `try/catch` 吞掉，于是**整条诊断链路静默失效**：注册成功、派活正常，但日志里什么都没有。
+ *
+ * 这正是这次排查绕远路的直接原因：我加了诊断日志，却因为作用域错了而看不到它。
+ * 同样的坑在 `sweepIdleSessions` 上踩过一次（那次是 `rt`）。
+ *
+ * @param {object} ctx
+ * @param {object} rt
+ * @param {(message: string) => void} warn - 宿主控制台告警。
+ * @param {object} log - **`apply` 里的那个 logger**，必须显式传入（见上）。
+ * @returns {() => void}
+ */
+function subscribePreStep(ctx, rt, warn, log) {
   let off = null
+  /**
+   * 诊断出口：**写进插件自己的日志**（`agent-team.log`），不是 `warn`。
+   *
+   * 为什么专门开一个：`warn` 走 `ctx.logger.warn` → 宿主控制台日志，而排障时我们看的是
+   * `~/.dsh/agent-team/logs/agent-team.log`。之前"订阅失败"这条信息落在了另一个文件里，
+   * 于是表现成"插件什么都没说" —— 那正是这次排查绕远路的原因之一。
+   */
+  const note = (message) => {
+    try {
+      log.log('info', 'mention.diag', { message })
+    } catch {
+      // 日志失败不影响订阅。
+    }
+    try {
+      warn(message)
+    } catch {
+      // 告警通道失败也不影响。
+    }
+  }
   /**
    * 这条会话是不是团队自己的（成员会话）。
    *
@@ -2642,6 +2679,24 @@ function subscribePreStep(ctx, rt, warn) {
     return channel.say(teamId, text, options)
   }
   const handler = async (payload, next) => {
+    /**
+     * ★ 无条件写一条"钩子被调到了"。
+     *
+     * 排查 `@` 不派活时最要紧的问题是"这个监听器到底有没有被调用" —— 而之前的日志只在
+     * **判定之后**写，于是"没调到"和"调到了但跳过了"在日志里长得一样。这条不设条件，
+     * 是区分那两种情况的唯一手段。
+     *
+     * 用 `info` 而不是 `debug`：默认 `logLevel` 是 `info`，`debug` 会被直接丢掉（等于没写）。
+     */
+    try {
+      log.log('info', 'mention.pre-step', {
+        messages: Array.isArray(payload?.messages) ? payload.messages.length : 0,
+        turn: payload?.turn ?? null,
+        step: payload?.step ?? null,
+      })
+    } catch {
+      // 日志失败不影响派活。
+    }
     try {
       const outcome = await dispatchMentionedInStep({
         rt,
@@ -2649,9 +2704,16 @@ function subscribePreStep(ctx, rt, warn) {
         say,
         teamOfSession,
         teamId: pickTeam(),
+        /**
+         * 派活路径的诊断日志。
+         *
+         * 事件名按内容分：真派出去是 `mention.dispatched`，其余（跳过 / 拒绝 / 抛错）
+         * 一律 `mention.skipped` —— 混用一个事件名会让"到底有没有派出去"无法从日志回答，
+         * 而这正是本次要排查的问题。
+         */
         log: (message) => {
           try {
-            log.log('info', 'mention.dispatched', { message })
+            log.log('info', String(message).includes('@ 派活：') ? 'mention.dispatched' : 'mention.skipped', { message })
           } catch {
             // 日志失败不影响派活。
           }
@@ -2665,18 +2727,56 @@ function subscribePreStep(ctx, rt, warn) {
        */
       if (outcome.handled === true) return { kind: 'reject', reason: 'agent-team-mention' }
     } catch (error) {
-      warn(`@ 派活的前置钩子出错（放行给当前会话）：${String(error?.message ?? error)}`)
+      note(`@ 派活的前置钩子出错（放行给当前会话）：${String(error?.message ?? error)}`)
     }
     // 没有 `next` 时就是宿主默认行为（直接跑）。
     return typeof next === 'function' ? next() : undefined
   }
   try {
     if (typeof ctx?.on === 'function') {
-      const returned = ctx.on('agent/pre-step', handler)
+      /**
+       * ★ `{ global: true }` 是这条订阅**必须**的（2026-12-09 真机排查）。
+       *
+       * ## 为什么普通 `ctx.on` 收不到
+       *
+       * 宿主的派发（`@deepseek-ai/cordis` 的 `_resolve`）会按 `thisArg` 的 scope filter
+       * 过滤监听器：
+       *
+       * ```js
+       * hook.global || !filter || filter.call(thisArg, hook.ctx)
+       * ```
+       *
+       * 而 `agent/pre-step` 的 `thisArg` 是 `Scoped<Agent>`、payload 里带具体的 `agent`。
+       * **不带 `global` 的监听器会被这个 filter 筛掉** —— 现象就是"注册成功、日志里一条
+       * 都没有"，而这与"根本没注册"在外部表现完全一样（本次排查卡在这里很久）。
+       *
+       * `global: true` 让这个 hook 不参与 scope 过滤，任何 Agent 的 pre-step 都会调到它。
+       *
+       * ## 安全性
+       *
+       * 放开 scope 不意味着会乱派：`dispatchMentionedInStep` 里自己判了
+       * 「不是用户亲手发的 → 不派」「团队自己的会话 → 不派」，那是业务判据，
+       * 与 scope 无关。
+       */
+      const returned = ctx.on('agent/pre-step', handler, { global: true })
       if (typeof returned === 'function') off = returned
+      /**
+       * 无条件记一条"注册走了哪条路"。
+       *
+       * 三种结果对应三种完全不同的后续动作，而它们在外部**都表现为"日志里没有 mention"**：
+       *
+       * | 这条日志 | 含义 | 下一步 |
+       * |---|---|---|
+       * | `registered` + `hasDisposer: true` | 注册成功 | 若仍无 `mention.pre-step`，是 scope/派发问题 |
+       * | `registered` + `hasDisposer: false` | `ctx.on` 没回解绑函数 | 注册可能无效 |
+       * | 完全没有这条 | 代码没执行到这里 | 查 effect 有没有抛 |
+       */
+      note(`agent/pre-step 已订阅（global=true, hasDisposer=${typeof returned === 'function'}）`)
+    } else {
+      note('ctx.on 不可用，@ 派活无法注册（普通会话里的 @ 不会派给团队）')
     }
   } catch (error) {
-    warn(`订阅 agent/pre-step 失败（普通会话里的 @ 不会派给团队）：${String(error?.message ?? error)}`)
+    note(`订阅 agent/pre-step 失败（普通会话里的 @ 不会派给团队）：${String(error?.message ?? error)}`)
   }
   return () => {
     if (off !== null) {

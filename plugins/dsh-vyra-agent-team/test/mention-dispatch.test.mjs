@@ -252,3 +252,76 @@ test('★ 派活时历史里**不含**宿主注入的噪音（system-reminder / 
   assert.equal(sent.includes('Time sampled'), false)
   assert.match(sent, /这才是用户说的/u)
 })
+
+
+// ---------------------------------------------------------------------------
+// 宿主消息形状的兼容性（2026-12-09 真机：@ 派活在真实会话里没触发）
+// ---------------------------------------------------------------------------
+
+test('★ textOfMessage：五种宿主形状都认得出正文', () => {
+  const T = '@Lead 做这个'
+  const shapes = [
+    T,
+    { text: T },
+    { content: [{ type: 'text', text: T }] },
+    { content: T },
+    { message: { content: [{ type: 'text', text: T }] } },
+  ]
+  for (const shape of shapes) {
+    assert.equal(textOfMessage(shape), T, `形状 ${JSON.stringify(shape)} 要认得出`)
+  }
+})
+
+test('★ isUserAuthored：成员 / 子 Agent / 系统 / 工具一律拒绝', () => {
+  const T = '@Lead 帮我看看'
+  const NOT_USER = [
+    { source: { kind: 'agent' }, text: T },
+    { source: { kind: 'assistant' }, text: T },
+    { source: { kind: 'member' }, text: T },
+    { source: { kind: 'bot' }, text: T },
+    { source: { kind: 'system' }, text: T },
+    { source: { kind: 'tool' }, text: T },
+    { role: 'assistant', text: T },
+    { role: 'system', text: T },
+    { role: 'tool', text: T },
+    { source: { kind: 'user' }, text: '<system-reminder>x</system-reminder>' },
+    { source: { kind: 'user' }, text: 'Time sampled while preparing turn 1' },
+    { source: { kind: 'user' }, text: '   ' },
+    {},
+    null,
+  ]
+  for (const message of NOT_USER) {
+    assert.equal(isUserAuthored(message), false, `不该当成用户：${JSON.stringify(message)}`)
+  }
+})
+
+test('★ isUserAuthored：用户的四种写法都放行（放宽是为了不漏派）', () => {
+  const T = '@Lead 做这个'
+  const USER = [
+    { source: { kind: 'user' }, text: T },
+    { source: { kind: 'human' }, text: T },
+    { role: 'user', text: T },
+    T,
+  ]
+  for (const message of USER) {
+    assert.equal(isUserAuthored(message), true, `该当成用户：${JSON.stringify(message)}`)
+  }
+})
+
+test('★ 放宽判据没有把成员消息放进来 —— 端到端再验一次', async () => {
+  let called = false
+  const outcome = await dispatchMentionedInStep(base({
+    payload: {
+      agent: { sessionId: 'user-session-1' },
+      // 成员说 @Lead：形状放宽后仍然必须被拒。
+      messages: [{ source: { kind: 'agent' }, content: [{ type: 'text', text: '@Lead 帮我看看' }] }],
+    },
+    say: async () => {
+      called = true
+      return { ok: true }
+    },
+  }))
+  assert.equal(outcome.handled, false)
+  assert.equal(outcome.reason, 'not-user-authored')
+  assert.equal(called, false, '★ 成员消息绝不能派活')
+})

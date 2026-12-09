@@ -125,6 +125,27 @@ export const IconPulse = (h, props) => icon(h, [
   ['path', { d: 'M3 12h4l2.5-6 4 12 2.5-6h5' }],
 ], props)
 
+/**
+ * 查找 / 定位（放大镜）。
+ *
+ * 用在消息定位入口上：用户的心智是"我要找我说过的那句话"，放大镜是通用语义。
+ */
+export const IconSearch = (h, props) => icon(h, [
+  ['circle', { cx: 10.5, cy: 10.5, r: 6.5 }],
+  ['path', { d: 'm20 20-4.9-4.9' }],
+], props)
+
+/**
+ * 向下箭头。
+ *
+ * 用在「回到最新」上 —— 新版消息在列表下方，箭头向下是唯一不会引起歧义的方向
+ * （向上在"翻历史"语境里会被读成"继续往上翻"）。
+ */
+export const IconArrowDown = (h, props) => icon(h, [
+  ['path', { d: 'M12 4.5v15' }],
+  ['path', { d: 'm5.5 13 6.5 6.5 6.5-6.5' }],
+], props)
+
 /** 视图 id → 图标。 */
 /** 关系图：三个节点 + 一条连线。与其它图标同一线宽与视圈。 */
 function IconGraph(h) {

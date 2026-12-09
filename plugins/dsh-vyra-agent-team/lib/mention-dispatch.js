@@ -79,8 +79,18 @@ export function mentionedNames(text) {
 /**
  * 一条 `UserMessage` 的纯文本正文。
  *
- * 宿主的消息体可能是字符串，也可能是 content 数组（`{ type: 'text', text }`）。两种都认，
- * 认不出来回 `''` —— **不猜**，猜错的后果是把"没有 @"当成"有 @"。
+ * 宿主的消息体形状不止一种（真机 + 各版本差异）：
+ *
+ * | 形状 | 例子 |
+ * |---|---|
+ * | 字符串 | `'@Lead 做这个'` |
+ * | `{ text }` | `{ source, text: '@Lead …' }` |
+ * | `{ content: [{ type:'text', text }] }` | 标准 content 块 |
+ * | `{ content: '字符串' }` | 有的版本把 content 直接给字符串 |
+ * | `{ message: { … } }` | 有的版本包一层 `message` |
+ *
+ * **五种都认**。认不出来的后果不是"报错"，而是这条链在这一版宿主上**静默失效** ——
+ * 用户喊了团队，团队永远收不到。那正是本次要修的那个 bug 的形态，所以宁可多认几种。
  *
  * @param {unknown} message
  * @returns {string}
@@ -89,10 +99,21 @@ export function textOfMessage(message) {
   if (typeof message === 'string') return message
   if (!isRecord(message)) return ''
   if (typeof message.text === 'string') return message.text
+  // 某些版本把真正的消息体包在 `message` 里。
+  if (isRecord(message.message)) {
+    const inner = textOfMessage(message.message)
+    if (inner !== '') return inner
+  }
   const content = message.content
+  if (typeof content === 'string') return content
   if (!Array.isArray(content)) return ''
   return content
-    .map((part) => (isRecord(part) && part.type === 'text' && typeof part.text === 'string' ? part.text : ''))
+    .map((part) => {
+      if (typeof part === 'string') return part
+      if (!isRecord(part)) return ''
+      // 只取文本块；图片/工具块不算正文。
+      return typeof part.text === 'string' ? part.text : ''
+    })
     .join('\n')
 }
 
@@ -167,17 +188,48 @@ export function withContext({ text, names = [], sessionId = '', cwd = '', histor
  * 系统提示的。如果不过滤，成员在会话里说一句 `@Lead 帮我看看` 就会被当成"用户派活"，
  * 于是**成员的内部对话会污染团队的待办列表**，而且用户根本没说过那句话。
  *
- * 宿主的用户消息带 `source.kind === 'user'`（客户端注入时写的就是这个）。认不出来一律
- * **不当用户消息** —— 宁可漏派（用户会再说一次），不可误派（成员之间无限互相派活）。
+ * ## 判据：先排除，再承认
+ *
+ * 反面清单（**明确不是用户**）比正面清单可靠 —— 各宿主版本的"用户"标记写法不一
+ * （`user` / `human` / 干脆没有 `source`），但**成员与系统的标记是稳定且少数**的：
+ *
+ * | 排除 | 为什么 |
+ * |---|---|
+ * | `source.kind` 是 `agent` / `assistant` / `member` / `bot` / `system` | 成员或系统注入 |
+ * | `role` 是 `assistant` / `system` / `tool` | 同上 |
+ * | 正文以 `<system-reminder>` 开头 | 宿主注入的运行时说明 |
+ *
+ * 排除之后剩下的才算用户。这样 `source: { kind: 'human' }`、没有 `source` 但有
+ * `role: 'user'`、纯字符串 —— 都能正常工作。
+ *
+ * ⚠️ 放宽的代价必须说清：它可能把"来源不明的消息"也当成用户。这个方向的错是"多派一次活"；
+ * 另一个方向的错是"用户喊了团队，团队永远收不到"。**后者才是本次要修的那个 bug**，
+ * 所以这里选前者。
  *
  * @param {unknown} message
  * @returns {boolean}
  */
 export function isUserAuthored(message) {
-  if (!isRecord(message)) return typeof message === 'string'
+  if (typeof message === 'string') return message.trim() !== ''
+  if (!isRecord(message)) return false
+
+  const NOT_USER_KINDS = new Set(['agent', 'assistant', 'member', 'bot', 'system', 'tool', 'runtime'])
+  const NOT_USER_ROLES = new Set(['assistant', 'system', 'tool'])
+
   const source = isRecord(message.source) ? message.source : null
-  if (source === null) return false
-  return source.kind === 'user'
+  const kind = typeof source?.kind === 'string' ? source.kind : ''
+  if (NOT_USER_KINDS.has(kind)) return false
+
+  const role = typeof message.role === 'string' ? message.role : ''
+  if (NOT_USER_ROLES.has(role)) return false
+
+  // 宿主注入的运行时说明：正文以它开头的一律不算用户输入。
+  const body = textOfMessage(message)
+  if (body.trimStart().startsWith('<system-reminder>')) return false
+  if (body.trimStart().startsWith('Time sampled while')) return false
+
+  // 排除完了。正文为空的消息也没意义。
+  return body.trim() !== ''
 }
 
 /**
@@ -199,13 +251,26 @@ export async function dispatchMentionedInStep({ rt, payload, say, teamOfSession,
   if (messages.length === 0) return { handled: false, reason: 'no-messages' }
 
   // ① 这条会话是不是**团队自己的**（成员会话）。是 → 放行：成员之间的 `@` 不是用户指令。
-  const sessionId = String(payload?.agent?.sessionId ?? payload?.agent?.id ?? '')
+  const sessionId = String(
+    payload?.agent?.sessionId
+    ?? payload?.agent?.session?.id
+    ?? payload?.agent?.session?.sessionId
+    ?? payload?.agent?.id
+    ?? payload?.sessionId
+    ?? '',
+  )
   const owner = filled(sessionId) && typeof teamOfSession === 'function' ? teamOfSession(sessionId) : null
-  if (filled(owner)) return { handled: false, reason: 'team-owned-session' }
+  if (filled(owner)) {
+    log(`@ 跳过：这是团队自己的会话（${sessionId}）`)
+    return { handled: false, reason: 'team-owned-session' }
+  }
 
   // ② 只看**这一轮新进来的用户消息**。历史消息早就处理过了，再看一遍会重复派活。
   const fresh = messages.filter((message) => isUserAuthored(message))
-  if (fresh.length === 0) return { handled: false, reason: 'not-user-authored' }
+  if (fresh.length === 0) {
+    log(`@ 跳过：这一轮没有用户亲手发的消息（共 ${messages.length} 条）`)
+    return { handled: false, reason: 'not-user-authored' }
+  }
 
   // ③ 找带 `@` 的那一条（通常就是最后一条）。
   let hit = null
@@ -217,7 +282,10 @@ export async function dispatchMentionedInStep({ rt, payload, say, teamOfSession,
       names = candidate
     }
   }
-  if (hit === null) return { handled: false, reason: 'no-mention' }
+  if (hit === null) {
+    log(`@ 跳过：正文里没有可识别的 @（用户消息 ${fresh.length} 条）`)
+    return { handled: false, reason: 'no-mention' }
+  }
 
   // ④ 派活。`say` 拿着"用户凭据"，所以这条路径与面板群输入框**完全等价**。
   const text = textOfMessage(hit)

@@ -693,6 +693,54 @@ export const CSS = [
   // MCP 的"部分开着"：只有一部分工具可用。用 warning 色区分于"全开"与"全关"。
   '.at-choice--partial .at-choicelabel{color:var(--dsw-alias-state-warn-primary)}',
   '.at-choicesub{font-size:10.5px;line-height:1.45;color:var(--dsw-alias-label-tertiary);overflow-wrap:anywhere}',
+
+  // ---- 任务详情抽屉（用户 2026-12-09）--------------------------------------------------
+  // ★ **不脱离文档流**：`.at-panel--bots` 是 `display:grid` 的单格叠放，所有覆盖层靠
+  //   `grid-area:stack` 叠在内容上（与 `at-scrim` / 编辑器弹窗同一套）。插槽的父级是
+  //   static，一旦改成 `position:fixed` 就会盖住宿主标题栏和左侧菜单 —— 这条禁令在这个
+  //   面板上已经踩过一次（`.wl-root` 回归），用例 `client-styles` 也一直盯着。
+  '.at-taskdetail{grid-area:stack;justify-self:end;align-self:stretch;width:min(420px,92%);',
+  '  display:flex;flex-direction:column;min-height:0;overflow:hidden;',
+  '  background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);',
+  '  border-radius:var(--dsw-radius-md);box-shadow:-4px 0 18px rgba(0,0,0,.16)}',
+  '.at-tdsection{padding:12px 16px;border-bottom:1px solid var(--dsw-alias-border-l1)}',
+  '.at-tdsection:last-child{border-bottom:0}',
+  '.at-tdsectiontitle{margin:0 0 8px;font-size:11px;font-weight:600;letter-spacing:.02em;color:var(--dsw-alias-label-tertiary)}',
+  '.at-tdrows{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 12px;margin:0}',
+  '.at-tdlabel{margin:0;font-size:11.5px;color:var(--dsw-alias-label-tertiary);white-space:nowrap}',
+  '.at-tdvalue{margin:0;font-size:12.5px;line-height:1.55;color:var(--dsw-alias-label-primary);overflow-wrap:anywhere}',
+  '.at-tdvalue--danger{color:var(--dsw-alias-state-error-primary)}',
+  '.at-tdvalue--warn{color:var(--dsw-alias-state-warn-primary)}',
+  '.at-tdvalue--success{color:var(--dsw-alias-state-success-primary)}',
+  '.at-tdvalue--biz{color:var(--dsw-alias-state-business-primary)}',
+  // 任务行可点：一眼能看出"这一行能点"。以前它是纯展示，点了会冒泡到卡片。
+  '.at-trow--clickable{cursor:pointer}',
+  '.at-trow--clickable:hover{background:var(--dsw-alias-bg-layer-2)}',
+  '.at-trow--clickable:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:-2px}',
+
+  // ---- 对话窗口化 + 消息定位（用户 2026-12-09）----------------------------------------
+  '.at-chatmore{align-self:center;flex:none;padding:5px 12px;border:1px solid var(--dsw-alias-border-l1);border-radius:999px;',
+  '  background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font:inherit;font-size:11.5px;cursor:pointer}',
+  '.at-chatmore:hover{color:var(--dsw-alias-label-primary);border-color:var(--dsw-alias-border-l2)}',
+  '.at-chatloc{flex:none}',
+  '.at-chatlocbtn{display:inline-flex;align-items:center;gap:5px}',
+  '.at-chatlocbtn--on{background:var(--dsw-alias-bg-layer-2)}',
+  '.at-chatloccount{font-size:10.5px;color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums}',
+  // 定位列表走**文档流**（限高 + 自己滚），不做浮层：浮层要 `position:absolute`，
+  // 而这块插槽里脱离文档流的元素会盖住宿主 chrome。限高之后在手机上反而更好点。
+  '.at-chatlocpop{flex:none;max-height:min(220px,28vh);overflow:auto;display:flex;flex-direction:column;gap:1px;',
+  '  margin:0 14px;padding:6px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md);',
+  '  background:var(--dsw-alias-bg-layer-2)}',
+  '.at-chatlocpophead{padding:2px 6px 6px;font-size:10.5px;font-weight:600;letter-spacing:.02em;color:var(--dsw-alias-label-tertiary)}',
+  '.at-chatlocitem{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;align-items:baseline;width:100%;text-align:left;',
+  '  padding:5px 6px;border:0;border-radius:var(--dsw-radius-sm);background:transparent;color:inherit;font:inherit;cursor:pointer}',
+  '.at-chatlocitem:hover{background:var(--dsw-alias-bg-layer-1)}',
+  '.at-chatlocwho{flex:none;font-size:10.5px;font-weight:600;color:var(--dsw-alias-label-tertiary);white-space:nowrap}',
+  '.at-chatlocshort{min-width:0;font-size:12px;line-height:1.5;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+  '.at-chatlatest{display:inline-flex;align-items:center;gap:5px;flex:none}',
+  // 定位跳转后的高亮：长列表里滚过去之后，需要一眼确认"就是这一条"。
+  '@keyframes at-flash{0%,100%{background:transparent}30%{background:var(--dsw-alias-state-business-primary)}}',
+  '.at-msg--flash .at-msgbubble{animation:at-flash 1.2s ease-out 1}',
   
 ].join('\n')
 

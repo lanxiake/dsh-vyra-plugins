@@ -526,7 +526,16 @@ describe('depth：沿 dependencies 的 DAG 列号', () => {
     assert.equal(depths['k_00000001'], 0, '悬空依赖不是一条真实的边')
   })
 
-  test('长链（300 层）不爆栈：depth 等于层号', { timeout: TIMEOUT_MS }, async () => {
+  /**
+   * ⚠️ 这条的超时单独放宽到 30s。
+   *
+   * 它要**串行写 300 次盘**（每次一个任务文件），全量并发跑（八核机器上同时开十几个测试
+   * 文件）时 5 秒不够 —— 实测会偶发红，而单独跑只要 1 秒多。
+   *
+   * 它验的是"300 层不爆栈 / depth 等于层号"（算法正确性），**不是速度**。
+   * 用 5 秒去卡一个 300 次 IO 的用例，量的是磁盘排队而不是那段代码。
+   */
+  test('长链（300 层）不爆栈：depth 等于层号', { timeout: 30_000 }, async () => {
     const { root } = await makeTeam()
     const chain = []
     for (let index = 0; index < 300; index += 1) {

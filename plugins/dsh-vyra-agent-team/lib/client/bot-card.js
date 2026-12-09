@@ -292,7 +292,31 @@ export function botCard(h, page, ctx) {
     ])
     : h('div', { key: 'board', className: 'at-trows' }, page.columns.map((cell) => h('div', {
       key: cell.id,
-      className: 'at-trow',
+      className: 'at-trow' + (typeof ctx.onOpenTask === 'function' ? ' at-trow--clickable' : ''),
+      /**
+       * ★ 任务行点它自己的详情，**不是** Bot 的详情（用户 2026-12-09）。
+       *
+       * 之前这一行没有 onClick，点上去会**冒泡到整张卡** → `onPreview(page.id)` →
+       * 打开的是 Bot 的预览抽屉。用户点的是"某条任务"，看到的却是"这个 Bot 是谁"。
+       *
+       * 这里必须 `stop`：卡片本身是"Bot 预览"的入口，任务行是"这条任务"的入口，
+       * 两个不同的目标，不能让冒泡把后者吃掉。
+       */
+      ...(typeof ctx.onOpenTask === 'function'
+        ? {
+          role: 'button',
+          tabIndex: 0,
+          'data-testid': 'at-open-task-' + cell.id,
+          onClick: stop(() => ctx.onOpenTask?.(cell.id)),
+          onKeyDown: (event) => {
+            if (event?.key !== 'Enter' && event?.key !== ' ') return
+            if (event?.target !== event?.currentTarget) return
+            event.preventDefault?.()
+            event.stopPropagation?.()
+            ctx.onOpenTask?.(cell.id)
+          },
+        }
+        : {}),
     }, [
       // 左：序号 + 标题 + 元信息
       h('div', { key: 'l', className: 'at-trowleft' }, [

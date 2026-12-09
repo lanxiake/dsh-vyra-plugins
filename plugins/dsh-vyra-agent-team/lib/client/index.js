@@ -71,7 +71,7 @@ import { planView } from './plan-view.js'
 import { overlayModel } from './overlay-model.js'
 import { renderOverlay } from './overlay-view.js'
 import { agentCandidates, agentPickOutcome, agentReferenceCodec, MENTION_SOURCE } from './mention-source.js'
-import { IconChat, IconPhone, IconPlus, IconTeam } from './icons.js'
+import { IconArrowDown, IconChat, IconPhone, IconPlus, IconSearch, IconTeam } from './icons.js'
 import { renderPanel } from './panel.js'
 import { LOCALE_KEYS, badgeClass } from './panel.js'
 import {
@@ -101,6 +101,8 @@ import {
 } from './bot-first.js'
 import { capabilityField, skillField, toolField } from './editor-fields.js'
 import { DEFAULT_GRAPH_VIEW } from './graph-view-mode.js'
+import { CHAT_WINDOW, chatWindowOf, isNearBottom, locatorEntries, moreChatWindow } from './chat-window.js'
+import { renderTaskDetail, taskDetailOf } from './task-detail.js'
 import { LOCALES, NS, dictionaryOf, normalizeLocale, translator } from './locales.js'
 import { botModelChoices, defaultDraftOf, renderModelSettings } from './model-settings.js'
 import { installStyles } from './styles.js'
@@ -1254,6 +1256,13 @@ export function apply(ctx, options) {
     const [cardExpanded, setCardExpanded] = options.useState(() => ({}))
     // 概览里每张卡的当前页码（botId → page）。翻一张卡不影响其他卡。
     const [cardPage, setCardPage] = options.useState(() => ({}))
+    /**
+     * 当前打开的任务详情抽屉（`null` = 没开）。
+     *
+     * 存 **taskId** 而不是任务对象：快照每秒都在刷新，存对象会拿到一份过期拷贝，
+     * 抽屉里的状态就不跟着更新了。存 id 则每次都从最新快照里查。
+     */
+    const [taskDetailId, setTaskDetailId] = options.useState(() => null)
     // 清空聊天历史的进行中状态（防连点）。
     const [clearingChat, setClearingChat] = options.useState(() => false)
     // 计划审阅卡的提交中标记与一行确认文案（批准 / 要改 / 放弃各走一条 op）。
@@ -1524,6 +1533,39 @@ export function apply(ctx, options) {
         if (typeof teamId === 'string' && teamId !== '') await data.client.bump(teamId)
       })()
     }
+
+    /**
+     * 任务详情抽屉的节点（用户 2026-12-09）。
+     *
+     * 每次渲染都按 `taskDetailId` 从**最新**快照里重新查一遍任务：抽屉开着的时候
+     * 任务状态每秒都在变（`pending → claimed → in_progress → delivered`），
+     * 若缓存打开那一刻的对象，用户看到的就是一张静止的旧照片。
+     *
+     * 任务已经不在了（被清理 / 换了团队）就自动收起，而不是显示一个空抽屉。
+     */
+    const taskDetailVnode = (() => {
+      if (typeof taskDetailId !== 'string' || taskDetailId === '') return null
+      const tasks = Array.isArray(snapshot.snap?.tasks) ? snapshot.snap.tasks : []
+      const task = tasks.find((row) => row?.id === taskDetailId)
+      if (task === undefined || task === null) return null
+      const detail = taskDetailOf({
+        task,
+        agents: Array.isArray(snapshot.snap?.agents) ? snapshot.snap.agents : [],
+        t,
+      })
+      const sessionId = typeof task.sessionId === 'string' ? task.sessionId : ''
+      return renderTaskDetail(h, {
+        detail,
+        t,
+        onOpenSession: sessionId === '' || typeof data.openSession !== 'function'
+          ? undefined
+          : () => {
+            void data.openSession(sessionId)
+            setTaskDetailId(null)
+          },
+        onClose: () => setTaskDetailId(null),
+      })
+    })()
 
     const managerVnode = ui.view === 'bots'
       ? renderBotManager(h, managerCards(inputs.bots, { locale: language, h }), {
@@ -2202,6 +2244,14 @@ export function apply(ctx, options) {
             onGoChat: () => uiSelect({ view: 'chat' }),
             onEdit: openEditor,
             onPreview: openPreview,
+            /**
+             * 点任务行 → **这条任务的详情**（用户 2026-12-09）。
+             *
+             * 以前这里没有这个回调，任务行上的 click 一路冒泡到整张卡，打开的是
+             * Bot 预览 —— 点任务却看到"这个人是谁"，答非所问。现在任务行自己
+             * `stopPropagation` 并走这里，卡片点击仍然是卡片预览。
+             */
+            onOpenTask: (taskId) => setTaskDetailId(taskId),
           }))),
         ])))
         : null,
@@ -2314,6 +2364,89 @@ export function apply(ctx, options) {
           const all = chatMessages(snapshot.snap?.chat, { bots: inputs.bots, h })
           // 单聊只留这个 Bot 说的 + 系统行；群聊全都要。
           const messages = all.filter((message) => messageVisibleIn(message, chatTarget))
+    /**
+     * 对话列表的窗口化（2026-12-09 用户要求）。
+     *
+     * 默认只画最近 {@link CHAT_WINDOW} 条：一个跑过几十轮的团队有几百个气泡，全量渲染会让
+     * 面板打开就卡，而用户第一眼想看的是"刚才说了什么"。
+     *
+     * `chatLimit` 是"现在允许显示多少条"，往上翻一次 +40；一旦贴底就收回 40 ——
+     * 否则翻过几百条之后那几百条会一直挂着，等于没分页。
+     */
+    const [chatLimit, setChatLimit] = options.useState(() => CHAT_WINDOW)
+    const chatWin = chatWindowOf({ messages, limit: chatLimit })
+    /**
+     * 消息定位组件：列出**用户自己说过的**消息，点一条滚到它。
+     *
+     * 只收用户消息 —— 用户想回去看的是"我当时说的那句话"，不是模型的几百个字。
+     * 把每条 Bot 消息也做成锚点，这个列表会变成另一份聊天记录，反而更难找。
+     */
+    const [locatorOpen, setLocatorOpen] = options.useState(() => false)
+    const locatorList = locatorEntries(messages)
+    const chatListRef = options.useRef ? options.useRef(null) : { current: null }
+    /**
+     * 跳到某条消息（用户 2026-12-09）。
+     *
+     * ## 为什么要先把窗口撑开
+     *
+     * 目标消息可能在窗口之外（默认只有最近 40 条）。如果直接 `querySelector`，
+     * 那一条**根本没渲染**，`scrollIntoView` 会静默什么都不做 —— 用户点了一下，
+     * 界面纹丝不动，最像一个坏掉的按钮。
+     *
+     * 所以：先把 `chatLimit` 撑到能覆盖这条消息的条数，等下一帧 DOM 里出现它了再滚。
+     * 用两帧（`requestAnimationFrame` 再嵌一层）是因为 React 的提交发生在下一个
+     * 微/宏任务边界上，单帧在真实浏览器里偶尔还是拿到旧的 DOM。
+     */
+    const revealMessage = (id) => {
+      const at = messages.findIndex((message) => String(message.id) === String(id))
+      if (at < 0) return
+      // 从末尾数它排第几 —— 窗口是从尾部切片的，所以这个数就是必须显示的最小条数。
+      const fromEnd = messages.length - at
+      if (fromEnd > chatLimit) setChatLimit(fromEnd)
+      const scroll = () => {
+        const root = chatListRef.current
+        if (root === null || root === undefined || typeof root.querySelector !== 'function') return
+        const node = root.querySelector('[data-msg-id="' + String(id).replace(/"/g, '\\"') + '"]')
+        if (node === null || node === undefined || typeof node.scrollIntoView !== 'function') return
+        node.scrollIntoView({ block: 'center', behavior: 'smooth' })
+        // 闪一下：长列表里滚过去之后，用户需要一眼确认"就是这一条"。
+        if (node.classList?.add !== undefined) {
+          node.classList.add('at-msg--flash')
+          setTimeout(() => node.classList?.remove?.('at-msg--flash'), 1200)
+        }
+      }
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => requestAnimationFrame(scroll))
+      } else {
+        setTimeout(scroll, 0)
+      }
+    }
+    /**
+     * 一键回到最新（用户 2026-12-09）。
+     *
+     * 两件事缺一不可：把窗口收回默认 40 条（否则翻了 300 条之后一直挂着 300 条），
+     * 然后滚到底。顺序不能反 —— 先收窗口会让内容变短、滚动位置被浏览器重置，
+     * 再滚到底才落得准。
+     */
+    const backToLatest = () => {
+      setLocatorOpen(false)
+      setChatLimit(CHAT_WINDOW)
+      const scroll = () => {
+        const root = chatListRef.current
+        if (root === null || root === undefined) return
+        if (typeof root.scrollTo === 'function') {
+          root.scrollTo({ top: root.scrollHeight, behavior: 'smooth' })
+        } else {
+          root.scrollTop = root.scrollHeight
+        }
+      }
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => requestAnimationFrame(scroll))
+      } else {
+        setTimeout(scroll, 0)
+      }
+    }
+
           /**
            * 「谁正在处理」状态条（用户 2026-12-04：像 DSH 子 Agent 对话一样，在对话里看到
            * Agent 的处理状态）。数据来自快照里开放的 `chat` 任务 —— 也就是"我这句话还没答完"。
@@ -2369,6 +2502,75 @@ export function apply(ctx, options) {
                 h('span', { key: 't' }, chatBot === null
                   ? t('bots.chat.groupName')
                   : t('bots.chat.directTitle', { name: String(chatBot.name ?? '') })),
+                /**
+                 * 消息定位（用户 2026-12-09：和 DSH 会话里一样的用户消息定位组件）。
+                 *
+                 * DSH 会话右上角有一个"跳到我问过的某句话"的入口 —— 长对话里靠它回看
+                 * 自己当时的原话。这里给群聊/私聊做同一个东西：
+                 * 点按钮 → 列出**我发过的**消息 → 点一条滚过去并高亮。
+                 *
+                 * 只收用户消息的理由见 `locatorEntries`：把 Bot 的几百字也列进来，
+                 * 这个列表就变成第二份聊天记录，反而更难找。
+                 */
+                locatorList.length === 0
+                  ? null
+                  : h('div', { key: 'loc', className: 'at-chatloc' }, [
+                    h('button', {
+                      key: 'btn',
+                      type: 'button',
+                      className: 'at-btn at-btn--ghost at-btn--sm at-chatlocbtn'
+                        + (locatorOpen === true ? ' at-chatlocbtn--on' : ''),
+                      'data-testid': 'at-chat-locator',
+                      'aria-expanded': locatorOpen === true ? 'true' : 'false',
+                      title: t('chat.locate'),
+                      onClick: () => setLocatorOpen((open) => open !== true),
+                    }, [
+                      h('span', { key: 'i', 'aria-hidden': 'true' }, IconSearch(h, { size: '13px' })),
+                      h('span', { key: 'l' }, t('chat.locate')),
+                      h('span', { key: 'n', className: 'at-chatloccount' }, String(locatorList.length)),
+                    ]),
+                    locatorOpen === true
+                      ? h('div', { key: 'pop', className: 'at-chatlocpop', 'data-testid': 'at-chat-locator-list' }, [
+                        h('div', { key: 'h', className: 'at-chatlocpophead' }, t('chat.locateHead')),
+                        ...locatorList.map((entry) => h('button', {
+                          key: entry.id,
+                          type: 'button',
+                          className: 'at-chatlocitem',
+                          'data-testid': 'at-chat-locator-' + entry.id,
+                          title: entry.text,
+                          onClick: () => {
+                            setLocatorOpen(false)
+                            revealMessage(entry.id)
+                          },
+                        }, [
+                          h('span', { key: 'w', className: 'at-chatlocwho' }, entry.who === '' ? t('bots.chat.meShort') : entry.who),
+                          h('span', { key: 's', className: 'at-chatlocshort' }, entry.short),
+                        ])),
+                      ].filter((part) => part !== null))
+                      : null,
+                  ].filter((part) => part !== null)),
+                /**
+                 * 一键回到最新（用户 2026-12-09）。
+                 *
+                 * 它做两件事，缺一不可：
+                 * 1. 把窗口收回默认 40 条（否则翻了 300 条之后列表一直是 300 条）；
+                 * 2. 滚到底。
+                 *
+                 * 只在"离开了最新位置"时出现 —— 一直在底部还挂个按钮是噪音。
+                 */
+                chatWin.hasMore === true || locatorOpen === true
+                  ? h('button', {
+                    key: 'latest',
+                    type: 'button',
+                    className: 'at-btn at-btn--ghost at-btn--sm at-chatlatest',
+                    'data-testid': 'at-chat-latest',
+                    title: t('chat.toLatest'),
+                    onClick: () => backToLatest(),
+                  }, [
+                    h('span', { key: 'i', 'aria-hidden': 'true' }, IconArrowDown(h, { size: '13px' })),
+                    h('span', { key: 'l' }, t('chat.toLatest')),
+                  ])
+                  : null,
                 // ★ 清空历史（用户要求：群聊中删除历史会话）。
                 //
                 //   ⚠️ 服务端 `clear-chat` op 尚未实现（后端由别的 Agent 接手）。
@@ -2428,41 +2630,64 @@ export function apply(ctx, options) {
                     },
                   }, t('bots.chat.try' + n))))),
                 ])
-                : h('div', { key: 'list', className: 'at-chatlist' }, messages.map((message) => (
-                  message.kind === 'system'
-                    ? h('p', { key: message.id, className: 'at-chatsys' }, message.text)
-                    // ★ 左右分边（用户 2026-12-03 要求）：**Bot 在左，用户在右**。
-                    //   `.at-msg--own` 负责镜像：grid 列顺序反过来 + 气泡自己那侧收角。
-                    : h('div', {
-                      key: message.id,
-                      className: 'at-msg' + (message.own === true ? ' at-msg--own' : ''),
-                    }, [
-                      h('div', { key: 'a', className: 'at-msgavatar' }, message.own === true
-                        ? h('span', { key: 'me', className: 'at-msgme' }, t('bots.chat.meShort'))
-                        : h('span', { key: 'face', className: 'at-cardface' }, message.face)),
-                      h('div', { key: 'b', className: 'at-msgbody' }, [
-                        // 自己的消息：头像上已经写了「我」，再挂一行「我」就是同一个字并排出现
-                        // 两次（真机渲染实测）。只留头像。
-                        message.own === true ? null : h('div', { key: 'w', className: 'at-msgwho' }, message.who),
-                        h('div', { key: 't', className: 'at-msgbubble' }, message.text),
-                      ]),
-                    ])
-                )).concat(activityRows.map((row) => h('div', {
-                  // 状态条不是消息：它不占「谁说了什么」，只在对话尾部说明"还在处理"。
-                  key: 'activity-' + row.id,
-                  className: 'at-activity at-activity--' + String(row.state ?? 'running'),
-                  'data-testid': 'at-chat-activity-' + row.id,
+                : h('div', {
+                  key: 'list',
+                  className: 'at-chatlist',
                 }, [
-                  // 顺序（用户 2026-12-04）：头像 → 名字/状态 → 计时 → **转圈图标最后**。
-                  h('span', { key: 'name', className: 'at-activityname' }, row.face),
-                  h('span', { key: 't', className: 'at-activitytext' }, row.text),
-                  row.detail === '' ? null : h('span', { key: 'd', className: 'at-activitytime' }, row.detail),
-                  row.state === 'error' || row.state === 'done'
-                    ? null
-                    : h('span', { key: 'dots', className: 'at-activitydots', 'aria-hidden': 'true' }, [
-                      h('i', { key: '1' }), h('i', { key: '2' }), h('i', { key: '3' }),
-                    ]),
-                ].filter((part) => part !== null))))),
+                  // 「往上翻」入口：只在还有更早的消息时出现，写清还剩多少条。
+                  chatWin.hasMore
+                    ? h('button', {
+                      key: 'more',
+                      type: 'button',
+                      className: 'at-chatmore',
+                      'data-testid': 'at-chat-more',
+                      onClick: () => setChatLimit((current) => moreChatWindow(current)),
+                    }, t('chat.more', { n: chatWin.hidden }))
+                    : null,
+                  ...chatWin.visible.map((message) => (
+                    message.kind === 'system'
+                      ? h('p', {
+                        key: message.id,
+                        className: 'at-chatsys',
+                        // 锚点：定位组件据此滚动到这一条。
+                        'data-msg-id': message.id,
+                      }, message.text)
+                      // ★ 左右分边（用户 2026-12-03 要求）：**Bot 在左，用户在右**。
+                      //   `.at-msg--own` 负责镜像：grid 列顺序反过来 + 气泡自己那侧收角。
+                      : h('div', {
+                        key: message.id,
+                        className: 'at-msg' + (message.own === true ? ' at-msg--own' : ''),
+                        // 锚点（2026-12-09）：用户消息定位组件滚到这里。
+                        'data-msg-id': message.id,
+                      }, [
+                        h('div', { key: 'a', className: 'at-msgavatar' }, message.own === true
+                          ? h('span', { key: 'me', className: 'at-msgme' }, t('bots.chat.meShort'))
+                          : h('span', { key: 'face', className: 'at-cardface' }, message.face)),
+                        h('div', { key: 'b', className: 'at-msgbody' }, [
+                          // 自己的消息：头像上已经写了「我」，再挂一行「我」就是同一个字并排出现
+                          // 两次（真机渲染实测）。只留头像。
+                          message.own === true ? null : h('div', { key: 'w', className: 'at-msgwho' }, message.who),
+                          h('div', { key: 't', className: 'at-msgbubble' }, message.text),
+                        ]),
+                      ])
+                  )),
+                  // 状态条不是消息：它不占「谁说了什么」，只在对话尾部说明"还在处理"。
+                  ...activityRows.map((row) => h('div', {
+                    key: 'activity-' + row.id,
+                    className: 'at-activity at-activity--' + String(row.state ?? 'running'),
+                    'data-testid': 'at-chat-activity-' + row.id,
+                  }, [
+                    // 顺序（用户 2026-12-04）：头像 → 名字/状态 → 计时 → **转圈图标最后**。
+                    h('span', { key: 'name', className: 'at-activityname' }, row.face),
+                    h('span', { key: 't', className: 'at-activitytext' }, row.text),
+                    row.detail === '' ? null : h('span', { key: 'd', className: 'at-activitytime' }, row.detail),
+                    row.state === 'error' || row.state === 'done'
+                      ? null
+                      : h('span', { key: 'dots', className: 'at-activitydots', 'aria-hidden': 'true' }, [
+                        h('i', { key: '1' }), h('i', { key: '2' }), h('i', { key: '3' }),
+                      ]),
+                  ].filter((part) => part !== null))),
+                ].filter((part) => part !== null)),
               h('div', { key: 'compose', className: 'at-chatcompose' }, [
                 h('input', {
                   key: 'input',
@@ -2512,6 +2737,17 @@ export function apply(ctx, options) {
       // 弹窗与内容叠在同一个 grid 格子里（`at-scrim`），所以它放最外层、与内容共存。
       editorVnode,
       previewVnode,
+      /**
+       * 任务详情抽屉（用户 2026-12-09）。
+       *
+       * 与 `editorVnode` / `previewVnode` 同级放在 `.at-panel--bots` 的**直接子级**：
+       * 那个面板是 `display:grid` + `grid-template-areas:"stack"` 的单格叠放，
+       * 只有直接子级才拿得到 `grid-area:stack`，从而叠在内容上而不把卡片推走。
+       *
+       * 放这里还带来一个好处：切视图（概览↔群聊↔设置）时它不会被拆掉重建，
+       * 抽屉里的内容跟着快照刷新，而不是停在打开那一刻的旧值。
+       */
+      taskDetailVnode,
     ])
   }
 
