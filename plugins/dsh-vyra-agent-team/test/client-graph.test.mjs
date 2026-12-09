@@ -48,27 +48,52 @@ test('★ 稳定：同一份名册算两次，坐标完全一样（不然每次�
   assert.deepEqual(a, b)
 })
 
-test('★ 左中右三列：Lead 在最左，成员在中间，任务按 depth 往右', () => {
+/**
+ * ★ 分层（2026-12-08 重做）：**纵向**是层，不是"左中右三列"。
+ *
+ * 旧版把 Lead 放最左、成员中间、任务往右，于是 `report`（任务 → Lead）要从最右横穿到最左，
+ * 三种边三个方向互相穿插 —— 用户的原话是"连线都不太对"。现在纵向分层：
+ *
+ * ```
+ * 第 0 层    Lead
+ * 第 1 层    成员
+ * 第 2 层+   任务（按依赖深度往下）
+ * ```
+ *
+ * 判据从"x 递增"变成"**y 递增**"。这是这一版唯一改掉的布局契约。
+ */
+test('★ 纵向分层：Lead 在最上，成员第二层，任务按 depth 往下', () => {
   const team = makeTeam({
     tasks: {
       k_1: task('k_1', { depth: 0 }),
       k_2: task('k_2', { depth: 1, dependencies: ['k_1'] }),
     },
   })
-  const { nodes } = buildGraph({ team })
+  const { nodes, layers } = buildGraph({ team })
   const lead = nodes.find((node) => node.kind === 'lead')
   const alice = nodes.find((node) => node.kind === 'member' && node.agentId === ALICE)
   const k1 = nodes.find((node) => node.taskId === 'k_1')
   const k2 = nodes.find((node) => node.taskId === 'k_2')
 
   assert.ok(lead !== undefined && alice !== undefined && k1 !== undefined && k2 !== undefined)
-  assert.ok(lead.x < alice.x, '★ Lead 在成员左边')
-  assert.ok(alice.x < k1.x, '★ 任务在成员右边')
-  assert.ok(k1.x < k2.x, '★ depth 大的任务再往右一列')
-  assert.equal(k1.y, k2.y, '同一列的两个节点不重叠：depth 不同 → 不同列，行都从顶部起')
+  assert.ok(lead.y < alice.y, '★ Lead 在成员上面')
+  assert.ok(alice.y < k1.y, '★ 任务在成员下面')
+  assert.ok(k1.y < k2.y, '★ depth 大的任务再往下一层')
+  // 层间距 = 节点高 + rowGap（k1 与 k2 之间正好隔着一层）。
+  assert.equal(k2.y - k1.y, GRAPH_METRICS.nodeHeight + GRAPH_METRICS.rowGap, '层与层之间就是一个 rowGap')
+
+  // 层带：Lead / 成员 / 任务(depth 0) / 任务(depth 1) —— 一共四层，y 递增。
+  assert.equal(layers.length, 4, '四层：Lead / 成员 / 任务 depth0 / 任务 depth1')
+  assert.deepEqual(layers.map((layer) => layer.kind), ['lead', 'member', 'task', 'task'])
+  for (let index = 1; index < layers.length; index += 1) {
+    assert.ok(layers[index].y > layers[index - 1].y, '层带自上而下排')
+  }
 })
 
-test('★ 同一列里的节点纵向排开，不重叠', () => {
+/**
+ * ★ 同一**层**的节点横向排开、互不重叠（换轴之后，原来越靠下越挤的判据要把 x/y 调过来）。
+ */
+test('★ 同一层的节点横向排开，不重叠', () => {
   const team = makeTeam({
     tasks: {
       a: task('a', { depth: 0 }),
@@ -77,14 +102,16 @@ test('★ 同一列里的节点纵向排开，不重叠', () => {
     },
   })
   const { nodes } = buildGraph({ team })
-  const column = nodes.filter((node) => node.kind === 'task').sort((l, r) => l.y - r.y)
-  assert.equal(column.length, 3)
-  for (let i = 1; i < column.length; i += 1) {
-    assert.ok(column[i].y >= column[i - 1].y + column[i - 1].h, '★ 行距必须够，不能压在一起')
+  const row = nodes.filter((node) => node.kind === 'task').sort((left, right) => left.x - right.x)
+  assert.equal(row.length, 3)
+  // 同一层：y 全一样，x 逐个让开。
+  for (const node of row) assert.equal(node.y, row[0].y, '同一层的任务 y 必须一致')
+  for (let index = 1; index < row.length; index += 1) {
+    assert.ok(row[index].x >= row[index - 1].x + row[index - 1].w, '★ 横向间距必须够，不能压在一起')
   }
 })
 
-test('★ 三种边都画得出来，且每条两端都在图里', () => {
+test('★ 四种边都画得出来，且每条两端都在图里', () => {
   const team = makeTeam({
     tasks: {
       k_1: task('k_1', { depth: 0, dispatchedBy: LEAD, status: 'completed' }),
@@ -94,6 +121,7 @@ test('★ 三种边都画得出来，且每条两端都在图里', () => {
   const graph = buildGraph({ team })
   const kinds = new Set(graph.edges.map((edge) => edge.kind))
   assert.ok(kinds.has('DISPATCH'), '★ 派活边')
+  assert.ok(kinds.has('ASSIGN'), '★「在做」边（成员 → 他接的活）')
   assert.ok(kinds.has('DEPENDENCY'), '★ 依赖边')
   assert.ok(kinds.has('REPORT'), '★ 汇报边（完成的任务回到 Lead）')
 
@@ -101,7 +129,12 @@ test('★ 三种边都画得出来，且每条两端都在图里', () => {
   for (const edge of graph.edges) {
     assert.ok(ids.has(edge.from), `边的起点 ${edge.from} 必须在图里`)
     assert.ok(ids.has(edge.to), `边的终点 ${edge.to} 必须在图里`)
-    assert.ok(Number.isFinite(edge.x1) && Number.isFinite(edge.y2))
+    // 几何字段因边而异：汇报边走折线（fromX/laneX），其余走贝塞尔（x1..y2）。
+    if (edge.kind === 'REPORT') {
+      assert.ok(Number.isFinite(edge.fromX) && Number.isFinite(edge.laneX), '汇报边有折线坐标与外圈 laneX')
+    } else {
+      assert.ok(Number.isFinite(edge.x1) && Number.isFinite(edge.y2), '其余边有起止坐标')
+    }
   }
   assert.equal(new Set(graph.edges.map((edge) => edge.id)).size, graph.edges.length, '边 id 不重复')
 })

@@ -147,28 +147,74 @@ export const CSS = [
   '.at-badge--blocked{color:var(--dsw-alias-state-warn-primary);border-color:var(--dsw-alias-state-warn-primary)}',
   // 待用户处理：用错误色而不是警告色 —— 它不是“可能会有问题”，而是“这个 Bot 不会再干活了”。
   '.at-badge--needs-attention{color:var(--dsw-alias-state-error-primary);border-color:var(--dsw-alias-state-error-primary);font-weight:600}',
-  // ---- 关系图（P1 / 设计 §10.2）---------------------------------------------
+  // ---- 关系图：**自上而下的分层流程图**（2026-12-08 重做）--------------------------
   // 容器可滚动：图可能比面板宽，但**不能让面板自己撑开**
   '.at-graphwrap{flex:1;min-height:0;overflow:auto;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-layer-1)}',
   '.at-graph{display:block}',
+  // 层带：极淡的底色 + 左侧层名。它让"纵向第几层"一眼可读 —— 这是流程图与散点图的分界。
+  '.at-glayerband{fill:var(--dsw-alias-bg-layer-2);opacity:.42}',
+  '.at-glayerband--lead{fill:var(--dsw-alias-state-business-primary);opacity:.06}',
+  '.at-glayerband--task{opacity:.28}',
+  '.at-glayerlabel{fill:var(--dsw-alias-label-tertiary);font-size:9.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}',
   // 节点：三种形状各自可辨（领队圆角度更大、任务用虚线边框）
-  '.at-gnode rect{fill:var(--dsw-alias-bg-layer-2);stroke:var(--dsw-alias-border-l2);stroke-width:1}',
-  '.at-gnode--lead rect{stroke:var(--dsw-alias-state-business-primary);stroke-width:2}',
-  '.at-gnode--task rect{stroke-dasharray:4 3}',
+  '.at-gnoderect{fill:var(--dsw-alias-bg-layer-1);stroke:var(--dsw-alias-border-l2);stroke-width:1}',
+  '.at-gnode--lead .at-gnoderect{stroke:var(--dsw-alias-state-business-primary);stroke-width:2}',
+  '.at-gnode--task .at-gnoderect{stroke-dasharray:4 3}',
   '.at-gnode--clickable{cursor:pointer}',
-  '.at-gnode--clickable:hover rect{stroke:var(--dsw-alias-state-business-primary)}',
+  '.at-gnode--clickable:hover .at-gnoderect{stroke:var(--dsw-alias-state-business-primary)}',
   '.at-gnodetext{fill:var(--dsw-alias-label-primary);font-size:12px;font-weight:600}',
   '.at-gnodesub{fill:var(--dsw-alias-label-tertiary);font-size:10px}',
-  // 三种边三种颜色：派活（业务蓝）/ 依赖（中性）/ 汇报（成功绿）
-  '.at-edge--dispatch{stroke:var(--dsw-alias-state-business-primary);stroke-width:1.5;fill:none}',
+  // 四种边四种颜色，**都带箭头**（没有箭头就看不出方向，而这张图的全部意义就是方向）：
+  // 派活（业务蓝）/ 在做（中性实线）/ 依赖（灰虚线）/ 汇报（绿点线，绕外圈向上）
+  '.at-edge--dispatch{stroke:var(--dsw-alias-state-business-primary);stroke-width:1.6;fill:none}',
+  '.at-edge--assign{stroke:var(--dsw-alias-label-tertiary);stroke-width:1.1;fill:none;opacity:.75}',
   '.at-edge--dependency{stroke:var(--dsw-alias-border-l2);stroke-width:1.2;stroke-dasharray:5 4;fill:none}',
   '.at-edge--report{stroke:var(--dsw-alias-state-success-primary);stroke-width:1.2;stroke-dasharray:2 3;fill:none}',
-  '.at-glegend{flex:none;display:flex;gap:12px;align-items:center;font-size:11px;color:var(--dsw-alias-label-secondary);padding:4px 0}',
+  // 箭头填色（`marker` 里的 path 单独上色，不然它跟随 `stroke` 会是描边空心）
+  '.at-garrowhead{fill:var(--dsw-alias-label-tertiary)}',
+  '.at-garrowhead--report{fill:var(--dsw-alias-state-success-primary)}',
+  '.at-glegend{flex:none;display:flex;gap:12px;align-items:center;flex-wrap:wrap;font-size:11px;color:var(--dsw-alias-label-secondary);padding:4px 0}',
   '.at-glegend i{display:inline-block;width:18px;height:0;border-top-width:2px;border-top-style:solid;vertical-align:middle;margin-right:4px}',
   '.at-glegend .at-edge--dispatch{border-top-color:var(--dsw-alias-state-business-primary)}',
+  '.at-glegend .at-edge--assign{border-top-color:var(--dsw-alias-label-tertiary);border-top-width:1px}',
   '.at-glegend .at-edge--dependency{border-top-color:var(--dsw-alias-border-l2);border-top-style:dashed}',
   '.at-glegend .at-edge--report{border-top-color:var(--dsw-alias-state-success-primary);border-top-style:dotted}',
   '.at-graphnote{flex:none;font-size:11px;color:var(--dsw-alias-label-tertiary)}',
+  // 被筛掉多少（不显示就等于骗用户"就这么多"）。
+  '.at-graphnote--scope{color:var(--dsw-alias-state-warn-primary);padding:2px 0}',
+  // ---- 视角切换条（2026-12-08）：元素多时按"我现在关心什么"过滤 ----------------------
+  '.at-gviews{flex:none;display:flex;flex-wrap:wrap;gap:4px;padding:2px 0}',
+  '.at-gview{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border:1px solid var(--dsw-alias-border-l1);',
+  '  border-radius:999px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11.5px;cursor:pointer}',
+  '.at-gview:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}',
+  '.at-gview--on{border-color:var(--dsw-alias-state-business-primary);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font-weight:600}',
+  // 计数永远显示（0 也是信息："这个视角下没有东西"）。
+  '.at-gviewcount{font-size:10px;line-height:14px;padding:0 4px;border-radius:999px;background:var(--dsw-alias-bg-layer-2);',
+  '  color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums}',
+  '.at-gview--on .at-gviewcount{background:var(--dsw-alias-state-business-primary);color:var(--dsw-alias-bg-layer-1)}',
+  // ---- 折叠开关：收起某几层，图就清静了 ------------------------------------------------
+  '.at-gcollapse{flex:none;display:flex;gap:6px;padding:0 0 2px}',
+  '.at-gctoggle{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border:1px solid var(--dsw-alias-border-l1);',
+  '  border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;cursor:pointer}',
+  '.at-gctoggle:hover{background:var(--dsw-alias-bg-layer-2)}',
+  '.at-gctoggle--on{border-color:var(--dsw-alias-border-l2);color:var(--dsw-alias-label-tertiary);background:var(--dsw-alias-bg-layer-2)}',
+  '.at-gcaret{width:10px;font-size:9px;color:var(--dsw-alias-label-tertiary)}',
+  // ---- 选中节点时的「特效」（2026-12-08）：相关连线高亮，其余淡出 ---------------------
+  // 淡出而不是隐藏：位置记忆保留，用户仍然知道"那条线通向的节点在哪"。
+  '.at-edge--dim{opacity:.12}',
+  '.at-edge--lit{stroke-width:2.4;filter:drop-shadow(0 0 3px currentColor)}',
+  '.at-gnode--dim{opacity:.22}',
+  '.at-gnode--lit{opacity:1}',
+  // 被点中的自己：加一圈光晕，一眼看出"这是中心"。
+  '.at-gnode--self .at-gnoderect{stroke-width:2.4;stroke:var(--dsw-alias-state-business-primary)}',
+  '.at-gnode--self{filter:drop-shadow(0 0 6px var(--dsw-alias-state-business-primary))}',
+  '.at-gnode--tappable{cursor:pointer}',
+  // 跳转按钮：卡片右下角外沿一个小圆（点了才真的离开这张图）。
+  '.at-gjump{cursor:pointer}',
+  '.at-gjumpbuf{fill:var(--dsw-alias-bg-layer-1);stroke:var(--dsw-alias-border-l2);stroke-width:1}',
+  '.at-gjump:hover .at-gjumpbuf{fill:var(--dsw-alias-state-business-primary);stroke:var(--dsw-alias-state-business-primary)}',
+  '.at-gjumptext{fill:var(--dsw-alias-label-secondary);font-size:9px;text-anchor:middle;pointer-events:none}',
+  '.at-gjump:hover .at-gjumptext{fill:var(--dsw-alias-bg-layer-1)}',
   // ---- 历史团队（P1 / §11.3）：已归档的那几支 ------------------------------------------
   // 与诊断页同构（头一行 + 可滚的行区），因为两者都是"只读清单"。
   // 归档只是"挪走"，所以这里的行**没有**红色、没有删除动作，只有一个「拉回主列表」。
@@ -561,9 +607,23 @@ export const CSS = [
   '.at-cardpersona{font-size:11.5px;line-height:1.55;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}',
   '.at-cardright{flex:none;display:flex;flex-direction:column;gap:2px;align-items:flex-end}',
   '.at-cardreadout{display:flex;align-items:center;gap:5px;font-size:11px;color:var(--dsw-alias-label-secondary);white-space:nowrap}',
-  // 名额用满：读数变 warn 色（「4/4 在跑」一眼能看出"再派就得排队了"）。
+  // 名额用满：读数变 warn 色（「4/4」一眼能看出"再派就得排队了"）。
+  // 2026-12-08 收紧：以前这里还挂一个「满」徽标 —— 与数字说的是同一件事，现在只靠颜色。
   '.at-cardreadout--full{color:var(--dsw-alias-state-warn-primary)}',
-  '.at-cardim{font-size:10.5px;color:var(--dsw-alias-label-tertiary)}',
+  '.at-cardreadoutnum{font-variant-numeric:tabular-nums}',
+  '.at-cardreadoutq{color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums}',
+  '.at-cardreadout--full .at-cardreadoutq{color:var(--dsw-alias-state-warn-primary)}',
+  // IM：收紧后是一个小图标（hover 出全文），不再常驻一行文字。
+  '.at-cardim{display:inline-flex;align-items:center;font-size:10.5px;color:var(--dsw-alias-label-tertiary)}',
+  '.at-cardim--on{color:var(--dsw-alias-state-success-primary)}',
+  // 编辑图标：一个 ✎ 就够（「预览」按钮去掉，整张卡就是预览入口）。
+  '.at-cardedit{flex:none;padding:0 4px;line-height:16px}',
+  // 整卡可点 = 预览（与 Bot 管理页的卡同一套视觉语言）。
+  '.at-botcard--clickable{cursor:pointer}',
+  '.at-botcard--clickable:hover{border-color:var(--dsw-alias-border-l2)}',
+  '.at-botcard--clickable:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}',
+  // 人设只留一行（截断），保证一列卡片高度一致。
+  '.at-cardpersona{display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}',
   '.at-cardbar{display:flex;align-items:center;gap:8px;padding:0 13px 8px;border-bottom:1px solid var(--dsw-alias-border-l1)}',
   '.at-cardtitle{flex:1;font-size:11.5px;font-weight:600;color:var(--dsw-alias-label-secondary);text-align:left}',
   '.at-pager{display:flex;align-items:center;gap:4px;flex:none}',
@@ -614,6 +674,25 @@ export const CSS = [
   '.at-tryitem{display:block;width:100%;text-align:left;border:0;background:transparent;color:inherit;font:inherit;font-size:12.5px;line-height:1.6;padding:0;cursor:pointer}',
   '.at-tryitem:hover{color:var(--dsw-alias-label-primary)}',
   '@media (max-width:760px){.at-cardsgrid{grid-template-columns:1fr}}',
+  // ---- 编辑器四组选择器（2026-12-08）--------------------------------------------------
+  // 全折起的设计：全局工具几十个，全铺开会把编辑器变成一面墙。折起那行写「已选 n / 共 m」。
+  '.at-chooser{display:flex;flex-direction:column;gap:4px}',
+  '.at-chooserhead{display:flex;align-items:center;gap:8px;min-width:0}',
+  '.at-choosertoggle{display:flex;align-items:center;gap:6px;padding:0;border:0;background:transparent;color:inherit;font:inherit;cursor:pointer;min-width:0}',
+  '.at-choosertitle{font-size:12px;font-weight:600;color:var(--dsw-alias-label-primary);white-space:nowrap}',
+  '.at-choosersummary{margin-left:auto;font-size:11px;color:var(--dsw-alias-label-tertiary);white-space:nowrap;font-variant-numeric:tabular-nums}',
+  // 展开后的列表：限高 + 滚动。工具多时不该把弹窗撑到无限高。
+  '.at-choicerows{display:flex;flex-direction:column;gap:1px;max-height:220px;overflow:auto;padding:4px;',
+  '  border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-layer-2)}',
+  '.at-choice{display:flex;align-items:flex-start;gap:7px;padding:4px 6px;border-radius:var(--dsw-radius-sm);cursor:pointer}',
+  '.at-choice:hover{background:var(--dsw-alias-bg-layer-1)}',
+  '.at-choice input{flex:none;margin:2px 0 0;accent-color:var(--dsw-alias-state-business-primary)}',
+  '.at-choicebody{display:flex;flex-direction:column;gap:1px;min-width:0}',
+  '.at-choicelabel{font-size:12px;line-height:1.5;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}',
+  '.at-choice--on .at-choicelabel{color:var(--dsw-alias-label-primary);font-weight:600}',
+  // MCP 的"部分开着"：只有一部分工具可用。用 warning 色区分于"全开"与"全关"。
+  '.at-choice--partial .at-choicelabel{color:var(--dsw-alias-state-warn-primary)}',
+  '.at-choicesub{font-size:10.5px;line-height:1.45;color:var(--dsw-alias-label-tertiary);overflow-wrap:anywhere}',
   
 ].join('\n')
 

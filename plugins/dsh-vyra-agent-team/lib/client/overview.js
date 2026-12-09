@@ -76,10 +76,26 @@ export function overviewCards(bots, input = {}) {
       defaultLabel: header.defaultLabel,
       face: header.face,
       persona: header.persona,
+      /**
+       * 人设的**一行**版本（2026-12-08 收紧）。
+       *
+       * 概览卡上人设只留一行：想看全文点卡片进预览。以前留两行 —— 每张卡都高了一截，
+       * 而"一眼扫完所有 Bot"才是概览要做的事。
+       */
+      personaLine: personaLineOf(header.persona),
       readoutText: header.readoutText,
       queuedText: header.queuedText,
       full: header.full,
       imText: header.imText,
+      /**
+       * IM 是否绑定：收紧后卡片上只画一个小图标，`true` 才画。
+       *
+       * 判据读 `bot.im`（服务端给的结构），不是"文案非空" —— 文案在没绑定时也常常是一句
+       * "未绑定"，按文案判会**永远为真**（真机踩过：每个 Bot 都挂着一个 IM 图标）。
+       */
+      imBound: bot?.im?.bound === true || bot?.im?.configured === true,
+      /** 编辑图标的字形（卡片上的操作从两个按钮收成一个图标）。 */
+      editIcon: '✎',
       model: header.model,
       taskTotal: paged.total,
       page: paged.page,
@@ -163,6 +179,24 @@ export function overviewCards(bots, input = {}) {
   }
   return out
 }
+
+/**
+ * 人设 → 卡片上那一行。
+ *
+ * 压平成单行（人设里常有换行），超过 {@link PERSONA_LINE_MAX} 就截断。截断而不是折行：
+ * 概览的每张卡高度必须一致，否则一列卡片会参差不齐。
+ *
+ * @param {unknown} persona
+ * @returns {string}
+ */
+function personaLineOf(persona) {
+  const text = (typeof persona === 'string' ? persona : '').replace(/\s+/gu, ' ').trim()
+  if (text === '') return ''
+  return text.length <= PERSONA_LINE_MAX ? text : `${text.slice(0, PERSONA_LINE_MAX - 1)}…`
+}
+
+/** 卡片上人设最多显示多少字（再长去预览）。 */
+const PERSONA_LINE_MAX = 46
 
 /**
  * 把卡片按「队长 / 队员」分成两组。

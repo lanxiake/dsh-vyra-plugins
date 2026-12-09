@@ -1143,9 +1143,16 @@ test('Snapshot 的完整形状：每个成员的每个字段都在，类型也�
   assert.deepEqual(Object.keys(snap).sort(), [
     // `plan` 是 P1 staging（§10.5）加进来的：`team_plan` 摆出分工，用户批了才开跑，
     // 面板的「计划审阅」卡片只画它。没有计划时是 `null`（不是缺字段）。
-    'agents', 'bots', 'chat', 'coalesced', 'cycleTaskIds', 'inbox', 'limits', 'messageCount', 'plan', 'schemaVersion', 'tasks', 'team',
+    // `catalog` 是 2026-12-08 加的：编辑器四组选择器（能力/技能/工具/MCP）的**可选项**
+    // 全靠它。它不进 `revision`（装个插件不该让整份快照的 ETag 变掉）。
+    'agents', 'bots', 'catalog', 'chat', 'coalesced', 'cycleTaskIds', 'inbox', 'limits', 'messageCount', 'plan', 'schemaVersion', 'tasks', 'team',
   ])
   assert.equal(snap.plan, null, '没有计划时是 null —— 客户端据此不画那张卡')
+  // 目录：四组都必须存在（读不到时是空数组 + `unavailable`，不是缺字段）。
+  for (const key of ['capabilities', 'tools', 'skills', 'mcpServers']) {
+    assert.ok(Array.isArray(snap.catalog[key]), `catalog.${key} 必须是数组`)
+  }
+  assert.equal(typeof snap.catalog.unavailable, 'object', 'unavailable 要说明哪一类读不到')
   assert.ok(Array.isArray(snap.chat), '★ chat 必须是数组（群聊视图的数据源）')
   assert.ok(Array.isArray(snap.bots), '★ M5：bots 必须是数组（没有 Bot 时是空数组，不是 undefined）')
   assert.deepEqual(Object.keys(snap.limits).sort(), ['maxConcurrentPerBot'], '★ limits 是并发上限的真相源（§5.3）')

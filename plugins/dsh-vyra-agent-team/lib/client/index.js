@@ -99,6 +99,8 @@ import {
   taskLayout,
   viewEntries,
 } from './bot-first.js'
+import { capabilityField, skillField, toolField } from './editor-fields.js'
+import { DEFAULT_GRAPH_VIEW } from './graph-view-mode.js'
 import { LOCALES, NS, dictionaryOf, normalizeLocale, translator } from './locales.js'
 import { botModelChoices, defaultDraftOf, renderModelSettings } from './model-settings.js'
 import { installStyles } from './styles.js'
@@ -1028,12 +1030,32 @@ export function apply(ctx, options) {
    * @param {{ view?: string, botId?: string | null }} state
    * @returns {{ bots: unknown[], limits: object, view: string, botId: string | null }}
    */
+  /**
+   * 空目录：快照里没有 `catalog` 时（老服务端 / 读失败）用它。
+   *
+   * 三组选择器据此显示"暂时读不到"，而不是渲染一片空白让人以为"这台机器上什么都没有"。
+   */
+  const EMPTY_CATALOG = Object.freeze({
+    capabilities: [],
+    tools: [],
+    skills: [],
+    mcpServers: [],
+    unavailable: { tools: true, skills: true },
+  })
+
   const botInputsOf = (snap, state) => {
     const body = snap !== null && typeof snap === 'object' ? snap : {}
     const bots = Array.isArray(body.bots) ? body.bots : []
     return {
       bots,
       limits: resolveConcurrentLimits(body.limits),
+      /**
+       * ★ 可配置目录（2026-12-08）：编辑器里"工具 / 技能 / MCP"三组的选择来源。
+       *
+       * 服务端在快照里给（`lib/catalog.js` 读宿主服务）。拿不到时给一份**空目录**而不是
+       * `undefined`：三组选择器据此显示"暂时读不到"，而不是让渲染层到处判空。
+       */
+      catalog: body.catalog !== null && typeof body.catalog === 'object' ? body.catalog : EMPTY_CATALOG,
       view: typeof state?.view === 'string' ? state.view : 'home',
       botId: typeof state?.botId === 'string' && state.botId !== '' ? state.botId : null,
       chatBotId: typeof state?.chatBotId === 'string' && state.chatBotId !== '' ? state.chatBotId : null,
@@ -1190,6 +1212,17 @@ export function apply(ctx, options) {
     // 设置抽屉的草稿与提交中标记（`ui.editor` 只管开不开，内容在本地 —— 敲字不该惊动侧栏）
     const [editorDraft, setEditorDraft] = options.useState(() => null)
     const [editorBusy, setEditorBusy] = options.useState(() => false)
+    /**
+     * 编辑器里四个选择器的折起状态（2026-12-08）。
+     *
+     * 默认**全折起**：全局工具几十个、技能十几二十个，全铺开会把编辑器变成一面墙，
+     * 用户找不到"名字 / 人设"这些每次都要改的字段。折起时那一行写「已选 3 / 共 12」，
+     * 信息量足够判断"要不要点开"。
+     *
+     * 状态放在这里（而不是每个字段自己 `useState`）：一是四个要能各自独立展开，二是
+     * 关掉编辑器再打开时应当回到折起态（不在 `close` 里保留，避免"上次点开过就一直开着"）。
+     */
+    const [chooserOpen, setChooserOpen] = options.useState(() => ({}))
     // 模型目录、默认模型草稿与保存状态（「跟随宿主」的页面）。目录**按需拉取**：
     // 只有打开编辑器或设置页才读一次，正常看概览/群聊不多付一次请求。
     const [modelCatalog, setModelCatalog] = options.useState(() => null)
@@ -1508,9 +1541,33 @@ export function apply(ctx, options) {
       : null
 
     /**
+     * 关系图的**视角**与**折叠**（2026-12-08 用户要求）。
+     *
+     * 两者都只活在客户端：视角是"这次想看哪一部分"，折叠是"这次想收哪一层"——
+     * 都不该写进名册（那是团队配置），也不该跨会话记忆（换个人看可能是另一种关注点）。
+     */
+    /**
+     * 关系图默认**收起成员层**（用户 2026-12-08："关系图默认收起"）。
+     *
+     * 折成员会连带折任务（图上本来就成立），所以默认看到的是"Lead + 在跑的活"这样
+     * 最精简的骨架 —— 第一眼就有用，需要点开才铺全。
+     *
+     * 默认视角是 `live`（只留没结束的），见 `graph-view-mode.js`。
+     */
+    const [graphViewId, setGraphViewId] = options.useState(() => DEFAULT_GRAPH_VIEW)
+    const [graphCollapsed, setGraphCollapsed] = options.useState(() => ({ member: true, task: true }))
+    /**
+     * 当前选中的图节点（2026-12-08）。
+     *
+     * 点卡片 = 选中它、把相关连线高亮（其余淡出）；点空白 = 取消。
+     * 跳转是卡片右上角那个小箭头，走 `onOpenSession` / `onOpenAgent`。
+     */
+    const [graphSelected, setGraphSelected] = options.useState(() => null)
+
+    /**
      * 关系图（P1 / §10.2）。独立一个视图，与概览并列。
      *
-     * 只读快照：名册在 `snapshot.snap.members`，任务在 `snapshot.snap.tasks`（两者都已经由
+     * 只读快照：名册在 `snapshot.snap.agents`，任务在 `snapshot.snap.tasks`（两者都已经由
      * 服务端算好 `badge` / `depth`）。发不发请求、排不排序都不归它管。
      */
     const graphVnode = ui.view === 'graph'
@@ -1526,11 +1583,35 @@ export function apply(ctx, options) {
           tasks: Array.isArray(snapshot.snap?.tasks) ? snapshot.snap.tasks : [],
         },
         t,
-        // 点节点 → 去那条会话（有会话时）。没有会话的节点不可点（见 `graph-view.js`）。
+        viewId: graphViewId,
+        collapsed: graphCollapsed,
+        selectedNodeId: graphSelected,
+        onView: (id) => setGraphViewId(id),
+        onSelectNode: (nodeId) => setGraphSelected(nodeId),
+        onToggleCollapse: (kind) => setGraphCollapsed((current) => {
+          const next = { ...(current ?? {}) }
+          if (next[kind] === true) delete next[kind]
+          else next[kind] = true
+          // ★ 折成员必然折任务（图那边也这么判）：把状态同步过来，两个开关的视觉才不会
+          //   出现"成员收着、任务还开着"这种图上已经不成立的状态。
+          if (kind === 'member' && next.member === true) next.task = true
+          if (kind === 'task' && next.task !== true && next.member === true) delete next.member
+          return next
+        }),
+        // 点节点上的 ↗ → 去那条会话（有会话时）。
         onOpenSession: (sessionId) => {
           if (typeof sessionId !== 'string' || sessionId === '') return
           uiSelect({ view: 'chat' })
           void data.openSession?.(sessionId)
+        },
+        // 没有会话的任务节点 → 去 Agent 详情（把这条任务所在的 Bot 打开）。
+        onOpenAgent: (taskId) => {
+          const task = (Array.isArray(snapshot.snap?.tasks) ? snapshot.snap.tasks : [])
+            .find((row) => row?.id === taskId)
+          const botId = typeof task?.assignee === 'string' ? task.assignee : null
+          if (botId === null) return
+          uiSelect({ view: 'bots', botId })
+          openPreview(botId)
         },
       })
       : null
@@ -1787,6 +1868,12 @@ export function apply(ctx, options) {
       const field = concurrentLimitField(draft.limitInput, inputs.limits, { locale: language })
       const canSave = Object.keys(errors).length === 0 && editorBusy !== true
       const setDraft = (patch) => setEditorDraft({ ...draft, ...patch })
+      /**
+       * 展开 / 收起一个选择器（四个各自独立）。
+       *
+       * 用函数式更新：用户可能在同一个 tick 里点两下（连续展开两个），直接传对象会丢掉前一次。
+       */
+      const patchChooser = (patch) => setChooserOpen((current) => ({ ...(current ?? {}), ...patch }))
       const close = () => {
         setEditorDraft(null)
         setEditorBusy(false)
@@ -1870,59 +1957,24 @@ export function apply(ctx, options) {
              * ★ 能力（用户 2026-12-05）：勾选式，id 来自能力目录。
              *
              * 不给 Bot 配能力，它跑起来只有三个 `team_*` 工具 —— 和别的 Bot 没有任何区别。
-             * 这里列的是**服务端认的**那套 id（`CAPABILITY_IDS`），打错一个就会被
-             * `save-bot` 拒（报 `unknown`），所以不用手打。
+             * 这里列的是**服务端认的**那套 id（`catalog.capabilities`，服务端读的就是
+             * `CAPABILITY_IDS`），打错一个就会被 `save-bot` 拒（报 `unknown`），所以不用手打。
              */
-            h('div', { key: 'capabilities', className: 'at-field' }, [
-              h('span', { className: 'at-field-label' }, t('bots.editor.capabilities')),
-              h('div', { key: 'chips', className: 'at-chips' }, CAPABILITY_IDS.map((id) => {
-                const picked = Array.isArray(draft.capabilities) && draft.capabilities.includes(id)
-                return h('label', {
-                  key: id,
-                  className: 'at-chip' + (picked ? ' at-chip--on' : ''),
-                }, [
-                  h('input', {
-                    key: 'c',
-                    type: 'checkbox',
-                    checked: picked,
-                    'data-testid': 'at-editor-cap-' + id,
-                    onChange: () => {
-                      const current = Array.isArray(draft.capabilities) ? draft.capabilities : []
-                      setDraft({
-                        capabilities: picked ? current.filter((item) => item !== id) : [...current, id],
-                      })
-                    },
-                  }),
-                  h('span', { key: 'l' }, id),
-                ])
-              })),
-              h('p', { key: 'hint', className: 'at-field-label' }, t('bots.editor.capabilitiesHint')),
-            ]),
-            h('label', { key: 'skills', className: 'at-field' }, [
-              h('span', { key: 'l', className: 'at-field-label' }, t('bots.editor.skills')),
-              h('input', {
-                type: 'text',
-                value: Array.isArray(draft.skills) ? draft.skills.join(', ') : '',
-                placeholder: t('bots.editor.skillsPlaceholder'),
-                'data-testid': 'at-editor-skills',
-                onChange: (event) => setDraft({
-                  skills: String(event.target.value ?? '')
-                    .split(/[,，]/u)
-                    .map((item) => item.trim())
-                    .filter((item) => item !== ''),
-                }),
-              }),
-            ]),
-            h('label', { key: 'deny', className: 'at-field' }, [
-              h('span', { key: 'l', className: 'at-field-label' }, t('bots.editor.denyTools')),
-              h('input', {
-                type: 'text',
-                value: draft.denyToolsText ?? '',
-                placeholder: t('bots.editor.denyToolsPlaceholder'),
-                'data-testid': 'at-editor-deny',
-                onChange: (event) => setDraft({ denyToolsText: String(event.target.value ?? '') }),
-              }),
-            ]),
+            ...capabilityField(h, { draft, setDraft, catalog: inputs.catalog, language, t, open: chooserOpen, setOpen: patchChooser }),
+            /**
+             * ★ 技能（2026-12-08）：从**真实技能目录**里勾选，不再手打名字。
+             *
+             * 手打的问题是打错了不报错：名册照样保存，到了那一轮模型才发现没这个技能。
+             */
+            ...skillField(h, { draft, setDraft, catalog: inputs.catalog, language, t, open: chooserOpen, setOpen: patchChooser }),
+            /**
+             * ★ 工具 / MCP（2026-12-08）：对齐 `vyra-agent-manager` 的两组。
+             *
+             * 名册里只有 `denyTools` 一个字段，所以：
+             * - 普通工具：勾上 = 可用，取消 = 进 `denyTools`；
+             * - MCP：一台服务 = 它名下所有工具，整组开关（`toggleMcp`）。
+             */
+            ...toolField(h, { draft, setDraft, catalog: inputs.catalog, language, t, open: chooserOpen, setOpen: patchChooser }),
             h('label', { key: 'model', className: 'at-field' }, [
               h('span', { key: 'l', className: 'at-field-label' }, t('bots.editor.model')),
               h('select', {

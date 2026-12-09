@@ -1,14 +1,36 @@
 /**
- * 概览页的**一张 Bot 卡**：头卡 + 「Bot 名 的任务 (N)」标题栏 + 五列看板 + 分页。
+ * 概览页的**一张 Bot 卡**：头卡 + 「Bot 名 的任务 (N)」标题栏 + 任务行 + 分页。
  *
  * 单独一个文件是因为这块 DOM 太深，塞在 `index.js` 里既难读也难改。
  * 它是**纯渲染**：数据从 `overviewCards()` 来，事件通过 `onPage` / `onStop` 回传。
  *
- * 布局（用户 2026-12-03 的要求）：
+ * ## 2026-12-08：收紧（用户要求"简洁美观，减少不必要的信息和操作"）
+ *
+ * 收紧前的头部一共塞了 **10 项**：
+ *
+ * ```
+ * [头像] 名字 [角色徽标] [默认徽标]            3/4 在跑 [满] [排队 2]
+ *        人设摘要（两行）                       IM 已绑定
+ *                                              [预览] [编辑]
+ * ```
+ *
+ * 问题不是"信息多"，而是**同一条信息说了几遍**、以及**每个操作都占一格**：
+ *
+ * | 以前 | 现在 | 为什么 |
+ * |---|---|---|
+ * | 「3/4 在跑」+「满」徽标 | 只留 `3/4`，满额时数字变 warn 色 | 徽标与数字说的是同一件事 |
+ * | 「排队 2」徽标 | 并进同一行 `3/4 · 排队 2` | 两个都是"能不能再派"的读数 |
+ * | 「IM 已绑定」常驻一行 | 缩成一个小图标（hover 才出文案） | 它是"偶尔关心"的信息 |
+ * | 人设摘要两行 | 一行截断 | 想看全文去预览 |
+ * | 「预览」「编辑」两个按钮 | 整张卡 = 预览；编辑是一个铅笔图标 | 两个按钮占一行，而预览本来就该点卡片 |
+ *
+ * 结果：头部从 4 行压到 **2 行**，操作从 2 个按钮压到 **1 个图标**。
+ *
+ * ## 布局（用户 2026-12-03 的要求，未变）
+ *
  * - 一个 Bot = 一张卡，概览把它们**竖着排**；
- * - 卡里任务**五列竖向看板**，列内可上下扩展；
- * - 标题写「Bot 名 的任务 (N)」，**整体向左对齐**；
- * - 超过 5 个分页，默认第一页。
+ * - 卡里任务**一行一个**，超过 5 个分页，默认第一页；
+ * - 标题写「Bot 名 的任务 (N)」，**整体向左对齐**。
  */
 
 /**
@@ -22,6 +44,21 @@
  * @param {Function} [ctx.onStop] - `(taskId) => void`
  * @returns {unknown}
  */
+/**
+ * 拦住冒泡：卡片整张可点（= 预览），卡里的按钮各自是另一件事。
+ *
+ * 不做这一步的表现是"点展开先弹出预览抽屉、点停止也先弹预览" —— 一次点击触发两件事。
+ *
+ * @param {() => void} action
+ * @returns {(event?: object) => void}
+ */
+function stop(action) {
+  return (event) => {
+    event?.stopPropagation?.()
+    action()
+  }
+}
+
 export function botCard(h, page, ctx) {
   const t = ctx.t
   // 数组字面量当 children 时每一项都要有 key（否则 React 每次渲染都会 warn，真机实测）。
@@ -30,53 +67,72 @@ export function botCard(h, page, ctx) {
     h('div', { key: 'id', className: 'at-cardid' }, [
       h('div', { key: 't', className: 'at-cardname' }, [
         h('span', { key: 'n' }, page.name),
+        // 角色与「默认」都是**身份**，留在这里（它们是"这是谁"的一部分）。
+        // ⚠️ 但「满额」不是身份，它是读数 —— 见下面 right 那段。
         page.role === '' ? null : h('span', { key: 'r', className: 'at-badge at-badge--xs' }, page.role),
         page.isDefault ? h('span', { key: 'd', className: 'at-badge at-badge--biz at-badge--xs' }, page.defaultLabel) : null,
       ].filter((part) => part !== null)),
+      // 人设留**一行**：想看全文点卡片进预览。两行摘要会把每张卡撑高，而概览要的是"一眼扫完"。
       page.persona === ''
         ? null
-        : h('div', { key: 'p', className: 'at-cardpersona' }, page.persona),
+        : h('div', { key: 'p', className: 'at-cardpersona' }, page.personaLine ?? page.persona),
     ].filter((part) => part !== null)),
-    // 右边：并发读数 + 排队 + IM + **管理入口**。
+    /**
+     * 右边：**一行读数** + 一个编辑图标。
+     *
+     * ## 为什么读数只有一行
+     *
+     * 以前是「3/4 在跑」+「满」徽标 + 「排队 2」徽标 + 「IM 已绑定」四块，各占一格。
+     * 但它们回答的是**同一个问题**："还能不能再给它派活"：
+     *
+     * | 读数 | 含义 | 用户该做什么 |
+     * |---|---|---|
+     * | `2/4` | 还有名额 | 直接派 |
+     * | `4/4`（warn 色） | 名额用满 | 等一轮，或调高上限 |
+     * | `2/4 · 排队 2` | 有两句话排上了 | 无需操作，它空了会自动接 |
+     *
+     * 所以合成一行：数字 + 可选的排队数。满额不再挂徽标，而是**数字本身变 warn 色** ——
+     * 同一个信息不该用两种视觉重复表达。
+     */
     h('div', { key: 'r', className: 'at-cardright' }, [
-      /**
-       * 并发读数（P2 / M5）：`3/4 在跑` + 排队徽标 + **满额**徽标。
-       *
-       * 并发放开之后，这一行是用户判断"还能不能再派"的唯一入口：
-       *
-       * | 读数 | 含义 | 用户该做什么 |
-       * |---|---|---|
-       * | `2/4 在跑` | 还有名额 | 直接派 |
-       * | `4/4 在跑` +「满」 | 名额用满 | 等一轮，或调高上限 |
-       * | `排队 2` | 有两句话已经排上了 | 无需操作，它空了会自动接 |
-       *
-       * 数字全部来自服务端（`page.activeTasks` 等），前端不自己数。
-       */
-      h('div', { key: 'm', className: 'at-cardreadout' + (page.full === true ? ' at-cardreadout--full' : '') }, [
-        page.readoutText,
-        page.full === true
-          ? h('span', { key: 'f', className: 'at-badge at-badge--warn at-badge--xs', 'data-testid': 'at-card-full-' + page.id }, t('bots.full'))
-          : null,
-        page.queuedText === '' ? null : h('span', { key: 'q', className: 'at-badge at-badge--warn at-badge--xs' }, page.queuedText),
+      h('div', {
+        key: 'm',
+        className: 'at-cardreadout' + (page.full === true ? ' at-cardreadout--full' : ''),
+        'data-testid': 'at-card-readout-' + page.id,
+        title: page.full === true ? t('bots.full') : page.readoutText,
+      }, [
+        h('span', { key: 'n', className: 'at-cardreadoutnum' }, page.readoutText),
+        page.queuedText === '' ? null : h('span', { key: 'q', className: 'at-cardreadoutq' }, ' · ' + page.queuedText),
       ].filter((part) => part !== null)),
-      h('div', { key: 'im', className: 'at-cardim' }, page.imText),
-      ctx.readOnly === true ? null : h('div', { key: 'acts', className: 'at-cardacts' }, [
-        h('button', {
-          key: 'pv',
-          type: 'button',
-          className: 'at-btn at-btn--ghost at-btn--sm',
-          'data-testid': 'at-card-preview-' + page.id,
-          onClick: () => ctx.onPreview?.(page.id),
-        }, t('bots.manager.preview')),
-        h('button', {
+      /**
+       * IM：缩成一个小图标。它是"偶尔关心"的信息（这个 Bot 接到微信了吗），
+       * 常驻一行会跟读数抢注意力。`title` 里给全文，hover 就能看。
+       */
+      page.imBound === true
+        ? h('span', { key: 'im', className: 'at-cardim at-cardim--on', title: page.imText }, page.imIcon ?? null)
+        : null,
+      /**
+       * 编辑：一个铅笔图标。
+       *
+       * 「预览」按钮去掉了 —— 整张卡本来就是预览（点卡片开预览抽屉，见 `index.js` 的
+       * `onPreview`）。留两个按钮等于"同一件事两个入口"，还把读数挤到换行。
+       */
+      ctx.readOnly === true || typeof ctx.onEdit !== 'function'
+        ? null
+        : h('button', {
           key: 'ed',
           type: 'button',
-          className: 'at-btn at-btn--ghost at-btn--sm',
+          className: 'at-btn at-btn--ghost at-btn--sm at-cardedit',
+          title: t('bots.manager.edit'),
+          'aria-label': t('bots.manager.edit'),
           'data-testid': 'at-card-edit-' + page.id,
-          onClick: () => ctx.onEdit?.(page.id),
-        }, t('bots.manager.edit')),
-      ]),
-    ]),
+          onClick: (event) => {
+            // 卡片整张可点（= 预览），所以这个按钮必须拦住冒泡，否则"点编辑先开预览"。
+            event?.stopPropagation?.()
+            ctx.onEdit?.(page.id)
+          },
+        }, ctx.editIcon ?? t('bots.manager.editShort')),
+    ].filter((part) => part !== null)),
   ])
 
   /**
@@ -90,7 +146,7 @@ export function botCard(h, page, ctx) {
       type: 'button',
       className: 'at-activity at-activity--card at-activity--' + String(page.activity.state ?? 'running'),
       'data-testid': 'at-card-activity-' + page.id,
-      onClick: () => ctx.onActivity?.(page.id),
+      onClick: stop(() => ctx.onActivity?.(page.id)),
     }, [
       // 顺序（用户 2026-12-04）：头像 → 状态文字 → 计时 → 转圈图标最后。
       h('span', { key: 'name', className: 'at-activityname' }, page.activity.face),
@@ -141,7 +197,7 @@ export function botCard(h, page, ctx) {
           type: 'button',
           className: 'at-btn at-btn--ghost at-btn--sm at-attentionclear',
           'data-testid': 'at-clear-block-' + page.id,
-          onClick: () => ctx.onClearBlock(page.id),
+          onClick: stop(() => ctx.onClearBlock(page.id)),
         }, page.attention.clearLabel),
     ].filter((part) => part !== null))
 
@@ -158,7 +214,7 @@ export function botCard(h, page, ctx) {
       className: 'at-cardtoggle',
       'aria-expanded': page.expanded === true ? 'true' : 'false',
       'data-testid': 'at-card-toggle-' + page.id,
-      onClick: () => ctx.onToggle?.(page.id),
+      onClick: stop(() => ctx.onToggle?.(page.id)),
       disabled: page.taskTotal === 0,
     }, [
       h('span', { key: 'caret', className: 'at-cardcaret', 'aria-hidden': 'true' }, page.expanded === true ? '▾' : '▸'),
@@ -172,7 +228,7 @@ export function botCard(h, page, ctx) {
           className: 'at-btn at-btn--ghost at-btn--sm',
           disabled: page.hasPrev !== true,
           'data-testid': 'at-page-prev-' + page.id,
-          onClick: () => ctx.onPage?.(page.id, page.page - 1),
+          onClick: stop(() => ctx.onPage?.(page.id, page.page - 1)),
         }, '‹'),
         h('span', { key: 'n', className: 'at-pagernum' }, page.page + ' / ' + page.pages),
         h('button', {
@@ -181,16 +237,45 @@ export function botCard(h, page, ctx) {
           className: 'at-btn at-btn--ghost at-btn--sm',
           disabled: page.hasNext !== true,
           'data-testid': 'at-page-next-' + page.id,
-          onClick: () => ctx.onPage?.(page.id, page.page + 1),
+          onClick: stop(() => ctx.onPage?.(page.id, page.page + 1)),
         }, '›'),
       ])
       : null,
   ].filter((part) => part !== null))
 
+  /**
+   * 卡片根节点。
+   *
+   * ★ 2026-12-08：**整张卡可点 = 预览**（去掉了单独的「预览」按钮）。
+   *
+   * 卡里的可交互元素（展开/收起、翻页、停止、编辑、清标记）都各自 `stopPropagation`，
+   * 否则点它们会先弹出预览抽屉 —— 这是真机上最容易出现的一类"点了两个东西"。
+   *
+   * 键盘可达（`tabIndex` + Enter/Space），与 Bot 管理页的卡一致。
+   */
+  const cardProps = {
+    key: page.id,
+    className: 'at-card at-botcard' + (typeof ctx.onPreview === 'function' ? ' at-botcard--clickable' : ''),
+  }
+  if (typeof ctx.onPreview === 'function') {
+    cardProps.role = 'button'
+    cardProps.tabIndex = 0
+    cardProps['aria-label'] = page.name
+    cardProps['data-testid'] = 'at-card-' + page.id
+    cardProps.onClick = () => ctx.onPreview(page.id)
+    cardProps.onKeyDown = (event) => {
+      if (event?.key !== 'Enter' && event?.key !== ' ') return
+      // 只在**卡片自己**有焦点时响应：从按钮冒泡上来的 Enter 不该开预览。
+      if (event?.target !== event?.currentTarget) return
+      event.preventDefault?.()
+      ctx.onPreview(page.id)
+    }
+  }
+
   // 收起时：只给一行状态汇总（多少条、在跑几条、失败几条），不铺任务行。
   // 「正在处理」那一行放在最上面 —— 它是"此刻在做什么"，比历史更该先看到。
   if (page.expanded !== true) {
-    return h('div', { key: page.id, className: 'at-card at-botcard' }, [header, attention, activity, bar, summary].filter((part) => part !== null))
+    return h('div', cardProps, [header, attention, activity, bar, summary].filter((part) => part !== null))
   }
 
   // 任务列表：**一行一个**（用户 2026-12-03 更正：不是一列一个）。
@@ -202,7 +287,7 @@ export function botCard(h, page, ctx) {
         type: 'button',
         className: 'at-btn at-btn--ghost at-btn--sm',
         'data-testid': 'at-card-goto-chat-' + page.id,
-        onClick: () => ctx.onGoChat?.(),
+        onClick: stop(() => ctx.onGoChat?.()),
       }, t('bots.card.noTasksCta')),
     ])
     : h('div', { key: 'board', className: 'at-trows' }, page.columns.map((cell) => h('div', {
@@ -240,11 +325,11 @@ export function botCard(h, page, ctx) {
             type: 'button',
             className: 'at-btn at-btn--ghost at-btn--sm',
             'data-testid': 'at-stop-task-' + cell.id,
-            onClick: () => ctx.onStop?.(cell.id),
+            onClick: stop(() => ctx.onStop?.(cell.id)),
           }, t('bots.task.stop'))
           : null,
       ].filter((part) => part !== null)),
     ])))
 
-  return h('div', { key: page.id, className: 'at-card at-botcard' }, [header, attention, activity, bar, board].filter((part) => part !== null))
+  return h('div', cardProps, [header, attention, activity, bar, board].filter((part) => part !== null))
 }

@@ -177,6 +177,7 @@
  */
 import { createHash } from 'node:crypto'
 
+import { readCatalog } from './catalog.js'
 import { ACTIVITY, activityOf } from './members/presence.js'
 import { DEFAULT_MAX_CONCURRENT, HARD_CAP_CONCURRENT, maxConcurrentTasksOf } from './bot/store.js'
 import { readEventsDetailed } from './state/events.js'
@@ -1305,6 +1306,71 @@ export async function snapshot(rt, teamId) {
 }
 
 /**
+ * 取一次可配置目录（带**进程内短缓存**）。
+ *
+ * ## 为什么必须缓存
+ *
+ * 快照是 1 Hz 的热路径，而 `readCatalog` 要调宿主服务（`tools.definitions()` 是同步的、
+ * 便宜；`skills.snapshot()` 是 async 且会读技能根目录）。把它挂在每次轮询上，等于让
+ * "面板开着"变成"每秒扫一遍技能目录"。
+ *
+ * 目录变化极慢（装插件、加技能），所以 30 秒的窗口完全够用；用户装完新技能想立刻看到，
+ * 关掉再开编辑器即可（那也只是等最多 30 秒）。
+ *
+ * ## 失败不抛
+ *
+ * 目录读不出来时回一份**空目录 + unavailable 标记**，而不是让整份快照 500 ——
+ * 面板的主体（Bot 卡、任务、群聊）不该因为"技能列表读不到"而全部消失。
+ *
+ * @param {object} rt
+ * @returns {Promise<object>}
+ */
+async function catalogOf(rt) {
+  const key = isRecord(rt) ? rt : null
+  const now = Date.now()
+  if (key !== null) {
+    const hit = catalogCache.get(key)
+    if (hit !== undefined && now - hit.at < CATALOG_TTL_MS) return hit.value
+  }
+  let value
+  try {
+    value = await readCatalog(rt, { warn: (message) => warnOf(rt, message) })
+  } catch (error) {
+    value = {
+      capabilities: [],
+      tools: [],
+      skills: [],
+      mcpServers: [],
+      unavailable: { tools: true, skills: true },
+    }
+    warnOf(rt, `读不出可配置目录：${String(error?.message ?? error)}`)
+  }
+  if (key !== null) catalogCache.set(key, { at: now, value })
+  return value
+}
+
+/** 目录的缓存寿命（30 秒）。 */
+const CATALOG_TTL_MS = 30_000
+
+/**
+ * `rt` → 最近一次读到的目录。
+ *
+ * 用 `WeakMap`：换 `rt`（测试一个用例一个）时旧条目自动可回收，不会把 A 机器的目录
+ * 交给 B。
+ * @type {WeakMap<object, { at: number, value: object }>}
+ */
+const catalogCache = new WeakMap()
+
+/** 借 `rt.warn` 记一条（`rt` 没有时安静丢弃 —— 告警不该成为新的失败点）。 */
+function warnOf(rt, message) {
+  try {
+    if (isRecord(rt) && typeof rt.warn === 'function') rt.warn(message)
+  } catch {
+    // 告警通道自己坏了不该影响快照。
+  }
+}
+
+/**
  * 在途快照表：`rt` 对象 → 团队 id → Promise<Snapshot>。
  *
  * **为什么按 `rt` 对象分桶，而不是进程级一张表**：不同的 `rt` 可能指向不同的数据目录
@@ -1466,6 +1532,24 @@ async function runSnapshot(rt, teamId) {
      * 每个 Bot 带上它的并发读数（由 name 对齐到 `members` 里的同一个人）。
      */
     bots: botsOf(rt, members, tasks) ?? [],
+    /**
+     * ★ **可配置目录**：这台机器上真实存在的工具 / 技能 / MCP 服务。
+     *
+     * 编辑器的三类多选全靠它（`denyTools` / `skills` / MCP 开关）。没有它，用户只能
+     * **手打名字**，而打错了不报错 —— 名册照样保存，到了那一轮模型才发现没这个工具。
+     *
+     * ## 为什么放在快照里，而不是另开一个 op
+     *
+     * 面板本来就在 1 Hz 轮询快照；目录变化极慢（装个插件、加个技能），另开一个 op 只是
+     * 让前端多一次请求、多一个"目录没加载出来"的空窗。放进快照后，编辑器打开时手里一定
+     * 有目录。
+     *
+     * ## ⚠️ 它**不参与** `revision`
+     *
+     * `KEY_FIELDS` 里没有 `catalog`：装个新插件不该让整份快照的 ETag 变掉、把每个客户端
+     * 都逼着重渲染一次。这与 `plan` 同一条纪律（"给人看的东西不进 ETag"）。
+     */
+    catalog: await catalogOf(rt),
     /**
      * ★ 并发上限的**唯一**真相源（设计 §5.1 / §5.3）。
      *

@@ -1115,6 +1115,17 @@ export function botEditorDraft(bot, limits, options = {}) {
      */
     capabilities: entry !== null && Array.isArray(entry.capabilities) ? [...entry.capabilities] : [],
     skills: entry !== null && Array.isArray(entry.skills) ? [...entry.skills] : [],
+    /**
+     * ★ 屏蔽的工具名 —— **数组**，不是逗号文本（2026-12-08）。
+     *
+     * 以前这里是 `denyToolsText`（一个逗号分隔的输入框），用户得**手打工具名**。打错了
+     * 不报错：名册照样保存，到了那一轮模型才发现没这个工具。
+     *
+     * 现在编辑器从 `catalog.tools` / `catalog.mcpServers` 里勾选，这里是勾选结果的集合。
+     * `denyToolsText` 仍然保留（输入框没了，但有的老调用方/用例在用它）—— 见
+     * `botEditorBody` 里"两者择一"的那段。
+     */
+    deniedTools: entry !== null && Array.isArray(entry.denyTools) ? [...entry.denyTools] : [],
     denyToolsText: entry !== null && Array.isArray(entry.denyTools) ? entry.denyTools.join(', ') : '',
   }
 }
@@ -1178,10 +1189,18 @@ export function botEditorBody(draft, limits, extra = {}) {
    */
   body.capabilities = Array.isArray(draft?.capabilities) ? [...draft.capabilities] : []
   body.skills = Array.isArray(draft?.skills) ? [...draft.skills] : []
-  body.denyTools = strOf(draft?.denyToolsText)
-    .split(/[,，]/u)
-    .map((item) => item.trim())
-    .filter((item) => item !== '')
+  /**
+   * 屏蔽清单：**优先**用结构化的 `deniedTools`（勾选器写入），否则回落到逗号文本。
+   *
+   * 两条路并存是为了不破坏老的调用方与用例（它们直接喂 `denyToolsText`）。新界面只写
+   * `deniedTools`，所以真实使用中走的是第一条。
+   */
+  body.denyTools = Array.isArray(draft?.deniedTools)
+    ? [...draft.deniedTools]
+    : strOf(draft?.denyToolsText)
+      .split(/[,，]/u)
+      .map((item) => item.trim())
+      .filter((item) => item !== '')
   if (draft?.isNew !== true && strOf(extra.botId) !== '') body.botId = extra.botId
   return body
 }

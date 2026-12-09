@@ -169,7 +169,8 @@ import { readFileSync, rmSync } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 
-import { createGroup } from './lib/group.js'
+import { createGroup, createGroupChannel } from './lib/group.js'
+import { dispatchMentionedInStep } from './lib/mention-dispatch.js'
 import { createRegistry } from './lib/bot/registry.js'
 import { createIdentityResolver, installIdentitySection } from './lib/bot/identity-section.js'
 import { migrateOnStartup } from './lib/bot/migrate.js'
@@ -1668,6 +1669,13 @@ export function apply(ctx, config = {}) {
   /** `session/event` 监听解绑函数（入模确认，P2）。 */
   let offAck = () => undefined
   /**
+   * `agent/pre-step` 解绑函数（普通会话 `@` 派活）。
+   *
+   * 与上面几个一样**必须先声明再赋值**：`ctx.effect` 的回调可能在注册失败时直接抛，
+   * 那时卸载路径读到的必须是这个安全默认值，而不是 `undefined`（读 `undefined()` 会二次崩）。
+   */
+  let offPreStep = () => undefined
+  /**
    * 每个会话已处理到哪个 `seq`。
    *
    * 宿主每次发布都推**完整快照**（`surfaceManager.log` 是整条 log），不做去重就会把同一条
@@ -1776,6 +1784,10 @@ export function apply(ctx, config = {}) {
     offAssemble = subscribeAssemble(ctx, createAssembleHook(rt), warn)
     // ★ 轮次失败 → 任务失败（用户 2026-12-04：进行中的任务失败了要自己停止并报错）。
     offSession = subscribeSessionEvent(ctx, onSessionEvent, warn)
+    // ★ 2026-12-08：**普通会话里的 `@Agent` 真的派给团队**。
+    //   以前只在面板群聊输入框里有效；普通会话里 `@` 只是把名字塞进 prompt，
+    //   由当前会话的 Agent 自己答完。这条订阅是唯一的"消息进模型之前"的介入点。
+    offPreStep = subscribePreStep(ctx, rt, warn)
 
     // ★ P2：**入模确认**（`acked_at`）。投递层能证明的最强事实是"宿主接受了"，而
     //   "模型真的读到了"只有会话日志里的 `user/message` 能证明 —— 两者之间的窗口
@@ -1997,6 +2009,8 @@ export function apply(ctx, config = {}) {
     offAssemble = () => undefined
     offSession()
     offSession = () => undefined
+    offPreStep()
+    offPreStep = () => undefined
     offAck()
     offAck = () => undefined
     // ③ 账本：有界等待在途边跑完（最多 `UNLOAD_GRACE_MS`），再等 `openDb` 落定，最后关。
@@ -2032,6 +2046,36 @@ export function apply(ctx, config = {}) {
    * @returns {Promise<{ failed: string[], detail: string }>}
    */
   rt.sweepStalled = () => sweepStalledTasks({ rt, config, log, warn })
+
+  /**
+   * 群通道（**一个 rt 一把**，2026-12-08 为"普通会话 `@` 派活"加的）。
+   *
+   * ## 为什么需要它
+   *
+   * `createGroupChannel(rt)` 造出来的通道持有一份"**这是用户说的**"凭据 —— 派活的必填项
+   * （`group.js` 的第二道防线：成员/Agent 不能冒充用户）。面板那一侧由
+   * `web-routes.js` 的私有 `channelOf(rt)` 缓存；普通会话的 `@` 派活要走到同一条路上，
+   * 就得有一个等价的、跨模块可用的入口。
+   *
+   * ## 缓存而不是每次新建
+   *
+   * `group.js` 会为每一次 `createGroupChannel` 记一笔并**告警**（"契约要求只调一次"）：
+   * 多造一把就是多一个能冒充用户的持有者。所以这里自己缓存一把，并且**优先复用**
+   * 路由那边已经造好的（如果它先造过，它会自己往这里登记）。
+   *
+   * @returns {object | null} `{ say, ... }`；造不出来时 `null`（派活会明确失败，不静默）
+   */
+  let groupChannelOnce = null
+  rt.groupChannel = () => {
+    if (groupChannelOnce !== null) return groupChannelOnce
+    try {
+      groupChannelOnce = createGroupChannel(rt)
+      return groupChannelOnce
+    } catch (error) {
+      warn(`造不出群通道（普通会话的 @ 派活不可用，面板那条路不受影响）：${String(error?.message ?? error)}`)
+      return null
+    }
+  }
 
   return rt
 }
@@ -2548,6 +2592,100 @@ function subscribeStatus(ctx, handler, warn) {
       if (typeof ctx?.off === 'function') ctx.off('agent/status', handler)
     } catch {
       // 同上。
+    }
+  }
+}
+
+/**
+ * 订阅 `agent/pre-step`：**普通会话里的 `@Agent` 派给团队**（2026-12-08 用户报的真问题）。
+ *
+ * ## 为什么必须挂在这里
+ *
+ * 用户在普通会话输入框打 `@Lead 做某事`，`@` 只是宿主的"提及"——它把名字序列化进 prompt
+ * 就照常发出去了。插件原先**没有任何**"消息进模型之前"的介入点（三个订阅全是开跑之后的
+ * 通知），所以那句话由当前会话的 Agent 自己答完，团队完全没收到。
+ *
+ * `agent/pre-step` 是唯一能"在消息进入模型之前看一眼、并决定这一步跑不跑"的位置。
+ *
+ * ## 返回 `reject` 的条件很窄
+ *
+ * 只有"**确认派给了团队**"才拦这一轮。派活失败一律放行 —— 否则用户打了字、屏幕上一个字
+ * 都不出。这个取舍写在 `mention-dispatch.js` 里，这里只负责把两边接起来。
+ *
+ * @param {object} ctx
+ * @param {object} rt
+ * @param {(message: string) => void} warn
+ * @returns {() => void}
+ */
+function subscribePreStep(ctx, rt, warn) {
+  let off = null
+  /**
+   * 这条会话是不是团队自己的（成员会话）。
+   *
+   * 成员会话的 id 是**我们起的名字**（`agent-team-task-*`），所以按前缀判就够了 ——
+   * 不需要读盘查名册（那会把这个热路径变成每轮一次 IO）。
+   */
+  const teamOfSession = (sessionId) => (String(sessionId ?? '').startsWith('agent-team-') ? 'team' : null)
+  /** 派活函数：必须拿"用户凭据"，与面板群输入框完全等价。 */
+  const say = async (teamId, text, options) => {
+    /**
+     * 通道**只造一次**（`group.js` 的契约：每一把通道都是一个"能冒充用户"的持有者）。
+     *
+     * 面板那一侧是 `web-routes.js` 的 `channelOf(rt)` 缓存的；这里不能用它（模块私有），
+     * 所以在 `rt` 上放一个同样语义的入口 —— 装配时**先**由路由造（`createRoutes` 里那次
+     * `channelOf(rt)`），这里拿到的是已经存在的那个；没有路由时（比如纯 CLI 宿主）
+     * 才由这里补造一把。
+     */
+    if (typeof rt.groupChannel !== 'function') return { ok: false, reason: 'no-channel' }
+    const channel = rt.groupChannel()
+    if (channel === null) return { ok: false, reason: 'no-channel' }
+    return channel.say(teamId, text, options)
+  }
+  const handler = async (payload, next) => {
+    try {
+      const outcome = await dispatchMentionedInStep({
+        rt,
+        payload,
+        say,
+        teamOfSession,
+        teamId: pickTeam(),
+        log: (message) => {
+          try {
+            log.log('info', 'mention.dispatched', { message })
+          } catch {
+            // 日志失败不影响派活。
+          }
+        },
+      })
+      /**
+       * ★ 只有"真的派出去了"才 `reject`（= 这一轮不跑）。
+       *
+       * 其余所有情况都 `next()`：让当前会话照常回答。这是"宁可多答一次，不可什么都不说"
+       * —— 用户打了一句话，屏幕上至少要有个回应。
+       */
+      if (outcome.handled === true) return { kind: 'reject', reason: 'agent-team-mention' }
+    } catch (error) {
+      warn(`@ 派活的前置钩子出错（放行给当前会话）：${String(error?.message ?? error)}`)
+    }
+    // 没有 `next` 时就是宿主默认行为（直接跑）。
+    return typeof next === 'function' ? next() : undefined
+  }
+  try {
+    if (typeof ctx?.on === 'function') {
+      const returned = ctx.on('agent/pre-step', handler)
+      if (typeof returned === 'function') off = returned
+    }
+  } catch (error) {
+    warn(`订阅 agent/pre-step 失败（普通会话里的 @ 不会派给团队）：${String(error?.message ?? error)}`)
+  }
+  return () => {
+    if (off !== null) {
+      try {
+        off()
+      } catch {
+        // 已经解绑了。
+      }
+      off = null
     }
   }
 }

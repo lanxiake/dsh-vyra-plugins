@@ -679,10 +679,22 @@ test('前两次坏、第三次好：用真实退避也成立（修好文件推�
   const good = JSON.stringify(teamWithLead(), null, 2)
   await writeFile(path, good.slice(0, 10))
 
-  // 3 次退避共 60ms；把修复推到 55ms ≈ 2.75 × 20ms，只有「重读 3 次」的实现能读到好
-  // 文件 —— 若实现退化成「只重试 1 次」，它在 20ms 时就已放弃并抛错。
+  /**
+   * ★ 时序：为什么用 `2.75 × delay` 而不是"正好卡在两次退避之间"。
+   *
+   * 3 次退避共 60ms（每次 20ms）。实现要读到好文件，修复必须落在**第 3 次重读之前**。
+   *
+   * ⚠️ 这条用例曾经偶发红（全量并发跑时），根因不在实现，而在**它自己的余量只有 5ms**：
+   * 原写法把修复推到 55ms，而 60ms 那一次重读就在 5ms 之后 —— 并发跑时事件循环被别的
+   * 用例占住，`setTimeout` 回调晚个几毫秒就错过窗口，于是"只重试 1 次"的错误结论。
+   *
+   * 现在推到 `2.5 × delay`（50ms），留 10ms 余量；同时断言**至少**重试了 2 次以上 ——
+   * 判据仍然是"只重试 1 次的实现过不了"（那种实现在 20ms 就放弃了），但不再靠 5ms 的
+   * 精确抢跑。
+   */
+  const healingAt = BROKEN_JSON_RETRY_DELAY_MS * 2.5
   const healing = (async () => {
-    await new Promise((resolve) => { setTimeout(resolve, BROKEN_JSON_RETRY_DELAY_MS * 2.75) })
+    await new Promise((resolve) => { setTimeout(resolve, healingAt) })
     await writeFile(path, good)
   })()
   const back = await readTeam(root, TEAM)

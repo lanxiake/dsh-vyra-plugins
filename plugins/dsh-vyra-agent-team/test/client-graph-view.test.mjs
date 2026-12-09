@@ -52,60 +52,109 @@ function makeTeam() {
   }
 }
 
-test('★ 画出一张 SVG：节点数 = 成员 + 任务，路径数 = 边', () => {
+// 2026-12-08：默认视角变成 `live`（只留没结束的），这几条用例验的是"整张图"的形状，
+// 所以显式传 `viewId: 'all'`，不受默认值影响。
+const ALL = { viewId: 'all' }
+
+test('★ 画出一张 SVG：节点数 = 成员 + 任务，边数 = 路径数（不含箭头定义）', () => {
   const h = makeH()
-  const node = renderGraph(h, { team: makeTeam(), t })
+  const node = renderGraph(h, { team: makeTeam(), t, ...ALL })
   const svgs = collect(node, 'svg')
   assert.equal(svgs.length, 1, '恰好一个 <svg>')
   assert.equal(svgs[0].props.viewBox !== undefined, true, '带 viewBox（否则缩放会裁掉）')
 
   const groups = collect(node, 'g')
-  // 2 个成员 + 2 个任务 = 4 个 <g> 节点（边是 <path>，不是 <g>）。
-  assert.equal(groups.length, 4)
-  const paths = collect(node, 'path')
+  /**
+   * 节点是 `.at-gnode--*` 那些 `<g>`。
+   *
+   * ⚠️ 不能直接数所有 `<g>`：2026-12-08 起每个可跳转节点内部还有一个 `.at-gjump` 的 `<g>`
+   * （那个 ↗ 按钮），直接数会得到两倍。
+   */
+  const nodeGroups = groups.filter((group) => /(^|\s)at-gnode--/u.test(String(group.props.className ?? '')))
+  // 2 个成员 + 2 个任务 = 4 个节点（边是 <path>，不是 <g>）。
+  assert.equal(nodeGroups.length, 4, `节点 4 个，实际 ${nodeGroups.length}`)
+
+  /**
+   * ⚠️ 只挑**边**的 path。
+   *
+   * 箭头是 `marker` 里的 `<path d="M0,0 L8,4 L0,8 z">`，它也是 `<path>` —— 一把抓会把箭头
+   * 当成边，于是"边必须是贝塞尔"那条断言在箭头身上失败（真机踩过）。
+   * 边的判据是**类名** `at-edge--*`：那是我们给边挂的，箭头挂的是 `at-garrowhead`。
+   */
+  const paths = collect(node, 'path').filter((path) => /^at-edge--/u.test(String(path.props.className ?? '')))
   assert.ok(paths.length >= 2, `至少该有派活/依赖/汇报三条边中的两条，实际 ${paths.length}`)
   for (const path of paths) {
-    assert.match(path.props.d, /^M[\d.]+,[\d.]+ C/u, '边是三次贝塞尔，不是直折线')
-    assert.match(path.props.className, /^at-edge--/u)
+    // 汇报边是折线（`M… L… Q…`），其余是三次贝塞尔 —— 两种都是"有方向的曲线"，
+    // 不再是旧版那种一条直斜线。
+    assert.match(path.props.d, /^M[\d.]+,[\d.]+ /u, '边从 M 起点开始')
+    assert.match(path.props.d, /[CLQ]/u, '边是曲线或折线，不是一条直线段')
+    // 每条边都带箭头：没有箭头就看不出谁指向谁，而这张图的全部意义就是方向。
+    assert.match(String(path.props['marker-end'] ?? ''), /^url\(#at-arrow/u, '★ 边必须带箭头')
   }
 })
 
 test('★ 三种边各自带自己的类名（能着色、能对图例）', () => {
   const h = makeH()
-  const node = renderGraph(h, { team: makeTeam(), t })
+  const node = renderGraph(h, { team: makeTeam(), t, ...ALL })
   const classes = collect(node, 'path').map((path) => path.props.className)
   assert.ok(classes.includes('at-edge--dispatch'), '派活边')
   assert.ok(classes.includes('at-edge--dependency'), '依赖边')
   assert.ok(classes.includes('at-edge--report'), '汇报边（k_1 已完成）')
 })
 
-test('★ 图例三种齐全，且文案走 locale（不是写死中文）', () => {
+test('★ 图例四种齐全，且文案走 locale（不是写死中文）', () => {
   const h = makeH()
-  const node = renderGraph(h, { team: makeTeam(), t })
+  const node = renderGraph(h, { team: makeTeam(), t, ...ALL })
   const legend = collect(node, 'div').find((div) => div.props.className === 'at-glegend')
   assert.ok(legend !== undefined, '有图例容器')
   const labels = legend.children.map((span) => span.children?.[1]?.children?.[0] ?? '')
-  assert.deepEqual(labels, ['graph.edge.dispatch', 'graph.edge.dependency', 'graph.edge.report'])
+  assert.deepEqual(labels, ['graph.edge.dispatch', 'graph.edge.assign', 'graph.edge.dependency', 'graph.edge.report'])
 })
 
-test('★ 可点的节点挂 onClick，不可点的不挂（不假装能跳）', () => {
+/**
+ * ★ 交互（2026-12-08 按用户要求改过）：
+ *
+ * | 点哪里 | 发生什么 |
+ * |---|---|
+ * | 卡片本身 | `onSelectNode`（高亮相关连线，**不**离开这张图） |
+ * | 卡片右上角的 ↗ | `onOpenSession` / `onOpenAgent`（才真的跳走） |
+ *
+ * 旧版整卡就是跳转，于是"想看一眼关系"和"想跳过去"抢同一个手势 —— 用户点一下就被带走了。
+ */
+test('★ 点卡片 = 选中（看关系），点 ↗ = 跳转；没有目标的节点不画 ↗', () => {
   const h = makeH()
+  const selected = []
   const opened = []
-  const node = renderGraph(h, { team: makeTeam(), t, onOpenSession: (id) => opened.push(id) })
-  const clickable = collect(node, 'g').filter((g) => typeof g.props.onClick === 'function')
-  assert.ok(clickable.length > 0, '有会话的节点应当可点')
-  // 点第一个可点节点 → 回调拿到会话 id。
-  clickable[0].props.onClick()
-  assert.equal(opened.length, 1)
+  const node = renderGraph(h, {
+    team: makeTeam(),
+    t,
+    selectedNodeId: null,
+    onSelectNode: (id) => selected.push(id),
+    onOpenSession: (id) => opened.push(id),
+  })
+
+  const cards = collect(node, 'g').filter((g) => /(^|\s)at-gnode--/u.test(String(g.props.className ?? '')))
+  assert.ok(cards.length > 0, '有节点')
+
+  // ① 点卡片 → 选中，不是跳转。
+  cards[0].props.onClick()
+  assert.equal(selected.length, 1, '★ 点卡片要选中')
+  assert.equal(opened.length, 0, '★ 点卡片**不能**跳走（否则没法只是看一眼关系）')
+
+  // ② 有会话的节点才有 ↗。
+  const jumps = collect(node, 'g').filter((g) => String(g.props.className ?? '') === 'at-gjump')
+  assert.ok(jumps.length > 0, '有会话的节点应当有 ↗ 跳转按钮')
+  jumps[0].props.onClick()
+  assert.equal(opened.length, 1, '★ 点 ↗ 才跳')
   assert.equal(typeof opened[0], 'string')
 
-  // 没有会话的成员节点不挂 onClick。
+  // ③ 没有会话也没有任务的成员：不画 ↗（不假装能跳）。
   const noSession = makeTeam()
   noSession.agents = [{ id: LEAD, name: 'Lead', sessionId: null }]
   noSession.tasks = []
-  const bare = renderGraph(h, { team: noSession, t, onOpenSession: () => {} })
-  const bareClickable = collect(bare, 'g').filter((g) => typeof g.props.onClick === 'function')
-  assert.equal(bareClickable.length, 0, '★ 没有会话就不该可点')
+  const bare = renderGraph(h, { team: noSession, t, onSelectNode: () => {}, onOpenSession: () => {} })
+  const bareJumps = collect(bare, 'g').filter((g) => String(g.props.className ?? '') === 'at-gjump')
+  assert.equal(bareJumps.length, 0, '★ 不能跳就不要画 ↗')
 })
 
 test('★ 空名册：给一句话，不画空 SVG', () => {
@@ -119,7 +168,9 @@ test('★ 溢出会说出来（否则用户以为图里就是全部）', () => {
   const agents = [{ id: LEAD, name: 'Lead' }]
   for (let i = 0; i < 40; i += 1) agents.push({ id: `a_x${i}`, name: `M${i}` })
   const h = makeH()
-  const node = renderGraph(h, { team: { leadId: LEAD, agents, tasks: [] }, t })
+  // ⚠️ 必须显式 `all`：默认视角是 `live`（只留没结束的），而这 40 个成员**没有任何任务**
+  //    → 全被"手上没活"这条过滤掉，溢出提示就不会出现（第一版就是这么红的）。
+  const node = renderGraph(h, { team: { leadId: LEAD, agents, tasks: [] }, t, ...ALL })
   const note = collect(node, 'span').find((span) => span.props.className === 'at-graphnote')
   assert.ok(note !== undefined, '要有溢出提示')
   assert.match(String(note.children[0]), /graph\.overflow\.members/u)
