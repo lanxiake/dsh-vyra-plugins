@@ -3923,6 +3923,16 @@ export const manifest: MarketManifest = {
         directory: 'plugins/dsh-vyra-agent-team',
       },
       versions: {
+        '0.2.4': {
+          // 2026-12-09 00:00 UTC —— @ 派活"只是排队"时不再拦掉整个 turn（白屏修复）。
+          publishTimestamp: 1796774400,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '1fd26d8f185aaf5a9d23c4b44e7f285eb2a7d2ff',
+            path: 'plugins/dsh-vyra-agent-team',
+          },
+        },
         '0.2.3': {
           // 2026-12-09 00:00 UTC —— team_update 的 anyOf 约束失效 + 群聊 hook 顺序白屏。
           publishTimestamp: 1796774400,
