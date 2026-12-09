@@ -3521,8 +3521,17 @@ export const manifest: MarketManifest = {
         directory: 'plugins/vyra-media-studio',
       },
       versions: {
+        '0.2.1': {
+          // 2026-12-09 00:00 UTC —— 起草助手入口的鉴权栅栏与路由参数校验。
+          publishTimestamp: 1796774400,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '420b49d451375c096ae7a0cca3ae24ddb01b2d9b',
+            path: 'plugins/vyra-media-studio',
+          },
+        },
         '0.2.0': {
-          // 2026-12-09 00:00 UTC —— 内容决策闭环：起草助手、定时分发、多平台发布。
           publishTimestamp: 1796774400,
           source: {
             type: 'git',
