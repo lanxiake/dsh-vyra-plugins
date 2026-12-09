@@ -68,6 +68,12 @@ console.log('create persona:', persona.ok)
 const state = await call('GET', '/api/media-studio/state')
 console.log('state counts:', JSON.stringify(state.counts))
 
+// The floating assistant must answer "unavailable" on a host with no
+// `sessionController` rather than throwing or pretending to work: a stripped
+// build is a real configuration, and a 500 would look like a plugin bug.
+const noChat = await call('GET', '/api/media-studio/chat/state')
+console.log('chat without a session service:', noChat.unavailable === true ? 'reported unavailable' : `WRONG: ${JSON.stringify(noChat)}`)
+
 // The persisted file must be readable by a separate handle right now.
 const { DatabaseSync } = await import('node:sqlite')
 const db = new DatabaseSync(file, { readOnly: true })

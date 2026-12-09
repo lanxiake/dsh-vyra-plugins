@@ -12,6 +12,8 @@
  * @module dsh-vyra-media-studio/lib/tools
  */
 
+import { buildScheduleTask } from './schedule.js'
+
 /** The tools this plugin contributes. */
 export const TOOL_NAMES = [
   'media_studio_state',
@@ -209,10 +211,27 @@ export function createTools(service, reach) {
         case 'run':
           return service.sources.run(args.sourceId)
         case 'runAll':
-          return service.sources.runAll(accountOf(args))
+          // `onlyScheduled` is what a timer should pass: it leaves the sources
+          // somebody deliberately kept on manual alone. Without it, a nightly
+          // task would fetch exactly what the user chose not to poll.
+          return service.sources.runAll(accountOf(args), { onlyScheduled: Boolean(args.onlyScheduled) })
         case 'push':
           // The way a collector the host cannot call delivers its rows.
           return service.sources.push(args.sourceId, args.items ? { items: args.items } : args.payload)
+        case 'scheduleTask': {
+          // With no interval given, use the one the sources are actually on. A
+          // default of 1440 would describe a daily task for an account whose
+          // sources are all manual, which is not a task anyone can rely on.
+          const fromSources = service.sources.list(accountOf(args)).items
+            .map((source) => source.everyMinutes ?? 0)
+            .filter((minutes) => minutes > 0)
+          return buildScheduleTask({
+            everyMinutes: args.everyMinutes ?? (fromSources.length > 0 ? Math.max(...fromSources) : 0),
+            at: args.at,
+          })
+        }
+        case 'bulkInterval':
+          return service.sources.bulkInterval(accountOf(args), { everyMinutes: args.everyMinutes })
         default:
           return { ok: false, errors: [`未知的 action：${args.action}`] }
       }
@@ -275,6 +294,21 @@ export function createTools(service, reach) {
           return service.packages.queue(accountOf(args))
         case 'copyOut':
           return service.packages.copyOut(args.packageId)
+        /**
+         * Record that a human published it.
+         *
+         * This is the step after the paste, not the paste: it goes through the
+         * same gates a scheduled publish does, so publishing from a package can
+         * never become the side door around the six-step publish rules.
+         */
+        case 'publish':
+          // The url and the three tag tiers come from the caller. Without them
+          // the record has to be derived, and a derived topic is a guess: a
+          // caller that knows the link should be able to say so.
+          return service.packages.publish(args.packageId, {
+            url: args.url,
+            tags: args.tags,
+          })
         default:
           return { ok: false, errors: [`未知的 action：${args.action}`] }
       }

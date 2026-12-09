@@ -31,13 +31,20 @@ const ATTENTION = { situation: '处境认领', gap: '缺口牵引', verdict: '�
 /**
  * @param {{ state: object | null, reload: Function, toast: Function }} props
  */
-export function DraftsPage({ state, reload, toast , go }) {
+export function DraftsPage({ state, reload, toast , go, focus }) {
   const accountId = state?.activeAccountId ?? null
   const [items, setItems] = useState([])
   const [hooks, setHooks] = useState([])
   const [desk, setDesk] = useState(null)
   const [openId, setOpenId] = useState(null)
   const [loading, setLoading] = useState(true)
+
+  // A caller may arrive here naming one draft — 发布包 does, when a package is
+  // blocked and the fix is in the draft that made it. Opening it directly is the
+  // difference between "go fix it" and "go find where to fix it".
+  useEffect(() => {
+    if (focus && items.some((item) => item.id === focus)) setOpenId(focus)
+  }, [focus, items])
 
   const load = useCallback(async () => {
     if (!accountId) return
@@ -126,6 +133,8 @@ export function DraftsPage({ state, reload, toast , go }) {
 function DraftDialog({ accountId, draft, hooks, desk, onClose, onChanged, toast }) {
   const [title, setTitle] = useState(draft.title)
   const [body, setBody] = useState(draft.body ?? '')
+  const [outline, setOutline] = useState(draft.outline ?? [])
+  const [stretching, setStretching] = useState(false)
   const [plan, setPlan] = useState(null)
   const [busy, setBusy] = useState(false)
 
@@ -147,6 +156,38 @@ function DraftDialog({ accountId, draft, hooks, desk, onClose, onChanged, toast 
     const answer = await patch(`/drafts/${draft.id}`, { accountId, removeHookId: hookId })
     if (!answer?.ok) return toast('移除失败', true)
     await onChanged()
+  }
+
+  /**
+   * Lay the skeleton out from the structure this draft's idea points at.
+   *
+   * It copies a teardown rather than inventing beats, because a skeleton that
+   * already worked somewhere beats one generated from nothing. When the idea has
+   * no structure attached the host answers with a generic shape and says so, and
+   * the toast repeats that instead of pretending it was bespoke.
+   */
+  const stretch = async () => {
+    setStretching(true)
+    const answer = await post(`/drafts/${draft.id}/outline`, { accountId })
+    setStretching(false)
+    if (!answer?.ok) return toast((answer?.errors ?? ['没铺成'])[0], true)
+    setOutline(answer.item?.outline ?? [])
+    toast(answer.from === 'teardown'
+      ? '照第 3 步的结构铺好了，一节一节填'
+      : '这条选题没挂结构，铺的是通用骨架')
+    await onChanged()
+  }
+
+  const saveOutline = async () => {
+    const answer = await patch(`/drafts/${draft.id}/outline`, { sections: outline })
+    if (!answer?.ok) return toast((answer?.errors ?? ['没存上'])[0], true)
+    setOutline(answer.item?.outline ?? outline)
+    toast('大纲存好了')
+    await onChanged()
+  }
+
+  const editSection = (index, text) => {
+    setOutline((rows) => rows.map((row, at) => (at === index ? { ...row, text } : row)))
   }
 
   const advance = async () => {
@@ -217,7 +258,41 @@ function DraftDialog({ accountId, draft, hooks, desk, onClose, onChanged, toast 
       })),
     )),
 
-  h(Field, { label: '正文（回收后自动填入，也可以手写）' },
+  h(Card, {
+    title: `大纲（${outline.length} 节）`,
+    actions: h('div', { className: 'ms-row', style: { gap: 6 } },
+      h(Button, { small: true, onClick: stretch, disabled: stretching },
+        stretching ? '铺着…' : '照结构铺大纲'),
+      outline.length > 0
+        ? h(Button, { small: true, variant: 'primary', onClick: saveOutline }, '保存大纲')
+        : null,
+    ),
+  },
+  outline.length === 0
+    ? h('div', { className: 'ms-muted', style: { fontSize: 12.5, lineHeight: 1.75 } },
+      '还没有骨架。铺大纲会抄第 3 步拆出来的结构：一节该写什么先摆好，正文你自己填。')
+    : h('div', { className: 'ms-stack', style: { gap: 10 } },
+      outline.map((section, index) => h('div', { key: index },
+        h('div', { className: 'ms-row', style: { gap: 6, marginBottom: 4, alignItems: 'flex-start' } },
+          h('span', { style: { fontSize: 12, fontWeight: 600, lineHeight: '18px', flex: '0 0 auto' } },
+            String(index + 1)),
+          h('span', { className: 'ms-muted', style: { fontSize: 12, lineHeight: 1.6 } },
+            section.hint || '这一节没写提示'),
+        ),
+        h('textarea', {
+          className: 'ms-textarea',
+          style: { minHeight: 56 },
+          value: section.text ?? '',
+          placeholder: '这一节写什么',
+          onChange: (event) => editSection(index, event.target.value),
+        }),
+      ))),
+  ),
+
+  h(Field, {
+    label: '正文（回收后自动填入，也可以手写）',
+    hint: '留空也行。打包的时候会用大纲各节拼成正文。',
+  },
     h('textarea', {
       className: 'ms-textarea',
       style: { minHeight: 120 },

@@ -329,29 +329,67 @@ export function createService(store) {
   function state() {
     const accountId = activeAccountId()
     const account = accountId ? store.get('accounts', accountId) : undefined
+    const counts = {
+      personas: store.rows('personas').filter((row) => row.accountId === accountId).length,
+      angles: store.rows('angles').filter((row) => row.accountId === accountId).length,
+      hooks: store.rows('hooks').filter((row) => row.accountId === accountId).length,
+      series: store.rows('series').filter((row) => row.accountId === accountId).length,
+      discoveries: store.rows('discoveries').filter((row) => row.accountId === accountId && row.status === 'new').length,
+      teardowns: store.rows('teardowns').filter((row) => row.accountId === accountId && !row.completedAt).length,
+      ideas: store.rows('ideas').filter((row) => row.accountId === accountId && row.status === 'todo').length,
+      // The two counters the new pages need: an open question is work in
+      // progress, and a package that is ready but unscheduled is the one thing
+      // most likely to be forgotten.
+      research: store.rows('research').filter((row) => row.accountId === accountId && row.status === 'open').length,
+      packages: store.rows('packages').filter((row) => row.accountId === accountId
+        && (row.status === 'ready' || row.status === 'draft')).length,
+      drafts: store.rows('drafts').filter((row) => row.accountId === accountId && row.status !== 'published').length,
+      // Counted the same way `has` reads it: a row that is only scheduled has no
+      // numbers to record yet, so counting it as "waiting for data" was wrong.
+      publishes: store.rows('publishes').filter((row) => row.accountId === accountId
+        && row.publishedAt && !row.day24).length,
+      trash: store.rows('trash').filter((row) => row.accountId === accountId).length,
+    }
+
+    /**
+     * The eight steps, as one ordered answer.
+     *
+     * Two different questions live here and used to be conflated:
+     *
+     * - **count** is the backlog. A finished draft reduces it. It is what the
+     *   menu badges show.
+     * - **has** is whether the stage ever produced anything. A finished draft
+     *   does not reduce it.
+     *
+     * Reading `has` off `count` was wrong in a way that only shows up at the
+     * end: finish the whole loop and every backlog hits zero, so a progress view
+     * built on `count` would say every step is empty at the exact moment the
+     * loop is complete.
+     *
+     * `next` is the first stage that has produced nothing yet. It is a pointer,
+     * not a judgement: a stage can be empty on purpose.
+     */
+    const anyOf = (table, extra = () => true) => store.rows(table)
+      .some((row) => row.accountId === accountId && extra(row))
+
+    const loopSteps = [
+      ['account', '账号画像', account ? 1 : 0, Boolean(account)],
+      ['collect', '采集', counts.discoveries, anyOf('discoveries')],
+      ['teardown', '拆解', counts.teardowns, anyOf('teardowns')],
+      ['research', '研究', counts.research, anyOf('research') || anyOf('findings')],
+      ['ideas', '选题', counts.ideas, anyOf('ideas')],
+      ['drafts', '加工', counts.drafts, anyOf('drafts')],
+      ['packages', '发布包', counts.packages, anyOf('packages')],
+      ['review', '复盘', counts.publishes, anyOf('publishes', (row) => Boolean(row.publishedAt))],
+    ].map(([id, name, count, has]) => ({ id, name, count, has }))
+
     return {
       ok: true,
-      accounts: listAccounts().map(({ id, name, counts }) => ({ id, name, counts })),
+      accounts: listAccounts().map(({ id, name, counts: own }) => ({ id, name, counts: own })),
       activeAccountId: accountId,
       account: account ?? null,
-      counts: {
-        personas: store.rows('personas').filter((row) => row.accountId === accountId).length,
-        angles: store.rows('angles').filter((row) => row.accountId === accountId).length,
-        hooks: store.rows('hooks').filter((row) => row.accountId === accountId).length,
-        series: store.rows('series').filter((row) => row.accountId === accountId).length,
-        discoveries: store.rows('discoveries').filter((row) => row.accountId === accountId && row.status === 'new').length,
-        teardowns: store.rows('teardowns').filter((row) => row.accountId === accountId && !row.completedAt).length,
-        ideas: store.rows('ideas').filter((row) => row.accountId === accountId && row.status === 'todo').length,
-        // The two counters the new pages need: an open question is work in
-        // progress, and a package that is ready but unscheduled is the one thing
-        // most likely to be forgotten.
-        research: store.rows('research').filter((row) => row.accountId === accountId && row.status === 'open').length,
-        packages: store.rows('packages').filter((row) => row.accountId === accountId
-          && (row.status === 'ready' || row.status === 'draft')).length,
-        drafts: store.rows('drafts').filter((row) => row.accountId === accountId && row.status !== 'published').length,
-        publishes: store.rows('publishes').filter((row) => row.accountId === accountId && !row.day24).length,
-        trash: store.rows('trash').filter((row) => row.accountId === accountId).length,
-      },
+      counts,
+      loop: { steps: loopSteps, next: loopSteps.find((step) => !step.has)?.id ?? null },
     }
   }
 

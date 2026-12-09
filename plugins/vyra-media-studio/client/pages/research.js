@@ -136,6 +136,11 @@ export function ResearchPage({ state, reload, toast, go }) {
   if (!accountId) return null
 
   const usable = patterns.items.filter((finding) => !finding.weak)
+  // The bar the digging uses. Repeating it here is deliberate: "not enough
+  // data" is the one message that is useless without the number to reach.
+  const MIN_SAMPLE = 3
+  const torn = state?.counts?.teardowns ?? 0
+  const short = patterns.items.filter((finding) => finding.weak).length
 
   return h('div', { className: 'ms-page' },
     h(PageIntro, {
@@ -178,9 +183,33 @@ export function ResearchPage({ state, reload, toast, go }) {
     loading
       ? h(Card, null, h(Empty, null, '载入中…'))
       : patterns.items.length === 0
-        ? h(Card, null, h(Empty, null, '发过几条、拆过几条之后，这里会自己长出结论。现在还没有数据。'))
-        : h('div', { className: 'ms-grid two', style: { marginBottom: 18 } },
-          patterns.items.map((finding) => h(PatternCard, { key: finding.id, finding }))),
+        // "No data yet" is a state, not the end of the page. What the reader
+        // needs is the next move and a door to it, so both are here.
+        ? h(Card, { tone: 'sky' },
+          h('div', { style: { fontSize: 13.5, lineHeight: 1.85 } },
+            torn === 0
+              ? '这里现在还没有数据。它算的是你已经发过、已经拆过的东西，你还没有。'
+              : `这里现在还没有数据。你有 ${torn} 条拆解，但还没有发布记录可以拿来算。`),
+          h('div', { className: 'ms-muted', style: { fontSize: 12.5, marginTop: 8, lineHeight: 1.75 } },
+            `两组数据一交叉，每条要够 ${MIN_SAMPLE} 条才敢下结论。先去拆几条，等发过的内容回来再算。`),
+          h('div', { className: 'ms-row', style: { marginTop: 12, gap: 8 } },
+            h(Button, { variant: 'primary', onClick: () => go?.('teardown') }, '去拆解'),
+            h(Button, { onClick: () => go?.('discover') }, '先去采点线索')),
+        )
+        : h('div', null,
+          h('div', { className: 'ms-grid two', style: { marginBottom: 18 } },
+            patterns.items.map((finding) => h(PatternCard, { key: finding.id, finding }))),
+          // A page full of "样本不够" pills with nothing to do about it is a
+          // dead end. Say how many are short and where the samples come from.
+          short > 0
+            ? h('div', {
+              className: 'ms-muted',
+              style: { fontSize: 12.5, lineHeight: 1.75, marginBottom: 18 },
+            }, `还有 ${short} 组样本不到 ${MIN_SAMPLE} 条，它们的结论先别用。`, ' ',
+            h(Button, { small: true, onClick: () => go?.('teardown') }, '多拆几条'),
+            )
+            : null,
+        ),
 
     patterns.top
       ? h(Card, { tone: 'mint', title: '这一条最值得先动手' },

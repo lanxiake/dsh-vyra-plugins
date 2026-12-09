@@ -758,7 +758,7 @@ export function Bar({ value, tone }) {
 
 /**
  * The line at the top of every page that says what this page is for and where
- * it leads next. The workflow is six steps long and one page is visible at a
+ * it leads next. The workflow is eight steps long and one page is visible at a
  * time, so without this the order has to be remembered.
  */
 export function PageIntro({ purpose, next, extra }) {

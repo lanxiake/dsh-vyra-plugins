@@ -24,6 +24,7 @@ import { newId, now } from './domain.js'
 import { ingest, runSource as runSourceImpl } from './collector.js'
 import { minePatterns, topFinding } from './research.js'
 import { buildOutline, buildPackage, checkPackage, copyOutText, bodyOf } from './packaging.js'
+import { validateTags } from './publish.js'
 import { COLLECT_PROVIDERS, RESEARCH_PROVIDERS, availabilityOf } from './providers.js'
 
 /** The result shape every write in this file answers with. */
@@ -153,9 +154,14 @@ export function attachPipeline(store, service, reach, probeNeed) {
     },
 
     /** Run every enabled source for one account; one failure never stops the rest. */
-    async runAll(accountId) {
+    async runAll(accountId, options = {}) {
       const scope = accountId ?? service.activeAccountId()
-      const list = rowsOf('sources', scope).filter((source) => source.enabled)
+      let list = rowsOf('sources', scope).filter((source) => source.enabled)
+      // A scheduled run is narrower than a manual one: it only touches the
+      // sources somebody asked to have polled. Running everything on a timer
+      // would mean the ones deliberately left on manual get polled anyway,
+      // which is the exact surprise that makes people distrust a scheduler.
+      if (options.onlyScheduled) list = list.filter((source) => (source.everyMinutes ?? 0) > 0)
       const results = []
       for (const source of list) {
         const answer = await sources.run(source.id)
@@ -170,6 +176,32 @@ export function attachPipeline(store, service, reach, probeNeed) {
         })
       }
       return { ok: true, results }
+    },
+
+    /**
+     * The same interval for every source.
+     *
+     * Written onto each source rather than kept in a settings row, so there is
+     * one answer to "how often does this one run". A global field beside a
+     * per-row field is two answers that will eventually disagree, and the reader
+     * has no way to tell which one won.
+     */
+    async bulkInterval(accountId, input = {}) {
+      const raw = Number(input.everyMinutes ?? 0)
+      if (!Number.isFinite(raw) || raw < 0) return fail('间隔要填分钟数，0 表示只手动')
+      const everyMinutes = Math.floor(raw)
+      const list = rowsOf('sources', accountId)
+      let updated = 0
+      for (const source of list) {
+        if ((source.everyMinutes ?? 0) === everyMinutes) continue
+        // The snapshot was taken above; re-read before writing. `put` replaces
+        // the whole row, so writing a source that a concurrent delete already
+        // removed would bring it back.
+        if (!store.get('sources', source.id)) continue
+        await store.put('sources', { ...source, everyMinutes })
+        updated += 1
+      }
+      return { ok: true, updated, everyMinutes }
     },
 
     /**
@@ -325,6 +357,21 @@ export function attachPipeline(store, service, reach, probeNeed) {
       if (!finding) return fail('这条发现不在了')
       const project = store.get('research', finding.researchId)
 
+      /**
+       * A finding lifted from a teardown carries that teardown's skeleton with
+       * it.
+       *
+       * Without this, ③ and ⑥ are not actually joined: the topic would arrive at
+       * 加工 with no structure, the outline would fall back to a generic shape,
+       * and the whole reason for tearing something down ("copy a skeleton that
+       * worked") would be lost one step after it mattered.
+       *
+       * `source.ref` still points at the finding, not at the teardown: a result
+       * should be traceable back to the claim that produced it, and the finding
+       * already knows which teardown it came from.
+       */
+      const fromTeardown = finding.sourceKind === 'teardown' && finding.sourceRef
+
       // `ideas.create` owns every topic rule; going through it is what keeps the
       // "no vague audience" gate enforced for a finding-born topic too.
       const answer = await service.ideas.create(finding.accountId, {
@@ -333,6 +380,7 @@ export function attachPipeline(store, service, reach, probeNeed) {
         problem: input.problem ?? finding.claim,
         angle: input.angle ?? '',
         source: { kind: 'manual', ref: finding.id },
+        structureRef: input.structureRef ?? (fromTeardown ? finding.sourceRef : null),
         notes: `来自研究：${project?.title ?? finding.researchId}${finding.quote ? `\n原话：${finding.quote}` : ''}`,
       })
       if (!answer?.ok) return answer
@@ -498,20 +546,82 @@ export function attachPipeline(store, service, reach, probeNeed) {
 
       const failed = (pkg.checks ?? []).filter((check) => !check.ok)
       if (failed.length > 0) {
-        return fail(`还没法登记：${failed.map((check) => check.name).join('、')}`, {
+        // `fail` takes messages only; a field map is a separate key. Passing it
+        // through `fail` put an object inside `errors`, and every caller that
+        // joins those strings rendered "[object Object]" to the user.
+        return {
+          ok: false,
+          errors: [`还没法登记：${failed.map((check) => check.name).join('、')}`],
           fields: Object.fromEntries(failed.map((check) => [check.name, check.detail || check.name])),
-        })
+        }
       }
 
       const day = (pkg.scheduledAt || now()).slice(0, 10)
-      const scheduled = await service.publishes.schedule(pkg.accountId, pkg.draftId, day)
+
+      /**
+       * The publish record wants three tag tiers; the package carries platform
+       * hashtags, ordered audience first. Positional mapping therefore put the
+       * audience in the topic slot and produced two identical tags.
+       *
+       * Each tier is now read from the field that actually means it, and a
+       * caller may override any of them.
+       */
+      const draft = pkg.draftId ? store.get('drafts', pkg.draftId) : undefined
+      const idea = draft?.ideaId ? store.get('ideas', draft.ideaId) : undefined
+      const persona = idea?.personaId ? store.get('personas', idea.personaId) : undefined
+      const hashtags = Array.isArray(pkg.tags) ? pkg.tags : []
+      const pick = (...candidates) => {
+        for (const value of candidates) {
+          const text = String(value ?? '').trim()
+          if (text) return text
+        }
+        return ''
+      }
+
+      const audience = pick(payload.tags?.audience, idea?.audience, hashtags[0])
+      const problem = pick(payload.tags?.problem, idea?.problem, hashtags[1])
+      // The topic is the broad subject, so the audience's persona name beats a
+      // hashtag that was already used for something else.
+      const topic = pick(
+        payload.tags?.topic,
+        persona?.name,
+        idea?.angle,
+        hashtags.find((tag) => tag !== audience && tag !== problem),
+      )
+      const derived = { topic, problem, audience }
+      const tags = validateTags(derived)
+      if (!tags.ok) return { ok: false, errors: Object.values(tags.errors), fields: tags.errors }
+
+      const existing = store.rows('publishes')
+        // Only an unpublished row may be reused. Matching on `draftId` alone meant
+        // a second platform's package silently took over the first platform's
+        // published record: same id, new url, old numbers gone.
+        .find((row) => row.draftId === pkg.draftId && !row.publishedAt)
+      const scheduled = await service.publishes.schedule(
+        pkg.accountId, pkg.draftId, existing?.scheduledAt || day,
+      )
       if (!scheduled?.ok) return scheduled
 
       const publishId = scheduled.item?.id
+      // The tags go in before the publish gate reads them. If this step or the
+      // one after it refuses, the record created a moment ago is taken back out:
+      // a failed registration must not leave a publish row behind, because those
+      // rows show up in 复盘 as drafts nobody sent.
+      const planned = await service.publishes.setPlan(pkg.accountId, publishId, { tags: derived })
+      if (!planned?.ok) {
+        if (!existing) await store.remove('publishes', publishId)
+        return planned
+      }
+
       const gone = await service.publishes.publish(pkg.accountId, publishId, { url: payload.url })
       // The six-step gate lives inside `publish`; a refusal there is the real
       // answer, and forwarding it keeps one wording for one rule.
-      if (!gone?.ok) return gone
+      if (!gone?.ok) {
+        // A record created a moment ago and refused a moment later is not a
+        // half publish, it is no publish: take it back out.
+        if (!existing) await store.remove('publishes', publishId)
+        return gone
+      }
 
       const written = await store.put('packages', {
         ...pkg,

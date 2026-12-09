@@ -12,6 +12,7 @@
 
 import { ASSET_TABLE } from './service.js'
 import { routeTable } from './routes.js'
+import { buildScheduleTask } from './schedule.js'
 
 /** The four kinds accepted by the generic asset routes. */
 const ASSET_KINDS = Object.keys(ASSET_TABLE)
@@ -31,7 +32,7 @@ function knownKind(kind) {
  * @param {object} [reach] - the adapter (`probe`, `search`, `read`).
  * @returns {Array<[string, string, Function]>}
  */
-export function routesFor(service, reach) {
+export function routesFor(service, reach, chat) {
   // `query` is optional on this seam — a caller may pass only the body — so it
   // must not be dereferenced before the `??`. This crashed every write route
   // the agent tools drove, because they only ever supply a body.
@@ -235,6 +236,26 @@ export function routesFor(service, reach) {
     ['POST', '/sources/:id/run', async ({ params }) => service.sources.run(params.id)],
     ['POST', '/sources/run', async ({ query, body }) => service.sources.runAll(accountOf(query, body))],
     /**
+     * The same interval for every source.
+     *
+     * This is a bulk write, not a separate setting row: one answer to "how often
+     * does this source run" is the only shape where the two numbers cannot drift.
+     */
+    ['POST', '/sources/bulk-interval', async ({ query, body }) => service.sources.bulkInterval(
+      accountOf(query, body), body ?? {},
+    )],
+    /**
+     * What a scheduled collection task would look like, for the host to create.
+     *
+     * Read-only on purpose: this plugin has no scheduler and does not add tasks
+     * to your list behind your back. It fills in the parameters and hands them
+     * over, and whether a task exists stays your call.
+     */
+    ['GET', '/schedule-task', async ({ query }) => buildScheduleTask({
+      everyMinutes: query.everyMinutes,
+      at: query.at,
+    })],
+    /**
      * The receiving end for a collector this plugin cannot call itself — an MCP
      * crawler, a script, or the agent after it finished a guided task. Pushed
      * rows go through the same dedupe and filters as every other provider.
@@ -301,8 +322,49 @@ export function routesFor(service, reach) {
       return { ok: true, document: exported.document }
     }],
     ['POST', '/import', async ({ body }) => service.house.importAll(body?.document)],
+
+    // ----------------------------------------------------------------- chat
+    //
+    // The floating panel is a window onto a real DSH Session, so these four
+    // routes are the whole of its transport: read the transcript, deliver a
+    // message, stop a turn, start over. `chat` is absent on a host that has no
+    // `sessionController`, and the panel then reports that honestly instead of
+    // failing at send time.
+    ['GET', '/chat/state', async ({ query }) => chatState(chat, accountOf(query))],
+    ['POST', '/chat/send', async ({ body }) => chatSend(chat, accountOf(undefined, body), body?.text)],
+    ['POST', '/chat/stop', async ({ body }) => chatStop(chat, accountOf(undefined, body))],
+    ['POST', '/chat/reset', async ({ body }) => chatReset(chat, accountOf(undefined, body))],
   ]
 }
+
+/**
+ * Answer a chat route when the host serves no conversation service.
+ *
+ * The panel renders this as its empty state rather than as an error, because a
+ * host without `sessionController` is a host where the feature is absent, not a
+ * host where the user did something wrong.
+ */
+const NO_CHAT = {
+  ok: false,
+  unavailable: true,
+  errors: ['这个宿主没有提供会话服务，浮层对话暂时不可用'],
+}
+
+/** Run one chat call, turning an absent service into the refusal above. */
+async function chatCall(chat, run) {
+  if (!chat) return NO_CHAT
+  try {
+    return await run(chat)
+  } catch (error) {
+    return { ok: false, errors: [String(error?.message ?? error)] }
+  }
+}
+
+const chatState = (chat, accountId) => chatCall(chat, (c) => c.state(accountId))
+const chatSend = (chat, accountId, text) => chatCall(chat, (c) => c.send(accountId, text))
+const chatStop = (chat, accountId) => chatCall(chat, (c) => c.stop(accountId))
+const chatReset = (chat, accountId) => chatCall(chat, (c) => c.reset(accountId))
+
 
 /** Which table a trashed kind came from, for the delete-by-kind route. */
 const TRASH_TABLE = {
@@ -324,7 +386,8 @@ function todayKey() {
  * The route table bound to one service.
  * @param {object} service
  * @param {object} [reach]
+ * @param {object} [chat] - the panel's conversation, when the host has one.
  */
-export function buildRoutes(service, reach) {
-  return routeTable(routesFor(service, reach))
+export function buildRoutes(service, reach, chat) {
+  return routeTable(routesFor(service, reach, chat))
 }

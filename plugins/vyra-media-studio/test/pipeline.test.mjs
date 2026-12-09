@@ -290,6 +290,65 @@ describe('sources', () => {
     assert.ok(answer.results.every((row) => row.ok === false))
     await h.close()
   })
+
+  /**
+   * The bulk interval is a write, not a setting.
+   *
+   * Keeping one global number beside a per-source number is how a UI ends up
+   * showing two answers to the same question, so the bulk edit has to land on
+   * the sources themselves and report how many it touched.
+   */
+  it('puts every source on one interval and reports how many changed', async () => {
+    const h = await harness('src-bulk')
+    await h.service.sources.save({ name: 'a', kind: 'search', target: 'q1' })
+    await h.service.sources.save({ name: 'b', kind: 'search', target: 'q2' })
+    const once = await h.service.sources.bulkInterval(h.accountId, { everyMinutes: 30 })
+    assert.equal(once.ok, true)
+    assert.equal(once.updated, 2)
+    const sources = await h.service.sources.list(h.accountId)
+    assert.ok(sources.items.every((row) => row.everyMinutes === 30))
+
+    // Running the same edit again changes nothing, and says so.
+    const twice = await h.service.sources.bulkInterval(h.accountId, { everyMinutes: 30 })
+    assert.equal(twice.updated, 0)
+
+    // Back to manual.
+    const manual = await h.service.sources.bulkInterval(h.accountId, { everyMinutes: 0 })
+    assert.equal(manual.updated, 2)
+    const after = await h.service.sources.list(h.accountId)
+    assert.ok(after.items.every((row) => row.everyMinutes === 0))
+    await h.close()
+  })
+
+  it('refuses a negative interval instead of storing it', async () => {
+    const h = await harness('src-bulk-bad')
+    const answer = await h.service.sources.bulkInterval(h.accountId, { everyMinutes: -5 })
+    assert.equal(answer.ok, false)
+    await h.close()
+  })
+
+  /**
+   * A scheduled run must not touch a source that was deliberately left manual.
+   *
+   * That is the whole difference between "poll this" and "poll everything":
+   * somebody who set one source to manual and got it fetched at 3am would be
+   * right not to trust the timer again.
+   */
+  it('a scheduled run only touches the sources that asked for one', async () => {
+    const h = await harness('src-only-scheduled')
+    await h.service.sources.save({ name: 'manual', kind: 'search', target: 'q1' })
+    const timed = await h.service.sources.save({ name: 'timed', kind: 'search', target: 'q2' })
+    await h.service.sources.save({ id: timed.item.id, ...timed.item, everyMinutes: 30 })
+
+    const scheduled = await h.service.sources.runAll(h.accountId, { onlyScheduled: true })
+    assert.equal(scheduled.results.length, 1)
+    assert.equal(scheduled.results[0].name, 'timed')
+
+    // A manual run-all still covers everything.
+    const manual = await h.service.sources.runAll(h.accountId)
+    assert.equal(manual.results.length, 2)
+    await h.close()
+  })
 })
 
 describe('research joins', () => {

@@ -18,6 +18,7 @@ import assert from 'node:assert/strict'
 import { createSqliteBackend } from '../lib/backend/sqlite.js'
 import { descriptor, openStore } from '../lib/store.js'
 import { createService } from '../lib/service.js'
+import { attachPipeline } from '../lib/pipeline.js'
 import { TOOL_NAMES, createTools } from '../lib/tools.js'
 
 let root
@@ -41,6 +42,9 @@ async function harness(name) {
   const backend = createSqliteBackend({ file: join(root, `${name}.db`) })
   const store = await openStore(await backend.kv.open(descriptor))
   const service = createService(store)
+  // The pipeline is attached here too: an agent half that reaches a stage the
+  // service does not have would only be caught by a real conversation.
+  Object.assign(service, attachPipeline(store, service, stubReach))
   const { account } = await service.saveAccount({
     name: '号', who: '行政岗', situation: '周一', step: '把表跑通', redLines: ['不写夸大承诺'],
   })
@@ -128,6 +132,42 @@ describe('the tools obey the same rules as the forms', () => {
     const result = await h.tools.media_studio_idea({ action: 'nonsense' })
     assert.equal(result.ok, false)
     assert.match(result.errors.join(' '), /未知的 action/)
+    await h.close()
+  })
+
+  /**
+   * The scheduled-task handover, through the tool.
+   *
+   * An agent asked to "make collection run every morning" has to be able to
+   * answer with the parameters for the host's scheduler. It also has to be
+   * unable to create the task itself, which is why this returns data and the
+   * tool surface has no `scheduleCreate` anywhere.
+   */
+  it('hands an agent the parameters for a scheduled task, without creating one', async () => {
+    const h = await harness('t-schedule')
+    const answer = await h.tools.media_studio_collect({ action: 'scheduleTask', everyMinutes: 1440, at: '09:00' })
+    assert.equal(answer.ok, true, JSON.stringify(answer.errors))
+    assert.match(answer.task.rrule, /FREQ=DAILY;BYHOUR=9;BYMINUTE=0/)
+    assert.match(answer.task.prompt, /media_studio_collect/)
+    assert.equal(answer.task.id, undefined, 'a pure answer must not look like a created task')
+    await h.close()
+  })
+
+  it('refuses to describe a schedule when every source is manual', async () => {
+    const h = await harness('t-schedule-none')
+    const answer = await h.tools.media_studio_collect({ action: 'scheduleTask', everyMinutes: 0 })
+    assert.equal(answer.ok, false)
+    assert.match(answer.errors[0], /手动/)
+    await h.close()
+  })
+
+  it('puts every source on one interval through the tool', async () => {
+    const h = await harness('t-bulk')
+    await h.tools.media_studio_collect({ action: 'add', kind: 'search', name: 'a', target: 'q1' })
+    await h.tools.media_studio_collect({ action: 'add', kind: 'search', name: 'b', target: 'q2' })
+    const answer = await h.tools.media_studio_collect({ action: 'bulkInterval', everyMinutes: 60 })
+    assert.equal(answer.ok, true)
+    assert.equal(answer.updated, 2)
     await h.close()
   })
 })

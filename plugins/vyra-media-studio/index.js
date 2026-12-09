@@ -19,6 +19,7 @@ import { descriptor, openStore } from './lib/store.js'
 import { createService } from './lib/service.js'
 import { attachPipeline } from './lib/pipeline.js'
 import { createProbe } from './lib/probe.js'
+import { createPanelChat } from './lib/chat.js'
 import { API_PREFIX, createHandler } from './lib/routes.js'
 import { buildRoutes } from './lib/api.js'
 import * as agentReach from './lib/bridge/agent-reach.js'
@@ -47,7 +48,7 @@ function dshHome() {
  * The plugin degrades rather than breaks when the hub refuses a third-party
  * backend: see `registerBackend`.
  */
-export const inject = ['webServer', 'storage']
+export const inject = ['webServer', 'storage', 'sessionController']
 
 /**
  * The plugin name the loader uses for this entry.
@@ -145,8 +146,17 @@ async function start(ctx, config = {}) {
   Object.assign(service, attachPipeline(store, service, agentReach, probe))
 
   const bindHost = () => ctx.webServer?.bindHost
+  // The floating panel talks to a real DSH Session through the host's own
+  // `sessionController`. When the host has none (a stripped build), the routes
+  // still exist and answer "unavailable", so the panel degrades to a message
+  // rather than to a broken button.
+  const chat = createPanelChat({
+    controller: ctx.sessionController,
+    cwd: () => process.cwd(),
+    log: (message, error) => ctx.logger?.warn?.(message, error),
+  })
   const handler = createHandler({
-    routes: buildRoutes(service, agentReach),
+    routes: buildRoutes(service, agentReach, ctx.sessionController ? chat : undefined),
     bindHost,
     log: (message, error) => ctx.logger?.warn?.(message, error),
   })

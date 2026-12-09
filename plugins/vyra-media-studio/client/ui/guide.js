@@ -24,7 +24,7 @@ import { createElement as h } from 'react'
 import { Button, Dialog } from './kit.js'
 
 /**
- * The six steps of the loop, each naming the page that owns it.
+ * The eight steps of the loop, each naming the page that owns it.
  *
  * The labels match the page captions exactly (`app.js` NAV labels), so a reader
  * can go from the guide to the menu without translating vocabulary.
@@ -146,6 +146,13 @@ export function GuideDialog({ onClose, go }) {
     h('div', { className: 'ms-guide-rule' },
       h('span', { className: 'ms-guide-bullet', 'aria-hidden': 'true' }, '•'),
       h('span', null, '打开先点「今日」。哪里堵着、今天该写哪篇，它都摆在最上面。'),
+    ),
+    // The guide is a dialog, so it can only hold the loop in outline. The page
+    // that holds it in full has to be named, or the outline is all you get.
+    h('div', { className: 'ms-guide-rule' },
+      h('span', { className: 'ms-guide-bullet', 'aria-hidden': 'true' }, '•'),
+      h('span', null, '想看完整走法就点菜单最上面的「闭环」：八步各吃什么吐什么、按什么顺序走、'
+        + '哪部分能交给 Agent、卡住时点哪，都在那一页。'),
     ),
   ),
   )

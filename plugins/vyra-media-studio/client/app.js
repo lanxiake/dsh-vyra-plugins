@@ -19,6 +19,7 @@ import { createElement as h, useCallback, useEffect, useState } from 'react'
 import { get } from './api.js'
 import { CloudLayer, Button, Dot, Empty, Styles, useToast } from './ui/kit.js'
 import { GuideDialog } from './ui/guide.js'
+import { setPanelHosted } from './panel/panel.js'
 
 import { AccountPage } from './pages/account.js'
 import { AssetsPage } from './pages/assets.js'
@@ -32,6 +33,7 @@ import { TodayPage } from './pages/today.js'
 import { TrashPage } from './pages/trash.js'
 import { ResearchPage } from './pages/research.js'
 import { PackagesPage } from './pages/packages.js'
+import { LoopPage } from './pages/loop.js'
 
 /**
  * The navigation, grouped the way the workflow actually runs.
@@ -46,6 +48,12 @@ import { PackagesPage } from './pages/packages.js'
  * that makes the loop a loop rather than a line.
  */
 const NAV = [
+  {
+    section: '怎么用',
+    items: [
+      { id: 'loop', label: '闭环', glyph: '◍' },
+    ],
+  },
   {
     section: '现在',
     items: [
@@ -88,6 +96,7 @@ const NAV = [
  * 来源都可追"), which tells a reader the nouns but not the point.
  */
 const TITLES = {
+  loop: ['闭环', '先看这一页。八步怎么转、按什么顺序走、哪部分能交给 Agent'],
   today: ['今日', '先看这里。哪一步堵着，今天该写哪篇，都在这上面'],
   calendar: ['排产', '这一周哪天发什么，空着的和挤在一起的都看得见'],
   discover: ['发现', '刷到的东西先扔这儿，回头再慢慢拆'],
@@ -123,11 +132,22 @@ export function MediaStudioApp() {
 
   useEffect(() => { reload() }, [reload])
 
+  // Tell the overlay assistant that the studio is on screen. The panel lives in
+  // `shell.overlay`, a sibling of `main`, so the two share no tree; this is how
+  // it knows to appear for this page and vanish for every other one.
+  useEffect(() => {
+    setPanelHosted(true)
+    return () => setPanelHosted(false)
+  }, [])
+
   const accountId = state?.activeAccountId ?? null
   const counts = state?.counts ?? {}
   const needsAccount = !loading && !accountId
 
-  const go = useCallback((next) => { setFocusId(null); setPage(next) }, [])
+  // `go` takes an optional id so a page can send the user to the exact record
+  // rather than to the list that holds it. A button that lands on a board of
+  // forty cards has not really taken you anywhere.
+  const go = useCallback((next, focus = null) => { setFocusId(focus); setPage(next) }, [])
 
   const renderPage = () => {
     if (needsAccount) {
@@ -142,6 +162,7 @@ export function MediaStudioApp() {
       )
     }
     const shared = { state, reload, toast: toast.show, go }
+    if (page === 'loop') return h(LoopPage, { state, go })
     if (page === 'account') return h(AccountPage, shared)
     if (page === 'assets') return h(AssetsPage, shared)
     if (page === 'discover') {
@@ -153,7 +174,7 @@ export function MediaStudioApp() {
     if (page === 'teardown') return h(TeardownPage, { ...shared, focus: focusId })
     if (page === 'research') return h(ResearchPage, shared)
     if (page === 'ideas') return h(IdeasPage, shared)
-    if (page === 'drafts') return h(DraftsPage, shared)
+    if (page === 'drafts') return h(DraftsPage, { ...shared, focus: focusId })
     if (page === 'packages') return h(PackagesPage, shared)
     if (page === 'calendar') {
       return h(CalendarPage, {

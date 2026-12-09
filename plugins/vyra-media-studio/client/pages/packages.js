@@ -167,6 +167,12 @@ export function PackagesPage({ state, reload, toast, go }) {
             disabled: pkg.status === 'published' || pkg.blocked,
             title: pkg.blocked ? '还有检查没过，先改' : undefined,
           }, pkg.status === 'published' ? '已发' : '复制并登记已发'),
+          // A blocked package that only says why is a dead end. The fix lives on
+          // the draft that produced it, so the way back there is a button that
+          // opens that draft, not a button that opens the board it sits on.
+          pkg.blocked
+            ? h(Button, { onClick: () => go?.('drafts', pkg.draftId) }, '回去改工单')
+            : null,
           h(Button, { onClick: () => setEditing(pkg) }, '改'),
           h(Button, { variant: 'danger', small: true, onClick: () => remove(pkg.id) }, '删'),
         ),

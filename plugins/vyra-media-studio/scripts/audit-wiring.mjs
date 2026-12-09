@@ -44,8 +44,9 @@ checks.push(['header renders the guide button', /variant:\s*'guide'/.test(app)])
 checks.push(['menu renders the guide entry', /className:\s*'ms-navguide'/.test(app)])
 checks.push(['guide is openable from the shell state', /guideOpen/.test(app)])
 checks.push(['GuideDialog renders a Dialog', /h\(Dialog,/.test(guide)])
-checks.push(['the guide names the six workflow pages', ['account', 'discover', 'teardown', 'ideas', 'drafts', 'review']
+checks.push(['the guide names the eight workflow pages', ['account', 'discover', 'teardown', 'research', 'ideas', 'drafts', 'packages', 'review']
   .every((page) => guide.includes(`page: '${page}'`))])
+checks.push(['the guide points at the loop page', guide.includes('闭环')])
 
 /* 7. The loop's two new joins have to reach the shell the same way the older
  *    pages do. A page file nothing imports is dead code that still passes every
@@ -57,6 +58,51 @@ checks.push(['nav offers 发布包', /id:\s*'packages'/.test(app)])
 checks.push(['renderPage reaches 研究', /page === 'research'/.test(app)])
 checks.push(['renderPage reaches 发布包', /page === 'packages'/.test(app)])
 checks.push(['发现 mounts the source collector', /SourceCard/.test(readFileSync('client/pages/discover.js', 'utf8'))])
+
+/* 8. The loop page is the only place that explains the order of the eight
+ *    steps. If it loses its nav entry or its route, the explanation becomes a
+ *    file nobody can open, which is the same as not writing it. */
+const loop = readFileSync('client/pages/loop.js', 'utf8')
+checks.push(['app imports LoopPage', /import\s*\{[^}]*LoopPage[^}]*\}/.test(app)])
+checks.push(['nav offers the loop page', /id:\s*'loop'/.test(app)])
+checks.push(['renderPage reaches the loop page', /page === 'loop'/.test(app)])
+checks.push(['the loop page has the three tabs', ['八步', '使用顺序', 'Agent 怎么用']
+  .every((label) => loop.includes(label))])
+checks.push(['the loop page lists eight steps', (loop.match(/no: \d+, id:/g) ?? []).length === 8])
+checks.push(['every step names the page it opens', /page: '(account|discover|teardown|research|ideas|drafts|packages|review)'/g.test(loop)
+  && ['account', 'discover', 'teardown', 'research', 'ideas', 'drafts', 'packages', 'review']
+    .every((page) => loop.includes(`page: '${page}'`))])
+
+/* 9. Collection gained a schedule handover. The page must not invent a timer:
+ *    it has to route through the host's own scheduled tasks. */
+const sources = readFileSync('client/pages/sources.js', 'utf8')
+checks.push(['the sources card offers an interval per source', /everyMinutes/.test(sources)])
+checks.push(['the sources card offers the bulk interval route', /sources\/bulk-interval/.test(sources)])
+checks.push(['the sources card asks the host for task params', /schedule-task/.test(sources)])
+
+/* 10. 铺大纲 used to be a label with nothing behind it. The dialog has to call
+ *     the route, not just render the word. */
+const drafts = readFileSync('client/pages/drafts.js', 'utf8')
+checks.push(['the draft dialog calls the outline route', /\/drafts\/\$\{draft\.id\}\/outline/.test(drafts)])
+
+/* 11. The floating assistant is only reachable if three links hold end to end:
+ *     the overlay slot registers it, the studio page announces itself so the
+ *     panel knows to appear, and the host actually serves the four chat routes.
+ *     Any one of them missing leaves a panel that opens onto nothing. */
+const panel = readFileSync('client/panel/panel.js', 'utf8')
+checks.push(['index.js registers the assistant in shell.overlay', /slots\.register\(\s*\{\s*name:\s*'shell\.overlay'[\s\S]*?AssistantPanel/.test(entry)])
+checks.push(['app imports setPanelHosted', /import\s*\{[^}]*setPanelHosted[^}]*\}\s*from\s*'\.\/panel\/panel\.js'/.test(app)])
+checks.push(['app announces its presence to the panel', /setPanelHosted\(true\)/.test(app)])
+checks.push(['app withdraws it on unmount', /setPanelHosted\(false\)/.test(app)])
+checks.push(['the panel polls the state route', /get\('\/chat\/state'\)/.test(panel)])
+checks.push(['the panel posts to the send route', /post\('\/chat\/send'/.test(panel)])
+checks.push(['the panel can stop a running turn', /post\('\/chat\/stop'/.test(panel)])
+checks.push(['the panel can start over', /post\('\/chat\/reset'/.test(panel)])
+
+const api = readFileSync('lib/api.js', 'utf8')
+checks.push(['the host serves all four chat routes', ['/chat/state', '/chat/send', '/chat/stop', '/chat/reset']
+  .every((route) => api.includes(`'${route}'`))])
+checks.push(['the host binds the panel to the real session service', /createPanelChat\(/.test(readFileSync('index.js', 'utf8'))])
 
 let failed = 0
 for (const [label, ok] of checks) {

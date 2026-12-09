@@ -220,13 +220,16 @@ export function buildToolDefs(service, reach) {
       description: '采集源：订阅地址、关键词、命令行、MediaCrawler、外部推送五种，能同时用。'
         + 'providers 先看这台机器能用哪几种；add 加一个，run 跑一次，runAll 全跑。'
         + '跑完会说找到几条、入库几条；没成功会说原因，别把 0 条当成成功。'
-        + '遇到 guided 那种（结果是 task），照着任务做完，用 push 把行推回来。',
+        + '遇到 guided 那种（结果是 task），照着任务做完，用 push 把行推回来。'
+        + '想让它每天自动跑：先 scheduleTask 拿到定时任务的参数，再用宿主的定时任务工具建。'
+        + '本插件没有自己的定时器，别在这儿找开关。'
+        + 'bulkInterval 把所有源的间隔一次改掉。',
       parameters: {
         type: 'object',
         properties: {
           action: {
             type: 'string',
-            enum: ['providers', 'list', 'add', 'update', 'remove', 'run', 'runAll', 'push'],
+            enum: ['providers', 'list', 'add', 'update', 'remove', 'run', 'runAll', 'push', 'scheduleTask', 'bulkInterval'],
           },
           sourceId: str('要改、要删、要跑或要推的源 id'),
           kind: {
@@ -241,7 +244,15 @@ export function buildToolDefs(service, reach) {
           keywords: strs('只要提到这些的；空着就全收'),
           blocked: strs('不要这些'),
           enabled: { type: 'boolean', description: '停用就不会被 runAll 带上' },
-          everyMinutes: { type: 'number', description: '多久自动跑一次，0 表示只在被要求时跑' },
+          everyMinutes: {
+            type: 'number',
+            description: '多久跑一次，分钟。0 表示只在被要求时跑。scheduleTask 和 bulkInterval 也用它',
+          },
+          onlyScheduled: {
+            type: 'boolean',
+            description: 'runAll 用。true 时只跑设了间隔的源。定时任务要传 true，否则会连只手动的源一起跑',
+          },
+          at: str('定时任务在几点跑，24 小时制，例如 09:00。只对 scheduleTask 有用'),
           items: {
             type: 'array',
             description: 'push 时推的行，每项 {title, url, platform, excerpt, stats}；title 和 url 至少给一个',
@@ -295,16 +306,25 @@ export function buildToolDefs(service, reach) {
       name: 'media_studio_package',
       description: '加工与发布包：outline 用工单背后的结构模型把大纲铺好（已经写了内容会拒绝覆盖），'
         + 'build 按平台打一个发布包并跑发布前检查，queue 看排期，copyOut 拿可以粘出去的文字。'
+        + 'publish 是人在平台上发完之后回来登记的那一步，它走完整发布门禁，不会替你发。'
         + '这里不会替你发布，这个插件没有平台登录，最后一步是人复制粘贴。',
       parameters: {
         type: 'object',
         properties: {
           action: {
             type: 'string',
-            enum: ['outline', 'saveOutline', 'preview', 'list', 'build', 'update', 'remove', 'queue', 'copyOut'],
+            enum: [
+              'outline', 'saveOutline', 'preview', 'list', 'build', 'update',
+              'remove', 'queue', 'copyOut', 'publish',
+            ],
           },
           draftId: str('工单 id'),
-          packageId: str('发布包 id'),
+          packageId: str('发布包 id；publish 用它'),
+          url: str('publish 时填：发出去的那条链接。空着也能登记，但平台页上就查不回来了'),
+          tags: {
+            type: 'object',
+            description: 'publish 时的三级标签 {topic, problem, audience}。不填就从选题推，推不齐会告诉你缺哪个',
+          },
           platform: str('发到哪个平台，例如 小红书 / 抖音 / B站'),
           sections: { type: 'array', description: 'saveOutline 时的大纲，每项 {hint, text}', items: obj('一节') },
           patch: obj('update 时要改的字段：title / body / tags / scheduledAt / status'),

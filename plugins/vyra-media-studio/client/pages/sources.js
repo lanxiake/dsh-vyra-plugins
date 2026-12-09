@@ -17,7 +17,9 @@
 import { createElement as h, useCallback, useEffect, useState } from 'react'
 
 import { del, get, patch, post } from '../api.js'
-import { Button, Card, Dialog, Dot, Empty, Field, Pill, TextArea, TextInput } from '../ui/kit.js'
+import {
+  Button, Card, Dialog, Dot, Empty, Field, Pill, Select, TextArea, TextInput,
+} from '../ui/kit.js'
 
 /** How each execution mode reads, so a row never implies more than it does. */
 const MODE_LABEL = {
@@ -27,13 +29,59 @@ const MODE_LABEL = {
   push: '别人推数据进来',
 }
 
-/** How a source's last run reads. */
+/**
+ * What a source can be set to.
+ *
+ * There is no "every 30 minutes" here, and that is deliberate. The host's
+ * scheduled tasks accept day-or-longer recurrences only, so a sub-daily option
+ * would be a promise nothing can keep: the value would be stored, the task would
+ * still run once a day, and the difference would only surface later as "the
+ * timer is broken". Two honest choices beat five that lie.
+ */
+const INTERVALS = [
+  { value: '0', label: '仅手动' },
+  { value: '1440', label: '跟着定时任务跑' },
+]
+
+/** The rhythms the host can actually express. */
+const RHYTHMS = [
+  { value: '1440', label: '每天' },
+  { value: '10080', label: '每周一' },
+]
+
+/** Anything not in the list still has to read as something. */
+function intervalLabel(minutes) {
+  if (!minutes) return '仅手动'
+  const known = INTERVALS.find((entry) => Number(entry.value) === minutes)
+  return known ? known.label : '跟着定时任务跑'
+}
+
+/** The clock time of the last run, or nothing when it never ran. */
+function lastRunTime(source) {
+  if (!source.lastRunAt) return ''
+  const when = new Date(source.lastRunAt)
+  if (Number.isNaN(when.getTime())) return ''
+  const hh = String(when.getHours()).padStart(2, '0')
+  const mm = String(when.getMinutes()).padStart(2, '0')
+  return `${hh}:${mm}`
+}
+
+/**
+ * How a source's last run reads.
+ *
+ * The three outcomes are worded differently on purpose. "Found 12, added 0" and
+ * "failed" are the two states that most often get conflated in a crawler UI, and
+ * conflating them means a dead source looks the same as a quiet one.
+ */
 function lastRunText(source) {
   const last = source.lastResult
   if (!last) return '还没跑过'
-  if (last.error) return `上次没成功：${last.error}`
-  if (last.task) return '这是个需要人去跑的源，点「跑一次」会给你任务'
-  return `上次找到 ${last.found} 条，入库 ${last.added} 条`
+  const at = lastRunTime(source)
+  const when = at ? `上次 ${at}，` : '上次'
+  if (last.error) return `${when}没成功：${last.error}`
+  if (last.task) return `${when}这个源要人来跑，点「跑一次」会给你任务`
+  if (!last.found) return `${when}没有新内容。源是通的`
+  return `${when}找到 ${last.found} 条，入库 ${last.added} 条`
 }
 
 /**
@@ -52,6 +100,8 @@ export function SourceCard({ accountId, toast, onCollected }) {
   const [busy, setBusy] = useState(false)
   const [editing, setEditing] = useState(null)
   const [task, setTask] = useState(null)
+  const [schedule, setSchedule] = useState(false)
+  const [bulkEvery, setBulkEvery] = useState('0')
 
   const load = useCallback(async () => {
     if (!accountId) return
@@ -111,6 +161,59 @@ export function SourceCard({ accountId, toast, onCollected }) {
     await load()
   }, [load, toast])
 
+  /**
+   * Put one source on an interval.
+   *
+   * Saving immediately rather than after a confirm: the control sits on the row
+   * and reads as a setting, and a setting that needs a second click to stick is
+   * the kind of thing people get wrong twice.
+   */
+  const setEvery = useCallback(async (source, raw) => {
+    const everyMinutes = Number(raw) || 0
+    const answer = await patch(`/sources/${source.id}`, { everyMinutes })
+    if (!answer?.ok) return toast((answer?.errors ?? ['没改成'])[0], true)
+    toast(everyMinutes ? '改好了：它会跟着定时任务跑' : '改好了：只在你点的时候跑')
+    await load()
+  }, [load, toast])
+
+  /**
+   * The same interval for every source.
+   *
+   * This writes the value onto each source instead of storing it once, so there
+   * is exactly one answer to "how often does this source run" and no way for a
+   * global setting and a per-row setting to disagree.
+   */
+  const applyBulk = useCallback(async () => {
+    const everyMinutes = Number(bulkEvery) || 0
+    setBusy(true)
+    const answer = await post('/sources/bulk-interval', { accountId, everyMinutes })
+    setBusy(false)
+    if (!answer?.ok) return toast((answer?.errors ?? ['没改成'])[0], true)
+    toast(everyMinutes
+      ? `改好了：${answer.updated} 个源都会跟着定时任务跑`
+      : `改好了：${answer.updated} 个源都改成只手动`)
+    await load()
+  }, [accountId, bulkEvery, load, toast])
+
+  /**
+   * Open the "hand this to a scheduled task" dialog.
+   *
+   * The plugin does not create the task. The host already owns scheduled work,
+   * and a plugin that quietly adds timers leaves you with two places that both
+   * think they are in charge. So this fills in the parameters and hands them
+   * over; whether a task gets created stays your decision.
+   */
+  const askSchedule = useCallback(() => { setSchedule(true) }, [])
+
+  const copyText = useCallback(async (text, done) => {
+    try {
+      await navigator.clipboard.writeText(text)
+      toast(done)
+    } catch {
+      toast('复制没成功，可以手动选中那段', true)
+    }
+  }, [toast])
+
   const save = useCallback(async (draft) => {
     const answer = draft.id
       ? await patch(`/sources/${draft.id}`, draft)
@@ -149,6 +252,33 @@ export function SourceCard({ accountId, toast, onCollected }) {
     provider.label,
     ))),
 
+  // The two ways to get collection to happen without being watched: a timer on
+  // each source, or one button that hands the whole job to the host's scheduled
+  // tasks. Both live here because they answer the same question.
+  h('div', {
+    className: 'ms-row',
+    style: {
+      gap: 8, flexWrap: 'wrap', marginBottom: 12, paddingBottom: 12,
+      borderBottom: '1px solid var(--gh-line-soft)',
+    },
+  },
+  h('span', { className: 'ms-muted', style: { fontSize: 12.5 } }, '全部源'),
+  h('div', { style: { width: 140 } },
+    h(Select, { value: bulkEvery, onChange: setBulkEvery, options: INTERVALS })),
+  h(Button, { small: true, onClick: applyBulk, disabled: busy || items.length === 0 }, '应用'),
+  h('span', { className: 'ms-spacer' }),
+  h(Button, {
+    small: true,
+    variant: 'ghost',
+    onClick: askSchedule,
+    title: '生成一条定时任务的参数，交给宿主的自动化任务去跑',
+  }, '交给 DSH 定时任务…'),
+  ),
+  h('div', {
+    className: 'ms-muted',
+    style: { fontSize: 12, lineHeight: 1.7, marginBottom: 12 },
+  }, '不设也行。想看的时候点「跑一次」就是最合适的频率。'),
+
   loading
     ? h(Empty, null, '载入中…')
     : items.length === 0
@@ -171,6 +301,16 @@ export function SourceCard({ accountId, toast, onCollected }) {
           className: 'ms-muted',
           style: { fontSize: 12, lineHeight: 1.7, color: source.lastResult?.error ? 'var(--gh-bad)' : undefined },
         }, lastRunText(source)),
+        // The interval sits on the row it changes, so the two never drift: what
+        // you read next to a source is what that source is set to.
+        h('div', { className: 'ms-row', style: { gap: 6, marginTop: 6 } },
+          h('div', { style: { width: 132 } },
+            h(Select, {
+              value: String(source.everyMinutes ?? 0),
+              onChange: (value) => setEvery(source, value),
+              options: INTERVALS,
+            })),
+        ),
       ),
       h('div', { className: 'ms-row', style: { gap: 6, flexWrap: 'wrap' } },
         h(Button, { small: true, onClick: () => run(source), disabled: busy }, '跑一次'),
@@ -185,6 +325,11 @@ export function SourceCard({ accountId, toast, onCollected }) {
     providers: providers.length > 0 ? providers : PROVIDER_FALLBACK,
     onClose: () => setEditing(null),
     onSave: save,
+  }) : null,
+  schedule ? h(ScheduleDialog, {
+    initialEvery: Number(bulkEvery) || 1440,
+    onClose: () => setSchedule(false),
+    copyText,
   }) : null,
   task ? h(Dialog, {
     title: `这个源要人来跑 · ${task.source.name}`,
@@ -221,6 +366,95 @@ const PROVIDER_FALLBACK = [
   { id: 'search', label: '关键词搜索', summary: '交给 Agent Reach 去搜。', needs: ['agent-reach'], available: true },
   { id: 'adapter', label: '外部推送', summary: '别的工具把数据推到这里。', needs: [], available: true },
 ]
+
+/**
+ * The scheduled-task handover.
+ *
+ * It fetches the parameters rather than composing them here, because the rrule
+ * rules belong to the host, not to this page: the host rejects some recurrences
+ * outright, and a client that built one by hand would produce a task that cannot
+ * be created. What lands on screen is exactly what the host would accept.
+ */
+function ScheduleDialog({ initialEvery, onClose, copyText }) {
+  const [every, setEvery] = useState(String(initialEvery))
+  const [answer, setAnswer] = useState(null)
+  const [failed, setFailed] = useState('')
+
+  useEffect(() => {
+    let alive = true
+    setAnswer(null)
+    setFailed('')
+    get('/schedule-task', { everyMinutes: every }).then((next) => {
+      if (!alive) return
+      if (next?.ok) setAnswer(next)
+      else setFailed((next?.errors ?? ['没能生成'])[0])
+    })
+    return () => { alive = false }
+  }, [every])
+
+  const task = answer?.task
+  const text = task
+    ? [
+      `title: ${task.title}`,
+      `rrule: ${task.rrule.replace('\n', ' ')}`,
+      `prompt: ${task.prompt}`,
+      `target: ${task.target}`,
+    ].join('\n')
+    : ''
+
+  return h(Dialog, {
+    title: '交给 DSH 定时任务',
+    subtitle: '本插件不自建调度器。这里只生成参数，建不建由你决定。',
+    onClose,
+    wide: true,
+    footer: h('div', { className: 'ms-row' },
+      task
+        ? h(Button, { onClick: () => copyText(text, '参数已复制，粘给 agent 就能建这条任务') }, '复制参数')
+        : null,
+      h(Button, { variant: 'primary', onClick: onClose }, '知道了'),
+    ),
+  },
+  h(Field, { label: '多久跑一次', hint: '宿主的定时任务只接受按天或以更长的周期，所以这里只有两种。' },
+    h('div', { style: { width: 160 } },
+      h(Select, { value: every, onChange: setEvery, options: RHYTHMS }))),
+
+  failed
+    ? h('div', { style: { color: 'var(--gh-bad)', fontSize: 13, lineHeight: 1.7 } }, failed)
+    : !task
+      ? h(Empty, null, '正在算…')
+      : h('div', { className: 'ms-stack', style: { gap: 10 } },
+        h('div', null,
+          h('div', { className: 'ms-muted', style: { fontSize: 12, marginBottom: 4 } }, '任务名'),
+          h('div', { style: { fontSize: 13.5, fontWeight: 600 } }, task.title)),
+        h('div', null,
+          h('div', { className: 'ms-muted', style: { fontSize: 12, marginBottom: 4 } }, '多久跑'),
+          h('div', { style: { fontSize: 13, lineHeight: 1.7 } }, answer.human ?? task.rrule)),
+        h('div', null,
+          h('div', { className: 'ms-muted', style: { fontSize: 12, marginBottom: 4 } }, '跑起来做什么'),
+          h(TextArea, { value: task.prompt, onChange: () => {}, rows: 3 })),
+        h('div', null,
+          h('div', { className: 'ms-muted', style: { fontSize: 12, marginBottom: 4 } }, '规则原文'),
+          h(TextArea, { value: task.rrule, onChange: () => {}, rows: 2 })),
+        // A frequency that got rounded down has to say so, or the user reads
+        // one thing and gets another.
+        answer.fallback
+          ? h('div', {
+            style: {
+              fontSize: 12.5, lineHeight: 1.75, color: 'var(--gh-ink)',
+              backgroundColor: 'var(--gh-sand-soft)', borderRadius: 10,
+              border: '1px solid var(--gh-sand)', padding: '8px 10px',
+            },
+          }, answer.fallback)
+          : null,
+        answer.why
+          ? h('div', {
+            className: 'ms-muted',
+            style: { fontSize: 12.5, lineHeight: 1.75 },
+          }, answer.why)
+          : null,
+      ),
+  )
+}
 
 /** Add or edit one source. The picker only offers what this machine can run. */
 function SourceDialog({ value, providers, onClose, onSave }) {

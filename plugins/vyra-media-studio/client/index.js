@@ -15,6 +15,7 @@
 import { createElement } from 'react'
 
 import { MediaStudioApp } from './app.js'
+import { AssistantPanel } from './panel/panel.js'
 import { Icon } from './ui/icon.js'
 
 /** The key every registration for this plugin shares. */
@@ -37,6 +38,15 @@ const LABEL = '内容决策'
  */
 export function apply(ctx) {
   ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: KEY }, MediaStudioApp))
+
+  // The assistant lives in the frame-wide overlay rather than inside `main`:
+  // `main` scrolls, and a `fixed` panel inside a scroll container is at the
+  // mercy of whichever ancestor establishes a containing block. The panel
+  // decides for itself when to show, from the studio page's own mount state.
+  ctx.slots.inject('shell.overlay', () => ctx.slots.register(
+    { name: 'shell.overlay', id: `${KEY}-assistant` },
+    () => createElement(AssistantPanel, null),
+  ))
 
   // The side-bar entry is registered immediately and only its disposal is
   // deferred: if the host ran the registration inside `ctx.effect`, a host that

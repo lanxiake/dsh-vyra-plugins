@@ -156,7 +156,11 @@ export function createPublishService(store) {
     if (!draft || draft.accountId !== accountId) return fail('工单不存在')
     if (!/^\d{4}-\d{2}-\d{2}$/u.test(String(day ?? ''))) return fail('日期要写成 YYYY-MM-DD')
 
-    const existing = store.rows('publishes').find((row) => row.draftId === draftId)
+    const existing = store.rows('publishes')
+    // Only an unpublished row may be reused. Matching on `draftId` alone meant a
+    // second platform's package silently took over the first platform's
+    // published record: same id, new url, old numbers gone.
+    .find((row) => row.draftId === draftId && !row.publishedAt)
     if (existing) {
       const next = { ...existing, scheduledAt: day }
       await store.put('publishes', next)

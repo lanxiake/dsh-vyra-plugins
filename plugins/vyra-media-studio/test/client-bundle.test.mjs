@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Verify the built client bundle against the host's loader contract.
  *
  * The host reads `dist/client.js` as text, runs it in the page, and expects it
@@ -66,7 +66,7 @@ describe('client bundle · the loader contract', () => {
     assert.deepEqual(exports.inject, ['slots'])
   })
 
-  it('registers the panel and the side-bar entry when applied', () => {
+  it('registers the panel, the assistant overlay, and the side-bar entry when applied', () => {
     const [entry] = loadInFakePage()
     const exports = entry.factory(pageRequire)
 
@@ -88,13 +88,20 @@ describe('client bundle · the loader contract', () => {
 
     exports.apply(ctx)
 
-    assert.equal(registered.length, 2, 'one main panel and one side-bar entry')
+    assert.equal(registered.length, 3, 'the page, the floating assistant, and the side-bar entry')
     assert.equal(registered[0].name, 'main')
     assert.equal(registered[0].key, 'media-studio')
-    assert.equal(registered[1].name, 'sidebar.panellist')
-    assert.equal(registered[1].id, 'media-studio')
+
+    // The assistant goes in the frame-wide overlay, not into `main`: `main`
+    // scrolls, and a fixed panel inside a scroll container drifts with it.
+    assert.equal(registered[1].name, 'shell.overlay')
+    assert.equal(registered[1].id, 'media-studio-assistant')
+    assert.equal(typeof registered[1].component, 'function')
+
+    assert.equal(registered[2].name, 'sidebar.panellist')
+    assert.equal(registered[2].id, 'media-studio')
     // The label must not reuse the media-desk panel's name.
-    assert.notEqual(registered[1].label(), '自媒体工作台')
-    assert.equal(typeof registered[1].label(), 'string', 'the caption is a literal, never a service read')
+    assert.notEqual(registered[2].label(), '自媒体工作台')
+    assert.equal(typeof registered[2].label(), 'string', 'the caption is a literal, never a service read')
   })
 })
