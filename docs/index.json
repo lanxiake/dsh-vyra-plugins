@@ -3395,6 +3395,16 @@
       },
       "versions": [
         {
+          "version": "0.2.0",
+          "publishTimestamp": 1796774400,
+          "source": {
+            "type": "git",
+            "url": "https://gitcode.com/qq_42997950111111111111111sfq/dsh-vyra-plugins.git",
+            "commit": "7ccd1a85e07e5227724ec86c9ee09790b4e1e224",
+            "path": "plugins/vyra-media-studio"
+          }
+        },
+        {
           "version": "0.1.0",
           "publishTimestamp": 1796688000,
           "source": {
@@ -3799,6 +3809,16 @@
         "directory": "plugins/dsh-vyra-agent-team"
       },
       "versions": [
+        {
+          "version": "0.2.1",
+          "publishTimestamp": 1796774400,
+          "source": {
+            "type": "git",
+            "url": "https://gitcode.com/qq_42997950111111111111111sfq/dsh-vyra-plugins.git",
+            "commit": "7ccd1a85e07e5227724ec86c9ee09790b4e1e224",
+            "path": "plugins/dsh-vyra-agent-team"
+          }
+        },
         {
           "version": "0.2.0",
           "publishTimestamp": 1796688000,

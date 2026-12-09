@@ -3521,6 +3521,16 @@ export const manifest: MarketManifest = {
         directory: 'plugins/vyra-media-studio',
       },
       versions: {
+        '0.2.0': {
+          // 2026-12-09 00:00 UTC —— 内容决策闭环：起草助手、定时分发、多平台发布。
+          publishTimestamp: 1796774400,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '7ccd1a85e07e5227724ec86c9ee09790b4e1e224',
+            path: 'plugins/vyra-media-studio',
+          },
+        },
         '0.1.0': {
           publishTimestamp: 1796688000,
           source: {
@@ -3535,6 +3545,10 @@ export const manifest: MarketManifest = {
         category: 'content',
         keywords: ['media', 'content', 'topic', 'publishing', 'attribution', '内容', '选题', '创作'],
       },
+      // 与 `plugins/vyra-media-studio/package.json` 的 `engines.dsh` 逐字一致：
+      // 索引声明的范围必须等于被 pin 的 commit 自己声明的范围，否则用户在两者之间
+      // 会看到互相矛盾的兼容性要求（校验器 `verify-index` 会拦）。
+      engines: { dsh: '>=0.2.1-rc.5 <0.3.0' },
     },
     {
       name: 'dsh-vyra-dsh-console',
@@ -3900,6 +3914,16 @@ export const manifest: MarketManifest = {
         directory: 'plugins/dsh-vyra-agent-team',
       },
       versions: {
+        '0.2.1': {
+          // 2026-12-09 00:00 UTC —— 任务详情抽屉 / 用户消息定位 / 对话窗口化。
+          publishTimestamp: 1796774400,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '7ccd1a85e07e5227724ec86c9ee09790b4e1e224',
+            path: 'plugins/dsh-vyra-agent-team',
+          },
+        },
         '0.2.0': {
           publishTimestamp: 1796688000,
           source: {
