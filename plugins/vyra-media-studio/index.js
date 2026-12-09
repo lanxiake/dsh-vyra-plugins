@@ -1,4 +1,4 @@
-﻿/**
+/**
  * The host half of the media studio: one SQLite medium, one store, one service,
  * one route prefix.
  *
@@ -17,6 +17,8 @@ import { join } from 'node:path'
 import { createSqliteBackend } from './lib/backend/sqlite.js'
 import { descriptor, openStore } from './lib/store.js'
 import { createService } from './lib/service.js'
+import { attachPipeline } from './lib/pipeline.js'
+import { createProbe } from './lib/probe.js'
 import { API_PREFIX, createHandler } from './lib/routes.js'
 import { buildRoutes } from './lib/api.js'
 import * as agentReach from './lib/bridge/agent-reach.js'
@@ -116,6 +118,31 @@ async function start(ctx, config = {}) {
   })
   trace('store-opened', { accounts: store.rows('accounts').length })
   const service = createService(store)
+  // The four joins that make the loop closed (采集 / 研究 / 加工 / 发布包) live in
+  // their own module and are composed onto the same object, so a page, a route
+  // and an agent tool all hit identical rules rather than three near-copies.
+  //
+  // The probe is bound here because only the host knows where this profile keeps
+  // its skills and plugins; the pipeline itself must not assume.
+  //
+  // Agent Reach is asked once, at boot, and the answer cached: `probe` shells out
+  // to a CLI, while `availabilityOf` runs synchronously while rendering a page.
+  // Looking it up per render would spawn a process per page view.
+  const profileRoot = process.env.DSH_PROFILE_DIR || join(dshHome(), 'profiles', 'desktop')
+  let reachInstalled
+  try {
+    reachInstalled = (await agentReach.probe())?.installed
+  } catch {
+    // A failed probe answers `undefined`, which the UI shows as "could not tell"
+    // rather than as "not installed".
+    reachInstalled = undefined
+  }
+  const probe = createProbe({
+    home: dshHome(),
+    profileRoot,
+    hasReach: () => reachInstalled,
+  })
+  Object.assign(service, attachPipeline(store, service, agentReach, probe))
 
   const bindHost = () => ctx.webServer?.bindHost
   const handler = createHandler({

@@ -47,6 +47,17 @@ checks.push(['GuideDialog renders a Dialog', /h\(Dialog,/.test(guide)])
 checks.push(['the guide names the six workflow pages', ['account', 'discover', 'teardown', 'ideas', 'drafts', 'review']
   .every((page) => guide.includes(`page: '${page}'`))])
 
+/* 7. The loop's two new joins have to reach the shell the same way the older
+ *    pages do. A page file nothing imports is dead code that still passes every
+ *    unit test, so this is the check that catches a half-wired refactor. */
+checks.push(['app imports ResearchPage', /import\s*\{[^}]*ResearchPage[^}]*\}/.test(app)])
+checks.push(['app imports PackagesPage', /import\s*\{[^}]*PackagesPage[^}]*\}/.test(app)])
+checks.push(['nav offers 研究', /id:\s*'research'/.test(app)])
+checks.push(['nav offers 发布包', /id:\s*'packages'/.test(app)])
+checks.push(['renderPage reaches 研究', /page === 'research'/.test(app)])
+checks.push(['renderPage reaches 发布包', /page === 'packages'/.test(app)])
+checks.push(['发现 mounts the source collector', /SourceCard/.test(readFileSync('client/pages/discover.js', 'utf8'))])
+
 let failed = 0
 for (const [label, ok] of checks) {
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${label}`)

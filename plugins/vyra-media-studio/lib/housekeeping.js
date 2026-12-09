@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Slice 8: the recycle bin, the export, and the daily summary.
  *
  * Three things the studio owes a user who has invested months in it:
@@ -215,8 +215,13 @@ export function createHousekeepingService(store) {
       steps: {
         discover: discoveries.filter((row) => row.status === 'new').length,
         teardown: teardowns.filter((row) => !row.completedAt).length,
+        research: store.rows('research').filter((row) => row.accountId === accountId && row.status === 'open').length,
         idea: todoIdeas.length,
         draft: drafts.filter((row) => ['idea', 'outline', 'draft'].includes(row.status)).length,
+        // A package that is ready but has no day chosen is the one thing most
+        // likely to rot: it looks done on every other page.
+        package: store.rows('packages').filter((row) => row.accountId === accountId
+          && (row.status === 'draft' || row.status === 'ready')).length,
         publish: ready.length + scheduled.length,
         attribution: owedReadings.length,
       },

@@ -40,13 +40,19 @@ const STEPS = [
     page: 'discover',
     label: '发现',
     tone: 'mint',
-    text: '刷到的爆款、看着像线索的，都记在这儿。同一条链接只存一次，拆过的会标出来，省得来回拆同一条。',
+    text: '刷到的爆款、看着像线索的，都记在这儿。加一个订阅源，以后它自己去看有没有新的，同一个地址只入库一次。',
   },
   {
     page: 'teardown',
     label: '拆解',
     tone: 'sky',
     text: '五层填满才算拆完：人群、钩子、结构、动作、分发。缺一层就不能拿它生选题，页面会说缺哪几层。',
+  },
+  {
+    page: 'research',
+    label: '研究',
+    tone: 'lilac',
+    text: '上半页是数据自己算出来的：哪种钩子点得动、开头该留多大的口子。下半页记你还没答完的问题，查到什么记一条，带上原话。',
   },
   {
     page: 'ideas',
@@ -58,7 +64,13 @@ const STEPS = [
     page: 'drafts',
     label: '工单',
     tone: 'blush',
-    text: '一条内容从灵感到发出去，就是一张工单。状态只能一级一级往前推，想走到「待发」，手里得先有钩子。',
+    text: '一条内容从灵感到发出去，就是一张工单。大纲会照着你拆过的结构铺好，一节一节填，别从空白页开始。',
+  },
+  {
+    page: 'packages',
+    label: '发布包',
+    tone: 'mint',
+    text: '按平台打一个包：标题、正文、标签、排期。发布前检查不过就不让标成可以发。到日子复制出去，粘到平台上。',
   },
   {
     page: 'review',
@@ -82,6 +94,8 @@ const RULES = [
   ['状态只能逐级推进', '直接跳到「已发」，等于没写就发。'],
   ['工单必须由选题派生', '凭空建工单，每篇都说不清为什么存在。'],
   ['画像事实只能手写或采纳', '它不会自己往画像里塞结论，画像才可信。'],
+  ['发布前检查不过就不能标成可发', '合规话术和超长标题，平台会退回。'],
+  ['它不会替你发布', '这个插件没有平台登录。要发，人复制粘贴。'],
 ]
 
 /**
@@ -101,7 +115,7 @@ export function GuideDialog({ onClose, go }) {
     footer: h(Button, { onClick: onClose }, '知道了'),
   },
   h('div', { className: 'ms-guide' },
-    h('div', { className: 'ms-guide-h' }, '整条线的六步'),
+    h('div', { className: 'ms-guide-h' }, '整条线的八步'),
     ...STEPS.map((step, index) => h('div', {
       key: step.page,
       className: 'ms-guide-step',

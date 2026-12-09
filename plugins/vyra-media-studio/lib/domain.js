@@ -146,7 +146,7 @@ export const seriesSchema = object({
 export const discoverySchema = object({
   id: { schema: id },
   accountId: { schema: id },
-  channel: { schema: oneOf(['agent-reach', 'manual']), default: 'manual' },
+  channel: { schema: oneOf(['agent-reach', 'manual', 'feed', 'link', 'import']), default: 'manual' },
   platform: { schema: string(), default: '' },
   url: { schema: string(), default: '' },
   title: { schema: nonEmpty() },
@@ -158,14 +158,158 @@ export const discoverySchema = object({
       likes: { schema: number(), optional: true },
       comments: { schema: number(), optional: true },
       saves: { schema: number(), optional: true },
+      shares: { schema: number(), optional: true },
+      views: { schema: number(), optional: true },
     })),
     default: null,
   },
   status: { schema: oneOf(['new', 'torn', 'used', 'ignored']), default: 'new' },
   blockedReason: { schema: string(), optional: true },
+  /** Which source produced this row, so a run can be audited and deduped. */
+  sourceId: { schema: nullable(string()), default: null },
+  /** Publisher timestamp when the platform gave us one; distinguishes old virals. */
+  postedAt: { schema: nullable(isoTimestamp), default: null },
+  /** The content type the platform reported: video, note, article, post. */
+  kind: { schema: oneOf(['video', 'note', 'article', 'post', 'other']), default: 'other' },
+  tags: { schema: array(string()), default: () => [] },
+  /** How many times this link has been seen across runs; dedupe keeps one row. */
+  seenCount: { schema: minInteger(1), default: 1 },
   capturedAt: date(),
   lastSeenAt: date(),
 })
+
+/**
+ * A source: one repeatable way to go find content.
+ *
+ * `kind` is a provider id from `lib/providers.js`, and the enum here is the same
+ * list, so a source can never be stored pointing at a provider that does not
+ * exist. Adding a provider means adding it in both places — a deliberate
+ * friction, because a silently unknown provider looks exactly like a broken one.
+ *
+ * Note the id is `feed`, not `rss`: the collector, the UI and the tests all use
+ * `feed`, and an enum that disagreed with them would reject every feed source at
+ * validation time while the UI happily offered the option.
+ */
+export const sourceKind = oneOf([
+  'feed',
+  'search',
+  'cli',
+  'mediacrawler',
+  'adapter',
+  'manual',
+])
+
+export const sourceSchema = object({
+  id: { schema: id },
+  accountId: { schema: id },
+  kind: { schema: sourceKind, default: 'feed' },
+  name: { schema: nonEmpty() },
+  /** The URL for `feed`, the query for `search`, the adapter key otherwise. */
+  target: { schema: string(), default: '' },
+  platform: { schema: string(), default: '' },
+  /**
+   * The command template a `cli` source runs.
+   *
+   * `{query}` is replaced by `target`, `{limit}` by the run cap. Kept on the
+   * source rather than in code so any JSON-printing collector plugs in without
+   * this plugin taking a dependency on it.
+   */
+  command: { schema: string(), default: '' },
+  /** Keywords that must appear for a fetched item to be kept. */
+  keywords: { schema: array(string()), default: () => [] },
+  /** Keywords that must not appear; a block list is cheaper than a retune. */
+  blocked: { schema: array(string()), default: () => [] },
+  enabled: { schema: boolean(), default: true },
+  /** Minutes between automatic runs; 0 means only when asked. */
+  everyMinutes: { schema: minInteger(0), default: 0 },
+  lastRunAt: { schema: nullable(isoTimestamp), default: null },
+  lastResult: {
+    schema: nullable(object({
+      found: { schema: minInteger(0) },
+      added: { schema: minInteger(0) },
+      error: { schema: string(), optional: true },
+      /** Set when a guided provider handed out a task instead of fetching. */
+      task: { schema: string(), optional: true },
+    })),
+    default: null,
+  },
+  totalAdded: { schema: minInteger(0), default: 0 },
+  createdAt: date(),
+})
+
+/** One keyboard: a research question being answered from many findings. */
+export const researchSchema = object({
+  id: { schema: id },
+  accountId: { schema: id },
+  title: { schema: nonEmpty() },
+  /** The question this project exists to answer. No question, no project. */
+  question: { schema: nonEmpty() },
+  status: { schema: oneOf(['open', 'concluded']), default: 'open' },
+  conclusion: { schema: string(), default: '' },
+  /** Which persona this research is about, when it is about one. */
+  personaId: { schema: nullable(string()), default: null },
+  createdAt: date(),
+  concludedAt: { schema: nullable(isoTimestamp), default: null },
+})
+
+/**
+ * One finding: a claim lifted from a source, with where it came from.
+ *
+ * The `quote` is what makes a finding auditable — a paraphrase can be checked
+ * against nothing. `confidence` is the author's own reading, not a metric.
+ */
+export const findingSchema = object({
+  id: { schema: id },
+  accountId: { schema: id },
+  researchId: { schema: id },
+  claim: { schema: nonEmpty() },
+  quote: { schema: string(), default: '' },
+  sourceKind: { schema: oneOf(['discovery', 'teardown', 'url', 'manual']), default: 'manual' },
+  sourceRef: { schema: nullable(string()), default: null },
+  sourceLabel: { schema: string(), default: '' },
+  confidence: { schema: oneOf(['high', 'medium', 'low']), default: 'medium' },
+  /** Set once this finding has been turned into a topic. */
+  usedByIdeaId: { schema: nullable(string()), default: null },
+  createdAt: date(),
+})
+
+/** The states a publishable package moves through. */
+export const packagingStatus = oneOf(['draft', 'ready', 'published', 'archived'])
+
+/**
+ * A package: one draft dressed for one platform.
+ *
+ * Separate from the draft because the same body usually needs a different
+ * title, cover and tag set per platform, and because a package is the thing
+ * that gets copied out by hand at publish time.
+ */
+export const packageSchema = object({
+  id: { schema: id },
+  accountId: { schema: id },
+  draftId: { schema: id },
+  platform: { schema: nonEmpty() },
+  title: { schema: string(), default: '' },
+  body: { schema: string(), default: '' },
+  cover: { schema: string(), default: '' },
+  tags: { schema: array(string()), default: () => [] },
+  /** Assets attached to this package, by asset id. */
+  assetIds: { schema: array(string()), default: () => [] },
+  status: { schema: packagingStatus, default: 'draft' },
+  scheduledAt: { schema: string(), default: '' },
+  /** Where it ended up, filled in after the human pressed publish. */
+  publishId: { schema: nullable(string()), default: null },
+  checks: {
+    schema: array(object({
+      name: { schema: string() },
+      ok: { schema: boolean() },
+      detail: { schema: string(), default: '' },
+    })),
+    default: () => [],
+  },
+  createdAt: date(),
+  updatedAt: date(),
+})
+
 
 export const teardownLayer = object({
   audience: {
@@ -275,6 +419,18 @@ export const draftSchema = object({
   coverRef: { schema: string(), optional: true },
   deskId: { schema: nullable(string()), default: null },
   status: { schema: draftStatus, default: 'idea' },
+  /**
+   * The outline, section by section. Split from `body` so the structure model
+   * can pre-fill the skeleton and the writer fills each beat, instead of
+   * staring at an empty box and losing the shape the teardown taught.
+   */
+  outline: {
+    schema: array(object({
+      hint: { schema: string(), default: '' },
+      text: { schema: string(), default: '' },
+    })),
+    default: () => [],
+  },
   versions: {
     schema: array(object({ at: { schema: isoTimestamp }, note: { schema: string(), default: '' } })),
     default: () => [],
@@ -293,6 +449,8 @@ export const publishSchema = object({
   url: { schema: string(), default: '' },
   abId: { schema: nullable(string()), default: null },
   scheduledAt: { schema: string(), default: '' },
+  /** Which package was copied out for this publish, when there was one. */
+  packageId: { schema: nullable(string()), default: null },
   steps: {
     schema: array(object({
       step: { schema: oneOf(['title', 'cover', 'body', 'tags', 'timing', 'after']) },
@@ -368,11 +526,15 @@ export const TABLES = {
   angles: angleSchema,
   hooks: hookSchema,
   series: seriesSchema,
+  sources: sourceSchema,
   discoveries: discoverySchema,
+  research: researchSchema,
+  findings: findingSchema,
   teardowns: teardownSchema,
   materials: materialSchema,
   ideas: ideaSchema,
   drafts: draftSchema,
+  packages: packageSchema,
   publishes: publishSchema,
   attributions: attributionSchema,
   trash: trashSchema,
@@ -381,8 +543,15 @@ export const TABLES = {
 /** The domain name; doubles as the database file name and the storage unit name. */
 export const DOMAIN_NAME = 'media_studio'
 
-/** The current record-format version. Bump when a schema change needs a migration. */
-export const DOMAIN_VERSION = 1
+/**
+ * The current record-format version.
+ *
+ * 2 added `sources`, `research`, `findings` and `packages`, plus optional
+ * fields on discoveries, drafts and publishes. Every addition carries a
+ * default, so a version-1 store opens and upgrades in place without a
+ * migration step: the validator fills what an old record did not have.
+ */
+export const DOMAIN_VERSION = 2
 
 /** Generate a record identifier. */
 export function newId() {

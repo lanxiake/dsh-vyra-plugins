@@ -18,13 +18,22 @@ import { createElement as h, useCallback, useEffect, useState } from 'react'
 import { get } from '../api.js'
 import { Bar, Button, Card, Dot, Empty, Pill, Stat } from '../ui/kit.js'
 
-/** The six steps, in the order the workflow runs. */
+/**
+ * The loop's steps, in the order the work runs.
+ *
+ * Two more than before, because the loop gained two joins: 研究 sits between
+ * 拆解 and 选题 (a question with findings is what makes a topic worth writing),
+ * and 发布包 sits between 交稿 and 发布 (a package is the thing you actually
+ * ship). The page would be lying about the shape of the work without them.
+ */
 const STEPS = [
   { id: 'discover', label: '发现', hint: '线索未拆', page: 'discover', glyph: '⌕' },
   { id: 'teardown', label: '拆解', hint: '五层未满', page: 'teardown', glyph: '❖' },
+  { id: 'research', label: '研究', hint: '问题没答完', page: 'research', glyph: '◎' },
   { id: 'idea', label: '选题', hint: '待写', page: 'ideas', glyph: '✦' },
   { id: 'draft', label: '交稿', hint: '在写', page: 'drafts', glyph: '✎' },
-  { id: 'publish', label: '发布', hint: '待发', page: 'calendar', glyph: '▦' },
+  { id: 'package', label: '发布包', hint: '还没排期', page: 'packages', glyph: '▦' },
+  { id: 'publish', label: '发布', hint: '待发', page: 'calendar', glyph: '▤' },
   { id: 'attribution', label: '归因', hint: '缺数据', page: 'review', glyph: '◔' },
 ]
 

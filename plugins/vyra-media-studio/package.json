@@ -57,6 +57,7 @@
     "icon.svg",
     "docs",
     "assets",
+    "preset",
     "README.md",
     "LICENSE"
   ]

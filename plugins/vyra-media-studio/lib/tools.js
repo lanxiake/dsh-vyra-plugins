@@ -23,6 +23,9 @@ export const TOOL_NAMES = [
   'media_studio_publish',
   'media_studio_attribute',
   'media_studio_today',
+  'media_studio_collect',
+  'media_studio_research',
+  'media_studio_package',
 ]
 
 /**
@@ -181,6 +184,100 @@ export function createTools(service, reach) {
     /** What the user should do right now. */
     async media_studio_today(args = {}) {
       return service.house.today(accountOf(args))
+    },
+
+    /**
+     * 采集: manage the repeatable sources and run them.
+     *
+     * An agent is allowed to look, but adding a source and running the network
+     * are separate actions on purpose: a model should not start fetching things
+     * the user never asked for, and `run` is the one that touches the outside.
+     */
+    async media_studio_collect(args = {}) {
+      switch (args.action) {
+        case 'providers':
+          // Every scheme the stage offers, with which ones this machine can run.
+          return service.providers.list()
+        case 'list':
+          return service.sources.list(accountOf(args))
+        case 'add':
+          return service.sources.save({ ...args, accountId: accountOf(args) })
+        case 'update':
+          return service.sources.save({ ...args, id: args.sourceId })
+        case 'remove':
+          return service.sources.remove(args.sourceId)
+        case 'run':
+          return service.sources.run(args.sourceId)
+        case 'runAll':
+          return service.sources.runAll(accountOf(args))
+        case 'push':
+          // The way a collector the host cannot call delivers its rows.
+          return service.sources.push(args.sourceId, args.items ? { items: args.items } : args.payload)
+        default:
+          return { ok: false, errors: [`未知的 action：${args.action}`] }
+      }
+    },
+
+    /**
+     * 研究: the mined patterns, the questions, and the findings under them.
+     *
+     * `toIdea` is the join that matters — it is the only path from a finding to
+     * a topic, and it goes through `ideas.create`, so the topic rules still
+     * apply to something born from research.
+     */
+    async media_studio_research(args = {}) {
+      switch (args.action) {
+        case 'patterns':
+          return service.research.patterns(accountOf(args))
+        case 'list':
+          return service.research.list(accountOf(args))
+        case 'createQuestion':
+          return service.research.save({ ...args, accountId: accountOf(args) })
+        case 'updateQuestion':
+          return service.research.save({ ...args, id: args.researchId })
+        case 'removeQuestion':
+          return service.research.remove(args.researchId)
+        case 'addFinding':
+          return service.research.addFinding({ ...args, accountId: accountOf(args) })
+        case 'removeFinding':
+          return service.research.removeFinding(args.findingId)
+        case 'toIdea':
+          return service.research.toIdea(args)
+        default:
+          return { ok: false, errors: [`未知的 action：${args.action}`] }
+      }
+    },
+
+    /**
+     * 加工与发布包: outline a draft, dress it per platform, read the queue back.
+     *
+     * `copyOut` returns the text; it never publishes. This plugin has no
+     * platform login and does not want one, so the last step is a human paste
+     * and the tool's job stops at the door.
+     */
+    async media_studio_package(args = {}) {
+      switch (args.action) {
+        case 'outline':
+          return service.production.buildOutline(args.draftId)
+        case 'saveOutline':
+          return service.production.saveOutline(args.draftId, args.sections)
+        case 'preview':
+          return service.production.previewPackage(args.draftId, args.platform ?? '')
+        case 'list':
+          return service.packages.list({ accountId: accountOf(args), platform: args.platform, status: args.status })
+        case 'build':
+          return service.packages.build({ draftId: args.draftId, platform: args.platform })
+        case 'update':
+          return service.packages.save(args.packageId, args.patch ?? args)
+        case 'remove':
+          return service.packages.remove(args.packageId)
+        case 'queue':
+          return service.packages.queue(accountOf(args))
+        case 'copyOut':
+          return service.packages.copyOut(args.packageId)
+        default:
+          return { ok: false, errors: [`未知的 action：${args.action}`] }
+      }
     },
   }
 }

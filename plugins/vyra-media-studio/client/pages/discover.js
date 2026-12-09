@@ -14,6 +14,7 @@ import { createElement as h, useCallback, useEffect, useState } from 'react'
 
 import { get, post, patch } from '../api.js'
 import { Button, Card, Dialog, Empty, Field, PageIntro, Pill, Select, TextArea, TextInput } from '../ui/kit.js'
+import { SourceCard } from './sources.js'
 
 /** The channels this page offers up front. Others come from the probe. */
 const CHANNELS = [
@@ -132,6 +133,7 @@ export function DiscoverPage({ state, reload, toast, onOpenTeardown , go }) {
             : `没检测到 Agent Reach。${probe.hint ?? ''}装上之后能自动搜索和抓取，现在手动粘贴也照样能用。`)
         : h('div', { className: 'ms-muted' }, '正在检查 Agent Reach…'),
     ),
+    h(SourceCard, { accountId, toast, onCollected: load }),
     h(Card, null,
       loading
         ? h(Empty, null, '载入中…')

@@ -30,13 +30,20 @@ import { CalendarPage } from './pages/calendar.js'
 import { ReviewPage } from './pages/review.js'
 import { TodayPage } from './pages/today.js'
 import { TrashPage } from './pages/trash.js'
+import { ResearchPage } from './pages/research.js'
+import { PackagesPage } from './pages/packages.js'
 
 /**
  * The navigation, grouped the way the workflow actually runs.
  *
  * A glyph in front of each label is not decoration: the workflow is long, and
- * "发现 → 拆解 → 选题 → 工单 → 发布 → 复盘" is easier to remember as a shape
- * than as a list of nouns.
+ * "采集 → 拆解 → 研究 → 选题 → 加工 → 发布 → 复盘" is easier to remember as a
+ * shape than as a list of nouns.
+ *
+ * The groups are the two halves of the loop: **输入** takes things in and turns
+ * them into a decision, **产出** turns the decision into something shipped, and
+ * **底座** is what both stand on. 研究 sits between them because it is the edge
+ * that makes the loop a loop rather than a line.
  */
 const NAV = [
   {
@@ -51,6 +58,7 @@ const NAV = [
     items: [
       { id: 'discover', label: '发现', glyph: '⌕', count: 'discoveries' },
       { id: 'teardown', label: '拆解', glyph: '❖', count: 'teardowns' },
+      { id: 'research', label: '研究', glyph: '◎', count: 'research' },
       { id: 'ideas', label: '选题', glyph: '✦', count: 'ideas' },
     ],
   },
@@ -58,6 +66,7 @@ const NAV = [
     section: '产出',
     items: [
       { id: 'drafts', label: '工单', glyph: '✎', count: 'drafts' },
+      { id: 'packages', label: '发布包', glyph: '▦', count: 'packages' },
       { id: 'review', label: '复盘', glyph: '◔', count: 'publishes' },
     ],
   },
@@ -83,8 +92,10 @@ const TITLES = {
   calendar: ['排产', '这一周哪天发什么，空着的和挤在一起的都看得见'],
   discover: ['发现', '刷到的东西先扔这儿，回头再慢慢拆'],
   teardown: ['爆款拆解', '五层填满了才算拆完'],
+  research: ['研究', '数据自己说的结论，和还没答完的问题'],
   ideas: ['选题池', '每条都追得到受众、角度和来源'],
   drafts: ['内容工单', '从灵感到已经发出去的，都在这张单子上'],
+  packages: ['发布包', '排好的队，到日子复制出去发'],
   review: ['复盘', '数据回来之后，把学到的写回画像和选题'],
   assets: ['资产库', '能反复用的零件都放这儿，下次选题直接拿'],
   account: ['账号画像', '后面所有判断，都是从这里长出来的'],
@@ -140,8 +151,10 @@ export function MediaStudioApp() {
       })
     }
     if (page === 'teardown') return h(TeardownPage, { ...shared, focus: focusId })
+    if (page === 'research') return h(ResearchPage, shared)
     if (page === 'ideas') return h(IdeasPage, shared)
     if (page === 'drafts') return h(DraftsPage, shared)
+    if (page === 'packages') return h(PackagesPage, shared)
     if (page === 'calendar') {
       return h(CalendarPage, {
         ...shared,

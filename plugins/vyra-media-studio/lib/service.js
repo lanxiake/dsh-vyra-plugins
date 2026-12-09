@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Slice 1 operations: the account and the four kinds of reusable asset.
  *
  * Every write goes through here, so validation, reference cleanup, and the
@@ -342,6 +342,12 @@ export function createService(store) {
         discoveries: store.rows('discoveries').filter((row) => row.accountId === accountId && row.status === 'new').length,
         teardowns: store.rows('teardowns').filter((row) => row.accountId === accountId && !row.completedAt).length,
         ideas: store.rows('ideas').filter((row) => row.accountId === accountId && row.status === 'todo').length,
+        // The two counters the new pages need: an open question is work in
+        // progress, and a package that is ready but unscheduled is the one thing
+        // most likely to be forgotten.
+        research: store.rows('research').filter((row) => row.accountId === accountId && row.status === 'open').length,
+        packages: store.rows('packages').filter((row) => row.accountId === accountId
+          && (row.status === 'ready' || row.status === 'draft')).length,
         drafts: store.rows('drafts').filter((row) => row.accountId === accountId && row.status !== 'published').length,
         publishes: store.rows('publishes').filter((row) => row.accountId === accountId && !row.day24).length,
         trash: store.rows('trash').filter((row) => row.accountId === accountId).length,

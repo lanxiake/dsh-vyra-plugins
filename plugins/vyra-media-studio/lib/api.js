@@ -221,6 +221,66 @@ export function routesFor(service, reach) {
       accountOf(query), params.id,
     )],
 
+    // ------------------------------------------------------------- 采集
+    // Every stage offers several schemes, and which ones work depends on what is
+    // installed. This route is how the pages ask instead of assuming.
+    ['GET', '/providers', async () => service.providers.list()],
+
+    // A source is the repeatable half of collection: a feed you poll, a query
+    // you re-run. One-off pastes keep using the discovery routes above.
+    ['GET', '/sources', async ({ query }) => service.sources.list(accountOf(query))],
+    ['POST', '/sources', async ({ body }) => service.sources.save(body ?? {})],
+    ['PATCH', '/sources/:id', async ({ params, body }) => service.sources.save({ ...(body ?? {}), id: params.id })],
+    ['DELETE', '/sources/:id', async ({ params }) => service.sources.remove(params.id)],
+    ['POST', '/sources/:id/run', async ({ params }) => service.sources.run(params.id)],
+    ['POST', '/sources/run', async ({ query, body }) => service.sources.runAll(accountOf(query, body))],
+    /**
+     * The receiving end for a collector this plugin cannot call itself — an MCP
+     * crawler, a script, or the agent after it finished a guided task. Pushed
+     * rows go through the same dedupe and filters as every other provider.
+     */
+    ['POST', '/sources/:id/push', async ({ params, body }) => service.sources.push(params.id, body)],
+
+    // ------------------------------------------------------------- 研究
+    ['GET', '/research', async ({ query }) => service.research.list(accountOf(query))],
+    ['POST', '/research', async ({ body }) => service.research.save(body ?? {})],
+    ['PATCH', '/research/:id', async ({ params, body }) => service.research.save({ ...(body ?? {}), id: params.id })],
+    ['DELETE', '/research/:id', async ({ params }) => service.research.remove(params.id)],
+    ['POST', '/research/findings', async ({ body }) => service.research.addFinding(body ?? {})],
+    ['DELETE', '/research/findings/:id', async ({ params }) => service.research.removeFinding(params.id)],
+    ['POST', '/research/findings/:id/to-idea', async ({ params, body }) => service.research.toIdea({
+      ...(body ?? {}), findingId: params.id,
+    })],
+    /**
+     * The mined patterns. Deterministic and read-only: the same stored data
+     * always yields the same list, so a user can check the arithmetic.
+     */
+    ['GET', '/research/patterns', async ({ query }) => service.research.patterns(accountOf(query))],
+
+    // ------------------------------------------------------------- 加工
+    ['POST', '/drafts/:id/outline', async ({ params }) => service.production.buildOutline(params.id)],
+    ['PATCH', '/drafts/:id/outline', async ({ params, body }) => service.production.saveOutline(
+      params.id, body?.sections,
+    )],
+    ['GET', '/drafts/:id/package-preview', async ({ params, query }) => service.production.previewPackage(
+      params.id, query.platform ?? '',
+    )],
+
+    // ------------------------------------------------------------- 发布包
+    ['GET', '/packages', async ({ query }) => service.packages.list(query)],
+    ['POST', '/packages', async ({ body }) => service.packages.build(body ?? {})],
+    ['PATCH', '/packages/:id', async ({ params, body }) => service.packages.save(params.id, body ?? {})],
+    ['DELETE', '/packages/:id', async ({ params }) => service.packages.remove(params.id)],
+    ['GET', '/packages/queue', async ({ query }) => service.packages.queue(accountOf(query))],
+    ['GET', '/packages/:id/copy', async ({ params }) => service.packages.copyOut(params.id)],
+    /**
+     * The edge that closes the loop: a package that went out becomes a publish
+     * record, which 复盘 then records two rounds of numbers against.
+     */
+    ['POST', '/packages/:id/publish', async ({ params, body }) => service.packages.publish(
+      params.id, body ?? {},
+    )],
+
     // ---------------------------------------------------------- housekeeping
     ['GET', '/today', async ({ query }) => service.house.today(accountOf(query))],
     ['GET', '/trash', async ({ query }) => service.house.listTrash(accountOf(query))],

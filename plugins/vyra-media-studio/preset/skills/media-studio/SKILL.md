@@ -46,6 +46,18 @@ description: Use when the user is working on self-media content decisions in DSH
 
 ---
 
+## 写钩子和标题之前，先读 `media-studio-hook-craft`
+
+钩子和标题是两样东西，这份文件不展开。真要动手写的时候读 `media-studio-hook-craft`，它讲清楚三件事：
+
+- 钩子 ≤25 字，标题不受这个限制（**别把钩子当标题**）
+- 先定读者手里攥着什么具体物件，别写「插件」「数据」这类类别
+- 标题要承诺结果，不是描述状态；而且承诺必须真做得到
+
+
+
+---
+
 ## 拆解的五层
 
 1. **人群层** — 写给谁、他卡在哪、**他会搜的原话**（照抄，不要概括）

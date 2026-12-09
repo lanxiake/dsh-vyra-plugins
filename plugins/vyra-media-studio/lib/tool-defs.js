@@ -215,5 +215,107 @@ export function buildToolDefs(service, reach) {
       output: { schema: obj('今日摘要') },
       execute: wrap((input) => tools.media_studio_today(input)),
     },
+    {
+      name: 'media_studio_collect',
+      description: '采集源：订阅地址、关键词、命令行、MediaCrawler、外部推送五种，能同时用。'
+        + 'providers 先看这台机器能用哪几种；add 加一个，run 跑一次，runAll 全跑。'
+        + '跑完会说找到几条、入库几条；没成功会说原因，别把 0 条当成成功。'
+        + '遇到 guided 那种（结果是 task），照着任务做完，用 push 把行推回来。',
+      parameters: {
+        type: 'object',
+        properties: {
+          action: {
+            type: 'string',
+            enum: ['providers', 'list', 'add', 'update', 'remove', 'run', 'runAll', 'push'],
+          },
+          sourceId: str('要改、要删、要跑或要推的源 id'),
+          kind: {
+            type: 'string',
+            enum: ['feed', 'search', 'cli', 'mediacrawler', 'adapter', 'manual'],
+            description: 'feed 订阅地址；search 走 Agent Reach；cli 调本机命令；mediacrawler 出任务；adapter 别人推',
+          },
+          name: str('源的名字'),
+          target: str('feed 填地址，search/cli 填关键词，adapter 填外部标识'),
+          command: str('cli 源的命令模板，{query} 换成关键词，{limit} 换成条数，输出要 JSON 或一行一个 JSON'),
+          platform: str('限定平台，可空'),
+          keywords: strs('只要提到这些的；空着就全收'),
+          blocked: strs('不要这些'),
+          enabled: { type: 'boolean', description: '停用就不会被 runAll 带上' },
+          everyMinutes: { type: 'number', description: '多久自动跑一次，0 表示只在被要求时跑' },
+          items: {
+            type: 'array',
+            description: 'push 时推的行，每项 {title, url, platform, excerpt, stats}；title 和 url 至少给一个',
+            items: obj('一行线索'),
+          },
+          payload: obj('push 时也可以直接给 {items: [...]}'),
+          accountId: accountArg,
+        },
+        required: ['action'],
+        additionalProperties: false,
+      },
+      output: { schema: obj('源列表或一次运行的结果') },
+      execute: wrap((input) => tools.media_studio_collect(input)),
+    },
+    {
+      name: 'media_studio_research',
+      description: '研究：patterns 会从已经发出去的数据里算结论（样本不够会自己说不够，不会硬下结论）；'
+        + 'createQuestion 提一个问题，addFinding 记一条带原文的发现，toIdea 把发现变成选题。'
+        + '结论要能追回原话和样本数，别自己编。',
+      parameters: {
+        type: 'object',
+        properties: {
+          action: {
+            type: 'string',
+            enum: ['patterns', 'list', 'createQuestion', 'updateQuestion', 'removeQuestion', 'addFinding', 'removeFinding', 'toIdea'],
+          },
+          researchId: str('研究项目 id'),
+          findingId: str('发现 id'),
+          title: str('研究项目名字'),
+          question: str('要回答的问题，要具体到能用一条发现回答'),
+          conclusion: str('查清之后的结论；没查清就空着'),
+          claim: str('这条发现是什么，一句话'),
+          quote: str('原文，照抄，别概括'),
+          sourceKind: { type: 'string', enum: ['discovery', 'teardown', 'url', 'manual'] },
+          sourceRef: str('从别处来的发现要指出是哪一条'),
+          sourceLabel: str('出处叫什么'),
+          confidence: { type: 'string', enum: ['high', 'medium', 'low'] },
+          personaId: str('这条选题面向哪个受众'),
+          audience: str('人群描述，写具体身份和处境'),
+          problem: str('具体问题'),
+          angle: str('切入角度'),
+          accountId: accountArg,
+        },
+        required: ['action'],
+        additionalProperties: false,
+      },
+      output: { schema: obj('结论、研究项目或选题') },
+      execute: wrap((input) => tools.media_studio_research(input)),
+    },
+    {
+      name: 'media_studio_package',
+      description: '加工与发布包：outline 用工单背后的结构模型把大纲铺好（已经写了内容会拒绝覆盖），'
+        + 'build 按平台打一个发布包并跑发布前检查，queue 看排期，copyOut 拿可以粘出去的文字。'
+        + '这里不会替你发布，这个插件没有平台登录，最后一步是人复制粘贴。',
+      parameters: {
+        type: 'object',
+        properties: {
+          action: {
+            type: 'string',
+            enum: ['outline', 'saveOutline', 'preview', 'list', 'build', 'update', 'remove', 'queue', 'copyOut'],
+          },
+          draftId: str('工单 id'),
+          packageId: str('发布包 id'),
+          platform: str('发到哪个平台，例如 小红书 / 抖音 / B站'),
+          sections: { type: 'array', description: 'saveOutline 时的大纲，每项 {hint, text}', items: obj('一节') },
+          patch: obj('update 时要改的字段：title / body / tags / scheduledAt / status'),
+          status: { type: 'string', enum: ['draft', 'ready', 'published', 'archived'] },
+          accountId: accountArg,
+        },
+        required: ['action'],
+        additionalProperties: false,
+      },
+      output: { schema: obj('大纲、发布包或排期队列') },
+      execute: wrap((input) => tools.media_studio_package(input)),
+    },
   ]
 }
