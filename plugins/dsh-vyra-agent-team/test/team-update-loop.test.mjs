@@ -84,12 +84,33 @@ const exec = { agent: { id: 'sess_lead' } }
 // ① schema：约束解码的唯一可靠约束点
 // ---------------------------------------------------------------------------
 
-test('★ ① schema 强制 status 与 note 至少给一个（否则模型只会发最短合法 JSON）', () => {
+test('★ ① schema 让模型无法只发最短合法 JSON（task_id）', () => {
   const schema = updateTool(makeRt()).parameters
-  assert.deepEqual(schema.required, ['task_id'], 'task_id 仍是唯一硬必填')
-  // `anyOf` 表达"两个可选字段至少一个"：约束解码据此不会收敛到只含 task_id 的输出。
-  assert.ok(Array.isArray(schema.anyOf), '★ 必须有 anyOf（它就是那道闸）')
-  assert.deepEqual(schema.anyOf, [{ required: ['status'] }, { required: ['note'] }])
+  /**
+   * ⚠️ 这条用例的前一版断言的是 `anyOf: [{required:['status']}, {required:['note']}]`，
+   * 理由是「`anyOf` 表达两个可选字段至少一个，约束解码据此不会收敛到只含 task_id 的输出」。
+   *
+   * **那个理由是错的**，2026-12-09 真机日志证伪了它：
+   *
+   *     team_update 拒绝（缺 status/note）task_id=k_ae6aa466
+   *       参数={"task_id":"k_ae6aa466"} 连续第 1 次
+   *
+   * 参数是逐字回显，所以模型**真的只生成了 task_id** —— 约束解码没有把 `anyOf` 当约束。
+   * 连发 4 次后熔断，成员被标 blocked（reason=tool-loop），用户看到"团队卡住"。
+   *
+   * 所以现在断言的是：`status` 是**硬必填**，且 enum 里有 `'note'` 哨兵值兜住
+   * "只追加证据"的场景。约束解码只信 `required` / `enum`，这两样是可靠的。
+   */
+  assert.ok(Array.isArray(schema.required), 'required 应当是数组')
+  assert.ok(schema.required.includes('task_id'), 'task_id 必填')
+  assert.ok(schema.required.includes('status'),
+    '★ status 必须硬必填 —— anyOf 在约束解码下不生效，只有 required 可靠')
+  assert.equal(schema.anyOf, undefined, '★ 不许再用 anyOf 表达"至少给一个"（真机证明无效）')
+
+  // 只追加证据的合法路径：status 填哨兵值 'note'
+  const statusEnum = schema.properties.status.enum
+  assert.ok(Array.isArray(statusEnum) && statusEnum.includes('note'),
+    "★ status 的 enum 里要有 'note' 哨兵值，否则\"只追加证据\"没有合法参数可发")
 })
 
 test('★ ① 三个字段都在 properties 里（否则 anyOf 指向不存在的键）', () => {

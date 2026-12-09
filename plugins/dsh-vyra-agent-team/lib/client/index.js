@@ -1263,6 +1263,20 @@ export function apply(ctx, options) {
      * 抽屉里的状态就不跟着更新了。存 id 则每次都从最新快照里查。
      */
     const [taskDetailId, setTaskDetailId] = options.useState(() => null)
+    /**
+     * 对话列表的窗口化与消息定位所需的 state（用户 2026-12-09）。
+     *
+     * ⚠️ **必须声明在组件顶层，不能放进下面群聊视图的那个 IIFE 里**。
+     *
+     * 这些是 React hooks，数量和顺序必须在每次渲染之间保持稳定。放在
+     * `ui.view === 'chat' ? (() => { const [x] = options.useState(...) })() : null`
+     * 里时，切到群聊多出 3 个 hook、切走又少 3 个 —— React 直接抛
+     * "Rendered more/fewer hooks than during the previous render"，
+     * 整个面板白掉。真机实测：点「群聊」后主区域整块变空（面板内容全消失）。
+     */
+    const [chatLimit, setChatLimit] = options.useState(() => CHAT_WINDOW)
+    const [locatorOpen, setLocatorOpen] = options.useState(() => false)
+    const chatListRef = options.useRef ? options.useRef(null) : { current: null }
     // 清空聊天历史的进行中状态（防连点）。
     const [clearingChat, setClearingChat] = options.useState(() => false)
     // 计划审阅卡的提交中标记与一行确认文案（批准 / 要改 / 放弃各走一条 op）。
@@ -2365,15 +2379,16 @@ export function apply(ctx, options) {
           // 单聊只留这个 Bot 说的 + 系统行；群聊全都要。
           const messages = all.filter((message) => messageVisibleIn(message, chatTarget))
     /**
-     * 对话列表的窗口化（2026-12-09 用户要求）。
+     * 对话列表的窗口化（用户 2026-12-09 要求）。
      *
      * 默认只画最近 {@link CHAT_WINDOW} 条：一个跑过几十轮的团队有几百个气泡，全量渲染会让
      * 面板打开就卡，而用户第一眼想看的是"刚才说了什么"。
      *
      * `chatLimit` 是"现在允许显示多少条"，往上翻一次 +40；一旦贴底就收回 40 ——
      * 否则翻过几百条之后那几百条会一直挂着，等于没分页。
+     *
+     * 状态本身声明在组件顶层（见那里关于 hook 顺序的说明）。
      */
-    const [chatLimit, setChatLimit] = options.useState(() => CHAT_WINDOW)
     const chatWin = chatWindowOf({ messages, limit: chatLimit })
     /**
      * 消息定位组件：列出**用户自己说过的**消息，点一条滚到它。
@@ -2381,9 +2396,7 @@ export function apply(ctx, options) {
      * 只收用户消息 —— 用户想回去看的是"我当时说的那句话"，不是模型的几百个字。
      * 把每条 Bot 消息也做成锚点，这个列表会变成另一份聊天记录，反而更难找。
      */
-    const [locatorOpen, setLocatorOpen] = options.useState(() => false)
     const locatorList = locatorEntries(messages)
-    const chatListRef = options.useRef ? options.useRef(null) : { current: null }
     /**
      * 跳到某条消息（用户 2026-12-09）。
      *

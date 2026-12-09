@@ -553,7 +553,10 @@ function teamUpdateTool(rt) {
       properties: {
         task_id: { type: 'string', description: '任务 id（派活消息里给的那条）' },
         attempt_id: { type: 'string', description: '这一代的令牌（派活消息里给的）；追加证据时也要' },
-        status: { type: 'string', enum: ['claimed', 'in_progress', 'completed', 'failed', 'cancelled'], description: '目标状态' },
+        // `status` 是**硬必填**（见下方说明）。`'note'` 是哨兵值：语义为"只追加证据、
+        // 不改任务状态"，用来替代原先 `anyOf` 里那条"只给 note"的分支 —— 约束解码对
+        // `anyOf` 不可靠，而 enum 里的一个值一定可靠。
+        status: { type: 'string', enum: ['claimed', 'in_progress', 'completed', 'failed', 'cancelled', 'note'], description: '目标状态；只想追加证据、不改状态时填 note' },
         summary: { type: 'string', description: '完成时的一句话结论（父亲会话会读它）' },
         error: { type: 'string', description: '失败时的原因' },
         note: { type: 'string', description: '追加一条证据 / 备注（任务结束后也能写）' },
@@ -567,13 +570,26 @@ function teamUpdateTool(rt) {
       //
       //   约束解码（constrained decoding）会收敛到"满足 schema 的最短输出"，所以
       //   **schema 是唯一可靠的约束点**：模型不必"想起来"带 status，schema 逼它带。
-      //   JSON Schema 没有 `oneOf required` 的干净写法来管"两个可选字段至少一个"，
-      //   所以用 `anyOf` 表达 —— 这是标准写法，且各家解码器都支持。
-      anyOf: [
-        { required: ['status'] },
-        { required: ['note'] },
-      ],
-      required: ['task_id'],
+      //
+      //   ⚠️ **2026-12-09 实测：`anyOf` 这层约束没有生效。**
+      //
+      //   上一版用的是
+      //       anyOf: [ { required: ['status'] }, { required: ['note'] } ]
+      //   注释当时写"这是标准写法，且各家解码器都支持" —— 那句话是**错的**，至少在本宿主上不成立。
+      //   真机日志（member.js 自己的 noteRepeat 计数）：
+      //       team_update 拒绝（缺 status/note）task_id=k_ae6aa466 参数={"task_id":"k_ae6aa466"} 连续第 1 次
+      //   `JSON.stringify` 是逐字回显，所以那不是"钩子把字段丢了"，是模型**真的只生成了 task_id**。
+      //   连发 4 次 → 触发熔断 → 成员 a_f37a89c1 被标 blocked（reason=tool-loop），
+      //   Lead 在群里报"team_update 连续报参数不合格，钩子似乎把我的 status/note 丢掉了"。
+      //   用户看到的则是"团队卡住了"，而根因是 schema 层没约束住。
+      //
+      //   修法：把"至少一个"改成**两个互相独立的必填**里挑一个不可能被省掉的形式 ——
+      //   直接用 `required: ['task_id', 'status']` 把 status 变成硬必填。
+      //
+      //   代价与取舍：`status` 的 enum 里补上 `'note'` 这个哨兵值，语义是"我只追加证据、
+      //   不改状态"。这样"只写 note"的场景仍然走得通，而 schema 里没有任何可选分支，
+      //   约束解码没有"省略"的空间。
+      required: ['task_id', 'status'],
       additionalProperties: false,
     },
     output: {
@@ -664,7 +680,15 @@ function teamUpdateTool(rt) {
       //    这样"上一代的那个人"补得进去，"谁都不知道令牌的人"补不进去。
       //    带 `status` 的上报必须与**当前**令牌逐字相等。
       const attemptId = typeof args?.attempt_id === 'string' ? args.attempt_id : ''
-      const status = typeof args?.status === 'string' ? args.status : ''
+      /**
+       * `'note'` 是 schema 里的**哨兵值**，不是真状态（见该工具 `parameters` 的注释）。
+       *
+       * 它存在的唯一理由：`status` 变成硬必填之后，"只想追加一条证据、不改状态"
+       * 这个场景仍然需要一条合法路径。在这里就把它抹成"没有给 status"，
+       * 后面所有状态机逻辑（终态判定、`transitionError`）都不必知道它存在。
+       */
+      const rawStatus = typeof args?.status === 'string' ? args.status : ''
+      const status = rawStatus === 'note' ? '' : rawStatus
       const note = typeof args?.note === 'string' ? args.note.trim() : ''
       const summary = typeof args?.summary === 'string' ? args.summary : ''
       const error = typeof args?.error === 'string' ? args.error : ''
