@@ -3923,6 +3923,16 @@ export const manifest: MarketManifest = {
         directory: 'plugins/dsh-vyra-agent-team',
       },
       versions: {
+        '0.2.3': {
+          // 2026-12-09 00:00 UTC —— team_update 的 anyOf 约束失效 + 群聊 hook 顺序白屏。
+          publishTimestamp: 1796774400,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'f73538d080efc4da0c2e4737041f3988be609de4',
+            path: 'plugins/dsh-vyra-agent-team',
+          },
+        },
         '0.2.2': {
           // 2026-12-09 00:00 UTC —— 修复 @ 派活从未生效（pickTeam 未定义）。
           publishTimestamp: 1796774400,
