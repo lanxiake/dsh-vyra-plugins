@@ -1869,7 +1869,23 @@ function mergedStateHash(dst) {
  */
 export function rebuildMergedView(dst, opts = {}) {
   const state = loadSourcesState(dst)
-  const want = typeof opts.force === 'boolean' ? opts.force : state.mergedStateHash !== mergedStateHash(dst)
+  /**
+   * ⚠️ **派生目录存在也是判据的一部分**（2026-12-09 修复）。
+   *
+   * `mergedStateHash` 只对**输入**做哈希（core 文件内容 + 每个来源的 manifest +
+   * 禁用表 + 自定义专家），从不看 `merged/` 自己还在不在。于是一旦出现
+   * "hash 已持久化、派生目录却没了"的组合，`mergedStateHash(dst) === state.mergedStateHash`
+   * 恒成立，`want` 恒为 false —— **永久卡死，再也不会重建**。
+   *
+   * 这个组合不是假想：中断的 apply、用户清理目录、或任何在 rebuild 之后
+   * 删掉 `merged/` 的动作都会留下它。实测复现：目录被删后连跑两次
+   * `rebuildMergedView`，两次都返回 `{skipped:true}`，`roster.json` 始终不存在，
+   * 而 `list_experts` 就此永久报"合并花名册不可用"。
+   *
+   * 所以 roster 不在就**不许短路**：派生产物缺失时，"输入没变"不等于"输出还在"。
+   */
+  const rosterMissing = !existsSync(join(mergedDirOf(dst), 'roster.json'))
+  const want = rosterMissing || (typeof opts.force === 'boolean' ? opts.force : state.mergedStateHash !== mergedStateHash(dst))
   if (!want) return { skipped: true }
 
   const merged = mergedDirOf(dst)
@@ -2174,7 +2190,28 @@ export default {
     // T2 source-management runtime: migrate legacy experts, then keep the
     // merged stable roster view in sync. Both are idempotent.
     const migration = migrateLegacyExperts(dst, { log })
-    if (migration.registered || existsSync(sourcesJsonPath(dst))) {
+    /**
+     * ⚠️ **首次安装也要建**（2026-12-09 修复）。
+     *
+     * 原条件是 `migration.registered || existsSync(sources.json)` —— 两个都为 false 的
+     * 场景恰好就是**全新安装**：没有 legacy 专家可迁、`sources.json` 还没写过。于是
+     * `rebuildMergedView` 一次都不跑，`expert-sources/merged/roster.json` 永远不存在。
+     *
+     * 后果不是"少几个来源"，而是**核心专家也一起不可用**：`merged/` 是 roster 的唯一
+     * 产地（`rebuildMergedView` 先把目录 `rmSync` 掉再按 core + 启用来源重建），core
+     * 专家虽然已经被部署到 `skills/expert-orchestration/experts/`，但没有这次重建就
+     * 进不了花名册。表现就是用户看到的那条：
+     *
+     *   `list_experts() → 合并花名册不可用（expert-sources/merged/roster.json 缺失）`
+     *
+     * 而"去设置页下载来源再重启"这条提示是**误导**：用户下完来源、重启之后，
+     * `sources.json` 才第一次存在，rebuild 才第一次跑 —— 看起来像是"下载解决的"，
+     * 其实真正起作用的是那一次 rebuild。只要没装来源，这个错误就永远修不好。
+     *
+     * 所以判据改成"**名单本身缺失就必须建**"：`rebuildMergedView` 自带
+     * `mergedStateHash` 短路，内容没变时直接 `{ skipped: true }`，重复调用无代价。
+     */
+    if (migration.registered || existsSync(sourcesJsonPath(dst)) || !existsSync(join(mergedDirOf(dst), 'roster.json'))) {
       rebuildMergedView(dst, { log })
     }
 

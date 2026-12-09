@@ -51,6 +51,7 @@
   },
   "files": [
     "lib",
+    "test",
     "skills",
     "expert-lessons",
     "expert-methods",
@@ -92,5 +93,8 @@
     "@deepseek-ai/schemastery": {
       "optional": true
     }
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
   }
 }

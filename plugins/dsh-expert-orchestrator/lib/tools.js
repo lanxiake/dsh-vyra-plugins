@@ -2137,7 +2137,31 @@ export function registerExpertTools(ctx, { dst, providerName = 'spawn', getExper
         schema: {
           type: 'object',
           additionalProperties: false,
-          properties: { expert: { type: 'string', required: true }, answer: { type: 'string', required: true } },
+          /**
+           * ⚠️ `stopReason` 必须声明（2026-12-09 修复）。
+           *
+           * `runExpert` 在两条成功路径上都回传了 `{ expert, answer, stopReason }`
+           * （见本文件 ⑤埋点处：`return { expert, answer, stopReason: result?.stopReason ?? null }`
+           * 与续跑那条的 `stopReason: settle.stopReason`）。但这里是
+           * `additionalProperties: false` 且只声明了 `expert` / `answer`，于是宿主校验
+           * 直接判整次调用失败：
+           *
+           *   tool "summon_expert" returned invalid output:
+           *   "value.stopReason" is not a declared property (additionalProperties: false)
+           *
+           * 症状极具误导性：**专家其实已经跑完并给出了正确回答**，只是回包在最后一步被
+           * 校验挡掉，用户看到的是"专家用不了"。`summon_experts` 因为 `results` 用的是
+           * `items: {type:'json'}` 不校验内部，反而不受影响 —— 这也解释了为什么只有
+           * 单个召唤会坏。
+           *
+           * 声明成可空字符串：它是宿主的真实离散面（`completed` / `aborted` / …），
+           * 拿不到时上游给的是 `null`，不能写成 `required`。
+           */
+          properties: {
+            expert: { type: 'string', required: true },
+            answer: { type: 'string', required: true },
+            stopReason: { type: 'string' },
+          },
         },
         render: (_args, value) => [{ type: 'text', text: value.answer }],
       },

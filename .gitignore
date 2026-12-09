@@ -105,3 +105,6 @@ plugins/*/.probe/
 # nearly committed as source.
 *.orig
 *.rej
+# 根目录探针脚本（.probe/*.mjs）与专家路由遥测样本：都是本机运行时状态，不入库。
+/.probe/
+/.expert-routing/
