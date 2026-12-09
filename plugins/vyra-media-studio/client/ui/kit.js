@@ -814,7 +814,21 @@ export function Dialog({ title, subtitle, children, onClose, footer, wide }) {
   )
 }
 
-/** A toast shown for a moment. */
+/**
+ * A toast shown for a moment.
+ *
+ * The returned object is **stable across renders** — the same object identity
+ * for as long as the component lives, with `node` updated in place. That is not
+ * a micro-optimisation: every page lists `toast` in a `useCallback` dependency
+ * array (47 of them), so an object that is new on each render makes each of
+ * those callbacks new on each render. Where such a callback also feeds a
+ * `useEffect`, the effect re-runs, sets state, re-renders, and the page settles
+ * into an endless fetch loop — which reads as "the buttons do nothing" while the
+ * network tab shows thousands of requests.
+ *
+ * `show` is already stable; returning a fixed object keeps it that way for
+ * everything downstream.
+ */
 export function useToast() {
   const [message, setMessage] = useState(null)
   const timer = useRef(null)
@@ -824,10 +838,24 @@ export function useToast() {
     timer.current = setTimeout(() => setMessage(null), 3200)
   }, [])
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current) }, [])
+
   const node = message
     ? h('div', { className: `ms-toast${message.bad ? ' ms-bad' : ''}`, role: 'status' }, message.text)
     : null
-  return { show, node }
+
+  // One object for the component's whole life. `node` is read through a getter
+  // so it is always the current element without the object identity changing.
+  const latest = useRef(node)
+  latest.current = node
+  const stable = useRef(null)
+  if (stable.current === null) {
+    stable.current = { show }
+    Object.defineProperty(stable.current, 'node', {
+      enumerable: true,
+      get: () => latest.current,
+    })
+  }
+  return stable.current
 }
 
 /** A stable id for a form field, so a label can point at it. */

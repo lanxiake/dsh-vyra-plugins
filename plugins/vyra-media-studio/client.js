@@ -812,7 +812,17 @@ function useToast() {
     if (timer.current) clearTimeout(timer.current);
   }, []);
   const node = message ? (0, import_react.createElement)("div", { className: `ms-toast${message.bad ? " ms-bad" : ""}`, role: "status" }, message.text) : null;
-  return { show, node };
+  const latest = (0, import_react.useRef)(node);
+  latest.current = node;
+  const stable = (0, import_react.useRef)(null);
+  if (stable.current === null) {
+    stable.current = { show };
+    Object.defineProperty(stable.current, "node", {
+      enumerable: true,
+      get: () => latest.current
+    });
+  }
+  return stable.current;
 }
 
 // client/ui/guide.js
@@ -1146,8 +1156,13 @@ function AssistantPanel({ onClose }) {
   );
 }
 var ASSIST_CSS = `
+/* The host's overlay layer is click-through: the layer itself ignores pointer
+   events so it never blocks the app behind it, and each entry opts back in.
+   Without this the button draws but cannot be pressed, and the drawer would let
+   every click fall through to the page underneath. */
 .ms-assist-launch {
   position: fixed; right: 24px; bottom: 24px; z-index: 70;
+  pointer-events: auto;
   display: inline-flex; align-items: center; gap: 7px;
   padding: 10px 15px; border-radius: 999px; cursor: pointer;
   border: 1px solid var(--gh-line);
@@ -1160,6 +1175,7 @@ var ASSIST_CSS = `
 
 .ms-assist {
   position: fixed; top: 0; right: 0; bottom: 0; z-index: 70;
+  pointer-events: auto;
   width: min(420px, 94vw);
   display: flex; flex-direction: column;
   background-color: var(--gh-surface);
@@ -1304,7 +1320,7 @@ function AccountPage({ state, reload, toast, go: go2 }) {
   const removeFact = (0, import_react4.useCallback)(async (factId) => {
     if (!account?.id) return;
     const answer = await del(`/accounts/${account.id}/facts/${factId}`);
-    if (!answer?.ok) return toast("\u5220\u9664\u5931\u8D25", true);
+    if (!answer?.ok) return toast((answer?.errors ?? ["\u5220\u9664\u5931\u8D25"])[0], true);
     await reload();
   }, [account?.id, reload, toast]);
   const removePillar = (0, import_react4.useCallback)(async (pillar) => {
@@ -2271,7 +2287,7 @@ function DiscoverPage({ state, reload, toast, onOpenTeardown, go: go2 }) {
   }, [accountId, load, toast]);
   const setStatus = (0, import_react7.useCallback)(async (item, status) => {
     const answer = await post(`/discoveries/${item.id}/status`, { accountId, status });
-    if (!answer?.ok) return toast("\u66F4\u65B0\u5931\u8D25", true);
+    if (!answer?.ok) return toast((answer?.errors ?? ["\u66F4\u65B0\u5931\u8D25"])[0], true);
     await load();
   }, [accountId, load, toast]);
   const openTeardown = (0, import_react7.useCallback)(async (item) => {
@@ -2483,7 +2499,7 @@ function TeardownPage({ state, reload, toast, focus, go: go2 }) {
   const removeTeardown = (0, import_react8.useCallback)(async () => {
     if (!current) return;
     const answer = await del(`/teardowns/${current.id}?accountId=${accountId}`);
-    if (!answer?.ok) return toast("\u5220\u9664\u5931\u8D25", true);
+    if (!answer?.ok) return toast((answer?.errors ?? ["\u5220\u9664\u5931\u8D25"])[0], true);
     toast(answer.cited?.length ? `\u5DF2\u5220\u9664\uFF0C${answer.cited.length} \u6761\u9009\u9898\u7684\u6765\u6E90\u4F1A\u6807\u7EA2` : "\u5DF2\u5220\u9664");
     setCurrentId(null);
     await load();
@@ -2840,7 +2856,7 @@ function IdeasPage({ state, reload, toast, onDraft, go: go2 }) {
   }, [accountId, load, onDraft, reload, toast]);
   const removeOne = (0, import_react9.useCallback)(async (idea) => {
     const answer = await del(`/ideas/${idea.id}?accountId=${accountId}`);
-    if (!answer?.ok) return toast("\u5220\u9664\u5931\u8D25", true);
+    if (!answer?.ok) return toast((answer?.errors ?? ["\u5220\u9664\u5931\u8D25"])[0], true);
     toast(`\u5DF2\u5220\u9664 #${idea.no}`);
     await load();
     await reload();
@@ -3142,7 +3158,7 @@ function DraftDialog({ accountId, draft, hooks, desk, onClose, onChanged, toast 
   };
   const removeHook = async (hookId) => {
     const answer = await patch(`/drafts/${draft.id}`, { accountId, removeHookId: hookId });
-    if (!answer?.ok) return toast("\u79FB\u9664\u5931\u8D25", true);
+    if (!answer?.ok) return toast((answer?.errors ?? ["\u79FB\u9664\u5931\u8D25"])[0], true);
     await onChanged();
   };
   const stretch = async () => {
@@ -3189,7 +3205,7 @@ function DraftDialog({ accountId, draft, hooks, desk, onClose, onChanged, toast 
   };
   const remove = async () => {
     const answer = await del(`/drafts/${draft.id}?accountId=${accountId}`);
-    if (!answer?.ok) return toast("\u5220\u9664\u5931\u8D25", true);
+    if (!answer?.ok) return toast((answer?.errors ?? ["\u5220\u9664\u5931\u8D25"])[0], true);
     toast("\u5DF2\u5220\u9664\uFF0C\u9009\u9898\u56DE\u5230\u5F85\u5199");
     onClose();
     await onChanged();
@@ -3659,7 +3675,7 @@ function ReviewPage({ state, reload, toast, focus, go: go2 }) {
   const remove = (0, import_react12.useCallback)(async () => {
     if (!current) return;
     const answer = await del(`/publishes/${current.id}?accountId=${accountId}`);
-    if (!answer?.ok) return toast("\u5220\u9664\u5931\u8D25", true);
+    if (!answer?.ok) return toast((answer?.errors ?? ["\u5220\u9664\u5931\u8D25"])[0], true);
     toast("\u5DF2\u5220\u9664");
     setCurrentId(null);
     await load();
@@ -4288,21 +4304,21 @@ function TrashPage({ state, reload, toast, go: go2 }) {
   }, [accountId, load, reload, toast]);
   const purge = (0, import_react14.useCallback)(async (entry) => {
     const answer = await del(`/trash/${entry.id}?accountId=${accountId}`);
-    if (!answer?.ok) return toast("\u5220\u9664\u5931\u8D25", true);
+    if (!answer?.ok) return toast((answer?.errors ?? ["\u5220\u9664\u5931\u8D25"])[0], true);
     toast("\u5DF2\u5F7B\u5E95\u5220\u9664");
     await load();
     await reload();
   }, [accountId, load, reload, toast]);
   const emptyAll = (0, import_react14.useCallback)(async () => {
     const answer = await del(`/trash?accountId=${accountId}`);
-    if (!answer?.ok) return toast("\u6E05\u7A7A\u5931\u8D25", true);
+    if (!answer?.ok) return toast((answer?.errors ?? ["\u6E05\u7A7A\u5931\u8D25"])[0], true);
     toast(`\u5DF2\u6E05\u7A7A ${answer.removed} \u6761`);
     await load();
     await reload();
   }, [accountId, load, reload, toast]);
   const exportAll = (0, import_react14.useCallback)(async () => {
     const answer = await get("/export");
-    if (!answer?.ok) return toast("\u5BFC\u51FA\u5931\u8D25", true);
+    if (!answer?.ok) return toast((answer?.errors ?? ["\u5BFC\u51FA\u5931\u8D25"])[0], true);
     const blob = new Blob([JSON.stringify(answer.document, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
@@ -5724,12 +5740,14 @@ function MediaStudioApp() {
 
 // client/ui/icon.js
 var import_react19 = require("react");
-function Icon({ size = 18, className }) {
+var FALLBACK_SIZE = 18;
+function Icon({ size, className }) {
+  const pixels = typeof size === "number" && Number.isFinite(size) && size > 0 ? size : FALLBACK_SIZE;
   return (0, import_react19.createElement)(
     "svg",
     {
-      width: size,
-      height: size,
+      width: pixels,
+      height: pixels,
       viewBox: "0 0 24 24",
       fill: "none",
       stroke: "currentColor",

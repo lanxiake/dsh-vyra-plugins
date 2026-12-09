@@ -61,7 +61,7 @@ export function TrashPage({ state, reload, toast , go }) {
 
   const emptyAll = useCallback(async () => {
     const answer = await del(`/trash?accountId=${accountId}`)
-    if (!answer?.ok) return toast('清空失败', true)
+    if (!answer?.ok) return toast((answer?.errors ?? ['清空失败'])[0], true)
     toast(`已清空 ${answer.removed} 条`)
     await load()
     await reload()
@@ -70,7 +70,7 @@ export function TrashPage({ state, reload, toast , go }) {
   /** Write the whole workspace to a file the user picks a home for. */
   const exportAll = useCallback(async () => {
     const answer = await get('/export')
-    if (!answer?.ok) return toast('导出失败', true)
+    if (!answer?.ok) return toast((answer?.errors ?? ['导出失败'])[0], true)
     const blob = new Blob([JSON.stringify(answer.document, null, 2)], { type: 'application/json' })
     const url = URL.createObjectURL(blob)
     const anchor = document.createElement('a')

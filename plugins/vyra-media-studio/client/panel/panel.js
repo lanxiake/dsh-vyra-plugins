@@ -12,9 +12,8 @@
  * the user types. Nothing is accumulated here that the host does not already
  * own, so reopening the panel reads the same history.
  *
- * Visibility is scoped to the studio page: the studio publishes `active` while
- * it is mounted, and the panel shows itself only then. A global floating button
- * over every screen would be an intrusion the request did not ask for.
+ * The launcher is always present while the plugin is enabled — see the note
+ * below on why gating it on the studio page was a mistake.
  *
  * @module dsh-vyra-media-studio/client/panel
  */
@@ -26,30 +25,14 @@ import { get, post } from '../api.js'
 /**
  * Whether the studio page is currently on screen.
  *
- * A module-level store rather than React context: the page and the overlay are
- * separate slot registrations, so they share no tree. Two subscribers is all
- * this will ever have.
+ * The launcher is **not** gated on the studio page being on screen. An earlier
+ * version tried that: the page published its mount state into a module-level
+ * store and the overlay subscribed. It was the wrong trade — it coupled two
+ * slot registrations that the host mounts independently, and when the two ended
+ * up in different module instances the assistant simply never appeared, with
+ * nothing in the console to say why. An assistant that is sometimes invisible is
+ * worse than one that is always one click away.
  */
-let active = false
-const listeners = new Set()
-
-/** Called by the studio shell on mount and unmount. */
-export function setPanelHosted(hosted) {
-  if (active === hosted) return
-  active = hosted
-  for (const listener of listeners) listener(active)
-}
-
-/** Subscribe to the studio page's presence. */
-function useHosted() {
-  const [hosted, setHosted] = useState(active)
-  useEffect(() => {
-    listeners.add(setHosted)
-    setHosted(active)
-    return () => { listeners.delete(setHosted) }
-  }, [])
-  return hosted
-}
 
 /** How often the open panel asks for new records. */
 const POLL_MS = 1400
@@ -81,7 +64,6 @@ function merge(previous, incoming) {
  * @param {{ onClose?: () => void }} props
  */
 export function AssistantPanel({ onClose }) {
-  const hosted = useHosted()
   const [open, setOpen] = useState(false)
   const [messages, setMessages] = useState([])
   const [running, setRunning] = useState(false)
@@ -106,25 +88,19 @@ export function AssistantPanel({ onClose }) {
     setMessages((previous) => merge(previous, answer.messages ?? []))
   }, [])
 
-  // Poll only while the panel is open and the studio page is on screen. A
-  // closed panel costs nothing.
+  // Poll only while the panel is open. A closed panel costs nothing.
   useEffect(() => {
-    if (!open || !hosted || unavailable) return undefined
+    if (!open || unavailable) return undefined
     load()
     const timer = setInterval(load, POLL_MS)
     return () => clearInterval(timer)
-  }, [open, hosted, unavailable, load])
+  }, [open, unavailable, load])
 
   // Keep the newest message in view, the way any conversation does.
   useEffect(() => {
     const element = scroller.current
     if (element) element.scrollTop = element.scrollHeight
   }, [messages, running])
-
-  // Leaving the studio page closes the panel, so returning to it is deliberate.
-  useEffect(() => {
-    if (!hosted) setOpen(false)
-  }, [hosted])
 
   const send = useCallback(async () => {
     const text = draft.trim()
@@ -246,8 +222,13 @@ export function AssistantPanel({ onClose }) {
 
 /** The panel's own stylesheet, rendered with the panel so unmounting removes it. */
 const ASSIST_CSS = `
+/* The host's overlay layer is click-through: the layer itself ignores pointer
+   events so it never blocks the app behind it, and each entry opts back in.
+   Without this the button draws but cannot be pressed, and the drawer would let
+   every click fall through to the page underneath. */
 .ms-assist-launch {
   position: fixed; right: 24px; bottom: 24px; z-index: 70;
+  pointer-events: auto;
   display: inline-flex; align-items: center; gap: 7px;
   padding: 10px 15px; border-radius: 999px; cursor: pointer;
   border: 1px solid var(--gh-line);
@@ -260,6 +241,7 @@ const ASSIST_CSS = `
 
 .ms-assist {
   position: fixed; top: 0; right: 0; bottom: 0; z-index: 70;
+  pointer-events: auto;
   width: min(420px, 94vw);
   display: flex; flex-direction: column;
   background-color: var(--gh-surface);

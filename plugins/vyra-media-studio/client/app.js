@@ -19,8 +19,6 @@ import { createElement as h, useCallback, useEffect, useState } from 'react'
 import { get } from './api.js'
 import { CloudLayer, Button, Dot, Empty, Styles, useToast } from './ui/kit.js'
 import { GuideDialog } from './ui/guide.js'
-import { setPanelHosted } from './panel/panel.js'
-
 import { AccountPage } from './pages/account.js'
 import { AssetsPage } from './pages/assets.js'
 import { DiscoverPage } from './pages/discover.js'
@@ -132,13 +130,21 @@ export function MediaStudioApp() {
 
   useEffect(() => { reload() }, [reload])
 
-  // Tell the overlay assistant that the studio is on screen. The panel lives in
-  // `shell.overlay`, a sibling of `main`, so the two share no tree; this is how
-  // it knows to appear for this page and vanish for every other one.
-  useEffect(() => {
-    setPanelHosted(true)
-    return () => setPanelHosted(false)
-  }, [])
+  /**
+   * ⚠️ 这里**不再**向助手面板发布"本页已挂载"。
+   *
+   * 上一版让本页 `setPanelHosted(true)`、由 `shell.overlay` 里的助手订阅它，
+   * 借这个来"只在工作室页面显示助手"。`client/panel/panel.js` 的模块注释把
+   * 那次取舍判为错误并已移除：
+   *
+   *   > 它把两个**由宿主独立挂载**的 slot 注册耦合在一起；一旦两者落在不同的
+   *   > 模块实例里，助手就再也不会出现，而且控制台什么都不说。
+   *
+   * 面板被删掉之后，本文件这两行还在 —— esbuild 因此报
+   * `No matching export in "client/panel/panel.js" for import "setPanelHosted"`，
+   * 整个 client bundle 构建失败。**正确修法是删掉调用，不是把导出加回去**：
+   * 在把导出加回去，等于把那个已知会静默失效的设计重新接上。
+   */
 
   const accountId = state?.activeAccountId ?? null
   const counts = state?.counts ?? {}

@@ -58,21 +58,20 @@ describe('fence · rules', () => {
     assert.equal(fenceAllows({ method: 'POST', host: '127.0.0.1:53801' }).ok, true)
   })
 
-  /* The desktop shell and the CLI drive this server as local processes, not as
-   * a page: they send neither `Origin` nor `Sec-Fetch-Site`. Refusing them was
-   * the reason every write button in the plugin failed while every read worked.
-   * The relaxation is deliberately narrow — drop either signal and it is a
-   * browser again, and the write is refused. */
+  /* The desktop shell proxies its renderer's requests and can strip `Origin`
+   * while keeping `Sec-Fetch-Site: same-origin`. That pair never comes from a
+   * cross-site call, so it must pass; only a label that actually says
+   * "cross-site" — or a foreign `Origin` — is a refusal. */
+  it('admits a write whose Origin was stripped but still says same-origin', () => {
+    assert.equal(fenceAllows({
+      method: 'DELETE', host: '127.0.0.1:53801', secFetchSite: 'same-origin',
+    }).ok, true)
+  })
+
   it('admits a write from a local client that labels nothing', () => {
     assert.equal(fenceAllows({
       method: 'DELETE', host: '127.0.0.1:53801', origin: undefined, secFetchSite: undefined,
     }).ok, true)
-  })
-
-  it('still refuses a browser write that merely omitted its Origin', () => {
-    assert.equal(fenceAllows({
-      method: 'DELETE', host: '127.0.0.1:53801', secFetchSite: 'same-origin',
-    }).ok, false)
   })
 
   it('still refuses a labelled cross-site write', () => {

@@ -86,7 +86,7 @@ export function DiscoverPage({ state, reload, toast, onOpenTeardown , go }) {
 
   const setStatus = useCallback(async (item, status) => {
     const answer = await post(`/discoveries/${item.id}/status`, { accountId, status })
-    if (!answer?.ok) return toast('更新失败', true)
+    if (!answer?.ok) return toast((answer?.errors ?? ['更新失败'])[0], true)
     await load()
   }, [accountId, load, toast])
 

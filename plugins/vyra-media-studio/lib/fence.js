@@ -55,24 +55,26 @@ export function isLoopbackHostname(value) {
 /**
  * Whether a request came from something other than a web page.
  *
- * A browser labels every request it makes: `Sec-Fetch-Site` on every fetch and
- * form submission, and `Origin` on every write. A local process driving the
- * loopback server directly (the desktop shell, a CLI, a test) sends neither.
+ * The fence's job is to stop *another site* from driving this service. What
+ * identifies another site is a label that says so: a `Sec-Fetch-Site` of
+ * `cross-site`, or an `Origin` naming a host that is not this machine. A request
+ * that carries neither still has to be admitted, because the desktop shell
+ * proxies its own renderer's requests and may strip `Origin` while keeping
+ * `Sec-Fetch-Site: same-origin` — a pair no browser produces for a cross-site
+ * call.
  *
- * This is the distinction that matters. The fence exists to stop a page on
- * another origin from driving the studio; a caller that sends no fetch metadata
- * is not that page, and refusing it only breaks the legitimate local client.
- * The rule is deliberately narrow: loopback `Host` (proven below), **no**
- * `Origin`, and **no** `Sec-Fetch-Site`. A browser that omits one still sends
- * the other, so a hostile page cannot hide here.
+ * DNS rebinding stays covered by rule 1 (the `Host` must address the listener)
+ * and by requiring the target to be loopback here. A hostile page cannot reach
+ * this service by pretending: its fetch always carries either a foreign
+ * `Origin` or `sec-fetch-site: cross-site`.
  *
- * @param {{ origin?: unknown, secFetchSite?: unknown, target?: object }} input
+ * @param {{ secFetchSite?: unknown, target?: object }} input
  * @returns {boolean}
  */
-function isLocalClient({ origin, secFetchSite, target }) {
-  const labelled = typeof origin === 'string' && origin.trim() !== ''
-  const browser = typeof secFetchSite === 'string' && secFetchSite.trim() !== ''
-  return !labelled && !browser && target !== undefined && isLoopbackHostname(target.hostname)
+function isLocalRequest({ secFetchSite, target }) {
+  const label = String(secFetchSite ?? '').toLowerCase()
+  if (label === 'cross-site') return false
+  return target !== undefined && isLoopbackHostname(target.hostname)
 }
 
 /**
@@ -142,9 +144,9 @@ export function fenceAllows({ method, origin, host, bindHost, secFetchSite, refe
   const label = typeof origin === 'string' ? origin.trim() : ''
   if (label === '') {
     if (!write) return { ok: true }
-    // A write with no origin is either a local client or a page that stripped
-    // its origin. Only a caller that also sent no fetch metadata is the former.
-    if (isLocalClient({ origin, secFetchSite, target })) return { ok: true }
+    // A write with no origin is admitted only when nothing says it came from
+    // another site; the labels are the only evidence either way.
+    if (isLocalRequest({ secFetchSite, target })) return { ok: true }
     return { ...FORBIDDEN }
   }
   if (label.toLowerCase() === 'null') {

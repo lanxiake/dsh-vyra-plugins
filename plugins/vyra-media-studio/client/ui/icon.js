@@ -5,20 +5,31 @@
  * next, so the icon shows a page and an upward step rather than a film reel or
  * a pen. Size and colour come from the host, so it inherits the theme.
  *
+ * `size` is coerced rather than trusted: the host hands slot components a size
+ * *hint* that is not always a number (it passes an object through on some
+ * routes), and writing that straight into `width` renders the literal string
+ * `[object Object]` and logs a DOM error on every paint.
+ *
  * @module dsh-vyra-media-studio/client/ui/icon
  */
 
 import { createElement } from 'react'
 
+/** The size drawn when the host's hint is not a usable number. */
+const FALLBACK_SIZE = 18
+
 /**
  * @param {{ size?: number, className?: string }} props - the host's size hint.
  */
-export function Icon({ size = 18, className }) {
+export function Icon({ size, className }) {
+  const pixels = typeof size === 'number' && Number.isFinite(size) && size > 0
+    ? size
+    : FALLBACK_SIZE
   return createElement(
     'svg',
     {
-      width: size,
-      height: size,
+      width: pixels,
+      height: pixels,
       viewBox: '0 0 24 24',
       fill: 'none',
       stroke: 'currentColor',
