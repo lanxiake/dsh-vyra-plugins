@@ -242,7 +242,13 @@ export function isUserAuthored(message) {
  *   派活函数（装配层注入 `createGroupChannel(rt).say`，这样"出处凭据"仍然成立）。
  * @param {(sessionId: string) => string | null} input.teamOfSession
  *   这条会话属于哪支团队（团队自己的会话要**放行**）。
- * @param {string} input.teamId - 默认团队（会话没归属时用它）。
+ * @param {string | (() => (string | Promise<string>))} input.teamId
+ *   默认团队（会话没归属时用它）。
+ *
+ *   ★ **可以是一个函数**：装配层传函数时，它只在**真的要派活**（第 ④ 步）才被求值。
+ *   这一步很要紧：`agent/pre-step` 是**每个 step 都跑**的热路径（一轮里可能十几次），
+ *   而挑团队要读盘。早先的写法在函数入口就 `await` 一次，于是"用户随手说一句话"
+ *   也会触发一遍目录扫描 —— 派不派活都付这个代价。
  * @param {(message: string) => void} [input.log]
  * @returns {Promise<{ handled: boolean, reason: string, dispatched?: object }>}
  */
@@ -309,7 +315,18 @@ export async function dispatchMentionedInStep({ rt, payload, say, teamOfSession,
     history,
   })
   try {
-    const outcome = await say(teamId, enriched, { via: 'mention', names, sessionId, originalText: text })
+    /**
+     * 到这一步才解析目标团队：只有真的命中 `@` 时，读盘才是值得付的代价。
+     *
+     * 解析不出来（一支能干的团队都没有）就**放行** —— 用户那句话得有个回答，
+     * 而不是被一个"没人接"的判定拦住。
+     */
+    const resolved = typeof teamId === 'function' ? await teamId() : teamId
+    if (!filled(resolved)) {
+      log('@ 跳过：当前没有任何可用的团队')
+      return { handled: false, reason: 'no-team' }
+    }
+    const outcome = await say(resolved, enriched, { via: 'mention', names, sessionId, originalText: text })
     const dispatched = isRecord(outcome) ? outcome : { raw: outcome }
     log(`@ 派活：${names.join(', ')} → ${JSON.stringify(dispatched).slice(0, 200)}`)
     /**

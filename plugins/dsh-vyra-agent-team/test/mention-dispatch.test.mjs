@@ -61,6 +61,46 @@ test('★ isUserAuthored：只认 source.kind === "user"', () => {
 })
 
 // ---------------------------------------------------------------------------
+// teamId 惰性求值（热路径不能每个 step 都读盘）
+// ---------------------------------------------------------------------------
+
+test('★ teamId 传函数时，只在命中 @ 时才求值（没有 @ 就不读盘）', async () => {
+  let calls = 0
+  const teamId = () => {
+    calls += 1
+    return 't_lazy'
+  }
+
+  // ① 没有 @：整条路径都不该碰团队目录。
+  const idle = await dispatchMentionedInStep(base({
+    payload: { agent: { sessionId: 'user-session-1' }, messages: [userMessage('今天天气怎么样')] },
+    teamId,
+  }))
+  assert.equal(idle.handled, false)
+  assert.equal(idle.reason, 'no-mention')
+  assert.equal(calls, 0, '★ 没提任何人时不该读盘（agent/pre-step 每个 step 都跑）')
+
+  // ② 命中 @：这时才求值，且只求一次。
+  let said = null
+  const sent = await dispatchMentionedInStep(base({
+    say: async (id, text) => { said = { id, text }; return { ok: true } },
+    teamId,
+  }))
+  assert.equal(sent.handled, true)
+  assert.equal(calls, 1, '命中 @ 时求值一次，且只一次')
+  assert.equal(said.id, 't_lazy')
+})
+
+test('★ teamId 函数解析不出团队时放行（不拦这一轮）', async () => {
+  const outcome = await dispatchMentionedInStep(base({
+    teamId: async () => '',
+    say: async () => { throw new Error('不该被调用') },
+  }))
+  assert.equal(outcome.handled, false, '★ 没有可用团队时必须放行，用户那句话得有人回答')
+  assert.equal(outcome.reason, 'no-team')
+})
+
+// ---------------------------------------------------------------------------
 // 四条判据
 // ---------------------------------------------------------------------------
 

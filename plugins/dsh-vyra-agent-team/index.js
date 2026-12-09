@@ -2663,6 +2663,37 @@ function subscribePreStep(ctx, rt, warn, log) {
    * 不需要读盘查名册（那会把这个热路径变成每轮一次 IO）。
    */
   const teamOfSession = (sessionId) => (String(sessionId ?? '').startsWith('agent-team-') ? 'team' : null)
+  /**
+   * 挑一个默认团队（`@` 派活的目标）。
+   *
+   * ## 为什么"第一个"就够了
+   *
+   * 用户在日常会话里 `@架构师`，心里只有一个团队 —— 面板里当前那个。多团队并存时
+   * 也没有第二个人能替用户决定"这句话该给哪一支"，所以取**第一支能干活**的团队，
+   * 与面板侧 `pickTeam()` 的既有口径一致。
+   *
+   * ## 为什么必须异步
+   *
+   * 团队目录要读盘（`rt.listTeams()`），而 `agent/pre-step` 的 handler 是异步的 ——
+   * 直接把 `await` 放在 handler 里即可。**绝不能**在这里退回同步读：先前那版正是把
+   * 一个不存在的东西（`pickTeam`）当成同步函数直接调用，`ReferenceError` 被外层 `catch`
+   * 兜成"放行给当前会话"，于是 `@` 永远只在自己会话里说一句、从不派活 ——
+   * 而日志里那句话看起来像是"设计如此"。
+   *
+   * @returns {Promise<string>} 团队 id；一支能干的都没有时回空串。
+   */
+  const pickTeamId = async () => {
+    try {
+      const listed = await rt.listTeams()
+      const teams = Array.isArray(listed?.teams) ? listed.teams : []
+      // 停摆的团队不接活：`halted` 的先跳过，否则派进去也没人跑。
+      const usable = teams.find((team) => String(team?.id ?? '') !== '' && team?.halted !== true)
+      return String(usable?.id ?? '')
+    } catch {
+      // 读不出来就当没有团队：handler 会走"没有团队"的放行分支，不会白拦这一轮。
+      return ''
+    }
+  }
   /** 派活函数：必须拿"用户凭据"，与面板群输入框完全等价。 */
   const say = async (teamId, text, options) => {
     /**
@@ -2698,12 +2729,22 @@ function subscribePreStep(ctx, rt, warn, log) {
       // 日志失败不影响派活。
     }
     try {
+      /**
+       * 传**函数**而不是预算好的值。
+       *
+       * `agent/pre-step` 是每个 step 都跑的热路径（一轮里可能十几次），而挑团队要读盘。
+       * 派活模块只在真的命中 `@` 时才调它 —— 所以"随手说一句话"不再触发目录扫描。
+       *
+       * 早先这里写的是 `pickTeam()`，一个从未存在过的标识符：它抛 `ReferenceError`
+       * 后被下面的 `catch` 兜成"放行给当前会话"，于是 `@` 一直不派活，
+       * 而日志看起来完全正常。
+       */
       const outcome = await dispatchMentionedInStep({
         rt,
         payload,
         say,
         teamOfSession,
-        teamId: pickTeam(),
+        teamId: pickTeamId,
         /**
          * 派活路径的诊断日志。
          *
