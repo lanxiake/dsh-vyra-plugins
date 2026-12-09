@@ -3402,6 +3402,9 @@
             "url": "https://gitcode.com/qq_42997950111111111111111sfq/dsh-vyra-plugins.git",
             "commit": "7ccd1a85e07e5227724ec86c9ee09790b4e1e224",
             "path": "plugins/vyra-media-studio"
+          },
+          "engines": {
+            "dsh": ">=0.2.1-rc.5 <0.3.0"
           }
         },
         {
@@ -3412,6 +3415,9 @@
             "url": "https://gitcode.com/qq_42997950111111111111111sfq/dsh-vyra-plugins.git",
             "commit": "b12c79108baab393fb307116974a3d48d94453f2",
             "path": "plugins/vyra-media-studio"
+          },
+          "engines": {
+            "dsh": ">=0.2.1-rc.5 <0.3.0"
           }
         }
       ],
