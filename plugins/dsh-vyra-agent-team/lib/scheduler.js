@@ -780,7 +780,20 @@ function taskText(rt, { taskId, attemptId, subject, description, workRef, fromNa
   const goal = [subject, description].filter((part) => typeof part === 'string' && part !== '').join('\n\n')
     || `任务 ${taskId}`
   // 收尾所需的**两样事实**：它们是消息的一部分，不是"模型可以自己推"的东西。
-  const ticketLines = `任务：${taskId}\n令牌：${attemptId}`
+  //
+  // ★ 2026-12-10 真机：只写「令牌：att_xxx」时，模型**不会**把它填进 `attempt_id`。
+  //   会话日志里一个弱模型连发三次 `{"status":"in_progress","task_id":"k_..."}` ——
+  //   令牌字段整个没有，于是 stale 报错、原样重发、熔断。中文"令牌"与参数名
+  //   `attempt_id` 之间那一步对应关系，对模型不是自动的。
+  //
+  //   所以这里把**参数名与一行可直接照抄的调用**一起写进去。多几行字换掉一整类
+  //   "任务永远收不了尾"，值得。
+  const ticketLines = [
+    `任务：${taskId}`,
+    `令牌：${attemptId}`,
+    `收尾时调用 team_update，把上面两个值原样放进参数：`
+      + `{"task_id":"${taskId}","attempt_id":"${attemptId}","status":"completed","summary":"一句话结论"}`,
+  ].join('\n')
   const isChat = kind === 'chat'
   const custom = typeof rt.renderText === 'function' && !isChat ? rt.renderText : null
   let body

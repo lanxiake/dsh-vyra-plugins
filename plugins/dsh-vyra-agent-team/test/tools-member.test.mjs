@@ -290,15 +290,28 @@ describe('★ team_update：attempt_id 不匹配 → 拒绝，message 含 stale'
     }
   })
 
-  test('★ 缺 attempt_id：同样拒绝成 stale（不替你猜"大概是这一代"）', { timeout: TIMEOUT_MS }, async () => {
+  test('★ 缺 attempt_id：拒绝，并给出可直接照抄的完整参数（不替你猜"大概是这一代"）', { timeout: TIMEOUT_MS }, async () => {
+    /**
+     * 2026-12-10 真机：文案曾经只说"令牌要么是这个要么是那个"，模型读不出
+     * "必须由我把它填进参数"，于是**原样重发同一个两键 JSON 到熔断**
+     * （会话日志里三次 `{"status":"in_progress","task_id":"k_..."}`）。
+     *
+     * 所以断言从"含 stale 这个词"改成三条更贴近病因的：
+     *   ① 必须点明是**缺字段**（不能只说是过期 —— 那会让模型"等下一次派活"）
+     *   ② 必须把令牌值本身写出来（它就在任务字段里，不是秘密）
+     *   ③ 必须给出可照抄的完整 JSON（含 attempt_id），这是模型能自救的关键
+     */
     const { root, db } = await makeTeam()
     try {
-      const { taskId } = await claimedTask(root)
+      const { taskId, attemptId } = await claimedTask(root)
       const { rt } = makeRt({ root, db })
       const { result } = await asAlice(memberTools(rt), 'team_update', { task_id: taskId, status: 'completed' })
       assert.equal(result.ok, false)
-      assert.equal(result.code, 'stale')
-      assert.match(result.message, /stale/)
+      assert.equal(result.code, 'stale', 'code 仍归到 stale：它确实是"凭据不成立"这一族')
+      assert.match(result.message, /缺参数|没有 attempt_id/u, '① 要点明是缺字段')
+      assert.ok(result.message.includes(attemptId), '② 把令牌值写出来，模型不用往回翻')
+      assert.match(result.message, /"attempt_id"/u, '③ 给出含 attempt_id 的可照抄 JSON')
+      assert.match(result.message, /team_post/u, '反复失败时的退路要写清（别继续重试）')
       assert.equal((await taskOnDisk(root, taskId)).status, 'in_progress', '状态不动')
     } finally {
       db.close()

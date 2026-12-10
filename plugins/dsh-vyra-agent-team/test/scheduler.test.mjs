@@ -1868,6 +1868,39 @@ describe('★ 派活消息自带本代的 taskId 与 attemptId：成员拿它就
     }
   })
 
+  test('★ 正文要带一条「照抄就能收尾」的 team_update 参数（否则弱模型漏带 attempt_id 到熔断）', { timeout: TIMEOUT_MS }, async () => {
+    /**
+     * 2026-12-10 真机（审核，k_4a066982）：派活正文里有「令牌：att_xxx」，
+     * 但模型发出去的是 `{"status":"in_progress","task_id":"k_..."}` —— **令牌字段整个没有**。
+     * 连发三次、参数逐字相同，被 tool-loop-breaker 熔断标 blocked。
+     *
+     * 中文"令牌"与工具参数名 `attempt_id` 之间那一步对应，对模型不是自动的。
+     * 所以正文必须给一行**可直接改一个字就用**的调用样例。
+     */
+    const { root } = await makeTeam()
+    const db = await openLedger(root)
+    try {
+      const taskId = await addTask(root, db, { id: 'k_00000001', subject: '改接口' })
+      const { rt, delivered } = makeRt({ root, db })
+      const outcome = await dispatch(rt, ALICE, { byAgentId: LEAD })
+      assert.equal(outcome.ok, true, JSON.stringify(outcome))
+
+      const text = delivered.calls[0][1].text
+      // 关键：参数名 attempt_id 必须**原样**出现在正文里，且与值同在一行 JSON 中
+      assert.match(text, /"attempt_id"/u, '★ 正文要出现参数名 attempt_id（不是只有中文"令牌"）')
+      assert.match(text, new RegExp(`"attempt_id"\\s*:\\s*"${outcome.attemptId}"`, 'u'),
+        '★ 样例里的 attempt_id 就是这一单的令牌')
+      assert.match(text, new RegExp(`"task_id"\\s*:\\s*"${taskId}"`, 'u'),
+        '★ 样例里的 task_id 就是这一条任务')
+      // 老的两行仍要在（别的测试与 README 都按它解析）
+      const got = parseTicketLines(text)
+      assert.equal(got.taskId, taskId)
+      assert.equal(got.attemptId, outcome.attemptId)
+    } finally {
+      db.close()
+    }
+  })
+
   test('★ 闭环：用正文里的 task_id + attempt_id 调 team_update 能收尾（不 stale）', { timeout: TIMEOUT_MS }, async () => {
     // 这才是该有的断言：不是"消息里有 att_"，而是"成员能用它把活收掉"。
     const { root } = await makeTeam()
