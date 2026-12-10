@@ -3986,6 +3986,16 @@
       },
       "versions": [
         {
+          "version": "0.3.1",
+          "publishTimestamp": 1796902800,
+          "source": {
+            "type": "git",
+            "url": "https://gitcode.com/qq_42997950111111111111111sfq/dsh-vyra-plugins.git",
+            "commit": "8394304b3241332dbb6cac1ef0d5af71c9df80df",
+            "path": "plugins/dsh-vyra-xianyu-hunter"
+          }
+        },
+        {
           "version": "0.3.0",
           "publishTimestamp": 1796899200,
           "source": {

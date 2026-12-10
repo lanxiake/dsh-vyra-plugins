@@ -4056,6 +4056,16 @@ export const manifest: MarketManifest = {
         directory: 'plugins/dsh-vyra-xianyu-hunter',
       },
       versions: {
+        '0.3.1': {
+          // 2026-12-10 09:00 UTC —— main 指向真实入口 lib/index.js。
+          publishTimestamp: 1796902800,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '8394304b3241332dbb6cac1ef0d5af71c9df80df',
+            path: 'plugins/dsh-vyra-xianyu-hunter',
+          },
+        },
         '0.3.0': {
           // 2026-12-10 08:00 UTC —— 首次收录：AI 拆词搜索、相关性筛选、机会洞察与上架方案。
           publishTimestamp: 1796899200,
