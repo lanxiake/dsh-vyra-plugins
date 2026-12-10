@@ -589,7 +589,20 @@ function teamUpdateTool(rt) {
       //   代价与取舍：`status` 的 enum 里补上 `'note'` 这个哨兵值，语义是"我只追加证据、
       //   不改状态"。这样"只写 note"的场景仍然走得通，而 schema 里没有任何可选分支，
       //   约束解码没有"省略"的空间。
-      required: ['task_id', 'status'],
+      // ★ `attempt_id` 也必须是**硬必填**（2026-12-10 真机第二次根因）。
+      //
+      //   上面那段注释把机制说透了：约束解码会收敛到"满足 schema 的最短输出"，
+      //   而只有 `required` 里的字段才不会被省掉。`status` 修好之后，模型稳定生成的是
+      //
+      //       {"task_id":"k_...","status":"completed"}      ← 没有 attempt_id
+      //
+      //   于是它在"缺 attempt_id"上打转：文案越清楚（我把令牌值、照抄样例都写进去了），
+      //   它越明白自己缺一个字段，但**它的输出通道里那个字段根本不存在**。
+      //   真机表现：成员在 summary 里写"我的工具参数里没有 attempt_id 这个字段可填"。
+      //
+      //   所以把它加进 required。空串是合法值，留给"任务已结算、令牌已清空"时
+      //   纯追加证据（只传 note）那条路 —— 那条路本来就不校验令牌。
+      required: ['task_id', 'attempt_id', 'status'],
       additionalProperties: false,
     },
     output: {
@@ -714,35 +727,66 @@ function teamUpdateTool(rt) {
       }
 
       if (attemptId === '') {
-        // ★ 2026-12-10 真机：模型漏带 attempt_id 时会**原样重发**到熔断。
-        //
-        // 会话日志里它连发三次 `{"status":"in_progress","task_id":"k_4a066982"}` ——
-        // 令牌字段整个没有。旧文案只描述"令牌是哪一个"，没给"照抄这一行"的样例，
-        // 模型（弱一些的那几档尤其）读不出「必须由我把它填进参数里」，
-        // 于是每次都觉得"我这次已经带了"，发出去的还是那两键。
-        //
-        // 改法：像缺 status 的分支那样，**给一条可以直接改一个字段就用的完整示例**，
-        // 并把令牌值本身放进示例里（它就是任务字段，不是秘密）。
-        const tokenHint = task.attemptId ?? ''
-        const example = JSON.stringify({
-          task_id: taskId || 'k_xxx',
-          attempt_id: tokenHint === '' ? '<派活消息里给你的那枚令牌>' : tokenHint,
-          status: 'completed',
-          summary: '一句话结论',
-        })
+        /**
+         * 空串的两种情形要分开：
+         *
+         * 1. **纯追加证据（只传 note、不改状态）** —— 这是模块注释里承诺过的能力：
+         *    "终态任务补得进去"。任务结算时 `attemptId` 会被清空（`scheduler` 的结算路径），
+         *    那条任务自己的会话此后**拿不出任何令牌**。要求令牌就等于让这条能力永不可达
+         *    （2026-12-02 评审 B-2 点过这个自相矛盾：能力承诺了，判据把它锁死）。
+         *    纯追加不改变状态，方向安全，所以不校验令牌 —— 与 `team_cancel` 同理。
+         *
+         * 2. **带 status 的上报** —— 仍然必须带令牌，否则任何人都能改任何任务的状态。
+         *    这里回一句能照抄的完整参数。
+         */
+        if (appendOnly) {
+          // 走到下面共用落盘路径即可；`nextStatus` 会是 null，只追加 evidence。
+        } else {
+          // ★ 2026-12-10 真机：模型漏带 attempt_id 时会**原样重发**到熔断。
+          //
+          //   会话日志里它连发三次 `{"status":"in_progress","task_id":"k_..."}`
+          //   —— 令牌字段整个没有。只描述"令牌是哪一个"不够，模型（弱模型尤其）
+          //   读不出「必须由我把它填进参数里」；后来 `attempt_id` 进了 `required`
+          //   才从输出层根治，这段文案是第二道保险：给一条改一个字就能用的样例。
+          const tokenHint = task.attemptId ?? ''
+          const example = JSON.stringify({
+            task_id: taskId || 'k_xxx',
+            attempt_id: tokenHint === '' ? '<派活消息里给你的那枚令牌>' : tokenHint,
+            status: 'completed',
+            summary: '一句话结论',
+          })
+          return refusal(
+            MEMBER_TOOL_CODE.STALE,
+            `【缺参数】你这次发来的参数里 attempt_id 是空的 —— 这不是"令牌过期"，是**少填了一个必填字段**，重发同样的参数永远还是这个结果。`
+              + `这一单当前的令牌是 ${tokenHint === '' ? '（任务已结算，没有令牌；要补话请只传 note）' : tokenHint}。`
+              + '请**原样照抄**下面这一行，只改 status 与 summary 里的内容：'
+              + example
+              + '。如果你已经连续两次发出同样的参数，说明你无法生成额外字段 —— 那时请改用 team_post 说明情况并结束本回合，不要继续重试。',
+            { taskId, currentAttemptId: task.attemptId ?? null, received: args ?? {} },
+          )
+        }
+      }
+      // ★ 纯追加证据（只 note、不改状态）在**令牌为空**时放行，但**带了错误令牌仍拒绝**。
+      //
+      //   为什么区分"空"与"错"：
+      //   - 空 = "我这条会话拿不到令牌"（终态结算后令牌被清空），这正是
+      //     模块注释承诺过的"终态任务补得进去"。方向安全（不改状态），放行。
+      //   - 错 = "我给了一个不属于这一代的令牌"。这不是缺信息，是**主张错误**：
+      //     它可能是别的任务/别人那一代的令牌，放行就等于让 stale 的调用往这条
+      //     工作记录里写东西（`tools-member.test.mjs` 有专门的用例钉这一点）。
+      const known = attemptId === ''
+        || task.attemptId === attemptId
+        || (Array.isArray(task.evidence) && task.evidence.some((item) => isRecord(item) && item.attemptId === attemptId))
+      const appendWithNoToken = appendOnly && attemptId === ''
+      if (!known && !appendWithNoToken) {
         return refusal(
           MEMBER_TOOL_CODE.STALE,
-          `【缺参数】你这次发来的参数里没有 attempt_id —— 这不是"令牌过期"，是**少了一个必填字段**，重发同样的参数永远还是这个结果。`
-            + `这一单当前的令牌是 ${tokenHint === '' ? '（任务已结算，没有令牌；要补话请只传 note）' : tokenHint}。`
-            + '请**原样照抄**下面这一行，只改 status 与 summary 里的内容：'
-            + example
-            + '。如果你已经连续两次发出同样的参数，说明你无法生成额外字段 —— 那时请改用 team_post 说明情况并结束本回合，不要继续重试。',
-          { taskId, currentAttemptId: task.attemptId ?? null, received: args ?? {} },
+          `stale：你带的 attempt_id 不是任务 ${taskId} 当前的这一代。`
+            + '这一单已经过期（被重派 / 已经结算 / 你拿的是旧的令牌）：不要重试，等下一次派活。',
+          { taskId, currentAttemptId: task.attemptId ?? null },
         )
       }
-      const known = task.attemptId === attemptId
-        || (Array.isArray(task.evidence) && task.evidence.some((item) => isRecord(item) && item.attemptId === attemptId))
-      if (!known || (status !== '' && task.attemptId !== attemptId)) {
+      if (status !== '' && task.attemptId !== attemptId) {
         return refusal(
           MEMBER_TOOL_CODE.STALE,
           `stale：你带的 attempt_id 不是任务 ${taskId} 当前的这一代。`
@@ -782,11 +826,17 @@ function teamUpdateTool(rt) {
             stale = true
             return
           }
-          // 锁内重判令牌（判据与锁外同源）：带状态的上报必须对当前令牌；
-          // 纯追加允许"当前令牌或这条任务自己记录过的旧令牌"。
-          const stillKnown = current.attemptId === attemptId
-            || (Array.isArray(current.evidence) && current.evidence.some((item) => isRecord(item) && item.attemptId === attemptId))
-          if (!stillKnown || (nextStatus !== null && current.attemptId !== attemptId)) {
+          // 锁内重判令牌（判据必须与锁外**逐字同源**，否则锁外放行、锁内判 stale，
+          // 用户看到的是"它说成功了但没生效"）：
+          //   - 带状态的上报 → 必须对当前令牌；
+          //   - 纯追加 + 令牌为空 → 放行（终态结算后令牌已清空，方向安全）；
+          //   - 纯追加 + 令牌非空 → 仍要认得（对当前这一代，或这条任务记录过的旧令牌）。
+          const stillKnown = nextStatus === null
+            ? (attemptId === ''
+                || current.attemptId === attemptId
+                || (Array.isArray(current.evidence) && current.evidence.some((item) => isRecord(item) && item.attemptId === attemptId)))
+            : current.attemptId === attemptId
+          if (!stillKnown) {
             stale = true
             return
           }
