@@ -1212,6 +1212,42 @@ async function dispatchTo(rt, teamId, agentId, text, notices) {
         gone = true
         throw Object.assign(new Error(`成员 ${agentId} 在派活之前已经离队`), { code: 'agent-gone' })
       }
+      /**
+       * ★ 用户再说一次话，就解开 `tool-loop` 熔断（2026-12-10 真机修复）。
+       *
+       * ## 那个自锁
+       *
+       * 熔断（`member.js` 的 tool-loop-breaker）会把成员标成 `blocked`。而
+       * `claimTicket` 的第一道闸就是"`blocked` 一律不派活"，自动解除却要求
+       * "这个成员又健康地跑完一轮"（`shouldClearBlock`）。于是：
+       *
+       *     blocked → 不派活 → 跑不了一轮 → 解除条件永不满足 → 永久 blocked
+       *
+       * 真机后果：昨天一次 `team_update` 熔断把 Lead 标 blocked，之后**所有** `@Lead`
+       * 都被判"排队"，用户等了 24249 秒没有任何回应 —— 而且那个 `team_update` 的
+       * 契约问题当天就修掉了（0.2.3），这个标记却还在，等于修复发不出去。
+       *
+       * ## 为什么是"用户发话"这个时点
+       *
+       * `tool-loop` 与"没配 key / 余额不足"不同：它不是用户去设置里改点什么才能解决的
+       * 事，而是**这一次的调用卡住了**。用户再次对它说话，本身就是"再试一次"的意图 ——
+       * 和 `NEEDS_USER` 那类必须让用户确认的情况不是一回事。
+       *
+       * 所以这里只解 `by === 'tool-loop-breaker'` 的那一种；其他 `blocked`（凭据/模型/
+       * 余额）仍然拦住，等用户真正修好。
+       */
+      const blockedNow = isRecord(team.agents[agentId].blocked) ? team.agents[agentId].blocked : null
+      if (blockedNow !== null && blockedNow.by === 'tool-loop-breaker') {
+        const next = { ...team.agents[agentId] }
+        delete next.blocked
+        team.agents[agentId] = next
+        logAt(rt, 'info', 'block.cleared-by-message', {
+          team: teamId,
+          agent: agentId,
+          reason: String(blockedNow.reason ?? ''),
+          since: blockedNow.at ?? null,
+        })
+      }
       // 先把推不出活来的 work 收掉，否则它会把这个成员永久占住（I1）。
       const reconciled = await reconcileOrphans(db, teamId, team, agentId)
       if (reconciled.settled.length > 0) {
