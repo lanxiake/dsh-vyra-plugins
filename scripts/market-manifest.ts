@@ -3936,6 +3936,16 @@ export const manifest: MarketManifest = {
         directory: 'plugins/dsh-vyra-agent-team',
       },
       versions: {
+        '0.2.7': {
+          // 2026-12-12 00:00 UTC —— attempt_id 进 required（第三个根因：模型生成不出该字段）。
+          publishTimestamp: 1797033600,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'd8a6daba8ebcba3365c82fb64b8c2a555be15c65',
+            path: 'plugins/dsh-vyra-agent-team',
+          },
+        },
         '0.2.6': {
           // 2026-12-11 00:00 UTC —— 面板派活路径解 tool-loop 熔断 + 派活正文自带可照抄参数。
           publishTimestamp: 1796947200,
