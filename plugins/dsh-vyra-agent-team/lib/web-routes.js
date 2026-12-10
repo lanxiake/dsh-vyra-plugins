@@ -2298,9 +2298,16 @@ async function attachWork(rt, teamId, taskId, task) {
        * 的修法都因为在外层再包一层 `mutateTeam` 而死锁）。顺带改成员记录不增加新的
        * 锁边界，也就没有新的死锁面。
        */
-      const target = task.assignee
+      /**
+       * `task` 是调用方传进来的参数（`attachWork(rt, teamId, taskId, task)`）。
+       * 这里用可选链：`task` 为 `undefined` 时，**先解熔断**这件事仍然成立
+       * （我们已经有 `taskId` 与 `teamId`，成员名从名册上取不到就跳过），
+       * 但不该因为调用方少传一个参数就抛错 —— 那个异常会冒到 `mutateOf` 外层，
+       * 变成一条看起来毫无关系的"写 outgoing 抛错"。
+       */
+      const target = typeof task?.assignee === 'string' ? task.assignee : ''
       const members = fresh?.agents
-      if (typeof target === 'string' && target !== '' && isRecord(members) && isRecord(members[target])) {
+      if (target !== '' && isRecord(members) && isRecord(members[target])) {
         const blockedNow = isRecord(members[target].blocked) ? members[target].blocked : null
         if (blockedNow !== null && blockedNow.by === 'tool-loop-breaker') {
           const next = { ...members[target] }
