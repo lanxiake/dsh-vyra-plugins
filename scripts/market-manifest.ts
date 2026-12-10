@@ -4062,7 +4062,7 @@ export const manifest: MarketManifest = {
           source: {
             type: 'git',
             url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
-            commit: '4f789c76584c331d53e679c60c2ac0dc0dba6594',
+            commit: '44f18a3a36f95bd834c21ae88292eb49aebe4105',
             path: 'plugins/dsh-vyra-xianyu-hunter',
           },
         },
