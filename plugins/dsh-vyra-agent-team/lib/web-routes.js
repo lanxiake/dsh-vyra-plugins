@@ -2267,6 +2267,56 @@ async function attachWork(rt, teamId, taskId, task) {
       if (record === undefined || record === null) return
       record.outgoing = { workId }
       record.updatedAt = nowOf(rt)
+      /**
+       * ★ 给一个被 `tool-loop-breaker` 锁住的成员派新活，等于"用户要他再试一次"，
+       * 所以顺手解开那把锁（2026-12-10 真机第二次撞上）。
+       *
+       * ## 为什么必须在这里做
+       *
+       * `group.js` 的`dispatchTo` 已经在"用户对成员说话"时解 `tool-loop-breaker`，
+       * 但那条自愈只覆盖 `send-user-message` 一条路。面板「建任务」走的是
+       * `opCreateTask → attachWork → 调度器 kick`，**完全绕开那个自愈**。
+       *
+       * 于是同一种自锁在派活路径上又出现一次：
+       *
+       *     blocked → claimTicket 第一道闸拒绝 → 不派活 → 跑不了一轮
+       *             → shouldClearBlock 永不满足 → 永久 blocked
+       *
+       * 真机症状（2026-12-10 我自己的团队验证出来的）：审核手上并发跑完三条任务后
+       * 熔断成 `blocked`，此后 `create-task` 派的活全部停在 `pending`，
+       * 日志里只有 `dispatch.refused reason=blocked`，界面上看起来"任务永远不消化"。
+       *
+       * ## 为什么只解这一种
+       *
+       * `tool-loop` 不是"用户得去设置里改点什么"才能解决的事，而是**这一次调用卡住了**；
+       * 用户既然又派了活，就是"再试一次"的意图。凭据/模型/余额那几种仍然拦住 —— 它们
+       * 真的修好了才会好，提前放行只会让失败再演一遍。
+       *
+       * ## 为什么放在这个闭包里
+       *
+       * 这里**已经**在一次 `mutateOf` 事务里（且不是嵌套调用 —— 早期两次"排队不消化"
+       * 的修法都因为在外层再包一层 `mutateTeam` 而死锁）。顺带改成员记录不增加新的
+       * 锁边界，也就没有新的死锁面。
+       */
+      const target = task.assignee
+      const members = fresh?.agents
+      if (typeof target === 'string' && target !== '' && isRecord(members) && isRecord(members[target])) {
+        const blockedNow = isRecord(members[target].blocked) ? members[target].blocked : null
+        if (blockedNow !== null && blockedNow.by === 'tool-loop-breaker') {
+          const next = { ...members[target] }
+          delete next.blocked
+          fresh.agents[target] = next
+          if (rt?.log && typeof rt.log.log === 'function') {
+            rt.log.log('info', 'block.cleared-by-task', {
+              team: teamId,
+              agent: target,
+              task: taskId,
+              reason: String(blockedNow.reason ?? ''),
+              since: blockedNow.at ?? null,
+            })
+          }
+        }
+      }
     })
   } catch (error) {
     return { workId: null, error: `写 outgoing 抛错：${String(error?.message ?? error)}` }
