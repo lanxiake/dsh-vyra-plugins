@@ -540,11 +540,15 @@ export function apply(ctx, config = {}) {
           const words = normalizeKeywords(parsed.搜索词 || parsed.keywords)
           if (!words.length) throw new Error('AI 没能从这个需求里拆出可用的搜索词')
           const created = []
-          // 关键一步：拆完词先验证「这个词在闲鱼上有没有货」。
-          // 没有货的词不建对象——否则就是建了个每天采集都为空的死对象。
-          const probes = await probeKeywords(
-            words.map((w) => w.word),
-            {
+          // 确认阶段（body.confirm）不再重跑预检：用户已经看过结果并勾好了，
+          // 再搜一遍既慢（每个词 10-30 秒）又没有意义。
+          let probes = []
+          if (body.confirm !== true) {
+            // 关键一步：拆完词先验证「这个词在闲鱼上有没有货」。
+            // 没有货的词不建对象——否则就是建了个每天采集都为空的死对象。
+            probes = await probeKeywords(
+              words.map((w) => w.word),
+              {
               snapshotOf: (word) => snapsByKeyword(word).items.length ? snapsByKeyword(word) : null,
               search: async (word) => {
                 await runCollect({
@@ -562,14 +566,50 @@ export function apply(ctx, config = {}) {
             },
             () => {},
           )
+          }
           const good = new Set(probes.filter((p) => p.ok).map((p) => p.word))
+          const skipped = probes.filter((p) => !p.ok).map((p) => ({ word: p.word, note: p.note }))
+          const understood = { core: parsed.核心需求 || '', buyer: parsed.目标买家 || '' }
+
+          // 预览模式：只把预检结果交回前端，等用户勾选确认后再建。
+          // 用户改过词的话，前端会把改后的词重新提交，走到下面的正常创建分支。
+          if (body.confirm !== true) {
+            return {
+              subjects: [],
+              exploded: true,
+              needsConfirm: true,
+              probes,
+              skipped,
+              understood,
+              candidates: words.map((w) => {
+                const p = probes.find((x) => x.word === w.word) || {}
+                const exists = subjects().some((s) => s.type === 'keyword' && s.name === w.word)
+                return {
+                  word: w.word,
+                  reason: w.reason || '',
+                  ok: p.ok === true,
+                  count: p.count ?? 0,
+                  supply: p.supply ?? null,
+                  note: p.note || '',
+                  source: p.source || '',
+                  exists,
+                  // 默认勾选：有货且不是已存在
+                  checked: p.ok === true && !exists,
+                }
+              }),
+            }
+          }
+
+          // 正常创建分支（body.words 来自用户的勾选/修改，为空时退回 AI 拆的原词）
+          const picked = Array.isArray(body.words) && body.words.length
+            ? body.words.map((w) => String(w || '').trim()).filter(Boolean)
+            : words.filter((w) => good.has(w.word)).map((w) => w.word)
+          const reasonOf = new Map(words.map((w) => [w.word, w.reason || '']))
 
           const list = subjects()
-          for (const w of words) {
-            // 没货且不是「无法判断」的词直接跳过
-            if (!good.has(w.word)) continue
+          for (const word of picked) {
             const subject = normalizeSubject(
-              { type: 'keyword', name: w.word, note: (w.reason || '').slice(0, 80), cadence: 'daily' },
+              { type: 'keyword', name: word, note: String(reasonOf.get(word) || '').slice(0, 80), cadence: 'daily' },
               TYPES,
             )
             if (!subject.id) subject.id = `keyword-${Date.now().toString(36)}-${created.length}`
@@ -588,13 +628,13 @@ export function apply(ctx, config = {}) {
             if (!latestNames.has(`${s.type}::${s.name}`)) latest.unshift(s)
           }
           state.saveSubjects(latest)
-          const skipped = probes.filter((p) => !p.ok).map((p) => ({ word: p.word, note: p.note }))
           return {
             subjects: created,
             exploded: true,
+            needsConfirm: false,
             probes,
             skipped,
-            understood: { core: parsed.核心需求 || '', buyer: parsed.目标买家 || '' },
+            understood,
           }
         }
         const subject = normalizeSubject(raw, TYPES)

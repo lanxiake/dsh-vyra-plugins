@@ -421,6 +421,18 @@ window.__ModuleLoader__.load({
 .xhy-insight h4 .sp{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}
 .xhy-insight p{margin:0;font-size:13px;line-height:1.7;word-break:break-word}
 .xhy-hl{color:#f0b429;font-weight:600}
+.xhy-cand{display:flex;gap:9px;align-items:flex-start;padding:9px 10px;border-radius:8px;
+  border:1px solid ${B};background:${L1};cursor:pointer}
+.xhy-cand.bad{opacity:.65}
+.xhy-cand .body{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+.xhy-cand .word{font-size:12.5px;font-weight:600;border:1px solid transparent;background:transparent;
+  color:${T1};padding:1px 4px;border-radius:4px;width:100%}
+.xhy-cand .word:focus{border-color:${BRAND};background:${BG};outline:none}
+.xhy-cand .meta{display:flex;gap:8px;font-size:10.5px;flex-wrap:wrap}
+.xhy-cand .meta .ok{color:#16a34a}
+.xhy-cand .meta .no{color:#ef4444}
+.xhy-cand .meta .have{color:${T3}}
+.xhy-cand .why{font-size:10.5px;color:${T3};white-space:normal;line-height:1.5}
 .xhy-rowacts{display:inline-flex;align-items:center;gap:3px}
 .xhy-rowdel{display:inline-flex;align-items:center;justify-content:center;width:21px;height:21px;
   border-radius:5px;border:1px solid ${B};background:${BG};color:${T3}}
@@ -1284,7 +1296,9 @@ window.__ModuleLoader__.load({
       const [itemsShown, setItemsShown] = useState(10)
       const [filterState, setFilterState] = useState({ mode: '', loading: false, error: '', stats: null, items: [] })
       const [showDropped, setShowDropped] = useState(false)
-      const [addItemForm, setAddItemForm] = useState(null) // null=关闭；{url,title,price,want,seller,region}
+      const [addItemForm, setAddItemForm] = useState(null)
+      // AI 拆词预览：{ core, buyer, items:[{word, reason, ok, count, supply, note, source, exists, checked}], busy }
+      const [explodePreview, setExplodePreview] = useState(null) // null=关闭；{url,title,price,want,seller,region}
       const [ovInfo, setOvInfo] = useState({ removed: 0, added: 0 })
       const [itemsSort, setItemsSort] = useState({ key: 'want', dir: 'desc' })
       const [watchSheet, setWatchSheet] = useState(false)
@@ -1674,6 +1688,16 @@ window.__ModuleLoader__.load({
           if (form.id) payload.id = form.id
           try {
             const data = await rpc('subjects.upsert', payload)
+            // 长句需求：AI 先拆词+预检，这里先给用户看，不直接建
+            if (data && data.needsConfirm) {
+              setExplodePreview({
+                core: (data.understood && data.understood.core) || name,
+                buyer: (data.understood && data.understood.buyer) || '',
+                items: Array.isArray(data.candidates) ? data.candidates : [],
+                busy: false,
+              })
+              return
+            }
             // 长句需求会被 AI 拆成多个词，一次建多个对象
             const created = Array.isArray(data.subjects) ? data.subjects : data.subject ? [data.subject] : []
             const subject = data.subject || created[0] || payload
@@ -1695,6 +1719,34 @@ window.__ModuleLoader__.load({
         },
         [ensureReport, loadSubjects, showToast],
       )
+
+      /** 用户在预览里勾好词后真正创建 */
+      const confirmExplode = useCallback(async () => {
+        const pv = explodePreview
+        if (!pv || pv.busy) return
+        const words = pv.items.filter((it) => it.checked && String(it.word || '').trim()).map((it) => it.word.trim())
+        if (!words.length) {
+          showToast('至少勾选一个词')
+          return
+        }
+        setExplodePreview({ ...pv, busy: true })
+        try {
+          const data = await rpc('subjects.upsert', { name: pv.core, type: 'keyword', confirm: true, words })
+          const created = Array.isArray(data.subjects) ? data.subjects : []
+          const names = created.map((s) => s.name + (s.existed ? '(已有)' : '')).join(' / ')
+          showToast(created.length ? `已建 ${created.length} 个：${names}` : '没有新建（都已在列表里）')
+          setExplodePreview(null)
+          setModal(null)
+          await loadSubjects()
+          if (created[0] && created[0].id) {
+            setSel(created[0].id)
+            ensureReport(created[0].id, true)
+          }
+        } catch (err) {
+          showToast(`创建失败：${String((err && err.message) || err)}`)
+          setExplodePreview((cur) => (cur ? { ...cur, busy: false } : cur))
+        }
+      }, [explodePreview, ensureReport, loadSubjects, showToast])
 
       const deleteSubject = useCallback(
         async (subject) => {
@@ -2403,6 +2455,7 @@ window.__ModuleLoader__.load({
           drill ? h(React.Fragment, null, h('div', { className: 'xhy-scrim', onClick: () => setDrill(null) }), renderDrill()) : null,
           renderWatchSheet(),
           renderAddItem(),
+          renderExplodePreview(),
 
           rep
             ? h('div', { className: 'xhy-grid2', key: 'charts' },
@@ -3568,6 +3621,65 @@ window.__ModuleLoader__.load({
                 h('th', { className: 'c' }, '想要'),
                 h('th', { className: 'c' }, '命中'))),
               h('tbody', null, bodyRows))))
+      }
+
+      /** AI 拆词预览：候选词 + 供给量 + 勾选 */
+      function renderExplodePreview() {
+        if (!explodePreview) return null
+        const pv = explodePreview
+        const toggle = (idx) => {
+          setExplodePreview((cur) => {
+            if (!cur) return cur
+            const items = cur.items.map((it, i) => (i === idx ? { ...it, checked: !it.checked } : it))
+            return { ...cur, items }
+          })
+        }
+        const setWord = (idx, word) => {
+          setExplodePreview((cur) => {
+            if (!cur) return cur
+            const items = cur.items.map((it, i) => (i === idx ? { ...it, word } : it))
+            return { ...cur, items }
+          })
+        }
+        const checkedCount = pv.items.filter((it) => it.checked && String(it.word || '').trim()).length
+        return h(React.Fragment, null,
+          h('div', { className: 'xhy-scrim', onClick: () => setExplodePreview(null) }),
+          h('div', { className: 'xhy-modal', role: 'dialog', 'aria-label': 'AI 拆词确认', style: { width: 'min(560px,94vw)' } },
+            h('div', { className: 'mhd' },
+              'AI 拆出的搜索词',
+              h('div', { className: 'sub' },
+                `${pv.core}${pv.buyer ? ' · ' + pv.buyer : ''}`,
+                h('div', { style: { marginTop: '4px' } }, '勾选要建的对象；没查到商品的会自动不建议勾。可以直接改词。'))),
+            h('div', { className: 'mbd' },
+              pv.items.map((it, i) =>
+                h('label', { key: i, className: `xhy-cand${it.ok ? '' : ' bad'}` },
+                  h('input', {
+                    type: 'checkbox',
+                    checked: Boolean(it.checked),
+                    disabled: pv.busy,
+                    onChange: () => toggle(i),
+                  }),
+                  h('div', { className: 'body' },
+                    h('input', {
+                      className: 'word',
+                      value: it.word,
+                      disabled: pv.busy,
+                      onChange: (ev) => setWord(i, ev.target.value),
+                    }),
+                    h('div', { className: 'meta' },
+                      it.ok
+                        ? h('span', { className: 'ok' }, `有货 · ${it.count} 条${it.supply ? ` · 供给 ${int(it.supply)}` : ''}${it.source === 'history' ? '（历史）' : ''}`)
+                        : h('span', { className: 'no' }, it.note || '没查到商品'),
+                      it.exists ? h('span', { className: 'have' }, '已在列表') : null),
+                    it.reason ? h('div', { className: 'why' }, it.reason) : null)))),
+            h('div', { className: 'mft' },
+              h('button', { type: 'button', className: 'xhy-btn', disabled: pv.busy, onClick: () => setExplodePreview(null) }, '取消'),
+              h('button', {
+                type: 'button',
+                className: 'xhy-btn primary',
+                disabled: pv.busy || checkedCount === 0,
+                onClick: () => confirmExplode(),
+              }, pv.busy ? '创建中…' : `建立 ${checkedCount} 个对象`))))
       }
 
       /** 手动添加样本商品的弹窗 */
