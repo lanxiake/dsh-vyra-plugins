@@ -3936,6 +3936,16 @@ export const manifest: MarketManifest = {
         directory: 'plugins/dsh-vyra-agent-team',
       },
       versions: {
+        '0.3.0': {
+          // 2026-12-13 00:00 UTC —— 群聊 Markdown 渲染。
+          publishTimestamp: 1797120000,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '213d7ed6959aaafe4fce0d0497c77bce6bf89a0e',
+            path: 'plugins/dsh-vyra-agent-team',
+          },
+        },
         '0.2.7': {
           // 2026-12-12 00:00 UTC —— attempt_id 进 required（第三个根因：模型生成不出该字段）。
           publishTimestamp: 1797033600,
