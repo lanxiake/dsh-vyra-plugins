@@ -3991,7 +3991,7 @@
           "source": {
             "type": "git",
             "url": "https://github.com/lanxiake/dsh-vyra-plugins.git",
-            "commit": "44f18a3a36f95bd834c21ae88292eb49aebe4105",
+            "commit": "837448581d51eaaf9718c723a737351fed9505ed",
             "path": "plugins/dsh-vyra-xianyu-hunter"
           }
         }
