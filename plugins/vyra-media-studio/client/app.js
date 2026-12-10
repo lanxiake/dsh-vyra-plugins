@@ -29,6 +29,7 @@ import { CalendarPage } from './pages/calendar.js'
 import { ReviewPage } from './pages/review.js'
 import { TodayPage } from './pages/today.js'
 import { TrashPage } from './pages/trash.js'
+import { ReachPage } from './pages/reach.js'
 import { ResearchPage } from './pages/research.js'
 import { PackagesPage } from './pages/packages.js'
 import { LoopPage } from './pages/loop.js'
@@ -81,6 +82,9 @@ const NAV = [
     items: [
       { id: 'assets', label: '资产库', glyph: '▤' },
       { id: 'account', label: '账号画像', glyph: '◉' },
+      // Sits with the base rather than in the workflow: it is not a step the
+      // user runs every day, it is where the outside world gets configured.
+      { id: 'reach', label: '采集来源', glyph: '⌁' },
       { id: 'trash', label: '回收站', glyph: '⌫', count: 'trash' },
     ],
   },
@@ -106,6 +110,7 @@ const TITLES = {
   review: ['复盘', '数据回来之后，把学到的写回画像和选题'],
   assets: ['资产库', '能反复用的零件都放这儿，下次选题直接拿'],
   account: ['账号画像', '后面所有判断，都是从这里长出来的'],
+  reach: ['采集来源', '外面那些平台开没开、要不要登录，都在这上面'],
   trash: ['回收站', '删掉的东西还在这，能捞回来'],
 }
 
@@ -129,22 +134,6 @@ export function MediaStudioApp() {
   }, [toast])
 
   useEffect(() => { reload() }, [reload])
-
-  /**
-   * ⚠️ 这里**不再**向助手面板发布"本页已挂载"。
-   *
-   * 上一版让本页 `setPanelHosted(true)`、由 `shell.overlay` 里的助手订阅它，
-   * 借这个来"只在工作室页面显示助手"。`client/panel/panel.js` 的模块注释把
-   * 那次取舍判为错误并已移除：
-   *
-   *   > 它把两个**由宿主独立挂载**的 slot 注册耦合在一起；一旦两者落在不同的
-   *   > 模块实例里，助手就再也不会出现，而且控制台什么都不说。
-   *
-   * 面板被删掉之后，本文件这两行还在 —— esbuild 因此报
-   * `No matching export in "client/panel/panel.js" for import "setPanelHosted"`，
-   * 整个 client bundle 构建失败。**正确修法是删掉调用，不是把导出加回去**：
-   * 在把导出加回去，等于把那个已知会静默失效的设计重新接上。
-   */
 
   const accountId = state?.activeAccountId ?? null
   const counts = state?.counts ?? {}
@@ -191,6 +180,7 @@ export function MediaStudioApp() {
     if (page === 'review') return h(ReviewPage, { ...shared, focus: focusId })
     if (page === 'today') return h(TodayPage, shared)
     if (page === 'trash') return h(TrashPage, shared)
+    if (page === 'reach') return h(ReachPage, shared)
     return h('div', { className: 'ms-page' }, h(Empty, null, '这一页还是空的。'))
   }
 

@@ -71,3 +71,48 @@
 | 自媒体工作台 | 否 | 派工跳过，正文可本机手写 |
 
 两处降级都会明确告知。
+
+---
+
+## 采集来源页（Agent Reach 配置）
+
+「底座 → 采集来源」这一页管的是外面那些平台：开没开、能做什么、要不要登录。
+
+要装什么，按官方方式（`uv tool install` + `agent-reach setup`）。注意 **npm 和 PyPI 上叫 `agent-reach` 的包不是这个项目**，那是另一个连 Nostr 的东西，而且根本没有命令行入口。真正的项目是 `Panniantong/Agent-Reach`。
+
+### 页面上的开关是真的
+
+点「启用」调的是 `agent-reach add <渠道>`，点「停用」调 `remove`。不是存一个偏好——它会真的下载或卸载那个渠道要用的工具，所以可能要几分钟。页面上那一行会显示「正在安装…」，其余按钮在这期间禁用，避免两个安装抢同一批工具。
+
+装失败时，页面显示的是**工具自己给的那句话**。比如：
+
+> 小红书：CloakBrowser could not be installed and no system Chrome was found
+
+这句话里有下一步。压成「失败」就把唯一有用的部分扔了，所以 `setChannel` 原样透传 `error.hint`。
+
+### 渠道的三种状态
+
+Agent Reach 把渠道分成三级，页面直接照搬，不自己发明：
+
+| 级别 | 含义 | 页面显示 |
+|---|---|---|
+| `default` | `setup` 时装好的 | 默认开启 |
+| `experimental` | 能用但平台反爬更严 | 实验性 |
+| `optional` | 存在但要手动 `add` | 需要手动开启 |
+
+**这一点会让人误判**：`agent-reach channels` 列出的是**所有支持的渠道**（14 个），包括从没装过的。如果照单全收，页面会告诉你「小红书可用」——但它可能连依赖都没下。所以只有 `default` 和 `experimental` 算开启，`optional` 单独列在「可以再打开」里。
+
+### 需要浏览器的渠道
+
+小红书、Reddit、X、LinkedIn、BOSS、雪球这些要登录的渠道，靠的是 Agent Reach 自己的浏览器后端（CloakBrowser）。**没有 Chrome 的机器上 `add` 会直接拒绝**，提示装 Chrome 或跑 `agent-reach browser setup`。
+
+它用的是自己的独立 profile（`~/.agent-reach/browser/profile`），不读你 Chrome 的密码库，也从不问你要密码——登录窗口由你本人操作。
+
+### 两条配置入口的分工
+
+| 你想做的事 | 在哪儿 |
+|---|---|
+| 开关渠道、看谁能做什么 | 采集来源页 |
+| 启用某个具体平台、登录、换账号 | 跟 AI 助手说（浮层里那句就行） |
+
+登录这件事**只能由人做**：Agent Reach 从不要密码，页面也不会替你填。所以登录入口没有做成按钮，而是留给你在弹出窗口里自己操作。

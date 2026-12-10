@@ -91,6 +91,17 @@ describe('chat · what the panel draws', () => {
     assert.equal(messages[0].text, '把这批线索拆了')
   })
 
+  it('hides the host context that arrives on the user channel', () => {
+    const messages = messagesOf([
+      userMessage(1, '<system-reminder>\nCurrent working directory: "C:\\\\x"\n</system-reminder>'),
+      userMessage(2, 'Time sampled while preparing turn 1, step 1: 2026-12-09'),
+      userMessage(3, '今天该写什么'),
+    ])
+    // Both of these reach the panel as `user/message`, so trusting the role
+    // prints the host's own bookkeeping as if the reader had typed it.
+    assert.deepEqual(messages.map((m) => m.text), ['今天该写什么'])
+  })
+
   it('draws a tool call as a named activity row, not as prose', () => {
     const messages = messagesOf([toolCall(3, 'media_studio_collect')])
     assert.deepEqual(messages.map((m) => [m.role, m.text]), [['tool', 'media_studio_collect']])

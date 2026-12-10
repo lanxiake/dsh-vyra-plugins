@@ -44,6 +44,25 @@ const BUBBLE = {
 }
 
 /**
+ * Whether a message is host bookkeeping rather than something a person said.
+ *
+ * The host delivers its own context on the user channel: a `<system-reminder>`
+ * block with the working directory and tool policy, and a separate `Time
+ * sampled while preparing turn N` line. A renderer that trusts `role === 'user'`
+ * prints them as if the reader had typed them, which is both ugly and a lie
+ * about who said what.
+ *
+ * The host half filters these too (`lib/chat.js`), and this copy is deliberate:
+ * a renderer must never put words in the user's mouth even when it is talking to
+ * an older host that has not been restarted yet.
+ */
+function isHostContext(text) {
+  const head = text.trimStart().slice(0, 40).toLowerCase()
+  if (head.startsWith('<system') || head.startsWith('<turn')) return true
+  return head.startsWith('time sampled while preparing')
+}
+
+/**
  * Merge a fresh page of messages into what is already drawn.
  *
  * Keyed by `seq` because that is the host's own ordering: polling returns a
@@ -54,7 +73,10 @@ const BUBBLE = {
 function merge(previous, incoming) {
   if (!Array.isArray(incoming) || incoming.length === 0) return previous
   const bySeq = new Map(previous.map((message) => [message.seq, message]))
-  for (const message of incoming) bySeq.set(message.seq, message)
+  for (const message of incoming) {
+    if (message.role === 'user' && isHostContext(message.text)) continue
+    bySeq.set(message.seq, message)
+  }
   return [...bySeq.values()].sort((a, b) => a.seq - b.seq)
 }
 
@@ -128,16 +150,22 @@ export function AssistantPanel({ onClose }) {
     load()
   }, [load])
 
-  if (!hosted) return null
-
   if (!open) {
-    return h('button', {
-      type: 'button',
-      className: 'ms-assist-launch',
-      onClick: () => setOpen(true),
-      title: '打开 AI 助手（和你对话的是一个真实的 DSH 会话）',
-      'aria-label': '打开 AI 助手',
-    }, h('span', { 'aria-hidden': 'true' }, '✦'), h('span', null, '助手'))
+    return h('div', null,
+      // The stylesheet has to be in **every** branch, not just the open one.
+      // Rendering it only beside the drawer left the launcher unstyled while
+      // closed: `position` fell back to `static`, so the button shrank to its
+      // text size in the top-left corner and disappeared under whatever the
+      // shell drew there. It looked like the assistant had never been installed.
+      h('style', null, ASSIST_CSS),
+      h('button', {
+        type: 'button',
+        className: 'ms-assist-launch',
+        onClick: () => setOpen(true),
+        title: '打开 AI 助手（和你对话的是一个真实的 DSH 会话）',
+        'aria-label': '打开 AI 助手',
+      }, h('span', { 'aria-hidden': 'true' }, '✦'), h('span', null, '助手')),
+    )
   }
 
   return h('aside', { className: 'ms-assist', role: 'complementary', 'aria-label': 'AI 助手' },
@@ -222,6 +250,35 @@ export function AssistantPanel({ onClose }) {
 
 /** The panel's own stylesheet, rendered with the panel so unmounting removes it. */
 const ASSIST_CSS = `
+/* The plugin's tokens are declared on the studio page's root element, and the
+   overlay lives outside that element. Every theme variable below therefore had
+   no value here: the drawer and the launcher came out with a transparent
+   background and invisible hairlines. The panel carries its own copy of the
+   mapping, scoped to its two roots. Host tokens are global, so this needs no
+   knowledge of the page. */
+.ms-assist, .ms-assist-launch {
+  --gh-surface: var(--dsw-alias-bg-layer-2);
+  --gh-wash: var(--dsw-alias-interactive-bg-hover);
+  --gh-fill: var(--dsw-alias-interactive-bg-active);
+  --gh-hover: var(--gh-wash);
+  --gh-ink: var(--dsw-alias-label-primary);
+  --gh-ink-2: var(--dsw-alias-label-secondary);
+  --gh-ink-3: var(--dsw-alias-label-tertiary);
+  --gh-line: var(--dsw-alias-border-l1);
+  --gh-line-soft: var(--dsw-alias-border-l2);
+  --gh-line-strong: var(--dsw-alias-border-l2);
+  --gh-accent: var(--dsw-alias-link);
+  --gh-on-accent: var(--dsw-alias-label-on-color);
+  --gh-ok: var(--dsw-alias-state-success-primary);
+  --gh-mint-soft: var(--dsw-alias-interactive-bg-hover);
+  --gh-font: var(--dsw-font-family), "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --gh-ease: cubic-bezier(.4, 0, .2, 1);
+  --gh-shadow: var(--dsw-elevation-soft);
+  --gh-shadow-hover: var(--dsw-elevation-prominent);
+  --gh-radius-card: var(--dsw-radius-lg);
+  --gh-radius-input: var(--dsw-radius-md);
+}
+
 /* The host's overlay layer is click-through: the layer itself ignores pointer
    events so it never blocks the app behind it, and each entry opts back in.
    Without this the button draws but cannot be pressed, and the drawer would let

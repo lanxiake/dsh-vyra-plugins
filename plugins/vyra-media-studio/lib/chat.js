@@ -34,6 +34,29 @@
 export const SETUP_SENTINEL = '[[media-studio-panel]]'
 
 /**
+ * Host-injected context that arrives as a `user/message` but is not the user.
+ *
+ * The host prepends a `<system-reminder>` block to turns that need environment
+ * facts (working directory, tool policy, the current time). It travels on the
+ * user channel, so a renderer that trusts `role === 'user'` prints the host's
+ * own bookkeeping as if the reader had typed it. Two markers cover what this
+ * host emits; anything starting with a `<` tag is treated as host context too,
+ * because a person does not open a message with an XML tag.
+ *
+ * @param {string} text
+ * @returns {boolean}
+ */
+function isHostContext(text) {
+  const head = text.trimStart().slice(0, 40).toLowerCase()
+  if (head.startsWith('<system-reminder>') || head.startsWith('<system') || head.startsWith('<turn')) return true
+  // The host stamps some turns with its own sampling note as a separate user
+  // message. Matching the opening words is brittle on purpose: if the host
+  // changes the wording the worst case is one extra bookkeeping line, never a
+  // lost user message.
+  return head.startsWith('time sampled while preparing')
+}
+
+/**
  * How many records one read asks for.
  *
  * The panel polls this endpoint while it is open, so the number bounds both the
@@ -97,6 +120,9 @@ export function messagesOf(records) {
     const text = textOf(data.message?.content ?? data.content).trim()
     if (text === '') continue
     if (text.startsWith(SETUP_SENTINEL)) continue
+    // Host-injected context rides the user channel; drawing it would put words
+    // in the reader's mouth that they never typed.
+    if (type === 'user/message' && isHostContext(text)) continue
 
     // The role is read from wherever this event type keeps it: a `user/message`
     // carries it at `data.role`, an `assistant/message` inside `data.message`.

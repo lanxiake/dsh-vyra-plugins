@@ -91,9 +91,20 @@ checks.push(['the draft dialog calls the outline route', /\/drafts\/\$\{draft\.i
  *     Any one of them missing leaves a panel that opens onto nothing. */
 const panel = readFileSync('client/panel/panel.js', 'utf8')
 checks.push(['index.js registers the assistant in shell.overlay', /slots\.register\(\s*\{\s*name:\s*'shell\.overlay'[\s\S]*?AssistantPanel/.test(entry)])
-checks.push(['app imports setPanelHosted', /import\s*\{[^}]*setPanelHosted[^}]*\}\s*from\s*'\.\/panel\/panel\.js'/.test(app)])
-checks.push(['app announces its presence to the panel', /setPanelHosted\(true\)/.test(app)])
-checks.push(['app withdraws it on unmount', /setPanelHosted\(false\)/.test(app)])
+/* 12. The launcher must not depend on another slot's mount state.
+ *     An earlier version published the page's presence into a module-level
+ *     store that the overlay subscribed to. Two slot registrations the host
+ *     mounts independently, coupled through module identity: when they landed in
+ *     different instances the assistant never appeared and nothing said why.
+ *     The check pins the removal, so the design cannot creep back. */
+checks.push(['the panel renders without a host-page signal', !/if \(!hosted\)/.test(panel)])
+checks.push(['the panel owns no cross-slot store', !/setPanelHosted|useHosted/.test(panel)])
+checks.push(['the launcher is not gated on another slot', /className:\s*'ms-assist-launch'/.test(panel)
+  && /if \(!open\) \{/.test(panel)])
+/* The overlay layer is click-through: an entry that does not opt back into
+ * pointer events draws but cannot be pressed. */
+checks.push(['the launcher opts into pointer events', /\.ms-assist-launch\s*\{[\s\S]*?pointer-events:\s*auto/.test(panel)])
+checks.push(['the open panel opts into pointer events', /\.ms-assist\s*\{[\s\S]*?pointer-events:\s*auto/.test(panel)])
 checks.push(['the panel polls the state route', /get\('\/chat\/state'\)/.test(panel)])
 checks.push(['the panel posts to the send route', /post\('\/chat\/send'/.test(panel)])
 checks.push(['the panel can stop a running turn', /post\('\/chat\/stop'/.test(panel)])
@@ -103,6 +114,19 @@ const api = readFileSync('lib/api.js', 'utf8')
 checks.push(['the host serves all four chat routes', ['/chat/state', '/chat/send', '/chat/stop', '/chat/reset']
   .every((route) => api.includes(`'${route}'`))])
 checks.push(['the host binds the panel to the real session service', /createPanelChat\(/.test(readFileSync('index.js', 'utf8'))])
+
+/* 13. The reach settings page. Its whole value is that the switch really
+ *     installs and removes, so the page must call the route and the host must
+ *     serve it; a page that only draws switches is the failure mode here. */
+const reachPage = readFileSync('client/pages/reach.js', 'utf8')
+checks.push(['app imports ReachPage', /import\s*\{[^}]*ReachPage[^}]*\}\s*from\s*'\.\/pages\/reach\.js'/.test(app)])
+checks.push(['nav offers 采集来源', /id:\s*'reach'/.test(app)])
+checks.push(['renderPage reaches 采集来源', /page === 'reach'/.test(app)])
+checks.push(['the page reads the channel catalogue', /get\('\/reach\/channels'\)/.test(reachPage)])
+checks.push(['the page toggles a channel over the wire', /post\(`\/reach\/channels\/\$\{channel\}`/.test(reachPage)])
+checks.push(['the page surfaces the tool\'s own reason', /answer\?\.errors/.test(reachPage)])
+checks.push(['the host serves the catalogue', /'GET', '\/reach\/channels'/.test(api)])
+checks.push(['the host serves the toggle', /'POST', '\/reach\/channels\/:name'/.test(api)])
 
 let failed = 0
 for (const [label, ok] of checks) {

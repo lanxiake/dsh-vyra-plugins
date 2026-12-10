@@ -28,6 +28,16 @@ const READ_TIMEOUT_MS = 20_000
 /** How long the availability probe may take. */
 const PROBE_TIMEOUT_MS = 8_000
 
+/**
+ * How long enabling one channel may take.
+ *
+ * `add` downloads that channel's tools — a browser backend, a CLI, a Python
+ * package — so this is minutes rather than seconds. The bound still exists:
+ * without one, a stalled download would hold the request until the socket dies
+ * and the user would see a spinner with no explanation.
+ */
+const CHANNEL_TIMEOUT_MS = 15 * 60_000
+
 /** A search answer that would not fit in memory is not a useful answer. */
 const MAX_OUTPUT_BYTES = 4 * 1024 * 1024
 
@@ -59,6 +69,46 @@ function describeFailure(error) {
 }
 
 /**
+ * Read the channel names out of whatever `agent-reach channels` printed.
+ *
+ * 1.6 answers one JSON object listing **every channel the CLI supports**, each
+ * tagged with a `level`: `default` (turned on by `setup`), `optional`, and
+ * `experimental`. Listing all fourteen as "available" would tell the reader that
+ * Xiaohongshu works when it has never been added, so only the levels this
+ * machine actually runs are reported. Pass `all` to get the full catalogue.
+ *
+ * 1.5 answered plain text, one channel per line, and had no levels; every line
+ * counted as available. Both formats are accepted, because a parser that only
+ * knows one turns an older or newer install into "installed but broken".
+ *
+ * @param {string} text
+ * @param {{ all?: boolean }} [options]
+ * @returns {string[]}
+ */
+export function parseChannels(text, { all = false } = {}) {
+  const raw = String(text ?? '').trim()
+  if (raw === '') return []
+
+  try {
+    const parsed = JSON.parse(raw)
+    const list = Array.isArray(parsed) ? parsed : parsed?.channels
+    if (Array.isArray(list)) {
+      return list
+        .filter((entry) => typeof entry === 'string' || all || (entry?.level ?? 'default') !== 'optional')
+        .map((entry) => (typeof entry === 'string' ? entry : entry?.name))
+        .filter((name) => typeof name === 'string' && /^[a-z][a-z0-9-]*$/iu.test(name))
+    }
+  } catch {
+    // Not JSON: the 1.5 line format.
+  }
+
+  return raw
+    .split(/\r?\n/u)
+    .map((line) => line.trim().split(/\s+/u)[0])
+    .filter((value) => value && /^[a-z][a-z0-9-]*$/iu.test(value))
+}
+
+/**
  * Whether the CLI is installed and which channels it reports.
  *
  * A missing CLI is a normal state — the page shows how to install it — so this
@@ -70,15 +120,136 @@ function describeFailure(error) {
 export async function probe({ command = 'agent-reach' } = {}) {
   try {
     const { stdout } = await run(command, ['channels'], { timeout: PROBE_TIMEOUT_MS, maxBuffer: MAX_OUTPUT_BYTES })
-    const channels = String(stdout)
-      .split(/\r?\n/u)
-      .map((line) => line.trim().split(/\s+/u)[0])
-      .filter((value) => value && /^[a-z][a-z0-9-]*$/iu.test(value))
-    return { installed: true, channels }
+    // 1.6 wraps every answer as `{ ok: false, error }` on failure while still
+    // exiting normally, so a successful spawn is not the same as a good answer.
+    let envelope
+    try {
+      envelope = JSON.parse(String(stdout))
+    } catch {
+      envelope = undefined
+    }
+    if (envelope && envelope.ok === false) {
+      const hint = envelope?.error?.hint ?? envelope?.error?.message ?? BLOCKED.unknown
+      return { installed: true, channels: [], hint }
+    }
+    return { installed: true, channels: parseChannels(stdout) }
   } catch (error) {
     if (error?.code === 'ENOENT') return { installed: false, channels: [], hint: BLOCKED.missing }
     // Installed but not answering: still useful to know it is not usable now.
     return { installed: true, channels: [], hint: describeFailure(error) }
+  }
+}
+
+/**
+ * Read the channel catalogue as settings the user can act on.
+ *
+ * `probe` answers "can I search right now" with a flat list. A settings page
+ * needs more per channel: whether it is on, what it can do, and — when it is on
+ * but still unusable — what is missing. The CLI already knows all of it in the
+ * `channels` answer, so this reads the same command once and shapes it, rather
+ * than shelling out per channel.
+ *
+ * @param {{ command?: string }} [options]
+ * @returns {Promise<{ installed: boolean, version?: string, channels: Array<object>, hint?: string }>}
+ */
+export async function catalog({ command = 'agent-reach' } = {}) {
+  try {
+    const { stdout } = await run(command, ['channels'], { timeout: PROBE_TIMEOUT_MS, maxBuffer: MAX_OUTPUT_BYTES })
+    let envelope
+    try {
+      envelope = JSON.parse(String(stdout))
+    } catch {
+      return { installed: true, channels: [], hint: BLOCKED.unknown }
+    }
+    if (envelope?.ok === false) {
+      return { installed: true, channels: [], hint: envelope?.error?.hint ?? envelope?.error?.message ?? BLOCKED.unknown }
+    }
+
+    const channels = (Array.isArray(envelope?.channels) ? envelope.channels : []).map((entry) => {
+      // `level` is how the CLI describes the channel's standing: `default` was
+      // turned on by setup, `optional` and `experimental` exist but need `add`.
+      // The settings page turns that into a switch, so the three states have to
+      // survive: on, installable, and on-but-needs-something.
+      const level = String(entry?.level ?? 'default')
+      const login = entry?.login
+      const actions = (Array.isArray(entry?.actions) ? entry.actions : [])
+        .map((action) => String(action?.name ?? ''))
+        .filter(Boolean)
+      return {
+        name: String(entry?.name ?? ''),
+        description: String(entry?.description ?? ''),
+        level,
+        // `default` and `experimental` ship enabled; `optional` must be added.
+        enabled: level === 'default' || level === 'experimental',
+        actions,
+        login: login === null || login === undefined
+          ? null
+          : {
+            via: String(login.via ?? ''),
+            loggedIn: login.logged_in === true ? true : login.logged_in === false ? false : null,
+            command: String(login.command ?? ''),
+          },
+      }
+    }).filter((entry) => entry.name !== '')
+
+    return { installed: true, channels }
+  } catch (error) {
+    if (error?.code === 'ENOENT') return { installed: false, channels: [], hint: BLOCKED.missing }
+    return { installed: true, channels: [], hint: describeFailure(error) }
+  }
+}
+
+/**
+ * Turn one channel on or off.
+ *
+ * `add` downloads and installs that channel's tools and can take minutes, so it
+ * gets its own generous timeout and its failure is reported as the channel's
+ * state rather than as a thrown error — the settings page has to be able to say
+ * "Xiaohongshu needs a browser" instead of "failed".
+ *
+ * @param {string} channel
+ * @param {{ enable: boolean, command?: string }} options
+ * @returns {Promise<{ ok: boolean, channel: string, enabled: boolean, message: string }>}
+ */
+export async function setChannel(channel, { enable, command = 'agent-reach' } = {}) {
+  const name = String(channel ?? '').trim()
+  if (!/^[a-z][a-z0-9-]*$/iu.test(name)) {
+    return { ok: false, channel: name, enabled: false, message: '渠道名不合法' }
+  }
+  const verb = enable ? 'add' : 'remove'
+  try {
+    const { stdout } = await run(command, [verb, name], { timeout: CHANNEL_TIMEOUT_MS, maxBuffer: MAX_OUTPUT_BYTES })
+    let envelope
+    try {
+      envelope = JSON.parse(String(stdout))
+    } catch {
+      envelope = undefined
+    }
+    // `add` reports a failed install inside a successful process, with a hint
+    // that names the actual blocker ("CloakBrowser could not be installed and no
+    // system Chrome was found"). Passing that through is the whole point: the
+    // user can act on it, and "失败" leaves them with nothing to do.
+    if (envelope?.ok === false) {
+      const hint = envelope?.error?.hint ?? envelope?.error?.message ?? '没成功'
+      return { ok: false, channel: name, enabled: false, message: hint }
+    }
+    return {
+      ok: true,
+      channel: name,
+      enabled: enable,
+      message: enable ? `${name} 已启用` : `${name} 已停用`,
+    }
+  } catch (error) {
+    if (error?.code === 'ENOENT') return { ok: false, channel: name, enabled: false, message: BLOCKED.missing }
+    if (error?.killed || error?.signal === 'SIGTERM') {
+      return {
+        ok: false,
+        channel: name,
+        enabled: false,
+        message: `等了 ${Math.round(CHANNEL_TIMEOUT_MS / 60000)} 分钟还没装完；网络慢的话稍后重试，已经装好的部分不用重装`,
+      }
+    }
+    return { ok: false, channel: name, enabled: false, message: describeFailure(error) }
   }
 }
 
@@ -151,7 +322,12 @@ export async function search(channel, query, { command = 'agent-reach' } = {}) {
       timeout: SEARCH_TIMEOUT_MS,
       maxBuffer: MAX_OUTPUT_BYTES,
     })
-    return { ok: true, leads: parseSearchOutput(stdout) }
+    // 1.6 reports a failed action inside a successful process: `{ ok: false,
+    // error }` with exit code 0. Treating that as success would hand an empty
+    // result list to the caller, which would then look like "nothing found".
+    const failure = envelopeFailure(stdout)
+    if (failure) return { ok: false, blocked: failure }
+    return { ok: true, leads: parseSearchOutput(unwrapEnvelope(stdout)) }
   } catch (error) {
     return { ok: false, blocked: describeFailure(error) }
   }
@@ -173,13 +349,70 @@ export async function read(url, { command = 'agent-reach' } = {}) {
   if (!/^https?:\/\//iu.test(target)) return { ok: false, blocked: '只接受 http(s) 链接' }
   try {
     const { stdout } = await run(command, ['read', target], { timeout: READ_TIMEOUT_MS, maxBuffer: MAX_OUTPUT_BYTES })
-    const text = String(stdout ?? '')
+    const failure = envelopeFailure(stdout)
+    if (failure) return { ok: false, blocked: failure }
+    const text = String(unwrapEnvelope(stdout) ?? '')
     const parsed = parseReadOutput(text, target)
     if (parsed.body.trim().length < MIN_USEFUL_BODY) return { ok: false, blocked: BLOCKED.shell }
     return { ok: true, ...parsed }
   } catch (error) {
     return { ok: false, blocked: describeFailure(error) }
   }
+}
+
+/**
+ * The 1.6 envelope's failure reason, or `undefined` when the answer is good.
+ *
+ * Agent Reach 1.6 exits 0 even when an action fails, and puts the reason in
+ * `error.hint`. A caller that only looks at the exit code reports "found
+ * nothing" for a login wall — the exact failure this adapter exists to make
+ * impossible.
+ *
+ * @param {unknown} stdout
+ * @returns {string | undefined}
+ */
+function envelopeFailure(stdout) {
+  const raw = String(stdout ?? '').trim()
+  if (!raw.startsWith('{')) return undefined
+  let parsed
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    return undefined
+  }
+  if (parsed?.ok !== false) return undefined
+  const reason = `${parsed?.error?.hint ?? ''} ${parsed?.error?.code ?? ''} ${parsed?.error?.message ?? ''}`.toLowerCase()
+  if (/login|登录|unauthori[sz]ed|401|403|cookie|验证/.test(reason)) return BLOCKED.login
+  if (/timeout|timed out/.test(reason)) return BLOCKED.timeout
+  return BLOCKED.unknown
+}
+
+/**
+ * Strip the 1.6 envelope so the parsers see the payload they expect.
+ *
+ * `result` holds the channel's own answer — often an object with `items` or a
+ * `text` field. Older CLIs printed the payload directly, so a non-envelope
+ * answer passes through untouched.
+ *
+ * @param {unknown} stdout
+ * @returns {unknown} the payload, or the input unchanged.
+ */
+function unwrapEnvelope(stdout) {
+  const raw = String(stdout ?? '').trim()
+  if (!raw.startsWith('{')) return stdout
+  let parsed
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    return stdout
+  }
+  if (parsed?.schema_version === undefined || parsed?.result === undefined) return stdout
+  const result = parsed.result
+  // A read answers with `text`; a search answers with a list under one of the
+  // usual names. Re-serialising keeps the parsers' single input type.
+  if (typeof result === 'string') return result
+  if (result?.text !== undefined) return String(result.text)
+  return JSON.stringify(result)
 }
 
 /**

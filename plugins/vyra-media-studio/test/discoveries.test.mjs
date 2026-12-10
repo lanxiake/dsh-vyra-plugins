@@ -18,7 +18,7 @@ import { createSqliteBackend } from '../lib/backend/sqlite.js'
 import { descriptor, openStore } from '../lib/store.js'
 import { createService } from '../lib/service.js'
 import {
-  BLOCKED, parseReadOutput, parseSearchOutput, probe, read, search,
+  BLOCKED, parseChannels, parseReadOutput, parseSearchOutput, probe, read, search,
 } from '../lib/bridge/agent-reach.js'
 import { normalizeUrl } from '../lib/discoveries.js'
 
@@ -100,8 +100,54 @@ describe('adapter · parsing', () => {
   })
 })
 
-describe('adapter · a missing CLI is a normal answer', () => {
-  it('reports the CLI as not installed instead of throwing', async () => {
+/**
+ * Agent Reach 1.6 wraps every answer in a JSON envelope and exits 0 even when
+ * the action failed. The CLI was installed on this machine and the adapter
+ * still reported "installed, no channels", because it was reading the envelope's
+ * keys as channel names. These fixtures are captured from the installed 1.6.1.
+ */
+describe('adapter · the 1.6 JSON envelope', () => {
+  const CHANNELS = JSON.stringify({
+    schema_version: 1,
+    ok: true,
+    channels: [
+      { name: 'github', level: 'default', actions: [] },
+      { name: 'bilibili', level: 'default', actions: [] },
+      { name: 'web', level: 'default', actions: [] },
+    ],
+  })
+
+  it('reads channel names out of the envelope', () => {
+    assert.deepEqual(parseChannels(CHANNELS), ['github', 'bilibili', 'web'])
+  })
+
+  /* `channels` lists every channel the CLI *supports*, including ones that
+   * `setup` never added. Reporting those as available would claim Xiaohongshu
+   * works on a machine where it has never been installed. */
+  it('leaves out channels that were never added', () => {
+    const withOptional = JSON.stringify({
+      schema_version: 1,
+      ok: true,
+      channels: [
+        { name: 'github', level: 'default' },
+        { name: 'xiaohongshu', level: 'optional' },
+      ],
+    })
+    assert.deepEqual(parseChannels(withOptional), ['github'])
+    assert.deepEqual(parseChannels(withOptional, { all: true }), ['github', 'xiaohongshu'])
+  })
+
+  it('never mistakes an envelope key for a channel', () => {
+    const names = parseChannels(CHANNELS)
+    for (const bad of ['schema_version', 'ok', 'channels']) assert.ok(!names.includes(bad))
+  })
+
+  it('still reads the 1.5 one-per-line answer', () => {
+    assert.deepEqual(parseChannels('github\nbilibili\n'), ['github', 'bilibili'])
+  })
+})
+
+describe('adapter · a missing CLI is a normal answer', () => {  it('reports the CLI as not installed instead of throwing', async () => {
     const answer = await probe({ command: 'definitely-not-a-real-command-xyz' })
     assert.equal(answer.installed, false)
     assert.match(answer.hint, /没装 Agent Reach/)

@@ -91,6 +91,22 @@ export function routesFor(service, reach, chat) {
       const answer = await reach.probe()
       return { ok: true, ...answer }
     }],
+
+    // ------------------------------------------------------- reach settings
+    //
+    // The settings page needs the whole catalogue, not just "which channels can
+    // search right now": a channel that exists but is switched off must be
+    // visible as switchable, and one that is on but needs a browser has to say
+    // so. `catalog` answers that; `setChannel` flips one.
+    ['GET', '/reach/channels', async () => {
+      const answer = await reach.catalog()
+      return { ok: true, ...answer }
+    }],
+    ['POST', '/reach/channels/:name', async ({ params, body }) => {
+      const enable = body?.enabled !== false
+      const answer = await reach.setChannel(params.name, { enable })
+      return { ok: answer.ok, ...answer, errors: answer.ok ? undefined : [answer.message] }
+    }],
     ['POST', '/discoveries/search', async ({ body }) => {
       const accountId = accountOf(undefined, body)
       const answer = await reach.search(body?.channel ?? 'xiaohongshu', body?.query)
@@ -323,8 +339,7 @@ export function routesFor(service, reach, chat) {
     }],
     ['POST', '/import', async ({ body }) => service.house.importAll(body?.document)],
 
-    // ----------------------------------------------------------------- chat
-    //
+    // ----------------------------------------------------------------- chat    //
     // The floating panel is a window onto a real DSH Session, so these four
     // routes are the whole of its transport: read the transcript, deliver a
     // message, stop a turn, start over. `chat` is absent on a host that has no
