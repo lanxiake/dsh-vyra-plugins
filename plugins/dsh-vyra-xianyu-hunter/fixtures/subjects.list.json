@@ -1,0 +1,282 @@
+{
+    "ok":  true,
+    "data":  {
+                 "subjects":  [
+                                  {
+                                      "id":  "kw-xhs",
+                                      "name":  "小红书下载",
+                                      "type":  "keyword",
+                                      "cadence":  "daily",
+                                      "pinned":  true,
+                                      "tags":  [
+                                                   "虚拟商品"
+                                               ],
+                                      "days":  2,
+                                      "latest":  {
+                                                     "day":  "2026-12-09",
+                                                     "supply":  5818,
+                                                     "sampled":  30,
+                                                     "priceMin":  1,
+                                                     "priceP25":  1,
+                                                     "priceMedian":  1.88,
+                                                     "priceP75":  2.88,
+                                                     "priceMax":  699,
+                                                     "wantSamples":  26,
+                                                     "wantTotal":  2551,
+                                                     "wantDensity":  98.12,
+                                                     "sortBy":  "default"
+                                                 },
+                                      "opportunity":  {
+                                                          "score":  67,
+                                                          "partial":  false,
+                                                          "breakdown":  [
+                                                                            {
+                                                                                "key":  "demand",
+                                                                                "label":  "需求密度",
+                                                                                "value":  98.12,
+                                                                                "score":  100,
+                                                                                "weight":  45
+                                                                            },
+                                                                            {
+                                                                                "key":  "supply",
+                                                                                "label":  "供给竞争",
+                                                                                "value":  5818,
+                                                                                "score":  25,
+                                                                                "weight":  30
+                                                                            },
+                                                                            {
+                                                                                "key":  "price",
+                                                                                "label":  "价格走向",
+                                                                                "value":  -3.1,
+                                                                                "score":  42,
+                                                                                "weight":  15
+                                                                            },
+                                                                            {
+                                                                                "key":  "inventory",
+                                                                                "label":  "库存匹配",
+                                                                                "value":  0.83,
+                                                                                "score":  83,
+                                                                                "weight":  10
+                                                                            }
+                                                                        ]
+                                                      },
+                                      "dataQuality":  {
+                                                          "trendOk":  true,
+                                                          "minSampleOk":  true,
+                                                          "notes":  [
+
+                                                                    ]
+                                                      }
+                                  },
+                                  {
+                                      "id":  "kw-dy",
+                                      "name":  "抖音下载",
+                                      "type":  "keyword",
+                                      "cadence":  "daily",
+                                      "pinned":  false,
+                                      "tags":  [
+                                                   "虚拟商品"
+                                               ],
+                                      "days":  2,
+                                      "latest":  {
+                                                     "day":  "2026-12-09",
+                                                     "supply":  21340,
+                                                     "sampled":  30,
+                                                     "priceMin":  1,
+                                                     "priceP25":  1,
+                                                     "priceMedian":  1,
+                                                     "priceP75":  1.98,
+                                                     "priceMax":  8.8,
+                                                     "wantSamples":  28,
+                                                     "wantTotal":  2998,
+                                                     "wantDensity":  107.07,
+                                                     "sortBy":  "default"
+                                                 },
+                                      "opportunity":  {
+                                                          "score":  67,
+                                                          "partial":  false,
+                                                          "breakdown":  [
+                                                                            {
+                                                                                "key":  "demand",
+                                                                                "label":  "需求密度",
+                                                                                "value":  107.07,
+                                                                                "score":  100,
+                                                                                "weight":  45
+                                                                            },
+                                                                            {
+                                                                                "key":  "supply",
+                                                                                "label":  "供给竞争",
+                                                                                "value":  21340,
+                                                                                "score":  13,
+                                                                                "weight":  30
+                                                                            },
+                                                                            {
+                                                                                "key":  "price",
+                                                                                "label":  "价格走向",
+                                                                                "value":  0,
+                                                                                "score":  50,
+                                                                                "weight":  15
+                                                                            },
+                                                                            {
+                                                                                "key":  "inventory",
+                                                                                "label":  "库存匹配",
+                                                                                "value":  1,
+                                                                                "score":  100,
+                                                                                "weight":  10
+                                                                            }
+                                                                        ]
+                                                      },
+                                      "dataQuality":  {
+                                                          "trendOk":  true,
+                                                          "minSampleOk":  true,
+                                                          "notes":  [
+
+                                                                    ]
+                                                      }
+                                  },
+                                  {
+                                      "id":  "kw-ai",
+                                      "name":  "AI短视频",
+                                      "type":  "keyword",
+                                      "cadence":  "daily",
+                                      "pinned":  false,
+                                      "tags":  [
+                                                   "虚拟商品"
+                                               ],
+                                      "days":  2,
+                                      "latest":  {
+                                                     "day":  "2026-12-09",
+                                                     "supply":  87015,
+                                                     "sampled":  30,
+                                                     "priceMin":  1,
+                                                     "priceP25":  1,
+                                                     "priceMedian":  1.01,
+                                                     "priceP75":  2.73,
+                                                     "priceMax":  19.9,
+                                                     "wantSamples":  27,
+                                                     "wantTotal":  3615,
+                                                     "wantDensity":  133.89,
+                                                     "sortBy":  "default"
+                                                 },
+                                      "opportunity":  {
+                                                          "score":  57,
+                                                          "partial":  false,
+                                                          "breakdown":  [
+                                                                            {
+                                                                                "key":  "demand",
+                                                                                "label":  "需求密度",
+                                                                                "value":  133.89,
+                                                                                "score":  100,
+                                                                                "weight":  45
+                                                                            },
+                                                                            {
+                                                                                "key":  "supply",
+                                                                                "label":  "供给竞争",
+                                                                                "value":  87015,
+                                                                                "score":  1,
+                                                                                "weight":  30
+                                                                            },
+                                                                            {
+                                                                                "key":  "price",
+                                                                                "label":  "价格走向",
+                                                                                "value":  1,
+                                                                                "score":  53,
+                                                                                "weight":  15
+                                                                            },
+                                                                            {
+                                                                                "key":  "inventory",
+                                                                                "label":  "库存匹配",
+                                                                                "value":  0.33,
+                                                                                "score":  33,
+                                                                                "weight":  10
+                                                                            }
+                                                                        ]
+                                                      },
+                                      "dataQuality":  {
+                                                          "trendOk":  true,
+                                                          "minSampleOk":  true,
+                                                          "notes":  [
+
+                                                                    ]
+                                                      }
+                                  },
+                                  {
+                                      "id":  "seller-zhiqu",
+                                      "name":  "卖家「智趣资源库」",
+                                      "type":  "seller",
+                                      "cadence":  "daily",
+                                      "pinned":  false,
+                                      "tags":  [
+                                                   "同行"
+                                               ],
+                                      "days":  2,
+                                      "latest":  {
+                                                     "day":  "2026-12-09",
+                                                     "supply":  null,
+                                                     "sampled":  2,
+                                                     "priceMin":  1,
+                                                     "priceP25":  1,
+                                                     "priceMedian":  1,
+                                                     "priceP75":  1,
+                                                     "priceMax":  1,
+                                                     "wantSamples":  2,
+                                                     "wantTotal":  490,
+                                                     "wantDensity":  245,
+                                                     "sortBy":  "default"
+                                                 },
+                                      "opportunity":  {
+                                                          "score":  88,
+                                                          "partial":  true,
+                                                          "breakdown":  [
+                                                                            {
+                                                                                "key":  "demand",
+                                                                                "label":  "需求密度",
+                                                                                "value":  245,
+                                                                                "score":  100,
+                                                                                "weight":  45
+                                                                            },
+                                                                            {
+                                                                                "key":  "price",
+                                                                                "label":  "价格走向",
+                                                                                "value":  0,
+                                                                                "score":  50,
+                                                                                "weight":  15
+                                                                            }
+                                                                        ]
+                                                      },
+                                      "dataQuality":  {
+                                                          "trendOk":  false,
+                                                          "minSampleOk":  false,
+                                                          "notes":  [
+                                                                        "以下日期样本不足 10 条：2026-12-08（2 条）、2026-12-09（2 条），趋势线不出。",
+                                                                        "该卖家最新只采到 2 个在售商品，少于 5 个，排序时置底。",
+                                                                        "上一期或本期的供给量缺失，环比为空（不补 0）。"
+                                                                    ]
+                                                      }
+                                  }
+                              ],
+                 "counts":  {
+                                "keyword":  3,
+                                "item":  0,
+                                "seller":  1
+                            },
+                 "snapshot":  {
+                                  "dir":  "C:\\Users\\75791\\.dsh\\闲鱼客服\\_quark\\data",
+                                  "files":  2,
+                                  "days":  [
+                                               "2026-12-08",
+                                               "2026-12-09"
+                                           ],
+                                  "missing":  false
+                              },
+                 "inventory":  {
+                                   "missing":  false,
+                                   "keywords":  [
+                                                    "抖音下载",
+                                                    "小红书下载",
+                                                    "AI短视频"
+                                                ]
+                               },
+                 "generatedAt":  "2026-12-09T07:22:31.151Z"
+             }
+}

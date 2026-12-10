@@ -1,0 +1,52 @@
+{
+  "name": "dsh-vyra-xianyu-hunter",
+  "version": "0.3.0",
+  "description": "闲鱼猎手：卖家视角的关键词/商品/卖家情报面板。AI 拆词搜索、相关性筛选、机会洞察与上架方案，只读研究不发布。",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "xianyu",
+    "goofish",
+    "market-research",
+    "intel"
+  ],
+  "license": "MIT",
+  "author": "lanxiake",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lanxiake/dsh-vyra-plugins.git",
+    "directory": "plugins/dsh-vyra-xianyu-hunter"
+  },
+  "homepage": "https://github.com/lanxiake/dsh-vyra-plugins/tree/main/plugins/dsh-vyra-xianyu-hunter#readme",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./icon": "./icon.svg",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "collector",
+    "icon.svg",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web"
+    }
+  },
+  "scripts": {
+    "test": "node tests/smoke.mjs && node tests/item-overrides-test.mjs && node tests/probe-test.mjs && node tests/relevance-test.mjs && node tests/research-test.mjs && node tests/want-missing-test.mjs"
+  }
+}

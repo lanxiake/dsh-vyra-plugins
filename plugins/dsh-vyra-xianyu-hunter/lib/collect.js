@@ -1,0 +1,382 @@
+// 闲鱼猎手 · 采集编排（运行时层）
+//
+// 这一层不解析闲鱼页面，只干「什么时候采、采谁、采多久、失败了怎么记」四件事：
+//   · 串行 spawn（一次只跑一个，采集器本身是浏览器自动化，并发没意义还会互相踩）
+//   · 单例锁 + 单次 180s 超时（冷却由 cooldownLeftMs 暴露给上层，采集编排本身不锁时钟）
+//   · 预算：单轮最多 maxSubjects 个对象，按「最久没采」优先
+//   · 健康：连续失败 3 次的对象本轮跳过，并把新的健康快照写回结果
+// 全部失败也不抛：返回结果对象，让面板自己展示哪里坏了。
+
+import { spawn } from 'node:child_process'
+import { readFileSync } from 'node:fs'
+import { dirname } from 'node:path'
+
+/** 默认冷却：30 分钟一轮。 */
+export const COOLDOWN_MINUTES = 30
+
+/** 单次采集超时：180 秒。 */
+export const TIMEOUT_MS = 180_000
+
+/** 连续失败到这个数就暂停该对象。 */
+export const MAX_CONSECUTIVE_FAILURES = 3
+
+/** 单轮预算上限。 */
+export const MAX_SUBJECTS = 30
+
+/** 默认单关键词条数。 */
+export const DEFAULT_LIMIT = 30
+
+let running = false
+
+/** 测试用：查看串行锁状态。 */
+export function isRunning() {
+  return running
+}
+
+/** 测试用：复位串行锁（正常流程靠 finally 就够了）。 */
+export function resetLock() {
+  running = false
+}
+
+function toFinite(value) {
+  if (value === null || value === undefined || value === '') return null
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null
+  if (typeof value === 'boolean') return null
+  const parsed = Number(value)
+  return Number.isFinite(parsed) ? parsed : null
+}
+
+/** 时间戳允许毫秒数或 ISO 字符串；读不出来给 null（= 从没采过）。 */
+function toTimeMs(value) {
+  if (value === null || value === undefined || value === '') return null
+  const numeric = toFinite(value)
+  if (numeric !== null) return numeric
+  const parsed = Date.parse(String(value))
+  return Number.isFinite(parsed) ? parsed : null
+}
+
+/** 该对象要搜的关键词：params.keyword 优先，其次 name，去重去空。 */
+function keywordsOf(subject) {
+  const list = [subject?.params?.keyword, subject?.name]
+  const seen = new Set()
+  for (const raw of list) {
+    const text = String(raw ?? '').trim()
+    if (text && !seen.has(text)) seen.add(text)
+  }
+  return [...seen]
+}
+
+/** 健康摘要：lastOkAt / lastError / consecutiveFailures，缺失给安全默认值。 */
+export function healthOf(subjectState) {
+  const state = subjectState && typeof subjectState === 'object' ? subjectState : {}
+  const failures = toFinite(state.consecutiveFailures)
+  return {
+    lastOkAt: state.lastOkAt ?? null,
+    lastError: state.lastError ?? null,
+    consecutiveFailures: failures !== null && failures > 0 ? Math.floor(failures) : 0,
+  }
+}
+
+/**
+ * 读状态文件里的 lastScanAt，算还剩多少冷却毫秒。
+ * 文件不存在 / 坏掉 / 没有 lastScanAt → 0（可以采，不因为状态文件坏了就锁死）。
+ */
+export function cooldownLeftMs(stateFile, cooldownMinutes = COOLDOWN_MINUTES) {
+  const minutes = toFinite(cooldownMinutes)
+  const windowMs = (minutes !== null && minutes > 0 ? minutes : COOLDOWN_MINUTES) * 60_000
+  if (!stateFile) return 0
+  let parsed
+  try {
+    parsed = JSON.parse(readFileSync(String(stateFile), 'utf8'))
+  } catch {
+    return 0
+  }
+  const lastScanAt = toTimeMs(parsed?.lastScanAt)
+  if (lastScanAt === null) return 0
+  return Math.max(0, lastScanAt + windowMs - Date.now())
+}
+
+/** 上次采集时间：lastAttemptAt 优先，其次 lastOkAt / lastScanAt。 */
+function lastAttemptOf(state) {
+  return toTimeMs(state?.lastAttemptAt) ?? toTimeMs(state?.lastOkAt) ?? toTimeMs(state?.lastScanAt)
+}
+
+function healthStateOf(subject, healthById) {
+  if (subject?.health && typeof subject.health === 'object') return subject.health
+  if (subject?.state && typeof subject.state === 'object') return subject.state
+  const id = subject?.id ?? subject?.subjectId
+  if (id && healthById && typeof healthById === 'object' && healthById[id]) return healthById[id]
+  return subject
+}
+
+/**
+ * 选对象：健康的先排，按「最久没采」升序（从没采过的排最前）；连续失败达标的整轮跳过。
+ * 预算裁剪在这里完成，超出的对象原样留给下一轮。
+ */
+function planSubjects(subjects, limit, healthById) {
+  const selected = []
+  const skipped = []
+  for (const subject of Array.isArray(subjects) ? subjects : []) {
+    if (!subject || typeof subject !== 'object') continue
+    const id = subject.id ?? subject.subjectId ?? null
+    if (subject.enabled === false) {
+      skipped.push({ id, name: subject.name ?? null, reason: 'disabled' })
+      continue
+    }
+    const health = healthOf(healthStateOf(subject, healthById))
+    if (health.consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
+      skipped.push({ id, name: subject.name ?? null, reason: 'consecutive_failures', consecutiveFailures: health.consecutiveFailures })
+      continue
+    }
+    selected.push({ subject, last: lastAttemptOf(healthStateOf(subject, healthById)) })
+  }
+  selected.sort((a, b) => {
+    if (a.last === null && b.last === null) return 0
+    if (a.last === null) return -1
+    if (b.last === null) return 1
+    return a.last - b.last
+  })
+  const budget = toFinite(limit)
+  const cap = budget !== null && budget > 0 ? Math.floor(budget) : MAX_SUBJECTS
+  return {
+    run: selected.slice(0, cap).map((entry) => entry.subject),
+    skipped,
+    overBudget: selected.slice(cap).map((entry) => entry.subject.id ?? entry.subject.subjectId ?? null),
+  }
+}
+
+/** 默认 argv：collectCommand + ['run','--with','goofish-cli','python', script, ...keywords, '--limit', n] */
+function buildArgv(config, keywords, limit) {
+  const prefix = Array.isArray(config.collectPrefix) && config.collectPrefix.length
+    ? config.collectPrefix.map(String)
+    : ['run', '--with', 'goofish-cli', 'python']
+  return [...prefix, String(config.collectScript), ...keywords, '--limit', String(limit)]
+}
+
+/** spawn 一次；超时 kill 并把结果结算成 timedOut，不让 close 事件缺失把整轮挂住。 */
+function spawnOnce({ command, argv, cwd, timeoutMs }) {
+  return new Promise((resolve) => {
+    let child
+    try {
+      child = spawn(command, argv, {
+        cwd,
+        windowsHide: true,
+        env: { ...process.env, NO_COLOR: '1', PYTHONIOENCODING: 'utf-8' },
+      })
+    } catch (err) {
+      resolve({ code: null, stdout: '', stderr: String(err?.message || err), timedOut: false, error: 'spawn_failed' })
+      return
+    }
+    let stdout = ''
+    let stderr = ''
+    let settled = false
+    let timedOut = false
+    let killFallback = null
+    const finish = (payload) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      if (killFallback) clearTimeout(killFallback)
+      resolve(payload)
+    }
+    const timer = setTimeout(() => {
+      timedOut = true
+      try {
+        child.kill()
+      } catch {
+        /* 已经退出 */
+      }
+      killFallback = setTimeout(() => {
+        finish({ code: null, stdout, stderr, timedOut: true, error: 'timeout' })
+      }, 2000)
+    }, timeoutMs)
+    child.stdout?.on('data', (chunk) => {
+      stdout += String(chunk)
+    })
+    child.stderr?.on('data', (chunk) => {
+      stderr += String(chunk)
+    })
+    child.on('error', (err) => {
+      finish({
+        code: null,
+        stdout,
+        stderr: `${stderr}${String(err?.message || err)}`,
+        timedOut,
+        error: 'spawn_failed',
+      })
+    })
+    child.on('close', (code) => {
+      finish({ code, stdout, stderr, timedOut, error: timedOut ? 'timeout' : null })
+    })
+  })
+}
+
+/** 解析 stdout 里的 [OK] / [FAIL] 行。 */
+function parseLines(stdout) {
+  const ok = []
+  const fail = []
+  for (const line of String(stdout ?? '').split(/\r?\n/)) {
+    if (/^\s*\[OK\]/.test(line)) ok.push(line)
+    else if (/^\s*\[FAIL\]/.test(line)) fail.push(line)
+  }
+  return { ok, fail }
+}
+
+/** 进度回调：上层回调写坏了也不能影响采集本身。 */
+async function notifySafely(notify, event) {
+  if (typeof notify !== 'function') return
+  try {
+    await notify(event)
+  } catch {
+    /* 进度回调失败忽略 */
+  }
+}
+
+/**
+ * 跑一轮采集。
+ * 结果里既给按行统计的 okCount/failCount（和日志行数对得上），也给逐对象 results
+ * （status / 健康快照 / 失败原因），上层直接拿来渲染，不用再猜。
+ */
+export async function runCollect({ subjects, config = {}, onProgress } = {}) {
+  if (running) throw new Error('上一轮还没结束')
+
+  const cfg = config && typeof config === 'object' ? config : {}
+  const script = String(cfg.collectScript ?? '').trim()
+  const startedAt = Date.now()
+  const lines = []
+  const results = []
+  let okCount = 0
+  let failCount = 0
+
+  // 配置缺失也要给结果对象，而不是抛：上层统一展示。
+  if (!script) {
+    lines.push('[FAIL] config · 没有配置 collectScript，无法采集')
+    return {
+      okCount: 0,
+      failCount: 1,
+      lines,
+      elapsedMs: Date.now() - startedAt,
+      attempted: 0,
+      skipped: 0,
+      overBudget: [],
+      results,
+      error: 'missing_collect_script',
+    }
+  }
+
+  const command = String(cfg.collectCommand ?? 'uv') || 'uv'
+  const limit = toFinite(cfg.perKeywordLimit) ?? DEFAULT_LIMIT
+  const timeoutMs = toFinite(cfg.scanTimeoutMs) ?? TIMEOUT_MS
+  const notify = typeof onProgress === 'function' ? onProgress : null
+
+  running = true
+  try {
+    const { run, skipped, overBudget } = planSubjects(subjects, cfg.maxSubjects, cfg.healthById)
+    for (const entry of skipped) {
+      lines.push(`[SKIP] ${entry.name || entry.id} · ${entry.reason}`)
+      results.push({ id: entry.id, name: entry.name, status: 'skipped', reason: entry.reason })
+    }
+
+    for (let index = 0; index < run.length; index += 1) {
+      const subject = run[index]
+      const id = subject.id ?? subject.subjectId ?? null
+      const name = subject.name ?? null
+      const keywords = keywordsOf(subject)
+      const previous = healthOf(healthStateOf(subject, cfg.healthById))
+      const progress = { index, total: run.length, id, name, keywords }
+
+      if (!keywords.length) {
+        const lastError = '没有可检索的关键词'
+        lines.push(`[FAIL] ${name || id} · ${lastError}`)
+        failCount += 1
+        results.push({
+          id,
+          name,
+          status: 'fail',
+          reason: 'no_keyword',
+          exitCode: null,
+          ok: 0,
+          fail: 0,
+          okLines: [],
+          failLines: [],
+          stderrTail: [],
+          health: { lastOkAt: previous.lastOkAt, lastError, consecutiveFailures: previous.consecutiveFailures + 1 },
+        })
+        await notifySafely(notify, { ...progress, status: 'fail', ok: 0, fail: 0 })
+        continue
+      }
+
+      await notifySafely(notify, { ...progress, status: 'start' })
+
+      const argv = buildArgv({ ...cfg, collectScript: script }, keywords, limit)
+      const outcome = await spawnOnce({ command, argv, cwd: dirname(script), timeoutMs })
+      const parsed = parseLines(outcome.stdout)
+
+      const spawnFailed = outcome.error === 'spawn_failed'
+      const timedOut = outcome.timedOut === true
+      const exitBad = !spawnFailed && !timedOut && outcome.code !== 0
+      let lastError = null
+      if (spawnFailed) lastError = `起不了采集进程：${String(outcome.stderr || '').trim().slice(0, 200)}`
+      else if (timedOut) lastError = `采集超时（${timeoutMs} ms），已终止`
+      else if (exitBad) lastError = `采集进程退出码 ${outcome.code}`
+      else if (parsed.ok.length === 0 && parsed.fail.length === 0) lastError = '没有 [OK] / [FAIL] 输出'
+
+      const failed = lastError !== null
+      const status = failed ? 'fail' : parsed.fail.length > 0 ? 'partial' : 'ok'
+
+      if (failed) {
+        failCount += 1
+        lines.push(`[FAIL] ${name || id} · ${lastError}`)
+      } else {
+        okCount += parsed.ok.length
+        failCount += parsed.fail.length
+        lines.push(...parsed.ok)
+        lines.push(...parsed.fail)
+        if (status === 'partial') lines.push(`[WARN] ${name || id} · 部分失败 ${parsed.fail.length} 条`)
+      }
+
+      const stderrTail = String(outcome.stderr ?? '')
+        .split(/\r?\n/)
+        .filter(Boolean)
+        .slice(-4)
+
+      results.push({
+        id,
+        name,
+        keywords,
+        status,
+        reason: spawnFailed ? 'spawn_failed' : timedOut ? 'timeout' : exitBad ? 'exit_code' : lastError ? 'no_output' : null,
+        exitCode: outcome.code ?? null,
+        ok: parsed.ok.length,
+        fail: parsed.fail.length,
+        okLines: parsed.ok,
+        failLines: parsed.fail,
+        stderrTail,
+        health: {
+          lastOkAt: failed ? previous.lastOkAt : new Date().toISOString(),
+          lastError: failed ? lastError : null,
+          consecutiveFailures: failed ? previous.consecutiveFailures + 1 : 0,
+        },
+      })
+
+      await notifySafely(notify, { ...progress, status, ok: parsed.ok.length, fail: parsed.fail.length })
+    }
+
+    if (overBudget.length) {
+      lines.push(`[INFO] 超出单轮预算 ${cfg.maxSubjects ?? MAX_SUBJECTS} 个，本轮未处理 ${overBudget.length} 个对象`)
+    }
+
+    return {
+      okCount,
+      failCount,
+      lines,
+      elapsedMs: Date.now() - startedAt,
+      attempted: run.length,
+      skipped: skipped.length,
+      overBudget,
+      results,
+    }
+  } finally {
+    running = false
+  }
+}

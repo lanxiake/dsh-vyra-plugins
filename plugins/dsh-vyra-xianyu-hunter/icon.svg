@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none"
+     stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="闲鱼猎手">
+  <!-- 鱼身：代表闲鱼；准星：代表猎手盯盘 -->
+  <path d="M3 12c2.5-3.6 5.8-5.2 9-5.2 2.6 0 4.8 1.1 6.2 2.6L16 12l2.2 2.6c-1.4 1.5-3.6 2.6-6.2 2.6-3.2 0-6.5-1.6-9-5.2z"/>
+  <circle cx="13.6" cy="10.8" r="1" fill="currentColor" stroke="none"/>
+  <path d="M18.5 5.5 21 3M19.8 9.6h2.7"/>
+</svg>

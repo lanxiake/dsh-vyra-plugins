@@ -1,0 +1,1067 @@
+// 闲鱼猎手 · Host 侧
+//
+// 职责边界（重要）：
+//   ✅ 读快照、算指标、出方案、发告警、回答提问
+//   ❌ 发布商品、改价、下架 —— 全部交给 dsh-vyra-xianyu-delivery
+//
+// 对外只暴露两类东西：
+//   1) 面板用的 RPC：POST /api/xianyu-hunter/rpc（仅回环地址）
+//   2) Agent 用的工具：xianyu_hunter_*
+
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { homedir } from 'node:os'
+import { fileURLToPath } from 'node:url'
+import { createInventory, createSnapshots, createState } from './store.js'
+import { buildReport, summarizeSnapshot } from './metrics.js'
+import { normalizeSubject, metricsFor, subjectDataQuality, TYPES } from './subject.js'
+import { buildPlan, validateDraft } from './plan.js'
+import { evaluate, dueAlerts, dispatch, formatImText } from './watch.js'
+import { ask as askAi, resolveRoute } from './ai.js'
+import { classifyItems } from './relevance.js'
+import { createResearchStore, buildUnderstandMessages, parseJsonBlock, normalizeKeywords } from './research.js'
+import { probeKeywords } from './probe.js'
+import {
+  parseItemId,
+  normalizeManualItem,
+  mergeOverrides,
+  markRemoved,
+  markAdded,
+  clearOverrides,
+} from './item-overrides.js'
+import { runResearch, askOnce } from './research-runner.js'
+
+/** 拿 llm 服务与默认路由；任一缺失返回 null，让筛选退回规则模式 */
+async function classifyWithCtx(ctx, keyword, items) {
+  const llm = (() => {
+    try {
+      return ctx && typeof ctx.get === 'function' ? ctx.get('llm') : undefined
+    } catch {
+      return undefined
+    }
+  })()
+  let route = null
+  try {
+    route = await resolveRoute(ctx)
+  } catch {
+    route = null // 没配模型不是错误，规则兜底即可
+  }
+  return classifyItems(llm, route, keyword, items)
+}
+import { runCollect, cooldownLeftMs } from './collect.js'
+
+export const name = 'dsh-vyra-xianyu-hunter'
+export const inject = ['tools']
+
+const DEFAULTS = {
+  dataDir: '',
+  snapshotDir: '',
+  inventoryFile: '',
+  collectScript: '',
+  collectCommand: 'uv',
+  perKeywordLimit: 30,
+  scanCooldownMinutes: 30,
+  scanTimeoutMs: 180000,
+  maxSubjects: 30,
+  alertThrottleMinutes: 360,
+  engineBaseUrl: 'http://127.0.0.1:8899',
+  licenseWhitelist: ['MIT', 'Apache-2.0', 'Apache', 'BSD', 'BSD-3-Clause'],
+}
+
+const asText = (v) => [{ type: 'text', text: JSON.stringify(v, null, 2) }]
+
+/* ------------------------------------------------------------------ *
+ * 指标下钻：每个指标的口径、为什么这么算、逐日序列、相关样本
+ * 数据来自 report（已算好的指标）与 items（原始样本），不再重复计算
+ * ------------------------------------------------------------------ */
+const DRILL = {
+  supply: {
+    label: '供给量',
+    formula: '供给量 = 搜索结果匹配总数（reported_match_count）',
+    why: '含擦边与重复铺货，只能看相对变化。单日波动 >30% 且价格/密度无同步变化时，大概率是索引波动。',
+    key: 'supply',
+  },
+  priceMedian: {
+    label: '价格中位',
+    formula: '价格中位 = median(样本商品价格)，样本为搜索结果前 30 条',
+    why: '中位比均值抗异常值。样本里出现 ¥699 这类极端值时，中位仍稳定。',
+    key: 'priceMedian',
+  },
+  priceBand: {
+    label: 'P25 – P75',
+    formula: 'P25/P75 = 样本价格的线性插值分位，区间覆盖中间 50% 的商品',
+    why: '这才是「大多数人在卖什么价」，比最低/最高更有参考意义。',
+    key: 'priceP25',
+  },
+  wantDensity: {
+    label: '想要密度',
+    formula: '想要密度 = 样本「想要」数合计 ÷ 有效样本条数',
+    why: '样本条数不同时，密度比合计更可比。',
+    key: 'wantDensity',
+  },
+  wantTotal: {
+    label: '想要合计',
+    formula: '想要合计 = Σ 样本商品「N人想要」的 N',
+    why: '想要 ≠ 成交量。闲鱼不公开销量，它只能当需求热度的代理。',
+    key: 'wantTotal',
+  },
+  score: {
+    label: '机会分',
+    formula: '机会分 = 需求密度 45 + 供给竞争 30 + 价格走向 15 + 库存匹配 10；缺数据项不参与，权重和 <100 标「样本不足」',
+    why: '分低不等于不能做，只说明按这几个维度风险更高。判断仍要回到具体数字。',
+    key: 'score',
+  },
+}
+
+function buildDrillLocal(metric, report, items) {
+  const def = DRILL[metric]
+  if (!def) throw new Error(`未知指标：${metric}`)
+  const series = (report.trend || []).map((row) => ({
+    day: row.day,
+    value: def.key === 'priceP25' ? row.priceP25 : row[def.key],
+  }))
+  let sample = []
+  if (metric === 'priceMedian' || metric === 'priceBand') {
+    sample = [...(items || [])].sort((a, b) => (a.price || 0) - (b.price || 0))
+  } else if (metric === 'wantDensity' || metric === 'wantTotal') {
+    sample = [...(items || [])].sort((a, b) => (b.want || 0) - (a.want || 0))
+  }
+  return {
+    metric,
+    label: def.label,
+    formula: def.formula,
+    why: def.why,
+    series,
+    sample: sample.slice(0, 20),
+    // 供给量没有逐条明细，明确告知，不给空占位
+    note: metric === 'supply' ? '供给量是搜索匹配总数，没有逐条明细可下钻。' : '',
+    breakdown: metric === 'score' ? report.opportunity?.breakdown || [] : [],
+  }
+}
+
+
+function tool({ name, description, parameters, run }) {
+  return {
+    name,
+    description,
+    parameters,
+    output: {
+      schema: { type: 'object', properties: { ok: { type: 'boolean' }, data: {} }, required: ['ok'] },
+      render: (_args, value) => asText(value),
+    },
+    async execute(args) {
+      try {
+        return { ok: true, data: await run(args ?? {}) }
+      } catch (err) {
+        return { ok: false, data: { error: String(err?.message || err) } }
+      }
+    },
+  }
+}
+
+async function readJsonBody(req) {
+  const chunks = []
+  for await (const c of req) chunks.push(c)
+  const raw = Buffer.concat(chunks).toString('utf8')
+  return raw ? JSON.parse(raw) : {}
+}
+
+const isLoopback = (addr) => {
+  const a = String(addr || '')
+  return a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1' || a.startsWith('127.')
+}
+
+/**
+ * 把配置里的相对路径解析成绝对路径。
+ *
+ * 两条基准：
+ *   - collectScript 相对「插件根目录」（lib/ 的上一级），因为脚本是随包分发的
+ *   - dataDir / snapshotDir / inventoryFile 相对「数据根目录」，
+ *     默认 $DSH_HOME/xianyu-hunter（DSH_HOME 缺省为 ~/.dsh）
+ *
+ * 这样别人装上不需要改任何配置就能跑起来。
+ */
+function resolvePaths(cfg) {
+  const PLUGIN_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+  const dshHome = process.env.DSH_HOME || join(homedir(), '.dsh')
+  const dataRoot = join(dshHome, 'xianyu-hunter')
+
+  const abs = (p, base) => {
+    const s = String(p || '').trim()
+    if (!s) return ''
+    return isAbsolute(s) ? s : resolve(base, s)
+  }
+
+  const dataDir = abs(cfg.dataDir || 'data', dataRoot)
+  return {
+    ...cfg,
+    dataDir,
+    snapshotDir: abs(cfg.snapshotDir || dataDir, dataRoot),
+    inventoryFile: abs(cfg.inventoryFile || join(dataDir, 'inventory.json'), dataRoot),
+    collectScript: abs(cfg.collectScript || 'collector/collect.py', PLUGIN_ROOT),
+  }
+}
+
+export function apply(ctx, config = {}) {
+  const cfg = resolvePaths({ ...DEFAULTS, ...config })
+  if (!cfg.dataDir) throw new Error('dsh-vyra-xianyu-hunter: 无法确定数据目录')
+
+  const state = createState({ dataDir: cfg.dataDir })
+  const snaps = createSnapshots({ dir: cfg.snapshotDir })
+  const inventory = createInventory({ file: cfg.inventoryFile })
+  const researchStore = createResearchStore({ dataDir: cfg.dataDir })
+
+  /**
+   * 研究流程用：搜完一个词后立刻取回它今天最新的一条快照。
+   * 用原始的 items（含 item_id / original_price），交给下游统一规整。
+   */
+  function snapsByKeyword(keyword) {
+    const payloads = snaps.forKeyword(keyword)
+    const latest = payloads[payloads.length - 1]
+    return {
+      items: Array.isArray(latest?.items) ? latest.items : [],
+      supply: latest?.reported_match_count ?? latest?.supply ?? null,
+    }
+  }
+
+  const log = (m) => {
+    try {
+      ctx.logger?.info?.(`xianyu-hunter: ${m}`)
+    } catch {
+      /* 忽略 */
+    }
+  }
+
+  /* ---------------- 对象与报告 ---------------- */
+
+  const subjects = () => state.subjects()
+  const subjectOf = (id) => subjects().find((s) => s.id === id) || null
+
+  /** 把某对象在各天的样本聚合成「每天一份 payload」，交给 metrics 统一口径 */
+  function payloadsOf(subject) {
+    if (subject.type === 'keyword') return snaps.forKeyword(subject.name)
+    const match = (item) =>
+      subject.type === 'item'
+        ? String(item.itemId || item.id) === String(subject.params?.itemId || '')
+        : String(item.seller || '') === String(subject.params?.sellerId || subject.name.replace(/^卖家「|」$/g, ''))
+    const days = snaps.meta().days || []
+    const out = []
+    for (const day of days) {
+      const items = snaps
+        .payloadsOfDay(day)
+        .flatMap((p) => (Array.isArray(p.items) ? p.items : []))
+        .filter(match)
+      if (!items.length) continue
+      // 必须产出契约形状（day/sampled/supply），下游 metrics 只认契约字段
+      out.push({
+        subjectId: subject.id,
+        day,
+        capturedAt: day,
+        sortBy: 'default',
+        supply: null,
+        sampled: items.length,
+        items,
+        source: 'derived',
+      })
+    }
+    return out
+  }
+
+  /**
+   * 按 AI 相关性判定过滤当天样本，再算指标。
+   *
+   * 为什么必须过滤：闲鱼搜索结果混有大量无关商品（搜「闲鱼客服」会混进微博会员），
+   * 它们的想要数会把「想要密度」「机会分」整体拉高，指标看着漂亮但是假的。
+   *
+   * 供给量不参与过滤——它是搜索匹配总数，接口只给一个数字，拆不开。
+   */
+  function reportOf(subject) {
+    const payloads = payloadsOf(subject)
+    const cache = state.relevanceCache()
+    const keyOf = (it) => `${subject.id}::${String(it.title || '').slice(0, 60)}`
+
+    const summaries = payloads.map((p) => {
+      const raw = summarizeSnapshot(p)
+      const items = Array.isArray(p.items) ? p.items : []
+      const judged = items.filter((it) => cache[keyOf(it)])
+      // 没有判定缓存时不要瞎过滤：宁可给全量，也不能凭空删数据
+      if (!judged.length) return { ...raw, filtered: false }
+
+      const kept = items.filter((it) => {
+        const c = cache[keyOf(it)]
+        return !c || c.relevant
+      })
+      if (kept.length === items.length) return { ...raw, filtered: true, dropped: 0 }
+
+      const clean = summarizeSnapshot({ ...p, items: kept })
+      return {
+        ...clean,
+        // 保留全量指标，界面上能对照「过滤前 / 过滤后」
+        rawWantTotal: raw.wantTotal,
+        rawWantDensity: raw.wantDensity,
+        rawPriceMedian: raw.priceMedian,
+        filtered: true,
+        dropped: items.length - kept.length,
+        // 供给量是搜索匹配总数，过滤不影响它
+        supply: raw.supply,
+      }
+    })
+
+    const packages = subject.type === 'keyword' ? inventory.keywords?.[subject.name] || null : null
+    const report = buildReport(subject.id, summaries, packages)
+    return { ...report, dataQuality: subjectDataQuality(report, subject) }
+  }
+
+  function overview() {
+    const list = subjects().map((s) => {
+      const report = reportOf(s)
+      return {
+        id: s.id,
+        name: s.name,
+        type: s.type,
+        cadence: s.cadence,
+        pinned: Boolean(s.pinned),
+        tags: s.tags || [],
+        days: report.days,
+        latest: report.latest,
+        opportunity: report.opportunity,
+        dataQuality: report.dataQuality,
+      }
+    })
+    const ranked = [...list].sort((a, b) => {
+      const left = a.opportunity?.partial ? null : a.opportunity?.score
+      const right = b.opportunity?.partial ? null : b.opportunity?.score
+      if (left == null && right == null) return 0
+      if (left == null) return 1
+      if (right == null) return -1
+      return right - left
+    })
+    return {
+      subjects: ranked,
+      counts: {
+        keyword: list.filter((s) => s.type === 'keyword').length,
+        item: list.filter((s) => s.type === 'item').length,
+        seller: list.filter((s) => s.type === 'seller').length,
+      },
+      snapshot: snaps.meta(),
+      inventory: { missing: inventory.missing, keywords: Object.keys(inventory.keywords || {}) },
+      generatedAt: new Date().toISOString(),
+    }
+  }
+
+  /**
+   * 首次观测日：闲鱼不公开发布时间，只能近似。
+   * 用「该商品第一次出现在快照里的日期」作为「至少从这天起就在售」的下界——
+   * 这是观测下界，不是真实上架日，界面上必须写明，不能冒充发布时间。
+   */
+  function firstSeenMap(subject) {
+    const map = new Map()
+    const all = payloadsOf(subject)
+    for (const p of all) {
+      const day = String(p.day || p.capturedAt || '').slice(0, 10)
+      const items = Array.isArray(p.items) ? p.items : []
+      for (const it of items) {
+        const id = String(it.itemId || it.item_id || '')
+        if (!id) continue
+        if (!map.has(id) || day < map.get(id)) map.set(id, day)
+      }
+    }
+    return map
+  }
+
+  function itemsOf(subject) {
+    const latest = payloadsOf(subject).slice(-1)[0]
+    const raw = Array.isArray(latest?.items) ? latest.items : []
+    const firstSeen = firstSeenMap(subject)
+    // 用户手动增删：快照不动，读的时候合并
+    const ov = state.itemOverrides()
+    const merged = mergeOverrides(raw, {
+      removed: ov.removed[subject.id] || {},
+      added: ov.added[subject.id] || [],
+    })
+    // 采集端给的是展示字段（price: "¥1.67"、want 藏在 extra/labels 里），
+    // 面板要的是干净数字，这里统一规整，避免前端各自解析出不一致的结果。
+    return merged.map((it) => ({
+      ...it,
+      price: parsePriceRaw(it.price),
+      want: it.want != null ? Number(it.want) : parseWantRaw(it),
+      // 划线价：采集端 original_price 常年是 null，真正的「原价」在 labels/extra 里（形如 ¥99）。
+      // 取一个与当前价不同的 ¥ 值当锚定价；取不到就 null，不瞎编。
+      original_price: (() => {
+        const direct = parsePriceRaw(it.original_price ?? it.originalPrice)
+        if (direct !== null) return direct
+        const texts = [
+          it.extra,
+          ...(Array.isArray(it.labels) ? it.labels.map((l) => l && l.text) : []),
+        ].filter(Boolean)
+        const cur = parsePriceRaw(it.price)
+        for (const t of texts) {
+          const m = String(t).match(/¥\s*([\d,.]+)/)
+          if (m) {
+            const v = parsePriceRaw(m[1])
+            if (v !== null && v !== cur) return v
+          }
+        }
+        return null
+      })(),
+      // 搜索排名：同一天同一关键词下的相对位次，用来判断谁在前面
+      rank: Number.isFinite(Number(it.rank)) ? Number(it.rank) : null,
+      firstSeen: firstSeen.get(String(it.itemId || it.item_id || '')) || null,
+      badge: String(it.badge || '').trim() || null,
+    }))
+  }
+
+  /** "¥1.67" / "1,299" / 1.67 → 1.67；解析不出返回 null */
+  function parsePriceRaw(value) {
+    if (value === null || value === undefined || value === '') return null
+    if (typeof value === 'number') return Number.isFinite(value) ? value : null
+    const m = String(value).replace(/,/g, '').match(/(\d+(?:\.\d+)?)/)
+    return m ? Number(m[1]) : null
+  }
+
+  /** 从 extra / labels 里取「N人想要」的 N */
+  function parseWantRaw(item) {
+    const text = [item.extra, ...(Array.isArray(item.labels) ? item.labels.map((l) => l?.text) : [])]
+      .filter(Boolean)
+      .join(' ')
+    const m = text.match(/(\d+)\s*人想要/)
+    return m ? Number(m[1]) : null
+  }
+
+  function planOf(subject, extra = {}) {
+    const report = reportOf(subject)
+    return buildPlan({
+      subject,
+      report,
+      inventory: subject.type === 'keyword' ? inventory.keywords?.[subject.name] || [] : [],
+      titles: extra.titles,
+      images: extra.images,
+      licenseWhitelist: cfg.licenseWhitelist,
+    })
+  }
+
+  /* ---------------- 采集 ---------------- */
+
+  function collectConfig() {
+    return {
+      collectScript: cfg.collectScript,
+      collectCommand: cfg.collectCommand,
+      perKeywordLimit: cfg.perKeywordLimit,
+      scanTimeoutMs: cfg.scanTimeoutMs,
+      maxSubjects: cfg.maxSubjects,
+      stateFile: state.files.collect,
+      cooldownMinutes: cfg.scanCooldownMinutes,
+    }
+  }
+
+  async function collectRun(ids) {
+    const left = cooldownLeftMs(state.files.collect, cfg.scanCooldownMinutes)
+    if (left > 0) throw new Error(`采集冷却中，还需 ${Math.ceil(left / 60000)} 分钟`)
+    const wanted = Array.isArray(ids) && ids.length ? subjects().filter((s) => ids.includes(s.id)) : subjects()
+    const targets = wanted.filter((s) => s.type === 'keyword') // 商品/卖家靠关键词快照派生
+    if (!targets.length) throw new Error('没有可采集的关键词对象（商品/卖家对象从关键词快照派生）')
+    const result = await runCollect({ subjects: targets, config: collectConfig() })
+    return result
+  }
+
+  /* ---------------- 告警 ---------------- */
+
+  function evaluateAll() {
+    const reports = new Map(subjects().map((s) => [s.id, reportOf(s)]))
+    const fired = dueAlerts(state.watches(), reports, Date.now(), cfg.alertThrottleMinutes)
+    if (!fired.length) return { created: 0 }
+    const all = [...state.alerts(), ...fired]
+    state.saveAlerts(all)
+    state.saveWatches(state.watches())
+    return { created: fired.length, alerts: fired }
+  }
+
+  async function sendIm(alert) {
+    const im = typeof ctx.get === 'function' ? ctx.get('dshIm') : null
+    const s = subjectOf(alert.subjectId)
+    if (!im || typeof im.send !== 'function') throw new Error('IM 通道不可用')
+    return im.send({ text: formatImText(alert, s) })
+  }
+
+  async function dispatchPending() {
+    const pending = state.alerts().filter((a) => !a.dispatchedAt)
+    if (!pending.length) return { panel: 0, im: 0, failed: 0 }
+    const out = await dispatch({ alerts: pending, sendIm })
+    const stamp = new Date().toISOString()
+    state.saveAlerts(state.alerts().map((a) => (pending.some((p) => p.id === a.id) ? { ...a, dispatchedAt: stamp } : a)))
+    return out
+  }
+
+  /* ---------------- 健康 ---------------- */
+
+  function health() {
+    const errs = []
+    const cs = state.collectState()
+    for (const s of subjects()) {
+      const st = cs.perSubject?.[s.id]
+      if (st?.lastError) errs.push({ id: s.id, name: s.name, lastError: st.lastError, at: st.lastOkAt || '' })
+    }
+    return {
+      ok: true,
+      snapshot: snaps.meta(),
+      inventory: { missing: inventory.missing },
+      subjectsWithErrors: errs,
+      lastCollectAt: cs.lastScanAt || null,
+      cooldownLeftMs: cooldownLeftMs(state.files.collect, cfg.scanCooldownMinutes),
+    }
+  }
+
+  /* ---------------- RPC 分发 ---------------- */
+
+  async function dispatchRpc(body) {
+    const action = String(body.action || '')
+    switch (action) {
+      case 'health':
+        return health()
+      case 'subjects.list':
+        return overview()
+      case 'subjects.upsert': {
+        const raw = body.subject || body
+        // 自然语言需求（长句）→ AI 拆词 → 每个词建一个对象。
+        // 短词（如「小红书下载」）直接建，不走 AI，快且可控。
+        const name = String(raw.name || '').trim()
+        const isSentence = name.length >= 12 || /[，。？！,]/.test(name) || /我想|想要|帮我|找一下|能/.test(name)
+        if (isSentence && !body.raw) {
+          const llm = (() => { try { return ctx.get('llm') } catch { return undefined } })()
+          if (!llm || typeof llm.stream !== 'function') {
+            throw new Error('看起来是一句需求描述。要用 AI 自动拆成搜索词，需要先配置默认模型；也可以直接输入一个短关键词建对象。')
+          }
+          let route = null
+          try { route = await resolveRoute(ctx) } catch (err) { throw new Error(`拿不到 AI 模型路由：${String(err?.message || err)}`) }
+          const { system, user } = buildUnderstandMessages(name)
+          const resp = await askOnce(llm, route, { system, user })
+          const parsed = parseJsonBlock(resp) || {}
+          const words = normalizeKeywords(parsed.搜索词 || parsed.keywords)
+          if (!words.length) throw new Error('AI 没能从这个需求里拆出可用的搜索词')
+          const created = []
+          // 关键一步：拆完词先验证「这个词在闲鱼上有没有货」。
+          // 没有货的词不建对象——否则就是建了个每天采集都为空的死对象。
+          const probes = await probeKeywords(
+            words.map((w) => w.word),
+            {
+              snapshotOf: (word) => snapsByKeyword(word).items.length ? snapsByKeyword(word) : null,
+              search: async (word) => {
+                await runCollect({
+                  subjects: [{ id: `probe:${word}`, type: 'keyword', name: word }],
+                  config: {
+                    collectScript: cfg.collectScript,
+                    collectCommand: cfg.collectCommand,
+                    perKeywordLimit: cfg.perKeywordLimit || 30,
+                    maxSubjects: 1,
+                  },
+                })
+                return snapsByKeyword(word)
+              },
+            },
+            () => {},
+          )
+          const good = new Set(probes.filter((p) => p.ok).map((p) => p.word))
+
+          const list = subjects()
+          for (const w of words) {
+            // 没货且不是「无法判断」的词直接跳过
+            if (!good.has(w.word)) continue
+            const subject = normalizeSubject(
+              { type: 'keyword', name: w.word, note: (w.reason || '').slice(0, 80), cadence: 'daily' },
+              TYPES,
+            )
+            if (!subject.id) subject.id = `keyword-${Date.now().toString(36)}-${created.length}`
+            const i = list.findIndex((s) => s.name === subject.name && s.type === 'keyword')
+            if (i >= 0) {
+              created.push({ ...list[i], existed: true })
+            } else {
+              list.unshift(subject)
+              created.push(subject)
+            }
+          }
+          // 再读一次，把「读」与「写」之间的窗口压到最小，并把这段时间新增的对象合并进来
+          const latest = subjects()
+          const latestNames = new Set(latest.map((s) => `${s.type}::${s.name}`))
+          for (const s of list) {
+            if (!latestNames.has(`${s.type}::${s.name}`)) latest.unshift(s)
+          }
+          state.saveSubjects(latest)
+          const skipped = probes.filter((p) => !p.ok).map((p) => ({ word: p.word, note: p.note }))
+          return {
+            subjects: created,
+            exploded: true,
+            probes,
+            skipped,
+            understood: { core: parsed.核心需求 || '', buyer: parsed.目标买家 || '' },
+          }
+        }
+        const subject = normalizeSubject(raw, TYPES)
+        if (!subject.id) subject.id = `${subject.type}-${Date.now().toString(36)}`
+        const list = subjects()
+        const i = list.findIndex((s) => s.id === subject.id)
+        if (i >= 0) list[i] = subject
+        else list.unshift(subject)
+        state.saveSubjects(list)
+        return { subject, subjects: [subject], exploded: false }
+      }
+      case 'subjects.delete': {
+        const id = String(body.id || '')
+        state.saveSubjects(subjects().filter((s) => s.id !== id))
+        state.saveWatches(state.watches().filter((w) => w.subjectId !== id))
+        return { ok: true }
+      }
+      case 'items.remove': {
+        // 手动删除样本商品：只记一条 override，绝不改快照
+        const s = subjectOf(body.id)
+        if (!s) throw new Error(`没有对象 ${body.id}`)
+        const itemId = String(body.itemId || '').trim()
+        if (!itemId) throw new Error('缺少 itemId')
+        markRemoved(state, s.id, itemId)
+        return { ok: true, items: itemsOf(s).length }
+      }
+      case 'items.add': {
+        // 手动添加样本商品：接受链接或 ID。
+        // 不主动去调详情接口——它依赖登录态、经常过期，失败了反而让人等。
+        // 标题/价格由用户在弹窗里填，填多少算多少。
+        const s = subjectOf(body.id)
+        if (!s) throw new Error(`没有对象 ${body.id}`)
+        const itemId = parseItemId(body.url || body.itemId)
+        if (!itemId) throw new Error('看不懂这个链接，请粘贴闲鱼商品链接或纯数字 ID')
+        const existing = itemsOf(s).some((it) => String(it.itemId) === itemId)
+        if (existing) throw new Error('这个商品已经在样本里了')
+        const info = body.info && typeof body.info === 'object' ? body.info : {}
+        const item = normalizeManualItem(itemId, info)
+        markAdded(state, s.id, item)
+        return { ok: true, item, items: itemsOf(s).length }
+      }
+      case 'items.overrides': {
+        const s = subjectOf(body.id)
+        if (!s) throw new Error(`没有对象 ${body.id}`)
+        const ov = state.itemOverrides()
+        return {
+          removed: ov.removed[s.id] || {},
+          added: ov.added[s.id] || [],
+        }
+      }
+      case 'items.clearOverrides': {
+        const s = subjectOf(body.id)
+        if (!s) throw new Error(`没有对象 ${body.id}`)
+        clearOverrides(state, s.id)
+        return { ok: true, items: itemsOf(s).length }
+      }
+      case 'report': {
+        const s = subjectOf(body.id)
+        if (!s) throw new Error(`没有对象 ${body.id}`)
+        return { subject: s, ...reportOf(s), items: itemsOf(s) }
+      }
+      case 'drill': {
+        const s = subjectOf(body.id)
+        if (!s) throw new Error(`没有对象 ${body.id}`)
+        return buildDrillLocal(String(body.metric || ''), reportOf(s), itemsOf(s))
+      }
+      case 'plan': {
+        const s = subjectOf(body.id)
+        if (!s) throw new Error(`没有对象 ${body.id}`)
+        return planOf(s, { titles: body.titles, images: body.images })
+      }
+      case 'handoff.record': {
+        // 交接时记一笔，后面靠 handoff.sync 回写发布结果（复盘环的数据链路）
+        const s = subjectOf(body.id)
+        if (!s) throw new Error(`没有对象 ${body.id}`)
+        const plan = planOf(s, { images: body.images })
+        const checked = validateDraft(plan, (p) => Boolean(p) && !String(p).includes('<') && existsSync(String(p)))
+        if (!checked.ok) throw new Error(`还不能交接：${checked.issues.join('；')}`)
+        const record = {
+          id: `h-${Date.now().toString(36)}`,
+          subjectId: s.id,
+          draftId: body.draftId || '',
+          itemId: '',
+          title: plan.draft.title,
+          price: plan.draft.price,
+          status: 'handed',
+          createdAt: new Date().toISOString(),
+          resolvedAt: '',
+        }
+        state.saveHandoffs([...state.handoffs(), record])
+        return { record, prevStatus: plan.status }
+      }
+      case 'handoff.sync': {
+        // items 由调用方（Agent 通过发货插件的 xianyu_list_items）取回后传进来：
+        // 猎手不直接调别的插件，保持解耦。
+        const items = Array.isArray(body.items) ? body.items : []
+        const list = state.handoffs()
+        let matched = 0
+        for (const rec of list) {
+          if (rec.status === 'published') continue
+          const hit = items.find(
+            (it) =>
+              String(it.title || '').trim() === String(rec.title || '').trim() &&
+              Math.abs(Number(it.price || 0) - Number(rec.price || 0)) <= Math.max(0.02, Number(rec.price || 0) * 0.01),
+          )
+          if (hit) {
+            rec.itemId = String(hit.itemId || hit.item_id || '')
+            rec.status = 'published'
+            rec.resolvedAt = new Date().toISOString()
+            matched += 1
+          }
+        }
+        // 超过 14 天还没对上，标 unknown，避免面板一直「待确认」
+        const cutoff = Date.now() - 14 * 24 * 60 * 60 * 1000
+        for (const rec of list) {
+          if (rec.status === 'handed' && new Date(rec.createdAt).getTime() < cutoff) rec.status = 'unknown'
+        }
+        state.saveHandoffs(list)
+        return { matched, total: list.length, records: list }
+      }
+      case 'handoff.list':
+        return { records: state.handoffs() }
+      case 'plan.export': {        const s = subjectOf(body.id)
+        if (!s) throw new Error(`没有对象 ${body.id}`)
+        const plan = planOf(s, { images: body.images })
+        const format = body.format === 'json' ? 'json' : 'md'
+        const content =
+          format === 'json'
+            ? JSON.stringify(plan, null, 2)
+            : [
+                `# ${plan.draft.title}`,
+                '',
+                `## 数据依据`,
+                ...plan.evidence.map((e) => `- ${e.label}：${e.value}`),
+                '',
+                `## 定价`, `- 现价 ¥${plan.price.entry} / 划线 ¥${plan.price.main}`, `- 依据：${plan.price.reason}`,
+                '',
+                `## 商品介绍`, plan.desc,
+                '',
+                `## 图片与视频建议`,
+                ...plan.media.map((m) => `- ${m.title}：${m.note}`),
+                '',
+                `## 合规`, plan.compliance.redlineHits.length ? `- 命中红线词：${plan.compliance.redlineHits.join('、')}` : '- 无红线词',
+                plan.compliance.licenseWarning ? `- ${plan.compliance.licenseWarning}` : '',
+              ].join('\n')
+        return { content, filename: `${plan.draft.title.slice(0, 20)}.${format}` }
+      }
+      case 'watch.list':
+        return {
+          rules: body.id ? state.watches().filter((w) => w.subjectId === body.id) : state.watches(),
+          alerts: body.id ? state.alerts().filter((a) => a.subjectId === body.id) : state.alerts(),
+        }
+      case 'watch.upsert': {
+        // 面板可能直接传规则对象，也可能包一层 {watch}，两种都接受
+        const w = { ...(body.watch || body) }
+        delete w.action
+        if (!w.id) w.id = `w-${Date.now().toString(36)}`
+        if (!w.id) w.id = `w-${Date.now().toString(36)}`
+        const list = state.watches()
+        const i = list.findIndex((x) => x.id === w.id)
+        if (i >= 0) list[i] = w
+        else list.push(w)
+        state.saveWatches(list)
+        return { watch: w }
+      }
+      case 'watch.delete': {
+        state.saveWatches(state.watches().filter((w) => w.id !== body.id))
+        return { ok: true }
+      }
+      case 'watch.evaluate':
+        return evaluateAll()
+      case 'alerts.readAll': {
+        const ids = Array.isArray(body.ids) ? body.ids : null
+        const stamp = new Date().toISOString()
+        state.saveAlerts(state.alerts().map((a) => (!ids || ids.includes(a.id) ? { ...a, readAt: stamp } : a)))
+        return { ok: true }
+      }
+      case 'collect.run': {
+        const result = await collectRun(body.ids)
+        const ev = evaluateAll()
+        const disp = await dispatchPending()
+        return { ...result, alertsCreated: ev.created, dispatch: disp }
+      }
+      case 'ai.ask': {
+        const s = subjectOf(body.id)
+        if (!s) throw new Error(`没有对象 ${body.id}`)
+        return askAi(ctx, {
+          subject: s,
+          report: reportOf(s),
+          question: String(body.question || ''),
+          history: Array.isArray(body.history) ? body.history : [],
+        })
+      }
+      case 'items.filter': {
+        // AI 辅助相关性筛选：拿全量样本，让模型判「这条到底是不是同类商品」。
+        // 结果按 (对象, 标题) 缓存，第二次打开不再调模型。
+        const s = subjectOf(body.id)
+        if (!s) throw new Error(`没有对象 ${body.id}`)
+        const keyword = String(s.name || '')
+        const all = itemsOf(s)
+        const force = body.refresh === true
+        const cache = state.relevanceCache()
+        const keyOf = (it) => `${s.id}::${String(it.title || '').slice(0, 60)}`
+
+        const cached = all.map((it) => cache[keyOf(it)]).filter(Boolean)
+        const hitAll = cached.length === all.length && all.length > 0
+
+        if (hitAll && !force) {
+          return {
+            mode: 'cache',
+            stats: {
+              total: all.length,
+              relevant: cached.filter((c) => c.relevant).length,
+              dropped: cached.filter((c) => !c.relevant).length,
+              byAi: cached.filter((c) => c.judgeMode === 'ai').length,
+              byRule: cached.filter((c) => c.judgeMode === 'rule').length,
+            },
+            items: all.map((it, i) => ({
+              itemId: it.itemId, title: it.title, price: it.price, want: it.want,
+              seller: it.seller, region: it.region, rank: it.rank,
+              relevant: cached[i].relevant, reason: cached[i].reason, judgeMode: cached[i].judgeMode,
+            })),
+          }
+        }
+
+        const result = await classifyWithCtx(ctx, keyword, all)
+        // 只有 AI 判定才写缓存——规则结果在模型可用后应能升级
+        const next = { ...cache }
+        for (const it of result.items) {
+          if (it.judgeMode === 'ai') next[keyOf(it)] = { relevant: it.relevant, reason: it.reason, judgeMode: 'ai' }
+        }
+        try {
+          state.saveRelevanceCache(next)
+        } catch {
+          /* 缓存写失败不影响本次结果 */
+        }
+
+        return {
+          mode: result.mode,
+          stats: result.stats,
+          items: result.items.map((it) => ({
+            itemId: it.itemId, title: it.title, price: it.price, want: it.want,
+            seller: it.seller, region: it.region, rank: it.rank,
+            relevant: it.relevant, reason: it.reason, judgeMode: it.judgeMode,
+          })),
+        }
+      }
+      case 'research.start': {
+        // AI 深度研究：立刻返回 jobId，实际流程后台跑，前端轮询 research.status
+        const need = String(body.need || '').trim()
+        if (!need) throw new Error('请先说要研究什么')
+        const llm = (() => {
+          try {
+            return ctx.get('llm')
+          } catch {
+            return undefined
+          }
+        })()
+        if (!llm || typeof llm.stream !== 'function') {
+          throw new Error('没有可用的 AI 模型，深度研究只能用 AI 完成。请先在设置里选一个默认模型。')
+        }
+        let route = null
+        try {
+          route = await resolveRoute(ctx)
+        } catch (err) {
+          throw new Error(`拿不到 AI 模型路由：${String(err?.message || err)}`)
+        }
+
+        const job = researchStore.create(need)
+        // 后台执行：不 await，进度写回 job
+        ;(async () => {
+          try {
+            const result = await runResearch(
+              need,
+              {
+                llm,
+                route,
+                collect: async (keyword) => {
+                  await runCollect({
+                    subjects: [{ id: `research:${keyword}`, type: 'keyword', name: keyword }],
+                    config: {
+                      collectScript: cfg.collectScript,
+                      collectCommand: cfg.collectCommand,
+                      perKeywordLimit: cfg.perKeywordLimit || 30,
+                      maxSubjects: 1,
+                    },
+                  })
+                  const snaps = snapsByKeyword(keyword)
+                  return snaps
+                },
+              },
+              (step, state, detail) => researchStore.setStep(job.id, step, state, detail),
+            )
+            const file = join(researchStore.dir, `${job.id}.md`)
+            try {
+              mkdirSync(researchStore.dir, { recursive: true })
+              writeFileSync(file, result.markdown, 'utf8')
+            } catch {
+              /* 落盘失败不影响返回结果 */
+            }
+            researchStore.update(job.id, {
+              status: 'done',
+              running: false,
+              finishedAt: new Date().toISOString(),
+              reportFile: file,
+              data: {
+                understood: result.understood,
+                keywords: result.keywords,
+                comparisons: result.comparisons,
+                aiText: result.aiText,
+                items: result.items.slice(0, 100),
+              },
+            })
+          } catch (err) {
+            researchStore.update(job.id, {
+              status: 'fail',
+              running: false,
+              finishedAt: new Date().toISOString(),
+              error: String(err?.message || err),
+            })
+          }
+        })()
+
+        return { jobId: job.id }
+      }
+      case 'research.status': {
+        const pub = researchStore.publicOf(String(body.jobId || ''))
+        if (!pub) throw new Error('没有这个研究任务')
+        // 完成时带数据
+        if (pub.status === 'done') {
+          const job = researchStore.get(pub.id)
+          pub.data = job?.data || null
+        }
+        return pub
+      }
+      case 'research.list': {
+        return { items: researchStore.list().map((j) => researchStore.publicOf(j.id)) }
+      }
+      case 'engine.health': {
+        try {
+          const r = await fetch(`${cfg.engineBaseUrl}/health`, { signal: AbortSignal.timeout(1500) })
+          return { reachable: r.ok, baseUrl: cfg.engineBaseUrl }
+        } catch (err) {
+          return { reachable: false, baseUrl: cfg.engineBaseUrl, error: String(err?.message || err) }
+        }
+      }
+      default:
+        throw new Error(`未知 action：${action}`)
+    }
+  }
+
+  /* ---------------- 工具 ---------------- */
+
+  const tools = [
+    tool({
+      name: 'xianyu_hunter_overview',
+      description: '闲鱼猎手：列出所有研究对象的机会榜（供给、价格分位、需求密度、机会分、数据质量）。只读。',
+      parameters: { type: 'object', properties: {} },
+      run: async () => overview(),
+    }),
+    tool({
+      name: 'xianyu_hunter_report',
+      description: '闲鱼猎手：单个对象的完整报告（趋势、环比、机会分拆解、数据质量）。只读。',
+      parameters: {
+        type: 'object',
+        properties: { id: { type: 'string', description: '对象 id，可先用 overview 拿到' } },
+        required: ['id'],
+      },
+      run: async ({ id }) => {
+        const s = subjectOf(id)
+        if (!s) throw new Error(`没有对象 ${id}`)
+        return { subject: s, ...reportOf(s), items: itemsOf(s) }
+      },
+    }),
+    tool({
+      name: 'xianyu_hunter_plan',
+      description: '闲鱼猎手：为对象生成商品方案（标题/定价/正文/素材清单/合规），字段对齐发货插件的 item_drafts。只读。',
+      parameters: {
+        type: 'object',
+        properties: { id: { type: 'string' }, images: { type: 'array', items: { type: 'string' } } },
+        required: ['id'],
+      },
+      run: async ({ id, images }) => {
+        const s = subjectOf(id)
+        if (!s) throw new Error(`没有对象 ${id}`)
+        const plan = planOf(s, { images })
+        // 图片必须是真实存在的绝对路径；占位符（含 < >）一律不算
+        const checked = validateDraft(plan, (p) => Boolean(p) && !String(p).includes('<') && existsSync(String(p)))
+        return { ...plan, validation: checked }
+      },
+    }),
+    tool({
+      name: 'xianyu_hunter_watch',
+      description: '闲鱼猎手：增删监控规则。写操作（只写插件自己的配置，不动平台）。',
+      parameters: {
+        type: 'object',
+        properties: {
+          action: { type: 'string', enum: ['add', 'delete', 'list', 'evaluate'] },
+          watch: { type: 'object' },
+          id: { type: 'string' },
+        },
+        required: ['action'],
+      },
+      run: async ({ action, watch, id }) => {
+        if (action === 'list') return { rules: state.watches(), alerts: state.alerts() }
+        if (action === 'evaluate') return evaluateAll()
+        if (action === 'delete') {
+          state.saveWatches(state.watches().filter((w) => w.id !== id))
+          return { ok: true }
+        }
+        const w = { ...watch }
+        if (!w.id) w.id = `w-${Date.now().toString(36)}`
+        state.saveWatches([...state.watches(), w])
+        return { watch: w }
+      },
+    }),
+    tool({
+      name: 'xianyu_hunter_collect',
+      description:
+        '闲鱼猎手：触发一轮采集（会真的打开浏览器搜索闲鱼，受 30 分钟冷却限制）。写操作。',
+      parameters: { type: 'object', properties: { ids: { type: 'array', items: { type: 'string' } } } },
+      run: async ({ ids }) => collectRun(ids),
+    }),
+  ]
+
+  ctx.effect(() => {
+    const disposers = tools.map((d) => ctx.tools.register(d))
+    log(`已注册 ${disposers.length} 个工具`)
+    return () => {
+      for (const d of disposers) {
+        try {
+          d?.()
+        } catch {
+          /* 卸载忽略 */
+        }
+      }
+    }
+  }, 'xianyu-hunter.tools')
+
+  ctx.inject(['webServer'], (owner) => {
+    owner.effect(
+      () =>
+        owner.webServer.register({
+          kind: 'exact',
+          path: '/api/xianyu-hunter/rpc',
+          handler: async (req, res) => {
+            const remote = req.socket?.remoteAddress
+            if (!isLoopback(remote)) {
+              res.writeHead(403, { 'content-type': 'application/json; charset=utf-8' })
+              res.end(JSON.stringify({ ok: false, error: 'forbidden: 只接受本机回环访问' }))
+              return
+            }
+            let payload
+            try {
+              const body = await readJsonBody(req)
+              payload = { ok: true, data: await dispatchRpc(body) }
+            } catch (err) {
+              payload = { ok: false, error: String(err?.message || err) }
+            }
+            try {
+              res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
+              res.end(JSON.stringify(payload))
+            } catch {
+              /* 客户端已断开 */
+            }
+          },
+        }),
+      'xianyu-hunter.rpc',
+    )
+    log('已挂载 /api/xianyu-hunter/rpc')
+  })
+}
