@@ -2648,10 +2648,19 @@ window.__ModuleLoader__.load({
         if (!items.length) {
           const noData = allItems.length === 0
           return h(React.Fragment, null,
-            h('div', { className: 'xhy-boxh' }, h('h3', null, '样本商品')),
+            // 空态也要给「手动添加」入口：样本为空时恰恰最需要手工补一条
+            h('div', { className: 'xhy-boxh' },
+              h('h3', null, '样本商品'),
+              h('span', { className: 'hint' },
+                h('button', {
+                  type: 'button',
+                  className: 'xhy-btn sm',
+                  title: '粘贴闲鱼商品链接，手动加进样本',
+                  onClick: () => setAddItemForm({ url: '', title: '', price: '', want: '', seller: '', region: '' }),
+                }, '+ 手动添加'))),
             h('div', { className: 'xhy-empty' },
               noData
-                ? '这次 report 没有返回样本商品（items）'
+                ? '这次 report 没有返回样本商品（items）。可以直接点上面「+ 手动添加」补一条。'
                 : showDropped
                   ? '没有被剔除的商品'
                   : `${allItems.length} 条样本都被判定为不相关——点上面的「被剔除」可以看理由`),

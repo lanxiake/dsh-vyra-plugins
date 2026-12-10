@@ -109,6 +109,9 @@ check('三栏布局', getComputedStyle(root.querySelector('.xhy-body')).display 
 check('右栏存在（口径与风险）', q('.xhy-aside') === 1 && text.includes('口径与风险'))
 check('左栏对象 4 个', q('.xhy-subject') === 4, String(q('.xhy-subject')))
 check('样本商品表有数据', q('tbody tr') >= 10, String(q('tbody tr')))
+// 「+ 手动添加」入口：有数据和空态两种分支都必须有，否则样本为空时没法手工补
+check('样本区有「+ 手动添加」按钮',
+  [...root.querySelectorAll('button')].some((b) => b.textContent.trim() === '+ 手动添加'))
 check('监控与告警块', text.includes('监控与告警'))
 check('告警铃', !!root.querySelector('[class*="bell"], [title*="告警"]') || text.includes('告警'))
 
