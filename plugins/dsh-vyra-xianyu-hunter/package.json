@@ -33,7 +33,9 @@
     "collector",
     "icon.svg",
     "cordis.patch.yml",
-    "README.md"
+    "README.md",
+    "LICENSE",
+    "assets/qq-group.png"
   ],
   "engines": {
     "node": ">=22"

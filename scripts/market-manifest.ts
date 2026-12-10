@@ -4039,6 +4039,39 @@ export const manifest: MarketManifest = {
         keywords: ['pilot', 'cli', 'rpc', 'automation', 'session', 'walkthrough', 'skill', '遥控', '自动化', '测试'],
       },
     },
+    {
+      name: 'dsh-vyra-xianyu-hunter',
+      title: {
+        en: 'Xianyu Hunter',
+        zh: '闲鱼猎手',
+      },
+      description: {
+        en: 'A seller-side intelligence panel for Xianyu: split a keyword into good search terms, filter results by real relevance, and read supply, price spread and demand density before you list. Read-only research — it never publishes, reprices or delists for you.',
+        zh: '卖家视角的闲鱼情报面板：把一句话拆成能用的搜索词，用相关性把结果里不相干的剔掉，再在动笔上架前看清供给、价格分位和需求密度。全程只读研究，不替你发布、改价或下架。',
+      },
+      author: 'lanxiake',
+      homepage: 'https://github.com/lanxiake/dsh-vyra-plugins#readme',
+      repository: {
+        url: 'https://github.com/lanxiake/dsh-vyra-plugins',
+        directory: 'plugins/dsh-vyra-xianyu-hunter',
+      },
+      versions: {
+        '0.3.0': {
+          // 2026-12-10 08:00 UTC —— 首次收录：AI 拆词搜索、相关性筛选、机会洞察与上架方案。
+          publishTimestamp: 1796899200,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'PLACEHOLDER_COMMIT',
+            path: 'plugins/dsh-vyra-xianyu-hunter',
+          },
+        },
+      },
+      metadata: {
+        category: 'business',
+        keywords: ['xianyu', 'goofish', 'market-research', 'intel', '闲鱼', '选品'],
+      },
+    },
 
   ],
 }
