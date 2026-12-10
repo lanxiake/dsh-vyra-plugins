@@ -1,327 +1,294 @@
 /**
- * Research: turning many finished pieces into statements you can act on.
+ * What "ask AI to help search" means here.
  *
- * The teardown page answers "how is this one built". This module answers the
- * question one level up: **of everything I have torn down and published, what
- * actually correlates with a better number.** That is what makes the loop
- * close — a pattern mined here becomes a topic priority, and a topic's result
- * becomes the next pattern.
+ * The page already has a search box and eight sources. What it lacks is the part
+ * a person does in their head before typing: which words to use on which
+ * platform, and — after the results land — which of them are worth keeping.
+ * Those are two different jobs, so they are two functions here rather than one
+ * vague "AI search" button.
  *
- * Every function here is deterministic. Nothing calls a model: a pattern is a
- * count, a mean and a sample size, so the same data always yields the same
- * finding and a user can check the arithmetic. A model is welcome to *phrase*
- * a finding afterwards; it must not be the thing that decides it.
+ *  - `plan` turns one sentence into search terms and suggests sources. It does
+ *    not search; the caller does, so the network work stays visible and the user
+ *    can edit the terms before anything runs.
+ *  - `triage` reads the results and says which ones look relevant to the
+ *    original question, in one line each. It never deletes anything: filtering
+ *    is the user's call, and a model that silently drops rows is a model that
+ *    hides its own mistakes.
  *
- * Two guards keep the output honest:
+ * Both degrade honestly. A host without an `llm` service, a model that refuses,
+ * or a reply that is not the JSON it promised all end as `ok: false` with the
+ * reason — the page then falls back to a plain search rather than pretending an
+ * "AI-assisted" run happened.
  *
- * - **A minimum sample size.** Two posts agreeing is not a pattern, and a
- *   confidently worded claim from two posts is worse than no claim. Below the
- *   floor the observation is still returned, marked `weak`, so the user sees
- *   why it is being ignored rather than wondering where it went.
- * - **A stated sample.** Every observation carries `n`, the number of records
- *   behind it, so "clickable hooks" can never be read as a law when it rests on
- *   three videos.
+ * Those two are the *asked* half of research. The *mined* half — the cross-tabs
+ * the 研究 page puts at the top, "which hook actually earned the click" — lives
+ * in `patterns.js` and is re-exported at the bottom of this file, so that
+ * `pipeline.js` reaches 研究 through one module instead of two.
  *
  * @module dsh-vyra-media-studio/lib/research
  */
 
-/** Below this many published pieces, a cross-tab is reported as weak. */
-export const MIN_SAMPLE = 3
+/** One planning call should not outlive a person's patience. */
+const PLAN_TIMEOUT_MS = 45_000
+
+/** Triage reads more text, so it gets more room. */
+const TRIAGE_TIMEOUT_MS = 60_000
+
+/** The sources the page can search, for the model to choose from. */
+export const SEARCHABLE = ['bilibili', 'youtube', 'github', 'v2ex', 'web', 'xiaohongshu', 'twitter', 'reddit']
 
 /**
- * The words a finding speaks.
+ * Read the model route the agent itself is using.
  *
- * The stored value is an enum (`gap`, `situation`) because that is what the
- * rest of the code switches on. A research finding is read by a person
- * however, and `gap` is not a word anyone says out loud, so every row carries
- * both: `key` for code, `label` for the sentence.
+ * Following `agentDefaultModel` rather than hard-coding a provider means the
+ * plugin uses whatever the user configured — including a switch they make
+ * later — and never asks them to configure the same choice twice.
+ *
+ * @param {object} ctx
+ * @returns {{ provider: string, model: string } | undefined}
  */
-const LABELS = {
-  // hook attention
-  situation: '处境认领',
-  gap: '缺口牵引',
-  verdict: '判断待验',
-  // gap size
-  small: '小缺口',
-  right: '刚好',
-  wide: '大缺口',
-  // credibility
-  reciprocity: '互惠',
-  authority: '权威',
-  social: '社会认同',
-  other: '其他',
-  // distribution signal
-  click: '点击',
-  completion: '完读',
-  engagement: '互动',
+function routeOf(ctx) {
+  const read = (name) => {
+    try {
+      return typeof ctx?.get === 'function' ? ctx.get(name) : undefined
+    } catch {
+      return undefined
+    }
+  }
+  const selection = read('agentDefaultModel')?.currentSelection?.()
+  const provider = String(selection?.provider ?? '').trim()
+  const model = String(selection?.model ?? '').trim()
+  return provider !== '' && model !== '' ? { provider, model } : undefined
 }
 
-/** The spoken label for an enum value, or the value itself when unmapped. */
-export function labelOf(key) {
-  return LABELS[key] ?? String(key ?? '')
+/**
+ * Run one prompt and collect the text.
+ *
+ * @param {object} ctx
+ * @param {{ system: string, user: string, timeoutMs: number }} request
+ * @returns {Promise<{ ok: true, text: string } | { ok: false, reason: string }>}
+ */
+async function complete(ctx, { system, user, timeoutMs }) {
+  let llm
+  try {
+    llm = typeof ctx?.get === 'function' ? ctx.get('llm') : undefined
+  } catch {
+    llm = undefined
+  }
+  if (!llm || typeof llm.stream !== 'function') {
+    return { ok: false, reason: '这个宿主没有提供模型服务，先用普通搜索' }
+  }
+  const route = routeOf(ctx)
+  if (!route) return { ok: false, reason: '还没选默认模型，先用普通搜索' }
+
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  let text = ''
+  try {
+    for await (const chunk of llm.stream({
+      provider: route.provider,
+      model: route.model,
+      system,
+      messages: [{ role: 'user', content: [{ type: 'text', text: user }] }],
+      signal: controller.signal,
+    })) {
+      if (chunk?.type === 'text-delta') text += String(chunk.text ?? '')
+      else if (chunk?.type === 'finish' && chunk.reason && chunk.reason.kind !== 'stop') {
+        return { ok: false, reason: `模型没答完（${chunk.reason.kind}）` }
+      }
+    }
+  } catch (error) {
+    const message = String(error?.message ?? error)
+    return { ok: false, reason: controller.signal.aborted ? '模型响应超时' : `模型报错：${message.slice(0, 80)}` }
+  } finally {
+    clearTimeout(timer)
+  }
+  return text.trim() === ''
+    ? { ok: false, reason: '模型没有返回内容' }
+    : { ok: true, text }
 }
 
-/** The ratio a publish actually has, or null when a denominator is zero. */
-export function ratiosOf(publish) {
-  const first = publish?.firstHour
-  const day = publish?.day24
-  const box = day ?? first
-  if (!box) return null
-  const exposure = Number(box.exposure ?? 0)
-  const clicks = Number(box.clicks ?? 0)
-  const completions = Number(box.completions ?? 0)
-  const interactions = Number(box.interactions ?? 0)
-  if (exposure <= 0) return null
+/** Pull the first JSON object or array out of a reply that may wrap it in prose. */
+export function extractJson(text) {
+  const raw = String(text ?? '').trim()
+  if (raw === '') return undefined
+  // Models like to wrap JSON in a fenced block; strip the fence but keep the body.
+  const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)```/u)
+  const body = fenced ? fenced[1].trim() : raw
+  try {
+    return JSON.parse(body)
+  } catch {
+    // Fall back to the outermost object/array in the text.
+  }
+  const start = body.search(/[[{]/u)
+  if (start === -1) return undefined
+  const end = Math.max(body.lastIndexOf('}'), body.lastIndexOf(']'))
+  if (end <= start) return undefined
+  try {
+    return JSON.parse(body.slice(start, end + 1))
+  } catch {
+    return undefined
+  }
+}
+
+/** Keep only what a source list may contain, and say why when it is empty. */
+function cleanSources(value) {
+  const wanted = Array.isArray(value) ? value.map((entry) => String(entry).trim().toLowerCase()) : []
+  const kept = [...new Set(wanted.filter((name) => SEARCHABLE.includes(name)))]
+  return kept.length > 0 ? kept : ['bilibili', 'web']
+}
+
+/** Keep only non-empty strings, trimmed, capped. */
+function cleanTerms(value, limit = 4) {
+  const list = Array.isArray(value) ? value : []
+  const seen = new Set()
+  const kept = []
+  for (const entry of list) {
+    const term = String(entry ?? '').trim()
+    if (term === '' || seen.has(term)) continue
+    seen.add(term)
+    kept.push(term.slice(0, 40))
+    if (kept.length >= limit) break
+  }
+  return kept
+}
+
+const PLAN_SYSTEM = [
+  '你在帮一个做自媒体的人把一句话变成能用的搜索词。',
+  '只输出 JSON，不要解释。格式：',
+  '{"terms":["搜索词1","搜索词2"],"sources":["bilibili","web"],"why":"一句话说明为什么这样搜"}',
+  `sources 只能从这个列表里选：${SEARCHABLE.join(', ')}。`,
+  'terms 给 2 到 4 个，要短（不超过 12 个字），彼此不要只是同义替换：一个宽一点，一个具体一点。',
+  '不要编造平台没有的东西。',
+].join('\n')
+
+/**
+ * Turn one sentence into search terms and sources.
+ *
+ * @param {object} ctx
+ * @param {{ question: string, sources?: string[] }} request
+ * @returns {Promise<object>}
+ */
+export async function plan(ctx, { question, sources } = {}) {
+  const asked = String(question ?? '').trim()
+  if (asked === '') return { ok: false, reason: '先写一句你想找什么' }
+
+  const allowed = Array.isArray(sources) && sources.length > 0 ? sources : SEARCHABLE
+  const answer = await complete(ctx, {
+    system: PLAN_SYSTEM,
+    user: `我想找：${asked}\n我打算在这些平台搜：${allowed.join(', ')}`,
+    timeoutMs: PLAN_TIMEOUT_MS,
+  })
+  if (!answer.ok) return answer
+
+  const parsed = extractJson(answer.text)
+  if (!parsed || typeof parsed !== 'object') {
+    return { ok: false, reason: '模型没按格式回答，先用普通搜索', raw: answer.text.slice(0, 200) }
+  }
+  const terms = cleanTerms(parsed.terms)
+  // A plan with no terms is worse than no plan: the caller would run an empty
+  // search and blame the platforms.
+  if (terms.length === 0) {
+    return { ok: false, reason: '模型没给出可用的搜索词', raw: answer.text.slice(0, 200) }
+  }
   return {
-    ctr: clicks / exposure,
-    completion: clicks > 0 ? completions / clicks : 0,
-    engagement: clicks > 0 ? interactions / clicks : 0,
+    ok: true,
+    terms,
+    sources: cleanSources(parsed.sources).filter((name) => allowed.includes(name) || allowed === SEARCHABLE),
+    why: String(parsed.why ?? '').slice(0, 120),
   }
 }
 
-/** Mean of the numbers, or null for an empty list. */
-export function mean(values) {
-  const clean = values.filter((value) => Number.isFinite(value))
-  if (clean.length === 0) return null
-  return clean.reduce((sum, value) => sum + value, 0) / clean.length
-}
+const TRIAGE_SYSTEM = [
+  '你在帮一个人从一堆搜索结果里挑出值得看的。',
+  '只输出 JSON，不要解释。格式：',
+  '{"keep":[{"i":0,"why":"一句话"}],"drop":[{"i":2,"why":"一句话"}]}',
+  'i 是结果编号。判断标准只有一条：这条东西能不能帮到「我想找」那件事。',
+  '标题看不出相关就放进 drop，并说明为什么；不要因为标题里有相同字就放进 keep。',
+].join('\n')
 
-/** A ratio as a percentage string with one decimal. */
-export function percent(value) {
-  if (!Number.isFinite(value)) return '—'
-  return `${(value * 100).toFixed(1)}%`
+/**
+ * Say which results look worth reading.
+ *
+ * @param {object} ctx
+ * @param {{ question: string, items: Array<{ index: number, title: string, platform?: string, stats?: object }> }} request
+ * @returns {Promise<object>}
+ */
+export async function triage(ctx, { question, items } = {}) {
+  const asked = String(question ?? '').trim()
+  const list = Array.isArray(items) ? items : []
+  if (list.length === 0) return { ok: true, keep: [], drop: [], reason: '没有结果可判断' }
+
+  // Ten titles is enough to judge a batch and short enough that the reply stays
+  // in the budget; a longer list would be a survey, not a triage.
+  const rows = list.slice(0, 10).map((item, index) => {
+    const stats = item.stats ? Object.entries(item.stats).map(([k, v]) => `${k}${v}`).join(' ') : ''
+    return `${index}. [${item.platform ?? '未知'}] ${item.title}${stats ? ` (${stats})` : ''}`
+  })
+
+  const answer = await complete(ctx, {
+    system: TRIAGE_SYSTEM,
+    user: `我想找：${asked}\n\n搜索结果：\n${rows.join('\n')}`,
+    timeoutMs: TRIAGE_TIMEOUT_MS,
+  })
+  if (!answer.ok) return answer
+
+  const parsed = extractJson(answer.text)
+  const pick = (value) => (Array.isArray(value) ? value : [])
+    .map((entry) => ({
+      index: Number(entry?.i),
+      why: String(entry?.why ?? '').slice(0, 80),
+    }))
+    .filter((entry) => Number.isInteger(entry.index) && entry.index >= 0 && entry.index < list.length)
+
+  const keep = pick(parsed?.keep)
+  const drop = pick(parsed?.drop)
+  if (keep.length === 0 && drop.length === 0) {
+    return { ok: false, reason: '模型没给出判断', raw: answer.text.slice(0, 200) }
+  }
+  // A result the model did not mention is kept: silence is not a rejection, and
+  // dropping unmentioned rows would quietly hide results it did not read.
+  const mentioned = new Set([...keep, ...drop].map((entry) => entry.index))
+  for (let index = 0; index < Math.min(list.length, 10); index += 1) {
+    if (!mentioned.has(index)) keep.push({ index, why: '模型没提到，先留着' })
+  }
+  keep.sort((a, b) => a.index - b.index)
+  return { ok: true, keep, drop, why: String(parsed?.why ?? '').slice(0, 120) }
 }
 
 /**
- * Group records by one key and average one ratio inside each group.
+ * 把 hook 的 `attention` 枚举换成可以直接当话题标签用的中文词。
  *
- * Returns one row per group, sorted by mean descending, with the group's size
- * attached. Groups below {@link MIN_SAMPLE} are marked weak but kept.
- *
- * @param {Array<{ key: string, ratio: number }>} samples
- * @returns {Array<{ key: string, value: number, n: number, weak: boolean }>}
+ * 取值来自 domain.js 的 `hookAttention = oneOf(['situation','gap','verdict'])`。
+ * 注意：本模块只负责「研究页的问答」这条路，挖规律的那一半在 `patterns.js`，
+ * 两者的 label 表各自独立——下面是给 packaging 拼标签用的短词。
  */
-export function groupMean(samples) {
-  /** @type {Map<string, number[]>} */
-  const buckets = new Map()
-  for (const sample of samples) {
-    if (!sample || !Number.isFinite(sample.ratio)) continue
-    const key = String(sample.key ?? '').trim()
-    if (!key) continue
-    const list = buckets.get(key) ?? []
-    list.push(sample.ratio)
-    buckets.set(key, list)
-  }
+const ATTENTION_LABELS = {
+  situation: '情境共鸣',
+  gap: '认知缺口',
+  verdict: '结论先行',
+}
 
-  const rows = []
-  for (const [key, values] of buckets) {
-    rows.push({ key, label: labelOf(key), value: mean(values) ?? 0, n: values.length, weak: values.length < MIN_SAMPLE })
-  }
-  rows.sort((a, b) => b.value - a.value || b.n - a.n)
-  return rows
+/** 未知/空值返回空串，调用方会用 `if (word)` 过滤掉。 */
+export function labelOf(attention) {
+  const key = String(attention ?? '').trim()
+  return ATTENTION_LABELS[key] ?? ''
 }
 
 /**
- * The hook's attention type, looked up from a publish through its draft.
+ * 重新导出挖掘层的两个入口。
  *
- * A publish does not carry the hook itself; it reaches one through
- * `draft.hookIds`. This walks that path once so the callers below can stay
- * short. When a draft wore several hooks the first is used — taking all of them
- * would count one publish several times and inflate every sample.
+ * `pipeline.js` 从本模块 `import { minePatterns, topFinding }`，而实现一直在
+ * `patterns.js` 里。少这一行 import，整个插件加载时就是一个没有命中的具名导入，
+ * 采集/研究整条链路都起不来。这里保留 research.js 作为「研究」这一步唯一的
+ * import 入口，内部实现留在 patterns.js，循环依赖不会绕回来。
  */
-function attentionOf(publish, draftsById, hooksById) {
-  const draft = draftsById.get(publish?.draftId)
-  const hookId = draft?.hookIds?.[0]
-  const hook = hookId ? hooksById.get(hookId) : null
-  return hook?.attention ?? null
-}
-
-/** The teardown that produced a draft's structure, if any. */
-function structureOf(publish, draftsById, ideasById, teardownsById) {
-  const draft = draftsById.get(publish?.draftId)
-  const idea = draft ? ideasById.get(draft.ideaId) : null
-  return idea?.structureRef ? teardownsById.get(idea.structureRef) ?? null : null
-}
+export { MIN_SAMPLE, minePatterns, ratiosOf, topFinding } from './patterns.js'
 
 /**
- * Mine every pattern this dataset supports.
+ * 这些名字的**真实所有者**已经是 `patterns.js`：`pipeline.js`、`packaging.js`
+ * 和 `test/pipeline.test.mjs` 现在都从 `./patterns.js` 直接 import。
  *
- * Returns findings in a fixed shape so the UI can render them without knowing
- * which analysis produced them:
- *
- * ```
- * { id, dimension, title, statement, rows, n, weak, confident }
- * ```
- *
- * The set is deliberately small. Each entry below is a question the user
- * actually asks ("which hook works", "how long should the opening be"), and a
- * new dimension should only be added when it is one too.
- *
- * @param {{ teardowns?: object[], publishes?: object[], drafts?: object[], ideas?: object[], hooks?: object[] }} data
- * @returns {Array<object>}
+ * 上面那行只是为了不让「从 research.js 拿研究能力」的旧调用方突然拿到 undefined，
+ * 它不是新的归属地——别再往这里加东西，要加就加到 patterns.js。
  */
-export function minePatterns(data = {}) {
-  const teardowns = data.teardowns ?? []
-  const publishes = data.publishes ?? []
-  const drafts = data.drafts ?? []
-  const ideas = data.ideas ?? []
-  const hooks = data.hooks ?? []
-
-  const draftsById = new Map(drafts.map((row) => [row.id, row]))
-  const ideasById = new Map(ideas.map((row) => [row.id, row]))
-  const hooksById = new Map(hooks.map((row) => [row.id, row]))
-  const teardownsById = new Map(teardowns.map((row) => [row.id, row]))
-
-  const measured = publishes
-    .map((publish) => ({ publish, ratios: ratiosOf(publish) }))
-    .filter((entry) => entry.ratios !== null)
-
-  const findings = []
-
-  // ---- which hook type earns the click ---------------------------------
-  const hookSamples = measured
-    .map(({ publish, ratios }) => ({ key: attentionOf(publish, draftsById, hooksById), ratio: ratios.ctr }))
-    .filter((sample) => sample.key)
-  if (hookSamples.length > 0) {
-    findings.push(buildFinding({
-      id: 'hook-attention',
-      dimension: 'hook',
-      title: '哪种钩子更点得动',
-      ratioName: '点击率',
-      rows: groupMean(hookSamples),
-    }))
-  }
-
-  // ---- how big a gap the opening should open ---------------------------
-  const gapSamples = measured
-    .map(({ publish, ratios }) => {
-      const teardown = structureOf(publish, draftsById, ideasById, teardownsById)
-      return { key: teardown?.layers?.hook?.gapSize, ratio: ratios.ctr }
-    })
-    .filter((sample) => sample.key)
-  if (gapSamples.length > 0) {
-    findings.push(buildFinding({
-      id: 'opening-gap',
-      dimension: 'structure',
-      title: '开头留多大的缺口最合适',
-      ratioName: '点击率',
-      rows: groupMean(gapSamples),
-    }))
-  }
-
-  // ---- does the credited source change engagement ---------------------
-  const credibilitySamples = measured
-    .map(({ publish, ratios }) => {
-      const teardown = structureOf(publish, draftsById, ideasById, teardownsById)
-      return { key: teardown?.layers?.action?.credibility, ratio: ratios.engagement }
-    })
-    .filter((sample) => sample.key)
-  if (credibilitySamples.length > 0) {
-    findings.push(buildFinding({
-      id: 'credibility-source',
-      dimension: 'action',
-      title: '哪种可信度来源更留得住人',
-      ratioName: '互动率',
-      rows: groupMean(credibilitySamples),
-    }))
-  }
-
-  // ---- skeleton length against completion -----------------------------
-  // Bucketed rather than raw: a skeleton of 4 beats and one of 5 are the same
-  // decision in practice, and raw counts would spread the sample too thin.
-  const lengthSamples = measured
-    .map(({ publish, ratios }) => {
-      const teardown = structureOf(publish, draftsById, ideasById, teardownsById)
-      const beats = teardown?.structureModel?.skeleton?.length
-      if (!Number.isFinite(beats) || beats <= 0) return null
-      const bucket = beats <= 3 ? '3 段以内' : beats <= 5 ? '4 到 5 段' : '6 段以上'
-      return { key: bucket, ratio: ratios.completion }
-    })
-    .filter(Boolean)
-  if (lengthSamples.length > 0) {
-    findings.push(buildFinding({
-      id: 'skeleton-length',
-      dimension: 'structure',
-      title: '结构写多长，人还能读完',
-      ratioName: '完读率',
-      rows: groupMean(lengthSamples),
-    }))
-  }
-
-  // ---- which distribution signal actually moved -----------------------
-  const signalSamples = measured
-    .map(({ publish, ratios }) => {
-      const teardown = structureOf(publish, draftsById, ideasById, teardownsById)
-      const signal = teardown?.layers?.distribution?.signal
-      if (!signal) return null
-      const ratio = signal === 'click' ? ratios.ctr : signal === 'completion' ? ratios.completion : ratios.engagement
-      return { key: signal, ratio }
-    })
-    .filter(Boolean)
-  if (signalSamples.length > 0) {
-    findings.push(buildFinding({
-      id: 'distribution-signal',
-      dimension: 'distribution',
-      title: '押在不同入口上，回去看哪个数',
-      ratioName: '对应指标',
-      rows: groupMean(signalSamples),
-    }))
-  }
-
-  return findings
-}
-
-/**
- * Turn grouped samples into one finding.
- *
- * `statement` is generated rather than written by hand so the number in the
- * sentence can never drift from the number in the table.
- */
-export function buildFinding({ id, dimension, title, ratioName, rows }) {
-  const n = rows.reduce((sum, row) => sum + row.n, 0)
-  const strong = rows.filter((row) => !row.weak)
-  const best = strong[0] ?? rows[0]
-  const worst = rows[rows.length - 1]
-
-  let statement
-  if (n < MIN_SAMPLE) {
-    statement = `样本只有 ${n} 条，还看不出结论。至少要有 ${MIN_SAMPLE} 条才敢下判断。`
-  } else if (strong.length < 2) {
-    statement = `「${best.label}」有 ${best.n} 条，其余分组样本太少，还比不出高下。`
-  } else {
-    statement = `「${best.label}」的${ratioName} ${percent(best.value)}，比「${worst.label}」的 ${percent(worst.value)} 高 ${((best.value - worst.value) * 100).toFixed(1)} 个百分点。`
-  }
-
-  return {
-    id,
-    dimension,
-    title,
-    ratioName,
-    rows: rows.map((row) => ({ ...row })),
-    n,
-    weak: n < MIN_SAMPLE,
-    confident: strong.length >= 2,
-    statement,
-  }
-}
-
-/**
- * The one finding worth acting on now.
- *
- * Deliberately picks by sample size first and lift second: a huge lift from
- * three posts is a coincidence, and promoting it is exactly how a "data-driven"
- * system teaches the wrong lesson.
- *
- * @param {Array<object>} findings
- * @returns {object | null}
- */
-export function topFinding(findings) {
-  const usable = findings.filter((finding) => finding.confident && !finding.weak)
-  if (usable.length === 0) return null
-  const lift = (finding) => {
-    const first = finding.rows[0]
-    const last = finding.rows[finding.rows.length - 1]
-    return first && last ? first.value - last.value : 0
-  }
-  return [...usable].sort((a, b) => (b.n - a.n) || (lift(b) - lift(a)))[0]
-}
