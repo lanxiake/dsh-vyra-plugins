@@ -37,8 +37,13 @@ test('扫码登录期间关掉自动刷新（否则会用旧 cookie 覆盖新登
   assert.match(exit, /cli\.setLoginInFlight\?\.\(false\)/, '登录进程退出后必须恢复自动刷新')
   const cancel = INDEX.match(/function cancelLogin\(\)\s*\{([\s\S]*?)\n  \}/)?.[1] || ''
   assert.match(cancel, /cli\.setLoginInFlight\?\.\(false\)/, '取消登录也要恢复自动刷新')
-  // cli 侧真的拦住了刷新
-  assert.match(CLI, /if \(refreshSuspended\) throw err/, 'cli 必须在挂起时放弃自动刷新')
+  // cli 侧真的拦住了续期。两处都要检查：
+  //   run() 的快速短路（不进入续期），以及 renew() 自己再拦一次
+  //   （保活 tick 这类不经过 run() 的调用方也必须被挡住）。
+  assert.match(CLI, /if \(!hasCookies\(\) \|\| refreshSuspended \|\| cooldownLeft\(\) > 0\) throw err/,
+    'cli 必须在挂起时放弃自动续期')
+  assert.match(CLI, /if \(refreshSuspended\) throw Object\.assign\(new Error\(`扫码登录进行中/,
+    'renew() 本身也必须拒绝在扫码期间续期')
 })
 
 test('扫码结果必须带 verified，未生效时要告诉用户', () => {

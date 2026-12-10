@@ -5,6 +5,12 @@
 // 插件不 import DSH 内部包：sessionId 和用户消息都是普通对象/字符串。
 import { randomUUID } from 'node:crypto'
 
+const HELP_TOOL = 'ask_owner_for_help'
+
+function sessionIdOf(sessionKey) {
+  return 'xianyu-' + (String(sessionKey || 'chat').replace(/[^0-9a-zA-Z_-]/g, '') || 'chat')
+}
+
 const REPLY_TOOL = 'send_buyer_reply'
 
 /** 插件自带的客服 agent：不依赖 Agent Manager 里的 preset。 */
@@ -44,6 +50,8 @@ export function createDshAgent({ agents, getAgents, sessionTitle, config = {}, l
   const liveAgents = () => (typeof getAgents === 'function' ? getAgents() : agents)
   // 活着的会话句柄：同一买家后续的消息续到同一个会话里，不重建。
   const liveHandles = new Map()
+  // 会话还没建时就收到的卖家发言：先存着，等 ask() 建好会话带进去。
+  const pendingOwnerNotes = new Map()
   // 已经装过 scoped 贡献的 agentCtx，避免重复注册同名工具/提示段。
   const preparedScopes = new WeakMap()
   // 每个会话一个回复槽，句柄复用后工具闭包仍写进同一个对象。
@@ -116,8 +124,10 @@ export function createDshAgent({ agents, getAgents, sessionTitle, config = {}, l
     const sessionId = `xianyu-${String(sessionKey || 'chat').replace(/[^0-9a-zA-Z_-]/g, '') || 'chat'}`
     // 回复槽跟着会话走：handle 复用后，工具闭包必须写进同一个槽，
     // 而不是各自捕获一个只会用一次的局部变量。
-    const slot = replySlots.get(sessionId) ?? { text: '' }
+    const slot = replySlots.get(sessionId) ?? { text: '', mode: 'reply', reason: '' }
     slot.text = ''
+    slot.mode = 'reply'
+    slot.reason = ''
     replySlots.set(sessionId, slot)
     // setup 里真实发生的注册结果，供诊断读取（不再靠 schemas() 猜）。
     let registeredReplyTool = false
@@ -174,9 +184,15 @@ export function createDshAgent({ agents, getAgents, sessionTitle, config = {}, l
         parameters: {
           type: 'object',
           properties: {
-            text: { type: 'string', description: '发给买家的完整回复，不要带引号或解释' },
+            text: { type: 'string', description: '发给买家的完整回复，不要带引号或解释；mode=reply 时必填' },
+            mode: {
+              type: 'string',
+              enum: ['reply', 'silent', 'ask_owner'],
+              description: 'reply=正常回复；silent=这轮不回（与商品无关/骚扰/已答复过）；ask_owner=拿不准，转给卖家',
+            },
+            reason: { type: 'string', description: 'mode 不是 reply 时必填，一句话说明为什么' },
           },
-          required: ['text'],
+          required: [],
           additionalProperties: false,
         },
         output: {
@@ -196,10 +212,48 @@ export function createDshAgent({ agents, getAgents, sessionTitle, config = {}, l
           // 之后某轮若因重建/重试换了槽，工具写进的就不是上层正在等的那个槽——
           // 表现为「工具确实被调用了，但 slotHadText 仍是 false」。
           const target = replySlots.get(sessionId) || slot
-          target.text = String(args?.text || '').trim()
-          return { ok: true }
+          const mode = ['reply', 'silent', 'ask_owner'].includes(String(args?.mode || ''))
+            ? String(args.mode)
+            : 'reply'
+          const text = String(args?.text || '').trim()
+          // mode=reply 却没给正文，按「没交付」处理，让上层走兜底而不是静默空转。
+          target.text = mode === 'reply' ? text : ''
+          target.mode = mode
+          target.reason = String(args?.reason || '').trim()
+          return { ok: true, mode }
         },
       })
+      try {
+        agentCtx.tools.register({
+          name: HELP_TOOL,
+          description: '拿不准、不该由你回答、或需要卖家拍板时用它：把问题原样交给卖家，买家看不到。',
+          parameters: {
+            type: 'object',
+            properties: {
+              question: { type: 'string', description: '要问卖家的问题，可以在买家原话基础上补充背景' },
+              reason: { type: 'string', description: '为什么拿不准：退款/投诉/价格底线/商品细节缺失…' },
+            },
+            required: ['question'],
+            additionalProperties: false,
+          },
+          output: {
+            schema: { type: 'object', properties: { ok: { type: 'boolean' } }, required: ['ok'], additionalProperties: false },
+            render: () => [{ type: 'text', text: 'ok' }],
+            presentationMeta: () => ({ expandable: false }),
+          },
+          execute: async (args) => {
+            const target = replySlots.get(sessionId) || slot
+            target.text = ''
+            target.mode = 'ask_owner'
+            target.reason = String(args?.reason || '').trim()
+            target.question = String(args?.question || '').trim()
+            return { ok: true }
+          },
+        })
+      } catch (err) {
+        noteDiag({ stage: 'setup-help-tool-failed', error: String(err?.message || err) })
+      }
+
         // 记在 scope 上：注册确实发生在这个 ctx，后续轮次直接读这个事实，
         // 不再靠 schemas() 猜（它不传 scope 时看不到 scoped 工具）。
         next.replyToolRegistered = true
@@ -430,7 +484,8 @@ export function createDshAgent({ agents, getAgents, sessionTitle, config = {}, l
     //
     // 现在：只丢掉内存里这个 handle，下一轮仍用**同一个 sessionId** 重来。
     // 一个买家 + 一个商品 = 一个固定会话，和闲鱼本身的逻辑一致。
-    if (!slot.text) {
+    const deliberate = slot.mode === 'silent' || slot.mode === 'ask_owner'
+    if (!slot.text && !deliberate) {
       logger(`agent returned no reply (session ${sessionId}); will retry same session next round`)
       liveHandles.delete(sessionId)
     }
@@ -447,12 +502,44 @@ export function createDshAgent({ agents, getAgents, sessionTitle, config = {}, l
       : (effective === 'none' ? 'none' : 'default')
     return {
       text: slot.text || null,
-      error: slot.text ? '' : 'empty-reply',
+      mode: deliberate ? slot.mode : 'reply',
+      reason: String(slot.reason || ''),
+      question: String(slot.question || ''),
+      error: (slot.text || deliberate) ? '' : 'empty-reply',
       detail: slot.text
         ? ''
         // 空回复时把现场信息带出去，便于判断是模型没调工具、还是被限制/超时。
         : `route=${effective}(${routeSource}) probe=${defaultProbe || 'n/a'} allowedTools=${Array.isArray(allowedTools) ? allowedTools.length : 'all'} session=${sessionId} slotHadText=${Boolean(replySlots.get(sessionId)?.text)}`,
     }
+  }
+
+  // 卖家在闲鱼里亲自回过买家：把这句话也送进同一个 Agent 会话，
+  // 下一轮模型才不会自相矛盾（「我刚说不退款，AI 接着答应了」）。
+  // 会话还没建好时先存着，下一轮 ask() 通过 ownerNotes 带进去。
+  async function feedOwnerMessage(sessionKey, text) {
+    const body = String(text || '').trim()
+    if (!body) return { ok: false, reason: 'empty' }
+    const id = sessionIdOf(sessionKey)
+    const agentsNow = liveAgents()
+    const raw = liveHandles.get(id) || (agentsNow.get ? agentsNow.get(id) : null)
+    const active = raw && raw.agent ? raw.agent : raw
+    if (active && typeof active.followup === 'function') {
+      try {
+        active.followup(userMessage('（系统通知，不是买家消息）卖家刚刚在闲鱼里亲自回了买家：' + body.slice(0, 200)))
+        return { ok: true }
+      } catch (err) {
+        logger('feedOwnerMessage failed: ' + String(err?.message || err))
+      }
+    }
+    pendingOwnerNotes.set(id, body.slice(0, 200))
+    return { ok: false, reason: 'deferred' }
+  }
+
+  function takeOwnerNotes(sessionKey) {
+    const id = sessionIdOf(sessionKey)
+    const note = pendingOwnerNotes.get(id) || ''
+    pendingOwnerNotes.delete(id)
+    return note
   }
 
   return {
@@ -468,6 +555,8 @@ export function createDshAgent({ agents, getAgents, sessionTitle, config = {}, l
     provider,
     model,
     ask,
+    feedOwnerMessage,
+    takeOwnerNotes,
     // 插件卸载 / 切账号时把还活着的会话关掉。
     async disposeAll() {
       const handles = [...liveHandles.values()]

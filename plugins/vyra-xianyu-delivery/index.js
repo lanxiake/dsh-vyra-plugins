@@ -29,6 +29,13 @@ import { createNotifier, KIND_TEXT } from './lib/notify.js'
 import { createAi, stripFrontmatter } from './lib/ai.js'
 import { createDshAgent, readAgentDiag, clearAgentDiag } from './lib/agent.js'
 import { createXianyuTools } from './lib/tools.js'
+import { classifyBeforeAi } from './lib/intent-guard.js'
+import { checkPriceFloor, priceCorrectionPrompt } from './lib/price-guard.js'
+import { nextControl, manualGate, manualSuffix } from './lib/manual.js'
+import { createOwnerAsk } from './lib/ask-owner.js'
+import { resolveCsTools } from './lib/tool-policy.js'
+import { precheckItem, precheckShop } from './lib/precheck.js'
+import { shouldSelfCheck, formatSelfCheck, SELFCHECK_SETTING } from './lib/selfcheck.js'
 
 export const name = 'dsh-vyra-xianyu-delivery'
 export const inject = ['tools', 'agents']
@@ -50,6 +57,8 @@ export function apply(ctx, config = {}) {
     // 实时性靠 worker.py 的长连接推送，轮询只是安全网。
     // 之前 15 秒一次，一天 5760 次请求，是触发流控的主因之一。
     chatPollSeconds: 120,
+    // 登录保活：必须小于 `_m_h5_tk` 的十分钟寿命，留出重试余量。
+    authKeepaliveSeconds: 8 * 60,
     dataFile: join(homedir(), '.dsh', 'xianyu-delivery', 'data.sqlite'),
     cliCommand: 'uv',
     cliPrefix: undefined, // 默认用 lib/cli.js 里的 worker 路径
@@ -132,6 +141,35 @@ export function apply(ctx, config = {}) {
   const getService = (name) => (typeof ctx.get === 'function' ? ctx.get(name) : undefined)
 
   // 周期性清理：消息镜像 30 天，去重事件 30 天，通知日志 90 天。
+  // 每日 AI 自检：DSH 升级后 agent 链路可能悄悄失效，表现是「一条都不回」。
+  // 用一次性会话真跑一轮，失败就通知卖家，别等人发现。
+  ctx.effect(() => {
+    let stopped = false
+    const runSelfCheck = async () => {
+      if (stopped) return
+      try {
+        const last = store.getSetting(SELFCHECK_SETTING)
+        if (!shouldSelfCheck({ lastAt: last })) return
+        const result = await ai.selfCheck?.()
+        if (!result) return
+        store.setSetting(SELFCHECK_SETTING, new Date().toISOString())
+        store.setSetting(`${SELFCHECK_SETTING}.result`, JSON.stringify(result))
+        if (!result.ok) {
+          log(`selfcheck failed: ${result.reason || ''} ${result.detail || ''}`)
+          await notifier.emit('selfcheck_failed', { detail: formatSelfCheck(result) })
+        }
+      } catch (err) {
+        log(`selfcheck crashed: ${err?.message || err}`)
+      }
+    }
+    const timer = setInterval(() => { void runSelfCheck() }, 60 * 60 * 1000)
+    const first = setTimeout(() => { void runSelfCheck() }, 5 * 60 * 1000)
+    return () => {
+      stopped = true
+      clearInterval(timer)
+      clearTimeout(first)
+    }
+  }, 'xianyu-delivery.selfcheck')
   ctx.effect(() => {
     let stopped = false
     const sweep = () => {
@@ -269,11 +307,24 @@ export function apply(ctx, config = {}) {
     },
   })
 
+  async function feedOwnerMessage(sessionKey, text) {
+    return dshAgent.feedOwnerMessage?.(sessionKey, text) ?? { ok: false, reason: 'unavailable' }
+  }
+
+  async function takeOwnerNotes(sessionKey) {
+    return dshAgent.takeOwnerNotes?.(sessionKey) ?? ''
+  }
+
   const ai = createAi({
     config: cfg,
     store,
     agent: dshAgent,
     logger: log,
+    // 卖家接管时需要把「我刚才亲自说了什么」带进会话；这两个只是 dshAgent 的转发壳。
+    feedOwnerMessage: (key, text) => dshAgent?.feedOwnerMessage?.(key, text) ?? Promise.resolve({ ok: false }),
+    takeOwnerNotes: (key) => dshAgent?.takeOwnerNotes?.(key) ?? '',
+    // 面板写过的规则闸配置：库里优先于 cordis.patch.yml，重启后保持不变。
+    getSetting: (key) => store.getSetting(key),
     // 直连 llm 用：服务自己管凭据，插件不需要 apiKey。
     // agent 循环被 pre-step 钩子拦下（turn/end: blocked）时靠它兜底答复。
     getLlm: () => getService('llm'),
@@ -767,6 +818,91 @@ export function apply(ctx, config = {}) {
     return { itemId: '', source: 'none' }
   }
 
+
+  /** 这个商品的议价底线（0 = 没设）。 */
+  function priceFloorOf(itemId) {
+    try {
+      const row = store.getItem(String(itemId || ''), account())
+      return Math.max(0, Number(row?.min_price || 0))
+    } catch {
+      return 0
+    }
+  }
+
+  /** 系统提示里的底线说明：只在设了底线时出现。 */
+  function priceFloorHint(itemId) {
+    const floor = priceFloorOf(itemId)
+    return floor > 0 ? '本商品最低到手价 ¥' + floor + '，任何让价（改价 / 满减 / 赠品折现）都不得低于它。' : ''
+  }
+
+  /** sendRich 的返回值里挑出服务端拒收的原因。 */
+  function sendRejectOf(sent) {
+    const list = Array.isArray(sent?.results) ? sent.results : (sent ? [sent] : [])
+    for (const item of list) {
+      const ack = item?.ack || item
+      if (!ack) continue
+      if (ack.flow) return 'flow_controlled'
+      if (ack.reject) return String(ack.reject)
+      if (ack.code !== undefined && Number(ack.code) !== 200) return 'code_' + ack.code
+    }
+    return ''
+  }
+
+  function sendMessageIdOf(sent) {
+    const list = Array.isArray(sent?.results) ? sent.results : []
+    for (const item of list) {
+      const id = item?.message_id || item?.messageId || ''
+      if (id) return String(id)
+    }
+    return ''
+  }
+  // ---- AI 拿不准 / 卖家接管（O1-O5）----
+  // 卖家求助：私信卖家 + 建待人工工单，节流键是 kind:cid（不同买家互不吞）。
+  const ownerAsk = createOwnerAsk({
+    account,
+    store,
+    notify: (kind, payload) => notifier.emit(kind, payload),
+    im,
+    logger: log,
+  })
+
+  /** 这个商品的议价底线（0 = 没设）。 */
+  function priceFloorOf(itemId) {
+    try {
+      const row = store.getItem(String(itemId || ''), account())
+      return Math.max(0, Number(row?.min_price || 0))
+    } catch {
+      return 0
+    }
+  }
+
+  /** 系统提示里的底线说明：只在设了底线时出现。 */
+  function priceFloorHint(itemId) {
+    const floor = priceFloorOf(itemId)
+    return floor > 0 ? '本商品最低到手价 ¥' + floor + '，任何让价（改价 / 满减 / 赠品折现）都不得低于它。' : ''
+  }
+
+  /** sendRich 的返回值里挑出服务端拒收的原因。 */
+  function sendRejectOf(sent) {
+    const list = Array.isArray(sent?.results) ? sent.results : (sent ? [sent] : [])
+    for (const item of list) {
+      const ack = item?.ack || item
+      if (!ack) continue
+      if (ack.flow) return 'flow_controlled'
+      if (ack.reject) return String(ack.reject)
+      if (ack.code !== undefined && Number(ack.code) !== 200) return 'code_' + ack.code
+    }
+    return ''
+  }
+
+  function sendMessageIdOf(sent) {
+    const list = Array.isArray(sent?.results) ? sent.results : []
+    for (const item of list) {
+      const id = item?.message_id || item?.messageId || ''
+      if (id) return String(id)
+    }
+    return ''
+  }
   async function replyToBuyer(cid, question, history, meta = {}) {
     // 会话对应的商品：会话自带的 itemId 最准，其次买家最近的订单，最后看历史卡片。
     let itemId = String(meta.itemId || '').trim()
@@ -779,6 +915,13 @@ export function apply(ctx, config = {}) {
     }
     if (!itemId) itemId = findItemId(history)
     // 拿到候选后过一遍严格校验：不能拿买家没买过的商品去作答。
+    // 卖家接管窗口：卖家最后一次发言之后 30 分钟内 AI 一律闭嘴。
+    // 窗口过期不需要写库，manual_until 过了自然失效。
+    const manual = manualGate(store.getChatControl(cid), Date.now())
+    if (manual.blocked) {
+      recordEvent({ cid, kind: 'text', itemId, action: 'no-reply:manual' })
+      return false
+    }
     const verified = pickVerifiedItemId(cid, itemId, meta.send_user_id, history)
     itemId = verified.itemId
     if (verified.source && verified.source !== 'declared') {
@@ -797,15 +940,99 @@ export function apply(ctx, config = {}) {
       return false
     }
 
+    // 卖家接管窗口内 AI 一律闭嘴。卖家最后一次发言之后 30 分钟自动恢复，
+    // 不需要定时清理：manual_until 过了自然失效。
+    const gate = manualGate(store.getChatControl(cid), Date.now())
+    if (gate.blocked) {
+      recordEvent({
+        cid, kind: 'text', itemId,
+        from: String(meta.send_user_name || meta.send_user_id || ''),
+        text: question.slice(0, 40),
+        action: 'no-reply:manual',
+      })
+      return false
+    }
+
+    // 进模型之前先过规则闸：退款/投诉/维权/律师这类话题不让大模型自由发挥。
+    const intent = classifyBeforeAi(question, { keywords: ai.handoffKeywords })
+    const logId = store.startReplyLog?.({ cid, accountId: account(), itemId, mode: 'reply', question })
+    const startedAt = Date.now()
+    const finishLog = (patch) => {
+      try {
+        store.finishReplyLog?.(logId, { ...patch, ms: Date.now() - startedAt })
+      } catch (err) {
+        log(`reply log failed: ${err?.message || err}`)
+      }
+    }
+    if (intent.action === 'handoff') {
+      // 规则命中：私信卖家 + 建工单；只要通道可用，顺带给买家一句中性话术。
+      // 这句话不走 AI，固定文案，不承诺任何结果——买家至少知道有人在看。
+      const holdOk = await ownerAsk.ask({
+        cid, itemId,
+        buyerNick: String(meta.send_user_name || ''),
+        question, reason: intent.reason,
+        holdingReply: true,
+      })
+      const item = store.getItem(itemId, account())
+      // 安抚话术发没发出去也要留痕：这决定了「AI 没回」是故意的还是通道坏了。
+      const holdState = holdOk?.holdingReplySent ? 'holding-sent' : 'holding-skipped'
+      finishLog({ state: 'ask_owner', mode: 'rule-handoff', answer: '', error: `${intent.reason} (${holdState})`, model: 'rule' })
+      recordEvent({
+        cid, kind: 'text', itemId,
+        from: String(meta.send_user_name || meta.send_user_id || ''),
+        text: question.slice(0, 40),
+        action: 'no-reply:ask_owner',
+      })
+      return false
+    }
+
+    // 卖家刚说过话就直接带上这条事实；之后每轮都让模型看得见。
+    const ownerNotes = store.getChatControl(cid)?.manual_reason ? '' : (typeof ai.takeOwnerNotes === 'function' ? ai.takeOwnerNotes(cid) : '')
     const result = await ai.reply({
       cid, itemId, text: question, history, selfUserId,
       accountId: account(), buyerNick: String(meta.send_user_name || ''),
+      ownerNotes,
+      priceHint: priceFloorHint(itemId),
       // 试运行是人工点一次问一句：不受冷却与次数上限限制，
       // 否则连问两句第二句会返回 cooldown，看起来像坏了。
       skipCooldown: true,
     })
+
+    // 模型明确表示「这轮不回」或「我拿不准，问卖家」：这是结论，不是失败。
+    if (result?.mode === 'silent') {
+      finishLog({ state: 'silent', mode: 'silent', error: String(result.reason || '') })
+      recordEvent({
+        cid, kind: 'text', itemId,
+        from: String(meta.send_user_name || meta.send_user_id || ''),
+        text: question.slice(0, 40),
+        action: 'no-reply:silent',
+      })
+      return false
+    }
+    if (result?.mode === 'ask_owner') {
+      // 'log' 策略：只留痕，不打扰卖家。卖家人手紧的时候可以把这里关掉。
+      if (ai.askOwnerPolicy !== 'log') {
+        await ownerAsk.ask({
+          cid, itemId,
+          buyerNick: String(meta.send_user_name || ''),
+          question: result.question || question,
+          reason: result.reason || 'AI 拿不准',
+          holdingReply: ai.askOwnerHoldingReply !== false,
+        })
+      }
+      finishLog({ state: 'ask_owner', mode: 'ask_owner', error: String(result.reason || '') })
+      recordEvent({
+        cid, kind: 'text', itemId,
+        from: String(meta.send_user_name || meta.send_user_id || ''),
+        text: question.slice(0, 40),
+        action: ai.askOwnerPolicy === 'log' ? 'no-reply:ask_owner-log' : 'no-reply:ask_owner',
+      })
+      return false
+    }
+
     const answer = result?.text || ''
     if (!answer) {
+      finishLog({ state: 'failed', error: String(result?.reason || 'unknown') })
       recordEvent({
         cid, kind: 'text', itemId,
         from: String(meta.send_user_name || meta.send_user_id || ''),
@@ -815,14 +1042,51 @@ export function apply(ctx, config = {}) {
       return false
     }
 
+    // 输出侧的价格底线：prompt 里写「别低于底线」没有约束力，模型照样会自作主张让价。
+    const floor = priceFloorOf(itemId)
+    const verdict = checkPriceFloor(answer, { minPrice: floor })
+    if (!verdict.ok) {
+      log(`price floor blocked: ${answer.slice(0, 60)}`)
+      await ownerAsk.ask({
+        cid, itemId,
+        buyerNick: String(meta.send_user_name || ''),
+        question,
+        reason: `AI 报价击穿底线 ¥${floor}：${answer.slice(0, 80)}`,
+        holdingReply: ai.askOwnerHoldingReply !== false,
+      })
+      finishLog({ state: 'blocked', mode: 'price-floor', answer, error: 'price_floor' })
+      recordEvent({
+        cid, kind: 'text', itemId,
+        from: String(meta.send_user_name || meta.send_user_id || ''),
+        text: question.slice(0, 40),
+        action: 'blocked:price-floor',
+      })
+      return false
+    }
+
     try {
       // 必须带 cid：这是「回到哪个会话」的唯一凭据。
       // 只给 toid+itemId 时，worker 会走 create_chat 新建会话，
       // 平台若按 (买家,商品) 命中了别的会话，回复就落到了不相干的地方。
-      await im.sendRich({ cid: String(cid), toid: String(meta.send_user_id), itemId, text: answer })
+      const sent = await im.sendRich({ cid: String(cid), toid: String(meta.send_user_id), itemId, text: answer })
+      // 服务端拒收（限流/风控）时 ack 里带原因：这时候消息其实没发出去，
+      // 不能当成成功，也不 markHandled，下一轮还能重试。
+      const reject = sendRejectOf(sent)
+      if (reject) {
+        guard.recordFailure?.()
+        finishLog({ state: 'failed', answer, error: reject })
+        recordEvent({
+          cid, kind: 'text', itemId,
+          from: String(meta.send_user_name || meta.send_user_id || ''),
+          text: question.slice(0, 40),
+          action: `send-failed:${reject}`,
+        })
+        return false
+      }
       guard.recordSuccess?.()
       // 发完立刻落库，否则聊天记录要等下一轮同步才看得到。
       await recordOutbound(cid, String(meta.send_user_id), itemId, answer)
+      finishLog({ state: 'sent', answer, messageId: sendMessageIdOf(sent) })
       log(`ai replied to ${meta.send_user_name || meta.send_user_id}`)
       recordEvent({
         cid, kind: 'text', itemId,
@@ -834,6 +1098,7 @@ export function apply(ctx, config = {}) {
     } catch (err) {
       guard.recordFailure?.()
       log(`ai reply send failed: ${err?.message || err}`)
+      finishLog({ state: 'failed', answer, error: String(err?.message || err) })
       recordEvent({
         cid, kind: 'text', itemId,
         from: String(meta.send_user_name || meta.send_user_id || ''),
@@ -858,6 +1123,23 @@ export function apply(ctx, config = {}) {
         String(evt.send_user_id || '') !== '' && String(evt.send_user_id) === selfUserId
       if (fromSelf) {
         recordEvent({ cid, kind: 'text', action: 'skip-self', text: messageText.slice(0, 40) })
+        // 卖家亲自回了买家：会话进入人工模式，AI 退场 30 分钟（每次卖家发言都续期）。
+        // 以前这里只记一条日志就 return，AI 完全不知道卖家刚说了什么，
+        // 下一轮还会接着答，于是「我刚说不退款，AI 接着答应了」。
+        try {
+          const control = nextControl({ now, current: store.getChatControl(cid), ownerSpoke: true })
+          store.setChatControl(cid, {
+            accountId: account(),
+            mode: control.mode,
+            manualUntil: control.manualUntil,
+            manualAt: control.manualAt,
+            manualReason: control.manualReason,
+          })
+          await ai.feedOwnerMessage(cid, messageText)
+          recordEvent({ cid, kind: 'text', action: 'manual-takeover', text: messageText.slice(0, 40) })
+        } catch (err) {
+          log(`manual takeover failed: ${err?.message || err}`)
+        }
         return
       }
       if (!ai.enabled) {
@@ -1305,11 +1587,29 @@ export function apply(ctx, config = {}) {
   // 旧版本会另外起 worker.py watch 进程；升级后统一清扫一次，避免两条连接互踢。
   let legacySwept = false
   function sweepLegacyWatchers() {
-    if (legacySwept || process.platform !== 'win32') return
+    if (legacySwept) return
     legacySwept = true
-    const script = "Get-CimInstance Win32_Process -Filter \"Name='python.exe'\" | Where-Object { $_.CommandLine -like '*worker.py watch*' -or $_.CommandLine -like '*worker.py serve*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
+    // 以前只认 `Name='python.exe'` + 命令行含 `worker.py watch|serve`。
+    // 但插件自己的 serve 也是这个命令行！DSH 正常重启时残留的 serve 会被
+    // 连带杀掉，于是：
+    //   1. 新实例抢到槽、旧实例被误杀 → 空档期平台那边看到连接抖动；
+    //   2. uv 启动的是**孙进程**，进程名不一定叫 python.exe → 漏杀，
+    //      现场看到 5 个 worker 进程同时用一份 cookie 打闲鱼（2026-12-10），
+    //      这正是 cookie2 被平台作废的主因之一。
+    // 现在的策略：
+    //   - legacy 的 `watch` 进程一律清掉（新架构已不用 watch，留着只会互踢）；
+    //   - `serve` 不在这里杀：serve 有自己的单例锁与心跳，_claim_serve_slot
+    //     会按「心跳过期」接管，误杀反而会制造空档。
+    //   - 匹配范围从 python.exe 扩大到全部常驻解释器 + uv.exe。
+    const killer = process.platform === 'win32'
+      ? "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine -like '*worker.py watch*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
+      : "pkill -f 'worker.py watch' || true"
+    const cmd = process.platform === 'win32' ? 'powershell' : 'sh'
+    const args = process.platform === 'win32'
+      ? ['-NoProfile', '-NonInteractive', '-Command', killer]
+      : ['-c', killer]
     try {
-      execFileSync('powershell', ['-NoProfile', '-Command', script], { timeout: 8000, windowsHide: true })
+      execFileSync(cmd, args, { timeout: 8000, windowsHide: true })
     } catch {
       // 清扫失败不影响使用
     }
@@ -1323,10 +1623,25 @@ export function apply(ctx, config = {}) {
       handleImEvent(evt).catch((err) => log(`im event: ${err?.message || err}`))
     })
     const offDown = im.onDown(() => log('IM 通道断开，等待自动重连'))
+    // 通道频繁掉线 / 登录失效：这两种自己恢复不了，必须叫醒卖家。
+    const offUnstable = im.onUnstable?.((info) => {
+      log('IM 通道 5 次短命连接，已暂停重连 15 分钟')
+      void notifier.emit('channel_unstable', {
+        detail: `5 分钟内连续掉线 ${info?.recent?.length || 0} 次，已暂停重连，请检查网络或账号。`,
+      }).catch(() => {})
+    })
+    const offAuth = im.onAuthFailed?.(() => {
+      log('IM 连续登录失效，已停止自动重连')
+      void notifier.emit('login_expired', {
+        detail: '连续多次登录失效，自动重连已停止。请在面板重新扫码登录。',
+      }).catch(() => {})
+    })
     void im.ensure().catch((err) => log(`IM 启动失败：${err?.message || err}`))
     return () => {
       offEvent()
       offDown()
+      offUnstable?.()
+      offAuth?.()
       void dshAgent.disposeAll()
       im.dispose()
     }
@@ -1364,6 +1679,41 @@ export function apply(ctx, config = {}) {
       clearTimeout(first)
     }
   }, 'xianyu-delivery.chat-poll')
+
+  // 登录态保活：每 8 分钟打一次最轻的接口，让 `_m_h5_tk` 一直热着。
+  //
+  // 为什么必须有：`_m_h5_tk` 约十分钟一换，空闲超过十分钟盘上那份就过期，
+  // 下一次真正干活的命令一定先吃 EXOIRED 再开浏览器续期——慢、且要装浏览器。
+  // 保活把它变成「几乎不发生」。失败**不弹浏览器、不改登录态**：
+  // cookie2 真失效了交给 status() 报，这里只负责续 token。
+  ctx.effect(() => {
+    let stopped = false
+    let running = false
+    const tick = async () => {
+      if (stopped || running) return
+      // 没登录 / 退出登录 / 扫码中：没有可续的东西。
+      if (!canReachPlatform()) return
+      running = true
+      try {
+        const ok = await cli.renewSession('keepalive')
+        if (!ok) {
+          const info = cli.lastRefreshState?.() || {}
+          log(`登录保活失败：${String(info.reason || '').slice(0, 160)}`)
+        }
+      } catch (err) {
+        log(`登录保活异常：${err?.message || err}`)
+      } finally {
+        running = false
+      }
+    }
+    const timer = setInterval(tick, cfg.authKeepaliveSeconds * 1000)
+    const first = setTimeout(tick, 20000)
+    return () => {
+      stopped = true
+      clearInterval(timer)
+      clearTimeout(first)
+    }
+  }, 'xianyu-delivery.auth-keepalive')
 
   const status = () => ({
     config: {
@@ -1512,6 +1862,9 @@ export function apply(ctx, config = {}) {
           knowledge: String(body.knowledge || ''),
           skills: String(body.skills || ''),
           aiEnabled: body.aiEnabled ? 1 : 0,
+          // 议价底线：面板传 null 表示「不设」，0 表示明确设成 0（等于不校验）。
+          minPrice: body.minPrice === undefined || body.minPrice === null ? null : Number(body.minPrice) || 0,
+          maxDiscount: body.maxDiscount === undefined || body.maxDiscount === null ? null : Number(body.maxDiscount) || 0,
         })
         return { ok: true }
       case 'ai-status':
@@ -1873,22 +2226,102 @@ export function apply(ctx, config = {}) {
       }
       case 'events':
         return eventLog
+      case 'manualControl': {
+        // 聊天页的「AI 开关」：看当前是不是被卖家接管了，以及能不能立刻恢复。
+        const cid = String(body.cid || '')
+        if (!cid) return { mode: 'auto', manualUntil: 0, manualReason: '', bargainCount: 0 }
+        const row = store.getChatControl(cid)
+        return {
+          mode: row?.mode || 'auto',
+          manualUntil: Number(row?.manual_until || 0),
+          manualReason: row?.manual_reason || '',
+          bargainCount: Number(row?.bargain_count || 0),
+          blocked: manualGate(row, Date.now()).blocked,
+        }
+      }
+      case 'releaseManual': {
+        const cid = String(body.cid || '')
+        if (!cid) throw new Error('缺少 cid')
+        const control = nextControl({ now: Date.now(), current: store.getChatControl(cid), released: true })
+        store.setChatControl(cid, {
+          accountId: account(),
+          mode: control.mode,
+          manualUntil: control.manualUntil,
+          manualAt: control.manualAt,
+          manualReason: control.manualReason,
+        })
+        return { mode: control.mode }
+      }
+      case 'replyLog': {
+        // 回复审计：pending → sent/failed/silent/ask_owner/blocked 的完整链路。
+        // 面板靠它回答「AI 这轮到底说了什么、发出去没有、为什么没发」。
+        const cid = String(body.cid || '')
+        const limit = Math.min(200, Math.max(1, Number(body.limit) || 20))
+        return cid ? store.recentReplyLog(cid, limit) : []
+      }
+      case 'setItemFloor': {
+        // 议价底线（按商品）。minPrice = 0 表示取消底线。
+        const itemId = String(body.itemId || '')
+        if (!itemId) throw new Error('缺少 itemId')
+        const minPrice = Math.max(0, Math.trunc(Number(body.minPrice) || 0))
+        const maxDiscount = Math.max(0, Math.trunc(Number(body.maxDiscount) || 0))
+        if (maxDiscount && minPrice && maxDiscount >= minPrice) {
+          throw new Error('最大让价必须小于最低到手价')
+        }
+        store.setItem({
+          accountId: account(),
+          itemId,
+          title: String(body.title || store.getItem(itemId, account())?.title || itemId),
+          skills: String(body.skills || store.getItem(itemId, account())?.skills || ''),
+          minPrice,
+          maxDiscount,
+        })
+        return { ok: true, itemId, minPrice, maxDiscount }
+      }
+      case 'precheck': {
+        // 商品现在缺什么：没卡券 / 没绑客服 / 没设底线。面板「开始使用」用它。
+        const itemId = String(body.itemId || '')
+        if (!itemId) return { ok: false, missing: [], checks: {} }
+        return precheckItem({ store, itemId, accountId: account() })
+      }
+      case 'health':
+        return {
+          im: im.health || null,
+          selfCheck: (() => { try { return JSON.parse(store.getSetting(`${SELFCHECK_SETTING}.result`) || 'null') } catch { return null } })(),
+          selfCheckAt: store.getSetting(SELFCHECK_SETTING) || null,
+        }
+      case 'replyLogStats':
+        return store.replyLogStats(Number(body.hours) || 24)
       case 'checklist': {
         const services = store.listServices().filter((s) => s.enabled === 1)
         const items = store.listItems(account())
         const bound = items.filter((it) => Number(it.service_id) > 0)
         const cards = store.listCards(account()).filter((c) => c.enabled === 1)
+        const shop = precheckShop({ store, accountId: account() })
         return {
           loggedIn: Boolean(authCache.valid),
           authState: String(authCache.state || ''),
           authError: String(authCache.error || ''),
           account: String(authCache.tracknick || authCache.unb || ''),
+          floorCount: shop.floorCount,
+          skillReady: shop.skillReady,
+          imHealth: im.health || null,
           serviceCount: services.length,
           boundCount: bound.length,
           cardCount: cards.length,
           imReady: Boolean(im.ready),
           watchOn: Boolean(watchEnabled),
           aiOn: ai.enabled,
+          // 上一次自检的结论：面板要能把「AI 其实回不了话」摆在脸上，
+          // 而不是等买家投诉才发现。
+          selfCheck: (() => {
+            try {
+              return JSON.parse(store.getSetting(`${SELFCHECK_SETTING}.result`) || 'null')
+            } catch {
+              return null
+            }
+          })(),
+          selfCheckAt: store.getSetting(SELFCHECK_SETTING) || null,
         }
       }
       case 'quickSetup': {
@@ -1945,12 +2378,19 @@ export function apply(ctx, config = {}) {
           agentAvailable: dshAgent.available,
           builtin: dshAgent.builtin,
           tools: xianyuTools.map((tool) => ({ name: tool.name, description: tool.description })),
+          // 规则闸的两条配置：拿不准时怎么处理、哪些词直接转人工。
+          askOwnerPolicy: ai.askOwnerPolicy,
+          askOwnerHoldingReply: ai.askOwnerHoldingReply,
+          handoffKeywords: store.getSetting('ai.handoffKeywords') || String(cfg.ai?.handoffKeywords || ''),
         }
       case 'setSetting': {
         // `ai.enabled` 曾经同时存在「config 里写死」和「DB 里可改」两套真源，
         // 结果 DB 留了 '1'、config 是 false，代码只读 cfg → 回复链路按关走，
         // 面板却显示已开启。现在配置是唯一真源，这条键只做清理写入，不再被读取。
         store.setSetting(String(body.key || ''), String(body.value ?? ''))
+        // 这两条改了要立刻生效：ai 层每次调用都现读，不能只在启动时缓存。
+        if (String(body.key || '') === 'ai.askOwnerPolicy') ai.setAskOwnerPolicy?.(String(body.value || ''))
+        if (String(body.key || '') === 'ai.handoffKeywords') ai.setHandoffKeywords?.(String(body.value || ''))
         return {
           ok: true,
           ...(String(body.key || '') === 'ai.enabled'

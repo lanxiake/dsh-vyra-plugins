@@ -3,10 +3,13 @@
 // 现场：东南有菊名溯之 同时有 69360436252 和 69971965440 两个会话，
 // 两个标题都叫「【客服】东南有菊名溯之」，侧栏里根本分不清是哪个商品。
 // 改成「【客服名】买家昵称 · 商品」。
-import { pathToFileURL } from 'node:url'
-import { join } from 'node:path'
+import { pathToFileURL, fileURLToPath } from 'node:url'
+import { join, dirname } from 'node:path'
 
-const base = process.argv[2]
+// 默认指向插件根目录：以前 `base = process.argv[2]` 在 `node --test` 下是
+// 套件路径（undefined 或某个文件），整个文件直接崩在 join()，被算成一条失败。
+const here = dirname(fileURLToPath(import.meta.url))
+const base = process.argv[2] || join(here, '..')
 const { sessionTitleFor } = await import(pathToFileURL(join(base, 'lib/ai.js')).href)
 
 let pass = 0

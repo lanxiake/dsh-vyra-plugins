@@ -6,6 +6,7 @@
 //   2. 同一事件 10 分钟内只推一次，避免一单失败刷屏；
 //   3. 发送失败也要落库（state=failed），面板顶部显示未送达计数，不能静默丢失。
 
+// 新增（2026-12-10）：AI 拿不准时找卖家拍板；通道频繁掉线时停手报警。
 export const DEFAULT_RULES = {
   generate_failed: true,
   invalid_content: true,
@@ -16,6 +17,9 @@ export const DEFAULT_RULES = {
   pending_new: true,
   daily_digest: false,
   test: true,
+  ask_owner: true,
+  channel_unstable: true,
+  selfcheck_failed: true,
 }
 
 export const KIND_TEXT = {
@@ -28,9 +32,20 @@ export const KIND_TEXT = {
   pending_new: '有待人工处理的订单',
   daily_digest: '每日汇总',
   test: '通知通道测试',
+  ask_owner: 'AI 在等你拍板',
+  channel_unstable: '闲鱼通道频繁掉线',
+  selfcheck_failed: 'AI 自检失败',
 }
 
 const COALESCE_MS = 10 * 60 * 1000
+
+/**
+ * 节流键：大部分事件按 kind 合并（一单失败不该刷屏），
+ * 但「AI 求助」是按会话的——两个买家分别来问，不能只通知到其中一个人。
+ */
+export function notifyThrottleKey(kind, cid = '') {
+  return kind === 'ask_owner' && cid ? `ask_owner:${cid}` : String(kind)
+}
 
 function compose(kind, payload = {}) {
   const head = `【闲鱼】${KIND_TEXT[kind] || kind}`
@@ -49,11 +64,12 @@ export function createNotifier({ store, getDshIm, logger = () => {}, rules = nul
   const merged = { ...DEFAULT_RULES, ...(rules || {}) }
   const suppressed = new Map()
 
-  function recentlySent(kind) {
-    const at = suppressed.get(kind)
+  function recentlySent(key) {
+    const at = suppressed.get(key)
     if (at && now() - at < COALESCE_MS) return true
     // 进程重启后内存表是空的，用库里的最后一条 sent 兜底。
-    const last = store.lastSentAtOfKind?.(kind)
+    // ask_owner 的键是 ask_owner:<cid>，库里只有 kind，比不上会话就只能退化成按 kind。
+    const last = store.lastSentAtOfKind?.(String(key).split(':')[0])
     if (!last) return false
     const ts = Date.parse(`${last.replace(' ', 'T')}+08:00`)
     return Number.isFinite(ts) && now() - ts < COALESCE_MS
@@ -61,11 +77,12 @@ export function createNotifier({ store, getDshIm, logger = () => {}, rules = nul
 
   async function emit(kind, payload = {}) {
     const text = compose(kind, payload)
+    const key = notifyThrottleKey(kind, String(payload.cid || ''))
     if (merged[kind] === false) {
       store.recordNotify({ kind, ref: payload.orderNo || '', text, state: 'suppressed' })
       return { state: 'suppressed', sent: 0, suppressed: true }
     }
-    if (kind !== 'daily_digest' && recentlySent(kind)) {
+    if (kind !== 'daily_digest' && recentlySent(key)) {
       store.recordNotify({ kind, ref: payload.orderNo || '', text, state: 'suppressed' })
       return { state: 'suppressed', sent: 0, suppressed: true }
     }
@@ -74,7 +91,7 @@ export function createNotifier({ store, getDshIm, logger = () => {}, rules = nul
     if (!channels.length) {
       // 没配出口也必须留痕：面板要能看到「有 N 条没送出去」。
       store.recordNotify({ kind, ref: payload.orderNo || '', text, state: 'failed', error: 'no_channel' })
-      suppressed.set(kind, now())
+      suppressed.set(key, now())
       logger(`notify ${kind} skipped: no enabled channel`)
       return { state: 'failed', sent: 0, suppressed: false, error: 'no_channel' }
     }
@@ -82,7 +99,7 @@ export function createNotifier({ store, getDshIm, logger = () => {}, rules = nul
     const api = typeof getDshIm === 'function' ? getDshIm() : null
     if (!api?.send) {
       store.recordNotify({ kind, ref: payload.orderNo || '', text, state: 'failed', error: 'dsh_im_unavailable' })
-      suppressed.set(kind, now())
+      suppressed.set(key, now())
       logger(`notify ${kind} skipped: dshIm unavailable`)
       return { state: 'failed', sent: 0, suppressed: false, error: 'dsh_im_unavailable' }
     }

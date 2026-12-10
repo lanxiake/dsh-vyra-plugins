@@ -1310,6 +1310,40 @@ window.__ModuleLoader__.load({
       return '闲鱼买家'
     }
 
+    // 诊断面板 + AI 行为审计：独立组件，ChatTab 里只用一行挂载。
+    function ChatDiagnostics({ events, replyLog }) {
+      const eventRows = Array.isArray(events) ? events.slice(0, 8) : []
+      const logRows = Array.isArray(replyLog) ? replyLog.slice(0, 6) : []
+      const box = { flex: 'none', padding: '10px 12px', borderTop: '1px solid rgba(127,127,127,.18)' }
+      const title = { fontWeight: 600, fontSize: '13px', marginBottom: '6px' }
+      const mute = { fontSize: '12px', opacity: 0.6 }
+      const style1 = (first) => ({ display: 'grid', gridTemplateColumns: '.7fr .4fr 1.4fr 1fr', gap: '10px', padding: '4px 0', fontSize: '12px', borderTop: first ? 'none' : '1px solid rgba(127,127,127,.08)' })
+      const style2 = (first) => ({ display: 'grid', gridTemplateColumns: '.8fr .6fr 1.2fr 1.4fr', gap: '10px', padding: '4px 0', fontSize: '12px', opacity: 0.8, borderTop: first ? 'none' : '1px solid rgba(127,127,127,.08)' })
+      return h('div', { style: box },
+        h('div', { style: title }, 'AI 最近行为（审计）'),
+        logRows.length === 0 ? h('div', { style: mute }, '这个会话还没有 AI 回复记录')
+          : h('div', null, logRows.map((r, i) => h('div', { key: i, title: r.error || '', style: style1(i === 0) },
+            h('span', { style: { fontWeight: 600 } }, REPLY_STATE_TEXT[r.state] || r.state || ''),
+            h('span', { style: { opacity: 0.6 } }, (r.ms || 0) + 'ms'),
+            h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, String(r.answer || r.reason || r.error || '').slice(0, 40)),
+            h('span', { style: { opacity: 0.6, textAlign: 'right' } }, String(r.created_at || '').slice(5, 16))))),
+        h('div', { style: { ...title, marginTop: '10px' } }, '最近消息处理（诊断）'),
+        eventRows.length === 0 ? h('div', { style: mute }, '还没有收到消息事件；如果刚发过消息，看顶部「实时」是否为「开」')
+          : h('div', null, eventRows.map((e, i) => h('div', { key: i, style: style2(i === 0) },
+            h('span', null, e.at),
+            h('span', null, e.kind),
+            h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, e.from || e.cid || ''),
+            h('span', null, e.action)))))
+    }
+    const REPLY_STATE_TEXT = {
+      pending: '生成中',
+      sent: '已发送',
+      failed: '发送失败',
+      silent: 'AI 选择不回',
+      ask_owner: '已转卖家',
+      blocked: '被拦截',
+    }
+
     function ChatTab(props) {
       const { chats: rawChats, activeChat, messages, replyText, setReplyText, onPick, onSend, onRefresh, busy, selfUserId, avatars = {} } = props
       const chats = [...rawChats].sort((a, b) => (b.ts || 0) - (a.ts || 0))
@@ -1406,7 +1440,16 @@ window.__ModuleLoader__.load({
                   title: activeChat.ignored ? '恢复为待回复状态' : '对话已收尾，不再标记为待回复',
                   onClick: () => toggleIgnore(activeChat),
                 }, activeChat.ignored ? '取消忽略' : '标记忽略'),
-                h('span', { style: { ...S.muted, flex: 'none' } }, fmtTime(activeChat.ts))),
+                                // 卖家接管中：AI 已退场 30 分钟（每次卖家发言续期）。
+                props.manual && props.manual.blocked ? h('span', {
+                  title: props.manual.manualReason || '卖家在闲鱼亲自回复过',
+                  style: { flex: 'none', fontSize: '11px', padding: '2px 8px', borderRadius: '999px', background: 'rgba(217,119,6,.15)', color: '#b45309' },
+                }, '人工接管中') : null,
+                props.manual && props.manual.blocked ? h('button', {
+                  style: { ...S.btn, flex: 'none', padding: '4px 10px', fontSize: '12px' },
+                  onClick: () => props.onReleaseManual && props.onReleaseManual(activeChat.session_id),
+                }, '恢复 AI') : null,
+h('span', { style: { ...S.muted, flex: 'none' } }, fmtTime(activeChat.ts))),
               h('div', { key: 'body', ref: bodyRef, style: { flex: 1, minHeight: 0, overflow: 'auto', padding: '14px', display: 'flex', flexDirection: 'column', gap: '10px' } },
                 messages.length === 0 ? h('div', { style: S.empty }, '没有可显示的消息') : null,
                 messages.map((m) => {
@@ -1439,6 +1482,8 @@ window.__ModuleLoader__.load({
                   style: { ...S.btn, background: '#0f9d6e', color: '#fff', border: 'none', padding: '6px 16px', fontWeight: 600 },
                   onClick: onSend, disabled: busy === 'send' || !replyText.trim(),
                 }, busy === 'send' ? '发送中…' : '发送')),
+              // 诊断面板：悬浮在消息区底部，排查「为什么没回」。
+              h(ChatDiagnostics, { key: 'diag', events: props.events, replyLog: props.replyLog }),
             ]
         )
       ),
@@ -1541,9 +1586,23 @@ window.__ModuleLoader__.load({
           action: { label: '去卡券页', onClick: () => onGo('cards') },
         },
         {
-          key: 'im', done: Boolean(s.imReady),
-          title: '消息通道已连接',
-          hint: Boolean(s.imReady) ? `自动回复${s.watchOn ? '已开启' : '只在轮询'} · AI 客服${s.aiOn ? '可用' : '不可用'}` : '正在连接，稍等几秒',
+          key: 'im', done: Boolean(s.imReady) && !(s.imHealth && s.imHealth.circuit),
+          title: (s.imHealth && s.imHealth.circuit) ? '消息通道已熔断（频繁掉线）' : '消息通道已连接',
+          hint: (s.imHealth && s.imHealth.circuit)
+            ? '5 分钟内连续掉线 5 次，已暂停重连 15 分钟；先用手机端确认账号是否正常'
+            : (Boolean(s.imReady)
+              ? `自动回复${s.watchOn ? '已开启' : '只在轮询'} · AI 客服${s.aiOn ? '可用' : '不可用'}`
+              : '正在连接，稍等几秒'),
+          action: null,
+        },
+        // AI 链路自检：DSH 升级后 agent 可能悄悄失效，每天自动跑一次。
+        {
+          key: 'ai',
+          done: Boolean(s.selfCheck && s.selfCheck.ok),
+          title: (s.selfCheck && !s.selfCheck.ok) ? 'AI 自检未通过' : 'AI 会自动回复',
+          hint: (s.selfCheck && !s.selfCheck.ok)
+            ? `上次自检：${s.selfCheck.reason || '失败'}${s.selfCheck.detail ? '（' + s.selfCheck.detail + '）' : ''}`
+            : (s.selfCheck && s.selfCheck.ok ? '上次自检通过' : '还没跑过自检（启动 5 分钟后自动跑一次）'),
           action: null,
         },
       ]
@@ -2408,7 +2467,7 @@ window.__ModuleLoader__.load({
       const [deliveries, setDeliveries] = useState(seed.deliveries || [])
       const [cards, setCards] = useState(seed.cards || [])
       const [items, setItems] = useState(seed.items || [])
-      const [itemDraft, setItemDraft] = useState({ itemId: '', title: '', skills: '' })
+      const [itemDraft, setItemDraft] = useState({ itemId: '', title: '', skills: '', minPrice: '', maxDiscount: '' })
       const [auth, setAuth] = useState(seed.auth || null)
       const [settings, setSettings] = useState(null)
       const [skillList, setSkillList] = useState([])
@@ -2418,6 +2477,10 @@ window.__ModuleLoader__.load({
       const [chats, setChats] = useState([])
       const [activeChat, setActiveChat] = useState(null)
       const [chatMessages, setChatMessages] = useState([])
+      // AI 行为审计：这个会话最近 10 条回复的结局（已发送/选择不回/转卖家/被拦）。
+      const [chatReplyLog, setChatReplyLog] = useState([])
+      // 当前会话是不是被卖家接管了（AI 暂停中）。
+      const [manual, setManual] = useState(null)
       const [replyText, setReplyText] = useState('')
       const [remoteOrders, setRemoteOrders] = useState([])
       const [remoteOrdersLoading, setRemoteOrdersLoading] = useState(false)
@@ -2585,6 +2648,9 @@ window.__ModuleLoader__.load({
             itemId: itemDraft.itemId.trim(),
             title: itemDraft.title.trim(),
             skills: itemDraft.skills.trim(),
+            // 议价底线：留空表示「不设」，不会覆盖已存的值。
+            minPrice: itemDraft.minPrice === undefined || itemDraft.minPrice === '' ? null : Number(itemDraft.minPrice),
+            maxDiscount: itemDraft.maxDiscount === undefined || itemDraft.maxDiscount === '' ? null : Number(itemDraft.maxDiscount),
           })
           setNotice('商品资料已保存')
           await refresh()
@@ -2808,6 +2874,16 @@ window.__ModuleLoader__.load({
         }
       }
 
+      // 卖家点「恢复 AI」：立刻结束人工接管，下一条买家消息重新交给 AI。
+      async function releaseManual(cid) {
+        try {
+          await rpc({ op: 'releaseManual', cid })
+          setManual(null)
+        } catch (err) {
+          setNotice(`恢复失败：${err.message || err}`)
+        }
+      }
+
       async function loadChat(chat, keepMessages = false, { refresh = false } = {}) {
         setActiveChat(chat)
         if (!keepMessages) setChatMessages([])
@@ -2818,6 +2894,13 @@ window.__ModuleLoader__.load({
           // 新协议返回 { messages, source }；兼容旧数组返回。
           const list = Array.isArray(res) ? res : (res && res.messages) || []
           setChatMessages(list)
+          // 审计记录单独拉：它回答「AI 说过什么、发出去没有」。
+          void rpc({ op: 'manualControl', cid: chat.session_id })
+            .then((row) => setManual(row && !row.__error ? row : null))
+            .catch(() => setManual(null))
+          void rpc({ op: 'replyLog', cid: chat.session_id, limit: 10 })
+            .then((rows) => setChatReplyLog(Array.isArray(rows) ? rows : []))
+            .catch(() => setChatReplyLog([]))
           if (!Array.isArray(res) && res && res.stale && !list.length) {
             setNotice('这条会话的本地记录还没同步，点「刷新消息」从闲鱼拉一次')
           }
@@ -3183,6 +3266,9 @@ window.__ModuleLoader__.load({
           // 面板「刷新」= 真正去闲鱼拉一次增量；平时切页只读库。
           onRefresh: () => loadChats({ refresh: true }), busy,
           selfUserId: (auth && auth.unb) || '', avatars, events,
+          replyLog: chatReplyLog,
+          manual,
+          onReleaseManual: releaseManual,
           // 透传给 ChatTab 头部的「标记忽略」按钮：改完要重拉列表。
           onIgnoreChanged: () => loadChats({ refresh: false }),
         }) : null,

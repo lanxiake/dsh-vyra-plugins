@@ -29,6 +29,8 @@ function definition({ name, description, parameters, run }) {
   }
 }
 
+import { resolveCsTools } from './tool-policy.js'
+
 export function createXianyuTools({ cli, im, store, dispatcher, getAccount = () => '', links = null }) {
   const account = () => String(getAccount() || '')
 
@@ -112,7 +114,7 @@ export function createXianyuTools({ cli, im, store, dispatcher, getAccount = () 
 
     definition({
       name: 'xianyu_get_item',
-      description: '读取一个闲鱼商品的详情：标题、描述、价格、状态、分类、库存、图片。',
+      description: '读取一个闲鱼商品的详情：标题、描述、价格、状态、分类、库存、图片；带本站议价底线 min_price。',
       parameters: {
         type: 'object',
         properties: { itemId: { type: 'string', description: '商品 ID' } },
@@ -120,7 +122,25 @@ export function createXianyuTools({ cli, im, store, dispatcher, getAccount = () 
       },
       async run(args) {
         if (!args.itemId) throw new Error('缺少 itemId')
-        return cli.itemDetail(String(args.itemId))
+        const detail = await cli.itemDetail(String(args.itemId))
+        // 议价结论必须带上我们自己的底线：平台的标价是展示价，
+        // 面板里设的 minPrice 才是「不能再低」的那条线。
+        try {
+          const local = store.getItem(String(args.itemId), account())
+          if (local) {
+            return {
+              ...detail,
+              min_price: Number(local.min_price || 0),
+              max_discount: Number(local.max_discount || 0),
+              note: Number(local.min_price || 0) > 0
+                ? `最低到手价 ¥${Number(local.min_price)}，报价不得低于它`
+                : '未设置议价底线',
+            }
+          }
+        } catch {
+          // 本地没有这条商品：只返回平台详情，不加底线。
+        }
+        return detail
       },
     }),
 
@@ -279,7 +299,7 @@ export function createXianyuTools({ cli, im, store, dispatcher, getAccount = () 
           model: { type: 'string', description: '模型，格式 provider:model；留空用默认' },
           autoDeliver: { type: 'boolean', description: '是否自动发货' },
           deliverTemplate: { type: 'string', description: '发货模板，支持 {card} {order_no} {buyer_nick}' },
-          tools: { type: 'string', description: '允许 AI 调用的闲鱼工具名，逗号分隔；留空=全部' },
+          tools: { type: 'string', description: '工具名，逗号分隔。写工具（发货/改配置/发消息）不会下发给客服 Agent' },
         },
         required: ['name'],
       },
@@ -293,7 +313,15 @@ export function createXianyuTools({ cli, im, store, dispatcher, getAccount = () 
           model: String(args.model || ''),
           autoDeliver: args.autoDeliver === false ? 0 : 1,
           deliverTemplate: String(args.deliverTemplate || ''),
-          tools: String(args.tools || ''),
+          tools: (() => {
+            // 只读工具才下发给客服 Agent；配置里给的写工具会被拦下，
+            // 返回值里告诉调用方哪些被拿掉了，而不是静默忽略。
+            const { readOnly, dropped } = resolveCsTools({ selected: args.tools })
+            if (dropped.length) {
+              logger(`客服工具里 ${dropped.join('、')} 是写工具，不会下发给客服 Agent`)
+            }
+            return readOnly.join(',')
+          })(),
           enabled: 1,
         })
         return { id }

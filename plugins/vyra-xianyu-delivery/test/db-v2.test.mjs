@@ -39,7 +39,7 @@ test('reuse share is found only while unexpired', () => {
   const s = createStore(file)
   s.addShare({
     itemId: 'I1', provider: 'quark', shareUrl: 'https://pan.quark.cn/s/live1',
-    passcode: 'ABCD', expiredAt: new Date(Date.now() + 86400000).toISOString(), verified: 1,
+    passcode: 'ABCD', expiredAt: new Date(Date.now() + 3 * 86400000).toISOString(), verified: 1,
   })
   s.addShare({
     itemId: 'I1', provider: 'quark', shareUrl: 'https://pan.quark.cn/s/dead1',
@@ -47,6 +47,44 @@ test('reuse share is found only while unexpired', () => {
   })
   const hit = s.lastShare({ itemId: 'I1', provider: 'quark' })
   assert.equal(hit.share_url, 'https://pan.quark.cn/s/live1')
+})
+
+// 复用链接必须跟着「规格」和「剩余有效期」走：
+// 以前只按 (商品, 网盘) 找并取最新一条，两个规格会串链接，快过期的也会被复用。
+test('reuse share respects spec and remaining lifetime', () => {
+  const s = createStore(file)
+  const item = 'I-spec'
+  const now = Date.now()
+  s.addShare({
+    itemId: item, provider: 'quark', specValue: '安装包', shareUrl: 'https://pan.quark.cn/s/pkg',
+    passcode: 'AAAA', expiredAt: new Date(now + 5 * 86400000).toISOString(), verified: 1,
+  })
+  s.addShare({
+    itemId: item, provider: 'quark', specValue: '分析版', shareUrl: 'https://pan.quark.cn/s/ana',
+    passcode: 'BBBB', expiredAt: new Date(now + 5 * 86400000).toISOString(), verified: 1,
+  })
+  // 规格自己的那条
+  assert.equal(s.lastShare({ itemId: item, provider: 'quark', specValue: '分析版' }).share_url,
+    'https://pan.quark.cn/s/ana')
+  // 该规格没有历史时，先退到「无规格通用分享」，再退到按商品取一条。
+  // 关键是**不会**在没有通用分享的情况下凭空串到别人规格上——
+  // 有通用分享时它就是正确兜底，没有时下面的商品级兜底才生效。
+  s.addShare({
+    itemId: item, provider: 'quark', specValue: '', shareUrl: 'https://pan.quark.cn/s/generic',
+    passcode: 'DDDD', expiredAt: new Date(now + 5 * 86400000).toISOString(), verified: 1,
+  })
+  assert.equal(s.lastShare({ itemId: item, provider: 'quark', specValue: '不存在的规格' }).share_url,
+    'https://pan.quark.cn/s/generic')
+
+  // 只剩一天半的链接不该被复用：买家还没下完就失效，而文案承诺 7 天。
+  s.addShare({
+    itemId: 'I-soon', provider: 'quark', shareUrl: 'https://pan.quark.cn/s/soon',
+    passcode: 'CCCC', expiredAt: new Date(now + 1.5 * 86400000).toISOString(), verified: 1,
+  })
+  assert.equal(s.lastShare({ itemId: 'I-soon', provider: 'quark' }), null)
+  // 但只要调用方把门槛放低到 1 天，它还是可用的。
+  assert.equal(s.lastShare({ itemId: 'I-soon', provider: 'quark', minRemainingDays: 1 }).share_url,
+    'https://pan.quark.cn/s/soon')
 })
 
 test('channels and notifications are recorded', () => {

@@ -1,6 +1,7 @@
 // SQLite 存储。用 Node 24 内置的 node:sqlite，不引入 native 依赖。
 // ponytail: 单进程假设。多实例同时跑会重复消费卡密；真要水平扩展再换服务端 DB。
 import { DatabaseSync } from 'node:sqlite'
+import { installSessionSchema, installSessionStore } from './db-session.js'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 
@@ -465,6 +466,13 @@ export function createStore(file) {
 
   // 旧库的时间列是 datetime('now')（UTC），比本地少 8 小时。只迁移一次；
   // 中国无夏令时，固定 +8 是安全的。
+  // 议价底线：0 = 未设，价格闸门放行。
+  ensureColumn(db, 'items', 'min_price', 'INTEGER NOT NULL DEFAULT 0')
+  ensureColumn(db, 'items', 'max_discount', 'INTEGER NOT NULL DEFAULT 0')
+
+  // chat_control（接管窗口/议价轮次）与 reply_log（回复审计）由独立模块建表。
+  installSessionSchema(db)
+
   const tzDone = db.prepare("SELECT value FROM settings WHERE key = 'migration.local_time'").get()
   if (!tzDone) {
     db.exec("UPDATE orders SET created_at = datetime(created_at, '+8 hours'), updated_at = datetime(updated_at, '+8 hours')")
@@ -528,6 +536,13 @@ export function createStore(file) {
        AND (account_id = ? OR account_id = '')
        AND ((spec_name = ? AND spec_value = ?) OR (spec_name = '' AND spec_value = ''))
        ORDER BY CASE WHEN spec_name = '' THEN 1 ELSE 0 END, account_id DESC, id`,
+    ),
+    // 任意一张「带规格」的启用卡券：用来判断这个商品的卡券是不是按规格配的。
+    // 按规格配了就绝不允许拿别的规格顶上，宁可不发。
+    specCardsOf: db.prepare(
+      `SELECT 1 AS hit FROM cards WHERE enabled = 1 AND item_id = ?
+       AND (account_id = ? OR account_id = '')
+       AND spec_name <> '' AND spec_value <> '' LIMIT 1`,
     ),
     cardById: db.prepare('SELECT * FROM cards WHERE id = ?'),
     usedForCard: db.prepare(
@@ -697,7 +712,11 @@ export function createStore(file) {
     ),
     lastShare: db.prepare(
       `SELECT * FROM share_ledger WHERE item_id = ? AND provider = ? AND verified = 1
-       AND expired_at > ? ORDER BY id DESC LIMIT 1`,
+       ORDER BY id DESC`,
+    ),
+    lastShareForSpec: db.prepare(
+      `SELECT * FROM share_ledger WHERE item_id = ? AND provider = ? AND spec_value = ?
+       ORDER BY id DESC`,
     ),
 
     insertChannel: db.prepare(
@@ -746,7 +765,7 @@ export function createStore(file) {
     ),
   }
 
-  return {
+  const store = {
     db,
 
     getOrder: (orderNo) => q.order.get(orderNo) ?? null,
@@ -913,6 +932,15 @@ export function createStore(file) {
       }
       // 规格没对上时，该商品只有一张启用卡券就直接用——单卡券商品不需要规格。
       const all = q.allEnabledCards.all(String(itemId), String(accountId))
+      // 但这个商品一旦按规格配过卡券，就不能再把别的规格的卡券发出去。
+      // 现场：「安装包」的买家收到「分析版」的卡券，文件不对。
+      const hasSpecCards = Boolean(q.specCardsOf.get(String(itemId), String(accountId)))
+      const generic = all.filter((row) => row.spec_name === '' && row.spec_value === '')
+      if (hasSpecCards) {
+        if (generic.length === 1) return generic[0]
+        if (generic.length > 1) return { error: 'ambiguous_card', count: generic.length }
+        return { error: 'no_card', count: 0 }
+      }
       if (all.length === 1) return all[0]
       if (all.length > 1) return { error: 'ambiguous_card', count: all.length }
       return { error: 'no_card', count: 0 }
@@ -1006,9 +1034,17 @@ export function createStore(file) {
          GROUP BY item_id ORDER BY MAX(updated_at) DESC`,
       ).all(String(buyerId), String(accountId)).map((r) => String(r.item_id))
     },
-    setItem({ itemId, accountId = '', title = '', knowledge = '', skills = '', aiEnabled = 0, netdiskPath = null, netdiskProvider = null }) {
+    setItem({ itemId, accountId = '', title = '', knowledge = '', skills = '', aiEnabled = 0, netdiskPath = null, netdiskProvider = null, minPrice = null, maxDiscount = null }) {
       q.upsertItem.run(String(itemId), String(accountId), title, knowledge, skills, aiEnabled ? 1 : 0)
       // 网盘路径是可选字段：传了才更新，没传保持原值。
+      if (minPrice !== null || maxDiscount !== null) {
+        const cur = db.prepare('SELECT min_price, max_discount FROM items WHERE item_id = ? AND account_id = ?')
+          .get(String(itemId), String(accountId))
+        const nextMin = minPrice === null ? Number(cur?.min_price || 0) : Math.max(0, Math.trunc(Number(minPrice) || 0))
+        const nextMax = maxDiscount === null ? Number(cur?.max_discount || 0) : Math.max(0, Math.trunc(Number(maxDiscount) || 0))
+        db.prepare('UPDATE items SET min_price = ?, max_discount = ? WHERE item_id = ? AND account_id = ?')
+          .run(nextMin, nextMax, String(itemId), String(accountId))
+      }
       if (netdiskPath !== null) {
         db.prepare('UPDATE items SET netdisk_path = ?, netdisk_provider = ? WHERE item_id = ? AND account_id = ?')
           .run(String(netdiskPath), String(netdiskProvider || 'quark'), String(itemId), String(accountId))
@@ -1246,9 +1282,27 @@ export function createStore(file) {
         row.verified ? 1 : 0, String(row.verifyError ?? ''),
       ).lastInsertRowid)
     },
-    lastShare: ({ itemId, provider = 'quark' }) => q.lastShare.get(
-      String(itemId), String(provider), new Date().toISOString(),
-    ) ?? null,
+    /**
+     * 复用已有分享。优先级：同规格 → 该商品的无规格通用链接 → 任意一条。
+     * 剩余有效期在 JS 里按 Date.parse 判（台账里 ISO 与 SQLite 两种时间格式混着，
+     * 交给 SQLite 比字符串会差 8 小时，判断直接是错的）。
+     */
+    lastShare: ({ itemId, provider = 'quark', specValue = '', minRemainingDays = 2, verifiedOnly = true }) => {
+      const spec = String(specValue ?? '')
+      const prov = String(provider || 'quark')
+      const floorMs = Date.now() + (Number(minRemainingDays) || 0) * 86400000
+      // 台账里的 expired_at 混杂 ISO 与 SQLite 两种写法，
+      // 交给 SQLite 按字符串比会差 8 小时，统一在 JS 里按时间戳判。
+      const usable = (row) => {
+        if (!row) return false
+        const at = Date.parse(String(row.expired_at || '').replace(' ', 'T'))
+        return Number.isFinite(at) && at > floorMs
+      }
+      const pick = (rows) => (rows || []).find(usable) || null
+      return (spec ? pick(q.lastShareForSpec.all(String(itemId), prov, spec)) : null)
+        || pick(q.lastShareForSpec.all(String(itemId), prov, ''))
+        || pick(q.lastShare.all(String(itemId), prov))
+    },
 
     // ---- 通知出口 ----
     addChannel({ botId, targetId, channel = '', label = '' }) {
@@ -1541,4 +1595,7 @@ export function createStore(file) {
       })
     },
   }
+
+  installSessionStore(store, db)
+  return store
 }

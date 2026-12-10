@@ -388,7 +388,7 @@ def send(cid: str, toid: str, text: str, item_id: str = "") -> dict[str, Any]:
 
 # 判定为「登录已失效」的错误码/文案。命中这些才敢让用户去重新扫码。
 # 分两层：
-#   session 层（cookie2 被平台作废）→ 只能重新扫码，这才是「登录已过期」；
+#   session 层（cookie2 被平台作废）→ 先试无头续期，续不上才需要重新扫码；
 #   token 层（_m_h5_tk 十分钟一换）→ 刷新一下就能续，不该让用户白扫一次码。
 _SESSION_EXPIRED_MARKERS = (
     "FAIL_SYS_SESSION_EXPIRED", "SESSION_EXPIRED",
@@ -397,6 +397,10 @@ _SESSION_EXPIRED_MARKERS = (
 _TOKEN_EXPIRED_MARKERS = (
     "FAIL_SYS_TOKEN_EXOIRED", "FAIL_SYS_TOKEN_EMPTY", "TOKEN_EXOIRED", "TOKEN_EMPTY",
     "令牌过期", "FAIL_SYS_ILLEGAL_ACCESS",
+    # IM accessToken 走的是 mtop.taobao.idlemessage.pc.login.token：它的 30 分钟
+    # 文件缓存在 /reg 之前就过期时，goofish-cli 直接抛「accessToken 获取失败」，
+    # 根本没打 mtop，所以拿不到 TOKEN_EXOIRED 那个码。归到 token 层续一次即可。
+    "accessToken 获取失败", "accessToken",
 )
 _EXPIRED_MARKERS = _SESSION_EXPIRED_MARKERS + _TOKEN_EXPIRED_MARKERS
 
@@ -667,10 +671,28 @@ REFRESH_STATE = Path.home() / ".goofish-cli" / "refresh-state.json"
 REFRESH_COOLDOWN_SECS = 900  # 15 分钟：失败后别再反复弹浏览器
 
 
+def _refresh_state_path() -> Path:
+    """冷却状态按账号分文件。
+
+    以前是全局一份 refresh-state.json：账号 A 刷新失败，账号 B 也跟着被封 15 分钟；
+    换号之后旧冷却还挂在新号身上，第一次续期就被判「冷却中」。
+    unb 读不出来（比如刚退出登录 / 文件正在被写）时退回全局文件。
+    """
+    try:
+        flat, _ = _read_cookie_state()
+        unb = str(flat.get("unb") or "").strip()
+    except Exception:  # noqa: BLE001
+        unb = ""
+    if not unb:
+        return REFRESH_STATE
+    return REFRESH_STATE.with_name(f"refresh-state.{unb}.json")
+
+
 def _mark_refresh_failure(error: str) -> None:
     try:
-        REFRESH_STATE.parent.mkdir(parents=True, exist_ok=True)
-        REFRESH_STATE.write_text(
+        target = _refresh_state_path()
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(
             json.dumps({"failedAt": int(time.time()), "error": str(error)[:300]}, ensure_ascii=False),
             encoding="utf-8",
         )
@@ -680,7 +702,7 @@ def _mark_refresh_failure(error: str) -> None:
 
 def _refresh_cooldown_left() -> int:
     try:
-        state = json.loads(REFRESH_STATE.read_text(encoding="utf-8"))
+        state = json.loads(_refresh_state_path().read_text(encoding="utf-8"))
         failed_at = int(state.get("failedAt") or 0)
     except Exception:  # noqa: BLE001
         return 0
@@ -689,10 +711,12 @@ def _refresh_cooldown_left() -> int:
 
 
 def _clear_refresh_failure() -> None:
-    try:
-        REFRESH_STATE.unlink()
-    except Exception:  # noqa: BLE001
-        pass
+    # 两处都清：本账号那份，以及可能残留的全局那份。
+    for target in {_refresh_state_path(), REFRESH_STATE}:
+        try:
+            target.unlink()
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def _has_cookies() -> bool:
@@ -740,6 +764,35 @@ def refresh_session(headful: bool = False) -> dict[str, Any]:
         raise
     _clear_refresh_failure()
     return result
+
+
+def keepalive() -> dict[str, Any]:
+    """静默保活：打一次 loginuser.get，让 `_m_h5_tk` 记不住的那次轮换落盘。
+
+    `_m_h5_tk` 只有约十分钟有效期，服务端在每次 mtop 响应里轮换它。空闲超过
+    十分钟（夜里没人来问、插件刚重启），盘上那份就过期了，下一次真正干活的
+    命令必然先吃一个 EXOIRED 再靠刷新续——那一步要开浏览器，慢且脆弱。
+    每 8 分钟打一次这个最轻的接口，配合 `_install_cookie_persist` 的写回，
+    就等于让登录态一直热着，用户永远感觉不到「过期」。
+
+    **失败不弹浏览器**：保活只负责续 token，cookie2 真失效了那是要扫码的事，
+    由 status() 去报，别在后台把浏览器拉起来吓人。
+    """
+    from goofish_cli.core import Session
+
+    try:
+        session = Session.load()
+    except Exception as e:  # noqa: BLE001 — 没有 cookie：没东西可续
+        return {"ok": False, "skipped": "no_cookie", "reason": str(e)[:200]}
+
+    probe = _probe_login(session, timeout=10.0)
+    if probe["ok"]:
+        return {"ok": True, "unb": str(getattr(session, "unb", "") or ""), "at": int(time.time())}
+    return {
+        "ok": False,
+        "skipped": "token" if probe.get("token") else ("session" if probe.get("expired") else "unknown"),
+        "reason": str(probe.get("reason") or "")[:300],
+    }
 
 
 def user_info(cid: str, owner: bool = False) -> dict[str, Any]:
@@ -1312,9 +1365,15 @@ async def _serve() -> None:
         if (ack or {}).get("code") != 200:
             raise GoofishError(f"发送未被服务端接受：code={(ack or {}).get('code')}")
         body = (ack or {}).get("body") or {}
+        # 帧成功（code=200）不等于「买家真的收到了」：风控/限流时服务端会在
+        # body 里给出 rejectReason，或者干脆标记为被 flow control 拦下。
+        # 把这两个都透传给上位，让发送方自己决定「这条到底算不算发出去了」。
+        reject = str(body.get("rejectReason") or body.get("reason") or "")
+        flow = _is_flow_control(reject)
         return {
             "cid": cid, "toid": toid, "kind": "text", "ok": True,
             "mid": mid, "message_id": str(body.get("messageId", "")),
+            "ack": {"code": (ack or {}).get("code"), "reject": reject, "flow": flow},
         }
 
     async with connect(session) as ws:
@@ -1625,6 +1684,7 @@ COMMANDS = {
         float(a.get("postPrice", 0)), a.get("locationJson", ""),
     ),
     "refresh": lambda a: refresh_session(bool(a.get("headful"))),
+    "keepalive": lambda a: keepalive(),
 }
 
 

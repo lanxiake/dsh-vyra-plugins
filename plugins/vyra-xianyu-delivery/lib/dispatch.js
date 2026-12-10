@@ -31,6 +31,18 @@ function splitMessages(text) {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
+/** sendRich 的返回值里挑出服务端拒收的原因（限流/风控）。 */
+function sendRejectOf(sent) {
+  const list = Array.isArray(sent?.results) ? sent.results : (sent ? [sent] : [])
+  for (const item of list) {
+    const ack = item?.ack || item
+    if (!ack) continue
+    if (ack.flow) return 'flow_controlled'
+    if (ack.reject) return String(ack.reject)
+  }
+  return ''
+}
+
 // 这些失败没有发出任何东西，补好配置后应当允许重试。
 const RETRYABLE = /^(no_card|card_exhausted|ambiguous_card|generate_|invalid_content|verify_|path_|auth_)/
 // 所有「没发出去」的失败都要提醒卖家，否则它只是库里一个状态，没人会看到。
@@ -99,12 +111,15 @@ export function createDispatcher({
     const parts = splitMessages(text)
     for (let i = 0; i < parts.length; i += 1) {
       await guard.wait()
-      await (im ? im.sendRich({ toid, itemId, text: parts[i] }) : cli.send({ toid, itemId, text: parts[i] }))
+      const sent = await (im ? im.sendRich({ toid, itemId, text: parts[i] }) : cli.send({ toid, itemId, text: parts[i] }))
+      // 服务端可能在 code=200 的同时给出 rejectReason（限流/风控拦下）。
+      // 这时候买家其实没收到，不能记 success，也不该继续发后面几条。
+      const reject = sendRejectOf(sent)
+      if (reject) throw Object.assign(new Error(`send_rejected:${reject}`), { code: 'send_rejected' })
       if (i < parts.length - 1) await sleep(multiMessageDelayMs)
     }
     return parts
   }
-
   async function retryConfirm(orderNo, delivered) {
     try {
       const result = await cli.confirm(orderNo)
@@ -200,6 +215,19 @@ export function createDispatcher({
     const expireDays = Number(card.expire_days || 7)
     const provider = card.provider || 'quark'
 
+    // 策略冲突：卡片写「复用」，可它挂的网盘来源写「每单新建」（或反过来）。
+    // 两处配置各说各话时，实际执行的是卡片那份——现场就出现过「来源配了 fresh、
+    // 发货却一直复用同一条链接」，面板上看不出谁说了算。这里记一条，方便排障。
+    try {
+      const src = card.source_id ? store.getCardSourceById?.(card.source_id) : null
+      const srcStrategy = String(src?.strategy || '')
+      if (srcStrategy && srcStrategy !== String(card.strategy || 'reuse')) {
+        logger(`order ${order.order_no}: 策略冲突（卡片 ${card.strategy} / 来源 ${srcStrategy}），按卡片设置执行`)
+      }
+    } catch {
+      // 读不到来源不影响发货
+    }
+
     if (confirmFirst) {
       const confirmed = await cli.confirm(order.order_no)
       if (!confirmed?.ok) {
@@ -230,7 +258,19 @@ export function createDispatcher({
     // 网盘类走 link 校验（必须有链接+提取码），卡密类走 code 校验（占位词/广告照样拦）。
     const rawCheck = validateDelivery(content, { provider, expireDays, mode: validationModeFor(card) })
     if (!rawCheck.ok) {
-      return fail(order, `invalid_content:${rawCheck.errors.join('|')}`, 0, { itemTitle: item?.title })
+      const reason = `invalid_content:${rawCheck.errors.join('|')}`
+      // 闸门拦下的内容也要留痕：以前只写一条 pending_tasks，deliveries 里什么都
+      // 没有，事后只能看到「这单没发成」，看不出「当时生成的是什么、为什么被拦」。
+      // 记成 failed（不是 success），补发时人工一眼能看到原文。
+      try {
+        store.addDelivery({
+          orderNo: order.order_no, accountId: account(), cardId: card.id, seq: 1,
+          content, state: 'failed', error: reason,
+        })
+      } catch (err) {
+        logger(`order ${order.order_no}: 记录被拦内容失败 ${err?.message || err}`)
+      }
+      return fail(order, reason, 0, { itemTitle: item?.title })
     }
 
     // 只有批量数据卡券支持多数量；text/image 重复发同样的内容是噪音。
