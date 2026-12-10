@@ -714,10 +714,30 @@ function teamUpdateTool(rt) {
       }
 
       if (attemptId === '') {
+        // ★ 2026-12-10 真机：模型漏带 attempt_id 时会**原样重发**到熔断。
+        //
+        // 会话日志里它连发三次 `{"status":"in_progress","task_id":"k_4a066982"}` ——
+        // 令牌字段整个没有。旧文案只描述"令牌是哪一个"，没给"照抄这一行"的样例，
+        // 模型（弱一些的那几档尤其）读不出「必须由我把它填进参数里」，
+        // 于是每次都觉得"我这次已经带了"，发出去的还是那两键。
+        //
+        // 改法：像缺 status 的分支那样，**给一条可以直接改一个字段就用的完整示例**，
+        // 并把令牌值本身放进示例里（它就是任务字段，不是秘密）。
+        const tokenHint = task.attemptId ?? ''
+        const example = JSON.stringify({
+          task_id: taskId || 'k_xxx',
+          attempt_id: tokenHint === '' ? '<派活消息里给你的那枚令牌>' : tokenHint,
+          status: 'completed',
+          summary: '一句话结论',
+        })
         return refusal(
           MEMBER_TOOL_CODE.STALE,
-          `stale：没有带 attempt_id。这一单的令牌要么是 ${task.attemptId ?? '（已结算，没有令牌）'}，要么是你当时收到的那一枚；没有令牌的上报一律不收。`,
-          { taskId, currentAttemptId: task.attemptId ?? null },
+          `【缺参数】你这次发来的参数里没有 attempt_id —— 这不是"令牌过期"，是**少了一个必填字段**，重发同样的参数永远还是这个结果。`
+            + `这一单当前的令牌是 ${tokenHint === '' ? '（任务已结算，没有令牌；要补话请只传 note）' : tokenHint}。`
+            + '请**原样照抄**下面这一行，只改 status 与 summary 里的内容：'
+            + example
+            + '。如果你已经连续两次发出同样的参数，说明你无法生成额外字段 —— 那时请改用 team_post 说明情况并结束本回合，不要继续重试。',
+          { taskId, currentAttemptId: task.attemptId ?? null, received: args ?? {} },
         )
       }
       const known = task.attemptId === attemptId
