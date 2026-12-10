@@ -3933,6 +3933,16 @@ export const manifest: MarketManifest = {
         directory: 'plugins/dsh-vyra-agent-team',
       },
       versions: {
+        '0.2.5': {
+          // 2026-12-10 00:00 UTC —— blocked 自锁修复（tool-loop 熔断后永久接不到活）。
+          publishTimestamp: 1796860800,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'db67d7f05387546e1cfb6220e2ab33bc81ba1c81',
+            path: 'plugins/dsh-vyra-agent-team',
+          },
+        },
         '0.2.4': {
           // 2026-12-09 00:00 UTC —— @ 派活"只是排队"时不再拦掉整个 turn（白屏修复）。
           publishTimestamp: 1796774400,
