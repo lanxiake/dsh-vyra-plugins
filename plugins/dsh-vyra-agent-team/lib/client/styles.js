@@ -90,12 +90,27 @@ function avatarRule(size) {
 /** 本样式表用到的宿主令牌（用例与 CSS 用同一份清单，避免"文档写了、代码漏了"）。 */
 export const HOST_TOKENS = Object.freeze([
   '--dsw-alias-bg-layer-1', '--dsw-alias-bg-layer-2',
+  /**
+   * `-3` 是"比 layer-2 再深一层"的底色，用于行内代码 / 代码块 / 表头的**底衬**。
+   *
+   * 2026-12-10 加：它在宿主 asar 里**真实存在**（`--dsw-alias-bg-layer-3` 出现 41 次），
+   * 只是本插件之前没用到、白名单里也就没登记。判断依据不是"看着像"，是在
+   * `resources/app.asar` 里按字节搜过（`scripts/probe-host-tokens.mjs`）。
+   * 用 `script` 里那套"猜一个名字先写上"的做法，样式会静默失效。
+   */
+  '--dsw-alias-bg-layer-3',
   '--dsw-alias-border-l1', '--dsw-alias-border-l2',
   '--dsw-alias-label-primary', '--dsw-alias-label-secondary', '--dsw-alias-label-tertiary',
   '--dsw-alias-state-business-primary', '--dsw-alias-state-error-primary',
   '--dsw-alias-state-idle-primary', '--dsw-alias-state-success-primary', '--dsw-alias-state-warn-primary',
   '--dsw-radius-sm', '--dsw-radius-md',
   '--dsw-font-m-18', '--dsw-font-s-14',
+  /**
+   * 等宽字体：行内代码与代码块用它。同样在 asar 里核实过（14 次）。
+   * 不用 `font-family:monospace` 这种通用写法 —— 它会落到浏览器默认的 Courier，
+   * 与宿主界面其他地方的等宽外观不一致。
+   */
+  '--dsw-font-mono',
 ])
 
 /**
@@ -459,6 +474,37 @@ export const CSS = [
   '.at-msgwho{font-size:11px;color:var(--dsw-alias-label-tertiary);margin-bottom:2px}',
   '.at-msgbubble{display:inline-block;max-width:100%;background:var(--dsw-alias-bg-layer-2);border-radius:10px;padding:8px 11px;font-size:12.5px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}',
   '.at-chatsys{margin:0;text-align:center;font-size:11px;line-height:1.6;color:var(--dsw-alias-label-tertiary);padding:2px 0}',
+  /**
+   * Markdown（2026-12-10 用户要求：「AGENT群聊中也需要支持MD格式数据的友好渲染」）。
+   *
+   * 气泡本身已有 `white-space:pre-wrap`，纯文本靠它保住换行；Markdown 渲染出的
+   * 块级元素**必须把 pre-wrap 收回去**，否则源码里的换行符会被再渲染一次
+   * （段落里的每行之间多出一个空行）。所以块级子元素统一 `white-space:normal`。
+   *
+   * 颜色一律走宿主令牌，深色模式自动适配。
+   */
+  '.at-msgbubble>div+div,.at-msgbubble>div+pre,.at-msgbubble>pre+div,.at-msgbubble>div+ul,.at-msgbubble>div+ol,.at-msgbubble>ul+div,.at-msgbubble>ol+div{margin-top:6px}',
+  '.at-mdp{white-space:normal}',
+  '.at-mdh{white-space:normal;font-weight:650;line-height:1.35;color:var(--dsw-alias-label-primary)}',
+  '.at-mdh--1{font-size:15px}',
+  '.at-mdh--2{font-size:14px}',
+  '.at-mdh--3{font-size:13px}',
+  '.at-mdh--4,.at-mdh--5,.at-mdh--6{font-size:12.5px;color:var(--dsw-alias-label-secondary)}',
+  // 行内代码：字色偏暖、底色比气泡再深一层，能和正文一眼分开
+  '.at-mdcode{font-family:var(--dsw-font-mono,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace);font-size:0.94em;padding:1px 4px;border-radius:4px;background:var(--dsw-alias-bg-layer-3,rgba(127,127,127,.16));color:var(--dsw-alias-label-primary);white-space:nowrap}',
+  // 代码块：横向滚动而不是折行 —— 折行会把缩进语义弄没
+  '.at-mdpre{margin:0;padding:8px 10px;border-radius:8px;background:var(--dsw-alias-bg-layer-3,rgba(127,127,127,.12));overflow-x:auto;white-space:pre;font-family:var(--dsw-font-mono,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace);font-size:11.5px;line-height:1.5}',
+  '.at-mdpre code{font:inherit;background:none;padding:0;white-space:pre}',
+  '.at-mdlist{margin:0;padding-left:18px;white-space:normal}',
+  '.at-mdlist li+li{margin-top:2px}',
+  '.at-mdquote{margin:0;padding:1px 0 1px 9px;border-left:2px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-secondary);white-space:normal}',
+  '.at-mdrule{height:1px;background:var(--dsw-alias-border-l1);margin:8px 0}',
+  '.at-mdlink{color:var(--dsw-alias-state-business-primary);text-decoration:underline;text-underline-offset:2px;cursor:pointer}',
+  '.at-mdlink:hover{opacity:.8}',
+  // 表格：grid 自适应列宽，太宽就横向滚（折行会把行列对应关系打乱）
+  '.at-mdtable{display:grid;gap:1px;background:var(--dsw-alias-border-l1);border:1px solid var(--dsw-alias-border-l1);border-radius:6px;overflow-x:auto;max-width:100%;white-space:normal}',
+  '.at-mdcell{padding:4px 8px;background:var(--dsw-alias-bg-layer-1);font-size:11.5px;line-height:1.5;min-width:0;overflow-wrap:anywhere}',
+  '.at-mdcell--head{background:var(--dsw-alias-bg-layer-3,rgba(127,127,127,.12));font-weight:600;color:var(--dsw-alias-label-primary)}',
   '.at-chatcompose{flex:none;display:flex;align-items:flex-end;gap:8px;padding-top:12px;border-top:1px solid var(--dsw-alias-border-l1)}',
   '.at-chatcompose input{flex:1;min-width:0;padding:11px 14px;border-radius:var(--dsw-radius-md);border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:14px;line-height:1.5}',
   '.at-chatcompose input:focus{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:-1px}',

@@ -46,6 +46,16 @@ const read = (relative) => readFileSync(new URL(relative, ROOT), 'utf8')
  */
 const HOST_TOKENS = Object.freeze([
   '--dsw-alias-bg-layer-1', '--dsw-alias-bg-layer-2',
+  /**
+   * 2026-12-10 加：Markdown 渲染需要"再深一层"的底衬（行内代码 / 代码块 / 表头）。
+   *
+   * 加之前按字节搜过安装包，确认宿主**真的定义**了它们：
+   *   --dsw-alias-bg-layer-3  41 处
+   *   --dsw-font-mono         14 处
+   * 脚本留在 `scripts/probe-host-tokens.mjs`，任何人都能重跑复核。
+   * 这两个名字不是照着变量名"猜"出来的 —— 猜正是这个用例要挡的事。
+   */
+  '--dsw-alias-bg-layer-3', '--dsw-font-mono',
   '--dsw-alias-border-l1', '--dsw-alias-border-l2',
   '--dsw-alias-label-primary', '--dsw-alias-label-secondary', '--dsw-alias-label-tertiary',
   '--dsw-alias-state-business-primary', '--dsw-alias-state-error-primary',

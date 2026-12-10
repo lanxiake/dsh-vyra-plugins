@@ -103,6 +103,7 @@ import { capabilityField, skillField, toolField } from './editor-fields.js'
 import { DEFAULT_GRAPH_VIEW } from './graph-view-mode.js'
 import { CHAT_WINDOW, chatWindowOf, isNearBottom, locatorEntries, moreChatWindow } from './chat-window.js'
 import { renderTaskDetail, taskDetailOf } from './task-detail.js'
+import { renderMarkdown } from './markdown-view.js'
 import { LOCALES, NS, dictionaryOf, normalizeLocale, translator } from './locales.js'
 import { botModelChoices, defaultDraftOf, renderModelSettings } from './model-settings.js'
 import { installStyles } from './styles.js'
@@ -2664,7 +2665,7 @@ export function apply(ctx, options) {
                         className: 'at-chatsys',
                         // 锚点：定位组件据此滚动到这一条。
                         'data-msg-id': message.id,
-                      }, message.text)
+                      }, renderMarkdown(h, message.text))
                       // ★ 左右分边（用户 2026-12-03 要求）：**Bot 在左，用户在右**。
                       //   `.at-msg--own` 负责镜像：grid 列顺序反过来 + 气泡自己那侧收角。
                       : h('div', {
@@ -2680,7 +2681,10 @@ export function apply(ctx, options) {
                           // 自己的消息：头像上已经写了「我」，再挂一行「我」就是同一个字并排出现
                           // 两次（真机渲染实测）。只留头像。
                           message.own === true ? null : h('div', { key: 'w', className: 'at-msgwho' }, message.who),
-                          h('div', { key: 't', className: 'at-msgbubble' }, message.text),
+                          // ★ Markdown 渲染（2026-12-10 用户要求：「AGENT群聊中也需要
+                          //   支持MD格式数据的友好渲染」）。模型的原生输出就是 Markdown，
+                          //   以前直接当纯文本塞进去，井号与星号原样露在气泡里。
+                          h('div', { key: 't', className: 'at-msgbubble' }, renderMarkdown(h, message.text)),
                         ]),
                       ])
                   )),

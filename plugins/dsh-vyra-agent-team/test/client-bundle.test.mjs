@@ -228,9 +228,11 @@ test('★ 29: apply() builds the modules, installs the stylesheet and registers 
   // The module table exists only now  -  built by apply(), keyed by file basename.
   const moduleTable = registration.window.__DSH_TEAM_CLIENT__
   assert.equal(typeof moduleTable, 'object', 'apply() built the inlined module table')
+  // `markdown.js` / `markdown-view.js` 是 2026-12-10 加的（群聊 Markdown 渲染）：
+  // 解析器与 vnode 渲染分两个文件，两个都必须进表，否则 `import` 在线上就是 404。
   assert.deepEqual(
     Object.keys(moduleTable).sort(),
-    ['archive-view.js', 'badges.js', 'bot-card.js', 'bot-first.js', 'bot-manager.js', 'capabilities.js', 'chat-window.js', 'constants.js', 'data.js', 'editor-choices.js', 'editor-fields.js', 'graph-view-mode.js', 'graph-view.js', 'graph.js', 'icons.js', 'index.js', 'locales.js', 'mention-source.js', 'model-settings.js', 'overlay-model.js', 'overlay-view.js', 'overview.js', 'panel.js', 'plan-view.js', 'styles.js', 'task-detail.js'],
+    ['archive-view.js', 'badges.js', 'bot-card.js', 'bot-first.js', 'bot-manager.js', 'capabilities.js', 'chat-window.js', 'constants.js', 'data.js', 'editor-choices.js', 'editor-fields.js', 'graph-view-mode.js', 'graph-view.js', 'graph.js', 'icons.js', 'index.js', 'locales.js', 'markdown-view.js', 'markdown.js', 'mention-source.js', 'model-settings.js', 'overlay-model.js', 'overlay-view.js', 'overview.js', 'panel.js', 'plan-view.js', 'styles.js', 'task-detail.js'],
     'every inlined module is in the table: ' + Object.keys(moduleTable ?? {}).join(', '),
   )
   assert.equal(typeof moduleTable['index.js'].apply, 'function', 'the entry module is in the table under index.js')
