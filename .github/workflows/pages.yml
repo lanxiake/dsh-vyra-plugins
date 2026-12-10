@@ -4,10 +4,12 @@ on:
   push:
     branches: [master]
     paths:
+      # 插件内容与站点数据变更都需要重建目录页；
+      # docs/** 覆盖索引、统计与说明文档，plugins/** 覆盖插件包及其改动。
       - 'web/**'
       - 'scripts/**'
-      - 'docs/index.json'
-      - 'docs/index-github.json'
+      - 'docs/**'
+      - 'plugins/**'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 
