@@ -10,6 +10,11 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
 
+// The write-tool gate. Without this import every AI reply path throws
+// `resolveCsTools is not defined` the moment it builds its prompt, which the
+// panel surfaces only as "测试失败" and which a buyer would see as silence.
+import { resolveCsTools } from './tool-policy.js'
+
 const REPLY_TOOL = 'send_buyer_reply'
 
 /**

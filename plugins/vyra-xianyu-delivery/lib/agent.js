@@ -196,9 +196,14 @@ export function createDshAgent({ agents, getAgents, sessionTitle, config = {}, l
           additionalProperties: false,
         },
         output: {
+          // The schema has to list every field `execute` returns: the host
+          // validates the result against it, and `additionalProperties: false`
+          // turns a returned `mode` into "value.mode 不是已声明字段，回复无法送达买家".
+          // That error is invisible in the panel and means the buyer gets nothing,
+          // so the declaration and the return value must stay in step.
           schema: {
             type: 'object',
-            properties: { ok: { type: 'boolean' } },
+            properties: { ok: { type: 'boolean' }, mode: { type: 'string' } },
             required: ['ok'],
             additionalProperties: false,
           },
