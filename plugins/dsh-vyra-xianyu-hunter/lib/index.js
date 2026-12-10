@@ -446,6 +446,7 @@ export function apply(ctx, config = {}) {
     return {
       collectScript: cfg.collectScript,
       collectCommand: cfg.collectCommand,
+      dataDir: cfg.snapshotDir || cfg.dataDir,
       perKeywordLimit: cfg.perKeywordLimit,
       scanTimeoutMs: cfg.scanTimeoutMs,
       maxSubjects: cfg.maxSubjects,
@@ -551,6 +552,7 @@ export function apply(ctx, config = {}) {
                   config: {
                     collectScript: cfg.collectScript,
                     collectCommand: cfg.collectCommand,
+                    dataDir: cfg.snapshotDir || cfg.dataDir,
                     perKeywordLimit: cfg.perKeywordLimit || 30,
                     maxSubjects: 1,
                   },
@@ -876,6 +878,7 @@ export function apply(ctx, config = {}) {
                     config: {
                       collectScript: cfg.collectScript,
                       collectCommand: cfg.collectCommand,
+                      dataDir: cfg.snapshotDir || cfg.dataDir,
                       perKeywordLimit: cfg.perKeywordLimit || 30,
                       maxSubjects: 1,
                     },

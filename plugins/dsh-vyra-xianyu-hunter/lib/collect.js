@@ -145,12 +145,22 @@ function planSubjects(subjects, limit, healthById) {
   }
 }
 
-/** 默认 argv：collectCommand + ['run','--with','goofish-cli','python', script, ...keywords, '--limit', n] */
+/**
+ * 默认 argv：collectCommand + ['run','--with','goofish-cli','python', script,
+ *   '--data-dir', <快照目录>, ...keywords, '--limit', n]
+ *
+ * `--data-dir` 必须显式传：不传时 collect.py 会退回「脚本同级 data/」，
+ * 而插件读的是配置里的 snapshotDir，两处会错开——表现为「搜到了却读不到」。
+ */
 function buildArgv(config, keywords, limit) {
   const prefix = Array.isArray(config.collectPrefix) && config.collectPrefix.length
     ? config.collectPrefix.map(String)
     : ['run', '--with', 'goofish-cli', 'python']
-  return [...prefix, String(config.collectScript), ...keywords, '--limit', String(limit)]
+  const out = [...prefix, String(config.collectScript)]
+  const dataDir = String(config.dataDir || config.snapshotDir || '').trim()
+  if (dataDir) out.push('--data-dir', dataDir)
+  out.push(...keywords, '--limit', String(limit))
+  return out
 }
 
 /** spawn 一次；超时 kill 并把结果结算成 timedOut，不让 close 事件缺失把整轮挂住。 */
@@ -380,3 +390,6 @@ export async function runCollect({ subjects, config = {}, onProgress } = {}) {
     running = false
   }
 }
+
+/** 仅供测试：暴露 argv 构造，钉死「必须带 --data-dir」这条约束。 */
+export const buildArgvForTest = buildArgv
