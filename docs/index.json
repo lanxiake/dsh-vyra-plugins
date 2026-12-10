@@ -3395,6 +3395,19 @@
       },
       "versions": [
         {
+          "version": "0.2.2",
+          "publishTimestamp": 1796860800,
+          "source": {
+            "type": "git",
+            "url": "https://gitcode.com/qq_42997950111111111111111sfq/dsh-vyra-plugins.git",
+            "commit": "1143e310d738771b00833d98b7bbc7b36369ed38",
+            "path": "plugins/vyra-media-studio"
+          },
+          "engines": {
+            "dsh": ">=0.2.1-rc.5 <0.3.0"
+          }
+        },
+        {
           "version": "0.2.1",
           "publishTimestamp": 1796774400,
           "source": {

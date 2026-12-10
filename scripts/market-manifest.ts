@@ -3521,6 +3521,16 @@ export const manifest: MarketManifest = {
         directory: 'plugins/vyra-media-studio',
       },
       versions: {
+        '0.2.2': {
+          // 2026-12-10 00:00 UTC —— Agent Reach 桥接重做 + 起草助手面板。
+          publishTimestamp: 1796860800,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '1143e310d738771b00833d98b7bbc7b36369ed38',
+            path: 'plugins/vyra-media-studio',
+          },
+        },
         '0.2.1': {
           // 2026-12-09 00:00 UTC —— 起草助手入口的鉴权栅栏与路由参数校验。
           publishTimestamp: 1796774400,
