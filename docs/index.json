@@ -63,6 +63,12 @@
           "en": "Model access",
           "zh": "模型接入"
         }
+      },
+      "business": {
+        "title": {
+          "en": "Business",
+          "zh": "生意经营"
+        }
       }
     },
     "labels": {},
@@ -3841,6 +3847,16 @@
         "directory": "plugins/dsh-vyra-agent-team"
       },
       "versions": [
+        {
+          "version": "0.2.6",
+          "publishTimestamp": 1796947200,
+          "source": {
+            "type": "git",
+            "url": "https://gitcode.com/qq_42997950111111111111111sfq/dsh-vyra-plugins.git",
+            "commit": "2b52a0deba146aefbb7c509db708a7318d7e7561",
+            "path": "plugins/dsh-vyra-agent-team"
+          }
+        },
         {
           "version": "0.2.5",
           "publishTimestamp": 1796860800,

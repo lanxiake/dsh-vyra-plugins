@@ -141,6 +141,9 @@ export const manifest: MarketManifest = {
       'appearance': { title: { en: 'Appearance', zh: '界面外观' } },
       'media': { title: { en: 'Media', zh: '媒体处理' } },
       'model': { title: { en: 'Model access', zh: '模型接入' } },
+      // 2026-12-10：xianyu-delivery / xianyu-hunter 用了这个 id 却没在这里声明，
+      // verify-index 一直报 "references undeclared id business"（既有的红，不是新引入的）。
+      'business': { title: { en: 'Business', zh: '生意经营' } },
     },
   },
   plugins: [
@@ -3933,6 +3936,16 @@ export const manifest: MarketManifest = {
         directory: 'plugins/dsh-vyra-agent-team',
       },
       versions: {
+        '0.2.6': {
+          // 2026-12-11 00:00 UTC —— 面板派活路径解 tool-loop 熔断 + 派活正文自带可照抄参数。
+          publishTimestamp: 1796947200,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '2b52a0deba146aefbb7c509db708a7318d7e7561',
+            path: 'plugins/dsh-vyra-agent-team',
+          },
+        },
         '0.2.5': {
           // 2026-12-10 00:00 UTC —— blocked 自锁修复（tool-loop 熔断后永久接不到活）。
           publishTimestamp: 1796860800,
