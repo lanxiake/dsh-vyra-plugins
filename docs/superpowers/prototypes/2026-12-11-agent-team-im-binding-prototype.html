@@ -1,0 +1,869 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="format-detection" content="telephone=no,email=no,address=no">
+<title>Agent 团队 × IM 绑定 · 原型</title>
+<!--
+  可点的假页面，没有后端。数据写死在 §0。
+  schema marker: im-binding/1（scripts/prototype-shots.mjs --proto=imbinding 会校验它）
+
+  这一版要钉死的只有一件事：**团队 Bot 与 IM 机器人的绑定关系长什么样、在哪配、断在哪一步看得见**。
+
+  八个画面：
+    1 概览（IM 条 + Bot 卡耳机图标）
+    2 Bot 消息分页（绑定主体）
+    3 IM 侧绑定表（正本视角，用户在这里确认/撤销）
+    4 待认领（IM 里出现了团队不认识的对话）
+    5 绑定流程时序（session-pre-bind → 反查 → 投影）
+    6 降级：IM 未安装
+    7 降级：IM 机器人被删（stale）
+    8 冲突：同一会话被两个 IM 机器人抢
+
+  真实产品里所有"是否已绑定"的判据一律由服务端 snapshot 派生，客户端不自己推 ——
+  这正是现状 bug 的成因（overview.js:96 读了一个服务端永远不会产出的字段名）。
+-->
+<style>
+:root{
+  --brand:#4d6bfe;
+  --bg-base:#fff; --bg-layer-1:#fff; --bg-layer-2:#f5f6f8; --bg-overlay:#fff;
+  --border-l1:#e6e8ec; --border-l2:#d3d7de;
+  --label-primary:#17181c; --label-secondary:#5c6270; --label-tertiary:#8b91a0;
+  --st-ok:#12a150; --st-warn:#d97706; --st-err:#dc2626; --st-idle:#8b91a0; --st-biz:#4d6bfe;
+  --radius-sm:6px; --radius-md:10px; --radius-lg:14px;
+  --shadow-1:0 1px 2px rgba(16,20,32,.06); --shadow-2:0 10px 30px rgba(16,20,32,.14);
+  --mono:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;
+  --avatar-xs:20px; --avatar-sm:26px; --avatar-md:40px; --avatar-lg:64px;
+}
+html[data-theme="dark"]{
+  --bg-base:#17181c; --bg-layer-1:#1e2026; --bg-layer-2:#262930; --bg-overlay:#22242b;
+  --border-l1:#2f333c; --border-l2:#3d424e;
+  --label-primary:#eceef3; --label-secondary:#a7adbb; --label-tertiary:#767d8c;
+  --st-ok:#3ecf7f; --st-warn:#f0a02e; --st-err:#f8625a; --st-idle:#767d8c; --st-biz:#7b93ff;
+  --shadow-1:0 1px 2px rgba(0,0,0,.5); --shadow-2:0 14px 40px rgba(0,0,0,.55);
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg-base);color:var(--label-primary);overflow:hidden;
+  font:13px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+.win{display:grid;grid-template-columns:224px minmax(0,1fr);height:100vh}
+.side{border-right:1px solid var(--border-l1);background:var(--bg-layer-2);display:flex;flex-direction:column;min-height:0;overflow:auto}
+.side-h{padding:14px 14px 8px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--label-tertiary);font-weight:600}
+.botnav{display:flex;flex-direction:column;gap:2px;padding:0 8px}
+.botnav button{display:grid;grid-template-columns:var(--avatar-sm) minmax(0,1fr) auto;gap:9px;align-items:center;
+  padding:7px 8px;border:0;border-radius:9px;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.botnav button:hover{background:var(--bg-layer-1)}
+.botnav button[aria-current="true"]{background:var(--bg-layer-1);box-shadow:inset 0 0 0 1px var(--border-l1)}
+.botnav .nm{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.botnav .sub{font-size:11px;color:var(--label-tertiary);grid-column:2/4;display:flex;gap:5px;align-items:center}
+.side-sep{height:1px;background:var(--border-l1);margin:10px 14px}
+.side-foot{margin-top:auto;padding:10px 14px;font-size:11px;color:var(--label-tertiary);line-height:1.8}
+
+.main{min-width:0;display:flex;flex-direction:column;height:100vh;overflow:hidden}
+.top{display:flex;align-items:center;gap:12px;padding:11px 20px;border-bottom:1px solid var(--border-l1);background:var(--bg-layer-1)}
+.top h1{font-size:14px;margin:0;font-weight:650}
+.top .grow{flex:1}
+.scroll{flex:1;min-height:0;overflow:auto;padding:18px 20px 90px}
+.wrap{max-width:1120px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+
+.face{display:grid;place-items:center;border-radius:50%;color:#fff;font-weight:700;flex:none;
+  background:linear-gradient(140deg,hsl(var(--h) 62% 52%),hsl(calc(var(--h) + 40) 62% 42%))}
+.face.xs{width:var(--avatar-xs);height:var(--avatar-xs);font-size:10px}
+.face.sm{width:var(--avatar-sm);height:var(--avatar-sm);font-size:11px}
+.face.md{width:var(--avatar-md);height:var(--avatar-md);font-size:15px}
+.face.lg{width:var(--avatar-lg);height:var(--avatar-lg);font-size:22px}
+
+.card{background:var(--bg-layer-1);border:1px solid var(--border-l1);border-radius:var(--radius-md);box-shadow:var(--shadow-1)}
+.card-h{display:flex;align-items:center;gap:10px;padding:11px 14px;border-bottom:1px solid var(--border-l1)}
+.card-h h2{font-size:13px;margin:0;font-weight:650}
+.card-h .grow{flex:1}
+.card-b{padding:14px}
+.muted{color:var(--label-secondary)}
+.dim{color:var(--label-tertiary)}
+.mono{font-family:var(--mono);font-size:11.5px}
+.tiny{font-size:11px}
+/* conversationKey 形如 p2p:ou_9f8e7d，Chrome 会把 ou_9f8e7d 当邮箱前缀上色。
+   format-detection 管不到；显式锁死继承色、去掉任何下划线，并让整段可一次选中复制。 */
+.keytext{font-family:var(--mono);font-size:11.5px;color:inherit;text-decoration:none !important;user-select:all;word-break:break-all}
+.keytext a{color:inherit;text-decoration:none}
+
+.pill{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 8px;border-radius:999px;
+  font-size:11px;font-weight:600;border:1px solid transparent;white-space:nowrap}
+.pill.ok{color:var(--st-ok);background:color-mix(in srgb,var(--st-ok) 13%,transparent);border-color:color-mix(in srgb,var(--st-ok) 34%,transparent)}
+.pill.warn{color:var(--st-warn);background:color-mix(in srgb,var(--st-warn) 13%,transparent);border-color:color-mix(in srgb,var(--st-warn) 34%,transparent)}
+.pill.err{color:var(--st-err);background:color-mix(in srgb,var(--st-err) 13%,transparent);border-color:color-mix(in srgb,var(--st-err) 34%,transparent)}
+.pill.idle{color:var(--label-tertiary);background:var(--bg-layer-2);border-color:var(--border-l1)}
+.pill.biz{color:var(--st-biz);background:color-mix(in srgb,var(--st-biz) 13%,transparent);border-color:color-mix(in srgb,var(--st-biz) 34%,transparent)}
+
+.btn{border:1px solid var(--border-l2);background:var(--bg-layer-1);color:var(--label-primary);
+  border-radius:var(--radius-sm);padding:5px 11px;font:inherit;cursor:pointer}
+.btn:hover{background:var(--bg-layer-2)}
+.btn.primary{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:600}
+.btn.primary:hover{filter:brightness(1.08)}
+.btn.ghost{border-color:transparent;background:transparent;color:var(--label-secondary)}
+.btn.ghost:hover{background:var(--bg-layer-2);color:var(--label-primary)}
+.btn.danger{color:var(--st-err);border-color:color-mix(in srgb,var(--st-err) 40%,transparent)}
+.btn.sm{padding:3px 8px;font-size:11.5px}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+
+/* Bot 概览卡（沿用真机的两行头部） */
+.botgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px}
+.botcard{border:1px solid var(--border-l1);border-radius:var(--radius-md);background:var(--bg-layer-1);padding:12px 13px;cursor:pointer;box-shadow:var(--shadow-1)}
+.botcard:hover{box-shadow:var(--shadow-2)}
+.bc-top{display:grid;grid-template-columns:var(--avatar-md) minmax(0,1fr);gap:10px;align-items:center}
+.bc-nm{display:flex;align-items:center;gap:7px;font-weight:650;font-size:13.5px;min-width:0}
+.bc-nm .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bc-line2{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--label-tertiary);margin-top:2px}
+.rolebadge{font-size:10px;font-weight:700;letter-spacing:.03em;padding:1px 6px;border-radius:5px;
+  background:var(--bg-layer-2);border:1px solid var(--border-l1);color:var(--label-secondary)}
+/* IM 耳机图标：只有 bound 才亮 */
+.imchip{width:18px;height:18px;border-radius:5px;display:grid;place-items:center;flex:none}
+.imchip.on{background:color-mix(in srgb,var(--st-biz) 16%,transparent);color:var(--st-biz)}
+.imchip.stale{background:color-mix(in srgb,var(--st-warn) 16%,transparent);color:var(--st-warn)}
+.imchip svg{width:11px;height:11px}
+
+/* IM 顶部细条 */
+.imbar{display:flex;align-items:center;gap:9px;padding:7px 12px;border-radius:var(--radius-sm);
+  border:1px solid var(--border-l1);background:var(--bg-layer-2);font-size:12px}
+.imbar .grow{flex:1}
+.dot{width:6px;height:6px;border-radius:50%;flex:none}
+
+/* 表格 */
+table{width:100%;border-collapse:collapse;font-size:12.5px;table-layout:auto}
+th{text-align:left;font-weight:600;font-size:11px;color:var(--label-tertiary);letter-spacing:.04em;
+  padding:7px 10px;border-bottom:1px solid var(--border-l1);white-space:nowrap;text-transform:uppercase}
+td{padding:9px 10px;border-bottom:1px solid var(--border-l1);vertical-align:middle}
+/* 最后两列按内容收口，别把中间撑开一大片空白 */
+th:last-child,td:last-child{width:1%;white-space:nowrap;text-align:right}
+th:nth-last-child(2),td:nth-last-child(2){width:1%;white-space:nowrap}
+tr:last-child td{border-bottom:0}
+tbody tr:hover{background:var(--bg-layer-2)}
+
+/* 分页 tab */
+.tabs{display:flex;gap:2px;margin:-4px -4px 12px}
+.tabs button{border:0;background:transparent;color:var(--label-secondary);font:inherit;font-weight:600;
+  padding:6px 11px;border-radius:7px;cursor:pointer}
+.tabs button[aria-current="true"]{background:var(--bg-layer-2);color:var(--label-primary)}
+
+/* 字段行 */
+.field{display:grid;grid-template-columns:132px minmax(0,1fr);gap:12px;align-items:start;padding:9px 0;border-bottom:1px dashed var(--border-l1)}
+.field:last-child{border-bottom:0}
+.field .k{font-size:12px;color:var(--label-tertiary);padding-top:2px}
+.field .v{min-width:0}
+
+/* 时序图 */
+.seq{display:flex;flex-direction:column;gap:0}
+.seqrow{display:grid;grid-template-columns:24px minmax(0,1fr);gap:12px;position:relative;padding-bottom:14px}
+.seqrow::before{content:"";position:absolute;left:11px;top:22px;bottom:0;width:1px;background:var(--border-l2)}
+.seqrow:last-child::before{display:none}
+.seqno{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:700;
+  background:var(--bg-layer-2);border:1px solid var(--border-l2);color:var(--label-secondary);z-index:1}
+.seqrow.hl .seqno{background:var(--brand);border-color:var(--brand);color:#fff}
+.seqrow.err .seqno{background:var(--st-err);border-color:var(--st-err);color:#fff}
+.seqbody{padding-top:1px}
+.seqbody .t{font-weight:600;font-size:12.5px}
+.seqbody .d{font-size:11.5px;color:var(--label-secondary);margin-top:2px}
+.code{font-family:var(--mono);font-size:11px;background:var(--bg-layer-2);border:1px solid var(--border-l1);
+  border-radius:5px;padding:2px 6px;color:var(--label-secondary);display:inline-block;margin-top:5px;max-width:100%;overflow-wrap:anywhere}
+
+/* 警示块 */
+.note{border-left:3px solid var(--st-warn);background:color-mix(in srgb,var(--st-warn) 8%,transparent);
+  padding:10px 12px;border-radius:0 var(--radius-sm) var(--radius-sm) 0;font-size:12.5px}
+.note.err{border-left-color:var(--st-err);background:color-mix(in srgb,var(--st-err) 8%,transparent)}
+.note.info{border-left-color:var(--st-biz);background:color-mix(in srgb,var(--st-biz) 8%,transparent)}
+.note.ok{border-left-color:var(--st-ok);background:color-mix(in srgb,var(--st-ok) 8%,transparent)}
+.note b{font-weight:650}
+
+/* HUD */
+.hud{position:fixed;right:14px;bottom:14px;display:flex;align-items:center;gap:8px;
+  background:var(--bg-overlay);border:1px solid var(--border-l2);border-radius:10px;
+  padding:7px 10px;box-shadow:var(--shadow-2);font-size:12px;z-index:50}
+.hud select,.hud button{font:inherit;font-size:12px;border:1px solid var(--border-l1);background:var(--bg-layer-2);
+  color:var(--label-primary);border-radius:6px;padding:3px 7px;cursor:pointer}
+.hud .sep{width:1px;height:16px;background:var(--border-l1)}
+
+/* 抽屉 */
+.scrim{position:fixed;inset:0;background:rgba(8,10,16,.45);z-index:40;display:none}
+.scrim.on{display:block}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(560px,94vw);background:var(--bg-overlay);
+  border-left:1px solid var(--border-l2);box-shadow:var(--shadow-2);z-index:41;
+  display:none;flex-direction:column}
+.drawer.on{display:flex}
+.drawer-h{display:flex;align-items:center;gap:10px;padding:13px 16px;border-bottom:1px solid var(--border-l1)}
+.drawer-h h3{margin:0;font-size:14px;font-weight:650}
+.drawer-h .grow{flex:1}
+.drawer-b{flex:1;min-height:0;overflow:auto;padding:14px 16px}
+.drawer-f{padding:11px 16px;border-top:1px solid var(--border-l1);display:flex;gap:8px;justify-content:flex-end}
+</style>
+</head>
+<body>
+<div class="win">
+  <aside class="side">
+    <div class="side-h">Bot 列表</div>
+    <div class="botnav" id="botnav"></div>
+    <div class="side-sep"></div>
+    <div class="side-h">要看什么</div>
+    <div class="botnav" id="screennav" style="padding:0 8px"></div>
+    <div class="side-foot">
+      原型 · 假数据<br>
+      不连后端，不发消息
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="top">
+      <h1 id="pagetitle">概览</h1>
+      <span class="grow"></span>
+      <span class="tiny dim" id="topmeta"></span>
+    </header>
+    <div class="scroll"><div class="wrap" id="stage"></div></div>
+  </main>
+</div>
+
+<div class="scrim" id="scrim"></div>
+<aside class="drawer" id="drawer">
+  <div class="drawer-h">
+    <h3 id="dTitle">Bot</h3>
+    <span class="grow"></span>
+    <button class="btn ghost sm" id="dClose">关闭</button>
+  </div>
+  <div class="drawer-b" id="dBody"></div>
+  <div class="drawer-f" id="dFoot"></div>
+</aside>
+
+<div class="hud">
+  <select id="hudScreen"></select><span class="sep"></span>
+  <button id="hudTheme">深 / 浅</button><span class="sep"></span>
+  <span class="dim">原型 · 假数据</span>
+</div>
+
+<script>
+/* ===========================================================================
+   0. DATA —— 全部是假数据，但字段名与形状跟设计文档 §3 一致
+   =========================================================================== */
+
+/**
+ * Bot 的 im 投影（设计文档 §3.2）。三种状态各有画面：
+ *   null           → 未接 IM（画面 1 的 Reviewer）
+ *   bound          → 正常（lead、Bob）
+ *   stale          → 目标可能失效（画面 7，Carol）
+ */
+const BOTS = [
+  { id: 'b_lead', name: 'lead', role: '队长', isDefault: true, max: 4, model: 'deepseek-chat',
+    persona: '你是 lead，用户的常驻助手。先问清方向，再动手。',
+    im: { schemaVersion: 1, source: 'dsh-im', revision: 'sha256:9f1e2a', channel: 'feishu',
+          imBotId: 'cli_a1b2c3', boundAt: 1765000000000, syncedAt: 1765003600000,
+          targets: [
+            { conversationKey: 'p2p:ou_9f8e7d', targetId: 't_9f21', primary: true,  stale: false },
+            { conversationKey: 'group:oc_5a4b3c', targetId: 't_3c7d', primary: false, stale: false },
+          ] } },
+  { id: 'b_bob', name: 'Bob', role: '后端', isDefault: false, max: 4, model: 'deepseek-chat',
+    persona: '你负责后端实现，写完要跑测试。',
+    im: { schemaVersion: 1, source: 'dsh-im', revision: 'sha256:41c7bd', channel: 'weixin',
+          imBotId: 'wx_7c31', boundAt: 1764990000000, syncedAt: 1765003400000,
+          targets: [
+            { conversationKey: 'p2p:wxid_abc88', targetId: 't_22ad', primary: true, stale: false },
+          ] } },
+  { id: 'b_carol', name: 'Carol', role: '测试', isDefault: false, max: 2, model: 'deepseek-chat',
+    persona: '你负责测试与回归。',
+    // 画面 7：IM 侧那个机器人被删了，投影成了 stale
+    im: { schemaVersion: 1, source: 'dsh-im', revision: 'sha256:be09f4', channel: 'feishu',
+          imBotId: 'cli_deleted', boundAt: 1764900000000, syncedAt: 1765003000000, targetMissing: true,
+          targets: [
+            { conversationKey: 'p2p:ou_1122', targetId: 't_8811', primary: true, stale: true },
+          ] } },
+  { id: 'b_rev', name: 'Reviewer', role: '代码审查', isDefault: false, max: 1, model: 'deepseek-chat',
+    persona: '你只审查、不改代码。', im: null },
+];
+
+/** IM 侧的正本（设计文档 §3.1）。画面 3 直接画它。 */
+const IM_AGENTS = {
+  b_lead: { channel: 'feishu', imBotId: 'cli_a1b2c3', primary: 'p2p:ou_9f8e7d',
+            targets: { 'p2p:ou_9f8e7d': 't_9f21', 'group:oc_5a4b3c': 't_3c7d' }, boundAt: 1765000000000 },
+  b_bob:  { channel: 'weixin', imBotId: 'wx_7c31', primary: 'p2p:wxid_abc88',
+            targets: { 'p2p:wxid_abc88': 't_22ad' }, boundAt: 1764990000000 },
+  b_carol:{ channel: 'feishu', imBotId: 'cli_deleted', primary: 'p2p:ou_1122',
+            targets: { 'p2p:ou_1122': 't_8811' }, boundAt: 1764900000000 },
+};
+
+/** IM 侧已配置的机器人（ownsBot 的来源）。cli_deleted 故意不在里面。 */
+const IM_BOTS = [
+  { id: 'cli_a1b2c3', channel: 'feishu', name: '工作助手（飞书）', healthy: true },
+  { id: 'wx_7c31',    channel: 'weixin', name: '个人微信',       healthy: true },
+];
+
+/** 待认领：IM 里出现了团队不认识的对话（画面 4） */
+let PENDING = [
+  { id: 'p1', channel: 'feishu', imBotId: 'cli_a1b2c3', conversationKey: 'p2p:ou_new99',
+    sessionId: 'session-8f21', hint: 'lead 的前台会话', suggested: 'b_lead', at: '10:04' },
+  { id: 'p2', channel: 'feishu', imBotId: 'cli_a1b2c3', conversationKey: 'group:oc_new77',
+    sessionId: 'session-4d10', hint: 'unknown-session（没有归属）', suggested: null, at: '10:06' },
+];
+
+/** 冲突（画面 8） */
+const CONFLICTS = [
+  { sessionId: 'session-9a3c', oldBot: 'wx_7c31', newBot: 'cli_a1b2c3',
+    conversationKey: 'p2p:ou_9f8e7d', at: '10:08', winner: 'cli_a1b2c3' },
+];
+
+/** 时序数据（画面 5） */
+const SEQ = [
+  { t: '用户在飞书里给「工作助手」发第一条消息', d: 'IM 侧选中/新建一个 Harness 会话，然后 setSession(conversationKey, sessionId)。', code: 'setSession("p2p:ou_9f8e7d", "session-a1b2")' },
+  { t: 'IM 同步发事件', d: '同步、在 session 真正创建之前发出；订阅方抛错被 IM 吞掉，不影响消息处理。', code: "ctx.emit('dsh-im/session-pre-bind', { channel, botId, sessionId, conversationKey, chatType, chatId })", hl: true },
+  { t: '团队侧反查：这条会话是谁的？', d: '不按 sessionId 直接认人（会话会搬家）。先问注册表。', code: 'registry.ownerOf("session-a1b2") → { kind:"foreground", botId:"b_lead", … }', hl: true },
+  { t: '答不出来 → 待认领，不绑定', d: 'I-5：只有 ownerOf 答得出身份才建绑定。否则 IM 里每句闲聊都会挂到一个 Bot 上。', code: 'owner === undefined → imPending.push(...)  // 不写 bots/*.json' },
+  { t: '查 IM 正本：agents["b_lead"] 存在吗？', d: 'Lead 默认自动接；成员 Bot 进待认领。用户显式 /bind 才强制建。', code: 'agents["b_lead"] = { channel:"feishu", imBotId:"cli_a1b2c3", targets:{…} }', hl: true },
+  { t: '校验：机器人还在吗、目标还在吗', d: 'adapter.ownsBot(imBotId) + adapter.listTargets 里必须有这个 targetId。团队侧从不自己拼 route。', code: 'ownsBot("cli_a1b2c3") === true && listTargets(...).has("t_9f21")' },
+  { t: '投影：写 bots/b_lead.json 的 im', d: '带 revision 摘要。写盘前先确认本窗口持有写权（state.lock），否则跳过，下次扫描再补。', code: 'bots/b_lead.json.im = { schemaVersion:1, source:"dsh-im", revision:"sha256:9f1e2a", targets:[…] }', hl: true },
+  { t: '面板下一拍就能看到', d: '快照 1 Hz 轮询，客户端不自己推"是否绑定"——判据由服务端派生。', code: 'snapshot.bots[*].im.bound === true' },
+];
+
+const SCREENS = [
+  { id: 'overview', label: '1 · 概览（IM 条 + 耳机图标）' },
+  { id: 'botpage',  label: '2 · Bot 消息分页（绑定主体）' },
+  { id: 'imtable',  label: '3 · IM 侧绑定表（正本）' },
+  { id: 'pending',  label: '4 · 待认领' },
+  { id: 'sequence', label: '5 · 绑定流程时序' },
+  { id: 'noim',     label: '6 · 降级：IM 未安装' },
+  { id: 'stale',    label: '7 · 降级：机器人被删（stale）' },
+  { id: 'conflict', label: '8 · 冲突：两个 IM 机器人抢同一会话' },
+];
+
+const STATE = { screen: 'overview', focusBot: 'b_lead', botTab: 'msg', imTableFilter: 'all' };
+
+/* ===========================================================================
+   1. 工具
+   =========================================================================== */
+const $ = (s) => document.querySelector(s);
+const el = (tag, cls, html) => { const n = document.createElement(tag); if (cls) n.className = cls; if (html != null) n.innerHTML = html; return n; };
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
+const hueOf = (id) => { let h = 0; for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) % 360; return h; };
+const botOf = (id) => BOTS.find((b) => b.id === id);
+const channelLabel = (c) => ({ feishu: '飞书', weixin: '微信', telegram: 'Telegram', slack: 'Slack',
+  wecom: '企业微信', dingtalk: '钉钉', qq: 'QQ', discord: 'Discord', whatsapp: 'WhatsApp',
+  matrix: 'Matrix', email: '邮件', imessage: 'iMessage', office: 'Office' }[c] ?? c);
+
+function face(bot, size = 'sm') {
+  const n = el('div', 'face ' + size, esc((bot.name || '?').slice(0, 1).toUpperCase()));
+  n.style.setProperty('--h', hueOf(bot.id));
+  return n;
+}
+
+/** 耳机图标 —— 这是全站"已接 IM"的唯一视觉入口 */
+function imChip(im) {
+  if (!im) return null;
+  const stale = im.targetMissing === true || (im.targets ?? []).every((t) => t.stale);
+  const n = el('span', 'imchip ' + (stale ? 'stale' : 'on'));
+  n.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 14v-2a8 8 0 0 1 16 0v2"/><path d="M4 14a2 2 0 0 1 2-2h1v6H6a2 2 0 0 1-2-2z"/><path d="M20 14a2 2 0 0 0-2-2h-1v6h1a2 2 0 0 0 2-2z"/></svg>';
+  n.title = stale
+    ? `${channelLabel(im.channel)} · 目标可能已失效`
+    : `已绑定 ${channelLabel(im.channel)} · ${(im.targets ?? []).length} 个对话`;
+  return n;
+}
+
+/**
+ * conversationKey 的安全渲染。
+ *
+ * Chrome 的自动链接会把 `p2p:ou_9f8e7d` 里的 `ou_9f8e7d` 当成邮箱前缀上色/加下划线
+ * （`format-detection` 管不到这个），而 key 里带的是用户 openid/chatid，拼成链接更糟。
+ * 这里用 `.keytext` 锁死继承色、去掉下划线，并让整段可一次选中复制。
+ */
+function keyText(key) {
+  return `<span class="keytext">${esc(key)}</span>`;
+}
+
+function kindOf(key) {
+  if (key.startsWith('p2p:')) return '私聊';
+  if (key.startsWith('group:') && key.includes(':thread:')) return '群 · 话题';
+  if (key.startsWith('group:')) return '群聊';
+  if (key.startsWith('direct:dm:')) return '私聊';
+  return '未知形状';
+}
+
+function explain(title, text) {
+  const n = el('div', 'note info');
+  n.style.marginTop = '12px';
+  n.innerHTML = `<b>${esc(title)}</b><div style="margin-top:4px" class="tiny">${esc(text)}</div>`;
+  return n;
+}
+
+/* ===========================================================================
+   2. 渲染
+   =========================================================================== */
+function renderNav() {
+  const bn = $('#botnav'); bn.innerHTML = '';
+  for (const b of BOTS) {
+    const btn = el('button');
+    btn.setAttribute('aria-current', String(STATE.focusBot === b.id));
+    btn.onclick = () => { STATE.focusBot = b.id; STATE.screen = 'botpage'; STATE.botTab = 'msg'; syncHud(); render(); };
+    const sub = b.im
+      ? `<span class="dot" style="background:var(--st-${b.im.targetMissing ? 'warn' : 'biz'})"></span>${channelLabel(b.im.channel)} · ${(b.im.targets ?? []).length} 个对话`
+      : '<span class="dot" style="background:var(--st-idle)"></span>未接 IM';
+    btn.innerHTML = `<div class="face sm" style="--h:${hueOf(b.id)}">${esc(b.name.slice(0,1).toUpperCase())}</div>
+      <div class="nm">${esc(b.name)}</div><div class="sub">${sub}</div>`;
+    bn.append(btn);
+  }
+  const sn = $('#screennav'); sn.innerHTML = '';
+  for (const s of SCREENS) {
+    const btn = el('button');
+    btn.setAttribute('aria-current', String(STATE.screen === s.id));
+    btn.style.gridTemplateColumns = '1fr';
+    btn.innerHTML = `<div class="nm" style="font-weight:${STATE.screen === s.id ? 650 : 500};font-size:12px">${esc(s.label)}</div>`;
+    btn.onclick = () => { STATE.screen = s.id; syncHud(); render(); };
+    sn.append(btn);
+  }
+}
+
+function syncHud() {
+  const sel = $('#hudScreen');
+  sel.innerHTML = SCREENS.map((s) => `<option value="${s.id}"${s.id === STATE.screen ? ' selected' : ''}>${esc(s.label)}</option>`).join('');
+  const cur = SCREENS.find((s) => s.id === STATE.screen);
+  $('#pagetitle').textContent = cur ? cur.label.replace(/^\d+ · /, '') : '';
+  $('#topmeta').textContent = '';
+}
+
+function render() {
+  renderNav();
+  const st = $('#stage'); st.innerHTML = '';
+  const built = {
+    overview: screenOverview, botpage: screenBotPage, imtable: screenImTable, pending: screenPending,
+    sequence: screenSequence, noim: screenNoIm, stale: screenStale, conflict: screenConflict,
+  }[STATE.screen];
+  if (built) built().forEach((n) => st.append(n));
+}
+
+/* ---------- 画面 1：概览 ---------- */
+function screenOverview() {
+  const out = [];
+
+  const bound = BOTS.filter((b) => b.im && !b.im.targetMissing);
+  const broken = BOTS.filter((b) => b.im && b.im.targetMissing);
+  const bar = el('div', 'imbar');
+  bar.innerHTML = `
+    <span class="dot" style="background:var(--st-biz)"></span>
+    <span>IM：飞书 2 个机器人已配置 · <b>${bound.length}</b> 个 Bot 已接 · <b>${broken.length}</b> 个目标失效 · <b>${PENDING.length}</b> 个待认领</span>
+    <span class="grow"></span>
+    <button class="btn sm" id="goPending">看待认领 →</button>`;
+  out.push(bar);
+
+  const sec = el('div');
+  sec.innerHTML = `<div class="tiny dim" style="margin:2px 0 8px">队长 / 队员 · 耳机图标 = 这个 Bot 已接 IM</div>`;
+  const grid = el('div', 'botgrid');
+  for (const b of BOTS) {
+    const card = el('div', 'botcard');
+    card.onclick = () => { STATE.focusBot = b.id; STATE.screen = 'botpage'; STATE.botTab = 'msg'; syncHud(); render(); };
+    const head = el('div', 'bc-top');
+    head.append(face(b, 'md'));
+    const right = el('div');
+    const nm = el('div', 'bc-nm');
+    nm.innerHTML = `<span class="n">${esc(b.name)}</span><span class="rolebadge">${esc(b.role)}</span>`;
+    const chip = imChip(b.im);
+    if (chip) nm.append(chip);
+    right.append(nm);
+    // 状态只在第二行说一次；耳机图标靠颜色区分（正常=蓝，失效=橙），不重复写两遍文字。
+    const l2 = el('div', 'bc-line2');
+    l2.innerHTML = `<span>0/— 在跑</span><span>·</span><span>${b.im
+      ? (b.im.targetMissing ? '<span style="color:var(--st-warn)">目标可能已失效</span>' : esc(channelLabel(b.im.channel)) + ' ' + (b.im.targets ?? []).length + ' 个对话')
+      : '未接 IM'}</span>`;
+    right.append(l2);
+    head.append(right);
+    card.append(head);
+    card.append(el('div', 'tiny dim', esc(b.persona)));
+    grid.append(card);
+  }
+  sec.append(grid);
+  out.push(sec);
+
+  const notes = el('div', 'note info');
+  notes.innerHTML = `<b>判据只有一个：</b><span class="mono">snapshot.bots[*].im.bound === true</span>（服务端派生）。
+    现状 <span class="mono">overview.js:96</span> 读的是 <span class="mono">im.bound</span> / <span class="mono">im.configured</span>，
+    而服务端从来只产出 <span class="mono">{ channel }</span> —— 于是图标恒不亮，且没人报错。`;
+  out.push(notes);
+
+  setTimeout(() => { const g = document.getElementById('goPending'); if (g) g.onclick = () => { STATE.screen = 'pending'; syncHud(); render(); }; }, 0);
+  return out;
+}
+
+/* ---------- 画面 2：Bot 消息分页 ---------- */
+function screenBotPage() {
+  const b = botOf(STATE.focusBot) ?? BOTS[0];
+  const out = [];
+
+  const head = el('div', 'card');
+  const hh = el('div', 'card-h');
+  hh.append(face(b, 'md'));
+  const ttl = el('div');
+  ttl.innerHTML = `<div style="font-weight:650;font-size:14px;display:flex;gap:7px;align-items:center">${esc(b.name)}
+    <span class="rolebadge">${esc(b.role)}</span></div>
+    <div class="tiny dim">${esc(b.persona)}</div>`;
+  hh.append(ttl); hh.append(el('div', 'grow'));
+  head.append(hh);
+
+  const body = el('div', 'card-b');
+  const tabs = el('div', 'tabs');
+  for (const [id, label] of [['msg','消息'],['tasks','任务'],['caps','能力'],['model','模型']]) {
+    const btn = el('button', '', label);
+    if (STATE.botTab === id) btn.setAttribute('aria-current', 'true');
+    btn.onclick = () => { STATE.botTab = id; render(); };
+    tabs.append(btn);
+  }
+  body.append(tabs);
+  body.append(STATE.botTab === 'msg' ? imSection(b) : el('div', 'dim tiny', '（这一页与 IM 绑定无关，原型略）'));
+  head.append(body);
+  out.push(head);
+  return out;
+}
+
+function imSection(b) {
+  const wrap = el('div');
+  const im = b.im;
+
+  if (!im) {
+    const empty = el('div', 'note');
+    empty.innerHTML = `<b>未接 IM。</b>这个 Bot 收不到外部消息，也不能主动通知用户。
+      <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn sm primary" disabled title="虚拟商品：需要 IM 侧已配置机器人">接一个 IM 机器人</button>
+        <span class="tiny dim" style="align-self:center">IM 侧尚未配置任何机器人 → 入口禁用，不是报错</span>
+      </div>`;
+    wrap.append(empty);
+    wrap.append(explain('为什么不能在这里"新建机器人"',
+      '机器人凭据（飞书应用 / 微信扫码）只存在于 IM 插件。团队侧只做投影，不做配置 —— 否则两边都会写，必然分叉。'));
+    return wrap;
+  }
+
+  const head = el('div');
+  head.style.cssText = 'display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px';
+  const stale = im.targetMissing === true;
+  head.append(el('span', 'pill ' + (stale ? 'warn' : 'ok'), stale ? '目标可能已失效' : '已绑定'));
+  head.append(el('span', 'pill idle', channelLabel(im.channel)));
+  head.append(el('span', 'mono dim', 'imBotId: ' + esc(im.imBotId)));
+  head.append(el('span', 'grow'));
+  const syncBtn = el('button', 'btn sm', '重新同步');
+  syncBtn.onclick = () => flash(syncBtn, '已同步 · 与 IM 正本一致');
+  head.append(syncBtn);
+  wrap.append(head);
+
+  if (stale) {
+    const n = el('div', 'note err');
+    n.innerHTML = `<b>IM 侧那个机器人已经不存在了。</b><span class="mono">adapter.ownsBot("${esc(im.imBotId)}")</span> 返回 false。
+      投影保留（不删数据），但发送前会返回 <span class="mono">unknown-im-bot</span>，面板降饱和。
+      修法在 IM 侧：重新配置机器人，或换绑到另一个。`;
+    wrap.append(n);
+  }
+
+  const tbl = el('table');
+  tbl.innerHTML = `<thead><tr>
+      <th>IM 对话</th><th>targetId</th><th>主对话</th><th>状态</th><th></th>
+    </tr></thead>`;
+  const tb = el('tbody');
+  for (const t of im.targets ?? []) {
+    const tr = el('tr');
+    tr.innerHTML = `<td>${keyText(t.conversationKey)}
+        <div class="tiny dim">${esc(kindOf(t.conversationKey))}</div></td>
+      <td><span class="mono">${esc(t.targetId)}</span></td>
+      <td>${t.primary ? '<span class="pill biz">主对话</span>' : '<span class="dim tiny">—</span>'}</td>
+      <td>${t.stale ? '<span class="pill warn">可能失效</span>' : '<span class="pill ok">正常</span>'}</td>
+      <td style="text-align:right;white-space:nowrap">
+        ${t.primary ? '' : '<button class="btn sm ghost" data-act="primary">设为主对话</button>'}
+        <button class="btn sm ghost" data-act="unbind">解绑</button>
+      </td>`;
+    tb.append(tr);
+  }
+  tbl.append(tb);
+  wrap.append(tbl);
+
+  for (const btn of tbl.querySelectorAll('[data-act]')) {
+    btn.onclick = () => flash(btn, btn.dataset.act === 'unbind'
+      ? '解绑走 IM 侧 agent.unbind（原型不发请求）'
+      : '已设为主对话（原型不发请求）');
+  }
+
+  wrap.append(el('div', 'tiny dim', '主动消息（日终回报 / 岗位自查）默认发往"主对话"。其余对话只用于被动回复。'));
+  wrap.append(explain('team_notify 为什么不该让模型自己传 botId / targetId',
+    '现状 duty.js:157 交代成员"自己去 dsh_im_delivery_targets 里取"。模型记错 targetId 的后果是消息发到别人那里，且发出去不可撤回。绑定是确定性事实，应该由代码解析。'));
+  return wrap;
+}
+
+/* ---------- 画面 3：IM 侧绑定表 ---------- */
+function screenImTable() {
+  const out = [];
+  const card = el('div', 'card');
+  card.innerHTML = `<div class="card-h"><h2>IM 侧 · 绑定正本</h2><span class="grow"></span>
+      <span class="tiny dim">agents 表 · document version 6</span></div>`;
+  const body = el('div');
+  body.style.padding = '0';
+
+  const filters = el('div');
+  filters.style.cssText = 'display:flex;gap:6px;padding:11px 14px;border-bottom:1px solid var(--border-l1);flex-wrap:wrap';
+  for (const [id, label] of [['all','全部'],['ok','正常'],['stale','失效']]) {
+    const btn = el('button', 'btn sm' + (STATE.imTableFilter === id ? ' primary' : ''), label);
+    btn.onclick = () => { STATE.imTableFilter = id; render(); };
+    filters.append(btn);
+  }
+  body.append(filters);
+
+  const tbl = el('table');
+  tbl.innerHTML = `<thead><tr><th>团队 Bot</th><th>渠道</th><th>imBotId</th><th>主对话</th><th>targets</th><th>健康</th></tr></thead>`;
+  const tb = el('tbody');
+  for (const [botId, rec] of Object.entries(IM_AGENTS)) {
+    const healthy = IM_BOTS.some((x) => x.id === rec.imBotId && x.healthy);
+    if (STATE.imTableFilter === 'ok' && !healthy) continue;
+    if (STATE.imTableFilter === 'stale' && healthy) continue;
+    const bot = botOf(botId);
+    const tr = el('tr');
+    tr.innerHTML = `<td><div style="display:flex;align-items:center;gap:7px">
+          <div class="face xs" style="--h:${hueOf(botId)}">${esc((bot?.name ?? '?')[0].toUpperCase())}</div>
+          <b>${esc(bot?.name ?? botId)}</b><span class="mono dim tiny">${esc(botId)}</span></div></td>
+        <td>${esc(channelLabel(rec.channel))}</td>
+        <td><span class="mono">${esc(rec.imBotId)}</span></td>
+        <td>${keyText(rec.primary)}</td>
+        <td>${Object.keys(rec.targets).length}</td>
+        <td>${healthy ? '<span class="pill ok">ownsBot ✓</span>' : '<span class="pill err">机器人已删除</span>'}</td>`;
+    tb.append(tr);
+  }
+  tbl.append(tb);
+  body.append(tbl);
+  card.append(body);
+  out.push(card);
+
+  out.push(explain('用户在哪配这个表？',
+    '两个入口：① IM 设置页里"这个机器人接了哪个团队 Bot"；② IM 里对机器人执行 /bind <Bot名>。两者都是 IM 侧写正本，团队侧只读。'));
+  out.push(explain('为什么不能是"团队侧也存一份、还能改"',
+    'I-4 正本唯一。两边都可写，冲突时没有任何依据判断谁对；而投影可随时从正本重建。'));
+  return out;
+}
+
+/* ---------- 画面 4：待认领 ---------- */
+function screenPending() {
+  const out = [];
+  const card = el('div', 'card');
+  card.innerHTML = `<div class="card-h"><h2>待认领</h2><span class="grow"></span>
+      <span class="pill warn">${PENDING.length}</span></div>`;
+  const body = el('div', 'card-b');
+
+  if (!PENDING.length) {
+    body.append(el('div', 'dim', '没有待认领的对话。'));
+  } else {
+    const tbl = el('table');
+    tbl.innerHTML = `<thead><tr><th>IM 对话</th><th>机器人</th><th>这条会话是谁的</th><th>建议</th><th></th></tr></thead>`;
+    const tb = el('tbody');
+    for (const p of PENDING) {
+      const tr = el('tr');
+      tr.innerHTML = `<td>${keyText(p.conversationKey)}<div class="tiny dim">${esc(kindOf(p.conversationKey))}</div></td>
+        <td>${esc(channelLabel(p.channel))}<div class="mono tiny dim">${esc(p.imBotId)}</div></td>
+        <td>${p.suggested
+          ? `<b>${esc(botOf(p.suggested)?.name ?? '?')}</b><div class="tiny dim">${esc(p.hint)}</div>`
+          : `<span class="pill idle">unknown-session</span><div class="tiny dim">${esc(p.hint)}</div>`}</td>
+        <td>${p.suggested ? `<span class="pill biz">接到 ${esc(botOf(p.suggested)?.name)}</span>` : '<span class="dim tiny">先选一个 Bot</span>'}</td>
+        <td style="text-align:right;white-space:nowrap">
+          ${p.suggested ? '<button class="btn sm primary" data-acc>接上</button>' : ''}
+          <button class="btn sm ghost" data-ign>忽略</button>
+        </td>`;
+      tb.append(tr);
+    }
+    tbl.append(tb);
+    body.append(tbl);
+    for (const btn of tbl.querySelectorAll('[data-acc],[data-ign]')) {
+      btn.onclick = () => {
+        const row = btn.closest('tr');
+        const idx = [...tb.children].indexOf(row);
+        PENDING.splice(idx, 1);
+        render();
+      };
+    }
+  }
+  card.append(body);
+  out.push(card);
+
+  const n = el('div', 'note');
+  n.innerHTML = `<b>为什么默认不自动接：</b><span class="mono">session-pre-bind</span> 只证明"这条会话被 IM 绑定了"，
+    <b>不证明</b>"用户希望这个 Bot 接这个机器人"。自动建 = 用户在 IM 里随便说了句话，这个 Bot 从此有了一个外部入口。
+    默认策略：<b>Lead 自动接，成员 Bot 进这里</b>；用户在 IM 里 /bind 才强制建。`;
+  out.push(n);
+
+  out.push(explain('unknown-session 那条为什么不给建议',
+    'ownerOf 答不出身份（这条会话不是任何团队 Bot 的），按 I-5 不能绑。可能是一个纯 Web 会话被 IM 顺手绑了 —— 那就不该接。'));
+  return out;
+}
+
+/* ---------- 画面 5：时序 ---------- */
+function screenSequence() {
+  const out = [];
+  const card = el('div', 'card');
+  card.innerHTML = `<div class="card-h"><h2>一次绑定从发生到看得见</h2><span class="grow"></span>
+      <span class="tiny dim">蓝 = 三个必须存在的节点</span></div>`;
+  const body = el('div', 'card-b');
+  const seq = el('div', 'seq');
+  SEQ.forEach((s, i) => {
+    const row = el('div', 'seqrow' + (s.hl ? ' hl' : '') + (s.err ? ' err' : ''));
+    row.innerHTML = `<div class="seqno">${i + 1}</div>
+      <div class="seqbody"><div class="t">${esc(s.t)}</div><div class="d">${esc(s.d)}</div>
+      <div class="code">${esc(s.code)}</div></div>`;
+    seq.append(row);
+  });
+  body.append(seq);
+  card.append(body);
+  out.push(card);
+
+  const warn = el('div', 'note err');
+  warn.innerHTML = `<b>只靠事件会静默丢失。</b>IM 侧 <span class="mono">binding-events.mjs:40-46</span> 明确写了
+    "every announce swallows its own failure" —— 反过来说，<b>IM 不保证团队侧收到事件</b>
+    （插件加载顺序、渠道没连上、团队插件晚加载都会漏）。
+    所以启动时 + 每 5 分钟必须用 <span class="mono">describeConversationSync</span> 兜底扫一遍，且<b>只补不删</b>。`;
+  out.push(warn);
+
+  out.push(explain('第 4 步为什么不能省',
+    'I-5 反查先行。没有 ownerOf 就先绑，IM 里每一条普通对话都会挂到某个 Bot 上 —— 真机踩过：每个 Bot 都带一个 IM 图标。'));
+  return out;
+}
+
+/* ---------- 画面 6：IM 未安装 ---------- */
+function screenNoIm() {
+  const out = [];
+  const n = el('div', 'note');
+  n.innerHTML = `<b>未安装 dsh-im。</b>团队功能<b>完全不变</b>：建队、派活、看板、群聊都照常。
+    只是"外部入口"这一层不存在 —— 这是增益，不是前置。`;
+  out.push(n);
+
+  const grid = el('div', 'botgrid');
+  for (const b of BOTS) {
+    const card = el('div', 'botcard');
+    card.style.cursor = 'default';
+    const head = el('div', 'bc-top');
+    head.append(face(b, 'md'));
+    const right = el('div');
+    right.innerHTML = `<div class="bc-nm"><span class="n">${esc(b.name)}</span><span class="rolebadge">${esc(b.role)}</span></div>
+      <div class="bc-line2"><span class="dim">IM 不可用</span></div>`;
+    head.append(right);
+    card.append(head);
+    grid.append(card);
+  }
+  out.push(grid);
+
+  const tbl = el('div', 'card');
+  tbl.innerHTML = `<div class="card-h"><h2>逐项行为（设计文档 §9 降级矩阵）</h2></div>
+    <div class="card-b">
+      <div class="field"><div class="k">耳机图标</div><div class="v">不显示（没有 im 数据，不是显示成"未绑定"）</div></div>
+      <div class="field"><div class="k">Bot 消息分页</div><div class="v">整页替换为"未安装 dsh-im"说明 + 安装指引</div></div>
+      <div class="field"><div class="k">team_notify</div><div class="v"><span class="mono">sendToOwner()</span> 返回 <span class="mono">im-unavailable</span>，不抛错</div></div>
+      <div class="field"><div class="k">duty 提示语</div><div class="v">退回"没有 IM 可用，不必发外部消息"</div></div>
+      <div class="field"><div class="k">事件订阅</div><div class="v">跳过；投影逻辑整体不挂载</div></div>
+    </div>`;
+  out.push(tbl);
+
+  out.push(explain('实现纪律',
+    '团队侧不得把 dsh-im 写进 peerDependencies 或 cordis.patch.yml 的 inject。一律 ctx.get("dshIm") 惰性取（index.js:338 已有这个模式）。'));
+  return out;
+}
+
+/* ---------- 画面 7：stale ---------- */
+function screenStale() {
+  const out = [];
+  const b = botOf('b_carol');
+
+  const n = el('div', 'note err');
+  n.innerHTML = `<b>投影还在，机器人没了。</b>Carol 的 <span class="mono">imBotId = cli_deleted</span>
+    在 IM 侧已经查不到（<span class="mono">ownsBot → false</span>）。投影<b>不删</b>数据，只标 stale。`;
+  out.push(n);
+
+  const card = el('div', 'card');
+  card.innerHTML = `<div class="card-h"><h2>${esc(b.name)} · 消息</h2><span class="grow"></span>
+      <span class="pill warn">目标可能已失效</span></div>`;
+  const body = el('div', 'card-b');
+  body.append(imSection(b));
+  card.append(body);
+  out.push(card);
+
+  const tbl = el('div', 'card');
+  tbl.innerHTML = `<div class="card-h"><h2>用户能做什么</h2></div>
+    <div class="card-b">
+      <div class="field"><div class="k">重新配置</div><div class="v">回 IM 设置页把机器人重新配好（同一个 imBotId 就自动恢复）</div></div>
+      <div class="field"><div class="k">换绑</div><div class="v">在 IM 侧 <span class="mono">/bind Carol</span> 选另一个已配置的机器人</div></div>
+      <div class="field"><div class="k">解绑</div><div class="v">把 <span class="mono">agents["b_carol"]</span> 整条删掉，投影同步清空为 <span class="mono">null</span></div></div>
+      <div class="field"><div class="k">什么都不做</div><div class="v">也安全：发送前就返回 <span class="mono">unknown-im-bot</span>，不会发到别处</div></div>
+    </div>`;
+  out.push(tbl);
+  return out;
+}
+
+/* ---------- 画面 8：冲突 ---------- */
+function screenConflict() {
+  const out = [];
+  for (const c of CONFLICTS) {
+    const card = el('div', 'card');
+    card.innerHTML = `<div class="card-h"><h2>同一会话被两个 IM 机器人绑定</h2><span class="grow"></span>
+        <span class="pill warn">已按"后到的赢"处理</span></div>
+      <div class="card-b">
+        <div class="field"><div class="k">会话</div><div class="v"><span class="mono">${esc(c.sessionId)}</span></div></div>
+        <div class="field"><div class="k">先前</div><div class="v"><span class="mono">${esc(c.oldBot)}</span> · ${keyText(c.conversationKey)}</div></div>
+        <div class="field"><div class="k">后来</div><div class="v"><span class="mono">${esc(c.newBot)}</span> · ${keyText(c.conversationKey)}</div></div>
+        <div class="field"><div class="k">结果</div><div class="v"><span class="mono">imOwners[sessionId]</span> 指向 <b>${esc(c.winner)}</b>；
+          被挤掉的那次记一条 <span class="mono">imConflict</span> 到事件账本，不阻断</div></div>
+        <div class="field"><div class="k">时间</div><div class="v">${esc(c.at)}</div></div>
+      </div>`;
+    out.push(card);
+  }
+
+  const n = el('div', 'note');
+  n.innerHTML = `<b>为什么是"后到的赢"：</b>IM 的 <span class="mono">sessionFor(key)</span> 本来就是"最后一次写入生效"
+    （<span class="mono">weixin/state-store.mjs:173</span>）。团队侧不擅自发明第三套语义，只跟着走。
+    真正不会冲突的是<b>对话维度</b>：<span class="mono">agents</span> 以 botId 为键，同一个 conversationKey 同时挂到两个 Bot 上这件事由数据结构挡掉。`;
+  out.push(n);
+
+  out.push(explain('这条为什么不能靠"加锁"解决',
+    '两个 IM 机器人是两个独立的连接，各自在自己的通道上处理消息，中间没有共享锁。能保证的只有"最终一致"：谁最后写，谁生效。'));
+  return out;
+}
+
+/* ===========================================================================
+   3. 抽屉 & 交互
+   =========================================================================== */
+function openDrawer(title, nodes, footNodes = []) {
+  $('#dTitle').textContent = title;
+  const b = $('#dBody'); b.innerHTML = '';
+  for (const n of nodes) b.append(n);
+  const f = $('#dFoot'); f.innerHTML = '';
+  for (const n of footNodes) f.append(n);
+  $('#scrim').classList.add('on');
+  $('#drawer').classList.add('on');
+}
+function closeDrawer() {
+  $('#scrim').classList.remove('on');
+  $('#drawer').classList.remove('on');
+}
+function flash(btn, text) {
+  const old = btn.textContent;
+  btn.textContent = text;
+  btn.disabled = true;
+  setTimeout(() => { btn.textContent = old; btn.disabled = false; }, 1600);
+}
+
+$('#dClose').onclick = closeDrawer;
+$('#scrim').onclick = closeDrawer;
+$('#hudScreen').onchange = (e) => { STATE.screen = e.target.value; syncHud(); render(); };
+$('#hudTheme').onclick = () => {
+  const root = document.documentElement;
+  root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+};
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeDrawer();
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    const i = SCREENS.findIndex((s) => s.id === STATE.screen);
+    const next = SCREENS[(i + (e.key === 'ArrowDown' ? 1 : SCREENS.length - 1)) % SCREENS.length];
+    STATE.screen = next.id; syncHud(); render(); e.preventDefault();
+  }
+});
+
+/** 深链：?screen=botpage&theme=light&bot=b_bob */
+(function boot() {
+  const q = new URLSearchParams(location.search);
+  if (q.get('theme')) document.documentElement.dataset.theme = q.get('theme');
+  if (q.get('screen') && SCREENS.some((s) => s.id === q.get('screen'))) STATE.screen = q.get('screen');
+  if (q.get('bot') && botOf(q.get('bot'))) STATE.focusBot = q.get('bot');
+  syncHud();
+  render();
+}());
+</script>
+</body>
+</html>
