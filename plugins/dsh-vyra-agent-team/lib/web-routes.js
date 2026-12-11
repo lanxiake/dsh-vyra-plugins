@@ -113,6 +113,7 @@ import { __addAgent, __addTask, emptyTeam, writeTeam } from './state/team.js'
 import { haltTeam, wouldCycle } from './tasks.js'
 import { approvePlan, discardPlan, requestFeedback } from './staging.js'
 import { appendEvent } from './state/events.js'
+import { normalizeDuty } from './duty.js'
 
 /**
  * 路由的 op 表 —— **这就是 HTTP 面的全部能力**，多一个名字就多一条能驱动 Agent 团队的路。
@@ -1162,6 +1163,22 @@ async function opCreateBot(rt, body) {
   if (!concurrency.ok) return { envelope: failEnvelope(concurrency.error) }
   bot.maxConcurrentTasks = concurrency.value
   if (body?.isDefault === true) bot.isDefault = true
+  /**
+   * 常驻岗位（2026-12-11）。
+   *
+   * ★ 这里是 `create-bot`，与 `save-bot` 是两条独立的路 —— 只在 `save-bot` 里加字段
+   *   会让"建 Bot 时带上 duty"静默丢掉（真机踩到：建出来的 Bot 文件里 `duty: null`，
+   *   而请求里明明给了）。两处必须都认，字段语义保持一致。
+   */
+  if (body?.duty !== undefined && body.duty !== null && body.duty !== false) {
+    const normalized = normalizeDuty(body.duty)
+    if (normalized === null) {
+      return {
+        envelope: failEnvelope(fail(ROUTE_ERROR.INVALID, '常驻岗位要写清"这一轮做什么"（prompt 不能为空）', { field: 'duty' })),
+      }
+    }
+    bot.duty = normalized
+  }
   // ★ 模型默认「跟随宿主」：`bot.model` 留 null，由 `materialize` 在派单时读宿主的
   //   `agentDefaultModel`。以前这里把当时的宿主默认**抄**进记录，看起来"配好了"，
   //   代价是宿主以后换默认模型，这些 Bot 全被钉死在旧模型上。
@@ -1246,6 +1263,29 @@ async function opSaveBot(rt, body) {
     next.maxConcurrentTasks = concurrency.value
   }
   if (body?.isDefault !== undefined) next.isDefault = body.isDefault === true
+  /**
+   * 常驻岗位（2026-12-11）。
+   *
+   * 三种入参：`undefined` = 不动；`null` / `false` = 撤掉岗位；对象或字符串 = 设置。
+   * `normalizeDuty` 会在下面统一归一（间隔夹到 [1 分钟, 24 小时]、缺 prompt 视为无效）。
+   *
+   * ★ 故意**不接受**请求里给的畸形 duty 静默变 null：用户填了 prompt 却写错 `everyMs`，
+   *   我们夹到合法值；但**没写 prompt** 时 `normalizeDuty` 返回 `null`，这里如实报
+   *   `invalid`，否则用户会以为"设上了"，而它根本不会被叫醒。
+   */
+  if (body?.duty !== undefined) {
+    if (body.duty === null || body.duty === false) {
+      next.duty = null
+    } else {
+      const normalized = normalizeDuty(body.duty)
+      if (normalized === null) {
+        return {
+          envelope: failEnvelope(fail(ROUTE_ERROR.INVALID, '常驻岗位要写清"这一轮做什么"（prompt 不能为空）', { field: 'duty' })),
+        }
+      }
+      next.duty = normalized
+    }
+  }
   // 模型：显式给值才改（`null` / `''` = 跟随宿主）。
   if (body?.model !== undefined) {
     const chosen = readModelChoice(body.model)

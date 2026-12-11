@@ -82,6 +82,11 @@ export function newBot({ id, name, role = '', persona = '', createdAt = Date.now
     foregroundSessionId: null,
     foregroundSegments: [],
     im: null,
+    /**
+     * 常驻岗位（2026-12-11）：有它这个 Bot 就会在没有用户消息时也定时醒来自查。
+     * 形状见 `lib/duty.js` 的 `normalizeDuty`；`null` = 被动待命（默认）。
+     */
+    duty: null,
     createdAt,
   }
 }

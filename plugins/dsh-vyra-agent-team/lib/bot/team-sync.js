@@ -29,6 +29,7 @@
 import { __addAgent } from '../state/team.js'
 import { statusFromTasks } from '../tasks.js'
 import { listBots, newBot, writeBot } from './store.js'
+import { normalizeDuty } from '../duty.js'
 
 const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 const filled = (value) => typeof value === 'string' && value.trim() !== ''
@@ -80,6 +81,11 @@ function agentFieldsOf(bot, agentId) {
     skills: Array.isArray(bot.skills) ? [...bot.skills] : [],
     model: isRecord(bot.model) ? bot.model : null,
     reasoningEffort: typeof bot.reasoningEffort === 'string' ? bot.reasoningEffort : null,
+    /**
+     * 常驻岗位（2026-12-11）。`null` 也要显式写进名册 —— 成员把 duty 删掉时
+     * 靠这个 `null` 把旧值覆盖掉，否则"取消岗位"永远生效不了。
+     */
+    duty: normalizeDuty(bot.duty),
   }
 }
 

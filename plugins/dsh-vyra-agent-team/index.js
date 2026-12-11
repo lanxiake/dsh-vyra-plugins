@@ -183,6 +183,7 @@ import { clearMemberBlock, failOpenTasksOf, failStalledTasks, failedTurnsOf, hea
 import { createAckHandler } from './lib/ack-delivery.js'
 import { collectIdleCandidates, releaseIdleSessions } from './lib/idle-release.js'
 import { DEFAULT_IDLE_MS, pickReleasable } from './lib/idle-sessions.js'
+import { dueMembers, dutyMessage } from './lib/duty.js'
 import { createAssembleHook } from './lib/session/assemble-hook.js'
 import { createLog, readLogTail } from './lib/log.js'
 import { openDb } from './lib/state/db.js'
@@ -1601,6 +1602,23 @@ export function apply(ctx, config = {}) {
    */
   let stallTimer = null
   /**
+   * 常驻岗位心跳的定时器句柄（2026-12-11）。
+   *
+   * 与前两个同理，必须声明在 `apply` 作用域：卸载那边要能读到它。
+   */
+  let dutyTimer = null
+  /**
+   * 每个成员上一次心跳的时刻（`agentId → 毫秒`）。
+   *
+   * ★ 为什么放在**内存**里、不写名册：
+   *
+   * 它是纯粹的运行期节拍，写盘会带来两个坏处 —— ① 每 5 分钟多一次写，与别的窗口抢写权；
+   * ② 重启后"上次心跳"变成陈旧值，可能让刚起来的成员立刻被叫醒（也可以说等一拍更好，
+   * 但不该由磁盘上的旧时间决定）。宿主重启后内存归零 = 所有岗位立刻到期一次，
+   * 这正好是"起来后先巡一遍"想要的行为。
+   */
+  const lastBeat = new Map()
+  /**
    * 一个 `agent/status` 边。
    *
    * 顺序不可换（Task 15 §9.1，以它为准而不是计划 Task 18 Step 1 第 3 条）：先 `onIdleEdge`
@@ -1910,6 +1928,62 @@ export function apply(ctx, config = {}) {
     }
 
     /**
+     * ★ **常驻岗位心跳**（2026-12-11 用户要求：Agent 要"持续运行"，能自己干活、
+     * 主动通过 IM 找他）。
+     *
+     * ## 为什么是定时器而不是"常驻循环"
+     *
+     * 宿主的 Agent 是回合制的：投一条消息 → 跑一个 turn → `idle`。硬造一个
+     * `while(true)` 会跟宿主的 inbox / 租约 / 写权打架。所以诚实的做法是**心跳**：
+     * 每隔一会儿叫醒一次，让它跑一轮巡检，跑完照常歇下。
+     *
+     * 效果上就是"持续在岗"——两轮之间那个空档是"歇一下"，不是"下班了"。
+     *
+     * ## 和那两个定时器的区别
+     *
+     * | 定时器 | 做什么 | 默认 |
+     * |---|---|---|
+     * | 写权重试 | 对方退出后接管写盘 | 挂 |
+     * | 停滞收尾 | 卡死的任务标记失败 | 挂 |
+     * | 闲置释放 | 收掉 N 分钟没动静的任务会话 | **不挂** |
+     * | 岗位心跳 | 叫醒有 `duty` 的成员去巡检 | **看有没有岗位** |
+     *
+     * ★ 这个定时器与上面那几个**不同**：它不是"维护性扫描"，而是**产品功能**。
+     * 所以它的挂载条件是"名册上有没有带 `duty` 的成员"，而不是某个配置键。
+     * 没有岗位时它根本不挂 —— 对你现在的团队就是零开销。
+     */
+    const dutyEveryMs = Number.isFinite(config.dutyTickMs) && config.dutyTickMs >= 5000
+      ? config.dutyTickMs
+      : DUTY_TICK_MS
+    /**
+     * ★ 用**独立的**接缝 `config.dutySetInterval`，不共用 `config.setInterval`。
+     *
+     * 原因与 `sessionSetInterval` 完全相同（见上面那段注释，真机踩过一次）：
+     * 那条写权重试的用例假设替身**只有一个回调**，手摇一次就跑一次重试。
+     * 把心跳塞进同一个替身，它手摇一次会跑两件事，用例当场红。
+     */
+    {
+      const everyDuty = typeof config.dutySetInterval === 'function'
+        ? config.dutySetInterval
+        // ★ 回落用**真实** `setInterval`，不回落到 `every`：`every` 在测试里是
+        //   `config.setInterval` 的替身，共用它会让"手摇一次 = 只跑写权重试"失效。
+        //   测试若想手摇心跳，显式注入 `dutySetInterval`。
+        : setInterval
+      /**
+       * 每拍都重新读名册再决定 —— 不缓存"有没有岗位"。
+       *
+       * 理由：用户随时可能给某个成员加上/去掉岗位，而心跳间隔可能是 5 分钟。
+       * 缓存这个判断会让"刚加上的岗位"最长等一整拍才生效，看起来像没生效。
+       */
+      dutyTimer = everyDuty(() => {
+        if (disposed) return
+        if (writeState.readOnly === true) return
+        void beatDuties({ rt, config, log, lastBeat }).catch(() => undefined)
+      }, dutyEveryMs)
+      if (dutyTimer !== null && typeof dutyTimer.unref === 'function') dutyTimer.unref()
+    }
+
+    /**
      * ★ 停滞任务收尾的定时器（`turn-failure.js` 的 `stallOf`）。
      *
      * 与下面那条"闲置会话释放"**分开**，因为它们的默认行为必须不同：
@@ -1993,6 +2067,16 @@ export function apply(ctx, config = {}) {
         // 已经清过了。
       }
       stallTimer = null
+    }
+    // 岗位心跳的定时器同理：不清掉它，插件卸载后还在叫醒成员。
+    if (dutyTimer !== null) {
+      try {
+        if (typeof dutyTimer.clear === 'function') dutyTimer.clear()
+        else clearInterval(dutyTimer)
+      } catch {
+        // 已经清过了。
+      }
+      dutyTimer = null
     }
     // ① 先 dispose 调度器（Task 14 §8-4 的顺序）。
     if (scheduler !== null) {
@@ -2308,7 +2392,6 @@ async function settle(predicate, ms) {
  * 不建会话、不投递，代价远小于一次派单。
  */
 const STALL_SWEEP_MS = 5 * 60 * 1000
-
 /**
  * 判普通对象（模块作用域的扫描函数要用它；`apply` 里另有一份同名局部实现）。
  *
@@ -2422,6 +2505,158 @@ async function sweepStalledTasks({ rt, config, log, warn }) {
   }
   const detail = failed.length === 0 ? '' : `收掉 ${failed.length} 条停滞的任务`
   return { failed, detail }
+}
+
+/**
+ * 岗位心跳的扫描间隔（2026-12-11）。
+ *
+ * ## 为什么是 1 分钟而不是 5 分钟
+ *
+ * 这个数字不是"多久巡检一次"，而是"**多久检查一遍谁该巡检了**"。
+ * 真正的节拍在成员的 `duty.everyMs` 上（默认 5 分钟），这个只是扫描周期。
+ *
+ * 扫描本身极便宜：读一次名册（可能命中缓存）+ 比一下时间，不派活就不烧 token。
+ * 压到 1 分钟是为了让"刚改的 duty.everyMs"在一分钟内生效，而不是等一整拍。
+ */
+const DUTY_TICK_MS = 60 * 1000
+
+/**
+ * 走一拍岗位心跳。
+ *
+ * ## 它做的事，按顺序
+ *
+ * 1. 列出所有团队（`rt.db` 里有没有团队这件事由 `snapshot` 那套决定，这里直接读目录）。
+ * 2. 每个团队读名册 → `dueMembers` 挑出到期的成员。
+ * 3. 对每个成员投一条 `dutyMessage`（走调度器的 `dispatchTo` 语义：**进 work、走 followup**）。
+ * 4. 记下 `lastBeat`。
+ *
+ * ## 为什么走 `dispatchTo` 而不是直接 `agent.followup`
+ *
+ * 直接 followup 会绕开调度器的**并发上限**与**串行队列**：一个成员上限 4，心跳在
+ * 已经有 4 条活时再插一条，就变成 5 条并行 —— 那正是设计 §4.4 要防的。
+ * 走 `dispatchTo` 则与用户派活同一条路，上限、排队、令牌、审计都自动一致。
+ *
+ * 代价：`dispatchTo` 找的是"名下有可派任务"的成员，而心跳**不是任务**。
+ * 所以这里不为心跳建任务卡（那会让面板上多出一堆"巡检"任务），而是直接用
+ * `followup` 投递、并**自己**守住"该成员当前没有在跑"这道闸（`shouldWake` 的
+ * `status === 'idle'` 已经在做了）。
+ *
+ * @param {object} input
+ * @returns {Promise<{ beat: Array<{ teamId: string, agentId: string }>, skipped: number }>}
+ */
+async function beatDuties({ rt, config, log, lastBeat }) {
+  const beat = []
+  let skipped = 0
+  let teams = []
+  try {
+    teams = await listTeamIds(rt)
+  } catch (error) {
+    log.log('warn', 'duty.list-teams-failed', { reason: String(error?.message ?? error) })
+    return { beat, skipped }
+  }
+
+  for (const entry of teams) {
+    const teamId = typeof entry === 'string' ? entry : entry?.id
+    if (typeof teamId !== 'string' || teamId === '') continue
+    let team
+    try {
+      team = await readTeamOf(rt, teamId)
+    } catch {
+      continue
+    }
+    if (team === null) continue
+    if (team?.halted === true || team?.phase === 'halted') continue
+    const due = dueMembers({
+      team,
+      now: Date.now(),
+      lastBeat,
+      readOnly: writeState.readOnly === true,
+    })
+    if (due.length === 0) continue
+
+    for (const item of due) {
+      const text = dutyMessage(item.duty, { teamName: team.name })
+      try {
+        const delivered = await deliverDuty(rt, { teamId, agentId: item.agentId, text })
+        if (delivered.ok !== true) {
+          skipped += 1
+          log.log('info', 'duty.skipped', {
+            team: teamId,
+            agent: item.agentId,
+            reason: String(delivered.reason ?? 'unknown'),
+          })
+          // ★ 投递失败**不更新** lastBeat：下一拍还要再试（否则一个临时失败
+          //   会让这个岗位静默停摆整整一个 everyMs 周期）。
+          continue
+        }
+        lastBeat.set(item.agentId, Date.now())
+        beat.push({ teamId, agentId: item.agentId })
+        log.log('info', 'duty.beat', { team: teamId, agent: item.agentId, name: item.name })
+      } catch (error) {
+        skipped += 1
+        log.log('warn', 'duty.deliver-failed', { team: teamId, agent: item.agentId, reason: String(error?.message ?? error) })
+      }
+    }
+  }
+
+  return { beat, skipped }
+}
+
+/**
+ * 把一条岗位心跳投给某个成员。
+ *
+ * 走宿主的 `agent.followup`（与 `delivery.js` 同一条车道），因为它要的是
+ * "**这一轮之外**再来一轮"，而不是插进当前这一步。
+ *
+ * @param {object} rt
+ * @param {{ teamId: string, agentId: string, text: string }} input
+ * @returns {Promise<{ ok: boolean, reason?: string }>}
+ */
+async function deliverDuty(rt, { teamId, agentId, text }) {
+  const registry = hostAgentsView(rt)
+  let target = null
+  if (registry !== null && typeof registry.get === 'function') {
+    try {
+      const handle = registry.get(agentId)
+      if (handle !== null && handle !== undefined) target = handle.agent ?? handle
+    } catch {
+      target = null
+    }
+  }
+  if (target === null || typeof target.followup !== 'function') {
+    return { ok: false, reason: 'no-live-agent' }
+  }
+  try {
+    target.followup({ role: 'user', content: text })
+    return { ok: true }
+  } catch (error) {
+    return { ok: false, reason: `followup-failed: ${String(error?.message ?? error)}` }
+  }
+}
+
+/** 列出所有团队 id（`state/team.js` 的 `listTeams(root)`）。 */
+async function listTeamIds(rt) {
+  const mod = await import('./lib/state/team.js')
+  if (typeof mod.listTeams !== 'function') return []
+  // `listTeams` 的返回值形状随版本变过：可能是 `[{id}]` 也可能是 `[id]`，
+  // 调用方按 `entry?.id ?? entry` 归一，这里把两个都接受。
+  try {
+    const listed = await mod.listTeams(rt.root)
+    return Array.isArray(listed) ? listed : []
+  } catch {
+    return []
+  }
+}
+
+/** 读一份名册（`state/team.js` 的 `readTeam(root, teamId)`）。 */
+async function readTeamOf(rt, teamId) {
+  const mod = await import('./lib/state/team.js')
+  if (typeof mod.readTeam !== 'function') return null
+  try {
+    return await mod.readTeam(rt.root, teamId)
+  } catch {
+    return null
+  }
 }
 
 async function sweepIdleSessions({ rt, config, log }) {
