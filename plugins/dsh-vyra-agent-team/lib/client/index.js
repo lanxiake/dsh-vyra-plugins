@@ -93,9 +93,7 @@ import {
   messageVisibleIn,
   directMessageText,
   insertMention,
-  renderBotHome,
   resolveConcurrentLimits,
-  taskGroups,
   taskLayout,
   viewEntries,
 } from './bot-first.js'

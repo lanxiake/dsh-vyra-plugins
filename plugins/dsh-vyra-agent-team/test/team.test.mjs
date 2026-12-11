@@ -29,6 +29,7 @@ import {
   __addAgent,
   __addTask,
   __isNameTaken,
+  agentFieldsFromBot,
   assertTeamShape,
   emptyTeam,
   listTeams,
@@ -1049,4 +1050,50 @@ test('listTeams：非对象 / 版本号不合法 → skipped 报 invalid-team', 
     { id: 't_00000001', reason: 'invalid-team' },
     { id: 't_00000002', reason: 'invalid-team' },
   ])
+})
+
+// ---------------------------------------------------------------------------
+// 唯一字段表（2026-12-11 重构：合并四张表）
+// ---------------------------------------------------------------------------
+
+/**
+ * 加一个"Bot → 名册"字段只该改**一处**。
+ *
+ * 为什么写这几条：`duty` 一次性漏了四处（`newAgent` / `agentFieldsOf` /
+ * `opCreateBot` / `opSaveBot`），返工三个 commit。表合并之后，这几条用例
+ * 保证"加一行就够了"这件事真的成立。
+ */
+test('★ AGENT_FIELDS 是唯一事实来源：newAgent 与 agentFieldsFromBot 都从它派生', () => {
+  const bot = {
+    name: '闲鱼管家',
+    role: '值守',
+    persona: '盯店铺',
+    model: { provider: 'p', model: 'm' },
+    reasoningEffort: 'high',
+    capabilities: ['files'],
+    denyTools: ['x'],
+    skills: ['s'],
+    duty: { everyMs: 300000, prompt: '巡检', quiet: true },
+  }
+  const fields = agentFieldsFromBot(bot)
+  // 1) 所有 `from: 'bot'` 的键都要被抄过来
+  assert.deepEqual(Object.keys(fields).sort(),
+    ['capabilities', 'denyTools', 'duty', 'model', 'persona', 'reasoningEffort', 'role', 'skills'])
+  // 2) 数组字段要复制，不能共享 Bot 的引用
+  assert.notEqual(fields.capabilities, bot.capabilities)
+  assert.deepEqual(fields.capabilities, ['files'])
+  // 3) 新成员必须**自带**这些键（这条正是 duty 当初漏掉的地方）
+  const agent = newAgent({ id: 'a_1', name: 'x' })
+  for (const key of Object.keys(fields)) {
+    assert.ok(key in agent, `newAgent 必须带 ${key} —— 硬编码字段表漏掉它就会静默失效`)
+  }
+})
+
+test('★ duty 的字符串形态进名册时要归一（心跳那边只认 everyMs）', () => {
+  // 手工写名册的人很可能写成 `duty: "检查闲鱼"`；不归一则心跳读不出 everyMs。
+  const fields = agentFieldsFromBot({ name: 'n', duty: '检查闲鱼' })
+  assert.equal(typeof fields.duty.everyMs, 'number')
+  assert.equal(fields.duty.prompt, '检查闲鱼')
+  // `null` 必须原样保留：撤销岗位靠它覆盖旧值，不能被默认值填回去。
+  assert.equal(agentFieldsFromBot({ name: 'n', duty: null }).duty, null)
 })
