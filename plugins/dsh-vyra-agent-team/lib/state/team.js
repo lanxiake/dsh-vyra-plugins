@@ -283,7 +283,31 @@ export function migrateTeam(raw) {
     version += 1
   }
   migrated.schemaVersion = version
-  return fillMissingTaskFields(migrated)
+  return fillMissingTaskFields(fillMissingAgentFields(migrated))
+}
+
+/**
+ * 给老名册里的每个成员补上 `duty: null`（2026-12-11）。
+ *
+ * ## 为什么必须有这一步
+ *
+ * `duty` 进了 `AGENT_KEYS` 之后，`assertTeamShape` 会要求每个成员都有这个键。
+ * 而 0.3.0 之前落盘的名册**没有**它 —— 不补的话，老团队一写盘就撞
+ * `团队数据形状不合法：agents[xxx]: 缺 duty`，用户看到的是"我的团队打不开了"。
+ *
+ * 取值是 `null`（被动待命），语义上就是"这个成员本来就没有岗位"，不改任何行为。
+ *
+ * @param {object} team
+ * @returns {object} 同一个对象（就地补键，与 `fillMissingTaskFields` 一致）。
+ */
+function fillMissingAgentFields(team) {
+  const agents = isRecord(team?.agents) ? team.agents : null
+  if (agents === null) return team
+  for (const record of Object.values(agents)) {
+    if (!isRecord(record)) continue
+    if (record.duty === undefined) record.duty = null
+  }
+  return team
 }
 
 /** 规格 §3.2 的 Team 顶层字段。缺任何一个，落盘的名册就不再是这份格式。 */
@@ -315,6 +339,21 @@ const AGENT_KEYS = Object.freeze([
   'capabilities',
   'denyTools',
   'skills',
+  /**
+   * ⚠️ `duty` **故意不在这里**（2026-12-11）。
+   *
+   * `AGENT_KEYS` 是 `assertTeamShape` 的**必需**清单：在里面的键"缺了就报非法"。
+   * 而 `duty` 是**可选**能力 —— 老名册没有它、测试里手工拼的名册也没有它，
+   * 把它们全判成非法，等于"加一个可选功能把人家的团队锁死"。
+   *
+   * 真机踩过：`duty` 加进这份清单后有 6 条用例报
+   * `团队数据形状不合法：agents[x]: 缺 duty`。
+   *
+   * 所以职责这样分：
+   *   - `migrateTeam` → `fillMissingAgentFields` 负责**补齐** `duty: null`（旧数据变新形状）
+   *   - `newAgent` 负责**构造**时带上它（新成员天生就有）
+   *   - `assertTeamShape` **不**要求它存在（可选字段不该成为硬约束）
+   */
   'status',
   'stopping',
   'spawnError',
@@ -498,6 +537,15 @@ export function newAgent(init) {
     capabilities: [...(init.capabilities ?? [])],
     denyTools: [...(init.denyTools ?? [])],
     skills: [...(init.skills ?? [])],
+    /**
+     * 常驻岗位（2026-12-11）。`null` = 被动待命。
+     *
+     * ⚠️ 这个字段**必须**在新成员构造时就带上：`__addAgent` 走的是
+     * `newAgent({ ...spec })`，而 `newAgent` 是**硬编码字段表** —— 不在这里列出来的
+     * 键会被静默丢掉。真机踩过：`bridgeBotToTeam` 明明把 duty 传进来了，
+     * 名册里却是 `duty: null`（`b_651400e2` 那次），心跳永远扫不到它。
+     */
+    duty: init.duty ?? null,
     status: 'idle',
     stopping: false,
     spawnError: null,

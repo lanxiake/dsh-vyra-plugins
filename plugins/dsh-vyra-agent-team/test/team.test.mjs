@@ -140,6 +140,9 @@ test('newAgent / newTask 的字段名与规格 §3.2 逐字一致（attemptId、
     'capabilities',
     'createdAt',
     'denyTools',
+    // 2026-12-11：常驻岗位。`newAgent` 是硬编码字段表，不在表里的键会被静默丢掉 ——
+    // 真机踩过（`b_651400e2` 建出来名册里 `duty: null`，心跳永远扫不到它）。
+    'duty',
     'id',
     'isLead',
     'model',
