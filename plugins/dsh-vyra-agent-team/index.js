@@ -1989,7 +1989,7 @@ export function apply(ctx, config = {}) {
           }
           return
         }
-        void beatDuties({ rt, config, log, lastBeat }).catch((error) => {
+        void beatDuties({ rt, config, log, lastBeat, readOnly: writeState.readOnly === true, now }).catch((error) => {
           // ★ 以前是 `.catch(() => undefined)`：`beatDuties` 抛出的任何错都被吃掉，
           //   于是"定时器在跑但每次都炸"和"定时器根本没挂"在日志上完全一样。
           //   这是我在这个功能上排查最久的一次，代价就是这一行。
@@ -2560,7 +2560,7 @@ const DUTY_TICK_MS = 60 * 1000
  * @param {object} input
  * @returns {Promise<{ beat: Array<{ teamId: string, agentId: string }>, skipped: number }>}
  */
-async function beatDuties({ rt, config, log, lastBeat }) {
+async function beatDuties({ rt, config, log, lastBeat, readOnly, now = Date.now }) {
   const beat = []
   let skipped = 0
   let teams = []
@@ -2588,16 +2588,16 @@ async function beatDuties({ rt, config, log, lastBeat }) {
     if (team?.halted === true || team?.phase === 'halted') continue
     const due = dueMembers({
       team,
-      now: Date.now(),
+      now: now(),
       lastBeat,
-      readOnly: writeState.readOnly === true,
+      readOnly: readOnly === true,
     })
     if (due.length === 0) continue
 
     for (const item of due) {
       const text = dutyMessage(item.duty, { teamName: team.name })
       try {
-        const delivered = await deliverDuty(rt, { teamId, agentId: item.agentId, text })
+        const delivered = await deliverDuty(rt, { teamId, agentId: item.agentId, text, team })
         if (delivered.ok !== true) {
           skipped += 1
           log.log('info', 'duty.skipped', {
@@ -2609,7 +2609,7 @@ async function beatDuties({ rt, config, log, lastBeat }) {
           //   会让这个岗位静默停摆整整一个 everyMs 周期）。
           continue
         }
-        lastBeat.set(item.agentId, Date.now())
+        lastBeat.set(item.agentId, now())
         beat.push({ teamId, agentId: item.agentId })
         log.log('info', 'duty.beat', { team: teamId, agent: item.agentId, name: item.name })
       } catch (error) {
@@ -2628,16 +2628,43 @@ async function beatDuties({ rt, config, log, lastBeat }) {
  * 走宿主的 `agent.followup`（与 `delivery.js` 同一条车道），因为它要的是
  * "**这一轮之外**再来一轮"，而不是插进当前这一步。
  *
+ * ## ★ 注册表的键是 **sessionId**，不是 agentId
+ *
+ * 2026-12-11 的真 bug：第一版写的是 `registry.get(agentId)`，而宿主注册表按**会话 id**
+ * 索引 —— 全仓其它五处（`scheduler.js:1114`、`group.js:1121`、`idle-release.js:175`、
+ * `snapshot.js`）传的都是 `sessionId`。于是每一拍都稳定得到 `no-live-agent`，
+ * 岗位心跳一次都没有真正投递成功过，而日志上只是"跳过"，看不出是键写错了。
+ *
+ * 所以这里分两步：名册给出 `agent.sessionId`，注册表用它取 handle。
+ *
  * @param {object} rt
- * @param {{ teamId: string, agentId: string, text: string }} input
+ * @param {{ teamId: string, agentId: string, text: string, team?: object }} input
  * @returns {Promise<{ ok: boolean, reason?: string }>}
  */
-async function deliverDuty(rt, { teamId, agentId, text }) {
-  const registry = hostAgentsView(rt)
-  let target = null
-  if (registry !== null && typeof registry.get === 'function') {
+async function deliverDuty(rt, { teamId, agentId, text, team }) {
+  // 会话 id 来自名册（`beatDuties` 已经把名册读在手上，这里只在没传时补读一次）。
+  let sessionId = typeof team?.agents?.[agentId]?.sessionId === 'string'
+    ? team.agents[agentId].sessionId
+    : ''
+  if (sessionId === '') {
     try {
-      const handle = registry.get(agentId)
+      const fresh = await readTeamOf(rt, teamId)
+      const candidate = fresh?.agents?.[agentId]?.sessionId
+      if (typeof candidate === 'string') sessionId = candidate
+    } catch {
+      sessionId = ''
+    }
+  }
+  if (sessionId === '') return { ok: false, reason: 'no-session' }
+
+  // ⚠️ 用 `rt.agents`（getter 已经 `hostAgentsView` 包好），**不**是 `hostAgentsView(rt)`：
+  //   那个函数的形参是"注册表本身"，传 `rt` 会把 `rt.get` 当成注册表的 `get` 绑上去，
+  //   于是 `get(sessionId)` 变成 `rt.get(sessionId)`（去问一个叫 s_alice_0001 的服务）→ 恒 undefined。
+  const registry = rt?.agents
+  let target = null
+  if (registry !== null && registry !== undefined && typeof registry.get === 'function') {
+    try {
+      const handle = registry.get(sessionId)
       if (handle !== null && handle !== undefined) target = handle.agent ?? handle
     } catch {
       target = null

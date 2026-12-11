@@ -98,4 +98,19 @@ grep '"ev":"duty.beat"' ~/.dsh/agent-team/logs/agent-team.log
 ```
 
 日志事件：`duty.beat`（叫醒了谁）、`duty.skipped`（扫到了但没叫，带 reason）、
-`duty.deliver-failed`（投递抛错）。
+`duty.deliver-failed`（投递抛错）、`duty.tick-failed`（这一拍整体抛错）。
+
+## 三个坑（2026-12-11 真机踩过，都有回归用例）
+
+这一节留着，因为**三个都不是逻辑错，是"接线"错**——纯函数测试全绿，功能一个字节都没跑通。
+
+| 症状 | 真因 | 判据 |
+|---|---|---|
+| 日志每 60 秒一条 `duty.tick-failed: writeState is not defined` | `beatDuties` 是**模块级**函数，却直接读 `apply()` 作用域里的 `let writeState` | 作用域内的变量必须**当参数传**（`readOnly`） |
+| 每拍都 `duty.skipped: no-live-agent`，一次都没投递成功 | 宿主 `agents.get()` 的键是**会话 id**，这里传的是 **agentId**。全仓另外五处（`scheduler.js`、`group.js`、`idle-release.js`、`snapshot.js`）传的都是 sessionId | 先用名册的 `agent.sessionId` 取 handle |
+| `everyMs` 完全无效，每拍都叫醒 | `hostAgentsView(rt)` 的形参是**注册表本身**，传 `rt` 会把 `rt.get` 当注册表的 `get` 绑上去 → `get(sessionId)` 变成去查一个叫 `s_alice_0001` 的服务 | 用 `rt.agents`（getter 已经包好），不要自己 `hostAgentsView(rt)` |
+
+> 为什么三条都没被测出来：心跳的日志走 `createLog`（写文件），**不**经过 `ctx.logger`。
+> 所以任何在测试里断言 `ctx.logs` 出现 `duty.*` 的写法恒真、等于没测。真判据是
+> 读 `<数据根>/logs/agent-team.log`。
+
