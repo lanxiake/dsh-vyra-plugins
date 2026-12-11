@@ -480,6 +480,8 @@ export function createStore(file) {
   ensureColumn(db, 'items', 'max_discount', 'INTEGER NOT NULL DEFAULT 0')
   // 乐观锁：面板改着、Agent 同时在改时，靠它让后写的一方失败而不是静默覆盖。
   ensureColumn(db, 'items', 'version', 'INTEGER NOT NULL DEFAULT 1')
+  // 系统会话（评价消息 / 热门活动）：要在面板上看得见，但标出来「不用回」。
+  ensureColumn(db, 'chat_meta', 'system', 'INTEGER NOT NULL DEFAULT 0')
 
   // ---- 商品发布：item_drafts 补列 ----
   // 建表时那 17 列一直没人读写；这里把「编辑必须回传快照」需要的几块补齐。
@@ -705,12 +707,12 @@ export function createStore(file) {
     chatState: db.prepare('SELECT * FROM chat_state WHERE cid = ?'),
     upsertChatMeta: db.prepare(
       `INSERT INTO chat_meta (cid, account_id, peer_nick, peer_user_id, item_id, item_title,
-         session_type, unread, ts, last_msg)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         session_type, system, unread, ts, last_msg)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(cid) DO UPDATE SET
          peer_nick = excluded.peer_nick, peer_user_id = excluded.peer_user_id,
          item_id = excluded.item_id, item_title = excluded.item_title,
-         session_type = excluded.session_type, unread = excluded.unread,
+         session_type = excluded.session_type, system = excluded.system, unread = excluded.unread,
          ts = excluded.ts, last_msg = excluded.last_msg,
          updated_at = datetime('now','localtime')`,
     ),
@@ -1356,6 +1358,32 @@ export function createStore(file) {
         .filter((m) => String(m.account_id || '') === '' || String(m.account_id) === String(accountId))
     },
     hasMessage: (cid, messageId) => Boolean(q.hasMessage.get(String(cid), String(messageId))),
+    /**
+     * 删掉「本地占位」消息：发送时为了立刻可见先写了一条 local-*，
+     * 随后从平台拉回同一条（有真实 message_id），两条都留就会重复。
+     *
+     * 匹配条件全部收紧：只删 local-* 前缀、同会话同账号、同发送人、正文完全一致、
+     * 时间在窗口内。宁可漏删（用户能看到一次多余的本地记录）也不误删真实消息。
+     */
+    dropLocalPlaceholder({ cid, accountId = '', sendUserId = '', text = '', nearTs = 0, windowMs = 180000 } = {}) {
+      if (!bound(accountId) || !text) return 0
+      const ts = Number(nearTs) || 0
+      const rows = db.prepare(
+        `SELECT cid, message_id, created_at FROM chat_messages
+          WHERE cid = ? AND (account_id = ? OR account_id = '')
+            AND message_id LIKE 'local-%'
+            AND send_user_id = ? AND text = ?`,
+      ).all(String(cid), String(accountId), String(sendUserId), String(text))
+      let removed = 0
+      // 表主键是 (cid, message_id)，没有自增 id。
+      const del = db.prepare('DELETE FROM chat_messages WHERE cid = ? AND message_id = ?')
+      for (const row of rows) {
+        // created_at 是毫秒；平台给的和本地的可能有几秒差，给足窗口。
+        if (ts && Math.abs(Number(row.created_at || 0) - ts) > windowMs) continue
+        removed += Number(del.run(row.cid, row.message_id).changes) || 0
+      }
+      return removed
+    },
 
     // ---- 会话元信息（面板列表读这个，不再每次开 IM 连接）----
     upsertChatMeta(row) {
@@ -1363,7 +1391,7 @@ export function createStore(file) {
         String(row.cid), String(row.accountId ?? ''),
         String(row.peerNick ?? ''), String(row.peerUserId ?? ''),
         String(row.itemId ?? ''), String(row.itemTitle ?? ''),
-        Number(row.sessionType ?? 0), Number(row.unread ?? 0),
+        Number(row.sessionType ?? 0), row.system ? 1 : 0, Number(row.unread ?? 0),
         Number(row.ts ?? 0), String(row.lastMsg ?? ''),
       )
     },

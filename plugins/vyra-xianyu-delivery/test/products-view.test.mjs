@@ -102,9 +102,11 @@ test('面板调用了这些新 op', () => {
 
 test('counts 覆盖全部筛选态', () => {
   const at = indexSrc.indexOf("case 'products'")
-  const body = indexSrc.slice(at, at + 3500)
+  const next = indexSrc.indexOf("case 'productDetail'", at)
+  const body = indexSrc.slice(at, next > at ? next : at + 8000)
   for (const key of ['all', 'online', 'risk', 'offline', 'draft', 'failed']) {
-    assert.ok(body.includes(`${key}:`), `counts 缺 ${key}`)
+    // 必须是 `key:` 这种对象字面量形式——子串匹配会被 risk 行里的 'failed' 误命中
+    assert.ok(new RegExp(`\\n\\s+${key}:`).test(body), `counts 缺 ${key}`)
   }
 })
 

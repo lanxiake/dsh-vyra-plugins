@@ -521,15 +521,16 @@ window.__ModuleLoader__.load({
       const PAGE = 20
       const [page, setPage] = useState(1)
 
-      const load = () => {
+      // refresh=true 才去拉平台（2-5 秒）；平时吃服务端 60 秒缓存，切页签秒开。
+      const load = (refresh) => {
         setState((s) => ({ ...s, loading: true, error: '' }))
-        rpc({ op: 'products' }, 90000)
+        rpc({ op: 'products', refresh: Boolean(refresh) }, 90000)
           .then((d) => setState({
             loading: false, error: '', items: d.items || [], counts: d.counts || {}, platformError: d.platformError || '',
           }))
           .catch((err) => setState({ loading: false, error: String(err.message || err), items: [], counts: {}, platformError: '' }))
       }
-      useEffect(load, [])
+      useEffect(() => { load(false) }, [])
 
       const c = state.counts || {}
       const chips = [
@@ -591,7 +592,7 @@ window.__ModuleLoader__.load({
             value: query,
             onChange: (e) => { setQuery(e.target.value); setPage(1) },
           }),
-          h('button', { style: S.btn, disabled: state.loading, onClick: load }, state.loading ? '读取中…' : '同步平台'),
+          h('button', { style: S.btn, disabled: state.loading, onClick: () => load(true) }, state.loading ? '读取中…' : '同步平台'),
           h('button', {
             style: { ...S.btn, background: '#0f9d6e', color: '#fff', border: 'none', fontWeight: 600 },
             onClick: () => onOpen({ kind: 'new' }),
@@ -670,6 +671,7 @@ window.__ModuleLoader__.load({
       const [descOpen, setDescOpen] = useState(false)
       const [descEditing, setDescEditing] = useState(false)
       const [descEdit, setDescEdit] = useState('')
+      const [descEditH, setDescEditH] = useState('220px')
       const [zoom, setZoom] = useState('')
 
       const load = (refresh) => {
@@ -798,11 +800,25 @@ window.__ModuleLoader__.load({
                   onClick: () => { setDescEdit(String(p.description || '')); setDescEditing(true) },
                 }, '编辑描述')),
             descEditing
-              ? h('textarea', {
-                style: { ...S.area, minHeight: '150px', resize: 'vertical', lineHeight: 1.65, fontSize: '13px' },
-                value: descEdit,
-                onChange: (e) => setDescEdit(e.target.value),
-              })
+              ? h('div', null,
+                h('textarea', {
+                  style: {
+                    ...S.area,
+                    minHeight: '220px',
+                    height: descEditH,
+                    resize: 'vertical',
+                    lineHeight: 1.65,
+                    fontSize: '13px',
+                  },
+                  value: descEdit,
+                  onChange: (e) => setDescEdit(e.target.value),
+                }),
+                h('div', { style: { display: 'flex', gap: '8px', marginTop: '4px', alignItems: 'center' } },
+                  h('button', {
+                    style: { ...S.btn, padding: '2px 8px', fontSize: '11.5px' },
+                    onClick: () => setDescEditH(descEditH === '220px' ? '65vh' : '220px'),
+                  }, descEditH === '220px' ? '放大编辑' : '缩小'),
+                  h('span', { style: { fontSize: '11px', opacity: 0.45 } }, '也可以直接拖右下角调高度')))
               : h('div', {
                 style: {
                   fontSize: '13px', lineHeight: 1.7, whiteSpace: 'pre-wrap', wordBreak: 'break-word',
@@ -1929,31 +1945,30 @@ window.__ModuleLoader__.load({
       return '闲鱼买家'
     }
 
-    // 诊断面板 + AI 行为审计：独立组件，ChatTab 里只用一行挂载。
-    function ChatDiagnostics({ events, replyLog }) {
-      const eventRows = Array.isArray(events) ? events.slice(0, 8) : []
+    // AI 行为审计：独立组件，ChatTab 里只用一行挂载。
+    // 「最近消息处理（诊断）」已经移出会话区——排查工具不该天天摆在买家对话下面。
+    function ChatDiagnostics({ replyLog }) {
       const logRows = Array.isArray(replyLog) ? replyLog.slice(0, 6) : []
       const box = { flex: 'none', padding: '10px 12px', borderTop: '1px solid rgba(127,127,127,.18)' }
       const title = { fontWeight: 600, fontSize: '13px', marginBottom: '6px' }
       const mute = { fontSize: '12px', opacity: 0.6 }
-      const style1 = (first) => ({ display: 'grid', gridTemplateColumns: '.7fr .4fr 1.4fr 1fr', gap: '10px', padding: '4px 0', fontSize: '12px', borderTop: first ? 'none' : '1px solid rgba(127,127,127,.08)' })
-      const style2 = (first) => ({ display: 'grid', gridTemplateColumns: '.8fr .6fr 1.2fr 1.4fr', gap: '10px', padding: '4px 0', fontSize: '12px', opacity: 0.8, borderTop: first ? 'none' : '1px solid rgba(127,127,127,.08)' })
+      const cell = (first) => ({
+        display: 'grid', gridTemplateColumns: '.7fr .4fr 1.4fr 1fr', gap: '10px',
+        padding: '4px 0', fontSize: '12px',
+        borderTop: first ? 'none' : '1px solid rgba(127,127,127,.08)',
+      })
       return h('div', { style: box },
         h('div', { style: title }, 'AI 最近行为（审计）'),
-        logRows.length === 0 ? h('div', { style: mute }, '这个会话还没有 AI 回复记录')
-          : h('div', null, logRows.map((r, i) => h('div', { key: i, title: r.error || '', style: style1(i === 0) },
+        logRows.length === 0
+          ? h('div', { style: mute }, '这个会话还没有 AI 回复记录')
+          : logRows.map((r, i) => h('div', { key: i, title: r.error || '', style: cell(i === 0) },
             h('span', { style: { fontWeight: 600 } }, REPLY_STATE_TEXT[r.state] || r.state || ''),
             h('span', { style: { opacity: 0.6 } }, (r.ms || 0) + 'ms'),
-            h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, String(r.answer || r.reason || r.error || '').slice(0, 40)),
-            h('span', { style: { opacity: 0.6, textAlign: 'right' } }, String(r.created_at || '').slice(5, 16))))),
-        h('div', { style: { ...title, marginTop: '10px' } }, '最近消息处理（诊断）'),
-        eventRows.length === 0 ? h('div', { style: mute }, '还没有收到消息事件；如果刚发过消息，看顶部「实时」是否为「开」')
-          : h('div', null, eventRows.map((e, i) => h('div', { key: i, style: style2(i === 0) },
-            h('span', null, e.at),
-            h('span', null, e.kind),
-            h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, e.from || e.cid || ''),
-            h('span', null, e.action)))))
+            h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
+              String(r.answer || r.reason || r.error || '').slice(0, 40)),
+            h('span', { style: { opacity: 0.6, textAlign: 'right' } }, String(r.created_at || '').slice(5, 16)))))
     }
+
     const REPLY_STATE_TEXT = {
       pending: '生成中',
       sent: '已发送',
@@ -2025,7 +2040,11 @@ window.__ModuleLoader__.load({
                   h('div', { style: { display: 'flex', justifyContent: 'space-between', gap: '8px' } },
                     h('span', { style: { fontSize: '13px', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, peerLabel(c)),
                     // 待回复的给一个明确红点：光看时间戳分不出「谁在等」。
-                    c.awaiting ? h('span', {
+                    // 系统会话（评价消息 / 热门活动 / 互动消息）：看得见，但标出来「不用回」。
+                    Number(c.system) === 1 ? h('span', {
+                      style: { flex: 'none', fontSize: '10px', padding: '1px 5px', borderRadius: '6px', background: 'rgba(127,127,127,.16)', opacity: 0.75 },
+                    }, '通知') : null,
+                    c.awaiting && Number(c.system) !== 1 ? h('span', {
                       style: { flex: 'none', fontSize: '10px', padding: '1px 5px', borderRadius: '6px', background: 'rgba(220,38,38,.15)', color: '#dc2626', fontWeight: 600 },
                     }, '待回复') : null,
                     c.ignored ? h('span', {
@@ -2086,7 +2105,11 @@ h('span', { style: { ...S.muted, flex: 'none' } }, fmtTime(activeChat.ts))),
                       h('div', { style: { fontSize: '11px', opacity: 0.5, textAlign: mine ? 'right' : 'left', marginTop: '3px' } }, fmtTime(m.created_at)))
                   )
                 })),
-              h('div', { key: 'compose', style: { flex: 'none', display: 'flex', gap: '8px', padding: '12px', borderTop: '1px solid rgba(127,127,127,.18)' } },
+              Number(activeChat.system) === 1
+                ? h('div', { key: 'noreply', style: { flex: 'none', padding: '12px', borderTop: '1px solid rgba(127,127,127,.18)', fontSize: '12.5px', opacity: 0.6 } },
+                  '这是系统通知（评价 / 活动 / 互动消息），只读，不需要回复。')
+                : null,
+              Number(activeChat.system) === 1 ? null : h('div', { key: 'compose', style: { flex: 'none', display: 'flex', gap: '8px', padding: '12px', borderTop: '1px solid rgba(127,127,127,.18)' } },
                 h('button', {
                   style: { ...S.btn, padding: '6px 10px', flex: 'none' },
                   title: '插入表情（闲鱼把 [表情名] 当表情渲染）',
@@ -2102,23 +2125,10 @@ h('span', { style: { ...S.muted, flex: 'none' } }, fmtTime(activeChat.ts))),
                   onClick: onSend, disabled: busy === 'send' || !replyText.trim(),
                 }, busy === 'send' ? '发送中…' : '发送')),
               // 诊断面板：悬浮在消息区底部，排查「为什么没回」。
-              h(ChatDiagnostics, { key: 'diag', events: props.events, replyLog: props.replyLog }),
+              h(ChatDiagnostics, { key: 'diag', replyLog: props.replyLog }),
             ]
         )
-      ),
-        h('div', { style: { border: '1px solid rgba(127,127,127,.18)', borderRadius: '8px', padding: '10px 12px' } },
-          h('div', { style: { fontWeight: 600, fontSize: '13px', marginBottom: '6px' } }, '最近消息处理（诊断）'),
-          (props.events || []).length === 0
-            ? h('div', { style: S.muted }, '还没有收到消息事件；如果刚发过消息，看顶部「实时」是否为「开」')
-            : h('div', null,
-              props.events.slice(0, 8).map((e, i) => h('div', {
-                key: i,
-                style: { display: 'grid', gridTemplateColumns: '.8fr .6fr 1.2fr 1.4fr', gap: '10px', padding: '5px 0', fontSize: '12px', opacity: 0.8, borderTop: i ? '1px solid rgba(127,127,127,.08)' : 'none' },
-              },
-                h('span', null, e.at),
-                h('span', null, e.kind),
-                h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, e.from || e.cid || ''),
-                h('span', null, e.action))))))
+      ))
     }
 
     function InfoDialog({ title, loading, error, data, onClose }) {

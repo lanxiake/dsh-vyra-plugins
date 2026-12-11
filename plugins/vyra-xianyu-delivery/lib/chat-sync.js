@@ -80,6 +80,8 @@ export function createChatSync({ store, im, cli, account = () => '', log = () =>
   let cooldownUntil = 0
   let backoffLevel = 0
   let lastRequestAt = 0
+  // 系统会话上次拉取时间：防止「未读一直不清零」导致每轮都去拉历史。
+  const noiseFetchAt = {}
   let lastComplete = null
   const BACKOFF_MS = [5, 10, 20, 30].map((m) => m * 60 * 1000)
   // 同类请求的最小间隔：会话列表 30 秒内不重复拉。
@@ -209,6 +211,8 @@ export function createChatSync({ store, im, cli, account = () => '', log = () =>
         itemId: String(s.item_id || existing?.item_id || ''),
         itemTitle,
         sessionType: Number(s.session_type) || 0,
+        // 系统会话（评价消息 / 热门活动 / 互动消息）：面板上要看得见，但要标出来「不用回」。
+        system: isNoiseSession(s),
         unread: Number(s.unread) || 0,
         ts: Number(s.ts) || 0,
         lastMsg: usablePreview,
@@ -295,6 +299,7 @@ export function createChatSync({ store, im, cli, account = () => '', log = () =>
 
     const targets = []
     // 过滤原因计数：总数为 29 而 targets 为空时必须能看出是哪条规则挡的。
+    const noiseTargets = []
     let noiseSkipped = 0
     const sampleSkipped = []
     for (const s of sessions) {
@@ -305,10 +310,20 @@ export function createChatSync({ store, im, cli, account = () => '', log = () =>
       const seen = Number(state?.last_ts || 0)
       const isNew = !seen || (ts && ts > seen)
       const hasUnread = Number(s.unread) > 0
-      // 系统会话（推广号/通知/机器人）一律跳过：不回、不入库、不上面板。
-      // 以前只在「不回复」的那一轮跳过，手动刷新时仍会写进 chat_meta，
-      // 于是「闲鱼无忧卖」这类平台号一直挂在会话列表里。
-      if (isNoiseSession(s)) { noiseSkipped += 1; if (sampleSkipped.length < 3) sampleSkipped.push(`noise:${cid}:${String(s.peer_nick||'').slice(0,8)}:t${s.session_type}`); continue }
+      // 系统会话（评价消息 / 热门活动 / 互动消息 / 平台推广号）：
+      // **要能看见，但绝不回复**。以前这里直接 continue，连库都不写，
+      // 于是「评价消息」这类通知在面板上永远看不到。
+      // 现在收进 noiseTargets：只拉历史、只入库，不进回复链路。
+      if (isNoiseSession(s)) {
+        noiseSkipped += 1
+        if (sampleSkipped.length < 3) sampleSkipped.push(`noise:${cid}:${String(s.peer_nick || '').slice(0, 8)}:t${s.session_type}`)
+        // 有未读或时间更新才拉，避免每轮都去打一遍平台。
+        // 另外每个 cid 5 分钟冷却：系统会话的未读数经常长期不清零，
+        // 光靠 unread 会每轮都去拉一次。
+        const cooled = Date.now() - Number(noiseFetchAt[cid] || 0) > 5 * 60 * 1000
+        if ((isNew || hasUnread) && cooled) noiseTargets.push({ cid, ts })
+        continue
+      }
       // 「库里最后一条是买家发的、且没处理过」也要补：插件重启后 ts 没变，
       // 只靠 isNew 会永久漏掉重启期间进线的消息（2026-12-02 事故）。
       const pendingReply = reply && hasUnansweredBuyer(store, cid, accountId())
@@ -343,6 +358,25 @@ export function createChatSync({ store, im, cli, account = () => '', log = () =>
     // 只能是循环里的判定和预期不一致，必须有数字可对照。
     stats.noiseCount = noiseSkipped
     stats.debugSample = sampleSkipped.slice(0, 3)
+
+    // 系统会话（评价消息 / 热门活动 / 互动消息）：只拉历史入库，**不回复、不推进回复水位**。
+    // 面板上要能点开看到内容——买家问「我评价了怎么还没返现」时，卖家得能翻到那条通知。
+    stats.noiseScanned = 0
+    for (const t of noiseTargets) {
+      try {
+        await throttle()
+        const history = await im.history(t.cid, 20)
+        if (Array.isArray(history) && history.length) {
+          saveMessages(t.cid, history)
+          stats.noiseScanned += 1
+        }
+        noiseFetchAt[t.cid] = Date.now()
+        store.setChatState(t.cid, { accountId: accountId(), lastTs: t.ts || Date.now() })
+      } catch (err) {
+        // 系统会话拉不到不影响主流程，更不该进冷却。
+        log(`noise history ${t.cid} failed: ${String(err?.message || err).slice(0, 100)}`)
+      }
+    }
 
     for (const s of targets) {
       const cid = String(s.session_id || '')

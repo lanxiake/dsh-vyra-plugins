@@ -865,6 +865,62 @@ export function apply(ctx, config = {}) {
    * 「Agent 回复了，聊天记录里看不到，重新登录才出现」。
    * 这里先本地写入（保证立即可见），再尽力拉一次远端历史对齐（拿到真实 message_id）。
    */
+  /**
+   * 发送时先写一条 local-* 占位（保证立刻可见），随后拉远端历史拿到真实 message_id。
+   * 那两条如果都留在库里，同一个回复就会出现两次——现场「我发送的消息重复了」就是这个。
+   *
+   * 这里在写真实消息之前，把「同一个会话、同一个人、正文相同、时间相近」的本地占位删掉。
+   * 时间窗口给 3 分钟：够覆盖慢网络，又不会误删买家真的重复说了两遍的话（那种是平台消息，不是 local-*）。
+   */
+  function dropLocalPlaceholder(cid, message) {
+    const mid = String(message?.message_id || '')
+    if (!mid || mid.startsWith('local-')) return
+    const text = String(message?.message?.text?.text || '').trim()
+    const sender = String(message?.send_user_id || '')
+    const at = Number(message?.created_at) || 0
+    if (!text || !sender) return
+    try {
+      store.dropLocalPlaceholder?.({
+        cid: String(cid), accountId: account(),
+        sendUserId: sender, text, nearTs: at, windowMs: 3 * 60 * 1000,
+      })
+    } catch (err) {
+      log(`清理本地占位失败：${err?.message || err}`)
+    }
+  }
+
+  /**
+   * 展示前的兜底去重：同一个会话里，同一个人、同一段正文、时间相差 3 分钟以内，
+   * 只保留一条（优先保留平台的 message_id，而不是 local-* 占位）。
+   *
+   * 这是给历史脏数据擦屁股的：真正的修复在写入路径（dropLocalPlaceholder），
+   * 但库里已经存在的重复行不会自己消失，读的时候压掉才不至于一直显示两条。
+   */
+  function dedupeMessages(list) {
+    const out = []
+    const seen = []
+    for (const m of list || []) {
+      const mid = String(m.message_id || '')
+      const body = String(m.text || '').trim()
+      const sender = String(m.send_user_id || '')
+      const at = Number(m.created_at) || 0
+      if (!body) { out.push(m); continue }
+      const dupIdx = seen.findIndex((x) => x.body === body && x.sender === sender && Math.abs(x.at - at) <= 180000)
+      if (dupIdx < 0) {
+        seen.push({ body, sender, at, outIdx: out.length })
+        out.push(m)
+        continue
+      }
+      // 重复了：谁来占这个位置——优先留真实 message_id
+      const keep = out[seen[dupIdx].outIdx]
+      if (mid && !mid.startsWith('local-') && keep && String(keep.message_id || '').startsWith('local-')) {
+        out[seen[dupIdx].outIdx] = m
+        seen[dupIdx].at = at
+      }
+    }
+    return out
+  }
+
   async function recordOutbound(cid, toid, itemId, text) {
     const c = String(cid || '0')
     if (c && c !== '0' && text) {
@@ -889,6 +945,8 @@ export function apply(ctx, config = {}) {
       if (c && c !== '0') {
         const history = await im.history(c, 30)
         if (Array.isArray(history) && history.length) {
+          // 先清掉刚才那条 local-* 占位，否则同一句话会在库里留两份。
+          for (const m of history) dropLocalPlaceholder(c, m)
           chatSync.saveMessages(c, history)
           store.setChatState(c, { accountId: account(), lastTs: Date.now() })
         }
@@ -2307,7 +2365,7 @@ export function apply(ctx, config = {}) {
         const cached = store.messagesAscending(cid, limit, account())
         const needsFull = body.refresh || cached.length < Math.min(limit, 20)
         if (!needsFull) {
-          return { messages: cached.map((m) => ({ ...m, fromDb: true })), source: 'db' }
+          return { messages: dedupeMessages(cached.map((m) => ({ ...m, fromDb: true }))), source: 'db' }
         }
         let remote = []
         try {
@@ -2316,10 +2374,12 @@ export function apply(ctx, config = {}) {
           log(`history refresh failed: ${err?.message || err}`)
         }
         if (remote.length) {
+          // 先清掉与平台消息重复的本地占位，再把平台历史写库。
+          for (const m of remote) dropLocalPlaceholder(cid, m)
           chatSync.saveMessages(cid, remote)
-          return { messages: remote, source: 'im' }
+          return { messages: dedupeMessages(remote), source: 'im' }
         }
-        return { messages: cached.map((m) => ({ ...m, fromDb: true })), source: 'db', stale: true }
+        return { messages: dedupeMessages(cached.map((m) => ({ ...m, fromDb: true }))), source: 'db', stale: true }
       }
       case 'sendMessage': {
         const res = await cli.send({
@@ -2445,13 +2505,35 @@ export function apply(ctx, config = {}) {
         if (!acc) return { items: [], counts: {}, platformOk: false, platformError: '未登录' }
         const local = store.listItems(acc)
         const drafts = store.listDrafts({ accountId: acc })
+        // 商品页每次打开都去拉平台（uv + Playwright，2-5 秒）。
+        // 这里做 60 秒缓存：切页签、来回点都用缓存；点「同步平台」才强制刷新。
         let platform = []
         let platformError = ''
-        try {
-          const page = await cli.items(100)
-          platform = Array.isArray(page?.items) ? page.items : (Array.isArray(page) ? page : [])
-        } catch (err) {
-          platformError = String(err?.message || err)
+        const cacheKey = `products.platform.${acc}`
+        const cached = body.refresh ? null : (() => {
+          try {
+            const raw = store.getSetting(cacheKey)
+            if (!raw) return null
+            const parsed = JSON.parse(raw)
+            if (!parsed || Date.now() - Number(parsed.at || 0) > 60 * 1000) return null
+            return parsed
+          } catch { return null }
+        })()
+        if (cached) {
+          platform = cached.items || []
+        } else {
+          try {
+            const page = await cli.items(100)
+            platform = Array.isArray(page?.items) ? page.items : (Array.isArray(page) ? page : [])
+            store.setSetting(cacheKey, JSON.stringify({ at: Date.now(), items: platform }))
+          } catch (err) {
+            platformError = String(err?.message || err)
+            // 拉失败但有旧缓存（过期也行）就先给旧的，总比空列表好。
+            try {
+              const raw = store.getSetting(cacheKey)
+              if (raw) platform = JSON.parse(raw).items || []
+            } catch { /* ignore */ }
+          }
         }
         const byId = new Map(local.map((it) => [String(it.item_id), it]))
         const rows = []
