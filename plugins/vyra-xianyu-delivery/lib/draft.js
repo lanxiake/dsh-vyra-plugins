@@ -15,8 +15,16 @@ export const DRAFT_STATUS = {
   ARCHIVED: 'archived',
 }
 
-/** 平台 itemStatus：0 = 在售，1 = 已下架。 */
-export const ITEM_STATUS = { ONLINE: '0', OFFLINE: '1' }
+/**
+ * 平台 itemStatus。实测：0 = 在售，1 = 已下架，**-1 = 已删除**（下架接口调用后就是这个）。
+ * 早先只认 '1'，于是下架成功后面板仍显示「在售」——别再用单个值判断。
+ */
+export const ITEM_STATUS = { ONLINE: '0', OFFLINE: '1', DELETED: '-1' }
+
+/** 只有在售（"0"）才允许走编辑链路；下架/删除都会让编辑把它静默重新上架。 */
+export function isItemOnline(status) {
+  return String(status ?? '') === ITEM_STATUS.ONLINE
+}
 
 export const DRAFT_STATUS_TEXT = {
   draft: '草稿',

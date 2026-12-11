@@ -203,17 +203,25 @@ export function createCli({
     },
     /** 上一次续期的结论：{ at, ok, reason }。面板排障要看。 */
     lastRefreshState: () => ({ ...lastRefresh, cooldownMs: cooldownLeft() }),
-    publishItem: ({ title, desc, images, price, originalPrice, delivery, postPrice, locationJson }) =>
+    publishItem: ({ title, desc, images, price, originalPrice, delivery, postPrice, locationJson, specs, skuRows }) =>
       run('publish', {
         title, desc, images, price,
         originalPrice, delivery, postPrice, locationJson,
+        specs, skuRows,
       }),
 
     // ---- 商品写操作 ----
     // itemUpdate 只改传入的字段，不做快照合并（那是 lib/draft.js 的事）；
     // worker 侧会先查 editDetail，已下架商品直接拒绝——编辑会把它静默重新上架。
     itemEditDetail: (itemId) => run('item-edit-detail', { itemId: String(itemId || '') }),
+    // 账号模式：fishshop（鱼小铺）/ personal（个人卖家）。决定写操作走哪条链路。
+    accountMode: () => run('account-mode', {}),
     itemUpdate: (itemId, patch = {}) => run('item-update', { itemId: String(itemId || ''), patch }),
+    // 多规格商品的价格只认 itemSkuList，普通 itemUpdate 对它是无效的（worker 会拦下来）。
+    itemSkuDetail: (itemId) => run('item-sku-detail', { itemId: String(itemId || '') }),
+    itemSkuUpdate: (itemId, updates) => run('item-sku-update', { itemId: String(itemId || ''), updates }),
+    // 这个商品能不能在网页端改（线索宝贝/服务类目会被平台拒绝）
+    itemStatus: (itemId) => run('item-status', { itemId: String(itemId || '') }),
     itemDelete: (itemId) => run('item-delete', { itemId: String(itemId || '') }),
     itemPolish: (itemId) => run('item-polish', { itemId: String(itemId || '') }),
     mediaUpload: (path) => run('media-upload', { path: String(path || '') }),
