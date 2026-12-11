@@ -159,6 +159,21 @@ export function setupMessage() {
 }
 
 /**
+ * The name shown on the panel's session in the main list.
+ *
+ * A sentence rather than a `name · name` label: the entry sits among a hundred
+ * other conversations, and "助手对话：我的号" tells a reader what the
+ * conversation is, while "内容决策 · 我的号" only tells them where it came from.
+ *
+ * @param {string} [accountName]
+ * @returns {string}
+ */
+function titleFor(accountName) {
+  const name = typeof accountName === 'string' ? accountName.trim() : ''
+  return name === '' ? '内容决策里那个助手在跟你说什么' : `「${name}」的助手对话`
+}
+
+/**
  * Bind the panel to one host context.
  *
  * @param {object} deps
@@ -188,17 +203,24 @@ export function createPanelChat({ controller, cwd, log = () => {} }) {
   /**
    * The session for an account, created on first use.
    *
+   * The session is created with a **title** and a **working directory**. Both
+   * matter because this is not a private transcript: it appears in the host's
+   * session list beside every other conversation. Untitled, a reader cannot tell
+   * which one holds the assistant history; created without a directory, it runs
+   * in the profile folder and cannot see the user's workspace.
+   *
    * @param {string} accountId
+   * @param {string} [accountName] - for the title, so the entry is findable.
    * @returns {Promise<string>} the session id.
    */
-  async function ensure(accountId) {
+  async function ensure(accountId, accountName) {
     const existing = sessions.get(accountId)
     if (existing) return existing
 
     // Only fields that have a value are sent. The Remote gateway serializes the
     // request, and an `undefined` field is not "absent" there — it is a key with
     // no value, which the host's own request schema rejects.
-    const request = {}
+    const request = { title: titleFor(accountName) }
     const directory = cwd?.()
     if (typeof directory === 'string' && directory !== '') request.cwd = directory
 
@@ -235,8 +257,8 @@ export function createPanelChat({ controller, cwd, log = () => {} }) {
    * @param {string} accountId
    * @returns {Promise<object>} the state the panel renders.
    */
-  async function state(accountId) {
-    const sessionId = await ensure(accountId)
+  async function state(accountId, accountName) {
+    const sessionId = await ensure(accountId, accountName)
     // `events` is the one controller method addressed by an *address* rather
     // than a bare `sessionId`: passing the id directly reaches the host as a
     // request with no address and fails there. Every other method on this
@@ -280,11 +302,11 @@ export function createPanelChat({ controller, cwd, log = () => {} }) {
    * @param {string} accountId
    * @param {string} text
    */
-  async function send(accountId, text) {
+  async function send(accountId, accountName, text) {
     const trimmed = typeof text === 'string' ? text.trim() : ''
     if (trimmed === '') return { ok: false, errors: ['说点什么再发'] }
 
-    const sessionId = await ensure(accountId)
+    const sessionId = await ensure(accountId, accountName)
     await controller.prompt(
       {
         requestId: nextRequestId(),

@@ -22,7 +22,7 @@
 
 import { newId, now } from './domain.js'
 import { ingest, runSource as runSourceImpl } from './collector.js'
-import { minePatterns, topFinding } from './research.js'
+import { minePatterns, topFinding } from './patterns.js'
 import { buildOutline, buildPackage, checkPackage, copyOutText, bodyOf } from './packaging.js'
 import { validateTags } from './publish.js'
 import { COLLECT_PROVIDERS, RESEARCH_PROVIDERS, availabilityOf } from './providers.js'

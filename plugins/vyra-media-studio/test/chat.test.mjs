@@ -152,8 +152,39 @@ describe('chat · one panel, one session', () => {
     assert.notEqual(chat.sessionIdOf('account-a'), chat.sessionIdOf('account-b'))
   })
 
-  it('sends its setup message before the user can type', async () => {
+  /**
+   * The panel's session is not a private transcript: it sits in the host's
+   * session list beside every other conversation. That raised two real defects
+   * the first live run exposed — it was created untitled, and with no working
+   * directory it ran in the profile folder instead of the user's workspace.
+   */
+  it('creates the session with a title and the caller\'s directory', async () => {
     const { controller, calls } = fakeHost()
+    const chat = createPanelChat({ controller, cwd: () => 'C:/work/my-workspace' })
+
+    await chat.state('account-a', '我的号')
+
+    const created = calls.find(([name]) => name === 'create')?.[1]
+    assert.equal(created.title, '「我的号」的助手对话')
+    assert.equal(created.cwd, 'C:/work/my-workspace')
+  })
+
+  it('keeps a generic title when the account has no name', async () => {
+    const { controller, calls } = fakeHost()
+    const chat = createPanelChat({ controller })
+    await chat.state('account-a', '')
+    assert.equal(calls.find(([name]) => name === 'create')?.[1].title, '内容决策里那个助手在跟你说什么')
+  })
+
+  it('omits the directory entirely when the host gives none', async () => {
+    const { controller, calls } = fakeHost()
+    const chat = createPanelChat({ controller })
+    await chat.state('account-a')
+    const created = calls.find(([name]) => name === 'create')?.[1]
+    assert.ok(!('cwd' in created), 'an undefined cwd must be absent, not a key with no value')
+  })
+
+  it('sends its setup message before the user can type', async () => {    const { controller, calls } = fakeHost()
     const chat = createPanelChat({ controller })
 
     await chat.state('account-a')

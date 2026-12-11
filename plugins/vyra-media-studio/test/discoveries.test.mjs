@@ -70,7 +70,10 @@ describe('adapter · parsing', () => {
     ]))
     assert.equal(leads.length, 1)
     assert.equal(leads[0].url, 'https://x/1')
-    assert.deepEqual(leads[0].stats, { likes: 12 })
+    // The numbers are labelled in Chinese now: both backends name the field
+    // themselves (`play`, `likes`, `views`), and one label per meaning keeps the
+    // list from showing a raw English keyword to the reader.
+    assert.deepEqual(leads[0].stats, { 点赞: 12 })
   })
 
   it('reads an object with the list under a usual key', () => {
@@ -246,6 +249,66 @@ describe('service · leads', () => {
     const saved = await h.service.discoveries.upsert(h.accountId, { title: '甲', url: 'https://x/1' })
     const result = await h.service.discoveries.update(other.account.id, saved.item.id, { title: '改' })
     assert.equal(result.ok, false)
+    await h.close()
+  })
+
+  it('deletes a batch and reports how many actually went', async () => {
+    const h = await harness('disc-bulk-del')
+    const ids = []
+    for (const n of [1, 2, 3]) {
+      const saved = await h.service.discoveries.upsert(h.accountId, { title: `lead ${n}`, url: `https://x/${n}` })
+      ids.push(saved.item.id)
+    }
+    // One id nobody has any more: the count must say four were asked for and
+    // three were removed, rather than claiming the whole batch.
+    const answer = await h.service.discoveries.removeMany(h.accountId, [...ids, 'gone-forever'])
+    assert.equal(answer.ok, true)
+    assert.equal(answer.removed, 3)
+    assert.equal(answer.missing, 1)
+    assert.equal(h.service.discoveries.list(h.accountId).items.length, 0)
+    await h.close()
+  })
+
+  it('refuses an empty batch rather than reporting a successful no-op', async () => {
+    const h = await harness('disc-bulk-empty')
+    const answer = await h.service.discoveries.removeMany(h.accountId, [])
+    assert.equal(answer.ok, false)
+    await h.close()
+  })
+
+  it('leaves another account its leads alone in a batch', async () => {
+    const h = await harness('disc-bulk-scope')
+    const other = await h.service.saveAccount({ name: 'other', who: 'a', situation: 'b', step: 'c', redLines: ['x'] })
+    const mine = await h.service.discoveries.upsert(h.accountId, { title: 'mine', url: 'https://x/1' })
+    const theirs = await h.service.discoveries.upsert(other.account.id, { title: 'theirs', url: 'https://x/2' })
+    const answer = await h.service.discoveries.removeMany(h.accountId, [mine.item.id, theirs.item.id])
+    assert.equal(answer.removed, 1)
+    assert.equal(h.service.discoveries.list(other.account.id).items.length, 1)
+    await h.close()
+  })
+
+  it('moves a batch to one status and rejects an unknown one', async () => {
+    const h = await harness('disc-bulk-status')
+    const a = await h.service.discoveries.upsert(h.accountId, { title: 'a', url: 'https://x/a' })
+    const b = await h.service.discoveries.upsert(h.accountId, { title: 'b', url: 'https://x/b' })
+    const yes = await h.service.discoveries.setStatusMany(h.accountId, [a.item.id, b.item.id], 'used')
+    assert.equal(yes.updated, 2)
+    assert.ok(h.service.discoveries.list(h.accountId).items.every((row) => row.status === 'used'))
+    const no = await h.service.discoveries.setStatusMany(h.accountId, [a.item.id], 'whatever')
+    assert.equal(no.ok, false)
+    await h.close()
+  })
+
+  it('points a lead at the file that was downloaded for it', async () => {
+    const h = await harness('disc-attach')
+    const saved = await h.service.discoveries.upsert(h.accountId, { title: 'v', url: 'https://x/v' })
+    const attached = await h.service.discoveries.attachFile(h.accountId, saved.item.id, {
+      path: 'C:/dl/v.mp4', kind: 'download',
+    })
+    assert.equal(attached.ok, true)
+    assert.equal(attached.item.localPath, 'C:/dl/v.mp4')
+    const empty = await h.service.discoveries.attachFile(h.accountId, saved.item.id, { path: '  ' })
+    assert.equal(empty.ok, false)
     await h.close()
   })
 })

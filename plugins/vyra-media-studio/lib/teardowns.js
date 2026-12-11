@@ -180,11 +180,31 @@ export function createTeardownService(store) {
 
   /** Attach the derived lists a page needs, without storing them. */
   function withStatus(row) {
+    // The source the teardown is about. Without it the page can edit five layers
+    // while showing none of the material they describe — the reader has to judge
+    // whether "钩子在第三秒" is right, and cannot without the thing itself.
+    const lead = row.discoveryId ? store.get('discoveries', row.discoveryId) : undefined
     return {
       ...row,
       missing: missingLayers(row.layers),
       layerStatus: layerStatus(row.layers),
       complete: row.completedAt !== null && row.completedAt !== undefined,
+      source: lead
+        ? {
+          id: lead.id,
+          title: lead.title,
+          url: lead.url,
+          platform: lead.platform,
+          author: lead.author ?? '',
+          excerpt: lead.excerpt ?? '',
+          // Truncated on purpose: the page shows an excerpt beside the layers,
+          // not a reader. The full body stays on the discovery record.
+          body: String(lead.body ?? '').slice(0, 20000),
+          cover: lead.cover ?? '',
+          mediaUrl: lead.mediaUrl ?? '',
+          images: Array.isArray(lead.images) ? lead.images.slice(0, 12) : [],
+        }
+        : null,
     }
   }
 

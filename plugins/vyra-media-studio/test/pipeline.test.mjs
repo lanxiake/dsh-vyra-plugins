@@ -24,7 +24,7 @@ import { descriptor, openStore } from '../lib/store.js'
 import { createService } from '../lib/service.js'
 import { attachPipeline } from '../lib/pipeline.js'
 import { classifyUrl, dedupeKey, keywordFilter, parseFeed, plainText } from '../lib/collect.js'
-import { MIN_SAMPLE, minePatterns, ratiosOf } from '../lib/research.js'
+import { MIN_SAMPLE, minePatterns, ratiosOf } from '../lib/patterns.js'
 import { buildOutline, buildPackage, checkPackage } from '../lib/packaging.js'
 
 let root

@@ -53,31 +53,6 @@ export function isLoopbackHostname(value) {
 }
 
 /**
- * Whether a request came from something other than a web page.
- *
- * The fence's job is to stop *another site* from driving this service. What
- * identifies another site is a label that says so: a `Sec-Fetch-Site` of
- * `cross-site`, or an `Origin` naming a host that is not this machine. A request
- * that carries neither still has to be admitted, because the desktop shell
- * proxies its own renderer's requests and may strip `Origin` while keeping
- * `Sec-Fetch-Site: same-origin` — a pair no browser produces for a cross-site
- * call.
- *
- * DNS rebinding stays covered by rule 1 (the `Host` must address the listener)
- * and by requiring the target to be loopback here. A hostile page cannot reach
- * this service by pretending: its fetch always carries either a foreign
- * `Origin` or `sec-fetch-site: cross-site`.
- *
- * @param {{ secFetchSite?: unknown, target?: object }} input
- * @returns {boolean}
- */
-function isLocalRequest({ secFetchSite, target }) {
-  const label = String(secFetchSite ?? '').toLowerCase()
-  if (label === 'cross-site') return false
-  return target !== undefined && isLoopbackHostname(target.hostname)
-}
-
-/**
  * Split an authority into its parts.
  * @param {string} value - `host`, `host:port`, or a full `scheme://...` origin.
  * @returns {{ hostname: string, host: string, port: string } | undefined}
@@ -142,11 +117,25 @@ export function fenceAllows({ method, origin, host, bindHost, secFetchSite, refe
   // Rules 2 and 3.
   const write = WRITE_METHODS.has(String(method ?? '').toUpperCase())
   const label = typeof origin === 'string' ? origin.trim() : ''
+  const site = String(secFetchSite ?? '').toLowerCase()
   if (label === '') {
     if (!write) return { ok: true }
-    // A write with no origin is admitted only when nothing says it came from
-    // another site; the labels are the only evidence either way.
-    if (isLocalRequest({ secFetchSite, target })) return { ok: true }
+    // A write with no `Origin` is admitted only on positive evidence that it
+    // came from this machine: the browser's own `same-origin` label, or no
+    // label at all from a client addressing this listener over loopback.
+    //
+    // The Host check is what keeps the desktop-shell case from becoming a hole.
+    // A non-browser client reaching the plugin on `127.0.0.1` is local; a
+    // request addressed to some other interface is not, however few headers it
+    // carries.
+    //
+    // A `same-site` (or `none`) label must not pass. The host serves on
+    // loopback, so any page served from `127.0.0.1` on another port is
+    // `same-site` — and a submit from such a page need not carry an `Origin` at
+    // all. Treating `same-site` as local evidence would let exactly that page
+    // write through this fence.
+    if (site === 'same-origin') return { ok: true }
+    if (site === '') return onLoopback ? { ok: true } : { ...FORBIDDEN }
     return { ...FORBIDDEN }
   }
   if (label.toLowerCase() === 'null') {

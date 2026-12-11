@@ -85,7 +85,12 @@ try {
     await new Promise((resolve) => setTimeout(resolve, 20))
   }
   check('plugin boots and creates the database file', existsSync(file))
-  check('registers one prefix route', ctx.routes.length === 1 && ctx.routes[0].kind === 'prefix')
+  // The plugin now mounts two prefixes: the API and the download folder the
+  // reader plays saved media from. The API must be first, because the host
+  // matches prefixes in registration order.
+  check('registers the API prefix first', ctx.routes.length === 2
+    && ctx.routes[0].kind === 'prefix' && ctx.routes[0].prefix === '/api/media-studio'
+    && ctx.routes[1].prefix === '/api/media-studio-files')
 
   const empty = await call(ctx, 'GET', '/api/media-studio/state')
   check('state answers with no account', empty.status === 200 && empty.ok === true && empty.activeAccountId === null)

@@ -27,7 +27,7 @@
  */
 
 import { checkSensitive } from './publish.js'
-import { labelOf } from './research.js'
+import { labelOf } from './patterns.js'
 
 /** Platform-specific limits, so a too-long title is caught before the platform. */
 export const PLATFORM_LIMITS = {

@@ -59,15 +59,29 @@ const local = await call('POST', '/api/media-studio/accounts', loopback, {
 })
 check('a local client may write', local.ok === true, JSON.stringify(local.errors ?? []))
 
-// 2. A browser write that lost its Origin but still labels itself.
+// 2. A browser write from this very page: the host page sends no `Origin` for a
+//    same-origin request, so a local request that carries none must be admitted.
+//    Refusing it would break every button on the page it is meant to protect.
 const browser = await call('DELETE', '/api/media-studio/trash/__nope', {
   host: '127.0.0.1:1',
   'sec-fetch-site': 'same-origin',
 })
-check('a labelled browser write is still refused', browser.status === 403, JSON.stringify(browser))
-check('the refusal carries what it saw', typeof browser.detail === 'string'
-  && browser.detail.includes('origin=(none)') && browser.detail.includes('sec-fetch-site=same-origin'),
-  browser.detail)
+// The fence let it through and the service answered "no such row": a 200 with
+// `ok:false`, not a 403. The distinction matters — one is a working request, the
+// other is the fence blocking the app's own writes.
+check('a same-origin write from the page is admitted', browser.status === 200
+  && browser.ok === false, JSON.stringify(browser))
+
+// A same-site label with no Origin is another localhost page on another port,
+// not this one, and it must not write.
+const nearMiss = await call('DELETE', '/api/media-studio/trash/__nope', {
+  host: '127.0.0.1:1',
+  'sec-fetch-site': 'same-site',
+})
+check('a same-site write with no origin is refused', nearMiss.status === 403, JSON.stringify(nearMiss))
+check('the refusal carries what it saw', typeof nearMiss.detail === 'string'
+  && nearMiss.detail.includes('origin=(none)') && nearMiss.detail.includes('sec-fetch-site=same-site'),
+  nearMiss.detail)
 
 // 3. A cross-site label is refused outright, read or write.
 const cross = await call('GET', '/api/media-studio/state', {

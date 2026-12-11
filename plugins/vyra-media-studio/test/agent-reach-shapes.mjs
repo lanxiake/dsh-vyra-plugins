@@ -8,7 +8,11 @@
  */
 
 import assert from 'node:assert/strict'
-import { parseChannels, parseSearchOutput, parseReadOutput } from '../lib/bridge/agent-reach.js'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+import { parseChannels, parseSearchOutput, parseReadOutput, setChannel } from '../lib/bridge/agent-reach.js'
 
 let failures = 0
 const check = (label, fn) => {
@@ -79,6 +83,52 @@ check('keeps the legacy plain-text read shape working', () => {
   assert.equal(parsed.title, '我的标题')
   assert.ok(parsed.body.includes('正文第一段'))
 })
+
+/**
+ * The CLI answers `{ ok: true, result: { removed: false } }` when asked to
+ * remove a channel it ships with. Trusting `ok` alone made the settings page
+ * announce "已停用" while the channel kept answering searches — a switch that
+ * lies. `setChannel` is driven through a fake executable to pin both answers.
+ */
+/**
+ * Drive `setChannel` through a stand-in executable.
+ *
+ * Node refuses to `execFile` a `.cmd` on Windows (EINVAL — batch files may not
+ * be spawned without a shell), so the stand-in cannot be a shim. It cannot be a
+ * bare script either, because `run()` passes only `(command, args)` and the
+ * adapter puts the subcommand first.
+ *
+ * The stand-in is therefore the real Node binary plus a preload flag: `-r` runs
+ * the script before the entry point, the script prints the payload and exits,
+ * and whatever subcommand the adapter appended is never reached. That keeps the
+ * production code path untouched — it still spawns, still reads `stdout`, still
+ * parses the envelope.
+ */
+const fakeCli = (payload) => {
+  const dir = mkdtempSync(join(tmpdir(), 'ms-fake-reach-'))
+  const script = join(dir, 'fake-reach.mjs')
+  writeFileSync(script, `process.stdout.write(${JSON.stringify(JSON.stringify(payload))});process.exit(0)\n`)
+  return { command: process.execPath, args: ['-r', script], cleanup: () => rmSync(dir, { recursive: true, force: true }) }
+}
+
+for (const [label, payload, wantOk] of [
+  ['a baseline channel that refuses removal is not reported as turned off',
+    { schema_version: 1, ok: true, action: 'remove', result: { channel: 'github', removed: false, warnings: [] } }, false],
+  ['a real removal is reported as turned off',
+    { schema_version: 1, ok: true, action: 'remove', result: { channel: 'xiaohongshu', removed: true } }, true],
+  ['a failed install carries the tool\'s own reason',
+    { schema_version: 1, ok: false, action: 'add', error: { code: 'NEED_SETUP', hint: 'no system Chrome was found' } }, false],
+]) {
+  const fake = fakeCli(payload)
+  try {
+    const answer = await setChannel('github', { enable: payload.action === 'add', ...fake })
+    const ok = answer.ok === wantOk
+    console.log(`${ok ? 'ok  ' : 'FAIL'} ${label} — ${answer.message}`)
+    if (!ok) failures += 1
+  } finally {
+    fake.cleanup()
+  }
+}
 
 console.log(failures === 0 ? '\nPASS' : `\n${failures} failure(s)`)
 if (failures) process.exitCode = 1

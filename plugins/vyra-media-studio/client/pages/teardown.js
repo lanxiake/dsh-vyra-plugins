@@ -1,4 +1,4 @@
-﻿/**
+/**
  * The teardown page: five layers on the left, the open layer on the right.
  *
  * The navigation carries a completion dot per layer, because the useful
@@ -51,7 +51,76 @@ const GAP_REAL = [
 /**
  * @param {{ state: object | null, reload: Function, toast: Function, focus?: string }} props
  */
-export function TeardownPage({ state, reload, toast, focus , go }) {
+/**
+ * The original material, shown beside the layers being filled.
+ *
+ * A teardown is a set of claims about a piece of content — where the hook lands,
+ * what the audience was meant to feel, which structure it borrows. Every one of
+ * them is checkable only against the content itself, so the page shows it:
+ * cover, title, author, and as much of the body as is useful, collapsed by
+ * default because a 15,000-word article would bury the form.
+ *
+ * @param {{ source: object }} props
+ */
+function SourceCard({ source }) {
+  const [expanded, setExpanded] = useState(false)
+  const body = String(source.body ?? '')
+  const long = body.length > 600
+  const shown = expanded || !long ? body : `${body.slice(0, 600)}…`
+
+  return h(Card, { title: '原文' },
+    h('div', { style: { display: 'flex', gap: 12, alignItems: 'flex-start' } },
+      source.cover
+        ? h('img', {
+          src: source.cover,
+          alt: '',
+          loading: 'lazy',
+          style: {
+            width: 96, height: 96, objectFit: 'cover', flex: '0 0 auto',
+            borderRadius: 'var(--gh-radius-input)', background: 'var(--gh-wash)',
+          },
+          // A dead cover link must not leave a broken-image glyph in the form.
+          onError: (event) => { event.currentTarget.style.display = 'none' },
+        })
+        : null,
+      h('div', { style: { flex: 1, minWidth: 0 } },
+        h('div', { style: { fontSize: 14.5, fontWeight: 600, lineHeight: 1.5 } }, source.title || '(没有标题)'),
+        h('div', { className: 'ms-muted', style: { fontSize: 12.5, marginTop: 4 } },
+          [source.platform, source.author].filter(Boolean).join(' · ') || '来源未标注'),
+        source.mediaUrl
+          ? h('div', { style: { marginTop: 8 } },
+            h('a', { href: source.mediaUrl, target: '_blank', rel: 'noreferrer', style: { fontSize: 12.5 } },
+              '打开视频原文件'))
+          : null,
+      ),
+    ),
+    body
+      ? h('div', {
+        style: {
+          marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--gh-line-soft)',
+          fontSize: 13, lineHeight: 1.8, whiteSpace: 'pre-wrap', wordBreak: 'break-word',
+          maxHeight: expanded ? 'none' : 260, overflow: 'auto',
+        },
+      }, shown)
+      : h('div', { className: 'ms-muted', style: { marginTop: 10, fontSize: 12.5 } },
+        '这条没有正文（视频类通常如此）。拆解请对照封面和原视频。'),
+    long
+      ? h('div', { style: { marginTop: 8 } },
+        h(Button, { small: true, onClick: () => setExpanded((value) => !value) },
+          expanded ? '收起正文' : `展开全文（${body.length} 字）`))
+      : null,
+    source.url
+      ? h('div', { style: { marginTop: 8 } },
+        h('a', { href: source.url, target: '_blank', rel: 'noreferrer', style: { fontSize: 12.5 } },
+          '在原站打开'))
+      : null,
+  )
+}
+
+/**
+ * @param {{ state: object | null, reload: Function, toast: Function, focus?: string, go?: Function }} props
+ */
+export function TeardownPage({ state, reload, toast, focus, go }) {
   const accountId = state?.activeAccountId ?? null
   const [items, setItems] = useState([])
   const [currentId, setCurrentId] = useState(null)
@@ -168,7 +237,12 @@ export function TeardownPage({ state, reload, toast, focus , go }) {
         })),
       ),
       h('div', { style: { flex: 1, minWidth: 0 } },
-        h(Card, { title: LAYERS.find((entry) => entry.id === layer)?.label },
+        // The material, beside the layers. Judging a teardown is impossible
+        // without the thing being torn down: "钩子在前三秒" cannot be checked
+        // against an empty page. This sits above the layer being edited so it
+        // stays visible while the reader fills each field.
+        current.source ? h(SourceCard, { source: current.source }) : null,
+        h(Card, { title: LAYERS.find((entry) => entry.id === layer)?.label, style: { marginTop: current.source ? 12 : 0 } },
           renderLayer(layer, draft, setField, personas),
           h('div', { className: 'ms-row', style: { marginTop: 10 } },
             h(Button, { variant: 'primary', onClick: saveLayer }, '保存这一层'),

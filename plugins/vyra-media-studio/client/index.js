@@ -37,15 +37,54 @@ const LABEL = '内容决策'
  * @param {object} ctx - the client context.
  */
 export function apply(ctx) {
-  ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: KEY }, MediaStudioApp))
+  // The client `sessions` service, read once at activation.
+  //
+  // This is what lets the panel show its **own** conversation instead of
+  // borrowing the page's. `ctx.get(name)` is the documented way to reach a host
+  // service; `ctx[name]` is the fallback for a context that exposes it directly.
+  //
+  // It is read here rather than inside the component because the service exists
+  // at activation, while the component may mount later. A missing service is not
+  // an error: the panel then inherits the page's session, which is what it did
+  // before this existed.
+  const sessions = (() => {
+    try {
+      if (typeof ctx.get === 'function') {
+        const got = ctx.get('sessions')
+        if (got) return got
+      }
+      return ctx.sessions ?? null
+    } catch {
+      return null
+    }
+  })()
+
+  // The studio page, plus — declared here, not filled — a session-scoped seat.
+  //
+  // That declaration is what makes the floating assistant possible. The
+  // framework only hands `SessionProvider` and `renderFactorySlot` to a `main`
+  // entry whose `children` lists a seat with `scope: 'session'`, and those two
+  // are the only way to render the host's real transcript and composer inside
+  // our own UI. The seat itself stays empty: what we want is the props, not a
+  // place for someone to render into.
+  ctx.slots.inject('main', () => ctx.slots.register(
+    { name: 'main', key: KEY, children: { 'media-studio.assistant': { kind: 'single', scope: 'session' } } },
+    (props) => MediaStudioApp({ ...props, sessions }),
+  ))
 
   // The assistant lives in the frame-wide overlay rather than inside `main`:
   // `main` scrolls, and a `fixed` panel inside a scroll container is at the
   // mercy of whichever ancestor establishes a containing block. The panel
   // decides for itself when to show, from the studio page's own mount state.
+  //
+  // It receives the host kit through `MediaStudioApp`, which is the component
+  // that gets `SessionProvider`/`renderFactorySlot` — the overlay registration
+  // is a sibling and never sees those props.
   ctx.slots.inject('shell.overlay', () => ctx.slots.register(
     { name: 'shell.overlay', id: `${KEY}-assistant` },
-    () => createElement(AssistantPanel, null),
+    // The overlay entry only exists to be a seat; the assistant itself is drawn
+    // by the studio app so it sits inside the tree that has the kit.
+    () => null,
   ))
 
   // The side-bar entry is registered immediately and only its disposal is

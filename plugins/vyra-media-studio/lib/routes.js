@@ -162,9 +162,13 @@ export function matchRoute(routes, method, pathname) {
  * @param {() => string | undefined} options.bindHost - the listener's bind address.
  * @param {(message: string, error?: unknown) => void} [options.log] - a sink for
  *   failures that must not reach the browser.
+ * @param {object} [options.ctx] - the plugin context, for the few routes that
+ *   need a host service (the model, for AI-assisted search). Passed through
+ *   rather than captured by the route table so a host without `llm` simply
+ *   finds nothing there.
  * @returns {(req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse) => Promise<void>}
  */
-export function createHandler({ routes, bindHost, log }) {
+export function createHandler({ routes, bindHost, log, ctx }) {
   return async function handle(req, res) {
     const seen = {
       method: req.method,
@@ -233,6 +237,7 @@ export function createHandler({ routes, bindHost, log }) {
         query: Object.fromEntries(url.searchParams),
         body,
         req,
+        ctx,
       })
       sendJson(res, 200, result ?? { ok: true })
     } catch (error) {
