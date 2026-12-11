@@ -13,6 +13,10 @@
 import { ASSET_TABLE } from './service.js'
 import { routeTable } from './routes.js'
 import { buildScheduleTask } from './schedule.js'
+import * as parsehub from './bridge/parsehub.js'
+import * as parsehubCookie from './bridge/parsehub-cookie.js'
+import * as research from './research.js'
+import * as trends from './trends.js'
 
 /** The four kinds accepted by the generic asset routes. */
 const ASSET_KINDS = Object.keys(ASSET_TABLE)
@@ -105,27 +109,159 @@ export function routesFor(service, reach, chat) {
     ['POST', '/reach/channels/:name', async ({ params, body }) => {
       const enable = body?.enabled !== false
       const answer = await reach.setChannel(params.name, { enable })
+      // `enabled` is what the channel is *now*, which is not the same as what was
+      // asked for: a baseline channel refuses to be removed and stays on.
       return { ok: answer.ok, ...answer, errors: answer.ok ? undefined : [answer.message] }
     }],
     ['POST', '/discoveries/search', async ({ body }) => {
       const accountId = accountOf(undefined, body)
-      const answer = await reach.search(body?.channel ?? 'xiaohongshu', body?.query)
-      if (!answer.ok) return { ok: false, errors: [answer.blocked], blocked: true }
-      const saved = []
-      for (const lead of answer.leads) {
-        const stored = await service.discoveries.upsert(accountId, {
-          title: lead.title, url: lead.url, excerpt: lead.excerpt ?? '', author: lead.author,
-          stats: lead.stats, channel: 'agent-reach', platform: body?.channel ?? '',
-        })
-        if (stored.ok) saved.push(stored.item)
+
+      // Several sources at once, each independent.
+      //
+      // The channels are searched concurrently because they are unrelated
+      // network calls — doing them in sequence makes a three-platform search take
+      // three times as long for no benefit. Each result carries its own status:
+      // one platform needing a login must not make the other two look empty, and
+      // the page has to be able to say "B站 找到 5 条，小红书 需要登录" rather
+      // than a single number with no explanation.
+      //
+      // `channels` is accepted as well as the older single `channel` so an open
+      // page that predates this change keeps working.
+      //
+      // An **empty** `channels` is refused rather than treated as "not given":
+      // a caller that sent `[]` meant "none", and silently searching a default
+      // platform would answer a question nobody asked while doing network work
+      // the user did not request.
+      const hasList = Array.isArray(body?.channels)
+      if (hasList && body.channels.length === 0) return { ok: false, errors: ['选一个搜索源'] }
+      const requested = hasList && body.channels.length > 0
+        ? body.channels
+        : [body?.channel ?? 'xiaohongshu']
+      const channels = [...new Set(requested.map((name) => String(name).trim()).filter(Boolean))].slice(0, 8)
+      const query = String(body?.query ?? '').trim()
+      if (query === '') return { ok: false, errors: ['先输入关键词'] }
+      if (channels.length === 0) return { ok: false, errors: ['选一个搜索源'] }
+
+      const results = await Promise.all(channels.map(async (channel) => {
+        const answer = await reach.search(channel, query)
+        if (!answer.ok) {
+          return { channel, ok: false, reason: answer.blocked, count: 0, items: [] }
+        }
+        const saved = []
+        for (const lead of answer.leads) {
+          const stored = await service.discoveries.upsert(accountId, {
+            title: lead.title,
+            url: lead.url,
+            excerpt: lead.excerpt ?? '',
+            // The body the search already brought back. Storing it is what makes
+            // a result readable in place: without it the page can only show the
+            // 200-character excerpt and has to send the user to the browser for
+            // the rest, which is the thing this page exists to avoid.
+            body: lead.body ?? '',
+            author: lead.author,
+            stats: lead.stats,
+            channel: 'agent-reach',
+            // The channel *is* the platform for a search result: the backend
+            // returns no `platform` field at all, so without this every lead
+            // shows an empty 平台 column even though it came from a named source.
+            platform: lead.platform || channel,
+          })
+          if (stored.ok) saved.push(stored.item)
+        }
+        return { channel, ok: true, count: saved.length, items: saved }
+      }))
+
+      const items = results.flatMap((entry) => entry.items)
+      // `ok` is about the search as a whole: it succeeded if at least one source
+      // answered. A total failure keeps the old shape (`blocked`) so the page's
+      // existing error path still fires.
+      const anyOk = results.some((entry) => entry.ok)
+      return {
+        ok: anyOk,
+        items,
+        results: results.map(({ items: _items, ...rest }) => rest),
+        ...(anyOk ? {} : { blocked: true, errors: [results[0]?.reason ?? '都没搜到'] }),
       }
-      return { ok: true, items: saved }
     }],
+    /**
+     * What each platform is talking about right now.
+     *
+     * The board half of the discovery page: no keyword needed, because the
+     * question is "what is happening" rather than "find me this". Each board
+     * carries its own `ok`, so one platform being unreachable shows up as a
+     * reason under that board instead of emptying the whole section.
+     */
+    ['GET', '/trends', async () => trends.readBoards()],
+
+    ['POST', '/discoveries/bulk', async ({ body }) => {
+      const accountId = accountOf(undefined, body)
+      const ids = Array.isArray(body?.ids) ? body.ids.map(String) : []
+      if (body?.action === 'delete') return service.discoveries.removeMany(accountId, ids)
+      if (body?.action === 'status') return service.discoveries.setStatusMany(accountId, ids, body?.status)
+      return { ok: false, errors: [`未知的批量操作 ${body?.action}`] }
+    }],
+    /**
+     * Read one lead's page, and remember what came back.
+     *
+     * This is the click that makes a captured row openable: it fills in the
+     * body, the cover and the media URL so the reader has something to show.
+     */
     ['POST', '/discoveries/read', async ({ body }) => {
       const accountId = accountOf(undefined, body)
-      const answer = await reach.read(body?.url)
+      const url = body?.url
+
+      // Two backends, tried in order, because they fail on different things.
+      //
+      // ParseHub reads 25 platforms and returns the body, the cover and the
+      // media URL together. Agent Reach's read returns `text`, which is null for
+      // every video page — that is why "read the article" did nothing on a
+      // Bilibili lead: the call succeeded and the body came back empty.
+      //
+      // **A body is not the only useful answer.** A video page has no article
+      // text by nature; what makes reading it worth doing is the cover and the
+      // direct media URL. Demanding a body would report "failed" for a read that
+      // actually brought back everything the page has.
+      const hub = await parsehub.parse(url)
+      const hubUseful = hub.ok && (hub.item.body.trim() !== '' || hub.item.mediaUrl !== '' || hub.item.cover !== '')
+      if (hubUseful) {
+        const stored = await service.discoveries.upsert(accountId, {
+          title: hub.item.title || url,
+          url: hub.item.url || url,
+          platform: hub.item.platform || body?.platform || '',
+          excerpt: hub.item.description.slice(0, 200),
+          body: hub.item.body,
+          cover: hub.item.cover,
+          mediaUrl: hub.item.mediaUrl,
+          mediaExt: hub.item.mediaExt,
+          images: hub.item.images,
+          channel: 'parsehub',
+        })
+        if (stored?.ok === false) return stored
+        return {
+          ok: true,
+          via: 'parsehub',
+          hasBody: hub.item.body.trim() !== '',
+          hasMedia: Boolean(hub.item.cover || hub.item.mediaUrl),
+          item: stored.item,
+        }
+      }
+
+      const answer = await reach.read(url)
       if (!answer.ok) {
-        return { ok: false, blocked: true, errors: [answer.blocked], reason: answer.blocked }
+        // When both refuse, the **specific** reason leads. "This platform needs
+        // a cookie, configure it in 采集来源" has a next step; "the page came back
+        // empty" does not. A generic shell-page message that hides the real
+        // blocker is how the earlier "read does nothing" complaint happened.
+        const specific = !hub.ok && hub.blocked !== undefined
+        const reasons = specific ? [hub.blocked, answer.blocked] : [answer.blocked]
+        return {
+          ok: false,
+          blocked: true,
+          errors: reasons,
+          reason: reasons[0],
+          alsoTried: hub.ok ? 'parsehub-found-nothing' : 'parsehub-refused',
+          parsehubSaid: hub.ok ? undefined : hub.blocked,
+        }
       }
       const stored = await service.discoveries.upsert(accountId, {
         title: answer.title, url: body?.url, body: answer.body, excerpt: answer.excerpt,
@@ -318,6 +454,28 @@ export function routesFor(service, reach, chat) {
       params.id, body ?? {},
     )],
 
+    /**
+     * Ask the model to turn one sentence into search terms.
+     *
+     * It plans and returns; it does not search. The page shows the terms before
+     * anything runs, so the user can fix a bad split instead of watching an AI
+     * silently search for the wrong thing.
+     */
+    ['POST', '/research/plan', async ({ body, ctx }) => research.plan(ctx, {
+      question: body?.question,
+      sources: body?.sources,
+    })],
+    /**
+     * Ask the model which of these results are worth reading.
+     *
+     * Nothing is deleted: the answer is a suggestion attached to the rows, and
+     * the page shows it. Filtering is the user's call.
+     */
+    ['POST', '/research/triage', async ({ body, ctx }) => research.triage(ctx, {
+      question: body?.question,
+      items: Array.isArray(body?.items) ? body.items : [],
+    })],
+
     // ---------------------------------------------------------- housekeeping
     ['GET', '/today', async ({ query }) => service.house.today(accountOf(query))],
     ['GET', '/trash', async ({ query }) => service.house.listTrash(accountOf(query))],
@@ -339,14 +497,167 @@ export function routesFor(service, reach, chat) {
     }],
     ['POST', '/import', async ({ body }) => service.house.importAll(body?.document)],
 
+    // ------------------------------------------------------------ parsehub
+    //
+    // The other half of collection. Agent Reach *searches* a few platforms; it
+    // cannot read Douyin, Zhihu, Weibo or WeChat at all, and it never returns an
+    // image or a video URL. ParseHub does exactly that for 25 platforms and
+    // cannot search — so a pasted link comes here and a keyword goes to Reach.
+    ['POST', '/discoveries/parse', async ({ body }) => {
+      const accountId = accountOf(undefined, body)
+      const answer = await parsehub.parse(body?.url)
+      if (!answer.ok) return { ok: false, errors: [answer.blocked], blocked: true }
+      // A parsed link becomes a lead like any other. `upsert` already dedupes by
+      // URL, so pasting the same link twice updates one record instead of making
+      // two — and the media fields ride along in that one write, so the list, the
+      // reader and the teardown page all have something to show immediately.
+      const saved = await service.discoveries.upsert(accountId, {
+        title: answer.item.title || answer.item.url,
+        url: answer.item.url || body?.url,
+        platform: answer.item.platform,
+        excerpt: answer.item.description.slice(0, 200),
+        body: answer.item.body,
+        cover: answer.item.cover,
+        mediaUrl: answer.item.mediaUrl,
+        mediaExt: answer.item.mediaExt,
+        images: answer.item.images,
+      })
+      if (saved?.ok === false) return saved
+      return { ok: true, item: answer.item, saved: saved.item }
+    }],
+    ['POST', '/discoveries/refresh', async ({ body }) => {
+      // Re-read a lead that was stored before the field mapping was fixed.
+      //
+      // Leads captured by the old code have an empty platform, an empty excerpt
+      // and no numbers, even though the backend supplied them — the data was
+      // dropped on the way in, not lost on the way out. Re-reading repairs them,
+      // and reading is also what fills in a body, so the button does useful work
+      // even for a lead that was fine.
+      const accountId = accountOf(undefined, body)
+      const id = String(body?.id ?? '')
+      const row = service.discoveries.list(accountId).items.find((entry) => entry.id === id)
+      if (!row) return { ok: false, errors: ['找不到这条线索'] }
+      const url = row.url
+      if (!url) return { ok: false, errors: ['这条没有链接，只能手动补'] }
+
+      // The platform comes from the source when the record does not know it.
+      const platform = row.platform || row.channel || ''
+
+      const hub = await parsehub.parse(url)
+      const useful = hub.ok && (hub.item.body.trim() !== '' || hub.item.mediaUrl !== '' || hub.item.cover !== '')
+      if (useful) {
+        const stored = await service.discoveries.upsert(accountId, {
+          title: hub.item.title || row.title,
+          url,
+          platform: hub.item.platform || platform,
+          excerpt: row.excerpt || hub.item.description.slice(0, 200),
+          body: hub.item.body || row.body,
+          cover: hub.item.cover,
+          mediaUrl: hub.item.mediaUrl,
+          mediaExt: hub.item.mediaExt,
+          images: hub.item.images,
+          channel: row.channel,
+        })
+        if (stored?.ok === false) return stored
+        return { ok: true, via: 'parsehub', item: stored.item }
+      }
+
+      const answer = await reach.read(url)
+      if (!answer.ok) return { ok: false, blocked: true, errors: [answer.blocked] }
+      const stored = await service.discoveries.upsert(accountId, {
+        title: answer.title || row.title,
+        url,
+        body: answer.body,
+        excerpt: answer.excerpt || row.excerpt,
+        author: answer.author || row.author,
+        platform,
+        channel: row.channel,
+      })
+      if (stored?.ok === false) return stored
+      return { ok: true, via: 'agent-reach', item: stored.item }
+    }],
+
+    ['GET', '/parsehub/platforms', async () => {      const answer = await parsehub.platforms()
+      // The cookie state rides along: the settings page needs "which platforms
+      // exist" and "which already have a login" together, and two round trips
+      // would let the two lists disagree for a moment.
+      const stored = await parsehubCookie.listStored()
+      return {
+        ok: true,
+        ...answer,
+        withCookie: stored.platforms,
+        cookieDirectory: stored.directory,
+      }
+    }],
+    ['POST', '/parsehub/cookie', async ({ body }) => {
+      const saved = await parsehubCookie.save(body?.platform, body?.cookie)
+      if (!saved.ok) return { ok: false, errors: [saved.message] }
+      return { ok: true, platforms: saved.platforms }
+    }],
+    ['DELETE', '/parsehub/cookie/:platform', async ({ params }) => {
+      const cleared = await parsehubCookie.clear(params.platform)
+      if (!cleared.ok) return { ok: false, errors: [cleared.message] }
+      return { ok: true, platforms: cleared.platforms }
+    }],
+    ['POST', '/discoveries/download', async ({ body }) => {
+      // Downloads land in one folder beside the plugin's own data, so a user can
+      // find them without hunting through the workspace. `reach.downloadDir`
+      // supplies it when the host provided one.
+      const directory = downloadDirOf(reach)
+      if (!directory) return { ok: false, errors: ['没有可用的下载目录'] }
+      const answer = await parsehub.download(body?.url, directory)
+      if (!answer.ok) return { ok: false, errors: [answer.blocked], blocked: true }
+      // A bare download leaves the lead unopenable: the file exists but nothing
+      // points at it. Attaching the first file to the lead is what turns the
+      // download into "I can now read this here", and the reader is the whole
+      // reason the button exists.
+      const attached = body?.id
+        ? await service.discoveries.attachFile(
+          accountOf(undefined, body), String(body.id), { path: answer.files[0], kind: 'download' },
+        )
+        : undefined
+      return { ok: true, directory: answer.directory, files: answer.files, item: attached?.item }
+    }],
+    /**
+     * Open what was saved on disk for one lead.
+     *
+     * Two things a page cannot do by itself: show a local video and show local
+     * text. Text is read here and returned, so the reader shows the copy that
+     * was actually saved rather than a fresh fetch that may now be blocked.
+     */
+    ['GET', '/discoveries/:id/local', async ({ params, query }) => {
+      const accountId = accountOf(query)
+      const row = service.discoveries.list(accountId).items.find((entry) => entry.id === params.id)
+      if (!row) return { ok: false, errors: ['找不到这条线索'] }
+      if (!row.localPath) return { ok: false, errors: ['这条还没下载到本地'] }
+      const saved = await parsehub.readLocal(row.localPath)
+      if (!saved.ok) return { ok: false, errors: [saved.message] }
+      return {
+        ok: true,
+        kind: saved.kind,
+        text: saved.text,
+        size: saved.size,
+        path: row.localPath,
+        // A player needs a URL, not a path, and the page already knows where the
+        // download folder is served from.
+        url: `/api/media-studio-files/${encodeURIComponent(row.localPath.split(/[/\\]/u).pop() ?? '')}`,
+      }
+    }],
+
     // ----------------------------------------------------------------- chat    //
     // The floating panel is a window onto a real DSH Session, so these four
     // routes are the whole of its transport: read the transcript, deliver a
     // message, stop a turn, start over. `chat` is absent on a host that has no
     // `sessionController`, and the panel then reports that honestly instead of
     // failing at send time.
-    ['GET', '/chat/state', async ({ query }) => chatState(chat, accountOf(query))],
-    ['POST', '/chat/send', async ({ body }) => chatSend(chat, accountOf(undefined, body), body?.text)],
+    ['GET', '/chat/state', async ({ query }) => {
+      const accountId = accountOf(query)
+      return chatState(chat, accountId, accountNameOf(service, accountId))
+    }],
+    ['POST', '/chat/send', async ({ body }) => {
+      const accountId = accountOf(undefined, body)
+      return chatSend(chat, accountId, accountNameOf(service, accountId), body?.text)
+    }],
     ['POST', '/chat/stop', async ({ body }) => chatStop(chat, accountOf(undefined, body))],
     ['POST', '/chat/reset', async ({ body }) => chatReset(chat, accountOf(undefined, body))],
   ]
@@ -375,13 +686,43 @@ async function chatCall(chat, run) {
   }
 }
 
-const chatState = (chat, accountId) => chatCall(chat, (c) => c.state(accountId))
-const chatSend = (chat, accountId, text) => chatCall(chat, (c) => c.send(accountId, text))
+const chatState = (chat, accountId, accountName) => chatCall(chat, (c) => c.state(accountId, accountName))
+const chatSend = (chat, accountId, accountName, text) => chatCall(chat, (c) => c.send(accountId, accountName, text))
 const chatStop = (chat, accountId) => chatCall(chat, (c) => c.stop(accountId))
 const chatReset = (chat, accountId) => chatCall(chat, (c) => c.reset(accountId))
 
+/**
+ * The account's display name, for the title of its panel session.
+ *
+ * A failure here is not worth failing the route over: the title falls back to
+ * the generic one, and a nameless session is a cosmetic problem, not a broken
+ * conversation.
+ */
+function accountNameOf(service, accountId) {
+  try {
+    return service.listAccounts().find((entry) => entry.id === accountId)?.name ?? ''
+  } catch {
+    return ''
+  }
+}
 
-/** Which table a trashed kind came from, for the delete-by-kind route. */
+
+/**
+ * Where a download lands.
+ *
+ * One place, so the download route and the reader that opens the file agree.
+ * The adapter knows the plugin's data folder; without it there is no safe
+ * guess, because a relative path would land wherever the host happened to be
+ * running from.
+ */
+function downloadDirOf(reach) {
+  if (typeof reach?.downloadDir === 'function') return reach.downloadDir()
+  return reach?.dataDir ? `${reach.dataDir}/downloads` : ''
+}
+
+/**
+ * Which table a trashed kind came from, for the delete-by-kind route.
+ */
 const TRASH_TABLE = {
   discovery: 'discoveries',
   teardown: 'teardowns',

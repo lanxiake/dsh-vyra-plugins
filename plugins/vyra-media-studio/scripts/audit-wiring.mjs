@@ -33,7 +33,20 @@ const stylesIdx = app.indexOf('h(Styles)')
 checks.push(['Styles is inside the .ms-root element', rootIdx !== -1 && stylesIdx > rootIdx])
 
 // 5. The entry point must mount the app component into the main slot.
-checks.push(['index.js registers MediaStudioApp in main', /slots\.register\(\{\s*name:\s*'main'[\s\S]*\},\s*MediaStudioApp\)/.test(entry)])
+checks.push(['index.js registers MediaStudioApp in main',
+  /slots\.register\([\s\S]{0,400}?MediaStudioApp/.test(entry)])
+
+/* 5b. The assistant renders the host's own transcript and composer, which needs
+ *     the props the framework only gives a registration whose `children` lists a
+ *     session-scoped seat. Without that declaration the panel silently falls
+ *     back to plain bubbles — which is exactly what it looked like before, and
+ *     why this check exists. */
+checks.push(['main declares a session-scoped child seat',
+  /slots\.register\(\s*\{\s*name:\s*'main'[\s\S]*?children:[\s\S]*?scope:\s*'session'/.test(entry)])
+checks.push(['the app receives the host kit as props',
+  /export function MediaStudioApp\(\{[\s\S]*?SessionProvider/.test(app)])
+checks.push(['the app renders the assistant with that kit',
+  /h\(AssistantPanel,\s*\{[\s\S]*?SessionProvider/.test(app)])
 
 /* 6. The guide has to be reachable from the shell, not merely exist as a file.
  *    A dialog nothing renders is the same as no dialog, and this is exactly the
@@ -57,7 +70,11 @@ checks.push(['nav offers 研究', /id:\s*'research'/.test(app)])
 checks.push(['nav offers 发布包', /id:\s*'packages'/.test(app)])
 checks.push(['renderPage reaches 研究', /page === 'research'/.test(app)])
 checks.push(['renderPage reaches 发布包', /page === 'packages'/.test(app)])
-checks.push(['发现 mounts the source collector', /SourceCard/.test(readFileSync('client/pages/discover.js', 'utf8'))])
+// The collector moved to the source settings page when the 发现 page became a
+// one-screen wall: a polling source is configured once, not chosen per search,
+// so it does not belong in front of the results.
+checks.push(['the collector is reachable from the source settings',
+  /SourceCard/.test(readFileSync('client/pages/sources.js', 'utf8'))])
 
 /* 8. The loop page is the only place that explains the order of the eight
  *    steps. If it loses its nav entry or its route, the explanation becomes a
@@ -90,7 +107,7 @@ checks.push(['the draft dialog calls the outline route', /\/drafts\/\$\{draft\.i
  *     panel knows to appear, and the host actually serves the four chat routes.
  *     Any one of them missing leaves a panel that opens onto nothing. */
 const panel = readFileSync('client/panel/panel.js', 'utf8')
-checks.push(['index.js registers the assistant in shell.overlay', /slots\.register\(\s*\{\s*name:\s*'shell\.overlay'[\s\S]*?AssistantPanel/.test(entry)])
+checks.push(['index.js keeps the overlay seat', /'shell\.overlay'/.test(entry)])
 /* 12. The launcher must not depend on another slot's mount state.
  *     An earlier version published the page's presence into a module-level
  *     store that the overlay subscribed to. Two slot registrations the host
@@ -127,6 +144,111 @@ checks.push(['the page toggles a channel over the wire', /post\(`\/reach\/channe
 checks.push(['the page surfaces the tool\'s own reason', /answer\?\.errors/.test(reachPage)])
 checks.push(['the host serves the catalogue', /'GET', '\/reach\/channels'/.test(api)])
 checks.push(['the host serves the toggle', /'POST', '\/reach\/channels\/:name'/.test(api)])
+
+/* 14. ParseHub, the second collection backend. Its whole value is that a pasted
+ *     link becomes a stored lead with its cover and media. The page no longer
+ *     offers a paste box of its own — a link is now pasted where it is read —
+ *     but the routes and the adapter still have to be there, because the reader
+ *     calls them the moment a stored result has no body. */
+const discoverPage = readFileSync('client/pages/discover.js', 'utf8')
+checks.push(['the reader falls back to a full parse', /post\('\/discoveries\/read'/.test(discoverPage)])
+checks.push(['the host serves the parse route', /'POST', '\/discoveries\/parse'/.test(api)])
+checks.push(['the host serves the download route', /'POST', '\/discoveries\/download'/.test(api)])
+checks.push(['the host serves the platform list', /'GET', '\/parsehub\/platforms'/.test(api)])
+
+const parsehubAdapter = readFileSync('lib/bridge/parsehub.js', 'utf8')
+checks.push(['the adapter parses, downloads and lists platforms',
+  /export async function parse\b/.test(parsehubAdapter)
+  && /export async function download\b/.test(parsehubAdapter)
+  && /export async function platforms\b/.test(parsehubAdapter)])
+checks.push(['the adapter keeps UTF-8 output intact',
+  /PYTHONIOENCODING/.test(parsehubAdapter)])
+
+/* 15. Reading an article, and seeing it while tearing it down. Both were the
+ *     user's complaint: "read the article does nothing" and "how do I judge the
+ *     teardown without the article". The server side of each has one link that
+ *     must not quietly disappear in a refactor. */
+checks.push(['reading tries the parser before the search backend',
+  /const hub = await parsehub\.parse\(url\)[\s\S]{0,3000}?reach\.read\(url\)/.test(api)])
+checks.push(['a video with no body still counts as read',
+  /hub\.item\.mediaUrl !== '' \|\| hub\.item\.cover !== ''/.test(api)])
+checks.push(['teardowns carry their source material',
+  /source: lead[\s\S]{0,400}?body: String\(lead\.body/.test(readFileSync('lib/teardowns.js', 'utf8'))])
+const teardownPage = readFileSync('client/pages/teardown.js', 'utf8')
+checks.push(['the teardown page draws the source', /function SourceCard/.test(teardownPage)
+  && /current\.source \? h\(SourceCard/.test(teardownPage)])
+
+/* 16. The cookie entry point. `ph set cookie` needs a terminal, so the button
+ *     writes the file the CLI reads. Three links make that true, and one of them
+ *     — the config path — is silently wrong if it drifts: the plugin would save a
+ *     cookie the CLI never sees, and the page would say "saved". */
+const cookieBridge = readFileSync('lib/bridge/parsehub-cookie.js', 'utf8')
+checks.push(['the host serves the cookie routes',
+  /'POST', '\/parsehub\/cookie'/.test(api) && /'DELETE', '\/parsehub\/cookie\/:platform'/.test(api)])
+checks.push(['the settings page draws a cookie form', /function ParsehubCard/.test(reachPage)
+  && /post\('\/parsehub\/cookie'/.test(reachPage)])
+checks.push(['the cookie path follows platformdirs, not the obvious guess',
+  /LOCALAPPDATA[\s\S]{0,80}'parsehub', 'parsehub'/.test(cookieBridge)])
+checks.push(['a saved cookie is never returned to the page',
+  !/return \{[^}]*cookie\s*:/u.test(cookieBridge.replace(/\/\*[\s\S]*?\*\//gu, ''))])
+
+/* 17. Search. One keyword goes to one platform — the eight-way switch was cut
+ *     because choosing a source was a decision the page could make for you. The
+ *     host still answers per source and still refuses an empty set, because the
+ *     page sends exactly one and a bug there must not become a silent default. */
+checks.push(['the page sends the chosen source', /channels: \[source\]/.test(discoverPage)])
+checks.push(['the page lets the source be changed', /className: 'ms-chip'[\s\S]{0,160}?'aria-pressed':/.test(discoverPage)])
+checks.push(['the host searches every requested source', /Promise\.all\(channels\.map/.test(api)])
+checks.push(['the host reports each source separately', /results: results\.map/.test(api)])
+checks.push(['an empty source set is refused', /body\.channels\.length === 0\) return \{ ok: false/u.test(api)])
+
+/* 18. The result wall is two collapsible card sections: 热榜 and 搜到这些. Every
+ *     claim below has a way of being quietly false — a section that cannot
+ *     collapse, a card that calls a two-sentence snippet "有全文", a board that
+ *     takes the other board down when it fails. */
+checks.push(['results render as cards', /ms-leadgrid/.test(discoverPage) && !/ms-table/.test(discoverPage)])
+checks.push(['both sections collapse', /data-collapsed/.test(discoverPage)
+  && /setHotOpen/.test(discoverPage) && /setArticlesOpen/.test(discoverPage)])
+checks.push(['a card says whether it is readable', /FULL_TEXT_FLOOR/.test(discoverPage)
+  && /有全文/.test(discoverPage) && /只有摘要/.test(discoverPage)])
+checks.push(['a result opens in a full-screen reader', /function ReaderDialog/.test(discoverPage)
+  && /post\('\/discoveries\/read'/.test(discoverPage)])
+checks.push(['a result can be saved as a lead', /post\('\/discoveries',/.test(discoverPage)])
+checks.push(['a result can be torn down', /post\('\/teardowns'/.test(discoverPage)])
+checks.push(['the host serves one batch route', /'POST', '\/discoveries\/bulk'/.test(api)
+  && /removeMany\(accountId, ids\)/.test(api)])
+checks.push(['a download attaches to its lead', /attachFile\(/.test(api)
+  && /'GET', '\/discoveries\/:id\/local'/.test(api)])
+checks.push(['downloaded media is served from a fenced folder', /DOWNLOAD_PREFIX/.test(readFileSync('lib/media.js', 'utf8'))
+  && /fileWithin/.test(readFileSync('lib/media.js', 'utf8'))
+  && /createMediaHandler/.test(readFileSync('index.js', 'utf8'))])
+
+/* 19. The boards. Three things keep them honest: one board failing must not blank
+ *     the section, the B站 call must carry the headers that stop its anti-bot
+ *     code, and a search result's body must survive the trip into the store —
+ *     that last one is what makes "有全文" true rather than decorative. */
+const trendsModule = readFileSync('lib/trends.js', 'utf8')
+const reachBridge = readFileSync('lib/bridge/agent-reach.js', 'utf8')
+checks.push(['the host serves the boards', /'GET', '\/trends'/.test(api)])
+checks.push(['each board carries its own failure', /ok: false,?\s*\n?\s*items: \[\],?\s*\n?\s*reason/.test(trendsModule)])
+checks.push(['the B站 call sends the headers its anti-bot check wants',
+  /'accept-language'/.test(trendsModule) && /origin: 'https:\/\/www\.bilibili\.com'/.test(trendsModule)])
+checks.push(['a search result keeps its body', /body: typeof text === 'string' \? text : ''/.test(reachBridge)])
+checks.push(['the search route stores that body', /body: lead\.body \?\? ''/.test(api)])
+checks.push(['the page reads the boards', /get\('\/trends'\)/.test(discoverPage)])
+
+/* 20. AI-assisted search. The page no longer shows the two AI buttons — the word
+ *     splitter and the batch verdict added a step between wanting a topic and
+ *     seeing one. The routes stay, because they are useful to anything else that
+ *     wants to ask the model a question, and each still has to be able to say
+ *     "no" rather than pretend a call it did not make succeeded. */
+const research = readFileSync('lib/research.js', 'utf8')
+checks.push(['the AI plan and triage routes exist', /'POST', '\/research\/plan'/.test(api)
+  && /'POST', '\/research\/triage'/.test(api)])
+checks.push(['the model route follows the agent default', /agentDefaultModel/.test(research)
+  && /currentSelection/.test(research)])
+checks.push(['a failed plan says why instead of searching anyway', /模型没按格式|模型没给出可用的搜索词/u.test(research)])
+checks.push(['an unmentioned result is kept, not dropped', /没提到/u.test(research)])
 
 let failed = 0
 for (const [label, ok] of checks) {

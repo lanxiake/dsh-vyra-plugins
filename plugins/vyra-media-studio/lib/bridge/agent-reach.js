@@ -207,18 +207,27 @@ export async function catalog({ command = 'agent-reach' } = {}) {
  * state rather than as a thrown error — the settings page has to be able to say
  * "Xiaohongshu needs a browser" instead of "failed".
  *
+ * **`ok` alone does not mean it worked.** `remove` answers
+ * `{ ok: true, result: { removed: false } }` for a channel the CLI considers part
+ * of its baseline: nothing was uninstalled, the channel still answers searches.
+ * Reporting that as "已停用" is the exact lie this module exists to prevent, so
+ * the result's own flags decide the answer, not the exit status.
+ *
  * @param {string} channel
- * @param {{ enable: boolean, command?: string }} options
+ * @param {{ enable: boolean, command?: string, args?: string[] }} options
  * @returns {Promise<{ ok: boolean, channel: string, enabled: boolean, message: string }>}
  */
-export async function setChannel(channel, { enable, command = 'agent-reach' } = {}) {
+export async function setChannel(channel, { enable, command = 'agent-reach', args = [] } = {}) {
   const name = String(channel ?? '').trim()
   if (!/^[a-z][a-z0-9-]*$/iu.test(name)) {
     return { ok: false, channel: name, enabled: false, message: '渠道名不合法' }
   }
   const verb = enable ? 'add' : 'remove'
   try {
-    const { stdout } = await run(command, [verb, name], { timeout: CHANNEL_TIMEOUT_MS, maxBuffer: MAX_OUTPUT_BYTES })
+    const { stdout } = await run(command, [...args, verb, name], {
+      timeout: CHANNEL_TIMEOUT_MS,
+      maxBuffer: MAX_OUTPUT_BYTES,
+    })
     let envelope
     try {
       envelope = JSON.parse(String(stdout))
@@ -233,6 +242,24 @@ export async function setChannel(channel, { enable, command = 'agent-reach' } = 
       const hint = envelope?.error?.hint ?? envelope?.error?.message ?? '没成功'
       return { ok: false, channel: name, enabled: false, message: hint }
     }
+
+    // A successful process that changed nothing is not a switch being flipped.
+    if (!enable) {
+      const removed = envelope?.result?.removed
+      if (removed === false) {
+        const warnings = Array.isArray(envelope?.result?.warnings) ? envelope.result.warnings : []
+        return {
+          ok: false,
+          channel: name,
+          enabled: true,
+          // Keep it in the reader's terms: the channel still works, and the
+          // reason is that this one ships with the tool.
+          message: warnings[0]
+            ?? '这个渠道是 Agent Reach 自带的，工具不让卸。要停用它，得在它的配置里关，而不是删工具。',
+        }
+      }
+    }
+
     return {
       ok: true,
       channel: name,
@@ -290,17 +317,82 @@ export function parseSearchOutput(text) {
 }
 
 /** Coerce one loose record from a CLI into the lead shape. */
+/**
+ * How the numbers are named by each backend.
+ *
+ * They are not nested under `stats` — the real payload puts them at the top of
+ * `raw` and calls them `play`, `view`, `like`… So a reader that only looked at
+ * `item.stats` recorded `null` for every lead, and the list showed an empty
+ * 互动 column for results that had hundreds of views. This map is written from
+ * the actual output of `agent-reach <channel> search`.
+ */
+const STAT_KEYS = {
+  play: '播放',
+  view: '播放',
+  views: '播放',
+  like: '点赞',
+  likes: '点赞',
+  favorite: '收藏',
+  collects: '收藏',
+  collect: '收藏',
+  share: '分享',
+  shares: '分享',
+  comment: '评论',
+  comments: '评论',
+  danmaku: '弹幕',
+  coin: '投币',
+  duration: '时长',
+  duration_seconds: '时长秒',
+}
+
+/**
+ * Pull whatever numbers a result carries into one flat object.
+ *
+ * Both the top level and `raw` are searched, because the two backends disagree
+ * about nesting: ParseHub keeps a `stats` block, Agent Reach spreads the numbers
+ * across `raw`. Missing keys are omitted rather than zero-filled — "0 播放" and
+ * "没有拿到播放数" are different facts.
+ *
+ * @param {object} item
+ * @returns {Record<string, number> | undefined}
+ */
+export function collectStats(item) {
+  const sources = [item, item?.raw, item?.stats, item?.raw?.stats, item?.media]
+  const found = {}
+  for (const source of sources) {
+    if (!source || typeof source !== 'object') continue
+    for (const [key, label] of Object.entries(STAT_KEYS)) {
+      const value = source[key]
+      if (typeof value === 'number' && Number.isFinite(value)) found[label] = value
+    }
+  }
+  return Object.keys(found).length > 0 ? found : undefined
+}
+
 function normalizeLead(item) {
   if (typeof item === 'string') return { url: /^https?:/iu.test(item) ? item : '', title: item }
   const url = item?.url ?? item?.link ?? item?.href ?? ''
-  const title = item?.title ?? item?.name ?? item?.text ?? ''
-  const stats = item?.stats ?? (typeof item?.likes === 'number' ? { likes: item.likes } : undefined)
+  const title = item?.title ?? item?.name ?? item?.text?.title ?? ''
+  // The description lives in different places per channel: a hint from the raw
+  // block, the summary line, or the first part of the text body.
+  const text = typeof item?.text === 'string' ? item.text : item?.text?.content
+  const excerpt = item?.excerpt ?? item?.desc ?? item?.description ?? item?.raw?.description
+    ?? item?.raw?.summary ?? item?.raw?.content
+    ?? (typeof text === 'string' ? text.slice(0, 200) : '')
   return {
     url: String(url),
     title: String(title || url),
-    excerpt: item?.excerpt ?? item?.desc ?? item?.description ?? '',
-    author: item?.author ?? item?.user ?? undefined,
-    stats,
+    excerpt: String(excerpt ?? ''),
+    // The whole body, not a summary.
+    //
+    // `agent-reach <channel> web search` puts the extracted page text in `text`,
+    // and that field is sometimes a full article (thousands of characters) and
+    // sometimes only a two-sentence snippet. Keeping all of it is what lets the
+    // page say "有全文" and open it in place instead of sending the user to the
+    // browser; truncating it here would make every result look like a summary.
+    body: typeof text === 'string' ? text : '',
+    author: item?.author?.name ?? item?.author ?? item?.user?.name ?? item?.user ?? item?.raw?.owner?.name ?? undefined,
+    stats: collectStats(item),
   }
 }
 

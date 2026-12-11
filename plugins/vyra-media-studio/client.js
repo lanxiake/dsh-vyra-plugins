@@ -25,7 +25,7 @@ __export(index_exports, {
   inject: () => inject
 });
 module.exports = __toCommonJS(index_exports);
-var import_react21 = require("react");
+var import_react20 = require("react");
 
 // client/app.js
 var import_react18 = require("react");
@@ -499,6 +499,116 @@ var STYLES = [
   ".ms-table td.ms-cellmain { font-weight: 600; max-width: 360px; color: var(--gh-ink-strong); }",
   ".ms-cellnum { font-variant-numeric: tabular-nums; color: var(--gh-ink-2); }",
   ".ms-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }",
+  /* ── lead cards ────────────────────────────────────────────── */
+  /* A wall of cards rather than a table row per result. A table forces every
+     field into a column, so a platform that reports only 播放 and a platform that
+     reports nothing look the same, and a title long enough to matter eats the
+     row. A card holds the cover, the title on two lines, and the numbers the
+     platform actually sent, which is how the platform itself shows it. */
+  ".ms-leadgrid {",
+  "  display: grid; gap: 14px; min-width: 0;",
+  "  grid-template-columns: repeat(auto-fill, minmax(268px, 1fr));",
+  "}",
+  ".ms-lead {",
+  "  display: flex; flex-direction: column; min-width: 0; overflow: hidden;",
+  "  border-radius: var(--gh-radius-card); border: 1px solid var(--gh-line);",
+  "  background-color: var(--gh-surface);",
+  "  transition: transform var(--gh-slow) var(--gh-ease), box-shadow var(--gh-slow) var(--gh-ease),",
+  "    border-color var(--gh-slow) var(--gh-ease);",
+  "}",
+  ".ms-lead:hover {",
+  "  transform: translateY(calc(var(--gh-float) * -1));",
+  "  box-shadow: var(--gh-shadow-hover); border-color: var(--gh-line-strong);",
+  "}",
+  '.ms-lead[data-picked="true"] { border-color: var(--gh-accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--gh-accent) 22%, transparent); }',
+  ".ms-leadcover {",
+  "  position: relative; display: block; padding: 0; margin: 0; border: 0; width: 100%;",
+  "  aspect-ratio: 16 / 9; overflow: hidden; cursor: pointer;",
+  "  background-color: var(--gh-wash); color: var(--gh-ink-3);",
+  "  font-family: inherit; font-size: 13px;",
+  "  display: flex; align-items: center; justify-content: center;",
+  "}",
+  ".ms-leadcover img { width: 100%; height: 100%; object-fit: cover; display: block; }",
+  ".ms-leadcover .ms-leadplay {",
+  "  position: absolute; right: 8px; bottom: 8px;",
+  "  padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600;",
+  "  background-color: var(--gh-fill); color: var(--gh-on-fill);",
+  "}",
+  ".ms-leadbody { padding: 10px 12px 0; display: flex; flex-direction: column; gap: 6px; min-width: 0; }",
+  ".ms-leadtitle {",
+  "  display: block; width: 100%; padding: 0; margin: 0; border: 0; background: none;",
+  "  font-family: inherit; font-size: 14px; font-weight: 650; line-height: 1.45;",
+  "  color: var(--gh-ink-strong); text-align: left; cursor: pointer;",
+  "  overflow: hidden; text-overflow: ellipsis; display: -webkit-box;",
+  "  -webkit-line-clamp: 2; -webkit-box-orient: vertical;",
+  "}",
+  ".ms-leadtitle:hover { color: var(--gh-accent); }",
+  ".ms-leadmeta {",
+  "  display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0;",
+  "  font-size: 12px; color: var(--gh-ink-3);",
+  "}",
+  ".ms-leadstats { display: flex; flex-wrap: wrap; gap: 10px; min-width: 0; }",
+  ".ms-leadstat { display: flex; align-items: baseline; gap: 3px; font-size: 12px; color: var(--gh-ink-3); }",
+  ".ms-leadstat b { font-size: 13px; font-weight: 700; color: var(--gh-ink); font-variant-numeric: tabular-nums; }",
+  ".ms-leadactions {",
+  "  display: flex; gap: 4px; align-items: center; padding: 8px 10px 10px; margin-top: auto;",
+  "}",
+  ".ms-leadactions .ms-btn { padding: 5px 10px; font-size: 12.5px; font-weight: 600; }",
+  ".ms-leadwhy { font-size: 12px; line-height: 1.5; color: var(--gh-ink-2); }",
+  /* A collapsible section: the header is the control, so it has to look like a
+     button without looking like a 按钮 — no fill, no border, just a chevron that
+     turns and a hint on the right that says what a click will do. */
+  ".ms-section { min-width: 0; }",
+  ".ms-sechead {",
+  "  display: flex; align-items: center; gap: 10px; width: 100%;",
+  "  margin: 0 0 11px; padding: 0; border: 0; background: none; color: inherit;",
+  "  font-family: inherit; text-align: left; cursor: pointer; user-select: none;",
+  "}",
+  ".ms-sechead:hover h2 { color: var(--gh-accent); }",
+  ".ms-sechead h2 { margin: 0; font-size: 15px; font-weight: 650; transition: color var(--gh-slow) var(--gh-ease); }",
+  ".ms-chev {",
+  "  font-size: 11px; color: var(--gh-ink-3); flex: 0 0 auto;",
+  "}",
+  ".ms-count { font-size: 12.5px; font-weight: 400; color: var(--gh-ink-3); }",
+  ".ms-sechint { margin-left: auto; font-size: 12.5px; color: var(--gh-ink-4); }",
+  ".ms-secbody { overflow: hidden; }",
+  '.ms-section[data-collapsed="true"] .ms-secbody { display: none; }',
+  /* The reader's player. Black behind a letterboxed video is the one place a
+     literal colour is right: it stands for the absence of picture, so it is the
+     same in both themes, which is what `light-dark` spells. */
+  ".ms-readervideo {",
+  "  width: 100%; margin-bottom: 12px; border-radius: var(--gh-radius-input);",
+  "  background-color: light-dark(#000, #000); display: block;",
+  "}",
+  ".ms-readeraudio { width: 100%; margin-bottom: 12px; }",
+  /* The toolbar above the list: pick-all, count, and the one place batch
+     actions live. Sticky so a user scrolling a long wall can still act on what
+     they picked without scrolling back up. */
+  ".ms-toolbar {",
+  "  display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0;",
+  "  padding: 10px 14px; margin-bottom: 12px;",
+  "  border-radius: var(--gh-radius-input); border: 1px solid var(--gh-line-soft);",
+  "  background-color: var(--gh-wash);",
+  "}",
+  ".ms-toolbar .ms-spacer { flex: 1 1 auto; }",
+  ".ms-check {",
+  "  display: inline-flex; align-items: center; gap: 6px; font-size: 13px;",
+  "  color: var(--gh-ink-2); cursor: pointer; user-select: none;",
+  "}",
+  ".ms-check input { width: 15px; height: 15px; accent-color: var(--gh-accent); cursor: pointer; }",
+  ".ms-searchbar { display: flex; gap: 8px; align-items: center; min-width: 0; flex-wrap: nowrap; }",
+  ".ms-searchbar .ms-input { padding: 8px 14px; font-size: 14px; }",
+  ".ms-chips { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; min-width: 0; }",
+  ".ms-chip {",
+  "  appearance: none; cursor: pointer; font-family: inherit; font-size: 12.5px; font-weight: 600;",
+  "  padding: 5px 12px; border-radius: 999px; white-space: nowrap;",
+  "  border: 1px solid var(--gh-line); background-color: var(--gh-surface); color: var(--gh-ink-2);",
+  "  transition: background-color var(--gh-slow) var(--gh-ease), color var(--gh-slow) var(--gh-ease);",
+  "}",
+  ".ms-chip:hover { background-color: var(--gh-hover); color: var(--gh-ink); }",
+  '.ms-chip[aria-pressed="true"] { background-color: var(--gh-fill); color: var(--gh-on-fill); border-color: var(--gh-fill); }',
+  '.ms-chip[aria-pressed="true"] .ms-chiplogin { color: inherit; }',
+  ".ms-chiplogin { color: var(--gh-ink-4); font-weight: 500; }",
   /* ── modal ─────────────────────────────────────────────────── */
   ".ms-mask {",
   "  position: fixed; inset: 0; z-index: 60; background-color: var(--dsw-alias-bg-mask-1);",
@@ -617,12 +727,12 @@ var STYLES = [
   /* ── motion preference ─────────────────────────────────────── */
   "@media (prefers-reduced-motion: reduce) {",
   "  .ms-card, .ms-btn, .ms-modal, .ms-toast, .ms-nav button, .ms-tabs button,",
-  "  .ms-bar > i, .ms-table tbody tr, .ms-intro, .ms-guide-step, .ms-clouds i {",
+  "  .ms-bar > i, .ms-table tbody tr, .ms-intro, .ms-guide-step, .ms-clouds i, .ms-lead, .ms-chev {",
   "    animation: none !important;",
   "    transition: none !important;",
   "  }",
   "  .ms-card:hover, .ms-btn:hover, .ms-btn:active, .ms-nav button:hover,",
-  "  .ms-intro:hover, .ms-guide-step:hover, .ms-card.ms-flat:hover { transform: none !important; }",
+  "  .ms-intro:hover, .ms-guide-step:hover, .ms-card.ms-flat:hover, .ms-lead:hover { transform: none !important; }",
   "}"
 ].join("\n");
 function CloudLayer() {
@@ -960,8 +1070,521 @@ function GuideDialog({ onClose, go: go2 }) {
   );
 }
 
-// client/pages/account.js
+// client/panel/panel.js
 var import_react3 = require("react");
+var POLL_MS = 1400;
+var MIN_WIDTH = 320;
+var MIN_HEIGHT = 260;
+var EDGE = 8;
+function initialBox() {
+  const viewportWidth = typeof window === "undefined" ? 1200 : window.innerWidth || 1200;
+  const viewportHeight = typeof window === "undefined" ? 800 : window.innerHeight || 800;
+  const width = Math.max(MIN_WIDTH, Math.min(560, Math.round(viewportWidth * 0.42)));
+  const height = Math.max(MIN_HEIGHT, Math.min(640, Math.round(viewportHeight * 0.62)));
+  return {
+    left: Math.max(EDGE, Math.round((viewportWidth - width) / 2)),
+    top: Math.max(EDGE, Math.round((viewportHeight - height) / 2)),
+    width,
+    height
+  };
+}
+function clampBox(next) {
+  const viewportWidth = window.innerWidth;
+  const viewportHeight = window.innerHeight;
+  const width = Math.max(MIN_WIDTH, Math.min(next.width, viewportWidth - EDGE * 2));
+  const height = Math.max(MIN_HEIGHT, Math.min(next.height, viewportHeight - EDGE * 2));
+  return {
+    left: Math.max(EDGE, Math.min(next.left, viewportWidth - width - EDGE)),
+    top: Math.max(EDGE, Math.min(next.top, viewportHeight - height - EDGE)),
+    width,
+    height
+  };
+}
+var BUBBLE = {
+  user: { background: "var(--gh-sky-soft)", color: "var(--gh-ink)" },
+  assistant: { background: "var(--gh-fill)", color: "var(--gh-ink)" }
+};
+function isHostContext(text) {
+  const head = text.trimStart().slice(0, 40).toLowerCase();
+  if (head.startsWith("<system") || head.startsWith("<turn")) return true;
+  return head.startsWith("time sampled while preparing");
+}
+function merge(previous, incoming) {
+  if (!Array.isArray(incoming) || incoming.length === 0) return previous;
+  const bySeq = new Map(previous.map((message) => [message.seq, message]));
+  for (const message of incoming) {
+    if (message.role === "user" && isHostContext(message.text)) continue;
+    bySeq.set(message.seq, message);
+  }
+  return [...bySeq.values()].sort((a, b) => a.seq - b.seq);
+}
+var RETAIN_SOURCE = "vyraMediaStudioAssistant";
+function HostConversation({ SessionProvider, renderFactorySlot, session }) {
+  if (typeof SessionProvider !== "function" || typeof renderFactorySlot !== "function") {
+    return (0, import_react3.createElement)(
+      "div",
+      { className: "ms-assist-note", style: { margin: 16 } },
+      "\u8FD9\u4E2A\u5BBF\u4E3B\u6CA1\u6709\u628A\u4F1A\u8BDD\u6B63\u6587\u4EA4\u7ED9\u63D2\u4EF6\uFF0C\u6D6E\u7A97\u91CC\u5D4C\u4E0D\u4E86\u8F93\u5165\u6846\u3002",
+      (0, import_react3.createElement)("br"),
+      "\u53EF\u4EE5\u76F4\u63A5\u5728\u8FD9\u91CC\u63D0\u95EE\uFF0C\u56DE\u7B54\u4F1A\u4EE5\u6587\u5B57\u663E\u793A\u3002"
+    );
+  }
+  const props = session ? { session } : {};
+  return (0, import_react3.createElement)(
+    SessionProvider,
+    props,
+    // `variant: 'embedded'` keeps the host's own spacing and scroll behaviour for
+    // a panel-sized frame instead of a full-page one; `hero: false` drops the
+    // blank-session greeting, which belongs to the main view.
+    renderFactorySlot("conversation.content", { variant: "embedded", phase: "active", hero: false })
+  );
+}
+function AssistantPanel({ onClose, SessionProvider, renderFactorySlot, sessions }) {
+  const [open, setOpen] = (0, import_react3.useState)(false);
+  const [box, setBox] = (0, import_react3.useState)(initialBox);
+  const [sessionId, setSessionId] = (0, import_react3.useState)(null);
+  const [reference, setReference] = (0, import_react3.useState)(null);
+  const [ownNotice, setOwnNotice] = (0, import_react3.useState)(null);
+  (0, import_react3.useEffect)(() => {
+    if (!open || !sessionId) return void 0;
+    if (!sessions || typeof sessions.retain !== "function") {
+      setOwnNotice("\u62FF\u4E0D\u5230\u5BBF\u4E3B\u7684\u4F1A\u8BDD\u670D\u52A1\uFF0C\u8FD9\u4E2A\u6D6E\u7A97\u6682\u65F6\u501F\u7528\u4F60\u5F53\u524D\u9875\u9762\u7684\u4F1A\u8BDD\u3002");
+      return void 0;
+    }
+    let held;
+    try {
+      held = sessions.retain(sessionId, { source: RETAIN_SOURCE });
+      setReference(held);
+      setOwnNotice(null);
+    } catch (error) {
+      setReference(null);
+      setOwnNotice("\u8FD9\u4E2A\u4F1A\u8BDD\u6CA1\u6CD5\u5355\u72EC\u6253\u5F00\uFF0C\u6D6E\u7A97\u6682\u65F6\u501F\u7528\u4F60\u5F53\u524D\u9875\u9762\u7684\u4F1A\u8BDD\u3002");
+    }
+    return () => {
+      setReference(null);
+      try {
+        held?.release?.();
+      } catch {
+      }
+    };
+  }, [open, sessionId, sessions]);
+  const drag = (0, import_react3.useRef)(null);
+  const [messages, setMessages] = (0, import_react3.useState)([]);
+  const [running, setRunning] = (0, import_react3.useState)(false);
+  const [draft, setDraft] = (0, import_react3.useState)("");
+  const [sending, setSending] = (0, import_react3.useState)(false);
+  const [unavailable, setUnavailable] = (0, import_react3.useState)(null);
+  const scroller = (0, import_react3.useRef)(null);
+  const load = (0, import_react3.useCallback)(async () => {
+    const answer = await get("/chat/state");
+    if (answer?.unavailable) {
+      setUnavailable((answer.errors ?? ["\u6D6E\u5C42\u5BF9\u8BDD\u4E0D\u53EF\u7528"])[0]);
+      return;
+    }
+    if (answer?.ok === false) {
+      setUnavailable((answer.errors ?? ["\u8BFB\u4E0D\u5230\u5BF9\u8BDD"])[0]);
+      return;
+    }
+    setUnavailable(null);
+    setRunning(answer.running === true);
+    setSessionId(answer.sessionId ?? null);
+    setMessages((previous) => merge(previous, answer.messages ?? []));
+  }, []);
+  (0, import_react3.useEffect)(() => {
+    if (!open || unavailable) return void 0;
+    load();
+    const timer = setInterval(load, POLL_MS);
+    return () => clearInterval(timer);
+  }, [open, unavailable, load]);
+  (0, import_react3.useEffect)(() => {
+    const element = scroller.current;
+    if (element) element.scrollTop = element.scrollHeight;
+  }, [messages, running]);
+  const send = (0, import_react3.useCallback)(async () => {
+    const text = draft.trim();
+    if (text === "" || sending) return;
+    setSending(true);
+    setDraft("");
+    const answer = await post("/chat/send", { text });
+    setSending(false);
+    if (answer?.ok === false) {
+      setUnavailable((answer.errors ?? ["\u6CA1\u53D1\u51FA\u53BB"])[0]);
+      setDraft(text);
+      return;
+    }
+    load();
+  }, [draft, sending, load]);
+  const stop = (0, import_react3.useCallback)(async () => {
+    await post("/chat/stop", {});
+    load();
+  }, [load]);
+  const restart = (0, import_react3.useCallback)(async () => {
+    await post("/chat/reset", {});
+    setMessages([]);
+    load();
+  }, [load]);
+  const follow = (0, import_react3.useCallback)((compute) => {
+    const onMove = (event) => {
+      if (!drag.current) return;
+      event.preventDefault();
+      setBox(clampBox(compute(drag.current.start, event)));
+    };
+    const onUp = () => {
+      drag.current = null;
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+      window.removeEventListener("blur", onUp);
+      document.body.style.userSelect = "";
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+    window.addEventListener("blur", onUp);
+    document.body.style.userSelect = "none";
+  }, []);
+  const beginDrag = (0, import_react3.useCallback)((event) => {
+    if (event.button !== 0) return;
+    if (event.target.closest("button")) return;
+    event.preventDefault();
+    drag.current = { start: { ...box, x: event.clientX, y: event.clientY } };
+    follow((start, now) => ({
+      ...start,
+      left: start.left + (now.clientX - start.x),
+      top: start.top + (now.clientY - start.y)
+    }));
+  }, [box, follow]);
+  const beginResize = (0, import_react3.useCallback)((event) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    drag.current = { start: { ...box, x: event.clientX, y: event.clientY } };
+    follow((start, now) => ({
+      ...start,
+      width: start.width + (now.clientX - start.x),
+      height: start.height + (now.clientY - start.y)
+    }));
+  }, [box, follow]);
+  const centre = (0, import_react3.useCallback)(() => setBox(initialBox()), []);
+  const hostUi = typeof SessionProvider === "function" && typeof renderFactorySlot === "function";
+  (0, import_react3.useEffect)(() => {
+    if (!open) return void 0;
+    const onResize = () => setBox((current) => clampBox(current));
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [open]);
+  if (!open) {
+    return (0, import_react3.createElement)(
+      "div",
+      null,
+      // The stylesheet has to be in **every** branch, not just the open one.
+      // Rendering it only beside the drawer left the launcher unstyled while
+      // closed: `position` fell back to `static`, so the button shrank to its
+      // text size in the top-left corner and disappeared under whatever the
+      // shell drew there. It looked like the assistant had never been installed.
+      (0, import_react3.createElement)("style", null, ASSIST_CSS),
+      (0, import_react3.createElement)("button", {
+        type: "button",
+        className: "ms-assist-launch",
+        onClick: () => setOpen(true),
+        title: "\u6253\u5F00 AI \u52A9\u624B\uFF08\u548C\u4F60\u5BF9\u8BDD\u7684\u662F\u4E00\u4E2A\u771F\u5B9E\u7684 DSH \u4F1A\u8BDD\uFF09",
+        "aria-label": "\u6253\u5F00 AI \u52A9\u624B"
+      }, (0, import_react3.createElement)("span", { "aria-hidden": "true" }, "\u2726"), (0, import_react3.createElement)("span", null, "\u52A9\u624B"))
+    );
+  }
+  return (0, import_react3.createElement)(
+    "div",
+    {
+      className: "ms-assist",
+      role: "dialog",
+      "aria-label": "AI \u52A9\u624B",
+      "aria-modal": "false",
+      // `box-sizing` is inline, not in the stylesheet, because the host ships a
+      // global reset with a more specific selector than a bare class: the window
+      // computed as `content-box` and ended up 2px larger than the size the handle
+      // wrote, so the floor could never be reached exactly. An inline value wins
+      // regardless of what the shell later declares.
+      style: {
+        left: box.left,
+        top: box.top,
+        width: box.width,
+        height: box.height,
+        boxSizing: "border-box"
+      }
+    },
+    (0, import_react3.createElement)("style", null, ASSIST_CSS),
+    // The header is the drag handle. `onMouseDown` on the header only, so
+    // dragging a message or the textarea never moves the window.
+    (0, import_react3.createElement)(
+      "header",
+      {
+        className: "ms-assist-head",
+        onMouseDown: beginDrag,
+        onDoubleClick: centre,
+        title: "\u62D6\u52A8\u6807\u9898\u680F\u53EF\u4EE5\u79FB\u52A8\uFF0C\u53CC\u51FB\u56DE\u5230\u4E2D\u95F4"
+      },
+      (0, import_react3.createElement)("span", { className: "ms-assist-grip", "aria-hidden": "true" }, "\u283F"),
+      (0, import_react3.createElement)(
+        "div",
+        { style: { minWidth: 0 } },
+        (0, import_react3.createElement)(
+          "div",
+          { style: { display: "flex", alignItems: "center", gap: 6, fontSize: 14, fontWeight: 600 } },
+          "AI \u52A9\u624B",
+          running ? (0, import_react3.createElement)("span", { className: "ms-assist-dot is-live", title: "\u6B63\u5728\u56DE\u590D" }) : null
+        ),
+        (0, import_react3.createElement)("div", { className: "ms-assist-sub" }, "\u4E00\u4E2A\u771F\u5B9E\u7684 DSH \u4F1A\u8BDD\uFF0C\u80FD\u6539\u63D2\u4EF6\u91CC\u7684\u6570\u636E")
+      ),
+      (0, import_react3.createElement)("span", { style: { flex: 1 } }),
+      running ? (0, import_react3.createElement)("button", { type: "button", className: "ms-assist-ghost", onClick: stop }, "\u505C\u4E0B") : null,
+      (0, import_react3.createElement)("button", { type: "button", className: "ms-assist-ghost", onClick: restart, title: "\u5F00\u4E00\u6BB5\u65B0\u5BF9\u8BDD" }, "\u65B0\u5BF9\u8BDD"),
+      (0, import_react3.createElement)("button", {
+        type: "button",
+        className: "ms-assist-ghost",
+        onClick: () => {
+          setOpen(false);
+          onClose?.();
+        },
+        "aria-label": "\u5173\u95ED\u52A9\u624B"
+      }, "\u5173\u95ED")
+    ),
+    (0, import_react3.createElement)(
+      "div",
+      { className: "ms-assist-body", ref: scroller },
+      // The host's own transcript and composer win whenever the kit is present:
+      // they carry uploads, model switching, the permission control and real
+      // streaming, none of which a hand-built bubble list can offer. The renderer
+      // below stays for hosts that do not hand over the kit.
+      hostUi ? (0, import_react3.createElement)("div", { className: "ms-assist-host" }, (0, import_react3.createElement)(HostConversation, {
+        SessionProvider,
+        renderFactorySlot,
+        session: reference
+      })) : null,
+      // A panel that quietly shows someone else's conversation is worse than one
+      // that says it is sharing. This line appears only when the panel could not
+      // claim a session of its own.
+      hostUi && ownNotice ? (0, import_react3.createElement)("div", { className: "ms-assist-share" }, ownNotice) : null,
+      hostUi ? null : unavailable ? (0, import_react3.createElement)("div", { className: "ms-assist-note" }, unavailable) : null,
+      hostUi ? null : messages.length === 0 && !unavailable ? (0, import_react3.createElement)(
+        "div",
+        { className: "ms-assist-note" },
+        "\u95EE\u5B83\u4EC0\u4E48\u90FD\u884C\uFF1A\u4ECA\u5929\u8BE5\u505A\u4EC0\u4E48\u3001\u8FD9\u6761\u7EBF\u7D22\u503C\u4E0D\u503C\u5F97\u62C6\u3001\u628A\u6211\u521A\u91C7\u7684\u4E1C\u897F\u5199\u6210\u9009\u9898\u3002",
+        (0, import_react3.createElement)("br"),
+        "\u5B83\u548C\u4F60\u5728\u5DE6\u4FA7\u770B\u5230\u7684\u662F\u540C\u4E00\u6279\u6570\u636E\u3002\u5B83\u8C03\u7528\u7684\u662F\u63D2\u4EF6\u81EA\u5DF1\u7684\u5DE5\u5177\uFF0C\u4E0D\u8D70\u53E6\u4E00\u5957\u903B\u8F91\u3002"
+      ) : null,
+      hostUi ? null : messages.map((message) => message.role === "tool" ? (0, import_react3.createElement)(
+        "div",
+        { key: message.seq, className: "ms-assist-tool" },
+        (0, import_react3.createElement)("span", { "aria-hidden": "true" }, "\u2699"),
+        (0, import_react3.createElement)("span", null, message.text.replace(/^media_studio_/, ""))
+      ) : (0, import_react3.createElement)("div", {
+        key: message.seq,
+        className: `ms-assist-row ${message.role === "user" ? "is-user" : "is-bot"}`
+      }, (0, import_react3.createElement)("div", {
+        className: "ms-assist-bubble",
+        style: BUBBLE[message.role] ?? BUBBLE.assistant
+      }, message.text))),
+      hostUi || !running ? null : (0, import_react3.createElement)(
+        "div",
+        { className: "ms-assist-row is-bot" },
+        (0, import_react3.createElement)(
+          "div",
+          { className: "ms-assist-bubble", style: BUBBLE.assistant },
+          (0, import_react3.createElement)("span", { className: "ms-assist-pending" }, "\u6B63\u5728\u5904\u7406\u2026")
+        )
+      )
+    ),
+    // The resize grip. A native CSS `resize: both` corner cannot report its own
+    // size back, so the window would jump on the next open; a handle that writes
+    // to state keeps one source of truth for where the box is and how big.
+    (0, import_react3.createElement)("div", {
+      className: "ms-assist-resize",
+      "aria-hidden": "true",
+      onMouseDown: beginResize,
+      title: "\u62D6\u52A8\u53F3\u4E0B\u89D2\u8C03\u6574\u5927\u5C0F"
+    }),
+    // The hand-built composer is rendered **only** when the host's own could not
+    // be. Both were showing at once after the embed landed, which put a second
+    // input box under the real one — the panel looked like it had two ways to
+    // send and the reader had to guess which worked.
+    hostUi ? null : (0, import_react3.createElement)(
+      "div",
+      { className: "ms-assist-compose" },
+      (0, import_react3.createElement)("textarea", {
+        className: "ms-assist-input",
+        value: draft,
+        rows: 3,
+        placeholder: "\u8DDF\u5B83\u8BF4\u8981\u505A\u4EC0\u4E48\uFF0CEnter \u53D1\u9001\uFF0CShift+Enter \u6362\u884C",
+        disabled: unavailable !== null,
+        onChange: (event) => setDraft(event.target.value),
+        onKeyDown: (event) => {
+          if (event.key === "Enter" && !event.shiftKey) {
+            event.preventDefault();
+            send();
+          }
+        }
+      }),
+      (0, import_react3.createElement)(
+        "div",
+        { className: "ms-assist-actions" },
+        (0, import_react3.createElement)("span", { className: "ms-assist-hint" }, unavailable ? "\u6682\u4E0D\u53EF\u7528" : "\u5B83\u4F1A\u76F4\u63A5\u6539\u6570\u636E\uFF0C\u6539\u5B8C\u544A\u8BC9\u4F60"),
+        (0, import_react3.createElement)("button", {
+          type: "button",
+          className: "ms-assist-send",
+          onClick: send,
+          disabled: sending || unavailable !== null || draft.trim() === ""
+        }, sending ? "\u53D1\u9001\u4E2D" : "\u53D1\u9001")
+      )
+    )
+  );
+}
+var ASSIST_CSS = `
+/* The plugin's tokens are declared on the studio page's root element, and the
+   overlay lives outside that element. Every theme variable below therefore had
+   no value here: the drawer and the launcher came out with a transparent
+   background and invisible hairlines. The panel carries its own copy of the
+   mapping, scoped to its two roots. Host tokens are global, so this needs no
+   knowledge of the page. */
+.ms-assist, .ms-assist-launch {
+  --gh-surface: var(--dsw-alias-bg-layer-2);
+  --gh-wash: var(--dsw-alias-interactive-bg-hover);
+  --gh-fill: var(--dsw-alias-interactive-bg-active);
+  --gh-hover: var(--gh-wash);
+  --gh-ink: var(--dsw-alias-label-primary);
+  --gh-ink-2: var(--dsw-alias-label-secondary);
+  --gh-ink-3: var(--dsw-alias-label-tertiary);
+  --gh-line: var(--dsw-alias-border-l1);
+  --gh-line-soft: var(--dsw-alias-border-l2);
+  --gh-line-strong: var(--dsw-alias-border-l2);
+  --gh-accent: var(--dsw-alias-link);
+  --gh-on-accent: var(--dsw-alias-label-on-color);
+  --gh-ok: var(--dsw-alias-state-success-primary);
+  --gh-mint-soft: var(--dsw-alias-interactive-bg-hover);
+  --gh-font: var(--dsw-font-family), "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --gh-ease: cubic-bezier(.4, 0, .2, 1);
+  --gh-shadow: var(--dsw-elevation-soft);
+  --gh-shadow-hover: var(--dsw-elevation-prominent);
+  --gh-radius-card: var(--dsw-radius-lg);
+  --gh-radius-input: var(--dsw-radius-md);
+}
+
+/* The host's overlay layer is click-through: the layer itself ignores pointer
+   events so it never blocks the app behind it, and each entry opts back in.
+   Without this the button draws but cannot be pressed, and the drawer would let
+   every click fall through to the page underneath. */
+.ms-assist-launch {
+  position: fixed; right: 24px; bottom: 24px; z-index: 70;
+  pointer-events: auto;
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 10px 15px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--gh-line);
+  background-color: var(--gh-surface); color: var(--gh-ink);
+  font: inherit; font-size: 13px; font-weight: 600;
+  box-shadow: var(--gh-shadow);
+  transition: transform 120ms var(--gh-ease), box-shadow 120ms var(--gh-ease);
+}
+.ms-assist-launch:hover { transform: translateY(-2px); box-shadow: var(--gh-shadow-hover); }
+
+.ms-assist {
+  position: fixed; z-index: 70;
+  pointer-events: auto;
+  /* Without this the width written by the resize handle counts content only,
+     and the 1px border adds 2px on top: the window stops 2px short of the
+     floor it was given, and the clamp keeps correcting for a gap it cannot
+     see. The inline style on the element is what actually wins \u2014 this line is
+     the documented intent, not the mechanism. */
+  box-sizing: border-box;
+  display: flex; flex-direction: column;
+  min-width: 320px; min-height: 260px;
+  background-color: var(--gh-surface);
+  border: 1px solid var(--gh-line);
+  border-radius: var(--gh-radius-card);
+  box-shadow: var(--gh-shadow-hover);
+  font-family: var(--gh-font);
+  color: var(--gh-ink);
+  /* The box position comes from state, which drives left/top/width/height
+     inline; no transition, because a transition turns a drag into a rubber
+     band that lags behind the cursor. */
+  overflow: hidden;
+}
+
+.ms-assist-head {
+  display: flex; align-items: center; gap: 8px;
+  padding: 12px 14px; border-bottom: 1px solid var(--gh-line-soft);
+  cursor: move; user-select: none;
+  flex: none;
+}
+.ms-assist-grip { color: var(--gh-ink-4); letter-spacing: -2px; flex: none; }
+.ms-assist-share {
+  margin: 0 14px 8px; padding: 7px 11px; border-radius: var(--gh-radius-input);
+  background-color: var(--gh-wash); color: var(--gh-ink-2);
+  font-size: 12px; line-height: 1.6;
+}
+.ms-assist-host { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.ms-assist-resize {
+  position: absolute; right: 0; bottom: 0; width: 16px; height: 16px;
+  cursor: nwse-resize; z-index: 2;
+  background: linear-gradient(135deg, transparent 50%, var(--gh-line-strong) 50%);
+  opacity: .55;
+}
+.ms-assist-resize:hover { opacity: 1; }
+.ms-assist-sub { font-size: 11.5px; color: var(--gh-ink-3); margin-top: 3px; }
+.ms-assist-dot {
+  width: 7px; height: 7px; border-radius: 50%;
+  background-color: var(--gh-line-strong);
+}
+.ms-assist-dot.is-live { background-color: var(--gh-ok); box-shadow: 0 0 0 3px var(--gh-mint-soft); }
+.ms-assist-ghost {
+  border: 1px solid transparent; background: none; color: var(--gh-ink-2);
+  font: inherit; font-size: 12px; padding: 5px 9px; border-radius: 999px; cursor: pointer;
+}
+.ms-assist-ghost:hover { background-color: var(--gh-hover); color: var(--gh-ink); }
+
+.ms-assist-body {
+  flex: 1; min-height: 0; overflow-y: auto;
+  padding: 16px; display: flex; flex-direction: column; gap: 10px;
+}
+.ms-assist-note {
+  font-size: 13px; line-height: 1.75; color: var(--gh-ink-2);
+  background-color: var(--gh-wash); border-radius: var(--gh-radius-card);
+  padding: 12px 14px;
+}
+.ms-assist-row { display: flex; }
+.ms-assist-row.is-user { justify-content: flex-end; }
+.ms-assist-bubble {
+  max-width: 88%; padding: 9px 13px; border-radius: 13px;
+  font-size: 13.5px; line-height: 1.7;
+  white-space: pre-wrap; word-break: break-word;
+}
+.ms-assist-pending { color: var(--gh-ink-3); }
+.ms-assist-tool {
+  align-self: flex-start;
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 11.5px; color: var(--gh-ink-3);
+  background-color: var(--gh-wash); border-radius: 999px;
+  padding: 3px 9px;
+}
+
+.ms-assist-compose { border-top: 1px solid var(--gh-line-soft); padding: 12px 14px 14px; }
+.ms-assist-input {
+  width: 100%; box-sizing: border-box; resize: none;
+  padding: 10px 12px; font: inherit; font-size: 13.5px; line-height: 1.6;
+  color: var(--gh-ink); background-color: var(--gh-wash);
+  border: 1px solid var(--gh-line); border-radius: var(--gh-radius-input);
+}
+.ms-assist-input:focus { outline: 2px solid var(--gh-accent); outline-offset: -1px; }
+.ms-assist-actions { display: flex; align-items: center; gap: 10px; margin-top: 9px; }
+.ms-assist-hint { font-size: 11.5px; color: var(--gh-ink-3); }
+.ms-assist-send {
+  margin-left: auto; border: none; cursor: pointer;
+  padding: 8px 18px; border-radius: var(--gh-radius-input);
+  font: inherit; font-size: 13px; font-weight: 600;
+  background-color: var(--gh-accent); color: var(--gh-on-accent);
+  transition: transform 120ms var(--gh-ease);
+}
+.ms-assist-send:hover:not(:disabled) { transform: translateY(-1px); }
+.ms-assist-send:disabled { opacity: .5; cursor: not-allowed; }
+`;
+
+// client/pages/account.js
+var import_react4 = require("react");
 function splitList(text) {
   return String(text ?? "").split(/[，,]/u).map((part) => part.trim()).filter(Boolean);
 }
@@ -977,16 +1600,16 @@ function blank(account) {
 }
 function AccountPage({ state, reload, toast, go: go2 }) {
   const account = state?.account ?? null;
-  const [form, setForm] = (0, import_react3.useState)(() => blank(account));
-  const [errors, setErrors] = (0, import_react3.useState)({});
-  const [pillarOpen, setPillarOpen] = (0, import_react3.useState)(false);
-  const [factText, setFactText] = (0, import_react3.useState)("");
-  (0, import_react3.useEffect)(() => {
+  const [form, setForm] = (0, import_react4.useState)(() => blank(account));
+  const [errors, setErrors] = (0, import_react4.useState)({});
+  const [pillarOpen, setPillarOpen] = (0, import_react4.useState)(false);
+  const [factText, setFactText] = (0, import_react4.useState)("");
+  (0, import_react4.useEffect)(() => {
     setForm(blank(account));
   }, [account?.id, account?.updatedAt]);
   const personas = state?.accounts ? [] : [];
-  const [personaList, setPersonaList] = (0, import_react3.useState)([]);
-  (0, import_react3.useEffect)(() => {
+  const [personaList, setPersonaList] = (0, import_react4.useState)([]);
+  (0, import_react4.useEffect)(() => {
     if (!state?.activeAccountId) return;
     let live = true;
     get("/assets/personas", { accountId: state.activeAccountId }).then((answer) => {
@@ -997,7 +1620,7 @@ function AccountPage({ state, reload, toast, go: go2 }) {
     };
   }, [state?.activeAccountId, state?.counts?.personas]);
   const set = (key2) => (value) => setForm((current) => ({ ...current, [key2]: value }));
-  const save = (0, import_react3.useCallback)(async () => {
+  const save = (0, import_react4.useCallback)(async () => {
     const payload = {
       name: form.name,
       who: form.who,
@@ -1022,7 +1645,7 @@ function AccountPage({ state, reload, toast, go: go2 }) {
     toast(account?.id ? "\u753B\u50CF\u5DF2\u4FDD\u5B58" : "\u8D26\u53F7\u5DF2\u521B\u5EFA");
     await reload();
   }, [account?.id, form, reload, toast]);
-  const addFact = (0, import_react3.useCallback)(async () => {
+  const addFact = (0, import_react4.useCallback)(async () => {
     if (!account?.id) return;
     const answer = await post(`/accounts/${account.id}/facts`, { text: factText });
     if (!answer?.ok) return toast((answer?.errors ?? ["\u6DFB\u52A0\u5931\u8D25"]).join("\uFF1B"), true);
@@ -1030,13 +1653,13 @@ function AccountPage({ state, reload, toast, go: go2 }) {
     toast("\u5DF2\u6DFB\u52A0\u4E00\u6761\u4E8B\u5B9E");
     await reload();
   }, [account?.id, factText, reload, toast]);
-  const removeFact = (0, import_react3.useCallback)(async (factId) => {
+  const removeFact = (0, import_react4.useCallback)(async (factId) => {
     if (!account?.id) return;
     const answer = await del(`/accounts/${account.id}/facts/${factId}`);
     if (!answer?.ok) return toast((answer?.errors ?? ["\u5220\u9664\u5931\u8D25"])[0], true);
     await reload();
   }, [account?.id, reload, toast]);
-  const removePillar = (0, import_react3.useCallback)(async (pillar) => {
+  const removePillar = (0, import_react4.useCallback)(async (pillar) => {
     if (!account?.id) return;
     const pillars = account.pillars.filter((entry) => entry.id !== pillar.id);
     const answer = await patch(`/accounts/${account.id}`, {
@@ -1051,68 +1674,68 @@ function AccountPage({ state, reload, toast, go: go2 }) {
     await reload();
   }, [account, reload, toast]);
   if (!account) {
-    return (0, import_react3.createElement)(
+    return (0, import_react4.createElement)(
       "div",
       { className: "ms-page" },
-      (0, import_react3.createElement)(PageIntro, {
+      (0, import_react4.createElement)(PageIntro, {
         purpose: "\u4E09\u683C\u5F97\u5199\u5B9E\uFF1A\u8C01\u3001\u4ED6\u5361\u5728\u54EA\u3001\u4F60\u5E2E\u4ED6\u89E3\u51B3\u54EA\u4E00\u6B65\u3002\u5199\u865A\u4E86\uFF0C\u540E\u9762\u5168\u662F\u7A7A\u7684\u3002",
         next: { label: "\u53BB\u8D44\u4EA7\u5E93", onClick: () => go2?.("assets") }
       }),
-      (0, import_react3.createElement)(
+      (0, import_react4.createElement)(
         Card,
         { title: "\u5EFA\u4E00\u4E2A\u8D26\u53F7" },
-        (0, import_react3.createElement)(
+        (0, import_react4.createElement)(
           "div",
           { className: "ms-grid two" },
-          (0, import_react3.createElement)(Field, { label: "\u8D26\u53F7\u540D\u5B57" }, (0, import_react3.createElement)(TextInput, { value: form.name, onChange: set("name"), placeholder: "\u4F8B\u5982\uFF1A\u6211\u7684 DSH \u63D2\u4EF6\u53F7" })),
-          (0, import_react3.createElement)(Field, { label: "\u8BED\u6C14\uFF08\u53EF\u9009\uFF09" }, (0, import_react3.createElement)(TextInput, { value: form.tone, onChange: set("tone"), placeholder: "\u4F8B\u5982\uFF1A\u52A1\u5B9E\uFF0C\u4E0D\u5E9F\u8BDD" }))
+          (0, import_react4.createElement)(Field, { label: "\u8D26\u53F7\u540D\u5B57" }, (0, import_react4.createElement)(TextInput, { value: form.name, onChange: set("name"), placeholder: "\u4F8B\u5982\uFF1A\u6211\u7684 DSH \u63D2\u4EF6\u53F7" })),
+          (0, import_react4.createElement)(Field, { label: "\u8BED\u6C14\uFF08\u53EF\u9009\uFF09" }, (0, import_react4.createElement)(TextInput, { value: form.tone, onChange: set("tone"), placeholder: "\u4F8B\u5982\uFF1A\u52A1\u5B9E\uFF0C\u4E0D\u5E9F\u8BDD" }))
         ),
-        (0, import_react3.createElement)("div", { className: "ms-muted", style: { margin: "4px 0 8px" } }, "\u5B9A\u4F4D\u53E5\u4E09\u683C\uFF0C\u7F3A\u4E00\u4E0D\u53EF\uFF1A"),
-        (0, import_react3.createElement)(Field, { label: "\u8C01", error: errors.who }, (0, import_react3.createElement)(TextInput, { value: form.who, onChange: set("who"), invalid: !!errors.who, placeholder: "\u4E0D\u61C2\u6280\u672F\u7684\u804C\u573A\u4EBA" })),
-        (0, import_react3.createElement)(Field, { label: "\u5728\u4EC0\u4E48\u5904\u5883\u4E0B", error: errors.situation }, (0, import_react3.createElement)(TextInput, { value: form.situation, onChange: set("situation"), invalid: !!errors.situation, placeholder: "\u88AB\u6BCF\u5468\u91CD\u590D\u7684\u8868\u683C\u6D3B\u62D6\u4F4F\u65F6" })),
-        (0, import_react3.createElement)(Field, { label: "\u6211\u5E2E\u4ED6\u628A\u54EA\u4E00\u6B65\u89E3\u51B3\u6389", error: errors.step }, (0, import_react3.createElement)(TextInput, { value: form.step, onChange: set("step"), invalid: !!errors.step, placeholder: "\u5148\u628A\u90A3\u4EFD\u8868\u8DD1\u901A" })),
-        (0, import_react3.createElement)(
+        (0, import_react4.createElement)("div", { className: "ms-muted", style: { margin: "4px 0 8px" } }, "\u5B9A\u4F4D\u53E5\u4E09\u683C\uFF0C\u7F3A\u4E00\u4E0D\u53EF\uFF1A"),
+        (0, import_react4.createElement)(Field, { label: "\u8C01", error: errors.who }, (0, import_react4.createElement)(TextInput, { value: form.who, onChange: set("who"), invalid: !!errors.who, placeholder: "\u4E0D\u61C2\u6280\u672F\u7684\u804C\u573A\u4EBA" })),
+        (0, import_react4.createElement)(Field, { label: "\u5728\u4EC0\u4E48\u5904\u5883\u4E0B", error: errors.situation }, (0, import_react4.createElement)(TextInput, { value: form.situation, onChange: set("situation"), invalid: !!errors.situation, placeholder: "\u88AB\u6BCF\u5468\u91CD\u590D\u7684\u8868\u683C\u6D3B\u62D6\u4F4F\u65F6" })),
+        (0, import_react4.createElement)(Field, { label: "\u6211\u5E2E\u4ED6\u628A\u54EA\u4E00\u6B65\u89E3\u51B3\u6389", error: errors.step }, (0, import_react4.createElement)(TextInput, { value: form.step, onChange: set("step"), invalid: !!errors.step, placeholder: "\u5148\u628A\u90A3\u4EFD\u8868\u8DD1\u901A" })),
+        (0, import_react4.createElement)(
           Field,
           { label: "\u7EA2\u7EBF\uFF08\u9017\u53F7\u5206\u9694\uFF0C\u81F3\u5C11\u4E00\u6761\uFF09", hint: "\u8FD9\u662F\u4F60\u627F\u8BFA\u4E0D\u505A\u7684\u4E8B\uFF0C\u4F8B\u5982\u300C\u4E0D\u5199\u5938\u5927\u627F\u8BFA\u300D" },
-          (0, import_react3.createElement)(TextInput, { value: form.redLines, onChange: set("redLines"), placeholder: "\u4E0D\u5199\u5938\u5927\u627F\u8BFA\uFF0C\u4E0D\u7F16\u7528\u6237\u6848\u4F8B" })
+          (0, import_react4.createElement)(TextInput, { value: form.redLines, onChange: set("redLines"), placeholder: "\u4E0D\u5199\u5938\u5927\u627F\u8BFA\uFF0C\u4E0D\u7F16\u7528\u6237\u6848\u4F8B" })
         ),
-        (0, import_react3.createElement)(Button, { variant: "primary", onClick: save }, "\u521B\u5EFA\u8D26\u53F7")
+        (0, import_react4.createElement)(Button, { variant: "primary", onClick: save }, "\u521B\u5EFA\u8D26\u53F7")
       )
     );
   }
-  return (0, import_react3.createElement)(
+  return (0, import_react4.createElement)(
     "div",
     { className: "ms-page" },
-    (0, import_react3.createElement)(
+    (0, import_react4.createElement)(
       "div",
       { className: "ms-grid two" },
-      (0, import_react3.createElement)(
+      (0, import_react4.createElement)(
         Card,
         { title: "\u5B9A\u4F4D\u53E5\uFF08\u4E09\u683C\u7F3A\u4E00\u4E0D\u53EF\uFF09" },
-        (0, import_react3.createElement)(Field, { label: "\u8C01", error: errors.who }, (0, import_react3.createElement)(TextInput, { value: form.who, onChange: set("who"), invalid: !!errors.who })),
-        (0, import_react3.createElement)(Field, { label: "\u5728\u4EC0\u4E48\u5904\u5883\u4E0B", error: errors.situation }, (0, import_react3.createElement)(TextInput, { value: form.situation, onChange: set("situation"), invalid: !!errors.situation })),
-        (0, import_react3.createElement)(Field, { label: "\u6211\u5E2E\u4ED6\u628A\u54EA\u4E00\u6B65\u89E3\u51B3\u6389", error: errors.step }, (0, import_react3.createElement)(TextInput, { value: form.step, onChange: set("step"), invalid: !!errors.step })),
-        (0, import_react3.createElement)(Field, { label: "\u8D26\u53F7\u540D\u5B57" }, (0, import_react3.createElement)(TextInput, { value: form.name, onChange: set("name") })),
-        (0, import_react3.createElement)(Field, { label: "\u7EA2\u7EBF\uFF08\u9017\u53F7\u5206\u9694\uFF09" }, (0, import_react3.createElement)(TextInput, { value: form.redLines, onChange: set("redLines") })),
-        (0, import_react3.createElement)(Button, { variant: "primary", onClick: save }, "\u4FDD\u5B58\u753B\u50CF")
+        (0, import_react4.createElement)(Field, { label: "\u8C01", error: errors.who }, (0, import_react4.createElement)(TextInput, { value: form.who, onChange: set("who"), invalid: !!errors.who })),
+        (0, import_react4.createElement)(Field, { label: "\u5728\u4EC0\u4E48\u5904\u5883\u4E0B", error: errors.situation }, (0, import_react4.createElement)(TextInput, { value: form.situation, onChange: set("situation"), invalid: !!errors.situation })),
+        (0, import_react4.createElement)(Field, { label: "\u6211\u5E2E\u4ED6\u628A\u54EA\u4E00\u6B65\u89E3\u51B3\u6389", error: errors.step }, (0, import_react4.createElement)(TextInput, { value: form.step, onChange: set("step"), invalid: !!errors.step })),
+        (0, import_react4.createElement)(Field, { label: "\u8D26\u53F7\u540D\u5B57" }, (0, import_react4.createElement)(TextInput, { value: form.name, onChange: set("name") })),
+        (0, import_react4.createElement)(Field, { label: "\u7EA2\u7EBF\uFF08\u9017\u53F7\u5206\u9694\uFF09" }, (0, import_react4.createElement)(TextInput, { value: form.redLines, onChange: set("redLines") })),
+        (0, import_react4.createElement)(Button, { variant: "primary", onClick: save }, "\u4FDD\u5B58\u753B\u50CF")
       ),
-      (0, import_react3.createElement)(
+      (0, import_react4.createElement)(
         Card,
         {
           title: "\u5185\u5BB9\u652F\u67F1",
-          actions: (0, import_react3.createElement)(Button, { small: true, onClick: () => setPillarOpen(true) }, "\uFF0B \u652F\u67F1")
+          actions: (0, import_react4.createElement)(Button, { small: true, onClick: () => setPillarOpen(true) }, "\uFF0B \u652F\u67F1")
         },
-        account.pillars.length === 0 ? (0, import_react3.createElement)(Empty, null, "\u8FD8\u6CA1\u6709\u652F\u67F1\u3002\u652F\u67F1\u5FC5\u987B\u6302\u53D7\u4F17\uFF0C\u5426\u5219\u4F1A\u9000\u5316\u6210\u680F\u76EE\u540D\u3002") : account.pillars.map((pillar) => (0, import_react3.createElement)(
+        account.pillars.length === 0 ? (0, import_react4.createElement)(Empty, null, "\u8FD8\u6CA1\u6709\u652F\u67F1\u3002\u652F\u67F1\u5FC5\u987B\u6302\u53D7\u4F17\uFF0C\u5426\u5219\u4F1A\u9000\u5316\u6210\u680F\u76EE\u540D\u3002") : account.pillars.map((pillar) => (0, import_react4.createElement)(
           "div",
           { key: pillar.id, className: "ms-card", style: { marginBottom: 8, padding: 10 } },
-          (0, import_react3.createElement)(
+          (0, import_react4.createElement)(
             "div",
             { className: "ms-row" },
-            (0, import_react3.createElement)("b", null, pillar.name),
-            (0, import_react3.createElement)("span", { className: "ms-spacer" }),
-            (0, import_react3.createElement)(Button, { small: true, variant: "danger", onClick: () => removePillar(pillar) }, "\u5220")
+            (0, import_react4.createElement)("b", null, pillar.name),
+            (0, import_react4.createElement)("span", { className: "ms-spacer" }),
+            (0, import_react4.createElement)(Button, { small: true, variant: "danger", onClick: () => removePillar(pillar) }, "\u5220")
           ),
-          (0, import_react3.createElement)(
+          (0, import_react4.createElement)(
             "div",
             { className: "ms-muted", style: { marginTop: 4 } },
             "\u53D7\u4F17\uFF1A",
@@ -1121,37 +1744,37 @@ function AccountPage({ state, reload, toast, go: go2 }) {
         ))
       )
     ),
-    (0, import_react3.createElement)(
+    (0, import_react4.createElement)(
       Card,
       {
         title: "\u5DF2\u9A8C\u8BC1\u4E8B\u5B9E\uFF08\u5F52\u56E0\u4F1A\u5199\u8FDB\u6765\uFF09"
       },
-      (0, import_react3.createElement)(
+      (0, import_react4.createElement)(
         "div",
         { className: "ms-row", style: { marginBottom: 10 } },
-        (0, import_react3.createElement)(
+        (0, import_react4.createElement)(
           "div",
           { style: { flex: 1 } },
-          (0, import_react3.createElement)(TextInput, { value: factText, onChange: setFactText, placeholder: "\u4E00\u6761\u4F60\u9A8C\u8BC1\u8FC7\u7684\u7ED3\u8BBA\uFF0C\u4F8B\u5982\uFF1A\u5904\u5883\u5F00\u5934\u7684\u5B8C\u8BFB\u7387\u66F4\u9AD8" })
+          (0, import_react4.createElement)(TextInput, { value: factText, onChange: setFactText, placeholder: "\u4E00\u6761\u4F60\u9A8C\u8BC1\u8FC7\u7684\u7ED3\u8BBA\uFF0C\u4F8B\u5982\uFF1A\u5904\u5883\u5F00\u5934\u7684\u5B8C\u8BFB\u7387\u66F4\u9AD8" })
         ),
-        (0, import_react3.createElement)(Button, { onClick: addFact }, "\u6DFB\u52A0")
+        (0, import_react4.createElement)(Button, { onClick: addFact }, "\u6DFB\u52A0")
       ),
-      account.facts.length === 0 ? (0, import_react3.createElement)(Empty, null, "\u8FD8\u6CA1\u6709\u4E8B\u5B9E\u3002\u8FD9\u91CC\u7684\u4E1C\u897F\u53EA\u80FD\u662F\u4F60\u81EA\u5DF1\u5199\u8FDB\u6765\u7684\uFF0C\u6216\u8005\u5F52\u56E0\u4E4B\u540E\u4F60\u70B9\u91C7\u7EB3\u3002") : account.facts.map((fact) => (0, import_react3.createElement)(
+      account.facts.length === 0 ? (0, import_react4.createElement)(Empty, null, "\u8FD8\u6CA1\u6709\u4E8B\u5B9E\u3002\u8FD9\u91CC\u7684\u4E1C\u897F\u53EA\u80FD\u662F\u4F60\u81EA\u5DF1\u5199\u8FDB\u6765\u7684\uFF0C\u6216\u8005\u5F52\u56E0\u4E4B\u540E\u4F60\u70B9\u91C7\u7EB3\u3002") : account.facts.map((fact) => (0, import_react4.createElement)(
         "div",
         {
           key: fact.id,
           style: { display: "flex", gap: 8, alignItems: "flex-start", padding: "6px 0", borderTop: "1px solid var(--gh-line-soft)" }
         },
-        (0, import_react3.createElement)(
+        (0, import_react4.createElement)(
           "div",
           { style: { flex: 1 } },
-          (0, import_react3.createElement)("div", null, fact.text),
-          (0, import_react3.createElement)("div", { className: "ms-muted" }, `${fact.origin === "attribution" ? "\u6765\u81EA\u5F52\u56E0" : "\u624B\u52A8\u6DFB\u52A0"} \xB7 \u6210\u7ACB ${fact.times} \u6B21`)
+          (0, import_react4.createElement)("div", null, fact.text),
+          (0, import_react4.createElement)("div", { className: "ms-muted" }, `${fact.origin === "attribution" ? "\u6765\u81EA\u5F52\u56E0" : "\u624B\u52A8\u6DFB\u52A0"} \xB7 \u6210\u7ACB ${fact.times} \u6B21`)
         ),
-        (0, import_react3.createElement)(Button, { small: true, variant: "danger", onClick: () => removeFact(fact.id) }, "\u5220")
+        (0, import_react4.createElement)(Button, { small: true, variant: "danger", onClick: () => removeFact(fact.id) }, "\u5220")
       ))
     ),
-    pillarOpen ? (0, import_react3.createElement)(PillarDialog, {
+    pillarOpen ? (0, import_react4.createElement)(PillarDialog, {
       accountId: account.id,
       account,
       personas: personaList,
@@ -1166,9 +1789,9 @@ function AccountPage({ state, reload, toast, go: go2 }) {
   );
 }
 function PillarDialog({ accountId, account, personas, onClose, onSaved, toast }) {
-  const [name, setName] = (0, import_react3.useState)("");
-  const [picked, setPicked] = (0, import_react3.useState)([]);
-  const [error, setError] = (0, import_react3.useState)("");
+  const [name, setName] = (0, import_react4.useState)("");
+  const [picked, setPicked] = (0, import_react4.useState)([]);
+  const [error, setError] = (0, import_react4.useState)("");
   const submit = async () => {
     if (!name.trim()) return setError("\u7ED9\u652F\u67F1\u8D77\u4E2A\u540D\u5B57");
     if (picked.length === 0) return setError("\u652F\u67F1\u5FC5\u987B\u6302\u53D7\u4F17\uFF0C\u5426\u5219\u4F1A\u9000\u5316\u6210\u680F\u76EE\u540D");
@@ -1187,38 +1810,38 @@ function PillarDialog({ accountId, account, personas, onClose, onSaved, toast })
     if (!answer?.ok) return setError((answer?.errors ?? ["\u4FDD\u5B58\u5931\u8D25"]).join("\uFF1B"));
     await onSaved();
   };
-  return (0, import_react3.createElement)(
+  return (0, import_react4.createElement)(
     Dialog,
     {
       title: "\u65B0\u589E\u652F\u67F1",
       onClose,
-      footer: [(0, import_react3.createElement)(Button, { key: "c", onClick: onClose }, "\u53D6\u6D88"), (0, import_react3.createElement)(Button, { key: "s", variant: "primary", onClick: submit }, "\u4FDD\u5B58")]
+      footer: [(0, import_react4.createElement)(Button, { key: "c", onClick: onClose }, "\u53D6\u6D88"), (0, import_react4.createElement)(Button, { key: "s", variant: "primary", onClick: submit }, "\u4FDD\u5B58")]
     },
-    (0, import_react3.createElement)(Field, { label: "\u652F\u67F1\u540D", error }, (0, import_react3.createElement)(TextInput, { value: name, onChange: setName, placeholder: "\u4F8B\u5982\uFF1A\u628A\u91CD\u590D\u6D3B\u81EA\u52A8\u5316" })),
-    (0, import_react3.createElement)("div", { className: "ms-muted", style: { margin: "6px 0" } }, "\u670D\u52A1\u54EA\u4E9B\u53D7\u4F17\uFF08\u81F3\u5C11\u4E00\u4E2A\uFF09\uFF1A"),
-    personas.length === 0 ? (0, import_react3.createElement)(Empty, null, "\u8FD8\u6CA1\u6709\u53D7\u4F17\u3002\u5148\u53BB\u300C\u8D44\u4EA7\u5E93\u300D\u5EFA\u4E00\u4E2A\u3002") : personas.map((persona) => (0, import_react3.createElement)(
+    (0, import_react4.createElement)(Field, { label: "\u652F\u67F1\u540D", error }, (0, import_react4.createElement)(TextInput, { value: name, onChange: setName, placeholder: "\u4F8B\u5982\uFF1A\u628A\u91CD\u590D\u6D3B\u81EA\u52A8\u5316" })),
+    (0, import_react4.createElement)("div", { className: "ms-muted", style: { margin: "6px 0" } }, "\u670D\u52A1\u54EA\u4E9B\u53D7\u4F17\uFF08\u81F3\u5C11\u4E00\u4E2A\uFF09\uFF1A"),
+    personas.length === 0 ? (0, import_react4.createElement)(Empty, null, "\u8FD8\u6CA1\u6709\u53D7\u4F17\u3002\u5148\u53BB\u300C\u8D44\u4EA7\u5E93\u300D\u5EFA\u4E00\u4E2A\u3002") : personas.map((persona) => (0, import_react4.createElement)(
       "label",
       {
         key: persona.id,
         style: { display: "flex", gap: 8, alignItems: "center", padding: "5px 0", cursor: "pointer" }
       },
-      (0, import_react3.createElement)("input", {
+      (0, import_react4.createElement)("input", {
         type: "checkbox",
         checked: picked.includes(persona.id),
         onChange: (event) => setPicked((current) => event.target.checked ? [...current, persona.id] : current.filter((id) => id !== persona.id))
       }),
-      (0, import_react3.createElement)(
+      (0, import_react4.createElement)(
         "div",
         null,
-        (0, import_react3.createElement)("b", null, persona.name),
-        (0, import_react3.createElement)("span", { className: "ms-muted" }, `\u3000${persona.role}`)
+        (0, import_react4.createElement)("b", null, persona.name),
+        (0, import_react4.createElement)("span", { className: "ms-muted" }, `\u3000${persona.role}`)
       )
     ))
   );
 }
 
 // client/pages/assets.js
-var import_react4 = require("react");
+var import_react5 = require("react");
 var KINDS = [
   { id: "persona", label: "\u53D7\u4F17" },
   { id: "angle", label: "\u89D2\u5EA6" },
@@ -1261,13 +1884,13 @@ function toForm(kind, item) {
   return { name: item.name, goal: item.goal ?? "" };
 }
 function AssetsPage({ state, reload, toast, go: go2 }) {
-  const [kind, setKind] = (0, import_react4.useState)("persona");
-  const [items, setItems] = (0, import_react4.useState)([]);
-  const [loading, setLoading] = (0, import_react4.useState)(true);
-  const [editing, setEditing] = (0, import_react4.useState)(null);
-  const [personas, setPersonas] = (0, import_react4.useState)([]);
+  const [kind, setKind] = (0, import_react5.useState)("persona");
+  const [items, setItems] = (0, import_react5.useState)([]);
+  const [loading, setLoading] = (0, import_react5.useState)(true);
+  const [editing, setEditing] = (0, import_react5.useState)(null);
+  const [personas, setPersonas] = (0, import_react5.useState)([]);
   const accountId = state?.activeAccountId ?? null;
-  const load = (0, import_react4.useCallback)(async () => {
+  const load = (0, import_react5.useCallback)(async () => {
     if (!accountId) {
       setItems([]);
       setLoading(false);
@@ -1283,14 +1906,14 @@ function AssetsPage({ state, reload, toast, go: go2 }) {
     if (audience?.ok) setPersonas(audience.items);
     setLoading(false);
   }, [accountId, kind, toast]);
-  (0, import_react4.useEffect)(() => {
+  (0, import_react5.useEffect)(() => {
     load();
   }, [load]);
-  const personaName = (0, import_react4.useMemo)(() => {
+  const personaName = (0, import_react5.useMemo)(() => {
     const map = new Map(personas.map((persona) => [persona.id, persona.name]));
     return (id) => map.get(id) ?? "\uFF08\u5DF2\u5220\u9664\uFF09";
   }, [personas]);
-  const remove = (0, import_react4.useCallback)(async (item) => {
+  const remove = (0, import_react5.useCallback)(async (item) => {
     const answer = await del(`/assets/${kind}/${item.id}`);
     if (!answer?.ok) return toast((answer?.errors ?? ["\u5220\u9664\u5931\u8D25"]).join("\uFF1B"), true);
     const usage = answer.usage ?? {};
@@ -1300,51 +1923,51 @@ function AssetsPage({ state, reload, toast, go: go2 }) {
     await reload();
   }, [kind, load, reload, toast]);
   const label = KINDS.find((entry) => entry.id === kind).label;
-  return (0, import_react4.createElement)(
+  return (0, import_react5.createElement)(
     "div",
     { className: "ms-page" },
-    (0, import_react4.createElement)(PageIntro, {
+    (0, import_react5.createElement)(PageIntro, {
       purpose: "\u53D7\u4F17\u3001\u89D2\u5EA6\u3001\u94A9\u5B50\u3001\u7CFB\u5217\uFF0C\u90FD\u662F\u80FD\u53CD\u590D\u7528\u7684\u96F6\u4EF6\u3002\u505A\u9009\u9898\u65F6\u4ECE\u8FD9\u513F\u62FF\uFF0C\u4E0D\u7528\u6BCF\u6B21\u4ECE\u5934\u60F3\u3002",
       next: { label: "\u53BB\u9009\u9898", onClick: () => go2?.("ideas") }
     }),
-    (0, import_react4.createElement)(
+    (0, import_react5.createElement)(
       "div",
       { className: "ms-row", style: { marginBottom: 10 } },
-      (0, import_react4.createElement)("div", { className: "ms-tabs" }, KINDS.map((entry) => (0, import_react4.createElement)("button", {
+      (0, import_react5.createElement)("div", { className: "ms-tabs" }, KINDS.map((entry) => (0, import_react5.createElement)("button", {
         key: entry.id,
         type: "button",
         className: "ms-tabs-item",
         "aria-selected": entry.id === kind,
         onClick: () => setKind(entry.id)
       }, entry.label))),
-      (0, import_react4.createElement)("span", { className: "ms-spacer" }),
-      (0, import_react4.createElement)(Button, { variant: "primary", onClick: () => setEditing({ mode: "create" }) }, `\uFF0B \u65B0\u5EFA${label}`)
+      (0, import_react5.createElement)("span", { className: "ms-spacer" }),
+      (0, import_react5.createElement)(Button, { variant: "primary", onClick: () => setEditing({ mode: "create" }) }, `\uFF0B \u65B0\u5EFA${label}`)
     ),
-    (0, import_react4.createElement)(
+    (0, import_react5.createElement)(
       Card,
       null,
-      loading ? (0, import_react4.createElement)(Empty, null, "\u8F7D\u5165\u4E2D\u2026") : items.length === 0 ? (0, import_react4.createElement)(Empty, null, emptyHint(kind)) : (0, import_react4.createElement)(
+      loading ? (0, import_react5.createElement)(Empty, null, "\u8F7D\u5165\u4E2D\u2026") : items.length === 0 ? (0, import_react5.createElement)(Empty, null, emptyHint(kind)) : (0, import_react5.createElement)(
         "table",
         { className: "ms-table" },
-        (0, import_react4.createElement)("thead", null, (0, import_react4.createElement)("tr", null, columnsFor(kind, personaName).map((column) => (0, import_react4.createElement)("th", { key: column.key, style: column.style }, column.label)))),
-        (0, import_react4.createElement)("tbody", null, items.map((item) => (0, import_react4.createElement)(
+        (0, import_react5.createElement)("thead", null, (0, import_react5.createElement)("tr", null, columnsFor(kind, personaName).map((column) => (0, import_react5.createElement)("th", { key: column.key, style: column.style }, column.label)))),
+        (0, import_react5.createElement)("tbody", null, items.map((item) => (0, import_react5.createElement)(
           "tr",
           { key: item.id },
-          columnsFor(kind, personaName).map((column) => (0, import_react4.createElement)(
+          columnsFor(kind, personaName).map((column) => (0, import_react5.createElement)(
             "td",
             { key: column.key, className: column.numeric ? "ms-cellnum" : void 0 },
             column.render(item)
           )),
-          (0, import_react4.createElement)("td", null, (0, import_react4.createElement)(
+          (0, import_react5.createElement)("td", null, (0, import_react5.createElement)(
             "div",
             { className: "ms-actions" },
-            (0, import_react4.createElement)(Button, { small: true, onClick: () => setEditing({ mode: "edit", item }) }, "\u6539"),
-            (0, import_react4.createElement)(Button, { small: true, variant: "danger", onClick: () => remove(item) }, "\u5220")
+            (0, import_react5.createElement)(Button, { small: true, onClick: () => setEditing({ mode: "edit", item }) }, "\u6539"),
+            (0, import_react5.createElement)(Button, { small: true, variant: "danger", onClick: () => remove(item) }, "\u5220")
           ))
         )))
       )
     ),
-    editing ? (0, import_react4.createElement)(AssetDialog, {
+    editing ? (0, import_react5.createElement)(AssetDialog, {
       kind,
       item: editing.item,
       personas,
@@ -1369,40 +1992,40 @@ function emptyHint(kind) {
 function columnsFor(kind, personaName) {
   if (kind === "persona") {
     return [
-      { key: "name", label: "\u53D7\u4F17", render: (item) => (0, import_react4.createElement)("b", null, item.name) },
+      { key: "name", label: "\u53D7\u4F17", render: (item) => (0, import_react5.createElement)("b", null, item.name) },
       { key: "role", label: "\u8EAB\u4EFD", render: (item) => item.role },
       { key: "situation", label: "\u5904\u5883", render: (item) => item.situation || "\u2014" },
-      { key: "words", label: "\u4ED6\u4F1A\u641C\u7684\u539F\u8BDD", render: (item) => (0, import_react4.createElement)("span", { className: "ms-muted" }, (item.words ?? []).map((word) => `\u300C${word}\u300D`).join(" ") || "\u2014") },
-      { key: "pains", label: "\u75DB\u70B9", render: (item) => (0, import_react4.createElement)("span", { className: "ms-muted" }, (item.pains ?? []).join("\u3001") || "\u2014") }
+      { key: "words", label: "\u4ED6\u4F1A\u641C\u7684\u539F\u8BDD", render: (item) => (0, import_react5.createElement)("span", { className: "ms-muted" }, (item.words ?? []).map((word) => `\u300C${word}\u300D`).join(" ") || "\u2014") },
+      { key: "pains", label: "\u75DB\u70B9", render: (item) => (0, import_react5.createElement)("span", { className: "ms-muted" }, (item.pains ?? []).join("\u3001") || "\u2014") }
     ];
   }
   if (kind === "angle") {
     return [
-      { key: "name", label: "\u89D2\u5EA6", render: (item) => (0, import_react4.createElement)("b", null, item.name) },
+      { key: "name", label: "\u89D2\u5EA6", render: (item) => (0, import_react5.createElement)("b", null, item.name) },
       { key: "type", label: "\u7C7B\u578B", render: (item) => ANGLE_TYPES.find((entry) => entry.value === item.type)?.label ?? item.type },
-      { key: "hook", label: "\u94A9\u5B50\u6A21\u677F", render: (item) => (0, import_react4.createElement)("span", { className: "ms-muted" }, item.hook || "\u2014") },
-      { key: "fits", label: "\u9002\u914D\u53D7\u4F17", render: (item) => (0, import_react4.createElement)("span", { className: "ms-muted" }, (item.fits ?? []).map(personaName).join(" / ") || "\u2014") },
+      { key: "hook", label: "\u94A9\u5B50\u6A21\u677F", render: (item) => (0, import_react5.createElement)("span", { className: "ms-muted" }, item.hook || "\u2014") },
+      { key: "fits", label: "\u9002\u914D\u53D7\u4F17", render: (item) => (0, import_react5.createElement)("span", { className: "ms-muted" }, (item.fits ?? []).map(personaName).join(" / ") || "\u2014") },
       { key: "uses", label: "\u7528\u8FC7", numeric: true, render: (item) => String(item.uses ?? 0) }
     ];
   }
   if (kind === "hook") {
     return [
-      { key: "text", label: "\u94A9\u5B50", render: (item) => (0, import_react4.createElement)("b", null, item.text) },
+      { key: "text", label: "\u94A9\u5B50", render: (item) => (0, import_react5.createElement)("b", null, item.text) },
       { key: "length", label: "\u5B57\u6570", numeric: true, render: (item) => String(item.text.length) },
       { key: "attention", label: "\u62BC\u4EC0\u4E48", render: (item) => ATTENTIONS.find((entry) => entry.value === item.attention)?.label ?? "\u2014" },
-      { key: "supports", label: "\u6B63\u6587\u600E\u4E48\u63A5\u4F4F", render: (item) => (0, import_react4.createElement)("span", { className: "ms-muted" }, item.supports || "\u2014") },
+      { key: "supports", label: "\u6B63\u6587\u600E\u4E48\u63A5\u4F4F", render: (item) => (0, import_react5.createElement)("span", { className: "ms-muted" }, item.supports || "\u2014") },
       { key: "uses", label: "\u7528\u8FC7", numeric: true, render: (item) => String(item.uses ?? 0) },
       { key: "best", label: "\u6700\u597D\u70B9\u51FB\u7387", numeric: true, render: (item) => item.best ? `${(item.best.ctr * 100).toFixed(1)}%` : "\u2014" }
     ];
   }
   return [
-    { key: "name", label: "\u7CFB\u5217", render: (item) => (0, import_react4.createElement)("b", null, item.name) },
-    { key: "goal", label: "\u76EE\u6807", render: (item) => (0, import_react4.createElement)("span", { className: "ms-muted" }, item.goal || "\u2014") }
+    { key: "name", label: "\u7CFB\u5217", render: (item) => (0, import_react5.createElement)("b", null, item.name) },
+    { key: "goal", label: "\u76EE\u6807", render: (item) => (0, import_react5.createElement)("span", { className: "ms-muted" }, item.goal || "\u2014") }
   ];
 }
 function AssetDialog({ kind, item, personas, accountId, onClose, onSaved, toast }) {
-  const [form, setForm] = (0, import_react4.useState)(() => toForm(kind, item));
-  const [error, setError] = (0, import_react4.useState)("");
+  const [form, setForm] = (0, import_react5.useState)(() => toForm(kind, item));
+  const [error, setError] = (0, import_react5.useState)("");
   const set = (key2) => (value) => setForm((current) => ({ ...current, [key2]: value }));
   const submit = async () => {
     const payload = { accountId, ...form };
@@ -1420,709 +2043,391 @@ function AssetDialog({ kind, item, personas, accountId, onClose, onSaved, toast 
     await onSaved();
   };
   const title = `${item ? "\u7F16\u8F91" : "\u65B0\u5EFA"}${KINDS.find((entry) => entry.id === kind).label}`;
-  return (0, import_react4.createElement)(
+  return (0, import_react5.createElement)(
     Dialog,
     {
       title,
       onClose,
-      footer: [(0, import_react4.createElement)(Button, { key: "c", onClick: onClose }, "\u53D6\u6D88"), (0, import_react4.createElement)(Button, { key: "s", variant: "primary", onClick: submit }, "\u4FDD\u5B58")]
+      footer: [(0, import_react5.createElement)(Button, { key: "c", onClick: onClose }, "\u53D6\u6D88"), (0, import_react5.createElement)(Button, { key: "s", variant: "primary", onClick: submit }, "\u4FDD\u5B58")]
     },
-    error ? (0, import_react4.createElement)("div", { className: "ms-field" }, (0, import_react4.createElement)("div", { className: "ms-error" }, error)) : null,
-    kind === "persona" ? (0, import_react4.createElement)(
+    error ? (0, import_react5.createElement)("div", { className: "ms-field" }, (0, import_react5.createElement)("div", { className: "ms-error" }, error)) : null,
+    kind === "persona" ? (0, import_react5.createElement)(
       "div",
       null,
-      (0, import_react4.createElement)(
+      (0, import_react5.createElement)(
         "div",
         { className: "ms-grid two" },
-        (0, import_react4.createElement)(Field, { label: "\u77ED\u540D\u5B57" }, (0, import_react4.createElement)(TextInput, { value: form.name, onChange: set("name"), placeholder: "\u62A5\u8868\u5C97\u884C\u653F" })),
-        (0, import_react4.createElement)(Field, { label: "\u8EAB\u4EFD / \u5C97\u4F4D" }, (0, import_react4.createElement)(TextInput, { value: form.role, onChange: set("role"), placeholder: "\u884C\u653F / \u8FD0\u8425" }))
+        (0, import_react5.createElement)(Field, { label: "\u77ED\u540D\u5B57" }, (0, import_react5.createElement)(TextInput, { value: form.name, onChange: set("name"), placeholder: "\u62A5\u8868\u5C97\u884C\u653F" })),
+        (0, import_react5.createElement)(Field, { label: "\u8EAB\u4EFD / \u5C97\u4F4D" }, (0, import_react5.createElement)(TextInput, { value: form.role, onChange: set("role"), placeholder: "\u884C\u653F / \u8FD0\u8425" }))
       ),
-      (0, import_react4.createElement)(Field, { label: "\u5904\u5883", hint: "\u4ED6\u5728\u4EC0\u4E48\u65F6\u5019\u3001\u88AB\u4EC0\u4E48\u62D6\u4F4F" }, (0, import_react4.createElement)(TextInput, { value: form.situation, onChange: set("situation"), placeholder: "\u6BCF\u5468\u4E00\u65E9\u4E0A\u8981\u4EA4\u5468\u62A5\uFF0C\u6570\u636E\u6563\u5728\u4E09\u4E2A\u7CFB\u7EDF" })),
-      (0, import_react4.createElement)(Field, { label: "\u4ED6\u4F1A\u641C\u7684\u539F\u8BDD\uFF08\u9017\u53F7\u5206\u9694\uFF09", hint: "\u7167\u6284\uFF0C\u4E0D\u8981\u6982\u62EC\u3002\u94A9\u5B50\u662F\u5BF9\u7740\u539F\u8BDD\u5199\u7684\u3002" }, (0, import_react4.createElement)(TextInput, { value: form.words, onChange: set("words"), placeholder: "\u5468\u62A5\u6570\u636E\u600E\u4E48\u81EA\u52A8\u6C47\u603B\uFF0C\u6BCF\u5929\u624B\u52A8\u7C98\u8D34\u8868\u683C\u592A\u6D6A\u8D39\u65F6\u95F4" })),
-      (0, import_react4.createElement)(Field, { label: "\u75DB\u70B9\uFF08\u9017\u53F7\u5206\u9694\uFF09" }, (0, import_react4.createElement)(TextInput, { value: form.pains, onChange: set("pains"), placeholder: "\u8868\u683C\u5F0F\u4E0D\u7EDF\u4E00\uFF0C\u603B\u5728\u91CD\u590D\u7C98" }))
+      (0, import_react5.createElement)(Field, { label: "\u5904\u5883", hint: "\u4ED6\u5728\u4EC0\u4E48\u65F6\u5019\u3001\u88AB\u4EC0\u4E48\u62D6\u4F4F" }, (0, import_react5.createElement)(TextInput, { value: form.situation, onChange: set("situation"), placeholder: "\u6BCF\u5468\u4E00\u65E9\u4E0A\u8981\u4EA4\u5468\u62A5\uFF0C\u6570\u636E\u6563\u5728\u4E09\u4E2A\u7CFB\u7EDF" })),
+      (0, import_react5.createElement)(Field, { label: "\u4ED6\u4F1A\u641C\u7684\u539F\u8BDD\uFF08\u9017\u53F7\u5206\u9694\uFF09", hint: "\u7167\u6284\uFF0C\u4E0D\u8981\u6982\u62EC\u3002\u94A9\u5B50\u662F\u5BF9\u7740\u539F\u8BDD\u5199\u7684\u3002" }, (0, import_react5.createElement)(TextInput, { value: form.words, onChange: set("words"), placeholder: "\u5468\u62A5\u6570\u636E\u600E\u4E48\u81EA\u52A8\u6C47\u603B\uFF0C\u6BCF\u5929\u624B\u52A8\u7C98\u8D34\u8868\u683C\u592A\u6D6A\u8D39\u65F6\u95F4" })),
+      (0, import_react5.createElement)(Field, { label: "\u75DB\u70B9\uFF08\u9017\u53F7\u5206\u9694\uFF09" }, (0, import_react5.createElement)(TextInput, { value: form.pains, onChange: set("pains"), placeholder: "\u8868\u683C\u5F0F\u4E0D\u7EDF\u4E00\uFF0C\u603B\u5728\u91CD\u590D\u7C98" }))
     ) : null,
-    kind === "angle" ? (0, import_react4.createElement)(
+    kind === "angle" ? (0, import_react5.createElement)(
       "div",
       null,
-      (0, import_react4.createElement)(Field, { label: "\u89D2\u5EA6\u540D\u5B57" }, (0, import_react4.createElement)(TextInput, { value: form.name, onChange: set("name"), placeholder: "\u5904\u5883\u5F00\u573A \u2192 \u4E09\u6B65\u64CD\u4F5C" })),
-      (0, import_react4.createElement)(Field, { label: "\u7C7B\u578B" }, (0, import_react4.createElement)(Segmented, { value: form.type, options: ANGLE_TYPES, onChange: set("type") })),
-      (0, import_react4.createElement)(Field, { label: "\u94A9\u5B50\u6A21\u677F\uFF08\u53EF\u9009\uFF09" }, (0, import_react4.createElement)(TextInput, { value: form.hook, onChange: set("hook"), placeholder: "\u6BCF\u5468\u4E00\u65E9\u4E0A\u7B2C\u4E00\u4EF6\u4E8B\uFF0C\u662F\u2026" }))
+      (0, import_react5.createElement)(Field, { label: "\u89D2\u5EA6\u540D\u5B57" }, (0, import_react5.createElement)(TextInput, { value: form.name, onChange: set("name"), placeholder: "\u5904\u5883\u5F00\u573A \u2192 \u4E09\u6B65\u64CD\u4F5C" })),
+      (0, import_react5.createElement)(Field, { label: "\u7C7B\u578B" }, (0, import_react5.createElement)(Segmented, { value: form.type, options: ANGLE_TYPES, onChange: set("type") })),
+      (0, import_react5.createElement)(Field, { label: "\u94A9\u5B50\u6A21\u677F\uFF08\u53EF\u9009\uFF09" }, (0, import_react5.createElement)(TextInput, { value: form.hook, onChange: set("hook"), placeholder: "\u6BCF\u5468\u4E00\u65E9\u4E0A\u7B2C\u4E00\u4EF6\u4E8B\uFF0C\u662F\u2026" }))
     ) : null,
-    kind === "hook" ? (0, import_react4.createElement)(
+    kind === "hook" ? (0, import_react5.createElement)(
       "div",
       null,
-      (0, import_react4.createElement)(
+      (0, import_react5.createElement)(
         Field,
         { label: `\u94A9\u5B50\uFF08\u2264${HOOK_MAX} \u5B57\uFF09`, hint: `${form.text.trim().length} \u5B57` },
-        (0, import_react4.createElement)(TextInput, { value: form.text, onChange: set("text"), placeholder: "\u5468\u62A5\u6211\u505A\u4E86\u4E2A\u4E1C\u897F\u8BA9\u5B83\u81EA\u5DF1\u8DD1" })
+        (0, import_react5.createElement)(TextInput, { value: form.text, onChange: set("text"), placeholder: "\u5468\u62A5\u6211\u505A\u4E86\u4E2A\u4E1C\u897F\u8BA9\u5B83\u81EA\u5DF1\u8DD1" })
       ),
-      (0, import_react4.createElement)(Field, { label: "\u62BC\u4EC0\u4E48" }, (0, import_react4.createElement)(Segmented, { value: form.attention, options: ATTENTIONS, onChange: set("attention") })),
-      (0, import_react4.createElement)(Field, { label: "\u6B63\u6587\u600E\u4E48\u63A5\u4F4F\u5B83" }, (0, import_react4.createElement)(TextInput, { value: form.supports, onChange: set("supports"), placeholder: "\u7B2C\u4E00\u6BB5\u76F4\u63A5\u8BF4\u5468\u4E00\u65E9\u4E0A\u7684\u5904\u5883" }))
+      (0, import_react5.createElement)(Field, { label: "\u62BC\u4EC0\u4E48" }, (0, import_react5.createElement)(Segmented, { value: form.attention, options: ATTENTIONS, onChange: set("attention") })),
+      (0, import_react5.createElement)(Field, { label: "\u6B63\u6587\u600E\u4E48\u63A5\u4F4F\u5B83" }, (0, import_react5.createElement)(TextInput, { value: form.supports, onChange: set("supports"), placeholder: "\u7B2C\u4E00\u6BB5\u76F4\u63A5\u8BF4\u5468\u4E00\u65E9\u4E0A\u7684\u5904\u5883" }))
     ) : null,
-    kind === "series" ? (0, import_react4.createElement)(
+    kind === "series" ? (0, import_react5.createElement)(
       "div",
       null,
-      (0, import_react4.createElement)(Field, { label: "\u7CFB\u5217\u540D" }, (0, import_react4.createElement)(TextInput, { value: form.name, onChange: set("name"), placeholder: "\u8868\u683C\u81EA\u52A8\u5316\u7CFB\u5217" })),
-      (0, import_react4.createElement)(Field, { label: "\u8FD9\u4E2A\u7CFB\u5217\u60F3\u8FBE\u6210\u4EC0\u4E48" }, (0, import_react4.createElement)(TextArea, { value: form.goal, onChange: set("goal"), placeholder: "\u8BA9\u884C\u653F\u5C97\u610F\u8BC6\u5230\u91CD\u590D\u52B3\u52A8\u53EF\u4EE5\u6D88\u5931" }))
+      (0, import_react5.createElement)(Field, { label: "\u7CFB\u5217\u540D" }, (0, import_react5.createElement)(TextInput, { value: form.name, onChange: set("name"), placeholder: "\u8868\u683C\u81EA\u52A8\u5316\u7CFB\u5217" })),
+      (0, import_react5.createElement)(Field, { label: "\u8FD9\u4E2A\u7CFB\u5217\u60F3\u8FBE\u6210\u4EC0\u4E48" }, (0, import_react5.createElement)(TextArea, { value: form.goal, onChange: set("goal"), placeholder: "\u8BA9\u884C\u653F\u5C97\u610F\u8BC6\u5230\u91CD\u590D\u52B3\u52A8\u53EF\u4EE5\u6D88\u5931" }))
     ) : null
   );
 }
 
 // client/pages/discover.js
 var import_react6 = require("react");
-
-// client/pages/sources.js
-var import_react5 = require("react");
-var MODE_LABEL = {
-  builtin: "\u672C\u63D2\u4EF6\u81EA\u5DF1\u8DD1",
-  cli: "\u8C03\u672C\u673A\u547D\u4EE4",
-  guided: "\u51FA\u4EFB\u52A1\uFF0C\u7ED3\u679C\u63A8\u56DE\u6765",
-  push: "\u522B\u4EBA\u63A8\u6570\u636E\u8FDB\u6765"
+var SOURCES = [
+  { value: "web", label: "\u5168\u7F51", body: true },
+  { value: "bilibili", label: "B\u7AD9", body: false },
+  { value: "v2ex", label: "V2EX", body: true },
+  { value: "github", label: "GitHub", body: true }
+];
+var FULL_TEXT_FLOOR = 400;
+var LABEL = {
+  web: "\u7F51\u9875",
+  bilibili: "B\u7AD9",
+  v2ex: "V2EX",
+  github: "GitHub",
+  xiaohongshu: "\u5C0F\u7EA2\u4E66",
+  zhihu: "\u77E5\u4E4E",
+  douyin: "\u6296\u97F3",
+  weibo: "\u5FAE\u535A",
+  youtube: "YouTube",
+  twitter: "X",
+  reddit: "Reddit"
 };
-var INTERVALS = [
-  { value: "0", label: "\u4EC5\u624B\u52A8" },
-  { value: "1440", label: "\u8DDF\u7740\u5B9A\u65F6\u4EFB\u52A1\u8DD1" }
-];
-var RHYTHMS = [
-  { value: "1440", label: "\u6BCF\u5929" },
-  { value: "10080", label: "\u6BCF\u5468\u4E00" }
-];
-function lastRunTime(source) {
-  if (!source.lastRunAt) return "";
-  const when = new Date(source.lastRunAt);
-  if (Number.isNaN(when.getTime())) return "";
-  const hh = String(when.getHours()).padStart(2, "0");
-  const mm = String(when.getMinutes()).padStart(2, "0");
-  return `${hh}:${mm}`;
+function labelOf(value) {
+  const key2 = String(value ?? "").trim().toLowerCase();
+  return LABEL[key2] ?? (key2 === "" ? "\u7F51\u9875" : String(value));
 }
-function lastRunText(source) {
-  const last = source.lastResult;
-  if (!last) return "\u8FD8\u6CA1\u8DD1\u8FC7";
-  const at = lastRunTime(source);
-  const when = at ? `\u4E0A\u6B21 ${at}\uFF0C` : "\u4E0A\u6B21";
-  if (last.error) return `${when}\u6CA1\u6210\u529F\uFF1A${last.error}`;
-  if (last.task) return `${when}\u8FD9\u4E2A\u6E90\u8981\u4EBA\u6765\u8DD1\uFF0C\u70B9\u300C\u8DD1\u4E00\u6B21\u300D\u4F1A\u7ED9\u4F60\u4EFB\u52A1`;
-  if (!last.found) return `${when}\u6CA1\u6709\u65B0\u5185\u5BB9\u3002\u6E90\u662F\u901A\u7684`;
-  return `${when}\u627E\u5230 ${last.found} \u6761\uFF0C\u5165\u5E93 ${last.added} \u6761`;
+function hostOf(url) {
+  try {
+    return new URL(String(url)).hostname.replace(/^www\./u, "");
+  } catch {
+    return String(url ?? "");
+  }
 }
-function SourceCard({ accountId, toast, onCollected }) {
-  const [items, setItems] = (0, import_react5.useState)([]);
-  const [providers, setProviders] = (0, import_react5.useState)([]);
-  const [loading, setLoading] = (0, import_react5.useState)(true);
-  const [busy, setBusy] = (0, import_react5.useState)(false);
-  const [editing, setEditing] = (0, import_react5.useState)(null);
-  const [task, setTask] = (0, import_react5.useState)(null);
-  const [schedule, setSchedule] = (0, import_react5.useState)(false);
-  const [bulkEvery, setBulkEvery] = (0, import_react5.useState)("0");
-  const load = (0, import_react5.useCallback)(async () => {
-    if (!accountId) return;
-    setLoading(true);
-    const [list, schemes] = await Promise.all([
-      get("/sources", { accountId }),
-      get("/providers")
-    ]);
-    if (list?.ok) setItems(list.items ?? []);
-    if (schemes?.ok) setProviders(schemes.collect ?? []);
-    setLoading(false);
-  }, [accountId]);
-  (0, import_react5.useEffect)(() => {
-    load();
-  }, [load]);
-  const run = (0, import_react5.useCallback)(async (source) => {
-    setBusy(true);
-    const answer = await post(`/sources/${source.id}/run`, {});
-    setBusy(false);
-    if (answer?.task) setTask({ source, text: answer.task });
-    else if (!answer?.ok) toast((answer?.errors ?? ["\u6CA1\u8DD1\u6210"])[0], true);
-    else if (answer.added > 0) toast(`\u65B0\u8FDB\u6765 ${answer.added} \u6761`);
-    else toast(`\u770B\u4E86 ${answer.found} \u6761\uFF0C\u90FD\u662F\u5DF2\u7ECF\u6709\u7684`);
-    await load();
-    await onCollected?.();
-  }, [load, onCollected, toast]);
-  const runAll = (0, import_react5.useCallback)(async () => {
-    setBusy(true);
-    const answer = await post("/sources/run", { accountId });
-    setBusy(false);
-    if (!answer?.ok) return toast("\u6CA1\u8DD1\u6210", true);
-    const added = answer.results.reduce((sum, row) => sum + (row.added ?? 0), 0);
-    const failed = answer.results.filter((row) => !row.ok);
-    const tasks = answer.results.filter((row) => row.task);
-    toast(
-      `${answer.results.length} \u4E2A\u6E90\uFF1A\u65B0\u8FDB\u6765 ${added} \u6761` + (failed.length ? `\uFF0C${failed.length} \u4E2A\u6CA1\u6210\u529F` : "") + (tasks.length ? `\uFF0C${tasks.length} \u4E2A\u5728\u7B49\u4EBA\u8DD1` : ""),
-      failed.length > 0
-    );
-    await load();
-    await onCollected?.();
-  }, [accountId, load, onCollected, toast]);
-  const toggle = (0, import_react5.useCallback)(async (source) => {
-    const answer = await patch(`/sources/${source.id}`, { enabled: !source.enabled });
-    if (!answer?.ok) return toast("\u6539\u4E0D\u52A8", true);
-    await load();
-  }, [load, toast]);
-  const remove = (0, import_react5.useCallback)(async (source) => {
-    const answer = await del(`/sources/${source.id}`);
-    if (!answer?.ok) return toast("\u5220\u4E0D\u6389", true);
-    await load();
-  }, [load, toast]);
-  const setEvery = (0, import_react5.useCallback)(async (source, raw) => {
-    const everyMinutes = Number(raw) || 0;
-    const answer = await patch(`/sources/${source.id}`, { everyMinutes });
-    if (!answer?.ok) return toast((answer?.errors ?? ["\u6CA1\u6539\u6210"])[0], true);
-    toast(everyMinutes ? "\u6539\u597D\u4E86\uFF1A\u5B83\u4F1A\u8DDF\u7740\u5B9A\u65F6\u4EFB\u52A1\u8DD1" : "\u6539\u597D\u4E86\uFF1A\u53EA\u5728\u4F60\u70B9\u7684\u65F6\u5019\u8DD1");
-    await load();
-  }, [load, toast]);
-  const applyBulk = (0, import_react5.useCallback)(async () => {
-    const everyMinutes = Number(bulkEvery) || 0;
-    setBusy(true);
-    const answer = await post("/sources/bulk-interval", { accountId, everyMinutes });
-    setBusy(false);
-    if (!answer?.ok) return toast((answer?.errors ?? ["\u6CA1\u6539\u6210"])[0], true);
-    toast(everyMinutes ? `\u6539\u597D\u4E86\uFF1A${answer.updated} \u4E2A\u6E90\u90FD\u4F1A\u8DDF\u7740\u5B9A\u65F6\u4EFB\u52A1\u8DD1` : `\u6539\u597D\u4E86\uFF1A${answer.updated} \u4E2A\u6E90\u90FD\u6539\u6210\u53EA\u624B\u52A8`);
-    await load();
-  }, [accountId, bulkEvery, load, toast]);
-  const askSchedule = (0, import_react5.useCallback)(() => {
-    setSchedule(true);
-  }, []);
-  const copyText = (0, import_react5.useCallback)(async (text, done) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      toast(done);
-    } catch {
-      toast("\u590D\u5236\u6CA1\u6210\u529F\uFF0C\u53EF\u4EE5\u624B\u52A8\u9009\u4E2D\u90A3\u6BB5", true);
-    }
-  }, [toast]);
-  const save = (0, import_react5.useCallback)(async (draft) => {
-    const answer = draft.id ? await patch(`/sources/${draft.id}`, draft) : await post("/sources", { ...draft, accountId });
-    if (!answer?.ok) return toast((answer?.errors ?? ["\u6CA1\u5B58\u4E0A"])[0], true);
-    toast("\u5B58\u597D\u4E86");
-    setEditing(null);
-    await load();
-  }, [accountId, load, toast]);
-  const usable = providers.filter((provider) => provider.available);
-  return (0, import_react5.createElement)(
-    Card,
-    {
-      title: "\u5B9A\u65F6\u53BB\u6536",
-      actions: (0, import_react5.createElement)(
-        "div",
-        { className: "ms-row", style: { gap: 8 } },
-        items.length > 0 ? (0, import_react5.createElement)(Button, { small: true, onClick: runAll, disabled: busy }, busy ? "\u8DD1\u7740\u2026" : "\u5168\u8DD1\u4E00\u904D") : null,
-        (0, import_react5.createElement)(Button, {
-          small: true,
-          variant: "primary",
-          onClick: () => setEditing({ kind: usable[0]?.id ?? "feed", name: "", target: "", command: "" })
-        }, "\uFF0B \u52A0\u4E00\u4E2A\u6E90")
-      )
-    },
-    // The schemes are listed even when unusable: a greyed option with its install
-    // command is more useful than an option that is not there at all.
-    (0, import_react5.createElement)(
-      "div",
-      { className: "ms-row", style: { gap: 10, flexWrap: "wrap", marginBottom: 12 } },
-      providers.map((provider) => (0, import_react5.createElement)(
-        "span",
-        {
-          key: provider.id,
-          className: "ms-row",
-          style: { gap: 5, fontSize: 12, color: "var(--gh-ink-2)" },
-          title: provider.reason ?? provider.summary
-        },
-        (0, import_react5.createElement)(Dot, { tone: provider.available ? "ok" : "warn" }),
-        provider.label
-      ))
-    ),
-    // The two ways to get collection to happen without being watched: a timer on
-    // each source, or one button that hands the whole job to the host's scheduled
-    // tasks. Both live here because they answer the same question.
-    (0, import_react5.createElement)(
-      "div",
-      {
-        className: "ms-row",
-        style: {
-          gap: 8,
-          flexWrap: "wrap",
-          marginBottom: 12,
-          paddingBottom: 12,
-          borderBottom: "1px solid var(--gh-line-soft)"
-        }
-      },
-      (0, import_react5.createElement)("span", { className: "ms-muted", style: { fontSize: 12.5 } }, "\u5168\u90E8\u6E90"),
-      (0, import_react5.createElement)(
-        "div",
-        { style: { width: 140 } },
-        (0, import_react5.createElement)(Select, { value: bulkEvery, onChange: setBulkEvery, options: INTERVALS })
-      ),
-      (0, import_react5.createElement)(Button, { small: true, onClick: applyBulk, disabled: busy || items.length === 0 }, "\u5E94\u7528"),
-      (0, import_react5.createElement)("span", { className: "ms-spacer" }),
-      (0, import_react5.createElement)(Button, {
-        small: true,
-        variant: "ghost",
-        onClick: askSchedule,
-        title: "\u751F\u6210\u4E00\u6761\u5B9A\u65F6\u4EFB\u52A1\u7684\u53C2\u6570\uFF0C\u4EA4\u7ED9\u5BBF\u4E3B\u7684\u81EA\u52A8\u5316\u4EFB\u52A1\u53BB\u8DD1"
-      }, "\u4EA4\u7ED9 DSH \u5B9A\u65F6\u4EFB\u52A1\u2026")
-    ),
-    (0, import_react5.createElement)("div", {
-      className: "ms-muted",
-      style: { fontSize: 12, lineHeight: 1.7, marginBottom: 12 }
-    }, "\u4E0D\u8BBE\u4E5F\u884C\u3002\u60F3\u770B\u7684\u65F6\u5019\u70B9\u300C\u8DD1\u4E00\u6B21\u300D\u5C31\u662F\u6700\u5408\u9002\u7684\u9891\u7387\u3002"),
-    loading ? (0, import_react5.createElement)(Empty, null, "\u8F7D\u5165\u4E2D\u2026") : items.length === 0 ? (0, import_react5.createElement)(Empty, { icon: "\u2315" }, "\u8FD8\u6CA1\u6709\u6E90\u3002\u52A0\u4E00\u4E2A\u8BA2\u9605\u5730\u5740\uFF0C\u4EE5\u540E\u5B83\u81EA\u5DF1\u53BB\u770B\u6709\u6CA1\u6709\u65B0\u7684\u3002") : (0, import_react5.createElement)("div", { className: "ms-stack", style: { gap: 10 } }, items.map((source) => (0, import_react5.createElement)(
-      "div",
-      {
-        key: source.id,
-        className: "ms-guide-step",
-        "data-tone": source.lastResult?.error ? "blush" : "mint"
-      },
-      (0, import_react5.createElement)(
-        "div",
-        { style: { flex: 1, minWidth: 0 } },
-        (0, import_react5.createElement)(
-          "div",
-          { className: "ms-row", style: { gap: 8, marginBottom: 4 } },
-          (0, import_react5.createElement)("span", { style: { fontWeight: 600 } }, source.name),
-          (0, import_react5.createElement)(Pill, null, providers.find((p) => p.id === source.kind)?.label ?? source.kind),
-          source.enabled ? null : (0, import_react5.createElement)(Pill, { tone: "warn" }, "\u5DF2\u505C\u7528"),
-          source.totalAdded > 0 ? (0, import_react5.createElement)(Pill, { tone: "ok" }, `\u7D2F\u8BA1 ${source.totalAdded} \u6761`) : null
-        ),
-        (0, import_react5.createElement)(
-          "div",
-          { className: "ms-muted", style: { fontSize: 12, lineHeight: 1.7 } },
-          source.target || source.command || "\uFF08\u6CA1\u586B\u76EE\u6807\uFF09"
-        ),
-        (0, import_react5.createElement)("div", {
-          className: "ms-muted",
-          style: { fontSize: 12, lineHeight: 1.7, color: source.lastResult?.error ? "var(--gh-bad)" : void 0 }
-        }, lastRunText(source)),
-        // The interval sits on the row it changes, so the two never drift: what
-        // you read next to a source is what that source is set to.
-        (0, import_react5.createElement)(
-          "div",
-          { className: "ms-row", style: { gap: 6, marginTop: 6 } },
-          (0, import_react5.createElement)(
-            "div",
-            { style: { width: 132 } },
-            (0, import_react5.createElement)(Select, {
-              value: String(source.everyMinutes ?? 0),
-              onChange: (value) => setEvery(source, value),
-              options: INTERVALS
-            })
-          )
-        )
-      ),
-      (0, import_react5.createElement)(
-        "div",
-        { className: "ms-row", style: { gap: 6, flexWrap: "wrap" } },
-        (0, import_react5.createElement)(Button, { small: true, onClick: () => run(source), disabled: busy }, "\u8DD1\u4E00\u6B21"),
-        (0, import_react5.createElement)(Button, { small: true, onClick: () => toggle(source) }, source.enabled ? "\u505C\u7528" : "\u542F\u7528"),
-        (0, import_react5.createElement)(Button, { small: true, onClick: () => setEditing(source) }, "\u6539"),
-        (0, import_react5.createElement)(Button, { small: true, variant: "ghost", onClick: () => remove(source) }, "\u5220")
-      )
-    ))),
-    editing ? (0, import_react5.createElement)(SourceDialog, {
-      value: editing,
-      providers: providers.length > 0 ? providers : PROVIDER_FALLBACK,
-      onClose: () => setEditing(null),
-      onSave: save
-    }) : null,
-    schedule ? (0, import_react5.createElement)(ScheduleDialog, {
-      initialEvery: Number(bulkEvery) || 1440,
-      onClose: () => setSchedule(false),
-      copyText
-    }) : null,
-    task ? (0, import_react5.createElement)(
-      Dialog,
-      {
-        title: `\u8FD9\u4E2A\u6E90\u8981\u4EBA\u6765\u8DD1 \xB7 ${task.source.name}`,
-        subtitle: "\u672C\u63D2\u4EF6\u8C03\u4E0D\u5230\u5B83\u7684\u63A5\u53E3\uFF0C\u6240\u4EE5\u628A\u4EFB\u52A1\u7ED9\u4F60\u3002\u8DD1\u5B8C\u628A\u7ED3\u679C\u63A8\u56DE\u8FD9\u4E2A\u6E90\uFF0C\u53BB\u91CD\u548C\u5165\u5E93\u8FD8\u662F\u8FD9\u91CC\u505A\u3002",
-        onClose: () => setTask(null),
-        wide: true,
-        footer: (0, import_react5.createElement)(
-          "div",
-          { className: "ms-row" },
-          (0, import_react5.createElement)(Button, {
-            onClick: async () => {
-              try {
-                await navigator.clipboard.writeText(task.text);
-                toast("\u4EFB\u52A1\u5DF2\u590D\u5236\uFF0C\u7C98\u8D34\u7ED9 agent \u5C31\u884C");
-              } catch {
-                toast("\u590D\u5236\u6CA1\u6210\u529F\uFF0C\u53EF\u4EE5\u624B\u52A8\u9009\u4E2D\u4E0B\u9762\u8FD9\u6BB5", true);
-              }
-            }
-          }, "\u590D\u5236\u4EFB\u52A1"),
-          (0, import_react5.createElement)(Button, { variant: "primary", onClick: () => setTask(null) }, "\u77E5\u9053\u4E86")
-        )
-      },
-      (0, import_react5.createElement)(TextArea, { value: task.text, onChange: () => {
-      }, rows: 10 })
-    ) : null
-  );
-}
-var PROVIDER_FALLBACK = [
-  { id: "feed", label: "\u8BA2\u9605\u6E90", summary: "\u586B\u4E00\u4E2A RSS / Atom \u5730\u5740\u3002", needs: [], available: true },
-  { id: "search", label: "\u5173\u952E\u8BCD\u641C\u7D22", summary: "\u4EA4\u7ED9 Agent Reach \u53BB\u641C\u3002", needs: ["agent-reach"], available: true },
-  { id: "adapter", label: "\u5916\u90E8\u63A8\u9001", summary: "\u522B\u7684\u5DE5\u5177\u628A\u6570\u636E\u63A8\u5230\u8FD9\u91CC\u3002", needs: [], available: true }
-];
-function ScheduleDialog({ initialEvery, onClose, copyText }) {
-  const [every, setEvery] = (0, import_react5.useState)(String(initialEvery));
-  const [answer, setAnswer] = (0, import_react5.useState)(null);
-  const [failed, setFailed] = (0, import_react5.useState)("");
-  (0, import_react5.useEffect)(() => {
-    let alive = true;
-    setAnswer(null);
-    setFailed("");
-    get("/schedule-task", { everyMinutes: every }).then((next) => {
-      if (!alive) return;
-      if (next?.ok) setAnswer(next);
-      else setFailed((next?.errors ?? ["\u6CA1\u80FD\u751F\u6210"])[0]);
-    });
-    return () => {
-      alive = false;
-    };
-  }, [every]);
-  const task = answer?.task;
-  const text = task ? [
-    `title: ${task.title}`,
-    `rrule: ${task.rrule.replace("\n", " ")}`,
-    `prompt: ${task.prompt}`,
-    `target: ${task.target}`
-  ].join("\n") : "";
-  return (0, import_react5.createElement)(
-    Dialog,
-    {
-      title: "\u4EA4\u7ED9 DSH \u5B9A\u65F6\u4EFB\u52A1",
-      subtitle: "\u672C\u63D2\u4EF6\u4E0D\u81EA\u5EFA\u8C03\u5EA6\u5668\u3002\u8FD9\u91CC\u53EA\u751F\u6210\u53C2\u6570\uFF0C\u5EFA\u4E0D\u5EFA\u7531\u4F60\u51B3\u5B9A\u3002",
-      onClose,
-      wide: true,
-      footer: (0, import_react5.createElement)(
-        "div",
-        { className: "ms-row" },
-        task ? (0, import_react5.createElement)(Button, { onClick: () => copyText(text, "\u53C2\u6570\u5DF2\u590D\u5236\uFF0C\u7C98\u7ED9 agent \u5C31\u80FD\u5EFA\u8FD9\u6761\u4EFB\u52A1") }, "\u590D\u5236\u53C2\u6570") : null,
-        (0, import_react5.createElement)(Button, { variant: "primary", onClick: onClose }, "\u77E5\u9053\u4E86")
-      )
-    },
-    (0, import_react5.createElement)(
-      Field,
-      { label: "\u591A\u4E45\u8DD1\u4E00\u6B21", hint: "\u5BBF\u4E3B\u7684\u5B9A\u65F6\u4EFB\u52A1\u53EA\u63A5\u53D7\u6309\u5929\u6216\u4EE5\u66F4\u957F\u7684\u5468\u671F\uFF0C\u6240\u4EE5\u8FD9\u91CC\u53EA\u6709\u4E24\u79CD\u3002" },
-      (0, import_react5.createElement)(
-        "div",
-        { style: { width: 160 } },
-        (0, import_react5.createElement)(Select, { value: every, onChange: setEvery, options: RHYTHMS })
-      )
-    ),
-    failed ? (0, import_react5.createElement)("div", { style: { color: "var(--gh-bad)", fontSize: 13, lineHeight: 1.7 } }, failed) : !task ? (0, import_react5.createElement)(Empty, null, "\u6B63\u5728\u7B97\u2026") : (0, import_react5.createElement)(
-      "div",
-      { className: "ms-stack", style: { gap: 10 } },
-      (0, import_react5.createElement)(
-        "div",
-        null,
-        (0, import_react5.createElement)("div", { className: "ms-muted", style: { fontSize: 12, marginBottom: 4 } }, "\u4EFB\u52A1\u540D"),
-        (0, import_react5.createElement)("div", { style: { fontSize: 13.5, fontWeight: 600 } }, task.title)
-      ),
-      (0, import_react5.createElement)(
-        "div",
-        null,
-        (0, import_react5.createElement)("div", { className: "ms-muted", style: { fontSize: 12, marginBottom: 4 } }, "\u591A\u4E45\u8DD1"),
-        (0, import_react5.createElement)("div", { style: { fontSize: 13, lineHeight: 1.7 } }, answer.human ?? task.rrule)
-      ),
-      (0, import_react5.createElement)(
-        "div",
-        null,
-        (0, import_react5.createElement)("div", { className: "ms-muted", style: { fontSize: 12, marginBottom: 4 } }, "\u8DD1\u8D77\u6765\u505A\u4EC0\u4E48"),
-        (0, import_react5.createElement)(TextArea, { value: task.prompt, onChange: () => {
-        }, rows: 3 })
-      ),
-      (0, import_react5.createElement)(
-        "div",
-        null,
-        (0, import_react5.createElement)("div", { className: "ms-muted", style: { fontSize: 12, marginBottom: 4 } }, "\u89C4\u5219\u539F\u6587"),
-        (0, import_react5.createElement)(TextArea, { value: task.rrule, onChange: () => {
-        }, rows: 2 })
-      ),
-      // A frequency that got rounded down has to say so, or the user reads
-      // one thing and gets another.
-      answer.fallback ? (0, import_react5.createElement)("div", {
-        style: {
-          fontSize: 12.5,
-          lineHeight: 1.75,
-          color: "var(--gh-ink)",
-          backgroundColor: "var(--gh-sand-soft)",
-          borderRadius: 10,
-          border: "1px solid var(--gh-sand)",
-          padding: "8px 10px"
-        }
-      }, answer.fallback) : null,
-      answer.why ? (0, import_react5.createElement)("div", {
-        className: "ms-muted",
-        style: { fontSize: 12.5, lineHeight: 1.75 }
-      }, answer.why) : null
-    )
-  );
-}
-function SourceDialog({ value, providers, onClose, onSave }) {
-  const [kind, setKind] = (0, import_react5.useState)(value.kind ?? "feed");
-  const [name, setName] = (0, import_react5.useState)(value.name ?? "");
-  const [target, setTarget] = (0, import_react5.useState)(value.target ?? "");
-  const [command, setCommand] = (0, import_react5.useState)(value.command ?? "");
-  const [keywords, setKeywords] = (0, import_react5.useState)((value.keywords ?? []).join("\uFF0C"));
-  const [blocked, setBlocked] = (0, import_react5.useState)((value.blocked ?? []).join("\uFF0C"));
-  const provider = providers.find((entry) => entry.id === kind) ?? providers[0];
-  return (0, import_react5.createElement)(
-    Dialog,
-    {
-      title: value.id ? "\u6539\u8FD9\u4E2A\u6E90" : "\u52A0\u4E00\u4E2A\u91C7\u96C6\u6E90",
-      subtitle: "\u540C\u4E00\u4E2A\u5730\u5740\u53EA\u5165\u5E93\u4E00\u6B21\uFF0C\u8DD1\u591A\u5C11\u904D\u90FD\u4E0D\u4F1A\u5806\u91CD\u590D\u3002",
-      onClose,
-      footer: (0, import_react5.createElement)(
-        "div",
-        { className: "ms-row" },
-        (0, import_react5.createElement)(Button, { variant: "ghost", onClick: onClose }, "\u53D6\u6D88"),
-        (0, import_react5.createElement)(Button, {
-          variant: "primary",
-          onClick: () => onSave({ ...value, kind, name, target, command, keywords, blocked })
-        }, "\u4FDD\u5B58")
-      )
-    },
-    (0, import_react5.createElement)(
-      Field,
-      { label: "\u7528\u54EA\u79CD\u65B9\u5F0F" },
-      (0, import_react5.createElement)("div", { className: "ms-stack", style: { gap: 6 } }, providers.map((entry) => (0, import_react5.createElement)(Button, {
-        key: entry.id,
-        small: true,
-        variant: kind === entry.id ? "primary" : void 0,
-        disabled: !entry.available,
-        title: entry.reason ?? entry.summary,
-        onClick: () => setKind(entry.id)
-      }, `${entry.available ? "" : "\u2715 "}${entry.label}`))),
-      (0, import_react5.createElement)(
-        "div",
-        { className: "ms-hint", style: { marginTop: 8, lineHeight: 1.8 } },
-        provider?.available ? `${MODE_LABEL[provider.mode] ?? ""}\u3002${provider.summary}` : `${provider?.reason ?? ""}${provider?.install ? ` \xB7 ${provider.install}` : ""}`
-      )
-    ),
-    (0, import_react5.createElement)(
-      Field,
-      { label: "\u7ED9\u5B83\u8D77\u4E2A\u540D\u5B57" },
-      (0, import_react5.createElement)(TextInput, { value: name, onChange: setName, placeholder: "\u4F8B\u5982\uFF1A\u5185\u5BB9\u8FD0\u8425\u89C2\u5BDF" })
-    ),
-    (0, import_react5.createElement)(
-      Field,
-      {
-        label: provider?.targetLabel ?? "\u76EE\u6807",
-        hint: provider?.targetHint ? `\u4F8B\u5982\uFF1A${provider.targetHint}` : ""
-      },
-      (0, import_react5.createElement)(TextInput, { value: target, onChange: setTarget, placeholder: provider?.targetHint ?? "" })
-    ),
-    kind === "cli" ? (0, import_react5.createElement)(
-      Field,
-      {
-        label: "\u547D\u4EE4\u6A21\u677F",
-        hint: "{query} \u6362\u6210\u4E0A\u9762\u7684\u5173\u952E\u8BCD\uFF0C{limit} \u6362\u6210\u6761\u6570\u3002\u547D\u4EE4\u8981\u8F93\u51FA JSON\uFF0C\u6216\u8005\u4E00\u884C\u4E00\u4E2A JSON\u3002"
-      },
-      (0, import_react5.createElement)(TextInput, {
-        value: command,
-        onChange: setCommand,
-        placeholder: 'node C:\\path\\to\\cli.js search --q "{query}" --limit {limit}'
-      })
-    ) : null,
-    (0, import_react5.createElement)(
-      Field,
-      { label: "\u53EA\u8981\u63D0\u5230\u8FD9\u4E9B\u7684\uFF08\u9017\u53F7\u9694\u5F00\uFF0C\u53EF\u7A7A\uFF09", hint: "\u7A7A\u7740\u5C31\u5168\u6536\u3002\u586B\u4E86\u4E4B\u540E\uFF0C\u6CA1\u6709\u547D\u4E2D\u7684\u76F4\u63A5\u4E22\u3002" },
-      (0, import_react5.createElement)(TextInput, { value: keywords, onChange: setKeywords, placeholder: "\u5468\u62A5\uFF0C\u6548\u7387\uFF0C\u81EA\u52A8\u5316" })
-    ),
-    (0, import_react5.createElement)(
-      Field,
-      { label: "\u4E0D\u8981\u8FD9\u4E9B\uFF08\u9017\u53F7\u9694\u5F00\uFF0C\u53EF\u7A7A\uFF09" },
-      (0, import_react5.createElement)(TextInput, { value: blocked, onChange: setBlocked, placeholder: "\u62BD\u5956\uFF0C\u5E7F\u544A" })
-    )
-  );
-}
-
-// client/pages/discover.js
-var CHANNELS = [
-  { value: "xiaohongshu", label: "\u5C0F\u7EA2\u4E66\uFF08\u9700\u767B\u5F55\uFF09" },
-  { value: "bilibili", label: "B\u7AD9" },
-  { value: "web", label: "\u7F51\u9875" }
-];
-var STATUS = {
-  new: { label: "\u672A\u62C6\u89E3", tone: "" },
-  torn: { label: "\u62C6\u89E3\u4E2D", tone: "warn" },
-  used: { label: "\u5DF2\u7528\u8FC7", tone: "ok" },
-  ignored: { label: "\u5DF2\u5FFD\u7565", tone: "" }
-};
-function DiscoverPage({ state, reload, toast, onOpenTeardown, go: go2 }) {
+function DiscoverPage({ state, reload, toast, onOpenTeardown }) {
   const accountId = state?.activeAccountId ?? null;
-  const [items, setItems] = (0, import_react6.useState)([]);
-  const [loading, setLoading] = (0, import_react6.useState)(true);
   const [query, setQuery] = (0, import_react6.useState)("");
-  const [channel, setChannel] = (0, import_react6.useState)("xiaohongshu");
-  const [probe, setProbe] = (0, import_react6.useState)(null);
+  const [source, setSource] = (0, import_react6.useState)("web");
+  const [searching, setSearching] = (0, import_react6.useState)(false);
+  const [results, setResults] = (0, import_react6.useState)([]);
+  const [searchNote, setSearchNote] = (0, import_react6.useState)("");
+  const [boards, setBoards] = (0, import_react6.useState)([]);
+  const [boardsLoading, setBoardsLoading] = (0, import_react6.useState)(true);
+  const [boardsNote, setBoardsNote] = (0, import_react6.useState)("");
+  const [hotOpen, setHotOpen] = (0, import_react6.useState)(true);
+  const [articlesOpen, setArticlesOpen] = (0, import_react6.useState)(true);
+  const [reader, setReader] = (0, import_react6.useState)(null);
   const [busy, setBusy] = (0, import_react6.useState)(false);
-  const [editing, setEditing] = (0, import_react6.useState)(null);
-  const load = (0, import_react6.useCallback)(async () => {
-    if (!accountId) {
-      setItems([]);
-      setLoading(false);
+  const loadBoards = (0, import_react6.useCallback)(async () => {
+    setBoardsLoading(true);
+    const answer = await get("/trends");
+    setBoardsLoading(false);
+    if (!answer?.ok) {
+      setBoardsNote("\u70ED\u699C\u8FD9\u4F1A\u513F\u8BFB\u4E0D\u51FA\u6765\uFF0C\u7A0D\u540E\u518D\u8BD5");
       return;
     }
-    setLoading(true);
-    const answer = await get("/discoveries", { accountId });
-    if (answer?.ok) setItems(answer.items);
-    else if (answer?.errors) toast(answer.errors[0], true);
-    setLoading(false);
-  }, [accountId, toast]);
-  (0, import_react6.useEffect)(() => {
-    load();
-  }, [load]);
-  const checkReach = (0, import_react6.useCallback)(async () => {
-    const answer = await post("/discoveries/probe", {});
-    if (answer?.ok) setProbe(answer);
+    setBoards(answer.boards ?? []);
+    const broken = (answer.boards ?? []).filter((board) => !board.ok);
+    setBoardsNote(broken.length > 0 ? broken.map((board) => `${board.label} \u6CA1\u8BFB\u51FA\u6765\uFF1A${board.reason}`).join("\uFF1B") : "");
   }, []);
   (0, import_react6.useEffect)(() => {
-    checkReach();
-  }, [checkReach]);
+    loadBoards();
+  }, [loadBoards]);
   const runSearch = (0, import_react6.useCallback)(async () => {
-    if (!query.trim()) return toast("\u5148\u5199\u4E00\u4E2A\u5173\u952E\u8BCD", true);
-    setBusy(true);
-    const answer = await post("/discoveries/search", { accountId, query, channel });
-    setBusy(false);
-    if (!answer?.ok) return toast((answer?.errors ?? ["\u641C\u7D22\u5931\u8D25"])[0], true);
-    toast(`\u641C\u5230 ${answer.items.length} \u6761\uFF0C\u65B0\u5165\u5E93 ${answer.items.filter((item) => item.status === "new").length} \u6761`);
-    await load();
-    await reload();
-  }, [accountId, channel, load, query, reload, toast]);
-  const readOne = (0, import_react6.useCallback)(async (item) => {
-    if (!item.url) return toast("\u8FD9\u6761\u6CA1\u6709\u94FE\u63A5\uFF0C\u8BF7\u76F4\u63A5\u7C98\u8D34\u6B63\u6587", true);
-    setBusy(true);
-    const answer = await post("/discoveries/read", { accountId, url: item.url, platform: item.platform });
-    setBusy(false);
-    if (!answer?.ok) return toast((answer?.errors ?? ["\u8BFB\u4E0D\u5230"])[0], true);
-    toast("\u5DF2\u8BFB\u5165\u6B63\u6587");
-    await load();
-  }, [accountId, load, toast]);
-  const setStatus = (0, import_react6.useCallback)(async (item, status) => {
-    const answer = await post(`/discoveries/${item.id}/status`, { accountId, status });
-    if (!answer?.ok) return toast((answer?.errors ?? ["\u66F4\u65B0\u5931\u8D25"])[0], true);
-    await load();
-  }, [accountId, load, toast]);
+    const asked = query.trim();
+    if (asked === "") return toast("\u5148\u5199\u4E00\u4E2A\u5173\u952E\u8BCD", true);
+    setSearching(true);
+    setSearchNote("");
+    const answer = await post("/discoveries/search", {
+      accountId,
+      query: asked,
+      channels: [source]
+    });
+    setSearching(false);
+    if (!answer?.ok) {
+      const reason = (answer?.errors ?? ["\u6CA1\u641C\u5230"])[0];
+      setSearchNote(reason);
+      return toast(reason, true);
+    }
+    setResults(answer.items ?? []);
+    setArticlesOpen(true);
+    const saved = (answer.items ?? []).length;
+    setSearchNote(saved === 0 ? "\u8FD9\u4E2A\u5E73\u53F0\u6CA1\u7ED9\u51FA\u7ED3\u679C\uFF0C\u6362\u4E2A\u8BCD\u6216\u6362\u4E2A\u5E73\u53F0\u8BD5\u8BD5" : "");
+    if (saved > 0) await reload();
+  }, [accountId, query, reload, source, toast]);
+  const openReader = (0, import_react6.useCallback)(async (item) => {
+    const body = String(item.body ?? "").trim();
+    if (body !== "") return setReader({ item, body });
+    setReader({ item, body: "", loading: true });
+    const answer = item.url ? await post("/discoveries/read", { accountId, url: item.url, platform: item.platform }) : void 0;
+    setReader({
+      item: answer?.item ?? item,
+      body: String(answer?.item?.body ?? "").trim(),
+      loading: false,
+      note: answer?.ok === false ? (answer.errors ?? ["\u8FD9\u4E2A\u5E73\u53F0\u8BFB\u4E0D\u51FA\u6765"])[0] : ""
+    });
+    if (answer?.ok) await reload();
+  }, [accountId, reload]);
   const openTeardown = (0, import_react6.useCallback)(async (item) => {
     const answer = await post("/teardowns", { accountId, discoveryId: item.id });
     if (!answer?.ok) return toast((answer?.errors ?? ["\u5F00\u62C6\u89E3\u5931\u8D25"])[0], true);
-    await load();
     onOpenTeardown?.(answer.item);
-  }, [accountId, load, onOpenTeardown, toast]);
-  const remove = (0, import_react6.useCallback)(async (item) => {
-    const answer = await patch(`/discoveries/${item.id}`, { title: item.title });
-    await setStatus(item, "ignored");
-  }, [setStatus]);
+  }, [accountId, onOpenTeardown, toast]);
+  const saveAsLead = (0, import_react6.useCallback)(async (item) => {
+    setBusy(true);
+    const answer = await post("/discoveries", {
+      accountId,
+      title: item.title,
+      url: item.url,
+      excerpt: String(item.body ?? "").slice(0, 200),
+      body: item.body ?? "",
+      platform: item.platform || item.channel
+    });
+    setBusy(false);
+    if (!answer?.ok) return toast((answer?.errors ?? ["\u6CA1\u5B58\u4E0A"])[0], true);
+    toast(answer.deduped ? "\u8FD9\u6761\u5DF2\u7ECF\u5728\u7EBF\u7D22\u91CC\u4E86" : "\u5B58\u597D\u4E86");
+    await reload();
+  }, [accountId, reload, toast]);
+  const tally = (0, import_react6.useMemo)(() => {
+    const full = results.filter((item) => String(item.body ?? "").length >= FULL_TEXT_FLOOR).length;
+    return { total: results.length, full };
+  }, [results]);
   if (!accountId) return null;
   return (0, import_react6.createElement)(
     "div",
     { className: "ms-page" },
-    (0, import_react6.createElement)(PageIntro, {
-      purpose: "\u5237\u5230\u7684\u7206\u6B3E\u3001\u770B\u7740\u50CF\u7EBF\u7D22\u7684\uFF0C\u90FD\u8BB0\u5728\u8FD9\u513F\u3002\u540C\u4E00\u6761\u94FE\u63A5\u53EA\u5B58\u4E00\u6B21\uFF0C\u62C6\u8FC7\u7684\u4F1A\u6807\u51FA\u6765\u3002",
-      next: { label: "\u53BB\u62C6\u89E3", onClick: () => go2?.("teardown") }
-    }),
+    // ── 搜索 ────────────────────────────────────────────────────────────
     (0, import_react6.createElement)(
-      Card,
-      { title: "\u5230\u5916\u9762\u627E\u70B9\u4E1C\u897F\u56DE\u6765" },
+      "div",
+      { className: "ms-searchbar" },
       (0, import_react6.createElement)(
         "div",
-        { className: "ms-row", style: { marginBottom: 8 } },
-        (0, import_react6.createElement)(
-          "div",
-          { style: { width: 170 } },
-          (0, import_react6.createElement)(Select, { value: channel, onChange: setChannel, options: CHANNELS })
-        ),
-        (0, import_react6.createElement)(
-          "div",
-          { style: { flex: 1 } },
-          (0, import_react6.createElement)(TextInput, { value: query, onChange: setQuery, placeholder: "\u641C\u5173\u952E\u8BCD\uFF0C\u4F8B\u5982\u300C\u5468\u62A5 \u81EA\u52A8\u5316\u300D" })
-        ),
-        (0, import_react6.createElement)(Button, { variant: "primary", onClick: runSearch, disabled: busy }, busy ? "\u5904\u7406\u4E2D\u2026" : "\u641C\u7D22"),
-        (0, import_react6.createElement)(Button, { onClick: () => setEditing({ mode: "paste" }) }, "\uFF0B \u7C98\u8D34\u4E00\u6761")
+        { style: { flex: 1, minWidth: 0 } },
+        (0, import_react6.createElement)(TextInput, {
+          value: query,
+          onChange: setQuery,
+          placeholder: "\u60F3\u627E\u4EC0\u4E48\uFF1F\u4E00\u53E5\u8BDD\u5C31\u884C\uFF0C\u6BD4\u5982\u300C\u95F2\u9C7C\u865A\u62DF\u8D44\u6599\u600E\u4E48\u8D77\u53F7\u300D"
+        })
       ),
-      probe ? (0, import_react6.createElement)(
-        "div",
-        { className: "ms-muted" },
-        probe.installed ? `Agent Reach \u5DF2\u5C31\u7EEA${probe.channels?.length ? ` \xB7 \u53EF\u7528\u6E20\u9053\uFF1A${probe.channels.slice(0, 8).join(" / ")}` : ""}` : `\u6CA1\u68C0\u6D4B\u5230 Agent Reach\u3002${probe.hint ?? ""}\u88C5\u4E0A\u4E4B\u540E\u80FD\u81EA\u52A8\u641C\u7D22\u548C\u6293\u53D6\uFF0C\u73B0\u5728\u624B\u52A8\u7C98\u8D34\u4E5F\u7167\u6837\u80FD\u7528\u3002`
-      ) : (0, import_react6.createElement)("div", { className: "ms-muted" }, "\u6B63\u5728\u68C0\u67E5 Agent Reach\u2026")
-    ),
-    (0, import_react6.createElement)(SourceCard, { accountId, toast, onCollected: load }),
-    (0, import_react6.createElement)(
-      Card,
-      null,
-      loading ? (0, import_react6.createElement)(Empty, null, "\u8F7D\u5165\u4E2D\u2026") : items.length === 0 ? (0, import_react6.createElement)(Empty, null, "\u8FD8\u6CA1\u6709\u7EBF\u7D22\u3002\u641C\u4E00\u4E2A\u5173\u952E\u8BCD\uFF0C\u6216\u8005\u628A\u770B\u5230\u7684\u7206\u6B3E\u7C98\u8FDB\u6765\u3002") : (0, import_react6.createElement)(
-        "table",
-        { className: "ms-table" },
-        (0, import_react6.createElement)("thead", null, (0, import_react6.createElement)(
-          "tr",
-          null,
-          (0, import_react6.createElement)("th", { style: { width: 80 } }, "\u5E73\u53F0"),
-          (0, import_react6.createElement)("th", null, "\u6807\u9898 / \u6458\u8981"),
-          (0, import_react6.createElement)("th", { style: { width: 64 } }, "\u4E92\u52A8"),
-          (0, import_react6.createElement)("th", { style: { width: 80 } }, "\u72B6\u6001"),
-          (0, import_react6.createElement)("th", { style: { width: 220 } }, "")
-        )),
-        (0, import_react6.createElement)("tbody", null, items.map((item) => (0, import_react6.createElement)(
-          "tr",
-          { key: item.id },
-          (0, import_react6.createElement)("td", null, item.platform || "\u2014"),
-          (0, import_react6.createElement)(
-            "td",
-            null,
-            (0, import_react6.createElement)("div", null, item.title),
-            (0, import_react6.createElement)(
-              "div",
-              { className: "ms-muted" },
-              item.blockedReason ? (0, import_react6.createElement)("span", { style: { color: "var(--gh-bad)" } }, `\u6293\u53D6\u5931\u8D25\uFF1A${item.blockedReason}`) : (item.excerpt || item.body || "").slice(0, 80) || "\u2014"
-            )
-          ),
-          (0, import_react6.createElement)("td", { className: "ms-cellnum" }, item.stats?.likes ? String(item.stats.likes) : "\u2014"),
-          (0, import_react6.createElement)("td", null, (0, import_react6.createElement)(Pill, { tone: STATUS[item.status]?.tone }, STATUS[item.status]?.label ?? item.status)),
-          (0, import_react6.createElement)("td", null, (0, import_react6.createElement)(
-            "div",
-            { className: "ms-actions" },
-            item.url ? (0, import_react6.createElement)(Button, { small: true, onClick: () => readOne(item), disabled: busy }, "\u8BFB\u6B63\u6587") : null,
-            item.status !== "ignored" ? (0, import_react6.createElement)(Button, { small: true, onClick: () => openTeardown(item) }, "\u5F00\u62C6\u89E3") : null,
-            (0, import_react6.createElement)(Button, { small: true, onClick: () => setStatus(item, "ignored") }, "\u5FFD\u7565"),
-            (0, import_react6.createElement)(Button, { small: true, variant: "danger", onClick: () => remove(item) }, "\u5220")
-          ))
-        )))
+      (0, import_react6.createElement)(
+        Button,
+        { variant: "primary", onClick: runSearch, disabled: searching },
+        searching ? "\u641C\u7D22\u4E2D\u2026" : "\u641C\u7D22"
       )
     ),
-    editing ? (0, import_react6.createElement)(PasteDialog, {
-      accountId,
-      onClose: () => setEditing(null),
-      onSaved: async () => {
-        setEditing(null);
-        toast("\u5DF2\u5165\u5E93");
-        await load();
-        await reload();
+    (0, import_react6.createElement)(
+      "div",
+      { className: "ms-chips", style: { marginTop: 10 } },
+      (0, import_react6.createElement)("span", { className: "ms-muted", style: { fontSize: 12.5 } }, "\u641C\u54EA\u91CC\uFF1A"),
+      SOURCES.map((entry) => (0, import_react6.createElement)("button", {
+        key: entry.value,
+        type: "button",
+        className: "ms-chip",
+        "aria-pressed": source === entry.value,
+        onClick: () => setSource(entry.value)
+      }, entry.label)),
+      (0, import_react6.createElement)(
+        "span",
+        { className: "ms-muted", style: { fontSize: 12, marginLeft: 4 } },
+        source === "web" ? "\u53EA\u6709\u5168\u7F51\u8FD9\u4E00\u6863\u80FD\u62FF\u5230\u5927\u90E8\u5206\u9875\u9762\u7684\u6B63\u6587" : "\u8FD9\u4E00\u6863\u53EF\u80FD\u53EA\u7ED9\u6807\u9898\u548C\u94FE\u63A5"
+      )
+    ),
+    searchNote ? (0, import_react6.createElement)("div", { className: "ms-muted", style: { marginTop: 8, fontSize: 12.5 } }, searchNote) : null,
+    // ── 热榜 ────────────────────────────────────────────────────────────
+    (0, import_react6.createElement)(
+      "section",
+      { className: "ms-section", "data-collapsed": hotOpen ? "false" : "true", style: { marginTop: 22 } },
+      (0, import_react6.createElement)(
+        "button",
+        { type: "button", className: "ms-sechead", onClick: () => setHotOpen((open) => !open) },
+        // The glyph says the state; a rotation would say it too, but the stylesheet
+        // forbids rotating things and swapping a character is the same idea with
+        // less machinery.
+        (0, import_react6.createElement)("span", { className: "ms-chev" }, hotOpen ? "\u25BE" : "\u25B8"),
+        (0, import_react6.createElement)("h2", null, "\u4ECA\u5929\u4EC0\u4E48\u5728\u70ED"),
+        (0, import_react6.createElement)("span", { className: "ms-count" }, boards.length > 0 ? `${boards.length} \u4E2A\u699C` : ""),
+        (0, import_react6.createElement)("span", { className: "ms-sechint" }, hotOpen ? "\u70B9\u6807\u9898\u6536\u8D77" : "\u70B9\u6807\u9898\u5C55\u5F00")
+      ),
+      hotOpen ? (0, import_react6.createElement)(
+        "div",
+        { className: "ms-secbody" },
+        boardsLoading ? (0, import_react6.createElement)(Empty, null, "\u6B63\u5728\u8BFB\u70ED\u699C\u2026") : boards.length === 0 ? (0, import_react6.createElement)(Empty, null, boardsNote || "\u70ED\u699C\u8FD9\u4F1A\u513F\u8BFB\u4E0D\u51FA\u6765") : (0, import_react6.createElement)(
+          "div",
+          { className: "ms-leadgrid" },
+          boards.flatMap((board) => (board.items ?? []).map((entry) => (0, import_react6.createElement)(
+            "article",
+            {
+              key: `${board.id}-${entry.rank}`,
+              className: "ms-lead"
+            },
+            (0, import_react6.createElement)(
+              "div",
+              { className: "ms-leadbody" },
+              (0, import_react6.createElement)(
+                "div",
+                { className: "ms-leadmeta" },
+                (0, import_react6.createElement)(Pill, null, board.label),
+                (0, import_react6.createElement)(Pill, { tone: "warn" }, `#${entry.rank}`)
+              ),
+              (0, import_react6.createElement)("div", { className: "ms-leadtitle", style: { cursor: "default" } }, entry.title),
+              (0, import_react6.createElement)("div", { className: "ms-leadwhy" }, entry.metric || entry.author || "")
+            ),
+            entry.url ? (0, import_react6.createElement)(
+              "div",
+              { className: "ms-leadactions" },
+              (0, import_react6.createElement)("a", {
+                href: entry.url,
+                target: "_blank",
+                rel: "noreferrer",
+                className: "ms-btn ms-ghost ms-small",
+                style: { textDecoration: "none" }
+              }, "\u6253\u5F00")
+            ) : null
+          )))
+        ),
+        boardsNote ? (0, import_react6.createElement)("div", { className: "ms-muted", style: { marginTop: 8, fontSize: 12.5 } }, boardsNote) : null
+      ) : null
+    ),
+    // ── 文章 ────────────────────────────────────────────────────────────
+    (0, import_react6.createElement)(
+      "section",
+      { className: "ms-section", "data-collapsed": articlesOpen ? "false" : "true", style: { marginTop: 22 } },
+      (0, import_react6.createElement)(
+        "button",
+        { type: "button", className: "ms-sechead", onClick: () => setArticlesOpen((open) => !open) },
+        (0, import_react6.createElement)("span", { className: "ms-chev" }, articlesOpen ? "\u25BE" : "\u25B8"),
+        (0, import_react6.createElement)("h2", null, "\u641C\u5230\u8FD9\u4E9B"),
+        (0, import_react6.createElement)(
+          "span",
+          { className: "ms-count" },
+          tally.total > 0 ? `${tally.total} \u6761\uFF08${tally.full} \u6761\u80FD\u76F4\u63A5\u8BFB\uFF09` : ""
+        ),
+        (0, import_react6.createElement)("span", { className: "ms-sechint" }, articlesOpen ? "\u70B9\u6807\u9898\u6536\u8D77" : "\u70B9\u6807\u9898\u5C55\u5F00")
+      ),
+      articlesOpen ? (0, import_react6.createElement)(
+        "div",
+        { className: "ms-secbody" },
+        results.length === 0 ? (0, import_react6.createElement)(Empty, null, "\u8FD8\u6CA1\u641C\u3002\u4E0A\u9762\u5199\u4E00\u4E2A\u5173\u952E\u8BCD\uFF0C\u6216\u8005\u5148\u770B\u770B\u70ED\u699C\u3002") : (0, import_react6.createElement)("div", { className: "ms-leadgrid" }, results.map((item) => {
+          const body = String(item.body ?? "");
+          const full = body.length >= FULL_TEXT_FLOOR;
+          return (0, import_react6.createElement)(
+            "article",
+            {
+              key: item.id,
+              className: "ms-lead",
+              style: { cursor: "pointer" },
+              onClick: () => openReader(item)
+            },
+            (0, import_react6.createElement)(
+              "div",
+              { className: "ms-leadbody" },
+              (0, import_react6.createElement)(
+                "div",
+                { className: "ms-leadmeta" },
+                (0, import_react6.createElement)(Pill, null, labelOf(item.platform || item.channel)),
+                (0, import_react6.createElement)(Pill, { tone: full ? "ok" : "warn" }, full ? "\u6709\u5168\u6587" : "\u53EA\u6709\u6458\u8981")
+              ),
+              (0, import_react6.createElement)("div", { className: "ms-leadtitle" }, item.title || "(\u65E0\u6807\u9898)"),
+              (0, import_react6.createElement)("div", {
+                className: "ms-leadwhy",
+                style: { display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden" }
+              }, body.slice(0, 160) || "\uFF08\u8FD9\u6761\u6CA1\u6709\u6B63\u6587\uFF0C\u53EA\u6709\u6807\u9898\uFF09"),
+              (0, import_react6.createElement)(
+                "div",
+                { className: "ms-muted", style: { fontSize: 12, marginTop: 6 } },
+                `${hostOf(item.url)} \xB7 ${body.length} \u5B57`
+              )
+            ),
+            (0, import_react6.createElement)(
+              "div",
+              { className: "ms-leadactions" },
+              (0, import_react6.createElement)(Button, { small: true, variant: "primary", onClick: (event) => {
+                event.stopPropagation();
+                openReader(item);
+              } }, "\u8BFB\u5168\u6587"),
+              (0, import_react6.createElement)(Button, { small: true, disabled: busy, onClick: (event) => {
+                event.stopPropagation();
+                saveAsLead(item);
+              } }, "\u5B58\u4E3A\u7EBF\u7D22"),
+              (0, import_react6.createElement)(Button, { small: true, onClick: (event) => {
+                event.stopPropagation();
+                openTeardown(item);
+              } }, "\u5F00\u62C6\u89E3")
+            )
+          );
+        }))
+      ) : null
+    ),
+    reader ? (0, import_react6.createElement)(ReaderDialog, {
+      reader,
+      onClose: () => setReader(null),
+      onTeardown: () => {
+        const item = reader.item;
+        setReader(null);
+        openTeardown(item);
       }
     }) : null
   );
 }
-function PasteDialog({ accountId, onClose, onSaved }) {
-  const [form, setForm] = (0, import_react6.useState)({ platform: "\u5C0F\u7EA2\u4E66", title: "", excerpt: "", url: "" });
-  const [error, setError] = (0, import_react6.useState)("");
-  const set = (key2) => (value) => setForm((current) => ({ ...current, [key2]: value }));
-  const submit = async () => {
-    if (!form.title.trim()) return setError("\u6807\u9898\u5FC5\u586B");
-    const answer = await post("/discoveries", { accountId, ...form });
-    if (!answer?.ok) return setError((answer?.errors ?? ["\u4FDD\u5B58\u5931\u8D25"]).join("\uFF1B"));
-    await onSaved();
-  };
+function ReaderDialog({ reader, onClose, onTeardown }) {
+  const { item, body, loading, note } = reader;
+  const full = String(body ?? "").length >= FULL_TEXT_FLOOR;
   return (0, import_react6.createElement)(
     Dialog,
     {
-      title: "\u7C98\u8D34\u4E00\u6761\u7EBF\u7D22",
+      title: item?.title || "(\u65E0\u6807\u9898)",
+      subtitle: [labelOf(item?.platform || item?.channel), hostOf(item?.url), item?.author].filter(Boolean).join(" \xB7 "),
       onClose,
-      footer: [(0, import_react6.createElement)(Button, { key: "c", onClick: onClose }, "\u53D6\u6D88"), (0, import_react6.createElement)(Button, { key: "s", variant: "primary", onClick: submit }, "\u5165\u5E93")]
+      wide: true,
+      footer: [
+        (0, import_react6.createElement)(Button, { key: "close", onClick: onClose }, "\u5173\u95ED"),
+        item?.url ? (0, import_react6.createElement)("a", {
+          key: "orig",
+          href: item.url,
+          target: "_blank",
+          rel: "noreferrer",
+          className: "ms-btn",
+          style: { textDecoration: "none" }
+        }, "\u6253\u5F00\u539F\u9875\u9762") : null,
+        (0, import_react6.createElement)(Button, { key: "torn", variant: "primary", onClick: onTeardown }, "\u5F00\u62C6\u89E3")
+      ].filter(Boolean)
     },
-    error ? (0, import_react6.createElement)("div", { className: "ms-field" }, (0, import_react6.createElement)("div", { className: "ms-error" }, error)) : null,
-    (0, import_react6.createElement)(Field, { label: "\u5E73\u53F0" }, (0, import_react6.createElement)(TextInput, { value: form.platform, onChange: set("platform") })),
-    (0, import_react6.createElement)(Field, { label: "\u6807\u9898" }, (0, import_react6.createElement)(TextInput, { value: form.title, onChange: set("title"), placeholder: "\u7167\u6284\u539F\u6807\u9898" })),
-    (0, import_react6.createElement)(Field, { label: "\u94FE\u63A5\uFF08\u53EF\u9009\uFF09" }, (0, import_react6.createElement)(TextInput, { value: form.url, onChange: set("url"), placeholder: "https://\u2026" })),
-    (0, import_react6.createElement)(Field, { label: "\u6B63\u6587 / \u6458\u8981" }, (0, import_react6.createElement)(TextArea, { value: form.excerpt, onChange: set("excerpt"), rows: 5 }))
+    loading ? (0, import_react6.createElement)(Empty, null, "\u6B63\u5728\u8BFB\u2026") : null,
+    !loading && !full && String(body ?? "").trim() !== "" ? (0, import_react6.createElement)("div", {
+      style: {
+        padding: "10px 14px",
+        marginBottom: 12,
+        borderRadius: "var(--gh-radius-input)",
+        background: "var(--gh-sand-soft)",
+        color: "var(--gh-warn)",
+        fontSize: 13,
+        lineHeight: 1.6
+      }
+    }, "\u8FD9\u4E2A\u6765\u6E90\u53EA\u7ED9\u4E86\u6458\u8981\uFF0C\u6CA1\u6709\u6B63\u6587\u3002\u60F3\u8BFB\u5B8C\u6574\u7684\uFF0C\u70B9\u4E0B\u9762\u300C\u6253\u5F00\u539F\u9875\u9762\u300D\u3002") : null,
+    !loading && String(body ?? "").trim() !== "" ? (0, import_react6.createElement)("div", {
+      style: { whiteSpace: "pre-wrap", fontSize: 14, lineHeight: 1.85, color: "var(--gh-ink)" }
+    }, body) : null,
+    !loading && String(body ?? "").trim() === "" ? (0, import_react6.createElement)(Empty, null, note || "\u8FD9\u6761\u6CA1\u6709\u6B63\u6587\u53EF\u4EE5\u8BFB\uFF0C\u6253\u5F00\u539F\u9875\u9762\u770B\u5427\u3002") : null
   );
 }
 
@@ -2155,6 +2460,91 @@ var GAP_REAL = [
   { value: "real", label: "\u771F\u7F3A\u53E3" },
   { value: "fake", label: "\u5047\u7F3A\u53E3" }
 ];
+function SourceCard({ source }) {
+  const [expanded, setExpanded] = (0, import_react7.useState)(false);
+  const body = String(source.body ?? "");
+  const long = body.length > 600;
+  const shown = expanded || !long ? body : `${body.slice(0, 600)}\u2026`;
+  return (0, import_react7.createElement)(
+    Card,
+    { title: "\u539F\u6587" },
+    (0, import_react7.createElement)(
+      "div",
+      { style: { display: "flex", gap: 12, alignItems: "flex-start" } },
+      source.cover ? (0, import_react7.createElement)("img", {
+        src: source.cover,
+        alt: "",
+        loading: "lazy",
+        style: {
+          width: 96,
+          height: 96,
+          objectFit: "cover",
+          flex: "0 0 auto",
+          borderRadius: "var(--gh-radius-input)",
+          background: "var(--gh-wash)"
+        },
+        // A dead cover link must not leave a broken-image glyph in the form.
+        onError: (event) => {
+          event.currentTarget.style.display = "none";
+        }
+      }) : null,
+      (0, import_react7.createElement)(
+        "div",
+        { style: { flex: 1, minWidth: 0 } },
+        (0, import_react7.createElement)("div", { style: { fontSize: 14.5, fontWeight: 600, lineHeight: 1.5 } }, source.title || "(\u6CA1\u6709\u6807\u9898)"),
+        (0, import_react7.createElement)(
+          "div",
+          { className: "ms-muted", style: { fontSize: 12.5, marginTop: 4 } },
+          [source.platform, source.author].filter(Boolean).join(" \xB7 ") || "\u6765\u6E90\u672A\u6807\u6CE8"
+        ),
+        source.mediaUrl ? (0, import_react7.createElement)(
+          "div",
+          { style: { marginTop: 8 } },
+          (0, import_react7.createElement)(
+            "a",
+            { href: source.mediaUrl, target: "_blank", rel: "noreferrer", style: { fontSize: 12.5 } },
+            "\u6253\u5F00\u89C6\u9891\u539F\u6587\u4EF6"
+          )
+        ) : null
+      )
+    ),
+    body ? (0, import_react7.createElement)("div", {
+      style: {
+        marginTop: 12,
+        paddingTop: 12,
+        borderTop: "1px solid var(--gh-line-soft)",
+        fontSize: 13,
+        lineHeight: 1.8,
+        whiteSpace: "pre-wrap",
+        wordBreak: "break-word",
+        maxHeight: expanded ? "none" : 260,
+        overflow: "auto"
+      }
+    }, shown) : (0, import_react7.createElement)(
+      "div",
+      { className: "ms-muted", style: { marginTop: 10, fontSize: 12.5 } },
+      "\u8FD9\u6761\u6CA1\u6709\u6B63\u6587\uFF08\u89C6\u9891\u7C7B\u901A\u5E38\u5982\u6B64\uFF09\u3002\u62C6\u89E3\u8BF7\u5BF9\u7167\u5C01\u9762\u548C\u539F\u89C6\u9891\u3002"
+    ),
+    long ? (0, import_react7.createElement)(
+      "div",
+      { style: { marginTop: 8 } },
+      (0, import_react7.createElement)(
+        Button,
+        { small: true, onClick: () => setExpanded((value) => !value) },
+        expanded ? "\u6536\u8D77\u6B63\u6587" : `\u5C55\u5F00\u5168\u6587\uFF08${body.length} \u5B57\uFF09`
+      )
+    ) : null,
+    source.url ? (0, import_react7.createElement)(
+      "div",
+      { style: { marginTop: 8 } },
+      (0, import_react7.createElement)(
+        "a",
+        { href: source.url, target: "_blank", rel: "noreferrer", style: { fontSize: 12.5 } },
+        "\u5728\u539F\u7AD9\u6253\u5F00"
+      )
+    ) : null
+  );
+}
 function TeardownPage({ state, reload, toast, focus, go: go2 }) {
   const accountId = state?.activeAccountId ?? null;
   const [items, setItems] = (0, import_react7.useState)([]);
@@ -2286,9 +2676,14 @@ function TeardownPage({ state, reload, toast, focus, go: go2 }) {
       (0, import_react7.createElement)(
         "div",
         { style: { flex: 1, minWidth: 0 } },
+        // The material, beside the layers. Judging a teardown is impossible
+        // without the thing being torn down: "钩子在前三秒" cannot be checked
+        // against an empty page. This sits above the layer being edited so it
+        // stays visible while the reader fills each field.
+        current.source ? (0, import_react7.createElement)(SourceCard, { source: current.source }) : null,
         (0, import_react7.createElement)(
           Card,
-          { title: LAYERS.find((entry) => entry.id === layer)?.label },
+          { title: LAYERS.find((entry) => entry.id === layer)?.label, style: { marginTop: current.source ? 12 : 0 } },
           renderLayer(layer, draft, setField, personas),
           (0, import_react7.createElement)(
             "div",
@@ -2498,7 +2893,7 @@ function SplitDialog({ accountId, teardownId, personas, suggested, onClose, onDo
 
 // client/pages/ideas.js
 var import_react8 = require("react");
-var STATUS2 = [
+var STATUS = [
   { value: "todo", label: "\u5F85\u5199" },
   { value: "writing", label: "\u5728\u5199" },
   { value: "published", label: "\u5DF2\u53D1" }
@@ -2584,7 +2979,7 @@ function IdeasPage({ state, reload, toast, onDraft, go: go2 }) {
       (0, import_react8.createElement)(Segmented, {
         value: status,
         onChange: setStatus,
-        options: [{ value: "", label: "\u5168\u90E8" }, ...STATUS2]
+        options: [{ value: "", label: "\u5168\u90E8" }, ...STATUS]
       }),
       (0, import_react8.createElement)("div", { style: { width: 150 } }, (0, import_react8.createElement)(Select, {
         value: personaId,
@@ -2647,7 +3042,7 @@ function IdeasPage({ state, reload, toast, onDraft, go: go2 }) {
           (0, import_react8.createElement)("td", null, idea.problem),
           (0, import_react8.createElement)("td", { className: "ms-muted" }, idea.angle || "\u2014"),
           (0, import_react8.createElement)("td", null, idea.dangling ? (0, import_react8.createElement)(Pill, { tone: "bad" }, sourceLabel(idea, teardowns, discoveries)) : (0, import_react8.createElement)("span", { className: "ms-muted" }, sourceLabel(idea, teardowns, discoveries))),
-          (0, import_react8.createElement)("td", null, (0, import_react8.createElement)(Pill, { tone: STATUS_TONE[idea.status] }, STATUS2.find((entry) => entry.value === idea.status)?.label ?? idea.status)),
+          (0, import_react8.createElement)("td", null, (0, import_react8.createElement)(Pill, { tone: STATUS_TONE[idea.status] }, STATUS.find((entry) => entry.value === idea.status)?.label ?? idea.status)),
           (0, import_react8.createElement)("td", null, (0, import_react8.createElement)(
             "div",
             { className: "ms-actions" },
@@ -2732,7 +3127,7 @@ function IdeaDialog({ accountId, idea, personas, onClose, onSaved }) {
       { label: "\u5207\u5165\u89D2\u5EA6", error: errors.angle },
       (0, import_react8.createElement)(TextInput, { value: form.angle, onChange: set("angle"), invalid: !!errors.angle, placeholder: "\u624B\u505A\u4E00\u904D vs \u811A\u672C\u8DD1\u4E00\u904D" })
     ),
-    idea ? (0, import_react8.createElement)(Field, { label: "\u72B6\u6001" }, (0, import_react8.createElement)(Segmented, { value: form.status, options: STATUS2, onChange: set("status") })) : null
+    idea ? (0, import_react8.createElement)(Field, { label: "\u72B6\u6001" }, (0, import_react8.createElement)(Segmented, { value: form.status, options: STATUS, onChange: set("status") })) : null
   );
 }
 
@@ -4164,10 +4559,10 @@ function ReachPage({ toast }) {
     if (answer?.ok) {
       toast(enabled ? `${channel} \u5DF2\u542F\u7528` : `${channel} \u5DF2\u505C\u7528`);
       await load();
-    } else {
-      setProblem(`${channel}\uFF1A${(answer?.errors ?? ["\u6CA1\u6210\u529F"])[0]}`);
-      await load();
+      return;
     }
+    setProblem(`${channel}\uFF1A${(answer?.errors ?? ["\u6CA1\u6210\u529F"])[0]}`);
+    await load();
   }, [load, toast]);
   if (loading) return (0, import_react14.createElement)("div", { className: "ms-page" }, (0, import_react14.createElement)(Empty, null, "\u6B63\u5728\u95EE Agent Reach\u2026"));
   if (!catalog?.installed) {
@@ -4244,6 +4639,151 @@ function ReachPage({ toast }) {
       "\u5F00\u5173\u8C03\u7528\u7684\u662F Agent Reach \u81EA\u5DF1\u7684 add / remove\uFF0C\u88C5\u7684\u4E1C\u897F\u5728 ~/.agent-reach\u3002",
       (0, import_react14.createElement)("br"),
       "\u9700\u8981\u767B\u5F55\u7684\u5E73\u53F0\u7528\u7684\u662F\u5B83\u81EA\u5DF1\u7684\u6D4F\u89C8\u5668\uFF0C\u4E0D\u4F1A\u8BFB\u4F60 Chrome \u7684\u5BC6\u7801\u5E93\uFF1B\u5B83\u4E5F\u4ECE\u4E0D\u8981\u4F60\u8F93\u5BC6\u7801\u3002"
+    ),
+    (0, import_react14.createElement)(ParsehubCard, { toast })
+  );
+}
+function ParsehubCard({ toast }) {
+  const [data, setData] = (0, import_react14.useState)(null);
+  const [loading, setLoading] = (0, import_react14.useState)(true);
+  const [editing, setEditing] = (0, import_react14.useState)(null);
+  const [value, setValue] = (0, import_react14.useState)("");
+  const [busy, setBusy] = (0, import_react14.useState)(false);
+  const load = (0, import_react14.useCallback)(async () => {
+    setLoading(true);
+    const answer = await get("/parsehub/platforms");
+    if (answer?.ok) setData(answer);
+    setLoading(false);
+  }, []);
+  (0, import_react14.useEffect)(() => {
+    load();
+  }, [load]);
+  const save = (0, import_react14.useCallback)(async () => {
+    if (!editing) return;
+    if (String(value).trim() === "") return toast("Cookie \u662F\u7A7A\u7684", true);
+    setBusy(true);
+    const answer = await post("/parsehub/cookie", { platform: editing, cookie: value });
+    setBusy(false);
+    if (!answer?.ok) return toast((answer?.errors ?? ["\u6CA1\u5B58\u4E0A"])[0], true);
+    toast(`\u5DF2\u4FDD\u5B58 ${editing} \u7684 Cookie`);
+    setEditing(null);
+    setValue("");
+    await load();
+  }, [editing, load, toast, value]);
+  const forget = (0, import_react14.useCallback)(async (platform) => {
+    setBusy(true);
+    const answer = await del(`/parsehub/cookie/${platform}`);
+    setBusy(false);
+    if (!answer?.ok) return toast((answer?.errors ?? ["\u6E05\u9664\u5931\u8D25"])[0], true);
+    toast(`\u5DF2\u6E05\u9664 ${platform} \u7684 Cookie`);
+    await load();
+  }, [load, toast]);
+  if (loading) {
+    return (0, import_react14.createElement)(
+      Card,
+      { title: "ParseHub\uFF08\u8BFB\u94FE\u63A5\u3001\u4E0B\u8F7D\u56FE\u7247\u89C6\u9891\uFF09", style: { marginTop: 16 } },
+      (0, import_react14.createElement)(Empty, null, "\u6B63\u5728\u8BFB\u2026")
+    );
+  }
+  if (!data?.installed) {
+    return (0, import_react14.createElement)(
+      Card,
+      { title: "ParseHub\uFF08\u8BFB\u94FE\u63A5\u3001\u4E0B\u8F7D\u56FE\u7247\u89C6\u9891\uFF09", style: { marginTop: 16 } },
+      (0, import_react14.createElement)(
+        "div",
+        { className: "ms-muted", style: { lineHeight: 1.8 } },
+        "\u6CA1\u88C5 ParseHub\u3002\u5B83\u662F\u300C\u8BFB\u94FE\u63A5\u300D\u7684\u90A3\u4E00\u534A\uFF1A\u6296\u97F3\u3001\u77E5\u4E4E\u3001\u5C0F\u7EA2\u4E66\u8FD9\u4E9B\u5E73\u53F0\u641C\u4E0D\u4E86\uFF0C\u4F46\u628A\u94FE\u63A5\u7C98\u8FDB\u6765\uFF0C\u6B63\u6587\u3001\u5C01\u9762\u3001\u89C6\u9891\u90FD\u80FD\u53D6\u56DE\u6765\u3002"
+      )
+    );
+  }
+  const withCookie = new Set(data.withCookie ?? []);
+  const platforms = data.platforms ?? [];
+  return (0, import_react14.createElement)(
+    Card,
+    { title: `ParseHub \xB7 \u652F\u6301 ${platforms.length} \u4E2A\u5E73\u53F0`, style: { marginTop: 16 } },
+    (0, import_react14.createElement)(
+      "div",
+      { className: "ms-muted", style: { fontSize: 13, lineHeight: 1.7, marginBottom: 12 } },
+      "\u4E0A\u9762\u90A3\u534A\u662F\u300C\u641C\u7D22\u300D\uFF0C\u8FD9\u534A\u662F\u300C\u89E3\u6790\u300D\u3002\u9700\u8981\u767B\u5F55\u7684\u5E73\u53F0\u5728\u8FD9\u91CC\u586B\u4E00\u6B21 Cookie\uFF0C\u4E4B\u540E\u8BFB\u94FE\u63A5\u5C31\u4E0D\u7528\u518D\u767B\u3002"
+    ),
+    editing ? (0, import_react14.createElement)(
+      "div",
+      {
+        style: {
+          padding: 12,
+          marginBottom: 12,
+          borderRadius: "var(--gh-radius-input)",
+          background: "var(--gh-wash)"
+        }
+      },
+      (0, import_react14.createElement)(
+        "div",
+        { style: { fontSize: 13, fontWeight: 600, marginBottom: 6 } },
+        `\u586B\u5199 ${editing} \u7684 Cookie`
+      ),
+      (0, import_react14.createElement)(
+        "div",
+        { className: "ms-muted", style: { fontSize: 12, lineHeight: 1.7, marginBottom: 8 } },
+        "\u5728\u6D4F\u89C8\u5668\u767B\u5F55\u8BE5\u5E73\u53F0\u540E\uFF0C\u6253\u5F00\u5F00\u53D1\u8005\u5DE5\u5177 \u2192 Application/\u5E94\u7528 \u2192 Cookies\uFF0C\u628A\u6574\u6BB5 Cookie \u7C98\u5230\u8FD9\u91CC\u3002\u53EA\u5B58\u5728\u672C\u673A\uFF0C\u4E0D\u4F1A\u4E0A\u4F20\u3002"
+      ),
+      (0, import_react14.createElement)(TextArea, {
+        value,
+        onChange: setValue,
+        rows: 4,
+        placeholder: "key=value; key2=value2"
+      }),
+      (0, import_react14.createElement)(
+        "div",
+        { className: "ms-row", style: { marginTop: 8 } },
+        (0, import_react14.createElement)(Button, { variant: "primary", onClick: save, disabled: busy }, busy ? "\u4FDD\u5B58\u4E2D\u2026" : "\u4FDD\u5B58"),
+        (0, import_react14.createElement)(Button, { onClick: () => {
+          setEditing(null);
+          setValue("");
+        } }, "\u53D6\u6D88")
+      )
+    ) : null,
+    (0, import_react14.createElement)(
+      "div",
+      { style: { display: "flex", flexDirection: "column", gap: 2 } },
+      platforms.map((platform) => (0, import_react14.createElement)(
+        "div",
+        {
+          key: platform.id,
+          style: {
+            display: "flex",
+            alignItems: "center",
+            gap: 10,
+            padding: "9px 4px",
+            borderBottom: "1px solid var(--gh-line-soft)"
+          }
+        },
+        (0, import_react14.createElement)(
+          "div",
+          { style: { flex: 1, minWidth: 0 } },
+          (0, import_react14.createElement)(
+            "div",
+            { style: { display: "flex", alignItems: "center", gap: 8 } },
+            (0, import_react14.createElement)("span", { style: { fontSize: 13.5, fontWeight: 600 } }, platform.name),
+            withCookie.has(platform.id) ? (0, import_react14.createElement)(Pill, { tone: "ok" }, "\u5DF2\u767B\u5F55") : null
+          ),
+          (0, import_react14.createElement)("div", { className: "ms-muted", style: { fontSize: 11.5, marginTop: 2 } }, platform.kinds)
+        ),
+        withCookie.has(platform.id) ? (0, import_react14.createElement)(Button, { small: true, disabled: busy, onClick: () => forget(platform.id) }, "\u6E05\u9664") : (0, import_react14.createElement)(Button, {
+          small: true,
+          disabled: busy,
+          onClick: () => {
+            setEditing(platform.id);
+            setValue("");
+          }
+        }, "\u586B Cookie")
+      ))
+    ),
+    (0, import_react14.createElement)(
+      "div",
+      { className: "ms-muted", style: { fontSize: 11.5, marginTop: 12, lineHeight: 1.7 } },
+      `\u914D\u7F6E\u6587\u4EF6\uFF1A${data.cookieDirectory ?? "(\u672A\u77E5)"}`,
+      (0, import_react14.createElement)("br"),
+      "Cookie \u53EA\u5199\u8FDB\u8FD9\u4E00\u4E2A\u6587\u4EF6\uFF0C\u6743\u9650 600\u3002\u63D2\u4EF6\u4E0D\u4F1A\u628A\u5B83\u663E\u793A\u51FA\u6765\u3001\u4E5F\u4E0D\u4F1A\u5199\u8FDB\u65E5\u5FD7\u3002"
     )
   );
 }
@@ -5437,7 +5977,7 @@ var TITLES = {
   reach: ["\u91C7\u96C6\u6765\u6E90", "\u5916\u9762\u90A3\u4E9B\u5E73\u53F0\u5F00\u6CA1\u5F00\u3001\u8981\u4E0D\u8981\u767B\u5F55\uFF0C\u90FD\u5728\u8FD9\u4E0A\u9762"],
   trash: ["\u56DE\u6536\u7AD9", "\u5220\u6389\u7684\u4E1C\u897F\u8FD8\u5728\u8FD9\uFF0C\u80FD\u635E\u56DE\u6765"]
 };
-function MediaStudioApp() {
+function MediaStudioApp({ SessionProvider, renderFactorySlot, sessions }) {
   const [page, setPage] = (0, import_react18.useState)("today");
   const [focusId, setFocusId] = (0, import_react18.useState)(null);
   const [state, setState] = (0, import_react18.useState)(null);
@@ -5524,6 +6064,12 @@ function MediaStudioApp() {
     { className: "ms-root" },
     (0, import_react18.createElement)(Styles),
     (0, import_react18.createElement)(CloudLayer),
+    // The assistant is drawn from here, not from the overlay registration,
+    // because this component is the one the framework hands `SessionProvider`:
+    // the panel renders the host's own transcript and composer, and those props
+    // only exist inside this tree. It still *looks* like a floating window —
+    // the box is `position: fixed` — it just lives here to reach the kit.
+    (0, import_react18.createElement)(AssistantPanel, { SessionProvider, renderFactorySlot, sessions }),
     (0, import_react18.createElement)(
       "div",
       { className: "ms-toolbar" },
@@ -5626,323 +6172,12 @@ function MediaStudioApp() {
   );
 }
 
-// client/panel/panel.js
-var import_react19 = require("react");
-var POLL_MS = 1400;
-var BUBBLE = {
-  user: { background: "var(--gh-sky-soft)", color: "var(--gh-ink)" },
-  assistant: { background: "var(--gh-fill)", color: "var(--gh-ink)" }
-};
-function isHostContext(text) {
-  const head = text.trimStart().slice(0, 40).toLowerCase();
-  if (head.startsWith("<system") || head.startsWith("<turn")) return true;
-  return head.startsWith("time sampled while preparing");
-}
-function merge(previous, incoming) {
-  if (!Array.isArray(incoming) || incoming.length === 0) return previous;
-  const bySeq = new Map(previous.map((message) => [message.seq, message]));
-  for (const message of incoming) {
-    if (message.role === "user" && isHostContext(message.text)) continue;
-    bySeq.set(message.seq, message);
-  }
-  return [...bySeq.values()].sort((a, b) => a.seq - b.seq);
-}
-function AssistantPanel({ onClose }) {
-  const [open, setOpen] = (0, import_react19.useState)(false);
-  const [messages, setMessages] = (0, import_react19.useState)([]);
-  const [running, setRunning] = (0, import_react19.useState)(false);
-  const [draft, setDraft] = (0, import_react19.useState)("");
-  const [sending, setSending] = (0, import_react19.useState)(false);
-  const [unavailable, setUnavailable] = (0, import_react19.useState)(null);
-  const scroller = (0, import_react19.useRef)(null);
-  const load = (0, import_react19.useCallback)(async () => {
-    const answer = await get("/chat/state");
-    if (answer?.unavailable) {
-      setUnavailable((answer.errors ?? ["\u6D6E\u5C42\u5BF9\u8BDD\u4E0D\u53EF\u7528"])[0]);
-      return;
-    }
-    if (answer?.ok === false) {
-      setUnavailable((answer.errors ?? ["\u8BFB\u4E0D\u5230\u5BF9\u8BDD"])[0]);
-      return;
-    }
-    setUnavailable(null);
-    setRunning(answer.running === true);
-    setMessages((previous) => merge(previous, answer.messages ?? []));
-  }, []);
-  (0, import_react19.useEffect)(() => {
-    if (!open || unavailable) return void 0;
-    load();
-    const timer = setInterval(load, POLL_MS);
-    return () => clearInterval(timer);
-  }, [open, unavailable, load]);
-  (0, import_react19.useEffect)(() => {
-    const element = scroller.current;
-    if (element) element.scrollTop = element.scrollHeight;
-  }, [messages, running]);
-  const send = (0, import_react19.useCallback)(async () => {
-    const text = draft.trim();
-    if (text === "" || sending) return;
-    setSending(true);
-    setDraft("");
-    const answer = await post("/chat/send", { text });
-    setSending(false);
-    if (answer?.ok === false) {
-      setUnavailable((answer.errors ?? ["\u6CA1\u53D1\u51FA\u53BB"])[0]);
-      setDraft(text);
-      return;
-    }
-    load();
-  }, [draft, sending, load]);
-  const stop = (0, import_react19.useCallback)(async () => {
-    await post("/chat/stop", {});
-    load();
-  }, [load]);
-  const restart = (0, import_react19.useCallback)(async () => {
-    await post("/chat/reset", {});
-    setMessages([]);
-    load();
-  }, [load]);
-  if (!open) {
-    return (0, import_react19.createElement)(
-      "div",
-      null,
-      // The stylesheet has to be in **every** branch, not just the open one.
-      // Rendering it only beside the drawer left the launcher unstyled while
-      // closed: `position` fell back to `static`, so the button shrank to its
-      // text size in the top-left corner and disappeared under whatever the
-      // shell drew there. It looked like the assistant had never been installed.
-      (0, import_react19.createElement)("style", null, ASSIST_CSS),
-      (0, import_react19.createElement)("button", {
-        type: "button",
-        className: "ms-assist-launch",
-        onClick: () => setOpen(true),
-        title: "\u6253\u5F00 AI \u52A9\u624B\uFF08\u548C\u4F60\u5BF9\u8BDD\u7684\u662F\u4E00\u4E2A\u771F\u5B9E\u7684 DSH \u4F1A\u8BDD\uFF09",
-        "aria-label": "\u6253\u5F00 AI \u52A9\u624B"
-      }, (0, import_react19.createElement)("span", { "aria-hidden": "true" }, "\u2726"), (0, import_react19.createElement)("span", null, "\u52A9\u624B"))
-    );
-  }
-  return (0, import_react19.createElement)(
-    "aside",
-    { className: "ms-assist", role: "complementary", "aria-label": "AI \u52A9\u624B" },
-    (0, import_react19.createElement)("style", null, ASSIST_CSS),
-    (0, import_react19.createElement)(
-      "header",
-      { className: "ms-assist-head" },
-      (0, import_react19.createElement)(
-        "div",
-        { style: { minWidth: 0 } },
-        (0, import_react19.createElement)(
-          "div",
-          { style: { display: "flex", alignItems: "center", gap: 6, fontSize: 14, fontWeight: 600 } },
-          "AI \u52A9\u624B",
-          running ? (0, import_react19.createElement)("span", { className: "ms-assist-dot is-live", title: "\u6B63\u5728\u56DE\u590D" }) : null
-        ),
-        (0, import_react19.createElement)("div", { className: "ms-assist-sub" }, "\u4E00\u4E2A\u771F\u5B9E\u7684 DSH \u4F1A\u8BDD\uFF0C\u80FD\u6539\u63D2\u4EF6\u91CC\u7684\u6570\u636E")
-      ),
-      (0, import_react19.createElement)("span", { style: { flex: 1 } }),
-      running ? (0, import_react19.createElement)("button", { type: "button", className: "ms-assist-ghost", onClick: stop }, "\u505C\u4E0B") : null,
-      (0, import_react19.createElement)("button", { type: "button", className: "ms-assist-ghost", onClick: restart, title: "\u5F00\u4E00\u6BB5\u65B0\u5BF9\u8BDD" }, "\u65B0\u5BF9\u8BDD"),
-      (0, import_react19.createElement)("button", {
-        type: "button",
-        className: "ms-assist-ghost",
-        onClick: () => {
-          setOpen(false);
-          onClose?.();
-        },
-        "aria-label": "\u6536\u8D77\u52A9\u624B"
-      }, "\u6536\u8D77")
-    ),
-    (0, import_react19.createElement)(
-      "div",
-      { className: "ms-assist-body", ref: scroller },
-      unavailable ? (0, import_react19.createElement)("div", { className: "ms-assist-note" }, unavailable) : null,
-      messages.length === 0 && !unavailable ? (0, import_react19.createElement)(
-        "div",
-        { className: "ms-assist-note" },
-        "\u95EE\u5B83\u4EC0\u4E48\u90FD\u884C\uFF1A\u4ECA\u5929\u8BE5\u505A\u4EC0\u4E48\u3001\u8FD9\u6761\u7EBF\u7D22\u503C\u4E0D\u503C\u5F97\u62C6\u3001\u628A\u6211\u521A\u91C7\u7684\u4E1C\u897F\u5199\u6210\u9009\u9898\u3002",
-        (0, import_react19.createElement)("br"),
-        "\u5B83\u548C\u4F60\u5728\u5DE6\u4FA7\u770B\u5230\u7684\u662F\u540C\u4E00\u6279\u6570\u636E\u3002\u5B83\u8C03\u7528\u7684\u662F\u63D2\u4EF6\u81EA\u5DF1\u7684\u5DE5\u5177\uFF0C\u4E0D\u8D70\u53E6\u4E00\u5957\u903B\u8F91\u3002"
-      ) : null,
-      messages.map((message) => message.role === "tool" ? (0, import_react19.createElement)(
-        "div",
-        { key: message.seq, className: "ms-assist-tool" },
-        (0, import_react19.createElement)("span", { "aria-hidden": "true" }, "\u2699"),
-        (0, import_react19.createElement)("span", null, message.text.replace(/^media_studio_/, ""))
-      ) : (0, import_react19.createElement)("div", {
-        key: message.seq,
-        className: `ms-assist-row ${message.role === "user" ? "is-user" : "is-bot"}`
-      }, (0, import_react19.createElement)("div", {
-        className: "ms-assist-bubble",
-        style: BUBBLE[message.role] ?? BUBBLE.assistant
-      }, message.text))),
-      running ? (0, import_react19.createElement)(
-        "div",
-        { className: "ms-assist-row is-bot" },
-        (0, import_react19.createElement)(
-          "div",
-          { className: "ms-assist-bubble", style: BUBBLE.assistant },
-          (0, import_react19.createElement)("span", { className: "ms-assist-pending" }, "\u6B63\u5728\u5904\u7406\u2026")
-        )
-      ) : null
-    ),
-    (0, import_react19.createElement)(
-      "div",
-      { className: "ms-assist-compose" },
-      (0, import_react19.createElement)("textarea", {
-        className: "ms-assist-input",
-        value: draft,
-        rows: 3,
-        placeholder: "\u8DDF\u5B83\u8BF4\u8981\u505A\u4EC0\u4E48\uFF0CEnter \u53D1\u9001\uFF0CShift+Enter \u6362\u884C",
-        disabled: unavailable !== null,
-        onChange: (event) => setDraft(event.target.value),
-        onKeyDown: (event) => {
-          if (event.key === "Enter" && !event.shiftKey) {
-            event.preventDefault();
-            send();
-          }
-        }
-      }),
-      (0, import_react19.createElement)(
-        "div",
-        { className: "ms-assist-actions" },
-        (0, import_react19.createElement)("span", { className: "ms-assist-hint" }, unavailable ? "\u6682\u4E0D\u53EF\u7528" : "\u5B83\u4F1A\u76F4\u63A5\u6539\u6570\u636E\uFF0C\u6539\u5B8C\u544A\u8BC9\u4F60"),
-        (0, import_react19.createElement)("button", {
-          type: "button",
-          className: "ms-assist-send",
-          onClick: send,
-          disabled: sending || unavailable !== null || draft.trim() === ""
-        }, sending ? "\u53D1\u9001\u4E2D" : "\u53D1\u9001")
-      )
-    )
-  );
-}
-var ASSIST_CSS = `
-/* The plugin's tokens are declared on the studio page's root element, and the
-   overlay lives outside that element. Every theme variable below therefore had
-   no value here: the drawer and the launcher came out with a transparent
-   background and invisible hairlines. The panel carries its own copy of the
-   mapping, scoped to its two roots. Host tokens are global, so this needs no
-   knowledge of the page. */
-.ms-assist, .ms-assist-launch {
-  --gh-surface: var(--dsw-alias-bg-layer-2);
-  --gh-wash: var(--dsw-alias-interactive-bg-hover);
-  --gh-fill: var(--dsw-alias-interactive-bg-active);
-  --gh-hover: var(--gh-wash);
-  --gh-ink: var(--dsw-alias-label-primary);
-  --gh-ink-2: var(--dsw-alias-label-secondary);
-  --gh-ink-3: var(--dsw-alias-label-tertiary);
-  --gh-line: var(--dsw-alias-border-l1);
-  --gh-line-soft: var(--dsw-alias-border-l2);
-  --gh-line-strong: var(--dsw-alias-border-l2);
-  --gh-accent: var(--dsw-alias-link);
-  --gh-on-accent: var(--dsw-alias-label-on-color);
-  --gh-ok: var(--dsw-alias-state-success-primary);
-  --gh-mint-soft: var(--dsw-alias-interactive-bg-hover);
-  --gh-font: var(--dsw-font-family), "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
-  --gh-ease: cubic-bezier(.4, 0, .2, 1);
-  --gh-shadow: var(--dsw-elevation-soft);
-  --gh-shadow-hover: var(--dsw-elevation-prominent);
-  --gh-radius-card: var(--dsw-radius-lg);
-  --gh-radius-input: var(--dsw-radius-md);
-}
-
-/* The host's overlay layer is click-through: the layer itself ignores pointer
-   events so it never blocks the app behind it, and each entry opts back in.
-   Without this the button draws but cannot be pressed, and the drawer would let
-   every click fall through to the page underneath. */
-.ms-assist-launch {
-  position: fixed; right: 24px; bottom: 24px; z-index: 70;
-  pointer-events: auto;
-  display: inline-flex; align-items: center; gap: 7px;
-  padding: 10px 15px; border-radius: 999px; cursor: pointer;
-  border: 1px solid var(--gh-line);
-  background-color: var(--gh-surface); color: var(--gh-ink);
-  font: inherit; font-size: 13px; font-weight: 600;
-  box-shadow: var(--gh-shadow);
-  transition: transform 120ms var(--gh-ease), box-shadow 120ms var(--gh-ease);
-}
-.ms-assist-launch:hover { transform: translateY(-2px); box-shadow: var(--gh-shadow-hover); }
-
-.ms-assist {
-  position: fixed; top: 0; right: 0; bottom: 0; z-index: 70;
-  pointer-events: auto;
-  width: min(420px, 94vw);
-  display: flex; flex-direction: column;
-  background-color: var(--gh-surface);
-  border-left: 1px solid var(--gh-line);
-  box-shadow: var(--gh-shadow);
-  font-family: var(--gh-font);
-  color: var(--gh-ink);
-}
-
-.ms-assist-head {
-  display: flex; align-items: center; gap: 8px;
-  padding: 14px 16px; border-bottom: 1px solid var(--gh-line-soft);
-}
-.ms-assist-sub { font-size: 11.5px; color: var(--gh-ink-3); margin-top: 3px; }
-.ms-assist-dot {
-  width: 7px; height: 7px; border-radius: 50%;
-  background-color: var(--gh-line-strong);
-}
-.ms-assist-dot.is-live { background-color: var(--gh-ok); box-shadow: 0 0 0 3px var(--gh-mint-soft); }
-.ms-assist-ghost {
-  border: 1px solid transparent; background: none; color: var(--gh-ink-2);
-  font: inherit; font-size: 12px; padding: 5px 9px; border-radius: 999px; cursor: pointer;
-}
-.ms-assist-ghost:hover { background-color: var(--gh-hover); color: var(--gh-ink); }
-
-.ms-assist-body {
-  flex: 1; min-height: 0; overflow-y: auto;
-  padding: 16px; display: flex; flex-direction: column; gap: 10px;
-}
-.ms-assist-note {
-  font-size: 13px; line-height: 1.75; color: var(--gh-ink-2);
-  background-color: var(--gh-wash); border-radius: var(--gh-radius-card);
-  padding: 12px 14px;
-}
-.ms-assist-row { display: flex; }
-.ms-assist-row.is-user { justify-content: flex-end; }
-.ms-assist-bubble {
-  max-width: 88%; padding: 9px 13px; border-radius: 13px;
-  font-size: 13.5px; line-height: 1.7;
-  white-space: pre-wrap; word-break: break-word;
-}
-.ms-assist-pending { color: var(--gh-ink-3); }
-.ms-assist-tool {
-  align-self: flex-start;
-  display: inline-flex; align-items: center; gap: 5px;
-  font-size: 11.5px; color: var(--gh-ink-3);
-  background-color: var(--gh-wash); border-radius: 999px;
-  padding: 3px 9px;
-}
-
-.ms-assist-compose { border-top: 1px solid var(--gh-line-soft); padding: 12px 14px 14px; }
-.ms-assist-input {
-  width: 100%; box-sizing: border-box; resize: none;
-  padding: 10px 12px; font: inherit; font-size: 13.5px; line-height: 1.6;
-  color: var(--gh-ink); background-color: var(--gh-wash);
-  border: 1px solid var(--gh-line); border-radius: var(--gh-radius-input);
-}
-.ms-assist-input:focus { outline: 2px solid var(--gh-accent); outline-offset: -1px; }
-.ms-assist-actions { display: flex; align-items: center; gap: 10px; margin-top: 9px; }
-.ms-assist-hint { font-size: 11.5px; color: var(--gh-ink-3); }
-.ms-assist-send {
-  margin-left: auto; border: none; cursor: pointer;
-  padding: 8px 18px; border-radius: var(--gh-radius-input);
-  font: inherit; font-size: 13px; font-weight: 600;
-  background-color: var(--gh-accent); color: var(--gh-on-accent);
-  transition: transform 120ms var(--gh-ease);
-}
-.ms-assist-send:hover:not(:disabled) { transform: translateY(-1px); }
-.ms-assist-send:disabled { opacity: .5; cursor: not-allowed; }
-`;
-
 // client/ui/icon.js
-var import_react20 = require("react");
+var import_react19 = require("react");
 var FALLBACK_SIZE = 18;
 function Icon({ size, className }) {
   const pixels = typeof size === "number" && Number.isFinite(size) && size > 0 ? size : FALLBACK_SIZE;
-  return (0, import_react20.createElement)(
+  return (0, import_react19.createElement)(
     "svg",
     {
       width: pixels,
@@ -5956,28 +6191,44 @@ function Icon({ size, className }) {
       className,
       "aria-hidden": true
     },
-    (0, import_react20.createElement)("rect", { x: 3.5, y: 4.5, width: 17, height: 15, rx: 2.5 }),
-    (0, import_react20.createElement)("path", { d: "M7.5 15.5l3.2-3.6 2.6 2.4 3.4-4.4" }),
-    (0, import_react20.createElement)("path", { d: "M7.5 8.5h5" })
+    (0, import_react19.createElement)("rect", { x: 3.5, y: 4.5, width: 17, height: 15, rx: 2.5 }),
+    (0, import_react19.createElement)("path", { d: "M7.5 15.5l3.2-3.6 2.6 2.4 3.4-4.4" }),
+    (0, import_react19.createElement)("path", { d: "M7.5 8.5h5" })
   );
 }
 
 // client/index.js
 var KEY = "media-studio";
 var ORDER = 6;
-var LABEL = "\u5185\u5BB9\u51B3\u7B56";
+var LABEL2 = "\u5185\u5BB9\u51B3\u7B56";
 function apply(ctx) {
-  ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: KEY }, MediaStudioApp));
+  const sessions = (() => {
+    try {
+      if (typeof ctx.get === "function") {
+        const got = ctx.get("sessions");
+        if (got) return got;
+      }
+      return ctx.sessions ?? null;
+    } catch {
+      return null;
+    }
+  })();
+  ctx.slots.inject("main", () => ctx.slots.register(
+    { name: "main", key: KEY, children: { "media-studio.assistant": { kind: "single", scope: "session" } } },
+    (props) => MediaStudioApp({ ...props, sessions })
+  ));
   ctx.slots.inject("shell.overlay", () => ctx.slots.register(
     { name: "shell.overlay", id: `${KEY}-assistant` },
-    () => (0, import_react21.createElement)(AssistantPanel, null)
+    // The overlay entry only exists to be a seat; the assistant itself is drawn
+    // by the studio app so it sits inside the tree that has the kit.
+    () => null
   ));
   const dispose = ctx.slots.inject("sidebar.panellist", () => ctx.slots.register(
     {
       name: "sidebar.panellist",
       id: KEY,
       order: ORDER,
-      label: () => LABEL
+      label: () => LABEL2
     },
     Icon
   ));

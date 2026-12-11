@@ -1,204 +1,378 @@
 /**
- * The discovery page: where outside content enters the workspace.
+ * The discovery page: two collapsible card sections.
  *
- * The page is built around one rule the host half enforces and the UI must show:
- * a lead is either real content or an honest failure. A search that the CLI
- * refused, and a read that came back as a login wall, both print the reason in
- * the row rather than disappearing — because a silently empty list teaches the
- * user the tool is broken.
+ * The page answers two different questions, and giving each its own section is
+ * the whole design:
+ *
+ *  1. **今天什么在热** — no keyword, because the question is "what is happening"
+ *     rather than "find me this". Boards come from `lib/trends.js`, which reads
+ *     the ones that answer without a login.
+ *  2. **搜到这些** — a keyword goes to `agent-reach web search`, which returns
+ *     the page text along with the link. That text is the point: a result that
+ *     already carries its body can be read in place, and one that carries only
+ *     two sentences says so instead of pretending.
+ *
+ * Both sections collapse. The boards are context you glance at and the articles
+ * are what you came for, so either one can be put away to give the page to the
+ * other.
+ *
+ * What is deliberately gone: the eight-source multi-select, the AI word splitter,
+ * and the separate paste box. Each was a step between wanting a topic and seeing
+ * one, and the last two did not earn their keep.
  *
  * @module dsh-vyra-media-studio/client/pages/discover
  */
 
-import { createElement as h, useCallback, useEffect, useState } from 'react'
+import { createElement as h, useCallback, useEffect, useMemo, useState } from 'react'
 
-import { get, post, patch } from '../api.js'
-import { Button, Card, Dialog, Empty, Field, PageIntro, Pill, Select, TextArea, TextInput } from '../ui/kit.js'
-import { SourceCard } from './sources.js'
+import { get, post } from '../api.js'
+import { Button, Dialog, Empty, Pill, TextInput } from '../ui/kit.js'
 
-/** The channels this page offers up front. Others come from the probe. */
-const CHANNELS = [
-  { value: 'xiaohongshu', label: '小红书（需登录）' },
-  { value: 'bilibili', label: 'B站' },
-  { value: 'web', label: '网页' },
+/**
+ * The platforms worth offering.
+ *
+ * `web` is the honest default: it is the only channel that returns a full body
+ * for most pages. The video platforms are listed because a title plus a link is
+ * still a usable lead — they are just marked so the page can say what it has.
+ */
+const SOURCES = [
+  { value: 'web', label: '全网', body: true },
+  { value: 'bilibili', label: 'B站', body: false },
+  { value: 'v2ex', label: 'V2EX', body: true },
+  { value: 'github', label: 'GitHub', body: true },
 ]
 
-/** What each lead state means, in the words the list shows. */
-const STATUS = {
-  new: { label: '未拆解', tone: '' },
-  torn: { label: '拆解中', tone: 'warn' },
-  used: { label: '已用过', tone: 'ok' },
-  ignored: { label: '已忽略', tone: '' },
+/** A result needs this much text before the page calls it readable. */
+const FULL_TEXT_FLOOR = 400
+
+/** The platform name for a result, from the channel it came back on. */
+const LABEL = {
+  web: '网页',
+  bilibili: 'B站',
+  v2ex: 'V2EX',
+  github: 'GitHub',
+  xiaohongshu: '小红书',
+  zhihu: '知乎',
+  douyin: '抖音',
+  weibo: '微博',
+  youtube: 'YouTube',
+  twitter: 'X',
+  reddit: 'Reddit',
+}
+
+function labelOf(value) {
+  const key = String(value ?? '').trim().toLowerCase()
+  return LABEL[key] ?? (key === '' ? '网页' : String(value))
+}
+
+/** The host a link points at, which is what fits on a card. */
+function hostOf(url) {
+  try {
+    return new URL(String(url)).hostname.replace(/^www\./u, '')
+  } catch {
+    return String(url ?? '')
+  }
 }
 
 /**
  * @param {{ state: object | null, reload: Function, toast: Function, onOpenTeardown: Function }} props
  */
-export function DiscoverPage({ state, reload, toast, onOpenTeardown , go }) {
+export function DiscoverPage({ state, reload, toast, onOpenTeardown }) {
   const accountId = state?.activeAccountId ?? null
-  const [items, setItems] = useState([])
-  const [loading, setLoading] = useState(true)
+
   const [query, setQuery] = useState('')
-  const [channel, setChannel] = useState('xiaohongshu')
-  const [probe, setProbe] = useState(null)
+  const [source, setSource] = useState('web')
+  const [searching, setSearching] = useState(false)
+  const [results, setResults] = useState([])
+  const [searchNote, setSearchNote] = useState('')
+
+  const [boards, setBoards] = useState([])
+  const [boardsLoading, setBoardsLoading] = useState(true)
+  const [boardsNote, setBoardsNote] = useState('')
+
+  const [hotOpen, setHotOpen] = useState(true)
+  const [articlesOpen, setArticlesOpen] = useState(true)
+
+  const [reader, setReader] = useState(null)
   const [busy, setBusy] = useState(false)
-  const [editing, setEditing] = useState(null)
 
-  const load = useCallback(async () => {
-    if (!accountId) { setItems([]); setLoading(false); return }
-    setLoading(true)
-    const answer = await get('/discoveries', { accountId })
-    if (answer?.ok) setItems(answer.items)
-    else if (answer?.errors) toast(answer.errors[0], true)
-    setLoading(false)
-  }, [accountId, toast])
-
-  useEffect(() => { load() }, [load])
-
-  const checkReach = useCallback(async () => {
-    const answer = await post('/discoveries/probe', {})
-    if (answer?.ok) setProbe(answer)
+  // ── boards ─────────────────────────────────────────────────────────────
+  const loadBoards = useCallback(async () => {
+    setBoardsLoading(true)
+    const answer = await get('/trends')
+    setBoardsLoading(false)
+    if (!answer?.ok) {
+      setBoardsNote('热榜这会儿读不出来，稍后再试')
+      return
+    }
+    setBoards(answer.boards ?? [])
+    const broken = (answer.boards ?? []).filter((board) => !board.ok)
+    setBoardsNote(broken.length > 0
+      ? broken.map((board) => `${board.label} 没读出来：${board.reason}`).join('；')
+      : '')
   }, [])
 
-  useEffect(() => { checkReach() }, [checkReach])
+  useEffect(() => { loadBoards() }, [loadBoards])
 
+  // ── search ─────────────────────────────────────────────────────────────
   const runSearch = useCallback(async () => {
-    if (!query.trim()) return toast('先写一个关键词', true)
-    setBusy(true)
-    const answer = await post('/discoveries/search', { accountId, query, channel })
-    setBusy(false)
-    if (!answer?.ok) return toast((answer?.errors ?? ['搜索失败'])[0], true)
-    toast(`搜到 ${answer.items.length} 条，新入库 ${answer.items.filter((item) => item.status === 'new').length} 条`)
-    await load()
-    await reload()
-  }, [accountId, channel, load, query, reload, toast])
+    const asked = query.trim()
+    if (asked === '') return toast('先写一个关键词', true)
+    setSearching(true)
+    setSearchNote('')
+    const answer = await post('/discoveries/search', {
+      accountId,
+      query: asked,
+      channels: [source],
+    })
+    setSearching(false)
+    if (!answer?.ok) {
+      const reason = (answer?.errors ?? ['没搜到'])[0]
+      setSearchNote(reason)
+      return toast(reason, true)
+    }
+    setResults(answer.items ?? [])
+    setArticlesOpen(true)
+    const saved = (answer.items ?? []).length
+    setSearchNote(saved === 0 ? '这个平台没给出结果，换个词或换个平台试试' : '')
+    if (saved > 0) await reload()
+  }, [accountId, query, reload, source, toast])
 
-  const readOne = useCallback(async (item) => {
-    if (!item.url) return toast('这条没有链接，请直接粘贴正文', true)
-    setBusy(true)
-    const answer = await post('/discoveries/read', { accountId, url: item.url, platform: item.platform })
-    setBusy(false)
-    // A refusal is information, not an error to hide: say what happened.
-    if (!answer?.ok) return toast((answer?.errors ?? ['读不到'])[0], true)
-    toast('已读入正文')
-    await load()
-  }, [accountId, load, toast])
+  // ── reader ─────────────────────────────────────────────────────────────
+  const openReader = useCallback(async (item) => {
+    const body = String(item.body ?? '').trim()
+    if (body !== '') return setReader({ item, body })
+    // Nothing stored yet: try to read the page. The result may still be thin —
+    // a video page has no article text — and the dialog says so.
+    setReader({ item, body: '', loading: true })
+    const answer = item.url
+      ? await post('/discoveries/read', { accountId, url: item.url, platform: item.platform })
+      : undefined
+    setReader({
+      item: answer?.item ?? item,
+      body: String(answer?.item?.body ?? '').trim(),
+      loading: false,
+      note: answer?.ok === false ? (answer.errors ?? ['这个平台读不出来'])[0] : '',
+    })
+    if (answer?.ok) await reload()
+  }, [accountId, reload])
 
-  const setStatus = useCallback(async (item, status) => {
-    const answer = await post(`/discoveries/${item.id}/status`, { accountId, status })
-    if (!answer?.ok) return toast((answer?.errors ?? ['更新失败'])[0], true)
-    await load()
-  }, [accountId, load, toast])
-
-  /**
-   * Open a teardown for this lead.
-   *
-   * The host half returns the existing teardown when one already exists for the
-   * lead, so clicking twice never creates a second one for the same piece.
-   */
   const openTeardown = useCallback(async (item) => {
     const answer = await post('/teardowns', { accountId, discoveryId: item.id })
     if (!answer?.ok) return toast((answer?.errors ?? ['开拆解失败'])[0], true)
-    await load()
     onOpenTeardown?.(answer.item)
-  }, [accountId, load, onOpenTeardown, toast])
+  }, [accountId, onOpenTeardown, toast])
 
-  const remove = useCallback(async (item) => {
-    const answer = await patch(`/discoveries/${item.id}`, { title: item.title })
-    // Deleting a lead belongs to the trash slice; for now it is hidden rather
-    // than removed, so nothing is lost before the recycle bin exists.
-    await setStatus(item, 'ignored')
-  }, [setStatus])
+  const saveAsLead = useCallback(async (item) => {
+    setBusy(true)
+    const answer = await post('/discoveries', {
+      accountId,
+      title: item.title,
+      url: item.url,
+      excerpt: String(item.body ?? '').slice(0, 200),
+      body: item.body ?? '',
+      platform: item.platform || item.channel,
+    })
+    setBusy(false)
+    if (!answer?.ok) return toast((answer?.errors ?? ['没存上'])[0], true)
+    toast(answer.deduped ? '这条已经在线索里了' : '存好了')
+    await reload()
+  }, [accountId, reload, toast])
+
+  const tally = useMemo(() => {
+    const full = results.filter((item) => String(item.body ?? '').length >= FULL_TEXT_FLOOR).length
+    return { total: results.length, full }
+  }, [results])
 
   if (!accountId) return null
 
   return h('div', { className: 'ms-page' },
-    h(PageIntro, {
-      purpose: '刷到的爆款、看着像线索的，都记在这儿。同一条链接只存一次，拆过的会标出来。',
-      next: { label: '去拆解', onClick: () => go?.('teardown') },
-    }),
-    h(Card, { title: '到外面找点东西回来' },
-      h('div', { className: 'ms-row', style: { marginBottom: 8 } },
-        h('div', { style: { width: 170 } },
-          h(Select, { value: channel, onChange: setChannel, options: CHANNELS })),
-        h('div', { style: { flex: 1 } },
-          h(TextInput, { value: query, onChange: setQuery, placeholder: '搜关键词，例如「周报 自动化」' })),
-        h(Button, { variant: 'primary', onClick: runSearch, disabled: busy }, busy ? '处理中…' : '搜索'),
-        h(Button, { onClick: () => setEditing({ mode: 'paste' }) }, '＋ 粘贴一条'),
+    // ── 搜索 ────────────────────────────────────────────────────────────
+    h('div', { className: 'ms-searchbar' },
+      h('div', { style: { flex: 1, minWidth: 0 } },
+        h(TextInput, {
+          value: query,
+          onChange: setQuery,
+          placeholder: '想找什么？一句话就行，比如「闲鱼虚拟资料怎么起号」',
+        })),
+      h(Button, { variant: 'primary', onClick: runSearch, disabled: searching },
+        searching ? '搜索中…' : '搜索'),
+    ),
+    h('div', { className: 'ms-chips', style: { marginTop: 10 } },
+      h('span', { className: 'ms-muted', style: { fontSize: 12.5 } }, '搜哪里：'),
+      SOURCES.map((entry) => h('button', {
+        key: entry.value,
+        type: 'button',
+        className: 'ms-chip',
+        'aria-pressed': source === entry.value,
+        onClick: () => setSource(entry.value),
+      }, entry.label)),
+      h('span', { className: 'ms-muted', style: { fontSize: 12, marginLeft: 4 } },
+        source === 'web' ? '只有全网这一档能拿到大部分页面的正文' : '这一档可能只给标题和链接'),
+    ),
+    searchNote
+      ? h('div', { className: 'ms-muted', style: { marginTop: 8, fontSize: 12.5 } }, searchNote)
+      : null,
+
+    // ── 热榜 ────────────────────────────────────────────────────────────
+    h('section', { className: 'ms-section', 'data-collapsed': hotOpen ? 'false' : 'true', style: { marginTop: 22 } },
+      h('button', { type: 'button', className: 'ms-sechead', onClick: () => setHotOpen((open) => !open) },
+        // The glyph says the state; a rotation would say it too, but the stylesheet
+        // forbids rotating things and swapping a character is the same idea with
+        // less machinery.
+        h('span', { className: 'ms-chev' }, hotOpen ? '▾' : '▸'),
+        h('h2', null, '今天什么在热'),
+        h('span', { className: 'ms-count' }, boards.length > 0 ? `${boards.length} 个榜` : ''),
+        h('span', { className: 'ms-sechint' }, hotOpen ? '点标题收起' : '点标题展开'),
       ),
-      probe
-        ? h('div', { className: 'ms-muted' },
-          probe.installed
-            ? `Agent Reach 已就绪${probe.channels?.length ? ` · 可用渠道：${probe.channels.slice(0, 8).join(' / ')}` : ''}`
-            : `没检测到 Agent Reach。${probe.hint ?? ''}装上之后能自动搜索和抓取，现在手动粘贴也照样能用。`)
-        : h('div', { className: 'ms-muted' }, '正在检查 Agent Reach…'),
-    ),
-    h(SourceCard, { accountId, toast, onCollected: load }),
-    h(Card, null,
-      loading
-        ? h(Empty, null, '载入中…')
-        : items.length === 0
-          ? h(Empty, null, '还没有线索。搜一个关键词，或者把看到的爆款粘进来。')
-          : h('table', { className: 'ms-table' },
-            h('thead', null, h('tr', null,
-              h('th', { style: { width: 80 } }, '平台'),
-              h('th', null, '标题 / 摘要'),
-              h('th', { style: { width: 64 } }, '互动'),
-              h('th', { style: { width: 80 } }, '状态'),
-              h('th', { style: { width: 220 } }, ''),
-            )),
-            h('tbody', null, items.map((item) => h('tr', { key: item.id },
-              h('td', null, item.platform || '—'),
-              h('td', null,
-                h('div', null, item.title),
-                h('div', { className: 'ms-muted' },
-                  item.blockedReason
-                    ? h('span', { style: { color: 'var(--gh-bad)' } }, `抓取失败：${item.blockedReason}`)
-                    : (item.excerpt || item.body || '').slice(0, 80) || '—'),
-              ),
-              h('td', { className: 'ms-cellnum' }, item.stats?.likes ? String(item.stats.likes) : '—'),
-              h('td', null, h(Pill, { tone: STATUS[item.status]?.tone }, STATUS[item.status]?.label ?? item.status)),
-              h('td', null, h('div', { className: 'ms-actions' },
-                item.url ? h(Button, { small: true, onClick: () => readOne(item), disabled: busy }, '读正文') : null,
-                item.status !== 'ignored'
-                  ? h(Button, { small: true, onClick: () => openTeardown(item) }, '开拆解')
+      hotOpen
+        ? h('div', { className: 'ms-secbody' },
+          boardsLoading
+            ? h(Empty, null, '正在读热榜…')
+            : boards.length === 0
+              ? h(Empty, null, boardsNote || '热榜这会儿读不出来')
+              : h('div', { className: 'ms-leadgrid' },
+                boards.flatMap((board) => (board.items ?? []).map((entry) => h('article', {
+                  key: `${board.id}-${entry.rank}`,
+                  className: 'ms-lead',
+                },
+                h('div', { className: 'ms-leadbody' },
+                  h('div', { className: 'ms-leadmeta' },
+                    h(Pill, null, board.label),
+                    h(Pill, { tone: 'warn' }, `#${entry.rank}`),
+                  ),
+                  h('div', { className: 'ms-leadtitle', style: { cursor: 'default' } }, entry.title),
+                  h('div', { className: 'ms-leadwhy' }, entry.metric || entry.author || ''),
+                ),
+                entry.url
+                  ? h('div', { className: 'ms-leadactions' },
+                    h('a', {
+                      href: entry.url,
+                      target: '_blank',
+                      rel: 'noreferrer',
+                      className: 'ms-btn ms-ghost ms-small',
+                      style: { textDecoration: 'none' },
+                    }, '打开'))
                   : null,
-                h(Button, { small: true, onClick: () => setStatus(item, 'ignored') }, '忽略'),
-                h(Button, { small: true, variant: 'danger', onClick: () => remove(item) }, '删'),
-              )),
-            ))),
-          ),
+                )))),
+          boardsNote
+            ? h('div', { className: 'ms-muted', style: { marginTop: 8, fontSize: 12.5 } }, boardsNote)
+            : null,
+        )
+        : null,
     ),
-    editing ? h(PasteDialog, {
-      accountId,
-      onClose: () => setEditing(null),
-      onSaved: async () => { setEditing(null); toast('已入库'); await load(); await reload() },
+
+    // ── 文章 ────────────────────────────────────────────────────────────
+    h('section', { className: 'ms-section', 'data-collapsed': articlesOpen ? 'false' : 'true', style: { marginTop: 22 } },
+      h('button', { type: 'button', className: 'ms-sechead', onClick: () => setArticlesOpen((open) => !open) },
+        h('span', { className: 'ms-chev' }, articlesOpen ? '▾' : '▸'),
+        h('h2', null, '搜到这些'),
+        h('span', { className: 'ms-count' },
+          tally.total > 0 ? `${tally.total} 条（${tally.full} 条能直接读）` : ''),
+        h('span', { className: 'ms-sechint' }, articlesOpen ? '点标题收起' : '点标题展开'),
+      ),
+      articlesOpen
+        ? h('div', { className: 'ms-secbody' },
+          results.length === 0
+            ? h(Empty, null, '还没搜。上面写一个关键词，或者先看看热榜。')
+            : h('div', { className: 'ms-leadgrid' }, results.map((item) => {
+              const body = String(item.body ?? '')
+              const full = body.length >= FULL_TEXT_FLOOR
+              return h('article', {
+                key: item.id,
+                className: 'ms-lead',
+                style: { cursor: 'pointer' },
+                onClick: () => openReader(item),
+              },
+              h('div', { className: 'ms-leadbody' },
+                h('div', { className: 'ms-leadmeta' },
+                  h(Pill, null, labelOf(item.platform || item.channel)),
+                  h(Pill, { tone: full ? 'ok' : 'warn' }, full ? '有全文' : '只有摘要'),
+                ),
+                h('div', { className: 'ms-leadtitle' }, item.title || '(无标题)'),
+                h('div', {
+                  className: 'ms-leadwhy',
+                  style: { display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' },
+                }, body.slice(0, 160) || '（这条没有正文，只有标题）'),
+                h('div', { className: 'ms-muted', style: { fontSize: 12, marginTop: 6 } },
+                  `${hostOf(item.url)} · ${body.length} 字`),
+              ),
+              h('div', { className: 'ms-leadactions' },
+                h(Button, { small: true, variant: 'primary', onClick: (event) => {
+                  event.stopPropagation()
+                  openReader(item)
+                } }, '读全文'),
+                h(Button, { small: true, disabled: busy, onClick: (event) => {
+                  event.stopPropagation()
+                  saveAsLead(item)
+                } }, '存为线索'),
+                h(Button, { small: true, onClick: (event) => {
+                  event.stopPropagation()
+                  openTeardown(item)
+                } }, '开拆解'),
+              ),
+              )
+            })),
+        )
+        : null,
+    ),
+
+    reader ? h(ReaderDialog, {
+      reader,
+      onClose: () => setReader(null),
+      onTeardown: () => { const item = reader.item; setReader(null); openTeardown(item) },
     }) : null,
   )
 }
 
-/** Paste one lead by hand: the path that works with no CLI installed. */
-function PasteDialog({ accountId, onClose, onSaved }) {
-  const [form, setForm] = useState({ platform: '小红书', title: '', excerpt: '', url: '' })
-  const [error, setError] = useState('')
-  const set = (key) => (value) => setForm((current) => ({ ...current, [key]: value }))
-
-  const submit = async () => {
-    if (!form.title.trim()) return setError('标题必填')
-    const answer = await post('/discoveries', { accountId, ...form })
-    if (!answer?.ok) return setError((answer?.errors ?? ['保存失败']).join('；'))
-    await onSaved()
-  }
+/**
+ * The full-screen reader.
+ *
+ * One thing it must not do is present a two-sentence snippet as if it were the
+ * article. A thin result gets an explicit line saying so and a way to the
+ * original page; a missing body gets the reason the read failed.
+ */
+function ReaderDialog({ reader, onClose, onTeardown }) {
+  const { item, body, loading, note } = reader
+  const full = String(body ?? '').length >= FULL_TEXT_FLOOR
 
   return h(Dialog, {
-    title: '粘贴一条线索',
+    title: item?.title || '(无标题)',
+    subtitle: [labelOf(item?.platform || item?.channel), hostOf(item?.url), item?.author]
+      .filter(Boolean).join(' · '),
     onClose,
-    footer: [h(Button, { key: 'c', onClick: onClose }, '取消'), h(Button, { key: 's', variant: 'primary', onClick: submit }, '入库')],
+    wide: true,
+    footer: [
+      h(Button, { key: 'close', onClick: onClose }, '关闭'),
+      item?.url
+        ? h('a', {
+          key: 'orig',
+          href: item.url,
+          target: '_blank',
+          rel: 'noreferrer',
+          className: 'ms-btn',
+          style: { textDecoration: 'none' },
+        }, '打开原页面')
+        : null,
+      h(Button, { key: 'torn', variant: 'primary', onClick: onTeardown }, '开拆解'),
+    ].filter(Boolean),
   },
-  error ? h('div', { className: 'ms-field' }, h('div', { className: 'ms-error' }, error)) : null,
-  h(Field, { label: '平台' }, h(TextInput, { value: form.platform, onChange: set('platform') })),
-  h(Field, { label: '标题' }, h(TextInput, { value: form.title, onChange: set('title'), placeholder: '照抄原标题' })),
-  h(Field, { label: '链接（可选）' }, h(TextInput, { value: form.url, onChange: set('url'), placeholder: 'https://…' })),
-  h(Field, { label: '正文 / 摘要' }, h(TextArea, { value: form.excerpt, onChange: set('excerpt'), rows: 5 })),
+  loading ? h(Empty, null, '正在读…') : null,
+  !loading && !full && String(body ?? '').trim() !== ''
+    ? h('div', {
+      style: {
+        padding: '10px 14px', marginBottom: 12, borderRadius: 'var(--gh-radius-input)',
+        background: 'var(--gh-sand-soft)', color: 'var(--gh-warn)', fontSize: 13, lineHeight: 1.6,
+      },
+    }, '这个来源只给了摘要，没有正文。想读完整的，点下面「打开原页面」。')
+    : null,
+  !loading && String(body ?? '').trim() !== ''
+    ? h('div', {
+      style: { whiteSpace: 'pre-wrap', fontSize: 14, lineHeight: 1.85, color: 'var(--gh-ink)' },
+    }, body)
+    : null,
+  !loading && String(body ?? '').trim() === ''
+    ? h(Empty, null, note || '这条没有正文可以读，打开原页面看吧。')
+    : null,
   )
 }
