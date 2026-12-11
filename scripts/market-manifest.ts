@@ -3936,6 +3936,16 @@ export const manifest: MarketManifest = {
         directory: 'plugins/dsh-vyra-agent-team',
       },
       versions: {
+        '0.3.3': {
+          // 2026-12-16 00:00 UTC —— 岗位心跳三处接线错误（作用域 / 会话键 / 注册表包装）。
+          publishTimestamp: 1797379200,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'ee79df5ff83c61329575d8ed23888013ed5c1a51',
+            path: 'plugins/dsh-vyra-agent-team',
+          },
+        },
         '0.3.2': {
           // 2026-12-15 00:00 UTC —— 成员也能往下派活，深度上限 2 层（Lead 不占层）。
           publishTimestamp: 1797292800,
