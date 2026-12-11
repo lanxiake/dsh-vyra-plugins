@@ -250,8 +250,10 @@ export function summarizeItemDetail(raw = {}) {
   const data = raw?.raw?.data || raw?.data || raw
   const item = data?.itemDO || {}
   const seller = data?.sellerDO || {}
-  const images = Array.isArray(item.imageInfos)
-    ? item.imageInfos.map((x) => x?.url).filter(Boolean)
+  // 图片可能挂在 itemDO.imageInfos，也可能在别的层级；尽量多找几处，detail 页要展示全部。
+  const imgList = item.imageInfos || data.imageInfos || item.images || []
+  const images = Array.isArray(imgList)
+    ? imgList.map((x) => (typeof x === 'string' ? x : (x?.url || x?.imageUrl || ''))).filter(Boolean)
     : []
   return {
     itemId: String(item.itemId || raw?.item_id || ''),

@@ -600,41 +600,59 @@ window.__ModuleLoader__.load({
 
         rows.length === 0
           ? h('div', { style: S.empty }, state.loading ? '读取中…' : '没有匹配的商品')
-          : h('div', { style: { border: '1px solid rgba(127,127,127,.18)', borderRadius: '12px', overflow: 'hidden' } },
-            h('div', {
-              style: { display: 'grid', gridTemplateColumns: '52px minmax(0,1fr) 92px 96px 92px', gap: '12px', padding: '8px 14px', fontSize: '11.5px', opacity: 0.55, borderBottom: '1px solid rgba(127,127,127,.14)' },
-            }, h('span', null, ''), h('span', null, '商品'), h('span', null, '价格'), h('span', null, '状态'), h('span', null, '配置')),
-            paged.map((r) => h('div', {
-              key: r.key || r.itemId,
-              style: { display: 'grid', gridTemplateColumns: '52px minmax(0,1fr) 92px 96px 92px', gap: '12px', alignItems: 'center', padding: '10px 14px', borderBottom: '1px solid rgba(127,127,127,.09)', cursor: 'pointer' },
-              onClick: () => onOpen(r),
-            },
-              h('div', { style: { width: '46px', height: '46px', borderRadius: '8px', overflow: 'hidden', background: 'rgba(127,127,127,.12)', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none', opacity: r.kind === 'draft' ? 0.6 : 1 } },
-                r.image
-                  ? h('img', { src: r.image, alt: '', loading: 'lazy', style: { width: '100%', height: '100%', objectFit: 'cover' } })
-                  : h('span', { style: { fontSize: '16px', opacity: 0.4 } }, r.kind === 'draft' ? '稿' : '图')),
-              h('div', { style: { minWidth: 0 } },
-                h('div', { style: { fontSize: '13.5px', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, r.title || '(无标题)'),
-                h('div', { style: { fontSize: '11.5px', opacity: 0.55, marginTop: '2px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
+          : h('div', null,
+            h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '12px' } },
+              paged.map((r) => h('div', {
+                key: r.key || r.itemId,
+                style: {
+                  border: '1px solid rgba(127,127,127,.22)', borderRadius: '12px', overflow: 'hidden',
+                  background: 'rgba(127,127,127,.04)', cursor: 'pointer', display: 'flex', flexDirection: 'column',
+                },
+                onClick: () => onOpen(r),
+              },
+                h('div', { style: { aspectRatio: '1 / 1', background: 'rgba(127,127,127,.12)', overflow: 'hidden', position: 'relative' } },
+                  r.image
+                    ? h('img', { src: r.image, alt: r.title || '', loading: 'lazy', style: { width: '100%', height: '100%', objectFit: 'cover', display: 'block', opacity: r.kind === 'draft' ? 0.75 : 1 } })
+                    : h('div', { style: { height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', opacity: 0.35, fontSize: '22px' } },
+                      r.kind === 'draft' ? '稿' : '无图'),
                   r.kind === 'draft'
-                    ? ((r.error ? '失败原因：' + r.error : '') || ('上次编辑 ' + (r.meta || '')))
-                    : [r.browseCount ? ('浏览 ' + r.browseCount) : '', r.wantCount ? ('想要 ' + r.wantCount) : '', r.area].filter(Boolean).join(' · '))),
-              h('span', { style: { color: '#ff5000', fontWeight: 700, fontVariantNumeric: 'tabular-nums' } }, r.price ? ('¥' + r.price) : ''),
-              healthTag(r),
-              h('span', { style: { fontSize: '12px', opacity: 0.6 } },
-                r.kind === 'draft' ? '' : (r.health ? (r.health.hasFloor ? '底线 ✓' : '无底线') : '')))),
-            maxPage > 1 ? h(Pager, { page: safePage, maxPage, total: rows.length, unit: '个', onChange: setPage }) : null)
-      )
+                    ? h('span', { style: { position: 'absolute', left: '8px', top: '8px', ...S.tag(r.status === 'failed' ? 'bad' : (r.status === 'submitted' ? 'ok' : '')), background: 'rgba(0,0,0,.55)', border: 'none', color: '#fff' } }, r.statusText)
+                    : null,
+                  r.orphan
+                    ? h('span', { style: { position: 'absolute', left: '8px', top: '8px', ...S.tag('warn'), background: 'rgba(0,0,0,.6)', border: 'none', color: '#fff' } }, '平台上已找不到')
+                    : (r.health
+                      ? h('span', { style: { position: 'absolute', right: '8px', top: '8px', ...S.tag(r.health.level === 'g' ? 'ok' : (r.health.level === 'r' ? 'bad' : 'warn')), background: 'rgba(0,0,0,.55)', border: 'none', color: '#fff' } },
+                        r.health.level === 'g' ? '配置齐全' : ('缺 ' + r.health.missing + ' 项'))
+                      : null)),
+                h('div', { style: { padding: '10px 12px', display: 'flex', flexDirection: 'column', flex: 1 } },
+                  h('div', { style: { fontSize: '13px', fontWeight: 600, lineHeight: 1.35, height: '2.7em', overflow: 'hidden' } }, r.title || '(无标题)'),
+                  h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 'auto', paddingTop: '8px' } },
+                    h('span', { style: { color: '#ff5000', fontWeight: 700, fontSize: '15px', fontVariantNumeric: 'tabular-nums' } }, r.price ? ('¥' + r.price) : '面议'),
+                    h('span', { style: { fontSize: '11.5px', opacity: 0.55, textAlign: 'right', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '55%' } },
+                      r.kind === 'draft'
+                        ? (r.error ? '失败' : (r.meta ? '编辑于 ' + String(r.meta).slice(5, 16) : '草稿'))
+                        : (r.tags && r.tags.length ? r.tags[0] : (r.statusText || '')))),
+                  h('div', { style: { display: 'flex', gap: '6px', marginTop: '8px', flexWrap: 'wrap' } },
+                    r.kind === 'draft'
+                      ? h('span', { style: S.tag() }, r.error ? String(r.error).slice(0, 24) : '待发布')
+                      : [
+                        h('span', { key: 'svc', style: S.tag(r.health && r.health.boundService ? 'ok' : '') }, r.health && r.health.boundService ? '已绑客服' : '未绑客服'),
+                        h('span', { key: 'floor', style: S.tag(r.health && r.health.hasFloor ? 'ok' : '') }, r.health && r.health.hasFloor ? '已设底线' : '无底线'),
+                      ])))),
+            maxPage > 1 ? h(Pager, { page: safePage, maxPage, total: rows.length, unit: '个', onChange: setPage }) : null)))
     }
 
     // 商品详情：四段式，一段一个职责。
-    //  ① 平台只读（可刷新）  ② 本地可改（一次全提交）  ③ 缺什么  ④ 关联
-    function ProductDialog({ row, services, onClose, onChanged, onNotice }) {
+    //  ① 平台只读（多图 + 完整描述 + 写操作）  ② 本地可改  ③ 缺什么  ④ 关联
+    function ProductDialog({ row, services, skillList = [], onClose, onChanged, onNotice }) {
       const itemId = row.itemId || ''
       const [state, setState] = useState({ loading: true, error: '', data: null })
       const [cfg, setCfg] = useState({ serviceId: 0, minPrice: '', maxDiscount: '', knowledge: '', skills: '', aiEnabled: true })
       const [busy, setBusy] = useState('')
       const [priceEdit, setPriceEdit] = useState('')
+      const [activeImg, setActiveImg] = useState(0)
+      const [descOpen, setDescOpen] = useState(false)
+      const [zoom, setZoom] = useState('')
 
       const load = (refresh) => {
         if (!itemId) return
@@ -696,9 +714,118 @@ window.__ModuleLoader__.load({
         h('span', { style: { flex: 1 } }),
         right || null)
 
+      // 平台数据区：多图轮播（大图 + 缩略图）、完整描述、真实写操作。
+      const platformBody = (p) => {
+        const imgs = (p.images || []).filter(Boolean)
+        const big = imgs.length ? imgs[Math.min(activeImg, imgs.length - 1)] : ''
+        return [
+          h('div', { key: 'head', style: { display: 'flex', gap: '14px' } },
+            imgs.length
+              ? h('div', { style: { width: '220px', flex: 'none' } },
+                h('img', {
+                  src: big, alt: '', onClick: () => setZoom(big),
+                  style: { width: '100%', aspectRatio: '1 / 1', objectFit: 'cover', borderRadius: '10px', display: 'block', cursor: 'zoom-in' },
+                }),
+                imgs.length > 1
+                  ? h('div', { style: { display: 'flex', gap: '6px', marginTop: '6px', flexWrap: 'wrap' } },
+                    imgs.map((u, i) => h('img', {
+                      key: u + i, src: u, alt: '', onClick: () => setActiveImg(i),
+                      style: {
+                        width: '40px', height: '40px', objectFit: 'cover', borderRadius: '6px', cursor: 'pointer',
+                        border: i === activeImg ? '2px solid #0f9d6e' : '2px solid transparent',
+                        opacity: i === activeImg ? 1 : 0.65,
+                      },
+                    })))
+                  : null)
+              : h('div', {
+                style: {
+                  width: '220px', aspectRatio: '1 / 1', borderRadius: '10px', background: 'rgba(127,127,127,.12)',
+                  display: 'flex', alignItems: 'center', justifyContent: 'center', opacity: 0.4, flex: 'none',
+                },
+              }, '无图'),
+            h('div', { style: { flex: 1, minWidth: 0 } },
+              h('div', { style: { display: 'flex', alignItems: 'baseline', gap: '10px', flexWrap: 'wrap' } },
+                h('span', { style: { color: '#ff5000', fontSize: '20px', fontWeight: 700 } }, p.price ? ('¥' + p.price) : '面议'),
+                h('span', { style: S.tag(p.statusCode === '0' ? 'ok' : '') }, p.status || '未知状态'),
+                p.categoryName ? h('span', { style: S.tag() }, p.categoryName) : null),
+              h('div', { style: { display: 'flex', gap: '18px', marginTop: '8px', fontSize: '12px' } },
+                [['浏览', p.browseCount], ['想要', p.wantCount], ['库存', p.quantity], ['收藏', p.collectCount]]
+                  .map(([k, v]) => h('div', { key: k },
+                    h('div', { style: { fontWeight: 700, fontVariantNumeric: 'tabular-nums' } }, String(v ?? 0)),
+                    h('div', { style: { opacity: 0.5, fontSize: '11px' } }, k)))),
+              h('div', { style: { fontSize: '11.5px', opacity: 0.5, marginTop: '8px' } },
+                [p.sellerNick, p.sellerCity, p.itemId ? ('ID ' + p.itemId) : ''].filter(Boolean).join(' · ')))),
+          p.description
+            ? h('div', { key: 'desc', style: { marginTop: '12px' } },
+              h('div', { style: { fontSize: '11.5px', opacity: 0.5, marginBottom: '4px' } }, '商品描述'),
+              h('div', {
+                style: {
+                  fontSize: '13px', lineHeight: 1.7, whiteSpace: 'pre-wrap', wordBreak: 'break-word',
+                  maxHeight: descOpen ? 'none' : '7.2em', overflow: 'hidden',
+                  padding: '8px 10px', borderRadius: '8px', background: 'rgba(127,127,127,.06)',
+                },
+              }, String(p.description)),
+              String(p.description).length > 120
+                ? h('button', {
+                  style: { ...S.btn, padding: '2px 8px', fontSize: '11.5px', marginTop: '4px' },
+                  onClick: () => setDescOpen(!descOpen),
+                }, descOpen ? '收起' : '展开全部')
+                : null)
+            : null,
+          h('div', { key: 'ops', style: { display: 'flex', gap: '8px', marginTop: '12px', flexWrap: 'wrap' } },
+            h('input', {
+              style: { ...S.input, width: '100px', flex: 'none' },
+              placeholder: '新价格',
+              value: priceEdit,
+              onChange: (e) => setPriceEdit(e.target.value.replace(/[^0-9.]/g, '')),
+            }),
+            h('button', {
+              style: S.btn,
+              disabled: !priceEdit || busy === 'price' || p.statusCode !== '0',
+              title: p.statusCode !== '0' ? '只有在售商品能改价' : '',
+              onClick: async () => {
+                if (!window.confirm('确认把价格改成 ¥' + priceEdit + '？这是真实写操作。')) return
+                setBusy('price')
+                try {
+                  await rpc({ op: 'itemUpdate', itemId, patch: { price: Number(priceEdit) } }, 60000)
+                  setPriceEdit('')
+                  onNotice && onNotice('价格已更新')
+                  load(true)
+                } catch (err) { onNotice && onNotice('改价失败：' + String(err.message || err)) } finally { setBusy('') }
+              },
+            }, '改价格'),
+            h('button', {
+              style: S.btn,
+              disabled: busy === 'polish' || p.statusCode !== '0',
+              onClick: async () => {
+                setBusy('polish')
+                try {
+                  await rpc({ op: 'itemPolish', itemId }, 60000)
+                  onNotice && onNotice('已擦亮')
+                } catch (err) { onNotice && onNotice('擦亮失败：' + String(err.message || err)) } finally { setBusy('') }
+              },
+            }, '擦亮'),
+            h('button', {
+              style: { ...S.btn, color: '#dc2626' },
+              disabled: busy === 'delist' || p.statusCode !== '0',
+              onClick: async () => {
+                if (!window.confirm('确认下架这个商品？下架后要上架得去闲鱼 App 操作。')) return
+                setBusy('delist')
+                try {
+                  await rpc({ op: 'itemDelist', itemId }, 60000)
+                  onNotice && onNotice('已下架')
+                  load(true)
+                } catch (err) { onNotice && onNotice('下架失败：' + String(err.message || err)) } finally { setBusy('') }
+              },
+            }, '下架')),
+          h('div', { key: 'tip', style: { fontSize: '11.5px', opacity: 0.5, marginTop: '8px' } },
+            '编辑走闲鱼接口，都是真实写操作。已下架商品不能改——编辑会把它在平台上静默重新上架。'),
+        ]
+      }
+
       return h('div', { style: S.mask, onClick: onClose },
         h('div', {
-          style: { ...S.modal, width: 'min(760px, 94vw)', maxHeight: '88vh', display: 'flex', flexDirection: 'column', textAlign: 'left', padding: '16px 18px' },
+          style: { ...S.modal, width: 'min(780px, 94vw)', maxHeight: '88vh', display: 'flex', flexDirection: 'column', textAlign: 'left', padding: '16px 18px' },
           onClick: (e) => e.stopPropagation(),
         },
           h('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '12px' } },
@@ -710,76 +837,11 @@ window.__ModuleLoader__.load({
             state.loading && !state.data ? h('div', { style: S.empty }, '读取中…')
               : state.error ? h('div', { style: { color: '#dc2626', fontSize: '13px' } }, state.error)
                 : [
-                  // ① 平台数据
                   h('div', { key: 'p', style: card },
-                    head(1, '平台数据', '只读' + (state.data && state.data.detailSource === 'cache' ? ' · 缓存' : ''), 
+                    head(1, '平台数据', '只读' + (state.data && state.data.detailSource === 'cache' ? ' · 缓存' : ''),
                       h('button', { style: { ...S.btn, padding: '3px 10px', fontSize: '12px' }, disabled: state.loading, onClick: () => load(true) }, '刷新')),
                     h('div', { style: { padding: '14px' } },
-                      platform ? [
-                        h('div', { style: { display: 'flex', gap: '14px' } },
-                          platform.images && platform.images[0]
-                            ? h('img', { src: platform.images[0], alt: '', style: { width: '88px', height: '88px', objectFit: 'cover', borderRadius: '10px', flex: 'none' } })
-                            : null,
-                          h('div', { style: { flex: 1, minWidth: 0 } },
-                            h('div', { style: { display: 'flex', alignItems: 'baseline', gap: '10px', flexWrap: 'wrap' } },
-                              h('span', { style: { color: '#ff5000', fontSize: '20px', fontWeight: 700 } }, platform.price ? ('¥' + platform.price) : '面议'),
-                              h('span', { style: S.tag(platform.statusCode === '0' ? 'ok' : '') }, platform.status || '未知状态'),
-                              platform.categoryName ? h('span', { style: S.tag() }, platform.categoryName) : null),
-                            h('div', { style: { display: 'flex', gap: '18px', marginTop: '8px', fontSize: '12px' } },
-                              [['浏览', platform.browseCount], ['想要', platform.wantCount], ['库存', platform.quantity], ['收藏', platform.collectCount]]
-                                .map(([k, v]) => h('div', { key: k }, h('div', { style: { fontWeight: 700, fontVariantNumeric: 'tabular-nums' } }, String(v ?? 0)), h('div', { style: { opacity: 0.5, fontSize: '11px' } }, k))))),
-                        ),
-                        h('div', { style: { display: 'flex', gap: '8px', marginTop: '12px', flexWrap: 'wrap' } },
-                          h('input', {
-                            style: { ...S.input, width: '100px', flex: 'none' },
-                            placeholder: '新价格',
-                            value: priceEdit,
-                            onChange: (e) => setPriceEdit(e.target.value),
-                          }),
-                          h('button', {
-                            style: S.btn,
-                            disabled: !priceEdit || busy === 'price' || platform.statusCode !== '0',
-                            title: platform.statusCode !== '0' ? '只有在售商品能改价' : '',
-                            onClick: async () => {
-                              if (!window.confirm('确认把价格改成 ¥' + priceEdit + '？这是真实写操作。')) return
-                              setBusy('price')
-                              try {
-                                await rpc({ op: 'itemUpdate', itemId, patch: { price: Number(priceEdit) } }, 60000)
-                                setPriceEdit('')
-                                onNotice && onNotice('价格已更新')
-                                load(true)
-                              } catch (err) { onNotice && onNotice('改价失败：' + String(err.message || err)) } finally { setBusy('') }
-                            },
-                          }, '改价格'),
-                          h('button', {
-                            style: S.btn,
-                            disabled: busy === 'polish' || platform.statusCode !== '0',
-                            onClick: async () => {
-                              setBusy('polish')
-                              try {
-                                await rpc({ op: 'itemPolish', itemId }, 60000)
-                                onNotice && onNotice('已擦亮')
-                              } catch (err) { onNotice && onNotice('擦亮失败：' + String(err.message || err)) } finally { setBusy('') }
-                            },
-                          }, '擦亮'),
-                          h('button', {
-                            style: { ...S.btn, color: '#dc2626' },
-                            disabled: busy === 'delist' || platform.statusCode !== '0',
-                            onClick: async () => {
-                              if (!window.confirm('确认下架这个商品？下架后要上架得去闲鱼 App 操作。')) return
-                              setBusy('delist')
-                              try {
-                                await rpc({ op: 'itemDelist', itemId }, 60000)
-                                onNotice && onNotice('已下架')
-                                load(true)
-                              } catch (err) { onNotice && onNotice('下架失败：' + String(err.message || err)) } finally { setBusy('') }
-                            },
-                          }, '下架')),
-                        h('div', { style: { fontSize: '11.5px', opacity: 0.5, marginTop: '8px' } },
-                          '编辑走闲鱼接口，都是真实写操作。已下架商品不能改——编辑会把它在平台上静默重新上架。'),
-                      ] : h('div', { style: { ...S.muted } }, '平台数据读取失败，只剩本地配置')),
-                  ),
-                  // ② 本地配置
+                      platform ? platformBody(platform) : h('div', { style: { ...S.muted } }, '平台数据读取失败，只剩本地配置'))),
                   h('div', { key: 'c', style: card },
                     head(2, '本地配置', '一次提交所有字段'),
                     h('div', { style: { padding: '14px' } },
@@ -812,10 +874,11 @@ window.__ModuleLoader__.load({
                             style: S.input, placeholder: '可留空', value: cfg.maxDiscount,
                             onChange: (e) => setCfg({ ...cfg, maxDiscount: e.target.value.replace(/[^0-9]/g, '') }),
                           }))),
-                      h('label', { style: { ...S.label, marginTop: '12px' } }, '关联技能'),
-                      h('input', {
-                        style: S.input, value: cfg.skills, placeholder: 'xianyu-customer-service, quarkclouddrive',
-                        onChange: (e) => setCfg({ ...cfg, skills: e.target.value }),
+                      h(SkillPicker, {
+                        label: '关联技能',
+                        skills: skillList,
+                        value: cfg.skills,
+                        onChange: (v) => setCfg({ ...cfg, skills: v }),
                       }),
                       h('label', { style: { ...S.label, marginTop: '12px' } }, '商品资料（AI 回答买家的核心）'),
                       h('textarea', {
@@ -829,7 +892,6 @@ window.__ModuleLoader__.load({
                           disabled: busy === 'save',
                           onClick: save,
                         }, busy === 'save' ? '保存中…' : '保存配置')))),
-                  // ③ 健康检查
                   h('div', { key: 'h', style: card },
                     head(3, '健康检查', '实时'),
                     h('div', { style: { padding: '10px 14px' } },
@@ -842,13 +904,18 @@ window.__ModuleLoader__.load({
                           h('span', { style: { width: '7px', height: '7px', borderRadius: '50%', background: m.ok ? '#0f9d6e' : '#dc2626', flex: 'none' } }),
                           h('span', { style: { flex: 1 } }, m.label || m.code || String(m)),
                           m.ok ? null : h('span', { style: { fontSize: '11px', opacity: 0.5 } }, '需处理'))))),
-                  // ④ 关联
                   h('div', { key: 'r', style: card },
                     head(4, '关联', ''),
                     h('div', { style: { padding: '12px 14px', display: 'flex', gap: '8px', flexWrap: 'wrap', fontSize: '12.5px' } },
                       h('span', { style: S.tag() }, ('发布记录 ' + ((state.data && state.data.drafts && state.data.drafts.length) || 0))),
                       h('span', { style: S.tag() }, ('商品 ID ' + itemId)))),
-                ]))
+                ],
+          zoom
+            ? h('div', {
+              style: { position: 'fixed', inset: 0, background: 'rgba(0,0,0,.85)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 2147483000, cursor: 'zoom-out' },
+              onClick: (e) => { e.stopPropagation(); setZoom('') },
+            }, h('img', { src: zoom, alt: '', style: { maxWidth: '92vw', maxHeight: '92vh', borderRadius: '8px' } }))
+            : null))
       )
     }
 
@@ -1023,6 +1090,95 @@ window.__ModuleLoader__.load({
               onClick: () => doPublish(false),
             }, busy === 'publish' ? '发布中…' : '发布'))))
       )
+    }
+
+    // 技能下拉：带搜索、可多选。以前是一个逗号分隔的裸文本框——
+    // 用户得背技能名，拼错一个字符就静默不生效。
+    function SkillPicker({ label, skills = [], value = '', onChange }) {
+      const picked = String(value || '').split(/[,，\s]+/).filter(Boolean)
+      const [open, setOpen] = useState(false)
+      const [q, setQ] = useState('')
+      const boxRef = useRef(null)
+      const ql = q.trim().toLowerCase()
+      const list = (skills || []).filter((s) => {
+        if (!ql) return true
+        return String(s.name || '').toLowerCase().includes(ql)
+          || String(s.description || '').toLowerCase().includes(ql)
+      })
+      const unknown = picked.filter((n) => !(skills || []).some((s) => s.name === n))
+      const commit = (next) => onChange(next.join(', '))
+      const toggle = (name) => commit(picked.includes(name) ? picked.filter((x) => x !== name) : [...picked, name])
+      // 点外面收起
+      useEffect(() => {
+        if (!open) return undefined
+        const onDoc = (e) => { if (boxRef.current && !boxRef.current.contains(e.target)) setOpen(false) }
+        document.addEventListener('mousedown', onDoc)
+        return () => document.removeEventListener('mousedown', onDoc)
+      }, [open])
+      return h('div', { style: { marginTop: '12px' }, ref: boxRef },
+        h('label', { style: S.label }, label + (skills.length ? '(' + skills.length + ' 个可用)' : '')),
+        h('div', {
+          style: {
+            ...S.input, display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center',
+            minHeight: '34px', cursor: 'text', paddingTop: '5px', paddingBottom: '5px',
+          },
+          onClick: () => setOpen(true),
+        },
+          picked.length === 0
+            ? h('span', { style: { fontSize: '12.5px', opacity: 0.4 } }, '点这里选择技能…')
+            : picked.map((n) => h('span', {
+              key: n,
+              style: {
+                display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '12px',
+                padding: '2px 6px 2px 8px', borderRadius: '6px', background: 'rgba(15,157,110,.14)', color: '#0f9d6e',
+                border: '1px solid rgba(15,157,110,.35)',
+                ...(unknown.includes(n) ? { background: 'rgba(217,119,6,.14)', color: '#d97706', borderColor: 'rgba(217,119,6,.35)' } : {}),
+              },
+              title: unknown.includes(n) ? '这个技能不在已安装列表里' : n,
+            },
+              n,
+              h('span', {
+                style: { cursor: 'pointer', opacity: 0.7, fontWeight: 700 },
+                onClick: (e) => { e.stopPropagation(); commit(picked.filter((x) => x !== n)) },
+              }, '×'))),
+          h('span', { style: { flex: 1, minWidth: '20px' } }),
+          h('span', {
+            style: { fontSize: '11px', opacity: 0.45, cursor: 'pointer', userSelect: 'none' },
+            onClick: (e) => { e.stopPropagation(); setOpen(!open) },
+          }, open ? '收起' : '选择 ▾')),
+        open
+          ? h('div', {
+            style: {
+              marginTop: '6px', border: '1px solid rgba(127,127,127,.25)', borderRadius: '8px',
+              background: 'rgba(127,127,127,.04)', maxHeight: '220px', overflow: 'auto',
+            },
+          },
+            h('div', { style: { padding: '6px', position: 'sticky', top: 0, background: 'inherit', backdropFilter: 'blur(4px)' } },
+              h('input', {
+                style: S.input,
+                placeholder: '搜索技能名称或描述…',
+                value: q,
+                autoFocus: true,
+                onChange: (e) => setQ(e.target.value),
+                onClick: (e) => e.stopPropagation(),
+              })),
+            list.length === 0
+              ? h('div', { style: { ...S.muted, padding: '10px 12px' } },
+                skills.length === 0 ? '没有扫描到已安装的技能' : '没有匹配的技能')
+              : list.map((s) => h('div', {
+                key: s.name,
+                style: { display: 'flex', alignItems: 'center', gap: '8px', padding: '7px 10px', cursor: 'pointer' },
+                onMouseEnter: (e) => { e.currentTarget.style.background = 'rgba(127,127,127,.1)' },
+                onMouseLeave: (e) => { e.currentTarget.style.background = 'transparent' },
+                onClick: () => toggle(s.name),
+              },
+                h('input', { type: 'checkbox', checked: picked.includes(s.name), readOnly: true }),
+                h('div', { style: { flex: 1, minWidth: 0 } },
+                  h('div', { style: { fontSize: '12.5px', fontWeight: 600 } }, s.name),
+                  h('div', {
+                    style: { fontSize: '11.5px', opacity: 0.55, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+                  }, s.description || '无描述')))))
+          : null)
     }
 
     function AgentConfigDialog({ item, agents, skills, current, onSave, onClose }) {
@@ -3800,6 +3956,7 @@ h('span', { style: { ...S.muted, flex: 'none' } }, fmtTime(activeChat.ts))),
         productOpen && productOpen.kind !== 'new' ? h(ProductDialog, {
           row: productOpen,
           services,
+          skillList,
           onClose: () => setProductOpen(null),
           onChanged: refresh,
           onNotice: setNotice,
