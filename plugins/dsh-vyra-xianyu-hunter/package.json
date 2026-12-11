@@ -1,7 +1,7 @@
 {
   "name": "dsh-vyra-xianyu-hunter",
-  "version": "0.3.1",
-  "description": "闲鱼猎手：卖家视角的关键词/商品/卖家情报面板。AI 拆词搜索、相关性筛选、机会洞察与上架方案，只读研究不发布。",
+  "version": "0.4.0",
+  "description": "闲鱼猎手：卖家视角的选品情报面板。AI 拆词搜索、相关性筛选、机会洞察，并从真实高想要商品仿写标题与介绍。只读研究，不发布。",
   "keywords": [
     "dsh",
     "dsh-plugin",
