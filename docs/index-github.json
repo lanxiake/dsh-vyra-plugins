@@ -3848,6 +3848,16 @@
       },
       "versions": [
         {
+          "version": "0.3.1",
+          "publishTimestamp": 1797206400,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/lanxiake/dsh-vyra-plugins.git",
+            "commit": "620bcad98a1ea2b6ea231ff0799b670b122ceb58",
+            "path": "plugins/dsh-vyra-agent-team"
+          }
+        },
+        {
           "version": "0.3.0",
           "publishTimestamp": 1797120000,
           "source": {
