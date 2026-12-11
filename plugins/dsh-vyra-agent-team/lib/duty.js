@@ -172,6 +172,10 @@ export function dutyMessage(duty, options = {}) {
  */
 export function dueMembers({ team, now, lastBeat, readOnly = false } = {}) {
   const agents = isRecord(team?.agents) ? team.agents : {}
+  // `Map` 与普通对象都收：`beatDuties` 传 `Map`（要按 agentId 就地更新），
+  // 而测试与"从盘上读回来的 lastBeat"是普通对象。只收一种会让另一边的
+  // "刚跑过"记录被当成没跑过 —— 于是一个本该 `not-due` 的成员被判成到期，
+  // 每拍都叫醒它（用例 `dueMembers 只挑出到期的岗位` 就是这么红的）。
   const beats = lastBeat instanceof Map ? lastBeat : new Map(Object.entries(isRecord(lastBeat) ? lastBeat : {}))
   const out = []
   for (const [agentId, agent] of Object.entries(agents)) {

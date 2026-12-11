@@ -26,10 +26,9 @@
  *
  * @module dsh-vyra-agent-team/bot/team-sync
  */
-import { __addAgent } from '../state/team.js'
+import { __addAgent, agentFieldsFromBot } from '../state/team.js'
 import { statusFromTasks } from '../tasks.js'
 import { listBots, newBot, writeBot } from './store.js'
-import { normalizeDuty } from '../duty.js'
 
 const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 const filled = (value) => typeof value === 'string' && value.trim() !== ''
@@ -65,7 +64,16 @@ export function defaultPersonaFor(name, role = '') {
 }
 
 /**
- * 一个 Bot 记录 → 名册成员字段（只写名册认的那些）。
+ * 一个 Bot 记录 → 名册成员字段。
+ *
+ * ★ 2026-12-11：字段清单**不再从这里维护**，改由 `state/team.js` 的
+ * `AGENT_FIELDS` 单点声明（`agentFieldsFromBot`）。原先这里是第二张表，
+ * `duty` 加进来时就被漏掉了一次 —— 桥接层有一份、构造层有另一份，
+ * 两边不一致的后果是"Bot 上配了、名册里恒为 null"。
+ *
+ * 这里只补两个**只有本函数才知道**的派生值：`id`（新建的 agentId）与
+ * `isLead`（由调用方按 leadId 判）。
+ *
  * @param {object} bot
  * @param {string} agentId
  * @returns {object}
@@ -74,18 +82,9 @@ function agentFieldsOf(bot, agentId) {
   return {
     id: agentId,
     name: String(bot.name),
-    role: typeof bot.role === 'string' ? bot.role : '',
+    ...agentFieldsFromBot(bot),
+    // 人设不能空：`materialize` 会以 `empty-persona` 拒绝没有身份的成员。
     persona: filled(bot.persona) ? bot.persona : defaultPersonaFor(bot.name, bot.role),
-    capabilities: Array.isArray(bot.capabilities) ? [...bot.capabilities] : [],
-    denyTools: Array.isArray(bot.denyTools) ? [...bot.denyTools] : [],
-    skills: Array.isArray(bot.skills) ? [...bot.skills] : [],
-    model: isRecord(bot.model) ? bot.model : null,
-    reasoningEffort: typeof bot.reasoningEffort === 'string' ? bot.reasoningEffort : null,
-    /**
-     * 常驻岗位（2026-12-11）。`null` 也要显式写进名册 —— 成员把 duty 删掉时
-     * 靠这个 `null` 把旧值覆盖掉，否则"取消岗位"永远生效不了。
-     */
-    duty: normalizeDuty(bot.duty),
   }
 }
 
