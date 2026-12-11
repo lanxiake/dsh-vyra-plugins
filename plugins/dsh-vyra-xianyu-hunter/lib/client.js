@@ -421,6 +421,54 @@ window.__ModuleLoader__.load({
 .xhy-insight h4 .sp{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}
 .xhy-insight p{margin:0;font-size:13px;line-height:1.7;word-break:break-word}
 .xhy-hl{color:#f0b429;font-weight:600}
+.xhy-planopt .orisk{margin-top:3px;padding:4px 6px;border-radius:5px;font-size:9.5px;line-height:1.45;
+  color:#b45309;background:rgba(245,158,11,.12);border-left:2px solid #f59e0b;white-space:normal}
+.xhy-planopt .orisk b{display:block;margin-bottom:1px}
+.xhy-plans{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:9px;padding:10px 12px}
+.xhy-planopt{display:flex;flex-direction:column;gap:5px;text-align:left;padding:9px 10px;border-radius:9px;
+  border:1px solid ${B};background:${BG};cursor:pointer;min-width:0}
+.xhy-planopt:hover{border-color:color-mix(in srgb,${BRAND} 45%,transparent)}
+.xhy-planopt.on{border-color:${BRAND};background:${L1};box-shadow:0 0 0 1px ${BRAND} inset}
+.xhy-planopt .oh{display:flex;align-items:center;gap:6px}
+.xhy-planopt .oh b{font-size:10.5px;padding:1px 6px;border-radius:4px;background:${L2};color:${T2}}
+.xhy-planopt.on .oh b{background:${BRAND};color:#fff}
+.xhy-planopt .th{font-size:10.5px;color:${T3}}
+.xhy-planopt .ot{font-size:11.5px;line-height:1.5;color:${T1};white-space:normal;word-break:break-word}
+.xhy-planopt .od{font-size:10.5px;color:${T3};line-height:1.45;white-space:normal;word-break:break-word}
+.xhy-plan2{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:12px;align-items:start}
+@media (max-width:1100px){.xhy-planopt .orisk{margin-top:3px;padding:4px 6px;border-radius:5px;font-size:9.5px;line-height:1.45;
+  color:#b45309;background:rgba(245,158,11,.12);border-left:2px solid #f59e0b;white-space:normal}
+.xhy-planopt .orisk b{display:block;margin-bottom:1px}
+.xhy-plans{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:9px;padding:10px 12px}
+.xhy-planopt{display:flex;flex-direction:column;gap:5px;text-align:left;padding:9px 10px;border-radius:9px;
+  border:1px solid ${B};background:${BG};cursor:pointer;min-width:0}
+.xhy-planopt:hover{border-color:color-mix(in srgb,${BRAND} 45%,transparent)}
+.xhy-planopt.on{border-color:${BRAND};background:${L1};box-shadow:0 0 0 1px ${BRAND} inset}
+.xhy-planopt .oh{display:flex;align-items:center;gap:6px}
+.xhy-planopt .oh b{font-size:10.5px;padding:1px 6px;border-radius:4px;background:${L2};color:${T2}}
+.xhy-planopt.on .oh b{background:${BRAND};color:#fff}
+.xhy-planopt .th{font-size:10.5px;color:${T3}}
+.xhy-planopt .ot{font-size:11.5px;line-height:1.5;color:${T1};white-space:normal;word-break:break-word}
+.xhy-planopt .od{font-size:10.5px;color:${T3};line-height:1.45;white-space:normal;word-break:break-word}
+.xhy-plan2{grid-template-columns:minmax(0,1fr)}}
+.xhy-col-main{display:flex;flex-direction:column;gap:12px;min-width:0}
+.xhy-fold{border:1px solid ${B};border-radius:10px;overflow:hidden;background:${L1}}
+.xhy-fold-h{display:flex;align-items:center;gap:7px;width:100%;padding:9px 12px;font-size:11.5px;
+  color:${T2};background:transparent;text-align:left}
+.xhy-fold-h:hover{color:${T1}}
+.xhy-fold-h .ar{color:${T3};font-size:10px;width:10px}
+.xhy-fold-b{border-top:1px solid ${B};padding:10px 12px}
+.xhy-more{display:flex;flex-direction:column;gap:8px}
+.xhy-pat{padding:8px 10px;border-radius:8px;background:${L1};border-left:3px solid ${BRAND}}
+.xhy-pat .pt{font-size:12px;line-height:1.55;color:${T1}}
+.xhy-pat .pb{font-size:10.5px;color:${T3};margin-top:3px}
+.xhy-pat .px{font-size:10.5px;color:${T2};margin-top:4px;display:inline-block;padding:1px 6px;
+  border-radius:4px;background:${BG};border:1px solid ${B}}
+.xhy-pat-skel{font-size:11px;color:${T2};line-height:1.6;padding:7px 10px;border-radius:8px;
+  border:1px dashed ${B};white-space:normal;word-break:break-word}
+.xhy-avoid{padding:8px 10px;border-radius:8px;font-size:11px;line-height:1.6;
+  color:#ef4444;background:rgba(239,68,68,.08);border-left:3px solid #ef4444;white-space:normal}
+.xhy-avoid ul{margin:4px 0 0;padding-left:16px}
 .xhy-cand{display:flex;gap:9px;align-items:flex-start;padding:9px 10px;border-radius:8px;
   border:1px solid ${B};background:${L1};cursor:pointer}
 .xhy-cand.bad{opacity:.65}
@@ -1297,6 +1345,12 @@ window.__ModuleLoader__.load({
       const [filterState, setFilterState] = useState({ mode: '', loading: false, error: '', stats: null, items: [] })
       const [showDropped, setShowDropped] = useState(false)
       const [addItemForm, setAddItemForm] = useState(null)
+      // AI 从高想要商品里总结的写法规律
+      // 三套 AI 方案 + 当前选中的那套
+      const [planGen, setPlanGen] = useState({ loading: false, error: '', mode: '', note: '', plans: [] })
+      const [planPick, setPlanPick] = useState(0)
+      const [planMore, setPlanMore] = useState({ evidence: false, json: false })
+      const [patterns, setPatterns] = useState({ loading: false, error: '', mode: '', note: '', data: null })
       // AI 拆词预览：{ core, buyer, items:[{word, reason, ok, count, supply, note, source, exists, checked}], busy }
       const [explodePreview, setExplodePreview] = useState(null) // null=关闭；{url,title,price,want,seller,region}
       const [ovInfo, setOvInfo] = useState({ removed: 0, added: 0 })
@@ -1436,7 +1490,7 @@ window.__ModuleLoader__.load({
 
       useEffect(() => {
         setShowDropped(false)
-        if (sel) runFilter(sel, false)
+        if (sel) { runFilter(sel, false); loadPatterns(sel); loadPlanGen(sel) }
       }, [sel, runFilter])
 
       const loadSubjects = useCallback(async () => {
@@ -1496,6 +1550,36 @@ window.__ModuleLoader__.load({
           .then(() => {
             delete inflight.current[id]
           })
+      }, [])
+
+      const loadPatterns = useCallback(async (id) => {
+        if (!id) return
+        setPatterns((p) => ({ ...p, loading: true, error: '' }))
+        try {
+          const data = await rpc('plan.patterns', { id })
+          setPatterns({ loading: false, error: '', mode: data.mode || '', note: data.note || '', data })
+        } catch (err) {
+          setPatterns({ loading: false, error: String((err && err.message) || err), mode: '', note: '', data: null })
+        }
+      }, [])
+
+      const loadPlanGen = useCallback(async (id) => {
+        if (!id) return
+        setPlanGen({ loading: true, error: '', mode: '', note: '', plans: [] })
+        try {
+          const d = await rpc('plan.gen', { id })
+          setPlanGen({
+            loading: false,
+            error: '',
+            mode: String(d.mode || ''),
+            note: String(d.note || ''),
+            plans: Array.isArray(d.plans) ? d.plans : [],
+            flagged: Array.isArray(d.flagged) ? d.flagged : [],
+          })
+          setPlanPick(0)
+        } catch (err) {
+          setPlanGen({ loading: false, error: String((err && err.message) || err), mode: '', note: '', plans: [] })
+        }
       }, [])
 
       const loadPlan = useCallback(async (id) => {
@@ -3290,6 +3374,128 @@ window.__ModuleLoader__.load({
       }
 
       /* ---- 出方案 ---- */
+      /** AI 从真实高想要商品里总结的写法规律 */
+      function renderPatternsBox() {
+        const st = patterns
+        const d = st.data
+        if (st.loading) {
+          return h('div', { className: 'xhy-box' },
+            h('div', { className: 'xhy-boxh' }, h('h3', null, '怎么写才卖得动')),
+            h('div', { className: 'xhy-empty' }, '正在分析样本标题…'))
+        }
+        if (st.error) {
+          return h('div', { className: 'xhy-box' },
+            h('div', { className: 'xhy-boxh' }, h('h3', null, '怎么写才卖得动')),
+            h('div', { className: 'xhy-empty' }, `分析失败：${st.error}`))
+        }
+        if (!d) return null
+        if (d.mode !== 'ai' || !d.patterns) {
+          return h('div', { className: 'xhy-box' },
+            h('div', { className: 'xhy-boxh' },
+              h('h3', null, '怎么写才卖得动'),
+              h('span', { className: 'hint' },
+                h('button', { type: 'button', className: 'xhy-btn sm', onClick: () => loadPatterns(sel) }, '重试'))),
+            h('div', { className: 'xhy-empty' }, st.note || '暂时拿不到写法分析'),
+            d.samples && d.samples.length
+              ? h('div', { className: 'xhy-tablewrap', style: { padding: '0 12px 10px' } },
+                  h('div', { className: 'xhy-muted', style: { fontSize: '10.5px', marginBottom: '4px' } },
+                    `参考样本（${d.relatedCount}/${d.totalCount} 条同关键词，按想要数排序）`),
+                  h('table', { className: 'xhy-table' },
+                    h('thead', null, h('tr', null, h('th', { style: { width: '64px' } }, '想要'), h('th', null, '标题'))),
+                    h('tbody', null, d.samples.map((s2) => h('tr', { key: s2.itemId },
+                      h('td', { className: 'c xhy-num' }, String(s2.want || 0)),
+                      h('td', { title: s2.title }, s2.title.slice(0, 50)))))))
+              : null)
+        }
+
+        const p = d.patterns
+        return h('div', { className: 'xhy-box' },
+          h('div', { className: 'xhy-boxh' },
+            h('h3', null, '怎么写才卖得动'),
+            h('span', { className: 'hint' },
+              h('span', null, `AI 从 ${d.samples.length} 条高想要商品总结`),
+              h('button', { type: 'button', className: 'xhy-btn sm', onClick: () => loadPatterns(sel) }, '重新分析'))),
+          h('div', { style: { padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: '9px' } },
+            p.rules.map((r, i) =>
+              h('div', { key: i, className: 'xhy-pat' },
+                h('div', { className: 'pt' }, r.point),
+                r.basis ? h('div', { className: 'pb' }, r.basis) : null,
+                r.example ? h('code', { className: 'px' }, r.example) : null)),
+            p.skeleton
+              ? h('div', { className: 'xhy-pat-skel' },
+                  h('b', null, '标题骨架：'), p.skeleton)
+              : null,
+            p.words && p.words.length
+              ? h('div', { className: 'xhy-evi' }, p.words.map((w, i) => h('code', { key: i }, w)))
+              : null,
+            p.avoid && p.avoid.length
+              ? h('div', { className: 'xhy-avoid' },
+                  h('b', null, '不建议照抄：'),
+                  h('ul', null, p.avoid.map((a, i) => h('li', { key: i }, a))))
+              : null,
+            h('div', { className: 'xhy-muted', style: { fontSize: '10.5px' } },
+              `样本来源：本对象最近的 ${d.samples.length} 条商品（同关键词 ${d.relatedCount}/${d.totalCount} 条），按想要数排序。配图信息采集端不返回，这里只能总结标题写法。`)))
+      }
+
+      /** 三套方案的选择卡片 */
+      function renderPlanPicker() {
+        const g = planGen
+        if (g.loading) {
+          return h('div', { className: 'xhy-box' },
+            h('div', { className: 'xhy-boxh' }, h('h3', null, '三套方案')),
+            h('div', { className: 'xhy-empty' }, '正在参考高想要商品写方案…'))
+        }
+        if (g.error) {
+          return h('div', { className: 'xhy-box' },
+            h('div', { className: 'xhy-boxh' }, h('h3', null, '三套方案')),
+            h('div', { className: 'xhy-empty' }, `生成失败：${g.error}`))
+        }
+        if (!g.plans.length) {
+          return h('div', { className: 'xhy-box' },
+            h('div', { className: 'xhy-boxh' },
+              h('h3', null, '三套方案'),
+              h('span', { className: 'hint' },
+                h('button', { type: 'button', className: 'xhy-btn sm', onClick: () => loadPlanGen(sel) }, '生成'))),
+            h('div', { className: 'xhy-empty' }, g.note || '点「生成」让 AI 参考高想要商品写三套方案'))
+        }
+        return h('div', { className: 'xhy-box' },
+          h('div', { className: 'xhy-boxh' },
+            h('h3', null, '三套方案'),
+            h('span', { className: 'hint' },
+              h('span', null, '点一套，标题和介绍会填到下面'),
+              h('button', { type: 'button', className: 'xhy-btn sm', onClick: () => loadPlanGen(sel) }, '重新生成'))),
+          h('div', { className: 'xhy-plans' },
+            g.plans.map((p, i) =>
+              h('button', {
+                key: p.key || i,
+                type: 'button',
+                className: `xhy-planopt${planPick === i ? ' on' : ''}`,
+                onClick: () => {
+                  setPlanPick(i)
+                  // 选中即把该套的标题/介绍填进可编辑区
+                  setPlanEdit((cur) => ({
+                    ...cur,
+                    titles: [p.title, ...(cur.titles || []).filter((t) => t !== p.title)].slice(0, 3),
+                    title: p.title,
+                    desc: p.desc,
+                    dirty: true,
+                  }))
+                },
+              },
+                h('div', { className: 'oh' },
+                  h('b', null, p.key || String.fromCharCode(65 + i)),
+                  h('span', { className: 'th' }, p.theme || '')),
+                h('div', { className: 'ot' }, p.title),
+                h('div', { className: 'od' }, p.desc.slice(0, 60) + (p.desc.length > 60 ? '…' : '')),
+                (() => {
+                  const f = (g.flagged || []).find((x) => x.key === p.key)
+                  if (!f || !f.risks || !f.risks.length) return null
+                  return h('div', { className: 'orisk' },
+                    h('b', null, '⚠ 发布前核对'),
+                    h('span', null, f.risks.join('；')))
+                })()))))
+      }
+
       function renderPlanTab() {
         const head = (title, sub, actions) =>
           h('div', { className: 'xhy-shead' },
@@ -3312,7 +3518,7 @@ window.__ModuleLoader__.load({
         if (planState.error || !plan) {
           return h('div', { className: 'xhy-panel', key: 'p' },
             head('商品方案', current.name,
-              h('button', { type: 'button', className: 'xhy-btn', onClick: () => loadPlan(sel) }, '重新生成')),
+              h('button', { type: 'button', className: 'xhy-btn', onClick: () => { loadPlan(sel); loadPlanGen(sel) } }, '重新生成')),
             h('div', { className: 'xhy-err-line' },
               planState.error ? `方案生成失败：${planState.error}` : '没有拿到方案'))
         }
@@ -3506,13 +3712,32 @@ window.__ModuleLoader__.load({
             type: 'button',
             key: 'a4',
             className: 'xhy-btn',
-            onClick: () => loadPlan(sel),
+            onClick: () => { loadPlan(sel); loadPlanGen(sel); loadPatterns(sel) },
           }, '重新生成'),
         ]
 
-        const leftCol = h('div', { className: 'xhy-col' }, secEvidence, secTitles, secPrice, secDesc, secMedia)
-        const rightCol = h('div', { className: 'xhy-col' }, secCompliance, secJson, noteWhy)
-        const grid = h('div', { className: 'xhy-plan', key: 'plan' }, leftCol, rightCol)
+        // 主内容：写商品页真正要用的三样，占满宽度
+        // 次要内容：写法参考 + 素材建议，两列并排
+        // 调试信息：数据依据、合规检查、字段映射，默认折叠
+        const mainCol = h('div', { className: 'xhy-col xhy-col-main' }, renderPlanPicker(), secTitles, secPrice, secDesc)
+        const sideCol = h('div', { className: 'xhy-col' }, renderPatternsBox(), secMedia)
+        const grid = h('div', { className: 'xhy-plan2', key: 'plan' }, mainCol, sideCol)
+
+        const fold = (key, title, body) => {
+          const open = planMore[key]
+          return h('div', { className: 'xhy-fold' },
+            h('button', {
+              type: 'button',
+              className: 'xhy-fold-h',
+              onClick: () => setPlanMore((m) => ({ ...m, [key]: !m[key] })),
+            }, h('span', { className: 'ar' }, open ? '▾' : '▸'), title),
+            open ? h('div', { className: 'xhy-fold-b' }, body) : null)
+        }
+        const more = h('div', { className: 'xhy-more', key: 'more' },
+          fold('evidence', '数据依据', secEvidence),
+          fold('compliance', '合规检查', secCompliance),
+          fold('json', '字段映射（交开发货插件用）', secJson),
+          noteWhy)
 
         return h(
           'section',
@@ -3522,6 +3747,7 @@ window.__ModuleLoader__.load({
             headActions),
           assetsBox,
           grid,
+          more,
         )
       }
 

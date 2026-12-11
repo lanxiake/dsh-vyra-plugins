@@ -184,15 +184,19 @@ function composeTitle(name, variants) {
 /**
  * 标题候选（至少 3 个）。判据：
  * - 用对象名做主语，后面接「拿到什么」而不是形容词
- * - 第二个带「本地自用」（压「会不会被转卖/封号」的顾虑），第三个带「源码+图文教程」（差异化交付）
+ * - 第二/第三个走真实商品的两种套路：功能并列、价格锚点
  * - 全部由模板重组，必然不含红线词；字数夹在 12–30
  * - 调用方给了 titles 就优先用（已含红线词的会被剔除），不够 3 个再用模板补
+ *
+ * 注意措辞：不要写「开箱即用」「一步到位」这类产品文案腔——
+ * 闲鱼上卖得动的标题是「闲鱼自动回复 自动发货 无人值守」这种功能词并列，
+ * 或者「4.5元拿…」这种价格锚点，不是形容词堆砌。
  */
 function buildTitles({ provided, name }) {
   const generated = [
-    composeTitle(name, ['｜全套整理好，开箱即用，附安装说明', '｜整理好直接用', '｜整理版']),
-    composeTitle(name, [' 本地自用版，亲测可用再交付，附图文步骤', ' 本地自用版，亲测可用', ' 本地自用']),
-    composeTitle(name, [' 源码+图文教程，一步一步装好，交付前已验', ' 源码+图文教程', ' 源码+教程']),
+    composeTitle(name, [' 整理好可直接用 附图文步骤', ' 整理好直接用 附步骤', ' 整理版 附步骤']),
+    composeTitle(name, [' 电脑端可用 双击运行 扫码登录即可', ' 电脑端可用 双击运行', ' 电脑端可用']),
+    composeTitle(name, [' 拍下发网盘 说明写得很细 照着做就行', ' 拍下发网盘 附说明', ' 拍下发网盘']),
   ]
 
   const out = []
@@ -206,50 +210,47 @@ function buildTitles({ provided, name }) {
   return out
 }
 
-/** 逐段生成正文；每段 2–4 条，用「1. 2. 3.」列点 */
+/**
+ * 生成商品介绍。
+ *
+ * 写法照闲鱼上真正卖得动的商品来（打开任一高想要商品的详情就能看到）：
+ *   - 开头先说怎么买：`标价即售价，可以直接拍`
+ *   - 再说怎么用：`双击运行，扫码登录，设好话术就行`
+ *   - 必答项：怎么买 / 多久到 / 怎么用 / 能不能退
+ *   - 短句、命令式，不分「能做什么/适合谁」这种产品文案框架
+ *
+ * 以前的版本写的是「拿到…全套可用文件，省掉自己满网找、试错的时间」
+ * 这种营销腔，读起来像 SaaS 官网，跟闲鱼详情页完全不搭。
+ */
 function buildDesc({ name, type, keyword, latest, price }) {
   const subjectName = name || keyword || '这份资源'
-  const kindText = type === 'seller' ? '这个号里的在售资源' : type === 'item' ? '这一件商品' : subjectName
+  const priceText = isNum(price?.entry) ? fmtPrice(price.entry) : isNum(price?.main) ? fmtPrice(price.main) : null
 
-  const what = [
-    `拿到 ${subjectName} 的全套可用文件，按说明直接能用，省掉自己满网找、试错的时间。`,
-    '步骤、参数、注意事项都写在图文说明里，照着做就行，不需要你是老手。',
-  ]
-  if (isNum(price?.main)) {
-    what.push(`现价 ${fmtPrice(price.main)}，比同类挂价更靠近市面中位偏下，别拿它跟几十块的拼凑包比。`)
-  } else if (latest && !isNum(latest.priceMedian)) {
-    what.push('目前样本里没有可靠的价格中位，价格按到手内容单独确认。')
-  }
+  const lines = []
 
-  const who = [
-    '想自己用、愿意花十分钟照着步骤做一遍的人。',
-    `需要${kindText}但不想花几天去比价、找源、试错的人。`,
-  ]
-  if (type === 'keyword') who.push('做虚拟商品的小卖家，想先小成本验证这个方向能不能出货。')
+  // 1) 开门先讲怎么买——买家第一个问题就是这个
+  lines.push(priceText ? `标价 ${priceText}，可以直接拍。需要请直接拍，不用先问在不在。` : '可以直接拍，拍下我会尽快回复。')
 
-  // 这一段是降售后用的，必须写，而且要先说清楚「别买」
-  const notWho = [
-    '想拿去二次打包、批量转卖或挂到别的平台的人，别拍——内容不是给你分销的。',
-    '期待「一次购买、永久包更新」的人：交付的是当前版本，后续更新不承诺。',
-    '需要发票、合同、官方售后的人：这是个人闲置转卖，开不了票。',
-    '指望买完就能躺赚、不用动手的人：教程要你自己跟着做。',
-  ]
+  // 2) 拍下给什么。这里不能写死「网盘链接」或「软件」——
+  //    对象可能是工具、资料、账号，写死一种会跟实际交付对不上。
+  lines.push(type === 'seller'
+    ? '拍下后发这个号里的资源清单和交付方式，链接失效随时找我补，不用重复付费。'
+    : '拍下后发交付内容 + 图文说明，链接失效随时找我补，不用重复付费。')
 
-  const after = [
-    '拍下后发网盘链接（或直发文件），链接失效随时找我补，不用重复付费。',
-    '装不上、跑不通，把截图发我，我按步骤带你走一遍；能复现的问题我负责到能用为止。',
-    '虚拟内容一经发出不退不换，拍前先问清楚，介意勿拍。',
-  ]
+  // 3) 怎么用
+  lines.push('说明里步骤、注意事项都写了，照着做就行，不需要你是老手。')
 
-  const section = (title, items) =>
-    [title, ...items.slice(0, 4).map((line, index) => `${index + 1}. ${line}`)].join('\n')
+  // 4) 必答：多久到手
+  lines.push('看到就发，一般当天内给你。着急用的直接拍，拍完提醒我一句。')
 
-  return [
-    section('【能做什么】', what),
-    section('【适合谁】', who),
-    section('【不适合谁】', notWho),
-    section('【交付与售后】', after),
-  ].join('\n\n')
+  // 5) 必答：不能退，说在拍前
+  lines.push('虚拟内容，发出后不退不换。拿不准的拍前先问清楚，介意勿拍。')
+
+  // 6) 边界：压售后
+  lines.push('只给自己用，别拿去二次打包或挂别的平台卖。')
+  if (type !== 'seller') lines.push('要发票、要合同、要官方售后的，我这里没有，别拍。')
+
+  return lines.join('\n\n')
 }
 
 /** 素材清单：5 个槽位，顺序即 images 下标顺序 */
@@ -408,9 +409,17 @@ export function validateDraft(plan, existsFn) {
   if (!title) issues.push('没有标题：方案标题为空，无法交接。')
   if (!desc.trim()) issues.push('没有正文：正文为空，无法交接。')
   else {
-    const required = ['【能做什么】', '【适合谁】', '【不适合谁】', '【交付与售后】']
-    const lost = required.filter((item) => !desc.includes(item))
-    if (lost.length) issues.push(`正文缺段落：${lost.join('')}（四段式必须齐全，尤其【不适合谁】）。`)
+    // 不再卡「四段式」标题——真实闲鱼详情页不这么分段。
+    // 改查买家下单前必须被告知的四件事，缺哪件就指出来：
+    //   怎么买、多久到手、能不能退、给什么
+    const need = [
+      ['怎么买', /直接拍|可以直接拍|立即购买|拍下/],
+      ['多久到手', /当天|小时|分钟|看到就发|尽快/],
+      ['退换规则', /不退|退换|退款/],
+      ['交付内容', /发你|发交付|网盘|文件|说明/],
+    ]
+    const lost = need.filter(([, re]) => !re.test(desc)).map(([label]) => label)
+    if (lost.length) issues.push(`正文没说清：${lost.join('、')}。买家下单前一定会问这几件事。`)
   }
 
   if (!isNum(price) || price <= 0) issues.push('主推价缺失或不大于 0：先补齐价格分位样本再定价。')
