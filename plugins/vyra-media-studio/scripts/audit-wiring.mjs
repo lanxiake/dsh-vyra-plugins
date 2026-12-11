@@ -251,10 +251,19 @@ checks.push(['downloaded media is served from a fenced folder', /DOWNLOAD_PREFIX
   && /createMediaHandler/.test(readFileSync('index.js', 'utf8'))])
 
 /* 19. A search result's body must survive the trip into the store — that is what
- *     makes "有全文" true rather than decorative. */
+ *     makes "有全文" true rather than decorative. It must also arrive without the
+ *     page furniture a platform search glues on (小红书's company footer), and a
+ *     result whose URL is an unfilled template must not be stored at all. */
 const reachBridge = readFileSync('lib/bridge/agent-reach.js', 'utf8')
-checks.push(['a search result keeps its body', /body: typeof text === 'string' \? text : ''/.test(reachBridge)])
+checks.push(['a search result keeps its body', /body: cleanText\(typeof text === 'string' \? text : ''\)/.test(reachBridge)])
+checks.push(['a result carries no page furniture', /function cleanText/.test(reachBridge)
+  && /行吟信息科技/.test(reachBridge)])
+checks.push(['a placeholder result is dropped', /UNFILLED_TEMPLATE/.test(reachBridge)
+  && /isUsefulLead/.test(reachBridge)])
 checks.push(['the search route stores that body', /body: lead\.body \?\? ''/.test(api)])
+// `web` is the honest default: a platform search matches its own tags, so a
+// functional phrase comes back as unrelated notes.
+checks.push(['search defaults to the open web', /body\?\.channel \?\? 'web'/.test(api)])
 
 /* 20. AI-assisted search. The page no longer shows the two AI buttons — the word
  *     splitter and the batch verdict added a step between wanting a topic and

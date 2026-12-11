@@ -297,7 +297,9 @@ export function parseSearchOutput(text) {
   try {
     const parsed = JSON.parse(raw)
     const list = Array.isArray(parsed) ? parsed : parsed?.items ?? parsed?.results ?? parsed?.data
-    if (Array.isArray(list)) return list.map(normalizeLead).filter((lead) => lead.url || lead.title)
+    if (Array.isArray(list)) {
+      return list.map(normalizeLead).filter((lead) => isUsefulLead(lead))
+    }
   } catch {
     // Not JSON; fall through to the line format.
   }
@@ -369,6 +371,81 @@ export function collectStats(item) {
   return Object.keys(found).length > 0 ? found : undefined
 }
 
+/**
+ * The page-furniture text a platform's own search sometimes returns instead of
+ * a body.
+ *
+ * 小红书's search page echoes its company footer, so five results about
+ * anything came back carrying 「行吟信息科技（上海）有限公司 地址：上海市黄浦区
+ * 马当路388号C座 电话：9501-3888」 as the article. That is not content, and
+ * showing it makes the whole result list look broken.
+ */
+const FOOTER = /(?:行吟信息科技|地址[：:]\s*上海市|电话[：:]\s*9501)/u
+
+/** A query template the platform never filled in: `search_result/?keyword=%25s`. */
+const UNFILLED_TEMPLATE = /%25s|%s(?![a-z])/iu
+
+/**
+ * Is this result worth keeping?
+ *
+ * The shapes dropped here are the ones seen in real output:
+ *
+ *  - a **placeholder URL** (`…/?keyword=%25s`), which is the platform's own
+ *    search page rather than a result inside it;
+ *  - a **title that is only the URL**, meaning the page had no title to give;
+ *  - a body that is **nothing but page furniture** — 小红书's company footer
+ *    with no article in it.
+ *
+ * A result whose body is merely short is kept: two honest sentences are still
+ * an answer, and the page marks them as such. The footer sits *alongside* real
+ * text in most results, so it is stripped in {@link cleanText} rather than
+ * used to throw the row away.
+ *
+ * @param {{ title?: string, url?: string, body?: string, excerpt?: string }} lead
+ * @returns {boolean}
+ */
+export function isUsefulLead(lead) {
+  const url = String(lead?.url ?? '')
+  const title = String(lead?.title ?? '').trim()
+  if (UNFILLED_TEMPLATE.test(url)) return false
+  if (title === '' || title === url) return false
+  const prose = cleanText(`${String(lead?.body ?? '')} ${String(lead?.excerpt ?? '')}`)
+  // Nothing left after the furniture is removed. An entry with no body at all
+  // passes: a title and a link is still a usable lead.
+  const raw = `${String(lead?.body ?? '')} ${String(lead?.excerpt ?? '')}`.trim()
+  return raw === '' || prose.length > 0
+}
+
+/**
+ * Drop the page furniture a platform search echoes back inside the text.
+ *
+ * 小红书's search results each carry the site footer — 「行吟信息科技（上海）有限
+ * 公司 地址：上海市黄浦区马当路388号C座 电话：9501-3888」 — glued in front of the
+ * note. Left in, every card opens with a company address instead of the thing
+ * it is about.
+ *
+ * Line-based, because the footer arrives as its own line or sentence; a
+ * mid-sentence address is rare enough to leave alone rather than risk cutting
+ * real prose.
+ *
+ * @param {string} text
+ * @returns {string}
+ */
+export function cleanText(text) {
+  const raw = String(text ?? '')
+  if (raw === '') return ''
+  // Strip the footer out of each line but keep the line structure: a blank line
+  // is a paragraph break in real prose, and dropping it turns an article into
+  // one wall of text.
+  return raw
+    .split(/\r?\n/u)
+    .map((line) => line.replace(new RegExp(`${FOOTER.source}[^。\\n]*`, 'gu'), '').trimEnd())
+    .filter((line, index, all) => !(line.trim() === '' && (index === 0 || index === all.length - 1)))
+    .join('\n')
+    .replace(/\n{3,}/gu, '\n\n')
+    .trim()
+}
+
 function normalizeLead(item) {
   if (typeof item === 'string') return { url: /^https?:/iu.test(item) ? item : '', title: item }
   const url = item?.url ?? item?.link ?? item?.href ?? ''
@@ -382,7 +459,7 @@ function normalizeLead(item) {
   return {
     url: String(url),
     title: String(title || url),
-    excerpt: String(excerpt ?? ''),
+    excerpt: cleanText(String(excerpt ?? '')).slice(0, 200),
     // The whole body, not a summary.
     //
     // `agent-reach <channel> web search` puts the extracted page text in `text`,
@@ -390,7 +467,7 @@ function normalizeLead(item) {
     // sometimes only a two-sentence snippet. Keeping all of it is what lets the
     // page say "有全文" and open it in place instead of sending the user to the
     // browser; truncating it here would make every result look like a summary.
-    body: typeof text === 'string' ? text : '',
+    body: cleanText(typeof text === 'string' ? text : ''),
     author: item?.author?.name ?? item?.author ?? item?.user?.name ?? item?.user ?? item?.raw?.owner?.name ?? undefined,
     stats: collectStats(item),
   }

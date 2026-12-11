@@ -707,6 +707,26 @@ var STYLES = [
   "}",
   ".ms-hotrefresh:disabled { opacity: 0.6; cursor: default; }",
   ".ms-hoterror { flex-shrink: 0; margin-bottom: 8px; color: var(--gh-bad); font-size: 11.5px; }",
+  /* 抓取进度：一条滚动的条 + 一句说明。一轮要跑几分钟，一个一直在动的条
+     是「在干活」和「卡住了」的区别。 */
+  ".ms-hotprogress {",
+  "  position: relative; flex-shrink: 0; margin-bottom: 9px; overflow: hidden;",
+  "  padding: 6px 10px 7px; border-radius: 8px;",
+  "  background-color: var(--gh-wash); border: 1px solid var(--gh-line-soft);",
+  "  color: var(--gh-ink-3); font-size: 11.5px; line-height: 1.5;",
+  "}",
+  ".ms-hotprogress > i {",
+  "  position: absolute; top: 0; left: 0; height: 2px; width: 34%;",
+  "  background-color: var(--gh-accent); border-radius: 2px;",
+  "  animation: ms-hot-sweep 1.4s ease-in-out infinite;",
+  "}",
+  "@keyframes ms-hot-sweep {",
+  "  0% { left: -34%; }",
+  "  100% { left: 100%; }",
+  "}",
+  ".ms-hotprogress > span { display: block; padding-top: 2px; }",
+  ".ms-hoticon-live { animation-duration: 1.1s; }",
+  ".ms-hottag-live { color: var(--gh-accent); }",
   ".ms-hotempty {",
   "  padding: 22px 8px; color: var(--gh-ink-3); font-size: 12.5px; line-height: 1.7; text-align: center;",
   "}",
@@ -810,7 +830,8 @@ var STYLES = [
   "}",
   "@media (max-width: 900px) { .ms-hotgrid { grid-template-columns: minmax(0, 1fr); } }",
   "@media (prefers-reduced-motion: reduce) {",
-  "  .ms-hoticon, .ms-hotcard { animation: none; }",
+  "  .ms-hoticon, .ms-hotcard, .ms-hotprogress > i { animation: none; }",
+  "  .ms-hotprogress > i { width: 100%; }",
   "  .ms-hotcard { opacity: 1; transform: none; }",
   "  .ms-hotcard:hover, .ms-hotcard:hover .ms-hotidx { transform: none; }",
   "}",
@@ -2343,6 +2364,9 @@ function HotPage({ state, reload, toast, onOpenTeardown }) {
   const [loading, setLoading] = (0, import_react6.useState)(true);
   const [loadingMore, setLoadingMore] = (0, import_react6.useState)(false);
   const [refreshing, setRefreshing] = (0, import_react6.useState)(false);
+  const [watching, setWatching] = (0, import_react6.useState)(false);
+  const [startedAt, setStartedAt] = (0, import_react6.useState)(0);
+  const [elapsed, setElapsed] = (0, import_react6.useState)(0);
   const [error, setError] = (0, import_react6.useState)("");
   const [collapsedOverride, setCollapsedOverride] = (0, import_react6.useState)({});
   const [opened, setOpened] = (0, import_react6.useState)("");
@@ -2415,18 +2439,56 @@ function HotPage({ state, reload, toast, onOpenTeardown }) {
     try {
       const answer = await post("/feed/refresh", { accountId });
       if (!answer?.ok) throw new Error((answer?.errors ?? ["\u6CA1\u80FD\u8BA9 Agent \u5F00\u8DD1"])[0]);
-      toast("\u5DF2\u7ECF\u8BA9 Agent \u53BB\u6293\u4E86\uFF0C\u8DD1\u5B8C\u4F1A\u51FA\u73B0\u5728\u8FD9\u91CC");
+      setWatching(true);
+      setStartedAt(Date.now());
+    } catch (err) {
+      setError(err?.message ?? "\u6293\u53D6\u5931\u8D25");
+      setRefreshing(false);
+    }
+  }, [accountId]);
+  (0, import_react6.useEffect)(() => {
+    if (!watching) return void 0;
+    let stopped = false;
+    let timer;
+    const tick = async () => {
+      if (stopped) return;
+      const waited = Date.now() - startedAt;
+      if (waited > 15 * 6e4) {
+        setWatching(false);
+        setRefreshing(false);
+        setError("\u7B49\u4E86\u4E00\u523B\u949F\u8FD8\u6CA1\u7ED3\u675F\u3002\u53BB\u4F1A\u8BDD\u5217\u8868\u770B\u770B\u90A3\u4E00\u8F6E\u5361\u5728\u54EA\u4E86");
+        return;
+      }
+      let status;
+      try {
+        status = await get(`/feed/status?accountId=${encodeURIComponent(accountId)}`);
+      } catch {
+        timer = setTimeout(tick, 3e3);
+        return;
+      }
+      if (stopped) return;
+      if (status?.ok && status.running) {
+        setElapsed(Math.floor(waited / 1e3));
+        timer = setTimeout(tick, 2500);
+        return;
+      }
+      setWatching(false);
+      setRefreshing(false);
+      setElapsed(0);
       setBatches([]);
       setHasMore(false);
       cursorRef.current = null;
       setResetToken((token) => token + 1);
-      await reload();
-    } catch (err) {
-      setError(err?.message ?? "\u6293\u53D6\u5931\u8D25");
-    } finally {
-      setRefreshing(false);
-    }
-  }, [accountId, reload, toast]);
+      if (status?.lastRoundAt && Date.parse(status.lastRoundAt) < startedAt - 5e3) {
+        setError("\u8FD9\u4E00\u8F6E\u8DD1\u5B8C\u4E86\uFF0C\u4F46\u6CA1\u5199\u8FDB\u4EFB\u4F55\u5185\u5BB9\u3002\u53BB\u4F1A\u8BDD\u5217\u8868\u770B\u770B\u5B83\u5361\u5728\u54EA\u4E86");
+      }
+    };
+    void tick();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [watching, startedAt, accountId]);
   const toggleBatch = (0, import_react6.useCallback)((id, currentlyExpanded) => {
     setCollapsedOverride((previous) => ({ ...previous, [id]: currentlyExpanded }));
   }, []);
@@ -2467,9 +2529,13 @@ function HotPage({ state, reload, toast, onOpenTeardown }) {
     onOpenTeardown?.(answer.item);
   }, [accountId, onOpenTeardown, toast]);
   const headTag = (0, import_react6.useMemo)(() => {
+    if (watching) {
+      const waited = elapsed < 60 ? `${elapsed} \u79D2` : `${Math.floor(elapsed / 60)} \u5206 ${elapsed % 60} \u79D2`;
+      return `\u6B63\u5728\u6293\u53D6\uFF0C\u5DF2\u8DD1\u4E86 ${waited}`;
+    }
     if (!updatedAt) return "\u5C1A\u672A\u6293\u53D6";
     return `${batches.length} \u671F \xB7 ${totalItems} \u6761 \xB7 \u66F4\u65B0\u4E8E ${formatWhen(updatedAt)}`;
-  }, [batches.length, totalItems, updatedAt]);
+  }, [watching, elapsed, batches.length, totalItems, updatedAt]);
   if (!accountId) return null;
   return (0, import_react6.createElement)(
     "div",
@@ -2477,9 +2543,9 @@ function HotPage({ state, reload, toast, onOpenTeardown }) {
     (0, import_react6.createElement)(
       "div",
       { className: "ms-hothead" },
-      (0, import_react6.createElement)("span", { className: "ms-hoticon", "aria-hidden": "true" }, "\u25C8"),
+      (0, import_react6.createElement)("span", { className: watching ? "ms-hoticon ms-hoticon-live" : "ms-hoticon", "aria-hidden": "true" }, "\u25C8"),
       (0, import_react6.createElement)("span", { className: "ms-hottitle" }, FEED_TITLE),
-      (0, import_react6.createElement)("span", { className: "ms-hottag" }, headTag),
+      (0, import_react6.createElement)("span", { className: watching ? "ms-hottag ms-hottag-live" : "ms-hottag" }, headTag),
       (0, import_react6.createElement)(
         "div",
         { className: "ms-hotactions" },
@@ -2488,17 +2554,21 @@ function HotPage({ state, reload, toast, onOpenTeardown }) {
           className: "ms-hotrefresh",
           onClick: () => void refresh(),
           disabled: refreshing,
-          title: "\u7ACB\u5373\u8BA9 Agent \u6293\u4E00\u8F6E",
-          "aria-label": refreshing ? "\u6293\u53D6\u4E2D" : "\u7ACB\u5373\u8BA9 Agent \u6293\u4E00\u8F6E"
+          title: watching ? "Agent \u6B63\u5728\u6293\uFF0C\u7B49\u5B83\u8DD1\u5B8C" : "\u7ACB\u5373\u8BA9 Agent \u6293\u4E00\u8F6E",
+          "aria-label": watching ? "\u6B63\u5728\u6293\u53D6" : "\u7ACB\u5373\u8BA9 Agent \u6293\u4E00\u8F6E"
         }, refreshing ? "\u2026" : "\u21BB")
       )
     ),
-    error ? (0, import_react6.createElement)("div", { className: "ms-hoterror" }, error) : null,
-    loading ? (0, import_react6.createElement)("div", { className: "ms-hotempty" }, "\u6B63\u5728\u8BFB\u53D6\u2026") : batches.length === 0 ? (0, import_react6.createElement)(
+    // The bar, not a spinner: a round takes minutes, and a number that keeps
+    // moving is the difference between "working" and "hung".
+    watching ? (0, import_react6.createElement)(
       "div",
-      { className: "ms-hotempty" },
-      "\u8FD8\u6CA1\u6709\u5185\u5BB9\u3002\u70B9\u53F3\u4E0A\u89D2\u5237\u65B0\u8BA9 Agent \u6293\u4E00\u8F6E\uFF0C\u6216\u8005\u5EFA\u4E00\u6761\u6BCF\u5929\u8DD1\u7684\u4EFB\u52A1\uFF0C\u5B83\u5230\u70B9\u81EA\u5DF1\u4F1A\u586B\u4E0A\u3002"
-    ) : (0, import_react6.createElement)(
+      { className: "ms-hotprogress", role: "progressbar", "aria-label": "\u6293\u53D6\u8FDB\u5EA6" },
+      (0, import_react6.createElement)("i", null),
+      (0, import_react6.createElement)("span", null, "Agent \u6B63\u5728\u641C\u7D22\u3001\u6311\u9009\u5E76\u5199\u5165\u3002\u8FD9\u4E00\u8F6E\u662F\u771F\u5B9E\u7684\u5BF9\u8BDD\uFF0C\u8DD1\u5B8C\u4F1A\u81EA\u52A8\u5237\u65B0\u3002")
+    ) : null,
+    error ? (0, import_react6.createElement)("div", { className: "ms-hoterror" }, error) : null,
+    loading ? (0, import_react6.createElement)("div", { className: "ms-hotempty" }, "\u6B63\u5728\u8BFB\u53D6\u2026") : batches.length === 0 ? (0, import_react6.createElement)("div", { className: "ms-hotempty" }, watching ? "\u7B2C\u4E00\u8F6E\u6B63\u5728\u8DD1\uFF0C\u6293\u5B8C\u4F1A\u76F4\u63A5\u51FA\u73B0\u5728\u8FD9\u91CC\u3002" : "\u8FD8\u6CA1\u6709\u5185\u5BB9\u3002\u70B9\u53F3\u4E0A\u89D2\u5237\u65B0\u8BA9 Agent \u6293\u4E00\u8F6E\uFF0C\u6216\u8005\u5EFA\u4E00\u6761\u6BCF\u5929\u8DD1\u7684\u4EFB\u52A1\uFF0C\u5B83\u5230\u70B9\u81EA\u5DF1\u4F1A\u586B\u4E0A\u3002") : (0, import_react6.createElement)(
       "div",
       { className: "ms-hotscroll" },
       batches.map((batch, index) => {

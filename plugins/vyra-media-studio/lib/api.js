@@ -133,9 +133,14 @@ export function routesFor(service, reach, chat, login) {
       // the user did not request.
       const hasList = Array.isArray(body?.channels)
       if (hasList && body.channels.length === 0) return { ok: false, errors: ['选一个搜索源'] }
+      // `web` is the default, not 小红书. A platform search matches on that
+      // platform's own tags, so a functional phrase like 「微信自动回复」 comes
+      // back as unrelated notes about WeChat stickers. Only the open web search
+      // understands the intent, and it is also the one that returns a body for
+      // most pages.
       const requested = hasList && body.channels.length > 0
         ? body.channels
-        : [body?.channel ?? 'xiaohongshu']
+        : [body?.channel ?? 'web']
       const channels = [...new Set(requested.map((name) => String(name).trim()).filter(Boolean))].slice(0, 8)
       const query = String(body?.query ?? '').trim()
       if (query === '') return { ok: false, errors: ['先输入关键词'] }
@@ -195,6 +200,38 @@ export function routesFor(service, reach, chat, login) {
       before: query.before,
     })],
     /**
+     * Whether the round the 刷新 button started is still running.
+     *
+     * The round is a real agent turn — it searches, reads, picks and writes —
+     * so it takes minutes. The button that starts it cannot report progress by
+     * holding a request open, so the page polls this instead: `running` until
+     * the agent's turn ends, then the newest 期 is whatever it managed to write.
+     *
+     * A turn that ran and wrote nothing is not a failure with a hidden cause:
+     * `lastError` carries what the host said, and the page shows it instead of
+     * leaving the reader wondering why nothing appeared.
+     */
+    ['GET', '/feed/status', async ({ query }) => {
+      const accountId = accountOf(query)
+      if (!chat) return { ok: false, unavailable: true, running: false, errors: NO_CHAT.errors }
+      const said = await chatCall(chat, (c) => c.state(accountId, accountNameOf(service, accountId)))
+      if (said?.ok === false) return { ok: false, running: false, errors: said.errors }
+      // The newest 期 and when it landed, so the page can tell "still running"
+      // apart from "finished, and here is the result".
+      const feed = service.feed.list(accountId, { limit: 1 })
+      const newest = feed.rounds[0]
+      return {
+        ok: true,
+        running: said.running === true,
+        sessionId: said.sessionId,
+        lastRoundAt: newest?.at ?? '',
+        lastRoundCount: newest?.items?.length ?? 0,
+        // The tail of the agent's turn, for the "why is it taking so long" case.
+        messages: (said.messages ?? []).slice(-2),
+      }
+    }],
+
+    /**
      * Ask for a fresh round, and say where it will appear.
      *
      * The round runs as a real agent turn, which takes minutes and shows its
@@ -203,14 +240,10 @@ export function routesFor(service, reach, chat, login) {
      */
     ['POST', '/feed/refresh', async ({ body }) => {
       const accountId = accountOf(undefined, body)
+      if (!chat) return NO_CHAT
       const said = await chatSend(chat, accountId, accountNameOf(service, accountId), FEED_TASK_TEXT)
       if (said?.ok === false) return said
-      return {
-        ok: true,
-        started: true,
-        sessionId: said?.sessionId,
-        errors: ['这一轮已经在跑了，跑完会在「今日热点」里出现，大约一两分钟'],
-      }
+      return { ok: true, started: true, sessionId: said?.sessionId }
     }],
 
     /**

@@ -93,6 +93,10 @@ export function HotPage({ state, reload, toast, onOpenTeardown }) {
   const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
+  /** A round is in flight and being followed. */
+  const [watching, setWatching] = useState(false)
+  const [startedAt, setStartedAt] = useState(0)
+  const [elapsed, setElapsed] = useState(0)
   const [error, setError] = useState('')
   /** 手动折叠/展开过的期（默认只展开最新一期） */
   const [collapsedOverride, setCollapsedOverride] = useState({})
@@ -177,18 +181,66 @@ export function HotPage({ state, reload, toast, onOpenTeardown }) {
     try {
       const answer = await post('/feed/refresh', { accountId })
       if (!answer?.ok) throw new Error((answer?.errors ?? ['没能让 Agent 开跑'])[0])
-      toast('已经让 Agent 去抓了，跑完会出现在这里')
+      // The round is a real agent turn and takes minutes, so it is polled rather
+      // than awaited: holding the button in a spin for two minutes is what makes
+      // a page look hung.
+      setWatching(true)
+      setStartedAt(Date.now())
+    } catch (err) {
+      setError(err?.message ?? '抓取失败')
+      setRefreshing(false)
+    }
+  }, [accountId])
+
+  /**
+   * Follow the round to its end.
+   *
+   * Polls `/feed/status` while the agent's turn is running, then reloads once so
+   * the new 期 appears. A run that finishes without writing anything says so
+   * instead of silently leaving the list unchanged.
+   */
+  useEffect(() => {
+    if (!watching) return undefined
+    let stopped = false
+    let timer
+    const tick = async () => {
+      if (stopped) return
+      // A round that never announces itself must not poll forever.
+      const waited = Date.now() - startedAt
+      if (waited > 15 * 60_000) {
+        setWatching(false)
+        setRefreshing(false)
+        setError('等了一刻钟还没结束。去会话列表看看那一轮卡在哪了')
+        return
+      }
+      let status
+      try {
+        status = await get(`/feed/status?accountId=${encodeURIComponent(accountId)}`)
+      } catch {
+        timer = setTimeout(tick, 3000)
+        return
+      }
+      if (stopped) return
+      if (status?.ok && status.running) {
+        setElapsed(Math.floor(waited / 1000))
+        timer = setTimeout(tick, 2500)
+        return
+      }
+      // Finished: reload whatever it wrote.
+      setWatching(false)
+      setRefreshing(false)
+      setElapsed(0)
       setBatches([])
       setHasMore(false)
       cursorRef.current = null
       setResetToken((token) => token + 1)
-      await reload()
-    } catch (err) {
-      setError(err?.message ?? '抓取失败')
-    } finally {
-      setRefreshing(false)
+      if (status?.lastRoundAt && Date.parse(status.lastRoundAt) < startedAt - 5000) {
+        setError('这一轮跑完了，但没写进任何内容。去会话列表看看它卡在哪了')
+      }
     }
-  }, [accountId, reload, toast])
+    void tick()
+    return () => { stopped = true; clearTimeout(timer) }
+  }, [watching, startedAt, accountId])
 
   const toggleBatch = useCallback((id, currentlyExpanded) => {
     setCollapsedOverride((previous) => ({ ...previous, [id]: currentlyExpanded }))
@@ -236,36 +288,48 @@ export function HotPage({ state, reload, toast, onOpenTeardown }) {
   }, [accountId, onOpenTeardown, toast])
 
   const headTag = useMemo(() => {
+    if (watching) {
+      const waited = elapsed < 60 ? `${elapsed} 秒` : `${Math.floor(elapsed / 60)} 分 ${elapsed % 60} 秒`
+      return `正在抓取，已跑了 ${waited}`
+    }
     if (!updatedAt) return '尚未抓取'
     return `${batches.length} 期 · ${totalItems} 条 · 更新于 ${formatWhen(updatedAt)}`
-  }, [batches.length, totalItems, updatedAt])
+  }, [watching, elapsed, batches.length, totalItems, updatedAt])
 
   if (!accountId) return null
 
   return h('div', { className: 'ms-hot' },
     h('div', { className: 'ms-hothead' },
-      h('span', { className: 'ms-hoticon', 'aria-hidden': 'true' }, '◈'),
+      h('span', { className: watching ? 'ms-hoticon ms-hoticon-live' : 'ms-hoticon', 'aria-hidden': 'true' }, '◈'),
       h('span', { className: 'ms-hottitle' }, FEED_TITLE),
-      h('span', { className: 'ms-hottag' }, headTag),
+      h('span', { className: watching ? 'ms-hottag ms-hottag-live' : 'ms-hottag' }, headTag),
       h('div', { className: 'ms-hotactions' },
         h('button', {
           type: 'button',
           className: 'ms-hotrefresh',
           onClick: () => void refresh(),
           disabled: refreshing,
-          title: '立即让 Agent 抓一轮',
-          'aria-label': refreshing ? '抓取中' : '立即让 Agent 抓一轮',
+          title: watching ? 'Agent 正在抓，等它跑完' : '立即让 Agent 抓一轮',
+          'aria-label': watching ? '正在抓取' : '立即让 Agent 抓一轮',
         }, refreshing ? '…' : '↻')),
     ),
+
+    // The bar, not a spinner: a round takes minutes, and a number that keeps
+    // moving is the difference between "working" and "hung".
+    watching
+      ? h('div', { className: 'ms-hotprogress', role: 'progressbar', 'aria-label': '抓取进度' },
+        h('i', null),
+        h('span', null, 'Agent 正在搜索、挑选并写入。这一轮是真实的对话，跑完会自动刷新。'))
+      : null,
 
     error ? h('div', { className: 'ms-hoterror' }, error) : null,
 
     loading
       ? h('div', { className: 'ms-hotempty' }, '正在读取…')
       : batches.length === 0
-        ? h('div', { className: 'ms-hotempty' },
-          '还没有内容。点右上角刷新让 Agent 抓一轮，'
-          + '或者建一条每天跑的任务，它到点自己会填上。')
+        ? h('div', { className: 'ms-hotempty' }, watching
+          ? '第一轮正在跑，抓完会直接出现在这里。'
+          : '还没有内容。点右上角刷新让 Agent 抓一轮，或者建一条每天跑的任务，它到点自己会填上。')
         : h('div', { className: 'ms-hotscroll' },
           batches.map((batch, index) => {
             const expanded = isExpanded(batch.id, index)
