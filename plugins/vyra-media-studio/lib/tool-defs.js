@@ -337,5 +337,49 @@ export function buildToolDefs(service, reach) {
       output: { schema: obj('大纲、发布包或排期队列') },
       execute: wrap((input) => tools.media_studio_package(input)),
     },
+    {
+      name: 'media_studio_feed_write',
+      description: '把这一轮抓到的热点写进「今日热点」的卡片。一次调用 = 一期，面板按期分组，'
+        + '所以别在一轮里分几次写。带上 summary（这期综述）和 items（10 到 12 条）。'
+        + '每条至少要有标题；摘要写一句话说清发生了什么，别展开议论。'
+        + '搜不到东西或者没搜就什么都别写。空着一期比编一期强。',
+      parameters: {
+        type: 'object',
+        properties: {
+          summary: str('这一期的综述，不超过 120 字，点出最值得注意的一两个趋势'),
+          items: {
+            type: 'array',
+            description: '这一期的条目，每项 {title, summary, source, href}',
+            items: obj('一条热点：{title, summary, source, href}', {
+              title: str('标题'),
+              summary: str('一句话说清发生了什么'),
+              source: str('来源站点，例如 36氪 / 机器之心'),
+              href: str('原文链接'),
+            }),
+          },
+          source: { type: 'string', enum: ['agent', 'cron', 'manual'], description: '谁触发的这一轮' },
+          accountId: accountArg,
+        },
+        required: ['items'],
+        additionalProperties: false,
+      },
+      output: { schema: obj('写进去的那一期，或者为什么没写') },
+      execute: wrap((input) => tools.media_studio_feed_write(input)),
+    },
+    {
+      name: 'media_studio_feed_read',
+      description: '回读前面几期已经推过的条目。同一件事的同一篇稿子不要再推一遍；'
+        + '同一个事有新进展可以推，但摘要里要写明是进展，别当成新事件。',
+      parameters: {
+        type: 'object',
+        properties: {
+          limit: { type: 'number', description: '读最近几期，默认 5' },
+          accountId: accountArg,
+        },
+        additionalProperties: false,
+      },
+      output: { schema: obj('最近几期的条目') },
+      execute: wrap((input) => tools.media_studio_feed_read(input)),
+    },
   ]
 }

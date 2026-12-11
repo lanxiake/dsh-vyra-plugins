@@ -28,6 +28,8 @@ export const TOOL_NAMES = [
   'media_studio_collect',
   'media_studio_research',
   'media_studio_package',
+  'media_studio_feed_write',
+  'media_studio_feed_read',
 ]
 
 /**
@@ -312,6 +314,35 @@ export function createTools(service, reach) {
         default:
           return { ok: false, errors: [`未知的 action：${args.action}`] }
       }
+    },
+
+    /**
+     * Write one round of 今日热点.
+     *
+     * One round per call, deliberately: the panel groups by round, and a call
+     * that could append or overwrite would blur the boundary the grouping
+     * depends on.
+     *
+     * @param {{ summary?: string, items?: object[], accountId?: string, source?: string }} args
+     */
+    async media_studio_feed_write(args = {}) {
+      return service.feed.write(accountOf(args), {
+        summary: args.summary,
+        items: args.items,
+        source: args.source ?? 'agent',
+      })
+    },
+
+    /**
+     * Read back what earlier rounds already pushed.
+     *
+     * The agent needs this to avoid re-pushing the same article every round,
+     * which is the failure a feed of this shape invites.
+     *
+     * @param {{ limit?: number, accountId?: string }} args
+     */
+    async media_studio_feed_read(args = {}) {
+      return service.feed.list(accountOf(args), { limit: args.limit })
     },
   }
 }

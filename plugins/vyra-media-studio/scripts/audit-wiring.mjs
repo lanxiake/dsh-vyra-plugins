@@ -152,6 +152,8 @@ checks.push(['the "needs a login" error names 采集设置',
  *     but the routes and the adapter still have to be there, because the reader
  *     calls them the moment a stored result has no body. */
 const discoverPage = readFileSync('client/pages/discover.js', 'utf8')
+const feedTools = readFileSync('lib/tools.js', 'utf8')
+const scheduleModule = readFileSync('lib/schedule.js', 'utf8')
 checks.push(['the reader falls back to a full parse', /post\('\/discoveries\/read'/.test(discoverPage)])
 checks.push(['the host serves the parse route', /'POST', '\/discoveries\/parse'/.test(api)])
 checks.push(['the host serves the download route', /'POST', '\/discoveries\/download'/.test(api)])
@@ -202,23 +204,40 @@ checks.push(['the host searches every requested source', /Promise\.all\(channels
 checks.push(['the host reports each source separately', /results: results\.map/.test(api)])
 checks.push(['an empty source set is refused', /body\.channels\.length === 0\) return \{ ok: false/u.test(api)])
 
-/* 18. The discovery page is two card panes side by side: 热榜 and 搜到这些.
- *     Every claim below has a way of being quietly false — cards that render as
- *     a bare table, a board that takes the other board down when it fails, a
- *     blurb presented as if it were the article, a page that refetches six
- *     platforms on every open. */
+/* 18. 发现 is 今日热点 on top, 搜到这些 below. Every claim below has a way of
+ *     being quietly false — a feed that flattens rounds into one undated list,
+ *     a page that fabricates a round when the agent did not run, an empty round
+ *     stored as if it were content, a card that hides the summary it has. */
+const hotPage = readFileSync('client/pages/hot.js', 'utf8')
 checks.push(['results render as cards', /ms-cardgrid/.test(discoverPage) && !/ms-table/.test(discoverPage)])
-checks.push(['the two panes sit side by side', /ms-split/.test(discoverPage)])
-checks.push(['the boards come from the cache, not the network',
-  /get\('\/trends'\)/.test(discoverPage) && /post\('\/trends\/refresh'/.test(discoverPage)])
-checks.push(['the board list pages as the wheel moves', /useWheelPaging/.test(discoverPage)
-  && /addEventListener\('wheel'/.test(discoverPage)])
 checks.push(['the search box keeps what was searched', /localStorage/.test(discoverPage)
   && /HISTORY_KEY/.test(discoverPage)])
-checks.push(['a card opens with what it has and no invented body',
-  /function ReaderDialog/.test(discoverPage) && /打开原页面/.test(discoverPage)
-  && /不是全文/.test(discoverPage)])
-checks.push(['a card with no summary says so', /没给摘要/.test(discoverPage)])
+
+// 今日热点: per-round rendering, newest first, older ones collapsed.
+checks.push(['the feed renders one round at a time', /ms-round/.test(hotPage)
+  && /round\.summary/.test(hotPage) && /roundLabel/.test(hotPage)])
+checks.push(['only the newest round starts open', /index === 0/.test(hotPage)])
+checks.push(['a card carries an index, a title, a summary and its source',
+  /ms-hotidx/.test(hotPage) && /ms-hottitletext/.test(hotPage)
+  && /ms-hotexcerpt/.test(hotPage) && /ms-hotsource/.test(hotPage)])
+checks.push(['a card can be saved as a lead and torn down',
+  /saveAsLead/.test(hotPage) && /openTeardown/.test(hotPage)
+  && /post\('\/teardowns'/.test(hotPage)])
+checks.push(['older rounds load as the list is scrolled', /IntersectionObserver/.test(hotPage)])
+
+// The round is written by the agent, never fabricated by the page.
+const trendsModule = readFileSync('lib/trends.js', 'utf8')
+checks.push(['the host serves the feed', /'GET', '\/feed'/.test(api)])
+checks.push(['refresh asks the agent instead of inventing a round',
+  /'POST', '\/feed\/refresh'/.test(api) && /chatSend\(/.test(api)
+  && /FEED_TASK_TEXT/.test(api)])
+checks.push(['the refresh prompt forbids making things up', /不要凭记忆编/.test(api)])
+checks.push(['the agent has a tool to write a round', /media_studio_feed_write/.test(feedTools)
+  && /media_studio_feed_read/.test(feedTools)])
+checks.push(['a round with no items is refused, not stored', /这一轮没有可用条目/.test(trendsModule)])
+checks.push(['the daily round has a task the host can create', /buildFeedTask/.test(scheduleModule)
+  && /FREQ=DAILY/.test(scheduleModule) && /media_studio_feed_write/.test(scheduleModule)])
+
 checks.push(['a result opens in a full-screen reader', /function ReaderDialog/.test(discoverPage)
   && /post\('\/discoveries\/read'/.test(discoverPage)])
 checks.push(['a result can be saved as a lead', /post\('\/discoveries',/.test(discoverPage)])
@@ -231,21 +250,11 @@ checks.push(['downloaded media is served from a fenced folder', /DOWNLOAD_PREFIX
   && /fileWithin/.test(readFileSync('lib/media.js', 'utf8'))
   && /createMediaHandler/.test(readFileSync('index.js', 'utf8'))])
 
-/* 19. The boards. Three things keep them honest: one board failing must not blank
- *     the section, the MCP server must be reachable on Windows (npx is a .cmd
- *     shim, and a bare spawn cannot exec it), and a search result's body must
- *     survive the trip into the store — that last one is what makes "有全文"
- *     true rather than decorative. */
-const trendsModule = readFileSync('lib/trends.js', 'utf8')
+/* 19. A search result's body must survive the trip into the store — that is what
+ *     makes "有全文" true rather than decorative. */
 const reachBridge = readFileSync('lib/bridge/agent-reach.js', 'utf8')
-checks.push(['the host serves the boards', /'GET', '\/trends'/.test(api)])
-checks.push(['refreshing the boards is its own route', /'POST', '\/trends\/refresh'/.test(api)])
-checks.push(['each board carries its own failure', /ok: false,?\s*\n?\s*items: \[\],?\s*\n?\s*reason/.test(trendsModule)])
-checks.push(['the board reader can start the MCP server on Windows',
-  /shell: process\.platform === 'win32'/.test(trendsModule)])
 checks.push(['a search result keeps its body', /body: typeof text === 'string' \? text : ''/.test(reachBridge)])
 checks.push(['the search route stores that body', /body: lead\.body \?\? ''/.test(api)])
-checks.push(['the page reads the boards', /get\('\/trends'\)/.test(discoverPage)])
 
 /* 20. AI-assisted search. The page no longer shows the two AI buttons — the word
  *     splitter and the batch verdict added a step between wanting a topic and

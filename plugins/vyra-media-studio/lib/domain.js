@@ -520,23 +520,33 @@ export const trashSchema = object({
 })
 
 /**
- * One read of every board, kept whole.
+ * 今日热点的一期。
  *
- * The point of a snapshot rather than one row per item: the boards are read
- * together, and "what was hot at 14:20" is a question about the set, not about
- * a single entry. The page renders the newest snapshot and offers older ones.
+ * One drop of the feed, kept whole. Following lumii's shape: the round writes
+ * a summary and its items together, so "what was hot on Tuesday" survives the
+ * next round instead of being overwritten by it.
  *
- * `boards` is stored as one object rather than a table of its own because
- * nothing ever queries a single board across snapshots.
+ * `items` is stored inside the batch rather than in its own table because
+ * nothing ever queries a single item across batches — the panel always renders
+ * a whole batch, and a batch is a dozen rows.
  */
-const snapshotSchema = object({
+const feedSchema = object({
   id: { schema: id },
   accountId: { schema: id },
-  /** When the read started. The page sorts and labels by this. */
+  /** When this round was written. Batches are ordered by it. */
   at: date(),
-  /** True when at least one board answered. A total failure is not kept. */
-  partial: { schema: boolean(), default: false },
-  boards: { schema: record(() => []), default: () => ({}) },
+  /** The round's own summary. Kept per batch; a new round does not replace it. */
+  summary: { schema: string(), default: '' },
+  /** What produced this round: the scheduled task, the button, or the agent. */
+  source: { schema: oneOf(['cron', 'manual', 'agent']), default: 'agent' },
+  /**
+   * The items, each `{ title, summary, source, href, timestamp }`.
+   *
+   * `record` only checks that every item is an object — not its fields. The
+   * agent writes these, and one malformed item must not cost the round its
+   * other eleven. The reader drops a title-less item instead.
+   */
+  items: { schema: array(record(() => [])), default: () => [] },
 })
 
 /** Every table the domain declares, in one object so the store stays short. */
@@ -557,7 +567,7 @@ export const TABLES = {
   packages: packageSchema,
   publishes: publishSchema,
   attributions: attributionSchema,
-  snapshots: snapshotSchema,
+  feeds: feedSchema,
   trash: trashSchema,
 }
 

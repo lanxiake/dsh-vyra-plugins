@@ -12,7 +12,7 @@
 
 import { ASSET_TABLE } from './service.js'
 import { routeTable } from './routes.js'
-import { buildScheduleTask } from './schedule.js'
+import { buildFeedTask, buildScheduleTask } from './schedule.js'
 import * as parsehub from './bridge/parsehub.js'
 import * as parsehubCookie from './bridge/parsehub-cookie.js'
 import * as research from './research.js'
@@ -183,20 +183,35 @@ export function routesFor(service, reach, chat, login) {
       }
     }],
     /**
-     * What each platform is talking about right now.
+     * 今日热点：按期读取，一轮一期。
      *
-     * The board half of the discovery page: no keyword needed, because the
-     * question is "what is happening" rather than "find me this". Each board
-     * carries its own `ok`, so one platform being unreachable shows up as a
-     * reason under that board instead of emptying the whole section.
-     *
-     * Two routes, because reading six boards costs seconds and six third-party
-     * platforms: `GET` answers from the stored snapshot instantly, and `POST`
-     * is the 刷新 button. A page that fetched on every open would spend that
-     * time and spend it again on every navigation.
+     * Read-only. Writing a round is the agent's job through
+     * `media_studio_feed_write`, because picking ten genuinely interesting
+     * items out of a day of news is a judgement a fetch cannot make. The page's
+     * 刷新 button asks the agent to run a round; it does not fabricate one.
      */
-    ['GET', '/trends', async ({ query }) => service.trends.latest(accountOf(query))],
-    ['POST', '/trends/refresh', async ({ query, body }) => service.trends.refresh(accountOf(query, body))],
+    ['GET', '/feed', async ({ query }) => service.feed.list(accountOf(query), {
+      limit: query.limit,
+      before: query.before,
+    })],
+    /**
+     * Ask for a fresh round, and say where it will appear.
+     *
+     * The round runs as a real agent turn, which takes minutes and shows its
+     * work in the host's session list. Holding a page request open for that
+     * would look like a hung page, so this returns where to watch instead.
+     */
+    ['POST', '/feed/refresh', async ({ body }) => {
+      const accountId = accountOf(undefined, body)
+      const said = await chatSend(chat, accountId, accountNameOf(service, accountId), FEED_TASK_TEXT)
+      if (said?.ok === false) return said
+      return {
+        ok: true,
+        started: true,
+        sessionId: said?.sessionId,
+        errors: ['这一轮已经在跑了，跑完会在「今日热点」里出现，大约一两分钟'],
+      }
+    }],
 
     /**
      * 扫码登录：开一个专用浏览器窗口，等用户扫完，把 cookie 写进 ParseHub。
@@ -439,6 +454,13 @@ export function routesFor(service, reach, chat, login) {
       everyMinutes: query.everyMinutes,
       at: query.at,
     })],
+    /**
+     * What a scheduled 热点 round would look like, for the host to create.
+     *
+     * Read-only for the same reason as the route above: the plugin adds nothing
+     * to the user's task list behind their back.
+     */
+    ['GET', '/feed/schedule-task', async ({ query }) => buildFeedTask({ at: query.at })],
     /**
      * The receiving end for a collector this plugin cannot call itself — an MCP
      * crawler, a script, or the agent after it finished a guided task. Pushed
@@ -712,6 +734,24 @@ export function routesFor(service, reach, chat, login) {
     ['POST', '/chat/reset', async ({ body }) => chatReset(chat, accountOf(undefined, body))],
   ]
 }
+
+/**
+ * What the page's 刷新 button asks the agent to do.
+ *
+ * Worded as an instruction to a person rather than a query, because that is
+ * what it is: one round of "find what actually happened today". The last line
+ * is the important one — a model that cannot search will otherwise write a
+ * plausible digest from memory, and a fabricated digest is worse than none.
+ */
+const FEED_TASK_TEXT = [
+  '帮我抓一轮今天的热点，写进「今日热点」。',
+  '1. 先用 web 搜索今天值得关注的资讯，覆盖几个不同领域，不要全是一个来源。',
+  '2. 挑 10 到 12 条真有信息量的：具体的事件、数字或结论。标题党、纯观点、找不到出处的都去掉。',
+  '3. 每条给出：标题、一句话摘要（说清发生了什么，别展开议论）、来源站点、原文链接。',
+  '4. 最后写一段不超过 120 字的综述，点出这批里最值得注意的一两个趋势。',
+  '5. 调 media_studio_feed_write 写进去，summary 传那段综述，items 传这些条目。',
+  '搜索失败或者没找到有效内容时，什么都别写，直接告诉我为什么。不要凭记忆编。',
+].join('\n')
 
 /**
  * Answer a chat route when the host serves no conversation service.

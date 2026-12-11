@@ -32,6 +32,29 @@ const PROMPT = '调 media_studio_collect，action 用 runAll，onlyScheduled 传
   + '跑完把每个源的 found 和 added 报给我，有 error 的说清是哪个源、什么原因。'
   + '有源连续失败两次就在回答里点出来，别让我自己去翻。'
 
+/**
+ * What the scheduled 热点 round should do.
+ *
+ * Worded as a brief to a person, because that is what it is: one round of
+ * "find what actually happened today". The last line is the important one — a
+ * model that cannot search will otherwise produce a plausible digest from
+ * memory, and a fabricated digest is worse than an empty panel, because the
+ * reader has no way to tell.
+ *
+ * The 回读 step exists for the same reason a feed of this shape needs it: rounds
+ * overlap, and without it the same article is pushed every day.
+ */
+const FEED_PROMPT = [
+  '抓一轮今天的热点，写进「今日热点」。',
+  '1. 先调 media_studio_feed_read 看最近几期推过什么，同一件事的同一篇稿子别再推；有进展可以推，但摘要里要写明是进展。',
+  '2. 再用 web 搜索今天值得关注的资讯，覆盖几个不同领域，别全是一个来源。',
+  '3. 挑 10 到 12 条真有信息量的：具体的事件、数字或结论。标题党、纯观点、找不到出处的都去掉。',
+  '4. 每条给出标题、一句话摘要（说清发生了什么，别展开议论）、来源站点、原文链接。',
+  '5. 写一段不超过 120 字的综述，点出这批里最值得注意的一两个趋势。',
+  '6. 调 media_studio_feed_write 写进去，summary 传那段综述，items 传这些条目，source 传 cron。',
+  '搜索失败或者没找到有效内容时，什么都别写，直接告诉我为什么。不要凭记忆编。',
+].join('\n')
+
 /** The default clock time. Nine in the morning is when most people look at this. */
 const DEFAULT_AT = '09:00'
 
@@ -134,6 +157,55 @@ export function buildScheduleTask(options = {}) {
     // saying so once here means the UI does not have to explain it twice.
     why: '这条任务交给宿主的自动化任务去跑。本插件不自建调度器，'
       + '否则两个地方都设了定时，谁也说不清该听谁的。建不建由你决定。',
+    ...(notes.length > 0 ? { fallback: notes.join(' ') } : {}),
+  }
+}
+
+/**
+ * The scheduled task for 今日热点.
+ *
+ * Its own builder rather than a flag on the one above: the two tasks answer
+ * different questions ("did the collectors run" vs "what happened today"), fail
+ * for different reasons, and a user who turns one off should not lose the other.
+ *
+ * Fixed at daily, because that is the cadence the panel is designed around — a
+ * round is "what happened today", and two rounds a day would make the same
+ * event appear in both. A caller may move the clock, not the frequency.
+ *
+ * @param {{ at?: string, timeZone?: string, now?: Date }} [options]
+ * @returns {{ ok: true, task: object, human: string, why: string, fallback?: string }
+ *   | { ok: false, errors: string[] }}
+ */
+export function buildFeedTask(options = {}) {
+  const timeZone = options.timeZone ?? 'Asia/Shanghai'
+  const asked = parseAt(options.at ?? DEFAULT_AT)
+  const at = asked ?? parseAt(DEFAULT_AT)
+  const atNote = asked ? null : `填的时间看不懂，先按 ${DEFAULT_AT} 算`
+
+  const { year, month, day } = (() => {
+    try {
+      return dateIn(options.now ?? new Date(), timeZone)
+    } catch {
+      return null
+    }
+  })()
+  if (!year) return { ok: false, errors: [`时区 ${timeZone} 不认识，换成 Asia/Shanghai 这种写法`] }
+
+  const dtstart = `DTSTART;TZID=${timeZone}:${year}${pad(month)}${pad(day)}T${clockText(at).replace(':', '')}00`
+  const notes = [atNote].filter(Boolean)
+
+  return {
+    ok: true,
+    task: {
+      title: '每天抓一轮今日热点',
+      rrule: `${dtstart}\nRRULE:FREQ=DAILY;BYHOUR=${at.hour};BYMINUTE=${at.minute}`,
+      prompt: FEED_PROMPT,
+      target: 'new_once',
+    },
+    human: `每天 ${clockText(at)} 让 Agent 抓一轮热点，写进「今日热点」`,
+    why: '这一轮是 Agent 做的判断，不是抓一个榜：挑哪十条、摘要怎么写，接口给不了。'
+      + '任务交给宿主的自动化任务去跑，本插件不自建调度器，否则两处都设了定时，谁也说不清该听谁的。'
+      + '建不建由你决定。',
     ...(notes.length > 0 ? { fallback: notes.join(' ') } : {}),
   }
 }

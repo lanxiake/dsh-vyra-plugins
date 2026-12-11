@@ -69,7 +69,12 @@ for (const name of ['.ms-btn', '.ms-nav-item', '.ms-tabs-item']) {
 }
 
 /* 2. Raw buttons in page and shell code must carry one of those classes. */
-const CLASSY = ['ms-btn', 'ms-nav-item', 'ms-tabs-item']
+const CLASSY = [
+  'ms-btn', 'ms-nav-item', 'ms-tabs-item', 'ms-chip', 'ms-leadcover', 'ms-leadtitle',
+  // 今日热点: the round header and card body are transparent by design (the card
+  // behind them carries the surface); the mini action is a real bordered pill.
+  'ms-roundhead', 'ms-hotbody', 'ms-hotmini', 'ms-historyitem',
+]
 for (const file of files) {
   if (file.endsWith('kit.js')) continue
   const text = readFileSync(file, 'utf8')
