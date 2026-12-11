@@ -13,6 +13,7 @@
 import { ASSET_TABLE } from './service.js'
 import { routeTable } from './routes.js'
 import { buildFeedTask, buildScheduleTask } from './schedule.js'
+import { filterByQuery } from './ai-filter.js'
 import * as parsehub from './bridge/parsehub.js'
 import * as parsehubCookie from './bridge/parsehub-cookie.js'
 import * as research from './research.js'
@@ -112,7 +113,7 @@ export function routesFor(service, reach, chat, login) {
       // asked for: a baseline channel refuses to be removed and stays on.
       return { ok: answer.ok, ...answer, errors: answer.ok ? undefined : [answer.message] }
     }],
-    ['POST', '/discoveries/search', async ({ body }) => {
+    ['POST', '/discoveries/search', async ({ body, ctx }) => {
       const accountId = accountOf(undefined, body)
 
       // Several sources at once, each independent.
@@ -151,8 +152,16 @@ export function routesFor(service, reach, chat, login) {
         if (!answer.ok) {
           return { channel, ok: false, reason: answer.blocked, count: 0, items: [] }
         }
+
+        // The keyword filter in the adapter only removes things that are never
+        // content. Whether a result answers *this* query is a judgement, so the
+        // model makes it, and its verdict is enforced: a rejected row never
+        // reaches the store.
+        const judged = await filterByQuery(ctx, query, answer.leads)
+        const leads = judged.ok ? judged.items : answer.leads
+
         const saved = []
-        for (const lead of answer.leads) {
+        for (const lead of leads) {
           const stored = await service.discoveries.upsert(accountId, {
             title: lead.title,
             url: lead.url,
@@ -172,7 +181,18 @@ export function routesFor(service, reach, chat, login) {
           })
           if (stored.ok) saved.push(stored.item)
         }
-        return { channel, ok: true, count: saved.length, items: saved }
+        return {
+          channel,
+          ok: true,
+          count: saved.length,
+          items: saved,
+          // What the model turned down, and why. The page shows the reason so a
+          // reader can disagree with it instead of wondering where rows went.
+          filtered: judged.ok
+            ? judged.dropped.map((lead) => ({ title: lead.title, why: lead.why }))
+            : [],
+          filterFailed: judged.ok ? undefined : judged.reason,
+        }
       }))
 
       const items = results.flatMap((entry) => entry.items)

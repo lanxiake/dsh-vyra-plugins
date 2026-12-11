@@ -30,10 +30,11 @@ const strs = (description) => ({ type: 'array', description, items: { type: 'str
  *
  * @param {object} service - from `createService`.
  * @param {object} reach - the discovery adapter.
+ * @param {object} [ctx] - the host context, for the model-backed search filter.
  * @returns {Array<object>} definitions for `ctx.tools.register`.
  */
-export function buildToolDefs(service, reach) {
-  const tools = createTools(service, reach)
+export function buildToolDefs(service, reach, ctx) {
+  const tools = createTools(service, reach, ctx)
 
   /** Wrap an implementation so a throw becomes a tool result, not a failed turn. */
   const wrap = (call) => async (input) => {

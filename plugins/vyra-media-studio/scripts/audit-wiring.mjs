@@ -264,6 +264,16 @@ checks.push(['the search route stores that body', /body: lead\.body \?\? ''/.tes
 // `web` is the honest default: a platform search matches its own tags, so a
 // functional phrase comes back as unrelated notes.
 checks.push(['search defaults to the open web', /body\?\.channel \?\? 'web'/.test(api)])
+/* The model filter is enforced, not suggested: a rejected row must not reach
+ * the store, and a failed call must not delete anything either. */
+const aiFilter = readFileSync('lib/ai-filter.js', 'utf8')
+checks.push(['the search filters through the model', /filterByQuery\(ctx, query/.test(api)])
+checks.push(['a rejected result is not stored', /const leads = judged\.ok \? judged\.items : answer\.leads/.test(api)])
+checks.push(['an unmentioned result is kept', /Silence is not rejection/.test(aiFilter)])
+checks.push(['a failed filter says so instead of deleting', /filterFailed/.test(api)
+  && /没跑 AI 筛选/.test(discoverPage)])
+checks.push(['what was dropped is shown with its reason', /filtered: judged\.row|filtered: judged/.test(api)
+  || /AI 筛掉了/.test(discoverPage)])
 
 /* 20. AI-assisted search. The page no longer shows the two AI buttons — the word
  *     splitter and the batch verdict added a step between wanting a topic and

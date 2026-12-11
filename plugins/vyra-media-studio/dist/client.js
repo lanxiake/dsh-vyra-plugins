@@ -666,6 +666,17 @@ var STYLES = [
   "  padding: 7px 10px; border: 0; border-radius: var(--gh-radius-input); background: transparent;",
   "}",
   ".ms-historyitem:hover { background-color: var(--gh-hover); color: var(--gh-ink); }",
+  /* 被 AI 筛掉的条目：收起来，只给想看的人看。 */
+  ".ms-filtered { margin-top: 8px; font-size: 12px; color: var(--gh-ink-3); }",
+  ".ms-filtered > summary { cursor: pointer; padding: 3px 0; }",
+  ".ms-filteredrow {",
+  "  display: flex; gap: 8px; align-items: baseline; min-width: 0;",
+  "  padding: 3px 0 3px 12px; line-height: 1.6;",
+  "}",
+  ".ms-filteredtitle {",
+  "  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 46%;",
+  "  text-decoration: line-through; color: var(--gh-ink-4);",
+  "}",
   /* ── 今日热点 ───────────────────────────────────────────────── */
   /* 逐条移植自 lumii 的 `NewsFeed.module.css`，只把 `--mt-*` 换成这边的
      `--gh-*`，并把 `--mt-ritual-cyan-rgb` / `--mt-ritual-amber-rgb` 两处色相
@@ -2721,6 +2732,8 @@ function DiscoverPage({ state, reload, toast, onOpenTeardown }) {
   const [searching, setSearching] = (0, import_react7.useState)(false);
   const [results, setResults] = (0, import_react7.useState)([]);
   const [searchNote, setSearchNote] = (0, import_react7.useState)("");
+  const [filtered, setFiltered] = (0, import_react7.useState)([]);
+  const [filterFailed, setFilterFailed] = (0, import_react7.useState)("");
   const [history, setHistory] = (0, import_react7.useState)([]);
   const [historyOpen, setHistoryOpen] = (0, import_react7.useState)(false);
   const [reader, setReader] = (0, import_react7.useState)(null);
@@ -2743,6 +2756,9 @@ function DiscoverPage({ state, reload, toast, onOpenTeardown }) {
       return toast(reason, true);
     }
     setResults(answer.items ?? []);
+    const allFiltered = (answer.results ?? []).flatMap((entry) => entry.filtered ?? []);
+    setFiltered(allFiltered);
+    setFilterFailed((answer.results ?? []).map((entry) => entry.filterFailed).filter(Boolean)[0] ?? "");
     const saved = (answer.items ?? []).length;
     setSearchNote(saved === 0 ? "\u8FD9\u6B21\u6CA1\u7ED9\u51FA\u7ED3\u679C\uFF0C\u6362\u4E2A\u8BCD\u8BD5\u8BD5" : "");
     if (saved > 0) await reload();
@@ -2848,6 +2864,23 @@ function DiscoverPage({ state, reload, toast, onOpenTeardown }) {
       "div",
       { className: "ms-muted", style: { marginTop: 8, fontSize: 12.5, lineHeight: 1.7 } },
       `\u8FD9\u6B21\u641C\u5230\u7684\u57FA\u672C\u90FD\u6765\u81EA ${tally.dominant}\u3002\u60F3\u770B\u5230\u522B\u7684\u6765\u6E90\uFF0C\u5728\u5173\u952E\u8BCD\u540E\u9762\u8865\u4E00\u4E2A\u610F\u56FE\u8BCD\u8BD5\u8BD5\uFF0C\u6BD4\u5982\u300C\u600E\u4E48\u505A\u300D\u300C\u8E29\u5751\u300D\u300C\u6848\u4F8B\u300D\u3002`
+    ) : null,
+    // 筛掉了什么，为什么。能让人反驳的过滤才叫过滤。
+    filtered.length > 0 ? (0, import_react7.createElement)(
+      "details",
+      { className: "ms-filtered" },
+      (0, import_react7.createElement)("summary", null, `AI \u7B5B\u6389\u4E86 ${filtered.length} \u6761\u8DDF\u8FD9\u6B21\u8981\u7684\u4E0D\u76F8\u5173\u7684`),
+      filtered.map((entry, index) => (0, import_react7.createElement)(
+        "div",
+        { key: index, className: "ms-filteredrow" },
+        (0, import_react7.createElement)("span", { className: "ms-filteredtitle" }, entry.title),
+        entry.why ? (0, import_react7.createElement)("span", { className: "ms-muted" }, entry.why) : null
+      ))
+    ) : null,
+    filterFailed ? (0, import_react7.createElement)(
+      "div",
+      { className: "ms-muted", style: { marginTop: 8, fontSize: 12.5 } },
+      `\u8FD9\u6B21\u6CA1\u8DD1 AI \u7B5B\u9009\uFF08${filterFailed}\uFF09\uFF0C\u4E0B\u9762\u662F\u641C\u5230\u7684\u5168\u90E8\u3002`
     ) : null,
     // ── 搜到这些 ────────────────────────────────────────────────────────
     (0, import_react7.createElement)(

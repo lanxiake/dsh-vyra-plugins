@@ -79,6 +79,9 @@ export function DiscoverPage({ state, reload, toast, onOpenTeardown }) {
   const [searching, setSearching] = useState(false)
   const [results, setResults] = useState([])
   const [searchNote, setSearchNote] = useState('')
+  /** What the model turned down, so the reader can disagree with it. */
+  const [filtered, setFiltered] = useState([])
+  const [filterFailed, setFilterFailed] = useState('')
   const [history, setHistory] = useState([])
   const [historyOpen, setHistoryOpen] = useState(false)
 
@@ -104,6 +107,12 @@ export function DiscoverPage({ state, reload, toast, onOpenTeardown }) {
       return toast(reason, true)
     }
     setResults(answer.items ?? [])
+    // The model's rejections ride along. A search that silently returns three
+    // rows out of nine looks broken; one that says "删了 6 条，因为它们其实
+    // 在说别的" is a search the reader can trust or argue with.
+    const allFiltered = (answer.results ?? []).flatMap((entry) => entry.filtered ?? [])
+    setFiltered(allFiltered)
+    setFilterFailed((answer.results ?? []).map((entry) => entry.filterFailed).filter(Boolean)[0] ?? '')
     const saved = (answer.items ?? []).length
     setSearchNote(saved === 0 ? '这次没给出结果，换个词试试' : '')
     if (saved > 0) await reload()
@@ -204,6 +213,18 @@ export function DiscoverPage({ state, reload, toast, onOpenTeardown }) {
       ? h('div', { className: 'ms-muted', style: { marginTop: 8, fontSize: 12.5, lineHeight: 1.7 } },
         `这次搜到的基本都来自 ${tally.dominant}。想看到别的来源，在关键词后面补一个意图词试试，`
         + '比如「怎么做」「踩坑」「案例」。')
+      : null,
+    // 筛掉了什么，为什么。能让人反驳的过滤才叫过滤。
+    filtered.length > 0
+      ? h('details', { className: 'ms-filtered' },
+        h('summary', null, `AI 筛掉了 ${filtered.length} 条跟这次要的不相关的`),
+        filtered.map((entry, index) => h('div', { key: index, className: 'ms-filteredrow' },
+          h('span', { className: 'ms-filteredtitle' }, entry.title),
+          entry.why ? h('span', { className: 'ms-muted' }, entry.why) : null)))
+      : null,
+    filterFailed
+      ? h('div', { className: 'ms-muted', style: { marginTop: 8, fontSize: 12.5 } },
+        `这次没跑 AI 筛选（${filterFailed}），下面是搜到的全部。`)
       : null,
 
     // ── 搜到这些 ────────────────────────────────────────────────────────

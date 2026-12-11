@@ -219,7 +219,7 @@ async function start(ctx, config = {}) {
   // form enforces is a rule the agent cannot step around.
   const disposers = []
   if (typeof ctx.tools?.register === 'function') {
-    for (const definition of buildToolDefs(service, agentReach)) {
+    for (const definition of buildToolDefs(service, agentReach, ctx)) {
       const dispose = ctx.tools.register(definition)
       if (typeof dispose === 'function') disposers.push(dispose)
     }

@@ -68,7 +68,7 @@ function routeOf(ctx) {
  * @param {{ system: string, user: string, timeoutMs: number }} request
  * @returns {Promise<{ ok: true, text: string } | { ok: false, reason: string }>}
  */
-async function complete(ctx, { system, user, timeoutMs }) {
+export async function complete(ctx, { system, user, timeoutMs }) {
   let llm
   try {
     llm = typeof ctx?.get === 'function' ? ctx.get('llm') : undefined

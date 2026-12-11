@@ -649,6 +649,17 @@ const STYLES = [
   '  padding: 7px 10px; border: 0; border-radius: var(--gh-radius-input); background: transparent;',
   '}',
   '.ms-historyitem:hover { background-color: var(--gh-hover); color: var(--gh-ink); }',
+  /* 被 AI 筛掉的条目：收起来，只给想看的人看。 */
+  '.ms-filtered { margin-top: 8px; font-size: 12px; color: var(--gh-ink-3); }',
+  '.ms-filtered > summary { cursor: pointer; padding: 3px 0; }',
+  '.ms-filteredrow {',
+  '  display: flex; gap: 8px; align-items: baseline; min-width: 0;',
+  '  padding: 3px 0 3px 12px; line-height: 1.6;',
+  '}',
+  '.ms-filteredtitle {',
+  '  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 46%;',
+  '  text-decoration: line-through; color: var(--gh-ink-4);',
+  '}',
   /* ── 今日热点 ───────────────────────────────────────────────── */
   /* 逐条移植自 lumii 的 `NewsFeed.module.css`，只把 `--mt-*` 换成这边的
      `--gh-*`，并把 `--mt-ritual-cyan-rgb` / `--mt-ritual-amber-rgb` 两处色相

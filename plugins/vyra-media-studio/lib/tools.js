@@ -13,6 +13,7 @@
  */
 
 import { buildScheduleTask } from './schedule.js'
+import { filterByQuery } from './ai-filter.js'
 
 /** The tools this plugin contributes. */
 export const TOOL_NAMES = [
@@ -37,9 +38,10 @@ export const TOOL_NAMES = [
  *
  * @param {object} service - from `createService`.
  * @param {object} reach - the discovery adapter.
+ * @param {object} [ctx] - the host context, for the model-backed search filter.
  * @returns {Record<string, (args: object) => Promise<object>>}
  */
-export function createTools(service, reach) {
+export function createTools(service, reach, ctx) {
   /** The account a tool acts on when the model does not name one. */
   const accountOf = (args) => args?.accountId ?? service.activeAccountId()
 
@@ -70,17 +72,27 @@ export function createTools(service, reach) {
       const accountId = accountOf(args)
       if (args.action === 'probe') return { ok: true, ...(await reach.probe()) }
       if (args.action === 'search') {
-        const found = await reach.search(args.channel ?? 'xiaohongshu', args.query)
+        const found = await reach.search(args.channel ?? 'web', args.query)
         if (!found.ok) return { ok: false, blocked: true, errors: [found.blocked] }
+        // Same filter the page uses. An agent that searched for one thing and
+        // stored something else would fill the workspace with the same noise.
+        const judged = await filterByQuery(ctx, args.query, found.leads)
+        const leads = judged.ok ? judged.items : found.leads
         const saved = []
-        for (const lead of found.leads) {
+        for (const lead of leads) {
           const stored = await service.discoveries.upsert(accountId, {
             title: lead.title, url: lead.url, excerpt: lead.excerpt, stats: lead.stats,
-            channel: 'agent-reach', platform: args.channel ?? '',
+            body: lead.body ?? '',
+            channel: 'agent-reach', platform: lead.platform || args.channel || '',
           })
           if (stored.ok) saved.push(stored.item)
         }
-        return { ok: true, items: saved }
+        return {
+          ok: true,
+          items: saved,
+          filtered: judged.ok ? judged.dropped.map((lead) => ({ title: lead.title, why: lead.why })) : undefined,
+          filterFailed: judged.ok ? undefined : judged.reason,
+        }
       }
       if (args.action === 'read') {
         const page = await reach.read(args.url)
