@@ -16,6 +16,9 @@ import { createInventory, createSnapshots, createState } from './store.js'
 import { buildReport, summarizeSnapshot } from './metrics.js'
 import { normalizeSubject, metricsFor, subjectDataQuality, TYPES } from './subject.js'
 import { buildPlan, validateDraft } from './plan.js'
+import { pickSamples, buildPatternMessages, parsePatterns } from './writing-patterns.js'
+import { buildPlanMessages, parsePlans, scanRisky } from './plan-ai.js'
+import { extractCorpus } from './corpus.js'
 import { evaluate, dueAlerts, dispatch, formatImText } from './watch.js'
 import { ask as askAi, resolveRoute } from './ai.js'
 import { classifyItems } from './relevance.js'
@@ -701,10 +704,91 @@ export function apply(ctx, config = {}) {
         if (!s) throw new Error(`没有对象 ${body.id}`)
         return buildDrillLocal(String(body.metric || ''), reportOf(s), itemsOf(s))
       }
+      case 'plan.gen': {
+        // 用真实高想要商品生成三套「标题+介绍」配套方案。
+        // 模型不可用/输出不合规时返回 mode='template'，调用方退回原有模板并如实标注。
+        const s = subjectOf(body.id)
+        if (!s) throw new Error(`没有对象 ${body.id}`)
+        const keyword = String(s.params?.keyword || s.name || '')
+        const rep = reportOf(s)
+        const base = planOf(s, {})
+        const { picked } = pickSamples(itemsOf(s), keyword, 6)
+
+        const hint = {
+          entry: base?.price?.entry ?? null,
+          main: base?.price?.main ?? null,
+        }
+        const samples = picked.length ? picked : []
+        if (!samples.length) {
+          return { mode: 'template', note: '这个对象还没有样本商品，只能用内置模板', plans: [] }
+        }
+
+        const llm = (() => { try { return ctx.get('llm') } catch { return undefined } })()
+        if (!llm || typeof llm.stream !== 'function') {
+          return { mode: 'template', note: '没有可用的 AI 模型，只能用内置模板', plans: [], samples }
+        }
+        let route = null
+        try { route = await resolveRoute(ctx) } catch { route = null }
+        if (!route) return { mode: 'template', note: '拿不到模型路由，只能用内置模板', plans: [], samples }
+
+        try {
+          const { system, user } = buildPlanMessages({ keyword, samples, price: hint, type: s.type, corpus: extractCorpus(samples) })
+          const raw = await askOnce(llm, route, { system, user })
+          const plans = parsePlans(raw)
+          if (!plans) return { mode: 'template', note: '模型没有返回可解析的方案，已退回内置模板', plans: [], samples }
+          // 代码兜底：把竞品名、可退承诺、绝对化用词标出来。
+          // 不悄悄改文案——卖家要自己知道哪里有雷，再决定删还是留。
+          const flagged = plans.map((p) => ({ key: p.key, risks: scanRisky(`${p.title}\n${p.desc}`) }))
+          return { mode: 'ai', note: '', plans, samples, price: hint, relatedCount: rep?.latest?.sampled ?? null, flagged }
+        } catch (err) {
+          return { mode: 'template', note: `调用模型失败：${String(err?.message || err).slice(0, 80)}`, plans: [], samples }
+        }
+      }
       case 'plan': {
         const s = subjectOf(body.id)
         if (!s) throw new Error(`没有对象 ${body.id}`)
         return planOf(s, { titles: body.titles, images: body.images })
+      }
+      case 'plan.patterns': {
+        // 把真实高想要商品的标题交给模型，让它总结「卖得动的怎么写」。
+        // 不用正则：品类不同写法完全不同（充值类用【无需验证码】，工具类用
+        // [跪了]+｜分隔+1元试一个月），预设规则一定会漏。
+        const s = subjectOf(body.id)
+        if (!s) throw new Error(`没有对象 ${body.id}`)
+        const keyword = String(s.params?.keyword || s.name || '')
+        const items = itemsOf(s)
+        const { picked, filtered, relatedCount, totalCount } = pickSamples(items, keyword, 8)
+        if (!picked.length) throw new Error('这个对象还没有样本商品，先采集一轮')
+
+        const base = {
+          keyword,
+          samples: picked,
+          filtered,
+          relatedCount,
+          totalCount,
+        }
+
+        const llm = (() => { try { return ctx.get('llm') } catch { return undefined } })()
+        if (!llm || typeof llm.stream !== 'function') {
+          return { ...base, mode: 'samples-only', note: '没有可用的 AI 模型，只能给出原始样本，无法总结规律' }
+        }
+        let route = null
+        try { route = await resolveRoute(ctx) } catch { route = null }
+        if (!route) {
+          return { ...base, mode: 'samples-only', note: '拿不到模型路由，只能给出原始样本' }
+        }
+
+        try {
+          const { system, user } = buildPatternMessages(keyword, picked)
+          const raw = await askOnce(llm, route, { system, user })
+          const parsed = parsePatterns(raw)
+          if (!parsed) {
+            return { ...base, mode: 'samples-only', note: '模型没有返回可解析的规律，已退回原始样本' }
+          }
+          return { ...base, mode: 'ai', patterns: parsed }
+        } catch (err) {
+          return { ...base, mode: 'samples-only', note: `调用模型失败：${String(err?.message || err).slice(0, 80)}` }
+        }
       }
       case 'handoff.record': {
         // 交接时记一笔，后面靠 handoff.sync 回写发布结果（复盘环的数据链路）
