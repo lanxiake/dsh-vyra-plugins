@@ -58,7 +58,7 @@ const linked = { item_id: '1095', title: '测试商品', service_id: 1 }
 // 10 skillList 11 agentList 12 models 13 shopItems 14 chats 15 activeChat 16 chatMessages
 // 17 replyText 18 remoteOrders 19 remoteOrdersLoading 20 accounts 21 services 22 editingCard
 // 23 events 24 serviceDialog 25 bindItem 26 avatars 27 selfAvatar 28 orderDetailId
-// 29 itemDetailItem 30 agentConfig 31 busy 32 error 33 notice 34 draft 35 loginOpen 36 login 37 steps
+// 29 itemDetailItem 30 productOpen 31 agentConfig 32 busy 33 error 34 notice 35 draft 36 loginOpen 37 login 38 steps
 const scenarios = {
   // 顶栏：开始使用 / 导入导出 是右上角按钮，不再占标签栏
   start: {
@@ -106,12 +106,25 @@ const scenarios = {
     10: [[{ name: 's1', description: '技能一' }], () => {}],
     11: [[{ id: 'customer-service', name: '客服 Agent' }], () => {}],
     13: [[shopItem], () => {}],
-    30: [{ item: shopItem, current: linked, agentPreset: 'builtin' }, () => {}],
+    30: [null, () => {}],
+    31: [{ item: shopItem, current: linked, agentPreset: 'builtin' }, () => {}],
   },
   'order-detail': { 1: ['orders', () => {}], 28: ['5127944941190007915', () => {}] },
   'item-detail': { 1: ['items', () => {}], 29: [shopItem, () => {}] },
+  // 商品详情弹窗：四段式（平台 / 本地 / 健康 / 关联）
+  'product-dialog': {
+    1: ['items', () => {}],
+    6: [[linked], () => {}],
+    13: [[shopItem], () => {}],
+    30: [{ kind: 'item', itemId: shopItem.item_id, title: shopItem.title }, () => {}],
+  },
+  // 发布新商品：自动存草稿 + 实时预检
+  'publish-dialog': {
+    1: ['items', () => {}],
+    30: [{ kind: 'new' }, () => {}],
+  },
   deliveries: { 1: ['deliveries', () => {}] },
-  login: { 1: ['chat', () => {}], 35: [true, () => {}], 36: [{ state: 'waiting', qr: '' }, () => {}] },
+  login: { 1: ['chat', () => {}], 36: [true, () => {}], 37: [{ state: 'waiting', qr: '' }, () => {}] },
   // 网盘页：CLI 就绪但还没授权
   netdisk: {
     1: ['netdisk', () => {}],

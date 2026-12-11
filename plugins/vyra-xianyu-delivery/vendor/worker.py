@@ -1685,7 +1685,96 @@ COMMANDS = {
     ),
     "refresh": lambda a: refresh_session(bool(a.get("headful"))),
     "keepalive": lambda a: keepalive(),
+    # 商品写操作。注意 COMMANDS 在函数定义之前求值，必须用 lambda 延迟——
+    # 直接写 item_update 会 NameError（这个文件里 publish 也是这么摆的）。
+    "item-edit-detail": lambda a: item_edit_detail(a["itemId"]),
+    "item-update": lambda a: item_update(a["itemId"], a.get("patch") or {}),
+    "item-delete": lambda a: item_delete(a["itemId"]),
+    "item-polish": lambda a: item_polish(a["itemId"]),
+    "media-upload": lambda a: media_upload(a["path"]),
+    "category-recommend": lambda a: category_recommend(a["title"], a.get("imagesJson", "[]")),
 }
+
+
+# 平台商品状态：0 = 在售，1 = 已下架。
+_ITEM_ONLINE = "0"
+
+
+def item_edit_detail(item_id: str) -> dict[str, Any]:
+    """取编辑快照。编辑任何字段之前都要先看这个，尤其是 itemStatus。"""
+    from goofish_cli.core import Session
+    from goofish_cli.core.mtop import call
+
+    session = Session.load()
+    raw = call(
+        session,
+        api="mtop.idle.pc.idleitem.editDetail",
+        data={"itemId": str(item_id)},
+        version="1.0",
+        spm_cnt="a21ybx.item.edit.0.0",
+    )
+    return raw.get("data") or {}
+
+
+def item_update(item_id: str, patch: dict[str, Any]) -> dict[str, Any]:
+    """改在售商品的价格/标题/描述/图片。
+
+    只传要改的字段。**本函数不做「快照 + patch」的合并**——那需要把平台字段
+    全量回写才能不丢运费模板/服务承诺/类目属性，属于插件侧 lib/draft.js 的事。
+    这里只负责守住一条底线：已下架商品不碰。
+    """
+    from goofish_cli.commands.item.update import update as cli_update
+    from goofish_cli.core import Session
+
+    detail = item_edit_detail(item_id)
+    status = str(detail.get("itemStatus") or "").strip()
+    if status != _ITEM_ONLINE:
+        raise ValueError(
+            f"商品不是在售状态（itemStatus={status or '缺失'}）。"
+            "编辑已下架商品会把它静默重新上架（quantity 0→1、itemStatus 1→0），"
+            "请先在闲鱼操作或改走 App"
+        )
+
+    kwargs: dict[str, Any] = {}
+    if patch.get("price") is not None:
+        kwargs["price"] = float(patch["price"])
+    if patch.get("title"):
+        kwargs["title"] = str(patch["title"])
+    if patch.get("desc"):
+        kwargs["desc"] = str(patch["desc"])
+    if patch.get("images"):
+        kwargs["images"] = list(patch["images"])
+    if not kwargs:
+        raise ValueError("没有要修改的字段")
+    return cli_update(str(item_id), **kwargs)
+
+
+def item_delete(item_id: str) -> dict[str, Any]:
+    """下架（删除在售商品）。不可逆。"""
+    from goofish_cli.commands.item.delete import delete as cli_delete
+
+    return cli_delete(str(item_id))
+
+
+def item_polish(item_id: str) -> dict[str, Any]:
+    """擦亮。平台每日有额度，用完会返回失败原因。"""
+    from goofish_cli.commands.item.polish import polish as cli_polish
+
+    return cli_polish(str(item_id))
+
+
+def media_upload(path: str) -> dict[str, Any]:
+    """只上传图片不发布，拿回执复用。重试时能跳过已传过的图。"""
+    from goofish_cli.commands.media.upload import upload
+
+    return upload(str(path))
+
+
+def category_recommend(title: str, images_json: str = "[]") -> dict[str, Any]:
+    """不发布也能问分类。返回里带 confidence 和 unique_code。"""
+    from goofish_cli.commands.category.recommend import recommend
+
+    return recommend(str(title), images_json or "[]")
 
 
 def publish(
@@ -1760,9 +1849,12 @@ def publish(
         post_fee["supportFreight"] = True
         post_fee["postPriceInCent"] = int(post_price * 100)
         post_fee["templateId"] = "0"
-    elif delivery == "无需邮寄":
+    elif delivery == "运费模板":
         post_fee["supportFreight"] = True
-        post_fee["templateId"] = "0"
+        post_fee["templateId"] = "-100"
+    # 无需邮寄：保持 supportFreight=False 且不写 templateId。
+    # 早先这里写的是 supportFreight=True + templateId="0"，与抓包里真实成功发布的
+    # 载荷（no shipping）不一致，平台会当成「一口价 0 元运费」而不是虚拟商品免邮。
 
     price_dto = {}
     if price > 0:
@@ -1771,11 +1863,14 @@ def publish(
         price_dto["origPriceInCent"] = str(int(original_price * 100))
 
     first = loc.get("selected") or (loc.get("all") or [{}])[0] if isinstance(loc, dict) else {}
+    # gps 是「纬度,经度」。写成经度在前会把商品定位到海里（平台不报错，只是地址不对）。
+    _lat = first.get("latitude", "")
+    _lng = first.get("longitude", "")
     item_addr = {
         "area": first.get("area", ""),
         "city": first.get("city", ""),
         "divisionId": first.get("divisionId", ""),
-        "gps": f"{first.get('longitude', '')},{first.get('latitude', '')}",
+        "gps": f"{_lat},{_lng}" if _lat not in ("", None) and _lng not in ("", None) else "",
         "poiId": first.get("poiId", ""),
         "poiName": first.get("poi", ""),
         "prov": first.get("prov", ""),

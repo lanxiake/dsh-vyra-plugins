@@ -1,0 +1,1002 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>闲鱼插件 · 商品管理与发布 原型</title>
+<style>
+  :root {
+    --bg: #ffffff; --bg2: #f6f7f8; --bg3: #eef0f2;
+    --fg: #1a1d21; --fg2: #5b6470; --fg3: #8a939e;
+    --bd: #dfe3e8; --bd2: #eef0f2;
+    --green: #0f9d6e; --green-bg: rgba(15,157,110,.10);
+    --blue: #2563eb; --blue-bg: rgba(37,99,235,.09);
+    --amber: #d97706; --amber-bg: rgba(217,119,6,.10);
+    --red: #dc2626; --red-bg: rgba(220,38,38,.09);
+    --orange: #ff5000;
+    --radius: 12px;
+    --shadow: 0 12px 40px rgba(0,0,0,.12);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #16181c; --bg2: #1d2025; --bg3: #24282e;
+      --fg: #e8eaed; --fg2: #a0a8b3; --fg3: #6d7681;
+      --bd: #2f343b; --bd2: #24282e;
+      --green: #34d399; --green-bg: rgba(52,211,153,.12);
+      --blue: #60a5fa; --blue-bg: rgba(96,165,250,.12);
+      --amber: #fbbf24; --amber-bg: rgba(251,191,36,.12);
+      --red: #f87171; --red-bg: rgba(248,113,113,.12);
+      --orange: #ff7a00;
+      --shadow: 0 12px 40px rgba(0,0,0,.5);
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 14px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+          "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 32px 24px 80px; }
+
+  h1 { font-size: 22px; margin: 0 0 6px; letter-spacing: -.01em; }
+  .sub { color: var(--fg2); font-size: 13px; margin: 0 0 28px; }
+
+  .sec { margin: 44px 0 0; }
+  .sec > h2 {
+    font-size: 15px; margin: 0 0 4px; font-weight: 650;
+    display: flex; align-items: baseline; gap: 10px;
+  }
+  .sec > h2 .n {
+    font-size: 11px; font-weight: 700; color: var(--bg);
+    background: var(--fg2); border-radius: 999px; padding: 1px 7px;
+    letter-spacing: .04em;
+  }
+  .sec > .desc { color: var(--fg2); font-size: 13px; margin: 0 0 16px; max-width: 780px; }
+
+  /* ---------- 面板外壳 ---------- */
+  .panel {
+    border: 1px solid var(--bd); border-radius: var(--radius);
+    background: var(--bg); overflow: hidden; box-shadow: var(--shadow);
+  }
+  .panel-head {
+    display: flex; align-items: center; gap: 12px;
+    padding: 14px 18px; border-bottom: 1px solid var(--bd2);
+  }
+  .panel-head h3 { margin: 0; font-size: 16px; font-weight: 680; flex: 1; }
+  .tabs {
+    display: flex; gap: 6px; padding: 10px 18px; border-bottom: 1px solid var(--bd2);
+    flex-wrap: wrap; background: var(--bg2);
+  }
+  .tab {
+    padding: 5px 13px; border-radius: 999px; font-size: 12.5px;
+    border: 1px solid transparent; color: var(--fg2); cursor: default;
+  }
+  .tab.on { background: var(--green); border-color: var(--green); color: #fff; font-weight: 600; }
+
+  .body { padding: 18px; min-height: 200px; }
+  .body.flat { padding: 0; }
+
+  /* ---------- 通用件 ---------- */
+  .btn {
+    padding: 6px 12px; border-radius: 8px; font: inherit; font-size: 13px;
+    border: 1px solid var(--bd); background: transparent; color: var(--fg);
+    cursor: pointer; white-space: nowrap;
+  }
+  .btn:hover { background: var(--bg3); }
+  .btn.primary { background: var(--green); border-color: var(--green); color: #fff; font-weight: 600; }
+  .btn.primary:hover { filter: brightness(1.07); }
+  .btn.danger { color: var(--red); border-color: color-mix(in srgb, var(--red) 40%, transparent); }
+  .btn.sm { padding: 3px 9px; font-size: 12px; }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+
+  .input, select, textarea {
+    padding: 6px 10px; border-radius: 8px; font: inherit; font-size: 13px;
+    border: 1px solid var(--bd); background: var(--bg); color: var(--fg); width: 100%;
+  }
+  textarea { min-height: 84px; resize: vertical; line-height: 1.6; }
+  .lbl { font-size: 12px; color: var(--fg2); margin-bottom: 5px; display: block; }
+  .field { margin-bottom: 13px; }
+  .muted { color: var(--fg2); font-size: 12.5px; }
+  .tiny { color: var(--fg3); font-size: 11.5px; }
+
+  .tag {
+    display: inline-block; padding: 1px 8px; border-radius: 999px;
+    font-size: 11.5px; font-weight: 500; white-space: nowrap;
+    background: var(--bg3); color: var(--fg2); border: 1px solid var(--bd);
+  }
+  .tag.ok { background: var(--green-bg); color: var(--green); border-color: color-mix(in srgb, var(--green) 35%, transparent); }
+  .tag.warn { background: var(--amber-bg); color: var(--amber); border-color: color-mix(in srgb, var(--amber) 35%, transparent); }
+  .tag.err { background: var(--red-bg); color: var(--red); border-color: color-mix(in srgb, var(--red) 35%, transparent); }
+  .tag.info { background: var(--blue-bg); color: var(--blue); border-color: color-mix(in srgb, var(--blue) 35%, transparent); }
+
+  /* ---------- 商品列表 ---------- */
+  .toolbar {
+    display: flex; align-items: center; gap: 8px; padding: 14px 18px 10px;
+    flex-wrap: wrap;
+  }
+  .chip {
+    padding: 4px 11px; border-radius: 999px; font-size: 12.5px; cursor: pointer;
+    border: 1px solid var(--bd); color: var(--fg2); background: transparent;
+  }
+  .chip:hover { background: var(--bg3); }
+  .chip.on { border-color: var(--fg2); color: var(--fg); font-weight: 600; background: var(--bg3); }
+  .chip .c { opacity: .6; margin-left: 5px; font-variant-numeric: tabular-nums; }
+  .spacer { flex: 1; }
+
+  table.grid { width: 100%; border-collapse: collapse; }
+  table.grid th {
+    text-align: left; font-size: 11.5px; font-weight: 600; color: var(--fg3);
+    padding: 8px 14px; border-bottom: 1px solid var(--bd2); white-space: nowrap;
+    letter-spacing: .03em; text-transform: uppercase;
+  }
+  table.grid td { padding: 11px 14px; border-bottom: 1px solid var(--bd2); vertical-align: middle; }
+  table.grid tr.row { cursor: pointer; }
+  table.grid tr.row:hover { background: var(--bg2); }
+  .thumb {
+    width: 46px; height: 46px; border-radius: 8px; flex: none;
+    background: var(--bg3); display: flex; align-items: center; justify-content: center;
+    font-size: 18px; color: var(--fg3); overflow: hidden;
+  }
+  .title-cell { display: flex; gap: 12px; align-items: center; }
+  .title-cell .t { font-weight: 600; font-size: 13.5px; line-height: 1.35; }
+  .title-cell .m { font-size: 11.5px; color: var(--fg3); margin-top: 3px; }
+  .price { color: var(--orange); font-weight: 700; font-variant-numeric: tabular-nums; }
+
+  .health {
+    display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600;
+    padding: 2px 9px; border-radius: 999px;
+  }
+  .health.g { background: var(--green-bg); color: var(--green); }
+  .health.y { background: var(--amber-bg); color: var(--amber); }
+  .health.r { background: var(--red-bg); color: var(--red); }
+  .health.n { background: var(--bg3); color: var(--fg3); }
+
+  .pager { padding: 12px 18px; display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--fg2); }
+
+  /* ---------- 详情页 ---------- */
+  .dv { border-top: 1px solid var(--bd2); }
+  .dv:first-child { border-top: none; }
+  .dv-h {
+    display: flex; align-items: center; gap: 10px;
+    padding: 12px 18px; background: var(--bg2);
+  }
+  .dv-h .step {
+    width: 18px; height: 18px; border-radius: 50%; flex: none;
+    background: var(--fg2); color: var(--bg); font-size: 10.5px; font-weight: 700;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .dv-h .name { font-weight: 680; font-size: 13px; }
+  .dv-h .hint { font-size: 11.5px; color: var(--fg3); }
+  .dv-b { padding: 16px 18px; }
+
+  .plat { display: flex; gap: 16px; align-items: flex-start; }
+  .plat .pic {
+    width: 96px; height: 96px; border-radius: 10px; flex: none;
+    background: var(--bg3); display: flex; align-items: center; justify-content: center;
+    color: var(--fg3); font-size: 26px;
+  }
+  .kpis { display: flex; gap: 20px; margin-top: 10px; flex-wrap: wrap; }
+  .kpi .v { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .kpi .k { font-size: 11px; color: var(--fg3); }
+
+  .cfg-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
+  .cfg-grid .full { grid-column: 1 / -1; }
+  @media (max-width: 720px) { .cfg-grid { grid-template-columns: 1fr; } }
+
+  .check {
+    display: flex; gap: 10px; align-items: flex-start;
+    padding: 9px 0; border-top: 1px solid var(--bd2); font-size: 13px;
+  }
+  .check:first-child { border-top: none; }
+  .check .dot { width: 7px; height: 7px; border-radius: 50%; margin-top: 7px; flex: none; }
+  .check .dot.g { background: var(--green); }
+  .check .dot.y { background: var(--amber); }
+  .check .dot.r { background: var(--red); }
+  .check .dot.n { background: var(--fg3); }
+  .check .txt { flex: 1; }
+  .check .txt b { font-weight: 600; }
+  .check .txt .d { font-size: 11.5px; color: var(--fg3); margin-top: 1px; }
+
+  .rel { display: flex; gap: 10px; flex-wrap: wrap; }
+
+  /* ---------- 发布页 ---------- */
+  .drop {
+    display: flex; gap: 8px; flex-wrap: wrap;
+  }
+  .ph {
+    width: 74px; height: 74px; border-radius: 9px; background: var(--bg3);
+    display: flex; align-items: center; justify-content: center;
+    color: var(--fg3); font-size: 11px; position: relative; flex: none;
+  }
+  .ph .n {
+    position: absolute; left: 4px; top: 4px; font-size: 10px; font-weight: 700;
+    background: var(--green); color: #fff; border-radius: 4px; padding: 0 4px;
+  }
+  .ph.add { border: 1.5px dashed var(--bd); background: transparent; cursor: pointer; font-size: 20px; }
+  .ph.add:hover { border-color: var(--green); color: var(--green); }
+
+  .row2 { display: flex; gap: 10px; }
+  .row2 > * { flex: 1; }
+  .delivery-opts { display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px; padding: 4px 0; }
+  .delivery-opts label { display: flex; align-items: center; gap: 5px; }
+
+  .catbox {
+    display: flex; align-items: center; gap: 10px; padding: 9px 12px;
+    border: 1px solid var(--bd); border-radius: 9px; background: var(--bg2); font-size: 13px;
+  }
+  .catbox .conf { color: var(--fg3); font-size: 11.5px; }
+
+  .foot {
+    display: flex; align-items: center; gap: 10px;
+    padding: 14px 18px; border-top: 1px solid var(--bd2); background: var(--bg2);
+  }
+  .savehint { font-size: 11.5px; color: var(--fg3); }
+
+  /* ---------- 状态机图 ---------- */
+  .flow { display: flex; gap: 0; align-items: flex-start; flex-wrap: wrap; padding: 6px 0 18px; }
+  .fnode {
+    padding: 9px 14px; border-radius: 10px; border: 1.5px solid var(--bd);
+    font-size: 12.5px; font-weight: 600; background: var(--bg); text-align: center; min-width: 92px;
+  }
+  .fnode .st { display: block; font-family: ui-monospace, monospace; font-size: 10.5px; color: var(--fg3); font-weight: 500; margin-top: 2px; }
+  .fnode.draft { border-color: var(--fg3); color: var(--fg2); }
+  .fnode.publishing { border-color: var(--blue); color: var(--blue); background: var(--blue-bg); }
+  .fnode.published { border-color: var(--green); color: var(--green); background: var(--green-bg); }
+  .fnode.failed { border-color: var(--red); color: var(--red); background: var(--red-bg); }
+  .fnode.unknown { border-color: var(--amber); color: var(--amber); background: var(--amber-bg); }
+  .farrow { display: flex; flex-direction: column; align-items: center; padding: 0 8px; align-self: center; }
+  .farrow .lbl2 { font-size: 10px; color: var(--fg3); white-space: nowrap; margin-bottom: 2px; }
+  .farrow .a { font-size: 15px; color: var(--fg3); line-height: 1; }
+  .fbranch { display: flex; flex-direction: column; gap: 8px; padding-left: 18px; align-self: center; }
+  .fbranch .b { display: flex; align-items: center; gap: 7px; font-size: 11.5px; color: var(--fg2); }
+  .fbranch .b .a { color: var(--fg3); }
+  .fbranch .b .lb { font-size: 10.5px; color: var(--fg3); }
+
+  /* ---------- 说明块 ---------- */
+  .notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px; }
+  .note {
+    border: 1px solid var(--bd); border-radius: 10px; padding: 13px 15px; background: var(--bg2);
+  }
+  .note h4 { margin: 0 0 6px; font-size: 12.5px; font-weight: 680; }
+  .note p { margin: 0; font-size: 12.5px; color: var(--fg2); line-height: 1.6; }
+  .note.warn { border-color: color-mix(in srgb, var(--amber) 40%, transparent); background: var(--amber-bg); }
+  .note.warn h4 { color: var(--amber); }
+  .note.bad { border-color: color-mix(in srgb, var(--red) 40%, transparent); background: var(--red-bg); }
+  .note.bad h4 { color: var(--red); }
+
+  .compare { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .compare th { text-align: left; font-size: 11.5px; color: var(--fg3); font-weight: 600; padding: 8px 12px; border-bottom: 1px solid var(--bd); }
+  .compare td { padding: 9px 12px; border-bottom: 1px solid var(--bd2); vertical-align: top; }
+  .compare td:first-child { font-weight: 600; white-space: nowrap; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px; background: var(--bg3); padding: 1px 5px; border-radius: 4px; }
+
+  .banner {
+    display: flex; gap: 10px; align-items: center; padding: 10px 14px; border-radius: 9px;
+    font-size: 12.5px; margin-bottom: 12px;
+    border: 1px solid color-mix(in srgb, var(--amber) 40%, transparent); background: var(--amber-bg); color: var(--amber);
+  }
+  .banner.bad { border-color: color-mix(in srgb, var(--red) 40%, transparent); background: var(--red-bg); color: var(--red); }
+  .banner b { font-weight: 700; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <h1>闲鱼插件 · 商品管理与发布</h1>
+  <p class="sub">
+    交互原型 · 2026-12-11 · 配套设计文档 <code>docs/2026-12-11-xianyu-product-management-design.md</code><br>
+    所有数据为假数据，用于确认信息架构与交互，不是真实实现。
+  </p>
+
+  <!-- ============ 1. 商品列表 ============ -->
+  <div class="sec">
+    <h2><span class="n">01</span>商品列表</h2>
+    <p class="desc">
+      原来只有「在售商品 N 个」一张网格图，草稿看不见、缺配置看不见、孤儿商品永远消失。
+      新版每行同时回答三件事：<b>平台是什么样</b>、<b>本地配齐没有</b>、<b>要不要处理</b>。
+    </p>
+
+    <div class="panel">
+      <div class="panel-head"><h3>闲鱼自动客服</h3><span class="tag ok">已登录 花间一壶酒</span></div>
+      <div class="tabs">
+        <div class="tab">聊天</div><div class="tab">订单</div><div class="tab">卡券</div>
+        <div class="tab on">商品</div><div class="tab">客服</div><div class="tab">网盘</div>
+        <div class="tab">通知</div><div class="tab">待人工</div><div class="tab">发货记录</div>
+      </div>
+
+      <div class="toolbar">
+        <span class="chip on">全部<span class="c">32</span></span>
+        <span class="chip">在售<span class="c">28</span></span>
+        <span class="chip">有风险<span class="c">4</span></span>
+        <span class="chip">已下架<span class="c">3</span></span>
+        <span class="chip">草稿<span class="c">2</span></span>
+        <span class="chip">发布失败<span class="c">1</span></span>
+        <span class="spacer"></span>
+        <input class="input" style="width:180px" placeholder="搜标题 / 商品 ID">
+        <button class="btn">同步平台</button>
+        <button class="btn primary">+ 发布新商品</button>
+      </div>
+
+      <table class="grid">
+        <thead>
+          <tr><th style="width:56px"></th><th>商品</th><th style="width:88px">价格</th>
+              <th style="width:96px">平台</th><th style="width:92px">配置</th></tr>
+        </thead>
+        <tbody>
+          <tr class="row">
+            <td><div class="thumb">▣</div></td>
+            <td><div class="title-cell"><div>
+              <div class="t">weflow 聊天记录导出</div>
+              <div class="m">浏览 1.2k · 想要 34 · 电子资料</div>
+            </div></div></td>
+            <td class="price">¥1.99</td>
+            <td><span class="tag ok">在售</span></td>
+            <td><span class="health y">● 缺 1 项</span></td>
+          </tr>
+          <tr class="row">
+            <td><div class="thumb">▣</div></td>
+            <td><div class="title-cell"><div>
+              <div class="t">DeepSeek 大肥鱼表情包合集</div>
+              <div class="m">浏览 3.4k · 想要 128 · 电子资料</div>
+            </div></div></td>
+            <td class="price">¥9.90</td>
+            <td><span class="tag ok">在售</span></td>
+            <td><span class="health g">● 齐全</span></td>
+          </tr>
+          <tr class="row">
+            <td><div class="thumb">▣</div></td>
+            <td><div class="title-cell"><div>
+              <div class="t">剪映专业版素材包</div>
+              <div class="m">浏览 220 · 想要 8 · 电子资料</div>
+            </div></div></td>
+            <td class="price">¥4.50</td>
+            <td><span class="tag ok">在售</span></td>
+            <td><span class="health r">● 缺 2 项</span></td>
+          </tr>
+          <tr class="row">
+            <td><div class="thumb">▣</div></td>
+            <td><div class="title-cell"><div>
+              <div class="t">老版 PS 笔刷</div>
+              <div class="m">本地有记录，平台上已找不到</div>
+            </div></div></td>
+            <td class="price">¥2.00</td>
+            <td><span class="tag">已下架</span></td>
+            <td><span class="health n">— 不评估</span></td>
+          </tr>
+          <tr class="row">
+            <td><div class="thumb" style="opacity:.55">▤</div></td>
+            <td><div class="title-cell"><div>
+              <div class="t" style="color:var(--fg2)">（草稿）新款素材包 2027</div>
+              <div class="m">还没发布 · 上次编辑 2 小时前</div>
+            </div></div></td>
+            <td class="price">¥15.00</td>
+            <td><span class="tag">草稿</span></td>
+            <td><span class="health n">— 不评估</span></td>
+          </tr>
+          <tr class="row">
+            <td><div class="thumb" style="opacity:.55">▤</div></td>
+            <td><div class="title-cell"><div>
+              <div class="t" style="color:var(--fg2)">（草稿）网盘合集</div>
+              <div class="m" style="color:var(--red)">发布失败：图片上传失败（第 2 张）</div>
+            </div></div></td>
+            <td class="price">¥8.00</td>
+            <td><span class="tag err">发布失败</span></td>
+            <td><span class="health n">— 不评估</span></td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div class="pager">
+        <span>共 32 个 · 第 1/3 页</span><span class="spacer"></span>
+        <button class="btn sm" disabled>首页</button>
+        <button class="btn sm" disabled>上一页</button>
+        <button class="btn sm">下一页</button>
+        <button class="btn sm">末页</button>
+      </div>
+    </div>
+
+    <div class="notes" style="margin-top:14px">
+      <div class="note">
+        <h4>配置徽标怎么算</h4>
+        <p>直接调已有的 <code>precheckItem()</code>：客服 / 议价底线 / 可用卡券三项。<br>
+           🟢 三项齐 → 「齐全」　🟡 缺 1 → 「缺 1 项」　🔴 缺卡券 → 「缺 2 项」</p>
+      </div>
+      <div class="note warn">
+        <h4>孤儿商品不再消失</h4>
+        <p>本地有、平台没有的商品，以前被 <code>linked.get()</code> 静默丢掉。现在列出来并给「删除本地记录」，
+           不会再永远留在库里没人知道。</p>
+      </div>
+      <div class="note">
+        <h4>草稿与在售同列表</h4>
+        <p>草稿不是另一个页面。它们混在同一个列表里，靠状态筛选区分——因为卖家脑子里只有「我的商品」这一个概念。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ 2. 商品详情 ============ -->
+  <div class="sec">
+    <h2><span class="n">02</span>商品详情（唯一的配置入口）</h2>
+    <p class="desc">
+      以前改配置要点列表上的齿轮弹「绑定客服」、改底线要另走一条接口、看平台数据是另一个弹窗。
+      新版四段式，一段一个职责：<b>①平台只读</b> / <b>②本地可改</b> / <b>③缺什么</b> / <b>④去哪配</b>。
+    </p>
+
+    <div class="panel">
+      <div class="panel-head">
+        <h3>商品详情 · weflow 聊天记录导出</h3>
+        <span class="spacer"></span>
+        <button class="btn">打开闲鱼</button>
+        <button class="btn">关闭</button>
+      </div>
+
+      <!-- ① 平台数据 -->
+      <div class="dv">
+        <div class="dv-h">
+          <span class="step">1</span><span class="name">平台数据</span>
+          <span class="hint">只读 · 来自闲鱼</span>
+          <span class="spacer"></span>
+          <button class="btn sm">刷新平台数据</button>
+        </div>
+        <div class="dv-b">
+          <div class="plat">
+            <div class="pic">▣</div>
+            <div style="flex:1;min-width:0">
+              <div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap">
+                <span class="price" style="font-size:22px">¥1.99</span>
+                <span class="tag ok">在售</span>
+                <span class="tag">电子资料 › 虚拟资源</span>
+              </div>
+              <div class="kpis">
+                <div class="kpi"><div class="v">1.2k</div><div class="k">浏览</div></div>
+                <div class="kpi"><div class="v">34</div><div class="k">想要</div></div>
+                <div class="kpi"><div class="v">99</div><div class="k">库存</div></div>
+                <div class="kpi"><div class="v">12</div><div class="k">已售</div></div>
+              </div>
+              <div class="tiny" style="margin-top:8px">平台数据更新于 2026-12-11 09:40</div>
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap">
+            <input class="input" style="width:110px" placeholder="新价格">
+            <button class="btn">改价格</button>
+            <button class="btn">改标题 / 描述</button>
+            <button class="btn">擦亮</button>
+            <button class="btn danger">下架</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ② 本地配置 -->
+      <div class="dv">
+        <div class="dv-h">
+          <span class="step">2</span><span class="name">本地配置</span>
+          <span class="hint">可编辑 · 一次提交所有字段</span>
+        </div>
+        <div class="dv-b">
+          <div class="cfg-grid">
+            <div class="field">
+              <label class="lbl">绑定客服</label>
+              <select><option>闲鱼客服 · 主号</option><option>内置客服</option><option>不绑定（不自动回复）</option></select>
+            </div>
+            <div class="field">
+              <label class="lbl">AI 自动回复</label>
+              <div style="padding-top:6px;font-size:13px"><label><input type="checkbox" checked> 为这个商品开启</label></div>
+            </div>
+            <div class="field">
+              <label class="lbl">议价底线（低于这个价不松口）</label>
+              <div class="row2">
+                <input class="input" value="1.80" placeholder="未设">
+                <input class="input" value="0.19" placeholder="最大让价">
+              </div>
+              <div class="tiny" style="margin-top:4px">留空 = 不设底线，AI 会直接按买家说的价降</div>
+            </div>
+            <div class="field">
+              <label class="lbl">关联技能</label>
+              <input class="input" value="xianyu-customer-service, quarkclouddrive">
+            </div>
+            <div class="field full">
+              <label class="lbl">商品资料（AI 回答买家问题的核心）</label>
+              <textarea style="min-height:100px">商品：weflow 聊天记录导出
+价格：1.99 元，拍下后自动发下载链接和提取码
+支持：Windows 电脑端，微信 4.0+
+功能：聊天记录导出、通讯录导出、聊天记录分析
+不支持：Mac、手机端
+虚拟商品已发货不支持退款，拍前可以先问。</textarea>
+            </div>
+          </div>
+          <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px">
+            <button class="btn primary">保存配置</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ③ 健康检查 -->
+      <div class="dv">
+        <div class="dv-h">
+          <span class="step">3</span><span class="name">健康检查</span>
+          <span class="hint">实时 · 不看这个就容易踩坑</span>
+          <span class="spacer"></span>
+          <button class="btn sm">一键修复缺失项</button>
+        </div>
+        <div class="dv-b">
+          <div class="check">
+            <span class="dot g"></span>
+            <div class="txt"><b>有可用卡券</b><div class="d">复用链接 · 剩 1 条（不消耗）</div></div>
+          </div>
+          <div class="check">
+            <span class="dot g"></span>
+            <div class="txt"><b>已绑定客服</b><div class="d">闲鱼客服 · 主号（含 xianyu-customer-service 技能）</div></div>
+          </div>
+          <div class="check">
+            <span class="dot r"></span>
+            <div class="txt"><b style="color:var(--red)">没设议价底线</b>
+              <div class="d">买家说「1 块卖不卖」，AI 会直接答应——上线前建议补上</div></div>
+            <button class="btn sm">去设置</button>
+          </div>
+          <div class="check">
+            <span class="dot n"></span>
+            <div class="txt"><b>没配网盘来源</b>
+              <div class="d">纯卡券商品不需要；只有「每单生成网盘链接」才需要</div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ④ 关联 -->
+      <div class="dv">
+        <div class="dv-h">
+          <span class="step">4</span><span class="name">关联</span>
+          <span class="hint">这个商品牵动的东西</span>
+        </div>
+        <div class="dv-b">
+          <div class="rel">
+            <button class="btn">卡券 3 张</button>
+            <button class="btn">网盘来源 0 条</button>
+            <button class="btn">关联订单 12 笔</button>
+            <button class="btn">买家会话 47 个</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="notes" style="margin-top:14px">
+      <div class="note">
+        <h4>「一键修复」只做能确定的事</h4>
+        <p>缺客服 → 有启用中的就绑第一个（弹确认）。缺底线 → 把焦点移过去，<b>不替你填数字</b>。
+           缺卡券 → 跳到卡券页并预选商品，<b>不替你编内容</b>。</p>
+      </div>
+      <div class="note warn">
+        <h4>平台写操作全部二次确认</h4>
+        <p>改价 / 下架 / 擦亮都是真实写操作。点下去先弹「将要发生什么：价格 ¥1.99 → ¥1.50」，确认才发。</p>
+      </div>
+      <div class="note bad">
+        <h4>不提供「上架」，但要给出口</h4>
+        <p>不是平台不支持——平台是支持的（<code>itemStatus</code> 1→0），只是内嵌的 goofish-cli 没封装这条命令。<br>
+            更关键的是：<b>编辑一个已下架商品会把它静默重新上架</b>（源码实测 itemStatus 1→0、quantity 0→1），
+            所以已下架商品的编辑入口直接禁用，并给「去闲鱼操作」的跳转。</p>
+      </div>
+      <div class="note">
+        <h4>编辑 = 快照回传，不是重新构造</h4>
+        <p>价格/图片/运费/地址/服务承诺/库存 <b>没改动就整块回传平台快照</b>。
+           重建 <code>itemPostFeeDTO</code> 会丢掉卖家在 App 里配的真实运费模板 ID；
+           重建 <code>quantity</code> 会把售罄商品的 0 改成 1，等于重新放量。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ 3. 发布页 ============ -->
+  <div class="sec">
+    <h2><span class="n">03</span>发布新商品</h2>
+    <p class="desc">
+      全新页面。核心是两条纪律：<b>自动存草稿</b>（关掉面板再回来还在）、<b>预检随打随算</b>
+      （黄色提示不拦你，红色缺失拦住你并说清楚为什么）。
+    </p>
+
+    <div class="panel">
+      <div class="panel-head">
+        <h3>发布新商品</h3>
+        <span class="tag">草稿 · 已自动保存</span>
+        <span class="spacer"></span>
+        <button class="btn">关闭</button>
+      </div>
+
+      <div class="body">
+        <div class="field">
+          <label class="lbl">标题</label>
+          <input class="input" value="weflow 聊天记录导出">
+          <div class="tiny" style="margin-top:4px;text-align:right">12 / 30　<span style="opacity:.7">上限取自平台 prepublish.check，读不到时用 30</span></div>
+        </div>
+
+        <div class="field">
+          <label class="lbl">图片（1–9 张，第一张是首图）</label>
+          <div class="drop">
+            <div class="ph"><span class="n">1</span>主图</div>
+            <div class="ph"><span class="n">2</span></div>
+            <div class="ph"><span class="n">3</span></div>
+            <div class="ph add">+</div>
+          </div>
+        </div>
+
+        <div class="field">
+          <label class="lbl">描述</label>
+          <textarea>拍下自动发货，发下载链接和提取码。
+
+· 支持 Windows 电脑端，微信 4.0+
+· 功能：聊天记录导出、通讯录导出、聊天记录分析
+· 虚拟商品，发货后不支持退款，有疑问拍前先问</textarea>
+          <div class="tiny" style="margin-top:4px;text-align:right">
+            72 / 1500　<span style="opacity:.7">编辑已有商品时放宽到 5000</span>
+          </div>
+        </div>
+
+        <div class="field">
+          <label class="lbl">分类</label>
+          <div class="catbox">
+            <span style="flex:1">电子资料 › 虚拟资源</span>
+            <span class="conf">置信度 0.94</span>
+            <button class="btn sm">换一个</button>
+            <button class="btn sm">重新识别</button>
+          </div>
+          <div class="tiny" style="margin-top:4px">
+            改完标题/描述停 650ms 自动识别一次（只传文本，不传图片）。
+          </div>
+          <div class="row2" style="margin-top:10px">
+            <div>
+              <label class="lbl">成色</label>
+              <select class="input"><option>全新</option><option>九成新</option><option>八成新</option></select>
+            </div>
+            <div>
+              <label class="lbl">出版国家/地区（虚拟类目专有）</label>
+              <select class="input"><option>（不选）</option><option>中国大陆</option></select>
+            </div>
+          </div>
+          <div class="tiny" style="margin-top:4px">
+            类目属性由平台推荐接口下发，不同类目字段不同；这里只展示成色与出版地区两种常见项。
+          </div>
+        </div>
+
+        <div class="row2">
+          <div class="field">
+            <label class="lbl">售价（元）</label>
+            <input class="input" value="1.99">
+          </div>
+          <div class="field">
+            <label class="lbl">原价（可选，须 ≥ 售价）</label>
+            <input class="input" value="2.99">
+          </div>
+        </div>
+        <div class="tiny" style="margin-bottom:13px;padding:6px 10px;border-radius:7px;background:var(--bg2);border:1px solid var(--bd2)">
+          预估基础软件服务费 0.6%　<b>¥0.01</b>　·　预估到手价（含运费）　<b>¥1.98</b>
+          　<span style="opacity:.7">费率取自平台 preget，不是写死的</span>
+        </div>
+
+        <div class="field">
+          <label class="lbl">发货方式</label>
+          <div class="delivery-opts">
+            <label><input type="radio" name="dv" checked> 无需邮寄</label>
+            <label><input type="radio" name="dv"> 包邮</label>
+            <label><input type="radio" name="dv"> 一口价 <input class="input" style="width:64px;padding:2px 6px" placeholder="运费"></label>
+            <label><input type="radio" name="dv"> 按距离计费</label>
+            <label><input type="radio" name="dv"> 运费模板</label>
+          </div>
+          <div class="delivery-opts" style="margin-top:6px">
+            <label><input type="checkbox" name="pickup"> 支持自提</label>
+            <span class="tiny">独立开关，和运费方式并列（平台表单就是这么排的）</span>
+          </div>
+        </div>
+
+        <div class="field">
+          <label class="lbl">宝贝所在地</label>
+          <div class="catbox" style="background:transparent">
+            <span style="flex:1">📍 青龙湖小学 · 四川 成都 龙泉驿区</span>
+            <button class="btn sm">更换</button>
+          </div>
+          <div class="tiny" style="margin-top:4px">
+            只填地名时交给 goofish-cli 解析成经纬度；提交的 gps 是「纬度,经度」。
+          </div>
+        </div>
+      </div>
+
+      <!-- 预检 -->
+      <div class="dv">
+        <div class="dv-h">
+          <span class="step">✓</span><span class="name">预检</span>
+          <span class="hint">纯本地计算，随输入实时刷新</span>
+        </div>
+        <div class="dv-b">
+          <div class="check">
+            <span class="dot g"></span><div class="txt"><b>标题、描述、价格、图片都齐了</b></div>
+          </div>
+          <div class="check">
+            <span class="dot g"></span><div class="txt"><b>分类已确定，类目属性已带</b><div class="d">电子资料 › 虚拟资源 · 成色 全新</div></div>
+          </div>
+          <div class="check">
+            <span class="dot g"></span><div class="txt"><b>账号发布能力已确认</b><div class="d">普通卖家（不支持 SKU / 视频 / 运费模板）</div></div>
+          </div>
+          <div class="check">
+            <span class="dot y"></span>
+            <div class="txt"><b style="color:var(--amber)">还没绑客服</b>
+              <div class="d">不拦发布，但发出去之后买家问话没人回</div></div>
+          </div>
+          <div class="check">
+            <span class="dot y"></span>
+            <div class="txt"><b style="color:var(--amber)">还没设议价底线</b>
+              <div class="d">AI 会直接按买家说的价降</div></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="foot">
+        <span class="savehint">草稿已自动保存 · 2 项未配置</span>
+        <span class="spacer"></span>
+        <button class="btn">存草稿并关闭</button>
+        <button class="btn primary">发布</button>
+      </div>
+    </div>
+
+    <div class="notes" style="margin-top:14px">
+      <div class="note">
+        <h4>为什么黄色不拦</h4>
+        <p>用户可能就想先发上去再配。但按钮上必须写清楚「2 项未配置」，点发布时再问一次
+           「还有 2 项未配置，仍要发布？」——而不是背后偷偷发出去。</p>
+      </div>
+      <div class="note bad">
+        <h4>红色一律拦住</h4>
+        <p>缺图 / 缺标题 / 价格非法 / 分类没识别出来——这些发出去就是错商品，宁可拦住。
+           尤其分类：<b>绝不静默兜底到某个默认类目</b>。</p>
+      </div>
+      <div class="note">
+        <h4>图片回执可断点续传</h4>
+        <p>每张上传成功就存回执（url + 宽高 + 本地文件名）。重试时比对「文件名 + 大小 + 修改时间」，
+           已传的跳过——不会像某些实现那样把 9 张图重传一遍堆在 CDN 上。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ 4. 状态机 ============ -->
+  <div class="sec">
+    <h2><span class="n">04</span>发布状态机（含「结果未知」）</h2>
+    <p class="desc">
+      这是这次重构最值得做的一处。现有实现和参考实现都只有「成功 / 失败」两态，
+      超时会让用户要么重复发布（闲鱼上多一个商品）、要么永远不知道发没发出去。
+    </p>
+
+    <div class="panel">
+      <div class="body">
+        <div class="flow">
+          <div class="fnode draft">草稿<span class="st">draft</span></div>
+          <div class="farrow"><span class="lbl2">点发布</span><span class="a">→</span></div>
+          <div class="fnode publishing">提交中<span class="st">publishing</span></div>
+          <div class="farrow"><span class="lbl2"></span><span class="a">→</span></div>
+          <div class="fbranch">
+            <div class="b"><span class="a">→</span><span class="fnode failed" style="padding:5px 11px;min-width:0">发布失败</span><span class="lb">平台明确拒绝 → 可重试</span></div>
+            <div class="b"><span class="a">→</span><span class="fnode unknown" style="padding:5px 11px;min-width:0">结果未知</span><span class="lb">超时 / 断网 → <b>禁止自动重试</b></span></div>
+            <div class="b"><span class="a">→</span><span class="fnode published" style="padding:5px 11px;min-width:0">已提交</span><span class="lb">平台返回 itemId → 待审核</span></div>
+          </div>
+        </div>
+
+        <div class="flow" style="padding-top:4px">
+          <div class="fnode published">已提交<span class="st">submitted</span></div>
+          <div class="farrow"><span class="lbl2">同步平台状态</span><span class="a">→</span></div>
+          <div class="fbranch" style="padding-left:0">
+            <div class="b"><span class="a">→</span><span class="fnode unknown" style="padding:5px 11px;min-width:0">待上线</span><span class="lb">审核中（平台「我发布的待上线」）</span></div>
+            <div class="b"><span class="a">→</span><span class="fnode published" style="padding:5px 11px;min-width:0">在售</span><span class="lb">itemStatus = "0"</span></div>
+            <div class="b"><span class="a">→</span><span class="fnode draft" style="padding:5px 11px;min-width:0">已下架</span><span class="lb">itemStatus = "1"</span></div>
+          </div>
+        </div>
+        <div class="tiny" style="margin-top:2px">
+          「发出去」和「在卖」是两件事，中间隔着平台审核——所以不叫 published，叫 submitted。
+        </div>
+      </div>
+    </div>
+
+    <div class="notes" style="margin-top:14px">
+      <div class="note">
+        <h4>三层幂等</h4>
+        <p><b>L1 草稿级</b>：<code>UPDATE ... WHERE status IN ('draft','failed')</code>，只有 <code>changes===1</code> 才继续 →
+           防连点。<br>
+           <b>L2 请求级</b>：<code>uniqueCode</code> 建草稿时生成落库，发布时原样传 → 防断网重试重复发。<br>
+           <b>L3 结果级</b>：<code>unknown</code> 状态下界面不给「重试」，只给「标记已发布 / 标记失败」。</p>
+      </div>
+      <div class="note warn">
+        <h4>发请求之前先写库</h4>
+        <p><code>claimDraft</code> 把状态写成 <code>publishing</code> 是<b>先落库再发请求</b>。
+           参考实现把「发布中」放在 UI 的 <code>setState</code> 里，进程一崩就丢了。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ 5. 结果三态 ============ -->
+  <div class="sec">
+    <h2><span class="n">05</span>发布结果的三种界面</h2>
+    <p class="desc">同一件事的三种结局必须长得不一样，尤其是第三种。</p>
+
+    <div class="panel">
+      <div class="body">
+        <div class="banner" style="border-color:color-mix(in srgb,var(--green) 40%,transparent);background:var(--green-bg);color:var(--green)">
+          <b>已发布</b><span style="flex:1">商品「weflow 聊天记录导出」已上架 · 商品 ID 884213599071</span>
+          <button class="btn sm">打开闲鱼</button>
+        </div>
+        <div class="banner bad" style="margin-top:12px">
+          <b>发布失败</b><span style="flex:1">图片上传失败（第 2 张）：文件不存在或为空。已上传的 1 张会复用，不用重传。</span>
+          <button class="btn sm">重试</button>
+        </div>
+        <div class="banner" style="margin-top:12px">
+          <b>结果未知</b>
+          <span style="flex:1">
+            请求超时（60s），<b>商品可能已经发出去了</b>。请先到闲鱼 App 确认，再回来选择。
+            <b>不要直接重试</b>——那样可能发出两个商品。
+          </span>
+          <button class="btn sm">标记为已发布</button>
+          <button class="btn sm">标记为失败</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ 5b. 字段对照 ============ -->
+  <div class="sec">
+    <h2><span class="n">05b</span>字段对照：平台真实表单 vs 参考项目 vs 本设计</h2>
+    <p class="desc">
+      逐字段核对四个来源（闲鱼平台截图+抓包 / <code>xianyu-auto-reply</code> / FishAgent / 内嵌 goofish-cli）。
+      完整证据见 <code>docs/2026-12-11-xianyu-product-field-matrix.md</code>。这里只列结论。
+    </p>
+
+    <div class="panel">
+      <table class="compare">
+        <thead><tr><th style="width:130px">字段</th><th style="width:70px">必填</th>
+          <th style="width:170px">权威上限</th><th style="width:150px">参考实现</th><th>结论</th></tr></thead>
+        <tbody>
+          <tr><td>宝贝图片</td><td>是</td><td>1–9 张</td><td>都做 9 张上限</td>
+              <td>上限 9 三方一致；<b>下限 1 是本插件规则</b>，不是平台硬限</td></tr>
+          <tr><td>宝贝描述</td><td>是</td><td>发布 1500 / <b>编辑 5000</b></td><td>FishAgent 2000；auto-reply 1500</td>
+              <td>⚠️ 编辑现有商品必须放宽，否则 1500 字以上的老商品永远存不了</td></tr>
+          <tr><td>标题</td><td>—</td><td>无硬编码；取 <code>prepost.check</code>，读不到退 30</td><td>FishAgent 60 / auto-reply 30</td>
+              <td>⚠️ <b>平台表单根本没有标题字段</b>，两个参考实现的数字都是自己定的</td></tr>
+          <tr><td>分类</td><td>是</td><td>5 个字段 + 动态属性</td><td>auto-reply 全做；FishAgent 只 3 个</td>
+              <td>⚠️ 原设计只存 4 个 ID，缺 leafId、catName、类目属性</td></tr>
+          <tr><td>出版国家/地区</td><td>条件</td><td>—</td><td>都没做</td>
+              <td>🆕 虚拟类目才有，抓包里没抓到字段名</td></tr>
+          <tr><td>价格 / 原价</td><td>价格是</td><td>价格 &gt; 0；原价 ≥ 售价</td><td>都没校验原价 ≥ 售价</td>
+              <td>补一条校验</td></tr>
+          <tr><td>服务费 / 到手价</td><td>—</td><td>费率取 <code>preget</code>（0.6%，最高 60 元）</td><td>auto-reply 有，FishAgent 无</td>
+              <td>🆕 发布页实时显示，不写死费率</td></tr>
+          <tr><td>库存 quantity</td><td>否</td><td>0–999999</td><td>auto-reply 有（允许 0）；FishAgent 无</td>
+              <td>⚠️ 发布固定 1；<b>编辑原样回传，允许 0</b></td></tr>
+          <tr><td>运费方式</td><td>是</td><td>4 或 5 种</td><td>auto-reply 含「运费模板」；FishAgent 4 种</td>
+              <td>⚠️ 第 5 种只在账号能力允许时出现</td></tr>
+          <tr><td>支持自提</td><td>否</td><td>布尔，独立开关</td><td>auto-reply 有；FishAgent 无</td>
+              <td>⚠️ 原设计漏了</td></tr>
+          <tr><td>所在地 gps</td><td>是</td><td><b>纬度,经度</b>，需在合法范围</td><td>auto-reply 正确；我们的 worker.py 反了</td>
+              <td>🔴 代码级已确认错误</td></tr>
+          <tr><td>服务承诺</td><td>否</td><td>48h / 24h 发货、不符包退</td><td>auto-reply 三项；FishAgent 发了个无出处的 code</td>
+              <td>⚠️ 原设计漏了；编辑必须回传快照</td></tr>
+          <tr><td>商品视频 / SKU</td><td>否</td><td>视频 3 个；SKU 2 种规格</td><td>只有 auto-reply 支持（鱼小铺专属）</td>
+              <td>本期不做，但<b>先查账号能力再决定显不显示</b></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="notes" style="margin-top:14px">
+      <div class="note bad">
+        <h4>三处硬错误（会直接发错或发不出去）</h4>
+        <p>① 描述编辑上限 1500 → 5000；② 已下架商品编辑会静默重新上架；③ <code>gps</code> 经纬度顺序反了。</p>
+      </div>
+      <div class="note warn">
+        <h4>三处容易漏掉导致「编辑一次就毁一份配置」</h4>
+        <p>运费模板 ID、库存 0、服务承诺——这三个都是「不回传快照就丢」的字段，而两个参考实现里只有 auto-reply 认真处理了。</p>
+      </div>
+      <div class="note">
+        <h4>平台表单没有标题</h4>
+        <p>网页端标题是从描述首行推出来的（<code>titleDescSeparate: false</code>）。我们走接口自带 title，所以要在详情页
+           把「买家看到的第一行」显式展示出来确认。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ 6. 前后对照 ============ -->
+  <div class="sec">
+    <h2><span class="n">06</span>改动前后对照</h2>
+    <p class="desc">只列会变的部分。没提到的接口和行为保持不变。</p>
+
+    <div class="panel">
+      <table class="compare">
+        <thead><tr><th style="width:200px">项目</th><th style="width:44%">现在</th><th>改完</th></tr></thead>
+        <tbody>
+          <tr>
+            <td>商品配置写入口</td>
+            <td><code>setItem</code> / <code>setItemFloor</code> / <code>setItemService</code> / <code>setItemNetdisk</code>
+                四个，写同一批列</td>
+            <td>一个 <code>updateItem</code>，带乐观锁版本号</td>
+          </tr>
+          <tr>
+            <td>议价底线</td>
+            <td>后端有 <code>setItemFloor</code>，<b>面板没入口</b></td>
+            <td>详情页 ② 段两个输入框，和客服一起提交</td>
+          </tr>
+          <tr>
+            <td>草稿</td>
+            <td>表建了、17 字段闲置；工具返回假对象</td>
+            <td>真落库，自动保存，混在商品列表里</td>
+          </tr>
+          <tr>
+            <td>平台商品数据</td>
+            <td>进页面拉一次，进前端内存，离开即丢</td>
+            <td>落 <code>item_detail_cache</code>，点开秒开，可刷新</td>
+          </tr>
+          <tr>
+            <td>缺配置提示</td>
+            <td><code>precheckItem</code> 写好了，<b>没人调用</b></td>
+            <td>列表行徽标 + 详情页 ③ 段 + 发布页预检</td>
+          </tr>
+          <tr>
+            <td>改价 / 下架 / 擦亮</td>
+            <td>完全没有，只能开手机</td>
+            <td>详情页 ① 段，带二次确认</td>
+          </tr>
+          <tr>
+            <td>孤儿商品</td>
+            <td>内存 join 丢掉，永远不出现也不清理</td>
+            <td>列出来标「平台上已找不到」，给删除按钮</td>
+          </tr>
+          <tr>
+            <td>发布失败留痕</td>
+            <td>抛异常就完了，草稿还是 <code>draft</code></td>
+            <td>写 <code>failed</code> + 原因，可重试</td>
+          </tr>
+          <tr>
+            <td>超时</td>
+            <td>当普通失败，用户自己猜</td>
+            <td>单独 <code>unknown</code> 态，禁自动重试</td>
+          </tr>
+          <tr>
+            <td>商品资料（知识库）</td>
+            <td>库里有一列，<b>面板没有编辑入口</b></td>
+            <td>详情页 ② 段文本框</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- ============ 7. 实施顺序 ============ -->
+  <div class="sec">
+    <h2><span class="n">07</span>实施顺序</h2>
+    <p class="desc">六步，每步独立可验证、可回滚。每步结束都要跑：<code>node --test</code>（基线 261）+ <code>render-smoke</code>（基线 16）。</p>
+
+    <div class="panel">
+      <table class="compare">
+        <thead><tr><th style="width:60px">步</th><th style="width:34%">做什么</th><th>验证</th></tr></thead>
+        <tbody>
+          <tr><td>P1</td><td>数据层：<code>item_drafts</code> 补 7 列、新建 <code>item_detail_cache</code>、
+                          <code>items.version</code>、7 个 store 方法</td>
+              <td><code>test/drafts-store.test.mjs</code>：CAS 抢锁、状态流转、幂等、版本冲突</td></tr>
+          <tr><td>P2</td><td>纯函数：<code>lib/preflight.js</code>（14 条规则）、<code>lib/draft.js</code></td>
+              <td><code>test/preflight.test.mjs</code>：14 条规则逐条</td></tr>
+          <tr><td>P3</td><td>平台写操作：<code>worker.py</code> 6 个命令 + <code>cli.js</code> 6 个方法</td>
+              <td>扩 <code>cli-surface.test.mjs</code>；<code>py_compile worker.py</code></td></tr>
+          <tr><td>P4</td><td>RPC：14 个新 op</td>
+              <td><code>test/products-merge.test.mjs</code>：合并视图、孤儿识别、健康度</td></tr>
+          <tr><td>P5</td><td>面板：重写商品页、新增详情页与发布页</td>
+              <td><code>render-smoke</code> 新增 3 个场景</td></tr>
+          <tr><td>P6</td><td>AI 工具：草稿真落库、预检工具、配置更新工具</td>
+              <td>扩 <code>tools-check.mjs</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- ============ 8. 不做 ============ -->
+  <div class="sec">
+    <h2><span class="n">08</span>明确不做</h2>
+    <div class="notes">
+      <div class="note"><h4>批量发布 / 批量改价</h4><p>平台写操作有风控配额，批量最容易触发。单条稳定了再说。</p></div>
+      <div class="note"><h4>多租户 / 权限 / 角色</h4><p>单机单用户插件，零收益。</p></div>
+      <div class="note"><h4>商品 SKU / 多维规格</h4><p>虚拟商品用「规格值」匹配卡券已经够了，加 SKU 层是给未来造抽象。</p></div>
+      <div class="note"><h4>自动重新上架</h4><p>编辑已下架商品会静默重新上架，这个行为本身就是坑。只给下架。</p></div>
+      <div class="note"><h4>主图 AI 生成 / 文案润色</h4><p>与本次目标无关，<code>vyra-media-studio</code> 已有能力。</p></div>
+      <div class="note"><h4>猎手侧「存成草稿」按钮</h4><p>接口先留好（<code>draftSave</code>），跨插件联调另开一轮。</p></div>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>

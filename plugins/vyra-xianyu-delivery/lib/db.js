@@ -292,6 +292,15 @@ CREATE TABLE IF NOT EXISTS item_drafts (
   updated_at     TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
 CREATE INDEX IF NOT EXISTS ix_item_drafts_status ON item_drafts(status, updated_at);
+
+-- 商品平台事实快照：和 order_detail_cache 同一个模式（点开先读库秒开）。
+-- 只存归一化后的摘要，不存原始 raw 报文——那里面有卖家 ID、GPS，没必要留。
+CREATE TABLE IF NOT EXISTS item_detail_cache (
+  item_id    TEXT PRIMARY KEY,
+  account_id TEXT NOT NULL DEFAULT '',
+  payload    TEXT NOT NULL DEFAULT '{}',
+  updated_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
 `
 
 
@@ -469,6 +478,26 @@ export function createStore(file) {
   // 议价底线：0 = 未设，价格闸门放行。
   ensureColumn(db, 'items', 'min_price', 'INTEGER NOT NULL DEFAULT 0')
   ensureColumn(db, 'items', 'max_discount', 'INTEGER NOT NULL DEFAULT 0')
+  // 乐观锁：面板改着、Agent 同时在改时，靠它让后写的一方失败而不是静默覆盖。
+  ensureColumn(db, 'items', 'version', 'INTEGER NOT NULL DEFAULT 1')
+
+  // ---- 商品发布：item_drafts 补列 ----
+  // 建表时那 17 列一直没人读写；这里把「编辑必须回传快照」需要的几块补齐。
+  // post_fee/addr/rights 三列不是可选优化：没有它们，编辑一次就会冲掉卖家
+  // 在 App 里配的运费模板、精确坐标、服务承诺。
+  ensureColumn(db, 'item_drafts', 'leaf_id', "TEXT NOT NULL DEFAULT ''")
+  ensureColumn(db, 'item_drafts', 'attributes_json', "TEXT NOT NULL DEFAULT '[]'")
+  ensureColumn(db, 'item_drafts', 'quantity', 'INTEGER NOT NULL DEFAULT 1')
+  ensureColumn(db, 'item_drafts', 'post_fee_json', "TEXT NOT NULL DEFAULT '{}'")
+  ensureColumn(db, 'item_drafts', 'addr_json', "TEXT NOT NULL DEFAULT '{}'")
+  ensureColumn(db, 'item_drafts', 'rights_json', "TEXT NOT NULL DEFAULT '[]'")
+  ensureColumn(db, 'item_drafts', 'spec_json', "TEXT NOT NULL DEFAULT '[]'")
+  ensureColumn(db, 'item_drafts', 'cat_confidence', 'REAL')
+  ensureColumn(db, 'item_drafts', 'redirect_url', "TEXT NOT NULL DEFAULT ''")
+  ensureColumn(db, 'item_drafts', 'attempts', 'INTEGER NOT NULL DEFAULT 0')
+  ensureColumn(db, 'item_drafts', 'last_attempt_at', "TEXT NOT NULL DEFAULT ''")
+  ensureColumn(db, 'item_drafts', 'submitted_at', "TEXT NOT NULL DEFAULT ''")
+  ensureColumn(db, 'item_drafts', 'draft_key', "TEXT NOT NULL DEFAULT ''")
 
   // chat_control（接管窗口/议价轮次）与 reply_log（回复审计）由独立模块建表。
   installSessionSchema(db)
@@ -576,6 +605,11 @@ export function createStore(file) {
     getItem: db.prepare(
       `SELECT * FROM items WHERE item_id = ? AND (account_id = ? OR account_id = '')
        ORDER BY account_id DESC LIMIT 1`,
+    ),
+    // 只按精确账号取：乐观锁 CAS 不能跨共享行命中。
+    getItemExact: db.prepare(
+      `SELECT * FROM items WHERE item_id = ? AND (account_id = ? OR account_id = ?)
+       ORDER BY CASE WHEN account_id = ? THEN 0 ELSE 1 END LIMIT 1`,
     ),
     lastItemForBuyer: db.prepare(
       `SELECT item_id FROM orders WHERE buyer_id = ? AND (account_id = ? OR account_id = '')
@@ -898,17 +932,26 @@ export function createStore(file) {
         values.push(String(accountId))
       },
     }),
-    pageDeliveries: (page = 1, pageSize = 20, accountId = '') => pageQuery({
-      table: 'deliveries',
-      orderBy: 'created_at DESC, id DESC',
-      page,
-      pageSize,
-      accountId,
-      filter: (ident, values) => {
-        ident.push('(account_id = ?)')
-        values.push(String(accountId))
-      },
-    }),
+    pageDeliveries(page = 1, pageSize = 20, accountId = '') {
+      // 和 recentDeliveries 保持同一个联查口径：订单补买家/金额，商品补标题。
+      // 以前这里走 pageQuery 的 SELECT *，翻页后买家/商品/金额整列都是空的。
+      const acc = String(accountId || '')
+      const size = Math.min(Math.max(Number(pageSize) || 20, 1), 200)
+      const where = "(d.account_id = ? OR d.account_id = '')"
+      const total = Number(db.prepare(`SELECT COUNT(*) AS n FROM deliveries d WHERE ${where}`).get(acc)?.n || 0)
+      const maxPage = Math.max(Math.ceil(total / size), 1)
+      const safePage = Math.min(Math.max(Number(page) || 1, 1), maxPage)
+      const rows = db.prepare(`
+        SELECT d.*, o.buyer_id, o.item_id AS delivery_item_id, o.quantity, o.amount,
+               o.created_at AS order_time, i.title AS item_title
+        FROM deliveries d
+        LEFT JOIN orders o ON d.order_no = o.order_no AND (o.account_id = d.account_id OR o.account_id = '')
+        LEFT JOIN items i ON o.item_id = i.item_id AND (i.account_id = o.account_id OR i.account_id = '')
+        WHERE ${where}
+        ORDER BY d.created_at DESC, d.id DESC
+        LIMIT ? OFFSET ?`).all(acc, size, (safePage - 1) * size)
+      return { rows, total, page: safePage, pageSize: size, maxPage, accountId: acc }
+    },
     /** 已绑定账号时按账号隔离；未绑定（登录态未就绪）时只读共享行，不跨账号。 */
     recentOrdersFor: (accountId = '', limit = 50) => (bound(accountId)
       ? q.recentOrders.all(String(accountId), limit)
@@ -1051,6 +1094,201 @@ export function createStore(file) {
       }
     },
     listItems: (accountId = '') => (bound(accountId) ? q.listItems.all(String(accountId)) : []),
+
+    /**
+     * 商品配置的**唯一**写入口。所有字段一律「传了才改，没传保持原值」，
+     * 一个 SQL 搞定，不再分 setItem / setItemFloor / setItemService / setItemNetdisk 四条路径。
+     *
+     * expectVersion 给了就走乐观锁：版本对不上说明别人先改了，抛 VERSION_CONFLICT，
+     * 让面板重新加载后重试，而不是把 Agent 刚写的配置静默覆盖掉。
+     */
+    updateItem({ itemId, accountId = '', patch = {}, expectVersion = null } = {}) {
+      const id = String(itemId || '')
+      const acc = String(accountId)
+      if (!id || !bound(acc)) throw new Error('缺少 itemId 或账号')
+      q.ensureItem.run(id, acc, String(patch.title ?? ''))
+      const cols = []
+      const vals = []
+      const put = (col, value) => { cols.push(`${col} = ?`); vals.push(value) }
+      if (patch.title !== undefined) put('title', String(patch.title ?? ''))
+      if (patch.knowledge !== undefined) put('knowledge', String(patch.knowledge ?? ''))
+      if (patch.skills !== undefined) put('skills', String(patch.skills ?? ''))
+      if (patch.aiEnabled !== undefined) put('ai_enabled', patch.aiEnabled ? 1 : 0)
+      if (patch.serviceId !== undefined) put('service_id', Number(patch.serviceId) || 0)
+      if (patch.minPrice !== undefined) put('min_price', Math.max(0, Math.trunc(Number(patch.minPrice) || 0)))
+      if (patch.maxDiscount !== undefined) put('max_discount', Math.max(0, Math.trunc(Number(patch.maxDiscount) || 0)))
+      if (patch.netdiskPath !== undefined) put('netdisk_path', String(patch.netdiskPath ?? ''))
+      if (patch.netdiskProvider !== undefined) put('netdisk_provider', String(patch.netdiskProvider ?? ''))
+      if (!cols.length) return { changed: 0, version: Number(expectVersion) || 0 }
+
+      cols.push("updated_at = datetime('now','localtime')")
+      cols.push('version = version + 1')
+      const where = expectVersion === null
+        ? 'item_id = ? AND (account_id = ? OR account_id = ?)'
+        : 'item_id = ? AND (account_id = ? OR account_id = ?) AND version = ?'
+      const args = expectVersion === null
+        ? [id, acc, acc]
+        : [id, acc, acc, Number(expectVersion) || 0]
+      const info = db.prepare(`UPDATE items SET ${cols.join(', ')} WHERE ${where}`).run(...vals, ...args)
+      if (expectVersion !== null && Number(info.changes) === 0) {
+        const err = new Error('商品配置已被其他操作更新，请重新加载后再改')
+        err.code = 'VERSION_CONFLICT'
+        throw err
+      }
+      const row = q.getItemExact.get(id, acc, acc, acc)
+      return { changed: Number(info.changes), version: Number(row?.version || 0) }
+    },
+
+    /** 平台商品详情摘要：点开先读这里秒开，没有缓存再去拉。 */
+    getItemDetail(itemId) {
+      const row = db.prepare('SELECT item_id, payload, updated_at FROM item_detail_cache WHERE item_id = ?')
+        .get(String(itemId))
+      if (!row) return null
+      try {
+        return { ...JSON.parse(row.payload || '{}'), cachedAt: row.updated_at, cached: true }
+      } catch {
+        return null
+      }
+    },
+    saveItemDetail({ itemId, accountId = '', payload = '{}' }) {
+      db.prepare(
+        `INSERT INTO item_detail_cache (item_id, account_id, payload, updated_at)
+         VALUES (?, ?, ?, datetime('now','localtime'))
+         ON CONFLICT(item_id) DO UPDATE SET
+           account_id = excluded.account_id,
+           payload = excluded.payload,
+           updated_at = datetime('now','localtime')`,
+      ).run(String(itemId), String(accountId), String(payload))
+    },
+    pruneItemDetail(itemId) {
+      db.prepare('DELETE FROM item_detail_cache WHERE item_id = ?').run(String(itemId))
+    },
+
+    // ---- 商品草稿（发布账本） ----
+    /**
+     * 存草稿。id 为 0/空 = 新建；否则只覆盖显式传入的字段。
+     * draftKey 建草稿时生成一次，之后发布时原样带给平台——它就是幂等键。
+     */
+    saveDraft(fields = {}) {
+      const id = Number(fields.id) || 0
+      let acc = String(fields.accountId ?? '')
+      if (!bound(acc) && !id) throw new Error('缺少账号')
+      const jsonish = (v, fallback) => (v === undefined ? fallback : (typeof v === 'string' ? v : JSON.stringify(v)))
+      if (id) {
+        const cur = db.prepare('SELECT * FROM item_drafts WHERE id = ?').get(id)
+        if (!cur) throw new Error('草稿不存在')
+        // 局部更新不带账号时继承原行的账号，否则面板改一个字段都要回传 accountId。
+        if (!bound(acc)) acc = String(cur.account_id ?? '')
+        const map = {
+          title: 'title', desc: 'desc', images: 'images', price: 'price', original_price: 'original_price',
+          delivery: 'delivery', post_price: 'post_price', cat_id: 'cat_id', cat_name: 'cat_name',
+          channel_cat_id: 'channel_cat_id', tb_cat_id: 'tb_cat_id', leaf_id: 'leaf_id',
+          location_json: 'location_json', image_receipts: 'image_receipts', attributes_json: 'attributes_json',
+          post_fee_json: 'post_fee_json', addr_json: 'addr_json', rights_json: 'rights_json', spec_json: 'spec_json',
+        }
+        const sets = []
+        const vals = []
+        for (const [key, col] of Object.entries(map)) {
+          if (fields[key] === undefined) continue
+          sets.push(`${col} = ?`)
+          vals.push(jsonish(fields[key], cur[col]))
+        }
+        if (fields.quantity !== undefined) { sets.push('quantity = ?'); vals.push(Math.max(0, Math.trunc(Number(fields.quantity) || 0))) }
+        if (fields.cat_confidence !== undefined) { sets.push('cat_confidence = ?'); vals.push(fields.cat_confidence === null ? null : Number(fields.cat_confidence)) }
+        if (!sets.length) return { id, status: cur.status }
+        sets.push("updated_at = datetime('now','localtime')")
+        db.prepare(`UPDATE item_drafts SET ${sets.join(', ')} WHERE id = ?`).run(...vals, id)
+        return { id, status: db.prepare('SELECT status FROM item_drafts WHERE id = ?').get(id)?.status }
+      }
+      const key = String(fields.draftKey || '') || `draft-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+      const info = db.prepare(
+        `INSERT INTO item_drafts (account_id, title, desc, images, price, original_price, delivery, post_price,
+           cat_id, cat_name, channel_cat_id, tb_cat_id, leaf_id, location_json, image_receipts, attributes_json,
+           post_fee_json, addr_json, rights_json, spec_json, quantity, cat_confidence, unique_code, draft_key, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft')`,
+      ).run(
+        acc,
+        String(fields.title ?? ''), String(fields.desc ?? ''),
+        jsonish(fields.images, '[]'), String(fields.price ?? '0'), String(fields.original_price ?? ''),
+        String(fields.delivery ?? '无需邮寄'), String(fields.post_price ?? '0'),
+        String(fields.cat_id ?? ''), String(fields.cat_name ?? ''), String(fields.channel_cat_id ?? ''),
+        String(fields.tb_cat_id ?? ''), String(fields.leaf_id ?? ''),
+        jsonish(fields.location_json, '{}'), jsonish(fields.image_receipts, '[]'), jsonish(fields.attributes_json, '[]'),
+        jsonish(fields.post_fee_json, '{}'), jsonish(fields.addr_json, '{}'), jsonish(fields.rights_json, '[]'),
+        jsonish(fields.spec_json, '[]'),
+        Math.max(0, Math.trunc(Number(fields.quantity ?? 1) || 0)),
+        fields.cat_confidence === undefined || fields.cat_confidence === null ? null : Number(fields.cat_confidence),
+        key, key,
+      )
+      return { id: Number(info.lastInsertRowid), status: 'draft' }
+    },
+    getDraft: (id) => db.prepare('SELECT * FROM item_drafts WHERE id = ?').get(Number(id)) ?? null,
+    listDrafts({ accountId = '', status = '', limit = 200 } = {}) {
+      const acc = String(accountId)
+      if (!bound(acc)) return []
+      const cap = Math.min(Math.max(Number(limit) || 200, 1), 500)
+      const rows = status
+        ? db.prepare('SELECT * FROM item_drafts WHERE account_id = ? AND status = ? ORDER BY updated_at DESC LIMIT ?').all(acc, String(status), cap)
+        : db.prepare('SELECT * FROM item_drafts WHERE account_id = ? ORDER BY updated_at DESC LIMIT ?').all(acc, cap)
+      return rows
+    },
+    /**
+     * 抢锁：只有 draft / failed 能进 publishing。
+     * changes === 1 才算抢到——连点两次、两个窗口同时点，第二个必然抢不到。
+     * **先落库再发请求**，进程崩了也不会丢状态。
+     */
+    claimDraft(id) {
+      const info = db.prepare(
+        `UPDATE item_drafts SET status = 'publishing', attempts = attempts + 1,
+           last_attempt_at = datetime('now','localtime'), updated_at = datetime('now','localtime')
+         WHERE id = ? AND status IN ('draft', 'failed')`,
+      ).run(Number(id))
+      return Number(info.changes) === 1
+    },
+    markDraftSubmitted(id, { itemId = '', redirectUrl = '' } = {}) {
+      db.prepare(
+        `UPDATE item_drafts SET status = 'submitted', item_id = ?, redirect_url = ?, error = '',
+           submitted_at = datetime('now','localtime'), updated_at = datetime('now','localtime')
+         WHERE id = ?`,
+      ).run(String(itemId), String(redirectUrl), Number(id))
+    },
+    markDraftFailed(id, { code = '', message = '' } = {}) {
+      db.prepare(
+        `UPDATE item_drafts SET status = 'failed', error = ?, updated_at = datetime('now','localtime') WHERE id = ?`,
+      ).run([code, message].filter(Boolean).join(': ') || 'failed', Number(id))
+    },
+    /** 超时/断网：可能已经发出去了，禁止自动重试，只能人工确认。 */
+    markDraftUnknown(id, { code = '', message = '' } = {}) {
+      db.prepare(
+        `UPDATE item_drafts SET status = 'unknown', error = ?, updated_at = datetime('now','localtime') WHERE id = ?`,
+      ).run([code, message].filter(Boolean).join(': ') || 'unknown', Number(id))
+    },
+    /** 人工确认「其实发出去了」：把 unknown 落地成 submitted 并回填 itemId。 */
+    resolveDraftUnknown(id, { itemId = '' } = {}) {
+      db.prepare(
+        `UPDATE item_drafts SET status = 'submitted', item_id = ?, error = '',
+           submitted_at = datetime('now','localtime'), updated_at = datetime('now','localtime')
+         WHERE id = ? AND status = 'unknown'`,
+      ).run(String(itemId), Number(id))
+    },
+    archiveDraft(id) {
+      db.prepare("UPDATE item_drafts SET status = 'archived', updated_at = datetime('now','localtime') WHERE id = ?")
+        .run(Number(id))
+    },
+    deleteDraft(id) {
+      // 发出去过的记录不许删，留账。
+      return Number(db.prepare("DELETE FROM item_drafts WHERE id = ? AND status <> 'submitted'")
+        .run(Number(id)).changes) === 1
+    },
+    saveDraftReceipts(id, receipts) {
+      db.prepare("UPDATE item_drafts SET image_receipts = ?, updated_at = datetime('now','localtime') WHERE id = ?")
+        .run(JSON.stringify(receipts || []), Number(id))
+    },
+    draftsOfItem(itemId, accountId = '') {
+      if (!bound(accountId)) return []
+      return db.prepare('SELECT * FROM item_drafts WHERE item_id = ? AND account_id = ? ORDER BY updated_at DESC')
+        .all(String(itemId), String(accountId))
+    },
 
     listServices: () => q.listServices.all(),
     getService(id) {

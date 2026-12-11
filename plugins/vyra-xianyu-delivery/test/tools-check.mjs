@@ -12,7 +12,7 @@ const tools = createXianyuTools({
 
 // 数量跟着能力走：10 个闲鱼能力里多了 netdisk_link（新发分享）+ deliver（手动补发）。
 // ask_owner_for_help 不在这一组：它只下发给客服 Agent，不进主 Agent 的工具面板。
-assert.equal(tools.length, 16, '工具数量应为 16（12 个闲鱼能力 + 绑定客服 + 保存客服 + 发布/草稿）')
+assert.equal(tools.length, 18, '工具数量应为 18（12 个闲鱼能力 + 绑定客服 + 保存客服 + 发布/草稿 + 预检/配置更新）')
 
 const names = new Set()
 for (const tool of tools) {
@@ -41,6 +41,8 @@ for (const required of [
   'xianyu_save_service',
   'xianyu_publish_item',
   'xianyu_draft_item',
+  'xianyu_preflight_draft',
+  'xianyu_update_item_config',
 ]) {
   assert.ok(names.has(required), `缺少工具：${required}`)
 }

@@ -30,6 +30,7 @@ function definition({ name, description, parameters, run }) {
 }
 
 import { resolveCsTools } from './tool-policy.js'
+import { preflightDraft } from './preflight.js'
 
 export function createXianyuTools({ cli, im, store, dispatcher, getAccount = () => '', links = null }) {
   const account = () => String(getAccount() || '')
@@ -374,6 +375,18 @@ export function createXianyuTools({ cli, im, store, dispatcher, getAccount = () 
       async run(args) {
         if (!args.title || !args.desc) throw new Error('缺少 title 或 desc')
         if (!Array.isArray(args.images) || !args.images.length) throw new Error('至少需要一张图片')
+        // 发布前必过预检：类目没确定、原价比售价低、图片格式不对，这些发出去就是错商品。
+        const pre = preflightDraft({
+          draft: {
+            title: args.title, desc: args.desc, price: String(args.price ?? ''),
+            original_price: args.originalPrice ? String(args.originalPrice) : '',
+            delivery: String(args.delivery || '无需邮寄'),
+            post_price: String(args.postPrice ?? ''), images: JSON.stringify(args.images),
+            cat_id: 'direct', cat_name: 'direct', channel_cat_id: 'direct',
+          },
+        })
+        const hard = (pre.blocking || []).filter((b) => b.code !== 'cat.unresolved')
+        if (hard.length) throw new Error(`预检不通过：${hard.map((b) => b.message).join('；')}`)
         return cli.publishItem({
           title: String(args.title),
           desc: String(args.desc),
@@ -404,8 +417,59 @@ export function createXianyuTools({ cli, im, store, dispatcher, getAccount = () 
         required: ['title', 'desc', 'images', 'price'],
       },
       async run(args) {
-        // 草稿只落库，不调用 cli
-        return { ok: true, draft: { title: args.title, desc: args.desc, price: args.price, imageCount: args.images?.length || 0 } }
+        // 草稿**真落库**。以前这里 return 一个假对象，用户以为存下来了，其实什么都没有。
+        const r = store.saveDraft({
+          accountId: String(args.accountId || ''),
+          title: String(args.title || ''),
+          desc: String(args.desc || ''),
+          images: Array.isArray(args.images) ? args.images : [],
+          price: String(args.price ?? ''),
+        })
+        return { ok: true, id: r.id, status: r.status, note: '草稿已落库。发布用 xianyu_publish_item 传 draftId，或在面板商品页点开草稿发布。' }
+      },
+    }),
+
+    definition({
+      name: 'xianyu_preflight_draft',
+      description: '发布前预检一个草稿：返回还差什么才能发。blocking 是必须修的，warning 是能发但会出问题（如没绑客服、没设议价底线）。只读，不发布。',
+      parameters: {
+        type: 'object',
+        properties: { draftId: { type: 'number', description: '草稿 id（xianyu_draft_item 返回的 id）' } },
+        required: ['draftId'],
+      },
+      async run(args) {
+        const draft = store.getDraft(Number(args.draftId))
+        if (!draft) throw new Error('草稿不存在')
+        return preflightDraft({ draft, editing: Boolean(draft.item_id) })
+      },
+    }),
+
+    definition({
+      name: 'xianyu_update_item_config',
+      description: '更新一个商品的本地配置（客服绑定、议价底线、技能、AI 开关、商品资料）。只改传入的字段，其余保持不变。',
+      parameters: {
+        type: 'object',
+        properties: {
+          itemId: { type: 'string', description: '闲鱼商品 ID' },
+          serviceId: { type: 'number', description: '绑定的客服 id，0 = 不绑定' },
+          minPrice: { type: 'number', description: '议价底线（分），0 = 不设底线' },
+          maxDiscount: { type: 'number', description: '最大让价（分）' },
+          skills: { type: 'string', description: '逗号分隔的技能名' },
+          knowledge: { type: 'string', description: '商品资料（AI 回答买家的核心）' },
+          aiEnabled: { type: 'boolean', description: '是否开启 AI 自动回复' },
+        },
+        required: ['itemId'],
+      },
+      async run(args) {
+        const patch = {}
+        if (args.serviceId !== undefined) patch.serviceId = Number(args.serviceId) || 0
+        if (args.minPrice !== undefined) patch.minPrice = Number(args.minPrice) || 0
+        if (args.maxDiscount !== undefined) patch.maxDiscount = Number(args.maxDiscount) || 0
+        if (args.skills !== undefined) patch.skills = String(args.skills)
+        if (args.knowledge !== undefined) patch.knowledge = String(args.knowledge)
+        if (args.aiEnabled !== undefined) patch.aiEnabled = Boolean(args.aiEnabled)
+        if (!Object.keys(patch).length) throw new Error('没有要修改的字段')
+        return store.updateItem({ itemId: String(args.itemId), accountId: String(args.accountId || ''), patch })
       },
     }),
 

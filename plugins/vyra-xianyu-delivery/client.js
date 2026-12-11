@@ -511,55 +511,517 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function ItemsTab(props) {
-      const { items, shopItems, services = [], onDetail, onConfigure, loading } = props
-      const linked = new Map(items.map((it) => [it.item_id, it]))
-      // 商品当页页: 在售商品当页页每页12个
-      const ITEM_PAGE_SIZE = 12
-      const [itemPage, setItemPage] = useState(1)
-      const itemTotal = (shopItems || []).length
-      const itemMaxPage = Math.max(Math.ceil(itemTotal / ITEM_PAGE_SIZE), 1)
-      const safeItemPage = Math.min(itemPage, itemMaxPage)
-      const pagedItems = (shopItems || []).slice(
-        (safeItemPage - 1) * ITEM_PAGE_SIZE,
-        safeItemPage * ITEM_PAGE_SIZE,
-      )
+    // 商品页：一条记录三件事——平台是什么样、本地配齐没有、要不要处理。
+    // 以前是「在售商品网格 + 内存 join」：孤儿商品（本地有平台没有）静默消失，
+    // 草稿看不见，缺配置看不见，分页写死 12 个。
+    function ProductsTab({ onOpen }) {
+      const [state, setState] = useState({ loading: true, error: '', items: [], counts: {}, platformError: '' })
+      const [filter, setFilter] = useState('all')
+      const [query, setQuery] = useState('')
+      const PAGE = 20
+      const [page, setPage] = useState(1)
+
+      const load = () => {
+        setState((s) => ({ ...s, loading: true, error: '' }))
+        rpc({ op: 'products' }, 90000)
+          .then((d) => setState({
+            loading: false, error: '', items: d.items || [], counts: d.counts || {}, platformError: d.platformError || '',
+          }))
+          .catch((err) => setState({ loading: false, error: String(err.message || err), items: [], counts: {}, platformError: '' }))
+      }
+      useEffect(load, [])
+
+      const c = state.counts || {}
+      const chips = [
+        { key: 'all', label: '全部', n: c.all },
+        { key: 'online', label: '在售', n: c.online },
+        { key: 'risk', label: '有风险', n: c.risk },
+        { key: 'offline', label: '已下架', n: c.offline },
+        { key: 'draft', label: '草稿', n: c.draft },
+        { key: 'failed', label: '发布失败', n: c.failed },
+      ]
+      const q = query.trim().toLowerCase()
+      const rows = state.items.filter((r) => {
+        if (q && !String(r.title || '').toLowerCase().includes(q) && !String(r.itemId || '').includes(q)) return false
+        switch (filter) {
+          case 'online': return r.kind === 'item' && !r.orphan && r.statusCode === '0'
+          case 'risk': return r.health && r.health.level !== 'g'
+          case 'offline': return r.kind === 'item' && (r.orphan || r.statusCode === '1')
+          case 'draft': return r.kind === 'draft' && ['draft', 'publishing', 'unknown'].includes(r.status)
+          case 'failed': return r.kind === 'draft' && r.status === 'failed'
+          default: return true
+        }
+      })
+      const maxPage = Math.max(Math.ceil(rows.length / PAGE), 1)
+      const safePage = Math.min(page, maxPage)
+      const paged = rows.slice((safePage - 1) * PAGE, safePage * PAGE)
+
+      const healthTag = (r) => {
+        if (r.kind === 'draft') {
+          const tone = r.status === 'failed' ? 'bad' : (r.status === 'submitted' ? 'ok' : '')
+          return h('span', { style: S.tag(tone) }, r.statusText)
+        }
+        if (r.orphan) return h('span', { style: S.tag() }, '平台上已找不到')
+        if (!r.health) return null
+        const text = r.health.level === 'g' ? '齐全' : ('缺 ' + r.health.missing + ' 项')
+        return h('span', { style: S.tag(r.health.level === 'g' ? 'ok' : (r.health.level === 'r' ? 'bad' : 'warn')) }, text)
+      }
+
       return h('div', null,
-        h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' } },
-          h('span', { style: S.muted }, `在售商品 ${itemTotal} 个`),
-          loading ? h('span', { style: S.muted }, '读取中…') : null),
-        itemTotal === 0
-          ? h('div', { style: S.empty }, '暂无在售商品')
-          : h('div', null,
-            h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '12px' } },
-              pagedItems.map((it) => {
-                const cfg = linked.get(it.item_id)
-                const svc = cfg && cfg.service_id ? services.find((x) => x.id === cfg.service_id) : null
-                return h('div', {
-                  key: it.item_id,
-                  style: { border: '1px solid rgba(127,127,127,.22)', borderRadius: '12px', overflow: 'hidden', background: 'rgba(127,127,127,.04)', cursor: 'pointer' },
-                  onClick: () => onDetail(it),
-                },
-                  h('div', { style: { aspectRatio: '1 / 1', background: 'rgba(127,127,127,.12)', overflow: 'hidden' } },
-                    it.image_url
-                      ? h('img', { src: it.image_url, alt: it.title, loading: 'lazy', style: { width: '100%', height: '100%', objectFit: 'cover', display: 'block' } })
-                      : h('div', { style: { height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', opacity: 0.4 } }, '无图')),
-                  h('div', { style: { padding: '10px 12px' } },
-                    h('div', { style: { fontSize: '13px', fontWeight: 600, lineHeight: 1.35, height: '2.7em', overflow: 'hidden' } }, it.title || '(无标题)'),
-                    h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '8px' } },
-                      h('span', { style: { color: '#ff5000', fontWeight: 700, fontSize: '15px' } }, it.price || ''),
-                      h('span', { style: { fontSize: '12px', opacity: 0.6 } }, it.status || '')),
-                    h('div', { style: { display: 'flex', gap: '6px', marginTop: '8px', alignItems: 'center' } },
-                      h('span', { style: S.tag(svc && svc.enabled ? 'completed' : '') },
-                svc ? svc.name : '未绑客服'),
-                      h('button', {
-                        style: { marginLeft: 'auto', ...S.btn, padding: '3px 10px', fontSize: '12px' },
-                        onClick: (e) => { e.stopPropagation(); onConfigure(it) },
-                      }, '绑定客服'))))
-              })),
-            itemMaxPage > 1
-              ? h(Pager, { page: safeItemPage, maxPage: itemMaxPage, total: itemTotal, unit: '个', onChange: setItemPage })
-              : null)
+        h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', marginBottom: '10px' } },
+          chips.map((x) => h('button', {
+            key: x.key,
+            style: {
+              ...S.btn,
+              padding: '4px 12px',
+              fontSize: '12.5px',
+              borderRadius: '999px',
+              ...(filter === x.key ? { background: 'rgba(15,157,110,.14)', borderColor: 'rgba(15,157,110,.5)', color: '#0f9d6e', fontWeight: 600 } : {}),
+            },
+            onClick: () => { setFilter(x.key); setPage(1) },
+          }, x.n === undefined ? x.label : (x.label + ' ' + x.n))),
+          h('span', { style: { flex: 1 } }),
+          h('input', {
+            style: { ...S.input, width: '180px', flex: 'none' },
+            placeholder: '搜标题 / 商品 ID',
+            value: query,
+            onChange: (e) => { setQuery(e.target.value); setPage(1) },
+          }),
+          h('button', { style: S.btn, disabled: state.loading, onClick: load }, state.loading ? '读取中…' : '同步平台'),
+          h('button', {
+            style: { ...S.btn, background: '#0f9d6e', color: '#fff', border: 'none', fontWeight: 600 },
+            onClick: () => onOpen({ kind: 'new' }),
+          }, '+ 发布新商品')),
+
+        state.platformError
+          ? h('div', { style: { ...S.muted, marginBottom: '8px', color: '#d97706' } }, ('平台商品读取失败：' + state.platformError + '（下面只显示本地记录与草稿）'))
+          : null,
+        state.error ? h('div', { style: { color: '#dc2626', fontSize: '13px', marginBottom: '8px' } }, state.error) : null,
+
+        rows.length === 0
+          ? h('div', { style: S.empty }, state.loading ? '读取中…' : '没有匹配的商品')
+          : h('div', { style: { border: '1px solid rgba(127,127,127,.18)', borderRadius: '12px', overflow: 'hidden' } },
+            h('div', {
+              style: { display: 'grid', gridTemplateColumns: '52px minmax(0,1fr) 92px 96px 92px', gap: '12px', padding: '8px 14px', fontSize: '11.5px', opacity: 0.55, borderBottom: '1px solid rgba(127,127,127,.14)' },
+            }, h('span', null, ''), h('span', null, '商品'), h('span', null, '价格'), h('span', null, '状态'), h('span', null, '配置')),
+            paged.map((r) => h('div', {
+              key: r.key || r.itemId,
+              style: { display: 'grid', gridTemplateColumns: '52px minmax(0,1fr) 92px 96px 92px', gap: '12px', alignItems: 'center', padding: '10px 14px', borderBottom: '1px solid rgba(127,127,127,.09)', cursor: 'pointer' },
+              onClick: () => onOpen(r),
+            },
+              h('div', { style: { width: '46px', height: '46px', borderRadius: '8px', overflow: 'hidden', background: 'rgba(127,127,127,.12)', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none', opacity: r.kind === 'draft' ? 0.6 : 1 } },
+                r.image
+                  ? h('img', { src: r.image, alt: '', loading: 'lazy', style: { width: '100%', height: '100%', objectFit: 'cover' } })
+                  : h('span', { style: { fontSize: '16px', opacity: 0.4 } }, r.kind === 'draft' ? '稿' : '图')),
+              h('div', { style: { minWidth: 0 } },
+                h('div', { style: { fontSize: '13.5px', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, r.title || '(无标题)'),
+                h('div', { style: { fontSize: '11.5px', opacity: 0.55, marginTop: '2px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
+                  r.kind === 'draft'
+                    ? ((r.error ? '失败原因：' + r.error : '') || ('上次编辑 ' + (r.meta || '')))
+                    : [r.browseCount ? ('浏览 ' + r.browseCount) : '', r.wantCount ? ('想要 ' + r.wantCount) : '', r.area].filter(Boolean).join(' · '))),
+              h('span', { style: { color: '#ff5000', fontWeight: 700, fontVariantNumeric: 'tabular-nums' } }, r.price ? ('¥' + r.price) : ''),
+              healthTag(r),
+              h('span', { style: { fontSize: '12px', opacity: 0.6 } },
+                r.kind === 'draft' ? '' : (r.health ? (r.health.hasFloor ? '底线 ✓' : '无底线') : '')))),
+            maxPage > 1 ? h(Pager, { page: safePage, maxPage, total: rows.length, unit: '个', onChange: setPage }) : null)
+      )
+    }
+
+    // 商品详情：四段式，一段一个职责。
+    //  ① 平台只读（可刷新）  ② 本地可改（一次全提交）  ③ 缺什么  ④ 关联
+    function ProductDialog({ row, services, onClose, onChanged, onNotice }) {
+      const itemId = row.itemId || ''
+      const [state, setState] = useState({ loading: true, error: '', data: null })
+      const [cfg, setCfg] = useState({ serviceId: 0, minPrice: '', maxDiscount: '', knowledge: '', skills: '', aiEnabled: true })
+      const [busy, setBusy] = useState('')
+      const [priceEdit, setPriceEdit] = useState('')
+
+      const load = (refresh) => {
+        if (!itemId) return
+        setState((s) => ({ ...s, loading: true, error: '' }))
+        rpc({ op: 'productDetail', itemId, refresh: Boolean(refresh) }, 60000)
+          .then((d) => {
+            setState({ loading: false, error: d.ok === false ? String(d.error || '读取失败') : '', data: d })
+            const c = d.config || {}
+            setCfg({
+              serviceId: Number(c.service_id) || 0,
+              minPrice: c.min_price ? String(c.min_price) : '',
+              maxDiscount: c.max_discount ? String(c.max_discount) : '',
+              knowledge: String(c.knowledge || ''),
+              skills: String(c.skills || ''),
+              aiEnabled: c.ai_enabled !== 0,
+              version: Number(c.version) || 0,
+            })
+          })
+          .catch((err) => setState({ loading: false, error: String(err.message || err), data: null }))
+      }
+      useEffect(() => { load(false) }, [itemId])
+
+      const save = async () => {
+        setBusy('save')
+        try {
+          await rpc({
+            op: 'updateItem',
+            itemId,
+            expectVersion: cfg.version,
+            patch: {
+              serviceId: Number(cfg.serviceId) || 0,
+              minPrice: cfg.minPrice === '' ? 0 : Number(cfg.minPrice),
+              maxDiscount: cfg.maxDiscount === '' ? 0 : Number(cfg.maxDiscount),
+              knowledge: cfg.knowledge,
+              skills: cfg.skills,
+              aiEnabled: cfg.aiEnabled ? 1 : 0,
+            },
+          })
+          onNotice && onNotice('商品配置已保存')
+          onChanged && onChanged()
+          load(false)
+        } catch (err) {
+          const msg = String(err.message || err)
+          onNotice && onNotice(msg.includes('VERSION_CONFLICT') || msg.includes('重新加载') ? '别人先改了，已重新加载' : msg)
+          if (msg.includes('重新加载')) load(false)
+        } finally { setBusy('') }
+      }
+
+      const platform = state.data && state.data.detail
+      const health = (state.data && state.data.health) || {}
+      const missing = health.missing || []
+      const card = { border: '1px solid rgba(127,127,127,.16)', borderRadius: '12px', marginBottom: '12px', overflow: 'hidden' }
+      const head = (n, title, hint, right) => h('div', {
+        style: { display: 'flex', alignItems: 'center', gap: '8px', padding: '9px 14px', background: 'rgba(127,127,127,.05)' },
+      },
+        h('span', { style: { width: '18px', height: '18px', borderRadius: '50%', background: 'rgba(127,127,127,.4)', color: '#fff', fontSize: '11px', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' } }, String(n)),
+        h('span', { style: { fontSize: '13px', fontWeight: 700 } }, title),
+        h('span', { style: { fontSize: '11.5px', opacity: 0.5 } }, hint || ''),
+        h('span', { style: { flex: 1 } }),
+        right || null)
+
+      return h('div', { style: S.mask, onClick: onClose },
+        h('div', {
+          style: { ...S.modal, width: 'min(760px, 94vw)', maxHeight: '88vh', display: 'flex', flexDirection: 'column', textAlign: 'left', padding: '16px 18px' },
+          onClick: (e) => e.stopPropagation(),
+        },
+          h('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '12px' } },
+            h('h3', { style: { ...S.title, fontSize: '16px', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
+              ('商品详情 · ' + (row.title || itemId))),
+            h('button', { style: S.btn, onClick: onClose }, '关闭')),
+
+          h('div', { style: { overflow: 'auto', flex: 1 } },
+            state.loading && !state.data ? h('div', { style: S.empty }, '读取中…')
+              : state.error ? h('div', { style: { color: '#dc2626', fontSize: '13px' } }, state.error)
+                : [
+                  // ① 平台数据
+                  h('div', { key: 'p', style: card },
+                    head(1, '平台数据', '只读' + (state.data && state.data.detailSource === 'cache' ? ' · 缓存' : ''), 
+                      h('button', { style: { ...S.btn, padding: '3px 10px', fontSize: '12px' }, disabled: state.loading, onClick: () => load(true) }, '刷新')),
+                    h('div', { style: { padding: '14px' } },
+                      platform ? [
+                        h('div', { style: { display: 'flex', gap: '14px' } },
+                          platform.images && platform.images[0]
+                            ? h('img', { src: platform.images[0], alt: '', style: { width: '88px', height: '88px', objectFit: 'cover', borderRadius: '10px', flex: 'none' } })
+                            : null,
+                          h('div', { style: { flex: 1, minWidth: 0 } },
+                            h('div', { style: { display: 'flex', alignItems: 'baseline', gap: '10px', flexWrap: 'wrap' } },
+                              h('span', { style: { color: '#ff5000', fontSize: '20px', fontWeight: 700 } }, platform.price ? ('¥' + platform.price) : '面议'),
+                              h('span', { style: S.tag(platform.statusCode === '0' ? 'ok' : '') }, platform.status || '未知状态'),
+                              platform.categoryName ? h('span', { style: S.tag() }, platform.categoryName) : null),
+                            h('div', { style: { display: 'flex', gap: '18px', marginTop: '8px', fontSize: '12px' } },
+                              [['浏览', platform.browseCount], ['想要', platform.wantCount], ['库存', platform.quantity], ['收藏', platform.collectCount]]
+                                .map(([k, v]) => h('div', { key: k }, h('div', { style: { fontWeight: 700, fontVariantNumeric: 'tabular-nums' } }, String(v ?? 0)), h('div', { style: { opacity: 0.5, fontSize: '11px' } }, k))))),
+                        ),
+                        h('div', { style: { display: 'flex', gap: '8px', marginTop: '12px', flexWrap: 'wrap' } },
+                          h('input', {
+                            style: { ...S.input, width: '100px', flex: 'none' },
+                            placeholder: '新价格',
+                            value: priceEdit,
+                            onChange: (e) => setPriceEdit(e.target.value),
+                          }),
+                          h('button', {
+                            style: S.btn,
+                            disabled: !priceEdit || busy === 'price' || platform.statusCode !== '0',
+                            title: platform.statusCode !== '0' ? '只有在售商品能改价' : '',
+                            onClick: async () => {
+                              if (!window.confirm('确认把价格改成 ¥' + priceEdit + '？这是真实写操作。')) return
+                              setBusy('price')
+                              try {
+                                await rpc({ op: 'itemUpdate', itemId, patch: { price: Number(priceEdit) } }, 60000)
+                                setPriceEdit('')
+                                onNotice && onNotice('价格已更新')
+                                load(true)
+                              } catch (err) { onNotice && onNotice('改价失败：' + String(err.message || err)) } finally { setBusy('') }
+                            },
+                          }, '改价格'),
+                          h('button', {
+                            style: S.btn,
+                            disabled: busy === 'polish' || platform.statusCode !== '0',
+                            onClick: async () => {
+                              setBusy('polish')
+                              try {
+                                await rpc({ op: 'itemPolish', itemId }, 60000)
+                                onNotice && onNotice('已擦亮')
+                              } catch (err) { onNotice && onNotice('擦亮失败：' + String(err.message || err)) } finally { setBusy('') }
+                            },
+                          }, '擦亮'),
+                          h('button', {
+                            style: { ...S.btn, color: '#dc2626' },
+                            disabled: busy === 'delist' || platform.statusCode !== '0',
+                            onClick: async () => {
+                              if (!window.confirm('确认下架这个商品？下架后要上架得去闲鱼 App 操作。')) return
+                              setBusy('delist')
+                              try {
+                                await rpc({ op: 'itemDelist', itemId }, 60000)
+                                onNotice && onNotice('已下架')
+                                load(true)
+                              } catch (err) { onNotice && onNotice('下架失败：' + String(err.message || err)) } finally { setBusy('') }
+                            },
+                          }, '下架')),
+                        h('div', { style: { fontSize: '11.5px', opacity: 0.5, marginTop: '8px' } },
+                          '编辑走闲鱼接口，都是真实写操作。已下架商品不能改——编辑会把它在平台上静默重新上架。'),
+                      ] : h('div', { style: { ...S.muted } }, '平台数据读取失败，只剩本地配置')),
+                  ),
+                  // ② 本地配置
+                  h('div', { key: 'c', style: card },
+                    head(2, '本地配置', '一次提交所有字段'),
+                    h('div', { style: { padding: '14px' } },
+                      h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0 14px' } },
+                        h('div', null,
+                          h('label', { style: S.label }, '绑定客服'),
+                          h('select', {
+                            style: S.input,
+                            value: String(cfg.serviceId || 0),
+                            onChange: (e) => setCfg({ ...cfg, serviceId: Number(e.target.value) }),
+                          },
+                            h('option', { value: '0' }, '不绑定（不自动回复）'),
+                            (services || []).map((s) => h('option', { key: s.id, value: String(s.id) }, s.name)))),
+                        h('div', null,
+                          h('label', { style: S.label }, 'AI 自动回复'),
+                          h('label', { style: { display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', paddingTop: '8px' } },
+                            h('input', { type: 'checkbox', checked: cfg.aiEnabled, onChange: (e) => setCfg({ ...cfg, aiEnabled: e.target.checked }) }),
+                            '为该商品开启'))),
+                      h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0 14px', marginTop: '12px' } },
+                        h('div', null,
+                          h('label', { style: S.label }, '议价底线（分）'),
+                          h('input', {
+                            style: S.input, placeholder: '留空 = 不设底线', value: cfg.minPrice,
+                            onChange: (e) => setCfg({ ...cfg, minPrice: e.target.value.replace(/[^0-9]/g, '') }),
+                          }),
+                          h('div', { style: { fontSize: '11px', opacity: 0.5, marginTop: '3px' } }, '留空 AI 会直接按买家说的价降')),
+                        h('div', null,
+                          h('label', { style: S.label }, '最大让价（分）'),
+                          h('input', {
+                            style: S.input, placeholder: '可留空', value: cfg.maxDiscount,
+                            onChange: (e) => setCfg({ ...cfg, maxDiscount: e.target.value.replace(/[^0-9]/g, '') }),
+                          }))),
+                      h('label', { style: { ...S.label, marginTop: '12px' } }, '关联技能'),
+                      h('input', {
+                        style: S.input, value: cfg.skills, placeholder: 'xianyu-customer-service, quarkclouddrive',
+                        onChange: (e) => setCfg({ ...cfg, skills: e.target.value }),
+                      }),
+                      h('label', { style: { ...S.label, marginTop: '12px' } }, '商品资料（AI 回答买家的核心）'),
+                      h('textarea', {
+                        style: { ...S.input, minHeight: '90px', resize: 'vertical', lineHeight: 1.6 },
+                        value: cfg.knowledge,
+                        onChange: (e) => setCfg({ ...cfg, knowledge: e.target.value }),
+                      }),
+                      h('div', { style: { display: 'flex', justifyContent: 'flex-end', marginTop: '10px' } },
+                        h('button', {
+                          style: { ...S.btn, background: '#0f9d6e', color: '#fff', border: 'none', fontWeight: 600 },
+                          disabled: busy === 'save',
+                          onClick: save,
+                        }, busy === 'save' ? '保存中…' : '保存配置')))),
+                  // ③ 健康检查
+                  h('div', { key: 'h', style: card },
+                    head(3, '健康检查', '实时'),
+                    h('div', { style: { padding: '10px 14px' } },
+                      missing.length === 0
+                        ? h('div', { style: { fontSize: '13px', color: '#0f9d6e' } }, '三项都齐了')
+                        : missing.map((m, i) => h('div', {
+                          key: i,
+                          style: { display: 'flex', alignItems: 'center', gap: '8px', padding: '6px 0', fontSize: '13px' },
+                        },
+                          h('span', { style: { width: '7px', height: '7px', borderRadius: '50%', background: m.ok ? '#0f9d6e' : '#dc2626', flex: 'none' } }),
+                          h('span', { style: { flex: 1 } }, m.label || m.code || String(m)),
+                          m.ok ? null : h('span', { style: { fontSize: '11px', opacity: 0.5 } }, '需处理'))))),
+                  // ④ 关联
+                  h('div', { key: 'r', style: card },
+                    head(4, '关联', ''),
+                    h('div', { style: { padding: '12px 14px', display: 'flex', gap: '8px', flexWrap: 'wrap', fontSize: '12.5px' } },
+                      h('span', { style: S.tag() }, ('发布记录 ' + ((state.data && state.data.drafts && state.data.drafts.length) || 0))),
+                      h('span', { style: S.tag() }, ('商品 ID ' + itemId)))),
+                ]))
+      )
+    }
+
+    // 发布新商品。核心两条：自动存草稿（关掉再回来还在）+ 预检随打随算。
+    function PublishDialog({ onClose, onPublished, onNotice }) {
+      const [id, setId] = useState(0)
+      const [f, setF] = useState({
+        title: '', desc: '', images: [], price: '', original_price: '',
+        delivery: '无需邮寄', post_price: '', cat_id: '', cat_name: '', channel_cat_id: '', tb_cat_id: '',
+      })
+      const [cat, setCat] = useState({ busy: false, error: '', confidence: null })
+      const [pre, setPre] = useState({ ok: false, blocking: [], warning: [] })
+      const [busy, setBusy] = useState('')
+      const set = (k, v) => setF((cur) => ({ ...cur, [k]: v }))
+
+      const recompute = (current, draftId) => {
+        if (!draftId) {
+          setPre({ ok: false, blocking: [{ code: 'title.empty', message: '先填标题和描述' }], warning: [] })
+          return
+        }
+        rpc({ op: 'draftPreflight', id: draftId })
+          .then((r) => setPre(r || { ok: false, blocking: [], warning: [] }))
+          .catch(() => setPre({ ok: false, blocking: [], warning: [] }))
+      }
+
+      // 自动存草稿：800ms 防抖，首次保存拿到 id 之后原地更新。
+      const saveRef = useRef({ id: 0, timer: null })
+      const scheduleSave = (next) => {
+        if (saveRef.current.timer) clearTimeout(saveRef.current.timer)
+        saveRef.current.timer = setTimeout(async () => {
+          try {
+            const r = await rpc({ op: 'draftSave', id: saveRef.current.id, fields: next })
+            if (r && r.id) {
+              saveRef.current.id = r.id
+              setId((cur) => cur || r.id)
+              recompute(next, r.id)
+            }
+          } catch { /* 自动保存失败不打断输入 */ }
+        }, 800)
+      }
+      const change = (k, v) => {
+        const next = { ...f, [k]: v }
+        setF(next)
+        scheduleSave(next)
+      }
+
+      const detectCategory = async () => {
+        if (!f.title.trim()) { setCat({ busy: false, error: '先填标题', confidence: null }); return }
+        setCat({ busy: true, error: '', confidence: null })
+        try {
+          const r = await rpc({ op: 'categoryRecommend', title: f.title }, 60000)
+          if (!r || !r.catId) { setCat({ busy: false, error: '接口没有返回可用分类', confidence: null }); return }
+          const next = {
+            ...f, cat_id: r.catId, cat_name: r.catName,
+            channel_cat_id: r.channelCatId, tb_cat_id: r.tbCatId || '',
+          }
+          setF(next)
+          setCat({ busy: false, error: '', confidence: r.confidence })
+          scheduleSave(next)
+        } catch (err) {
+          setCat({ busy: false, error: String(err.message || err), confidence: null })
+        }
+      }
+
+      const addImage = async (e) => {
+        const file = e.target.files && e.target.files[0]
+        if (!file || !file.path) return
+        const next = { ...f, images: [...f.images, file.path] }
+        setF(next)
+        scheduleSave(next)
+      }
+
+      const doPublish = async (confirmWarnings) => {
+        if (!saveRef.current.id) { onNotice && onNotice('先填点内容'); return }
+        setBusy('publish')
+        try {
+          const r = await rpc({ op: 'draftPublish', id: saveRef.current.id, confirmWarnings: Boolean(confirmWarnings) }, 180000)
+          if (r.ok) {
+            onNotice && onNotice('已提交到闲鱼，待平台审核')
+            onPublished && onPublished(r.itemId)
+            onClose()
+            return
+          }
+          if (r.needsConfirm) {
+            const lines = (r.warning || []).map((w) => '· ' + w.message).join(NL)
+            if (window.confirm('还有 ' + r.warning.length + ' 项没配好：' + NL + lines + NL + NL + '仍然要发布吗？')) {
+              await doPublish(true)
+              return
+            }
+          } else {
+            const msg = (r.blocking || []).map((b) => '· ' + b.message).join(NL)
+            setPre({ ok: false, blocking: r.blocking || [], warning: r.warning || [] })
+            if (r.status === 'unknown') {
+              window.alert('结果未知：请求超时，商品可能已经发出去了。' + NL + '请先到闲鱼 App 确认，不要直接重试。')
+            } else if (msg) {
+              onNotice && onNotice('还不能发布：' + ((r.blocking || [])[0] || {}).message)
+            }
+          }
+        } catch (err) {
+          onNotice && onNotice('发布出错：' + String(err.message || err))
+        } finally { setBusy('') }
+      }
+
+      return h('div', { style: S.mask, onClick: onClose },
+        h('div', {
+          style: { ...S.modal, width: 'min(720px, 94vw)', maxHeight: '90vh', display: 'flex', flexDirection: 'column', textAlign: 'left', padding: '16px 18px' },
+          onClick: (e) => e.stopPropagation(),
+        },
+          h('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '12px' } },
+            h('h3', { style: { ...S.title, fontSize: '16px', flex: 1 } }, '发布新商品'),
+            h('span', { style: S.tag(id ? 'ok' : '') }, id ? '草稿已保存' : '草稿'),
+            h('button', { style: S.btn, onClick: onClose }, '关闭')),
+          h('div', { style: { overflow: 'auto', flex: 1 } },
+            h('label', { style: S.label }, '标题'),
+            h('input', { style: S.input, value: f.title, onChange: (e) => change('title', e.target.value), placeholder: '商品标题' }),
+            h('label', { style: { ...S.label, marginTop: '12px' } }, '描述'),
+            h('textarea', {
+              style: { ...S.input, minHeight: '110px', resize: 'vertical', lineHeight: 1.6 },
+              value: f.desc, placeholder: '描述一下宝贝的品牌型号、货品来源…',
+              onChange: (e) => change('desc', e.target.value),
+            }),
+            h('div', { style: { fontSize: '11.5px', opacity: 0.5, textAlign: 'right' } }, (f.desc.length + ' / 1500')),
+            h('label', { style: { ...S.label, marginTop: '12px' } }, ('图片（' + f.images.length + ' / 9，第一张是首图）')),
+            h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' } },
+              f.images.map((p, i) => h('div', {
+                key: p + i,
+                style: { width: '64px', height: '64px', borderRadius: '8px', background: 'rgba(127,127,127,.12)', position: 'relative', fontSize: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+                title: p,
+              }, i + 1),
+              f.images.length < 9 ? h('label', {
+                style: { width: '64px', height: '64px', borderRadius: '8px', border: '1.5px dashed rgba(127,127,127,.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', fontSize: '20px', opacity: 0.6 },
+              }, '+', h('input', { type: 'file', accept: 'image/*', style: { display: 'none' }, onChange: addImage })) : null),
+            h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0 14px', marginTop: '12px' } },
+              h('div', null,
+                h('label', { style: S.label }, '售价（元）'),
+                h('input', { style: S.input, value: f.price, onChange: (e) => change('price', e.target.value.replace(/[^0-9.]/g, '')) })),
+              h('div', null,
+                h('label', { style: S.label }, '原价（可选，须 ≥ 售价）'),
+                h('input', { style: S.input, value: f.original_price, onChange: (e) => change('original_price', e.target.value.replace(/[^0-9.]/g, '')) }))),
+            h('label', { style: { ...S.label, marginTop: '12px' } }, '发货方式'),
+            h('select', { style: S.input, value: f.delivery, onChange: (e) => change('delivery', e.target.value) },
+              ['无需邮寄', '包邮', '一口价', '按距离计费', '运费模板'].map((x) => h('option', { key: x, value: x }, x))),
+            f.delivery === '一口价'
+              ? h('input', { style: { ...S.input, marginTop: '8px', width: '120px' }, placeholder: '运费（元）', value: f.post_price, onChange: (e) => change('post_price', e.target.value.replace(/[^0-9.]/g, '')) })
+              : null,
+            h('label', { style: { ...S.label, marginTop: '12px' } }, '分类'),
+            h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' } },
+              h('div', {
+                style: { flex: 1, padding: '7px 10px', borderRadius: '8px', border: '1px solid rgba(127,127,127,.25)', fontSize: '13px' },
+              }, f.cat_name || '还没确定（发布前必须确定，不会自动兜底）',
+                cat.confidence !== null ? h('span', { style: { fontSize: '11px', opacity: 0.5, marginLeft: '8px' } }, ('置信度 ' + cat.confidence)) : null),
+              h('button', { style: S.btn, disabled: cat.busy, onClick: detectCategory }, cat.busy ? '识别中…' : '自动识别')),
+            cat.error ? h('div', { style: { fontSize: '12px', color: '#d97706', marginTop: '4px' } }, cat.error) : null,
+            h('div', { style: { fontSize: '11.5px', opacity: 0.5, marginTop: '4px' } }, '只传标题给平台，不上传图片；不会每打一个字就重传一遍。'),
+            // 预检
+            h('div', { style: { marginTop: '14px', border: '1px solid rgba(127,127,127,.16)', borderRadius: '10px', padding: '10px 12px' } },
+              h('div', { style: { fontSize: '12.5px', fontWeight: 700, marginBottom: '6px' } }, '预检'),
+              pre.blocking.length === 0 && pre.warning.length === 0
+                ? h('div', { style: { fontSize: '12.5px', opacity: 0.5 } }, '填了内容会实时检查')
+                : [
+                  pre.blocking.map((b, i) => h('div', { key: 'b' + i, style: { fontSize: '12.5px', color: '#dc2626', padding: '2px 0' } }, ('✕ ' + b.message))),
+                  pre.warning.map((w, i) => h('div', { key: 'w' + i, style: { fontSize: '12.5px', color: '#d97706', padding: '2px 0' } }, ('! ' + w.message))),
+                ])),
+          h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', marginTop: '12px' } },
+            h('span', { style: { fontSize: '11.5px', opacity: 0.5 } },
+              (pre.warning.length ? (pre.warning.length + ' 项未配置') : '预检通过')),
+            h('span', { style: { flex: 1 } }),
+            h('button', { style: S.btn, onClick: onClose }, '存草稿并关闭'),
+            h('button', {
+              style: { ...S.btn, background: '#0f9d6e', color: '#fff', border: 'none', fontWeight: 600 },
+              disabled: busy === 'publish' || !pre.ok,
+              onClick: () => doPublish(false),
+            }, busy === 'publish' ? '发布中…' : '发布'))))
       )
     }
 
@@ -2498,6 +2960,8 @@ h('span', { style: { ...S.muted, flex: 'none' } }, fmtTime(activeChat.ts))),
       const [selfAvatar, setSelfAvatar] = useState('')
       const [orderDetailId, setOrderDetailId] = useState(null)
       const [itemDetailItem, setItemDetailItem] = useState(null)
+      // 商品详情/发布用一个入口：kind=new 是发布新商品，其余是打开某个商品。
+      const [productOpen, setProductOpen] = useState(null)
       const [agentConfig, setAgentConfig] = useState(null)
       const [busy, setBusy] = useState('')
       const [error, setError] = useState('')
@@ -2664,6 +3128,7 @@ h('span', { style: { ...S.muted, flex: 'none' } }, fmtTime(activeChat.ts))),
       function openOrderDetail(order) { setOrderDetailId(order.order_no) }
 
       function openItemDetail(item) { setItemDetailItem(item) }
+    function openProduct(row) { setProductOpen(row || { kind: 'new' }) }
 
       function editCard(card) {
         setEditingCard(card.id)
@@ -3296,11 +3761,7 @@ h('span', { style: { ...S.muted, flex: 'none' } }, fmtTime(activeChat.ts))),
           onCancelEdit: () => { setEditingCard(null); setDraft(EMPTY_CARD) },
           busy,
         }) : null,
-        tab === 'items' ? h(ItemsTab, {
-          items, shopItems, agentList, settings, services, loading: busy === 'shop',
-          onDetail: openItemDetail,
-          onConfigure: (it) => setBindItem(it),
-        }) : null,
+        tab === 'items' ? h(ProductsTab, { onOpen: openProduct }) : null,
         tab === 'services' ? h(ServicesTab, {
           services, items,
           onCreate: () => setServiceDialog({ service: null }),
@@ -3331,11 +3792,23 @@ h('span', { style: { ...S.muted, flex: 'none' } }, fmtTime(activeChat.ts))),
         loginOpen ? h(LoginDialog, { login, onClose: closeLogin }) : null,
         orderDetailId ? h(OrderDetailDialog, { orderId: orderDetailId, onClose: () => setOrderDetailId(null) }) : null,
         itemDetailItem ? h(ItemDetailDialog, { item: itemDetailItem, onClose: () => setItemDetailItem(null) }) : null,
+        productOpen && productOpen.kind === 'new' ? h(PublishDialog, {
+          onClose: () => setProductOpen(null),
+          onPublished: () => { setProductOpen(null); refresh() },
+          onNotice: setNotice,
+        }) : null,
+        productOpen && productOpen.kind !== 'new' ? h(ProductDialog, {
+          row: productOpen,
+          services,
+          onClose: () => setProductOpen(null),
+          onChanged: refresh,
+          onNotice: setNotice,
+        }) : null,
         agentConfig ? h(AgentConfigDialog, {
           item: agentConfig.item,
           agents: agentList,
           skills: skillList,
-          current: { agentPreset: agentConfig.agentPreset, skills: agentConfig.current.skills || '' },
+          current: { agentPreset: agentConfig.agentPreset, skills: (agentConfig.current && agentConfig.current.skills) || '' },
           onSave: saveAgentConfig,
           onClose: () => setAgentConfig(null),
         }) : null,

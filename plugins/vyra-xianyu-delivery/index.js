@@ -35,6 +35,10 @@ import { nextControl, manualGate, manualSuffix } from './lib/manual.js'
 import { createOwnerAsk } from './lib/ask-owner.js'
 import { resolveCsTools } from './lib/tool-policy.js'
 import { precheckItem, precheckShop } from './lib/precheck.js'
+import { preflightDraft } from './lib/preflight.js'
+import {
+  DRAFT_STATUS_TEXT, buildPublishPayload, canPublish, newDraftKey, summarizeItemDetail,
+} from './lib/draft.js'
 import { shouldSelfCheck, formatSelfCheck, SELFCHECK_SETTING } from './lib/selfcheck.js'
 
 export const name = 'dsh-vyra-xianyu-delivery'
@@ -76,6 +80,117 @@ export function apply(ctx, config = {}) {
 
   const store = createStore(cfg.dataFile)
   const cli = createCli({ command: cfg.cliCommand, prefix: cfg.cliPrefix })
+
+  /**
+   * 合并视图的一行：平台数据 + 本地配置 + 健康度。
+   * 孤儿（本地有平台没）不丢，标出来让用户决定。
+   */
+  function productsRow({ itemId, platform, config, store: s, acc, orphan = false }) {
+    const tags = []
+    for (const r of ['r3', 'r4', 'r5']) {
+      for (const t of (platform?.fishTags?.[r]?.tagList || [])) {
+        // type:'img' 是内部图标 key（24hsIcon / nfrIcon），显示给人看只会一头雾水。
+        if (t?.data?.type === 'img') continue
+        if (t?.data?.content) tags.push(String(t.data.content))
+      }
+    }
+    const health = precheckItem({ store: s, itemId, accountId: acc })
+    const missing = Array.isArray(health?.missing) ? health.missing.length : 0
+    return {
+      key: itemId,
+      kind: 'item',
+      itemId,
+      title: String(platform?.title || config?.title || itemId),
+      image: String(platform?.image?.url || platform?.image || ''),
+      price: String(platform?.price ?? ''),
+      area: String(platform?.area || ''),
+      statusCode: orphan ? '1' : String(platform?.item_status ?? platform?.itemStatus ?? ''),
+      statusText: orphan ? '平台上已找不到' : (String(platform?.item_status_str || platform?.itemStatusStr || '') || '在售'),
+      orphan,
+      tags: tags.slice(0, 4),
+      wantCount: Number(platform?.want_count ?? platform?.wantCnt ?? 0) || 0,
+      browseCount: Number(platform?.browse_count ?? platform?.browseCnt ?? 0) || 0,
+      health: {
+        level: orphan ? 'n' : (missing === 0 ? 'g' : (missing >= 2 ? 'r' : 'y')),
+        missing,
+        boundService: Boolean(Number(config?.service_id)),
+        hasFloor: Boolean(Number(config?.min_price)),
+      },
+      meta: String(config?.updated_at || ''),
+    }
+  }
+
+  /** 草稿预检：把库里的配置和商品健康一起喂给纯函数。 */
+  function draftPreflightOf(draft) {
+    const acc = account()
+    const linked = draft.item_id ? (store.getItem(draft.item_id, acc) || {}) : {}
+    const merged = {
+      ...draft,
+      min_price: linked.min_price ?? 0,
+      service_id: linked.service_id ?? 0,
+      cardCount: (store.listCards(acc) || []).filter(
+        (c) => c.enabled === 1 && String(c.item_id) === String(draft.item_id),
+      ).length,
+    }
+    return preflightDraft({ draft: merged, editing: Boolean(draft.item_id) })
+  }
+
+  /**
+   * 真发布。三层幂等：
+   *   L1 claimDraft 的 CAS（连点两次只有一个能进）
+   *   L2 uniqueCode 用草稿的 draft_key（发出去还认得回来）
+   *   L3 unknown 状态禁止重试（可能已经发出去了）
+   */
+  async function publishDraft(draft, { confirmWarnings = false } = {}) {
+    if (!canPublish(draft.status)) {
+      return {
+        ok: false,
+        status: draft.status,
+        blocking: [{ code: 'status', message: `当前状态「${DRAFT_STATUS_TEXT[draft.status] || draft.status}」不能发布` }],
+      }
+    }
+    const pre = draftPreflightOf(draft)
+    if (!pre.ok) return { ok: false, status: draft.status, blocking: pre.blocking }
+    if (pre.warning.length && !confirmWarnings) {
+      return { ok: false, status: draft.status, needsConfirm: true, warning: pre.warning, blocking: [] }
+    }
+    // 先落库再发请求：进程崩了也不会留下「不知道发没发」的黑洞。
+    if (!store.claimDraft(draft.id)) {
+      return { ok: false, status: 'publishing', blocking: [{ code: 'busy', message: '这一单正在发布中' }] }
+    }
+    const images = (() => {
+      try { return JSON.parse(draft.images || '[]') } catch { return [] }
+    })()
+    try {
+      const payload = buildPublishPayload({ draft, images })
+      const r = await cli.publishItem({
+        title: draft.title,
+        desc: draft.desc,
+        images,
+        price: Number(draft.price) || 0,
+        originalPrice: Number(draft.original_price) || undefined,
+        delivery: draft.delivery,
+        postPrice: Number(draft.post_price) || 0,
+        locationJson: draft.addr_json && draft.addr_json !== '{}' ? draft.addr_json : '',
+      })
+      const itemId = String(r?.item_id || r?.itemId || '')
+      if (!itemId) {
+        // 平台说成功却没给 itemId —— 商品很可能已经存在，绝不能当失败重试。
+        store.markDraftUnknown(draft.id, { code: 'NO_ITEM_ID', message: '平台未返回商品 ID' })
+        return { ok: false, status: 'unknown', blocking: [{ code: 'no_item_id', message: '平台未返回商品 ID，请到闲鱼确认' }] }
+      }
+      store.markDraftSubmitted(draft.id, { itemId, redirectUrl: String(r?.redirect_url || '') })
+      return { ok: true, status: 'submitted', itemId, payload }
+    } catch (err) {
+      const msg = String(err?.message || err)
+      // 超时 / 网络中断：结果未知。明确失败才允许重试。
+      const unknown = /timeout|超时|ETIMEDOUT|ECONNRESET|socket hang up|网络/i.test(msg)
+      if (unknown) store.markDraftUnknown(draft.id, { code: 'NETWORK', message: msg })
+      else store.markDraftFailed(draft.id, { code: 'PUBLISH', message: msg })
+      return { ok: false, status: unknown ? 'unknown' : 'failed', blocking: [{ code: 'publish', message: msg }] }
+    }
+  }
+
   // 常驻 IM 通道：chats/history/send 复用一条连接，不再每条命令起一个新进程。
   const im = createIm({ command: cfg.cliCommand || 'uv', prefix: cfg.cliPrefix ?? defaultPrefix(), logger: log })
 
@@ -1804,9 +1919,49 @@ export function apply(ctx, config = {}) {
         // 带 page 就走分页（返回 { rows, total, page, pageSize }），否则保持旧的数组返回。
         return body.page ? store.pageOrders(Number(body.page), Number(body.pageSize) || 20, account())
           : store.recentOrders(Number(body.limit) || 50, account())
-      case 'deliveries':
-        return body.page ? store.pageDeliveries(Number(body.page), Number(body.pageSize) || 20, account())
-          : store.recentDeliveries(Number(body.limit) || 100, account())
+      case 'deliveries': {
+        const limit = Number(body.limit) || 100
+        const page = body.page ? store.pageDeliveries(Number(body.page), Number(body.pageSize) || 20, account())
+          : null
+        const rows = page ? page.rows : store.recentDeliveries(limit, account())
+        // 买家/商品/金额来自 orders 表。老记录或平台订单还没落库时这几列是空的，
+        // 界面上就是「买家 商品 金额都没有值」。这里补一次兜底：
+        // 空着的订单号去平台查一遍并落库，再回填到这一页的行上。
+        const missing = [...new Set(rows.filter((r) => !r.buyer_id && r.order_no).map((r) => String(r.order_no)))]
+        if (missing.length) {
+          const filled = new Map()
+          for (const orderNo of missing.slice(0, 20)) {
+            try {
+              const detail = await cli.orderDetail(orderNo)
+              const o = detail?.order || detail
+              if (o && (o.buyer_id || o.buyerId)) {
+                store.upsertPlatformOrder({
+                  order_no: orderNo,
+                  item_id: o.item_id || o.itemId || '',
+                  buyer_id: o.buyer_id || o.buyerId || '',
+                  buyer_nick: o.buyer_nick || o.buyerNick || '',
+                  amount: o.amount || o.soldPrice || o.total_amount || '',
+                  quantity: o.quantity || 1,
+                  status: o.status || o.order_status || '',
+                }, account())
+                filled.set(orderNo, true)
+              } else {
+                // 没法补：至少把平台给的买家昵称挂上，别让整列空着。
+                if (o?.buyer_nick || o?.buyerNick) filled.set(orderNo, { buyerNick: o.buyer_nick || o.buyerNick })
+              }
+            } catch (err) {
+              log(`delivery backfill ${orderNo} failed: ${err?.message || err}`)
+            }
+          }
+          if (filled.size) {
+            const fresh = page ? store.pageDeliveries(Number(body.page), Number(body.pageSize) || 20, account())
+              : { rows: store.recentDeliveries(limit, account()) }
+            if (page) page.rows = fresh.rows
+            else rows = fresh.rows
+          }
+        }
+        return page || rows
+      }
       case 'cards':
         return store.listCards(account())
       case 'updateCard':
@@ -2260,7 +2415,7 @@ export function apply(ctx, config = {}) {
         return cid ? store.recentReplyLog(cid, limit) : []
       }
       case 'setItemFloor': {
-        // 议价底线（按商品）。minPrice = 0 表示取消底线。
+        // 保留为 updateItem 的薄封装：老的 tool/脚本还在调。
         const itemId = String(body.itemId || '')
         if (!itemId) throw new Error('缺少 itemId')
         const minPrice = Math.max(0, Math.trunc(Number(body.minPrice) || 0))
@@ -2268,15 +2423,206 @@ export function apply(ctx, config = {}) {
         if (maxDiscount && minPrice && maxDiscount >= minPrice) {
           throw new Error('最大让价必须小于最低到手价')
         }
-        store.setItem({
-          accountId: account(),
-          itemId,
-          title: String(body.title || store.getItem(itemId, account())?.title || itemId),
-          skills: String(body.skills || store.getItem(itemId, account())?.skills || ''),
-          minPrice,
-          maxDiscount,
-        })
+        store.updateItem({ itemId, accountId: account(), patch: { minPrice, maxDiscount } })
         return { ok: true, itemId, minPrice, maxDiscount }
+      }
+      // ---- 商品：合并视图 / 详情 / 唯一配置写入口 ----
+      case 'products': {
+        // 一次回答三件事：平台是什么样、本地配齐没有、要不要处理。
+        // 以前面板靠内存 join 拼，孤儿商品（本地有平台没有）会静默消失。
+        const acc = account()
+        if (!acc) return { items: [], counts: {}, platformOk: false, platformError: '未登录' }
+        const local = store.listItems(acc)
+        const drafts = store.listDrafts({ accountId: acc })
+        let platform = []
+        let platformError = ''
+        try {
+          const page = await cli.items(100)
+          platform = Array.isArray(page?.items) ? page.items : (Array.isArray(page) ? page : [])
+        } catch (err) {
+          platformError = String(err?.message || err)
+        }
+        const byId = new Map(local.map((it) => [String(it.item_id), it]))
+        const rows = []
+        const seen = new Set()
+
+        for (const it of platform) {
+          const itemId = String(it.item_id || it.itemId || '')
+          if (!itemId) continue
+          seen.add(itemId)
+          rows.push(productsRow({ itemId, platform: it, config: byId.get(itemId) || null, store, acc }))
+        }
+        // 本地有、平台没有：不再丢掉，标出来让用户决定清不清本地记录。
+        for (const it of local) {
+          const itemId = String(it.item_id)
+          if (seen.has(itemId)) continue
+          rows.push(productsRow({ itemId, platform: null, config: it, store, acc, orphan: true }))
+        }
+        for (const d of drafts) {
+          rows.push({
+            key: `draft:${d.id}`,
+            kind: 'draft',
+            itemId: String(d.item_id || ''),
+            draftId: d.id,
+            title: String(d.title || '(未命名草稿)'),
+            image: '',
+            price: String(d.price || ''),
+            statusText: DRAFT_STATUS_TEXT[d.status] || d.status,
+            status: d.status,
+            error: String(d.error || ''),
+            health: null,
+            meta: String(d.updated_at || ''),
+          })
+        }
+        const counts = {
+          all: rows.length,
+          online: rows.filter((r) => r.kind === 'item' && !r.orphan && r.statusCode === '0').length,
+          risk: rows.filter((r) => r.health && r.health.level !== 'g').length,
+          offline: rows.filter((r) => r.kind === 'item' && (r.orphan || r.statusCode === '1')).length,
+          draft: rows.filter((r) => r.kind === 'draft' && ['draft', 'publishing', 'unknown'].includes(r.status)).length,
+          failed: rows.filter((r) => r.kind === 'draft' && r.status === 'failed').length,
+        }
+        return { items: rows, counts, platformOk: !platformError, platformError }
+      }
+      case 'productDetail': {
+        // 详情页一次拿全：平台数据（可缓存）、本地配置、健康、发布记录。
+        const itemId = String(body.itemId || '')
+        const acc = account()
+        if (!itemId) throw new Error('缺少 itemId')
+        const config = store.getItem(itemId, acc) || null
+        let detail = null
+        let detailSource = 'none'
+        if (!body.refresh) {
+          const cached = store.getItemDetail(itemId)
+          if (cached) { detail = cached; detailSource = 'cache' }
+        }
+        if (!detail) {
+          try {
+            const raw = await cli.itemDetail(itemId)
+            detail = summarizeItemDetail(raw)
+            detailSource = 'platform'
+            try {
+              store.saveItemDetail({ itemId, accountId: acc, payload: JSON.stringify(detail) })
+            } catch (err) {
+              log(`商品详情缓存失败：${err?.message || err}`)
+            }
+          } catch (err) {
+            return {
+              ok: false,
+              itemId,
+              config,
+              detail: null,
+              error: String(err?.message || err),
+              health: precheckItem({ store, itemId, accountId: acc }),
+              drafts: store.draftsOfItem(itemId, acc),
+            }
+          }
+        } else {
+          store.saveItemDetail({ itemId, accountId: acc, payload: JSON.stringify(detail) })
+        }
+        return {
+          ok: true,
+          itemId,
+          config,
+          detail,
+          detailSource,
+          health: precheckItem({ store, itemId, accountId: acc }),
+          drafts: store.draftsOfItem(itemId, acc),
+        }
+      }
+      case 'updateItem': {
+        // 唯一的商品配置写入口。取代 setItemFloor / setItemService / setItemNetdisk 三处分散写入。
+        const itemId = String(body.itemId || '')
+        if (!itemId) throw new Error('缺少 itemId')
+        const patch = body.patch && typeof body.patch === 'object' ? body.patch : {}
+        const expectVersion = body.expectVersion === undefined || body.expectVersion === null
+          ? null
+          : Number(body.expectVersion)
+        if (patch.maxDiscount !== undefined || patch.minPrice !== undefined) {
+          const cur = store.getItem(itemId, account()) || {}
+          const minPrice = Math.max(0, Math.trunc(Number(patch.minPrice ?? cur.min_price) || 0))
+          const maxDiscount = Math.max(0, Math.trunc(Number(patch.maxDiscount ?? cur.max_discount) || 0))
+          if (maxDiscount && minPrice && maxDiscount >= minPrice) {
+            throw new Error('最大让价必须小于最低到手价')
+          }
+        }
+        const r = store.updateItem({ itemId, accountId: account(), patch, expectVersion })
+        return { ok: true, ...r }
+      }
+      case 'draftSave': {
+        const r = store.saveDraft({ accountId: account(), ...(body.fields || {}), id: body.id })
+        return { ok: true, ...r }
+      }
+      case 'draftList':
+        return store.listDrafts({ accountId: account(), status: String(body.status || ''), limit: body.limit })
+      case 'draftPreflight': {
+        const draft = store.getDraft(body.id)
+        if (!draft) throw new Error('草稿不存在')
+        return draftPreflightOf(draft)
+      }
+      case 'draftPublish': {
+        const draft = store.getDraft(body.id)
+        if (!draft) throw new Error('草稿不存在')
+        return publishDraft(draft, { confirmWarnings: Boolean(body.confirmWarnings) })
+      }
+      case 'draftResolve': {
+        // 结果未知时的人工裁决。绝不做「猜它成功了就重发」。
+        const draft = store.getDraft(body.id)
+        if (!draft) throw new Error('草稿不存在')
+        if (draft.status !== 'unknown') throw new Error('只有「结果未知」的草稿可以手动裁决')
+        if (body.via === 'failed') {
+          store.markDraftFailed(draft.id, { code: 'MANUAL', message: '人工确认：没有发出去' })
+        } else {
+          store.resolveDraftUnknown(draft.id, { itemId: String(body.itemId || '') })
+        }
+        return { ok: true, id: draft.id }
+      }
+      case 'draftArchive':
+        store.archiveDraft(body.id)
+        return { ok: true }
+      case 'draftDelete':
+        return { ok: store.deleteDraft(body.id) }
+      case 'categoryRecommend': {
+        const title = String(body.title || '')
+        if (!title) throw new Error('缺少标题')
+        const r = await cli.categoryRecommend(title, JSON.stringify(body.images || []))
+        return {
+          ok: true,
+          catId: String(r?.cat_id || ''),
+          catName: String(r?.cat_name || ''),
+          channelCatId: String(r?.channel_cat_id || ''),
+          tbCatId: String(r?.tb_cat_id || ''),
+          confidence: typeof r?.confidence === 'number' ? r.confidence : null,
+        }
+      }
+      case 'mediaUpload': {
+        const receipts = []
+        for (const path of (Array.isArray(body.paths) ? body.paths : [body.path])) {
+          if (!path) continue
+          const r = await cli.mediaUpload(String(path))
+          receipts.push({ path: String(path), url: String(r?.url || ''), width: Number(r?.width) || 0, height: Number(r?.height) || 0 })
+        }
+        return { ok: true, receipts }
+      }
+      case 'itemUpdate': {
+        const itemId = String(body.itemId || '')
+        if (!itemId) throw new Error('缺少 itemId')
+        const r = await cli.itemUpdate(itemId, body.patch || {})
+        // 改完清缓存，下次打开详情拉新的。
+        store.pruneItemDetail(itemId)
+        return { ok: true, result: r }
+      }
+      case 'itemDelist': {
+        const itemId = String(body.itemId || '')
+        if (!itemId) throw new Error('缺少 itemId')
+        const r = await cli.itemDelete(itemId)
+        store.pruneItemDetail(itemId)
+        return { ok: true, result: r }
+      }
+      case 'itemPolish': {
+        const itemId = String(body.itemId || '')
+        if (!itemId) throw new Error('缺少 itemId')
+        return { ok: true, result: await cli.itemPolish(itemId) }
       }
       case 'precheck': {
         // 商品现在缺什么：没卡券 / 没绑客服 / 没设底线。面板「开始使用」用它。
@@ -2530,16 +2876,6 @@ export function apply(ctx, config = {}) {
         const removed = store.deleteCardSource(itemId, String(body.specValue || ''), account(), provider)
         return { ok: true, removed }
       }
-      case 'setItemNetdisk':
-        store.setItem({
-          accountId: account(),
-          itemId: String(body.itemId || ''),
-          title: String(body.title || ''),
-          netdiskPath: String(body.path || ''),
-          netdiskProvider: String(body.provider || 'quark'),
-        })
-        return { ok: true }
-
       // ---- 通知 ----
       case 'notifyStatus': {
         const imApi = typeof ctx.get === 'function' ? ctx.get('dshIm') : undefined

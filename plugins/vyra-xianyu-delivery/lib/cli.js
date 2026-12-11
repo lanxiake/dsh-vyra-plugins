@@ -209,6 +209,16 @@ export function createCli({
         originalPrice, delivery, postPrice, locationJson,
       }),
 
+    // ---- 商品写操作 ----
+    // itemUpdate 只改传入的字段，不做快照合并（那是 lib/draft.js 的事）；
+    // worker 侧会先查 editDetail，已下架商品直接拒绝——编辑会把它静默重新上架。
+    itemEditDetail: (itemId) => run('item-edit-detail', { itemId: String(itemId || '') }),
+    itemUpdate: (itemId, patch = {}) => run('item-update', { itemId: String(itemId || ''), patch }),
+    itemDelete: (itemId) => run('item-delete', { itemId: String(itemId || '') }),
+    itemPolish: (itemId) => run('item-polish', { itemId: String(itemId || '') }),
+    mediaUpload: (path) => run('media-upload', { path: String(path || '') }),
+    categoryRecommend: (title, imagesJson = '[]') => run('category-recommend', { title, imagesJson }),
+
     /**
      * 扫码登录期间把自动刷新彻底关掉。
      * 刷新要开 Playwright、用旧 cookie 换 session 再写回 cookies.json；
