@@ -1535,6 +1535,66 @@ test('★ 岗位心跳：手摇一拍 → 到期的成员收到 followup，不�
   }
 })
 
+test('★ 岗位心跳：会话已不在（宿主重启过）→ 重新物化一次再投，而不是每拍 no-live-agent', { timeout: TIMEOUT_MS }, async () => {
+  // 真机第二症状：名册里的 `sessionId` 是持久记录，宿主重启后会话表空了 ——
+  // 于是 `agents.get()` 恒 undefined，岗位静默停摆（每拍一条 no-live-agent）。
+  const everyMs = 10 * 60 * 1000
+  const t0 = Date.now()
+  __now = () => t0
+  const remember = __now
+  let dutyTick = null
+  const { ctx, rt, root } = await boot({
+    config: {
+      dutySetInterval: (fn) => {
+        dutyTick = fn
+        return { unref() {}, clear() { dutyTick = null } }
+      },
+    },
+    before: async (dir) => {
+      await seedTeam(dir, {
+        setup: (team) => {
+          team.agents[ALICE].duty = { everyMs, prompt: '查闲鱼新订单' }
+        },
+      })
+    },
+  })
+  const deliveries = []
+  // 物化接缝：模拟"重开成功"——把会话登记成活体。
+  const rematerialized = []
+  rt.__materialize = async (_rt, teamId, agentId) => {
+    rematerialized.push({ teamId, agentId })
+    return { ok: true, sessionId: SESSION_ALICE, reused: false }
+  }
+  try {
+    assert.equal(typeof dutyTick, 'function')
+    // 第一拍：注册表里**没有**这个会话 → no-live-agent → 触发物化 → 重投成功。
+    let live = false
+    ctx.services.agents = {
+      get(sessionId) {
+        if (!live || sessionId !== SESSION_ALICE) return undefined
+        return { agent: { followup(message) { deliveries.push({ sessionId, message }) } } }
+      },
+    }
+    dutyTick()
+    await flush()
+    const raw1 = await readFile(join(root, 'logs', 'agent-team.log'), 'utf8').catch(() => '')
+    assert.ok(raw1.includes('duty.rematerialized'), `★ 会话不在时要重开一次；日志 ${JSON.stringify(raw1.split('\n').filter((l) => l.includes('duty.')))}`)
+    assert.deepEqual(rematerialized, [{ teamId: TEAM, agentId: ALICE }], '★ 只重开那一个成员')
+    assert.deepEqual(deliveries, [], '重开之后这一拍还没投（下一次投）')
+
+    // 第二拍：会话已经活了 → 直接投递，不再重开。
+    live = true
+    deliveries.length = 0
+    dutyTick()
+    await flush()
+    assert.equal(rematerialized.length, 1, '★ 会话活着时不该再重开')
+    assert.deepEqual(deliveries.map((d) => d.sessionId), [SESSION_ALICE], '★ 这一拍投出去了')
+  } finally {
+    __now = remember
+    await ctx.disposeAll()
+  }
+})
+
 test('★ D1：rt.tools.install 接到 installToolsFor —— Lead 拿到 12 个，成员抿到 4 个', { timeout: TIMEOUT_MS }, async () => {
   // Task 25 的 D1 回归：第一版 `rt.tools.install()` 恒回 `[]`，`defs/lead/member` 三个字段永远
   // 是空数组 —— 装配层**观察不到**"工具装上了"。现在它直接转调 `installToolsFor` 并交出报告。

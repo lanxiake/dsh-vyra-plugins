@@ -114,3 +114,22 @@ grep '"ev":"duty.beat"' ~/.dsh/agent-team/logs/agent-team.log
 > 所以任何在测试里断言 `ctx.logs` 出现 `duty.*` 的写法恒真、等于没测。真判据是
 > 读 `<数据根>/logs/agent-team.log`。
 
+## 第四个坑：会话不在 ≠ 不干了
+
+上面三条修完，日志从"抛错"变成"每拍 `no-live-agent`" —— 仍然一次都没投递成功。
+
+真因**不是接线错，是持久与活体的错位**：名册里的 `agent.sessionId` 是**落盘**记录，
+而宿主的会话表在重启后是空的。于是名册指着一个"活着的时候真的存在、现在不在"的会话。
+
+修法：投递拿到 `no-live-agent` 时，**重新物化一次再重投**（每拍最多一次）。
+
+- `materialize` 的既有行为是"sessionId 有效就沿用"，所以这一下只是把死引用换成活会话，
+  不会每拍新开一条；
+- 重开成功会打 `duty.rematerialized`，失败打 `duty.rematerialize-failed`；
+- 只在 `no-live-agent` 时重开，别的失败（比如 `followup-failed`）不重开 —— 那时会话是活的，
+  重开会把正在跑的成员顶掉。
+
+> 这条也解释了为什么"常驻"在 DSH 里必须是**心跳**而不是进程：没有进程可以常驻，
+> 能做的是"每次醒来先确认自己还连着，连不上就自己接上"。
+
+

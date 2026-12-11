@@ -184,6 +184,7 @@ import { createAckHandler } from './lib/ack-delivery.js'
 import { collectIdleCandidates, releaseIdleSessions } from './lib/idle-release.js'
 import { DEFAULT_IDLE_MS, pickReleasable } from './lib/idle-sessions.js'
 import { dueMembers, dutyMessage } from './lib/duty.js'
+import { materialize } from './lib/members/materialize.js'
 import { createAssembleHook } from './lib/session/assemble-hook.js'
 import { createLog, readLogTail } from './lib/log.js'
 import { openDb } from './lib/state/db.js'
@@ -2597,7 +2598,32 @@ async function beatDuties({ rt, config, log, lastBeat, readOnly, now = Date.now 
     for (const item of due) {
       const text = dutyMessage(item.duty, { teamName: team.name })
       try {
-        const delivered = await deliverDuty(rt, { teamId, agentId: item.agentId, text, team })
+        let delivered = await deliverDuty(rt, { teamId, agentId: item.agentId, text, team })
+        // ★ 会话不在了就重开一次再投。
+        //
+        //   名册里的 `sessionId` 是**持久**记录，而宿主重启后会话表是空的 —— 于是
+        //   名册指着一个"活着的时候真的存在、现在不在"的会话，`agents.get()` 恒 undefined。
+        //   真机症状：每拍一条 `duty.skipped: no-live-agent`，岗位静默停摆。
+        //
+        //   重新物化会复用同一条会话（`materialize` 的既有行为：sessionId 有效就沿用），
+        //   只有真没了才会新建并把新 id 写回名册 —— 这正是"起来后自己接上"要的。
+        //   每拍最多重试一次：连续两拍都失败说明是别的原因，不该在这里转圈。
+        if (delivered.ok !== true && delivered.reason === 'no-live-agent') {
+          const rematerialize = typeof rt.__materialize === 'function' ? rt.__materialize : materialize
+          try {
+            const fresh = await rematerialize(rt, teamId, item.agentId)
+            if (fresh?.ok === true) {
+              log.log('info', 'duty.rematerialized', { team: teamId, agent: item.agentId, session: String(fresh.sessionId ?? '') })
+              delivered = await deliverDuty(rt, { teamId, agentId: item.agentId, text, team: null })
+            }
+          } catch (error) {
+            log.log('warn', 'duty.rematerialize-failed', {
+              team: teamId,
+              agent: item.agentId,
+              reason: String(error?.message ?? error),
+            })
+          }
+        }
         if (delivered.ok !== true) {
           skipped += 1
           log.log('info', 'duty.skipped', {
