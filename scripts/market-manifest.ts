@@ -3936,6 +3936,16 @@ export const manifest: MarketManifest = {
         directory: 'plugins/dsh-vyra-agent-team',
       },
       versions: {
+        '0.3.2': {
+          // 2026-12-15 00:00 UTC —— 成员也能往下派活，深度上限 2 层（Lead 不占层）。
+          publishTimestamp: 1797292800,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '769958e5744c560603de065576c4056cca10c0ab',
+            path: 'plugins/dsh-vyra-agent-team',
+          },
+        },
         '0.3.1': {
           // 2026-12-14 00:00 UTC —— 重构：合并四张字段表 + 删 22 个一次性脚本。
           publishTimestamp: 1797206400,
