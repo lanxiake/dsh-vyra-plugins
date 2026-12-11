@@ -4089,8 +4089,8 @@ export const manifest: MarketManifest = {
         zh: '闲鱼猎手',
       },
       description: {
-        en: 'A seller-side intelligence panel for Xianyu: split a keyword into good search terms, filter results by real relevance, and read supply, price spread and demand density before you list. Read-only research — it never publishes, reprices or delists for you.',
-        zh: '卖家视角的闲鱼情报面板：把一句话拆成能用的搜索词，用相关性把结果里不相干的剔掉，再在动笔上架前看清供给、价格分位和需求密度。全程只读研究，不替你发布、改价或下架。',
+        en: 'A seller-side intelligence panel for Xianyu: split a requirement into usable search terms, filter results by real relevance, then draft your listing by imitating what the high-demand listings in that niche actually write. Read-only research — it never publishes, reprices or delists for you.',
+        zh: '卖家视角的闲鱼选品情报面板：把一句话需求拆成能用的搜索词，用相关性把不相干的剔掉，再照着同类高想要商品的真实写法仿写标题和介绍。全程只读研究，不替你发布、改价或下架。',
       },
       author: 'lanxiake',
       homepage: 'https://github.com/lanxiake/dsh-vyra-plugins#readme',
@@ -4099,6 +4099,17 @@ export const manifest: MarketManifest = {
         directory: 'plugins/dsh-vyra-xianyu-hunter',
       },
       versions: {
+        '0.4.0': {
+          // 2026-12-11 02:45 UTC —— 方案改为从真实高想要商品仿写；
+          // 采集器补抓详情页完整描述；AI 拆词加预览勾选。
+          publishTimestamp: 1796966700,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '3b73824c089c9dfc0686e1149cd63f79aed2bcb6',
+            path: 'plugins/dsh-vyra-xianyu-hunter',
+          },
+        },
         '0.3.1': {
           // 2026-12-10 09:00 UTC —— main 指向真实入口 lib/index.js。
           publishTimestamp: 1796902800,
