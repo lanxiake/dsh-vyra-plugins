@@ -121,3 +121,42 @@ test('store 层能承受 products 视图要的三类读取', () => {
     store.db?.close?.()
   }
 })
+
+// 现场问题：改了卡片式之后图片全没了、「在售」永远是 0。
+// 根因是 productsRow 按抓包猜字段名（image.url / item_status / fishTags），
+// 而 goofish-cli 的 item list 实际给的是 image_url / status / tags。
+test('productsRow 认 goofish-cli 的真实字段名', () => {
+  const at = indexSrc.indexOf('function productsRow(')
+  assert.ok(at > 0)
+  const body = indexSrc.slice(at, indexSrc.indexOf('/** 草稿预检', at))
+  assert.ok(body.includes('platform?.image_url'), '必须读 image_url，否则卡片没图')
+  assert.ok(body.includes('platform?.status'), '必须读 status（中文「在售/已下架」）')
+  assert.ok(/platform[?]?\.tags/.test(body), '必须读 tags 数组')
+  // isOnline 在 products 的 case 里，不在 productsRow 里
+  assert.ok(indexSrc.includes('const isOnline'), '在售判定要容忍 status_code 为空')
+})
+
+test('在售/已下架用中文状态兜底，不再只看 status_code', () => {
+  assert.ok(indexSrc.includes("r.statusText === '在售'"), 'status_code 为空时靠 statusText 判在售')
+  assert.ok(indexSrc.includes("r.statusText === '已下架'"))
+})
+
+test('risk 不把孤儿和草稿算进去', () => {
+  const m = indexSrc.match(/risk: rows\.filter\((.*)\)\.length,/)
+  assert.ok(m, 'risk 定义要存在')
+  assert.ok(m[1].includes("r.kind === 'item'"), '只有平台商品才谈「有风险」')
+  assert.ok(m[1].includes('!r.orphan'), '孤儿商品不参与风险统计')
+})
+
+test('health.missing 带人话标签，不只是 code', () => {
+  const at = indexSrc.indexOf('function productsRow(')
+  const body = indexSrc.slice(at, indexSrc.indexOf('/** 草稿预检', at))
+  assert.ok(body.includes('PRECHECK_LABELS'), '缺项要能显示「没有绑定客服」这种话，不能只给 code')
+})
+
+test('卡片要显示图片，并且价格不重复拼 ¥', () => {
+  const body = clientSrc.slice(clientSrc.indexOf('function ProductsTab'), clientSrc.indexOf('function ProductDialog'))
+  assert.ok(body.includes('r.image'), '卡片必须渲染 r.image')
+  assert.ok(body.includes('minmax(220px'), '卡片式栅格')
+  assert.ok(indexSrc.includes('replace(/^¥'), '平台价格自带 ¥，不能再拼一个')
+})

@@ -563,8 +563,12 @@ window.__ModuleLoader__.load({
         }
         if (r.orphan) return h('span', { style: S.tag() }, '平台上已找不到')
         if (!r.health) return null
-        const text = r.health.level === 'g' ? '齐全' : ('缺 ' + r.health.missing + ' 项')
-        return h('span', { style: S.tag(r.health.level === 'g' ? 'ok' : (r.health.level === 'r' ? 'bad' : 'warn')) }, text)
+        const miss = Array.isArray(r.health.missing) ? r.health.missing : []
+        const text = r.health.level === 'g' ? '齐全' : ('缺 ' + miss.length + ' 项')
+        return h('span', {
+          title: miss.length ? miss.map((m) => m.label || m.code).join('、') : '',
+          style: S.tag(r.health.level === 'g' ? 'ok' : (r.health.level === 'r' ? 'bad' : 'warn')),
+        }, text)
       }
 
       return h('div', null,
@@ -621,8 +625,18 @@ window.__ModuleLoader__.load({
                   r.orphan
                     ? h('span', { style: { position: 'absolute', left: '8px', top: '8px', ...S.tag('warn'), background: 'rgba(0,0,0,.6)', border: 'none', color: '#fff' } }, '平台上已找不到')
                     : (r.health
-                      ? h('span', { style: { position: 'absolute', right: '8px', top: '8px', ...S.tag(r.health.level === 'g' ? 'ok' : (r.health.level === 'r' ? 'bad' : 'warn')), background: 'rgba(0,0,0,.55)', border: 'none', color: '#fff' } },
-                        r.health.level === 'g' ? '配置齐全' : ('缺 ' + r.health.missing + ' 项'))
+                      ? h('span', {
+                        title: (r.health.missing || []).map((m) => m.label || m.code).join('、'),
+                        style: {
+                          position: 'absolute', right: '8px', top: '8px',
+                          ...S.tag(r.health.level === 'g' ? 'ok' : (r.health.level === 'r' ? 'bad' : 'warn')),
+                          background: 'rgba(0,0,0,.55)', border: 'none', color: '#fff', maxWidth: '62%',
+                          overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+                        },
+                      },
+                        r.health.level === 'g'
+                          ? '配置齐全'
+                          : ((r.health.missing || [])[0]?.label || ('缺 ' + (r.health.missing || []).length + ' 项')))
                       : null)),
                 h('div', { style: { padding: '10px 12px', display: 'flex', flexDirection: 'column', flex: 1 } },
                   h('div', { style: { fontSize: '13px', fontWeight: 600, lineHeight: 1.35, height: '2.7em', overflow: 'hidden' } }, r.title || '(无标题)'),
@@ -632,19 +646,21 @@ window.__ModuleLoader__.load({
                       r.kind === 'draft'
                         ? (r.error ? '失败' : (r.meta ? '编辑于 ' + String(r.meta).slice(5, 16) : '草稿'))
                         : (r.tags && r.tags.length ? r.tags[0] : (r.statusText || '')))),
-                  h('div', { style: { display: 'flex', gap: '6px', marginTop: '8px', flexWrap: 'wrap' } },
-                    r.kind === 'draft'
-                      ? h('span', { style: S.tag() }, r.error ? String(r.error).slice(0, 24) : '待发布')
-                      : [
-                        h('span', { key: 'svc', style: S.tag(r.health && r.health.boundService ? 'ok' : '') }, r.health && r.health.boundService ? '已绑客服' : '未绑客服'),
-                        h('span', { key: 'floor', style: S.tag(r.health && r.health.hasFloor ? 'ok' : '') }, r.health && r.health.hasFloor ? '已设底线' : '无底线'),
-                      ])))),
+                  r.kind === 'draft'
+                    ? h('div', { style: { display: 'flex', gap: '6px', marginTop: '8px', flexWrap: 'wrap' } },
+                      h('span', { style: S.tag() }, r.error ? String(r.error).slice(0, 24) : '待发布'))
+                    : h('div', { style: { display: 'flex', gap: '6px', marginTop: '8px', flexWrap: 'wrap' } },
+                      r.orphan
+                        ? h('span', { key: 'o', style: S.tag('warn') }, '本地还有配置，平台上没了')
+                        : (r.health && r.health.level !== 'g'
+                          ? (r.health.missing || []).slice(0, 2).map((m) => h('span', { key: m.code, style: S.tag('warn') }, m.label || m.code))
+                          : h('span', { key: 'ok', style: S.tag('ok') }, '客服 · 底线 · 卡券 都配好了')))))),
             maxPage > 1 ? h(Pager, { page: safePage, maxPage, total: rows.length, unit: '个', onChange: setPage }) : null)))
     }
 
     // 商品详情：四段式，一段一个职责。
     //  ① 平台只读（多图 + 完整描述 + 写操作）  ② 本地可改  ③ 缺什么  ④ 关联
-    function ProductDialog({ row, services, skillList = [], onClose, onChanged, onNotice }) {
+    function ProductDialog({ row, services, onClose, onChanged, onNotice }) {
       const itemId = row.itemId || ''
       const [state, setState] = useState({ loading: true, error: '', data: null })
       const [cfg, setCfg] = useState({ serviceId: 0, minPrice: '', maxDiscount: '', knowledge: '', skills: '', aiEnabled: true })
@@ -652,6 +668,8 @@ window.__ModuleLoader__.load({
       const [priceEdit, setPriceEdit] = useState('')
       const [activeImg, setActiveImg] = useState(0)
       const [descOpen, setDescOpen] = useState(false)
+      const [descEditing, setDescEditing] = useState(false)
+      const [descEdit, setDescEdit] = useState('')
       const [zoom, setZoom] = useState('')
 
       const load = (refresh) => {
@@ -687,7 +705,6 @@ window.__ModuleLoader__.load({
               minPrice: cfg.minPrice === '' ? 0 : Number(cfg.minPrice),
               maxDiscount: cfg.maxDiscount === '' ? 0 : Number(cfg.maxDiscount),
               knowledge: cfg.knowledge,
-              skills: cfg.skills,
               aiEnabled: cfg.aiEnabled ? 1 : 0,
             },
           })
@@ -704,6 +721,8 @@ window.__ModuleLoader__.load({
       const platform = state.data && state.data.detail
       const health = (state.data && state.data.health) || {}
       const missing = health.missing || []
+      const missingLabels = (health.missing || []).map((m) => (typeof m === 'string' ? m : (m.label || m.code)))
+      // 健康检查三项：卡券 / 客服 / 底线。网盘是可选的，不算缺。
       const card = { border: '1px solid rgba(127,127,127,.16)', borderRadius: '12px', marginBottom: '12px', overflow: 'hidden' }
       const head = (n, title, hint, right) => h('div', {
         style: { display: 'flex', alignItems: 'center', gap: '8px', padding: '9px 14px', background: 'rgba(127,127,127,.05)' },
@@ -721,25 +740,16 @@ window.__ModuleLoader__.load({
         return [
           h('div', { key: 'head', style: { display: 'flex', gap: '14px' } },
             imgs.length
-              ? h('div', { style: { width: '220px', flex: 'none' } },
+              ? h('div', { style: { width: '200px', flex: 'none' } },
                 h('img', {
                   src: big, alt: '', onClick: () => setZoom(big),
                   style: { width: '100%', aspectRatio: '1 / 1', objectFit: 'cover', borderRadius: '10px', display: 'block', cursor: 'zoom-in' },
                 }),
-                imgs.length > 1
-                  ? h('div', { style: { display: 'flex', gap: '6px', marginTop: '6px', flexWrap: 'wrap' } },
-                    imgs.map((u, i) => h('img', {
-                      key: u + i, src: u, alt: '', onClick: () => setActiveImg(i),
-                      style: {
-                        width: '40px', height: '40px', objectFit: 'cover', borderRadius: '6px', cursor: 'pointer',
-                        border: i === activeImg ? '2px solid #0f9d6e' : '2px solid transparent',
-                        opacity: i === activeImg ? 1 : 0.65,
-                      },
-                    })))
-                  : null)
+                h('div', { style: { fontSize: '11px', opacity: 0.45, marginTop: '4px', textAlign: 'center' } },
+                  ('第 ' + (Math.min(activeImg, imgs.length - 1) + 1) + ' / ' + imgs.length + ' 张 · 点图放大')))
               : h('div', {
                 style: {
-                  width: '220px', aspectRatio: '1 / 1', borderRadius: '10px', background: 'rgba(127,127,127,.12)',
+                  width: '200px', aspectRatio: '1 / 1', borderRadius: '10px', background: 'rgba(127,127,127,.12)',
                   display: 'flex', alignItems: 'center', justifyContent: 'center', opacity: 0.4, flex: 'none',
                 },
               }, '无图'),
@@ -755,22 +765,69 @@ window.__ModuleLoader__.load({
                     h('div', { style: { opacity: 0.5, fontSize: '11px' } }, k)))),
               h('div', { style: { fontSize: '11.5px', opacity: 0.5, marginTop: '8px' } },
                 [p.sellerNick, p.sellerCity, p.itemId ? ('ID ' + p.itemId) : ''].filter(Boolean).join(' · ')))),
-          p.description
-            ? h('div', { key: 'desc', style: { marginTop: '12px' } },
-              h('div', { style: { fontSize: '11.5px', opacity: 0.5, marginBottom: '4px' } }, '商品描述'),
-              h('div', {
+          h('div', { key: 'desc', style: { marginTop: '12px' } },
+            h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' } },
+              h('span', { style: { fontSize: '11.5px', opacity: 0.5 } },
+                descEditing ? ('编辑描述 · ' + descEdit.length + ' / 5000') : '商品描述'),
+              h('span', { style: { flex: 1 } }),
+              descEditing
+                ? [
+                  h('button', { key: 'c', style: { ...S.btn, padding: '2px 8px', fontSize: '11.5px' }, onClick: () => { setDescEditing(false); setDescEdit(String(p.description || '')) } }, '取消'),
+                  h('button', {
+                    key: 's',
+                    style: { ...S.btn, padding: '2px 8px', fontSize: '11.5px', background: '#0f9d6e', color: '#fff', border: 'none' },
+                    disabled: busy === 'desc',
+                    onClick: async () => {
+                      if (descEdit === String(p.description || '')) { setDescEditing(false); return }
+                      if (!window.confirm('确认修改商品描述？这是真实写操作，买家会立刻看到新描述。')) return
+                      setBusy('desc')
+                      try {
+                        await rpc({ op: 'itemUpdate', itemId, patch: { desc: descEdit } }, 60000)
+                        onNotice && onNotice('描述已更新')
+                        setDescEditing(false)
+                        load(true)
+                      } catch (err) { onNotice && onNotice('改描述失败：' + String(err.message || err)) } finally { setBusy('') }
+                    },
+                  }, busy === 'desc' ? '保存中…' : '保存描述'),
+                ]
+                : h('button', {
+                  key: 'e',
+                  style: { ...S.btn, padding: '2px 8px', fontSize: '11.5px' },
+                  disabled: p.statusCode !== '0',
+                  title: p.statusCode !== '0' ? '只有在售商品能改' : '',
+                  onClick: () => { setDescEdit(String(p.description || '')); setDescEditing(true) },
+                }, '编辑描述')),
+            descEditing
+              ? h('textarea', {
+                style: { ...S.area, minHeight: '150px', resize: 'vertical', lineHeight: 1.65, fontSize: '13px' },
+                value: descEdit,
+                onChange: (e) => setDescEdit(e.target.value),
+              })
+              : h('div', {
                 style: {
                   fontSize: '13px', lineHeight: 1.7, whiteSpace: 'pre-wrap', wordBreak: 'break-word',
                   maxHeight: descOpen ? 'none' : '7.2em', overflow: 'hidden',
                   padding: '8px 10px', borderRadius: '8px', background: 'rgba(127,127,127,.06)',
                 },
-              }, String(p.description)),
-              String(p.description).length > 120
-                ? h('button', {
-                  style: { ...S.btn, padding: '2px 8px', fontSize: '11.5px', marginTop: '4px' },
-                  onClick: () => setDescOpen(!descOpen),
-                }, descOpen ? '收起' : '展开全部')
-                : null)
+              }, String(p.description || '（平台没有描述）')),
+            !descEditing && String(p.description || '').length > 120
+              ? h('button', {
+                style: { ...S.btn, padding: '2px 8px', fontSize: '11.5px', marginTop: '4px' },
+                onClick: () => setDescOpen(!descOpen),
+              }, descOpen ? '收起' : '展开全部')
+              : null),
+          imgs.length > 1
+            ? h('div', { key: 'gal', style: { marginTop: '12px' } },
+              h('div', { style: { fontSize: '11.5px', opacity: 0.5, marginBottom: '4px' } }, ('全部图片（' + imgs.length + ' 张）')),
+              h('div', { style: { display: 'flex', gap: '6px', flexWrap: 'wrap' } },
+                imgs.map((u, i) => h('img', {
+                  key: u + i, src: u, alt: '', onClick: () => setActiveImg(i),
+                  style: {
+                    width: '56px', height: '56px', objectFit: 'cover', borderRadius: '6px', cursor: 'pointer',
+                    border: i === Math.min(activeImg, imgs.length - 1) ? '2px solid #0f9d6e' : '2px solid rgba(127,127,127,.25)',
+                    opacity: i === Math.min(activeImg, imgs.length - 1) ? 1 : 0.7,
+                  },
+                }))))
             : null,
           h('div', { key: 'ops', style: { display: 'flex', gap: '8px', marginTop: '12px', flexWrap: 'wrap' } },
             h('input', {
@@ -874,12 +931,6 @@ window.__ModuleLoader__.load({
                             style: S.input, placeholder: '可留空', value: cfg.maxDiscount,
                             onChange: (e) => setCfg({ ...cfg, maxDiscount: e.target.value.replace(/[^0-9]/g, '') }),
                           }))),
-                      h(SkillPicker, {
-                        label: '关联技能',
-                        skills: skillList,
-                        value: cfg.skills,
-                        onChange: (v) => setCfg({ ...cfg, skills: v }),
-                      }),
                       h('label', { style: { ...S.label, marginTop: '12px' } }, '商品资料（AI 回答买家的核心）'),
                       h('textarea', {
                         style: { ...S.input, minHeight: '90px', resize: 'vertical', lineHeight: 1.6 },
@@ -893,17 +944,34 @@ window.__ModuleLoader__.load({
                           onClick: save,
                         }, busy === 'save' ? '保存中…' : '保存配置')))),
                   h('div', { key: 'h', style: card },
-                    head(3, '健康检查', '实时'),
+                    head(3, '健康检查', '缺的项直接告诉你怎么办'),
                     h('div', { style: { padding: '10px 14px' } },
-                      missing.length === 0
-                        ? h('div', { style: { fontSize: '13px', color: '#0f9d6e' } }, '三项都齐了')
-                        : missing.map((m, i) => h('div', {
-                          key: i,
-                          style: { display: 'flex', alignItems: 'center', gap: '8px', padding: '6px 0', fontSize: '13px' },
+                      (() => {
+                        const checks = health.checks || {}
+                        const rows = [
+                          { key: 'cards', ok: Boolean(checks.cards), label: '有可用卡券（下单能自动发货）', fix: '去「卡券」页给这个商品加一张' },
+                          { key: 'service', ok: Boolean(checks.service), label: '已绑客服（买家问话有人回）', fix: '在上面「本地配置」里选一个客服' },
+                          { key: 'floorPrice', ok: Boolean(checks.floorPrice), label: '已设议价底线（AI 不会无限降价）', fix: '在上面「本地配置」填议价底线' },
+                          { key: 'netdisk', ok: Boolean(checks.netdisk), label: '有网盘来源（可选）', fix: '', optional: true },
+                        ]
+                        if (!state.data) return h('div', { style: { fontSize: '12.5px', opacity: 0.5 } }, '读取中…')
+                        return rows.map((row) => h('div', {
+                          key: row.key,
+                          style: { display: 'flex', alignItems: 'center', gap: '8px', padding: '5px 0', fontSize: '13px' },
                         },
-                          h('span', { style: { width: '7px', height: '7px', borderRadius: '50%', background: m.ok ? '#0f9d6e' : '#dc2626', flex: 'none' } }),
-                          h('span', { style: { flex: 1 } }, m.label || m.code || String(m)),
-                          m.ok ? null : h('span', { style: { fontSize: '11px', opacity: 0.5 } }, '需处理'))))),
+                          h('span', {
+                            style: {
+                              width: '7px', height: '7px', borderRadius: '50%', flex: 'none',
+                              background: row.ok ? '#0f9d6e' : (row.optional ? 'rgba(127,127,127,.5)' : '#dc2626'),
+                            },
+                          }),
+                          h('span', { style: { flex: 1 } }, row.label),
+                          row.ok
+                            ? h('span', { style: { fontSize: '11px', color: '#0f9d6e' } }, '✓')
+                            : (row.fix
+                              ? h('span', { style: { fontSize: '11.5px', color: '#d97706' } }, row.fix)
+                              : h('span', { style: { fontSize: '11px', opacity: 0.45 } }, '可选'))))
+                      })())),
                   h('div', { key: 'r', style: card },
                     head(4, '关联', ''),
                     h('div', { style: { padding: '12px 14px', display: 'flex', gap: '8px', flexWrap: 'wrap', fontSize: '12.5px' } },
@@ -1090,95 +1158,6 @@ window.__ModuleLoader__.load({
               onClick: () => doPublish(false),
             }, busy === 'publish' ? '发布中…' : '发布'))))
       )
-    }
-
-    // 技能下拉：带搜索、可多选。以前是一个逗号分隔的裸文本框——
-    // 用户得背技能名，拼错一个字符就静默不生效。
-    function SkillPicker({ label, skills = [], value = '', onChange }) {
-      const picked = String(value || '').split(/[,，\s]+/).filter(Boolean)
-      const [open, setOpen] = useState(false)
-      const [q, setQ] = useState('')
-      const boxRef = useRef(null)
-      const ql = q.trim().toLowerCase()
-      const list = (skills || []).filter((s) => {
-        if (!ql) return true
-        return String(s.name || '').toLowerCase().includes(ql)
-          || String(s.description || '').toLowerCase().includes(ql)
-      })
-      const unknown = picked.filter((n) => !(skills || []).some((s) => s.name === n))
-      const commit = (next) => onChange(next.join(', '))
-      const toggle = (name) => commit(picked.includes(name) ? picked.filter((x) => x !== name) : [...picked, name])
-      // 点外面收起
-      useEffect(() => {
-        if (!open) return undefined
-        const onDoc = (e) => { if (boxRef.current && !boxRef.current.contains(e.target)) setOpen(false) }
-        document.addEventListener('mousedown', onDoc)
-        return () => document.removeEventListener('mousedown', onDoc)
-      }, [open])
-      return h('div', { style: { marginTop: '12px' }, ref: boxRef },
-        h('label', { style: S.label }, label + (skills.length ? '(' + skills.length + ' 个可用)' : '')),
-        h('div', {
-          style: {
-            ...S.input, display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center',
-            minHeight: '34px', cursor: 'text', paddingTop: '5px', paddingBottom: '5px',
-          },
-          onClick: () => setOpen(true),
-        },
-          picked.length === 0
-            ? h('span', { style: { fontSize: '12.5px', opacity: 0.4 } }, '点这里选择技能…')
-            : picked.map((n) => h('span', {
-              key: n,
-              style: {
-                display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '12px',
-                padding: '2px 6px 2px 8px', borderRadius: '6px', background: 'rgba(15,157,110,.14)', color: '#0f9d6e',
-                border: '1px solid rgba(15,157,110,.35)',
-                ...(unknown.includes(n) ? { background: 'rgba(217,119,6,.14)', color: '#d97706', borderColor: 'rgba(217,119,6,.35)' } : {}),
-              },
-              title: unknown.includes(n) ? '这个技能不在已安装列表里' : n,
-            },
-              n,
-              h('span', {
-                style: { cursor: 'pointer', opacity: 0.7, fontWeight: 700 },
-                onClick: (e) => { e.stopPropagation(); commit(picked.filter((x) => x !== n)) },
-              }, '×'))),
-          h('span', { style: { flex: 1, minWidth: '20px' } }),
-          h('span', {
-            style: { fontSize: '11px', opacity: 0.45, cursor: 'pointer', userSelect: 'none' },
-            onClick: (e) => { e.stopPropagation(); setOpen(!open) },
-          }, open ? '收起' : '选择 ▾')),
-        open
-          ? h('div', {
-            style: {
-              marginTop: '6px', border: '1px solid rgba(127,127,127,.25)', borderRadius: '8px',
-              background: 'rgba(127,127,127,.04)', maxHeight: '220px', overflow: 'auto',
-            },
-          },
-            h('div', { style: { padding: '6px', position: 'sticky', top: 0, background: 'inherit', backdropFilter: 'blur(4px)' } },
-              h('input', {
-                style: S.input,
-                placeholder: '搜索技能名称或描述…',
-                value: q,
-                autoFocus: true,
-                onChange: (e) => setQ(e.target.value),
-                onClick: (e) => e.stopPropagation(),
-              })),
-            list.length === 0
-              ? h('div', { style: { ...S.muted, padding: '10px 12px' } },
-                skills.length === 0 ? '没有扫描到已安装的技能' : '没有匹配的技能')
-              : list.map((s) => h('div', {
-                key: s.name,
-                style: { display: 'flex', alignItems: 'center', gap: '8px', padding: '7px 10px', cursor: 'pointer' },
-                onMouseEnter: (e) => { e.currentTarget.style.background = 'rgba(127,127,127,.1)' },
-                onMouseLeave: (e) => { e.currentTarget.style.background = 'transparent' },
-                onClick: () => toggle(s.name),
-              },
-                h('input', { type: 'checkbox', checked: picked.includes(s.name), readOnly: true }),
-                h('div', { style: { flex: 1, minWidth: 0 } },
-                  h('div', { style: { fontSize: '12.5px', fontWeight: 600 } }, s.name),
-                  h('div', {
-                    style: { fontSize: '11.5px', opacity: 0.55, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
-                  }, s.description || '无描述')))))
-          : null)
     }
 
     function AgentConfigDialog({ item, agents, skills, current, onSave, onClose }) {
@@ -1661,6 +1640,7 @@ window.__ModuleLoader__.load({
       })
       const [query, setQuery] = useState('')
       const [saving, setSaving] = useState(false)
+      const [promptH, setPromptH] = useState('260px')
       const q = query.trim().toLowerCase()
       const filtered = skills.filter((s) => !q
         || String(s.name || '').toLowerCase().includes(q)
@@ -1698,8 +1678,29 @@ window.__ModuleLoader__.load({
                 h('input', { type: 'checkbox', checked: enabled, onChange: (e) => setEnabled(e.target.checked) }), '启用'),
               h('label', { style: { display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px' } },
                 h('input', { type: 'checkbox', checked: autoDeliver, onChange: (e) => setAutoDeliver(e.target.checked) }), '自动发货')),
-            field('系统提示词（留空用内置客服）',
-              h('textarea', { style: S.area, value: prompt, placeholder: '角色、议价底线、发货/退款规则…', onChange: (e) => setPrompt(e.target.value) })),
+            h('div', { style: { marginBottom: '10px' } },
+              h('label', { style: S.label }, ('系统提示词（留空用内置客服）· ' + prompt.length + ' 字')),
+              h('textarea', {
+                style: {
+                  ...S.area,
+                  minHeight: '260px',
+                  height: promptH,
+                  // 提示词常常几千字，允许往下拽；右上角再给一个「放大」。
+                  resize: 'vertical',
+                  lineHeight: 1.65,
+                  fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+                  fontSize: '12.5px',
+                },
+                value: prompt,
+                placeholder: '角色、议价底线、发货/退款规则…',
+                onChange: (e) => setPrompt(e.target.value),
+              }),
+              h('div', { style: { display: 'flex', gap: '8px', marginTop: '4px', alignItems: 'center' } },
+                h('button', {
+                  style: { ...S.btn, padding: '2px 8px', fontSize: '11.5px' },
+                  onClick: () => setPromptH(promptH === '260px' ? '70vh' : '260px'),
+                }, promptH === '260px' ? '放大看全部' : '收起'),
+                h('span', { style: { fontSize: '11px', opacity: 0.45 } }, '也可以直接拖右下角调高度'))),
             field('模型（留空用 profile 默认）',
               h('select', { style: S.input, value: model, onChange: (e) => setModel(e.target.value) },
                 h('option', { value: '' }, '默认（profile 模型）'),
@@ -3956,7 +3957,6 @@ h('span', { style: { ...S.muted, flex: 'none' } }, fmtTime(activeChat.ts))),
         productOpen && productOpen.kind !== 'new' ? h(ProductDialog, {
           row: productOpen,
           services,
-          skillList,
           onClose: () => setProductOpen(null),
           onChanged: refresh,
           onNotice: setNotice,

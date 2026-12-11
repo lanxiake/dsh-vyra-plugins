@@ -34,7 +34,7 @@ import { checkPriceFloor, priceCorrectionPrompt } from './lib/price-guard.js'
 import { nextControl, manualGate, manualSuffix } from './lib/manual.js'
 import { createOwnerAsk } from './lib/ask-owner.js'
 import { resolveCsTools } from './lib/tool-policy.js'
-import { precheckItem, precheckShop } from './lib/precheck.js'
+import { precheckItem, precheckShop, PRECHECK_LABELS } from './lib/precheck.js'
 import { preflightDraft } from './lib/preflight.js'
 import {
   DRAFT_STATUS_TEXT, buildPublishPayload, canPublish, newDraftKey, summarizeItemDetail,
@@ -85,34 +85,45 @@ export function apply(ctx, config = {}) {
    * 合并视图的一行：平台数据 + 本地配置 + 健康度。
    * 孤儿（本地有平台没）不丢，标出来让用户决定。
    */
+  //
+  // 字段名以 goofish-cli 的 item list 实际输出为准：
+  //   { item_id, title, price, status, image_url, tags: [文案] }
+  // 早期这里按抓包猜成 image.url / item_status / fishTags，结果图片全空、状态全空，
+  // 「在售」筛选永远是 0。保留旧名兜底，免得别的版本又换回来。
   function productsRow({ itemId, platform, config, store: s, acc, orphan = false }) {
-    const tags = []
+    const tags = new Set()
+    for (const t of (Array.isArray(platform?.tags) ? platform.tags : [])) {
+      if (t) tags.add(String(t))
+    }
+    // 老版本把标签挂在 fishTags.r3..r5 里，type:'img' 是图标 key，跳过。
     for (const r of ['r3', 'r4', 'r5']) {
       for (const t of (platform?.fishTags?.[r]?.tagList || [])) {
-        // type:'img' 是内部图标 key（24hsIcon / nfrIcon），显示给人看只会一头雾水。
         if (t?.data?.type === 'img') continue
-        if (t?.data?.content) tags.push(String(t.data.content))
+        if (t?.data?.content) tags.add(String(t.data.content))
       }
     }
     const health = precheckItem({ store: s, itemId, accountId: acc })
-    const missing = Array.isArray(health?.missing) ? health.missing.length : 0
+    const missing = Array.isArray(health?.missing) ? health.missing : []
+    const priceRaw = String(platform?.price ?? '')
     return {
       key: itemId,
       kind: 'item',
       itemId,
       title: String(platform?.title || config?.title || itemId),
-      image: String(platform?.image?.url || platform?.image || ''),
-      price: String(platform?.price ?? ''),
+      image: String(platform?.image_url || platform?.image?.url || platform?.image || ''),
+      // 平台给的价格自带 ¥ 前缀（priceInfo.preText + price），别再拼一个。
+      price: priceRaw.replace(/^¥\s*/, ''),
       area: String(platform?.area || ''),
-      statusCode: orphan ? '1' : String(platform?.item_status ?? platform?.itemStatus ?? ''),
-      statusText: orphan ? '平台上已找不到' : (String(platform?.item_status_str || platform?.itemStatusStr || '') || '在售'),
+      statusCode: orphan ? '1' : String(platform?.status_code ?? platform?.item_status ?? platform?.itemStatus ?? ''),
+      statusText: orphan ? '平台上已找不到' : (String(platform?.status || platform?.item_status_str || '') || '在售'),
       orphan,
-      tags: tags.slice(0, 4),
+      tags: [...tags].slice(0, 4),
       wantCount: Number(platform?.want_count ?? platform?.wantCnt ?? 0) || 0,
       browseCount: Number(platform?.browse_count ?? platform?.browseCnt ?? 0) || 0,
       health: {
-        level: orphan ? 'n' : (missing === 0 ? 'g' : (missing >= 2 ? 'r' : 'y')),
-        missing,
+        level: orphan ? 'n' : (missing.length === 0 ? 'g' : (missing.length >= 2 ? 'r' : 'y')),
+        // 缺哪几项要能说清楚——只给「缺 2 项」用户根本不知道去哪补。
+        missing: missing.map((code) => ({ code, label: PRECHECK_LABELS[code] || code })),
         boundService: Boolean(Number(config?.service_id)),
         hasFloor: Boolean(Number(config?.min_price)),
       },
@@ -2474,11 +2485,15 @@ export function apply(ctx, config = {}) {
             meta: String(d.updated_at || ''),
           })
         }
+        // 「在售」以平台给的中文状态为准（status 字段就是「在售/已下架」），
+        // status_code 只作兜底——早期版本这里是空的，导致在售筛选永远 0 条。
+        const isOnline = (r) => r.statusCode === '0' || r.statusText === '在售'
+        const isOffline = (r) => r.statusCode === '1' || r.statusText === '已下架'
         const counts = {
           all: rows.length,
-          online: rows.filter((r) => r.kind === 'item' && !r.orphan && r.statusCode === '0').length,
-          risk: rows.filter((r) => r.health && r.health.level !== 'g').length,
-          offline: rows.filter((r) => r.kind === 'item' && (r.orphan || r.statusCode === '1')).length,
+          online: rows.filter((r) => r.kind === 'item' && !r.orphan && isOnline(r)).length,
+          risk: rows.filter((r) => r.kind === 'item' && !r.orphan && r.health && r.health.level !== 'g').length,
+          offline: rows.filter((r) => r.kind === 'item' && (r.orphan || isOffline(r))).length,
           draft: rows.filter((r) => r.kind === 'draft' && ['draft', 'publishing', 'unknown'].includes(r.status)).length,
           failed: rows.filter((r) => r.kind === 'draft' && r.status === 'failed').length,
         }
