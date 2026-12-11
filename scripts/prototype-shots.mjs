@@ -24,24 +24,60 @@ import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 
 const ROOT = resolve(import.meta.dirname, '..')
-const PROTOTYPE = join(ROOT, 'docs/superpowers/prototypes/2026-12-02-workbench-prototype.html')
-const OUT = join(ROOT, '.cache/prototype-shots')
 const WIDTH = 1440
 const HEIGHT = 900
 
-/** Every capture the prototype review needs, and how it differs from the default screen. */
-const SHOTS = [
-  { id: '1-shelf', label: '模板货架', screen: 'shelf', theme: 'light' },
-  { id: '2-mine', label: '我的工作台', screen: 'mine', theme: 'light' },
-  { id: '3-plan-install', label: '安装计划', screen: 'plan', theme: 'light' },
-  { id: '4-editor', label: '编辑工作台', screen: 'editor', theme: 'light' },
-  { id: '5-plan-switch', label: '切换计划（停用独有）', screen: 'plan', theme: 'light', query: '&plan=activate' },
-  { id: '6-agent-apply', label: 'Agent 变更确认', screen: 'mine', theme: 'light', query: '&chat=apply' },
-  { id: '7-degraded', label: '服务未安装（降级）', screen: 'degraded', theme: 'light' },
-  { id: '8-import', label: '导入 JSON', screen: 'import', theme: 'light' },
-  { id: '9-dark-shelf', label: '深色 · 模板货架', screen: 'shelf', theme: 'dark' },
-  { id: '10-dark-plan', label: '深色 · 安装计划', screen: 'plan', theme: 'dark' },
-]
+/**
+ * Capture sets, one per prototype. Pick one with `--proto=<key>`; the default keeps the
+ * original workbench run so existing callers behave the same.
+ *
+ * Each set names its own "the script must have run" marker: a blank page still produces a
+ * PNG, so a per-set marker is the only thing that tells a rendered screen from a white one.
+ */
+const PROTOS = {
+  workbench: {
+    file: 'docs/superpowers/prototypes/2026-12-02-workbench-prototype.html',
+    marker: 'vyra.workbench/1',
+    shots: [
+      { id: '1-shelf', label: '模板货架', screen: 'shelf', theme: 'light' },
+      { id: '2-mine', label: '我的工作台', screen: 'mine', theme: 'light' },
+      { id: '3-plan-install', label: '安装计划', screen: 'plan', theme: 'light' },
+      { id: '4-editor', label: '编辑工作台', screen: 'editor', theme: 'light' },
+      { id: '5-plan-switch', label: '切换计划（停用独有）', screen: 'plan', theme: 'light', query: '&plan=activate' },
+      { id: '6-agent-apply', label: 'Agent 变更确认', screen: 'mine', theme: 'light', query: '&chat=apply' },
+      { id: '7-degraded', label: '服务未安装（降级）', screen: 'degraded', theme: 'light' },
+      { id: '8-import', label: '导入 JSON', screen: 'import', theme: 'light' },
+      { id: '9-dark-shelf', label: '深色 · 模板货架', screen: 'shelf', theme: 'dark' },
+      { id: '10-dark-plan', label: '深色 · 安装计划', screen: 'plan', theme: 'dark' },
+    ],
+  },
+  imbinding: {
+    file: 'docs/superpowers/prototypes/2026-12-11-agent-team-im-binding-prototype.html',
+    marker: 'im-binding/1',
+    shots: [
+      { id: '1-overview', label: '概览（IM 条 + 耳机）', screen: 'overview', theme: 'dark' },
+      { id: '2-botpage', label: 'Bot 消息分页', screen: 'botpage', theme: 'dark', query: '&bot=b_lead' },
+      { id: '3-imtable', label: 'IM 侧绑定表（正本）', screen: 'imtable', theme: 'dark' },
+      { id: '4-pending', label: '待认领', screen: 'pending', theme: 'dark' },
+      { id: '5-sequence', label: '绑定时序', screen: 'sequence', theme: 'dark' },
+      { id: '6-noim', label: '降级 · IM 未安装', screen: 'noim', theme: 'dark' },
+      { id: '7-stale', label: '降级 · 机器人被删', screen: 'stale', theme: 'dark' },
+      { id: '8-conflict', label: '冲突 · 两个机器人抢会话', screen: 'conflict', theme: 'dark' },
+      { id: '9-light-overview', label: '浅色 · 概览', screen: 'overview', theme: 'light' },
+      { id: '10-light-botpage', label: '浅色 · Bot 消息分页', screen: 'botpage', theme: 'light', query: '&bot=b_carol' },
+    ],
+  },
+}
+
+const protoKey = process.argv.find((arg) => arg.startsWith('--proto='))?.slice('--proto='.length) ?? 'workbench'
+const proto = PROTOS[protoKey]
+if (proto === undefined) {
+  console.error(`prototype-shots: unknown --proto=${protoKey}. Known: ${Object.keys(PROTOS).join(', ')}`)
+  process.exit(1)
+}
+const PROTOTYPE = join(ROOT, proto.file)
+const OUT = join(ROOT, '.cache/prototype-shots', protoKey)
+const SHOTS = proto.shots
 
 /** Chrome binaries to try, most specific first. */
 function chromePath() {
@@ -128,7 +164,7 @@ for (const shot of shots) {
 }
 
 const html = readFileSync(PROTOTYPE, 'utf8')
-if (!html.includes('vyra.workbench/1')) { console.log('FAIL the prototype no longer documents the vyra.workbench/1 schema'); failures += 1 }
+if (!html.includes(proto.marker)) { console.log(`FAIL the prototype no longer documents ${proto.marker}`); failures += 1 }
 
 console.log(failures === 0 ? `\nprototype-shots: ${shots.length} screens captured in ${OUT}` : `\nprototype-shots: ${failures} problem(s)`)
 process.exitCode = failures === 0 ? 0 : 1

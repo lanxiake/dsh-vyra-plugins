@@ -1,7 +1,7 @@
 # 工作台 · 原型评审说明
 
 > 日期：2026-12-02 ｜ 对应设计：[2026-12-01-workbench-design.md](../specs/2026-12-01-workbench-design.md)
-> 原型：[prototypes/2026-12-02-workbench-prototype.html](./2026-12-02-workbench-prototype.html) ｜ 截图：`.cache/prototype-shots/`（`node scripts/prototype-shots.mjs` 重跑）
+> 原型：[prototypes/2026-12-02-workbench-prototype.html](./2026-12-02-workbench-prototype.html) ｜ 截图：`.cache/prototype-shots/workbench/`（`node scripts/prototype-shots.mjs` 重跑）
 >
 > 这是一个**可点的假页面**，不是产品代码，也没有后端。它的作用只有一个：在写实施计划之前，把界面结构和交互语义钉死。凡是需要宿主才能真实发生的事（安装、启停、Agent 写入），界面上都标了"模拟"。
 

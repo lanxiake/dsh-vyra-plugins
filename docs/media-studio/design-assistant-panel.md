@@ -88,9 +88,83 @@ setup 消息是**真消息**，Agent 读得到；但面板不画它，按前缀�
 - **宿主重启后，面板会开一段新对话。** sessionId 存在内存里的映射表中，不落盘。要做持久化得把这层映射写进插件库，还没做。
 - **流式是轮询，不是真推送。** 面板每 1.4 秒读一次 `events`，所以回复是**一段一段蹦出来**的，不是逐字机打。宿主有 `observeEvent`/`follow` 这类 `mode: 'stream'` 的 Remote，走它可以做到逐字，但要处理重连和背压；当前这版没做。
 
-## 三个只在真机上才会暴露的坑
+## 窗口形态：中间的可拖可缩放浮窗
 
-这三条都不是想清楚就能避开的，是点开页面看出来的。记在这里，因为下一个往 `shell.overlay` 里放东西的人会遇到同样的三个。
+和「闲鱼猎手」的 `问 AI` 一致，不是右边一条抽屉。
+
+**位置和尺寸由 state 驱动**，不用 CSS `resize: both`。理由：原生缩放角拿不回自己的尺寸，下次打开不知道用户调过多大；写成 state 就一个真相，关掉再开还在原处（同一会话内）。
+
+**拖动绑在标题栏上**，不是整个窗口——否则选文字、拖滚动条都会误触移动。标题栏里的按钮排除在外（`event.target.closest('button')`），点「关闭」不会变成拖窗口。
+
+**监听器挂在 `window` 上**，不是元素上：快速拖动时指针会跑出把手，挂在元素上的 `mousemove` 当场就收不到了。同时监听 `blur`，防止切走窗口后残留一个粘在鼠标上的窗口。
+
+**下限 320×260，并保证不出屏**。窗口被拖到边上之后缩小浏览器，`resize` 会重新夹紧，不会剩半个在外面。
+
+## 输入框：直接嵌宿主的，不复刻
+
+浮窗里的正文和输入框是**宿主自己的组件**，不是画的。所以它自带：
+
+- 添加文件 / 调用指令（上传）
+- 模型选择、推理等级
+- 访问模式（权限）
+- 截图、录屏
+- 真正的流式输出
+
+复刻做不到这些——上传和模型切换不在会话数据里，在宿主的 composer 组件里。
+
+### 怎么拿到的
+
+两件事缺一不可：
+
+1. **`package.json` 的 `dsh.client.inject` 声明** `dsh-client-ui-conversation` 和 `dsh-client-ui-session`。不声明，宿主不给 `SessionProvider`。
+2. **`main` 注册里声明一个 session 子座位**：
+   ```js
+   children: { 'media-studio.assistant': { kind: 'single', scope: 'session' } }
+   ```
+   宿主据此把 `SessionProvider` / `renderFactorySlot` 作为 props 交给组件。
+
+然后：
+
+```js
+h(SessionProvider, null,
+  renderFactorySlot('conversation.content', {
+    variant: 'embedded', phase: 'active', hero: false }))
+```
+
+### 不要传 `session`
+
+`SessionProvider` 的源码是 `const explicit = Object.hasOwn(props, 'session')`，不传就**继承外层作用域**。
+
+浮窗渲染在工作室页面里，而页面本身已经在会话作用域下，所以不传 `session` 就自动绑到当前会话——不需要 `sessions.retain()`，不需要管引用的生命周期。
+
+我一开始走了 `retain` 那条路，卡了两轮才明白：`sessions` 不在 props 里（props 只有 `useSessions` hook），而 retain 出来的引用还要 release，等于自己造了一个需要同步的生命周期。**继承既简单又不会漂。**
+
+只有一种情况需要显式传：插件要显示**和它所在页面不同**的会话。这个浮窗不属于那种情况。
+
+### 这一步卡住的时间值得记下来
+
+先后试错三个假设：
+
+1. 以为 `shell.overlay` 能拿到 kit → 不能，它是 root 作用域
+2. 以为改 `children` 声明就够了 → 不够，还要 `inject`
+3. 以为要 `sessions.retain()` 拿引用 → 不用，`session` 参数本来就可选
+
+诊断方法是**在浏览器里读 `MediaStudioApp` 的 fiber props**：`hasSessionProvider: true`、`hasFactory: true` 一出来，就说明 kit 早就到了，问题在我怎么用它。
+
+## 两个前端坑，都表现为「明明改了没生效」
+
+
+### `box-sizing` 必须是内联样式
+
+CSS 里写了 `box-sizing: border-box` 也没用——宿主有更specific的全局 reset，实际算出来还是 `content-box`，于是缩放角写 `320px`、渲染成 `322px`，永远差 2px。改成内联 `style={{ boxSizing: 'border-box' }}` 才稳（内联最高特异度，后面谁声明都不动它）。
+
+### CSS 注释里不能出现反引号
+
+样式表是 JS 模板字符串。注释里写了一个带反引号的词，模板字符串提前闭合，**构建直接失败**——但脚本用 `Select-Object -Last 2` 看输出时把报错截掉了，看起来像「构建成功」，而文件时间戳根本没变。真正的证据是 `dist/client.js` 的修改时间，不是命令的退出观感。
+
+教训：**改完先看产物里有没有那个字符串**，别信构建命令「没报错」。
+
+## 三个只在真机上才会暴露的坑这三条都不是想清楚就能避开的，是点开页面看出来的。记在这里，因为下一个往 `shell.overlay` 里放东西的人会遇到同样的三个。
 
 ### 1. 浮层拿不到页面的主题变量
 
