@@ -2638,11 +2638,14 @@ async function deliverDuty(rt, { teamId, agentId, text }) {
 async function listTeamIds(rt) {
   const mod = await import('./lib/state/team.js')
   if (typeof mod.listTeams !== 'function') return []
-  // `listTeams` 的返回值形状随版本变过：可能是 `[{id}]` 也可能是 `[id]`，
-  // 调用方按 `entry?.id ?? entry` 归一，这里把两个都接受。
   try {
     const listed = await mod.listTeams(rt.root)
-    return Array.isArray(listed) ? listed : []
+    // ★ `listTeams` 返回的是 `{ teams: [...], skipped: [...] }` **对象**，不是数组。
+    //   第一版写成 `Array.isArray(listed) ? listed : []`，于是永远拿到空列表 ——
+    //   心跳一拍都没跑过，日志里连 `duty.skipped` 都没有（连"扫到了但没到期"都没有）。
+    //   这种"返回空就静默"的形状错误，只有按返回值实际打印一次才看得见。
+    const rows = Array.isArray(listed) ? listed : (Array.isArray(listed?.teams) ? listed.teams : [])
+    return rows.map((row) => (typeof row === 'string' ? row : row?.id)).filter((id) => typeof id === 'string' && id !== '')
   } catch {
     return []
   }
