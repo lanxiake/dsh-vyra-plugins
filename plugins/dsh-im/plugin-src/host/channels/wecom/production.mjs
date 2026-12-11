@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 import { WecomConfigStore } from '../../../../src/channels/wecom/config-store.mjs';
-import { WecomHarnessClient } from '../../../../src/channels/wecom/harness-client.mjs';
+import { HarnessClient } from '../../../../src/channels/shared/harness-client.mjs';
 import { WecomQrAuth } from '../../../../src/channels/wecom/qr-auth.mjs';
 import { WecomStateStore } from '../../../../src/channels/wecom/state-store.mjs';
 import { WecomController } from '../../../../src/channels/wecom/wecom-controller.mjs';
@@ -48,7 +48,7 @@ export async function createProductionController(ctx, config = {}, internals = {
 
   const ConfigStore = internals.ConfigStore ?? WecomConfigStore;
   const StateStore = internals.StateStore ?? WecomStateStore;
-  const Harness = internals.HarnessClient ?? WecomHarnessClient;
+  const Harness = internals.HarnessClient ?? HarnessClient;
   const Controller = internals.Controller ?? WecomController;
   const Runtime = internals.Runtime ?? WecomRuntime;
   const QrAuth = internals.QrAuth ?? WecomQrAuth;

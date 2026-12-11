@@ -5,7 +5,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 import { WhatsappConfigStore } from '../../../../src/channels/whatsapp/config-store.mjs';
-import { WhatsappHarnessClient } from '../../../../src/channels/whatsapp/harness-client.mjs';
+import { HarnessClient } from '../../../../src/channels/shared/harness-client.mjs';
 import { WhatsappStateStore } from '../../../../src/channels/whatsapp/state-store.mjs';
 import { WhatsappController } from '../../../../src/channels/whatsapp/whatsapp-controller.mjs';
 import {
@@ -61,7 +61,7 @@ export async function createProductionController(ctx, config = {}, internals = {
   const agentPresetCatalog = () => listAgentPresetCatalog(ctx);
   const ConfigStore = internals.ConfigStore ?? WhatsappConfigStore;
   const StateStore = internals.StateStore ?? WhatsappStateStore;
-  const Harness = internals.HarnessClient ?? WhatsappHarnessClient;
+  const Harness = internals.HarnessClient ?? HarnessClient;
   const Controller = internals.Controller ?? WhatsappController;
   const Runtime = internals.Runtime ?? WhatsappRuntime;
   const createSession = internals.createSession ?? createWhatsappWebSession;

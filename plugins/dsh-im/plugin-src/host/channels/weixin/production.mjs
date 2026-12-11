@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { EnvHttpProxyAgent, fetch as undiciFetch } from 'undici';
 
 import { WeixinConfigStore } from '../../../../src/channels/weixin/config-store.mjs';
-import { HarnessClient } from '../../../../src/channels/weixin/harness-client.mjs';
+import { HarnessClient } from '../../../../src/channels/shared/harness-client.mjs';
 import { WeixinStateStore } from '../../../../src/channels/weixin/state-store.mjs';
 import {
   createWeixinApi,
@@ -140,6 +140,9 @@ export async function createProductionController(ctx, config = {}, internals = {
   });
   const harness = new Harness({
     ...connection,
+      // 前缀由渠道名推导，不再单独维护一个 HarnessClient 子类
+      rpcIdPrefix: 'weixin',
+      logPrefix: 'dsh-weixin',
     workspace: defaultWorkspace,
     ungroupedWorkspace,
     autostart: false,

@@ -5,9 +5,9 @@ import { resolve } from 'node:path';
 
 import { SlackConfigStore } from '../../../../src/channels/slack/config-store.mjs';
 import { SlackController } from '../../../../src/channels/slack/slack-controller.mjs';
-import { SlackHarnessClient } from '../../../../src/channels/slack/harness-client.mjs';
+import { HarnessClient } from '../../../../src/channels/shared/harness-client.mjs';
 import { SlackRuntime } from '../../../../src/channels/slack/slack-runtime.mjs';
-import { SlackStateStore } from '../../../../src/channels/slack/state-store.mjs';
+import { ConversationStateStore } from '../../../../src/channels/shared/conversation-state-store.mjs';
 import {
   BotWorkspaceStore,
   createBotWorkspaceScope,
@@ -37,8 +37,8 @@ export async function createProductionController(ctx, config = {}, internals = {
   const connection = harnessConnection(ctx, config, { competitiveApprovals: true });
 
   const ResolvedConfigStore = internals.ConfigStore ?? SlackConfigStore;
-  const ResolvedStateStore = internals.StateStore ?? SlackStateStore;
-  const ResolvedHarness = internals.HarnessClient ?? SlackHarnessClient;
+  const ResolvedStateStore = internals.StateStore ?? ConversationStateStore;
+  const ResolvedHarness = internals.HarnessClient ?? HarnessClient;
   const ResolvedController = internals.Controller ?? SlackController;
   const ResolvedRuntime = internals.Runtime ?? SlackRuntime;
   const createSupervisor = internals.createConnectionSupervisor ?? createTokenConnectionSupervisor;

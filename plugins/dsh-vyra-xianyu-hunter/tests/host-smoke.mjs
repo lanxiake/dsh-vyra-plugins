@@ -18,7 +18,6 @@ const CONFIG = {
   snapshotDir: DATA,
   inventoryFile: join(DATA, 'inventory.json'),
   collectScript: resolve(PLUGIN, 'collector', 'collect.py'),
-  engineBaseUrl: 'http://127.0.0.1:8899',
   licenseWhitelist: ['MIT', 'Apache-2.0'],
 }
 

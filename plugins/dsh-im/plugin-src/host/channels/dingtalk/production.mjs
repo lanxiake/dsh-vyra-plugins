@@ -7,7 +7,7 @@ import { DingtalkConfigStore } from '../../../../src/channels/dingtalk/config-st
 import { DingtalkDeviceAuth } from '../../../../src/channels/dingtalk/device-auth.mjs';
 import { DingtalkController } from '../../../../src/channels/dingtalk/dingtalk-controller.mjs';
 import { DingtalkRuntime } from '../../../../src/channels/dingtalk/dingtalk-runtime.mjs';
-import { HarnessClient } from '../../../../src/channels/dingtalk/harness-client.mjs';
+import { HarnessClient } from '../../../../src/channels/shared/harness-client.mjs';
 import { DingtalkStateStore } from '../../../../src/channels/dingtalk/state-store.mjs';
 import {
   BotWorkspaceStore,

@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 import { WecomAppConfigStore } from '../../../../src/channels/wecom-app/config-store.mjs';
-import { WecomAppHarnessClient } from '../../../../src/channels/wecom-app/harness-client.mjs';
+import { HarnessClient } from '../../../../src/channels/shared/harness-client.mjs';
 import { WecomAppStateStore } from '../../../../src/channels/wecom-app/state-store.mjs';
 import { WecomAppController } from '../../../../src/channels/wecom-app/wecom-app-controller.mjs';
 import { WecomAppRuntime } from '../../../../src/channels/wecom-app/wecom-app-runtime.mjs';
@@ -53,7 +53,7 @@ export async function createProductionController(ctx, config = {}, internals = {
 
   const ConfigStore = internals.ConfigStore ?? WecomAppConfigStore;
   const StateStore = internals.StateStore ?? WecomAppStateStore;
-  const Harness = internals.HarnessClient ?? WecomAppHarnessClient;
+  const Harness = internals.HarnessClient ?? HarnessClient;
   const Controller = internals.Controller ?? WecomAppController;
   const Runtime = internals.Runtime ?? WecomAppRuntime;
   const CallbackServer = internals.CallbackServer ?? WecomAppCallbackServer;

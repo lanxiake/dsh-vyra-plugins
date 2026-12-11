@@ -1,5 +1,5 @@
 import { EmailConfigStore } from '../../../../src/channels/email/config-store.mjs';
-import { EmailHarnessClient } from '../../../../src/channels/email/harness-client.mjs';
+import { HarnessClient } from '../../../../src/channels/shared/harness-client.mjs';
 import { EmailStateStore } from '../../../../src/channels/email/state-store.mjs';
 import { EmailController } from '../../../../src/channels/email/email-controller.mjs';
 import { EmailRuntime } from '../../../../src/channels/email/email-runtime.mjs';
@@ -37,7 +37,7 @@ export function createProductionController(ctx, config = {}, internals = {}) {
     channel: 'email',
     ConfigStore: EmailConfigStore,
     StateStore: EmailStateStore,
-    HarnessClient: EmailHarnessClient,
+    HarnessClient: HarnessClient,
     Controller: EmailController,
     Runtime: EmailRuntime,
     runtimeOptions: (channelConfig) => ({

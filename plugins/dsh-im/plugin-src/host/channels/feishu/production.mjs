@@ -16,7 +16,7 @@ import {
 } from '../../inbound-ttl-runtime.mjs';
 import { verifyFeishuApp } from '../../../../src/channels/feishu/feishu-app.mjs';
 import { FeishuRuntime } from '../../../../src/channels/feishu/feishu-runtime.mjs';
-import { HarnessClient } from '../../../../src/channels/feishu/harness-client.mjs';
+import { HarnessClient } from '../../../../src/channels/shared/harness-client.mjs';
 import {
   LEGACY_FEISHU_SECRET_REF,
   PluginConfigStore,
