@@ -1064,12 +1064,36 @@ window.__ModuleLoader__.load({
         }
       }
 
-      const addImage = async (e) => {
-        const file = e.target.files && e.target.files[0]
-        if (!file || !file.path) return
-        const next = { ...f, images: [...f.images, file.path] }
-        setF(next)
-        scheduleSave(next)
+      // 选图：浏览器里 File 没有 path（那是 Electron 的扩展属性），
+      // 直接用 file.path 会永远 undefined，选完什么都不发生。这里读成 dataURL 交给后端落盘。
+      const addImages = async (e) => {
+        const files = Array.from((e.target && e.target.files) || [])
+        if (!files.length) return
+        const readOne = (file) => new Promise((resolve, reject) => {
+          const reader = new FileReader()
+          reader.onload = () => resolve({ name: file.name, dataUrl: String(reader.result || '') })
+          reader.onerror = () => reject(reader.error || new Error('读取失败'))
+          reader.readAsDataURL(file)
+        })
+        try {
+          const picked = await Promise.all(files.map(readOne))
+          const incoming = []
+          for (const it of picked) {
+            if (!it.dataUrl.startsWith('data:image/')) { onNotice && onNotice(`${it.name} 不是图片`); continue }
+            // 后端把 dataURL 落盘后返回本地路径；存路径才能被 worker 上传。
+            const saved = await rpc({ op: 'saveImage', name: it.name, dataUrl: it.dataUrl }, 60000)
+            if (saved && saved.path) incoming.push(saved.path)
+          }
+          if (!incoming.length) return
+          const next = { ...f, images: [...f.images, ...incoming].slice(0, 9) }
+          setF(next)
+          scheduleSave(next)
+        } catch (err) {
+          onNotice && onNotice('选图失败：' + String(err.message || err))
+        } finally {
+          // 允许重复选同一张
+          if (e.target) e.target.value = ''
+        }
       }
 
       const doPublish = async (confirmWarnings) => {
@@ -1131,7 +1155,7 @@ window.__ModuleLoader__.load({
               }, i + 1),
               f.images.length < 9 ? h('label', {
                 style: { width: '64px', height: '64px', borderRadius: '8px', border: '1.5px dashed rgba(127,127,127,.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', fontSize: '20px', opacity: 0.6 },
-              }, '+', h('input', { type: 'file', accept: 'image/*', style: { display: 'none' }, onChange: addImage })) : null),
+              }, '+', h('input', { type: 'file', accept: 'image/*', multiple: true, style: { display: 'none' }, onChange: addImages })) : null),
             h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0 14px', marginTop: '12px' } },
               h('div', null,
                 h('label', { style: S.label }, '售价（元）'),

@@ -2701,6 +2701,24 @@ export function apply(ctx, config = {}) {
         }
         return { ok: true, receipts }
       }
+      // 面板选图：浏览器里拿不到文件路径，只能传 dataURL。
+      // 这里落成真实文件（worker 的 media upload 只吃本地路径）。
+      case 'saveImage': {
+        const dataUrl = String(body.dataUrl || '')
+        const m = dataUrl.match(/^data:image\/([a-z0-9+.-]+);base64,(.+)$/i)
+        if (!m) throw new Error('不是有效的图片数据')
+        const extMap = { png: 'png', jpeg: 'jpg', jpg: 'jpg', webp: 'webp', gif: 'gif' }
+        const ext = extMap[m[1].toLowerCase()] || 'png'
+        const buf = Buffer.from(m[2], 'base64')
+        if (!buf.length) throw new Error('图片是空的')
+        if (buf.length > 12 * 1024 * 1024) throw new Error('图片超过 12MB')
+        const safeName = String(body.name || `img-${Date.now()}`).replace(/[^\w.-]/g, '_').slice(0, 60)
+        const dir = join(homedir(), '.dsh', 'xianyu-delivery', 'uploads')
+        await mkdir(dir, { recursive: true })
+        const file = join(dir, `${Date.now().toString(36)}-${safeName.replace(/\.[^.]+$/, '')}.${ext}`)
+        await writeFile(file, buf)
+        return { ok: true, path: file, bytes: buf.length }
+      }
       case 'itemUpdate': {
         const itemId = String(body.itemId || '')
         if (!itemId) throw new Error('缺少 itemId')
