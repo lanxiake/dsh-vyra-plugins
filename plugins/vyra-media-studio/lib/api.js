@@ -36,7 +36,7 @@ function knownKind(kind) {
  * @param {object} [reach] - the adapter (`probe`, `search`, `read`).
  * @returns {Array<[string, string, Function]>}
  */
-export function routesFor(service, reach, chat) {
+export function routesFor(service, reach, chat, login) {
   // `query` is optional on this seam — a caller may pass only the body — so it
   // must not be dereferenced before the `??`. This crashed every write route
   // the agent tools drove, because they only ever supply a body.
@@ -192,6 +192,33 @@ export function routesFor(service, reach, chat) {
      * reason under that board instead of emptying the whole section.
      */
     ['GET', '/trends', async () => trends.readBoards()],
+
+    /**
+     * 扫码登录：开一个专用浏览器窗口，等用户扫完，把 cookie 写进 ParseHub。
+     *
+     * Three routes rather than one, because a scan takes minutes and a browser
+     * request that hangs for three minutes is a page that looks broken. `start`
+     * returns as soon as the window is open; `status` is what the page polls;
+     * `cancel` closes the window.
+     */
+    ['POST', '/parsehub/login', async ({ body }) => {
+      const answer = await login.start({ platform: body?.platform, timeout: body?.timeout })
+      if (!answer.ok) return answer
+      return { ok: true, state: answer.state, platform: answer.platform }
+    }],
+    ['GET', '/parsehub/login', async () => {
+      const answer = login.status()
+      // The moment the worker has the cookie, write it: the page only has to
+      // poll, and a failure to save is reported as a failed login rather than
+      // as a successful scan that quietly stored nothing.
+      if (answer.state === 'done' && answer.cookie) {
+        const saved = await parsehubCookie.save(answer.platform, answer.cookie)
+        if (!saved.ok) return { ok: false, state: 'error', message: saved.errors?.[0] ?? '扫到了但没存上' }
+        return { ok: true, state: 'saved', platform: answer.platform, name: answer.name, count: answer.count }
+      }
+      return answer
+    }],
+    ['DELETE', '/parsehub/login', async () => login.cancel()],
 
     ['POST', '/discoveries/bulk', async ({ body }) => {
       const accountId = accountOf(undefined, body)
@@ -587,6 +614,9 @@ export function routesFor(service, reach, chat) {
         ...answer,
         withCookie: stored.platforms,
         cookieDirectory: stored.directory,
+        // Which platforms the scan flow knows how to finish. The page offers
+        // 扫码登录 only for these; the rest keep the paste form.
+        scanPlatforms: login?.scanPlatforms?.() ?? [],
       }
     }],
     ['POST', '/parsehub/cookie', async ({ body }) => {
@@ -744,6 +774,6 @@ function todayKey() {
  * @param {object} [reach]
  * @param {object} [chat] - the panel's conversation, when the host has one.
  */
-export function buildRoutes(service, reach, chat) {
-  return routeTable(routesFor(service, reach, chat))
+export function buildRoutes(service, reach, chat, login) {
+  return routeTable(routesFor(service, reach, chat, login))
 }

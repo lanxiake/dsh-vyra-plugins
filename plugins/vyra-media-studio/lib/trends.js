@@ -97,8 +97,18 @@ async function bilibiliBoard() {
  * V2EX 热榜, through `agent-reach`.
  *
  * Reach is the only backend on this machine that reads V2EX without a login,
- * and the reply count is already in its payload — the board itself has no
- * "index" beyond the default ordering.
+ * and the reply count is already in its payload.
+ *
+ * Two things about that CLI shape the error handling here:
+ *
+ *  - It exits non-zero when the backend is unavailable, so `execFile` throws
+ *    even though stdout still holds a perfectly good JSON envelope. The real
+ *    reason (`v2ex-api is temporarily paused after TIMEOUT`) lives in that
+ *    envelope, and losing it turned a plain "come back later" into an
+ *    unexplained `Command failed` on the page.
+ *  - The backend rate-limits and pauses itself after a timeout, which is
+ *    temporary by design. The reason has to survive to the reader so they know
+ *    it is not their setup.
  *
  * @param {{ command?: string }} [options]
  */
@@ -106,13 +116,36 @@ async function v2exBoard({ command = 'agent-reach' } = {}) {
   const { execFile } = await import('node:child_process')
   const { promisify } = await import('node:util')
   const run = promisify(execFile)
-  const { stdout } = await run(command, ['v2ex', 'hot', '--limit', String(BOARD_SIZE)], {
-    timeout: 30_000,
-    maxBuffer: 4 * 1024 * 1024,
-    windowsHide: true,
-  })
-  const body = JSON.parse(stdout)
-  if (body?.ok !== true) throw new Error('V2EX 没读出来')
+
+  let stdout = ''
+  try {
+    ;({ stdout } = await run(command, ['v2ex', 'hot', '--limit', String(BOARD_SIZE)], {
+      timeout: 30_000,
+      maxBuffer: 4 * 1024 * 1024,
+      windowsHide: true,
+    }))
+  } catch (error) {
+    // A non-zero exit is not necessarily a failed read: read the envelope
+    // before deciding, and keep its message if it has one.
+    stdout = String(error?.stdout ?? '')
+    if (stdout.trim() === '') throw new Error(`V2EX 没读出来（${String(error?.message ?? error).slice(0, 80)}）`)
+  }
+
+  let body
+  try {
+    body = JSON.parse(stdout)
+  } catch {
+    throw new Error('V2EX 返回的不是 JSON')
+  }
+  if (body?.ok !== true) {
+    const said = String(body?.error?.message ?? '').trim()
+    // The pause message is written for a developer; say what it means for the
+    // person looking at the page.
+    if (/paused after TIMEOUT/iu.test(said)) {
+      throw new Error('V2EX 那边刚超时过，暂时不接新请求。过几分钟再看，或者先看别的榜')
+    }
+    throw new Error(said || 'V2EX 没给出内容')
+  }
   return (body.items ?? []).slice(0, BOARD_SIZE).map((item, index) => ({
     rank: index + 1,
     title: String(item?.title ?? ''),
@@ -122,9 +155,42 @@ async function v2exBoard({ command = 'agent-reach' } = {}) {
   }))
 }
 
+/**
+ * 掘金 文章榜.
+ *
+ * Added because the section was all-B站: two boards, one of them a video site,
+ * is not "what the internet is talking about". Juejin answers this endpoint
+ * without a login and returns the full counter set — view, like, collect,
+ * comment — so its cards carry real engagement rather than a rank number.
+ */
+async function juejinBoard() {
+  const body = await getJson(
+    'https://api.juejin.cn/content_api/v1/content/article_rank?category_id=1&type=hot',
+    { referer: 'https://juejin.cn/', origin: 'https://juejin.cn' },
+  )
+  const list = body?.data ?? []
+  if (list.length === 0) throw new Error('掘金没返回内容')
+  return list.slice(0, BOARD_SIZE).map((entry, index) => {
+    const id = String(entry?.content?.content_id ?? '')
+    const counter = entry?.content_counter ?? {}
+    return {
+      rank: index + 1,
+      title: String(entry?.content?.title ?? ''),
+      url: id ? `https://juejin.cn/post/${id}` : '',
+      metric: metricOf([
+        shortNumber(counter.view) ? `阅读 ${shortNumber(counter.view)}` : '',
+        shortNumber(counter.like) ? `点赞 ${shortNumber(counter.like)}` : '',
+        shortNumber(counter.collect) ? `收藏 ${shortNumber(counter.collect)}` : '',
+      ]),
+      author: String(entry?.author?.name ?? ''),
+    }
+  })
+}
+
 /** Every board this build offers, in the order the page shows them. */
 const BOARDS = [
   { id: 'bilibili', label: 'B站全站排行', load: () => bilibiliBoard() },
+  { id: 'juejin', label: '掘金热榜', load: () => juejinBoard() },
   { id: 'v2ex', label: 'V2EX 热榜', load: (options) => v2exBoard(options) },
 ]
 

@@ -2210,7 +2210,16 @@ function DiscoverPage({ state, reload, toast, onOpenTeardown }) {
   }, [accountId, reload, toast]);
   const tally = (0, import_react6.useMemo)(() => {
     const full = results.filter((item) => String(item.body ?? "").length >= FULL_TEXT_FLOOR).length;
-    return { total: results.length, full };
+    const sameHost = results.length >= 3 ? Object.entries(results.reduce((counts, item) => {
+      const host = hostOf(item.url).split(".").slice(-2).join(".");
+      counts[host] = (counts[host] ?? 0) + 1;
+      return counts;
+    }, {})).sort((a, b) => b[1] - a[1])[0] : void 0;
+    return {
+      total: results.length,
+      full,
+      dominant: sameHost && sameHost[1] >= Math.ceil(results.length * 0.8) ? sameHost[0] : ""
+    };
   }, [results]);
   if (!accountId) return null;
   return (0, import_react6.createElement)(
@@ -2253,6 +2262,11 @@ function DiscoverPage({ state, reload, toast, onOpenTeardown }) {
       )
     ),
     searchNote ? (0, import_react6.createElement)("div", { className: "ms-muted", style: { marginTop: 8, fontSize: 12.5 } }, searchNote) : null,
+    tally.dominant ? (0, import_react6.createElement)("div", {
+      className: "ms-muted",
+      style: { marginTop: 8, fontSize: 12.5, lineHeight: 1.7 }
+    }, `\u8FD9\u6B21\u641C\u5230\u7684\u57FA\u672C\u90FD\u6765\u81EA ${tally.dominant}\u3002\u60F3\u770B\u5230\u522B\u7684\u6765\u6E90\uFF0C\u5728\u5173\u952E\u8BCD\u540E\u9762\u8865\u4E00\u4E2A\u610F\u56FE\u8BCD\u8BD5\u8BD5\uFF0C
+         \u6BD4\u5982\u300C\u600E\u4E48\u505A\u300D\u300C\u8E29\u5751\u300D\u300C\u6848\u4F8B\u300D\u3002`) : null,
     // ── 热榜 ────────────────────────────────────────────────────────────
     (0, import_react6.createElement)(
       "section",
@@ -4538,6 +4552,7 @@ function ParsehubCard({ toast }) {
   const [editing, setEditing] = (0, import_react14.useState)(null);
   const [value, setValue] = (0, import_react14.useState)("");
   const [busy, setBusy] = (0, import_react14.useState)(false);
+  const [scan, setScan] = (0, import_react14.useState)(null);
   const load = (0, import_react14.useCallback)(async () => {
     setLoading(true);
     const answer = await get("/parsehub/platforms");
@@ -4547,6 +4562,48 @@ function ParsehubCard({ toast }) {
   (0, import_react14.useEffect)(() => {
     load();
   }, [load]);
+  const startScan = (0, import_react14.useCallback)(async (platform) => {
+    setScan({ state: "starting", platform });
+    const started = await post("/parsehub/login", { platform });
+    if (!started?.ok) {
+      setScan(null);
+      return toast((started?.errors ?? ["\u8D77\u4E0D\u6765\u626B\u7801"])[0], true);
+    }
+    setScan({ state: started.state, platform });
+  }, [toast]);
+  (0, import_react14.useEffect)(() => {
+    if (!scan || scan.state === "done" || scan.state === "saved" || scan.state === "error") return void 0;
+    let alive = true;
+    const tick = async () => {
+      const answer = await get("/parsehub/login");
+      if (!alive) return;
+      if (answer?.state === "saved") {
+        setScan({ state: "saved", platform: answer.platform, name: answer.name });
+        toast(`${answer.name} \u767B\u5F55\u597D\u4E86`);
+        await load();
+        setTimeout(() => {
+          if (alive) setScan(null);
+        }, 2500);
+        return;
+      }
+      if (answer?.state === "error") {
+        setScan({ state: "error", platform: scan.platform, message: answer.message });
+        return;
+      }
+      if (answer?.state === "waiting" || answer?.state === "starting") {
+        setScan((current) => ({ ...current, state: answer.state, name: answer.name }));
+      }
+    };
+    const timer = setInterval(tick, 2e3);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [load, scan?.state, toast]);
+  const cancelScan = (0, import_react14.useCallback)(async () => {
+    await del("/parsehub/login");
+    setScan(null);
+  }, []);
   const save = (0, import_react14.useCallback)(async () => {
     if (!editing) return;
     if (String(value).trim() === "") return toast("Cookie \u662F\u7A7A\u7684", true);
@@ -4584,6 +4641,8 @@ function ParsehubCard({ toast }) {
   const withCookie = new Set(data.withCookie ?? []);
   const platforms = data.platforms ?? [];
   const signedIn = platforms.filter((platform) => withCookie.has(platform.id)).length;
+  const canScan = new Set(data.scanPlatforms ?? []);
+  const scanning = scan && scan.state !== "saved" && scan.state !== "error";
   return (0, import_react14.createElement)(
     Card,
     {
@@ -4593,8 +4652,56 @@ function ParsehubCard({ toast }) {
     (0, import_react14.createElement)(
       "div",
       { className: "ms-muted", style: { fontSize: 13, lineHeight: 1.7, marginBottom: 12 } },
-      signedIn === 0 ? "\u8FD8\u6CA1\u6709\u586B\u8FC7\u767B\u5F55\u6001\u3002\u9700\u8981\u767B\u5F55\u7684\u5E73\u53F0\uFF0C\u8BFB\u94FE\u63A5\u4F1A\u5931\u8D25\uFF0C\u5728\u4E0B\u9762\u586B\u4E00\u6B21 Cookie \u5C31\u884C\u3002" : `\u5DF2\u7ECF\u6709 ${signedIn} \u4E2A\u5E73\u53F0\u586B\u4E86\u767B\u5F55\u6001\u3002`
+      signedIn === 0 ? "\u8FD8\u6CA1\u6709\u586B\u8FC7\u767B\u5F55\u6001\u3002\u9700\u8981\u767B\u5F55\u7684\u5E73\u53F0\uFF0C\u70B9\u300C\u626B\u7801\u767B\u5F55\u300D\uFF0C\u626B\u5B8C\u5C31\u81EA\u52A8\u5B58\u597D\u3002" : `\u5DF2\u7ECF\u6709 ${signedIn} \u4E2A\u5E73\u53F0\u586B\u4E86\u767B\u5F55\u6001\u3002`
     ),
+    scanning ? (0, import_react14.createElement)(
+      "div",
+      {
+        style: {
+          padding: "10px 14px",
+          marginBottom: 12,
+          borderRadius: "var(--gh-radius-input)",
+          background: "var(--gh-sky-soft)",
+          fontSize: 13,
+          lineHeight: 1.7
+        }
+      },
+      (0, import_react14.createElement)(
+        "div",
+        { style: { fontWeight: 600, marginBottom: 4 } },
+        scan.state === "starting" ? "\u6B63\u5728\u6253\u5F00\u6D4F\u89C8\u5668\u2026" : `\u8BF7\u5728\u521A\u6253\u5F00\u7684\u7A97\u53E3\u91CC\u626B\u7801\u767B\u5F55 ${scan.name ?? ""}`
+      ),
+      (0, import_react14.createElement)(
+        "div",
+        { className: "ms-muted", style: { fontSize: 12 } },
+        "\u626B\u5B8C\u4E0D\u7528\u70B9\u4EFB\u4F55\u4E1C\u897F\uFF0C\u8FD9\u8FB9\u4F1A\u81EA\u52A8\u63A5\u7740\u5F80\u4E0B\u8D70\u3002\u7A97\u53E3\u5173\u6389\u5C31\u7B49\u4E8E\u653E\u5F03\u3002"
+      ),
+      (0, import_react14.createElement)(
+        "div",
+        { style: { marginTop: 8 } },
+        (0, import_react14.createElement)(Button, { small: true, onClick: cancelScan }, "\u53D6\u6D88")
+      )
+    ) : null,
+    scan?.state === "error" ? (0, import_react14.createElement)(
+      "div",
+      {
+        style: {
+          padding: "10px 14px",
+          marginBottom: 12,
+          borderRadius: "var(--gh-radius-input)",
+          background: "var(--gh-sand-soft)",
+          color: "var(--gh-warn)",
+          fontSize: 13,
+          lineHeight: 1.7
+        }
+      },
+      `${scan.message}`,
+      (0, import_react14.createElement)(
+        "div",
+        { style: { marginTop: 8 } },
+        (0, import_react14.createElement)(Button, { small: true, onClick: () => setScan(null) }, "\u77E5\u9053\u4E86")
+      )
+    ) : null,
     editing ? (0, import_react14.createElement)(
       "div",
       {
@@ -4657,14 +4764,24 @@ function ParsehubCard({ toast }) {
           ),
           (0, import_react14.createElement)("div", { className: "ms-muted", style: { fontSize: 11.5, marginTop: 2 } }, platform.kinds)
         ),
-        withCookie.has(platform.id) ? (0, import_react14.createElement)(Button, { small: true, disabled: busy, onClick: () => forget(platform.id) }, "\u6E05\u9664") : (0, import_react14.createElement)(Button, {
-          small: true,
-          disabled: busy,
-          onClick: () => {
-            setEditing(platform.id);
-            setValue("");
-          }
-        }, "\u586B Cookie")
+        withCookie.has(platform.id) ? (0, import_react14.createElement)(Button, { small: true, disabled: busy, onClick: () => forget(platform.id) }, "\u6E05\u9664") : (0, import_react14.createElement)(
+          "div",
+          { style: { display: "flex", gap: 6 } },
+          canScan.has(platform.id) ? (0, import_react14.createElement)(Button, {
+            small: true,
+            variant: "primary",
+            disabled: Boolean(scanning) || busy,
+            onClick: () => startScan(platform.id)
+          }, "\u626B\u7801\u767B\u5F55") : null,
+          (0, import_react14.createElement)(Button, {
+            small: true,
+            disabled: busy,
+            onClick: () => {
+              setEditing(platform.id);
+              setValue("");
+            }
+          }, "\u586B Cookie")
+        )
       ))
     ),
     (0, import_react14.createElement)(

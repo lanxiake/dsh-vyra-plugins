@@ -46,6 +46,7 @@ function ParsehubCard({ toast }) {
   const [editing, setEditing] = useState(null)
   const [value, setValue] = useState('')
   const [busy, setBusy] = useState(false)
+  const [scan, setScan] = useState(null)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -55,6 +56,55 @@ function ParsehubCard({ toast }) {
   }, [])
 
   useEffect(() => { load() }, [load])
+
+  /**
+   * Start a scan and watch it.
+   *
+   * The window it opens is real, and the person has to act in it, so this polls
+   * rather than awaits: a request held open for three minutes reads as a frozen
+   * page. Cleanup on unmount stops the timer, and the host closes the browser if
+   * the scan is cancelled.
+   */
+  const startScan = useCallback(async (platform) => {
+    setScan({ state: 'starting', platform })
+    const started = await post('/parsehub/login', { platform })
+    if (!started?.ok) {
+      setScan(null)
+      return toast((started?.errors ?? ['起不来扫码'])[0], true)
+    }
+    setScan({ state: started.state, platform })
+  }, [toast])
+
+  // One timer for the whole page: it exists while a scan is in flight.
+  useEffect(() => {
+    if (!scan || scan.state === 'done' || scan.state === 'saved' || scan.state === 'error') return undefined
+    let alive = true
+    const tick = async () => {
+      const answer = await get('/parsehub/login')
+      if (!alive) return
+      if (answer?.state === 'saved') {
+        setScan({ state: 'saved', platform: answer.platform, name: answer.name })
+        toast(`${answer.name} 登录好了`)
+        await load()
+        setTimeout(() => { if (alive) setScan(null) }, 2500)
+        return
+      }
+      if (answer?.state === 'error') {
+        setScan({ state: 'error', platform: scan.platform, message: answer.message })
+        return
+      }
+      if (answer?.state === 'waiting' || answer?.state === 'starting') {
+        setScan((current) => ({ ...current, state: answer.state, name: answer.name }))
+      }
+    }
+    const timer = setInterval(tick, 2000)
+    return () => { alive = false; clearInterval(timer) }
+  }, [load, scan?.state, toast])
+
+  const cancelScan = useCallback(async () => {
+    await del('/parsehub/login')
+    setScan(null)
+  }, [])
 
   const save = useCallback(async () => {
     if (!editing) return
@@ -91,6 +141,11 @@ function ParsehubCard({ toast }) {
   const withCookie = new Set(data.withCookie ?? [])
   const platforms = data.platforms ?? []
   const signedIn = platforms.filter((platform) => withCookie.has(platform.id)).length
+  // Only the platforms the worker knows how to sign into get the button; the
+  // rest keep the paste form, because a scan button that opens a page it cannot
+  // verify is worse than no button.
+  const canScan = new Set(data.scanPlatforms ?? [])
+  const scanning = scan && scan.state !== 'saved' && scan.state !== 'error'
 
   return h(Card, {
     title: `ParseHub · 支持 ${platforms.length} 个平台`,
@@ -98,8 +153,34 @@ function ParsehubCard({ toast }) {
   },
   h('div', { className: 'ms-muted', style: { fontSize: 13, lineHeight: 1.7, marginBottom: 12 } },
     signedIn === 0
-      ? '还没有填过登录态。需要登录的平台，读链接会失败，在下面填一次 Cookie 就行。'
+      ? '还没有填过登录态。需要登录的平台，点「扫码登录」，扫完就自动存好。'
       : `已经有 ${signedIn} 个平台填了登录态。`),
+
+  scanning
+    ? h('div', {
+      style: {
+        padding: '10px 14px', marginBottom: 12, borderRadius: 'var(--gh-radius-input)',
+        background: 'var(--gh-sky-soft)', fontSize: 13, lineHeight: 1.7,
+      },
+    },
+    h('div', { style: { fontWeight: 600, marginBottom: 4 } },
+      scan.state === 'starting' ? '正在打开浏览器…' : `请在刚打开的窗口里扫码登录 ${scan.name ?? ''}`),
+    h('div', { className: 'ms-muted', style: { fontSize: 12 } },
+      '扫完不用点任何东西，这边会自动接着往下走。窗口关掉就等于放弃。'),
+    h('div', { style: { marginTop: 8 } },
+      h(Button, { small: true, onClick: cancelScan }, '取消')))
+    : null,
+
+  scan?.state === 'error'
+    ? h('div', {
+      style: {
+        padding: '10px 14px', marginBottom: 12, borderRadius: 'var(--gh-radius-input)',
+        background: 'var(--gh-sand-soft)', color: 'var(--gh-warn)', fontSize: 13, lineHeight: 1.7,
+      },
+    },
+    `${scan.message}`, h('div', { style: { marginTop: 8 } },
+      h(Button, { small: true, onClick: () => setScan(null) }, '知道了')))
+    : null,
 
   editing
     ? h('div', {
@@ -141,11 +222,20 @@ function ParsehubCard({ toast }) {
     ),
     withCookie.has(platform.id)
       ? h(Button, { small: true, disabled: busy, onClick: () => forget(platform.id) }, '清除')
-      : h(Button, {
-        small: true,
-        disabled: busy,
-        onClick: () => { setEditing(platform.id); setValue('') },
-      }, '填 Cookie'),
+      : h('div', { style: { display: 'flex', gap: 6 } },
+        canScan.has(platform.id)
+          ? h(Button, {
+            small: true,
+            variant: 'primary',
+            disabled: Boolean(scanning) || busy,
+            onClick: () => startScan(platform.id),
+          }, '扫码登录')
+          : null,
+        h(Button, {
+          small: true,
+          disabled: busy,
+          onClick: () => { setEditing(platform.id); setValue('') },
+        }, '填 Cookie')),
     )),
   ),
 

@@ -181,7 +181,22 @@ export function DiscoverPage({ state, reload, toast, onOpenTeardown }) {
 
   const tally = useMemo(() => {
     const full = results.filter((item) => String(item.body ?? '').length >= FULL_TEXT_FLOOR).length
-    return { total: results.length, full }
+    // A search for a product name comes back almost entirely from one place:
+    // Exa reads "闲鱼自动客服" as a thing that exists on GitHub. Saying so beats
+    // silently rewriting the user's query, which would be the plugin deciding
+    // what they meant.
+    const sameHost = results.length >= 3
+      ? Object.entries(results.reduce((counts, item) => {
+        const host = hostOf(item.url).split('.').slice(-2).join('.')
+        counts[host] = (counts[host] ?? 0) + 1
+        return counts
+      }, {})).sort((a, b) => b[1] - a[1])[0]
+      : undefined
+    return {
+      total: results.length,
+      full,
+      dominant: sameHost && sameHost[1] >= Math.ceil(results.length * 0.8) ? sameHost[0] : '',
+    }
   }, [results])
 
   if (!accountId) return null
@@ -212,6 +227,13 @@ export function DiscoverPage({ state, reload, toast, onOpenTeardown }) {
     ),
     searchNote
       ? h('div', { className: 'ms-muted', style: { marginTop: 8, fontSize: 12.5 } }, searchNote)
+      : null,
+    tally.dominant
+      ? h('div', {
+        className: 'ms-muted',
+        style: { marginTop: 8, fontSize: 12.5, lineHeight: 1.7 },
+      }, `这次搜到的基本都来自 ${tally.dominant}。想看到别的来源，在关键词后面补一个意图词试试，
+         比如「怎么做」「踩坑」「案例」。`)
       : null,
 
     // ── 热榜 ────────────────────────────────────────────────────────────

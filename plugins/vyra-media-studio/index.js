@@ -20,7 +20,9 @@ import { createService } from './lib/service.js'
 import { attachPipeline } from './lib/pipeline.js'
 import { createProbe } from './lib/probe.js'
 import { createPanelChat } from './lib/chat.js'
+import { createLogin } from './lib/login.js'
 import { API_PREFIX, createHandler } from './lib/routes.js'
+import { DOWNLOAD_PREFIX, createMediaHandler } from './lib/media.js'
 import { buildRoutes } from './lib/api.js'
 import * as agentReach from './lib/bridge/agent-reach.js'
 import { buildToolDefs } from './lib/tool-defs.js'
@@ -146,6 +148,21 @@ async function start(ctx, config = {}) {
   Object.assign(service, attachPipeline(store, service, agentReach, probe))
 
   const bindHost = () => ctx.webServer?.bindHost
+
+  /**
+   * Where downloaded media lands.
+   *
+   * One folder for the whole workspace, beside the plugin's database, so a file
+   * the reader just downloaded can be found again without searching. The daemon
+   * keeps the database in `~/.dsh`-adjacent storage; this mirrors that choice
+   * rather than inventing a second location.
+   */
+  const downloadDir = () => join(ctx.webServer?.dataDir ?? process.cwd(), 'media-studio-downloads')
+
+  // The bridge object handed to the routes: the Agent Reach surface plus the one
+  // extra thing the download route needs.
+  const reach = { ...agentReach, downloadDir }
+
   // The floating panel talks to a real DSH Session through the host's own
   // `sessionController`. When the host has none (a stripped build), the routes
   // still exist and answer "unavailable", so the panel degrades to a message
@@ -156,15 +173,46 @@ async function start(ctx, config = {}) {
     log: (message, error) => ctx.logger?.warn?.(message, error),
   })
   const handler = createHandler({
-    routes: buildRoutes(service, agentReach, ctx.sessionController ? chat : undefined),
+    routes: buildRoutes(
+      service,
+      reach,
+      ctx.sessionController ? chat : undefined,
+      // 扫码登录 owns a long-lived browser process, so it lives for the whole
+      // plugin lifetime rather than per request.
+      createLogin({ log: (message) => ctx.logger?.info?.(`media-studio: ${message}`) }),
+    ),
     bindHost,
     log: (message, error) => ctx.logger?.warn?.(message, error),
+    // The AI-assisted search routes read the model through the context, which
+    // is the only way to reach `llm` and `agentDefaultModel`. Passing it here
+    // keeps the route table itself free of host plumbing.
+    ctx,
   })
 
+  // The API goes first. The host matches a prefix registration in the order the
+  // plugin registered them, and this is the route every page depends on; a
+  // second prefix mounted before it would take requests meant for it.
   const registered = ctx.webServer.register({
     kind: 'prefix',
     path: API_PREFIX,
     handler,
+  })
+
+  /**
+   * Serve what was downloaded, so the reader can play a saved video.
+   *
+   * The route handler cannot answer with bytes, and a `file://` URL is blocked
+   * from a page, so the video the reader just downloaded would otherwise be a
+   * filename. This serves that one folder, read-only, with range support.
+   */
+  const media = ctx.webServer.register({
+    kind: 'prefix',
+    path: DOWNLOAD_PREFIX,
+    handler: createMediaHandler({
+      root: downloadDir,
+      bindHost,
+      log: (message, error) => ctx.logger?.warn?.(message, error),
+    }),
   })
 
   // The agent tools go through the same service the pages use, so a rule the
@@ -184,6 +232,11 @@ async function start(ctx, config = {}) {
       await registered?.()
     } catch {
       // The host may not return a disposer; closing the store is what matters.
+    }
+    try {
+      await media?.()
+    } catch {
+      // Same contract as above.
     }
     for (const dispose of disposers) { try { dispose() } catch { /* already gone */ } }
     await store.close()
