@@ -697,6 +697,76 @@ export function wouldCycle(team, fromAgentId, toAgentId) {
 }
 
 /**
+ * 成员之间最多能往下派几层（2026-12-11 用户裁定：**2 层**）。
+ *
+ * ## 层数怎么数
+ *
+ * ```
+ * 用户 → 成员 A（第 1 层）→ 成员 B（第 2 层）→ ✗ 不能再派
+ * ```
+ *
+ * 也就是说：A 派给 B 是允许的；B 想再派给 C 就被拒。Lead 不占层（它是用户那一侧）。
+ *
+ * ## 为什么必须有上限
+ *
+ * `wouldCycle` 只防**环**（A→B→A），不防**链**（A→B→C→D→…）。放开成员派活之后，
+ * 一条"D 觉得还得找人"的活可以一路往下开，每层都是一次真实的 LLM turn。
+ * 2 层是用户选的值：够用（一件活最多经手两个人），又不会让成本失控。
+ */
+export const MAX_DELEGATION_DEPTH = 2
+
+/**
+ * 某个成员派活时"已经处在第几层"。
+ *
+ * 沿 `dispatchedBy` 上溯：他自己被谁派的、那个人又被谁派的……数到顶。
+ * **没有派活史 = 第 1 层**（用户或 Lead 直接找他）。
+ *
+ * 与 {@link wouldCycle} 一样用显式栈（不递归）和 `seen` 集合（数据里有环也能停）。
+ *
+ * @param {unknown} team
+ * @param {string} agentId
+ * @returns {number} 1 起算。
+ */
+export function delegationDepthOf(team, agentId) {
+  if (!isAgentId(agentId)) return 1
+  const tasks = taskList(team).filter((item) => item.status !== 'cancelled')
+  const tasksByAssignee = new Map()
+  for (const item of tasks) {
+    if (!isAgentId(item.assignee)) continue
+    const owned = tasksByAssignee.get(item.assignee) ?? []
+    owned.push(item)
+    tasksByAssignee.set(item.assignee, owned)
+  }
+  // ★ Lead **不占层**（用户裁定：`用户 → 成员 A（1 层）→ 成员 B（2 层）`）。
+  //   所以上溯到 Lead 就停：A 是被 Lead 派的，A 仍是第 1 层。
+  //   漏掉这一条会把 Lead 直属的成员算成第 2 层 —— 他们一个活都派不出去。
+  const leadId = isAgentId(team?.leadAgentId) ? team.leadAgentId : null
+
+  let depth = 1
+  let cursor = agentId
+  const seen = new Set([agentId])
+  for (;;) {
+    const owned = tasksByAssignee.get(cursor) ?? []
+    // 他身上所有任务里"最上游的那个派出人"决定他属于哪一层。
+    let upstream = null
+    for (const item of owned) {
+      if (!isAgentId(item.dispatchedBy)) continue
+      if (seen.has(item.dispatchedBy)) continue
+      upstream = item.dispatchedBy
+      break
+    }
+    if (upstream === null) return depth
+    // 上游是 Lead（或是自认 Lead 的那个人）→ 到此为止，当前层数就是答案。
+    if (upstream === leadId || team?.agents?.[upstream]?.isLead === true) return depth
+    seen.add(upstream)
+    cursor = upstream
+    depth += 1
+    // 防御：链长超过任务总数就一定有环，停在这里（不该发生，但不能死循环）。
+    if (depth > tasks.length + 1) return depth
+  }
+}
+
+/**
  * 停一个团队 —— **两条入口共用这一份**（fix round 8 / I-3）。
  *
  * ## 为什么必须收敛到一处

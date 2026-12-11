@@ -1434,17 +1434,18 @@ test('★ D1：rt.tools.install 接到 installToolsFor —— Lead 拿到 12 个
     const lead = mkCtx()
     const leadReport = rt.tools.install(lead.ctx, 'lead')
     assert.equal(leadReport.installed, true, JSON.stringify(leadReport))
-    assert.deepEqual([...lead.registered].sort(), ['team_approve', 'team_ask', 'team_cancel', 'team_delegate', 'team_halt', 'team_lead', 'team_list', 'team_plan', 'team_post', 'team_resume', 'team_status', 'team_update'], '★ Lead 拿 9 个（4 个 Lead 专属 + team_status + 4 个成员工具）')
+    assert.deepEqual([...lead.registered].sort(), ['team_approve', 'team_ask', 'team_cancel', 'team_delegate', 'team_halt', 'team_lead', 'team_list', 'team_plan', 'team_post', 'team_resume', 'team_status', 'team_update'], '★ Lead 拿 12 个（6 个 Lead 专属 + team_status + 5 个成员工具）')
     assert.deepEqual(Object.keys(leadReport).sort(), ['alreadyInstalled', 'deny', 'denyApplied', 'denyResult', 'guard', 'installed', 'registered', 'role', 'skipped', 'warnings'], '报告原样交回（不是 name 数组）')
 
     const member = mkCtx()
     const memberReport = rt.tools.install(member.ctx, 'member')
-    assert.deepEqual([...member.registered].sort(), ['team_ask', 'team_cancel', 'team_post', 'team_update'], '★ 成员拿 4 个')
-    assert.equal(memberReport.deny.includes('team_delegate'), true, 'deny 名单里点名 Lead 专属')
+    assert.deepEqual([...member.registered].sort(), ['team_ask', 'team_cancel', 'team_delegate', 'team_post', 'team_update'], '★ 成员拿 5 个（2026-12-11 起 team_delegate 也归成员）')
+    assert.equal(memberReport.deny.includes('team_halt'), true, 'deny 名单里点名 Lead 专属')
+    assert.equal(memberReport.deny.includes('team_delegate'), false, '★ team_delegate 已放开给成员（深度由执行层判）')
     // 幂等：同一 ctx 再装一次不重复注册。
     const again = rt.tools.install(member.ctx, 'member')
     assert.equal(again.alreadyInstalled, true)
-    assert.equal(member.registered.length, 4)
+    assert.equal(member.registered.length, 5)
   } finally {
     await ctx.disposeAll()
   }

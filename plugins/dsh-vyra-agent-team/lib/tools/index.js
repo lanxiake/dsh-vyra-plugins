@@ -51,13 +51,32 @@ import { memberTools } from './member.js'
  * @type {ReadonlyArray<string>}
  */
 export const LEAD_ONLY_TOOL_NAMES = Object.freeze([
-  'team_lead', 'team_list', 'team_delegate', 'team_halt', 'team_resume',
+  'team_lead', 'team_list', 'team_halt', 'team_resume',
   // P1 / §10.5（staging）：建计划与批准都只能由 Lead 做。
   'team_plan', 'team_approve',
 ])
 
-/** 成员工具的名字（三个角色都能拿）。 */
-export const MEMBER_TOOL_NAMES = Object.freeze(['team_update', 'team_post', 'team_ask', 'team_cancel'])
+/**
+ * **成员工具**的名字（P0 的 4 个 + 2026-12-11 用户裁定放开的 `team_delegate`）。
+ *
+ * ## 为什么放开 `team_delegate`
+ *
+ * 用户要的是"像真正的人一样，可以自行规划完成这些事情"。一个常驻成员发现
+ * "这件事得找审核看一眼"，它应该能直接派 —— 等 Lead 转一遍就变成串行，
+ * 而并按行的意义就没了。
+ *
+ * ## 两道保护（放开的前提，缺一不可）
+ *
+ * - **深度上限**：`MAX_DELEGATION_DEPTH = 2`。成员 A 派给 B 可以，B 再往下就被拒。
+ * - **防环**：`wouldCycle` 沿 `dispatchedBy` / `parentTaskId` 上溯，A→B→A 直接拒。
+ *
+ * 两者都在 `team_delegate` 的 `execute` 里判（准入函数 `requireDelegateAllowed`），
+ * 不是靠"不注册"—— 不注册只挡"看得见"，挡不住"通过别的路径拿到定义"。
+ *
+ * 其余 Lead 工具（halt / resume / plan / approve）**仍然**只给 Lead：它们改的是
+ * **团队**状态，不是"一件活"。
+ */
+export const MEMBER_TOOL_NAMES = Object.freeze(['team_update', 'team_post', 'team_ask', 'team_cancel', 'team_delegate'])
 
 /** Lead 拿的只读摘要（成员不拿）。 */
 export const LEAD_EXTRA_TOOL_NAMES = Object.freeze(['team_status'])
@@ -181,6 +200,22 @@ function isLeadSessionSync(rt, sessionId) {
 function makeGuard(rt) {
   return function guardTool(execution) {
     const name = typeof execution?.name === 'string' ? execution.name : ''
+    /**
+     * ★ `team_delegate` **故意不在这里拦**（2026-12-11 放开成员派活）。
+     *
+     * 深度与环的判据要读名册（`delegationDepthOf` / `wouldCycle`），而本守卫是
+     * **同步**的 —— 宿主 `checkGuards` 同步调用它，返回 Promise 会被当成拒绝。
+     * 所以这里做不到"算出第几层再决定"。
+     *
+     * 职责因此分成两层，各自做得到的那一半：
+     *   - 本守卫：Lead **专属**的名字（halt / resume / plan / approve / lead / list）。
+     *     这些都是"改团队状态"，与派活链无关，同步判得干净。
+     *   - `team_delegate.execute`：`requireDelegateAllowed` 读名册算深度、`wouldCycle` 判环。
+     *     它本来就是 async，拿得到 team。
+     *
+     * 换句话说：`team_delegate` 的越权风险由 execute 兜，不由 guard 兜。
+     * 这不是漏了一层，是把每层放在它做得到的判断上。
+     */
     if (!LEAD_ONLY_TOOL_NAMES.includes(name)) return undefined
     // `execution.agent` 在宿主里是 Agent 对象（`agent.id`），但替身 / 老路径可能直接给
     // 一个 id 字符串。两种都认 —— 认不出来就 fail-closed，而不是悄悄放行。

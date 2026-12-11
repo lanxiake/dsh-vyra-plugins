@@ -1607,6 +1607,8 @@ export function apply(ctx, config = {}) {
    * 与前两个同理，必须声明在 `apply` 作用域：卸载那边要能读到它。
    */
   let dutyTimer = null
+  /** 心跳"只读被拦"的日志节流时刻（避免每分钟一条）。 */
+  let lastDutySkipLogAt = 0
   /**
    * 每个成员上一次心跳的时刻（`agentId → 毫秒`）。
    *
@@ -1977,8 +1979,22 @@ export function apply(ctx, config = {}) {
        */
       dutyTimer = everyDuty(() => {
         if (disposed) return
-        if (writeState.readOnly === true) return
-        void beatDuties({ rt, config, log, lastBeat }).catch(() => undefined)
+        if (writeState.readOnly === true) {
+          // 只读窗口每分钟一拍，不该刷屏；但**一次都不写**会让"心跳没跑"与
+          // "心跳跑了但被只读拦住"在日志上完全无法区分。所以节流记一条。
+          const now = Date.now()
+          if (now - (lastDutySkipLogAt ?? 0) > 30 * 60 * 1000) {
+            lastDutySkipLogAt = now
+            log.log('info', 'duty.skip-tick', { reason: 'read-only' })
+          }
+          return
+        }
+        void beatDuties({ rt, config, log, lastBeat }).catch((error) => {
+          // ★ 以前是 `.catch(() => undefined)`：`beatDuties` 抛出的任何错都被吃掉，
+          //   于是"定时器在跑但每次都炸"和"定时器根本没挂"在日志上完全一样。
+          //   这是我在这个功能上排查最久的一次，代价就是这一行。
+          log.log('warn', 'duty.tick-failed', { reason: String(error?.message ?? error) })
+        })
       }, dutyEveryMs)
       if (dutyTimer !== null && typeof dutyTimer.unref === 'function') dutyTimer.unref()
     }

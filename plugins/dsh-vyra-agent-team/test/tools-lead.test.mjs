@@ -42,7 +42,7 @@ import { readEventsDetailed } from '../lib/state/events.js'
 import { openDb } from '../lib/state/db.js'
 import { acquire } from '../lib/state/lock.js'
 import { __addAgent, __addTask, emptyTeam, mutateTeam, readTeam, writeTeam } from '../lib/state/team.js'
-import { wouldCycle } from '../lib/tasks.js'
+import { delegationDepthOf, wouldCycle } from '../lib/tasks.js'
 
 /** 单条用例的超时（毫秒）。 */
 const TIMEOUT_MS = 5000
@@ -601,13 +601,14 @@ describe('★ team_delegate 必须传 byAgentId —— 用真环证明', () => {
         for (const work of await openWorksTo(db, ALICE)) await db.settleWork(work.id, { status: 'done', summary: '做完了' })
         const aliceLocate = async (sessionId) => (sessionId === SESSION[ALICE] ? { teamId: TEAM, agentId: ALICE, isLead: false } : null)
         const aliceDefs = leadTools({ ...rt, locate: aliceLocate })
-        // 以 **Alice** 的身份派给 **Lead**。角色检查先于环检查 —— 而 Alice **是** Lead 吗？
-        // 不是。所以这条路径应当先以 `not-lead` 被拒（Task 21 的隔离在**执行层**再兜一次）。
-        // 真正的"Alice 派给 Bob"必须走**成员工具** `team_ask`（Task 20），那里 Alice 是合法
-        // 调用者。这里把两件事分别钉住：
-        const asLeadTool = await callAs(aliceDefs, 'team_delegate', { to: 'Lead', goal: '我需要你拍板' }, SESSION[ALICE])
-        assert.equal(asLeadTool.result.ok, false)
-        assert.equal(asLeadTool.result.code, 'not-lead', '★ 成员会话调 Lead 工具 → 执行层拒绝（第二层隔离）')
+        // 以 **Alice** 的身份派给 **Lead**。
+        // 2026-12-11 起成员也能派活，所以这一条不再以 `not-lead` 被拒；拒它的变成**环检测**
+        // （Lead 已经派给 Alice，派回去就绕回去了）。语义没变松：仍然 `ok: false`，
+        // 只是理由从"你不是 Lead"变成"这会成环"——对一个成员来说，后者才是真正的约束。
+        const asMember = await callAs(aliceDefs, 'team_delegate', { to: 'Lead', goal: '我需要你拍板' }, SESSION[ALICE])
+        assert.equal(asMember.result.ok, false, '★ 成员派回 Lead → 仍然拒绝')
+        assert.equal(asMember.result.code, 'cycle', '★ 拒的理由是"成环"（成员已获准派活）')
+        assert.match(asMember.result.message, /环|绕/u, '原因可读')
 
         // Alice 派给 Bob：用**真正的**路径 —— 让 `{isLead: false}` 的会话调 `team_delegate`
         // 也会被 `not-lead` 拦住，所以这里改用"Lead 是 Lead"的身份演示环的另一半：
@@ -1090,7 +1091,7 @@ describe('team_list：列出 Agent、状态、未完成任务', () => {
 // ===========================================================================
 
 describe('身份：「我是不是 Lead」只经 rt.locate（Task 18 §8 的裁定）', () => {
-  test('★ 成员会话调 team_delegate → 拒绝（不是 Lead）；Lead 会话照常', { timeout: TIMEOUT_MS }, async () => {
+  test('★ 成员会话调 team_list → 拒绝（不是 Lead）；Lead 会话照常', { timeout: TIMEOUT_MS }, async () => {
     const { root, db } = await makeTeam({ members: ['Alice'], linkSessions: true })
     try {
       const { rt } = makeRt({ root, db })
@@ -1100,7 +1101,7 @@ describe('身份：「我是不是 Lead」只经 rt.locate（Task 18 §8 的裁�
           ...rt,
           locate: async (sessionId) => (sessionId === SESSION[ALICE] ? { teamId: TEAM, agentId: ALICE, isLead: false } : null),
         })
-        const { result } = await callAs(memberDefs, 'team_delegate', { to: 'Bob', goal: 'x' }, SESSION[ALICE])
+        const { result } = await callAs(memberDefs, 'team_list', {}, SESSION[ALICE])
         assert.equal(result.ok, false)
         assert.equal(result.code, 'not-lead')
         assert.equal(db.__countRows('work'), 0, '★ 成员的身份一次都没碰到账本')
@@ -1120,6 +1121,74 @@ describe('身份：「我是不是 Lead」只经 rt.locate（Task 18 §8 的裁�
       const { result } = await call(stranger, 'team_list', {})
       assert.equal(result.ok, false)
       assert.equal(result.code, 'unknown-session')
+    } finally {
+      db.close()
+    }
+  })
+
+  // -------------------------------------------------------------------------
+  // ★ 成员派活的深度上限（2026-12-11 用户裁定：2 层）
+  //
+  //   用户 → 成员 A（第 1 层）→ 成员 B（第 2 层）→ ✗
+  //
+  //   `wouldCycle` 只防环不防链，所以必须有这条上限，否则"还得再找人"能一路开下去。
+  // -------------------------------------------------------------------------
+  test('★ 第 1 层成员（没有派活史）可以往下派', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam({ members: ['Alice', 'Bob'], linkSessions: true })
+    try {
+      const { rt } = makeRt({ root, db })
+      const scheduler = attachScheduler(rt, db, fakeAgents())
+      try {
+        const asMember = leadTools({
+          ...rt,
+          locate: async (sessionId) => (sessionId === SESSION[ALICE] ? { teamId: TEAM, agentId: ALICE, isLead: false } : null),
+        })
+        const { result } = await callAs(asMember, 'team_delegate', { to: 'Bob', goal: '查一下订单' }, SESSION[ALICE])
+        assert.equal(result.ok, true, `★ 第 1 层该放行（实际 ${JSON.stringify(result).slice(0, 300)}）`)
+        assert.equal(db.__countRows('work'), 1, '真的派出一单')
+      } finally {
+        scheduler.dispose()
+      }
+    } finally {
+      db.close()
+    }
+  })
+
+  test('★ 第 2 层成员再往下派 → 拒绝，并让他自己干', { timeout: TIMEOUT_MS }, async () => {
+    // 用户 → 成员 A（1 层）→ 成员 B（2 层）→ ✗
+    // 全程走真实的派单事务：`dispatchedBy` 由工具自己落盘，不手改名册。
+    const { root, db } = await makeTeam({ members: ['Alice', 'Bob', 'Carol'], linkSessions: true })
+    try {
+      const agents = fakeAgents()
+      for (const id of [ALICE, BOB, CAROL]) agents.register(SESSION[id], 'idle')
+      const { rt } = makeRt({ root, db, agents })
+      const scheduler = attachScheduler(rt, db, agents)
+      try {
+        // ① Lead → Alice：Alice 成为"第 1 层被派者"（dispatchedBy = Lead）。
+        const first = await call(leadTools(rt), 'team_delegate', { to: 'Alice', goal: '整理订单' })
+        assert.equal(first.result.ok, true, JSON.stringify(first.result).slice(0, 300))
+        assert.equal(delegationDepthOf(await onDisk(root), ALICE), 1, '前置：Lead 不占层 → Alice 被 Lead 派过仍是第 1 层')
+
+        // ② Alice → Bob：放行。
+        const aliceLocate = async (sessionId) => (sessionId === SESSION[ALICE] ? { teamId: TEAM, agentId: ALICE, isLead: false } : null)
+        const out = await callAs(leadTools({ ...rt, locate: aliceLocate }), 'team_delegate', { to: 'Bob', goal: '接着查' }, SESSION[ALICE])
+        assert.equal(out.result.ok, true, `★ 第 1 层派给第 2 层该放行（实际 ${JSON.stringify(out.result).slice(0, 300)}）`)
+        assert.equal(delegationDepthOf(await onDisk(root), BOB), 2, 'Bob 在 Alice 之后 → 第 2 层（到顶）')
+
+        // ③ Bob → Carol：拒绝。这是本用例的核心。
+        const bobLocate = async (sessionId) => (sessionId === SESSION[BOB] ? { teamId: TEAM, agentId: BOB, isLead: false } : null)
+        const denied = await callAs(leadTools({ ...rt, locate: bobLocate }), 'team_delegate', { to: 'Carol', goal: '再往下派' }, SESSION[BOB])
+        assert.equal(denied.result.ok, false, '★ 第 2 层不许再派')
+        assert.equal(denied.result.code, 'not-lead')
+        assert.match(denied.result.message, /自己|亲自/u, '原因可读：让他自己做')
+        assert.equal(
+          Object.values((await onDisk(root)).tasks).some((task) => task.assignee === CAROL),
+          false,
+          '★ Carol 一条活都没拿到',
+        )
+      } finally {
+        scheduler.dispose()
+      }
     } finally {
       db.close()
     }

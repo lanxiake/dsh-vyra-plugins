@@ -52,7 +52,7 @@ import { PASS_TOKEN } from '../group.js'
 import { CLAIM_REASON, claimSession, releaseSession } from '../session/claim.js'
 import { appendEvent } from '../state/events.js'
 import { __addTask } from '../state/team.js'
-import { haltTeam, wouldCycle } from '../tasks.js'
+import { delegationDepthOf, haltTeam, MAX_DELEGATION_DEPTH, wouldCycle } from '../tasks.js'
 import { approvePlan, newPlan } from '../staging.js'
 
 /**
@@ -349,6 +349,46 @@ function requireLead(where) {
     LEAD_TOOL_CODE.NOT_LEAD,
     `你不是这个团队的 Lead（你是 ${where?.agentId ?? '一个成员'}）：派活与停团队是 Lead 的职责。`
       + '成员用 team_update 上报进度、team_post 在群里发言、team_ask 问队友。',
+  )
+}
+
+/**
+ * `team_delegate` 的准入（2026-12-11 用户裁定：**成员也能往下派**）。
+ *
+ * ## 与 {@link requireLead} 的区别
+ *
+ * 其余 Lead 工具（halt / resume / plan / approve）仍然只给 Lead —— 它们改的是**团队**
+ * 的状态，成员不该有。但"把一件活交给别人"是**工作本身**，一个常驻成员发现
+ * "这件事得找审核看"，它应该能直接派，而不是等 Lead 转一遍。
+ *
+ * ## 两层上限（用户选的 2 层）
+ *
+ * ```
+ * 用户 → 成员 A（第 1 层）→ 成员 B（第 2 层）→ ✗
+ * ```
+ *
+ * Lead 不占层。第 2 层的成员再派就被拒 —— 这是防"A 找 B、B 找 C、C 找 D"一条链
+ * 无限往下开。`wouldCycle` 只防环，不防链，所以这道闸是必需的。
+ *
+ * 拒绝文案要说清"为什么不行、你该怎么办"，否则模型会当成临时故障重试
+ * （`attempt_id` 那次的教训）。
+ *
+ * @param {object} where - `rt.locate` 的结果。
+ * @param {object} team - 名册（算深度用）。
+ * @returns {object | null}
+ */
+function requireDelegateAllowed(where, team) {
+  // Lead 不占层，也不受深度限制。
+  if (where?.isLead === true) return null
+  const agentId = where?.agentId
+  const depth = delegationDepthOf(team, agentId)
+  if (depth < MAX_DELEGATION_DEPTH) return null
+  return refusal(
+    LEAD_TOOL_CODE.NOT_LEAD,
+    `你已经处在派活的第 ${depth} 层（上限 ${MAX_DELEGATION_DEPTH} 层），不能再往下派。`
+      + '这一层请你**自己把活干完**：它有自己的任务会话，不会和别人抢上下文。'
+      + '真的需要别人配合时，用 team_ask 提问，或用 team_post 说明你需要什么。',
+    { depth, limit: MAX_DELEGATION_DEPTH },
   )
 }
 
@@ -761,12 +801,17 @@ function teamDelegateTool(rt) {
 
       const located = await locateCaller(rt, exec)
       if (located.refusal !== null) return located.refusal
-      const denied = requireLead(located.where)
-      if (denied !== null) return denied
       const { teamId, agentId: fromAgentId } = located.where
 
       const found = await readTeamOrRefuse(rt, teamId)
       if (found.refusal !== null) return found.refusal
+      /**
+       * ★ 准入放在读名册**之后**：成员也能派活（2026-12-11），但要看它处在第几层，
+       *   而层数得从名册的 `dispatchedBy` 链上算。原来这里是 `requireLead(...)`，
+       *   一读 `located.where` 就判，拿不到 team。
+       */
+      const denied = requireDelegateAllowed(located.where, found.team)
+      if (denied !== null) return denied
       const team = found.team
 
       // ① 团队状态。**先于**任何一次落盘（Review Focus #5：halt 之后不能再有新派活）。

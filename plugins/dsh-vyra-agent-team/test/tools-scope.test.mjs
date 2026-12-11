@@ -183,20 +183,30 @@ async function makeRt() {
 // ===========================================================================
 
 describe('导出面：名字表与 installToolsFor', () => {
-  test('名字表：Lead 专属 4 个 + 成员 3 个（team_status 两边都有）', { timeout: TIMEOUT_MS }, async () => {
-    assert.deepEqual([...LEAD_ONLY_TOOL_NAMES], ['team_lead', 'team_list', 'team_delegate', 'team_halt', 'team_resume', 'team_plan', 'team_approve'])
-    assert.deepEqual([...MEMBER_TOOL_NAMES], ['team_update', 'team_post', 'team_ask', 'team_cancel'])
+  test('名字表：Lead 专属 6 个 + 成员 5 个（`team_delegate` 2026-12-11 起两边都有）', { timeout: TIMEOUT_MS }, async () => {
+    assert.deepEqual([...LEAD_ONLY_TOOL_NAMES], ['team_lead', 'team_list', 'team_halt', 'team_resume', 'team_plan', 'team_approve'])
+    // ★ `team_delegate` 从 Lead 专属挪到"两边都有"（用户 2026-12-11 裁定：成员要能自行规划）。
+    //   它**不在** LEAD_ONLY 里了 —— 那份名单同时是 deny 名单，留在里面就等于成员拿不到。
+    assert.deepEqual([...MEMBER_TOOL_NAMES], ['team_update', 'team_post', 'team_ask', 'team_cancel', 'team_delegate'])
     assert.equal(typeof installToolsFor, 'function')
   })
 
-  test('Lead 的 5 个定义与成员 3 个定义都是完整定义（名字与名字表一致）', { timeout: TIMEOUT_MS }, async () => {
+  test('Lead 的 8 个定义与成员 5 个定义都是完整定义（名字与名字表一致）', { timeout: TIMEOUT_MS }, async () => {
     const { rt, db } = await makeRt()
     try {
       const lead = leadTools(rt).map((def) => def.name)
       const member = memberTools(rt).map((def) => def.name)
       assert.deepEqual(lead, ['team_lead', 'team_list', 'team_delegate', 'team_status', 'team_halt', 'team_resume', 'team_plan', 'team_approve'])
+      // 成员的**定义**里仍然没有 team_delegate —— 它由 lead.js 提供，
+      // 成员能用是因为 ROLE_TOOLS.member 现在包含它（见 `installToolsFor`）。
       assert.deepEqual(member, ['team_update', 'team_post', 'team_ask', 'team_cancel'])
-      assert.deepEqual([...LEAD_ONLY_TOOL_NAMES, 'team_status'].sort(), [...lead].sort(), 'Lead 5 = 专属 4 + team_status')
+      /**
+       * 2026-12-11：`team_delegate` 从 LEAD_ONLY 挪进 MEMBER_TOOL_NAMES 之后，
+       * `leadTools()` 里**仍然**有它（Lead 当然要能派活）。所以等式是
+       * 「Lead 的定义 = 专属 ∪ {team_delegate} ∪ {team_status}」。
+       */
+      const leadNames = [...new Set([...LEAD_ONLY_TOOL_NAMES, 'team_delegate', ...LEAD_EXTRA_TOOL_NAMES])].sort()
+      assert.deepEqual(leadNames, [...lead].sort(), 'Lead 8 = 专属 6 + team_delegate + team_status')
     } finally {
       db.close()
     }
@@ -259,7 +269,7 @@ describe('★ installToolsFor(agentCtx, "lead", rt) → 4 个 Lead 工具 + 3 �
 // ===========================================================================
 
 describe('★ installToolsFor(agentCtx, "member", rt) → 只有 4 个成员工具', () => {
-  test('★ 成员的注册面里**没有** team_delegate / team_halt / team_list', { timeout: TIMEOUT_MS }, async () => {
+  test('★ 成员的注册面：**有** team_delegate，**没有** team_halt / team_list', { timeout: TIMEOUT_MS }, async () => {
     const { rt, db } = await makeRt()
     try {
       const agentCtx = fakeAgentCtx()
@@ -267,10 +277,17 @@ describe('★ installToolsFor(agentCtx, "member", rt) → 只有 4 个成员工�
       assert.equal(report.role, 'member')
       assert.equal(report.installed, true, JSON.stringify(report))
       const names = [...agentCtx.__registry.keys()].sort()
-      assert.deepEqual(names, ['team_ask', 'team_cancel', 'team_post', 'team_update'], '★ 4 个成员工具')
-      for (const forbidden of LEAD_ONLY_TOOL_NAMES) {
+      assert.deepEqual(names, ['team_ask', 'team_cancel', 'team_delegate', 'team_post', 'team_update'], '★ 5 个成员工具')
+      /**
+       * 2026-12-11：`team_delegate` **不再**在 LEAD_ONLY 里（用户裁定成员要能自行规划），
+       * 所以不能再用 `for (const forbidden of LEAD_ONLY_TOOL_NAMES)` 一把梭 ——
+       * 它已经不在那个名单里了。改成显式点名：这三个**必须**仍然拿不到。
+       */
+      for (const forbidden of ['team_halt', 'team_list', 'team_lead', 'team_plan', 'team_approve']) {
         assert.equal(agentCtx.__registry.has(forbidden), false, `★ 成员**没有** ${forbidden}（第一层：根本没注册）`)
       }
+      // `team_delegate` 是**有意的例外**：深度与环由 `requireDelegateAllowed` 在执行层判。
+      assert.equal(agentCtx.__registry.has('team_delegate'), true, '★ 成员有 team_delegate（2026-12-11 放开）')
       // 成员**有** team_status 吗？规格 §9.1 的成员表里没有它；本插件给 Lead 专属里也**不含**它，
       // 所以成员**没有**。这一条显式断言，免得"没想过"被当成"有"。
       assert.equal(agentCtx.__registry.has('team_status'), false, '成员没有 team_status（见报告 D2）')
@@ -306,13 +323,13 @@ describe('★ installToolsFor(agentCtx, "member", rt) → 只有 4 个成员工�
     // 现在名单来自 `view(scope).restrictableNames`。
     const { rt, db } = await makeRt()
     try {
-      const agentCtx = fakeAgentCtx({ globals: ['team_delegate', 'team_list', 'other_plugin_tool'] })
+      const agentCtx = fakeAgentCtx({ globals: ['team_halt', 'team_list', 'other_plugin_tool'] })
       const report = installToolsFor(agentCtx, 'member', rt)
       // ★ 只送**全局真有**的那两个 Lead 专属名字（`team_halt` 全局没有，送进去会让整批失败）。
-      assert.deepEqual(agentCtx.__restrictCalls, [['team_list', 'team_delegate']], `★ 只送可遮的那几个: ${JSON.stringify(agentCtx.__restrictCalls)}`)
-      assert.deepEqual([...agentCtx.__hidden()].sort(), ['team_delegate', 'team_list'], '★ 遮住了')
+      assert.deepEqual(agentCtx.__restrictCalls, [['team_list', 'team_halt']], `★ 只送可遮的那几个: ${JSON.stringify(agentCtx.__restrictCalls)}`)
+      assert.deepEqual([...agentCtx.__hidden()].sort(), ['team_halt', 'team_list'], '★ 遮住了')
       assert.equal(report.denyResult.ok, true, `★ 第二层真的生效了: ${JSON.stringify(report.denyResult)}`)
-      assert.deepEqual([...report.denyApplied].sort(), ['team_delegate', 'team_list'], '★ denyApplied = 真正遮住的')
+      assert.deepEqual([...report.denyApplied].sort(), ['team_halt', 'team_list'], '★ denyApplied = 真正遮住的')
       assert.deepEqual(report.warnings.filter((m) => /deny|遮/.test(m)), [], 'deny 这条链路上没有可抱怨的')
       // ★ **来源必须是 `restrictableNames`，不是 `schemas()`**：own 层已经注册了 `team_update`
       //   这类名字，而 `schemas(scope)` 会把它也报出来；`restrictableNames` 不会。
@@ -376,7 +393,7 @@ describe('★ installToolsFor(agentCtx, "member", rt) → 只有 4 个成员工�
     const { rt, db } = await makeRt()
     try {
       const agentCtx = fakeAgentCtx()
-      agentCtx.tools.register({ name: 'team_delegate', description: '别人的', parameters: {}, output: { schema: {}, render: () => [] }, execute: async () => ({ ok: true }) })
+      agentCtx.tools.register({ name: 'team_halt', description: '别人的', parameters: {}, output: { schema: {}, render: () => [] }, execute: async () => ({ ok: true }) })
       const report = installToolsFor(agentCtx, 'member', rt)
       // 报告里**必须**有一个位置能说"遮不住"这件事，而不是永远 `ok: true` 一句话带过。
       assert.ok(Array.isArray(report.denyResult.unrestrictable), 'unrestrictable 是一个可读的列表')
@@ -395,11 +412,11 @@ describe('★ installToolsFor 幂等：同一个 agentCtx 调两次不重复注�
   test('★ 两次调用：注册表大小不变、deny 不重复送', { timeout: TIMEOUT_MS }, async () => {
     const { rt, db } = await makeRt()
     try {
-      const agentCtx = fakeAgentCtx({ globals: ['team_delegate'] })
+      const agentCtx = fakeAgentCtx({ globals: ['team_halt'] })
       const first = installToolsFor(agentCtx, 'member', rt)
       const sizeAfterFirst = agentCtx.__own.size
       const callsAfterFirst = agentCtx.__restrictCalls.length
-      assert.equal(callsAfterFirst, 1, '★ 第一次真的送了一次 deny（全局里有 team_delegate）')
+      assert.equal(callsAfterFirst, 1, '★ 第一次真的送了一次 deny（全局里有 team_halt）')
       const second = installToolsFor(agentCtx, 'member', rt)
 
       assert.equal(agentCtx.__own.size, sizeAfterFirst, '★ 注册表没有变大')
@@ -420,14 +437,14 @@ describe('★ installToolsFor 幂等：同一个 agentCtx 调两次不重复注�
   test('★ 同一个 agentCtx 先按 member 装、再按 lead 装 → 第二次就装 Lead 的（补上 5 个）', { timeout: 4000 + 1000 }, async () => {
     // 这是"角色变了"（规格 §4.3：人格与工具变更的生效时机）。同一个会话不该在一个进程里
     // 换角色，但**如果**调了，正确的结果是"补上缺的"，而不是"什么都不做还说成功"。
-    // P2 之后成员是 4 个（+ team_cancel），Lead 仍然是 4 + team_status = 5。
+    // 2026-12-11 起成员是 5 个（+ team_delegate），Lead 是 5 + 6 专属 + team_status = 12。
     const { rt, db } = await makeRt()
     try {
       const agentCtx = fakeAgentCtx()
       installToolsFor(agentCtx, 'member', rt)
       const promoted = installToolsFor(agentCtx, 'lead', rt)
       assert.equal(promoted.alreadyInstalled, false)
-      assert.deepEqual(promoted.registered.sort(), ['team_approve', 'team_delegate', 'team_halt', 'team_lead', 'team_list', 'team_plan', 'team_resume', 'team_status'].sort(), '★ 补上了 6 个（5 个 Lead 专属 + team_status）')
+      assert.deepEqual(promoted.registered.sort(), ['team_approve', 'team_halt', 'team_lead', 'team_list', 'team_plan', 'team_resume', 'team_status'].sort(), '★ 补上了 7 个（6 个 Lead 专属 + team_status）')
       assert.equal(agentCtx.__own.size, 12, '4 个成员 + 8 个 Lead')
     } finally {
       db.close()
@@ -439,7 +456,7 @@ describe('★ installToolsFor 幂等：同一个 agentCtx 调两次不重复注�
 // 5. 执行层兜底：ctx.tools.guard
 // ===========================================================================
 
-describe('★ 执行层再兜一次：成员真调到 team_delegate 必须被拒，且原因可读', () => {
+describe('★ 执行层再兜一次：成员真调到 Lead 专属工具必须被拒，且原因可读', () => {
   test('★ `tools.register` 的返回值必须被检查：拿不到注销函数要进 `warnings`（fix round 8）', { timeout: TIMEOUT_MS }, async () => {
     // `tools.register(def)` 在宿主上**返回一个注销函数**。只"不抛"就不看返回值，是 `restrict`
     // 那条教训的同形：注册契约变了（不返回注销函数）时，本模块会以为相安无事。
@@ -454,7 +471,7 @@ describe('★ 执行层再兜一次：成员真调到 team_delegate 必须被拒
       }
       const report = installToolsFor(agentCtx, 'member', rt)
       assert.equal(report.installed, true, '注册本身照常进行（不因为契约变化而整体失败）')
-      assert.equal(report.registered.length, 4, '四个成员工具都注册了')
+      assert.equal(report.registered.length, 5, '五个成员工具都注册了')
       assert.equal(
         report.warnings.some((line) => /注销函数/.test(line)),
         true,
@@ -465,15 +482,15 @@ describe('★ 执行层再兜一次：成员真调到 team_delegate 必须被拒
     }
   })
 
-  test('★ 成员通过别的路径拿到 team_delegate 定义 → execute 被拒（code not-lead）', { timeout: TIMEOUT_MS }, async () => {
+  test('★ 成员通过别的路径拿到 team_list 定义 → execute 被拒（code not-lead）', { timeout: TIMEOUT_MS }, async () => {
     const { rt, db } = await makeRt()
     try {
       const agentCtx = fakeAgentCtx()
       installToolsFor(agentCtx, 'member', rt)
       // 模拟"别的路径"：有人（装配层、另一个插件）把 Lead 的定义塞给了这个 agentCtx。
-      const stolen = leadTools(rt).find((def) => def.name === 'team_delegate')
-      const result = await stolen.execute({ to: 'Alice', goal: '偷派一单' }, { agent: { id: SESSION[ALICE] } })
-      assert.equal(result.ok, false, '★ 成员真调到 Lead 工具 → 拒绝')
+      const stolen = leadTools(rt).find((def) => def.name === 'team_list')
+      const result = await stolen.execute({}, { agent: { id: SESSION[ALICE] } })
+      assert.equal(result.ok, false, '★ 成员真调到 Lead 专属工具 → 拒绝')
       assert.equal(result.code, 'not-lead')
       assert.match(result.message, /Lead/, '原因可读：说清"你不是 Lead"')
     } finally {
@@ -496,7 +513,7 @@ describe('★ 执行层再兜一次：成员真调到 team_delegate 必须被拒
       //   审查 I-2：第一版按 `(def, args, exec)` 调，所以方向反了也全绿。
       const exec = (name, sessionId) => ({ name, arguments: {}, agent: { id: sessionId } })
       assert.equal(agentCtx.__checkGuards(exec('team_halt', SESSION[LEAD])), undefined, '★ Lead 调 team_halt → 放行')
-      const denied = agentCtx.__checkGuards(exec('team_delegate', SESSION[ALICE]))
+      const denied = agentCtx.__checkGuards(exec('team_halt', SESSION[ALICE]))
       assert.equal(typeof denied?.reason, 'string', `★ 成员调 team_delegate → 拒绝（宿主形状 { reason }）：${JSON.stringify(denied)}`)
       assert.match(denied.reason, /Lead/, '拒绝原因可读')
       assert.equal(agentCtx.__checkGuards(exec('team_update', SESSION[ALICE])), undefined, '成员调自己的工具 → 放行')
@@ -545,7 +562,7 @@ describe('★ 执行层再兜一次：成员真调到 team_delegate 必须被拒
       const agentCtx = fakeAgentCtx({ withGuard: false })
       const report = installToolsFor(agentCtx, 'member', rt)
       assert.equal(report.guard, 'unavailable', '★ 没有就说没有，不要说"已安装"')
-      assert.equal(agentCtx.__own.size, 4, '注册照常')
+      assert.equal(agentCtx.__own.size, 5, '注册照常')
     } finally {
       db.close()
     }
@@ -557,7 +574,7 @@ describe('★ 执行层再兜一次：成员真调到 team_delegate 必须被拒
       rt.leadSessions = new Set([SESSION[LEAD]])
       const agentCtx = fakeAgentCtx({ withGuard: true })
       installToolsFor(agentCtx, 'member', rt)
-      const denied = agentCtx.__checkGuards({ name: 'team_delegate', arguments: {}, agent: { id: SESSION[ALICE] } })
+      const denied = agentCtx.__checkGuards({ name: 'team_list', arguments: {}, agent: { id: SESSION[ALICE] } })
       assert.ok(denied !== undefined, '★ 名字是 Lead 专属 → 拒（哪怕定义是别人的）')
     } finally {
       db.close()
@@ -570,7 +587,7 @@ describe('★ 执行层再兜一次：成员真调到 team_delegate 必须被拒
 // ===========================================================================
 
 describe('★ materialize 的 setup：按角色注册（Task 21 改的那一行）', () => {
-  test('★ 成员的 setup 在 agentCtx 上留下 3 个工具，且没有 team_delegate', { timeout: TIMEOUT_MS }, async () => {
+  test('★ 成员的 setup 在 agentCtx 上留下 5 个成员工具（含 team_delegate）', { timeout: TIMEOUT_MS }, async () => {
     const { materialize } = await import('../lib/members/materialize.js')
     const { rt, db } = await makeRt()
     try {
@@ -592,13 +609,13 @@ describe('★ materialize 的 setup：按角色注册（Task 21 改的那一行�
       assert.ok(agentCtx.__registry.has('team_update'), '★ setup 里注册了成员工具')
       assert.ok(agentCtx.__registry.has('team_post'))
       assert.ok(agentCtx.__registry.has('team_ask'))
-      assert.equal(agentCtx.__registry.has('team_delegate'), false, '★ 成员没有 team_delegate')
+      assert.equal(agentCtx.__registry.has('team_delegate'), true, '★ 成员**有** team_delegate（2026-12-11 放开，深度由执行层判）')
       assert.equal(agentCtx.__registry.has('team_halt'), false, '★ 成员没有 team_halt')
 
       // 结果里要说清"工具面"这一格（`runtimeSetup.tools`）—— 面板与排查都要它。
       const setup = result.runtimeSetup ?? (await readTeam(rt.root, TEAM)).agents[ALICE].runtimeSetup
       assert.ok(setup?.tools, '★ runtimeSetup 里记了工具面')
-      assert.deepEqual(setup.tools.installed, ['team_update', 'team_post', 'team_ask', 'team_cancel'])
+      assert.deepEqual(setup.tools.installed, ['team_update', 'team_post', 'team_ask', 'team_cancel', 'team_delegate'])
       assert.equal(setup.tools.guard, 'installed', '本用例的 agentCtx 有 guard → 记 installed')
     } finally {
       db.close()
@@ -696,10 +713,10 @@ describe('★ A-1 installReport / runtimeSetup.tools 与 installToolsFor 的报�
       // 名字列表在名册里叫 `installed`，内容是物化那一刻的 `registered`（那三个成员工具）。
       // 它**只记名册那一次**：第二次调用（幂等、没有新注册）不覆盖它 —— 覆盖会让面板上
       // "这个会话装了什么"在任何人重装一次之后变成空。
-      assert.deepEqual(setup.tools.installed, ['team_update', 'team_post', 'team_ask', 'team_cancel'],
+      assert.deepEqual(setup.tools.installed, ['team_update', 'team_post', 'team_ask', 'team_cancel', 'team_delegate'],
         '名册记的是物化那一刻装上的名字（不随后续幂等重装被清空）')
-      // 诊断面多一个 `names`：装过哪些（含第一次那三个）。
-      assert.deepEqual([...report.names].sort(), ['team_ask', 'team_cancel', 'team_post', 'team_update'])
+      // 诊断面多一个 `names`：装过哪些（含第一次那五个）。
+      assert.deepEqual([...report.names].sort(), ['team_ask', 'team_cancel', 'team_delegate', 'team_post', 'team_update'])
       assert.deepEqual([...report.names].sort(), [...LEAD_ONLY_TOOL_NAMES, ...MEMBER_TOOL_NAMES]
         .filter(name => agentCtx.__registry.has(name)).sort(), '★ names 必须与这个 scope 里真实注册的名字一致')
     } finally {
