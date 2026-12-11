@@ -1,25 +1,24 @@
 /**
- * 今日热点: one card, one round at a time.
+ * 今日热点 — 直接移植自 lumii 的 `NewsFeed/index.tsx`.
  *
- * A port of lumii's 资讯 feed, kept close to it on purpose — the layout was
- * arrived at by using it, and the reasons it is shaped this way are worth
- * keeping:
+ * Kept line-for-line where the reasons still hold:
  *
- *  - **按期（round）渲染，不是一条流水。** A flat list merges several days into
- *    a column with no visible boundary, so "what came in today" stops being
- *    answerable. Per round, the newest is expanded and the rest collapse to a
- *    header carrying time, source, count and the round's own summary.
- *  - **每期有自己的综述。** One shared summary written over the last one means
- *    losing what an earlier round said. Each round keeps its own.
- *  - **卡片是序号 + 标题 + 摘要 + 来源 + 查看原文。** The index is what makes a
- *    card findable when you want to talk about "第三条".
+ *  - **按期渲染. 最新一期展开, 更早的折叠**. A flat list merges days into one
+ *    column with no visible boundary, so "今天推了什么" stops being answerable.
+ *  - **每期自己的综述**. One shared summary written over the last means the
+ *    previous round's summary is gone.
+ *  - **序号 + 标题 + 摘要 + 来源 + 查看原文**. The index is what makes a card
+ *    findable when you want to say "第三条".
+ *  - **触底加载更早的期**, capped at {@link MAX_ROUNDS}.
+ *  - **标题是固定产品名**, not the feed's own title, which the model writes and
+ *    therefore drifts.
  *
- * Differences from lumii, and why:
- *  - The card's click **reveals the full summary in place** instead of jumping to
- *    a chat. This plugin's chat is a side panel, and a reader who wanted to read
- *    a summary should not lose the list to do it.
- *  - 存为线索 / 开拆解 are attached to each card, because those are the only
- *    reasons this feed exists inside a decision-making tool.
+ * Two things differ, both forced by this host:
+ *  - lumii's card click prefills a chat draft. This plugin's chat is a side
+ *    panel, so the same click would lose the list. Tapping a card reveals the
+ *    full summary in place instead.
+ *  - 存为线索 / 开拆解 are attached to each card: that is why this feed lives
+ *    inside a decision tool rather than a news reader.
  *
  * @module dsh-vyra-media-studio/client/pages/hot
  */
@@ -27,28 +26,40 @@
 import { createElement as h, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { get, post } from '../api.js'
-import { Button, Empty } from '../ui/kit.js'
+import { Empty } from '../ui/kit.js'
 
-/** How many rounds one page holds. A round is a dozen items, so this is ~1.5 screens. */
-const PAGE_SIZE = 5
+/** 每页拉几期（一期十几条，5 期约一屏半）。同 lumii 的 BATCH_PAGE_SIZE。 */
+const BATCH_PAGE_SIZE = 5
 
-/** Pulling more rounds stops here, so a long history cannot become a slow page. */
-const MAX_ROUNDS = 60
+/** 滑动分页上限：最多展示这么多期。同 lumii 的 MAX_BATCHES。 */
+const MAX_BATCHES = 60
 
-/** What produced a round. */
+/**
+ * 面板标题取固定产品名。lumii 在这里写死「AI 情报站」，理由同一句话：
+ * 标题是 Agent 每轮自己写进库的，会随提示词和模型漂移，产品名不该由模型决定。
+ */
+const FEED_TITLE = '今日热点'
+
+/** 期的来源标签。同 lumii 的 SOURCE_LABELS。 */
 const SOURCE_LABELS = {
+  agent: '热点推送',
   cron: '定时推送',
   manual: '手动',
-  agent: '对话里推的',
+}
+
+function formatWhen(ts) {
+  if (!ts) return ''
+  const diff = Date.now() - ts
+  if (diff < 3_600_000) return `${Math.max(1, Math.floor(diff / 60_000))} 分钟前`
+  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)} 小时前`
+  return `${Math.floor(diff / 86_400_000)} 天前`
 }
 
 /**
- * The round's time label: `今天 14:00`, `昨天 09:30`, `12 月 8 日 08:00`.
- *
- * A round is a reading unit, so "3 小时前" would hide the thing it is meant to
- * answer: how many rounds came in today.
+ * 期的时间标签：「今天 14:00」「昨天 09:30」「9 月 12 日 08:00」。
+ * 期是人的阅读单位，显示成「3 小时前」会让「今天推了几期」看不出来。
  */
-function roundLabel(iso) {
+function batchLabel(iso) {
   const at = new Date(iso)
   if (Number.isNaN(at.getTime())) return '未知时间'
   const clock = `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`
@@ -60,18 +71,7 @@ function roundLabel(iso) {
   return `${at.getMonth() + 1} 月 ${at.getDate()} 日 ${clock}`
 }
 
-/** `刚刚` / `14 分钟前` / `3 小时前`, for the header's freshness tag. */
-function agoLabel(iso) {
-  const at = new Date(iso).getTime()
-  if (!Number.isFinite(at)) return ''
-  const diff = Date.now() - at
-  if (diff < 60_000) return '刚刚'
-  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)} 分钟前`
-  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)} 小时前`
-  return `${Math.floor(diff / 86_400_000)} 天前`
-}
-
-/** The host an item points at, which is what fits on a card. */
+/** The host an item points at, for the link's tooltip. */
 function hostOf(url) {
   try {
     return new URL(String(url)).hostname.replace(/^www\./u, '')
@@ -86,98 +86,119 @@ function hostOf(url) {
 export function HotPage({ state, reload, toast, onOpenTeardown }) {
   const accountId = state?.activeAccountId ?? null
 
-  const [rounds, setRounds] = useState([])
-  const [updatedAt, setUpdatedAt] = useState('')
-  const [totals, setTotals] = useState({ rounds: 0, items: 0 })
+  const [updatedAt, setUpdatedAt] = useState(undefined)
+  const [batches, setBatches] = useState([])
+  const [totalItems, setTotalItems] = useState(0)
   const [hasMore, setHasMore] = useState(false)
   const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState('')
-  /** Rounds the reader collapsed or opened by hand. Default: only the newest open. */
-  const [collapsed, setCollapsed] = useState({})
-  /** The item whose full summary is showing, keyed `${roundId}:${index}`. */
+  /** 手动折叠/展开过的期（默认只展开最新一期） */
+  const [collapsedOverride, setCollapsedOverride] = useState({})
+  /** The item whose full summary is showing, keyed `${batchId}:${index}`. */
   const [opened, setOpened] = useState('')
   const [busy, setBusy] = useState(false)
+  /** 触发「整页重置」：抓取后必须从第一期重新拉，否则游标错位。 */
+  const [resetToken, setResetToken] = useState(0)
 
-  const cursor = useRef(null)
+  const cursorRef = useRef(null)
   const loadingMoreRef = useRef(false)
-  const sentinel = useRef(null)
+  const sentinelRef = useRef(null)
 
-  /** First screen. */
-  const load = useCallback(async () => {
-    if (!accountId) return
-    setLoading(true)
-    setError('')
-    const answer = await get(`/feed?accountId=${encodeURIComponent(accountId)}&limit=${PAGE_SIZE}`)
-    setLoading(false)
-    if (!answer?.ok) {
-      setError((answer?.errors ?? ['读不出来'])[0])
-      return
-    }
-    setRounds(answer.rounds ?? [])
-    setUpdatedAt(answer.updatedAt ?? '')
-    setTotals({ rounds: answer.totalRounds ?? 0, items: answer.totalItems ?? 0 })
-    setHasMore(Boolean(answer.hasMore))
-    cursor.current = answer.nextCursor ?? null
-  }, [accountId])
+  const loadPage = useCallback(
+    async (before) => {
+      if (!accountId) return { rounds: [], nextCursor: null, updatedAt: '', totalItems: 0 }
+      const query = `accountId=${encodeURIComponent(accountId)}&limit=${BATCH_PAGE_SIZE}`
+        + (before ? `&before=${encodeURIComponent(before)}` : '')
+      const answer = await get(`/feed?${query}`)
+      if (!answer?.ok) throw new Error((answer?.errors ?? ['读不出来'])[0])
+      return answer
+    },
+    [accountId],
+  )
 
-  useEffect(() => { load() }, [load])
-
-  /** Older rounds, when the sentinel below the list comes into view. */
-  const loadMore = useCallback(async () => {
-    if (loadingMoreRef.current || !hasMore || !cursor.current || rounds.length >= MAX_ROUNDS) return
-    loadingMoreRef.current = true
-    setLoadingMore(true)
-    const answer = await get(`/feed?accountId=${encodeURIComponent(accountId)}&limit=${PAGE_SIZE}&before=${encodeURIComponent(cursor.current)}`)
-    loadingMoreRef.current = false
-    setLoadingMore(false)
-    if (!answer?.ok) {
-      setError((answer?.errors ?? ['加载更早的期失败'])[0])
-      return
-    }
-    setRounds((previous) => {
-      const seen = new Set(previous.map((round) => round.id))
-      return [...previous, ...(answer.rounds ?? []).filter((round) => !seen.has(round.id))]
-    })
-    setHasMore(Boolean(answer.hasMore))
-    cursor.current = answer.nextCursor ?? null
-  }, [accountId, hasMore, rounds.length])
-
+  // 首屏 / 重置后加载
   useEffect(() => {
-    const node = sentinel.current
+    let cancelled = false
+    void (async () => {
+      setLoading(true)
+      setError('')
+      try {
+        const page = await loadPage(null)
+        if (cancelled) return
+        setUpdatedAt(page.updatedAt ? Date.parse(page.updatedAt) : undefined)
+        setBatches(page.rounds ?? [])
+        setTotalItems(page.totalItems ?? 0)
+        cursorRef.current = page.nextCursor ?? null
+        setHasMore(Boolean(page.hasMore))
+      } catch (err) {
+        if (!cancelled) setError(err?.message ?? '读取失败')
+      } finally {
+        if (!cancelled) setLoading(false)
+      }
+    })()
+    return () => { cancelled = true }
+  }, [loadPage, resetToken])
+
+  // 触底加载更早的期
+  useEffect(() => {
+    const node = sentinelRef.current
     if (!node || typeof IntersectionObserver !== 'function') return undefined
     const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) loadMore()
-    }, { rootMargin: '120px' })
+      if (!entries.some((entry) => entry.isIntersecting)) return
+      if (loadingMoreRef.current) return
+      if (!hasMore || batches.length >= MAX_BATCHES) return
+      loadingMoreRef.current = true
+      setLoadingMore(true)
+      void loadPage(cursorRef.current)
+        .then((page) => {
+          setBatches((previous) => {
+            const seen = new Set(previous.map((batch) => batch.id))
+            return [...previous, ...(page.rounds ?? []).filter((batch) => !seen.has(batch.id))]
+          })
+          setTotalItems(page.totalItems ?? 0)
+          cursorRef.current = page.nextCursor ?? null
+          setHasMore(Boolean(page.hasMore))
+        })
+        .catch((err) => setError(err?.message ?? '加载更多失败'))
+        .finally(() => {
+          loadingMoreRef.current = false
+          setLoadingMore(false)
+        })
+    }, { root: null, rootMargin: '120px' })
     observer.observe(node)
     return () => observer.disconnect()
-  }, [loadMore])
+  }, [hasMore, batches.length, loadPage])
 
-  /**
-   * Ask for a round now.
-   *
-   * The round is a real agent turn — it searches, picks, and writes — so this
-   * does not wait for it. It says where the work is happening and reloads the
-   * list, because a round that finished quickly will already be there.
-   */
   const refresh = useCallback(async () => {
     setRefreshing(true)
     setError('')
-    const answer = await post('/feed/refresh', { accountId })
-    setRefreshing(false)
-    if (!answer?.ok) {
-      setError((answer?.errors ?? ['没能让 Agent 开跑'])[0])
-      return
+    try {
+      const answer = await post('/feed/refresh', { accountId })
+      if (!answer?.ok) throw new Error((answer?.errors ?? ['没能让 Agent 开跑'])[0])
+      toast('已经让 Agent 去抓了，跑完会出现在这里')
+      setBatches([])
+      setHasMore(false)
+      cursorRef.current = null
+      setResetToken((token) => token + 1)
+      await reload()
+    } catch (err) {
+      setError(err?.message ?? '抓取失败')
+    } finally {
+      setRefreshing(false)
     }
-    toast('已经让 Agent 去抓了，跑完会出现在这里')
-    await load()
-    await reload()
-  }, [accountId, load, reload, toast])
+  }, [accountId, reload, toast])
 
-  const toggleRound = useCallback((id, isOpen) => {
-    setCollapsed((previous) => ({ ...previous, [id]: isOpen }))
+  const toggleBatch = useCallback((id, currentlyExpanded) => {
+    setCollapsedOverride((previous) => ({ ...previous, [id]: currentlyExpanded }))
   }, [])
+
+  /** 最新一期默认展开，其余默认折叠 */
+  const isExpanded = useCallback((batchId, index) => {
+    const override = collapsedOverride[batchId]
+    return override === undefined ? index === 0 : !override
+  }, [collapsedOverride])
 
   const saveAsLead = useCallback(async (item) => {
     setBusy(true)
@@ -196,8 +217,7 @@ export function HotPage({ state, reload, toast, onOpenTeardown }) {
 
   const openTeardown = useCallback(async (item) => {
     setBusy(true)
-    // A teardown starts from a stored lead, so the item has to land in the feed
-    // first. `upsert` dedupes by URL, so a card opened twice is one lead.
+    // A teardown starts from a stored lead, so the item lands in the feed first.
     const saved = await post('/discoveries', {
       accountId,
       title: item.title,
@@ -216,77 +236,77 @@ export function HotPage({ state, reload, toast, onOpenTeardown }) {
   }, [accountId, onOpenTeardown, toast])
 
   const headTag = useMemo(() => {
-    if (totals.rounds === 0) return '还没抓过'
-    return `${totals.rounds} 期 · ${totals.items} 条 · 更新于 ${agoLabel(updatedAt)}`
-  }, [totals, updatedAt])
+    if (!updatedAt) return '尚未抓取'
+    return `${batches.length} 期 · ${totalItems} 条 · 更新于 ${formatWhen(updatedAt)}`
+  }, [batches.length, totalItems, updatedAt])
 
   if (!accountId) return null
 
   return h('div', { className: 'ms-hot' },
     h('div', { className: 'ms-hothead' },
       h('span', { className: 'ms-hoticon', 'aria-hidden': 'true' }, '◈'),
-      h('span', { className: 'ms-hottitle' }, '今日热点'),
+      h('span', { className: 'ms-hottitle' }, FEED_TITLE),
       h('span', { className: 'ms-hottag' }, headTag),
       h('div', { className: 'ms-hotactions' },
-        h(Button, {
-          small: true,
-          onClick: refresh,
+        h('button', {
+          type: 'button',
+          className: 'ms-hotrefresh',
+          onClick: () => void refresh(),
           disabled: refreshing,
-          title: '让 Agent 立刻抓一轮',
-        }, refreshing ? '已派出…' : '刷新'),
-      ),
+          title: '立即让 Agent 抓一轮',
+          'aria-label': refreshing ? '抓取中' : '立即让 Agent 抓一轮',
+        }, refreshing ? '…' : '↻')),
     ),
 
     error ? h('div', { className: 'ms-hoterror' }, error) : null,
 
     loading
-      ? h(Empty, null, '正在读…')
-      : rounds.length === 0
+      ? h('div', { className: 'ms-hotempty' }, '正在读取…')
+      : batches.length === 0
         ? h('div', { className: 'ms-hotempty' },
-          '还没有内容。点右上角「刷新」让 Agent 抓一轮，'
-          + '或者在设置里建一条每天跑的任务，它到点自己会填上。')
+          '还没有内容。点右上角刷新让 Agent 抓一轮，'
+          + '或者建一条每天跑的任务，它到点自己会填上。')
         : h('div', { className: 'ms-hotscroll' },
-          rounds.map((round, index) => {
-            const manual = collapsed[round.id]
-            const isOpen = manual === undefined ? index === 0 : !manual
-            return h('section', { key: round.id, className: 'ms-round' },
+          batches.map((batch, index) => {
+            const expanded = isExpanded(batch.id, index)
+            return h('section', { key: batch.id, className: 'ms-batch' },
               h('button', {
                 type: 'button',
-                className: 'ms-roundhead',
-                onClick: () => toggleRound(round.id, isOpen),
-                'aria-expanded': isOpen,
+                className: 'ms-batchhead',
+                onClick: () => toggleBatch(batch.id, expanded),
+                'aria-expanded': expanded,
               },
-              h('span', { className: 'ms-roundcaret', 'aria-hidden': 'true' }, isOpen ? '▾' : '▸'),
-              h('span', { className: 'ms-roundtime' }, roundLabel(round.at)),
-              h('span', { className: 'ms-roundsource' }, SOURCE_LABELS[round.source] ?? round.source),
-              h('span', { className: 'ms-roundcount' }, `${round.items?.length ?? 0} 条`),
-              index === 0 ? h('span', { className: 'ms-roundlatest' }, '最新') : null),
+              h('span', { className: 'ms-batchcaret', 'aria-hidden': 'true' }, expanded ? '▾' : '▸'),
+              h('span', { className: 'ms-batchtime' }, batchLabel(batch.at)),
+              h('span', { className: 'ms-batchsource' }, SOURCE_LABELS[batch.source] ?? batch.source),
+              h('span', { className: 'ms-batchcount' }, `${batch.items?.length ?? 0} 条`),
+              index === 0 ? h('span', { className: 'ms-batchlatest' }, '最新') : null),
 
-              round.summary
-                ? h('div', { className: 'ms-roundsummary' },
-                  h('span', { className: 'ms-roundspark', 'aria-hidden': 'true' }, '✦'),
-                  h('span', null, round.summary))
+              batch.summary
+                ? h('div', { className: 'ms-batchsummary', title: batch.summary },
+                  h('span', { className: 'ms-batchspark', 'aria-hidden': 'true' }, '✦'),
+                  h('span', null, batch.summary))
                 : null,
 
-              isOpen
-                ? h('div', { className: 'ms-hotgrid' }, (round.items ?? []).map((item, itemIndex) => {
-                  const key = `${round.id}:${itemIndex}`
+              expanded
+                ? h('div', { className: 'ms-hotgrid' }, (batch.items ?? []).map((item, itemIndex) => {
+                  const key = `${batch.id}:${itemIndex}`
                   const full = opened === key
-                  return h('article', { key, className: 'ms-hotcard' },
+                  return h('div', { key, className: 'ms-hotcard' },
                     h('button', {
                       type: 'button',
-                      className: 'ms-hotbody',
+                      className: 'ms-hotcardbody',
                       onClick: () => setOpened(full ? '' : key),
                       title: full ? '收起摘要' : '展开完整摘要',
                     },
                     h('span', { className: 'ms-hotidx', 'aria-hidden': 'true' },
                       String(itemIndex + 1).padStart(2, '0')),
                     h('span', { className: 'ms-hotmain' },
-                      h('span', { className: 'ms-hottitletext' }, item.title),
+                      h('span', { className: 'ms-hotcardtitle' }, item.title),
                       item.summary
                         ? h('span', { className: full ? 'ms-hotexcerpt ms-open' : 'ms-hotexcerpt' },
                           item.summary)
-                        : h('span', { className: 'ms-hotexcerpt ms-hotemptytext' }, '这条没有摘要')),
+                        : h('span', { className: 'ms-hotexcerpt ms-hotnono' }, '这条没有摘要')),
                     ),
                     h('span', { className: 'ms-hotfoot' },
                       item.source ? h('span', { className: 'ms-hotsource' }, item.source) : null,
@@ -318,7 +338,8 @@ export function HotPage({ state, reload, toast, onOpenTeardown }) {
             )
           }),
           hasMore || loadingMore
-            ? h('div', { ref: sentinel, className: 'ms-hotsentinel' }, loadingMore ? '加载更早的…' : '')
+            ? h('div', { ref: sentinelRef, className: 'ms-hotsentinel' },
+              loadingMore ? '加载更早的推送…' : '')
             : null,
         ),
   )

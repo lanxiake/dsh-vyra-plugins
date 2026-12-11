@@ -667,11 +667,16 @@ var STYLES = [
   "}",
   ".ms-historyitem:hover { background-color: var(--gh-hover); color: var(--gh-ink); }",
   /* ── 今日热点 ───────────────────────────────────────────────── */
-  /* Ported from lumii's 资讯 card. Two columns of cards, a round header above
-     each, the newest round open. The card lifts on hover and its index badge
-     brightens, which is what makes a grid of twelve scannable. */
-  ".ms-hot { display: flex; flex-direction: column; min-height: 0; min-width: 0; }",
-  ".ms-hothead { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; flex-shrink: 0; }",
+  /* 逐条移植自 lumii 的 `NewsFeed.module.css`，只把 `--mt-*` 换成这边的
+     `--gh-*`，并把 `--mt-ritual-cyan-rgb` / `--mt-ritual-amber-rgb` 两处色相
+     换成这套调色板里对应的辅色。左右两列；序号 + 摘要两行；入场错落、悬停轻抬。 */
+  ".ms-hot {",
+  "  display: flex; flex-direction: column; min-height: 0; min-width: 0;",
+  "  margin-bottom: 10px; padding: 13px 15px 12px; overflow: hidden;",
+  "  border: 1px solid var(--gh-line); border-radius: var(--gh-radius-card);",
+  "  background-color: var(--gh-surface);",
+  "}",
+  ".ms-hothead { display: flex; align-items: center; gap: 8px; flex-shrink: 0; margin-bottom: 10px; }",
   ".ms-hoticon {",
   "  color: var(--gh-accent); font-size: 13px; line-height: 1;",
   "  animation: ms-hot-pulse 2.4s ease-in-out infinite;",
@@ -680,57 +685,74 @@ var STYLES = [
   "  0%, 100% { opacity: 0.55; }",
   "  50% { opacity: 1; }",
   "}",
-  ".ms-hottitle { font-size: 15px; font-weight: 700; color: var(--gh-ink); letter-spacing: -0.01em; }",
+  ".ms-hottitle { color: var(--gh-ink); font-size: 14px; font-weight: 650; letter-spacing: -0.01em; }",
   ".ms-hottag {",
-  "  overflow: hidden; max-width: 260px; padding: 2px 9px; border-radius: 999px;",
+  "  overflow: hidden; max-width: 240px; padding: 2px 8px; border-radius: 999px;",
   "  background-color: var(--gh-wash); color: var(--gh-ink-3);",
   "  font-size: 11.5px; white-space: nowrap; text-overflow: ellipsis;",
   "}",
-  ".ms-hotactions { display: flex; align-items: center; gap: 8px; margin-left: auto; flex-shrink: 0; }",
-  ".ms-hoterror { margin-bottom: 10px; color: var(--gh-bad); font-size: 12.5px; }",
-  ".ms-hotempty { padding: 26px 10px; text-align: center; color: var(--gh-ink-3); font-size: 13px; line-height: 1.75; }",
-  ".ms-hotscroll { flex: 1; min-height: 0; overflow-y: auto; padding-right: 2px; }",
-  /* 一期 */
-  ".ms-round { display: flex; flex-direction: column; gap: 8px; padding-bottom: 4px; }",
-  ".ms-round + .ms-round { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--gh-line-soft); }",
-  ".ms-roundhead {",
-  "  display: flex; align-items: center; gap: 8px; width: 100%; padding: 2px 0;",
-  "  appearance: none; border: 0; background: transparent; text-align: left; cursor: pointer; font-family: inherit;",
+  /* 右侧按钮组：右对齐只在容器上做一次，组内按钮自然相邻。 */
+  ".ms-hotactions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; margin-left: auto; }",
+  ".ms-hotrefresh {",
+  "  display: inline-flex; align-items: center; justify-content: center;",
+  "  width: 26px; height: 26px; padding: 0; font-family: inherit; font-size: 13px;",
+  "  border: 1px solid transparent; border-radius: 7px; background: transparent;",
+  "  color: var(--gh-ink-3); cursor: pointer;",
+  "  transition: color var(--gh-slow) var(--gh-ease), border-color var(--gh-slow) var(--gh-ease),",
+  "    background-color var(--gh-slow) var(--gh-ease), transform var(--gh-slow) var(--gh-ease);",
   "}",
-  ".ms-roundcaret { width: 10px; color: var(--gh-ink-3); font-size: 11px; line-height: 1; }",
-  ".ms-roundtime { color: var(--gh-ink); font-size: 12.5px; font-weight: 650; }",
-  ".ms-roundsource {",
-  "  padding: 1px 7px; border-radius: 999px;",
+  ".ms-hotrefresh:hover:not(:disabled) {",
+  "  border-color: var(--gh-line-strong); background-color: var(--gh-wash);",
+  "  color: var(--gh-ink); box-shadow: var(--gh-shadow-hover);",
+  "}",
+  ".ms-hotrefresh:disabled { opacity: 0.6; cursor: default; }",
+  ".ms-hoterror { flex-shrink: 0; margin-bottom: 8px; color: var(--gh-bad); font-size: 11.5px; }",
+  ".ms-hotempty {",
+  "  padding: 22px 8px; color: var(--gh-ink-3); font-size: 12.5px; line-height: 1.7; text-align: center;",
+  "}",
+  ".ms-hotscroll { flex: 1; min-height: 0; overflow-y: auto; padding-right: 2px; }",
+  /* 一期：期头（时间 / 来源 / 条数）+ 本期综述 + 展开时的条目网格。
+     期是阅读单位，「今天推了几期、每期讲了什么」一眼可见。 */
+  ".ms-batch { display: flex; flex-direction: column; gap: 7px; padding-bottom: 4px; }",
+  ".ms-batch + .ms-batch { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--gh-line-soft); }",
+  ".ms-batchhead {",
+  "  display: flex; align-items: center; gap: 8px; width: 100%; padding: 2px 0;",
+  "  appearance: none; border: 0; background: transparent; text-align: left;",
+  "  cursor: pointer; font-family: inherit;",
+  "}",
+  ".ms-batchcaret { width: 10px; color: var(--gh-ink-3); font-size: 11.5px; line-height: 1; }",
+  ".ms-batchtime { color: var(--gh-ink); font-size: 11.5px; font-weight: 650; }",
+  ".ms-batchsource {",
+  "  padding: 1px 6px; border-radius: 999px;",
   "  background-color: var(--gh-wash); color: var(--gh-ink-3); font-size: 11.5px;",
   "}",
-  ".ms-roundcount { color: var(--gh-ink-3); font-size: 11.5px; }",
-  ".ms-roundlatest { margin-left: auto; color: var(--gh-warn); font-size: 11.5px; }",
-  ".ms-roundsummary {",
-  "  display: flex; gap: 7px; padding: 7px 10px; border-radius: var(--gh-radius-input);",
+  ".ms-batchcount { color: var(--gh-ink-3); font-size: 11.5px; }",
+  ".ms-batchlatest { margin-left: auto; color: var(--gh-warn); font-size: 11.5px; }",
+  ".ms-batchsummary {",
+  "  display: flex; gap: 6px; padding: 6px 9px; border-radius: 8px;",
   "  background-color: var(--gh-wash); border: 1px solid var(--gh-line-soft);",
-  "  color: var(--gh-ink-2); font-size: 12.5px; line-height: 1.6;",
+  "  color: var(--gh-ink-2); font-size: 11.5px; line-height: 1.5;",
   "}",
-  ".ms-roundspark { flex-shrink: 0; margin-top: 2px; color: var(--gh-accent); font-size: 11px; }",
-  ".ms-roundsummary > span:last-child {",
-  "  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;",
+  ".ms-batchspark { flex-shrink: 0; margin-top: 2px; color: var(--gh-accent); font-size: 11px; }",
+  ".ms-batchsummary > span:last-child {",
+  "  display: -webkit-box; overflow: hidden; -webkit-line-clamp: 3; -webkit-box-orient: vertical;",
   "}",
   /* 卡片 */
-  ".ms-hotgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }",
-  "@media (max-width: 900px) { .ms-hotgrid { grid-template-columns: minmax(0, 1fr); } }",
+  ".ms-hotgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }",
   ".ms-hotcard {",
-  "  display: flex; flex-direction: column; min-width: 0; min-height: 88px; overflow: hidden;",
+  "  display: flex; flex-direction: column; min-width: 0; min-height: 86px; overflow: hidden;",
   "  border: 1px solid var(--gh-line); border-radius: var(--gh-radius-card);",
   "  background-color: var(--gh-surface);",
-  "  animation: ms-hot-in 0.32s var(--gh-ease) both;",
+  "  animation: ms-hot-in 0.45s var(--gh-ease) both;",
   "  transition: border-color var(--gh-slow) var(--gh-ease), background-color var(--gh-slow) var(--gh-ease),",
   "    box-shadow var(--gh-slow) var(--gh-ease), transform var(--gh-slow) var(--gh-ease);",
   "}",
   "@keyframes ms-hot-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }",
   ".ms-hotcard:hover {",
-  "  border-color: var(--gh-line-strong); box-shadow: var(--gh-shadow-hover);",
-  "  transform: translateY(calc(var(--gh-float) * -1));",
+  "  border-color: var(--gh-line-strong); background-color: var(--gh-wash); box-shadow: var(--gh-shadow-hover);",
+  "  transform: translateY(-2px);",
   "}",
-  ".ms-hotbody {",
+  ".ms-hotcardbody {",
   "  display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; flex: 1; min-width: 0;",
   "  padding: 11px 12px 7px; appearance: none; border: 0; background: transparent;",
   "  text-align: left; cursor: pointer; font-family: inherit;",
@@ -738,46 +760,58 @@ var STYLES = [
   ".ms-hotidx {",
   "  display: grid; place-items: center; width: 22px; height: 22px; margin-top: 1px;",
   "  border-radius: 7px; background-color: var(--gh-wash); color: var(--gh-accent);",
-  "  font-size: 11px; font-weight: 700;",
-  "  transition: background-color var(--gh-slow) var(--gh-ease), transform var(--gh-slow) var(--gh-ease);",
+  "  font-family: var(--gh-font); font-size: 11.5px; font-weight: 650;",
+  "  transition: background-color var(--gh-slow) var(--gh-ease), color var(--gh-slow) var(--gh-ease),",
+  "    transform var(--gh-slow) var(--gh-ease);",
   "}",
-  ".ms-hotcard:hover .ms-hotidx { background-color: var(--gh-hover); transform: scale(1.06); }",
-  ".ms-hotmain { display: flex; flex-direction: column; gap: 5px; min-width: 0; }",
-  ".ms-hottitletext {",
+  ".ms-hotcard:hover .ms-hotidx {",
+  "  background-color: var(--gh-lilac-soft); color: var(--gh-ink); transform: scale(1.06);",
+  "}",
+  ".ms-hotmain { display: flex; min-width: 0; flex-direction: column; gap: 5px; }",
+  ".ms-hotcardtitle {",
   "  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;",
-  "  color: var(--gh-ink); font-size: 13px; font-weight: 650; line-height: 1.45;",
+  "  color: var(--gh-ink); font-size: 11.5px; font-weight: 650; line-height: 1.45; letter-spacing: -0.01em;",
   "}",
   ".ms-hotexcerpt {",
   "  display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden;",
-  "  color: var(--gh-ink-3); font-size: 12.5px; line-height: 1.6;",
+  "  color: var(--gh-ink-3); font-size: 11.5px; line-height: 1.6;",
   "}",
   ".ms-hotexcerpt.ms-open { -webkit-line-clamp: unset; overflow: visible; color: var(--gh-ink-2); }",
-  ".ms-hotexcerpt.ms-hotemptytext { color: var(--gh-ink-4); font-style: italic; }",
-  ".ms-hotfoot { display: flex; align-items: center; gap: 6px; padding: 0 12px 10px; min-width: 0; }",
+  ".ms-hotexcerpt.ms-hotnono { color: var(--gh-ink-4); font-style: italic; }",
+  ".ms-hotfoot { display: flex; align-items: center; gap: 6px; padding: 0 12px 11px; min-width: 0; }",
   ".ms-hotsource {",
   "  overflow: hidden; max-width: 120px; padding: 1px 7px; border-radius: 999px;",
   "  background-color: var(--gh-wash); color: var(--gh-ink-3);",
-  "  font-size: 11.5px; line-height: 1.55; white-space: nowrap; text-overflow: ellipsis;",
+  "  font-size: 11.5px; line-height: 1.5; white-space: nowrap; text-overflow: ellipsis;",
   "}",
   ".ms-hotmini {",
-  "  appearance: none; padding: 2px 8px; border-radius: 999px; cursor: pointer; font-family: inherit;",
+  "  flex-shrink: 0; appearance: none; padding: 2px 8px; border-radius: 999px; cursor: pointer;",
   "  border: 1px solid var(--gh-line); background-color: transparent; color: var(--gh-ink-3);",
-  "  font-size: 11.5px; line-height: 1.55; white-space: nowrap;",
+  "  font-family: inherit; font-size: 11.5px; line-height: 1.5; white-space: nowrap;",
   "  transition: color var(--gh-slow) var(--gh-ease), border-color var(--gh-slow) var(--gh-ease);",
   "}",
   ".ms-hotmini:hover:not(:disabled) { color: var(--gh-ink); border-color: var(--gh-line-strong); }",
   ".ms-hotmini:disabled { opacity: 0.55; cursor: default; }",
   ".ms-hotopen {",
-  "  flex-shrink: 0; margin-left: auto; padding: 2px 9px; border-radius: 999px;",
+  "  flex-shrink: 0; margin-left: auto; padding: 3px 10px; border-radius: 999px;",
   "  border: 1px solid var(--gh-line); background-color: var(--gh-wash);",
-  "  color: var(--gh-accent); font-size: 11.5px; line-height: 1.55; white-space: nowrap;",
+  "  color: var(--gh-accent); font-size: 11.5px; line-height: 1.5; white-space: nowrap;",
   "  text-decoration: none;",
-  "  transition: border-color var(--gh-slow) var(--gh-ease), color var(--gh-slow) var(--gh-ease);",
+  "  transition: background-color var(--gh-slow) var(--gh-ease), color var(--gh-slow) var(--gh-ease),",
+  "    border-color var(--gh-slow) var(--gh-ease), box-shadow var(--gh-slow) var(--gh-ease);",
   "}",
-  ".ms-hotopen:hover { border-color: var(--gh-accent); color: var(--gh-ink); }",
-  ".ms-hotsentinel { display: flex; align-items: center; justify-content: center; min-height: 30px; padding: 8px 0; color: var(--gh-ink-4); font-size: 11.5px; }",
+  ".ms-hotopen:hover {",
+  "  border-color: var(--gh-accent); background-color: var(--gh-hover);",
+  "  color: var(--gh-ink); box-shadow: var(--gh-shadow-hover);",
+  "}",
+  ".ms-hotsentinel {",
+  "  display: flex; align-items: center; justify-content: center;",
+  "  min-height: 28px; padding: 6px 0; color: var(--gh-ink-4); font-size: 11.5px;",
+  "}",
+  "@media (max-width: 900px) { .ms-hotgrid { grid-template-columns: minmax(0, 1fr); } }",
   "@media (prefers-reduced-motion: reduce) {",
   "  .ms-hoticon, .ms-hotcard { animation: none; }",
+  "  .ms-hotcard { opacity: 1; transform: none; }",
   "  .ms-hotcard:hover, .ms-hotcard:hover .ms-hotidx { transform: none; }",
   "}",
   /* ── modal ─────────────────────────────────────────────────── */
@@ -2267,14 +2301,22 @@ var import_react7 = require("react");
 
 // client/pages/hot.js
 var import_react6 = require("react");
-var PAGE_SIZE = 5;
-var MAX_ROUNDS = 60;
+var BATCH_PAGE_SIZE = 5;
+var MAX_BATCHES = 60;
+var FEED_TITLE = "\u4ECA\u65E5\u70ED\u70B9";
 var SOURCE_LABELS = {
+  agent: "\u70ED\u70B9\u63A8\u9001",
   cron: "\u5B9A\u65F6\u63A8\u9001",
-  manual: "\u624B\u52A8",
-  agent: "\u5BF9\u8BDD\u91CC\u63A8\u7684"
+  manual: "\u624B\u52A8"
 };
-function roundLabel(iso) {
+function formatWhen(ts) {
+  if (!ts) return "";
+  const diff = Date.now() - ts;
+  if (diff < 36e5) return `${Math.max(1, Math.floor(diff / 6e4))} \u5206\u949F\u524D`;
+  if (diff < 864e5) return `${Math.floor(diff / 36e5)} \u5C0F\u65F6\u524D`;
+  return `${Math.floor(diff / 864e5)} \u5929\u524D`;
+}
+function batchLabel(iso) {
   const at = new Date(iso);
   if (Number.isNaN(at.getTime())) return "\u672A\u77E5\u65F6\u95F4";
   const clock = `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
@@ -2285,15 +2327,6 @@ function roundLabel(iso) {
   if (days < 7) return `${days} \u5929\u524D ${clock}`;
   return `${at.getMonth() + 1} \u6708 ${at.getDate()} \u65E5 ${clock}`;
 }
-function agoLabel(iso) {
-  const at = new Date(iso).getTime();
-  if (!Number.isFinite(at)) return "";
-  const diff = Date.now() - at;
-  if (diff < 6e4) return "\u521A\u521A";
-  if (diff < 36e5) return `${Math.floor(diff / 6e4)} \u5206\u949F\u524D`;
-  if (diff < 864e5) return `${Math.floor(diff / 36e5)} \u5C0F\u65F6\u524D`;
-  return `${Math.floor(diff / 864e5)} \u5929\u524D`;
-}
 function hostOf(url) {
   try {
     return new URL(String(url)).hostname.replace(/^www\./u, "");
@@ -2303,82 +2336,104 @@ function hostOf(url) {
 }
 function HotPage({ state, reload, toast, onOpenTeardown }) {
   const accountId = state?.activeAccountId ?? null;
-  const [rounds, setRounds] = (0, import_react6.useState)([]);
-  const [updatedAt, setUpdatedAt] = (0, import_react6.useState)("");
-  const [totals, setTotals] = (0, import_react6.useState)({ rounds: 0, items: 0 });
+  const [updatedAt, setUpdatedAt] = (0, import_react6.useState)(void 0);
+  const [batches, setBatches] = (0, import_react6.useState)([]);
+  const [totalItems, setTotalItems] = (0, import_react6.useState)(0);
   const [hasMore, setHasMore] = (0, import_react6.useState)(false);
   const [loading, setLoading] = (0, import_react6.useState)(true);
   const [loadingMore, setLoadingMore] = (0, import_react6.useState)(false);
   const [refreshing, setRefreshing] = (0, import_react6.useState)(false);
   const [error, setError] = (0, import_react6.useState)("");
-  const [collapsed, setCollapsed] = (0, import_react6.useState)({});
+  const [collapsedOverride, setCollapsedOverride] = (0, import_react6.useState)({});
   const [opened, setOpened] = (0, import_react6.useState)("");
   const [busy, setBusy] = (0, import_react6.useState)(false);
-  const cursor = (0, import_react6.useRef)(null);
+  const [resetToken, setResetToken] = (0, import_react6.useState)(0);
+  const cursorRef = (0, import_react6.useRef)(null);
   const loadingMoreRef = (0, import_react6.useRef)(false);
-  const sentinel = (0, import_react6.useRef)(null);
-  const load = (0, import_react6.useCallback)(async () => {
-    if (!accountId) return;
-    setLoading(true);
-    setError("");
-    const answer = await get(`/feed?accountId=${encodeURIComponent(accountId)}&limit=${PAGE_SIZE}`);
-    setLoading(false);
-    if (!answer?.ok) {
-      setError((answer?.errors ?? ["\u8BFB\u4E0D\u51FA\u6765"])[0]);
-      return;
-    }
-    setRounds(answer.rounds ?? []);
-    setUpdatedAt(answer.updatedAt ?? "");
-    setTotals({ rounds: answer.totalRounds ?? 0, items: answer.totalItems ?? 0 });
-    setHasMore(Boolean(answer.hasMore));
-    cursor.current = answer.nextCursor ?? null;
-  }, [accountId]);
+  const sentinelRef = (0, import_react6.useRef)(null);
+  const loadPage = (0, import_react6.useCallback)(
+    async (before) => {
+      if (!accountId) return { rounds: [], nextCursor: null, updatedAt: "", totalItems: 0 };
+      const query = `accountId=${encodeURIComponent(accountId)}&limit=${BATCH_PAGE_SIZE}` + (before ? `&before=${encodeURIComponent(before)}` : "");
+      const answer = await get(`/feed?${query}`);
+      if (!answer?.ok) throw new Error((answer?.errors ?? ["\u8BFB\u4E0D\u51FA\u6765"])[0]);
+      return answer;
+    },
+    [accountId]
+  );
   (0, import_react6.useEffect)(() => {
-    load();
-  }, [load]);
-  const loadMore = (0, import_react6.useCallback)(async () => {
-    if (loadingMoreRef.current || !hasMore || !cursor.current || rounds.length >= MAX_ROUNDS) return;
-    loadingMoreRef.current = true;
-    setLoadingMore(true);
-    const answer = await get(`/feed?accountId=${encodeURIComponent(accountId)}&limit=${PAGE_SIZE}&before=${encodeURIComponent(cursor.current)}`);
-    loadingMoreRef.current = false;
-    setLoadingMore(false);
-    if (!answer?.ok) {
-      setError((answer?.errors ?? ["\u52A0\u8F7D\u66F4\u65E9\u7684\u671F\u5931\u8D25"])[0]);
-      return;
-    }
-    setRounds((previous) => {
-      const seen = new Set(previous.map((round) => round.id));
-      return [...previous, ...(answer.rounds ?? []).filter((round) => !seen.has(round.id))];
-    });
-    setHasMore(Boolean(answer.hasMore));
-    cursor.current = answer.nextCursor ?? null;
-  }, [accountId, hasMore, rounds.length]);
+    let cancelled = false;
+    void (async () => {
+      setLoading(true);
+      setError("");
+      try {
+        const page = await loadPage(null);
+        if (cancelled) return;
+        setUpdatedAt(page.updatedAt ? Date.parse(page.updatedAt) : void 0);
+        setBatches(page.rounds ?? []);
+        setTotalItems(page.totalItems ?? 0);
+        cursorRef.current = page.nextCursor ?? null;
+        setHasMore(Boolean(page.hasMore));
+      } catch (err) {
+        if (!cancelled) setError(err?.message ?? "\u8BFB\u53D6\u5931\u8D25");
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [loadPage, resetToken]);
   (0, import_react6.useEffect)(() => {
-    const node = sentinel.current;
+    const node = sentinelRef.current;
     if (!node || typeof IntersectionObserver !== "function") return void 0;
     const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) loadMore();
-    }, { rootMargin: "120px" });
+      if (!entries.some((entry) => entry.isIntersecting)) return;
+      if (loadingMoreRef.current) return;
+      if (!hasMore || batches.length >= MAX_BATCHES) return;
+      loadingMoreRef.current = true;
+      setLoadingMore(true);
+      void loadPage(cursorRef.current).then((page) => {
+        setBatches((previous) => {
+          const seen = new Set(previous.map((batch) => batch.id));
+          return [...previous, ...(page.rounds ?? []).filter((batch) => !seen.has(batch.id))];
+        });
+        setTotalItems(page.totalItems ?? 0);
+        cursorRef.current = page.nextCursor ?? null;
+        setHasMore(Boolean(page.hasMore));
+      }).catch((err) => setError(err?.message ?? "\u52A0\u8F7D\u66F4\u591A\u5931\u8D25")).finally(() => {
+        loadingMoreRef.current = false;
+        setLoadingMore(false);
+      });
+    }, { root: null, rootMargin: "120px" });
     observer.observe(node);
     return () => observer.disconnect();
-  }, [loadMore]);
+  }, [hasMore, batches.length, loadPage]);
   const refresh = (0, import_react6.useCallback)(async () => {
     setRefreshing(true);
     setError("");
-    const answer = await post("/feed/refresh", { accountId });
-    setRefreshing(false);
-    if (!answer?.ok) {
-      setError((answer?.errors ?? ["\u6CA1\u80FD\u8BA9 Agent \u5F00\u8DD1"])[0]);
-      return;
+    try {
+      const answer = await post("/feed/refresh", { accountId });
+      if (!answer?.ok) throw new Error((answer?.errors ?? ["\u6CA1\u80FD\u8BA9 Agent \u5F00\u8DD1"])[0]);
+      toast("\u5DF2\u7ECF\u8BA9 Agent \u53BB\u6293\u4E86\uFF0C\u8DD1\u5B8C\u4F1A\u51FA\u73B0\u5728\u8FD9\u91CC");
+      setBatches([]);
+      setHasMore(false);
+      cursorRef.current = null;
+      setResetToken((token) => token + 1);
+      await reload();
+    } catch (err) {
+      setError(err?.message ?? "\u6293\u53D6\u5931\u8D25");
+    } finally {
+      setRefreshing(false);
     }
-    toast("\u5DF2\u7ECF\u8BA9 Agent \u53BB\u6293\u4E86\uFF0C\u8DD1\u5B8C\u4F1A\u51FA\u73B0\u5728\u8FD9\u91CC");
-    await load();
-    await reload();
-  }, [accountId, load, reload, toast]);
-  const toggleRound = (0, import_react6.useCallback)((id, isOpen) => {
-    setCollapsed((previous) => ({ ...previous, [id]: isOpen }));
+  }, [accountId, reload, toast]);
+  const toggleBatch = (0, import_react6.useCallback)((id, currentlyExpanded) => {
+    setCollapsedOverride((previous) => ({ ...previous, [id]: currentlyExpanded }));
   }, []);
+  const isExpanded = (0, import_react6.useCallback)((batchId, index) => {
+    const override = collapsedOverride[batchId];
+    return override === void 0 ? index === 0 : !override;
+  }, [collapsedOverride]);
   const saveAsLead = (0, import_react6.useCallback)(async (item) => {
     setBusy(true);
     const answer = await post("/discoveries", {
@@ -2412,9 +2467,9 @@ function HotPage({ state, reload, toast, onOpenTeardown }) {
     onOpenTeardown?.(answer.item);
   }, [accountId, onOpenTeardown, toast]);
   const headTag = (0, import_react6.useMemo)(() => {
-    if (totals.rounds === 0) return "\u8FD8\u6CA1\u6293\u8FC7";
-    return `${totals.rounds} \u671F \xB7 ${totals.items} \u6761 \xB7 \u66F4\u65B0\u4E8E ${agoLabel(updatedAt)}`;
-  }, [totals, updatedAt]);
+    if (!updatedAt) return "\u5C1A\u672A\u6293\u53D6";
+    return `${batches.length} \u671F \xB7 ${totalItems} \u6761 \xB7 \u66F4\u65B0\u4E8E ${formatWhen(updatedAt)}`;
+  }, [batches.length, totalItems, updatedAt]);
   if (!accountId) return null;
   return (0, import_react6.createElement)(
     "div",
@@ -2423,64 +2478,65 @@ function HotPage({ state, reload, toast, onOpenTeardown }) {
       "div",
       { className: "ms-hothead" },
       (0, import_react6.createElement)("span", { className: "ms-hoticon", "aria-hidden": "true" }, "\u25C8"),
-      (0, import_react6.createElement)("span", { className: "ms-hottitle" }, "\u4ECA\u65E5\u70ED\u70B9"),
+      (0, import_react6.createElement)("span", { className: "ms-hottitle" }, FEED_TITLE),
       (0, import_react6.createElement)("span", { className: "ms-hottag" }, headTag),
       (0, import_react6.createElement)(
         "div",
         { className: "ms-hotactions" },
-        (0, import_react6.createElement)(Button, {
-          small: true,
-          onClick: refresh,
+        (0, import_react6.createElement)("button", {
+          type: "button",
+          className: "ms-hotrefresh",
+          onClick: () => void refresh(),
           disabled: refreshing,
-          title: "\u8BA9 Agent \u7ACB\u523B\u6293\u4E00\u8F6E"
-        }, refreshing ? "\u5DF2\u6D3E\u51FA\u2026" : "\u5237\u65B0")
+          title: "\u7ACB\u5373\u8BA9 Agent \u6293\u4E00\u8F6E",
+          "aria-label": refreshing ? "\u6293\u53D6\u4E2D" : "\u7ACB\u5373\u8BA9 Agent \u6293\u4E00\u8F6E"
+        }, refreshing ? "\u2026" : "\u21BB")
       )
     ),
     error ? (0, import_react6.createElement)("div", { className: "ms-hoterror" }, error) : null,
-    loading ? (0, import_react6.createElement)(Empty, null, "\u6B63\u5728\u8BFB\u2026") : rounds.length === 0 ? (0, import_react6.createElement)(
+    loading ? (0, import_react6.createElement)("div", { className: "ms-hotempty" }, "\u6B63\u5728\u8BFB\u53D6\u2026") : batches.length === 0 ? (0, import_react6.createElement)(
       "div",
       { className: "ms-hotempty" },
-      "\u8FD8\u6CA1\u6709\u5185\u5BB9\u3002\u70B9\u53F3\u4E0A\u89D2\u300C\u5237\u65B0\u300D\u8BA9 Agent \u6293\u4E00\u8F6E\uFF0C\u6216\u8005\u5728\u8BBE\u7F6E\u91CC\u5EFA\u4E00\u6761\u6BCF\u5929\u8DD1\u7684\u4EFB\u52A1\uFF0C\u5B83\u5230\u70B9\u81EA\u5DF1\u4F1A\u586B\u4E0A\u3002"
+      "\u8FD8\u6CA1\u6709\u5185\u5BB9\u3002\u70B9\u53F3\u4E0A\u89D2\u5237\u65B0\u8BA9 Agent \u6293\u4E00\u8F6E\uFF0C\u6216\u8005\u5EFA\u4E00\u6761\u6BCF\u5929\u8DD1\u7684\u4EFB\u52A1\uFF0C\u5B83\u5230\u70B9\u81EA\u5DF1\u4F1A\u586B\u4E0A\u3002"
     ) : (0, import_react6.createElement)(
       "div",
       { className: "ms-hotscroll" },
-      rounds.map((round, index) => {
-        const manual = collapsed[round.id];
-        const isOpen = manual === void 0 ? index === 0 : !manual;
+      batches.map((batch, index) => {
+        const expanded = isExpanded(batch.id, index);
         return (0, import_react6.createElement)(
           "section",
-          { key: round.id, className: "ms-round" },
+          { key: batch.id, className: "ms-batch" },
           (0, import_react6.createElement)(
             "button",
             {
               type: "button",
-              className: "ms-roundhead",
-              onClick: () => toggleRound(round.id, isOpen),
-              "aria-expanded": isOpen
+              className: "ms-batchhead",
+              onClick: () => toggleBatch(batch.id, expanded),
+              "aria-expanded": expanded
             },
-            (0, import_react6.createElement)("span", { className: "ms-roundcaret", "aria-hidden": "true" }, isOpen ? "\u25BE" : "\u25B8"),
-            (0, import_react6.createElement)("span", { className: "ms-roundtime" }, roundLabel(round.at)),
-            (0, import_react6.createElement)("span", { className: "ms-roundsource" }, SOURCE_LABELS[round.source] ?? round.source),
-            (0, import_react6.createElement)("span", { className: "ms-roundcount" }, `${round.items?.length ?? 0} \u6761`),
-            index === 0 ? (0, import_react6.createElement)("span", { className: "ms-roundlatest" }, "\u6700\u65B0") : null
+            (0, import_react6.createElement)("span", { className: "ms-batchcaret", "aria-hidden": "true" }, expanded ? "\u25BE" : "\u25B8"),
+            (0, import_react6.createElement)("span", { className: "ms-batchtime" }, batchLabel(batch.at)),
+            (0, import_react6.createElement)("span", { className: "ms-batchsource" }, SOURCE_LABELS[batch.source] ?? batch.source),
+            (0, import_react6.createElement)("span", { className: "ms-batchcount" }, `${batch.items?.length ?? 0} \u6761`),
+            index === 0 ? (0, import_react6.createElement)("span", { className: "ms-batchlatest" }, "\u6700\u65B0") : null
           ),
-          round.summary ? (0, import_react6.createElement)(
+          batch.summary ? (0, import_react6.createElement)(
             "div",
-            { className: "ms-roundsummary" },
-            (0, import_react6.createElement)("span", { className: "ms-roundspark", "aria-hidden": "true" }, "\u2726"),
-            (0, import_react6.createElement)("span", null, round.summary)
+            { className: "ms-batchsummary", title: batch.summary },
+            (0, import_react6.createElement)("span", { className: "ms-batchspark", "aria-hidden": "true" }, "\u2726"),
+            (0, import_react6.createElement)("span", null, batch.summary)
           ) : null,
-          isOpen ? (0, import_react6.createElement)("div", { className: "ms-hotgrid" }, (round.items ?? []).map((item, itemIndex) => {
-            const key2 = `${round.id}:${itemIndex}`;
+          expanded ? (0, import_react6.createElement)("div", { className: "ms-hotgrid" }, (batch.items ?? []).map((item, itemIndex) => {
+            const key2 = `${batch.id}:${itemIndex}`;
             const full = opened === key2;
             return (0, import_react6.createElement)(
-              "article",
+              "div",
               { key: key2, className: "ms-hotcard" },
               (0, import_react6.createElement)(
                 "button",
                 {
                   type: "button",
-                  className: "ms-hotbody",
+                  className: "ms-hotcardbody",
                   onClick: () => setOpened(full ? "" : key2),
                   title: full ? "\u6536\u8D77\u6458\u8981" : "\u5C55\u5F00\u5B8C\u6574\u6458\u8981"
                 },
@@ -2492,12 +2548,12 @@ function HotPage({ state, reload, toast, onOpenTeardown }) {
                 (0, import_react6.createElement)(
                   "span",
                   { className: "ms-hotmain" },
-                  (0, import_react6.createElement)("span", { className: "ms-hottitletext" }, item.title),
+                  (0, import_react6.createElement)("span", { className: "ms-hotcardtitle" }, item.title),
                   item.summary ? (0, import_react6.createElement)(
                     "span",
                     { className: full ? "ms-hotexcerpt ms-open" : "ms-hotexcerpt" },
                     item.summary
-                  ) : (0, import_react6.createElement)("span", { className: "ms-hotexcerpt ms-hotemptytext" }, "\u8FD9\u6761\u6CA1\u6709\u6458\u8981")
+                  ) : (0, import_react6.createElement)("span", { className: "ms-hotexcerpt ms-hotnono" }, "\u8FD9\u6761\u6CA1\u6709\u6458\u8981")
                 )
               ),
               (0, import_react6.createElement)(
@@ -2535,7 +2591,11 @@ function HotPage({ state, reload, toast, onOpenTeardown }) {
           })) : null
         );
       }),
-      hasMore || loadingMore ? (0, import_react6.createElement)("div", { ref: sentinel, className: "ms-hotsentinel" }, loadingMore ? "\u52A0\u8F7D\u66F4\u65E9\u7684\u2026" : "") : null
+      hasMore || loadingMore ? (0, import_react6.createElement)(
+        "div",
+        { ref: sentinelRef, className: "ms-hotsentinel" },
+        loadingMore ? "\u52A0\u8F7D\u66F4\u65E9\u7684\u63A8\u9001\u2026" : ""
+      ) : null
     )
   );
 }

@@ -214,11 +214,11 @@ checks.push(['the search box keeps what was searched', /localStorage/.test(disco
   && /HISTORY_KEY/.test(discoverPage)])
 
 // 今日热点: per-round rendering, newest first, older ones collapsed.
-checks.push(['the feed renders one round at a time', /ms-round/.test(hotPage)
-  && /round\.summary/.test(hotPage) && /roundLabel/.test(hotPage)])
+checks.push(['the feed renders one round at a time', /ms-batch/.test(hotPage)
+  && /batch\.summary/.test(hotPage) && /batchLabel/.test(hotPage)])
 checks.push(['only the newest round starts open', /index === 0/.test(hotPage)])
 checks.push(['a card carries an index, a title, a summary and its source',
-  /ms-hotidx/.test(hotPage) && /ms-hottitletext/.test(hotPage)
+  /ms-hotidx/.test(hotPage) && /ms-hotcardtitle/.test(hotPage)
   && /ms-hotexcerpt/.test(hotPage) && /ms-hotsource/.test(hotPage)])
 checks.push(['a card can be saved as a lead and torn down',
   /saveAsLead/.test(hotPage) && /openTeardown/.test(hotPage)

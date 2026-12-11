@@ -71,9 +71,10 @@ for (const name of ['.ms-btn', '.ms-nav-item', '.ms-tabs-item']) {
 /* 2. Raw buttons in page and shell code must carry one of those classes. */
 const CLASSY = [
   'ms-btn', 'ms-nav-item', 'ms-tabs-item', 'ms-chip', 'ms-leadcover', 'ms-leadtitle',
-  // 今日热点: the round header and card body are transparent by design (the card
-  // behind them carries the surface); the mini action is a real bordered pill.
-  'ms-roundhead', 'ms-hotbody', 'ms-hotmini', 'ms-historyitem',
+  // 今日热点: the refresh icon, the 期 header and the card body are transparent by
+  // design (the surface behind them carries the fill); the mini action is a
+  // real bordered pill.
+  'ms-hotrefresh', 'ms-batchhead', 'ms-hotcardbody', 'ms-hotmini', 'ms-historyitem',
 ]
 for (const file of files) {
   if (file.endsWith('kit.js')) continue

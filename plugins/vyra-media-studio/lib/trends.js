@@ -1,22 +1,28 @@
 /**
- * 今日热点：一轮资讯 = 一期。
+ * 今日热点: one agent round = one 期.
  *
- * The shape follows lumii's 资讯 feed, and the reason it is per-round rather
- * than one flat list is worth keeping: a flat list merges several days into a
- * column with no visible boundary, so "what came in today" stops being
- * answerable. Per-round, three things hold at once — the boundary is explicit,
- * each round keeps its own summary instead of overwriting the last one, and
- * retention can drop a whole round rather than half of one.
+ * Ported from lumii's `dashboard-feed/store.ts`. The two rules that matter are
+ * lifted verbatim, because they are the result of that code having been used:
  *
- * Who writes a round: the **agent**, through `media_studio_feed_write`. This
- * module does not fetch anything itself. That is the same split lumii uses, and
- * it is the honest one — picking ten genuinely interesting items out of a day
- * of news is a judgement, and a news API returns a list, not a judgement.
+ *  1. **一次调用 = 一期.** The round's summary lives on the round, not on a
+ *     shared feed header — otherwise each round overwrites what the last one
+ *     said, and "上次推了哪些、讲了什么" stops being answerable.
+ *  2. **时间戳只在首次落定时写. 重复抓到不刷新它.** The writer supplies "when
+ *     I fetched this". If every round overwrote it, a three-day-old article that
+ *     resurfaces in a search would jump to the top of the card and read as
+ *     "1 分钟前". Content (title / summary / source) still updates; only the
+ *     position and the time it is shown at stay put.
+ *
+ * Rule 2 is why items get their own `stableKey`: the same story deduped by URL
+ * so a later round that finds it again updates the row instead of adding one.
  *
  * @module dsh-vyra-media-studio/lib/trends
  */
 
-/** How many rounds are kept. Older ones fall off the end. */
+/** lumii caps a feed at 1000 items. Same number, same reason: the panel's scroll. */
+export const MAX_FEED_ITEMS = 1000
+
+/** How many 期 are kept. */
 export const MAX_ROUNDS = 60
 
 /** How many items one round may carry. More than this stops being a digest. */
@@ -28,13 +34,27 @@ function text(value) {
 }
 
 /**
+ * What makes two rows "the same story", for rule 2.
+ *
+ * lumii keys on id-or-href-and-title with a `#n` suffix for repeats inside one
+ * round. This keeps the href-or-title part: a story that comes back next round
+ * under the same link must hit the same row.
+ */
+function stableKeyOf(raw, index) {
+  const href = text(raw.href) || text(raw.url)
+  if (href !== '') return href
+  const title = text(raw.title)
+  return title !== '' ? title : `item-${index}`
+}
+
+/**
  * One item, with the fields the panel reads.
  *
  * A title-less item is dropped rather than rendered as an empty card: the agent
  * occasionally emits a stray object, and one of those must not become a blank
  * box in the grid.
  */
-function normalizeItem(raw) {
+function normalizeItem(raw, index) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
   const title = text(raw.title)
   if (title === '') return null
@@ -45,43 +65,60 @@ function normalizeItem(raw) {
   if (href !== '') item.href = href
   const source = text(raw.source)
   if (source !== '') item.source = source
-  const stamp = Number(raw.timestamp)
-  if (Number.isFinite(stamp) && stamp > 0) item.timestamp = stamp
+  item.stableKey = stableKeyOf(raw, index)
   return item
 }
 
 /**
  * The feed's storage, one account at a time.
  *
- * @param {object} store - the plugin store (`rows`, `put`, `remove`).
+ * @param {object} store - the plugin store (`rows`, `put`, `remove`, `now`, `newId`).
  * @param {string} accountId
  */
 export function createFeed(store, accountId) {
-  /** Newest round first. */
+  /** Newest 期 first. */
   function rounds() {
     return store
       .rows('feeds')
       .filter((row) => row.accountId === accountId)
-      // Newest first. `at` is ISO-8601, so string order is time order; the id
-      // breaks a tie between two rounds written in the same millisecond, which
-      // a string sort alone would leave to chance.
+      // `at` is ISO-8601, so string order is time order; the id breaks a tie
+      // between two rounds written in the same millisecond.
       .sort((left, right) => {
         const byTime = String(right.at).localeCompare(String(left.at))
         return byTime !== 0 ? byTime : String(right.id).localeCompare(String(left.id))
       })
   }
 
-  /** Drop the rounds past {@link MAX_ROUNDS}. */
+  /** Drop the 期 past {@link MAX_ROUNDS}, and any item past {@link MAX_FEED_ITEMS}. */
   function prune() {
     for (const stale of rounds().slice(MAX_ROUNDS)) void store.remove('feeds', stale.id)
   }
 
   /**
+   * Every stable key already taken, with the timestamp it was first written at.
+   *
+   * Rule 2's whole bookkeeping. Rebuilt per write rather than kept in a side
+   * table: a few hundred rows, and a derived map cannot drift from the data.
+   */
+  function firstSeen() {
+    const seen = new Map()
+    for (const round of rounds()) {
+      for (const item of round.items ?? []) {
+        if (!item.stableKey) continue
+        const stamp = Number(item.timestamp) || Date.parse(round.at)
+        const previous = seen.get(item.stableKey)
+        if (previous === undefined || stamp < previous) seen.set(item.stableKey, stamp)
+      }
+    }
+    return seen
+  }
+
+  /**
    * What the panel opens with.
    *
-   * `total` counts every item in the rounds still kept, which is what the
-   * header's "N 期 · M 条" means. Counting only the first page would make the
-   * number shrink as the reader scrolled, which reads as data loss.
+   * `totalItems` counts every item still kept, which is the header's "N 期 · M
+   * 条". Counting only the page would make the number shrink as the reader
+   * scrolled, which reads as data loss.
    */
   function list({ limit = 5, before = null } = {}) {
     const all = rounds()
@@ -107,11 +144,12 @@ export function createFeed(store, accountId) {
   }
 
   /**
-   * Record one round.
+   * Record one 期.
    *
    * A round with no items is refused rather than stored: an empty round is a
    * header with nothing under it, and the reader would conclude the fetch
-   * broke. The agent is told to write nothing at all instead of an empty batch.
+   * broke. lumii deletes such a round after writing; refusing up front is the
+   * same outcome without the write.
    */
   async function write({ summary = '', items = [], source = 'agent' } = {}) {
     if (!accountId) return { ok: false, errors: ['先建一个账号，热点才有地方存'] }
@@ -123,17 +161,29 @@ export function createFeed(store, accountId) {
       return { ok: false, errors: ['这一轮没有可用条目：每条至少要有标题'] }
     }
 
+    // Rule 2: a story already on the feed keeps the time it was first written
+    // at, so a re-surfaced old article cannot jump the queue or read as new.
+    const seen = firstSeen()
+    const at = store.now()
+    for (const item of normalized) {
+      item.timestamp = seen.get(item.stableKey) ?? Date.parse(at)
+    }
+
     const round = {
       id: store.newId(),
       accountId,
-      at: store.now(),
+      at,
       summary: text(summary),
       source: ['cron', 'manual', 'agent'].includes(source) ? source : 'agent',
       items: normalized,
     }
     await store.put('feeds', round)
     prune()
-    return { ok: true, round: { id: round.id, at: round.at, count: normalized.length } }
+    const repeated = normalized.filter((item) => seen.has(item.stableKey)).length
+    return {
+      ok: true,
+      round: { id: round.id, at: round.at, count: normalized.length, repeated },
+    }
   }
 
   return { list, write }

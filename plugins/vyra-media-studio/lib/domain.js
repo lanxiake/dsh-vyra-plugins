@@ -540,7 +540,7 @@ const feedSchema = object({
   /** What produced this round: the scheduled task, the button, or the agent. */
   source: { schema: oneOf(['cron', 'manual', 'agent']), default: 'agent' },
   /**
-   * The items, each `{ title, summary, source, href, timestamp }`.
+   * The items, each `{ title, summary, source, href, timestamp, stableKey }`.
    *
    * `record` only checks that every item is an object — not its fields. The
    * agent writes these, and one malformed item must not cost the round its
