@@ -2561,7 +2561,11 @@ async function beatDuties({ rt, config, log, lastBeat }) {
     let team
     try {
       team = await readTeamOf(rt, teamId)
-    } catch {
+    } catch (error) {
+      // ★ 以前这里是 `catch { continue }` —— 静默跳过。真机上出现过"心跳一拍都没跑、
+      //   日志里连 duty.skipped 都没有"，而原因恰恰被这一句吃掉了（读名册抛错）。
+      //   一条低频定时器的错误必须留下痕迹，否则排查只能靠改代码加日志。
+      log.log('warn', 'duty.read-team-failed', { team: teamId, reason: String(error?.message ?? error) })
       continue
     }
     if (team === null) continue
@@ -2634,32 +2638,23 @@ async function deliverDuty(rt, { teamId, agentId, text }) {
   }
 }
 
-/** 列出所有团队 id（`state/team.js` 的 `listTeams(root)`）。 */
+/**
+ * 列团队 id 的心跳专用包装。
+ *
+ * ⚠️ `listTeams` 返回的是 `{ teams: [...], skipped: [...] }` **对象**，不是数组。
+ * 第一版写成 `Array.isArray(listed) ? listed : []`，于是永远拿到空列表 ——
+ * 心跳一拍都没跑过，日志里连 `duty.skipped` 都没有。这种"返回空就静默"的
+ * 形状错误，只有按返回值实际打印一次才看得见。
+ */
 async function listTeamIds(rt) {
-  const mod = await import('./lib/state/team.js')
-  if (typeof mod.listTeams !== 'function') return []
-  try {
-    const listed = await mod.listTeams(rt.root)
-    // ★ `listTeams` 返回的是 `{ teams: [...], skipped: [...] }` **对象**，不是数组。
-    //   第一版写成 `Array.isArray(listed) ? listed : []`，于是永远拿到空列表 ——
-    //   心跳一拍都没跑过，日志里连 `duty.skipped` 都没有（连"扫到了但没到期"都没有）。
-    //   这种"返回空就静默"的形状错误，只有按返回值实际打印一次才看得见。
-    const rows = Array.isArray(listed) ? listed : (Array.isArray(listed?.teams) ? listed.teams : [])
-    return rows.map((row) => (typeof row === 'string' ? row : row?.id)).filter((id) => typeof id === 'string' && id !== '')
-  } catch {
-    return []
-  }
+  const listed = await listTeams(rt.root)
+  const rows = Array.isArray(listed) ? listed : (Array.isArray(listed?.teams) ? listed.teams : [])
+  return rows.map((row) => (typeof row === 'string' ? row : row?.id)).filter((id) => typeof id === 'string' && id !== '')
 }
 
-/** 读一份名册（`state/team.js` 的 `readTeam(root, teamId)`）。 */
+/** 读一份名册。**不吞错误** —— 心跳的低频定时器报错必须留痕，否则排查只能靠改代码。 */
 async function readTeamOf(rt, teamId) {
-  const mod = await import('./lib/state/team.js')
-  if (typeof mod.readTeam !== 'function') return null
-  try {
-    return await mod.readTeam(rt.root, teamId)
-  } catch {
-    return null
-  }
+  return await readTeam(rt.root, teamId)
 }
 
 async function sweepIdleSessions({ rt, config, log }) {
