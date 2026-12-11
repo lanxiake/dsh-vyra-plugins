@@ -1,18 +1,25 @@
 /**
  * The hot boards: what each platform is talking about right now.
  *
- * This is the half of the page that answers "what is happening today" without
- * the user having to name a topic. It is deliberately narrow — three boards that
- * actually answer without a login, read through the backends already proven to
- * work on this machine:
+ * Every board is read through `mcp-trends-hub`, one MCP call per tool. That
+ * backend was chosen over hand-written API calls because each platform's hot
+ * endpoint is a different shape that breaks differently (B站 answers -352 to a
+ * request missing one header, 抖音 needs a signature, 微博 answers 403), and
+ * trends-hub already holds all six of those adapters.
  *
- *  - B站 全站排行, straight from the public ranking endpoint. It is the only
- *    board here that also carries engagement numbers (播放 / 点赞), which is
- *    what makes "is this actually big" answerable rather than guessed.
- *  - V2EX 热榜, through `agent-reach`, which returns reply counts.
- *  - 抖音 / 知乎 / 微博 are deliberately absent. Their hot endpoints answer an
- *    empty list or a 403 without a login, and a board that renders "0 条" is
- *    worse than one that is not offered.
+ * Its payload is not JSON. Each entry arrives as a run of tags:
+ *
+ *     <title>…</title><description>…</description><cover>…</cover>
+ *     <author>…</author><view>…</view><link>…</link>
+ *
+ * Which tags appear depends on the platform — 抖音 has no description, 36氪 has
+ * no popularity, 知乎 has `created` instead of `publish_time` — so the parser
+ * reads whatever is there instead of demanding a fixed shape.
+ *
+ * **`description` is a blurb the platform itself supplies, roughly 50–80
+ * characters. It is not the article body.** The popup therefore shows summary
+ * plus metadata plus a link out; fetching the real body was tried and rejected
+ * (see the note under `readBoards`).
  *
  * Everything here degrades to an empty array plus a reason. A board that cannot
  * be read must not take the other boards down with it.
@@ -21,37 +28,26 @@
  */
 
 /** How long one board call may take before it is abandoned. */
-const BOARD_TIMEOUT_MS = 15_000
+const BOARD_TIMEOUT_MS = 45_000
 
-/** How many entries one board returns, which is what fits a card grid. */
-const BOARD_SIZE = 12
+/** How many entries one board returns. The list pages through the rest. */
+const BOARD_SIZE = 30
 
 /**
- * Fetch JSON with a timeout, pretending to be a browser.
+ * The six boards, in the order the page shows them.
  *
- * The headers are not decoration. Bilibili's ranking endpoint answers `-352`
- * — its anti-bot code — to a request that is missing any one of the
- * User-Agent, Referer and Origin it expects from its own web client. A bare
- * `fetch` sends `node` as the agent and gets nothing back.
- *
- * @param {string} url
- * @param {{ referer?: string, origin?: string }} [options]
- * @returns {Promise<any>}
+ * `tool` is the trends-hub tool name; `label` is what the card header says.
+ * Only 国内 platforms: the point of this section is what Chinese readers are
+ * seeing today.
  */
-async function getJson(url, { referer, origin } = {}) {
-  const response = await fetch(url, {
-    headers: {
-      'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-      accept: 'application/json, text/plain, */*',
-      'accept-language': 'zh-CN,zh;q=0.9',
-      ...(referer ? { referer } : {}),
-      ...(origin ? { origin } : {}),
-    },
-    signal: AbortSignal.timeout(BOARD_TIMEOUT_MS),
-  })
-  if (!response.ok) throw new Error(`HTTP ${response.status}`)
-  return response.json()
-}
+const BOARDS = [
+  { id: 'weibo', label: '微博热搜', tool: 'get_weibo_trending' },
+  { id: 'douyin', label: '抖音热榜', tool: 'get_douyin_trending' },
+  { id: 'zhihu', label: '知乎热榜', tool: 'get_zhihu_trending' },
+  { id: 'bilibili', label: 'B站热门', tool: 'get_bilibili_rank' },
+  { id: '36kr', label: '36氪热榜', tool: 'get_36kr_trending' },
+  { id: 'juejin', label: '掘金热榜', tool: 'get_juejin_article_rank' },
+]
 
 /** A count the way a board prints it: 6234567 as `623.4万`. */
 function shortNumber(value) {
@@ -62,153 +58,190 @@ function shortNumber(value) {
   return String(number)
 }
 
-/** The one line under a board card: whichever numbers that board actually has. */
-function metricOf(entries) {
-  return entries.filter(Boolean).join(' · ')
+/** One tag's text, unescaped. Empty string when the tag is absent. */
+function tag(block, name) {
+  const match = block.match(new RegExp(`<${name}>([\\s\\S]*?)</${name}>`))
+  if (!match) return ''
+  return match[1]
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, '&')
+    .trim()
 }
 
 /**
- * B站 全站排行.
+ * Split one board's payload into per-entry blocks.
  *
- * The ranking endpoint returns the whole board in one call, so this is cheaper
- * and more stable than paging through the web UI.
+ * `<title>` opens every entry, so it is the delimiter. Splitting on it is
+ * safer than matching each tag globally, which would hand entry 1 the link of
+ * entry 2 as soon as one entry was missing a field.
  */
-async function bilibiliBoard() {
-  const body = await getJson(
-    'https://api.bilibili.com/x/web-interface/ranking/v2?rid=0&type=all',
-    { referer: 'https://www.bilibili.com/', origin: 'https://www.bilibili.com' },
-  )
-  if (body?.code !== 0) throw new Error(body?.message || `B站返回 ${body?.code}`)
-  const list = body?.data?.list ?? []
-  return list.slice(0, BOARD_SIZE).map((video, index) => ({
-    rank: index + 1,
-    title: String(video?.title ?? ''),
-    url: video?.bvid ? `https://www.bilibili.com/video/${video.bvid}` : String(video?.short_link_v2 ?? ''),
-    metric: metricOf([
-      shortNumber(video?.stat?.view) ? `播放 ${shortNumber(video.stat.view)}` : '',
-      shortNumber(video?.stat?.like) ? `点赞 ${shortNumber(video.stat.like)}` : '',
-      shortNumber(video?.stat?.favorite) ? `收藏 ${shortNumber(video.stat.favorite)}` : '',
-    ]),
-    author: String(video?.owner?.name ?? ''),
-  }))
+function blocks(text) {
+  return String(text ?? '')
+    .split(/<title>/)
+    .slice(1)
+    .map((chunk) => `<title>${chunk}`)
+}
+
+/** Whichever number this board calls "how big". */
+function metricOf(item) {
+  const parts = []
+  const heat = shortNumber(item.popularity)
+  const plays = shortNumber(item.view)
+  const reads = shortNumber(item.read_count) || shortNumber(item.view_count)
+  const likes = shortNumber(item.praise_count) || shortNumber(item.like_count)
+  const collects = shortNumber(item.collect_count)
+  if (heat) parts.push(`热度 ${heat}`)
+  if (plays) parts.push(`播放 ${plays}`)
+  if (reads) parts.push(`阅读 ${reads}`)
+  if (likes) parts.push(`点赞 ${likes}`)
+  if (collects) parts.push(`收藏 ${collects}`)
+  return parts.join('，')
 }
 
 /**
- * V2EX 热榜, through `agent-reach`.
+ * One board through trends-hub.
  *
- * Reach is the only backend on this machine that reads V2EX without a login,
- * and the reply count is already in its payload.
+ * trends-hub is an MCP server over stdio, and Node has no MCP client in its
+ * standard library, so this speaks the wire protocol directly: newline
+ * delimited JSON-RPC, three messages for one call (`initialize`, then
+ * `notifications/initialized`, then `tools/call`). A client library would be a
+ * dependency for three messages.
  *
- * Two things about that CLI shape the error handling here:
+ * The server is spawned per call. That is wasteful in the abstract and right
+ * here: each board is fetched on a refresh click, not in a loop, and a
+ * long-lived child would need a lifecycle this module has no place to own.
  *
- *  - It exits non-zero when the backend is unavailable, so `execFile` throws
- *    even though stdout still holds a perfectly good JSON envelope. The real
- *    reason (`v2ex-api is temporarily paused after TIMEOUT`) lives in that
- *    envelope, and losing it turned a plain "come back later" into an
- *    unexplained `Command failed` on the page.
- *  - The backend rate-limits and pauses itself after a timeout, which is
- *    temporary by design. The reason has to survive to the reader so they know
- *    it is not their setup.
- *
- * @param {{ command?: string }} [options]
+ * @param {string} tool
+ * @param {{ command?: string, args?: string[] }} [options]
+ * @returns {Promise<string>} the tool's text payload
  */
-async function v2exBoard({ command = 'agent-reach' } = {}) {
-  const { execFile } = await import('node:child_process')
-  const { promisify } = await import('node:util')
-  const run = promisify(execFile)
+async function readBoard(tool, { command = 'npx', args = ['-y', 'mcp-trends-hub'] } = {}) {
+  const { spawn } = await import('node:child_process')
+  // `shell: true` on Windows: npx is a .cmd shim, and spawn without a shell
+  // looks for an executable and finds nothing (`spawn npx ENOENT`).
+  const child = spawn(command, args, {
+    windowsHide: true,
+    stdio: ['pipe', 'pipe', 'pipe'],
+    shell: process.platform === 'win32',
+  })
 
-  let stdout = ''
-  try {
-    ;({ stdout } = await run(command, ['v2ex', 'hot', '--limit', String(BOARD_SIZE)], {
-      timeout: 30_000,
-      maxBuffer: 4 * 1024 * 1024,
-      windowsHide: true,
-    }))
-  } catch (error) {
-    // A non-zero exit is not necessarily a failed read: read the envelope
-    // before deciding, and keep its message if it has one.
-    stdout = String(error?.stdout ?? '')
-    if (stdout.trim() === '') throw new Error(`V2EX 没读出来（${String(error?.message ?? error).slice(0, 80)}）`)
-  }
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      child.kill()
+      reject(new Error('这条榜 45 秒没回来，可能被平台限了，过一会儿再刷新'))
+    }, BOARD_TIMEOUT_MS)
 
-  let body
-  try {
-    body = JSON.parse(stdout)
-  } catch {
-    throw new Error('V2EX 返回的不是 JSON')
-  }
-  if (body?.ok !== true) {
-    const said = String(body?.error?.message ?? '').trim()
-    // The pause message is written for a developer; say what it means for the
-    // person looking at the page.
-    if (/paused after TIMEOUT/iu.test(said)) {
-      throw new Error('V2EX 那边刚超时过，暂时不接新请求。过几分钟再看，或者先看别的榜')
+    let buffer = ''
+    let stderr = ''
+    let answered = false
+
+    function send(message) {
+      child.stdin.write(`${JSON.stringify(message)}\n`)
     }
-    throw new Error(said || 'V2EX 没给出内容')
-  }
-  return (body.items ?? []).slice(0, BOARD_SIZE).map((item, index) => ({
-    rank: index + 1,
-    title: String(item?.title ?? ''),
-    url: String(item?.url ?? ''),
-    metric: item?.raw?.replies !== undefined ? `回复 ${item.raw.replies}` : '',
-    author: String(item?.author ?? ''),
-  }))
-}
 
-/**
- * 掘金 文章榜.
- *
- * Added because the section was all-B站: two boards, one of them a video site,
- * is not "what the internet is talking about". Juejin answers this endpoint
- * without a login and returns the full counter set — view, like, collect,
- * comment — so its cards carry real engagement rather than a rank number.
- */
-async function juejinBoard() {
-  const body = await getJson(
-    'https://api.juejin.cn/content_api/v1/content/article_rank?category_id=1&type=hot',
-    { referer: 'https://juejin.cn/', origin: 'https://juejin.cn' },
-  )
-  const list = body?.data ?? []
-  if (list.length === 0) throw new Error('掘金没返回内容')
-  return list.slice(0, BOARD_SIZE).map((entry, index) => {
-    const id = String(entry?.content?.content_id ?? '')
-    const counter = entry?.content_counter ?? {}
-    return {
-      rank: index + 1,
-      title: String(entry?.content?.title ?? ''),
-      url: id ? `https://juejin.cn/post/${id}` : '',
-      metric: metricOf([
-        shortNumber(counter.view) ? `阅读 ${shortNumber(counter.view)}` : '',
-        shortNumber(counter.like) ? `点赞 ${shortNumber(counter.like)}` : '',
-        shortNumber(counter.collect) ? `收藏 ${shortNumber(counter.collect)}` : '',
-      ]),
-      author: String(entry?.author?.name ?? ''),
+    function settle(error, text) {
+      if (answered) return
+      answered = true
+      clearTimeout(timer)
+      try { child.stdin.end() } catch {}
+      child.kill()
+      if (error) reject(error)
+      else resolve(text)
     }
+
+    child.stdin.on('error', () => {})
+
+    child.stdout.on('data', (chunk) => {
+      buffer += chunk.toString('utf8')
+      let newline
+      while ((newline = buffer.indexOf('\n')) !== -1) {
+        const line = buffer.slice(0, newline).trim()
+        buffer = buffer.slice(newline + 1)
+        if (line === '') continue
+        let message
+        try { message = JSON.parse(line) } catch { continue }
+
+        if (message.id === 1 && message.result) {
+          send({ jsonrpc: '2.0', method: 'notifications/initialized' })
+          send({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: tool, arguments: {} } })
+        } else if (message.id === 2) {
+          if (message.error) {
+            settle(new Error(String(message.error?.message ?? '趋势服务拒绝了这次请求').slice(0, 160)))
+            return
+          }
+          const text = (message.result?.content ?? [])
+            .map((block) => String(block?.text ?? ''))
+            .join('')
+          if (text.trim() === '') settle(new Error('这条榜今天没返回内容'))
+          else settle(null, text)
+          return
+        }
+      }
+    })
+
+    child.stderr.on('data', (chunk) => {
+      stderr += chunk.toString('utf8')
+      if (stderr.length > 4000) stderr = stderr.slice(-4000)
+    })
+
+    child.on('error', (error) => settle(new Error(`起不来趋势服务：${error.message}`)))
+
+    child.on('close', () => {
+      settle(new Error(stderr.trim().split('\n').slice(-1)[0] || '趋势服务提前退出了'))
+    })
+
+    send({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: {
+        protocolVersion: '2024-11-05',
+        capabilities: {},
+        clientInfo: { name: 'vyra-media-studio', version: '1.0.0' },
+      },
+    })
   })
 }
-
-/** Every board this build offers, in the order the page shows them. */
-const BOARDS = [
-  { id: 'bilibili', label: 'B站全站排行', load: () => bilibiliBoard() },
-  { id: 'juejin', label: '掘金热榜', load: () => juejinBoard() },
-  { id: 'v2ex', label: 'V2EX 热榜', load: (options) => v2exBoard(options) },
-]
 
 /**
  * Read every board, one failure at a time.
  *
  * One board being down must not blank the section: each entry carries its own
- * `ok`, and the page shows the reason under the boards that answered. This is
- * the same rule as the search route — a partial answer beats a single number
- * that hides which source broke.
+ * `ok`, and the page shows the reason under the boards that answered.
  *
  * @param {{ command?: string }} [options]
  * @returns {Promise<{ ok: boolean, boards: object[] }>}
  */
-export async function readBoards({ command = 'agent-reach' } = {}) {
+export async function readBoards(options = {}) {
   const boards = await Promise.all(BOARDS.map(async (board) => {
     try {
-      const items = await board.load({ command })
+      const raw = await readBoard(board.tool, options)
+      const items = blocks(raw).slice(0, BOARD_SIZE).map((block, index) => {
+        const item = {
+          rank: index + 1,
+          title: tag(block, 'title'),
+          summary: tag(block, 'description'),
+          cover: tag(block, 'cover'),
+          author: tag(block, 'author'),
+          url: tag(block, 'link'),
+          popularity: tag(block, 'popularity'),
+          view: tag(block, 'view'),
+          read_count: tag(block, 'read_count'),
+          view_count: tag(block, 'view_count'),
+          praise_count: tag(block, 'praise_count'),
+          like_count: tag(block, 'like_count'),
+          collect_count: tag(block, 'collect_count'),
+        }
+        item.time = tag(block, 'publish_time') || tag(block, 'created') || tag(block, 'eventTime')
+        item.metric = metricOf(item)
+        item.source = board.label
+        return item
+      }).filter((item) => item.title !== '')
+      if (items.length === 0) throw new Error('这条榜今天没返回内容')
       return { id: board.id, label: board.label, ok: true, items }
     } catch (error) {
       return {
@@ -216,7 +249,7 @@ export async function readBoards({ command = 'agent-reach' } = {}) {
         label: board.label,
         ok: false,
         items: [],
-        reason: String(error?.message ?? error),
+        reason: String(error?.message ?? error).slice(0, 160),
       }
     }
   }))
@@ -225,3 +258,83 @@ export async function readBoards({ command = 'agent-reach' } = {}) {
 
 /** The board ids this build can read, for the page to offer. */
 export const BOARD_IDS = BOARDS.map((board) => board.id)
+
+/** How long a snapshot is kept. Old ones are pruned on every read. */
+const RETENTION_DAYS = 7
+
+/**
+ * The board cache.
+ *
+ * Reading six boards costs a few seconds and depends on six third-party
+ * platforms, so the page must not pay that on every visit: it shows the newest
+ * stored snapshot and refreshes only when asked. That is the same shape lumii's
+ * 资讯 feed uses — one snapshot per read, labelled by when it was taken.
+ *
+ * A snapshot with every board failed is not stored. Otherwise one offline
+ * refresh would replace a good cache with six error messages and the page
+ * would open to nothing.
+ *
+ * @param {object} store - the plugin store (`rows`, `put`, `remove`).
+ * @param {string} accountId
+ */
+export function createBoardCache(store, accountId) {
+  /** Newest first. */
+  function snapshots() {
+    return store
+      .rows('snapshots')
+      .filter((row) => row.accountId === accountId)
+      .sort((left, right) => String(right.at).localeCompare(String(left.at)))
+  }
+
+  function prune() {
+    const floor = Date.now() - RETENTION_DAYS * 24 * 60 * 60 * 1000
+    for (const row of snapshots()) {
+      if (Date.parse(row.at) < floor) void store.remove('snapshots', row.id)
+    }
+  }
+
+  /**
+   * What the page opens with. `stale` is true once the newest snapshot is old
+   * enough that it may no longer be "now" — the page says so instead of
+   * pretending a two-day-old board is current.
+   */
+  function latest() {
+    const [newest] = snapshots()
+    if (!newest) return { ok: true, empty: true, boards: [] }
+    const ageMinutes = Math.round((Date.now() - Date.parse(newest.at)) / 60_000)
+    return {
+      ok: true,
+      at: newest.at,
+      ageMinutes,
+      stale: ageMinutes >= 60,
+      partial: newest.partial,
+      boards: Object.values(newest.boards ?? {}),
+    }
+  }
+
+  /** Read every board and keep the result. */
+  async function refresh(options = {}) {
+    const at = new Date().toISOString()
+    // No account means nowhere to keep the snapshot. Reading six boards only to
+    // throw the answer away would spend the user's time and six platforms' quota
+    // for nothing, so this refuses before it starts.
+    if (!accountId) return { ok: false, at, boards: [], errors: ['先建一个账号，热榜才有地方存'] }
+    const result = await readBoards(options)
+    if (!result.ok) return { ok: false, at, boards: result.boards, errors: ['六个榜都没读出来，先看上次的'] }
+
+    const boards = {}
+    for (const board of result.boards) boards[board.id] = board
+    const saved = {
+      id: globalThis.crypto.randomUUID(),
+      accountId,
+      at,
+      partial: result.boards.some((board) => !board.ok),
+      boards,
+    }
+    await store.put('snapshots', saved)
+    prune()
+    return { ok: true, at, ageMinutes: 0, stale: false, partial: saved.partial, boards: result.boards }
+  }
+
+  return { latest, refresh }
+}

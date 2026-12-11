@@ -519,6 +519,26 @@ export const trashSchema = object({
   at: date(),
 })
 
+/**
+ * One read of every board, kept whole.
+ *
+ * The point of a snapshot rather than one row per item: the boards are read
+ * together, and "what was hot at 14:20" is a question about the set, not about
+ * a single entry. The page renders the newest snapshot and offers older ones.
+ *
+ * `boards` is stored as one object rather than a table of its own because
+ * nothing ever queries a single board across snapshots.
+ */
+const snapshotSchema = object({
+  id: { schema: id },
+  accountId: { schema: id },
+  /** When the read started. The page sorts and labels by this. */
+  at: date(),
+  /** True when at least one board answered. A total failure is not kept. */
+  partial: { schema: boolean(), default: false },
+  boards: { schema: record(() => []), default: () => ({}) },
+})
+
 /** Every table the domain declares, in one object so the store stays short. */
 export const TABLES = {
   accounts: accountSchema,
@@ -537,6 +557,7 @@ export const TABLES = {
   packages: packageSchema,
   publishes: publishSchema,
   attributions: attributionSchema,
+  snapshots: snapshotSchema,
   trash: trashSchema,
 }
 

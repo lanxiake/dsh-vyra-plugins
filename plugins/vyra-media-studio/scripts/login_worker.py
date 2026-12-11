@@ -34,7 +34,10 @@ PLATFORMS = {
         "markers": ["z_c0"],
         "origin": "https://www.zhihu.com",
     },
-    "xiaohongshu": {
+    # The key is ParseHub's own platform id, not the platform's Chinese name:
+    # 小红书 is `xhs` there, and asking for `xiaohongshu` silently produced a
+    # cookie the settings page could never attach to a platform.
+    "xhs": {
         "name": "小红书",
         "login_url": "https://www.xiaohongshu.com/explore",
         "markers": ["web_session", "a1"],
@@ -45,6 +48,18 @@ PLATFORMS = {
         "login_url": "https://weibo.com/login.php",
         "markers": ["SUB"],
         "origin": "https://weibo.com",
+    },
+    "douyin": {
+        "name": "抖音",
+        "login_url": "https://www.douyin.com/",
+        "markers": ["sessionid"],
+        "origin": "https://www.douyin.com",
+    },
+    "bilibili": {
+        "name": "B站",
+        "login_url": "https://www.bilibili.com/",
+        "markers": ["SESSDATA"],
+        "origin": "https://www.bilibili.com",
     },
 }
 

@@ -609,6 +609,63 @@ var STYLES = [
   '.ms-chip[aria-pressed="true"] { background-color: var(--gh-fill); color: var(--gh-on-fill); border-color: var(--gh-fill); }',
   '.ms-chip[aria-pressed="true"] .ms-chiplogin { color: inherit; }',
   ".ms-chiplogin { color: var(--gh-ink-4); font-weight: 500; }",
+  /* ── discovery: two panes, cards, history ───────────────────── */
+  /* One screen, two questions side by side. The panes stack on a narrow
+     window, because two 300px columns on a laptop would be unreadable. */
+  ".ms-split {",
+  "  display: grid; gap: 20px; margin-top: 18px; min-width: 0;",
+  "  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start;",
+  "}",
+  "@media (max-width: 900px) { .ms-split { grid-template-columns: minmax(0, 1fr); } }",
+  ".ms-pane { display: flex; flex-direction: column; gap: 10px; min-width: 0; }",
+  ".ms-panehead { display: flex; align-items: center; gap: 10px; min-width: 0; }",
+  ".ms-panehead h2 {",
+  "  margin: 0; font-size: 15px; font-weight: 700; color: var(--gh-ink);",
+  "  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;",
+  "}",
+  ".ms-panehead > .ms-muted { flex: 1 1 auto; min-width: 0; }",
+  ".ms-cardgrid {",
+  "  display: grid; gap: 10px; min-width: 0;",
+  "  grid-template-columns: minmax(0, 1fr);",
+  "}",
+  ".ms-card {",
+  "  display: flex; flex-direction: column; gap: 6px; min-width: 0; cursor: pointer;",
+  "  padding: 11px 13px; border-radius: var(--gh-radius-card);",
+  "  border: 1px solid var(--gh-line); background-color: var(--gh-surface);",
+  "  transition: border-color var(--gh-slow) var(--gh-ease), box-shadow var(--gh-slow) var(--gh-ease);",
+  "}",
+  ".ms-card:hover { border-color: var(--gh-line-strong); box-shadow: var(--gh-shadow-hover); }",
+  ".ms-card:focus-visible { outline: 2px solid var(--gh-accent); outline-offset: 2px; }",
+  ".ms-cardmeta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }",
+  ".ms-cardnum { font-size: 11.5px; color: var(--gh-ink-3); }",
+  ".ms-cardtitle {",
+  "  font-size: 14px; font-weight: 650; line-height: 1.45; color: var(--gh-ink);",
+  "  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;",
+  "}",
+  ".ms-cardtext {",
+  "  font-size: 12.5px; line-height: 1.6; color: var(--gh-ink-2);",
+  "  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;",
+  "}",
+  ".ms-cardtext.ms-empty-text { color: var(--gh-ink-4); font-style: italic; }",
+  ".ms-cardfoot { display: flex; align-items: center; gap: 8px; justify-content: space-between; min-width: 0; }",
+  ".ms-more {",
+  "  padding: 8px; text-align: center; font-size: 12px; color: var(--gh-ink-3); cursor: pointer;",
+  "  border-radius: var(--gh-radius-input); border: 1px dashed var(--gh-line);",
+  "}",
+  ".ms-more:hover { border-color: var(--gh-line-strong); color: var(--gh-ink-2); }",
+  ".ms-history {",
+  "  position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 30;",
+  "  padding: 6px; border-radius: var(--gh-radius-card);",
+  "  border: 1px solid var(--gh-line); background-color: var(--gh-surface);",
+  "  box-shadow: var(--gh-shadow-hover); max-height: 260px; overflow-y: auto;",
+  "}",
+  ".ms-historyhead { padding: 6px 10px 4px; font-size: 11.5px; color: var(--gh-ink-4); }",
+  ".ms-historyitem {",
+  "  display: block; width: 100%; text-align: left; appearance: none; cursor: pointer;",
+  "  font-family: inherit; font-size: 13px; color: var(--gh-ink-2);",
+  "  padding: 7px 10px; border: 0; border-radius: var(--gh-radius-input); background: none;",
+  "}",
+  ".ms-historyitem:hover { background-color: var(--gh-hover); color: var(--gh-ink); }",
   /* ── modal ─────────────────────────────────────────────────── */
   ".ms-mask {",
   "  position: fixed; inset: 0; z-index: 60; background-color: var(--dsw-alias-bg-mask-1);",
@@ -2093,19 +2150,14 @@ function AssetDialog({ kind, item, personas, accountId, onClose, onSaved, toast 
 
 // client/pages/discover.js
 var import_react6 = require("react");
-var SOURCES = [
-  { value: "web", label: "\u5168\u7F51", body: true },
-  { value: "bilibili", label: "B\u7AD9", body: false },
-  { value: "v2ex", label: "V2EX", body: true },
-  { value: "github", label: "GitHub", body: true }
-];
-var FULL_TEXT_FLOOR = 400;
+var PAGE_SIZE = 12;
 var LABEL = {
   web: "\u7F51\u9875",
   bilibili: "B\u7AD9",
   v2ex: "V2EX",
   github: "GitHub",
   xiaohongshu: "\u5C0F\u7EA2\u4E66",
+  xhs: "\u5C0F\u7EA2\u4E66",
   zhihu: "\u77E5\u4E4E",
   douyin: "\u6296\u97F3",
   weibo: "\u5FAE\u535A",
@@ -2124,20 +2176,90 @@ function hostOf(url) {
     return String(url ?? "");
   }
 }
+function timeOf(value) {
+  if (!value) return "";
+  const at = new Date(value);
+  if (Number.isNaN(at.getTime())) return "";
+  const pad = (number) => String(number).padStart(2, "0");
+  return `${pad(at.getMonth() + 1)}-${pad(at.getDate())} ${pad(at.getHours())}:${pad(at.getMinutes())}`;
+}
+function agoOf(minutes) {
+  const count = Number(minutes);
+  if (!Number.isFinite(count) || count < 0) return "";
+  if (count < 1) return "\u521A\u521A";
+  if (count < 60) return `${count} \u5206\u949F\u524D`;
+  if (count < 60 * 24) return `${Math.round(count / 60)} \u5C0F\u65F6\u524D`;
+  return `${Math.round(count / (60 * 24))} \u5929\u524D`;
+}
+var HISTORY_KEY = "ms.discover.searches";
+var HISTORY_MAX = 10;
+function readHistory() {
+  try {
+    const stored = JSON.parse(window.localStorage.getItem(HISTORY_KEY) ?? "[]");
+    return Array.isArray(stored) ? stored.map(String).filter(Boolean).slice(0, HISTORY_MAX) : [];
+  } catch {
+    return [];
+  }
+}
+function rememberSearch(term) {
+  const history = [term, ...readHistory().filter((entry) => entry !== term)].slice(0, HISTORY_MAX);
+  try {
+    window.localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
+  } catch {
+  }
+  return history;
+}
+function useWheelPaging(ref, total, shown, setShown) {
+  (0, import_react6.useEffect)(() => {
+    const node = ref.current;
+    if (!node) return void 0;
+    const onWheel = (event) => {
+      if (total <= shown) return;
+      const goingDown = event.deltaY > 0;
+      if (goingDown || shown > PAGE_SIZE) setShown(Math.min(total, shown + PAGE_SIZE));
+      else setShown(PAGE_SIZE);
+    };
+    node.addEventListener("wheel", onWheel, { passive: true });
+    return () => node.removeEventListener("wheel", onWheel);
+  }, [ref, total, shown, setShown]);
+}
 function DiscoverPage({ state, reload, toast, onOpenTeardown }) {
   const accountId = state?.activeAccountId ?? null;
+  const [boards, setBoards] = (0, import_react6.useState)([]);
+  const [boardsLoading, setBoardsLoading] = (0, import_react6.useState)(true);
+  const [boardsRefreshing, setBoardsRefreshing] = (0, import_react6.useState)(false);
+  const [boardsNote, setBoardsNote] = (0, import_react6.useState)("");
+  const [boardAt, setBoardAt] = (0, import_react6.useState)("");
+  const [boardAge, setBoardAge] = (0, import_react6.useState)(0);
+  const [activeBoard, setActiveBoard] = (0, import_react6.useState)("all");
+  const [boardShown, setBoardShown] = (0, import_react6.useState)(PAGE_SIZE);
+  const boardColumn = (0, import_react6.useRef)(null);
   const [query, setQuery] = (0, import_react6.useState)("");
-  const [source, setSource] = (0, import_react6.useState)("web");
   const [searching, setSearching] = (0, import_react6.useState)(false);
   const [results, setResults] = (0, import_react6.useState)([]);
   const [searchNote, setSearchNote] = (0, import_react6.useState)("");
-  const [boards, setBoards] = (0, import_react6.useState)([]);
-  const [boardsLoading, setBoardsLoading] = (0, import_react6.useState)(true);
-  const [boardsNote, setBoardsNote] = (0, import_react6.useState)("");
-  const [hotOpen, setHotOpen] = (0, import_react6.useState)(true);
-  const [articlesOpen, setArticlesOpen] = (0, import_react6.useState)(true);
+  const [history, setHistory] = (0, import_react6.useState)([]);
+  const [historyOpen, setHistoryOpen] = (0, import_react6.useState)(false);
+  const [resultShown, setResultShown] = (0, import_react6.useState)(PAGE_SIZE);
+  const resultColumn = (0, import_react6.useRef)(null);
   const [reader, setReader] = (0, import_react6.useState)(null);
   const [busy, setBusy] = (0, import_react6.useState)(false);
+  const boardFilter = (0, import_react6.useMemo)(() => boards.map((board) => ({
+    id: board.id,
+    label: board.label,
+    ok: board.ok,
+    count: board.items?.length ?? 0
+  })), [boards]);
+  const boardCards = (0, import_react6.useMemo)(() => {
+    const picked = boards.filter((board) => activeBoard === "all" || board.id === activeBoard).flatMap((board) => (board.items ?? []).map((entry) => ({ ...entry, boardId: board.id, boardLabel: board.label })));
+    return picked;
+  }, [activeBoard, boards]);
+  const shownCards = boardCards.slice(0, boardShown);
+  useWheelPaging(boardColumn, boardCards.length, boardShown, setBoardShown);
+  (0, import_react6.useEffect)(() => {
+    setBoardShown(PAGE_SIZE);
+    setResultShown(PAGE_SIZE);
+  }, [activeBoard]);
   const loadBoards = (0, import_react6.useCallback)(async () => {
     setBoardsLoading(true);
     const answer = await get("/trends");
@@ -2147,22 +2269,37 @@ function DiscoverPage({ state, reload, toast, onOpenTeardown }) {
       return;
     }
     setBoards(answer.boards ?? []);
-    const broken = (answer.boards ?? []).filter((board) => !board.ok);
-    setBoardsNote(broken.length > 0 ? broken.map((board) => `${board.label} \u6CA1\u8BFB\u51FA\u6765\uFF1A${board.reason}`).join("\uFF1B") : "");
+    setBoardAt(answer.at ?? "");
+    setBoardAge(answer.ageMinutes ?? 0);
+    setBoardsNote(answer.empty ? "\u8FD8\u6CA1\u6709\u8BFB\u8FC7\u699C\u3002\u70B9\u53F3\u4E0A\u89D2\u300C\u5237\u65B0\u300D\u62C9\u4E00\u6B21\u3002" : (answer.boards ?? []).filter((board) => !board.ok).map((board) => `${board.label} \u6CA1\u8BFB\u51FA\u6765\uFF1A${board.reason}`).join("\uFF1B"));
   }, []);
+  const refreshBoards = (0, import_react6.useCallback)(async () => {
+    setBoardsRefreshing(true);
+    const answer = await post("/trends/refresh", { accountId });
+    setBoardsRefreshing(false);
+    if (!answer?.ok) {
+      setBoardsNote((answer?.errors ?? ["\u6CA1\u8BFB\u51FA\u6765"])[0]);
+      return toast("\u70ED\u699C\u6CA1\u8BFB\u51FA\u6765\uFF0C\u5148\u770B\u4E0A\u6B21\u7684", true);
+    }
+    setBoards(answer.boards ?? []);
+    setBoardAt(answer.at ?? "");
+    setBoardAge(0);
+    setBoardsNote(answer.partial ? (answer.boards ?? []).filter((board) => !board.ok).map((board) => `${board.label} \u6CA1\u8BFB\u51FA\u6765\uFF1A${board.reason}`).join("\uFF1B") : "");
+  }, [accountId, toast]);
   (0, import_react6.useEffect)(() => {
     loadBoards();
   }, [loadBoards]);
+  (0, import_react6.useEffect)(() => {
+    setHistory(readHistory());
+  }, []);
   const runSearch = (0, import_react6.useCallback)(async () => {
     const asked = query.trim();
     if (asked === "") return toast("\u5148\u5199\u4E00\u4E2A\u5173\u952E\u8BCD", true);
+    setHistoryOpen(false);
+    setHistory(rememberSearch(asked));
     setSearching(true);
     setSearchNote("");
-    const answer = await post("/discoveries/search", {
-      accountId,
-      query: asked,
-      channels: [source]
-    });
+    const answer = await post("/discoveries/search", { accountId, query: asked });
     setSearching(false);
     if (!answer?.ok) {
       const reason = (answer?.errors ?? ["\u6CA1\u641C\u5230"])[0];
@@ -2170,22 +2307,30 @@ function DiscoverPage({ state, reload, toast, onOpenTeardown }) {
       return toast(reason, true);
     }
     setResults(answer.items ?? []);
-    setArticlesOpen(true);
+    setResultShown(PAGE_SIZE);
     const saved = (answer.items ?? []).length;
-    setSearchNote(saved === 0 ? "\u8FD9\u4E2A\u5E73\u53F0\u6CA1\u7ED9\u51FA\u7ED3\u679C\uFF0C\u6362\u4E2A\u8BCD\u6216\u6362\u4E2A\u5E73\u53F0\u8BD5\u8BD5" : "");
+    setSearchNote(saved === 0 ? "\u8FD9\u6B21\u6CA1\u7ED9\u51FA\u7ED3\u679C\uFF0C\u6362\u4E2A\u8BCD\u8BD5\u8BD5" : "");
     if (saved > 0) await reload();
-  }, [accountId, query, reload, source, toast]);
+  }, [accountId, query, reload, toast]);
   const openReader = (0, import_react6.useCallback)(async (item) => {
     const body = String(item.body ?? "").trim();
-    if (body !== "") return setReader({ item, body });
-    setReader({ item, body: "", loading: true });
-    const answer = item.url ? await post("/discoveries/read", { accountId, url: item.url, platform: item.platform }) : void 0;
-    setReader({
+    const summary = String(item.summary ?? "").trim();
+    if (body !== "" || summary !== "") {
+      setReader({ item, body, summary, loading: false });
+      if (body !== "" || !item.url) return;
+    } else {
+      setReader({ item, body: "", summary: "", loading: true });
+    }
+    if (!item.url) return;
+    const answer = item.id ? void 0 : await post("/discoveries/read", { accountId, url: item.url, platform: item.platform }).catch(() => void 0);
+    if (!answer) return;
+    setReader((previous) => previous?.item?.url === item.url ? {
       item: answer?.item ?? item,
       body: String(answer?.item?.body ?? "").trim(),
+      summary,
       loading: false,
       note: answer?.ok === false ? (answer.errors ?? ["\u8FD9\u4E2A\u5E73\u53F0\u8BFB\u4E0D\u51FA\u6765"])[0] : ""
-    });
+    } : previous);
     if (answer?.ok) await reload();
   }, [accountId, reload]);
   const openTeardown = (0, import_react6.useCallback)(async (item) => {
@@ -2199,202 +2344,156 @@ function DiscoverPage({ state, reload, toast, onOpenTeardown }) {
       accountId,
       title: item.title,
       url: item.url,
-      excerpt: String(item.body ?? "").slice(0, 200),
+      excerpt: String(item.summary ?? item.body ?? "").slice(0, 200),
       body: item.body ?? "",
-      platform: item.platform || item.channel
+      author: item.author ?? "",
+      platform: item.platform || item.channel || item.boardId || ""
     });
     setBusy(false);
     if (!answer?.ok) return toast((answer?.errors ?? ["\u6CA1\u5B58\u4E0A"])[0], true);
     toast(answer.deduped ? "\u8FD9\u6761\u5DF2\u7ECF\u5728\u7EBF\u7D22\u91CC\u4E86" : "\u5B58\u597D\u4E86");
     await reload();
   }, [accountId, reload, toast]);
-  const tally = (0, import_react6.useMemo)(() => {
-    const full = results.filter((item) => String(item.body ?? "").length >= FULL_TEXT_FLOOR).length;
-    const sameHost = results.length >= 3 ? Object.entries(results.reduce((counts, item) => {
-      const host = hostOf(item.url).split(".").slice(-2).join(".");
-      counts[host] = (counts[host] ?? 0) + 1;
-      return counts;
-    }, {})).sort((a, b) => b[1] - a[1])[0] : void 0;
-    return {
-      total: results.length,
-      full,
-      dominant: sameHost && sameHost[1] >= Math.ceil(results.length * 0.8) ? sameHost[0] : ""
-    };
-  }, [results]);
   if (!accountId) return null;
+  const fresh = boardAt ? `\u66F4\u65B0\u4E8E ${agoOf(boardAge)}` : "\u8FD8\u6CA1\u8BFB\u8FC7";
+  const oldest = boardAge >= 60;
   return (0, import_react6.createElement)(
     "div",
     { className: "ms-page" },
     // ── 搜索 ────────────────────────────────────────────────────────────
     (0, import_react6.createElement)(
       "div",
-      { className: "ms-searchbar" },
+      { style: { position: "relative" } },
       (0, import_react6.createElement)(
         "div",
-        { style: { flex: 1, minWidth: 0 } },
-        (0, import_react6.createElement)(TextInput, {
-          value: query,
-          onChange: setQuery,
-          placeholder: "\u60F3\u627E\u4EC0\u4E48\uFF1F\u4E00\u53E5\u8BDD\u5C31\u884C\uFF0C\u6BD4\u5982\u300C\u95F2\u9C7C\u865A\u62DF\u8D44\u6599\u600E\u4E48\u8D77\u53F7\u300D"
-        })
+        { className: "ms-searchbar" },
+        (0, import_react6.createElement)(
+          "div",
+          { style: { flex: 1, minWidth: 0 } },
+          (0, import_react6.createElement)(TextInput, {
+            value: query,
+            onChange: (value) => {
+              setQuery(value);
+              setHistoryOpen(false);
+            },
+            onFocus: () => {
+              if (history.length > 0) setHistoryOpen(true);
+            },
+            placeholder: "\u60F3\u627E\u4EC0\u4E48\uFF1F\u4E00\u53E5\u8BDD\u5C31\u884C\uFF0C\u6BD4\u5982\u300C\u95F2\u9C7C\u865A\u62DF\u8D44\u6599\u600E\u4E48\u8D77\u53F7\u300D"
+          })
+        ),
+        (0, import_react6.createElement)(
+          Button,
+          { variant: "primary", onClick: runSearch, disabled: searching },
+          searching ? "\u641C\u7D22\u4E2D\u2026" : "\u641C\u7D22"
+        )
       ),
-      (0, import_react6.createElement)(
-        Button,
-        { variant: "primary", onClick: runSearch, disabled: searching },
-        searching ? "\u641C\u7D22\u4E2D\u2026" : "\u641C\u7D22"
-      )
-    ),
-    (0, import_react6.createElement)(
-      "div",
-      { className: "ms-chips", style: { marginTop: 10 } },
-      (0, import_react6.createElement)("span", { className: "ms-muted", style: { fontSize: 12.5 } }, "\u641C\u54EA\u91CC\uFF1A"),
-      SOURCES.map((entry) => (0, import_react6.createElement)("button", {
-        key: entry.value,
-        type: "button",
-        className: "ms-chip",
-        "aria-pressed": source === entry.value,
-        onClick: () => setSource(entry.value)
-      }, entry.label)),
-      (0, import_react6.createElement)(
-        "span",
-        { className: "ms-muted", style: { fontSize: 12, marginLeft: 4 } },
-        source === "web" ? "\u53EA\u6709\u5168\u7F51\u8FD9\u4E00\u6863\u80FD\u62FF\u5230\u5927\u90E8\u5206\u9875\u9762\u7684\u6B63\u6587" : "\u8FD9\u4E00\u6863\u53EF\u80FD\u53EA\u7ED9\u6807\u9898\u548C\u94FE\u63A5"
-      )
+      historyOpen && history.length > 0 ? (0, import_react6.createElement)(
+        "div",
+        { className: "ms-history" },
+        (0, import_react6.createElement)("div", { className: "ms-historyhead" }, "\u6700\u8FD1\u641C\u8FC7"),
+        history.map((term) => (0, import_react6.createElement)("button", {
+          key: term,
+          type: "button",
+          className: "ms-historyitem",
+          onClick: () => {
+            setQuery(term);
+            setHistoryOpen(false);
+            runSearch();
+          }
+        }, term))
+      ) : null
     ),
     searchNote ? (0, import_react6.createElement)("div", { className: "ms-muted", style: { marginTop: 8, fontSize: 12.5 } }, searchNote) : null,
-    tally.dominant ? (0, import_react6.createElement)("div", {
-      className: "ms-muted",
-      style: { marginTop: 8, fontSize: 12.5, lineHeight: 1.7 }
-    }, `\u8FD9\u6B21\u641C\u5230\u7684\u57FA\u672C\u90FD\u6765\u81EA ${tally.dominant}\u3002\u60F3\u770B\u5230\u522B\u7684\u6765\u6E90\uFF0C\u5728\u5173\u952E\u8BCD\u540E\u9762\u8865\u4E00\u4E2A\u610F\u56FE\u8BCD\u8BD5\u8BD5\uFF0C
-         \u6BD4\u5982\u300C\u600E\u4E48\u505A\u300D\u300C\u8E29\u5751\u300D\u300C\u6848\u4F8B\u300D\u3002`) : null,
-    // ── 热榜 ────────────────────────────────────────────────────────────
+    // ── 两栏 ────────────────────────────────────────────────────────────
     (0, import_react6.createElement)(
-      "section",
-      { className: "ms-section", "data-collapsed": hotOpen ? "false" : "true", style: { marginTop: 22 } },
+      "div",
+      { className: "ms-split" },
+      // 热榜
       (0, import_react6.createElement)(
-        "button",
-        { type: "button", className: "ms-sechead", onClick: () => setHotOpen((open) => !open) },
-        // The glyph says the state; a rotation would say it too, but the stylesheet
-        // forbids rotating things and swapping a character is the same idea with
-        // less machinery.
-        (0, import_react6.createElement)("span", { className: "ms-chev" }, hotOpen ? "\u25BE" : "\u25B8"),
-        (0, import_react6.createElement)("h2", null, "\u4ECA\u5929\u4EC0\u4E48\u5728\u70ED"),
-        (0, import_react6.createElement)("span", { className: "ms-count" }, boards.length > 0 ? `${boards.length} \u4E2A\u699C` : ""),
-        (0, import_react6.createElement)("span", { className: "ms-sechint" }, hotOpen ? "\u70B9\u6807\u9898\u6536\u8D77" : "\u70B9\u6807\u9898\u5C55\u5F00")
-      ),
-      hotOpen ? (0, import_react6.createElement)(
-        "div",
-        { className: "ms-secbody" },
-        boardsLoading ? (0, import_react6.createElement)(Empty, null, "\u6B63\u5728\u8BFB\u70ED\u699C\u2026") : boards.length === 0 ? (0, import_react6.createElement)(Empty, null, boardsNote || "\u70ED\u699C\u8FD9\u4F1A\u513F\u8BFB\u4E0D\u51FA\u6765") : (0, import_react6.createElement)(
-          "div",
-          { className: "ms-leadgrid" },
-          boards.flatMap((board) => (board.items ?? []).map((entry) => (0, import_react6.createElement)(
-            "article",
-            {
-              key: `${board.id}-${entry.rank}`,
-              className: "ms-lead"
-            },
-            (0, import_react6.createElement)(
-              "div",
-              { className: "ms-leadbody" },
-              (0, import_react6.createElement)(
-                "div",
-                { className: "ms-leadmeta" },
-                (0, import_react6.createElement)(Pill, null, board.label),
-                (0, import_react6.createElement)(Pill, { tone: "warn" }, `#${entry.rank}`)
-              ),
-              (0, import_react6.createElement)("div", { className: "ms-leadtitle", style: { cursor: "default" } }, entry.title),
-              (0, import_react6.createElement)("div", { className: "ms-leadwhy" }, entry.metric || entry.author || "")
-            ),
-            entry.url ? (0, import_react6.createElement)(
-              "div",
-              { className: "ms-leadactions" },
-              (0, import_react6.createElement)("a", {
-                href: entry.url,
-                target: "_blank",
-                rel: "noreferrer",
-                className: "ms-btn ms-ghost ms-small",
-                style: { textDecoration: "none" }
-              }, "\u6253\u5F00")
-            ) : null
-          )))
-        ),
-        boardsNote ? (0, import_react6.createElement)("div", { className: "ms-muted", style: { marginTop: 8, fontSize: 12.5 } }, boardsNote) : null
-      ) : null
-    ),
-    // ── 文章 ────────────────────────────────────────────────────────────
-    (0, import_react6.createElement)(
-      "section",
-      { className: "ms-section", "data-collapsed": articlesOpen ? "false" : "true", style: { marginTop: 22 } },
-      (0, import_react6.createElement)(
-        "button",
-        { type: "button", className: "ms-sechead", onClick: () => setArticlesOpen((open) => !open) },
-        (0, import_react6.createElement)("span", { className: "ms-chev" }, articlesOpen ? "\u25BE" : "\u25B8"),
-        (0, import_react6.createElement)("h2", null, "\u641C\u5230\u8FD9\u4E9B"),
+        "section",
+        { className: "ms-pane", ref: boardColumn },
         (0, import_react6.createElement)(
-          "span",
-          { className: "ms-count" },
-          tally.total > 0 ? `${tally.total} \u6761\uFF08${tally.full} \u6761\u80FD\u76F4\u63A5\u8BFB\uFF09` : ""
+          "div",
+          { className: "ms-panehead" },
+          (0, import_react6.createElement)("h2", null, "\u4ECA\u5929\u4EC0\u4E48\u5728\u70ED"),
+          (0, import_react6.createElement)("span", {
+            className: "ms-muted",
+            style: { fontSize: 12, color: oldest ? "var(--gh-warn)" : void 0 },
+            title: boardAt ? `\u4E0A\u4E00\u671F\u5728 ${timeOf(boardAt)}` : ""
+          }, fresh),
+          (0, import_react6.createElement)(Button, {
+            small: true,
+            onClick: refreshBoards,
+            disabled: boardsRefreshing
+          }, boardsRefreshing ? "\u5237\u65B0\u4E2D\u2026" : "\u5237\u65B0")
         ),
-        (0, import_react6.createElement)("span", { className: "ms-sechint" }, articlesOpen ? "\u70B9\u6807\u9898\u6536\u8D77" : "\u70B9\u6807\u9898\u5C55\u5F00")
+        boardFilter.length > 0 ? (0, import_react6.createElement)(
+          "div",
+          { className: "ms-chips" },
+          (0, import_react6.createElement)("button", {
+            type: "button",
+            className: "ms-chip",
+            "aria-pressed": activeBoard === "all",
+            onClick: () => setActiveBoard("all")
+          }, `\u5168\u90E8 ${boardCards.length}`),
+          boardFilter.map((board) => (0, import_react6.createElement)("button", {
+            key: board.id,
+            type: "button",
+            className: "ms-chip",
+            "aria-pressed": activeBoard === board.id,
+            onClick: () => setActiveBoard(board.id)
+          }, `${board.label} ${board.count}`))
+        ) : null,
+        boardsLoading ? (0, import_react6.createElement)(Empty, null, "\u6B63\u5728\u8BFB\u70ED\u699C\u2026") : shownCards.length === 0 ? (0, import_react6.createElement)(Empty, null, boardsNote || "\u70ED\u699C\u8FD9\u4F1A\u513F\u8BFB\u4E0D\u51FA\u6765") : (0, import_react6.createElement)("div", { className: "ms-cardgrid" }, shownCards.map((entry) => (0, import_react6.createElement)(BoardCard, {
+          key: `${entry.boardId}-${entry.rank}-${entry.title}`,
+          item: entry,
+          onOpen: () => openReader(entry),
+          onSave: () => saveAsLead(entry),
+          busy
+        }))),
+        !boardsLoading && boardCards.length > boardShown ? (0, import_react6.createElement)(
+          "div",
+          { className: "ms-more", onClick: () => setBoardShown(boardShown + PAGE_SIZE) },
+          `\u8FD8\u6709 ${boardCards.length - boardShown} \u6761\uFF0C\u6EDA\u8F6E\u7EE7\u7EED\u5F80\u4E0B`
+        ) : null,
+        boardsNote ? (0, import_react6.createElement)("div", { className: "ms-muted", style: { marginTop: 8, fontSize: 12 } }, boardsNote) : null
       ),
-      articlesOpen ? (0, import_react6.createElement)(
-        "div",
-        { className: "ms-secbody" },
-        results.length === 0 ? (0, import_react6.createElement)(Empty, null, "\u8FD8\u6CA1\u641C\u3002\u4E0A\u9762\u5199\u4E00\u4E2A\u5173\u952E\u8BCD\uFF0C\u6216\u8005\u5148\u770B\u770B\u70ED\u699C\u3002") : (0, import_react6.createElement)("div", { className: "ms-leadgrid" }, results.map((item) => {
-          const body = String(item.body ?? "");
-          const full = body.length >= FULL_TEXT_FLOOR;
-          return (0, import_react6.createElement)(
-            "article",
-            {
-              key: item.id,
-              className: "ms-lead",
-              style: { cursor: "pointer" },
-              onClick: () => openReader(item)
-            },
-            (0, import_react6.createElement)(
-              "div",
-              { className: "ms-leadbody" },
-              (0, import_react6.createElement)(
-                "div",
-                { className: "ms-leadmeta" },
-                (0, import_react6.createElement)(Pill, null, labelOf(item.platform || item.channel)),
-                (0, import_react6.createElement)(Pill, { tone: full ? "ok" : "warn" }, full ? "\u6709\u5168\u6587" : "\u53EA\u6709\u6458\u8981")
-              ),
-              (0, import_react6.createElement)("div", { className: "ms-leadtitle" }, item.title || "(\u65E0\u6807\u9898)"),
-              (0, import_react6.createElement)("div", {
-                className: "ms-leadwhy",
-                style: { display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden" }
-              }, body.slice(0, 160) || "\uFF08\u8FD9\u6761\u6CA1\u6709\u6B63\u6587\uFF0C\u53EA\u6709\u6807\u9898\uFF09"),
-              (0, import_react6.createElement)(
-                "div",
-                { className: "ms-muted", style: { fontSize: 12, marginTop: 6 } },
-                `${hostOf(item.url)} \xB7 ${body.length} \u5B57`
-              )
-            ),
-            (0, import_react6.createElement)(
-              "div",
-              { className: "ms-leadactions" },
-              (0, import_react6.createElement)(Button, { small: true, variant: "primary", onClick: (event) => {
-                event.stopPropagation();
-                openReader(item);
-              } }, "\u8BFB\u5168\u6587"),
-              (0, import_react6.createElement)(Button, { small: true, disabled: busy, onClick: (event) => {
-                event.stopPropagation();
-                saveAsLead(item);
-              } }, "\u5B58\u4E3A\u7EBF\u7D22"),
-              (0, import_react6.createElement)(Button, { small: true, onClick: (event) => {
-                event.stopPropagation();
-                openTeardown(item);
-              } }, "\u5F00\u62C6\u89E3")
-            )
-          );
-        }))
-      ) : null
+      // 搜到这些
+      (0, import_react6.createElement)(
+        "section",
+        { className: "ms-pane", ref: resultColumn },
+        (0, import_react6.createElement)(
+          "div",
+          { className: "ms-panehead" },
+          (0, import_react6.createElement)("h2", null, "\u641C\u5230\u8FD9\u4E9B"),
+          (0, import_react6.createElement)(
+            "span",
+            { className: "ms-muted", style: { fontSize: 12 } },
+            results.length > 0 ? `${results.length} \u6761` : ""
+          )
+        ),
+        results.length === 0 ? (0, import_react6.createElement)(Empty, null, "\u8FD8\u6CA1\u641C\u3002\u4E0A\u9762\u5199\u4E00\u4E2A\u5173\u952E\u8BCD\uFF0C\u6216\u8005\u5148\u770B\u5DE6\u8FB9\u7684\u70ED\u699C\u3002") : (0, import_react6.createElement)("div", { className: "ms-cardgrid" }, results.slice(0, resultShown).map((item) => (0, import_react6.createElement)(ResultCard, {
+          key: item.id,
+          item,
+          onOpen: () => openReader(item),
+          onSave: () => saveAsLead(item),
+          busy
+        }))),
+        results.length > resultShown ? (0, import_react6.createElement)(
+          "div",
+          { className: "ms-more", onClick: () => setResultShown(resultShown + PAGE_SIZE) },
+          `\u8FD8\u6709 ${results.length - resultShown} \u6761\uFF0C\u6EDA\u8F6E\u7EE7\u7EED\u5F80\u4E0B`
+        ) : null
+      )
     ),
     reader ? (0, import_react6.createElement)(ReaderDialog, {
       reader,
       onClose: () => setReader(null),
+      onSave: () => {
+        const item = reader.item;
+        saveAsLead(item);
+      },
       onTeardown: () => {
         const item = reader.item;
         setReader(null);
@@ -2403,14 +2502,81 @@ function DiscoverPage({ state, reload, toast, onOpenTeardown }) {
     }) : null
   );
 }
-function ReaderDialog({ reader, onClose, onTeardown }) {
-  const { item, body, loading, note } = reader;
-  const full = String(body ?? "").length >= FULL_TEXT_FLOOR;
+function BoardCard({ item, onOpen, onSave, busy }) {
+  return (0, import_react6.createElement)(
+    "article",
+    { className: "ms-card", onClick: onOpen, tabIndex: 0, role: "button", onKeyDown: (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        onOpen();
+      }
+    } },
+    (0, import_react6.createElement)(
+      "div",
+      { className: "ms-cardmeta" },
+      (0, import_react6.createElement)(Pill, { tone: "warn" }, `#${item.rank}`),
+      (0, import_react6.createElement)(Pill, null, item.boardLabel),
+      item.metric ? (0, import_react6.createElement)("span", { className: "ms-cardnum" }, item.metric) : null
+    ),
+    (0, import_react6.createElement)("div", { className: "ms-cardtitle" }, item.title),
+    item.summary ? (0, import_react6.createElement)("div", { className: "ms-cardtext" }, item.summary) : (0, import_react6.createElement)("div", { className: "ms-cardtext ms-empty-text" }, "\u8FD9\u4E2A\u5E73\u53F0\u6CA1\u7ED9\u6458\u8981\uFF0C\u70B9\u5F00\u770B"),
+    (0, import_react6.createElement)(
+      "div",
+      { className: "ms-cardfoot" },
+      (0, import_react6.createElement)(
+        "span",
+        { className: "ms-muted", style: { fontSize: 11.5 } },
+        [item.author, timeOf(item.time)].filter(Boolean).join("  ")
+      ),
+      (0, import_react6.createElement)(Button, { small: true, disabled: busy, onClick: (event) => {
+        event.stopPropagation();
+        onSave();
+      } }, "\u5B58\u4E3A\u7EBF\u7D22")
+    )
+  );
+}
+function ResultCard({ item, onOpen, onSave, busy }) {
+  const text = String(item.body ?? item.excerpt ?? "").trim();
+  return (0, import_react6.createElement)(
+    "article",
+    { className: "ms-card", onClick: onOpen, tabIndex: 0, role: "button", onKeyDown: (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        onOpen();
+      }
+    } },
+    (0, import_react6.createElement)(
+      "div",
+      { className: "ms-cardmeta" },
+      (0, import_react6.createElement)(Pill, null, labelOf(item.platform || item.channel)),
+      text === "" ? (0, import_react6.createElement)(Pill, { tone: "warn" }, "\u53EA\u6709\u6807\u9898") : null
+    ),
+    (0, import_react6.createElement)("div", { className: "ms-cardtitle" }, item.title || "(\u65E0\u6807\u9898)"),
+    (0, import_react6.createElement)("div", { className: "ms-cardtext" }, text || "\u8FD9\u6761\u6CA1\u6709\u6B63\u6587\uFF0C\u70B9\u5F00\u53EA\u80FD\u770B\u539F\u9875\u9762"),
+    (0, import_react6.createElement)(
+      "div",
+      { className: "ms-cardfoot" },
+      (0, import_react6.createElement)("span", { className: "ms-muted", style: { fontSize: 11.5 } }, hostOf(item.url)),
+      (0, import_react6.createElement)(Button, { small: true, disabled: busy, onClick: (event) => {
+        event.stopPropagation();
+        onSave();
+      } }, "\u5B58\u4E3A\u7EBF\u7D22")
+    )
+  );
+}
+function ReaderDialog({ reader, onClose, onSave, onTeardown }) {
+  const { item, body, summary, loading, note } = reader;
+  const text = String(body ?? "").trim() !== "" ? body : summary;
   return (0, import_react6.createElement)(
     Dialog,
     {
       title: item?.title || "(\u65E0\u6807\u9898)",
-      subtitle: [labelOf(item?.platform || item?.channel), hostOf(item?.url), item?.author].filter(Boolean).join(" \xB7 "),
+      subtitle: [
+        item?.boardLabel || labelOf(item?.platform || item?.channel),
+        item?.author,
+        timeOf(item?.time),
+        item?.metric
+      ].filter(Boolean).join("  "),
       onClose,
       wide: true,
       footer: [
@@ -2423,25 +2589,20 @@ function ReaderDialog({ reader, onClose, onTeardown }) {
           className: "ms-btn",
           style: { textDecoration: "none" }
         }, "\u6253\u5F00\u539F\u9875\u9762") : null,
+        (0, import_react6.createElement)(Button, { key: "save", onClick: onSave }, "\u5B58\u4E3A\u7EBF\u7D22"),
         (0, import_react6.createElement)(Button, { key: "torn", variant: "primary", onClick: onTeardown }, "\u5F00\u62C6\u89E3")
       ].filter(Boolean)
     },
     loading ? (0, import_react6.createElement)(Empty, null, "\u6B63\u5728\u8BFB\u2026") : null,
-    !loading && !full && String(body ?? "").trim() !== "" ? (0, import_react6.createElement)("div", {
-      style: {
-        padding: "10px 14px",
-        marginBottom: 12,
-        borderRadius: "var(--gh-radius-input)",
-        background: "var(--gh-sand-soft)",
-        color: "var(--gh-warn)",
-        fontSize: 13,
-        lineHeight: 1.6
-      }
-    }, "\u8FD9\u4E2A\u6765\u6E90\u53EA\u7ED9\u4E86\u6458\u8981\uFF0C\u6CA1\u6709\u6B63\u6587\u3002\u60F3\u8BFB\u5B8C\u6574\u7684\uFF0C\u70B9\u4E0B\u9762\u300C\u6253\u5F00\u539F\u9875\u9762\u300D\u3002") : null,
-    !loading && String(body ?? "").trim() !== "" ? (0, import_react6.createElement)("div", {
+    !loading && String(text ?? "").trim() !== "" ? (0, import_react6.createElement)("div", {
       style: { whiteSpace: "pre-wrap", fontSize: 14, lineHeight: 1.85, color: "var(--gh-ink)" }
-    }, body) : null,
-    !loading && String(body ?? "").trim() === "" ? (0, import_react6.createElement)(Empty, null, note || "\u8FD9\u6761\u6CA1\u6709\u6B63\u6587\u53EF\u4EE5\u8BFB\uFF0C\u6253\u5F00\u539F\u9875\u9762\u770B\u5427\u3002") : null
+    }, text) : null,
+    !loading && String(text ?? "").trim() === "" ? (0, import_react6.createElement)(Empty, null, note || "\u8FD9\u6761\u6CA1\u6709\u53EF\u8BFB\u7684\u6B63\u6587\uFF0C\u6253\u5F00\u539F\u9875\u9762\u770B\u5427\u3002") : null,
+    !loading && String(text ?? "").trim() !== "" ? (0, import_react6.createElement)(
+      "div",
+      { className: "ms-muted", style: { marginTop: 14, fontSize: 12, lineHeight: 1.7 } },
+      item?.boardLabel ? "\u8FD9\u662F\u5E73\u53F0\u81EA\u5DF1\u7ED9\u7684\u6458\u8981\uFF0C\u4E0D\u662F\u5168\u6587\u3002\u8981\u770B\u5B8C\u6574\u7684\uFF0C\u70B9\u300C\u6253\u5F00\u539F\u9875\u9762\u300D\u3002" : "\u8FD9\u662F\u6293\u53D6\u65F6\u5E26\u56DE\u6765\u7684\u6587\u5B57\uFF0C\u53EF\u80FD\u4E0D\u662F\u5168\u6587\u3002"
+    ) : null
   );
 }
 

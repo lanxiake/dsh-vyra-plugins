@@ -20,6 +20,7 @@ import { createDraftService } from './drafts.js'
 import { createPublishService } from './publish.js'
 import { createAttributionService } from './attribution.js'
 import { createHousekeepingService } from './housekeeping.js'
+import { createBoardCache } from './trends.js'
 
 /** Which table each asset kind lives in. */
 export const ASSET_TABLE = {
@@ -413,6 +414,17 @@ export function createService(store) {
     publishes: createPublishService(store),
     attributions: createAttributionService(store),
     house: createHousekeepingService(store),
+    /**
+     * The board cache, one per account.
+     *
+     * Accounts are separate workspaces, so a snapshot belongs to one of them
+     * rather than being shared: two accounts watching different beats should
+     * not overwrite each other's "what was hot when I last looked".
+     */
+    trends: {
+      latest: (accountId) => createBoardCache(store, accountId).latest(),
+      refresh: (accountId) => createBoardCache(store, accountId).refresh(),
+    },
   }
 }
 

@@ -16,7 +16,6 @@ import { buildScheduleTask } from './schedule.js'
 import * as parsehub from './bridge/parsehub.js'
 import * as parsehubCookie from './bridge/parsehub-cookie.js'
 import * as research from './research.js'
-import * as trends from './trends.js'
 
 /** The four kinds accepted by the generic asset routes. */
 const ASSET_KINDS = Object.keys(ASSET_TABLE)
@@ -190,8 +189,14 @@ export function routesFor(service, reach, chat, login) {
      * question is "what is happening" rather than "find me this". Each board
      * carries its own `ok`, so one platform being unreachable shows up as a
      * reason under that board instead of emptying the whole section.
+     *
+     * Two routes, because reading six boards costs seconds and six third-party
+     * platforms: `GET` answers from the stored snapshot instantly, and `POST`
+     * is the 刷新 button. A page that fetched on every open would spend that
+     * time and spend it again on every navigation.
      */
-    ['GET', '/trends', async () => trends.readBoards()],
+    ['GET', '/trends', async ({ query }) => service.trends.latest(accountOf(query))],
+    ['POST', '/trends/refresh', async ({ query, body }) => service.trends.refresh(accountOf(query, body))],
 
     /**
      * 扫码登录：开一个专用浏览器窗口，等用户扫完，把 cookie 写进 ParseHub。
@@ -609,9 +614,24 @@ export function routesFor(service, reach, chat, login) {
       // exist" and "which already have a login" together, and two round trips
       // would let the two lists disagree for a moment.
       const stored = await parsehubCookie.listStored()
+      // Order the list for the person reading it, not alphabetically: platforms
+      // they can actually read from first, then the ones they already signed in
+      // on. 已登录 wins over 常用 because a signed-in platform is the one that
+      // gives more, and it is a fact rather than a guess about their audience.
+      const common = ['weibo', 'zhihu', 'xhs', 'douyin', 'bilibili', 'toutiao', 'weixin', 'kuaishou']
+      const signedIn = new Set(stored.platforms ?? [])
+      const ordered = [...(answer.platforms ?? [])].sort((left, right) => {
+        const byLogin = Number(signedIn.has(right.id)) - Number(signedIn.has(left.id))
+        if (byLogin !== 0) return byLogin
+        const leftAt = common.indexOf(left.id)
+        const rightAt = common.indexOf(right.id)
+        // A platform nobody listed (-1) goes after every listed one.
+        return (leftAt === -1 ? common.length : leftAt) - (rightAt === -1 ? common.length : rightAt)
+      })
       return {
         ok: true,
         ...answer,
+        platforms: ordered,
         withCookie: stored.platforms,
         cookieDirectory: stored.directory,
         // Which platforms the scan flow knows how to finish. The page offers

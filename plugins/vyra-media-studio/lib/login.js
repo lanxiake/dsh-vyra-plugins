@@ -198,9 +198,15 @@ export function createLogin({ command = 'uv', log = () => {} } = {}) {
     return snapshot
   }
 
-  /** Which platforms the worker can finish a login for. */
+  /**
+   * Which platforms the worker can finish a login for.
+   *
+   * The ids are ParseHub's, because the cookie the worker hands back is stored
+   * against one of them. 小红书 is `xhs` there — the old `xiaohongshu` spelling
+   * meant the platform never got a button on the page.
+   */
   function scanPlatforms() {
-    return ['zhihu', 'xiaohongshu', 'weibo']
+    return ['weibo', 'zhihu', 'xhs', 'douyin', 'bilibili']
   }
 
   return { start, cancel, status: take, scanPlatforms }
