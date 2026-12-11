@@ -19,6 +19,7 @@ import { createElement as h, useCallback, useEffect, useState } from 'react'
 import { get } from './api.js'
 import { CloudLayer, Button, Dot, Empty, Styles, useToast } from './ui/kit.js'
 import { GuideDialog } from './ui/guide.js'
+import { AssistantPanel } from './panel/panel.js'
 import { AccountPage } from './pages/account.js'
 import { AssetsPage } from './pages/assets.js'
 import { DiscoverPage } from './pages/discover.js'
@@ -84,7 +85,7 @@ const NAV = [
       { id: 'account', label: '账号画像', glyph: '◉' },
       // Sits with the base rather than in the workflow: it is not a step the
       // user runs every day, it is where the outside world gets configured.
-      { id: 'reach', label: '采集来源', glyph: '⌁' },
+      { id: 'reach', label: '采集设置', glyph: '⌁' },
       { id: 'trash', label: '回收站', glyph: '⌫', count: 'trash' },
     ],
   },
@@ -110,14 +111,14 @@ const TITLES = {
   review: ['复盘', '数据回来之后，把学到的写回画像和选题'],
   assets: ['资产库', '能反复用的零件都放这儿，下次选题直接拿'],
   account: ['账号画像', '后面所有判断，都是从这里长出来的'],
-  reach: ['采集来源', '外面那些平台开没开、要不要登录，都在这上面'],
+  reach: ['采集设置', '哪些平台读正文要先登录，在这里填一次'],
   trash: ['回收站', '删掉的东西还在这，能捞回来'],
 }
 
 /**
  * The root component the host mounts into the `main` slot.
  */
-export function MediaStudioApp() {
+export function MediaStudioApp({ SessionProvider, renderFactorySlot, sessions }) {
   const [page, setPage] = useState('today')
   // A lead that asks to be torn down names the teardown that page should open.
   const [focusId, setFocusId] = useState(null)
@@ -199,7 +200,12 @@ export function MediaStudioApp() {
   return h('div', { className: 'ms-root' },
     h(Styles),
     h(CloudLayer),
-    h('div', { className: 'ms-toolbar' },
+    // The assistant is drawn from here, not from the overlay registration,
+    // because this component is the one the framework hands `SessionProvider`:
+    // the panel renders the host's own transcript and composer, and those props
+    // only exist inside this tree. It still *looks* like a floating window —
+    // the box is `position: fixed` — it just lives here to reach the kit.
+    h(AssistantPanel, { SessionProvider, renderFactorySlot, sessions }),    h('div', { className: 'ms-toolbar' },
       h('div', { style: { minWidth: 0 } },
         h('h1', null, title),
         h('div', { className: 'ms-sub' }, subtitle),

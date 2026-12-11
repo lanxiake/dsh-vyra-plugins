@@ -4522,124 +4522,13 @@ function TrashPage({ state, reload, toast, go: go2 }) {
 
 // client/pages/reach.js
 var import_react14 = require("react");
-var LEVEL = {
-  default: { label: "\u9ED8\u8BA4\u5F00\u542F", tone: "ok" },
-  experimental: { label: "\u5B9E\u9A8C\u6027", tone: "warn" },
-  optional: { label: "\u9700\u8981\u624B\u52A8\u5F00\u542F", tone: void 0 }
-};
-var LOGIN = {
-  true: { label: "\u5DF2\u767B\u5F55", tone: "ok" },
-  false: { label: "\u9700\u8981\u767B\u5F55", tone: "warn" },
-  null: { label: "\u767B\u5F55\u72B6\u6001\u672A\u77E5", tone: void 0 }
-};
 function ReachPage({ toast }) {
-  const [catalog, setCatalog] = (0, import_react14.useState)(null);
-  const [loading, setLoading] = (0, import_react14.useState)(true);
-  const [busy, setBusy] = (0, import_react14.useState)(null);
-  const [problem, setProblem] = (0, import_react14.useState)(null);
-  const load = (0, import_react14.useCallback)(async () => {
-    setLoading(true);
-    const answer = await get("/reach/channels");
-    if (answer?.ok) {
-      setCatalog(answer);
-      setProblem(null);
-    } else {
-      setProblem((answer?.errors ?? ["\u8BFB\u4E0D\u5230\u6E20\u9053\u72B6\u6001"])[0]);
-    }
-    setLoading(false);
-  }, []);
-  (0, import_react14.useEffect)(() => {
-    load();
-  }, [load]);
-  const toggle = (0, import_react14.useCallback)(async (channel, enabled) => {
-    setBusy(channel);
-    setProblem(null);
-    const answer = await post(`/reach/channels/${channel}`, { enabled });
-    setBusy(null);
-    if (answer?.ok) {
-      toast(enabled ? `${channel} \u5DF2\u542F\u7528` : `${channel} \u5DF2\u505C\u7528`);
-      await load();
-      return;
-    }
-    setProblem(`${channel}\uFF1A${(answer?.errors ?? ["\u6CA1\u6210\u529F"])[0]}`);
-    await load();
-  }, [load, toast]);
-  if (loading) return (0, import_react14.createElement)("div", { className: "ms-page" }, (0, import_react14.createElement)(Empty, null, "\u6B63\u5728\u95EE Agent Reach\u2026"));
-  if (!catalog?.installed) {
-    return (0, import_react14.createElement)(
-      "div",
-      { className: "ms-page" },
-      (0, import_react14.createElement)(PageIntro, {
-        purpose: "\u81EA\u52A8\u641C\u7D22\u548C\u6293\u53D6\u8981\u88C5\u4E00\u4E2A\u5C0F\u5DE5\u5177\u3002\u6CA1\u88C5\u4E5F\u80FD\u7528\uFF1A\u7EBF\u7D22\u3001\u62C6\u89E3\u3001\u9009\u9898\u90FD\u80FD\u624B\u52A8\u7C98\u8D34\u6B63\u6587\u3002"
-      }),
-      (0, import_react14.createElement)(
-        Card,
-        { title: "\u8FD8\u6CA1\u88C5 Agent Reach" },
-        (0, import_react14.createElement)(
-          "div",
-          { className: "ms-muted", style: { lineHeight: 1.8, marginBottom: 12 } },
-          "\u88C5\u4E0A\u4E4B\u540E\uFF0C\u53D1\u73B0\u9875\u53EF\u4EE5\u76F4\u63A5\u641C\u5173\u952E\u8BCD\u3001\u8BFB\u94FE\u63A5\u6B63\u6587\u3002\u88C5\u4E0D\u88C5\u90FD\u4E0D\u5F71\u54CD\u5DF2\u6709\u7684\u5185\u5BB9\u3002"
-        ),
-        (0, import_react14.createElement)(Empty, { icon: "\u2301" }, catalog?.hint ?? "\u6CA1\u68C0\u6D4B\u5230 agent-reach \u547D\u4EE4")
-      )
-    );
-  }
-  const channels = catalog.channels ?? [];
-  const on = channels.filter((entry) => entry.enabled);
-  const off = channels.filter((entry) => !entry.enabled);
   return (0, import_react14.createElement)(
     "div",
     { className: "ms-page" },
     (0, import_react14.createElement)(PageIntro, {
-      purpose: "\u5916\u9762\u90A3\u4E9B\u5E73\u53F0\u80FD\u4E0D\u80FD\u641C\u3001\u8981\u4E0D\u8981\u767B\u5F55\uFF0C\u90FD\u5728\u8FD9\u4E0A\u9762\u3002\u5F00\u5173\u662F\u771F\u7684\u5728\u88C5\u548C\u5378\uFF0C\u4E0D\u662F\u5B58\u4E2A\u504F\u597D\u3002",
-      extra: (0, import_react14.createElement)(Button, { small: true, onClick: load, disabled: busy !== null }, "\u91CD\u65B0\u8BFB\u4E00\u904D")
+      purpose: "\u6709\u4E9B\u5E73\u53F0\u7684\u6B63\u6587\u8981\u5148\u767B\u5F55\u624D\u7ED9\u3002\u5728\u8FD9\u91CC\u586B\u4E00\u6B21 Cookie\uFF0C\u4E4B\u540E\u8BFB\u94FE\u63A5\u5C31\u4E0D\u7528\u518D\u767B\u3002"
     }),
-    problem ? (0, import_react14.createElement)("div", {
-      className: "ms-card ms-bad",
-      style: { padding: "12px 16px", marginBottom: 16, fontSize: 13, lineHeight: 1.7 }
-    }, problem) : null,
-    (0, import_react14.createElement)(
-      Card,
-      { title: `\u5DF2\u5F00\u542F ${on.length} \u4E2A` },
-      on.length === 0 ? (0, import_react14.createElement)(Empty, null, "\u4E00\u4E2A\u90FD\u6CA1\u5F00\u3002") : (0, import_react14.createElement)(
-        "div",
-        { style: { display: "flex", flexDirection: "column", gap: 2 } },
-        on.map((entry) => (0, import_react14.createElement)(ChannelRow, {
-          key: entry.name,
-          entry,
-          busy: busy === entry.name,
-          disabled: busy !== null,
-          onToggle: () => toggle(entry.name, false)
-        }))
-      )
-    ),
-    off.length > 0 ? (0, import_react14.createElement)(
-      Card,
-      { title: `\u53EF\u4EE5\u518D\u6253\u5F00 ${off.length} \u4E2A`, style: { marginTop: 16 } },
-      (0, import_react14.createElement)(
-        "div",
-        { className: "ms-muted", style: { fontSize: 13, lineHeight: 1.7, marginBottom: 10 } },
-        "\u6253\u5F00\u4F1A\u4E0B\u8F7D\u90A3\u4E2A\u5E73\u53F0\u8981\u7528\u7684\u5DE5\u5177\uFF0C\u53EF\u80FD\u8981\u51E0\u5206\u949F\u3002\u8981\u767B\u5F55\u7684\u5E73\u53F0\uFF0C\u5F00\u5B8C\u8FD8\u5F97\u767B\u5F55\u4E00\u6B21\u3002"
-      ),
-      (0, import_react14.createElement)(
-        "div",
-        { style: { display: "flex", flexDirection: "column", gap: 2 } },
-        off.map((entry) => (0, import_react14.createElement)(ChannelRow, {
-          key: entry.name,
-          entry,
-          busy: busy === entry.name,
-          disabled: busy !== null,
-          onToggle: () => toggle(entry.name, true)
-        }))
-      )
-    ) : null,
-    (0, import_react14.createElement)(
-      "div",
-      { className: "ms-muted", style: { fontSize: 12.5, lineHeight: 1.8, marginTop: 18 } },
-      "\u5F00\u5173\u8C03\u7528\u7684\u662F Agent Reach \u81EA\u5DF1\u7684 add / remove\uFF0C\u88C5\u7684\u4E1C\u897F\u5728 ~/.agent-reach\u3002",
-      (0, import_react14.createElement)("br"),
-      "\u9700\u8981\u767B\u5F55\u7684\u5E73\u53F0\u7528\u7684\u662F\u5B83\u81EA\u5DF1\u7684\u6D4F\u89C8\u5668\uFF0C\u4E0D\u4F1A\u8BFB\u4F60 Chrome \u7684\u5BC6\u7801\u5E93\uFF1B\u5B83\u4E5F\u4ECE\u4E0D\u8981\u4F60\u8F93\u5BC6\u7801\u3002"
-    ),
     (0, import_react14.createElement)(ParsehubCard, { toast })
   );
 }
@@ -4679,16 +4568,12 @@ function ParsehubCard({ toast }) {
     await load();
   }, [load, toast]);
   if (loading) {
-    return (0, import_react14.createElement)(
-      Card,
-      { title: "ParseHub\uFF08\u8BFB\u94FE\u63A5\u3001\u4E0B\u8F7D\u56FE\u7247\u89C6\u9891\uFF09", style: { marginTop: 16 } },
-      (0, import_react14.createElement)(Empty, null, "\u6B63\u5728\u8BFB\u2026")
-    );
+    return (0, import_react14.createElement)(Card, { title: "ParseHub\uFF08\u8BFB\u94FE\u63A5\u3001\u4E0B\u8F7D\u56FE\u7247\u89C6\u9891\uFF09" }, (0, import_react14.createElement)(Empty, null, "\u6B63\u5728\u8BFB\u2026"));
   }
   if (!data?.installed) {
     return (0, import_react14.createElement)(
       Card,
-      { title: "ParseHub\uFF08\u8BFB\u94FE\u63A5\u3001\u4E0B\u8F7D\u56FE\u7247\u89C6\u9891\uFF09", style: { marginTop: 16 } },
+      { title: "ParseHub\uFF08\u8BFB\u94FE\u63A5\u3001\u4E0B\u8F7D\u56FE\u7247\u89C6\u9891\uFF09" },
       (0, import_react14.createElement)(
         "div",
         { className: "ms-muted", style: { lineHeight: 1.8 } },
@@ -4698,13 +4583,17 @@ function ParsehubCard({ toast }) {
   }
   const withCookie = new Set(data.withCookie ?? []);
   const platforms = data.platforms ?? [];
+  const signedIn = platforms.filter((platform) => withCookie.has(platform.id)).length;
   return (0, import_react14.createElement)(
     Card,
-    { title: `ParseHub \xB7 \u652F\u6301 ${platforms.length} \u4E2A\u5E73\u53F0`, style: { marginTop: 16 } },
+    {
+      title: `ParseHub \xB7 \u652F\u6301 ${platforms.length} \u4E2A\u5E73\u53F0`,
+      actions: (0, import_react14.createElement)(Button, { small: true, onClick: load, disabled: busy }, "\u91CD\u65B0\u8BFB\u4E00\u904D")
+    },
     (0, import_react14.createElement)(
       "div",
       { className: "ms-muted", style: { fontSize: 13, lineHeight: 1.7, marginBottom: 12 } },
-      "\u4E0A\u9762\u90A3\u534A\u662F\u300C\u641C\u7D22\u300D\uFF0C\u8FD9\u534A\u662F\u300C\u89E3\u6790\u300D\u3002\u9700\u8981\u767B\u5F55\u7684\u5E73\u53F0\u5728\u8FD9\u91CC\u586B\u4E00\u6B21 Cookie\uFF0C\u4E4B\u540E\u8BFB\u94FE\u63A5\u5C31\u4E0D\u7528\u518D\u767B\u3002"
+      signedIn === 0 ? "\u8FD8\u6CA1\u6709\u586B\u8FC7\u767B\u5F55\u6001\u3002\u9700\u8981\u767B\u5F55\u7684\u5E73\u53F0\uFF0C\u8BFB\u94FE\u63A5\u4F1A\u5931\u8D25\uFF0C\u5728\u4E0B\u9762\u586B\u4E00\u6B21 Cookie \u5C31\u884C\u3002" : `\u5DF2\u7ECF\u6709 ${signedIn} \u4E2A\u5E73\u53F0\u586B\u4E86\u767B\u5F55\u6001\u3002`
     ),
     editing ? (0, import_react14.createElement)(
       "div",
@@ -4784,57 +4673,6 @@ function ParsehubCard({ toast }) {
       `\u914D\u7F6E\u6587\u4EF6\uFF1A${data.cookieDirectory ?? "(\u672A\u77E5)"}`,
       (0, import_react14.createElement)("br"),
       "Cookie \u53EA\u5199\u8FDB\u8FD9\u4E00\u4E2A\u6587\u4EF6\uFF0C\u6743\u9650 600\u3002\u63D2\u4EF6\u4E0D\u4F1A\u628A\u5B83\u663E\u793A\u51FA\u6765\u3001\u4E5F\u4E0D\u4F1A\u5199\u8FDB\u65E5\u5FD7\u3002"
-    )
-  );
-}
-function ChannelRow({ entry, busy, disabled, onToggle }) {
-  const level = LEVEL[entry.level] ?? LEVEL.default;
-  const login = entry.login ? LOGIN[String(entry.login.loggedIn)] ?? LOGIN.null : null;
-  return (0, import_react14.createElement)(
-    "div",
-    {
-      style: {
-        display: "flex",
-        alignItems: "flex-start",
-        gap: 12,
-        padding: "11px 4px",
-        borderBottom: "1px solid var(--gh-line-soft)"
-      }
-    },
-    (0, import_react14.createElement)(
-      "div",
-      { style: { flex: 1, minWidth: 0 } },
-      (0, import_react14.createElement)(
-        "div",
-        { style: { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" } },
-        (0, import_react14.createElement)("span", { style: { fontSize: 14, fontWeight: 600 } }, entry.name),
-        (0, import_react14.createElement)(Pill, { tone: level.tone }, level.label),
-        entry.login && entry.enabled ? (0, import_react14.createElement)(Pill, { tone: login.tone }, login.label) : null
-      ),
-      entry.description ? (0, import_react14.createElement)(
-        "div",
-        { className: "ms-muted", style: { fontSize: 12.5, marginTop: 4, lineHeight: 1.65 } },
-        entry.description
-      ) : null,
-      entry.actions.length > 0 ? (0, import_react14.createElement)(
-        "div",
-        { className: "ms-muted", style: { fontSize: 11.5, marginTop: 4, color: "var(--gh-ink-3)" } },
-        `\u80FD\u505A\uFF1A${entry.actions.join(" / ")}`
-      ) : null
-    ),
-    (0, import_react14.createElement)(
-      "div",
-      { style: { flex: "0 0 auto", paddingTop: 2 } },
-      busy ? (0, import_react14.createElement)(
-        "span",
-        { className: "ms-muted", style: { fontSize: 12.5 } },
-        entry.enabled ? "\u6B63\u5728\u5378\u8F7D\u2026" : "\u6B63\u5728\u5B89\u88C5\u2026"
-      ) : (0, import_react14.createElement)(Button, {
-        small: true,
-        variant: entry.enabled ? void 0 : "primary",
-        disabled,
-        onClick: onToggle
-      }, entry.enabled ? "\u505C\u7528" : "\u542F\u7528")
     )
   );
 }
@@ -5956,7 +5794,7 @@ var NAV = [
       { id: "account", label: "\u8D26\u53F7\u753B\u50CF", glyph: "\u25C9" },
       // Sits with the base rather than in the workflow: it is not a step the
       // user runs every day, it is where the outside world gets configured.
-      { id: "reach", label: "\u91C7\u96C6\u6765\u6E90", glyph: "\u2301" },
+      { id: "reach", label: "\u91C7\u96C6\u8BBE\u7F6E", glyph: "\u2301" },
       { id: "trash", label: "\u56DE\u6536\u7AD9", glyph: "\u232B", count: "trash" }
     ]
   }
@@ -5974,7 +5812,7 @@ var TITLES = {
   review: ["\u590D\u76D8", "\u6570\u636E\u56DE\u6765\u4E4B\u540E\uFF0C\u628A\u5B66\u5230\u7684\u5199\u56DE\u753B\u50CF\u548C\u9009\u9898"],
   assets: ["\u8D44\u4EA7\u5E93", "\u80FD\u53CD\u590D\u7528\u7684\u96F6\u4EF6\u90FD\u653E\u8FD9\u513F\uFF0C\u4E0B\u6B21\u9009\u9898\u76F4\u63A5\u62FF"],
   account: ["\u8D26\u53F7\u753B\u50CF", "\u540E\u9762\u6240\u6709\u5224\u65AD\uFF0C\u90FD\u662F\u4ECE\u8FD9\u91CC\u957F\u51FA\u6765\u7684"],
-  reach: ["\u91C7\u96C6\u6765\u6E90", "\u5916\u9762\u90A3\u4E9B\u5E73\u53F0\u5F00\u6CA1\u5F00\u3001\u8981\u4E0D\u8981\u767B\u5F55\uFF0C\u90FD\u5728\u8FD9\u4E0A\u9762"],
+  reach: ["\u91C7\u96C6\u8BBE\u7F6E", "\u54EA\u4E9B\u5E73\u53F0\u8BFB\u6B63\u6587\u8981\u5148\u767B\u5F55\uFF0C\u5728\u8FD9\u91CC\u586B\u4E00\u6B21"],
   trash: ["\u56DE\u6536\u7AD9", "\u5220\u6389\u7684\u4E1C\u897F\u8FD8\u5728\u8FD9\uFF0C\u80FD\u635E\u56DE\u6765"]
 };
 function MediaStudioApp({ SessionProvider, renderFactorySlot, sessions }) {

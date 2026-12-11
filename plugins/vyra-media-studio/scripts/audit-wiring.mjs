@@ -70,11 +70,6 @@ checks.push(['nav offers 研究', /id:\s*'research'/.test(app)])
 checks.push(['nav offers 发布包', /id:\s*'packages'/.test(app)])
 checks.push(['renderPage reaches 研究', /page === 'research'/.test(app)])
 checks.push(['renderPage reaches 发布包', /page === 'packages'/.test(app)])
-// The collector moved to the source settings page when the 发现 page became a
-// one-screen wall: a polling source is configured once, not chosen per search,
-// so it does not belong in front of the results.
-checks.push(['the collector is reachable from the source settings',
-  /SourceCard/.test(readFileSync('client/pages/sources.js', 'utf8'))])
 
 /* 8. The loop page is the only place that explains the order of the eight
  *    steps. If it loses its nav entry or its route, the explanation becomes a
@@ -90,12 +85,16 @@ checks.push(['every step names the page it opens', /page: '(account|discover|tea
   && ['account', 'discover', 'teardown', 'research', 'ideas', 'drafts', 'packages', 'review']
     .every((page) => loop.includes(`page: '${page}'`))])
 
-/* 9. Collection gained a schedule handover. The page must not invent a timer:
- *    it has to route through the host's own scheduled tasks. */
-const sources = readFileSync('client/pages/sources.js', 'utf8')
-checks.push(['the sources card offers an interval per source', /everyMinutes/.test(sources)])
-checks.push(['the sources card offers the bulk interval route', /sources\/bulk-interval/.test(sources)])
-checks.push(['the sources card asks the host for task params', /schedule-task/.test(sources)])
+/* 9. Collection's timer stays with the host, not with this plugin. The page that
+ *    showed the interval is gone; the routes it called are not, because
+ *    `media_studio_collect` still offers the same verbs to the agent. */
+const routesForCollect = readFileSync('lib/api.js', 'utf8')
+const collectTools = readFileSync('lib/tools.js', 'utf8')
+checks.push(['the schedule handover is still served', /'GET', '\/schedule-task'/.test(routesForCollect)
+  && /buildScheduleTask/.test(collectTools)])
+checks.push(['the collect tool still reaches the source routes',
+  /service\.sources\./.test(collectTools)
+  && ['/sources', 'sources/bulk-interval'].every((route) => routesForCollect.includes(route))])
 
 /* 10. 铺大纲 used to be a label with nothing behind it. The dialog has to call
  *     the route, not just render the word. */
@@ -132,18 +131,20 @@ checks.push(['the host serves all four chat routes', ['/chat/state', '/chat/send
   .every((route) => api.includes(`'${route}'`))])
 checks.push(['the host binds the panel to the real session service', /createPanelChat\(/.test(readFileSync('index.js', 'utf8'))])
 
-/* 13. The reach settings page. Its whole value is that the switch really
- *     installs and removes, so the page must call the route and the host must
- *     serve it; a page that only draws switches is the failure mode here. */
+/* 13. The 采集设置 page. It used to be a channel switchboard plus a cookie form;
+ *     the switchboard was cut because the channels it could add answer nothing
+ *     here, and the cookie form is the whole page now. What still has to hold:
+ *     the page is reachable, it writes through the route, and the host serves
+ *     that route. */
 const reachPage = readFileSync('client/pages/reach.js', 'utf8')
 checks.push(['app imports ReachPage', /import\s*\{[^}]*ReachPage[^}]*\}\s*from\s*'\.\/pages\/reach\.js'/.test(app)])
-checks.push(['nav offers 采集来源', /id:\s*'reach'/.test(app)])
-checks.push(['renderPage reaches 采集来源', /page === 'reach'/.test(app)])
-checks.push(['the page reads the channel catalogue', /get\('\/reach\/channels'\)/.test(reachPage)])
-checks.push(['the page toggles a channel over the wire', /post\(`\/reach\/channels\/\$\{channel\}`/.test(reachPage)])
+checks.push(['nav offers 采集设置', /id:\s*'reach'/.test(app) && /采集设置/.test(app)])
+checks.push(['renderPage reaches 采集设置', /page === 'reach'/.test(app)])
 checks.push(['the page surfaces the tool\'s own reason', /answer\?\.errors/.test(reachPage)])
-checks.push(['the host serves the catalogue', /'GET', '\/reach\/channels'/.test(api)])
-checks.push(['the host serves the toggle', /'POST', '\/reach\/channels\/:name'/.test(api)])
+checks.push(['the page reads the platform list', /get\('\/parsehub\/platforms'\)/.test(reachPage)])
+checks.push(['the page writes a cookie over the wire', /post\('\/parsehub\/cookie'/.test(reachPage)])
+checks.push(['the "needs a login" error names 采集设置',
+  /「采集设置」/.test(readFileSync('lib/bridge/parsehub.js', 'utf8'))])
 
 /* 14. ParseHub, the second collection backend. Its whole value is that a pasted
  *     link becomes a stored lead with its cover and media. The page no longer

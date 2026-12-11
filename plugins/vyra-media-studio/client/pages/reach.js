@@ -1,196 +1,157 @@
 /**
- * Where the outside world is configured.
+ * 采集设置：ParseHub 的登录态。
  *
- * Every lead in this workspace came from somewhere: a search someone ran, a
- * link someone pasted. The plugin does not scrape anything itself — it hands
- * that job to Agent Reach, a separate program with per-platform tooling. This
- * page is the honest face of that arrangement:
+ * This page used to be two things: a switchboard for Agent Reach channels and
+ * the ParseHub cookie form. The switchboard is gone. The discovery page now
+ * searches exactly the four channels that answer without a login, and the ones
+ * the switchboard could add (小红书 / 知乎 / 抖音) return nothing here anyway.
+ * A control that turns something on and delivers nothing is worse than no
+ * control.
  *
- * - what is installed, and what each channel can actually do;
- * - which channels are switched on, with a switch that really toggles them;
- * - **why** a channel that looks available is still not usable, in the words
- *   the tool itself used.
- *
- * That last point is the reason the page exists. A failed `add` reports through
- * a hint like "CloakBrowser could not be installed and no system Chrome was
- * found" — a sentence with a next step inside it. Collapsing that into "失败"
- * would take away the only useful part.
+ * The cookie form stays, and not out of inertia: it is the **only place in the
+ * whole plugin** that can write a ParseHub cookie, and three routes depend on
+ * one (reading a Zhihu / 小红书 / 微博 link). `ph set cookie` reads from a
+ * terminal, which a page cannot give it, so this form writes the same file the
+ * CLI reads. See `lib/bridge/parsehub-cookie` for why that is the correct route
+ * rather than a shortcut.
  *
  * @module dsh-vyra-media-studio/client/pages/reach
  */
 
 import { createElement as h, useCallback, useEffect, useState } from 'react'
 
-import { get, post } from '../api.js'
-import { Button, Card, Dot, Empty, PageIntro, Pill } from '../ui/kit.js'
-
-/** What each standing means, in the words a reader needs. */
-const LEVEL = {
-  default: { label: '默认开启', tone: 'ok' },
-  experimental: { label: '实验性', tone: 'warn' },
-  optional: { label: '需要手动开启', tone: undefined },
-}
-
-/** How a login state reads. */
-const LOGIN = {
-  true: { label: '已登录', tone: 'ok' },
-  false: { label: '需要登录', tone: 'warn' },
-  null: { label: '登录状态未知', tone: undefined },
-}
+import { del, get, post } from '../api.js'
+import { Button, Card, Empty, PageIntro, Pill, TextArea } from '../ui/kit.js'
 
 /**
  * @param {{ state: object | null, reload: Function, toast: Function }} props
  */
 export function ReachPage({ toast }) {
-  const [catalog, setCatalog] = useState(null)
+  return h('div', { className: 'ms-page' },
+    h(PageIntro, {
+      purpose: '有些平台的正文要先登录才给。在这里填一次 Cookie，之后读链接就不用再登。',
+    }),
+    h(ParsehubCard, { toast }),
+  )
+}
+
+/**
+ * ParseHub: the parser, and the only place a login can be entered.
+ *
+ * @param {{ toast: Function }} props
+ */
+function ParsehubCard({ toast }) {
+  const [data, setData] = useState(null)
   const [loading, setLoading] = useState(true)
-  const [busy, setBusy] = useState(null)
-  const [problem, setProblem] = useState(null)
+  const [editing, setEditing] = useState(null)
+  const [value, setValue] = useState('')
+  const [busy, setBusy] = useState(false)
 
   const load = useCallback(async () => {
     setLoading(true)
-    const answer = await get('/reach/channels')
-    if (answer?.ok) {
-      setCatalog(answer)
-      setProblem(null)
-    } else {
-      setProblem((answer?.errors ?? ['读不到渠道状态'])[0])
-    }
+    const answer = await get('/parsehub/platforms')
+    if (answer?.ok) setData(answer)
     setLoading(false)
   }, [])
 
   useEffect(() => { load() }, [load])
 
-  /**
-   * Flip one channel.
-   *
-   * `add` can take minutes on a slow line, so the row shows exactly what it is
-   * doing rather than a generic spinner; the button is disabled across the whole
-   * page so two installs cannot fight over the same tools.
-   */
-  const toggle = useCallback(async (channel, enabled) => {
-    setBusy(channel)
-    setProblem(null)
-    const answer = await post(`/reach/channels/${channel}`, { enabled })
-    setBusy(null)
-    if (answer?.ok) {
-      toast(enabled ? `${channel} 已启用` : `${channel} 已停用`)
-      await load()
-    } else {
-      // The tool's own hint is the message: it names the blocker and the fix.
-      setProblem(`${channel}：${(answer?.errors ?? ['没成功'])[0]}`)
-      await load()
-    }
+  const save = useCallback(async () => {
+    if (!editing) return
+    if (String(value).trim() === '') return toast('Cookie 是空的', true)
+    setBusy(true)
+    const answer = await post('/parsehub/cookie', { platform: editing, cookie: value })
+    setBusy(false)
+    if (!answer?.ok) return toast((answer?.errors ?? ['没存上'])[0], true)
+    toast(`已保存 ${editing} 的 Cookie`)
+    setEditing(null)
+    setValue('')
+    await load()
+  }, [editing, load, toast, value])
+
+  const forget = useCallback(async (platform) => {
+    setBusy(true)
+    const answer = await del(`/parsehub/cookie/${platform}`)
+    setBusy(false)
+    if (!answer?.ok) return toast((answer?.errors ?? ['清除失败'])[0], true)
+    toast(`已清除 ${platform} 的 Cookie`)
+    await load()
   }, [load, toast])
 
-  if (loading) return h('div', { className: 'ms-page' }, h(Empty, null, '正在问 Agent Reach…'))
-
-  if (!catalog?.installed) {
-    return h('div', { className: 'ms-page' },
-      h(PageIntro, {
-        purpose: '自动搜索和抓取要装一个小工具。没装也能用：线索、拆解、选题都能手动粘贴正文。',
-      }),
-      h(Card, { title: '还没装 Agent Reach' },
-        h('div', { className: 'ms-muted', style: { lineHeight: 1.8, marginBottom: 12 } },
-          '装上之后，发现页可以直接搜关键词、读链接正文。装不装都不影响已有的内容。'),
-        h(Empty, { icon: '⌁' }, catalog?.hint ?? '没检测到 agent-reach 命令'),
-      ),
-    )
+  if (loading) {
+    return h(Card, { title: 'ParseHub（读链接、下载图片视频）' }, h(Empty, null, '正在读…'))
   }
 
-  const channels = catalog.channels ?? []
-  const on = channels.filter((entry) => entry.enabled)
-  const off = channels.filter((entry) => !entry.enabled)
+  if (!data?.installed) {
+    return h(Card, { title: 'ParseHub（读链接、下载图片视频）' },
+      h('div', { className: 'ms-muted', style: { lineHeight: 1.8 } },
+        '没装 ParseHub。它是「读链接」的那一半：抖音、知乎、小红书这些平台搜不了，但把链接粘进来，正文、封面、视频都能取回来。'))
+  }
 
-  return h('div', { className: 'ms-page' },
-    h(PageIntro, {
-      purpose: '外面那些平台能不能搜、要不要登录，都在这上面。开关是真的在装和卸，不是存个偏好。',
-      extra: h(Button, { small: true, onClick: load, disabled: busy !== null }, '重新读一遍'),
-    }),
+  const withCookie = new Set(data.withCookie ?? [])
+  const platforms = data.platforms ?? []
+  const signedIn = platforms.filter((platform) => withCookie.has(platform.id)).length
 
-    problem
-      ? h('div', {
-        className: 'ms-card ms-bad',
-        style: { padding: '12px 16px', marginBottom: 16, fontSize: 13, lineHeight: 1.7 },
-      }, problem)
-      : null,
-
-    h(Card, { title: `已开启 ${on.length} 个` },
-      on.length === 0
-        ? h(Empty, null, '一个都没开。')
-        : h('div', { style: { display: 'flex', flexDirection: 'column', gap: 2 } },
-          on.map((entry) => h(ChannelRow, {
-            key: entry.name,
-            entry,
-            busy: busy === entry.name,
-            disabled: busy !== null,
-            onToggle: () => toggle(entry.name, false),
-          }))),
-    ),
-
-    off.length > 0
-      ? h(Card, { title: `可以再打开 ${off.length} 个`, style: { marginTop: 16 } },
-        h('div', { className: 'ms-muted', style: { fontSize: 13, lineHeight: 1.7, marginBottom: 10 } },
-          '打开会下载那个平台要用的工具，可能要几分钟。要登录的平台，开完还得登录一次。'),
-        h('div', { style: { display: 'flex', flexDirection: 'column', gap: 2 } },
-          off.map((entry) => h(ChannelRow, {
-            key: entry.name,
-            entry,
-            busy: busy === entry.name,
-            disabled: busy !== null,
-            onToggle: () => toggle(entry.name, true),
-          }))))
-      : null,
-
-    h('div', { className: 'ms-muted', style: { fontSize: 12.5, lineHeight: 1.8, marginTop: 18 } },
-      '开关调用的是 Agent Reach 自己的 add / remove，装的东西在 ~/.agent-reach。',
-      h('br'),
-      '需要登录的平台用的是它自己的浏览器，不会读你 Chrome 的密码库；它也从不要你输密码。'),
-  )
-}
-
-/**
- * One channel: name, what it can do, and the switch.
- *
- * @param {{ entry: object, busy: boolean, disabled: boolean, onToggle: () => void }} props
- */
-function ChannelRow({ entry, busy, disabled, onToggle }) {
-  const level = LEVEL[entry.level] ?? LEVEL.default
-  const login = entry.login ? LOGIN[String(entry.login.loggedIn)] ?? LOGIN.null : null
-
-  return h('div', {
-    style: {
-      display: 'flex',
-      alignItems: 'flex-start',
-      gap: 12,
-      padding: '11px 4px',
-      borderBottom: '1px solid var(--gh-line-soft)',
-    },
+  return h(Card, {
+    title: `ParseHub · 支持 ${platforms.length} 个平台`,
+    actions: h(Button, { small: true, onClick: load, disabled: busy }, '重新读一遍'),
   },
-  h('div', { style: { flex: 1, minWidth: 0 } },
-    h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
-      h('span', { style: { fontSize: 14, fontWeight: 600 } }, entry.name),
-      h(Pill, { tone: level.tone }, level.label),
-      entry.login && entry.enabled ? h(Pill, { tone: login.tone }, login.label) : null,
+  h('div', { className: 'ms-muted', style: { fontSize: 13, lineHeight: 1.7, marginBottom: 12 } },
+    signedIn === 0
+      ? '还没有填过登录态。需要登录的平台，读链接会失败，在下面填一次 Cookie 就行。'
+      : `已经有 ${signedIn} 个平台填了登录态。`),
+
+  editing
+    ? h('div', {
+      style: {
+        padding: 12, marginBottom: 12, borderRadius: 'var(--gh-radius-input)',
+        background: 'var(--gh-wash)',
+      },
+    },
+    h('div', { style: { fontSize: 13, fontWeight: 600, marginBottom: 6 } },
+      `填写 ${editing} 的 Cookie`),
+    h('div', { className: 'ms-muted', style: { fontSize: 12, lineHeight: 1.7, marginBottom: 8 } },
+      '在浏览器登录该平台后，打开开发者工具 → Application/应用 → Cookies，把整段 Cookie 粘到这里。只存在本机，不会上传。'),
+    h(TextArea, {
+      value,
+      onChange: setValue,
+      rows: 4,
+      placeholder: 'key=value; key2=value2',
+    }),
+    h('div', { className: 'ms-row', style: { marginTop: 8 } },
+      h(Button, { variant: 'primary', onClick: save, disabled: busy }, busy ? '保存中…' : '保存'),
+      h(Button, { onClick: () => { setEditing(null); setValue('') } }, '取消'),
+    ))
+    : null,
+
+  h('div', { style: { display: 'flex', flexDirection: 'column', gap: 2 } },
+    platforms.map((platform) => h('div', {
+      key: platform.id,
+      style: {
+        display: 'flex', alignItems: 'center', gap: 10,
+        padding: '9px 4px', borderBottom: '1px solid var(--gh-line-soft)',
+      },
+    },
+    h('div', { style: { flex: 1, minWidth: 0 } },
+      h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
+        h('span', { style: { fontSize: 13.5, fontWeight: 600 } }, platform.name),
+        withCookie.has(platform.id) ? h(Pill, { tone: 'ok' }, '已登录') : null,
+      ),
+      h('div', { className: 'ms-muted', style: { fontSize: 11.5, marginTop: 2 } }, platform.kinds),
     ),
-    entry.description
-      ? h('div', { className: 'ms-muted', style: { fontSize: 12.5, marginTop: 4, lineHeight: 1.65 } },
-        entry.description)
-      : null,
-    entry.actions.length > 0
-      ? h('div', { className: 'ms-muted', style: { fontSize: 11.5, marginTop: 4, color: 'var(--gh-ink-3)' } },
-        `能做：${entry.actions.join(' / ')}`)
-      : null,
-  ),
-  h('div', { style: { flex: '0 0 auto', paddingTop: 2 } },
-    busy
-      ? h('span', { className: 'ms-muted', style: { fontSize: 12.5 } },
-        entry.enabled ? '正在卸载…' : '正在安装…')
+    withCookie.has(platform.id)
+      ? h(Button, { small: true, disabled: busy, onClick: () => forget(platform.id) }, '清除')
       : h(Button, {
         small: true,
-        variant: entry.enabled ? undefined : 'primary',
-        disabled,
-        onClick: onToggle,
-      }, entry.enabled ? '停用' : '启用')),
+        disabled: busy,
+        onClick: () => { setEditing(platform.id); setValue('') },
+      }, '填 Cookie'),
+    )),
+  ),
+
+  h('div', { className: 'ms-muted', style: { fontSize: 11.5, marginTop: 12, lineHeight: 1.7 } },
+    `配置文件：${data.cookieDirectory ?? '(未知)'}`,
+    h('br'),
+    'Cookie 只写进这一个文件，权限 600。插件不会把它显示出来、也不会写进日志。'),
   )
 }

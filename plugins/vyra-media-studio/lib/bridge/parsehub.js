@@ -42,7 +42,7 @@ const DOWNLOAD_TIMEOUT_MS = 15 * 60_000
 export const PARSE_BLOCKED = {
   missing: '没装 ParseHub。装上之后能读抖音、知乎、小红书等平台的链接，还能下载图片和视频。',
   unsupported: '这个链接的平台 ParseHub 还不支持。',
-  login: '这个平台的链接需要先登录，在设置的「采集来源」里填一次 Cookie。',
+  login: '这个平台的链接需要先登录，在「采集设置」里填一次 Cookie。',
   timeout: '解析超时了，稍后再试，或者直接粘贴正文。',
   unknown: '这个链接没解析出来，换个链接或者直接粘贴正文。',
 }
